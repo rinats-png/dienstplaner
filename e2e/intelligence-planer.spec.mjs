@@ -34,12 +34,13 @@ const zugang = (testInfo, k) => {
 const flaeche = (page) => page.locator('[data-testid="planer-vorschlag"]');
 const knopf = (page, name) => flaeche(page).getByRole("button", { name, exact: true });
 
-/* E2E-Stabilisierung (CI #623, 360x740): Der Vorschlag ist an den Stand des Betriebs gebunden (vorschlagBasis: Abweichungen, Personen,
-   Regeln, Einstellungen). Landet ein Schreibvorgang der Seite (PUT /api/bestand, auch der keepalive-PUT beim Verlassen der Seite des
-   vorigen Tests) zwischen „Vorschlag erstellen“ und „Auswahl prüfen“, lehnt der Server die Prüfung zu Recht ab (seit-vorschlag-geaendert,
-   fail closed) — kein Fehler der App, aber ein Rennen der Spec. Darum: jeder Test verfolgt die Schreibvorgänge seiner Seite (hilfen.mjs)
-   und wartet vor dem Erstellen und am Ende, bis jeder PUT beantwortet ist; die Antworten der Planer-Wege werden ausdrücklich geprüft
-   (Status und Kennung in der Fehlermeldung statt eines stummen „element(s) not found“). */
+/* E2E-Stabilisierung (CI #623, 360x740; Ursache nicht belegt, siehe WP-I7-nachweis.md): Der Vorschlag ist an den Inhalt des Betriebs
+   gebunden (vorschlagBasis: Abweichungen, Personen, Regeln, Einstellungen). Ein PUT /api/bestand DIESER Seite zwischen „Vorschlag erstellen“
+   und „Auswahl prüfen“ ließe die Prüfung zu Recht scheitern (seit-vorschlag-geaendert, fail closed). SCHREIBEN gilt je Seite: Die
+   Schreibruhe wartet nur auf PUTs, die diese Seite bereits angefragt hat — nicht auf einen keepalive-PUT, der erst beim Schließen
+   (pagehide) einer Seite entsteht, auch nicht auf den der Seite des vorigen Tests. Der eigentliche Gewinn ist die Diagnose: Die Antworten
+   der Planer-Wege werden ausdrücklich geprüft; ein Fehlschlag nennt Status und Kennung oder läuft in die Zeitgrenze der Antwort, statt
+   eines stummen „element(s) not found“. */
 const SCHREIBEN = new WeakMap();
 /** Anmelden, Monatsplan öffnen und bis zum Monat `ym` blättern (Zeitwahl „Weiter“/„Zurück“). */
 async function zumPlan(page, testInfo, k, ym = PLANER_YM) {
@@ -48,7 +49,7 @@ async function zumPlan(page, testInfo, k, ym = PLANER_YM) {
   await geheZu(page, "Monatsplan");
   await monatWaehlen(page, ym);
 }
-/** Bis jeder PUT /api/bestand dieser Seite beantwortet ist (Bedingung, keine Wartezeit). */
+/** Bis jeder schon angefragte PUT /api/bestand dieser Seite beantwortet ist (Bedingung, keine Wartezeit; nicht ein erst beim Schließen entstehender). */
 const schreibruhe = async (page) => { const v = SCHREIBEN.get(page); if (v) await v.abgeschlossen(); };
 const istWeg = (weg) => (r) => r.request().method() === "POST" && new URL(r.url()).pathname === `/api/${weg}`;
 /** Antwort eines Planer-Wegs zu einer Bedienung abwarten und prüfen; die Kennung steht bei einem Fehlschlag in der Meldung. */
@@ -98,7 +99,7 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await zumPlan(page, testInfo, "leitung");
     await expect(knopf(page, "Planvorschlag anzeigen")).toHaveAttribute("aria-expanded", "false");
     await axePruefen(page, testInfo, "planer-geschlossen");
-    await schreibruhe(page);   // kein offener Schreibvorgang dieser Seite, der in den nächsten Test fällt
+    await schreibruhe(page);   // kein offener Schreibvorgang dieser Seite, der schon angefragt ist (ein keepalive-PUT beim Schließen entsteht erst danach)
   });
 
   test("geöffnete Flächen: Vorschlag, Erfüllungsbericht, geprüfte Auswahl, geprüfte Rücknahme (nichts geschrieben)", async ({ page }, testInfo) => {
