@@ -25,6 +25,7 @@ import { planFreigabeAktiv } from "./planfreigabe.mjs";
 import { MODULEINSTELLUNGEN_FELDER } from "./branchenmodule.mjs";
 import { KI_FELD } from "./ki-steuerung.mjs";
 import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
+import { RUECKGAENGIG_FELD } from "./planer-rueckgaengig.mjs";
 
 /* Wer Sicherungen seines Betriebs anlegen und sehen darf. Die Leitung
    verwaltet den Betrieb; `kunde` ist der eigene Probierraum mit allen
@@ -260,6 +261,10 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
     if (feld in alt) zurueck[feld] = alt[feld];
     else delete zurueck[feld];
   }
+  /* Rückgängig-Daten der Planvorschlag- und Verbessern-Übernahme (planerRueckgaengig, WP-I7/WP-I9; Betreiberentscheidung 2026-11-28 a):
+     Sie gehören zu genau dem Plan, auf dem die Übernahme lief. Nach dem Rückspielen ist das nicht mehr dieser Plan — weder der
+     heutige Datensatz (er stammt aus der Zeit VOR dem Rückspiel) noch einer aus der Sicherung darf greifen. Sie entfallen. */
+  delete zurueck[RUECKGAENGIG_FELD];
 
   /* Planfreigabe (WP-23): Die Pflicht samt Wann/Wer gilt weiter, wie sie heute ist — eine alte
      Sicherung (vor WP-23 oder vor der Aktivierung) schaltet den Entwurfsschutz nicht still ab.

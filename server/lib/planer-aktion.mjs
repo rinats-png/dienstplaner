@@ -217,6 +217,10 @@ async function schreiben(storeRoh, raum, mit, mandantAlt, mandantNeu, durch, mer
   }
 }
 
+/* Gemeinsame Hilfen für den Verbessern-Weg (WP-I9 PR-B, server/lib/planer-verbessern-aktion.mjs): dasselbe Schreiben (EIN bestandSchreiben mit
+   erwartetem Stand, Nachlesen bei Ausnahme), dasselbe Modulprotokoll und dieselben Änderungseinträge — kein zweiter Mechanismus. */
+export { schreiben as planerSchreiben, mitProtokoll as planerProtokoll, mitAenderungen as planerAenderungen, eigener as planerBetrieb };
+
 /* ------------------------------ Erfüllungsbericht (WP-I8) ------------------------------ */
 /** Die festen Kennungen, wenn es keinen Bericht gibt (die Oberfläche setzt den Text; nie ein Fehlertext des Kerns). */
 export const BERICHT_FEHLER = Object.freeze(["aufwand", "ergebnis_passt_nicht", "fehler", "bericht_ungueltig"]);
@@ -549,7 +553,7 @@ export async function rueckgaengigListeAusgeben({ store, sitzung, rumpf, jetzt }
   const gilt = rueckgaengigFaellig(m, heute, { abgeschlossen: (x) => monatAbgeschlossen(m, x) }).rest;
   const eintraege = [];
   for (const s of gilt) {
-    if (s.ym !== ym) continue;
+    if (s.ym !== ym || s.art !== "planer-uebernahme") continue;   // nur Planvorschlag-Übernahmen (Verbessern-Datensätze: eigener Weg, WP-I9)
     const tage = (Array.isArray(s.eintraege) ? s.eintraege : []).map((x) => (istObjekt(x) && typeof x.schluessel === "string" ? x.schluessel.slice(-10) : "")).filter((d) => TAG.test(d)).sort();
     if (!tage.length) continue;   // unbrauchbarer Datensatz: nicht anbieten (die Rücknahme würde ihn ohnehin ablehnen)
     eintraege.push({ am: String(s.am || ""), uebernahme: s.id, ym: s.ym, anzahl: tage.length, von: tage[0], bis: tage[tage.length - 1], rueckgaengigBis: aufbewahrenBis(s.ym) });

@@ -126,15 +126,15 @@ Erster Stand (9fbc660e): 22 Mutationen, 15 getötet. Nach der Nachbesserung #621
 
 ### Offen / folgt
 
-- **PR-B Übernahme mit Überschreiben:** Verallgemeinerung von Vorwert/Rückgängig in `planer-uebernahme.mjs` (heute nur Vorwert null/„-“), Basis-Fingerprint, `verbesserungAbgleich` vor dem Schreiben auf dem echten Stand, einzelne Änderungen, freigegebener Monat, Provenienz „vorgeschlagen von CENTRIC, übernommen von …“, Protokoll (abgelehnt/angenommen/Variante, wer bestätigt). **Pflichten für PR-B:** Rangabbildung (Entscheidung 4) und Ausweisung des nicht Bewerteten (Entscheidung 7) aus dieser Datei übernehmen, keine eigene Logik; Übernahme nur, wenn alle verbindlichen Stufen bewertet oder ausdrücklich als „nicht bewertet“ bestätigt sind (`ausgleichszeitraum` ist es immer), sonst fail closed; Ruhezeit-Ausnahme nur mit belegter Grundlage samt Voraussetzungen/Ausgleich; Ergebnis nur an Leitung/Planung.
+- **PR-B Übernahme mit Überschreiben** (umgesetzt, Abschnitt „PR-B Übernahme (Server)“ unten): Verallgemeinerung von Vorwert/Rückgängig in `planer-uebernahme.mjs` (heute nur Vorwert null/„-“), Basis-Fingerprint, `verbesserungAbgleich` vor dem Schreiben auf dem echten Stand, einzelne Änderungen, freigegebener Monat, Provenienz „vorgeschlagen von CENTRIC, übernommen von …“, Protokoll (abgelehnt/angenommen/Variante, wer bestätigt). **Pflichten für PR-B:** Rangabbildung (Entscheidung 4) und Ausweisung des nicht Bewerteten (Entscheidung 7) aus dieser Datei übernehmen, keine eigene Logik; Übernahme nur, wenn alle verbindlichen Stufen bewertet oder ausdrücklich als „nicht bewertet“ bestätigt sind (`ausgleichszeitraum` ist es immer), sonst fail closed; Ruhezeit-Ausnahme nur mit belegter Grundlage samt Voraussetzungen/Ausgleich; Ergebnis nur an Leitung/Planung.
 - **PR-C Oberfläche** und der Weg „eigenen Plan trotzdem“ über `bestaetigungen.mjs` (Sammelbestätigung 4.3).
 - Weitere Änderungstypen (Tauschen, Verschieben), Teilverbesserung am Dienst, Fensterauswertung der Vorgaben beim Entfernen statt pauschal fail closed (A1; Delta C2: heute sperrt jede wirkende Muss-Musterregel alle Ersetzungen der Person, obwohl z. B. `montagFrei`, `hoechstensFolge`, `verbotenFolge` mit Diensten durch Entfernen nicht verletzt werden können — Eingrenzung je Musterart folgt), Ersetzen auf Posten mit Pool (C9).
 - **Vorbestehend, außerhalb dieses PR (OFFEN):** `einstellungen.ruhezeit` unter 11 h ist keine belegte Ausnahme; die Planprüfung (`pruefen`, `ruhezeitStufe`) behandelt sie heute als Grenze. Braucht ein eigenes Datenmodell (Grundlage Gesetz/Tarif/BV, Voraussetzungen, Ausgleich). Ausgleichszeitraum § 3 ArbZG wird nirgends im Verbessern bewertet.
 
 ### Betreiberentscheidungen offen
 
-1. Dürfen bereits **veröffentlichte** Einteilungen geändert werden, und mit welcher Benachrichtigung?
-2. **Provenienz:** Rolle oder Person, Sichtbarkeit (Beschäftigte, BR), Aufbewahrung.
+1. ~~Dürfen bereits **veröffentlichte** Einteilungen geändert werden, und mit welcher Benachrichtigung?~~ Entschieden 2026-11-28 (b), umgesetzt in PR-B (siehe unten).
+2. ~~**Provenienz:** Rolle oder Person, Sichtbarkeit (Beschäftigte, BR), Aufbewahrung.~~ Entschieden 2026-11-28 (c, d), umgesetzt in PR-B; Aufbewahrung der Änderungseinträge folgt den bestehenden Fristen.
 3. **Varianten:** mehrere Änderungslisten zur Auswahl oder eine.
 4. Sicht von SV/BR auf die Änderungsliste (heute: nur Leitung/Planung).
 5. „Deutlich besser“ / Stabilitätsgewicht (Preis einer Änderung über den strikten Vorteil hinaus).
@@ -146,3 +146,133 @@ Erster Stand (9fbc660e): 22 Mutationen, 15 getötet. Nach der Nachbesserung #621
 - Rechtsstufe: Abbildung je Art in `stufeVon`; Sonntagsfrei und Sperre lesen dafür das Feld `schwere`, das dort genau `verletzt` bzw. `gesetzlich` trägt.
 - Datenschutz: Personenkennungen, Gründe besonderer Kategorien, personenbeziehbare Zählwerte — nur Leitung/Planung.
 - Laufzeit: je Konflikt bis zu vier Planprüfungen von Umgebung und Monat mit Gesetzesstand; durch das Budget begrenzt, nicht gemessen.
+
+## PR-B Übernahme (Server)
+
+Basis: `integration/release-v4` (06c19a6b, enthält #612–#621). Keine Oberfläche (PR-C), kein Deploy; `PLANER_AN`/`PLANER_AGGREGATE_AN` bleiben AUS, Rechenbudget (40 Mio Personentage / 1 Mio Personenprüfungen / 372 Tage) unverändert. `planer.mjs`, `befunde.mjs`, `fachpruefung.mjs`, `einsatz.mjs` unverändert. Status WP-I9 bleibt BLOCKED bis PR-C.
+
+### Betreiberentscheidungen 2026-11-28 (umgesetzt, nicht abgeschwächt)
+
+| | Entscheidung | Umsetzung |
+|---|---|---|
+| a | Rückgängig: Monatsende + 7 Tage, ≤ 10 je Betrieb, einmalig, auf dem AKTUELLEN Stand neu geprüft, spätere unabhängige Änderungen nie überschrieben, nach Wiederherstellung nicht mehr anwendbar | Datensatz im bestehenden Feld `planerRueckgaengig` (NUR_SERVER, Muster #614), Art `verbessern-uebernahme`; Rücknahme nur, wenn JEDER Schlüssel genau seinen Nachher-Wert hat; Datensatz im selben Schreiben entfernt; `betriebWiederherstellen` verwirft das Feld (auch für Planvorschlag-Datensätze) |
+| b | Entwürfe ohne automatische Benachrichtigung; veröffentlichte Einteilungen nie automatisch geändert oder neu veröffentlicht; Änderung nur über den kontrollierten Entwurfsweg; Mitteilungen nur über eigene Änderungen | `monat-veroeffentlicht` (Hinweis `entwurfsweg`) für Liste, Übernahme und Rücknahme, nichts geschrieben; `mitteilungen.versandt: false`; kein Mitteilungsversand gebaut (PR-C/Betreiber) |
+| c | Herkunft nachvollziehbar; bestätigende Person über stabile Benutzerkennung, keine Klarnamen; Beschäftigte ohne zusätzliche Rechte | `herkunft`, `variante`, `uebernommenVon` (Kennung) je Änderungseintrag; Modulprotokoll mit `von` (Kennung), `rolle`, `variante`, `vorgang`; Sichten und Auskunft siehe unten |
+| d | BR/SV ohne Rechteerweiterung, BR-Personensicht aus | Wege nur Leitung/Planung; Modul „planer“ für den Betriebsrat weiter ausgefiltert (`branchenmodule.mjs`); BR/SV sehen an Änderungseinträgen nur die Standardfelder (`AENDERUNG`) |
+| e | Vorschlag nur bei belegtem Vorteil, nie verschlechtern, nur Leitung/Planung | Übernahme rechnet Bestand, Regeln und Rang am Server neu (`verbesserungNachrechnen`); Antworten nur an Leitung/Planung |
+
+### Wege (`server/lib/planer-verbessern-aktion.mjs`, Registrierung `server/funktionen/daten.mjs`)
+
+| Weg | Rumpf (Positivliste) | Ergebnis |
+|---|---|---|
+| `POST /api/planer-verbessern` | `{ ym }` | `planVerbessern` auf dem ROHEN gespeicherten Bestand mit `heute = betriebstag(Serveruhr)`; Liste im Arbeitsspeicher gehalten (`vv-…`, 24 h, Besitzer Raum + Betrieb + Person, ≤ 5 je Besitzer mit Verdrängung der ältesten eigenen, ≤ 30 bzw. 5000 Änderungen je Raum, ≤ 2000 bzw. 50000 gesamt). Antwort: Kennung, Änderungen (Index, Kennungen, Grund, Wirkung als Zähler), Zähler, `nichtBewertet`, `aufwand`, `ungeprueft`, `konflikteAbgeschnitten`, `mitteilungen: { versandt: false }` |
+| `POST /api/planer-verbessern-uebernahme` | `{ vorschlag, auswahl: [Index], bestaetigt }` | ohne `bestaetigt: true` nur Prüfung (nichts geschrieben); mit: unter der Raumsperre auf frisch gelesenem Rohstand Abschluss, Veröffentlichung, Planer-Sperre, Benutzer, Tage nach heute, Basis-Fingerprint, `verbesserungNachrechnen` für genau die Teilmenge, dann EIN `bestandSchreiben` (erwarteter Stand): Patch, Änderungseinträge, Protokoll (`verbessern-uebernommen`, für nicht Gewähltes `verbessern-abgelehnt`), Rückgängig-Datensatz |
+| `POST /api/planer-verbessern-rueckgaengig` | `{ uebernahme, bestaetigt }` | ohne Bestätigung nur Prüfung; mit: exakte Vorwerte zurück, Protokoll `verbessern-rueckgaengig`, Datensatz entfernt. Nur die Rechte (keine Planer-Freigabe, wie C-4) |
+| `POST /api/planer-verbessern-ablehnen` | `{ vorschlag }` | `verbessern-abgelehnt` (Anzahl, Zeitraum) atomar ins Protokoll, Liste entwertet. Nur die Rechte |
+
+- **Rechte:** dieselbe Prüfung wie die Übernahme (`planerAktionErlaubt`: Leitung/Planung mit `plan.edit.all`, nie Demo, nie Sicherungsschlüssel; Kundenrolle, Schichtverantwortung, Betriebsrat, Beschäftigte 403). In `daten.mjs`: Rolle → Bremse „schreiben“ → Aktion → Spur ohne Person/Tag/Namen. `kontext` nur aus Sitzung, Serveruhr und Schalter (`kontextAus`).
+- **Fail closed:** `PLANER_AN` aus ⇒ Liste und Übernahme `planer-nicht-freigegeben` vor jedem Lesen und Rechnen; Pause, Planer-Schalter, Hauptschalter, Mitbestimmungsfrage, Modus über `planerSperre` (aus `planer-uebernahme.mjs`, jetzt exportiert). Unbekannte Felder (`aenderungen`, `wirkung`, `basis`, `freigabe`, `rolle`, `demo`, …) 400. Engine-Fehler werden auf feste Kennungen abgebildet (`verbesserung-abgelehnt` mit Prüfkennung aus einer Werteliste, `aufwand-erschoepft`, …), nie ein Text des Kerns.
+- **Schreiben:** dieselben Hilfen wie die Planvorschlag-Aktion (`planerSchreiben`, `planerProtokoll`, `planerAenderungen`, aus `planer-aktion.mjs` exportiert): Gestaltprüfung, EIN `bestandSchreiben` mit erwartetem Stand, 409 `konflikt`, bei Ausnahme Nachlesen über ein Merkmal. Mehrfachklick: Laufmarke vor dem ersten `await` und Zustand der Liste unter der Raumsperre.
+
+### Entscheidungen und Annahmen dieses Schritts
+
+1. **Stabile Benutzerkennung = Personenkennung der Sitzung** (`sitzung.person`, Kennungsmuster `/^[A-Za-z0-9_.-]{1,64}$/`, Person im Betrieb vorhanden). Die Sitzung trägt sonst nur `name` (Klarname, ausgeschlossen), `konto` (aus dem Zugangscode abgeleiteter Ablageschlüssel, kein Protokollwert) und bei Kontositzungen `herkunft.accountId` (betriebsübergreifende Kennung, im Betrieb unnötig). **Ohne Personenkennung (z. B. Leitungscode ohne Person): fail closed** (`benutzerkennung-fehlt`, alle vier Wege), weil die Betreiberentscheidung c die bestätigende PERSON nachvollziehbar verlangt; eine Rolle allein genügt nicht. Restrisiko: Eine Personenkennung, die selbst einen Namen enthält, wäre ein Klarname — Kennungen vergibt die Anwendung; nicht weiter geprüft.
+2. **Rang am Server (Delta C4):** neue Engine-Funktion `verbesserungNachrechnen(m, ym, aenderungen, { heute })` in `planer-verbessern.mjs`: derselbe Bestandsabgleich wie `verbesserungAbgleich` (jetzt gemeinsamer Kern `bestandAbgleich`), aber Änderungen OHNE `wirkung` (mit `wirkung`: `form`), gemeinsam für die ganze Teilmenge (Wechselwirkungen), und am Ende der Rangvektor vorher/nachher über die vereinigte Umgebung mit derselben Abbildung wie im Lauf (`stufeVon`, `rangUmgebung`, Vorgabenbefunde, Verteilung) neu gerechnet; „nie schlechter, strikt besser“, sonst `wirkung`. Vorgaben-Budget erschöpft ⇒ `aufwand` (fail closed). Kosten doppelt angemeldet. Die Antwort trägt diese Server-Wirkung; die gehaltene Wirkung wird nur angezeigt.
+3. **Nicht bewertet:** Die Übernahme gilt als ausdrückliche Bestätigung des in der Liste ausgewiesenen `nichtBewertet` (`ausgleichszeitraum`, `wunsch` immer). Weist die Nachrechnung der Teilmenge etwas zusätzlich als nicht bewertet aus: `nicht-bewertet-unbestaetigt` (409), fail closed.
+4. **Veröffentlichte Monate:** Prüfung `freigegebeneMonate(m).has(ym)` beim Erzeugen, bei der Übernahme (auf dem frisch gelesenen Stand — `vorschlagBasis` enthält `freigaben` nicht) und bei der Rücknahme. Auch die Rücknahme ändert die Einteilung, also auch sie nur über den Entwurfsweg.
+5. **Rückgängig verallgemeinert** (`planer-uebernahme.mjs`: `ersetzenAnwenden`, `ersetzenRueckgaengigPruefen`, `ersetzenRueckgaengigAnwenden`, `ersetzenZustand`; der strenge Planvorschlag-Leser `rueckLesen` bleibt unverändert), siehe nächster Abschnitt.
+6. **Ablehnung:** eigener Weg für die ganze Liste; bei einer Übernahme zählen die nicht gewählten Indizes als abgelehnt (zweiter Protokolleintrag im selben Schreiben). Protokolleinträge tragen `vorgang` (Kennung der Liste bzw. des Datensatzes), damit Übernahme, Ablehnung und Rücknahme zusammen nachvollziehbar sind.
+7. **Planvorschlag-Liste (`/api/planer-rueckgaengig-liste`)** nennt nur noch Datensätze der Art `planer-uebernahme`; der Planvorschlag-Weg lehnt Verbessern-Datensätze ohnehin ab (`rueckgaengig-ungueltig`), der Verbessern-Weg Planvorschlag-Datensätze (`rueckgaengig-unbekannt`). Eine Liste der Verbessern-Datensätze für die Oberfläche folgt mit PR-C.
+
+### Rückgängig: Schlüsselpaar, exakte Vorwerte, Beweis „unverändert seit Übernahme“
+
+Eine Ersetzung schreibt genau zwei Schlüssel in EINEM Patch (`patchAnwenden`, nur `abweichungen`, nie ganz überschrieben): `von|Tag`: D → „-“ und `nach|Tag`: fehlt/„-“ → D. Der Datensatz speichert je Schlüssel `{ schluessel, vorher, nachher }` in fester Paarfolge; `vorher` ist exakt: `null` = Schlüssel fehlte (die Rücknahme ENTFERNT ihn, die Schichtfolge greift wieder), „-“ = ausdrücklich frei, sonst der Dienst. Dazu `zustand` = SHA-256 über Art, Monat und alle (Schlüssel, Vorwert, Nachwert); der Leser verlangt Paarform (von: Dienst → „-“, nach: fehlt/„-“ → derselbe Dienst, gleicher Tag) und passenden Zustand, sonst `rueckgaengig-ungueltig`.
+
+**Behauptung:** Eine Rücknahme überschreibt nie eine Änderung, die nach der Übernahme an einem ihrer Schlüssel gemacht wurde. **Begründung:** (1) Die Rücknahme liest den Bestand unter der Raumsperre frisch und schreibt mit diesem Stand als erwartetem Stand (sonst 409) — zwischen Prüfung und Schreiben ändert sich nichts. (2) Geprüft wird je Schlüssel `hat(ab, k) && ab[k] === nachher` (der Nachwert ist nie `null`); jede spätere Änderung des Schlüssels — anderer Wert, „-“, Entfernen — macht die Bedingung falsch, und ein abgelehnter Schlüssel lehnt die ganze Rücknahme ab. (3) Der Patch nennt nur die Schlüssel des Datensatzes; andere Schlüssel bleiben. (4) Derselbe Wert nach einer späteren Änderung (A → B → A) ist vom Stand nicht unterscheidbar und gilt als unverändert — der Plan ist dann derselbe, nichts Späteres geht verloren. Tests: `von` geändert, `von` gelöscht, `nach` geändert — je abgelehnt, nichts geschrieben, Datensatz bleibt.
+
+### Sicherung und Wiederherstellung
+
+`betriebWiederherstellen` (`sicherungen.mjs`) holte bisher alles außerhalb `VOLL_BETRIEB` aus dem AKTUELLEN Stand — also auch `planerRueckgaengig`, während `abweichungen` aus der Sicherung kamen. Ein Datensatz aus der Zeit vor dem Rückspiel hätte so auf den zurückgespielten Plan gepasst, sobald die Sicherung nach der Übernahme entstand (Schlüssel = Nachwerte). **Jetzt verwirft die Wiederherstellung das Feld ganz** (beide Arten). Test: Sicherung vor UND nach der Übernahme, Wiederherstellung, Rücknahme mit und ohne Bestätigung `rueckgaengig-unbekannt`, nichts geschrieben. Restrisiko: Eine raumweite Wiederherstellung durch den Betreiber (`werkzeug/ablage-sicherung.mjs`, ganzer Bestand) bringt Datensätze zusammen mit genau dem Plan zurück, zu dem sie gehören; dort greift weiter die Prüfung „unverändert seit Übernahme“ (Betreiberweg, nicht geändert).
+
+### Entwurfsweg für veröffentlichte Monate (bestehende Funktion, nicht neu gebaut)
+
+1. Die Leitung nimmt die Freigabe des Monats zurück (`PUT /api/bestand`, `freigaben` ohne den Monat; nur `org.edit`, RECHTEMATRIX Zeile „Planfreigabe“, WP-23b; der Server vermerkt die Rücknahme im Betriebsprotokoll und rastet die Pflicht ein).
+2. Der Monat ist wieder Entwurf: Verbessern-Liste, Prüfung und Übernahme wie oben.
+3. Ausdrückliche erneute Freigabe durch Leitung/Planung (`plan.publish`).
+
+Kehrseite (offen, Betreiber/PR-C): Nach der Rücknahme der Freigabe sehen Beschäftigte die Tage des Monats nach heute nicht mehr (Entwurfsfilter, RECHTEMATRIX ²⁷: „Ob ein Monat nach der Rücknahme … wieder Entwurf wird, ist fachlich offen“). Einen Entwurf NEBEN einem sichtbar bleibenden veröffentlichten Stand gibt es im Datenmodell nicht. Mitteilungen an Beschäftigte bei der erneuten Freigabe (nur die eigenen Änderungen, ohne Gründe, ohne Daten anderer) sind nicht gebaut.
+
+### Provenienz, Protokoll, Sichten
+
+- Änderungseinträge (`aenderungen`, bestehendes Format `id, personId, datum, von, nach, zeit, vorlauf, quelle`) je Schlüssel: `quelle: "planer-verbessern"` bzw. `"planer-verbessern-rueckgaengig"`, dazu `herkunft: "centric-verbessern"` (vorgeschlagen von CENTRIC, Verbessern), `variante: "standard"`, `uebernommenVon: <Kennung>`. Kein Grund, keine Wirkung, kein Name.
+- Sichten: Leitung/Planung vollständig; Betriebsrat und Schichtverantwortung nur die Standardfelder (`AENDERUNG`-Positivliste, `sicht.mjs`) — keine Herkunft, keine Kennung; Beschäftigte bekommen keine Änderungseinträge (`WEG`). Art.-15-Auskunft: eigene Änderungseinträge mit Herkunft, aber ohne `uebernommenVon` (Angabe über eine andere Person; `auskunft.mjs`).
+- Modulprotokoll (`modul: "planer"`): `verbessern-uebernommen`, `verbessern-abgelehnt`, `verbessern-rueckgaengig` mit genau `modul, art, am, von (Kennung), rolle, variante, anzahl, zeitraum, vorgang` — nie Person|Tag, Namen, Gründe („schutz“, „einschraenkung“ …). Betriebsrat: Modul „planer“ weiter ausgefiltert; Beschäftigte/Schichtverantwortung: kein Protokoll.
+
+### Laufzeit
+
+Gemessen lokal (Windows, Node 24, ein Prozess, synthetisch; Skript im Scratchpad, nicht im Repo): Betrieb mit **80 Personen**, Dezember voll belegt (F/F/S/S/N/-/- rotierend, Bedarf je Dienst), dazu 2 bzw. 8 gebaute Ruhezeitkonflikte.
+
+| Fall | Konflikte gefunden | untersucht | `ungeprueft` | Aufwand verbraucht | Laufzeit `planVerbessern` |
+|---|---|---|---|---|---|
+| 80 P., 2 gebaut | 82 | 1 (unverändert, kein freier Ersatz im voll belegten Plan) | 81 | 906 134 von 1 000 000, `ausgeschoepft: true` | 1,17 s |
+| 80 P., 8 gebaut | 89 | 1 | 88 | 906 134, `ausgeschoepft: true` | 0,94 s |
+| (Vorlauf mit konfliktreicher Rotation) | 423 | 1 | 422 | 906 134, `ausgeschoepft: true` | 1,49 s |
+| Prüfbetrieb der Aktion (5 + 7 Personen, 2 Konflikte) | 4 | 4 | 0 | — | rund 0,25 s |
+
+Ehrliche Lesart: Das Budget (1 Mio Personenprüfungen, unverändert) reicht bei 80 Personen für **einen** Konflikt je Lauf (die Schlussprüfung ist vorab reserviert), der Rest wird `ungeprueft` ausgewiesen, Laufzeit rund 1–1,5 s synchron im Anfrageprozess. Der Weg bricht nie mitten im Schreiben ab: gerechnet wird vor dem Schreiben; die Übernahme rechnet `verbesserungNachrechnen` (doppelt angemeldete Schlusskosten) ebenfalls vor dem einen Schreibvorgang. `verbesserungNachrechnen` bei 80 Personen ist **ungemessen** (der Messbetrieb lieferte keine Änderung); nach der Kostenformel liegt es in derselben Größenordnung wie die Schlussprüfung. Ein großer Betrieb mit vielen Konflikten bekommt also nur sehr kleine Listen; eine Zeitgrenze (statt nur der Aufwandsgrenze) und ein Abbruch außerhalb des Anfrageprozesses sind vor der Freigabe von `PLANER_AN` offen.
+
+### Tests (`pruefungen/intelligence-planer-verbessern-aktion.test.js`, 25 Tests; Engine-Ergänzungen in `intelligence-planer-verbessern.test.js`, 3 Tests)
+
+| Gruppe | Inhalt |
+|---|---|
+| 0 | `PLANER_AN` im Code AUS; Liste mit zwei Ersetzungen nur Kennungen/Zähler, keine Namen, kein Person\|Tag, nichts geschrieben |
+| 1 | Planer aus: nichts gerechnet (Zähler `planVerbessern` und `verbesserungNachrechnen`), nichts geschrieben; gehaltene Liste nach dem Ausschalten nicht übernehmbar; Rücknahme und Ablehnung gehen; Planer-Schalter im Betrieb aus |
+| 2 | Rollenmatrix (Leitung, Planung ja; SV, Beschäftigte, BR, Kundenrolle, Demo-Leitung, Demo-Planung 403; ohne Sitzung 401) über alle vier Wege; Leitung ohne Personenkennung `benutzerkennung-fehlt`; Rumpf-Positivliste (u. a. `aenderungen`, `wirkung`, `basis`, `freigabe`, `rolle`, `demo`, `patch`, falsche Bestätigung) und ungültige Auswahl |
+| 3 | veröffentlichter Monat (Liste, Übernahme mit/ohne Bestätigung, Rücknahme): `monat-veroeffentlicht` + `entwurfsweg`, nichts gerechnet/geschrieben, keine Mitteilung; vergangener Monat; Tag der Änderung inzwischen heute (Berlin 00:30); abgeschlossener Monat |
+| 4 | Teilmenge (nur gewählte Schlüsselpaare, Rest als abgelehnt protokolliert, Nachrechnung mit genau der Teilmenge, Anheftungen byte-gleich, Prüfen schreibt nichts, zweiter Versuch `bereits-uebernommen`); Wechselwirkung (zwei je gültige Änderungen, gleiche Ersatzperson an Folgetagen: gemeinsam abgelehnt, einzeln übernommen); Rang am Server (verfälschte gehaltene Wirkung wirkt nie, Antwort = Server-Nachrechnung; Änderung ohne Auslöser abgelehnt); Basis geändert (Einteilung, Anheftung); Doppelklick; ETag-Konflikt und neuer Versuch; Fehler beim 1./2./3./4./6. Schreibzugriff: alles oder nichts |
+| 5 | Vorwert „fehlte“ vs. „-“ exakt (Datensatz und Rückstand), einmalig, Protokoll; unabhängige Änderung je Schlüssel (von geändert, von gelöscht, nach geändert) abgelehnt; Frist (08.01.2027: 410) und Zehnergrenze mit Verdrängung; Sicherung vor/nach der Übernahme + Wiederherstellung: Datensatz greift nie; Zustandsnachweis (verfälschter Vorwert, verfälschtes Paar, Hash, halbes Paar), Kreuzung mit dem Planvorschlag-Weg und seiner Liste |
+| 6 | Provenienz (Herkunft, Variante, Kennung, keine Namen) und Sichten (Beschäftigte, BR, SV ohne Herkunft/Kennung/Protokoll/Datensatz; Auskunft ohne Kennung Dritter); Ablehnen (Protokoll, Liste entwertet, keine Planänderung/Mitteilung, Schreibfehler: nichts); Mandantentrennung (anderer Raum, zweiter Betrieb im selben Raum mit gleicher Personenkennung); PUT mit mitgeschickten Rückgängig-Daten wirkungslos |
+| 7 | Kalender: Liste im Dezember für Januar 2027 (Frist 07.02.2027), 29.02.2028 (Frist 07.03.2028), je Übernahme und Rücknahme bis zum Ausgangsstand |
+| Engine | C1: Dienstart „Frei“ (Name) bzw. Kürzel „frei“ ⇒ „mindestens“ × frei verletzbar; `verbesserungNachrechnen` (Rang je Einzeländerung, `form` mit Wirkung und leer, beide gemeinsam, Wechselwirkung, ohne Auslöser, Tag heute) |
+
+### Review #621 C1 (mitgenommen)
+
+`zaehlregelWirktBeimEntfernen` gleicht das Ereignis zuerst gegen Kennung, Kürzel und Name der Dienstarten ab; trifft es eine Dienstart UND ist es „frei“, ist es mehrdeutig ⇒ verletzbar (fail closed). Vorher galt „frei“ immer als freier Tag, und „mindestens N freie Tage“ wurde mit einer Dienstart „Frei“ als nicht verletzbar übergangen.
+
+### Mutationen (je einzeln, danach zurückgesetzt; Werkzeug im Scratchpad, Lauf der genannten Prüfdatei je Mutation)
+
+17 Mutationen gelaufen (je ganze Prüfdatei), **16 getötet, 1 überlebend (gleichwertig)**. Sieben weitere vorbereitete Mutationen (M18–M24: Mitteilungshinweis, Vergangen-Prüfung der Aktion, Laufmarke, von-Schlüssel in `ersetzenAnwenden`, Ablehnungsprotokoll, Provenienzfelder, neu nicht Bewertetes) wurden **nicht ausgewertet**: Der Lauf wurde wegen Speichermangels des Rechners abgebrochen (M18 ohne Ergebnis); die Quelldateien wurden danach auf den Ausgangsstand geprüft (alle Stellen wieder genau einmal vorhanden).
+
+| Nr. | Mutation | Ergebnis |
+|---|---|---|
+| M1 | Veröffentlicht-Prüfung beim Erzeugen entfernt | rot: 3 (veröffentlichter Monat) |
+| M2 | Veröffentlicht-Prüfung in der Übernahme entfernt | rot: 3 |
+| M3 | Basis-Fingerprint nicht verglichen | rot: 4 (seit der Liste geändert) |
+| M4 | Ergebnis der Nachrechnung ignoriert | rot: 4 (Wechselwirkung, Rang am Server) |
+| M5 | Sitzung ohne Person gilt als Benutzer („null“) | rot: 2 (ohne Personenkennung) |
+| M6 | nicht Gewähltes nicht als abgelehnt protokolliert | rot: 4 (Teilmenge) |
+| M7 | Planer-Freigabe in der Übernahme nicht geprüft | rot: 1 |
+| M8 | Vorwert „fehlte“ als „-“ gespeichert | rot: 3 Tests (5, 7) |
+| M9 | Rücknahme prüft nur den von-Schlüssel | rot: 5 (nach geändert) |
+| M10 | fehlender Schlüssel gilt als „-“ | rot: 5 (von gelöscht) |
+| M11 | Rückgängig-Daten beim Wiederherstellen behalten | rot: 5 (Wiederherstellung) |
+| M12 | Zustandsnachweis nicht geprüft | rot: 5 (Zustandsnachweis) |
+| M13 | Rangregel „nie schlechter, strikt besser“ in der Nachrechnung entfernt | **überlebt** (Engine- und Aktionsdatei, 71/71 grün) |
+| M14 | keine Nachrechnung (gehaltener Liste vertraut) | rot: 3 Tests (4) |
+| M15 | C1: Dienstart „Frei“ nicht als mehrdeutig erkannt | rot: Engine C1 |
+| M16 | Auskunft gibt die Kennung der bestätigenden Person heraus | rot: 6 (Provenienz) |
+| M17 | Planvorschlag-Liste nennt Verbessern-Datensätze | rot: 5 (Zustandsnachweis/Kreuzung) |
+
+Überlebend, begründet: **M13** — wie B5-M1 in PR-A: Die Nachrechnung verlangt vorher schon „Befund des Grunds weg“ und „kein neuer oder höher eingestufter Befund“ (Umgebung und Prüfzeitraum); damit sinkt mindestens eine verbindliche Stufe strikt und keine steigt — die Rangregel ist in allen gebauten Fällen schon erfüllt. Sie bleibt als fail-closed-Schicht.
+
+### Offen für PR-C und Betreiber
+
+- **PR-C:** Oberfläche (Liste, Auswahl, Prüfen, Bestätigen, Ablehnen, Rücknahme samt Liste der Verbessern-Datensätze nach dem Neuladen), „trotzdem“-Weg über `bestaetigungen.mjs`, Mitteilungen bei tatsächlicher Veröffentlichung nur über eigene Änderungen (ohne interne Gründe, Bewertungen, Daten anderer; Versand selbst nicht gebaut).
+- **Betreiber:** Varianten (heute eine Liste `standard`); Eingrenzung A1 (Muster-/Blockregeln beim Entfernen pauschal fail closed); BR/SV-Sicht auf Liste und Protokoll (heute keine); Entwurf neben sichtbarem veröffentlichtem Stand (siehe Entwurfsweg); „deutlich besser“/Stabilitätsgewicht; Ruhezeit-Ausnahmen und Ausgleichszeitraum (unverändert offen aus PR-A).
+- Vor Freigabe von `PLANER_AN`: Messung an einem großen Betrieb mit vielen Konflikten (siehe Laufzeit), Zeitlimit/Abbruch des synchronen Laufs (heute nur Aufwandsgrenze).
+
+### Risiken für den unabhängigen Review
+
+- **Rechte:** Wege nur über `planerAktionErlaubt` (daten.mjs und Aktion); Benutzerkennung aus `sitzung.person` — Annahme, dass die Personenkennung stabil und namensfrei ist; Leitung ohne Person kann Verbessern nicht nutzen (gewollt, fail closed).
+- **Datenintegrität:** Rücknahme verlangt alle Schlüssel exakt; der Datensatz liegt am Betrieb und wird nur von dieser Aktion geschrieben (NUR_SERVER, `bestand-anlegen` verwirft, PUT füllt zurück); die Wiederherstellung verwirft ihn jetzt auch für Planvorschlag-Datensätze (Verhaltensänderung gegenüber #614). Zwischen Liste und Übernahme schützt der Basis-Fingerprint (Monat ± 31 Tage); `freigaben` ist nicht Teil der Basis, darum eigene Prüfung.
+- **Veröffentlichung:** Prüfung über `freigegebeneMonate` je Weg; der Entwurfsweg ist die bestehende Rücknahme der Freigabe (Kehrseite oben). Die Rangregel in der Nachrechnung ist wie B5-M1 in PR-A in allen gebauten Fällen durch „Befund weg“ und „kein neuer Befund“ schon erfüllt (siehe Mutation M13).

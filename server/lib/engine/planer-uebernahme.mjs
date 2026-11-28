@@ -122,8 +122,8 @@ export function darfUebernehmen(kontext) {
   return UEBERNAHME_ROLLEN.includes(kontext.rolle) && darf(kontext.rolle, "plan.edit.all");
 }
 
-/** Planer-Freigabe wie im Einstieg (ohne Planlauf): null = frei, sonst die Kennung. */
-function planerSperre(m, kontext) {
+/** Planer-Freigabe wie im Einstieg (ohne Planlauf): null = frei, sonst die Kennung. Auch für den Verbessern-Weg (WP-I9 PR-B). */
+export function planerSperre(m, kontext) {
   if (!(PLANER_AN || kontext.freigabe === true)) return "planer-nicht-freigegeben";
   const e = m.einstellungen;
   let pause = true;
@@ -374,6 +374,183 @@ export function rueckgaengigAnwenden(m, ym, rueckgaengig, kontext) {
     const tage = p.eintraege.map((e) => e.schluessel.slice(-10)).sort();
     return { ok: true, patch,
       protokoll: { modul: "planer", art: UEBERNAHME_PROTOKOLL.rueckgaengig, am: kontext.jetzt, von: kontext.rolle, anzahl: p.eintraege.length, zeitraum: { von: tage[0], bis: tage[tage.length - 1] } },
+      aenderungen };
+  } catch {
+    return nein("anwendung-fehlgeschlagen");
+  }
+}
+
+/* ==========================================================================
+   VERALLGEMEINERT: ERSETZEN MIT EXAKTEN VORWERTEN (WP-I9 PR-B, Verbessern)
+
+   Eine Ersetzung ist ein Schlüsselpaar am selben Tag: `von|Tag` (Dienst D → „-“) und `nach|Tag` (fehlt oder „-“ → D). Beide gehen
+   in EINEN Patch (nur diese Schlüssel). Die Vorwerte werden exakt gespeichert: `null` heißt „Schlüssel fehlte“ (Rücknahme entfernt ihn
+   wieder, die Schichtfolge greift dann wie vorher), „-“ heißt „ausdrücklich frei“ — beides ist nicht dasselbe. Rücknahme nur, wenn
+   JEDER Schlüssel des Datensatzes jetzt genau seinen Nachher-Wert hat (sonst wird nichts zurückgenommen: eine spätere unabhängige
+   Änderung wird nie überschrieben), nicht angeheftet, nicht vergangen, Monat nicht abgeschlossen. Der Datensatz trägt einen
+   Zustandsnachweis (`zustand`: Hash über Monat, Schlüssel, Vor- und Nachwerte); passt er nicht, ist er unbrauchbar.
+   Rein; wirft nie; die Eingaben bleiben unverändert. Der Verbessern-Weg (server/lib/planer-verbessern-aktion.mjs) schreibt.
+   ========================================================================== */
+/** Art des Rückgängig-Datensatzes und des Protokolls (Modul „planer“). */
+export const ERSETZEN_ART = "verbessern-uebernahme";
+export const ERSETZEN_PROTOKOLL = Object.freeze({ uebernommen: "verbessern-uebernommen", rueckgaengig: "verbessern-rueckgaengig", abgelehnt: "verbessern-abgelehnt" });
+/** Herkunft der Änderungseinträge (Provenienz): vorgeschlagen von CENTRIC (Verbessern). */
+export const ERSETZEN_HERKUNFT = "centric-verbessern";
+/** Höchstzahl Ersetzungen je Übernahme (= Obergrenze der Änderungsliste, planer-verbessern.mjs). */
+export const ERSETZEN_GRENZE = Object.freeze({ aenderungen: 500 });
+/** Stabile Benutzerkennung (Personenkennung der Sitzung, nie ein Name): Muster wie die Kennungen der Änderungsliste. */
+const BENUTZER = /^[A-Za-z0-9_.-]{1,64}$/;
+/** Ist `x` eine stabile Benutzerkennung? (Kennung der bestätigenden Person, kein Klarname.) */
+export const benutzerkennungOk = (x) => typeof x === "string" && BENUTZER.test(x);
+
+/** Zustandsnachweis eines Ersetzen-Datensatzes (Monat, Schlüssel, Vor- und Nachwerte in fester Reihenfolge). */
+export function ersetzenZustand(ym, eintraege) {
+  return `sha256:${sha256Hex(stabil({ v: 1, art: ERSETZEN_ART, ym, eintraege: eintraege.map((e) => [e.schluessel, e.vorher, e.nachher]) }))}`;
+}
+
+/** Vorwert eines Ersetzen-Eintrags: null (fehlte), „-“ (frei) oder eine Dienstkennung. */
+const vorwertOk = (w) => w === null || w === "-" || kennungOk(w);
+
+/**
+ * Die Übernahme einer (vorher geprüften) Ersetzen-Liste als Daten: Patch genau der Schlüsselpaare, exakte Vorwerte, Rückgängig-Datensatz,
+ * Änderungseinträge mit Herkunft, Protokoll. Verlangt die Bestätigung und eine stabile Benutzerkennung. Der Bestand muss die Liste noch
+ * tragen (`von|Tag` = Dienst, `nach|Tag` fehlt oder „-“), sonst `seit-vorschlag-geaendert` — die fachliche Prüfung (Regeln, Rang) ist
+ * Sache von verbesserungNachrechnen und läuft VOR diesem Schritt auf demselben Stand.
+ * @param {any} m @param {string} ym @param {{ datum: string, dienstId: any, vonPersonId: any, nachPersonId: any }[]} liste
+ * @param {any} kontext @param {{ benutzer: string, basis: string, variante: string }} o
+ */
+export function ersetzenAnwenden(m, ym, liste, kontext, o) {
+  try {
+    if (!darfUebernehmen(kontext)) return nein("keine-berechtigung");
+    if (kontext.bestaetigt !== true) return nein("bestaetigung-fehlt");
+    const v = vorpruefung(m, ym, kontext);
+    if (v) return nein(v);
+    if (!istObjekt(o) || !benutzerkennungOk(o.benutzer)) return nein("benutzerkennung-fehlt");
+    if (typeof o.basis !== "string" || !o.basis.startsWith("sha256:") || typeof o.variante !== "string" || !BENUTZER.test(o.variante)) return nein("vorschlag-ungueltig");
+    if (!Array.isArray(liste) || !liste.length || liste.length > ERSETZEN_GRENZE.aenderungen) return nein("auswahl-ungueltig");
+    const anh = anheftungenLesen(m);
+    if (!anh.ok) return nein("anheftungen-unlesbar");
+    const ab = m.abweichungen;
+    const t = /** @type {Date} */ (zeitAus(kontext));
+    const heute = betriebstag(t);
+    const patch = { abweichungen: {} };
+    const eintraege = [];
+    const aenderungen = [];
+    const gesehen = new Set();
+    for (const x of liste) {
+      if (!istObjekt(x) || !kennungOk(x.dienstId) || x.dienstId === "-" || !kennungOk(x.vonPersonId) || !kennungOk(x.nachPersonId)) return nein("auswahl-ungueltig");
+      const kv = `${x.vonPersonId}|${x.datum}`, kn = `${x.nachPersonId}|${x.datum}`;
+      if (!schluesselOk(kv, ym) || !schluesselOk(kn, ym) || kv === kn || gesehen.has(kv) || gesehen.has(kn)) return nein("auswahl-ungueltig");
+      gesehen.add(kv); gesehen.add(kn);
+      if (vergangen(x.datum, kontext) || x.datum <= heute) return nein("vergangen");
+      if (anh.aktiv.has(kv) || anh.aktiv.has(kn)) return nein("angeheftet");
+      if (!hat(ab, kv) || ab[kv] !== x.dienstId) return nein("seit-vorschlag-geaendert");
+      if (hat(ab, kn) && ab[kn] !== "-") return nein("seit-vorschlag-geaendert");
+      const vorN = hat(ab, kn) ? "-" : null;
+      patch.abweichungen[kv] = "-";
+      patch.abweichungen[kn] = x.dienstId;
+      eintraege.push({ schluessel: kv, vorher: x.dienstId, nachher: "-" }, { schluessel: kn, vorher: vorN, nachher: x.dienstId });
+      const prov = { quelle: "planer-verbessern", herkunft: ERSETZEN_HERKUNFT, variante: o.variante, uebernommenVon: o.benutzer };
+      aenderungen.push(
+        { id: kennung("c-vu-", o.basis, kontext.jetzt, kv), personId: x.vonPersonId, datum: x.datum, von: x.dienstId, nach: "-", zeit: zeitText(t), vorlauf: between(heute, x.datum), ...prov },
+        { id: kennung("c-vu-", o.basis, kontext.jetzt, kn), personId: x.nachPersonId, datum: x.datum, von: "-", nach: x.dienstId, zeit: zeitText(t), vorlauf: between(heute, x.datum), ...prov });
+    }
+    const tage = liste.map((x) => x.datum).sort();
+    const personen = new Set(liste.flatMap((x) => [String(x.vonPersonId), String(x.nachPersonId)]));
+    return {
+      ok: true,
+      patch,
+      rueckgaengig: { art: ERSETZEN_ART, ym, basis: o.basis, am: kontext.jetzt, eintraege, zustand: ersetzenZustand(ym, eintraege) },
+      protokoll: { modul: "planer", art: ERSETZEN_PROTOKOLL.uebernommen, am: kontext.jetzt, von: o.benutzer, rolle: kontext.rolle, variante: o.variante,
+        anzahl: liste.length, zeitraum: { von: tage[0], bis: tage[tage.length - 1] } },
+      aenderungen,
+      /* Nur ein Hinweis als Daten: hier wird nichts verschickt (Entwurfsänderung, Betreiberentscheidung 2026-11-28 b). */
+      mitteilungen: { versandt: false, planFreigegeben: freigegebeneMonate(m).has(ym), betroffenePersonen: personen.size },
+    };
+  } catch {
+    return nein("anwendung-fehlgeschlagen");
+  }
+}
+
+/** Ersetzen-Datensatz lesen (streng): Paare am selben Tag, Vorwerte exakt (null | „-“ | Dienst), Zustandsnachweis passend; sonst null. */
+function ersetzenRueckLesen(ym, r) {
+  if (!istObjekt(r) || r.art !== ERSETZEN_ART || r.ym !== ym || !Array.isArray(r.eintraege) || !r.eintraege.length || r.eintraege.length % 2 !== 0
+    || r.eintraege.length > 2 * ERSETZEN_GRENZE.aenderungen) return null;
+  const schl = new Set();
+  for (let i = 0; i < r.eintraege.length; i += 2) {
+    const v = r.eintraege[i], n = r.eintraege[i + 1];
+    for (const e of [v, n]) {
+      if (!istObjekt(e) || !schluesselOk(e.schluessel, ym) || schl.has(e.schluessel) || !vorwertOk(e.vorher) || !(e.nachher === "-" || kennungOk(e.nachher))) return null;
+      schl.add(e.schluessel);
+    }
+    /* von: Dienst → „-“; nach: fehlt/„-“ → derselbe Dienst; derselbe Tag. */
+    if (v.vorher === null || v.vorher === "-" || v.nachher !== "-" || !(n.vorher === null || n.vorher === "-") || n.nachher !== v.vorher
+      || v.schluessel.slice(-10) !== n.schluessel.slice(-10)) return null;
+  }
+  if (typeof r.zustand !== "string" || r.zustand !== ersetzenZustand(ym, r.eintraege)) return null;
+  return r.eintraege;
+}
+
+/**
+ * Prüft die Rücknahme einer Ersetzen-Übernahme auf dem AKTUELLEN Bestand: jeder Schlüssel genau auf seinem Nachher-Wert („fehlt“ ≠ „-“),
+ * keiner angeheftet, kein Tag vergangen, Monat nicht abgeschlossen; Datensatz mit passendem Zustandsnachweis. Atomar: ein abgelehnter
+ * Schlüssel lehnt alles ab (Index und Kennung, nie Person|Tag).
+ * @param {any} m @param {string} ym @param {any} satz @param {any} kontext
+ */
+export function ersetzenRueckgaengigPruefen(m, ym, satz, kontext) {
+  try {
+    const v = vorpruefung(m, ym, kontext);
+    if (v) return nein(v);
+    const eintraege = ersetzenRueckLesen(ym, satz);
+    if (!eintraege) return nein("rueckgaengig-ungueltig");
+    const anh = anheftungenLesen(m);
+    if (!anh.ok) return nein("anheftungen-unlesbar");
+    const ab = m.abweichungen;
+    const jetzt = (k) => (hat(ab, k) ? ab[k] : null);
+    if (eintraege.every((e) => jetzt(e.schluessel) === e.vorher)) return nein("bereits-rueckgaengig");
+    const abgelehnt = [];
+    eintraege.forEach((e, index) => {
+      if (vergangen(e.schluessel.slice(-10), kontext) || e.schluessel.slice(-10) <= betriebstag(/** @type {Date} */ (zeitAus(kontext)))) abgelehnt.push({ index, grund: "vergangen" });
+      else if (!hat(ab, e.schluessel) || ab[e.schluessel] !== e.nachher) abgelehnt.push({ index, grund: "seit-uebernahme-geaendert" });
+      else if (anh.aktiv.has(e.schluessel)) abgelehnt.push({ index, grund: "angeheftet" });
+    });
+    if (abgelehnt.length) return nein("eintrag-abgelehnt", { abgelehnt });
+    return { ok: true, eintraege: eintraege.map((e) => ({ schluessel: e.schluessel, vorher: e.vorher, nachher: e.nachher })) };
+  } catch {
+    return nein("pruefung-fehlgeschlagen");
+  }
+}
+
+/**
+ * Nimmt eine Ersetzen-Übernahme zurück — als Daten (Patch: exakter Vorwert, null = Schlüssel entfernen). Verlangt Bestätigung und eine
+ * stabile Benutzerkennung.
+ * @param {any} m @param {string} ym @param {any} satz @param {any} kontext @param {{ benutzer: string, variante: string }} o
+ */
+export function ersetzenRueckgaengigAnwenden(m, ym, satz, kontext, o) {
+  try {
+    if (!darfUebernehmen(kontext)) return nein("keine-berechtigung");
+    if (kontext.bestaetigt !== true) return nein("bestaetigung-fehlt");
+    if (!istObjekt(o) || !benutzerkennungOk(o.benutzer)) return nein("benutzerkennung-fehlt");
+    /** @type {any} */
+    const p = ersetzenRueckgaengigPruefen(m, ym, satz, kontext);
+    if (!p.ok) return p;
+    const t = /** @type {Date} */ (zeitAus(kontext));
+    const heute = betriebstag(t);
+    const patch = { abweichungen: {} };
+    const aenderungen = [];
+    for (const e of p.eintraege) {
+      patch.abweichungen[e.schluessel] = e.vorher;
+      const i = e.schluessel.lastIndexOf("|");
+      const datum = e.schluessel.slice(i + 1);
+      const roh = e.schluessel.slice(0, i);
+      const person = (m.personen.find((x) => x && String(x.id) === roh) || { id: roh }).id;
+      aenderungen.push({ id: kennung("c-vr-", satz.zustand, kontext.jetzt, e.schluessel), personId: person, datum, von: e.nachher, nach: e.vorher === null ? "-" : e.vorher,
+        zeit: zeitText(t), vorlauf: between(heute, datum), quelle: "planer-verbessern-rueckgaengig", herkunft: ERSETZEN_HERKUNFT, variante: o.variante, uebernommenVon: o.benutzer });
+    }
+    const tage = p.eintraege.map((e) => e.schluessel.slice(-10)).sort();
+    return { ok: true, patch,
+      protokoll: { modul: "planer", art: ERSETZEN_PROTOKOLL.rueckgaengig, am: kontext.jetzt, von: o.benutzer, rolle: kontext.rolle, variante: o.variante,
+        anzahl: p.eintraege.length / 2, zeitraum: { von: tage[0], bis: tage[tage.length - 1] } },
       aenderungen };
   } catch {
     return nein("anwendung-fehlgeschlagen");

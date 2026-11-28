@@ -18,7 +18,7 @@
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { planVerbessern, verbesserungAbgleich, verbessernRangVergleich, VERBESSERN_GRENZE, VERBESSERN_GRUENDE, VERBESSERN_RANGFOLGE, VERBESSERN_SCHLUESSEL,
+import { planVerbessern, verbesserungAbgleich, verbesserungNachrechnen, verbessernRangVergleich, VERBESSERN_GRENZE, VERBESSERN_GRUENDE, VERBESSERN_RANGFOLGE, VERBESSERN_SCHLUESSEL,
   VERBESSERN_TYPEN } from "../server/lib/engine/planer-verbessern.mjs";
 import { PLANER_AN, PLANER_GRENZE } from "../server/lib/engine/planer.mjs";
 import { PLANBEFUND_GRENZE } from "../server/lib/engine/einsatz.mjs";
@@ -682,5 +682,63 @@ describe("B7: neutrale Reihenfolge der Ersatzpersonen", () => {
     n.personen[3].springer = true;
     n.personen[4].teilzeit = { aktiv: false };
     expect(JSON.stringify(lauf(n, "2026-12", "2026-12-01"))).toBe(JSON.stringify(a));
+  });
+});
+
+/* ------------------------------------------------------------------------
+   WP-I9 PR-B: Review #621 C1 (Dienstart „Frei“) und Nachrechnung am Server (verbesserungNachrechnen)
+   ------------------------------------------------------------------------ */
+describe("PR-B: Dienstart namens „Frei“ (Review #621 C1)", () => {
+  it("Ereignis „frei“ trifft auch eine Dienstart ⇒ mehrdeutig ⇒ verletzbar (fail closed): „mindestens“ × frei sperrt dann die Änderung", () => {
+    const m = betrieb();
+    ruhezeit(m, 0, "2026-12-10");
+    const MONAT = { art: "kalendermonat" };
+    const ohneFrei = { ...m, vorgaben: [Z("v-frei", "frei", "muss", "mindestens", 0, MONAT)] };
+    expect(lauf(ohneFrei, "2026-12", "2026-12-01").aenderungen).toHaveLength(1);
+    const mitFrei = { ...ohneFrei, dienstarten: [...m.dienstarten, { id: "FR", kurz: "FR", name: "Frei", start: "08:00", ende: "12:00", pause: 0, farbe: "#999999", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 }, mindestQual: {} }] };
+    expect(lauf(mitFrei, "2026-12", "2026-12-01")).toMatchObject({ ok: true, aenderungen: [], unveraendert: 1 });
+    /* Auch über das Kürzel: Dienstart mit Kürzel „frei“. */
+    const kurz = { ...ohneFrei, dienstarten: [...m.dienstarten, { id: "X9", kurz: "frei", name: "Sonderdienst", start: "08:00", ende: "12:00", pause: 0, farbe: "#999999", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 }, mindestQual: {} }] };
+    expect(lauf(kurz, "2026-12", "2026-12-01").aenderungen).toEqual([]);
+  });
+});
+
+describe("PR-B: verbesserungNachrechnen (Teilmenge, Rang am Server)", () => {
+  const ohneW = (a) => { const { wirkung: _w, ...x } = a; return x; };
+  const zwei = () => {
+    const m = betrieb();
+    m.einstellungen = { ...m.einstellungen, maxFolge: 1 };
+    ruhezeit(m, 0, "2026-12-10");
+    ruhezeit(m, 1, "2026-12-11");
+    return m;
+  };
+  it("Rang neu gerechnet (gleich der Wirkung des Laufs je Einzeländerung), nichtBewertet ausgewiesen; Änderungen mit `wirkung` abgelehnt (form)", () => {
+    const m = zwei();
+    const r = lauf(m, "2026-12", "2026-11-27");
+    expect(r.aenderungen).toHaveLength(2);
+    for (const a of r.aenderungen) {
+      const n = verbesserungNachrechnen(m, "2026-12", [ohneW(a)], { heute: "2026-11-27" });
+      expect(n.ok, JSON.stringify(n)).toBe(true);
+      expect(verbessernRangVergleich(n.wirkung.nachher, n.wirkung.vorher)).toBeLessThan(0);
+      expect(n.wirkung.nachher.gesetz).toBe(n.wirkung.vorher.gesetz - 1);
+      expect(n.nichtBewertet).toEqual(expect.arrayContaining(["ausgleichszeitraum", "wunsch"]));
+    }
+    expect(verbesserungNachrechnen(m, "2026-12", [r.aenderungen[0]], { heute: "2026-11-27" })).toMatchObject({ ok: false, pruefung: "form" });
+    expect(verbesserungNachrechnen(m, "2026-12", [], { heute: "2026-11-27" })).toMatchObject({ ok: false, pruefung: "form" });
+    const beide = verbesserungNachrechnen(m, "2026-12", r.aenderungen.map(ohneW), { heute: "2026-11-27" });
+    expect(beide.ok).toBe(true);
+    expect(beide.wirkung.nachher.gesetz).toBe(beide.wirkung.vorher.gesetz - 2);
+  });
+  it("Wechselwirkung: zwei je für sich gültige Änderungen mit derselben Ersatzperson an Folgetagen ⇒ gemeinsam abgelehnt; ohne Auslöser ⇒ abgelehnt", () => {
+    const m = zwei();
+    const r = lauf(m, "2026-12", "2026-11-27");
+    const a = ohneW(r.aenderungen[0]);
+    const b = { ...ohneW(r.aenderungen[1]), nachPersonId: a.nachPersonId };
+    expect(verbesserungNachrechnen(m, "2026-12", [b], { heute: "2026-11-27" }).ok).toBe(true);
+    expect(verbesserungNachrechnen(m, "2026-12", [a, b], { heute: "2026-11-27" })).toMatchObject({ ok: false, grund: "ergebnis_passt_nicht" });
+    const ohneAusloeser = { typ: "ersetzen", datum: "2026-12-09", dienstId: "S", vonPersonId: "tp-1000", nachPersonId: "tp-1004", grund: "ruhezeit" };
+    expect(verbesserungNachrechnen(m, "2026-12", [ohneAusloeser], { heute: "2026-11-27" })).toMatchObject({ ok: false, pruefung: "ausloeser" });
+    /* Tag heute oder früher: nie. */
+    expect(verbesserungNachrechnen(m, "2026-12", [a], { heute: "2026-12-10" })).toMatchObject({ ok: false, pruefung: "tag" });
   });
 });

@@ -1,0 +1,668 @@
+/* ==========================================================================
+   WP-I9 PR-B — VERBESSERN, SERVER-AKTION: server/lib/planer-verbessern-aktion.mjs über den echten Handler (daten.mjs)
+   POST /api/planer-verbessern, /api/planer-verbessern-uebernahme, /api/planer-verbessern-rueckgaengig, /api/planer-verbessern-ablehnen
+
+   Nur synthetische Daten, Uhr fest (vi.useFakeTimers, nur Date). PLANER_AN bleibt im Code AUS; die Prüfung gibt den Planer nur über
+   den Prüf-Zugang frei (vi.mock von engine/planer.mjs, Schalter globalThis.__verbFrei) — nie über die Anfrage. Die Engine
+   (engine/planer-verbessern.mjs) bleibt echt; der Mock zählt nur die Läufe und kann für einzelne Fälle eine verfälschte Liste
+   unterschieben (globalThis.__verbErsatz), um zu zeigen, dass der Server nie der gehaltenen Wirkung traut.
+
+   Betrieb: fünf planbare Personen tp-1000…tp-1004, Stab z…; maxFolge 1; zwei Ruhezeitkonflikte (tp-1000 S 09.12./F 10.12.,
+   tp-1001 S 10.12./F 11.12.) ⇒ zwei Ersetzungen. Am 11.12. stehen alle übrigen Personen ausdrücklich auf „-“ (Vorwert „-“), am
+   10.12. fehlt ihr Schlüssel (Vorwert „fehlte“).
+   Aufruf: TZ=UTC npx vitest run pruefungen/intelligence-planer-verbessern-aktion.test.js
+   ========================================================================== */
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
+
+vi.mock("../server/lib/engine/planer.mjs", async (original) => {
+  const o = /** @type {any} */ (await original());
+  return { ...o, get PLANER_AN() { return globalThis.__verbFrei === true; } };
+});
+vi.mock("../server/lib/engine/planer-verbessern.mjs", async (original) => {
+  const o = /** @type {any} */ (await original());
+  return { ...o,
+    planVerbessern: (...a) => { globalThis.__verbLaeufe = (globalThis.__verbLaeufe || 0) + 1;
+      const r = o.planVerbessern(...a);
+      return typeof globalThis.__verbErsatz === "function" ? globalThis.__verbErsatz(r, ...a) : r; },
+    verbesserungNachrechnen: (...a) => { globalThis.__nachLaeufe = (globalThis.__nachLaeufe || 0) + 1; globalThis.__nachArgs = a[2];
+      return o.verbesserungNachrechnen(...a); } };
+});
+
+const T0 = "2026-11-27T10:00:00.000Z";
+const YM = "2026-12";
+const WIRT = "127.0.0.1:3000";
+const st = { am: T0, vonRolle: "leitung" };
+const FREI = Object.freeze({ betrieb: { an: true, ...st }, betriebsratFrage: { antwort: "nein", ...st }, planerSchalter: { an: true, ...st } });
+const kopie = (x) => JSON.parse(JSON.stringify(x));
+const frei = (an) => { globalThis.__verbFrei = an; };
+const laeufe = () => globalThis.__verbLaeufe || 0;
+const nachLaeufe = () => globalThis.__nachLaeufe || 0;
+const NAMEN = /Zuname|Stabname|Vorname|Stab z/;
+
+let wurzel, S, nr = 0, raumNr = 0;
+
+beforeAll(async () => {
+  vi.useFakeTimers({ now: new Date(T0), toFake: ["Date"] });
+  wurzel = await mkdtemp(path.join(tmpdir(), "centric-wpi9b-"));
+  process.env.CENTRIC_DATEN = wurzel;
+  process.env.CENTRIC_ABLAGE = "dateien";
+  process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+  const schutz = await import("../server/lib/schutz.mjs");
+  for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 1000000 };
+  const { getStore } = await import("../server/lib/ablage.mjs");
+  S = { laden: () => getStore({ name: "centric", consistency: "strong" }), daten: (await import("../server/funktionen/daten.mjs")).default,
+    B: await import("../server/lib/bestand.mjs"), G: await import("../server/lib/gestalt.mjs"), sitzungAnlegen: (await import("../server/lib/sitzungen.mjs")).sitzungAnlegen,
+    A: await import("../server/lib/planer-aktion.mjs"), V: await import("../server/lib/planer-verbessern-aktion.mjs"), R: await import("../server/lib/planer-rueckgaengig.mjs"),
+    E: await import("../server/lib/engine/planer-verbessern.mjs"), U: await import("../server/lib/engine/planer-uebernahme.mjs"),
+    SI: await import("../server/lib/sicherungen.mjs"), AK: await import("../server/lib/auskunft.mjs") };
+}, 180000);
+afterAll(async () => {
+  vi.useRealTimers();
+  frei(false);
+  if (wurzel) await rm(wurzel, { recursive: true, force: true });
+});
+afterEach(() => {
+  S.A._pruefhaken.ablage = null;
+  S.A._pruefhaken.vorSchreiben = null;
+  S.A._pruefhaken.nachlesen = null;
+  S.V._pruefhaken.hoechst = null;
+  globalThis.__verbErsatz = undefined;
+  vi.setSystemTime(new Date(T0));
+  frei(false);
+});
+
+/* ---------------------------------- Betrieb ---------------------------------- */
+const STAB = [["zl1", "leitung"], ["zl2", "leitung"], ["zpl1", "planer"], ["zs1", "subplaner"], ["za1", "mitarbeiter"], ["zb1", "betriebsrat"], ["zk1", "kunde"]];
+const P = (i) => `tp-${1000 + i}`;
+/** Betrieb mit zwei Ruhezeitkonflikten (oder eigenen Einteilungen `ab`). */
+function bestandFuer(id = "m1", { steuerung = FREI, ab = null, maxFolge = 1 } = {}) {
+  const g = baueLeerenBetrieb({ name: "T", branche: "pflege", email: "x@example.org", land: "HE", raum: "r" });
+  const m = g.mandanten[0];
+  m.id = id;
+  m.status = "aktiv";
+  const e1 = m.einheiten[0].id;
+  m.personen = [
+    ...[0, 1, 2, 3, 4].map((i) => ({ id: P(i), vorname: "Vorname", nachname: `Zuname${i}`, eintritt: "2020-01-01", zugehoerigkeit: [{ einheitId: e1, ab: "2020-01-01" }],
+      wochenstunden: 40, status: "aktiv", qualifikationen: [] })),
+    ...STAB.map(([pid, rolle]) => ({ id: pid, vorname: "Stab", nachname: `Stabname-${pid}`, rolle, status: "aktiv", wochenstunden: 40, bereich: rolle === "subplaner" ? e1 : "ALLE", qualifikationen: [] })),
+  ];
+  m.einstellungen = { ...m.einstellungen, kiSteuerung: structuredClone(steuerung), ...(maxFolge ? { maxFolge } : {}) };
+  m.abweichungen = ab ? { ...ab } : {
+    [`${P(0)}|2026-12-09`]: "S", [`${P(0)}|2026-12-10`]: "F", [`${P(1)}|2026-12-10`]: "S", [`${P(1)}|2026-12-11`]: "F",
+    ...Object.fromEntries([P(2), P(3), P(4), ...STAB.map(([pid]) => pid)].map((pid) => [`${pid}|2026-12-11`, "-"])),
+    [`${P(4)}|2026-12-20`]: "-",
+  };
+  m.angeheftet = { [`${P(4)}|2026-12-20`]: { am: T0, vonRolle: "leitung" } };
+  g.version = 9;
+  return g;
+}
+const SITZ = { LT: ["zl1", "leitung"], PL: ["zpl1", "planer"], SV: ["zs1", "subplaner"], MA: ["za1", "mitarbeiter"], BR: ["zb1", "betriebsrat"],
+  KD: ["zk1", "kunde"], DLT: ["zl1", "leitung", true], DPL: ["zpl1", "planer", true], LTO: [null, "leitung"] };
+async function raum(o = {}) {
+  const name = `wpi9b-${++raumNr}`;
+  const g = o.bestand || bestandFuer(o.id || "m1", o);
+  await S.B.bestandSchreiben(S.laden(), name, S.G.personenAngleichen(g), { durch: "Pruefung" });
+  const r = { name, t: {}, mid: g.mandanten[0].id, einheit: g.mandanten[0].einheiten[0].id };
+  await frisch(r);
+  return r;
+}
+async function frisch(r) {
+  for (const [k, [person, rolle, demo]] of Object.entries(SITZ))
+    r.t[k] = (await S.sitzungAnlegen({ bestand: r.name, name: `Stab ${person}`, rolle, person, betrieb: 0, mandantId: r.mid, einheit: rolle === "subplaner" ? r.einheit : null,
+      ...(demo ? { demo: true } : {}) }, 30 * 24 * 3600 * 1000)).token;
+  return r;
+}
+async function anfrage(pfad, { methode = "GET", rumpf, token } = {}) {
+  nr += 1;
+  const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": `10.82.${Math.floor(nr / 250) % 250}.${nr % 250}` };
+  if (methode !== "GET") kopf["content-type"] = "application/json";
+  if (token) kopf.authorization = `Bearer ${token}`;
+  const a = await S.daten(new Request(`http://${WIRT}${pfad}`, { method: methode, headers: kopf,
+    ...(methode === "GET" ? {} : { body: JSON.stringify(rumpf === undefined ? {} : rumpf) }) }), {});
+  let d = {}; try { d = await a.json(); } catch { /* leer */ }
+  return { status: a.status, ...d };
+}
+/** Die vier Wege (Sonden für routen-inventar.test.js). */
+const WEGE = Object.freeze({ liste: "/api/planer-verbessern", uebernahme: "/api/planer-verbessern-uebernahme", rueckgaengig: "/api/planer-verbessern-rueckgaengig",
+  ablehnen: "/api/planer-verbessern-ablehnen" });
+const post = (weg, rumpf, token) => anfrage(WEGE[weg], { methode: "POST", token, rumpf });
+const lesen = async (name) => S.B.bestandLesenStreng(S.laden(), name);
+const gespeichert = async (name) => (await lesen(name)).bestand.mandanten[0];
+const abdruck = async (name) => { const l = await lesen(name); return JSON.stringify({ stand: l.stand, bestand: l.bestand }); };
+const liste = (r, token = r.t.LT, ym = YM) => post("liste", { ym }, token);
+const uebernehmen = (id, auswahl, token, bestaetigt = true) => post("uebernahme", { vorschlag: id, auswahl, bestaetigt }, token);
+const zuruecknehmen = (id, token, bestaetigt = true) => post("rueckgaengig", { uebernahme: id, bestaetigt }, token);
+const aendern = async (name, f) => { const b = kopie((await lesen(name)).bestand); f(b.mandanten[0], b); await S.B.bestandSchreiben(S.laden(), name, b, { durch: "Pruefung" }); };
+const schl = (a) => [`${a.vonPersonId}|${a.datum}`, `${a.nachPersonId}|${a.datum}`];
+/** Planer frei, Liste erzeugt (zwei Ersetzungen), Auswahl übernommen. */
+async function uebernommen(r, auswahl = [0, 1], token = r.t.LT) {
+  frei(true);
+  const v = await liste(r, token);
+  expect(v.status, JSON.stringify(v).slice(0, 400)).toBe(201);
+  const u = await uebernehmen(v.vorschlag, auswahl, token);
+  expect(u.status, JSON.stringify(u).slice(0, 400)).toBe(200);
+  return { v, u };
+}
+function kaputtAb(n) {
+  return (store) => {
+    let i = 0;
+    return new Proxy(store, { get(t, k) {
+      const f = t[k];
+      if (typeof f !== "function") return f;
+      if (k === "set" || k === "setJSON" || k === "delete") return async (...a) => { i += 1; if (i >= n) throw new Error("Platte voll (Pruefung)"); return f.apply(t, a); };
+      return f.bind(t);
+    } });
+  };
+}
+
+/* ------------------------------------------------------------------------------ */
+describe("0. Grundlage", { timeout: 300000 }, () => {
+  it("PLANER_AN bleibt im Code AUS; die Liste liefert zwei Ersetzungen nur mit Kennungen und Zählern, ohne Namen; nichts geschrieben", async () => {
+    const echt = /** @type {any} */ (await vi.importActual("../server/lib/engine/planer.mjs"));
+    expect(echt.PLANER_AN).toBe(false);
+    const r = await raum();
+    const vorher = await abdruck(r.name);
+    frei(true);
+    const v = await liste(r);
+    expect(v.status, JSON.stringify(v).slice(0, 400)).toBe(201);
+    expect(v.vorschlag).toMatch(/^vv-[0-9a-f]{32}$/);
+    expect(v.aenderungen.map((a) => [a.index, a.typ, a.datum, a.dienstId, a.vonPersonId, a.grund])).toEqual([
+      [0, "ersetzen", "2026-12-10", "F", P(0), "ruhezeit"], [1, "ersetzen", "2026-12-11", "F", P(1), "ruhezeit"]]);
+    expect(v).toMatchObject({ ym: YM, variante: "standard", mitteilungen: { versandt: false }, konflikteAbgeschnitten: 0, ungeprueft: 0 });
+    expect(v.nichtBewertet).toEqual(expect.arrayContaining(["ausgleichszeitraum", "wunsch"]));
+    expect(typeof v.aufwand.ausgeschoepft).toBe("boolean");
+    expect(NAMEN.test(JSON.stringify(v))).toBe(false);
+    expect(/\|\d{4}-\d{2}-\d{2}/.test(JSON.stringify(v))).toBe(false);
+    expect(await abdruck(r.name)).toBe(vorher);
+  });
+});
+
+describe("1. Planer nicht freigegeben: nichts gerechnet, nichts geschrieben", { timeout: 300000 }, () => {
+  it("Liste und Übernahme `planer-nicht-freigegeben` vor jedem Lesen/Rechnen; Rücknahme und Ablehnung gehen ohne Freigabe", async () => {
+    const r = await raum();
+    frei(false);
+    const vorher = await abdruck(r.name);
+    const n0 = laeufe(), k0 = nachLaeufe();
+    for (const rumpf of [{ ym: YM }, { ym: YM, freigabe: true }]) {
+      const x = await post("liste", rumpf, r.t.LT);
+      expect([x.status, x.code], JSON.stringify(rumpf)).toEqual([409, "planer-nicht-freigegeben"]);
+    }
+    expect((await uebernehmen(`vv-${"0".repeat(32)}`, [0], r.t.LT)).code).toBe("planer-nicht-freigegeben");
+    expect([laeufe(), nachLaeufe()]).toEqual([n0, k0]);
+    expect(await abdruck(r.name)).toBe(vorher);
+    /* Gehaltene Liste nach dem Ausschalten: keine Übernahme; Rücknahme einer früheren Übernahme und Ablehnung gehen. */
+    const { u } = await uebernommen(r, [0]);
+    frei(true);
+    const v2 = await liste(r);
+    expect(v2.status).toBe(201);
+    frei(false);
+    const k1 = nachLaeufe();
+    expect((await uebernehmen(v2.vorschlag, [0], r.t.LT)).code).toBe("planer-nicht-freigegeben");
+    expect(nachLaeufe()).toBe(k1);
+    expect((await zuruecknehmen(u.uebernahme, r.t.LT)).status).toBe(200);
+    const ab = await post("ablehnen", { vorschlag: v2.vorschlag }, r.t.LT);
+    expect(ab, JSON.stringify(ab)).toMatchObject({ status: 200, abgelehnt: 1 });
+  });
+  it("Planer-Schalter im Betrieb aus: fail closed, nichts gerechnet", async () => {
+    const r = await raum({ steuerung: { ...FREI, planerSchalter: { an: false, ...st } } });
+    frei(true);
+    const n0 = laeufe();
+    const x = await liste(r);
+    expect([x.status, x.code]).toEqual([409, "planer-im-betrieb-aus"]);
+    expect(laeufe()).toBe(n0);
+  });
+});
+
+describe("2. Rollen, Benutzerkennung und Rumpf", { timeout: 300000 }, () => {
+  it("Leitung und Planung ja; Schichtverantwortung, Beschäftigte, Betriebsrat, Kundenrolle, Demo nie (alle vier Wege); ohne Sitzung 401", async () => {
+    const r = await raum();
+    frei(true);
+    const vPl = await liste(r, r.t.PL);
+    expect(vPl.status).toBe(201);
+    const { v, u } = await uebernommen(r, [0]);
+    const vorher = await abdruck(r.name);
+    const n0 = laeufe();
+    for (const k of ["SV", "MA", "BR", "KD", "DLT", "DPL"]) {
+      for (const x of [await liste(r, r.t[k]), await uebernehmen(v.vorschlag, [1], r.t[k]), await zuruecknehmen(u.uebernahme, r.t[k]),
+        await post("ablehnen", { vorschlag: vPl.vorschlag }, r.t[k])]) expect([x.status, x.code], k).toEqual([403, "keine-berechtigung"]);
+    }
+    for (const x of [await post("liste", { ym: YM }), await post("uebernahme", { vorschlag: v.vorschlag, auswahl: [1], bestaetigt: true }),
+      await post("rueckgaengig", { uebernahme: u.uebernahme, bestaetigt: true }), await post("ablehnen", { vorschlag: vPl.vorschlag })]) expect(x.status).toBe(401);
+    expect(laeufe()).toBe(n0);
+    expect(await abdruck(r.name)).toBe(vorher);
+  });
+  it("Leitung OHNE Personenkennung (keine stabile Benutzerkennung): alle vier Wege `benutzerkennung-fehlt`, nichts gerechnet oder geschrieben", async () => {
+    const r = await raum();
+    const { u } = await uebernommen(r, [0]);
+    frei(true);
+    const v = await liste(r);
+    const vorher = await abdruck(r.name);
+    const n0 = laeufe();
+    for (const x of [await liste(r, r.t.LTO), await uebernehmen(v.vorschlag, [1], r.t.LTO), await zuruecknehmen(u.uebernahme, r.t.LTO),
+      await post("ablehnen", { vorschlag: v.vorschlag }, r.t.LTO)]) expect([x.status, x.code]).toEqual([409, "benutzerkennung-fehlt"]);
+    expect(laeufe()).toBe(n0);
+    expect(await abdruck(r.name)).toBe(vorher);
+  });
+  it("Rumpf-Positivliste: freigabe, basis, aenderungen, wirkung, rolle, demo und falsche Bestätigung 400; ungültige Auswahl 400; nichts gerechnet", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const vorher = await abdruck(r.name);
+    const n0 = laeufe(), k0 = nachLaeufe();
+    for (const rumpf of [{ ym: YM, freigabe: true }, { ym: YM, rolle: "leitung" }, { ym: YM, demo: false }, { ym: YM, basis: "sha256:00" }, { ym: 202612 }, { ym: "2026-13" }, []]) {
+      const x = await post("liste", rumpf, r.t.LT);
+      expect(x.status, JSON.stringify(rumpf)).toBe(400);
+    }
+    const gut = { vorschlag: v.vorschlag, auswahl: [0], bestaetigt: true };
+    for (const mehr of [{ aenderungen: v.aenderungen }, { wirkung: v.aenderungen[0].wirkung }, { basis: "sha256:00" }, { freigabe: true }, { rolle: "leitung" },
+      { demo: false }, { patch: { abweichungen: {} } }, { bestaetigt: "ja" }, { bestaetigt: 1 }]) {
+      const x = await post("uebernahme", { ...gut, ...mehr }, r.t.LT);
+      expect([x.status, x.code], JSON.stringify(mehr).slice(0, 80)).toEqual([400, "anfrage-ungueltig"]);
+    }
+    for (const auswahl of [[{ index: 0 }], ["0"], [0.5], [-1], [2], "0"]) expect((await post("uebernahme", { ...gut, auswahl }, r.t.LT)).code, JSON.stringify(auswahl)).toBe("auswahl-ungueltig");
+    expect((await post("uebernahme", { ...gut, auswahl: [0, 0] }, r.t.LT)).code).toBe("auswahl-doppelt");
+    expect((await post("uebernahme", { ...gut, auswahl: [] }, r.t.LT)).code).toBe("auswahl-leer");
+    for (const rumpf of [{ uebernahme: `pu-${"a".repeat(32)}`, bestaetigt: true, eintraege: [] }, { uebernahme: "pu-xyz" }])
+      expect((await post("rueckgaengig", rumpf, r.t.LT)).code).toBe("anfrage-ungueltig");
+    expect((await post("ablehnen", { vorschlag: v.vorschlag, auswahl: [0] }, r.t.LT)).code).toBe("anfrage-ungueltig");
+    expect([laeufe(), nachLaeufe()]).toEqual([n0, k0]);
+    expect(await abdruck(r.name)).toBe(vorher);
+  });
+});
+
+describe("3. Veröffentlichter Monat, Vergangenheit, Abschluss", { timeout: 300000 }, () => {
+  it("veröffentlichter Monat: Liste, Übernahme und Rücknahme `monat-veroeffentlicht` mit Hinweis entwurfsweg — nichts gerechnet, geschrieben, protokolliert", async () => {
+    const r = await raum({ bestand: (() => { const g = bestandFuer(); g.mandanten[0].freigaben = { [YM]: { am: T0, von: "zl1" } }; return g; })() });
+    frei(true);
+    const vorher = await abdruck(r.name);
+    const n0 = laeufe();
+    const x = await liste(r);
+    expect(x, JSON.stringify(x)).toMatchObject({ status: 409, code: "monat-veroeffentlicht", hinweis: "entwurfsweg" });
+    expect(laeufe()).toBe(n0);
+    expect(await abdruck(r.name)).toBe(vorher);
+    /* Liste im Entwurf, danach veröffentlicht: keine Übernahme, keine Rücknahme einer früheren Übernahme. */
+    const r2 = await raum();
+    const { u } = await uebernommen(r2, [0]);
+    frei(true);
+    const v = await liste(r2);
+    await aendern(r2.name, (m) => { m.freigaben = { [YM]: { am: T0, von: "zl1" } }; });
+    const vorher2 = await abdruck(r2.name);
+    const k0 = nachLaeufe();
+    for (const y of [await uebernehmen(v.vorschlag, [0], r2.t.LT), await uebernehmen(v.vorschlag, [0], r2.t.LT, false), await zuruecknehmen(u.uebernahme, r2.t.LT)])
+      expect(y, JSON.stringify(y)).toMatchObject({ status: 409, code: "monat-veroeffentlicht", hinweis: "entwurfsweg" });
+    expect(nachLaeufe()).toBe(k0);
+    expect(await abdruck(r2.name)).toBe(vorher2);
+    const m = await gespeichert(r2.name);
+    expect((m.nachrichten || []).length).toBe(0);
+  });
+  it("vergangener Monat und abgeschlossener Monat; Tag der Änderung inzwischen heute: `vergangen`", async () => {
+    const r = await raum();
+    frei(true);
+    expect((await liste(r, r.t.LT, "2026-10")).code).toBe("vergangen");
+    vi.setSystemTime(new Date("2026-12-09T10:00:00.000Z"));
+    await frisch(r);
+    const v = await liste(r);
+    expect(v.status).toBe(201);
+    vi.setSystemTime(new Date("2026-12-09T23:30:00.000Z"));   // Berlin: 10.12., 00:30 — der Tag der ersten Änderung ist heute
+    await frisch(r);
+    const vorher = await abdruck(r.name);
+    expect((await uebernehmen(v.vorschlag, [0], r.t.LT)).code).toBe("vergangen");
+    expect(await abdruck(r.name)).toBe(vorher);
+    vi.setSystemTime(new Date(T0));
+    const r2 = await raum({ bestand: (() => { const g = bestandFuer(); g.mandanten[0].monatsabschluss = { [YM]: { abgeschlossen: true } }; return g; })() });
+    frei(true);
+    expect((await liste(r2)).code).toBe("monat-abgeschlossen");
+  });
+});
+
+describe("4. Übernahme: Teilmenge, Neuprüfung am Server, Atomarität", { timeout: 300000 }, () => {
+  it("nur die Schlüsselpaare der gewählten Änderung; nicht Gewähltes als abgelehnt protokolliert; Anheftungen byte-gleich; Prüfen schreibt nichts", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const vor = await gespeichert(r.name);
+    const vorher = await abdruck(r.name);
+    const p = await uebernehmen(v.vorschlag, [1], r.t.LT, false);
+    expect(p, JSON.stringify(p)).toMatchObject({ status: 200, geprueft: true, geschrieben: false, anzahl: 1, nichtGewaehlt: 1 });
+    expect(await abdruck(r.name)).toBe(vorher);
+    const k0 = nachLaeufe();
+    const u = await uebernehmen(v.vorschlag, [1], r.t.LT);
+    expect(u, JSON.stringify(u)).toMatchObject({ status: 200, geschrieben: true, anzahl: 1, nichtGewaehlt: 1, rueckgaengigBis: "2027-01-07", rueckgaengigVerdraengt: 0,
+      mitteilungen: { versandt: false, planFreigegeben: false } });
+    expect(nachLaeufe()).toBe(k0 + 1);
+    expect(globalThis.__nachArgs.map((x) => x.datum)).toEqual(["2026-12-11"]);
+    const b = v.aenderungen[1];
+    const nach = await gespeichert(r.name);
+    const erwartet = { ...vor.abweichungen, [`${b.vonPersonId}|${b.datum}`]: "-", [`${b.nachPersonId}|${b.datum}`]: b.dienstId };
+    expect(nach.abweichungen).toEqual(erwartet);
+    expect(JSON.stringify(nach.angeheftet)).toBe(JSON.stringify(vor.angeheftet));
+    const prot = nach.einstellungen.modulprotokoll.slice(-2);
+    expect(prot.map((x) => [x.art, x.anzahl, x.von, x.rolle, x.variante])).toEqual([["verbessern-uebernommen", 1, "zl1", "leitung", "standard"],
+      ["verbessern-abgelehnt", 1, "zl1", "leitung", "standard"]]);
+    expect(prot[0].zeitraum).toEqual({ von: "2026-12-11", bis: "2026-12-11" });
+    expect(prot[1].zeitraum).toEqual({ von: "2026-12-10", bis: "2026-12-10" });
+    for (const x of prot) expect(Object.keys(x).sort()).toEqual(["am", "anzahl", "art", "modul", "rolle", "variante", "von", "vorgang", "zeitraum"]);
+    expect(/\|\d{4}|Zuname|Stabname|ruhezeit|grund/.test(JSON.stringify(prot))).toBe(false);
+    /* Zweiter Versuch derselben Liste: bereits übernommen. */
+    expect((await uebernehmen(v.vorschlag, [0], r.t.LT)).code).toBe("bereits-uebernommen");
+  });
+  it("Wechselwirkung: zwei gewählte Änderungen werden GEMEINSAM neu geprüft (dieselbe Ersatzperson an zwei Tagen ⇒ abgelehnt, nichts geschrieben); einzeln geht", async () => {
+    const r = await raum();
+    frei(true);
+    globalThis.__verbErsatz = (echt) => ({ ...echt, aenderungen: [echt.aenderungen[0], { ...echt.aenderungen[1], nachPersonId: echt.aenderungen[0].nachPersonId }] });
+    const v = await liste(r);
+    expect(v.aenderungen[0].nachPersonId).toBe(v.aenderungen[1].nachPersonId);
+    const vorher = await abdruck(r.name);
+    const x = await uebernehmen(v.vorschlag, [0, 1], r.t.LT);
+    expect(x, JSON.stringify(x)).toMatchObject({ status: 422, code: "verbesserung-abgelehnt" });
+    expect(["nachpruefung", "neuer_befund"]).toContain(x.pruefung);
+    expect(await abdruck(r.name)).toBe(vorher);
+    expect((await uebernehmen(v.vorschlag, [0], r.t.LT)).status).toBe(200);
+  });
+  it("Rang am Server neu gerechnet: eine verfälschte gehaltene Wirkung wirkt nie; eine Änderung ohne Auslöser wird abgelehnt", async () => {
+    const r = await raum();
+    frei(true);
+    const falsch = { vorher: { gesetz: 99, qualifikation: 99, besetzung: 99, muss: 99, soll: 0, verteilung: 0 }, nachher: { gesetz: 0, qualifikation: 0, besetzung: 0, muss: 0, soll: 0, verteilung: 0 } };
+    globalThis.__verbErsatz = (echt) => ({ ...echt, aenderungen: [{ ...echt.aenderungen[0], wirkung: falsch },
+      { typ: "ersetzen", datum: "2026-12-09", dienstId: "S", vonPersonId: P(0), nachPersonId: P(4), grund: "ruhezeit", wirkung: falsch }] });
+    const v = await liste(r);
+    expect(v.aenderungen[0].wirkung.vorher.gesetz).toBe(99);   // die (verfälschte) Liste wird nur angezeigt
+    globalThis.__verbErsatz = undefined;
+    const p = await uebernehmen(v.vorschlag, [0], r.t.LT, false);
+    expect(p.status, JSON.stringify(p)).toBe(200);
+    const mSt = (await gespeichert(r.name));
+    const { wirkung: _w, index: _i, ...ohneWirkung } = v.aenderungen[0];
+    const direkt = S.E.verbesserungNachrechnen(mSt, YM, [ohneWirkung], { heute: "2026-11-27" });
+    expect(p.wirkung).toEqual(direkt.wirkung);
+    expect(p.wirkung.vorher.gesetz).not.toBe(99);
+    const vorher = await abdruck(r.name);
+    const x = await uebernehmen(v.vorschlag, [1], r.t.LT);
+    expect(x, JSON.stringify(x)).toMatchObject({ status: 422, code: "verbesserung-abgelehnt" });
+    expect(await abdruck(r.name)).toBe(vorher);
+  });
+  it("seit der Liste geändert (Basis): `seit-vorschlag-geaendert`, Liste verbraucht; Anheftung eines Schlüssels zählt mit", async () => {
+    for (const art of ["einteilung", "anheftung"]) {
+      const r = await raum();
+      frei(true);
+      const v = await liste(r);
+      await aendern(r.name, (m) => {
+        if (art === "einteilung") m.abweichungen[`${P(3)}|2026-12-15`] = "S";
+        else m.angeheftet[`${P(0)}|2026-12-10`] = { am: T0, vonRolle: "leitung" };
+      });
+      const vorher = await abdruck(r.name);
+      expect((await uebernehmen(v.vorschlag, [0], r.t.LT)).code, art).toBe("seit-vorschlag-geaendert");
+      expect((await uebernehmen(v.vorschlag, [0], r.t.LT)).code, art).toBe("vorschlag-unbekannt");
+      expect(await abdruck(r.name)).toBe(vorher);
+    }
+  });
+  it("Doppelklick/parallel: genau eine Übernahme", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const vor = await gespeichert(r.name);
+    const [a, b] = await Promise.all([uebernehmen(v.vorschlag, [0, 1], r.t.LT), uebernehmen(v.vorschlag, [0, 1], r.t.LT)]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expect(["uebernahme-laeuft", "bereits-uebernommen"]).toContain((a.status === 409 ? a : b).code);
+    const m = await gespeichert(r.name);
+    expect(m.aenderungen.length).toBe((vor.aenderungen || []).length + 4);
+    expect(m.planerRueckgaengig).toHaveLength(1);
+  });
+  it("Konflikt (ETag/erwarteter Stand): 409, nichts geschrieben; der nächste Versuch rechnet auf dem frischen Stand", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const vor = await gespeichert(r.name);
+    S.A._pruefhaken.vorSchreiben = async ({ store, raum: rn }) => {
+      S.A._pruefhaken.vorSchreiben = null;
+      const l = await S.B.bestandLesenStreng(store, rn);
+      const b = kopie(l.bestand);
+      b.mandanten[0].notizen = [...(b.mandanten[0].notizen || []), { id: "n-pruef", text: "parallel" }];
+      await S.B.bestandSchreiben(store, rn, b, { durch: "Parallel" });
+    };
+    const x = await uebernehmen(v.vorschlag, [0, 1], r.t.LT);
+    expect([x.status, x.code]).toEqual([409, "konflikt"]);
+    const m = await gespeichert(r.name);
+    expect(m.abweichungen).toEqual(vor.abweichungen);
+    expect(m.planerRueckgaengig).toBeUndefined();
+    expect((await uebernehmen(v.vorschlag, [0, 1], r.t.LT)).status).toBe(200);
+  });
+  it("Fehler beim n-ten Schreibzugriff (1./2./3./4./6.): alles oder nichts — Patch, Änderungen, Protokoll, Rückgängig-Datensatz zusammen", async () => {
+    for (const ab of [1, 2, 3, 4, 6]) {
+      const r = await raum();
+      frei(true);
+      const v = await liste(r);
+      const vor = await gespeichert(r.name);
+      S.A._pruefhaken.ablage = kaputtAb(ab);
+      const x = await uebernehmen(v.vorschlag, [0, 1], r.t.LT);
+      S.A._pruefhaken.ablage = null;
+      const m = await gespeichert(r.name);
+      const teile = [
+        v.aenderungen.every((a) => m.abweichungen[schl(a)[0]] === "-" && m.abweichungen[schl(a)[1]] === a.dienstId),
+        (m.aenderungen || []).length === (vor.aenderungen || []).length + 4,
+        (m.einstellungen.modulprotokoll || []).some((p) => p.art === "verbessern-uebernommen"),
+        Array.isArray(m.planerRueckgaengig) && m.planerRueckgaengig.length === 1,
+      ];
+      expect(new Set(teile).size, `Zugriff ${ab}: ${JSON.stringify(teile)}`).toBe(1);
+      expect(x.status === 200, `Zugriff ${ab}: Antwort ${x.status} ${x.code}`).toBe(teile[0]);
+    }
+  });
+});
+
+describe("5. Rückgängig (verallgemeinert: exakte Vorwerte, beide Schlüssel)", { timeout: 300000 }, () => {
+  it("Vorwert „fehlte“ und „-“ exakt zurück; einmalig (danach 404); Protokoll verbessern-rueckgaengig; Prüfen schreibt nichts", async () => {
+    const r = await raum();
+    const vor = await gespeichert(r.name);
+    const { v, u } = await uebernommen(r);
+    const [a, b] = v.aenderungen;
+    expect(Object.prototype.hasOwnProperty.call(vor.abweichungen, schl(a)[1])).toBe(false);   // Ersatz am 10.12.: Schlüssel fehlte
+    expect(vor.abweichungen[schl(b)[1]]).toBe("-");                                              // Ersatz am 11.12.: „-“
+    const satz = (await gespeichert(r.name)).planerRueckgaengig[0];
+    expect(satz).toMatchObject({ art: "verbessern-uebernahme", ym: YM, aufbewahrenBis: "2027-01-07" });
+    expect(satz.eintraege).toEqual([{ schluessel: schl(a)[0], vorher: "F", nachher: "-" }, { schluessel: schl(a)[1], vorher: null, nachher: "F" },
+      { schluessel: schl(b)[0], vorher: "F", nachher: "-" }, { schluessel: schl(b)[1], vorher: "-", nachher: "F" }]);
+    const nachU = await abdruck(r.name);
+    const p = await zuruecknehmen(u.uebernahme, r.t.PL, false);
+    expect(p, JSON.stringify(p)).toMatchObject({ status: 200, geprueft: true, geschrieben: false, anzahl: 2 });
+    expect(await abdruck(r.name)).toBe(nachU);
+    const z = await zuruecknehmen(u.uebernahme, r.t.PL);
+    expect(z, JSON.stringify(z)).toMatchObject({ status: 200, geschrieben: true, anzahl: 2 });
+    const m = await gespeichert(r.name);
+    expect(m.abweichungen).toEqual(vor.abweichungen);
+    expect(Object.prototype.hasOwnProperty.call(m.abweichungen, schl(a)[1])).toBe(false);
+    expect(m.planerRueckgaengig).toBeUndefined();
+    expect(m.einstellungen.modulprotokoll.at(-1)).toMatchObject({ modul: "planer", art: "verbessern-rueckgaengig", von: "zpl1", rolle: "planer", anzahl: 2, variante: "standard" });
+    const nachZ = await abdruck(r.name);
+    expect((await zuruecknehmen(u.uebernahme, r.t.LT)).code).toBe("rueckgaengig-unbekannt");
+    expect(await abdruck(r.name)).toBe(nachZ);
+  });
+  it("nach unabhängiger Änderung EINES Schlüssels (von geändert, von gelöscht, nach geändert): abgelehnt, nichts geschrieben, Datensatz bleibt", async () => {
+    for (const [art, idx] of [["von-geaendert", 0], ["von-geloescht", 0], ["nach-geaendert", 1]]) {
+      const r = await raum();
+      const { v, u } = await uebernommen(r, [0]);
+      const [kv, kn] = schl(v.aenderungen[0]);
+      await aendern(r.name, (m) => {
+        if (art === "von-geaendert") m.abweichungen[kv] = "N";
+        else if (art === "von-geloescht") delete m.abweichungen[kv];
+        else m.abweichungen[kn] = "-";
+      });
+      const vorher = await abdruck(r.name);
+      const z = await zuruecknehmen(u.uebernahme, r.t.LT);
+      expect([z.status, z.code], art).toEqual([422, "eintrag-abgelehnt"]);
+      expect(z.abgelehnt, art).toEqual([{ index: idx, grund: "seit-uebernahme-geaendert" }]);
+      expect(await abdruck(r.name)).toBe(vorher);
+      expect((await gespeichert(r.name)).planerRueckgaengig.map((s) => s.id), art).toEqual([u.uebernahme]);
+    }
+  });
+  it("Frist Monatsende + 7 Tage (410 danach); höchstens zehn Datensätze je Betrieb, der älteste fällt weg (Hinweis)", async () => {
+    const r = await raum();
+    const { u } = await uebernommen(r, [0]);
+    vi.setSystemTime(new Date("2027-01-08T10:00:00.000Z"));
+    await frisch(r);
+    expect((await zuruecknehmen(u.uebernahme, r.t.LT)).code).toBe("rueckgaengig-abgelaufen");
+    vi.setSystemTime(new Date(T0));
+    const hex = (n) => n.toString(16).padStart(32, "0");
+    const alt = Array.from({ length: 10 }, (_, i) => ({ id: `pu-${hex(i + 1)}`, vorschlag: `pv-${hex(i + 100)}`, art: "planer-uebernahme", ym: YM, basis: `sha256:${hex(i)}`,
+      am: `2026-11-2${i % 7}T09:00:00.000Z`, eintraege: [{ schluessel: `${P(4)}|2026-12-2${i % 9}`, vorher: null, nachher: "S" }], aufbewahrenBis: "2027-01-07" }));
+    const r2 = await raum({ bestand: (() => { const g = bestandFuer(); g.mandanten[0].planerRueckgaengig = alt; return g; })() });
+    await frisch(r2);
+    const { u: u2 } = await uebernommen(r2, [0]);
+    expect(u2.rueckgaengigVerdraengt).toBe(1);
+    const saetze = (await gespeichert(r2.name)).planerRueckgaengig;
+    expect(saetze).toHaveLength(10);
+    expect(saetze.some((s) => s.id === u2.uebernahme)).toBe(true);
+    const aeltester = [...alt].sort((x, y) => x.am.localeCompare(y.am))[0].id;
+    expect(saetze.some((s) => s.id === aeltester)).toBe(false);
+  });
+  it("Wiederherstellung aus einer Sicherung: kein Datensatz aus der Zeit vor dem Rückspiel greift (Sicherung vor UND nach der Übernahme)", async () => {
+    for (const wann of ["vorher", "nachher"]) {
+      const r = await raum();
+      const sitz = { bestand: r.name, rolle: "leitung", person: "zl1", betrieb: 0, mandantId: r.mid };
+      let sicherung = null;
+      if (wann === "vorher") sicherung = S.SI.betriebsSicherung((await lesen(r.name)).bestand, S.SI.eigenerBetrieb((await lesen(r.name)).bestand, sitz));
+      const { u } = await uebernommen(r);
+      if (wann === "nachher") sicherung = S.SI.betriebsSicherung((await lesen(r.name)).bestand, S.SI.eigenerBetrieb((await lesen(r.name)).bestand, sitz));
+      expect((await gespeichert(r.name)).planerRueckgaengig).toHaveLength(1);
+      const jetzt = (await lesen(r.name)).bestand;
+      const w = S.SI.betriebWiederherstellen(jetzt, sicherung, sitz, { marke: "2026-11-27-10-00-00-0001", heute: new Date(T0), datenschutz: "aus" });
+      expect(w.bestand, JSON.stringify(w).slice(0, 200)).toBeTruthy();
+      expect(w.bestand.mandanten[0].planerRueckgaengig, wann).toBeUndefined();
+      await S.B.bestandSchreiben(S.laden(), r.name, w.bestand, { durch: "Wiederherstellung" });
+      const vorher = await abdruck(r.name);
+      for (const bestaetigt of [false, true]) expect((await zuruecknehmen(u.uebernahme, r.t.LT, bestaetigt)).code, wann).toBe("rueckgaengig-unbekannt");
+      expect(await abdruck(r.name)).toBe(vorher);
+    }
+  });
+  it("Zustandsnachweis: ein veränderter Datensatz (Vorwert oder Paar verfälscht) ist unbrauchbar; ein Planvorschlag-Datensatz gilt hier nicht", async () => {
+    const r = await raum();
+    const { u } = await uebernommen(r, [0]);
+    const echt = (await gespeichert(r.name)).planerRueckgaengig[0];
+    for (const f of [(s) => { s.eintraege[1].vorher = "-"; }, (s) => { s.eintraege[0].vorher = "S"; s.eintraege[1].nachher = "S"; }, (s) => { s.zustand = "sha256:00"; },
+      (s) => { s.eintraege = s.eintraege.slice(0, 1); }]) {
+      await aendern(r.name, (m) => { const s = kopie(echt); f(s); m.planerRueckgaengig = [s]; });
+      expect((await zuruecknehmen(u.uebernahme, r.t.LT)).code).toBe("rueckgaengig-ungueltig");
+    }
+    await aendern(r.name, (m) => { m.planerRueckgaengig = [{ ...kopie(echt), art: "planer-uebernahme" }]; });
+    expect((await zuruecknehmen(u.uebernahme, r.t.LT)).code).toBe("rueckgaengig-unbekannt");
+    /* Umgekehrt nimmt der Planvorschlag-Weg einen Verbessern-Datensatz nie an, und seine Liste nennt ihn nicht. */
+    await aendern(r.name, (m) => { m.planerRueckgaengig = [echt]; });
+    expect((await anfrage("/api/planer-rueckgaengig", { methode: "POST", token: r.t.LT, rumpf: { uebernahme: u.uebernahme, bestaetigt: true } })).code).toBe("rueckgaengig-ungueltig");
+    const l = await anfrage("/api/planer-rueckgaengig-liste", { methode: "POST", token: r.t.LT, rumpf: { ym: YM } });
+    expect(l.eintraege).toEqual([]);
+    expect((await zuruecknehmen(u.uebernahme, r.t.LT)).status).toBe(200);
+  });
+});
+
+describe("6. Provenienz, Protokoll, Sichten, Ablehnung", { timeout: 300000 }, () => {
+  it("Herkunft je Änderung mit stabiler Benutzerkennung (kein Name); Beschäftigte und Betriebsrat sehen keine Herkunft, kein Protokoll; Auskunft ohne Kennung Dritter", async () => {
+    const r = await raum();
+    const vor = await gespeichert(r.name);
+    const { v, u } = await uebernommen(r, [0], r.t.PL);
+    const m = await gespeichert(r.name);
+    const neu = m.aenderungen.slice((vor.aenderungen || []).length);
+    const a = v.aenderungen[0];
+    expect(neu.map((x) => [x.personId, x.datum, x.von, x.nach, x.quelle, x.herkunft, x.variante, x.uebernommenVon])).toEqual([
+      [a.vonPersonId, a.datum, "F", "-", "planer-verbessern", "centric-verbessern", "standard", "zpl1"],
+      [a.nachPersonId, a.datum, "-", "F", "planer-verbessern", "centric-verbessern", "standard", "zpl1"]]);
+    expect(NAMEN.test(JSON.stringify(neu))).toBe(false);
+    expect(NAMEN.test(JSON.stringify(m.einstellungen.modulprotokoll.filter((x) => x.modul === "planer")))).toBe(false);
+    for (const k of ["MA", "BR", "SV"]) {
+      const g = await anfrage("/api/bestand", { token: r.t[k] });
+      expect(g.status, k).toBe(200);
+      const text = JSON.stringify(g);
+      for (const wort of ["centric-verbessern", "uebernommenVon", "verbessern-uebernommen", "verbessern-abgelehnt", u.uebernahme, v.vorschlag, "planerRueckgaengig"])
+        expect(text.includes(wort), `${k}: ${wort}`).toBe(false);
+    }
+    const gPl = await anfrage("/api/bestand", { token: r.t.LT });
+    expect(JSON.stringify(gPl).includes("planerRueckgaengig")).toBe(false);
+    const person = m.personen.find((p) => p.id === a.vonPersonId);
+    const ak = S.AK.auskunftBauen(m, person, { raum: r.name, erstellt: T0, umfang: "selbst" });
+    const eigen = ak.planaenderungen.filter((x) => x.herkunft === "centric-verbessern");
+    expect(eigen).toHaveLength(1);
+    expect(JSON.stringify(ak.planaenderungen).includes("uebernommenVon")).toBe(false);
+    expect(JSON.stringify(ak.planaenderungen).includes("zpl1")).toBe(false);
+  });
+  it("Ablehnen: `verbessern-abgelehnt` (Anzahl, Zeitraum, Kennung) atomar, Liste entwertet; keine Planänderung, keine Mitteilung", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const vor = await gespeichert(r.name);
+    const x = await post("ablehnen", { vorschlag: v.vorschlag }, r.t.LT);
+    expect(x, JSON.stringify(x)).toMatchObject({ status: 200, geschrieben: true, abgelehnt: 2 });
+    const m = await gespeichert(r.name);
+    expect(m.abweichungen).toEqual(vor.abweichungen);
+    expect((m.nachrichten || []).length).toBe((vor.nachrichten || []).length);
+    expect(m.einstellungen.modulprotokoll.at(-1)).toMatchObject({ modul: "planer", art: "verbessern-abgelehnt", anzahl: 2, von: "zl1", rolle: "leitung", variante: "standard",
+      zeitraum: { von: "2026-12-10", bis: "2026-12-11" }, vorgang: v.vorschlag });
+    expect((await uebernehmen(v.vorschlag, [0], r.t.LT)).code).toBe("vorschlag-unbekannt");
+    expect((await post("ablehnen", { vorschlag: v.vorschlag }, r.t.LT)).code).toBe("vorschlag-unbekannt");
+    /* Fehler beim Schreiben: nichts protokolliert, die Liste bleibt. */
+    const v2 = await liste(r);
+    const vorher = await abdruck(r.name);
+    S.A._pruefhaken.ablage = kaputtAb(1);
+    expect((await post("ablehnen", { vorschlag: v2.vorschlag }, r.t.LT)).code).toBe("schreiben-fehlgeschlagen");
+    S.A._pruefhaken.ablage = null;
+    expect(await abdruck(r.name)).toBe(vorher);
+    expect((await post("ablehnen", { vorschlag: v2.vorschlag }, r.t.LT)).status).toBe(200);
+  });
+  it("Mandantentrennung: anderer Raum und zweiter Betrieb im selben Raum (gleiche Personenkennungen) nutzen Liste und Datensatz nie", async () => {
+    const a = await raum({ id: "m-a" });
+    const b = await raum({ id: "m-b" });
+    frei(true);
+    const vA = await liste(a);
+    const vorherB = await abdruck(b.name);
+    expect((await uebernehmen(vA.vorschlag, [0], b.t.LT)).code).toBe("vorschlag-unbekannt");
+    expect((await post("ablehnen", { vorschlag: vA.vorschlag }, b.t.LT)).code).toBe("vorschlag-unbekannt");
+    const uA = await uebernehmen(vA.vorschlag, [0], a.t.LT);
+    expect(uA.status).toBe(200);
+    for (const bestaetigt of [false, true]) expect((await zuruecknehmen(uA.uebernahme, b.t.LT, bestaetigt)).code).toBe("rueckgaengig-unbekannt");
+    expect(await abdruck(b.name)).toBe(vorherB);
+    const g = bestandFuer("m-a");
+    g.mandanten.push(bestandFuer("m-b").mandanten[0]);
+    const r = await raum({ bestand: g });
+    const tB = (await S.sitzungAnlegen({ bestand: r.name, name: "Stab zl1", rolle: "leitung", person: "zl1", betrieb: 1, mandantId: "m-b", einheit: null }, 30 * 24 * 3600 * 1000)).token;
+    const v = await liste(r);
+    expect(v.status).toBe(201);
+    const vorher = await abdruck(r.name);
+    expect((await uebernehmen(v.vorschlag, [0], tB)).code).toBe("vorschlag-unbekannt");
+    expect(await abdruck(r.name)).toBe(vorher);
+    const u = await uebernehmen(v.vorschlag, [0], r.t.LT);
+    expect(u.status).toBe(200);
+    expect((await zuruecknehmen(u.uebernahme, tB)).code).toBe("rueckgaengig-unbekannt");
+    expect((await lesen(r.name)).bestand.mandanten[1].planerRueckgaengig).toBeUndefined();
+  });
+  it("PUT /api/bestand mit mitgeschickten Rückgängig-Daten lässt den Datensatz unberührt; die Rücknahme geht danach", async () => {
+    const r = await raum();
+    const { u } = await uebernommen(r, [0]);
+    const satz = (await gespeichert(r.name)).planerRueckgaengig;
+    const g = await anfrage("/api/bestand", { token: r.t.LT });
+    const b = kopie(g.bestand);
+    b.mandanten[0].planerRueckgaengig = [{ ...kopie(satz[0]), id: `pu-${"b".repeat(32)}` }];
+    const p = await anfrage("/api/bestand", { methode: "PUT", token: r.t.LT, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } });
+    expect(p.status, JSON.stringify(p).slice(0, 300)).toBe(200);
+    expect((await gespeichert(r.name)).planerRueckgaengig).toEqual(satz);
+    expect((await zuruecknehmen(`pu-${"b".repeat(32)}`, r.t.LT)).code).toBe("rueckgaengig-unbekannt");
+    expect((await zuruecknehmen(u.uebernahme, r.t.LT)).status).toBe(200);
+  });
+});
+
+describe("7. Kalender", { timeout: 300000 }, () => {
+  it("Jahreswechsel (Liste im Dezember für Januar, Frist bis 07.02.) und 29.02.2028", async () => {
+    for (const [jetzt, ym, s, f, bis] of [["2026-12-30T10:00:00.000Z", "2027-01", "2027-01-04", "2027-01-05", "2027-02-07"],
+      ["2028-02-10T10:00:00.000Z", "2028-02", "2028-02-28", "2028-02-29", "2028-03-07"]]) {
+      vi.setSystemTime(new Date(jetzt));
+      const r = await raum({ ab: { [`${P(0)}|${s}`]: "S", [`${P(0)}|${f}`]: "F" }, maxFolge: 0 });
+      frei(true);
+      const v = await liste(r, r.t.LT, ym);
+      expect(v.status, `${ym} ${JSON.stringify(v).slice(0, 300)}`).toBe(201);
+      expect(v.aenderungen.map((a) => [a.datum, a.vonPersonId, a.grund])).toEqual([[f, P(0), "ruhezeit"]]);
+      const u = await uebernehmen(v.vorschlag, [0], r.t.LT);
+      expect(u, JSON.stringify(u).slice(0, 300)).toMatchObject({ status: 200, rueckgaengigBis: bis });
+      expect((await zuruecknehmen(u.uebernahme, r.t.LT)).status).toBe(200);
+      expect((await gespeichert(r.name)).abweichungen).toEqual({ [`${P(0)}|${s}`]: "S", [`${P(0)}|${f}`]: "F" });
+    }
+  });
+});
