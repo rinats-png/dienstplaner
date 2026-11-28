@@ -219,7 +219,7 @@ async function schreiben(storeRoh, raum, mit, mandantAlt, mandantNeu, durch, mer
 
 /* Gemeinsame Hilfen für den Verbessern-Weg (WP-I9 PR-B, server/lib/planer-verbessern-aktion.mjs): dasselbe Schreiben (EIN bestandSchreiben mit
    erwartetem Stand, Nachlesen bei Ausnahme), dasselbe Modulprotokoll und dieselben Änderungseinträge — kein zweiter Mechanismus. */
-export { schreiben as planerSchreiben, mitProtokoll as planerProtokoll, mitAenderungen as planerAenderungen, eigener as planerBetrieb };
+export { schreiben as planerSchreiben, mitProtokoll as planerProtokoll, mitAenderungen as planerAenderungen, eigener as planerBetrieb, unterbesetztNach as planerUnterbesetzt };
 
 /* ------------------------------ Erfüllungsbericht (WP-I8) ------------------------------ */
 /** Die festen Kennungen, wenn es keinen Bericht gibt (die Oberfläche setzt den Text; nie ein Fehlertext des Kerns). */

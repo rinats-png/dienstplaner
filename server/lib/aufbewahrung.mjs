@@ -602,7 +602,7 @@ export function berichtstext(b) {
   if (b.moduldaten)
     teile.push(`${zahlwort(b.moduldaten, "Modulzuordnung", "Modulzuordnungen")} entfernt`);
   if (b.planerRueckgaengig)
-    teile.push(`${zahlwort(b.planerRueckgaengig, "Rückgängig-Datensatz", "Rückgängig-Datensätze")} der Planvorschlag-Übernahme entfernt`);
+    teile.push(`${zahlwort(b.planerRueckgaengig, "Rückgängig-Datensatz", "Rückgängig-Datensätze")} der Planvorschlag- und Verbessern-Übernahme entfernt`);
   if (b.modulprotokoll)
     teile.push(`${zahlwort(b.modulprotokoll, "Eintrag", "Einträge")} im Modulprotokoll entfernt`);
   if (!teile.length) return b.pruefhinweis || "Nichts fällig — alle Fristen eingehalten.";

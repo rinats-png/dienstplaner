@@ -517,6 +517,30 @@ function verbessernRechnen(m, ym, o, anh) {
 }
 
 /**
+ * Befunde je Rechtsstufe an bestimmten Tagen (WP-I9 PR-B, Warnung nach einer Rücknahme): dieselbe Abbildung wie der Lauf (Prüfstand 11 h,
+ * stufeVon), gezählt nur Befunde mit Datum in `tage` (alle Personen). Nur Zahlen. null = nicht bewertbar (Ist-Daten offen, ungültige
+ * Eingabe, Fehler) — nie „keine Befunde“ behaupten. Rein, wirft nie.
+ * @param {any} m Betrieb @param {string[]} tage JJJJ-MM-TT @param {{ heute: string }} opt
+ * @returns {{ gesetz: number, qualifikation: number, muss: number, nichtBewertbar: number } | null}
+ */
+export function verbessernStufenAn(m, tage, opt) {
+  try {
+    if (!betriebOk(m) || !Array.isArray(tage) || !tage.length || !tage.every(tagOk) || !istObjekt(opt) || !tagOk(opt.heute)) return null;
+    const sortiert = [...new Set(tage)].sort();
+    return mitTagesdatum(opt.heute, () => {
+      const bs = befundeMitStufe(pruefstand(m), sortiert[0], sortiert[sortiert.length - 1]);
+      if (bs.istOffen) return null;
+      const set = new Set(sortiert);
+      const z = { gesetz: 0, qualifikation: 0, muss: 0, nichtBewertbar: 0 };
+      for (const { b, s } of bs.liste) if (set.has(b.datum) && hat(z, s)) z[s] += 1;
+      return z;
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Gleicht eine Änderungsliste gegen den Bestand ab (fail closed; Schlussprüfung hier und spätere Übernahme, PR-B). Form: genaue
  * Positivliste (Schlüssel und Typen, auch `startwert`, `aufwand`, `nichtBewertet` ohne Dubletten), Kennungen, Wertelisten, Zahlen.
  * Bestand: je Änderung genau ein vorhandener Schlüssel `von|Tag` mit dem behaupteten Dienst; `nach|Tag` leer oder „-“ und die Person

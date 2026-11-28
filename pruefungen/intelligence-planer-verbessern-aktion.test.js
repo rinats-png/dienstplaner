@@ -134,7 +134,7 @@ const lesen = async (name) => S.B.bestandLesenStreng(S.laden(), name);
 const gespeichert = async (name) => (await lesen(name)).bestand.mandanten[0];
 const abdruck = async (name) => { const l = await lesen(name); return JSON.stringify({ stand: l.stand, bestand: l.bestand }); };
 const liste = (r, token = r.t.LT, ym = YM) => post("liste", { ym }, token);
-const uebernehmen = (id, auswahl, token, bestaetigt = true) => post("uebernahme", { vorschlag: id, auswahl, bestaetigt }, token);
+const uebernehmen = (id, auswahl, token, bestaetigt = true) => post("uebernahme", { vorschlag: id, auswahl, bestaetigt, ...(bestaetigt ? { nichtBewertetBestaetigt: true } : {}) }, token);
 const zuruecknehmen = (id, token, bestaetigt = true) => post("rueckgaengig", { uebernahme: id, bestaetigt }, token);
 const aendern = async (name, f) => { const b = kopie((await lesen(name)).bestand); f(b.mandanten[0], b); await S.B.bestandSchreiben(S.laden(), name, b, { durch: "Pruefung" }); };
 const schl = (a) => [`${a.vonPersonId}|${a.datum}`, `${a.nachPersonId}|${a.datum}`];
@@ -646,6 +646,155 @@ describe("6. Provenienz, Protokoll, Sichten, Ablehnung", { timeout: 300000 }, ()
     expect((await gespeichert(r.name)).planerRueckgaengig).toEqual(satz);
     expect((await zuruecknehmen(`pu-${"b".repeat(32)}`, r.t.LT)).code).toBe("rueckgaengig-unbekannt");
     expect((await zuruecknehmen(u.uebernahme, r.t.LT)).status).toBe(200);
+  });
+});
+
+describe("8. Review #623: sichtbarer Plan, Warnung, Bestätigung, Grenzen", { timeout: 300000 }, () => {
+  const ohnePflicht = (mehr = {}) => { const g = bestandFuer(); g.mandanten[0].einstellungen.planFreigabePflicht = false; Object.assign(g.mandanten[0], mehr); return g; };
+  it("A1: Betrieb ohne Planfreigabe (nichts ist Entwurf, Beschäftigte sehen alles): Liste, Übernahme, Rücknahme `plan-sichtbar`, nichts gerechnet oder geschrieben", async () => {
+    const r = await raum({ bestand: ohnePflicht() });
+    frei(true);
+    const vorher = await abdruck(r.name);
+    const n0 = laeufe();
+    const x = await liste(r);
+    expect(x, JSON.stringify(x)).toMatchObject({ status: 409, code: "plan-sichtbar", hinweis: "planfreigabe" });
+    expect(laeufe()).toBe(n0);
+    expect(await abdruck(r.name)).toBe(vorher);
+    /* Entwurf zur Zeit der Liste und der Übernahme; danach schaltet die Leitung die Pflicht ab: keine weitere Übernahme, keine Rücknahme. */
+    const r2 = await raum();
+    const { u } = await uebernommen(r2, [0]);
+    frei(true);
+    const v = await liste(r2);
+    await aendern(r2.name, (m) => { m.einstellungen.planFreigabePflicht = false; delete m.freigaben; });
+    const vorher2 = await abdruck(r2.name);
+    const k0 = nachLaeufe();
+    for (const y of [await uebernehmen(v.vorschlag, [0], r2.t.LT), await uebernehmen(v.vorschlag, [0], r2.t.LT, false), await zuruecknehmen(u.uebernahme, r2.t.LT),
+      await zuruecknehmen(u.uebernahme, r2.t.LT, false)]) expect(y, JSON.stringify(y)).toMatchObject({ status: 409, code: "plan-sichtbar" });
+    expect(nachLaeufe()).toBe(k0);
+    expect(await abdruck(r2.name)).toBe(vorher2);
+  });
+  it("A1: Freigabe genutzt (ein anderer Monat freigegeben, keine Pflicht): Entwurfsmonat erlaubt, freigegebener Monat gesperrt — auch über den Jahreswechsel", async () => {
+    vi.setSystemTime(new Date("2026-12-30T10:00:00.000Z"));
+    const g = bestandFuer("m1", { ab: { [`${P(0)}|2027-01-04`]: "S", [`${P(0)}|2027-01-05`]: "F" }, maxFolge: 0 });
+    g.mandanten[0].einstellungen.planFreigabePflicht = false;
+    g.mandanten[0].freigaben = { "2026-12": { am: T0, von: "zl1" } };
+    const r = await raum({ bestand: g });
+    frei(true);
+    const jan = await liste(r, r.t.LT, "2027-01");
+    expect(jan.status, JSON.stringify(jan).slice(0, 300)).toBe(201);
+    expect((await liste(r, r.t.LT, "2026-12")).code).toBe("monat-veroeffentlicht");
+    /* Januar wird nach der Liste freigegeben: tagesgenau gesperrt. */
+    await aendern(r.name, (m) => { m.freigaben["2027-01"] = { am: T0, von: "zl1" }; });
+    expect((await uebernehmen(jan.vorschlag, [0], r.t.LT)).code).toBe("monat-veroeffentlicht");
+  });
+  it("B1: Rücknahme warnt (Prüfung und Ergebnis) mit Befunden je Stufe und Unterbesetzung, sperrt aber nicht", async () => {
+    const r = await raum();
+    const { u } = await uebernommen(r, [0]);
+    const p = await zuruecknehmen(u.uebernahme, r.t.LT, false);
+    expect(p.status, JSON.stringify(p)).toBe(200);
+    expect(Object.keys(p.warnung.befunde).sort()).toEqual(["gesetz", "muss", "nichtBewertbar", "qualifikation"]);
+    expect(p.warnung.befunde.gesetz).toBeGreaterThanOrEqual(1);   // der Ruhezeitkonflikt kommt mit der Rücknahme zurück
+    expect(Array.isArray(p.warnung.unterbesetzt)).toBe(true);
+    const z = await zuruecknehmen(u.uebernahme, r.t.LT);
+    expect(z.status, JSON.stringify(z)).toBe(200);
+    expect(z.warnung.befunde.gesetz).toBeGreaterThanOrEqual(1);
+    expect(NAMEN.test(JSON.stringify(z.warnung)) || /personId|\|\d{4}/.test(JSON.stringify(z.warnung))).toBe(false);
+  });
+  it("C6: das nicht Bewertete braucht eine eigene ausdrückliche Bestätigung; M24: neu nicht Bewertetes ⇒ `nicht-bewertet-unbestaetigt`", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const vorher = await abdruck(r.name);
+    const x = await post("uebernahme", { vorschlag: v.vorschlag, auswahl: [0], bestaetigt: true }, r.t.LT);
+    expect(x, JSON.stringify(x)).toMatchObject({ status: 409, code: "bestaetigung-fehlt" });
+    expect(x.nichtBewertet).toEqual(expect.arrayContaining(["ausgleichszeitraum", "wunsch"]));
+    expect((await post("uebernahme", { vorschlag: v.vorschlag, auswahl: [0], bestaetigt: true, nichtBewertetBestaetigt: "ja" }, r.t.LT)).code).toBe("anfrage-ungueltig");
+    expect(await abdruck(r.name)).toBe(vorher);
+    globalThis.__verbErsatz = (echt) => ({ ...echt, nichtBewertet: echt.nichtBewertet.filter((k) => k !== "verteilung") });
+    const w = await liste(r);
+    expect(w.nichtBewertet.includes("verteilung")).toBe(false);
+    const y = await uebernehmen(w.vorschlag, [0], r.t.LT);
+    expect(y, JSON.stringify(y)).toMatchObject({ status: 409, code: "nicht-bewertet-unbestaetigt" });
+    expect(y.nichtBewertet).toContain("verteilung");
+    expect(await abdruck(r.name)).toBe(vorher);
+  });
+  it("M20: Ablehnen während einer laufenden Übernahme ⇒ `uebernahme-laeuft`", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    /* Die Übernahme hält im Haken vor dem Schreiben an; die Ablehnung kommt von außen (eigener Ablauf, nicht innerhalb der Sperre). */
+    let weiter, drin;
+    const halt = new Promise((f) => { weiter = f; });
+    const angekommen = new Promise((f) => { drin = f; });
+    S.A._pruefhaken.vorSchreiben = async () => { S.A._pruefhaken.vorSchreiben = null; drin(); await halt; };
+    const uP = uebernehmen(v.vorschlag, [0, 1], r.t.LT);
+    await angekommen;
+    const ab = await post("ablehnen", { vorschlag: v.vorschlag }, r.t.LT);
+    weiter();
+    expect((await uP).status).toBe(200);
+    expect(ab.code).toBe("uebernahme-laeuft");
+  });
+  it("C1: Ablehnen an der Protokollgrenze ⇒ `protokoll-voll`, nichts geschrieben", async () => {
+    const g = bestandFuer();
+    g.mandanten[0].einstellungen.modulprotokoll = Array.from({ length: 2000 }, (_, i) => ({ modul: "vorgaben", art: "pruef-fuellung", am: T0, anzahl: i }));
+    const r = await raum({ bestand: g });
+    frei(true);
+    const v = await liste(r);
+    const vorher = await abdruck(r.name);
+    expect((await post("ablehnen", { vorschlag: v.vorschlag }, r.t.LT)).code).toBe("protokoll-voll");
+    expect((await uebernehmen(v.vorschlag, [0], r.t.LT)).code).toBe("protokoll-voll");
+    expect(await abdruck(r.name)).toBe(vorher);
+  });
+  it("D1: eine während des Wartens verdrängte Liste meldet `vorschlag-unbekannt` (nicht „bereits übernommen“)", async () => {
+    const g = bestandFuer();
+    Object.assign(g.mandanten[0].abweichungen, { [`${P(2)}|2027-01-11`]: "S", [`${P(2)}|2027-01-12`]: "F", [`${P(3)}|2027-02-09`]: "S", [`${P(3)}|2027-02-10`]: "F" });
+    const r = await raum({ bestand: g });
+    frei(true);
+    S.V._pruefhaken.hoechst = { ...S.V.VERBESSERN_HOECHST, jeBesitzer: 2 };
+    const a = await liste(r);
+    const b = await liste(r, r.t.LT, "2027-01");
+    expect([a.status, b.status]).toEqual([201, 201]);
+    /* A hält im Haken vor dem Schreiben (unter der Raumsperre); von außen wartet die Prüfung von B auf die Sperre, dann verdrängt eine neue Liste B. */
+    let weiter, drin;
+    const halt = new Promise((f) => { weiter = f; });
+    const angekommen = new Promise((f) => { drin = f; });
+    S.A._pruefhaken.vorSchreiben = async () => { S.A._pruefhaken.vorSchreiben = null; drin(); await halt; };
+    const uA = uebernehmen(a.vorschlag, [0], r.t.LT);
+    await angekommen;
+    const pruefung = uebernehmen(b.vorschlag, [0], r.t.LT, false);
+    await new Promise((f) => setTimeout(f, 50)); // zeit-ok: echte kurze Wartezeit, damit die Prüfung an der Sperre steht (Uhr nur Date gefälscht)
+    expect((await liste(r, r.t.LT, "2027-02")).status).toBe(201);   // verdrängt B (A läuft, nie verdrängt)
+    weiter();
+    expect((await uA).status).toBe(200);
+    expect((await pruefung).code).toBe("vorschlag-unbekannt");
+  });
+  it("D2: Sitzung eines zweiten Betriebs im selben Raum (gleiche Personenkennung) unterscheidet abgelaufen nie von unbekannt und setzt keine Laufmarke", async () => {
+    const g = bestandFuer("m-a");
+    g.mandanten.push(bestandFuer("m-b").mandanten[0]);
+    const r = await raum({ bestand: g });
+    frei(true);
+    const v = await liste(r);
+    const tB = async () => (await S.sitzungAnlegen({ bestand: r.name, name: "Stab zl1", rolle: "leitung", person: "zl1", betrieb: 1, mandantId: "m-b", einheit: null }, 30 * 24 * 3600 * 1000)).token;
+    expect((await uebernehmen(v.vorschlag, [0], await tB())).code).toBe("vorschlag-unbekannt");
+    expect(S.V._listen.roh(v.vorschlag).laeuft).toBe(false);
+    vi.setSystemTime(new Date(Date.parse(T0) + 25 * 3600 * 1000));
+    const t = await tB();
+    expect((await uebernehmen(v.vorschlag, [0], t)).code).toBe("vorschlag-unbekannt");
+    expect((await post("ablehnen", { vorschlag: v.vorschlag }, t)).code).toBe("vorschlag-unbekannt");
+    await frisch(r);
+    expect((await uebernehmen(v.vorschlag, [0], r.t.LT)).code).toBe("vorschlag-abgelaufen");
+  });
+  it("D4: `__proto__` im Rumpf ist ein unbekanntes Feld (400), nichts gerechnet", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const n0 = laeufe();
+    for (const [weg, roh] of [["liste", `{"ym":"${YM}","__proto__":{"freigabe":true}}`], ["uebernahme", `{"vorschlag":"${v.vorschlag}","auswahl":[0],"bestaetigt":true,"__proto__":{"x":1}}`],
+      ["ablehnen", `{"vorschlag":"${v.vorschlag}","__proto__":{}}`]]) {
+      const x = await post(weg, JSON.parse(roh), r.t.LT);
+      expect([x.status, x.code], weg).toEqual([400, "anfrage-ungueltig"]);
+    }
+    expect(laeufe()).toBe(n0);
   });
 });
 
