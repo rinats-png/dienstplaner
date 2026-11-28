@@ -1209,3 +1209,26 @@ Mutationen (von Hand, je Lauf die ganze Prüfdatei, danach zurückgesetzt):
 - C5: Mandantentrennung durchsucht zusätzlich `page.content()` (Attribute, versteckte Knoten) auf Namen aus Betrieb A.
 - D: Kommentar in `e2e/planer-testumgebung.mjs` berichtigt: Der Server bindet wie der reguläre Testserver 0.0.0.0 und wird über 127.0.0.1 angesprochen (nur synthetische Daten, Wegwerf-Zugänge).
 - Mutationen der Nachzüge (je Lauf die ganze Prüfdatei, zurückgesetzt): C1 Seed ohne Ordnerprüfung ⇒ 1 rot; C1b Leerprüfung entfernt ⇒ 1 rot; C2 Literal `"../../e2e/…"` in `src/lib/planer-oberflaeche.js` ⇒ 1 rot. Prüfdatei jetzt 34 Tests.
+
+### E2E-Stabilisierung (CI #623, Lauf 46197718288: `[360x740]` „geöffnete Flächen“, Zeile 99) — Branch `intelligence/e2e-planer-stabilisierung`
+
+**Befund:** Einmal rot, nur 360x740, als zweiter Test dieses Raums (`planer-geschlossen` endete 22:41:10.577, der Test begann 22:41:10.576). Vorschlag und Erfüllungsbericht waren da (axe `planer-vorschlag-offen` 0 Verstöße), nach „Alle auswählen“ → „Auswahl prüfen“ erschien der Satz „Geprüft: …“ 30 s lang nicht. Keine Meldungsstreifen (keine `axe-meldung`-Annotation), kein Hinweis auf Rechenlast (die übrigen Tests der Datei dauern 3–5 s). In #622 auf allen 8 Viewports grün; #623 ändert den Ablauf nicht.
+
+**Analyse (statisch, am Code):**
+- Der Satz entsteht nur bei `r.ok` im Handler `pruefen` (`src/ansichten/planer-vorschlag.jsx`, `pruefen`: `setGeprueft` nur nach Erfolg; sonst `setStatus(statusAus(r))` als Warnung, bei `verbraucht` fällt der Vorschlag weg). Die Antwort wird verworfen nur, wenn `gilt()` falsch ist (`ymRef`/`epoche` ändern sich nur mit dem Monat, `useEffect(…, [ym])`; der Test wechselt den Monat nicht) — ein Verwerfen durch das Monatsgatter ist ausgeschlossen.
+- Ein Klick auf „Auswahl prüfen“ mit leerer Auswahl ist nicht möglich: der Knopf ist bei `auswahl.length === 0` deaktiviert, Playwright wartet auf „enabled“, der Handler stammt dann aus dem Rendern mit Auswahl. Die Sperre „eine Anfrage zugleich“ (`src/lib/planer-aktionen.js` `planerWeg`, `planerLauf.aktiv`) war frei (Erstellen beendet; die Liste ist ausgenommen). Bremse `schreiben` (120/60 s je Kennung) und `anmelden-code` (≤ 4 Anmeldungen je Code und Raum) liegen weit unter den Grenzen.
+- Bleibt eine **Absage des Servers**. Die einzige zeitabhängige ist `seit-vorschlag-geaendert`: `uebernahmePruefen` vergleicht `vorschlagBasis` (`server/lib/engine/planer-uebernahme.mjs`: Abweichungen im Fenster, Anheftungen, Abwesenheiten, Einstellungen ohne Modulprotokoll und `REGELFELDER` mit `personen`). Jeder `PUT /api/bestand`, der zwischen „Vorschlag erstellen“ und „Auswahl prüfen“ ankommt und eines dieser Felder berührt, macht die Prüfung zu Recht ungültig (fail closed). Die Spec wartete vor dem Erstellen nicht auf die Schreibruhe ihrer Seite, und der vorige Test endete ohne Schreibruhe unmittelbar vor diesem Test (keepalive-PUT beim Verlassen, `e2e/hilfen.mjs` `schreibvorgaengeVerfolgen`). Welcher Schreibvorgang es war, lässt sich ohne Diagnose-Artefakt nicht belegen; geprüft und ausgeschlossen: Migration beim Öffnen (`migriere` auf dem Seed: 0 Schritte), Urlaubshinweis (`urlaubshinweiseFaellig` auf dem Seed: 0), Tour (Seed-Personen ohne `tour`, keine Tourleiste), Hintergrundläufe des Servers (Aufräumen, Zustellung, Überwachung aus).
+- **Entscheidung: (a) Spec-Rennen**, kein App-Fehler: Die App verhält sich bei einem zwischenzeitlich geänderten Stand richtig (Warnung, Vorschlag verbraucht, nichts geschrieben). Ein App-Rennen (b) ist nach der Analyse ausgeschlossen; eine reine Umgebungsursache (c) ist nicht belegbar.
+
+**Änderung (nur `e2e/intelligence-planer.spec.mjs`):** Jede Seite verfolgt ihre Schreibvorgänge ab vor der Anmeldung (`schreibvorgaengeVerfolgen`); vor „Vorschlag erstellen“ und vor „Auswahl prüfen“ sowie am Ende jedes schreibenden Tests (und des ersten Tests) wird gewartet, bis jeder PUT beantwortet ist; vor dem Prüfen zusätzlich: alle Auswahlknöpfe `aria-pressed="true"`, Zählung „N von N ausgewählt“, Knopf aktiv. Die Antworten von `/api/planer-vorschlag` (201) und `/api/planer-uebernahme` (200) werden ausdrücklich geprüft — eine künftige Absage meldet Status und Kennung (`code`) statt „element(s) not found“. Wache in `pruefungen/intelligence-planer-testumgebung.test.js` (Test „E2E-Stabilisierung“); Mutationen: Wartebedingung `aria-pressed` entfernt, Schreibruhe vor dem Erstellen entfernt, Prüfen ohne `wegAntwort`, Schreibverfolgung entfernt — je 1 rot.
+
+**Restrisiko:** Die Ursache ist plausibel, nicht bewiesen; tritt der Fall wieder auf, nennt die Meldung jetzt die Kennung. Playwright lokal nicht lauffähig — CI entscheidet.
+
+**Patch-Vorschlag für den Betreiber (Workflow, nicht umgesetzt):** In `.github/workflows/pruefung.yml`, Job `browser-abnahme`, Schritt „Befunde als Artefakt“: bei Fehlschlag zusätzlich die Fehlerkontexte hochladen (Playwright legt `error-context.md` je fehlgeschlagenem Test unter `e2e/ergebnisse/artefakte/` ab; Bildschirmfotos, Spuren und Videos bleiben aus, `playwright.config.mjs`):
+
+```yaml
+          path: |
+            e2e/ergebnisse/axe
+            e2e/ergebnisse/ergebnis.json
+            e2e/ergebnisse/artefakte/**/error-context.md
+```
