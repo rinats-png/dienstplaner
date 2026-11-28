@@ -692,13 +692,40 @@ describe("8. Review #623: sichtbarer Plan, Warnung, Bestätigung, Grenzen", { ti
     const { u } = await uebernommen(r, [0]);
     const p = await zuruecknehmen(u.uebernahme, r.t.LT, false);
     expect(p.status, JSON.stringify(p)).toBe(200);
-    expect(Object.keys(p.warnung.befunde).sort()).toEqual(["gesetz", "muss", "nichtBewertbar", "qualifikation"]);
+    expect(Object.keys(p.warnung.befunde).sort()).toEqual(["gesetz", "muss", "nichtBewertbar", "qualifikation", "sonstige"]);
+    expect(p.warnung).toMatchObject({ vollstaendigBewertbar: false, nichtBewertet: ["ausgleichszeitraum", "wunsch"] });   // nie „unbedenklich“; vor der Bestätigung geliefert
     expect(p.warnung.befunde.gesetz).toBeGreaterThanOrEqual(1);   // der Ruhezeitkonflikt kommt mit der Rücknahme zurück
     expect(Array.isArray(p.warnung.unterbesetzt)).toBe(true);
     const z = await zuruecknehmen(u.uebernahme, r.t.LT);
     expect(z.status, JSON.stringify(z)).toBe(200);
     expect(z.warnung.befunde.gesetz).toBeGreaterThanOrEqual(1);
     expect(NAMEN.test(JSON.stringify(z.warnung)) || /personId|\|\d{4}/.test(JSON.stringify(z.warnung))).toBe(false);
+  });
+  it("B1 (Delta): unabhängige Änderung am Folgetag ⇒ die Warnung zählt den neuen Verstoß (Datum des späteren Dienstes)", async () => {
+    /* Spätdienst S verlangt die Testqualifikation; tp-1000 (ohne) hat S am 10.12. ⇒ Ersetzung an eine qualifizierte Person. Unabhängig bekommt
+       tp-1000 danach am 11.12. einen Frühdienst. Die Rücknahme stellt S am 10.12. wieder her ⇒ Ruhezeit 8 h, Befund mit Datum 11.12. (späterer
+       Dienst). Vergleich mit demselben Ablauf ohne den Folgetag: nur dort kommt ein Gesetzesverstoß hinzu. */
+    const zaehle = async (mitFolgetag) => {
+      const g = bestandFuer("m1", { ab: { [P(0) + "|2026-12-10"]: "S" }, maxFolge: 0 });
+      const m = g.mandanten[0];
+      m.qualifikationen = [...(m.qualifikationen || []), { id: "qt", name: "Testqualifikation", kurz: "TQ", ebene: "betrieb", bezug: "person", gueltigMonate: null, nachweisPflicht: false, fachkraft: false }];
+      for (const pr of m.personen) if (pr.id === P(3) || pr.id === P(4)) pr.qualifikationen = ["qt"];
+      for (const pr of m.personen) pr.geburtstag = "1980-05-05";   // sonst Schutzhinweis JArbSchG am Spätdienst (Geburtsdatum fehlt)
+      m.dienstarten = m.dienstarten.map((d) => (d.id === "S" ? { ...d, mindestQual: { qt: 1 } } : d));
+      const r = await raum({ bestand: g });
+      frei(true);
+      const v = await liste(r);
+      expect(v.aenderungen.map((x) => [x.datum, x.dienstId, x.vonPersonId, x.grund]), JSON.stringify(v).slice(0, 300)).toEqual([["2026-12-10", "S", P(0), "qualifikation"]]);
+      const u = await uebernehmen(v.vorschlag, [0], r.t.LT);
+      expect(u.status, JSON.stringify(u).slice(0, 300)).toBe(200);
+      if (mitFolgetag) await aendern(r.name, (mm) => { mm.abweichungen[P(0) + "|2026-12-11"] = "F"; });
+      const p = await zuruecknehmen(u.uebernahme, r.t.LT, false);
+      expect(p.status, JSON.stringify(p)).toBe(200);
+      return p.warnung.befunde;
+    };
+    const ohne = await zaehle(false), mit = await zaehle(true);
+    expect(ohne.qualifikation, JSON.stringify(ohne)).toBeGreaterThanOrEqual(1);   // der Ausgangskonflikt kommt zurück
+    expect(mit.gesetz, JSON.stringify({ ohne, mit })).toBeGreaterThan(ohne.gesetz);   // der neue Ruhezeitverstoß am 11.12. zählt
   });
   it("C6: das nicht Bewertete braucht eine eigene ausdrückliche Bestätigung; M24: neu nicht Bewertetes ⇒ `nicht-bewertet-unbestaetigt`", async () => {
     const r = await raum();

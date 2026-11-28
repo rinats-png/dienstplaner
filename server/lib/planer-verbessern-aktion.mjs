@@ -32,7 +32,7 @@
    ========================================================================== */
 import { randomBytes } from "node:crypto";
 import { PLANER_AN } from "./engine/planer.mjs";
-import { planVerbessern, verbesserungNachrechnen, verbessernStufenAn, VERBESSERN_GRENZE } from "./engine/planer-verbessern.mjs";
+import { planVerbessern, verbesserungNachrechnen, verbessernNeueBefunde, VERBESSERN_GRENZE, VERBESSERN_NICHT_BEWERTET } from "./engine/planer-verbessern.mjs";
 import { vorschlagBasis, planerSperre, patchAnwenden, ersetzenAnwenden, ersetzenRueckgaengigPruefen, ersetzenRueckgaengigAnwenden, ERSETZEN_ART,
   ERSETZEN_PROTOKOLL, benutzerkennungOk } from "./engine/planer-uebernahme.mjs";
 import { kontextAus, planerAktionErlaubt, planerSchreiben, planerProtokoll, planerAenderungen, planerBetrieb, planerUnterbesetzt } from "./planer-aktion.mjs";
@@ -156,20 +156,30 @@ const ablehnungsEintrag = (liste, kontext, benutzer, vorgang) => ({ modul: "plan
 /**
  * Warnung nach einer Rücknahme (warnen, nicht sperren — Betreiberentscheidung a „auf dem aktuellen Stand neu geprüft“): Die Rücknahme stellt den
  * Ausgangsstand her, also auch seinen Konflikt; spätere unabhängige Änderungen an ANDEREN Schlüsseln können weitere Befunde ergeben. Gemeldet
- * werden nur Zahlen: Befunde je Rechtsstufe an den betroffenen Tagen (verbessernStufenAn, alle Personen) und die Unterbesetzung je Tag und Dienst
+ * werden nur Zahlen: TATSÄCHLICH NEU entstandene Befunde je Stufe (verbessernNeueBefunde: jetziger Stand gegen Stand mit der Rücknahme — Umgebung
+ * mit Folgetagen und Monats-/Jahreswechsel, alle Personen, Ersatzruhe ± 111 Tage beider Personen, Vorgaben) und die Unterbesetzung je Tag und Dienst
  * (dieselbe Rechnung wie die Planvorschlag-Rücknahme). null je Teil = nicht bewertbar.
- * @param {any} mNach Betrieb mit der Rücknahme @param {any[]} eintraege Schlüsselpaare des Datensatzes @param {string} heute
+ * @param {any} mVor jetziger Betrieb @param {any} mNach Betrieb mit der Rücknahme @param {any[]} eintraege Schlüsselpaare des Datensatzes @param {string} heute
  */
-function warnungNach(mNach, eintraege, heute) {
+function warnungNach(mVor, mNach, eintraege, heute) {
   const liste = Array.isArray(eintraege) ? eintraege : [];
-  const tage = [...new Set(liste.map((e) => String(e && e.schluessel).slice(-10)))];
   /* Die Dienste der wiederhergestellten Einteilungen: der Vorwert des von-Schlüssels (gerade Stellen). */
   const dienste = liste.filter((e, i) => i % 2 === 0 && e && typeof e.vorher === "string" && e.vorher !== "-").map((e) => ({ schluessel: e.schluessel, nachher: e.vorher }));
+  /* Paare: gerade Stelle = von-Schlüssel (wiederhergestellte Einteilung), ungerade = Ersatzperson (wird frei). */
+  const paare = [];
+  for (let i = 0; i + 1 < liste.length; i += 2) {
+    const v = liste[i], n = liste[i + 1];
+    if (!v || !n || typeof v.schluessel !== "string" || typeof n.schluessel !== "string") continue;
+    paare.push({ datum: v.schluessel.slice(-10), dienstId: v.vorher, wiederPersonId: v.schluessel.slice(0, v.schluessel.lastIndexOf("|")),
+      freiPersonId: n.schluessel.slice(0, n.schluessel.lastIndexOf("|")) });
+  }
   let befunde = null;
-  try { befunde = verbessernStufenAn(mNach, tage, { heute }); } catch { befunde = null; }
-  return { befunde, unterbesetzt: dienste.length ? planerUnterbesetzt(mNach, dienste, heute) : null };
+  try { befunde = paare.length ? verbessernNeueBefunde(mVor, mNach, paare, { heute }) : null; } catch { befunde = null; }
+  /* Nie „unbedenklich“: Ausgleichszeitraum und Wunsch sind nie bewertet; jede Lücke (null, nichtBewertbar > 0) heißt „nicht vollständig bewertbar“. */
+  return { befunde, unterbesetzt: dienste.length ? planerUnterbesetzt(mNach, dienste, heute) : null, vollstaendigBewertbar: false,
+    nichtBewertet: VERBESSERN_NICHT_BEWERTET.filter((k) => k === "ausgleichszeitraum" || k === "wunsch") };
 }
-const WARNUNG_UNBEWERTBAR = Object.freeze({ befunde: null, unterbesetzt: null });
+const WARNUNG_UNBEWERTBAR = Object.freeze({ befunde: null, unterbesetzt: null, vollstaendigBewertbar: false, nichtBewertet: ["ausgleichszeitraum", "wunsch"] });
 
 /* ------------------------------------- Wege ------------------------------------- */
 
@@ -375,7 +385,7 @@ export async function verbessernRueckgaengig({ store, sitzung, rumpf, jetzt }) {
       const probe = patchAnwenden(m, { abweichungen: Object.fromEntries(p.eintraege.map((e) => [e.schluessel, e.vorher])) });
       return { status: 200, ausgang: "erfolg", spur: `Verbessern Rücknahme geprüft: ${p.eintraege.length / 2} Änderungen`,
         daten: { ok: true, geprueft: true, geschrieben: false, anzahl: p.eintraege.length / 2,
-          warnung: probe.ok ? warnungNach(probe.mandant, p.eintraege, heute) : WARNUNG_UNBEWERTBAR } };
+          warnung: probe.ok ? warnungNach(m, probe.mandant, p.eintraege, heute) : WARNUNG_UNBEWERTBAR } };
     }
     const r = /** @type {any} */ (ersetzenRueckgaengigAnwenden(m, satz.ym, satz, kontext, { benutzer, variante: VERBESSERN_VARIANTE }));
     if (!r.ok) return nein(r.grund, abgelehntAus(r));
@@ -389,7 +399,7 @@ export async function verbessernRueckgaengig({ store, sitzung, rumpf, jetzt }) {
       (x) => !rueckgaengigListe(x).some((s) => s.id === satz.id) && hat(x, "abweichungen"), sitzung);
     if (!w.ok) return nein(w.code);
     return { status: 200, ausgang: "erfolg", spur: `Verbessern zurückgenommen: ${r.protokoll.anzahl} Änderungen`,
-      daten: { ok: true, geschrieben: true, anzahl: r.protokoll.anzahl, zeitraum: r.protokoll.zeitraum, warnung: warnungNach(neuM, satz.eintraege, heute), etag: w.stand } };
+      daten: { ok: true, geschrieben: true, anzahl: r.protokoll.anzahl, zeitraum: r.protokoll.zeitraum, warnung: warnungNach(m, neuM, satz.eintraege, heute), etag: w.stand } };
   });
 }
 

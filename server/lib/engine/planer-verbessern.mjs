@@ -516,23 +516,77 @@ function verbessernRechnen(m, ym, o, anh) {
   return ergebnis;
 }
 
+/** Fachliche Identität eines Befunds über gleiche Prüfbereiche vorher/nachher: Art, Person bzw. Bezug, Bezugstag (bei Ruhezeit/Folge der spätere
+    Dienst), Regel/Bezug — nicht allein das Datum. Ersatzruhe: Art, Person, Tag (auch aus der Monatsrechnung, damit nichts doppelt zählt). */
+const identitaet = (x) => (x.art === "ersatzruhe" ? `ersatzruhe|${x.personId}|${x.datum}` : `${x.art}|${x.personId === undefined || x.personId === null ? "" : x.personId}|${x.datum}|${x.ref}`);
+/** Arten, die nur Darstellung/Statistik sind (nie Konflikt). */
+const NIE_KONFLIKT = Object.freeze(["regelsatz", "entgelt", "vorsorge"]);
+
 /**
- * Befunde je Rechtsstufe an bestimmten Tagen (WP-I9 PR-B, Warnung nach einer Rücknahme): dieselbe Abbildung wie der Lauf (Prüfstand 11 h,
- * stufeVon), gezählt nur Befunde mit Datum in `tage` (alle Personen). Nur Zahlen. null = nicht bewertbar (Ist-Daten offen, ungültige
- * Eingabe, Fehler) — nie „keine Befunde“ behaupten. Rein, wirft nie.
- * @param {any} m Betrieb @param {string[]} tage JJJJ-MM-TT @param {{ heute: string }} opt
- * @returns {{ gesetz: number, qualifikation: number, muss: number, nichtBewertbar: number } | null}
+ * Warnung nach einer Rücknahme (WP-I9 PR-B; Delta-Review #623 und Betreiberauftrag 2026-11-28 zu B1): die TATSÄCHLICH NEU entstandenen
+ * Befunde, wenn `nachher` (Stand mit der Rücknahme) gegen `vorher` (jetziger Stand) steht. Prüfbereich je wiederhergestellter Ersetzung:
+ * (1) die Umgebung des Tags wie im Lauf (Tag ± R, R aus maxFolge/maxNachtFolge, mindestens 7, ganze Woche — Folgetage, Monats- und
+ * Jahreswechsel eingeschlossen) für ALLE Personen (die beiden betroffenen und Dritte am selben Dienst/Tag über Besetzung, Qualifikation,
+ * Fachkraftquote); (2) die Ersatzruhe beider Personen in jeder Monatsansicht, die den Tag lesen kann (± 111 Tage, wie planbefundeNeu);
+ * (3) die Vorgaben: die wiederhergestellte Einteilung (Muss-/ungeprüfte Vorgabenbefunde wie hindernisBefunde) und das Freiwerden der
+ * Ersatzperson (Zähl-, Block-, Musterregel, die Entfernen verletzen kann: nur pauschal bewertbar ⇒ nicht bewertbar).
+ * Vergleich über die fachliche Identität (identitaet), jede Identität höchstens einmal; gezählt nur neu oder in höherer Stufe.
+ * Stufen: gesetz | qualifikation | muss | sonstige (Konflikt ohne Rechtsstufe, z. B. Besetzung, Urlaubsobergrenze) | nichtBewertbar
+ * (Tagesgrenze ohne belegte § 7-Regelung, Ist-Daten offen, Vorgaben nur pauschal, Budget erschöpft). Nur Zahlen. null = gar nicht bewertbar.
+ * Was nie bewertet ist (Ausgleichszeitraum, Wunsch), steht in der Warnung der Aktion; die Warnung behauptet daher nie „unbedenklich“.
+ * @param {any} vorher @param {any} nachher
+ * @param {{ datum: string, dienstId: any, wiederPersonId: any, freiPersonId: any }[]} paare wiederhergestellte Einteilung (wieder) und frei werdende Ersatzperson (frei)
+ * @param {{ heute: string }} opt
+ * @returns {{ gesetz: number, qualifikation: number, muss: number, sonstige: number, nichtBewertbar: number } | null}
  */
-export function verbessernStufenAn(m, tage, opt) {
+export function verbessernNeueBefunde(vorher, nachher, paare, opt) {
   try {
-    if (!betriebOk(m) || !Array.isArray(tage) || !tage.length || !tage.every(tagOk) || !istObjekt(opt) || !tagOk(opt.heute)) return null;
-    const sortiert = [...new Set(tage)].sort();
+    if (!betriebOk(vorher) || !betriebOk(nachher) || !Array.isArray(paare) || !paare.length || !istObjekt(opt) || !tagOk(opt.heute)) return null;
+    if (!paare.every((x) => istObjekt(x) && tagOk(x.datum))) return null;
     return mitTagesdatum(opt.heute, () => {
-      const bs = befundeMitStufe(pruefstand(m), sortiert[0], sortiert[sortiert.length - 1]);
-      if (bs.istOffen) return null;
-      const set = new Set(sortiert);
-      const z = { gesetz: 0, qualifikation: 0, muss: 0, nichtBewertbar: 0 };
-      for (const { b, s } of bs.liste) if (set.has(b.datum) && hat(z, s)) z[s] += 1;
+      const V = pruefstand(vorher), N = pruefstand(nachher);
+      const z = { gesetz: 0, qualifikation: 0, muss: 0, sonstige: 0, nichtBewertbar: 0 };
+      const gezaehlt = new Set();
+      const zaehle = (id, s) => { if (gezaehlt.has(id)) return; gezaehlt.add(id); z[s] += 1; };
+      /* (1) Umgebung, alle Personen. */
+      let a = null, b = null;
+      for (const x of paare) { const u = umgebung(nachher, x.datum); if (a === null || u.a < a) a = u.a; if (b === null || u.b > b) b = u.b; }
+      const vB = befundeMitStufe(V, a, b), nB = befundeMitStufe(N, a, b);
+      if (nB.istOffen && !vB.istOffen) zaehle("istdaten", "nichtBewertbar");
+      else if (nB.istOffen) z.nichtBewertbar += 1;
+      const alt = new Map();
+      for (const { b: x, s } of vB.liste) { const id = identitaet(x); alt.set(id, Math.max(alt.get(id) || 0, STUFE_ZAHL[s])); }
+      for (const { b: x, s } of nB.liste) { const id = identitaet(x); if (!alt.has(id) || alt.get(id) < STUFE_ZAHL[s]) zaehle(id, s); }
+      /* Sonstige Konflikte (ohne Rechtsstufe), neu: Achtung/Warnung, nicht reine Darstellung. */
+      const konflikt = (x) => (x.schwere === "danger" || x.schwere === "warn") && !NIE_KONFLIKT.includes(x.art) && x.art !== "istdaten";
+      const altRoh = new Set(pruefen(V, a, b).filter(konflikt).map(identitaet));
+      for (const x of pruefen(N, a, b).filter(konflikt)) { const id = identitaet(x); if (!altRoh.has(id) && !gezaehlt.has(id)) zaehle(id, "sonstige"); }
+      /* (2) Ersatzruhe beider Personen, ± 111 Tage je Monatsansicht. */
+      const pv = new Map(vorher.personen.map((p) => [String(p.id), p])), pn = new Map(nachher.personen.map((p) => [String(p.id), p]));
+      for (const x of paare) for (const pid of [x.wiederPersonId, x.freiPersonId]) {
+        const p0 = pv.get(String(pid)), p1 = pn.get(String(pid));
+        if (!p0 || !p1) { z.nichtBewertbar += 1; continue; }
+        const aV = sonntagsArbeit(V, p0), aN = sonntagsArbeit(N, p1);
+        for (const [f, l] of monateUm(x.datum)) {
+          const altE = new Set(ersatzruheBefunde(V, p0, f, l, aV).map((y) => identitaet({ ...y, art: "ersatzruhe", personId: p0.id })));
+          for (const y of ersatzruheBefunde(N, p1, f, l, aN)) { const id = identitaet({ ...y, art: "ersatzruhe", personId: p1.id }); if (!altE.has(id)) zaehle(id, "gesetz"); }
+        }
+      }
+      /* (3) Vorgaben. */
+      const budget = neuesVorgabenBudget();
+      for (const x of paare) {
+        const p = pn.get(String(x.wiederPersonId)), q = pn.get(String(x.freiPersonId));
+        const da = nachher.dienstarten.find((d) => String(d.id) === String(x.dienstId));
+        if (!p || !q || !da) { z.nichtBewertbar += 1; continue; }
+        const k = `${p.id}|${x.datum}`;
+        const ohne = { ...N, abweichungen: { ...N.abweichungen, [k]: "-" } };
+        const vb = vorgabenZaehlen(hindernisBefunde(ohne, p, x.datum, da, { vorgabenBudget: budget, vorgabenAutomatisch: true }));
+        for (let i = 0; i < vb.muss; i++) zaehle(`vorgabe-muss|${k}|${i}`, "muss");
+        for (let i = 0; i < vb.offen; i++) zaehle(`vorgabe-offen|${k}|${i}`, "nichtBewertbar");
+        const ev = entfernenVorgaben(nachher, q, x.datum);
+        if (ev.muss || ev.soll) zaehle(`vorgabe-entfernen|${q.id}|${x.datum}`, "nichtBewertbar");
+      }
+      if (budget.ausgeschoepft) z.nichtBewertbar += 1;
       return z;
     });
   } catch {
