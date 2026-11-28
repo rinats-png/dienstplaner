@@ -759,7 +759,7 @@
       "titel": "Entwürfe nicht an Beschäftigte ausliefern",
       "strang": "acc45",
       "prio": "P2",
-      "aufwandPT": {"min":1,"max":1.5},
+      "aufwandPT": {"min":22,"max":37.5},
       "restPT": {"min":21,"max":36},
       "abhaengigkeiten": ["WP-43"],
       "status": "IN_PROGRESS",
@@ -781,7 +781,7 @@
       "akzeptanz": "Nicht freigegebene Monate fehlen in der API-Antwort für Beschäftigte",
       "tests": "Unit, HTTP",
       "dateien": "server/lib/sicht.mjs",
-      "notiz": "Wiedergeöffnet 2026-11-29 (INTEGRATED → IN_PROGRESS) auf Betreiberentscheidung: Option C (vollständige Trennung veröffentlichter Dienstplan ↔ interner Bearbeitungsentwurf; zuletzt veröffentlichter Plan bleibt für Beschäftigte sichtbar; neue Veröffentlichung nach Prüfung und atomarer Übernahme), siehe docs/acc45/ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md (Abschnitt ENTSCHIEDEN 2026-11-29, E-1…E-6). Altumfang (Entwurfsfilter, #53/#64) bleibt integriert; die Stufen sind deshalb teilweise, nicht zurückgenommen. restPT 21–36 PT = Summe T1–T4 und T6–T8 der Vorlage Abschnitt 6.1 (Schätzung, nicht gemessen). Teile außerhalb WP-23 (nur notiz-Ergänzung, keine neuen Pakete): T0 Sichtbarkeitssperre in WP-I7; T5 Intelligence-Anbindung zusammen mit WP-I9 PR-C; Speicher/Versionen WP-48; B-3 WP-18/WP-44; Ruhezeit/Zeitumstellung WP-22; Kleingruppen WP-27. Zahlenwerte der Migration (Horizont, Rückweg-Frist) und Übergangsfrist B-3 bleiben FREIGABE OFFEN. Keine Produktionsfreigabe; PLANER_AN/PLANER_AGGREGATE_AN bleiben AUS."
+      "notiz": "Wiedergeöffnet 2026-11-29 (INTEGRATED → IN_PROGRESS) auf Betreiberentscheidung: Option C (vollständige Trennung veröffentlichter Dienstplan ↔ interner Bearbeitungsentwurf; zuletzt veröffentlichter Plan bleibt für Beschäftigte sichtbar; neue Veröffentlichung nach Prüfung und atomarer Übernahme), siehe docs/acc45/ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md (Abschnitt ENTSCHIEDEN 2026-11-29, E-1…E-6). Altumfang (Entwurfsfilter, #53/#64) bleibt integriert; die Stufen sind deshalb teilweise, nicht zurückgenommen. restPT = Neuumfang Option C (Summe T1–T4 und T6–T8 der Vorlage 6.1, 21–36 PT, Schätzung, nicht gemessen); aufwandPT = Altumfang 1–1,5 PT plus restPT (22–37,5 PT); die Darstellung des kritischen Pfads ist daher durch WP-23 geprägt. Untererfasst bzw. in anderen Paketen: T0 und T5 (über WP-I7/WP-I9), T9 (E2E, 2–4 PT), B-3 (4–8 PT). Teile außerhalb WP-23 (nur notiz-Ergänzung, keine neuen Pakete): T0 Sichtbarkeitssperre in WP-I7; T5 Intelligence-Anbindung zusammen mit WP-I9 PR-C; Speicher/Versionen WP-48; B-3 WP-18/WP-44; Ruhezeit/Zeitumstellung WP-22; Kleingruppen WP-27. Zahlenwerte der Migration (Horizont, Rückweg-Frist) und Übergangsfrist B-3 bleiben FREIGABE OFFEN. Keine Produktionsfreigabe; PLANER_AN/PLANER_AGGREGATE_AN bleiben AUS."
     },
     {
       "id": "WP-24",

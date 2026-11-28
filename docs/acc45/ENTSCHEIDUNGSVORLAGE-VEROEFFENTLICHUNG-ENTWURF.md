@@ -4,8 +4,8 @@
 
 Verbindliche Betreiberentscheidungen vom 2026-11-29 (maßgebliche Stelle für alle Verweise aus `KONZEPT-KLEINGRUPPEN.md`,
 `KONZEPT-ARBEITSZEIT-AUSNAHMEN.md` und `work-packages.json`). Diese Entscheidungen ändern keinen Code und keinen Status außer
-der ausdrücklich genehmigten Wiederöffnung von WP-23. Sie sind **keine Produktionsfreigabe**: Die Architekturgenehmigung
-ersetzt weder Review, CI, Staging noch die fachliche Freigabe je Funktion.
+der ausdrücklich genehmigten Wiederöffnung von WP-23. Die Architekturgenehmigung
+ist **keine Produktionsfreigabe**.
 
 1. **Option C genehmigt (E-1).** Vollständige Trennung von veröffentlichtem Dienstplan und internem Bearbeitungsentwurf. Der
    zuletzt veröffentlichte Plan bleibt für Beschäftigte sichtbar, während Änderungen vorbereitet werden. Eine neue
@@ -29,9 +29,9 @@ ersetzt weder Review, CI, Staging noch die fachliche Freigabe je Funktion.
    Laufzeit-, Speicher- und Mengengrenzen abgeleitet. Das Überschreiten technischer Grenzen darf weder Serverinstabilität
    noch eine fälschlich positive fachliche Bewertung verursachen. Die Messung liegt als PR #626 vor; die endgültigen
    Grenzwerte bleiben **FREIGABE OFFEN** bis zum Messergebnis.
-7. **WP-23 wiedergeöffnet (E-6).** WP-23 wird für das neue Veröffentlichungsmodell wiedergeöffnet; bestehende Pakete werden
-   ergänzt (WP-I7 T0, WP-I9 PR-C, WP-48, WP-18/WP-44 für B-3, WP-22/WP-27 für die Konzepte), keine Duplikate, keine neuen
-   Pakete.
+7. **WP-23 wiedergeöffnet (E-6).** WP-23 wird für das neue Veröffentlichungsmodell wiedergeöffnet; bestehende Pakete (WP-I7 T0, WP-I9 PR-C, WP-48,
+   WP-18/WP-44 für B-3) werden bei Umsetzung über `notiz` ergänzt (WP-22/WP-27/WP-I7 für die Konzepte schon geschehen), keine
+   Duplikate, keine neuen Pakete.
 8. **Sicherheitsprioritäten nach Integration von #623 (Reihenfolge der Bearbeitung).** (1) T0, Sichtbarkeitssperre in
    WP-I7 schließen; (2) Ruhezeit-Prüfung bei fehlender oder ungültiger Einstellung absichern; (3) unterschiedliche
    Berechnungen bei Zeitumstellungen untersuchen und vereinheitlichen; (4) unbelegte Ruhezeitverkürzungen verhindern
@@ -88,13 +88,13 @@ neue Rechte.
 | Nr. | Entscheidung des Betreibers | Empfehlung | Folge-PRs danach |
 |---|---|---|---|
 | E-1 (**ENTSCHIEDEN 2026-11-29: C**) | Option A, B oder C | C | T1…T9 nach Abschnitt 6 |
-| E-2 (**ENTSCHIEDEN 2026-11-29: (a)**, Texte und Empfänger nach 2.6) | Menschliche Sofortänderungen an veröffentlichten künftigen Tagen (Krank-Ersatz, Tausch, Ausschreibung, Einzeländerung der Planung): (a) weiter direkt, aber als neue Version mit eigener Mitteilung, oder (b) nur über Entwurf + Veröffentlichung | (a) — betrieblich notwendig, ausdrücklicher menschlicher Akt; die Entscheidung vom 28.11. bindet ausdrücklich Intelligence | T3 |
+| E-2 (**ENTSCHIEDEN 2026-11-29: (a)**; gezielte Benachrichtigung der Betroffenen entschieden; Texte/Empfänger nach 2.6 als Entwurf, Einzelheiten (5.3, CENTRIC-Mitwirkung in der Mitteilung) FREIGABE OFFEN) | Menschliche Sofortänderungen an veröffentlichten künftigen Tagen (Krank-Ersatz, Tausch, Ausschreibung, Einzeländerung der Planung): (a) weiter direkt, aber als neue Version mit eigener Mitteilung, oder (b) nur über Entwurf + Veröffentlichung | (a) — betrieblich notwendig, ausdrücklicher menschlicher Akt; die Entscheidung vom 28.11. bindet ausdrücklich Intelligence | T3 |
 | E-3 (**Verfahren entschieden 2026-11-29; Zahlenwerte FREIGABE OFFEN**) | B-2: Horizont der Erstversion für Betriebe ohne Planfreigabe und Rückweg-Frist | laufender Monat bis einschließlich des letzten Monats mit gespeicherten Einteilungen, mindestens bis Ende des Folgemonats; im Trockenlauf durch die Leitung erweiterbar. Rückweg 14 Tage, nur solange danach nichts veröffentlicht wurde | T7 |
 | E-4 (**ENTSCHIEDEN 2026-11-29: je Betrieb nach ausdrücklicher Bestätigung**) | Betriebe MIT Planfreigabe: Umstellung je Betrieb erst nach Aktivierung durch die Leitung (wie B-2) oder datenneutral mit dem Einschalten | ebenfalls je Betrieb nach Aktivierung (gleicher Weg, weniger Sonderfälle) | T7 |
-| E-5 (**Grundsatz entschieden 2026-11-29; Frist FREIGABE OFFEN**) | B-3: Übergangsfrist und Selbststart künftig ohne gemeinsamen Planungscode | Frist 60 Tage ab Aktivierung des Modells im Betrieb; danach nur neue Wege personengebunden, nichts entzogen | B3-1…B3-4 |
+| E-5 (**Grundsatz (persönliche Kennung, schrittweise Umstellung) entschieden 2026-11-29; Selbststart OHNE gemeinsamen Planungscode (B3-3) und Frist FREIGABE OFFEN**) | B-3: Übergangsfrist und Selbststart künftig ohne gemeinsamen Planungscode | Frist 60 Tage ab Aktivierung des Modells im Betrieb; danach nur neue Wege personengebunden, nichts entzogen | B3-1…B3-4 |
 | E-6 (**ENTSCHIEDEN 2026-11-29: WP-23 wiedergeöffnet, bestehende Pakete ergänzen**) | Paketzuordnung (Abschnitt 6.3) | WP-23 wiederöffnen für den Kern, WP-I9 für die Anbindung, WP-48 für Speicher, WP-18/WP-44 für B-3 | — |
 
-**Bis zur Entscheidung bleibt unverändert:** `PLANER_AN` AUS; PR-B-Sperren (`monat-veroeffentlicht`, `plan-sichtbar`,
+**Bis zur Umsetzung bleibt unverändert:** `PLANER_AN` AUS; PR-B-Sperren (`monat-veroeffentlicht`, `plan-sichtbar`,
 `benutzerkennung-fehlt`); heutige Freigabe (`freigaben[JJJJ-MM]`) und Entwurfsfilter; Zurücknehmen nur über die API durch
 die Leitung; keine Migration, kein Schalter, keine neue Mitteilung.
 
@@ -501,4 +501,4 @@ B3-1/B3-2 parallel ab Entscheidung; B-3 vor T7 abgeschlossen (Aktivierung brauch
 | B-3 | WP-18 (INTEGRATED), WP-44 (BLOCKED) | Einladungsweg vorhanden; Altcodes/Rotation |
 | — | WP-16c | passt nicht (Lohn-Korrekturrevisionen); nur Muster Revision/Differenz übertragbar |
 
-Ergebnis: **entschieden 2026-11-29 (E-6)** — WP-23 ist für den Kern wiedergeöffnet (Status IN_PROGRESS); WP-I7 (T0), WP-I9 (PR-C/T5), WP-48, WP-18/WP-44 werden nur über `notiz` ergänzt, keine neuen Pakete.
+Ergebnis: **entschieden 2026-11-29 (E-6)** — WP-23 ist für den Kern wiedergeöffnet (Status IN_PROGRESS); WP-I7 (T0), WP-I9 (PR-C/T5), WP-48, WP-18/WP-44 werden bei Umsetzung über `notiz` ergänzt (WP-I9 bewusst nicht angefasst), keine neuen Pakete.

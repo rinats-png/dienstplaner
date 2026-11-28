@@ -406,7 +406,7 @@ flowchart LR
 | WP-20 | acc45 | P1 | 6–8,5 | 0 | WP-06 | – | sonnet | INTEGRATED |
 | WP-21 | acc45 | P1 | 10–13,5 | 10–13,5 | WP-12, WP-39 | App.jsx | sonnet | BLOCKED |
 | WP-22 | acc45 | P2 | 6–8,5 | 0 | WP-11 | – | opus | INTEGRATED |
-| WP-23 | acc45 | P2 | 1–1,5 | 21–36 | WP-43 | – | opus | IN_PROGRESS |
+| WP-23 | acc45 | P2 | 22–37,5 | 21–36 | WP-43 | – | opus | IN_PROGRESS |
 | WP-24 | acc45 | P2 | 2–3 | 0 | WP-43 | – | opus | INTEGRATED |
 | WP-25 | acc45 | P2 | 2–3 | 0 | WP-43 | – | sonnet | INTEGRATED |
 | WP-26 | acc45 | P2 | 4–5,5 | 0 | WP-09 | – | opus | INTEGRATED |
