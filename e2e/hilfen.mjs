@@ -119,8 +119,13 @@ async function ruhe(page) {
 
 /** Anmeldung über die echte Anmeldeseite mit dem synthetischen Zugang der Rolle. */
 export async function anmelden(page, rolle) {
+  await anmeldenMitCode(page, code(rolle));
+}
+
+/** Dieselbe Anmeldung mit einem gegebenen synthetischen Code (Testumgebung des Planers, e2e/planer-testumgebung.mjs). */
+export async function anmeldenMitCode(page, zugang) {
   await page.goto("/", { waitUntil: "load" });
-  await page.locator("input").first().fill(code(rolle), { timeout: 30000 });
+  await page.locator("input").first().fill(zugang, { timeout: 30000 });
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
   await ruhe(page);

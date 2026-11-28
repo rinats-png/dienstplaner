@@ -18,6 +18,8 @@ werkzeug/*
 # Der Bau setzt die Fassung des Dienstarbeiters (vite.config.js, WP-37).
 !werkzeug/sw-fassung.mjs
 pruefungen
+# WP-I7/WP-I8-Abnahme: Playwright-Suite samt Test-Einstieg des Planers (e2e/planer-testfreigabe.mjs) nie im Bau-Kontext.
+e2e
 deploy
 .env
 .env.*
