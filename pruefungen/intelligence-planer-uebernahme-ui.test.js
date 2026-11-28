@@ -639,3 +639,43 @@ describe("8. Quelltext: Bausteine, Einbindung, Server-Wege", () => {
     expect(ak.match(/bestaetigt: true/g)).toHaveLength(2);   // nur Übernehmen und Rücknahme ausführen
   });
 });
+
+/* CI #622 (axe label-content-name-mismatch, WCAG 2.5.3 „Beschriftung im Namen“): Jeder Knopf der Fläche, der einen eigenen zugänglichen Namen
+   (aria-label) trägt, beginnt diesen Namen mit seinem sichtbaren Text. In allen Zuständen der Fläche: Vorschlag ohne/mit Auswahl, geprüft, Liste
+   mit Eintrag, geöffnete Rücknahme-Prüfung, während einer Anfrage. */
+describe("WCAG 2.5.3: sichtbarer Text am Anfang des zugänglichen Namens", () => {
+  const ent = (s) => s.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  /** [sichtbarer Text, aria-label | null] je <button>. */
+  const knoepfe = (seite) => [...seite.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].map(([, attr, innen]) => {
+    const l = attr.match(/\baria-label="([^"]*)"/);
+    return [ent(innen.replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim(), l ? ent(l[1]) : null];
+  });
+  const LISTE = { zustand: "fertig", eintraege: [{ uebernahme: "pu-" + "b".repeat(32), ym: YM, anzahl: 1, von: "2026-12-03", bis: "2026-12-03", rueckgaengigBis: "2027-01-07" }], text: "" };
+  const ZUSTAENDE = {
+    ohneAuswahl: {}, mitAuswahl: { auswahl: [0, 2] }, geprueft: { auswahl: [0, 2], geprueft: { anzahl: 2 } },
+    liste: { liste: LISTE }, ruecknahme: { liste: LISTE, rueck: { uebernahme: LISTE.eintraege[0].uebernahme, anzahl: 1, unterbesetzt: [] } },
+    beschaeftigt: { auswahl: [1], liste: LISTE, beschaeftigt: true },
+  };
+  for (const [name, extra] of Object.entries(ZUSTAENDE)) {
+    it(`Zustand ${name}`, () => {
+      const alle = knoepfe(html(h(PlanerVorschlagAnsicht, ansichtProps(extra))));
+      const benannt = alle.filter(([, l]) => l !== null);
+      expect(benannt.length, "Probe sieht benannte Knöpfe").toBeGreaterThan(0);
+      for (const [text, label] of benannt) {
+        expect(text.length, `sichtbarer Text zu „${label}“`).toBeGreaterThan(0);
+        expect(label.startsWith(text), `„${label}“ beginnt mit „${text}“`).toBe(true);
+      }
+      for (const [text] of alle) expect(text.length, "Knopf ohne sichtbaren Text").toBeGreaterThan(0);
+    });
+  }
+  it("Auswahlknopf: Name nennt Person, Tag und Dienst; der Zustand steht in aria-pressed und im sichtbaren Text", () => {
+    const seite = html(h(PlanerVorschlagAnsicht, ansichtProps({ auswahl: [0] })));
+    const k = knoepfe(seite).filter(([, l]) => l && l.includes(`(${VORSCHLAG_TEXTE.waehlenName})`));
+    expect(k).toHaveLength(3);
+    expect(k[0][0]).toBe(VORSCHLAG_TEXTE.gewaehlt);
+    expect(k[0][1].startsWith(`${VORSCHLAG_TEXTE.gewaehlt} (${VORSCHLAG_TEXTE.waehlenName}): Anna Alt, Do 03.12., `), k[0][1]).toBe(true);
+    expect(k[1][0]).toBe(VORSCHLAG_TEXTE.waehlen);
+    expect(k[1][1].startsWith(`${VORSCHLAG_TEXTE.waehlen} (${VORSCHLAG_TEXTE.waehlenName}): `)).toBe(true);
+    expect([...seite.matchAll(/aria-pressed="true"/g)]).toHaveLength(1);
+  });
+});

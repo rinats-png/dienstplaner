@@ -14,8 +14,9 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { istLoopback } from "../pruefungen/browser/abnahme-kern.mjs";
 import { BASIS, PORT, ROLLEN, ZUSATZ_ZUGAENGE, OEFFNEN_ZUGAENGE, ZONEN_ZUGAENGE, ZUGAENGE_VAR, BETREIBER_VAR, ZUGANG_POOL,
-  RAEUME_VAR, RAEUME_HOECHSTENS } from "./umgebung.mjs";
+  RAEUME_VAR, RAEUME_HOECHSTENS, VIEWPORTS } from "./umgebung.mjs";
 import { ABNAHME_ZEITPUNKT, UHR_VERSATZ_VAR, uhrVersetzen, abnahmeHeute } from "./zeitbasis.mjs";
+import { planerTestumgebungStarten } from "./planer-testumgebung.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RAUM = "e2e-wp33";
@@ -25,8 +26,10 @@ export default async function globalSetup(config) {
   if (!istLoopback(BASIS)) throw new Error("Ziel ist nicht die eigene Maschine.");
   const weg = [];
   let srv = null;
+  let planerZu = null;
   const aufraeumen = async () => {
     try { if (srv) srv.kill(); } catch { /* schon weg */ }
+    try { if (planerZu) planerZu(); } catch { /* schon weg */ }
     for (const d of weg) await rm(d, { recursive: true, force: true }).catch(() => {});
   };
   try {
@@ -154,6 +157,10 @@ export default async function globalSetup(config) {
       if (k === 0) { process.env[ZUGAENGE_VAR] = JSON.stringify(r.codes); process.env[BETREIBER_VAR] = r.betreiber; }
     }
     process.env[RAEUME_VAR] = String(raeume);
+    /* WP-I7/WP-I8-Abnahme (Betreiberentscheidung 2026-11-28): zweiter, isolierter Testserver mit testweise freigegebenem Planer
+       (e2e/planer-testumgebung.mjs, Test-Einstieg e2e/planer-testfreigabe.mjs). Der Server oben bleibt unverändert (PLANER_AN AUS).
+       Gegen einen fremden Container (Staging-Gate) nicht: dort gilt allein das Bild, und e2e/intelligence-planer.spec.mjs entfällt. */
+    if (!extern) planerZu = (await planerTestumgebungStarten({ projekte: VIEWPORTS.map((v) => v.id), versatz, weg })).aufraeumen;
     console.log(`E2E: Server ${BASIS}, Abnahmetag ${abnahmeHeute()}${extern ? " (echte Uhr, fremder Container)" : ""}, ${raeume} Raum/Räume (je Arbeiter einer) mit Demo-Bestand aus je ${personenZahl} erfundenen Personen, Zugänge für ${ROLLEN.join(", ")}`);
   } catch (x) {
     await aufraeumen();
