@@ -7,6 +7,8 @@ keine Code- oder Verhaltensänderung. Keine Rechtsberatung; rechtliche Fragen si
 
 ## 0. ENTSCHEIDUNGSBLOCK — FREIGABE OFFEN
 
+> **Entscheidungsstand 2026-11-29** (Betreiberentscheidung, Wortlaut in `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md`, Abschnitt „ENTSCHIEDEN 2026-11-29“, Nr. 5 und 8): **Mindestgröße k = 5 ist verbindlich entschieden** (beantwortet den Wertteil von E-B1 und Q-1). Differenzbildung, wiederholte Abfragen, Filterkombinationen und indirekte Identifizierbarkeit sind zu berücksichtigen (Grundsatz von E-B3 entschieden; **Budgetgrößen und Protokollfrist bleiben FREIGABE OFFEN**). Personenbezogene Auswertungen für Betriebsrat und Schichtverantwortung werden auf der bestehenden Berechtigungsgrundlage **geprüft**; zusätzliche personenbezogene Einsichten werden nicht pauschal freigegeben (E-B4 bleibt Prüfauftrag, keine Freigabe). Sicherheitspriorität 5: unzulässige personenbezogene BR-Auswertungen durch Berechtigungsprüfungen absichern. E-B2 und E-B5 sowie Q-2 bis Q-4 bleiben **FREIGABE OFFEN**. Dies ist keine Produktionsfreigabe.
+
 **Betreiber-Empfehlung (Ausgangslage):** keine auswertbaren Aggregate unter fünf Personen; zusätzlich indirekte
 Identifizierbarkeit durch Filter, Differenzbildung und wiederholte Auswertungen prüfen. *Eine Mindestgruppengröße allein ist
 kein vollständiger Anonymitätsnachweis.*
@@ -18,16 +20,16 @@ als allgemeine Bremse, und eine personenbezogene Verteilungsanzeige ist auch der
 
 | Nr. | Empfehlung | Alternativen | Freigabebedarf |
 |---|---|---|---|
-| E-B1 | Eine zentrale Konstante `KLEINGRUPPE_K` (Vorschlag **5**, je Betrieb nur **erhöhbar**) und ein zentrales Aggregat-Gate `kleingruppe()` für **alle** aggregierten Ausgaben an Rollen ohne operative Personensicht (Betriebsrat, Betreiber, KI-Anbieter, Exporte dieser Rollen). | (a) k = 3 beibehalten (Ist-Zustand); (b) k = 5 nur für Ist-Daten, 3 für Plan-Zahlen; (c) k je Betrieb frei wählbar (nicht empfohlen: senkbar). | Betreiber: Wert k, Geltungsbereich; Datenschutz/Rechtsprüfung: Angemessenheit. |
+| E-B1 (**Wert k = 5 entschieden 2026-11-29**; Geltungsbereich/Gate offen) | Eine zentrale Konstante `KLEINGRUPPE_K` (Vorschlag **5**, je Betrieb nur **erhöhbar**) und ein zentrales Aggregat-Gate `kleingruppe()` für **alle** aggregierten Ausgaben an Rollen ohne operative Personensicht (Betriebsrat, Betreiber, KI-Anbieter, Exporte dieser Rollen). | (a) k = 3 beibehalten (Ist-Zustand); (b) k = 5 nur für Ist-Daten, 3 für Plan-Zahlen; (c) k je Betrieb frei wählbar (nicht empfohlen: senkbar). | Betreiber: Wert k, Geltungsbereich; Datenschutz/Rechtsprüfung: Angemessenheit. |
 | E-B2 | Abgrenzung **operative Personensicht** (Leitung/Planung, Planer-Ergebnis mit Personenkennungen – erforderlich und unverändert) gegen **aggregierte Auswertung** (Gate verpflichtend). | Gate auch für Leitung/Planung (bricht Planer, Verbessern, Ersatzsuche). | Betreiber: Bestätigung der Abgrenzung. |
-| E-B3 | Gegen Differenzbildung: Komplementärunterdrückung je Ausgabe, eingefrorene Stände abgeschlossener Zeiträume (wie BR-Ist), feste Gruppierungen statt freier Filter, Abfragebudget je Rolle und Zeitraum, datensparsames Abfrageprotokoll. | Nur Mindestgruppe (reicht laut Betreiber nicht). | Betreiber: Budgetgrößen, Protokollfrist. |
-| E-B4 | Verteilungsanzeige (`staff.view`, personenbezogen mit Namen) für den **Betriebsrat** prüfen: entweder ausblenden (wie „Sondereinsätze“ `OHNE_BR:`) oder auf Aggregate mit Gate umstellen. | Unverändert lassen. | Betreiber + Mitbestimmung: welche Sicht der BR braucht. |
+| E-B3 (**Grundsatz entschieden 2026-11-29**; Budget/Frist offen) | Gegen Differenzbildung: Komplementärunterdrückung je Ausgabe, eingefrorene Stände abgeschlossener Zeiträume (wie BR-Ist), feste Gruppierungen statt freier Filter, Abfragebudget je Rolle und Zeitraum, datensparsames Abfrageprotokoll. | Nur Mindestgruppe (reicht laut Betreiber nicht). | Betreiber: Budgetgrößen, Protokollfrist. |
+| E-B4 (**Prüfauftrag 2026-11-29**, keine pauschale Freigabe) | Verteilungsanzeige (`staff.view`, personenbezogen mit Namen) für den **Betriebsrat** prüfen: entweder ausblenden (wie „Sondereinsätze“ `OHNE_BR:`) oder auf Aggregate mit Gate umstellen. | Unverändert lassen. | Betreiber + Mitbestimmung: welche Sicht der BR braucht. |
 | E-B5 | Rundung/Rauschen **nicht** einführen, außer für ausdrücklich statistische Kennzahlen ohne Prüf- oder Nachweiszweck. | Rauschen überall (verfälscht Mitbestimmungs- und Nachweiszahlen). | keiner, sofern E-B5 angenommen. |
 
 **Aufwand (Schätzung, nicht gemessen):** 7,5–13,5 Personentage. **SSOT:** Verweis in `WP-27` (Betriebsrat-Auswertung,
 Akzeptanz „Aggregation ohne Personenbezug unter Mindestgruppe“); Umsetzung **Zuordnung offen**, kein neues Paket.
 
-**Rechtlich offen:** Q-1 Reicht k = 5 (oder welcher Wert) für Betriebsrat und Exporte? Q-2 Darf der BR personenbezogene
+**Rechtlich offen:** Q-1 (Wert k = 5 entschieden 2026-11-29) Reicht k = 5 für Betriebsrat und Exporte? Q-2 Darf der BR personenbezogene
 Verteilungen sehen (Aufgaben nach BetrVG vs. Datenminimierung)? Q-3 Mitbestimmung bei Einführung der Auswertungen
 (§ 87 Abs. 1 Nr. 6 BetrVG – nur benannt). Q-4 Aufbewahrung des Abfrageprotokolls.
 
