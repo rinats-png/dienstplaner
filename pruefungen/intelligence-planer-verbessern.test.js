@@ -525,6 +525,27 @@ describe("A1: Vorgaben der entfernten Person", () => {
   });
 });
 
+describe("A1 (Delta #621): Zählregeln je Richtung und Ereignis beim Entfernen", () => {
+  it("Muss „höchstens 8 freie Tage im Kalendermonat“ ⇒ keine Änderung, Abgleich `vorgabe`; höchstens×Dienst und mindestens×frei wirken nicht; mindestens×Dienst wirkt", () => {
+    const m = betrieb();
+    ruhezeit(m, 0, "2026-12-10");
+    const r0 = lauf(m, "2026-12", "2026-12-01");
+    expect(r0.aenderungen).toHaveLength(1);
+    const mit = (v) => ({ ...m, vorgaben: [v] });
+    const MONAT = { art: "kalendermonat" };
+    const freiHoechstens = mit(Z("v-frei", "frei", "muss", "hoechstens", 8, MONAT));
+    expect(lauf(freiHoechstens, "2026-12", "2026-12-01")).toMatchObject({ ok: true, aenderungen: [], unveraendert: 1 });
+    expect(verbesserungAbgleich(freiHoechstens, "2026-12", r0, { heute: "2026-12-01" })).toMatchObject({ ok: false, pruefung: "vorgabe" });
+    /* Schreibweise des Ereignisses egal (Groß/Klein, Leerzeichen); unbekanntes Ereignis: fail closed. */
+    expect(lauf(mit(Z("v-frei", " Frei ", "muss", "hoechstens", 8, MONAT)), "2026-12", "2026-12-01").aenderungen).toEqual([]);
+    expect(lauf(mit(Z("v-dienst", "F", "muss", "mindestens", 0)), "2026-12", "2026-12-01").aenderungen).toEqual([]);
+    expect(lauf(mit(Z("v-unbekannt", "wochenende", "muss", "hoechstens", 5)), "2026-12", "2026-12-01").aenderungen).toEqual([]);
+    expect(lauf(mit(Z("v-dienst", "F", "muss", "hoechstens", 5)), "2026-12", "2026-12-01").aenderungen).toHaveLength(1);
+    expect(lauf(mit(Z("v-dienst", "Frühdienst", "muss", "hoechstens", 5)), "2026-12", "2026-12-01").aenderungen).toHaveLength(1);
+    expect(lauf(mit(Z("v-frei", "frei", "muss", "mindestens", 0, MONAT)), "2026-12", "2026-12-01").aenderungen).toHaveLength(1);
+  });
+});
+
 describe("A2: Rechtsstufe statt Schwere; Ruhezeit mindestens 11 h", () => {
   const mitM = (m, start, ende) => { m.dienstarten.push({ ...m.dienstarten[1], id: "M", kurz: "M", name: "Mitteldienst", start, ende, pause: 45 }); };
   it("Betrieb stellt 10 h ein: Ersatz mit 10,5 h Ruhe wird nie vorgeschlagen, obwohl die Planprüfung des Betriebs schweigt", () => {

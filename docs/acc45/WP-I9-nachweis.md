@@ -13,7 +13,7 @@ Der eigene Planer (`server/lib/engine/planer.mjs`, Kopf Z. 6–14) ändert oder 
 | Datei | Inhalt |
 |---|---|
 | `server/lib/engine/planer-verbessern.mjs` (neu) | `planVerbessern(m, ym, { heute, startwert?, aufwand?, planbefundAufwand?, vorgabenAufwand? })`, `verbesserungAbgleich(m, ym, ergebnis, { heute })`, `verbessernRangVergleich(a, b)`, Konstanten `VERBESSERN_TYPEN`, `VERBESSERN_RANGFOLGE`, `VERBESSERN_GRUENDE`, `VERBESSERN_GRENZE`, `VERBESSERN_SCHLUESSEL`, `VERBESSERN_NICHT_BEWERTET` |
-| `pruefungen/intelligence-planer-verbessern.test.js` (neu, 42 Tests) | V1–V8 und Nachbesserung #621 (A1–A3, B3–B7), siehe unten; Präfix `intelligence-` ⇒ in `pruefung:intelligence` |
+| `pruefungen/intelligence-planer-verbessern.test.js` (neu, 43 Tests) | V1–V8 und Nachbesserung #621 (A1–A3, B3–B7), siehe unten; Präfix `intelligence-` ⇒ in `pruefung:intelligence` |
 
 `befunde.mjs`, `fachpruefung.mjs`, `einsatz.mjs`, `planer.mjs` und alle anderen Engine-Dateien sind **unverändert**; es war kein zusätzlicher Export nötig. Wiederverwendet (nur Importe): `pruefen`, `ersatzruheBefunde`, `sonntagsArbeit` (befunde.mjs), `ersatzVorschlaege` (nur `moeglich`), `hindernisBefunde`, `verdraengt`, `planbefundAufwandHoechst`, `PLANBEFUND_GRENZE` (einsatz.mjs), `nachpruefen`, `PLANER_GRENZE`, `PLANER_STANDARD` (planer.mjs; `nachpruefen` enthält Anheften, `folgeVorwaerts`, `planbefundeNeu`, Bestandspersonen), `RUHEZEIT_GESETZ`, `einheitAm`, `imDienst` (fachpruefung.mjs), `aktiveVorgaben`, Anheften, Verteilung, `monatAbgeschlossen`, `freigegebeneMonate`, `mitTagesdatum`.
 
@@ -47,13 +47,15 @@ Der eigene Planer (`server/lib/engine/planer.mjs`, Kopf Z. 6–14) ändert oder 
 5. **Behalten** nur, wenn alles gilt: Ersatzperson `moeglich`; `nachpruefen` bestanden; Bestandspersonen unverändert; entfernte Person ohne wirkende Vorgabe, die Entfernen verletzt (A1), und ohne neue Ersatzruhe-Lücke in einer Monatsansicht (B6); in Umgebung (Tag ± R, ganze Woche) UND Prüfzeitraum (Monat ab morgen) kein Befund neu oder in höherer Stufe (auch Dritte); Ist-Daten bewertbar; mindestens ein Befund des Grunds im Prüfzeitraum weg; **keine der Stufen gesetz, qualifikation, besetzung, muss schlechter** und Rangvektor strikt besser.
 6. **Der strikte Rangvorteil entscheidet nur die Wahl zwischen Kandidaten** (C8); er ist keine eigene Schutzschicht. Mit „kein neuer Befund“ und „Befund weg“ ist er in allen bisher gebauten Fällen schon erfüllt (Mutation B5-M1 überlebt, siehe unten). **„Deutlich besser“ und ein Stabilitätsgewicht** (Plan 7.4 „Jede Änderung hat einen Preis“) bleiben **offen** (C10).
 7. **Nicht bewertet (A3):** `ausgleichszeitraum` (§ 3 ArbZG, Durchschnitt über 6 Monate/24 Wochen) und `wunsch` stehen immer in `nichtBewertet`; `soll`/`verteilung`, wenn unvollständig. Nicht bewertet zählt nie als Vorteil (`null` beendet den Rangvergleich). Ein Dienst über 10 h für die Ersatzperson (ohne belegte § 7-Regelung nicht bewertbar) ist nie „neu“ erlaubt ⇒ keine Änderung. Ist-Daten nicht bewertbar (Befund `istdaten`) ⇒ keine Änderung.
-8. **Vorgaben der entfernten Person (A1):** `vorgabenwirkung` meldet nur, was eine Einteilung herbeiführt. Übergangsweise fail closed: Zählregel „mindestens“, Block- und Musterregel, deren Geltung die Person nicht sicher ausschließt (gültig ab/bis, Ausnahmen, Geltung Personen/Einheit), gelten als wirkend: Muss ⇒ keine Änderung (`unveraendert`, im Abgleich `pruefung: "vorgabe"`), Soll ⇒ Soll nicht bewertet. Das Fenster wird nicht ausgewertet (immer als d enthaltend angenommen).
-9. **Ersatzruhe der entfernten Person (B6):** je Monatsansicht um d (± 111 Tage, wie `planbefundeNeu`), Ersatzruhe-Befunde nachher ⊆ vorher; sonst keine Änderung. Kein Fall gefunden, in dem Entfernen die gierige Zuordnung verschlechtert (Mutation B6 überlebt); die Prüfung bleibt als fail-closed-Schicht.
+8. **Vorgaben der entfernten Person (A1):** `vorgabenwirkung` meldet nur, was eine Einteilung herbeiführt. Übergangsweise fail closed: Zählregel (siehe unten), Block- und Musterregel, deren Geltung die Person nicht sicher ausschließt (gültig ab/bis, Ausnahmen, Geltung Personen/Einheit), gelten als wirkend: Muss ⇒ keine Änderung (`unveraendert`, im Abgleich `pruefung: "vorgabe"`), Soll ⇒ Soll nicht bewertet. Das Fenster wird nicht ausgewertet (immer als d enthaltend angenommen).
+   **Zählregel je Richtung und Ereignis (Delta-Review #621):** Entfernen macht aus dem Tag der Person genau „Dienst X“ → „frei“ (Tagesklasse in `vorgabenwirkung.mjs`: Dienstkennung oder „frei“; Ereignisse werden über Kennung, Kürzel oder Name eines Dienstes bzw. „frei“ zugeordnet). Die Zahl der Dienste X sinkt um 1, die Zahl freier Tage steigt um 1, nichts sonst ändert sich. Verletzbar: „mindestens“ × Dienst, „höchstens“ × frei (z. B. BV „höchstens 8 freie Tage je Kalendermonat“). Nicht verletzbar: „höchstens“ × bekannter Dienst, „mindestens“ × frei. Jede andere Kombination (unbekanntes Ereignis wie „wochenende“, unbekannte Richtung) gilt als verletzbar.
+9. **Ersatzruhe der entfernten Person (B6):** je Monatsansicht um d (± 111 Tage, wie `planbefundeNeu`), Ersatzruhe-Befunde nachher ⊆ vorher; sonst keine Änderung. **Beweisskizze, dass Entfernen hier nie schadet:** `ersatzruhetage` (regelwerk.mjs) arbeitet die Ansprüche in fester Reihenfolge ab (Frist, dann Datum) und gibt jedem den ersten freien, noch nicht belegten Tag in fester Suchreihenfolge. Entfernen ändert nur einen Tag t0: Er wird frei (zusätzlicher Kandidat, außer an einem Sonntag), und ist t0 ein Sonn- oder Feiertag, fällt sein Anspruch weg; die Reihenfolge der übrigen Ansprüche bleibt. Induktion über die Ansprüche: Die Menge R′ der danach noch verfügbaren Tage ist vor jedem Anspruch eine Obermenge von R (vorher). Fand ein Anspruch vorher g, findet er danach g oder einen Tag g′ vor g in der Suchreihenfolge; g′ lag dann nicht in R (sonst hätte er vorher g′ genommen), also gilt R′ \ {g′} ⊇ R \ {g}. Fand er vorher nichts und danach g′, liegt g′ ebenfalls nicht in R. Ein weggefallener Anspruch belegt nichts. Damit findet jeder Anspruch, der vorher einen Ersatztag fand, auch danach einen: Die offenen Ansprüche danach sind eine Teilmenge der offenen vorher. Die Mutation B6 ist deshalb **gleichwertig**; die Prüfung bleibt als fail-closed-Schicht gegen spätere Änderungen an `ersatzruhetage`.
 10. **Neutrale Reihenfolge (B7):** Von `ersatzVorschlaege` wird nur `moeglich` benutzt, mit einem Kontext ohne Stundenkonten, Einsprünge und Nächte. Reihenfolge: mehr Qualifikationen des Dienstes zuerst, dann Kennung, innerhalb gleicher Zahl um den Startwert rotiert. Höchstens 3 Kandidaten je Konflikt voll geprüft.
 11. **Wechselwirkung:** feste Reihenfolge (Tag, Dienst, Person); jede Änderung auf dem Stand mit allen früheren; zum Schluss `verbesserungAbgleich` über die ganze Liste. Die Reihenfolge der Ergebnisse hängt davon ab (C3: umsortierte Eingabe kann eine andere, ebenfalls gültige Liste ergeben).
-12. **Aufwand:** Grenzen des Planers, vorab angemeldet, Schlussprüfung reserviert. Laufzeit nur formelmäßig begrenzt, nicht an großen Betrieben gemessen (C4).
+12. **Aufwand:** Grenzen des Planers, vorab angemeldet, Schlussprüfung reserviert. Laufzeit nur formelmäßig begrenzt, nicht gemessen. Nominal reicht das Budget von 1 Mio Personenprüfungen bei 80 Personen nur für etwa 1–2 Konflikte je Lauf (je Konflikt mehrere Planprüfungen über Umgebung und Monat, jeweils doppelt wegen der 11-h-Grenze, dazu die reservierte Schlussprüfung); der Rest wird `ungeprueft`. **Vor PR-B/PR-C an einem großen Betrieb messen** (Delta-Review C1).
 13. **Posten (C9):** Ersetzen auf einem Posten, den der Pool auffüllt, wird immer abgelehnt: `nachpruefen` vergleicht die Bestandspersonen gegen den Zwischenstand ohne die alte Einteilung, in dem der Pool die Lücke auffüllt. Konservativ, dokumentierte Einschränkung.
-14. **Abgleich** rechnet den Rang nicht nach (C6); er prüft Form, Bestand, gemeinsame Nachprüfung, Neubefund, Auslöser und die Regel „nie schlechter, strikt besser“ der behaupteten Wirkung.
+14. **Abgleich** rechnet den Rang nicht nach (C6); er prüft Form, Bestand, gemeinsame Nachprüfung, Neubefund, Auslöser und die Regel „nie schlechter, strikt besser“ der behaupteten Wirkung. **Pflicht für PR-B (Delta C4):** Am Server den Rang neu rechnen oder nur einen serverseitig gehaltenen Vorschlag annehmen; eine vom Client gelieferte `wirkung` ist nie Grundlage.
+15. **Abstufung Sonntagsfrei (Delta C3):** Wird „verletzt“ (gesetz) durch die Ersetzung zu „knapp“ (muss), zählt der Befund mit gleicher Kennung als muss +1; damit ist muss schlechter und die Änderung wird abgelehnt, obwohl der Gesetzesbefund beseitigt ist. Konservativ, dokumentiert; eine Abwägung „gesetz −1 gegen muss +1“ wäre eine Fachentscheidung.
 
 ### Datenschutz und Rechte
 
@@ -62,7 +64,7 @@ Der eigene Planer (`server/lib/engine/planer.mjs`, Kopf Z. 6–14) ändert oder 
 - **Nur für Leitung/Planung (B8, C7):** `grund` „schutz“, „einschraenkung“, „sperre“, „nachweis“, „abwesend“ zusammen mit einer Personenkennung deuten auf Daten besonderer Kategorien (Art. 9 DSGVO); die Zählwerte in `wirkung` sind in kleinen Einheiten personenbeziehbar (z. B. „gesetz 2 → 1“ in einer Woche mit drei Personen). Eine Mindestgruppengröße beweist hier keine Anonymität. Andere Sichten (Schichtverantwortung, Betriebsrat, Beschäftigte) bekommen `wirkung` und `grund` nicht oder nur grob; die BR-/SV-Personensicht bleibt deaktiviert. Pflicht für PR-B/PR-C.
 - Die frühere Reihenfolge der Ersatzsuche (Stundenkonto, Einsprünge) wäre eine personenbezogene Bewertung (§ 87 Abs. 1 Nr. 6 BetrVG mitbestimmungspflichtig) — deshalb im Verbessern neutral (Entscheidung 10). KI-VO-Einordnung: deterministische Regelprüfung ohne Lernen, Profile oder Wünsche; die Einordnung steht weiter unter dem externen Vorbehalt aus dem Entwicklungsplan (I34).
 
-### Tests (`pruefungen/intelligence-planer-verbessern.test.js`, 42 Tests)
+### Tests (`pruefungen/intelligence-planer-verbessern.test.js`, 43 Tests)
 
 | Gruppe | Inhalt |
 |---|---|
@@ -75,7 +77,7 @@ Der eigene Planer (`server/lib/engine/planer.mjs`, Kopf Z. 6–14) ändert oder 
 | V6 | Abgleich mit 27 Verfälschungen (u. a. `vorwert`, `dublette`, `bestand`, `kennung`, `wirkung`, `form` für startwert/aufwand/nichtBewertet/Zähler, `tag`), belegt/angeheftet/`nachpruefung`; ungültige Eingaben; Aufwand |
 | V7 | Positivliste, Kennungen, Personenkennung nur in von/nach |
 | V8 | Determinismus, Startwert, eingefrorene Eingabe, Monats-/Jahreswechsel, 29.02.2028, Zeitumstellung März 7 h und Oktober 9 h (beide gesetz) |
-| A1 | Muss „mindestens“ ⇒ keine Änderung, Abgleich `vorgabe`; Geltung für andere Person wirkt nicht; Soll ⇒ Soll null; Blockregel |
+| A1 | Zählregeln je Richtung × Ereignis (höchstens×frei, mindestens×Dienst, unbekannt wirken; höchstens×Dienst, mindestens×frei nicht), Abgleich `vorgabe`; Muss „mindestens“ ⇒ keine Änderung, Abgleich `vorgabe`; Geltung für andere Person wirkt nicht; Soll ⇒ Soll null; Blockregel |
 | A2 | Einstellung 10: Ersatz mit 10,5 h nie vorgeschlagen, 10,5 h als Konflikt (gesetz); Einstellung 12: 11,5 h muss, 8 h gesetz; Ersatzruhe gesetz |
 | A3 | `ausgleichszeitraum` immer ausgewiesen; Dienst über 10 h für Ersatz ⇒ keine Änderung |
 | B3 | Sonntagsfrei am letzten Sonntag des Jahres (Umgebung bis 03.01.2027): Änderung mit Grund sonntagsfrei, nicht mitgelöst |
@@ -84,7 +86,7 @@ Der eigene Planer (`server/lib/engine/planer.mjs`, Kopf Z. 6–14) ändert oder 
 
 ### Mutationen (je einzeln, danach zurückgesetzt; Werkzeug im Scratchpad)
 
-Erster Stand (9fbc660e): 22 Mutationen, 15 getötet. Nach der Nachbesserung #621 (neuer Satz auf dem korrigierten Stand, 25 Mutationen): **22 getötet, 3 überlebend.**
+Erster Stand (9fbc660e): 22 Mutationen, 15 getötet. Nach der Nachbesserung #621 (6b03de75, 25 Mutationen): 22 getötet, 3 überlebend. Delta-Review (5 weitere zu Zählregeln beim Entfernen): **5 getötet.** Überlebend insgesamt 3, davon B5-M5 und B6 gleichwertig.
 
 | Nr. | Mutation | Ergebnis |
 |---|---|---|
@@ -108,6 +110,11 @@ Erster Stand (9fbc660e): 22 Mutationen, 15 getötet. Nach der Nachbesserung #621
 | B7 | bewertete statt neutrale Reihenfolge | rot: B7 |
 | NIE | nur strikter Rang ohne „nie schlechter“ | rot: V6 (`wirkung`) |
 | C5 | heute zugelassen | rot: V3 |
+| D1 | alter Stand: nur Zählregel „mindestens“ wirkt beim Entfernen | rot: A1 (Delta) |
+| D2 | Ausnahme „mindestens“ × frei entfernt | rot: A1 (Delta) |
+| D3 | Ausnahme „höchstens“ × Dienst entfernt | rot: A1 (Delta) |
+| D4 | Dienst nur über die Kennung erkannt (nicht Kürzel/Name) | rot: A1 (Delta) |
+| D5 | „höchstens“ × frei als nicht verletzbar | rot: A1 (Delta) |
 
 Überlebend, begründet:
 
@@ -115,13 +122,13 @@ Erster Stand (9fbc660e): 22 Mutationen, 15 getötet. Nach der Nachbesserung #621
 |---|---|---|
 | B5-M1 | strikter Rang / „nie schlechter“ in der Schleife entfernt | Mit „kein neuer oder höher eingestufter Befund“ und „Befund des Grunds weg“ ist der Rang in jedem gebauten Fall schon strikt besser; er entscheidet nur die Wahl zwischen Kandidaten (Entscheidung 6). Die Regel ist im Abgleich getötet (NIE). |
 | B5-M5 | `verdraengt` (Schleife) allein entfernt | Nicht erreichbar: Ein Ersetzen tauscht eine manuelle Einteilung gegen eine manuelle; die Postenbesetzung zählt beide gleich. Die strengere Prüfung liegt in `nachpruefen` (Zwischenstand ohne die alte Einteilung, C9); entfernt man beide, wird B5(a) rot (B5-M5+). |
-| B6 | Ersatzruhe der entfernten Person nicht geprüft | Kein Fall gefunden, in dem Entfernen eine Lücke erzeugt (mehr freie Tage verschlechtern die Zuordnung in den gebauten Fällen nicht); kein Zufallsvergleich nach #588-Muster gebaut. Bleibt als fail-closed-Schicht; **Restrisiko**. |
+| B6 | Ersatzruhe der entfernten Person nicht geprüft | **Gleichwertig:** Entfernen kann die gierige Zuordnung nie verschlechtern (Beweisskizze in Entscheidung 9). Die Prüfung bleibt als fail-closed-Schicht. |
 
 ### Offen / folgt
 
 - **PR-B Übernahme mit Überschreiben:** Verallgemeinerung von Vorwert/Rückgängig in `planer-uebernahme.mjs` (heute nur Vorwert null/„-“), Basis-Fingerprint, `verbesserungAbgleich` vor dem Schreiben auf dem echten Stand, einzelne Änderungen, freigegebener Monat, Provenienz „vorgeschlagen von CENTRIC, übernommen von …“, Protokoll (abgelehnt/angenommen/Variante, wer bestätigt). **Pflichten für PR-B:** Rangabbildung (Entscheidung 4) und Ausweisung des nicht Bewerteten (Entscheidung 7) aus dieser Datei übernehmen, keine eigene Logik; Übernahme nur, wenn alle verbindlichen Stufen bewertet oder ausdrücklich als „nicht bewertet“ bestätigt sind (`ausgleichszeitraum` ist es immer), sonst fail closed; Ruhezeit-Ausnahme nur mit belegter Grundlage samt Voraussetzungen/Ausgleich; Ergebnis nur an Leitung/Planung.
 - **PR-C Oberfläche** und der Weg „eigenen Plan trotzdem“ über `bestaetigungen.mjs` (Sammelbestätigung 4.3).
-- Weitere Änderungstypen (Tauschen, Verschieben), Teilverbesserung am Dienst, Fensterauswertung der Vorgaben beim Entfernen statt pauschal fail closed (A1), Ersetzen auf Posten mit Pool (C9).
+- Weitere Änderungstypen (Tauschen, Verschieben), Teilverbesserung am Dienst, Fensterauswertung der Vorgaben beim Entfernen statt pauschal fail closed (A1; Delta C2: heute sperrt jede wirkende Muss-Musterregel alle Ersetzungen der Person, obwohl z. B. `montagFrei`, `hoechstensFolge`, `verbotenFolge` mit Diensten durch Entfernen nicht verletzt werden können — Eingrenzung je Musterart folgt), Ersetzen auf Posten mit Pool (C9).
 - **Vorbestehend, außerhalb dieses PR (OFFEN):** `einstellungen.ruhezeit` unter 11 h ist keine belegte Ausnahme; die Planprüfung (`pruefen`, `ruhezeitStufe`) behandelt sie heute als Grenze. Braucht ein eigenes Datenmodell (Grundlage Gesetz/Tarif/BV, Voraussetzungen, Ausgleich). Ausgleichszeitraum § 3 ArbZG wird nirgends im Verbessern bewertet.
 
 ### Betreiberentscheidungen offen
@@ -135,7 +142,7 @@ Erster Stand (9fbc660e): 22 Mutationen, 15 getötet. Nach der Nachbesserung #621
 
 ### Risiken für den Review
 
-- Algorithmik: überlappende Schutzschichten (Tabelle oben); Befundgleichheit über `art|datum|ref` (Kennungen hängen am Zeitraum, daher Umgebung UND Prüfzeitraum); Ersatzruhe ± 55 Tage für die Ersatzperson nur über `planbefundeNeu`, für die entfernte Person über B6 (nicht durch einen roten Fall belegt); A1 pauschal fail closed (kann sinnvolle Änderungen verhindern).
+- Algorithmik: überlappende Schutzschichten (Tabelle oben); Befundgleichheit über `art|datum|ref` (Kennungen hängen am Zeitraum, daher Umgebung UND Prüfzeitraum); Ersatzruhe ± 55 Tage für die Ersatzperson nur über `planbefundeNeu`, für die entfernte Person über B6 (Beweisskizze, kein roter Fall möglich); A1 bei Block-/Musterregeln pauschal fail closed (kann sinnvolle Änderungen verhindern); Abstufung Sonntagsfrei konservativ (Entscheidung 15); Laufzeit (Entscheidung 12).
 - Rechtsstufe: Abbildung je Art in `stufeVon`; Sonntagsfrei und Sperre lesen dafür das Feld `schwere`, das dort genau `verletzt` bzw. `gesetzlich` trägt.
 - Datenschutz: Personenkennungen, Gründe besonderer Kategorien, personenbeziehbare Zählwerte — nur Leitung/Planung.
 - Laufzeit: je Konflikt bis zu vier Planprüfungen von Umgebung und Monat mit Gesetzesstand; durch das Budget begrenzt, nicht gemessen.

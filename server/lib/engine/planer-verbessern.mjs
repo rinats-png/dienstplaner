@@ -33,7 +33,7 @@
      Vorwärtsprüfung, Planbefunde (Nachtfolge, § 11 ArbZG über alle betroffenen Monatsansichten);
    - Bestandspersonen des Tags unverändert (verdraengt);
    - entfernte Person: keine wirkende Vorgabe, die durch Entfernen verletzt werden kann (Zählregel
-     „mindestens“, Block-, Musterregel; Muss ⇒ keine Änderung, Soll ⇒ Soll nicht bewertet) und keine neue
+     außer „höchstens“ × Dienst und „mindestens“ × frei, Block-, Musterregel; Muss ⇒ keine Änderung, Soll ⇒ Soll nicht bewertet) und keine neue
      Ersatzruhe-Lücke in einer Monatsansicht um den Tag (Entfernen kann die Zuordnung verschieben);
    - Umgebung (Tag ± R, ganze Woche, alle Personen): kein Befund neu oder in höherer Stufe (auch Tagesgrenze
      über 10 h: ohne belegte § 7-Regelung nicht bewertbar ⇒ nie neu); Ist-Daten nicht bewertbar ⇒ nein;
@@ -234,16 +234,34 @@ const vorgabenZaehlen = (bef) => ({ muss: bef.filter((x) => x.regel === "vorgabe
   offen: bef.filter((x) => x.regel === "vorgabeOffen").length });
 
 /**
+ * Kann das Entfernen einer Einteilung eine Zählregel verletzen? Entfernen macht aus dem Tag der Person genau „Dienst X“ → „frei“
+ * (Tagesklasse, vorgabenwirkung.mjs tagesklasse: Dienstkennung oder „frei“): die Zahl der Dienste X sinkt um 1, die Zahl der freien Tage
+ * steigt um 1, alle anderen Klassen bleiben. Verletzbar sind daher „mindestens“ × Dienst und „höchstens“ × frei. Nicht verletzbar sind nur
+ * „höchstens“ × ein bekannter Dienst und „mindestens“ × frei. Jede andere Kombination (unbekanntes Ereignis, unbekannte Richtung) gilt
+ * als verletzbar (fail closed).
+ */
+function zaehlregelWirktBeimEntfernen(m, par) {
+  const klein = (x) => String(x === undefined || x === null ? "" : x).trim().toLowerCase();
+  const e = klein(par.ereignis);
+  const frei = e === "frei";
+  const dienst = !frei && e !== "" && m.dienstarten.some((da) => [da.id, da.kurz, da.name].some((x) => x !== undefined && x !== null && x !== "" && klein(x) === e));
+  if (par.richtung === "hoechstens" && dienst) return false;
+  if (par.richtung === "mindestens" && frei) return false;
+  return true;
+}
+
+/**
  * Vorgaben, die das ENTFERNEN einer Einteilung der Person p am Tag d verletzen können (A1; vorgabenwirkung meldet nur, was eine Einteilung
- * herbeiführt): Zählregel „mindestens“, Block- und Musterregel. Übergangsweise fail closed: Fenster und Geltung werden nur ausgeschlossen,
+ * herbeiführt): Zählregel (außer „höchstens“ × Dienst und „mindestens“ × frei), Block- und Musterregel. Übergangsweise fail closed: Fenster und Geltung werden nur ausgeschlossen,
  * wenn sie d bzw. p sicher nicht treffen (gültig ab/bis, Ausnahmen, Geltung Personen/Einheit); sonst gilt die Vorgabe als wirkend.
  * @returns {{ muss: boolean, soll: boolean }}
  */
 function entfernenVorgaben(m, p, d) {
+  /* Zählregel: siehe zaehlregelWirktBeimEntfernen; Block- und Musterregel immer (Eingrenzung offen, Nachweis). */
   let muss = false, soll = false;
   for (const v of aktiveVorgaben(m.vorgaben)) {
     const par = istObjekt(v.parameter) ? v.parameter : {};
-    if (!(ENTFERNEN_REGELARTEN.includes(v.regelart) || (v.regelart === "zaehlregel" && par.richtung === "mindestens"))) continue;
+    if (!(ENTFERNEN_REGELARTEN.includes(v.regelart) || (v.regelart === "zaehlregel" && zaehlregelWirktBeimEntfernen(m, par)))) continue;
     if ((typeof v.gueltigAb === "string" && d < v.gueltigAb) || (typeof v.gueltigBis === "string" && d > v.gueltigBis)) continue;
     const aus = istObjekt(v.ausnahmen) ? v.ausnahmen : {};
     if (Array.isArray(aus.personen) && aus.personen.map(String).includes(String(p.id))) continue;
