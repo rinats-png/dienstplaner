@@ -36,6 +36,43 @@ export function liegtUnter(kind, eltern, plattform = process.platform) {
 }
 
 /**
+ * Ablage und Datenordner des synthetischen Seeds — dieselbe Prüfung für den Test-Einstieg und für den Seed selbst (Review #622 C1):
+ * Ablage „dateien“, Datenordner absolut, nach Auflösen der Verknüpfungen DIREKT im Temp-Verzeichnis, Name mit dem Präfix des Seeds.
+ * @param {Record<string, string | undefined>} env
+ * @param {{ tmpdir: () => string, realpath: (p: string) => string }} fs
+ * @returns {{ ok: true, echt: string } | { ok: false, grund: string }}
+ */
+export function datenordnerDesSeeds(env, fs) {
+  const nein = (grund) => ({ ok: /** @type {false} */ (false), grund });
+  if (!env || typeof env !== "object") return nein("keine Umgebung");
+  if (env.CENTRIC_ABLAGE !== "dateien") return nein("Ablage ist nicht „dateien“");
+  const daten = env.CENTRIC_DATEN;
+  if (typeof daten !== "string" || !daten || !path.isAbsolute(daten)) return nein("Datenordner fehlt oder ist nicht absolut");
+  let echt, temp;
+  try { echt = fs.realpath(daten); temp = fs.realpath(fs.tmpdir()); } catch { return nein("Datenordner nicht auflösbar"); }
+  if (!liegtUnter(echt, temp) || liegtUnter(path.dirname(echt), temp)) return nein("Datenordner liegt nicht direkt im Temp-Verzeichnis");
+  if (!path.basename(echt).startsWith(DATEN_PRAEFIX)) return nein("Datenordner ohne Präfix des Seeds");
+  return { ok: /** @type {true} */ (true), echt };
+}
+
+/**
+ * Darf der Seed in diesen Datenordner schreiben? Wie datenordnerDesSeeds, dazu: nicht NODE_ENV=production, und der Ordner ist LEER
+ * (frisch angelegt; nie eine bestehende Ablage überschreiben, auch nicht die eines früheren Laufs).
+ * @param {Record<string, string | undefined>} env
+ * @param {{ tmpdir: () => string, realpath: (p: string) => string, liste: (p: string) => string[] }} fs
+ * @returns {{ ok: true, echt: string } | { ok: false, grund: string }}
+ */
+export function seedZielPruefen(env, fs) {
+  if (env && String(env.NODE_ENV || "").trim().toLowerCase() === "production") return { ok: false, grund: "NODE_ENV=production" };
+  const ort = datenordnerDesSeeds(env, fs);
+  if (!ort.ok) return ort;
+  let inhalt;
+  try { inhalt = fs.liste(ort.echt); } catch { return { ok: false, grund: "Datenordner nicht lesbar" }; }
+  if (!Array.isArray(inhalt) || inhalt.length) return { ok: false, grund: "Datenordner ist nicht leer" };
+  return ort;
+}
+
+/**
  * Darf dieser Prozess den Planer testweise freigeben? Alle Bedingungen zugleich, jede einzeln fail closed:
  * NODE_ENV nicht production, Marker gesetzt (genauer Wert), Ablage „dateien“ (kein entfernter Speicher), Datenordner absolut, existent,
  * nach Auflösen der Verknüpfungen unter dem Temp-Verzeichnis und mit dem Präfix des Seeds, darin die Markerdatei mit genau dem Inhalt.
@@ -48,13 +85,9 @@ export function testfreigabeVoraussetzungen(env, fs) {
   if (!env || typeof env !== "object") return nein("keine Umgebung");
   if (String(env.NODE_ENV || "").trim().toLowerCase() === "production") return nein("NODE_ENV=production");
   if (env[MARKER_VAR] !== MARKER_WERT) return nein("Marker fehlt");
-  if (env.CENTRIC_ABLAGE !== "dateien") return nein("Ablage ist nicht „dateien“");
-  const daten = env.CENTRIC_DATEN;
-  if (typeof daten !== "string" || !daten || !path.isAbsolute(daten)) return nein("Datenordner fehlt oder ist nicht absolut");
-  let echt, temp;
-  try { echt = fs.realpath(daten); temp = fs.realpath(fs.tmpdir()); } catch { return nein("Datenordner nicht auflösbar"); }
-  if (!liegtUnter(echt, temp) || liegtUnter(path.dirname(echt), temp)) return nein("Datenordner liegt nicht direkt im Temp-Verzeichnis");
-  if (!path.basename(echt).startsWith(DATEN_PRAEFIX)) return nein("Datenordner ohne Präfix des Seeds");
+  const ort = datenordnerDesSeeds(env, fs);
+  if (!ort.ok) return ort;
+  const echt = ort.echt;
   let marke;
   try { marke = JSON.parse(fs.lesen(path.join(echt, MARKER_DATEI))); } catch { return nein("Markerdatei fehlt"); }
   if (!marke || typeof marke !== "object" || Array.isArray(marke) || Object.keys(marke).length !== Object.keys(MARKER_INHALT).length

@@ -15,7 +15,7 @@
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, rm, cp } from "node:fs/promises";
 import { readFileSync, readdirSync, statSync, existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -122,6 +122,38 @@ describe("2. Selbstschutz des Test-Einstiegs (jede Voraussetzung einzeln)", () =
       expect(F.testfreigabeVoraussetzungen(e, echtFs).ok, inhalt).toBe(false);
     }
   });
+  it("bestehender Ordner außerhalb des Temp-Verzeichnisses mit Präfix und Markerdatei (wie /data mit eingeschleuster Marke): gesperrt", async () => {
+    const basis = path.join(WURZEL, "e2e", "ergebnisse");   // von e2e/.gitignore ausgenommen, nie im Temp-Verzeichnis
+    await mkdir(basis, { recursive: true });
+    const aussen = await mkdtemp(path.join(basis, F.DATEN_PRAEFIX)); weg.push(aussen);
+    await writeFile(path.join(aussen, F.MARKER_DATEI), JSON.stringify(F.MARKER_INHALT));
+    const r = F.testfreigabeVoraussetzungen({ ...env, CENTRIC_DATEN: aussen }, echtFs);
+    expect(r).toEqual({ ok: false, grund: "Datenordner liegt nicht direkt im Temp-Verzeichnis" });
+    expect(F.seedZielPruefen({ ...env, CENTRIC_DATEN: aussen }, { ...echtFs, liste: (q) => readdirSync(q) }).ok).toBe(false);
+  });
+  it("Seed (Review #622 C1): dieselbe Ordnerprüfung wie der Test-Einstieg, dazu leer und nie production", async () => {
+    const fsL = { ...echtFs, liste: (q) => readdirSync(q) };
+    const leer = await mkdtemp(path.join(tmpdir(), F.DATEN_PRAEFIX)); weg.push(leer);
+    const e = { NODE_ENV: "development", CENTRIC_ABLAGE: "dateien", CENTRIC_DATEN: leer };
+    expect(F.seedZielPruefen(e, fsL).ok).toBe(true);
+    expect(F.seedZielPruefen({ ...e, NODE_ENV: "production" }, fsL).grund).toMatch(/production/);
+    expect(F.seedZielPruefen({ ...e, CENTRIC_ABLAGE: "redis" }, fsL).grund).toMatch(/Ablage/);
+    const ohne = await mkdtemp(path.join(tmpdir(), "centric-anders-")); weg.push(ohne);
+    expect(F.seedZielPruefen({ ...e, CENTRIC_DATEN: ohne }, fsL).grund).toMatch(/Präfix/);
+    const tief = path.join(ohne, `${F.DATEN_PRAEFIX}x`); await mkdir(tief);
+    expect(F.seedZielPruefen({ ...e, CENTRIC_DATEN: tief }, fsL).grund).toMatch(/direkt im Temp/);
+    const voll = await mkdtemp(path.join(tmpdir(), F.DATEN_PRAEFIX)); weg.push(voll);
+    await writeFile(path.join(voll, "irgendwas.json"), "{}");
+    expect(F.seedZielPruefen({ ...e, CENTRIC_DATEN: voll }, fsL).grund).toMatch(/nicht leer/);
+    /* Der Kindprozess selbst lehnt ab und schreibt nichts. */
+    const geheim = await mkdtemp(path.join(tmpdir(), "centric-e2e-planercodes-")); weg.push(geheim);
+    for (const ziel of [voll, ohne]) {
+      expect(() => execFileSync(process.execPath, [path.join(WURZEL, "e2e", "planer-seed.mjs"), path.join(geheim, "c.json"), "e2e-planer-pruefung"],
+        { cwd: WURZEL, env: { ...process.env, ...e, CENTRIC_DATEN: ziel, CENTRIC_PFEFFER: "pfeffer-nur-zum-pruefen-planer-0123456789" }, stdio: "pipe" })).toThrow(/frischen Wegwerf-Datenordner/);
+      expect(existsSync(path.join(geheim, "c.json"))).toBe(false);
+      expect(existsSync(path.join(ziel, F.MARKER_DATEI))).toBe(false);
+    }
+  });
   it("liegtUnter: Präfix-Namen sind kein Unterordner", () => {
     expect(F.liegtUnter(path.join(tmpdir(), "a"), tmpdir())).toBe(true);
     expect(F.liegtUnter(tmpdir(), tmpdir())).toBe(false);
@@ -142,9 +174,12 @@ const importe = (text) => [...text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimp
 const VERBOTEN = ["planer-testfreigabe", "planer-freigabe", "planer-vite.config", "planer-testumgebung", "planer-seed", F.MARKER_VAR, F.MARKER_WERT];
 
 describe("3. Produktion erreicht den Test-Einstieg nicht", () => {
-  it("Importgraph ab server.mjs (alle erreichbaren Module) enthält nichts aus e2e/", () => {
+  it("Importgraph ab server.mjs (statisch und die von server.mjs dynamisch geladenen server/funktionen/*) enthält nichts aus e2e/", () => {
     const gesehen = new Set();
-    const offen = [path.join(WURZEL, "server.mjs"), ...dateien("server")];
+    /* server.mjs lädt server/funktionen/* über readdir (funktionenLaden); das sind die einzigen weiteren Wurzeln. */
+    expect(lies("server.mjs")).toContain('const FUNKTIONEN = path.join(WURZEL, "server", "funktionen");');
+    const funktionen = readdirSync(path.join(WURZEL, "server", "funktionen")).filter((n) => n.endsWith(".mjs")).map((n) => path.join(WURZEL, "server", "funktionen", n));
+    const offen = [path.join(WURZEL, "server.mjs"), ...funktionen];
     while (offen.length) {
       const f = offen.pop();
       if (gesehen.has(f) || !existsSync(f)) continue;
@@ -161,6 +196,8 @@ describe("3. Produktion erreicht den Test-Einstieg nicht", () => {
       const t = readFileSync(f, "utf8");
       for (const s of importe(t)) if (/(^|\/)e2e\//.test(s)) funde.push(`${path.relative(WURZEL, f)} importiert ${s}`);
       for (const v of VERBOTEN) if (t.includes(v)) funde.push(`${path.relative(WURZEL, f)} nennt ${v}`);
+      /* Review #622 C2: kein Zeichenkettenliteral mit e2e/ (auch nicht für einen späteren dynamischen Import oder Pfad). */
+      for (const m of t.matchAll(/["'`][^"'`\n]*\be2e\/[^"'`\n]*["'`]/g)) funde.push(`${path.relative(WURZEL, f)} enthält das Literal ${m[0].slice(0, 80)}`);
     }
     expect(funde).toEqual([]);
   });
@@ -218,9 +255,9 @@ describe("4. Echter Server mit synthetischem Seed", { timeout: 300_000 }, () => 
   const versatz = () => Date.parse(ABNAHME_ZEITPUNKT) - Date.now();
   const imp = (rel) => `--import=${pathToFileURL(path.join(WURZEL, rel)).href}`;
 
-  /** Seed in einen frischen Datenordner (Präfix wählbar); gibt { daten, codes }. */
-  async function seed(praefix = F.DATEN_PRAEFIX) {
-    const daten = await mkdtemp(path.join(tmpdir(), praefix)); weg.push(daten);
+  /** Seed in einen frischen Datenordner des Seeds; gibt { daten, codes }. */
+  async function seed() {
+    const daten = await mkdtemp(path.join(tmpdir(), F.DATEN_PRAEFIX)); weg.push(daten);
     const geheim = await mkdtemp(path.join(tmpdir(), "centric-e2e-planercodes-")); weg.push(geheim);
     const env = planerServerUmgebung({ daten, dist: statik, admin: "admin-nur-zum-pruefen-planer-0123456789", pfeffer: "pfeffer-nur-zum-pruefen-planer-0123456789", versatz: versatz() });
     delete env[F.MARKER_VAR];
@@ -309,11 +346,13 @@ describe("4. Echter Server mit synthetischem Seed", { timeout: 300_000 }, () => 
     ["NODE_ENV=production", {}, { NODE_ENV: "production" }, /NODE_ENV=production/],
     ["ohne Marker", {}, { [F.MARKER_VAR]: undefined }, /Marker fehlt/],
     ["Marker mit anderem Wert", {}, { [F.MARKER_VAR]: "true" }, /Marker fehlt/],
-    ["Datenordner ohne Präfix des Seeds", { praefix: "centric-anders-" }, {}, /Präfix/],
+    ["Datenordner ohne Präfix des Seeds", { umbenennen: "centric-anders-" }, {}, /Präfix/],
     ["ohne Markerdatei", { ohneDatei: true }, {}, /Markerdatei fehlt/],
   ])("Test-Einstieg mit verletzter Voraussetzung (%s): Start abgebrochen, kein Port", async (_n, o, mehr, grund) => {
-    const { daten } = await seed(o.praefix);
+    let { daten } = await seed();
     if (o.ohneDatei) await rm(path.join(daten, F.MARKER_DATEI));
+    /* Der Seed schreibt nur in einen Ordner mit Präfix (C1); für den Fall ohne Präfix wird die fertige Ablage kopiert. */
+    if (o.umbenennen) { const ziel = await mkdtemp(path.join(tmpdir(), o.umbenennen)); weg.push(ziel); await cp(daten, ziel, { recursive: true }); daten = ziel; }
     await expect(starten(daten, { vorlauf: imp("e2e/planer-testfreigabe.mjs"), mehr })).rejects.toThrow(grund);
   });
 });

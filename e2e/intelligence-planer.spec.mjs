@@ -61,6 +61,13 @@ async function erstellen(page) {
   await expect(flaeche(page).locator('[data-testid="planer-bericht"]'), "Erfüllungsbericht sichtbar").toBeVisible();
 }
 const rueckListe = (page) => flaeche(page).getByRole("list", { name: "Frühere Übernahmen zurücknehmen", exact: true });
+/** Einträge der Rücknahme-Liste (nur die direkten Listenpunkte), erst wenn sie geladen ist; 0, wenn es nichts zurückzunehmen gibt.
+    Jeder Test liest den Ausgangsstand selbst und vergleicht relativ (unabhängig von Reihenfolge und früheren Tests). */
+async function rueckZahl(page) {
+  await expect(flaeche(page).getByText("Die Liste wird geladen …", { exact: true })).toHaveCount(0, { timeout: 30000 });
+  return rueckListe(page).locator(":scope > li").count();
+}
+const rueckPunkte = (page) => rueckListe(page).locator(":scope > li");
 
 test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe 1)", () => {
   test.beforeEach(({}, testInfo) => {
@@ -80,7 +87,8 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     /* Kein Hinweis „nicht freigegeben“: der Testbau sieht den Planer frei, der Knopf ist bedienbar. */
     await expect(knopf(page, "Vorschlag erstellen")).toBeEnabled();
     await expect(flaeche(page)).not.toContainText("nicht freigegeben");
-    await expect(rueckListe(page).getByRole("listitem"), "Übernahme aus dem Aufbau").toHaveCount(1);
+    const n0 = await rueckZahl(page);
+    expect(n0, "mindestens die Übernahme aus dem Aufbau").toBeGreaterThanOrEqual(1);
     await erstellen(page);
     await expect(flaeche(page).locator('[data-testid="planer-bericht"]').getByRole("heading", { level: 3 })).toBeVisible();
     await axePruefen(page, testInfo, "planer-vorschlag-offen");
@@ -100,7 +108,7 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await axePruefen(page, testInfo, "planer-ruecknahme-pruefung");
     await knopf(page, "Abbrechen").click();
     await expect(knopf(page, "Rücknahme bestätigen")).toHaveCount(0);
-    await expect(rueckListe(page).getByRole("listitem"), "nichts zurückgenommen").toHaveCount(1);
+    await expect(rueckPunkte(page), "nichts zurückgenommen").toHaveCount(n0);
   });
 
   test("Tastatur: Öffnen, Tab-Reihenfolge, Erstellen, Auswahl, Prüfen, Bestätigen, Rücknahme (Fokus auf den Ergebnissen)", async ({ page }, testInfo) => {
@@ -110,6 +118,8 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await page.keyboard.press("Enter");
     await expect(knopf(page, "Planvorschlag ausblenden")).toBeFocused();
     await expect(knopf(page, "Planvorschlag ausblenden")).toHaveAttribute("aria-expanded", "true");
+    const n0 = await rueckZahl(page);
+    await knopf(page, "Planvorschlag ausblenden").focus();
     await page.keyboard.press("Tab");
     await expect(knopf(page, "Vorschlag erstellen")).toBeFocused();
     await page.keyboard.press("Enter");
@@ -135,10 +145,13 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await page.keyboard.press("Escape");
     await expect(flaeche(page).getByText(/^\d+ Einteilungen? vorgeschlagen\.$/)).toBeVisible();
 
-    const erste = flaeche(page).getByRole("button", { name: /^Einteilung übernehmen: / }).first();
+    /* Fester Ort statt Name: der zugängliche Name beginnt mit dem sichtbaren Text und wechselt mit dem Zustand (WCAG 2.5.3). */
+    const erste = flaeche(page).getByRole("list", { name: "Vorgeschlagene Einteilungen", exact: true }).locator(":scope > li").first().getByRole("button");
+    await expect(erste).toHaveAccessibleName(/^Auswählen \(Einteilung übernehmen\): /);
     await erste.focus();
     await page.keyboard.press("Space");
     await expect(erste).toHaveAttribute("aria-pressed", "true");
+    await expect(erste).toHaveAccessibleName(/^Ausgewählt \(Einteilung übernehmen\): /);
     await knopf(page, "Auswahl prüfen").focus();
     await page.keyboard.press("Enter");
     await expect(knopf(page, "Übernahme bestätigen")).toBeVisible({ timeout: 30000 });
@@ -147,7 +160,7 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     const ergebnis = flaeche(page).getByRole("heading", { level: 3, name: /^Übernahme gespeichert: 1 Einteilung/ });
     await expect(ergebnis, "Fokus nach der Übernahme auf der Ergebnisüberschrift").toBeFocused({ timeout: 30000 });
     await expect(flaeche(page)).toContainText("Es wurde keine Benachrichtigung an Beschäftigte versendet");
-    await expect(rueckListe(page).getByRole("listitem")).toHaveCount(2, { timeout: 30000 });
+    await expect(rueckPunkte(page)).toHaveCount(n0 + 1, { timeout: 30000 });
 
     /* Rücknahme der eben übernommenen Einteilung (neueste zuerst): erst Abbrechen, dann Bestätigen — alles mit der Tastatur. */
     const rueck = rueckListe(page).getByRole("button", { name: /^Rückgängig: 1 Einteilung/ }).first();
@@ -163,12 +176,13 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await page.keyboard.press("Enter");
     const zurueck = flaeche(page).getByRole("heading", { level: 4, name: /^Rücknahme gespeichert: 1 Einteilung/ });
     await expect(zurueck, "Fokus nach der Rücknahme auf der Ergebnisüberschrift").toBeFocused({ timeout: 30000 });
-    await expect(rueckListe(page).getByRole("listitem")).toHaveCount(1, { timeout: 30000 });
+    await expect(rueckPunkte(page)).toHaveCount(n0, { timeout: 30000 });
   });
 
   test("Monatswechsel (Planung): der Vorschlag gilt nur für seinen Monat", async ({ page }, testInfo) => {
     await zumPlan(page, testInfo, "planer");
     await oeffnen(page);
+    const n0 = await rueckZahl(page);
     await erstellen(page);
     await monatWaehlen(page, PLANER_YM_FOLGE);
     await expect(flaeche(page).getByText(/vorgeschlagen\.$/)).toHaveCount(0);
@@ -176,7 +190,7 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await expect(flaeche(page)).toContainText("Für diesen Monat gibt es zurzeit nichts zurückzunehmen.", { timeout: 30000 });
     await monatWaehlen(page, PLANER_YM);
     await expect(flaeche(page).getByText(/vorgeschlagen\.$/), "alter Vorschlag nach dem Zurückwechseln verworfen").toHaveCount(0);
-    await expect(rueckListe(page).getByRole("listitem"), "Liste des Monats neu gelesen").toHaveCount(1, { timeout: 30000 });
+    await expect(rueckPunkte(page), "Liste des Monats neu gelesen").toHaveCount(n0, { timeout: 30000 });
   });
 
   for (const [k, ansicht] of [["subplaner", "Personaleinsatz"], ["betriebsrat", "Monatsplan"], ["mitarbeiter", "Mein Plan"]]) {
@@ -197,8 +211,13 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await expect(flaeche(page)).toContainText("Für diesen Monat gibt es zurzeit nichts zurückzunehmen.", { timeout: 30000 });
     await erstellen(page);
     const text = await page.locator("body").innerText();
+    /* Auch das Markup (Attribute wie aria-label, title, versteckte Knoten), nicht nur der sichtbare Text (Review #622 C5). */
+    const markup = await page.content();
     const vorschlag = await flaeche(page).getByRole("list", { name: "Vorgeschlagene Einteilungen", exact: true }).innerText();
-    for (const n of [...PERSONEN_NAMEN.A.map((x) => x.split(" ")[1]), "Amselstab", "Testhaus Amselweg"]) expect(text.includes(n), `Name aus Betrieb A: ${n}`).toBe(false);
+    for (const n of [...PERSONEN_NAMEN.A.map((x) => x.split(" ")[1]), "Amselstab", "Testhaus Amselweg"]) {
+      expect(text.includes(n), `Name aus Betrieb A im Text: ${n}`).toBe(false);
+      expect(markup.includes(n), `Name aus Betrieb A im Markup: ${n}`).toBe(false);
+    }
     expect(PERSONEN_NAMEN.B.some((x) => vorschlag.includes(x.split(" ")[1])), "Namen aus Betrieb B im Vorschlag").toBe(true);
   });
 

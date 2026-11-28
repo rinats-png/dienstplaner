@@ -1,7 +1,8 @@
 /* WP-I7/WP-I8-Abnahme (Betreiberentscheidung 2026-11-28): isolierte synthetische Testumgebung mit testweise freigegebenem Planer.
 
    Gestartet aus e2e/global-setup.mjs NEBEN dem regulären Testserver (der bleibt unverändert: PLANER_AN AUS). Eigener Prozess, eigener
-   Port (E2E_PLANER_PORT, Vorgabe Port des Testservers + 1, nur 127.0.0.1), eigener Wegwerf-Datenordner, eigener Bau der Oberfläche:
+   Port (E2E_PLANER_PORT, Vorgabe Port des Testservers + 1; angesprochen über 127.0.0.1, server.mjs bindet wie beim regulären Testserver
+   0.0.0.0 — nur synthetische Daten, Wegwerf-Zugänge), eigener Wegwerf-Datenordner, eigener Bau der Oberfläche:
    1. Bau mit e2e/planer-vite.config.mjs in ein Wegwerfverzeichnis (die Oberfläche sieht den Planer freigegeben).
    2. Seed (e2e/planer-seed.mjs, Kindprozess): je Viewport-Projekt ein eigener Raum (keine Schreibkonflikte zwischen parallelen Arbeitern)
       mit Betrieb A und B, Zugänge je Rolle, Markerdatei.

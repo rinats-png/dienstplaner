@@ -196,7 +196,7 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
             {vorschlag.zeilen.map((z) => <li key={z.index}>
               {tagText(z.datum)} · {z.personName}: {z.dienstName}{" "}
               <Btn size="sm" kind={gewaehlt.has(z.index) ? "primary" : "quiet"} aria-pressed={gewaehlt.has(z.index)} disabled={beschaeftigt}
-                aria-label={`${T.waehlenName}: ${z.personName}, ${tagText(z.datum)}, ${z.dienstName}`} onClick={() => onToggle(z.index)}>
+                aria-label={`${gewaehlt.has(z.index) ? T.gewaehlt : T.waehlen} (${T.waehlenName}): ${z.personName}, ${tagText(z.datum)}, ${z.dienstName}`} onClick={() => onToggle(z.index)}>
                 {gewaehlt.has(z.index) ? T.gewaehlt : T.waehlen}</Btn>
               {grund(z.index) && <p>{T.nichtMoeglich}: {grund(z.index)}.</p>}
             </li>)}

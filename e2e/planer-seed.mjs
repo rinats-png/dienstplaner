@@ -7,10 +7,11 @@
      je Raum den Bestand und je Rolle einen Zugang (Konto mit Prüfsumme des Codes) direkt in die Wegwerf-Ablage (CENTRIC_DATEN) und legt
      die Markerdatei an. Die Codes gehen nur in die Codedatei (Wegwerfordner des Elternprozesses) und werden nie ausgegeben. */
 import { randomBytes } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { writeFileSync, readdirSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { MARKER_DATEI, MARKER_INHALT } from "./planer-freigabe.mjs";
+import { MARKER_DATEI, MARKER_INHALT, seedZielPruefen } from "./planer-freigabe.mjs";
 
 /** Planungsmonat der Abnahme: der Monat nach dem Abnahmetag (e2e/zeitbasis.mjs, 2026-11-14), nie vergangen. */
 export const PLANER_YM = "2026-12";
@@ -84,8 +85,10 @@ export function planerCode() {
 
 /* ------------------------------ Kindprozess ------------------------------ */
 async function seedSchreiben(raeume) {
-  const daten = process.env.CENTRIC_DATEN;
-  if (!daten || process.env.CENTRIC_ABLAGE !== "dateien") throw new Error("Seed nur in einer Wegwerf-Ablage (CENTRIC_DATEN, CENTRIC_ABLAGE=dateien).");
+  /* Dieselbe Prüfung des Datenordners wie der Test-Einstieg (direkt im Temp-Verzeichnis, Präfix), dazu: leer, nie production (Review #622 C1). */
+  const ziel = seedZielPruefen(process.env, { tmpdir, realpath: (p) => realpathSync(p), liste: (p) => readdirSync(p) });
+  if (!ziel.ok) throw new Error(`Seed nur in einen frischen Wegwerf-Datenordner des Seeds (${ziel.grund}).`);
+  const daten = ziel.echt;
   const { baueLeerenBetrieb } = await import("../server/lib/leerbetrieb.mjs");
   const { getStore } = await import("../server/lib/ablage.mjs");
   const B = await import("../server/lib/bestand.mjs");
