@@ -1,0 +1,234 @@
+/* WP-I7/WP-I8-Abnahme, Stufe 1 (Betreiberentscheidung 2026-11-28): Browser-/axe-Abnahme des Planvorschlags in der isolierten
+   synthetischen Testumgebung (e2e/planer-testumgebung.mjs: eigener Testserver mit Test-Einstieg e2e/planer-testfreigabe.mjs, eigener
+   Testbau der Oberfläche, Seed e2e/planer-seed.mjs). Der reguläre Testserver der Suite bleibt unverändert (PLANER_AN AUS).
+
+   Je Viewport-Projekt ein eigener Raum (Betrieb A und B); die Tests einer Datei laufen nacheinander (fullyParallel: false):
+   1. geschlossene Fläche (Leitung) — axe
+   2. geöffnete Flächen: Vorschlag erstellt → Erfüllungsbericht sichtbar → Auswahl geprüft → Rücknahme geprüft (nichts geschrieben) — axe
+   3. Tastatur: Öffnen, Tab-Reihenfolge = DOM-Reihenfolge, Erstellen, Auswahl (Leertaste), Prüfen, Bestätigen (Fokus auf der
+      Ergebnisüberschrift), Rücknahme mit Abbrechen und Bestätigen (Fokus auf der Ergebnisüberschrift); Escape ist auf der Fläche nicht
+      belegt (kein Dialog) und ändert nichts
+   4. Monatswechsel (Planung): Vorschlag gilt nur für seinen Monat
+   5. Rollen: Schichtverantwortung, Betriebsrat, Beschäftigte sehen die Fläche nicht
+   6. Mandantentrennung: Leitung von Betrieb B sieht keine Rücknahme und keinen Namen aus Betrieb A
+   7. Thema dunkel: geöffnete Fläche — axe
+   Gate wie die übrige Suite (e2e/hilfen.mjs axePruefen: WCAG 2.2 AA inkl. target-size, serious/critical rot). Gegen einen fremden
+   Container (Staging-Gate, E2E_EXTERN_ADMIN) gibt es die Testumgebung nicht: dann übersprungen. */
+import { test, expect, anmeldenMitCode, geheZu, axePruefen } from "./hilfen.mjs";
+import { planerUmgebung } from "./planer-testumgebung.mjs";
+import { PLANER_YM, PLANER_YM_FOLGE, PERSONEN_NAMEN } from "./planer-seed.mjs";
+
+const U = planerUmgebung();
+test.use({ baseURL: U ? U.basis : undefined });
+test.describe.configure({ timeout: 150_000 });
+
+/** Die axe-Flächen dieser Datei (pruefungen/intelligence-planer-testumgebung.test.js hält sie eindeutig und neu). */
+export const PLANER_FLAECHEN = Object.freeze(["planer-geschlossen", "planer-vorschlag-offen", "planer-auswahl-geprueft", "planer-ruecknahme-pruefung", "planer-dunkel-offen"]);
+
+const monatText = (ym) => `${ym.slice(5, 7)}/${ym.slice(0, 4)}`;
+const zugang = (testInfo, k) => {
+  const r = U && U.raeume[testInfo.project.name];
+  if (!r || !r.codes || !r.codes[k]) throw new Error(`Kein Zugang ${k} der Testumgebung für ${testInfo.project.name}`);
+  return r.codes[k];
+};
+const flaeche = (page) => page.locator('[data-testid="planer-vorschlag"]');
+const knopf = (page, name) => flaeche(page).getByRole("button", { name, exact: true });
+
+/** Anmelden, Monatsplan öffnen und bis zum Monat `ym` blättern (Zeitwahl „Weiter“/„Zurück“). */
+async function zumPlan(page, testInfo, k, ym = PLANER_YM) {
+  await anmeldenMitCode(page, zugang(testInfo, k));
+  await geheZu(page, "Monatsplan");
+  await monatWaehlen(page, ym);
+}
+async function monatWaehlen(page, ym) {
+  const zeit = page.getByRole("group", { name: "Zeitraum wechseln" }).first();
+  for (let i = 0; i < 4; i++) {
+    const label = await flaeche(page).getAttribute("aria-label").catch(() => "");
+    if (label && label.endsWith(monatText(ym))) break;
+    const aktuell = label ? label.slice(-7) : "";
+    const vor = !aktuell || `${aktuell.slice(3)}-${aktuell.slice(0, 2)}` < ym;
+    await zeit.getByRole("button", { name: vor ? "Weiter" : "Zurück", exact: true }).click();
+  }
+  await expect(flaeche(page), `Fläche für ${ym}`).toHaveAttribute("aria-label", `Planvorschlag übernehmen, ${monatText(ym)}`);
+}
+async function oeffnen(page) {
+  await knopf(page, "Planvorschlag anzeigen").click();
+  await expect(knopf(page, "Planvorschlag ausblenden")).toHaveAttribute("aria-expanded", "true");
+}
+async function erstellen(page) {
+  await knopf(page, "Vorschlag erstellen").click();
+  await expect(flaeche(page).getByText(/^\d+ Einteilungen? vorgeschlagen\.$/)).toBeVisible({ timeout: 60000 });
+  await expect(flaeche(page).locator('[data-testid="planer-bericht"]'), "Erfüllungsbericht sichtbar").toBeVisible();
+}
+const rueckListe = (page) => flaeche(page).getByRole("list", { name: "Frühere Übernahmen zurücknehmen", exact: true });
+/** Einträge der Rücknahme-Liste (nur die direkten Listenpunkte), erst wenn sie geladen ist; 0, wenn es nichts zurückzunehmen gibt.
+    Jeder Test liest den Ausgangsstand selbst und vergleicht relativ (unabhängig von Reihenfolge und früheren Tests). */
+async function rueckZahl(page) {
+  await expect(flaeche(page).getByText("Die Liste wird geladen …", { exact: true })).toHaveCount(0, { timeout: 30000 });
+  return rueckListe(page).locator(":scope > li").count();
+}
+const rueckPunkte = (page) => rueckListe(page).locator(":scope > li");
+
+test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe 1)", () => {
+  test.beforeEach(({}, testInfo) => {
+    test.skip(!U, "Testumgebung des Planers nicht gestartet (fremder Container im Staging-Gate)");
+    test.skip(!U.raeume[testInfo.project.name], "nur in den Viewport-Projekten");
+  });
+
+  test("planer-geschlossen: Leitung sieht die geschlossene Fläche", async ({ page }, testInfo) => {
+    await zumPlan(page, testInfo, "leitung");
+    await expect(knopf(page, "Planvorschlag anzeigen")).toHaveAttribute("aria-expanded", "false");
+    await axePruefen(page, testInfo, "planer-geschlossen");
+  });
+
+  test("geöffnete Flächen: Vorschlag, Erfüllungsbericht, geprüfte Auswahl, geprüfte Rücknahme (nichts geschrieben)", async ({ page }, testInfo) => {
+    await zumPlan(page, testInfo, "leitung");
+    await oeffnen(page);
+    /* Kein Hinweis „nicht freigegeben“: der Testbau sieht den Planer frei, der Knopf ist bedienbar. */
+    await expect(knopf(page, "Vorschlag erstellen")).toBeEnabled();
+    await expect(flaeche(page)).not.toContainText("nicht freigegeben");
+    const n0 = await rueckZahl(page);
+    expect(n0, "mindestens die Übernahme aus dem Aufbau").toBeGreaterThanOrEqual(1);
+    await erstellen(page);
+    await expect(flaeche(page).locator('[data-testid="planer-bericht"]').getByRole("heading", { level: 3 })).toBeVisible();
+    await axePruefen(page, testInfo, "planer-vorschlag-offen");
+
+    await knopf(page, "Alle auswählen").click();
+    await knopf(page, "Auswahl prüfen").click();
+    /* Der Satz steht sichtbar (strong) und gleichlautend in der Ansage-Region (nurLeser): sichtbar geprüft wird der sichtbare. */
+    await expect(flaeche(page).locator("strong").filter({ hasText: /^Geprüft: \d+ Einteilungen? können übernommen werden\./ })).toBeVisible({ timeout: 30000 });
+    await expect(knopf(page, "Übernahme bestätigen")).toBeVisible();
+    await axePruefen(page, testInfo, "planer-auswahl-geprueft");
+    await knopf(page, "Vorschlag verwerfen").click();
+    await expect(knopf(page, "Übernahme bestätigen")).toHaveCount(0);
+
+    await rueckListe(page).getByRole("button", { name: /^Rückgängig: / }).first().click();
+    await expect(flaeche(page).locator("strong").filter({ hasText: /^Prüfung der Rücknahme: / })).toBeVisible({ timeout: 30000 });
+    await expect(knopf(page, "Rücknahme bestätigen")).toBeVisible();
+    await axePruefen(page, testInfo, "planer-ruecknahme-pruefung");
+    await knopf(page, "Abbrechen").click();
+    await expect(knopf(page, "Rücknahme bestätigen")).toHaveCount(0);
+    await expect(rueckPunkte(page), "nichts zurückgenommen").toHaveCount(n0);
+  });
+
+  test("Tastatur: Öffnen, Tab-Reihenfolge, Erstellen, Auswahl, Prüfen, Bestätigen, Rücknahme (Fokus auf den Ergebnissen)", async ({ page }, testInfo) => {
+    await zumPlan(page, testInfo, "leitung");
+    const anzeigen = knopf(page, "Planvorschlag anzeigen");
+    await anzeigen.focus();
+    await page.keyboard.press("Enter");
+    await expect(knopf(page, "Planvorschlag ausblenden")).toBeFocused();
+    await expect(knopf(page, "Planvorschlag ausblenden")).toHaveAttribute("aria-expanded", "true");
+    const n0 = await rueckZahl(page);
+    await knopf(page, "Planvorschlag ausblenden").focus();
+    await page.keyboard.press("Tab");
+    await expect(knopf(page, "Vorschlag erstellen")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(flaeche(page).getByText(/^\d+ Einteilungen? vorgeschlagen\.$/)).toBeVisible({ timeout: 60000 });
+
+    /* Keine positive Tab-Reihenfolge in der Fläche; von „Vorschlag erstellen“ an folgt Tab der Reihenfolge im Dokument. */
+    const fokusLage = () => page.evaluate(() => {
+      const r = document.querySelector('[data-testid="planer-vorschlag"]');
+      const alle = [...r.querySelectorAll("button, a[href], input, select, textarea, [tabindex]")];
+      const f = alle.filter((e) => !e.disabled && e.getAttribute("tabindex") !== "-1" && e.getClientRects().length > 0);
+      return { index: f.indexOf(document.activeElement), zahl: f.length, positiv: alle.filter((e) => Number(e.getAttribute("tabindex")) > 0).length };
+    });
+    await knopf(page, "Vorschlag erstellen").focus();
+    const start = await fokusLage();
+    expect(start.positiv, "tabindex > 0 in der Fläche").toBe(0);
+    expect(start.index).toBeGreaterThanOrEqual(0);
+    for (let i = 1; i <= Math.min(8, start.zahl - start.index - 1); i++) {
+      await page.keyboard.press("Tab");
+      expect((await fokusLage()).index, `Tab ${i}`).toBe(start.index + i);
+    }
+
+    /* Escape ist auf der Fläche nicht belegt (kein Dialog): nichts schließt sich, nichts geht verloren. */
+    await page.keyboard.press("Escape");
+    await expect(flaeche(page).getByText(/^\d+ Einteilungen? vorgeschlagen\.$/)).toBeVisible();
+
+    /* Fester Ort statt Name: der zugängliche Name beginnt mit dem sichtbaren Text und wechselt mit dem Zustand (WCAG 2.5.3). */
+    const erste = flaeche(page).getByRole("list", { name: "Vorgeschlagene Einteilungen", exact: true }).locator(":scope > li").first().getByRole("button");
+    await expect(erste).toHaveAccessibleName(/^Auswählen \(Einteilung übernehmen\): /);
+    await erste.focus();
+    await page.keyboard.press("Space");
+    await expect(erste).toHaveAttribute("aria-pressed", "true");
+    await expect(erste).toHaveAccessibleName(/^Ausgewählt \(Einteilung übernehmen\): /);
+    await knopf(page, "Auswahl prüfen").focus();
+    await page.keyboard.press("Enter");
+    await expect(knopf(page, "Übernahme bestätigen")).toBeVisible({ timeout: 30000 });
+    await knopf(page, "Übernahme bestätigen").focus();
+    await page.keyboard.press("Enter");
+    const ergebnis = flaeche(page).getByRole("heading", { level: 3, name: /^Übernahme gespeichert: 1 Einteilung/ });
+    await expect(ergebnis, "Fokus nach der Übernahme auf der Ergebnisüberschrift").toBeFocused({ timeout: 30000 });
+    await expect(flaeche(page)).toContainText("Es wurde keine Benachrichtigung an Beschäftigte versendet");
+    await expect(rueckPunkte(page)).toHaveCount(n0 + 1, { timeout: 30000 });
+
+    /* Rücknahme der eben übernommenen Einteilung (neueste zuerst): erst Abbrechen, dann Bestätigen — alles mit der Tastatur. */
+    const rueck = rueckListe(page).getByRole("button", { name: /^Rückgängig: 1 Einteilung/ }).first();
+    await rueck.focus();
+    await page.keyboard.press("Enter");
+    await expect(knopf(page, "Abbrechen")).toBeVisible({ timeout: 30000 });
+    await knopf(page, "Abbrechen").focus();
+    await page.keyboard.press("Enter");
+    await expect(knopf(page, "Rücknahme bestätigen")).toHaveCount(0);
+    await rueck.focus();
+    await page.keyboard.press("Enter");
+    await knopf(page, "Rücknahme bestätigen").focus();
+    await page.keyboard.press("Enter");
+    const zurueck = flaeche(page).getByRole("heading", { level: 4, name: /^Rücknahme gespeichert: 1 Einteilung/ });
+    await expect(zurueck, "Fokus nach der Rücknahme auf der Ergebnisüberschrift").toBeFocused({ timeout: 30000 });
+    await expect(rueckPunkte(page)).toHaveCount(n0, { timeout: 30000 });
+  });
+
+  test("Monatswechsel (Planung): der Vorschlag gilt nur für seinen Monat", async ({ page }, testInfo) => {
+    await zumPlan(page, testInfo, "planer");
+    await oeffnen(page);
+    const n0 = await rueckZahl(page);
+    await erstellen(page);
+    await monatWaehlen(page, PLANER_YM_FOLGE);
+    await expect(flaeche(page).getByText(/vorgeschlagen\.$/)).toHaveCount(0);
+    await expect(flaeche(page).locator('[data-testid="planer-bericht"]')).toHaveCount(0);
+    await expect(flaeche(page)).toContainText("Für diesen Monat gibt es zurzeit nichts zurückzunehmen.", { timeout: 30000 });
+    await monatWaehlen(page, PLANER_YM);
+    await expect(flaeche(page).getByText(/vorgeschlagen\.$/), "alter Vorschlag nach dem Zurückwechseln verworfen").toHaveCount(0);
+    await expect(rueckPunkte(page), "Liste des Monats neu gelesen").toHaveCount(n0, { timeout: 30000 });
+  });
+
+  for (const [k, ansicht] of [["subplaner", "Personaleinsatz"], ["betriebsrat", "Monatsplan"], ["mitarbeiter", "Mein Plan"]]) {
+    test(`Rolle ${k}: keine Planvorschlag-Fläche`, async ({ page }, testInfo) => {
+      test.skip(!["1024x768", "390x844"].includes(testInfo.project.name), "Rollen je ein breites und ein schmales Gerät");
+      await anmeldenMitCode(page, zugang(testInfo, k));
+      await expect(flaeche(page)).toHaveCount(0);
+      await geheZu(page, ansicht);
+      await expect(flaeche(page)).toHaveCount(0);
+      await expect(page.getByText("Planvorschlag übernehmen")).toHaveCount(0);
+    });
+  }
+
+  test("Mandantentrennung: Leitung von Betrieb B sieht nichts aus Betrieb A", async ({ page }, testInfo) => {
+    test.skip(!["1024x768", "390x844"].includes(testInfo.project.name), "je ein breites und ein schmales Gerät");
+    await zumPlan(page, testInfo, "leitungB");
+    await oeffnen(page);
+    await expect(flaeche(page)).toContainText("Für diesen Monat gibt es zurzeit nichts zurückzunehmen.", { timeout: 30000 });
+    await erstellen(page);
+    const text = await page.locator("body").innerText();
+    /* Auch das Markup (Attribute wie aria-label, title, versteckte Knoten), nicht nur der sichtbare Text (Review #622 C5). */
+    const markup = await page.content();
+    const vorschlag = await flaeche(page).getByRole("list", { name: "Vorgeschlagene Einteilungen", exact: true }).innerText();
+    for (const n of [...PERSONEN_NAMEN.A.map((x) => x.split(" ")[1]), "Amselstab", "Testhaus Amselweg"]) {
+      expect(text.includes(n), `Name aus Betrieb A im Text: ${n}`).toBe(false);
+      expect(markup.includes(n), `Name aus Betrieb A im Markup: ${n}`).toBe(false);
+    }
+    expect(PERSONEN_NAMEN.B.some((x) => vorschlag.includes(x.split(" ")[1])), "Namen aus Betrieb B im Vorschlag").toBe(true);
+  });
+
+  test("planer-dunkel-offen: geöffnete Fläche im dunklen Thema", async ({ page }, testInfo) => {
+    test.skip(!["1024x768", "360x740"].includes(testInfo.project.name), "Thema dunkel an einem breiten und dem kleinsten Gerät");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.addInitScript(() => { try { localStorage.setItem("centric.thema", "dunkel"); } catch { /* ohne Speicher */ } });
+    await zumPlan(page, testInfo, "leitung");
+    await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-thema"))).toBe("dunkel");
+    await oeffnen(page);
+    await erstellen(page);
+    await axePruefen(page, testInfo, "planer-dunkel-offen");
+  });
+});
