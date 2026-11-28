@@ -9,6 +9,8 @@ der Primärquelle und durch eine fachkundige Stelle (Betreiber, Fachanwalt) zu p
 
 ## 0. ENTSCHEIDUNGSBLOCK — FREIGABE OFFEN
 
+> **Entscheidungsstand 2026-11-29** (Wortlaut in `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md`, Abschnitt „ENTSCHIEDEN 2026-11-29“, Nr. 8): Betreiber-Reihenfolge der Sicherheitsprioritäten: Ruhezeit-Prüfung bei fehlender oder ungültiger Einstellung absichern; unterschiedliche Berechnungen bei Zeitumstellungen untersuchen und vereinheitlichen; unbelegte Ruhezeitverkürzungen verhindern, rechtliche Ausnahmefälle separat modellieren. Änderungen mit rechtlichen oder erheblichen betrieblichen Auswirkungen benötigen vor der Produktivaktivierung eine gesonderte fachliche Prüfung. **E-A1 bis E-A5 (Datenmodell, Migration M1/M2/M3, Übergangsfrist) und R-1 bis R-10 bleiben FREIGABE OFFEN**; die Reihenfolge ist keine Auswahl des Migrationswegs und keine Produktionsfreigabe.
+
 **Befund in einem Satz.** Der Rechenkern kennt keine belegte Ausnahmeregel: Die Zahl `einstellungen.ruhezeit` ist zugleich
 „Vorgabe des Betriebs“ und – wenn kleiner als 11 – stillschweigend die neue gesetzliche Untergrenze; bei Einstellung 10
 verschwinden alle Befunde für Ruhezeiten von 10 bis unter 11 Stunden in Planprüfung, Serverprüfung, Planer und Stempelprüfung

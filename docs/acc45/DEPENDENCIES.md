@@ -3,8 +3,8 @@
 Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (nicht von Hand ändern).
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
-**Ohne Intelligence:** WP-16 → WP-19.7 → WP-19.6 → WP-19.13 → WP-42a → WP-42 = **21–33,5 PT**
-**Offener Entwicklungsaufwand:** 341,9–585,45 PT in 137 Paketen (zuzüglich 34 externe Abnahmen/Entscheidungen)
+**Ohne Intelligence:** WP-23 = **21–36 PT**
+**Offener Entwicklungsaufwand:** 362,9–621,45 PT in 138 Paketen (zuzüglich 34 externe Abnahmen/Entscheidungen)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -16,6 +16,7 @@ flowchart LR
     WP_16["WP-16<br/>REVIEW"]
     WP_19["WP-19<br/>IN_PROGRESS"]
     WP_21["WP-21<br/>BLOCKED"]
+    WP_23["WP-23<br/>IN_PROGRESS"]
     WP_30["WP-30<br/>BLOCKED"]
     WP_34["WP-34<br/>BLOCKED"]
     WP_36["WP-36<br/>BLOCKED"]
@@ -405,7 +406,7 @@ flowchart LR
 | WP-20 | acc45 | P1 | 6–8,5 | 0 | WP-06 | – | sonnet | INTEGRATED |
 | WP-21 | acc45 | P1 | 10–13,5 | 10–13,5 | WP-12, WP-39 | App.jsx | sonnet | BLOCKED |
 | WP-22 | acc45 | P2 | 6–8,5 | 0 | WP-11 | – | opus | INTEGRATED |
-| WP-23 | acc45 | P2 | 1–1,5 | 0 | WP-43 | – | opus | INTEGRATED |
+| WP-23 | acc45 | P2 | 22–37,5 | 21–36 | WP-43 | – | opus | IN_PROGRESS |
 | WP-24 | acc45 | P2 | 2–3 | 0 | WP-43 | – | opus | INTEGRATED |
 | WP-25 | acc45 | P2 | 2–3 | 0 | WP-43 | – | sonnet | INTEGRATED |
 | WP-26 | acc45 | P2 | 4–5,5 | 0 | WP-09 | – | opus | INTEGRATED |
