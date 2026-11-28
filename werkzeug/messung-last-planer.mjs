@@ -3,8 +3,10 @@
 // Ein Prozess je Groesse und Gruppe; je Lauf ein frischer Bestand (Zwischenspeicher haengen am Objekt). RSS-Spitze: Messfaden.
 //
 // Aufruf: node --max-old-space-size=1536 --expose-gc werkzeug/messung-last-planer.mjs <personen> <planer|verbessern|warnung> <ergebnis.jsonl> [laeufe=3] [typisch|viele]
+// Auswertung (Median und Maximum der Laeufe 1 bis n je Szenario, Groesse und Messung): node werkzeug/messung-last-planer.mjs --auswerten <ergebnis.jsonl>
+// Dieses Skript misst nur die reinen Engine-Funktionen ohne Server. Den Server (HTTP, Ablage, Bremsen) misst das vorhandene werkzeug/last/lauf.mjs (WP-28), nicht die Planer-Wege.
 // Szenario typisch: jede 11. Stelle (Tag x Dienst) um 15 % des Bedarfs unterbesetzt; viele: jede 3. Stelle um 40 %, dazu Nachtdienst an 5 Tagen ganz leer.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { Worker } from "node:worker_threads";
 import v8 from "node:v8";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
@@ -17,6 +19,19 @@ import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { dow } from "../server/lib/regelwerk.mjs";
 
 const N = Number(process.argv[2]), GRUPPE = process.argv[3], AUS = process.argv[4], LAEUFE = Number(process.argv[5] || 3), SZ = process.argv[6] || "typisch";
+if (process.argv[2] === "--auswerten") {
+  const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)], gr = new Map();
+  for (const l of readFileSync(process.argv[3], "utf8").trim().split(/\r?\n/)) {
+    const o = JSON.parse(l);
+    if (o.lauf >= 1 && o.wandMs !== undefined) { const k = `${o.szenario} ${String(o.n).padStart(3)} ${o.name}`; gr.set(k, [...(gr.get(k) || []), o]); }
+  }
+  for (const [k, l] of gr) console.log(k.padEnd(52), `Wand Median ${med(l.map((o) => o.wandMs))} Max ${Math.max(...l.map((o) => o.wandMs))} ms | CPU Median ${med(l.map((o) => o.cpuMs))} ms | RSS-Spitze Max ${Math.max(...l.map((o) => o.rssSpitzeMB))} MB`);
+  process.exit(0);
+}
+if (!Number.isInteger(N) || N < 1 || N > 5000 || !["planer", "verbessern", "warnung"].includes(GRUPPE) || !AUS || !["typisch", "viele"].includes(SZ) || !Number.isInteger(LAEUFE) || LAEUFE < 1) {
+  console.error("Aufruf: <personen> <planer|verbessern|warnung> <ergebnis.jsonl> [laeufe=3] [typisch|viele]  oder  --auswerten <ergebnis.jsonl>");
+  process.exit(2);
+}
 const YM = "2026-12", HEUTE = "2026-11-30", T0 = "2026-11-28T10:00:00.000Z";
 const FREI = { betrieb: { an: true, am: T0, vonRolle: "leitung" }, betriebsratFrage: { antwort: "nein", am: T0, vonRolle: "leitung" }, planerSchalter: { an: true, am: T0, vonRolle: "leitung" } };
 const tag = (i) => `${YM}-${String(i).padStart(2, "0")}`;
@@ -162,6 +177,6 @@ function warnungGruppe(nr) {
 for (let l = 0; l <= LAEUFE; l++) {   // Lauf 0 = Aufwaermlauf
   const nr = l;
   const t0 = performance.now();
-  if (GRUPPE === "planer") planerGruppe(nr); else if (GRUPPE === "verbessern") verbessernGruppe(nr); else warnungGruppe(nr);
+  if (GRUPPE === "planer") planerGruppe(nr); else if (GRUPPE === "verbessern") verbessernGruppe(nr); else warnungGruppe(nr);   // Gruppe oben geprueft
   if (performance.now() - t0 > 600000) { schreib({ name: "abbruch", grund: "Lauf laenger als 10 Minuten, weitere Laeufe nicht gestartet", lauf: nr }); break; }
 }
