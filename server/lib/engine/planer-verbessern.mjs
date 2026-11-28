@@ -521,6 +521,9 @@ function verbessernRechnen(m, ym, o, anh) {
 const identitaet = (x) => (x.art === "ersatzruhe" ? `ersatzruhe|${x.personId}|${x.datum}` : `${x.art}|${x.personId === undefined || x.personId === null ? "" : x.personId}|${x.datum}|${x.ref}`);
 /** Arten, die nur Darstellung/Statistik sind (nie Konflikt). */
 const NIE_KONFLIKT = Object.freeze(["regelsatz", "entgelt", "vorsorge"]);
+/** Kostengrenze der Warnung (Delta-Review #623 C1): höchstens so viele Paare und Personentage je Prüfung; darüber gar nicht bewertbar (null). */
+export const WARNUNG_GRENZE = Object.freeze({ paare: 50, personenTage: 20000 });
+const SCHWERE_RANG = Object.freeze({ warn: 1, danger: 2 });
 
 /**
  * Warnung nach einer Rücknahme (WP-I9 PR-B; Delta-Review #623 und Betreiberauftrag 2026-11-28 zu B1): die TATSÄCHLICH NEU entstandenen
@@ -543,6 +546,7 @@ export function verbessernNeueBefunde(vorher, nachher, paare, opt) {
   try {
     if (!betriebOk(vorher) || !betriebOk(nachher) || !Array.isArray(paare) || !paare.length || !istObjekt(opt) || !tagOk(opt.heute)) return null;
     if (!paare.every((x) => istObjekt(x) && tagOk(x.datum))) return null;
+    if (paare.length > WARNUNG_GRENZE.paare) return null;   // fail closed: nicht bewertbar statt unbegrenzter Rechnung unter der Sperre
     return mitTagesdatum(opt.heute, () => {
       const V = pruefstand(vorher), N = pruefstand(nachher);
       const z = { gesetz: 0, qualifikation: 0, muss: 0, sonstige: 0, nichtBewertbar: 0 };
@@ -551,6 +555,7 @@ export function verbessernNeueBefunde(vorher, nachher, paare, opt) {
       /* (1) Umgebung, alle Personen. */
       let a = null, b = null;
       for (const x of paare) { const u = umgebung(nachher, x.datum); if (a === null || u.a < a) a = u.a; if (b === null || u.b > b) b = u.b; }
+      if (Math.max(1, nachher.personen.length) * tageZwischen(a, b) > WARNUNG_GRENZE.personenTage) return null;
       const vB = befundeMitStufe(V, a, b), nB = befundeMitStufe(N, a, b);
       if (nB.istOffen && !vB.istOffen) zaehle("istdaten", "nichtBewertbar");
       else if (nB.istOffen) z.nichtBewertbar += 1;
@@ -559,8 +564,10 @@ export function verbessernNeueBefunde(vorher, nachher, paare, opt) {
       for (const { b: x, s } of nB.liste) { const id = identitaet(x); if (!alt.has(id) || alt.get(id) < STUFE_ZAHL[s]) zaehle(id, s); }
       /* Sonstige Konflikte (ohne Rechtsstufe), neu: Achtung/Warnung, nicht reine Darstellung. */
       const konflikt = (x) => (x.schwere === "danger" || x.schwere === "warn") && !NIE_KONFLIKT.includes(x.art) && x.art !== "istdaten";
-      const altRoh = new Set(pruefen(V, a, b).filter(konflikt).map(identitaet));
-      for (const x of pruefen(N, a, b).filter(konflikt)) { const id = identitaet(x); if (!altRoh.has(id) && !gezaehlt.has(id)) zaehle(id, "sonstige"); }
+      /* Mit Schwere: steigt nur die Schwere (z. B. Unterbesetzung warn → danger), ist das neu (Delta-Review #623 D1). */
+      const altRoh = new Map();
+      for (const x of pruefen(V, a, b).filter(konflikt)) { const id = identitaet(x); altRoh.set(id, Math.max(altRoh.get(id) || 0, SCHWERE_RANG[x.schwere])); }
+      for (const x of pruefen(N, a, b).filter(konflikt)) { const id = identitaet(x); if ((!altRoh.has(id) || altRoh.get(id) < SCHWERE_RANG[x.schwere]) && !gezaehlt.has(id)) zaehle(id, "sonstige"); }
       /* (2) Ersatzruhe beider Personen, ± 111 Tage je Monatsansicht. */
       const pv = new Map(vorher.personen.map((p) => [String(p.id), p])), pn = new Map(nachher.personen.map((p) => [String(p.id), p]));
       for (const x of paare) for (const pid of [x.wiederPersonId, x.freiPersonId]) {
