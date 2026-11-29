@@ -232,6 +232,18 @@ export function bestandLesenStreng(store, raum, opt = {}) {
   return lesen(store, raum, true, opt);
 }
 
+/**
+ * Nur der Kern, streng gelesen (Messung 2026-11-29, Abschnitt 7.11): dieselbe Folge wie bestandLesenStreng —
+ * Journal (überlagert), Kern, Klammer Stand/Journal/Stand, Altbestand —, aber ohne die Monatsscherben. Für Prüfungen,
+ * die nur Felder des Kerns brauchen (Betrieb, Personen, Rollen: die Sitzungsprüfung jeder schreibenden Anfrage).
+ * Der Bestand trägt die Felder des Kerns; Monatsfelder (MONATSFELDER) sind leer oder fehlen. Ein Raum in der
+ * Altform (unzerlegt) kommt ganz, wie bei bestandLesenStreng. Kein Lesecache, keine Abdrücke.
+ * @returns {Promise<object|null>} wie bestandLesenStreng; null nur, wenn es den Raum nicht gibt
+ */
+export function bestandKernLesenStreng(store, raum) {
+  return lesen(store, raum, true, { nurKern: true });
+}
+
 function unlesbar(raum, was, e) {
   ereignis("unlesbar");   // Fehlerzählung für /gesund (WP-05), ohne Raumnamen
   const f = /** @type {Error & {code?: string}} */ (new Error(
@@ -324,7 +336,7 @@ async function schritteAusfuehren(store, schritte) {
 
 /** Kern, Altbestand und Scherben so lesen, wie sie gerade auf der Platte liegen.
     mitEtag (WP-48.6): je Scherbe zusätzlich der ETag der Ablage (derselbe Inhalt wie get). */
-async function rohLesen(store, raum, versuch, kritisch, mitEtag = false) {
+async function rohLesen(store, raum, versuch, kritisch, mitEtag = false, nurKern = false) {
   const kern = await kritisch("Kern",
     () => store.getWithMetadata(kernSchluessel(raum), { type: "json" }));
   const alt = kern ? null : await kritisch("Altbestand",
@@ -333,7 +345,7 @@ async function rohLesen(store, raum, versuch, kritisch, mitEtag = false) {
   const scherben = new Map();
   /** @type {Map<any, string>} gelesene Scherbe → ETag */
   const etags = new Map();
-  if (kern) {
+  if (kern && !nurKern) {
     const { blobs } = await versuch("Verzeichnis der Scherben",
       () => store.list({ prefix: `scherbe:${raum}:` }), { blobs: [] });
     for (const b of blobs) {
@@ -366,8 +378,11 @@ function ueberlagern(roh, raum, journal) {
 
 async function lesen(store, raum, streng, opt = {}) {
   /* WP-48.6: Abdrücke merken nur im strengen Lesen, auf Wunsch und mit eingeschalteter Kette. */
-  const segmente = !!(streng && opt.segmente && ketteAn() && store && typeof store.getWithMetadata === "function");
-  const merken = !(ketteAn() && opt.merken === false);
+  /* Nur der Kern (bestandKernLesenStreng): keine Scherben, kein Lesecache, keine Abdrücke; vom Journal nur der Kern. */
+  const nurKern = opt.nurKern === true;
+  const segmente = !nurKern && !!(streng && opt.segmente && ketteAn() && store && typeof store.getWithMetadata === "function");
+  const merken = !nurKern && !(ketteAn() && opt.merken === false);
+  const ohneScherben = (r) => (nurKern ? { ...r, scherben: new Map() } : r);
   /* Im strengen Lesen wird jeder Fehler zum Abbruch, im milden zur Lücke —
      aber nur bei einer einzelnen Scherbe oder ihrem Verzeichnis. */
   const versuch = async (was, arbeit, ersatz) => {
@@ -390,8 +405,8 @@ async function lesen(store, raum, streng, opt = {}) {
   /* Ein einziger Durchgang, wenn kein Schreiber dazwischenkommen kann. */
   const einmal = async () => {
     const j = await journal();
-    const roh = await rohLesen(store, raum, versuch, kritisch, segmente);
-    return zusammenbauen(j ? ueberlagern(roh, raum, j) : roh, raum, streng, segmente);
+    const roh = await rohLesen(store, raum, versuch, kritisch, segmente, nurKern);
+    return zusammenbauen(ohneScherben(j ? ueberlagern(roh, raum, j) : roh), raum, streng, segmente);
   };
   if (sperreGehalten(raum)) return streng && merken ? mitLesecache(store, raum, einmal) : einmal();
 
@@ -413,12 +428,12 @@ async function lesen(store, raum, streng, opt = {}) {
     try {
       const k1 = await kernStand();
       const j1 = await journal();
-      const roh = await rohLesen(store, raum, versuch, kritisch);
+      const roh = await rohLesen(store, raum, versuch, kritisch, false, nurKern);
       const j2 = await journal();
       const k2 = await kernStand();
       fehler = null;
       if ((j1 && j1.id) !== (j2 && j2.id)) continue;            // ein Schreibvorgang begann oder endete
-      if (j1) return zusammenbauen(ueberlagern(roh, raum, j1), raum, streng);
+      if (j1) return zusammenbauen(ohneScherben(ueberlagern(roh, raum, j1)), raum, streng);
       const kRoh = roh.kern ? roh.kern.metadata?.stand ?? null : null;
       if (k1 !== k2 || kRoh !== k2) continue;                    // ein ganzer lief durch
       return zusammenbauen(roh, raum, streng);

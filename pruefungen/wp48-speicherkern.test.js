@@ -769,3 +769,91 @@ describe("Segmentschreiber: Pflichtangaben und Form (Review-Auflagen)", { timeou
       .rejects.toMatchObject({ code: "TEILE_UNGUELTIG" });
   });
 });
+
+/* ------------------------------------------------------------------------
+   Messung 2026-11-29 (WP48-TEILSPEICHERUNG.md 7.11): Die Sitzungsprüfung der
+   Schreibwege las den ganzen Bestand ein erstes Mal, nur für Betrieb, Person
+   und Rolle — unter der Raumsperre liest der Weg ihn ohnehin streng. Jetzt
+   liest sie für PUT /bestand, POST /stempeln (und mit Schalter Teilweg und
+   Löschlauf) nur den Kern. Gleichwertig: dieselben Kernfelder, dieselbe
+   Klammer (Journal), Altform ganz; die Schreibwege bleiben streng.
+   ------------------------------------------------------------------------ */
+describe("Nur den Kern lesen (Sitzungsprüfung der Schreibwege)", { timeout: 120000 }, () => {
+  const kernVon = (erg) => SCH.zerlegen(erg.bestand).kern;
+  it("bestandKernLesenStreng: derselbe Kern, Stand, Epoche, Zeit und Autor wie bestandLesenStreng — ohne eine Scherbe zu lesen", async () => {
+    const { raum, g } = await angelegt("kern-gleich", betrieb({ monate: 5 }));
+    const { s, z } = zaehlAblage(laden());
+    const k = await B.bestandKernLesenStreng(s, raum);
+    expect(z.scherbeGelesen).toBe(0);
+    expect(kernVon(k)).toEqual(kernVon(g));
+    expect(JSON.stringify(k.bestand.mandanten[0].personen)).toBe(JSON.stringify(g.bestand.mandanten[0].personen));
+    for (const f of ["stand", "epoche", "zeit", "durch"]) expect(k[f]).toBe(g[f]);
+    for (const f of SCH.MONATSFELDER) expect(Object.keys(k.bestand.mandanten[0][f] || {})).toEqual([]);
+    expect(await B.bestandKernLesenStreng(laden(), neuerRaum("kern-leer"))).toBeNull();
+  });
+  it("ein liegendes Journal gilt auch für den Kern (geänderte Person), unter und außerhalb der Raumsperre", async () => {
+    const { raum, g } = await angelegt("kern-journal");
+    const neu = kopie(g.bestand);
+    neu.mandanten[0].personen[1].rolle = "planer";
+    neu.mandanten[0].abweichungen["p0|2025-02-10"] = "F";
+    /* Abbruch nach dem Journal, vor dem Kern: Die geänderte Person steht nur im Journal. */
+    await expect(B.bestandSchreiben(absturzAblage(laden(), 2), raum, neu, { erwarteterStand: g.stand, durch: "Pruefung" })).rejects.toThrow(/Absturz/);
+    expect((await laden().get(SCH.kernSchluessel(raum), { type: "json" })).mandanten[0].personen[1].rolle).toBe("mitarbeiter");
+    const voll = await B.bestandLesenStreng(laden(), raum);
+    expect(voll.bestand.mandanten[0].personen[1].rolle).toBe("planer");
+    const k = await B.bestandKernLesenStreng(laden(), raum);
+    expect(kernVon(k)).toEqual(kernVon(voll));
+    expect(k.stand).toBe(voll.stand);
+    const unter = await RS.unterRaumsperre(raum, () => B.bestandKernLesenStreng(laden(), raum));
+    expect(kernVon(unter)).toEqual(kernVon(voll));
+  });
+  it("eine unlesbare Scherbe hält den Kern nicht auf; ein unlesbarer Kern bricht ab; die Altform kommt ganz", async () => {
+    const { raum, g } = await angelegt("kern-kaputt");
+    await laden().set(SCH.scherbenSchluessel(raum, "m1", "2025-02"), "kein json");
+    await expect(B.bestandLesenStreng(laden(), raum)).rejects.toMatchObject({ code: B.BESTAND_UNLESBAR });
+    expect(kernVon(await B.bestandKernLesenStreng(laden(), raum))).toEqual(kernVon(g));
+    const r2 = neuerRaum("kern-kaputt-kern");
+    await B.bestandSchreiben(laden(), r2, betrieb(), { durch: "Pruefung" });
+    await laden().set(SCH.kernSchluessel(r2), "kein json");
+    await expect(B.bestandKernLesenStreng(laden(), r2)).rejects.toMatchObject({ code: B.BESTAND_UNLESBAR });
+    const r3 = neuerRaum("kern-alt");
+    await laden().setJSON(B.altBestandSchluessel(r3), betrieb());
+    const alt = await B.bestandKernLesenStreng(laden(), r3);
+    expect(alt).toEqual(await B.bestandLesenStreng(laden(), r3));
+    expect(alt.unzerlegt).toBe(true);
+  });
+  it("PUT /api/bestand über den echten Handler: Rolle aus der Personalliste (Kern), unlesbare Scherbe weiter 503 ohne Schreiben", async () => {
+    const raum = neuerRaum("kern-put");
+    const b = betrieb(); b.mandanten[0].personen.push({ id: "l1", vorname: "L", nachname: "L", rolle: "leitung", bereich: "ALLE",
+      qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
+    await B.bestandSchreiben(laden(), raum, b, { durch: "Pruefung" });
+    /* Die Sitzung trägt „mitarbeiter", die Personalliste sagt „leitung": wirksam ist die Leitung (wirksameRolle). */
+    const token = (await sitzungAnlegen({ bestand: raum, name: "L", rolle: "mitarbeiter", person: "l1", betrieb: 0, mandantId: "m1" },
+      3600 * 1000)).token;
+    const WIRT = "127.0.0.1:3000";
+    let n = 0;
+    const anfrage = async (pfad, methode, rumpf) => {
+      n += 1;
+      const a = await daten(new Request(`http://${WIRT}${pfad}`, { method: methode, headers: { host: WIRT, origin: `http://${WIRT}`,
+        "x-forwarded-for": `10.49.2.${n}`, "content-type": "application/json", authorization: `Bearer ${token}` },
+      ...(methode === "GET" ? {} : { body: JSON.stringify(rumpf || {}) }) }), {});
+      return { status: a.status, ...(await a.json().catch(() => ({}))) };
+    };
+    const g = await anfrage("/api/bestand", "GET");
+    expect(g.status).toBe(200);
+    expect(g.rolle).toBe("leitung");
+    const neu = kopie(g.bestand);
+    neu.mandanten[0].abweichungen["p1|2025-02-10"] = "F";
+    const p = await anfrage("/api/bestand", "PUT", { bestand: neu, etag: g.etag, durch: "Pruefung" });
+    expect(p.status, JSON.stringify(p)).toBe(200);
+    const nach = await B.bestandLesenStreng(laden(), raum);
+    expect(nach.bestand.mandanten[0].abweichungen["p1|2025-02-10"]).toBe("F");
+    /* Unlesbare Scherbe: Die Sitzung besteht (nur Kern), der Schreibweg liest unter der Sperre streng → 503, nichts geschrieben. */
+    await laden().set(SCH.scherbenSchluessel(raum, "m1", "2025-03"), "kein json");
+    const kernVorher = await laden().getWithMetadata(SCH.kernSchluessel(raum), { type: "json" });
+    const neu2 = kopie(neu); neu2.mandanten[0].abweichungen["p2|2025-02-11"] = "F";
+    const p2 = await anfrage("/api/bestand", "PUT", { bestand: neu2, etag: nach.stand, durch: "Pruefung" });
+    expect(p2.status, JSON.stringify(p2)).toBe(503);
+    expect(await laden().getWithMetadata(SCH.kernSchluessel(raum), { type: "json" })).toEqual(kernVorher);
+  });
+});

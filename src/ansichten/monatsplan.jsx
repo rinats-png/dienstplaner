@@ -18,6 +18,7 @@ import { Tagesfazit } from "./tagesfazit.jsx";
 import { Anheftungen } from "./anheftungen.jsx";
 import { PlanerVerteilung } from "./planer-steuerung.jsx";
 import { PlanerVorschlag } from "./planer-vorschlag.jsx";
+import { PLANER_AN } from "../../server/lib/engine/planer.mjs";
 import { Standortwahl, Standortleiste, Zelle } from "../ui/leisten.jsx";
 import { aktive, abwesenheitAm, besetzung, teamAuslastung, ALLE_STANDORTE, einheitenAmStandort, sollAnzeige, besetztText, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
@@ -71,7 +72,9 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
       <Freigabeleiste sitz={sitz} ym={ym} akt={akt} />
       <Anheftungen m={m} ym={ym} sitz={sitz} akt={akt} />
       <PlanerVerteilung m={m} ym={ym} sitz={sitz} />
-      <PlanerVorschlag m={m} ym={ym} sitz={sitz} akt={akt} />
+      {/* V4.0-Schnitt (2026-11-29): ohne Freigabe des Planers (PLANER_AN) keine Planvorschlag-Fläche. Anheftungen und Verteilung
+          bleiben: Anheftungen wirken auf die Ersatzsuche (einsatz.mjs), die Verteilung zeigt nur eine aktive Vorgabe (WP-I5). */}
+      {PLANER_AN && <PlanerVorschlag m={m} ym={ym} sitz={sitz} akt={akt} />}
 
       {standortId === ALLE_STANDORTE && (
         <Standortleiste m={m} wert={standortId} setWert={setStandortId} />)}

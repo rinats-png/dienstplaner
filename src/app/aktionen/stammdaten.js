@@ -7,6 +7,7 @@ import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
 import { darf } from "../../lib/berechtigung.js";
 import { exportWarnung } from "../../istdaten.js";
+import { LOHNEXPORT_AN } from "../../../server/lib/monatsabschluss.mjs";
 
 export function aktionenStammdaten(k) {
   const { mUpd, melde, setAusgabe, setImp, sitz } = k;
@@ -167,6 +168,8 @@ export function aktionenStammdaten(k) {
 
       /* --- DATEV --- */
       exportDATEV: (ym) => {
+        /* V4.0-Schnitt (2026-11-29): die Datei für die Lohnbuchhaltung ist nicht freigegeben (LOHNEXPORT_AN); der Knopf fehlt. */
+        if (/** @type {boolean} */ (LOHNEXPORT_AN) !== true) { melde("Die CSV-Datei für die Lohnbuchhaltung ist in dieser Version nicht freigegeben."); return; }
         /* Ist-Zeiten zur Prüfung (WP-17, W1): Die Datei rechnet dort vorläufig
            mit der Planzeit — vor dem Download ausdrücklich sagen. */
         const warnung = lohnWarnung(sitz.mandant, ym, exportWarnung(sitz.mandant, ym));

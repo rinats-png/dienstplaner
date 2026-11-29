@@ -426,11 +426,199 @@ export async function abschlussMessen(n, anzahlMonate) {
   return aus;
 }
 
+/* --------------------------- Teil-PUT, Voll-PUT, GET mit zweitem Mandanten (2026-11-29) */
+
+/**
+ * V4.0-Betriebsumfang (Abschnitt 7.11): Speichervorgänge von Mandant A über den echten Handler, während Mandant B
+ * (eigener Raum, 25 × 12) im selben Prozess ständig liest und über den Teilweg speichert — so wie zwei Betriebe auf
+ * einem gemeinsamen Anfrageprozess. Je Vorgang von A: Dauer, Status, Rumpf-/Antwortgröße, längste Blockade der
+ * Ereignisschleife (monitorEventLoopDelay) und die Antwortzeiten von B in dieser Zeit (max, Median, Anzahl).
+ * Vorgänge: GET, Teil-PUT einer Planzelle (Leitung; CENTRIC_TEILSPEICHERUNG nur in diesem Messprozess an), Voll-PUT
+ * derselben Art (über 6 MB: 413 wie in Produktion), Monatsabschluss des Vormonats (voller Weg, Schalter aus).
+ * Zeitanteile je Phase: nur, wenn der Produktcode vorübergehend mit globalThis.__wp48Marke?.(name) versehen ist
+ * (lokal, nie eingecheckt); dann je Vorgang die Abstände zwischen den Marken. Ohne Marken: nur die Gesamtzeiten.
+ */
+export async function teilputMessen(n, anzahlMonate, o = {}) {
+  const { monitorEventLoopDelay } = await import("node:perf_hooks");
+  const { AsyncLocalStorage } = await import("node:async_hooks");
+  const wurzel = await mkdtemp(path.join(tmpdir(), "wp48-teilput-"));
+  const schalterAlt = process.env.CENTRIC_TEILSPEICHERUNG;
+  process.env.CENTRIC_DATEN = wurzel;
+  process.env.CENTRIC_ABLAGE = "dateien";
+  process.env.CENTRIC_PFEFFER = process.env.CENTRIC_PFEFFER || "pfeffer-nur-zum-pruefen-messung-0123456789";
+  process.env.CENTRIC_TEILSPEICHERUNG = "true";
+  const marken = new AsyncLocalStorage();
+  globalThis.__wp48Marke = (name) => { const st = marken.getStore(); if (st) st.push([name, performance.now()]); };
+  const logAlt = console.log; const warnAlt = console.warn;
+  console.log = () => {}; console.warn = () => {};
+  const aus = { personen: n, monate: anzahlMonate };
+  const wiederholungen = o.wiederholungen || 3;
+  try {
+    const { bestandSchreiben } = await import("../server/lib/bestand.mjs");
+    const { personenAngleichen } = await import("../server/lib/gestalt.mjs");
+    const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const daten = (await import("../server/funktionen/daten.mjs")).default;
+    const store = getStore({ name: "centric", consistency: "strong" });
+    let ip = 0;
+    const anfrage = async (pfad, methode, token, rumpf) => {
+      const text = rumpf === undefined ? undefined : JSON.stringify(rumpf);
+      /* Eigene Absenderadresse je Anfrage: gemessen wird die Arbeit, nicht die Bremse. */
+      ip = (ip + 1) % 60000;
+      const t0 = performance.now();
+      const a = await daten(new Request(`http://127.0.0.1:3000/api/${pfad}`, { method: methode,
+        headers: { host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000", "content-type": "application/json",
+          "x-forwarded-for": `10.${(ip >> 8) & 255}.${ip & 255}.7`, authorization: `Bearer ${token}`,
+          ...(text ? { "content-length": String(Buffer.byteLength(text)) } : {}) },
+        ...(text ? { body: text } : {}) }), {});
+      const roh = await a.text();
+      const ms = performance.now() - t0;
+      let d = {};
+      try { d = JSON.parse(roh); } catch { /* leer */ }
+      return { status: a.status, daten: d, ms, rumpfBytes: text ? Buffer.byteLength(text) : 0, antwortBytes: Buffer.byteLength(roh) };
+    };
+    const anlegen = async (raum, bestand) => {
+      await bestandSchreiben(store, raum, bestand, { durch: "Mess" });
+      return (await sitzungAnlegen({ bestand: raum, name: "L", rolle: "leitung", person: "p1", betrieb: 0,
+        mandantId: bestand.mandanten[0].id, einheit: null }, 3600 * 1000)).token;
+    };
+    /* Mindestbesetzung im Messbestand 0: Eine Einzeländerung geht ohne Bestätigungsfrage (409 Fachbefunde) durch; die
+       Fachprüfung der geänderten Zelle läuft trotzdem. */
+    const ohneMindest = (b) => { for (const d of b.mandanten[0].dienstarten) { d.mindest = { mo_do: 0, fr: 0, sa: 0, so: 0 }; d.mindestQual = {}; } return b; };
+    const rA = `mess-teil-${n}-${anzahlMonate}`, rB = "mess-teil-mandant-b";
+    const bA = personenAngleichen(ohneMindest(bestandErzeugen(n, monateBis(LAUFEND, anzahlMonate))));
+    const tokenA = await anlegen(rA, bA);
+    const bB = personenAngleichen(ohneMindest(bestandErzeugen(25, monateBis(LAUFEND, 12))));
+    const tokenB = await anlegen(rB, bB);
+    /* Eine Zelle, die zwischen „frei" (kein Eintrag) und „F" wechseln kann, ohne eine sperrende Regel zu berühren:
+       der zweite freie Tag des Rhythmus (vorher N N frei, danach frei), ohne Abweichung in den Nachbartagen. */
+    const freieZelle = (b, i) => {
+      const ab = b.mandanten[0].abweichungen;
+      for (const d of tageDes(LAUFEND)) {
+        const t = tagIndex(d);
+        if (((t + (i % 8)) % ZYKLUS.length + ZYKLUS.length) % ZYKLUS.length !== 7) continue;
+        const nachbarn = [-2, -1, 0, 1].map((x) => new Date((t + x) * 86400000).toISOString().slice(0, 10));
+        if (nachbarn.every((x) => !(`p${i + 1}|${x}` in ab))) return `p${i + 1}|${d}`;
+      }
+      throw new Error(`keine freie Zelle für p${i + 1}`);
+    };
+    const umschalten = (w) => (w === "F" ? null : "F");
+    aus.bestandMB = mb(Buffer.byteLength(JSON.stringify(bA)));
+
+    /* Mandant B: abwechselnd GET und Teil-PUT einer eigenen Zelle (Wert hin und her), nacheinander, solange A läuft. */
+    const gB = await anfrage("bestand", "GET", tokenB);
+    const epocheB = gB.daten.teile && gB.daten.teile.epoche;
+    const kB = freieZelle(bB, 2);
+    let wertB = (gB.daten.bestand.mandanten[0].abweichungen || {})[kB] ?? null;
+    const schrittB = async (i) => {
+      if (i % 2 === 0) return anfrage("bestand", "GET", tokenB);
+      const neu = umschalten(wertB);
+      const r = await anfrage("bestand/teile", "POST", tokenB, { format: 1, epoche: epocheB,
+        zellen: [{ feld: "abweichungen", k: kB, alt: wertB, neu }] });
+      if (r.status === 200) wertB = neu;
+      return r;
+    };
+    const lastB = (laeuft) => (async () => {
+      const zeiten = []; let fehler = 0;
+      for (let i = 0; laeuft(); i++) {
+        const r = await schrittB(i); zeiten.push(r.ms);
+        if (r.status !== 200) { fehler++; if (o.zeigeFehler) process.stderr.write(`B ${i % 2 ? "Teil-PUT" : "GET"}: ${r.status} ${JSON.stringify(r.daten).slice(0, 200)}\n`); }
+      }
+      return { zeiten, fehler };
+    })();
+    const stat = (z) => { const s = [...z].sort((a, b) => a - b); return s.length
+      ? { max: Math.round(s[s.length - 1]), median: Math.round(s[Math.floor(s.length / 2)]), anzahl: s.length } : { max: 0, median: 0, anzahl: 0 }; };
+    /* B allein (ohne A) als Vergleich. */
+    { const z = []; for (let i = 0; i < 20; i++) z.push((await schrittB(i)).ms); const s = stat(z); aus.bAlleinMaxMs = s.max; aus.bAlleinMedianMs = s.median; }
+
+    const vorgang = async (name, arbeit, vorbereiten = async () => null) => {
+      const laeufe = [];
+      for (let w = 0; w < (name === "abschluss" ? 1 : wiederholungen); w++) {
+        const vorab = await vorbereiten();
+        let laeuft = true;
+        const b = lastB(() => laeuft);
+        const schleife = monitorEventLoopDelay({ resolution: 1 });
+        schleife.enable();
+        const liste = [];
+        const t0 = performance.now();
+        const r = await marken.run(liste, () => arbeit(vorab));
+        const t1 = performance.now();
+        if (r.status !== 200 && o.zeigeFehler) process.stderr.write(`A ${name}: ${r.status} ${JSON.stringify(r.daten).slice(0, 300)}\n`);
+        laeuft = false;
+        schleife.disable();
+        const bErg = await b;
+        const phasen = {};
+        let vor = t0;
+        for (const [m, t] of liste) { phasen[m] = (phasen[m] || 0) + (t - vor); vor = t; }
+        if (liste.length) phasen.rest = t1 - vor;
+        laeufe.push({ ms: t1 - t0, status: r.status, rumpfBytes: r.rumpfBytes, antwortBytes: r.antwortBytes,
+          schleifeMaxMs: schleife.max / 1e6, b: stat(bErg.zeiten), bFehler: bErg.fehler, phasen });
+      }
+      laeufe.sort((x, y) => x.ms - y.ms);
+      const mitte = laeufe[Math.floor(laeufe.length / 2)];
+      aus[`${name}Ms`] = Math.round(mitte.ms);
+      aus[`${name}MaxMs`] = Math.round(laeufe[laeufe.length - 1].ms);
+      aus[`${name}Status`] = mitte.status;
+      aus[`${name}RumpfKB`] = kb(mitte.rumpfBytes);
+      aus[`${name}AntwortKB`] = kb(mitte.antwortBytes);
+      aus[`${name}SchleifeMaxMs`] = Math.round(Math.max(...laeufe.map((l) => l.schleifeMaxMs)));
+      aus[`${name}BMaxMs`] = Math.max(...laeufe.map((l) => l.b.max));
+      aus[`${name}BMedianMs`] = mitte.b.median;
+      aus[`${name}BAnzahl`] = mitte.b.anzahl;
+      aus[`${name}BFehler`] = laeufe.reduce((a, l) => a + l.bFehler, 0);
+      if (Object.keys(mitte.phasen).length)
+        aus[`${name}Phasen`] = Object.fromEntries(Object.entries(mitte.phasen).map(([k, v]) => [k, Math.round(v)]));
+    };
+
+    /* GET (Leitung) — liefert Epoche und Stand für die Schreibvorgänge. */
+    let g = null;
+    await vorgang("get", async () => (g = await anfrage("bestand", "GET", tokenA)));
+    const epocheA = g.daten.teile && g.daten.teile.epoche;
+    aus.epoche = !!epocheA;
+    /* Teil-PUT: eine Einteilung im laufenden Monat, je Wiederholung hin und her. */
+    const kA = freieZelle(bA, 1);
+    let wertA = (g.daten.bestand.mandanten[0].abweichungen || {})[kA] ?? null;
+    await vorgang("teilPut", async () => {
+      const neu = umschalten(wertA);
+      const r = await anfrage("bestand/teile", "POST", tokenA, { format: 1, epoche: epocheA,
+        zellen: [{ feld: "abweichungen", k: kA, alt: wertA, neu }] });
+      if (r.status === 200) wertA = neu;
+      return r;
+    });
+    /* Voll-PUT: der eben gelesene Bestand (wie speicher.js) mit einer anderen Einteilung, frischer Stand je Lauf. */
+    const kV = freieZelle(bA, 3);
+    await vorgang("vollPut", (frisch) => {
+      const best = frisch.daten.bestand;
+      const ab = best.mandanten[0].abweichungen || (best.mandanten[0].abweichungen = {});
+      if (ab[kV] === "F") delete ab[kV]; else ab[kV] = "F";
+      return anfrage("bestand", "PUT", tokenA, { bestand: best, etag: frisch.daten.etag, durch: "Mess" });
+    }, () => anfrage("bestand", "GET", tokenA));   // das GET davor zählt nicht
+    if (!o.ohneAbschluss) {
+      await vorgang("abschluss", () => anfrage("monatsabschluss", "POST", tokenA,
+        { aktion: "abschliessen", monat: monatPlus(LAUFEND, -1), trotzPrueffaellen: true }));
+    }
+  } finally {
+    if (schalterAlt === undefined) delete process.env.CENTRIC_TEILSPEICHERUNG; else process.env.CENTRIC_TEILSPEICHERUNG = schalterAlt;
+    delete globalThis.__wp48Marke;
+    console.log = logAlt; console.warn = warnAlt;
+    await rm(wurzel, { recursive: true, force: true }).catch(() => {});
+  }
+  return aus;
+}
+
 async function main() {
   const arg = process.argv.slice(2);
   const wert = (n) => { const i = arg.indexOf(n); return i >= 0 ? Number(arg[i + 1]) : null; };
   const personen = wert("--personen") ? [wert("--personen")] : [60, 150, 400];
   const monate = wert("--monate") ? [wert("--monate")] : [12, 24, 36];
+  if (arg.includes("--teilput")) {
+    for (const p of personen) for (const mo of monate) {
+      const z = await teilputMessen(p, mo, { ohneAbschluss: arg.includes("--ohne-abschluss"), zeigeFehler: arg.includes("--fehler"), wiederholungen: wert("--wiederholungen") || 3 });
+      console.log(JSON.stringify(z));
+      process.stderr.write(`gemessen Teil-PUT ${p} × ${mo}\n`);
+    }
+    return;
+  }
   if (arg.includes("--abschluss")) {
     const zeilen = [];
     for (const p of personen) for (const mo of monate) {
