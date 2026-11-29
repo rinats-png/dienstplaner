@@ -102,7 +102,7 @@
     },
     {
       "id": "WP-14c",
-      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus REVIEW bleibt unverändert; keine Marktfreigabe"
+      "grund": null
     },
     {
       "id": "WP-19.1",
@@ -138,7 +138,7 @@
     },
     {
       "id": "ABN-A2",
-      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus BLOCKED bleibt unverändert; keine Marktfreigabe"
+      "grund": null
     },
     {
       "id": "RST-5",
@@ -148,15 +148,15 @@
   "akzeptierteBefunde": [
     {
       "id": "WP-14c",
-      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus REVIEW bleibt unverändert; keine Marktfreigabe"
+      "grund": null
     },
     {
       "id": "WP-07b",
-      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus REVIEW bleibt unverändert; keine Marktfreigabe"
+      "grund": null
     },
     {
       "id": "ABN-A2",
-      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus BLOCKED bleibt unverändert; keine Marktfreigabe"
+      "grund": null
     },
     {
       "id": "RB-P217",
@@ -164,7 +164,7 @@
     },
     {
       "id": "ABN-S2",
-      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus BLOCKED bleibt unverändert; keine Marktfreigabe"
+      "grund": null
     },
     {
       "id": "RST-3",
@@ -180,15 +180,15 @@
     },
     {
       "id": "ABN-S2-b",
-      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus BLOCKED bleibt unverändert; keine Marktfreigabe"
+      "grund": null
     },
     {
       "id": "ABN-S2-de",
-      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus READY bleibt unverändert; keine Marktfreigabe"
+      "grund": null
     },
     {
       "id": "K4-P1",
-      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus BLOCKED bleibt unverändert; keine Marktfreigabe"
+      "grund": null
     }
   ],
   "akzeptierteCommits": [],

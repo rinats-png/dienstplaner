@@ -5,7 +5,7 @@
    leer. Jede Regel wird an einer Mutation des Textes rot (Rückfall in den alten Wortlaut oder Streichung der neuen Regel).
    Keine Gate-Regel wird hier bewertet; G1 bis G10 stehen in release-pruefung.test.js.
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -102,7 +102,13 @@ function befunde(text) {
     if (!/G1 bis G10 gelten unverändert/.test(s11) || !/keine Release-Klasse „test“ im Werkzeug und keine Übersteuerung/.test(s11)) b.push("Testrelease: Gates unverändert / keine Release-Klasse fehlt");
     if (!/Paketstatus <Status> bleibt unverändert; keine Marktfreigabe/.test(s11) || !/der Paketstatus wird dafür nicht geändert/.test(s11)) b.push("Testrelease: Grund-Wortlaut mit wahrem Paketstatus fehlt");
     if (!/\x60akzeptiertePakete\x60 und \x60akzeptierteBefunde\x60/.test(s11)) b.push("Testrelease: G8/G9 nur über die vorhandenen Betreiber-Einträge fehlt");
-    if (!/nicht versteckt/.test(s11) || !/darf den Kandidaten blockieren/.test(s11)) b.push("Testrelease: Sicherheitsbefunde nicht verstecken / blockieren dürfen fehlt");
+    if (!/nicht versteckt/.test(s11)) b.push("Testrelease: Sicherheitsbefunde nicht verstecken fehlt");
+    // Review B2: nicht schwächer als §9 ("Sicherheitsbefund im Kandidaten bekannt: neuer Schnitt"); Befund blockiert, außer der Betreiber nimmt ihn einzeln an
+    if (!/blockiert den Kandidaten, außer der Betreiber nimmt ihn einzeln mit Risiko und Gegenmaßnahme an/.test(s11) || /darf den Kandidaten blockieren/.test(s11)) b.push("Testrelease: Befund blockiert, außer Einzelannahme mit Risiko und Gegenmaßnahme (nicht nur 'darf blockieren') fehlt");
+    if (!/Gefahr für Daten \(auch Datenschutz\), Zugänge oder Serverbetrieb/.test(s11)) b.push("Testrelease: Datenschutz als Gefahr für Daten nicht ausdrücklich genannt");
+    if (!/per Betreiber-Annahme GO; die Befunde bleiben offen/.test(s11) || /werden dafür über die Betreiber-Einträge erfüllt/.test(s11)) b.push("Testrelease: G8/G9 per Betreiber-Annahme GO, Befunde bleiben offen fehlt");
+    if (!/Einzelannahme der sieben Sicherheits- und Datenbefunde/.test(s11) || !/\| ID \| Risiko \(Kurzfassung aus dem SSOT-Befund\) \| Gegenmaßnahme \(laut SSOT\) \| Betreiber entscheidet \|/.test(s11)) b.push("Testrelease: Tabelle Einzelannahme der sieben Sicherheits- und Datenbefunde fehlt");
+    for (const id of ["ABN-S2", "ABN-S2-b", "ABN-S2-de", "ABN-A2", "K4-P1", "WP-07b", "WP-14c"]) if (!new RegExp("^\\| " + id + " \\|", "m").test(s11)) b.push("Testrelease: Einzelannahme-Zeile fehlt: " + id);
     if (!/Mindestabstand 72 h aus §2 gilt nicht für gebündelte Testreleases/.test(s11) || !/Sicherung höchstens 26 h/.test(s11) || !/N1 bis N4/.test(s11)) b.push("Testrelease: Abstand-Ausnahme mit bleibenden Fristen fehlt");
     if (!/eine Annahme in der Freigabedatei macht kein Paket fertig/.test(s11)) b.push("Testrelease: Status bleibt wahr fehlt");
   }
@@ -173,6 +179,12 @@ describe("RELEASE-PROZESS.md: Berichtigung RST-1 (Kadenz, Teil-Umfang, Rollen, R
     ["T6 Fristen mit aufgehoben", (t) => t.replace("Sicherung höchstens 26 h, Restore-Probe und Widerrufbuch-Probe höchstens 35 Tage (G6)", "keine weiteren Fristen"), "bleibenden Fristen"],
     ["T7 Annahme macht Paket fertig", (t) => t.replace("eine Annahme in der Freigabedatei macht kein Paket fertig", "eine Annahme gilt als Abschluss"), "Status bleibt wahr"],
     ["T8 Testrelease-Zeile ohne Gates", (t) => t.replace("alle Gates G1 bis G10 GO wie bei Produktion", "ohne Gates"), "Kadenz-Zeile Testrelease"],
+    ["T10 Sicherheitsbefund darf nur blockieren statt blockiert", (t) => t.replace("blockiert den Kandidaten, außer der Betreiber nimmt ihn einzeln mit Risiko und Gegenmaßnahme an", "darf den Kandidaten blockieren"), "nicht nur 'darf blockieren'"],
+    ["T10b Ausnahme der Einzelannahme gestrichen", (t) => t.replace("blockiert den Kandidaten, außer der Betreiber nimmt ihn einzeln mit Risiko und Gegenmaßnahme an", "blockiert den Kandidaten"), "nicht nur 'darf blockieren'"],
+    ["T11 G8/G9 als erfüllt statt Annahme", (t) => t.replace("sind dafür per Betreiber-Annahme GO; die Befunde bleiben offen", "werden dafür über die Betreiber-Einträge erfüllt"), "Befunde bleiben offen"],
+    ["T12 Datenschutz nicht genannt", (t) => t.replace("Gefahr für Daten (auch Datenschutz), Zugänge", "Gefahr für Daten, Zugänge"), "Datenschutz"],
+    ["T13 Einzelannahme-Tabelle gestrichen", (t) => t.replace("**Einzelannahme der sieben Sicherheits- und Datenbefunde", "**Weitere Hinweise"), "Tabelle Einzelannahme"],
+    ["T14 Zeile K4-P1 gestrichen", (t) => t.replace(/^\| K4-P1 \|.*\n/m, ""), "Einzelannahme-Zeile fehlt: K4-P1"],
     ["T9 Mindestabstand für Produktion aufgehoben", (t) => t.replace("Mindestabstand 72 h zwischen zwei Releases bleibt", "Mindestabstand 72 h zwischen zwei Releases entfällt"), "pauschal aufgehoben"],
   ];
   for (const [name, mut, erwartet] of mutationen) {
@@ -184,4 +196,84 @@ describe("RELEASE-PROZESS.md: Berichtigung RST-1 (Kadenz, Teil-Umfang, Rollen, R
       expect(b.join(" | ").toLowerCase()).toContain(erwartet.toLowerCase());
     });
   }
+});
+
+/* --------------------------------------------------------------------------
+   Entwurf der Freigabedatei v4-r1 (Review B1/C3): Liegeort, ID-Mengen, Statusangabe im Grund, Einzelannahme der sieben Sicherheitsbefunde
+   -------------------------------------------------------------------------- */
+const ENTWURF_PFAD = "docs/acc45/vorlagen/v4-r1.freigabe.ENTWURF.json";
+const ENTWURF_ORIGINAL = JSON.parse(readFileSync(join(WURZEL, ENTWURF_PFAD), "utf8"));
+const SIEBEN = ["ABN-S2", "ABN-S2-b", "ABN-S2-de", "ABN-A2", "K4-P1", "WP-07b", "WP-14c"];
+const STANDARD_GRUND = /^Synthetischer Live-Testbetrieb \(Betreiberentscheidung 2026-11-29\); Paketstatus (\S+) bleibt unverändert; keine Marktfreigabe$/;
+
+/** Verletzte Regeln des Entwurfs (leer = in Ordnung). ssotStatus: id -> Status; g9Ids: IDs der G9-Vorschau aus der SSOT. */
+function entwurfBefunde(e, pfad, ssotStatus, g9Ids) {
+  const b = [];
+  if (/(^|\/)releases\//.test(pfad)) b.push("Entwurf liegt unter releases/ (dort wertet das Werkzeug jede Fassung aus, E15)");
+  const befunde = Array.isArray(e.akzeptierteBefunde) ? e.akzeptierteBefunde : [];
+  const pakete = Array.isArray(e.akzeptiertePakete) ? e.akzeptiertePakete : [];
+  const idsB = befunde.map((x) => x.id).sort();
+  if (JSON.stringify(idsB) !== JSON.stringify([...g9Ids].sort())) b.push("ID-Menge akzeptierteBefunde weicht von der G9-Vorschau der SSOT ab: " + idsB.join(",") + " <> " + [...g9Ids].sort().join(","));
+  for (const [liste, eintraege] of [["akzeptiertePakete", pakete], ["akzeptierteBefunde", befunde]]) {
+    for (const x of eintraege) {
+      if (SIEBEN.includes(x.id)) {
+        if (x.grund !== null) b.push(liste + " " + x.id + ": grund muss null sein (Einzelannahme, kein Standardgrund)");
+        continue;
+      }
+      const m = typeof x.grund === "string" ? STANDARD_GRUND.exec(x.grund) : null;
+      if (!m) { b.push(liste + " " + x.id + ": grund weicht vom Standardwortlaut ab"); continue; }
+      if (m[1] !== ssotStatus[x.id]) b.push(liste + " " + x.id + ": Status " + m[1] + " im grund, SSOT " + ssotStatus[x.id]);
+    }
+  }
+  for (const id of SIEBEN) if (!befunde.some((x) => x.id === id)) b.push("akzeptierteBefunde: " + id + " fehlt");
+  return b;
+}
+
+describe("Entwurf v4-r1.freigabe.ENTWURF.json: Einzelannahme und Bindung an die SSOT", () => {
+  let ssotStatus; let g9Ids; let schemaFehler;
+  beforeAll(async () => {
+    const m = await import("../werkzeug/release-pruefung.mjs");
+    const ssot = JSON.parse(readFileSync(join(WURZEL, "docs/acc45/work-packages.json"), "utf8"));
+    ssotStatus = Object.fromEntries(ssot.pakete.map((p) => [p.id, p.status]));
+    g9Ids = m.g9Befunde(ssot, null, m.KONFIG_STANDARD).gruende.map((g) => g.split(" (")[0]);
+    schemaFehler = m.freigabeSchema;
+  });
+
+  it("der echte Entwurf verletzt keine Regel", () => {
+    expect(entwurfBefunde(ENTWURF_ORIGINAL, ENTWURF_PFAD, ssotStatus, g9Ids)).toEqual([]);
+  });
+
+  it("Schema (G10) lehnt die null-Gründe fail-closed ab, bis der Betreiber begründet", () => {
+    const fe = schemaFehler(ENTWURF_ORIGINAL).filter((x) => /akzeptiert/.test(x));
+    expect(fe.join(" | ")).toContain("akzeptierteBefunde");
+    const gefuellt = structuredClone(ENTWURF_ORIGINAL);
+    for (const l of ["akzeptiertePakete", "akzeptierteBefunde"]) for (const x of gefuellt[l]) if (x.grund === null) x.grund = "Betreiber: Risiko bewertet, Gegenmaßnahme benannt";
+    expect(schemaFehler(gefuellt).filter((x) => /akzeptiert/.test(x))).toEqual([]);
+  });
+
+  const mutationen = [
+    ["Standardgrund bei ABN-S2 wieder vorbefüllt", (e) => { e.akzeptierteBefunde.find((x) => x.id === "ABN-S2").grund = "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus BLOCKED bleibt unverändert; keine Marktfreigabe"; }, "grund muss null sein"],
+    ["Standardgrund bei K4-P1 wieder vorbefüllt", (e) => { e.akzeptierteBefunde.find((x) => x.id === "K4-P1").grund = "irgendein Grund"; }, "grund muss null sein"],
+    ["Standardgrund bei WP-14c in akzeptiertePakete vorbefüllt", (e) => { e.akzeptiertePakete.find((x) => x.id === "WP-14c").grund = "irgendein Grund"; }, "akzeptiertePakete WP-14c"],
+    ["Befund aus der Liste entfernt (ID-Menge)", (e) => { e.akzeptierteBefunde = e.akzeptierteBefunde.filter((x) => x.id !== "RST-3"); }, "ID-Menge"],
+    ["unbekannter Befund hinzugefügt (ID-Menge)", (e) => { e.akzeptierteBefunde.push({ id: "WP-99x", grund: "x" }); }, "ID-Menge"],
+    ["falscher Status im Grund", (e) => { const x = e.akzeptierteBefunde.find((y) => y.id === "RST-3"); x.grund = x.grund.replace(/Paketstatus \S+ bleibt/, "Paketstatus DONE bleibt"); }, "Status DONE"],
+    ["Standardgrund eines übrigen Eintrags verändert", (e) => { e.akzeptiertePakete.find((x) => x.id === "WP-16").grund = "egal"; }, "Standardwortlaut"],
+    ["Befund einer der sieben fehlt", (e) => { e.akzeptierteBefunde = e.akzeptierteBefunde.filter((x) => x.id !== "WP-07b"); }, "WP-07b fehlt"],
+  ];
+  for (const [name, mut, erwartet] of mutationen) {
+    it(`Mutation „${name}“ wird erkannt`, () => {
+      const e = structuredClone(ENTWURF_ORIGINAL);
+      mut(e);
+      expect(JSON.stringify(e)).not.toBe(JSON.stringify(ENTWURF_ORIGINAL));
+      const b = entwurfBefunde(e, ENTWURF_PFAD, ssotStatus, g9Ids);
+      expect(b.length).toBeGreaterThan(0);
+      expect(b.join(" | ")).toContain(erwartet);
+    });
+  }
+
+  it("Mutation „Entwurf unter releases/“ wird erkannt", () => {
+    const b = entwurfBefunde(ENTWURF_ORIGINAL, "docs/acc45/releases/v4-r1.freigabe.ENTWURF.json", ssotStatus, g9Ids);
+    expect(b.join(" | ")).toContain("releases/");
+  });
 });
