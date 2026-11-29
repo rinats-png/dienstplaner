@@ -16,7 +16,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { RUHEZEIT_UNGUELTIG_CODE } from "../server/lib/regelwerk.mjs";
+import { RUHEZEIT_UNGUELTIG_CODE, RUFMERKER_UNGUELTIG_CODE } from "../server/lib/regelwerk.mjs";
 
 const WIRT = "127.0.0.1:3000", RAUM = "ruhezeitschreiben", ADMIN = "rz-verwaltung-0123456789";
 let wurzel, laden, daten, kontoSchreiben, ablageSchluessel, B, nr = 0;
@@ -33,9 +33,15 @@ const anfrage = async (pfad, { methode = "POST", rumpf, token } = {}) => {
 const person = (id, rolle) => ({ id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: "ALLE", status: "aktiv",
   eintritt: "2020-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
 const betrieb = (id, personen) => ({ id, name: id, status: "aktiv", tarif: "pro",
-  einheiten: [{ id: "e1" }], standorte: [], dienstarten: [{ id: "F", name: "F" }], personen,
+  einheiten: [{ id: "e1" }], standorte: [],
+  /* RB: Altdaten — Rufbereitschafts-Merker ohne Form „ruf“ (P5, Abschnitt unten). */
+  dienstarten: [{ id: "F", name: "F" }, { id: "RB", name: "Alt-Ruf", start: "17:00", ende: "07:00", ruhezeitNeutral: true, rufbereitschaft: true },
+    /* Zeitumstellung (Abschnitt unten): Spät 15–23 bzw. 16–24 Uhr, danach Früh ab 10 Uhr. */
+    { id: "S2", name: "Spät", start: "15:00", ende: "23:00", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }, { id: "S3", name: "Spät bis Mitternacht", start: "16:00", ende: "00:00", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } },
+    { id: "F10", name: "Früh 10", start: "10:00", ende: "18:00", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }], personen,
   einstellungen: { ruhezeit: 10, maxFolge: 6 },          // Altbestand: unter 11 h gespeichert
-  abweichungen: {}, anfragen: [], notrufe: [], nachrichten: [], dienstbuch: [], abwesenheiten: [] });
+  /* Vergangenheit: März 2026 (Nacht zum 29.03., 23 h) — nach Uhr 11 h, tatsächlich 10 h; gespeichert vor der Korrektur. */
+  abweichungen: { "rm|2026-03-28": "S2", "rm|2026-03-29": "F10" }, anfragen: [], notrufe: [], nachrichten: [], dienstbuch: [], abwesenheiten: [] });
 const bestand = () => ({ version: 9, stand: 1, session: null, mandanten: [betrieb("m-r", [person("rl", "leitung"), person("rm", "mitarbeiter")])] });
 const eigener = (b) => b.mandanten.find((x) => x.id === "m-r");
 const kopie = (x) => JSON.parse(JSON.stringify(x));
@@ -106,5 +112,70 @@ describe("Ruhezeit-Einstellung am Schreibweg (PUT /api/bestand)", () => {
     const w = await schreiben((m) => { delete m.einstellungen.ruhezeit; });
     expect(w.status, w.roh).toBe(200);
     expect("ruhezeit" in (await gespeichert()).einstellungen).toBe(false);
+  });
+});
+
+/* P5 (Betreiberentscheidung 2026-11-29): Rufbereitschafts-Merker ohne Form „ruf“. Der Altbestand trägt eine Dienstart
+   „RB“ mit beiden Merkern, aber ohne Form (Altdaten/API) — sie blockiert nichts und wird nicht umgeschrieben. */
+describe("Rufbereitschafts-Merker am Schreibweg (PUT /api/bestand)", () => {
+  const rb = (m) => m.dienstarten.find((d) => d.id === "RB");
+  it("S6a unveränderte Altdaten-Dienstart mit Merker ohne Form blockiert nichts, auch eine Umbenennung nicht", async () => {
+    const w = await schreiben((m) => { m.personen.find((p) => p.id === "rm").nachname = "Ruf1"; rb(m).name = "Alt-Ruf umbenannt"; });
+    expect(w.status, w.roh).toBe(200);
+    expect(rb(await gespeichert())).toMatchObject({ name: "Alt-Ruf umbenannt", ruhezeitNeutral: true, rufbereitschaft: true });
+    expect(rb(await gespeichert()).form).toBeUndefined();
+  });
+  it.each([
+    ["neue Dienstart mit Merker", (m) => { m.dienstarten.push({ id: "X", name: "Neu", start: "08:00", ende: "16:00", form: "regel", rufbereitschaft: true, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }); }, 5],
+    ["Merker an einer Regeldienstart gesetzt", (m) => { m.dienstarten.find((d) => d.id === "F").ruhezeitNeutral = true; }, 0],
+    ["neue Regeldienstart mit beiden Merkern (wie die Oberfläche sie nie erzeugt)", (m) => { m.dienstarten.push({ id: "Y", name: "Y", start: "08:00", ende: "16:00", form: "regel", ruhezeitNeutral: true, rufbereitschaft: true, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }); }, 5],
+  ])("S6b %s → 422 mit Kennung, Feld und Grund, nichts gespeichert", async (_n, aendern, index) => {
+    const w = await schreiben((m) => { aendern(m); m.name = "nicht-gespeichert"; });
+    expect(w.status, w.roh).toBe(422);
+    expect(w.code, w.roh).toBe(RUFMERKER_UNGUELTIG_CODE);
+    expect(w.feld).toBe(`mandanten[0].dienstarten[${index}]`);
+    expect(w.text).toMatch(/nicht von Ruhezeit und Tageshöchstarbeitszeit aus.*Es wurde nichts geändert\.$/);
+    const m = await gespeichert();
+    expect(m.name).toBe("m-r");
+    expect(m.dienstarten.map((d) => d.id)).toEqual(["F", "RB", "S2", "S3", "F10"]);
+    expect(m.dienstarten.find((d) => d.id === "F").ruhezeitNeutral).toBeUndefined();
+  });
+  it("S6c stimmig: Altdaten-Dienstart auf Form ruf gestellt oder Merker entfernt → 200", async () => {
+    let w = await schreiben((m) => { rb(m).form = "ruf"; });
+    expect(w.status, w.roh).toBe(200);
+    expect(rb(await gespeichert()).form).toBe("ruf");
+    w = await schreiben((m) => { Object.assign(rb(m), { form: "regel", ruhezeitNeutral: false, rufbereitschaft: false }); });
+    expect(w.status, w.roh).toBe(200);
+    expect(rb(await gespeichert())).toMatchObject({ form: "regel", ruhezeitNeutral: false, rufbereitschaft: false });
+  });
+});
+
+/* Zeitumstellung (Betreiberentscheidung 2026-11-29, B): Die Sperre beim Speichern rechnet die Ruhezeit mit der
+   Umstellung wie die Planprüfung. Zukunft: März 2027 sperrt (nach Uhr 11 h, tatsächlich 10 h), Oktober 2027 nicht
+   (Dienst bis Mitternacht, nach Uhr 10 h, tatsächlich 11 h). Vergangenheit: der gespeicherte Märzplan 2026 wird nicht
+   rückwirkend gesperrt — andere Änderungen speichern, die Einteilung bleibt stehen. */
+describe("Zeitumstellung am Schreibweg (PUT /api/bestand)", () => {
+  it("Z1 Vergangenheit: gespeicherte Märzfolge 2026 blockiert nichts und bleibt unverändert", async () => {
+    const w = await schreiben((m) => { m.personen.find((p) => p.id === "rm").vorname = "Zeit1"; });
+    expect(w.status, w.roh).toBe(200);
+    const m = await gespeichert();
+    expect(m.abweichungen["rm|2026-03-28"]).toBe("S2");
+    expect(m.abweichungen["rm|2026-03-29"]).toBe("F10");
+  });
+  it("Z2 Zukunft März 2027: Spät Sa 15–23 Uhr, Früh So 10 Uhr — gesperrt, nichts gespeichert", async () => {
+    const w = await schreiben((m) => { m.abweichungen["rm|2027-03-27"] = "S2"; m.abweichungen["rm|2027-03-28"] = "F10"; });
+    expect(w.status, w.roh).toBe(403);
+    expect(w.text).toMatch(/Ruhezeit unter 11 Stunden/);
+    expect((await gespeichert()).abweichungen["rm|2027-03-28"]).toBeUndefined();
+  });
+  it("Z3 Zukunft Oktober 2027: Spät Sa 16–24 Uhr (über Mitternacht), Früh So 10 Uhr — zulässig (tatsächlich 11 h)", async () => {
+    const w = await schreiben((m) => { m.abweichungen["rm|2027-10-30"] = "S3"; m.abweichungen["rm|2027-10-31"] = "F10"; });
+    expect(w.status, w.roh).toBe(200);
+    expect((await gespeichert()).abweichungen["rm|2027-10-31"]).toBe("F10");
+  });
+  it("Z4 Gegenprobe gewöhnliches Wochenende (23./24.10.2027): nach Uhr = tatsächlich 10 h — gesperrt", async () => {
+    const w = await schreiben((m) => { m.abweichungen["rm|2027-10-23"] = "S3"; m.abweichungen["rm|2027-10-24"] = "F10"; });
+    expect(w.status, w.roh).toBe(403);
+    expect(w.text).toMatch(/Ruhezeit unter 11 Stunden/);
   });
 });

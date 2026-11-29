@@ -237,23 +237,26 @@ describe("eine Ruhezeit-Rechnung: ruhezeit.ist", () => {
     const ist = r.fakten.filter((f) => f.feld === "ruhezeit.ist" && f.person === "k2");
     expect(ist.map((f) => f.wert)).toEqual([480]);
   });
-  /* Golden: das BISHERIGE Verhalten ist festgehalten (keine Änderung am Produkt, WP-I20 Review): Near-Miss, Spielraum und
-     RB-5 ohne Zeitumstellung (ist + Spielraum = Grenze), der Ruhezeitbefund der Planprüfung mit Zeitumstellung. */
+  /* Golden. Bis 2026-11-29 rechneten Near-Miss, Spielraum und RB-5 OHNE Zeitumstellung (ruheVorMin 480 an beiden
+     Umstellungstagen), nur der Ruhezeitbefund der Planprüfung mit. Seit der Betreiberentscheidung 2026-11-29 (B,
+     Zeitumstellung) rechnen alle Pfade mit Zeitumstellung (Vorgabe zeitumstellung = true): ist + Spielraum = Grenze
+     bleibt, die Zahlen sind jetzt die tatsächlichen (Oktober 540, März 420). `{ zeitumstellung: false }` nur ausdrücklich. */
   const FAELLE = [["gewöhnlicher Tag", "2026-11-04", "2026-11-03", 480, 480], ["Ende der Sommerzeit", "2026-10-25", "2026-10-24", 480, 540],
     ["Beginn der Sommerzeit", "2026-03-29", "2026-03-28", 480, 420]];
   for (const [titel, tag, vortag, ohneZu, mitZu] of FAELLE) {
-    it(`${titel} (${tag}): Near-Miss, Spielraum, ruheIst und Befundfakt wie bisher`, () => {
+    it(`${titel} (${tag}): Near-Miss, Spielraum, ruheIst und Befundfakt mit Zeitumstellung`, () => {
       const m = betrieb();
       m.abweichungen = { [`x1|${tag}`]: "F", [`k2|${vortag}`]: "S" };
       const k2 = m.personen.find((q) => q.id === "k2");
       const da = m.dienstarten.find((q) => q.id === "F");
       const heute = "2026-03-20";
       const kand = mitTagesdatum(heute, () => ersatzKandidaten({ ...m, abwesenheiten: [{ id: "g", personId: "x1", art: "abwesend", von: tag, bis: tag }] }, tag, "F"));
-      expect(kand.nahe).toEqual([{ personId: "k2", hinderung: "ruhezeitGesetz", spielraumMin: 180, ruheVorMin: ohneZu, punkte: expect.any(Number) }]);
+      expect(kand.nahe).toEqual([{ personId: "k2", hinderung: "ruhezeitGesetz", spielraumMin: 660 - mitZu, ruheVorMin: mitZu, punkte: expect.any(Number) }]);
       expect(kand.nahe[0].ruheVorMin + kand.nahe[0].spielraumMin).toBe(660);
-      expect(mitTagesdatum(heute, () => ruheIst(m, k2, tag, da))).toBe(ohneZu);
+      expect(mitTagesdatum(heute, () => ruheIst(m, k2, tag, da))).toBe(mitZu);
       expect(mitTagesdatum(heute, () => ruheIst(m, k2, tag, da, { zeitumstellung: true }))).toBe(mitZu);
-      expect(mitTagesdatum(heute, () => ruheZuNachbarn(m, k2, tag, da).vor)).toBe(ohneZu);
+      expect(mitTagesdatum(heute, () => ruheIst(m, k2, tag, da, { zeitumstellung: false }))).toBe(ohneZu);
+      expect(mitTagesdatum(heute, () => ruheZuNachbarn(m, k2, tag, da).vor)).toBe(mitZu);
       /* Befundfakt der Planprüfung (Spät, dann Früh bei derselben Person): mit Zeitumstellung, wie bisher. */
       const m2 = { ...m, abweichungen: { ...m.abweichungen, [`k2|${tag}`]: "F" } };
       const r = mitTagesdatum(heute, () => rechnen(m2, { zeitraum: { von: vortag, bis: tag }, heute, ausfaelle: [] }));

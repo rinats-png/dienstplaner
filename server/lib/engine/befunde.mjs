@@ -94,8 +94,8 @@ export function pruefen(m, von, bis) {
       for (let d = vor; d <= addDays(bis, 2); d = addDays(d, 1)) {
         const t = personTag(m, p, d);
         if (t.dienstId) { const da = m.dienstarten.find((x) => x.id === t.dienstId);
-          /* Rufbereitschaft (form „ruf", rufbereitschaft, ruhezeitNeutral) ist ausgenommen — dieselbe Funktion wie die
-             Einsatzprüfung (ruhezeitAusgenommen, regelwerk.mjs); bis 2026-11-29 hier nur ruhezeitNeutral. */
+          /* Rufbereitschaft (nur form „ruf"; ein Merker allein nicht, P5 2026-11-29) ist ausgenommen — dieselbe Funktion
+             wie die Einsatzprüfung (ruhezeitAusgenommen, regelwerk.mjs); bis 2026-11-29 hier zuerst nur ruhezeitNeutral. */
           if (da && !ruhezeitAusgenommen(da)) reihe.push({ d, da }); }
       }
       for (let i = 1; i < reihe.length; i++) {

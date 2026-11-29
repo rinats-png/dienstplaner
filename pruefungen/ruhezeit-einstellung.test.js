@@ -29,7 +29,10 @@ import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { neuesVorgabenBudget } from "../server/lib/vorgabenwirkung.mjs";
 import { regelHinweise } from "../server/lib/zeitregeln.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
-import { ruhezeitEinstellungFehler, bestandRuhezeitFehler, ruhezeitAusgenommen, RUHEZEIT_UNGUELTIG_CODE } from "../server/lib/regelwerk.mjs";
+import { ruhezeitEinstellungFehler, bestandRuhezeitFehler, ruhezeitAusgenommen, RUHEZEIT_UNGUELTIG_CODE,
+  rufmerkerOhneForm, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, uhrsprung } from "../server/lib/regelwerk.mjs";
+import { ruheIst } from "../server/lib/engine/ersatzfakten.mjs";
+import { betriebsratAuswertung } from "../server/lib/br-auswertung.mjs";
 import { rufbereitschaft } from "../server/lib/fachpruefung.mjs";
 import { BEFUND_KATALOG } from "../server/lib/bestaetigungen.mjs";
 import { readFileSync } from "node:fs";
@@ -280,10 +283,16 @@ describe("R6: Schwere des Planbefunds = Rechtsstufe und Sperre der Einsatzprüfu
 });
 
 describe("R7: Rufbereitschaft — eine Funktion für alle Ruhezeitprüfungen", () => {
-  it("ruhezeitAusgenommen: form ruf, rufbereitschaft, ruhezeitNeutral; nicht Bereitschaftsdienst oder Regeldienst", () => {
+  /* P5 (Betreiberentscheidung 2026-11-29): „Ein bloßer Merker ‚Rufbereitschaft‘ reicht nicht aus, um tatsächlich
+     geleistete Arbeit aus einer Ruhezeitprüfung auszunehmen.“ Bis dahin erwartete dieser Test true auch für
+     { rufbereitschaft: true } und { ruhezeitNeutral: true } ohne Form (#635). */
+  it("ruhezeitAusgenommen: nur form ruf; Merker allein, Bereitschaftsdienst und Regeldienst nicht", () => {
     expect(rufbereitschaft).toBe(ruhezeitAusgenommen);
-    for (const da of [{ form: "ruf" }, { rufbereitschaft: true }, { ruhezeitNeutral: true }]) expect(ruhezeitAusgenommen(da), JSON.stringify(da)).toBe(true);
-    for (const da of [null, undefined, {}, { form: "bereitschaft" }, { form: "regel" }, { rufbereitschaft: "ja" }, { ruhezeitNeutral: 1 }])
+    for (const da of [{ form: "ruf" }, { form: "ruf", rufbereitschaft: true, ruhezeitNeutral: true }, { form: "ruf", rufbereitschaft: false }])
+      expect(ruhezeitAusgenommen(da), JSON.stringify(da)).toBe(true);
+    for (const da of [null, undefined, {}, { form: "bereitschaft" }, { form: "regel" }, { rufbereitschaft: "ja" }, { ruhezeitNeutral: 1 },
+      { rufbereitschaft: true }, { ruhezeitNeutral: true }, { form: "regel", rufbereitschaft: true, ruhezeitNeutral: true },
+      { form: "bereitschaft", ruhezeitNeutral: true }, { form: "geteilt", rufbereitschaft: true }, { form: "RUF" }])
       expect(ruhezeitAusgenommen(da), JSON.stringify(da)).toBe(false);
   });
   const mitMerker = (merker, wo) => {
@@ -299,12 +308,15 @@ describe("R7: Rufbereitschaft — eine Funktion für alle Ruhezeitprüfungen", (
         .filter((b) => b.regel === "ruhezeitGesetz" || b.regel === "ruhezeitBetrieb").length,
     }));
   };
-  it.each([[{ form: "ruf" }], [{ rufbereitschaft: true }], [{ ruhezeitNeutral: true }]])("Merker %j am Vortags- oder am Folgedienst: Plan- und Einsatzprüfung gleich, kein Befund", (merker) => {
+  it.each([[{ form: "ruf" }], [{ form: "ruf", rufbereitschaft: true, ruhezeitNeutral: true }]])("Form ruf %j am Vortags- oder am Folgedienst: Plan- und Einsatzprüfung gleich, kein Befund", (merker) => {
     for (const wo of ["vortag", "dienst"]) expect(mitMerker(merker, wo), wo).toEqual({ befund: 0, einsatz: 0 });
   });
-  it.each([[{}], [{ form: "bereitschaft" }]])("ohne Merker %j: beide melden 10,5 h", (merker) => {
-    expect(mitMerker(merker, "vortag")).toEqual({ befund: 1, einsatz: 1 });
-  });
+  /* P5: Regeldienst (und jede andere Form) mit Merker per API oder Altdaten wird geprüft — bis 2026-11-29 kein Befund. */
+  it.each([[{}], [{ form: "bereitschaft" }], [{ rufbereitschaft: true }], [{ ruhezeitNeutral: true }],
+    [{ form: "regel", rufbereitschaft: true, ruhezeitNeutral: true }], [{ form: "bereitschaft", ruhezeitNeutral: true }]])(
+    "ohne Form ruf %j (am Vortags- oder am Folgedienst): beide melden 10,5 h", (merker) => {
+      for (const wo of ["vortag", "dienst"]) expect(mitMerker(merker, wo), wo).toEqual({ befund: 1, einsatz: 1 });
+    });
   it("keine zweite Fassung der Merker-Rechnung in Planprüfung, Einsatzprüfung und geteiltem Dienst", () => {
     for (const d of ["../server/lib/engine/befunde.mjs", "../server/lib/modul-geteilterdienst.mjs", "../server/lib/fachpruefung.mjs"]) {
       const q = readFileSync(new URL(d, import.meta.url), "utf8");
@@ -352,5 +364,221 @@ describe("R8: Oberfläche — Kennzeichnung, Eingabe 11 bis 24, Speicherleiste",
     expect(html).toContain(`Begründung: ${grund}`);
     expect(html).not.toContain(RUHEZEIT_UNGUELTIG_CODE);
     expect(SPEICHERLAGE.ruhezeit).toBeUndefined();   // V4-3b-Schnitt eingefroren; eigene Leiste ist ein offener Punkt
+  });
+});
+
+/* ==========================================================================
+   P5 (Betreiberentscheidung 2026-11-29) — Rufbereitschaft nur über die Form
+   R9  Gleichlauf: ein REGELDIENST mit Merker (rufbereitschaft / ruhezeitNeutral, per API oder Altdaten) wird in
+       Planprüfung, Einsatzprüfung (Sperre), Planer-Prüfstand, Ersatzsuche, Tagesgrenze und BR-Zählung geprüft;
+       form „ruf" bleibt ausgenommen. Bis 2026-11-29 schaltete der Merker allein all das ab.
+   R10 Schreibweg: bestandRufmerkerFehler — nur NEUE oder in Form/Merker GEÄNDERTE Dienstarten; unverändert nie.
+       (HTTP-Weg: pruefungen/ruhezeit-einstellung-schreibweg.test.js, S6.)
+   R11 Zeitumstellung: Einsatzsperre und Ersatzsuche rechnen die Ruhezeit wie die Planprüfung mit uhrversatz
+       (März 2027: nach Uhr 11 h, tatsächlich 10 h → Sperre; Oktober 2027: nach Uhr 10 h, tatsächlich 11 h → keine).
+   ========================================================================== */
+/** Langer Dienst L (07:00–19:30, 12,5 h ohne Pause): über zehn Stunden; zum Frühdienst F (06:00) bleiben 10,5 h Ruhe. */
+const langerDienst = (m, merker) => {
+  const f = m.dienstarten.find((x) => x.id === "F");
+  m.dienstarten.push({ ...structuredClone(f), id: "L", kurz: "L", name: "Lang", start: "07:00", ende: "19:30", pause: 0, ...merker });
+  return m.dienstarten.find((x) => x.id === "L");
+};
+/** Eine fünfte Person (Kleingruppenschutz k = 5), damit die BR-Auswertung Zahlen zeigt. */
+const fuenfPersonen = (m) => { m.personen.push({ ...structuredClone(m.personen[0]), id: "tp-2004", nachname: "Testname4" }); return m; };
+
+describe("R9: P5 — Regeldienst mit Merker wird überall geprüft, Form ruf bleibt ausgenommen", () => {
+  /** Vortag V105 trägt `merker`; Folgedienst F (Ruhe 10,5 h); dazu ein langer Dienst L mit demselben Merker. */
+  const lauf = (merker) => {
+    const bestand = betrieb(11);
+    Object.assign(bestand.dienstarten.find((x) => x.id === "V105"), merker);
+    const L = langerDienst(bestand, merker);
+    bestand.abweichungen[`${P0}|${addDays(D, -1)}`] = "V105";
+    const stand = structuredClone(bestand);
+    stand.abweichungen[`${P0}|${D}`] = "F";
+    const p = bestand.personen[0], F = bestand.dienstarten.find((x) => x.id === "F");
+    return mitTagesdatum(HEUTE, () => ({
+      befund: pruefen(stand, D, D).filter((b) => b.art === "ruhezeit" && b.personId === P0).length,
+      sperre: hindernisBefunde(bestand, p, D, F, { vorgabenBudget: neuesVorgabenBudget() }).filter((b) => b.regel === "ruhezeitGesetz").length,
+      planerSperrt: nachpruefen(bestand, stand, [{ personId: P0, datum: D, dienstId: "F" }], neuesVorgabenBudget()).durch === false,
+      ersatzDirekt: ersatzKandidaten(bestand, D, "F").direkt.some((k) => k.personId === P0),
+      tagesgrenze: hindernisBefunde(bestand, bestand.personen[1], addDays(D, 3), L, { vorgabenBudget: neuesVorgabenBudget() })
+        .filter((b) => b.regel === "tagesgrenze").length,
+    }));
+  };
+  const GEPRUEFT = { befund: 1, sperre: 1, planerSperrt: true, ersatzDirekt: false, tagesgrenze: 1 };
+  it("ohne Merker (Bezug): alles geprüft", () => { expect(lauf({})).toEqual(GEPRUEFT); });
+  it.each([[{ rufbereitschaft: true }], [{ ruhezeitNeutral: true }], [{ rufbereitschaft: true, ruhezeitNeutral: true }],
+    [{ form: "regel", rufbereitschaft: true, ruhezeitNeutral: true }], [{ form: "bereitschaft", rufbereitschaft: true }]])(
+    "Merker ohne Form ruf %j: Ruhezeit, Sperre, Planer, Ersatzsuche und Tagesgrenze wie ohne Merker (bis 2026-11-29: alles aus)", (merker) => {
+      expect(lauf(merker)).toEqual(GEPRUEFT);
+    });
+  it("form ruf: ausgenommen (kein Ruhezeitbefund, keine Sperre, keine Tagesgrenze)", () => {
+    expect(lauf({ form: "ruf", rufbereitschaft: true, ruhezeitNeutral: true })).toEqual({ befund: 0, sperre: 0, planerSperrt: false, ersatzDirekt: true, tagesgrenze: 0 });
+  });
+  it("BR-Zählung: Regeldienst mit Merker zählt lange Dienste und kurze Ruhezeit, form ruf nicht", () => {
+    const zaehlen = (merker) => {
+      const m = fuenfPersonen(betrieb(11));
+      langerDienst(m, merker);
+      for (const p of m.personen) { m.abweichungen[`${p.id}|${addDays(D, -1)}`] = "L"; m.abweichungen[`${p.id}|${D}`] = "F"; }
+      const z = betriebsratAuswertung(m, HEUTE).zeilen.find((x) => x.monat === YM && x.einheitId === null);
+      return { gesperrt: z.gesperrt, lang: z.langeDienste, ruhe: z.ruhezeitUnter11 };
+    };
+    expect(zaehlen({})).toEqual({ gesperrt: false, lang: 5, ruhe: 5 });
+    for (const merker of [{ rufbereitschaft: true }, { ruhezeitNeutral: true }, { form: "regel", rufbereitschaft: true, ruhezeitNeutral: true }])
+      expect(zaehlen(merker), JSON.stringify(merker)).toEqual({ gesperrt: false, lang: 5, ruhe: 5 });
+    expect(zaehlen({ form: "ruf" })).toEqual({ gesperrt: false, lang: 0, ruhe: 0 });
+  });
+});
+
+describe("R10: Schreibweg — Rufbereitschafts-Merker nur mit Form ruf (neu oder geändert)", () => {
+  const B = (...das) => ({ mandanten: [{ id: "m0", dienstarten: das.map((x, i) => ({ id: `d${i}`, name: `Dienst ${i}`, ...x })) }] });
+  it("rufmerkerOhneForm: Merker ohne Form ruf ja; Form ruf, ohne Merker oder Merker false nein", () => {
+    for (const da of [{ rufbereitschaft: true }, { ruhezeitNeutral: true }, { form: "regel", ruhezeitNeutral: true }, { form: "bereitschaft", rufbereitschaft: true }])
+      expect(rufmerkerOhneForm(da), JSON.stringify(da)).toBe(true);
+    for (const da of [null, {}, { form: "ruf", rufbereitschaft: true, ruhezeitNeutral: true }, { form: "regel", rufbereitschaft: false, ruhezeitNeutral: false }, { rufbereitschaft: "ja" }])
+      expect(rufmerkerOhneForm(da), JSON.stringify(da)).toBe(false);
+  });
+  it("neu (Anlegen, alt null, neue Dienstart) und geändert werden abgewiesen; Text nennt Grund und Abhilfe, Feld zeigt die Dienstart", () => {
+    const f = bestandRufmerkerFehler(null, B({ form: "regel" }, { form: "regel", rufbereitschaft: true }));
+    expect(f).toMatchObject({ feld: "mandanten[0].dienstarten[1]" });
+    expect(f.grund).toContain("„Dienst 1“");
+    expect(f.grund).toMatch(/nicht von Ruhezeit und Tageshöchstarbeitszeit aus/);
+    expect(f.grund).toMatch(/„Rufbereitschaft“ oder entfernen Sie den Merker/);
+    expect(bestandRufmerkerFehler(B({ form: "regel" }), B({ form: "regel", ruhezeitNeutral: true }))).toMatchObject({ feld: "mandanten[0].dienstarten[0]" });
+    expect(bestandRufmerkerFehler(B({ form: "ruf", rufbereitschaft: true, ruhezeitNeutral: true }), B({ form: "regel", rufbereitschaft: true, ruhezeitNeutral: true })))
+      .toMatchObject({ feld: "mandanten[0].dienstarten[0]" });
+  });
+  it("unverändert (Altdaten mit Merker ohne Form) blockiert nie — auch nicht bei Namensänderung; stimmig ist immer erlaubt", () => {
+    const alt = B({ ruhezeitNeutral: true, rufbereitschaft: true });
+    expect(bestandRufmerkerFehler(alt, alt)).toBe(null);
+    expect(bestandRufmerkerFehler(alt, B({ ruhezeitNeutral: true, rufbereitschaft: true, name: "umbenannt" }))).toBe(null);
+    expect(bestandRufmerkerFehler(alt, B({ form: "ruf", ruhezeitNeutral: true, rufbereitschaft: true }))).toBe(null);
+    expect(bestandRufmerkerFehler(alt, B({ form: "regel", ruhezeitNeutral: false, rufbereitschaft: false }))).toBe(null);
+    expect(bestandRufmerkerFehler(null, B({ form: "ruf", ruhezeitNeutral: true, rufbereitschaft: true }, {}))).toBe(null);
+  });
+  it("Kennung stabil; der Server prüft im PUT- und im Anlegeweg", () => {
+    expect(RUFMERKER_UNGUELTIG_CODE).toBe("DIENSTART_RUFMERKER_OHNE_FORM");
+    const q = readFileSync(new URL("../server/funktionen/daten.mjs", import.meta.url), "utf8");
+    expect(q.match(/bestandRufmerkerFehler\(/g)).toHaveLength(2);
+    expect(q).toContain("bestandRufmerkerFehler(jetzt ? jetzt.bestand : null, zuSchreiben)");
+    expect(q).toContain("bestandRufmerkerFehler(null, neuerBestand)");
+  });
+  it("Vorlagen sind stimmig: Leerbetrieb ohne Befund; Demo-, Pilot- und Anlage-Quellen setzen ruhezeitNeutral nur mit Form ruf", () => {
+    const leer = baueLeerenBetrieb({ name: "Testbetrieb", branche: "pflege", email: "test@example.org", land: "HE", raum: "r-test" });
+    expect(bestandRufmerkerFehler(null, leer)).toBe(null);
+    for (const d of ["../src/lib/fachlogik.js", "../werkzeug/pilot-seeds.mjs", "../src/lib/mandant-anlage.js", "../server/lib/leerbetrieb.mjs"]) {
+      const q = readFileSync(new URL(d, import.meta.url), "utf8");
+      for (const m of q.matchAll(/ruhezeitNeutral: true[^}]*\}/g)) expect(m[0], d).toContain('form: "ruf"');
+    }
+  });
+  it("Maske: ein gespeicherter Merker ohne Form ruf wird sichtbar als unwirksam gekennzeichnet", () => {
+    const q = readFileSync(new URL("../src/ansichten/dienstarten.jsx", import.meta.url), "utf8");
+    expect(q).toContain("rufmerkerOhneForm(f)");
+    expect(q).toContain("Der Merker nimmt sie nicht von Ruhezeit und Tageshöchstarbeitszeit aus");
+  });
+});
+
+describe("R11: Zeitumstellung — Einsatzsperre und Ersatzsuche wie die Planprüfung", () => {
+  /** Sa `vortag` Dienst S2 (start–ende), So Dienst F10 (10:00–18:00). */
+  const umstellung = (vortag, start, ende) => {
+    const bestand = betrieb(11);
+    const f = bestand.dienstarten.find((x) => x.id === "F");
+    bestand.dienstarten.push({ ...structuredClone(f), id: "S2", kurz: "S2", name: "Spät", start, ende, pause: 30 },
+      { ...structuredClone(f), id: "F10", kurz: "F10", name: "Früh 10", start: "10:00", ende: "18:00", pause: 30 });
+    const so = addDays(vortag, 1);
+    bestand.abweichungen[`${P0}|${vortag}`] = "S2";
+    const stand = structuredClone(bestand);
+    stand.abweichungen[`${P0}|${so}`] = "F10";
+    const p = bestand.personen[0], F10 = bestand.dienstarten.find((x) => x.id === "F10");
+    return mitTagesdatum(HEUTE, () => {
+      const ersatz = ersatzKandidaten(bestand, so, "F10");
+      return {
+        plan: pruefen(stand, so, so).filter((b) => b.art === "ruhezeit" && b.personId === P0).map((b) => b.schwere),
+        sperre: hindernisBefunde(bestand, p, so, F10, { vorgabenBudget: neuesVorgabenBudget() }).filter((b) => b.regel === "ruhezeitGesetz").length,
+        planerSperrt: nachpruefen(bestand, stand, [{ personId: P0, datum: so, dienstId: "F10" }], neuesVorgabenBudget()).durch === false,
+        ersatzDirekt: ersatz.direkt.some((k) => k.personId === P0),
+        nahe: ersatz.nahe.find((k) => k.personId === P0) || null,
+        ruheIstMin: ruheIst(bestand, p, so, F10),
+      };
+    });
+  };
+  it("März 2027 (Nacht zum 28.03., 23 h): Sa 15–23 Uhr, So 10 Uhr — nach Uhr 11 h, tatsächlich 10 h: überall Verstoß", () => {
+    expect(uhrsprung("2027-03-28")).toBe(-60);
+    const r = umstellung("2027-03-27", "15:00", "23:00");
+    expect(r).toMatchObject({ plan: ["danger"], sperre: 1, planerSperrt: true, ersatzDirekt: false, ruheIstMin: 600 });   // vorher: Sperre 0, Ersatz angeboten
+    expect(r.nahe).toMatchObject({ hinderung: "ruhezeitGesetz", spielraumMin: 60, ruheVorMin: 600 });                    // ist + Spielraum = Grenze
+  });
+  it("Oktober 2027 (Nacht zum 31.10., 25 h): Sa 16–24 Uhr, So 10 Uhr — nach Uhr 10 h, tatsächlich 11 h: nirgends Verstoß", () => {
+    expect(uhrsprung("2027-10-31")).toBe(60);
+    expect(umstellung("2027-10-30", "16:00", "00:00")).toEqual({ plan: [], sperre: 0, planerSperrt: false, ersatzDirekt: true, nahe: null, ruheIstMin: 660 });   // vorher: falsche Sperre
+  });
+  it("Gegenprobe an gewöhnlichen Wochenenden: Uhr = tatsächlich (11 h zulässig, 10 h Verstoß)", () => {
+    expect(umstellung("2027-03-20", "15:00", "23:00")).toEqual({ plan: [], sperre: 0, planerSperrt: false, ersatzDirekt: true, nahe: null, ruheIstMin: 660 });
+    expect(umstellung("2027-10-23", "16:00", "00:00")).toMatchObject({ plan: ["danger"], sperre: 1, planerSperrt: true, ersatzDirekt: false, ruheIstMin: 600 });
+  });
+  it("BR-Zählung „Ruhezeit unter 11 h“ mit Zeitumstellung (März zählt, Oktober nicht)", () => {
+    const zaehlen = (vortag, start, ende, heute) => {
+      const m = fuenfPersonen(betrieb(11));
+      const f = m.dienstarten.find((x) => x.id === "F");
+      m.dienstarten.push({ ...structuredClone(f), id: "S2", start, ende }, { ...structuredClone(f), id: "F10", start: "10:00", ende: "18:00" });
+      for (const p of m.personen) { m.abweichungen[`${p.id}|${vortag}`] = "S2"; m.abweichungen[`${p.id}|${addDays(vortag, 1)}`] = "F10"; }
+      return betriebsratAuswertung(m, heute).zeilen.find((x) => x.monat === vortag.slice(0, 7) && x.einheitId === null).ruhezeitUnter11;
+    };
+    expect(zaehlen("2027-03-27", "15:00", "23:00", "2027-03-01")).toBe(5);   // vorher 0
+    expect(zaehlen("2027-10-30", "16:00", "00:00", "2027-10-01")).toBe(0);   // vorher 5
+    expect(zaehlen("2027-10-23", "16:00", "00:00", "2027-10-01")).toBe(5);
+  });
+});
+
+describe("R12: Zeitumstellung — Tagesgrenze, BR-Zählung und Vergangenheit", () => {
+  /** Nachtdienst N (start–ende, ohne Pause) über die Nacht nach `tag`: Tagesgrenze der Einsatzprüfung. */
+  const tagesgrenze = (tag, start, ende) => {
+    const m = betrieb(11);
+    const f = m.dienstarten.find((x) => x.id === "F");
+    m.dienstarten.push({ ...structuredClone(f), id: "NX", kurz: "NX", name: "Nacht", start, ende, pause: 0 });
+    const N = m.dienstarten.find((x) => x.id === "NX");
+    return mitTagesdatum(HEUTE, () => hindernisBefunde(m, m.personen[0], tag, N, { vorgabenBudget: neuesVorgabenBudget() })
+      .filter((b) => b.regel === "tagesgrenze").map((b) => b.text.match(/\((\d+,\d) h\)/)[1]));
+  };
+  it("März 2027: Nacht 20:00–06:30 nach Uhr 10,5 h, tatsächlich 9,5 h — kein Befund; gewöhnliche Nacht: Befund", () => {
+    expect(tagesgrenze("2027-03-27", "20:00", "06:30")).toEqual([]);        // vorher „10,5 h“
+    expect(tagesgrenze("2027-03-20", "20:00", "06:30")).toEqual(["10,5"]);
+  });
+  it("Oktober 2027: Nacht 19:30–05:30 nach Uhr 10 h, tatsächlich 11 h — Befund; gewöhnliche Nacht: keiner", () => {
+    expect(tagesgrenze("2027-10-30", "19:30", "05:30")).toEqual(["11,0"]);  // vorher kein Befund
+    expect(tagesgrenze("2027-10-23", "19:30", "05:30")).toEqual([]);
+  });
+  const br = (tag, start, ende, heute, folge) => {
+    const m = fuenfPersonen(betrieb(11));
+    const f = m.dienstarten.find((x) => x.id === "F");
+    m.dienstarten.push({ ...structuredClone(f), id: "NX", start, ende, pause: 0 }, { ...structuredClone(f), id: "F10", start: "10:00", ende: "18:00" });
+    for (const p of m.personen) { m.abweichungen[`${p.id}|${tag}`] = "NX"; if (folge) m.abweichungen[`${p.id}|${addDays(tag, 1)}`] = "F10"; }
+    const z = betriebsratAuswertung(m, heute).zeilen.find((x) => x.monat === tag.slice(0, 7) && x.einheitId === null);
+    return { lang: z.langeDienste, ruhe: z.ruhezeitUnter11 };
+  };
+  it("BR-Zählung „über zehn Stunden“ mit Zeitumstellung (Zukunft)", () => {
+    expect(br("2027-03-27", "20:00", "06:30", "2027-03-01").lang).toBe(0);  // vorher 5
+    expect(br("2027-10-30", "19:30", "05:30", "2027-10-01").lang).toBe(5);  // vorher 0
+  });
+  it("Vergangenheit: die Auswertung des abgelaufenen März und Oktober 2026 zählt richtig (kein Ist nötig)", () => {
+    /* Nacht zum 29.03.2026 (23 h) und zum 25.10.2026 (25 h); Auswertung aus Sicht eines späteren Tages. */
+    expect(uhrsprung("2026-03-29")).toBe(-60);
+    expect(uhrsprung("2026-10-25")).toBe(60);
+    const S = (tag, start, ende) => { const m = fuenfPersonen(betrieb(11)); const f = m.dienstarten.find((x) => x.id === "F");
+      m.dienstarten.push({ ...structuredClone(f), id: "S2", start, ende }, { ...structuredClone(f), id: "F10", start: "10:00", ende: "18:00" });
+      for (const p of m.personen) { m.abweichungen[`${p.id}|${tag}`] = "S2"; m.abweichungen[`${p.id}|${addDays(tag, 1)}`] = "F10"; }
+      return betriebsratAuswertung(m, "2026-11-20").zeilen.find((x) => x.monat === tag.slice(0, 7) && x.einheitId === null).ruhezeitUnter11; };
+    expect(S("2026-10-24", "16:00", "00:00")).toBe(0);                      // tatsächlich 11 h
+    expect(br("2026-10-24", "19:30", "05:30", "2026-11-20").lang).toBe(5);   // tatsächlich 11 h Nacht
+    expect(S("2026-10-17", "16:00", "00:00")).toBe(5);                      // gewöhnlich: 10 h
+  });
+  it("Vergangenheit: die Planprüfung meldet den abgelaufenen März 2026, die Einsatzsperre gilt nur beim Speichern neuer Einteilungen", () => {
+    const m = betrieb(11);
+    const f = m.dienstarten.find((x) => x.id === "F");
+    m.dienstarten.push({ ...structuredClone(f), id: "S2", kurz: "S2", start: "15:00", ende: "23:00" }, { ...structuredClone(f), id: "F10", kurz: "F10", start: "10:00", ende: "18:00" });
+    m.abweichungen[`${P0}|2026-03-28`] = "S2"; m.abweichungen[`${P0}|2026-03-29`] = "F10";
+    expect(mitTagesdatum(HEUTE, () => pruefen(m, "2026-03-29", "2026-03-29").filter((b) => b.art === "ruhezeit" && b.personId === P0).map((b) => b.schwere))).toEqual(["danger"]);
+    /* Kein rückwirkendes Sperren: der Schreibweg prüft nur neue oder geänderte Einteilungen
+       (pruefungen/ruhezeit-einstellung-schreibweg.test.js Z1: gespeicherter Märzplan 2026 bleibt, anderes speichert). */
   });
 });

@@ -34,7 +34,7 @@ import { bestandLesen, bestandLesenStreng, bestandLesenAuswahlStreng, bestandSch
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
 import { personalnummerKonflikt, personalnummerText } from "../lib/personalnummer.mjs";
-import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE } from "../lib/regelwerk.mjs";
+import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE } from "../lib/regelwerk.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
 import { stempelZiel, geplanterDienst, heuteBerlin, uhrzeitBerlin, startZuordenbar, tagePlus,
   offenSeitMinuten, langerDienstGrenze, stempelEreignis, ereignisFinden, OFFLINE_PRUEF_MARKIERUNGEN,
@@ -936,6 +936,9 @@ async function behandeln(req, context, ctx) {
       /* Einstellung Ruhezeit (Review B zu #631): ein angelegter Betrieb hat keinen Vorgänger — jeder Wert zählt als neu. */
       const ruheA = bestandRuhezeitFehler(null, neuerBestand);
       if (ruheA) return antwort({ fehler: "Der Bestand ist ungültig.", code: RUHEZEIT_UNGUELTIG_CODE, text: `${ruheA.grund} Es wurde nichts angelegt.`, feld: ruheA.feld }, 422);
+      /* P5 (2026-11-29): Rufbereitschafts-Merker nur mit der Form „ruf“ (regelwerk.mjs, bestandRufmerkerFehler). */
+      const rufA = bestandRufmerkerFehler(null, neuerBestand);
+      if (rufA) return antwort({ fehler: "Der Bestand ist ungültig.", code: RUFMERKER_UNGUELTIG_CODE, text: `${rufA.grund} Es wurde nichts angelegt.`, feld: rufA.feld }, 422);
       if (vorlage === "demo") {
         const demoGrund = demoGestaltPruefen(neuerBestand);
         if (demoGrund) return antwort({ fehler: "Das ist nicht die Demo.", text: demoGrund }, 422);
@@ -2071,6 +2074,15 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", "Einstellung Ruhezeit ungültig", wer);
           return antwort({ fehler: "Die Mindestruhezeit ist ungültig.", code: RUHEZEIT_UNGUELTIG_CODE,
             text: `${ruheFehler.grund} Es wurde nichts geändert.`, feld: ruheFehler.feld }, 422);
+        }
+        /* P5 (Betreiberentscheidung 2026-11-29): Eine NEUE oder in Form/Merker GEÄNDERTE Dienstart mit
+           Rufbereitschafts-Merker ohne Form „ruf“ wird abgewiesen — der Merker allein nimmt nichts mehr von der
+           Ruhezeitprüfung aus. Unveränderte gespeicherte Dienstarten blockieren nie (keine Umschreibung). */
+        const rufFehler = bestandRufmerkerFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
+        if (rufFehler) {
+          await protokoll("schreiben", ks, "abgewiesen", "Dienstart: Rufbereitschafts-Merker ohne Form", wer);
+          return antwort({ fehler: "Die Dienstart ist widersprüchlich.", code: RUFMERKER_UNGUELTIG_CODE,
+            text: `${rufFehler.grund} Es wurde nichts geändert.`, feld: rufFehler.feld }, 422);
         }
 
         /* Auflage C (Datenreview PR #130): Personalnummer je Betrieb eindeutig — nur NEUE Doppelungen
