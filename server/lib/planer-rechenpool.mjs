@@ -10,7 +10,8 @@
 
    Bausteine:
    - Warteschlange begrenzt: gesamt (wartend + laufend), je Raum, je Mandant
-     (Raum und Betrieb), je Besitzer (Raum, Betrieb, Person). Überlauf ⇒
+     (Raum und Betrieb), je Besitzer (Raum, Betrieb, Person), dazu die geschätzte
+     Größe aller wartenden Bestandskopien (warteschlangeMb, Grund „speicher“). Überlauf ⇒
      Absage `planer-ausgelastet` mit Grund (gesamt/raum/mandant/besitzer).
    - Faire Reihenfolge, zweistufig: der am längsten nicht bediente Raum
      zuerst, darin der am längsten nicht bediente Betrieb (Round-Robin statt
@@ -68,6 +69,7 @@ export const RECHENPOOL_FREIGABE = "vorläufig, FREIGABE OFFEN";
 export const RECHENPOOL_VORGABEN = Object.freeze({
   worker: 1,                 // Fäden gleichzeitig (ein Kern bleibt den Anfragen)
   warteschlange: 20,         // Aufträge gesamt, wartend + laufend
+  warteschlangeMb: 128,      // geschätzte Größe aller WARTENDEN Bestandskopien höchstens (Hauptprozess; laufende liegen im Faden)
   jeRaum: 10,                // je Raum (alle Betriebe darin), wartend + laufend
   jeMandant: 3,              // je Raum und Betrieb, wartend + laufend
   jeBesitzer: 2,             // je Besitzer, wartend + laufend
@@ -79,12 +81,16 @@ export const RECHENPOOL_VORGABEN = Object.freeze({
   gehalten: 200,             // beendete Aufträge höchstens
   ergebnisMb: 32,            // geschätzte Größe je Ergebnis höchstens (obere Schranke, Zeichen ×2)
   gehaltenMb: 256,           // geschätzte Größe aller gehaltenen Ergebnisse höchstens (älteste zuerst verworfen)
+  terminateMs: 5000,         // Frist für terminate(); danach gilt der Platz als frei (Review-Hinweis a, Schritt 2)
 });
+/* Schritt 2: Die Werte für den Betrieb (Containerlimit 512m) setzt server/lib/planer-auftrag.mjs (PLANER_POOL_STANDARD, die Planer-Pool-Variablen der Umgebung);
+   diese Vorgaben bleiben die Werte des Moduls für sich (Prüfungen, Werkzeuge). */
 
 /** Zulässiger Bereich je Grenze [min, max]; außerhalb oder keine ganze Zahl ⇒ Vorgabewert. */
 export const RECHENPOOL_BEREICH = Object.freeze({
-  worker: [1, 8], warteschlange: [1, 1000], jeRaum: [1, 1000], jeMandant: [1, 100], jeBesitzer: [1, 20], laufzeitMs: [50, 900000], speicherMb: [16, 4096],
+  worker: [1, 8], warteschlange: [1, 1000], warteschlangeMb: [1, 4096], jeRaum: [1, 1000], jeMandant: [1, 100], jeBesitzer: [1, 20], laufzeitMs: [50, 900000], speicherMb: [16, 4096],
   jungMb: [4, 512], wiederverwendenMs: [0, 3600000], haltenMs: [0, 86400000], gehalten: [0, 10000], ergebnisMb: [1, 1024], gehaltenMb: [1, 8192],
+  terminateMs: [10, 60000],
 });
 /* Schritt 1 liest keine Umgebungsvariablen für die Grenzen: sie kommen nur als Parameter (`grenzen`). Eine Betreiberkonfiguration
    (Namen, Klassifizierung in docs/acc45/RELEASE-SCHALTER.json, .env.example) gehört zu Schritt 2 (Verdrahtung). */
@@ -139,23 +145,43 @@ export function rechenpoolGrenzen(roh = {}) {
  * @param {any} wert @param {number} grenze @returns {number}
  */
 export function ergebnisGroesse(wert, grenze) {
-  let summe = 0;
+  /* B-4 Schritt 2 (Review-Hinweis b): robuste Obergrenze auch für nicht JSON-artige Werte. Jede Länge (Feld, auch dünn besetzt) zählt VOR dem
+     Durchlaufen; die Zahl der Knoten ist begrenzt (je Knoten mindestens 8 Byte, also höchstens grenze/8 Knoten); BigInt nach Stellen;
+     Map/Set nach Größe vor dem Durchlaufen; gezählt wird nur Eigenes (for…in mit hasOwn, Abbruch mitten im Objekt). */
+  let summe = 0, knoten = 0;
+  const knotenMax = Math.max(1, Math.floor(grenze / 8));
   const stapel = [wert], gesehen = new Set();
+  const zuViel = () => summe > grenze || knoten > knotenMax;
   while (stapel.length) {
     const x = stapel.pop();
+    knoten++;
     if (typeof x === "string") summe += 16 + 2 * x.length;
+    else if (typeof x === "bigint") summe += 16 + Math.ceil((x < 0n ? -x : x).toString(16).length / 2);
     else if (x === null || typeof x !== "object") summe += 8;
     else if (!gesehen.has(x)) {
       gesehen.add(x);
       summe += 32;
       if (ArrayBuffer.isView(x)) summe += x.byteLength;
       else if (x instanceof ArrayBuffer) summe += x.byteLength;
-      else if (x instanceof Map) for (const [k, v] of x) stapel.push(k, v);
-      else if (x instanceof Set) for (const v of x) stapel.push(v);
-      else if (Array.isArray(x)) { summe += 8 * x.length; for (let i = 0; i < x.length; i++) stapel.push(x[i]); }
-      else for (const k of Object.keys(x)) { summe += 16 + 2 * k.length; stapel.push(x[k]); }
+      else if (x instanceof Map || x instanceof Set) {
+        summe += 16 * x.size;
+        if (zuViel()) return Infinity;
+        if (x instanceof Map) for (const [k, v] of x) { stapel.push(k, v); if (stapel.length > knotenMax) return Infinity; }
+        else for (const v of x) { stapel.push(v); if (stapel.length > knotenMax) return Infinity; }
+      } else if (Array.isArray(x)) {
+        summe += 8 * x.length;   // dünn besetzt zählt die volle Länge
+        if (zuViel() || x.length > knotenMax) return Infinity;
+        for (let i = 0; i < x.length; i++) stapel.push(x[i]);
+      } else {
+        for (const k in x) {
+          if (!Object.prototype.hasOwnProperty.call(x, k)) continue;
+          summe += 16 + 2 * k.length;
+          stapel.push(x[k]);
+          if (zuViel() || stapel.length > knotenMax) return Infinity;
+        }
+      }
     }
-    if (summe > grenze) return Infinity;
+    if (zuViel()) return Infinity;
   }
   return summe;
 }
@@ -232,7 +258,9 @@ export function rechenpoolErzeugen(einst = {}) {
   const beendend = new Set();
   let geschlossen = false, bedienNr = 0, startNr = 0;
   const zaehler = { angenommen: 0, wiederverwendet: 0, abgelehnt: 0, fertig: 0, fehler: 0, zeit: 0, speicher: 0, ausfall: 0, abgebrochen: 0, zuGross: 0,
-    faedenGestartet: 0, faedenHoechst: 0, verworfenSpeicher: 0 };
+    faedenGestartet: 0, faedenHoechst: 0, verworfenSpeicher: 0, terminateFrist: 0, abgelehntSpeicher: 0 };
+  /** Geschätzte Byte der wartenden Bestandskopien (Summe; laufende sind an den Faden übergeben und zählen nicht). */
+  const warteByte = () => wartend.reduce((s, a) => s + (a.bestand ? a.bestandByte : 0), 0);
 
   const besitzKey = (b) => `${b.raum}\u0000${b.mandantId}\u0000${b.wer}`;
   const mandantKey = (b) => `${b.raum}\u0000${b.mandantId}`;
@@ -328,7 +356,12 @@ export function rechenpoolErzeugen(einst = {}) {
     if (f.weg) return;
     f.weg = true;
     faeden.delete(f);
-    const p = f.worker.terminate().catch(() => {}).finally(() => { beendend.delete(p); verteilen(); });
+    /* Review-Hinweis a (Schritt 2): terminate() mit harter Frist. Endet es nicht rechtzeitig (Faden hängt in nativem Code), wird der Platz
+       trotzdem frei (Zähler `terminateFrist`) — sonst blockierte ein hängender Faden den Pool für immer. */
+    let zeit = null, frei = false;
+    const freigeben = () => { if (frei) return; frei = true; if (zeit) clearTimeout(zeit); beendend.delete(p); verteilen(); };
+    const p = Promise.race([f.worker.terminate().catch(() => {}),
+      new Promise((res) => { zeit = setTimeout(() => { zaehler.terminateFrist++; res(undefined); }, G.terminateMs); zeit.unref(); })]).finally(freigeben);
     beendend.add(p);
   }
 
@@ -423,6 +456,9 @@ export function rechenpoolErzeugen(einst = {}) {
       const optionen = optionenPruefen(e.art, e.optionen, arten);
       if (!optionen) return { ok: false, code: C.ungueltig, grund: "optionen" };
       aufraeumen();
+      /* C1: Größe der Kopie VOR dem Kopieren schätzen (obere Schranke, höchstens O(Grenze)); passt sie nicht in den Rest der Bytegrenze der
+         Warteschlange, wird unten abgewiesen (nach dem Teilen eines laufenden gleichen Auftrags, der keine Kopie braucht). */
+      const bestandByte = ergebnisGroesse(e.bestand, G.warteschlangeMb * 1048576);
       let kopie;
       try { kopie = structuredClone(e.bestand); } catch { return { ok: false, code: C.ungueltig, grund: "bestand" }; }
       const basis = vorschlagBasis(kopie, e.ym);
@@ -434,16 +470,18 @@ export function rechenpoolErzeugen(einst = {}) {
       const laufend = aktivNach.get(schluessel);
       if (laufend) { zaehler.wiederverwendet++; return { ok: true, auftragId: laufend.id, basis, wiederverwendet: "laufend" }; }
       const fertig = fertigNach.get(schluessel);
-      if (fertig && uhr() - fertig.endeMs <= G.wiederverwendenMs) { zaehler.wiederverwendet++; return { ok: true, auftragId: fertig.id, basis, wiederverwendet: "fertig" }; }
+      /* wiederverwendenMs 0 = nie (auch nicht in derselben Millisekunde, etwa mit fester Uhr). */
+      if (fertig && G.wiederverwendenMs > 0 && uhr() - fertig.endeMs <= G.wiederverwendenMs) { zaehler.wiederverwendet++; return { ok: true, auftragId: fertig.id, basis, wiederverwendet: "fertig" }; }
       const akt = aktive();
       const rk = besitz.raum, mk = mandantKey(besitz), bk = besitzKey(besitz);
       const grund = akt.length >= G.warteschlange ? "gesamt" : akt.filter((a) => a.raumKey === rk).length >= G.jeRaum ? "raum"
         : akt.filter((a) => a.mandantKey === mk).length >= G.jeMandant ? "mandant"
-          : akt.filter((a) => a.besitzKey === bk).length >= G.jeBesitzer ? "besitzer" : null;
-      if (grund) { zaehler.abgelehnt++; return { ok: false, code: C.ausgelastet, grund }; }
+          : akt.filter((a) => a.besitzKey === bk).length >= G.jeBesitzer ? "besitzer"
+            : bestandByte === Infinity || warteByte() + bestandByte > G.warteschlangeMb * 1048576 ? "speicher" : null;
+      if (grund) { zaehler.abgelehnt++; if (grund === "speicher") zaehler.abgelehntSpeicher++; return { ok: false, code: C.ausgelastet, grund }; }
       const a = {
         id: `pa-${randomBytes(16).toString("hex")}`, art: e.art, besitzKey: bk, mandantKey: mk, raumKey: rk, schluessel, ym: e.ym, heute: e.heute, optionen, umgebung: u,
-        basis, bestand: kopie, zustand: ZUSTAENDE.wartet, code: null, ergebnis: null, groesse: 0, fortschritt: null, startNr: null, endeMs: null, zeitgeber: null,
+        basis, bestand: kopie, bestandByte, zustand: ZUSTAENDE.wartet, code: null, ergebnis: null, groesse: 0, fortschritt: null, startNr: null, endeMs: null, zeitgeber: null,
         /** @type {((x: any) => void)[]} */ wartende: [],
       };
       auftraege.set(a.id, a);
@@ -474,13 +512,14 @@ export function rechenpoolErzeugen(einst = {}) {
       verteilen();
       return { ok: true, zustand: ZUSTAENDE.abgebrochen };
     },
-    /** Zustand des Pools (keine Kennungen, keine Personen): Warteschlange, Laufende, Fäden, Zähler, Grenzen. */
+    /** Zustand des Pools (keine Kennungen, keine Personen): Warteschlange, Laufende, Fäden, Zähler, Grenzen. Über ALLE Betriebe — nie an Betriebe
+        oder Beschäftigte ausliefern (Review-Hinweis d); kein Weg in server/funktionen liest ihn (geprüft in intelligence-planer-auftrag.test.js). */
     status() {
       aufraeumen();
       const akt = aktive();
       return {
         geschlossen, freigabe: RECHENPOOL_FREIGABE, grenzen: G,
-        warteschlange: wartend.length, laufend: akt.filter((a) => a.zustand === ZUSTAENDE.laeuft).length,
+        warteschlange: wartend.length, warteschlangeByte: warteByte(), laufend: akt.filter((a) => a.zustand === ZUSTAENDE.laeuft).length,
         mandantenAktiv: new Set(akt.map((a) => a.mandantKey)).size,
         faeden: { gesamt: faeden.size, belegt: [...faeden].filter((f) => f.auftrag).length }, faedenBeendend: beendend.size,
         gehalten: [...auftraege.values()].filter((a) => a.endeMs !== null).length,

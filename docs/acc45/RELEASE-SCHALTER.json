@@ -270,6 +270,36 @@
     },
     "CENTRIC_ZUSTELL_RESERVE_PUSH": {
       "klasse": "konfiguration"
+    },
+    "CENTRIC_PLANER_FAEDEN": {
+      "klasse": "konfiguration"
+    },
+    "CENTRIC_PLANER_WARTESCHLANGE": {
+      "klasse": "konfiguration"
+    },
+    "CENTRIC_PLANER_JE_RAUM": {
+      "klasse": "konfiguration"
+    },
+    "CENTRIC_PLANER_JE_BETRIEB": {
+      "klasse": "konfiguration"
+    },
+    "CENTRIC_PLANER_JE_PERSON": {
+      "klasse": "konfiguration"
+    },
+    "CENTRIC_PLANER_LAUFZEIT_MS": {
+      "klasse": "konfiguration"
+    },
+    "CENTRIC_PLANER_HEAP_MB": {
+      "klasse": "konfiguration"
+    },
+    "CENTRIC_PLANER_JUNG_MB": {
+      "klasse": "konfiguration"
+    },
+    "CENTRIC_PLANER_WARTESCHLANGE_MB": {
+      "klasse": "konfiguration"
+    },
+    "CENTRIC_PLANER_ERGEBNISSE_MB": {
+      "klasse": "konfiguration"
     }
   }
 }

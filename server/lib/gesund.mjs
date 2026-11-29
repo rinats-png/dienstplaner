@@ -227,6 +227,19 @@ function bestandGroessePruefen() {
 /* ------------------------------------------------------------------ */
 
 let letzte = null;
+/* B-4 Schritt 2 (C4): Lage des Planer-Rechenpools — nur der Zähler `terminateFrist` (Fäden, deren terminate() die Frist überschritt: der Platz
+   gilt als frei, der Faden lebt womöglich weiter und belegt Speicher). Warnung, nie kritisch. Keine Betriebe, Personen, Kennungen. Der Pool
+   meldet sich selbst an (planer-auftrag.mjs), damit /gesund die Engine nicht lädt; ohne Pool „ok“. */
+let planerLageGeber = /** @type {null | (() => any)} */ (null);
+export function planerLageAnmelden(/** @type {any} */ f) { planerLageGeber = typeof f === "function" ? f : null; }
+function planerLage() {
+  try {
+    const z = planerLageGeber ? planerLageGeber() : null;
+    const n = z && Number.isInteger(z.terminateFrist) ? z.terminateFrist : 0;
+    return n > 0 ? { stufe: "warnung", terminateFrist: n } : { stufe: "ok", terminateFrist: 0 };
+  } catch { return { stufe: "warnung", text: "nicht prüfbar" }; }
+}
+
 /** Die gerade laufende Prüfung — alle gleichzeitigen Aufrufer teilen sie
     (single-flight, Review H1), auch die mit frisch = true. */
 let laufend = null;
@@ -285,6 +298,7 @@ async function pruefenAlle(g, jetzt) {
     sicherung: await sicherungPruefen(g, jetzt),
     loeschlauf: await loeschlaufPruefen(g, jetzt),
     fehler: fehlerPruefen(g, jetzt),
+    planer: planerLage(),
     zustellung: zustellungPruefen(g, jetzt),
     /* WP-48: Räume ab 4,5 MB (nur Zahl und Höchstwert, keine Raumnamen) — Warnung, nie eine Sperre. */
     bestandgroesse: bestandGroessePruefen(),

@@ -18,11 +18,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
+import { nachAuftrag } from "./hilfen/planer-auftrag-pruefung.mjs";
 
 vi.mock("../server/lib/engine/planer.mjs", async (original) => {
   const o = /** @type {any} */ (await original());
   return { ...o, get PLANER_AN() { return globalThis.__planerFreiPruefung === true; },
     planerEinstieg: (...a) => { globalThis.__planerLaeufe = (globalThis.__planerLaeufe || 0) + 1; return o.planerEinstieg(...a); } };
+});
+/* B-4 Schritt 2: gerechnet wird im Prüfprozess statt im Faden (Ersatz des Pools, pruefungen/hilfen/planer-auftrag-pruefung.mjs), damit Zähler und
+   untergeschobene Ergebnisse oben wirken; den echten Faden samt Schnittstelle prüft pruefungen/intelligence-planer-auftrag.test.js. */
+vi.mock("../server/lib/planer-rechenpool.mjs", async (original) => {
+  const o = /** @type {any} */ (await original());
+  const h = await import("./hilfen/planer-auftrag-pruefung.mjs");
+  return { ...o, rechenpoolErzeugen: (e) => h.rechenpoolImFaden(e) };
 });
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -54,6 +62,7 @@ beforeAll(async () => {
     A: await import("../server/lib/planer-aktion.mjs") };
 }, 180000);
 afterAll(async () => {
+  await (await import("../server/lib/planer-auftrag.mjs")).planerAuftraegeSchliessen();
   vi.useRealTimers();
   frei(false);
   if (S) S.A._pruefhaken.bericht = null;
@@ -103,15 +112,16 @@ async function raum(o = {}) {
       ...(demo ? { demo: true } : {}) }, 30 * 24 * 3600 * 1000)).token;
   return r;
 }
-async function anfrage(pfad, { rumpf, token } = {}) {
+async function anfrage(pfad, { rumpf, token, get = false } = {}) {
   nr += 1;
   const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": `10.82.${Math.floor(nr / 250) % 250}.${nr % 250}`, "content-type": "application/json" };
   if (token) kopf.authorization = `Bearer ${token}`;
-  const a = await S.daten(new Request(`http://${WIRT}${pfad}`, { method: "POST", headers: kopf, body: JSON.stringify(rumpf === undefined ? {} : rumpf) }), {});
+  if (get) delete kopf["content-type"];
+  const a = await S.daten(new Request(`http://${WIRT}${pfad}`, get ? { method: "GET", headers: kopf } : { method: "POST", headers: kopf, body: JSON.stringify(rumpf === undefined ? {} : rumpf) }), {});
   let d = {}; try { d = await a.json(); } catch { /* leer */ }
   return { status: a.status, ...d };
 }
-const post = (weg, rumpf, token) => anfrage(`/api/${weg}`, { token, rumpf });
+const post = async (weg, rumpf, token) => { const a = await anfrage(`/api/${weg}`, { token, rumpf }); return weg === "planer-vorschlag" ? nachAuftrag((p, o) => anfrage(p, { ...o, get: true }), a, token) : a; };
 const vorschlag = (r, token = r.t.LT, ym = YM) => post("planer-vorschlag", { ym }, token);
 const lesen = (name) => S.B.bestandLesenStreng(S.laden(), name);
 const abdruck = async (name) => { const l = await lesen(name); return JSON.stringify({ stand: l.stand, bestand: l.bestand }); };

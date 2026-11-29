@@ -1,0 +1,288 @@
+/* ==========================================================================
+   PLANER-AUFTRÄGE (B-4 Schritt 2, Betreiberentscheidung 2026-11-29): der Planer rechnet nie im Anfragefaden.
+
+   POST /api/planer-vorschlag und /api/planer-verbessern prüfen wie bisher (Rolle → Bremse → Freigabe → Rumpf → Betrieb → Abschluss →
+   Sichtbarkeitssperre → Grenzen) und reihen erst dann einen Auftrag in den Rechenpool ein (planer-rechenpool.mjs, worker_threads):
+   Antwort 202 { auftragId }. Den Stand liefert GET /api/planer-auftrag/<id>, abgebrochen wird mit POST /api/planer-auftrag/<id>/abbrechen.
+   Zustände nach außen: wartet | laeuft | fertig | abgebrochen | fehlgeschlagen | veraltet.
+
+   - Nach dem Rechnen baut der Aufrufer (planer-aktion.mjs, planer-verbessern-aktion.mjs) im Hauptfaden auf FRISCH gelesenem Stand den
+     bisherigen Datensatz (Vorschlag bzw. Änderungsliste, gehalten wie bisher): weicht vorschlagBasis vom Stand beim Einreihen ab ⇒ `veraltet`
+     (nichts gehalten, neu starten). Übernahme, Rücknahme und Liste bleiben synchron und prüfen weiter selbst.
+   - Besitz: Raum, Betrieb und Person der Sitzung (ohne Person: die Rolle — wie die gehaltenen Vorschläge seit WP-I7). Fremd oder unbekannt:
+     404 `auftrag-unbekannt` (kein Existenzorakel). Der Zustand des Pools (status()) geht an keinen Betrieb.
+   - Der Faden erhält nur eine Projektion des EIGENEN Betriebs (projektionFuerFaden): Positivliste der Felder, die die Rechenkette liest,
+     Personen ohne BASIS_OHNE_PERSONENFELDER, Einstellungen ohne Modulprotokoll — nie andere Betriebe, Nachrichten, Kontakt- oder Protokolldaten.
+   - Alles liegt nur im Arbeitsspeicher dieses Prozesses (wie die Vorschläge). Ein Neustart verwirft Warteschlange, laufende und fertige
+     Aufträge: der Abruf meldet dann `auftrag-unbekannt`, die Oberfläche bietet „neu starten“ an. Nichts wird über den Neustart gehalten.
+   Grenzen vorläufig, FREIGABE OFFEN (Messung auf Zielhardware, docs/acc45/WP-I7-nachweis.md „B-4 Schritt 2“).
+   ========================================================================== */
+import { rechenpoolErzeugen, rechenpoolGrenzen, speicherHoechstMb, ergebnisGroesse, RECHENPOOL_VORGABEN, RECHENPOOL_BEREICH, RECHENPOOL_CODES } from "./planer-rechenpool.mjs";
+import { BASIS_OHNE_PERSONENFELDER } from "./engine/planer-uebernahme.mjs";
+import { ANGEHEFTET_FELD } from "./engine/anheften.mjs";
+import { ABSCHLUSS_FELD } from "./monatsabschluss.mjs";
+import { IST_EINGEFROREN } from "./isteinfrieren.mjs";
+import { bestandLesenStreng } from "./bestand.mjs";
+import { eigenerMandant } from "./rechte.mjs";
+import { planerLageAnmelden } from "./gesund.mjs";
+
+/** Standardwerte im Betrieb (vorläufig, FREIGABE OFFEN). Sie passen mit einem Faden in das Containerlimit 512m (SPEICHER_BUDGET).
+    Laufzeit: gemessen 31,5 s (Median, Maximum 35,4 s) bei 160 Personen und 28–40 s ab 250 Personen, wenn das Aufwandsbudget endet
+    (docs/acc45/MESSUNG-LAST-PLANER.md, Entwicklungslaptop) ⇒ 90 s mit Spielraum für Fadenstart und Bericht. Keine Wiederverwendung fertiger
+    Ergebnisse (der daraus gehaltene Vorschlag kann inzwischen übernommen oder verdrängt sein); laufende gleiche Aufträge werden geteilt.
+    Warteschlange 8 (wartend + laufend) bei einem Faden: schlimmstenfalls 7 × 90 s ≈ 10,5 min, üblich 7 × 32 s ≈ 4 min bis zum Start des
+    letzten — mehr Plätze verlängern nur das Warten (C2). Rohergebnisse hält der Pool nur bis zum Abschluss (gehaltenMb = ergebnisMb = 8). */
+export const PLANER_POOL_STANDARD = Object.freeze({
+  ...RECHENPOOL_VORGABEN,
+  worker: 1, warteschlange: 8, warteschlangeMb: 16, laufzeitMs: 90000, speicherMb: 128, jungMb: 16, wiederverwendenMs: 0, haltenMs: 5 * 60 * 1000, gehalten: 100,
+  ergebnisMb: 8, gehaltenMb: 8,
+});
+/** Umgebungsvariablen (Klasse „konfiguration“, docs/acc45/RELEASE-SCHALTER.json). Ganze Zahl im Bereich RECHENPOOL_BEREICH bzw.
+    AUFTRAG_BEREICH, sonst Standard. `ergebnisseMb` gilt dem Auftragsspeicher (unten), alle übrigen dem Pool. */
+export const PLANER_POOL_UMGEBUNG = Object.freeze({
+  worker: "CENTRIC_PLANER_FAEDEN", warteschlange: "CENTRIC_PLANER_WARTESCHLANGE", jeRaum: "CENTRIC_PLANER_JE_RAUM", jeMandant: "CENTRIC_PLANER_JE_BETRIEB",
+  jeBesitzer: "CENTRIC_PLANER_JE_PERSON", laufzeitMs: "CENTRIC_PLANER_LAUFZEIT_MS", speicherMb: "CENTRIC_PLANER_HEAP_MB", jungMb: "CENTRIC_PLANER_JUNG_MB",
+  warteschlangeMb: "CENTRIC_PLANER_WARTESCHLANGE_MB", ergebnisseMb: "CENTRIC_PLANER_ERGEBNISSE_MB",
+});
+/** Speicherbudget des Containers (deploy/compose.yml `memory: 512m`, Prüfung auf Gleichstand): Hauptprozess-Reserve + Bytegrenzen der
+    Warteschlange (wartende Bestandskopien), der Rohergebnisse im Pool und der gehaltenen Ergebnis-Datensätze (C1: nicht im Posten der
+    Reserve versteckt) + je Faden die wirksame Heap-Grenze (speicherHoechstMb) und eine Grundlast (Modulcode, Puffer außerhalb des Heaps).
+    Standard: 256 + 16 + 8 + 16 + 1 × (160 + 48) = 504 MB ≤ 512. Passt eine Einstellung nicht ⇒ Fäden, Heap und Bytegrenzen auf den Standard
+    (fail safe, `angepasst`). Gemessen: Prozess rund 68 MB Basis, Spitze ≤ 278 MB RSS beim Rechnen im Hauptfaden. */
+export const SPEICHER_BUDGET = Object.freeze({ containerMb: 512, hauptprozessMb: 256, fadenGrundlastMb: 48 });
+/** Grenzen des Auftragsspeichers (Hülle und Ergebnis-Datensatz; das Rohergebnis hält der Pool). Endzustände bleiben haltenMs abrufbar, nach dem
+    ersten Abruf im Endzustand noch nachAbrufMs (eine Wiederholung des Clients bekommt dasselbe Ergebnis), höchstens ergebnisseMb geschätzte
+    Größe aller Datensätze zusammen (erst abgeholte, dann älteste beendete verworfen ⇒ `auftrag-unbekannt`, die Oberfläche bietet „neu starten“). */
+export const AUFTRAG_HOECHST = Object.freeze({ gesamt: 500, haltenMs: 5 * 60 * 1000, nachAbrufMs: 60 * 1000, ergebnisseMb: 16 });
+export const AUFTRAG_BEREICH = Object.freeze({ ergebnisseMb: [1, 1024] });
+
+/** Speicherbedarf (MB) einer Konfiguration nach SPEICHER_BUDGET (g: Grenzen des Pools, dazu ergebnisseMb des Auftragsspeichers). */
+export const speicherBedarfMb = (/** @type {any} */ g, ergebnisseMb = g.ergebnisseMb ?? AUFTRAG_HOECHST.ergebnisseMb) => SPEICHER_BUDGET.hauptprozessMb
+  + g.warteschlangeMb + g.gehaltenMb + ergebnisseMb + g.worker * (speicherHoechstMb(g) + SPEICHER_BUDGET.fadenGrundlastMb);
+
+/**
+ * Konfiguration des Pools aus der Umgebung. Wirft nie.
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {{ grenzen: any, ergebnisseMb: number, ungueltig: string[], angepasst: boolean, bedarfMb: number }}
+ */
+export function planerPoolKonfiguration(env = process.env) {
+  /** @type {Record<string, number>} */
+  const g = { ...PLANER_POOL_STANDARD, ergebnisseMb: AUFTRAG_HOECHST.ergebnisseMb };
+  const ungueltig = [];
+  for (const [k, name] of Object.entries(PLANER_POOL_UMGEBUNG)) {
+    const roh = env && typeof env[name] === "string" ? String(env[name]).trim() : "";
+    if (!roh) continue;
+    const n = /^\d{1,9}$/.test(roh) ? Number(roh) : NaN;
+    const [min, max] = RECHENPOOL_BEREICH[k] || AUFTRAG_BEREICH[k];
+    if (Number.isInteger(n) && n >= min && n <= max) g[k] = n; else ungueltig.push(name);
+  }
+  let angepasst = false;
+  if (speicherBedarfMb(g) > SPEICHER_BUDGET.containerMb) {
+    g.worker = PLANER_POOL_STANDARD.worker; g.speicherMb = PLANER_POOL_STANDARD.speicherMb; g.jungMb = PLANER_POOL_STANDARD.jungMb;
+    g.warteschlangeMb = PLANER_POOL_STANDARD.warteschlangeMb; g.ergebnisseMb = AUFTRAG_HOECHST.ergebnisseMb; angepasst = true;
+  }
+  const grenzen = rechenpoolGrenzen(g);
+  return { grenzen, ergebnisseMb: g.ergebnisseMb, ungueltig, angepasst, bedarfMb: speicherBedarfMb(grenzen, g.ergebnisseMb) };
+}
+
+/* ------------------------------ Projektion für den Faden (Review-Hinweis f) ------------------------------ */
+/** Felder des Betriebs, die die Rechenkette des Fadens liest (statisch aus der Importkette von planer-rechenworker.mjs ermittelt, Lesezugriffe
+    in Prüfungen aufgezeichnet; Drift: pruefungen/intelligence-planer-auftrag.test.js). Dazu jedes Feld, dessen Name „schichtmodell“ enthält
+    (wie vorschlagBasis). NICHT im Faden: Name, Kontakt, Anschrift, Nachrichten, Anfragen, Änderungs- und Modulprotokoll, Krankmeldungen,
+    Rechte-Tabelle, Dienstbuch, Rückgängig-Datensätze, Fahrzeiten — und jedes unbekannte Feld. */
+export const FADEN_FELDER = Object.freeze(["id", "branche", "bundesland", "anker", "zyklus", "personen", "abwesenheiten", "abweichungen", ANGEHEFTET_FELD,
+  ABSCHLUSS_FELD, IST_EINGEFROREN, "aufgaben", "bereichsPlan", "bestaetigungen", "betriebsmittel", "dienstarten", "einheiten", "einspruenge", "einstellungen",
+  "einstempeln", "erfassung", "freigaben", "funktionsbereiche", "kompetenzen", "lohnarten", "objekte", "pakete", "paketGrundlage", "paketZustimmungen",
+  "postenPlan", "qualifikationen", "sichtEntwuerfe", "sichtIstDaten", "standorte", "unterschreitungen", "vorgaben", "zuschlaege", "belegung"]);
+const FELD = new Set(FADEN_FELDER);
+const OHNE_PERSON = new Set(BASIS_OHNE_PERSONENFELDER);
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+
+/**
+ * Minimierte Projektion des eigenen Betriebs für den Faden (flach; der Pool kopiert beim Einreihen). vorschlagBasis bleibt gleich (geprüft).
+ * @param {any} m @returns {any}
+ */
+export function projektionFuerFaden(m) {
+  if (!istObjekt(m)) return m;
+  /** @type {Record<string, any>} */
+  const aus = {};
+  for (const k of Object.keys(m)) {
+    if (!FELD.has(k) && !/schichtmodell/i.test(k)) continue;
+    const v = m[k];
+    if (k === "personen" && Array.isArray(v)) aus[k] = v.map((p) => (istObjekt(p) ? Object.fromEntries(Object.entries(p).filter(([f]) => !OHNE_PERSON.has(f))) : p));
+    else if (k === "einstellungen" && istObjekt(v)) aus[k] = Object.fromEntries(Object.entries(v).filter(([f]) => f !== "modulprotokoll"));
+    else aus[k] = v;
+  }
+  return aus;
+}
+
+/* ------------------------------------------ Pool und Aufträge ------------------------------------------ */
+let POOL = null;
+/** Bytegrenze der gehaltenen Ergebnis-Datensätze (aus der Umgebung beim Anlegen des Pools). */
+let ERGEBNISSE_BYTE = AUFTRAG_HOECHST.ergebnisseMb * 1048576;
+/** Nur für Prüfungen: Bytegrenze der Datensätze in Byte statt aus der Umgebung (die Umgebung kennt nur ganze MB). */
+export const _pruefhaken = Object.seal({ ergebnisseByte: /** @type {number | null} */ (null) });
+const ergebnisseByte = () => (Number.isInteger(_pruefhaken.ergebnisseByte) ? /** @type {number} */ (_pruefhaken.ergebnisseByte) : ERGEBNISSE_BYTE);
+/** @type {Map<string, any>} */
+const AUFTRAEGE = new Map();
+const C = RECHENPOOL_CODES;
+const AUFTRAG_ID = /^pa-[0-9a-f]{32}$/;
+export const AUFTRAG_ZUSTAENDE = Object.freeze(["wartet", "laeuft", "fertig", "abgebrochen", "fehlgeschlagen", "veraltet"]);
+/** Kennungen nach außen bei `fehlgeschlagen` aus dem Pool (feste Liste; sonst `planer-rechenfehler`). */
+const POOL_FEHLER = new Set([C.zeit, C.speicher, C.speicherUnwirksam, C.ausfall, C.zuGross, C.rechenfehler, C.geschlossen, C.ungueltig]);
+/** Allgemeiner Text (keine internen Einzelheiten); die Oberfläche setzt ihre Texte je Kennung. */
+const TEXT = Object.freeze({
+  fehlgeschlagen: "Die Berechnung ist fehlgeschlagen. Es wurde nichts verändert. Bitte später neu starten.",
+  veraltet: "Der Plan hat sich während der Berechnung geändert. Es wurde nichts gehalten. Bitte neu starten.",
+  abgebrochen: "Die Berechnung wurde abgebrochen. Es wurde nichts verändert.",
+});
+
+/* C4: nur der Zähler terminateFrist an /gesund (Betreiber), nie der Zustand des Pools. */
+planerLageAnmelden(() => (POOL ? { terminateFrist: POOL.status().zaehler.terminateFrist } : null));
+
+/** Der Pool dieses Prozesses (lazy; Grenzen aus der Umgebung beim ersten Gebrauch). */
+function pool() {
+  if (!POOL) { const k = planerPoolKonfiguration(); ERGEBNISSE_BYTE = k.ergebnisseMb * 1048576; POOL = rechenpoolErzeugen({ grenzen: k.grenzen }); }
+  return POOL;
+}
+
+/** Besitz aus der Sitzung, nie aus dem Rumpf: Raum, Betrieb, Person (ohne Person die Rolle). */
+export function auftragBesitz(sitzung, mandantId) {
+  return Object.freeze({ raum: String(sitzung.bestand), mandantId: String(mandantId),
+    wer: sitzung.person !== null && sitzung.person !== undefined ? `p:${sitzung.person}` : `r:${sitzung.rolle}` });
+}
+/**
+ * Gehört der Auftrag der Sitzung? Raum und Person (ohne Person: die Rolle) aus der Sitzung; dazu der BETRIEB, unabhängig von der Sitzungsform
+ * (Code- und Konto-Sitzungen tragen nur `betrieb`, gebundene zusätzlich `mandantId`): er wird auf FRISCH gelesenem Bestand genau so aufgelöst
+ * wie beim Start und bei der Übernahme (eigenerMandant) und muss der Betrieb des Auftrags sein. Trägt die Sitzung `mandantId`, muss auch sie
+ * passen. Nicht lesbar ⇒ wirft (fail closed, 503 wie jeder Weg). Kosten: ein Lesen des Raums je Abruf (wie die übrigen Planer-Wege).
+ */
+async function gehoert(a, sitzung, store) {
+  if (!istObjekt(sitzung)) return false;
+  const b = auftragBesitz(sitzung, a.besitz.mandantId);
+  if (b.raum !== a.besitz.raum || b.wer !== a.besitz.wer) return false;
+  if (sitzung.mandantId !== undefined && sitzung.mandantId !== null && String(sitzung.mandantId) !== a.besitz.mandantId) return false;
+  const mit = await bestandLesenStreng(store, sitzung.bestand);
+  const m = mit && mit.bestand ? eigenerMandant(mit.bestand, sitzung) : null;
+  return istObjekt(m) && (typeof m.id === "string" || typeof m.id === "number") && String(m.id) === a.besitz.mandantId;
+}
+
+function aufraeumen(jetztMs = Date.now()) {
+  for (const [id, a] of AUFTRAEGE) {
+    if (a.endeMs === null) continue;
+    if (jetztMs - a.endeMs > AUFTRAG_HOECHST.haltenMs || (a.abgeholtMs !== null && jetztMs - a.abgeholtMs > AUFTRAG_HOECHST.nachAbrufMs)) AUFTRAEGE.delete(id);
+  }
+  /* C1: Bytegrenze aller gehaltenen Datensätze: erst schon abgeholte, dann die ältesten beendeten verwerfen (Einfügereihenfolge = Anlegen). */
+  let summe = 0;
+  for (const a of AUFTRAEGE.values()) summe += a.byte;
+  for (const nurAbgeholt of [true, false])
+    for (const [id, a] of AUFTRAEGE) {
+      if (summe <= ergebnisseByte()) break;
+      if (a.endeMs === null || !a.byte || (nurAbgeholt && a.abgeholtMs === null)) continue;
+      AUFTRAEGE.delete(id); summe -= a.byte;
+    }
+  if (AUFTRAEGE.size <= AUFTRAG_HOECHST.gesamt) return;
+  for (const [id, a] of AUFTRAEGE) { if (AUFTRAEGE.size <= AUFTRAG_HOECHST.gesamt) break; if (a.endeMs !== null) AUFTRAEGE.delete(id); }
+}
+setInterval(() => aufraeumen(), AUFTRAG_HOECHST.nachAbrufMs).unref();
+
+function ende(a, zustand, code, status = null, daten = null) {
+  if (a.endeMs !== null) return;
+  /* C1: geschätzte Größe des Datensatzes (obere Schranke). Größer als die ganze Bytegrenze ⇒ nicht halten (fehlgeschlagen, kein Ergebnis). */
+  const byte = daten === null ? 0 : ergebnisGroesse(daten, ergebnisseByte());
+  if (byte === Infinity) { zustand = "fehlgeschlagen"; code = C.zuGross; status = null; daten = null; }
+  a.zustand = zustand; a.code = code; a.ergebnisStatus = status; a.ergebnis = daten; a.endeMs = Date.now(); a.byte = byte === Infinity ? 0 : byte;
+  aufraeumen();
+}
+
+/**
+ * Auftrag einreihen. Rechte, Freigabe, Besitz, Mandant, Abschluss und Sichtbarkeit hat der Aufrufer VORHER geprüft.
+ * `abschluss(ergebnis)` baut nach dem Rechnen im Hauptfaden den Datensatz: { zustand: "fertig"|"fehlgeschlagen"|"veraltet", code?, status, daten }.
+ * @param {{ art: "vorschlag" | "verbessern", besitz: any, m: any, ym: string, heute: string, basis: string, optionen?: Record<string, any>,
+ *   abschluss: (ergebnis: any) => Promise<{ zustand: string, code?: string | null, status: number, daten: any }> }} e
+ * @returns {{ ok: boolean, auftragId?: string, zustand?: string, code?: string, grund?: string }}
+ */
+export function auftragStarten(e) {
+  aufraeumen();
+  const aktiv = [...AUFTRAEGE.values()].filter((a) => a.endeMs === null).length;
+  if (aktiv >= AUFTRAG_HOECHST.gesamt) return { ok: false, code: "planer-ausgelastet", grund: "gesamt" };
+  const p = pool();
+  const r = p.einreihen({ art: e.art, besitz: e.besitz, bestand: projektionFuerFaden(e.m), ym: e.ym, heute: e.heute, optionen: e.optionen });
+  if (!r.ok) return { ok: false, code: r.code === C.ausgelastet ? "planer-ausgelastet" : r.code === C.geschlossen ? "planer-geschlossen" : "pruefung-fehlgeschlagen",
+    ...(r.code === C.ausgelastet && r.grund ? { grund: r.grund } : {}) };
+  /* Die Projektion muss dieselbe Planungsgrundlage haben wie der volle Betrieb — sonst fail closed (nichts rechnen). */
+  if (r.basis !== e.basis) { p.abbrechen(r.auftragId, e.besitz); return { ok: false, code: "pruefung-fehlgeschlagen" }; }
+  const vorhanden = AUFTRAEGE.get(r.auftragId);
+  if (vorhanden) return { ok: true, auftragId: r.auftragId, zustand: zustandVon(vorhanden).zustand };   // derselbe laufende Auftrag (Mehrfachklick)
+  const a = { id: r.auftragId, art: e.art, ym: e.ym, besitz: e.besitz, angelegtMs: Date.now(), endeMs: null, zustand: null, code: null, ergebnis: null,
+    ergebnisStatus: null, abschlussLaeuft: false, byte: 0, abgeholtMs: null };
+  AUFTRAEGE.set(a.id, a);
+  p.warten(a.id, e.besitz).then(async (bild) => {
+    if (!bild) return ende(a, "fehlgeschlagen", C.unbekannt);
+    if (bild.zustand === "abgebrochen") return ende(a, "abgebrochen", C.abgebrochen);
+    if (bild.zustand !== "fertig") return ende(a, "fehlgeschlagen", POOL_FEHLER.has(bild.code) ? bild.code : C.rechenfehler);
+    a.abschlussLaeuft = true;
+    try {
+      const x = await e.abschluss(bild.ergebnis);
+      ende(a, x.zustand, x.code || null, x.status, x.daten);
+    } catch {
+      ende(a, "fehlgeschlagen", "pruefung-fehlgeschlagen");
+    }
+  }).catch(() => ende(a, "fehlgeschlagen", C.rechenfehler));
+  return { ok: true, auftragId: a.id, zustand: "wartet" };
+}
+
+/** Zustand nach außen (Hülle ohne Kennungen anderer, ohne Personen). */
+function zustandVon(a) {
+  if (a.endeMs !== null) return { zustand: a.zustand, position: null, fortschritt: null };
+  const bild = pool().auftrag(a.id, a.besitz);
+  if (!bild) return { zustand: "laeuft", position: null, fortschritt: null };
+  if (bild.zustand === "wartet") return { zustand: "wartet", position: bild.position, fortschritt: null };
+  const f = bild.fortschritt;
+  const phase = a.abschlussLaeuft || bild.zustand === "fertig" ? "pruefen" : f && /^[a-z_-]{1,40}$/.test(f.phase) ? f.phase : "gestartet";
+  const anteil = f && f.gesamt > 0 ? Math.round((20 * f.erledigt) / f.gesamt) / 20 : 0;
+  return { zustand: "laeuft", position: null, fortschritt: { phase, anteil } };
+}
+
+/**
+ * GET /api/planer-auftrag/<id>: Stand des eigenen Auftrags. Fremd, unbekannt oder verworfen (Neustart): 404 `auftrag-unbekannt`.
+ * @param {string} id @param {any} sitzung @param {any} store @returns {Promise<{ status: number, daten: any }>}
+ */
+export async function auftragAbrufen(id, sitzung, store) {
+  aufraeumen();
+  const a = typeof id === "string" && AUFTRAG_ID.test(id) ? AUFTRAEGE.get(id) : undefined;
+  if (!a || !(await gehoert(a, sitzung, store))) return { status: 404, daten: { ok: false, code: C.unbekannt, fehler: C.unbekannt } };
+  const z = zustandVon(a);
+  if (a.endeMs !== null && a.abgeholtMs === null) a.abgeholtMs = Date.now();   // danach noch nachAbrufMs abrufbar (Wiederholung des Clients)
+  const text = TEXT[z.zustand];
+  return { status: 200, daten: { ok: true, auftragId: a.id, art: a.art, ym: a.ym, zustand: z.zustand, position: z.position, fortschritt: z.fortschritt,
+    code: a.endeMs !== null ? a.code : null, ...(text ? { fehler: text } : {}),
+    ergebnis: a.endeMs !== null ? a.ergebnis : null, ergebnisStatus: a.endeMs !== null ? a.ergebnisStatus : null } };
+}
+
+/**
+ * POST /api/planer-auftrag/<id>/abbrechen: wartend entfernt, laufend Faden beendet (Platz frei). Schon beendet: 409 `auftrag-beendet`.
+ * @param {string} id @param {any} sitzung @param {any} store @returns {Promise<{ status: number, daten: any }>}
+ */
+export async function auftragAbbrechen(id, sitzung, store) {
+  const a = typeof id === "string" && AUFTRAG_ID.test(id) ? AUFTRAEGE.get(id) : undefined;
+  if (!a || !(await gehoert(a, sitzung, store))) return { status: 404, daten: { ok: false, code: C.unbekannt, fehler: C.unbekannt } };
+  if (a.endeMs !== null || a.abschlussLaeuft) return { status: 409, daten: { ok: false, code: C.beendet, fehler: C.beendet } };
+  const r = pool().abbrechen(a.id, a.besitz);
+  if (!r.ok) return { status: 409, daten: { ok: false, code: C.beendet, fehler: C.beendet } };
+  ende(a, "abgebrochen", C.abgebrochen);
+  return { status: 200, daten: { ok: true, auftragId: a.id, zustand: "abgebrochen" } };
+}
+
+/** Herunterfahren (und Prüfungen): alle Fäden beenden, Aufträge verwerfen. Danach entsteht beim nächsten Gebrauch ein neuer Pool. */
+export async function planerAuftraegeSchliessen() {
+  const p = POOL;
+  POOL = null;
+  AUFTRAEGE.clear();
+  if (p) await p.schliessen();
+}
+
+/** Nur für Diagnose durch den Betreiber und Prüfungen — nie an Betriebe (Review-Hinweis d). */
+export function planerPoolStatus() {
+  return POOL ? POOL.status() : null;
+}

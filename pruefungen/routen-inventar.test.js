@@ -74,6 +74,7 @@ export const INVENTAR = {
   "/api/planer-verbessern-uebernahme": ["intelligence-planer-verbessern-aktion.test.js"],   // WP-I9 PR-B: Teilmenge am Server neu geprüft, ein Schreiben
   "/api/planer-verbessern-rueckgaengig": ["intelligence-planer-verbessern-aktion.test.js"], // WP-I9 PR-B: einmalig, beide Schlüssel unverändert
   "/api/planer-verbessern-ablehnen": ["intelligence-planer-verbessern-aktion.test.js"],     // WP-I9 PR-B: Ablehnung protokolliert, Liste entwertet
+  "/api/planer-auftrag": ["intelligence-planer-auftrag.test.js"],                           // B-4 Schritt 2: Stand/Abbruch nur für den eigenen Auftrag, fremd 404
   "/api/monatsabschluss": ["rollen-failclosed.test.js"],   // WP-16: abschliessen staff.edit, wiederoeffnen/lohnexport org.edit; Matrixzeile §2
   "/api/zeit-bestaetigen": ["rollen-failclosed.test.js", "zeiterfassung.test.js"],   // stempel-datenschutz: nur Kommentar (S4)
   "/api/auskunft": ["dsgvo-server.test.js"],

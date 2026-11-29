@@ -24,8 +24,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 
 /* Der Browser-Speicher: nur der Weg zu den Server-Wegen und die Zugangsdaten sind ersetzt. */
-const SPM = vi.hoisted(() => ({ planerWegSenden: null, zugang: () => ({}) }));
-vi.mock("../src/speicher.js", () => ({ planerWegSenden: (...a) => SPM.planerWegSenden(...a), zugangsdaten: () => SPM.zugang() }));
+const SPM = vi.hoisted(() => ({ planerWegSenden: null, planerAuftragSenden: null, zugang: () => ({}) }));
+vi.mock("../src/speicher.js", () => ({ planerWegSenden: (...a) => SPM.planerWegSenden(...a), planerAuftragSenden: (...a) => SPM.planerAuftragSenden(...a), zugangsdaten: () => SPM.zugang() }));
 /* Prüf-Zugang zur Freigabe des Planers (PLANER_AN bleibt im Code AUS); ohne Schalter gilt die echte Vorgabe (AUS). */
 vi.mock("../server/lib/engine/planer.mjs", async (original) => {
   const o = /** @type {any} */ (await original());
@@ -501,6 +501,44 @@ describe("6. Aktionen: Rumpf, Mehrfachklick, Neuladen, Fehlerwege", () => {
   });
 });
 
+/* ------------------------------------------------------------------ 6b. Abfragen des Auftrags: Frist am Fortschritt, Bremse (C2/C3) */
+describe("6b. Abfrage des Planer-Auftrags: Frist am Fortschritt, 429 ohne Abbruch", () => {
+  const ID = "pa-" + "e".repeat(32);
+  const FERTIG = { ok: true, zustand: "fertig", code: null, ergebnisStatus: 201, ergebnis: { ok: true, vorschlag: "pv-" + "f".repeat(32), eintraege: [] } };
+  /** Startet den Vorschlag mit einem Drehbuch für die Abfragen (je Abruf: (vergangene ms) => Antwort) und spult die Zeit vor. */
+  async function lauf(drehbuch, spulenMs) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    try {
+      const { a } = aktionen();
+      const abgebrochen = [];
+      const t0 = Date.now();
+      SPM.planerWegSenden = vi.fn(async () => antwort(202, { ok: true, auftragId: ID, zustand: "wartet", ym: "2026-12" }));
+      SPM.planerAuftragSenden = vi.fn(async (id, o = {}) => { if (o.abbrechen) { abgebrochen.push(Date.now() - t0); return antwort(200, { ok: true }); } return drehbuch(Date.now() - t0); });
+      const p = a.planerVorschlagErzeugen("2026-12");
+      await vi.advanceTimersByTimeAsync(spulenMs);
+      return { r: await p, abgebrochen, abrufe: SPM.planerAuftragSenden.mock.calls.filter((c) => !c[1]).length };
+    } finally { vi.useRealTimers(); }
+  }
+  it("Position sinkt langsam (8 → 1, je 80 s, zusammen > Frist ohne Fortschritt): kein Abbruch, das Ergebnis kommt", async () => {
+    const { r, abgebrochen } = await lauf((t) => (t < 640000 ? antwort(200, { ok: true, zustand: "wartet", position: 8 - Math.floor(t / 80000), fortschritt: null })
+      : t < 700000 ? antwort(200, { ok: true, zustand: "laeuft", position: null, fortschritt: { phase: "gestartet", anteil: 0 } }) : antwort(200, FERTIG)), 720000);
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(abgebrochen).toEqual([]);
+  });
+  it("kein Fortschritt (Position bleibt 3): Abbruch nach der Frist mit planer-wartezeit, der Auftrag wird beim Server abgebrochen", async () => {
+    const { r, abgebrochen } = await lauf(() => antwort(200, { ok: true, zustand: "wartet", position: 3, fortschritt: null }), 300000);
+    expect(r).toMatchObject({ ok: false, code: "planer-wartezeit" });
+    expect(abgebrochen).toHaveLength(1);
+    expect(abgebrochen[0]).toBeGreaterThan(239000);
+  });
+  it("429 der Bremse beim Abfragen: weiter warten mit längerem Abstand, kein Abbruch; danach das Ergebnis", async () => {
+    const { r, abgebrochen, abrufe } = await lauf((t) => (t < 60000 ? antwort(429, { fehler: "zu viele Anfragen", wartet: 5 }) : antwort(200, FERTIG)), 90000);
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(abgebrochen).toEqual([]);
+    expect(abrufe).toBeLessThan(20);   // ohne Rückzug wären es rund 40 Abrufe in 60 s
+  });
+});
+
 /* ------------------------------------------------------------------ 7. Ende zu Ende gegen den echten Handler */
 describe("7. Ende zu Ende: Aktionen → echter Handler (daten.mjs)", { timeout: 300000 }, () => {
   let wurzel, S, nr = 0, token, raumName;
@@ -526,6 +564,15 @@ describe("7. Ende zu Ende: Aktionen → echter Handler (daten.mjs)", { timeout: 
     let d = {}; try { d = await a.json(); } catch { /* leer */ }
     return { status: a.status, daten: d };
   }
+  /** B-4 Schritt 2: Stand/Abbruch des Planer-Auftrags über denselben Server (der Vorschlag antwortet 202 { auftragId }). */
+  async function abfragen(id, o = {}) {
+    nr += 1;
+    const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": `10.83.${Math.floor(nr / 250) % 250}.${nr % 250}`, authorization: `Bearer ${token}` };
+    const a = await S.daten(new Request(`http://${WIRT}/api/planer-auftrag/${id}${o.abbrechen ? "/abbrechen" : ""}`, o.abbrechen
+      ? { method: "POST", headers: { ...kopf, "content-type": "application/json" }, body: "{}" } : { method: "GET", headers: kopf }), {});
+    let d = {}; try { d = await a.json(); } catch { /* leer */ }
+    return { status: a.status, daten: d };
+  }
   const gespeichert = async () => (await S.B.bestandLesenStreng(S.laden(), raumName)).bestand.mandanten[0];
   beforeAll(async () => {
     wurzel = await mkdtemp(path.join(tmpdir(), "centric-wpi7ui-"));
@@ -542,11 +589,12 @@ describe("7. Ende zu Ende: Aktionen → echter Handler (daten.mjs)", { timeout: 
     token = (await S.sitzungAnlegen({ bestand: raumName, name: "Stab l1", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", einheit: null }, 30 * 24 * 3600 * 1000)).token;
     SPM.planerWegSenden = null;
   }, 180000);
-  afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
+  afterAll(async () => { await (await import("../server/lib/planer-auftrag.mjs")).planerAuftraegeSchliessen(); if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
 
   it("Planer aus: der Vorschlag wird abgewiesen (Text der Tabelle), Liste und Rücknahme bleiben erreichbar", async () => {
     const { a, nachgeladen } = aktionen();
     SPM.planerWegSenden = senden;
+    SPM.planerAuftragSenden = abfragen;
     frei(false);
     const v = await a.planerVorschlagErzeugen(YM);
     expect(v).toMatchObject({ ok: false, code: "planer-nicht-freigegeben", text: VORSCHLAG_FEHLER["planer-nicht-freigegeben"] });
@@ -560,6 +608,7 @@ describe("7. Ende zu Ende: Aktionen → echter Handler (daten.mjs)", { timeout: 
   it("Vorschlag → Prüfen → Übernehmen → Liste → Prüfen der Rücknahme → Rücknahme, jeweils mit den Formen des Servers", async () => {
     const { a, nachgeladen } = aktionen();
     SPM.planerWegSenden = senden;
+    SPM.planerAuftragSenden = abfragen;
     frei(true);
     const v = await a.planerVorschlagErzeugen(YM);
     expect(v.ok, JSON.stringify(v).slice(0, 300)).toBe(true);
@@ -594,6 +643,7 @@ describe("7. Ende zu Ende: Aktionen → echter Handler (daten.mjs)", { timeout: 
   it("ungültige Auswahl und doppelte Übernahme: Text der Tabelle, der Vorschlag gilt als verbraucht, nichts wird geschrieben", async () => {
     const { a } = aktionen();
     SPM.planerWegSenden = senden;
+    SPM.planerAuftragSenden = abfragen;
     frei(true);
     const v = await a.planerVorschlagErzeugen(YM);
     expect(v.ok).toBe(true);

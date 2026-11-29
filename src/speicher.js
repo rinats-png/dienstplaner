@@ -513,6 +513,17 @@ export async function planerWegSenden(weg, rumpf) {
   const { status, daten } = await ruf(weg, { method: "POST", body: JSON.stringify(rumpf || {}) });
   return { status, daten: daten || {} };
 }
+/**
+ * B-4 Schritt 2: Stand eines Planer-Auftrags abfragen (GET /api/planer-auftrag/<id>) oder ihn abbrechen (POST …/abbrechen). Nur die Kennung des
+ * Servers (pa-…) in der Adresse, nie Personen oder Namen; sonst wie planerWegSenden.
+ * @param {string} auftragId @param {{ abbrechen?: boolean }} [o]
+ * @returns {Promise<{ status: number, daten: any }>}
+ */
+export async function planerAuftragSenden(auftragId, o = {}) {
+  if (typeof auftragId !== "string" || !/^pa-[0-9a-f]{32}$/.test(auftragId)) throw new Error("Unbekannter Auftrag.");
+  const { status, daten } = await ruf(`planer-auftrag/${auftragId}${o.abbrechen ? "/abbrechen" : ""}`, o.abbrechen ? { method: "POST", body: "{}" } : {});
+  return { status, daten: daten || {} };
+}
 
 /** WP-48.5 (3): Der nächste Schreibvorgang geht als Voll-PUT (Löschlauf per Speichern bei aktivem Teilweg, Kundenrolle):
     Stempel stehen nie im Delta, ihr Löschen braucht den ganzen Bestand. Ohne Teilweg wirkungslos. Die Vorgabe geht

@@ -385,7 +385,35 @@ export const VORSCHLAG_FEHLER = Object.freeze({
   "nicht-bewertet-unbestaetigt": "Für die gewählten Änderungen ist mehr nicht bewertet als angezeigt. Es wurde nichts übernommen. Bitte die Liste neu erstellen und prüfen.",
   "verbesserung-abgelehnt": "Die gewählten Änderungen sind auf dem aktuellen Plan so nicht mehr besser oder nicht zusammen möglich. Es wurde nichts übernommen.",
   "aufwand-erschoepft": "Die Prüfung ist für diesen Betrieb zu umfangreich. Es wurde nichts verändert.",
+  /* Berechnung im Hintergrund (B-4 Schritt 2, server/lib/planer-auftrag.mjs) */
+  "planer-ausgelastet": "Der Planer ist gerade ausgelastet. Es wurde nichts verändert. Bitte in einigen Minuten noch einmal versuchen.",
+  "planer-geschlossen": "Der Planer steht gerade nicht zur Verfügung (der Server startet neu). Es wurde nichts verändert. Bitte gleich noch einmal versuchen.",
+  "planer-zeitueberschreitung": "Die Berechnung hat zu lange gedauert und wurde beendet. Es wurde nichts verändert. Bitte später noch einmal versuchen.",
+  "planer-speicher": "Die Berechnung brauchte mehr Speicher als erlaubt und wurde beendet. Es wurde nichts verändert.",
+  "planer-speicher-unwirksam": "Der Planer ist auf diesem Server nicht richtig eingerichtet. Es wurde nichts verändert. Bitte den Betreiber informieren.",
+  "planer-worker-ausfall": "Die Berechnung ist unerwartet abgebrochen. Es wurde nichts verändert. Bitte noch einmal versuchen.",
+  "planer-ergebnis-zu-gross": "Das Ergebnis der Berechnung war zu groß. Es wurde nichts verändert.",
+  "planer-rechenfehler": "Die Berechnung ist fehlgeschlagen. Es wurde nichts verändert. Bitte später noch einmal versuchen.",
+  "planer-auftrag-ungueltig": "Die Berechnung ließ sich nicht starten. Es wurde nichts verändert.",
+  "planer-abgebrochen": "Die Berechnung wurde abgebrochen. Es wurde nichts verändert.",
+  "planer-wartezeit": "Die Berechnung dauert ungewöhnlich lange. Sie wurde abgebrochen; es wurde nichts verändert. Bitte später noch einmal versuchen.",
+  "auftrag-unbekannt": "Die Berechnung ist nicht mehr vorhanden, zum Beispiel nach einem Neustart des Servers. Es wurde nichts verändert. Bitte neu starten.",
+  "auftrag-beendet": "Die Berechnung war schon beendet.",
 });
+/** Texte zum Fortschritt einer laufenden Berechnung (Phase des Servers; unbekannte Phasen: „läuft“). */
+export const PLANER_LAUF_TEXT = Object.freeze({ wartet: "Wartet auf einen freien Rechenplatz", gestartet: "Berechnung läuft", bericht: "Erfüllungsbericht wird erstellt",
+  verbessern: "Plan wird begutachtet", pruefen: "Ergebnis wird geprüft", laeuft: "Berechnung läuft" });
+/**
+ * Fortschritt als Text: Phase bzw. Platz in der Warteschlange (nie Personen, nie Zeiten des Servers).
+ * @param {any} f Stand { zustand, position, fortschritt: { phase, anteil } }
+ */
+export function planerLaufText(f) {
+  if (!istObjekt(f)) return PLANER_LAUF_TEXT.laeuft;
+  if (f.zustand === "wartet") return Number.isInteger(f.position) && f.position > 1 ? `${PLANER_LAUF_TEXT.wartet} (Platz ${f.position})` : PLANER_LAUF_TEXT.wartet;
+  const p = istObjekt(f.fortschritt) ? f.fortschritt : {};
+  /* Kein Prozentwert: der Anteil des Servers bezieht sich auf die Aufwandsgrenze, ein Lauf endet meist deutlich darunter (irreführend). */
+  return typeof p.phase === "string" && Object.hasOwn(PLANER_LAUF_TEXT, p.phase) ? PLANER_LAUF_TEXT[p.phase] : PLANER_LAUF_TEXT.laeuft;
+}
 /** Texte nach Statuscode, wenn der Server keine bekannte Kennung nennt (nie ein Servertext). */
 const VORSCHLAG_STATUS_TEXT = Object.freeze({
   401: "Die Anmeldung ist abgelaufen. Bitte neu anmelden. Es wurde nichts verändert.",

@@ -124,7 +124,7 @@ describe("1. Monatswechsel während einer laufenden Anfrage", () => {
     expect(p.status).toBeNull();
     expect(p.auswahl).toEqual([]);
     expect(p.beschaeftigt).toBe(false);              // die Sperre ist wieder frei
-    expect(a.akt.planerVorschlagErzeugen).toHaveBeenCalledWith(DEZ);   // der Monat der Anfrage ist der beim Klick
+    expect(a.akt.planerVorschlagErzeugen).toHaveBeenCalledWith(DEZ, { fortschritt: expect.any(Function) });   // der Monat der Anfrage ist der beim Klick
   });
 
   it("Auswahl prüfen: eine Prüfung, die erst nach dem Wechsel antwortet, wird verworfen (kein „Geprüft“ im Januar)", async () => {
