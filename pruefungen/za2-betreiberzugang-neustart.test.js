@@ -192,16 +192,11 @@ describe("Z-A2: leere Ablage -> erster Betreiberzugang unter NODE_ENV=production
   });
 });
 
-describe("Z-A2: Hinweis in der Oberfläche", () => {
-  it("der einzige Einrichtungsweg vor der ersten Anmeldung nennt auch den Betreibercode", async () => {
+describe("Z-A2: Weg zum ersten Faktor in der Oberfläche", () => {
+  it("die gewöhnliche Anmeldemaske bietet den Einrichtungsweg vor der ersten Anmeldung", async () => {
     /* Die Betreiberkonsole selbst ist erst nach der Anmeldung erreichbar, die in production den Faktor verlangt. Der Weg
-       zum ersten Faktor eines Betreibercodes ist deshalb die gewöhnliche Anmeldemaske (src/main.jsx: „Zweiten Faktor
-       einrichten oder verwalten“, nur ohne „Betreiberkonsole"). Ihr Feldhinweis darf den Betreiber nicht ausschließen. */
-    const q = await readFile(path.join(WURZEL_REPO, "src", "betreiber-2fa.jsx"), "utf8");
-    const i = q.indexOf("Zweiter Faktor für deinen Zugangscode");
-    expect(i).toBeGreaterThan(0);
-    const hinweis = q.slice(i, i + 400);
-    expect(hinweis).toMatch(/Betreiber/);
+       zum ersten Faktor eines Betreibercodes ist deshalb die gewöhnliche Anmeldemaske (src/main.jsx). Der Feldhinweis in
+       src/betreiber-2fa.jsx bleibt wegen der Prüfsummen-Pinnung (v4-3b-einstieg) unverändert; die Anleitung führt ihn. */
     const m = await readFile(path.join(WURZEL_REPO, "src", "main.jsx"), "utf8");
     expect(m).toMatch(/Zweiten Faktor einrichten oder verwalten/);
   });

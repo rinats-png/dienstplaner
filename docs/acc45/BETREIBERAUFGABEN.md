@@ -753,8 +753,9 @@ den Code-Owner-Review als Nicht-Autor voraus; ohne #658 ist das nicht erfüllt, 
 
 Nachweis der Vorbereitung (Claude, nur synthetisch, 2026-11-29): Der Weg „leere Ablage → Ursprungsschlüssel → eigener Faktor → Betreibercode → Betreiber-Faktor →
 Anmeldung → Wiederherstellungscode → alter Code abgewiesen“ lief lokal gegen einen echten Server (`node server.mjs`, `NODE_ENV=production`, leere
-Wegwerf-Ablage, Neustart auf derselben Ablage eingeschlossen) mit 26 von 26 Prüfpunkten (Wegwerfskript, nicht im Repository). Dieselbe Folge steht als Test
-`pruefungen/za2-betreiberzugang-neustart.test.js` im Repository (10 Prüfungen, ohne Netz). Das ersetzt **nicht** Ihre Probe auf
+Wegwerf-Ablage, Neustart auf derselben Ablage eingeschlossen) mit 26 von 26 Prüfpunkten; das war ein Wegwerfskript gegen einen echten `node server.mjs`
+und liegt nicht im Repository. Der Repository-Test `pruefungen/za2-betreiberzugang-neustart.test.js` (10 Prüfungen, ohne Netz) ruft dagegen die Handler direkt auf
+(Handler-Test, kein Port, kein gestarteter Server) und bildet dieselbe Folge nach. Das ersetzt **nicht** Ihre Probe auf
 dem Server und hakt Z-A2 nicht ab; das tun Sie.
 
 **Wichtig vorab (aus dem Nachweis):** Die Betreiberkonsole ist erst nach der Anmeldung erreichbar, und die Anmeldung verlangt in Produktion schon den zweiten Faktor.
@@ -797,14 +798,15 @@ Betreibercode, Faktor-Geheimnisse (die 32 Zeichen für die App), Wiederherstellu
    (`BEREITSTELLUNG.md` Abschnitt 5.1); der `V-`-Schlüssel braucht danach seinen eigenen Faktor.
 4. **Faktor für den Betreibercode einrichten.** Seite neu laden, Startseite: „Ich habe einen Zugangscode“, dann unten „Zweiten Faktor einrichten oder verwalten“ (**nicht** „Betreiberkonsole“; dort gibt es diesen Knopf nicht).
    Betreibercode einfügen, „Stand abfragen“ (Erwartung: „nicht eingerichtet“ und Pflicht), „Einrichten“, das angezeigte Geheimnis als **zweites** Konto „CENTRIC Betreiber“ in die App eingeben,
-   den Code aus der App eintragen, „Mit Code bestätigen“. **Erfolg:** Zehn Wiederherstellungscodes erscheinen (nur jetzt); danach „Stand: eingerichtet · 10 Wiederherstellungscodes übrig“. Codes ablegen, dann die Seite verlassen.
+   den Code aus der App eintragen, „Mit Code bestätigen“. **Erfolg:** Zehn Wiederherstellungscodes erscheinen (nur jetzt) und die Zeile zeigt nur „Stand: eingerichtet“. Die Zahl („· 10 Wiederherstellungscodes übrig“) erscheint erst nach erneutem „Stand abfragen“. Codes ablegen, dann die Seite verlassen.
+   Der Feldhinweis zu „Zweiten Faktor einrichten oder verwalten“ nennt den Betreiber nicht; das ist eine Bedienlücke, die Anleitung gilt trotzdem (der Hinweis wird bewusst nicht im Code geändert, siehe Offene Punkte).
 5. **Anmelden mit Faktor.** Startseite, unten „Betreiberkonsole“, Betreibercode eingeben, „Anmelden“. Es erscheint (erst jetzt) das Feld „Code aus der Authenticator-App“; den aktuellen Code eintragen, „Anmelden“.
    **Erfolg:** Die Betreiberkonsole öffnet sich. Ohne Code, mit falschem Code oder mit einem schon benutzten Code öffnet sich nichts (das ist richtig). Vor einer zweiten Anmeldung 30 Sekunden warten.
-6. **Wiederherstellungscode-Pfad (einmal prüfen, verbraucht genau einen Code).** Abmelden, wieder Schritt 5, im Feld „Code aus der Authenticator-App“ statt der 6 Ziffern einen der
+6. **Wiederherstellungscode-Pfad (einmal prüfen, verbraucht genau einen Code).** Abmelden (in der Seitenleiste nur ein Symbolknopf ohne Beschriftung; Titel und Zugänglichkeitsname „Abmelden“), wieder Schritt 5, im Feld „Code aus der Authenticator-App“ statt der 6 Ziffern einen der
    zehn Wiederherstellungscodes eintragen. **Erfolg:** Die Konsole öffnet sich; derselbe Code ein zweites Mal wird abgewiesen. Den benutzten Code im Ablageort durchstreichen (noch neun).
 7. **S-8, Altzugang-Gegenbeweis ohne Notieren des Codes.** Erst **nach** dem Beiseitelegen (S-3) und dem Start (S-6): Startseite, „Betreiberkonsole“; den **alten** Betreibercode aus Ihrem Passwortmanager direkt in das Feld
    kopieren (nicht abtippen, nicht aufschreiben, nicht fotografieren), „Anmelden“. **Erfolg (= S-8 „ja“):** Meldung „Unbekannter Zugangscode“, keine Sitzung. Öffnet sich dagegen die Konsole: sofort abmelden, den Neustart **nicht** fortsetzen (Fehlerfall, Abbruchtabelle im Runbook).
-   Ein Versuch genügt; mehrere falsche Versuche lösen die Anmeldebremse aus (dann 30 Minuten warten). Vor dem Wechsel ist dieser Gegenbeweis mit dem echten Altcode nicht möglich (er gilt dort noch); im Probelauf ist er mit einem synthetischen Altcode belegt.
+   Ein Versuch genügt; mehrere falsche Versuche lösen die Anmeldebremse aus (laut `server/lib/schutz.mjs`, Zeile 322: 8 Versuche je 300 Sekunden, dann 300 Sekunden Sperre, bei Wiederholung steigend bis höchstens 7200 Sekunden). Vor dem Wechsel ist dieser Gegenbeweis mit dem echten Altcode nicht möglich (er gilt dort noch); im Probelauf ist er mit einem synthetischen Altcode belegt.
 
 **Wenn etwas hakt:** `403` mit „einrichten“ bei Schritt 3 = der Ursprungsschlüssel hat noch keinen Faktor (Schritt 2 wiederholen); `401` mit „erforderlich“ = Code aus der App fehlt; „Dieser Code wurde schon verwendet“ = auf den nächsten
 Code warten; `503` mit Hinweis auf `CENTRIC_PFEFFER` = Pfeffer fehlt oder ist geändert (nichts weiter versuchen, Pfeffer prüfen); `409` bei „Einrichten“ = eine Einrichtung läuft schon (15 Minuten warten oder offline zurücksetzen).
@@ -812,10 +814,13 @@ Code warten; `503` mit Hinweis auf `CENTRIC_PFEFFER` = Pfeffer fehlt oder ist ge
 **Rückweg:** (1) Vor T0 jederzeit abbrechen: leeres `data/` beiseitelegen, ursprüngliches `data/` zurücklegen, `274bfa0` starten (Runbook Abschnitt 8, Pfad 0); der alte Betreiberzugang liegt dann wieder wie vorher vor.
 (2) Gerät **und** Wiederherstellungscodes des Betreibercodes verloren: Dienst anhalten, `werkzeug/betreiber-2fa-zuruecksetzen.mjs --ja` mit Datenordner, Pfeffer und Betreibercode (Ablauf `docs/acc45/wp32d-nachweis.md`, Abschnitt „Wiederherstellung“).
 (3) Für den Ursprungsschlüssel gibt es im Repository **kein** Offline-Werkzeug; dort sind die zehn Wiederherstellungscodes der einzige Weg. Beide Sätze Codes an getrennten Orten sichern, bevor Sie Z-A3 bestätigen.
+Warum kein Ausweg über den Wert: Der Faktor hängt am Hash des Schlüssels (`server/lib/verwalter.mjs`, Zeilen 74 und 82: `zweifaktorId: hash(roh)`; `server/lib/zweifaktor.mjs` ab Zeile 363). Ein neuer `CENTRIC_ADMIN`-Wert mit Neustart ergäbe eine frische Kennung **ohne** Faktor.
+`/einrichten/zweifaktor` ist von der Pflicht ausgenommen (`server/funktionen/einrichten.mjs`, Zeilen 100 bis 112 und 165 bis 168); der neue Schlüssel könnte seinen Faktor also neu einrichten. Ein Neustart mit neuem Wert ist damit ein
+Notweg mit Wirkung auf die Sicherheit und braucht Ihre ausdrückliche Entscheidung. Das ist nur aus dem Quelltext gelesen, nicht ausgeführt. Ob der Betreibercode dadurch ungültig wird: nicht geprüft.
 Rückweg für S-8: keiner nötig (lesende Probe, ein abgewiesener Anmeldeversuch).
 
 **Offene Punkte (nichts angenommen):** Die Klickwege in Schritt 4 bis 6 sind aus dem Quelltext belegt (`src/main.jsx`, `src/betreiber-2fa.jsx`), die dahinterliegenden Serveraufrufe durch den Probelauf; ein
-Browserdurchlauf der Oberfläche in Produktionsbauweise liegt nicht vor. Der Feldhinweis zu „Zweiten Faktor einrichten oder verwalten“ nannte den Betreiber nicht; er ist mit diesem Pull Request ergänzt.
+Browserdurchlauf der Oberfläche in Produktionsbauweise liegt nicht vor. Der Feldhinweis zu „Zweiten Faktor einrichten oder verwalten“ nennt den Betreiber nicht; er bleibt unverändert, weil `src/betreiber-2fa.jsx` in `pruefungen/v4-3b-einstieg.test.js` per Prüfsumme gepinnt ist. Die Anleitung führt den Hinweis.
 Dass die Anmeldemaske „Betreiberkonsole“ keinen Einrichtungsknopf zeigt, ist eine Bedienlücke (kein Sicherheitsproblem); die kleinste Abhilfe wäre, den Knopf auch dort zu zeigen. Das ist nicht umgesetzt und wartet auf Ihre Entscheidung.
 
 ### V-1 · Server-Ist-Stand liefern (lesend)
