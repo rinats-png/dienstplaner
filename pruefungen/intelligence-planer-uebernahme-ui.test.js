@@ -92,7 +92,7 @@ describe("1. Texte je Kennung des Servers", () => {
     }
   });
   it("jede Kennung, die der Kern und die Aktion melden, hat einen Text (außer der inneren patch-ungueltig, die zu anwendung-fehlgeschlagen wird)", async () => {
-    const quellen = (await lies("server/lib/planer-aktion.mjs")) + (await lies("server/lib/engine/planer-uebernahme.mjs"));
+    const quellen = (await lies("server/lib/planer-aktion.mjs")) + (await lies("server/lib/engine/planer-uebernahme.mjs")) + (await lies("server/lib/planer-verbessern-aktion.mjs"));
     const gemeldet = new Set([...quellen.matchAll(/\bnein\("([a-z]+(?:-[a-z]+)*)"/g)].map((x) => x[1]));
     for (const x of quellen.matchAll(/grund: "([a-z]+(?:-[a-z]+)*)"/g)) gemeldet.add(x[1]);
     for (const x of quellen.matchAll(/return "([a-z]+(?:-[a-z]+)+)"/g)) gemeldet.add(x[1]);

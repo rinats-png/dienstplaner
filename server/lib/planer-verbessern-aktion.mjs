@@ -1,0 +1,459 @@
+/* ==========================================================================
+   VERBESSERN — SERVER-AKTION (WP-I9 PR-B): begutachten → Änderungsliste ansehen → Teilmenge bestätigen → rückgängig / ablehnen
+
+   Vier Wege (POST, server/funktionen/daten.mjs; Sitzung, Rolle, Bremse und Spur wie die Planvorschlag-Wege, planer-aktion.mjs):
+     /api/planer-verbessern             { ym }                                → planVerbessern am Server auf dem ROHEN gespeicherten Bestand mit der
+                                                                                 Serveruhr; die Liste wird nur am Server gehalten (Arbeitsspeicher)
+     /api/planer-verbessern-uebernahme  { vorschlag, auswahl: [Index], bestaetigt } → ohne `bestaetigt: true` nur Prüfung; mit: die gewählte Teilmenge
+                                                                                 unter der Raumsperre auf dem frisch gelesenen Stand NEU geprüft
+                                                                                 (verbesserungNachrechnen: gemeinsam, Rang am Server), dann EIN Schreiben
+     /api/planer-verbessern-rueckgaengig { uebernahme, bestaetigt }           → ohne `bestaetigt: true` nur Prüfung; mit: exakte Vorwerte zurück, einmalig
+     /api/planer-verbessern-ablehnen    { vorschlag }                         → Ablehnung protokolliert, gehaltene Liste entwertet
+
+   Verbindlich (Betreiberentscheidungen 2026-11-28, docs/acc45/WP-I9-nachweis.md „PR-B Übernahme (Server)“):
+   - Rechte wie die Übernahme (planerAktionErlaubt): nur Leitung und Planung mit plan.edit.all, nie Demo, Kundenrolle, Schichtverantwortung,
+     Betriebsrat, Beschäftigte, Sicherungsschlüssel. `kontext` nur aus Sitzung, Serveruhr und Schalter (kontextAus).
+   - Planer nicht freigegeben (PLANER_AN AUS): Vorschlag und Übernahme `planer-nicht-freigegeben` VOR jedem Lesen, Rechnen oder Schreiben;
+     Pause, Planer-Schalter, Hauptschalter, Mitbestimmungsfrage und Modus wie bei der Übernahme (planerSperre, fail closed).
+     Rücknahme und Ablehnung brauchen nur die Rechte (sie stellen den Menschenstand her bzw. schreiben nur das Protokoll).
+   - Der Client schickt nie `aenderungen`, `wirkung`, `basis`, `freigabe`, `rolle`, `demo`: unbekannte Felder 400 `anfrage-ungueltig`.
+   - VERÖFFENTLICHTE Monate (freigegebeneMonate): Vorschlag, Übernahme und Rücknahme `monat-veroeffentlicht` mit Hinweis `entwurfsweg` —
+     nichts gerechnet, nichts geschrieben, kein Protokoll, keine Benachrichtigung, kein automatisches Wiederöffnen. Der Entwurfsweg ist die
+     bestehende Rücknahme der Freigabe durch die Leitung und die ausdrückliche erneute Freigabe (Nachweis).
+   - Stabile Benutzerkennung: die Personenkennung der Sitzung (`sitzung.person`, im Betrieb vorhanden, Kennungsmuster) — nie der Name.
+     Ohne sie: `benutzerkennung-fehlt` (fail closed), denn die bestätigende Person muss nachvollziehbar sein.
+   - Provenienz: jede geschriebene Änderung trägt `herkunft: "centric-verbessern"`, `variante`, `uebernommenVon` (Kennung). Modulprotokoll
+     (`modul: "planer"`): `verbessern-uebernommen`, `verbessern-abgelehnt`, `verbessern-rueckgaengig` mit Anzahl, Zeitraum, Rolle, Zeit,
+     Kennung, Variante, Vorgang — nie Person|Tag, Namen oder Gründe. Nicht gewählte Änderungen einer Übernahme zählen als abgelehnt.
+   - Mitteilungen an Beschäftigte: keine (`versandt: false`).
+   - Antworten nur mit Kennungen und Zahlen, Fehler als feste Kennungen (`code`).
+   Gehaltene Listen liegen nur im Arbeitsspeicher (wie die Planvorschläge): gebunden an Raum, Betrieb, Person und Monat, höchstens
+   VERBESSERN_FRIST.hoechstMs. Ein Neustart verwirft sie — übernommen wurde dann nichts.
+   ========================================================================== */
+import { randomBytes } from "node:crypto";
+import { PLANER_AN } from "./engine/planer.mjs";
+import { planVerbessern, verbesserungNachrechnen, verbessernNeueBefunde, VERBESSERN_GRENZE, VERBESSERN_NICHT_BEWERTET } from "./engine/planer-verbessern.mjs";
+import { vorschlagBasis, planerSperre, patchAnwenden, ersetzenAnwenden, ersetzenRueckgaengigPruefen, ersetzenRueckgaengigAnwenden, ERSETZEN_ART,
+  ERSETZEN_PROTOKOLL, benutzerkennungOk } from "./engine/planer-uebernahme.mjs";
+import { kontextAus, planerAktionErlaubt, planerSchreiben, planerProtokoll, planerAenderungen, planerBetrieb, planerUnterbesetzt } from "./planer-aktion.mjs";
+import { betriebstag } from "./betriebszeit.mjs";
+import { bestandLesenStreng, unterRaumsperre } from "./bestand.mjs";
+import { monatAbgeschlossen } from "./monatsabschluss.mjs";
+import { freigegebeneMonate, planFreigabeAktiv, istEntwurfstag } from "./planfreigabe.mjs";
+import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
+
+/** Die Wege dieser Aktion (Pfad nach „/api/“). */
+export const VERBESSERN_WEGE = Object.freeze(["planer-verbessern", "planer-verbessern-uebernahme", "planer-verbessern-rueckgaengig", "planer-verbessern-ablehnen"]);
+/** Variante der Änderungsliste (eine Liste; mehrere Varianten: Betreiberentscheidung offen). */
+export const VERBESSERN_VARIANTE = "standard";
+/** Höchstdauer einer gehaltenen Liste: 24 h (jede Änderung am Betrieb macht sie ohnehin ungültig: basis). */
+export const VERBESSERN_FRIST = Object.freeze({ hoechstMs: 24 * 60 * 60 * 1000 });
+/** Grenzen der gehaltenen Listen (Arbeitsspeicher; je Änderung rund 300 Byte): je Besitzer verdrängt die älteste eigene (nie eine laufende,
+    nie eine fremde); Raum, Gesamtzahl und Gesamtgröße weisen nur ab (429). */
+export const VERBESSERN_HOECHST = Object.freeze({ jeBesitzer: 5, jeRaum: 30, jeRaumAenderungen: 5000, gesamt: 2000, gesamtAenderungen: 50000 });
+
+/** Nur für Prüfungen: Grenzen ersetzen (wirkt nur unter vitest). */
+export const _pruefhaken = Object.seal({ hoechst: null });
+const haken = () => (typeof process !== "undefined" && process.env && process.env.VITEST ? _pruefhaken : { hoechst: null });
+
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
+const LISTE_ID = /^vv-[0-9a-f]{32}$/;
+/** PLANER_AN — ausschließlich der Schalter im Code (bleibt AUS). */
+const planerFrei = () => /** @type {boolean} */ (PLANER_AN) === true;
+
+const STATUS = Object.freeze({
+  "anfrage-ungueltig": 400, "monat-ungueltig": 400, "auswahl-ungueltig": 400, "auswahl-leer": 400, "auswahl-doppelt": 400, "auswahl-zu-gross": 413,
+  "keine-berechtigung": 403,
+  "vorschlag-unbekannt": 404, "rueckgaengig-unbekannt": 404, "betrieb-unbekannt": 404,
+  "vorschlag-abgelaufen": 410, "rueckgaengig-abgelaufen": 410,
+  "verbesserung-abgelehnt": 422, "aufwand-erschoepft": 422, "rueckgaengig-ungueltig": 422, "betrieb-ungueltig": 422, "bestand-grenze": 422,
+  "eintrag-abgelehnt": 422, "vorschlag-ungueltig": 422,
+  "zu-viele-vorschlaege": 429,
+  "pruefung-fehlgeschlagen": 500, "anwendung-fehlgeschlagen": 500, "schreiben-unklar": 500,
+  "schreiben-fehlgeschlagen": 503,
+  "planer-nicht-freigegeben": 409, "planer-pausiert": 409, "planer-im-betrieb-aus": 409, "vergangen": 409, "monat-abgeschlossen": 409,
+  "monat-veroeffentlicht": 409, "plan-sichtbar": 409, "benutzerkennung-fehlt": 409, "nicht-bewertet-unbestaetigt": 409,
+  "bereits-uebernommen": 409, "bereits-abgelehnt": 409, "uebernahme-laeuft": 409, "seit-vorschlag-geaendert": 409, "konflikt": 409, "protokoll-voll": 409,
+  "bereits-rueckgaengig": 409, "seit-uebernahme-geaendert": 409, "bestaetigung-fehlt": 409, "anheftungen-unlesbar": 409, "zeit-ungueltig": 409, "angeheftet": 409,
+});
+const statusVon = (code) => STATUS[code] || 409;
+const nein = (code, mehr = {}) => ({ status: statusVon(code), ausgang: "abgewiesen", spur: `Verbessern: ${code}`, daten: { ok: false, code, fehler: code, ...mehr } });
+/**
+ * Sehen Beschäftigte einen der Tage schon (planfreigabe.mjs istEntwurfstag)? Ein Tag nach heute ist nur dann Entwurf, wenn die Planfreigabe im
+ * Betrieb wirkt (Pflicht oder mindestens ein freigegebener Monat) UND sein Monat nicht freigegeben ist; sonst ist er sichtbar und darf durch
+ * Intelligence nie geändert werden (Betreiberentscheidung 2026-11-28 b). Tagesgenau; Tage bis heute sind ohnehin gesperrt (vergangen).
+ * null = alle Tage sind Entwurf; sonst die Absage: `monat-veroeffentlicht` (Monat freigegeben, Hinweis entwurfsweg) bzw. `plan-sichtbar`
+ * (Betrieb nutzt die Planfreigabe nicht: nichts ist Entwurf, Hinweis planfreigabe).
+ * @param {any} m @param {string[]} tage @param {string} heute
+ */
+function sichtbarAbsage(m, tage, heute) {
+  if (!planFreigabeAktiv(m)) return nein("plan-sichtbar", { hinweis: "planfreigabe" });
+  for (const d of tage) if (d > heute && !istEntwurfstag(m, d, heute))
+    return freigegebeneMonate(m).has(d.slice(0, 7)) ? nein("monat-veroeffentlicht", { hinweis: "entwurfsweg" }) : nein("plan-sichtbar", { hinweis: "planfreigabe" });
+  return null;
+}
+/** Alle Tage eines Monats JJJJ-MM. */
+const tageDes = (ym) => { const n = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate(); return Array.from({ length: n }, (_, i) => `${ym}-${String(i + 1).padStart(2, "0")}`); };
+const abgelehntAus = (r) => (Array.isArray(r.abgelehnt) ? { abgelehnt: r.abgelehnt.map((a) => ({ index: a.index, grund: a.grund })) } : {});
+const rumpfNur = (rumpf, felder) => istObjekt(rumpf) && Object.keys(rumpf).every((k) => felder.includes(k));
+
+/** Engine-Gründe → feste Kennungen (nie ein Text des Kerns). */
+const ENGINE_CODE = Object.freeze({ monat_abgeschlossen: "monat-abgeschlossen", anheftungen_unlesbar: "anheftungen-unlesbar", aufwand: "aufwand-erschoepft",
+  betrieb_ungueltig: "betrieb-ungueltig", monat_ungueltig: "monat-ungueltig", heute_ungueltig: "zeit-ungueltig", ergebnis_passt_nicht: "verbesserung-abgelehnt" });
+/** Prüfkennungen des Abgleichs, die nach außen dürfen (Werteliste). */
+const PRUEFUNGEN = Object.freeze(["form", "kennung", "tag", "wirkung", "bestand", "dublette", "vorwert", "nachwert", "angeheftet", "vorgabe", "verdraengt",
+  "nachpruefung", "ersatzruhe", "istdaten", "neuer_befund", "ausloeser"]);
+const engineNein = (r) => {
+  const code = ENGINE_CODE[r && r.grund] || "pruefung-fehlgeschlagen";
+  return nein(code, code === "verbesserung-abgelehnt" && PRUEFUNGEN.includes(r.pruefung) ? { pruefung: r.pruefung } : {});
+};
+
+/** Stabile Benutzerkennung der Sitzung (Personenkennung, nie der Name) — oder null. */
+export function benutzerAus(sitzung) {
+  if (!istObjekt(sitzung) || sitzung.person === null || sitzung.person === undefined) return null;
+  const s = String(sitzung.person);
+  return benutzerkennungOk(s) ? s : null;
+}
+/** Die Kennung gehört zu einer Person dieses Betriebs. */
+const imBetrieb = (m, benutzer) => Array.isArray(m.personen) && m.personen.some((p) => istObjekt(p) && String(p.id) === benutzer);
+
+/* --------------------------- gehaltene Listen (Arbeitsspeicher) --------------------------- */
+/** @type {Map<string, any>} */
+const LISTEN = new Map();
+const besitzAus = (sitzung, mandantId, benutzer) => Object.freeze({ raum: String(sitzung.bestand), mandantId: String(mandantId), wer: `p:${benutzer}` });
+const gleicherBesitz = (a, b) => a.raum === b.raum && a.mandantId === b.mandantId && a.wer === b.wer;
+const grenzen = () => haken().hoechst || VERBESSERN_HOECHST;
+const groesse = (v) => (Array.isArray(v.aenderungen) ? v.aenderungen.length : 0);
+
+/** Abgelaufene Listen löschen. */
+export function listenAufraeumen(jetztMs = Date.now()) {
+  for (const [id, v] of LISTEN) if (jetztMs > v.gueltigBisMs) LISTEN.delete(id);
+}
+/** Nur für Prüfungen. */
+export const _listen = { anzahl: () => LISTEN.size, leeren: () => LISTEN.clear(), roh: (id) => LISTEN.get(id) || null };
+setInterval(() => listenAufraeumen(), 10 * 60 * 1000).unref();
+
+/** Die Liste holen — nur für den Besitzer (Raum, Person; Betrieb nach dem Lesen). { v } oder { code }. */
+function listeHolen(id, sitzung, benutzer, jetztMs) {
+  if (typeof id !== "string" || !LISTE_ID.test(id)) return { code: "anfrage-ungueltig" };
+  const v = LISTEN.get(id);
+  if (!v || !gleicherBesitz(v.besitz, besitzAus(sitzung, v.besitz.mandantId, benutzer))) return { code: "vorschlag-unbekannt" };
+  /* Betrieb der Sitzung (falls sie ihn trägt) vor allem anderen: Eine Sitzung eines zweiten Betriebs im selben Raum mit gleicher Personenkennung
+     unterscheidet nie „abgelaufen“ von „unbekannt“ und setzt nie die Laufmarke (Review #623 D2). */
+  if (sitzung.mandantId !== undefined && sitzung.mandantId !== null && String(sitzung.mandantId) !== v.besitz.mandantId) return { code: "vorschlag-unbekannt" };
+  if (jetztMs > v.gueltigBisMs) { LISTEN.delete(id); return { code: "vorschlag-abgelaufen" }; }
+  return { v };
+}
+
+/** Zeitraum (Tage) einer Liste von Änderungen. */
+const zeitraumAus = (liste) => { const t = liste.map((x) => x.datum).sort(); return { von: t[0], bis: t[t.length - 1] }; };
+/** Protokolleintrag einer Ablehnung (ohne Person|Tag, Namen, Gründe). */
+const ablehnungsEintrag = (liste, kontext, benutzer, vorgang) => ({ modul: "planer", art: ERSETZEN_PROTOKOLL.abgelehnt, am: kontext.jetzt, von: benutzer,
+  rolle: kontext.rolle, variante: VERBESSERN_VARIANTE, anzahl: liste.length, zeitraum: zeitraumAus(liste), vorgang });
+
+/**
+ * Warnung nach einer Rücknahme (warnen, nicht sperren — Betreiberentscheidung a „auf dem aktuellen Stand neu geprüft“): Die Rücknahme stellt den
+ * Ausgangsstand her, also auch seinen Konflikt; spätere unabhängige Änderungen an ANDEREN Schlüsseln können weitere Befunde ergeben. Gemeldet
+ * werden nur Zahlen: TATSÄCHLICH NEU entstandene Befunde je Stufe (verbessernNeueBefunde: jetziger Stand gegen Stand mit der Rücknahme — Umgebung
+ * mit Folgetagen und Monats-/Jahreswechsel, alle Personen, Ersatzruhe ± 111 Tage beider Personen, Vorgaben) und die Unterbesetzung je Tag und Dienst
+ * (dieselbe Rechnung wie die Planvorschlag-Rücknahme). null je Teil = nicht bewertbar.
+ * @param {any} mVor jetziger Betrieb @param {any} mNach Betrieb mit der Rücknahme @param {any[]} eintraege Schlüsselpaare des Datensatzes @param {string} heute
+ */
+function warnungNach(mVor, mNach, eintraege, heute) {
+  const liste = Array.isArray(eintraege) ? eintraege : [];
+  /* Die Dienste der wiederhergestellten Einteilungen: der Vorwert des von-Schlüssels (gerade Stellen). */
+  const dienste = liste.filter((e, i) => i % 2 === 0 && e && typeof e.vorher === "string" && e.vorher !== "-").map((e) => ({ schluessel: e.schluessel, nachher: e.vorher }));
+  /* Paare: gerade Stelle = von-Schlüssel (wiederhergestellte Einteilung), ungerade = Ersatzperson (wird frei). */
+  const paare = [];
+  for (let i = 0; i + 1 < liste.length; i += 2) {
+    const v = liste[i], n = liste[i + 1];
+    if (!v || !n || typeof v.schluessel !== "string" || typeof n.schluessel !== "string") continue;
+    paare.push({ datum: v.schluessel.slice(-10), dienstId: v.vorher, wiederPersonId: v.schluessel.slice(0, v.schluessel.lastIndexOf("|")),
+      freiPersonId: n.schluessel.slice(0, n.schluessel.lastIndexOf("|")) });
+  }
+  let befunde = null;
+  try { befunde = paare.length ? verbessernNeueBefunde(mVor, mNach, paare, { heute }) : null; } catch { befunde = null; }
+  /* Nie „unbedenklich“: Ausgleichszeitraum und Wunsch sind nie bewertet; jede Lücke (null, nichtBewertbar > 0) heißt „nicht vollständig bewertbar“. */
+  return { befunde, unterbesetzt: dienste.length ? planerUnterbesetzt(mNach, dienste, heute) : null, vollstaendigBewertbar: false,
+    nichtBewertet: VERBESSERN_NICHT_BEWERTET.filter((k) => k === "ausgleichszeitraum" || k === "wunsch") };
+}
+const WARNUNG_UNBEWERTBAR = Object.freeze({ befunde: null, unterbesetzt: null, vollstaendigBewertbar: false, nichtBewertet: ["ausgleichszeitraum", "wunsch"] });
+
+/* ------------------------------------- Wege ------------------------------------- */
+
+/**
+ * POST /api/planer-verbessern — Plan begutachten (Knopfdruck). Nichts wird geschrieben.
+ * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} e
+ */
+export async function verbessernVorschlag({ store, sitzung, rumpf, jetzt }) {
+  const kontext = kontextAus(sitzung, jetzt);
+  if (!planerAktionErlaubt(sitzung)) return nein("keine-berechtigung");
+  if (!kontext.freigabe) return nein("planer-nicht-freigegeben");
+  if (!rumpfNur(rumpf, ["ym"])) return nein("anfrage-ungueltig");
+  if (typeof rumpf.ym !== "string" || !MONAT.test(rumpf.ym)) return nein("monat-ungueltig");
+  const benutzer = benutzerAus(sitzung);
+  if (!benutzer) return nein("benutzerkennung-fehlt");
+  const ym = rumpf.ym;
+  const heute = betriebstag(jetzt);
+  if (ym < heute.slice(0, 7)) return nein("vergangen");
+  const mit = await bestandLesenStreng(store, sitzung.bestand);
+  const m = planerBetrieb(mit, sitzung);
+  if (!m) return nein("betrieb-unbekannt");
+  if (monatAbgeschlossen(m, ym)) return nein("monat-abgeschlossen");
+  const sichtbar = sichtbarAbsage(m, tageDes(ym), heute);
+  if (sichtbar) return sichtbar;
+  const sperre = planerSperre(m, kontext);
+  if (sperre) return nein(sperre);
+  if (!imBetrieb(m, benutzer)) return nein("benutzerkennung-fehlt");
+  const besitz = besitzAus(sitzung, m.id, benutzer);
+  const jetztMs = jetzt.getTime();
+  listenAufraeumen(jetztMs);
+  /* Grenzen (bis zum Eintragen ohne await): dieselbe Regel wie die Planvorschläge. */
+  const ersetzt = [...LISTEN.values()].find((v) => gleicherBesitz(v.besitz, besitz) && v.ym === ym && !v.laeuft);
+  const G = grenzen();
+  const offen = [...LISTEN.values()].filter((v) => v !== ersetzt);
+  const eigene = offen.filter((v) => gleicherBesitz(v.besitz, besitz));
+  const verdraengbar = eigene.filter((v) => !v.laeuft).sort((a, b) => a.angelegt - b.angelegt);
+  const zuViele = Math.max(0, eigene.length + 1 - G.jeBesitzer);
+  if (zuViele > verdraengbar.length) return nein("zu-viele-vorschlaege");
+  const weg = verdraengbar.slice(0, zuViele);
+  const bleibt = offen.filter((v) => !weg.includes(v));
+  const imRaum = bleibt.filter((v) => v.besitz.raum === besitz.raum && v.besitz.mandantId === besitz.mandantId);
+  if (bleibt.length >= G.gesamt || imRaum.length >= G.jeRaum) return nein("zu-viele-vorschlaege");
+  const basis = vorschlagBasis(m, ym);
+  if (!basis) return nein("betrieb-ungueltig");
+  /** @type {any} */
+  let r;
+  try {
+    r = planVerbessern(m, ym, { heute });
+  } catch {
+    return nein("pruefung-fehlgeschlagen");
+  }
+  if (!r || r.ok !== true) return engineNein(r);
+  const liste = r.aenderungen.map((x) => Object.freeze({ typ: x.typ, datum: x.datum, dienstId: x.dienstId, vonPersonId: x.vonPersonId, nachPersonId: x.nachPersonId, grund: x.grund }));
+  if (liste.length > VERBESSERN_GRENZE.aenderungen) return nein("vorschlag-ungueltig");
+  if (imRaum.reduce((s, v) => s + groesse(v), 0) + liste.length > G.jeRaumAenderungen) return nein("zu-viele-vorschlaege");
+  if (bleibt.reduce((s, v) => s + groesse(v), 0) + liste.length > G.gesamtAenderungen) return nein("zu-viele-vorschlaege");
+  const zaehler = { konflikte: r.konflikte, konflikteAbgeschnitten: r.konflikteAbgeschnitten, unveraendert: r.unveraendert, mitgeloest: r.mitgeloest,
+    ungeprueft: r.ungeprueft, angeheftet: r.angeheftet };
+  const aufwand = { grenze: r.aufwand.grenze, verbraucht: r.aufwand.verbraucht, ausgeschoepft: r.aufwand.ausgeschoepft };
+  const nichtBewertet = [...r.nichtBewertet];
+  if (ersetzt) LISTEN.delete(ersetzt.id);
+  if (liste.length) for (const v of weg) LISTEN.delete(v.id);
+  const gemeinsam = { ym, variante: VERBESSERN_VARIANTE, ...zaehler, nichtBewertet, aufwand, mitteilungen: { versandt: false } };
+  if (!liste.length) return { status: 200, ausgang: "erfolg", spur: "Verbessern: 0 Änderungen", daten: { ok: true, vorschlag: null, aenderungen: [], ...gemeinsam } };
+  const id = `vv-${randomBytes(16).toString("hex")}`;
+  const gueltigBisMs = jetztMs + VERBESSERN_FRIST.hoechstMs;
+  LISTEN.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false, basis, aenderungen: Object.freeze(liste),
+    nichtBewertet: Object.freeze(nichtBewertet) });
+  return { status: 201, ausgang: "erfolg", spur: `Verbessern: ${liste.length} Änderungen vorgeschlagen`,
+    daten: { ok: true, vorschlag: id, gueltigBis: new Date(gueltigBisMs).toISOString(),
+      aenderungen: r.aenderungen.map((x, index) => ({ index, typ: x.typ, datum: x.datum, dienstId: x.dienstId, vonPersonId: x.vonPersonId, nachPersonId: x.nachPersonId,
+        grund: x.grund, wirkung: { vorher: { ...x.wirkung.vorher }, nachher: { ...x.wirkung.nachher } } })), ...gemeinsam } };
+}
+
+/** Auswahl: Indizes in die gehaltene Liste (ganze Zahlen, eindeutig). { auswahl } oder { code }. */
+function auswahlAus(roh, liste) {
+  if (!Array.isArray(roh)) return { code: "auswahl-ungueltig" };
+  if (!roh.length) return { code: "auswahl-leer" };
+  if (roh.length > VERBESSERN_GRENZE.aenderungen) return { code: "auswahl-zu-gross" };
+  const gesehen = new Set();
+  for (const i of roh) {
+    if (!Number.isInteger(i) || i < 0 || i >= liste.length) return { code: "auswahl-ungueltig" };
+    if (gesehen.has(i)) return { code: "auswahl-doppelt" };
+    gesehen.add(i);
+  }
+  const sortiert = [...roh].sort((a, b) => a - b);
+  return { indizes: sortiert, auswahl: sortiert.map((i) => ({ ...liste[i] })), rest: liste.filter((_, i) => !gesehen.has(i)) };
+}
+
+/**
+ * POST /api/planer-verbessern-uebernahme — Teilmenge prüfen (ohne `bestaetigt: true`) oder übernehmen.
+ * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} e
+ */
+export async function verbessernUebernahme({ store, sitzung, rumpf, jetzt }) {
+  if (!planerAktionErlaubt(sitzung)) return nein("keine-berechtigung");
+  if (!planerFrei()) return nein("planer-nicht-freigegeben");
+  if (!rumpfNur(rumpf, ["vorschlag", "auswahl", "bestaetigt", "nichtBewertetBestaetigt"]) || (hat(rumpf, "bestaetigt") && typeof rumpf.bestaetigt !== "boolean")
+    || (hat(rumpf, "nichtBewertetBestaetigt") && typeof rumpf.nichtBewertetBestaetigt !== "boolean")) return nein("anfrage-ungueltig");
+  const benutzer = benutzerAus(sitzung);
+  if (!benutzer) return nein("benutzerkennung-fehlt");
+  const bestaetigt = rumpf.bestaetigt === true;
+  const kontext = kontextAus(sitzung, jetzt, bestaetigt);
+  const h = listeHolen(rumpf.vorschlag, sitzung, benutzer, jetzt.getTime());
+  if (h.code) return nein(h.code);
+  const v = h.v;
+  if (v.zustand === "uebernommen") return nein("bereits-uebernommen");
+  if (v.zustand === "abgelehnt") return nein("bereits-abgelehnt");
+  if (v.laeuft) return nein("uebernahme-laeuft");
+  const a = auswahlAus(rumpf.auswahl, v.aenderungen);
+  if (a.code) return nein(a.code);
+  /* Mehrfachklick: die Marke steht VOR dem ersten await; nur wer sie setzt, nimmt sie wieder weg. */
+  const markeGesetzt = bestaetigt;
+  if (markeGesetzt) v.laeuft = true;
+  try {
+    return await unterRaumsperre(String(sitzung.bestand), async () => {
+      const mit = await bestandLesenStreng(store, sitzung.bestand);
+      const m = planerBetrieb(mit, sitzung);
+      if (!m || String(m.id) !== v.besitz.mandantId) return nein("vorschlag-unbekannt");
+      if (v.zustand === "uebernommen") return nein("bereits-uebernommen");
+      if (v.zustand === "abgelehnt") return nein("bereits-abgelehnt");
+      if (LISTEN.get(v.id) !== v) return nein("vorschlag-unbekannt");   // verdrängt oder verbraucht (Review #623 D1)
+      const heute = betriebstag(jetzt);
+      if (monatAbgeschlossen(m, v.ym)) return nein("monat-abgeschlossen");
+      const sichtbar = sichtbarAbsage(m, a.auswahl.map((x) => x.datum), heute);
+      if (sichtbar) return sichtbar;
+      const sperre = planerSperre(m, kontext);
+      if (sperre) return nein(sperre);
+      if (!imBetrieb(m, benutzer)) return nein("benutzerkennung-fehlt");
+      if (a.auswahl.some((x) => x.datum <= heute)) return nein("vergangen");
+      const basis = vorschlagBasis(m, v.ym);
+      if (!basis || basis !== v.basis) { LISTEN.delete(v.id); return nein("seit-vorschlag-geaendert"); }
+      /* NEU geprüft auf genau diesem Stand: die gewählte Teilmenge gemeinsam, Rang am Server (nie die Wirkung der gehaltenen Liste). */
+      /** @type {any} */
+      const nr = verbesserungNachrechnen(m, v.ym, a.auswahl, { heute });
+      if (!nr.ok) return engineNein(nr);
+      if (nr.nichtBewertet.some((x) => !v.nichtBewertet.includes(x))) return nein("nicht-bewertet-unbestaetigt", { nichtBewertet: [...nr.nichtBewertet] });
+      const ergebnis = { anzahl: a.auswahl.length, nichtGewaehlt: a.rest.length, zeitraum: zeitraumAus(a.auswahl), wirkung: nr.wirkung, nichtBewertet: [...nr.nichtBewertet] };
+      if (!bestaetigt) return { status: 200, ausgang: "erfolg", spur: `Verbessern geprüft: ${a.auswahl.length} Änderungen`,
+        daten: { ok: true, geprueft: true, geschrieben: false, ...ergebnis } };
+      /* Das nicht Bewertete muss AUSDRÜCKLICH bestätigt sein (eigenes Feld, nicht allein durch `bestaetigt`; die Oberfläche zeigt es vorher). */
+      if (rumpf.nichtBewertetBestaetigt !== true) return nein("bestaetigung-fehlt", { nichtBewertet: [...nr.nichtBewertet] });
+      /** @type {any} */
+      const r = ersetzenAnwenden(m, v.ym, a.auswahl, kontext, { benutzer, basis: v.basis, variante: VERBESSERN_VARIANTE });
+      if (!r.ok) return nein(r.grund);
+      const pa = patchAnwenden(m, r.patch);
+      if (!pa.ok) return nein("anwendung-fehlgeschlagen");
+      const id = `pu-${randomBytes(16).toString("hex")}`;
+      const satz = { id, vorschlag: v.id, ...r.rueckgaengig, aufbewahrenBis: aufbewahrenBis(v.ym) };
+      let neuM = planerAenderungen(pa.mandant, r.aenderungen);
+      neuM = planerProtokoll(neuM, { ...r.protokoll, vorgang: v.id }, heute, false);
+      if (!neuM) return nein("protokoll-voll");
+      if (a.rest.length) {
+        neuM = planerProtokoll(neuM, ablehnungsEintrag(a.rest, kontext, benutzer, v.id), heute, false);
+        if (!neuM) return nein("protokoll-voll");
+      }
+      const rest = rueckgaengigFaellig(neuM, heute, { abgeschlossen: (ym) => monatAbgeschlossen(neuM, ym) }).rest;
+      const saetze = [...rest, satz].sort((x, y) => String(x.am).localeCompare(String(y.am)));
+      let verdraengt = 0;
+      while (saetze.length > RUECKGAENGIG_GRENZE.saetze) { saetze.shift(); verdraengt += 1; }
+      neuM = { ...neuM, [RUECKGAENGIG_FELD]: saetze };
+      const w = await planerSchreiben(store, String(sitzung.bestand), mit, m, neuM, "Verbessern", (x) => rueckgaengigListe(x).some((s) => s.id === id), sitzung);
+      if (!w.ok) return nein(w.code);
+      v.zustand = "uebernommen";
+      v.aenderungen = Object.freeze([]);
+      return { status: 200, ausgang: "erfolg", spur: `Verbessern übernommen: ${a.auswahl.length} Änderungen, ${a.rest.length} abgelehnt`,
+        daten: { ok: true, geschrieben: true, uebernahme: id, ...ergebnis, rueckgaengigBis: satz.aufbewahrenBis, rueckgaengigVerdraengt: verdraengt,
+          mitteilungen: { versandt: false, planFreigegeben: r.mitteilungen.planFreigegeben, betroffenePersonen: r.mitteilungen.betroffenePersonen }, etag: w.stand } };
+    });
+  } finally {
+    if (markeGesetzt) v.laeuft = false;
+  }
+}
+
+/**
+ * POST /api/planer-verbessern-rueckgaengig — Rücknahme prüfen (ohne `bestaetigt: true`) oder ausführen. Nur die Rechte (keine Planer-Freigabe);
+ * einmalig (der Datensatz entfällt im selben Schreiben).
+ * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} e
+ */
+export async function verbessernRueckgaengig({ store, sitzung, rumpf, jetzt }) {
+  if (!planerAktionErlaubt(sitzung)) return nein("keine-berechtigung");
+  if (!rumpfNur(rumpf, ["uebernahme", "bestaetigt"]) || (hat(rumpf, "bestaetigt") && typeof rumpf.bestaetigt !== "boolean")
+    || typeof rumpf.uebernahme !== "string" || !RUECKGAENGIG_ID.test(rumpf.uebernahme)) return nein("anfrage-ungueltig");
+  const benutzer = benutzerAus(sitzung);
+  if (!benutzer) return nein("benutzerkennung-fehlt");
+  const bestaetigt = rumpf.bestaetigt === true;
+  const kontext = kontextAus(sitzung, jetzt, bestaetigt);
+  return unterRaumsperre(String(sitzung.bestand), async () => {
+    const mit = await bestandLesenStreng(store, sitzung.bestand);
+    const m = planerBetrieb(mit, sitzung);
+    if (!m) return nein("betrieb-unbekannt");
+    /* Nur Verbessern-Datensätze; ein Planvorschlag-Datensatz hat seinen eigenen Weg (wie unbekannt). */
+    const satz = rueckgaengigListe(m).find((s) => s.id === rumpf.uebernahme && s.art === ERSETZEN_ART);
+    if (!satz) return nein("rueckgaengig-unbekannt");
+    const heute = betriebstag(jetzt);
+    const gilt = rueckgaengigFaellig({ [RUECKGAENGIG_FELD]: [satz] }, heute, { abgeschlossen: (ym) => monatAbgeschlossen(m, ym) }).rest.length === 1;
+    if (!gilt) return nein(monatAbgeschlossen(m, satz.ym) ? "monat-abgeschlossen" : "rueckgaengig-abgelaufen");
+    const sichtbar = sichtbarAbsage(m, (Array.isArray(satz.eintraege) ? satz.eintraege : []).map((e) => String(e && e.schluessel).slice(-10)), heute);
+    if (sichtbar) return sichtbar;
+    if (!imBetrieb(m, benutzer)) return nein("benutzerkennung-fehlt");
+    if (!bestaetigt) {
+      const p = /** @type {any} */ (ersetzenRueckgaengigPruefen(m, satz.ym, satz, kontext));
+      if (!p.ok) return nein(p.grund, abgelehntAus(p));
+      const probe = patchAnwenden(m, { abweichungen: Object.fromEntries(p.eintraege.map((e) => [e.schluessel, e.vorher])) });
+      return { status: 200, ausgang: "erfolg", spur: `Verbessern Rücknahme geprüft: ${p.eintraege.length / 2} Änderungen`,
+        daten: { ok: true, geprueft: true, geschrieben: false, anzahl: p.eintraege.length / 2,
+          warnung: probe.ok ? warnungNach(m, probe.mandant, p.eintraege, heute) : WARNUNG_UNBEWERTBAR } };
+    }
+    const r = /** @type {any} */ (ersetzenRueckgaengigAnwenden(m, satz.ym, satz, kontext, { benutzer, variante: VERBESSERN_VARIANTE }));
+    if (!r.ok) return nein(r.grund, abgelehntAus(r));
+    const pa = patchAnwenden(m, r.patch);
+    if (!pa.ok) return nein("anwendung-fehlgeschlagen");
+    let neuM = planerProtokoll(planerAenderungen(pa.mandant, r.aenderungen), { ...r.protokoll, vorgang: satz.id }, heute, true);
+    const rest = rueckgaengigFaellig(neuM, heute, { abgeschlossen: (ym) => monatAbgeschlossen(neuM, ym) }).rest.filter((s) => s.id !== satz.id);
+    const { [RUECKGAENGIG_FELD]: _weg, ...ohne } = neuM; // eslint-disable-line no-unused-vars
+    neuM = rest.length ? { ...ohne, [RUECKGAENGIG_FELD]: rest } : ohne;
+    const w = await planerSchreiben(store, String(sitzung.bestand), mit, m, neuM, "Verbessern",
+      (x) => !rueckgaengigListe(x).some((s) => s.id === satz.id) && hat(x, "abweichungen"), sitzung);
+    if (!w.ok) return nein(w.code);
+    return { status: 200, ausgang: "erfolg", spur: `Verbessern zurückgenommen: ${r.protokoll.anzahl} Änderungen`,
+      daten: { ok: true, geschrieben: true, anzahl: r.protokoll.anzahl, zeitraum: r.protokoll.zeitraum, warnung: warnungNach(m, neuM, satz.eintraege, heute), etag: w.stand } };
+  });
+}
+
+/**
+ * POST /api/planer-verbessern-ablehnen — die ganze gehaltene Liste ablehnen: `verbessern-abgelehnt` atomar ins Modulprotokoll, Liste entwertet.
+ * Nur die Rechte (kein Planlauf, keine Planänderung).
+ * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} e
+ */
+export async function verbessernAblehnen({ store, sitzung, rumpf, jetzt }) {
+  if (!planerAktionErlaubt(sitzung)) return nein("keine-berechtigung");
+  if (!rumpfNur(rumpf, ["vorschlag"])) return nein("anfrage-ungueltig");
+  const benutzer = benutzerAus(sitzung);
+  if (!benutzer) return nein("benutzerkennung-fehlt");
+  const kontext = kontextAus(sitzung, jetzt);
+  const h = listeHolen(rumpf.vorschlag, sitzung, benutzer, jetzt.getTime());
+  if (h.code) return nein(h.code);
+  const v = h.v;
+  if (v.zustand === "uebernommen") return nein("bereits-uebernommen");
+  if (v.zustand === "abgelehnt") return nein("bereits-abgelehnt");
+  if (v.laeuft) return nein("uebernahme-laeuft");
+  v.laeuft = true;
+  try {
+    return await unterRaumsperre(String(sitzung.bestand), async () => {
+      const mit = await bestandLesenStreng(store, sitzung.bestand);
+      const m = planerBetrieb(mit, sitzung);
+      if (!m || String(m.id) !== v.besitz.mandantId) return nein("vorschlag-unbekannt");
+      if (LISTEN.get(v.id) !== v || v.zustand !== "offen") return nein("bereits-abgelehnt");
+      if (!imBetrieb(m, benutzer)) return nein("benutzerkennung-fehlt");
+      const heute = betriebstag(jetzt);
+      const neuM = planerProtokoll(m, ablehnungsEintrag(v.aenderungen, kontext, benutzer, v.id), heute, false);
+      if (!neuM) return nein("protokoll-voll");
+      const w = await planerSchreiben(store, String(sitzung.bestand), mit, m, neuM, "Verbessern",
+        (x) => istObjekt(x.einstellungen) && Array.isArray(x.einstellungen.modulprotokoll)
+          && x.einstellungen.modulprotokoll.some((e) => istObjekt(e) && e.art === ERSETZEN_PROTOKOLL.abgelehnt && e.vorgang === v.id), sitzung);
+      if (!w.ok) return nein(w.code);
+      const anzahl = v.aenderungen.length;
+      v.zustand = "abgelehnt";
+      v.aenderungen = Object.freeze([]);
+      LISTEN.delete(v.id);
+      return { status: 200, ausgang: "erfolg", spur: `Verbessern abgelehnt: ${anzahl} Änderungen`, daten: { ok: true, geschrieben: true, abgelehnt: anzahl, etag: w.stand } };
+    });
+  } finally {
+    v.laeuft = false;
+  }
+}
+
+/**
+ * Verteiler für daten.mjs.
+ * @param {string} weg @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} e
+ */
+export function verbessernAktion(weg, e) {
+  if (weg === "planer-verbessern") return verbessernVorschlag(e);
+  if (weg === "planer-verbessern-uebernahme") return verbessernUebernahme(e);
+  if (weg === "planer-verbessern-rueckgaengig") return verbessernRueckgaengig(e);
+  if (weg === "planer-verbessern-ablehnen") return verbessernAblehnen(e);
+  return Promise.resolve(nein("anfrage-ungueltig"));
+}

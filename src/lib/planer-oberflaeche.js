@@ -376,6 +376,14 @@ export const VORSCHLAG_FEHLER = Object.freeze({
   "bestaetigung-fehlt": "Es fehlt die ausdrückliche Bestätigung. Es wurde nichts verändert.",
   "anheftungen-unlesbar": "Die Anheftungen des Betriebs sind nicht lesbar. Aus Vorsicht wird nichts verändert, bis die Leitung sie neu gesetzt hat.",
   "zeit-ungueltig": "Die Zeitangabe des Servers war nicht verwertbar. Es wurde nichts verändert.",
+  /* Verbessern (WP-I9 PR-B, server/lib/planer-verbessern-aktion.mjs) */
+  "benutzerkennung-fehlt": "Dieser Zugang ist keiner Person zugeordnet. Bitte persönlich anmelden. Es wurde nichts verändert.",
+  "monat-veroeffentlicht": "Dieser Monat ist veröffentlicht. Er wird hier nicht verändert. Für Änderungen nimmt die Leitung die Freigabe zurück und gibt den Monat danach erneut frei.",
+  "plan-sichtbar": "Dieser Betrieb gibt Monatspläne nicht eigens frei; Beschäftigte sehen den Plan sofort. Deshalb wird hier nichts verändert. Bitte zuerst die Freigabe der Monatspläne aktivieren.",
+  "bereits-abgelehnt": "Diese Änderungsliste ist schon abgelehnt. Bitte bei Bedarf eine neue erstellen.",
+  "nicht-bewertet-unbestaetigt": "Für die gewählten Änderungen ist mehr nicht bewertet als angezeigt. Es wurde nichts übernommen. Bitte die Liste neu erstellen und prüfen.",
+  "verbesserung-abgelehnt": "Die gewählten Änderungen sind auf dem aktuellen Plan so nicht mehr besser oder nicht zusammen möglich. Es wurde nichts übernommen.",
+  "aufwand-erschoepft": "Die Prüfung ist für diesen Betrieb zu umfangreich. Es wurde nichts verändert.",
 });
 /** Texte nach Statuscode, wenn der Server keine bekannte Kennung nennt (nie ein Servertext). */
 const VORSCHLAG_STATUS_TEXT = Object.freeze({

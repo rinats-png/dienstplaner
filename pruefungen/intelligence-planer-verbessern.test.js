@@ -18,7 +18,7 @@
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { planVerbessern, verbesserungAbgleich, verbessernRangVergleich, VERBESSERN_GRENZE, VERBESSERN_GRUENDE, VERBESSERN_RANGFOLGE, VERBESSERN_SCHLUESSEL,
+import { planVerbessern, verbesserungAbgleich, verbesserungNachrechnen, verbessernNeueBefunde, WARNUNG_GRENZE, verbessernRangVergleich, VERBESSERN_GRENZE, VERBESSERN_GRUENDE, VERBESSERN_RANGFOLGE, VERBESSERN_SCHLUESSEL,
   VERBESSERN_TYPEN } from "../server/lib/engine/planer-verbessern.mjs";
 import { PLANER_AN, PLANER_GRENZE } from "../server/lib/engine/planer.mjs";
 import { PLANBEFUND_GRENZE } from "../server/lib/engine/einsatz.mjs";
@@ -682,5 +682,161 @@ describe("B7: neutrale Reihenfolge der Ersatzpersonen", () => {
     n.personen[3].springer = true;
     n.personen[4].teilzeit = { aktiv: false };
     expect(JSON.stringify(lauf(n, "2026-12", "2026-12-01"))).toBe(JSON.stringify(a));
+  });
+});
+
+/* ------------------------------------------------------------------------
+   WP-I9 PR-B: Review #621 C1 (Dienstart „Frei“) und Nachrechnung am Server (verbesserungNachrechnen)
+   ------------------------------------------------------------------------ */
+describe("PR-B: Dienstart namens „Frei“ (Review #621 C1)", () => {
+  it("Ereignis „frei“ trifft auch eine Dienstart ⇒ mehrdeutig ⇒ verletzbar (fail closed): „mindestens“ × frei sperrt dann die Änderung", () => {
+    const m = betrieb();
+    ruhezeit(m, 0, "2026-12-10");
+    const MONAT = { art: "kalendermonat" };
+    const ohneFrei = { ...m, vorgaben: [Z("v-frei", "frei", "muss", "mindestens", 0, MONAT)] };
+    expect(lauf(ohneFrei, "2026-12", "2026-12-01").aenderungen).toHaveLength(1);
+    const mitFrei = { ...ohneFrei, dienstarten: [...m.dienstarten, { id: "FR", kurz: "FR", name: "Frei", start: "08:00", ende: "12:00", pause: 0, farbe: "#999999", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 }, mindestQual: {} }] };
+    expect(lauf(mitFrei, "2026-12", "2026-12-01")).toMatchObject({ ok: true, aenderungen: [], unveraendert: 1 });
+    /* Auch über das Kürzel: Dienstart mit Kürzel „frei“. */
+    const kurz = { ...ohneFrei, dienstarten: [...m.dienstarten, { id: "X9", kurz: "frei", name: "Sonderdienst", start: "08:00", ende: "12:00", pause: 0, farbe: "#999999", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 }, mindestQual: {} }] };
+    expect(lauf(kurz, "2026-12", "2026-12-01").aenderungen).toEqual([]);
+  });
+});
+
+describe("PR-B: verbesserungNachrechnen (Teilmenge, Rang am Server)", () => {
+  const ohneW = (a) => { const { wirkung: _w, ...x } = a; return x; };
+  const zwei = () => {
+    const m = betrieb();
+    m.einstellungen = { ...m.einstellungen, maxFolge: 1 };
+    ruhezeit(m, 0, "2026-12-10");
+    ruhezeit(m, 1, "2026-12-11");
+    return m;
+  };
+  it("Rang neu gerechnet (gleich der Wirkung des Laufs je Einzeländerung), nichtBewertet ausgewiesen; Änderungen mit `wirkung` abgelehnt (form)", () => {
+    const m = zwei();
+    const r = lauf(m, "2026-12", "2026-11-27");
+    expect(r.aenderungen).toHaveLength(2);
+    for (const a of r.aenderungen) {
+      const n = verbesserungNachrechnen(m, "2026-12", [ohneW(a)], { heute: "2026-11-27" });
+      expect(n.ok, JSON.stringify(n)).toBe(true);
+      expect(verbessernRangVergleich(n.wirkung.nachher, n.wirkung.vorher)).toBeLessThan(0);
+      expect(n.wirkung.nachher.gesetz).toBe(n.wirkung.vorher.gesetz - 1);
+      expect(n.nichtBewertet).toEqual(expect.arrayContaining(["ausgleichszeitraum", "wunsch"]));
+    }
+    expect(verbesserungNachrechnen(m, "2026-12", [r.aenderungen[0]], { heute: "2026-11-27" })).toMatchObject({ ok: false, pruefung: "form" });
+    expect(verbesserungNachrechnen(m, "2026-12", [], { heute: "2026-11-27" })).toMatchObject({ ok: false, pruefung: "form" });
+    const beide = verbesserungNachrechnen(m, "2026-12", r.aenderungen.map(ohneW), { heute: "2026-11-27" });
+    expect(beide.ok).toBe(true);
+    expect(beide.wirkung.nachher.gesetz).toBe(beide.wirkung.vorher.gesetz - 2);
+  });
+  it("Wechselwirkung: zwei je für sich gültige Änderungen mit derselben Ersatzperson an Folgetagen ⇒ gemeinsam abgelehnt; ohne Auslöser ⇒ abgelehnt", () => {
+    const m = zwei();
+    const r = lauf(m, "2026-12", "2026-11-27");
+    const a = ohneW(r.aenderungen[0]);
+    const b = { ...ohneW(r.aenderungen[1]), nachPersonId: a.nachPersonId };
+    expect(verbesserungNachrechnen(m, "2026-12", [b], { heute: "2026-11-27" }).ok).toBe(true);
+    expect(verbesserungNachrechnen(m, "2026-12", [a, b], { heute: "2026-11-27" })).toMatchObject({ ok: false, grund: "ergebnis_passt_nicht" });
+    const ohneAusloeser = { typ: "ersetzen", datum: "2026-12-09", dienstId: "S", vonPersonId: "tp-1000", nachPersonId: "tp-1004", grund: "ruhezeit" };
+    expect(verbesserungNachrechnen(m, "2026-12", [ohneAusloeser], { heute: "2026-11-27" })).toMatchObject({ ok: false, pruefung: "ausloeser" });
+    /* Tag heute oder früher: nie. */
+    expect(verbesserungNachrechnen(m, "2026-12", [a], { heute: "2026-12-10" })).toMatchObject({ ok: false, pruefung: "tag" });
+  });
+});
+
+describe("PR-B: Warnung nach einer Rücknahme (verbessernNeueBefunde, Betreiberauftrag zu B1)", () => {
+  /* Paar: am Tag d bekommt `wieder` (Person i) den Dienst zurück, `frei` (Person j) wird frei. vorher = jetziger Stand, nachher = mit Rücknahme. */
+  const paar = (d, da, i, j) => ({ datum: d, dienstId: da, wiederPersonId: `tp-${1000 + i}`, freiPersonId: `tp-${1000 + j}` });
+  const zurueck = (vorher, d, da, i, j) => { const n = kopie(vorher); n.abweichungen[`tp-${1000 + i}|${d}`] = da; n.abweichungen[`tp-${1000 + j}|${d}`] = "-"; return n; };
+  const mitE = (vorher, d, da, i, j, heute = "2026-11-27") => verbessernNeueBefunde(vorher, zurueck(vorher, d, da, i, j), [paar(d, da, i, j)], { heute });
+  it("Spätdienst am Tag d zurück, Frühdienst am Folgetag d+1 (Befund trägt d+1): genau ein neuer Gesetzesverstoß, ohne Folgetag keiner", () => {
+    const m = betrieb();
+    setze(m, 3, "2026-12-10", "S"); setze(m, 0, "2026-12-10", "-");
+    const ohne = mitE(m, "2026-12-10", "S", 0, 3);
+    setze(m, 0, "2026-12-11", "F");
+    const mit = mitE(m, "2026-12-10", "S", 0, 3);
+    expect(ohne.gesetz).toBe(0);
+    expect(mit.gesetz, JSON.stringify(mit)).toBe(1);   // ruhezeit am 11.12., einmal gezählt
+  });
+  it("Monats- und Jahreswechsel (31.12. / 01.01.)", () => {
+    const m = betrieb();
+    setze(m, 3, "2026-12-31", "S"); setze(m, 0, "2026-12-31", "-"); setze(m, 0, "2027-01-01", "F");
+    const mit = mitE(m, "2026-12-31", "S", 0, 3, "2026-12-20");
+    expect(mit.gesetz, JSON.stringify(mit)).toBeGreaterThanOrEqual(1);
+    const m2 = betrieb();
+    setze(m2, 3, "2026-12-31", "S"); setze(m2, 0, "2026-12-31", "-");
+    expect(mitE(m2, "2026-12-31", "S", 0, 3, "2026-12-20").gesetz).toBe(0);
+  });
+  it("neu entstehendes Ersatzruheproblem (Sonntag zurück, die zwei Wochen danach voll belegt) wird gezählt; mit freien Tagen nicht", () => {
+    const voll = betrieb(), leer = betrieb();
+    for (const m of [voll, leer]) { setze(m, 3, "2026-12-13", "F"); setze(m, 0, "2026-12-13", "-"); }
+    for (const d of tageVon("2026-11-28", "2026-12-27")) if (d !== "2026-12-13") setze(voll, 0, d, "F");   // kein freier Tag um den Sonntag
+    const a = mitE(voll, "2026-12-13", "F", 0, 3), b = mitE(leer, "2026-12-13", "F", 0, 3);
+    expect([a.gesetz, b.gesetz], JSON.stringify({ a, b })).toEqual([1, 0]);   // genau einmal, obwohl Umgebung und Monatsrechnung ihn beide sehen
+  });
+  it("Muss-Vorgaben: Freiwerden der Ersatzperson unter „höchstens N freie Tage“ bzw. Blockregel ⇒ nicht bewertbar (nie unbedenklich)", () => {
+    const m = betrieb();
+    setze(m, 3, "2026-12-10", "F"); setze(m, 0, "2026-12-10", "-");
+    expect(mitE(m, "2026-12-10", "F", 0, 3).nichtBewertbar).toBe(0);
+    const nur3 = { art: "personen", personen: ["tp-1003"] };
+    const frei = { ...m, vorgaben: [{ ...Z("v-frei", "frei", "muss", "hoechstens", 8, { art: "kalendermonat" }), geltung: nur3 }] };
+    expect(mitE(frei, "2026-12-10", "F", 0, 3).nichtBewertbar).toBeGreaterThanOrEqual(1);
+    const block = { ...m, vorgaben: [{ ...Z("v-blk", "F", "muss", "mindestens", 0), regelart: "blockregel", parameter: {}, geltung: nur3 }] };
+    expect(mitE(block, "2026-12-10", "F", 0, 3).nichtBewertbar).toBeGreaterThanOrEqual(1);
+  });
+  it("Dienst über 10 h zurück ⇒ nicht bewertbar; Qualifikation am Dienst (Dritte) ⇒ qualifikation; unverändert ⇒ nichts; Sicht mit gekürzten Ist-Daten ⇒ null", () => {
+    const m = betrieb(5, { qual: (i) => i >= 3 });
+    m.dienstarten.push({ ...m.dienstarten[0], id: "L", kurz: "L", name: "Langdienst", start: "06:00", ende: "18:30", pause: 45 });
+    setze(m, 3, "2026-12-10", "L"); setze(m, 0, "2026-12-10", "-");
+    expect(mitE(m, "2026-12-10", "L", 0, 3).nichtBewertbar).toBeGreaterThanOrEqual(1);
+    const q = betrieb(5, { qual: (i) => i >= 3 });
+    q.dienstarten[0].mindestQual = { qt: 1 };
+    setze(q, 4, "2026-12-10", "F"); setze(q, 2, "2026-12-10", "F"); setze(q, 0, "2026-12-10", "-");
+    expect(mitE(q, "2026-12-10", "F", 0, 4).qualifikation).toBeGreaterThanOrEqual(1);
+    const gleich = verbessernNeueBefunde(q, q, [paar("2026-12-10", "F", 0, 4)], { heute: "2026-11-27" });
+    expect(gleich).toEqual({ gesetz: 0, qualifikation: 0, muss: 0, sonstige: 0, nichtBewertbar: 0 });
+    expect(verbessernNeueBefunde({ ...q, sichtIstDaten: { umfang: "eigene", person: "tp-1000" } }, q, [paar("2026-12-10", "F", 0, 4)], { heute: "2026-11-27" })).toBeNull();
+    expect(verbessernNeueBefunde(q, q, [], { heute: "2026-11-27" })).toBeNull();
+  });
+});
+
+describe("PR-B: Warnung — Delta-Review #623 (Ersatzruhe außerhalb der Umgebung, Schwere, Kostengrenze)", () => {
+  const paar = (d, da, i, j) => ({ datum: d, dienstId: da, wiederPersonId: `tp-${1000 + i}`, freiPersonId: `tp-${1000 + j}` });
+  const zurueck = (vorher, d, da, i, j) => { const n = kopie(vorher); n.abweichungen[`tp-${1000 + i}|${d}`] = da; n.abweichungen[`tp-${1000 + j}|${d}`] = "-"; return n; };
+  it("N10-Fall des Reviewers: Sonntag d zurück verschiebt die gierige Ersatzruhe-Zuordnung, der offene Anspruch steht auf d+14 (außerhalb der Umgebung) — genau einmal gezählt", () => {
+    /* d = So 07.02.2027 (keine Feiertage 25.01.–06.03. in HE). Arbeit an jedem Tag d−13 … d+27 außer d−9 (29.01.), d+12 (19.02.), d+20 (27.02.),
+       d+21 (So 28.02., nie Ersatztag); im jetzigen Stand ist auch d frei. Ansprüche entstehen durch Sonntagsarbeit: vorher d−7, d+7, d+14 (alle
+       erfüllt: 29.01., 19.02., 27.02.); nachher zusätzlich d ⇒ d → 19.02., d+7 → 27.02., d+14 bleibt offen. */
+    const d = "2027-02-07";
+    const m = betrieb();
+    for (const t of tageVon(addDays(d, -13), addDays(d, 27))) if (![addDays(d, -9), addDays(d, 12), addDays(d, 20), addDays(d, 21), d].includes(t)) setze(m, 0, t, "F");
+    setze(m, 0, d, "-"); setze(m, 3, d, "F");
+    const n = zurueck(m, d, "F", 0, 3);
+    const umg = { a: addDays(d, -7), b: addDays(d, 7) };
+    const offenNach = mitTagesdatum("2026-11-27", () => pruefen(n, "2027-02-01", "2027-02-28").filter((b) => b.art === "ersatzruhe" && b.personId === "tp-1000").map((b) => b.datum));
+    const offenVor = mitTagesdatum("2026-11-27", () => pruefen(m, "2027-02-01", "2027-02-28").filter((b) => b.art === "ersatzruhe" && b.personId === "tp-1000").map((b) => b.datum));
+    expect(offenVor).toEqual([]);
+    expect(offenNach).toEqual([addDays(d, 14)]);
+    expect(addDays(d, 14) > umg.b).toBe(true);
+    const w = verbessernNeueBefunde(m, n, [paar(d, "F", 0, 3)], { heute: "2026-11-27" });
+    expect(w.gesetz, JSON.stringify(w)).toBe(1);
+  });
+  it("D1: steigt nur die Schwere eines Konflikts ohne Rechtsstufe (Unterbesetzung warn → danger), zählt er als neu (sonstige)", () => {
+    const m = betrieb();
+    m.dienstarten[0].mindest = { mo_do: 2, fr: 2, sa: 2, so: 2 };
+    setze(m, 3, "2026-12-10", "F"); setze(m, 0, "2026-12-10", "-");
+    /* vorher 1 von 2 (warn), nachher 0 von 2 (danger): die Rücknahme gibt tp-1000 einen Spätdienst, tp-1003 wird frei. */
+    const w = verbessernNeueBefunde(m, zurueck(m, "2026-12-10", "S", 0, 3), [paar("2026-12-10", "S", 0, 3)], { heute: "2026-11-27" });
+    expect(w.sonstige, JSON.stringify(w)).toBeGreaterThanOrEqual(1);
+  });
+  it("C1: Kostengrenze — mehr Paare als WARNUNG_GRENZE.paare oder zu viele Personentage ⇒ null (nicht bewertbar, nie „keine Befunde“)", () => {
+    const m = betrieb();
+    setze(m, 3, "2026-12-10", "F"); setze(m, 0, "2026-12-10", "-");
+    const n = zurueck(m, "2026-12-10", "F", 0, 3);
+    expect(WARNUNG_GRENZE.paare).toBe(50);
+    expect(verbessernNeueBefunde(m, n, Array.from({ length: WARNUNG_GRENZE.paare + 1 }, () => paar("2026-12-10", "F", 0, 3)), { heute: "2026-11-27" })).toBeNull();
+    const gross = betrieb(1500);
+    const g = verbessernNeueBefunde(gross, gross, [paar("2026-12-10", "F", 0, 3)], { heute: "2026-11-27" });
+    expect(g).toBeNull();
+    expect(verbessernNeueBefunde(m, n, [paar("2026-12-10", "F", 0, 3)], { heute: "2026-11-27" })).not.toBeNull();
   });
 });

@@ -127,6 +127,7 @@ const ganz = (x, min, max) => typeof x === "number" && Number.isInteger(x) && x 
 const zahlOderNull = (x) => x === null || (typeof x === "number" && Number.isFinite(x) && x >= 0);
 /** @param {string} grund @returns {{ ok: false, grund: string }} */
 const nein = (grund) => ({ ok: false, grund });
+/** @param {string} pruefung @returns {{ ok: false, grund: string, pruefung: string }} */
 const passtNicht = (pruefung) => ({ ok: false, grund: "ergebnis_passt_nicht", pruefung });
 const monatOk = (ym) => typeof ym === "string" && MONAT.test(ym) && Number(ym.slice(5, 7)) >= 1 && Number(ym.slice(5, 7)) <= 12
   && Number(ym.slice(0, 4)) >= 2000 && Number(ym.slice(0, 4)) <= 2100;
@@ -243,8 +244,11 @@ const vorgabenZaehlen = (bef) => ({ muss: bef.filter((x) => x.regel === "vorgabe
 function zaehlregelWirktBeimEntfernen(m, par) {
   const klein = (x) => String(x === undefined || x === null ? "" : x).trim().toLowerCase();
   const e = klein(par.ereignis);
+  /* Zuerst gegen die Dienstarten (Kennung, Kürzel, Name; Review #621 C1): Eine Dienstart namens „Frei“ macht das Ereignis „frei“
+     mehrdeutig (Dienst X oder freier Tag) — dann gilt die Regel als verletzbar (fail closed). */
+  const dienst = e !== "" && m.dienstarten.some((da) => [da.id, da.kurz, da.name].some((x) => x !== undefined && x !== null && x !== "" && klein(x) === e));
   const frei = e === "frei";
-  const dienst = !frei && e !== "" && m.dienstarten.some((da) => [da.id, da.kurz, da.name].some((x) => x !== undefined && x !== null && x !== "" && klein(x) === e));
+  if (dienst && frei) return true;
   if (par.richtung === "hoechstens" && dienst) return false;
   if (par.richtung === "mindestens" && frei) return false;
   return true;
@@ -512,6 +516,91 @@ function verbessernRechnen(m, ym, o, anh) {
   return ergebnis;
 }
 
+/** Fachliche Identität eines Befunds über gleiche Prüfbereiche vorher/nachher: Art, Person bzw. Bezug, Bezugstag (bei Ruhezeit/Folge der spätere
+    Dienst), Regel/Bezug — nicht allein das Datum. Ersatzruhe: Art, Person, Tag (auch aus der Monatsrechnung, damit nichts doppelt zählt). */
+const identitaet = (x) => (x.art === "ersatzruhe" ? `ersatzruhe|${x.personId}|${x.datum}` : `${x.art}|${x.personId === undefined || x.personId === null ? "" : x.personId}|${x.datum}|${x.ref}`);
+/** Arten, die nur Darstellung/Statistik sind (nie Konflikt). */
+const NIE_KONFLIKT = Object.freeze(["regelsatz", "entgelt", "vorsorge"]);
+/** Kostengrenze der Warnung (Delta-Review #623 C1): höchstens so viele Paare und Personentage je Prüfung; darüber gar nicht bewertbar (null). */
+export const WARNUNG_GRENZE = Object.freeze({ paare: 50, personenTage: 20000 });
+const SCHWERE_RANG = Object.freeze({ warn: 1, danger: 2 });
+
+/**
+ * Warnung nach einer Rücknahme (WP-I9 PR-B; Delta-Review #623 und Betreiberauftrag 2026-11-28 zu B1): die TATSÄCHLICH NEU entstandenen
+ * Befunde, wenn `nachher` (Stand mit der Rücknahme) gegen `vorher` (jetziger Stand) steht. Prüfbereich je wiederhergestellter Ersetzung:
+ * (1) die Umgebung des Tags wie im Lauf (Tag ± R, R aus maxFolge/maxNachtFolge, mindestens 7, ganze Woche — Folgetage, Monats- und
+ * Jahreswechsel eingeschlossen) für ALLE Personen (die beiden betroffenen und Dritte am selben Dienst/Tag über Besetzung, Qualifikation,
+ * Fachkraftquote); (2) die Ersatzruhe beider Personen in jeder Monatsansicht, die den Tag lesen kann (± 111 Tage, wie planbefundeNeu);
+ * (3) die Vorgaben: die wiederhergestellte Einteilung (Muss-/ungeprüfte Vorgabenbefunde wie hindernisBefunde) und das Freiwerden der
+ * Ersatzperson (Zähl-, Block-, Musterregel, die Entfernen verletzen kann: nur pauschal bewertbar ⇒ nicht bewertbar).
+ * Vergleich über die fachliche Identität (identitaet), jede Identität höchstens einmal; gezählt nur neu oder in höherer Stufe.
+ * Stufen: gesetz | qualifikation | muss | sonstige (Konflikt ohne Rechtsstufe, z. B. Besetzung, Urlaubsobergrenze) | nichtBewertbar
+ * (Tagesgrenze ohne belegte § 7-Regelung, Ist-Daten offen, Vorgaben nur pauschal, Budget erschöpft). Nur Zahlen. null = gar nicht bewertbar.
+ * Was nie bewertet ist (Ausgleichszeitraum, Wunsch), steht in der Warnung der Aktion; die Warnung behauptet daher nie „unbedenklich“.
+ * @param {any} vorher @param {any} nachher
+ * @param {{ datum: string, dienstId: any, wiederPersonId: any, freiPersonId: any }[]} paare wiederhergestellte Einteilung (wieder) und frei werdende Ersatzperson (frei)
+ * @param {{ heute: string }} opt
+ * @returns {{ gesetz: number, qualifikation: number, muss: number, sonstige: number, nichtBewertbar: number } | null}
+ */
+export function verbessernNeueBefunde(vorher, nachher, paare, opt) {
+  try {
+    if (!betriebOk(vorher) || !betriebOk(nachher) || !Array.isArray(paare) || !paare.length || !istObjekt(opt) || !tagOk(opt.heute)) return null;
+    if (!paare.every((x) => istObjekt(x) && tagOk(x.datum))) return null;
+    if (paare.length > WARNUNG_GRENZE.paare) return null;   // fail closed: nicht bewertbar statt unbegrenzter Rechnung unter der Sperre
+    return mitTagesdatum(opt.heute, () => {
+      const V = pruefstand(vorher), N = pruefstand(nachher);
+      const z = { gesetz: 0, qualifikation: 0, muss: 0, sonstige: 0, nichtBewertbar: 0 };
+      const gezaehlt = new Set();
+      const zaehle = (id, s) => { if (gezaehlt.has(id)) return; gezaehlt.add(id); z[s] += 1; };
+      /* (1) Umgebung, alle Personen. */
+      let a = null, b = null;
+      for (const x of paare) { const u = umgebung(nachher, x.datum); if (a === null || u.a < a) a = u.a; if (b === null || u.b > b) b = u.b; }
+      if (Math.max(1, nachher.personen.length) * tageZwischen(a, b) > WARNUNG_GRENZE.personenTage) return null;
+      const vB = befundeMitStufe(V, a, b), nB = befundeMitStufe(N, a, b);
+      if (nB.istOffen && !vB.istOffen) zaehle("istdaten", "nichtBewertbar");
+      else if (nB.istOffen) z.nichtBewertbar += 1;
+      const alt = new Map();
+      for (const { b: x, s } of vB.liste) { const id = identitaet(x); alt.set(id, Math.max(alt.get(id) || 0, STUFE_ZAHL[s])); }
+      for (const { b: x, s } of nB.liste) { const id = identitaet(x); if (!alt.has(id) || alt.get(id) < STUFE_ZAHL[s]) zaehle(id, s); }
+      /* Sonstige Konflikte (ohne Rechtsstufe), neu: Achtung/Warnung, nicht reine Darstellung. */
+      const konflikt = (x) => (x.schwere === "danger" || x.schwere === "warn") && !NIE_KONFLIKT.includes(x.art) && x.art !== "istdaten";
+      /* Mit Schwere: steigt nur die Schwere (z. B. Unterbesetzung warn → danger), ist das neu (Delta-Review #623 D1). */
+      const altRoh = new Map();
+      for (const x of pruefen(V, a, b).filter(konflikt)) { const id = identitaet(x); altRoh.set(id, Math.max(altRoh.get(id) || 0, SCHWERE_RANG[x.schwere])); }
+      for (const x of pruefen(N, a, b).filter(konflikt)) { const id = identitaet(x); if ((!altRoh.has(id) || altRoh.get(id) < SCHWERE_RANG[x.schwere]) && !gezaehlt.has(id)) zaehle(id, "sonstige"); }
+      /* (2) Ersatzruhe beider Personen, ± 111 Tage je Monatsansicht. */
+      const pv = new Map(vorher.personen.map((p) => [String(p.id), p])), pn = new Map(nachher.personen.map((p) => [String(p.id), p]));
+      for (const x of paare) for (const pid of [x.wiederPersonId, x.freiPersonId]) {
+        const p0 = pv.get(String(pid)), p1 = pn.get(String(pid));
+        if (!p0 || !p1) { z.nichtBewertbar += 1; continue; }
+        const aV = sonntagsArbeit(V, p0), aN = sonntagsArbeit(N, p1);
+        for (const [f, l] of monateUm(x.datum)) {
+          const altE = new Set(ersatzruheBefunde(V, p0, f, l, aV).map((y) => identitaet({ ...y, art: "ersatzruhe", personId: p0.id })));
+          for (const y of ersatzruheBefunde(N, p1, f, l, aN)) { const id = identitaet({ ...y, art: "ersatzruhe", personId: p1.id }); if (!altE.has(id)) zaehle(id, "gesetz"); }
+        }
+      }
+      /* (3) Vorgaben. */
+      const budget = neuesVorgabenBudget();
+      for (const x of paare) {
+        const p = pn.get(String(x.wiederPersonId)), q = pn.get(String(x.freiPersonId));
+        const da = nachher.dienstarten.find((d) => String(d.id) === String(x.dienstId));
+        if (!p || !q || !da) { z.nichtBewertbar += 1; continue; }
+        const k = `${p.id}|${x.datum}`;
+        const ohne = { ...N, abweichungen: { ...N.abweichungen, [k]: "-" } };
+        const vb = vorgabenZaehlen(hindernisBefunde(ohne, p, x.datum, da, { vorgabenBudget: budget, vorgabenAutomatisch: true }));
+        for (let i = 0; i < vb.muss; i++) zaehle(`vorgabe-muss|${k}|${i}`, "muss");
+        for (let i = 0; i < vb.offen; i++) zaehle(`vorgabe-offen|${k}|${i}`, "nichtBewertbar");
+        const ev = entfernenVorgaben(nachher, q, x.datum);
+        if (ev.muss || ev.soll) zaehle(`vorgabe-entfernen|${q.id}|${x.datum}`, "nichtBewertbar");
+      }
+      if (budget.ausgeschoepft) z.nichtBewertbar += 1;
+      return z;
+    });
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Gleicht eine Änderungsliste gegen den Bestand ab (fail closed; Schlussprüfung hier und spätere Übernahme, PR-B). Form: genaue
  * Positivliste (Schlüssel und Typen, auch `startwert`, `aufwand`, `nichtBewertet` ohne Dubletten), Kennungen, Wertelisten, Zahlen.
@@ -554,15 +643,57 @@ function abgleichRechnen(m, ym, e, heute, anh, vorgabenAufwand) {
   if (!ZAEHLER.every((k) => ganz(e[k], 0, 1e9))) return passtNicht("form");
   if (!Array.isArray(e.nichtBewertet) || new Set(e.nichtBewertet).size !== e.nichtBewertet.length || !e.nichtBewertet.every((x) => VERBESSERN_NICHT_BEWERTET.includes(x))
     || !e.nichtBewertet.includes("ausgleichszeitraum") || !e.nichtBewertet.includes("wunsch")) return passtNicht("form");
-  if (e.aenderungen.length > VERBESSERN_GRENZE.aenderungen) return nein("aufwand");
+  return bestandAbgleich(m, ym, e.aenderungen, heute, anh, vorgabenAufwand, false);
+}
+
+/** Schlüssel einer Änderung OHNE Wirkung (Nachrechnung am Server: die Wirkung kommt nie von außen). */
+const AENDERUNG_OHNE_WIRKUNG = Object.freeze(VERBESSERN_SCHLUESSEL.aenderung.filter((k) => k !== "wirkung"));
+
+/**
+ * Nachrechnung einer gewählten Teilmenge am Server (WP-I9 PR-B, Pflicht Delta C4): dieselben Prüfungen wie verbesserungAbgleich auf dem
+ * übergebenen (frisch gelesenen) Bestand, gemeinsam für ALLE gewählten Änderungen (Wechselwirkungen), und dazu der Rang NEU gerechnet —
+ * nie aus einer behaupteten Wirkung. Die Änderungen tragen KEINE `wirkung` (genau typ, datum, dienstId, vonPersonId, nachPersonId,
+ * grund). Rang: dieselbe Abbildung wie im Lauf (stufeVon, rangUmgebung) über die vereinigte Umgebung aller gewählten Tage, vorher
+ * (Bestand) gegen nachher (Bestand mit allen gewählten Änderungen); keine der Stufen gesetz, qualifikation, besetzung, muss schlechter
+ * und strikt besser, sonst `ergebnis_passt_nicht` (pruefung „wirkung“). Vorgaben-Budget erschöpft ⇒ `aufwand` (fail closed).
+ * Rein, wirft nie.
+ * @param {any} m Betrieb (Rohstand) @param {string} ym @param {any[]} aenderungen @param {{ heute: string, vorgabenAufwand?: number }} opt
+ * @returns {{ ok: true, wirkung: { vorher: Record<string, number | null>, nachher: Record<string, number | null> }, nichtBewertet: string[] }
+ *   | { ok: false, grund: string, pruefung?: string }}
+ */
+export function verbesserungNachrechnen(m, ym, aenderungen, opt) {
+  try {
+    const o = istObjekt(opt) ? opt : {};
+    const f = eingabeFehler(m, ym, o);
+    if (f) return nein(f);
+    if (!Array.isArray(aenderungen) || !aenderungen.length) return passtNicht("form");
+    const anh = anheftungenLesen(m);
+    if (!anh.ok) return nein("anheftungen_unlesbar");
+    if (monatAbgeschlossen(m, ym)) return nein("monat_abgeschlossen");
+    const vorgabenAufwand = o.vorgabenAufwand === undefined ? VORGABEN_WIRKUNG_GRENZE.aufwand : o.vorgabenAufwand;
+    return mitTagesdatum(o.heute, () => bestandAbgleich(m, ym, aenderungen, o.heute, anh, vorgabenAufwand, true));
+  } catch {
+    return nein("fehler");
+  }
+}
+
+/**
+ * Gemeinsamer Bestandsabgleich (Schlussprüfung, verbesserungAbgleich, verbesserungNachrechnen). `nachrechnen`: Änderungen ohne Wirkung,
+ * Rang am Ende neu gerechnet (doppelte Kosten angemeldet).
+ * @param {any} m @param {string} ym @param {any[]} liste @param {string} heute @param {any} anh @param {number} vorgabenAufwand @param {boolean} nachrechnen
+ * @returns {any}
+ */
+function bestandAbgleich(m, ym, liste, heute, anh, vorgabenAufwand, nachrechnen) {
+  const S_ = VERBESSERN_SCHLUESSEL;
+  if (liste.length > VERBESSERN_GRENZE.aenderungen) return nein("aufwand");
   const j = Number(ym.slice(0, 4));
   const P = Math.max(1, m.personen.length);
-  const n = e.aenderungen.length;
+  const n = liste.length;
   const mf = Number(m.einstellungen.maxFolge);
   const W = mf > 0 ? Math.ceil(mf) : 0;
   const nTage = dim_(j, Number(ym.slice(5, 7)) - 1);
   const { r: R } = umgebung(m, `${ym}-01`);
-  if (P * nTage > VERBESSERN_GRENZE.personenTage || schlussKosten(P, nTage + 2 * (R + 7), W, n) > VERBESSERN_GRENZE.aufwand
+  if (P * nTage > VERBESSERN_GRENZE.personenTage || (nachrechnen ? 2 : 1) * schlussKosten(P, nTage + 2 * (R + 7), W, n) > VERBESSERN_GRENZE.aufwand
     || 2 * n * planbefundAufwandHoechst(m, j) > VERBESSERN_GRENZE.planbefund) return nein("aufwand");
   const personVon = new Map(m.personen.map((p) => [p.id, p]));
   const dienstVon = new Map(m.dienstarten.map((d) => [d.id, d]));
@@ -570,13 +701,15 @@ function abgleichRechnen(m, ym, e, heute, anh, vorgabenAufwand) {
   const schl = new Set();
   const neu = { ...basis }, ohneAlle = { ...basis };
   const tageSet = new Set();
-  for (const x of e.aenderungen) {
-    if (!genauSchluessel(x, S_.aenderung)) return passtNicht("form");
+  for (const x of liste) {
+    if (!genauSchluessel(x, nachrechnen ? AENDERUNG_OHNE_WIRKUNG : S_.aenderung)) return passtNicht("form");
     if (!VERBESSERN_TYPEN.includes(x.typ) || !VERBESSERN_GRUENDE.includes(x.grund)) return passtNicht("kennung");
     if (!istKennung(x.vonPersonId) || !istKennung(x.nachPersonId) || !istKennung(x.dienstId) || x.vonPersonId === x.nachPersonId) return passtNicht("kennung");
     if (!tagOk(x.datum) || x.datum.slice(0, 7) !== ym || x.datum <= heute) return passtNicht("tag");
-    if (!genauSchluessel(x.wirkung, S_.wirkung) || !rangForm(x.wirkung.vorher) || !rangForm(x.wirkung.nachher)) return passtNicht("form");
-    if (!besserOhneVerschlechterung(x.wirkung.nachher, x.wirkung.vorher)) return passtNicht("wirkung");
+    if (!nachrechnen) {
+      if (!genauSchluessel(x.wirkung, S_.wirkung) || !rangForm(x.wirkung.vorher) || !rangForm(x.wirkung.nachher)) return passtNicht("form");
+      if (!besserOhneVerschlechterung(x.wirkung.nachher, x.wirkung.vorher)) return passtNicht("wirkung");
+    }
     const p = personVon.get(x.vonPersonId), q = personVon.get(x.nachPersonId), da = dienstVon.get(x.dienstId);
     if (!p || !q || !da) return passtNicht("bestand");
     const kv = `${p.id}|${x.datum}`, kn = `${q.id}|${x.datum}`;
@@ -594,24 +727,48 @@ function abgleichRechnen(m, ym, e, heute, anh, vorgabenAufwand) {
   const pm = pruefstand(m);
   const M = { ...pm, abweichungen: { ...basis } }, S = { ...pm, abweichungen: neu }, ohne = { ...pm, abweichungen: ohneAlle };
   for (const d of tageSet) if (verdraengt(M, S, d, schl)) return passtNicht("verdraengt");
-  const np = nachpruefen(ohne, S, e.aenderungen.map((x) => ({ personId: personVon.get(x.nachPersonId).id, datum: x.datum, dienstId: x.dienstId })), neuesVorgabenBudget(vorgabenAufwand));
+  const npBudget = neuesVorgabenBudget(vorgabenAufwand);
+  const np = nachpruefen(ohne, S, liste.map((x) => ({ personId: personVon.get(x.nachPersonId).id, datum: x.datum, dienstId: x.dienstId })), npBudget);
   if (!np.durch) return passtNicht("nachpruefung");
-  for (const pid of new Set(e.aenderungen.map((x) => x.vonPersonId))) {
+  for (const pid of new Set(liste.map((x) => x.vonPersonId))) {
     const p = personVon.get(pid);
-    for (const x of e.aenderungen.filter((y) => y.vonPersonId === pid)) if (!ersatzruheEntfernenOk(M, S, p, x.datum)) return passtNicht("ersatzruhe");
+    for (const x of liste.filter((y) => y.vonPersonId === pid)) if (!ersatzruheEntfernenOk(M, S, p, x.datum)) return passtNicht("ersatzruhe");
   }
   let a = null, b = null;
   for (const d of tageSet) { const u = umgebung(m, d); if (a === null || u.a < a) a = u.a; if (b === null || u.b > b) b = u.b; }
   const tage = []; for (let t = 1; t <= nTage; t++) tage.push(`${ym}-${pad(t)}`);
   const von = ersterTag(tage, heute), bis = tage[nTage - 1];
   if (!von) return passtNicht("tag");
-  const nachBs = vereint(befundeMitStufe(S, a, b), befundeMitStufe(S, von, bis));
+  const nachMon = befundeMitStufe(S, von, bis);
+  const nachBs = vereint(befundeMitStufe(S, a, b), nachMon);
   if (nachBs.istOffen) return passtNicht("istdaten");
-  if (neuerBefund(befundKarte(vereint(befundeMitStufe(M, a, b), befundeMitStufe(M, von, bis))), befundKarte(nachBs))) return passtNicht("neuer_befund");
-  const nachAus = new Set(befundeMitStufe(S, von, bis).liste.map(({ b: y }) => String(y.id)));
-  for (const x of e.aenderungen) {
+  const vorBs = vereint(befundeMitStufe(M, a, b), befundeMitStufe(M, von, bis));
+  if (neuerBefund(befundKarte(vorBs), befundKarte(nachBs))) return passtNicht("neuer_befund");
+  const nachAus = new Set(nachMon.liste.map(({ b: y }) => String(y.id)));
+  for (const x of liste) {
     const ids = ausloeserIds(M, von, bis, x.grund, personVon.get(x.vonPersonId).id, x.datum, x.dienstId);
     if (!ids.length || ids.every((id) => nachAus.has(id))) return passtNicht("ausloeser");
   }
-  return { ok: true };
+  if (!nachrechnen) return { ok: true };
+
+  /* Rang NEU (Pflicht PR-B): dieselbe Abbildung wie im Lauf; vorher die Vorgabenbefunde der bestehenden Einteilungen (auf dem Stand ohne
+     alle entfernten), nachher die der gemeinsamen Nachprüfung. Soll nicht bewertet, wenn eine wirkende Soll-Vorgabe beim Entfernen greift. */
+  const vbBudget = neuesVorgabenBudget(vorgabenAufwand);
+  const vb = { muss: 0, soll: 0, offen: 0, sollOffen: false };
+  for (const x of liste) {
+    const p = personVon.get(x.vonPersonId);
+    if (entfernenVorgaben(m, p, x.datum).soll) vb.sollOffen = true;
+    const z = vorgabenZaehlen(hindernisBefunde(ohne, p, x.datum, dienstVon.get(x.dienstId), { vorgabenBudget: vbBudget, vorgabenAutomatisch: true }));
+    vb.muss += z.muss; vb.soll += z.soll; vb.offen += z.offen;
+  }
+  if (vbBudget.ausgeschoepft || npBudget.ausgeschoepft) return nein("aufwand");
+  const vAufwand = verteilungAufwand(m, tage);
+  const vt = vAufwand && vAufwand <= VERBESSERN_GRENZE.aufwand ? verteilungVorbereiten(m, tage, true) : null;
+  const vtSumme = (x) => { if (!vt) return null; const r = verteilungBewerten(vt, nachtZaehlen(x, vt)); return r.bewertet ? r.summe : null; };
+  const vorher = rangUmgebung(M, vorBs, a, b, vb, vtSumme(M));
+  const nachher = rangUmgebung(S, nachBs, a, b, { muss: np.muss, soll: np.soll, offen: np.offenV, sollOffen: vb.sollOffen }, vtSumme(S));
+  if (!besserOhneVerschlechterung(nachher, vorher)) return passtNicht("wirkung");
+  const nichtBewertet = [...(vorher.soll === null || nachher.soll === null ? ["soll"] : []), ...(vorher.verteilung === null || nachher.verteilung === null ? ["verteilung"] : []),
+    "ausgleichszeitraum", "wunsch"];
+  return { ok: true, wirkung: { vorher: { ...vorher }, nachher: { ...nachher } }, nichtBewertet };
 }

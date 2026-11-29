@@ -64,6 +64,7 @@ import { auskunftBauen, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_AND
 import { modulProtokollZeilen, bestandOhneModuleinstellungen } from "../lib/branchenmodule.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
+import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand } from "../lib/schichtzuordnung.mjs";
 import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv } from "../lib/ki-steuerung.mjs";
 import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode }
@@ -3162,6 +3163,25 @@ async function behandeln(req, context, ctx) {
       const eP = await planerAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kP, eP.ausgang, eP.spur, wer);
       return antwort(eP.daten, eP.status);
+    }
+
+    /* ------ Verbessern: Änderungsliste, Übernahme, Rücknahme, Ablehnung (WP-I9 PR-B) ------
+       Eigene Server-Aktion (server/lib/planer-verbessern-aktion.mjs) wie die Planvorschlag-Wege: Liste und Rückgängig-Daten nur am Server,
+       der Rumpf trägt nur Monat, Kennung, Indizes und die Bestätigung. Nur Leitung und Planung (plan.edit.all), nie Demo. Planer nicht
+       freigegeben: Liste und Übernahme `planer-nicht-freigegeben` ohne zu rechnen oder zu schreiben. Veröffentlichter Monat:
+       `monat-veroeffentlicht`, nichts geschrieben. Erst die Rolle, dann die Bremse, dann die Spur (ohne Person, Tag oder Namen). */
+    if (["planer-verbessern", "planer-verbessern-uebernahme", "planer-verbessern-rueckgaengig", "planer-verbessern-ablehnen"].includes(pfad)
+      && VERBESSERN_WEGE.includes(pfad) && req.method === "POST") {
+      const kV = kennung(req, s);
+      if (!planerAktionErlaubt(s)) {
+        await protokoll("schreiben", kV, "abgewiesen", `Verbessern · Rolle ${s.rolle}`, wer);
+        return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
+      }
+      const bV = await bremse("schreiben", kV);
+      if (!bV.frei) return zuVielAntwort(bV.wartet);
+      const eV = await verbessernAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kV, eV.ausgang, eV.spur, wer);
+      return antwort(eV.daten, eV.status);
     }
 
     /* ------ Rückgängig-Liste der Planvorschlag-Übernahme (WP-I7 Stufe 3, nur lesen) ------
