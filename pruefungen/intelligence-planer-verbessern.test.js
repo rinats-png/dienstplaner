@@ -548,7 +548,7 @@ describe("A1 (Delta #621): Zählregeln je Richtung und Ereignis beim Entfernen",
 
 describe("A2: Rechtsstufe statt Schwere; Ruhezeit mindestens 11 h", () => {
   const mitM = (m, start, ende) => { m.dienstarten.push({ ...m.dienstarten[1], id: "M", kurz: "M", name: "Mitteldienst", start, ende, pause: 45 }); };
-  it("Betrieb stellt 10 h ein: Ersatz mit 10,5 h Ruhe wird nie vorgeschlagen, obwohl die Planprüfung des Betriebs schweigt", () => {
+  it("Betrieb stellt 10 h ein: Ersatz mit 10,5 h Ruhe wird nie vorgeschlagen; die Planprüfung meldet sie seit 2026-11-29 ebenfalls", () => {
     const m = betrieb(3);
     m.einstellungen.ruhezeit = 10;
     mitM(m, "09:30", "19:30");
@@ -556,12 +556,13 @@ describe("A2: Rechtsstufe statt Schwere; Ruhezeit mindestens 11 h", () => {
     setze(m, 1, "2026-12-09", "M");                      // tp-1001: 10,5 h bis F am 10.
     setze(m, 2, "2026-12-10", "N");                      // tp-1002 belegt
     const probe = kopie(m); probe.abweichungen["tp-1001|2026-12-10"] = "F";
-    expect(befundeAm(probe, "2026-12-10", "2026-12-01").some((x) => x.startsWith("ruhezeit"))).toBe(false);
+    /* Bis 2026-11-29 schwieg die Planprüfung hier (toBe(false)); jetzt gilt überall max(11, Einstellung) (ruhezeitWirksam). */
+    expect(befundeAm(probe, "2026-12-10", "2026-12-01").some((x) => x.startsWith("ruhezeit"))).toBe(true);
     expect(lauf(m, "2026-12", "2026-12-01")).toMatchObject({ ok: true, aenderungen: [], unveraendert: 1 });
     delete m.abweichungen["tp-1001|2026-12-09"];
     expect(lauf(m, "2026-12", "2026-12-01").aenderungen.map((a) => a.nachPersonId)).toEqual(["tp-1001"]);
   });
-  it("Einstellung 10 h: der Modus sieht eine Ruhe von 10,5 h als Konflikt (Gesetz), auch wenn die Planprüfung schweigt", () => {
+  it("Einstellung 10 h: der Modus sieht eine Ruhe von 10,5 h als Konflikt (Gesetz), wie seit 2026-11-29 auch die Planprüfung", () => {
     const m = betrieb(3);
     m.einstellungen.ruhezeit = 10;
     mitM(m, "09:30", "19:30");

@@ -39,9 +39,10 @@ describe("Warnstufen", () => {
     expect(ruhezeitStufe(11, 11)).toBe(null);
     expect(ruhezeitStufe(11.5, 12)).toBe("achtung");
     expect(ruhezeitStufe(10, 12)).toBe("recht");
-    /* Eine Betriebsgrenze unter dem Gesetz (z. B. § 5 Abs. 2 ArbZG, 10 h)
-       macht 10,5 h nicht zum Verstoß gegen die eigene Einstellung. */
-    expect(ruhezeitStufe(10.5, 10)).toBe(null);
+    /* Bis 2026-11-29: eine Einstellung unter dem Gesetz (10 h) machte 10,5 h zu keinem Befund (toBe(null)).
+       Eine Einstellung ist kein Nachweis einer Ausnahme (§ 5 Abs. 2 ArbZG braucht Voraussetzungen und
+       Ausgleich; Modell separat): unter 11 h bleibt ein Rechtsverstoß (ruhezeitWirksam = max(11, Einstellung)). */
+    expect(ruhezeitStufe(10.5, 10)).toBe("recht");
     expect(ruhezeitStufe(9, 10)).toBe("recht");
   });
 

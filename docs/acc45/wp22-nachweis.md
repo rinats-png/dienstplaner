@@ -154,6 +154,11 @@ Ist-Zeiten und `ruhezeitVerletzt`. Mutationen: Helfer als Identität 38 von 59 r
 - `pruefungen/regelwerk.test.js` „berücksichtigt die verkürzte Ruhezeit der Pflege“: verlangte mit `ruhezeit: 8` keine
   Verletzung bei 9 h; jetzt Verletzung (auch ohne Einstellung).
 - `pruefungen/import-schichtmodelle-imp6.test.js` „Ruhezeit 8 h → kein Befund“: jetzt Befund mit Hinweis.
+- `pruefungen/intelligence-planer-verbessern.test.js` (A2) „… obwohl die Planprüfung des Betriebs schweigt“: verlangte,
+  dass die Planprüfung bei Einstellung 10 h eine Ruhe von 10,5 h nicht meldet; jetzt meldet sie sie (Verbessern
+  unverändert). Titel des Nachbartests angepasst (nur Text).
+- `pruefungen/warnen.test.js` „Ruhezeit: unter 11 h Rechtsverstoß …“: verlangte `ruhezeitStufe(10.5, 10) === null`;
+  jetzt `"recht"`.
 
 **Offen (nicht Teil dieses Nachtrags).** Die Einsatzprüfung (`einteilungsBefunde`) und die Ersatzsuche rechnen die
 Ruhezeit ohne Zeitumstellung, die Planprüfung mit (eigene Sicherheitspriorität, folgt separat). Beim Schreiben der
