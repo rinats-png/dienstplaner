@@ -104,6 +104,8 @@ die Produktivaktivierung neuer Funktionen. Stufe 4 sind Workflow-Patches, die de
 
 Zahl der Handlungen: B 21, C 8, D 7, zusammen 36.
 
+Reihenfolge der Vollauslieferung auf dem bestehenden Server (V-0 bis V-12, je Schritt Aktion, Ort, Wert, Voraussetzung, Erfolg, Freischaltung, Rückweg, mit Verweis auf H-nn): Abschnitt „Vollauslieferung (Stand 2026-11-29 abends)“ weiter unten. Er ist keine zweite Liste.
+
 Status je Handlung (Stand 2026-11-29, ein Status je Handlung; Beleg jeweils in der Zeile „Status“ der Handlung): ERLEDIGT UND BELEGT 1 (H-12) · ERLEDIGT, AKTUALITÄTSPRÜFUNG NÖTIG 1 (H-04) · ERLEDIGT, FORMALER NACHWEIS FEHLT 2 (H-02, H-05) · TEILWEISE ERLEDIGT 3 (H-01, H-22, H-23) · TATSÄCHLICH OFFEN 28 (H-06 bis H-11, H-13 bis H-21, H-24 bis H-36) · NICHT ERFORDERLICH 1 (H-03). Summe 36. Unterschieden wird zwischen fehlender Einrichtung, fehlendem Nachweis und fehlender Aktualitätsprüfung; bereits Eingerichtetes wird nicht neu geplant. Die bereinigte Kurzliste der wirklich verbleibenden Handlungen steht am Anfang des Abschnitts „Sicherung und G6 (Stand 2026-11-29)“ unmittelbar vor Stufe 1.
 
 ---
@@ -709,6 +711,117 @@ in den Nachweisen. Die vorläufigen Einträge in `pruefungen/ci-abdeckung-ausnah
 - **Rückgängig:** Revert des PR.
 - **Schaltet frei:** Release-Gate im Workflow selbst statt von Hand (REL-2, REL-3, REL-4).
 - **Quelle:** `RELEASE-PROZESS.md` Anhang A und Abschnitt 7; `work-packages.json` (REL-2, REL-3, REL-4: BLOCKED).
+
+---
+
+## Vollauslieferung (Stand 2026-11-29 abends)
+
+Betreiberauftrag 2026-11-29 abends: vollständiges CENTRIC mit allen Funktionen und V4-Design auf dem bestehenden IONOS-Server unter der
+bestehenden App-Domain; danach Prüfung am ausgelieferten Stand mit synthetischen Daten, Playwright und den vorhandenen Prüfwerkzeugen
+(Fehler reproduzieren, beheben, erneut ausliefern, nachprüfen). Dies ist **keine zweite Liste**: Die Schritte unten sind die Reihenfolge der
+Handlungen, die nur der Betreiber ausführen kann, mit Verweis auf die ausführliche Handlung (H-nn) und die bestehenden Abschnitte
+(`RELEASE-PROZESS.md` Abschnitt 4, `RUNBOOK-ERSTWECHSEL-V4R1.md`, `BETREIBER-ANLEITUNG-ERSTRELEASE.md`); nichts davon wird hier kopiert.
+Hosts, Adressen und Werte stehen bewusst nicht im Dokument (Werte nur über sichere Kanäle). Claude bereitet alles ausführbar vor und führt
+keinen Merge nach `main`, keinen Bildbau, keine Auslieferung und keinen Workflow-Start aus.
+
+**Stand der Vorbereitung (Zahlen, `RELEASE-PROZESS.md` Abschnitt 4, Trockenlauf-Stand):** Kandidat noch nicht geschnitten; Trockenlauf auf `e01629d6`: G8-Vorschau 16 und G9-Vorschau 11 Blocker
+(Annahmen/Fertigstellung, H-13), G5 zehn betroffene Startschreibvorgänge, neun Vorlagen mit Hash. Das Playwright-Gerüst für den echten
+Server liegt bereit (`npm run e2e:echtserver`, `WP-33-PLAYWRIGHT-AXE.md` Abschnitt 7); der Außenabruf ist `deploy/deploy-smoke.mjs`
+(`RUNBOOK-ERSTWECHSEL-V4R1.md` Abschnitt 9).
+
+### V-0 · Rückfrage und Annahme „Pfad 0“: Altdaten werden beiseitegelegt, nicht gelöscht, nicht migriert (bitte bestätigen)
+
+- **Annahme (Claude, ohne Freigabe):** Ihr Auftrag „Vorhandene Daten werden erhalten“ und Ihre Entscheidung vom 2026-11-25 („V4-Neustart sauber;
+  `data/` wird beiseitegelegt, kein `rm`; keine Löschung ohne Freigabe“, `RUNBOOK-ERSTWECHSEL-V4R1.md` Abschnitt 8, K4 Pfad 0) werden so gelesen: Der
+  heutige Bestand von `274bfa0b` bleibt **erhalten**, indem `data/` beiseitegelegt (verschoben) wird; V4 startet mit leerem `data/`. Eine Migration der
+  Altdaten in V4 ist **nicht vorgesehen**, solange Sie nichts anderes sagen. Gelöscht wird nichts; Löschen des beiseitegelegten Bestands braucht eine eigene Freigabe.
+- **Rückfrage (eine Antwort genügt):** (a) Bestätigen Sie „beiseitelegen, nicht migrieren“? Oder (b) soll der Altbestand doch in V4 übernommen werden
+  (dann gilt der Migrationsweg mit Wiederholung der Probe K0–K11 und G5 für echte Daten statt Pfad 0; deutlich größerer Aufwand und Zeitbedarf)?
+  Zusätzlich: Gehören die heutigen Betreiberzugänge (Betreibercode, Verwalterschlüssel, Betreiber-2FA) zum Beiseitelegen? Sie liegen in `data/` und
+  gehen mit beiseite; der Weg für Betreiberzugang und Pflicht-2FA muss vor T0 nachgewiesen sein (Runbook Abschnitt 8, `ENTSCHEIDUNGSLISTE.md` Nachtrag 2026-11-25 b).
+- **Wo:** Antwort im Gespräch; Festhalten in `ENTSCHEIDUNGSLISTE.md` und im Freigabeantrag (H-17).
+- **Voraussetzung:** keine. **Erfolg:** Annahme (a) bestätigt oder (b) ausdrücklich verlangt.
+- **Schaltet frei:** H-17, H-19 (Art des Wechsels), V-3 (Sicherung vor dem Beiseitelegen). **Rückweg:** Abbruch vor T0 (A-VOR) legt `data/` zurück (Runbook Abschnitt 8).
+
+### V-1 · Server-Ist-Stand liefern (lesend)
+
+- **Aktion:** Vier Ausgaben auf dem Server erzeugen und Claude übergeben (ohne `.env`-Werte): (1) `docker compose ps` im Betriebsverzeichnis,
+  (2) laufender Digest (`docker compose images` bzw. `docker inspect --format '{{.Image}}' <container>`; von außen nicht lesbar, `/gesund` nennt nur die Stufe),
+  (3) die ersten Zeilen von `betrieb-protokoll.log` (Zeit, Skript, Ergebnis), (4) die Inventur (`centric-inventur.sh`, REL-0; Einrichtung `VPS-ZUGANG-EINRICHTUNG.md`).
+- **Wo:** Remotekonsole des Servers bzw. die Inventur über den Inventur-Schlüssel. **Wert:** Textausgaben, keine Schlüssel.
+- **Voraussetzung:** Serverzugang. **Erfolg:** laufender Digest = Zeile `aktiv` in `deploy/FREIGEGEBENE-IMAGES.md` (Stand: `274bfa0b`); Inventur ohne Abweichung von `PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md` §2.1.
+- **Schaltet frei:** Beurteilung von G4/G7 und H-18; ersetzt keine Prüfung. **Rückweg:** keiner nötig (lesend).
+
+### V-2 · Sicherung, Restore-Probe, Widerrufbuch-Probe und Acronis-Befund: die drei Statusdateien
+
+- **Aktion:** Die Nachweise nach H-04, H-05 und H-07 ablegen: `letzte-erfolgreiche.json`, `probe-status.json`, `widerrufbuch-probe-status.json` unter
+  `docs/acc45/releases/v4-r1/nachweise/` (ohne Personendaten); den Acronis-Befund (Sicherungslauf und Wiederherstellungsprobe, Abschnitt „Sicherung und G6“ oben, Teile (a) bis (e)) beilegen.
+- **Wo:** Server bzw. Acronis-Konsole; Dateien im Release-PR. **Wert:** Sicherung außer Haus jünger als 26 h, Restore-Probe und Widerrufbuch-Probe jünger als 35 Tage.
+- **Voraussetzung:** V-0; Speicherweg nach H-03 (nicht erforderlich laut Stand). **Erfolg:** G6 liest die drei Dateien als gültig (Endprüfung Phase 2b).
+- **Schaltet frei:** G6, H-17, V-9. **Rückweg:** Sicherung erneut erzeugen; vor jedem Wechsel zusätzlich eine frische Sicherung außer Haus (Anleitung 14.3).
+
+### V-3 · Pfad 0 vorbereiten: Sicherung der Altdaten vor dem Beiseitelegen und Bestandsverifikation
+
+- **Aktion:** Vor T0 die Kopie von `data/` und `zustand/` außer Haus prüfen und die Bestandsverifikation V-1…V-8 der Vorlage `vorlagen/K4-NEUSTART-NACHWEIS.md` ausführen; dann erst beiseitelegen (verschieben auf demselben Datenträger, kein `rm`, kein `docker compose down -v`).
+- **Wo:** Server; Vorlage `K4-NEUSTART-NACHWEIS.md`. **Wert:** Beiseite-Name mit Datum; `CENTRIC_PFEFFER` und Schlüssel bleiben unverändert.
+- **Voraussetzung:** V-0 (a), V-2. **Erfolg:** Kopie wiederherstellbar belegt; Bestandsverifikation ohne Widerspruch (sonst Neustart abgebrochen, Befund melden).
+- **Schaltet frei:** H-19 (Wechsel). **Rückweg:** A-VOR: leeres `data/` beiseite, ursprüngliches zurück (Runbook Abschnitt 8).
+
+### V-4 · Workflow-Patches GATE-EW3 und RST-5 übernehmen, `STAGING_GATE_AKTIV` setzen (H-08, H-09, H-34)
+
+- **Aktion:** Zuerst `docs/acc45/workflow-patches/gate-ew3/`, dann `docs/acc45/workflow-patches/rst-5/` in `.github/workflows/staging-gate.yml` übernehmen (PR mit Ihrem Review; das Maschinenkonto hat keinen workflow-Scope). Danach Repository-Variable `STAGING_GATE_AKTIV` = `true` setzen.
+- **Wo:** GitHub, Pull Request bzw. Settings, Secrets and variables, Actions, Variables. **Wert:** Reihenfolge fest; Variable `true`.
+- **Voraussetzung:** Branch-Schutz H-01. **Erfolg:** `staging-gate.yml` enthält `migrationsprobe`; Staging-Gate startbar (nur von Hand).
+- **Schaltet frei:** V-8 (Staging-Lauf, G5-Beleg). **Rückweg:** `workflow-patches/gate-ew3/RUECKBAU.md`; Variable entfernen.
+
+### V-5 · Merge Kandidat `release/rc-v4-r1` nach `main` (Klasse C, H-14)
+
+- **Aktion:** Nach Ihrem Wort „Merge freigegeben“ den von Claude vorbereiteten Release-PR (Entwurf, Basis `main`; Anlage erst nach Ihrem Auftrag mit `release-kandidat.mjs --anlegen --ausfuehren`) als **Merge-Commit** mit Kopf-Pin mergen:
+  `gh pr merge <nr> --merge --match-head-commit <40-stelliger SHA des Kandidaten-Kopfes>` (Kopf-SHA aus dem PR-Text; kein Squash).
+- **Wo:** GitHub. **Wert:** SHA = `kandidatCommit` der Freigabedatei. **Voraussetzung:** H-01, H-13 (G8/G9 entschieden), Gates R1–R3 (`RELEASE-GATES-R1-R2-R3.md`).
+- **Erfolg:** `main` enthält den Kandidaten; erst dann ist der Bildbau möglich. **Schaltet frei:** V-6. **Rückweg:** Revert-PR; ein gebautes Bild bleibt unverändert.
+
+### V-6 · Bildbau (`deploy.yml`, `bauen=true`, `ausliefern=false`) und Bildangaben (Klasse C, H-15)
+
+- **Aktion:** Actions, Workflow „Auslieferung“, „Run workflow“ auf Branch `main`, Eingaben `bauen=true`, `ausliefern=false`. Danach Digest (`sha256:…`), Commit-Label und Provenienz aus dem Lauf an Claude geben; Claude erzeugt die Bildangaben-Datei (`--bild-info`, höchstens 7 Tage alt, Anleitung Abschnitt 8) und führt die Vorprüfung (Phase 0) aus.
+- **Wo:** GitHub, Actions. **Wert:** nur die zwei Eingaben. **Voraussetzung:** V-5. **Erfolg:** Bild in GHCR mit festem Digest; Label `org.opencontainers.image.revision` = Kandidat; Vorprüfung `vorpruefungOk: true`.
+- **Schaltet frei:** V-7, V-8, G4. **Rückweg:** Bild nicht verwenden, Zeile `gesperrt` (eigener Listen-PR).
+
+### V-7 · Staging-Lauf am Digest (H-10)
+
+- **Aktion:** Workflow „Staging-Gate“ von Hand mit Eingabe `digest=<sha256:…>`; Nachweis nach `docs/acc45/releases/v4-r1/nachweise/`.
+- **Wo:** GitHub, Actions. **Voraussetzung:** V-4, V-6. **Erfolg:** S1–S6 und `migrationsprobe` `ok`, Nachweis höchstens 7 Tage alt. **Schaltet frei:** G5, G6 E6/E7. **Rückweg:** keiner nötig (flüchtig, synthetisch).
+
+### V-8 · G5-Migrationsfreigabe, Freigabedatei und Listen-PR (Klasse C, H-16, H-17)
+
+- **Aktion:** (1) Listen-PR (Kandidat `aktiv`, `274bfa0b` `vorherig` oder `gesperrt`, voller Digest für `0861adee…`) mergen und die `vorlagenHashes` aus dem Trockenlauf quittieren. (2) **Nur Sie** committen `docs/acc45/releases/v4-r1.freigabe.json` (Entwurf legt Claude als PR an; Ihr Code-Owner-Review als Nicht-Autor auf dem letzten Kopf) mit `migration: { freigegeben: true, abgedeckt: [W-1…W-9, STARTBLOCK], bericht }`, `rueckweg` (nur `r0`), den drei Nachweisdateien.
+- **Wo:** GitHub, `docs/acc45/releases/`, `deploy/FREIGEGEBENE-IMAGES.md`. **Voraussetzung:** V-0, V-2, V-6, V-7, H-11 (Rückweg O-1/O-2).
+- **Erfolg:** Endprüfung (Phase 2b) Exit 0 auf `main`-HEAD. **Schaltet frei:** G3, G4, G5, G6, G7, G10 und V-10. **Rückweg:** Listen-PR revertieren, Freigabedatei vor dem ersten V4-Start entfernen.
+
+### V-9 · Server vorbereiten, Umgebung `produktion` freigeben (H-12, H-18)
+
+- **Aktion:** Betriebsdateien des Listen-Commits auf den Server (alte mit Zeitstempel sichern), `.env` ergänzen, `zustand/` anlegen; Umgebung `produktion`: Variablen `DEPLOY_HOST`, `DEPLOY_USER`, Secrets `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`; Prüferfreigabe der Umgebung `produktion` bereithalten.
+- **Wo:** Server; GitHub, Environment `produktion` (Freigabeschutz belegt, H-12). **Voraussetzung:** V-8. **Erfolg:** Workflow kann sich anmelden; Trockenlauf ohne Fehler.
+- **Schaltet frei:** V-10. **Rückweg:** Dateien zurückkopieren, Secrets löschen, `authorized_keys`-Zeile entfernen.
+
+### V-10 · Auslieferung: erst trocken, dann echt (Klasse C, H-19)
+
+- **Aktion:** `deploy.sh --trocken` bzw. Trockenlauf des Workflows lesen; nach Ihrem Wort „Auslieferung freigegeben“ echt: erster Wechsel von Hand (`deploy/deploy.sh`) oder `workflow_dispatch` „Auslieferung“ mit Umgebung `produktion`; **Sie** geben die Umgebung frei. Pfad 0: `data/` zuvor beiseitegelegt (V-3).
+- **Wo:** Server bzw. GitHub. **Wert:** Digest wie in der Liste; Fehlerstrategie `r0`. **Voraussetzung:** V-8, V-9, frische Sicherung außer Haus, Inventur am Wechseltag.
+- **Erfolg:** `deploy.sh`-Smoke `SMOKE OK`, Container healthy, Zeile `env digest=<digest>` in `betrieb-protokoll.log`. **Schaltet frei:** V-11. **Rückweg:** R0 (`deploy/abschalten.sh`), Vorwärts-Reparatur; Datenrücksprung nur bei Datenschaden (Runbook Abschnitte 4 und 6).
+
+### V-11 · Live-Abnahme und Prüfung am ausgelieferten Stand (H-20)
+
+- **Aktion:** Reihenfolge laut `RUNBOOK-ERSTWECHSEL-V4R1.md` Abschnitt 9: (1) Außen-Smoke über die echte Domain mit Protokolldatei, (2) Go-Kriterien G-a bis G-f in 60 Minuten, (3) mit dem synthetischen Testbetrieb `npm run e2e:echtserver` (V-12), (4) 24-Stunden-Beobachtung. Fehler: reproduzieren, beheben, neuer Kandidat/Bild, erneut ausliefern, nachprüfen (Kadenz `RELEASE-PROZESS.md` Abschnitt 2).
+- **Voraussetzung:** V-10, V-12. **Erfolg:** `SMOKE OK` von außen; Go-Kriterien erfüllt; Playwright-Teilsatz grün; Alarm ruhig. **Schaltet frei:** Folge-Releases, Stufe 2 (Livegang mit echten Nutzern). **Rückweg:** R0 oder Vorwärts-Reparatur, Listenzeile `gesperrt`.
+
+### V-12 · Testzugänge für den synthetischen Betrieb beschaffen (sicherer Kanal)
+
+- **Aktion:** Nach dem Wechsel in der Betreiberkonsole („Neuer Mandant“) einen Testbetrieb mit Betriebsname `ZZ-E2E-<datum>` anlegen, darin je Rolle (mitarbeiter, subplaner, planer, leitung, betriebsrat) eine erfundene Person anlegen und je Person einen Zugangscode erzeugen (Konsole, Zugänge). Die Demo-Vorlage („Demo-Bestand anlegen“) füllt nur den eigenen Raum der Betreibersitzung und ist dafür ungeeignet. Die Codes geben Sie **nicht im Gespräch und nicht in Dateien des Repositorys**, sondern über den vereinbarten sicheren Kanal als Umgebungsvariable `CENTRIC_E2E_ZUGAENGE` (JSON `{"rolle":"code"}`) an den ausführenden Rechner; dazu `E2E_BASIS_URL=https://<app-domain>` und `E2E_ECHTSERVER_BESTAETIGT=<app-domain>`.
+- **Offene Rückfrage:** Soll Claude den Testbetrieb samt Personen und Zugängen stattdessen selbst über die Produkt-API anlegen? Das braucht einen Betreiberzugang (mit zweitem Faktor) in der Umgebung des Prüfrechners und ist deshalb nicht vorbereitet; ohne Ihre ausdrückliche Anweisung legt Claude nichts an.
+- **Wo:** Betreiberkonsole der App; Umgebung des Prüfrechners. **Wert:** Codes nur dort; die Suite prüft, dass jeder Zugang zu einem Betrieb mit dem Präfix `ZZ-E2E-` gehört, und bricht sonst ab.
+- **Voraussetzung:** V-10. **Erfolg:** `npm run e2e:echtserver -- --trocken` meldet „Umgebung in Ordnung“. **Schaltet frei:** V-11 (3).
+- **Aufräumen:** Der Löschlauf für abgelaufene Testbetriebe (W-7) erfasst nur selbst angelegte Testbetriebe (`t-`-Raum, Status `test`); den Betreiber-angelegten `zz-e2e-…`-Raum löschen Sie nach der Abnahme in der Betreiberkonsole („Raum löschen“, Bestätigung durch Wiederholen des Raumnamens) und widerrufen die Codes. **Rückweg:** Codes widerrufen, Raum löschen.
 
 ---
 
