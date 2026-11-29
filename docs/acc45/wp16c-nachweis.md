@@ -120,7 +120,11 @@ fachlicher Prüfung). Dienstplanung, Personal, Zeiterfassung, Arbeitszeitkonten 
 - **Server:** `POST /api/monatsabschluss` mit `lohnexport`, `korrektur-beginnen`, `korrektur-freigeben`, `korrektur-verwerfen`: erst
   Rolle (403 unverändert), dann Bremse, dann 409 `LOHNEXPORT_NICHT_FREIGEGEBEN` mit Spur „nicht freigegeben“ — vor jedem Lesen oder
   Schreiben des Bestands, auch im segmentweisen Weg (WP-48.7). Gilt für alte Oberflächen und direkte Aufrufe. Andere Wege zum Export
-  gibt es nicht: `PUT /api/bestand` übernimmt `monatsabschluss` immer aus dem gespeicherten Stand.
+  gibt es nach dem Stand der Prüfung nicht: `PUT /api/bestand` übernimmt `monatsabschluss` aus dem gespeicherten Stand. Einschränkung: beim
+  Betreiber-PUT mit einem neuen Betrieb (`server/lib/rechte.mjs` ~1880–1895) wird `monatsabschluss`/`istEingefroren` nicht entfernt
+  (Mangel bestand vorher; Wirkung fail-closed, nur Betreiber).
+- **Vor dem Produktions-Release (C1):** Erkennungslauf auf einer Sicherungskopie: hat ein Betrieb `lohnexport` oder eine laufende
+  `korrektur`? Wenn ja, Entscheidung des Betreibers; `korrektur-verwerfen` ist KEIN Ausweg (der Monat bliebe laufend).
 - **Bestand mit Exportmarke** (Altbestand, Wiederherstellung, Import): unverändert fail-closed — Wiederöffnen 409
   `KORREKTUR_ERFORDERLICH`; `korrektur-*` trotz Exportmarke 409 `LOHNEXPORT_NICHT_FREIGEGEBEN`. Eine im Altbestand laufende Korrektur
   lässt sich weder freigeben noch verwerfen (Entscheidungsfrage an den Betreiber, unten).
@@ -146,3 +150,5 @@ fachlicher Prüfung). Dienstplanung, Personal, Zeiterfassung, Arbeitszeitkonten 
 | (c) `kiSteuerungZusammen`, `vorgabenZusammen`, `anheftenZusammen` | ohne Schalter | unverändert: Vorgaben/Anheftungen wirken im Kern (vorgabenwirkung, einsatz), KI-Steuerung trägt die Betriebsrat-Pause | — |
 | (d) `schichtzuordnungZusammen` | ohne Schalter | unverändert (P2-24 B: Schalter nur Anzeige; ohne `CENTRIC_SCHICHTMODELL_WIRKUNG` keine Planwirkung) | imp6-* |
 | (e) `leerbetrieb.mjs` `planFreigabePflicht: true` | neue Betriebe mit Planfreigabe-Pflicht | unverändert, nur dokumentiert | — |
+
+Bekannter Rest (V4.0-Schnitt): die Selbsttest-Kopie `src/pruefung.jsx` (Z. ~3601) trägt noch den alten Text „Lohnausgabe erzeugt eine CSV-Datei …“; wegen des Prüfsummen-Pins (`v4-3b-selbsttest`) nicht geändert. Der Text ist intern (Selbsttest), nicht Teil der Oberfläche.

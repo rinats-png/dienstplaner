@@ -104,12 +104,12 @@ export function Lohnausgabe({ sitz, ym, akt }) {
             <b style={{ color: C.text }}>Lohnexport</b>: Die CSV-Datei für die Lohnbuchhaltung ist in dieser Version nicht freigegeben.
             Die Summen hier und das Blatt zum Gegenlesen bleiben zur Kontrolle.
           </div>}
-          <b style={{ color: C.text }}>Die CSV-Datei</b> enthält je Person und Lohnart eine Zeile
+          {!LOHNEXPORT_AN ? <>In dieser Version wird keine Lohndatei ausgegeben; Summen und das Blatt zum Gegenlesen dienen der Kontrolle.</> : <><b style={{ color: C.text }}>Die CSV-Datei</b> enthält je Person und Lohnart eine Zeile
           mit Stunden, sortiert nach Personalnummer. Sie ist kein amtliches DATEV-Importformat —
           davon gibt es zwei (LODAS sowie Lohn und Gehalt), beide mit vorgeschriebenem Kopfsatz.
           Diese Datei ist eine klar benannte Spaltenliste, wie sie ein Lohnbüro einliest oder
           übernimmt. Vor dem ersten Lauf einmal mit der Lohnbuchhaltung abstimmen, welche
-          Lohnartennummern dort geführt werden — sie lassen sich je Betrieb anpassen.
+          Lohnartennummern dort geführt werden — sie lassen sich je Betrieb anpassen.</>}
           <div style={{ marginTop: 8 }}>
             <b style={{ color: C.text }}>Lohnart {maNr}</b>: {KONTOSTAND_TEXT}
           </div>

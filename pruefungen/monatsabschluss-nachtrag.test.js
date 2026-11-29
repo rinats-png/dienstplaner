@@ -443,7 +443,7 @@ describe("Betreiberentscheidung (C): Lohnexport bestätigen — danach kein einf
     const w = await anfrage("monatsabschluss", { token: tL, rumpf: { aktion: "wiederoeffnen", monat: OKT, grund: "Nachtrag eines vergessenen Dienstes" } });
     expect(w.status, w.roh).toBe(409);
     expect(w.code).toBe(KORREKTUR_ERFORDERLICH);
-    expect(w.fehler).toMatch(/Korrekturprozess erforderlich/);
+    expect(w.fehler).toMatch(/Korrekturrevisionen sind in dieser Version nicht freigegeben/);
     expect((await mandant(raum)).monatsabschluss[OKT].abgeschlossen).toBe(true);
     const a = await anfrage("bestand", { methode: "GET", token: await token("a1", raum) });
     expect(a.bestand.mandanten[0].monatsabschluss[OKT]).toEqual({ abgeschlossen: true, lohnexportiert: true });

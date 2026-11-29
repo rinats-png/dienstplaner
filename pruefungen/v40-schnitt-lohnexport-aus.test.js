@@ -177,6 +177,7 @@ describe("2./3./4. Server: direkte Aufrufe, Altbestand, Mutation", { timeout: 24
     const w = await post(tL, { aktion: "wiederoeffnen", grund: "Nachtrag eines vergessenen Dienstes" });
     expect(w.status, w.roh).toBe(409);
     expect(w.code).toBe("KORREKTUR_ERFORDERLICH");
+    expect(w.roh).toMatch(/Korrekturrevisionen sind in dieser Version nicht freigegeben/);
     for (const r of KORREKTUR) expect((await post(tL, r)).code, r.aktion).toBe(MA.LOHNEXPORT_NICHT_FREIGEGEBEN);
     expect((await post(tL, { aktion: "lohnexport" })).code).toBe(MA.LOHNEXPORT_NICHT_FREIGEGEBEN);
     expect(await roh(raum)).toBe(vor);
