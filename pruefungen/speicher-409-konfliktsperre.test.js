@@ -284,9 +284,9 @@ describe("E Entscheidungen", { timeout: 120000 }, () => {
     expect(lt.SP.konfliktLoesen("meins"), "nichts mehr offen").toBe(false);
     expect(lt.SP.schreibenAusstehend()).toBe(false);
     /* Danach wieder gewöhnlich: die nächste Eingabe geht mit dem neuen ETag hinaus. */
-    await lt.SP.schreib(ruhezeit(lt, 10), { ...opt(lt), sofort: true });
+    await lt.SP.schreib(ruhezeit(lt, 17), { ...opt(lt), sofort: true });
     expect(lt.puts).toHaveLength(3);
-    expect((await gespeichert()).einstellungen.ruhezeit).toBe(10);
+    expect((await gespeichert()).einstellungen.ruhezeit).toBe(17);
   });
 
   it("„meins“, aber der Server hat sich inzwischen wieder geändert: erneut 409 und Sperre, nichts überschrieben", async () => {
@@ -316,10 +316,10 @@ describe("E Entscheidungen", { timeout: 120000 }, () => {
     expect(geloest).toBeTruthy();
     expect(lt.SP.ausstehend()).toBeNull();
     expect(lt.SP.schreibenAusstehend()).toBe(false);
-    await lt.SP.schreib(ruhezeit(lt, 9), { ...opt(lt), sofort: true });
+    await lt.SP.schreib(ruhezeit(lt, 18), { ...opt(lt), sofort: true });
     expect(lt.puts.map((p) => String(p.etag))).toEqual([lt.etag0, String(geloest.etag)]);
     const s = await gespeichert();
-    expect([s.name, s.einstellungen.ruhezeit]).toEqual(["Haus Planung", 9]);
+    expect([s.name, s.einstellungen.ruhezeit]).toEqual(["Haus Planung", 18]);
   });
 
   it("verwerfen (Neu laden): wartender und gehaltener Auftrag weg, nichts gesendet", async () => {
