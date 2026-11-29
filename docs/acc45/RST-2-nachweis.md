@@ -159,3 +159,21 @@ Mutationen der Härtungen und der CI-Aussagen (je einzeln, danach zurückgelegt,
 | N30 Optionen der Lesebefehle nicht geprüft | rot (1) |
 | N31 `node`-Pfad nicht fest | rot (1) |
 | N32 Lease-Form im Push entfernt | rot (6) |
+
+## 8. Anzeige der Statuswechsel seit der Basis (Betreiberentscheidung 2026-11-29)
+
+Der Standardlauf (Trockenlauf, `--kurz` und JSON-Feld `statuswechsel`) zeigt zusätzlich, welche **P0/P1-Pakete** seit der Kandidatenbasis ihren Status
+in der SSOT geändert haben (reine Funktion `statuswechselAuswerten(basisSsot, kopfSsot, freigabe)`; Basis über `git show <basis>:docs/acc45/work-packages.json`).
+Gelistet werden, mit Spalte „Art der Änderung“ (Status / Priorität / PR-Zuordnung / Review-Stufe / entfernt / neu), Wechsel auf oder von einem erledigten Status
+(DONE, INTEGRATED, VERIFIED; dieselbe Liste wie G8), Prioritätssenkungen unter P1, geänderte oder entfernte `pr`-Listen (G8 wertet nur Pakete mit PR im Kandidaten aus),
+Änderungen der Stufen (z. B. reviewt auf true, neue oder geänderte Stufenbelege) sowie entfernte und neu aufgenommene erledigte Pakete; P2/P3 nicht. Je Paket: vorheriger und neuer Status, PR bzw. Integrationsbeleg, Review-Wert und
+-Beleg, die Stufen implementiert/lokalGetestet/reviewt/integriert, `notiz` und eine Betreiberentscheidung (`akzeptiertePakete`, im Trockenlauf mangels
+Freigabedatei leer).
+
+**PRÜFEN** steht bei auffälligen Wechseln: erledigt bei `reviewt` oder `integriert` ungleich true, ohne PR und ohne Integrationsbeleg, ohne Review-Beleg;
+dazu offene Pakete mit gesenkter Priorität, entfernter PR-Zuordnung oder entferntem Eintrag, reviewt auf true ohne Beleg oder ohne PR, neuer oder geänderter Stufenbeleg ohne PR. Eine Betreiberentscheidung hebt die Kennzeichnung nicht auf.
+
+**Reine Anzeige:** keine persönliche Freigabepflicht, kein Blocker für gewöhnliche SSOT-Pflege, kein Einfluss auf `status` oder G8/G9; sie ersetzt nicht
+die sachliche Prüfung. Ist Basis- oder Kandidaten-SSOT unlesbar, lautet die Ausgabe „nicht bewertbar“ (nie Erfolg). Die Datei liegt unter den
+CODEOWNERS-Release-Pfaden (`/werkzeug/release-*.mjs`, PR #637): Änderungen daran brauchen die Inhaber-Freigabe, das ist gewollt.
+Tests: `pruefungen/release-kandidat.test.js`, Block „Statuswechsel seit der Basis“.
