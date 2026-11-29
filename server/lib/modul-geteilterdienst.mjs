@@ -24,14 +24,14 @@
    ========================================================================== */
 import { modulAktiv, modulParameter, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
-import { between, fenster } from "./regelwerk.mjs";
+import { between, fenster, ruhezeitAusgenommen } from "./regelwerk.mjs";
 
 const UHRZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
 const min = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
 const r2 = (x) => Math.round(x * 100) / 100;
 const n1 = (v) => Number(v).toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-const rufbereitschaft = (da) => !!da && (da.form === "ruf" || da.rufbereitschaft === true || da.ruhezeitNeutral === true);
+const rufbereitschaft = ruhezeitAusgenommen;   // dieselbe Funktion wie jede Ruhezeitprüfung (regelwerk.mjs)
 
 /** @param {any} da */
 export const istGeteilt = (da) => istObjekt(da) && !!da.zweiterAbschnitt;
