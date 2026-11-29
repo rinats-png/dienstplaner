@@ -214,7 +214,8 @@ const tagesLuecke = (bes) => Object.values(bes).reduce((s, b) => s + Math.max(0,
  * Eigener Planer für einen Monat (erste Scheibe). Rein; wirft nur bei Programmfehlern der Prüfwege.
  * @param {any} m Betriebsstand
  * @param {string} ym Monat JJJJ-MM
- * @param {{ freigabe?: boolean, aggregate?: boolean, bloecke?: boolean, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, vorgabenAufwand?: number, planbefundAufwand?: number }} [opt]
+ * @param {{ freigabe?: boolean, aggregate?: boolean, bloecke?: boolean, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, vorgabenAufwand?: number, planbefundAufwand?: number, fortschritt?: (s: { phase: string, erledigt: number, gesamt: number }) => void }} [opt]
+ *   `fortschritt` (B-4, nur Anzeige): erhält Phase und Aufwandsverbrauch (höchstens etwa hundert Meldungen je Lauf); wirkt nie auf das Ergebnis.
  */
 export function planeVorschlag(m, ym, opt = {}) {
   const o = opt && typeof opt === "object" ? opt : {};
@@ -249,7 +250,17 @@ export function planeVorschlag(m, ym, opt = {}) {
   const mf = Number(m.einstellungen && m.einstellungen.maxFolge);
   const W = mf > 0 ? Math.ceil(mf) : 0;
   const reserve = (n) => n * (P + 1 + 2 * W) + 3 * nTage * P;
-  const leisten = (k, n) => { if (A.rest - k < reserve(n)) { A.ausgeschoepft = true; return false; } A.rest -= k; return true; };
+  /* Fortschritt (B-4, Berechnungsworker): nur lesend aus dem Aufwandszähler, gedrosselt; ein Fehler des Melders bleibt ohne Wirkung. */
+  const melder = typeof o.fortschritt === "function" ? o.fortschritt : null;
+  const FS = { phase: "aufbauen", naechste: 0, schritt: Math.max(1, Math.floor(grenze / 100)) };
+  const melden = (/** @type {string} */ phase) => {
+    if (!melder) return;
+    const erledigt = grenze - A.rest;
+    if (phase) FS.phase = phase; else if (erledigt < FS.naechste) return;
+    FS.naechste = erledigt + FS.schritt;
+    try { melder({ phase: FS.phase, erledigt, gesamt: grenze }); } catch { /* nur Anzeige */ }
+  };
+  const leisten = (k, n) => { if (A.rest - k < reserve(n)) { A.ausgeschoepft = true; return false; } A.rest -= k; if (melder) melden(""); return true; };
   /* Planbefunde (planbefundeNeu): eigenes Budget in Personentagen (Review #588 B-3: nicht mit Personenprüfungen vermischen); die
      Nachprüfung ist je eigener Einteilung mit der Obergrenze eines Aufrufs reserviert. Leer ⇒ nicht einteilen (Grund „aufwand“). */
   const pbGrenze = o.planbefundAufwand === undefined ? PLANER_STANDARD.planbefundAufwand : o.planbefundAufwand;
@@ -532,11 +543,14 @@ export function planeVorschlag(m, ym, opt = {}) {
     return { stand, eigene, jeP, gekappt: r0.gekappt, behalten };
   };
 
+  melden("aufbauen");
   const aufgebaut = aufbauen();
+  melden("pruefen");
   const bk = bewerten(aufgebaut);
   if (!bk.durch) return { ...leer(m, ym, "nachpruefung", "Nachprüfung des Aufbaus nicht bestanden", startwert), aufwand: { grenze, verbraucht: grenze - A.rest, ausgeschoepft: A.ausgeschoepft || PB.ausgeschoepft, planbefund: { grenze: pbGrenze, verbraucht: pbGrenze - PB.rest, ausgeschoepft: PB.ausgeschoepft } } };
   let ergebnis = aufgebaut, bewertung = bk, verbessert = 0;
   if (zuege > 0 && aufgebaut.eigene.size && bk.offen.length) {
+    melden("verbessern");
     const v = verbessern(aufgebaut);
     if (v.behalten > 0) {
       const bv = bewerten(v);
@@ -546,6 +560,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   /* Ausgleichen (Teil 7): nur übernommen, wenn die Nachprüfung besteht und der Rang in der ganzen Rangfolge besser ist. */
   let ausgeglichen = 0;
   if (vt && zuege > 0 && ergebnis.eigene.size && bewertung.rang.verteilung !== null && bewertung.rang.verteilung > 0) {
+    melden("ausgleichen");
     const a = ausgleichen(ergebnis, bewertung.rang.verteilung);
     if (a.behalten > 0) {
       const ba = bewerten(a);
