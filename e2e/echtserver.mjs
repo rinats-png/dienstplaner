@@ -116,6 +116,10 @@ export async function vorabpruefung({ basis, zugaenge, rollen, holen: holenRoh =
     const a = await holen(basis + "/api/anmelden", { method: "POST", headers: { "content-type": "application/json", origin: basis },
       body: JSON.stringify({ zugangscode: zugaenge[r] }), signal: AbortSignal.timeout(20000) }).catch(() => null);
     const aj = a ? await a.json().catch(() => ({})) : {};
+    /* Nach der ERSTEN Ablehnung sofort Schluss: Jeder weitere Versuch zählt als Fehlversuch je Herkunft (Sperre ab 8), und eine Sperre träfe auch
+       den Betreiberzugang vom selben Rechner. Die Meldung nennt nur den Schlüsselnamen, nie einen Wert. */
+    if (a && (a.status === 401 || a.status === 403)) { befunde.push(`Zugang abgelehnt: ${r}; Lauf abgebrochen, keine weiteren Versuche`); return befunde; }
+    if (a && a.status === 429) { befunde.push(`${r}: Anmeldung gebremst (Status 429); Lauf abgebrochen, keine weiteren Versuche`); return befunde; }
     if (!a || !a.ok || !aj.token) { befunde.push(`${r}: Anmeldung nicht möglich (Status ${a ? a.status : "keiner"}).`); continue; }
     const b = await holen(basis + "/api/bestand", { headers: { authorization: "Bearer " + aj.token }, signal: AbortSignal.timeout(20000) }).catch(() => null);
     const bj = b ? await b.json().catch(() => ({})) : {};

@@ -32,7 +32,7 @@ const MINDEST = {
   "pruefung:datenintegritaet": 12,
   "pruefung:doku": 4,
   "pruefung:durchsatz": 2,
-  "pruefung:e2e-flaechen": 4,
+  "pruefung:e2e-flaechen": 6,
   "pruefung:einladungen": 3,
   "pruefung:entwuerfe": 2,
   "pruefung:erstbefuellung": 2,

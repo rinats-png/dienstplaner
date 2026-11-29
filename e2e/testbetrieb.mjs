@@ -225,6 +225,8 @@ export function durchrechnen(m, plan) {
 }
 
 /* -------------------------------------------------------------------- Lauf */
+/* Reihenfolge ist Pflicht: ERST maskieren (maske), DANN kürzen (kappe). Sonst bleibt ein Zugangscode an der Schnittkante als Bruchstück
+   stehen, und kappe() faltet Leerzeichen und Zeilenumbrüche zusammen, sodass ein Code mit Leerraum danach nicht mehr gefunden würde. */
 const kappe = (t, n = 200) => String(t ?? "").replace(/\s+/g, " ").slice(0, n);
 
 /**
@@ -234,7 +236,8 @@ const kappe = (t, n = 200) => String(t ?? "").replace(/\s+/g, " ").slice(0, n);
  */
 export async function lauf({ env, modus, holen: holenRoh = fetch, warten = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const zeilen = [];
-  const aus = (t) => zeilen.push(t);
+  /* Zusätzlich zur Maskierung an den Fehlerstellen: keine Zeile trägt je einen bekannten Zugangswert oder Token. */
+  const aus = (t) => zeilen.push(zugangMaskieren(t, geheim));
   let schreibaufrufe = 0;
   let geheim = [];
   const ende = (code) => ({ code, zeilen, schreibaufrufe });
@@ -265,7 +268,7 @@ export async function lauf({ env, modus, holen: holenRoh = fetch, warten = (ms) 
   try {
     aus(`Testbetrieb-Befüllung: ${basis.basis} (${modus === "pruefen" ? "nur lesen" : "schreiben"})`);
     const vorab = await vorabpruefung({ basis: basis.basis, zugaenge, rollen: ROLLEN, holen: holenRoh });
-    if (vorab.length) { for (const b of vorab) aus("Abbruch: " + maske(kappe(b))); return ende(1); }
+    if (vorab.length) { for (const b of vorab) aus("Abbruch: " + kappe(maske(b))); return ende(1); }
     aus("Vorabprüfung: alle Zugänge gehören zu einem Betrieb ZZ-E2E-…");
 
     const an = await senden("/api/anmelden", { method: "POST", headers: { "content-type": "application/json", origin: basis.basis },
@@ -287,6 +290,11 @@ export async function lauf({ env, modus, holen: holenRoh = fetch, warten = (ms) 
     const gruende = pruefeBetrieb(stand.bestand);
     if (gruende.length) { for (const g of gruende) aus("Abbruch: " + g); aus("Es wurde nichts geschrieben."); return ende(1); }
     const tag = bezug || stand.tag;
+    /* Ein gesetztes Bezugsdatum darf nicht in einem früheren Monat liegen als das Serverdatum: Der Planmonat läge sonst in der Vergangenheit. Kein Schreiben. */
+    if (bezug && stand.tag && bezug.slice(0, 7) < stand.tag.slice(0, 7)) {
+      aus(`Abbruch: ${BEZUGSDATUM_VAR} (${bezug}) liegt in einem früheren Monat als das Serverdatum (${stand.tag}); der Planmonat läge in der Vergangenheit. Es wurde nichts geschrieben.`);
+      return ende(1);
+    }
     if (!tag) { aus(`Abbruch: Der Server nennt kein Datum (Date-Header); ${BEZUGSDATUM_VAR}=JJJJ-MM-TT setzen.`); return ende(1); }
     const plan = planmonat(tag);
     aus(`Bezugsdatum ${tag}${bezug ? " (gesetzt)" : " (Server)"}; Planmonat ${plan.ym}, nicht freigegeben.`);
@@ -317,7 +325,7 @@ export async function lauf({ env, modus, holen: holenRoh = fetch, warten = (ms) 
         if (p.status === 200) { gesetzt.set(s.id, r.zahl); aus(`${s.titel}: ${r.zahl} Eintrag/Einträge geschrieben.`); continue; }
         const grund = p.status === 409 && Array.isArray(pj.fachbefunde) ? `der Server verlangt eine Bestätigung (${pj.fachbefunde.length} Befund(e)); es wird nie automatisch bestätigt`
           : p.status === 409 ? "der Bestand hat sich inzwischen geändert (bitte erneut ausführen)"
-            : `der Server lehnt ab (Status ${p.status}${pj.fehler ? ", " + maske(kappe(pj.fehler)) : ""})`;
+            : `der Server lehnt ab (Status ${p.status}${pj.fehler ? ", " + kappe(maske(pj.fehler)) : ""})`;
         offen.set(s.id, grund);
         aus(`nicht gesetzt: ${s.titel}, ${grund}`);
         if (p.status === 409 && !Array.isArray(pj.fachbefunde)) break;
@@ -331,7 +339,7 @@ export async function lauf({ env, modus, holen: holenRoh = fetch, warten = (ms) 
     for (const [bereich, grund] of NICHT_GESETZT) aus(`nicht gesetzt: ${bereich}, ${grund}`);
     return ende(offen.size ? 1 : 0);
   } catch (x) {
-    aus("Abbruch: " + maske(kappe(x && x.message ? x.message : x)));
+    aus("Abbruch: " + kappe(maske(x && x.message ? x.message : x)));
     return ende(1);
   } finally {
     if (token) await holenRoh(basis.basis + "/api/abmelden", { method: "POST", headers: { authorization: "Bearer " + token }, redirect: "error", signal: AbortSignal.timeout(10000) }).catch(() => null);

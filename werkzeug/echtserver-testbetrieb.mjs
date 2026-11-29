@@ -12,7 +12,7 @@
 
    Grenzen (bewusst): nur die Produkt-API mit dem Zugang der Rolle Leitung (GET/PUT /api/bestand), kein Betreibercode, kein Ablagezugriff, kein Anlegen
    oder Löschen von Betrieben; bricht ab, wenn ein Zugang zu einem Betrieb ohne Präfix ZZ-E2E- gehört oder der Betrieb nicht leer/synthetisch aussieht;
-   ein zweiter Lauf schreibt nichts. Was nicht gesetzt werden kann, steht als „nicht gesetzt: <Bereich>, <Grund>“ in der Ausgabe.
+   ein zweiter Lauf im selben Monat schreibt nichts. Was nicht gesetzt werden kann, steht als „nicht gesetzt: <Bereich>, <Grund>“ in der Ausgabe.
    Rückgabe: 0 in Ordnung · 1 Abbruch oder Schreibfehler · 2 Aufruf/Umgebung.
    ========================================================================== */
 import { basisBestimmen, zugaengeLesen } from "../e2e/echtserver.mjs";

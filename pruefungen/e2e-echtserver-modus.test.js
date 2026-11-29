@@ -13,9 +13,11 @@
    Aufruf: npx vitest run pruefungen/e2e-echtserver-modus.test.js
    ========================================================================== */
 import { describe, it, expect } from "vitest";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { basisBestimmen, zugaengeLesen, betriebGekennzeichnet, vorabpruefung, zugangMaskieren, zugangEintragen, ECHT_SPECS, ECHT_VIEWPORTS, BETRIEB_PRAEFIX } from "../e2e/echtserver.mjs";
 
 const WURZEL = fileURLToPath(new URL("..", import.meta.url));
@@ -135,8 +137,58 @@ describe("Vorabprüfung: nur synthetisch gekennzeichnete Testbetriebe", () => {
     const a = await lauf(server("ZZ-E2E-Probe", { gesund: false }));
     expect(a).toHaveLength(1);
     const c = await lauf(server("ZZ-E2E-Probe", { anmeldenOk: false }));
-    expect(c.length).toBe(ROLLEN.length);
+    /* Geändert (Korrektur nach Review): früher ein Befund je Rolle, also bis zu 20 Fehlversuche je Herkunft; jetzt Abbruch nach der ERSTEN Ablehnung. */
+    expect(c).toEqual([`Zugang abgelehnt: ${ROLLEN[0]}; Lauf abgebrochen, keine weiteren Versuche`]);
     expect(c.join("\n") + a.join("\n")).not.toContain(GEHEIM);
+  });
+  it("nach der ERSTEN Ablehnung (401 oder 403) keine weitere Anmeldung: genau ein Versuch, Meldung nur mit Schlüsselname", async () => {
+    for (const status of [401, 403]) {
+      const aufrufe = [];
+      const holen = async (url) => {
+        aufrufe.push(url);
+        return url.endsWith("/gesund") ? antwort(200, {}) : antwort(status, {});
+      };
+      const z = { ...zugaenge(), "leitung~2": "ZWEITER-" + GEHEIM, "planer~3": "DRITTER-" + GEHEIM };
+      const b = await vorabpruefung({ basis: `https://${HOST}`, zugaenge: z, rollen: ROLLEN, holen });
+      expect(b, String(status)).toEqual([`Zugang abgelehnt: ${ROLLEN[0]}; Lauf abgebrochen, keine weiteren Versuche`]);
+      expect(aufrufe.filter((u) => u.endsWith("/api/anmelden")), String(status)).toHaveLength(1);
+      expect(b.join("\n")).not.toContain(GEHEIM);
+    }
+  });
+  it("eine Ablehnung nach guten Zugängen stoppt dort (spätere Schlüssel werden nicht mehr versucht); 429 stoppt ebenso", async () => {
+    const stopp = ROLLEN.indexOf("planer");
+    for (const [status, muster] of [[401, /^Zugang abgelehnt: planer; Lauf abgebrochen/], [429, /^planer: Anmeldung gebremst \(Status 429\); Lauf abgebrochen, keine weiteren Versuche/]]) {
+      const aufrufe = [];
+      const holen = async (url, opt = {}) => {
+        aufrufe.push(url);
+        if (url.endsWith("/gesund")) return antwort(200, {});
+        if (url.endsWith("/api/anmelden")) {
+          const code = JSON.parse(opt.body).zugangscode;
+          return code.endsWith("-planer") ? antwort(status, {}) : antwort(200, { token: "T-" + code });
+        }
+        if (url.endsWith("/api/bestand")) return antwort(200, { bestand: { mandanten: [{ name: "ZZ-E2E-Probe" }] } });
+        return antwort(200, {});
+      };
+      const b = await vorabpruefung({ basis: `https://${HOST}`, zugaenge: zugaenge(), rollen: ROLLEN, holen });
+      expect(b, String(status)).toHaveLength(1);
+      expect(b[0], String(status)).toMatch(muster);
+      expect(aufrufe.filter((u) => u.endsWith("/api/anmelden")), String(status)).toHaveLength(stopp + 1);
+    }
+  });
+  it("Mutation: ohne den Abbruch nach der ersten Ablehnung wird weiter angemeldet (Test rot)", async () => {
+    const q = readFileSync(WURZEL + "e2e/echtserver.mjs", "utf8");
+    const alt = "return befunde; }\n    if (a && a.status === 429)";
+    expect(q.split(alt).length - 1).toBe(1);
+    const dir = mkdtempSync(path.join(tmpdir(), "centric-mut-vorab-"));
+    try {
+      const datei = path.join(dir, "mut.mjs");
+      writeFileSync(datei, q.replace(alt, "continue; }\n    if (a && a.status === 429)"));
+      const M = await import(/* @vite-ignore */ pathToFileURL(datei).href);
+      const aufrufe = [];
+      const holen = async (url) => { aufrufe.push(url); return url.endsWith("/gesund") ? antwort(200, {}) : antwort(401, {}); };
+      await M.vorabpruefung({ basis: `https://${HOST}`, zugaenge: zugaenge(), rollen: ROLLEN, holen });
+      expect(aufrufe.filter((u) => u.endsWith("/api/anmelden")).length).toBeGreaterThan(1);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
 

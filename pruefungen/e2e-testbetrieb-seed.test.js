@@ -281,6 +281,21 @@ describe("Zeit: nie die Uhr dieses Rechners", () => {
     expect(r2.code).toBe(1);
     expect(ausgabe(r2)).toMatch(/E2E_BEZUGSDATUM=JJJJ-MM-TT setzen/);
   });
+  it("E2E_BEZUGSDATUM in einem früheren Monat als das Serverdatum: Abbruch ohne Schreiben (auch bei --pruefen); gleicher oder späterer Monat ist erlaubt", async () => {
+    for (const modus of ["schreiben", "pruefen"]) {
+      const s = fakeServer();
+      const r = await lauf({ env: schreiben({ E2E_BEZUGSDATUM: "2026-10-31" }), modus, holen: s.holen, warten: keinWarten });
+      expect(r.code, modus).toBe(1);
+      expect(ausgabe(r)).toMatch(/früheren Monat als das Serverdatum \(2026-11-29\).*nichts geschrieben/);
+      expect(s.puts(), modus).toBe(0);
+    }
+    for (const ok of ["2026-11-01", "2026-12-15", "2027-03-01"]) {
+      const s = fakeServer();
+      const r = await lauf({ env: schreiben({ E2E_BEZUGSDATUM: ok }), modus: "schreiben", holen: s.holen, warten: keinWarten });
+      expect(r.code, ok).toBe(0);
+      expect(s.puts(), ok).toBeGreaterThan(0);
+    }
+  });
   it("der Quelltext benutzt weder die Wanduhr noch Zufall (nur new Date(<Wert>) und Date.parse)", () => {
     for (const f of ["e2e/testbetrieb.mjs", "werkzeug/echtserver-testbetrieb.mjs"]) {
       const q = lies(f).replace(/\/\*[\s\S]*?\*\//g, "");
@@ -332,6 +347,26 @@ describe("Bremse und Fehlerbehandlung", () => {
   });
 });
 
+const FEHL_CODE = `${GEHEIM}-leitung`;
+const LEERRAUM_CODE = "GEHEIM  ZWEI\nTEIL DREI-leitung";
+const FUELLTEXT = "a".repeat(185);
+const bruchstueck = (r) => (/GEHEIM|TESTCODE|ZWEI|TEIL/.test(ausgabe(r)) ? ["Zugangscode oder Bruchstück in der Ausgabe: " + ausgabe(r).split("\n").filter((z) => /GEHEIM|TESTCODE|ZWEI|TEIL/.test(z)).join(" | ").slice(0, 300)] : []);
+/** Geworfener Fehler: 185 Zeichen Füllung, dann der Code, sodass die Kappe (200) mitten im Code schneidet. */
+const szenarioKappeAusnahme = async (L) => {
+  const s = fakeServer({ wirf: (url, opt) => { if (opt.method === "PUT") throw new Error(FUELLTEXT + " " + FEHL_CODE); } });
+  return bruchstueck(await L.lauf({ env: schreiben(), modus: "schreiben", holen: s.holen, warten: keinWarten }));
+};
+/** Text des Servers (422, Feld fehler): dieselbe Lage. */
+const szenarioKappeServertext = async (L) => {
+  const s = fakeServer({ putAntwort: () => ({ status: 422, daten: { fehler: FUELLTEXT + " " + FEHL_CODE } }) });
+  return bruchstueck(await L.lauf({ env: schreiben(), modus: "schreiben", holen: s.holen, warten: keinWarten }));
+};
+/** Code mit Leerzeichen und Zeilenumbruch im Fehlertext. */
+const szenarioKappeLeerraum = async (L) => {
+  const s = fakeServer({ wirf: (url, opt) => { if (opt.method === "PUT") throw new Error("fetch failed code=" + LEERRAUM_CODE); } });
+  return bruchstueck(await L.lauf({ env: schreiben({ CENTRIC_E2E_ZUGAENGE: JSON.stringify(zugaenge({ leitung: LEERRAUM_CODE })) }), modus: "schreiben", holen: s.holen, warten: keinWarten }));
+};
+
 describe("Zugangswerte und Token nie in Ausgabe oder Fehler", () => {
   it("ein Fehler, der den Code im Aufrufprotokoll trägt, erscheint maskiert", async () => {
     const s = fakeServer({ wirf: (url, opt) => { if (opt.method === "PUT") throw new Error(`fetch failed: body=${opt.body.slice(0, 5)} code=${GEHEIM}-leitung token=${opt.headers.authorization}`); } });
@@ -350,6 +385,17 @@ describe("Zugangswerte und Token nie in Ausgabe oder Fehler", () => {
     const r2 = await lauf({ env: schreiben(), modus: "schreiben", holen: t.holen, warten: keinWarten });
     expect(r2.code).toBe(1);
     expect(ausgabe(r2)).not.toContain(GEHEIM);
+  });
+  /* Korrektur nach Review (B-1): erst maskieren, dann kürzen. Der Code liegt an der Kappengrenze (200 Zeichen) bzw. enthält Leerraum. */
+  const FUELL = "a".repeat(185);
+  it("B-1: Code an der Kappengrenze eines langen Fehlertexts bleibt nicht als Bruchstück stehen (Ausnahme, Servertext)", async () => {
+    for (const sz of [szenarioKappeAusnahme, szenarioKappeServertext]) expect(await sz(Echt), sz.name).toEqual([]);
+  });
+  it("B-1: Code mit Leerzeichen und Zeilenumbruch wird vollständig maskiert (kappe faltet Leerraum erst danach)", async () => {
+    expect(await szenarioKappeLeerraum(Echt)).toEqual([]);
+    const r = await lauf({ env: schreiben({ CENTRIC_E2E_ZUGAENGE: JSON.stringify(zugaenge({ leitung: LEERRAUM_CODE })) }), modus: "schreiben",
+      holen: fakeServer({ wirf: (url, opt) => { if (opt.method === "PUT") throw new Error("fetch failed code=" + LEERRAUM_CODE); } }).holen, warten: keinWarten });
+    expect(ausgabe(r)).toContain("«Zugangscode»");
   });
   it("der Quelltext schreibt keinen Zugangswert in console oder Fehler (nur über zugangMaskieren)", () => {
     const q = lies("e2e/testbetrieb.mjs");
@@ -443,7 +489,12 @@ describe("Mutationen: je Schutz ein rotes Szenario", () => {
     await L.lauf({ env: echt({ E2E_BEZUGSDATUM: BEZUG }), modus: "pruefen", holen: s.holen, warten: keinWarten });
     return s.puts() > 0 ? ["--pruefen hat geschrieben"] : [];
   };
-  const alle = [szenarioPersonOhnePraefix, szenarioPoolFremd, szenarioIdempotenz, szenarioVariable, szenarioPruefen];
+  const szenarioVergangenerMonat = async (L) => {
+    const s = fakeServer();
+    await L.lauf({ env: schreiben({ E2E_BEZUGSDATUM: "2026-10-31" }), modus: "schreiben", holen: s.holen, warten: keinWarten });
+    return s.puts() > 0 ? ["Bezugsdatum in vergangenem Monat: es wurde geschrieben"] : [];
+  };
+  const alle = [szenarioPersonOhnePraefix, szenarioPoolFremd, szenarioIdempotenz, szenarioVariable, szenarioPruefen, szenarioKappeAusnahme, szenarioKappeServertext, szenarioKappeLeerraum, szenarioVergangenerMonat];
 
   it("der echte Code besteht alle Szenarien", async () => {
     for (const sz of alle) expect(await sz(Echt), sz.name).toEqual([]);
@@ -465,6 +516,19 @@ describe("Mutationen: je Schutz ein rotes Szenario", () => {
   it("M4 Schreibvariable ignoriert: ohne E2E_TESTBETRIEB_BEFUELLEN=ja wird geschrieben", async () => {
     const L = await mutant('env[BEFUELLEN_VAR] !== "ja"', "false", "m4");
     expect((await szenarioVariable(L)).length).toBeGreaterThan(0);
+  });
+  it("M6 Reihenfolge vertauscht (erst kappen, dann maskieren) bei geworfenen Fehlern: Bruchstück und Leerraum-Code bleiben stehen", async () => {
+    const L = await mutant("kappe(maske(x && x.message ? x.message : x))", "maske(kappe(x && x.message ? x.message : x))", "m6");
+    expect((await szenarioKappeAusnahme(L)).length).toBeGreaterThan(0);
+    expect((await szenarioKappeLeerraum(L)).length).toBeGreaterThan(0);
+  });
+  it("M7 Reihenfolge vertauscht beim Servertext (Feld fehler): Bruchstück bleibt stehen", async () => {
+    const L = await mutant("kappe(maske(pj.fehler))", "maske(kappe(pj.fehler))", "m7");
+    expect((await szenarioKappeServertext(L)).length).toBeGreaterThan(0);
+  });
+  it("M8 Bezugsdatum nicht gegen das Serverdatum geprüft: ein vergangener Monat wird beschrieben", async () => {
+    const L = await mutant("bezug.slice(0, 7) < stand.tag.slice(0, 7)", "false", "m8");
+    expect((await szenarioVergangenerMonat(L)).length).toBeGreaterThan(0);
   });
   it("M5 --pruefen schreibt: der Modus wird ignoriert", async () => {
     const L = await mutant('if (modus === "schreiben") {\n      let ersterSchreibaufruf', "if (true) {\n      let ersterSchreibaufruf", "m5");
