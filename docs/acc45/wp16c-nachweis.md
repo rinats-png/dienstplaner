@@ -125,6 +125,11 @@ fachlicher Prüfung). Dienstplanung, Personal, Zeiterfassung, Arbeitszeitkonten 
   (Mangel bestand vorher; Wirkung fail-closed, nur Betreiber).
 - **Vor dem Produktions-Release (C1):** Erkennungslauf auf einer Sicherungskopie: hat ein Betrieb `lohnexport` oder eine laufende
   `korrektur`? Wenn ja, Entscheidung des Betreibers; `korrektur-verwerfen` ist KEIN Ausweg (der Monat bliebe laufend).
+  Werkzeug: `node werkzeug/erkennung-lohnexport.mjs <Pfad zur Sicherungskopie>` (nur lesend; Ausgang 0 = nichts, 2 = Fund mit Zählung und Monaten JJJJ-MM,
+  1 = Fehler; gilt nur für Kopien, nie für Livedaten; Ergebnis dem Betreiber melden). Test: `pruefungen/erkennungslauf-lohnexport.test.js`.
+- **Zuschlags-CSV in V4.0:** bleibt als Auswertung erreichbar (`exportZuschlaege`, Spalten und Dateiname unverändert); Rückmeldung und Titel der Ausgabe
+  tragen „Auswertung der Zuschläge – nicht zur Lohnabrechnung freigegeben (V4.0 ohne Lohnexport)“ (`ZUSCHLAG_HINWEIS` in `src/app/aktionen/ausgaben.js`).
+  Der alte Untertitel in `abrechnungsdaten.jsx` („Was die Lohnstelle braucht …“) bleibt wegen des Prüfsummen-Pins (`v4-3b-zeit`, Radiusstufen-Basis) unverändert — Entscheidung beim Betreiber.
 - **Bestand mit Exportmarke** (Altbestand, Wiederherstellung, Import): unverändert fail-closed — Wiederöffnen 409
   `KORREKTUR_ERFORDERLICH`; `korrektur-*` trotz Exportmarke 409 `LOHNEXPORT_NICHT_FREIGEGEBEN`. Eine im Altbestand laufende Korrektur
   lässt sich weder freigeben noch verwerfen (Entscheidungsfrage an den Betreiber, unten).
