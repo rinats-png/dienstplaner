@@ -37,7 +37,7 @@
                       an — es gibt nur diese eine Ablage.
    ========================================================================== */
 
-import { link, mkdir, open, readdir, readFile, rename, unlink } from "node:fs/promises";
+import { link, mkdir, open, readdir, readFile, rename, stat, unlink } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import { schreibvorgang } from "./schreibhalt.mjs";
@@ -105,18 +105,32 @@ const imGang = new Map();
    Prozessnummer immer zwischen genau diesen beiden Punkten. */
 const EIGENE_TMP = `.${process.pid}.`;
 
+/** Eine fremde Zwischendatei gilt erst nach so langer Zeit ohne Änderung als
+ *  Absturzrest (Millisekunden, ab letzter Änderung). Ein Schreibvorgang dauert
+ *  Millisekunden — wer eine .tmp-Datei länger als eine Minute liegen lässt,
+ *  läuft nicht mehr. Vorher wäre die Datei eines gleichzeitig laufenden
+ *  Prozesses (Überlappung beim Ausrollen, Hilfswerkzeug ohne Prozesssperre)
+ *  gelöscht worden und sein rename() mit ENOENT gescheitert. */
+export const FREMDE_TMP_ALTER_MS = 60_000;
+
 /**
  * Legt das Verzeichnis an und räumt einmal je Prozess auf: Eine .tmp-Datei
- * kann nur von einem Schreibvorgang stammen, der vor dem Umbenennen
- * abgebrochen wurde — Stromausfall, Absturz. Sie enthält keinen gültigen
- * Stand und wird nie gelesen; hier verschwindet sie.
+ * stammt von einem Schreibvorgang, der vor dem Umbenennen abgebrochen wurde —
+ * Stromausfall, Absturz. Sie enthält keinen gültigen Stand und wird nie
+ * gelesen; hier verschwindet sie — aber nur, wenn sie nicht von diesem Prozess
+ * stammt und seit FREMDE_TMP_ALTER_MS nicht mehr verändert wurde. Eine frische
+ * fremde Zwischendatei kann zu einem Prozess gehören, der gerade schreibt
+ * (je Ablage ist nicht garantiert nur ein Prozess aktiv); sie bleibt liegen
+ * und wird beim nächsten Aufräumen entfernt, falls sie dann veraltet ist —
+ * das ist der erste Schreibzugriff des nächsten Prozessstarts auf den Ordner
+ * oder ein Wiederholen nach ENOENT.
  *
  * Läuft je Verzeichnis nur einmal zur Zeit. Vorher betraten fünfzig
  * gleichzeitige Erstschreiber diese Funktion alle vor dem ersten Abschluss,
  * und die Nachzügler räumten die halbfertigen Zwischendateien der Vorläufer
  * weg — deren rename() scheiterte dann mit ENOENT. Jetzt warten alle auf
  * dasselbe Promise, und Zwischendateien des eigenen Prozesses bleiben
- * ohnehin unangetastet: Ein Absturzrest stammt nie vom laufenden Prozess.
+ * ohnehin unangetastet.
  * @param {string} verzeichnis
  * @returns {Promise<void>}
  */
@@ -136,9 +150,16 @@ function sicherstellen(verzeichnis) {
 async function anlegen(verzeichnis) {
   await mkdir(verzeichnis, { recursive: true, mode: 0o700 });
   try {
-    for (const n of await readdir(verzeichnis))
-      if (n.endsWith(".tmp") && !n.includes(EIGENE_TMP))
-        await unlink(path.join(verzeichnis, n)).catch(() => {});
+    const jetzt = Date.now();
+    for (const n of await readdir(verzeichnis)) {
+      if (!n.endsWith(".tmp") || n.includes(EIGENE_TMP)) continue;
+      const datei = path.join(verzeichnis, n);
+      try {
+        const { mtimeMs } = await stat(datei);
+        if (jetzt - mtimeMs < FREMDE_TMP_ALTER_MS) continue;  // könnte noch geschrieben werden
+        await unlink(datei);
+      } catch { /* verschwunden (der andere Prozess war fertig) oder nicht lesbar: weiter */ }
+    }
   } catch { /* nicht lesbar? dann meldet sich der nächste Zugriff */ }
 }
 

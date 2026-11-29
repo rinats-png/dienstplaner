@@ -9,7 +9,7 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -219,6 +219,7 @@ describe("Unversehrtheit", () => {
     const fremde = `k.json.${process.pid + 1}.0123456789ab.tmp`;
     await writeFile(path.join(dir, eigene), "läuft noch");
     await writeFile(path.join(dir, fremde), "Absturzrest");
+    await utimes(path.join(dir, fremde), 1_000_000_000, 1_000_000_000);   // alt: seit Jahren unverändert
     await getStore("eigene").setJSON("neu", 1);                 // erster Zugriff räumt auf
     const namen = await readdir(dir);
     expect(namen).toContain(eigene);
@@ -253,6 +254,7 @@ describe("Unversehrtheit", () => {
     const dir = path.join(wurzel, "reste");
     await (await import("node:fs/promises")).mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, "k.json.123.abc.tmp"), "halb");
+    await utimes(path.join(dir, "k.json.123.abc.tmp"), 1_000_000_000, 1_000_000_000);   // alt: Absturzrest
     await writeFile(path.join(dir, "k.json"), JSON.stringify({ fassung: 1, etag: '"x"', typ: "json", metadata: {}, daten: 1 }));
     const s = getStore("reste");
     expect(await s.get("k", { type: "json" })).toBe(1);        // lesen räumt nicht
