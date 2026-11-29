@@ -75,17 +75,22 @@ import { ketteAn } from "./kette.mjs";
 
 export { abschlussPersonenRaeumen };
 
-/* V4.0-SCHNITT (Betreiberentscheidung 2026-11-29): LOHNEXPORT_AN — harte Konstante nach dem Muster von PLANER_AN
-   (engine/planer.mjs), ausdrücklich NICHT über die Umgebung schaltbar; Gate G3 (docs/acc45/RELEASE-UNFERTIG.json) prüft,
-   dass sie false ist. AUS: POST /api/monatsabschluss nimmt `lohnexport` und `korrektur-beginnen/-freigeben/-verwerfen` nicht an
-   (409 LOHNEXPORT_NICHT_FREIGEGEBEN, daten.mjs, vor jedem Lesen und Schreiben des Bestands); die Oberfläche zeigt die
-   Bedienelemente nicht (monatsabschluss.jsx, monatskorrektur.jsx, lohnausgabe.jsx, app/aktionen). Abschließen und Wiederöffnen
-   bleiben. Eine schon bestätigte Exportmarke im Bestand (Altbestand, Wiederherstellung, Import) wirkt weiter: kein einfaches
-   Wiederöffnen (KORREKTUR_ERFORDERLICH), fail-closed. Einschalten erst mit V4.1 nach externer fachlicher Prüfung. */
-export const LOHNEXPORT_AN = false;
+/* LOHNEXPORT_AN — harte Konstante nach dem Muster von PLANER_AN (engine/planer.mjs), ausdrücklich NICHT über die Umgebung
+   schaltbar; Gate G3 (docs/acc45/RELEASE-UNFERTIG.json) prüft ihren Sollwert. Der V4.0-Schnitt (2026-11-29, #647) hatte sie auf
+   false gesetzt; die Betreiberanweisung vom 2026-11-29 (abends) aktiviert alle Funktionen für berechtigte Rollen: Lohnexport
+   bestätigen und Korrekturrevision nach dem Lohnexport (WP-16c) laufen. Die Bremse bleibt als Notschalter im Code: stünde die
+   Konstante auf false, wiese POST /api/monatsabschluss die vier Aktionen nach Rolle und Bremse mit 409 LOHNEXPORT_NICHT_FREIGEGEBEN
+   ab (daten.mjs, vor jedem Lesen und Schreiben des Bestands). Rolle, Mandantentrennung, Fachprüfung und Datenverlustschutz gelten
+   unverändert. Die Zuschlagsbasis (Anwesenheit statt Arbeitszeit nach Pause, WP16C-Q10) ist fachlich extern offen; die
+   Lohnausgabe kennzeichnet sie als vorläufig. */
+export const LOHNEXPORT_AN = true;
 /** Die Aktionen hinter LOHNEXPORT_AN (Lohnexport bestätigen und die Korrekturrevision danach, WP-16c). */
 export const LOHNEXPORT_AKTIONEN = Object.freeze(["lohnexport", "korrektur-beginnen", "korrektur-freigeben", "korrektur-verwerfen"]);
 export const LOHNEXPORT_NICHT_FREIGEGEBEN = "LOHNEXPORT_NICHT_FREIGEGEBEN";
+/** Kennzeichnung der Zuschlagsbasis (Betreiberanweisung 2026-11-29, Frage WP16C-Q10 extern offen): Der Ist-Stand rechnet die
+ *  Anwesenheit, nicht die Arbeitszeit nach Pause. Erscheint in der Lohnausgabe, im Blatt zum Gegenlesen und in der Rückmeldung
+ *  der Ausgabe — nie in der CSV-Datei selbst (Spaltenstruktur und Dateiname bleiben). */
+export const ZUSCHLAGSBASIS_HINWEIS = "Zuschlagsbasis vorläufig: Prüfung durch das Lohnbüro steht aus.";
 
 /* SHA-256 ohne node:crypto: Diese Datei erreicht über sicht.mjs und
    rechte.mjs auch die Oberfläche (Vite-Bündel), dort gibt es node:crypto
@@ -521,7 +526,7 @@ export function wiederoeffnen(m, r, wer, jetzt, id) {
      verändert — Korrekturen laufen als neue Revision (WP-16c), nicht über das Wiederöffnen. */
   if (objekt(alt.lohnexport))
     return { status: 409, code: KORREKTUR_ERFORDERLICH,
-      grund: /** @type {boolean} */ (LOHNEXPORT_AN) !== true ? "Korrekturrevisionen sind in dieser Version nicht freigegeben; der Monat bleibt abgeschlossen. Bitte an den Betreiber wenden." : `Der Lohnexport für ${monatText(monat)} ist bestätigt. Korrekturprozess erforderlich — einfaches Wiederöffnen ist nicht mehr möglich. `
+      grund: `Der Lohnexport für ${monatText(monat)} ist bestätigt. Korrekturprozess erforderlich — einfaches Wiederöffnen ist nicht mehr möglich. `
         + "Die Leitung beginnt eine Korrekturrevision (aktion korrektur-beginnen); die exportierte Revision bleibt als Revision erhalten." };
   const verlauf = Array.isArray(alt.verlauf) ? alt.verlauf : [];
   if (verlauf.length >= ABSCHLUSS_VERLAUF_MAX)

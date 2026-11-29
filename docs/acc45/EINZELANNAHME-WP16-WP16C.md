@@ -1,5 +1,11 @@
 # Einzelannahme WP-16 und WP-16c für V4.0 — Entscheidungsvorlage
 
+> **Durch Aktivierung überholt: neu zu bewerten (2026-11-29, Betreiberanweisung abends).** Lohnexport und Korrekturrevisionen sind
+> aktiviert (`LOHNEXPORT_AN = true`); die Annahmen unten (V4.0 ohne Lohnexport, 409-Sperre, ausgeblendete Oberfläche) gelten nicht mehr.
+> WP-16 und WP-16c bleiben REVIEW. Offen und neu zu bewerten: die Zuschlagsbasis (Frage WP16C-Q10, extern; in der Lohnausgabe als
+> vorläufig gekennzeichnet) sowie, ob die Vorlage für eine Einzelannahme überhaupt noch gebraucht wird. Stand der Aufhebung:
+> `wp16c-nachweis.md`, Abschnitt „V4.0-Schnitt … aufgehoben“. Das Dokument bleibt als Begründungsspur erhalten.
+
 Stand 2026-11-29, Kopf `f6b12686` (`integration/release-v4`). **Nur Vorlage:** nichts ist eingetragen, kein Paketstatus geändert
 (beide bleiben REVIEW), kein Merge, kein Deploy. Die Entscheidung trifft der Betreiber.
 
@@ -22,7 +28,7 @@ Umsetzung und Prüfung“ (`BETREIBERAUFGABEN.md`, Entscheidung 1). Diese Vorlag
 
 ## 2. Was in V4.0 erreichbar ist
 
-Lauf 2026-11-29: `v40-schnitt-lohnexport-aus` 9/9, `wp16c-abschlusspfad` + `monatsabschluss` 27/27 grün. Testnamen: Anhang.
+HISTORISCHE Spur, bis 2026-11-29: Lauf mit `v40-schnitt-lohnexport-aus.test.js` (aufgehoben) 9/9, `wp16c-abschlusspfad` + `monatsabschluss` 27/27 grün. Die Tabelle unten beschreibt den aufgehobenen V4.0-Schnitt. Seit der Aktivierung belegt `v40-lohnexport-verfuegbar.test.js` das Gegenteil (Lohnexport und Korrekturweg für die Leitung erreichbar). Testnamen: Anhang.
 
 | Funktion | In V4.0 erreichbar? | Schutz | Beleg |
 |---|---|---|---|
@@ -84,9 +90,11 @@ Lauf 2026-11-29: `v40-schnitt-lohnexport-aus` 9/9, `wp16c-abschlusspfad` + `mona
 
 ## Anhang: Testbelege (Datei: Testname, gekürzt)
 
+A3 bis A7 nennen die bis 2026-11-29 gültige, inzwischen aufgehobene Datei `v40-schnitt-lohnexport-aus.test.js` (die Kurzform `v40…` meint sie) und ihre damaligen Aussagen (Sperre bei `LOHNEXPORT_AN = false`). Diese Aussagen gelten nicht mehr; die Nachfolgerin `v40-lohnexport-verfuegbar.test.js` prüft den aktiven Zustand.
+
 - **A1** `monatsabschluss.test.js`: „Abschließen: Beschäftigte, Schichtverantwortung, Betriebsrat, Betreiber 403; Planung 200 …“, „PUT /api/bestand … Ist-Zeit ändern, anlegen, löschen → 403 MONAT_ABGESCHLOSSEN …“; `wp16c-abschlusspfad.test.js`: „Abschluss sperrt Ist-Änderungen; der Export kommt aus dem eingefrorenen Stand …“.
 - **A2** `monatsabschluss.test.js`: „Wiederöffnen durch die Leitung: Grund, Wann, Wer im Verlauf …“, „die Kundenrolle (Probierraum) darf wiederöffnen …“. Berechtigte laut `wp16-nachweis.md`, Abschnitt „Abschließen und Wiederöffnen“.
-- **A3** `v40-schnitt-lohnexport-aus.test.js`: „Altbestand mit bestätigter Exportmarke: Wiederöffnen bleibt abgelehnt (fail-closed), korrektur-* gesperrt; laufende Korrektur weder freigeben noch verwerfen“.
+- **A3** `v40-schnitt-lohnexport-aus.test.js` (bis 2026-11-29, aufgehoben): „Altbestand mit bestätigter Exportmarke: Wiederöffnen bleibt abgelehnt (fail-closed), korrektur-* gesperrt; laufende Korrektur weder freigeben noch verwerfen“.
 - **A4** `v40…`: „LOHNEXPORT_AN ist im Code false, eine harte Konstante ohne Umgebungsvariable …“; „frischer Betrieb: Lohnexport und jede Korrekturaktion 409 LOHNEXPORT_NICHT_FREIGEGEBEN, Bestand byte-gleich; Rolle vor Sperre …“.
 - **A5** `v40…`: „G3 kennt LOHNEXPORT_AN, PLANER_AN und PLANER_AGGREGATE_AN … mit Sollwert false“; Gegenprobe „Mutation: mit freigegebener Konstante … gehen dieselben Aufrufe durch“.
 - **A6** `v40…`: „Lohnausgabe: ‚Als CSV ausgeben‘ fehlt (mit Hinweis), Summen und Blatt zum Gegenlesen bleiben …“; „Aktionen der Oberfläche senden bei AUS nichts …“.

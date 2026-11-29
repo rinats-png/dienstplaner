@@ -31,9 +31,6 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
-/* V4.0-Schnitt (Betreiberentscheidung 2026-11-29): LOHNEXPORT_AN bleibt im Code AUS (pruefungen/v40-schnitt-lohnexport-aus.test.js).
-   Diese Prüfung des Lohnexport- und Korrekturwegs (V4.1) gibt ihn nur hier frei — wie die Prüf-Freigabe des Planers. */
-vi.mock("../server/lib/monatsabschluss.mjs", async (original) => ({ .../** @type {any} */ (await original()), LOHNEXPORT_AN: true }));
 import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";

@@ -158,18 +158,17 @@
         {
           "datei": "server/lib/monatsabschluss.mjs",
           "name": "LOHNEXPORT_AN",
-          "sollWert": "false"
+          "sollWert": "true"
         }
       ],
-      "stand": "harte Konstante im Code (nicht über die Umgebung schaltbar), AUS: POST /api/monatsabschluss lohnexport und korrektur-beginnen/-freigeben/-verwerfen 409 LOHNEXPORT_NICHT_FREIGEGEBEN; Bedienelemente ausgeblendet. Bestehende Exportmarken im Bestand sperren das einfache Wiederöffnen weiter (fail-closed).",
+      "stand": "AKTIV seit der Betreiberanweisung 2026-11-29 (abends): harte Konstante im Code (nicht über die Umgebung schaltbar), Sollwert true; Lohnexport bestätigen, CSV-Datei und Korrekturrevision laufen für die Leitung (org.edit). Der Eintrag bleibt als Schutz gegen versehentliches Zurückschalten. Offen und gekennzeichnet: Zuschlagsbasis vorläufig (Anwesenheit statt Arbeitszeit nach Pause, WP16C-Q10), Prüfung durch das Lohnbüro steht aus.",
       "gruende": [
-        "Betreiberentscheidung 2026-11-29: V4.0 ohne aktivierten Lohnexport und ohne Korrekturrevisionen nach dem Lohnexport; beide kommen mit V4.1 nach externer fachlicher Prüfung (u. a. Lohnart 1200 Mehrarbeit als Kontostand, offene Frage A-6)."
+        "Betreiberanweisung 2026-11-29 (abends): Vollaktivierung aller Funktionen für berechtigte Rollen, auch Lohnexport und Korrekturrevisionen; sie hebt den V4.0-Schnitt (#647) auf. Rechte, Mandantentrennung, Fachprüfungen und Datenverlustschutz bleiben wirksam."
       ],
       "vorbedingungen": [
-        "Externe fachliche Prüfung der Lohnausgabe (Lohnarten, Mehrarbeit A-6) und der Korrekturrevision (WP-16c).",
-        "Betreiberfreigabe; danach LOHNEXPORT_AN = true und diesen Eintrag entfernen."
+        "Externe fachliche Prüfung der Zuschlagsbasis durch das Lohnbüro (WP16C-Q10), der Lohnausgabe (Lohnarten, Mehrarbeit A-6) und der Korrekturrevision (WP-16c): offen, die Ausgabe ist als vorläufig gekennzeichnet."
       ],
-      "quelle": "server/lib/monatsabschluss.mjs; server/funktionen/daten.mjs (POST /api/monatsabschluss); docs/acc45/wp16c-nachweis.md (V4.0-Schnitt)"
+      "quelle": "server/lib/monatsabschluss.mjs; server/funktionen/daten.mjs (POST /api/monatsabschluss); docs/acc45/wp16c-nachweis.md (Abschnitt V4.0-Schnitt, aufgehoben am 2026-11-29)"
     },
     {
       "id": "planer",

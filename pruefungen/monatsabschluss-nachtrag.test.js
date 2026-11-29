@@ -17,9 +17,6 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-/* V4.0-Schnitt (Betreiberentscheidung 2026-11-29): LOHNEXPORT_AN bleibt im Code AUS (pruefungen/v40-schnitt-lohnexport-aus.test.js).
-   Diese Prüfung des Lohnexport- und Korrekturwegs (V4.1) gibt ihn nur hier frei — wie die Prüf-Freigabe des Planers. */
-vi.mock("../server/lib/monatsabschluss.mjs", async (original) => ({ .../** @type {any} */ (await original()), LOHNEXPORT_AN: true }));
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -443,7 +440,7 @@ describe("Betreiberentscheidung (C): Lohnexport bestätigen — danach kein einf
     const w = await anfrage("monatsabschluss", { token: tL, rumpf: { aktion: "wiederoeffnen", monat: OKT, grund: "Nachtrag eines vergessenen Dienstes" } });
     expect(w.status, w.roh).toBe(409);
     expect(w.code).toBe(KORREKTUR_ERFORDERLICH);
-    expect(w.fehler).toMatch(/Korrekturrevisionen sind in dieser Version nicht freigegeben/);
+    expect(w.fehler).toMatch(/Korrekturprozess erforderlich/);
     expect((await mandant(raum)).monatsabschluss[OKT].abgeschlossen).toBe(true);
     const a = await anfrage("bestand", { methode: "GET", token: await token("a1", raum) });
     expect(a.bestand.mandanten[0].monatsabschluss[OKT]).toEqual({ abgeschlossen: true, lohnexportiert: true });

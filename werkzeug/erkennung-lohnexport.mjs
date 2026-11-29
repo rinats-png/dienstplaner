@@ -2,9 +2,10 @@
 /* ==========================================================================
    ERKENNUNGSLAUF LOHNEXPORT (V4.0-Schnitt C1, docs/acc45/wp16c-nachweis.md) — nur lesend
 
-   V4.0 läuft ohne Lohnexport und ohne Korrekturrevisionen (LOHNEXPORT_AN=false). Ein Altbestand mit bestätigtem
-   Lohnexport oder laufender Korrektur würde dort festgefahren (fail-closed). Dieser Lauf zählt solche Fälle VOR dem
-   Produktions-Release auf einer Kopie:
+   Stand 2026-11-29: Lohnexport und Korrekturrevisionen sind aktiv (LOHNEXPORT_AN=true); die frühere Festfahr-Sorge des
+   V4.0-Schnitts (Altbestand mit Exportmarke oder laufender Korrektur ohne Korrekturweg) entfällt. Der Lauf bleibt als
+   Altbestand-Prüfung: Er zählt Monate mit Exportmarke, laufender Korrektur und gespeicherten Revisionen VOR dem
+   Produktions-Release auf einer Kopie, damit die Leitung weiß, welche Monate nur noch über den Korrekturweg geändert werden:
 
      node werkzeug/erkennung-lohnexport.mjs <Pfad zur Sicherungskopie>
 

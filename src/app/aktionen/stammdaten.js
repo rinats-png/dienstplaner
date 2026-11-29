@@ -7,7 +7,7 @@ import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
 import { darf } from "../../lib/berechtigung.js";
 import { exportWarnung } from "../../istdaten.js";
-import { LOHNEXPORT_AN } from "../../../server/lib/monatsabschluss.mjs";
+import { ZUSCHLAGSBASIS_HINWEIS } from "../../../server/lib/monatsabschluss.mjs";
 
 export function aktionenStammdaten(k) {
   const { mUpd, melde, setAusgabe, setImp, sitz } = k;
@@ -168,20 +168,21 @@ export function aktionenStammdaten(k) {
 
       /* --- DATEV --- */
       exportDATEV: (ym) => {
-        /* V4.0-Schnitt (2026-11-29): die Datei für die Lohnbuchhaltung ist nicht freigegeben (LOHNEXPORT_AN); der Knopf fehlt. */
-        if (/** @type {boolean} */ (LOHNEXPORT_AN) !== true) { melde("Die CSV-Datei für die Lohnbuchhaltung ist in dieser Version nicht freigegeben."); return; }
         /* Ist-Zeiten zur Prüfung (WP-17, W1): Die Datei rechnet dort vorläufig
            mit der Planzeit — vor dem Download ausdrücklich sagen. */
-        const warnung = lohnWarnung(sitz.mandant, ym, exportWarnung(sitz.mandant, ym));
-        if (warnung && !window.confirm(warnung)) return;
+        const roh = lohnWarnung(sitz.mandant, ym, exportWarnung(sitz.mandant, ym));
+        /* Der Hinweis „Zuschlagsbasis vorläufig“ steht nicht in der CSV-Datei (Spalten und Dateiname bleiben unverändert):
+           deshalb immer in der Rückfrage vor dem Download und in der Ersatzanzeige. */
+        const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${roh || "Jetzt ausgeben?"}`;
+        if (!window.confirm(warnung)) return;
         const inhalt = datevCSV(sitz.mandant, ym);
         const z = datevSaetze(sitz.mandant, ym).length;
         /* Den Stand der ausgegebenen Datei merken (WP-16, Nachtrag dritter Review H-2): Bestätigt wird genau er. */
         const stand = lohnexportStand(sitz.mandant, ym);
         if (stand) EXPORT_STAND.set(`${sitz.mandant.id}|${ym}`, stand); else EXPORT_STAND.delete(`${sitz.mandant.id}|${ym}`);
         if (lade(lohnausgabeDateiname(sitz.mandant, ym, "csv"), inhalt, "text/csv"))
-          melde(`${z} Lohnartensätze ausgegeben.`);
-        else setAusgabe({ titel: "Lohnausgabe", inhalt });
+          melde(`${z} Lohnartensätze ausgegeben. ${ZUSCHLAGSBASIS_HINWEIS}`);
+        else setAusgabe({ titel: `Lohnausgabe — ${ZUSCHLAGSBASIS_HINWEIS}`, inhalt });
       },
       exportLohnBlatt: (ym) => {
         const inhalt = lohnausgabeText(sitz.mandant, ym);

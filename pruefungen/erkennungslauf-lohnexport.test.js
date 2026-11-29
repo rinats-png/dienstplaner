@@ -121,10 +121,10 @@ describe("Erkennungslauf Lohnexport", () => {
   });
 });
 
-describe("Zuschlags-CSV in V4.0 (kein Lohnexport)", () => {
+describe("Zuschlags-CSV (Lohnexport aktiv; Zuschlagsbasis vorläufig)", () => {
   const quelle = readFileSync(path.join(WURZEL, "src/app/aktionen/ausgaben.js"), "utf8");
-  it("Rückmeldung kennzeichnet: nicht zur Lohnabrechnung freigegeben; kein „Export für die Lohnstelle“ mehr", async () => {
-    expect(quelle).toContain('const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – nicht zur Lohnabrechnung freigegeben (V4.0 ohne Lohnexport)"');
+  it("Rückmeldung kennzeichnet: Auswertung, Zuschlagsbasis vorläufig (Prüfung durch das Lohnbüro steht aus); kein „Export für die Lohnstelle“", async () => {
+    expect(quelle).toContain('const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – Zuschlagsbasis vorläufig: Prüfung durch das Lohnbüro steht aus"');
     expect(quelle).not.toContain("export const ZUSCHLAG_HINWEIS");   // wp39-app-aufbau: jeder Export unter aktionen/ gilt als Fabrik
     expect(quelle).toContain("ZUSCHLAG_HINWEIS");
     expect(quelle).not.toContain("Export für die Lohnstelle");

@@ -2479,7 +2479,7 @@ async function behandeln(req, context, ctx) {
             return antwort({ fehler: sperreM.grund, code: MONAT_ABGESCHLOSSEN, datum: String(datum), monat: sperreM.monat,
               /* Nach bestätigtem Lohnexport gibt es kein Wiederöffnen mehr (WP-16, Nachtrag dritter Review N-a). */
               text: `${sperreM.grund} Dieser Stempel wurde nicht gespeichert — die Leitung sieht ihn am Monatsabschluss; `
-                + (sperreM.lohnexportiert ? (/** @type {boolean} */ (LOHNEXPORT_AN) !== true ? "Korrekturrevisionen sind in dieser Version nicht freigegeben; der Monat bleibt abgeschlossen. Bitte an den Betreiber wenden." : "ein Nachtrag ist nur noch über den Korrekturprozess der Leitung möglich, nicht durch erneutes Senden.")
+                + (sperreM.lohnexportiert ? "ein Nachtrag ist nur noch über den Korrekturprozess der Leitung möglich, nicht durch erneutes Senden."
                   : "nach dem Wiederöffnen lässt er sich erneut senden."), ...(sperreM.lohnexportiert ? { lohnexportiert: true } : {}) }, 409);
           }
 
@@ -2936,8 +2936,8 @@ async function behandeln(req, context, ctx) {
       }
       const bM = await bremse("schreiben", kM);
       if (!bM.frei) return zuVielAntwort(bM.wartet);
-      /* V4.0-Schnitt (Betreiberentscheidung 2026-11-29): Lohnexport und Korrektur nach dem Lohnexport sind nicht freigegeben
-         (LOHNEXPORT_AN, harte Konstante) — wie der Planer: erst die Rolle, dann die Bremse, dann Absage mit Spur, ohne den Bestand
+      /* Notschalter (Betreiberentscheidung 2026-11-29: Lohnexport aktiviert, LOHNEXPORT_AN = true): bei false sind Lohnexport und
+         Korrektur nach dem Lohnexport nicht freigegeben — erst die Rolle, dann die Bremse, dann Absage mit Spur, ohne den Bestand
          zu lesen oder zu schreiben. Gilt auch für alte Oberflächen und direkte Aufrufe. */
       if (LOHNEXPORT_AKTIONEN.includes(aktionM) && /** @type {boolean} */ (LOHNEXPORT_AN) !== true) {
         await protokoll("schreiben", kM, "abgewiesen", `Monatsabschluss ${aktionM} ${monatM}: nicht freigegeben`, wer);

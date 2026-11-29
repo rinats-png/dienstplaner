@@ -110,7 +110,30 @@ Weiterhin offen (Betreiber/extern): E-29, A-6, Fachfragen, VPS-Messung (auch 400
 
 **Offen, nicht entschieden (E-29, Frage 10 in `wp16c-fragen.md`):** Der Samstagszuschlag wird auf die Anwesenheit von 8 h gerechnet, nicht auf die Arbeitszeit von 7,5 h nach Pause; geplanter und gestempelter Dienst rechnen gleich. Der Test hält den IST-STAND fest, KEINE Entscheidung.
 
-## V4.0-Schnitt: Lohnexport/Korrektur aus (Betreiberentscheidung 2026-11-29)
+## V4.0-Schnitt: Lohnexport/Korrektur aus (Betreiberentscheidung 2026-11-29) — aufgehoben am 2026-11-29: Lohnexport aktiviert; Zuschlagsbasis vorläufig
+
+**Aufhebung (Betreiberanweisung 2026-11-29 abends: Vollaktivierung aller Funktionen für berechtigte Rollen, auch Lohnexport und
+Korrekturrevisionen).** `LOHNEXPORT_AN = true` (`server/lib/monatsabschluss.mjs`); `POST /api/monatsabschluss` nimmt `lohnexport` und
+`korrektur-beginnen/-freigeben/-verwerfen` für die Leitung (`org.edit`) wieder an — Rolle (403), Bremse, Fachprüfung (Abschluss,
+Exportstand, zweite Person bei der Freigabe), Mandantentrennung und Datenverlustschutz unverändert. Die Bremse bleibt als Notschalter im
+Server (bei `false` 409 `LOHNEXPORT_NICHT_FREIGEGEBEN`). Die Bedienelemente („Lohnexport bestätigen“, „Korrektur nach Lohnexport“,
+„Als CSV ausgeben“) sind wieder da und hängen nicht mehr an der Konstante; Handbuch, Hilfekorpus und der Korrekturtext (Verweis auf
+`korrektur-beginnen`) sagen wieder den echten Zustand. G3: `RELEASE-UNFERTIG.json`, Eintrag `lohnexport`, Sollwert jetzt `true`
+(Schutz gegen versehentliches Zurückschalten); `PLANER_AN` und `PLANER_AGGREGATE_AN` bleiben `false`. Prüfung: `pruefungen/v40-lohnexport-verfuegbar.test.js`
+(früher `v40-schnitt-lohnexport-aus.test.js`; Mutationen „Rollenprüfung entfernt“ und Notschalter); die Bestandsprüfungen brauchen kein `vi.mock` mehr.
+
+**Zuschlagsbasis vorläufig (extern offen, Frage WP16C-Q10/E-29):** Der Ist-Stand rechnet Zuschläge auf die Anwesenheit, nicht auf die
+Arbeitszeit nach Pause; die Prüfung durch das Lohnbüro steht aus. Sichtbar gekennzeichnet („Zuschlagsbasis vorläufig: Prüfung durch das
+Lohnbüro steht aus.“, `ZUSCHLAGSBASIS_HINWEIS`) in der Lohnausgabe, im Blatt zum Gegenlesen, in der Rückmeldung nach „Als CSV ausgeben“
+und in der Zuschlags-CSV-Rückmeldung; Spaltenstruktur, Dateiname und Dateiinhalt der CSV bleiben unverändert (Importe lesen das Format).
+
+**C1-Erkennungslauf:** Die Festfahr-Sorge entfällt (mit aktivem Korrekturweg lässt sich ein Altbestand mit Exportmarke oder laufender
+Korrektur regulär weiterführen). `werkzeug/erkennung-lohnexport.mjs` bleibt als Altbestand-Prüfung auf einer Sicherungskopie: sie zählt
+Monate mit Exportmarke, laufender Korrektur und Revisionen, damit die Leitung weiß, welche Monate nur noch über den Korrekturweg zu ändern sind.
+
+*Der folgende Abschnitt beschreibt den aufgehobenen Schnitt (historisch; Konstante, 409-Sperre, ausgeblendete Oberfläche und der Zuschlags-CSV-Hinweis
+„nicht zur Lohnabrechnung freigegeben“ gelten nicht mehr).*
+
 V4.0 wird ohne aktivierten Lohnexport und ohne Korrekturrevision nach dem Lohnexport ausgeliefert (beide mit V4.1 nach externer
 fachlicher Prüfung). Dienstplanung, Personal, Zeiterfassung, Arbeitszeitkonten und Monatsabschluss bleiben.
 
@@ -138,20 +161,20 @@ fachlicher Prüfung). Dienstplanung, Personal, Zeiterfassung, Arbeitszeitkonten 
   nichts. Summen je Lohnart, „Blatt zum Gegenlesen“, Zuschlags-Export, Vollexport, Auskunft, Sicherung und Aufbewahrung bleiben.
 - **Lohnart 1200 (A-6):** Konto (`stundenkonto`, engine/plan.mjs) und Freeze-Salden rechnen ohne Lohnarten; aus `lohnrechnung.mjs`
   nutzt das Konto nur `gewertet` (Anrechnung der Dienstform), keine Lohnartennummer. Die Lohnzeile 1200 folgt dem Konto, nie umgekehrt
-  — keine Entkopplung nötig (Test 6).
-- **Prüfung:** `pruefungen/v40-schnitt-lohnexport-aus.test.js` (in `pruefung:wp-nachtraege`); Mutation über einen Prüf-Getter
+  — keine Entkopplung nötig (Test 7).
+- **Prüfung:** `pruefungen/v40-lohnexport-verfuegbar.test.js` (in `pruefung:wp-nachtraege`); Mutation über einen Prüf-Getter
   (Konstante frei ⇒ dieselben Aufrufe 200). Die bestehenden Prüfungen des Lohnexport- und Korrekturwegs (nachtrag, nachtrag3/4,
   wp16c-*, wp48-7-*) geben `LOHNEXPORT_AN` nur in ihrer Datei frei (`vi.mock`), wie die Planer-Prüfungen `PLANER_AN`.
 
 | Pfad | vorher | nachher | Test |
 |---|---|---|---|
-| `POST /api/monatsabschluss` `lohnexport`, `korrektur-*` | erreichbar (Leitung) | 409 `LOHNEXPORT_NICHT_FREIGEGEBEN` nach Rolle/Bremse | v40 §2–4 |
+| `POST /api/monatsabschluss` `lohnexport`, `korrektur-*` | erreichbar (Leitung) | (Schnitt) 409 `LOHNEXPORT_NICHT_FREIGEGEBEN` nach Rolle/Bremse; seit 2026-11-29 wieder erreichbar (Leitung), 409 nur als Notschalter | v40 §2–5 |
 | Wiederöffnen mit Exportmarke im Bestand | 409 `KORREKTUR_ERFORDERLICH` | unverändert | v40 §3 |
-| Oberfläche Lohnexport/Korrektur/CSV | sichtbar | ausgeblendet, Aktionen senden nichts | v40 §5, einbindung-korrektur-selbstauskunft |
+| Oberfläche Lohnexport/Korrektur/CSV | sichtbar | (Schnitt) ausgeblendet; seit 2026-11-29 wieder sichtbar | v40 §6, einbindung-korrektur-selbstauskunft |
 | (a) `planer-vorschlag/-uebernahme/-verbessern*` | Rolle → Bremse → 409 `planer-nicht-freigegeben` → Spur | unverändert (dokumentierte Reihenfolge, Bremse und Spur gewollt) | intelligence-planer-*-aktion |
 | (a) `planer-rueckgaengig`, `-liste` | unabhängig von `PLANER_AN` (C-4) | unverändert; ohne Übernahme keine Datensätze | intelligence-planer-rueckgaengig-liste |
-| (b) Planvorschlag-Fläche `monatsplan.jsx` | sichtbar, Knopf aus („nicht freigegeben“) | nur mit `PLANER_AN` (Testbau der E2E-Umgebung: sichtbar) | v40 §5 |
-| (b) `Anheftungen`, `PlanerVerteilung` | sichtbar | unverändert: Anheftungen wirken auf die Ersatzsuche (`engine/einsatz.mjs`), Verteilung zeigt eine aktive Vorgabe (WP-I5) | v40 §5 |
+| (b) Planvorschlag-Fläche `monatsplan.jsx` | sichtbar, Knopf aus („nicht freigegeben“) | nur mit `PLANER_AN` (Testbau der E2E-Umgebung: sichtbar) | v40 §6 |
+| (b) `Anheftungen`, `PlanerVerteilung` | sichtbar | unverändert: Anheftungen wirken auf die Ersatzsuche (`engine/einsatz.mjs`), Verteilung zeigt eine aktive Vorgabe (WP-I5) | v40 §6 |
 | (c) `kiSteuerungZusammen`, `vorgabenZusammen`, `anheftenZusammen` | ohne Schalter | unverändert: Vorgaben/Anheftungen wirken im Kern (vorgabenwirkung, einsatz), KI-Steuerung trägt die Betriebsrat-Pause | — |
 | (d) `schichtzuordnungZusammen` | ohne Schalter | unverändert (P2-24 B: Schalter nur Anzeige; ohne `CENTRIC_SCHICHTMODELL_WIRKUNG` keine Planwirkung) | imp6-* |
 | (e) `leerbetrieb.mjs` `planFreigabePflicht: true` | neue Betriebe mit Planfreigabe-Pflicht | unverändert, nur dokumentiert | — |

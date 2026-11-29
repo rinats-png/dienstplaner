@@ -9,7 +9,7 @@ import { zahl, n2 } from "../lib/format.js";
 
 import { NUM } from "../ui/thema.js";
 import { mehrarbeitNr } from "../lib/fachlogik.js";
-import { LOHNEXPORT_AN } from "../../server/lib/monatsabschluss.mjs";
+import { ZUSCHLAGSBASIS_HINWEIS } from "../../server/lib/monatsabschluss.mjs";
 
 
 
@@ -69,9 +69,9 @@ export function Lohnausgabe({ sitz, ym, akt }) {
       <Card style={{ marginTop: 18 }}>
         <CardHead right={<div style={{ display: "flex", gap: 9 }}>
           <Btn size="sm" onClick={() => akt.exportLohnBlatt(ym)}>Blatt zum Gegenlesen</Btn>
-          {/* V4.0-Schnitt (2026-11-29): die Datei für die Lohnbuchhaltung (Lohnexport) ist nicht freigegeben (LOHNEXPORT_AN). */}
-          {LOHNEXPORT_AN && <Btn size="sm" kind="primary" onClick={() => akt.exportDATEV(ym)}>Als CSV ausgeben</Btn>}
+          <Btn size="sm" kind="primary" onClick={() => akt.exportDATEV(ym)}>Als CSV ausgeben</Btn>
         </div>}>Summen je Lohnart</CardHead>
+        <div style={{ padding: "10px 20px 0", fontSize: 13, color: C.warn, fontWeight: 600 }}>{ZUSCHLAGSBASIS_HINWEIS}</div>
         {nachLohnart.length === 0 ? (
           <div style={{ padding: "18px 20px", fontSize: 13.5, color: C.dim, lineHeight: 1.6 }}>
             Für diesen Monat fällt nichts an, was auf eine eigene Lohnart gehört. Zuschläge
@@ -100,16 +100,12 @@ export function Lohnausgabe({ sitz, ym, akt }) {
             </tr></tfoot>
           </table>)}
         <div style={{ padding: "14px 20px", fontSize: 12.5, color: C.dim, lineHeight: 1.6 }}>
-          {!LOHNEXPORT_AN && <div style={{ marginBottom: 8 }}>
-            <b style={{ color: C.text }}>Lohnexport</b>: Die CSV-Datei für die Lohnbuchhaltung ist in dieser Version nicht freigegeben.
-            Die Summen hier und das Blatt zum Gegenlesen bleiben zur Kontrolle.
-          </div>}
-          {!LOHNEXPORT_AN ? <>In dieser Version wird keine Lohndatei ausgegeben; Summen und das Blatt zum Gegenlesen dienen der Kontrolle.</> : <><b style={{ color: C.text }}>Die CSV-Datei</b> enthält je Person und Lohnart eine Zeile
+          <b style={{ color: C.text }}>Die CSV-Datei</b> enthält je Person und Lohnart eine Zeile
           mit Stunden, sortiert nach Personalnummer. Sie ist kein amtliches DATEV-Importformat —
           davon gibt es zwei (LODAS sowie Lohn und Gehalt), beide mit vorgeschriebenem Kopfsatz.
           Diese Datei ist eine klar benannte Spaltenliste, wie sie ein Lohnbüro einliest oder
           übernimmt. Vor dem ersten Lauf einmal mit der Lohnbuchhaltung abstimmen, welche
-          Lohnartennummern dort geführt werden — sie lassen sich je Betrieb anpassen.</>}
+          Lohnartennummern dort geführt werden — sie lassen sich je Betrieb anpassen.
           <div style={{ marginTop: 8 }}>
             <b style={{ color: C.text }}>Lohnart {maNr}</b>: {KONTOSTAND_TEXT}
           </div>

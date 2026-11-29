@@ -6,11 +6,6 @@
    Aktionen (monatKorrektur, uebernehmeSelbstauskunft) in akt vorhanden sind.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-/* V4.0-Schnitt (2026-11-29): LOHNEXPORT_AN bleibt im Code AUS; nur diese Prüfung schaltet ihn über den Getter frei (Muster PLANER_AN). */
-vi.mock("../server/lib/monatsabschluss.mjs", async (original) => {
-  const o = /** @type {any} */ (await original());
-  return { ...o, get LOHNEXPORT_AN() { return globalThis.__lohnexportFreiPruefung === true; } };
-});
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
@@ -58,23 +53,14 @@ const befunde = (rolle, abschluss = false) => text(h(StempelBefunde, { sitz: sit
 const meine = (rolle) => text(h(A.MeineSchichten, { sitz: sitzFuer(betrieb(), rolle), akt, ym: MONAT }));
 
 describe("Einbindung Monatskorrektur (WP-16c): nur Leitung (org.edit)", () => {
-  afterAll(() => { globalThis.__lohnexportFreiPruefung = false; });
-  it("V4.0 (LOHNEXPORT_AN AUS): auch die Leitung sieht nach bestätigtem Lohnexport (Altbestand) keine Korrektur und kein Wiederöffnen", () => {
-    globalThis.__lohnexportFreiPruefung = false;
-    const t = befunde("leitung", true);
-    expect(t).not.toContain("Korrektur nach Lohnexport");
-    expect(t).not.toContain("Korrektur beginnen");
-    expect(t).not.toContain("Wiederöffnen");
-    expect(t).toContain("Lohnexport bestätigt am");   // die Marke im Bestand bleibt sichtbar
-  });
-  it("freigegeben (V4.1, nur Prüfung): Leitung sieht „Korrektur beginnen“ nach bestätigtem Lohnexport", () => {
-    globalThis.__lohnexportFreiPruefung = true;
+  it("Lohnexport aktiv (2026-11-29): Leitung sieht nach bestätigtem Lohnexport (Altbestand) „Korrektur beginnen“, kein einfaches Wiederöffnen; die Marke bleibt sichtbar", () => {
     const t = befunde("leitung", true);
     expect(t).toContain("Korrektur nach Lohnexport");
     expect(t).toContain("Korrektur beginnen");
+    expect(t).not.toContain("Wiederöffnen");
+    expect(t).toContain("Lohnexport bestätigt am");
   });
   it.each(["planer", "subplaner", "mitarbeiter", "betriebsrat"])("%s sieht keine Monatskorrektur", (rolle) => {
-    globalThis.__lohnexportFreiPruefung = true;
     expect(befunde(rolle, true)).not.toContain("Korrektur nach Lohnexport");
   });
   it("ohne akt.monatKorrektur rendert nichts (kein Absturz)", () => {
