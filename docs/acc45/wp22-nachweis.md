@@ -105,3 +105,57 @@ Strukturelle Änderung der Schichtfolge (ungünstigster Fall), warm, Minimum aus
   503, nichts zurückgespielt). Sperren wie beim Speichern bleibt Betreiberentscheidung (Entscheidungsliste P2-21, Option C).
 - Mittelbar nur 120 Tage voraus. Ändern sich nur Vorgaben des Betriebs, prüft der Server bestehende Einteilungen nicht nach.
 - Die Bremse für Strukturänderungen lebt im Speicher des einen Serverprozesses.
+
+## Nachtrag 2026-11-29: Ruhezeit-Einstellung abgesichert (fail-closed)
+
+**Befund (Review #621).** Die Einstellung `einstellungen.ruhezeit` (Stunden) senkte still die gesetzliche Grenze,
+wenn sie unter 11 lag — ohne belegte Ausnahme (Grundlage, Voraussetzungen, Ausgleich). Fehlte sie oder war sie
+ungültig, meldete die Planprüfung (`server/lib/engine/befunde.mjs`) **gar keinen** Ruhezeitbefund; mit `-1` auch die
+Einsatzprüfung nicht. Nur der Verbessern-Prüfstand rechnete schon mit `max(11, Einstellung)`.
+
+**Entscheidung (Betreiberentscheidung 2026-11-29).** Eine Rechnung `ruhezeitLage` / `ruhezeitWirksam` in
+`server/lib/regelwerk.mjs` (dort jetzt auch `RUHEZEIT_GESETZ`, `fachpruefung.mjs` reicht beide weiter) für jede
+Ruhezeitprüfung: Planprüfung (Befund), Einsatzprüfung (`ruhezeitStufe`, damit Server-Fachprüfung beim Speichern,
+Planer-Prüfstand `nachpruefen`, Planungshilfen und Selbstplanung der Oberfläche), Verbessern-Prüfstand, Ersatzsuche
+(Near-Miss-Spielraum), Ist-Zeit-Hinweise (`zeitregeln.mjs`), `ruhezeitVerletzt`, Schichtmuster-Prüfung (`fachlogik.js`),
+Anzeige der Grenze in der Prüfansicht.
+
+| Einstellung | wirksam | Hinweis im Befund |
+|---|---|---|
+| fehlt (`undefined`, `null`, leer) | 11 h | „Einstellung Ruhezeit fehlt; gesetzliche 11 h angewendet“ |
+| nicht numerisch, nicht endlich, ≤ 0, **über 24** | 11 h | „Einstellung Ruhezeit [Wert h] ungültig; gesetzliche 11 h angewendet“ |
+| unter 11 | 11 h | „Einstellung Ruhezeit <Wert> h unter 11 h; gesetzliche 11 h angewendet“ |
+| 11 bis 24 | Einstellung | kein Zusatz (strenger darf der Betrieb sein) |
+
+Obergrenze 24 h: Die tägliche Ruhezeit liegt zwischen zwei Arbeitstagen im 24-Stunden-Rhythmus; ein größerer Wert
+ist ein Eingabefehler (etwa Minuten statt Stunden). Klemmen auf 24 würde eine Betriebsregel erfinden, die niemand
+gesetzt hat, und jeden Dienst an Folgetagen als „Achtung“ melden; die gesetzliche Grenze gilt in beiden Fällen.
+Der Hinweis hängt sachlich am Befundtext (ohne Namen oder personenbezogene Zusätze).
+
+**Verhaltensänderung für Betriebe mit Einstellung unter 11 (oder fehlend/ungültig).** Ruhezeiten zwischen der
+Einstellung und 11 h sind jetzt ein **Rechtsverstoß** (`ruhezeitGesetz`, sperrt): Die Server-Fachprüfung weist solche
+Einteilungen mit 403 ab, Planprüfung, Planer und Verbessern melden sie, die Ersatzsuche schlägt solche Personen nicht
+mehr direkt vor (Near-Miss mit Spielraum bis 11 h). Fehlte die Einstellung, erscheinen erstmals Ruhezeitbefunde in
+der Planprüfung. Werte über 24 h gelten als 11 h (vorher: jede Ruhe darunter „Achtung“).
+
+**Vor Produktivaktivierung ist eine gesonderte fachliche Prüfung nötig** (rechtlich/betrieblich erhebliche Änderung:
+Betriebe, die bisher mit Einstellung 10 h planten, sehen neue sperrende Befunde). Belegte Ausnahmen (§ 5 Abs. 2,
+§ 7 ArbZG, Tarif) samt Voraussetzungen und Ausgleich sind ein **eigenes Konzept**:
+`docs/acc45/KONZEPT-ARBEITSZEIT-AUSNAHMEN.md` (#625; E-A1…E-A5, R-1…R-10 FREIGABE OFFEN; keine Migrationsentscheidung
+M1/M2/M3 in diesem Nachtrag).
+
+**Prüfungen.** `pruefungen/ruhezeit-einstellung.test.js` (in `pruefung:fachpruefung`): Matrix der Einstellungen
+(fehlt, leer, 0, −1, NaN, „abc“, ∞, 8, 10, 10,99, 11, 12, 24, 24,5, 100, 660), Gleichlauf derselben Schichtfolge
+(Ruhe 8 / 10,5 / 11,5 / 12,5 h) durch Befund, Einsatzprüfung, Planer-Prüfstand, Verbessern und Ersatzsuche, Hinweistext,
+Ist-Zeiten und `ruhezeitVerletzt`. Mutationen: Helfer als Identität 38 von 59 rot; `max` entfernt (Einstellung unter
+11 wirkt) 11 rot; Obergrenze entfernt 5 rot; Planprüfung am Helfer vorbei 15 rot; Ersatzsuche mit alter Grenze 4 rot.
+
+**Angepasste Tests (bewusst, altes Verhalten festgeschrieben).**
+- `pruefungen/regelwerk.test.js` „berücksichtigt die verkürzte Ruhezeit der Pflege“: verlangte mit `ruhezeit: 8` keine
+  Verletzung bei 9 h; jetzt Verletzung (auch ohne Einstellung).
+- `pruefungen/import-schichtmodelle-imp6.test.js` „Ruhezeit 8 h → kein Befund“: jetzt Befund mit Hinweis.
+
+**Offen (nicht Teil dieses Nachtrags).** Die Einsatzprüfung (`einteilungsBefunde`) und die Ersatzsuche rechnen die
+Ruhezeit ohne Zeitumstellung, die Planprüfung mit (eigene Sicherheitspriorität, folgt separat). Beim Schreiben der
+Einstellung prüft der Server den Wert nicht (nur die Anlage-Maske setzt 11 vor); der Befundhinweis macht einen
+ungültigen Wert sichtbar.

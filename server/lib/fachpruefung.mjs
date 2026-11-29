@@ -27,7 +27,7 @@
    ========================================================================== */
 import { schutzEinsatz, nachtFenster, nachtschwelle, nachtAnteil } from "./schutzpruefung.mjs";
 import { pad, pISO, addDays, dow, dauer, between, montag, fenster, verbindlichkeit, fehlendeKompetenzen,
-  HOECHST_TAG } from "./regelwerk.mjs";
+  HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam } from "./regelwerk.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
 import { anzuwendendesModell, modellLage, modellVerzeichnisGemerkt, BETRIEB_MODELL, ZUORDNUNG_FELD, WIRKUNG_FELDER } from "./schichtmodell-kern.mjs";
 import { branchenBefunde } from "./branchenbefunde.mjs";
@@ -41,13 +41,14 @@ const fKurz = (s) => (s ? `${pad(pISO(s).getDate())}.${pad(pISO(s).getMonth() + 
 /* ------------------------------------------------------------------------
    RUHEZEIT (§ 5 ArbZG)
    ------------------------------------------------------------------------ */
-/** Gesetzliche Mindestruhezeit nach § 5 Abs. 1 ArbZG. Was darüber liegt, ist Tarif oder Betrieb. */
-export const RUHEZEIT_GESETZ = 11;
-/** Stufe einer zu kurzen Ruhezeit: unter dem Gesetz „recht", bis zur Einstellung „achtung", sonst null. */
+/* Die gesetzliche Grenze und die wirksame Grenze aus der Einstellung (ruhezeitLage: nie unter 11 h, fehlend oder
+   ungültig → 11 h) stehen in server/lib/regelwerk.mjs; hier weitergereicht, damit bisherige Importe gelten. */
+export { RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam };
+/** Stufe einer zu kurzen Ruhezeit: unter dem Gesetz „recht", bis zur wirksamen Grenze (ruhezeitWirksam) „achtung", sonst null. */
 export function ruhezeitStufe(ruheStunden, einstellung) {
-  const grenze = Number(einstellung) || RUHEZEIT_GESETZ;
+  const grenze = ruhezeitWirksam(einstellung);
   if (ruheStunden >= grenze) return null;
-  return ruheStunden < Math.min(RUHEZEIT_GESETZ, grenze) ? "recht" : "achtung";
+  return ruheStunden < RUHEZEIT_GESETZ ? "recht" : "achtung";
 }
 
 /* ------------------------------------------------------------------------
@@ -522,8 +523,10 @@ export function einteilungsBefunde(m, p, da, d, k) {
     const ruhe = oStart > nStart ? (oStart - nEnde) / 60 : (nStart - oEnde) / 60;
     const rs = ruhezeitStufe(ruhe, einst.ruhezeit);
     if (rs) {
-      push(rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb", `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}`,
-        rs === "recht" ? "§ 5 ArbZG" : `Ruhezeit ${n1(einst.ruhezeit)} h laut Tarif oder Betrieb`, "ruhezeit", rs);
+      const lage = ruhezeitLage(einst.ruhezeit);
+      push(rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb",
+        `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}${lage.hinweis ? ` — ${lage.hinweis}` : ""}`,
+        rs === "recht" ? "§ 5 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, "ruhezeit", rs);
       break;
     }
   }

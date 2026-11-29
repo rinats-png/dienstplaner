@@ -27,7 +27,7 @@
    Eignung. Rein: keine Uhr außer heute(), kein Zufall, keine Mutation.
    ========================================================================== */
 import { addDays, fenster, uhrversatz } from "../regelwerk.mjs";
-import { rufbereitschaft, RUHEZEIT_GESETZ } from "../fachpruefung.mjs";
+import { rufbereitschaft, ruhezeitWirksam } from "../fachpruefung.mjs";
 import { personTag } from "./plan.mjs";
 import { ersatzVorschlaege, hindernisBefunde, stufeRang } from "./einsatz.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
@@ -86,7 +86,7 @@ export function ersatzKandidaten(m, d, dienstId, opt) {
   const da = dienstart(m, dienstId);
   const aus = { datum: d, dienst: dienstId, direkt: [], nahe: [], andere: 0 };
   if (!da) return aus;
-  const grenzeMin = (Number((m.einstellungen || {}).ruhezeit) || RUHEZEIT_GESETZ) * 60;
+  const grenzeMin = ruhezeitWirksam((m.einstellungen || {}).ruhezeit) * 60;   // dieselbe Grenze wie die Einsatzprüfung
   /* WP-I5: EIN Budget für Suche und Nachprüfung; der äußere Einstieg (mehrere Dienste) übergibt seines in opt.vorgabenBudget. */
   const vorgabenBudget = (opt && opt.vorgabenBudget) || neuesVorgabenBudget();
   for (const k of ersatzVorschlaege(m, d, dienstId, undefined, { vorgabenBudget })) {

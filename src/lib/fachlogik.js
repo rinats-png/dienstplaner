@@ -2,7 +2,7 @@
 import { branchenListe } from "../../server/lib/branchen.mjs";
 import { uid, n1, eur, zahl, n2, sgn } from "./format.js";
 import { nachtAnteil, imDienst, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm } from "../../server/lib/fachpruefung.mjs";
-import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm } from "../regelwerk.js";
+import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
 import { planFreigabeAktiv } from "../../server/lib/planfreigabe.mjs";
@@ -854,7 +854,7 @@ export function simulation(m) {
         if (nx && nx !== "-" && map[c] && map[nx]) {
           const [, e1] = fenster("2024-01-01", map[c]); const [s2] = fenster("2024-01-02", map[nx]);
           const ruhe = (s2 - e1) / 60;
-          if (ruhe < m.einstellungen.ruhezeit) konflikte.push({ von: c, nach: nx, ruhe: Math.round(ruhe * 10) / 10, tag: i });
+          if (ruhe < ruhezeitWirksam((m.einstellungen || {}).ruhezeit)) konflikte.push({ von: c, nach: nx, ruhe: Math.round(ruhe * 10) / 10, tag: i });
         }
       } else { lauf = 0; nl = 0; }
     }

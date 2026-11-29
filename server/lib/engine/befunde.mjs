@@ -5,7 +5,7 @@
    unverändert herausgelöst. Die Frage „ist dieses Merkmal gebucht und nutzbar?“ (Pakete) steht in server/lib/paketliste.mjs; der
    Rechenkern nutzt sie als Vorgabe und lässt sie über einen Haken ersetzen (merkmalPruefungSetzen / mitMerkmalen).
    ========================================================================== */
-import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, fenster, uhrversatz, alterAm, pauseGenuegt, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel } from "../regelwerk.mjs";
+import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, fenster, uhrversatz, alterAm, pauseGenuegt, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel, ruhezeitLage } from "../regelwerk.mjs";
 import { kannMerkmal } from "../paketliste.mjs";
 import { addMonate } from "../regelbaukasten.mjs";
 import { n1 } from "./textformat.mjs";
@@ -86,6 +86,9 @@ export function pruefen(m, von, bis) {
       }
     }
     const vor = addDays(von, -10);
+    /* Grenze der Ruhezeit: nie unter 11 h, fehlend oder ungültig 11 h (ruhezeitLage, Betreiberentscheidung 2026-11-29). */
+    const ruheLage = ruhezeitLage((m.einstellungen || {}).ruhezeit);
+    const ruheHinweis = ruheLage.hinweis ? ` — ${ruheLage.hinweis}` : "";
     for (const p of m.personen) {
       const reihe = [];
       for (let d = vor; d <= addDays(bis, 2); d = addDays(d, 1)) {
@@ -100,10 +103,10 @@ export function pruefen(m, von, bis) {
            dem Plan zehn in Wirklichkeit — ein Verstoß gegen § 5 Abs. 1 ArbZG,
            den die Prüfung nicht sah. */
         const ruhe = (s2 - e1 + uhrversatz(e1, s2)) / 60;
-        if (ruhe < m.einstellungen.ruhezeit && reihe[i].d >= von && reihe[i].d <= bis)
+        if (ruhe < ruheLage.stunden && reihe[i].d >= von && reihe[i].d <= bis)
           push({ art: "ruhezeit", schwere: ruhe < 8 ? "danger" : "warn", datum: reihe[i].d, ref: p.id, personId: p.id,
             titel: `Ruhezeit unterschritten — ${p.nachname}`,
-            text: `${n1(ruhe)} h zwischen ${reihe[i - 1].da.kurz} am ${fKurz(reihe[i - 1].d)} und ${reihe[i].da.kurz}` });
+            text: `${n1(ruhe)} h zwischen ${reihe[i - 1].da.kurz} am ${fKurz(reihe[i - 1].d)} und ${reihe[i].da.kurz}${ruheHinweis}` });
       }
       /* Nachtdienste in Folge: nachtfolgeBefunde (unten, dieselbe Rechnung wie zuvor hier; gemeinsam mit dem Planungsassistenten),
          an derselben Stelle der Ausgabe wie bisher (nach „folge“ desselben Tags). */

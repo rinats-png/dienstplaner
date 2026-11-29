@@ -241,8 +241,44 @@ export function pauseGenuegt(d, jugendlich = false) {
    Elf Stunden ununterbrochen nach Beendigung der täglichen Arbeitszeit. In
    Krankenhäusern und Pflegeeinrichtungen darf auf zehn verkürzt werden, wenn
    der Ausgleich innerhalb eines Kalendermonats oder von vier Wochen erfolgt
-   (§ 5 Abs. 2). Der Betrieb hinterlegt den für ihn geltenden Wert.
+   (§ 5 Abs. 2) — aber nur als belegte Ausnahme mit Voraussetzungen und
+   Ausgleich. Dafür gibt es noch kein Datenmodell (eigenes Konzept:
+   docs/acc45/KONZEPT-ARBEITSZEIT-AUSNAHMEN.md, Freigabe offen). Darum gilt
+   (Betreiberentscheidung 2026-11-29) für JEDE Ruhezeitprüfung die eine
+   Rechnung ruhezeitLage: Die Einstellung des Betriebs darf die Grenze nur
+   anheben, nie senken; fehlt sie oder ist sie ungültig, gelten die 11 h
+   des Gesetzes — nie „keine Prüfung“.
    -------------------------------------------------------------------------- */
+
+/** Gesetzliche Mindestruhezeit nach § 5 Abs. 1 ArbZG. Was darüber liegt, ist Tarif oder Betrieb. */
+export const RUHEZEIT_GESETZ = 11;
+/** Höchster plausibler Wert der Einstellung (Stunden): Die tägliche Ruhezeit liegt zwischen zwei Arbeitstagen im
+    24-Stunden-Rhythmus. Ein größerer Wert ist ein Eingabefehler (etwa Minuten statt Stunden) und gilt als ungültig. */
+export const RUHEZEIT_EINSTELLUNG_MAX = 24;
+
+const ruheZahl = (v) => String(Math.round(v * 10) / 10).replace(".", ",");
+
+/**
+ * Wirksame Ruhezeit aus der Einstellung `einstellungen.ruhezeit` (fail-closed):
+ * fehlt (undefined, null, leer) → 11 h, „fehlt“; nicht numerisch, nicht endlich, ≤ 0 oder über 24 → 11 h, „ungueltig“;
+ * unter 11 → 11 h, „unter“ (keine belegte Ausnahme); 11 bis 24 → die Einstellung (strenger darf der Betrieb sein).
+ * `hinweis` ist ein kurzer sachlicher Text für den Befund, wenn die Einstellung angehoben wurde (sonst null).
+ * @param {unknown} einstellung
+ * @returns {{ stunden: number, angehoben: null | "fehlt" | "ungueltig" | "unter", hinweis: string | null }}
+ */
+export function ruhezeitLage(einstellung) {
+  const G = RUHEZEIT_GESETZ;
+  if (einstellung === undefined || einstellung === null || (typeof einstellung === "string" && einstellung.trim() === ""))
+    return { stunden: G, angehoben: "fehlt", hinweis: `Einstellung Ruhezeit fehlt; gesetzliche ${G} h angewendet` };
+  const v = typeof einstellung === "number" ? einstellung : typeof einstellung === "string" ? Number(einstellung.trim()) : NaN;
+  if (!Number.isFinite(v) || v <= 0 || v > RUHEZEIT_EINSTELLUNG_MAX)
+    return { stunden: G, angehoben: "ungueltig",
+      hinweis: `Einstellung Ruhezeit ${Number.isFinite(v) ? ruheZahl(v) + " h " : ""}ungültig; gesetzliche ${G} h angewendet` };
+  if (v < G) return { stunden: G, angehoben: "unter", hinweis: `Einstellung Ruhezeit ${ruheZahl(v)} h unter ${G} h; gesetzliche ${G} h angewendet` };
+  return { stunden: v, angehoben: null, hinweis: null };
+}
+/** Nur die wirksame Grenze in Stunden (ruhezeitLage). */
+export const ruhezeitWirksam = (einstellung) => ruhezeitLage(einstellung).stunden;
 
 export function ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter = 1) {
   const [, ende] = fenster(datumDavor, dienstDavor);
@@ -255,7 +291,7 @@ export function ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaet
 }
 
 export function ruhezeitVerletzt(einstellungen, datumDavor, dienstDavor, dienstDanach, tageSpaeter = 1) {
-  const noetig = (einstellungen && einstellungen.ruhezeit) || 11;
+  const noetig = ruhezeitWirksam(einstellungen && einstellungen.ruhezeit);
   return ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter) < noetig;
 }
 

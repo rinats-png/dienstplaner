@@ -12,7 +12,7 @@
    { code, text }.
    ========================================================================== */
 
-import { brutto, bruttoAm, pausePflicht, ruhezeitStunden, HOECHST_TAG } from "./regelwerk.mjs";
+import { brutto, bruttoAm, pausePflicht, ruhezeitStunden, ruhezeitLage, HOECHST_TAG } from "./regelwerk.mjs";
 import { alterAm } from "./schutzpruefung.mjs";
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -112,7 +112,10 @@ export function regelHinweise(m, personId, datum, ist) {
 
   /* C3: Ruhezeit (§ 5 ArbZG) zu den bestätigten Zeiten des Vor- und Folgetags. */
   const erf = objekt(m && m.erfassung) ? m.erfassung : {};
-  const noetigRuhe = (m && m.einstellungen && Number(m.einstellungen.ruhezeit)) || 11;
+  /* Grenze nie unter 11 h, fehlend oder ungültig 11 h (ruhezeitLage, wie jede Ruhezeitprüfung). */
+  const ruheLage = ruhezeitLage(m && m.einstellungen ? m.einstellungen.ruhezeit : undefined);
+  const noetigRuhe = ruheLage.stunden;
+  const ruheHinweis = ruheLage.hinweis ? ` ${ruheLage.hinweis}.` : "";
   const nachbar = (t) => {
     const e = erf[`${personId}|${t}`];
     return objekt(e) && e.bestaetigt === true && UHR.test(String(e.start)) && UHR.test(String(e.ende)) ? { start: e.start, ende: e.ende } : null;
@@ -120,12 +123,12 @@ export function regelHinweise(m, personId, datum, ist) {
   const davor = nachbar(tagPlus(datum, -1));
   if (davor) {
     const h = ruhezeitStunden(tagPlus(datum, -1), davor, dienst, 1);
-    if (h < noetigRuhe) aus.push({ code: "RUHEZEIT", text: `Nur ${zeitText(h)} h Ruhezeit seit dem Dienst am Vortag (nötig: ${noetigRuhe} h, § 5 ArbZG).` });
+    if (h < noetigRuhe) aus.push({ code: "RUHEZEIT", text: `Nur ${zeitText(h)} h Ruhezeit seit dem Dienst am Vortag (nötig: ${noetigRuhe} h, § 5 ArbZG).${ruheHinweis}` });
   }
   const danach = nachbar(tagPlus(datum, 1));
   if (danach) {
     const h = ruhezeitStunden(datum, dienst, danach, 1);
-    if (h < noetigRuhe) aus.push({ code: "RUHEZEIT", text: `Nur ${zeitText(h)} h Ruhezeit bis zum Dienst am Folgetag (nötig: ${noetigRuhe} h, § 5 ArbZG).` });
+    if (h < noetigRuhe) aus.push({ code: "RUHEZEIT", text: `Nur ${zeitText(h)} h Ruhezeit bis zum Dienst am Folgetag (nötig: ${noetigRuhe} h, § 5 ArbZG).${ruheHinweis}` });
   }
 
   /* C3: Mutterschutz und Jugendschutz — Zeiten vor 6 und nach 20 Uhr. */
