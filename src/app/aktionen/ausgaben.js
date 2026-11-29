@@ -12,7 +12,7 @@ import * as SP from "../../speicher.js";
 import { dim_, pad, toMin, addDays } from "../../regelwerk.js";
 
 /** V4.0 läuft ohne Lohnexport: die Zuschlags-CSV ist eine Auswertung, keine Lohnübergabe (Schnitt C1, wp16c-nachweis.md). */
-export const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – nicht zur Lohnabrechnung freigegeben (V4.0 ohne Lohnexport)";
+const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – nicht zur Lohnabrechnung freigegeben (V4.0 ohne Lohnexport)";
 
 /**
  * WP-48.5 (3): Löschlauf der Leitung über POST /api/loeschlauf (WP-48.4, Entscheidung 6.1) — nur, wenn der Teilweg

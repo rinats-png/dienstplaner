@@ -92,6 +92,22 @@ describe("Erkennungslauf Lohnexport", () => {
     const r = await lauf(d);
     expect(r.code).toBe(1);
   });
+  it("Raum nur mit Journal/Scherbe (ohne Kern) ⇒ 1 (unvollständig), nicht „0 Räume“", async () => {
+    const d = await ablage([betrieb("b1")]);
+    const alt = process.env.CENTRIC_DATEN; process.env.CENTRIC_DATEN = d;
+    const store = L.getStore({ name: "centric", consistency: "strong" });
+    await store.setJSON("journal:waisenraum", { x: 1 });
+    process.env.CENTRIC_DATEN = alt;
+    const r = await lauf(d);
+    expect(r.code).toBe(1); expect(r.err).toContain("Unvollständig");
+  });
+  it("ERKENNUNG_LAUFSCHLUESSEL macht die Pseudonyme wiederholbar", async () => {
+    const d = await ablage([betrieb("b1", { "2026-08": { abgeschlossen: true, lohnexport: { am: "x" } } })]);
+    const env = { CENTRIC_DATEN: path.join(basis, "unbenutzt"), ERKENNUNG_LAUFSCHLUESSEL: "ab".repeat(32) };
+    const a = [], b = [];
+    await W.main([d], { aus: (s) => a.push(s), fehler() {}, env }); await W.main([d], { aus: (s) => b.push(s), fehler() {}, env });
+    expect(a.join("")).toBe(b.join(""));
+  });
   it("Aufruf ohne Pfad oder nicht vorhandener Pfad ⇒ 1", async () => {
     expect((await W.main([], { aus() {}, fehler() {} })).valueOf()).toBe(1);
     expect((await lauf(path.join(basis, "gibtsnicht"))).code).toBe(1);
@@ -108,8 +124,8 @@ describe("Erkennungslauf Lohnexport", () => {
 describe("Zuschlags-CSV in V4.0 (kein Lohnexport)", () => {
   const quelle = readFileSync(path.join(WURZEL, "src/app/aktionen/ausgaben.js"), "utf8");
   it("Rückmeldung kennzeichnet: nicht zur Lohnabrechnung freigegeben; kein „Export für die Lohnstelle“ mehr", async () => {
-    const a = await import("../src/app/aktionen/ausgaben.js");
-    expect(a.ZUSCHLAG_HINWEIS).toBe("Auswertung der Zuschläge – nicht zur Lohnabrechnung freigegeben (V4.0 ohne Lohnexport)");
+    expect(quelle).toContain('const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – nicht zur Lohnabrechnung freigegeben (V4.0 ohne Lohnexport)"');
+    expect(quelle).not.toContain("export const ZUSCHLAG_HINWEIS");   // wp39-app-aufbau: jeder Export unter aktionen/ gilt als Fabrik
     expect(quelle).toContain("ZUSCHLAG_HINWEIS");
     expect(quelle).not.toContain("Export für die Lohnstelle");
   });

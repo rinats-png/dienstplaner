@@ -47,6 +47,12 @@ export async function erkennen(wurzel, laufschluessel) {
   const alle = (await store.list({})).blobs.map((/** @type {{key: string}} */ b) => b.key);
   const raeume = [...new Set(alle.filter((k) => k.startsWith("kern:") || k.startsWith("bestand:")).map((k) => k.slice(k.indexOf(":") + 1)))]
     .filter(Boolean).sort();
+  /* Schlüssel von Journal, Scherben oder Standzeiger, die zu keinem Raum mit Kern/Bestand gehören: der Bestand ist
+     unvollständig und wird nicht ausgewertet — lieber Fehler als „0 Räume“ (False Negative). */
+  const zuRaum = (/** @type {string} */ k) => raeume.some((r) => k === `journal:${r}` || k.startsWith(`scherbe:${r}:`) || k.startsWith(`stand:${r}:`));
+  const fremd = alle.filter((k) => /^(journal|scherbe|stand):/.test(k) && !zuRaum(k)).length;
+  if (fremd > 0)
+    throw new ErkennungsFehler(`Unvollständiger Bestand: ${fremd} Schlüssel (Journal/Scherbe/Stand) ohne Kern oder Bestand — nicht ausgewertet.`, AUSGANG.FEHLER);
   /** @type {any[]} */ const zeilen = [];
   for (const raum of raeume) {
     let gelesen;
@@ -75,7 +81,10 @@ export async function main(argv, { aus = (/** @type {string} */ s) => process.st
     try { ein = await eingabeBestimmen(istSicherung ? { sicherung: argv[0], env } : { daten: argv[0], kopie: true, env }); }
     catch (e) { throw e instanceof ErkennungsFehler ? new ErkennungsFehler(e.message, AUSGANG.FEHLER) : e; }
     const vorher = await abdruck(ein.eingabe);
-    const erg = await erkennen(ein.wurzel, randomBytes(32));
+    const schluesselText = env.ERKENNUNG_LAUFSCHLUESSEL || undefined;   // wie beim Schwesterwerkzeug: gleiche Pseudonyme je Raum
+    if (schluesselText !== undefined && !/^[0-9a-fA-F]{32,128}$/.test(schluesselText))
+      throw new ErkennungsFehler("ERKENNUNG_LAUFSCHLUESSEL: 32 bis 128 Hex-Zeichen erwartet.", AUSGANG.FEHLER);
+    const erg = await erkennen(ein.wurzel, schluesselText ? Buffer.from(schluesselText, "hex") : randomBytes(32));
     if ((await abdruck(ein.eingabe)) !== vorher)
       throw new ErkennungsFehler("Die Eingabe hat sich während des Laufs verändert — Ergebnis verworfen.", AUSGANG.FEHLER);
     const z = (/** @type {string} */ k) => erg.fund.reduce((n, r) => n + r[k], 0);
