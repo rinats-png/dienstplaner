@@ -40,7 +40,8 @@ describe("Schwelle", () => {
     expect(bestandGroesse(4_500_000).warnung).toBe(true);
   });
 
-  it("Rollen: Feld nur für Leitung, Planer, Betreiber", () => {
+  it("Rollen: Feld nur für Leitung, Planer, Betreiber, und nur mit Warnung", () => {
+    expect(bestandGroesseFuer("leitung", 4_499_999)).toBeUndefined();
     for (const r of ["leitung", "planer", "betreiber"]) expect(bestandGroesseFuer(r, 4_600_000)).toEqual({ prozent: 73, warnung: true });
     for (const r of ["mitarbeiter", "betriebsrat", "kunde", "subplaner", undefined])
       expect(bestandGroesseFuer(r, 4_600_000)).toBeUndefined();
@@ -115,10 +116,10 @@ describe("Antwort und Wiederherstellung (echter Handler)", () => {
 
   const lesen = (t) => anfrage("/api/bestand", { methode: "GET", token: t });
 
-  it("kleiner Raum: Feld für Leitung ohne Warnung", async () => {
+  it("kleiner Raum: das Feld fehlt (Normalfall unverändert)", async () => {
     const r = await lesen(T.l1);
     expect(r.status, r.roh).toBe(200);
-    expect(r.bestandGroesse).toMatchObject({ warnung: false });
+    expect("bestandGroesse" in r).toBe(false);
   });
 
   it("Raum ab Schwelle: Leitung und Planer bekommen das Feld, Beschäftigte und BR nicht; ohne Raumnamen", async () => {

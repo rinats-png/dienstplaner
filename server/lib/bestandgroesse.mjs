@@ -39,7 +39,8 @@ export function bestandGroesse(bytes) {
 export function bestandGroesseFuer(rolle, bytes) {
   if (!HINWEIS_ROLLEN.includes(rolle)) return undefined;
   const g = bestandGroesse(bytes);
-  return g ? { prozent: g.prozent, warnung: g.warnung } : undefined;
+  /* Ohne Warnung fehlt das Feld ganz: Antworten im Normalfall bleiben byte-gleich (Differenz-/Golden-Tests). */
+  return g && g.warnung ? { prozent: g.prozent, warnung: true } : undefined;
 }
 
 /** @type {Map<string, number>} */
