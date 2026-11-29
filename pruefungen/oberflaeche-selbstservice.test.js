@@ -170,8 +170,10 @@ describe("11. Navigation: nur die drei Ansichten mit vollständigem Datenbedarf 
 
 /* P1 (Betreiberentscheidung 2026-11-29): Die Belastungsverteilung je Person (Name, Rangfolge, Ausreißer) bekommt der
    Betriebsrat nicht mehr — er hat die Auswertung mit Kleingruppenschutz und den Plan selbst — und ein Zugang der
-   Altrolle „kunde" ebenso nicht (wie die Planer-Verteilung). Leitung, Planung und Schichtverantwortung unverändert
-   (SV: offene Betreiberfrage, keine Rechteänderung). Rolle × Ansicht über die echte Navigation und Rollenmatrix. */
+   Altrolle „kunde" ebenso nicht (wie die Planer-Verteilung). Leitung, Planung und Schichtverantwortung behalten den
+   Eintrag (Recht unverändert); die Schichtverantwortung sieht nach P1-A (entschieden 2026-11-29) nur den eigenen
+   Bereich ohne Rangfolge, Ausreißer und Warnfarbe (verteilung.jsx, sicht-schichtverantwortung.test.js).
+   Rolle × Ansicht über die echte Navigation und Rollenmatrix. */
 describe("12. Navigation: Verteilung nicht für Betriebsrat und Kundenzugang (P1)", () => {
   const sitzung = (rolle, zugangRolle) => ({ rolle, ...(zugangRolle ? { zugangRolle } : {}),
     person: { rolle, imSchichtdienst: true, bereich: "ALLE" }, mandant: { matrix: MATRIX_STD } });

@@ -65,9 +65,13 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Dritte bewusste Abweichung (Selbsttest vom Kalendertag unabhängig, 2026-11-28): vier Zusicherungen in selbsttest()
  *  wurden datumsfest gemacht (vier Zeilen ersetzt, Zeilenzahl unverändert 7755, zeilenMehr -18 bleibt); Prüfsumme
  *  a028bb17… → a2508984… (Nachweis: docs/acc45/QS-ZEITABHAENGIGKEIT.md, Abschnitt 1.4).
+ *  Vierte bewusste Abweichung (Rufbereitschaft nur über die Form, P5, Betreiberentscheidung 2026-11-29, PR #645):
+ *  Ruhezeit-Befund und Rufstunden der Selbsttest-Kopie nehmen nur noch Form „ruf“ aus bzw. zählen nur sie (zwei
+ *  Zeilen ersetzt, wie ruhezeitAusgenommen in server/lib/regelwerk.mjs und fachlogik.js; Zeilenzahl unverändert,
+ *  zeilenMehr -18 bleibt); Prüfsumme a2508984… → 2787a399….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "a25089844bccb215b54eec3607125736910ea6c3e4bc83712ae53e3570178bf3", zeilenMehr: -18 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "2787a3994bd681d075ee0530da3c48f408f70f3a7ade95855331de8f6c691a8d", zeilenMehr: -18 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */

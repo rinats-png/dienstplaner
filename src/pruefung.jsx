@@ -917,7 +917,7 @@ function pruefen(m, von, bis) {
       for (let d = vor; d <= addDays(bis, 2); d = addDays(d, 1)) {
         const t = personTag(m, p, d);
         if (t.dienstId) { const da = m.dienstarten.find((x) => x.id === t.dienstId);
-          if (da && !da.ruhezeitNeutral) reihe.push({ d, da }); }
+          if (da && da.form !== "ruf") reihe.push({ d, da }); }   // wie ruhezeitAusgenommen (regelwerk.mjs, P5 2026-11-29): nur Form „ruf“
       }
       for (let i = 1; i < reihe.length; i++) {
         const [, e1] = fenster(reihe[i - 1].d, reihe[i - 1].da); const [s2] = fenster(reihe[i].d, reihe[i].da);
@@ -3026,7 +3026,7 @@ function datevSaetze(m, ym) {
       const da = m.dienstarten.find((x) => x.id === t.dienstId);
       if (!da) continue;
       if (da.form === "bereitschaft") ber += dauer(da);
-      else if (da.form === "ruf" || da.rufbereitschaft) ruf += dauer(da);
+      else if (da.form === "ruf") ruf += dauer(da);   // nur die Form (P5, 2026-11-29), wie fachlogik.js
     }
     eintrag("bereitschaft", ber);
     eintrag("ruf", ruf);

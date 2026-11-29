@@ -585,6 +585,10 @@ describe("Verteilung für die Schichtverantwortung: eigener Bereich, ohne Rangfo
     for (const n of ["Nb1, V", "Nsp1, V", "Nalt1, V", "Nl1, V"]) expect(html, n).not.toContain(n);
     for (const t of ["überdurchschnittlich", "Wochenendnächte je Person", "Abweichung vom Mittel der Belegschaft"]) expect(html, t).not.toContain(t);
     expect(html).toContain("nach Namen sortiert");
+    /* Spannweite und Mittel neutral: ohne Farbpunkt (Warnfarbe) und ohne Bewertung „annähernd gleich verteilt“. */
+    expect(html).toContain("Spannweite Wochenendnächte");
+    expect(html).not.toMatch(/class="punkt[^"]*"[^>]*><\/span><span>Spannweite/);
+    expect(html).not.toContain("annähernd gleich verteilt");
     for (const t of ["Grippe-geheim", "Arztbrief-geheim", "@privat.de", "Mutter von", "impf-", "schwerbehindert"]) expect(html, t).not.toContain(t);
   });
   it("Leitung unverändert: alle Personen, Abweichung vom Mittel und Ausreißer-Diagramme", () => {
@@ -593,5 +597,7 @@ describe("Verteilung für die Schichtverantwortung: eigener Bereich, ohne Rangfo
     for (const n of ["Na1, V", "Nb1, V", "Nsp1, V"]) expect(html, n).toContain(n);
     expect(html).toContain("überdurchschnittlich belastet");
     expect(html).toContain("Wochenendnächte je Person");
+    expect(html).toMatch(/class="punkt[^"]*"[^>]*><\/span><span>Spannweite/);
+    expect(html).toContain("annähernd gleich verteilt");
   });
 });

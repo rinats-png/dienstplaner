@@ -54,7 +54,9 @@ export const BEREICHE = [
     /* Belastungsverteilung je Person mit Namen, Rangfolge und Ausreißern (Betreiberentscheidung 2026-11-29, P1):
        nicht für den Betriebsrat — er bekommt Summen je Einheit mit Kleingruppenschutz („Auswertung (Betriebsrat)",
        br-auswertung.mjs) und den Plan selbst — und nicht für einen Zugang der Altrolle „kunde" (wie die
-       Planer-Verteilung, planerRechte). Die Schichtverantwortung unverändert (offene Betreiberfrage). */
+       Planer-Verteilung, planerRechte). Die Schichtverantwortung behält den Eintrag (Recht unverändert), sieht nach
+       P1-A (entschieden 2026-11-29) aber nur Personen des eigenen Bereichs, nach Namen sortiert, ohne Rangfolge,
+       Abweichung vom Mittel, Ausreißer und Warnfarbe (verteilung.jsx). */
     ["verteilung", "Verteilung", "OHNE_BR_KUNDE:staff.view"],
     ["mittel", "Betriebsmittel", "OHNE_BR:plan.view.unit"],
   ]},

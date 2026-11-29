@@ -12,7 +12,7 @@
    S4 Feld entfernt → 200 (wirksam 11 h)
    Aufruf: npx vitest run pruefungen/ruhezeit-einstellung-schreibweg.test.js
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -57,6 +57,11 @@ const schreiben = async (aendern) => {
 };
 
 let T;
+/* Feste Uhr (nur Date, wie ruhezeit-einstellung.test.js): Die Zeitumstellungsfälle Z1–Z4 unterscheiden Vergangenheit
+   (März 2026) und Zukunft (März/Oktober 2027) gegen das Tagesdatum des Servers; ohne feste Uhr kippen Z2–Z4, sobald
+   der 23.10.2027 vorbei ist. Der Server läuft im Prozess, Sitzung und Ablage sehen dieselbe Uhr. */
+const HEUTE = "2026-11-20";
+beforeAll(() => { vi.useFakeTimers({ now: new Date(`${HEUTE}T10:00:00Z`), toFake: ["Date"] }); });
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-ruhezeit-schreiben-"));
   Object.assign(process.env, { CENTRIC_DATEN: wurzel, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: "pfeffer-nur-zum-pruefen-0123456789", CENTRIC_ADMIN: ADMIN });
@@ -75,7 +80,7 @@ beforeAll(async () => {
   expect(a.token, a.roh).toBeTruthy();
   T = a.token;
 }, 180000);
-afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
+afterAll(async () => { vi.useRealTimers(); await rm(wurzel, { recursive: true, force: true }); });
 
 describe("Ruhezeit-Einstellung am Schreibweg (PUT /api/bestand)", () => {
   it("S1 unveränderter Altbestand 10 h blockiert das Speichern anderer Felder nicht und bleibt 10", async () => {

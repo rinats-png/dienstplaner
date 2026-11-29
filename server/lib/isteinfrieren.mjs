@@ -509,7 +509,7 @@ function summeAusTagen(w, monat, pid) {
     g += gewertet(x, Number(e.std));
     const std = e.std !== null && e.std !== undefined && Number.isFinite(Number(e.std)) ? Number(e.std) : dauerAm(d, x);
     if (x.form === "bereitschaft") ber += std;
-    else if (x.form === "ruf" || x.rufbereitschaft) ruf += std;
+    else if (x.form === "ruf") ruf += std;   // nur die Form (P5, 2026-11-29): ein Merker allein macht keine Rufstunden; Eingefrorenes bleibt
   }
   return { g: r2(g), gg: r2(gg), ig: r2(g + gg), br: [r2(ber), r2(ruf)] };
 }

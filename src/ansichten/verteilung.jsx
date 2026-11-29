@@ -50,11 +50,13 @@ export function Verteilung({ sitz, ym }) {
           ton: sicher.anteil > 30 ? "danger" : sicher.anteil > 15 ? "warn" : "ok",
           hervor: sicher.anteil > 15 ? (sicher.anteil > 30 ? "danger" : "warn") : undefined,
           sub: `${sicher.kurzfristig} von ${sicher.gesamt} Änderungen unter ${sicher.grenze} Tagen Vorlauf` },
+        /* Schichtverantwortung (P1-A): Spannweite und Mittel als neutrale Zahlen — ohne Warnfarbe und ohne Bewertung,
+           denn eine Warnfarbe an der Spannweite ist eine Ausreißer-Wertung. */
         ...spalten.slice(0, 3).map(([fe, l]) => ({ label: `Spannweite ${l}`, wert: spanne(fe),
-          ton: spanne(fe) > 4 ? "warn" : "ok", hervor: spanne(fe) > 4 ? "warn" : undefined,
+          ...(sv ? {} : { ton: spanne(fe) > 4 ? "warn" : "ok", hervor: spanne(fe) > 4 ? "warn" : undefined }),
           sub: `Mittel ${n1(v.mittel[fe])}` }))]} />
 
-      {spanne("weNacht") <= 1 && spanne("feier") <= 1 && (
+      {!sv && spanne("weNacht") <= 1 && spanne("feier") <= 1 && (
         <Hinweisband ton="ok">
           Die Belastung ist annähernd gleich verteilt. Das ist die Eigenschaft eines sauberen Rotationsmodells —
           Ungleichheit entsteht erst durch Abweichungen, Einsprünge und kurzfristige Änderungen. Genau die zeigt
