@@ -26,9 +26,10 @@
    ========================================================================== */
 import { pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
-import { betriebErzeugen, monateVor, HEUTE } from "./wp16-messung.mjs";
+import { betriebErzeugen, monateVor, HEUTE, RUMPF_MAX, serverUmgebung } from "./wp16-messung.mjs";
 import { abschliessen, lohnexportBestaetigen, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, exportZeilenFuer,
-  KORREKTUR_FREIGABE_ERFORDERLICH, istAbdruck } from "../server/lib/monatsabschluss.mjs";
+  KORREKTUR_FREIGABE_ERFORDERLICH, istAbdruck, korrekturFingerabdruck } from "../server/lib/monatsabschluss.mjs";
+import { ohneServerFelder } from "../src/speicher.js";
 import { datevAusFreeze, freezeStatus } from "../server/lib/isteinfrieren.mjs";
 import { lohnexportStand } from "../src/lib/fachlogik.js";
 
@@ -217,6 +218,127 @@ export function zelleKorrektur(n, anzahlMonate, o = {}) {
     aenderungen, tAlleZu, tEx1, schritte, diffN: diffe.map((d) => d.length), bytes, zeilenR1: voll1.length, nullen, befunde, verlaufN: e.verlauf.length };
 }
 
+/* ------------------------------ HTTP-Pfad (Serverfunktion daten.mjs) ------------------------------ */
+/**
+ * Der Korrekturpfad über die Serverfunktion (Request → daten.mjs, Dateiablage, Raumsperre, Rechte, Spur), synthetisch.
+ * Alle Monate sind in der Bibliothek abgeschlossen (Bestand wie im Betrieb); über HTTP: Export R1 bestätigen, Absagen
+ * (Wiederöffnen 409, Beschäftigte 403, zweiter Beginn 409), Beginnen, Änderung (Voll-PUT; über RUMPF_MAX 413 und, nur mit
+ * CENTRIC_TEILSPEICHERUNG=true, der Teilweg), Abschluss ohne Freigabe 409, Freigabe durch den Beginner 403 (zweite Person
+ * fail-closed), Vorschau 409, falsche Prüfsumme 409, richtige 200, Abschluss R2, Korrekturexport bestätigen, später
+ * Offline-Stempel 409 `lohnexportiert` ohne Änderung an Stempel/Erfassung, Verwerfen-Runde. Dazu L6: Laufzeit von
+ * `korrekturFingerabdruck` (zweimal je Schreibvorgang mit offener Korrektur) am gespeicherten Bestand.
+ * @param {number} n
+ * @param {number} anzahlMonate
+ * @param {{daten: Function, B: any, laden: Function, sitzungAnlegen: Function}} umgebung  aus serverUmgebung() (wp16-messung.mjs)
+ */
+export async function zelleKorrekturServer(n, anzahlMonate, umgebung) {
+  const { daten, B, laden, sitzungAnlegen } = umgebung;
+  const monate = monateVor(HEUTE.slice(0, 7), anzahlMonate);
+  const probe = monate[monate.length - 1];
+  const befunde = [], t = {}, status = {};
+  let x = betriebMitZuschlaegen(n, monate);
+  const [, tAlleZu] = ms(() => {
+    for (const monat of monate) {
+      const r = abschliessen(x, { monat, trotzPrueffaellen: true }, L1, JETZT, `ma-${monat}`, HEUTE);
+      if (fehl(r)) throw new Error(fehl(r));
+      x = r.mandant;
+    }
+  });
+  t.alleZuBibliothek = tAlleZu;
+  const raum = `wp16c-http-${n}-${anzahlMonate}`;
+  await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [x] }, { durch: "Messung" });
+  x = null;
+  const sitzung = async (person, rolle) => (await sitzungAnlegen({ bestand: raum, name: person, rolle, person, betrieb: 0, mandantId: "m1", einheit: null }, 3600e3)).token;
+  const tL1 = await sitzung("p1", "leitung"), tL2 = await sitzung("l2", "leitung"), tMa = await sitzung("p2", "mitarbeiter");
+  let nr = 0;
+  const anfrage = async (pfad, methode, rumpf, token) => {
+    nr++;
+    const kopf = { host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000", "x-forwarded-for": `10.98.${nr % 250}.${(nr >> 8) % 250}`, authorization: `Bearer ${token}` };
+    if (methode !== "GET") kopf["content-type"] = "application/json";
+    const text0 = methode === "GET" ? undefined : JSON.stringify(rumpf);
+    const t0 = performance.now();
+    const a = await daten(new Request(`http://127.0.0.1:3000/api/${pfad}`, { method: methode, headers: kopf, ...(text0 === undefined ? {} : { body: text0 }) }), {});
+    const text = await a.text();
+    let d = {}; try { d = JSON.parse(text); } catch { /* leer */ }
+    return { status: a.status, ms: Math.round(performance.now() - t0), d, rumpf: text0 ? Buffer.byteLength(text0) : 0, laenge: Buffer.byteLength(text) };
+  };
+  const post = (rumpf, token = tL1) => anfrage("monatsabschluss", "POST", { monat: probe, ...rumpf }, token);
+  const gespeichert = async () => (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
+  const erwarte = (name, r, st, code) => {
+    status[name] = r.status; t[name] = r.ms;
+    if (r.status !== st || (code !== undefined && r.d.code !== code)) befunde.push(`${name}: ${r.status} ${r.d.code || ""} statt ${st} ${code || ""} (${r.d.fehler || r.d.grund || ""})`);
+    return r;
+  };
+  const exportBestaetigen = async (name) => {
+    const g = await anfrage("bestand", "GET", undefined, tL1);
+    t.get = g.ms; t.getMB = rund2(g.laenge / 1024 / 1024);
+    return erwarte(name, await post({ aktion: "lohnexport", ...lohnexportStand(g.d.bestand.mandanten[0], probe), ...TROTZ }), 200);
+  };
+  await exportBestaetigen("exportR1");
+  const rev1Export = JSON.stringify((await gespeichert()).monatsabschluss[probe].lohnexport);
+  erwarte("wiederoeffnenNachExport", await post({ aktion: "wiederoeffnen", grund: "Messung Wiederöffnen nach Export" }), 409, "KORREKTUR_ERFORDERLICH");
+  const beginn = { aktion: "korrektur-beginnen", anlass: "fehler", grund: "Messung HTTP: Nachtdienst entfällt" };
+  erwarte("beginnenMitarbeiter", await post(beginn, tMa), 403);
+  erwarte("beginnen", await post(beginn), 200);
+  erwarte("beginnenZweimal", await post(beginn, tL2), 409);
+  /* Änderung bei ~5 % der Personen: Voll-PUT, über RUMPF_MAX (413) der Teilweg (nur mit Schalter). */
+  const g = await anfrage("bestand", "GET", undefined, tL1);
+  const mg = g.d.bestand.mandanten[0];
+  const { mandant: geaendert, geaendert: nGeaendert } = istAendern(mg, probe, Math.max(2, Math.round(n * 0.05)));
+  const putRumpf = { bestand: ohneServerFelder({ ...g.d.bestand, mandanten: [geaendert] }), etag: g.d.etag };
+  const aenderung = { weg: "PUT", putMB: rund2(groesse(putRumpf) / 1024 / 1024) };
+  const p = await anfrage("bestand", "PUT", putRumpf, tL1);
+  aenderung.putStatus = p.status; aenderung.putMs = p.ms;
+  if (p.rumpf <= RUMPF_MAX ? p.status !== 200 : p.status !== 413) befunde.push(`PUT (${aenderung.putMB} MB): ${p.status} ${p.d.code || ""}`);
+  if (p.status !== 200) {
+    aenderung.weg = "keiner (PUT abgewiesen, Teilweg aus)";
+    if (g.d.teile) {
+      const zellen = [];
+      for (const k of Object.keys(mg.erfassung)) if (!(k in geaendert.erfassung)) zellen.push({ feld: "erfassung", k, alt: mg.erfassung[k], neu: null });
+      for (const k of Object.keys(geaendert.abweichungen)) if (mg.abweichungen[k] !== geaendert.abweichungen[k]) zellen.push({ feld: "abweichungen", k, alt: mg.abweichungen[k] ?? null, neu: geaendert.abweichungen[k] });
+      const tw = erwarte("aenderungTeilweg", await anfrage("bestand/teile", "POST", { format: 1, epoche: g.d.teile.epoche, durch: "Messung", zellen }, tL1), 200);
+      Object.assign(aenderung, { weg: "Teilweg", teilwegStatus: tw.status, teilwegMs: tw.ms, teilwegKB: Math.round(tw.rumpf / 1024) });
+    }
+  }
+  const geschrieben = aenderung.weg === "PUT" || aenderung.teilwegStatus === 200;
+  if (geschrieben) {
+    const ohne = erwarte("abschlussOhneFreigabe", await post({ aktion: "abschliessen", trotzPrueffaellen: true }), 409, KORREKTUR_FREIGABE_ERFORDERLICH);
+    if (!(ohne.d.differenz && ohne.d.differenz.n > 0)) befunde.push("Abschluss ohne Freigabe: keine Differenz gemeldet");
+    erwarte("freigabeBeginner", await post({ aktion: "korrektur-freigeben" }), 403);
+    erwarte("freigabeMitarbeiter", await post({ aktion: "korrektur-freigeben" }, tMa), 403);
+    const vor = erwarte("freigabeVorschau", await post({ aktion: "korrektur-freigeben" }, tL2), 409, "KORREKTUR_DIFFERENZ_FEHLT");
+    erwarte("freigabeFalsch", await post({ aktion: "korrektur-freigeben", differenz: "1".repeat(32) }, tL2), 409);
+    erwarte("freigeben", await post({ aktion: "korrektur-freigeben", differenz: vor.d.differenz && vor.d.differenz.abdruck }, tL2), 200);
+    const zu = erwarte("abschlussR2", await post({ aktion: "abschliessen", trotzPrueffaellen: true }), 200);
+    if (!zu.d.eintrag || zu.d.eintrag.revision !== 2) befunde.push(`Abschluss R2: Revision ${zu.d.eintrag && zu.d.eintrag.revision}`);
+    const nach = await gespeichert();
+    const kz = exportZeilenFuer(nach, probe);
+    if (!(kz.zeilen.length > 0) || kz.revision !== 2 || kz.korrekturZu !== 1 || kz.zeilen.some((z) => !/^Korrektur R2 zu R1:/.test(z.bezeichnung)))
+      befunde.push(`Korrekturexport R2: ${kz.zeilen.length} Zeilen, Revision ${kz.revision}, korrekturZu ${kz.korrekturZu}`);
+    if (JSON.stringify(nach.monatsabschluss[probe].revisionen[0].lohnexport) !== rev1Export) befunde.push("Revision 1 nicht unverändert abgelegt");
+    t.diffZeilen = kz.zeilen.length;
+    await exportBestaetigen("exportR2");
+    /* später Offline-Stempel für den wieder gesperrten Monat: 409 lohnexportiert, Stempel und Erfassung unverändert */
+    const vorStempel = await gespeichert();
+    const st = await anfrage("stempeln", "POST", { art: "start", clientEventId: "00000000-0000-4000-8000-0000000000c1", offline: true,
+      erfasstAm: `${probe}-15T05:00:00.000Z`, gesendetAm: new Date().toISOString() }, tMa); // zeit-ok: Sendezeit des Geräts (Messung)
+    status.stempelGesperrt = st.status;
+    if (st.status !== 409 || st.d.lohnexportiert !== true) befunde.push(`später Stempel: ${st.status} ${st.d.code || ""} lohnexportiert=${st.d.lohnexportiert}`);
+    const nachStempel = await gespeichert();
+    if (JSON.stringify(nachStempel.einstempeln) !== JSON.stringify(vorStempel.einstempeln) || JSON.stringify(nachStempel.erfassung) !== JSON.stringify(vorStempel.erfassung))
+      befunde.push("später Stempel hat Stempel/Erfassung verändert");
+    erwarte("beginnenR3", await post({ ...beginn, grund: "Messung HTTP: wird verworfen" }), 200);
+    erwarte("verwerfen", await post({ aktion: "korrektur-verwerfen", grund: "Messung: Korrektur verworfen" }), 200);
+  }
+  /* L6: Fingerabdruck am gespeicherten Bestand (zweimal je Schreibvorgang mit offener Korrektur: vorher und nachher). */
+  const mFp = await gespeichert();
+  const [fp1, tFp1] = ms(() => korrekturFingerabdruck(mFp, probe));
+  const [fp2, tFp2] = ms(() => korrekturFingerabdruck(mFp, probe));
+  if (fp1 === null || fp1 !== fp2) befunde.push("Fingerabdruck nicht berechenbar oder nicht deterministisch");
+  return { n, monate: anzahlMonate, geaendert: nGeaendert, bestandMB: rund2(groesse({ version: 9, mandanten: [mFp] }) / 1024 / 1024),
+    aenderung, t, status, fingerabdruckMs: [tFp1, tFp2], befunde };
+}
+
 /* ------------------------------ Kommandozeile ------------------------------ */
 const mb = (b) => (b / 1024 / 1024).toFixed(2);
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -224,6 +346,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const personen = arg("personen") ? [arg("personen")] : [60, 150, 400];
   const monate = arg("monate") ? [arg("monate")] : [12, 24, 36];
   const json = process.argv.includes("--json");
+  if (process.argv.includes("--http")) {
+    /* HTTP-Pfad je Zelle; Teilweg nur mit gesetztem CENTRIC_TEILSPEICHERUNG=true (Schalter, im Betrieb aus). */
+    const u = await serverUmgebung();
+    console.log(`WP-16c Messung Korrekturpfad HTTP · Node ${process.version} · ${process.platform} · Teilweg ${process.env.CENTRIC_TEILSPEICHERUNG === "true" ? "an" : "aus"}`);
+    for (const n of personen) for (const mo of monate) console.log(JSON.stringify(await zelleKorrekturServer(n, mo, u)));
+    const { rm } = await import("node:fs/promises");
+    await rm(u.wurzel, { recursive: true, force: true });
+    process.exit(0);
+  }
   console.log(`WP-16c Messung Korrekturpfad · Node ${process.version} · ${process.platform}`);
   console.log("Personen Monate | alle abschl. (ms) | Export R1 | R1: beginnen/freigeben/abschl./export (ms) | R2: dito | verwerfen | Diff-Zeilen R2,R3 | Eintrag R1→R4 (KB) | Mandant R1→R4 (MB) | Befunde");
   for (const n of personen) for (const mo of monate) {

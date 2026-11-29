@@ -280,6 +280,85 @@ export function ruhezeitLage(einstellung) {
 /** Nur die wirksame Grenze in Stunden (ruhezeitLage). */
 export const ruhezeitWirksam = (einstellung) => ruhezeitLage(einstellung).stunden;
 
+/* --------------------------------------------------------------------------
+   SCHREIBEN DER EINSTELLUNG (Review B zu #631, Betreiberentscheidung 2026-11-29)
+   „Keine unbelegte Ruhezeitverkürzung als zulässig behandeln": Ein NEU
+   geschriebener oder GEÄNDERTER Wert `einstellungen.ruhezeit` muss eine
+   endliche Zahl (Typ number) von 11 bis 24 Stunden sein. Ein unveränderter
+   Bestandswert (auch ein ungültiger oder einer unter 11) blockiert das
+   Speichern anderer Felder nie — er wird nicht umgeschrieben, sondern gilt
+   über ruhezeitLage als 11 h und wird in der Oberfläche gekennzeichnet.
+   Das Entfernen des Felds ist erlaubt (wirksam: 11 h). Es gibt bewusst
+   keinen Ausnahme-Schalter: Ausnahmen (§ 5 Abs. 2, § 7 ArbZG) bekommen ein
+   eigenes Modell (docs/acc45/KONZEPT-ARBEITSZEIT-AUSNAHMEN.md).
+   -------------------------------------------------------------------------- */
+/** Stabile Kennung der Absage (422) am Schreibweg; die Oberfläche erkennt sie nur am Code, nie am Text. */
+export const RUHEZEIT_UNGUELTIG_CODE = "RUHEZEIT_EINSTELLUNG_UNGUELTIG";
+
+/**
+ * Grund, warum ein zu schreibender Wert der Einstellung Ruhezeit unzulässig ist, sonst null.
+ * Zulässig: Typ number, endlich, 11 ≤ Wert ≤ 24. `undefined` (Feld entfernt) ist zulässig (wirksam 11 h).
+ * @param {unknown} wert
+ * @returns {string | null}
+ */
+export function ruhezeitEinstellungFehler(wert) {
+  if (wert === undefined) return null;
+  const G = RUHEZEIT_GESETZ, MAX = RUHEZEIT_EINSTELLUNG_MAX;
+  if (typeof wert !== "number" || !Number.isFinite(wert))
+    return `Die Mindestruhezeit muss eine Zahl in Stunden sein (${G} bis ${MAX}).`;
+  if (wert < G)
+    return `Eine Mindestruhezeit von ${ruheZahl(wert)} h liegt unter den gesetzlichen ${G} h (§ 5 Abs. 1 ArbZG). `
+      + "Eine Verkürzung ist nur mit einer belegten Ausnahme zulässig, und die lässt sich nicht als Einstellung hinterlegen. "
+      + `Erlaubt sind ${G} bis ${MAX} h.`;
+  if (wert > MAX) return `Eine Mindestruhezeit von ${ruheZahl(wert)} h ist kein gültiger Wert. Erlaubt sind ${G} bis ${MAX} h.`;
+  return null;
+}
+
+/**
+ * Schreibweg (PUT /api/bestand, Voll- und Teilweg; Anlegen mit altBestand null): der erste Betrieb, dessen
+ * Einstellung Ruhezeit sich gegenüber dem gespeicherten Stand GEÄNDERT hat und unzulässig ist. Unverändert
+ * (derselbe Wert, auch ein ungültiger) ist nie ein Befund. Ein Betrieb ohne gespeicherten Vorgänger zählt als geändert.
+ * @param {any} altBestand gespeicherter Bestand (oder null)
+ * @param {any} neuBestand zu schreibender Bestand
+ * @returns {{ grund: string, feld: string } | null}
+ */
+export function bestandRuhezeitFehler(altBestand, neuBestand) {
+  const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  const alt = new Map((altBestand && Array.isArray(altBestand.mandanten) ? altBestand.mandanten : [])
+    .filter(objekt).map((m) => [String(m.id), m]));
+  const neu = neuBestand && Array.isArray(neuBestand.mandanten) ? neuBestand.mandanten : [];
+  for (let i = 0; i < neu.length; i++) {
+    const m = neu[i];
+    if (!objekt(m) || !objekt(m.einstellungen)) continue;
+    const wert = m.einstellungen.ruhezeit;
+    const vorher = alt.get(String(m.id));
+    const vorherWert = vorher && objekt(vorher.einstellungen) ? vorher.einstellungen.ruhezeit : undefined;
+    if (vorher && Object.is(vorherWert, wert)) continue;   // unverändert: nie blockieren
+    const grund = ruhezeitEinstellungFehler(wert);
+    if (grund) return { grund, feld: `mandanten[${i}].einstellungen.ruhezeit` };
+  }
+  return null;
+}
+
+/* --------------------------------------------------------------------------
+   VON DER RUHEZEITPRÜFUNG AUSGENOMMENE DIENSTE — eine Funktion für alle Prüfpfade
+   Ausgenommen ist eine Dienstart, die als Rufbereitschaft gekennzeichnet ist:
+   form „ruf", Merker rufbereitschaft === true oder ruhezeitNeutral === true
+   (Nutzerentscheidung WP-22). Begründung: Rufbereitschaft ist nach der
+   Rechtsprechung keine Arbeitszeit, solange kein Einsatz erfolgt; sie
+   unterbricht die Ruhezeit nicht und braucht keine. Tatsächliche Einsätze
+   aus der Rufbereitschaft kennt die Planung nicht (Sonderregel für ihren
+   Ausgleich in Krankenhäusern und Pflege: § 5 Abs. 3 ArbZG). Nicht
+   ausgenommen: Bereitschaftsdienst (Arbeitszeit) und jede andere Form.
+   HINWEIS FÜR DIE FACHLICHE PRÜFUNG (nicht entschieden): Ob ein reiner
+   Merker ruhezeitNeutral ohne form „ruf" ausreichen soll und wie Einsätze aus
+   der Rufbereitschaft zu erfassen sind, ist eine offene Rechtsfrage.
+   Maßstab ist die bisherige Einsatzprüfung (fachpruefung.mjs); die
+   Planprüfung (befunde.mjs) und der geteilte Dienst nutzen dieselbe Funktion.
+   -------------------------------------------------------------------------- */
+/** Ist die Dienstart von der Ruhezeitprüfung ausgenommen (Rufbereitschaft)? @param {any} da */
+export const ruhezeitAusgenommen = (da) => !!da && (da.form === "ruf" || da.rufbereitschaft === true || da.ruhezeitNeutral === true);
+
 export function ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter = 1) {
   const [, ende] = fenster(datumDavor, dienstDavor);
   const [start] = fenster(addDays(datumDavor, tageSpaeter), dienstDanach);

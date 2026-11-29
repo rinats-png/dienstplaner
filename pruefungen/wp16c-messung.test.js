@@ -5,9 +5,12 @@
    (`node werkzeug/wp16c-messung.mjs`, Ergebnisse in docs/acc45/WP-16c-MESSUNG.md). Hier läuft dieselbe Prüfung im
    kleinen Maßstab: Korrektur beginnen → Änderung → Freigabe → Abschluss → Export, zweite Runde, verwerfen.
    ========================================================================== */
-import { describe, it, expect } from "vitest";
-import { zelleKorrektur, betriebMitZuschlaegen, istAendern } from "../werkzeug/wp16c-messung.mjs";
-import { monateVor, HEUTE } from "../werkzeug/wp16-messung.mjs";
+import { describe, it, expect, afterAll, vi } from "vitest";
+/* V4.0-Schnitt (Betreiberentscheidung 2026-11-29): LOHNEXPORT_AN bleibt im Code AUS (pruefungen/v40-schnitt-lohnexport-aus.test.js).
+   Diese Prüfung des Lohnexport- und Korrekturwegs (V4.1) gibt ihn nur hier frei — wie die Prüf-Freigabe des Planers. */
+vi.mock("../server/lib/monatsabschluss.mjs", async (original) => ({ .../** @type {any} */ (await original()), LOHNEXPORT_AN: true }));
+import { zelleKorrektur, betriebMitZuschlaegen, istAendern, zelleKorrekturServer } from "../werkzeug/wp16c-messung.mjs";
+import { monateVor, HEUTE, serverUmgebung } from "../werkzeug/wp16-messung.mjs";
 import { abschliessen, lohnexportBestaetigen, korrekturBeginnen, exportZeilenFuer, KORREKTUR_FREIGABE_ERFORDERLICH } from "../server/lib/monatsabschluss.mjs";
 import { datevAusFreeze } from "../server/lib/isteinfrieren.mjs";
 import { lohnexportStand } from "../src/lib/fachlogik.js";
@@ -64,5 +67,23 @@ describe("WP-16c Messung Korrekturpfad (kleiner Maßstab)", { timeout: 120000 },
     expect(z.differenz).toMatchObject({ n: 0, summe: 0 });
     expect(z.eintrag.abdruck).not.toBe(m.monatsabschluss[monat].abdruck);       // die Ist-Änderung ist im Abdruck des Abschlusses festgehalten
     expect(exportZeilenFuer(z.mandant, monat)).toMatchObject({ zeilen: [], revision: 2, korrekturZu: 1 });
+  });
+});
+
+/* Technische Abnahme 2026-11-29, Kriterium 1 (HTTP) und 4 (L6): derselbe Korrekturpfad über die Serverfunktion daten.mjs,
+   kleiner Maßstab; die Zellen 60/12, 150/24, 400/12 stehen in docs/acc45/WP-16c-MESSUNG.md (node werkzeug/wp16c-messung.mjs --http). */
+describe("WP-16c Messung Korrekturpfad über HTTP (kleiner Maßstab)", { timeout: 180000 }, () => {
+  let u;
+  afterAll(async () => { if (u) { const { rm } = await import("node:fs/promises"); await rm(u.wurzel, { recursive: true, force: true }); } });
+  it("12 Personen × 2 Monate: Rechte, Absagen, zweite Person fail-closed, Abschluss R2, Korrekturexport, später Stempel, Verwerfen — ohne Befund", async () => {
+    u = await serverUmgebung();
+    const z = await zelleKorrekturServer(12, 2, u);
+    expect(z.befunde).toEqual([]);
+    expect(z.aenderung).toMatchObject({ weg: "PUT", putStatus: 200 });
+    expect(z.status).toEqual({ exportR1: 200, wiederoeffnenNachExport: 409, beginnenMitarbeiter: 403, beginnen: 200, beginnenZweimal: 409,
+      abschlussOhneFreigabe: 409, freigabeBeginner: 403, freigabeMitarbeiter: 403, freigabeVorschau: 409, freigabeFalsch: 409, freigeben: 200,
+      abschlussR2: 200, exportR2: 200, stempelGesperrt: 409, beginnenR3: 200, verwerfen: 200 });
+    expect(z.t.diffZeilen).toBeGreaterThan(0);
+    expect(z.fingerabdruckMs.every((x) => Number.isFinite(x) && x >= 0)).toBe(true);
   });
 });

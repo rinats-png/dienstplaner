@@ -163,4 +163,89 @@ Ist-Zeiten und `ruhezeitVerletzt`. Mutationen: Helfer als Identität 38 von 59 r
 **Offen (nicht Teil dieses Nachtrags).** Die Einsatzprüfung (`einteilungsBefunde`) und die Ersatzsuche rechnen die
 Ruhezeit ohne Zeitumstellung, die Planprüfung mit (eigene Sicherheitspriorität, folgt separat). Beim Schreiben der
 Einstellung prüft der Server den Wert nicht (nur die Anlage-Maske setzt 11 vor); der Befundhinweis macht einen
-ungültigen Wert sichtbar.
+ungültigen Wert sichtbar. *(Erledigt im folgenden Nachtrag „Validierung/Rückmeldung“.)*
+
+## Nachtrag 2026-11-29: Validierung/Rückmeldung (Review B zu #631)
+
+Betreibervorgabe 2026-11-29: „Keine unbelegte Ruhezeitverkürzung als zulässig behandeln.“ Das Ausnahmemodell bleibt
+getrennt (`docs/acc45/KONZEPT-ARBEITSZEIT-AUSNAHMEN.md`, nicht vorweggenommen, **kein** Ausnahme-Schalter). Die
+Zeitumstellung folgt gesondert (nicht Teil dieses Nachtrags).
+
+**(1) Serverseitige Validierung beim Schreiben.** `bestandRuhezeitFehler` / `ruhezeitEinstellungFehler`
+(`server/lib/regelwerk.mjs`), aufgerufen in `server/funktionen/daten.mjs` im Schreibweg `PUT /api/bestand` (Voll- und
+Teilweg laufen durch dieselbe Kette, jede Rolle) und beim Anlegen (`/api/bestand-anlegen`, ohne Vorgänger: jeder Wert
+zählt als neu). Abgewiesen (422, Kennung `RUHEZEIT_EINSTELLUNG_UNGUELTIG`, `feld`, Text mit „Es wurde nichts
+geändert.“; Protokoll ohne Wert und Person) wird ein **neuer oder geänderter** Wert, der keine endliche Zahl (Typ
+number) von 11 bis 24 h ist — also unter 11, über 24, `NaN`/∞, Text (auch `"12"`), `null`. **Unverändert** (derselbe
+Wert wie gespeichert, auch ein ungültiger oder einer unter 11) blockiert nie das Speichern anderer Felder. Das
+Entfernen des Felds ist erlaubt (wirksam 11 h). `POST /api/wiederherstellen` prüft bewusst nicht (eine Sicherung
+bringt ihren damaligen Wert zurück; er wirkt über `ruhezeitLage` als 11 h und wird gekennzeichnet). Keine neue Route,
+keine Rechteänderung.
+
+**(2) Kennzeichnung ungültiger Bestandseinstellungen, Eingabe.** `src/lib/ruhezeit-hinweis.js` (Texte) und
+`RuhezeitFeld` in `src/ansichten/regelwerk.jsx`: Fehlt die gespeicherte Einstellung, ist sie ungültig oder unter 11,
+steht unter dem Feld sichtbar (`role="status"`, per `aria-describedby` am Feld): „Gespeicherte Mindestruhezeit wird
+nicht angewendet. Gespeichert: <Wert|fehlt|ungültiger Wert>; wirksam: 11 h, gesetzliche Mindestruhezeit (§ 5 Abs. 1
+ArbZG). Eine Verkürzung ist nur mit belegter Ausnahme zulässig. …“. Das Feld hat `min=11`, `max=24` und den Hinweis
+„Erlaubt sind 11 bis 24 Stunden.“; eine ungültige Eingabe wird **nicht übernommen**, sondern am Feld erklärt
+(`Feldfehler`, `role="alert"`, `aria-invalid`) — dieselbe Regel wie der Server. Damit entsteht für Werte unter 11 kein
+„gelockert“-Hinweis mehr (der Vergleich nutzt für die Ruhezeit die wirksame Grenze). Die Betreiber-Anlage
+(`src/ansichten/mandantanlegen.jsx`) bleibt unverändert (V4-3b-Schnitt Betreiberkonsole eingefroren,
+`pruefungen/v4-3b-betreiber.test.js`): Ein dort eingetragener Wert unter 11 wird vom Server abgewiesen (Begründung in
+der Leiste); eine Feldprüfung in der Maske ist ein offener Punkt.
+**Rückmeldung bei Absage:** `src/speicher.js` erkennt die Absage nur am Code (Lage „ruhezeit“, Voll-PUT und Teilweg)
+und reicht den Text des Servers als „Begründung“ in die Leiste „Nicht gespeichert“ — nie den Code.
+*Grenze:* `src/ansichten/speicherlage.jsx` ist als V4-3b-Schnitt eingefroren (`pruefungen/v4-3b-speicherlage.test.js`,
+Rückrechnung byte-gleich); eine eigene Lage mit eigenem Titel und Verwerfen-Weg bräuchte einen Nachzug dieses Schnitts
+(offener Punkt). Bis dahin: allgemeiner Titel, darunter der verständliche Grund.
+
+**(3) Schwere/Sperrwirkung konsistent.** Regel: Der Planbefund `ruhezeit` (`server/lib/engine/befunde.mjs`) trägt
+dieselbe Stufe wie die Einsatzprüfung (`ruhezeitStufe`, `BEFUND_KATALOG`): Ruhe **unter 11 h** → `danger` =
+`ruhezeitGesetz` (Rechtsstufe „recht“, **sperrt**) = Planer/Verbessern „gesetz“ (`stufeVon` rechnet unverändert auf dem
+Stand mit 11 h); Ruhe **ab 11 h unter einer strengeren Betriebsgrenze** → `warn` = `ruhezeitBetrieb` („achtung“, sperrt
+nicht) = „muss“. Bis hier war erst unter 8 h `danger`; 8 bis unter 11 h erschienen als Warnung, obwohl sie sperrten.
+`stufeVon`, Katalog und Einsatzprüfung blieben unverändert.
+
+**(4) Rufbereitschaft — eine Funktion.** `ruhezeitAusgenommen` (`server/lib/regelwerk.mjs`); `rufbereitschaft`
+(`fachpruefung.mjs`) ist dieselbe Funktion, `befunde.mjs` und `modul-geteilterdienst.mjs` nutzen sie (keine eigene
+Fassung mehr). Ausgenommen sind Dienstarten mit `form: "ruf"`, `rufbereitschaft === true` oder `ruhezeitNeutral ===
+true` — der bisherige Maßstab der Einsatzprüfung (keine Abschwächung dort). Nicht ausgenommen: Bereitschaftsdienst und
+jede andere Form. Wirkung: Die Planprüfung nimmt jetzt auch Dienste mit nur `form: "ruf"` oder nur `rufbereitschaft`
+aus (vorher nur `ruhezeitNeutral`); Plan- und Einsatzprüfung entscheiden gleich. Nicht angefasst (strenger, eigener
+Weg): Selbstplanung (`src/lib/selbstplanung.js`), `ruhezeitVerletzt`, Ist-Zeiten (`zeitregeln.mjs`).
+**Hinweis für die fachliche Prüfung (nicht entschieden):** Rufbereitschaft gilt als Ruhezeit, solange kein Einsatz
+erfolgt; Einsätze aus der Rufbereitschaft unterbrechen die Ruhezeit und werden von der Planung nicht erfasst (Ausgleich
+in Krankenhäusern/Pflege § 5 Abs. 3 ArbZG). Ob ein reiner Merker `ruhezeitNeutral` ohne `form: "ruf"` genügen soll und
+wie Einsätze zu erfassen sind, ist eine offene Rechtsfrage.
+
+**(5) Folgen für bestehende Betriebe.** Betroffen sind Betriebe mit gespeicherter Einstellung unter 11, fehlend oder
+ungültig. Die Bestandseinstellung wird **nicht** automatisch geändert (keine Migration; M1–M3 im Ausnahmekonzept
+weiter FREIGABE OFFEN): Sie wirkt als 11 h (seit #631), die Regelwerk-Maske kennzeichnet sie, und das Speichern
+anderer Felder bleibt möglich. Erst wer den Wert ändert, muss 11 bis 24 h eintragen. Hinweise statt Umschreiben.
+Demo-, Leer-, Pilot- und Anlage-Vorlagen setzen 11 (`src/lib/fachlogik.js`, `server/lib/leerbetrieb.mjs`, `werkzeug/pilot-seeds.mjs`,
+`src/lib/mandant-anlage.js`, `src/tarifwerke.js`, Import-Grundwerte `schichtpruefung.mjs`). Planbefunde mit Ruhe 8 bis
+unter 11 h erscheinen jetzt als `danger` (Zählung „schwer“ in Kennzahlen, Sortierung, Raster-Zusammenfassung).
+
+**Prüfungen.** `pruefungen/ruhezeit-einstellung.test.js` R5–R8 (Validierung, Schwere = Sperre für jede Einstellung und
+jeden Ruhewert, Rufbereitschaft-Merker in Plan- und Einsatzprüfung, Oberfläche) und
+`pruefungen/ruhezeit-einstellung-schreibweg.test.js` (HTTP: unverändert 10 h + andere Änderung 200; geändert auf 10,5 /
+9 / 0 / −1 / 25 / 100 / „12“ / null / Text 422 und nichts gespeichert; 11 / 12,5 / 24 200; Feld entfernt 200), beide in
+`pruefung:fachpruefung`. Mutationen (je rot): Validierung im PUT entfernt (9 von 14 rot); Wertänderungs-Bedingung
+entfernt (3 rot); Schwere zurück auf „unter 8 h“ (11 rot); Planprüfung wieder nur `ruhezeitNeutral` (3 rot); Merker
+`form: "ruf"` aus der Funktion entfernt (2 rot). Angepasst (altes Verhalten festgeschrieben): `ki-schichtfolge-live`
+(8 h Ruhe → `danger`, zwei Stellen), `intelligence-altplan` (Konflikt Spät→Früh `danger`), `import-schichtmodelle-imp6`
+(Modellbefund 8 h → `danger`).
+
+## Nachtrag 2026-11-29: Anlage: Rückmeldung (Review zu #635)
+
+Die Betreiber-Anlage (`MandantAnlegen`) lässt die Ruhezeit frei eintippen. Ein Wert außerhalb 11 bis 24 h hätte den Betrieb
+zuerst im Browser angelegt und wäre dann am Server mit 422 gescheitert (Leiste „unbekannt“, nur „Noch einmal senden“).
+Jetzt prüft `akt.neuerMandant` (`src/app/aktionen/betreiber.js`) mit `anlageRuhezeitFehler` (`src/lib/mandant-anlage.js`,
+dieselbe Regel `ruhezeitEinstellungFehler`) VOR dem Anlegen: Bei einem ungültigen Wert (10, 25, Text, leer, NaN) entsteht
+kein Betrieb, die Meldung nennt den Grund („Betrieb nicht angelegt. Die Mindestruhezeit …“); es liegt nie ein abgewiesener
+Bestand in der Warteschlange. Die eingefrorenen Dateien (`speicherlage.jsx`, `mandantanlegen.jsx`) blieben unberührt.
+Restpunkte: (a) Maske schließt bei Ablehnung: optional, vor Betreiber-Aktivierung nachziehen. (b) aria-Feldfehler am
+Eingabefeld: optional (beides bräuchte eine Änderung der eingefrorenen `mandantanlegen.jsx`). (c) Abgelehnter Bestand ohne
+Verwerfen-Weg in `speicherlage.jsx` (eingefroren): für die Betreiber-Anlage nicht mehr erreichbar; generell
+releaseblockierend, falls ein anderer Weg zu einem abgelehnten Bestand besteht.
+Prüfung: `pruefungen/ruhezeit-anlage-rueckmeldung.test.js` (14 Fälle; Mutation Prüfung entfernt: 9 rot).

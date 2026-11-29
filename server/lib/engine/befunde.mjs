@@ -5,7 +5,7 @@
    unverändert herausgelöst. Die Frage „ist dieses Merkmal gebucht und nutzbar?“ (Pakete) steht in server/lib/paketliste.mjs; der
    Rechenkern nutzt sie als Vorgabe und lässt sie über einen Haken ersetzen (merkmalPruefungSetzen / mitMerkmalen).
    ========================================================================== */
-import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, fenster, uhrversatz, alterAm, pauseGenuegt, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel, ruhezeitLage } from "../regelwerk.mjs";
+import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, fenster, uhrversatz, alterAm, pauseGenuegt, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ } from "../regelwerk.mjs";
 import { kannMerkmal } from "../paketliste.mjs";
 import { addMonate } from "../regelbaukasten.mjs";
 import { n1 } from "./textformat.mjs";
@@ -94,7 +94,9 @@ export function pruefen(m, von, bis) {
       for (let d = vor; d <= addDays(bis, 2); d = addDays(d, 1)) {
         const t = personTag(m, p, d);
         if (t.dienstId) { const da = m.dienstarten.find((x) => x.id === t.dienstId);
-          if (da && !da.ruhezeitNeutral) reihe.push({ d, da }); }
+          /* Rufbereitschaft (form „ruf", rufbereitschaft, ruhezeitNeutral) ist ausgenommen — dieselbe Funktion wie die
+             Einsatzprüfung (ruhezeitAusgenommen, regelwerk.mjs); bis 2026-11-29 hier nur ruhezeitNeutral. */
+          if (da && !ruhezeitAusgenommen(da)) reihe.push({ d, da }); }
       }
       for (let i = 1; i < reihe.length; i++) {
         const [, e1] = fenster(reihe[i - 1].d, reihe[i - 1].da); const [s2] = fenster(reihe[i].d, reihe[i].da);
@@ -104,7 +106,10 @@ export function pruefen(m, von, bis) {
            den die Prüfung nicht sah. */
         const ruhe = (s2 - e1 + uhrversatz(e1, s2)) / 60;
         if (ruhe < ruheLage.stunden && reihe[i].d >= von && reihe[i].d <= bis)
-          push({ art: "ruhezeit", schwere: ruhe < 8 ? "danger" : "warn", datum: reihe[i].d, ref: p.id, personId: p.id,
+          /* Schwere = Rechtsstufe der Einsatzprüfung (ruhezeitStufe): unter 11 h gesetzlich → „danger" (die Einteilung sperrt,
+             ruhezeitGesetz); ab 11 h unter einer strengeren Betriebsgrenze → „warn" (ruhezeitBetrieb, sperrt nicht). Bis
+             2026-11-29 war erst unter 8 h „danger" — 8 bis unter 11 h erschienen als Warnung, obwohl sie sperrten. */
+          push({ art: "ruhezeit", schwere: ruhe < RUHEZEIT_GESETZ ? "danger" : "warn", datum: reihe[i].d, ref: p.id, personId: p.id,
             titel: `Ruhezeit unterschritten — ${p.nachname}`,
             text: `${n1(ruhe)} h zwischen ${reihe[i - 1].da.kurz} am ${fKurz(reihe[i - 1].d)} und ${reihe[i].da.kurz}${ruheHinweis}` });
       }

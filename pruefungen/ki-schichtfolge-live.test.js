@@ -37,11 +37,12 @@ const ruhe8 = () => betrieb(["S", "F"]);          // Spät 22:00 → Früh 06:00
 const ruhe16 = () => betrieb(["F", "F"]);          // 16 h Ruhe
 
 describe("rasterBefunde — dieselben Befunde wie pruefen", () => {
-  it("Raster mit 8 h Ruhe: Ruhezeit-Befund, Stufe warn (danger erst unter 8 h, wie pruefen), mit der Dienstfolge im Text", () => {
+  /* WP-22 (Review B zu #631): Schwere wie die Rechtsstufe der Einsatzprüfung — unter 11 h „danger“ (vorher erst unter 8 h). */
+  it("Raster mit 8 h Ruhe: Ruhezeit-Befund, Stufe danger (unter 11 h, wie pruefen), mit der Dienstfolge im Text", () => {
     const r = R.rasterBefunde(ruhe8());
     const ruhe = r.befunde.filter((b) => b.art === "ruhezeit");
     expect(ruhe.length).toBeGreaterThan(0);
-    expect(ruhe[0].schwere).toBe("warn");
+    expect(ruhe[0].schwere).toBe("danger");
     expect(ruhe[0].text).toMatch(/8,0 h zwischen S/);
   });
 
@@ -81,7 +82,8 @@ describe("rasterBefunde — dieselben Befunde wie pruefen", () => {
   it("Zusammenfassung: Zählung je Art, höchste Stufe zuerst", () => {
     const g = R.rasterBefunde(ruhe8()).gruppen;
     expect(g.length).toBeGreaterThan(0);
-    expect(g[0]).toMatchObject({ art: "ruhezeit", schwere: "warn" });
+    /* 8 h Ruhe liegt unter den gesetzlichen 11 h: Schwere „danger“ wie die Sperre der Einsatzprüfung (WP-22, Review B zu #631). */
+    expect(g[0]).toMatchObject({ art: "ruhezeit", schwere: "danger" });
     expect(g[0].anzahl).toBeGreaterThan(0);
   });
 
