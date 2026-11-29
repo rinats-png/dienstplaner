@@ -8,6 +8,7 @@
    Der Konfliktdialog „Gleichzeitig bearbeitet“ lässt den Test mit genau dieser Meldung scheitern. */
 import { test as basis, expect } from "@playwright/test";
 import { herkunftFuerTest, codeSchluessel } from "./herkunft.mjs";
+import { zugangEintragen } from "./echtserver.mjs";
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -126,7 +127,7 @@ export async function anmelden(page, rolle) {
 /** Dieselbe Anmeldung mit einem gegebenen synthetischen Code (Testumgebung des Planers, e2e/planer-testumgebung.mjs). */
 export async function anmeldenMitCode(page, zugang) {
   await page.goto("/", { waitUntil: "load" });
-  await page.locator("input").first().fill(zugang, { timeout: 30000 });
+  await zugangEintragen(page.locator("input").first(), zugang, { timeout: 30000 });  // ohne Wert in Fehlertexten (echtserver.mjs)
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
   await ruhe(page);

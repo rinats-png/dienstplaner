@@ -12,9 +12,9 @@
      - Ohne E2E_ECHTSERVER_BESTAETIGT (genau der Hostname) startet nichts; ohne https oder mit IP/localhost ebenso nicht.
      - Der Standard `npm run e2e` bleibt lokal (127.0.0.1, Wegwerfserver) und verweigert diese Variablen.
      - Geprüft wird ein als synthetisch gekennzeichneter Testbetrieb (Name ZZ-E2E-…); die Vorabprüfung bricht ab, wenn ein Zugang
-       zu einem anderen Betrieb gehört. Geschrieben wird nur dort (eine Dienstart hin und zurück), nie in Bestandsdaten.
+       (auch rolle~2 bis rolle~4) zu einem anderen Betrieb gehört. Geschrieben wird nur dort (eine Dienstart hin und zurück), nie in Bestandsdaten.
      - Kein Betreibercode, keine Anlage und keine Löschung über die Ablage; der Betreiber legt den Testbetrieb in der
-       Betreiberkonsole an und räumt ihn dort wieder ab (docs/acc45/BETREIBERAUFGABEN.md „Vollauslieferung“).
+       Betreiberkonsole an und räumt ihn dort wieder ab (Betreiber-Checkliste im Abschnitt „Vollauslieferung“ von BETREIBERAUFGABEN.md, sobald gemergt).
      - Ausgaben nennen nie Zugangswerte. Rückgabe: 0 alles grün (oder --trocken in Ordnung) · 1 Prüfung rot · 2 Aufruf/Umgebung.
    ========================================================================== */
 import { spawn } from "node:child_process";

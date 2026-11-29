@@ -5,7 +5,9 @@
    - Standard bleibt lokal (127.0.0.1); ohne Bestätigungsvariable oder mit anderem Hostnamen ist der Echtserver-Modus ein Fehler,
    - nur https, nur ein Hostname (keine IP, kein localhost, kein Pfad, keine Zugangsdaten), keine Mischung mit E2E_EXTERN_ADMIN,
    - Zugänge nur aus der Umgebung; kein Zugangswert in einer Fehlermeldung, einem Befund oder einer Ausgabe des Werkzeugs,
-   - ein Zugang zu einem nicht als synthetisch gekennzeichneten Betrieb (Präfix ZZ-E2E-) bricht die Vorabprüfung ab,
+   - ein Zugang zu einem nicht als synthetisch gekennzeichneten Betrieb (Präfix ZZ-E2E-) bricht die Vorabprüfung ab, auch einer der
+     Pool-Schlüssel (rolle~2 bis rolle~4); unbekannte Schlüssel und Weiterleitungen sind Fehler (fail-closed),
+   - ein Fehler beim Eintragen des Codes in das Anmeldefeld nennt den Code nicht,
    - der Standard `npm run e2e` verweigert den Echtserver-Modus; die Specs des Teilsatzes gibt es,
    - das Produktionsimage enthält weder e2e noch das Werkzeug (Dockerfile, .dockerignore).
    Aufruf: npx vitest run pruefungen/e2e-echtserver-modus.test.js
@@ -14,7 +16,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { basisBestimmen, zugaengeLesen, betriebGekennzeichnet, vorabpruefung, ECHT_SPECS, ECHT_VIEWPORTS, BETRIEB_PRAEFIX } from "../e2e/echtserver.mjs";
+import { basisBestimmen, zugaengeLesen, betriebGekennzeichnet, vorabpruefung, zugangMaskieren, zugangEintragen, ECHT_SPECS, ECHT_VIEWPORTS, BETRIEB_PRAEFIX } from "../e2e/echtserver.mjs";
 
 const WURZEL = fileURLToPath(new URL("..", import.meta.url));
 const lies = (p) => readFileSync(WURZEL + p, "utf8");
@@ -52,6 +54,8 @@ describe("Basis und Bestätigung", () => {
     expect(f("https://localhost")).toThrow(/Hostname/);
     expect(f("https://[::1]")).toThrow(/Hostname/);
     expect(f("https://intern")).toThrow(/Hostname/);
+    expect(f("https://localhost.")).toThrow(/Hostname|Punkt/);
+    expect(f(`https://${HOST}.`)).toThrow(/Punkt/);
     expect(f(`https://${HOST}/api`)).toThrow(/Pfad/);
     expect(f(`https://${HOST}/?x=1`)).toThrow(/Pfad|Abfrage/);
     expect(f(`https://nutzer:${GEHEIM}@${HOST}`)).toThrow(/Zugangsdaten/);
@@ -70,6 +74,15 @@ describe("Zugänge nur aus der Umgebung, nie in Meldungen", () => {
   it("liest ein JSON mit allen Rollen", () => {
     expect(Object.keys(zugaengeLesen({ CENTRIC_E2E_ZUGAENGE: zugaengeEnv() }, ROLLEN))).toEqual(ROLLEN);
     expect(zugaengeLesen({ CENTRIC_E2E_ZUGAENGE: JSON.stringify({ ...zugaenge(), "leitung~2": "x-2" }) }, ROLLEN)["leitung~2"]).toBe("x-2");
+  });
+  it("nur Rolle und rolle~2 bis rolle~4: jeder andere Schlüssel ist ein Fehler ohne Wert", () => {
+    const f = (extra) => () => zugaengeLesen({ CENTRIC_E2E_ZUGAENGE: JSON.stringify({ ...zugaenge(), ...extra }) }, ROLLEN);
+    for (const k of ["leitung~4", "planer~2", "betriebsrat~3"]) expect(f({ [k]: GEHEIM })).not.toThrow();
+    for (const k of ["leitung~1", "leitung~5", "leitung~", "leitung~02", "~2", "admin", "leitung ", "Leitung~2", "leitung~2~2"])
+      expect(f({ [k]: GEHEIM }), k).toThrow(/unbekannte Schlüssel/);
+    let m = "";
+    try { f({ fremd: GEHEIM })(); } catch (x) { m = x.message; }
+    expect(m).not.toContain(GEHEIM);
   });
   it("fehlend, kein JSON, falsche Form, fehlende Rolle: Fehler ohne einen Wert", () => {
     const f = (v) => { try { zugaengeLesen({ CENTRIC_E2E_ZUGAENGE: v }, ROLLEN); return ""; } catch (x) { return x.message; } };
@@ -124,6 +137,93 @@ describe("Vorabprüfung: nur synthetisch gekennzeichnete Testbetriebe", () => {
     const c = await lauf(server("ZZ-E2E-Probe", { anmeldenOk: false }));
     expect(c.length).toBe(ROLLEN.length);
     expect(c.join("\n") + a.join("\n")).not.toContain(GEHEIM);
+  });
+});
+
+describe("Vorabprüfung deckt alle Zugangsschlüssel ab und folgt keiner Weiterleitung", () => {
+  const antwort = (status, daten) => ({ ok: status < 400, status, json: async () => daten });
+  /* Betrieb je Code: nur der Code von „leitung~2“ gehört zu einem echten Betrieb. */
+  const serverMitFremdem = (fremdCode) => {
+    const aufrufe = [];
+    const holen = async (url, opt = {}) => {
+      aufrufe.push({ url, opt });
+      if (url.endsWith("/gesund")) return antwort(200, {});
+      if (url.endsWith("/api/anmelden")) return antwort(200, { token: "T-" + JSON.parse(opt.body).zugangscode });
+      if (url.endsWith("/api/bestand")) {
+        const echt = opt.headers.authorization === "Bearer T-" + fremdCode;
+        return antwort(200, { bestand: { mandanten: [{ name: echt ? "Pflegeheim Sonnenhof" : "ZZ-E2E-Probe" }] } });
+      }
+      return antwort(200, {});
+    };
+    return { holen, aufrufe };
+  };
+  it("Fremd-Betrieb auf einem Pool-Schlüssel (leitung~2): Abbruch mit Befund für genau diesen Schlüssel", async () => {
+    const z = { ...zugaenge(), "leitung~2": "FREMD-" + GEHEIM, "planer~4": "OK-" + GEHEIM };
+    const s = serverMitFremdem("FREMD-" + GEHEIM);
+    const b = await vorabpruefung({ basis: `https://${HOST}`, zugaenge: z, rollen: ROLLEN, holen: s.holen });
+    expect(b).toHaveLength(1);
+    expect(b[0]).toMatch(/^leitung~2: .*nicht als synthetisch gekennzeichnet/);
+    expect(b.join("\n")).not.toContain(GEHEIM);
+    /* Auch der Pool-Zugang wurde angemeldet und geprüft (nicht nur die fünf Basisschlüssel). */
+    expect(s.aufrufe.filter((a) => a.url.endsWith("/api/anmelden"))).toHaveLength(ROLLEN.length + 2);
+  });
+  it("jede Anfrage nutzt redirect: \"error\" (kein Anmeldecode an einen anderen Host); eine Weiterleitung ist ein Befund", async () => {
+    const s = serverMitFremdem("nichts");
+    expect(await vorabpruefung({ basis: `https://${HOST}`, zugaenge: zugaenge(), rollen: ROLLEN, holen: s.holen })).toEqual([]);
+    expect(s.aufrufe.length).toBeGreaterThan(ROLLEN.length * 2);
+    expect(s.aufrufe.every((a) => a.opt.redirect === "error")).toBe(true);
+    const umleitend = async (url, opt = {}) => {
+      if (url.endsWith("/gesund")) return antwort(200, {});
+      if (opt.redirect === "error") throw new TypeError("redirect mode is set to error");
+      return antwort(307, {});
+    };
+    const b = await vorabpruefung({ basis: `https://${HOST}`, zugaenge: zugaenge(), rollen: ROLLEN, holen: umleitend });
+    expect(b).toHaveLength(ROLLEN.length);
+    expect(b.join("\n")).not.toContain(GEHEIM);
+  });
+});
+
+describe("Zugangscode erscheint nie in Fehlertexten des Anmeldefelds", () => {
+  it("zugangMaskieren ersetzt jedes Vorkommen, auch Teilwerte zuerst die längsten", () => {
+    expect(zugangMaskieren(`a ${GEHEIM} b ${GEHEIM}`, [GEHEIM])).toBe("a «Zugangscode» b «Zugangscode»");
+    expect(zugangMaskieren("x", [""])).toBe("x");
+    expect(zugangMaskieren(undefined, [GEHEIM])).toBe("");
+  });
+  it("ein erzwungener fill-Timeout mit Wert im Aufrufprotokoll: Meldung und Stack ohne Code, Fehlerart bleibt", async () => {
+    const feld = { fill: async (wert) => {
+      const e = new Error(`locator.fill: Timeout 30000ms exceeded.
+Call log:
+  - fill("${wert}")
+  - waiting for locator('input')`);
+      e.name = "TimeoutError";
+      e.stack = `TimeoutError: ${e.message}
+    at hilfen (${wert})`;
+      throw e;
+    } };
+    let f;
+    try { await zugangEintragen(feld, GEHEIM, { timeout: 5 }); } catch (x) { f = x; }
+    expect(f).toBeInstanceOf(Error);
+    expect(f.name).toBe("TimeoutError");
+    expect(f.message).toContain("Timeout 30000ms");
+    expect(f.message + f.stack).not.toContain(GEHEIM);
+    expect(f.message).toContain("«Zugangscode»");
+  });
+  it("Erfolg: der Wert geht unverändert an das Feld; die Hilfen benutzen zugangEintragen statt fill(zugang)", async () => {
+    const gesehen = [];
+    await zugangEintragen({ fill: async (w, o) => { gesehen.push([w, o]); } }, GEHEIM, { timeout: 7 });
+    expect(gesehen).toEqual([[GEHEIM, { timeout: 7 }]]);
+    const h = lies("e2e/hilfen.mjs");
+    expect(h).toMatch(/zugangEintragen\(page\.locator\("input"\)\.first\(\), zugang/);
+    expect(h).not.toMatch(/\.fill\(zugang/);
+  });
+  it("die Echtserver-Specs und Hilfen schreiben keinen Zugangswert in Fehlertexte oder Annotationen", () => {
+    for (const f of ["e2e/hilfen.mjs", "e2e/herkunft.mjs", "e2e/echtserver-grundprobe.spec.mjs", ...ECHT_SPECS.map((s) => "e2e/" + s)]) {
+      const q = lies(f);
+      expect(q, f).not.toMatch(/(?:throw new Error|message:|description:|console\.\w+)\([^\n]*\b(?:zugang|zugangscode|codes\(\)|code\(rolle\))\b(?!\s*:)/i);
+    }
+  });
+  it("Im Echtserver-Modus sendet der Dienstarbeiter-Spec keinen erfundenen X-Forwarded-For", () => {
+    expect(lies("e2e/pwa-dienstarbeiter.spec.mjs")).toMatch(/E2E_MODUS === "lokal" \? \{ "x-forwarded-for"/);
   });
 });
 
