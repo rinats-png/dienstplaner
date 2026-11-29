@@ -3,7 +3,9 @@
 
    Drei Wege (POST, server/funktionen/daten.mjs, Sitzung wie jeder Weg dort):
      /api/planer-vorschlag    { ym }                                → Vorschlag des eigenen Planers (planerEinstieg, Knopfdruck),
-                                                                       serverseitig gehalten samt `basis` (vorschlagBasis)
+                                                                       serverseitig gehalten samt `basis` (vorschlagBasis). B-4 Schritt 2:
+                                                                       Antwort 202 { auftragId }; gerechnet im Faden (planer-auftrag.mjs),
+                                                                       der Datensatz unten steht im Auftrag (GET /api/planer-auftrag/<id>)
      /api/planer-uebernahme   { vorschlag, auswahl: [Index], bestaetigt } → ohne `bestaetigt: true` nur Prüfung (nichts geschrieben);
                                                                        mit: Patch nur auf `abweichungen`, ein Schreibvorgang
      /api/planer-rueckgaengig { uebernahme, bestaetigt }            → ohne `bestaetigt: true` nur Prüfung; mit: Vorwerte zurück,
@@ -37,7 +39,8 @@
    übernommen wurde dann nichts. Die Rückgängig-Daten liegen am Betrieb (planer-rueckgaengig.mjs).
    ========================================================================== */
 import { randomBytes } from "node:crypto";
-import { PLANER_AN, planerEinstieg } from "./engine/planer.mjs";
+import { PLANER_AN } from "./engine/planer.mjs";
+import { auftragStarten } from "./planer-auftrag.mjs";
 import { erfuellungsbericht, BERICHT_RANGFOLGE, BERICHT_GRENZE } from "./engine/erfuellungsbericht.mjs";
 import { WEGE_MAX } from "./engine/luckenursache.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "./vorgaben.mjs";
@@ -91,9 +94,9 @@ const STATUS = Object.freeze({
   "vorschlag-abgelaufen": 410, "rueckgaengig-abgelaufen": 410,
   "eintrag-abgelehnt": 422, "nachpruefung-nicht-bestanden": 422, "nicht-planungsreif": 422, "vorschlag-ungueltig": 422,
   "rueckgaengig-ungueltig": 422, "betrieb-ungueltig": 422, "bestand-grenze": 422,
-  "zu-viele-vorschlaege": 429,
+  "zu-viele-vorschlaege": 429, "planer-ausgelastet": 429,
   "pruefung-fehlgeschlagen": 500, "anwendung-fehlgeschlagen": 500, "schreiben-unklar": 500,
-  "schreiben-fehlgeschlagen": 503,
+  "schreiben-fehlgeschlagen": 503, "planer-geschlossen": 503,
   /* Zustand (409): Planer-Freigabe und -Schalter, Zeit/Abschluss, Mehrfachklick, Konflikt, Grenze des Protokolls. */
   "planer-nicht-freigegeben": 409, "planer-pausiert": 409, "planer-im-betrieb-aus": 409, "vergangen": 409, "monat-abgeschlossen": 409,
   "monat-veroeffentlicht": 409, "plan-sichtbar": 409,
@@ -380,13 +383,32 @@ export async function vorschlagErzeugen({ store, sitzung, rumpf, jetzt }) {
   const ym = rumpf.ym;
   const heute = betriebstag(jetzt);
   if (ym < heute.slice(0, 7)) return nein("vergangen");
+  const v = await vorschlagVorpruefen(store, sitzung, ym, heute, jetzt);
+  if (v.absage) return v.absage;
+  /* B-4 Schritt 2: gerechnet wird im Faden (planer-auftrag.mjs), nie hier. Antwort 202 mit der Auftragskennung; den Vorschlag baut der
+     Abschluss unten auf frisch gelesenem Stand (bisheriger Datensatz, gehalten wie bisher). */
+  const s = sitzungKopie(sitzung);
+  const st = auftragStarten({ art: "vorschlag", besitz: v.besitz, m: v.m, ym, heute, basis: v.basis, optionen: { freigabe: kontext.freigabe },
+    abschluss: (erg) => vorschlagAbschliessen({ store, sitzung: s, ym, heute, jetzt, basis: v.basis, ergebnis: erg }) });
+  if (!st.ok) return nein(st.code, st.grund ? { grund: st.grund } : {});
+  return { status: 202, ausgang: "erfolg", spur: "Planvorschlag: Auftrag angenommen", daten: { ok: true, auftragId: st.auftragId, zustand: st.zustand, ym } };
+}
+
+/** Nur die Felder der Sitzung, die der Abschluss braucht (Lesen des eigenen Betriebs, Besitz) — die Sitzung selbst wird nicht gehalten. */
+export const sitzungKopie = (s) => Object.freeze({ bestand: s.bestand, betrieb: s.betrieb, mandantId: s.mandantId, person: s.person, rolle: s.rolle, demo: s.demo === true });
+
+/**
+ * Prüfungen vor dem Rechnen (Betrieb, Abschluss, Sichtbarkeit, Grenzen nach Zahl, Basis) — beim Einreihen und im Abschluss auf frisch
+ * gelesenem Stand dieselben. { m, besitz, basis, ... } oder { absage }.
+ */
+async function vorschlagVorpruefen(store, sitzung, ym, heute, jetzt) {
   const mit = await bestandLesenStreng(store, sitzung.bestand);
   const m = eigener(mit, sitzung);
-  if (!m) return nein("betrieb-unbekannt");
-  if (monatAbgeschlossen(m, ym)) return nein("monat-abgeschlossen");
+  if (!m) return { absage: nein("betrieb-unbekannt") };
+  if (monatAbgeschlossen(m, ym)) return { absage: nein("monat-abgeschlossen") };
   /* Sichtbarkeitssperre (T0): kein Vorschlag für einen Monat, dessen künftige Tage Beschäftigte schon sehen — nichts gerechnet. */
   const sichtbar = sichtbarAbsage(m, tageDes(ym), heute);
-  if (sichtbar) return sichtbar;
+  if (sichtbar) return { absage: sichtbar };
   const besitz = besitzAus(sitzung, m.id);
   const jetztMs = jetzt.getTime();
   vorschlaegeAufraeumen(jetztMs);
@@ -398,20 +420,36 @@ export async function vorschlagErzeugen({ store, sitzung, rumpf, jetzt }) {
   const eigene = offen.filter((v) => gleicherBesitz(v.besitz, besitz));
   const verdraengbar = eigene.filter((v) => !v.laeuft).sort((a, b) => a.angelegt - b.angelegt);   // sort ist stabil: bei gleicher Zeit zählt die Reihenfolge des Anlegens
   const zuViele = Math.max(0, eigene.length + 1 - G.jeBesitzer);
-  if (zuViele > verdraengbar.length) return nein("zu-viele-vorschlaege");   // nur laufende übrig: nie einen laufenden verdrängen
+  if (zuViele > verdraengbar.length) return { absage: nein("zu-viele-vorschlaege") };   // nur laufende übrig: nie einen laufenden verdrängen
   const weg = verdraengbar.slice(0, zuViele);
   const bleibt = offen.filter((v) => !weg.includes(v));
   const imRaum = bleibt.filter((v) => v.besitz.raum === besitz.raum && v.besitz.mandantId === besitz.mandantId);   // der eigene Raum samt Betrieb, nie ein fremder
-  if (bleibt.length >= G.gesamt || imRaum.length >= G.jeRaum) return nein("zu-viele-vorschlaege");
+  if (bleibt.length >= G.gesamt || imRaum.length >= G.jeRaum) return { absage: nein("zu-viele-vorschlaege") };
   const basis = vorschlagBasis(m, ym);
-  if (!basis) return nein("betrieb-ungueltig");
-  /** @type {any} */
-  let r;
-  try {
-    r = mitTagesdatum(heute, () => planerEinstieg(m, ym, { freigabe: kontext.freigabe, knopf: true, heute }));
-  } catch {
-    return nein("pruefung-fehlgeschlagen");
-  }
+  if (!basis) return { absage: nein("betrieb-ungueltig") };
+  return { m, besitz, basis, ersetzt, weg, bleibt, imRaum, G, jetztMs };
+}
+
+/**
+ * Abschluss eines Vorschlag-Auftrags im Hauptfaden (B-4 Schritt 2): frisch lesen, dieselben Prüfungen wie vor dem Einreihen, Planungsgrundlage
+ * vergleichen (abweichend ⇒ `veraltet`, nichts gehalten), dann der bisherige Datensatz. Die Planer-Freigabe gilt weiter (PLANER_AN AUS ⇒ abgelehnt).
+ * @param {{ store: any, sitzung: any, ym: string, heute: string, jetzt: Date, basis: string, ergebnis: any }} e
+ * @returns {Promise<{ zustand: string, code?: string | null, status: number, daten: any }>}
+ */
+async function vorschlagAbschliessen({ store, sitzung, ym, heute, jetzt, basis, ergebnis }) {
+  const fertig = (x) => ({ zustand: x.daten.ok === true ? "fertig" : "fehlgeschlagen", code: x.daten.ok === true ? null : x.daten.code, status: x.status, daten: x.daten });
+  if (!planerFrei()) return fertig(nein("planer-nicht-freigegeben"));
+  const v = await vorschlagVorpruefen(store, sitzung, ym, heute, jetzt);
+  if (v.absage) return fertig(v.absage);
+  if (v.basis !== basis) return { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
+  const { m, besitz, ersetzt, weg, bleibt, imRaum, G, jetztMs } = v;
+  const r = istObjekt(ergebnis) ? ergebnis.planer : null;
+  return fertig(vorschlagEintragen({ m, ym, heute, jetztMs, besitz, basis, ersetzt, weg, bleibt, imRaum, G, r,
+    bericht: () => { if (ergebnis.berichtFehler === true) throw new Error("bericht"); return ergebnis.bericht; } }));
+}
+
+/** Der bisherige Datensatz zu einem gerechneten Vorschlag (synchron, ohne await: kein Wettlauf zwischen Prüfung der Grenzen und Eintragen). */
+function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, ersetzt, weg, bleibt, imRaum, G, r, bericht: berichtAusFaden }) {
   if (!r || r.status !== "ok") {
     const st = r && r.status;
     if (st === "pausiert") return nein("planer-pausiert");
@@ -425,9 +463,9 @@ export async function vorschlagErzeugen({ store, sitzung, rumpf, jetzt }) {
   if (imRaum.reduce((s, v) => s + groesse(v), 0) + gesetzt.length > G.jeRaumEintraege) return nein("zu-viele-vorschlaege");   // Größe je Raum
   if (bleibt.reduce((s, v) => s + groesse(v), 0) + gesetzt.length > G.gesamtEintraege) return nein("zu-viele-vorschlaege");
   const offenAnzahl = Array.isArray(r.offen) ? r.offen.length : 0;
-  /* Erfüllungsbericht (WP-I8) zum selben Ergebnis, kein zweiter Planlauf; unter derselben Tagesuhr wie der Planer. Er steht nur in der Antwort (am Server wird
-     er nicht gehalten) und kommt nie vom Client. Kein Bericht verwirft den Vorschlag nicht. */
-  const { bericht, berichtGrund } = mitTagesdatum(heute, () => berichtFuerAntwort(m, r, haken().bericht || undefined));
+  /* Erfüllungsbericht (WP-I8) zum selben Ergebnis, kein zweiter Planlauf: gerechnet im Faden (B-4), hier nur gegen das Schema geprüft und kopiert.
+     Er steht nur in der Antwort (am Server wird er nicht gehalten) und kommt nie vom Client. Kein Bericht verwirft den Vorschlag nicht. */
+  const { bericht, berichtGrund } = mitTagesdatum(heute, () => berichtFuerAntwort(m, r, haken().bericht || berichtAusFaden));
   if (ersetzt) VORSCHLAEGE.delete(ersetzt.id);
   if (gesetzt.length) for (const v of weg) VORSCHLAEGE.delete(v.id);   // nur wenn wirklich ein neuer Vorschlag eingetragen wird
   if (!gesetzt.length) return { status: 200, ausgang: "erfolg", spur: "Planvorschlag erzeugt: 0 Einteilungen",

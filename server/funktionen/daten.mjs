@@ -68,6 +68,7 @@ import { modulProtokollZeilen, bestandOhneModuleinstellungen } from "../lib/bran
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
+import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand } from "../lib/schichtzuordnung.mjs";
 import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv } from "../lib/ki-steuerung.mjs";
 import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode }
@@ -3236,6 +3237,31 @@ async function behandeln(req, context, ctx) {
       const eV = await verbessernAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kV, eV.ausgang, eV.spur, wer);
       return antwort(eV.daten, eV.status);
+    }
+
+    /* ------ Planer-Aufträge (B-4 Schritt 2): Stand und Abbruch einer laufenden Berechnung ------
+       GET /api/planer-auftrag/<id> (Stand, Ergebnis), POST /api/planer-auftrag/<id>/abbrechen. Gleiche Reihenfolge wie die Wege oben: erst die
+       Rolle (Leitung/Planung, nie Demo, nie Sicherungsschlüssel), dann die Bremse (Abruf „lesen“, Abbruch „schreiben“), dann die Spur ohne
+       Kennung, Person oder Tag. Nur der eigene Auftrag (Raum, Betrieb, Person); fremd oder unbekannt 404 `auftrag-unbekannt`. Der Zustand des
+       Rechenpools (alle Betriebe) geht hier nie hinaus. Unabhängig von der Planer-Freigabe: ein Auftrag entsteht nur, wenn sie galt. */
+    if (pfad.startsWith("planer-auftrag/")) {
+      const teile = pfad.slice("planer-auftrag/".length).split("/");
+      const abbrechen = teile.length === 2 && teile[1] === "abbrechen";
+      if (!((teile.length === 1 && req.method === "GET") || (abbrechen && req.method === "POST")))
+        return antwort({ ok: false, code: "anfrage-ungueltig", fehler: "anfrage-ungueltig" }, teile.length <= 2 ? 405 : 404);
+      const kA = kennung(req, s);
+      const art = abbrechen ? "schreiben" : "lesen";
+      if (!planerAktionErlaubt(s)) {
+        await protokoll(art, kA, "abgewiesen", `Planer-Auftrag · Rolle ${s.rolle}`, wer);
+        return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
+      }
+      const bA = await bremse(art, kA);
+      if (!bA.frei) return zuVielAntwort(bA.wartet);
+      if (abbrechen && Object.keys(rumpf || {}).length) return antwort({ ok: false, code: "anfrage-ungueltig", fehler: "anfrage-ungueltig" }, 400);
+      const eA = abbrechen ? auftragAbbrechen(teile[0], s) : auftragAbrufen(teile[0], s);
+      /* Abrufe nur bei einer Absage ins Protokoll (sonst flutet das Abfragen alle 1–2 s das Protokoll); der Abbruch immer. */
+      if (abbrechen || eA.status !== 200) await protokoll(art, kA, eA.status < 400 ? "erfolg" : "abgewiesen", `Planer-Auftrag ${abbrechen ? "abbrechen" : "abrufen"}: ${eA.daten.code || eA.daten.zustand}`, wer);
+      return antwort(eA.daten, eA.status);
     }
 
     /* ------ Rückgängig-Liste der Planvorschlag-Übernahme (WP-I7 Stufe 3, nur lesen) ------
