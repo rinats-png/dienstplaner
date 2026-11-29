@@ -174,6 +174,8 @@ Freigabedatei leer).
 dazu offene Pakete mit gesenkter Priorität, entfernter PR-Zuordnung oder entferntem Eintrag, reviewt auf true ohne Beleg oder ohne PR, neuer oder geänderter Stufenbeleg ohne PR. Eine Betreiberentscheidung hebt die Kennzeichnung nicht auf.
 
 **Reine Anzeige:** keine persönliche Freigabepflicht, kein Blocker für gewöhnliche SSOT-Pflege, kein Einfluss auf `status` oder G8/G9; sie ersetzt nicht
-die sachliche Prüfung. Ist Basis- oder Kandidaten-SSOT unlesbar, lautet die Ausgabe „nicht bewertbar“ (nie Erfolg). Die Datei liegt unter den
-CODEOWNERS-Release-Pfaden (`/werkzeug/release-*.mjs`, PR #637): Änderungen daran brauchen die Inhaber-Freigabe, das ist gewollt.
+die sachliche Prüfung. Ist Basis- oder Kandidaten-SSOT unlesbar, lautet die Ausgabe „nicht bewertbar“ (nie Erfolg). `release-kandidat.mjs` fällt nur unter die allgemeine
+CODEOWNERS-Regel; geschützt ist nach PR #637 nur `werkzeug/release-pruefung.mjs`. Restrisiko: Ein ausgefülltes Beleg-Feld lässt eine Zeile „ok“
+erscheinen, ohne dass der Beleg sachlich geprüft ist (reine Anzeige). Die Kurzfassung zeigt höchstens 20 Zeilen (PRÜFEN zuerst), das JSON-Feld
+`statuswechsel` alle; `notiz` ist dort auf 200 Zeichen gekürzt.
 Tests: `pruefungen/release-kandidat.test.js`, Block „Statuswechsel seit der Basis“.

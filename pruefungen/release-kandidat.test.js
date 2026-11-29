@@ -743,6 +743,35 @@ describe("Statuswechsel seit der Basis (reine Anzeige)", () => {
     expect(x.zeilen[0].arten).toEqual(["Priorität", "PR-Zuordnung"]);
     expect(statuswechselZeilen(x).join(" ")).toContain("[Priorität+PR-Zuordnung]");
   });
+  it("mehrstellige PR-Nummern (#123, #1234) werden erkannt: entfernt, ersetzt, DONE, Stufenbeleg", () => {
+    // entfernt/ersetzt bei offenem Paket
+    let x = aus([p("A", "P0", "READY", { pr: ["#123"] })], [p("A", "P0", "READY", { pr: [] })]).zeilen[0];
+    expect(x.arten).toEqual(["PR-Zuordnung"]); expect(x.pruefen).toBe(true); expect(x.gruende.join()).toContain("#123");
+    x = aus([p("A", "P0", "READY", { pr: ["#123"] })], [p("A", "P0", "READY", { pr: ["#1234"] })]).zeilen[0];
+    expect(x.arten).toEqual(["PR-Zuordnung"]); expect(x.pruefen).toBe(true);
+    // DONE mit PR #1234: PR wird angezeigt, kein „kein PR“
+    x = aus([p("A", "P0", "REVIEW", { pr: ["#1234"] })], [p("A", "P0", "DONE", { pr: ["#1234"], stufen: { ...st(true, true), integriert: { wert: true, beleg: null } } })]).zeilen[0];
+    expect(x.pr).toEqual(["#1234"]); expect(x.pruefen).toBe(false);
+    // Stufenbeleg mit PR #123: nicht „ohne PR“
+    x = aus([p("A", "P0", "REVIEW", { pr: ["#123"] })], [p("A", "P0", "REVIEW", { pr: ["#123"], stufen: { ...st(true, true), lokalGetestet: { wert: true, beleg: "neu" } } })]).zeilen[0];
+    expect(x.arten).toEqual(["Review-Stufe"]); expect(x.pruefen).toBe(false);
+    // ungültige Form (#0, #01, 12) gilt nicht als PR
+    x = aus([p("A", "P0", "READY")], [p("A", "P0", "DONE", { pr: ["#0", "#01", "12"], stufen: { ...st(true, true), integriert: { wert: true, beleg: null } } })]).zeilen[0];
+    expect(x.pr).toEqual([]); expect(x.gruende.join()).toContain("kein PR");
+  });
+  it("echte SSOT: INTEGRATED-Paket mit PR (Nummer >= 10) liefert keine falsche „kein PR“-Zeile; Kurzfassung begrenzt, notiz gekürzt", () => {
+    const echt = JSON.parse(readFileSync(path.resolve(path.dirname(WZ), "../docs/acc45/work-packages.json"), "utf8"));
+    const ziel = echt.pakete.find((q) => ["P0", "P1"].includes(q.prio) && q.status === "INTEGRATED" && Array.isArray(q.pr) && q.pr.some((n) => /^#\d{2,}$/.test(n)) && q.stufen?.reviewt?.wert === true && q.stufen?.integriert?.wert === true);
+    expect(ziel).toBeTruthy();
+    const alt = { ...ziel, status: "REVIEW", notiz: "x".repeat(500) };
+    const r = statuswechselAuswerten({ pakete: [alt] }, { pakete: [{ ...ziel, notiz: "y".repeat(500) }] });
+    expect(r.zeilen[0].pr).toEqual(ziel.pr.filter((n) => /^#[1-9]\d*$/.test(n)));
+    expect(r.zeilen[0].gruende.join()).not.toContain("kein PR");
+    expect(r.zeilen[0].notiz.length).toBe(200);
+    const viele = Array.from({ length: 30 }, (_, i) => p("P" + String(i).padStart(2, "0"), "P0", "INTEGRATED", {}));
+    const z = statuswechselZeilen(aus(viele.map((q) => ({ ...q, status: "READY" })), viele), 20);
+    expect(z.length).toBe(1 + 20 + 1); expect(z[z.length - 1]).toContain("+10 weitere");
+  });
   it("unlesbare oder fehlende Basis/Kandidaten-SSOT: nicht bewertbar statt Erfolg", () => {
     for (const [a, b] of [[null, { pakete: [] }], [{ pakete: [] }, null], [{}, { pakete: [] }], [{ pakete: "x" }, { pakete: [] }], [[], []]]) {
       const r = statuswechselAuswerten(a, b);

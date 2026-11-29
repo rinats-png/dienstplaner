@@ -214,6 +214,8 @@ function basisUndBereich(w, basis, kandidat) {
 
 /* ------------------------------------------------- Statuswechsel seit der Basis */
 
+// gleich release-pruefung.mjs PR_MUSTER (Datei ist geschützt, deshalb hier nicht importiert)
+const PR_FORM = /^#[1-9]\d*$/;
 const istObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const blockiertPrio = (prio) => BLOCKER_PRIOS.includes(prio) || !PRIO_STUFEN.includes(prio);
 const stufeWert = (p, n) => (istObj(p.stufen) && istObj(p.stufen[n]) ? p.stufen[n] : {});
@@ -236,7 +238,7 @@ export function statuswechselAuswerten(basisSsot, kopfSsot, freigabe = null) {
     .filter((a) => istObj(a) && a.id && String(a.grund || "").trim()).map((a) => [a.id, String(a.grund)]));
   const erledigt = (st) => ERLEDIGT_STATUS.includes(st);
   const zeilen = [];
-  const prsVon = (p) => (Array.isArray(p.pr) ? p.pr.filter((x) => typeof x === "string" && /^#[1-9]d*$/.test(x)) : []);
+  const prsVon = (p) => (Array.isArray(p.pr) ? p.pr.filter((x) => typeof x === "string" && PR_FORM.test(x)) : []);
   const STUFEN = ["implementiert", "lokalGetestet", "reviewt", "integriert"];
   for (const [id, p] of neu) {
     const v = alt.get(id);
@@ -281,7 +283,7 @@ export function statuswechselAuswerten(basisSsot, kopfSsot, freigabe = null) {
       vorher: v ? v.status : null, nachher: p.status, pr: prs, integriertBeleg: belegText(integ.beleg),
       reviewt: { wert: rev.wert ?? null, beleg: belegText(rev.beleg) },
       stufen: Object.fromEntries(STUFEN.map((n) => [n, stufeWert(p, n).wert ?? null])),
-      betreiberentscheidung: entscheidungen.get(id) ?? null, notiz: belegText(p.notiz),
+      betreiberentscheidung: entscheidungen.get(id) ?? null, notiz: (belegText(p.notiz) || "").slice(0, 200) || null,
       pruefen: gruende.length > 0, gruende,
     });
   }
@@ -302,16 +304,18 @@ export function statuswechselAuswerten(basisSsot, kopfSsot, freigabe = null) {
   };
 }
 
-export function statuswechselZeilen(r) {
+export function statuswechselZeilen(r, max = Infinity) {
   if (!r || !r.bewertbar) return [`  Statuswechsel P0/P1 seit Basis: nicht bewertbar${r && r.grund ? " - " + r.grund : ""} (reine Anzeige)`];
   const z = [`  Statuswechsel P0/P1 seit Basis: ${r.gesamt}, davon PRÜFEN: ${r.pruefenGesamt} (reine Anzeige, ersetzt nicht die sachliche Prüfung; kein Blocker)`];
   const k = (v) => (v === true ? "J" : v === false ? "N" : v === "teilweise" ? "T" : "?");
-  for (const w of r.zeilen) {
+  const sortiert = [...r.zeilen].sort((a, b) => Number(b.pruefen) - Number(a.pruefen));
+  for (const w of sortiert.slice(0, max)) {
     z.push(`    ${w.pruefen ? "PRÜFEN" : "ok    "} ${w.id} ${w.prio} [${w.art}] ${w.vorher ?? "(neu)"}->${w.nachher ?? "(entfernt)"} ${w.pr.join(",") || "kein PR"}`
       + ` | Rev ${k(w.reviewt.wert)}${w.reviewt.beleg ? "+Beleg" : ""} | i/t/r/g ${["implementiert", "lokalGetestet", "reviewt", "integriert"].map((n) => k(w.stufen[n])).join("/")}`
       + (w.betreiberentscheidung ? ` | Betreiber: ${w.betreiberentscheidung.slice(0, 60)}` : "")
       + (w.pruefen ? ` | ${w.gruende.join("; ")}` : ""));
   }
+  if (sortiert.length > max) z.push(`    … +${sortiert.length - max} weitere (vollständig im JSON-Feld statuswechsel)`);
   return z;
 }
 
@@ -678,7 +682,7 @@ export function kurzfassung(e) {
   if (e.pfade) z.push(`  ${e.pfade.geaenderteDateien} Dateien; kritisch: ${e.pfade.kritischeDateienGesamt}; Start-Schreibvorgänge: ${e.pfade.startschreibvorgaengeBetroffen.join(", ") || "keine"}`);
   if (e.g2Belege) z.push(`  G2-Kandidaten: ${e.g2Belege.prsGesamt} PRs, ${e.g2Belege.commitsOhnePrBetreffGesamt} Commits ohne PR-Betreff`);
   if (e.g8g9Listen) z.push(`  G8: ${e.g8g9Listen.g8.vorschau} (${e.g8g9Listen.g8.blockerGesamt}); G9: ${e.g8g9Listen.g9.vorschau} (${e.g8g9Listen.g9.blockerGesamt})`);
-  if (e.statuswechsel) z.push(...statuswechselZeilen(e.statuswechsel));
+  if (e.statuswechsel) z.push(...statuswechselZeilen(e.statuswechsel, 20));
   return z.join("\n");
 }
 
