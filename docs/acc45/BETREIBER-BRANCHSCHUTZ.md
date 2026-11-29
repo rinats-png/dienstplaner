@@ -180,6 +180,20 @@ Wegwerf-Branches unter `schutztest/`. Ein Fehlschlag kann nichts zerstören.
    gemergt. Gelingt das, ist die PR-/Check-Regel richtig dimensioniert. Meldet GitHub einen fehlenden oder
    „erwarteten“ Check, stimmt die Check-Liste nicht (Abschnitt 4).
 
+### 6a. Wirkungstest Code-Owner-Review (Zielform Integration, Testbranch `testschutz/ziel`)
+Vorschlag, keine Einstellung. CODEOWNERS gilt nur Pfaden der Release-Kette (Quelle: `codeOwnerPfade` in `werkzeug/release-pruefung.mjs`, Gate E14 b). Der Betreiber legt `testschutz/ziel` (mit Kopie von `.github/CODEOWNERS`) an und wendet ein Test-Ruleset an: PR-Pflicht, `require_code_owner_review: true`, `required_approving_review_count: 0`, Pflicht-Check `pruefen-a`, Löschen/Force-Push gesperrt, Bypass leer. Ob GitHub Code-Owner-Review bei 0 Freigaben erzwingt, ist UNBEKANNT und wird mit Test 2 geklärt. Gemergt wird nur auf `testschutz/ziel`.
+
+| Nr. | Test | Befehl (Beispiel) | Erwartet |
+|---|---|---|---|
+| 1 | Gewöhnlicher PR (Doku außerhalb der Pfade) | `gh pr create --base testschutz/ziel`, danach `gh pr merge --squash` nach grüner CI | ohne Betreiberfreigabe integrierbar |
+| 2 | PR mit Kommentarzeile in `deploy/` oder `.github/CODEOWNERS` | wie 1; danach Freigabe durch `rinats-png` (Autor ≠ Inhaber) | ohne Freigabe NICHT integrierbar; mit Freigabe integrierbar |
+| 3 | Maschinenkonto ändert Ruleset | `gh api -X PUT repos/rinats-png/dienstplaner/rulesets/<id>`, `-X DELETE` als `centric-dev-bot` | 403/404; kein Bypass |
+| 4 | Änderung von `.github/CODEOWNERS` selbst | PR nur mit dieser Datei | unterliegt Test-2-Schutz (durch `/.github/`) |
+| 5 | E14-Nachweis | `TZ=UTC npx vitest run pruefungen/release-pruefung.test.js --maxWorkers=1`; `node werkzeug/release-pruefung.mjs` (E14-Teil) | Pflichtpfade einzeln gedeckt, alle Regeln allein `@rinats-png` |
+| 6 | Reine SSOT-Pflege (`docs/acc45/work-packages.json`, `STATUS.md`) | wie 1 | ohne Betreiberfreigabe integrierbar |
+
+**Falls GitHub bei 0 Freigaben keine Code-Owner-Review erzwingt (Test 2 schlägt fehl):** kleinste sichere Alternative (nur Vorschlag): ein Pflicht-Check `release-pfade` als CI-Job, der bei Änderungen in den `codeOwnerPfade` ohne `APPROVED` des Inhabers (Autor ≠ Inhaber, letzter Kopf) rot wird; der Betreiber spielt ihn als Workflow-Patch ein. Eine Freigabezahl pro Pfad kennt GitHub nicht.
+
 ## 7. Lease nicht blockieren
 Vor dem Setzen: `node werkzeug/koordination.mjs status` (Halter und Epoche notieren). **Nach** dem Setzen von
 `koordination-lease`, mit dem echten Halter:
