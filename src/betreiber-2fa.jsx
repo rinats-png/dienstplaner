@@ -178,7 +178,7 @@ export function ZugangZweifaktor({ F, verlustStart = false }) {
   return (
     <FarbenKontext.Provider value={F}>
       <Abschnitt ui={ZUI} titel="Zweiter Faktor für deinen Zugangscode" feld="Zugangscode"
-        feldHinweis="Für Leitung, Planung und Kunde. Der Code wird nirgends gespeichert; es entsteht keine Anmeldung."
+        feldHinweis="Für Betreiber, Leitung, Planung und Kunde. Der Code wird nirgends gespeichert; es entsteht keine Anmeldung."
         rufen={betreiberRufen} pflichtText=" · Pflicht für diesen Zugang" />
       <ZCard>
         <div style={{ padding: 22, display: "grid", gap: 13, maxWidth: 560 }}>

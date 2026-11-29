@@ -749,6 +749,75 @@ den Code-Owner-Review als Nicht-Autor voraus; ohne #658 ist das nicht erfüllt, 
 - **Voraussetzung:** keine. **Erfolg:** Annahme (a) bestätigt oder (b) ausdrücklich verlangt.
 - **Schaltet frei:** H-17, H-19 (Art des Wechsels), V-3 (Sicherung vor dem Beiseitelegen). **Rückweg:** Abbruch vor T0 (A-VOR) legt `data/` zurück (Runbook Abschnitt 8).
 
+### V-0a · Neuen Betreiberzugang mit Pflicht-2FA anlegen und beweisen (Voraussetzung Z-A2, vor dem Beiseitelegen von `data/`)
+
+Nachweis der Vorbereitung (Claude, nur synthetisch, 2026-11-29): Der Weg „leere Ablage → Ursprungsschlüssel → eigener Faktor → Betreibercode → Betreiber-Faktor →
+Anmeldung → Wiederherstellungscode → alter Code abgewiesen“ lief lokal gegen einen echten Server (`node server.mjs`, `NODE_ENV=production`, leere
+Wegwerf-Ablage, Neustart auf derselben Ablage eingeschlossen) mit 26 von 26 Prüfpunkten (Wegwerfskript, nicht im Repository). Dieselbe Folge steht als Test
+`pruefungen/za2-betreiberzugang-neustart.test.js` im Repository (10 Prüfungen, ohne Netz). Das ersetzt **nicht** Ihre Probe auf
+dem Server und hakt Z-A2 nicht ab; das tun Sie.
+
+**Wichtig vorab (aus dem Nachweis):** Die Betreiberkonsole ist erst nach der Anmeldung erreichbar, und die Anmeldung verlangt in Produktion schon den zweiten Faktor.
+Den **ersten** Faktor richten Sie deshalb **vor** der Anmeldung ein: für den Ursprungsschlüssel in der Browser-Konsole (Schritte 2 und 3), für den
+Betreibercode auf der Startseite (Schritt 4). Das ist Absicht und keine Sackgasse; ein Betreibercode ohne Faktor bekommt in Produktion keine Sitzung.
+
+**Umgebungsvariablen (nur Namen, Werte nie hier):** `CENTRIC_ADMIN` (gesetzt, Z-A1), `CENTRIC_PFEFFER` (gesetzt und **unverändert**, S-5; ohne ihn lässt sich
+kein Faktor einrichten, Fehler 503), `NODE_ENV=production` (kommt aus dem Bild, nicht aus der `.env`; `CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT` ist in Produktion
+wirkungslos, die Pflicht gilt immer), `CENTRIC_VERTRAUTE_PROXYS` (wie bisher). Prüfen ohne Werte: Der Umgebungsbericht (Schritt 3) zeigt je Name nur ja oder nein.
+
+**Vorher bereitlegen:** eine Authenticator-App auf dem Telefon; einen sicheren Ablageort (Papier im Tresor oder verschlüsselter Passwortmanager; die
+Wiederherstellungscodes **nicht** im selben Eintrag wie den Betreibercode). **Nie** in Repository, Chat, Ticket, Mail oder Protokolle: Ursprungsschlüssel,
+Betreibercode, Faktor-Geheimnisse (die 32 Zeichen für die App), Wiederherstellungscodes. Ein Wert, der doch dort landet, gilt als offengelegt (neu anlegen).
+
+**Ablauf (erst auf einer leeren synthetischen Ablage, z. B. im Staging oder lokal; danach genauso nach dem Beiseitelegen, Schritt S-7):**
+
+1. Auf `https://<app-domain>/` die Browser-Entwicklerwerkzeuge öffnen (Taste F12, Reiter „Konsole“). Verlangt der Browser, dass Sie erst „allow pasting“ tippen, tun Sie das.
+   Die Zeilen unten fragen Werte per Fenster ab; sie stehen so nicht im Skript. Nach dem Ende die Seite neu laden (dann sind alle Werte aus dem Speicher des Tabs weg).
+2. **Faktor für den Ursprungsschlüssel einrichten.** Einfügen und Enter:
+
+       var h = { "content-type": "application/json", authorization: "Bearer " + prompt("Ursprungsschlüssel (CENTRIC_ADMIN)") };
+       var g = await (await fetch("/einrichten/zweifaktor", { method: "POST", headers: h, body: JSON.stringify({ aktion: "beginnen" }) })).json();
+       alert("In der App als Schlüssel eingeben (manuell, nur dieses eine Mal sichtbar): " + g.geheimnis);
+
+   In der App ein neues Konto „CENTRIC Verwalter“ mit diesem Schlüssel anlegen (zeitbasiert). Dann den angezeigten 6-stelligen Code bestätigen:
+
+       var f = await (await fetch("/einrichten/zweifaktor", { method: "POST", headers: h, body: JSON.stringify({ aktion: "bestaetigen", zweifaktor: prompt("Code aus der App") }) })).json();
+       prompt("Zehn Wiederherstellungscodes: jetzt abschreiben und ablegen (Strg+C, dann Tresor)", (f.wiederherstellung || []).join("  "));
+
+   **Erfolg:** Es erscheinen zehn Codes. Erscheint eine Meldung statt der Codes, siehe „Wenn etwas hakt“.
+3. **Betreibercode anlegen** (Ursprungsschlüssel plus **neuer** Code aus der App; ein Code gilt nur einmal, also die nächsten 30 Sekunden abwarten):
+
+       var a = await (await fetch("/einrichten", { method: "POST", headers: h, body: JSON.stringify({ name: "Betreiber", bestand: "betreiber-v4", rolle: "betreiber", person: null, betrieb: 0, zweifaktor: prompt("Neuer Code aus der App") }) })).json();
+       prompt("Betreibercode (nur dieses eine Mal sichtbar): in den Tresor", a.zugangscode || JSON.stringify({ fehler: a.fehler }));
+
+   **Erfolg:** Ein Code in der Form `XXXX-XXXX-XXXX`. Den Zustand der Umgebung prüfen Sie danach mit einem weiteren neuen Code:
+   `fetch("/einrichten/umgebung", { headers: { ...h, "x-centric-zweifaktor": prompt("Neuer Code aus der App") } }).then(r => r.json()).then(a => alert(JSON.stringify(a.umgebung)))`;
+   `pfeffer`, `ursprungsschluessel` und `zweifaktorPflicht` müssen `true` zeigen (Werte erscheinen nie).
+   Optional (empfohlen; ob `CENTRIC_ADMIN` bleibt, entscheiden Sie nach S-7): ein benanntes Verwalterkonto über `POST /einrichten/verwalter` mit `{ neuerName: "<Name>", tage: 365, zweifaktor: "<neuer Code>" }`
+   (`BEREITSTELLUNG.md` Abschnitt 5.1); der `V-`-Schlüssel braucht danach seinen eigenen Faktor.
+4. **Faktor für den Betreibercode einrichten.** Seite neu laden, Startseite: „Ich habe einen Zugangscode“, dann unten „Zweiten Faktor einrichten oder verwalten“ (**nicht** „Betreiberkonsole“; dort gibt es diesen Knopf nicht).
+   Betreibercode einfügen, „Stand abfragen“ (Erwartung: „nicht eingerichtet“ und Pflicht), „Einrichten“, das angezeigte Geheimnis als **zweites** Konto „CENTRIC Betreiber“ in die App eingeben,
+   den Code aus der App eintragen, „Mit Code bestätigen“. **Erfolg:** Zehn Wiederherstellungscodes erscheinen (nur jetzt); danach „Stand: eingerichtet · 10 Wiederherstellungscodes übrig“. Codes ablegen, dann die Seite verlassen.
+5. **Anmelden mit Faktor.** Startseite, unten „Betreiberkonsole“, Betreibercode eingeben, „Anmelden“. Es erscheint (erst jetzt) das Feld „Code aus der Authenticator-App“; den aktuellen Code eintragen, „Anmelden“.
+   **Erfolg:** Die Betreiberkonsole öffnet sich. Ohne Code, mit falschem Code oder mit einem schon benutzten Code öffnet sich nichts (das ist richtig). Vor einer zweiten Anmeldung 30 Sekunden warten.
+6. **Wiederherstellungscode-Pfad (einmal prüfen, verbraucht genau einen Code).** Abmelden, wieder Schritt 5, im Feld „Code aus der Authenticator-App“ statt der 6 Ziffern einen der
+   zehn Wiederherstellungscodes eintragen. **Erfolg:** Die Konsole öffnet sich; derselbe Code ein zweites Mal wird abgewiesen. Den benutzten Code im Ablageort durchstreichen (noch neun).
+7. **S-8, Altzugang-Gegenbeweis ohne Notieren des Codes.** Erst **nach** dem Beiseitelegen (S-3) und dem Start (S-6): Startseite, „Betreiberkonsole“; den **alten** Betreibercode aus Ihrem Passwortmanager direkt in das Feld
+   kopieren (nicht abtippen, nicht aufschreiben, nicht fotografieren), „Anmelden“. **Erfolg (= S-8 „ja“):** Meldung „Unbekannter Zugangscode“, keine Sitzung. Öffnet sich dagegen die Konsole: sofort abmelden, den Neustart **nicht** fortsetzen (Fehlerfall, Abbruchtabelle im Runbook).
+   Ein Versuch genügt; mehrere falsche Versuche lösen die Anmeldebremse aus (dann 30 Minuten warten). Vor dem Wechsel ist dieser Gegenbeweis mit dem echten Altcode nicht möglich (er gilt dort noch); im Probelauf ist er mit einem synthetischen Altcode belegt.
+
+**Wenn etwas hakt:** `403` mit „einrichten“ bei Schritt 3 = der Ursprungsschlüssel hat noch keinen Faktor (Schritt 2 wiederholen); `401` mit „erforderlich“ = Code aus der App fehlt; „Dieser Code wurde schon verwendet“ = auf den nächsten
+Code warten; `503` mit Hinweis auf `CENTRIC_PFEFFER` = Pfeffer fehlt oder ist geändert (nichts weiter versuchen, Pfeffer prüfen); `409` bei „Einrichten“ = eine Einrichtung läuft schon (15 Minuten warten oder offline zurücksetzen).
+
+**Rückweg:** (1) Vor T0 jederzeit abbrechen: leeres `data/` beiseitelegen, ursprüngliches `data/` zurücklegen, `274bfa0` starten (Runbook Abschnitt 8, Pfad 0); der alte Betreiberzugang liegt dann wieder wie vorher vor.
+(2) Gerät **und** Wiederherstellungscodes des Betreibercodes verloren: Dienst anhalten, `werkzeug/betreiber-2fa-zuruecksetzen.mjs --ja` mit Datenordner, Pfeffer und Betreibercode (Ablauf `docs/acc45/wp32d-nachweis.md`, Abschnitt „Wiederherstellung“).
+(3) Für den Ursprungsschlüssel gibt es im Repository **kein** Offline-Werkzeug; dort sind die zehn Wiederherstellungscodes der einzige Weg. Beide Sätze Codes an getrennten Orten sichern, bevor Sie Z-A3 bestätigen.
+Rückweg für S-8: keiner nötig (lesende Probe, ein abgewiesener Anmeldeversuch).
+
+**Offene Punkte (nichts angenommen):** Die Klickwege in Schritt 4 bis 6 sind aus dem Quelltext belegt (`src/main.jsx`, `src/betreiber-2fa.jsx`), die dahinterliegenden Serveraufrufe durch den Probelauf; ein
+Browserdurchlauf der Oberfläche in Produktionsbauweise liegt nicht vor. Der Feldhinweis zu „Zweiten Faktor einrichten oder verwalten“ nannte den Betreiber nicht; er ist mit diesem Pull Request ergänzt.
+Dass die Anmeldemaske „Betreiberkonsole“ keinen Einrichtungsknopf zeigt, ist eine Bedienlücke (kein Sicherheitsproblem); die kleinste Abhilfe wäre, den Knopf auch dort zu zeigen. Das ist nicht umgesetzt und wartet auf Ihre Entscheidung.
+
 ### V-1 · Server-Ist-Stand liefern (lesend)
 
 - **Aktion:** Vier Ausgaben auf dem Server erzeugen und Claude übergeben (ohne `.env`-Werte): (1) `docker compose ps` im Betriebsverzeichnis,
