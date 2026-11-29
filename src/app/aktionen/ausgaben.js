@@ -11,6 +11,9 @@ import { n1, n1Ist } from "../../lib/format.js";
 import * as SP from "../../speicher.js";
 import { dim_, pad, toMin, addDays } from "../../regelwerk.js";
 
+/** V4.0 läuft ohne Lohnexport: die Zuschlags-CSV ist eine Auswertung, keine Lohnübergabe (Schnitt C1, wp16c-nachweis.md). */
+const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – nicht zur Lohnabrechnung freigegeben (V4.0 ohne Lohnexport)";
+
 /**
  * WP-48.5 (3): Löschlauf der Leitung über POST /api/loeschlauf (WP-48.4, Entscheidung 6.1) — nur, wenn der Teilweg
  * aktiv ist (Fähigkeit `teile`, Schalter an) und der Zugang die Rolle Leitung trägt. Zwei Schritte wie auf dem Server:
@@ -133,8 +136,8 @@ export function aktionenAusgaben(k) {
             n1(w.std.feiertag), n1(w.std.samstag), ...w.zeilen.map((l) => n1(l.wert)), n1Ist(w.summe)].join(";"));
         }
         const inhalt = "\uFEFF" + z.join("\n");
-        if (lade(`zuschlaege_${ym2}.csv`, inhalt, "text/csv;charset=utf-8")) melde("Export für die Lohnstelle erstellt.");
-        else setAusgabe({ titel: "Zuschläge", inhalt });
+        if (lade(`zuschlaege_${ym2}.csv`, inhalt, "text/csv;charset=utf-8")) melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.`);
+        else setAusgabe({ titel: `Zuschläge – ${ZUSCHLAG_HINWEIS}`, inhalt });
       },
 
       /* --- Ausgaben --- */
