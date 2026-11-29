@@ -24,3 +24,11 @@
 /docs/acc45/RELEASE-UNFERTIG.json           @rinats-png
 /docs/acc45/workflow-patches/               @rinats-png
 /docs/acc45/BETREIBER-BRANCHSCHUTZ.md       @rinats-png
+# Waechter der Verdrahtung/CI-Abdeckung/Sammelpruefung (Umgehungsschutz: ein geschwaechter Waechter wuerde den Pflicht-Check leeren)
+/pruefungen/ci-abdeckung*                   @rinats-png
+/pruefungen/ci-aufteilung*                  @rinats-png
+/pruefungen/verdrahtung*                    @rinats-png
+/pruefungen/sammelpruefung*                 @rinats-png
+/werkzeug/ci-abdeckung.mjs                  @rinats-png
+/werkzeug/verdrahtung-pruefen.mjs           @rinats-png
+/werkzeug/sammelpruefung.mjs                @rinats-png

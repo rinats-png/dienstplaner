@@ -194,6 +194,8 @@ Vorschlag, keine Einstellung. CODEOWNERS gilt nur Pfaden der Release-Kette (Quel
 
 **Falls GitHub bei 0 Freigaben keine Code-Owner-Review erzwingt (Test 2 schlägt fehl):** kleinste sichere Alternative (nur Vorschlag): ein Pflicht-Check `release-pfade` als CI-Job, der bei Änderungen in den `codeOwnerPfade` ohne `APPROVED` des Inhabers (Autor ≠ Inhaber, letzter Kopf) rot wird; der Betreiber spielt ihn als Workflow-Patch ein. Eine Freigabezahl pro Pfad kennt GitHub nicht.
 
+**Skript-Ernstprüfung (neu):** `pruefungen/release-skripte-ernst.test.js` (unter CODEOWNERS, Betreiber-Freigabe nötig, gewollt) liest die aus den Workflows aufgerufenen `npm run`-Skripte und wird rot, wenn ein Skript entwertet ist (`|| true`, `;`, `echo`, `exit`, `--passWithNoTests`, `--bail`, `-t`, geleerte Dateiliste, unbekannte Form) oder die Zahl der Testdateien unter die dort eingetragene Mindestzahl fällt (Erhöhung erlaubt). Zusätzlich stehen die Wächter `ci-abdeckung`, `ci-aufteilung`, `verdrahtung`, `sammelpruefung` unter CODEOWNERS. Das Restrisiko unten bleibt für `package.json` selbst: eine Änderung, die das Skript und die Mindestzahl zugleich ändert, trifft immer den geschützten Test und braucht die Inhaber-Freigabe.
+
 **Restrisiko:** `package.json` (Test-Skripte), `server.mjs` und `server/lib/schalter.mjs` sind bewusst keine Owner-Pfade. Die Pflicht-Checks hängen an `.github/` (geschützt); ein ausgehöhltes Skript bliebe durch CI-Tests und Review begrenzt. Der Betreiber kann sie später aufnehmen (kostet Freigaben bei vielen PRs).
 
 **Wirkung (Nachrechnung der letzten 40 Merge-PRs):** 5 von 40 hätten die Inhaber-Freigabe gebraucht (#597, #598, #600, #601, #603, alles Release-Strang-PRs); gewöhnliche PRs und SSOT-/STATUS-Pflege sind nicht erfasst.
