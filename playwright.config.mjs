@@ -3,10 +3,14 @@
    Keine Spuren, keine Videos, keine Bildschirmfotos (Zugangscodes stehen im Anmeldefeld). Anleitung:
    docs/acc45/WP-33-PLAYWRIGHT-AXE.md. Aufruf: npm run e2e (vorher einmal: npx playwright install chromium). */
 import { defineConfig } from "@playwright/test";
-import { BASIS, VIEWPORTS, RAEUME_HOECHSTENS } from "./e2e/umgebung.mjs";
+import { BASIS, E2E_MODUS, VIEWPORTS, RAEUME_HOECHSTENS } from "./e2e/umgebung.mjs";
 import { ZONEN_PROJEKTE, ZONEN_SPEC, ZONEN_VIEWPORT } from "./e2e/zonen.mjs";
 import { WEBSITE_SPEC } from "./e2e/website.mjs";
 import { VISUELL_SPEC } from "./e2e/v4-visuell.mjs";
+
+/* Der Standard bleibt lokal. Der Echtserver-Modus (E2E_BASIS_URL, bestätigt) läuft nur über `npm run e2e:echtserver`
+   (playwright.echtserver.config.mjs); hier verweigert, damit die volle Suite nie gegen einen echten Server startet. */
+if (E2E_MODUS !== "lokal") throw new Error("E2E_BASIS_URL gesetzt: Der Echtserver-Modus läuft nur über npm run e2e:echtserver, nicht über npm run e2e.");
 
 export default defineConfig({
   testDir: "./e2e",

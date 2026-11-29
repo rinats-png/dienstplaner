@@ -170,3 +170,36 @@ und verlangt eine ganz leere Ausnahmeliste). Gate bleibt der Browser-axe-Lauf de
 plan-mitarbeiter ist für die Telefone quer (feste untere Leiste) nur durch die CI belegbar.
 
 Nachtrag 2026-11-20: `target-size`/Telefon-Viewports: an allen acht Viewports durch die CI belegt (browser-abnahme beider Läufe auf `96550b70` grün; Läufe 44602429299 und 44602446785).
+
+## 7. Echtserver-Modus (2026-11-29, Vorbereitung der Vollauslieferung)
+
+Der Standard bleibt: `npm run e2e` läuft nur gegen den eigenen Wegwerfserver auf 127.0.0.1 und verweigert die Variablen dieses
+Abschnitts. Für die Prüfung am ausgelieferten Stand gibt es einen ausdrücklich bestätigten, nur lesend und im eigenen Testbetrieb
+schreibenden Teilsatz (`npm run e2e:echtserver`, `werkzeug/e2e-echtserver.mjs`, `playwright.echtserver.config.mjs`, Logik in
+`e2e/echtserver.mjs`, Konfigurationstest `pruefungen/e2e-echtserver-modus.test.js`).
+
+- **Opt-in, kein stiller Produktionstest:** `E2E_BASIS_URL` (nur `https://<hostname>`, keine IP, kein localhost, kein Pfad) und
+  `E2E_ECHTSERVER_BESTAETIGT` mit genau demselben Hostnamen. Fehlt die Bestätigung oder weicht sie ab, startet nichts (Exit 2).
+  Kein lokaler Webserver, kein Container, kein Bau; keine Mischung mit `E2E_EXTERN_ADMIN`.
+- **Zugänge nur aus der Umgebung:** `CENTRIC_E2E_ZUGAENGE` (JSON `{rolle: code}` für mitarbeiter, subplaner, planer, leitung, betriebsrat;
+  optional weitere Schlüssel `rolle~2` für die Anmeldebremse je Code). Nie im Repository, in Argumenten, Logs oder Berichten; ein
+  Betreibercode wird abgelehnt. Die Zugänge beschafft der Betreiber über einen sicheren Kanal (Checkliste in `BETREIBERAUFGABEN.md`).
+- **Synthetischer Testbetrieb:** Betriebsname mit Präfix `ZZ-E2E-`. Die Vorabprüfung (nur Produkt-API: `/gesund`, Anmelden, Bestand lesen,
+  Abmelden) bricht ab, wenn irgendein Zugang zu einem anderen Betrieb gehört. Die Suite legt keinen Betrieb an und löscht keinen
+  (keine Ablage-Schreibzugriffe; der Betreiber legt ihn in der Betreiberkonsole an). **Aufräumen:** Der tägliche Löschlauf
+  (`server/lib/aufraeumen.mjs`, W-7) löscht nur selbst angelegte Testbetriebe (Raum mit Präfix `t-`, `status: "test"`, 30 Tage plus 90 Tage); ein
+  vom Betreiber angelegter Raum `zz-e2e-…` wird davon NICHT erfasst und wird nach der Abnahme in der Betreiberkonsole gelöscht
+  (`/api/raum-loeschen`, Bestätigung durch Wiederholen des Raumnamens).
+- **Teilsatz** (`ECHT_SPECS`): `echtserver-grundprobe` (Anmeldung und Hauptansicht je Rolle, Rollenmatrix, Laden, Speichern als
+  Dienstart hin und zurück, nur im gekennzeichneten Betrieb), `barrierefreiheit` (axe serious/critical, Anmeldung und je Rollenfamilie
+  eine Ansicht), `v4-variablen` (V4-Design, hell/dunkel), `wcag-320`, `pwa-dienstarbeiter` (erlaubt den Dienstarbeiter selbst über
+  `test.use`, https ist ein sicherer Ursprung; schreibt nichts). Viewports 390x844, 768x1024, 1024x768, ein Arbeiter. Ausgelassen:
+  Betreiberkonsole und alle Specs, die Betriebe oder Bestandsdaten anlegen. Ohne Testbetrieb und Zugänge läuft nichts.
+- **Echtserver-Unterschiede zum lokalen Lauf:** keine erfundene Herkunft (`X-Forwarded-For` setzt der Proxy), echte Uhr (Versatz 0), eigene
+  Ergebnisdatei `e2e/ergebnisse/ergebnis-echtserver.json` (ignoriert, ohne Zugangswerte).
+- **Produktionsimage unberührt:** `e2e/`, `werkzeug/e2e-echtserver.mjs` und die Playwright-Konfigurationen stehen in der
+  Bau-Stufe nicht in der Endstufe des `Dockerfile` (nur `server`, `vendor`, `dist` und namentlich genannte Werkzeuge) und `.dockerignore`
+  schließt `e2e` und `werkzeug/*` aus; der Konfigurationstest prüft das.
+- **Belegt und nicht belegt:** Konfiguration, Zugangsschutz und Vorabprüfung sind durch den Konfigurationstest belegt; die Grundprobe lief lokal gegen den
+  Wegwerfserver (7 von 7, Projekt 1024x768, Windows, 2026-11-29). Der Teilsatz lief noch **nie gegen einen echten Server** (kein https-Ziel in dieser Umgebung); die Vorabprüfung
+  gegen eine nicht erreichbare Adresse bricht wie vorgesehen ohne Zugangswerte in der Ausgabe ab. Der erste echte Lauf ist Teil der Live-Abnahme.

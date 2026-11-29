@@ -12,7 +12,7 @@ import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AXE_GATE, AXE_TAGS, ZUGAENGE_VAR, ZUGANG_POOL } from "./umgebung.mjs";
+import { AXE_GATE, AXE_TAGS, ZUGAENGE_VAR, ZUGANG_POOL, E2E_MODUS } from "./umgebung.mjs";
 import { uhrVersetzen, versatzMs } from "./zeitbasis.mjs";
 
 const HIER = path.dirname(fileURLToPath(import.meta.url));
@@ -53,7 +53,8 @@ function seitenBeobachter(tags) {
 export const test = basis.extend({
   page: async ({ page }, use, testInfo) => {
     /* Befund CI #423: früher mit Vorzeichen gerechnet, ungültige Adressen fielen auf 127.0.0.1 zurück (e2e/herkunft.mjs). */
-    await page.context().setExtraHTTPHeaders({ "x-forwarded-for": herkunftFuerTest(testInfo.testId, testInfo.retry) });
+    /* Echtserver-Modus: keine erfundene Herkunft; der Proxy des Servers setzt sie (e2e/echtserver.mjs). */
+    if (E2E_MODUS === "lokal") await page.context().setExtraHTTPHeaders({ "x-forwarded-for": herkunftFuerTest(testInfo.testId, testInfo.retry) });
     page.setDefaultTimeout(15000);
     page.on("dialog", (d) => d.accept().catch(() => {}));
     await page.addInitScript(uhrVersetzen, versatzMs());            // QS-ZEIT: Browseruhr = Serveruhr (e2e/zeitbasis.mjs)

@@ -1,8 +1,12 @@
-/* WP-33 Teil 3: gemeinsame Festwerte der Playwright-Suite (e2e/). Nur 127.0.0.1, nie Staging oder Produktion. */
+/* WP-33 Teil 3: gemeinsame Festwerte der Playwright-Suite (e2e/). Standard: nur 127.0.0.1, nie Staging oder Produktion.
+   Einzige Ausnahme ist der ausdrücklich bestätigte Echtserver-Modus (E2E_BASIS_URL plus E2E_ECHTSERVER_BESTAETIGT = Hostname,
+   e2e/echtserver.mjs, nur über `npm run e2e:echtserver`); ohne diese Variablen gilt unverändert der lokale Standard. */
 import { GERAETE_VIEWPORTS, GERAETE_VIEWPORTS_QUER } from "../src/ui/geraete.js";
+import { basisBestimmen } from "./echtserver.mjs";
 
 export const PORT = Number(process.env.E2E_PORT || 3231);
-export const BASIS = `http://127.0.0.1:${PORT}`;
+/** Modus („lokal“ Standard, „echtserver“ nur bestätigt) und Basisadresse; eine unbestätigte Echtserver-Adresse wirft hier. */
+export const { modus: E2E_MODUS, basis: BASIS } = basisBestimmen(process.env, PORT);
 
 /** Die acht Prüfviewports der Gerätematrix WP-21 (src/ui/geraete.js): fünf hoch bzw. Tablet, drei Telefone quer. */
 export const VIEWPORTS = Object.freeze([...GERAETE_VIEWPORTS, ...GERAETE_VIEWPORTS_QUER]);
