@@ -202,16 +202,16 @@ Verknüpfung (Junction) des Prüf-Arbeitsbaums, die das Werkzeug zu Recht ablehn
 
 | Kriterium | Ergebnis | Beleg |
 |---|---|---|
-| Werkzeug prüft G1–G10 maschinenlesbar | erfüllt | `werkzeug/release-pruefung.mjs`, Gates G1–G10 in `RELEASE-PROZESS.md` Abschnitt 6; 295 Tests grün |
-| Ausgabe JSON | erfüllt | Test „CLI … JSON auf stdout“ (`release-pruefung.test.js` Z. 683) |
-| Exit 0 nur bei GO | erfüllt | Exit-Codes 0 (GO online), 1 (NO-GO), 2 (Aufruf, z. B. ohne `--kandidat`, selbst aufgerufen), 3 (offline/übersteuert); Tests Z. 683, 1059–1067, 2673–2685 |
-| fail-closed bei fehlenden Angaben | erfüllt | „fail-closed“ je Gate (`release-pruefung.mjs` Z. 394, 589, 840–842); Auflage A1 (G8: `CI_FAILED`, unbekannter Status und fehlende `prio` blockieren; Tests Z. 2194–2211) |
-| Lückenanalyse je Anforderung mit Datei:Zeile | erfüllt | Abschnitte 1 und 2 dieses Dokuments: elf Anforderungen, Belege mit Datei:Zeile (z. B. `deploy.yml:74-78`, `deploy/compose.yml:27`) |
-| Richtlinie Phase 0–6 | erfüllt | `RELEASE-PROZESS.md` Abschnitt 4, Tabelle Phase 0 bis 6 (mit 2b) |
-| Workflow-Vorschlag nur als Text | erfüllt | `RELEASE-PROZESS.md` Anhang A „nur Text“; der Merge von PR #427 (8e67ac0e) ändert keine Datei unter `.github` (`git diff --stat 8e67ac0e^1 8e67ac0e`) |
-| unabhängiges Review | erfüllt (Selbstauskunft) | #427: sieben Opus-Runden, Endurteil 2026-11-22 MIT AUFLAGEN A1–A5 (`REVIEW-NACHWEIS-2026-11-22.md`); die Auflagen setzen #477 (A1, A2, A4, A5; a1c8eafa) und #473 (A3; 16b4cdfb) um, beide von Opus (nicht Autor) mit MERGE-OK geprüft (`REVIEW-NACHWEIS-2026-11-24.md`); A1, A2, A4 hier erneut im Code und in der Doku gesehen (`release-pruefung.mjs` Z. 267–269, Test Z. 850, `RELEASE-PROZESS.md` Z. 260–264) |
+| 1 Werkzeug prüft G1–G10 maschinenlesbar | erfüllt | `werkzeug/release-pruefung.mjs`, Gates G1–G10 in `RELEASE-PROZESS.md` Abschnitt 6; 295 Tests grün |
+| 2 Ausgabe JSON | erfüllt | Test „CLI … JSON auf stdout“ (`release-pruefung.test.js` Z. 683) |
+| 3 Exit 0 nur bei GO | erfüllt | Exit-Codes 0 (GO online), 1 (NO-GO), 2 (Aufruf, z. B. ohne `--kandidat`, selbst aufgerufen), 3 (offline/übersteuert); Tests Z. 683, 1059–1067, 2673–2685 |
+| 4 fail-closed bei fehlenden Angaben | erfüllt | „fail-closed“ je Gate (`release-pruefung.mjs` Z. 394, 589, 840–842); Auflage A1 (G8: `CI_FAILED`, unbekannter Status und fehlende `prio` blockieren; Tests Z. 2194–2211) |
+| 5 Lückenanalyse je Anforderung mit Datei:Zeile | erfüllt | Abschnitte 1 und 2 dieses Dokuments: elf Anforderungen, Belege mit Datei:Zeile (z. B. `deploy.yml:74-78`, `deploy/compose.yml:27`) |
+| 6 Richtlinie Phase 0–6 | erfüllt | `RELEASE-PROZESS.md` Abschnitt 4, Tabelle Phase 0 bis 6 (mit 2b) |
+| 7 Workflow-Vorschlag nur als Text | erfüllt | `RELEASE-PROZESS.md` Anhang A „nur Text“; der Merge von PR #427 (8e67ac0e) ändert keine Datei unter `.github` (`git diff --stat 8e67ac0e^1 8e67ac0e`) |
+| 8 unabhängiges Review | **offen** | Delta-Review der Auflagen A1–A5 mit neuer Positivzeile in einer späteren `REVIEW-NACHWEIS`-Datei, an den Kopf-SHA gebunden, steht aus. Stand: #427 Endurteil 2026-11-22 MIT AUFLAGEN (`REVIEW-NACHWEIS-2026-11-22.md` Z. 9 und 11 verlangen nach den Auflagen ein Delta-Review und eine NEUE Positivzeile); `REVIEW-NACHWEIS-2026-11-24.md` Z. 37 nimmt #427 absichtlich nicht auf; die SSOT-Notiz sagt „Stufe reviewt bleibt false bis zum Delta-Review“. Die Opus-Prüfung der Auflagen-PRs #477 und #473 (`REVIEW-NACHWEIS-2026-11-24.md`) ist ein Hinweis, kein Beleg für #427 an einem Kopf-SHA. Die Auflagen A1, A2, A4 wurden hier erneut im Code und in der Doku gesehen (`release-pruefung.mjs` Z. 267–269, Test Z. 850, `RELEASE-PROZESS.md` Z. 260–264). |
 
-Die Review-Belege sind Selbstauskünfte des Koordinators, kein GitHub-Review eines anderen Kontos (Vermerk in den Nachweisdateien). Eine eigene spätere Positivzeile für #427 („Delta MERGEBAR“) in einer `REVIEW-NACHWEIS`-Datei gibt es nicht; die Prüfung des Auflagen-PR #477 gilt hier als Delta-Review der Auflagen. Wer G2 für den Kandidaten braucht, sollte diese Zeile ergänzen (Koordinator).
-**Offene Befunde:** keine (H-b, H-d, H-e, N1, N2 laut SSOT-Notiz erledigt).
-**Betreiberanteile, nicht Teil der REL-1-Akzeptanz:** Branch-Schutz und Rulesets, CODEOWNERS für Release-Pfade (E14; offene PRs #637 und #641), Umgebung `produktion`, Freigabedatei, Kadenz (`BETREIBERAUFGABEN.md`, `BETREIBERAUFGABEN-RELEASE.md`). REL-2 bis REL-4 bleiben BLOCKED.
-Folge: Status `INTEGRATED` (`reviewt` und `integriert` mit Beleg); `stagingGeprueft`, `fachlichFreigegeben`, `produktiv` unverändert nein.
+**Ergebnis: Kriterien 1 bis 7 erfüllt, Kriterium 8 offen (kleinster Rest: Delta-Review der Auflagen A1–A5 mit Positivzeile, SHA-gebunden; Art: Review plus eine Zeile in einer neuen `REVIEW-NACHWEIS`-Datei, rund 0,25 PT).**
+**Offene Befunde am Code:** keine (H-b, H-d, H-e, N1, N2 laut SSOT-Notiz erledigt).
+**Betreiberanteile, nicht Teil der REL-1-Akzeptanz:** Branch-Schutz und Rulesets, CODEOWNERS für Release-Pfade (E14; offene PRs #637 und #641), Umgebung `produktion`, Freigabedatei, Kadenz (`BETREIBERAUFGABEN.md`, `BETREIBERAUFGABEN-RELEASE.md`).
+Folge: Status bleibt `REVIEW`; `reviewt` und `integriert` bleiben `false`. REL-2 bleibt BLOCKED: REL-2 hängt von REL-1 ab (Abhängigkeit REL-1; Notiz „Wartet auf REL-1-Review“), REL-3 und REL-4 bleiben BLOCKED.

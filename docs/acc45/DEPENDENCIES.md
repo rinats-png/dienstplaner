@@ -4,7 +4,7 @@ Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (ni
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
 **Ohne Intelligence:** WP-23 = **21–36 PT**
-**Offener Entwicklungsaufwand:** 362,7–621,15 PT in 137 Paketen (zuzüglich 34 externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** 362,9–621,45 PT in 138 Paketen (zuzüglich 34 externe Abnahmen/Entscheidungen)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -134,6 +134,7 @@ flowchart LR
     DEP_2["DEP-2<br/>REVIEW"]
     DEP_3["DEP-3<br/>BLOCKED"]
     DEP_4["DEP-4<br/>BLOCKED"]
+    REL_1["REL-1<br/>REVIEW"]
     REL_2["REL-2<br/>BLOCKED"]
     REL_3["REL-3<br/>BLOCKED"]
     REL_4["REL-4<br/>BLOCKED"]
@@ -360,6 +361,8 @@ flowchart LR
   V4_3a --> V4_6
   V4_3b --> V4_6
   V4_3c --> V4_6
+  REL_1 --> REL_2
+  REL_1 --> REL_3
   REL_3 --> REL_4
   E_7 --> REL_4
   E_8 --> REL_4
@@ -624,7 +627,7 @@ flowchart LR
 | DEP-4 | folge | P3 | 0,5–1 | 0,5–1 | – | – | opus | BLOCKED |
 | REL-0 | acc45 | P1 | 0,5–1 | 0 | – | package.json | opus | INTEGRATED |
 | REL-0c | acc45 | P2 | 0,5–1 | 0,5–1 | REL-0 | – | opus | BLOCKED |
-| REL-1 | folge | P1 | 1–1,5 | 0 | – | – | opus | INTEGRATED |
+| REL-1 | folge | P1 | 1–1,5 | 0,2–0,3 | – | – | opus | REVIEW |
 | REL-2 | folge | P1 | 1–2 | 1–2 | REL-1 | – | opus | BLOCKED |
 | REL-3 | folge | P1 | 1–2 | 1–2 | REL-1, WP-09 | – | opus | BLOCKED |
 | REL-4 | folge | P1 | 1–1,5 | 1–1,5 | REL-3, E-7, E-8 | – | sonnet | BLOCKED |
