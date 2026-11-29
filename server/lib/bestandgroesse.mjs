@@ -13,11 +13,10 @@
      - die Antwort an Leitung, Planung und Betreiber des EIGENEN Raums trägt
        `bestandGroesse: { prozent, warnung }`.
 
-   Die Grenze selbst (RUMPF_MAX in funktionen/daten.mjs) bleibt unverändert und
-   bezieht ihren Wert von hier. Keine Uhr, keine Ablage.
+   Die Grenze selbst (RUMPF_MAX in funktionen/daten.mjs, wertgleich, per Test gepinnt) bleibt unverändert. Keine Uhr, keine Ablage.
    ========================================================================== */
 
-/** Obergrenze eines Voll-PUT (6 MiB) — der Wert von RUMPF_MAX in funktionen/daten.mjs. */
+/** Obergrenze eines Voll-PUT (6 MiB) — wertgleich mit RUMPF_MAX in funktionen/daten.mjs. */
 export const BESTAND_GRENZE_BYTES = 6 * 1024 * 1024;
 /** Ab hier wird gewarnt (4,5 MB, Messung WP-48). */
 export const FRUEHWARNUNG_BYTES = 4_500_000;

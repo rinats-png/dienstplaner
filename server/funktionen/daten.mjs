@@ -4,7 +4,7 @@ import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungP
   protokoll, notbremse, notentlasten, lesenGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
   sperrAuswertungBeginnen, sperrAuswertungenAbwarten } from "../lib/schutz.mjs";
 import { ereignis } from "../lib/gesund-zaehler.mjs";
-import { BESTAND_GRENZE_BYTES, groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT } from "../lib/bestandgroesse.mjs";
+import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT } from "../lib/bestandgroesse.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht } from "../lib/rechte.mjs";
@@ -118,7 +118,7 @@ const antwort = (daten, status = 200, kopf = {}) =>
    gespeichert hat, und weniger als das, was die Plattform ohnehin
    abschneidet. Wer darüber liegt, bekommt 413 und den Rat, zu zerlegen.
    -------------------------------------------------------------------------- */
-const RUMPF_MAX = BESTAND_GRENZE_BYTES;   // 6 MiB, unverändert (lib/bestandgroesse.mjs)
+const RUMPF_MAX = 6 * 1024 * 1024;
 
 /* Wie oft /api/stempeln nach einem echten Konflikt noch einmal versucht,
    jedes Mal aus dem frisch gelesenen Stand. Unter der Raumsperre kann ein
