@@ -83,7 +83,7 @@ export const RECHENPOOL_VORGABEN = Object.freeze({
   gehaltenMb: 256,           // geschätzte Größe aller gehaltenen Ergebnisse höchstens (älteste zuerst verworfen)
   terminateMs: 5000,         // Frist für terminate(); danach gilt der Platz als frei (Review-Hinweis a, Schritt 2)
 });
-/* Schritt 2: Die Werte für den Betrieb (Containerlimit 512m) setzt server/lib/planer-auftrag.mjs (PLANER_POOL_STANDARD, Umgebung CENTRIC_PLANER_*);
+/* Schritt 2: Die Werte für den Betrieb (Containerlimit 512m) setzt server/lib/planer-auftrag.mjs (PLANER_POOL_STANDARD, die Planer-Pool-Variablen der Umgebung);
    diese Vorgaben bleiben die Werte des Moduls für sich (Prüfungen, Werkzeuge). */
 
 /** Zulässiger Bereich je Grenze [min, max]; außerhalb oder keine ganze Zahl ⇒ Vorgabewert. */
