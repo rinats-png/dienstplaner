@@ -118,13 +118,20 @@ describe("fremde Zwischendateien beim Aufräumen", () => {
   it("eine .tmp, die sich nicht löschen lässt, bricht das Aufräumen der übrigen nicht ab", async () => {
     const name = `weg${++zaehler}`;
     const dir = ordner(name);
-    await legeTmp(dir, fremd("a"), 10 * FREMDE_TMP_ALTER_MS);
-    await legeTmp(dir, fremd("b"), 10 * FREMDE_TMP_ALTER_MS);
-    // Ein Ordner namens „.tmp“: stat gelingt, unlink scheitert (EISDIR/EPERM) — die anderen werden trotzdem entfernt.
-    await mkdir(path.join(dir, "ordner.tmp"));
+    const alt = 10 * FREMDE_TMP_ALTER_MS;
+    // Löschbare alte .tmp liegen vor UND nach den nicht löschbaren Einträgen (in jeder Listenreihenfolge ist
+    // mindestens eine dahinter) — ein Abbruch der Schleife am ersten Fehler ließe also eine davon liegen.
+    const dateien = ["0a", "1b", "2c", "x7", "y8", "z9"].map((k) => fremd(k));
+    for (const d of dateien) await legeTmp(dir, d, alt);
+    // Ordner namens „….tmp“, alt: stat gelingt, die Altersprüfung besteht, unlink scheitert (EISDIR/EPERM).
+    const ordnerTmps = ["1ordner.tmp", "5ordner.tmp", "9ordner.tmp"];
+    for (const o of ordnerTmps) {
+      await mkdir(path.join(dir, o));
+      await utimes(path.join(dir, o), SEKUNDEN(T0 - alt), SEKUNDEN(T0 - alt));
+    }
     await getStore(name).setJSON("neu", 1);
     expect(await getStore(name).get("neu", { type: "json" })).toBe(1);
-    expect(await tmps(dir)).toEqual(["ordner.tmp"]);
+    expect(await tmps(dir)).toEqual(ordnerTmps);   // nur die unlöschbaren bleiben, alle löschbaren sind weg
   });
 });
 

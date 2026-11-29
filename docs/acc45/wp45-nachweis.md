@@ -32,7 +32,8 @@ das keine Wirkung.
 
 **Aufräumen von Zwischendateien (Nachtrag 2026-11-29):** Beim ersten Schreibzugriff eines Prozesses auf einen Ordner entfernt
 `ablage.mjs` fremde `.tmp`-Dateien erst nach 60 s ohne Änderung (`FREMDE_TMP_ALTER_MS`); eine frischere gehört womöglich zu einem
-gleichzeitig schreibenden Prozess und bleibt liegen. Eigene `.tmp` (Prozessnummer im Namen) bleiben immer unberührt.
+gleichzeitig schreibenden Prozess und bleibt liegen; entfernt wird sie, sobald sie veraltet ist, beim ersten Schreibzugriff des
+nächsten Prozessstarts auf den Ordner oder nach einem ENOENT-Wiederholen. Eigene `.tmp` (Prozessnummer im Namen) bleiben immer unberührt.
 Test: `pruefungen/ablage-fremde-tmp.test.js`.
 
 ## 2 kontoVereinzeln gegen Raumlöschung

@@ -121,7 +121,9 @@ export const FREMDE_TMP_ALTER_MS = 60_000;
  * stammt und seit FREMDE_TMP_ALTER_MS nicht mehr verändert wurde. Eine frische
  * fremde Zwischendatei kann zu einem Prozess gehören, der gerade schreibt
  * (je Ablage ist nicht garantiert nur ein Prozess aktiv); sie bleibt liegen
- * und wird beim nächsten Aufräumen entfernt, falls sie dann veraltet ist.
+ * und wird beim nächsten Aufräumen entfernt, falls sie dann veraltet ist —
+ * das ist der erste Schreibzugriff des nächsten Prozessstarts auf den Ordner
+ * oder ein Wiederholen nach ENOENT.
  *
  * Läuft je Verzeichnis nur einmal zur Zeit. Vorher betraten fünfzig
  * gleichzeitige Erstschreiber diese Funktion alle vor dem ersten Abschluss,
