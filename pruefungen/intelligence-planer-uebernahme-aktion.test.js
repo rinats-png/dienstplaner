@@ -690,17 +690,28 @@ describe("8. Nachträge Review #614 (C-2, C-3, C-7)", { timeout: 300000 }, () =>
     const halt = new Promise((ok) => { freiHaken = ok; });
     const gehalten = S.B.unterRaumsperre(r.name, () => sperre);
     const pruefung = uebernehmen(v.vorschlag, [0], r.t.LT, false);
-    await new Promise((ok) => setTimeout(ok, 50));
+    await new Promise((ok) => setTimeout(ok, 50));   // zeit-ok: nur Reihenfolge in der Sperr-Warteschlange (Prüfung vor Übernahme)
     S.A._pruefhaken.vorSchreiben = () => halt;
     const echt = uebernehmen(v.vorschlag, [0], r.t.LT);
-    await new Promise((ok) => setTimeout(ok, 50));
-    freiSperre();
-    await gehalten;
-    const p = await pruefung;
-    expect(p.status).toBe(200);
-    const dritte = await uebernehmen(v.vorschlag, [0], r.t.LT);
-    expect([dritte.status, dritte.code]).toEqual([409, "uebernahme-laeuft"]);
-    freiHaken();
+    try {
+      /* Kein Zeitfenster: warten, bis die echte Übernahme ihre Marke WIRKLICH gesetzt hat (sie hängt dann in der Raumsperre-Warteschlange). */
+      let marke = false;
+      for (let i = 0; i < 600 && !marke; i++) {
+        marke = !!(S.A._vorschlaege.roh(v.vorschlag) || {}).laeuft;
+        if (!marke) await new Promise((ok) => setTimeout(ok, 25));   // zeit-ok: Abfrageintervall, kein Zeitfenster
+      }
+      expect(marke, "die echte Übernahme setzt ihre Marke").toBe(true);
+      freiSperre();
+      await gehalten;
+      const p = await pruefung;
+      expect(p.status).toBe(200);
+      /* Ohne Bestätigung: gleiche Absage aus der Marke, hält aber nie selbst Marke oder Raumsperre (kein Selbst-Deadlock bei Lastspitzen). */
+      const dritte = await uebernehmen(v.vorschlag, [0], r.t.LT, false);
+      expect([dritte.status, dritte.code]).toEqual([409, "uebernahme-laeuft"]);
+    } finally {
+      freiSperre();
+      freiHaken();
+    }
     expect((await echt).status).toBe(200);
   });
 });
