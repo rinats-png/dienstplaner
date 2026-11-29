@@ -236,6 +236,79 @@ entfernt (3 rot); Schwere zurück auf „unter 8 h“ (11 rot); Planprüfung wie
 (8 h Ruhe → `danger`, zwei Stellen), `intelligence-altplan` (Konflikt Spät→Früh `danger`), `import-schichtmodelle-imp6`
 (Modellbefund 8 h → `danger`).
 
+## Nachtrag 2026-11-29: Rufbereitschaft nur über die Form (P5) und Zeitumstellung in Sperre und Ersatzsuche
+
+Branch `hotfix/v40-br-verteilung-rufmerker`, PR offen, integriert erst mit dessen Merge. Status unverändert.
+
+**Entscheidung (Betreiber, 2026-11-29, P5):** „Ein bloßer Merker ‚Rufbereitschaft‘ reicht nicht aus, um tatsächlich
+geleistete Arbeit aus einer Ruhezeitprüfung auszunehmen.“ Die bisherige Sonderbehandlung der Einsatzprüfung bleibt
+Maßstab, keine Abschwächung; die Rechtsfrage Rufbereitschaft bleibt extern offen.
+
+**Befund.** `ruhezeitAusgenommen` (`server/lib/regelwerk.mjs`) nahm seit #635 jede Dienstart mit `form: "ruf"`,
+`rufbereitschaft === true` **oder** `ruhezeitNeutral === true` aus. Wirkung in Einsatzprüfung/Sperre
+(`fachpruefung.mjs`, Ruhezeit und Tagesgrenze), Planprüfung (`engine/befunde.mjs`), Ersatzsuche
+(`engine/ersatzfakten.mjs`), geteiltem Dienst (`modul-geteilterdienst.mjs`) und BR-Zählung (`br-auswertung.mjs`).
+Der Server prüfte nicht, ob der Merker zur Form passt — ein Regeldienst mit Merker (API, Altdaten) hebelte bei
+geplanten Diensten Ruhezeit, Tagesgrenze über zehn Stunden und BR-Zählung aus.
+
+**Prüfung `ruhezeitNeutral`.** Der Merker ist eine Ableitung der Form: `DIENSTFORMEN` (`server/lib/lohnrechnung.mjs`)
+setzt `ruhezeitNeutral: true` nur bei „ruf“; die Maske (`src/ansichten/dienstarten.jsx`) setzt beide Merker aus der Form;
+Demo (`src/lib/fachlogik.js`, Rufbereitschaft „RB“ mit `form: "ruf"`), Leer-, Pilot- und Anlage-Vorlagen setzen sie
+`false`. Eine legitime nicht arbeitende Form außer „ruf“ gibt es nicht (Frei/Urlaub sind keine Dienstarten). Daher:
+an die Form gebunden statt eigener Ausnahme.
+
+**Maßnahmen.** (1) `ruhezeitAusgenommen = (da) => !!da && da.form === "ruf"` — eine Funktion für alle Pfade, ein Merker
+allein wirkt nicht. (2) Schreibweg: `bestandRufmerkerFehler` (`regelwerk.mjs`), aufgerufen in PUT `/api/bestand` (Voll-
+und Teilweg) und beim Anlegen (`server/funktionen/daten.mjs`): eine NEUE oder in Form/Merker GEÄNDERTE Dienstart mit
+Merker ohne Form „ruf“ → 422 `DIENSTART_RUFMERKER_OHNE_FORM` mit Grund, Abhilfe und Feld; nichts gespeichert. Eine
+unveränderte gespeicherte Dienstart blockiert nie (auch nicht bei Umbenennung). (3) Maske: ein gespeicherter Merker ohne
+Form steht sichtbar als unwirksam im Hinweis zu „Art des Dienstes“ (`rufmerkerOhneForm`).
+**Ist-Zeiten (belegt, nicht erweitert):** Tatsächlich geleistete Zeit — bestätigte Ist-Zeiten aus Stempeln, auch Einsätze
+während einer Rufbereitschaft — prüfen die Ist-Hinweise ohne Ruf-Ausnahme (`server/lib/zeitregeln.mjs` Z. 109–132:
+`TAGESGRENZE`, `RUHEZEIT` gegen bestätigte Zeiten von Vor- und Folgetag). Ob Einsätze aus der Rufbereitschaft als eigener
+Prüffall erfasst werden sollen, bleibt offen (Rechtsfrage).
+**Nicht angefasst:** `src/pruefung.jsx` (Selbsttest-Kopie, nur auf Anforderung geladen, Z. 920 `!da.ruhezeitNeutral`);
+Zählung der Rufbereitschaftsstunden in `isteinfrieren.mjs` Z. 512 und `src/lib/fachlogik.js` Z. 2988 (Anrechnung, keine
+Ruhezeitprüfung); Leiste „Nicht gespeichert“ zeigt für den neuen 422 den allgemeinen Titel (die Oberfläche erzeugt den
+Widerspruch nie, sie setzt die Merker aus der Form).
+
+**Verhaltensänderung für Bestandsbetriebe (deutlich).** Dienstarten mit Merker (`rufbereitschaft` oder
+`ruhezeitNeutral`), aber Form ≠ „ruf“ (oder ohne Form), werden jetzt geprüft wie ein Regeldienst: neue sperrende
+Ruhezeitbefunde (unter 11 h), Hinweis Tagesgrenze über zehn Stunden, Zählung in der BR-Auswertung. Keine automatische
+Umschreibung gespeicherter Dienstarten, keine Migration; die Maske kennzeichnet den Fall, wer die Form auf
+„Rufbereitschaft“ stellt, hat die Ausnahme wieder. Demo-, Leer-, Pilot- und Tarifvorlagen sind nicht betroffen (geprüft:
+R10 „Vorlagen sind stimmig“).
+
+**Zeitumstellung (Zusatzauftrag, termingebunden).** Planprüfung (`befunde.mjs` Z. 111), Planer-Kern (`rechenkern.mjs`
+Z. 135) und Ist/Lohn rechneten die Umstellung ein (`uhrversatz`, Sprungpunkt 02:00), die Sperre beim Speichern
+(`einteilungsBefunde`, `fachpruefung.mjs`) und Ersatzsuche/Near-Miss/Ausfall-Vorschlag (`ruheZuNachbarn`/`ruheIst`,
+Vorgabe `zeitumstellung = false`) nicht. Korrektur: `fachpruefung.mjs` Ruhe `+ uhrversatz(…)` (dieselbe Funktion wie
+`befunde.mjs`); `ersatzfakten.mjs` Vorgabe `zeitumstellung = true` (ist + Spielraum = Grenze bleibt); BR-Zählung
+„Ruhezeit unter 11 h“ ebenso mit `uhrversatz`. **Verhaltensänderung:** März (Nacht zum letzten Sonntag, 23 h): eine
+Folge mit 11 h nach Uhr (tatsächlich 10 h) sperrt jetzt beim Speichern und wird nicht mehr als Ersatz angeboten —
+Planungen, die vorher durchgingen, erhalten eine **neue Sperre** (Risiko ab Speichern der Märzpläne). Oktober (25 h):
+10 h nach Uhr (tatsächlich 11 h) sperren nicht mehr; die BR-Zählung zählt dort einen Fall weniger.
+Nachentscheidung (Betreiber, 2026-11-29, B): auch die Tagesgrenze der Einsatzprüfung (`fachpruefung.mjs`, Hinweis
+„Dienst über 10 Stunden“) und die BR-Zählung „Dienste über zehn Stunden“ rechnen mit `dauerAm` (vorhandene
+Umstellungsrechnung): März — ein Nachtdienst mit 10,5 h nach Uhr (tatsächlich 9,5 h) ist kein Hinweis mehr; Oktober —
+10 h nach Uhr (tatsächlich 11 h) ist einer. **Vergangenheit:** Die Sperre wirkt nicht rückwirkend — der Schreibweg prüft
+nur neue oder geänderte Einteilungen; ein gespeicherter Märzplan 2026 bleibt stehen und blockiert andere Änderungen
+nicht (geprüft); Planprüfung und BR-Auswertung zeigen abgelaufene Monate mit der richtigen Rechnung.
+**Bekannte Lücke (nicht korrigiert, nicht als zweifelsfrei dargestellt):** Ältere Stempel ohne `startAm` in der doppelten
+Herbststunde (02:00–02:59) gelten als die spätere Stunde (`server/lib/zeiterfassung.mjs` Z. 83–87); ein Beginn in der
+ersten Stunde wird eine Stunde zu kurz gerechnet. Diese Altdaten werden nicht still umgedeutet; eine Kennzeichnung als
+Prüffall ist ein eigener Folgepunkt (Ist-Weg, nicht Teil dieses Schnitts).
+
+**Prüfungen.** `pruefungen/ruhezeit-einstellung.test.js` R7 (angepasst: Merker allein nimmt nicht aus, bis 2026-11-29
+erwartet), R9 (Gleichlauf Planprüfung = Sperre = Planer-Prüfstand = Ersatzsuche = Tagesgrenze = BR-Zählung für
+Regeldienst mit Merker; Form „ruf“ ausgenommen), R10 (Schreibweg-Regel, Vorlagen, Maske), R11 (März 2027 Sperre,
+Oktober 2027 keine Sperre, Gegenprobe gewöhnliches Wochenende, BR-Zählung), R12 (Tagesgrenze März/Oktober,
+BR-Zählung lange Dienste, abgelaufene Monate 2026 in Planprüfung und BR-Auswertung);
+`pruefungen/ruhezeit-einstellung-schreibweg.test.js` S6a–S6c (HTTP: unveränderte Altdaten-Dienstart 200, neue/geänderte
+widersprüchliche 422 ohne Speichern, stimmig 200) und Z1–Z4 (HTTP: gespeicherter Märzplan 2026 blockiert nichts;
+März 2027 403 „Ruhezeit unter 11 Stunden“, nichts gespeichert; Oktober 2027 mit Dienst bis Mitternacht 200; gewöhnliches
+Wochenende 403); `fachpruefung-server.test.js` (Merker allein: Sperre). Mutationen siehe PR-Beschreibung.
+
 ## Nachtrag 2026-11-29: Anlage: Rückmeldung (Review zu #635)
 
 Die Betreiber-Anlage (`MandantAnlegen`) lässt die Ruhezeit frei eintippen. Ein Wert außerhalb 11 bis 24 h hätte den Betrieb

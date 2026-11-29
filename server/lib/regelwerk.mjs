@@ -342,22 +342,68 @@ export function bestandRuhezeitFehler(altBestand, neuBestand) {
 
 /* --------------------------------------------------------------------------
    VON DER RUHEZEITPRÜFUNG AUSGENOMMENE DIENSTE — eine Funktion für alle Prüfpfade
-   Ausgenommen ist eine Dienstart, die als Rufbereitschaft gekennzeichnet ist:
-   form „ruf", Merker rufbereitschaft === true oder ruhezeitNeutral === true
-   (Nutzerentscheidung WP-22). Begründung: Rufbereitschaft ist nach der
+   Ausgenommen ist nur eine Dienstart der Form Rufbereitschaft (form „ruf").
+   Betreiberentscheidung 2026-11-29 (P5): „Ein bloßer Merker ‚Rufbereitschaft‘
+   reicht nicht aus, um tatsächlich geleistete Arbeit aus einer
+   Ruhezeitprüfung auszunehmen." Die Merker rufbereitschaft und
+   ruhezeitNeutral sind Ableitungen der Form (DIENSTFORMEN in
+   lohnrechnung.mjs: ruhezeitNeutral nur bei „ruf"; die Oberfläche setzt
+   beide aus der Form, dienstarten.jsx) und wirken allein nicht mehr — bis
+   2026-11-29 nahm jeder der drei aus, auch einen Regeldienst mit Merker
+   (Ruhezeit, Tagesgrenze, BR-Zählung). Neue oder geänderte Dienstarten mit
+   Merker ohne Form „ruf" weist der Schreibweg ab (bestandRufmerkerFehler).
+   Begründung der Ausnahme: Rufbereitschaft ist nach der
    Rechtsprechung keine Arbeitszeit, solange kein Einsatz erfolgt; sie
    unterbricht die Ruhezeit nicht und braucht keine. Tatsächliche Einsätze
    aus der Rufbereitschaft kennt die Planung nicht (Sonderregel für ihren
    Ausgleich in Krankenhäusern und Pflege: § 5 Abs. 3 ArbZG). Nicht
    ausgenommen: Bereitschaftsdienst (Arbeitszeit) und jede andere Form.
-   HINWEIS FÜR DIE FACHLICHE PRÜFUNG (nicht entschieden): Ob ein reiner
-   Merker ruhezeitNeutral ohne form „ruf" ausreichen soll und wie Einsätze aus
-   der Rufbereitschaft zu erfassen sind, ist eine offene Rechtsfrage.
-   Maßstab ist die bisherige Einsatzprüfung (fachpruefung.mjs); die
-   Planprüfung (befunde.mjs) und der geteilte Dienst nutzen dieselbe Funktion.
+   OFFEN (extern): die Rechtsfrage Rufbereitschaft und wie Einsätze aus der
+   Rufbereitschaft zu erfassen sind. Tatsächlich geleistete Zeit (Stempel,
+   Ist) prüfen die Ist-Hinweise ohne Ruf-Ausnahme. Einsatz-, Planprüfung
+   (befunde.mjs), geteilter Dienst, Ersatzsuche und BR-Auswertung nutzen
+   dieselbe Funktion.
    -------------------------------------------------------------------------- */
-/** Ist die Dienstart von der Ruhezeitprüfung ausgenommen (Rufbereitschaft)? @param {any} da */
-export const ruhezeitAusgenommen = (da) => !!da && (da.form === "ruf" || da.rufbereitschaft === true || da.ruhezeitNeutral === true);
+/** Ist die Dienstart von der Ruhezeitprüfung ausgenommen (Rufbereitschaft)? Nur form „ruf"; ein Merker allein nie. @param {any} da */
+export const ruhezeitAusgenommen = (da) => !!da && da.form === "ruf";
+
+export const RUFMERKER_UNGUELTIG_CODE = "DIENSTART_RUFMERKER_OHNE_FORM";
+/** Trägt die Dienstart einen Rufbereitschafts-Merker, ohne die Form „ruf" zu haben? @param {any} da */
+export const rufmerkerOhneForm = (da) => !!da && typeof da === "object"
+  && (da.rufbereitschaft === true || da.ruhezeitNeutral === true) && da.form !== "ruf";
+
+/**
+ * Schreibweg (PUT /api/bestand, Voll- und Teilweg; Anlegen mit altBestand null): die erste Dienstart, die NEU ist
+ * oder deren Form bzw. Merker sich GEÄNDERT haben und die einen Rufbereitschafts-Merker ohne Form „ruf" trägt
+ * (P5, 2026-11-29). Eine unveränderte gespeicherte Dienstart blockiert nie (keine Umschreibung, keine Migration;
+ * ihr Merker ist ohnehin wirkungslos).
+ * @param {any} altBestand gespeicherter Bestand (oder null) @param {any} neuBestand zu schreibender Bestand
+ * @returns {{ grund: string, feld: string } | null}
+ */
+export function bestandRufmerkerFehler(altBestand, neuBestand) {
+  const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  const kennung = (da) => [da.form, da.rufbereitschaft, da.ruhezeitNeutral].map((x) => JSON.stringify(x ?? null)).join("|");
+  const alt = new Map();
+  for (const m of altBestand && Array.isArray(altBestand.mandanten) ? altBestand.mandanten : []) {
+    if (!objekt(m)) continue;
+    for (const da of Array.isArray(m.dienstarten) ? m.dienstarten : []) if (objekt(da)) alt.set(`${m.id}\u0000${da.id}`, kennung(da));
+  }
+  const neu = neuBestand && Array.isArray(neuBestand.mandanten) ? neuBestand.mandanten : [];
+  for (let i = 0; i < neu.length; i++) {
+    const m = neu[i];
+    if (!objekt(m) || !Array.isArray(m.dienstarten)) continue;
+    for (let j = 0; j < m.dienstarten.length; j++) {
+      const da = m.dienstarten[j];
+      if (!rufmerkerOhneForm(da)) continue;
+      if (alt.get(`${m.id}\u0000${da.id}`) === kennung(da)) continue;     // unverändert: nie blockieren
+      return { grund: `Die Dienstart „${String(da.name || da.id || "").slice(0, 60)}“ ist als Rufbereitschaft markiert, hat aber nicht die Art „Rufbereitschaft“. `
+        + "Ein Merker allein nimmt einen Dienst nicht von Ruhezeit und Tageshöchstarbeitszeit aus. "
+        + "Wählen Sie als Art des Dienstes „Rufbereitschaft“ oder entfernen Sie den Merker.",
+        feld: `mandanten[${i}].dienstarten[${j}]` };
+    }
+  }
+  return null;
+}
 
 export function ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter = 1) {
   const [, ende] = fenster(datumDavor, dienstDavor);

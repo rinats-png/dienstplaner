@@ -1,10 +1,13 @@
 /* ==========================================================================
-   WP-27 — AUSWERTUNG FÜR DEN BETRIEBSRAT: nur Aggregate, Mindestgruppe 3
+   WP-27 — AUSWERTUNG FÜR DEN BETRIEBSRAT: nur Aggregate, Mindestgruppe k = 5
 
    Der Betriebsrat (audit.view) bekommt aus dem vollständigen Bestand Summen je
    Monat und Einheit: Dienste, Nachtdienste, Sonntagsdienste, lange Dienste,
-   Ruhezeit unter 11 Stunden, bestätigte Ist-Stunden. Unter drei Personen keine
+   Ruhezeit unter 11 Stunden, bestätigte Ist-Stunden. Unter fünf Personen keine
    Zahlen; ist eine Einheit gesperrt, auch die Gesamtzeile des Monats.
+   k = 5 seit 2026-11-29 (Betreiberentscheidung P1, server/lib/kleingruppe.mjs),
+   vorher 3: die Fixtures sind entsprechend vergrößert (k − 1 unterdrückt, k
+   angezeigt), die Grenze selbst prüft „Mindestgruppe k = 5“ unten.
    Personen werden nie genannt. Andere Rollen bekommen das Feld nicht; mitgeschickt
    wird es nie gespeichert.
 
@@ -26,13 +29,14 @@ const HEUTE = heuteBerlin();
 const tag = (n) => tagePlus(HEUTE, n);
 const person = (id, rolle, einheit, extra = {}) => ({ id, vorname: "V", nachname: `NAME-${id}`, rolle, bereich: einheit, status: "aktiv",
   geburtstag: "1980-01-01", zugehoerigkeit: einheit === "ALLE" ? [] : [{ ab: "2020-01-01", einheitId: einheit }], ...extra });
+const GROSS = ["g1", "g2", "g3", "g4", "g5"], KLEIN = ["k1", "k2", "k3", "k4"];
 const bestand = () => ({ version: 1, stand: 7, mandanten: [{ id: "m1", name: "Haus",
   einheiten: [{ id: "gross", versatzTage: 0 }, { id: "klein", versatzTage: 0 }],
   dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }, { id: "N", name: "Nacht", start: "22:00", ende: "06:00", pause: 30 },
     { id: "L", name: "Lang", start: "07:00", ende: "19:00", pause: 30 }],
   zyklus: { tage: ["F", "F", "F", "F", "F", "-", "-"] }, anker: "2026-01-05", einstellungen: { ruhezeit: 11 },
-  personen: [person("g1", "mitarbeiter", "gross"), person("g2", "mitarbeiter", "gross"), person("g3", "mitarbeiter", "gross"),
-    person("k1", "mitarbeiter", "klein"), person("k2", "mitarbeiter", "klein"),
+  /* k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3: „gross“ 3 → 5 Personen (k), „klein“ 2 → 4 Personen (k − 1). */
+  personen: [...GROSS.map((id) => person(id, "mitarbeiter", "gross")), ...KLEIN.map((id) => person(id, "mitarbeiter", "klein")),
     person("p1", "planer", "ALLE"), person("l1", "leitung", "ALLE"), person("r1", "betriebsrat", "ALLE")],
   abweichungen: { [`g1|${tag(-3)}`]: "N", [`g2|${tag(-3)}`]: "L", [`g3|${tag(-10)}`]: "F" },
   erfassung: { [`g3|${tag(-10)}`]: { start: "06:00", ende: "15:00", bestaetigt: true } },
@@ -58,7 +62,7 @@ const testAblage = (raeume = []) => {
 describe("die Auswertung selbst", () => {
   const a = betriebsratAuswertung(bestand().mandanten[0], HEUTE);
   const zeile = (monat, eid) => a.zeilen.find((z) => z.monat === monat && z.einheitId === eid);
-  it("Mindestgruppe: die Einheit mit zwei Personen ohne Zahlen", () => {
+  it("Mindestgruppe: die Einheit mit vier Personen (k − 1) ohne Zahlen", () => {   // k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3 (zwei Personen)
     const z = zeile(HEUTE.slice(0, 7), "klein");
     expect(z).toEqual({ monat: HEUTE.slice(0, 7), einheitId: "klein", personen: `<${BR_MINDESTGRUPPE}`, gesperrt: true });
   });
@@ -70,7 +74,7 @@ describe("die Auswertung selbst", () => {
     const monat = tag(-3).slice(0, 7);
     const z = zeile(monat, "gross");
     expect(z.gesperrt).toBe(false);
-    expect(z.personen).toBe(3);
+    expect(z.personen).toBe(5);                                            // k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3
     expect(z.nachtdienste).toBeGreaterThanOrEqual(1);
     expect(z.langeDienste).toBeGreaterThanOrEqual(1);
     expect(z.istErfasst).toBeNull();
@@ -94,7 +98,7 @@ describe("Ist-Zeiten: Mindestgruppe der Beitragenden, Wartezeit, Zweitsperre (F1
         if (i < b) erfassung[`${pre}${i}|${TAG}`] = { start: "06:00", ende: "15:00", bestaetigt: true };
       }
     };
-    neu("a", 4, bestaetigt, "A");
+    neu("a", 6, bestaetigt, "A");                                          // k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3: A 4 → 6 Personen
     if (zweiteEinheit) neu("b", zweiteEinheit, zweiteBestaetigt, "B");
     return { id: "m1", name: "Haus", einheiten: [{ id: "A", versatzTage: 0 }, { id: "B", versatzTage: 0 }],
       dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }],
@@ -103,46 +107,50 @@ describe("Ist-Zeiten: Mindestgruppe der Beitragenden, Wartezeit, Zweitsperre (F1
   };
   const z = (m, heute, eid) => betriebsratAuswertung(m, heute).zeilen.find((r) => r.monat === "2026-05" && r.einheitId === eid);
 
-  it("eine Einheit mit 4 Personen, nur eine bestätigt: kein Ist (vorher: 8,5 Stunden einer Person)", () => {
+  it("eine Einheit mit 6 Personen, nur eine bestätigt: kein Ist (vorher: 8,5 Stunden einer Person)", () => {
     const r = z(mit(1), SPAET, "A");
-    expect(r.personen).toBe(4);
+    expect(r.personen).toBe(6);
     expect(r.gesperrt).toBe(false);
     expect(r.istStunden).toBeNull();
     expect(r.istErfasst).toBeNull();
     expect(JSON.stringify(r)).not.toMatch(/8\.5|8,5/);
   });
-  it("zwei bestätigt: weiter kein Ist; drei: die Summe", () => {
-    expect(z(mit(2), SPAET, "A").istStunden).toBeNull();
-    const r = z(mit(3), SPAET, "A");
-    expect(r.istErfasst).toBe(3);
-    expect(r.istStunden).toBe(25.5);
+  /* k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3: Grenze 4/5 statt 2/3 Beitragende; 5 × 8,5 h = 42,5 h. */
+  it("vier bestätigt (k − 1): weiter kein Ist; fünf (k): die Summe", () => {
+    expect(z(mit(4), SPAET, "A").istStunden).toBeNull();
+    expect(z(mit(4), SPAET, "A").istErfasst).toBeNull();
+    const r = z(mit(5), SPAET, "A");
+    expect(r.istErfasst).toBe(5);
+    expect(r.istStunden).toBe(42.5);
   });
-  it("vor Ablauf der Frist zum Nachbestätigen: kein Ist, auch mit drei Beitragenden", () => {
-    expect(z(mit(3), FRUEH, "A").istStunden).toBeNull();
-    expect(z(mit(3), "2026-05-20", "A").istStunden).toBeNull();            // Monat noch nicht abgeschlossen
-    expect(z(mit(3), SPAET, "A").istStunden).toBe(25.5);
+  it("vor Ablauf der Frist zum Nachbestätigen: kein Ist, auch mit fünf Beitragenden", () => {
+    expect(z(mit(5), FRUEH, "A").istStunden).toBeNull();
+    expect(z(mit(5), "2026-05-20", "A").istStunden).toBeNull();            // Monat noch nicht abgeschlossen
+    expect(z(mit(5), SPAET, "A").istStunden).toBe(42.5);
   });
-  it("Differenzbildung: zwei Stände vor Ablauf der Frist (vorher drei, nachher vier Bestätigungen) ergeben dieselbe Ausgabe", () => {
-    const a = JSON.stringify(betriebsratAuswertung(mit(3), FRUEH));
-    const b = JSON.stringify(betriebsratAuswertung(mit(4), FRUEH));
-    expect(b).toBe(a);                                                     // die vierte Person ist nicht als Unterschied sichtbar
+  it("Differenzbildung: zwei Stände vor Ablauf der Frist (vorher fünf, nachher sechs Bestätigungen) ergeben dieselbe Ausgabe", () => {
+    const a = JSON.stringify(betriebsratAuswertung(mit(5), FRUEH));
+    const b = JSON.stringify(betriebsratAuswertung(mit(6), FRUEH));
+    expect(b).toBe(a);                                                     // die sechste Person ist nicht als Unterschied sichtbar
   });
-  it("Zweitsperre für das Ist: trägt eine Einheit mit 1–2 Personen bei, fällt auch das Ist der Gesamtzeile weg", () => {
-    const m = mit(3, { zweiteEinheit: 3, zweiteBestaetigt: 2 });
-    expect(z(m, SPAET, "A").istStunden).toBe(25.5);
+  it("Zweitsperre für das Ist: trägt eine Einheit mit 1 bis k − 1 Personen bei, fällt auch das Ist der Gesamtzeile weg", () => {
+    const m = mit(5, { zweiteEinheit: 5, zweiteBestaetigt: 4 });           // B: Plan mit 5 Personen (frei), Ist von 4 (unter k)
+    expect(z(m, SPAET, "A").istStunden).toBe(42.5);
+    expect(z(m, SPAET, "B").gesperrt).toBe(false);
     expect(z(m, SPAET, "B").istStunden).toBeNull();
     const gesamt = z(m, SPAET, null);
     expect(gesamt.gesperrt).toBe(false);
     expect(gesamt.istStunden).toBeNull();                                  // sonst Gesamt minus A = B
     expect(gesamt.istErfasst).toBeNull();
   });
-  it("beide Einheiten mit je drei Beitragenden: die Gesamtzeile zeigt die Summe", () => {
-    const m = mit(3, { zweiteEinheit: 3, zweiteBestaetigt: 3 });
-    expect(z(m, SPAET, null).istStunden).toBe(51);
+  it("beide Einheiten mit je fünf Beitragenden: die Gesamtzeile zeigt die Summe", () => {
+    const m = mit(5, { zweiteEinheit: 5, zweiteBestaetigt: 5 });
+    expect(z(m, SPAET, null).istStunden).toBe(85);                         // 2 × 42,5
+    expect(z(m, SPAET, null).istErfasst).toBe(10);
   });
   it("eine Einheit ganz ohne Ist sperrt die Gesamtzeile nicht", () => {
-    const m = mit(3, { zweiteEinheit: 3, zweiteBestaetigt: 0 });
-    expect(z(m, SPAET, null).istStunden).toBe(25.5);
+    const m = mit(5, { zweiteEinheit: 5, zweiteBestaetigt: 0 });
+    expect(z(m, SPAET, null).istStunden).toBe(42.5);
   });
 });
 
@@ -168,7 +176,7 @@ describe("Hintergrundrechnung: Raum + Tag, Mindestabstand, Schreiblast (F2, N1)"
   });
   it("zwei Räume mit gleicher Betriebskennung und gleichem Tag teilen nie ein Ergebnis", async () => {
     const voll = { raum: "raum-1", heute: HEUTE, mandant: bestand().mandanten[0] };
-    const anders = { raum: "raum-2", heute: HEUTE, mandant: mandant(["g1", "g2", "g3"]) };   // gleiche id „m1“, andere Leute
+    const anders = { raum: "raum-2", heute: HEUTE, mandant: mandant(GROSS) };   // gleiche id „m1“, andere Leute
     const a = (await warte(voll)).wert;
     const b = (await warte(anders)).wert;
     expect(JSON.stringify(a)).not.toBe(JSON.stringify(b));
@@ -181,7 +189,7 @@ describe("Hintergrundrechnung: Raum + Tag, Mindestabstand, Schreiblast (F2, N1)"
     const alt = { raum: "raum-3", heute: HEUTE, mandant: bestand().mandanten[0], jetzt: t0 };
     const a = (await warte(alt)).wert;
     const gestartet = auswertungStatistik().gestartet;
-    const neu = { raum: "raum-3", heute: HEUTE, mandant: mandant(["g1", "g2", "g3"]), jetzt: t0 + BR_NEUBERECHNUNG_MS - 1000 };
+    const neu = { raum: "raum-3", heute: HEUTE, mandant: mandant(GROSS), jetzt: t0 + BR_NEUBERECHNUNG_MS - 1000 };
     const r = auswertungHolen(neu);
     expect(r.fertig).toBe(true);
     expect(JSON.stringify(r.wert)).toBe(JSON.stringify(a));
@@ -190,7 +198,7 @@ describe("Hintergrundrechnung: Raum + Tag, Mindestabstand, Schreiblast (F2, N1)"
   it("nach dem Mindestabstand wird neu gerechnet; bis dahin gilt das letzte Ergebnis (nie „wird berechnet“)", async () => {
     const alt = { raum: "raum-4", heute: HEUTE, mandant: bestand().mandanten[0] };
     const a = (await warte(alt)).wert;
-    const spaeter = { raum: "raum-4", heute: HEUTE, mandant: mandant(["g1", "g2", "g3"]), jetzt: Date.now() + BR_NEUBERECHNUNG_MS + 1000 };
+    const spaeter = { raum: "raum-4", heute: HEUTE, mandant: mandant(GROSS), jetzt: Date.now() + BR_NEUBERECHNUNG_MS + 1000 };
     const r1 = auswertungHolen(spaeter);
     expect(r1.fertig).toBe(true);                                           // das alte Ergebnis, sofort
     expect(JSON.stringify(r1.wert)).toBe(JSON.stringify(a));
@@ -247,11 +255,12 @@ describe("Hintergrundrechnung: Raum + Tag, Mindestabstand, Schreiblast (F2, N1)"
 /* Restpunkt N1(3): Ist nach Fristende einfrieren — keine Differenz aus zwei Ausgaben. */
 describe("Ist nach der Frist: eingefroren, Korrekturen nur ausgewiesen", () => {
   const SPAET = "2026-06-20";
+  /* k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3: 6 Personen, 5 bestätigt (vorher 4 und 3); 5 × 8,5 h = 42,5 h. */
   const mitErfassung = (stunden) => {
     const personen = [], erfassung = {};
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       personen.push(person(`a${i}`, "mitarbeiter", "A"));
-      if (i < 3) erfassung[`a${i}|2026-05-12`] = { start: "06:00", ende: i === 0 ? stunden : "15:00", bestaetigt: true };
+      if (i < 5) erfassung[`a${i}|2026-05-12`] = { start: "06:00", ende: i === 0 ? stunden : "15:00", bestaetigt: true };
     }
     return { id: "m1", name: "Haus", einheiten: [{ id: "A", versatzTage: 0 }], dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }],
       zyklus: { tage: ["F", "F", "F", "F", "F", "-", "-"] }, anker: "2026-01-05", einstellungen: {}, personen, abweichungen: {}, erfassung,
@@ -264,20 +273,20 @@ describe("Ist nach der Frist: eingefroren, Korrekturen nur ausgewiesen", () => {
   it("die Planung korrigiert eine bestätigte Zeit nach der Frist: die Ausgabe bleibt, mit Hinweis ohne Zahl", async () => {
     const jetzt = Date.now();
     const erste = zeile((await warte({ raum: "frost", heute: SPAET, mandant: mitErfassung("15:00"), jetzt })).wert);
-    expect(erste.istStunden).toBe(25.5);
+    expect(erste.istStunden).toBe(42.5);
     const spaeter = { raum: "frost", heute: SPAET, mandant: mitErfassung("17:00"), jetzt: jetzt + BR_NEUBERECHNUNG_MS + 1000 };
     const zweite = auswertungHolen(spaeter);
     for (let i = 0; i < 400 && auswertungHolen({ ...spaeter, jetzt }).berechnetUm === zweite.berechnetUm; i++) await new Promise((w) => setTimeout(w, 5));
     const z2 = zeile(auswertungHolen({ ...spaeter, jetzt }).wert);
     expect(zweite.fertig).toBe(true);
-    expect(z2.istStunden).toBe(25.5);                                      // nicht 27,5: keine Differenz von 2 Stunden
-    expect(z2.istErfasst).toBe(3);
+    expect(z2.istStunden).toBe(42.5);                                      // nicht 44,5: keine Differenz von 2 Stunden
+    expect(z2.istErfasst).toBe(5);
     expect(z2.istKorrigiert).toBe(true);
     expect(erste.istKorrigiert).toBeUndefined();
   });
   it("ohne Korrektur kein Hinweis", async () => {
     const jetzt = Date.now();
-    await warte({ raum: "ruhig", heute: SPAET, mandant: mitErfassung("15:00"), jetzt });
+    expect(zeile((await warte({ raum: "ruhig", heute: SPAET, mandant: mitErfassung("15:00"), jetzt })).wert).istStunden).toBe(42.5);   // das Ist steht wirklich da
     const erst = auswertungHolen({ raum: "ruhig", heute: SPAET, mandant: mitErfassung("15:00"), jetzt: jetzt + BR_NEUBERECHNUNG_MS + 1000 });
     for (let i = 0; i < 400 && auswertungHolen({ raum: "ruhig", heute: SPAET, mandant: mitErfassung("15:00"), jetzt }).berechnetUm === erst.berechnetUm; i++) await new Promise((w) => setTimeout(w, 5));
     expect(zeile(auswertungHolen({ raum: "ruhig", heute: SPAET, mandant: mitErfassung("15:00") }).wert).istKorrigiert).toBeUndefined();
@@ -324,16 +333,17 @@ describe("Mandantentrennung im Zwischenspeicher: zwei Betriebe in einem Raum (K1
   });
   it("das Eingefrorene gehört ebenfalls zum Betrieb", async () => {
     const SPAET = "2026-06-20";
+    /* k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3: 6 Personen, 5 bestätigt (vorher 4 und 3). */
     const mit = (id, stunden) => {
-      const m = betriebMit(id, 4, "A");
-      for (let i = 0; i < 3; i++) m.erfassung[`${id}-${i}|2026-05-12`] = { start: "06:00", ende: i === 0 ? stunden : "15:00", bestaetigt: true };
+      const m = betriebMit(id, 6, "A");
+      for (let i = 0; i < 5; i++) m.erfassung[`${id}-${i}|2026-05-12`] = { start: "06:00", ende: i === 0 ? stunden : "15:00", bestaetigt: true };
       return m;
     };
     const a = await warte({ raum: "frost2", heute: SPAET, mandant: mit("mA", "15:00") });
     const b = await warte({ raum: "frost2", heute: SPAET, mandant: mit("mB", "17:00") });
     const z = (w) => w.zeilen.find((r) => r.monat === "2026-05" && r.einheitId === "A");
-    expect(z(a.wert).istStunden).toBe(25.5);
-    expect(z(b.wert).istStunden).toBe(27.5);                              // nicht das eingefrorene Ist des anderen Betriebs
+    expect(z(a.wert).istStunden).toBe(42.5);                              // 5 × 8,5 h
+    expect(z(b.wert).istStunden).toBe(44.5);                              // + 2 h: nicht das eingefrorene Ist des anderen Betriebs
     expect(z(b.wert).istKorrigiert).toBeUndefined();
   });
 });
@@ -343,11 +353,12 @@ describe("Ist eingefroren: dauerhaft, ein Neustart ändert die Ausgabe nicht", (
   const SPAET = "2026-06-20";
   /* Der Raum besteht (kern:<raum>) — ohne Kern schreibt die Auswertung nichts mehr (Nachtrag B2). */
   const ablageNeu = () => testAblage(["neustart", "laufend", "defekt", "voll", "aufraeumen"]);
+  /* k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3: 6 Personen, 5 bestätigt (vorher 4 und 3); 5 × 8,5 h = 42,5 h. */
   const mitErfassung = (stunden, id = "m1") => {
     const personen = [], erfassung = {};
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       personen.push(person(`a${i}`, "mitarbeiter", "A"));
-      if (i < 3) erfassung[`a${i}|2026-05-12`] = { start: "06:00", ende: i === 0 ? stunden : "15:00", bestaetigt: true };
+      if (i < 5) erfassung[`a${i}|2026-05-12`] = { start: "06:00", ende: i === 0 ? stunden : "15:00", bestaetigt: true };
     }
     return { id, name: "Haus", einheiten: [{ id: "A", versatzTage: 0 }], dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }],
       zyklus: { tage: ["F", "F", "F", "F", "F", "-", "-"] }, anker: "2026-01-05", einstellungen: {}, personen, abweichungen: {}, erfassung,
@@ -360,11 +371,11 @@ describe("Ist eingefroren: dauerhaft, ein Neustart ändert die Ausgabe nicht", (
   it("Neustart zwischen den Ausgaben: 24 Stunden vorher, 26 Stunden nachher (Korrektur der Einzelperson) — dieselbe Zahl, Hinweis", async () => {
     const ablage = ablageNeu();
     const vorher = zeile((await warte({ raum: "neustart", heute: SPAET, mandant: mitErfassung("15:00"), ablage })).wert);
-    expect(vorher.istStunden).toBe(25.5);
+    expect(vorher.istStunden).toBe(42.5);
     auswertungenVergessen();                                              // der Prozess startet neu: der Speicher ist leer, die Ablage bleibt
     const nachher = zeile((await warte({ raum: "neustart", heute: SPAET, mandant: mitErfassung("17:00"), ablage })).wert);
-    expect(nachher.istStunden).toBe(25.5);                                // nicht 27,5
-    expect(nachher.istErfasst).toBe(3);
+    expect(nachher.istStunden).toBe(42.5);                                // nicht 44,5
+    expect(nachher.istErfasst).toBe(5);
     expect(nachher.istKorrigiert).toBe(true);
     expect(vorher.istKorrigiert).toBeUndefined();
   });
@@ -375,14 +386,14 @@ describe("Ist eingefroren: dauerhaft, ein Neustart ändert die Ausgabe nicht", (
     const spaeter = { raum: "laufend", heute: SPAET, mandant: mitErfassung("17:00"), ablage, jetzt: t + BR_NEUBERECHNUNG_MS + 1000 };
     const erst = auswertungHolen(spaeter);
     for (let i = 0; i < 600 && auswertungHolen({ ...spaeter, jetzt: t }).berechnetUm === erst.berechnetUm; i++) await new Promise((w) => setTimeout(w, 5));
-    expect(zeile(auswertungHolen({ ...spaeter, jetzt: t }).wert).istStunden).toBe(25.5);
+    expect(zeile(auswertungHolen({ ...spaeter, jetzt: t }).wert).istStunden).toBe(42.5);
   });
   it("Ablage nicht lesbar: das Ist der Zeile wird nicht ausgegeben (fail-closed), nichts wird geraten", async () => {
     const kaputt = { ...ablageNeu(), get: async () => { throw new Error("Ablage nicht erreichbar"); } };
     const w = (await warte({ raum: "defekt", heute: SPAET, mandant: mitErfassung("15:00"), ablage: kaputt })).wert;
     expect(zeile(w).istStunden).toBeNull();
     expect(zeile(w).istErfasst).toBeNull();
-    expect(zeile(w).personen).toBe(4);                                     // Plan-Zahlen bleiben
+    expect(zeile(w).personen).toBe(6);                                     // Plan-Zahlen bleiben
   });
   it("Ablage nicht beschreibbar: ebenfalls kein Ist (nichts ausgeben, was nicht gesichert ist)", async () => {
     const schreibsperre = { ...ablageNeu(), setJSON: async () => { throw new Error("voll"); }, setJSONWennNeu: async () => { throw new Error("voll"); } };
@@ -408,26 +419,27 @@ const B_F = { id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }
 const bBetrieb = (personen, erfassung, extra = {}) => ({ id: "m1", name: "Haus", einheiten: [{ id: "A", versatzTage: 0 }, { id: "B", versatzTage: 0 }],
   dienstarten: [B_F], zyklus: { tage: ["F", "F", "F", "F", "F", "-", "-"] }, anker: "2026-01-05", einstellungen: {}, personen, abweichungen: {}, erfassung,
   abwesenheiten: [], nachrichten: [], anfragen: [], bestaetigungen: [], ...extra });
-/** Einheit A: 4 Personen, a0–a2 bestätigt (a0 nach der Korrektur bis 17 Uhr). Einheit B: 3 Personen, b0/b1 bestätigt, b2 langer Dienst in Prüfung (oder bestätigt). */
+/** Einheit A: 6 Personen, a0–a4 bestätigt (a0 nach der Korrektur bis 17 Uhr). Einheit B: 5 Personen, b0–b3 bestätigt, b4 langer Dienst in Prüfung (oder bestätigt, `b2`).
+    k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3: A vorher 4 Personen/3 bestätigt, B 3 Personen/2 bestätigt (b2 offen). */
 const zweiEinheiten = ({ korrektur = false, b2 = false } = {}) => {
   const personen = [], erfassung = {};
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6; i++) {
     personen.push(person(`a${i}`, "mitarbeiter", "A"));
-    if (i < 3) erfassung[`a${i}|${B_TAG}`] = { start: "06:00", ende: i === 0 && korrektur ? "17:00" : "15:00", bestaetigt: true };
+    if (i < 5) erfassung[`a${i}|${B_TAG}`] = { start: "06:00", ende: i === 0 && korrektur ? "17:00" : "15:00", bestaetigt: true };
   }
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 5; i++) {
     personen.push(person(`b${i}`, "mitarbeiter", "B"));
-    erfassung[`b${i}|${B_TAG}`] = i < 2 || b2 ? { start: "06:00", ende: "15:00", bestaetigt: true }
+    erfassung[`b${i}|${B_TAG}`] = i < 4 || b2 ? { start: "06:00", ende: "15:00", bestaetigt: true }
       : { start: "06:00", ende: "17:30", bestaetigt: false, grund: "LANGER_DIENST" };
   }
   return bBetrieb(personen, erfassung);
 };
-/** Nur Einheit A mit 4 Personen, drei bestätigt. */
+/** Nur Einheit A mit 6 Personen, fünf bestätigt (k = 5 seit 2026-11-29, Betreiberentscheidung P1; vorher 4 und drei). */
 const nurA = (korrektur = false) => {
   const personen = [], erfassung = {};
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6; i++) {
     personen.push(person(`a${i}`, "mitarbeiter", "A"));
-    if (i < 3) erfassung[`a${i}|${B_TAG}`] = { start: "06:00", ende: i === 0 && korrektur ? "17:00" : "15:00", bestaetigt: true };
+    if (i < 5) erfassung[`a${i}|${B_TAG}`] = { start: "06:00", ende: i === 0 && korrektur ? "17:00" : "15:00", bestaetigt: true };
   }
   return bBetrieb(personen, erfassung, { einheiten: [{ id: "A", versatzTage: 0 }] });
 };
@@ -455,12 +467,12 @@ describe("Nachtrag WP-27b B1/B3: das Ist eines Monats atomar eingefroren", () =>
     it(`Sonde P1 (${mitAblage ? "Ablage" : "ohne Ablage"}): Korrektur + späte Bestätigung — Gesamt − B − A ergibt nie die Korrektur einer Einzelperson`, async () => {
       const ablage = mitAblage ? testAblage(["p1"]) : null;
       const erste = await neuRechnen({ raum: "p1", heute: B_SPAET, mandant: zweiEinheiten(), ablage });
-      expect(zeileVon(erste, "A").istStunden).toBe(25.5);
-      expect(zeileVon(erste, "B").istStunden).toBeNull();                 // 2 Beitragende
+      expect(zeileVon(erste, "A").istStunden).toBe(42.5);                 // 5 × 8,5 h
+      expect(zeileVon(erste, "B").istStunden).toBeNull();                 // 4 Beitragende (k − 1)
       expect(zeileVon(erste, null).istStunden).toBeNull();                // Zweitsperre
-      /* Danach: die Leitung korrigiert a0 um +2 h und bestätigt den offenen Dienst von b2. */
+      /* Danach: die Leitung korrigiert a0 um +2 h und bestätigt den offenen Dienst von b4. */
       const zweite = await neuRechnen({ raum: "p1", heute: B_SPAET, mandant: zweiEinheiten({ korrektur: true, b2: true }), ablage });
-      expect(zeileVon(zweite, "A")).toMatchObject({ istStunden: 25.5, istErfasst: 3, istKorrigiert: true });
+      expect(zeileVon(zweite, "A")).toMatchObject({ istStunden: 42.5, istErfasst: 5, istKorrigiert: true });
       expect(zeileVon(zweite, "B")).toMatchObject({ istStunden: null, istErfasst: null, istNichtVerfuegbar: true });
       expect(zeileVon(zweite, null)).toMatchObject({ istStunden: null, istErfasst: null, istNichtVerfuegbar: true });
       for (const w of [erste, zweite]) expect(differenz(w)).toBe(0);
@@ -475,9 +487,9 @@ describe("Nachtrag WP-27b B1/B3: das Ist eines Monats atomar eingefroren", () =>
     const erste = await neuRechnen({ raum: "p2", heute: B_SPAET, mandant: zweiEinheiten({ b2: true }), ablage });
     for (const eid of ["A", "B", null]) expect(zeileVon(erste, eid).istStunden, String(eid)).toBeNull();
     const zweite = await neuRechnen({ raum: "p2", heute: B_SPAET, mandant: zweiEinheiten({ korrektur: true, b2: true }), ablage });
-    expect(zeileVon(zweite, "A").istStunden).toBe(27.5);
-    expect(zeileVon(zweite, "B").istStunden).toBe(25.5);
-    expect(zeileVon(zweite, null).istStunden).toBe(53);
+    expect(zeileVon(zweite, "A").istStunden).toBe(44.5);                  // 5 × 8,5 + 2 (Korrektur a0)
+    expect(zeileVon(zweite, "B").istStunden).toBe(42.5);                  // 5 × 8,5
+    expect(zeileVon(zweite, null).istStunden).toBe(87);
     for (const w of [erste, zweite]) expect(differenz(w)).toBe(0);
   });
   it("ein Schlüssel je Monat (brist:<raum>:<betrieb>:<monat>), keine Schlüssel je Einheit", async () => {
@@ -485,7 +497,7 @@ describe("Nachtrag WP-27b B1/B3: das Ist eines Monats atomar eingefroren", () =>
     await neuRechnen({ raum: "schluessel", heute: B_SPAET, mandant: zweiEinheiten({ b2: true }), ablage });
     const brist = [...ablage.daten.keys()].filter((k) => k.startsWith("brist:"));
     expect(brist).toEqual([istSchluessel("schluessel", "m1", "2026-05")]);
-    expect(ablage.daten.get(brist[0]).zeilen).toEqual({ A: { istStunden: 25.5, istErfasst: 3 }, B: { istStunden: 25.5, istErfasst: 3 }, "*": { istStunden: 51, istErfasst: 6 } });
+    expect(ablage.daten.get(brist[0]).zeilen).toEqual({ A: { istStunden: 42.5, istErfasst: 5 }, B: { istStunden: 42.5, istErfasst: 5 }, "*": { istStunden: 85, istErfasst: 10 } });
   });
   it("B3: ein anderer Lauf hat den Monat zwischen Lesen und Schreiben eingefroren — ausgegeben wird der gespeicherte Rahmen, nicht der eigene", async () => {
     const ablage = testAblage(["rennen"]);
@@ -553,9 +565,10 @@ describe("Nachtrag WP-27b B2/B4: keine Waisen nach der Raumlöschung, Aufräumen
 
 describe("Nachtrag WP-27b B5: Ist wie im Stundenkonto, Rufbereitschaft wie in der Fachprüfung", () => {
   const SA = "2026-05-16";                                                   // Samstag: kein Plan
-  const vier = (erf = () => null, extra = {}) => {
+  /* k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3: sechs statt vier Personen, fünf statt drei Beitragende. */
+  const sechs = (erf = () => null, extra = {}) => {
     const personen = [], erfassung = {};
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       personen.push(person(`a${i}`, "mitarbeiter", "A"));
       const e = erf(i);
       if (e) Object.assign(erfassung, e);
@@ -565,37 +578,51 @@ describe("Nachtrag WP-27b B5: Ist wie im Stundenkonto, Rufbereitschaft wie in de
   const bestaetigt = (i, e = {}) => ({ [`a${i}|${B_TAG}`]: { start: "06:00", ende: "15:00", bestaetigt: true, ...e } });
   const zeileA = (m) => zeileVon(betriebsratAuswertung(m, B_SPAET), "A");
 
-  it("(a) WP-13: bestätigte ungeplante Dienste zählen im Ist und bei den Beitragenden (6 statt 3); an einem Abwesenheitstag nicht", () => {
-    const m = vier((i) => ({ ...(i < 3 ? bestaetigt(i) : {}),
+  it("(a) WP-13: bestätigte ungeplante Dienste zählen im Ist und bei den Beitragenden (10 statt 5); an einem Abwesenheitstag nicht", () => {
+    const m = sechs((i) => ({ ...(i < 5 ? bestaetigt(i) : {}),
       [`a${i}|${SA}`]: { start: "08:00", ende: "12:00", bestaetigt: true, ungeplant: true } }),
-    { abwesenheiten: [{ personId: "a3", von: SA, bis: SA, art: "krank" }] });
+    { abwesenheiten: [{ personId: "a5", von: SA, bis: SA, art: "krank" }] });
     const z = zeileA(m);
-    expect(z.istErfasst).toBe(6);
-    expect(z.istStunden).toBe(37.5);                                       // 3 × 8,5 + 3 × 4
-    expect(z.dienste).toBe(zeileA(vier((i) => (i < 3 ? bestaetigt(i) : null))).dienste);   // der Plan bleibt der Plan
+    expect(z.istErfasst).toBe(10);
+    expect(z.istStunden).toBe(62.5);                                       // 5 × 8,5 + 5 × 4 (a5 abwesend: ihr ungeplanter Dienst zählt nicht)
+    expect(z.dienste).toBe(zeileA(sechs((i) => (i < 5 ? bestaetigt(i) : null))).dienste);   // der Plan bleibt der Plan
   });
-  it("(a) nur bestätigte ungeplante Dienste: drei Beitragende allein aus ungeplanten Diensten geben das Ist frei", () => {
-    const z = zeileA(vier((i) => (i < 3 ? { [`a${i}|${SA}`]: { start: "08:00", ende: "12:00", bestaetigt: true, ungeplant: true } } : null)));
-    expect(z.istErfasst).toBe(3);
-    expect(z.istStunden).toBe(12);
-    const offen = zeileA(vier((i) => (i < 3 ? { [`a${i}|${SA}`]: { start: "08:00", ende: "12:00", bestaetigt: false, ungeplant: true } } : null)));
-    expect(offen.istStunden).toBeNull();                                   // unbestätigt zählt nicht
+  it("(a) nur bestätigte ungeplante Dienste: fünf Beitragende allein aus ungeplanten Diensten geben das Ist frei, vier nicht", () => {
+    const ungeplant = (n, b = true) => sechs((i) => (i < n ? { [`a${i}|${SA}`]: { start: "08:00", ende: "12:00", bestaetigt: b, ungeplant: true } } : null));
+    const z = zeileA(ungeplant(5));
+    expect(z.istErfasst).toBe(5);
+    expect(z.istStunden).toBe(20);                                         // 5 × 4 h
+    expect(zeileA(ungeplant(4)).istStunden).toBeNull();                    // k − 1
+    expect(zeileA(ungeplant(5, false)).istStunden).toBeNull();             // unbestätigt zählt nicht
   });
-  it("(b) WP-14: die bei der Korrektur genannte Pause gilt (26 statt 25,5) — dieselbe Rechnung wie das Konto (istZeitFuer)", () => {
-    const m = vier((i) => (i < 3 ? bestaetigt(i, i === 0 ? { pause: 0 } : {}) : null));
+  it("(b) WP-14: die bei der Korrektur genannte Pause gilt (43 statt 42,5) — dieselbe Rechnung wie das Konto (istZeitFuer)", () => {
+    const m = sechs((i) => (i < 5 ? bestaetigt(i, i === 0 ? { pause: 0 } : {}) : null));
     const z = zeileA(m);
-    expect(z.istStunden).toBe(26);
-    const konto = m.personen.slice(0, 3).reduce((s, p) => s + istZeitFuer(m, p, B_TAG, B_F).std, 0);
+    expect(z.istStunden).toBe(43);                                         // 9 + 4 × 8,5
+    const konto = m.personen.slice(0, 5).reduce((s, p) => s + istZeitFuer(m, p, B_TAG, B_F).std, 0);
     expect(z.istStunden).toBe(Math.round(konto * 10) / 10);
   });
-  for (const merker of [{ rufbereitschaft: true }, { ruhezeitNeutral: true }, { form: "ruf" }]) {
-    it(`(c) Rufbereitschaft mit ${JSON.stringify(merker)}: kein langer Dienst, kein Ruhezeitverstoß (0 statt 3)`, () => {
-      const R = { id: "R", name: "Ruf", start: "16:00", ende: "06:00", ...merker };
-      const m = vier(() => null, { dienstarten: [B_F, R], abweichungen: { [`a0|${B_TAG}`]: "R", [`a1|${B_TAG}`]: "R", [`a2|${B_TAG}`]: "R" } });
-      const z = zeileA(m);
+  /* Dienst 16–6 Uhr (14 h) für a0–a2 am Dienstag; am Mittwoch Frühdienst ab 6 Uhr: als Arbeitszeit drei lange Dienste und drei Ruhezeiten unter 11 h. */
+  const mitR = (merker) => {
+    const R = { id: "R", name: "Ruf", start: "16:00", ende: "06:00", ...merker };
+    return zeileA(sechs(() => null, { dienstarten: [B_F, R], abweichungen: { [`a0|${B_TAG}`]: "R", [`a1|${B_TAG}`]: "R", [`a2|${B_TAG}`]: "R" } }));
+  };
+  it("(c) Rufbereitschaft mit {\"form\":\"ruf\"}: kein langer Dienst, kein Ruhezeitverstoß (0 statt 3)", () => {
+    const z = mitR({ form: "ruf" });
+    expect(z.gesperrt).toBe(false);
+    expect(z.langeDienste).toBe(0);
+    expect(z.ruhezeitUnter11).toBe(0);
+    expect(mitR({ form: "ruf", rufbereitschaft: true, ruhezeitNeutral: true })).toMatchObject({ langeDienste: 0, ruhezeitUnter11: 0 });
+  });
+  /* P5 2026-11-29: Merker allein nimmt nicht aus — ohne form „ruf“ zählt der Dienst wie ein Regeldienst (bis dahin 0). */
+  for (const merker of [{ rufbereitschaft: true }, { ruhezeitNeutral: true }, { rufbereitschaft: true, ruhezeitNeutral: true }]) {
+    it(`(c) nur Merker ${JSON.stringify(merker)} ohne form „ruf“: gezählt wie ein Regeldienst (3 lange Dienste, 3 Ruhezeiten unter 11 h)`, () => {
+      const z = mitR(merker);
       expect(z.gesperrt).toBe(false);
-      expect(z.langeDienste).toBe(0);
-      expect(z.ruhezeitUnter11).toBe(0);
+      expect(z.langeDienste).toBe(3);
+      expect(z.ruhezeitUnter11).toBe(3);
+      const regel = mitR({});
+      expect({ langeDienste: z.langeDienste, ruhezeitUnter11: z.ruhezeitUnter11 }).toEqual({ langeDienste: regel.langeDienste, ruhezeitUnter11: regel.ruhezeitUnter11 });
     });
   }
   it("(c) Quelltext: dieselbe Merkerfunktion wie die Fachprüfung, keine eigene form-Abfrage", () => {
@@ -603,6 +630,97 @@ describe("Nachtrag WP-27b B5: Ist wie im Stundenkonto, Rufbereitschaft wie in de
     expect(q).toMatch(/import \{[^}]*\brufbereitschaft\b[^}]*\} from "\.\/fachpruefung\.mjs"/);
     expect(q).not.toMatch(/form !== "ruf"|form === "ruf"/);
     expect(q).toMatch(/import \{[^}]*\bistZeitFuer\b[^}]*\} from "\.\/istdaten\.mjs"/);
+  });
+});
+
+/* Betreiberentscheidung 2026-11-29 (P1, server/lib/kleingruppe.mjs): zentrale Mindestgruppe k = 5, je Betrieb nur
+   erhöhbar (einstellungen.kleingruppeK, ganze Zahl), nie unter 5. Vorher hier k = 3. */
+describe("Mindestgruppe k = 5 (Betreiberentscheidung 2026-11-29, P1)", () => {
+  /** Ein Betrieb mit je einer Einheit E<n> aus n Personen (alle mit Frühdienst nach dem Zyklus). */
+  const mitEinheiten = (groessen, einstellungen = {}) => {
+    const personen = [];
+    for (const n of groessen) for (let i = 0; i < n; i++) personen.push(person(`e${n}-${i}`, "mitarbeiter", `E${n}`));
+    return bBetrieb(personen, {}, { einheiten: groessen.map((n) => ({ id: `E${n}`, versatzTage: 0 })), einstellungen });
+  };
+  const mai = (m) => {
+    const w = betriebsratAuswertung(m, B_SPAET);
+    return { mindest: w.mindestgruppe, z: (eid) => zeileVon(w, eid) };
+  };
+  const unterdrueckt = (z, k) => expect(z).toEqual({ monat: "2026-05", einheitId: z.einheitId, personen: `<${k}`, gesperrt: true });   // keine Zahlen
+  const gezeigt = (z, n) => { expect(z.gesperrt).toBe(false); expect(z.personen).toBe(n); expect(z.dienste).toBeGreaterThan(0); };
+
+  it("die Untergrenze ist 5 und steht in der Ausgabe", () => {
+    expect(BR_MINDESTGRUPPE).toBe(5);
+    expect(mai(mitEinheiten([5])).mindest).toBe(5);
+  });
+  it("Einheiten mit 3 und 4 Personen: „<5“, gesperrt, keine Zahlen; mit 5 Personen: Zahlen; die Gesamtzeile gesperrt, solange eine Einheit unter 5 liegt", () => {
+    const { z } = mai(mitEinheiten([3, 4, 5]));
+    unterdrueckt(z("E3"), 5);
+    unterdrueckt(z("E4"), 5);
+    gezeigt(z("E5"), 5);
+    unterdrueckt(z(null), 5);                                              // Zweitsperre: sonst Gesamt − E5 = E3 + E4
+    unterdrueckt(mai(mitEinheiten([4, 6])).z(null), 5);
+  });
+  it("keine Einheit unter 5: die Gesamtzeile zeigt die Zahlen", () => {
+    const { z } = mai(mitEinheiten([5, 6]));
+    gezeigt(z("E5"), 5);
+    gezeigt(z("E6"), 6);
+    gezeigt(z(null), 11);
+  });
+  it("ein Betrieb mit kleingruppeK 7: 5 und 6 Personen unterdrückt, 7 angezeigt", () => {
+    const { mindest, z } = mai(mitEinheiten([5, 6, 7], { kleingruppeK: 7 }));
+    expect(mindest).toBe(7);
+    unterdrueckt(z("E5"), 7);
+    unterdrueckt(z("E6"), 7);
+    gezeigt(z("E7"), 7);
+    unterdrueckt(z(null), 7);
+    gezeigt(mai(mitEinheiten([7, 8], { kleingruppeK: 7 })).z(null), 15);
+  });
+  for (const k of [3, 0, -1, "9", 4.5]) {
+    it(`kleingruppeK ${JSON.stringify(k)}: wirksam 5 (nie senkbar, ungültig zählt nicht)`, () => {
+      const { mindest, z } = mai(mitEinheiten([4, 5], { kleingruppeK: k }));
+      expect(mindest).toBe(5);
+      unterdrueckt(z("E4"), 5);
+      gezeigt(z("E5"), 5);
+    });
+  }
+});
+
+/* Kleingruppenschutz auch für Eingefrorenes (2026-11-29): Ein Rahmen, der noch unter k = 3 eingefroren wurde, gibt
+   das Ist einer Zeile, die heute unter k = 5 liegt, nicht mehr aus. */
+describe("Eingefrorenes Ist unter k = 3: heute unter k, nicht mehr ausgegeben", () => {
+  beforeEach(() => auswertungenVergessen());
+  /** Einheit A: 6 Personen (der Plan ist frei), davon n mit bestätigtem Ist (je 8,5 h). */
+  const mitIst = (n) => {
+    const personen = [], erfassung = {};
+    for (let i = 0; i < 6; i++) {
+      personen.push(person(`a${i}`, "mitarbeiter", "A"));
+      if (i < n) erfassung[`a${i}|${B_TAG}`] = { start: "06:00", ende: "15:00", bestaetigt: true };
+    }
+    return bBetrieb(personen, erfassung, { einheiten: [{ id: "A", versatzTage: 0 }] });
+  };
+  const alterRahmen = (ablage, raum, stunden, n) => {
+    const k = istSchluessel(raum, "m1", "2026-05");
+    ablage.daten.set(k, { am: "2026-06-15T00:00:00.000Z", zeilen: { A: { istStunden: stunden, istErfasst: n }, "*": { istStunden: stunden, istErfasst: n } } });
+    return k;
+  };
+  for (const n of [3, 4]) {
+    it(`Rahmen mit Ist für A (damals ${n} ≥ 3), heute ${n} Beitragende: istStunden und istErfasst null, nicht der eingefrorene Wert`, async () => {
+      const raum = `frost-k${n}`;
+      const ablage = testAblage([raum]);
+      const k = alterRahmen(ablage, raum, n * 8.5, n);
+      const w = await neuRechnen({ raum, heute: B_SPAET, mandant: mitIst(n), ablage });
+      expect(zeileVon(w, "A")).toMatchObject({ gesperrt: false, personen: 6, istStunden: null, istErfasst: null });
+      expect(zeileVon(w, null)).toMatchObject({ gesperrt: false, istStunden: null, istErfasst: null });
+      expect(ablage.daten.get(k).zeilen.A).toEqual({ istStunden: n * 8.5, istErfasst: n });   // der Rahmen bleibt, wie er ist (keine Umschreibung)
+    });
+  }
+  it("Gegenprobe: heute 5 Beitragende — der eingefrorene Rahmen gilt weiter (mit Korrekturhinweis)", async () => {
+    const ablage = testAblage(["frost-k5"]);
+    alterRahmen(ablage, "frost-k5", 40, 5);
+    const w = await neuRechnen({ raum: "frost-k5", heute: B_SPAET, mandant: mitIst(5), ablage });
+    expect(zeileVon(w, "A")).toMatchObject({ istStunden: 40, istErfasst: 5, istKorrigiert: true });   // nicht die frische Rechnung 42,5
+    expect(zeileVon(w, null)).toMatchObject({ istStunden: 40, istErfasst: 5 });
   });
 });
 
@@ -763,8 +881,8 @@ describe("GET /api/br-auswertung je Rolle (F4)", () => {
       dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }], zyklus: { tage: ["F", "F", "F", "F", "F", "-", "-"] },
       anker: "2026-01-05", personen });
     const e = await Z.B.bestandSchreiben(Z.laden(), raum, { version: 5, mandanten: [
-      betrieb("m1", "e1", [...leute("x", 5, "e1"), { id: "p_1", vorname: "Rina", nachname: "Schmitt", rolle: "leitung", status: "aktiv", bereich: "ALLE", imSchichtdienst: false }]),
-      betrieb("m2", "e2", [...leute("y", 3, "e2"), { id: "r2", vorname: "Rat", nachname: "Zwei", rolle: "betriebsrat", status: "aktiv", bereich: "ALLE", imSchichtdienst: false }]),
+      betrieb("m1", "e1", [...leute("x", 7, "e1"), { id: "p_1", vorname: "Rina", nachname: "Schmitt", rolle: "leitung", status: "aktiv", bereich: "ALLE", imSchichtdienst: false }]),
+      betrieb("m2", "e2", [...leute("y", 5, "e2"), { id: "r2", vorname: "Rat", nachname: "Zwei", rolle: "betriebsrat", status: "aktiv", bereich: "ALLE", imSchichtdienst: false }]),
     ] }, { durch: "Pruefung" });
     expect(e.ok, JSON.stringify(e)).toBe(true);
     const k = await Z.kontoAnlegen(`br6-zwei-${Date.now()}@example.org`);
@@ -778,7 +896,7 @@ describe("GET /api/br-auswertung je Rolle (F4)", () => {
     const zeilen = r.daten.auswertung.zeilen;
     expect(zeilen.length).toBeGreaterThan(0);
     expect(new Set(zeilen.map((z) => z.einheitId))).toEqual(new Set(["e2", null]));
-    expect(zeilen.filter((z) => z.einheitId === null).every((z) => z.personen === 3)).toBe(true);
+    expect(zeilen.filter((z) => z.einheitId === null).every((z) => z.personen === 5)).toBe(true);   // k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3: Betrieb 2 mit 5 statt 3, Betrieb 1 mit 7 statt 5 Personen
     expect(JSON.stringify(r.daten)).not.toMatch(/"e1"|NAME-|Rina/);
   }, LIMIT);
   /* Nachtrag WP-27b B6: ein Betrieb ohne Kennung — klarer Fehler statt endlos 202. */

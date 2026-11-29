@@ -42,9 +42,11 @@ const dienstart = (m, id) => (m.dienstarten || []).find((x) => x.id === id) || n
  * Ruhezeit in Minuten zwischen der Dienstart `da` am Tag `d` und den Diensten der Person an den zwei Tagen davor
  * und danach (Rufbereitschaft zählt nicht, wie in der Fachprüfung). `vor` = die kürzeste Ruhezeit zu einem Dienst
  * davor (null: keiner), `kuerzeste` = die kürzeste über alle Nachbarn (null: keiner).
+ * Zeitumstellung (2026-11-29): Vorgabe `true` — wie Planprüfung und Einsatzsperre (fachpruefung.mjs); vorher rechneten
+ * Near-Miss, Spielraum und Ausfall-Vorschlag nach der Uhr. `{ zeitumstellung: false }` nur noch ausdrücklich.
  * @returns {{ vor: number|null, kuerzeste: number|null }}
  */
-export function ruheZuNachbarn(m, p, d, da, { zeitumstellung = false } = {}) {
+export function ruheZuNachbarn(m, p, d, da, { zeitumstellung = true } = {}) {
   let vor = null, kuerzeste = null;
   if (!da || !da.start || !da.ende || rufbereitschaft(da)) return { vor, kuerzeste };
   const [nStart, nEnde] = fenster(d, da);
@@ -66,12 +68,12 @@ export function ruheZuNachbarn(m, p, d, da, { zeitumstellung = false } = {}) {
 
 /**
  * ruhezeit.ist — die EINE Rechnung der geplanten Ruhezeit vor dem Dienst `da` am Tag `d` (Minuten, gerundet; null: kein
- * Dienst davor). Verhalten wie bisher, nichts geändert: Der Ruhezeitbefund der Planprüfung rechnet mit Zeitumstellung
- * (`{ zeitumstellung: true }`, Rechenkern), Near-Miss, Spielraum, RB-5 und Ausfall-Vorschlag ohne (Vorgabe), damit
- * ist + Spielraum = Grenze bleibt. Ob alle Pfade die Zeitumstellung zählen sollen, ist offen (wp-i20-nachweis.md).
+ * Dienst davor). Seit 2026-11-29 rechnen alle Pfade mit Zeitumstellung (Vorgabe `true`): Ruhezeitbefund der Planprüfung
+ * (Rechenkern), Einsatzsperre (fachpruefung.mjs), Near-Miss, Spielraum, RB-5 und Ausfall-Vorschlag — ist + Spielraum =
+ * Grenze bleibt (vorher waren die letzten vier ohne, die offene Frage aus wp-i20-nachweis.md ist damit beantwortet).
  * @returns {number|null}
  */
-export function ruheIst(m, p, d, da, { zeitumstellung = false } = {}) {
+export function ruheIst(m, p, d, da, { zeitumstellung = true } = {}) {
   const { vor } = ruheZuNachbarn(m, p, d, da, { zeitumstellung });
   return vor === null ? null : Math.round(vor);
 }

@@ -103,4 +103,61 @@ mitgeschicktes Feld wird nie im Bestand gespeichert, Oberfläche (Ansicht, Expor
 - Qualifikationen mit `nurStatus` bekommt der Betriebsrat nicht; zählt eine Mindestbesetzung oder Aufgabe auf sie, meldet
   die Oberfläche für ihn eine fehlende Qualifikation (wie für Beschäftigte) — offen.
 - Mehrarbeit gegenüber dem Soll und Konten sind nicht Teil der Auswertung (Konten enthalten Lohnbezug).
-- Die Mindestgruppe 3 und der Umfang sind eine fachliche Festlegung für die Betriebsvereinbarung.
+- Die Mindestgruppe (seit 2026-11-29 k = 5, vorher 3, siehe Nachtrag unten) und der Umfang sind eine fachliche Festlegung für die Betriebsvereinbarung.
+
+## Nachtrag 2026-11-29: Kleingruppenschutz k = 5 und Verteilungsanzeige (P1)
+
+Branch `hotfix/v40-br-verteilung-rufmerker`, PR offen, integriert erst mit dessen Merge. Status unverändert. Keine
+Rechtsfreigabe: Berechtigungsgrundlage und Zweck (Betriebsrat, Schichtverantwortung) bestätigen Datenschutz und
+Mitbestimmung extern.
+
+**Entscheidungen (Betreiber, 2026-11-29).** P1: zentrale Mindestgruppe k = 5, je Betrieb nur erhöhbar, nie unter 5,
+keine parallelen Konstanten; aggregierte Verteilungsanzeigen mit Kleingruppenschutz bevorzugt; keine pauschale
+personenbezogene Leistungs-/Verhaltensauswertung für den Betriebsrat; gesetzliche Informationsrechte (der Plan selbst:
+Namen und Dienste, `sicht.mjs` `abweichungen` voll) bleiben. P1-A: Die Schichtverantwortung behält die Verteilung im
+EIGENEN Bereich, ohne Rangfolge, Ausreißerbewertung und Gesundheitsbezüge; Leitung/Planung unverändert.
+
+**Befund (releaseblockierend).** Die Ansicht „Verteilung“ (`src/ansichten/verteilung.jsx`, Navigation
+`src/app/navigation.js` nur `staff.view`) zeigte je Person Name, Einheit, Wochenendnächte, Feiertags-, Nacht- und
+Wochenenddienste, kurzfristige Änderungen, Abweichung vom Mittel, Rangfolge (Sortierung nach Belastung) und
+Ausreißer-Diagramme („überdurchschnittlich belastet“), im Browser aus dem Bestand gerechnet — unabhängig von jedem
+Intelligence-Schalter erreichbar für Betriebsrat, Schichtverantwortung und einen Zugang der Altrolle „kunde“. Zusätzlich:
+Für die Schichtverantwortung rechnete die Ansicht über ALLE Personen des Betriebs (fremde Bereiche und Pool trägt ihr
+Bestand gekürzt, aber mit Plan), nicht nur über den eigenen Bereich. `PlanerVerteilung` (nur Leitung/Planung,
+`planerRechte`) ohne Befund.
+
+**Maßnahmen.** (a) Navigation: Verteilung `OHNE_BR_KUNDE:staff.view` (neues Präfix in `ansichtErlaubt`: nicht für den
+Betriebsrat, nicht für `zugangRolle === "kunde"` — auch nicht mit gewählter Leitungsperson, wie die
+Planer-Verteilung). Der Betriebsrat hat für die Belastung die vorhandene „Auswertung (Betriebsrat)“ mit Summen je Monat
+und Einheit (Nacht-, Sonntagsdienste, lange Dienste, Ruhezeit unter 11 h) und Kleingruppenschutz — keine neue Auswertung
+gebaut. (b) Schichtverantwortung (`verteilung.jsx`): nur Personen mit `sichtbereich` „eigen“/„bereich“ (Server,
+`schichtPersonSicht`/`umfangVon`), ohne Kennzeichnung die Einheit am Stichtag; Zähler je Person nach Namen sortiert;
+ohne Abweichung vom Mittel je Person, ohne Hervorhebung, ohne Ausreißer-Diagramme; Spannweite und Mittel bleiben als
+Gruppenwerte des eigenen Bereichs. Die Ansicht zeigt keine Abwesenheitsgründe (sie zählt nur Dienste und kurzfristige
+Änderungen; Gründe gehen der Schichtverantwortung ohnehin nicht hinaus, `schichtAbwesenheiten`). Keine
+Rechteänderung, keine neue Berechtigung. (c) EINE Mindestgruppe: `server/lib/kleingruppe.mjs` (`KLEINGRUPPE_K = 5`,
+`kleingruppeK(m)`: `einstellungen.kleingruppeK` ganzzahlig über 5 erhöht, sonst 5); darauf zurückgeführt:
+`br-auswertung.mjs` (`BR_MINDESTGRUPPE`), `sicht.mjs` (`bestaetigungenBetriebsrat`, k aus dem Sichtkontext),
+`engine/erfuellungsbericht.mjs` (`VERTEILUNG_MINDESTGRUPPE`, operativ: Untergrenze). Eingefrorenes Ist (`brist:…`)
+einer Zeile, deren Ist die Rechnung heute zurückhält (unter k Beitragende, Zweitsperre), wird nicht mehr ausgegeben —
+nie mehr als damals (bei k = 3 eingefrorene Monate). Texte „<3“ werden „<k“ (Oberfläche liest `mindestgruppe`).
+
+**Verhaltensänderung für Bestandsbetriebe.** Betriebsrat und Kundenzugang sehen die Ansicht „Verteilung“ nicht mehr.
+Die Schichtverantwortung sieht nur noch ihren Bereich, ohne Abweichungen und Diagramme. In der BR-Auswertung und den
+Bestätigungszählern erscheinen Zeilen mit 3 oder 4 Personen jetzt als „<5“ (kleine Betriebe: mehr gesperrte Zeilen,
+öfter keine Gesamtzeile); bereits ausgegebenes Ist solcher Zeilen fehlt künftig (ohne ‡-Hinweis). Im
+Erfüllungsbericht gelten Gruppen unter 5 als kleine Gruppe (ohne Spannweite).
+
+**Offen (Hinweis, nicht umgebaut).** Die Bestätigungszähler an den Betriebsrat (`bestaetigungenBetriebsrat`) werden live
+gezählt: Zwei Abrufe vor und nach einer Bestätigung ergeben deren Differenz (KONZEPT-KLEINGRUPPEN.md E-B3,
+Maßnahmenauswahl FREIGABE OFFEN). Keine Oberfläche zum Erhöhen von k (Feld `einstellungen.kleingruppeK` wirkt, die Maske
+fehlt). Die Daten, die der Betriebsrat bekommt (Plan), bleiben unverändert — die Sperre betrifft die Auswertung, nicht
+sein Informationsrecht.
+
+**Prüfungen.** `pruefungen/br-auswertung.test.js` (Fixtures auf k = 5, Block „Mindestgruppe k = 5“: 3/4 unterdrückt, 5
+angezeigt, `kleingruppeK` 7 und ungültige Werte; Block „Eingefrorenes Ist unter k = 3“), `wp27c-nachtrag`,
+`datenschutz-schutz`, `intelligence-erfuellungsbericht`, `kette-a-rundreise`, `review-wp10`, `rechtematrix-zeilen`,
+`warnen` („<5“); `oberflaeche-selbstservice.test.js` Abschnitt 12 (Rolle × Ansicht über `ansichtErlaubt` und
+`MATRIX_STD`: Leitung, Planung, Schichtverantwortung ja; Betriebsrat, Beschäftigte, Kundenzugang nein);
+`sicht-schichtverantwortung.test.js` (echte Serversicht + Ansicht: nur eigener Bereich, keine Rangfolge/Ausreißer, keine
+Gesundheits- und Privatangaben; Leitung unverändert). Mutationen siehe PR-Beschreibung.

@@ -272,7 +272,7 @@ Dateien: 172, Zeilen: 34844, geroutete Ansichten in App.jsx: 55, Navigationseint
 | ansichten/qualifikationsmatrix.jsx | Qualifikationen | leitung, planer, subplaner, betriebsrat (Navigation) | Palette | 0 | 0/0 | 1 | 14 | 0 | 0+0 | 0 | 0 | – | S |
 | ansichten/selbstauskunft.jsx | Selbstauskunft | leitung, planer, subplaner, mitarbeiter, betriebsrat, mitarbeiter (Telefon) (geerbt) | Palette | 0 | 0/0 | 0 | 17 | 0 | 1+0 | 0 | 0 | – | S |
 | ansichten/verfuegbarkeit.jsx | Verfügbarkeit | Schale/Dialog | Palette | 0 | 0/0 | 3 | 18 | 0 | 2+0 | 0 | 0 | – | S |
-| ansichten/verteilung.jsx | Verteilung | leitung, planer, subplaner, betriebsrat (Navigation) | Palette | 0 | 0/0 | 0 | 19 | 0 | 0+0 | 0 | 0 | – | S |
+| ansichten/verteilung.jsx | Verteilung | leitung, planer, subplaner (Navigation) | Palette | 0 | 0/0 | 0 | 19 | 0 | 0+0 | 0 | 0 | – | S |
 | module/maschinenqual.jsx | Branchenmodul Maschinenqualifikation | Branchenmodul | keine | 0 | 0/0 | 0 | 7 | 0 | 0+0 | 0 | 0 | – | S |
 | module/pflegequal.jsx | Branchenmodul Pflegequalifikation | Branchenmodul | keine | 0 | 0/0 | 0 | 6 | 0 | 1+1 | 0 | 0 | – | S |
 

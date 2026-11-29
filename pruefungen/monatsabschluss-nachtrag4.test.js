@@ -385,6 +385,32 @@ describe("N-1 / U10: Bereitschaft und Ruf aus dem Ist (Sommerzeit, erfasste Zeit
     expect(zeilen(roh)).toEqual(zeilen(m));
     expect(m.istEingefroren[`*|${OKT}`].rv).toBe(3);
   });
+  /* P5 (Betreiberentscheidung 2026-11-29, PR #645): Rufstunden (Lohnart 1510) nur bei Form „ruf“ — ein Merker allein
+     (Altdaten: rufbereitschaft/ruhezeitNeutral ohne Form „ruf“) macht keine Rufstunden, weder offen
+     (fachlogik.js) noch eingefroren (isteinfrieren.mjs, summeAusTagen). Ein schon eingefrorener Monat bleibt, wie er ist. */
+  it("R6 (P5): Merker ohne Form „ruf“ → keine Rufstunden (offen und eingefroren); Form „ruf“ → wie bisher; eingefrorener Monat unverändert", () => {
+    const zeilen = (x) => A.datevSaetze(x, OKT).filter((z) => z.personalnummer === "P1" && z.lohnart === "1510");
+    const nurMerker = () => {
+      const r = mitBereitschaft();
+      r.dienstarten = r.dienstarten.map((d) => (d.id === "R" ? { ...d, form: "regel", rufbereitschaft: true, ruhezeitNeutral: true } : d));
+      return r;
+    };
+    /* (1) Merker allein: offen und nach dem Abschluss keine Rufstunden. */
+    const rohM = nurMerker();
+    expect(zeilen(rohM)).toEqual([]);
+    const mM = zu(rohM);
+    expect(mM.istEingefroren[`a1|${OKT}`].br).toEqual([10, 0]);
+    expect(zeilen(mM)).toEqual([]);
+    /* (2) Form „ruf“: Rufstunden wie bisher (erfasst 20–06 = 10 h). */
+    const rohR = mitBereitschaft();
+    expect(zeilen(rohR).map((z) => z.stunden)).toEqual([10]);
+    expect(zeilen(zu(rohR)).map((z) => z.stunden)).toEqual([10]);
+    /* (3) Bestandsmonat, vor P5 eingefroren (Merker zählte als Ruf): Die Lohnausgabe liest das Gespeicherte, nichts wirkt zurück. */
+    const alt = zu(nurMerker());
+    alt.istEingefroren[`a1|${OKT}`] = { ...alt.istEingefroren[`a1|${OKT}`], br: [10, 10] };
+    expect(zeilen(alt).map((z) => z.stunden)).toEqual([10]);
+    expect(alt.istEingefroren[`a1|${OKT}`].br).toEqual([10, 10]);
+  });
 });
 
 /* ------------------------------------------------------------------------ */

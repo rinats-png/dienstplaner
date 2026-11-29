@@ -3396,7 +3396,7 @@ export function datevSaetze(m, ym) {
       if (!da) continue;
       const std = t.idn && t.idn.std !== null && t.idn.std !== undefined && Number.isFinite(Number(t.idn.std)) ? Number(t.idn.std) : dauerAm(d, da);
       if (da.form === "bereitschaft") ber += std;
-      else if (da.form === "ruf" || da.rufbereitschaft) ruf += std;
+      else if (da.form === "ruf") ruf += std;   // nur die Form (P5, 2026-11-29), wie summeAusTagen (isteinfrieren.mjs)
     }
     eintrag("bereitschaft", ber);
     eintrag("ruf", ruf);

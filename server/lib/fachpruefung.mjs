@@ -26,8 +26,8 @@
    Rein: keine Ablage, kein Datum von außen außer `heute`.
    ========================================================================== */
 import { schutzEinsatz, nachtFenster, nachtschwelle, nachtAnteil } from "./schutzpruefung.mjs";
-import { pad, pISO, addDays, dow, dauer, between, montag, fenster, verbindlichkeit, fehlendeKompetenzen,
-  HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam, ruhezeitAusgenommen } from "./regelwerk.mjs";
+import { pad, pISO, addDays, dow, between, montag, fenster, verbindlichkeit, fehlendeKompetenzen,
+  HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam, ruhezeitAusgenommen, uhrversatz, dauerAm } from "./regelwerk.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
 import { anzuwendendesModell, modellLage, modellVerzeichnisGemerkt, BETRIEB_MODELL, ZUORDNUNG_FELD, WIRKUNG_FELDER } from "./schichtmodell-kern.mjs";
 import { branchenBefunde } from "./branchenbefunde.mjs";
@@ -509,9 +509,13 @@ export function einteilungsBefunde(m, p, da, d, k) {
     (bmId) => { const bm = liste(m.betriebsmittel).find((x) => x.id === bmId); return bm ? bm.name : null; }))
     push("kompetenz", f.text, "§ 4 MPBetreibV / § 12 BetrSichV", "kompetenz");
   /* Ruhezeit vor und nach dem Dienst (zwei Tage in jede Richtung).
-     Rufbereitschaft ist keine Arbeitszeit (ruhezeitNeutral, Nutzerentscheidung
-     WP-22): Sie unterbricht keine Ruhezeit und braucht keine. Tatsächliche
-     Einsätze aus einer Rufbereitschaft kennt die Planung nicht. */
+     Rufbereitschaft ist keine Arbeitszeit (form „ruf“, Nutzerentscheidung
+     WP-22; seit 2026-11-29 nur die Form, ein Merker allein nicht): Sie
+     unterbricht keine Ruhezeit und braucht keine. Tatsächliche Einsätze aus
+     einer Rufbereitschaft kennt die Planung nicht.
+     Zeitumstellung (2026-11-29): Ruhe wie die Planprüfung (befunde.mjs) mit
+     uhrversatz — im März ist die Nacht eine Stunde kürzer, im Oktober länger,
+     als die Uhr zeigt. Vorher rechnete die Sperre nach der Uhr. */
   const [nStart, nEnde] = fenster(d, da);
   for (const off of rufbereitschaft(da) ? [] : [-2, -1, 1, 2]) {
     const dd = addDays(d, off);
@@ -520,7 +524,7 @@ export function einteilungsBefunde(m, p, da, d, k) {
     const other = finde(m.dienstarten, (x) => x.id === id);
     if (!other || !other.start || !other.ende || rufbereitschaft(other)) continue;
     const [oStart, oEnde] = fenster(dd, other);
-    const ruhe = oStart > nStart ? (oStart - nEnde) / 60 : (nStart - oEnde) / 60;
+    const ruhe = oStart > nStart ? (oStart - nEnde + uhrversatz(nEnde, oStart)) / 60 : (nStart - oEnde + uhrversatz(oEnde, nStart)) / 60;
     const rs = ruhezeitStufe(ruhe, einst.ruhezeit);
     if (rs) {
       const lage = ruhezeitLage(einst.ruhezeit);
@@ -546,8 +550,8 @@ export function einteilungsBefunde(m, p, da, d, k) {
      keine Bestätigung, kein Protokoll. Ob ein Tarifvertrag oder eine
      Betriebsvereinbarung nach § 7 ArbZG die Verlängerung trägt, verantwortet
      der Betrieb. Rufbereitschaft zählt nicht. */
-  if (!rufbereitschaft(da) && dauer(da) > HOECHST_TAG)
-    push("tagesgrenze", `Dienst über ${n1(HOECHST_TAG)} Stunden (${n1(dauer(da))} h) — zulässig nur mit Regelung nach § 7 ArbZG`, "§ 3, § 7 ArbZG", "tagesgrenze");
+  if (!rufbereitschaft(da) && dauerAm(d, da) > HOECHST_TAG)   // mit Zeitumstellung (2026-11-29), wie die Planprüfung
+    push("tagesgrenze", `Dienst über ${n1(HOECHST_TAG)} Stunden (${n1(dauerAm(d, da))} h) — zulässig nur mit Regelung nach § 7 ArbZG`, "§ 3, § 7 ArbZG", "tagesgrenze");
   /* Branchenmodule (WP-19, Andockpunkt A2): nur aktive Module, nur wenn der
      Aufrufer die Besetzung des Dienstes kennt (die Oberfläche). Befundart
      „branche": Hinweis, sperrt nie. Die Nachrechnung des Servers reicht

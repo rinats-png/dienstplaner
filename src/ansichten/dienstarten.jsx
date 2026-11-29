@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState } from "react";
 import { nachtFenster, nachtAnteil } from "../../server/lib/fachpruefung.mjs";
-import { dauer, brutto } from "../regelwerk.js";
+import { dauer, brutto, rufmerkerOhneForm } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { Card, Lab, Btn, Inp, Sel, Field, H1, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
@@ -208,8 +208,13 @@ export function Dienstarten({ sitz, akt }) {
               Betrieb konnte eine Rufbereitschaft anlegen, sie aber nicht als
               solche kennzeichnen, und rechnete sie damit voll auf die
               Konten. */}
+          {/* P5 (2026-11-29): Ein gespeicherter Rufbereitschafts-Merker ohne die Art „Rufbereitschaft“ wirkt nicht mehr
+              (regelwerk.mjs, ruhezeitAusgenommen) — die Maske sagt es, statt still zu prüfen; der Server nimmt eine
+              geänderte widersprüchliche Dienstart nicht an (bestandRufmerkerFehler). */}
           <Field label="Art des Dienstes"
-            hint={dienstform(f.form).hinweis}>
+            hint={rufmerkerOhneForm(f)
+              ? `${dienstform(f.form).hinweis} Achtung: Diese Dienstart ist als Rufbereitschaft markiert, hat aber eine andere Art. Der Merker nimmt sie nicht von Ruhezeit und Tageshöchstarbeitszeit aus; wählen Sie „Rufbereitschaft“, wenn das gemeint ist.`
+              : dienstform(f.form).hinweis}>
             <Sel value={f.form || "regel"} onChange={(e) => setF({ ...f, form: e.target.value,
               /* Die Vorschläge der Form übernehmen, solange nichts Eigenes
                  eingetragen ist. */

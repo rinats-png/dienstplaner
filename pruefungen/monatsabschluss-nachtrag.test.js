@@ -206,7 +206,7 @@ describe("M-neu-1: abschlussWiderspruch linear", { timeout: 120000 }, () => {
 });
 
 /* ------------------------------------------------------------------------ */
-/** Ein Betrieb für M-neu-2/N3/N6: vier Personen in e1, Dienste über Abweichungen, alle Ist-Zeiten bestätigt. */
+/** Ein Betrieb für M-neu-2/N3/N6: sechs Personen in e1, Dienste über Abweichungen, alle Ist-Zeiten bestätigt. */
 function betrieb() {
   const m = A.leererMandant("Nachtrag", "pflege");
   const e1 = m.einheiten[0].id;
@@ -220,7 +220,9 @@ function betrieb() {
   m.einstellungen = { ...m.einstellungen, nachtVon: "23:00", nachtBis: "06:00" };
   m.zuschlaege = [{ id: "z-n", art: "nacht", name: "Nacht", prozent: 25, aktiv: true }, { id: "z-f", art: "feiertag", name: "Feiertag", prozent: 100, aktiv: true },
     { id: "z-sa", art: "samstag", name: "Samstag", prozent: 10, aktiv: true }];
-  m.personen = ["a1", "a2", "a3", "a4"].map((id, i) => ({ ...A.zugangsPerson("mitarbeiter", e1, i + 1), id, vorname: "V", nachname: id.toUpperCase(),
+  /* Sechs statt vier Personen: k = 5 seit 2026-11-29 (Betreiberentscheidung P1, vorher 3). Mit vier hielte der
+     Kleingruppenschutz die BR-Zeile von e1 zurück; mit sechs bleibt sie auch nach der Versetzung von a1 (fünf) sichtbar. */
+  m.personen = ["a1", "a2", "a3", "a4", "a5", "a6"].map((id, i) => ({ ...A.zugangsPerson("mitarbeiter", e1, i + 1), id, vorname: "V", nachname: id.toUpperCase(),
     personalnummer: `P${i + 1}`, rolle: "mitarbeiter", eintritt: "2020-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: e1 }], imSchichtdienst: false, wochenstunden: 39 }));
   m.abweichungen = {}; m.erfassung = {};
   for (const p of m.personen) {
@@ -273,6 +275,11 @@ describe("M-neu-2: Soll, Einstellungen, Zugehörigkeit eines abgeschlossenen Mon
       expect(auswertung(auf(geaendert)), name).not.toEqual(auswertung(auf(m)));
     });
   }
+  it("Kleingruppenschutz k = 5 (P1) im abgeschlossenen Monat: vier Personen → kein Ist in der BR-Zeile, fünf → Ist", () => {
+    const mit = (n) => { const b = betrieb(); b.personen = b.personen.slice(0, n); return zu(b); };
+    expect(auswertung(mit(4)).br).toEqual([{ ist: undefined, n: undefined }]);
+    expect(auswertung(mit(5)).br[0].ist).toBeGreaterThan(0);
+  });
   it("Prüfsumme deckt die eingefrorenen Monatswerte: Soll im Freeze geändert → Prüfsumme anders", () => {
     const m = zu(betrieb());
     const k = "a1|2026-10";
@@ -308,7 +315,7 @@ describe("N3: fehlender Freeze im abgeschlossenen Monat ist ein Prüffall, nie 0
     expect(ist.abschlussLuecke).toBe(true);
     expect(ist.geleistet).toBeNull();
     expect(A.datevSaetze(m, OKT)).toEqual([]);
-    expect(A.lohnausgabeText(m, OKT)).toMatch(/4 Personen fehlen in dieser Ausgabe/);
+    expect(A.lohnausgabeText(m, OKT)).toMatch(/6 Personen fehlen in dieser Ausgabe/);
   });
 });
 

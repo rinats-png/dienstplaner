@@ -101,9 +101,9 @@ describe("d.1 Bestätigungsprotokoll: Lesen je Rolle", () => {
     expect(ids(betrieb(bestandFuerRolle(g, SITZ.SV)).bestaetigungen)).toEqual([]);
   });
   it("der Betriebsrat sieht nur Zählwerte — keine Person, keinen Namen, keinen Freitext, keine Einträge", () => {
-    /* Nachprüfung M1-Rest: je Monat, Regel und Stufe, unter 3 als „<3“. */
+    /* Nachprüfung M1-Rest: je Monat, Regel und Stufe, unter 5 als „<5“ (k = 5 seit 2026-11-29, Betreiberentscheidung P1; vorher 3). */
     const b = betrieb(bestandFuerRolle(bestand(), SITZ.BR)).bestaetigungen;
-    expect(b).toEqual([{ monat: tag(3).slice(0, 7), regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: "<3" }]);
+    expect(b).toEqual([{ monat: tag(3).slice(0, 7), regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: "<5" }]);
     expect(JSON.stringify(b)).not.toContain("Planung P");
     expect(JSON.stringify(b)).not.toContain("Frau N b1");
   });
@@ -390,7 +390,7 @@ describe("d.5 Abwesenheit für einen Tag aufheben", () => {
   it("der Betriebsrat sieht im Protokoll nur „abwesend“, nicht die Art", () => {
     const e = rundreise(bestand(), "PL", (m) => { teilen(m); m.bestaetigungen.unshift(bestaetigung); });
     const br = betrieb(bestandFuerRolle(e, SITZ.BR)).bestaetigungen.find((b) => b.regel === "abwesend");
-    expect(br).toEqual({ monat: tag(3).slice(0, 7), regel: "abwesend", stufe: "achtung", anzahl: "<3" });
+    expect(br).toEqual({ monat: tag(3).slice(0, 7), regel: "abwesend", stufe: "achtung", anzahl: "<5" });
     expect(JSON.stringify(betrieb(bestandFuerRolle(e, SITZ.BR)).bestaetigungen)).not.toContain("Krank");
     /* Planung und Leitung sehen den Befund im Wortlaut. */
     expect(betrieb(bestandFuerRolle(e, SITZ.LT)).bestaetigungen[0].befunde[0]).toEqual({ regel: "abwesend", stufe: "achtung" });

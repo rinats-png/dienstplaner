@@ -122,6 +122,15 @@ describe("Lange Dienste und Rufbereitschaft (Nutzerentscheidung)", () => {
     gg.mandanten[0].abweichungen[`a1|${MITTWOCH}`] = "R2";
     expect(schreiben(gg, "PL", (m) => { m.abweichungen[`a1|${DONNERSTAG}`] = "F"; }).verweigert).toMatch(/Ruhezeit unter 11 Stunden/);
   });
+  /* P5 2026-11-29: Merker allein nimmt nicht aus — nur form „ruf“ ist von der Ruhezeit ausgenommen (bis dahin auch der Merker). */
+  for (const merker of [{ rufbereitschaft: true }, { ruhezeitNeutral: true }]) {
+    it(`nur Merker ${JSON.stringify(merker)} ohne form „ruf“: Ruhezeitsperre wie beim Regeldienst`, () => {
+      const gg = g(); gg.mandanten[0].dienstarten.push({ id: "R", name: "Ruf", start: "14:00", ende: "06:00", pause: 0, ...merker });
+      gg.mandanten[0].abweichungen[`a1|${MITTWOCH}`] = "F";                   // 6–14 Uhr
+      const e = schreiben(gg, "PL", (m) => { m.abweichungen[`a1|${DONNERSTAG}`] = "R"; m.abweichungen[`a1|${tagePlus(MITTWOCH, 2)}`] = "F"; });
+      expect(e.verweigert).toMatch(/Ruhezeit unter 11 Stunden/);           // Do 14 Uhr bis Fr 6 Uhr, Fr ab 6 Uhr: 0 Stunden Ruhe
+    });
+  }
 });
 
 describe("Mindestbesetzung", () => {
