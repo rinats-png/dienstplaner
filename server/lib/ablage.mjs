@@ -40,7 +40,7 @@
 import { link, mkdir, open, readdir, readFile, rename, stat, unlink } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
-import { schreibvorgang } from "./schreibhalt.mjs";
+import { schreibvorgang, FREMDE_TMP_ALTER_MS } from "./schreibhalt.mjs";
 
 const STORE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const FASSUNG = 1;
@@ -105,13 +105,9 @@ const imGang = new Map();
    Prozessnummer immer zwischen genau diesen beiden Punkten. */
 const EIGENE_TMP = `.${process.pid}.`;
 
-/** Eine fremde Zwischendatei gilt erst nach so langer Zeit ohne Änderung als
- *  Absturzrest (Millisekunden, ab letzter Änderung). Ein Schreibvorgang dauert
- *  Millisekunden — wer eine .tmp-Datei länger als eine Minute liegen lässt,
- *  läuft nicht mehr. Vorher wäre die Datei eines gleichzeitig laufenden
- *  Prozesses (Überlappung beim Ausrollen, Hilfswerkzeug ohne Prozesssperre)
- *  gelöscht worden und sein rename() mit ENOENT gescheitert. */
-export const FREMDE_TMP_ALTER_MS = 60_000;
+/* FREMDE_TMP_ALTER_MS (Altersgrenze fremder Zwischendateien) ist in schreibhalt.mjs definiert — dieselbe
+   Aufräumregel gilt dort für den Halte-Kanal — und wird hier unverändert weitergegeben (kein Zirkelbezug). */
+export { FREMDE_TMP_ALTER_MS };
 
 /**
  * Legt das Verzeichnis an und räumt einmal je Prozess auf: Eine .tmp-Datei

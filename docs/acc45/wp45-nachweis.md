@@ -33,8 +33,10 @@ das keine Wirkung.
 **Aufräumen von Zwischendateien (Nachtrag 2026-11-29):** Beim ersten Schreibzugriff eines Prozesses auf einen Ordner entfernt
 `ablage.mjs` fremde `.tmp`-Dateien erst nach 60 s ohne Änderung (`FREMDE_TMP_ALTER_MS`); eine frischere gehört womöglich zu einem
 gleichzeitig schreibenden Prozess und bleibt liegen; entfernt wird sie, sobald sie veraltet ist, beim ersten Schreibzugriff des
-nächsten Prozessstarts auf den Ordner oder nach einem ENOENT-Wiederholen. Eigene `.tmp` (Prozessnummer im Namen) bleiben immer unberührt.
+nächsten Prozessstarts auf den Ordner oder nach einem ENOENT-Wiederholen. Eigene `.tmp` (Prozessnummer im Namen) bleiben immer unberührt (Hinweis: unter Docker laufen Server und Werkzeug beide als PID 1, ein veralteter eigener Absturzrest bleibt dort liegen; harmlos, keine Änderung).
 Test: `pruefungen/ablage-fremde-tmp.test.js`.
+
+Dieselbe Regel gilt für den Steuerordner des Schreibhalts (`server/lib/schreibhalt.mjs`, `aufraeumen` beim Kanalstart): Das Sicherungswerkzeug schreibt seine Anfrage dort über eine eigene `.tmp`-Datei ohne Prozesssperre, deshalb löscht der Start fremde `.tmp` ebenfalls erst nach `FREMDE_TMP_ALTER_MS` (eine Konstante, in `schreibhalt.mjs` definiert und von `ablage.mjs` weitergegeben); das Alter zählt für alle `.tmp`, unabhängig von der Prozessnummer im Namen (im Container sind Server und Werkzeug beide PID 1); Absturzreste ab 60 s verschwinden beim nächsten Start. Test: `pruefungen/schreibhalt-fremde-tmp.test.js`.
 
 ## 2 kontoVereinzeln gegen Raumlöschung
 
