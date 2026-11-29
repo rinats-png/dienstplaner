@@ -31,6 +31,10 @@ const D_ALT = "sha256:" + "d".repeat(64);
 const PFLICHT = KONFIG_STANDARD.pflichtChecks;
 const KL = JSON.parse(readFileSync(join(WURZEL, "docs/acc45/RELEASE-SCHALTER.json"), "utf8"));
 const UNFERTIG = JSON.parse(readFileSync(join(WURZEL, "docs/acc45/RELEASE-UNFERTIG.json"), "utf8"));
+/* Quelltext-Konstanten aus RELEASE-UNFERTIG.json im Sollzustand (AUS); V4.0-Schnitt: LOHNEXPORT_AN, PLANER_AN, PLANER_AGGREGATE_AN. */
+const QT_AUS = Object.freeze({ "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = false;",
+  "server/lib/monatsabschluss.mjs": "export const LOHNEXPORT_AN = false;", "server/lib/engine/planer.mjs": "export const PLANER_AN = false;",
+  "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = false;" });
 
 const liste = (zeilen) => [
   "# Freigegebene Images", "",
@@ -92,6 +96,9 @@ beforeEach(() => {
   repoKopie("docs/acc45/RELEASE-UNFERTIG.json");
   repoKopie("docs/acc45/RELEASE-SCHALTER.json");
   repoKopie("src/lib/import-schnittstelle.js");
+  repoKopie("server/lib/monatsabschluss.mjs");
+  repoKopie("server/lib/engine/planer.mjs");
+  repoKopie("server/lib/engine/planeraggregate.mjs");
   datei("docs/acc45/work-packages.json", SSOT);
   datei("docs/acc45/REVIEW-NACHWEIS-2026-11-20.md", "| PR | Modell | Urteil | Stand |\n|---|---|---|---|\n| #10 | Opus | 2 Runden → MERGEBAR | gemergt |\n");
   // Delta-Review 7: die Freigabe bindet die ausgelieferten Vorlagen per SHA-256 (vorlagenHashes)
@@ -397,7 +404,7 @@ describe("G2 Review und Commits ohne PR", () => {
 
 describe("G3 Schalter und unfertige Funktionen", () => {
   const vorlage = (text, art = "env") => [{ pfad: "v", art, pflicht: true, text }];
-  const qt = { "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = false;" };
+  const qt = QT_AUS;
   const g3 = (text, art = "env", x = {}) => g3Schalter({ codeNamen: ["CENTRIC_DEMO"], klassen: KL, vorlagen: vorlage(text, art), unfertig: UNFERTIG, quelltexte: qt, ...x }, KONFIG_STANDARD);
 
   it("Code-Namen: jeder CENTRIC_-Name im Server, auch indirekt gelesen", () => {
@@ -441,7 +448,7 @@ describe("G3 Schalter und unfertige Funktionen", () => {
     }
   });
   it("Oberflächenkonstante, fehlende Pflichtvorlage, fehlende Listen → NO-GO", () => {
-    expect(g3("", "env", { quelltexte: { "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = true;" } }).ergebnis).toBe("NO-GO");
+    expect(g3("", "env", { quelltexte: { ...QT_AUS, "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = true;" } }).ergebnis).toBe("NO-GO");
     expect(g3(null).ergebnis).toBe("NO-GO");
     expect(g3("", "env", { unfertig: null }).ergebnis).toBe("NO-GO");
     expect(g3("", "env", { klassen: null }).ergebnis).toBe("NO-GO");
@@ -743,13 +750,13 @@ describe("Delta-Review #427: Fälschung, Basis, Wertlücken, Kandidaten-Stand", 
     expect(g5.gruende.join()).toMatch(/Freigabeliste/);
   });
   it("Auflage 2: unbekannte CENTRIC_-Variable in einer Vorlage → NO-GO", () => {
-    const g = g3Schalter({ codeNamen: ["CENTRIC_DEMO"], klassen: KL, unfertig: UNFERTIG, quelltexte: { "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = false;" },
+    const g = g3Schalter({ codeNamen: ["CENTRIC_DEMO"], klassen: KL, unfertig: UNFERTIG, quelltexte: QT_AUS,
       vorlagen: [{ pfad: "v", art: "compose", pflicht: true, text: "    environment:\n      CENTRIC_NEU_FUNKTION: \"true\"\n" }] }, KONFIG_STANDARD);
     expect(g.ergebnis).toBe("NO-GO");
     expect(g.gruende.join()).toMatch(/CENTRIC_NEU_FUNKTION/);
   });
   const g3 = (text, art = "env", pfad = "v", freigabe = null) => g3Schalter({ codeNamen: ["CENTRIC_DEMO"], klassen: KL, unfertig: UNFERTIG, freigabe,
-    quelltexte: { "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = false;" }, vorlagen: [{ pfad, art, pflicht: true, text }] }, KONFIG_STANDARD);
+    quelltexte: QT_AUS, vorlagen: [{ pfad, art, pflicht: true, text }] }, KONFIG_STANDARD);
   it("Auflage 3: CENTRIC_ERSTLEITUNG_STRENG ist freigabepflichtig", () => {
     expect(KL.variablen.CENTRIC_ERSTLEITUNG_STRENG.klasse).toBe("freigabepflichtig");
     expect(g3("CENTRIC_ERSTLEITUNG_STRENG=true\n").ergebnis).toBe("NO-GO");
@@ -883,7 +890,7 @@ describe("Delta-Review 3 #427: Urteile, Basisbindung, Online-Pfad mit realistisc
     expect(gateVon(pruefe(fx), "G10").ergebnis).toBe("NO-GO");
   });
   it("A4: YAML-Flow als Liste environment: [\"X=w\"] → NO-GO", () => {
-    const g = g3Schalter({ codeNamen: ["CENTRIC_DEMO"], klassen: KL, unfertig: UNFERTIG, quelltexte: { "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = false;" },
+    const g = g3Schalter({ codeNamen: ["CENTRIC_DEMO"], klassen: KL, unfertig: UNFERTIG, quelltexte: QT_AUS,
       vorlagen: [{ pfad: "v", art: "compose", pflicht: true, text: "    environment: [\"CENTRIC_DEMO=true\", 'PORT=3000']\n" }] }, KONFIG_STANDARD);
     expect(g.ergebnis).toBe("NO-GO");
   });
@@ -992,7 +999,7 @@ describe("Delta-Review 3 #427: temporäres Git-Repo (unabhängig von Historie un
 describe("Delta-Review 4 #427", () => {
   const KL4 = KL;
   const g3c = (text, art = "compose", pfad = "v") => g3Schalter({ codeNamen: ["CENTRIC_DEMO"], klassen: KL4, unfertig: UNFERTIG,
-    quelltexte: { "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = false;" }, vorlagen: [{ pfad, art, pflicht: true, text }] }, KONFIG_STANDARD);
+    quelltexte: QT_AUS, vorlagen: [{ pfad, art, pflicht: true, text }] }, KONFIG_STANDARD);
 
   it("2: gültige Compose-Schreibweisen werden gelesen oder sind NO-GO (unlesbar)", () => {
     for (const t of [
@@ -1133,7 +1140,7 @@ describe("Delta-Review 4 #427: Umbenennungen und GitHub-Zuordnung (temporäres G
 
 describe("Delta-Review 5 #427: G3 als Allowlist-Grammatik", () => {
   const g3v = (text, art = "compose", pfad = "v") => g3Schalter({ codeNamen: ["CENTRIC_DEMO"], klassen: KL, unfertig: UNFERTIG,
-    quelltexte: { "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = false;" }, vorlagen: [{ pfad, art, pflicht: true, text }] }, KONFIG_STANDARD);
+    quelltexte: QT_AUS, vorlagen: [{ pfad, art, pflicht: true, text }] }, KONFIG_STANDARD);
 
   it("B1: jeder Fund zählt einzeln — ein späterer Aus-Wert hebt einen früheren aktiven nicht auf", () => {
     const t = "services:\n  app:\n    environment:\n      CENTRIC_DEMO: \"true\"\n  worker:\n    environment:\n      CENTRIC_DEMO: \"false\"\n";
@@ -1234,7 +1241,7 @@ describe("Delta-Review 5 #427: git und gh laufen wirklich mit Zeitgrenze", () =>
 
 describe("Delta-Review 6 #427: „\\“ und „$“ nur in benannten Formen", () => {
   const g3v = (text, art = "compose", pfad = "v", extra = {}) => g3Schalter({ codeNamen: ["CENTRIC_DEMO"], klassen: KL, unfertig: UNFERTIG,
-    quelltexte: { "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = false;" }, vorlagen: [{ pfad, art, pflicht: true, text }], ...extra }, KONFIG_STANDARD);
+    quelltexte: QT_AUS, vorlagen: [{ pfad, art, pflicht: true, text }], ...extra }, KONFIG_STANDARD);
 
   it("N1: Kommentar mit „\\“ verschluckt keine aktive Zeile (env, compose, Dockerfile)", () => {
     for (const [t, art] of [
@@ -1343,7 +1350,7 @@ describe("Delta-Review 6 #427: Nachschärfung gegen überlebende Mutanten", () =
 
 describe("Delta-Review 7 #427: Scanner-Lücken B1–B6", () => {
   const g3v = (text, art = "compose", pfad = "v") => g3Schalter({ codeNamen: ["CENTRIC_DEMO"], klassen: KL, unfertig: UNFERTIG,
-    quelltexte: { "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = false;" }, vorlagen: [{ pfad, art, pflicht: true, text }] }, KONFIG_STANDARD);
+    quelltexte: QT_AUS, vorlagen: [{ pfad, art, pflicht: true, text }] }, KONFIG_STANDARD);
 
   it("B1: Dockerfile-Fortsetzung verbindet ohne Leerzeichen (wie Docker), auch mit CRLF", () => {
     for (const t of ["ENV CENT\\\nRIC_DEMO=true\n", "ENV X=1 CENT\\\nRIC_DEMO=true\n", "ENV CENT\\\r\nRIC_DEMO=true\r\n", "ENV CENTRIC_DE\\\nMO=true\n"]) {
@@ -1433,7 +1440,7 @@ describe("Delta-Review 7 #427: Nachschärfung", () => {
 
 describe("Delta-Review 8 #427: NODE_* außer NODE_ENV ist verboten", () => {
   const g3v = (text, art) => g3Schalter({ codeNamen: ["CENTRIC_DEMO"], klassen: KL, unfertig: UNFERTIG,
-    quelltexte: { "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = false;" }, vorlagen: [{ pfad: "v", art, pflicht: true, text }] }, KONFIG_STANDARD);
+    quelltexte: QT_AUS, vorlagen: [{ pfad: "v", art, pflicht: true, text }] }, KONFIG_STANDARD);
   it("NODE_OPTIONS und andere NODE_* in allen Formaten → NO-GO", () => {
     const opt = "\"--import=data:text/javascript,process.env[String.fromCharCode(67)+'ENTRIC_DEMO']='true'\"";
     for (const [t, art] of [
@@ -1587,7 +1594,7 @@ describe("Delta-Review 9 #427: Verzeichnis-Symlinks, Nicht-ASCII-Pfade, entfernt
 
 describe("REL-1 Nachzug: IMP-6 Planwirkung als eigene unfertige Funktion (G3, G8)", () => {
   const W = "CENTRIC_SCHICHTMODELL_WIRKUNG";
-  const qt = { "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = false;" };
+  const qt = QT_AUS;
   const g3 = (text, art = "env", unfertig = UNFERTIG) => g3Schalter({ codeNamen: ["CENTRIC_DEMO"], klassen: KL, vorlagen: [{ pfad: "v", art, pflicht: true, text }], unfertig, quelltexte: qt }, KONFIG_STANDARD);
   const eintrag = () => UNFERTIG.funktionen.find((f) => f.id === "schichtmodell-wirkung");
 

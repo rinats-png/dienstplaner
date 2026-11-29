@@ -75,6 +75,18 @@ import { ketteAn } from "./kette.mjs";
 
 export { abschlussPersonenRaeumen };
 
+/* V4.0-SCHNITT (Betreiberentscheidung 2026-11-29): LOHNEXPORT_AN — harte Konstante nach dem Muster von PLANER_AN
+   (engine/planer.mjs), ausdrücklich NICHT über die Umgebung schaltbar; Gate G3 (docs/acc45/RELEASE-UNFERTIG.json) prüft,
+   dass sie false ist. AUS: POST /api/monatsabschluss nimmt `lohnexport` und `korrektur-beginnen/-freigeben/-verwerfen` nicht an
+   (409 LOHNEXPORT_NICHT_FREIGEGEBEN, daten.mjs, vor jedem Lesen und Schreiben des Bestands); die Oberfläche zeigt die
+   Bedienelemente nicht (monatsabschluss.jsx, monatskorrektur.jsx, lohnausgabe.jsx, app/aktionen). Abschließen und Wiederöffnen
+   bleiben. Eine schon bestätigte Exportmarke im Bestand (Altbestand, Wiederherstellung, Import) wirkt weiter: kein einfaches
+   Wiederöffnen (KORREKTUR_ERFORDERLICH), fail-closed. Einschalten erst mit V4.1 nach externer fachlicher Prüfung. */
+export const LOHNEXPORT_AN = false;
+/** Die Aktionen hinter LOHNEXPORT_AN (Lohnexport bestätigen und die Korrekturrevision danach, WP-16c). */
+export const LOHNEXPORT_AKTIONEN = Object.freeze(["lohnexport", "korrektur-beginnen", "korrektur-freigeben", "korrektur-verwerfen"]);
+export const LOHNEXPORT_NICHT_FREIGEGEBEN = "LOHNEXPORT_NICHT_FREIGEGEBEN";
+
 /* SHA-256 ohne node:crypto: Diese Datei erreicht über sicht.mjs und
    rechte.mjs auch die Oberfläche (Vite-Bündel), dort gibt es node:crypto
    nicht. Nur für die Prüfsumme der Ist-Daten, kein Geheimnis. */

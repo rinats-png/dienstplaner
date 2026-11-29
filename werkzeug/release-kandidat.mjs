@@ -59,7 +59,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  KONFIG_STANDARD, freigabelisteLesen, g8Blocker, g9Befunde, prsAusCommits, revisionAufloesen, sicher,
+  ERLEDIGT_STATUS, BLOCKER_PRIOS, PRIO_STUFEN, KONFIG_STANDARD, freigabelisteLesen, g8Blocker, g9Befunde, prsAusCommits, revisionAufloesen, sicher,
 } from "./release-pruefung.mjs";
 
 const HIER = path.dirname(fileURLToPath(import.meta.url));
@@ -210,6 +210,113 @@ function basisUndBereich(w, basis, kandidat) {
   const zeilen = liste.zeilen.filter((z) => z.commit === basis);
   if (!zeilen.some((z) => z.status === "aktiv" || z.status === "vorherig")) return nichtBewertbar("Basis steht in der Freigabeliste des Schnitts nicht als aktiv oder vorherig");
   return { bewertbar: true, anzahlCommits: anzahl, basisStatus: zeilen.find((z) => z.status === "aktiv" || z.status === "vorherig").status };
+}
+
+/* ------------------------------------------------- Statuswechsel seit der Basis */
+
+// gleich release-pruefung.mjs PR_MUSTER (Datei ist geschützt, deshalb hier nicht importiert)
+const PR_FORM = /^#[1-9]\d*$/;
+const istObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+const blockiertPrio = (prio) => BLOCKER_PRIOS.includes(prio) || !PRIO_STUFEN.includes(prio);
+const stufeWert = (p, n) => (istObj(p.stufen) && istObj(p.stufen[n]) ? p.stufen[n] : {});
+const belegText = (b) => (typeof b === "string" && b.trim() ? b.trim() : null);
+
+/**
+ * Reine Anzeige (kein Blocker, keine Freigabepflicht, ersetzt nicht die sachliche Prüfung): Welche P0/P1-Pakete
+ * wechselten seit der Basis auf einen erledigten Status (DONE/INTEGRATED/VERIFIED), wurden herabgestuft, entfernt, in PR-Zuordnung/Review-Stufe/Priorität geändert,
+ * neu aufgenommen oder in der Priorität unter P1 gesenkt? Eingabe: beide SSOT-Fassungen als JSON (null/ungültig ⇒
+ * „nicht bewertbar“, nie Erfolg). „PRÜFEN“ = auffällig: erledigt ohne reviewt=true oder integriert=true, ohne PR und
+ * Integrationsbeleg, ohne Review-Beleg; entfernte oder in der Priorität gesenkte offene Pakete.
+ */
+export function statuswechselAuswerten(basisSsot, kopfSsot, freigabe = null) {
+  for (const [name, x] of [["Basis", basisSsot], ["Kandidat", kopfSsot]]) {
+    if (!istObj(x) || !Array.isArray(x.pakete)) return nichtBewertbar(`SSOT der ${name} fehlt oder ist unlesbar`);
+  }
+  const alt = new Map(basisSsot.pakete.filter((p) => istObj(p) && typeof p.id === "string").map((p) => [p.id, p]));
+  const neu = new Map(kopfSsot.pakete.filter((p) => istObj(p) && typeof p.id === "string").map((p) => [p.id, p]));
+  const entscheidungen = new Map((Array.isArray(freigabe?.akzeptiertePakete) ? freigabe.akzeptiertePakete : [])
+    .filter((a) => istObj(a) && a.id && String(a.grund || "").trim()).map((a) => [a.id, String(a.grund)]));
+  const erledigt = (st) => ERLEDIGT_STATUS.includes(st);
+  const zeilen = [];
+  const prsVon = (p) => (Array.isArray(p.pr) ? p.pr.filter((x) => typeof x === "string" && PR_FORM.test(x)) : []);
+  const STUFEN = ["implementiert", "lokalGetestet", "reviewt", "integriert"];
+  for (const [id, p] of neu) {
+    const v = alt.get(id);
+    const ziel = erledigt(p.status);
+    const prs = prsVon(p);
+    const rev = stufeWert(p, "reviewt"); const integ = stufeWert(p, "integriert");
+    const arten = []; const gruende = [];
+    if (!v) {
+      if (!blockiertPrio(p.prio) || !ziel) continue;                       // neu: nur erledigte P0/P1 sind sichtbar
+      arten.push("neu");
+    } else if (blockiertPrio(v.prio) || blockiertPrio(p.prio)) {
+      if (v.status !== p.status && (ziel || erledigt(v.status))) arten.push("Status");
+      if (blockiertPrio(v.prio) && !blockiertPrio(p.prio)) {
+        arten.push("Priorität");
+        if (!ziel) gruende.push(`Priorität von ${v.prio} auf ${String(p.prio)} gesenkt, Paket offen`);
+      }
+      const vp = new Set(prsVon(v)); const np = new Set(prs);
+      const weg = [...vp].filter((x) => !np.has(x)); const dazu = [...np].filter((x) => !vp.has(x));
+      if (weg.length || dazu.length || (Array.isArray(v.pr) && !Array.isArray(p.pr))) {
+        arten.push("PR-Zuordnung");
+        if (weg.length && !ziel) gruende.push(`PR-Zuordnung entfernt (${weg.join(", ")}), Paket nicht erledigt: G8 wertet nur Pakete mit PR im Kandidaten`);
+        if (!Array.isArray(p.pr)) gruende.push("pr nicht mehr als Liste lesbar");
+      }
+      const vr = stufeWert(v, "reviewt");
+      const stufeGeaendert = STUFEN.some((n) => { const x = stufeWert(v, n); const y = stufeWert(p, n); return x.wert !== y.wert || belegText(x.beleg) !== belegText(y.beleg); });
+      if (stufeGeaendert) {
+        arten.push("Review-Stufe");
+        if (vr.wert !== true && rev.wert === true && !belegText(rev.beleg)) gruende.push("reviewt auf true ohne Beleg gesetzt");
+        if (!prs.length && STUFEN.some((n) => belegText(stufeWert(v, n).beleg) !== belegText(stufeWert(p, n).beleg) && belegText(stufeWert(p, n).beleg))) gruende.push("neuer oder geänderter Stufenbeleg ohne PR");
+        if (vr.wert !== true && rev.wert === true && !prs.length) gruende.push("reviewt auf true gesetzt ohne PR");
+      }
+    }
+    if (!arten.length) continue;
+    if (ziel && (arten.includes("Status") || arten.includes("neu"))) {
+      if (rev.wert !== true) gruende.push("reviewt nicht true");
+      if (integ.wert !== true) gruende.push("integriert nicht true");
+      if (!prs.length && !belegText(integ.beleg)) gruende.push("kein PR und kein Integrationsnachweis");
+      if (!belegText(rev.beleg)) gruende.push("kein Review-Beleg");
+    }
+    zeilen.push({
+      id, prio: p.prio, arten, art: arten.join("+"),
+      vorher: v ? v.status : null, nachher: p.status, pr: prs, integriertBeleg: belegText(integ.beleg),
+      reviewt: { wert: rev.wert ?? null, beleg: belegText(rev.beleg) },
+      stufen: Object.fromEntries(STUFEN.map((n) => [n, stufeWert(p, n).wert ?? null])),
+      betreiberentscheidung: entscheidungen.get(id) ?? null, notiz: (belegText(p.notiz) || "").slice(0, 200) || null,
+      pruefen: gruende.length > 0, gruende,
+    });
+  }
+  for (const [id, v] of alt) {
+    if (neu.has(id) || !blockiertPrio(v.prio)) continue;
+    const offen = !erledigt(v.status);
+    zeilen.push({ id, prio: v.prio, arten: ["entfernt"], art: "entfernt", vorher: v.status ?? null, nachher: null, pr: [], integriertBeleg: null,
+      reviewt: { wert: null, beleg: null }, stufen: {}, betreiberentscheidung: entscheidungen.get(id) ?? null, notiz: null,
+      pruefen: offen, gruende: offen ? ["offenes P0/P1-Paket aus der SSOT entfernt"] : [] });
+  }
+  zeilen.sort((a, b) => a.id.localeCompare(b.id));
+  return {
+    bewertbar: true,
+    hinweis: "Reine Anzeige: keine Freigabepflicht, kein Blocker für gewöhnliche SSOT-Pflege; ersetzt nicht die sachliche Prüfung.",
+    gesamt: zeilen.length,
+    pruefenGesamt: zeilen.filter((z) => z.pruefen).length,
+    zeilen,
+  };
+}
+
+export function statuswechselZeilen(r, max = Infinity) {
+  if (!r || !r.bewertbar) return [`  Statuswechsel P0/P1 seit Basis: nicht bewertbar${r && r.grund ? " - " + r.grund : ""} (reine Anzeige)`];
+  const z = [`  Statuswechsel P0/P1 seit Basis: ${r.gesamt}, davon PRÜFEN: ${r.pruefenGesamt} (reine Anzeige, ersetzt nicht die sachliche Prüfung; kein Blocker)`];
+  const k = (v) => (v === true ? "J" : v === false ? "N" : v === "teilweise" ? "T" : "?");
+  const sortiert = [...r.zeilen].sort((a, b) => Number(b.pruefen) - Number(a.pruefen));
+  for (const w of sortiert.slice(0, max)) {
+    z.push(`    ${w.pruefen ? "PRÜFEN" : "ok    "} ${w.id} ${w.prio} [${w.art}] ${w.vorher ?? "(neu)"}->${w.nachher ?? "(entfernt)"} ${w.pr.join(",") || "kein PR"}`
+      + ` | Rev ${k(w.reviewt.wert)}${w.reviewt.beleg ? "+Beleg" : ""} | i/t/r/g ${["implementiert", "lokalGetestet", "reviewt", "integriert"].map((n) => k(w.stufen[n])).join("/")}`
+      + (w.betreiberentscheidung ? ` | Betreiber: ${w.betreiberentscheidung.slice(0, 60)}` : "")
+      + (w.pruefen ? ` | ${w.gruende.join("; ")}` : ""));
+  }
+  if (sortiert.length > max) z.push(`    … +${sortiert.length - max} weitere (vollständig im JSON-Feld statuswechsel)`);
+  return z;
 }
 
 function commitsLesen(w, basis, kandidat) {
@@ -404,6 +511,9 @@ export function trockenlauf({ wurzel, kandidat: kRev, basis: bRev, releaseId }) 
     pfade: abschnitte.pfade.bewertbar ? abschnitte.pfade : null,
     g2Belege: g2,
     g8g9Listen: abschnitte.g8g9.bewertbar ? abschnitte.g8g9 : null,
+    statuswechsel: abschnitte.basis.bewertbar
+      ? statuswechselAuswerten(jsonAus(wurzel, basis, KONFIG_STANDARD.ssot), jsonAus(wurzel, kandidat, KONFIG_STANDARD.ssot))
+      : nichtBewertbar("Basis ungeeignet"),
     vorlagenVergleichMitBasis: abschnitte.vorlagen.bewertbar ? abschnitte.vorlagen.vergleichMitBasis : null,
     gateVoraussetzungen: GATES,
     freigabeVorlage: bewertbar ? freigabeVorlage(releaseId, basis, kandidat, hashes) : null,
@@ -572,6 +682,7 @@ export function kurzfassung(e) {
   if (e.pfade) z.push(`  ${e.pfade.geaenderteDateien} Dateien; kritisch: ${e.pfade.kritischeDateienGesamt}; Start-Schreibvorgänge: ${e.pfade.startschreibvorgaengeBetroffen.join(", ") || "keine"}`);
   if (e.g2Belege) z.push(`  G2-Kandidaten: ${e.g2Belege.prsGesamt} PRs, ${e.g2Belege.commitsOhnePrBetreffGesamt} Commits ohne PR-Betreff`);
   if (e.g8g9Listen) z.push(`  G8: ${e.g8g9Listen.g8.vorschau} (${e.g8g9Listen.g8.blockerGesamt}); G9: ${e.g8g9Listen.g9.vorschau} (${e.g8g9Listen.g9.blockerGesamt})`);
+  if (e.statuswechsel) z.push(...statuswechselZeilen(e.statuswechsel, 20));
   return z.join("\n");
 }
 
