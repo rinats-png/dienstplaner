@@ -21,7 +21,9 @@ import { dow } from "../server/lib/regelwerk.mjs";
 const N = Number(process.argv[2]), GRUPPE = process.argv[3], AUS = process.argv[4], LAEUFE = Number(process.argv[5] || 3), SZ = process.argv[6] || "typisch";
 if (process.argv[2] === "--auswerten") {
   const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)], gr = new Map();
-  for (const l of readFileSync(process.argv[3], "utf8").trim().split(/\r?\n/)) {
+  let text;
+  try { text = readFileSync(process.argv[3], "utf8"); } catch { console.error("Ergebnisdatei nicht lesbar: " + process.argv[3]); process.exit(2); }
+  for (const l of text.trim().split(/\r?\n/)) {
     const o = JSON.parse(l);
     if (o.lauf >= 1 && o.wandMs !== undefined) { const k = `${o.szenario} ${String(o.n).padStart(3)} ${o.name}`; gr.set(k, [...(gr.get(k) || []), o]); }
   }
