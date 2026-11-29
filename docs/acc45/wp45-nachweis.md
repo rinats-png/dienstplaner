@@ -36,6 +36,8 @@ gleichzeitig schreibenden Prozess und bleibt liegen; entfernt wird sie, sobald s
 nächsten Prozessstarts auf den Ordner oder nach einem ENOENT-Wiederholen. Eigene `.tmp` (Prozessnummer im Namen) bleiben immer unberührt.
 Test: `pruefungen/ablage-fremde-tmp.test.js`.
 
+Dieselbe Regel gilt für den Steuerordner des Schreibhalts (`server/lib/schreibhalt.mjs`, `aufraeumen` beim Kanalstart): Das Sicherungswerkzeug schreibt seine Anfrage dort über eine eigene `.tmp`-Datei ohne Prozesssperre, deshalb löscht der Start fremde `.tmp` ebenfalls erst nach `FREMDE_TMP_ALTER_MS` (eine Konstante, in `schreibhalt.mjs` definiert und von `ablage.mjs` weitergegeben); eigene Reste verschwinden beim Start sofort. Test: `pruefungen/schreibhalt-fremde-tmp.test.js`.
+
 ## 2 kontoVereinzeln gegen Raumlöschung
 
 - `kontoVereinzeln` (`server/lib/konten.mjs`) läuft unter der Sperre `@konten`. Die Konstante `KONTEN_SPERRE` liegt

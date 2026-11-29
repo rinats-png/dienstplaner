@@ -57,8 +57,8 @@ Lauf 2026-11-29: `v40-schnitt-lohnexport-aus` 9/9, `wp16c-abschlusspfad` + `mona
 
 - **WP-16c:** **9 offen:** 8 in der Notiz geführt (Fragen 1, 3, 5, 6, 7, R2, R7, L5 in `wp16c-fragen.md`) plus **WP-16c-Frage 10** (Zuschlagsbasis, neu aus PR #636). Die Produktseite ist am 2026-11-29 entschieden (2a–2j), die externe Bestätigung steht aus.
 - **WP-16:** 1 externe (A-6 = **Paket 1, Frage 1**); sonst Betreiberwahlen „Wer darf abschließen?“, „Prüffälle ganz sperren?“ (`wp16-nachweis.md`, „Offene Entscheidungen“).
-- **Anfragepakete** (`BETREIBERAUFGABEN.md`): 28 Fragen — Paket 1 Lohnbüro 4, Paket 2 (E-29, Berichtigung, Lohnzeilen, Aufbewahrung) 4, Paket 3 20 (andere Themen). Keine ist in V4.0 erreichbar; **Paket 1, Frage 4** (Zuschlagsgrundlage, = WP-16c-Frage 10) wirkt aber auf die Zuschlags-CSV.
-- **Offener Punkt (Folge-PR):** `BETREIBERAUFGABEN.md` (Zeile ca. 817) sagt zur Zuschlagsgrundlage „nein (kein Export in V4.0)“; die Zuschlags-CSV ist aber erreichbar (R-b).
+- **Anfragepakete** (`BETREIBERAUFGABEN.md`): 28 Fragen — Paket 1 Lohnbüro 4, Paket 2 (E-29, Berichtigung, Lohnzeilen, Aufbewahrung) 4, Paket 3 20 (andere Themen). Keine hat in V4.0 eine eigene Fläche; **Paket 1, Frage 4** (Zuschlagsgrundlage, = WP-16c-Frage 10) wirkt aber auf die Zuschlags-CSV.
+- **Aufgelöst (statt Folge-PR):** `BETREIBERAUFGABEN.md` (Zeile ca. 817) führt die Zuschlagsgrundlage jetzt wahrheitsgemäß: Lohnexport und Korrekturen aus, die Zuschlags-CSV als Auswertung erreichbar (R-b), die Zuschlagsbasis (Frage 10) offen.
 
 ## 6. Empfehlung
 
