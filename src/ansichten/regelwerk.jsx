@@ -1,8 +1,9 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useMemo, useRef } from "react";
-import { pad, dim_ } from "../regelwerk.js";
+import { useMemo, useRef, useState, useId, useEffect } from "react";
+import { pad, dim_, ruhezeitWirksam, RUHEZEIT_GESETZ, RUHEZEIT_EINSTELLUNG_MAX } from "../regelwerk.js";
 import { C } from "../farben.js";
-import { Card, CardHead, Lab, Inp, Field } from "../ui/bausteine.jsx";
+import { Card, CardHead, Lab, Inp, Field, Feldfehler } from "../ui/bausteine.jsx";
+import { ruhezeitBestandHinweis, ruhezeitEingabeFehler, ruhezeitEingabeWert } from "../lib/ruhezeit-hinweis.js";
 import { MON, heute } from "../lib/datum.js";
 import { zahl } from "../lib/format.js";
 import { Sprung } from "../ui/leisten.jsx";
@@ -19,6 +20,42 @@ export const REGELFELDER = [
 
 /** Die Befundarten, die unmittelbar an einer Regelgrenze hängen. */
 export const REGELBEFUNDE = ["ruhezeit", "folge", "nachtfolge", "urlaub"];
+
+/* WP-22 (Review B zu #631, Betreiberentscheidung 2026-11-29): Die Mindestruhezeit nimmt nur 11 bis 24 h an (dieselbe Regel
+   wie der Schreibweg des Servers). Eine ungültige Eingabe wird nicht übernommen, sondern am Feld erklärt. Eine gespeicherte
+   Einstellung, die fehlt, ungültig ist oder unter 11 h liegt, wird nicht umgeschrieben, aber sichtbar gekennzeichnet
+   (wirksam: 11 h). Kein Ausnahme-Schalter (docs/acc45/KONZEPT-ARBEITSZEIT-AUSNAHMEN.md). */
+export function RuhezeitFeld({ label, wert, setze }) {
+  const [roh, setRoh] = useState(wert === undefined || wert === null ? "" : String(wert));
+  const [beruehrt, setBeruehrt] = useState(false);
+  /* Ändert sich der gespeicherte Wert von außen (Tarifvorlage, neu geladen), folgt das Feld — außer während einer
+     eigenen, noch ungültigen Eingabe. */
+  useEffect(() => {
+    if (beruehrt && ruhezeitEingabeFehler(roh)) return;
+    if (!beruehrt || ruhezeitEingabeWert(roh) !== wert) { setRoh(wert === undefined || wert === null ? "" : String(wert)); setBeruehrt(false); }
+  }, [wert]);
+  const fehlerId = useId(), hinweisId = useId();
+  const fehler = beruehrt ? ruhezeitEingabeFehler(roh) : null;
+  const hinweis = ruhezeitBestandHinweis(wert);
+  return (
+    <div>
+      <Field label={label} hint={`Erlaubt sind ${RUHEZEIT_GESETZ} bis ${RUHEZEIT_EINSTELLUNG_MAX} Stunden.`}>
+        <Inp type="number" step="0.5" min={RUHEZEIT_GESETZ} max={RUHEZEIT_EINSTELLUNG_MAX} value={roh}
+          aria-invalid={fehler ? "true" : undefined}
+          aria-describedby={[fehler ? fehlerId : null, hinweis ? hinweisId : null].filter(Boolean).join(" ") || undefined}
+          onChange={(e) => {
+            const r = e.target.value;
+            setRoh(r); setBeruehrt(true);
+            if (!ruhezeitEingabeFehler(r)) setze(ruhezeitEingabeWert(r));
+          }} />
+      </Field>
+      {fehler && <div id={fehlerId}><Feldfehler text={`${fehler} Nicht übernommen.`} /></div>}
+      {hinweis && (
+        <div id={hinweisId} role="status" style={{ fontSize: 13, color: C.warn, lineHeight: 1.5, marginTop: 8, maxWidth: 560 }}>
+          <strong>{hinweis.titel}.</strong> {hinweis.text}
+        </div>)}
+    </div>);
+}
 
 export function Regelwerk({ m, akt }) {
   const ym = heute().slice(0, 7);
@@ -44,7 +81,9 @@ export function Regelwerk({ m, akt }) {
      abzulesen, sondern an der Grenze selbst. */
   const richtung = REGELFELDER.reduce((acc, [k, , art]) => {
     if (!art || acc) return acc;
-    const a = Number(ausgang.current[k]), b = Number(m.einstellungen[k]);
+    /* Ruhezeit: verglichen wird die wirksame Grenze (nie unter 11 h) — gespeichert 10, eingetragen 11 ist keine Änderung. */
+    const wert = (e) => (k === "ruhezeit" ? ruhezeitWirksam(e[k]) : Number(e[k]));
+    const a = wert(ausgang.current), b = wert(m.einstellungen);
     if (a === b) return acc;
     const strenger = art === "strenger_ist_hoeher" ? b > a : b < a;
     return strenger ? "strenger" : "lockerer";
@@ -54,8 +93,9 @@ export function Regelwerk({ m, akt }) {
     <Card>
       <CardHead>Regelwerk</CardHead>
       <div style={{ padding: 22, display: "grid", gap: 14 }}>
-        {REGELFELDER.map(([k, l]) => (
-          <Field key={k} label={l || `Gleichzeitige Urlaube je ${m.einheitLabel}`}>
+        {REGELFELDER.map(([k, l]) => (k === "ruhezeit"
+          ? <RuhezeitFeld key={k} label={l} wert={m.einstellungen[k]} setze={(v) => akt.setzeEinstellung(k, v)} />
+          : <Field key={k} label={l || `Gleichzeitige Urlaube je ${m.einheitLabel}`}>
             <Inp type="number" step="0.5" value={m.einstellungen[k]}
               onChange={(e) => akt.setzeEinstellung(k, Number(e.target.value))} /></Field>))}
 

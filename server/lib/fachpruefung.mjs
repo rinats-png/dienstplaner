@@ -27,7 +27,7 @@
    ========================================================================== */
 import { schutzEinsatz, nachtFenster, nachtschwelle, nachtAnteil } from "./schutzpruefung.mjs";
 import { pad, pISO, addDays, dow, dauer, between, montag, fenster, verbindlichkeit, fehlendeKompetenzen,
-  HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam } from "./regelwerk.mjs";
+  HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam, ruhezeitAusgenommen } from "./regelwerk.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
 import { anzuwendendesModell, modellLage, modellVerzeichnisGemerkt, BETRIEB_MODELL, ZUORDNUNG_FELD, WIRKUNG_FELDER } from "./schichtmodell-kern.mjs";
 import { branchenBefunde } from "./branchenbefunde.mjs";
@@ -462,7 +462,7 @@ export function dienstAm(m, p, d) {
 const SCHUTZ_QUELLE_NEUTRAL = "Schutzvorschrift oder Einsatzregel für diese Person";
 const SCHUTZ_QUELLE_EINSCHRAENKUNG = "Schutzvorschrift oder Einsatzeinschränkung für diese Person";
 /** Rufbereitschaft: keine Arbeitszeit, solange kein Einsatz erfasst ist. */
-export const rufbereitschaft = (da) => !!da && (da.form === "ruf" || da.rufbereitschaft === true || da.ruhezeitNeutral === true);
+export const rufbereitschaft = ruhezeitAusgenommen;   // eine Funktion für alle Ruhezeitprüfungen (regelwerk.mjs)
 const stufeVon = (regel, sonst) => (BEFUND_KATALOG[regel] && BEFUND_KATALOG[regel].stufe) || sonst;
 
 /**

@@ -22,6 +22,7 @@ import * as PUF from "./stempelpuffer.js";
 import { mitEinmaligerAngabe } from "./module/ausnahmeweg.js";
 import { teilwegStart } from "./app/teilkonflikt.js";
 import { schichtmodellPflegeSetzen } from "./lib/schichtmodell-schalter.js";
+import { RUHEZEIT_UNGUELTIG_CODE } from "./regelwerk.js";
 import { schichtmodellWirkungSetzen, schichtfolgeServerSetzen, schichtfolgeServerAktiv } from "../server/lib/fachpruefung.mjs";
 import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig as teilRuhig } from "./app/teilweg-steuerung.js";
 
@@ -935,6 +936,8 @@ function fehlerart(e, status) {
      unbekannte Störung, und „Noch einmal senden" hülfe nicht (derselbe Stand, dasselbe 422). */
   if (status === 422 && e && e.code === KALENDERTAG_CODE) return "kalendertag";
   if (status === 422 && e && e.code === SCHICHTMODELL_CODE) return "schichtmodell";
+  /* WP-22 (Review B zu #631): geänderte Mindestruhezeit außerhalb 11–24 h — derselbe Stand scheiterte wieder. */
+  if (status === 422 && e && e.code === RUHEZEIT_UNGUELTIG_CODE) return "ruhezeit";
   if (status && status >= 500) return "server";
   if (e && (e.name === "AbortError" || e.name === "TimeoutError")) return "netz";   // Zeitgrenze (B-2)
   if (e && e.teilNetz) return "netz";   // WP-48.5: Teilweg ohne Antwort (Ausgang unklar)
@@ -1132,7 +1135,7 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
   const f = new Error(String((d.code === "PERSONALNUMMER_DOPPELT" ? d.text : null) || d.fehler || r.meldung
     || "Speichern fehlgeschlagen."));
   if (typeof d.code === "string") /** @type {any} */ (f).code = d.code;
-  if (a.status === 422 && (d.code === KALENDERTAG_CODE || d.code === SCHICHTMODELL_CODE)) kalendertagAngaben(f, d);
+  if (a.status === 422 && (d.code === KALENDERTAG_CODE || d.code === SCHICHTMODELL_CODE || d.code === RUHEZEIT_UNGUELTIG_CODE)) kalendertagAngaben(f, d);
   /* E1/B-P3: Begründung einer 403 auch auf dem Teilweg (wie beim Voll-PUT). */
   const g = grund403(a.status, d);
   if (g) /** @type {any} */ (f).grund = g;
@@ -1332,7 +1335,7 @@ async function schreibenAusfuehren(beimSchliessen) {
     if (status !== 200) {
       const f = new Error(daten?.fehler || "Speichern fehlgeschlagen.");
       if (daten && typeof daten.code === "string") f.code = daten.code;
-      if (status === 422 && (f.code === KALENDERTAG_CODE || f.code === SCHICHTMODELL_CODE)) kalendertagAngaben(f, daten);
+      if (status === 422 && (f.code === KALENDERTAG_CODE || f.code === SCHICHTMODELL_CODE || f.code === RUHEZEIT_UNGUELTIG_CODE)) kalendertagAngaben(f, daten);
       /* E1 (Review #397): Die Begründung einer 403 (`text`, etwa „Einteilung am … nicht möglich: Ruhezeit …") geht mit
          in die Lage (grund403). */
       const g = grund403(status, daten);
@@ -1361,6 +1364,12 @@ async function schreibenAusfuehren(beimSchliessen) {
       : art === "schichtmodell"
         ? { art, text: String(e.text || e.grund || e.message), status, zeit: new Date().toISOString(),
           feld: typeof e.feld === "string" ? e.feld : null, bereich: "Schichtmodelle" }
+      /* WP-22 (Review B zu #631): Einstellung Ruhezeit abgewiesen (422 RUHEZEIT_EINSTELLUNG_UNGUELTIG). Die Leiste
+         (speicherlage.jsx, V4-3b-Schnitt eingefroren) kennt die Lage noch nicht und zeigt die allgemeine; der
+         verständliche Grund des Servers steht als „Begründung“ darunter (nie der Code). Eigene Leiste: offener Punkt. */
+      : art === "ruhezeit"
+        ? { art, text: String(e.message), grund: String(e.text || e.message).slice(0, 500), status, zeit: new Date().toISOString(),
+          feld: typeof e.feld === "string" ? e.feld : null }
       : { art, text: String(e && e.message || e), status, zeit: new Date().toISOString(),
         ...(e && typeof e.grund === "string" ? { grund: e.grund } : {}) } };
     if (auftrag.onFehler) auftrag.onFehler({ ...gescheitert.lage, fehler: e });

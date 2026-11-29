@@ -34,6 +34,7 @@ import { bestandLesen, bestandLesenStreng, bestandLesenAuswahlStreng, bestandSch
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
 import { personalnummerKonflikt, personalnummerText } from "../lib/personalnummer.mjs";
+import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE } from "../lib/regelwerk.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
 import { stempelZiel, geplanterDienst, heuteBerlin, uhrzeitBerlin, startZuordenbar, tagePlus,
   offenSeitMinuten, langerDienstGrenze, stempelEreignis, ereignisFinden, OFFLINE_PRUEF_MARKIERUNGEN,
@@ -932,6 +933,9 @@ async function behandeln(req, context, ctx) {
       /* Standort- und Einsatzortangaben (Wertebereiche, Quelle, Art): dieselbe Prüfung wie am Schreibweg. */
       const ortA = bestandStandorteFehler(null, neuerBestand) || bestandDienstartOrtFehler(null, neuerBestand);
       if (ortA) return antwort({ fehler: "Der Bestand ist ungültig.", text: ortA }, 422);
+      /* Einstellung Ruhezeit (Review B zu #631): ein angelegter Betrieb hat keinen Vorgänger — jeder Wert zählt als neu. */
+      const ruheA = bestandRuhezeitFehler(null, neuerBestand);
+      if (ruheA) return antwort({ fehler: "Der Bestand ist ungültig.", code: RUHEZEIT_UNGUELTIG_CODE, text: `${ruheA.grund} Es wurde nichts angelegt.`, feld: ruheA.feld }, 422);
       if (vorlage === "demo") {
         const demoGrund = demoGestaltPruefen(neuerBestand);
         if (demoGrund) return antwort({ fehler: "Das ist nicht die Demo.", text: demoGrund }, 422);
@@ -2056,6 +2060,17 @@ async function behandeln(req, context, ctx) {
         if (standortGrund) {
           await protokoll("schreiben", ks, "abgewiesen", `Standort: ${standortGrund}`, wer);
           return antwort({ fehler: "Ungültige Standortangabe.", text: `${standortGrund} Es wurde nichts geändert.` }, 422);
+        }
+
+        /* Einstellung Ruhezeit (Review B zu #631, Betreiberentscheidung 2026-11-29): ein NEUER oder GEÄNDERTER Wert nur
+           11 bis 24 h (Zahl). Ein unveränderter Bestandswert — auch einer unter 11 oder ein ungültiger — blockiert das
+           Speichern anderer Felder nicht (er gilt als 11 h und wird in der Oberfläche gekennzeichnet). Gilt für Voll- und
+           Teilweg und jede Rolle; kein Ausnahme-Schalter. Protokoll ohne Wert und ohne Person. */
+        const ruheFehler = bestandRuhezeitFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
+        if (ruheFehler) {
+          await protokoll("schreiben", ks, "abgewiesen", "Einstellung Ruhezeit ungültig", wer);
+          return antwort({ fehler: "Die Mindestruhezeit ist ungültig.", code: RUHEZEIT_UNGUELTIG_CODE,
+            text: `${ruheFehler.grund} Es wurde nichts geändert.`, feld: ruheFehler.feld }, 422);
         }
 
         /* Auflage C (Datenreview PR #130): Personalnummer je Betrieb eindeutig — nur NEUE Doppelungen

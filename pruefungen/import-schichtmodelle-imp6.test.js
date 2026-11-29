@@ -116,7 +116,7 @@ describe("IMP-6 Prüfung mit der bestehenden Planprüfung und den Dienstarten de
     const r = analyse({ "Kurzwechsel": ["S", "F", "-"] }, [["100", "Kurzwechsel", "2026-06-01", 0]], "2026-06-01", "2026-06-06");
     const mod = r.modelle[0].befunde.filter((b) => b.art === "ruhezeit");
     expect(mod.length).toBeGreaterThan(0);
-    expect(mod[0]).toMatchObject({ quelle: "modell", modell: "Kurzwechsel", zyklusTag: 2, schwere: "warn" });
+    expect(mod[0]).toMatchObject({ quelle: "modell", modell: "Kurzwechsel", zyklusTag: 2, schwere: "danger" });   // unter 11 h: danger wie die Sperre (WP-22, Review B zu #631)
     expect(mod[0].text).toContain("8,0 h zwischen S");
     const per = r.befunde.filter((b) => b.quelle === "zuordnung" && b.art === "ruhezeit");
     expect(per.map((b) => b.datum)).toEqual(["2026-06-02", "2026-06-05"]);

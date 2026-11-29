@@ -177,7 +177,8 @@ describe("Konflikte", () => {
   });
   it("Ruhezeit: Spät, dann Früh am Folgetag erzeugt einen neuen Befund über die Engine; ein schon heute bestehender zählt nicht", async () => {
     const r = await mitZeilen([Z({ personalnummer: "100002", datum: T1, kuerzel: "S" }), Z({ personalnummer: "100002", datum: T2, kuerzel: "F" })]).ruf();
-    expect(r.konflikte).toEqual([{ art: "ruhezeit", datum: T2, personId: "a2", ref: "a2", schwere: "warn" }]);
+    /* Ruhe unter 11 h: „danger“ wie die Sperre der Einsatzprüfung (WP-22, Review B zu #631). */
+    expect(r.konflikte).toEqual([{ art: "ruhezeit", datum: T2, personId: "a2", ref: "a2", schwere: "danger" }]);
     /* Bestand hat die Verletzung schon: nicht neu. */
     const b = betrieb(); b.abweichungen = { ...b.abweichungen, [`a2|${T1}`]: "S", [`a2|${T2}`]: "F" };
     const alt = await mitZeilen([Z({ personalnummer: "100002", datum: T1, kuerzel: "S" }), Z({ personalnummer: "100002", datum: T2, kuerzel: "F" })], { ladeBestand: async () => bestand(b) }).ruf();
