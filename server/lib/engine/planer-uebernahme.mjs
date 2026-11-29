@@ -15,7 +15,8 @@
      Hauptschalter, Mitbestimmungsfrage, Planer-Schalter und Modus über dieselben Funktionen wie planerEinstieg (planerModusWirksam,
      kiPauseAktiv, kiPlanerEntscheidung) — ohne den Planer erneut zu rechnen (kein zweiter Planlauf, Budget unverändert).
    - Basis-Fingerprint (`vorschlagBasis`): Hash über den für die Übernahme relevanten Stand (Monat ± 31 Tage: Einteilungen, Anheftungen,
-     Abwesenheiten; Personen, Dienste, Einheiten, Folge, Vorgaben, Einstellungen ohne Modulprotokoll inkl. Schalterstand). Weicht er
+     Abwesenheiten; Personen ohne Erreichbarkeit/Zustellung/Darstellung (BASIS_OHNE_PERSONENFELDER), Dienste, Einheiten, Folge, Vorgaben,
+     Einstellungen ohne Modulprotokoll inkl. Schalterstand). Weicht er
      ab, wird nichts übernommen (`seit-vorschlag-geaendert`). Nach außen nur der Hash.
    - Je Eintrag auf dem ECHTEN aktuellen Stand: Dienst und Person vorhanden, Person im Betrieb, nicht abwesend, Zielschlüssel ohne Dienst,
      nicht angeheftet (anheftungSperrt; unlesbare Karte = nichts), Lücke im Dienst besteht noch, keine Befunde ab Achtung und kein
@@ -83,8 +84,31 @@ function stabil(x) {
   return `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${stabil(x[k])}`).join(",")}}`;
 }
 
-/** Felder des Betriebs, die Regeln, Besetzung und Personentag tragen (ganz in den Fingerprint). */
+/** Felder des Betriebs, die Regeln, Besetzung und Personentag tragen (ganz in den Fingerprint; `personen` projiziert, s. u.). */
 const REGELFELDER = Object.freeze(["personen", "dienstarten", "einheiten", "zyklus", "vorgaben", "qualifikationen", "kompetenzen", "bundesland", "anker", "standorte", "belegung"]);
+/**
+ * Personenfelder, die KEINE Regel, kein Planer, keine Prüfung und keine Besetzung liest (WP-I7 T0, Review-Befund C1) — sie bleiben aus dem
+ * Fingerprint, damit etwa eine neue Push-Anmeldung (mitteilungen.mjs setzt `pushSchluessel`) oder eine geänderte Telefonnummer keinen offenen
+ * Vorschlag verbraucht. Bewusst eine Ausschlussliste, keine Positivliste: jedes andere Feld — auch ein künftiges, das eine Regel liest — bleibt
+ * im Fingerprint (fail closed: im Zweifel verbraucht). Grundlage: die Liste der selbst gepflegten Angaben (rechte.mjs SELBST_FELDER: Erreichbarkeit,
+ * Zustellung, Kalender, Darstellung) samt der Felder, die nur die eigene Sicht liest (sicht.mjs EIGENE_PERSON/VOLL_PERSON_WEG) — ohne
+ * `verfuegbarkeit` und `wunschfrei` (Wünsche zählen für den Planer). Geprüft: keines davon wird im Importbaum von planer.mjs, planer-uebernahme.mjs,
+ * planer-verbessern.mjs und erfuellungsbericht.mjs gelesen außer in sicht.mjs, rechte.mjs, mitteilungen.mjs, aufbewahrung.mjs (Sicht, Schreibrecht,
+ * Mitteilungen, Aufbewahrung — keine Regel). Nachweis: docs/acc45/WP-I7-nachweis.md „T0 Sichtbarkeitssperre + Basis-Projektion“.
+ */
+export const BASIS_OHNE_PERSONENFELDER = Object.freeze([
+  /* Erreichbarkeit */
+  "telefon", "mobil", "email", "emailVorher", "emailGeaendert", "anschrift", "notfallkontakt", "notfall",
+  /* Zustellung, Push, Kalender */
+  "zustellung", "pushSchluessel", "kalenderVerweis", "kalenderGeheim", "kalenderStand", "weckzeit", "benachrichtigung",
+  /* Darstellung der Anwendung */
+  "kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung", "handbuch", "startansicht", "wenigerBewegung",
+]);
+const OHNE_PERSONENFELD = new Set(BASIS_OHNE_PERSONENFELDER);
+/** `personen` für den Fingerprint: jede Person ohne die Felder oben; alles andere (auch Unlesbares) unverändert. */
+const personenFuerBasis = (personen) => (Array.isArray(personen)
+  ? personen.map((p) => (istObjekt(p) ? Object.fromEntries(Object.entries(p).filter(([k]) => !OHNE_PERSONENFELD.has(k))) : p))
+  : personen);
 
 /**
  * Stabiler Fingerprint des für die Übernahme relevanten Stands eines Monats. Wird beim Erzeugen des Vorschlags als `vorschlag.basis`
@@ -106,9 +130,10 @@ export function vorschlagBasis(m, ym) {
       : { _form: typeof m.abwesenheiten };
     const einst = istObjekt(m.einstellungen) ? Object.fromEntries(Object.entries(m.einstellungen).filter(([k]) => k !== "modulprotokoll")) : { _form: stabil(m.einstellungen) };
     const regeln = {};
-    for (const f of REGELFELDER) if (hat(m, f)) regeln[f] = m[f];
+    for (const f of REGELFELDER) if (hat(m, f)) regeln[f] = f === "personen" ? personenFuerBasis(m[f]) : m[f];
     for (const f of Object.keys(m).filter((k) => /schichtmodell/i.test(k))) regeln[f] = m[f];
-    const text = stabil({ v: 1, ym, abweichungen: ab, angeheftet: anh, abwesenheiten: abw, einstellungen: einst, regeln });
+    /* v: 2 — seit T0 ohne die nicht fachlichen Personenfelder (BASIS_OHNE_PERSONENFELDER). */
+    const text = stabil({ v: 2, ym, abweichungen: ab, angeheftet: anh, abwesenheiten: abw, einstellungen: einst, regeln });
     return `sha256:${sha256Hex(text)}`;
   } catch {
     return null;

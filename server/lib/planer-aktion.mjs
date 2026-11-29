@@ -20,6 +20,10 @@
      `bestaetigt` nur aus dem ausdrücklichen Feld der Übernahme/Rücknahme.
    - Planer nicht freigegeben (PLANER_AN AUS): `planer-nicht-freigegeben`, VOR jedem Lesen, Rechnen oder Schreiben. Rückgängig braucht nur
      die Rechte (C-4: stellt nur den Menschenstand her).
+   - Sichtbarkeitssperre (WP-I7 T0, Betreiberentscheidung 2026-11-28 b): Vorschlag, Übernahme und Rücknahme ändern keinen künftigen Tag, den
+     Beschäftigte schon sehen — `monat-veroeffentlicht` (Hinweis `entwurfsweg`) bzw. `plan-sichtbar` (Betrieb ohne Planfreigabe, Hinweis
+     `planfreigabe`); unlesbare Freigabedaten `betrieb-ungueltig`. Dieselbe Prüfung wie der Verbessern-Weg (sichtbarGrund), nach Rolle, Besitz
+     und Mandant, nichts gerechnet oder geschrieben.
    - Übernahme nie über zusammenfuehren / PUT /api/bestand / anheftenZusammen: Rohstand unter der Raumsperre lesen, uebernahmeAnwenden auf
      genau diesem Stand, patchAnwenden allein auf `abweichungen`, dann EIN bestandSchreiben mit erwartetem Stand (Journal: alles oder
      nichts) — Patch, Änderungseinträge, Modulprotokoll und Rückgängig-Datensatz zusammen. 409 bei Konflikt; der nächste Versuch rechnet
@@ -46,6 +50,7 @@ import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand
 import { eigenerMandant } from "./rechte.mjs";
 import { modulprotokollFaellig, modulprotokollUeberGrenze } from "./branchenmodule.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
+import { freigegebeneMonate, planFreigabeAktiv, istEntwurfstag } from "./planfreigabe.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
 
@@ -91,6 +96,7 @@ const STATUS = Object.freeze({
   "schreiben-fehlgeschlagen": 503,
   /* Zustand (409): Planer-Freigabe und -Schalter, Zeit/Abschluss, Mehrfachklick, Konflikt, Grenze des Protokolls. */
   "planer-nicht-freigegeben": 409, "planer-pausiert": 409, "planer-im-betrieb-aus": 409, "vergangen": 409, "monat-abgeschlossen": 409,
+  "monat-veroeffentlicht": 409, "plan-sichtbar": 409,
   "bereits-uebernommen": 409, "uebernahme-laeuft": 409, "seit-vorschlag-geaendert": 409, "konflikt": 409, "protokoll-voll": 409,
   "bereits-rueckgaengig": 409, "seit-uebernahme-geaendert": 409, "bestaetigung-fehlt": 409, "anheftungen-unlesbar": 409, "zeit-ungueltig": 409,
 });
@@ -217,9 +223,47 @@ async function schreiben(storeRoh, raum, mit, mandantAlt, mandantNeu, durch, mer
   }
 }
 
+/**
+ * SICHTBARKEITSSPERRE (Betreiberentscheidung 2026-11-28 b; WP-I7 T0): Intelligence ändert nie still, was Beschäftigte schon sehen. Die EINE
+ * Prüfung für Planvorschlag (Vorschlag, Übernahme, Rücknahme) und Verbessern (planer-verbessern-aktion.mjs) — bis zur Trennung von Entwurf und
+ * veröffentlichtem Stand (Option C, genehmigt, nicht umgesetzt) fail closed. Grundlage ist dieselbe Entscheidung wie für die Sicht der
+ * Beschäftigten (planfreigabe.mjs istEntwurfstag): ein Tag nach heute ist nur Entwurf, wenn die Planfreigabe im Betrieb wirkt (Pflicht oder
+ * mindestens ein freigegebener Monat) UND sein Monat nicht freigegeben ist. Tagesgenau; Tage bis heute zählen nicht (die sperrt „vergangen“).
+ * Fail closed: `freigaben` vorhanden, aber kein einfaches Objekt (unlesbar) → `betrieb-ungueltig`; ein Tag, der kein JJJJ-MM-TT ist → `ungueltig`
+ * (Vorgabe `betrieb-ungueltig`; die Rücknahme nennt `rueckgaengig-ungueltig`); ungültiges `heute` → `zeit-ungueltig`.
+ * Die Absage trägt nur die Kennung und einen festen Hinweis (nie Tag, Monat, Person oder Freigabedaten). Aufrufen erst NACH Rolle, Besitz und
+ * Mandant (die Kennung verrät sonst den Freigabestand eines fremden Betriebs).
+ * @param {any} m Betrieb (Rohstand) @param {string[]} tage betroffene Tage JJJJ-MM-TT @param {string} heute Betriebstag
+ * @param {string} [ungueltig] Kennung für einen unlesbaren Tag
+ * @returns {null | { grund: string, hinweis?: string }} null = alle Tage sind Entwurf
+ */
+function sichtbarGrund(m, tage, heute, ungueltig = "betrieb-ungueltig") {
+  if (typeof heute !== "string" || !TAGMUSTER.test(heute)) return { grund: "zeit-ungueltig" };
+  if (!istObjekt(m) || !Array.isArray(tage)) return { grund: "betrieb-ungueltig" };
+  if (hat(m, "freigaben") && m.freigaben !== undefined && m.freigaben !== null && !istObjekt(m.freigaben)) return { grund: "betrieb-ungueltig" };
+  if (!planFreigabeAktiv(m)) return { grund: "plan-sichtbar", hinweis: "planfreigabe" };
+  for (const d of tage) {
+    if (typeof d !== "string" || !TAGMUSTER.test(d)) return { grund: ungueltig };
+    if (d > heute && !istEntwurfstag(m, d, heute))
+      return freigegebeneMonate(m).has(d.slice(0, 7)) ? { grund: "monat-veroeffentlicht", hinweis: "entwurfsweg" } : { grund: "plan-sichtbar", hinweis: "planfreigabe" };
+  }
+  return null;
+}
+/** Absage dieses Wegs zur Sichtbarkeitssperre, oder null. */
+const sichtbarAbsage = (m, tage, heute, ungueltig) => {
+  const g = sichtbarGrund(m, tage, heute, ungueltig);
+  return g ? nein(g.grund, g.hinweis ? { hinweis: g.hinweis } : {}) : null;
+};
+/** Alle Tage eines Monats JJJJ-MM. */
+const tageDes = (ym) => { const n = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate(); return Array.from({ length: n }, (_, i) => `${ym}-${String(i + 1).padStart(2, "0")}`); };
+/** Tage der Einträge eines Rückgängig-Datensatzes (Schlüssel „Person|JJJJ-MM-TT“); unlesbar bleibt unlesbar (die Sperre lehnt ab). */
+const tageDesSatzes = (satz) => (istObjekt(satz) && Array.isArray(satz.eintraege) ? satz.eintraege : [null]).map((e) => (istObjekt(e) && typeof e.schluessel === "string" ? e.schluessel.slice(-10) : ""));
+
 /* Gemeinsame Hilfen für den Verbessern-Weg (WP-I9 PR-B, server/lib/planer-verbessern-aktion.mjs): dasselbe Schreiben (EIN bestandSchreiben mit
-   erwartetem Stand, Nachlesen bei Ausnahme), dasselbe Modulprotokoll und dieselben Änderungseinträge — kein zweiter Mechanismus. */
-export { schreiben as planerSchreiben, mitProtokoll as planerProtokoll, mitAenderungen as planerAenderungen, eigener as planerBetrieb, unterbesetztNach as planerUnterbesetzt };
+   erwartetem Stand, Nachlesen bei Ausnahme), dasselbe Modulprotokoll, dieselben Änderungseinträge und dieselbe Sichtbarkeitssperre — kein zweiter
+   Mechanismus. */
+export { schreiben as planerSchreiben, mitProtokoll as planerProtokoll, mitAenderungen as planerAenderungen, eigener as planerBetrieb, unterbesetztNach as planerUnterbesetzt,
+  sichtbarGrund as planerSichtbarGrund, tageDes as planerMonatstage, tageDesSatzes as planerSatzTage };
 
 /* ------------------------------ Erfüllungsbericht (WP-I8) ------------------------------ */
 /** Die festen Kennungen, wenn es keinen Bericht gibt (die Oberfläche setzt den Text; nie ein Fehlertext des Kerns). */
@@ -340,6 +384,9 @@ export async function vorschlagErzeugen({ store, sitzung, rumpf, jetzt }) {
   const m = eigener(mit, sitzung);
   if (!m) return nein("betrieb-unbekannt");
   if (monatAbgeschlossen(m, ym)) return nein("monat-abgeschlossen");
+  /* Sichtbarkeitssperre (T0): kein Vorschlag für einen Monat, dessen künftige Tage Beschäftigte schon sehen — nichts gerechnet. */
+  const sichtbar = sichtbarAbsage(m, tageDes(ym), heute);
+  if (sichtbar) return sichtbar;
   const besitz = besitzAus(sitzung, m.id);
   const jetztMs = jetzt.getTime();
   vorschlaegeAufraeumen(jetztMs);
@@ -441,6 +488,11 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
       if (!m || String(m.id) !== v.besitz.mandantId) return nein("vorschlag-unbekannt");
       if (VORSCHLAEGE.get(v.id) !== v || v.zustand !== "offen") return nein("bereits-uebernommen");
       const heute = betriebstag(jetzt);
+      if (monatAbgeschlossen(m, v.ym)) return nein("monat-abgeschlossen");
+      /* Sichtbarkeitssperre (T0) — nach Rolle, Besitz und Mandant, vor jeder Prüfung des Kerns; auch die Prüfung ohne Bestätigung. Auf dem frisch
+         gelesenen Stand: ein seit dem Vorschlag freigegebener Monat sperrt tagesgenau. Der Vorschlag bleibt gehalten (nichts verbraucht). */
+      const sichtbar = sichtbarAbsage(m, a.auswahl.map((x) => x.datum), heute);
+      if (sichtbar) return sichtbar;
       if (!bestaetigt) {
         const p = /** @type {any} */ (uebernahmePruefen(m, v.ym, v.vorschlag, a.auswahl, kontext));
         if (!p.ok) {
@@ -503,6 +555,9 @@ export async function rueckgaengigAusfuehren({ store, sitzung, rumpf, jetzt }) {
     const heute = betriebstag(jetzt);
     const gilt = rueckgaengigFaellig({ [RUECKGAENGIG_FELD]: [satz] }, heute, { abgeschlossen: (ym) => monatAbgeschlossen(m, ym) }).rest.length === 1;
     if (!gilt) return nein(monatAbgeschlossen(m, satz.ym) ? "monat-abgeschlossen" : "rueckgaengig-abgelaufen");
+    /* Sichtbarkeitssperre (T0) wie beim Verbessern: auch die Rücknahme ändert keinen Tag, den Beschäftigte schon sehen (Prüfung und Ausführung). */
+    const sichtbar = sichtbarAbsage(m, tageDesSatzes(satz), heute, "rueckgaengig-ungueltig");
+    if (sichtbar) return sichtbar;
     if (!bestaetigt) {
       const p = /** @type {any} */ (rueckgaengigPruefen(m, satz.ym, satz, kontext));
       if (!p.ok) return nein(p.grund, abgelehntAus(p));
