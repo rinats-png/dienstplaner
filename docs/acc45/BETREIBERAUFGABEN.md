@@ -278,7 +278,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
   oder die Annahme einzeln mit Grund in der Freigabedatei eintragen (`akzeptiertePakete`, `akzeptierteBefunde`, `akzeptierteCommits`, `reviewBestaetigt`).
 - **Wo:** Freigabedatei; Vorschau über `node werkzeug/release-kandidat.mjs` (G8/G9-Vorschau, nur lesend).
 - **Wert:** Keine pauschale Ausnahme; jede Annahme einzeln begründet. Heute sind in der SSOT 75 Pakete mit P0/P1 nicht fertig; welche davon im
-  Kandidaten-Bereich liegen, ergibt die Vorschau (hier nicht ermittelt). Relevant laut Auftrag: WP-48 (P0, IN_PROGRESS), RST-5 (P1, REVIEW),
+  Kandidaten-Bereich liegen, ergibt die Vorschau (hier nicht ermittelt). Nach Betreiberbefehl ohne Repo-Beleg (Priorität/Status je laut SSOT): WP-48 (P0, IN_PROGRESS), WP-16c (P0, REVIEW), RST-5 (P1, REVIEW),
   REL-1 (P1, REVIEW). WP-23 und WP-ZEIT sind P2 und fallen nicht unter G8; ihre Fertigstellung ist Teil des Entwurfsmodells (siehe H-33).
 - **Vorher:** H-14 (Kandidat), Vorprüfung (Phase 0).
 - **Auswirkung:** Ein NO-GO wird nicht übersteuert; angenommen werden nur Pakete, deren Code hinter Schalter `AUS` liegt oder deren Restumfang
@@ -292,7 +292,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 ### H-14 · C · Merge des Kandidaten nach `main` (B-9)
 
 - **Tun:** Den Release-PR (Kandidat M mit zwei Eltern: alter `main`-Kopf und Schnitt S, Baum gleich) mit Kopf-Pin mergen, nachdem Sie die Merge-Freigabe erteilt haben.
-- **Wo:** GitHub, Pull Request `release/rc-v4-r1` nach `main`; Vorbereitung durch Claude (`werkzeug/release-kandidat.mjs`).
+- **Wo:** GitHub, Pull Request `release/rc-<id>` nach `main` (Muster laut RELEASE-PROZESS.md; konkreter Name, z. B. `release/rc-v4-r1`, vorläufig); Vorbereitung durch Claude (`werkzeug/release-kandidat.mjs`).
 - **Wert:** Merge-Commit, kein Squash (`--match-head-commit <SHA>`); Release-ID `v4-r1`.
 - **Vorher:** H-01 (Branch-Schutz), H-13 (Vorschau ohne unerwartete NO-GO), Gates R1 bis R3 (`RELEASE-GATES-R1-R2-R3.md`).
 - **Auswirkung:** `main` enthält den Kandidaten; erst dann kann der Bildbau starten. Claude merged nie nach `main`.
