@@ -6,7 +6,8 @@
    Sicherungswerkzeugs (haltAnfordern schreibt seine Anfrage über dieselbe
    Zwischendatei, ohne Prozesssperre), dessen rename() dann mit ENOENT
    scheiterte. Gleiches Fehlermuster wie in ablage.mjs (pruefungen/ablage-fremde-tmp.test.js).
-   Jetzt zählt das Alter (mtime); eigene Reste des Prozesses verschwinden wie bisher.
+   Jetzt zählt das Alter (mtime) für alle .tmp, auch mit der Prozessnummer des Servers im Namen
+   (im Container sind Server und Werkzeug beide PID 1).
 
    Ohne Wanduhr: Die Systemzeit (nur Date) ist fest, die Änderungszeit der
    Dateien wird per utimes gesetzt. Eigener Wegwerfordner im Temp-Verzeichnis.
@@ -100,12 +101,25 @@ describe("fremde Zwischendateien im Steuerordner des Schreibhalts", () => {
     expect(await tmps()).toEqual([fremd("knapp")]);
   });
 
-  it("(d) eine eigene .tmp (Prozessnummer dieses Prozesses) ist beim Start ein Rest und verschwindet, auch frisch", async () => {
+  it("(d) die Prozessnummer im Namen ändert nichts: frische .tmp mit eigener PID bleibt, alte verschwindet", async () => {
     zaehler++;
     await mkdir(verz(), { recursive: true, mode: 0o700 });
     await legeTmp(`anfrage.json.${process.pid}.0123456789ab.tmp`, 1_000);
+    await legeTmp(`alt.json.${process.pid}.0123456789ab.tmp`, H.FREMDE_TMP_ALTER_MS + 1_000);
     await starten();
-    expect(await tmps()).toEqual([]);
+    expect(await tmps()).toEqual([`anfrage.json.${process.pid}.0123456789ab.tmp`]);
+  });
+
+  it("(d2) PID 1 in Server und Werkzeug (Container): die frische Anfrage des Werkzeugs (.1.) bleibt", async () => {
+    zaehler++;
+    await mkdir(verz(), { recursive: true, mode: 0o700 });
+    const pid = vi.spyOn(process, "pid", "get").mockReturnValue(1);
+    try {
+      await legeTmp("anfrage.json.1.0123456789ab.tmp", 1_000);
+      await legeTmp("alt.json.1.0123456789ab.tmp", H.FREMDE_TMP_ALTER_MS + 1_000);
+      await starten();
+    } finally { pid.mockRestore(); }
+    expect(await tmps()).toEqual(["anfrage.json.1.0123456789ab.tmp"]);
   });
 
   it("(e) Anfrage und Antwort eines früheren Laufs verschwinden weiterhin; Fremdes ohne .tmp bleibt", async () => {

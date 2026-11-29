@@ -330,28 +330,25 @@ async function atomar(/** @type {string} */ datei, /** @type {object} */ inhalt)
 
 /**
  * Reste eines früheren Laufs entfernen: kein Halt über einen Neustart.
- * Anfrage und Antwort verschwinden immer. Zwischendateien (.tmp): die des eigenen
- * Prozesses (Prozessnummer im Namen) sind beim Start Reste und verschwinden;
- * fremde nur, wenn sie seit FREMDE_TMP_ALTER_MS nicht verändert wurden — das
- * Werkzeug (haltAnfordern) schreibt seine Anfrage über dieselbe Zwischendatei
- * im selben Ordner, ohne Prozesssperre, und kann genau jetzt schreiben (Start
- * des Servers während einer Sicherung); sein rename() soll nicht mit ENOENT
+ * Anfrage und Antwort verschwinden immer. Zwischendateien (.tmp): nur, wenn sie seit
+ * FREMDE_TMP_ALTER_MS nicht verändert wurden — unabhängig von der Prozessnummer im Namen.
+ * Server und Werkzeug laufen im Container beide als PID 1; die Kennung unterscheidet sie
+ * dort nicht. Das Werkzeug (haltAnfordern) schreibt seine Anfrage über dieselbe
+ * Zwischendatei im selben Ordner, ohne Prozesssperre, und kann genau jetzt schreiben
+ * (Start des Servers während einer Sicherung); sein rename() soll nicht mit ENOENT
  * scheitern. Je Datei ein eigener Versuch: ein nicht entfernbarer Eintrag
  * bricht die Schleife nicht ab.
  */
 async function aufraeumen(/** @type {string} */ verz) {
   await rm(path.join(verz, ANFRAGE), { force: true });
   await rm(path.join(verz, ANTWORT), { force: true });
-  const eigene = `.${process.pid}.`;
   const jetztMs = Date.now();
   for (const n of await readdir(verz).catch(() => [])) {
     if (!n.endsWith(".tmp")) continue;
     const datei = path.join(verz, n);
     try {
-      if (!n.includes(eigene)) {
-        const { mtimeMs } = await stat(datei);
-        if (jetztMs - mtimeMs < FREMDE_TMP_ALTER_MS) continue;  // könnte noch geschrieben werden
-      }
+      const { mtimeMs } = await stat(datei);
+      if (jetztMs - mtimeMs < FREMDE_TMP_ALTER_MS) continue;  // könnte noch geschrieben werden
       await unlink(datei);
     } catch { /* verschwunden (der andere Prozess war fertig) oder nicht entfernbar: weiter */ }
   }
