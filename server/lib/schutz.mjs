@@ -320,7 +320,14 @@ export const GRENZEN = {
        Speicher weiter, damit ein Fehler im Zählerstore nicht die ganze
        Anwendung lahmlegt (bremse()). */
   anmelden:   { versuche: 8,   fenster: 300,  sperre: 300,  steigend: true, max: 7200, failClosed: true, stufeVerfall: 3600 },
-  demo:       { versuche: 20,  fenster: 300,  sperre: 300,  failClosed: true },
+  /* ABN-S2-b (docs/acc45/SICHERHEITSBEWERTUNG-ABN-A2-S2.md §4.5): Einlösen einer Einladung (/api/einladung/annehmen)
+     zählt in einer EIGENEN Art, nicht mehr in `anmelden`. Je Herkunft dieselben Zahlen wie das Anmelden (ohne Sitzung
+     erreichbar, also eine Ratefläche, auch wenn das Token mit 256 Bit nicht ratbar ist), aber eigene Zähler: Eine Flut
+     falscher Zugangscodes sperrt das Einlösen nicht mehr, und eine Flut gegen das Einlösen füllt weder die Herkunft
+     noch `anmelden:gesamt`. Die Gesamtgrenze steht in WEITERE (EINLADUNG_ANNEHMEN_GESAMT). */
+  "einladung-annehmen": { versuche: 8, fenster: 300, sperre: 300, steigend: true, max: 7200, failClosed: true,
+    stufeVerfall: 3600 },
+  demo:      { versuche: 20,  fenster: 300,  sperre: 300,  failClosed: true },
   einrichten: { versuche: 5,   fenster: 600,  sperre: 1800, steigend: true, max: 86400, failClosed: true },
   zugaenge:   { ...ZUGAENGE_ZAHLEN },
   /* R-A2-1 (docs/acc45/SICHERHEITSBEWERTUNG-ABN-A2-S2.md §3.5): Einladen und Zurückziehen durch die Leitung zählen
@@ -488,8 +495,18 @@ export function lesenGrenze(bytes) {
   return Math.max(1, Math.min(GRENZEN.lesen.versuche, Math.floor(LESEN_BYTES_JE_MINUTE / b)));
 }
 
+/**
+ * Installationsweite Grenze für das Einlösen von Einladungen (ABN-S2-b): Anfragen je Fenster (Sekunden), über alle
+ * Herkünfte, nur für /api/einladung/annehmen — getrennt von `anmelden:gesamt`. Vorschlag aus der Bewertung
+ * (§8 Nr. 3): 200 je 300 s wie `anmelden-konto`. Betreiber kann anpassen (Betreiberentscheidung; keine
+ * Umgebungsvariable, Änderung hier und in pruefungen/abn-a2-s2-sicherheit.test.js).
+ */
+export const EINLADUNG_ANNEHMEN_GESAMT = Object.freeze({ versuche: 200, fenster: 300 });
+
 /** Grenzen für die weiteren Zähldimensionen — großzügiger als je Herkunft. */
 export const WEITERE = {
+  /* ABN-S2-b: eigener Gesamtzähler `einladung-annehmen:gesamt`; kein Ziel (das Token nennt vor der Prüfung keinen Raum). */
+  "einladung-annehmen": { gesamt: EINLADUNG_ANNEHMEN_GESAMT },
   anmelden: { ziel: { versuche: 40, fenster: 300 }, gesamt: { versuche: 400, fenster: 300 } },
   einrichten: { gesamt: { versuche: 20, fenster: 600 } },
   /* Seit R-A2-1 nur noch Betreiberwege (/api/zugaenge, Raumweg, Übersicht, Zurückziehen durch den Betreiber). */

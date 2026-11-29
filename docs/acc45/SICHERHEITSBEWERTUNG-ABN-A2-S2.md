@@ -33,7 +33,7 @@ Zeilenangaben beziehen sich auf den Kopf dieses Branches (nach Delta-Review #536
 | Geltung der Annahme | Kandidat bzw. Release v4 | **nur** Kandidat bzw. Release v4, nicht der deployte Stand |
 | Schweregrad (vorher) | **Mittel** | **Mittel** |
 | Wahrscheinlichkeit | Mittel (Innentäter mit niedrigster Rolle genügt) | Niedrig bis mittel (Herkunftspool nötig; IPv6 billig) |
-| Ergebnis dieses Pakets | **BEHOBEN** im Kern (Commit 2); R-A2-1 **behoben** (Nachtrag §3.5) bis auf den Rest R-A2-1R (Niedrig); R-A2-2 (Bedienung) bleibt | **nicht behoben**; minimaler Fix beschrieben (S2-b, S2-a) |
+| Ergebnis dieses Pakets | **BEHOBEN** im Kern (Commit 2); R-A2-1 **behoben** (Nachtrag §3.5) bis auf den Rest R-A2-1R (Niedrig); R-A2-2 (Bedienung) bleibt | **nicht behoben**; minimaler Fix beschrieben (S2-b, S2-a). Nachtrag 2026-11-29: **S2-b behoben** (§4.6) — Einlösen eigene Art |
 | Empfehlung | **BEHEBEN** (#534 + Nachtrag §3.5); Rest R-A2-1R bis zur Entscheidung über X1 | **TEILWEISE**: für den Pilot Form I mit Auflagen annehmen; S2-b als kleiner Folge-PR, S2-a als eigenes Paket |
 
 ---
@@ -171,7 +171,7 @@ Keine Sitzung, keine Rolle, kein Wissen über Codes. Nur Herkunftsgruppen.
 |---|---|---|
 | Betreiber neu anmelden (gültiger Code) | **429** | **429** |
 | Leitung/Beschäftigte mit gültigem Zugangscode | 200 (SI-P7) | **429** |
-| Einladung einlösen (gültiges Token) | **429** | **429** |
+| Einladung einlösen (gültiges Token) | ~~429~~ → **200** seit S2-b (§4.6) | ~~429~~ → **200** seit S2-b (§4.6) |
 | bestehende Sitzungen (Lesen) | 200 | 200 |
 | Kontoanmeldung (E-Mail/Passwort, eigene Art `anmelden-konto`, `schutz.mjs:437`, 514) | nach Code frei (anderer Zähler); **nicht geprüft** | dto. |
 | Zurückziehen eines Zugangs | nur mit Sitzung < 20 min (`daten.mjs:208`, 579) | dto. |
@@ -191,9 +191,30 @@ Grenzen des Angriffs (getestet): eine einzelne Herkunft (80 Fehlversuche) sperrt
 
 Kein Fix ist klein **und** ohne neue Grenzwertentscheidung:
 
-- **S2-b (klein, empfohlen als Folge-PR):** `POST /api/einladung/annehmen` auf eine eigene Art (z. B. `einladung-annehmen`, je Herkunft 8/300 s steigend, eigene Gesamtgrenze) statt `anmelden`. Das Token hat 256 Bit und ist nicht ratbar. Wirkung: Einlösen unabhängig von der Anmeldeflut; die Einlöseflut füllt `anmelden:gesamt` nicht mehr. Ändern: `einladung.mjs:204`, `GRENZEN`/`WEITERE` in `schutz.mjs`; Prüfung S2-2 kehrt für das Einlösen um. Braucht die Zahl für die neue Gesamtgrenze → Betreiberentscheidung.
+- **S2-b (klein, empfohlen als Folge-PR) — UMGESETZT 2026-11-29, §4.6:** `POST /api/einladung/annehmen` auf eine eigene Art (z. B. `einladung-annehmen`, je Herkunft 8/300 s steigend, eigene Gesamtgrenze) statt `anmelden`. Das Token hat 256 Bit und ist nicht ratbar. Wirkung: Einlösen unabhängig von der Anmeldeflut; die Einlöseflut füllt `anmelden:gesamt` nicht mehr. Ändern: `einladung.mjs:204`, `GRENZEN`/`WEITERE` in `schutz.mjs`; Prüfung S2-2 kehrt für das Einlösen um. Braucht die Zahl für die neue Gesamtgrenze → Betreiberentscheidung.
 - **S2-a (mittel, eigenes Paket mit Review):** Gültiger Betreibercode an `anmelden:gesamt` vorbei wie SI-P7; der zweite Faktor bleibt Pflicht und behält seine Bremse je Geheimnis. Berührt die SI-P7-Gleichzeitigkeitslogik (`sperrAuswertungenAbwarten`) — eigenes Sicherheitsreview nötig.
 - **S2-d (Betrieb):** Ratenbegrenzung je IP im Reverse-Proxy und Alarm auf `anmelden · gebremst (gesamt)`. Außerhalb dieses Repos bzw. in `deploy/` (hier gesperrt).
+
+### 4.6 Nachtrag 2026-11-29: S2-b behoben (Betreiberauftrag 29.11., öffentlich erreichbarer synthetischer Testbetrieb)
+
+**Änderung.** `POST /api/einladung/annehmen` zählt in der eigenen Art `einladung-annehmen` statt in `anmelden` (`server/funktionen/einladung.mjs`, Abschnitt „Einladung einlösen“). `GRENZEN["einladung-annehmen"]` hat je Herkunft dieselben Zahlen wie `anmelden` (8 je 300 s, Sperre 300 s steigend bis 7200 s, Stufenverfall 3600 s, fail-closed), aber eigene Zähler, Sperren und Stufen. `WEITERE["einladung-annehmen"].gesamt` = `EINLADUNG_ANNEHMEN_GESAMT` = **200 je 300 s** (Vorschlag aus §8 Nr. 3, wie `anmelden-konto`; benannte Konstante in `server/lib/schutz.mjs`, „Betreiber kann anpassen“, keine Umgebungsvariable). Kein Ziel (das Token nennt vor der Prüfung keinen Raum), keine Notgrenze (kein scrypt, das Token ist 256 Bit lang). Das Protokoll nennt bei einer Abweisung die Dimension (`einladung · gebremst`, Zusatz `… (gesamt)`; die Betreiberkonsole `spurLesen` zeigt die Art `einladung` bisher nicht).
+
+**Verhalten vorher → nachher.**
+
+| Lage | vorher | nachher |
+|---|---|---|
+| Anmeldeflut Stufe 1/2 (45 bzw. 134 Herkünfte falsche Codes) → Einlösen einer gültigen Einladung | 429 | **200** (S2-2, S2-3) |
+| Einlöseflut 45 Herkünfte × 9 falsche Tokens → Betreiber-Neuanmeldung | 429 (`anmelden:gesamt` voll) | **200** (S2-b1) |
+| dieselbe Einlöseflut → Einlösen eines gültigen Tokens | 429 | 429 bis Fensterende (eigene Gesamtgrenze 200/300 s, S2-b1) |
+| falsche Tokens, die überhaupt verglichen werden | ≤ 400 je 300 s (geteilt mit Anmelden) | ≤ 200 je 300 s, exakt 178 bei 45 × 9 nacheinander (S2-b1) |
+| eine Herkunft, 9 falsche Tokens | `[8 × 410, 429]`, Herkunft auch fürs Anmelden gesperrt | `[8 × 410, 429]`, gültiges Token dieser Herkunft wartet; Anmelden dieser Herkunft frei (S2-b2) |
+| eine Herkunft, 9 falsche Zugangscodes → Einlösen dieser Herkunft | 429 | **200** (S2-b3); Betreibercode dieser Herkunft weiter 429 |
+
+**Was gleich bleibt.** Anmelden (`anmelden`, alle Grenzen, SI-P7, Notbremse) unverändert; S2-1 und der Betreiber-Teil von S2-2/S2-3 (Befund S2-a) unverändert. Einlösen zählt weiter jeden Versuch (auch gelungene; keine Entlastung) und weist eine gesperrte Herkunft ab, bevor das Token geprüft wird.
+
+**Restrisiko (Niedrig).** Eine Einlöseflut aus ≥ 23 Herkünften verzögert das Einlösen installationsweit bis Fensterende (≤ 300 s, erneuerbar wie S2) — jetzt **nur** das Einlösen, nicht mehr Anmeldungen. Gelungene Einlösungen zählen in die 200 mit: Mehr als 200 Einlösungen in fünf Minuten installationsweit (Onboarding-Welle) würden warten; für den Pilot unerheblich, Anpassung über die Konstante.
+
+**Mutationen (Regressionsschutz).** `einladung.mjs` zurück auf `bremse("anmelden", k)` ⇒ S2-2, S2-3, S2-b1, S2-b2, S2-b3 rot. Gesamtgrenze entfernt ⇒ S2-b1 und „Grenzwerte“ rot. Herkunftsgrenze angehoben ⇒ S2-b2 und S2-b1 (exakte Zahl) rot.
 
 ---
 
@@ -235,8 +256,11 @@ Echte Grenzwerte (die Datei hebt nichts an; der erste Test prüft die Zahlen). F
 | A2-5g (Delta-Review #536) | 39 Fehlversuche aus 4 Räumen, Abweisung im Sperrpfad in Raum 5, 40. Fehlversuch → Opfer mit richtigem Nachweis 429 | — (Abwehr gegen Mutant c) | grün; Mutant „Präfix löschen“ rot |
 | A2-5h (Delta-Review #536) | Raumzähler `einladung-nachweis` direkt: nach 9 falschen + 1 richtigem Nachweis und nach einer Abweisung (Sperre > 1700 s) nicht zurückgesetzt | — (Abwehr gegen Mutanten d/d2) | grün; beide Mutanten rot |
 | S2-1 | eine Herkunft, 80 Fehlversuche: 8 × 401, Rest 429, kein Token; Betreiber und Leitung von anderswo 200 | grün | grün |
-| S2-2 | Stufe 1 (45 × 9): kein Token, ein Fehlertext; Betreiber 429, Einlösen 429 (Ist), Leitung 200, Sitzung liest; nach Fensterende Betreiber 200, Einlösen 200 | grün | grün |
-| S2-3 | Stufe 2 (Dienst-Deckel gerissen UND `anmelden:gesamt` voll): 90 Herkünfte je 9 Sperrversuche direkt (810, Leitung noch 200), dann 45 Herkünfte × 17 über HTTP (405 in der Gesamtgrenze, 1215 Sperrversuche): Deckel gerissen, kein Token, Leitung 429 (Ist), Sitzung liest; nach Fensterende 200 | grün | grün |
+| S2-2 | Stufe 1 (45 × 9): kein Token, ein Fehlertext; Betreiber 429, Einlösen 429 (Ist), Leitung 200, Sitzung liest; nach Fensterende Betreiber 200, Einlösen 200 | grün | grün; seit S2-b (§4.6): Einlösen während der Flut **200** |
+| S2-3 | Stufe 2 (Dienst-Deckel gerissen UND `anmelden:gesamt` voll): 90 Herkünfte je 9 Sperrversuche direkt (810, Leitung noch 200), dann 45 Herkünfte × 17 über HTTP (405 in der Gesamtgrenze, 1215 Sperrversuche): Deckel gerissen, kein Token, Leitung 429 (Ist), Sitzung liest; nach Fensterende 200 | grün | grün; seit S2-b: Einlösen in Stufe 2 **200** |
+| S2-b1 (§4.6) | Einlöseflut 45 × 9 falsche Tokens nacheinander: exakt 178 × 410, Rest 429; gültiges Token 429 (≤ 300 s); Betreiber-Neuanmeldung **200**, Leitung 200, Sitzung liest; nach Fensterende Einlösen 200 | rot (Betreiber 429) | grün |
+| S2-b2 (§4.6) | eine Herkunft, 9 falsche Tokens: `[8 × 410, 429]`, gültiges Token dieser Herkunft 429; Betreibercode derselben Herkunft **200**; von anderswo einlösbar | rot (Betreiber 429) | grün |
+| S2-b3 (§4.6) | eine Herkunft, 9 falsche Zugangscodes: `[8 × 401, 429]`, Betreibercode 429; Einlösen derselben Herkunft **200** | rot (Einlösen 429) | grün |
 
 Angepasst: `pruefungen/abnahme-a-ablauf.test.js` Test 2.4 hielt den alten Fehler fest. Neu: Rollenabsagen (3 Rollen je 12×) zählen nicht; die Leitung bekommt erst nach ihren eigenen zehn Aufrufen 429.
 
@@ -276,7 +300,7 @@ Der Betreiber entscheidet und darf den Wortlaut ändern. Dieser PR trägt nichts
    - Nr. 13: Testdateien `pruefungen/einladungsbremse.test.js` und `pruefungen/einladung-global-grenze.test.js` (prüfen das Design aus Nr. 5–7; hier durch A2-5a…f und G1–G3 für R-A2-1 ersetzt);
    - Nr. 14: Dokument `docs/acc45/ABNAHME-V4-A2-GLOBALE-GRENZE.md` (liegt nur auf dem Branch von #277; gültige Teile stehen in §3.5);
    - Nr. 15: G1, G3, G5 (Parallelität `zugang-sperren`/`einladung-betrieb`), X1. Nutzungsszenario für die Entscheidung: Eine Leitung richtet einen Betrieb mit 25 Personen in einer Sitzung ein (25 Einladungen in ≤ 10 min); heute schafft sie 10 je 10 min (mit Rückfrage etwa 5), danach 30 min Sperre. Mit 30/40 schafft sie 25 in Folge; bei 5 gleichzeitig einrichtenden Betrieben je 25 entsteht keine installationsweite Wirkung, weil gelungene Einladungen seit diesem Nachtrag keine Gesamtgrenze mehr erreichen.
-3. ABN-S2: Annahme für Pilot Form I mit Auflagen S2-e/S2-d — ja/nein; S2-b-Grenzwert (Vorschlag: je Herkunft wie `anmelden`, Gesamt 200 je 300 s) beauftragen.
+3. ABN-S2: Annahme für Pilot Form I mit Auflagen S2-e/S2-d — ja/nein; S2-b-Grenzwert (Vorschlag: je Herkunft wie `anmelden`, Gesamt 200 je 300 s) beauftragen. — Beauftragt 29.11., umgesetzt mit dem Vorschlagswert (§4.6); Anpassung des Werts bleibt Betreiberentscheidung.
 4. #277: schließen oder auf diesem Fix neu aufsetzen. #277 konfligiert mit #534 in `server/funktionen/einladung.mjs` und `package.json` (Review #534, H6). Die Bewertung empfiehlt Neuaufsetzen (§7 Nr. 3); die Wahl ist eine Betreiberfrage.
 
 Unabhängiges Sicherheitsreview #534 (Opus, Kopf `06c23e9c`): FREIGEGEBEN MIT AUFLAGEN, kein Blocker am Code. Auflagen A1, A2, H1, H2, H6 im Folgecommit umgesetzt.
