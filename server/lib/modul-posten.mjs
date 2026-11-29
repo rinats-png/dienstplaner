@@ -420,10 +420,11 @@ export function postenBefunde(m, da, d, person, personen, { auswerten, qualGuelt
  * (ein alter fehlerhafter Eintrag blockiert nicht den ganzen Betrieb).
  * @param {any} neuM
  * @param {any} [altM]
- * @param {{ bekannt?: boolean }} [o] bekannt: false auf dem Ausnahmeweg Art. 16/17 (dort prüft das Wertschema der Berichtigung, F6)
+ * @param {{ bekannt?: boolean, dienstAm?: (m: any, p: any, d: string) => any }} [o] bekannt: false auf dem Ausnahmeweg Art. 16/17 (dort prüft das Wertschema der Berichtigung, F6);
+ *   dienstAm: Dienst einer Person an einem Tag (PW-4); ohne diese Funktion keine Dienstprüfung
  * @returns {{ grund?: string }}
  */
-export function postenZusammen(neuM, altM, { bekannt = true } = {}) {
+export function postenZusammen(neuM, altM, { bekannt = true, dienstAm = undefined } = {}) {
   if (!neuM || typeof neuM !== "object") return {};
   if (!(altM && gleich(neuM.objekte, altM.objekte))) {
     const f = pruefeObjekte(neuM.objekte);
@@ -432,6 +433,11 @@ export function postenZusammen(neuM, altM, { bekannt = true } = {}) {
   /* Neue oder geänderte Einteilungen müssen auf einen Posten der (neuen) Objekte zeigen; Altbestand blockiert nicht. */
   const f2 = pruefePostenPlan(neuM.postenPlan, altM && altM.postenPlan, bekannt ? new Set(postenIndex(neuM).keys()) : null);
   if (f2) return { grund: f2 };
+  /* PW-4: neue oder geänderte Wechsel müssen zum Dienst der Person an dem Tag passen (nicht auf dem Ausnahmeweg Art. 16/17). */
+  if (bekannt) {
+    const f3 = postenWechselImDienst(neuM, altM, dienstAm);
+    if (f3) return { grund: f3 };
+  }
   /* Ein Posten, der aus den Objekten verschwindet, darf keine Einteilung zurücklassen (verwaiste Einteilung). */
   if (bekannt && altM && istObjekt(neuM.postenPlan)) {
     const jetzt = postenIndex(neuM);
@@ -442,6 +448,41 @@ export function postenZusammen(neuM, altM, { bekannt = true } = {}) {
     }
   }
   return {};
+}
+
+/**
+ * PW-4 (Betreiberentscheidung 2026-11-29): Der Server prüft einen neuen oder geänderten Postenwechsel gegen den Dienst, den die
+ * Person an dem Tag hat (nicht nur die Oberfläche). Gilt dieselbe Regel wie in der Oberfläche und in W5: Die Person hat an dem Tag
+ * einen Dienst mit bekannten Zeiten (höchstens 24 Stunden), und jeder Wechselzeitpunkt liegt echt innerhalb des Dienstes
+ * (nach Beginn, vor Ende; auch über Mitternacht) in Reihenfolge — also `postenZeitraeume`, keine neue Zeitlogik. Die Zeiten sind wie
+ * bei den Dienstarten nominale Uhrzeiten (Zeitumstellung: C4 im Nachweis). Unveränderte Einträge (Altdaten) und Einzelkennungen
+ * werden nie geprüft; ohne `dienstAm` (Aufrufer ohne Dienststand) wird nichts geprüft. Rein; wirft nie.
+ * @param {any} neuM Betrieb nach dem Schreiben (Personen, Schichtfolge, Abweichungen, Dienstarten)
+ * @param {any} altM Betrieb davor
+ * @param {((m: any, p: any, d: string) => any) | undefined} dienstAm Dienst einer Person an einem Tag (Kennung) oder keiner
+ * @returns {string | null}
+ */
+export function postenWechselImDienst(neuM, altM, dienstAm) {
+  if (typeof dienstAm !== "function" || !istObjekt(neuM && neuM.postenPlan)) return null;
+  const alt = istObjekt(altM && altM.postenPlan) ? altM.postenPlan : {};
+  for (const [k, v] of Object.entries(neuM.postenPlan)) {
+    if (!Array.isArray(v) || (hat(alt, k) && gleich(alt[k], v))) continue;
+    const i = k.lastIndexOf("|");
+    if (i < 1) continue;                                       // Form meldet pruefePostenPlan
+    const pid = k.slice(0, i), tag = k.slice(i + 1);
+    const person = liste(neuM.personen).find((x) => String(x.id) === pid);
+    let dienst = null;
+    try { dienst = person ? dienstAm(neuM, person, tag) : null; } catch { dienst = null; }
+    if (!dienst) return `Postenwechsel am ${tag}: die Person hat an diesem Tag keinen Dienst.`;
+    const da = dienstartVon(neuM, dienst);
+    if (!postenZeitraeume(v, da)) {
+      const f = dienstFenster(da);
+      return f && f.dauer <= 1440
+        ? `Postenwechsel am ${tag}: die Zeitpunkte liegen nicht innerhalb des Dienstes (${da.start}–${da.ende} Uhr).`
+        : `Postenwechsel am ${tag}: Beginn und Ende des Dienstes sind nicht bekannt — kein Wechsel möglich.`;
+    }
+  }
+  return null;
 }
 
 /* ---- Pflege: reine Funktionen für die Oberfläche (nichts wird verändert, Ergebnis wird vom Server noch einmal geprüft) ---- */

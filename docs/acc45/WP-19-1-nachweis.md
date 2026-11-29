@@ -112,3 +112,25 @@ Objektbericht (1), Befund still (1), Auswahl verwirft Wechsel (1), Oberfläche o
 - **C3, C5, C7, D:** laut Koordinator nicht merge-blockierend, hier nur benannt. Der Wortlaut lag diesem Schreiber nicht vor (kein Review-Kommentar im PR), daher keine Änderung.
 
 **Belege (lokal, TZ=UTC, ein vitest-Prozess).** `modul-posten-wechsel` 39 Fälle (vorher 36). Regression: dieselbe Gruppe wie oben plus `intelligence-anheften`, `acc45-status`, `doku` (94 Dateien, 3048 Tests) grün. Mutationen `p191-mutiere.mjs` jetzt 23 (neu: M9, M11, C6 Kontext, C6 Einhängung, C2 Posten-Befund sperrt): 23 von 23 erkannt, Quelle danach byte-gleich, `git diff` unverändert. eslint, tsc sauber.
+
+## PW-4 Serverprüfung (2026-11-29)
+
+Betreiberentscheidung PW-4 (`BETREIBERAUFGABEN.md`): serverseitige Datenintegrität ist verbindlich; kleinste Validierung gegen den aktuellen Dienststand. Branch `acc45/wp19-1-pw4-serverpruefung`, Basis `origin/integration/release-v4` @ `c6063fb6`.
+
+**Befund.** Vorher prüfte der Server nur die Form eines Wechsels (`pruefePostenPlan`); dass der Zeitpunkt zum Dienst der Person passt, sicherte allein die Oberfläche (`wechselSetzen`). Ein Schreiben am Client vorbei konnte also einen Wechsel auf einen Tag ohne Dienst oder außerhalb des Dienstes speichern (er wäre dann „nicht bewertbar“, W5, aber gespeichert).
+
+**Regel.** `postenWechselImDienst` (`server/lib/modul-posten.mjs`), aufgerufen aus `postenZusammen` (Schreibweg `rechte.mjs`, Voll- und Teilweg gemeinsam; der Dienststand kommt aus `dienstAm` von `fachpruefung.mjs`, übergeben als Option, damit `modul-posten.mjs` rein bleibt): Für jeden **neuen oder geänderten** Wechsel (Liste im Postenplan) hat die Person an dem Tag einen Dienst (Abweichung, sonst Schichtfolge; nicht bei Abwesenheit, Austritt, gesperrt) mit bekannten Zeiten bis 24 Stunden, und `postenZeitraeume` gibt ein Ergebnis (jeder Zeitpunkt echt nach Beginn und vor Ende, auch über Mitternacht, in Dienstreihenfolge). Keine neue Zeitlogik. Ergebnis wie die übrigen Modulprüfungen: `{ verweigert: "Postenwechsel am <Tag>: …" }` (Text, kein eigener Code, kein Name).
+
+**Grenzen/Entscheidungen.**
+- *Beginn und Ende selbst* sind **kein** gültiger Wechselzeitpunkt (Abschnitt der Länge null; wie `wechselSetzen`: `r <= 0 || r >= dauer`). Gültig sind Beginn + 1 min bis Ende − 1 min. Das weicht von der Lesart „Beginn ≤ t“ ab (offene Frage unten).
+- *Altdaten* (unveränderter Wert nach Wert) und *Einzelkennungen* blockieren nie. Ändert sich nur der Dienst nach dem Speichern, bleibt W5 (nicht bewertbar, sichtbar).
+- *Dienststand* ist der geschickte Stand: Abweichung und Wechsel im selben Schreibvorgang zählen zusammen.
+- *Ausnahmeweg Art. 16/17* (`bekannt: false`) und Aufrufer ohne `dienstAm` unverändert. Modul-Registry unverändert „geplant“; Schreibwege anderer Module nicht berührt.
+- *Zeitumstellung:* nominale Uhrzeiten wie die Dienstart (C4): Nachtdienst 22:00–06:00 hat in beiden Umstellungsnächten (28.→29.03.2026, 24.→25.10.2026) dasselbe Fenster; 02:30 gilt nominal.
+- Nicht erfasst: Dienstarten des Typs `posten` (aus einem Gruppendienst besetzt) rechnet nur die Oberfläche (`dienstAm` kennt sie nicht); es gilt die Dienstkennung der Abweichung.
+
+**Tests (TZ=UTC, `--maxWorkers=1`, einzeln).** Neu `pruefungen/wp19-1-pw4-wechselzeit.test.js`, 17 Fälle (feste Uhr 2026-11-20, feste Tage): im Dienst, Randwerte (Beginn, Ende, ±1 min), mehrere Wechsel/Reihenfolge, Nachtdienst über Mitternacht, Umstellungsnächte 29.03. und 25.10.2026, Person ohne Dienst (frei, Betriebsfolge, Abwesenheit, unbekannt), Dienst ohne Zeiten/über 24 h/unbekannte Kennung, Altdaten, Einzelkennung, ohne `dienstAm`, Ausnahmeweg, echter Schreibweg (Leitung, Planung, gleicher Schreibvorgang, Modul „geplant“). Verdrahtet in `pruefung:wp-nachtraege`. Bestehend unverändert grün: `modul-posten-wechsel` 39, `modul-posten` 20, `modul-posten-pflege` 28, `modul-kern-nachtrag3` 25, `modul-b1-schreibweg` 16, `pilot-seeds` 43. Einzige Änderung am bestehenden Test: `T` in `modul-posten-wechsel.test.js` ist jetzt ein Werktag (Testbetrieb: Früh Mo–Fr), weil der Server nun den Dienst prüft; keine Aussage abgeschwächt.
+
+**Mutationen** (je einzeln, Quelle danach byte-gleich): Prüfung entfernt (12 rot), Person ohne Dienst durchgelassen (4), Altdaten mitgeprüft (2), Grenze `bis <= von` → `<` (Beginn/Ende zulässig, 7), `rechte.mjs` ohne `dienstAm` (3), Ausnahmeweg mitgeprüft (1), kein Umlauf über Mitternacht (4), Dienst ohne Zeiten durchgelassen (1) – 8 von 8 erkannt.
+
+**Offen.** (1) Soll der Wechsel genau zum Dienstbeginn zulässig sein (Beginn ≤ t)? Aktuell nein, weil der erste Abschnitt dann die Länge null hätte und „nicht bewertbar“ wäre. (2) Review, E2E (WP-19.13) und die Stufen im SSOT bleiben unverändert; Modul bleibt `geplant`.
