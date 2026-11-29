@@ -170,8 +170,11 @@ export function aktionenStammdaten(k) {
       exportDATEV: (ym) => {
         /* Ist-Zeiten zur Prüfung (WP-17, W1): Die Datei rechnet dort vorläufig
            mit der Planzeit — vor dem Download ausdrücklich sagen. */
-        const warnung = lohnWarnung(sitz.mandant, ym, exportWarnung(sitz.mandant, ym));
-        if (warnung && !window.confirm(warnung)) return;
+        const roh = lohnWarnung(sitz.mandant, ym, exportWarnung(sitz.mandant, ym));
+        /* Der Hinweis „Zuschlagsbasis vorläufig“ steht nicht in der CSV-Datei (Spalten und Dateiname bleiben unverändert):
+           deshalb immer in der Rückfrage vor dem Download und in der Ersatzanzeige. */
+        const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${roh || "Jetzt ausgeben?"}`;
+        if (!window.confirm(warnung)) return;
         const inhalt = datevCSV(sitz.mandant, ym);
         const z = datevSaetze(sitz.mandant, ym).length;
         /* Den Stand der ausgegebenen Datei merken (WP-16, Nachtrag dritter Review H-2): Bestätigt wird genau er. */
@@ -179,7 +182,7 @@ export function aktionenStammdaten(k) {
         if (stand) EXPORT_STAND.set(`${sitz.mandant.id}|${ym}`, stand); else EXPORT_STAND.delete(`${sitz.mandant.id}|${ym}`);
         if (lade(lohnausgabeDateiname(sitz.mandant, ym, "csv"), inhalt, "text/csv"))
           melde(`${z} Lohnartensätze ausgegeben. ${ZUSCHLAGSBASIS_HINWEIS}`);
-        else setAusgabe({ titel: "Lohnausgabe", inhalt });
+        else setAusgabe({ titel: `Lohnausgabe — ${ZUSCHLAGSBASIS_HINWEIS}`, inhalt });
       },
       exportLohnBlatt: (ym) => {
         const inhalt = lohnausgabeText(sitz.mandant, ym);

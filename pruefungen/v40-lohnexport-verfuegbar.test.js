@@ -191,7 +191,9 @@ describe("2.–5. Server: Rollen, Export, Korrektur, Mandantentrennung, Mutation
     const k = await post(tL, KORREKTUR[0]);
     expect(k.status, k.roh).toBe(200);
     expect(k.ereignis).toMatchObject({ art: "korrektur-beginn" });
-    expect((await post(tL, KORREKTUR[1])).status).not.toBe(200);
+    const selbst = await post(tL, KORREKTUR[1]);
+    expect(selbst.status, selbst.roh).toBe(403);
+    expect(selbst.code).toBe("KORREKTUR_ZWEITE_PERSON");
     const v = await post(tL, KORREKTUR[2]);
     expect(v.status, v.roh).toBe(200);
   });
@@ -224,6 +226,24 @@ describe("2.–5. Server: Rollen, Export, Korrektur, Mandantentrennung, Mutation
     const put = await anfrage("bestand", { methode: "PUT", token: tB, rumpf: { bestand: gefaelscht, etag: sichtB.etag } });
     /* Der Server nimmt den Rest an oder lehnt ab — die Marke übernimmt er in keinem Fall aus dem Rumpf. */
     expect(await roh(raumB), put.roh).not.toMatch(/"lohnexport"/);
+  });
+
+  it("Betreiber-PUT mit neuem Betrieb: erfundene Exportmarke und eingefrorenes Ist werden verworfen (kein Korrekturweg auf erfundener Grundlage)", async () => {
+    const { zusammenfuehren } = await import("../server/lib/rechte.mjs");
+    const alt = { version: VERSION, mandanten: [betrieb("m1")] };
+    const neuer = exportiert("m9");
+    neuer.istEingefroren = { [OKT]: { a1: { erfunden: true } } };
+    expect(neuer.monatsabschluss[OKT].lohnexport, "Vorbedingung: die Marke ist gesetzt").toBeTruthy();
+    const neu = { ...structuredClone(alt), mandanten: [...structuredClone(alt.mandanten), neuer] };
+    const e = zusammenfuehren(alt, neu, { rolle: "betreiber", person: null });
+    expect(e && !e.verweigert, "Betreiber legt den Betrieb an").toBe(true);
+    const m9 = e.mandanten.find((x) => x.id === "m9");
+    expect(m9, "neuer Betrieb vorhanden").toBeTruthy();
+    expect(m9).not.toHaveProperty("monatsabschluss");
+    expect(m9).not.toHaveProperty("istEingefroren");
+    expect(JSON.stringify(m9)).not.toMatch(/"lohnexport"/);
+    /* Bestehender Betrieb behält seinen Stand unverändert. */
+    expect(e.mandanten.find((x) => x.id === "m1").monatsabschluss).toEqual(alt.mandanten[0].monatsabschluss);
   });
 
   it("Mutation „Rollenprüfung entfernt“: ohne sie käme die Planung durch (die Rollenfälle oben wären rot)", async () => {
@@ -287,6 +307,17 @@ describe("6. Oberfläche", () => {
     expect(csv).not.toContain("vorläufig");
     expect(FL.lohnausgabeDateiname(m, OKT, "csv")).toMatch(/\.csv$/);
     expect(await lies("src/app/aktionen/stammdaten.js")).toMatch(/Lohnartensätze ausgegeben\. \$\{ZUSCHLAGSBASIS_HINWEIS\}/);
+  });
+  it("Der Hinweis fehlt in der CSV-Datei, steht aber in der Rückfrage vor dem Download (immer) und in der Ersatzanzeige", async () => {
+    const q = await lies("src/app/aktionen/stammdaten.js");
+    const d = q.slice(q.indexOf("exportDATEV: (ym) => {"), q.indexOf("exportLohnBlatt: (ym) => {"));
+    /* Die Rückfrage entsteht immer (nicht nur bei einer Prüfwarnung) und beginnt mit dem Hinweis. */
+    expect(d).toMatch(/const warnung = `\$\{ZUSCHLAGSBASIS_HINWEIS\}[^`]*\$\{roh \|\| "Jetzt ausgeben\?"\}`;/);
+    expect(d).not.toMatch(/if \(warnung && !window\.confirm/);
+    expect(d.indexOf("if (!window.confirm(warnung)) return;")).toBeGreaterThan(-1);
+    expect(d.indexOf("if (!window.confirm(warnung)) return;")).toBeLessThan(d.indexOf("datevCSV("));
+    /* Ersatzanzeige (Download nicht möglich): der Hinweis steht im Titel, der Inhalt bleibt die reine CSV. */
+    expect(d).toMatch(/setAusgabe\(\{ titel: `Lohnausgabe — \$\{ZUSCHLAGSBASIS_HINWEIS\}`, inhalt \}\)/);
   });
   it("Aktionen der Oberfläche senden wieder (kein Sperrtext mehr); die Bedienelemente hängen nicht mehr an LOHNEXPORT_AN", async () => {
     for (const d of ["src/app/aktionen/plan.js", "src/app/aktionen/stammdaten.js", "src/ansichten/lohnausgabe.jsx",
