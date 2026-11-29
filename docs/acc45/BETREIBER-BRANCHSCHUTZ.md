@@ -194,6 +194,12 @@ Vorschlag, keine Einstellung. CODEOWNERS gilt nur Pfaden der Release-Kette (Quel
 
 **Falls GitHub bei 0 Freigaben keine Code-Owner-Review erzwingt (Test 2 schlägt fehl):** kleinste sichere Alternative (nur Vorschlag): ein Pflicht-Check `release-pfade` als CI-Job, der bei Änderungen in den `codeOwnerPfade` ohne `APPROVED` des Inhabers (Autor ≠ Inhaber, letzter Kopf) rot wird; der Betreiber spielt ihn als Workflow-Patch ein. Eine Freigabezahl pro Pfad kennt GitHub nicht.
 
+**Restrisiko:** `package.json` (Test-Skripte), `server.mjs` und `server/lib/schalter.mjs` sind bewusst keine Owner-Pfade. Die Pflicht-Checks hängen an `.github/` (geschützt); ein ausgehöhltes Skript bliebe durch CI-Tests und Review begrenzt. Der Betreiber kann sie später aufnehmen (kostet Freigaben bei vielen PRs).
+
+**Wirkung (Nachrechnung der letzten 40 Merge-PRs):** 5 von 40 hätten die Inhaber-Freigabe gebraucht (#597, #598, #600, #601, #603, alles Release-Strang-PRs); gewöhnliche PRs und SSOT-/STATUS-Pflege sind nicht erfasst.
+
+**CODEOWNERS auf main:** GitHub bewertet einen Release-PR `integration/release-v4` nach `main` gegen die CODEOWNERS des Zielbranches `main`. Dort liegt aktuell keine Datei: vor dem Release ein eigener kleiner PR mit `.github/CODEOWNERS` nach `main`, mit Betreiberfreigabe.
+
 ## 7. Lease nicht blockieren
 Vor dem Setzen: `node werkzeug/koordination.mjs status` (Halter und Epoche notieren). **Nach** dem Setzen von
 `koordination-lease`, mit dem echten Halter:

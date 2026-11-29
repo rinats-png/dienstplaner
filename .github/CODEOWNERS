@@ -6,6 +6,9 @@
 # an docs/acc45/work-packages.json, brauchen KEINE Inhaber-Freigabe. Es gibt bewusst keine Regel "*".
 # Das Maschinenkonto (centric-dev-bot) steht bewusst NICHT hier: es darf eigene Aenderungen nicht freigeben.
 #
+# Hinweis: GitHub bewertet einen Release-PR integration -> main gegen die CODEOWNERS des ZIELBRANCHES main. Auf main liegt
+# keine solche Datei: vor dem Release ein eigener kleiner PR mit dieser Datei nach main (mit Betreiberfreigabe).
+#
 # Quelle Pflichtpfade: codeOwnerPfade in werkzeug/release-pruefung.mjs (Gate E14 b). Ergaenzt um die Release-Dateien
 # aus docs/acc45/RELEASE-PROZESS.md und BETREIBER-BRANCHSCHUTZ.md. Jede Regel nur mit dem Inhaber (Gate-Pruefung).
 /.github/                                   @rinats-png
@@ -14,6 +17,7 @@
 /werkzeug/release-pruefung.mjs               @rinats-png
 /werkzeug/release-*.mjs                     @rinats-png
 /pruefungen/release-pruefung.test.js        @rinats-png
+/pruefungen/release-*.test.js               @rinats-png
 /docs/acc45/releases/                       @rinats-png
 /docs/acc45/RELEASE-PROZESS.md              @rinats-png
 /docs/acc45/RELEASE-SCHALTER.json           @rinats-png
