@@ -401,7 +401,10 @@ export async function lies() {
     /* A-3 (Delta-Review e8b9b93d, Punkt 3): Gilt für den Betrieb das strenge Regime? Nur der Server weiß es
        (server/lib/erstleitung.mjs); fehlt die Angabe, bleibt die Oberfläche beim bisherigen Ablauf
        (src/app/zugangssitzung.js). Rechte bestimmt ohnehin allein der Server. */
-    erstleitungStreng: daten.erstleitungStreng === true };
+    erstleitungStreng: daten.erstleitungStreng === true,
+    /* WP-48: Frühwarnung vor der Speichergrenze — nur Leitung/Planer/Betreiber bekommen sie vom Server. */
+    bestandGroesse: daten.bestandGroesse && typeof daten.bestandGroesse.prozent === "number"
+      ? { prozent: daten.bestandGroesse.prozent, warnung: daten.bestandGroesse.warnung === true } : null };
   stempelPufferMelden().catch(() => {});
   /* Jetzt ist der Inhaber bekannt: Wartendes senden — beim Start der
      Anwendung der Weg, auf dem ein offline erfasster Stempel nach einem

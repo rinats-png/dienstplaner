@@ -60,6 +60,7 @@ import { sperrZustand } from "./raumsperre.mjs";
 import { zaehlung, FENSTER_MS } from "./gesund-zaehler.mjs";
 import { zustellZaehlung, ZAEHL_FENSTER_MS } from "./zustellzaehler.mjs";
 import { zustellKonfiguration } from "./versand.mjs";
+import { raeumeUeberSchwelle } from "./bestandgroesse.mjs";
 
 export const STUFEN = ["ok", "warnung", "kritisch"];
 const rang = (s) => STUFEN.indexOf(s);
@@ -218,6 +219,11 @@ function zustellungPruefen(g, jetzt) {
   return { stufe: warn ? "warnung" : "ok", konfiguriert: k, fensterMinuten: ZAEHL_FENSTER_MS / 60000, ...z };
 }
 
+function bestandGroessePruefen() {
+  const z = raeumeUeberSchwelle();
+  return { stufe: z.raeume > 0 ? "warnung" : "ok", ...z };
+}
+
 /* ------------------------------------------------------------------ */
 
 let letzte = null;
@@ -280,6 +286,8 @@ async function pruefenAlle(g, jetzt) {
     loeschlauf: await loeschlaufPruefen(g, jetzt),
     fehler: fehlerPruefen(g, jetzt),
     zustellung: zustellungPruefen(g, jetzt),
+    /* WP-48: Räume ab 4,5 MB (nur Zahl und Höchstwert, keine Raumnamen) — Warnung, nie eine Sperre. */
+    bestandgroesse: bestandGroessePruefen(),
     /* Wiederherstellungsschutz der Sicherungsschlüssel: Warnung (nicht kritisch), wenn CENTRIC_ZUSTAND nicht nutzbar
        ist; dann gilt kein Sicherungsschlüssel, der übrige Dienst ist nicht gestört. */
     schluessel: await zustandPruefen().catch(() => ({ stufe: "warnung", text: "nicht prüfbar" })),
