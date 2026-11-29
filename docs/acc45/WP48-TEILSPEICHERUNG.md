@@ -1333,3 +1333,115 @@ Die Kette ist durch `wp48-6-kette` (Differenzialtest alt gegen neu) abgedeckt; L
 Plattengrößen), `ablage-pruefen` auf einer Sicherungskopie vor dem Einschalten (Review PR #322, Auflage 4), 48.8 (optional), Einschalten der
 Schalter (gesonderte Betreiberfreigabe). Folge für die Annahme: Der Schalterteil ist mit diesem Nachweis, der aktive Anteil ist nach
 den Läufen oben belegt; die Leistungsfrage bei großen Betrieben (Haltezeit voller Abschluss 43,9 s bei 400 × 36) bleibt ohne Staging offen.
+
+### 7.11 Messung 2026-11-29, V4.0-Betriebsumfang (Branch `acc45/wp48-engpass-v40`, Basis `integration/release-v4` bbb8295c)
+
+Anlass: Betreiberentscheidung 2026-11-29 — Staging-Abnahme des vorhandenen Teilwegs genehmigt, Produktivaktivierung nicht;
+21,6 s bei 400 × 36 verfehlen die Ziele (Teil-PUT p95 < 1 s, Event-Loop-Block < 200 ms, Abschluss-Haltezeit < 2 s). Auftrag:
+Engpass je Phase belegen, nur nachgewiesene Ursachen beheben, soweit für V4.0 nötig, und den kleinsten sicheren Betriebsumfang
+ermitteln. Kein Schalter geändert: `CENTRIC_TEILSPEICHERUNG`, `CENTRIC_ABSCHLUSS_SEGMENTWEISE`, `CENTRIC_ABSCHLUSS_OHNE_SPERRE`
+bleiben in der Vorgabe AUS; `RUMPF_MAX` bleibt 6 MB; keine Leistungsanforderung geändert.
+
+**Messwerkzeug** (vorhanden, erweitert, kein neues): `node werkzeug/wp48-messung.mjs --teilput --personen P --monate M
+[--wiederholungen W] [--ohne-abschluss] [--fehler]` — echter Handler, Dateiablage im Temp-Verzeichnis, synthetischer Bestand wie
+Tabelle 1.2 (Mindestbesetzung 0, damit eine Einzeländerung ohne Bestätigungsfrage durchgeht; geändert wird eine Zelle, die keine
+sperrende Regel berührt: „frei“ ↔ „F“). Je Vorgang von Mandant A (GET, Teil-PUT einer Planzelle, Voll-PUT derselben Art,
+Monatsabschluss voll): Dauer (Median aus W), Status, Rumpf-/Antwortgröße, längste Blockade der Ereignisschleife
+(`monitorEventLoopDelay`) und die Antwortzeiten von **Mandant B** (eigener Raum, 25 × 12), der im selben Prozess ununterbrochen
+abwechselnd liest und über den Teilweg speichert — wie zwei Betriebe auf einem gemeinsamen Anfrageprozess.
+`CENTRIC_TEILSPEICHERUNG` ist nur in diesem Messprozess an. **Zeitanteile je Phase** kamen aus vorübergehend in
+`daten.mjs`/`bestand.mjs` eingesetzten Marken (`globalThis.__wp48Marke?.(…)`, nie eingecheckt; das Werkzeug wertet sie aus, wenn
+es sie gibt). Je Zelle eigener Prozess, nacheinander, vorher (Basis) und nachher (Korrektur) abwechselnd, `TZ=UTC`,
+`--max-old-space-size=1536`. Rechner: Celeron-Laptop, 11,8 GB, ~2 GB frei, nebenher belastet — **Streuung zwischen zwei Läufen
+derselben Codezeilen bis ±60 %** (die Phasen unter der Sperre sind vorher und nachher derselbe Code); belastbar sind die
+Verhältnisse innerhalb eines Laufs und die Phase, die sich ändert. Kein Beleg für Staging-/VPS-Zeiten. Mandant A wird **unter**
+der Dauerlast von B gemessen (deshalb höher als die Einzelmessung in 7.4).
+
+**Ergebnis je Szenario** (Teil-PUT = eine Einteilung, Leitung; „unter Sperre“ = Summe der Phasen innerhalb von
+`unterRaumsperre`; „Schleife“ = längste Blockade der Ereignisschleife am Stück; B = Antwortzeit von Mandant B während des
+Teil-PUT von A, in Klammern B ohne A; v = vorher, n = nachher):
+
+| Pers. × Mon. | Bestand MB | Teil-PUT gesamt v → n | davon Sitzungsprüfung v → n | unter Sperre v → n (Lesen/Parse · Prüfungen · Zerlegen/Abdruck · Journal+fsync) n | Schleife max v → n | B max / Median während Teil-PUT n | Voll-PUT v / n | GET n | Abschluss voll n (Schleife) |
+|---|---|---|---|---|---|---|---|---|---|
+| 25 × 24 | 4,38 | 4,6 → 2,7 s | 1,4 → 0,1 s | 3,1 → 2,6 s (1,3 · 0,6 · 0,2 · 0,5) | 1,0 → 0,9 s | 2,6 / 1,9 s (allein 3,2 / 1,7) | 6,0 s / 5,0 s, Sitzung 2,1 → 0,4 | 2,0 s | 7,6 s (2,1) |
+| 50 × 24 | 8,77 | 6,0 → 8,0 s | 1,3 → 0,4 s | 4,6 → 7,5 s (2,8 · 2,3 · 1,1 · 1,0) | 1,6 → 2,6 s | 6,5 / 6,5 s (allein 8,1 / 2,8) | 413 / 413 (0,6 s) | 3,9 s | 9,9 s (3,7) |
+| 100 × 24 | 17,56 | 10,1 → 9,9 s | 2,2 → 0,3 s | 7,8 → 9,5 s (3,2 · 3,8 · 1,1 · 1,2) | 3,6 → 4,5 s | 9,2 / 8,1 s (allein 3,2 / 1,8) | 413 / 413 (1,0 s) | 7,3 s | 19,4 s (6,9) |
+| 150 × 24 | 26,37 | 18,6 → 18,4 s | 2,9 → 0,1 s | 15,4 → 18,0 s (7,0 · 7,1 · 2,8 · 0,7) | 7,7 → 8,1 s | 16,2 / 2,6 s (allein 6,0 / 2,6) | 413 / 413 (1,3 s) | 9,9 s | 19,2 s (9,3) |
+| 250 × 36 | 66,93 | 44,8 → 36,3 s | 8,3 → 0,1 s | 36,4 → 36,1 s (12,4 · 17,8 · 4,4 · 0,7) | 22,5 → 20,3 s | 27,4 / 10,8 s (allein 3,1 / 1,7) | 413 / 413 (3,9 s) | 21,3 s | 37,2 s (17,4) |
+| 400 × 36 | 107,1 | 67,0 → 62,1 s | 11,2 → 0,1 s | 55,7 → 61,8 s (23,2 · 28,3 · 7,3 · 0,5) | 34,7 → 34,7 s | 51,0 / 3,5 s (allein 3,9 / 1,6) | 413 / 413 (6,5 s) | 37,2 s | 80,6 s (34,0) |
+
+Lesart: W = 3 (25–150 × 24) bzw. 2 (250/400 × 36; dann ist der „Median“ der langsamere Lauf). Voll-PUT über 6 MB: 413 nach dem Lesen des Rumpfs, nichts geschrieben. Teil-PUT bei 400 × 36 hier 62–67 s gegen 21,6 s in 7.4: gemessen unter der Dauerlast von B und mit Marken auf einem stärker belasteten Rechner; das Verhältnis der Phasen ist belastbar, die absolute Zeit nicht. Bei 250 und 400 × 36 meldete der Wächter „seit 30000 ms gehalten“ (Teil-PUT und Abschluss) — `/gesund` wäre dort „kritisch“ (Kriterium 4.4 Nr. 5). Die Wirkung auf Mandant B liegt bis 50 × 24 im Rauschen seiner eigenen Antwortzeit (B allein, Spalte B), ab 100 × 24 klar darüber (B max 9 s … 51 s). Die Sitzungsprüfung sinkt in jeder Zelle (1,3–11,2 s → 0,1–0,4 s); die übrigen Spalten schwanken vorher/nachher mit dem Rechner (derselbe Code).
+
+**Nachgewiesener Engpass.** Keine einzelne kleine Ursache trägt die Laufzeit; alles skaliert mit dem **gespeicherten Bestand**
+(≈ 7,3 KB je Person und Monat, davon ~75–80 % Stempel), nicht mit der Änderung (Teil-PUT-Rumpf < 1 KB in jeder Zelle):
+1. **Datenübertragung:** Teil-PUT-Rumpf < 1 KB; GET liefert den ganzen Bestand (4,5 MB bei 25 × 24 … 27 MB bei 150 × 24); der
+   Voll-PUT schickt ihn ganz zurück und scheitert über 6 MB mit 413 (rechnerisch ab ~35 × 24, gemessen ab 50 × 24).
+2. **Lesen + Parsen des Bestands:** Jede schreibende Anfrage las den ganzen Bestand **zweimal** — in der Sitzungsprüfung (außerhalb
+   der Sperre, nur für Betrieb/Person/Rolle) und streng unter der Sperre. Die erste Lesung war reine Doppelarbeit
+   (1,3–2,9 s, 25–45 % des Teil-PUT bei 25–150 × 24). **Behoben** (unten). Die zweite (unter der Sperre) bleibt der größte
+   Einzelposten.
+3. **Serverseitige Berechnung/Fachprüfung unter der Sperre** (je Bestand, nicht je Änderung): Stempel-/Abschlussprüfung,
+   `stempelSichern` (baut `einstempeln`/`erfassung` neu), Gestaltprüfungen, `zerlegen`/Abdrücke — zusammen etwa so viel wie das
+   Lesen. Die Fachprüfung der geänderten Zelle selbst ist klein (0,1–0,3 s).
+4. **Schreiben/fsync:** 0,2–1,2 s, kaum vom Bestand abhängig (nur berührte Scherbe, Kern, Vermerk, Zeiger).
+5. **Raumsperre:** gehalten für Lesen + Prüfen + Schreiben, linear im Bestand (Spalte „unter Sperre“).
+6. **Blockierung des gemeinsamen Prozesses:** Die synchronen Ganzbestand-Schritte geben die Ereignisschleife nicht ab; am Stück ~1 s
+   bei 25 × 24 bis ~8 s bei 150 × 24. Mandant B wartet in dieser Zeit (Spalte B) — der Speichervorgang eines großen Betriebs verzögert
+   jeden anderen Betrieb desselben Prozesses um Sekunden. Ziel < 200 ms in **keiner** Zelle erreicht, auch nicht bei 25 × 24.
+
+**Behoben (minimal, nur die nachgewiesene Doppelarbeit):** `bestand.mjs` `bestandKernLesenStreng` — dieselbe strenge Folge wie
+`bestandLesenStreng` (Journal überlagert, Klammer Stand/Journal/Stand, Altform ganz), aber ohne Monatsscherben, ohne Lesecache,
+ohne Abdrücke. `daten.mjs`: Die Sitzungsprüfung (`arbeitssitzungLesen` mit `bestandLader`, `wirksameRolle`) liest für
+`PUT /bestand`, `POST /stempeln` und — nur mit Schalter — `POST /bestand/teile` und `POST /loeschlauf` nur den Kern; diese Wege
+lesen den ganzen Bestand unter der Sperre ohnehin streng (eine unlesbare Scherbe bleibt 503, nichts geschrieben). Alle anderen
+Wege (GET, Abschluss, Zeit bestätigen …) lesen unverändert. Gebraucht werden dort nur Kernfelder (`mandantPruefen`,
+`eigenerMandant`, `sitzungPersonGilt`, `aktivePerson`, `wirksameRolle`: Betrieb und Personalliste). Wirkung: Sitzungsprüfung
+1,3–2,9 s → 0,1–0,4 s (Voll-PUT: verbleibend Lesen des Rumpfs) — auch auf dem aktiven V4.0-Weg (Voll-PUT, jeder Stempel). Unter
+der Sperre und im Ergebnis ändert sich nichts. **Prüfungen** (`pruefungen/wp48-speicherkern.test.js`, Block „Nur den Kern lesen“,
+4 Tests, in `pruefung:datenintegritaet`): gleicher Kern/Stand/Epoche/Zeit/Autor wie das volle Lesen, ohne eine Scherbe zu lesen;
+liegendes Journal (Abbruch nach dem Journal, vor dem Kern) außerhalb und unter der Sperre; unlesbare Scherbe hält den Kern nicht
+auf, unlesbarer Kern bricht ab, Altform kommt ganz; echter Handler: Rolle aus der Personalliste (Sitzung „mitarbeiter“, Person
+„leitung“ → 200) und unlesbare Scherbe → 503 ohne Schreiben. Von Hand geprüfte Mutanten (Scherben doch gelesen; Journal für den
+Kern übergangen; Sitzung ohne Bestand) machen je die zugehörigen Fälle rot.
+
+**Bewusst nicht behoben** (nicht minimal; für V4.0 mit Teilweg AUS nicht nötig): Lesen nur berührter Scherben unter der Sperre
+(Rechte und Prüfungen je Segment, 5–8 PT laut 4.5); Abkürzung in `stempelSichern`/Stempelprüfung für unveränderte Felder (im
+Speicher gemessen ~0,3 s + ~0,7 s bei 50 × 24; Gleichwertigkeit wegen Lösch- und Standort-Stichtag der Leitung nicht trivial);
+Häppchen für die synchronen Schritte. `RUMPF_MAX` unverändert.
+
+**Grenze 6 MB (Voll-PUT; V4.0 mit Teilweg AUS).** Gemessen: 25 × 24 = 4,4 MB → 200; 50 × 24 = 8,8 MB → 413 in < 1 s, nichts
+geschrieben. Die Oberfläche erkennt 413 (`speicher.js` `fehlerart` → `zuGross`) und zeigt „Der Bestand ist zu groß geworden …
+Sichere die Arbeit als Datei und melde dich bei uns“ — kein stiller Verlust, keine Kürzung, aber **ab dann kann der Betrieb
+reguläre Planänderungen nicht mehr speichern** (Stempeln geht weiter, eigener kleiner Rumpf). Ohne Teilweg gibt es keinen
+Rückfall. Wachstum ≈ 7,3 KB je Person und Monat (Stempel + Ist); der Datenschutzlauf löscht in der Vorgabe („vorschau“) nichts,
+Stempel bleiben mindestens 24 Monate. Bei 24 Monaten Bestand liegt die Grenze rechnerisch bei ~35 Beschäftigten; ohne Löschung
+erreicht ein Betrieb mit 25 Beschäftigten 6 MB nach ~34 Monaten, mit 30 nach ~29. Es gibt **keine Frühwarnung** vor der Grenze
+(weder Oberfläche noch `/gesund`). Wiederhergestellte Bestände: Wiederherstellen setzt eine neue Epoche (Teilweg → 409
+`NEU_LADEN`, belegt in `wp48-speicherkern`); ein wiederhergestellter Bestand über 6 MB ist mit Teilweg AUS sofort nicht mehr per
+Voll-PUT speicherbar. Bestehende größere Betriebe (> ~35 × 24) sind mit Teilweg AUS nicht betreibbar.
+
+**Freigabebedingungen vor einer Aktivierung (nur belegt/vorbereitet, nichts aktiviert):**
+- Staging-Messung bestanden: **offen** (dieser Rechner ist keine Referenz; die Ziele sind hier in keiner Zelle erreicht).
+- Browser-Abnahme mit Teilweg: `e2e/teilkonflikt.spec.mjs` gibt es, aber mit Schalter AUS und gestellten Antworten (`page.route`);
+  **eine Spezifikation gegen den echten Server mit Schalter AN fehlt** (Ausführung nur in CI/isolierter Umgebung).
+- Konfliktführung, Rollen/Mandantentrennung, gleichzeitige Änderungen: belegt durch `wp48-teilweg`, `wp48-5-*`, `wp48-6-kette`,
+  `wp48-9-aktiver-weg` (Läufe siehe Bericht zum PR).
+- Backup/Restore: Epoche/409 `NEU_LADEN` belegt; `ablage-pruefen` auf einer Sicherungskopie vor dem Einschalten: offen.
+- Kontrollierter Rückweg: Schalter AUS ⇒ `/bestand/teile` und `/loeschlauf` 404, Voll-PUT wie bisher (`wp48-9-aktiver-weg`); die
+  Korrektur dieses Abschnitts ändert das Ergebnis keines Wegs (nur die Sitzungsprüfung liest weniger).
+- Eindeutig festgelegter Betriebsumfang: offen, Entscheidungsvorlage unten (Optionen A–C).
+
+**Entscheidungsvorlage V4.0-Betriebsumfang (Betreiber; Messwerte oben, keine Zusicherung):**
+- **A — begrenzte Freigabe ohne Teilweg (Empfehlung):** Betriebe bis **25 Beschäftigte** und gespeicherter Bestand bis **4,5 MB**
+  (≈ 24 Monate Plan, Ist und Stempel; 75 % der 6-MB-Grenze), Teilweg und Abschluss-Schalter AUS. Gemessen hier: Voll-PUT 5,0 s,
+  Stempel-/Schreibwege ohne doppelte Lesung, Schleife ~0,9 s am Stück, Wirkung auf einen zweiten Betrieb im Rauschen. Abweichend von
+  4.4 (Ziele bei 400 × 36) gälte für V4.0 nur dieser Umfang — das ist eine Änderung der Kapazitätsanforderung und braucht die
+  Entscheidung des Betreibers. Bedingungen: Staging-Messung 25 × 24 auf der Zielmaschine (p95 je Vorgang, Schleife, `/gesund`) und
+  eine Frühwarnung vor der Grenze (Restarbeit, klein: Bestandsgröße je Raum ab ~4,5 MB in `/gesund`/Betreiberlage und als Hinweis an
+  die Leitung) — bis dahin Größe je Raum von Hand überwachen. Ohne Frühwarnung wächst ein Betrieb mit 25 Beschäftigten nach ~34
+  Monaten (30: ~29) ohne Ankündigung in die 413.
+- **B — Teilweg AN für 25–50 × 24 nach Staging- und Browser-Abnahme:** beseitigt die 413 für reguläre Planänderungen (Rumpf < 1 KB);
+  Teil-PUT hier 2,7–8 s, Schleife 0,9–2,6 s; Voll-PUT-Reste (Kundenrolle, Löschlauf per Speichern) bleiben 413 über 6 MB. Erst nach
+  den offenen Freigabebedingungen oben (echte E2E mit Schalter AN, `ablage-pruefen` auf Sicherungskopie).
+- **C — volle Ziele 4.4 (400 × 36):** braucht Lesen nur berührter Scherben unter der Sperre und Häppchen für die synchronen Schritte
+  (5–8 PT plus Prüfnetz); nicht V4.0.

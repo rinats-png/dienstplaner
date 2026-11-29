@@ -30,7 +30,7 @@ import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen 
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionen, sichtBetrieb, beruehrteVersionen, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
-import { bestandLesen, bestandLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
+import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
 import { personalnummerKonflikt, personalnummerText } from "../lib/personalnummer.mjs";
@@ -1414,6 +1414,20 @@ async function behandeln(req, context, ctx) {
       if (bestandGelesen === undefined) bestandGelesen = await bestandLesenStreng(store, s0.bestand);
       return bestandGelesen;
     };
+    /* Messung 2026-11-29 (docs/acc45/WP48-TEILSPEICHERUNG.md 7.11): Die Sitzungsprüfung braucht nur Felder des Kerns
+       (Betrieb, Personen, Rolle — mandantPruefen, sitzungPersonGilt, wirksameRolle). Die Schreibwege unten, die unter der
+       Raumsperre ohnehin den ganzen Bestand streng lesen (PUT /bestand, POST /stempeln, mit Schalter der Teilweg und der
+       Löschlauf), lasen ihn hier ein erstes Mal ganz — gut ein Drittel ihrer Laufzeit. Für sie liest die Sitzungsprüfung
+       nur den Kern (streng, dieselbe Klammer). Eine unlesbare Scherbe wird dort weiter unter der Sperre erkannt (503);
+       alle anderen Wege lesen wie bisher. */
+    const nurKernFuerSitzung = (pfad === "bestand" && req.method === "PUT") || (pfad === "stempeln" && req.method === "POST")
+      || ((pfad === "bestand/teile" || pfad === "loeschlauf") && req.method === "POST" && teilwegAn());
+    let kernGelesen;
+    const sitzungsBestand = async () => {
+      if (!nurKernFuerSitzung || bestandGelesen !== undefined) return bestandJetzt();
+      if (kernGelesen === undefined) kernGelesen = await bestandKernLesenStreng(store, s0.bestand);
+      return kernGelesen;
+    };
 
     /* Technisch gültig ist nicht fachlich gültig: Eine Sitzung, die aus
        einem Konto entstand, trägt einen Herkunftsanker — und der wird
@@ -1425,7 +1439,7 @@ async function behandeln(req, context, ctx) {
        unten begrenzt sie auf das Lesen. Ein widerrufener Sicherungsschlüssel bekommt eine erkennbare
        Absage mit Grund (SI-P1); jede andere Sitzung sieht nur „Nicht angemeldet". */
     const lese = await arbeitssitzungLesen(req, { store, sicherungsschluessel: true,
-      bestandLader: (sx) => { s0 = sx; return bestandJetzt(); } });
+      bestandLader: (sx) => { s0 = sx; return sitzungsBestand(); } });
     if (!lese.sitzung) {
       if (lese.abgewiesen) {
         await protokoll("schreiben", kennung(req, null), "abgewiesen",
@@ -1443,7 +1457,7 @@ async function behandeln(req, context, ctx) {
     s0 = lese.sitzung;
     const s = (s0.nurSicherung || s0.rolle === "betreiber"
       || s0.person === null || s0.person === undefined) ? s0
-      : { ...s0, rolle: wirksameRolle(s0, (await bestandJetzt())?.bestand) };
+      : { ...s0, rolle: wirksameRolle(s0, (await sitzungsBestand())?.bestand) };
     /* E-D2 hinter dem Schalter (lib/erstleitung.mjs, erstleitungStreng): Nur in einem Bestandsbetrieb (weder Regime-
        noch Erstanmeldemarke) und bei ausgeschaltetem CENTRIC_ERSTLEITUNG_STRENG gilt beim Schreiben noch die alte
        Ausnahme „leerer Betrieb“ (rechte.mjs, rollenwechselErlaubt). Ein neuer Betrieb ist ab seiner Anlage streng.
