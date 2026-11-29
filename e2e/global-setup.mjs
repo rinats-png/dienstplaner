@@ -13,16 +13,30 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { istLoopback } from "../pruefungen/browser/abnahme-kern.mjs";
-import { BASIS, PORT, ROLLEN, ZUSATZ_ZUGAENGE, OEFFNEN_ZUGAENGE, ZONEN_ZUGAENGE, ZUGAENGE_VAR, BETREIBER_VAR, ZUGANG_POOL,
+import { BASIS, E2E_MODUS, PORT, ROLLEN, ZUSATZ_ZUGAENGE, OEFFNEN_ZUGAENGE, ZONEN_ZUGAENGE, ZUGAENGE_VAR, BETREIBER_VAR, ZUGANG_POOL,
   RAEUME_VAR, RAEUME_HOECHSTENS, VIEWPORTS } from "./umgebung.mjs";
 import { ABNAHME_ZEITPUNKT, UHR_VERSATZ_VAR, uhrVersetzen, abnahmeHeute } from "./zeitbasis.mjs";
 import { planerTestumgebungStarten } from "./planer-testumgebung.mjs";
+import { zugaengeLesen, vorabpruefung, BETRIEB_PRAEFIX } from "./echtserver.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RAUM = "e2e-wp33";
 const kurz = (x) => String(x && x.message ? x.message : x).split("\n")[0].slice(0, 160);
 
+/** Echtserver-Modus (nur bestätigt, e2e/echtserver.mjs): kein Bau, kein Server, keine Einrichtung. Die Zugänge des synthetischen
+ *  Testbetriebs kommen aus der Umgebung; geprüft wird nur lesend über die Produkt-API, dass der Server antwortet und JEDER Zugang zu
+ *  einem Betrieb mit dem Präfix ZZ-E2E- gehört. Nichts wird angelegt oder gelöscht, nichts davon ausgegeben. */
+async function echtserverEinrichten() {
+  const zugaenge = zugaengeLesen(process.env, ROLLEN);
+  const befunde = await vorabpruefung({ basis: BASIS, zugaenge, rollen: ROLLEN });
+  if (befunde.length) throw new Error("Echtserver-Vorabprüfung gescheitert:\n - " + befunde.join("\n - "));
+  process.env[UHR_VERSATZ_VAR] = "0";                       // echte Uhr des echten Servers
+  console.log(`E2E (Echtserver-Modus): ${BASIS}, Testbetrieb mit Präfix ${BETRIEB_PRAEFIX} für ${ROLLEN.join(", ")} geprüft (Zugangswerte werden nie ausgegeben)`);
+  return async () => {};
+}
+
 export default async function globalSetup(config) {
+  if (E2E_MODUS === "echtserver") return echtserverEinrichten();
   if (!istLoopback(BASIS)) throw new Error("Ziel ist nicht die eigene Maschine.");
   const weg = [];
   let srv = null;
