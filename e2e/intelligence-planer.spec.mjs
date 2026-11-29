@@ -75,6 +75,15 @@ async function wegAntwort(page, weg, bedienen, erwartet) {
   expect({ status: a.status(), code: d && d.code ? d.code : null }, `Antwort von /api/${weg}`).toEqual({ status: erwartet, code: null });
   return d;
 }
+/** B-4 Schritt 2: der Vorschlag antwortet 202 { auftragId }; die Oberfläche fragt GET /api/planer-auftrag/<id> ab, bis der Auftrag endet.
+    Die erste Abfrage kommt frühestens 1,5 s nach dem Start; gewartet wird auf die Antwort mit dem Endzustand (muss „fertig“ mit 201-Datensatz sein). */
+async function auftragFertig(page) {
+  const a = await page.waitForResponse(async (r) => r.request().method() === "GET" && new URL(r.url()).pathname.startsWith("/api/planer-auftrag/")
+    && ["fertig", "fehlgeschlagen", "abgebrochen", "veraltet"].includes((await r.json().catch(() => ({}))).zustand), { timeout: 120000 });
+  const d = await a.json();
+  expect({ zustand: d.zustand, code: d.code, ergebnisStatus: d.ergebnisStatus }, "Planer-Auftrag").toEqual({ zustand: "fertig", code: null, ergebnisStatus: 201 });
+  return d.ergebnis;
+}
 async function monatWaehlen(page, ym) {
   const zeit = page.getByRole("group", { name: "Zeitraum wechseln" }).first();
   for (let i = 0; i < 4; i++) {
@@ -93,7 +102,8 @@ async function oeffnen(page) {
 async function erstellen(page) {
   await schreibruhe(page);
   await standRuhe(page);
-  await wegAntwort(page, "planer-vorschlag", () => knopf(page, "Vorschlag erstellen").click(), 201);
+  await wegAntwort(page, "planer-vorschlag", () => knopf(page, "Vorschlag erstellen").click(), 202);
+  await auftragFertig(page);
   await expect(flaeche(page).getByText(/^\d+ Einteilungen? vorgeschlagen\.$/)).toBeVisible({ timeout: 60000 });
   await expect(flaeche(page).locator('[data-testid="planer-bericht"]'), "Erfüllungsbericht sichtbar").toBeVisible();
 }
@@ -171,7 +181,8 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await expect(knopf(page, "Vorschlag erstellen")).toBeFocused();
     await schreibruhe(page);
     await standRuhe(page);
-    await wegAntwort(page, "planer-vorschlag", () => page.keyboard.press("Enter"), 201);
+    await wegAntwort(page, "planer-vorschlag", () => page.keyboard.press("Enter"), 202);
+    await auftragFertig(page);
     await expect(flaeche(page).getByText(/^\d+ Einteilungen? vorgeschlagen\.$/)).toBeVisible({ timeout: 60000 });
 
     /* Keine positive Tab-Reihenfolge in der Fläche; von „Vorschlag erstellen“ an folgt Tab der Reihenfolge im Dokument. */

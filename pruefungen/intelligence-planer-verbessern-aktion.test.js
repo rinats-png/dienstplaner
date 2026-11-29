@@ -17,10 +17,18 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
+import { nachAuftrag } from "./hilfen/planer-auftrag-pruefung.mjs";
 
 vi.mock("../server/lib/engine/planer.mjs", async (original) => {
   const o = /** @type {any} */ (await original());
   return { ...o, get PLANER_AN() { return globalThis.__verbFrei === true; } };
+});
+/* B-4 Schritt 2: gerechnet wird im Prüfprozess statt im Faden (Ersatz des Pools, pruefungen/hilfen/planer-auftrag-pruefung.mjs), damit Zähler und
+   untergeschobene Ergebnisse oben wirken; den echten Faden samt Schnittstelle prüft pruefungen/intelligence-planer-auftrag.test.js. */
+vi.mock("../server/lib/planer-rechenpool.mjs", async (original) => {
+  const o = /** @type {any} */ (await original());
+  const h = await import("./hilfen/planer-auftrag-pruefung.mjs");
+  return { ...o, rechenpoolErzeugen: (e) => h.rechenpoolImFaden(e) };
 });
 vi.mock("../server/lib/engine/planer-verbessern.mjs", async (original) => {
   const o = /** @type {any} */ (await original());
@@ -61,6 +69,7 @@ beforeAll(async () => {
     SI: await import("../server/lib/sicherungen.mjs"), AK: await import("../server/lib/auskunft.mjs") };
 }, 180000);
 afterAll(async () => {
+  await (await import("../server/lib/planer-auftrag.mjs")).planerAuftraegeSchliessen();
   vi.useRealTimers();
   frei(false);
   if (wurzel) await rm(wurzel, { recursive: true, force: true });
@@ -129,7 +138,7 @@ async function anfrage(pfad, { methode = "GET", rumpf, token } = {}) {
 /** Die vier Wege (Sonden für routen-inventar.test.js). */
 const WEGE = Object.freeze({ liste: "/api/planer-verbessern", uebernahme: "/api/planer-verbessern-uebernahme", rueckgaengig: "/api/planer-verbessern-rueckgaengig",
   ablehnen: "/api/planer-verbessern-ablehnen" });
-const post = (weg, rumpf, token) => anfrage(WEGE[weg], { methode: "POST", token, rumpf });
+const post = async (weg, rumpf, token) => { const a = await anfrage(WEGE[weg], { methode: "POST", token, rumpf }); return weg === "liste" ? nachAuftrag(anfrage, a, token) : a; };
 const lesen = async (name) => S.B.bestandLesenStreng(S.laden(), name);
 const gespeichert = async (name) => (await lesen(name)).bestand.mandanten[0];
 const abdruck = async (name) => { const l = await lesen(name); return JSON.stringify({ stand: l.stand, bestand: l.bestand }); };

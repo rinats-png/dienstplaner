@@ -22,11 +22,19 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { aufbewahrenBis } from "../server/lib/planer-rueckgaengig.mjs";
+import { nachAuftrag } from "./hilfen/planer-auftrag-pruefung.mjs";
 
 vi.mock("../server/lib/engine/planer.mjs", async (original) => {
   const o = /** @type {any} */ (await original());
   return { ...o, get PLANER_AN() { return globalThis.__listeFreiPruefung === true; },
     planerEinstieg: (...a) => { globalThis.__listeLaeufe = (globalThis.__listeLaeufe || 0) + 1; return o.planerEinstieg(...a); } };
+});
+/* B-4 Schritt 2: gerechnet wird im Prüfprozess statt im Faden (Ersatz des Pools, pruefungen/hilfen/planer-auftrag-pruefung.mjs), damit Zähler und
+   untergeschobene Ergebnisse oben wirken; den echten Faden samt Schnittstelle prüft pruefungen/intelligence-planer-auftrag.test.js. */
+vi.mock("../server/lib/planer-rechenpool.mjs", async (original) => {
+  const o = /** @type {any} */ (await original());
+  const h = await import("./hilfen/planer-auftrag-pruefung.mjs");
+  return { ...o, rechenpoolErzeugen: (e) => h.rechenpoolImFaden(e) };
 });
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -54,6 +62,7 @@ beforeAll(async () => {
     B: await import("../server/lib/bestand.mjs"), G: await import("../server/lib/gestalt.mjs"), sitzungAnlegen: (await import("../server/lib/sitzungen.mjs")).sitzungAnlegen };
 }, 180000);
 afterAll(async () => {
+  await (await import("../server/lib/planer-auftrag.mjs")).planerAuftraegeSchliessen();
   vi.useRealTimers();
   frei(false);
   if (wurzel) await rm(wurzel, { recursive: true, force: true });
@@ -239,7 +248,7 @@ describe("5. Ende zu Ende mit dem echten Weg", { timeout: 300000 }, () => {
   it("übernehmen → die Liste nennt die Übernahme (auch bei ausgeschaltetem Planer) → zurücknehmen → die Liste ist leer", async () => {
     const r = await raum();
     frei(true);
-    const v = await anfrage("/api/planer-vorschlag", { rumpf: { ym: YM }, token: r.t.LT });
+    const v = await nachAuftrag((p, o) => anfrage(p, { ...o, methode: "GET" }), await anfrage("/api/planer-vorschlag", { rumpf: { ym: YM }, token: r.t.LT }), r.t.LT);
     expect(v.status, v.roh.slice(0, 300)).toBe(201);
     const auswahl = v.eintraege.slice(0, 3).map((e) => e.index);
     const u = await anfrage("/api/planer-uebernahme", { rumpf: { vorschlag: v.vorschlag, auswahl, bestaetigt: true }, token: r.t.LT });

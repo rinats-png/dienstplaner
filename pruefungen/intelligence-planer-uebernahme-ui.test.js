@@ -24,8 +24,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 
 /* Der Browser-Speicher: nur der Weg zu den Server-Wegen und die Zugangsdaten sind ersetzt. */
-const SPM = vi.hoisted(() => ({ planerWegSenden: null, zugang: () => ({}) }));
-vi.mock("../src/speicher.js", () => ({ planerWegSenden: (...a) => SPM.planerWegSenden(...a), zugangsdaten: () => SPM.zugang() }));
+const SPM = vi.hoisted(() => ({ planerWegSenden: null, planerAuftragSenden: null, zugang: () => ({}) }));
+vi.mock("../src/speicher.js", () => ({ planerWegSenden: (...a) => SPM.planerWegSenden(...a), planerAuftragSenden: (...a) => SPM.planerAuftragSenden(...a), zugangsdaten: () => SPM.zugang() }));
 /* Prüf-Zugang zur Freigabe des Planers (PLANER_AN bleibt im Code AUS); ohne Schalter gilt die echte Vorgabe (AUS). */
 vi.mock("../server/lib/engine/planer.mjs", async (original) => {
   const o = /** @type {any} */ (await original());
@@ -526,6 +526,15 @@ describe("7. Ende zu Ende: Aktionen → echter Handler (daten.mjs)", { timeout: 
     let d = {}; try { d = await a.json(); } catch { /* leer */ }
     return { status: a.status, daten: d };
   }
+  /** B-4 Schritt 2: Stand/Abbruch des Planer-Auftrags über denselben Server (der Vorschlag antwortet 202 { auftragId }). */
+  async function abfragen(id, o = {}) {
+    nr += 1;
+    const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": `10.83.${Math.floor(nr / 250) % 250}.${nr % 250}`, authorization: `Bearer ${token}` };
+    const a = await S.daten(new Request(`http://${WIRT}/api/planer-auftrag/${id}${o.abbrechen ? "/abbrechen" : ""}`, o.abbrechen
+      ? { method: "POST", headers: { ...kopf, "content-type": "application/json" }, body: "{}" } : { method: "GET", headers: kopf }), {});
+    let d = {}; try { d = await a.json(); } catch { /* leer */ }
+    return { status: a.status, daten: d };
+  }
   const gespeichert = async () => (await S.B.bestandLesenStreng(S.laden(), raumName)).bestand.mandanten[0];
   beforeAll(async () => {
     wurzel = await mkdtemp(path.join(tmpdir(), "centric-wpi7ui-"));
@@ -542,11 +551,12 @@ describe("7. Ende zu Ende: Aktionen → echter Handler (daten.mjs)", { timeout: 
     token = (await S.sitzungAnlegen({ bestand: raumName, name: "Stab l1", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", einheit: null }, 30 * 24 * 3600 * 1000)).token;
     SPM.planerWegSenden = null;
   }, 180000);
-  afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
+  afterAll(async () => { await (await import("../server/lib/planer-auftrag.mjs")).planerAuftraegeSchliessen(); if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
 
   it("Planer aus: der Vorschlag wird abgewiesen (Text der Tabelle), Liste und Rücknahme bleiben erreichbar", async () => {
     const { a, nachgeladen } = aktionen();
     SPM.planerWegSenden = senden;
+    SPM.planerAuftragSenden = abfragen;
     frei(false);
     const v = await a.planerVorschlagErzeugen(YM);
     expect(v).toMatchObject({ ok: false, code: "planer-nicht-freigegeben", text: VORSCHLAG_FEHLER["planer-nicht-freigegeben"] });
@@ -560,6 +570,7 @@ describe("7. Ende zu Ende: Aktionen → echter Handler (daten.mjs)", { timeout: 
   it("Vorschlag → Prüfen → Übernehmen → Liste → Prüfen der Rücknahme → Rücknahme, jeweils mit den Formen des Servers", async () => {
     const { a, nachgeladen } = aktionen();
     SPM.planerWegSenden = senden;
+    SPM.planerAuftragSenden = abfragen;
     frei(true);
     const v = await a.planerVorschlagErzeugen(YM);
     expect(v.ok, JSON.stringify(v).slice(0, 300)).toBe(true);
@@ -594,6 +605,7 @@ describe("7. Ende zu Ende: Aktionen → echter Handler (daten.mjs)", { timeout: 
   it("ungültige Auswahl und doppelte Übernahme: Text der Tabelle, der Vorschlag gilt als verbraucht, nichts wird geschrieben", async () => {
     const { a } = aktionen();
     SPM.planerWegSenden = senden;
+    SPM.planerAuftragSenden = abfragen;
     frei(true);
     const v = await a.planerVorschlagErzeugen(YM);
     expect(v.ok).toBe(true);
