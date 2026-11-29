@@ -109,3 +109,40 @@ Tests: `wp16c-korrekturrevision` 35/35 (+2), `wp16c-messung` 5/5 (+1); drei Muta
 Weiterhin offen (Betreiber/extern): E-29, A-6, Fachfragen, VPS-Messung (auch 400 × 36), Prod-Altbestand, Aktivierung WP-48-Teilweg.
 
 **Offen, nicht entschieden (E-29, Frage 10 in `wp16c-fragen.md`):** Der Samstagszuschlag wird auf die Anwesenheit von 8 h gerechnet, nicht auf die Arbeitszeit von 7,5 h nach Pause; geplanter und gestempelter Dienst rechnen gleich. Der Test hält den IST-STAND fest, KEINE Entscheidung.
+
+## V4.0-Schnitt: Lohnexport/Korrektur aus (Betreiberentscheidung 2026-11-29)
+V4.0 wird ohne aktivierten Lohnexport und ohne Korrekturrevision nach dem Lohnexport ausgeliefert (beide mit V4.1 nach externer
+fachlicher Prüfung). Dienstplanung, Personal, Zeiterfassung, Arbeitszeitkonten und Monatsabschluss bleiben.
+
+- **Schalter:** `LOHNEXPORT_AN = false` in `server/lib/monatsabschluss.mjs`, harte Konstante nach dem Muster `PLANER_AN`, nicht über
+  die Umgebung schaltbar; G3 prüft den Sollwert (`docs/acc45/RELEASE-UNFERTIG.json`, Eintrag `lohnexport`; dort jetzt auch `planer`
+  mit `PLANER_AN` und `PLANER_AGGREGATE_AN`). `RELEASE-SCHALTER.json` klassifiziert nur `CENTRIC_*`-Umgebungsnamen — kein Eintrag nötig.
+- **Server:** `POST /api/monatsabschluss` mit `lohnexport`, `korrektur-beginnen`, `korrektur-freigeben`, `korrektur-verwerfen`: erst
+  Rolle (403 unverändert), dann Bremse, dann 409 `LOHNEXPORT_NICHT_FREIGEGEBEN` mit Spur „nicht freigegeben“ — vor jedem Lesen oder
+  Schreiben des Bestands, auch im segmentweisen Weg (WP-48.7). Gilt für alte Oberflächen und direkte Aufrufe. Andere Wege zum Export
+  gibt es nicht: `PUT /api/bestand` übernimmt `monatsabschluss` immer aus dem gespeicherten Stand.
+- **Bestand mit Exportmarke** (Altbestand, Wiederherstellung, Import): unverändert fail-closed — Wiederöffnen 409
+  `KORREKTUR_ERFORDERLICH`; `korrektur-*` trotz Exportmarke 409 `LOHNEXPORT_NICHT_FREIGEGEBEN`. Eine im Altbestand laufende Korrektur
+  lässt sich weder freigeben noch verwerfen (Entscheidungsfrage an den Betreiber, unten).
+- **Oberfläche:** „Lohnexport bestätigen“ (monatsabschluss.jsx), die Fläche „Korrektur nach Lohnexport“ (monatskorrektur.jsx) und
+  „Als CSV ausgeben“ (lohnausgabe.jsx, mit Hinweis) fehlen; die Aktionen `lohnexportBestaetigen`, `monatKorrektur`, `exportDATEV` senden
+  nichts. Summen je Lohnart, „Blatt zum Gegenlesen“, Zuschlags-Export, Vollexport, Auskunft, Sicherung und Aufbewahrung bleiben.
+- **Lohnart 1200 (A-6):** Konto (`stundenkonto`, engine/plan.mjs) und Freeze-Salden rechnen ohne Lohnarten; aus `lohnrechnung.mjs`
+  nutzt das Konto nur `gewertet` (Anrechnung der Dienstform), keine Lohnartennummer. Die Lohnzeile 1200 folgt dem Konto, nie umgekehrt
+  — keine Entkopplung nötig (Test 6).
+- **Prüfung:** `pruefungen/v40-schnitt-lohnexport-aus.test.js` (in `pruefung:wp-nachtraege`); Mutation über einen Prüf-Getter
+  (Konstante frei ⇒ dieselben Aufrufe 200). Die bestehenden Prüfungen des Lohnexport- und Korrekturwegs (nachtrag, nachtrag3/4,
+  wp16c-*, wp48-7-*) geben `LOHNEXPORT_AN` nur in ihrer Datei frei (`vi.mock`), wie die Planer-Prüfungen `PLANER_AN`.
+
+| Pfad | vorher | nachher | Test |
+|---|---|---|---|
+| `POST /api/monatsabschluss` `lohnexport`, `korrektur-*` | erreichbar (Leitung) | 409 `LOHNEXPORT_NICHT_FREIGEGEBEN` nach Rolle/Bremse | v40 §2–4 |
+| Wiederöffnen mit Exportmarke im Bestand | 409 `KORREKTUR_ERFORDERLICH` | unverändert | v40 §3 |
+| Oberfläche Lohnexport/Korrektur/CSV | sichtbar | ausgeblendet, Aktionen senden nichts | v40 §5, einbindung-korrektur-selbstauskunft |
+| (a) `planer-vorschlag/-uebernahme/-verbessern*` | Rolle → Bremse → 409 `planer-nicht-freigegeben` → Spur | unverändert (dokumentierte Reihenfolge, Bremse und Spur gewollt) | intelligence-planer-*-aktion |
+| (a) `planer-rueckgaengig`, `-liste` | unabhängig von `PLANER_AN` (C-4) | unverändert; ohne Übernahme keine Datensätze | intelligence-planer-rueckgaengig-liste |
+| (b) Planvorschlag-Fläche `monatsplan.jsx` | sichtbar, Knopf aus („nicht freigegeben“) | nur mit `PLANER_AN` (Testbau der E2E-Umgebung: sichtbar) | v40 §5 |
+| (b) `Anheftungen`, `PlanerVerteilung` | sichtbar | unverändert: Anheftungen wirken auf die Ersatzsuche (`engine/einsatz.mjs`), Verteilung zeigt eine aktive Vorgabe (WP-I5) | v40 §5 |
+| (c) `kiSteuerungZusammen`, `vorgabenZusammen`, `anheftenZusammen` | ohne Schalter | unverändert: Vorgaben/Anheftungen wirken im Kern (vorgabenwirkung, einsatz), KI-Steuerung trägt die Betriebsrat-Pause | — |
+| (d) `schichtzuordnungZusammen` | ohne Schalter | unverändert (P2-24 B: Schalter nur Anzeige; ohne `CENTRIC_SCHICHTMODELL_WIRKUNG` keine Planwirkung) | imp6-* |
+| (e) `leerbetrieb.mjs` `planFreigabePflicht: true` | neue Betriebe mit Planfreigabe-Pflicht | unverändert, nur dokumentiert | — |

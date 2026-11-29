@@ -5,7 +5,10 @@
    (`node werkzeug/wp16c-messung.mjs`, Ergebnisse in docs/acc45/WP-16c-MESSUNG.md). Hier läuft dieselbe Prüfung im
    kleinen Maßstab: Korrektur beginnen → Änderung → Freigabe → Abschluss → Export, zweite Runde, verwerfen.
    ========================================================================== */
-import { describe, it, expect, afterAll } from "vitest";
+import { describe, it, expect, afterAll, vi } from "vitest";
+/* V4.0-Schnitt (Betreiberentscheidung 2026-11-29): LOHNEXPORT_AN bleibt im Code AUS (pruefungen/v40-schnitt-lohnexport-aus.test.js).
+   Diese Prüfung des Lohnexport- und Korrekturwegs (V4.1) gibt ihn nur hier frei — wie die Prüf-Freigabe des Planers. */
+vi.mock("../server/lib/monatsabschluss.mjs", async (original) => ({ .../** @type {any} */ (await original()), LOHNEXPORT_AN: true }));
 import { zelleKorrektur, betriebMitZuschlaegen, istAendern, zelleKorrekturServer } from "../werkzeug/wp16c-messung.mjs";
 import { monateVor, HEUTE, serverUmgebung } from "../werkzeug/wp16-messung.mjs";
 import { abschliessen, lohnexportBestaetigen, korrekturBeginnen, exportZeilenFuer, KORREKTUR_FREIGABE_ERFORDERLICH } from "../server/lib/monatsabschluss.mjs";

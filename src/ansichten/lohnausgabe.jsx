@@ -9,6 +9,7 @@ import { zahl, n2 } from "../lib/format.js";
 
 import { NUM } from "../ui/thema.js";
 import { mehrarbeitNr } from "../lib/fachlogik.js";
+import { LOHNEXPORT_AN } from "../../server/lib/monatsabschluss.mjs";
 
 
 
@@ -68,7 +69,8 @@ export function Lohnausgabe({ sitz, ym, akt }) {
       <Card style={{ marginTop: 18 }}>
         <CardHead right={<div style={{ display: "flex", gap: 9 }}>
           <Btn size="sm" onClick={() => akt.exportLohnBlatt(ym)}>Blatt zum Gegenlesen</Btn>
-          <Btn size="sm" kind="primary" onClick={() => akt.exportDATEV(ym)}>Als CSV ausgeben</Btn>
+          {/* V4.0-Schnitt (2026-11-29): die Datei für die Lohnbuchhaltung (Lohnexport) ist nicht freigegeben (LOHNEXPORT_AN). */}
+          {LOHNEXPORT_AN && <Btn size="sm" kind="primary" onClick={() => akt.exportDATEV(ym)}>Als CSV ausgeben</Btn>}
         </div>}>Summen je Lohnart</CardHead>
         {nachLohnart.length === 0 ? (
           <div style={{ padding: "18px 20px", fontSize: 13.5, color: C.dim, lineHeight: 1.6 }}>
@@ -98,6 +100,10 @@ export function Lohnausgabe({ sitz, ym, akt }) {
             </tr></tfoot>
           </table>)}
         <div style={{ padding: "14px 20px", fontSize: 12.5, color: C.dim, lineHeight: 1.6 }}>
+          {!LOHNEXPORT_AN && <div style={{ marginBottom: 8 }}>
+            <b style={{ color: C.text }}>Lohnexport</b>: Die CSV-Datei für die Lohnbuchhaltung ist in dieser Version nicht freigegeben.
+            Die Summen hier und das Blatt zum Gegenlesen bleiben zur Kontrolle.
+          </div>}
           <b style={{ color: C.text }}>Die CSV-Datei</b> enthält je Person und Lohnart eine Zeile
           mit Stunden, sortiert nach Personalnummer. Sie ist kein amtliches DATEV-Importformat —
           davon gibt es zwei (LODAS sowie Lohn und Gehalt), beide mit vorgeschriebenem Kopfsatz.
