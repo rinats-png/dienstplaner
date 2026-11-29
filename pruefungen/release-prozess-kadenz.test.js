@@ -1,5 +1,5 @@
 /* ==========================================================================
-   RST-1: Doku-Test für docs/acc45/RELEASE-PROZESS.md (Kadenz, Teil-Umfang, Rollen, Routine)
+   RST-1: Doku-Test für docs/acc45/RELEASE-PROZESS.md (Kadenz, Teil-Umfang, Rollen, Routine; §11 Testrelease 2026-11-29)
 
    Die Berichtigung (2026-11-27) darf nicht zurückfallen. `befunde(text)` liefert die verletzten Regeln; auf der echten Datei
    leer. Jede Regel wird an einer Mutation des Textes rot (Rückfall in den alten Wortlaut oder Streichung der neuen Regel).
@@ -92,6 +92,22 @@ function befunde(text) {
     if (!/ändert keinen Workflow/.test(s9) || !/gibt nichts frei/.test(s9)) b.push("Routine: keine Workflow-Änderung/Freigabe fehlt");
     if (!/Entscheidung „neuer Kandidat“/.test(s9)) b.push("Routine: Entscheidungstabelle fehlt");
   }
+  // §11 Testrelease (Betreiberentscheidung 2026-11-29): Ausnahme nur vom 72-h-Abstand; Gates, Status und Sicherheit bleiben
+  const s11 = abschnitt(text, "## 11. Testrelease (synthetischer Live-Testbetrieb, Betreiberentscheidung 2026-11-29)");
+  const testZeile = s2.split("\n").find((z) => z.startsWith("| Testrelease (")) ?? "";
+  const prodZeile = s2.split("\n").find((z) => z.startsWith("| Produktion |")) ?? "";
+  if (!s11) b.push("§11 Testrelease fehlt");
+  else {
+    if (!/\*\*Kein Marktrelease\.\*\*/.test(s11)) b.push("Testrelease: 'Kein Marktrelease' fehlt");
+    if (!/G1 bis G10 gelten unverändert/.test(s11) || !/keine Release-Klasse „test“ im Werkzeug und keine Übersteuerung/.test(s11)) b.push("Testrelease: Gates unverändert / keine Release-Klasse fehlt");
+    if (!/Paketstatus <Status> bleibt unverändert; keine Marktfreigabe/.test(s11) || !/der Paketstatus wird dafür nicht geändert/.test(s11)) b.push("Testrelease: Grund-Wortlaut mit wahrem Paketstatus fehlt");
+    if (!/\x60akzeptiertePakete\x60 und \x60akzeptierteBefunde\x60/.test(s11)) b.push("Testrelease: G8/G9 nur über die vorhandenen Betreiber-Einträge fehlt");
+    if (!/nicht versteckt/.test(s11) || !/darf den Kandidaten blockieren/.test(s11)) b.push("Testrelease: Sicherheitsbefunde nicht verstecken / blockieren dürfen fehlt");
+    if (!/Mindestabstand 72 h aus §2 gilt nicht für gebündelte Testreleases/.test(s11) || !/Sicherung höchstens 26 h/.test(s11) || !/N1 bis N4/.test(s11)) b.push("Testrelease: Abstand-Ausnahme mit bleibenden Fristen fehlt");
+    if (!/eine Annahme in der Freigabedatei macht kein Paket fertig/.test(s11)) b.push("Testrelease: Status bleibt wahr fehlt");
+  }
+  if (!/alle Gates G1 bis G10 GO/.test(testZeile) || !/§11/.test(testZeile)) b.push("Kadenz-Zeile Testrelease (alle Gates, §11) fehlt");
+  if (/entfällt|gilt (hier )?nicht/.test(prodZeile)) b.push("Produktion: Mindestabstand pauschal aufgehoben");
   if (!/Diese Richtlinie genehmigt kein Deployment\. Sie ändert keinen Workflow\./.test(text)) b.push("Kopfsatz 'ändert keinen Workflow' fehlt");
   if (!/keine Gate-Regel geändert/.test(text)) b.push("Berichtigungsvermerk 'keine Gate-Regel geändert' fehlt");
   return b;
@@ -149,6 +165,15 @@ describe("RELEASE-PROZESS.md: Berichtigung RST-1 (Kadenz, Teil-Umfang, Rollen, R
     ["RST-2 #601 wieder in Review", (t) => t.replace("Ausführungsmodus mit PR #601 gemergt, c9a1f8d1", "Ausführungsmodus PR #601 noch in Review"), "#601"],
     ["Routine gibt frei", (t) => t.replace("gibt nichts frei.", "gibt frei."), "keine Workflow-Änderung/Freigabe"],
     ["Entscheidung neuer Kandidat gestrichen", (t) => t.replace("**Neuer Kandidat ja/nein**", "Einschätzung"), "ja/nein"],
+    ["T1 §11 gestrichen", (t) => t.replace("## 11. Testrelease (synthetischer Live-Testbetrieb, Betreiberentscheidung 2026-11-29)", "## 11. Sonstiges"), "§11 Testrelease fehlt"],
+    ["T2 Testrelease als Marktrelease", (t) => t.replace("**Kein Marktrelease.**", "**Zugleich Marktrelease.**"), "Kein Marktrelease"],
+    ["T3 Gates für Testrelease gelockert", (t) => t.replace("G1 bis G10 gelten unverändert", "G1 bis G10 gelten teilweise"), "Gates unverändert"],
+    ["T4 Paketstatus beschönigt", (t) => t.replace("der Paketstatus wird dafür nicht geändert", "der Paketstatus wird dafür auf DONE gesetzt"), "wahrem Paketstatus"],
+    ["T5 Sicherheitsbefunde versteckt", (t) => t.replace("werden nicht versteckt", "werden weggelassen"), "nicht verstecken"],
+    ["T6 Fristen mit aufgehoben", (t) => t.replace("Sicherung höchstens 26 h, Restore-Probe und Widerrufbuch-Probe höchstens 35 Tage (G6)", "keine weiteren Fristen"), "bleibenden Fristen"],
+    ["T7 Annahme macht Paket fertig", (t) => t.replace("eine Annahme in der Freigabedatei macht kein Paket fertig", "eine Annahme gilt als Abschluss"), "Status bleibt wahr"],
+    ["T8 Testrelease-Zeile ohne Gates", (t) => t.replace("alle Gates G1 bis G10 GO wie bei Produktion", "ohne Gates"), "Kadenz-Zeile Testrelease"],
+    ["T9 Mindestabstand für Produktion aufgehoben", (t) => t.replace("Mindestabstand 72 h zwischen zwei Releases bleibt", "Mindestabstand 72 h zwischen zwei Releases entfällt"), "pauschal aufgehoben"],
   ];
   for (const [name, mut, erwartet] of mutationen) {
     it(`Mutation „${name}“ wird erkannt`, () => {

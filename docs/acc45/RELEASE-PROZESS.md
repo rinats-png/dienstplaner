@@ -1,4 +1,4 @@
-# Release-Prozess (REL-1, Stand 2026-11-27)
+# Release-Prozess (REL-1, Stand 2026-11-29)
 
 Diese Richtlinie legt fest, wie ein Stand von `integration/release-v4` in die Produktion kommt. Sie wiederholt
 vorhandene Dokumente nicht, sie verweist darauf. Lückenanalyse: [RELEASE-LUECKENANALYSE-2026-11-20.md](RELEASE-LUECKENANALYSE-2026-11-20.md).
@@ -13,6 +13,9 @@ Kadenz „höchstens ein Release je Woche (Vorschlag)“, jetzt die vom Betreibe
 (Kandidat, Bildabfrage, Nachweise) und Wechselregel; (2) §3 Rolle Claude: „Kandidat nach `main`“ ohne Merge-Freigabe (der Rest der Zeile war schon durch #529 berichtigt: der Betreiber löst
 den Bildbau aus); (3) §4: der seit #598 notwendige Migrationsnachweis am Digest; (4) neuer §9: die tägliche Release-Manager-Routine als
 Beschreibung. Das Titeldatum ist auf 2026-11-27 aktualisiert (der Struktur-Test bindet nur noch das Datumsformat); die ältere Fassung stammt vom 2026-11-20, der Stand einzelner Abschnitte steht jeweils im Text.
+
+**Ergänzung 2026-11-29 (Testrelease, nur Text, keine Gate-Regel geändert).** Neuer §11 und eine Zeile der Kadenz-Tabelle in §2 für den
+synthetischen Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Titeldatum 2026-11-29.
 
 ## 1. Begriffe
 
@@ -63,6 +66,7 @@ Vorschlag „höchstens ein Release je Woche“; das widersprach der beauftragte
 | Staging | alle 12 bis 24 h | nur bei freigabefähigen Änderungen seit dem letzten Staging-Stand. **Heute nicht wirksam:** das Runner-Staging (`staging-gate.yml`) ist ausgeschaltet, solange der Betreiber `STAGING_GATE_AKTIV` nicht setzt (§7); bis dahin gibt es keinen Staging-Takt |
 | Produktion | 3 bis 7 Tage | nur wenn G1 bis G10 auf dem Kandidaten GO sind. Mindestabstand 72 h zwischen zwei Releases bleibt (Beobachtungsphase Phase 6, 24 h, und eine Sicherungsrunde) |
 | Sicherheitskorrektur | beschleunigt | darf den Abstand unterschreiten; die Gates gelten trotzdem alle |
+| Testrelease (synthetischer Live-Testbetrieb, §11) | gebündelt, nach Bedarf | alle Gates G1 bis G10 GO wie bei Produktion; der 72-h-Abstand gilt hier nicht (Betreiberentscheidung 2026-11-29), auch nicht für die Fehlerkorrekturen dazu; die Fristen aus Gates und Runbook bleiben (§11) |
 
 Keine künstlichen Releases ohne Mehrwert: Sind seit dem Stand `aktiv` keine freigabefähigen Änderungen hinzugekommen, entfällt der Schnitt.
 Die Website ist ein eigenes Release-Produkt mit eigenem Zyklus (Betreiber 2026-11-24, Option A); diese Richtlinie regelt nur die App.
@@ -405,6 +409,23 @@ Maßgeblich ist die Spalte „Nötig für alle Funktionen?“. „Nein“ heißt
 6. **Browser-E2E des Dateiimports (A1, noch offen).** Wirkung: Der Dateiweg ist im Browser nicht durchgespielt (Server-Tests belegen alle 20 Fälle, `docs/acc45/IMP-8-TESTMATRIX.md`). Nächster Schritt: Server-Schalter in der E2E-Umgebung setzen und eine kleine CSV-Strecke mit synthetischen Daten prüfen.
 
 Nicht in dieser Liste, weil Betreiber- oder Einrichtungsaufgabe: Mail/Push (E-9), Branch-Schutz, Fachfragen (WP16C-Q10, LOHN-A-6) und rechtliche Freigaben; sie stehen in `docs/acc45/BETREIBERAUFGABEN.md` und `RELEASE-UNFERTIG.json`.
+
+## 11. Testrelease (synthetischer Live-Testbetrieb, Betreiberentscheidung 2026-11-29)
+
+Anlass: Betreiberentscheidung 2026-11-29 (abends): kontrollierter Live-Testbetrieb auf dem bestehenden IONOS-Server, nur mit synthetischen
+Testbetrieben und Testpersonen. **Kein Marktrelease.** Dieser Abschnitt ändert keine Gate-Regel und kein Werkzeug; er beschreibt, wie der
+vorhandene Mechanismus (§5, §6) für diesen Einsatz genutzt wird. Offene Paketstatus, externe Fachfragen und ausstehende Marktfreigaben
+verhindern den Testbetrieb nicht pauschal; G8 und G9 werden dafür über die Betreiber-Einträge erfüllt, nicht über eine Abnahme des Gesamtprodukts.
+
+| Punkt | Regel |
+|---|---|
+| Gates | G1 bis G10 gelten unverändert; die Endprüfung mit Exit 0 ist Pflicht (§4 Phase 2b). Es gibt keine Release-Klasse „test“ im Werkzeug und keine Übersteuerung |
+| G8, G9 | Offene P0/P1-Pakete und -Befunde im Kandidaten nimmt der Betreiber über die vorhandenen Einträge `akzeptiertePakete` und `akzeptierteBefunde` der Freigabedatei an (§5), je Eintrag einzeln mit `id` und dem Grund „Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus <Status> bleibt unverändert; keine Marktfreigabe“. `<Status>` ist der wahre Status aus `docs/acc45/work-packages.json`; der Paketstatus wird dafür nicht geändert. Nicht annehmbar bleibt, was G9 auch mit Annahme sperrt (unbekanntes `REL-`-Paket, ungültige ID oder ungültiger `strang`, §6) |
+| Was die Annahme nicht ersetzt | Review (G2), CI (G1), Schalter und Vorlagenbindung (G3), Bild und Freigabeliste (G4), Migration mit Nachweis am Digest (G5), Sicherung, Restore-Probe und die Erstwechsel-Bedingungen E1–E15 (G6), Rückweg (G7), Freigabedatei und Vier-Augen (G10, E14). Berechtigungen, Mandantentrennung und sichere Speicherung bleiben. Ein nachgewiesener Befund mit Gefahr für Daten, Zugänge oder Serverbetrieb darf den Kandidaten blockieren; Sicherheitsbefunde stehen in der Freigabedatei und im Bericht ausdrücklich da und werden nicht versteckt |
+| Abstand | Der Mindestabstand 72 h aus §2 gilt nicht für gebündelte Testreleases und ihre Fehlerkorrekturen. Er steht nur in dieser Richtlinie, nicht im Werkzeug. Es bleiben die Fristen aus Gates und Runbook: Sicherung höchstens 26 h, Restore-Probe und Widerrufbuch-Probe höchstens 35 Tage (G6), die Fristen nach T0 (Runbook N1 bis N4); die Beobachtung nach §4 Phase 6 beginnt mit jedem Wechsel neu |
+| Erstwechsel | Der erste Testrelease ist der Erstwechsel `v4-r1` (Basis `274bfa0`, vor T0, bis 2026-12-31 UTC); für ihn gilt die Ausnahme der Widerrufbuch-Probe (§8) mit allen Bedingungen E1–E15. Fehlerkorrekturen danach sind Folge-Releases (`v4-r2` …) mit eigener Freigabedatei: G6 verlangt dann Sicherung, Restore-Probe und Widerrufbuch-Probe ohne Ausnahme sowie `NACHHOL-GO` für `v4-r1` |
+| Entwurf der Freigabedatei | [vorlagen/v4-r1.freigabe.ENTWURF.json](vorlagen/v4-r1.freigabe.ENTWURF.json) (Stand Kopf `cc12237a`, G8 16 und G9 11 Einträge): `null` an allen Stellen, die der Betreiber liefert. Der Entwurf liegt bewusst nicht unter `docs/acc45/releases/`, weil das Werkzeug dort jede frühere Fassung auswertet (E15, frühere Kandidaten). Der Betreiber rechnet die G8/G9-Liste am endgültigen Schnitt mit `node werkzeug/release-kandidat.mjs` nach, prüft jeden Eintrag, füllt die Felder und bringt die Datei als `docs/acc45/releases/v4-r1.freigabe.json` per PR nach `main` (Code-Owner-Freigabe des Inhabers, E14) |
+| Status | Paketstatus, Statusberichte und `freigabeBereit` bleiben wahr. Ein Testrelease ist keine fachliche Abnahme und keine Marktfreigabe; eine Annahme in der Freigabedatei macht kein Paket fertig |
 
 ## Anhang A — Vorschlag Workflow-Härtung (REL-2, nur Text)
 
