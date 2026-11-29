@@ -232,16 +232,21 @@ kopiert die bestehenden Abläufe nicht: Phase 4 bis 6 in [RELEASE-PROZESS.md](RE
 [PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md](PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md) §3.6, der Außenabruf in [RST-7-nachweis.md](RST-7-nachweis.md). Ein zusätzliches Wrapper-Skript ist nicht nötig, weil
 `deploy/deploy-smoke.mjs` den Außenabruf samt Protokolldatei schon abdeckt.
 
+**Vorrang vor allem Folgenden sind die Fristen nach T0 aus Abschnitt 3, N1 bis N4** (`t0.json` sofort, Merge ≤ T0 + 12 h, Widerrufbuch-Erstlauf ≤ T0 + 2 h,
+Probe ≤ T0 + 24 h, Ablage-Merge ≤ T0 + 48 h); die Ausnahmefrist (Release-ID `v4-r1`, bis 2026-12-31 23:59:59 UTC) steht in Abschnitt 2 (E1, E9), der Mindestabstand
+von 72 h zum Folge-Release in RELEASE-PROZESS.md Abschnitt 2. Punkt 3 setzt voraus, dass PR #663 gemergt ist (Stand 2026-11-29 offen: auf `integration/release-v4`
+gibt es weder `npm run e2e:echtserver` noch Abschnitt 7 der WP-33-Datei); Punkt 1, 2 und 4 brauchen ihn nicht.
+
 1. **Smoke von außen, anmeldefrei, schreibt nichts** (Befund `/gesund`-Stufe, 401 ohne Sitzung, Sicherheitsköpfe, Bundle):
    `CENTRIC_SMOKE_BASIS=https://<app-domain> CENTRIC_SMOKE_PROTOKOLL=beobachtung-v4-r1.jsonl node deploy/deploy-smoke.mjs`
    (Rechner des Betreibers oder Prüfrechner, nicht der Server; die Protokolldatei außerhalb des Repositorys ablegen, eine JSON-Zeile je Lauf ohne Host).
    Erwartet `SMOKE OK`; Wiederholung in den Abständen des Produktionswegs bis T0+24 h.
 2. **Laufender Digest: nur auf dem Server lesbar.** `/gesund` zeigt nach außen nur `ok`/`warnung`/`kritisch`, die Einzelheiten
    (`/gesund?detail=…`) nur von der eigenen Maschine; es gibt keinen öffentlichen Versions- oder Digest-Endpunkt (bewusst). Der Digest ergibt sich auf dem Server aus
-   `docker compose images` bzw. `docker inspect` und der Zeile `env digest=<digest>` in `betrieb-protokoll.log` (Abschnitt 4, Nr. 3); er muss der Zeile `aktiv` in
+   `docker image inspect` (Feld `RepoDigests`; `docker inspect … .Image` liefert nur die Bild-ID, die Inventur `deploy/inventur.sh` liest beides) und der Zeile `env digest=<digest>` in `betrieb-protokoll.log` (Abschnitt 4, Nr. 3); er muss der Zeile `aktiv` in
    `deploy/FREIGEGEBENE-IMAGES.md` entsprechen. Von außen belegt der Smoke (Bundle lädt, Sicherheitsköpfe) nur, dass der Dienst antwortet, nicht welcher Digest läuft.
-3. **Anmeldung, Laden, Speichern, V4-Design mit synthetischen Daten** über Playwright: `npm run e2e:echtserver` gegen den Testbetrieb `ZZ-E2E-…`
-   ([WP-33-PLAYWRIGHT-AXE.md](WP-33-PLAYWRIGHT-AXE.md) Abschnitt 7; Zugänge und Bestätigung nur aus der Umgebung, Beschaffung und Aufräumen in
+3. **Anmeldung, Laden, Speichern, V4-Design mit synthetischen Daten** über Playwright (**Voraussetzung: PR #663 gemergt**): `npm run e2e:echtserver` gegen den Testbetrieb `ZZ-E2E-…`
+   ([WP-33-PLAYWRIGHT-AXE.md](WP-33-PLAYWRIGHT-AXE.md) Abschnitt 7, aus #663; Zugänge und Bestätigung nur aus der Umgebung, Beschaffung und Aufräumen in
    [BETREIBERAUFGABEN.md](BETREIBERAUFGABEN.md) „Vollauslieferung“, V-12). Vorher `npm run e2e:echtserver -- --trocken`.
    Ergebnis: `e2e/ergebnisse/ergebnis-echtserver.json` (nicht im Repository, ohne Zugangswerte).
 4. **Fehler:** reproduzieren (lokal mit `npm run e2e` und dem betroffenen Spec), beheben, neuer Kandidat nach der Kadenz in RELEASE-PROZESS.md Abschnitt 2, erneut ausliefern,
