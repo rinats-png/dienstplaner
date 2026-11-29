@@ -31,8 +31,9 @@ const D_ALT = "sha256:" + "d".repeat(64);
 const PFLICHT = KONFIG_STANDARD.pflichtChecks;
 const KL = JSON.parse(readFileSync(join(WURZEL, "docs/acc45/RELEASE-SCHALTER.json"), "utf8"));
 const UNFERTIG = JSON.parse(readFileSync(join(WURZEL, "docs/acc45/RELEASE-UNFERTIG.json"), "utf8"));
-/* Quelltext-Konstanten aus RELEASE-UNFERTIG.json im Sollzustand (AUS); V4.0-Schnitt: LOHNEXPORT_AN, PLANER_AN, PLANER_AGGREGATE_AN. */
-const QT_AUS = Object.freeze({ "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = false;",
+/* Quelltext-Konstanten aus RELEASE-UNFERTIG.json im Sollzustand; V4.0-Schnitt: LOHNEXPORT_AN, PLANER_AN, PLANER_AGGREGATE_AN (AUS);
+   IMPORT_DATEI_AKTIV seit 2026-11-29 absichtlich true (Betreiberauftrag Vollaktivierung; der Server bleibt hinter CENTRIC_IMPORT_AKTIV). */
+const QT_AUS = Object.freeze({ "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = true;",
   "server/lib/monatsabschluss.mjs": "export const LOHNEXPORT_AN = false;", "server/lib/engine/planer.mjs": "export const PLANER_AN = false;",
   "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = false;" });
 
@@ -448,7 +449,7 @@ describe("G3 Schalter und unfertige Funktionen", () => {
     }
   });
   it("Oberflächenkonstante, fehlende Pflichtvorlage, fehlende Listen → NO-GO", () => {
-    expect(g3("", "env", { quelltexte: { ...QT_AUS, "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = true;" } }).ergebnis).toBe("NO-GO");
+    expect(g3("", "env", { quelltexte: { ...QT_AUS, "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = false;" } }).ergebnis).toBe("NO-GO");
     expect(g3(null).ergebnis).toBe("NO-GO");
     expect(g3("", "env", { unfertig: null }).ergebnis).toBe("NO-GO");
     expect(g3("", "env", { klassen: null }).ergebnis).toBe("NO-GO");
