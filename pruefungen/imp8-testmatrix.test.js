@@ -5,7 +5,7 @@
 
    Ebenen: Unit = parseDatei (IMP-2) und analysieren (IMP-3, rein); HTTP = echter Handler
    server/funktionen/import.mjs im Wegwerf-Datenverzeichnis (wie import-endpunkt.test.js). Der Schalter
-   IMPORT_DATEI_AKTIV (Oberfläche) bleibt aus und wird nicht berührt; E2E (Browser) ist offen.
+   IMPORT_DATEI_AKTIV (Oberfläche) ist seit 2026-11-29 true und wird hier nicht berührt; E2E (Browser) ist offen.
    Nur synthetische Daten, kein Netz, keine Produktivdaten.
 
    Aufruf: npx vitest run pruefungen/imp8-testmatrix.test.js --testTimeout=120000

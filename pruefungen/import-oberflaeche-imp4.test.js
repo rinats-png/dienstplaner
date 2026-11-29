@@ -20,10 +20,10 @@ const html = (a) => renderToStaticMarkup(h(ImportDateiAnsicht, { z: a.zustand(),
 const quelle = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 
 describe("Schalter und Schnittstelle", () => {
-  it("S1 solange IMP-3 nicht integriert ist, ist der Dateiimport aus", () => {
-    expect(IMPORT_DATEI_AKTIV).toBe(false);
+  it("S1 der Dateiweg wird angeboten (Betreiberauftrag 2026-11-29, vorher false); der Server bleibt hinter CENTRIC_IMPORT_AKTIV", () => {
+    expect(IMPORT_DATEI_AKTIV).toBe(true);
   });
-  it("S2 ohne Schalter zeigt die Importansicht keinen Dateiweg (Quelltext, gleicher Stand wie vor IMP-4)", () => {
+  it("S2 die Importansicht zeigt den Dateiweg nur mit dem Schalter der Oberfläche (Quelltext)", () => {
     const q = quelle("../src/ansichten/import.jsx");
     expect(q).toContain("IMPORT_DATEI_AKTIV ? erzeugeImportSchnittstelle() : null");
     expect(q).toContain("{schnittstelle && <Btn");
@@ -53,6 +53,15 @@ describe("Schalter und Schnittstelle", () => {
     expect(r1).toMatchObject({ ok: false, status: 409, code: "VORSCHAU_VERALTET" });
     const e2 = erzeugeFetchAttrappe({ [IMPORT_PFADE.upload]: new Error("aus") });
     expect(await erzeugeImportSchnittstelle({ fetchFn: e2.fetchFn }).upload(DATEI)).toMatchObject({ ok: false, code: "NETZ" });
+  });
+  it("S6 Serverschalter aus (404 ohne Code): verständliche Meldung, nichts übernommen; Vorgang nicht gefunden bleibt unverändert", async () => {
+    const aus = erzeugeFetchAttrappe({ [IMPORT_PFADE.upload]: { status: 404, body: { fehler: "Gibt es nicht." } } });
+    const r = await erzeugeImportSchnittstelle({ fetchFn: aus.fetchFn }).upload(DATEI);
+    expect(r).toMatchObject({ ok: false, status: 404, code: "IMPORT_AUS" });
+    expect(r.fehler).toMatch(/noch nicht freigeschaltet/);
+    expect(r.fehler).toMatch(/nichts übernommen/i);
+    const weg = erzeugeFetchAttrappe({ [IMPORT_PFADE.upload]: { status: 404, body: { code: "NICHT_GEFUNDEN", fehler: "Nicht gefunden." } } });
+    expect(await erzeugeImportSchnittstelle({ fetchFn: weg.fetchFn }).upload(DATEI)).toMatchObject({ ok: false, status: 404, code: "NICHT_GEFUNDEN" });
   });
 });
 
