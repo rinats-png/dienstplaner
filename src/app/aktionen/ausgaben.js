@@ -11,8 +11,8 @@ import { n1, n1Ist } from "../../lib/format.js";
 import * as SP from "../../speicher.js";
 import { dim_, pad, toMin, addDays } from "../../regelwerk.js";
 
-/** V4.0 läuft ohne Lohnexport: die Zuschlags-CSV ist eine Auswertung, keine Lohnübergabe (Schnitt C1, wp16c-nachweis.md). */
-const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – nicht zur Lohnabrechnung freigegeben (V4.0 ohne Lohnexport)";
+/** Die Zuschlags-CSV ist eine Auswertung; die Zuschlagsbasis ist vorläufig (Betreiberanweisung 2026-11-29, WP16C-Q10 extern offen). */
+const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – Zuschlagsbasis vorläufig: Prüfung durch das Lohnbüro steht aus";
 
 /**
  * WP-48.5 (3): Löschlauf der Leitung über POST /api/loeschlauf (WP-48.4, Entscheidung 6.1) — nur, wenn der Teilweg

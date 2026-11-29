@@ -5,7 +5,7 @@ import { freezeGeloescht, lohnexportRueckfrage, VORMONAT_KATEGORIEN, freezeZeile
 import { abschlussLuecken, abschlussLueckeText, ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT } from "../../server/lib/isteinfrieren.mjs";
 import { heute, zeitpunktText, fKurz } from "../lib/datum.js";
 import { C } from "../farben.js";
-import { monatText, LOHNEXPORT_AN } from "../../server/lib/monatsabschluss.mjs";
+import { monatText } from "../../server/lib/monatsabschluss.mjs";
 import { NUM } from "../ui/thema.js";
 import { Btn, Sel, Inp } from "../ui/bausteine.jsx";
 
@@ -47,8 +47,8 @@ export function Monatsabschluss({ sitz, ym, akt }) {
         {zu && <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>am {zeitpunktText(e.am)}{e.wer && e.wer.name ? ` von ${e.wer.name}` : ""}</span>}
         {!zu && !laufend && akt && <Btn size="sm" kind="primary" onClick={() => akt.monatAbschliessen(ym)}>Monat abschließen</Btn>}
         {zu && akt && darf(sitz, "org.edit") && !oeffnen && !exportiert && <Btn size="sm" onClick={() => { setOeffnen(true); setGrund(""); }}>Wiederöffnen</Btn>}
-        {/* Lohnexport bestätigen (Betreiberentscheidung 2026-11-03): danach kein einfaches Wiederöffnen mehr. V4.0: nicht freigegeben (LOHNEXPORT_AN). */}
-        {LOHNEXPORT_AN && zu && akt && akt.lohnexportBestaetigen && darf(sitz, "org.edit") && !exportiert && !oeffnen && !trotz
+        {/* Lohnexport bestätigen (Betreiberentscheidung 2026-11-03): danach kein einfaches Wiederöffnen mehr. */}
+        {zu && akt && akt.lohnexportBestaetigen && darf(sitz, "org.edit") && !exportiert && !oeffnen && !trotz
           && <Btn size="sm" onClick={bestaetigen}>Lohnexport bestätigen</Btn>}
         {exportiert && <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>Lohnexport bestätigt am {zeitpunktText(e.lohnexport.am)}{e.lohnexport.wer && e.lohnexport.wer.name ? ` von ${e.lohnexport.wer.name}` : ""}</span>}
       </div>

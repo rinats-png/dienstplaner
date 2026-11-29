@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { darf } from "../lib/berechtigung.js";
 import { C } from "../farben.js";
-import { monatText, KORREKTUR_ANLAESSE, LOHNEXPORT_AN } from "../../server/lib/monatsabschluss.mjs";
+import { monatText, KORREKTUR_ANLAESSE } from "../../server/lib/monatsabschluss.mjs";
 import { zeitpunktText } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
 import { Btn, Sel, Inp } from "../ui/bausteine.jsx";
@@ -18,8 +18,7 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
   const [anlass, setAnlass] = useState("");
   const [grund, setGrund] = useState("");
   const [differenz, setDifferenz] = useState(null);
-  /* V4.0-Schnitt (2026-11-29): Korrektur nach dem Lohnexport nicht freigegeben (LOHNEXPORT_AN) — keine Fläche. */
-  if (!LOHNEXPORT_AN || !ym || !akt || !akt.monatKorrektur || !darf(sitz, "org.edit")) return null;
+  if (!ym || !akt || !akt.monatKorrektur || !darf(sitz, "org.edit")) return null;
   const e = m.monatsabschluss && typeof m.monatsabschluss[ym] === "object" ? m.monatsabschluss[ym] : null;
   if (!e) return null;
   const revisionen = Array.isArray(e.revisionen) ? e.revisionen : [];

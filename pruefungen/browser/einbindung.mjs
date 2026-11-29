@@ -119,7 +119,6 @@ try {
   const zu = await warten(async () => { const e2 = (await holeM(tokL)).monatsabschluss || {}; return e2[vym] && e2[vym].abgeschlossen; });
   ok("Vormonat abgeschlossen (Server)", !!zu, vym);
   await reiter("Lohnausgabe");
-  /* V4.0: „Als CSV ausgeben“, „Lohnexport bestätigen“ und „Korrektur beginnen“ sind ausgeblendet (LOHNEXPORT_AN = false); der folgende Block läuft nur mit freigegebenem Lohnexport (V4.1). */
   const dl = L.pg.waitForEvent("download", { timeout: 8000 }).catch(() => null);
   await L.pg.getByRole("button", { name: "Als CSV ausgeben" }).first().click().catch(() => {});
   const datei = await dl; await L.pg.waitForTimeout(800);

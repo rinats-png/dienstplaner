@@ -8,11 +8,8 @@ import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz, heute, MON } from "../../lib/datum.js";
 import * as SP from "../../speicher.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
-import { monatText, LOHNEXPORT_AN } from "../../../server/lib/monatsabschluss.mjs";
+import { monatText } from "../../../server/lib/monatsabschluss.mjs";
 
-/* V4.0-Schnitt (2026-11-29): Lohnexport und Korrektur danach nicht freigegeben (LOHNEXPORT_AN). Die Bedienelemente fehlen; die
-   Aktionen senden dann nichts (der Server weist ohnehin ab: 409 LOHNEXPORT_NICHT_FREIGEGEBEN). */
-const LOHNEXPORT_AUS_TEXT = "Lohnexport und Korrektur nach dem Lohnexport sind in dieser Version nicht freigegeben.";
 import { nurKorrekturGrund, bestaetigungsGrund } from "../../istdaten.js";
 import { rolle } from "../../lib/rollen.js";
 import { krankSchrittErlaubt } from "../../../server/lib/krankmeldung.mjs";
@@ -238,7 +235,6 @@ export function aktionenPlan(k) {
            und Zeilen-Prüfsumme des Standes, aus dem sie entstand. Der Server vergleicht mit dem heutigen Abschluss.
            Der ausgegebene Stand gilt nur in dieser Sitzung — nach dem Neuladen erst die Lohnausgabe neu erzeugen
            (sonst EXPORTSTAND_FEHLT, fail-closed). */
-        if (/** @type {boolean} */ (LOHNEXPORT_AN) !== true) { melde(LOHNEXPORT_AUS_TEXT); return false; }
         const schluessel = `${sitz.mandant.id}|${monat}`;
         const exportStand = EXPORT_STAND.get(schluessel);
         if (!exportStand) { melde(`Bitte zuerst die Lohnausgabe für ${monatText(monat)} erzeugen — bestätigt wird genau die ausgegebene Datei.`); return false; }
@@ -264,7 +260,6 @@ export function aktionenPlan(k) {
       },
       /* WP-16c: Korrekturrevision nach bestätigtem Lohnexport (der Server entscheidet; die Differenz kommt mit dem Fehler). */
       monatKorrektur: async (aktion, monat, extra = {}) => {
-        if (/** @type {boolean} */ (LOHNEXPORT_AN) !== true) { melde(LOHNEXPORT_AUS_TEXT); return { ok: false }; }
         try {
           const erg = await SP.monatsabschluss(aktion, monat, extra);
           /* Wie Abschließen/Wiederöffnen: den Serverstand nachladen, sonst läuft ein PUT mit altem ETag hinterher (Konfliktdialog). */
