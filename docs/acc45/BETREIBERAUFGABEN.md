@@ -596,183 +596,341 @@ in den Nachweisen. Die vorläufigen Einträge in `pruefungen/ci-abdeckung-ausnah
 
 ## Offene Entscheidungen (mit Optionen, Empfehlung, Entscheidungsumfang)
 
-Nichts in diesem Abschnitt ist entschieden. Ausgearbeitet für **einen Entscheidungsdurchgang**, geordnet nach Blockadewirkung (Zahl der freigeschalteten P0/P1-Pakete laut
-`work-packages.json` `abhaengigkeiten`). Je Nr.: Frage, Optionen (Wortlaut der Quelle, nichts ergänzt), Empfehlung, Konsequenz, „schaltet frei“, Umfang und Dringlichkeit.
-„Empfehlung (Quelle)“ ist die der Quelle; wo keine steht, steht „keine Empfehlung möglich“. Rechtsfragen stehen nur als Frage mit Prüfer-Rolle, ohne Bewertung.
-**Bereits entschieden, nicht erneut gefragt:** Option C, E-1, E-2 (a), E-4, E-6, k = 5, Berücksichtigungspflicht E-B3, personengebundene Kennung als Grundsatz, B-4-Architektur,
-Sitzungswechsel, Worktrees (siehe „Bereits entschieden“ oben).
-Hinweis zur Schreibweise: „E-3“ und „E-5“ in diesem Abschnitt sind die Entscheidungen der Entwurfsvorlage; in `work-packages.json` tragen dieselben Kennungen andere Pakete (Geräteprüfung iOS/Tablet).
+Nichts in diesem Abschnitt ist entschieden. Der Betreiber muss **keine fachrechtliche Entscheidung** treffen: Jede Entscheidung ist genau einer der drei Einordnungen zugeordnet; gemischte Blöcke sind aufgespalten.
+Aufbau: erst die vier Gruppen (Übersicht), dann die Detailblöcke mit Optionen und Wortlaut (Teil A: Wirkung auf V4.0, nach Blockadewirkung laut `work-packages.json` `abhaengigkeiten`; Teil B: **V4.1/V4.2, kein Release-Blocker**), zuletzt die Anfragepakete.
+**Bereits entschieden, nicht erneut gefragt:** Option C, E-1, E-2 (a), E-4, E-6, k = 5, Berücksichtigungspflicht E-B3, personengebundene Kennung als Grundsatz, B-4-Architektur, Sitzungswechsel, Worktrees (siehe „Bereits entschieden“ oben).
+Schreibweise: „E-3“ und „E-5“ sind hier die Entscheidungen der Entwurfsvorlage; in `work-packages.json` tragen dieselben Kennungen andere Pakete (Geräteprüfung iOS/Tablet).
 
-### Rangfolge nach Freischalt-Hebel
+### Legende
 
-| Nr | Entscheidung | Schaltet frei (Pakete) | Blockiert Release | Mit wem |
+| Einordnung | Bedeutung für den Betreiber |
+|---|---|
+| **TECHNISCH** | Claude entscheidet autonom und begründet kurz; der Betreiber muss nichts tun. |
+| **PRODUKT** | Der Betreiber entscheidet; Erklärung in Alltagssprache, Empfehlung nur, wo die Quellen sie tragen. |
+| **EXTERNE FACHFRAGE** | Der Betreiber leitet nur das Anfragepaket weiter (Abschnitt „Anfragepakete“ am Ende); Claude bewertet nichts rechtlich. |
+
+Kategorien der Maßnahme (zusätzlich je Maßnahme): **ZWINGEND FÜR RELEASE** · **NOTWENDIG FÜR SPÄTERE FUNKTION** · **SINNVOLL, ABER VERSCHIEBBAR** · **OPTIONAL** · **DERZEIT UNVERHÄLTNISMÄSSIG**.
+### Vier Gruppen (jede Einzelfrage steht in genau einer)
+
+Der Betreiber muss nicht alle Fragen gleichzeitig beantworten: nur **Gruppe 1** ist jetzt zu entscheiden; **Gruppe 2** wird als Anfragepaket weitergeleitet (externe Wartezeit); **Gruppe 3** erledigt Claude; **Gruppe 4** hat keine unmittelbare Release-Wirkung.
+Anzahl: Gruppe 1 = 3, Gruppe 2 = 8, Gruppe 3 = 10, Gruppe 4 = 16 (zusammen 37 Einzelfragen). Nach Typ: PRODUKT 19, TECHNISCH 10, EXTERNE FACHFRAGE 8 (davon 4 in Gruppe 4 als später mitzusendende Anfrage).
+Spalte „Detail“: Abschnitt mit Optionen und Wortlaut. Formale Kanten aus `abhaengigkeiten` gelten nur, wo „→“ steht; sonst ist es der Umsetzungs- oder H-Bezug ohne formale Kante.
+
+#### Gruppe 1 · JETZT ENTSCHEIDEN (PRODUKT, unmittelbar releaseblockierend für V4.0)
+
+| Ref | Entscheidung | Kategorie | Release-Wirkung V4.0 (Begründung) | Detail |
 |---|---|---|---|---|
-| 1 | A-6 Lohnart 1200 | WP-16 (REVIEW) → WP-16c, WP-42a, WP-42R1, WP-19.3/19.6/19.7 | ja (Gate R1) | Lohnbüro |
-| 2 | E-29 und WP-16c-Fragen 1, 3, 5, 6, 7, R2, R7, L5 | WP-16c (REVIEW) → WP-42a, WP-42R1, E-29 → WP-42 | ja (Gate R1, P0) | Lohnbüro, Steuerberatung, Kanzlei |
-| 3 | E-3 Horizont und Rückweg-Frist | WP-23 (Migration T7), H-33 | nein (Aktivierung) | nur Betreiber |
-| 4 | E-5 Frist 60 Tage, Selbststart (B3-3) | WP-23, WP-18/WP-44 (B3), H-33 | nein (Aktivierung) | nur Betreiber |
-| 5 | F6a, F6b (WP-14c) | WP-14c (REVIEW) → WP-42a, WP-42R2 | Gate R2 | Betreiber, Rechtsprüfung für F6a |
-| 6 | F15-2 Selbstfreigabe (WP-15) | WP-15 (REVIEW) → WP-42a, WP-42R2 | Gate R2 | nur Betreiber |
-| 7 | PW-1 bis PW-5 (WP-19.1) | WP-19.1 → WP-19.2, WP-19.3, WP-19.13 → WP-19 → WP-42a | über WP-19 (indirekt) | nur Betreiber |
-| 8 | Kleingruppen E-B1 bis E-B5, Q-2 bis Q-4 | Umsetzung Kleingruppen (WP-27/27c-Linie), H-31 | nein | Betreiber, Mitbestimmung, Rechtsprüfung |
-| 9 | Arbeitszeit-Ausnahmen E-A1 bis E-A5, M1/M2/M3, R-1 bis R-10 | Umsetzung Ausnahmeregel (WP-22-Linie), H-30 | nein (unbelegte Verkürzung bleibt unzulässig) | Betreiber, Fachanwalt |
-| 10 | B-4 Grenzwerte | Planer-Worker-Grenzen (WP-I7 → WP-I8, WP-I9), H-33 | nein | nur Betreiber |
-| 11 | Aktivierungsbedingungen `PLANER_AN` | H-33 (Planer, Verbessern) | nein | Betreiber, Rechtsprüfung H-32 |
-| 12 | E-2 Einzelheiten Mitteilungen | Texte/Versand Entwurfsmodell (WP-23) | nein | Betreiber nach Rechtsprüfung |
+| 1b | A-6: bis zur Antwort des Lohnbüros bleibt Lohnart 1200 der Kontostand | ZWINGEND FÜR RELEASE (Bestätigung, ohne Aufwand) | WP-16 braucht einen festgelegten Stand → WP-16c, WP-42a, WP-42R1, WP-48, WP-14c, WP-16b, WP-07b; Wirkung wird gerade geprüft | Nr. 1 |
+| 2b | WP-16c Frage 1: wer gibt Korrekturen im Einzelinhaber-Betrieb frei | ZWINGEND FÜR RELEASE | WP-16c nicht abschließbar ohne Festlegung → WP-42a, WP-42R1; Wirkung wird gerade geprüft | Nr. 2 |
+| 5 | PW-1 bis PW-5 (Posten): Ist-Zustand bestätigen | ZWINGEND FÜR RELEASE (nur Bestätigung) | Nachweis WP-19.1 führt sie als offen → WP-19.13 → WP-19 → WP-42a | Nr. 5 |
+
+#### Gruppe 2 · JETZT EXTERN KLÄREN (nur weiterleiten; Anfragepakete am Ende)
+
+Die WP-16/16c-Fachfragen (A-6, E-29, Fragen 1, 3, 5, 6, 7, R2, R7, L5) sind jetzt zu klären. **Release-Wirkung wird gerade geprüft:** Sie blockieren möglicherweise nicht die Veröffentlichung des Kerns (Ergebnis folgt).
+
+| Ref | Frage | Adressat, Paket, Fragenummer | Kategorie | Detail |
+|---|---|---|---|---|
+| 1a | A-6 Lohnart 1200: Kontostand oder Monatszuwachs | Paket 1 (Lohnbüro), Frage 1 | ZWINGEND FÜR RELEASE (Wirkung wird geprüft) | Nr. 1 |
+| 2f | Frage 7 Korrekturexport: negative Stunden oder Storno/Neubuchung | Paket 1, Frage 2 | ZWINGEND FÜR RELEASE (Wirkung wird geprüft) | Nr. 2 |
+| 2g | R7 Folgemonate „Konto veraltet“ | Paket 1, Frage 3 | SINNVOLL, ABER VERSCHIEBBAR | Nr. 2 |
+| 2a | E-29 Gesamtprüfung Korrekturrevisionen | Paket 2 (Steuerberatung), Frage 1 | ZWINGEND FÜR RELEASE (Wirkung wird geprüft) | Nr. 2 |
+| 2c | Frage 3 gesetzlich erforderliche Berichtigung | Paket 2, Frage 2 | ZWINGEND FÜR RELEASE (Wirkung wird geprüft) | Nr. 2 |
+| 2d | Frage 5 abweichende Lohnzeilen, Betreibererklärung | Paket 2, Frage 3 | ZWINGEND FÜR RELEASE (Wirkung wird geprüft) | Nr. 2 |
+| 2e | Frage 6 Aufbewahrung abgelegter Lohnzeilen | Paket 2, Frage 4 | ZWINGEND FÜR RELEASE (Wirkung wird geprüft) | Nr. 2 |
+| 3a | F6a ungeplanter 24-h-Einsatz | Paket 3 (Kanzlei), Fragen 1–2 | SINNVOLL, ABER VERSCHIEBBAR | Nr. 3 |
+
+#### Gruppe 3 · AUTONOM LÖSEN (Claude entscheidet; der Betreiber muss nichts tun)
+
+| Ref | Entscheidung und Begründung (ein Satz) | Kategorie | Detail |
+|---|---|---|---|
+| 2h | R2 Zugänge ohne Person bleiben gesperrt (fail-closed): persönliche Kennung ist Grundsatz, ein Zuordnungsweg ist ein Sicherheitsentwurf. | SINNVOLL, ABER VERSCHIEBBAR | Nr. 2 |
+| 2i | L5 Verwerfen bleibt wie gebaut; Rückbau nur, wenn Paket 2 ihn verlangt (größerer Eingriff). | SINNVOLL, ABER VERSCHIEBBAR | Nr. 2 |
+| 9a | E-B1 Gate für alle aggregierten Ausgaben, je Betrieb nur erhöhbar (Empfehlung Quelle). | SINNVOLL, ABER VERSCHIEBBAR | Nr. 9 |
+| 9b | E-B2 Gate nur für Aggregate; Planer und Verbessern bleiben unberührt. | SINNVOLL, ABER VERSCHIEBBAR | Nr. 9 |
+| 9c | E-B3 Maßnahmenpaket empfohlen, Zahlen konservativ von Claude festgelegt und dokumentiert. | SINNVOLL, ABER VERSCHIEBBAR | Nr. 9 |
+| 9f | E-B5 kein Rauschen, außer rein statistische Kennzahlen ohne Nachweiszweck. | OPTIONAL | Nr. 9 |
+| 10a | E-A1 Datenobjekt „Ausnahmeregel“, wirkt nur mit `rechtlich_bestaetigt` (Empfehlung Quelle). | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 10 |
+| 10b | E-A2 `einstellungen.ruhezeit` nur strengere Vorgabe, Rechtsgrenze 11 h (Empfehlung Quelle). | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 10 |
+| 11b | B-4-1 bis B-4-6 Grenzen, Zeitlimit, Verhalten, Bremse, Zwischenlösung, Blockade nach Messung und genehmigter Architektur. | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 11 |
+| 12b | `PLANER_AN` technische Voraussetzungen und Rückgängig-Kennung abarbeiten und belegen. | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 12 |
+
+#### Gruppe 4 · SPÄTER ENTSCHEIDEN (V4.0-Folgefragen mit sicherem gebautem Verhalten sowie V4.1/V4.2/V4.3; kein Release-Blocker)
+
+| Ref | Frage in einem Satz | Einordnung | Kategorie | Detail |
+|---|---|---|---|---|
+| 2j | WP-16b: Ablage zusätzlich bereinigen oder nur beim Lesen schwärzen? | PRODUKT | SINNVOLL, ABER VERSCHIEBBAR | Nr. 2 |
+| 3b | F6b: Fehlstempel auf 0 h setzen? (heute Prüffall) | PRODUKT | SINNVOLL, ABER VERSCHIEBBAR | Nr. 3 |
+| 3c | F2: Pause über Anwesenheit, 0 h oder Planzeit? | PRODUKT | SINNVOLL, ABER VERSCHIEBBAR | Nr. 3 |
+| 4 | F15-2: Selbstfreigabe im Einpersonenbetrieb? (heute nein) | PRODUKT | SINNVOLL, ABER VERSCHIEBBAR | Nr. 4 |
+| 6 | E-3 (Entwurfsmodell): Horizont und Rückweg-Frist (Vorschlag der Quelle: bis Folgemonat, 14 Tage) | PRODUKT | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 6 |
+| 7a | E-5 (Entwurfsmodell): Übergangsfrist (Vorschlag der Quelle: 60 Tage) | PRODUKT | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 7 |
+| 7b | E-5 (Entwurfsmodell): Selbststart ohne gemeinsamen Planungscode (B3-3) | PRODUKT | SINNVOLL, ABER VERSCHIEBBAR | Nr. 7 |
+| 8a | E-2: Mitbestimmung/Datenschutz der Mitteilungen | EXTERN (Paket 3, Fragen 17–20; später stellbar) | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 8 |
+| 8b | E-2: Texte und Empfänger der Mitteilungen | PRODUKT | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 8 |
+| 9d | E-B3/Q-4: Protokollfrist des Abfrageprotokolls | EXTERN (Paket 3, Frage 5; später stellbar) | SINNVOLL, ABER VERSCHIEBBAR | Nr. 9 |
+| 9e | E-B4/Q-2/Q-3: Verteilungsanzeige für den Betriebsrat | EXTERN (Paket 3, Fragen 3, 4, 6; später stellbar) | SINNVOLL, ABER VERSCHIEBBAR | Nr. 9 |
+| 10c | E-A3: Migration M1/M2/M3 und Übergangsfrist | PRODUKT | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 10 |
+| 10d | E-A4 und R-1 bis R-10 Arbeitszeit-Ausnahmen | EXTERN (Paket 3, Fragen 7–16; später stellbar) | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 10 |
+| 10e | E-A5: Tagesgrenze, WP-22-Entscheidung neu bewerten? (Vorschlag der Quelle: nein) | PRODUKT | SINNVOLL, ABER VERSCHIEBBAR | Nr. 10 |
+| 11a | B-4: Wie viele Personen hat der größte Pilotbetrieb? | PRODUKT | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 11 |
+| 12a | `PLANER_AN`: Zeitpunkt der Aktivierung (erst nach erfüllter Liste) | PRODUKT | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 12 |
+
+Die vier Fachfragen in Gruppe 4 (8a, 9d, 9e, 10d) können im selben Paket 3 mitgeschickt werden, damit je Adressat nur eine Anfrage entsteht; ihre Antwort wird erst für V4.1/V4.2 gebraucht.
+
+---
+
+## Teil A: Entscheidungen mit Wirkung auf V4.0
 
 ### Nr. 1 · A-6 Lohnart 1200 „Mehrarbeit“ (WP-16)
 
-- **Frage:** Ist Lohnart 1200 der Kontostand zum Monatsende oder das Delta je Monat?
-- **Optionen:** A Kontostand (Konto zum Monatsende, wie heute, Blatt „nicht über mehrere Monate addieren“). B Delta je Monat (Konto Monatsende minus Konto Vormonatsende); braucht das Konto des Vormonats im Freeze bzw. die bereits ausgegebene Mehrarbeit.
-- **Empfehlung (Quelle):** bis zur Abstimmung mit dem Lohnbüro A.
-- **Konsequenz:** A ändert nichts, Lohnbüro muss den Stand verstehen. B ändert Freeze und Export (Aufwand nicht beziffert) und betrifft eingefrorene Monate.
-- **Schaltet frei:** WP-16 abnahmefähig (Rest mit WP-16c); darüber WP-16c, WP-42a, WP-42R1, WP-19.3/19.6/19.7; Teil von H-13.
-- **Umfang/Dringlichkeit:** Betreiber mit Lohnbüro; blockiert Release (Gate R1) ja.
+*Release-Wirkung wird gerade geprüft: Die Fachfragen zu WP-16/16c sind jetzt extern zu klären, blockieren aber möglicherweise nicht die Veröffentlichung des Kerns (Ergebnis folgt).*
+
+**1a · EXTERNE FACHFRAGE** (Paket 1, Lohnbüro). Das Lohnbüro muss sagen, wie es die Zeile erwartet; die Entscheidung ist keine Produktfrage.
+- **Optionen (Quelle):** A Kontostand zum Monatsende (heute). B Delta je Monat (Konto Monatsende minus Konto Vormonatsende); braucht das Konto des Vormonats im Freeze bzw. die bereits ausgegebene Mehrarbeit.
+- **Von der Antwort abhängig:** bei B Änderung an Freeze und Export (Aufwand nicht beziffert); bei A nichts. Schaltet frei: WP-16 abnahmefähig → WP-16c, WP-42a, WP-42R1, WP-48, WP-14c, WP-16b, WP-07b, WP-19.3/19.6/19.7; Teil von H-13.
+- **Einordnung:** ZWINGEND FÜR RELEASE. Problem: Lohnbüro könnte eine andere Zeile erwarten (falsche Lohnbuchung). Ohne Klärung: bleibt (a), WP-16 nicht abnahmefähig. Release V4.0: Wirkung wird gerade geprüft (formal Gate R1). Aufwand: A keiner, B nicht beziffert. Kleinere Alternative: A mit Hinweistext „nicht über mehrere Monate addieren“ (bereits gebaut).
+
+**1b · PRODUKT.**
+- **Worum es geht:** Bis das Lohnbüro antwortet, muss festgelegt sein, was die Software ausgibt.
+- **Optionen:** A Es bleibt der Stand des Stundenkontos zum Monatsende (heute, mit Hinweis im Blatt). B Der Monatszuwachs wird ausgegeben.
+- **Empfehlung (Quelle):** A als vorläufiger Stand, weil nichts umgebaut werden muss und die Quelle bis zur Abstimmung A vorsieht.
+- **Was bei B passiert:** Umbau von Freeze und Export, bereits abgeschlossene Monate müssten neu betrachtet werden.
+- **Einordnung:** ZWINGEND FÜR RELEASE (als Bestätigung von A, ohne Aufwand).
 - **Quelle:** `wp16-nachweis.md` A-6; `ENTSCHEIDUNGSLISTE.md` A-6.
 
-### Nr. 2 · E-29 und die offenen WP-16c-Fragen
+### Nr. 2 · Korrekturrevisionen Monatsabschluss (WP-16c), E-29 und WP-16b
 
-- **E-29 (Frage):** Genügen die Korrekturrevisionen den Aufbewahrungs- und Berichtigungspflichten und der Revisionssicherheit (rechtlich und buchhalterisch)? **Option:** A externe Prüfung durch Kanzlei, Steuerberatung, Lohnbüro beauftragen (Dauer laut Quelle Wochen, P0); eine Alternative nennt die Quelle nicht. **Empfehlung (Quelle):** Anfrage stellen (H-27); Agenten können es nicht abnehmen. **Konsequenz:** ohne Prüfung bleibt WP-16c fail-closed; Beratungskosten (Hypothese der Quelle). Termin laut `BETREIBER-AUFGABEN-WEIHNACHTEN.md` 2026-10-23, überfällig.
-- **Die Fragen unten:** Option A ist jeweils das gebaute restriktive Verhalten (bis zur Entscheidung in Kraft), Option B die in der Quelle genannte Alternative; „keine Empfehlung möglich“ bedeutet: die Quelle benennt nur die Frage. Rechtlich/buchhalterische Anteile gehören in die Prüfung E-29.
+Überwiegend extern. Das gebaute restriktive Verhalten gilt bis zur Antwort (fail-closed, `wp16c-fragen.md`).
 
-| Frage | Optionen | Empfehlung | Konsequenz |
-|---|---|---|---|
-| 1 Zweite Freigabe bei Einzelinhaber-Betrieb | A zweite Person mit `org.edit` bleibt Pflicht, Einzelinhaber kann lohnrelevante Korrekturen nicht abschließen. B Vertretung. C Betreiber-Freigabe (beide „z. B.“ der Quelle) | keine Empfehlung möglich: Quelle nennt „Entscheidung nötig“ | A: Einzelbetriebe blockiert; B/C: neuer Freigabeweg, Aufwand nicht beziffert |
-| 3 Gesetzlich erforderliche Berichtigung | A gleiche Strecke, keine Abkürzung (Anlass `gesetzlich` nur Kennzeichnung). B Ausnahme von der zweiten Freigabe | keine Empfehlung möglich (Rechtsfrage, E-29) | B beschleunigt, senkt Vier-Augen-Schutz |
-| 5 Heutige Lohnzeilen weichen von den bestätigten ab | A immer abweisen (`KORREKTUR_BASIS_ABWEICHEND`). B Weg über Betreiberklärung | keine Empfehlung möglich: Quelle: „Ein Weg ist offen“ | A: Fall (z. B. Anonymisierung) nicht korrigierbar; B: neuer Weg, Aufwand offen |
-| 6 Aufbewahrung der abgelegten Lohnzeilen | A Löschung mit der Plandatenfrist, danach keine automatische Korrektur (`KORREKTUR_BASIS_FEHLT`). B längere Aufbewahrung (Frist nennt die Quelle nicht) | keine Empfehlung möglich (Steuerberatung: Revisionssicherheit gegen Aufbewahrungspflicht) | A datensparsam, Korrektur nach Frist von Hand; B mehr Personendaten länger |
-| 7 Korrekturexport DATEV | A Differenz je Personalnummer/Lohnart mit positiven und negativen Stunden („Korrektur R2 zu R1“). B Storno/Neu-Buchungen | keine Empfehlung möglich (Lohnbüro) | Format wirkt auf Import beim Lohnbüro; Wechsel nach Freigabe aufwendig |
-| R2 Zugänge ohne Person (Leitungs-Codes, Probierraum, `kunde`) | A fail-closed: können weder beginnen noch freigeben (403). B Zuordnung solcher Zugänge zu Personen | keine Empfehlung möglich: Quelle nennt keinen Zuordnungsweg | A: betroffene Betriebe brauchen persönliche Konten; B: Weg offen |
-| R7 Folgemonate | A keine Markierung (wie gebaut). B Folgemonate als „Konto veraltet“ kennzeichnen | keine Empfehlung möglich: Quelle: „Klärung nötig“ | A: Konto bereits exportierter Folgemonate kann veralten, unbemerkt; B: Anzeige, Aufwand offen |
-| L5 Verwerfen einer Korrektur | A wie gebaut: Änderungen am Ist bleiben, nächster Abschluss prüft Differenz. B echter Rückbau auf Revision N (Schnappschuss des Ist) | keine Empfehlung möglich: Quelle: „zu entscheiden“ | B größerer Eingriff in Speicher/Revision, Aufwand nicht beziffert |
+| Ref | Einordnung | Frage | Optionen (Quelle) | Empfehlung | Was passiert |
+|---|---|---|---|---|---|
+| 2a E-29 | EXTERN Paket 2 | Genügt das Verfahren den Aufbewahrungs- und Berichtigungspflichten und der Revisionssicherheit? | Prüfung durch Kanzlei, Steuerberatung, Lohnbüro; Alternative nennt die Quelle nicht | Anfrage stellen (H-27); Dauer laut Quelle Wochen, P0 | ohne Prüfung bleibt WP-16c nicht abnahmefähig; Termin laut `BETREIBER-AUFGABEN-WEIHNACHTEN.md` 2026-10-23, überfällig |
+| 2b Frage 1 | PRODUKT | Wer gibt eine lohnrelevante Korrektur frei, wenn es nur eine Leitung gibt? | A zweite Person mit `org.edit` bleibt Pflicht (Einzelinhaber kann nicht abschließen). B Vertretung. C Betreiber-Freigabe | keine Empfehlung möglich: Quelle: „Entscheidung nötig“ | A: Einzelbetriebe können Lohnkorrekturen nicht abschließen; B/C: neuer Freigabeweg |
+| 2c Frage 3 | EXTERN Paket 2 | Gesetzlich erforderliche Berichtigungen: Ausnahme von der zweiten Freigabe? | A gleiche Strecke ohne Abkürzung. B Ausnahme | nicht möglich (Rechtsfrage) | B senkt den Vier-Augen-Schutz |
+| 2d Frage 5 | EXTERN Paket 2 | Heutige Lohnzeilen weichen von den bestätigten ab (z. B. Anonymisierung): Weg über Betreiberklärung? | A immer abweisen. B Betreiberklärung | nicht möglich | A: Fall nicht korrigierbar; B: neuer Weg |
+| 2e Frage 6 | EXTERN Paket 2 | Wie lange bleiben abgelegte Lohnzeilen (Personalnummer, Stunden)? | A mit der Plandatenfrist gelöscht. B längere Frist (Länge nennt die Quelle nicht) | nicht möglich | A: Korrektur danach nicht mehr automatisch; B: Personendaten länger |
+| 2f Frage 7 | EXTERN Paket 1 | Korrekturexport: negative Stunden oder Storno/Neubuchung? | A Differenz mit positiven und negativen Stunden. B Storno/Neu-Buchungen | nicht möglich (Lohnbüro) | Format muss zum Import beim Lohnbüro passen |
+| 2g R7 | EXTERN Paket 1 | Folgemonate als „Konto veraltet“ kennzeichnen? | A keine Markierung. B Kennzeichnung | nicht möglich | A: Konto bereits exportierter Folgemonate kann unbemerkt veralten |
+| 2h R2 | TECHNISCH | Zugänge ohne Person (Leitungs-Codes, Probierraum, `kunde`) | A bleiben gesperrt (fail-closed). B Zuordnung zu Personen | **Claude: A beibehalten.** Begründung: Persönliche Kennung ist als Grundsatz entschieden, ein Zuordnungsweg ist ein Sicherheits-Entwurf; fail-closed ist ohne Nachteil für V4.0, wenn betroffene Betriebe persönliche Konten nutzen | Betroffene Betriebe brauchen persönliche Konten für Korrekturen |
+| 2i L5 | TECHNISCH | Verwerfen einer Korrektur: echter Rückbau? | A wie gebaut (Änderungen bleiben, nächster Abschluss prüft Differenz). B Rückbau auf Revision N (Ist-Schnappschuss) | **Claude: A beibehalten**, weil B ein größerer Eingriff in Speicher und Revision ist; B wird nur gebaut, wenn Paket 2 es verlangt | Monat bleibt offen, nächster Abschluss braucht unbeteiligte zweite Person |
 
-- **Schaltet frei:** WP-16c (REVIEW), dadurch WP-42a, WP-42R1; E-29 → WP-42 (extern, P0). Teil von H-13 und H-27.
-- **Umfang/Dringlichkeit:** Betreiber mit Lohnbüro/Steuerberatung (Fragen 6, 7, Teile von 3), Kanzlei (3); blockiert Release (Gate R1) ja.
+- **Frage 4** (exportierte Zeilen nicht mehr reproduzierbar, `KORREKTUR_BASIS_FEHLT`): kein Optionspaar; die Quelle verlangt Klärung mit dem Betreiber im Einzelfall.
+- **2j WP-16b · PRODUKT:** Alte Spur-Zeilen werden beim Lesen geschwärzt (Aufbewahrung 30 Tage). Soll die Ablage zusätzlich bereinigt werden? A nein, nur beim Lesen schwärzen (heute). B Ablage zusätzlich bereinigen. Keine Empfehlung möglich (die Quelle nennt keine). Bei B Eingriff in die Ablage. SINNVOLL, ABER VERSCHIEBBAR.
+- **Schaltet frei:** WP-16c → WP-42a, WP-42R1; E-29 → WP-42 (extern, P0). Teil von H-13, H-27.
+- **Einordnung:** ZWINGEND FÜR RELEASE für 2a bis 2f (Problem: Lohnkorrekturen ohne Prüfung rechtlich/buchhalterisch ungeklärt; ohne: WP-16c nicht abnahmefähig; Release V4.0: Wirkung wird gerade geprüft (formal P0, Gate R1); Aufwand: Beratung Wochen; kleinere Alternative: Korrekturen bleiben wie gebaut restriktiv). 2g bis 2i: SINNVOLL, ABER VERSCHIEBBAR (restriktives Verhalten ist sicher).
 - **Quelle:** `wp16c-fragen.md`; `EXTERNE-ABNAHMEN-UEBERGABE.md` E-29.
 
-### Nr. 3 · E-3 Horizont der Erstversion und Rückweg-Frist (Betriebe ohne Planfreigabe, B-2)
+### Nr. 3 · WP-14c Folgebefunde F6a, F6b, F2
 
-- **Frage:** Welche Zahlenwerte gelten für Horizont und Rückweg? (Verfahren ist entschieden: kontrolliert, mandantenweise, nur nach ausdrücklicher Bestätigung.)
-- **Optionen:** A Vorschlag bestätigen: Horizont vom laufenden Monat bis einschließlich des letzten Monats mit gespeicherten Einteilungen, mindestens bis Ende des Folgemonats, im Trockenlauf durch die Leitung erweiterbar; Rückweg 14 Tage, nur solange danach nichts veröffentlicht wurde. B andere Werte nennen (die Quelle führt keine Alternativen).
-- **Empfehlung (Quelle):** A.
-- **Konsequenz:** A: Monate jenseits des Horizonts bleiben „ohne Version“ (Entwurf), im Trockenlauf sichtbar. Kürzerer Rückweg verringert die Korrekturchance nach Fehlbestätigung, längerer verlängert den Schwebezustand.
-- **Schaltet frei:** Umsetzung T7 (Migration) in WP-23 (IN_PROGRESS), Bedingung für H-33 (Migration); formale `abhaengigkeiten` gibt es nicht.
-- **Umfang/Dringlichkeit:** nur Betreiber; blockiert Release nein, blockiert Aktivierung der Migration.
-- **Quelle:** `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md` 0.4 (E-3), 3.3.
+**3a F6a · EXTERNE FACHFRAGE** (Paket 3, Fragen 1–2, Kanzlei). Ungeplanter echter 24-h-Einsatz: Feld `ganztag24` mit Plausibilitätsprüfung oder nicht. Optionen (Quelle): A nein (gebaut: Beginn = Ende wird 422 abgewiesen). B Feld einführen; die Zulässigkeit nach ArbZG-Höchstgrenzen braucht eine Fachentscheidung (Quelle). Die Prüfer-Rolle Kanzlei ist eine Ergänzung dieses Dokuments, die Quelle nennt keinen Prüfer. Abhängig: ob die Funktion gebaut wird. Einordnung: SINNVOLL, ABER VERSCHIEBBAR (Problem: ungeplante 24-h-Einsätze nicht erfassbar; ohne: Leitung plant sie vorab; V4.0: nein; Aufwand nicht beziffert; kleiner: A).
 
-### Nr. 4 · E-5 Übergangsfrist und Selbststart ohne gemeinsamen Planungscode (B3-3)
+**3b F6b · PRODUKT.**
+- **Worum es geht:** Was passiert mit einem Stempel, bei dem niemand gearbeitet hat (Fehlstempel)?
+- **Optionen:** A Der Fall bleibt ein Prüffall, der den Monatsabschluss anhält, bis die Leitung ihn klärt (heute). B Die Leitung kann ihn auf „0 Stunden“ setzen (verwerfen).
+- **Empfehlung:** A. Begründung: Grundsatz „restriktivstes Verhalten bis zur Entscheidung“ (`wp16c-fragen.md`); B berührt jede Stelle, die Erfassung liest.
+- **Was bei B passiert:** Eingriff in die Erfassung, Aufwand nicht beziffert; Fehler könnten still verschwinden.
+- **Einordnung:** SINNVOLL, ABER VERSCHIEBBAR (A ist sicher und gebaut).
+**3c F2 · PRODUKT.**
+- **Worum es geht:** Altdaten, in denen die Pause länger ist als die Anwesenheit.
+- **Optionen:** A Wert bleibt 0 h, gekennzeichnet als Prüffall (heute). B Planzeit gilt stattdessen (Quelle: offen).
+- **Empfehlung:** A (Grundsatz „restriktivstes Verhalten bis zur Entscheidung“). Bei B würde nicht gestempelte Zeit als Arbeit gelten.
+- **Einordnung:** SINNVOLL, ABER VERSCHIEBBAR.
 
-- **Frage:** (1) Wie lang ist die Übergangsfrist? (2) Erzeugt der Selbststart künftig keinen Planungscode ohne Person?
-- **Optionen (1):** A 60 Tage ab Aktivierung des Modells im Betrieb, danach gelten personengebunden nur die neuen Wege, nichts wird entzogen. B andere Frist (Quelle nennt keine).
-- **Optionen (2):** A B3-3 umsetzen (Leitung lädt nach der Erstanmeldung ein). B Selbststart unverändert (heutiger Zustand).
-- **Empfehlung (Quelle):** (1) 60 Tage; (2) B3-3 als Teil des Schrittplans B3-1 bis B3-4.
-- **Konsequenz:** (1) kürzere Frist beschleunigt Umstellung, erzeugt Druck auf Bestandsbetriebe. (2) A: Aufwand 1 bis 2 PT (nicht gemessen), neue Betriebe erhalten sofort personengebundene Zugänge; B: gemeinsamer Code bleibt möglich, Intelligence-Schreiben bleibt dort gesperrt.
-- **Schaltet frei:** B3-3/B3-4 in WP-18 (INTEGRATED, Einladungsweg) und WP-44 (BLOCKED, Altcodes/Rotation), WP-23; Bedingung für H-33.
-- **Umfang/Dringlichkeit:** nur Betreiber; Bestands- und neue Betriebe; blockiert Release nein.
-- **Quelle:** `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md` 0.4 (E-5), 4 (B3-1 bis B3-4), 6.3.
+- **Schaltet frei:** WP-14c (REVIEW) → WP-42a, WP-42R2; ob F6a/F6b formal Voraussetzung der Gate-Kante sind, nennt die Quelle nicht (**unklar**). **Quelle:** `wp16c-fragen.md` F6a/F6b.
 
-### Nr. 5 · F6a, F6b (WP-14c)
+### Nr. 4 · F15-2 Selbstfreigabe im Einpersonenbetrieb (WP-15) · PRODUKT
 
-- **F6a Frage:** Soll es für einen ungeplanten echten 24-h-Einsatz ein ausdrückliches Feld (`ganztag24`) mit Plausibilitätsprüfung geben? **Optionen:** A nein, Beginn = Ende bleibt ohne geplanten 24-h-Dienst 422. B Feld einführen; Zulässigkeit nach ArbZG-Höchstgrenzen braucht eine Fachentscheidung (Rechtsprüfung, Fachanwalt). **Empfehlung:** keine Empfehlung möglich: die Quelle legt A als gebaut fest, ohne zu empfehlen. **Konsequenz:** A: ungeplante 24-h-Einsätze nicht erfassbar; B: Rechts- und Mitbestimmungsfrage vorab.
-- **F6b Frage:** Soll ein Fehlstempel ohne Arbeit auf 0 h gesetzt werden („verwerfen“)? **Optionen:** A nein, bleibt Prüffall `DAUER_NULL`, blockiert den Abschluss ohne „trotzdem“. B Verwerfen einführen (berührt jede Stelle, die `erfassung` liest). **Empfehlung:** keine Empfehlung möglich. **Konsequenz:** A: Leitung muss jeden Fall einzeln klären; B: Eingriff in die Erfassung, Aufwand nicht beziffert.
-- **Schaltet frei:** WP-14c (REVIEW) → WP-42a, WP-42R2. Ob F6a/F6b formal Voraussetzung der Gate-Kante sind, nennt die Quelle nicht (**unklar**).
-- **Umfang/Dringlichkeit:** Betreiber; F6a mit Rechtsprüfung; Gate R2.
-- **Quelle:** `wp16c-fragen.md` (Folgebefunde F6a/F6b); `ABNAHME-V4-MATRIX.md` Zeile 10.
+- **Worum es geht:** Eine Leitung, die allein im Betrieb ist, kann ihre eigene Zeitmeldung nicht von einer zweiten Person freigeben lassen.
+- **Optionen:** A Sie darf sie nicht selbst freigeben (heute); die eigene Zeit ändert sie nur über eine Stempelkorrektur mit Selbstfreigabe-Markierung. B Selbstfreigabe im Einpersonenfall erlauben (Ausgestaltung nennt die Quelle nicht).
+- **Empfehlung:** A. Begründung: Grundsatz „restriktivstes Verhalten bis zur Entscheidung“ und Vier-Augen-Prinzip; ein Weg über die Stempelkorrektur besteht.
+- **Was bei B passiert:** Ausnahme vom Vier-Augen-Prinzip; müsste gekennzeichnet werden.
+- **Einordnung:** SINNVOLL, ABER VERSCHIEBBAR (Problem: Einpersonenbetriebe; ohne: Umweg Stempelkorrektur; V4.0: nein; kleiner: A).
+- **Schaltet frei:** WP-15 (REVIEW) → WP-42a, WP-42R2. **Quelle:** `wp15-wp32d-fragen.md` F15-2.
 
-### Nr. 6 · F15-2 Selbstfreigabe im Einpersonenbetrieb (WP-15)
+### Nr. 5 · PW-1 bis PW-5 (WP-19.1 Posten, Sicherheitsdienst) · PRODUKT
 
-- **Frage:** Darf Leitung oder Planung die eigene Selbstauskunft freigeben, wenn es nur eine freigabeberechtigte Person gibt?
-- **Optionen:** A nein (gebaut: Vier-Augen, 403); die eigene Zeit der Leitung ändert sich nur über Stempelkorrektur mit Selbstfreigabe-Markierung (WP-14). B Selbstfreigabe im Einpersonenfall erlauben (Ausgestaltung nennt die Quelle nicht).
-- **Empfehlung:** keine Empfehlung möglich: Quelle nennt keine.
-- **Konsequenz:** A: Einpersonenbetriebe nutzen Selbstauskunft für die eigene Zeit nicht. B: Ausnahme vom Vier-Augen-Prinzip, Kennzeichnung nötig.
-- **Schaltet frei:** WP-15 (REVIEW) → WP-42a, WP-42R2.
-- **Umfang/Dringlichkeit:** nur Betreiber; Gate R2.
-- **Quelle:** `wp15-wp32d-fragen.md` F15-2; `ENTSCHEIDUNGSLISTE.md` F15-2.
+- **Worum es geht:** Fünf Detailfragen zum Postenwechsel; die Quelle empfiehlt überall „Nein“, das entspricht dem heutigen Stand.
+- **Empfehlung (Quelle):** durchgehend A. Der Wortlaut:
 
-### Nr. 7 · PW-1 bis PW-5 (WP-19.1 Posten)
-
-| Frage | Optionen | Empfehlung (Quelle) | Konsequenz |
+| Frage (Alltagssprache) | Option A (heute, Empfehlung Quelle) | Option B | Was bei B passiert |
 |---|---|---|---|
-| PW-1 Änderungsprotokoll für Postenplan-Änderungen (analog E1 Bereichsplan) | A nein bis Bedarf. B ja | A | B: mehr Protokolldaten, Spurbarkeit |
-| PW-2 Darf die Kundenrolle (Altrolle) Postenwechsel anlegen? | A nein (heute). B ja | A (Altrolle wird abgelöst) | B: Schreibrecht für eine auslaufende Rolle |
-| PW-3 Hebt ein Postenwechsel eine Anheftung (#602) auf? | A nein (heute). B ja | A | B koppelt Posten an die Dienst-Einteilung |
-| PW-4 Prüft der Server den Wechselzeitpunkt beim Speichern gegen den Dienst des Tages? | A nein (heute nur Form; Bewertung fail-closed, Oberfläche prüft vorab). B ja | A (der Dienst kann sich nach dem Speichern ändern) | B: Speichern kann scheitern, wenn sich der Dienst ändert |
-| PW-5 Postenbezogene Planung (Soll je Posten) durch Intelligence | A nach Marktstart prüfen. B jetzt als eigener Umfang in WP-I* | A | B: neuer Umfang, Aufwand nicht beziffert |
+| PW-1 Wird jede Änderung am Postenplan protokolliert? | Nein bis Bedarf | Ja | mehr Protokolldaten |
+| PW-2 Darf die Altrolle „Kunde“ Postenwechsel anlegen? | Nein (Altrolle wird abgelöst) | Ja | Schreibrecht für eine auslaufende Rolle |
+| PW-3 Hebt ein Postenwechsel eine Anheftung (#602) auf? | Nein | Ja | Posten und Dienst-Einteilung gekoppelt |
+| PW-4 Prüft der Server beim Speichern, ob der Wechselzeitpunkt zum Dienst passt? | Nein (Oberfläche prüft vorab; der Dienst kann sich später ändern) | Ja | Speichern kann scheitern, wenn sich der Dienst ändert |
+| PW-5 Plant der Planer künftig je Posten? | Nach Marktstart prüfen | Jetzt als eigener Umfang (WP-I*) | neuer Umfang, Aufwand nicht beziffert |
 
-- **Schaltet frei:** Abschluss WP-19.1 (Nachweis führt PW-1 bis PW-5 als offen) → WP-19.2, WP-19.3, WP-19.13.
-- **Umfang/Dringlichkeit:** nur Betreiber (Empfehlung durchgehend A, „Nein“ entspricht dem Ist-Zustand); WP-19.1 gehört zum Marktumfang (Entscheidung 2026-11-26); blockiert Release indirekt (WP-19.13 → WP-19 → WP-42a).
-- **Quelle:** `WP19-MODULPLAN.md` Fachfragen PW-1 bis PW-5; `WP-19-1-nachweis.md`.
+- **Einordnung:** ZWINGEND FÜR RELEASE (nur als Bestätigung des Ist-Zustands: die Nachweisdatei führt die Fragen als offen; Aufwand keiner; kleinere Alternative ist A, das bereits gebaut ist).
+- **Schaltet frei:** Abschluss WP-19.1 → WP-19.2, WP-19.3, WP-19.13 → WP-19 → WP-42a. **Quelle:** `WP19-MODULPLAN.md` PW-1 bis PW-5; `WP-19-1-nachweis.md`.
 
-### Nr. 8 · Kleingruppen: E-B1 bis E-B5, Q-2 bis Q-4
+---
 
-Entschieden sind k = 5, die Berücksichtigungspflicht und der Verzicht auf pauschale neue personenbezogene Einsichten. Offen:
+## Teil B: V4.1/V4.2 — kein Release-Blocker
 
-| Nr | Frage | Optionen | Empfehlung (Quelle) | Konsequenz |
-|---|---|---|---|---|
-| E-B1 | Geltungsbereich: Gilt eine zentrale Konstante und ein Aggregat-Gate für alle aggregierten Ausgaben an Rollen ohne operative Personensicht (Betriebsrat, Betreiber, KI-Anbieter, Exporte)? | A ja, je Betrieb nur erhöhbar. B Quelle (b): k = 5 nur für Ist-Daten, 3 für Plan-Zahlen (ob durch k = 5 erledigt: **unklar**) | A | A: einheitlicher Schutz, einzelne Auswertungen werden unterdrückt |
-| E-B2 | Abgrenzung operative Personensicht (Leitung/Planung, Planer-Ergebnis) gegen aggregierte Auswertung | A Abgrenzung bestätigen (Gate nur für Aggregate). B Gate auch für Leitung/Planung | A | B bricht Planer, Verbessern, Ersatzsuche |
-| E-B3 | Maßnahmen, Budgets, Protokollfrist: Komplementärunterdrückung, eingefrorene Stände, feste Gruppierungen, Abfragebudget je Rolle und Zeitraum, datensparsames Protokoll (Zahlen: Anzahl Auswertungen je Tag, Löschfrist) | A Maßnahmenpaket mit Zahlen festlegen. B nur Mindestgruppe (laut Betreiber nicht ausreichend) | keine Empfehlung möglich: Quelle nennt keine Zahlen | A: Betreiber nennt Budgets und Frist; Protokollfrist braucht Q-4 |
-| E-B4 | Verteilungsanzeige (`staff.view`, mit Namen) für den Betriebsrat | A ausblenden (wie „Sondereinsätze“). B auf Aggregate mit Gate umstellen. C unverändert | keine Empfehlung möglich: Prüfauftrag, keine pauschale Freigabe | A/B nehmen dem BR eine Sicht; C belässt Personenbezug |
-| E-B5 | Rundung/Rauschen | A nicht einführen, außer für rein statistische Kennzahlen ohne Prüf- oder Nachweiszweck. B Rauschen überall | A | B verfälscht Mitbestimmungs- und Nachweiszahlen |
-| Q-2 bis Q-4 | Q-2 Darf der BR personenbezogene Verteilungen sehen? Q-3 Mitbestimmung bei Einführung der Auswertungen (§ 87 Abs. 1 Nr. 6 BetrVG, nur benannt). Q-4 Aufbewahrung des Abfrageprotokolls | Rechtsfragen, keine Optionen | keine Empfehlung möglich | Ergebnis bestimmt E-B4 und Protokollfrist |
+Alle Entscheidungen dieses Teils betreffen Entwurfsmodell, Kleingruppen, Arbeitszeit-Ausnahmen, Planer-Grenzen und `PLANER_AN`; die zugehörigen Funktionen bleiben bis dahin AUS.
 
-- **Prüfer-Rolle:** Datenschutz/Rechtsprüfung (Q-2, Q-4, Angemessenheit k), Mitbestimmung (Q-3, E-B4); Fachanwalt oder Datenschutzbeauftragter: die Quelle nennt keine Person.
-- **Schaltet frei:** Umsetzung der Kleingruppen-Maßnahmen (7,5 bis 13,5 PT, nicht gemessen); Zuordnung offen (WP-27/WP-27c als Berührungspunkt, kein neues Paket, keine `abhaengigkeiten`-Kante); H-31.
-- **Umfang/Dringlichkeit:** Betreiber (E-B1 bis E-B3, E-B5), Betreiber und Mitbestimmung (E-B4), Rechtsprüfung (Q-2 bis Q-4); blockiert Release nein.
-- **Quelle:** `KONZEPT-KLEINGRUPPEN.md` Abschnitte 0 und 2 (K-6 bis K-8).
+### Nr. 6 · E-3 (Entwurfsmodell) Horizont der Erstversion und Rückweg-Frist (Betriebe ohne Planfreigabe) · PRODUKT
 
-### Nr. 9 · Arbeitszeit-Ausnahmen: E-A1 bis E-A5, Migration M1/M2/M3, R-1 bis R-10
+- **Worum es geht:** Wenn die Leitung eines Betriebs ohne Planfreigabe das neue Entwurfsmodell bestätigt, wird der heute sichtbare Stand als erste Version festgehalten; zu entscheiden sind „für wie viele Monate“ und „wie lange kann man zurück“. (Das Verfahren ist entschieden.)
+- **Optionen:** A Vorschlag der Quelle: vom laufenden Monat bis einschließlich des letzten Monats mit gespeicherten Einteilungen, mindestens bis Ende des Folgemonats (in der Vorschau durch die Leitung erweiterbar); Rückweg 14 Tage, nur solange danach nichts veröffentlicht wurde. B andere Werte nennen (Alternativen nennt die Quelle nicht).
+- **Empfehlung (Quelle):** A, weil der Horizont alle bereits geplanten Monate abdeckt.
+- **Was bei B passiert:** Kürzerer Horizont: Monate dahinter bleiben „ohne Version“ (Entwurf), für Beschäftigte unsichtbar. Kürzerer Rückweg: weniger Zeit, eine Fehlbestätigung zu korrigieren; längerer: längerer Schwebezustand.
+- **Einordnung:** NOTWENDIG FÜR SPÄTERE FUNKTION (Problem: Migration braucht Zahlen; ohne: keine Migration; V4.0: nein; Aufwand: keiner zusätzlich; kleiner: A).
+- **Schaltet frei:** Umsetzung T7 in WP-23 (IN_PROGRESS), Bedingung für H-33; keine formale `abhaengigkeiten`-Kante. **Quelle:** `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md` 0.4 (E-3), 3.3.
 
-Entschieden ist nur die Reihenfolge der Sicherheitsprioritäten; sie ist keine Wahl des Migrationswegs und keine Produktionsfreigabe. Eine unbelegte Ruhezeitverkürzung ist nie zulässig.
+### Nr. 7 · E-5 (Entwurfsmodell) Übergangsfrist und Selbststart ohne gemeinsamen Planungscode · PRODUKT
 
-| Nr | Frage | Optionen | Empfehlung (Quelle) | Konsequenz |
-|---|---|---|---|---|
-| E-A1 | Datenmodell und Rollen der Ausnahmeregel | A Datenobjekt „Ausnahmeregel“ je Betrieb, wirkt nur bei `aktiv` und `rechtlich_bestaetigt` (wer beantragt, wer bestätigt: Betreiber legt fest). B Einstellung beibehalten mit Pflichttext (kein Nachweis). C Variante der internen Vorgaben (kann nur strenger wirken) | A | B/C ohne Nachweis oder ohne Ausnahmewirkung |
-| E-A2 | Bedeutung von `einstellungen.ruhezeit` | A nur die strengere Vorgabe (mindestens 11 h), Rechtsgrenze immer 11 h außer wirksamer Ausnahmeregel. B Ist-Zustand. C unter 11 technisch verbieten (bricht Bestandsdaten) | A | C bricht Bestandsdaten |
-| E-A3 | Migration und Übergangsfrist | M2 Prüfhinweis und bestätigungspflichtiger Befund „ohne belegte Ausnahme“, nach Frist 11 h als Recht. M1 sofort streng (kann laufende Pläne sperren). M3 unverändert, nur Hinweis (kein Schutzgewinn). Länge der Frist nennt die Quelle nicht | M2 | M1 Betriebsstörung möglich; M3 lässt Verkürzung unbelegt |
-| E-A4 | Ausgleichsverfolgung | A Liste offener Ausgleiche je Person, nicht bewertbar ist nie „erfüllt“. B nur Zähler je Monat | A | B einfacher, nicht nachweisfähig; Art des Ausgleichs hängt an R-2 bis R-4 |
-| E-A5 | Tagesarbeitszeit und Ausgleichszeitraum § 3 | A in dasselbe Modell, WP-22-Entscheidung „lange Dienste nur Hinweis“ bleibt unverändert. B Tagesgrenze später | A | B verschiebt die Tagesgrenze; WP-22 (Nutzerentscheidung 03.11.) nur bei Neubewertung berührt |
+**7a Übergangsfrist.**
+- **Worum es geht:** Nach Einführung der persönlichen Kennung läuft eine Schonfrist, in der alte Zugänge weiter funktionieren.
+- **Optionen:** A 60 Tage ab Aktivierung im Betrieb; danach gelten für neue Wege (Intelligence-Schreiben, Veröffentlichen im neuen Modell, Migration bestätigen) nur persönliche Zugänge; nichts wird entzogen. B andere Frist (Quelle nennt keine).
+- **Empfehlung (Quelle):** A. **Was bei B passiert:** kürzer erhöht den Druck auf Bestandsbetriebe, länger verlängert den Zustand mit gemeinsamem Code.
+- **Einordnung:** NOTWENDIG FÜR SPÄTERE FUNKTION.
 
-- **Rechtsfragen R-1 bis R-10:** R-1 Betriebsarten § 5 Abs. 2 ArbZG; R-2 Art des Ausgleichs; R-3 Frist (Kalendermonat oder vier Wochen); R-4 Deckung durch verlängerte Ruhezeit; R-5 § 7 Abs. 1 Nr. 3 ArbZG; R-6 Übernahme tariflicher Regelungen durch nicht tarifgebundene Arbeitgeber; R-7 Rufbereitschaft § 5 Abs. 3; R-8 Bezugszeitraum § 3; R-9 Beteiligung der Mitbestimmungsvertretung (§ 87 Abs. 1 Nr. 2 BetrVG, nur benannt); R-10 JArbSchG und MuSchG. **Prüfer:** Betreiber und Fachanwalt (extern), ArbZG-Fassungen an der Primärquelle; Tarifpartner nicht genannt. **Davon hängt ab:** ob eine Ausnahmeregel `rechtlich_bestaetigt` werden kann, und E-A4.
-- **Schaltet frei:** Umsetzung der Datenstruktur und Produktivaktivierung belegter Ausnahmen; Zuordnung offen (Verweis in WP-22, kein neues Paket); H-30.
-- **Umfang/Dringlichkeit:** Betreiber (E-A1 bis E-A3, E-A5), Rechtsprüfung (E-A4, R-1 bis R-10); blockiert Release nein.
-- **Quelle:** `KONZEPT-ARBEITSZEIT-AUSNAHMEN.md` Abschnitte 0, 3.6, 5.3, 6.1.
+**7b Selbststart (B3-3).**
+- **Worum es geht:** Wer sich neu registriert, erhält heute einen gemeinsamen Planungscode ohne Person.
+- **Optionen:** A künftig nicht mehr; die Leitung lädt nach der Erstanmeldung ein (Schritt B3-3, 1 bis 2 PT, nicht gemessen). B unverändert lassen (von der Quelle nicht als Option genannt, Ist-Zustand).
+- **Empfehlung (Quelle):** A (Teil des Schrittplans B3-1 bis B3-4). **Was bei B passiert:** gemeinsamer Code bleibt möglich; Intelligence-Schreiben bleibt dort gesperrt.
+- **Einordnung:** SINNVOLL, ABER VERSCHIEBBAR (kann nach der ersten Aktivierung folgen).
+- **Schaltet frei:** B3-Schritte in WP-18/WP-44, WP-23; Bedingung für H-33. **Quelle:** `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md` 0.4 (E-5), 4, 6.3.
 
-### Nr. 10 · B-4 Grenzwerte der Planer-Berechnung (Lastgrenzen)
-
-Architektur ist entschieden; die Lastmessung liegt vor (`MESSUNG-LAST-PLANER.md`, PR #626), Messung auf produktionsnaher Umgebung steht aus. **Vorab zu beantworten:** Wie viele Personen hat der größte Pilotbetrieb insgesamt? (Annahme „20 bis 120 je Einheit“ ist nicht belegt; mehrere Einheiten, z. B. 3 × 100, brauchen Stufe 2.)
-
-| Nr | Frage | Optionen | Empfehlung (Quelle) | Konsequenz |
-|---|---|---|---|---|
-| 1 | Stufengrenzen | A Stufenmodell: Stufe 1 bis 120 im Anfrageprozess, Stufe 2 bis 250 mit Auslagerung, Stufe 3 nicht anbieten; Verbessern/Nachrechnen bis 150. B nur Stufe 1 für den Pilot | A (Empfehlung, keine Entscheidung) | B: Betriebe über 120 erst später |
-| 2 | Zeitlimit | A 60 s hart, Kennung `planer-zeitueberschreitung`, kein Teilergebnis. B anderer Wert (Quelle nennt keinen) | A | Limit gleich oder unter dem Maximum bricht langsame Läufe ab |
-| 3 | Verhalten über der Grenze | A abweisen mit Hinweis (`betrieb-zu-gross`). B still begrenzen | A | B liefert unbemerkt schlechtere Vorschläge |
-| 4 | Bremse je Besitzer | A ein laufender Lauf je Betrieb, höchstens ein gleichzeitiger je Prozess, Mindestabstand 30 s, Antwort 429. B nur vorhandene Zählbremse (120 je 60 s) | A (Ergänzung, FREIGABE OFFEN) | B: 120 Planläufe je Minute rechnerisch möglich |
-| 5 | Zwischenlösung | A Aufwandsbudget `opt.aufwand` (nur Planer-Vorschlag und Bericht). B Zeitlimit mit Auslagerung (Nr. 2) | keine Empfehlung möglich: Quelle nennt A als Zwischenlösung, einfacher, kostet Güte, keine Zusicherung der Wanduhrzeit | A gilt nicht für `planVerbessern` |
-| 6 | Blockade aller Betriebe bis rund 17 s im Pilot | A hinnehmbar. B nicht hinnehmbar (dann Auslagerung vor Aktivierung) | keine Empfehlung möglich | A: Pilot schneller; B: Rechenprozess muss vorher stehen |
-
-- **Schaltet frei:** Festsetzen der Grenzen im Planer-Worker (WP-I7 → WP-I8, WP-I9, WP-I26/I34/I37); Voraussetzung für `PLANER_AN` (H-33).
-- **Umfang/Dringlichkeit:** nur Betreiber (Zahlenwerte und Verhalten); blockiert Release nein (Planer bleibt AUS).
-- **Quelle:** `MESSUNG-LAST-PLANER.md` Entscheidungsblock und „Vorschlag sicherer Grenzen“.
-
-### Nr. 11 · Aktivierung `PLANER_AN` (Produktivfreigabe)
-
-- **Frage:** Wann wird `PLANER_AN` aktiviert? `PLANER_AN` und `PLANER_AGGREGATE_AN` bleiben AUS (entschieden).
-- **Optionen:** A nicht aktivieren, bis die Liste der Quellen erfüllt ist: T0 Sichtbarkeitssperre (laut WP-I7-Notiz umgesetzt, Beleg `WP-I7-nachweis.md` T0); C-1 Grenze je Besitzer; C-6 personenlose Sitzungen teilen den Besitz; D-3 `planerEinstieg` synchron (siehe Nr. 10); D-2 Art. 15/17 für `planerRueckgaengig`; Prüfung Intelligence-Hauptschalter und Mitbestimmungsfrage in `planerEinstieg` (Review #595 C7); Entscheidung zur Rückgängig-Kennung nach dem Neuladen (offen, Quelle nennt keine Optionen); Lastgrenzen (Nr. 10); Rechtsprüfung H-32. Eine abweichende Option nennen die Quellen nicht.
-- **Empfehlung (Quelle):** A.
-- **Konsequenz:** Planer bleibt für Nutzer aus, bis alle Punkte belegt sind.
-- **Schaltet frei:** H-33 (Planer, Verbessern-Übernahme).
-- **Umfang/Dringlichkeit:** Betreiber, Klasse C; blockiert Release nein.
-- **Quelle:** `WP-I7-nachweis.md` (Vor der Freigabe von `PLANER_AN`); `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md` 0.3.
-
-### Nr. 12 · E-2 Einzelheiten (Mitteilungen bei Sofortänderungen)
+### Nr. 8 · E-2 Einzelheiten der Mitteilungen bei Sofortänderungen
 
 - **Entschieden:** Sofortänderungen weiter möglich, als neue Version mit gezielter Benachrichtigung.
-- **Frage:** Texte und Empfänger nach 2.6, Hinweis auf CENTRIC-Mitwirkung, Mitteilung bei Wiederherstellung, Sperre für Stammdatenänderungen in Monaten mit Version, Auskunft über eigene `von`-Einträge, Sondereinsätze und Ausschreibungs-Vergabe an Entwurfstagen.
-- **Optionen und Empfehlung:** Die Quelle nennt offene Punkte ohne Optionsliste: keine Empfehlung möglich; fachlich/rechtlich klären (H-32).
-- **Schaltet frei:** Text und Versand der Mitteilungen im Entwurfsmodell (WP-23).
-- **Umfang/Dringlichkeit:** Betreiber nach Rechtsprüfung; blockiert Release nein.
+- **8a EXTERNE FACHFRAGE** (Paket 3, Fragen 17–20): ob Mitteilungen und Protokolle mit Benutzerkennung mitbestimmungs- oder datenschutzrelevante Pflichten auslösen.
+- **8b PRODUKT:** Texte und Empfänger der Mitteilungen (2.6), Hinweis auf CENTRIC-Mitwirkung, Mitteilung bei Wiederherstellung, Sperre für Stammdatenänderungen in Monaten mit Version, Auskunft über eigene `von`-Einträge, Sondereinsätze und Ausschreibungs-Vergabe an Entwurfstagen. Die Quelle nennt offene Punkte ohne Optionsliste, daher keine Empfehlung möglich; Betreiber entscheidet nach der Antwort aus Paket 3, Fragen 17–20.
+- **Einordnung:** NOTWENDIG FÜR SPÄTERE FUNKTION. Schaltet frei: Text und Versand im Entwurfsmodell (WP-23), H-33.
 - **Quelle:** `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md` 0.4 (E-2), 2.6, 5.3.
+
+### Nr. 9 · Kleingruppen (k = 5 entschieden)
+
+Technisches entscheidet Claude, rechtlich/mitbestimmungsrelevantes geht in Paket 3, Fragen 3–6.
+
+| Ref | Einordnung | Frage | Entscheidung / Optionen | Begründung |
+|---|---|---|---|---|
+| 9a E-B1 | TECHNISCH | Gilt Konstante und Gate für alle aggregierten Ausgaben an Rollen ohne operative Personensicht? | **Claude: A** ja, je Betrieb nur erhöhbar (Empfehlung Quelle). Quelloptionen zum Wert: (a) k = 3 beibehalten (Ist-Zustand), (c) k je Betrieb frei wählbar (nicht empfohlen); beide durch k = 5 überholt. (b) „k = 5 nur Ist-Daten, 3 für Plan-Zahlen“ widerspricht k = 5: **unklar** | einheitlicher Schutz, keine Ausnahmen |
+| 9b E-B2 | TECHNISCH | Abgrenzung operative Personensicht gegen aggregierte Auswertung | **Claude: A** Abgrenzung bestätigen (Gate nur für Aggregate) | B (Gate auch für Leitung/Planung) bricht Planer, Verbessern, Ersatzsuche |
+| 9c E-B3 | TECHNISCH | Maßnahmen und Budgets (Komplementärunterdrückung, eingefrorene Stände, feste Gruppierungen, Abfragebudget je Rolle und Zeitraum) | Maßnahmenpaket empfohlen (Quelle), Zahlen offen: **Claude legt konservative Zahlen fest** und dokumentiert sie; „nur Mindestgruppe“ ist laut Betreiber nicht ausreichend | entschiedene Berücksichtigungspflicht verlangt die Maßnahmen |
+| 9d E-B3/Q-4 | EXTERN Paket 3, Fragen 3–6 | Protokollfrist (Löschfrist Abfrageprotokoll) | siehe Paket 3, Fragen 3–6 | Aufbewahrungsfrage |
+| 9e E-B4/Q-2/Q-3 | EXTERN Paket 3, Fragen 3–6 | Verteilungsanzeige für den Betriebsrat: ausblenden, Aggregat mit Gate oder unverändert | siehe Paket 3, Fragen 3–6 | Betriebsrats-Aufgaben gegen Datenminimierung, Mitbestimmung |
+| 9f E-B5 | TECHNISCH | Rundung/Rauschen | **Claude: A** nicht einführen, außer rein statistische Kennzahlen ohne Prüf- oder Nachweiszweck | Rauschen verfälscht Nachweiszahlen |
+
+- **Einordnung:** SINNVOLL, ABER VERSCHIEBBAR (Problem: kleine Gruppen könnten indirekt erkennbar werden; ohne Maßnahme: k = 5 gilt nur dort, wo es schon umgesetzt ist; V4.0: nein; Aufwand 7,5 bis 13,5 PT, nicht gemessen; kleiner: nur Gate E-B1). 9f OPTIONAL.
+- **Schaltet frei:** Umsetzung der Kleingruppen-Maßnahmen; Zuordnung offen (WP-27/WP-27c als Berührungspunkt, keine Kante); H-31. **Quelle:** `KONZEPT-KLEINGRUPPEN.md` Abschnitte 0, 2.
+
+### Nr. 10 · Arbeitszeit-Ausnahmen
+
+Entschieden ist nur die Reihenfolge der Sicherheitsprioritäten; eine unbelegte Ruhezeitverkürzung ist nie zulässig.
+
+| Ref | Einordnung | Frage | Entscheidung / Optionen | Begründung |
+|---|---|---|---|---|
+| 10a E-A1 | TECHNISCH | Datenmodell der Ausnahmeregel | **Claude: A** Datenobjekt „Ausnahmeregel“ je Betrieb, wirkt nur bei `aktiv` und `rechtlich_bestaetigt` (Empfehlung Quelle); Alternativen (Einstellung mit Pflichttext; Variante der internen Vorgaben) wirken ohne Nachweis oder nie lockernd | Rollen (wer beantragt, wer bestätigt) schlägt Claude vor; Betreiber nur zur Kenntnis |
+| 10b E-A2 | TECHNISCH | Bedeutung von `einstellungen.ruhezeit` | **Claude: A** nur die strengere Vorgabe (mindestens 11 h); technisch unter 11 verbieten würde Bestandsdaten brechen | Empfehlung Quelle |
+| 10c E-A3 | PRODUKT | Was passiert mit Betrieben, die heute weniger als 11 h Ruhezeit eingestellt haben? | A (M2, Empfehlung Quelle): Prüfhinweis, jede Unterschreitung braucht eine Bestätigung, nach einer Übergangsfrist gilt 11 h fest. B (M1): sofort 11 h, kann laufende Pläne sperren. C (M3): nur Hinweis, kein Schutzgewinn. Länge der Frist nennt die Quelle nicht | Empfehlung: A, weil kein Betrieb plötzlich blockiert wird und trotzdem nichts still abgeschaltet wird. Bei B Betriebsstörung möglich; bei C bleibt die Verkürzung unbelegt |
+| 10d E-A4, R-1 bis R-10 | EXTERN Paket 3, Fragen 7–16 | Art und Umfang des Ausgleichs; Rechtsfragen | siehe Paket 3, Fragen 7–16 | Rechtsprüfung |
+| 10e E-A5 | PRODUKT | Soll die Entscheidung vom 03.11. „lange Dienste automatisch erlaubt, nur Hinweis“ neu bewertet werden? | A nein, bleibt unverändert; Tagesgrenze wird ins selbe Modell aufgenommen (Empfehlung Quelle). B Tagesgrenze später | Empfehlung: A, weil keine neue Entscheidung nötig ist; bei B verschiebt sich die Tagesgrenze |
+
+- **Einordnung:** NOTWENDIG FÜR SPÄTERE FUNKTION (10a bis 10d; Problem: Ausnahmen von der 11-h-Regel ohne Beleg unzulässig; ohne: keine Ausnahmen, 11 h gilt; V4.0: nein; Aufwand nicht beziffert; kleiner: nur M2-Hinweise). 10e SINNVOLL, ABER VERSCHIEBBAR.
+- **Schaltet frei:** Datenstruktur und Produktivaktivierung belegter Ausnahmen; Zuordnung offen (Verweis in WP-22); H-30. **Quelle:** `KONZEPT-ARBEITSZEIT-AUSNAHMEN.md` Abschnitte 0, 3.6, 5.3, 6.1.
+
+### Nr. 11 · B-4 Grenzwerte der Planer-Berechnung
+
+Architektur entschieden; Lastmessung liegt vor (`MESSUNG-LAST-PLANER.md`, PR #626); Messung auf produktionsnaher Umgebung steht aus.
+
+**11a PRODUKT (Tatsachenauskunft).** Wie viele Personen hat der größte Pilotbetrieb insgesamt? Die Annahme „20 bis 120 je Einheit“ ist nicht belegt; mehrere Einheiten (z. B. 3 × 100) brauchen die Auslagerung. Empfehlung: keine möglich (nur der Betreiber kennt die Zahl).
+
+**11b TECHNISCH (Claude entscheidet; die Grenzen sind Empfehlung der Messung, Optionen wie in der Quelle).**
+- **B-4-1 Stufengrenzen:** A Stufenmodell: Stufe 1 bis 120 im Anfrageprozess, Stufe 2 bis 250 mit Auslagerung, Stufe 3 nicht anbieten; Verbessern/Nachrechnen bis 150 (Empfehlung Quelle). B nur Stufe 1 für den Pilot (nicht nötig, falls 11a höchstens 120 ergibt).
+- **B-4-2 Zeitlimit:** A 60 s hart mit Kennung `planer-zeitueberschreitung`, kein Teilergebnis, Rechnung in Worker/Kindprozess (Auslagerung; Empfehlung Quelle).
+- **B-4-3 Über der Grenze:** A abweisen mit Hinweis (`betrieb-zu-gross`) statt still begrenzen.
+- **B-4-4 Bremse je Besitzer:** A ein laufender Lauf je Betrieb, höchstens ein gleichzeitiger je Prozess, Mindestabstand 30 s, Antwort 429. B nur die vorhandene Zählbremse (120 je 60 s).
+- **B-4-5 Zwischenlösung:** A Zeitlimit mit Auslagerung (B-4-2, Empfehlung Quelle). B Aufwandsbudget `opt.aufwand` als Alternative/Zwischenlösung: einfacher, kostet Güte, keine Zusicherung der Wanduhrzeit, gilt nicht für `planVerbessern`; nur, falls die Auslagerung nicht rechtzeitig steht.
+- **B-4-6 Blockade aller Betriebe bis rund 17 s:** nicht hinnehmbar, daher Auslagerung (genehmigte Architektur) vor Aktivierung.
+- **Begründung:** Gemessene Maxima 35,4 s bei 160 Personen; Limit 60 s liegt beim 1,5- bis 2-Fachen; die Architektur mit Worker ist genehmigt.
+- **Einordnung:** NOTWENDIG FÜR SPÄTERE FUNKTION (Problem: Planerlauf kann den Server blockieren; ohne Grenze: Planer bleibt AUS; V4.0: nein; Aufwand: Teil WP-I7; kleiner: nur Stufe 1).
+- **Schaltet frei:** Festsetzen der Grenzen im Planer-Worker (WP-I7 → WP-I8, WP-I9, WP-I26/I34/I37); Voraussetzung für `PLANER_AN` (H-33). **Quelle:** `MESSUNG-LAST-PLANER.md`.
+
+### Nr. 12 · Aktivierung `PLANER_AN`
+
+`PLANER_AN` und `PLANER_AGGREGATE_AN` bleiben AUS (entschieden); die Architekturgenehmigung ist keine Produktionsfreigabe.
+
+**12a PRODUKT.**
+- **Worum es geht:** Wann dürfen echte Nutzer den Planer verwenden?
+- **Optionen:** A erst, wenn die Liste der Voraussetzungen (12b, Nr. 11, Rechtsprüfung H-32) erfüllt ist (Empfehlung der Quellen). Eine abweichende Option nennen die Quellen nicht.
+- **Was bei früherer Aktivierung passiert:** nicht zulässig, solange Voraussetzungen offen sind.
+- **Einordnung:** NOTWENDIG FÜR SPÄTERE FUNKTION; Klasse C (ausdrückliche Freigabe) → H-33.
+
+**12b TECHNISCH (Claude erledigt und belegt):** T0 Sichtbarkeitssperre (laut WP-I7-Notiz umgesetzt, Beleg `WP-I7-nachweis.md` T0); C-1 Grenze je Besitzer; C-6 personenlose Sitzungen teilen den Besitz; D-3 `planerEinstieg` synchron (siehe Nr. 11); D-2 Art. 15/17 für `planerRueckgaengig`; Prüfung Intelligence-Hauptschalter und Mitbestimmungsfrage in `planerEinstieg` (Review #595 C7); Rückgängig-Kennung nach dem Neuladen (Quelle nennt keine Optionen; Claude wählt die Variante mit der geringsten Datenpreisgabe und dokumentiert sie). Die rechtlichen Teile hängen an Paket 3, Fragen 17–20.
+- **Quelle:** `WP-I7-nachweis.md`; `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md` 0.3.
+
+---
+
+## Anfragepakete „An die Fachperson“ (je Adressat eine Anfrage, unverändert versendbar)
+
+Hinweis für den Betreiber: Das Paket des Adressaten kopieren und senden. Die Pakete enthalten keine Namen, Adressen oder Zugangsdaten. Alle Fragen stammen aus den Quellen der jeweiligen Entscheidung; es steht keine Rechtsbewertung darin. Die Fragenummern sind die Verweise in den Tabellen oben.
+
+### Paket 1 · Lohnbüro (Fragen 1 bis 3; Ref 1a, 2f, 2g)
+
+> **Worum es geht.** CENTRIC ist eine Software für Dienstplanung und Zeiterfassung. Zum Monatsende erzeugt sie eine Datei für Ihre Lohnabrechnung (DATEV-Format) mit Stunden je Personalnummer und Lohnart, darunter Lohnart 1200 „Mehrarbeit“. Danach ist der Monat gesperrt. Spätere Änderungen laufen als gekennzeichnete Korrektur mit eigener Korrekturdatei und zweiter Freigabe. Wir möchten die Dateien so liefern, wie Ihr Büro sie braucht, und bitten um Ihre Angaben zu drei Punkten.
+>
+> **Fragen.**
+> 1. Lohnart 1200 Mehrarbeit: Soll die Zeile den Stand des Stundenkontos zum Monatsende enthalten (so ist es heute) oder den Zuwachs des Monats (Stand Monatsende minus Stand Vormonatsende)?
+> 2. Korrekturdatei: Erwarten Sie für eine Korrektur die Differenz je Personalnummer und Lohnart mit positiven und negativen Stunden (so ist es heute; Bezeichnung „Korrektur R2 zu R1: …“) oder Storno- und Neubuchungen?
+> 3. Wird ein Monat nachträglich korrigiert, ändert sich das Stundenkonto bereits exportierter Folgemonate. Brauchen Sie dafür einen Hinweis („Konto veraltet“), und in welcher Form?
+>
+> **Antwortform.** Je Frage Variante a oder b mit kurzer Begründung; bei Abweichung bitte ein Beispiel der erwarteten Zeile.
+> **Davon hängt ab.** Aufbau von Lohnexport und Korrekturexport und die Freigabe des Monatsabschlusses.
+> **Dringlichkeit.** Hoch, bitte früh beantworten. Ob die Antwort die Veröffentlichung des Kerns von CENTRIC blockiert, wird gerade geprüft; für die Lohnfunktion ist sie nötig.
+
+### Paket 2 · Steuerberatung (Fragen 1 bis 4; Ref 2a, 2c, 2d, 2e)
+
+> **Worum es geht.** Nach einem bestätigten Lohnexport sperrt CENTRIC das Wiederöffnen des Monats. Nachträgliche Änderungen laufen als Korrekturrevision: Die ursprüngliche Fassung bleibt unverändert abgelegt. Die neue Fassung hält Zeitpunkt, berechtigte Person, Grund und Differenz fest. Eine zweite berechtigte Person gibt frei, es gibt einen gekennzeichneten Korrekturexport und keine starre Frist. Die abgelegten Lohnzeilen (Personalnummer, Stunden) werden nach der Frist für Plandaten gelöscht.
+>
+> **Fragen.**
+> 1. Genügt dieses Verfahren den Aufbewahrungs- und Berichtigungspflichten und der Revisionssicherheit (rechtlich und buchhalterisch)?
+> 2. Gesetzlich erforderliche Berichtigungen laufen heute dieselbe Strecke mit zweiter Freigabe (nur gekennzeichnet). Ist eine Ausnahme von der zweiten Freigabe zulässig oder geboten?
+> 3. Weichen die heutigen Lohnzeilen von den bestätigten ab (zum Beispiel weil eine Person anonymisiert wurde), weist die Software die Korrektur ab. Darf stattdessen eine Erklärung des Betreibers die Korrektur ermöglichen, und was müsste sie enthalten?
+> 4. Wie lange müssen die abgelegten Lohnzeilen aufbewahrt werden, gemessen an der Pflicht zur Datenminimierung?
+>
+> **Antwortform.** Je Frage Ja/Nein, Begründung, Rechtsgrundlage; bei Frage 4 die Dauer; bei Frage 3 der Mindestinhalt der Erklärung.
+> **Davon hängt ab.** Fertigstellung der Korrekturrevisionen, Löschfristen und Freigabeweg.
+> **Dringlichkeit.** Hoch, bitte früh beginnen; die Quelle rechnet mit Wochen. Ob die Antwort die Veröffentlichung des Kerns von CENTRIC blockiert, wird gerade geprüft.
+
+### Paket 3 · Kanzlei (Arbeits-, Arbeitszeit- und Datenschutzrecht; Fragen 1 bis 20)
+
+> **Worum es geht.** CENTRIC ist eine Software für Dienstplanung und Zeiterfassung. Die Fragen sind in vier Themen gegliedert (A bis D). Thema A ist früh nützlich, B bis D werden erst für spätere Versionen gebraucht und können gleichzeitig mitbeantwortet oder zurückgestellt werden; bitte nennen Sie in beiden Fällen die ungefähre Dauer.
+>
+> **A. Ungeplanter 24-Stunden-Einsatz (Fragen 1 bis 2).** Sind Beginn und Ende eines erfassten Einsatzes gleich, weist die Software den Eintrag ab, außer es war ein 24-Stunden-Dienst geplant.
+> 1. Ist die Erfassung eines ungeplanten 24-Stunden-Einsatzes (eigenes Feld mit Plausibilitätsprüfung) arbeitszeitrechtlich zulässig?
+> 2. Welche Höchstgrenzen des Arbeitszeitgesetzes sind dabei zu beachten, und welche Bedingungen (Bestätigung, Ausgleich) wären nötig?
+>
+> **B. Auswertungen für den Betriebsrat (Fragen 3 bis 6).** Auswertungen für den Betriebsrat und in Exporten kommen nur aus Gruppen von mindestens 5 Personen (entschieden). Ein Abfrageprotokoll soll festhalten, wer wann welche Auswertung abgefragt hat (Rolle, Betrieb, Ausgabeart, Zeitraum, Ergebnisstatus; keine Ergebniswerte, keine Personenkennungen). Heute zeigt eine Verteilungsanzeige dem Betriebsrat Namen mit Verteilungen.
+> 3. Darf der Betriebsrat personenbezogene Verteilungen sehen (Aufgaben nach BetrVG gegen Datenminimierung), oder soll die Anzeige ausgeblendet oder auf Aggregate umgestellt werden?
+> 4. Besteht bei Einführung dieser Auswertungen ein Mitbestimmungsrecht (§ 87 Abs. 1 Nr. 6 BetrVG)?
+> 5. Wie lange darf oder soll das Abfrageprotokoll aufbewahrt werden?
+> 6. Ist die Mindestgröße 5 für Betriebsrat und Exporte angemessen? (Der Wert ist entschieden; Bestätigung erbeten.)
+>
+> **C. Ruhezeit-Ausnahmen (Fragen 7 bis 16).** CENTRIC prüft Ruhezeiten (11 Stunden als Rechtsgrenze). Verkürzungen sollen nur mit hinterlegter, rechtlich bestätigter Ausnahmeregel und mit Ausgleichsverfolgung je Person zugelassen werden.
+> 7. Welche Betriebsarten fallen unter § 5 Abs. 2 ArbZG?
+> 8. Welcher Art muss der Ausgleich sein?
+> 9. Welche Frist gilt für den Ausgleich (Kalendermonat oder vier Wochen)?
+> 10. Kann der Ausgleich durch eine verlängerte Ruhezeit gedeckt werden?
+> 11. Welche Wirkung hat § 7 Abs. 1 Nr. 3 ArbZG (Tarifabweichung)?
+> 12. Können nicht tarifgebundene Arbeitgeber tarifliche Regelungen übernehmen?
+> 13. Wie ist die Rufbereitschaft nach § 5 Abs. 3 ArbZG zu behandeln?
+> 14. Welcher Bezugszeitraum gilt nach § 3 ArbZG?
+> 15. Welche Beteiligung der Mitbestimmungsvertretung ist nötig (§ 87 Abs. 1 Nr. 2 BetrVG)?
+> 16. Wie verhält sich das zum JArbSchG und zum MuSchG?
+>
+> **D. Entwurfsmodell und KI-Planung (Fragen 17 bis 20).** Dienstpläne sollen künftig zunächst als interner Entwurf bearbeitet werden, getrennt vom veröffentlichten Plan, den die Beschäftigten sehen. Veröffentlichungen und Protokolle tragen die persönliche Benutzerkennung. Optional soll es KI-gestützte Planungsvorschläge geben, die erst nach Bestätigung durch Menschen wirken. Sofortänderungen bleiben möglich und lösen gezielte Benachrichtigungen aus.
+> 17. Besteht für Veröffentlichung und Protokolle mit Benutzerkennung ein Mitbestimmungsrecht (§ 87 Abs. 1 Nr. 2 und Nr. 6 BetrVG)?
+> 18. Welche Pflichten folgen aus der KI-Verordnung (Anhang III Nr. 4, Art. 26)?
+> 19. Bei Aktivierung der KI-Planung: Ist eine Datenschutz-Folgenabschätzung nötig, und was folgt aus der KI-Verordnung und aus Art. 22 DSGVO?
+> 20. Sind die Mitteilungen bei Sofortänderungen (Texte, Empfänger, Hinweis auf die Mitwirkung von CENTRIC, Mitteilung bei Wiederherstellung, Sperre von Stammdatenänderungen in Monaten mit Version, Auskunft über eigene Einträge, Sondereinsätze, Ausschreibungs-Vergabe an Entwurfstagen) zulässig und ausreichend?
+>
+> **Antwortform.** Je Frage Ja/Nein oder Bedingung, Begründung, Rechtsgrundlage mit geprüfter Fassung; bei Frage 8 bis 16 zusätzlich, ob Tarifpartner einzubinden sind.
+> **Davon hängt ab.** Thema A: ob die Funktion gebaut wird (sonst bleibt die Abweisung). Thema B: Verteilungsanzeige, Protokollfrist, Umfang der Schutzmaßnahmen. Thema C: ob eine Ausnahmeregel als „rechtlich bestätigt“ gelten kann und wie Ausgleich verfolgt wird; bis dahin gilt 11 Stunden ohne Ausnahme. Thema D: Texte und Versand der Mitteilungen sowie Aktivierungsbedingungen von Entwurfsmodell und KI-Planung.
+> **Dringlichkeit.** Thema A niedrig, B bis D mittel (kein Blocker für den ersten Release, vor Aktivierung der jeweiligen Funktion nötig).
+
 
 ### Weitere offene Betreiberentscheidungen
 
