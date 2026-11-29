@@ -91,3 +91,19 @@ Mitwirkung nach Eingabe-Fingerabdruck (`korrekturFingerabdruck`), Vorfilter übe
 byte-identisch; der Export (`exportZeilenFuer`) kommt aus dem Freeze, auch ein verändertes Ist ändert die Zeilen nicht; unberechtigte, unvollständige und anmeldelose Anfragen sowie Wiederöffnen nach Export
 (Absagen) lassen den Bestand unverändert; Mandantentrennung: Abschluss/Wiederöffnen eines zweiten Betriebs derselben Ablage lässt Abschluss und Export des ersten unverändert (HTTP, zwei Mandanten).
 Klasse C/D unverändert offen: E-29 (Kanzlei/Lohnbüro), Messung Offline/Migration/VPS.
+
+## Nachtrag 2026-11-29: technische Abnahme (unabhängig von A-6, E-29, Fragen 1/3/5/6/7, R2, R7, L5)
+Zahlen und Messumgebung (Celeron N4120, Windows, keine VPS-Werte): `WP-16c-MESSUNG.md`, Abschnitt „Nachtrag 2026-11-29“.
+1. **HTTP-Pfad** (`werkzeug/wp16c-messung.mjs --http`, `zelleKorrekturServer`): 60 × 12, 150 × 24, 400 × 12 ohne Befund; alle
+   Absagen (403 Beschäftigte/Beginner, 409 Wiederöffnen nach Export, zweiter Beginn, ohne Freigabe, Vorschau, falsche Prüfsumme,
+   später Stempel `lohnexportiert`) und Erfolge wie erwartet. 400 × 36 nicht ausführbar (Speicher des Laptops). Voll-PUT über
+   `RUMPF_MAX` (400 × 12: 7,51 MB ⇒ 413): Änderung nur über Teilweg (Schalter aus) oder Einzelwege — bekannter WP-48-Blocker,
+   releaseblockierend für große Betriebe, kein neuer WP-16c-Befund. CI-Stichprobe 12 × 2: `pruefungen/wp16c-messung.test.js`.
+2. **Offline-Stempel bei offener Revision**: HTTP-Test (offline vor Beginn erfasst → Revision offen → Synchronisierung → kein
+   Verlust, nie still bestätigt, Wiederholung ohne Doppel, Spur, über Freigabe in R2 und Korrekturexport; danach 409 mit Vermerk).
+3. **Altbestand Schema 1/2** ohne Revisionsschema mit bestätigtem Export: 409 `KORREKTUR_BASIS_FEHLT` (Bibliothek und HTTP),
+   Wiederöffnen/Freigabe/Stempel 409, Bestand byte-gleich. Echte Prod-Migration: Betreiber/G5.
+4. **L6**: Fingerabdruck bei ~12 MB (400 × 12) ~4 s je Aufruf, ~8 s je Schreibvorgang während offener Korrektur; Grenze benannt,
+   optionale Verkürzung, kein Defekt.
+Tests: `wp16c-korrekturrevision` 35/35 (+2), `wp16c-messung` 5/5 (+1); drei Mutationen rot (siehe Messdokument).
+Weiterhin offen (Betreiber/extern): E-29, A-6, Fachfragen, VPS-Messung (auch 400 × 36), Prod-Altbestand, Aktivierung WP-48-Teilweg.
