@@ -1415,10 +1415,17 @@ Sichere die Arbeit als Datei und melde dich bei uns“ — kein stiller Verlust,
 reguläre Planänderungen nicht mehr speichern** (Stempeln geht weiter, eigener kleiner Rumpf). Ohne Teilweg gibt es keinen
 Rückfall. Wachstum ≈ 7,3 KB je Person und Monat (Stempel + Ist); der Datenschutzlauf löscht in der Vorgabe („vorschau“) nichts,
 Stempel bleiben mindestens 24 Monate. Bei 24 Monaten Bestand liegt die Grenze rechnerisch bei ~35 Beschäftigten; ohne Löschung
-erreicht ein Betrieb mit 25 Beschäftigten 6 MB nach ~34 Monaten, mit 30 nach ~29. Es gibt **keine Frühwarnung** vor der Grenze
-(weder Oberfläche noch `/gesund`). Wiederhergestellte Bestände: Wiederherstellen setzt eine neue Epoche (Teilweg → 409
+erreicht ein Betrieb mit 25 Beschäftigten 6 MB nach ~34 Monaten, mit 30 nach ~29. **Frühwarnung umgesetzt (WP-48, Teilweg bleibt AUS):** ab 4,5 MB je Raum (`FRUEHWARNUNG_BYTES`, `server/lib/bestandgroesse.mjs`) zählt
+`/gesund` die Räume über der Schwelle (Prüfung `bestandgroesse`, Stufe „warnung“; nur Zahl und Höchstwert in Prozent der Grenze, keine
+Raumnamen); `GET /api/bestand` trägt für Leitung, Planer und Betreiber des eigenen Raums `bestandGroesse: { prozent, warnung }` (nicht für
+Beschäftigte, Betriebsrat, Kunde); `src/speicher.js` reicht es als `zugang.bestandGroesse` durch. **Offen:** die Meldung in der Oberfläche
+(„… nähert sich der Speichergrenze (xx %) …“) — jede Hauptansicht und `src/App.jsx` sind per Prüfsumme gepinnt (v4-3b), die Anzeige braucht
+eine Entscheidung zur Änderung einer gepinnten Datei. `/gesund` füllt sich je Prozess beim Lesen eines Raums (nach Neustart bis zum
+ersten Zugriff leer). Wiederhergestellte Bestände: Wiederherstellen setzt eine neue Epoche (Teilweg → 409
 `NEU_LADEN`, belegt in `wp48-speicherkern`); ein wiederhergestellter Bestand über 6 MB ist mit Teilweg AUS sofort nicht mehr per
-Voll-PUT speicherbar. Bestehende größere Betriebe (> ~35 × 24) sind mit Teilweg AUS nicht betreibbar.
+Voll-PUT speicherbar. Die Wiederherstellung wird deswegen **nie abgelehnt**; ihre Antwort trägt bei Warnung/Überschreitung
+`bestandGroesse: { prozent, warnung: true, ueberGrenze, text }` („Bestand über der Speichergrenze: Planänderungen werden bis zur
+Reduzierung mit 413 abgelehnt“). Prüfungen: `pruefungen/wp48-fruehwarnung.test.js`. Bestehende größere Betriebe (> ~35 × 24) sind mit Teilweg AUS nicht betreibbar.
 
 **Freigabebedingungen vor einer Aktivierung (nur belegt/vorbereitet, nichts aktiviert):**
 - Staging-Messung bestanden: **offen** (dieser Rechner ist keine Referenz; die Ziele sind hier in keiner Zelle erreicht).

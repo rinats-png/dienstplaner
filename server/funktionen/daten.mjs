@@ -4,6 +4,7 @@ import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungP
   protokoll, notbremse, notentlasten, lesenGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
   sperrAuswertungBeginnen, sperrAuswertungenAbwarten } from "../lib/schutz.mjs";
 import { ereignis } from "../lib/gesund-zaehler.mjs";
+import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT } from "../lib/bestandgroesse.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht } from "../lib/rechte.mjs";
@@ -178,6 +179,7 @@ function bytesMerken(raum, mit) {
     /* Stand allein reicht nicht: der Stand „alt“ wechselt nie (Altformat) — deshalb auch die Zeit. */
     if (alt && alt.stand === mit.stand && alt.zeit === mit.zeit) return alt.bytes;
     const bytes = Buffer.byteLength(JSON.stringify(mit.bestand), "utf8");
+    groesseVermerken(raum, bytes);
     if (raumBytes.size > 5000) raumBytes.clear();
     raumBytes.set(String(raum), { stand: mit.stand, zeit: mit.zeit, bytes });
     return bytes;
@@ -1528,7 +1530,7 @@ async function behandeln(req, context, ctx) {
       if (!bg.frei) return zuVielAntwort(bg.wartet);
       const mit = await bestandJetzt();
       if (mit) groesseMerken(s.bestand, mit.bestand);
-      if (mit) bytesMerken(s.bestand, mit);
+      const bytesG = mit ? bytesMerken(s.bestand, mit) : null;
       /* Delta-Review e8b9b93d, Punkt 3: Gilt für den Betrieb dieser Sitzung das strenge Regime (lib/erstleitung.mjs)?
          Die Oberfläche (src/app/zugangssitzung.js) richtet sich danach: nicht streng = bisheriger Ablauf. Nur ein
          Wahrheitswert, keine personenbezogene Angabe; am Server ermittelt, nie aus der Anfrage. */
@@ -1552,6 +1554,8 @@ async function behandeln(req, context, ctx) {
       return antwort({ bestand: sichtG, etag: mit.stand, ...(teileG ? { teile: teileG } : {}),
         rolle: s.rolle, person: s.person, betrieb: s.betrieb, name: s.name,
         einheit: s.einheit ?? null, demo: s.demo === true, schreiben: schreibumfang(s.rolle), inhaber: stempelInhaber(s),
+        /* WP-48 Frühwarnung: nur Leitung/Planer/Betreiber, nur der eigene Raum, nur Prozent und Ja/Nein. */
+        ...(bestandGroesseFuer(s.rolle, bytesG) ? { bestandGroesse: bestandGroesseFuer(s.rolle, bytesG) } : {}),
         /* SI-P4: Gilt der gemerkte Zugang noch? Die wirksame Rolle kann sich seit der Anmeldung geändert haben. */
         merkenErlaubt: merkenErlaubt([s0.rolle, s.rolle], s0.zweifaktor === true), erstleitungStreng: strengG,
         /* IMP-6/P2-24 B: Anzeige der Schichtmodell-Pflege nur mit Schalter (Vorgabe aus); fehlt die Angabe, bleibt sie aus. */
@@ -3818,7 +3822,13 @@ async function behandeln(req, context, ctx) {
           `wiederhergestellt aus ${marke}${w.stempelBehalten ? ` · ${w.stempelBehalten} Stempel behalten` : ""}`
           + `${w.fristen ? ` · Fristen (${w.fristen.modus}): ${w.fristen.text}` : ""}`.slice(0, 400)
           + ` · ${berichtZeileW}`.slice(0, 400), wer);
-        return antwort({ ok: true, etag: ergW.stand, marke, fristen: w.fristen || null, fachpruefung: berichtW });
+        /* WP-48: Die Notfallwiederherstellung wird nie wegen der Größe abgelehnt; die Leitung bekommt einen Hinweis. */
+        const grW = bestandGroesse(Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));
+        if (grW) groesseVermerken(s.bestand, Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));
+        const hinweisW = grW && (grW.warnung || grW.ueberGrenze)
+          ? { bestandGroesse: { prozent: grW.prozent, warnung: true, ueberGrenze: grW.ueberGrenze,
+              ...(grW.ueberGrenze ? { text: UEBER_GRENZE_TEXT } : {}) } } : {};
+        return antwort({ ok: true, etag: ergW.stand, marke, fristen: w.fristen || null, fachpruefung: berichtW, ...hinweisW });
       });
       } finally { platzFreigeben(); }
     }
