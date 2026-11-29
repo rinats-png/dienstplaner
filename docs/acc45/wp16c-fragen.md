@@ -15,6 +15,7 @@ Keine arbeits-, tarif- oder steuerrechtliche Regel wurde erfunden. Wo etwas unkl
 | 7 | **Korrekturexport-Format DATEV** | Gleiche Spalten wie der Erstexport; Zeilen = Differenz je Personalnummer und Lohnart (positive und negative Stunden), Bezeichnung „Korrektur R2 zu R1: …“, Dateiname `…_korrektur_r2_…`. Ob das Lohnbüro negative Stunden oder Storno/Neu-Buchungen erwartet, ist offen. | `wp16c` „Korrekturexport bestätigen“ |
 | 8 | **Revision ohne Lohnänderung** | Differenz leer: keine Freigabe nötig; der (leere) Korrekturexport wird trotzdem ausdrücklich bestätigt, damit der Monat wieder gegen einfaches Wiederöffnen gesperrt ist. | `wp16c` „ohne lohnrelevante Änderung“ |
 | 9 | **Späte Offline-Stempel** | Solange die Revision gegen Wiederöffnen gesperrt ist (Export bestätigt): 409 `MONAT_ABGESCHLOSSEN` mit `lohnexportiert`, am Abschluss vermerkt. Während eine Korrektur offen ist, werden sie angenommen (wie nach dem Wiederöffnen) und gehören in die Revision. | HTTP-Weg |
+| 10 | **Zuschlagsbasis (E-29, OFFEN, nicht entschieden):** Der Zuschlag je Zeitraum (z. B. Samstag) wird auf die Anwesenheitszeit vor Pause gerechnet (8 h), nicht auf die Arbeitszeit nach Pause (7,5 h). Geplanter und gestempelter Dienst rechnen gleich. Ist das fachlich/tariflich richtig, oder soll auf die bezahlte/geleistete Arbeitszeit nach Pause gerechnet werden? | Ist-Stand unverändert (8 h). Der Test hält den IST-STAND fest, KEINE Entscheidung. | `wp16c-korrekturrevision` (Differenz Samstag a2, 8 h) |
 
 ## Folgebefunde (WP-14c)
 

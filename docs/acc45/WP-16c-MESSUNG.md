@@ -161,6 +161,11 @@ Reproduzierbarkeit in `korrekturBeginnen` nicht geprüft ⇒ Altbestand rot (Sch
 `KORREKTUR_BASIS_FEHLT`, weiterhin fail-closed, aber nicht mehr der dokumentierte Grund); ungeplanter Stempel still bestätigt
 (`daten.mjs`) ⇒ Offline-Test rot.
 
+
+**Offen, nicht entschieden (E-29, Frage 10 in `wp16c-fragen.md`):** Der Samstagszuschlag wird auf die Anwesenheit von 8 h gerechnet, nicht auf die Arbeitszeit von 7,5 h nach Pause; geplanter und gestempelter Dienst rechnen gleich. Der Test hält den IST-STAND fest, KEINE Entscheidung.
+
+Für V4.0 ist die Korrektur nach Lohnexport per Betreiberentscheidung (2026-11-29) abgeschaltet; der Befund „Voll-PUT > RUMPF_MAX ab ~150×24/400×12, Korrektur nur über den WP-48-Teilweg“ wirkt damit erst bei der Aktivierung (V4.1), die Einordnung bleibt.
+
 ## CI
 
 Kleiner Maßstab (12 x 2 und 30 x 3, rund 20 s): `npm run pruefung:wp16c-messung` (`pruefungen/wp16c-messung.test.js`), in

@@ -107,3 +107,5 @@ Zahlen und Messumgebung (Celeron N4120, Windows, keine VPS-Werte): `WP-16c-MESSU
    optionale Verkürzung, kein Defekt.
 Tests: `wp16c-korrekturrevision` 35/35 (+2), `wp16c-messung` 5/5 (+1); drei Mutationen rot (siehe Messdokument).
 Weiterhin offen (Betreiber/extern): E-29, A-6, Fachfragen, VPS-Messung (auch 400 × 36), Prod-Altbestand, Aktivierung WP-48-Teilweg.
+
+**Offen, nicht entschieden (E-29, Frage 10 in `wp16c-fragen.md`):** Der Samstagszuschlag wird auf die Anwesenheit von 8 h gerechnet, nicht auf die Arbeitszeit von 7,5 h nach Pause; geplanter und gestempelter Dienst rechnen gleich. Der Test hält den IST-STAND fest, KEINE Entscheidung.

@@ -805,7 +805,7 @@ describe("Abnahme: Offline-Stempel während einer offenen Revision; Altbestand o
     expect(k.status, k.roh).toBe(200);
     const vor = await abschlussPost(t.l2, { aktion: "korrektur-freigeben" });
     expect([vor.status, vor.code], vor.roh).toEqual([409, KORREKTUR_DIFFERENZ_FEHLT]);
-    expect(vor.differenz.zeilen.map((z) => [z.personalnummer, z.lohnart, z.stunden])).toEqual([["P6", "1430", 8]]);   // genau der Samstag von a2 (Zuschlagsbasis wie im Plan: 8 h)
+    expect(vor.differenz.zeilen.map((z) => [z.personalnummer, z.lohnart, z.stunden])).toEqual([["P6", "1430", 8]]);   // genau der Samstag von a2 (Zuschlagsbasis wie im Plan: 8 h; OFFEN, nicht entschieden: E-29 / Frage 10 in wp16c-fragen.md, der Test hält den IST-STAND fest, KEINE Entscheidung)
     expect((await abschlussPost(t.l2, { aktion: "korrektur-freigeben", differenz: vor.differenz.abdruck })).status).toBe(200);
     const z2 = await abschlussPost(t.l1, { aktion: "abschliessen", trotzPrueffaellen: true });
     expect(z2.status, z2.roh).toBe(200);
