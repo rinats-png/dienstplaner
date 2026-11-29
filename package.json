@@ -23,7 +23,7 @@
     "pruefung:doku": "vitest run pruefungen/doku.test.js pruefungen/drift-sicherheit.test.js pruefungen/drift-regelwerk.test.js pruefungen/drift-wiederherstellung.test.js",
     "pruefung:herkunft": "vitest run pruefungen/herkunft-xff.test.js",
     "pruefung:betreiber-zweifaktor": "vitest run pruefungen/betreiber-zweifaktor.test.js pruefungen/rollen-zweifaktor.test.js pruefungen/rollen-zweifaktor-merken.test.js pruefungen/zugangscode-ersteinrichtung.test.js",
-    "pruefung:ablage": "vitest run pruefungen/ablage.test.js",
+    "pruefung:ablage": "vitest run pruefungen/ablage.test.js pruefungen/ablage-fremde-tmp.test.js --testTimeout=180000",
     "pruefung:aufraeumen": "vitest run pruefungen/aufraeumen.test.js",
     "pruefung:bremse-lokal": "vitest run pruefungen/bremse-lokal.test.js",
     "pruefung:anmeldesperre": "vitest run pruefungen/anmeldesperre.test.js",

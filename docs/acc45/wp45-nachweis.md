@@ -30,6 +30,11 @@ gelöschten Raums erschiene wieder.
 `ablage.mjs` versucht es deshalb unter Windows bis zu viermal erneut, zusammen höchstens etwa 50 ms. Unter Linux hat
 das keine Wirkung.
 
+**Aufräumen von Zwischendateien (Nachtrag 2026-11-29):** Beim ersten Schreibzugriff eines Prozesses auf einen Ordner entfernt
+`ablage.mjs` fremde `.tmp`-Dateien erst nach 60 s ohne Änderung (`FREMDE_TMP_ALTER_MS`); eine frischere gehört womöglich zu einem
+gleichzeitig schreibenden Prozess und bleibt liegen. Eigene `.tmp` (Prozessnummer im Namen) bleiben immer unberührt.
+Test: `pruefungen/ablage-fremde-tmp.test.js`.
+
 ## 2 kontoVereinzeln gegen Raumlöschung
 
 - `kontoVereinzeln` (`server/lib/konten.mjs`) läuft unter der Sperre `@konten`. Die Konstante `KONTEN_SPERRE` liegt
