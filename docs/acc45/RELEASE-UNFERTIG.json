@@ -149,6 +149,49 @@
       "sicherWerte": [
         "vorschau"
       ]
+    },
+    {
+      "id": "lohnexport",
+      "name": "Lohnexport bestätigen, CSV-Datei für die Lohnbuchhaltung und Korrekturrevision nach dem Lohnexport (WP-16, WP-16c)",
+      "variablen": [],
+      "quelltextKonstanten": [
+        {
+          "datei": "server/lib/monatsabschluss.mjs",
+          "name": "LOHNEXPORT_AN",
+          "sollWert": "false"
+        }
+      ],
+      "stand": "harte Konstante im Code (nicht über die Umgebung schaltbar), AUS: POST /api/monatsabschluss lohnexport und korrektur-beginnen/-freigeben/-verwerfen 409 LOHNEXPORT_NICHT_FREIGEGEBEN; Bedienelemente ausgeblendet. Bestehende Exportmarken im Bestand sperren das einfache Wiederöffnen weiter (fail-closed).",
+      "gruende": [
+        "Betreiberentscheidung 2026-11-29: V4.0 ohne aktivierten Lohnexport und ohne Korrekturrevisionen nach dem Lohnexport; beide kommen mit V4.1 nach externer fachlicher Prüfung (u. a. Lohnart 1200 Mehrarbeit als Kontostand, offene Frage A-6)."
+      ],
+      "vorbedingungen": [
+        "Externe fachliche Prüfung der Lohnausgabe (Lohnarten, Mehrarbeit A-6) und der Korrekturrevision (WP-16c).",
+        "Betreiberfreigabe; danach LOHNEXPORT_AN = true und diesen Eintrag entfernen."
+      ],
+      "quelle": "server/lib/monatsabschluss.mjs; server/funktionen/daten.mjs (POST /api/monatsabschluss); docs/acc45/wp16c-nachweis.md (V4.0-Schnitt)"
+    },
+    {
+      "id": "planer",
+      "name": "Planer: Planvorschlag, Übernahme, Verbessern und Planer-Aggregate (WP-I7, WP-I8, WP-I9)",
+      "variablen": [],
+      "quelltextKonstanten": [
+        {
+          "datei": "server/lib/engine/planer.mjs",
+          "name": "PLANER_AN",
+          "sollWert": "false"
+        },
+        {
+          "datei": "server/lib/engine/planeraggregate.mjs",
+          "name": "PLANER_AGGREGATE_AN",
+          "sollWert": "false"
+        }
+      ],
+      "stand": "harte Konstanten im Code (nicht über die Umgebung schaltbar), AUS: Vorschlag, Übernahme und Verbessern 409 planer-nicht-freigegeben; die Planvorschlag-Fläche im Monatsplan ist ausgeblendet (V4.0-Schnitt). Nur die isolierte E2E-Testumgebung (e2e/planer-testfreigabe.mjs, nie im Image) setzt PLANER_AN beim Laden auf true.",
+      "gruende": [
+        "Intelligence-Planer nicht freigegeben (Scope V4.0); Freigabe erst nach fachlicher Abnahme und Betreiberfreigabe."
+      ],
+      "quelle": "server/lib/engine/planer.mjs; server/lib/engine/planeraggregate.mjs; docs/acc45/WP-I7-nachweis.md"
     }
   ]
 }

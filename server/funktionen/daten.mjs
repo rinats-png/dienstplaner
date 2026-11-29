@@ -55,7 +55,8 @@ import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSc
 import { selbstauskunftStellen, selbstauskunftEntscheiden } from "../lib/selbstauskunft.mjs";
 import { schreibKontext } from "../lib/schreibkontext.mjs";
 import { abschlussSperre, abschlussWiderspruch, abschliessen, wiederoeffnen, lohnexportBestaetigen, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
-  monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur } from "../lib/monatsabschluss.mjs";
+  monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur,
+  LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
@@ -2890,6 +2891,14 @@ async function behandeln(req, context, ctx) {
       }
       const bM = await bremse("schreiben", kM);
       if (!bM.frei) return zuVielAntwort(bM.wartet);
+      /* V4.0-Schnitt (Betreiberentscheidung 2026-11-29): Lohnexport und Korrektur nach dem Lohnexport sind nicht freigegeben
+         (LOHNEXPORT_AN, harte Konstante) — wie der Planer: erst die Rolle, dann die Bremse, dann Absage mit Spur, ohne den Bestand
+         zu lesen oder zu schreiben. Gilt auch für alte Oberflächen und direkte Aufrufe. */
+      if (LOHNEXPORT_AKTIONEN.includes(aktionM) && /** @type {boolean} */ (LOHNEXPORT_AN) !== true) {
+        await protokoll("schreiben", kM, "abgewiesen", `Monatsabschluss ${aktionM} ${monatM}: nicht freigegeben`, wer);
+        return antwort({ fehler: "Lohnexport und Korrektur nach dem Lohnexport sind in dieser Version nicht freigegeben. Nichts geändert.",
+          code: LOHNEXPORT_NICHT_FREIGEGEBEN }, 409);
+      }
       const werM = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
       /* Positivliste (WP-16c, Review): nur diese Felder des Rumpfes erreichen die Monatsabschluss-Funktionen; interne Schalter
          (etwa die Vorschau der Freigabe) lassen sich von außen nicht setzen. */
