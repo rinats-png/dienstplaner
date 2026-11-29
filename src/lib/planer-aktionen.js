@@ -10,7 +10,7 @@
    ========================================================================== */
 import * as SP from "../speicher.js";
 import { kiAbsichtAnwenden, kiSteuerungBestaetigt } from "./ki-steuerung-aktionen.js";
-import { sitzRolle, sitzRolleText, einteilungZumAnheften, mitAnheftung, ohneAnheftung, anheftungBestaetigt, planerWegFehler } from "./planer-oberflaeche.js";
+import { sitzRolle, sitzRolleText, einteilungZumAnheften, mitAnheftung, ohneAnheftung, anheftungBestaetigt, planerWegFehler, VORSCHLAG_FEHLER } from "./planer-oberflaeche.js";
 import { ANGEHEFTET_FELD } from "../../server/lib/engine/anheften.mjs";
 
 /** Obergrenze für das Warten auf eine Rückmeldung des Speicherwegs (ms). */
@@ -128,7 +128,10 @@ export function planerAktionen(k) {
 
     /* Planvorschlag erzeugen, prüfen, übernehmen, zurücknehmen (WP-I7 Stufe 3): eigene Server-Wege, nie PUT /api/bestand. Jede Aktion liefert
        { ok, text, daten, code?, unklar?, verbraucht? }; die Texte stammen aus der Kennungstabelle (planerWegFehler), nie vom Server. */
-    planerVorschlagErzeugen: (ym) => planerWeg(k, "planer-vorschlag", { ym }, { gut: (d) => Array.isArray(d.eintraege) }),
+    /* B-4 Schritt 2: der Vorschlag rechnet im Hintergrund (die Verbessern-Oberfläche folgt mit WP-I9 PR-C und nutzt denselben Abfrageweg) (Antwort 202 { auftragId }); die Aktion fragt den Auftrag ab, bis er
+       beendet ist. `o.fortschritt(stand)` meldet Warteschlange und Phase; planerBerechnungAbbrechen() bricht die laufende Berechnung ab. */
+    planerVorschlagErzeugen: (ym, o = {}) => planerWeg(k, "planer-vorschlag", { ym }, { auftrag: true, fortschritt: o.fortschritt, gut: (d) => Array.isArray(d.eintraege) }),
+    planerBerechnungAbbrechen: () => berechnungAbbrechen(),
     planerAuswahlPruefen: (vorschlag, auswahl) => planerWeg(k, "planer-uebernahme", { vorschlag, auswahl }, { gut: (d) => d.geprueft === true && d.geschrieben === false }),
     planerUebernehmen: (vorschlag, auswahl) => planerWeg(k, "planer-uebernahme", { vorschlag, auswahl, bestaetigt: true }, { schreibend: true, gut: (d) => d.geschrieben === true }),
     planerRueckgaengigListe: (ym) => planerWeg(k, "planer-rueckgaengig-liste", { ym }, { lesen: true, gut: (d) => Array.isArray(d.eintraege) }),
@@ -225,6 +228,7 @@ async function planerWeg(k, weg, rumpf, o) {
       return { ok: false, text: f.text, daten: null, status: 0, code: f.code, unklar: f.unklar, verbraucht: f.verbraucht };
     }
     const d = r.daten && typeof r.daten === "object" && !Array.isArray(r.daten) ? r.daten : {};
+    if (o.auftrag === true && r.status === 202 && d.ok === true && typeof d.auftragId === "string") return await auftragAbwarten(k, d.auftragId, o);
     if (r.status >= 200 && r.status < 300 && d.ok === true && o.gut(d)) {
       if (schreibend) await neuLaden(k);
       return { ok: true, text: "", daten: d, status: r.status };
@@ -238,5 +242,69 @@ async function planerWeg(k, weg, rumpf, o) {
     return { ok: false, text: f.text, daten: d, status: r.status, code: f.code, unklar: f.unklar, verbraucht: f.verbraucht };
   } finally {
     if (o.lesen !== true) planerLauf.aktiv = false;
+  }
+}
+
+/* ------------------------------------------------------------------ Berechnung im Hintergrund (B-4 Schritt 2) */
+
+/** Abfrage eines Planer-Auftrags: Abstand und Gesamtfrist (die Laufzeitgrenze des Servers liegt bei 90 s, dazu Warteschlange). */
+const AUFTRAG_ABFRAGE = Object.freeze({ abstandMs: 1500, hoechstMs: 240000, fehlversuche: 3 });
+/** Die laufende Berechnung (höchstens eine zugleich, wie planerLauf). */
+const berechnung = { auftragId: /** @type {string | null} */ (null), abbrechen: false };
+const warte = (ms) => new Promise((res) => setTimeout(res, ms));
+const ENDZUSTAND = new Set(["fertig", "fehlgeschlagen", "abgebrochen", "veraltet"]);
+
+/** Bricht die laufende Berechnung ab (der Server beendet sie und gibt den Platz frei). Ohne laufende Berechnung: nichts. */
+async function berechnungAbbrechen() {
+  const id = berechnung.auftragId;
+  if (!id) return { ok: false, text: "" };
+  berechnung.abbrechen = true;
+  try { await SP.planerAuftragSenden(id, { abbrechen: true }); } catch { /* die Abfrage meldet den Ausgang */ }
+  return { ok: true, text: VORSCHLAG_FEHLER["planer-abgebrochen"] };
+}
+
+/**
+ * Fragt den Auftrag ab, bis er beendet ist. Erfolg NUR mit `zustand: fertig` und einem zur Aktion passenden Datensatz (`gut`); sonst ein Fehler mit
+ * dem Text der Kennung. Nach der Gesamtfrist wird der Auftrag abgebrochen (nie still weiterlaufen lassen). Schreibt nichts.
+ * @param {any} k @param {string} auftragId @param {{ gut: (d: any) => boolean, fortschritt?: (f: any) => void }} o
+ */
+async function auftragAbwarten(k, auftragId, o) {
+  const fehler = (code, daten = null, status = 0) => ({ ok: false, text: VORSCHLAG_FEHLER[code] || UNEINDEUTIG, daten, status, code });
+  const melden = (f) => { try { if (typeof o.fortschritt === "function") o.fortschritt(f); } catch { /* nur Anzeige */ } };
+  berechnung.auftragId = auftragId; berechnung.abbrechen = false;
+  const start = Date.now();
+  let fehlversuche = 0;
+  try {
+    melden({ zustand: "wartet", position: null, fortschritt: null });
+    for (;;) {
+      if (berechnung.abbrechen) return fehler("planer-abgebrochen");
+      if (Date.now() - start > AUFTRAG_ABFRAGE.hoechstMs) {
+        try { await SP.planerAuftragSenden(auftragId, { abbrechen: true }); } catch { /* nichts geschrieben: es wird nur gerechnet */ }
+        return fehler("planer-wartezeit");
+      }
+      await warte(AUFTRAG_ABFRAGE.abstandMs);
+      if (berechnung.abbrechen) return fehler("planer-abgebrochen");
+      let a;
+      try {
+        a = await SP.planerAuftragSenden(auftragId);
+      } catch (e) {
+        if (e && e.message === "nicht-angemeldet") { const f = planerWegFehler(401, null); return { ok: false, text: f.text, daten: null, status: 401, code: f.code }; }
+        if (++fehlversuche >= AUFTRAG_ABFRAGE.fehlversuche) return fehler("auftrag-unbekannt");
+        continue;
+      }
+      fehlversuche = 0;
+      const d = a.daten && typeof a.daten === "object" && !Array.isArray(a.daten) ? a.daten : {};
+      if (a.status !== 200 || d.ok !== true) { const f = planerWegFehler(a.status, d); return { ok: false, text: f.text, daten: d, status: a.status, code: f.code }; }
+      if (!ENDZUSTAND.has(d.zustand)) { melden(d); continue; }
+      const e = d.ergebnis && typeof d.ergebnis === "object" && !Array.isArray(d.ergebnis) ? d.ergebnis : null;
+      if (d.zustand === "fertig" && e && e.ok === true && o.gut(e)) return { ok: true, text: "", daten: e, status: Number.isInteger(d.ergebnisStatus) ? d.ergebnisStatus : 200 };
+      if (d.zustand === "abgebrochen") return fehler("planer-abgebrochen");
+      if (d.zustand === "veraltet") { const f = planerWegFehler(409, { code: "seit-vorschlag-geaendert" }); return { ok: false, text: f.text, daten: null, status: 409, code: f.code }; }
+      /* fehlgeschlagen: fachliche Absage (Datensatz wie früher, z. B. nicht planungsreif) oder Ausfall der Berechnung (nur die Kennung). */
+      const f = e ? planerWegFehler(d.ergebnisStatus, e) : planerWegFehler(500, { code: d.code });
+      return { ok: false, text: f.text, daten: e, status: Number.isInteger(d.ergebnisStatus) ? d.ergebnisStatus : 500, code: f.code };
+    }
+  } finally {
+    berechnung.auftragId = null; berechnung.abbrechen = false;
   }
 }
