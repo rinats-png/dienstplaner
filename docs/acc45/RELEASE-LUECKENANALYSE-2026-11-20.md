@@ -192,3 +192,26 @@ In der Reihenfolge des Ablaufs. Einzelheiten im Produktionsweg-Dokument §2.
 7. **B-3, B-5:** Umgebung `produktion` mit Prüfer, Werte nur dort (erst für den zweiten Wechsel über `deploy.yml`).
 8. **Migrationsfreigabe** und **Freigabedatei** `docs/acc45/releases/<id>.freigabe.json` commiten (RELEASE-PROZESS §5).
 9. **Merge-Freigabe nach `main`** für den Kandidaten (B-9) — Voraussetzung für das Bild (REL-3).
+
+## Paketabschluss 2026-11-29 (unabhängige Paketprüfung REL-1)
+
+Geprüft auf `integration/release-v4` **f6b12686** (Prüfer: Sonnet, nicht Autor). Maßstab: Feld `akzeptanz` von REL-1 in `work-packages.json`.
+Test: `pruefungen/release-pruefung.test.js` einzeln (`TZ=UTC`, `--maxWorkers=1`): 295 grün, 29 übersprungen, 1 rot. Der rote Test
+(„Repository-Stand: alle Vorlagen dieser Art sind gelistet“, Z. 1421) meldet ausschließlich `node_modules (Mode 120000, Symlink …)`: das ist die
+Verknüpfung (Junction) des Prüf-Arbeitsbaums, die das Werkzeug zu Recht ablehnt; in einem regulären Checkout und in der CI gibt es sie nicht. Kein Befund am Repository.
+
+| Kriterium | Ergebnis | Beleg |
+|---|---|---|
+| Werkzeug prüft G1–G10 maschinenlesbar | erfüllt | `werkzeug/release-pruefung.mjs`, Gates G1–G10 in `RELEASE-PROZESS.md` Abschnitt 6; 295 Tests grün |
+| Ausgabe JSON | erfüllt | Test „CLI … JSON auf stdout“ (`release-pruefung.test.js` Z. 683) |
+| Exit 0 nur bei GO | erfüllt | Exit-Codes 0 (GO online), 1 (NO-GO), 2 (Aufruf, z. B. ohne `--kandidat`, selbst aufgerufen), 3 (offline/übersteuert); Tests Z. 683, 1059–1067, 2673–2685 |
+| fail-closed bei fehlenden Angaben | erfüllt | „fail-closed“ je Gate (`release-pruefung.mjs` Z. 394, 589, 840–842); Auflage A1 (G8: `CI_FAILED`, unbekannter Status und fehlende `prio` blockieren; Tests Z. 2194–2211) |
+| Lückenanalyse je Anforderung mit Datei:Zeile | erfüllt | Abschnitte 1 und 2 dieses Dokuments: elf Anforderungen, Belege mit Datei:Zeile (z. B. `deploy.yml:74-78`, `deploy/compose.yml:27`) |
+| Richtlinie Phase 0–6 | erfüllt | `RELEASE-PROZESS.md` Abschnitt 4, Tabelle Phase 0 bis 6 (mit 2b) |
+| Workflow-Vorschlag nur als Text | erfüllt | `RELEASE-PROZESS.md` Anhang A „nur Text“; der Merge von PR #427 (8e67ac0e) ändert keine Datei unter `.github` (`git diff --stat 8e67ac0e^1 8e67ac0e`) |
+| unabhängiges Review | erfüllt (Selbstauskunft) | #427: sieben Opus-Runden, Endurteil 2026-11-22 MIT AUFLAGEN A1–A5 (`REVIEW-NACHWEIS-2026-11-22.md`); die Auflagen setzen #477 (A1, A2, A4, A5; a1c8eafa) und #473 (A3; 16b4cdfb) um, beide von Opus (nicht Autor) mit MERGE-OK geprüft (`REVIEW-NACHWEIS-2026-11-24.md`); A1, A2, A4 hier erneut im Code und in der Doku gesehen (`release-pruefung.mjs` Z. 267–269, Test Z. 850, `RELEASE-PROZESS.md` Z. 260–264) |
+
+Die Review-Belege sind Selbstauskünfte des Koordinators, kein GitHub-Review eines anderen Kontos (Vermerk in den Nachweisdateien). Eine eigene spätere Positivzeile für #427 („Delta MERGEBAR“) in einer `REVIEW-NACHWEIS`-Datei gibt es nicht; die Prüfung des Auflagen-PR #477 gilt hier als Delta-Review der Auflagen. Wer G2 für den Kandidaten braucht, sollte diese Zeile ergänzen (Koordinator).
+**Offene Befunde:** keine (H-b, H-d, H-e, N1, N2 laut SSOT-Notiz erledigt).
+**Betreiberanteile, nicht Teil der REL-1-Akzeptanz:** Branch-Schutz und Rulesets, CODEOWNERS für Release-Pfade (E14; offene PRs #637 und #641), Umgebung `produktion`, Freigabedatei, Kadenz (`BETREIBERAUFGABEN.md`, `BETREIBERAUFGABEN-RELEASE.md`). REL-2 bis REL-4 bleiben BLOCKED.
+Folge: Status `INTEGRATED` (`reviewt` und `integriert` mit Beleg); `stagingGeprueft`, `fachlichFreigegeben`, `produktiv` unverändert nein.

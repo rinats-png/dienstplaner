@@ -46,3 +46,18 @@ Siehe Bericht des Koordinators: Lauf `pruefung:einladungen` (Datei `abn-a2-s2-si
 - S2-b (eigene Bremsart für das Einlösen, Gesamtgrenze „Vorschlag 200 je 300 s“) ist **nicht** Teil dieses Pakets und bleibt eine
   Betreiberentscheidung (Bewertung § 8 Nr. 3).
 - Die Annahme von ABN-S2 für Pilot Form I (G9) ist Betreiberentscheidung und hier nicht vorweggenommen.
+
+## 6. Paketabschluss 2026-11-29 (unabhängige Paketprüfung)
+
+Geprüft auf `integration/release-v4` **f6b12686** (Prüfer: Sonnet). Ergebnis: **0 von 3 Kriterien vollständig erfüllt, Status bleibt `READY`, keine Statusänderung.**
+Das Paket ist laut `work-packages.json` eine reine Betreiberhandlung („Dateien: Betriebsumgebung des Betreibers, keine Repo-Dateien“; `tests`: „Nachweis durch den Betreiber“).
+Im Repo ist nichts mehr umzusetzen: Der einzige technische Anteil (Alarmschlüssel `anmelden · gebremst (gesamt)` per Test festhalten) steht in
+`pruefungen/abn-a2-s2-sicherheit.test.js` (S2-2, Alarmprüfung um Z. 533 bis 537; Datei einzeln gelaufen: 21/21 grün).
+
+| Kriterium | Ergebnis | Rest (Art, Aufwand) |
+|---|---|---|
+| S2-d: Alarm oder tägliche Auswertung auf `anmelden · gebremst (gesamt)` eingerichtet, Lesenachweis | offen (Repo-Anteil belegt) | Betreiber: Kanal und Schwelle festlegen, einrichten, Lesenachweis (Datum, Kanal ohne Adresse); rund 0,25 PT beim Betreiber |
+| S2-e: Betriebsregel „frische Betreibersitzung vor Eingriffen“ schriftlich bestätigt | offen | Betreiber: schriftliche Bestätigung; Minuten |
+| `CENTRIC_VERTRAUTE_PROXYS` in der Betriebsumgebung korrekt gesetzt und nachgewiesen | nicht prüfbar | Betreiber: Beleg ohne Adresse im Repo (Logzeile, `vertrauteProxys: true` in `/einrichten/umgebung`); kein Zugriff auf die Betriebsumgebung |
+
+Umsetzung durch Claude ist nicht möglich und wäre unbelegt. Zur Gruppe: `ABN-S2` (BLOCKED) wartet auf die Betreiberentscheidung zur Annahme für Pilot Form I (Bewertung Abschnitt 7 empfiehlt TEILWEISE mit S2-d und S2-e; die Annahmetexte in 7.1 sind nur Vorschlag). `ABN-S2-b` (BLOCKED, Abhängigkeit ABN-S2) braucht zusätzlich die Betreiberentscheidung zum Grenzwert (Vorschlag 200 je 300 s) und erst danach Code, Last- und Negativtest und Opus-Review (1 bis 2 PT, verbindlich vor Pilot Form II).
