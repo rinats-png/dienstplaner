@@ -51,6 +51,22 @@ async function zumPlan(page, testInfo, k, ym = PLANER_YM) {
 }
 /** Bis jeder schon angefragte PUT /api/bestand dieser Seite beantwortet ist (Bedingung, keine Wartezeit; nicht ein erst beim Schließen entstehender). */
 const schreibruhe = async (page) => { const v = SCHREIBEN.get(page); if (v) await v.abgeschlossen(); };
+/** Bis der Stand des Bestands zweimal hintereinander gleich gelesen wird (höchstens 10 s, Abstand 300 ms, Bedingung statt Wartezeit).
+    Fängt einen Schreibvorgang ab, der erst nach der Schreibruhe ankommt (z. B. der keepalive-PUT der Seite des Vorgängertests): Er
+    würde den Vorschlag zwischen „erstellen“ und „prüfen“ zu Recht ungültig machen (409 seit-vorschlag-geaendert). Gelesen wird mit
+    dem Zugang dieser Seite über die Anfrage-Schnittstelle (nicht über die Seite, kein Schreiben). */
+async function standRuhe(page) {
+  let vorher = null;
+  await expect.poll(async () => {
+    const token = await page.evaluate(() => { try { return sessionStorage.getItem("centric:token") || localStorage.getItem("centric:token"); } catch { return null; } });
+    const a = await page.request.get("/api/bestand", { headers: token ? { authorization: `Bearer ${token}` } : {} });
+    const d = a.ok() ? await a.json().catch(() => null) : null;
+    const jetzt = d && d.etag != null ? String(d.etag) : null;
+    const ruhig = jetzt !== null && jetzt === vorher;
+    vorher = jetzt;
+    return ruhig;
+  }, { timeout: 10000, intervals: [300], message: "Stand des Bestands wird nicht ruhig (zweimal gleich gelesen) vor „Vorschlag erstellen“" }).toBe(true);
+}
 const istWeg = (weg) => (r) => r.request().method() === "POST" && new URL(r.url()).pathname === `/api/${weg}`;
 /** Antwort eines Planer-Wegs zu einer Bedienung abwarten und prüfen; die Kennung steht bei einem Fehlschlag in der Meldung. */
 async function wegAntwort(page, weg, bedienen, erwartet) {
@@ -76,6 +92,7 @@ async function oeffnen(page) {
 }
 async function erstellen(page) {
   await schreibruhe(page);
+  await standRuhe(page);
   await wegAntwort(page, "planer-vorschlag", () => knopf(page, "Vorschlag erstellen").click(), 201);
   await expect(flaeche(page).getByText(/^\d+ Einteilungen? vorgeschlagen\.$/)).toBeVisible({ timeout: 60000 });
   await expect(flaeche(page).locator('[data-testid="planer-bericht"]'), "Erfüllungsbericht sichtbar").toBeVisible();
@@ -153,6 +170,7 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await page.keyboard.press("Tab");
     await expect(knopf(page, "Vorschlag erstellen")).toBeFocused();
     await schreibruhe(page);
+    await standRuhe(page);
     await wegAntwort(page, "planer-vorschlag", () => page.keyboard.press("Enter"), 201);
     await expect(flaeche(page).getByText(/^\d+ Einteilungen? vorgeschlagen\.$/)).toBeVisible({ timeout: 60000 });
 
