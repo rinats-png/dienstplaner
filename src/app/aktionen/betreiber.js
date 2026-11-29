@@ -2,7 +2,7 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { heute } from "../../lib/datum.js";
 import { stat, baueRechnung, rechnungPDF, rechnungHTML } from "../../lib/fachlogik.js";
-import { baueAusAnlage } from "../../lib/mandant-anlage.js";
+import { baueAusAnlage, anlageRuhezeitFehler } from "../../lib/mandant-anlage.js";
 import { mehrzahl } from "../../lib/rollen.js";
 import { pilotSetzen, paketTag, zustimmungErfassen, grundlageErfassen, paketSchalten, grundEntziehen } from "../../paketlogik.js";
 import { paketVon } from "../../stufen.js";
@@ -66,12 +66,17 @@ export function aktionenBetreiber(k) {
         `Aussetzung zurückgenommen bei ${m.name}`);
       }),
       setzeTarifFeld: (id, k, v) => upd((s) => ({ ...s, tarife: s.tarife.map((t) => t.id === id ? { ...t, [k]: v } : t) })),
-      neuerMandant: (f) => upd((s) => {
-        const m = baueAusAnlage(f);
-        melde(`${m.name} angelegt · ${m.einheiten.filter((e) => !e.pool).length} ${mehrzahl(f.einheitLabel)}, ${m.dienstarten.length} Dienstarten.`);
-        return bLog({ ...s, mandanten: [...s.mandanten, m] },
-          `Mandant „${m.name}" eingerichtet: ${m.einheiten.filter((e) => !e.pool).length} Einheiten`);
-      }),
+      neuerMandant: (f) => {
+        /* WP-22: Ruhezeit wie der Server prüfen, BEVOR der Betrieb entsteht (sonst läge ein abgewiesener Bestand in der Warteschlange). */
+        const rzFehler = anlageRuhezeitFehler(f);
+        if (rzFehler) return melde(`Betrieb nicht angelegt. ${rzFehler}`);
+        return upd((s) => {
+          const m = baueAusAnlage(f);
+          melde(`${m.name} angelegt · ${m.einheiten.filter((e) => !e.pool).length} ${mehrzahl(f.einheitLabel)}, ${m.dienstarten.length} Dienstarten.`);
+          return bLog({ ...s, mandanten: [...s.mandanten, m] },
+            `Mandant „${m.name}" eingerichtet: ${m.einheiten.filter((e) => !e.pool).length} Einheiten`);
+        });
+      },
       /* Pilotbetrieb: nur der Betreiber (diese Konsole), mit Protokoll. */
       /* Pilot: gesonderte, protokollierte Betreiberentscheidung je Betrieb, mit Pflichtgrund.
          Kein Standard- und kein Migrationspfad setzt ihn. */

@@ -308,3 +308,17 @@ BR-Zählung lange Dienste, abgelaufene Monate 2026 in Planprüfung und BR-Auswer
 widersprüchliche 422 ohne Speichern, stimmig 200) und Z1–Z4 (HTTP: gespeicherter Märzplan 2026 blockiert nichts;
 März 2027 403 „Ruhezeit unter 11 Stunden“, nichts gespeichert; Oktober 2027 mit Dienst bis Mitternacht 200; gewöhnliches
 Wochenende 403); `fachpruefung-server.test.js` (Merker allein: Sperre). Mutationen siehe PR-Beschreibung.
+
+## Nachtrag 2026-11-29: Anlage: Rückmeldung (Review zu #635)
+
+Die Betreiber-Anlage (`MandantAnlegen`) lässt die Ruhezeit frei eintippen. Ein Wert außerhalb 11 bis 24 h hätte den Betrieb
+zuerst im Browser angelegt und wäre dann am Server mit 422 gescheitert (Leiste „unbekannt“, nur „Noch einmal senden“).
+Jetzt prüft `akt.neuerMandant` (`src/app/aktionen/betreiber.js`) mit `anlageRuhezeitFehler` (`src/lib/mandant-anlage.js`,
+dieselbe Regel `ruhezeitEinstellungFehler`) VOR dem Anlegen: Bei einem ungültigen Wert (10, 25, Text, leer, NaN) entsteht
+kein Betrieb, die Meldung nennt den Grund („Betrieb nicht angelegt. Die Mindestruhezeit …“); es liegt nie ein abgewiesener
+Bestand in der Warteschlange. Die eingefrorenen Dateien (`speicherlage.jsx`, `mandantanlegen.jsx`) blieben unberührt.
+Restpunkte: (a) Maske schließt bei Ablehnung: optional, vor Betreiber-Aktivierung nachziehen. (b) aria-Feldfehler am
+Eingabefeld: optional (beides bräuchte eine Änderung der eingefrorenen `mandantanlegen.jsx`). (c) Abgelehnter Bestand ohne
+Verwerfen-Weg in `speicherlage.jsx` (eingefroren): für die Betreiber-Anlage nicht mehr erreichbar; generell
+releaseblockierend, falls ein anderer Weg zu einem abgelehnten Bestand besteht.
+Prüfung: `pruefungen/ruhezeit-anlage-rueckmeldung.test.js` (14 Fälle; Mutation Prüfung entfernt: 9 rot).

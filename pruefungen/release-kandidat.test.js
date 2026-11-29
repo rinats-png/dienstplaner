@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { trockenlauf, rcAnlegen, unterlagenSchreiben, pfadklasse, pfadklassenZaehlen, lauf, main, argumenteLesen, aufrufErlaubt, ausfuehrenModus, ausfuehrungOffen, CI_HINWEIS } from "../werkzeug/release-kandidat.mjs";
+import { trockenlauf, rcAnlegen, unterlagenSchreiben, pfadklasse, pfadklassenZaehlen, lauf, main, argumenteLesen, aufrufErlaubt, ausfuehrenModus, ausfuehrungOffen, CI_HINWEIS, statuswechselAuswerten, statuswechselZeilen } from "../werkzeug/release-kandidat.mjs";
 
 const WZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../werkzeug/release-kandidat.mjs");
 const ID = "v4-test";
@@ -645,5 +645,143 @@ describe("Testlücken aus dem Review", () => {
 
   it("Warnung: Vorlagen-Hashes kommen vom Werkzeug des Checkouts", () => {
     expect(lauf1().warnungen.join(" ")).toContain("Werkzeug-Checkouts");
+  });
+});
+
+describe("Statuswechsel seit der Basis (reine Anzeige)", () => {
+  const st = (r, i, t, g) => ({ implementiert: { wert: true, beleg: "x" }, lokalGetestet: { wert: true, beleg: "x" }, reviewt: { wert: r, beleg: r === true ? "Review #1" : null }, integriert: { wert: i, beleg: i === true ? "#5 (abc)" : null } });
+  const p = (id, prio, status, extra = {}) => ({ id, prio, status, pr: ["#5"], stufen: st(true, true), ...extra });
+  const aus = (alt, neu, freigabe) => statuswechselAuswerten({ pakete: alt }, { pakete: neu }, freigabe);
+
+  it("legitimer Wechsel mit Review und PR: gelistet, nicht auffällig", () => {
+    const r = aus([p("A", "P0", "REVIEW")], [p("A", "P0", "INTEGRATED")]);
+    expect(r.bewertbar).toBe(true);
+    expect(r.gesamt).toBe(1); expect(r.pruefenGesamt).toBe(0);
+    expect(r.zeilen[0]).toMatchObject({ id: "A", vorher: "REVIEW", nachher: "INTEGRATED", pr: ["#5"], pruefen: false });
+    expect(r.zeilen[0].reviewt.beleg).toBe("Review #1");
+    expect(r.hinweis).toContain("keine Freigabepflicht");
+  });
+  it("auffälliger Wechsel ohne Review-Beleg, ohne PR, ohne Integration: PRÜFEN mit Gründen", () => {
+    const r = aus([p("A", "P1", "READY")], [p("A", "P1", "DONE", { pr: [], stufen: st(false, false) })]);
+    expect(r.pruefenGesamt).toBe(1);
+    const g = r.zeilen[0].gruende.join(" | ");
+    expect(g).toContain("reviewt nicht true"); expect(g).toContain("integriert nicht true");
+    expect(g).toContain("kein PR"); expect(g).toContain("kein Review-Beleg");
+    const t = statuswechselZeilen(r).join(" ");
+    expect(t).toContain("PRÜFEN A P1 [Status+PR-Zuordnung+Review-Stufe] READY->DONE"); expect(t).toContain("reine Anzeige"); expect(t).toContain("kein Blocker");
+  });
+  it("reviewt=teilweise gilt als nicht erfüllt; Review-Beleg leer allein ist auffällig", () => {
+    const a = aus([p("A", "P0", "READY")], [p("A", "P0", "INTEGRATED", { stufen: { ...st(true, true), reviewt: { wert: "teilweise", beleg: "x" } } })]);
+    expect(a.zeilen[0].pruefen).toBe(true);
+    const b = aus([p("A", "P0", "READY")], [p("A", "P0", "INTEGRATED", { stufen: { ...st(true, true), reviewt: { wert: true, beleg: "  " } } })]);
+    expect(b.zeilen[0].gruende).toEqual(["kein Review-Beleg"]);
+  });
+  it("PR fehlt, aber Integrationsbeleg vorhanden: nicht auffällig", () => {
+    const r = aus([p("A", "P0", "READY")], [p("A", "P0", "INTEGRATED", { pr: [] })]);
+    expect(r.pruefenGesamt).toBe(0);
+  });
+  it("P2/P3-Wechsel und unveränderte Pakete sind nicht gelistet", () => {
+    const r = aus([p("A", "P2", "READY"), p("B", "P1", "INTEGRATED"), p("C", "P3", "READY")], [p("A", "P2", "INTEGRATED", { pr: [] }), p("B", "P1", "INTEGRATED"), p("C", "P3", "DONE")]);
+    expect(r.gesamt).toBe(0); expect(r.zeilen).toEqual([]);
+  });
+  it("neu hinzugekommenes erledigtes Paket wird als neu gelistet; offenes neues nicht", () => {
+    const r = aus([], [p("N", "P0", "INTEGRATED", { stufen: st(false, true) }), p("O", "P0", "READY")]);
+    expect(r.zeilen.map((z) => [z.id, z.art, z.vorher, z.pruefen])).toEqual([["N", "neu", null, true]]);
+  });
+  it("herabgestufter Status wird gelistet, ohne PRÜFEN", () => {
+    const r = aus([p("A", "P0", "INTEGRATED")], [p("A", "P0", "REVIEW")]);
+    expect(r.zeilen[0]).toMatchObject({ arten: ["Status"], vorher: "INTEGRATED", nachher: "REVIEW", pruefen: false });
+  });
+  it("VERIFIED zählt wie DONE/INTEGRATED", () => {
+    const r = aus([p("A", "P1", "INTEGRATED")], [p("A", "P1", "VERIFIED")]);
+    expect(r.zeilen[0].nachher).toBe("VERIFIED");
+  });
+  it("entferntes offenes P0/P1-Paket und Prioritätssenkung eines offenen Pakets: PRÜFEN; entferntes erledigtes nicht", () => {
+    const r = aus([p("E", "P0", "READY"), p("F", "P1", "DONE"), p("S", "P1", "READY")], [p("S", "P2", "READY")]);
+    const m = Object.fromEntries(r.zeilen.map((z) => [z.id, z]));
+    expect(m.E.pruefen).toBe(true); expect(m.E.art).toBe("entfernt");
+    expect(m.F.pruefen).toBe(false);
+    expect(m.S.pruefen).toBe(true); expect(m.S.arten).toEqual(["Priorität"]);
+  });
+  it("Betreiberentscheidung und notiz werden angezeigt, heben PRÜFEN aber nicht auf", () => {
+    const r = aus([p("A", "P0", "READY")], [p("A", "P0", "DONE", { pr: [], stufen: st(false, false), notiz: "Entscheidung 2026-11-29" })], { akzeptiertePakete: [{ id: "A", grund: "Betreiber nimmt an" }] });
+    expect(r.zeilen[0]).toMatchObject({ betreiberentscheidung: "Betreiber nimmt an", notiz: "Entscheidung 2026-11-29", pruefen: true });
+  });
+  it("Art der Änderung je Weg: Priorität, PR-Zuordnung, Review-Stufe", () => {
+    // Priorität P1 -> P3 bei offenem Paket
+    let x = aus([p("A", "P1", "READY")], [p("A", "P3", "READY")]).zeilen[0];
+    expect(x.arten).toEqual(["Priorität"]); expect(x.pruefen).toBe(true);
+    // Priorität gesenkt bei bereits erledigtem Paket: gelistet, nicht auffällig
+    x = aus([p("A", "P1", "INTEGRATED")], [p("A", "P2", "INTEGRATED")]).zeilen[0];
+    expect(x.arten).toEqual(["Priorität"]); expect(x.pruefen).toBe(false);
+    // PR-Liste geleert bei offenem Paket (G8 wertet es dann nicht mehr aus)
+    x = aus([p("A", "P0", "READY")], [p("A", "P0", "READY", { pr: [] })]).zeilen[0];
+    expect(x.arten).toEqual(["PR-Zuordnung"]); expect(x.pruefen).toBe(true); expect(x.gruende.join()).toContain("#5");
+    // PR-Liste ersetzt, aber noch ein PR vorhanden: auch bei offenem Paket PRÜFEN (ein PR wurde entfernt)
+    x = aus([p("A", "P0", "READY")], [p("A", "P0", "READY", { pr: ["#6"] })]).zeilen[0];
+    expect(x.arten).toEqual(["PR-Zuordnung"]); expect(x.pruefen).toBe(true);
+    // PR nur ergänzt: gelistet, nicht auffällig
+    x = aus([p("A", "P0", "READY")], [p("A", "P0", "READY", { pr: ["#5", "#6"] })]).zeilen[0];
+    expect(x.pruefen).toBe(false);
+    // pr keine Liste mehr
+    x = aus([p("A", "P0", "READY")], [p("A", "P0", "READY", { pr: "#5" })]).zeilen[0];
+    expect(x.pruefen).toBe(true);
+    // reviewt false -> true mit Beleg und PR: gelistet, nicht auffällig; ohne Beleg: PRÜFEN
+    const alt = p("A", "P0", "REVIEW", { stufen: st(false, false) });
+    x = aus([alt], [p("A", "P0", "REVIEW", { stufen: { ...st(true, false), reviewt: { wert: true, beleg: "Review #9" } } })]).zeilen[0];
+    expect(x.arten).toEqual(["Review-Stufe"]); expect(x.pruefen).toBe(false);
+    x = aus([alt], [p("A", "P0", "REVIEW", { stufen: { ...st(true, false), reviewt: { wert: true, beleg: null } } })]).zeilen[0];
+    expect(x.pruefen).toBe(true); expect(x.gruende.join()).toContain("ohne Beleg");
+    // teilweise -> true ohne PR
+    x = aus([p("A", "P0", "REVIEW", { stufen: { ...st(true, false), reviewt: { wert: "teilweise", beleg: "a" } } })], [p("A", "P0", "REVIEW", { pr: ["#5"], stufen: st(true, false) })]).zeilen[0];
+    expect(x.arten).toEqual(["Review-Stufe"]);
+    // geänderter Stufenbeleg ohne PR: PRÜFEN
+    x = aus([p("A", "P0", "REVIEW", { pr: [] })], [p("A", "P0", "REVIEW", { pr: [], stufen: { ...st(true, true), lokalGetestet: { wert: true, beleg: "neu" } } })]).zeilen[0];
+    expect(x.arten).toEqual(["Review-Stufe"]); expect(x.pruefen).toBe(true);
+    // mehrere Wege gleichzeitig, gemeinsame Zeile; Ausgabe nennt die Art
+    x = aus([p("A", "P0", "READY")], [p("A", "P2", "READY", { pr: [] })]);
+    expect(x.zeilen[0].arten).toEqual(["Priorität", "PR-Zuordnung"]);
+    expect(statuswechselZeilen(x).join(" ")).toContain("[Priorität+PR-Zuordnung]");
+  });
+  it("mehrstellige PR-Nummern (#123, #1234) werden erkannt: entfernt, ersetzt, DONE, Stufenbeleg", () => {
+    // entfernt/ersetzt bei offenem Paket
+    let x = aus([p("A", "P0", "READY", { pr: ["#123"] })], [p("A", "P0", "READY", { pr: [] })]).zeilen[0];
+    expect(x.arten).toEqual(["PR-Zuordnung"]); expect(x.pruefen).toBe(true); expect(x.gruende.join()).toContain("#123");
+    x = aus([p("A", "P0", "READY", { pr: ["#123"] })], [p("A", "P0", "READY", { pr: ["#1234"] })]).zeilen[0];
+    expect(x.arten).toEqual(["PR-Zuordnung"]); expect(x.pruefen).toBe(true);
+    // DONE mit PR #1234: PR wird angezeigt, kein „kein PR“
+    x = aus([p("A", "P0", "REVIEW", { pr: ["#1234"] })], [p("A", "P0", "DONE", { pr: ["#1234"], stufen: { ...st(true, true), integriert: { wert: true, beleg: null } } })]).zeilen[0];
+    expect(x.pr).toEqual(["#1234"]); expect(x.pruefen).toBe(false);
+    // Stufenbeleg mit PR #123: nicht „ohne PR“
+    x = aus([p("A", "P0", "REVIEW", { pr: ["#123"] })], [p("A", "P0", "REVIEW", { pr: ["#123"], stufen: { ...st(true, true), lokalGetestet: { wert: true, beleg: "neu" } } })]).zeilen[0];
+    expect(x.arten).toEqual(["Review-Stufe"]); expect(x.pruefen).toBe(false);
+    // ungültige Form (#0, #01, 12) gilt nicht als PR
+    x = aus([p("A", "P0", "READY")], [p("A", "P0", "DONE", { pr: ["#0", "#01", "12"], stufen: { ...st(true, true), integriert: { wert: true, beleg: null } } })]).zeilen[0];
+    expect(x.pr).toEqual([]); expect(x.gruende.join()).toContain("kein PR");
+  });
+  it("echte SSOT: INTEGRATED-Paket mit PR (Nummer >= 10) liefert keine falsche „kein PR“-Zeile; Kurzfassung begrenzt, notiz gekürzt", () => {
+    const echt = JSON.parse(readFileSync(path.resolve(path.dirname(WZ), "../docs/acc45/work-packages.json"), "utf8"));
+    const ziel = echt.pakete.find((q) => ["P0", "P1"].includes(q.prio) && q.status === "INTEGRATED" && Array.isArray(q.pr) && q.pr.some((n) => /^#\d{2,}$/.test(n)) && q.stufen?.reviewt?.wert === true && q.stufen?.integriert?.wert === true);
+    expect(ziel).toBeTruthy();
+    const alt = { ...ziel, status: "REVIEW", notiz: "x".repeat(500) };
+    const r = statuswechselAuswerten({ pakete: [alt] }, { pakete: [{ ...ziel, notiz: "y".repeat(500) }] });
+    expect(r.zeilen[0].pr).toEqual(ziel.pr.filter((n) => /^#[1-9]\d*$/.test(n)));
+    expect(r.zeilen[0].gruende.join()).not.toContain("kein PR");
+    expect(r.zeilen[0].notiz.length).toBe(200);
+    const viele = Array.from({ length: 30 }, (_, i) => p("P" + String(i).padStart(2, "0"), "P0", "INTEGRATED", {}));
+    const z = statuswechselZeilen(aus(viele.map((q) => ({ ...q, status: "READY" })), viele), 20);
+    expect(z.length).toBe(1 + 20 + 1); expect(z[z.length - 1]).toContain("+10 weitere");
+  });
+  it("unlesbare oder fehlende Basis/Kandidaten-SSOT: nicht bewertbar statt Erfolg", () => {
+    for (const [a, b] of [[null, { pakete: [] }], [{ pakete: [] }, null], [{}, { pakete: [] }], [{ pakete: "x" }, { pakete: [] }], [[], []]]) {
+      const r = statuswechselAuswerten(a, b);
+      expect(r.bewertbar).toBe(false); expect(r.grund).toMatch(/fehlt oder ist unlesbar/); expect(r.zeilen).toBeUndefined();
+      expect(statuswechselZeilen(r)[0]).toContain("nicht bewertbar");
+    }
+  });
+  it("Trockenlauf liefert den Abschnitt; fehlende Basis-SSOT im Repository ist nicht bewertbar und blockiert nichts", () => {
+    const e = lauf1();
+    expect(e.status).toBe("unterlagen-erzeugt");
+    expect(e.statuswechsel.bewertbar).toBe(false);
   });
 });

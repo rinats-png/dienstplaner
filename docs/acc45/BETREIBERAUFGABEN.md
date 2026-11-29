@@ -1,6 +1,6 @@
 # Betreiberaufgaben (konsolidierte Liste)
 
-Stand 2026-11-29 · Basis `integration/release-v4` (fe1e28de) · Art: reine Dokumentation. Diese Liste gibt nichts frei, ändert keinen
+Stand 2026-11-29 (Nachführung der bereits erledigten Betreiberhandlungen; Betreiberbefehl 2026-11-29) · Basis `integration/release-v4` (fe1e28de) · Art: reine Dokumentation. Diese Liste gibt nichts frei, ändert keinen
 Code, keinen Workflow und keinen Status. Sie ersetzt die Einzelverweise in den Quellen nicht, sondern bündelt sie.
 Jede Handlung nennt ihre Fundstelle (`Datei:Abschnitt`). Was in den Quellen nicht eindeutig steht, ist als **unklar** gekennzeichnet.
 Hosts, Adressen, Schlüssel und Kontaktdaten stehen bewusst nicht in diesem Dokument.
@@ -35,8 +35,8 @@ Zweiter Entscheidungsblock des 2026-11-29 (Betreiberbefehl). Er ergänzt den ers
 7. Es gibt einen eigenständigen Release-Arbeitsstrang mit den Aufgabenklassen A (autonom), B (einmalige Mitwirkung),
    C (Produktionsfreigabe), D (extern fachlich-rechtlich). Keine Gate-Umgehung, keine pauschale P0/P1-Ausnahme, kein ungeprüfter Merge
    nach `main`, kein Deployment ohne Freigabe.
-8. Es gibt eine einzige konsolidierte Betreiberliste (dieses Dokument). Offene Entscheidungen (E-3, E-5, rechtliche Fragen) stehen mit
-   Optionen, Empfehlung und Entscheidungsumfang im letzten Abschnitt.
+8. Es gibt eine einzige konsolidierte Betreiberliste (dieses Dokument). Die Entscheidungen zu PR #634 (E-3, E-5, rechtliche Fragen) stehen im Abschnitt „Entschieden 2026-11-29 (PR #634)“; die verbleibenden externen Fragen im Abschnitt danach. Ursprünglich standen sie mit
+   Optionen und Empfehlung (inzwischen entschieden, siehe oben).
 9. Unabhängige Arbeiten werden nicht künstlich serialisiert.
 
 Hinweis zur Belegbarkeit: Die Punkte 1 bis 4 und 7 bis 9 sind Prozess- und Arbeitsregeln des Betreibers; sie haben im Repository keine
@@ -47,6 +47,7 @@ weitere Fundstelle als diesen Abschnitt. Punkt 5 und 6 ergänzen `MESSUNG-LAST-P
 
 Quelle: `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md`, Abschnitt „ENTSCHIEDEN 2026-11-29“, Nr. 1 bis 9; Statushinweise in
 `KONZEPT-KLEINGRUPPEN.md` (Abschnitt 0) und `KONZEPT-ARBEITSZEIT-AUSNAHMEN.md` (Abschnitt 0).
+Die Entscheidungen vom 2026-11-29 zu PR #634 stehen im Abschnitt „Entschieden 2026-11-29 (PR #634)“ weiter unten.
 
 - Option C (Entwurf getrennt vom veröffentlichten Plan), E-1. Sofortänderungen weiter möglich, als neue Version mit gezielter
   Benachrichtigung, E-2 (Texte und Einzelheiten 5.3 offen). Migration je Betrieb nur nach ausdrücklicher Bestätigung, mit und ohne
@@ -62,46 +63,127 @@ Quelle: `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md`, Abschnitt „ENTSCH
 Stufe 1 blockiert den Erstwechsel `v4-r1` (Release-Gates G1 bis G10). Stufe 2 blockiert den Livegang mit echten Nutzern. Stufe 3 blockiert
 die Produktivaktivierung neuer Funktionen. Stufe 4 sind Workflow-Patches, die der Betreiber bündelt (kein Gate, aber CI-Lücken).
 
-| Nr | Kl. | Handlung | Stufe |
-|---|---|---|---|
-| H-01 | B | Branch-Schutz und Code-Owner-Review (F9) | 1 |
-| H-02 | B | Schreib-Deploy-Key klären (B-4/O-5) | 1 |
-| H-03 | B | Speicherziel für Sicherung außer Haus (B-7) | 1 |
-| H-04 | B | Sicherung außer Haus einrichten und laufen lassen | 1 |
-| H-05 | B | Restore-Probe | 1 |
-| H-06 | B | Probe K0–K11 auf einer Kopie (B-8/B-11, O-4) | 1 |
-| H-07 | B | Widerrufbuch-Sicherung und -Probe (BE-3), Erstwechsel-Ausnahme | 1 |
-| H-08 | B | Workflow-Patches GATE-EW3 und RST-5 übernehmen | 1 |
-| H-09 | B | Variable `STAGING_GATE_AKTIV=true` setzen | 1 |
-| H-10 | B | Staging-Lauf am Kandidaten-Digest (Migrationsprobe, G5) | 1 |
-| H-11 | B | Rückweg-Entscheidungen O-1/O-2 (G7) | 1 |
-| H-12 | B | Umgebung `produktion` mit Freigabeschutz (B-3) | 1 |
-| H-13 | C | G8/G9: Fertigstellung oder einzeln begründete Annahmen | 1 |
-| H-14 | C | Merge des Kandidaten nach `main` (B-9) | 1 |
-| H-15 | C | Bildbau auslösen (`deploy.yml`) | 1 |
-| H-16 | C | Vorlagen-Hashes quittieren und Listen-PR mergen (G3, G4, G10) | 1 |
-| H-17 | C | Freigabedatei `v4-r1.freigabe.json` committen, Migration freigeben (G5, G10) | 1 |
-| H-18 | B | VPS vorbereiten, Deploy-Schlüssel, Variablen und Secrets (B-5) | 1 |
-| H-19 | C | Auslieferung auslösen | 1 |
-| H-20 | C | Live-Abnahme, 24-h-Beobachtung, Rückweg-Entscheidung | 1 |
-| H-21 | B | Monitoring und externe Alarmierung (E-8) | 2 |
-| H-22 | B | Mail und Push (E-9) | 2 |
-| H-23 | B | Dienstleisterverträge und AV-Verträge (E-32) | 2 |
-| H-24 | D | Rechtstexte final (E-18) | 2 |
-| H-25 | D | Arbeits- und datenschutzrechtliche Gesamtprüfung (E-30) | 2 |
-| H-26 | D | Externe Sicherheitsprüfung / Pentest (E-17) | 2 |
-| H-27 | D | Monatsabschluss-Korrekturrevisionen, lohn-/buchhalterische Anforderungen (E-29) | 2 |
-| H-28 | B | Pilotvertrag, Mitbestimmung im Pilotbetrieb (E-31, E-19, E-24) | 2 |
-| H-29 | B | Geräte- und Sichtabnahme (E-2 bis E-6, V4-4) | 2 |
-| H-30 | D | Rechtsprüfung Arbeitszeit-Ausnahmen (R-1 bis R-10) | 3 |
-| H-31 | D | Datenschutz und Mitbestimmung Kleingruppen (Q-2 bis Q-4) | 3 |
-| H-32 | D | Mitbestimmung, KI-VO und DSFA für Entwurfsmodell und Intelligence | 3 |
-| H-33 | C | Produktive Aktivierung neuer Funktionen (`PLANER_AN`, Entwurfsmodell, Migration) | 3 |
-| H-34 | B | Workflow-Patches in `pruefung.yml` (K4, RST-5, E2E-Fehlerkontext) | 4 |
-| H-35 | B | Weitere Workflow-Patches (Website W3b, RST-3) | 4 |
-| H-36 | B | Workflow-Härtung `deploy.yml` (REL-2, Anhang A) | 4 |
+| Nr | Kl. | Handlung | Stufe | Status (2026-11-29) |
+|---|---|---|---|---|
+| H-01 | B | Branch-Schutz und Code-Owner-Review (F9) | 1 | TEILWEISE ERLEDIGT |
+| H-02 | B | Schreib-Deploy-Key klären (B-4/O-5) | 1 | ERLEDIGT, FORMALER NACHWEIS FEHLT |
+| H-03 | B | Speicherziel für Sicherung außer Haus (B-7) | 1 | NICHT ERFORDERLICH |
+| H-04 | B | Sicherung außer Haus einrichten und laufen lassen | 1 | ERLEDIGT, AKTUALITÄTSPRÜFUNG NÖTIG |
+| H-05 | B | Restore-Probe | 1 | ERLEDIGT, FORMALER NACHWEIS FEHLT |
+| H-06 | B | Probe K0–K11 auf einer Kopie (B-8/B-11, O-4) | 1 | TATSÄCHLICH OFFEN |
+| H-07 | B | Widerrufbuch-Sicherung und -Probe (BE-3), Erstwechsel-Ausnahme | 1 | TATSÄCHLICH OFFEN |
+| H-08 | B | Workflow-Patches GATE-EW3 und RST-5 übernehmen | 1 | TATSÄCHLICH OFFEN |
+| H-09 | B | Variable `STAGING_GATE_AKTIV=true` setzen | 1 | TATSÄCHLICH OFFEN |
+| H-10 | B | Staging-Lauf am Kandidaten-Digest (Migrationsprobe, G5) | 1 | TATSÄCHLICH OFFEN |
+| H-11 | B | Rückweg-Entscheidungen O-1/O-2 (G7) | 1 | TATSÄCHLICH OFFEN |
+| H-12 | B | Umgebung `produktion` mit Freigabeschutz (B-3) | 1 | ERLEDIGT UND BELEGT |
+| H-13 | C | G8/G9: Fertigstellung oder einzeln begründete Annahmen | 1 | TATSÄCHLICH OFFEN |
+| H-14 | C | Merge des Kandidaten nach `main` (B-9) | 1 | TATSÄCHLICH OFFEN |
+| H-15 | C | Bildbau auslösen (`deploy.yml`) | 1 | TATSÄCHLICH OFFEN |
+| H-16 | C | Vorlagen-Hashes quittieren und Listen-PR mergen (G3, G4, G10) | 1 | TATSÄCHLICH OFFEN |
+| H-17 | C | Freigabedatei `v4-r1.freigabe.json` committen, Migration freigeben (G5, G10) | 1 | TATSÄCHLICH OFFEN |
+| H-18 | B | VPS vorbereiten, Deploy-Schlüssel, Variablen und Secrets (B-5) | 1 | TATSÄCHLICH OFFEN |
+| H-19 | C | Auslieferung auslösen | 1 | TATSÄCHLICH OFFEN |
+| H-20 | C | Live-Abnahme, 24-h-Beobachtung, Rückweg-Entscheidung | 1 | TATSÄCHLICH OFFEN |
+| H-21 | B | Monitoring und externe Alarmierung (E-8) | 2 | TATSÄCHLICH OFFEN |
+| H-22 | B | Mail und Push (E-9) | 2 | TEILWEISE ERLEDIGT |
+| H-23 | B | Dienstleisterverträge und AV-Verträge (E-32) | 2 | TEILWEISE ERLEDIGT |
+| H-24 | D | Rechtstexte final (E-18) | 2 | TATSÄCHLICH OFFEN |
+| H-25 | D | Arbeits- und datenschutzrechtliche Gesamtprüfung (E-30) | 2 | TATSÄCHLICH OFFEN |
+| H-26 | D | Externe Sicherheitsprüfung / Pentest (E-17) | 2 | TATSÄCHLICH OFFEN |
+| H-27 | D | Monatsabschluss-Korrekturrevisionen, lohn-/buchhalterische Anforderungen (E-29) | 2 | TATSÄCHLICH OFFEN |
+| H-28 | B | Pilotvertrag, Mitbestimmung im Pilotbetrieb (E-31, E-19, E-24) | 2 | TATSÄCHLICH OFFEN |
+| H-29 | B | Geräte- und Sichtabnahme (E-2 bis E-6, V4-4) | 2 | TATSÄCHLICH OFFEN |
+| H-30 | D | Rechtsprüfung Arbeitszeit-Ausnahmen (R-1 bis R-10) | 3 | TATSÄCHLICH OFFEN |
+| H-31 | D | Datenschutz und Mitbestimmung Kleingruppen (Q-2 bis Q-4) | 3 | TATSÄCHLICH OFFEN |
+| H-32 | D | Mitbestimmung, KI-VO und DSFA für Entwurfsmodell und Intelligence | 3 | TATSÄCHLICH OFFEN |
+| H-33 | C | Produktive Aktivierung neuer Funktionen (`PLANER_AN`, Entwurfsmodell, Migration) | 3 | TATSÄCHLICH OFFEN |
+| H-34 | B | Workflow-Patches in `pruefung.yml` (K4, RST-5, E2E-Fehlerkontext) | 4 | TATSÄCHLICH OFFEN |
+| H-35 | B | Weitere Workflow-Patches (Website W3b, RST-3) | 4 | TATSÄCHLICH OFFEN |
+| H-36 | B | Workflow-Härtung `deploy.yml` (REL-2, Anhang A) | 4 | TATSÄCHLICH OFFEN |
 
 Zahl der Handlungen: B 21, C 8, D 7, zusammen 36.
+
+Status je Handlung (Stand 2026-11-29, ein Status je Handlung; Beleg jeweils in der Zeile „Status“ der Handlung): ERLEDIGT UND BELEGT 1 (H-12) · ERLEDIGT, AKTUALITÄTSPRÜFUNG NÖTIG 1 (H-04) · ERLEDIGT, FORMALER NACHWEIS FEHLT 2 (H-02, H-05) · TEILWEISE ERLEDIGT 3 (H-01, H-22, H-23) · TATSÄCHLICH OFFEN 28 (H-06 bis H-11, H-13 bis H-21, H-24 bis H-36) · NICHT ERFORDERLICH 1 (H-03). Summe 36. Unterschieden wird zwischen fehlender Einrichtung, fehlendem Nachweis und fehlender Aktualitätsprüfung; bereits Eingerichtetes wird nicht neu geplant. Die bereinigte Kurzliste der wirklich verbleibenden Handlungen steht am Anfang des Abschnitts „Sicherung und G6 (Stand 2026-11-29)“ unmittelbar vor Stufe 1.
+
+---
+
+## Sicherung und G6 (Stand 2026-11-29)
+
+Diese Liste bleibt die einzige Betreiberliste. Bereits eingerichtete Infrastruktur (VPS, restic, Acronis, Sicherungsaufträge, Umgebung `produktion`, Ruleset auf `main`, entfernter Deploy-Key) wird nicht neu geplant, sondern nur bestätigt, geprüft oder gehärtet. Quellen der Statusangaben: Betreiberaussagen vom 2026-11-22 und 2026-11-25, lesende API-Abfragen des Maschinenkontos vom 2026-11-29 und die Repository-Dokumente. Hosts, Zugangsdaten und Schlüssel stehen hier nicht.
+
+### Nur diese Handlungen verbleiben tatsächlich
+
+| Handlung | Was fehlt tatsächlich | Warum die vorhandene Lösung noch nicht reicht | Mit vorhandener Infrastruktur? | Bestätigen oder neu einrichten? | Kosten | Erfüllt |
+|---|---|---|---|---|---|---|
+| Acronis prüfen und härten (H-04, H-05, H-07) | externer Löschschutz (Immutable), 2FA und Administratorrechte, Vollständigkeit des restic-Repositorys im Plan, aktueller externer Erfolg, Wiederherstellbarkeit von Konfiguration und Geheimnissen, RPO/RTO | Es gibt nur Betreiberaussagen vom 2026-11-22 und keine Nachweisdateien im Repository; Löschschutz und 2FA sind unbelegt | ja (vorhandener Acronis-Plan, vorhandene Backup-Konsole) | prüfen und härten, nicht neu einrichten | keine bekannt; nur bei Speicher über 100 GB ein Mehrpreis, Preis nicht belegt | G6 |
+| Nachweise ins Repository (H-02, H-05) | aktuelle Betreiberbestätigung zum Deploy-Key; Statusdateien vom Prüftag unter `docs/acc45/releases/<id>/nachweise/` | G6 liest nur diese drei Dateien aus HEAD | ja | bestätigen | keine bekannt | G6 |
+| Beschluss „Acronis statt Object Storage“ festhalten (H-03) | nur der Eintrag in `ENTSCHEIDUNGSLISTE.md` (P3-7, P3-8) | Betreiberentscheidung 2026-11-25 und 2026-11-29 liegt vor, war aber nur hier vermerkt | ja | bestätigen (mit diesem PR erfolgt) | keine | G6 |
+| Rulesets `integration-release-v4` und `koordination-lease`, `update`-Regel auf `main` samt Bypass-Frage (H-01) | zwei Rulesets, `update`-Regel (E14); Entscheidung, ob der Betreiber für sich einen Bypass braucht (kein Bypass für das Maschinenkonto) | `update` kann den eigenen Merge sperren; deshalb erst nach dem Wirkungstest 6a und PR #637 (CODEOWNERS) | ja (GitHub-Einstellungen) | ergänzen; das `main`-Ruleset nicht neu einrichten | keine | G2, E14 |
+| Patches GATE-EW3 und RST-5 samt `STAGING_GATE_AKTIV` (H-08, H-09) | Übernahme in `staging-gate.yml`; Variable setzen | Ohne beide Patches liefert das Staging-Gate keine `migrationsprobe` | ja (Runner, keine Dauerdienste) | neu (noch nie getan) | keine bekannt | G5, G6 (E6/E7) |
+| Nach Vorliegen eines Kandidaten: Staging-Lauf, K0 bis K11, O-1/O-2, Statusdateien ins Repository, Freigabedatei (H-06, H-10, H-11, H-13 bis H-17) | alles; es gibt keinen Kandidaten, keinen Digest, kein `docs/acc45/releases/` | hängt am Kandidaten | ja | neu | keine bekannt | G3 bis G10 |
+| Nach dem V4-Start: Widerrufbuch-Job und -Probe (H-07) | Sicherung der Widerrufbücher, Probe | Produktion läuft noch ohne Widerrufbücher; bis dahin Erstwechsel-Ausnahme E1 bis E15 (bis 2026-12-31 UTC) | ja (Acronis-Plan, lokales restic-Repository) | neu | keine bekannt | G6 |
+
+Alle weiteren Handlungen (H-18 bis H-36 außer den oben genannten) bleiben tatsächlich offen; sie hängen am Kandidaten, an Verträgen oder an externen Prüfungen und sind in den Stufen unten beschrieben. Nicht mehr offen sind H-12 (belegt) und H-03 (in der alten Form nicht erforderlich); für H-02, H-04 und H-05 fehlt nur Nachweis oder Aktualitätsprüfung.
+
+### (a) Was G6 genau liest
+
+`werkzeug/release-pruefung.mjs` (`g6Sicherung`, Nachweise über `nachweiseAusQuelle`) liest drei JSON-Dateien aus HEAD unter `docs/acc45/releases/<id>/nachweise/`:
+
+- `letzte-erfolgreiche.json`: `snapshot_id` nichtleer, `dateien` größer 0, Zeitstempel höchstens 26 Stunden alt.
+- `probe-status.json`: `art` = `wiederherstellungsprobe`, `ergebnis` = `ok`, höchstens 35 Tage alt, `abweichend` 0, `fehlend` 0.
+- `widerrufbuch-probe-status.json`: `art` = `widerrufbuch-probe`, höchstens 35 Tage alt; ersetzt durch die Erstwechsel-Ausnahme mit den Bedingungen E1 bis E15 (nur `v4-r1`, gültig bis 2026-12-31 UTC), wenn die Freigabedatei sie trägt. Sicherung und Restore-Probe laufen auch mit Ausnahme immer (E11).
+
+### (b) Fünf verschiedene Nachweise (verbindlich getrennt)
+
+| Nachweis | Status 2026-11-29 | Beleg |
+|---|---|---|
+| erfolgreiche lokale restic-Sicherung | ERLEDIGT, AKTUALITÄTSPRÜFUNG NÖTIG | Betreiberaussage 2026-11-22: täglich 02:30, 192 Dateien, `restic check` ok; erster planmäßiger Folgelauf (2026-11-23) und aktuelle Statusdateien ungeprüft |
+| erfolgreiche EXTERNE Acronis-Sicherung | ERLEDIGT, AKTUALITÄTSPRÜFUNG NÖTIG | Betreiberaussage 2026-11-22: verschlüsselter Plan für `sicherung/lokal`, täglich 04:00 UTC, 14 Stände; kein Nachweis im Repository, aktueller Erfolg ungeprüft |
+| erfolgreiche Wiederherstellungsprobe | ERLEDIGT, FORMALER NACHWEIS FEHLT | 2026-11-22: lokal 192/192, extern aus Acronis 192/192; Datei `g6-acronis-probe.json` nur auf dem Server |
+| technisch belegter Löschschutz (Immutable) | TATSÄCHLICH OFFEN | keine Quelle; Prüfung in der Backup-Konsole nötig |
+| Widerrufbuch-Sicherung | TATSÄCHLICH OFFEN | erst nach Einführung des V4-Stands möglich; bis dahin Ausnahme E1 bis E15 |
+
+Klartext: **Eine aktuelle lokale Statusdatei ist KEIN Nachweis einer aktuellen externen Sicherung.**
+
+### (c) Warum G6 die Nachweise heute nicht anerkennt
+
+FORMAL:
+
+- Die drei Dateien liegen nicht im Repository; `docs/acc45/releases/` existiert nicht.
+- Der Stand vom 2026-11-22 ist für die 26-Stunden-Grenze zu alt.
+- Das Format sieht Acronis nicht vor (siehe (e)).
+
+TECHNISCH (inhaltlich zu belegen, unabhängig vom Format):
+
+- Löschschutz (Immutable) und 2FA bei Acronis sind unbelegt.
+- Vollständigkeit: Liegt das restic-Repository der Ablage tatsächlich im Acronis-Plan (`sicherung/lokal`)?
+- Getrennte Zugänge für Ablage und Widerrufbücher (P3-6 c).
+- Widerrufbuch nach Einführung des neuen Produktionsstands: eigenes lokales restic-Repository und stündliche Außer-Haus-Kopie (Minute ungleich 17), Datenverlustgrenze höchstens 1 Stunde (BE-3). `zustand/` und `schluessel-epoche.json` kommen nie in den Plan.
+- Wiederherstellbarkeit der Konfiguration und der Geheimnisse, ohne deren Inhalt zu speichern: Pfeffer und `.env` nur im Passwortmanager oder verschlüsselten Tresor des Betreibers, nie in GitHub, KI-Transkripten oder ungeschützten Nachweisen.
+- RPO und RTO sind festzuhalten (heute nicht belegt).
+
+### (d) Kleinste noch nötige Prüfungen
+
+Wer: jeweils der Betreiber (nur er hat Zugang zur Backup-Konsole und zum Server). Wo: Backup-Konsole nach den Leseschritten L1 bis L9 und den Härtungsschritten H2 bis H6 des Prüfberichts vom 2026-11-25 (sinngemäß; Pfad hier nicht genannt) beziehungsweise Server. Keine Absenkung der Anforderungen allein wegen Kosten.
+
+| Prüfung | Aufwand (Schätzung) | Erfüllt |
+|---|---|---|
+| aktueller externer Erfolg: erster planmäßiger (2026-11-23) und letzter Lauf in der Konsole ansehen | gering, lesend | Nachweis externe Sicherung (G6, Aktualität) |
+| Vollständigkeit: liegt das restic-Repository der Ablage im Plan `sicherung/lokal`? | gering, lesend | Sicherungsumfang |
+| Löschschutz (Immutable) prüfen, falls nicht vorhanden aktivieren | gering bis mittel, ändernd | Löschschutz (P3-6 b) |
+| 2FA und Administratorrechte der Konsole | gering, lesend und ändernd | Zugangsschutz |
+| Wiederherstellbarkeit von Konfiguration und Geheimnissen bestätigen (nur Ablageort, kein Inhalt) | gering | Notfallwiederherstellung |
+| Widerrufbuch-Sicherung nach Einführung (Job, stündliche Außer-Haus-Kopie, Probe) | mittel, nach V4-Start | G6 Widerrufbuch, BE-3 |
+| RPO und RTO festhalten | gering | Betriebsnachweis |
+
+### (e) Kann das bestehende G6-Format die Acronis-Lösung abbilden?
+
+- Wiederherstellungsprobe: ja. `probe-status.json` beschreibt die Probe, kein Werkzeug; die Probe aus Acronis passt hinein, sofern sie als Datei im Repository liegt.
+- „Letzte erfolgreiche Sicherung“: `letzte-erfolgreiche.json` bildet nur die lokale restic-Statusdatei ab.
+- EXTERNER Erfolg: dafür hat `g6Sicherung` kein Feld. Eine bloße Umbenennung der lokalen Statusdatei wäre kein Nachweis.
+
+**Vorschlag zur Betreiberfreigabe (nicht umgesetzt, keine Gate-Änderung):** kleinste gleichwertige Anpassung: ein optionales Feld `extern: { anbieter, zeit, ergebnis, dateien }` in `letzte-erfolgreiche.json`, das G6 bei vorhandener Acronis-Entscheidung zusätzlich mit höchstens 26 Stunden prüft. Der Wert muss aus der Konsole oder dem Plan stammen; erfundene oder abgeleitete Nachweise sind ausgeschlossen. Ob und wann das umgesetzt wird, entscheidet der Betreiber.
 
 ---
 
@@ -114,10 +196,11 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-01 · B · Branch-Schutz und Code-Owner-Review (F9)
 
+- **Status (Stand 2026-11-29):** TEILWEISE ERLEDIGT. Ruleset `CENTRIC-main-protection` auf `main` aktiv (Lesung per API 2026-11-29): Löschen und Nicht-Fast-Forward gesperrt, Pull-Request mit 1 Freigabe, Code-Owner-Review, Freigabe des letzten Pushs, Auflösung aller Threads, leere Bypass-Liste. FEHLT: Ruleset `integration-release-v4`, Ruleset `koordination-lease`, `update`-Regel auf `main` (E14; könnte den eigenen Merge sperren, daher Bypass-Frage: Entscheidung kein Bypass für das Maschinenkonto, der Betreiber entscheidet für sich), Pflicht-Checks auf `main` bewusst zurückgestellt. Weiterführung: PR #637 (CODEOWNERS) und Wirkungstest 6a. Fehlt hier also teils die Einrichtung, nicht der Nachweis.
 - **Tun:** Je ein Ruleset für `main`, `integration/release-v4` und `koordination/lease` anlegen; Claude-Zugang ohne Administratorrecht
   einrichten (Entscheidung).
 - **Wo:** GitHub, Repository, Settings, Rules, Rulesets.
-- **Wert:** Rulesets `main-schutz`, `integration-release-v4`, `koordination-lease`; Löschen und Force-Push sperren, Bypass-Liste leer,
+- **Wert:** Rulesets `CENTRIC-main-protection` (vorhanden), `integration-release-v4`, `koordination-lease` (beide fehlen); Löschen und Force-Push sperren, Bypass-Liste leer,
   Enforcement `Active`; Pflicht-Checks wie in `BETREIBER-BRANCHSCHUTZ.md` Abschnitt 4 (13 Checks). Für `main` zusätzlich
   Code-Owner-Review und `update` (RUNBOOK E14). `.github/CODEOWNERS` liegt vor (Inhaber für `*`).
 - **Vorher:** Wegwerf-Test nach Abschnitt 6 der Quelle; `node werkzeug/koordination.mjs status` (Halter, Epoche notieren).
@@ -132,6 +215,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-02 · B · Schreib-Deploy-Key klären (B-4/O-5), dringend
 
+- **Status (Stand 2026-11-29):** ERLEDIGT, FORMALER NACHWEIS FEHLT. Betreiberaussage 2026-11-25: schreibberechtigter Deploy-Key entfernt, keine Deploy-Keys vorhanden, Abruf des Servers per HTTPS funktioniert, `main` auf dem Server a5b49709. Das Maschinenkonto kann die Schlüsselliste nicht lesen (API 404). Es fehlt nur der formale Nachweis: eine kurze aktuelle Betreiberbestätigung genügt; keine Neueinrichtung, keine Löschung.
 - **Tun:** Prüfen, ob der Schreib-Deploy-Key gebraucht wird; wenn nein löschen, wenn ja lesend neu anlegen.
 - **Wo:** GitHub, Settings, Deploy keys; Prüfung auf dem Server nur lesend (Remotekonsole).
 - **Wert:** kein Schlüssel mit `read_only: false`. Vor dem Löschen den öffentlichen Teil sichern und den Fingerabdruck abgleichen.
@@ -145,6 +229,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-03 · B · Speicherziel für Sicherung außer Haus (B-7)
 
+- **Status (Stand 2026-11-29):** NICHT ERFORDERLICH. In der Form „zwei Object-Storage-Buckets bestellen“ durch Betreiberentscheidung 2026-11-25 und 2026-11-29 überholt: Acronis (Cloud Backup) und restic statt Object Storage; keine zusätzliche kostenpflichtige Infrastruktur ohne nachgewiesenen Bedarf und ausdrückliche Zustimmung. Die Sicherheitsanforderungen (Löschschutz, getrennte Zugänge, Aufbewahrung) bleiben bestehen und werden im Abschnitt „Sicherung und G6 (Stand 2026-11-29)“ geführt. Entscheidungsliste P3-7/P3-8 entsprechend vermerkt.
 - **Tun:** Zwei restic-Speicherziele (Bestand, Widerrufbücher) mit getrennten Zugängen und Löschschutz bestellen; Passwörter verwahren;
   Aufbewahrung entscheiden.
 - **Wo:** IONOS-Konsole (Object Storage, zwei Buckets mit Object Lock Governance, zwei Nutzer, Policy, Lifecycle).
@@ -161,6 +246,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-04 · B · Sicherung außer Haus einrichten und laufen lassen
 
+- **Status (Stand 2026-11-29):** ERLEDIGT, AKTUALITÄTSPRÜFUNG NÖTIG. Betreiberaussage 2026-11-22: restic lokal täglich 02:30 (192 Dateien, Snapshot `c2738a45…`, `restic check` ok), monatliche Prüfung 04:15; Acronis-Agent mit verschlüsseltem Plan für `sicherung/lokal` täglich 04:00 UTC, 14 Stände. Nicht geprüft: Ergebnis des ersten planmäßigen Folgelaufs (2026-11-23) und der aktuellen Statusdateien. Eine lokale Statusdatei belegt keine aktuelle externe Sicherung.
 - **Tun:** Sicherung auf dem Server einrichten und einmal von Hand laufen lassen; Fehlalarmprobe auslösen.
 - **Wo:** Server (Remotekonsole), `docs/BETRIEB-SICHERUNG.md` Abschnitte 2.1 bis 2.9.
 - **Wert:** `status.json` mit `ergebnis: ok` und `snapshot_id`, `dateien` größer 0; Alter höchstens 26 h zum Zeitpunkt der Endprüfung.
@@ -172,6 +258,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-05 · B · Restore-Probe
 
+- **Status (Stand 2026-11-29):** ERLEDIGT, FORMALER NACHWEIS FEHLT. Betreiberaussage 2026-11-22: lokale Wiederherstellungsprobe 192/192, externe Probe aus Acronis 192/192, Testcontainer gesund. Die Nachweisdatei `g6-acronis-probe.json` liegt nur auf dem Server, nicht im Repository; G6 liest nur `docs/acc45/releases/<id>/nachweise/…`. Es fehlt nur die Überführung des Nachweises, keine Einrichtung.
 - **Tun:** `~/centric-sicherung/wiederherstellung-probe.sh` ausführen und die Statusdatei anzeigen.
 - **Wo:** Server (Remotekonsole), `docs/BETRIEB-SICHERUNG.md` Abschnitt 2.8.
 - **Wert:** `Manifest-Abgleich: N gleich, 0 abweichend, 0 fehlend, 0 überzählig`; `art: wiederherstellungsprobe`, `ergebnis: ok`; höchstens 35 Tage alt.
@@ -184,6 +271,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-06 · B · Probe K0–K11 auf einer Kopie (B-8/B-11), Entscheidung O-4
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. K0 bis K11 auf einer Kopie laufen erst mit dem Kandidaten-Digest (H-15); kein Kandidat vorhanden.
 - **Tun:** Vor dem ersten Wechsel die Probe K0 bis K11 auf einer isolierten Kopie ausführen; vorher entscheiden, ob eine Kopie echter
   Produktionsdaten verwendet werden darf (O-4).
 - **Wo:** Docker Desktop des Betreibers (isoliert, keine Verbindung zur Produktion); `PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md` Abschnitt 4.
@@ -199,6 +287,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-07 · B · Widerrufbuch-Sicherung und -Probe (BE-3), Erstwechsel-Ausnahme
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Widerrufbuch-Sicherung und -Probe erst nach Einführung des V4-Stands sinnvoll; Produktion läuft noch mit `274bfa0` ohne Widerrufbücher. Bis dahin gilt die Erstwechsel-Ausnahme E1 bis E15 (bis 2026-12-31 UTC).
 - **Tun:** Widerrufbuch-Sicherung einrichten (eigenes Repository, eigenes Passwort); für `v4-r1` die Ausnahme der Widerrufbuch-Probe
   nach den Bedingungen E1 bis E15 nutzen oder die Probe K10 auf der Kopie als Nachweis schriftlich anerkennen.
 - **Wo:** `docs/BETRIEB-SICHERUNG.md` Abschnitt 7 (Server); Freigabedatei Feld `erstwechselAusnahme.widerrufbuchProbe`.
@@ -213,6 +302,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-08 · B · Workflow-Patches GATE-EW3 und RST-5 übernehmen
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Patches GATE-EW3 und RST-5 sind nicht in `.github/workflows/staging-gate.yml` übernommen (Lesung dieser Basis).
 - **Tun:** Zuerst GATE-EW3, danach RST-5 als Änderung von `.github/workflows/staging-gate.yml` übernehmen (`git apply` oder Web-Editor mit der Vollfassung).
 - **Wo:** `docs/acc45/workflow-patches/gate-ew3/` und `docs/acc45/workflow-patches/rst-5/` (Patch, Vollfassung, README, Testplan, Rückbau).
 - **Wert:** Reihenfolge fest; Aktivierung (H-09) bleibt getrennt. Ohne beide Patches liefert der Staging-Lauf kein `migrationsprobe`
@@ -225,6 +315,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-09 · B · Variable `STAGING_GATE_AKTIV=true` setzen
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Repository-Variable `STAGING_GATE_AKTIV` nicht gesetzt (API-Lesung 2026-11-29: 0 Repository-Variablen).
 - **Tun:** Repository-Variable setzen. Aktuell ist sie nicht gesetzt, das Staging-Gate daher aus.
 - **Wo:** GitHub, Repository, Settings, Secrets and variables, Actions, Variables.
 - **Wert:** Name `STAGING_GATE_AKTIV`, Wert `true` (`staging-gate.yml`: `if: vars.STAGING_GATE_AKTIV == 'true'`; Auslöser nur `workflow_dispatch`).
@@ -236,6 +327,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-10 · B · Staging-Lauf am Kandidaten-Digest
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Staging-Gate für V4 nie gelaufen; setzt H-08, H-09 und einen Kandidaten-Digest voraus.
 - **Tun:** Workflow „Staging-Gate“ von Hand starten (`workflow_dispatch`) und den Nachweis des erfolgreichen Laufs unter
   `docs/acc45/releases/v4-r1/nachweise/` ablegen.
 - **Wo:** GitHub, Actions, Staging-Gate, „Run workflow“; Eingabe `digest`.
@@ -248,6 +340,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-11 · B · Rückweg-Entscheidungen O-1 und O-2 (G7)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Entscheidungen O-1/O-2 nicht getroffen; keine Freigabedatei vorhanden.
 - **Tun:** Festlegen und in der Freigabedatei (`rueckweg`) festhalten: Rolle von `274bfa0` beim ersten Wechsel (O-1) und Weg der Auslieferung (O-2).
 - **Wo:** Freigabedatei, Feld `rueckweg: { strategie, entscheidungO1, entscheidungO2 }`.
 - **Wert:** Für die erste Auslieferung von `274bfa0` ist nur `strategie: "r0"` GO (G7). Empfehlung der Quelle (Produktionsweg Abschnitt 6):
@@ -262,6 +355,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-12 · B · Umgebung `produktion` mit Freigabeschutz (B-3)
 
+- **Status (Stand 2026-11-29):** ERLEDIGT UND BELEGT. API-Lesung 2026-11-29: Umgebung `produktion` vorhanden, Prüfer Betreiber, Administrator-Bypass aus, Deployment nur von Branch `main`; angelegt 2026-11-25. Keine Neueinrichtung.
 - **Tun:** Umgebung anlegen. Variablen und Secrets noch nicht anlegen (erst H-18).
 - **Wo:** GitHub, Settings, Environments, New environment.
 - **Wert:** Name `produktion`; Required reviewers: Inhaber; „Allow administrators to bypass“ aus; „Prevent self-review“ nicht setzen, solange der
@@ -274,6 +368,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-13 · C · G8/G9: Fertigstellung oder einzeln begründete Annahmen
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Kein Kandidat; Vorschau G8/G9 erst mit Kandidat.
 - **Tun:** Für jedes im Kandidaten berührte, unfertige P0/P1-Paket (G8) und jeden offenen P0/P1-Befund (G9) entweder die Fertigstellung abwarten
   oder die Annahme einzeln mit Grund in der Freigabedatei eintragen (`akzeptiertePakete`, `akzeptierteBefunde`, `akzeptierteCommits`, `reviewBestaetigt`).
 - **Wo:** Freigabedatei; Vorschau über `node werkzeug/release-kandidat.mjs` (G8/G9-Vorschau, nur lesend).
@@ -291,6 +386,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-14 · C · Merge des Kandidaten nach `main` (B-9)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Kein Kandidat, kein Release-PR.
 - **Tun:** Den Release-PR (Kandidat M mit zwei Eltern: alter `main`-Kopf und Schnitt S, Baum gleich) mit Kopf-Pin mergen, nachdem Sie die Merge-Freigabe erteilt haben.
 - **Wo:** GitHub, Pull Request `release/rc-<id>` nach `main` (Muster laut RELEASE-PROZESS.md; konkreter Name, z. B. `release/rc-v4-r1`, vorläufig); Vorbereitung durch Claude (`werkzeug/release-kandidat.mjs`).
 - **Wert:** Merge-Commit, kein Squash (`--match-head-commit <SHA>`); Release-ID `v4-r1`.
@@ -302,6 +398,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-15 · C · Bildbau auslösen
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Kein Bildbau für den Kandidaten; kein Digest.
 - **Tun:** Workflow „Auslieferung“ (`deploy.yml`) von Hand starten mit `bauen=true` und `ausliefern=false`; danach Digest, Commit-Label und
   Provenienz festhalten (Claude prüft lesend).
 - **Wo:** GitHub, Actions, Auslieferung, „Run workflow“, Branch `main`.
@@ -314,6 +411,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-16 · C · Vorlagen-Hashes quittieren und Listen-PR mergen (G3, G4, G10)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Vorlagen-Hashes, kein Listen-PR (`deploy/FREIGEGEBENE-IMAGES.md`: `aktiv` weiter `274bfa0`).
 - **Tun:** Die von Claude erzeugten Vorlagen-Hashes (`--vorlagen-hashes`) prüfen und in der Freigabedatei quittieren; den Listen-PR
   (Kandidat `aktiv`, `274bfa0` `vorherig`, voller Digest für `0861adee…` nachtragen) mergen.
 - **Wo:** `docs/acc45/releases/v4-r1.freigabe.json` (`vorlagenHashes`); `deploy/FREIGEGEBENE-IMAGES.md`.
@@ -326,6 +424,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-17 · C · Freigabedatei `v4-r1.freigabe.json` committen und Migration freigeben (G5, G10)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Es gibt kein Verzeichnis `docs/acc45/releases/`, also keine Freigabedatei.
 - **Tun:** Die Freigabedatei selbst committen (Ziel F9: Claude legt den Entwurf als PR an, die Freigabe ist Ihr Code-Owner-Review als
   Nicht-Autor auf dem letzten Kopf); Migration nach G5 freigeben; die drei Nachweisdateien aus H-04, H-05, H-07 mit aufnehmen.
 - **Wo:** `docs/acc45/releases/v4-r1.freigabe.json`; `docs/acc45/releases/v4-r1/nachweise/`.
@@ -339,6 +438,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-18 · B · VPS vorbereiten, Deploy-Schlüssel, Variablen und Secrets (B-5)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. In der Umgebung `produktion` sind keine Variablen und Secrets sichtbar; abhängig von H-16.
 - **Tun:** Betriebsdateien des Listen-Commits auf den Server legen (alte Dateien mit Zeitstempel sichern); `.env` ergänzen; `zustand/` anlegen
   (Besitzer uid 1000, beschreibbar); eigenes Schlüsselpaar nur für Deploy, Forced-Command-Zeile, Host-Schlüssel festhalten; Variablen und Secrets
   nur in der Umgebung `produktion` anlegen.
@@ -353,6 +453,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-19 · C · Auslieferung auslösen
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Freigabe, keine Auslieferung.
 - **Tun:** Erst Trockenlauf (`--trocken` bzw. Trockenlauf des Workflows), dann echt: `deploy.sh` von Hand (erster Wechsel) oder `workflow_dispatch`
   „Auslieferung“ mit Umgebung `produktion` und Prüferfreigabe.
 - **Wo:** Server (`deploy/deploy.sh`) oder GitHub, Actions, Auslieferung.
@@ -365,6 +466,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-20 · C · Live-Abnahme, 24-h-Beobachtung, Rückweg-Entscheidung
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Setzt H-19 voraus.
 - **Tun:** Go-Kriterien G-a bis G-f innerhalb von 60 min prüfen und mit Uhrzeit vermerken; 24 h beobachten (`/gesund`, Alarm; Außenabruf wiederholt);
   bei Abweichung nach Entscheidungsbaum handeln.
 - **Wo:** `docs/acc45/PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md` Abschnitt 3.6; `deploy/deploy-smoke.mjs` von außen.
@@ -384,6 +486,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-21 · B · Monitoring und externe Alarmierung (E-8)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Kein Beleg für einen eingerichteten externen Alarm-Ping (in den Quellen unklar); nach Betreiberaussage nicht bestätigt.
 - **Tun:** Uptime- und Alarmdienst wählen (Datenschutz des Dienstes prüfen lassen); externen Check einrichten; Probealarm; Test „Container gestoppt“.
 - **Wo:** Dienst nach Wahl; Webhook-Adresse nur in der Produktions-`.env` (`CENTRIC_ALARM_WEBHOOK`); `docs/BETRIEB-UEBERWACHUNG.md`, `docs/INCIDENT-RUNBOOK.md`.
 - **Wert:** Check höchstens im Minutentakt, Alarm bei nicht 200 oder keiner Antwort in 10 s; Alarm in höchstens 5 Minuten nach gestopptem Container.
@@ -395,6 +498,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-22 · B · Mail und Push (E-9)
 
+- **Status (Stand 2026-11-29):** TEILWEISE ERLEDIGT. Mailweg entschieden (2026-11-07, `docs/FREIGABEPAKET-BETREIBER.md` F.4: vorhandenes IONOS-Postfach über SMTP, kein Zusatzanbieter). Offen: SPF/DKIM/DMARC, VAPID-Schlüsselpaar, Zustelltest (Android, iOS-PWA), Stufe der Adressbestätigung.
 - **Tun:** Mailanbieter inklusive AV-Vertrag, Drittlandfrage und EU-Region entscheiden; Absenderdomain mit SPF, DKIM, DMARC; VAPID-Schlüsselpaar;
   Zustelltest (Android, installierte iOS-PWA); Entscheidung zur Stufe der Adressbestätigung.
 - **Wo:** Anbieter und DNS-Verwaltung; Produktions-`.env` (privater VAPID-Schlüssel nur dort).
@@ -407,6 +511,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-23 · B · Dienstleisterverträge und AV-Verträge (E-32)
 
+- **Status (Stand 2026-11-29):** TEILWEISE ERLEDIGT. Vertrag IONOS für Server und Backup besteht. Nicht belegt: AV-Vertrag und Unterauftragsverarbeiter für Acronis, Mail, Alarmdienst.
 - **Tun:** Hoster, Mailanbieter, Uptime-/Alarmdienst, Speicherziel (und bei Intelligence den KI-Anbieter) vertraglich absichern; AV-Verträge abschließen;
   Drittlandprüfung veranlassen; Unterauftragsverarbeiter benennen.
 - **Wo:** außerhalb des Repositorys (Verträge); Platzhalterliste `rechtliches/PLATZHALTER.md`.
@@ -419,6 +524,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-24 · D · Rechtstexte final (E-18)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Externe Prüfung nicht beauftragt oder nicht abgeschlossen (kein Beleg).
 - **Tun:** Impressum, Datenschutzerklärung, AGB und Barrierefreiheitserklärung durch Kanzlei oder Datenschutzbeauftragte(n) prüfen lassen; Betreiberangaben
   und Verantwortlichen benennen; Ergebnis freigeben.
 - **Wo:** Texte im Repository (Entwurf, WP-36); Rückmeldungen bleiben beim Betreiber, nicht im Repository.
@@ -431,6 +537,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-25 · D · Arbeits- und datenschutzrechtliche Gesamtprüfung (E-30)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Externe Prüfung nicht beauftragt oder nicht abgeschlossen (kein Beleg).
 - **Tun:** Prüfauftrag an Kanzlei oder Datenschutzbeauftragte(n): Zeiterfassung, Geo, Betriebsrat-Auswertung, Beschäftigtendaten, Art. 9,
   JArbSchG/MuSchG-Fragen, DSFA-Bedarf; Bestellpflicht eines Datenschutzbeauftragten prüfen lassen.
 - **Wo:** außerhalb des Repositorys; Unterlagengerüste unter `extern/`.
@@ -443,6 +550,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-26 · D · Externe Sicherheitsprüfung / Pentest (E-17)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Externe Prüfung nicht beauftragt oder nicht abgeschlossen (kein Beleg).
 - **Tun:** Anbieter anfragen, auswählen und schriftlich beauftragen (Verschwiegenheit rechtlich prüfen); Scope festlegen; Zugänge nur über einen sicheren
   Kanal übergeben; Befunde bewerten; Zugänge des Prüfstands sperren.
 - **Wo:** außerhalb des Repositorys; Prüfstand: eingefrorener Stand mit Digest und synthetischen Daten.
@@ -456,6 +564,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-27 · D · Monatsabschluss-Korrekturrevisionen, lohn-/buchhalterische Anforderungen (E-29)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Externe Prüfung nicht beauftragt oder nicht abgeschlossen (kein Beleg).
 - **Tun:** Lohn-/buchhalterische Detailanforderungen an die Korrekturrevisionen (WP-16c) mit Kanzlei, Steuerberatung oder Lohnbüro klären.
 - **Wo:** außerhalb des Repositorys.
 - **Wert:** Anforderungsliste; die Quelle nennt Wochen Dauer und stuft E-29 als P0 ein.
@@ -467,6 +576,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-28 · B · Pilotvertrag, Mitbestimmung im Pilotbetrieb (E-31, E-19, E-24)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Erledigung belegt.
 - **Tun:** Pilotbetriebe auswählen (Pilot A Pflege, Pilot B Sicherheit laut Planung); Pilotvertrag, AV-Vertrag Pilot und Testdatenregeln abschließen;
   Kunde führt die Beteiligung des Betriebsrats; Leitung bestätigt im Produkt; Ansprechpartner benennen; Pilotabschluss nach zwei Wochen ohne P0/P1 bewerten.
 - **Wo:** außerhalb des Repositorys; Unterlagen `PILOT-BETRIEBSKONZEPT.md`, `PILOT-DATENSCHUTZ-RAHMEN.md`, `docs/intelligence/MUSTER-BETRIEBSVEREINBARUNG.md`.
@@ -479,6 +589,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-29 · B · Geräte- und Sichtabnahme (E-2 bis E-6, V4-4)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Erledigung belegt.
 - **Tun:** Geräteläufe selbst ausführen oder eine Person benennen: Android (PWA, Offline-Stempeln), iOS (PWA, Offline-Stempeln; Gerät beschaffen oder leihen),
   Tablet, Desktop, Viewports 360/390/430 px, Offline und Wiederanlauf; Geo/GPS am Einsatzort (E-4) nur als Bedingung für die Aktivierung von Geo.
 - **Wo:** Geräte des Betreibers; Plan `STAGING-PLAN-V4.md` Abschnitte 6.1 und 6.2.
@@ -496,14 +607,15 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 ## Stufe 3: vor der Produktivaktivierung neuer Funktionen
 
 Diese Handlungen blockieren nicht den Erstwechsel (die Funktionen bleiben hinter Schaltern `AUS`), sondern ihre Einschaltung. Die zugehörigen
-Entscheidungen stehen im Abschnitt „Offene Entscheidungen“.
+Entscheidungen stehen im Abschnitt „Entschieden 2026-11-29 (PR #634)“.
 
 ### H-30 · D · Rechtsprüfung Arbeitszeit-Ausnahmen (R-1 bis R-10)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Externe Prüfung nicht beauftragt oder nicht abgeschlossen (kein Beleg).
 - **Tun:** Offene Rechtsfragen R-1 bis R-10 durch eine fachkundige externe Stelle (Quelle: Betreiber und Fachanwalt) beantworten lassen; Primärquellen prüfen.
 - **Wo:** außerhalb des Repositorys; Fragen in `KONZEPT-ARBEITSZEIT-AUSNAHMEN.md` Abschnitt 5.3.
 - **Wert:** schriftliche Bestätigung je Frage; unbelegte Ruhezeitverkürzung bleibt unzulässig.
-- **Vorher:** Entscheidung E-A1 bis E-A5 (Abschnitt „Offene Entscheidungen“).
+- **Vorher:** Entscheidungen AZ-E-A1 bis AZ-E-A5 (entschieden, Abschnitt „Entschieden 2026-11-29 (PR #634)“); offen sind nur die Rechtsfragen R-1 bis R-10.
 - **Auswirkung:** Voraussetzung dafür, dass eine Ausnahmeregel den Status `rechtlich_bestaetigt` erhalten kann.
 - **Rückgängig:** nicht zutreffend.
 - **Schaltet frei:** Produktivaktivierung belegter Ausnahmen; Umsetzung der Datenstruktur nach Abschnitt 6.1 der Quelle.
@@ -511,11 +623,12 @@ Entscheidungen stehen im Abschnitt „Offene Entscheidungen“.
 
 ### H-31 · D · Datenschutz und Mitbestimmung Kleingruppen (Q-2 bis Q-4)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Externe Prüfung nicht beauftragt oder nicht abgeschlossen (kein Beleg).
 - **Tun:** Fragen Q-2 (Darf der Betriebsrat personenbezogene Verteilungen sehen?), Q-3 (Mitbestimmung bei Einführung der Auswertungen, § 87 Abs. 1 Nr. 6 BetrVG nur
   benannt) und Q-4 (Aufbewahrung des Abfrageprotokolls) prüfen lassen; Angemessenheit von k = 5 für Betriebsrat und Exporte (Q-1, Wert entschieden).
 - **Wo:** außerhalb des Repositorys; `KONZEPT-KLEINGRUPPEN.md` Abschnitt 0 (Rechtlich offen).
 - **Wert:** schriftliche Bewertung durch Datenschutz/Rechtsprüfung; Einsicht des Betriebsrats nur auf der bestehenden Berechtigungsgrundlage.
-- **Vorher:** Entscheidung E-B2 bis E-B5 (Abschnitt „Offene Entscheidungen“).
+- **Vorher:** Entscheidungen KLEINGRUPPEN-E-B2 bis E-B5 (entschieden, Abschnitt „Entschieden 2026-11-29 (PR #634)“); offen sind nur die Fragen zu Verteilungsanzeige und Protokollfrist.
 - **Auswirkung:** bestimmt Verteilungsanzeige und Protokollfrist.
 - **Rückgängig:** nicht zutreffend.
 - **Schaltet frei:** Umsetzung der Kleingruppen-Maßnahmen (7,5 bis 13,5 Personentage laut Quelle, nicht gemessen).
@@ -523,6 +636,7 @@ Entscheidungen stehen im Abschnitt „Offene Entscheidungen“.
 
 ### H-32 · D · Mitbestimmung, KI-VO und DSFA für Entwurfsmodell und Intelligence
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Externe Prüfung nicht beauftragt oder nicht abgeschlossen (kein Beleg).
 - **Tun:** Bewertung durch die Rechtsprüfung (E-18, E-30): § 87 Abs. 1 Nr. 2 und Nr. 6 BetrVG für Veröffentlichung und Protokolle mit Benutzerkennung;
   KI-VO (Anhang III Nr. 4, Art. 26); bei Aktivierung von Intelligence zusätzlich DSFA (E-26), KI-Verordnung und Art. 22 DSGVO (E-27).
 - **Wo:** außerhalb des Repositorys; `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md` Abschnitt 5.2.
@@ -535,6 +649,7 @@ Entscheidungen stehen im Abschnitt „Offene Entscheidungen“.
 
 ### H-33 · C · Produktive Aktivierung neuer Funktionen
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Erledigung belegt; externe Prüfung nicht beauftragt.
 - **Tun:** Je Funktion ausdrückliche Produktionsfreigabe erteilen: `PLANER_AN`, Entwurfsmodell (`ENTWURFSMODELL_AN`), produktive Migration der Betriebe (je Betrieb nach Bestätigung der Leitung).
 - **Wo:** Code-Konstanten und Schalter laut `RELEASE-SCHALTER.json` / `RELEASE-UNFERTIG.json`; Freigabe der Migration in der Freigabedatei des jeweiligen Releases.
 - **Wert:** Alle bleiben AUS, bis die Voraussetzungen erfüllt sind (Liste siehe Entscheidung „`PLANER_AN`“ unten).
@@ -554,6 +669,7 @@ in den Nachweisen. Die vorläufigen Einträge in `pruefungen/ci-abdeckung-ausnah
 
 ### H-34 · B · Workflow-Patches in `pruefung.yml` (K4, RST-5, E2E-Fehlerkontext)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Erledigung belegt.
 - **Tun:** Fünf Schritte in `.github/workflows/pruefung.yml` ergänzen: `pruefung:k4-altbestand` (K4-P3), `pruefung:k4-vorwaerts-reparatur` (K4-P4),
   `pruefung:k4-heuristik-zaehler` (K4-P2), `pruefung:rst5-migrationsprobe` (RST-5) und im Job `browser-abnahme` den Upload von `error-context.md` bei E2E-Fehlschlag.
 - **Wo:** GitHub, Datei `.github/workflows/pruefung.yml`; Texte in `K4-P2-nachweis.md` (CI), `K4-P4-nachweis.md` (CI), `RST-5-nachweis.md` Abschnitt 4,
@@ -569,6 +685,7 @@ in den Nachweisen. Die vorläufigen Einträge in `pruefungen/ci-abdeckung-ausnah
 
 ### H-35 · B · Weitere Workflow-Patches (Website W3b, RST-3)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Erledigung belegt.
 - **Tun:** `lieferkette.yml` (Job `caddy-vorlage`, Caddy-Rauchtest der Website-Site-Datei) und `betrieb-deploy.yml` (shellcheck `deploy/website/*.sh`) ergänzen; neuen Workflow
   `review-nachweis.yml` (REVIEW-NACHWEIS je Merge) einrichten.
 - **Wo:** `WEBSITE-W3b-nachweis.md` Abschnitt 4; `RST-3-nachweis.md` Abschnitt 4.
@@ -582,6 +699,7 @@ in den Nachweisen. Die vorläufigen Einträge in `pruefungen/ci-abdeckung-ausnah
 
 ### H-36 · B · Workflow-Härtung `deploy.yml` (REL-2, Anhang A)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Erledigung belegt.
 - **Tun:** Entscheiden, ob und wann der Vorschlag A.1 bis A.5 (Concurrency, Gate-Job `release-gate`, Smoke von außen, Bau nur aus `main`, keine Zeitpläne) als eigener PR mit
   Sicherheitsreview umgesetzt wird.
 - **Wo:** `.github/workflows/deploy.yml`; Vorschlag in `RELEASE-PROZESS.md` Anhang A.
@@ -594,284 +712,122 @@ in den Nachweisen. Die vorläufigen Einträge in `pruefungen/ci-abdeckung-ausnah
 
 ---
 
-## Offene Entscheidungen (mit Optionen, Empfehlung, Entscheidungsumfang)
+## Entschieden 2026-11-29 (PR #634)
 
-Nichts in diesem Abschnitt ist entschieden. Der Betreiber muss **keine fachrechtliche Entscheidung** treffen: Jede Entscheidung ist genau einer der drei Einordnungen zugeordnet; gemischte Blöcke sind aufgespalten.
-Aufbau: erst die vier Gruppen (Übersicht), dann die Detailblöcke mit Optionen und Wortlaut (Teil A: Wirkung auf V4.0, nach Blockadewirkung laut `work-packages.json` `abhaengigkeiten`; Teil B: **V4.1/V4.2, kein Release-Blocker**), zuletzt die Anfragepakete.
-**Bereits entschieden, nicht erneut gefragt:** Option C, E-1, E-2 (a), E-4, E-6, k = 5, Berücksichtigungspflicht E-B3, personengebundene Kennung als Grundsatz, B-4-Architektur, Sitzungswechsel, Worktrees (siehe „Bereits entschieden“ oben).
-Schreibweise: „E-3“ und „E-5“ sind hier die Entscheidungen der Entwurfsvorlage; in `work-packages.json` tragen dieselben Kennungen andere Pakete (Geräteprüfung iOS/Tablet).
+Verbindliche Betreiberentscheidungen zu den Entscheidungsvorlagen aus PR #634. Dieser Abschnitt ersetzt die frühere Liste „Offene Entscheidungen“ (Gruppen 1 bis 4, Teil A/B): Nichts hier Entschiedenes wird erneut als offen geführt. Eine Produktentscheidung ist keine Umsetzungsfreigabe und keine Produktivfreigabe: V4.1- und V4.2-Entscheidungen werden erst in der jeweiligen Version umgesetzt. Es gibt keine neue Backlog-Struktur; Pakete und Status stehen weiter nur in `work-packages.json`.
 
-### Legende
+**Kennungen.** Kollidierende Kennungen tragen ein fachliches Präfix (z. B. ENTWURF-E-3, KENNUNG-E-5, MITTEILUNG-E-2, KLEINGRUPPEN-E-B1, AZ-E-A1, LOHN-A-6, WP14C-F6a, WP15-F15-2, WP19.1-PW-1, B4-1). In `work-packages.json` tragen E-3/E-5/E-2 teils andere Pakete (Geräteprüfung iOS/Tablet).
 
-| Einordnung | Bedeutung für den Betreiber |
+**Statusbegriffe** (je Frage mindestens einer, bei zwei Dimensionen beide):
+
+| Status | Bedeutung |
 |---|---|
-| **TECHNISCH** | Claude entscheidet autonom und begründet kurz; der Betreiber muss nichts tun. |
-| **PRODUKT** | Der Betreiber entscheidet; Erklärung in Alltagssprache, Empfehlung nur, wo die Quellen sie tragen. |
-| **EXTERNE FACHFRAGE** | Der Betreiber leitet nur das Anfragepaket weiter (Abschnitt „Anfragepakete“ am Ende); Claude bewertet nichts rechtlich. |
+| ENTSCHIEDEN | Der Betreiber hat entschieden; nichts mehr zu entscheiden. |
+| TECHNISCH DELEGIERT | Claude prüft oder setzt um und belegt es; der Betreiber muss nichts tun. |
+| EXTERNE BESTÄTIGUNG OFFEN | Eine Fachperson (Lohnbüro, Steuerberatung, Kanzlei) muss bestätigen; Anfragepakete am Ende. |
+| TATSACHENINFORMATION FEHLT | Nur der Betreiber kennt die Tatsache (keine Entscheidung). |
+| PRODUKTIVFREIGABE OFFEN | Aktivierung für echte Nutzer nur nach ausdrücklicher Betreiberfreigabe. |
 
-Kategorien der Maßnahme (zusätzlich je Maßnahme): **ZWINGEND FÜR RELEASE** · **NOTWENDIG FÜR SPÄTERE FUNKTION** · **SINNVOLL, ABER VERSCHIEBBAR** · **OPTIONAL** · **DERZEIT UNVERHÄLTNISMÄSSIG**.
-### Vier Gruppen (jede Einzelfrage steht in genau einer)
+**Stufen** (nur die zutreffende wird genannt): Produktentscheidung getroffen · Umsetzung genehmigt · implementiert · fachlich geprüft · für Release freigegeben · produktiv aktiviert. Hier erreicht keine Zeile mehr als „Umsetzung genehmigt“; „implementiert“ und höher belegt `work-packages.json` je Paket.
 
-Der Betreiber muss nicht alle Fragen gleichzeitig beantworten: nur **Gruppe 1** (klein, gewollt) ist jetzt zu entscheiden; **Gruppe 2** wird als Anfragepaket weitergeleitet (externe Wartezeit); **Gruppe 3** erledigt Claude; **Gruppe 4** hat keine unmittelbare Release-Wirkung.
-Anzahl: Gruppe 1 = 2, Gruppe 2 = 8, Gruppe 3 = 10, Gruppe 4 = 18 (zusammen 38 Einzelfragen). Nach Typ: PRODUKT 16, TECHNISCH 10, EXTERNE FACHFRAGE 12 (davon 8 in Gruppe 2 und 4 in Gruppe 4 als später mitzusendende Anfrage).
-Spalte „Detail“: Abschnitt mit Optionen und Wortlaut. Formale Kanten aus `abhaengigkeiten` gelten nur, wo „→“ steht; sonst ist es der Umsetzungs- oder H-Bezug ohne formale Kante.
+**Hinweis** vergleicht mit der früheren Quellenempfehlung dieses Dokuments: „folgt der Quelle“ oder „weicht ab: Grund“.
 
-#### Gruppe 1 · JETZT ENTSCHEIDEN (PRODUKT, releaseblockierend für V4.0)
-
-| Ref | Entscheidung | Kategorie | Release-Wirkung V4.0 (Begründung) | Detail |
-|---|---|---|---|---|
-| 1 | V4.0 ohne Lohnexport und ohne Korrekturrevisionen ausliefern? (Empfehlung: ja, beides mit V4.1) | ZWINGEND FÜR RELEASE | Legt fest, ob V4.0 von den mehrere Wochen langen externen Antworten abhängt; trennbar, ca. 0,5 bis 1 PT | Nr. 1 |
-| 5 | PW-1 bis PW-5 (Posten): Ist-Zustand bestätigen | ZWINGEND FÜR RELEASE (nur Bestätigung) | Nachweis WP-19.1 führt sie als offen → WP-19.13 → WP-19 → WP-42a | Nr. 5 |
-
-In Gruppe 1 stehen nur Nr. 1 und PW-1 bis PW-5. Die Lohnexport-Einzelfragen (1b, 2b) und die externen Lohnfragen hängen an Nr. 1 und stehen deshalb in Gruppe 4 bzw. Gruppe 2.
-
-#### Gruppe 2 · JETZT EXTERN KLÄREN (nur weiterleiten; Anfragepakete am Ende)
-
-Die Fachfragen zu Lohnexport und Korrekturrevisionen (A-6, E-29, Fragen 3, 5, 6, 7, R7) werden jetzt weitergeleitet, weil die externe Wartezeit sofort beginnt. Die Antworten bestimmen den Zeitpunkt der Lohnexport-Funktion (V4.1; bei Option B in Nr. 1: Voraussetzung für V4.0).
-
-| Ref | Frage | Adressat, Paket, Fragenummer | Kategorie | Detail |
-|---|---|---|---|---|
-| 1a | A-6 Lohnart 1200: Kontostand oder Monatszuwachs | Paket 1 (Lohnbüro), Frage 1 | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 1 |
-| 2f | Frage 7 Korrekturexport: negative Stunden oder Storno/Neubuchung | Paket 1, Frage 2 | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 2 |
-| 2g | R7 Folgemonate: Hinweis, dass das Konto nicht mehr aktuell ist | Paket 1, Frage 3 | SINNVOLL, ABER VERSCHIEBBAR | Nr. 2 |
-| 2a | E-29 Gesamtprüfung Korrekturrevisionen | Paket 2 (Steuerberatung), Frage 1 | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 2 |
-| 2c | Frage 3 gesetzlich erforderliche Berichtigung | Paket 2, Frage 2 | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 2 |
-| 2d | Frage 5 abweichende Lohnzeilen, Betreibererklärung | Paket 2, Frage 3 | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 2 |
-| 2e | Frage 6 Aufbewahrung abgelegter Lohnzeilen | Paket 2, Frage 4 | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 2 |
-| 3a | F6a ungeplanter 24-h-Einsatz | Paket 3 (Kanzlei), Fragen 1–2 | SINNVOLL, ABER VERSCHIEBBAR | Nr. 3 |
-
-#### Gruppe 3 · AUTONOM LÖSEN (Claude entscheidet; der Betreiber muss nichts tun)
-
-| Ref | Entscheidung und Begründung (ein Satz) | Kategorie | Detail |
-|---|---|---|---|
-| 2h | R2 Zugänge ohne Person bleiben gesperrt (fail-closed): persönliche Kennung ist Grundsatz, ein Zuordnungsweg ist ein Sicherheitsentwurf. | SINNVOLL, ABER VERSCHIEBBAR | Nr. 2 |
-| 2i | L5 Verwerfen bleibt wie gebaut; Rückbau nur, wenn Paket 2 ihn verlangt (größerer Eingriff). | SINNVOLL, ABER VERSCHIEBBAR | Nr. 2 |
-| 9a | E-B1 Gate für alle aggregierten Ausgaben, je Betrieb nur erhöhbar (Empfehlung Quelle). | SINNVOLL, ABER VERSCHIEBBAR | Nr. 9 |
-| 9b | E-B2 Gate nur für Aggregate; Planer und Verbessern bleiben unberührt. | SINNVOLL, ABER VERSCHIEBBAR | Nr. 9 |
-| 9c | E-B3 Maßnahmenpaket empfohlen, Zahlen konservativ von Claude festgelegt und dokumentiert. | SINNVOLL, ABER VERSCHIEBBAR | Nr. 9 |
-| 9f | E-B5 kein Rauschen, außer rein statistische Kennzahlen ohne Nachweiszweck. | OPTIONAL | Nr. 9 |
-| 10a | E-A1 Datenobjekt „Ausnahmeregel“, wirkt nur mit `rechtlich_bestaetigt` (Empfehlung Quelle). | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 10 |
-| 10b | E-A2 `einstellungen.ruhezeit` nur strengere Vorgabe, Rechtsgrenze 11 h (Empfehlung Quelle). | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 10 |
-| 11b | B-4-1 bis B-4-6 Grenzen, Zeitlimit, Verhalten, Bremse, Zwischenlösung, Blockade nach Messung und genehmigter Architektur. | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 11 |
-| 12b | `PLANER_AN` technische Voraussetzungen und Rückgängig-Kennung abarbeiten und belegen. | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 12 |
-
-#### Gruppe 4 · SPÄTER ENTSCHEIDEN (V4.0-Folgefragen mit sicherem gebautem Verhalten sowie V4.1/V4.2/V4.3; kein Release-Blocker)
-
-| Ref | Frage in einem Satz | Einordnung | Kategorie | Detail |
-|---|---|---|---|---|
-| 1b | A-6: bis zur Antwort des Lohnbüros bleibt Lohnart 1200 der Kontostand (nur relevant, falls Lohnexport in V4.0) | PRODUKT | SINNVOLL, ABER VERSCHIEBBAR (bei Option B in Nr. 1: ZWINGEND FÜR RELEASE) | Nr. 1 |
-| 2b | WP-16c Frage 1: wer gibt Korrekturen im Einzelinhaber-Betrieb frei (nur relevant, falls Lohnexport in V4.0) | PRODUKT | SINNVOLL, ABER VERSCHIEBBAR (bei Option B in Nr. 1: ZWINGEND FÜR RELEASE) | Nr. 2 |
-| 2j | WP-16b: Ablage zusätzlich bereinigen oder nur beim Lesen schwärzen? | PRODUKT | SINNVOLL, ABER VERSCHIEBBAR | Nr. 2 |
-| 3b | F6b: Fehlstempel auf 0 h setzen? (heute Prüffall) | PRODUKT | SINNVOLL, ABER VERSCHIEBBAR | Nr. 3 |
-| 3c | F2: Pause über Anwesenheit, 0 h oder Planzeit? | PRODUKT | SINNVOLL, ABER VERSCHIEBBAR | Nr. 3 |
-| 4 | F15-2: Selbstfreigabe im Einpersonenbetrieb? (heute nein) | PRODUKT | SINNVOLL, ABER VERSCHIEBBAR | Nr. 4 |
-| 6 | E-3 (Entwurfsmodell): Horizont und Rückweg-Frist (Vorschlag der Quelle: bis Folgemonat, 14 Tage) | PRODUKT | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 6 |
-| 7a | E-5 (Entwurfsmodell): Übergangsfrist (Vorschlag der Quelle: 60 Tage) | PRODUKT | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 7 |
-| 7b | E-5 (Entwurfsmodell): Selbststart ohne gemeinsamen Planungscode (B3-3) | PRODUKT | SINNVOLL, ABER VERSCHIEBBAR | Nr. 7 |
-| 8a | E-2: Mitbestimmung/Datenschutz der Mitteilungen | EXTERN (Paket 3, Fragen 17–20; später stellbar) | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 8 |
-| 8b | E-2: Texte und Empfänger der Mitteilungen | PRODUKT | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 8 |
-| 9d | E-B3/Q-4: Protokollfrist des Abfrageprotokolls | EXTERN (Paket 3, Frage 5; später stellbar) | SINNVOLL, ABER VERSCHIEBBAR | Nr. 9 |
-| 9e | E-B4/Q-2/Q-3: Verteilungsanzeige für den Betriebsrat | EXTERN (Paket 3, Fragen 3, 4, 6; später stellbar) | SINNVOLL, ABER VERSCHIEBBAR | Nr. 9 |
-| 10c | E-A3: Migration M1/M2/M3 und Übergangsfrist | PRODUKT | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 10 |
-| 10d | E-A4 und R-1 bis R-10 Arbeitszeit-Ausnahmen | EXTERN (Paket 3, Fragen 7–16; später stellbar) | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 10 |
-| 10e | E-A5: Tagesgrenze, WP-22-Entscheidung neu bewerten? (Vorschlag der Quelle: nein) | PRODUKT | SINNVOLL, ABER VERSCHIEBBAR | Nr. 10 |
-| 11a | B-4: Wie viele Personen hat der größte Pilotbetrieb? | PRODUKT | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 11 |
-| 12a | `PLANER_AN`: Zeitpunkt der Aktivierung (erst nach erfüllter Liste) | PRODUKT | NOTWENDIG FÜR SPÄTERE FUNKTION | Nr. 12 |
-
-Die vier Fachfragen in Gruppe 4 (8a, 9d, 9e, 10d) können im selben Paket 3 mitgeschickt werden, damit je Adressat nur eine Anfrage entsteht; ihre Antwort wird erst für V4.1/V4.2 gebraucht.
-
----
-
-## Teil A: Entscheidungen mit Wirkung auf V4.0
-
-### Nr. 1 · V4.0-Umfang: Lohnexport und Korrekturrevisionen (WP-16, WP-16c)
-
-**Befund der Kandidatenauswertung:** Lohnexport und Korrekturrevisionen (WP-16c, Wiederöffnen nach Lohnexport) sind technisch von Dienstplanung, Zeiterfassung, Arbeitszeitkonto und Monatsabschluss trennbar. Ohne die Aktion `lohnexport` sind alle `korrektur-*`-Wege mit 409 unerreichbar; Abschluss, Ist-Sperre und Wiederöffnen vor dem Export bleiben. Ein vorhandener Schalter existiert nicht; nötig wäre eine neue harte Konstante (ca. 0,5 bis 1 PT). Das Gate G8 bleibt für WP-16/WP-16c NO-GO bis zum Paketabschluss oder bis zur Einzelannahme durch den Betreiber.
-
-**1 · PRODUKT, ZWINGEND FÜR RELEASE.**
-- **Worum es geht:** Soll Version 4.0 ohne die Lohnexport-Funktion und ohne nachträgliche Lohnkorrekturen erscheinen?
-- **Optionen:** A Ja: Lohnexport und Korrekturen kommen mit V4.1, sobald die externen Antworten (Lohnbüro, Steuerberatung) vorliegen. B Nein: V4.0 enthält den Lohnexport.
-- **Empfehlung:** A. Folge: V4.0 hängt nicht von den mehrere Wochen langen externen Antworten ab; Kunden mit Lohn-Anbindung bekommen die Funktion erst ab V4.1.
-- **Was bei B passiert:** Das Release erscheint erst nach den externen Antworten; der Termin ist ungewiss. Zusätzlich werden 1b und 2b (Gruppe 4) zu Entscheidungen vor dem Release.
-- **Einordnung:** ZWINGEND FÜR RELEASE (Entscheidung über den Umfang). Aufwand A: ca. 0,5 bis 1 PT (harte Konstante); B: Warten auf Dritte.
-- **Quelle:** Kandidatenauswertung WP-16/WP-16c; `wp16-nachweis.md`; `wp16c-fragen.md`.
-
-**1a · EXTERNE FACHFRAGE** (Paket 1, Lohnbüro; Wartezeit startet jetzt, die Antwort bestimmt den Zeitpunkt der Lohnexport-Funktion). Das Lohnbüro muss sagen, wie es die Zeile erwartet; die Entscheidung ist keine Produktfrage.
-- **Optionen (Quelle):** A Kontostand zum Monatsende (heute). B Delta je Monat (Konto Monatsende minus Konto Vormonatsende); braucht das Konto des Vormonats im Freeze bzw. die bereits ausgegebene Mehrarbeit.
-- **Von der Antwort abhängig:** bei B Änderung an Freeze und Export (Aufwand nicht beziffert); bei A nichts. Betrifft WP-16, WP-16c, WP-42a, WP-42R1, WP-48, WP-14c, WP-16b, WP-07b, WP-19.3/19.6/19.7; Teil von H-13.
-- **Einordnung:** NOTWENDIG FÜR SPÄTERE FUNKTION (bei Option B in Nr. 1: ZWINGEND FÜR RELEASE). Problem: Lohnbüro könnte eine andere Zeile erwarten (falsche Lohnbuchung). Ohne Klärung bleibt (a). Aufwand: A keiner, B nicht beziffert. Kleinere Alternative: A mit Hinweistext „nicht über mehrere Monate addieren“ (bereits gebaut).
-
-**1b · PRODUKT** (nur relevant, falls Lohnexport in V4.0; Gruppe 4).
-- **Worum es geht:** Bis das Lohnbüro antwortet, muss festgelegt sein, was die Software ausgibt.
-- **Optionen:** A Es bleibt der Stand des Stundenkontos zum Monatsende (heute, mit Hinweis im Blatt). B Der Monatszuwachs wird ausgegeben.
-- **Empfehlung (Quelle):** A als vorläufiger Stand, weil nichts umgebaut werden muss und die Quelle bis zur Abstimmung A vorsieht.
-- **Was bei B passiert:** Umbau von Freeze und Export, bereits abgeschlossene Monate müssten neu betrachtet werden.
-- **Einordnung:** SINNVOLL, ABER VERSCHIEBBAR bei Option A in Nr. 1; ZWINGEND FÜR RELEASE (als Bestätigung von A, ohne Aufwand) bei Option B.
-- **Quelle:** `wp16-nachweis.md` A-6; `ENTSCHEIDUNGSLISTE.md` A-6.
-
-### Nr. 2 · Korrekturrevisionen Monatsabschluss (WP-16c), E-29 und WP-16b
-
-Überwiegend extern; die Wartezeit startet jetzt, die Antworten werden für V4.1 gebraucht (Nr. 1). Das gebaute restriktive Verhalten gilt bis zur Antwort (fail-closed, `wp16c-fragen.md`).
-
-| Ref | Einordnung | Frage | Optionen (Quelle) | Empfehlung | Was passiert |
+| ID | Fachliches Präfix und Kurzbezeichnung | Entscheidung | Status | Version | Hinweis |
 |---|---|---|---|---|---|
-| 2a E-29 | EXTERN Paket 2 | Genügt das Verfahren den Aufbewahrungs- und Berichtigungspflichten und der Revisionssicherheit? | Prüfung durch Kanzlei, Steuerberatung, Lohnbüro; Alternative nennt die Quelle nicht | Anfrage stellen (H-27); Dauer laut Quelle Wochen, P0 | ohne Prüfung bleibt WP-16c nicht abnahmefähig; Termin laut `BETREIBER-AUFGABEN-WEIHNACHTEN.md` 2026-10-23, überfällig |
-| 2b Frage 1 | PRODUKT (nur relevant, falls Lohnexport in V4.0) | Wer gibt eine lohnrelevante Korrektur frei, wenn es nur eine Leitung gibt? | A zweite Person mit `org.edit` bleibt Pflicht (Einzelinhaber kann nicht abschließen). B Vertretung. C Betreiber-Freigabe | keine Empfehlung möglich: Quelle: „Entscheidung nötig“ | A: Einzelbetriebe können Lohnkorrekturen nicht abschließen; B/C: neuer Freigabeweg |
-| 2c Frage 3 | EXTERN Paket 2 | Gesetzlich erforderliche Berichtigungen: Ausnahme von der zweiten Freigabe? | A gleiche Strecke ohne Abkürzung. B Ausnahme | nicht möglich (Rechtsfrage) | B senkt den Vier-Augen-Schutz |
-| 2d Frage 5 | EXTERN Paket 2 | Heutige Lohnzeilen weichen von den bestätigten ab (z. B. Anonymisierung): Weg über Betreiberklärung? | A immer abweisen. B Betreiberklärung | nicht möglich | A: Fall nicht korrigierbar; B: neuer Weg |
-| 2e Frage 6 | EXTERN Paket 2 | Wie lange bleiben abgelegte Lohnzeilen (Personalnummer, Stunden)? | A mit der Plandatenfrist gelöscht. B längere Frist (Länge nennt die Quelle nicht) | nicht möglich | A: Korrektur danach nicht mehr automatisch; B: Personendaten länger |
-| 2f Frage 7 | EXTERN Paket 1 | Korrekturexport: negative Stunden oder Storno/Neubuchung? | A Differenz mit positiven und negativen Stunden. B Storno/Neu-Buchungen | nicht möglich (Lohnbüro) | Format muss zum Import beim Lohnbüro passen |
-| 2g R7 | EXTERN Paket 1 | Folgemonate als „Konto veraltet“ kennzeichnen? | A keine Markierung. B Kennzeichnung | nicht möglich | A: Konto bereits exportierter Folgemonate kann unbemerkt veralten |
-| 2h R2 | TECHNISCH | Zugänge ohne Person (Leitungs-Codes, Probierraum, `kunde`) | A bleiben gesperrt (fail-closed). B Zuordnung zu Personen | **Claude: A beibehalten.** Begründung: Persönliche Kennung ist als Grundsatz entschieden, ein Zuordnungsweg ist ein Sicherheits-Entwurf; fail-closed ist ohne Nachteil für V4.0, wenn betroffene Betriebe persönliche Konten nutzen | Betroffene Betriebe brauchen persönliche Konten für Korrekturen |
-| 2i L5 | TECHNISCH | Verwerfen einer Korrektur: echter Rückbau? | A wie gebaut (Änderungen bleiben, nächster Abschluss prüft Differenz). B Rückbau auf Revision N (Ist-Schnappschuss) | **Claude: A beibehalten**, weil B ein größerer Eingriff in Speicher und Revision ist; B wird nur gebaut, wenn Paket 2 es verlangt. Der Betreiber kann widersprechen | Monat bleibt offen, nächster Abschluss braucht unbeteiligte zweite Person |
+| 1 | LOHN-V4.0 · V4.0-Umfang | Option A: V4.0 ohne Lohnexport und ohne Korrekturrevisionen (kommen mit V4.1). In V4.0 bleiben Planung, Personal, Zeiterfassung, Arbeitszeitkonten, Monatsabschluss, Wiederöffnen vor bestätigtem Export, Rollen/Mandanten. Kleinste Trennung: hart serverseitig, Korrekturaktionen gesperrt, UI, direkte API, alte Clients, Exportmarken/Altbestände, Backup/Restore, Gate-Bindung; bereits exportierte Monate behalten ihren Schutz. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen; Umsetzung genehmigt | V4.0 (Trennung), V4.1 (Funktion) | folgt der Quelle (Empfehlung A). Keine Einzelannahme WP-16/WP-16c; die kommt getrennt nach Umsetzung und Prüfung. |
+| 1a | LOHN-A-6 · Lohnart 1200 (Frage ans Lohnbüro) | Das Lohnbüro muss bestätigen, ob Kontostand oder Monatszuwachs gewünscht ist. | **EXTERNE BESTÄTIGUNG OFFEN** | V4.1 | Paket 1, Frage 1. Nicht V4.0-relevant, solange Lohnexport aus ist. |
+| 1b | LOHN-A-6 · Vorläufiger Stand | Bis zur Antwort: Kontostand zum Monatsende, kein Umbau auf Monatsdifferenz, Export bleibt aus. Prüfen, dass normale Arbeitszeitkonten korrekt bleiben. | **ENTSCHIEDEN** + **TECHNISCH DELEGIERT**<br>Produktentscheidung getroffen | V4.0 (Prüfung), V4.1 | folgt der Quelle (A, Quelle: vorläufiger Stand). Zusatz: Prüfauftrag Arbeitszeitkonten. |
+| WP16C-Q10 | WP16C-Q10 · Zuschlagsgrundlage (Frage 10 in `wp16c-fragen.md`) | Keine Festlegung: Anwesenheitsdauer, Arbeitszeit nach Pause oder tariflich/rechtlich maßgebliche Größe, je Zuschlagsart, bestimmt die Fachperson. Der heutige Stand (Anwesenheitsdauer) ist keine Festlegung. | **EXTERNE BESTÄTIGUNG OFFEN** | V4.1 | Paket 1, Frage 4. Neue Frage; die Quelle führt sie als „OFFEN, nicht entschieden“. |
+| 2a | KORREKTUR-E-29 · Gesamtprüfung | Externe Prüfung bleibt nötig; E-29 gilt nicht als erledigt, nur weil kein Gate sie erfasst. | **EXTERNE BESTÄTIGUNG OFFEN** | V4.1 | Paket 2, Frage 1 (H-27). folgt der Quelle. |
+| 2b | KORREKTUR-2b · Einzelinhaber-Betrieb | Option A: zweite persönlich identifizierte Person nötig; keine pauschale Plattformbetreiber-Freigabe; ohne zweite Person bleibt der Weg gesperrt. Eine Ausnahme wäre später extern zu klären. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.1 | Quelle ohne Empfehlung („Entscheidung nötig“); Option A entspricht dem gebauten Stand. |
+| 2c | KORREKTUR-Frage 3 · gesetzliche Berichtigungen | Bisheriger Weg, keine automatische Ausnahme von der zweiten Freigabe; der Weg ist aber nicht dauerhaft unmöglich und wird extern bestätigt. | **ENTSCHIEDEN** + **EXTERNE BESTÄTIGUNG OFFEN**<br>Produktentscheidung getroffen | V4.1 | Paket 2, Frage 2. Quelle: Rechtsfrage, keine Empfehlung; Entscheidung = gebauter Stand. |
+| 2d | KORREKTUR-Frage 5 · abweichende Lohnzeilen | Restriktives Verhalten bleibt. Ein Sonderweg später nur mit Herkunft, Grund, Berechtigung und Prüfbarkeit; keine erfundenen Lohnwerte. | **ENTSCHIEDEN** + **EXTERNE BESTÄTIGUNG OFFEN**<br>Produktentscheidung getroffen | V4.1 | Paket 2, Frage 3. Quelle: keine Empfehlung; Entscheidung = gebauter Stand (A). |
+| 2e | KORREKTUR-Frage 6 · Aufbewahrung Lohnzeilen | Keine eigene Frist festgelegt. Dienstplan, Arbeitszeit, Lohnexport, Korrekturen und Audit werden vor Aktivierung getrennt behandelt und geprüft. | **ENTSCHIEDEN** + **EXTERNE BESTÄTIGUNG OFFEN** + **TECHNISCH DELEGIERT**<br>Produktentscheidung getroffen | V4.1 | Paket 2, Frage 4. Quelle: keine Empfehlung. |
+| 2f | KORREKTUR-Frage 7 · Korrekturformat | Differenzformat bleibt (deaktiviert); maßgeblich ist die Antwort des Lohnbüros. | **ENTSCHIEDEN** + **EXTERNE BESTÄTIGUNG OFFEN**<br>Produktentscheidung getroffen | V4.1 | Paket 1, Frage 2. folgt der Quelle (A, gebaut). |
+| 2g | KORREKTUR-R7 · Folgemonate | Betroffene Folgemonate kennzeichnen („möglicherweise veraltet“); keine stille Änderung, keine automatische Neuübermittlung (Ausnahme: Datenintegritätsprobleme). | **ENTSCHIEDEN** + **EXTERNE BESTÄTIGUNG OFFEN**<br>Produktentscheidung getroffen | V4.1 | Paket 1, Frage 3 (Form des Hinweises). Quelle: keine Empfehlung; Kennzeichnung entspricht Option B. |
+| 2h | KORREKTUR-R2 · Zugänge ohne Person | Option A: keine lohnrelevanten Aktionen ohne persönliche Kennung. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.1 | weicht ab: Quelle ordnete TECHNISCH ein (Claude: A); jetzt Betreiberentscheidung, Umfang auf „keine lohnrelevanten Aktionen ohne persönliche Kennung“ ausdrücklich gefasst. Option selbst folgt der Quelle. |
+| 2i | KORREKTUR-L5 · Verwerfen einer Korrektur | Option A: Verwerfen macht Arbeitszeitkorrekturen nicht rückgängig; die Oberfläche muss klar sagen, was bleibt. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.1 | weicht ab: Option folgt der Quelle (TECHNISCH, A); neu ist die Pflicht zur klaren Anzeige und die Einstufung als Betreiberentscheidung. |
+| 2j | WP16B-2j · Bereinigung der Ablage | Keine pauschale Bereinigung. Schwärzung bei Ausgabe ersetzt keine nötige Löschung; falls Fristen überschritten sind, kleinste rechtskonforme Bereinigung. | **ENTSCHIEDEN** + **TECHNISCH DELEGIERT**<br>Produktentscheidung getroffen | V4.0 (Prüfung Fristen) | weicht ab: Quelle ohne Empfehlung (heute: nur Schwärzen); Ergänzung: Prüfung auf überschrittene Fristen. |
+| 3a | WP14C-F6a · ungeplanter 24-h-Einsatz | Keine Sonderfunktion in V4.0, keine pauschale Freigabe. Tatsächlich geleistete Arbeit wird nie verloren oder verkürzt; geplant, tatsächlich, Bewertung und Genehmigung bleiben getrennt. Behandlung extern. | **ENTSCHIEDEN** + **EXTERNE BESTÄTIGUNG OFFEN**<br>Produktentscheidung getroffen | V4.0 (keine Funktion), später | Paket 3, Fragen 1–2. folgt der Quelle (A, Abweisung bleibt); Zusatz: Grundsatz zur tatsächlich geleisteten Arbeit. |
+| 3b | WP14C-F6b · Fehlstempel | Option A: bleibt Prüffall, keine Umwandlung in 0 h. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.0 | folgt der Quelle (Empfehlung A). |
+| 3c | WP14C-F2 · Pause über Anwesenheit | Option A vorläufig: Prüffall; keine Übernahme der Planzeit als Ist; 0 h gilt nicht als bestätigt; die Leitung klärt über den Korrekturweg. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.0 | weicht ab: Option A folgt der Quelle; Zusatz: 0 h gilt nicht als bestätigt (Quelle: Wert bleibt 0 h, gekennzeichnet). |
+| 4 | WP15-F15-2 · Selbstfreigabe Einpersonenbetrieb | Option A: keine allgemeine Selbstfreigabe, Vier-Augen bleibt. Gekennzeichnete Stempelkorrekturen bleiben, werden aber darauf geprüft, ob sie die Freigabesicherheit unbemerkt umgehen. | **ENTSCHIEDEN** + **TECHNISCH DELEGIERT**<br>Produktentscheidung getroffen; Umsetzung genehmigt (Prüfung) | V4.0 (Prüfung) | folgt der Quelle (A); Zusatz: Prüfauftrag zur Umgehung. |
+| PW-1 | WP19.1-PW-1 · Postenplan-Protokoll | Nein: keine zusätzliche Vollprotokollierung. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.0 | folgt der Quelle. |
+| PW-2 | WP19.1-PW-2 · Altrolle Kunde | Nein: keine neuen Rechte für die Altrolle. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.0 | folgt der Quelle. |
+| PW-3 | WP19.1-PW-3 · Postenwechsel und Anheftung | Nein: ein Postenwechsel hebt eine Anheftung nicht auf. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.0 | folgt der Quelle. |
+| PW-4 | WP19.1-PW-4 · Server-Prüfung Wechselzeitpunkt | Serverseitige Datenintegrität ist verbindlich. Prüfen, ob der reine Oberflächenschutz ungültige Zuweisungen zulässt; wenn ja, kleinste serverseitige Validierung gegen den aktuellen Dienststand, sonst nichts. | **ENTSCHIEDEN** + **TECHNISCH DELEGIERT**<br>Produktentscheidung getroffen; Umsetzung genehmigt | V4.0 (Prüfung) | weicht ab: Quelle empfahl „Nein“ (Oberfläche prüft vorab); Betreiber macht die Server-Integrität verbindlich. WP-19.1 wird nach den übrigen Kriterien abgeschlossen. |
+| PW-5 | WP19.1-PW-5 · Planer je Posten | Nein: nach dem Marktstart prüfen. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | nach V4.2 | folgt der Quelle. |
+| 6 | ENTWURF-E-3 · Horizont und Rückweg | Option A: Horizont vom laufenden Monat bis zum letzten Monat mit Einteilungen, mindestens der gesamte Folgemonat; die Leitung kann im Trockenlauf erweitern. Sichtbare Pläne dürfen nicht unsichtbar werden. Rückweg 14 Kalendertage, nur ohne neue Veröffentlichung oder entgegenstehende Änderungen. Option C bleibt. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.1 | folgt der Quelle (A); Zusatz: sichtbare Pläne nie unsichtbar. Umsetzung erst in V4.1. |
+| 7a | KENNUNG-E-5 · Übergangsfrist | 60 Kalendertage ab Aktivierung je Betrieb (nicht global); sensible Aktionen bleiben persönlich. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.1 | folgt der Quelle (A, 60 Tage); Zusatz: je Betrieb, nicht global. |
+| 7b | KENNUNG-E-5 · Selbststart | Option A: neue Betriebe ohne personenlose Planungscodes; die Leitung lädt Personen ein. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.1 | folgt der Quelle (A, Schritt B3-3). Der Auftrag nannte E-5 Selbststart als mögliche Abweichung; im Dokument stand A bereits als Empfehlung. |
+| 8a | MITTEILUNG-E-2 · Rechtsgrundlagen | Rechtliche Grundlagen (Mitbestimmung, Datenschutz) extern; der Hinweis auf die CENTRIC-Mitwirkung wird vor Aktivierung rechtlich bestätigt. | **EXTERNE BESTÄTIGUNG OFFEN** | V4.1 | Paket 3, Fragen 17–20. folgt der Quelle. |
+| 8b | MITTEILUNG-E-2 · Inhalt und Empfänger | Empfänger nur Betroffene und berechtigte Rollen. Inhalt: Tag, Dienst, alt/neu, Zeitpunkt, Verweis auf den eigenen Plan; keine Gründe, keine Daten Dritter, Push datensparsam. CENTRIC-Mitwirkung wird dokumentiert, die Verantwortung der bestätigenden Person nicht verschleiert. Wiederherstellung: kein unbemerktes Wirken, kontrollierter Abgleich, Mitteilungen erst nach Prüfung. Stammdaten nicht pauschal sperren, historische Pläne nicht still ändern. Auskunft nur wie rechtlich bestehend. Sondereinsätze/Ausschreibungen: Vorbereitung auf Entwurfstagen ok, verbindlich erst über Veröffentlichung. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.1 | Quelle nannte offene Punkte ohne Optionen und ohne Empfehlung; die Entscheidung füllt sie. Stammdaten-Sperre: Quelle fragte danach (Paket 3, Frage 20d), Entscheidung: keine pauschale Sperre. |
+| 9a | KLEINGRUPPEN-E-B1 · k = 5 zentral | k = 5 zentral; der Betrieb darf erhöhen, nie unter 5; keine parallelen Konstanten. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.2 | folgt der Quelle (A); Zusatz: keine parallelen Konstanten. |
+| 9b | KLEINGRUPPEN-E-B2 · Abgrenzung | Option A: operative personenbezogene Sicht und aggregierte Auswertung sind getrennt. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.2 | folgt der Quelle. |
+| 9c | KLEINGRUPPEN-E-B3 · Maßnahmenpaket | Maßnahmenpaket bestätigt: Mindestgröße, Komplementärunterdrückung, Differenzbildung, Filterkombinationen, wiederholte Rückrechnung, eingefrorene Stände, zweckgebundene Gruppierungen, Abfragebegrenzung. Parameter autonom nach Messung, keine erfundenen Budgets. | **ENTSCHIEDEN** + **TECHNISCH DELEGIERT**<br>Produktentscheidung getroffen | V4.2 | weicht ab: Quelle: Claude legt konservative Zahlen jetzt fest; Entscheidung: Zahlen erst nach Messung, keine erfundenen Budgets. |
+| 9d | KLEINGRUPPEN-E-B3/Q-4 · Protokollfrist | Protokoll datensparsam; die Frist wird extern geklärt, keine Verlängerung. | **ENTSCHIEDEN** + **EXTERNE BESTÄTIGUNG OFFEN**<br>Produktentscheidung getroffen | V4.2 | Paket 3, Frage 5. folgt der Quelle (Quelle: extern). |
+| 9e | KLEINGRUPPEN-E-B4 · Verteilungsanzeige Betriebsrat | Bevorzugt aggregierte Verteilungsanzeige mit Kleingruppenschutz; keine pauschale Leistungs-/Verhaltensauswertung; personenbezogene Information nur mit bestätigter Grundlage. Die bereits erreichbare Verteilungsanzeige wird unabhängig vom Intelligence-Schalter geprüft; legt sie unberechtigt Personeninformationen offen, ist das eine Sicherheits-/Datenschutzfrage für V4.0 und nicht verschiebbar. | **ENTSCHIEDEN** + **TECHNISCH DELEGIERT** + **EXTERNE BESTÄTIGUNG OFFEN**<br>Produktentscheidung getroffen; Umsetzung genehmigt (Prüfung) | V4.0 (Prüfung), V4.2 | weicht ab: Quelle nannte nur Optionen (ausblenden / Aggregat / unverändert) ohne Empfehlung und verwies auf die Kanzlei; Betreiber entscheidet vorläufig für Aggregat und beauftragt die V4.0-Prüfung. Paket 3, Fragen 3, 4, 6. |
+| 9f | KLEINGRUPPEN-E-B5 · Rundung/Rauschen | Keine Rundung und kein Rauschen bei Prüf-, Abrechnungs- und Nachweiswerten. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.2 | folgt der Quelle (A, außer rein statistische Kennzahlen ohne Nachweiszweck). |
+| 10a | AZ-E-A1 · Datenobjekt Ausnahmeregel | Option A: eigenes Datenobjekt je Betrieb/Anwendungsbereich mit Rechtsgrundlage, Bereich, Voraussetzungen, Gültigkeit, Ausgleich, Prüfbeleg, Version, Freigabe, Aktivierung; wirkt nur, wenn vollständig und rechtlich bestätigt. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.1 | folgt der Quelle (A). |
+| 10b | AZ-E-A2 · Betriebseinstellung Ruhezeit | Option A: die Betriebseinstellung kann verschärfen, aber keine Ausnahme erzeugen; #631/#635 bleiben. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.0 (bereits gebaut) | folgt der Quelle (A). |
+| 10c | AZ-E-A3 · Betriebe unter 11 h | Strenger sicherer Grundwert (M1) mit kontrollierter Kommunikation: keine Übergangsfrist für unbelegte Verkürzung; gespeicherten und wirksamen Wert anzeigen, Betriebe informieren, Ist-Zeiten unverändert, keine Änderung veröffentlichter Einteilungen, nachweislich zulässige Sonderregelungen separat, keine pauschale Rechtswidrigkeitsaussage. Produktivmigration fachlich prüfen. | **ENTSCHIEDEN** + **TECHNISCH DELEGIERT**<br>Produktentscheidung getroffen | V4.0/V4.1 (Migration prüfen) | weicht ab: Quelle empfahl M2 (Prüfhinweis, Übergangsfrist); Betreiber wählt M1 ohne Übergangsfrist für Unbelegtes. |
+| 10d | AZ-E-A4 · Ausgleich | Ausgleiche individuell je Person (Anspruch, Rechtsgrundlage, Frist, Erfüllung, Zuordnung; „nicht bewertbar“ ist nicht „erfüllt“). Definition extern; nicht in V4.0. | **ENTSCHIEDEN** + **EXTERNE BESTÄTIGUNG OFFEN**<br>Produktentscheidung getroffen | V4.1+ | Paket 3, Fragen 7–16. Quelle: extern, keine Empfehlung. |
+| 10e | AZ-E-A5 · Tagesarbeitszeit | Tatsächlich geleistete Zeit wird vollständig erfasst und nie wegen eines Konflikts gelöscht oder verkürzt; Planungszulässigkeit getrennt; keine pauschale Genehmigung überlanger Dienste; Ausnahmemodell ab V4.1. Bereits erreichbare fachlich falsche Aussagen werden vor V4.0 geprüft. Der Merker „Rufbereitschaft“ reicht nicht, um tatsächlich geleistete Arbeit aus der Ruhezeitprüfung auszunehmen. | **ENTSCHIEDEN** + **TECHNISCH DELEGIERT**<br>Produktentscheidung getroffen; Umsetzung genehmigt (Prüfung) | V4.0 (Prüfung), V4.1+ | weicht ab: Quelle: A, die Entscheidung vom 03.11. („lange Dienste automatisch erlaubt, nur Hinweis“) bleibt unverändert; Betreiber stellt die Erfassung der tatsächlich geleisteten Zeit voran und schließt eine pauschale Genehmigung aus. |
+| R-1…R-10 | AZ-R-1…R-10 · Rechtsfragen Ausnahmen | Zehn Rechtsfragen (Betriebsarten, Ausgleichsart und -frist, Deckung durch verlängerte Ruhezeit, Tarif, Rufbereitschaft, Durchschnitt, Mitbestimmung, Jugend/Mutterschutz) bleiben extern offen. | **EXTERNE BESTÄTIGUNG OFFEN** | V4.1+ | Paket 3, Fragen 7–16 (R-1 = Frage 7 … R-10 = Frage 16). Bis dahin gilt 11 h ohne Ausnahme. |
+| 11a | B4-Pilotgröße | Größe des größten Pilotbetriebs ist nicht bekannt; Testszenarien 80/100/250 (angestrebt)/500 (Belastung), ohne Zusicherung. | **TATSACHENINFORMATION FEHLT** | V4.2 | Nur der Betreiber kennt die Zahl; die Szenarien sind keine Zusage. |
+| B4-1 | B4-1 · Synchrone Berechnung | Keine produktive synchrone Berechnung; auch kleine Betriebe nutzen die Auslagerung, wenn keine sichere Alternative besteht; Grenzen nach Messung. | **ENTSCHIEDEN** + **TECHNISCH DELEGIERT**<br>Produktentscheidung getroffen | V4.2 | weicht ab: Quelle: Stufe 1 bis 120 Personen im Anfrageprozess. |
+| B4-2 | B4-2 · Zeitlimit | 60 s sind nur ein vorläufiger Mess-/Konfigurationswert; Abbruch ohne Teilergebnis. | **ENTSCHIEDEN** + **TECHNISCH DELEGIERT**<br>Produktentscheidung getroffen | V4.2 | weicht ab: Quelle: 60 s hart; Entscheidung: vorläufig, nach Messung. |
+| B4-3 | B4-3 · Zu große Betriebe | Verständlich abweisen, keine stille Reduktion. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.2 | folgt der Quelle (A). |
+| B4-4 | B4-4 · Bremse | Globale, mandanten- und besitzerbezogene Grenzen, Fairness, Deduplizierung; Parameter nach Messung. | **ENTSCHIEDEN** + **TECHNISCH DELEGIERT**<br>Produktentscheidung getroffen | V4.2 | weicht ab: Quelle: je Besitzer; Entscheidung ergänzt globale und Mandantengrenzen. |
+| B4-5 | B4-5 · Aufwandsbudget | Ein Aufwandsbudget ersetzt keine Laufzeit- oder Ressourcengrenze. | **ENTSCHIEDEN**<br>Produktentscheidung getroffen | V4.2 | folgt der Quelle (A, Auslagerung). |
+| B4-6 | B4-6 · Blockade | Die 17-Sekunden-Blockade wird nicht akzeptiert; die Auslagerung ist Voraussetzung für die Planeraktivierung. Offene Befunde (Abbruch des Workers, Ergebnisgröße, Verwerfung) werden vor Anbindung/Aktivierung geschlossen. Schritt 2/3 bleiben V4.2. | **ENTSCHIEDEN** + **TECHNISCH DELEGIERT**<br>Produktentscheidung getroffen | V4.2 | folgt der Quelle. |
+| 12a | PLANER_AN · Aktivierung | Option A: bleibt AUS. Aktivierung erst nach technischer Abnahme, Rollen-/Mandantenprüfung, Ressourcenbegrenzung, produktionsnaher Messung, fachlicher und Datenschutzprüfung, Mitbestimmung und dokumentierter Betreiberfreigabe; nie allein wegen grüner CI. | **ENTSCHIEDEN** + **PRODUKTIVFREIGABE OFFEN**<br>Produktentscheidung getroffen | V4.2 | folgt der Quelle (A); Zusatz: Liste der Voraussetzungen und „nie wegen grüner CI“. |
+| 12b | PLANER_AN · Technische Voraussetzungen | Autonom im Intelligence-Strang: Besitz/Mandanten, personenlose Sitzungen, Auftragsgrenzen, Worker, Auskunft/Löschung, Rückgängig-Datensätze (Kennung mit wenig Datenpreisgabe, eindeutiger Besitz), Restore-Schutz, veraltete Grundlagen, Hauptschalter, serverseitige Neuberechnung, Browser-Abnahme. | **TECHNISCH DELEGIERT**<br>Produktentscheidung getroffen | V4.2 | folgt der Quelle. |
 
-- **Frage 4** (exportierte Zeilen nicht mehr reproduzierbar, `KORREKTUR_BASIS_FEHLT`): kein Optionspaar; die Quelle verlangt Klärung mit dem Betreiber im Einzelfall.
-- **2j WP-16b · PRODUKT:** Alte Spur-Zeilen werden beim Lesen geschwärzt (Aufbewahrung 30 Tage). Soll die Ablage zusätzlich bereinigt werden? A nein, nur beim Lesen schwärzen (heute). B Ablage zusätzlich bereinigen. Keine Empfehlung möglich (die Quelle nennt keine). Bei B Eingriff in die Ablage. SINNVOLL, ABER VERSCHIEBBAR.
-- **Schaltet frei:** WP-16c → WP-42a, WP-42R1; E-29 → WP-42 (extern, P0). Teil von H-13, H-27.
-- **Einordnung:** NOTWENDIG FÜR SPÄTERE FUNKTION für 2a bis 2f (Lohnexport-Funktion; bei Option B in Nr. 1 ZWINGEND FÜR RELEASE) (Problem: Lohnkorrekturen ohne Prüfung rechtlich/buchhalterisch ungeklärt; ohne: WP-16c nicht abnahmefähig; Aufwand: Beratung Wochen; kleinere Alternative: Korrekturen bleiben wie gebaut restriktiv; mit Option A in Nr. 1 entfallen sie aus V4.0). 2g bis 2i: SINNVOLL, ABER VERSCHIEBBAR (restriktives Verhalten ist sicher).
-- **Quelle:** `wp16c-fragen.md`; `EXTERNE-ABNAHMEN-UEBERGABE.md` E-29.
+**Zählung** (49 Zeilen; eine Zeile mit zwei Dimensionen zählt je Status): ENTSCHIEDEN 42 · TECHNISCH DELEGIERT 14 · EXTERNE BESTÄTIGUNG OFFEN 14 · TATSACHENINFORMATION FEHLT 1 · PRODUKTIVFREIGABE OFFEN 1. Folgt der Quelle: 21 Zeilen. Weicht ab oder ergänzt: 12 Zeilen (2h, 2i, 2j, 3c, PW-4, 9c, 9e, 10c, 10e, B4-1, B4-2, B4-4).
 
-### Nr. 3 · WP-14c Folgebefunde F6a, F6b, F2
+### Prüfaufträge aus den Entscheidungen (technisch delegiert, release-relevant)
 
-**3a F6a · EXTERNE FACHFRAGE** (Paket 3, Fragen 1–2, Kanzlei). Ungeplanter echter 24-h-Einsatz: Feld `ganztag24` mit Plausibilitätsprüfung oder nicht. Optionen (Quelle): A nein (gebaut: Beginn = Ende wird 422 abgewiesen). B Feld einführen; die Zulässigkeit nach ArbZG-Höchstgrenzen braucht eine Fachentscheidung (Quelle). Die Prüfer-Rolle Kanzlei ist eine Ergänzung dieses Dokuments, die Quelle nennt keinen Prüfer. Abhängig: ob die Funktion gebaut wird. Einordnung: SINNVOLL, ABER VERSCHIEBBAR (Problem: ungeplante 24-h-Einsätze nicht erfassbar; ohne: Leitung plant sie vorab; V4.0: nein; Aufwand nicht beziffert; kleiner: A).
+Diese Aufträge laufen autonom; sie sind keine Betreiberhandlung:
+- KLEINGRUPPEN-E-B4 (9e): Ist die heute erreichbare Verteilungsanzeige für den Betriebsrat unabhängig vom Intelligence-Schalter nutzbar, und legt sie unberechtigt Personeninformationen offen? Wenn ja: Sicherheits-/Datenschutzfrage für V4.0, nicht verschiebbar.
+- WP19.1-PW-4: Lässt der reine Oberflächenschutz ungültige Posten-Zuweisungen zu? Wenn ja: kleinste serverseitige Validierung gegen den aktuellen Dienststand, sonst nichts.
+- WP15-F15-2: Umgehen gekennzeichnete Stempelkorrekturen unbemerkt die Freigabesicherheit?
+- AZ-E-A5 (10e): Gibt es bereits erreichbare fachlich falsche Aussagen zur Tagesarbeitszeit oder Ruhezeit? Wird tatsächlich geleistete Arbeit gelöscht oder verkürzt? Der Merker „Rufbereitschaft“ genügt nicht, um tatsächlich geleistete Arbeit aus der Ruhezeitprüfung zu nehmen.
+- LOHN-A-6 (1b): Bleiben die normalen Arbeitszeitkonten bei Lohnart 1200 korrekt?
+- LOHN-V4.0 (1): Trennung Lohnexport/Korrekturen vollständig prüfen (serverseitig, direkte API, alte Clients, Exportmarken/Altbestände, Backup/Restore, Gate-Bindung).
+- KORREKTUR-Frage 6 (2e) und WP16B (2j): Aufbewahrung und Bereinigung je Datenart getrennt prüfen; kleinste rechtskonforme Bereinigung nur bei überschrittenen Fristen.
 
-**3b F6b · PRODUKT.**
-- **Worum es geht:** Was passiert mit einem Stempel, bei dem niemand gearbeitet hat (Fehlstempel)?
-- **Optionen:** A Der Fall bleibt ein Prüffall, der den Monatsabschluss anhält, bis die Leitung ihn klärt (heute). B Die Leitung kann ihn auf „0 Stunden“ setzen (verwerfen).
-- **Empfehlung:** A. Begründung: Grundsatz „restriktivstes Verhalten bis zur Entscheidung“ (`wp16c-fragen.md`); B berührt jede Stelle, die Erfassung liest.
-- **Was bei B passiert:** Eingriff in die Erfassung, Aufwand nicht beziffert; Fehler könnten still verschwinden.
-- **Einordnung:** SINNVOLL, ABER VERSCHIEBBAR (A ist sicher und gebaut).
-**3c F2 · PRODUKT.**
-- **Worum es geht:** Altdaten, in denen die Pause länger ist als die Anwesenheit.
-- **Optionen:** A Wert bleibt 0 h, gekennzeichnet als Prüffall (heute). B Planzeit gilt stattdessen (Quelle: offen).
-- **Empfehlung:** A (Grundsatz „restriktivstes Verhalten bis zur Entscheidung“). Bei B würde nicht gestempelte Zeit als Arbeit gelten.
-- **Einordnung:** SINNVOLL, ABER VERSCHIEBBAR.
+### Grundsätze (gelten für alle Umsetzungen)
 
-- **Schaltet frei:** WP-14c (REVIEW) → WP-42a, WP-42R2; ob F6a/F6b formal Voraussetzung der Gate-Kante sind, nennt die Quelle nicht (**unklar**). **Quelle:** `wp16c-fragen.md` F6a/F6b.
+Tatsächlich geleistete Arbeit bleibt nachvollziehbar. Keine erfundenen Zeiten. Keine stillen Änderungen bestätigter Exporte. Keine unbegründete Löschung von Nachweisen. Keine unberechtigten Personenauswertungen. Keine unbelegten Ausnahmen. Keine Umgehung persönlicher Verantwortlichkeit. Keine automatischen Änderungen veröffentlichter Pläne durch Intelligence. Keine Umgehung von Freigaben. „Nicht bewertbar“ wird ausdrücklich ausgewiesen; es gibt keine positive Rechtsbewertung ohne Grundlage.
 
-### Nr. 4 · F15-2 Selbstfreigabe im Einpersonenbetrieb (WP-15) · PRODUKT
+### Reihenfolge der Arbeit (verbindlich)
 
-- **Worum es geht:** Eine Leitung, die allein im Betrieb ist, kann ihre eigene Zeitmeldung nicht von einer zweiten Person freigeben lassen.
-- **Optionen:** A Sie darf sie nicht selbst freigeben (heute); die eigene Zeit ändert sie nur über eine Stempelkorrektur mit Selbstfreigabe-Markierung. B Selbstfreigabe im Einpersonenfall erlauben (Ausgestaltung nennt die Quelle nicht).
-- **Empfehlung:** A. Begründung: Grundsatz „restriktivstes Verhalten bis zur Entscheidung“ und Vier-Augen-Prinzip; ein Weg über die Stempelkorrektur besteht.
-- **Was bei B passiert:** Ausnahme vom Vier-Augen-Prinzip; müsste gekennzeichnet werden.
-- **Einordnung:** SINNVOLL, ABER VERSCHIEBBAR (Problem: Einpersonenbetriebe; ohne: Umweg Stempelkorrektur; V4.0: nein; kleiner: A).
-- **Schaltet frei:** WP-15 (REVIEW) → WP-42a, WP-42R2. **Quelle:** `wp15-wp32d-fragen.md` F15-2.
+1. Sicherheitskorrekturen abschließen. 2. Trennung Lohn/Korrektur. 3. Deaktivierung von Intelligence nachweisen. 4. WP-19.1 und freigeschaltete Blocker. 5. 17 Blocker aus G8 und 11 aus G9 reduzieren. 6. WP-16/WP-16c technisch abschließen. 7. Einzelannahmen erst nach Beleg. 8. Betreiberhandlungen (Deploy-Key, Branch-Schutz, Sicherung, Staging) vorbereiten. 9. Kandidat, Digest, Migration, Restore. 10. Auslieferung erst nach Freigabe. Berichtsformat danach: dokumentierte Entscheidungen, verbleibende externe Fragen, beseitigte Blocker, abgeschlossene Pakete, nächste Betreiberhandlungen.
 
-### Nr. 5 · PW-1 bis PW-5 (WP-19.1 Posten, Sicherheitsdienst) · PRODUKT
+## Verbleibende offene Fragen (nur extern oder Tatsache)
 
-- **Worum es geht:** Fünf Detailfragen zum Postenwechsel; die Quelle empfiehlt überall „Nein“, das entspricht dem heutigen Stand.
-- **Empfehlung (Quelle):** durchgehend A. Der Wortlaut:
+Nichts davon ist eine Produktentscheidung des Betreibers. Der Betreiber leitet nur die drei Anfragepakete weiter (am Ende; je Adressat eine Anfrage, unverändert versendbar) und nennt die eine fehlende Tatsache. Die Spalte „V4.0-relevant“ sagt, ob die Antwort für den Release V4.0 gebraucht wird; sonst bestimmt die Antwort den Zeitpunkt der genannten Funktion.
 
-| Frage (Alltagssprache) | Option A (heute, Empfehlung Quelle) | Option B | Was bei B passiert |
-|---|---|---|---|
-| PW-1 Wird jede Änderung am Postenplan protokolliert? | Nein bis Bedarf | Ja | mehr Protokolldaten |
-| PW-2 Darf die Altrolle „Kunde“ Postenwechsel anlegen? | Nein (Altrolle wird abgelöst) | Ja | Schreibrecht für eine auslaufende Rolle |
-| PW-3 Hebt ein Postenwechsel eine Anheftung (#602) auf? | Nein | Ja | Posten und Dienst-Einteilung gekoppelt |
-| PW-4 Prüft der Server beim Speichern, ob der Wechselzeitpunkt zum Dienst passt? | Nein (Oberfläche prüft vorab; der Dienst kann sich später ändern) | Ja | Speichern kann scheitern, wenn sich der Dienst ändert |
-| PW-5 Plant der Planer künftig je Posten? | Nach Marktstart prüfen | Jetzt als eigener Umfang (WP-I*) | neuer Umfang, Aufwand nicht beziffert |
-
-- **Einordnung:** ZWINGEND FÜR RELEASE (nur als Bestätigung des Ist-Zustands: die Nachweisdatei führt die Fragen als offen; Aufwand keiner; kleinere Alternative ist A, das bereits gebaut ist).
-- **Schaltet frei:** Abschluss WP-19.1 → WP-19.2, WP-19.3, WP-19.13 → WP-19 → WP-42a. **Quelle:** `WP19-MODULPLAN.md` PW-1 bis PW-5; `WP-19-1-nachweis.md`.
-
----
-
-## Teil B: V4.1/V4.2 — kein Release-Blocker
-
-Alle Entscheidungen dieses Teils betreffen Entwurfsmodell, Kleingruppen, Arbeitszeit-Ausnahmen, Planer-Grenzen und `PLANER_AN`; die zugehörigen Funktionen bleiben bis dahin AUS.
-
-### Nr. 6 · E-3 (Entwurfsmodell) Horizont der Erstversion und Rückweg-Frist (Betriebe ohne Planfreigabe) · PRODUKT
-
-- **Worum es geht:** Wenn die Leitung eines Betriebs ohne Planfreigabe das neue Entwurfsmodell bestätigt, wird der heute sichtbare Stand als erste Version festgehalten; zu entscheiden sind „für wie viele Monate“ und „wie lange kann man zurück“. (Das Verfahren ist entschieden.)
-- **Optionen:** A Vorschlag der Quelle: vom laufenden Monat bis einschließlich des letzten Monats mit gespeicherten Einteilungen, mindestens bis Ende des Folgemonats (in der Vorschau durch die Leitung erweiterbar); Rückweg 14 Tage, nur solange danach nichts veröffentlicht wurde. B andere Werte nennen (Alternativen nennt die Quelle nicht).
-- **Empfehlung (Quelle):** A, weil der Horizont alle bereits geplanten Monate abdeckt.
-- **Was bei B passiert:** Kürzerer Horizont: Monate dahinter bleiben „ohne Version“ (Entwurf), für Beschäftigte unsichtbar. Kürzerer Rückweg: weniger Zeit, eine Fehlbestätigung zu korrigieren; längerer: längerer Schwebezustand.
-- **Einordnung:** NOTWENDIG FÜR SPÄTERE FUNKTION (Problem: Migration braucht Zahlen; ohne: keine Migration; V4.0: nein; Aufwand: keiner zusätzlich; kleiner: A).
-- **Schaltet frei:** Umsetzung T7 in WP-23 (IN_PROGRESS), Bedingung für H-33; keine formale `abhaengigkeiten`-Kante. **Quelle:** `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md` 0.4 (E-3), 3.3.
-
-### Nr. 7 · E-5 (Entwurfsmodell) Übergangsfrist und Selbststart ohne gemeinsamen Planungscode · PRODUKT
-
-**7a Übergangsfrist.**
-- **Worum es geht:** Nach Einführung der persönlichen Kennung läuft eine Schonfrist, in der alte Zugänge weiter funktionieren.
-- **Optionen:** A 60 Tage ab Aktivierung im Betrieb; danach gelten für neue Wege (Intelligence-Schreiben, Veröffentlichen im neuen Modell, Migration bestätigen) nur persönliche Zugänge; nichts wird entzogen. B andere Frist (Quelle nennt keine).
-- **Empfehlung (Quelle):** A. **Was bei B passiert:** kürzer erhöht den Druck auf Bestandsbetriebe, länger verlängert den Zustand mit gemeinsamem Code.
-- **Einordnung:** NOTWENDIG FÜR SPÄTERE FUNKTION.
-
-**7b Selbststart (B3-3).**
-- **Worum es geht:** Wer sich neu registriert, erhält heute einen gemeinsamen Planungscode ohne Person.
-- **Optionen:** A künftig nicht mehr; die Leitung lädt nach der Erstanmeldung ein (Schritt B3-3, 1 bis 2 PT, nicht gemessen). B unverändert lassen (von der Quelle nicht als Option genannt, Ist-Zustand).
-- **Empfehlung (Quelle):** A (Teil des Schrittplans B3-1 bis B3-4). **Was bei B passiert:** gemeinsamer Code bleibt möglich; Intelligence-Schreiben bleibt dort gesperrt.
-- **Einordnung:** SINNVOLL, ABER VERSCHIEBBAR (kann nach der ersten Aktivierung folgen).
-- **Schaltet frei:** B3-Schritte in WP-18/WP-44, WP-23; Bedingung für H-33. **Quelle:** `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md` 0.4 (E-5), 4, 6.3.
-
-### Nr. 8 · E-2 Einzelheiten der Mitteilungen bei Sofortänderungen
-
-- **Entschieden:** Sofortänderungen weiter möglich, als neue Version mit gezielter Benachrichtigung.
-- **8a EXTERNE FACHFRAGE** (Paket 3, Fragen 17–20): ob Mitteilungen und Protokolle mit Benutzerkennung mitbestimmungs- oder datenschutzrelevante Pflichten auslösen.
-- **8b PRODUKT:** Texte und Empfänger der Mitteilungen (2.6), Hinweis auf CENTRIC-Mitwirkung, Mitteilung bei Wiederherstellung, Sperre für Stammdatenänderungen in Monaten mit Version, Auskunft über eigene `von`-Einträge, Sondereinsätze und Ausschreibungs-Vergabe an Entwurfstagen. Die Quelle nennt offene Punkte ohne Optionsliste, daher keine Empfehlung möglich; Betreiber entscheidet nach der Antwort aus Paket 3, Fragen 17–20.
-- **Einordnung:** NOTWENDIG FÜR SPÄTERE FUNKTION. Schaltet frei: Text und Versand im Entwurfsmodell (WP-23), H-33.
-- **Quelle:** `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md` 0.4 (E-2), 2.6, 5.3.
-
-### Nr. 9 · Kleingruppen (k = 5 entschieden)
-
-Technisches entscheidet Claude, rechtlich/mitbestimmungsrelevantes geht in Paket 3, Fragen 3–6.
-
-| Ref | Einordnung | Frage | Entscheidung / Optionen | Begründung |
+| Thema | Paket, Frage | ID | V4.0-relevant | Bestimmt den Zeitpunkt von |
 |---|---|---|---|---|
-| 9a E-B1 | TECHNISCH | Gilt Konstante und Gate für alle aggregierten Ausgaben an Rollen ohne operative Personensicht? | **Claude: A** ja, je Betrieb nur erhöhbar (Empfehlung Quelle). Quelloptionen zum Wert: (a) k = 3 beibehalten (Ist-Zustand), (c) k je Betrieb frei wählbar (nicht empfohlen); beide durch k = 5 überholt. (b) „k = 5 nur Ist-Daten, 3 für Plan-Zahlen“ widerspricht k = 5: **unklar** | einheitlicher Schutz, keine Ausnahmen |
-| 9b E-B2 | TECHNISCH | Abgrenzung operative Personensicht gegen aggregierte Auswertung | **Claude: A** Abgrenzung bestätigen (Gate nur für Aggregate) | B (Gate auch für Leitung/Planung) bricht Planer, Verbessern, Ersatzsuche |
-| 9c E-B3 | TECHNISCH | Maßnahmen und Budgets (Komplementärunterdrückung, eingefrorene Stände, feste Gruppierungen, Abfragebudget je Rolle und Zeitraum) | Maßnahmenpaket empfohlen (Quelle), Zahlen offen: **Claude legt konservative Zahlen fest** und dokumentiert sie; „nur Mindestgruppe“ ist laut Betreiber nicht ausreichend | entschiedene Berücksichtigungspflicht verlangt die Maßnahmen |
-| 9d E-B3/Q-4 | EXTERN Paket 3, Fragen 3–6 | Protokollfrist (Löschfrist Abfrageprotokoll) | siehe Paket 3, Fragen 3–6 | Aufbewahrungsfrage |
-| 9e E-B4/Q-2/Q-3 | EXTERN Paket 3, Fragen 3–6 | Verteilungsanzeige für den Betriebsrat: ausblenden, Aggregat mit Gate oder unverändert | siehe Paket 3, Fragen 3–6 | Betriebsrats-Aufgaben gegen Datenminimierung, Mitbestimmung |
-| 9f E-B5 | TECHNISCH | Rundung/Rauschen | **Claude: A** nicht einführen, außer rein statistische Kennzahlen ohne Prüf- oder Nachweiszweck | Rauschen verfälscht Nachweiszahlen |
+| Lohnexportformat und Lohnarten (Lohnart 1200) | Paket 1, Frage 1 | 1a | nein | Lohnexport (V4.1) |
+| Korrekturformat | Paket 1, Frage 2 | 2f | nein | Korrekturexport (V4.1) |
+| Hinweis „Konto veraltet“ in Folgemonaten | Paket 1, Frage 3 | 2g | nein | Korrekturen (V4.1) |
+| Zuschlagsgrundlage (Anwesenheitsdauer, Arbeitszeit nach Pause oder tariflich/rechtlich maßgebliche Größe; je Zuschlagsart). Status: EXTERNE BESTÄTIGUNG OFFEN; der Ist-Stand (derzeit Anwesenheitsdauer) ist keine Festlegung | Paket 1, Frage 4 (neu; Quelle: `wp16c-fragen.md` Frage 10) | WP16C-Q10 | nein (kein Export in V4.0) | Lohnexport und Zuschlagsberechnung (V4.1) |
+| Buchhaltung, Steuer, Revisionssicherheit | Paket 2, Frage 1 | 2a | nein | Korrekturen (V4.1); H-27 |
+| Gesetzlich erforderliche Berichtigungen | Paket 2, Frage 2 | 2c | nein | Korrekturen (V4.1) |
+| Nicht reproduzierbare oder abweichende Lohnbestände | Paket 2, Frage 3 | 2d | nein | Sonderweg für Korrekturen (V4.1+). Der Einzelfall „Lohnzeilen nicht mehr reproduzierbar“ hat keine eigene Paketfrage (Quelle: Klärung mit dem Betreiber im Einzelfall) |
+| Aufbewahrung und Löschung abgelegter Lohnzeilen | Paket 2, Frage 4 | 2e | nein | Aktivierung der Korrekturen (V4.1); die Prüfung der übrigen Datenarten läuft technisch |
+| Ungeplanter 24-h-Einsatz | Paket 3, Fragen 1–2 | 3a | nein (V4.0: keine Funktion) | spätere Erfassungsfunktion |
+| BR-Verteilungsanzeige, Mitbestimmung, Mindestgröße, Datenschutz | Paket 3, Fragen 3, 4, 6 | 9e | die technische Prüfung ja (Prüfauftrag oben), die Antwort nein | personenbezogene Information für den BR; Kleingruppen (V4.2) |
+| Protokollfrist Abfrageprotokoll | Paket 3, Frage 5 | 9d | nein | Abfrageprotokoll (V4.2) |
+| Arbeitszeit-Ausnahmen R-1 bis R-10 inkl. Rufbereitschaft, Mitbestimmung, Jugend-/Mutterschutz | Paket 3, Fragen 7–16 | R-1…R-10, 10d | nein (11 h gilt ohne Ausnahme) | Ausnahmeregeln und Ausgleichsverfolgung (V4.1+) |
+| Mitbestimmung, BR-Information, KI-Verordnung, Datenschutz-Folgenabschätzung, Mitteilungen | Paket 3, Fragen 17–20 | 8a | nein | Entwurfsmodell, Mitteilungen (V4.1), Intelligence (V4.2) |
+| Größe des größten Pilotbetriebs | Betreiber (Tatsache) | 11a | nein | Grenzen der Planer-Berechnung (V4.2) |
+| Zeitpunkt der Planer-Aktivierung | Betreiberfreigabe nach Liste | 12a | nein | Aktivierung Planer (V4.2) |
 
-- **Einordnung:** SINNVOLL, ABER VERSCHIEBBAR (Problem: kleine Gruppen könnten indirekt erkennbar werden; ohne Maßnahme: k = 5 gilt nur dort, wo es schon umgesetzt ist; V4.0: nein; Aufwand 7,5 bis 13,5 PT, nicht gemessen; kleiner: nur Gate E-B1). 9f OPTIONAL.
-- **Schaltet frei:** Umsetzung der Kleingruppen-Maßnahmen; Zuordnung offen (WP-27/WP-27c als Berührungspunkt, keine Kante); H-31. **Quelle:** `KONZEPT-KLEINGRUPPEN.md` Abschnitte 0, 2.
-
-### Nr. 10 · Arbeitszeit-Ausnahmen
-
-Entschieden ist nur die Reihenfolge der Sicherheitsprioritäten; eine unbelegte Ruhezeitverkürzung ist nie zulässig.
-
-| Ref | Einordnung | Frage | Entscheidung / Optionen | Begründung |
-|---|---|---|---|---|
-| 10a E-A1 | TECHNISCH | Datenmodell der Ausnahmeregel | **Claude: A** Datenobjekt „Ausnahmeregel“ je Betrieb, wirkt nur bei `aktiv` und `rechtlich_bestaetigt` (Empfehlung Quelle); Alternativen (Einstellung mit Pflichttext; Variante der internen Vorgaben) wirken ohne Nachweis oder nie lockernd | Rollen (wer beantragt, wer bestätigt) schlägt Claude vor; Betreiber nur zur Kenntnis (Produktfrage, später) |
-| 10b E-A2 | TECHNISCH | Bedeutung von `einstellungen.ruhezeit` | **Claude: A** nur die strengere Vorgabe (mindestens 11 h); technisch unter 11 verbieten würde Bestandsdaten brechen | Empfehlung Quelle |
-| 10c E-A3 | PRODUKT | Was passiert mit Betrieben, die heute weniger als 11 h Ruhezeit eingestellt haben? | A (M2, Empfehlung Quelle): Prüfhinweis, jede Unterschreitung braucht eine Bestätigung, nach einer Übergangsfrist gilt 11 h fest. B (M1): sofort 11 h, kann laufende Pläne sperren. C (M3): nur Hinweis, kein Schutzgewinn. Länge der Frist nennt die Quelle nicht | Empfehlung: A, weil kein Betrieb plötzlich blockiert wird und trotzdem nichts still abgeschaltet wird. Bei B Betriebsstörung möglich; bei C bleibt die Verkürzung unbelegt |
-| 10d E-A4, R-1 bis R-10 | EXTERN Paket 3, Fragen 7–16 | Art und Umfang des Ausgleichs; Rechtsfragen | siehe Paket 3, Fragen 7–16 | Rechtsprüfung |
-| 10e E-A5 | PRODUKT | Soll die Entscheidung vom 03.11. „lange Dienste automatisch erlaubt, nur Hinweis“ neu bewertet werden? | A nein, bleibt unverändert; Tagesgrenze wird ins selbe Modell aufgenommen (Empfehlung Quelle). B Tagesgrenze später | Empfehlung: A, weil keine neue Entscheidung nötig ist; bei B verschiebt sich die Tagesgrenze |
-
-- **Einordnung:** NOTWENDIG FÜR SPÄTERE FUNKTION (10a bis 10d; Problem: Ausnahmen von der 11-h-Regel ohne Beleg unzulässig; ohne: keine Ausnahmen, 11 h gilt; V4.0: nein; Aufwand nicht beziffert; kleiner: nur M2-Hinweise). 10e SINNVOLL, ABER VERSCHIEBBAR.
-- **Schaltet frei:** Datenstruktur und Produktivaktivierung belegter Ausnahmen; Zuordnung offen (Verweis in WP-22); H-30. **Quelle:** `KONZEPT-ARBEITSZEIT-AUSNAHMEN.md` Abschnitte 0, 3.6, 5.3, 6.1.
-
-### Nr. 11 · B-4 Grenzwerte der Planer-Berechnung
-
-Architektur entschieden; Lastmessung liegt vor (`MESSUNG-LAST-PLANER.md`, PR #626); Messung auf produktionsnaher Umgebung steht aus.
-
-**11a PRODUKT (Tatsachenauskunft).** Wie viele Personen hat der größte Pilotbetrieb insgesamt? Die Annahme „20 bis 120 je Einheit“ ist nicht belegt; mehrere Einheiten (z. B. 3 × 100) brauchen die Auslagerung. Empfehlung: keine möglich (nur der Betreiber kennt die Zahl).
-
-**11b TECHNISCH (Claude entscheidet; die Grenzen sind Empfehlung der Messung, Optionen wie in der Quelle).**
-- **B-4-1 Stufengrenzen:** A Stufenmodell: Stufe 1 bis 120 im Anfrageprozess, Stufe 2 bis 250 mit Auslagerung, Stufe 3 nicht anbieten; Verbessern/Nachrechnen bis 150 (Empfehlung Quelle). B nur Stufe 1 für den Pilot (nicht nötig, falls 11a höchstens 120 ergibt).
-- **B-4-2 Zeitlimit:** A 60 s hart mit Kennung `planer-zeitueberschreitung`, kein Teilergebnis, Rechnung in Worker/Kindprozess (Auslagerung; Empfehlung Quelle).
-- **B-4-3 Über der Grenze:** A abweisen mit Hinweis (`betrieb-zu-gross`) statt still begrenzen.
-- **B-4-4 Bremse je Besitzer:** A ein laufender Lauf je Betrieb, höchstens ein gleichzeitiger je Prozess, Mindestabstand 30 s, Antwort 429. B nur die vorhandene Zählbremse (120 je 60 s).
-- **B-4-5 Zwischenlösung:** A Zeitlimit mit Auslagerung (B-4-2, Empfehlung Quelle). B Aufwandsbudget `opt.aufwand` als Alternative/Zwischenlösung: einfacher, kostet Güte, keine Zusicherung der Wanduhrzeit, gilt nicht für `planVerbessern`; nur, falls die Auslagerung nicht rechtzeitig steht.
-- **B-4-6 Blockade aller Betriebe bis rund 17 s:** nicht hinnehmbar, daher Auslagerung (genehmigte Architektur) vor Aktivierung.
-- **Begründung:** Gemessene Maxima 35,4 s bei 160 Personen; Limit 60 s liegt beim 1,5- bis 2-Fachen; die Architektur mit Worker ist genehmigt.
-- **Einordnung:** NOTWENDIG FÜR SPÄTERE FUNKTION (Problem: Planerlauf kann den Server blockieren; ohne Grenze: Planer bleibt AUS; V4.0: nein; Aufwand: Teil WP-I7; kleiner: nur Stufe 1).
-- **Schaltet frei:** Festsetzen der Grenzen im Planer-Worker (WP-I7 → WP-I8, WP-I9, WP-I26/I34/I37); Voraussetzung für `PLANER_AN` (H-33). **Quelle:** `MESSUNG-LAST-PLANER.md`.
-
-### Nr. 12 · Aktivierung `PLANER_AN`
-
-`PLANER_AN` und `PLANER_AGGREGATE_AN` bleiben AUS (entschieden); die Architekturgenehmigung ist keine Produktionsfreigabe.
-
-**12a PRODUKT.**
-- **Worum es geht:** Wann dürfen echte Nutzer den Planer verwenden?
-- **Optionen:** A erst, wenn die Liste der Voraussetzungen (12b, Nr. 11, Rechtsprüfung H-32) erfüllt ist (Empfehlung der Quellen). Eine abweichende Option nennen die Quellen nicht.
-- **Was bei früherer Aktivierung passiert:** nicht zulässig, solange Voraussetzungen offen sind.
-- **Einordnung:** NOTWENDIG FÜR SPÄTERE FUNKTION; Klasse C (ausdrückliche Freigabe) → H-33.
-
-**12b TECHNISCH (Claude erledigt und belegt):** T0 Sichtbarkeitssperre (laut WP-I7-Notiz umgesetzt, Beleg `WP-I7-nachweis.md` T0); C-1 Grenze je Besitzer; C-6 personenlose Sitzungen teilen den Besitz; D-3 `planerEinstieg` synchron (siehe Nr. 11); D-2 Art. 15/17 für `planerRueckgaengig`; Prüfung Intelligence-Hauptschalter und Mitbestimmungsfrage in `planerEinstieg` (Review #595 C7); Rückgängig-Kennung nach dem Neuladen (Quelle nennt keine Optionen; Claude wählt die Variante mit der geringsten Datenpreisgabe und dokumentiert sie). Die rechtlichen Teile hängen an Paket 3, Fragen 17–20.
-- **Quelle:** `WP-I7-nachweis.md`; `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md` 0.3.
+Anzahl der Fragen in den Anfragepaketen: Paket 1 vier, Paket 2 vier, Paket 3 zwanzig (zusammen 28). Dazu eine Tatsachenangabe (11a) und eine Produktivfreigabe (12a). Die Kästen am Ende enthalten keine internen Kürzel; die Zuordnung zu den Kennungen steht nur in den Tabellen.
 
 ---
 
@@ -879,17 +835,18 @@ Architektur entschieden; Lastmessung liegt vor (`MESSUNG-LAST-PLANER.md`, PR #62
 
 Hinweis für den Betreiber: Das Paket des Adressaten kopieren und senden. Die Pakete enthalten keine Namen, Adressen oder Zugangsdaten. Alle Fragen stammen aus den Quellen der jeweiligen Entscheidung; es steht keine Rechtsbewertung darin. Die Fragenummern sind die Verweise in den Tabellen oben. Jede Frage ist für sich allein verständlich; die Kästen enthalten keine internen Begriffe.
 
-### Paket 1 · Lohnbüro (Fragen 1 bis 3; Ref 1a, 2f, 2g)
+### Paket 1 · Lohnbüro (Fragen 1 bis 4; Ref 1a, 2f, 2g, WP16C-Q10 [neu: Frage 10 in `wp16c-fragen.md`])
 
-> **Worum es geht.** CENTRIC ist eine Software für Dienstplanung und Zeiterfassung. Zum Monatsende soll sie eine Datei für Ihre Lohnabrechnung (DATEV-Format) mit Stunden je Personalnummer und Lohnart erzeugen, darunter Lohnart 1200 „Mehrarbeit“. Danach ist der Monat gesperrt. Spätere Änderungen laufen als gekennzeichnete Korrektur mit eigener Korrekturdatei und Freigabe durch eine zweite berechtigte Person. Wir möchten die Dateien so liefern, wie Ihr Büro sie braucht, und bitten um Ihre Angaben zu drei Punkten.
+> **Worum es geht.** CENTRIC ist eine Software für Dienstplanung und Zeiterfassung. Zum Monatsende soll sie eine Datei für Ihre Lohnabrechnung (DATEV-Format) mit Stunden je Personalnummer und Lohnart erzeugen, darunter Lohnart 1200 „Mehrarbeit“. Danach ist der Monat gesperrt. Spätere Änderungen laufen als gekennzeichnete Korrektur mit eigener Korrekturdatei und Freigabe durch eine zweite berechtigte Person. Wir möchten die Dateien so liefern, wie Ihr Büro sie braucht, und bitten um Ihre Angaben zu vier Punkten.
 >
 > **Fragen.**
 > 1. Lohnart 1200 Mehrarbeit: Soll die Zeile (a) den Stand des Stundenkontos zum Monatsende enthalten (so ist es derzeit vorgesehen) oder (b) den Zuwachs des Monats (Stand Monatsende minus Stand Ende des Vormonats)?
 > 2. Korrekturdatei: Erwarten Sie für eine nachträgliche Korrektur (a) die Differenz je Personalnummer und Lohnart mit positiven und negativen Stunden (so ist es derzeit vorgesehen) oder (b) Storno-Buchungen mit anschließenden Neubuchungen?
 > 3. Wird ein Monat nachträglich korrigiert, ändert sich das Stundenkonto der bereits exportierten Folgemonate. Brauchen Sie dafür einen Hinweis, dass das Konto dieser Folgemonate nicht mehr aktuell ist (ja/nein), und wenn ja, in welcher Form?
+> 4. Zuschläge (Samstag; gegebenenfalls auch Sonntag, Feiertag und Nacht): Bitte unterscheiden Sie drei Größen. (a) Die Anwesenheitsdauer von Schichtbeginn bis Schichtende (z. B. 8 Stunden). (b) Die tatsächliche Arbeitszeit nach Abzug der Pause (z. B. 7,5 Stunden). (c) Die rechtlich oder tariflich maßgebliche Zuschlagsgrundlage. Derzeit wird der Zuschlag für Samstagsarbeit auf die Größe (a) gerechnet; das ist nur eine Beschreibung des heutigen Stands, keine Festlegung. Auf welche Größe ist der Zuschlag im Lohnabrechnungsverfahren Ihres Betriebs zu rechnen, je Zuschlagsart? Bitte gegebenenfalls mit Hinweis auf Tarifvertrag oder Betriebsvereinbarung und mit einem Beispiel.
 >
-> **Antwortform.** Frage 1 und 2: Variante (a) oder (b) mit kurzer Begründung; bei Abweichung bitte ein Beispiel der erwarteten Zeile. Frage 3: Ja oder Nein; bei Ja die gewünschte Form des Hinweises.
-> **Davon hängt ab.** Aufbau der Lohn- und Korrekturdatei.
+> **Antwortform.** Frage 1 und 2: Variante (a) oder (b) mit kurzer Begründung; bei Abweichung bitte ein Beispiel der erwarteten Zeile. Frage 3: Ja oder Nein; bei Ja die gewünschte Form des Hinweises. Frage 4: je Zuschlagsart (Samstag, Sonntag, Feiertag, Nacht) die Größe (a), (b) oder (c) mit Begründung und einem Beispiel der erwarteten Zeile.
+> **Davon hängt ab.** Aufbau der Lohn- und Korrekturdatei sowie die Berechnung der Zuschläge.
 > **Dringlichkeit.** Bitte früh beantworten. Die Antwort bestimmt, wann wir die Funktion „Lohnexport“ ausliefern.
 
 ### Paket 2 · Steuerberatung (Fragen 1 bis 4; Ref 2a, 2c, 2d, 2e)
