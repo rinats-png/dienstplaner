@@ -103,10 +103,13 @@ const VERBOTEN = [
   [/--bail/, "--bail"],
   [/(^|\s)-t(\s|=)|--testNamePattern/, "Namensfilter -t"],
   [/--exclude/, "--exclude"],
-  [/[\n\r`\\]|\$\(/, "Zeilenumbruch/Backtick/Backslash/Befehlsersetzung"],
+  [/[\n\r`\\"'$]/, "Zeilenumbruch/Backtick/Backslash/Anführungszeichen/Dollar"],
 ];
-// Erlaubte Optionen (Weißliste): jede andere Option, auch in anderer Schreibweise (--pass-with-no-tests), macht den Test rot.
-const FLAGS = new Set(["--import", "--testTimeout", "--hookTimeout", "--maxWorkers", "--no-file-parallelism", "--trocken", "--pruefen", "-f", "-p"]);
+// Strenge Token-Klassifikation für vitest- und node-Segmente: jedes Token ist Pfad, erlaubte Option oder (node) Skript-Argument.
+const OPTION = /^(--(testTimeout|hookTimeout|maxWorkers)=\d+|--no-file-parallelism|--trocken|--pruefen)$/;
+const PFAD = /^(pruefungen|werkzeug)\/[\w./-]+$/; // ganzes Token: kein ":" (Datei:Zeile-Filter), keine Anführungszeichen
+const ARGWORT = /^[A-Za-z][\w:.=-]*$/; // Argument eines node-Skripts (z. B. "rechte")
+const IMPORT_OK = ["./werkzeug/betreiber-faktor-vorlauf.mjs"]; // einzige erlaubte --import-Datei (Stand 2026-11-29)
 
 /** Alle aus den Workflows aufgerufenen Skripte samt rekursiv verwiesenen (npm run X). */
 export function aufgerufene(skripte, workflowTexte) {
@@ -133,8 +136,16 @@ export function befunde(skripte, namen, mindest, dateiDa) {
     const dateien = new Set();
     for (const seg of v.split("&&").map((s) => s.trim())) {
       if (!FORMEN.some((f) => f.test(seg))) { b.push(n + ": unbekannte Form: " + seg.slice(0, 40)); continue; }
-      for (const tok of seg.split(/\s+/)) {
-        if (tok.startsWith("-") && !FLAGS.has(tok.replace(/=.*/, ""))) b.push(n + ": Option nicht erlaubt: " + tok);
+      const rest = seg.replace(/^node --import (\S+) /, (_m, p) => {
+        if (!IMPORT_OK.includes(p)) b.push(n + ": --import nicht in der Positivliste: " + p);
+        return "node ";
+      });
+      if (/^(vitest run|node) /.test(rest)) {
+        // vitest: ab dem dritten Wort; node: ab dem Skriptpfad (Argumente des Skripts). Jedes Token streng klassifiziert.
+        for (const tok of rest.split(/\s+/).slice(2)) {
+          const ok = PFAD.test(tok) || OPTION.test(tok) || (/^node /.test(rest) && ARGWORT.test(tok));
+          if (!ok) b.push(n + ": Token nicht erlaubt: " + tok);
+        }
       }
       const alle = seg.match(/(?:pruefungen|werkzeug)\/[\w./-]+/g) ?? [];
       for (const r of alle) {
@@ -193,6 +204,15 @@ describe("Skript-Ernstprüfung", () => {
     ["Dateiliste leer", "vitest run"],
     ["fremde Form", "true"],
     ["leer", ""],
+    ["gequotete Option", 'vitest run pruefungen/a.test.js pruefungen/b.test.js "--pass-with-no-tests"'],
+    ["gequotete Option 2", "vitest run pruefungen/a.test.js pruefungen/b.test.js '--test-name-pattern=zzzz'"],
+    ["gequotetes -t", 'vitest run pruefungen/a.test.js pruefungen/b.test.js "-t" zzzz'],
+    ["Datei:Zeile", "vitest run pruefungen/a.test.js:3 pruefungen/b.test.js"],
+    ["Variable ${X}", "vitest run pruefungen/a.test.js pruefungen/b.test.js ${X}"],
+    ["Variable $X", "vitest run pruefungen/a.test.js pruefungen/b.test.js $X"],
+    ["fremdes Wort", "vitest run pruefungen/a.test.js pruefungen/b.test.js zzzz"],
+    ["Option ohne Zahl", "vitest run pruefungen/a.test.js pruefungen/b.test.js --testTimeout=abc"],
+    ["--import fremd", "node --import ./werkzeug/neu.mjs pruefungen/x.mjs"],
     ["--pass-with-no-tests", "vitest run pruefungen/a.test.js pruefungen/b.test.js --pass-with-no-tests"],
     ["--test-name-pattern", "vitest run pruefungen/a.test.js pruefungen/b.test.js --test-name-pattern=zzzz"],
     ["--retry", "vitest run pruefungen/a.test.js pruefungen/b.test.js --retry=3"],
