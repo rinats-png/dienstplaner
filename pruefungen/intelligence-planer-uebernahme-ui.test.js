@@ -501,6 +501,44 @@ describe("6. Aktionen: Rumpf, Mehrfachklick, Neuladen, Fehlerwege", () => {
   });
 });
 
+/* ------------------------------------------------------------------ 6b. Abfragen des Auftrags: Frist am Fortschritt, Bremse (C2/C3) */
+describe("6b. Abfrage des Planer-Auftrags: Frist am Fortschritt, 429 ohne Abbruch", () => {
+  const ID = "pa-" + "e".repeat(32);
+  const FERTIG = { ok: true, zustand: "fertig", code: null, ergebnisStatus: 201, ergebnis: { ok: true, vorschlag: "pv-" + "f".repeat(32), eintraege: [] } };
+  /** Startet den Vorschlag mit einem Drehbuch für die Abfragen (je Abruf: (vergangene ms) => Antwort) und spult die Zeit vor. */
+  async function lauf(drehbuch, spulenMs) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    try {
+      const { a } = aktionen();
+      const abgebrochen = [];
+      const t0 = Date.now();
+      SPM.planerWegSenden = vi.fn(async () => antwort(202, { ok: true, auftragId: ID, zustand: "wartet", ym: "2026-12" }));
+      SPM.planerAuftragSenden = vi.fn(async (id, o = {}) => { if (o.abbrechen) { abgebrochen.push(Date.now() - t0); return antwort(200, { ok: true }); } return drehbuch(Date.now() - t0); });
+      const p = a.planerVorschlagErzeugen("2026-12");
+      await vi.advanceTimersByTimeAsync(spulenMs);
+      return { r: await p, abgebrochen, abrufe: SPM.planerAuftragSenden.mock.calls.filter((c) => !c[1]).length };
+    } finally { vi.useRealTimers(); }
+  }
+  it("Position sinkt langsam (8 → 1, je 80 s, zusammen > Frist ohne Fortschritt): kein Abbruch, das Ergebnis kommt", async () => {
+    const { r, abgebrochen } = await lauf((t) => (t < 640000 ? antwort(200, { ok: true, zustand: "wartet", position: 8 - Math.floor(t / 80000), fortschritt: null })
+      : t < 700000 ? antwort(200, { ok: true, zustand: "laeuft", position: null, fortschritt: { phase: "gestartet", anteil: 0 } }) : antwort(200, FERTIG)), 720000);
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(abgebrochen).toEqual([]);
+  });
+  it("kein Fortschritt (Position bleibt 3): Abbruch nach der Frist mit planer-wartezeit, der Auftrag wird beim Server abgebrochen", async () => {
+    const { r, abgebrochen } = await lauf(() => antwort(200, { ok: true, zustand: "wartet", position: 3, fortschritt: null }), 300000);
+    expect(r).toMatchObject({ ok: false, code: "planer-wartezeit" });
+    expect(abgebrochen).toHaveLength(1);
+    expect(abgebrochen[0]).toBeGreaterThan(239000);
+  });
+  it("429 der Bremse beim Abfragen: weiter warten mit längerem Abstand, kein Abbruch; danach das Ergebnis", async () => {
+    const { r, abgebrochen, abrufe } = await lauf((t) => (t < 60000 ? antwort(429, { fehler: "zu viele Anfragen", wartet: 5 }) : antwort(200, FERTIG)), 90000);
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(abgebrochen).toEqual([]);
+    expect(abrufe).toBeLessThan(20);   // ohne Rückzug wären es rund 40 Abrufe in 60 s
+  });
+});
+
 /* ------------------------------------------------------------------ 7. Ende zu Ende gegen den echten Handler */
 describe("7. Ende zu Ende: Aktionen → echter Handler (daten.mjs)", { timeout: 300000 }, () => {
   let wurzel, S, nr = 0, token, raumName;

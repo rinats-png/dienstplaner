@@ -17,57 +17,72 @@
      Aufträge: der Abruf meldet dann `auftrag-unbekannt`, die Oberfläche bietet „neu starten“ an. Nichts wird über den Neustart gehalten.
    Grenzen vorläufig, FREIGABE OFFEN (Messung auf Zielhardware, docs/acc45/WP-I7-nachweis.md „B-4 Schritt 2“).
    ========================================================================== */
-import { rechenpoolErzeugen, rechenpoolGrenzen, speicherHoechstMb, RECHENPOOL_VORGABEN, RECHENPOOL_BEREICH, RECHENPOOL_CODES } from "./planer-rechenpool.mjs";
+import { rechenpoolErzeugen, rechenpoolGrenzen, speicherHoechstMb, ergebnisGroesse, RECHENPOOL_VORGABEN, RECHENPOOL_BEREICH, RECHENPOOL_CODES } from "./planer-rechenpool.mjs";
 import { BASIS_OHNE_PERSONENFELDER } from "./engine/planer-uebernahme.mjs";
 import { ANGEHEFTET_FELD } from "./engine/anheften.mjs";
 import { ABSCHLUSS_FELD } from "./monatsabschluss.mjs";
 import { IST_EINGEFROREN } from "./isteinfrieren.mjs";
+import { bestandLesenStreng } from "./bestand.mjs";
+import { eigenerMandant } from "./rechte.mjs";
+import { planerLageAnmelden } from "./gesund.mjs";
 
 /** Standardwerte im Betrieb (vorläufig, FREIGABE OFFEN). Sie passen mit einem Faden in das Containerlimit 512m (SPEICHER_BUDGET).
     Laufzeit: gemessen 31,5 s (Median, Maximum 35,4 s) bei 160 Personen und 28–40 s ab 250 Personen, wenn das Aufwandsbudget endet
     (docs/acc45/MESSUNG-LAST-PLANER.md, Entwicklungslaptop) ⇒ 90 s mit Spielraum für Fadenstart und Bericht. Keine Wiederverwendung fertiger
-    Ergebnisse (der daraus gehaltene Vorschlag kann inzwischen übernommen oder verdrängt sein); laufende gleiche Aufträge werden geteilt. */
+    Ergebnisse (der daraus gehaltene Vorschlag kann inzwischen übernommen oder verdrängt sein); laufende gleiche Aufträge werden geteilt.
+    Warteschlange 8 (wartend + laufend) bei einem Faden: schlimmstenfalls 7 × 90 s ≈ 10,5 min, üblich 7 × 32 s ≈ 4 min bis zum Start des
+    letzten — mehr Plätze verlängern nur das Warten (C2). Rohergebnisse hält der Pool nur bis zum Abschluss (gehaltenMb = ergebnisMb = 8). */
 export const PLANER_POOL_STANDARD = Object.freeze({
   ...RECHENPOOL_VORGABEN,
-  worker: 1, laufzeitMs: 90000, speicherMb: 128, jungMb: 16, wiederverwendenMs: 0, haltenMs: 15 * 60 * 1000, gehalten: 100, ergebnisMb: 8, gehaltenMb: 32,
+  worker: 1, warteschlange: 8, warteschlangeMb: 16, laufzeitMs: 90000, speicherMb: 128, jungMb: 16, wiederverwendenMs: 0, haltenMs: 5 * 60 * 1000, gehalten: 100,
+  ergebnisMb: 8, gehaltenMb: 8,
 });
-/** Umgebungsvariablen (Klasse „konfiguration“, docs/acc45/RELEASE-SCHALTER.json). Ganze Zahl im Bereich RECHENPOOL_BEREICH, sonst Standard. */
+/** Umgebungsvariablen (Klasse „konfiguration“, docs/acc45/RELEASE-SCHALTER.json). Ganze Zahl im Bereich RECHENPOOL_BEREICH bzw.
+    AUFTRAG_BEREICH, sonst Standard. `ergebnisseMb` gilt dem Auftragsspeicher (unten), alle übrigen dem Pool. */
 export const PLANER_POOL_UMGEBUNG = Object.freeze({
   worker: "CENTRIC_PLANER_FAEDEN", warteschlange: "CENTRIC_PLANER_WARTESCHLANGE", jeRaum: "CENTRIC_PLANER_JE_RAUM", jeMandant: "CENTRIC_PLANER_JE_BETRIEB",
   jeBesitzer: "CENTRIC_PLANER_JE_PERSON", laufzeitMs: "CENTRIC_PLANER_LAUFZEIT_MS", speicherMb: "CENTRIC_PLANER_HEAP_MB", jungMb: "CENTRIC_PLANER_JUNG_MB",
+  warteschlangeMb: "CENTRIC_PLANER_WARTESCHLANGE_MB", ergebnisseMb: "CENTRIC_PLANER_ERGEBNISSE_MB",
 });
-/** Speicherbudget des Containers (deploy/compose.yml `memory: 512m`, Prüfung auf Gleichstand): Hauptprozess-Reserve + je Faden die wirksame
-    Heap-Grenze (speicherHoechstMb) und eine Grundlast (Modulcode, Puffer außerhalb des Heaps). Passt eine Einstellung nicht ⇒ Fäden und Heap
-    auf den Standard (fail safe, `angepasst`). Gemessen: Prozess rund 68 MB Basis, Spitze ≤ 278 MB RSS beim Rechnen im Hauptfaden. */
+/** Speicherbudget des Containers (deploy/compose.yml `memory: 512m`, Prüfung auf Gleichstand): Hauptprozess-Reserve + Bytegrenzen der
+    Warteschlange (wartende Bestandskopien), der Rohergebnisse im Pool und der gehaltenen Ergebnis-Datensätze (C1: nicht im Posten der
+    Reserve versteckt) + je Faden die wirksame Heap-Grenze (speicherHoechstMb) und eine Grundlast (Modulcode, Puffer außerhalb des Heaps).
+    Standard: 256 + 16 + 8 + 16 + 1 × (160 + 48) = 504 MB ≤ 512. Passt eine Einstellung nicht ⇒ Fäden, Heap und Bytegrenzen auf den Standard
+    (fail safe, `angepasst`). Gemessen: Prozess rund 68 MB Basis, Spitze ≤ 278 MB RSS beim Rechnen im Hauptfaden. */
 export const SPEICHER_BUDGET = Object.freeze({ containerMb: 512, hauptprozessMb: 256, fadenGrundlastMb: 48 });
-/** Grenzen des Auftragsspeichers (nur Hülle und Ergebnis-Datensatz; das Rohergebnis hält der Pool). */
-export const AUFTRAG_HOECHST = Object.freeze({ gesamt: 500, haltenMs: 15 * 60 * 1000 });
+/** Grenzen des Auftragsspeichers (Hülle und Ergebnis-Datensatz; das Rohergebnis hält der Pool). Endzustände bleiben haltenMs abrufbar, nach dem
+    ersten Abruf im Endzustand noch nachAbrufMs (eine Wiederholung des Clients bekommt dasselbe Ergebnis), höchstens ergebnisseMb geschätzte
+    Größe aller Datensätze zusammen (erst abgeholte, dann älteste beendete verworfen ⇒ `auftrag-unbekannt`, die Oberfläche bietet „neu starten“). */
+export const AUFTRAG_HOECHST = Object.freeze({ gesamt: 500, haltenMs: 5 * 60 * 1000, nachAbrufMs: 60 * 1000, ergebnisseMb: 16 });
+export const AUFTRAG_BEREICH = Object.freeze({ ergebnisseMb: [1, 1024] });
 
-/** Speicherbedarf (MB) einer Konfiguration nach SPEICHER_BUDGET. */
-export const speicherBedarfMb = (/** @type {any} */ g) => SPEICHER_BUDGET.hauptprozessMb + g.worker * (speicherHoechstMb(g) + SPEICHER_BUDGET.fadenGrundlastMb);
+/** Speicherbedarf (MB) einer Konfiguration nach SPEICHER_BUDGET (g: Grenzen des Pools, dazu ergebnisseMb des Auftragsspeichers). */
+export const speicherBedarfMb = (/** @type {any} */ g, ergebnisseMb = g.ergebnisseMb ?? AUFTRAG_HOECHST.ergebnisseMb) => SPEICHER_BUDGET.hauptprozessMb
+  + g.warteschlangeMb + g.gehaltenMb + ergebnisseMb + g.worker * (speicherHoechstMb(g) + SPEICHER_BUDGET.fadenGrundlastMb);
 
 /**
  * Konfiguration des Pools aus der Umgebung. Wirft nie.
  * @param {Record<string, string | undefined>} [env]
- * @returns {{ grenzen: any, ungueltig: string[], angepasst: boolean, bedarfMb: number }}
+ * @returns {{ grenzen: any, ergebnisseMb: number, ungueltig: string[], angepasst: boolean, bedarfMb: number }}
  */
 export function planerPoolKonfiguration(env = process.env) {
   /** @type {Record<string, number>} */
-  const g = { ...PLANER_POOL_STANDARD };
+  const g = { ...PLANER_POOL_STANDARD, ergebnisseMb: AUFTRAG_HOECHST.ergebnisseMb };
   const ungueltig = [];
   for (const [k, name] of Object.entries(PLANER_POOL_UMGEBUNG)) {
     const roh = env && typeof env[name] === "string" ? String(env[name]).trim() : "";
     if (!roh) continue;
     const n = /^\d{1,9}$/.test(roh) ? Number(roh) : NaN;
-    const [min, max] = RECHENPOOL_BEREICH[k];
+    const [min, max] = RECHENPOOL_BEREICH[k] || AUFTRAG_BEREICH[k];
     if (Number.isInteger(n) && n >= min && n <= max) g[k] = n; else ungueltig.push(name);
   }
   let angepasst = false;
   if (speicherBedarfMb(g) > SPEICHER_BUDGET.containerMb) {
-    g.worker = PLANER_POOL_STANDARD.worker; g.speicherMb = PLANER_POOL_STANDARD.speicherMb; g.jungMb = PLANER_POOL_STANDARD.jungMb; angepasst = true;
+    g.worker = PLANER_POOL_STANDARD.worker; g.speicherMb = PLANER_POOL_STANDARD.speicherMb; g.jungMb = PLANER_POOL_STANDARD.jungMb;
+    g.warteschlangeMb = PLANER_POOL_STANDARD.warteschlangeMb; g.ergebnisseMb = AUFTRAG_HOECHST.ergebnisseMb; angepasst = true;
   }
   const grenzen = rechenpoolGrenzen(g);
-  return { grenzen, ungueltig, angepasst, bedarfMb: speicherBedarfMb(grenzen) };
+  return { grenzen, ergebnisseMb: g.ergebnisseMb, ungueltig, angepasst, bedarfMb: speicherBedarfMb(grenzen, g.ergebnisseMb) };
 }
 
 /* ------------------------------ Projektion für den Faden (Review-Hinweis f) ------------------------------ */
@@ -103,6 +118,11 @@ export function projektionFuerFaden(m) {
 
 /* ------------------------------------------ Pool und Aufträge ------------------------------------------ */
 let POOL = null;
+/** Bytegrenze der gehaltenen Ergebnis-Datensätze (aus der Umgebung beim Anlegen des Pools). */
+let ERGEBNISSE_BYTE = AUFTRAG_HOECHST.ergebnisseMb * 1048576;
+/** Nur für Prüfungen: Bytegrenze der Datensätze in Byte statt aus der Umgebung (die Umgebung kennt nur ganze MB). */
+export const _pruefhaken = Object.seal({ ergebnisseByte: /** @type {number | null} */ (null) });
+const ergebnisseByte = () => (Number.isInteger(_pruefhaken.ergebnisseByte) ? /** @type {number} */ (_pruefhaken.ergebnisseByte) : ERGEBNISSE_BYTE);
 /** @type {Map<string, any>} */
 const AUFTRAEGE = new Map();
 const C = RECHENPOOL_CODES;
@@ -117,9 +137,12 @@ const TEXT = Object.freeze({
   abgebrochen: "Die Berechnung wurde abgebrochen. Es wurde nichts verändert.",
 });
 
+/* C4: nur der Zähler terminateFrist an /gesund (Betreiber), nie der Zustand des Pools. */
+planerLageAnmelden(() => (POOL ? { terminateFrist: POOL.status().zaehler.terminateFrist } : null));
+
 /** Der Pool dieses Prozesses (lazy; Grenzen aus der Umgebung beim ersten Gebrauch). */
 function pool() {
-  if (!POOL) POOL = rechenpoolErzeugen({ grenzen: planerPoolKonfiguration().grenzen });
+  if (!POOL) { const k = planerPoolKonfiguration(); ERGEBNISSE_BYTE = k.ergebnisseMb * 1048576; POOL = rechenpoolErzeugen({ grenzen: k.grenzen }); }
   return POOL;
 }
 
@@ -128,24 +151,48 @@ export function auftragBesitz(sitzung, mandantId) {
   return Object.freeze({ raum: String(sitzung.bestand), mandantId: String(mandantId),
     wer: sitzung.person !== null && sitzung.person !== undefined ? `p:${sitzung.person}` : `r:${sitzung.rolle}` });
 }
-/** Gehört der Auftrag der Sitzung? Raum und Person; trägt die Sitzung einen Betrieb, muss auch er passen. */
-function gehoert(a, sitzung) {
+/**
+ * Gehört der Auftrag der Sitzung? Raum und Person (ohne Person: die Rolle) aus der Sitzung; dazu der BETRIEB, unabhängig von der Sitzungsform
+ * (Code- und Konto-Sitzungen tragen nur `betrieb`, gebundene zusätzlich `mandantId`): er wird auf FRISCH gelesenem Bestand genau so aufgelöst
+ * wie beim Start und bei der Übernahme (eigenerMandant) und muss der Betrieb des Auftrags sein. Trägt die Sitzung `mandantId`, muss auch sie
+ * passen. Nicht lesbar ⇒ wirft (fail closed, 503 wie jeder Weg). Kosten: ein Lesen des Raums je Abruf (wie die übrigen Planer-Wege).
+ */
+async function gehoert(a, sitzung, store) {
   if (!istObjekt(sitzung)) return false;
   const b = auftragBesitz(sitzung, a.besitz.mandantId);
   if (b.raum !== a.besitz.raum || b.wer !== a.besitz.wer) return false;
-  return sitzung.mandantId === undefined || sitzung.mandantId === null || String(sitzung.mandantId) === a.besitz.mandantId;
+  if (sitzung.mandantId !== undefined && sitzung.mandantId !== null && String(sitzung.mandantId) !== a.besitz.mandantId) return false;
+  const mit = await bestandLesenStreng(store, sitzung.bestand);
+  const m = mit && mit.bestand ? eigenerMandant(mit.bestand, sitzung) : null;
+  return istObjekt(m) && (typeof m.id === "string" || typeof m.id === "number") && String(m.id) === a.besitz.mandantId;
 }
 
 function aufraeumen(jetztMs = Date.now()) {
-  for (const [id, a] of AUFTRAEGE) if (a.endeMs !== null && jetztMs - a.endeMs > AUFTRAG_HOECHST.haltenMs) AUFTRAEGE.delete(id);
+  for (const [id, a] of AUFTRAEGE) {
+    if (a.endeMs === null) continue;
+    if (jetztMs - a.endeMs > AUFTRAG_HOECHST.haltenMs || (a.abgeholtMs !== null && jetztMs - a.abgeholtMs > AUFTRAG_HOECHST.nachAbrufMs)) AUFTRAEGE.delete(id);
+  }
+  /* C1: Bytegrenze aller gehaltenen Datensätze: erst schon abgeholte, dann die ältesten beendeten verwerfen (Einfügereihenfolge = Anlegen). */
+  let summe = 0;
+  for (const a of AUFTRAEGE.values()) summe += a.byte;
+  for (const nurAbgeholt of [true, false])
+    for (const [id, a] of AUFTRAEGE) {
+      if (summe <= ergebnisseByte()) break;
+      if (a.endeMs === null || !a.byte || (nurAbgeholt && a.abgeholtMs === null)) continue;
+      AUFTRAEGE.delete(id); summe -= a.byte;
+    }
   if (AUFTRAEGE.size <= AUFTRAG_HOECHST.gesamt) return;
   for (const [id, a] of AUFTRAEGE) { if (AUFTRAEGE.size <= AUFTRAG_HOECHST.gesamt) break; if (a.endeMs !== null) AUFTRAEGE.delete(id); }
 }
-setInterval(() => aufraeumen(), 5 * 60 * 1000).unref();
+setInterval(() => aufraeumen(), AUFTRAG_HOECHST.nachAbrufMs).unref();
 
 function ende(a, zustand, code, status = null, daten = null) {
   if (a.endeMs !== null) return;
-  a.zustand = zustand; a.code = code; a.ergebnisStatus = status; a.ergebnis = daten; a.endeMs = Date.now();
+  /* C1: geschätzte Größe des Datensatzes (obere Schranke). Größer als die ganze Bytegrenze ⇒ nicht halten (fehlgeschlagen, kein Ergebnis). */
+  const byte = daten === null ? 0 : ergebnisGroesse(daten, ergebnisseByte());
+  if (byte === Infinity) { zustand = "fehlgeschlagen"; code = C.zuGross; status = null; daten = null; }
+  a.zustand = zustand; a.code = code; a.ergebnisStatus = status; a.ergebnis = daten; a.endeMs = Date.now(); a.byte = byte === Infinity ? 0 : byte;
+  aufraeumen();
 }
 
 /**
@@ -168,7 +215,7 @@ export function auftragStarten(e) {
   const vorhanden = AUFTRAEGE.get(r.auftragId);
   if (vorhanden) return { ok: true, auftragId: r.auftragId, zustand: zustandVon(vorhanden).zustand };   // derselbe laufende Auftrag (Mehrfachklick)
   const a = { id: r.auftragId, art: e.art, ym: e.ym, besitz: e.besitz, angelegtMs: Date.now(), endeMs: null, zustand: null, code: null, ergebnis: null,
-    ergebnisStatus: null, abschlussLaeuft: false };
+    ergebnisStatus: null, abschlussLaeuft: false, byte: 0, abgeholtMs: null };
   AUFTRAEGE.set(a.id, a);
   p.warten(a.id, e.besitz).then(async (bild) => {
     if (!bild) return ende(a, "fehlgeschlagen", C.unbekannt);
@@ -199,13 +246,14 @@ function zustandVon(a) {
 
 /**
  * GET /api/planer-auftrag/<id>: Stand des eigenen Auftrags. Fremd, unbekannt oder verworfen (Neustart): 404 `auftrag-unbekannt`.
- * @param {string} id @param {any} sitzung @returns {{ status: number, daten: any }}
+ * @param {string} id @param {any} sitzung @param {any} store @returns {Promise<{ status: number, daten: any }>}
  */
-export function auftragAbrufen(id, sitzung) {
+export async function auftragAbrufen(id, sitzung, store) {
   aufraeumen();
   const a = typeof id === "string" && AUFTRAG_ID.test(id) ? AUFTRAEGE.get(id) : undefined;
-  if (!a || !gehoert(a, sitzung)) return { status: 404, daten: { ok: false, code: C.unbekannt, fehler: C.unbekannt } };
+  if (!a || !(await gehoert(a, sitzung, store))) return { status: 404, daten: { ok: false, code: C.unbekannt, fehler: C.unbekannt } };
   const z = zustandVon(a);
+  if (a.endeMs !== null && a.abgeholtMs === null) a.abgeholtMs = Date.now();   // danach noch nachAbrufMs abrufbar (Wiederholung des Clients)
   const text = TEXT[z.zustand];
   return { status: 200, daten: { ok: true, auftragId: a.id, art: a.art, ym: a.ym, zustand: z.zustand, position: z.position, fortschritt: z.fortschritt,
     code: a.endeMs !== null ? a.code : null, ...(text ? { fehler: text } : {}),
@@ -214,11 +262,11 @@ export function auftragAbrufen(id, sitzung) {
 
 /**
  * POST /api/planer-auftrag/<id>/abbrechen: wartend entfernt, laufend Faden beendet (Platz frei). Schon beendet: 409 `auftrag-beendet`.
- * @param {string} id @param {any} sitzung @returns {{ status: number, daten: any }}
+ * @param {string} id @param {any} sitzung @param {any} store @returns {Promise<{ status: number, daten: any }>}
  */
-export function auftragAbbrechen(id, sitzung) {
+export async function auftragAbbrechen(id, sitzung, store) {
   const a = typeof id === "string" && AUFTRAG_ID.test(id) ? AUFTRAEGE.get(id) : undefined;
-  if (!a || !gehoert(a, sitzung)) return { status: 404, daten: { ok: false, code: C.unbekannt, fehler: C.unbekannt } };
+  if (!a || !(await gehoert(a, sitzung, store))) return { status: 404, daten: { ok: false, code: C.unbekannt, fehler: C.unbekannt } };
   if (a.endeMs !== null || a.abschlussLaeuft) return { status: 409, daten: { ok: false, code: C.beendet, fehler: C.beendet } };
   const r = pool().abbrechen(a.id, a.besitz);
   if (!r.ok) return { status: 409, daten: { ok: false, code: C.beendet, fehler: C.beendet } };

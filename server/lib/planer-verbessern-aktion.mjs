@@ -204,8 +204,10 @@ export async function verbessernVorschlag({ store, sitzung, rumpf, jetzt }) {
       if (!planerFrei()) return fertig(nein("planer-nicht-freigegeben"));
       const w = await verbessernVorpruefen(store, s, ym, heute, jetzt, kontextAus(s, jetzt), benutzer);
       if (w.absage) return fertig(w.absage);
+      if (w.besitz.mandantId !== v.besitz.mandantId) return fertig(nein("betrieb-unbekannt"));   // derselbe Betrieb wie beim Start
       if (w.basis !== v.basis) return { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
-      return fertig(verbessernEintragen({ .../** @type {any} */ (w), ym, r: erg && typeof erg === "object" ? erg.verbessern : null }));
+      /* Gebunden wird an die Grundlage, auf der GERECHNET wurde (v.basis), nie an die frisch gelesene: so bleibt die Basis-Prüfung der Übernahme wirksam. */
+      return fertig(verbessernEintragen({ .../** @type {any} */ (w), basis: v.basis, ym, r: erg && typeof erg === "object" ? erg.verbessern : null }));
     } });
   if (!st.ok) return nein(st.code, st.grund ? { grund: st.grund } : {});
   return { status: 202, ausgang: "erfolg", spur: "Verbessern: Auftrag angenommen", daten: { ok: true, auftragId: st.auftragId, zustand: st.zustand, ym } };

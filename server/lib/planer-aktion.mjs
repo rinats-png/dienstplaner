@@ -389,7 +389,7 @@ export async function vorschlagErzeugen({ store, sitzung, rumpf, jetzt }) {
      Abschluss unten auf frisch gelesenem Stand (bisheriger Datensatz, gehalten wie bisher). */
   const s = sitzungKopie(sitzung);
   const st = auftragStarten({ art: "vorschlag", besitz: v.besitz, m: v.m, ym, heute, basis: v.basis, optionen: { freigabe: kontext.freigabe },
-    abschluss: (erg) => vorschlagAbschliessen({ store, sitzung: s, ym, heute, jetzt, basis: v.basis, ergebnis: erg }) });
+    abschluss: (erg) => vorschlagAbschliessen({ store, sitzung: s, ym, heute, jetzt, basis: v.basis, startBesitz: v.besitz, ergebnis: erg }) });
   if (!st.ok) return nein(st.code, st.grund ? { grund: st.grund } : {});
   return { status: 202, ausgang: "erfolg", spur: "Planvorschlag: Auftrag angenommen", daten: { ok: true, auftragId: st.auftragId, zustand: st.zustand, ym } };
 }
@@ -433,14 +433,16 @@ async function vorschlagVorpruefen(store, sitzung, ym, heute, jetzt) {
 /**
  * Abschluss eines Vorschlag-Auftrags im Hauptfaden (B-4 Schritt 2): frisch lesen, dieselben Prüfungen wie vor dem Einreihen, Planungsgrundlage
  * vergleichen (abweichend ⇒ `veraltet`, nichts gehalten), dann der bisherige Datensatz. Die Planer-Freigabe gilt weiter (PLANER_AN AUS ⇒ abgelehnt).
- * @param {{ store: any, sitzung: any, ym: string, heute: string, jetzt: Date, basis: string, ergebnis: any }} e
+ * Der Betrieb muss derselbe sein wie beim Start (startBesitz.mandantId; sonst `betrieb-unbekannt`, nichts gehalten).
+ * @param {{ store: any, sitzung: any, ym: string, heute: string, jetzt: Date, basis: string, startBesitz: any, ergebnis: any }} e
  * @returns {Promise<{ zustand: string, code?: string | null, status: number, daten: any }>}
  */
-async function vorschlagAbschliessen({ store, sitzung, ym, heute, jetzt, basis, ergebnis }) {
+async function vorschlagAbschliessen({ store, sitzung, ym, heute, jetzt, basis, startBesitz, ergebnis }) {
   const fertig = (x) => ({ zustand: x.daten.ok === true ? "fertig" : "fehlgeschlagen", code: x.daten.ok === true ? null : x.daten.code, status: x.status, daten: x.daten });
   if (!planerFrei()) return fertig(nein("planer-nicht-freigegeben"));
   const v = await vorschlagVorpruefen(store, sitzung, ym, heute, jetzt);
   if (v.absage) return fertig(v.absage);
+  if (v.besitz.mandantId !== startBesitz.mandantId) return fertig(nein("betrieb-unbekannt"));
   if (v.basis !== basis) return { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
   const { m, besitz, ersetzt, weg, bleibt, imRaum, G, jetztMs } = v;
   const r = istObjekt(ergebnis) ? ergebnis.planer : null;

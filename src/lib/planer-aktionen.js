@@ -247,8 +247,11 @@ async function planerWeg(k, weg, rumpf, o) {
 
 /* ------------------------------------------------------------------ Berechnung im Hintergrund (B-4 Schritt 2) */
 
-/** Abfrage eines Planer-Auftrags: Abstand und Gesamtfrist (die Laufzeitgrenze des Servers liegt bei 90 s, dazu Warteschlange). */
-const AUFTRAG_ABFRAGE = Object.freeze({ abstandMs: 1500, hoechstMs: 240000, fehlversuche: 3 });
+/** Abfrage eines Planer-Auftrags (C2/C3). Die Frist hängt am Fortschritt: ohne Fortschritt bricht der Client nach fristMs ab (eine volle
+    Laufzeit des Servers 90 s, Prüfen und Spielraum); jeder Fortschritt — die Position in der Warteschlange sinkt, die Berechnung beginnt —
+    setzt sie neu. Dazu eine großzügige Gesamtobergrenze (Warteschlange 8 × 90 s und Spielraum). 429/503 beim Abfragen beendet das Warten nicht:
+    längerer Abstand (`wartet` der Bremse, sonst verdoppelt, höchstens bremseMaxMs), die Fristen gelten weiter. */
+export const AUFTRAG_ABFRAGE = Object.freeze({ abstandMs: 1500, fristMs: 240000, hoechstMs: 20 * 60 * 1000, fehlversuche: 3, bremseMaxMs: 30000 });
 /** Die laufende Berechnung (höchstens eine zugleich, wie planerLauf). */
 const berechnung = { auftragId: /** @type {string | null} */ (null), abbrechen: false };
 const warte = (ms) => new Promise((res) => setTimeout(res, ms));
@@ -265,7 +268,8 @@ async function berechnungAbbrechen() {
 
 /**
  * Fragt den Auftrag ab, bis er beendet ist. Erfolg NUR mit `zustand: fertig` und einem zur Aktion passenden Datensatz (`gut`); sonst ein Fehler mit
- * dem Text der Kennung. Nach der Gesamtfrist wird der Auftrag abgebrochen (nie still weiterlaufen lassen). Schreibt nichts.
+ * dem Text der Kennung. Nach der Frist ohne Fortschritt oder der Gesamtobergrenze wird der Auftrag abgebrochen (nie still weiterlaufen lassen).
+ * Schreibt nichts.
  * @param {any} k @param {string} auftragId @param {{ gut: (d: any) => boolean, fortschritt?: (f: any) => void }} o
  */
 async function auftragAbwarten(k, auftragId, o) {
@@ -273,16 +277,16 @@ async function auftragAbwarten(k, auftragId, o) {
   const melden = (f) => { try { if (typeof o.fortschritt === "function") o.fortschritt(f); } catch { /* nur Anzeige */ } };
   berechnung.auftragId = auftragId; berechnung.abbrechen = false;
   const start = Date.now();
-  let fehlversuche = 0;
+  let fehlversuche = 0, frist = start + AUFTRAG_ABFRAGE.fristMs, position = Infinity, laeuft = false, abstand = AUFTRAG_ABFRAGE.abstandMs;
   try {
     melden({ zustand: "wartet", position: null, fortschritt: null });
     for (;;) {
       if (berechnung.abbrechen) return fehler("planer-abgebrochen");
-      if (Date.now() - start > AUFTRAG_ABFRAGE.hoechstMs) {
+      if (Date.now() > frist || Date.now() - start > AUFTRAG_ABFRAGE.hoechstMs) {
         try { await SP.planerAuftragSenden(auftragId, { abbrechen: true }); } catch { /* nichts geschrieben: es wird nur gerechnet */ }
         return fehler("planer-wartezeit");
       }
-      await warte(AUFTRAG_ABFRAGE.abstandMs);
+      await warte(abstand);
       if (berechnung.abbrechen) return fehler("planer-abgebrochen");
       let a;
       try {
@@ -294,8 +298,23 @@ async function auftragAbwarten(k, auftragId, o) {
       }
       fehlversuche = 0;
       const d = a.daten && typeof a.daten === "object" && !Array.isArray(a.daten) ? a.daten : {};
+      /* C3: Bremse (429) oder kurz nicht lesbar (503): weiter warten, mit längerem Abstand; kein Abbruch, die Fristen oben gelten. */
+      if (a.status === 429 || a.status === 503) {
+        const s = Number(d.wartet);
+        abstand = Math.min(AUFTRAG_ABFRAGE.bremseMaxMs, Math.max(abstand * 2, Number.isFinite(s) && s > 0 ? s * 1000 : 0));
+        continue;
+      }
+      abstand = AUFTRAG_ABFRAGE.abstandMs;
       if (a.status !== 200 || d.ok !== true) { const f = planerWegFehler(a.status, d); return { ok: false, text: f.text, daten: d, status: a.status, code: f.code }; }
-      if (!ENDZUSTAND.has(d.zustand)) { melden(d); continue; }
+      if (!ENDZUSTAND.has(d.zustand)) {
+        /* C2: Fortschritt setzt die Frist neu — die Position sinkt oder die Berechnung beginnt. */
+        const p = d.zustand === "wartet" && Number.isInteger(d.position) ? d.position : null;
+        if ((p !== null && p < position) || (d.zustand === "laeuft" && !laeuft)) frist = Date.now() + AUFTRAG_ABFRAGE.fristMs;
+        if (p !== null) position = p;
+        laeuft = d.zustand === "laeuft";
+        melden(d);
+        continue;
+      }
       const e = d.ergebnis && typeof d.ergebnis === "object" && !Array.isArray(d.ergebnis) ? d.ergebnis : null;
       if (d.zustand === "fertig" && e && e.ok === true && o.gut(e)) return { ok: true, text: "", daten: e, status: Number.isInteger(d.ergebnisStatus) ? d.ergebnisStatus : 200 };
       if (d.zustand === "abgebrochen") return fehler("planer-abgebrochen");

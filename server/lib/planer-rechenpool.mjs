@@ -10,7 +10,8 @@
 
    Bausteine:
    - Warteschlange begrenzt: gesamt (wartend + laufend), je Raum, je Mandant
-     (Raum und Betrieb), je Besitzer (Raum, Betrieb, Person). Überlauf ⇒
+     (Raum und Betrieb), je Besitzer (Raum, Betrieb, Person), dazu die geschätzte
+     Größe aller wartenden Bestandskopien (warteschlangeMb, Grund „speicher“). Überlauf ⇒
      Absage `planer-ausgelastet` mit Grund (gesamt/raum/mandant/besitzer).
    - Faire Reihenfolge, zweistufig: der am längsten nicht bediente Raum
      zuerst, darin der am längsten nicht bediente Betrieb (Round-Robin statt
@@ -68,6 +69,7 @@ export const RECHENPOOL_FREIGABE = "vorläufig, FREIGABE OFFEN";
 export const RECHENPOOL_VORGABEN = Object.freeze({
   worker: 1,                 // Fäden gleichzeitig (ein Kern bleibt den Anfragen)
   warteschlange: 20,         // Aufträge gesamt, wartend + laufend
+  warteschlangeMb: 128,      // geschätzte Größe aller WARTENDEN Bestandskopien höchstens (Hauptprozess; laufende liegen im Faden)
   jeRaum: 10,                // je Raum (alle Betriebe darin), wartend + laufend
   jeMandant: 3,              // je Raum und Betrieb, wartend + laufend
   jeBesitzer: 2,             // je Besitzer, wartend + laufend
@@ -86,7 +88,7 @@ export const RECHENPOOL_VORGABEN = Object.freeze({
 
 /** Zulässiger Bereich je Grenze [min, max]; außerhalb oder keine ganze Zahl ⇒ Vorgabewert. */
 export const RECHENPOOL_BEREICH = Object.freeze({
-  worker: [1, 8], warteschlange: [1, 1000], jeRaum: [1, 1000], jeMandant: [1, 100], jeBesitzer: [1, 20], laufzeitMs: [50, 900000], speicherMb: [16, 4096],
+  worker: [1, 8], warteschlange: [1, 1000], warteschlangeMb: [1, 4096], jeRaum: [1, 1000], jeMandant: [1, 100], jeBesitzer: [1, 20], laufzeitMs: [50, 900000], speicherMb: [16, 4096],
   jungMb: [4, 512], wiederverwendenMs: [0, 3600000], haltenMs: [0, 86400000], gehalten: [0, 10000], ergebnisMb: [1, 1024], gehaltenMb: [1, 8192],
   terminateMs: [10, 60000],
 });
@@ -256,7 +258,9 @@ export function rechenpoolErzeugen(einst = {}) {
   const beendend = new Set();
   let geschlossen = false, bedienNr = 0, startNr = 0;
   const zaehler = { angenommen: 0, wiederverwendet: 0, abgelehnt: 0, fertig: 0, fehler: 0, zeit: 0, speicher: 0, ausfall: 0, abgebrochen: 0, zuGross: 0,
-    faedenGestartet: 0, faedenHoechst: 0, verworfenSpeicher: 0, terminateFrist: 0 };
+    faedenGestartet: 0, faedenHoechst: 0, verworfenSpeicher: 0, terminateFrist: 0, abgelehntSpeicher: 0 };
+  /** Geschätzte Byte der wartenden Bestandskopien (Summe; laufende sind an den Faden übergeben und zählen nicht). */
+  const warteByte = () => wartend.reduce((s, a) => s + (a.bestand ? a.bestandByte : 0), 0);
 
   const besitzKey = (b) => `${b.raum}\u0000${b.mandantId}\u0000${b.wer}`;
   const mandantKey = (b) => `${b.raum}\u0000${b.mandantId}`;
@@ -452,6 +456,9 @@ export function rechenpoolErzeugen(einst = {}) {
       const optionen = optionenPruefen(e.art, e.optionen, arten);
       if (!optionen) return { ok: false, code: C.ungueltig, grund: "optionen" };
       aufraeumen();
+      /* C1: Größe der Kopie VOR dem Kopieren schätzen (obere Schranke, höchstens O(Grenze)); passt sie nicht in den Rest der Bytegrenze der
+         Warteschlange, wird unten abgewiesen (nach dem Teilen eines laufenden gleichen Auftrags, der keine Kopie braucht). */
+      const bestandByte = ergebnisGroesse(e.bestand, G.warteschlangeMb * 1048576);
       let kopie;
       try { kopie = structuredClone(e.bestand); } catch { return { ok: false, code: C.ungueltig, grund: "bestand" }; }
       const basis = vorschlagBasis(kopie, e.ym);
@@ -469,11 +476,12 @@ export function rechenpoolErzeugen(einst = {}) {
       const rk = besitz.raum, mk = mandantKey(besitz), bk = besitzKey(besitz);
       const grund = akt.length >= G.warteschlange ? "gesamt" : akt.filter((a) => a.raumKey === rk).length >= G.jeRaum ? "raum"
         : akt.filter((a) => a.mandantKey === mk).length >= G.jeMandant ? "mandant"
-          : akt.filter((a) => a.besitzKey === bk).length >= G.jeBesitzer ? "besitzer" : null;
-      if (grund) { zaehler.abgelehnt++; return { ok: false, code: C.ausgelastet, grund }; }
+          : akt.filter((a) => a.besitzKey === bk).length >= G.jeBesitzer ? "besitzer"
+            : bestandByte === Infinity || warteByte() + bestandByte > G.warteschlangeMb * 1048576 ? "speicher" : null;
+      if (grund) { zaehler.abgelehnt++; if (grund === "speicher") zaehler.abgelehntSpeicher++; return { ok: false, code: C.ausgelastet, grund }; }
       const a = {
         id: `pa-${randomBytes(16).toString("hex")}`, art: e.art, besitzKey: bk, mandantKey: mk, raumKey: rk, schluessel, ym: e.ym, heute: e.heute, optionen, umgebung: u,
-        basis, bestand: kopie, zustand: ZUSTAENDE.wartet, code: null, ergebnis: null, groesse: 0, fortschritt: null, startNr: null, endeMs: null, zeitgeber: null,
+        basis, bestand: kopie, bestandByte, zustand: ZUSTAENDE.wartet, code: null, ergebnis: null, groesse: 0, fortschritt: null, startNr: null, endeMs: null, zeitgeber: null,
         /** @type {((x: any) => void)[]} */ wartende: [],
       };
       auftraege.set(a.id, a);
@@ -511,7 +519,7 @@ export function rechenpoolErzeugen(einst = {}) {
       const akt = aktive();
       return {
         geschlossen, freigabe: RECHENPOOL_FREIGABE, grenzen: G,
-        warteschlange: wartend.length, laufend: akt.filter((a) => a.zustand === ZUSTAENDE.laeuft).length,
+        warteschlange: wartend.length, warteschlangeByte: warteByte(), laufend: akt.filter((a) => a.zustand === ZUSTAENDE.laeuft).length,
         mandantenAktiv: new Set(akt.map((a) => a.mandantKey)).size,
         faeden: { gesamt: faeden.size, belegt: [...faeden].filter((f) => f.auftrag).length }, faedenBeendend: beendend.size,
         gehalten: [...auftraege.values()].filter((a) => a.endeMs !== null).length,

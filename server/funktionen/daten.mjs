@@ -3258,7 +3258,7 @@ async function behandeln(req, context, ctx) {
       const bA = await bremse(art, kA);
       if (!bA.frei) return zuVielAntwort(bA.wartet);
       if (abbrechen && Object.keys(rumpf || {}).length) return antwort({ ok: false, code: "anfrage-ungueltig", fehler: "anfrage-ungueltig" }, 400);
-      const eA = abbrechen ? auftragAbbrechen(teile[0], s) : auftragAbrufen(teile[0], s);
+      const eA = abbrechen ? await auftragAbbrechen(teile[0], s, store) : await auftragAbrufen(teile[0], s, store);
       /* Abrufe nur bei einer Absage ins Protokoll (sonst flutet das Abfragen alle 1–2 s das Protokoll); der Abbruch immer. */
       if (abbrechen || eA.status !== 200) await protokoll(art, kA, eA.status < 400 ? "erfolg" : "abgewiesen", `Planer-Auftrag ${abbrechen ? "abbrechen" : "abrufen"}: ${eA.daten.code || eA.daten.zustand}`, wer);
       return antwort(eA.daten, eA.status);

@@ -62,6 +62,8 @@ afterEach(async () => {
   frei(false);
   globalThis.__fadenDatei = undefined;
   delete process.env.CENTRIC_PLANER_LAUFZEIT_MS;
+  S.AUF._pruefhaken.ergebnisseByte = null;
+  vi.useRealTimers();
   await S.AUF.planerAuftraegeSchliessen();
   globalThis.__eingereiht = [];
 });
@@ -96,6 +98,11 @@ async function raum({ n = 12, zweiter = false } = {}) {
     einheit: rolle === "subplaner" ? m.einheiten[0].id : null }, 24 * 3600 * 1000)).token;
   r.t.demo = (await S.sitzungAnlegen({ bestand: name, name: "Demo", rolle: "leitung", person: "l1", betrieb: 0, mandantId: m.id, demo: true }, 24 * 3600 * 1000)).token;
   if (zweiter) r.t.fremd = (await S.sitzungAnlegen({ bestand: name, name: "Fremd", rolle: "leitung", person: "l1", betrieb: 1, mandantId: "m2" }, 24 * 3600 * 1000)).token;
+  /* Sitzungsformen OHNE mandantId (Code-Sitzung daten.mjs, Konto-Sitzung betriebsauswahl.mjs: nur `betrieb`) und ohne Person (Rolle). */
+  const ohne = async (betriebNr, person) => (await S.sitzungAnlegen({ bestand: name, name: "Ohne", rolle: "leitung", person, betrieb: betriebNr }, 24 * 3600 * 1000)).token;
+  r.t.eigenOhne = await ohne(0, "l1");
+  r.t.rolleEigen = await ohne(0, null);
+  if (zweiter) { r.t.fremdOhne = await ohne(1, "l1"); r.t.rolleFremd = await ohne(1, null); }
   return r;
 }
 async function anfrage(pfad, { methode = "GET", rumpf, token } = {}) {
@@ -187,6 +194,33 @@ describe("2. Rollen, Freigabe, Besitz, Mandant", { timeout: 300000 }, () => {
     /* Der Fremdbetrieb im selben Raum ist nie eingereiht worden (nur der eigene Betrieb). */
     expect(globalThis.__eingereiht.map((x) => x.besitz)).toEqual([{ raum: r.name, mandantId: "m1", wer: "p:l1" }]);
   });
+  it("Sitzungen OHNE mandantId (Code-/Konto-Sitzung, nur betrieb): Leitung des Fremdbetriebs im Raum mit gleicher Personenkennung 404 bei Abruf und Abbruch; die eigene geht", async () => {
+    const r = await raum({ zweiter: true });
+    frei(true);
+    const s = await starten("planer-vorschlag", r.t.eigenOhne);
+    expect(s.status).toBe(202);
+    const x = await abrufen(s.auftragId, r.t.fremdOhne);
+    expect([x.status, x.code, x.ergebnis]).toEqual([404, "auftrag-unbekannt", undefined]);
+    expect((await abbrechen(s.auftragId, r.t.fremdOhne)).status).toBe(404);
+    const a = await bis(s.auftragId, r.t.eigenOhne, ENDE);
+    expect(a.zustand).toBe("fertig");
+    /* Auch fertig mit Ergebnis: der Fremdbetrieb sieht es nie. */
+    expect((await abrufen(s.auftragId, r.t.fremdOhne)).status).toBe(404);
+    expect((await abrufen(s.auftragId, r.t.fremd)).status).toBe(404);
+  });
+  it("Sitzung ohne Person (Rolle): teilt den Besitz nur im eigenen Betrieb; die Rolle im Fremdbetrieb desselben Raums 404, kein Abbruch", async () => {
+    const r = await raum({ zweiter: true });
+    frei(true);
+    globalThis.__fadenDatei = FADEN;   // läuft endlos: der Abbruch des Fremdbetriebs würde sonst gegen ein schon beendetes Ende prallen
+    const s = await starten("planer-vorschlag", r.t.rolleEigen);
+    expect(s.status).toBe(202);
+    expect(globalThis.__eingereiht.map((x) => x.besitz)).toEqual([{ raum: r.name, mandantId: "m1", wer: "r:leitung" }]);
+    expect((await bis(s.auftragId, r.t.rolleEigen, ["laeuft"])).zustand).toBe("laeuft");
+    expect((await abrufen(s.auftragId, r.t.rolleFremd)).status).toBe(404);
+    expect((await abbrechen(s.auftragId, r.t.rolleFremd)).status).toBe(404);
+    expect((await abrufen(s.auftragId, r.t.rolleEigen)).zustand).toBe("laeuft");   // nicht abgebrochen
+    expect((await abbrechen(s.auftragId, r.t.rolleEigen)).zustand).toBe("abgebrochen");
+  });
 });
 
 describe("3. Warteschlange: Mehrfachklick, Grenze je Person", { timeout: 300000 }, () => {
@@ -256,6 +290,24 @@ describe("5./6. Veraltete Grundlage, Neustart", { timeout: 300000 }, () => {
     expect([a.zustand, a.code, a.ergebnis]).toEqual(["veraltet", "seit-vorschlag-geaendert", null]);
     expect(S.A._vorschlaege.anzahl()).toBe(n0);
   });
+  it("Verbessern: der Bestand ändert sich während der Berechnung ⇒ veraltet, keine Liste gehalten oder an den neuen Stand gebunden (Testfaden, 2 s)", async () => {
+    globalThis.__fadenDatei = FADEN;
+    const r = await raum();
+    frei(true);
+    const { _listen } = await import("../server/lib/planer-verbessern-aktion.mjs");
+    const n0 = _listen.anzahl();
+    const ym = "2027-05";
+    const s = await starten("planer-verbessern", r.t.l1, ym);
+    expect(s.status).toBe(202);
+    expect((await bis(s.auftragId, r.t.l1, ["laeuft"])).zustand).toBe("laeuft");
+    const l = await S.B.bestandLesenStreng(S.laden(), r.name);
+    const m = l.bestand.mandanten[0];
+    m.abweichungen = { ...m.abweichungen, [`tp-1000|${ym}-10`]: "-" };
+    expect((await S.B.bestandSchreiben(S.laden(), r.name, l.bestand, { erwarteterStand: l.stand, durch: "Pruefung" })).ok).toBe(true);
+    const a = await bis(s.auftragId, r.t.l1, ENDE);
+    expect([a.zustand, a.code, a.ergebnis]).toEqual(["veraltet", "seit-vorschlag-geaendert", null]);
+    expect(_listen.anzahl()).toBe(n0);
+  });
   it("Neustart (Pool und Aufträge weg) ⇒ 404 auftrag-unbekannt; ein neuer Start geht", async () => {
     const r = await raum();
     frei(true);
@@ -307,12 +359,35 @@ describe("7. Minimierte Projektion für den Faden", { timeout: 300000 }, () => {
   });
 });
 
+describe("7b. Personenfelder im Faden: jedes Feld des Katalogs ist entschieden (C5)", () => {
+  it("Katalog (sicht.mjs PERSONENFELDER) ohne BASIS_OHNE_PERSONENFELDER = diese Liste; ein neues Personenfeld muss hier ODER in der Negativliste eingetragen werden", async () => {
+    const { PERSONENFELDER } = await import("../server/lib/sicht.mjs");
+    const { BASIS_OHNE_PERSONENFELDER } = await import("../server/lib/engine/planer-uebernahme.mjs");
+    const ohne = new Set(BASIS_OHNE_PERSONENFELDER);
+    /* Diese Felder gehen in Planungsgrundlage UND Faden (die Projektion muss dieselbe Basis haben). Darunter auch Lohn-/Bankfelder: offener
+       Punkt (Basis ohne sie wäre eine Änderung von vorschlagBasis), docs/acc45/WP-I7-nachweis.md „B-4 Schritt 2“. */
+    expect(PERSONENFELDER.filter((f) => !ohne.has(f)).sort()).toEqual(["anonym", "anonymSeit", "austritt", "bereich", "beschaeftigungsmodell", "einarbeitung",
+      "einschraenkungen", "eintritt", "funktion", "geburtsdatum", "geburtstag", "gehalt", "iban", "id", "imSchichtdienst", "kompetenzNachweise", "lohn", "mutterschutz",
+      "mutterschutzEinwilligungen", "nachname", "nachtvorsorge", "nachweise", "neuerZugang", "notiz", "notizen", "personalnummer", "qualNachweise", "qualifikationen",
+      "rolle", "rolleSeit", "rolleVerlauf", "schichtmodellZuordnungen", "schutz", "schwerbehindert", "sichtbereich", "sozialversicherung", "springer", "status",
+      "steuerId", "stundenGrenzeMonat", "stundenuebertrag", "teilzeit", "urlaubsanspruch", "urlaubshinweis", "urlaubsuebertrag", "verfuegbarkeit", "vorname",
+      "wochenstunden", "wunschfrei", "zugehoerigkeit", "zuschlaege"]);
+  });
+});
+
 describe("8. Speicher-Konfiguration und Zustand des Pools", () => {
   it("Standard: 1 Faden, Heap 128/16 MB, Laufzeit 90 s; Bedarf ≤ 512 MB = compose.yml; 512/64 wird zurückgesetzt; ungültig ⇒ Standard", async () => {
     const k = S.AUF.planerPoolKonfiguration({});
-    expect(k.grenzen).toMatchObject({ worker: 1, speicherMb: 128, jungMb: 16, laufzeitMs: 90000, wiederverwendenMs: 0, ergebnisMb: 8, gehaltenMb: 32 });
+    expect(k.grenzen).toMatchObject({ worker: 1, warteschlange: 8, warteschlangeMb: 16, speicherMb: 128, jungMb: 16, laufzeitMs: 90000, wiederverwendenMs: 0,
+      ergebnisMb: 8, gehaltenMb: 8, haltenMs: 300000 });
     expect(S.POOL.speicherHoechstMb(k.grenzen)).toBe(160);
+    expect([k.ergebnisseMb, k.bedarfMb]).toEqual([16, 504]);   // 256 + 16 + 8 + 16 + (160 + 48): die Bytegrenzen stehen im Budget (C1)
     expect(k.bedarfMb).toBeLessThanOrEqual(512);
+    const zuviel = S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_WARTESCHLANGE_MB: "300", CENTRIC_PLANER_ERGEBNISSE_MB: "100" });
+    expect([zuviel.angepasst, zuviel.grenzen.warteschlangeMb, zuviel.ergebnisseMb]).toEqual([true, 16, 16]);
+    const klein = S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_WARTESCHLANGE_MB: "4", CENTRIC_PLANER_ERGEBNISSE_MB: "2" });
+    expect([klein.angepasst, klein.grenzen.warteschlangeMb, klein.ergebnisseMb, klein.ungueltig]).toEqual([false, 4, 2, []]);
+    expect(S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_ERGEBNISSE_MB: "0" }).ungueltig).toEqual(["CENTRIC_PLANER_ERGEBNISSE_MB"]);
     expect([k.angepasst, k.ungueltig]).toEqual([false, []]);
     const compose = await readFile(path.join(WURZEL, "deploy/compose.yml"), "utf8");
     expect(compose).toMatch(new RegExp(`memory: ${S.AUF.SPEICHER_BUDGET.containerMb}m`));
@@ -325,6 +400,7 @@ describe("8. Speicher-Konfiguration und Zustand des Pools", () => {
   it("die Namen sind als Konfiguration klassifiziert (Release-Gate G3) und in .env.example beschrieben", async () => {
     const kl = JSON.parse(await readFile(path.join(WURZEL, "docs/acc45/RELEASE-SCHALTER.json"), "utf8"));
     const env = await readFile(path.join(WURZEL, ".env.example"), "utf8");
+    expect(Object.values(S.AUF.PLANER_POOL_UMGEBUNG)).toEqual(expect.arrayContaining(["CENTRIC_PLANER_WARTESCHLANGE_MB", "CENTRIC_PLANER_ERGEBNISSE_MB"]));
     for (const n of Object.values(S.AUF.PLANER_POOL_UMGEBUNG)) {
       expect(kl.variablen[n], n).toEqual({ klasse: "konfiguration" });
       expect(env, n).toMatch(new RegExp(`^# ${n}=`, "m"));
@@ -336,6 +412,49 @@ describe("8. Speicher-Konfiguration und Zustand des Pools", () => {
       const q = (await readFile(f, "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
       expect(q, f).not.toMatch(/planerPoolStatus|rechenpoolErzeugen|\.status\(\)\s*[,;)]/);
     }
+  });
+});
+
+describe("8b. Bytegrenzen im Hauptprozess (C1)", { timeout: 300000 }, () => {
+  it("Warteschlange: wartende Bestandskopien zusammen höchstens warteschlangeMb ⇒ sonst 429-Grund „speicher“; laufende zählen nicht", async () => {
+    globalThis.__fadenDatei = FADEN;
+    const MB = 1048576;
+    const p = S.POOL.rechenpoolErzeugen({ grenzen: S.POOL.rechenpoolGrenzen({ worker: 1, warteschlange: 100, jeRaum: 100, jeMandant: 100, jeBesitzer: 20, warteschlangeMb: 1 }) });
+    try {
+      const b = S.AUF.projektionFuerFaden(betrieb(4));
+      const basis = S.POOL.ergebnisGroesse(b, 1e9);
+      expect(basis).toBeLessThan(0.5 * MB);
+      const gross = { ...b, fuell: "x".repeat(Math.ceil((0.6 * MB - basis) / 2)) };   // rund 0,6 MB geschätzt
+      const rein = (wer) => p.einreihen({ art: "vorschlag", besitz: { raum: "r", mandantId: "m1", wer }, bestand: gross, ym: YM, heute: "2026-11-30", optionen: { freigabe: true } });
+      const a = rein("p:a"), w = rein("p:b"), x = rein("p:c");
+      expect([a.ok, w.ok]).toEqual([true, true]);           // a läuft (Kopie im Faden), w wartet (0,6 MB)
+      expect(x).toEqual({ ok: false, code: "planer-ausgelastet", grund: "speicher" });
+      expect(p.status()).toMatchObject({ warteschlange: 1, zaehler: { abgelehntSpeicher: 1 } });
+      expect(p.status().warteschlangeByte).toBeGreaterThan(0.5 * MB);
+      expect(p.abbrechen(w.auftragId, { raum: "r", mandantId: "m1", wer: "p:b" }).ok).toBe(true);
+      expect(rein("p:c").ok).toBe(true);                     // Platz wieder frei
+    } finally { await p.schliessen(); }
+  });
+  it("Auftragsspeicher: Wiederholung des Abrufs bekommt dasselbe Ergebnis, nach nachAbrufMs 404; Bytegrenze verwirft erst Abgeholte; zu groß ⇒ fehlgeschlagen", async () => {
+    const r = await raum();
+    frei(true);
+    const a1 = await bis((await starten("planer-vorschlag", r.t.l1)).auftragId, r.t.l1, ENDE);
+    expect(a1.zustand).toBe("fertig");
+    const nochmal = await abrufen(a1.auftragId, r.t.l1);
+    expect(nochmal.ergebnis).toEqual(a1.ergebnis);           // nicht nach dem ersten Abruf verworfen
+    /* Bytegrenze knapp über einem Datensatz: der zweite fertige verdrängt den schon abgeholten ersten. */
+    S.AUF._pruefhaken.ergebnisseByte = Math.floor(1.5 * S.POOL.ergebnisGroesse(a1.ergebnis, 1e9));
+    const a2 = await bis((await starten("planer-vorschlag", r.t.l2)).auftragId, r.t.l2, ENDE);
+    expect([a2.zustand, (await abrufen(a1.auftragId, r.t.l1)).code]).toEqual(["fertig", "auftrag-unbekannt"]);
+    expect((await abrufen(a2.auftragId, r.t.l2)).zustand).toBe("fertig");
+    /* Nach dem ersten Abruf im Endzustand noch nachAbrufMs, dann verworfen. */
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + S.AUF.AUFTRAG_HOECHST.nachAbrufMs + 1000);
+    expect((await abrufen(a2.auftragId, r.t.l2)).code).toBe("auftrag-unbekannt");
+    vi.useRealTimers();
+    S.AUF._pruefhaken.ergebnisseByte = 1;
+    const a3 = await bis((await starten("planer-vorschlag", r.t.pl1)).auftragId, r.t.pl1, ENDE);
+    expect([a3.zustand, a3.code, a3.ergebnis]).toEqual(["fehlgeschlagen", "planer-ergebnis-zu-gross", null]);
   });
 });
 
