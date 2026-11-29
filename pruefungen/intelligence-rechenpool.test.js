@@ -9,13 +9,14 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { rechenpoolErzeugen, rechenpoolGrenzen, rechenpoolGrenzenAusUmgebung, umgebungFuerFaden, speicherHoechstMb, RECHENPOOL_VORGABEN,
+import { readFileSync } from "node:fs";
+import { rechenpoolErzeugen, rechenpoolGrenzen, umgebungFuerFaden, speicherHoechstMb, ergebnisGroesse, RECHENPOOL_VORGABEN,
   RECHENPOOL_CODES as C, RECHENPOOL_FREIGABE, UMGEBUNG_ERLAUBT } from "../server/lib/planer-rechenpool.mjs";
 import { RECHENWORKER_MARKE } from "../server/lib/planer-rechenworker.mjs";
 import { VERHALTEN as V, MARKE } from "./hilfen/rechenpool-testworker.mjs";
 
 const TESTFADEN = new URL("./hilfen/rechenpool-testworker.mjs", import.meta.url);
-const ARTEN = { test: ["verhalten", "ms", "wert", "mb"] };
+const ARTEN = { test: ["verhalten", "ms", "wert", "mb", "kb"] };
 const YM = "2026-12", HEUTE = "2026-11-30";
 const besitz = (mandantId = "m1", wer = "p:1", raum = "r-test") => ({ raum, mandantId, wer });
 /** Höchstwartezeit eines Tests, bevor er als hängend gilt (großzügig; die Aufgaben selbst dauern Millisekunden). */
@@ -46,14 +47,17 @@ describe("Grenzen: konfigurierbar, vorläufig (FREIGABE OFFEN), sichere Vorgabew
     expect(RECHENPOOL_VORGABEN.laufzeitMs).toBeGreaterThan(31500);   // gemessen 31,5 s bei 160 Personen (Laptop)
     expect(RECHENPOOL_VORGABEN.speicherMb).toBeGreaterThanOrEqual(300);
   });
-  it("ungültige Werte ⇒ Vorgabe; gültige gelten; Umgebung nur Ziffern", () => {
+  it("ungültige Werte ⇒ Vorgabe; gültige gelten", () => {
     const g = rechenpoolGrenzen({ worker: 0, warteschlange: 5, laufzeitMs: 1.5, speicherMb: "64", jeBesitzer: 99, fremd: 1 });
     expect(g.worker).toBe(1); expect(g.warteschlange).toBe(5); expect(g.laufzeitMs).toBe(RECHENPOOL_VORGABEN.laufzeitMs);
     expect(g.speicherMb).toBe(RECHENPOOL_VORGABEN.speicherMb); expect(g.jeBesitzer).toBe(RECHENPOOL_VORGABEN.jeBesitzer);
     expect(Object.keys(g)).toEqual(Object.keys(RECHENPOOL_VORGABEN));
     expect(rechenpoolGrenzen({ wiederverwendenMs: 5000, haltenMs: 1000 }).wiederverwendenMs).toBe(1000);
-    const u = rechenpoolGrenzenAusUmgebung({ CENTRIC_PLANER_WORKER: "2", CENTRIC_PLANER_LAUFZEIT_MS: "-5", CENTRIC_PLANER_SPEICHER_MB: "512x" });
-    expect(u.worker).toBe(2); expect(u.laufzeitMs).toBe(RECHENPOOL_VORGABEN.laufzeitMs); expect(u.speicherMb).toBe(RECHENPOOL_VORGABEN.speicherMb);
+    expect(rechenpoolGrenzen({ ergebnisMb: 64, gehaltenMb: 8 }).ergebnisMb).toBe(8);
+  });
+  it("Schritt 1 liest keine Umgebungsvariablen für Grenzen (keine unklassifizierten CENTRIC_-Namen, Release-Gate G3)", () => {
+    const q = readFileSync(new URL("../server/lib/planer-rechenpool.mjs", import.meta.url), "utf8");
+    expect([...new Set(q.match(/\bCENTRIC_[A-Z0-9_]*[A-Z0-9]\b/g))].sort()).toEqual([...UMGEBUNG_ERLAUBT].sort());
   });
   it("Umgebung für den Faden: nur die erlaubten Schalter, nie Geheimnisse", () => {
     expect(umgebungFuerFaden({ CENTRIC_KETTE_AUS: "1", CENTRIC_PFEFFER: "geheim", CENTRIC_SMTP_PASSWORT: "x", PATH: "/bin" })).toEqual({ CENTRIC_KETTE_AUS: "1" });
@@ -105,6 +109,19 @@ describe("Faire Reihenfolge (am längsten nicht bedienter Mandant zuerst)", () =
     const reihenfolge = ids.map(([n], i) => [n, fertig[i].startNr]).sort((x, y) => x[1] - y[1]).map((x) => x[0]);
     expect(reihenfolge).toEqual(["A1", "B1", "C1", "A2", "B2", "A3", "A4"]);
   });
+  it("zweistufig: ein Raum mit vielen Betrieben verdrängt keinen anderen Raum", async () => {
+    const p = neuerPool({ jeRaum: 20, warteschlange: 20 });
+    const imR1 = [1, 2, 3, 4, 5].map((i) => besitz(`m${i}`, "p:1", "r1"));
+    const R2 = besitz("m1", "p:1", "r2");
+    const ids = imR1.map((b, i) => [b, auftrag(p, b, i + 1, i === 0 ? V.warten : V.echo, i === 0 ? { ms: 200 } : {})]);
+    ids.push([R2, auftrag(p, R2, 9)]);
+    expect(p.auftrag(ids[5][1].auftragId, R2).position).toBe(1);
+    expect(p.auftrag(ids[1][1].auftragId, imR1[1]).position).toBe(2);
+    const fertig = await mitFrist(Promise.all(ids.map(([b, r]) => p.warten(r.auftragId, b))));
+    expect(fertig).not.toBe(HAENGT);
+    const reihenfolge = ids.map(([b], i) => [`${b.raum}/${b.mandantId}`, fertig[i].startNr]).sort((x, y) => x[1] - y[1]).map((x) => x[0]);
+    expect(reihenfolge).toEqual(["r1/m1", "r2/m1", "r1/m2", "r1/m3", "r1/m4", "r1/m5"]);
+  });
 });
 
 describe("Begrenzte Warteschlange: Überlauf ⇒ planer-ausgelastet", () => {
@@ -124,6 +141,13 @@ describe("Begrenzte Warteschlange: Überlauf ⇒ planer-ausgelastet", () => {
     /* Nach dem Abarbeiten ist wieder Platz. */
     await vi.waitFor(() => expect(p.status().laufend + p.status().warteschlange).toBe(0), { timeout: FRIST_MS, interval: 20 });
     expect(auftrag(p, a, 3).ok).toBe(true);
+  });
+  it("je Raum: viele Betriebe eines Raums füllen die Gesamtschlange nicht (Grund raum); ein anderer Raum bleibt bedienbar", () => {
+    const p = neuerPool({ warteschlange: 20, jeRaum: 3, jeMandant: 3 });
+    for (const m of ["m1", "m2", "m3"]) expect(auftrag(p, besitz(m, "p:1", "r1"), 1, V.warten, { ms: 200 }).ok).toBe(true);
+    expect(auftrag(p, besitz("m4", "p:1", "r1"), 1)).toEqual({ ok: false, code: C.ausgelastet, grund: "raum" });
+    expect(auftrag(p, besitz("m1", "p:1", "r2"), 1).ok).toBe(true);
+    expect(RECHENPOOL_VORGABEN.jeRaum).toBeLessThan(RECHENPOOL_VORGABEN.warteschlange);
   });
 });
 
@@ -173,7 +197,8 @@ describe("Besitz: kein fremder Zugriff, kein Existenzorakel", () => {
 
 describe("Laufzeitgrenze: Faden beendet, kein Teilergebnis, Pool bleibt nutzbar", () => {
   it("Endlosschleife ⇒ planer-zeitueberschreitung; der nächste Auftrag läuft in einem neuen Faden", async () => {
-    const p = neuerPool({ laufzeitMs: 500 });
+    /* 3 s: gilt auch für r2 im neu gestarteten Faden (Modulladen bis ~1 s auf langsamen Läufern). */
+    const p = neuerPool({ laufzeitMs: 3000 });
     const a = besitz();
     const r1 = auftrag(p, a, 1, V.endlos);
     const r2 = auftrag(p, a, 2);
@@ -185,6 +210,56 @@ describe("Laufzeitgrenze: Faden beendet, kein Teilergebnis, Pool bleibt nutzbar"
     const s = p.status();
     expect(s.zaehler.zeit).toBe(1);
     expect(s.zaehler.faedenGestartet).toBe(2);
+    expect(s.zaehler.faedenHoechst).toBe(1);
+  });
+});
+
+describe("Harte Fadenobergrenze: sterbende Fäden zählen mit", () => {
+  it("Abbruch-Schleife: nie mehr als `worker` lebende + sterbende Fäden; Ersatz erst nach dem Ende des alten", async () => {
+    const p = neuerPool({ worker: 1, jeBesitzer: 10, jeMandant: 10 });
+    const a = besitz();
+    const r = [1, 2, 3, 4].map((w) => auftrag(p, a, w, V.endlos));
+    for (let runde = 0; runde < 3; runde++) {
+      await vi.waitFor(() => expect(p.status().laufend).toBe(1), { timeout: FRIST_MS, interval: 10 });
+      const lauf = r.find((x) => p.auftrag(x.auftragId, a).zustand === "laeuft");
+      expect(p.abbrechen(lauf.auftragId, a).ok).toBe(true);
+      const s = p.status();
+      expect(s.faeden.gesamt + s.faedenBeendend).toBeLessThanOrEqual(1);
+    }
+    expect(p.status().zaehler.faedenHoechst).toBe(1);
+  }, 180000);
+});
+
+describe("Ergebnisgröße: je Ergebnis und gesamt begrenzt", () => {
+  it("Schätzung: obere Schranke, bricht bei der Grenze ab, Zyklen und Map zählen", () => {
+    expect(ergebnisGroesse({ a: "xx" }, 1000)).toBeGreaterThanOrEqual(4);
+    expect(ergebnisGroesse({ t: "x".repeat(1000) }, 1000)).toBe(Infinity);
+    const z = { a: 1 }; z.selbst = z;
+    expect(Number.isFinite(ergebnisGroesse(z, 1000))).toBe(true);
+    expect(ergebnisGroesse({ m: new Map([["k", "x".repeat(600)]]) }, 1000)).toBe(Infinity);
+  });
+  it("zu großes Ergebnis ⇒ planer-ergebnis-zu-gross, kein Teilergebnis; der Faden bleibt nutzbar", async () => {
+    const p = neuerPool({ ergebnisMb: 1 });
+    const a = besitz();
+    const r1 = auftrag(p, a, 1, V.gross, { kb: 600 });   // ~1,2 MB geschätzt
+    const r2 = auftrag(p, a, 2, V.gross, { kb: 100 });
+    const [e1, e2] = await mitFrist(Promise.all([p.warten(r1.auftragId, a), p.warten(r2.auftragId, a)]));
+    expect(e1).toMatchObject({ zustand: "fehler", code: C.zuGross, ergebnis: null });
+    expect(e2).toMatchObject({ zustand: "fertig" });
+    const s = p.status();
+    expect(s.zaehler.zuGross).toBe(1);
+    expect(s.zaehler.faedenGestartet).toBe(1);
+  });
+  it("gehaltene Ergebnisse gesamt begrenzt: älteste zuerst verworfen", async () => {
+    const p = neuerPool({ ergebnisMb: 1, gehaltenMb: 2, jeBesitzer: 10, jeMandant: 10 });
+    const a = besitz();
+    const r = [1, 2, 3, 4, 5, 6].map((w) => auftrag(p, a, w, V.gross, { kb: 200 }));   // je ~400 KB geschätzt
+    await mitFrist(Promise.all(r.map((x) => p.warten(x.auftragId, a))));
+    const s = p.status();
+    expect(s.gehaltenByte).toBeLessThanOrEqual(2 * 1048576);
+    expect(s.zaehler.verworfenSpeicher).toBeGreaterThanOrEqual(1);
+    expect(p.auftrag(r[0].auftragId, a)).toBe(null);
+    expect(p.auftrag(r[5].auftragId, a).zustand).toBe("fertig");
   });
 });
 
@@ -199,11 +274,11 @@ const SPEICHER = fileURLToPath(new URL("./hilfen/rechenpool-speicher.mjs", impor
 describe("Speichergrenze (resourceLimits) ⇒ planer-speicher; unwirksame Grenze ⇒ kein Lauf (fail closed)", () => {
   it("zu großer Speicherbedarf beendet nur den Faden, nicht den Prozess; der nächste Auftrag läuft", () => {
     expect(kind([SPEICHER, "test"])).toEqual([C.speicher, "fertig"]);
-  });
+  }, 180000);
   it("echter Faden: rechnet innerhalb der Grenze; mit prozessweitem --max-old-space-size verweigert er (planer-speicher-unwirksam)", () => {
     expect(kind([SPEICHER, "echt"])).toEqual(["fertig:ok"]);
     expect(kind(["--max-old-space-size=1024", SPEICHER, "echt"])).toEqual([C.speicherUnwirksam]);
-  });
+  }, 360000);   // zwei Kindprozesse mit je bis 170 s
   it("Schwelle: Old Space + 1,5 × Young (+ 8 MB Spielraum)", () => expect(speicherHoechstMb({ speicherMb: 512, jungMb: 64 })).toBe(616));
 });
 
@@ -304,5 +379,5 @@ describe("Aufräumen und Herunterfahren", () => {
     expect(r.error).toBeUndefined();
     expect(r.status).toBe(0);
     expect(JSON.parse(r.stdout.trim())).toEqual({ erstes: "fertig", rest: [C.geschlossen, C.geschlossen], status: { gesamt: 0, belegt: 0 } });
-  });
+  }, 180000);
 });

@@ -9,12 +9,20 @@
    (wie die Vorschläge selbst, planer-aktion.mjs: genau ein Prozess je Ablage).
 
    Bausteine:
-   - Warteschlange begrenzt: gesamt (wartend + laufend), je Mandant (Raum und
-     Betrieb), je Besitzer (Raum, Betrieb, Person bzw. Rolle). Überlauf ⇒
-     Absage `planer-ausgelastet` mit Grund (gesamt/mandant/besitzer).
-   - Faire Reihenfolge: der am längsten nicht bediente Mandant zuerst
-     (Round-Robin statt FIFO; ein Betrieb mit vielen Aufträgen verdrängt
-     keinen anderen), innerhalb eines Mandanten in Ankunftsreihenfolge.
+   - Warteschlange begrenzt: gesamt (wartend + laufend), je Raum, je Mandant
+     (Raum und Betrieb), je Besitzer (Raum, Betrieb, Person). Überlauf ⇒
+     Absage `planer-ausgelastet` mit Grund (gesamt/raum/mandant/besitzer).
+   - Faire Reihenfolge, zweistufig: der am längsten nicht bediente Raum
+     zuerst, darin der am längsten nicht bediente Betrieb (Round-Robin statt
+     FIFO; ein Raum mit vielen Betrieben oder ein Betrieb mit vielen
+     Aufträgen verdrängt keinen anderen), innerhalb eines Betriebs in
+     Ankunftsreihenfolge.
+   - Harte Fadenobergrenze: lebende und noch sterbende Fäden (terminate()
+     läuft) zählen gemeinsam gegen `worker`; ein Ersatzfaden startet erst,
+     wenn der alte beendet ist.
+   - Ergebnisgröße begrenzt: grobe Größenschätzung (obere Schranke) je
+     Ergebnis, Überschreitung ⇒ `planer-ergebnis-zu-gross` ohne Teilergebnis;
+     gehaltene Ergebnisse gesamt begrenzt (älteste zuerst verworfen).
    - Keine Mehrfachberechnung: gleicher Besitzer, gleiche Art, gleiche
      Planungsgrundlage (vorschlagBasis), gleicher Monat, Tag, gleiche
      Optionen ⇒ der laufende bzw. kürzlich fertige Auftrag wird
@@ -60,6 +68,7 @@ export const RECHENPOOL_FREIGABE = "vorläufig, FREIGABE OFFEN";
 export const RECHENPOOL_VORGABEN = Object.freeze({
   worker: 1,                 // Fäden gleichzeitig (ein Kern bleibt den Anfragen)
   warteschlange: 20,         // Aufträge gesamt, wartend + laufend
+  jeRaum: 10,                // je Raum (alle Betriebe darin), wartend + laufend
   jeMandant: 3,              // je Raum und Betrieb, wartend + laufend
   jeBesitzer: 2,             // je Besitzer, wartend + laufend
   laufzeitMs: 60000,         // je Auftrag ab Start im Faden (Empfehlung MESSUNG-LAST-PLANER.md; gemessen 31,5 s bei 160 Personen)
@@ -68,25 +77,21 @@ export const RECHENPOOL_VORGABEN = Object.freeze({
   wiederverwendenMs: 120000, // fertiges Ergebnis bei gleicher Grundlage wiederverwenden
   haltenMs: 600000,          // beendete Aufträge abrufbar
   gehalten: 200,             // beendete Aufträge höchstens
+  ergebnisMb: 32,            // geschätzte Größe je Ergebnis höchstens (obere Schranke, Zeichen ×2)
+  gehaltenMb: 256,           // geschätzte Größe aller gehaltenen Ergebnisse höchstens (älteste zuerst verworfen)
 });
 
 /** Zulässiger Bereich je Grenze [min, max]; außerhalb oder keine ganze Zahl ⇒ Vorgabewert. */
 export const RECHENPOOL_BEREICH = Object.freeze({
-  worker: [1, 8], warteschlange: [1, 1000], jeMandant: [1, 100], jeBesitzer: [1, 20], laufzeitMs: [50, 900000], speicherMb: [16, 4096],
-  jungMb: [4, 512], wiederverwendenMs: [0, 3600000], haltenMs: [0, 86400000], gehalten: [0, 10000],
+  worker: [1, 8], warteschlange: [1, 1000], jeRaum: [1, 1000], jeMandant: [1, 100], jeBesitzer: [1, 20], laufzeitMs: [50, 900000], speicherMb: [16, 4096],
+  jungMb: [4, 512], wiederverwendenMs: [0, 3600000], haltenMs: [0, 86400000], gehalten: [0, 10000], ergebnisMb: [1, 1024], gehaltenMb: [1, 8192],
 });
-
-/** Umgebungsvariablen der Betreiberkonfiguration je Grenze (Schritt 2 liest sie beim Start). */
-export const RECHENPOOL_UMGEBUNG = Object.freeze({
-  worker: "CENTRIC_PLANER_WORKER", warteschlange: "CENTRIC_PLANER_WARTESCHLANGE", jeMandant: "CENTRIC_PLANER_JE_MANDANT",
-  jeBesitzer: "CENTRIC_PLANER_JE_BESITZER", laufzeitMs: "CENTRIC_PLANER_LAUFZEIT_MS", speicherMb: "CENTRIC_PLANER_SPEICHER_MB",
-  jungMb: "CENTRIC_PLANER_JUNG_MB", wiederverwendenMs: "CENTRIC_PLANER_WIEDERVERWENDEN_MS", haltenMs: "CENTRIC_PLANER_HALTEN_MS",
-  gehalten: "CENTRIC_PLANER_GEHALTEN",
-});
+/* Schritt 1 liest keine Umgebungsvariablen für die Grenzen: sie kommen nur als Parameter (`grenzen`). Eine Betreiberkonfiguration
+   (Namen, Klassifizierung in docs/acc45/RELEASE-SCHALTER.json, .env.example) gehört zu Schritt 2 (Verdrahtung). */
 
 /** Kennungen nach außen (Schritt 2 bildet sie auf Status und Text ab). */
 export const RECHENPOOL_CODES = Object.freeze({
-  ausgelastet: "planer-ausgelastet", zeit: "planer-zeitueberschreitung", speicher: "planer-speicher", ausfall: "planer-worker-ausfall",
+  ausgelastet: "planer-ausgelastet", zeit: "planer-zeitueberschreitung", speicher: "planer-speicher", ausfall: "planer-worker-ausfall", zuGross: "planer-ergebnis-zu-gross",
   speicherUnwirksam: "planer-speicher-unwirksam", abgebrochen: "planer-abgebrochen", geschlossen: "planer-geschlossen", rechenfehler: "planer-rechenfehler", ungueltig: "planer-auftrag-ungueltig",
   unbekannt: "auftrag-unbekannt", beendet: "auftrag-beendet",
 });
@@ -124,18 +129,35 @@ export function rechenpoolGrenzen(roh = {}) {
     g[k] = Number.isInteger(w) && w >= min && w <= max ? w : v;
   }
   if (g.wiederverwendenMs > g.haltenMs) g.wiederverwendenMs = g.haltenMs;
+  if (g.ergebnisMb > g.gehaltenMb) g.ergebnisMb = g.gehaltenMb;
   return /** @type {any} */ (Object.freeze(g));
 }
 
 /**
- * Grenzen aus der Umgebung (RECHENPOOL_UMGEBUNG, nur Ziffern; sonst Vorgabe).
- * @param {Record<string, string | undefined>} [env]
+ * Grobe Größe eines Ergebnisses in Byte (obere Schranke: Zeichen ×2, je Wert/Schlüssel/Objekt fester Aufschlag), ohne Kopie und
+ * ohne JSON-Text. Bricht ab, sobald `grenze` überschritten ist (dann Infinity) — die Schätzung selbst kostet höchstens O(Grenze).
+ * @param {any} wert @param {number} grenze @returns {number}
  */
-export function rechenpoolGrenzenAusUmgebung(env = process.env) {
-  /** @type {Record<string, number>} */
-  const roh = {};
-  for (const [k, name] of Object.entries(RECHENPOOL_UMGEBUNG)) { const t = env[name]; if (typeof t === "string" && /^\d{1,9}$/.test(t)) roh[k] = Number(t); }
-  return rechenpoolGrenzen(roh);
+export function ergebnisGroesse(wert, grenze) {
+  let summe = 0;
+  const stapel = [wert], gesehen = new Set();
+  while (stapel.length) {
+    const x = stapel.pop();
+    if (typeof x === "string") summe += 16 + 2 * x.length;
+    else if (x === null || typeof x !== "object") summe += 8;
+    else if (!gesehen.has(x)) {
+      gesehen.add(x);
+      summe += 32;
+      if (ArrayBuffer.isView(x)) summe += x.byteLength;
+      else if (x instanceof ArrayBuffer) summe += x.byteLength;
+      else if (x instanceof Map) for (const [k, v] of x) stapel.push(k, v);
+      else if (x instanceof Set) for (const v of x) stapel.push(v);
+      else if (Array.isArray(x)) { summe += 8 * x.length; for (let i = 0; i < x.length; i++) stapel.push(x[i]); }
+      else for (const k of Object.keys(x)) { summe += 16 + 2 * k.length; stapel.push(x[k]); }
+    }
+    if (summe > grenze) return Infinity;
+  }
+  return summe;
 }
 
 /** Erlaubte Schalter aus der Umgebung (Momentaufnahme beim Einreihen). */
@@ -198,6 +220,8 @@ export function rechenpoolErzeugen(einst = {}) {
   const wartend = [];
   /** @type {Map<string, number>} Mandant → Nummer der letzten Bedienung (Fairness); geleert, sobald nichts mehr aktiv ist */
   const bedient = new Map();
+  /** @type {Map<string, number>} Raum → Nummer der letzten Bedienung (erste Fairness-Stufe); geleert wie `bedient` */
+  const bedientRaum = new Map();
   /** @type {Map<string, any>} Fingerprint → aktiver Auftrag */
   const aktivNach = new Map();
   /** @type {Map<string, any>} Fingerprint → fertiger Auftrag (wiederverwendbar) */
@@ -207,13 +231,14 @@ export function rechenpoolErzeugen(einst = {}) {
   /** @type {Set<Promise<any>>} laufende terminate() */
   const beendend = new Set();
   let geschlossen = false, bedienNr = 0, startNr = 0;
-  const zaehler = { angenommen: 0, wiederverwendet: 0, abgelehnt: 0, fertig: 0, fehler: 0, zeit: 0, speicher: 0, ausfall: 0, abgebrochen: 0, faedenGestartet: 0 };
+  const zaehler = { angenommen: 0, wiederverwendet: 0, abgelehnt: 0, fertig: 0, fehler: 0, zeit: 0, speicher: 0, ausfall: 0, abgebrochen: 0, zuGross: 0,
+    faedenGestartet: 0, faedenHoechst: 0, verworfenSpeicher: 0 };
 
   const besitzKey = (b) => `${b.raum}\u0000${b.mandantId}\u0000${b.wer}`;
   const mandantKey = (b) => `${b.raum}\u0000${b.mandantId}`;
   const aktive = () => [...auftraege.values()].filter((a) => a.zustand === ZUSTAENDE.wartet || a.zustand === ZUSTAENDE.laeuft);
 
-  /** Beendete Aufträge nach Frist und Höchstzahl entfernen (nur bei Aufrufen; kein Zeitgeber). */
+  /** Beendete Aufträge nach Frist, Höchstzahl und Gesamtgröße der Ergebnisse entfernen (nur bei Aufrufen; kein Zeitgeber). */
   function aufraeumen() {
     const jetzt = uhr();
     for (const [k, a] of fertigNach) if (jetzt - a.endeMs > G.wiederverwendenMs) fertigNach.delete(k);
@@ -221,33 +246,47 @@ export function rechenpoolErzeugen(einst = {}) {
     for (const a of beendet) if (jetzt - a.endeMs > G.haltenMs) auftraege.delete(a.id);
     const rest = beendet.filter((a) => auftraege.has(a.id));
     for (const a of rest.slice(0, Math.max(0, rest.length - G.gehalten))) auftraege.delete(a.id);
+    /* Gesamtgröße: älteste zuerst verwerfen (Einfügereihenfolge = Anlegen), bis die Summe passt. */
+    const grenze = G.gehaltenMb * 1048576;
+    let summe = 0;
+    for (const a of auftraege.values()) if (a.endeMs !== null) summe += a.groesse;
+    for (const a of [...auftraege.values()]) {
+      if (summe <= grenze) break;
+      if (a.endeMs === null || !a.groesse) continue;
+      auftraege.delete(a.id); summe -= a.groesse; zaehler.verworfenSpeicher++;
+    }
     for (const [k, a] of fertigNach) if (!auftraege.has(a.id)) fertigNach.delete(k);
   }
 
-  /** Nächster wartender Auftrag: Mandant mit der ältesten letzten Bedienung (nie bedient zuerst), dann Ankunft. */
-  function naechsterIndex(liste, nr) {
+  /** Index des Eintrags mit dem kleinsten Rang (nie bedient = -1) unter `schluessel`; bei Gleichstand der frühere. */
+  function aeltester(liste, schluessel, nr) {
     let best = -1, bestRang = Infinity;
-    const gesehen = new Set();
     for (let i = 0; i < liste.length; i++) {
-      const mk = liste[i].mandantKey;
-      if (gesehen.has(mk)) continue;
-      gesehen.add(mk);
-      const rang = nr.has(mk) ? nr.get(mk) : -1;
+      const rang = nr.has(schluessel(liste[i])) ? nr.get(schluessel(liste[i])) : -1;
       if (rang < bestRang) { best = i; bestRang = rang; }
     }
     return best;
   }
 
+  /** Nächster wartender Auftrag: Raum mit der ältesten letzten Bedienung, darin Betrieb mit der ältesten letzten Bedienung, dann Ankunft. */
+  function naechsterIndex(liste, nrRaum, nr) {
+    if (!liste.length) return -1;
+    const raum = liste[aeltester(liste, (a) => a.raumKey, nrRaum)].raumKey;
+    const imRaum = [];
+    for (let i = 0; i < liste.length; i++) if (liste[i].raumKey === raum) imRaum.push(i);
+    return imRaum[aeltester(imRaum.map((i) => liste[i]), (a) => a.mandantKey, nr)];
+  }
+
   /** Position (1 = als Nächstes) eines wartenden Auftrags nach derselben Regel. */
   function position(auftrag) {
-    const liste = [...wartend], nr = new Map(bedient);
+    const liste = [...wartend], nrRaum = new Map(bedientRaum), nr = new Map(bedient);
     let n = 0, p = bedienNr;
     while (liste.length) {
-      const i = naechsterIndex(liste, nr);
+      const i = naechsterIndex(liste, nrRaum, nr);
       const a = liste.splice(i, 1)[0];
       n++;
       if (a === auftrag) return n;
-      nr.set(a.mandantKey, p++);
+      nrRaum.set(a.raumKey, p); nr.set(a.mandantKey, p++);
     }
     return null;
   }
@@ -262,9 +301,9 @@ export function rechenpoolErzeugen(einst = {}) {
   }
 
   /** Auftrag beenden (genau einmal): Zustand, Zähler, Zeitgeber, wartende Abrufe. */
-  function beenden(a, zustand, code, ergebnis) {
+  function beenden(a, zustand, code, ergebnis, groesse = 0) {
     if (a.endeMs !== null) return;
-    a.zustand = zustand; a.code = code; a.ergebnis = ergebnis === undefined ? null : ergebnis; a.endeMs = uhr();
+    a.zustand = zustand; a.code = code; a.ergebnis = ergebnis === undefined ? null : ergebnis; a.endeMs = uhr(); a.groesse = a.ergebnis === null ? 0 : groesse;
     if (a.zeitgeber) { clearTimeout(a.zeitgeber); a.zeitgeber = null; }
     a.bestand = null;
     const i = wartend.indexOf(a);
@@ -275,19 +314,21 @@ export function rechenpoolErzeugen(einst = {}) {
     else {
       zaehler.fehler++;
       if (code === C.zeit) zaehler.zeit++; else if (code === C.speicher || code === C.speicherUnwirksam) zaehler.speicher++; else if (code === C.ausfall) zaehler.ausfall++;
+      else if (code === C.zuGross) zaehler.zuGross++;
     }
-    if (!aktive().length) bedient.clear();
+    if (!aktive().length) { bedient.clear(); bedientRaum.clear(); }
     const w = a.wartende; a.wartende = [];
     const bild = abbild(a);
     for (const f of w) f(bild);
+    if (zustand === ZUSTAENDE.fertig) aufraeumen();   // Gesamtgröße der gehaltenen Ergebnisse sofort einhalten
   }
 
-  /** Faden aus dem Pool nehmen und beenden (Zeitüberschreitung, Abbruch, Ausfall, Schließen). */
+  /** Faden aus dem Pool nehmen und beenden (Zeitüberschreitung, Abbruch, Ausfall, Schließen). Er zählt gegen `worker`, bis terminate() fertig ist. */
   function fadenWeg(f) {
     if (f.weg) return;
     f.weg = true;
     faeden.delete(f);
-    const p = f.worker.terminate().catch(() => {}).finally(() => beendend.delete(p));
+    const p = f.worker.terminate().catch(() => {}).finally(() => { beendend.delete(p); verteilen(); });
     beendend.add(p);
   }
 
@@ -298,6 +339,7 @@ export function rechenpoolErzeugen(einst = {}) {
       resourceLimits: { maxOldGenerationSizeMb: G.speicherMb, maxYoungGenerationSizeMb: G.jungMb },
     });
     zaehler.faedenGestartet++;
+    zaehler.faedenHoechst = Math.max(zaehler.faedenHoechst, faeden.size + 1 + beendend.size);
     f.worker.unref();
     f.worker.on("message", (n) => nachricht(f, n));
     f.worker.on("error", (e) => { f.fehlerCode = e && /** @type {any} */ (e).code === "ERR_WORKER_OUT_OF_MEMORY" ? C.speicher : C.ausfall; });
@@ -324,7 +366,11 @@ export function rechenpoolErzeugen(einst = {}) {
     }
     f.auftrag = null;
     f.worker.unref();
-    if (n.typ === "fertig") beenden(a, ZUSTAENDE.fertig, null, tiefEinfrieren(n.ergebnis));
+    if (n.typ === "fertig") {
+      const groesse = istObjekt(n.ergebnis) ? ergebnisGroesse(n.ergebnis, G.ergebnisMb * 1048576) : Infinity;
+      if (groesse === Infinity) beenden(a, ZUSTAENDE.fehler, istObjekt(n.ergebnis) ? C.zuGross : C.rechenfehler);   // kein Teilergebnis
+      else beenden(a, ZUSTAENDE.fertig, null, tiefEinfrieren(n.ergebnis), groesse);
+    }
     else if (n.typ === "fehler") beenden(a, ZUSTAENDE.fehler, FADEN_CODES.has(n.code) ? n.code : C.rechenfehler);
     else { beenden(a, ZUSTAENDE.fehler, C.ausfall); fadenWeg(f); }
     verteilen();
@@ -334,10 +380,10 @@ export function rechenpoolErzeugen(einst = {}) {
   function verteilen() {
     while (!geschlossen && wartend.length) {
       let f = [...faeden].find((x) => !x.auftrag && !x.weg);
-      if (!f && faeden.size >= G.worker) return;
-      const i = naechsterIndex(wartend, bedient);
+      if (!f && faeden.size + beendend.size >= G.worker) return;   // sterbende Fäden zählen mit (harte Obergrenze)
+      const i = naechsterIndex(wartend, bedientRaum, bedient);
       const a = wartend.splice(i, 1)[0];
-      bedient.set(a.mandantKey, bedienNr++);
+      bedientRaum.set(a.raumKey, bedienNr); bedient.set(a.mandantKey, bedienNr++);
       try { if (!f) f = fadenStarten(); } catch { beenden(a, ZUSTAENDE.fehler, C.ausfall); continue; }
       a.zustand = ZUSTAENDE.laeuft; a.startNr = ++startNr;
       f.auftrag = a; f.fehlerCode = null;
@@ -390,13 +436,14 @@ export function rechenpoolErzeugen(einst = {}) {
       const fertig = fertigNach.get(schluessel);
       if (fertig && uhr() - fertig.endeMs <= G.wiederverwendenMs) { zaehler.wiederverwendet++; return { ok: true, auftragId: fertig.id, basis, wiederverwendet: "fertig" }; }
       const akt = aktive();
-      const mk = mandantKey(besitz), bk = besitzKey(besitz);
-      const grund = akt.length >= G.warteschlange ? "gesamt" : akt.filter((a) => a.mandantKey === mk).length >= G.jeMandant ? "mandant"
-        : akt.filter((a) => a.besitzKey === bk).length >= G.jeBesitzer ? "besitzer" : null;
+      const rk = besitz.raum, mk = mandantKey(besitz), bk = besitzKey(besitz);
+      const grund = akt.length >= G.warteschlange ? "gesamt" : akt.filter((a) => a.raumKey === rk).length >= G.jeRaum ? "raum"
+        : akt.filter((a) => a.mandantKey === mk).length >= G.jeMandant ? "mandant"
+          : akt.filter((a) => a.besitzKey === bk).length >= G.jeBesitzer ? "besitzer" : null;
       if (grund) { zaehler.abgelehnt++; return { ok: false, code: C.ausgelastet, grund }; }
       const a = {
-        id: `pa-${randomBytes(16).toString("hex")}`, art: e.art, besitzKey: bk, mandantKey: mk, schluessel, ym: e.ym, heute: e.heute, optionen, umgebung: u,
-        basis, bestand: kopie, zustand: ZUSTAENDE.wartet, code: null, ergebnis: null, fortschritt: null, startNr: null, endeMs: null, zeitgeber: null,
+        id: `pa-${randomBytes(16).toString("hex")}`, art: e.art, besitzKey: bk, mandantKey: mk, raumKey: rk, schluessel, ym: e.ym, heute: e.heute, optionen, umgebung: u,
+        basis, bestand: kopie, zustand: ZUSTAENDE.wartet, code: null, ergebnis: null, groesse: 0, fortschritt: null, startNr: null, endeMs: null, zeitgeber: null,
         /** @type {((x: any) => void)[]} */ wartende: [],
       };
       auftraege.set(a.id, a);
@@ -435,8 +482,9 @@ export function rechenpoolErzeugen(einst = {}) {
         geschlossen, freigabe: RECHENPOOL_FREIGABE, grenzen: G,
         warteschlange: wartend.length, laufend: akt.filter((a) => a.zustand === ZUSTAENDE.laeuft).length,
         mandantenAktiv: new Set(akt.map((a) => a.mandantKey)).size,
-        faeden: { gesamt: faeden.size, belegt: [...faeden].filter((f) => f.auftrag).length },
+        faeden: { gesamt: faeden.size, belegt: [...faeden].filter((f) => f.auftrag).length }, faedenBeendend: beendend.size,
         gehalten: [...auftraege.values()].filter((a) => a.endeMs !== null).length,
+        gehaltenByte: [...auftraege.values()].reduce((s, a) => s + (a.endeMs !== null ? a.groesse : 0), 0),
         zaehler: { ...zaehler },
       };
     },
