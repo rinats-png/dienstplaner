@@ -235,3 +235,15 @@ entfernt (3 rot); Schwere zurück auf „unter 8 h“ (11 rot); Planprüfung wie
 `form: "ruf"` aus der Funktion entfernt (2 rot). Angepasst (altes Verhalten festgeschrieben): `ki-schichtfolge-live`
 (8 h Ruhe → `danger`, zwei Stellen), `intelligence-altplan` (Konflikt Spät→Früh `danger`), `import-schichtmodelle-imp6`
 (Modellbefund 8 h → `danger`).
+
+## Nachtrag 2026-11-29: Anlage: Rückmeldung (Review zu #635)
+
+Die Betreiber-Anlage (`MandantAnlegen`) lässt die Ruhezeit frei eintippen. Ein Wert außerhalb 11 bis 24 h hätte den Betrieb
+zuerst im Browser angelegt und wäre dann am Server mit 422 gescheitert (Leiste „unbekannt“, nur „Noch einmal senden“).
+Jetzt prüft `akt.neuerMandant` (`src/app/aktionen/betreiber.js`) mit `anlageRuhezeitFehler` (`src/lib/mandant-anlage.js`,
+dieselbe Regel `ruhezeitEinstellungFehler`) VOR dem Anlegen: Bei einem ungültigen Wert (10, 25, Text, leer, NaN) entsteht
+kein Betrieb, die Meldung nennt den Grund („Betrieb nicht angelegt. Die Mindestruhezeit …“); es liegt nie ein abgewiesener
+Bestand in der Warteschlange. Die eingefrorenen Dateien (`speicherlage.jsx`, `mandantanlegen.jsx`) blieben unberührt.
+Rest: Die Maske schließt nach „Anlegen“ auch bei Ablehnung (Meldung bleibt sichtbar, Eingaben gehen verloren); ein
+Feldfehler am Eingabefeld (aria) bräuchte eine Änderung der eingefrorenen `mandantanlegen.jsx` und ist nicht Teil dieses
+Schnitts. Prüfung: `pruefungen/ruhezeit-anlage-rueckmeldung.test.js` (14 Fälle; Mutation Prüfung entfernt: 9 rot).

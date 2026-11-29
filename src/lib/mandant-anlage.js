@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { RADIUS_VORGABE } from "../../server/lib/geo.mjs";
-import { addDays, montag } from "../regelwerk.js";
+import { addDays, montag, ruhezeitEinstellungFehler } from "../regelwerk.js";
 import { heute } from "./datum.js";
 import { uid } from "./format.js";
 import { BRANCHEN, PALETTE, DIENST_VORLAGEN, MODELLE } from "./fachlogik.js";
@@ -143,6 +143,14 @@ export function zugangsUebersicht(m) {
 }
 
 /* =============================== SELBSTTEST ============================== */
+/**
+ * Prüft die Mindestruhezeit der Anlagemaske VOR dem Anlegen mit derselben Regel wie der Schreibweg des Servers
+ * (11 bis 24 h, eine Zahl; WP-22). So entsteht nie ein Betrieb, den der Server beim Speichern abweist. Fehlt der
+ * Wert ganz (undefined), gilt die Vorgabe 11 h. Leer (0), NaN, Text: Fehler.
+ * @param {{ ruhezeit?: unknown }} f @returns {string | null} Fehlertext oder null
+ */
+export const anlageRuhezeitFehler = (f) => ruhezeitEinstellungFehler((f || {}).ruhezeit);
+
 /** Baut einen vollständigen Mandanten aus den Angaben der Anlagemaske. */
 export function baueAusAnlage(f) {
 const br = BRANCHEN.find((b) => b[0] === f.branche) || BRANCHEN[BRANCHEN.length - 1];
