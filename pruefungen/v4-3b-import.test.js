@@ -7,7 +7,7 @@
    Keine Neugestaltung. Zuordnung wie Plan bis Betreiberkonsole (pruefungen/v4-radiusstufen.mjs).
 
    Die Hauptansicht umfasst zwei Dateien: den Textimport (src/ansichten/import.jsx, Blatt „Personal importieren“) und
-   den Dateiimport (src/ansichten/import-datei.jsx, nur sichtbar mit IMPORT_DATEI_AKTIV = true; heute aus). Datenschutz-
+   den Dateiimport (src/ansichten/import-datei.jsx, nur sichtbar mit IMPORT_DATEI_AKTIV = true; seit 2026-11-29 an). Datenschutz-
    und Rechteprüfungen laufen serverseitig und sind nicht berührt. Beleg „nichts außer Radius und Farbe“: Rückrechnung
    je Datei — der heutige Quelltext, mit den alten Werten aus der festen Tabelle zurückgesetzt, ergibt byte-gleich den
    Basis-Quelltext (SHA-256 aus der eingecheckten Fixture, ohne Git).

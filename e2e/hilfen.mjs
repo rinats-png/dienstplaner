@@ -8,11 +8,12 @@
    Der Konfliktdialog „Gleichzeitig bearbeitet“ lässt den Test mit genau dieser Meldung scheitern. */
 import { test as basis, expect } from "@playwright/test";
 import { herkunftFuerTest, codeSchluessel } from "./herkunft.mjs";
+import { zugangEintragen } from "./echtserver.mjs";
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AXE_GATE, AXE_TAGS, ZUGAENGE_VAR, ZUGANG_POOL } from "./umgebung.mjs";
+import { AXE_GATE, AXE_TAGS, ZUGAENGE_VAR, ZUGANG_POOL, E2E_MODUS } from "./umgebung.mjs";
 import { uhrVersetzen, versatzMs } from "./zeitbasis.mjs";
 
 const HIER = path.dirname(fileURLToPath(import.meta.url));
@@ -53,7 +54,8 @@ function seitenBeobachter(tags) {
 export const test = basis.extend({
   page: async ({ page }, use, testInfo) => {
     /* Befund CI #423: früher mit Vorzeichen gerechnet, ungültige Adressen fielen auf 127.0.0.1 zurück (e2e/herkunft.mjs). */
-    await page.context().setExtraHTTPHeaders({ "x-forwarded-for": herkunftFuerTest(testInfo.testId, testInfo.retry) });
+    /* Echtserver-Modus: keine erfundene Herkunft; der Proxy des Servers setzt sie (e2e/echtserver.mjs). */
+    if (E2E_MODUS === "lokal") await page.context().setExtraHTTPHeaders({ "x-forwarded-for": herkunftFuerTest(testInfo.testId, testInfo.retry) });
     page.setDefaultTimeout(15000);
     page.on("dialog", (d) => d.accept().catch(() => {}));
     await page.addInitScript(uhrVersetzen, versatzMs());            // QS-ZEIT: Browseruhr = Serveruhr (e2e/zeitbasis.mjs)
@@ -125,7 +127,7 @@ export async function anmelden(page, rolle) {
 /** Dieselbe Anmeldung mit einem gegebenen synthetischen Code (Testumgebung des Planers, e2e/planer-testumgebung.mjs). */
 export async function anmeldenMitCode(page, zugang) {
   await page.goto("/", { waitUntil: "load" });
-  await page.locator("input").first().fill(zugang, { timeout: 30000 });
+  await zugangEintragen(page.locator("input").first(), zugang, { timeout: 30000 });  // ohne Wert in Fehlertexten (echtserver.mjs)
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
   await ruhe(page);

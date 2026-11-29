@@ -1,7 +1,7 @@
 /* ==========================================================================
    Personalimport — serverseitiger Schalter CENTRIC_IMPORT_AKTIV (Vorgabe aus, fail-closed)
 
-   Der Schalter der Oberfläche (`IMPORT_DATEI_AKTIV`) ist nur Anzeige. Ohne
+   Der Schalter der Oberfläche (`IMPORT_DATEI_AKTIV`, seit 2026-11-29 true) ist nur Anzeige. Ohne
    diesen Serverschalter waren /api/import/* für Leitung und Planung auf jeder
    Bereitstellung erreichbar (Upload → Parser-Kindprozess, Übernahme schreibt
    den Bestand). Geprüft wird:

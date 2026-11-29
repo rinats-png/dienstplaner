@@ -50,11 +50,11 @@ describe("IMP-11 Texte", () => {
     expect(text).not.toMatch(/\bODS\b|\.ods\b|xlsm/i);
     expect(text).not.toMatch(/Schichtzyk/i);
   });
-  it("die Schnittstelle trägt keinen veralteten Kommentar mehr, der Schalter bleibt aus", () => {
+  it("die Schnittstelle trägt keinen veralteten Kommentar mehr; der Schalter der Oberfläche ist seit 2026-11-29 an (Betreiberauftrag), der Serverschalter bleibt Env", () => {
     const s = lies("src/lib/import-schnittstelle.js");
     expect(s).not.toMatch(/NICHT in integration\/release-v4/);
     expect(s).toMatch(/CENTRIC_IMPORT_AKTIV/);
-    expect(IMPORT_DATEI_AKTIV).toBe(false);
+    expect(IMPORT_DATEI_AKTIV).toBe(true);
   });
 });
 
