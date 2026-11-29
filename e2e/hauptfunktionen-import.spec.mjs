@@ -1,6 +1,6 @@
 /* Lokale E2E-Abnahme Hauptfunktionen (docs/acc45/LOKALE-E2E-ABNAHME-2026-11-20.md) — Teil 3: Personalimport im Browser,
-   Erfolgsfall und weitere Fehlerfälle (Textweg; der Dateiweg ist ausgeschaltet: IMPORT_DATEI_AKTIV und CENTRIC_IMPORT_AKTIV,
-   Einschalten nur mit Freigabe), Mandantentrennung.
+   Erfolgsfall und weitere Fehlerfälle (Textweg; der Dateiweg ist hier nicht Gegenstand: Server-Schalter CENTRIC_IMPORT_AKTIV aus;
+   Browser-E2E des Dateiwegs noch offen, IMP-8-TESTMATRIX.md), Mandantentrennung.
 
    Gegen den echten Server aus e2e/global-setup.mjs (127.0.0.1, Wegwerfdaten). EIGENER leerer Betrieb über die API; der
    Demo-Betrieb wird nur gelesen (Gegenprobe Mandantentrennung). Nur erfundene Namen (Marke ImportE2e), Codes nie ausgegeben.
