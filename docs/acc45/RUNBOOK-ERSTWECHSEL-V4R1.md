@@ -224,3 +224,25 @@ Dieser Abschnitt ändert **keine** Gate-Regel (Werkzeug maßgeblich). Er genehmi
 - **Abbruch vor T0 (A-VOR bei Pfad 0):** Lief noch kein V4-Container, wird das leere `data/` beiseitegelegt und das ursprüngliche `data/` zurückgelegt; dann startet `deploy.sh` `274bfa0` wieder (sonst R0). Ein beiseitegelegtes `zustand/` (Vorlage S-4) wird ebenfalls zurückgelegt. Nachweis 5.3 wie bisher. Gibt es Zweifel, ob V4 gestartet ist (Buch vorhanden, Startzeile ≥ 1), gilt Abschnitt 4 (verbraucht).
 - **Ab T0:** `data/` und `zustand/` werden nie zurückgesetzt. Widerrufene Zugangscodes bleiben ungültig. Rückweg nach einem Fehler: R0 und Vorwärts-Reparatur (Abschnitt 6).
 - **Widerspruch in der Bestandsverifikation** (Fremdnutzung, echte Personendaten, Demozugang mit fremden Konten, Sicherung nicht wiederherstellbar): Neustart wird nicht durchgeführt, Befund melden.
+
+## 9. Prüfung am ausgelieferten Stand von außen (Vollauslieferung, 2026-11-29)
+
+Reihenfolge nach dem Start (T0), über die **echte Domain** und nicht über den Container. Dieser Abschnitt ändert keine Gate-Regel und
+kopiert die bestehenden Abläufe nicht: Phase 4 bis 6 in [RELEASE-PROZESS.md](RELEASE-PROZESS.md) Abschnitt 4, die Go-Kriterien G-a bis G-f im
+[PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md](PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md) §3.6, der Außenabruf in [RST-7-nachweis.md](RST-7-nachweis.md). Ein zusätzliches Wrapper-Skript ist nicht nötig, weil
+`deploy/deploy-smoke.mjs` den Außenabruf samt Protokolldatei schon abdeckt.
+
+1. **Smoke von außen, anmeldefrei, schreibt nichts** (Befund `/gesund`-Stufe, 401 ohne Sitzung, Sicherheitsköpfe, Bundle):
+   `CENTRIC_SMOKE_BASIS=https://<app-domain> CENTRIC_SMOKE_PROTOKOLL=beobachtung-v4-r1.jsonl node deploy/deploy-smoke.mjs`
+   (Rechner des Betreibers oder Prüfrechner, nicht der Server; die Protokolldatei außerhalb des Repositorys ablegen, eine JSON-Zeile je Lauf ohne Host).
+   Erwartet `SMOKE OK`; Wiederholung in den Abständen des Produktionswegs bis T0+24 h.
+2. **Laufender Digest: nur auf dem Server lesbar.** `/gesund` zeigt nach außen nur `ok`/`warnung`/`kritisch`, die Einzelheiten
+   (`/gesund?detail=…`) nur von der eigenen Maschine; es gibt keinen öffentlichen Versions- oder Digest-Endpunkt (bewusst). Der Digest ergibt sich auf dem Server aus
+   `docker compose images` bzw. `docker inspect` und der Zeile `env digest=<digest>` in `betrieb-protokoll.log` (Abschnitt 4, Nr. 3); er muss der Zeile `aktiv` in
+   `deploy/FREIGEGEBENE-IMAGES.md` entsprechen. Von außen belegt der Smoke (Bundle lädt, Sicherheitsköpfe) nur, dass der Dienst antwortet, nicht welcher Digest läuft.
+3. **Anmeldung, Laden, Speichern, V4-Design mit synthetischen Daten** über Playwright: `npm run e2e:echtserver` gegen den Testbetrieb `ZZ-E2E-…`
+   ([WP-33-PLAYWRIGHT-AXE.md](WP-33-PLAYWRIGHT-AXE.md) Abschnitt 7; Zugänge und Bestätigung nur aus der Umgebung, Beschaffung und Aufräumen in
+   [BETREIBERAUFGABEN.md](BETREIBERAUFGABEN.md) „Vollauslieferung“, V-12). Vorher `npm run e2e:echtserver -- --trocken`.
+   Ergebnis: `e2e/ergebnisse/ergebnis-echtserver.json` (nicht im Repository, ohne Zugangswerte).
+4. **Fehler:** reproduzieren (lokal mit `npm run e2e` und dem betroffenen Spec), beheben, neuer Kandidat nach der Kadenz in RELEASE-PROZESS.md Abschnitt 2, erneut ausliefern,
+   nach Punkt 1 bis 3 nachprüfen. Vorfälle nach Abschnitt 7 dieses Runbooks.
