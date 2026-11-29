@@ -39,7 +39,8 @@ const AKTIV = BRANCHENMODULE.map((x) => (x.id === "posten" ? { ...x, status: "vo
 const schreibeAls = (g, r, aendern) => schreibeAlsEcht(g, r, aendern, { liste: AKTIV });
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 // zeit-ok: Der Server prüft Tage gegen die echte Uhr (±2 Jahre); Testtage relativ zu heute bzw. fest im Fenster.
-const T = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+// PW-4: Der Server prüft den Wechsel gegen den Dienst der Person (Testbetrieb: Früh Mo–Fr), also ein Werktag.
+const T = (() => { const d = new Date(Date.now() + 3 * 86400000); while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); })();
 const F = { id: "F", name: "Früh", start: "06:00", ende: "14:00" };
 const N = { id: "N", name: "Nacht", start: "22:00", ende: "06:00" };
 const OBJEKTE = [

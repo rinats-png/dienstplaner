@@ -947,4 +947,5 @@ PW-2 Darf die Kundenrolle (Altrolle) Postenwechsel anlegen? Heute nein (konserva
 PW-3 Soll ein Postenwechsel eine Anheftung (#602) aufheben? Heute nein, weil der Posten nicht Teil der angehefteten Dienst-Einteilung ist. (Nein.)
 PW-4 Soll der Server den Wechselzeitpunkt schon beim Speichern gegen den Dienst des Tages prüfen? Heute nur Form; Bewertung fail-closed (W5). (Nein –
 der Dienst kann sich nach dem Speichern ändern; die Oberfläche prüft vorab.)
+Entschieden 2026-11-29: ja, kleinste Validierung (`postenWechselImDienst`, nur neue oder geänderte Wechsel; Nachweis WP-19-1-nachweis.md „PW-4 Serverprüfung“). W5 bleibt für Altbestand und spätere Dienständerung.
 PW-5 Intelligence: Der Planer liest Posten nicht; eine postenbezogene Planung (Soll je Posten als Planungsziel) wäre eigener Umfang in WP-I*. (Nach Marktstart prüfen.)
