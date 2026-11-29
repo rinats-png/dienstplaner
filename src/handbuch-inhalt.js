@@ -323,9 +323,7 @@ export const HANDBUCH = [
         schritte: [
           "Beschäftigte bestätigen ihre Zeiten in der Telefonansicht — „wie geplant\" oder mit Abweichung.",
           "Auswertung → Abrechnungsdaten zeigt Zuschläge tagesgenau zerlegt.",
-          "Lohnausgabe erzeugt eine CSV-Datei mit Stunden je Person und Lohnart — kein amtliches "
-            + "DATEV-Importformat, sondern eine Spaltenliste zum Einlesen oder Übernehmen. "
-            + "Die Lohnartennummern vorher mit der Lohnbuchhaltung abstimmen.",
+          "Lohnausgabe: In dieser Version wird keine Lohndatei ausgegeben; Summen und das Blatt zum Gegenlesen dienen der Kontrolle.",
         ],
         pruefen: "Die Summe je Lohnart stimmt mit der Zuschlagsübersicht überein.",
         merke: "CENTRIC rechnet Stunden, keine Beträge. Stundensätze und Steuerfreibeträge gehören in die Lohnabrechnung.",
