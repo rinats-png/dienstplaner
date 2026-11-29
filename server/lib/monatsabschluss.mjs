@@ -521,7 +521,7 @@ export function wiederoeffnen(m, r, wer, jetzt, id) {
      verändert — Korrekturen laufen als neue Revision (WP-16c), nicht über das Wiederöffnen. */
   if (objekt(alt.lohnexport))
     return { status: 409, code: KORREKTUR_ERFORDERLICH,
-      grund: `Der Lohnexport für ${monatText(monat)} ist bestätigt. Korrekturprozess erforderlich — einfaches Wiederöffnen ist nicht mehr möglich. `
+      grund: /** @type {boolean} */ (LOHNEXPORT_AN) !== true ? "Korrekturrevisionen sind in dieser Version nicht freigegeben; der Monat bleibt abgeschlossen. Bitte an den Betreiber wenden." : `Der Lohnexport für ${monatText(monat)} ist bestätigt. Korrekturprozess erforderlich — einfaches Wiederöffnen ist nicht mehr möglich. `
         + "Die Leitung beginnt eine Korrekturrevision (aktion korrektur-beginnen); die exportierte Revision bleibt als Revision erhalten." };
   const verlauf = Array.isArray(alt.verlauf) ? alt.verlauf : [];
   if (verlauf.length >= ABSCHLUSS_VERLAUF_MAX)

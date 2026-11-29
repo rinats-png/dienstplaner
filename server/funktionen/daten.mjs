@@ -2449,7 +2449,7 @@ async function behandeln(req, context, ctx) {
             return antwort({ fehler: sperreM.grund, code: MONAT_ABGESCHLOSSEN, datum: String(datum), monat: sperreM.monat,
               /* Nach bestätigtem Lohnexport gibt es kein Wiederöffnen mehr (WP-16, Nachtrag dritter Review N-a). */
               text: `${sperreM.grund} Dieser Stempel wurde nicht gespeichert — die Leitung sieht ihn am Monatsabschluss; `
-                + (sperreM.lohnexportiert ? "ein Nachtrag ist nur noch über den Korrekturprozess der Leitung möglich, nicht durch erneutes Senden."
+                + (sperreM.lohnexportiert ? (/** @type {boolean} */ (LOHNEXPORT_AN) !== true ? "Korrekturrevisionen sind in dieser Version nicht freigegeben; der Monat bleibt abgeschlossen. Bitte an den Betreiber wenden." : "ein Nachtrag ist nur noch über den Korrekturprozess der Leitung möglich, nicht durch erneutes Senden.")
                   : "nach dem Wiederöffnen lässt er sich erneut senden."), ...(sperreM.lohnexportiert ? { lohnexportiert: true } : {}) }, 409);
           }
 

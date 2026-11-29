@@ -198,7 +198,7 @@ describe("Revision 1 bleibt historisch; Revision 2 mit Differenz", { timeout: 12
     const m = exportiert(zu(betrieb()));
     const w = wiederoeffnen(m, { monat: OKT, grund: "Nachtrag eines vergessenen Dienstes" }, WER_L1, new Date(JETZT), "w-1");
     expect([w.status, w.code]).toEqual([409, KORREKTUR_ERFORDERLICH]);
-    expect(w.grund).toMatch(/korrektur-beginnen/);
+    expect(w.grund).toMatch(/Korrekturrevisionen sind in dieser Version nicht freigegeben/);
     const z = abschliessen(beginnen(m).mandant, { monat: OKT }, WER_L1, new Date(JETZT), "ma-2", "2026-11-05");
     const auf = wiederoeffnen(z.mandant, { monat: OKT, grund: "Noch etwas vergessen" }, WER_L1, new Date(JETZT), "w-2");
     expect("status" in auf, JSON.stringify(auf)).toBe(false);
