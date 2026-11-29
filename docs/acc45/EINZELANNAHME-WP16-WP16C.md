@@ -1,74 +1,71 @@
 # Einzelannahme WP-16 und WP-16c für V4.0 — Entscheidungsvorlage
 
-Stand 2026-11-29, Kopf `f6b12686` (`integration/release-v4`). **Nur Vorlage:** nichts ist eingetragen, kein Paketstatus ist geändert
+Stand 2026-11-29, Kopf `f6b12686` (`integration/release-v4`). **Nur Vorlage:** nichts ist eingetragen, kein Paketstatus geändert
 (beide bleiben REVIEW), kein Merge, kein Deploy. Die Entscheidung trifft der Betreiber.
 
-**Worum es geht.** Das Release-Gate G8 meldet unfertige Pakete mit hoher Priorität (P0/P1) als Blocker. Der Betreiber kann ein solches Paket
-einzeln „annehmen“ (mit Begründung in der Freigabedatei). Die Annahme sagt nur: „Ich nehme den Rest-Zustand für V4.0 bewusst in Kauf.“
-Sie erklärt das Paket nicht für fertig. Betreiberentscheidung vom 2026-11-29: V4.0 ohne Lohnexport (Datei für die Lohnbuchhaltung) und ohne
-Korrekturrevisionen (nachträgliche, gekennzeichnete Korrektur eines schon an die Lohnbuchhaltung gegebenen Monats); beides erst mit V4.1
-(`BETREIBERAUFGABEN.md`, Zeile 1 der Entscheidungstabelle: „Keine Einzelannahme WP-16/WP-16c; die kommt getrennt nach Umsetzung und Prüfung“).
+**Kleines Glossar**
+- **Gate G3 / G8:** automatische Prüfschritte vor dem Release. G3 prüft, dass nicht freigegebene Funktionen im Code ausgeschaltet sind (Sollwert = der erwartete Schalterstand, hier „aus“). G8 meldet unfertige Pakete mit hoher Priorität (P0/P1) als Blocker.
+- **Einzelannahme:** Der Betreiber nimmt ein solches Paket mit schriftlicher Begründung bewusst in Kauf; es gilt dadurch nicht als fertig.
+- **Konstante:** fester Wert im Programmcode, nicht über Einstellungen änderbar. **fail-closed:** im Zweifel gesperrt.
+- **Exportmarke:** Vermerk im Monat, dass die Lohndatei schon bestätigt wurde. **Eingefroren (Freeze):** Beim Abschluss wird das Ist der Beschäftigten als unveränderlicher Stand festgehalten.
+- **Erkennungslauf:** Suche in einer Kopie der Betriebsdaten, ob ein Betrieb eine Exportmarke oder eine laufende Korrektur hat.
+- **Schema 1/2:** ältere Speicherform abgeschlossener Monate. **Teilweg (WP-48):** neuer, noch nicht eingeschalteter Weg, nur Änderungen statt des ganzen Datenbestands zu speichern.
+- **409 / 413:** Fehlermeldungen des Servers: „jetzt nicht erlaubt“ bzw. „Datenmenge zu groß“.
+
+**Hintergrund.** Betreiberentscheidung 2026-11-29: V4.0 ohne Lohnexport (Datei für die Lohnbuchhaltung) und ohne Korrekturrevisionen (nachträgliche Korrektur eines schon exportierten Monats); beides mit V4.1. Dazu: „Keine Einzelannahme WP-16/WP-16c; die kommt getrennt nach
+Umsetzung und Prüfung“ (`BETREIBERAUFGABEN.md`, Entscheidung 1). Diese Vorlage ist diese Prüfung.
 
 ## 1. Ergebnis in je einem Satz
 
-- **WP-16 (Pausen, Monatsabschluss, Arbeitszeitkonten, P1):** V4.0 kann Monate abschließen (danach ist die Ist-Zeit gesperrt und eingefroren),
-  vor einem Lohnexport wiederöffnen (mit Grund, protokolliert) und das Stundenkonto führen; es kann **keinen** Lohnexport bestätigen.
-- **WP-16c (Lohnexport und Korrektur, P0):** In V4.0 ist der gesamte Weg „Lohnexport bestätigen, Korrektur beginnen, zweite Person gibt frei“
-  serverseitig und in der Oberfläche **abgeschaltet**; der Code liegt unbenutzt im Programm und wird mit V4.1 aktiviert.
+- **WP-16 (Pausen, Monatsabschluss, Arbeitszeitkonten, P1):** V4.0 kann Monate abschließen (danach ist die Ist-Zeit gesperrt) und vor einem Lohnexport wiederöffnen; es kann **keinen** Lohnexport bestätigen.
+- **WP-16c (Lohnexport und Korrektur, P0):** Der ganze Weg „Lohnexport bestätigen, Korrektur beginnen, zweite Person gibt frei“ ist in V4.0 serverseitig und in der Oberfläche **abgeschaltet**; der Code liegt unbenutzt im Programm.
 
 ## 2. Was in V4.0 erreichbar ist
 
-Geprüft am Kopf `f6b12686`: `v40-schnitt-lohnexport-aus` 9/9, `wp16c-abschlusspfad` und `monatsabschluss` zusammen 27/27 grün (Lauf 2026-11-29, lokal).
+Lauf 2026-11-29: `v40-schnitt-lohnexport-aus` 9/9, `wp16c-abschlusspfad` + `monatsabschluss` 27/27 grün. Testnamen: Anhang.
 
-| Funktion | In V4.0 erreichbar? | Schutz | Beleg (Datei: Testname) |
+| Funktion | In V4.0 erreichbar? | Schutz | Beleg |
 |---|---|---|---|
-| Monat abschließen, Ist-Zeit danach gesperrt | ja (Leitung, Planung) | Rollenprüfung; Prüffälle sperren; alle Schreibwege gesperrt | `monatsabschluss.test.js`: „Abschließen: Beschäftigte … 403; Planung 200 …“, „PUT /api/bestand … 403 MONAT_ABGESCHLOSSEN“; `wp16c-abschlusspfad.test.js`: „Abschluss sperrt Ist-Änderungen; der Export kommt aus dem eingefrorenen Stand …“ |
-| Wiederöffnen vor einem Lohnexport | ja (nur Leitung, Grund ≥ 10 Zeichen) | Verlauf mit Wann/Wer/Grund | `monatsabschluss.test.js`: „Wiederöffnen durch die Leitung: Grund, Wann, Wer im Verlauf …“ |
-| Wiederöffnen eines Monats mit Exportmarke (Altbestand, Wiederherstellung) | nein, 409 `KORREKTUR_ERFORDERLICH` | sperrt weiterhin (fail-closed = im Zweifel zu) | `v40-schnitt-lohnexport-aus.test.js`: „Altbestand mit bestätigter Exportmarke: Wiederöffnen bleibt abgelehnt …“ |
-| Lohnexport bestätigen | nein, 409 `LOHNEXPORT_NICHT_FREIGEGEBEN` | feste Konstante `LOHNEXPORT_AN = false` (nicht per Einstellung änderbar), nach Rollenprüfung, vor jedem Lesen/Schreiben | `v40…`: „LOHNEXPORT_AN ist im Code false …“, „frischer Betrieb: Lohnexport und jede Korrekturaktion 409 …, Bestand byte-gleich“ |
-| Korrektur beginnen, freigeben, verwerfen | nein, dieselbe 409 | wie oben; Gate G3 prüft den Sollwert `false` | `v40…`: „G3 kennt LOHNEXPORT_AN … mit Sollwert false“; Gegenprobe „Mutation: mit freigegebener Konstante … gehen dieselben Aufrufe durch“ |
-| Knopf „Als CSV ausgeben“ (Lohndatei), Lohnexport-/Korrekturflächen | nein, fehlen; alte Bedienwege senden nichts | Oberfläche und Aktionen an die Konstante gebunden | `v40…`: „Lohnausgabe: ‚Als CSV ausgeben‘ fehlt …“, „Aktionen der Oberfläche senden bei AUS nichts …“ |
-| Summen je Lohnart, „Blatt zum Gegenlesen“ | ja, nur zur Kontrolle | keine Datei für die Lohnbuchhaltung | `v40…`: dieselbe Lohnausgabe-Prüfung |
-| **Zuschlags-CSV** („Abrechnungsdaten“, Knopf Export) | **ja, nicht gesperrt** | keine Sperre durch den V4.0-Schnitt; liest bei abgeschlossenem Monat den eingefrorenen Stand (`wp16-nachweis.md`, M-neu-2: `zuschlagStunden`/`zuschlagWert` aus dem Freeze) | Code: `src/app/aktionen/ausgaben.js` `exportZuschlaege`; **kein Test des Schnitts dafür**; Einordnung `wp16c-nachweis.md`, Abschnitt V4.0-Schnitt („Zuschlags-Export … bleiben“) |
-| Arbeitszeitkonto (Lohnart-1200-Frage A-6) | ja | Konto rechnet ohne Lohnartennummer; die Lohnzeile folgt dem Konto, nie umgekehrt | `v40…`: „andere Lohnartennummern (auch Mehrarbeit) ändern Konto offen und abgeschlossen nicht …“ |
+| Monat abschließen | ja (Leitung, Planung, Altrolle „Kundenrolle“/Probierraum) | Ist-Zeit danach auf allen Schreibwegen gesperrt | A1 |
+| Wiederöffnen vor Lohnexport | ja (Leitung, Kundenrolle; Grund ≥ 10 Zeichen) | Verlauf mit Wann/Wer/Grund | A2 |
+| Wiederöffnen bei Exportmarke (Altbestand, Wiederherstellung) | nein, 409 | fail-closed | A3 |
+| Lohnexport bestätigen; Korrektur beginnen/freigeben/verwerfen | nein, 409 `LOHNEXPORT_NICHT_FREIGEGEBEN` | Konstante `LOHNEXPORT_AN = false`, nach Rollenprüfung, vor jedem Zugriff auf den Bestand; G3 prüft den Sollwert | A4, A5 |
+| Knopf „Als CSV ausgeben“, Lohnexport-/Korrekturflächen | nein; alte Bedienwege senden nichts | an dieselbe Konstante gebunden | A6 |
+| Summen je Lohnart, „Blatt zum Gegenlesen“ | ja, nur zur Kontrolle | keine Datei für die Lohnbuchhaltung | A6 |
+| **Zuschlags-CSV** (Abrechnungsdaten, „Export“) | **ja, nicht gesperrt** | keine; liest bei abgeschlossenem Monat den eingefrorenen Stand (`wp16-nachweis.md`, M-neu-2) | **kein Test des Schnitts** (`src/app/aktionen/ausgaben.js` `exportZuschlaege`) |
+| Arbeitszeitkonto | ja | Lohnartnummern (A-6, Lohnart 1200) ändern das Konto nicht | A7 |
 
 ## 3. Verbleibendes Risiko und Einordnung
 
-| # | Risiko (ehrlich) | Einordnung |
+| # | Risiko | Einordnung |
 |---|---|---|
-| R-a | **Altbestand mit Exportmarke oder laufender Korrektur:** Ein Betrieb, der früher einen Lohnexport bestätigt oder eine Korrektur begonnen hat, lässt sich weder wiederöffnen noch eine laufende Korrektur freigeben/verwerfen (`wp16c-nachweis.md`, „Vor dem Produktions-Release (C1)“; Test „… laufende Korrektur weder freigeben noch verwerfen“). Ob es solche Betriebe gibt, ist nicht festgestellt; ein Werkzeug für den Erkennungslauf habe ich im Repository nicht gefunden. | **Vor Release erledigen** (Erkennungslauf auf einer Sicherungskopie; bei Treffer entscheidet der Betreiber) |
-| R-b | **Zuschlags-CSV bleibt** und trägt Personalnummer und Zuschlagswerte; die Oberfläche nennt sie „Export für die Lohnstelle“. Sie ist keine Lohnexport-Bestätigung, könnte aber als Abrechnungsgrundlage benutzt werden, obwohl die Zuschlagsbasis (R-e) ungeklärt ist. | **Vor Release entscheiden:** kurzer Warnhinweis „Auswertung, keine Abrechnungsgrundlage“ (kleine Codeänderung, nicht Teil dieser Vorlage) **oder bewusst akzeptieren** |
-| R-c | **Altabschlüsse Schema 1 und 2** (ältere Speicherform): ausdrücklich als „nicht reproduzierbar“ gekennzeichnet, Lohnexport erst nach erneutem Abschließen möglich (`wp16-nachweis.md`, Abschnitt M-1 fail-closed); Korrekturbeginn 409 `KORREKTUR_BASIS_FEHLT` (`WP-16c-MESSUNG.md`, Abschnitt 3). In V4.0 ohne Lohnexport ohne Folge für Zahlungen. | **Akzeptieren**; echte Prüfung des Prod-Bestands: Betreiber/G5 |
-| R-d | **Große Betriebe:** Voll-Speichern über 6 MB wird abgewiesen (413, bei 400 Personen × 12 Monate); Änderung nur über den noch nicht aktivierten Teilweg (WP-48) (`WP-16c-MESSUNG.md`, Nachtrag). Betrifft das Speichern von Plan/Ist, nicht den Lohnexport. | Bekannter WP-48-Blocker, getrennt führen; **nicht** Teil dieser Annahme |
-| R-e | **Zuschlagsbasis (Frage 10):** Samstagszuschlag wird auf die Anwesenheit (8 h) statt Arbeitszeit nach Pause (7,5 h) gerechnet; das ist der Ist-Stand, keine Festlegung (`wp16c-fragen.md`, Frage 10). Wirkt in V4.0 nur auf Zuschlagsanzeige und Zuschlags-CSV (R-b). | **V4.1** (Lohnbüro-Frage); in V4.0 über R-b abmildern |
-| R-f | **Zeitumstellung:** `wp16c-nachweis.md` belegt Herbst- und Frühjahrsnacht nur für die Stempelkorrektur (Ausnahme der Leitung mit Pflichtgrund). Nächste Umstellung im Frühjahr 2027. Zeitumstellung im Konto/Zuschlag eines Monatsabschlusses habe ich nicht geprüft; #645 nennt „Zeitumstellung in Sperre, Ersatzsuche, Tagesgrenze“ (Commit 736c2d7c, nur Betreff gelesen). | **Akzeptieren mit Beobachtung** (V4.0), Prüfung vor März 2027 / V4.1 |
-| R-g | **Kleingruppenschutz k = 5** (Auswertungen mit weniger als fünf Personen werden verborgen): kann Auswertungen kleiner Betriebe leer lassen (Commit 348096c3, nur Betreff gelesen). Einfluss auf Monatsabschluss/Konto nicht geprüft. | **Akzeptieren**, Hinweis im Pilotbetrieb |
-| R-h | **Nicht fachlich freigegeben:** E-29 (externe Prüfung Lohn-/Korrekturregeln) und Lohnart 1200 (A-6) offen; Review von WP-16 nur „teilweise“, Delta-Review nicht mehr als laufend belegt (`work-packages.json`, WP-16 `stufen.reviewt`). Gilt für den abgeschalteten Teil. | **V4.1** |
+| R-a | **Altbestand mit Exportmarke oder laufender Korrektur:** solcher Monat lässt sich weder wiederöffnen noch ist eine laufende Korrektur freigebbar/verwerfbar (`wp16c-nachweis.md`, „Vor dem Produktions-Release (C1)“; A3). Ob es solche Betriebe gibt, ist nicht festgestellt; ein Werkzeug für den Erkennungslauf fand ich im Repository nicht. | **Vor Release erledigen**; bei Treffer entscheidet der Betreiber |
+| R-b | **Zuschlags-CSV bleibt** (mit Personalnummer; Meldung „Export für die Lohnstelle“). Sie könnte als Abrechnungsgrundlage dienen, obwohl R-e ungeklärt ist. | **Vor Release entscheiden:** Warnhinweis „Auswertung, keine Abrechnungsgrundlage“ (kleine Codeänderung, nicht Teil dieser Vorlage) oder bewusst akzeptieren |
+| R-c | **Altabschlüsse Schema 1/2:** als „nicht reproduzierbar“ gekennzeichnet; Lohnexport erst nach erneutem Abschließen möglich (`wp16-nachweis.md`, M-1); Korrekturbeginn 409 `KORREKTUR_BASIS_FEHLT` (`WP-16c-MESSUNG.md`, Abschnitt 3). Ohne Lohnexport kein Zahlungsrisiko. | **Akzeptieren**; Prüfung des echten Bestands: G5 |
+| R-d | **Große Betriebe:** Voll-Speichern über rund 6 MB wird abgewiesen (413; 400 Personen × 12 Monate) — Änderungen dann nur über den Teilweg (`WP-16c-MESSUNG.md`, Nachtrag). Betrifft Plan/Ist, nicht den Lohnexport. | Bekannter WP-48-Blocker, **nicht** Teil dieser Annahme |
+| R-e | **Zuschlagsbasis (WP-16c-Frage 10):** Samstagszuschlag auf Anwesenheit (8 h) statt Arbeitszeit nach Pause (7,5 h); Ist-Stand, keine Festlegung (`wp16c-fragen.md`). Wirkt in V4.0 nur auf Zuschlagsanzeige und Zuschlags-CSV. | **V4.1** (Lohnbüro) |
+| R-f | **Zeitumstellung:** belegt nur für die Stempelkorrektur (`wp16c-nachweis.md`, Nachtrag Opus-Review). Konto/Zuschläge im Abschluss ungeprüft; #645 nennt „Zeitumstellung in Sperre, Ersatzsuche, Tagesgrenze“ (Commit 736c2d7c, nur Betreff gelesen). Nächste Umstellung März 2027. | **Akzeptieren mit Beobachtung** |
+| R-g | **Kleingruppenschutz k = 5** (kleine Gruppen werden in Auswertungen verborgen; Commit 348096c3, nur Betreff gelesen): Einfluss auf Abschluss/Konto ungeprüft. | **Akzeptieren**, Hinweis im Pilot |
+| R-h | **Nicht fachlich freigegeben:** E-29 (externe Prüfung), Lohnart 1200 (A-6) offen; WP-16-Review nur „teilweise“ (`work-packages.json`). Betrifft den abgeschalteten Teil. | **V4.1** |
 
-## 4. Akzeptanzkriterien laut `work-packages.json` (wörtlich) und Stand
+## 4. Akzeptanzkriterien (`work-packages.json`)
 
-**WP-16:** „Pausenerfassung, ArbZG-Mindestpause-Warnung; Abschluss sperrt Ist; Wiederöffnen protokolliert“ — alle drei im Code und in den
-Prüfungen belegt (`wp16-nachweis.md`, Abschnitte „Pausenerfassung“, „Monatsabschluss“; Tabelle oben). Offen laut `notiz`: Betreibervorgabe
-„abnahmefähig erst mit WP-16c“, A-6, Review „teilweise“; Stufen `integriert`, `stagingGeprueft`, `fachlichFreigegeben`, `produktiv` = false.
-
-**WP-16c** (acht Kriterien, Nachweis `wp16c-nachweis.md`, „Abdeckung der Akzeptanz/Prüfpunkte“; 35 Tests `wp16c-korrekturrevision`): (1) Originalabschluss als Revision 1,
-(2) neue Revision mit Zeitpunkt/Berechtigten/Grund, (3) Differenz, (4) gekennzeichneter Korrekturexport, (5) Rechte und Audit, (6) zweite Freigabe, (7) keine starre Frist
-— im Code umgesetzt und lokal getestet, **in V4.0 stillgelegt**. (8) „gesetzlich erforderliche Berichtigungen bleiben möglich“ — nur teilweise: Anlass „gesetzlich“
-kennzeichnet, ob eine Ausnahme von der zweiten Freigabe gelten soll, ist offen (Frage 3). Kriterium (6) lässt Einzelinhaber-Betriebe nicht abschließen (Frage 1, Entscheidung 2b: bleibt gesperrt). Offen laut `notiz`: E-29, A-6, Fachfragen, VPS-Messung, Prod-Altbestand.
+- **WP-16:** „Pausenerfassung, ArbZG-Mindestpause-Warnung; Abschluss sperrt Ist; Wiederöffnen protokolliert“ — alle drei belegt (`wp16-nachweis.md`; A1, A2). Offen laut `notiz`: Betreibervorgabe „abnahmefähig erst mit WP-16c“, A-6, Review „teilweise“; Stufen integriert, Staging, fachlich freigegeben, produktiv = false.
+- **WP-16c** (acht Kriterien: Revision 1 historisch, neue Revision mit Zeitpunkt/Berechtigten/Grund, Differenz, gekennzeichneter Korrekturexport, Rechte/Audit, zweite Freigabe, keine starre Frist, gesetzliche Berichtigungen): Nr. 1–7 im Code und lokal getestet (`wp16c-nachweis.md`, „Abdeckung der Akzeptanz/Prüfpunkte“; 35 Tests laut Nachweis), **in V4.0 stillgelegt**. Nr. 8 nur teilweise: Anlass „gesetzlich“ kennzeichnet; Ausnahme von der zweiten Freigabe offen. Einzelinhaber-Betriebe können nicht abschließen (Entscheidung 2b).
 
 ## 5. Offene Fachfragen (Texte nicht wiederholt)
 
-- **WP-16c:** 9 offen laut `work-packages.json` (`notiz`) und `wp16c-fragen.md`: Fragen 1, 3, 5, 6, 7, R2, R7, L5 und neu Frage 10 (Zuschlagsbasis). Die übrigen Zeilen der Datei (2, 4, 8, 9, R1, R3–R5, RR, L1–L4, L6, L7) sind restriktiv festgelegt und getestet. Die Entscheidungen vom 2026-11-29 (2a–2j) haben die Produktseite entschieden, die externe Bestätigung steht aus.
-- **Externe Anfragepakete** (`BETREIBERAUFGABEN.md`): Paket 1 „Lohnbüro“ (4 Fragen: Lohnart 1200, Korrekturformat, Folgemonate, Zuschlagsbasis) und Paket 2 (4 Fragen, E-29 Gesamtprüfung, gesetzliche Berichtigung, abweichende Lohnzeilen, Aufbewahrung); Paket 3 (20 Fragen) betrifft andere Themen.
-- **WP-16:** 1 externe Frage (A-6, Lohnart 1200, Paket 1 Frage 1); sonst nur Betreiberwahl „Wer darf abschließen?“, „Prüffälle ganz sperren?“ (`wp16-nachweis.md`, „Offene Entscheidungen“).
-- Gesamt in den Anfragepaketen: 28 Fragen (Paket 1: 4, Paket 2: 4, Paket 3: 20, ebd.). **Keine davon ist für V4.0 erreichbar**, solange Lohnexport aus ist; Frage 4/Frage 10 wirkt aber auf die Zuschlags-CSV (R-b).
+- **WP-16c:** **9 offen:** 8 in der Notiz geführt (Fragen 1, 3, 5, 6, 7, R2, R7, L5 in `wp16c-fragen.md`) plus **WP-16c-Frage 10** (Zuschlagsbasis, neu aus PR #636). Die Produktseite ist am 2026-11-29 entschieden (2a–2j), die externe Bestätigung steht aus.
+- **WP-16:** 1 externe (A-6 = **Paket 1, Frage 1**); sonst Betreiberwahlen „Wer darf abschließen?“, „Prüffälle ganz sperren?“ (`wp16-nachweis.md`, „Offene Entscheidungen“).
+- **Anfragepakete** (`BETREIBERAUFGABEN.md`): 28 Fragen — Paket 1 Lohnbüro 4, Paket 2 (E-29, Berichtigung, Lohnzeilen, Aufbewahrung) 4, Paket 3 20 (andere Themen). Keine ist in V4.0 erreichbar; **Paket 1, Frage 4** (Zuschlagsgrundlage, = WP-16c-Frage 10) wirkt aber auf die Zuschlags-CSV.
+- **Offener Punkt (Folge-PR):** `BETREIBERAUFGABEN.md` (Zeile ca. 817) sagt zur Zuschlagsgrundlage „nein (kein Export in V4.0)“; die Zuschlags-CSV ist aber erreichbar (R-b).
 
 ## 6. Empfehlung
 
-- **WP-16:** Einzelannahme für V4.0 **empfohlen**, unter den Bedingungen (X) Erkennungslauf R-a erledigt und (Y) Entscheidung zu R-b (Hinweis oder bewusstes Akzeptieren); formal verknüpft mit WP-16c, weil WP-16 laut Betreibervorgabe erst mit WP-16c abnahmefähig ist.
-- **WP-16c:** Einzelannahme für V4.0 **empfohlen unter denselben Bedingungen X und Y** und mit Gate G3 auf GO (Sollwert `false` im Kandidaten); **noch nicht**, solange der Erkennungslauf nicht gelaufen ist oder die Sperre im Kandidaten-Stand nicht per `werkzeug/release-pruefung.mjs` bestätigt ist.
+- **WP-16:** Einzelannahme für V4.0 **empfohlen** unter (X) Erkennungslauf R-a erledigt und (Y) Entscheidung zu R-b; formal mit WP-16c verknüpft, da WP-16 laut Betreibervorgabe erst mit WP-16c abnahmefähig ist.
+- **WP-16c:** Einzelannahme für V4.0 **empfohlen unter X und Y** und bei G3 = GO (Sollwert `false` im Kandidaten); **noch nicht**, solange der Erkennungslauf fehlt oder die Sperre am Kandidaten nicht bestätigt ist.
 
-**Wortlaut für die Freigabedatei (Vorschlag, NICHT eingetragen; Format laut `RELEASE-PROZESS.md`, Feld `akzeptiertePakete`, jeder Eintrag einzeln mit Grund):**
+**Wortlaut für die Freigabedatei (Vorschlag, NICHT eingetragen; Format laut `RELEASE-PROZESS.md`, jeder Eintrag einzeln mit Grund):**
 
 ```json
 "akzeptiertePakete": [
@@ -77,13 +74,20 @@ kennzeichnet, ob eine Ausnahme von der zweiten Freigabe gelten soll, ist offen (
 ]
 ```
 
-**Was die Annahme NICHT bedeutet:** keine Aktivierung von Lohnexport oder Korrektur; kein Verzicht auf die Fertigstellung und fachliche Freigabe in V4.1; keine Änderung des Paketstatus (REVIEW);
-keine Annahme der Befunde (`akzeptierteBefunde`, G9) und keine Annahme folgebedingter Pakete wie WP-48 (R-d) oder WP-14c — diese bleiben getrennt zu entscheiden.
+**Die Annahme bedeutet NICHT:** keine Aktivierung von Lohnexport oder Korrektur; kein Verzicht auf Fertigstellung und fachliche Freigabe in V4.1; keine Statusänderung (REVIEW); keine Annahme von Befunden (`akzeptierteBefunde`, G9) und keine Annahme folgebedingter Pakete (WP-48, WP-14c) — diese bleiben getrennt.
 
 ## 7. Was ich NICHT geprüft habe
 
-- Keinen Erkennungslauf und keine echten Betriebsdaten (nur Repository, Testdaten); ob Altbestände mit Exportmarke existieren, ist offen.
-- Keine VPS-/Produktionsmessung (Messwerte stammen von einem schwachen Laptop, `WP-16c-MESSUNG.md`); keine Browser-/Smartphone-Prüfung der Oberfläche.
-- Nur drei Testdateien selbst ausgeführt (siehe Abschnitt 2); die übrigen genannten Prüfungen (z. B. `wp16c-korrekturrevision` 35/35, Mutationen) nur aus den Nachweisdokumenten übernommen.
-- Nicht im Code verfolgt, ob Altabschlüsse Schema 1/2 Zahlen „live“ neu rechnen (nur die Kennzeichnung laut Nachweis); Zeitumstellung und k = 5 im Konto/Abschluss nicht geprüft.
-- Keine fachliche, arbeits-, tarif- oder steuerrechtliche Bewertung; keine Prüfung, ob G3/G8 am endgültigen Kandidaten-Stand GO ergeben.
+- Keinen Erkennungslauf, keine echten Betriebsdaten, keine VPS-Messung, keine Browser-/Smartphone-Prüfung. Nur drei Testdateien selbst ausgeführt; `wp16c-korrekturrevision` 35/35 und Mutationen aus den Nachweisen übernommen.
+- Nicht verfolgt, ob Altabschlüsse Schema 1/2 Zahlen „live“ neu rechnen; Zeitumstellung und k = 5 im Konto/Abschluss nicht geprüft.
+- Keine fachliche, arbeits-, tarif- oder steuerrechtliche Bewertung; G3/G8 nicht am endgültigen Kandidaten geprüft.
+
+## Anhang: Testbelege (Datei: Testname, gekürzt)
+
+- **A1** `monatsabschluss.test.js`: „Abschließen: Beschäftigte, Schichtverantwortung, Betriebsrat, Betreiber 403; Planung 200 …“, „PUT /api/bestand … Ist-Zeit ändern, anlegen, löschen → 403 MONAT_ABGESCHLOSSEN …“; `wp16c-abschlusspfad.test.js`: „Abschluss sperrt Ist-Änderungen; der Export kommt aus dem eingefrorenen Stand …“.
+- **A2** `monatsabschluss.test.js`: „Wiederöffnen durch die Leitung: Grund, Wann, Wer im Verlauf …“, „die Kundenrolle (Probierraum) darf wiederöffnen …“. Berechtigte laut `wp16-nachweis.md`, Abschnitt „Abschließen und Wiederöffnen“.
+- **A3** `v40-schnitt-lohnexport-aus.test.js`: „Altbestand mit bestätigter Exportmarke: Wiederöffnen bleibt abgelehnt (fail-closed), korrektur-* gesperrt; laufende Korrektur weder freigeben noch verwerfen“.
+- **A4** `v40…`: „LOHNEXPORT_AN ist im Code false, eine harte Konstante ohne Umgebungsvariable …“; „frischer Betrieb: Lohnexport und jede Korrekturaktion 409 LOHNEXPORT_NICHT_FREIGEGEBEN, Bestand byte-gleich; Rolle vor Sperre …“.
+- **A5** `v40…`: „G3 kennt LOHNEXPORT_AN, PLANER_AN und PLANER_AGGREGATE_AN … mit Sollwert false“; Gegenprobe „Mutation: mit freigegebener Konstante … gehen dieselben Aufrufe durch“.
+- **A6** `v40…`: „Lohnausgabe: ‚Als CSV ausgeben‘ fehlt (mit Hinweis), Summen und Blatt zum Gegenlesen bleiben …“; „Aktionen der Oberfläche senden bei AUS nichts …“.
+- **A7** `v40…`: „andere Lohnartennummern (auch Mehrarbeit) ändern Konto offen und abgeschlossen nicht; die Lohnzeile folgt dem Konto“.
