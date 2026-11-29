@@ -197,6 +197,25 @@ schreibenden Teilsatz (`npm run e2e:echtserver`, `werkzeug/e2e-echtserver.mjs`, 
   Betreiberkonsole und alle Specs, die Betriebe oder Bestandsdaten anlegen. Ohne Testbetrieb und Zugänge läuft nichts.
 - **Echtserver-Unterschiede zum lokalen Lauf:** keine erfundene Herkunft (`X-Forwarded-For` setzt der Proxy; weder die Hilfen noch die Specs senden den Header im Echtserver-Modus), echte Uhr (Versatz 0), eigene
   Ergebnisdatei `e2e/ergebnisse/ergebnis-echtserver.json` (ignoriert, ohne Zugangswerte).
+- **Befüllung des Testbetriebs** (`npm run e2e:echtserver-testbetrieb`, `werkzeug/echtserver-testbetrieb.mjs`, Logik `e2e/testbetrieb.mjs`, Test `pruefungen/e2e-testbetrieb-seed.test.js`):
+  füllt den vom Betreiber angelegten, noch LEEREN Betrieb `ZZ-E2E-…` für die Live-QA mit erfundenen Daten, ausschließlich über die Produkt-API mit dem Zugang der
+  Rolle Leitung (GET und PUT `/api/bestand`, genau der Weg der Oberfläche; kein Betreibercode, kein Ablagezugriff, kein Anlegen oder Löschen von Betrieben). Dieselben Wachen wie
+  die Suite (https, bestätigter Hostname, kein Redirect, Zugänge nur aus der Umgebung, Vorabprüfung für JEDEN Zugang inklusive `rolle~2` bis `rolle~4`); dazu bricht es ab, wenn eine
+  Person ohne Namenspräfix `ZZ-E2E`, eine Mailadresse außerhalb von `@example.invalid`, eine fremde Einheit, Abwesenheit, Vorgabe oder Einteilung oder ein freigegebener Monat
+  vorhanden ist. Aufrufe: `-- --trocken` (nur Konfiguration, kein Netz), `-- --pruefen` (liest nur und nennt, was geschrieben würde), `E2E_TESTBETRIEB_BEFUELLEN=ja` (schreibt;
+  ohne diese Variable passiert nichts). Optional `E2E_BEZUGSDATUM=JJJJ-MM-TT`, sonst das Datum aus dem Date-Header des Servers; der Planmonat ist der Monat danach und bleibt
+  nicht freigegeben.
+  - **Was gesetzt wird** (je Schritt ein Speichern, danach frisch gelesen; nur Fehlendes mit festen Kennungen `ze2e-…`, ein zweiter Lauf schreibt nichts): eine zweite Einheit und zwölf
+    Personen (Vorname `ZZ-E2E`, Mail `zz-e2e-NN@example.invalid`, Qualifikationen aus dem Katalog des Betriebs); Bedarf je Tag für F, S, N (nur wo er noch auf Null steht) und die Dienstart
+    Rufbereitschaft (Form `ruf`); vier Abwesenheiten (Urlaub, Schulung; nie Krank); ein Plan für den Planmonat (Mo bis Do, Wechsel F, S, N, frei; einzelne Lücken bleiben offen);
+    zwei aktive Planer-Vorgaben. Die Planungsreife meldet für das Ergebnis „bereit“ (Test).
+  - **Nicht gesetzt, mit Grund** (Ausgabe „nicht gesetzt: <Bereich>, <Grund>“): `kiSteuerung` (Hauptschalter, Frage zur Mitbestimmungsvertretung, Planerschalter, Modus). Der Server nähme den Wert
+    von der Leitung über `PUT /api/bestand` an (kein Betreiberrecht nötig), aber die Karte „Intelligence: Steuerung“ ist noch gesperrt (`KI_STEUERUNG_PROZESS="aus"`) und der Planer selbst ist global
+    aus (`PLANER_AN=false`); das Werkzeug geht nicht an der gesperrten Oberfläche vorbei. Offen für eine Betreiberentscheidung. Ebenso gemeldet: fehlen die Dienstarten F, S, N (andere
+    Betriebsform), wird nichts erfunden; lehnt der Server einen Bereich ab oder verlangt eine Bestätigung, steht der Bereich als „nicht gesetzt“ da (nie automatisch bestätigt; Exit 1).
+  - **Bremse:** wenige Anfragen (je Schritt ein Lesen und ein Schreiben, 1,5 s Pause), bei 429 Wartezeit nach `Retry-After` (höchstens 120 s, drei Wiederholungen).
+  - **Belegt und nicht belegt:** Fake-Server und der echte Handler (Wegwerf-Ablage) nehmen die Fixtures an (Leitung, fünf Speichern, zweiter Lauf ohne Schreiben); gegen einen echten Server mit Proxy lief
+    es noch nie. Aufräumen wie oben: Betrieb in der Betreiberkonsole löschen, Codes widerrufen.
 - **Produktionsimage unberührt:** `e2e/`, `werkzeug/e2e-echtserver.mjs` und die Playwright-Konfigurationen stehen in der
   Bau-Stufe nicht in der Endstufe des `Dockerfile` (nur `server`, `vendor`, `dist` und namentlich genannte Werkzeuge) und `.dockerignore`
   schließt `e2e` und `werkzeug/*` aus; der Konfigurationstest prüft das.
