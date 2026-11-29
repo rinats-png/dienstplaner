@@ -11,6 +11,7 @@
 /.github/                                   @rinats-png
 /deploy/                                    @rinats-png
 /Dockerfile                                 @rinats-png
+/werkzeug/release-pruefung.mjs               @rinats-png
 /werkzeug/release-*.mjs                     @rinats-png
 /pruefungen/release-pruefung.test.js        @rinats-png
 /docs/acc45/releases/                       @rinats-png
