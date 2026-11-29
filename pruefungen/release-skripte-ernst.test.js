@@ -13,7 +13,7 @@
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join, dirname, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const WURZEL = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -103,12 +103,16 @@ const VERBOTEN = [
   [/--bail/, "--bail"],
   [/(^|\s)-t(\s|=)|--testNamePattern/, "Namensfilter -t"],
   [/--exclude/, "--exclude"],
+  [/[\n\r`\\]|\$\(/, "Zeilenumbruch/Backtick/Backslash/Befehlsersetzung"],
 ];
+// Erlaubte Optionen (Weißliste): jede andere Option, auch in anderer Schreibweise (--pass-with-no-tests), macht den Test rot.
+const FLAGS = new Set(["--import", "--testTimeout", "--hookTimeout", "--maxWorkers", "--no-file-parallelism", "--trocken", "--pruefen", "-f", "-p"]);
 
 /** Alle aus den Workflows aufgerufenen Skripte samt rekursiv verwiesenen (npm run X). */
 export function aufgerufene(skripte, workflowTexte) {
   const gesehen = new Set();
-  const stapel = workflowTexte.flatMap((t) => [...t.matchAll(/npm run ([\w:.-]+)/g)].map((m) => m[1]));
+  const ohneKommentar = (t) => t.split("\n").map((z) => z.replace(/(^|\s)#.*$/, "")).join("\n");
+  const stapel = workflowTexte.map(ohneKommentar).flatMap((t) => [...t.matchAll(/npm run ([\w:.-]+)/g)].map((m) => m[1]));
   while (stapel.length) {
     const n = stapel.pop();
     if (gesehen.has(n)) continue;
@@ -124,13 +128,22 @@ export function befunde(skripte, namen, mindest, dateiDa) {
   for (const n of namen) {
     const v = skripte[n];
     if (typeof v !== "string" || !v.trim()) { b.push(n + ": Skript fehlt oder leer"); continue; }
-    for (const [re, was] of VERBOTEN) if (re.test(v.replace(/&&/g, " "))) b.push(n + ": verboten: " + was);
+    const ohneDateien = v.replace(/(pruefungen|werkzeug)\/[\w./-]+/g, "X").replace(/&&/g, " ");
+    for (const [re, was] of VERBOTEN) if (re.test(ohneDateien)) b.push(n + ": verboten: " + was);
     const dateien = new Set();
     for (const seg of v.split("&&").map((s) => s.trim())) {
       if (!FORMEN.some((f) => f.test(seg))) { b.push(n + ": unbekannte Form: " + seg.slice(0, 40)); continue; }
-      const refs = seg.match(/pruefungen\/[\w./-]+/g) ?? [];
+      for (const tok of seg.split(/\s+/)) {
+        if (tok.startsWith("-") && !FLAGS.has(tok.replace(/=.*/, ""))) b.push(n + ": Option nicht erlaubt: " + tok);
+      }
+      const alle = seg.match(/(?:pruefungen|werkzeug)\/[\w./-]+/g) ?? [];
+      for (const r of alle) {
+        if (/\.\.|\/\/|\/\.\//.test(r) || posix.normalize(r) !== r) b.push(n + ": unnormalisierter Pfad: " + r);
+        if (!dateiDa(r)) b.push(n + ": Datei fehlt: " + r);
+      }
+      const refs = alle.filter((r) => r.startsWith("pruefungen/"));
       if (/^vitest run/.test(seg) && refs.length === 0) b.push(n + ": vitest ohne Testdatei");
-      for (const r of refs) { dateien.add(r); if (!dateiDa(r)) b.push(n + ": Datei fehlt: " + r); }
+      for (const r of refs) dateien.add(r);
     }
     const soll = mindest[n] ?? 1;
     if (/vitest run/.test(v) && dateien.size < soll) b.push(n + ": nur " + dateien.size + " Testdateien, Mindestzahl " + soll);
@@ -180,6 +193,20 @@ describe("Skript-Ernstprüfung", () => {
     ["Dateiliste leer", "vitest run"],
     ["fremde Form", "true"],
     ["leer", ""],
+    ["--pass-with-no-tests", "vitest run pruefungen/a.test.js pruefungen/b.test.js --pass-with-no-tests"],
+    ["--test-name-pattern", "vitest run pruefungen/a.test.js pruefungen/b.test.js --test-name-pattern=zzzz"],
+    ["--retry", "vitest run pruefungen/a.test.js pruefungen/b.test.js --retry=3"],
+    ["--changed", "vitest run pruefungen/a.test.js pruefungen/b.test.js --changed"],
+    ["--config", "vitest run pruefungen/a.test.js pruefungen/b.test.js --config=x.js"],
+    ["--project", "vitest run pruefungen/a.test.js pruefungen/b.test.js --project=x"],
+    ["Zeilenumbruch :", "vitest run pruefungen/a.test.js pruefungen/b.test.js\n:"],
+    ["Zeilenumbruch cd", "vitest run pruefungen/a.test.js pruefungen/b.test.js\ncd ."],
+    ["Wagenrücklauf", "vitest run pruefungen/a.test.js pruefungen/b.test.js\r:"],
+    ["Backtick", "vitest run pruefungen/a.test.js pruefungen/b.test.js `x`"],
+    ["Befehlsersetzung", "vitest run pruefungen/a.test.js pruefungen/b.test.js $(x)"],
+    ["Pfad mit ..", "vitest run pruefungen/a.test.js pruefungen/../pruefungen/a.test.js"],
+    ["Pfad mit //", "vitest run pruefungen/a.test.js pruefungen//a.test.js"],
+    ["Pfad mit /./", "vitest run pruefungen/a.test.js pruefungen/./a.test.js"],
   ])("entwertet: %s wird erkannt", (_n, v) => {
     expect(befunde(mut("pruefung:a", v), namen, min, da).length).toBeGreaterThan(0);
   });
@@ -187,6 +214,15 @@ describe("Skript-Ernstprüfung", () => {
     expect(befunde(ok, namen, min, (p) => p !== "pruefungen/b.test.js").length).toBeGreaterThan(0);
     const ohne = { "pruefung:b": ok["pruefung:b"] };
     expect(befunde(ohne, namen, min, da).length).toBeGreaterThan(0);
+  });
+  it("node-Datei muss existieren", () => {
+    expect(befunde(ok, namen, min, (p) => p !== "pruefungen/x.mjs").length).toBeGreaterThan(0);
+  });
+  it("Dateinamen mit true/false sind kein Befehlswort; Workflow-Kommentare zählen nicht", () => {
+    const s = mut("pruefung:a", "vitest run pruefungen/true-x.test.js pruefungen/false.test.js");
+    expect(befunde(s, namen, min, da)).toEqual([]);
+    const wf = "# npm run pruefung:zzz\n  run: npm run pruefung:b # npm run pruefung:yyy";
+    expect(aufgerufene(ok, [wf])).toEqual(["pruefung:a", "pruefung:b"]);
   });
   it("Skript-Erkennung folgt npm run rekursiv", () => {
     expect(aufgerufene(ok, ["run: npm run pruefung:b"])).toEqual(["pruefung:a", "pruefung:b"]);
