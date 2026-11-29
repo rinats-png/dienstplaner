@@ -244,6 +244,8 @@ Jetzt prüft `akt.neuerMandant` (`src/app/aktionen/betreiber.js`) mit `anlageRuh
 dieselbe Regel `ruhezeitEinstellungFehler`) VOR dem Anlegen: Bei einem ungültigen Wert (10, 25, Text, leer, NaN) entsteht
 kein Betrieb, die Meldung nennt den Grund („Betrieb nicht angelegt. Die Mindestruhezeit …“); es liegt nie ein abgewiesener
 Bestand in der Warteschlange. Die eingefrorenen Dateien (`speicherlage.jsx`, `mandantanlegen.jsx`) blieben unberührt.
-Rest: Die Maske schließt nach „Anlegen“ auch bei Ablehnung (Meldung bleibt sichtbar, Eingaben gehen verloren); ein
-Feldfehler am Eingabefeld (aria) bräuchte eine Änderung der eingefrorenen `mandantanlegen.jsx` und ist nicht Teil dieses
-Schnitts. Prüfung: `pruefungen/ruhezeit-anlage-rueckmeldung.test.js` (14 Fälle; Mutation Prüfung entfernt: 9 rot).
+Restpunkte: (a) Maske schließt bei Ablehnung: optional, vor Betreiber-Aktivierung nachziehen. (b) aria-Feldfehler am
+Eingabefeld: optional (beides bräuchte eine Änderung der eingefrorenen `mandantanlegen.jsx`). (c) Abgelehnter Bestand ohne
+Verwerfen-Weg in `speicherlage.jsx` (eingefroren): für die Betreiber-Anlage nicht mehr erreichbar; generell
+releaseblockierend, falls ein anderer Weg zu einem abgelehnten Bestand besteht.
+Prüfung: `pruefungen/ruhezeit-anlage-rueckmeldung.test.js` (14 Fälle; Mutation Prüfung entfernt: 9 rot).
