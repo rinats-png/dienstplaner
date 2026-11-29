@@ -615,6 +615,13 @@ describe("ABN-S2: Anmeldeflut aus vielen Herkünften (vorbestehend) — Ist-Verh
     expect(b.status, "Sperre der Herkunft gilt auch für den Betreibercode").toBe(429);
     expect(b.token).toBeUndefined();
     expect((await anmelden(codeB, "10.88.0.2")).status).toBe(200);
+    /* Der Betreibercode zählt selbst je Herkunft mit: nach 8 Fehlversuchen ist er der 9. Versuch und löst die Sperre aus
+       (wie vorher). Ohne Herkunftszählung käme er durch (Mutant „Herkunft übersprungen“). */
+    const ip2 = "10.88.0.3";
+    expect(await raten(ip2, 8, "FALS-HERZ")).toEqual(Array(8).fill(401));
+    const neunter = await anmelden(codeB, ip2);
+    expect(neunter.status, "der gültige Betreibercode ist der 9. gezählte Versuch dieser Herkunft").toBe(429);
+    expect(neunter.token).toBeUndefined();
   });
 
   it("S2-a3 Zielgrenze: 40 Versuche mit einem gesperrten Code desselben Betreiberraums füllen anmelden:ziel — der gültige Betreibercode kommt durch, der gesperrte wartet", async () => {
