@@ -19,6 +19,8 @@ import { appQuelle } from "./app-quelle.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { BEREICHE, NAV_KUNDE, ansichtErlaubt } from "../src/app/navigation.js";
+import { MATRIX_STD } from "../src/lib/rollen.js";
 
 const HIER = path.dirname(fileURLToPath(import.meta.url));
 const APP = appQuelle().replace(/\r\n/g, "\n");
@@ -163,6 +165,36 @@ describe("11. Navigation: nur die drei Ansichten mit vollständigem Datenbedarf 
       personal: "staff.view", pruef: "plan.view.all", /* WP-27: für den Betriebsrat gesperrt, Recht sonst gleich */ lenkzeiten: "OHNE_BR:plan.view.unit",
       belastung: "plan.view.unit", nachweis: "OHNE_BR:plan.view.unit", selbstplan: "plan.edit.unit" };
     for (const [view, r] of Object.entries(erwartet)) expect(recht(view), view).toBe(r);
+  });
+});
+
+/* P1 (Betreiberentscheidung 2026-11-29): Die Belastungsverteilung je Person (Name, Rangfolge, Ausreißer) bekommt der
+   Betriebsrat nicht mehr — er hat die Auswertung mit Kleingruppenschutz und den Plan selbst — und ein Zugang der
+   Altrolle „kunde" ebenso nicht (wie die Planer-Verteilung). Leitung, Planung und Schichtverantwortung unverändert
+   (SV: offene Betreiberfrage, keine Rechteänderung). Rolle × Ansicht über die echte Navigation und Rollenmatrix. */
+describe("12. Navigation: Verteilung nicht für Betriebsrat und Kundenzugang (P1)", () => {
+  const sitzung = (rolle, zugangRolle) => ({ rolle, ...(zugangRolle ? { zugangRolle } : {}),
+    person: { rolle, imSchichtdienst: true, bereich: "ALLE" }, mandant: { matrix: MATRIX_STD } });
+  const sichtbar = (s) => NAV_KUNDE.filter(([, , r]) => ansichtErlaubt(s, r)).map(([id]) => id);
+  it("Eintrag und Recht: OHNE_BR_KUNDE:staff.view", () => {
+    expect(BEREICHE.flatMap((b) => b.views).filter(([id]) => id === "verteilung")).toEqual([["verteilung", "Verteilung", "OHNE_BR_KUNDE:staff.view"]]);
+  });
+  it.each([["leitung", true], ["planer", true], ["subplaner", true], ["betriebsrat", false], ["mitarbeiter", false]])("Rolle %s: Verteilung %s", (rolle, ja) => {
+    expect(sichtbar(sitzung(rolle)).includes("verteilung")).toBe(ja);
+  });
+  it("Kundenzugang: weder mit Leitungs- noch mit Planungsperson; die übrigen staff.view-Ansichten bleiben", () => {
+    for (const rolle of ["leitung", "planer", "subplaner", "betriebsrat"]) {
+      const v = sichtbar(sitzung(rolle, "kunde"));
+      expect(v.includes("verteilung"), rolle).toBe(false);
+      if (rolle !== "betriebsrat") expect(v, rolle).toEqual(expect.arrayContaining(["personal", "quals", "nachweise"]));
+    }
+  });
+  it("Betriebsrat behält Plan, Personal und die Auswertung mit Kleingruppenschutz", () => {
+    expect(sichtbar(sitzung("betriebsrat"))).toEqual(expect.arrayContaining(["plan", "personal", "brauswertung"]));
+  });
+  it("übrige Präfixe unverändert: OHNE_BR sperrt den Kundenzugang nicht", () => {
+    expect(ansichtErlaubt(sitzung("leitung", "kunde"), "OHNE_BR:plan.view.unit")).toBe(true);
+    expect(ansichtErlaubt(sitzung("betriebsrat"), "OHNE_BR:plan.view.unit")).toBe(false);
   });
 });
 

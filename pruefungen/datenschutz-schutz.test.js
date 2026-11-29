@@ -97,12 +97,12 @@ describe("Bestätigtes Protokoll für den Betriebsrat", () => {
 
   it("MuSchG wird neutral: keine Regel, keine Fundstelle, kein Text, kein Freitext, keine Person", () => {
     const b = bestaetigungenBetriebsrat([eintrag([muschg], { regelIds: ["MUSCHG-05"] })]);
-    expect(b).toEqual([{ monat: "2026-11", regel: SCHUTZ_NEUTRAL, stufe: "recht", anzahl: "<3" }]);
+    expect(b).toEqual([{ monat: "2026-11", regel: SCHUTZ_NEUTRAL, stufe: "recht", anzahl: "<5" }]);   // k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3
     sauber(b);
   });
   it("SGB IX wird neutral", () => {
     const b = bestaetigungenBetriebsrat([eintrag([sgb], { regelIds: ["SGBIX-207-01"], stufe: "achtung", grund: "" })]);
-    expect(b).toEqual([{ monat: "2026-11", regel: SCHUTZ_NEUTRAL, stufe: "achtung", anzahl: "<3" }]);
+    expect(b).toEqual([{ monat: "2026-11", regel: SCHUTZ_NEUTRAL, stufe: "achtung", anzahl: "<5" }]);   // k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3
     sauber(b);
   });
   it("erhalten bleiben nur Monat, Regel, Stufe und die Anzahl; Tag, Dienst, Aktion, Zeit und Rolle fehlen", () => {
@@ -128,16 +128,25 @@ describe("Bestätigtes Protokoll für den Betriebsrat", () => {
     const b = bestaetigungenBetriebsrat([eintrag([muschg, sgb], { regelIds: ["MUSCHG-05", "SGBIX-207-01", "AZ-RUHE-01"] })]);
     expect(b.filter((x) => x.regel === SCHUTZ_NEUTRAL)).toHaveLength(1);
   });
-  it("ab drei Bestätigungen steht die Zahl, darunter „<3“", () => {
-    const b = bestaetigungenBetriebsrat([1, 2, 3].map((i) => eintrag([ruhe], { id: `x${i}`, stufe: "achtung" })));
-    expect(b).toEqual([{ monat: "2026-11", regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: 3 }]);
+  /* k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3. */
+  const n = (k, ctx) => bestaetigungenBetriebsrat(Array.from({ length: k }, (_, i) => eintrag([ruhe], { id: `x${i}`, stufe: "achtung" })), ctx);
+  it("ab fünf Bestätigungen steht die Zahl, darunter „<5“", () => {
+    expect(n(4)).toEqual([{ monat: "2026-11", regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: "<5" }]);
+    expect(n(5)).toEqual([{ monat: "2026-11", regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: 5 }]);
+    expect(n(3)[0].anzahl).toBe("<5");                                     // die frühere Grenze 3 reicht nicht mehr
+  });
+  it("ein Betrieb kann die Mindestgruppe erhöhen (kleingruppeK 7: 6 ergibt „<7“, 7 die Zahl), nie unter 5 senken", () => {
+    const sieben = { betrieb: { einstellungen: { kleingruppeK: 7 } } };
+    expect(n(6, sieben)[0].anzahl).toBe("<7");
+    expect(n(7, sieben)[0].anzahl).toBe(7);
+    expect(n(4, { betrieb: { einstellungen: { kleingruppeK: 3 } } })[0].anzahl).toBe("<5");
   });
 
   it("Rollenschnitt über die Antwort des Servers: Betriebsrat Zählwerte, Planung detailliert, Beschäftigte ohne Protokoll", () => {
     const e = eintrag([muschg], { regelIds: ["MUSCHG-05"] });
     const b = bestand({ bestaetigungen: [e] });
     const br = sicht("betriebsrat", null, b).bestaetigungen;
-    expect(br).toEqual([{ monat: "2026-11", regel: SCHUTZ_NEUTRAL, stufe: "recht", anzahl: "<3" }]);
+    expect(br).toEqual([{ monat: "2026-11", regel: SCHUTZ_NEUTRAL, stufe: "recht", anzahl: "<5" }]);   // k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3
     for (const rolle of ["leitung", "planer"]) {
       const plan = sicht(rolle, "pl", b).bestaetigungen[0];
       expect(plan.befunde[0].quelle, rolle).toBe("MuSchG § 5");

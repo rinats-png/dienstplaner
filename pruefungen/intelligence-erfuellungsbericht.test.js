@@ -259,12 +259,26 @@ describe("E2: je Status ein Fall", () => {
     for (const b of [gr, rot, gem]) ohnePersonenbezug(b, GV.m);
   });
 
+  /* k = 5 seit 2026-11-29 (Betreiberentscheidung P1, zentrale Mindestgruppe kleingruppe.mjs), vorher 3:
+     Gruppen mit 2, 3 und 4 Personen sind jetzt klein; ab 5 stehen Spannweite und Summe. */
+  const verteilungMit = (n) => {
+    const { m, r } = lauf(mitVorgaben([VT()], () => { const x = gruen(); x.personen = x.personen.slice(0, n); return x; }), "2026-11");
+    return kat(erfuellungsbericht(m, r), "verteilung");
+  };
   it("Verteilung: kleine Gruppe (unter VERTEILUNG_MINDESTGRUPPE) ohne Spannweite und Summe", () => {
-    expect(VERTEILUNG_MINDESTGRUPPE).toBe(3);
-    const { m, r } = lauf(mitVorgaben([VT()], () => { const x = gruen(); x.personen = x.personen.slice(0, 2); return x; }), "2026-11");
-    const v = kat(erfuellungsbericht(m, r), "verteilung");
-    expect(v.vorgaben[0]).toMatchObject({ personen: 2, spannweite: null, ueberschreitung: null, kleineGruppe: true });
-    expect(v.summeUeberschreitung).toBe(null);
+    expect(VERTEILUNG_MINDESTGRUPPE).toBe(5);
+    for (const n of [2, 3, 4]) {
+      const v = verteilungMit(n);
+      expect(v.vorgaben[0], `${n} Personen`).toMatchObject({ personen: n, spannweite: null, ueberschreitung: null, kleineGruppe: true });
+      expect(v.summeUeberschreitung, `${n} Personen`).toBe(null);
+    }
+  });
+  it("Verteilung: ab VERTEILUNG_MINDESTGRUPPE (5 Personen) mit Spannweite und Summe, ohne Kleingruppen-Kennzeichen", () => {
+    const v = verteilungMit(5);
+    expect(v.vorgaben[0].personen).toBe(5);
+    expect(v.vorgaben[0].kleineGruppe).toBeUndefined();
+    expect(typeof v.vorgaben[0].spannweite).toBe("number");
+    expect(typeof v.vorgaben[0].ueberschreitung).toBe("number");
   });
 
   it("Verteilung des Ergebnisses passt nicht zur Nachrechnung ⇒ kein Bericht", () => {

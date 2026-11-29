@@ -51,7 +51,11 @@ export const BEREICHE = [
     ["nachweise", "Nachweise", "staff.view"],
     ["kompetenzen", "Kompetenzen", "staff.view"],
     ["einarbeitung", "Einarbeitung", "staff.view"],
-    ["verteilung", "Verteilung", "staff.view"],
+    /* Belastungsverteilung je Person mit Namen, Rangfolge und Ausreißern (Betreiberentscheidung 2026-11-29, P1):
+       nicht für den Betriebsrat — er bekommt Summen je Einheit mit Kleingruppenschutz („Auswertung (Betriebsrat)",
+       br-auswertung.mjs) und den Plan selbst — und nicht für einen Zugang der Altrolle „kunde" (wie die
+       Planer-Verteilung, planerRechte). Die Schichtverantwortung unverändert (offene Betreiberfrage). */
+    ["verteilung", "Verteilung", "OHNE_BR_KUNDE:staff.view"],
     ["mittel", "Betriebsmittel", "OHNE_BR:plan.view.unit"],
   ]},
   { id: "auswertung", label: "Nachsehen", views: [
@@ -90,6 +94,9 @@ export function ansichtErlaubt(sitz, recht) {
      nicht für ihn — dort fehlen ihm die Daten, die Ansicht wäre falsch oder leer. */
   if (recht && recht.startsWith("BR:")) return sitz.person.rolle === "betriebsrat" && darf(sitz, recht.slice(3));
   if (recht && recht.startsWith("OHNE_BR:")) return sitz.person.rolle !== "betriebsrat" && darf(sitz, recht.slice(8));
+  /* P1 (2026-11-29): zusätzlich nicht für einen Zugang der Altrolle „kunde" — auch nicht mit gewählter Leitungsperson. */
+  if (recht && recht.startsWith("OHNE_BR_KUNDE:"))
+    return sitz.person.rolle !== "betriebsrat" && sitz.zugangRolle !== "kunde" && darf(sitz, recht.slice(14));
   if (recht === "SCHICHT") return sitz.person.imSchichtdienst !== false;   // Geschäftszimmer fährt keine Schicht
   if (recht && recht.startsWith("PAKET:")) {
     const [paket, zusatz] = recht.slice(6).split("|");

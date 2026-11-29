@@ -17,23 +17,32 @@
        Pause (WP-14) und der Zeitumstellung.
      - Bestätigte ungeplante Dienste (WP-13, ungeplanterDienst) zählen im Ist
        und bei den Beitragenden, an einem Abwesenheitstag nicht (wie das Konto).
-     - Rufbereitschaft (form „ruf“, rufbereitschaft, ruhezeitNeutral) erkennt
-       rufbereitschaft() der Fachprüfung: kein langer Dienst, keine Ruhezeit.
+     - Rufbereitschaft (form „ruf“; seit 2026-11-29 nur die Form, ein Merker
+       allein nicht) erkennt rufbereitschaft() der Fachprüfung: kein langer
+       Dienst, keine Ruhezeit.
+     - Ruhezeit unter 11 h und Dienste über zehn Stunden mit der
+       Zeitumstellung (uhrversatz, dauerAm), wie die
+       Planprüfung (befunde.mjs); bis 2026-11-29 nach der Uhr.
 
-   Mindestgruppe: Haben in einer Zeile weniger als BR_MINDESTGRUPPE Personen
-   Dienst, stehen dort keine Zahlen, nur „<3" — eine kleine Einheit ließe
+   Mindestgruppe k: die zentrale Mindestgruppe (kleingruppe.mjs,
+   Betreiberentscheidung 2026-11-29: 5, je Betrieb nur erhöhbar; bis dahin
+   hier eine eigene Konstante 3). Haben in einer Zeile weniger als k Personen
+   Dienst, stehen dort keine Zahlen, nur „<k" — eine kleine Einheit ließe
    sonst auf einzelne Personen schließen. Personen werden nie genannt.
 
    IST-ZEITEN (Review WP-27, F1). Das Ist zählt nur, wer seine Zeit bestätigt
    hat — das sind oft weniger Personen als die mit geplantem Dienst. Darum
    gilt für Ist-Stunden und Ist-Erfassungen eine eigene Mindestgruppe:
-     - mindestens BR_MINDESTGRUPPE Personen tragen zum Ist der Zeile bei,
+     - mindestens k Personen tragen zum Ist der Zeile bei,
      - der Monat ist abgeschlossen UND die Frist zum nachträglichen Bestätigen
        (RUECKBLICK_TAGE) ist vorbei. Vorher änderte jede Bestätigung die
        Summe, und zwei Abrufe an aufeinanderfolgenden Tagen ergäben die
        Zeit einer einzelnen Person als Differenz.
-     - Zweitsperre: trägt in einem Monat eine Einheit mit 1 oder 2 Personen
+     - Zweitsperre: trägt in einem Monat eine Einheit mit 1 bis k−1 Personen
        zum Ist bei, fällt auch das Ist der Gesamtzeile weg.
+     - Eingefrorene Monate (siehe EINGEFROREN) gehen beim Ausliefern erneut
+       durch diese Sperren: Ein unter k = 3 eingefrorenes Ist einer Zeile, die
+       heute unter k liegt, erscheint nicht mehr (nie mehr als damals).
    Sonst stehen Ist-Stunden und Ist-Erfassungen als null („–"): Plan-Zahlen
    bleiben (der Betriebsrat sieht den Plan ohnehin), das Ist nicht.
 
@@ -46,7 +55,8 @@
    blockierten Prozess. Dauerhaft gespeichert wird nur das einmal ausgegebene
    Ist je Monat (brist:<raum>:<betrieb>:<monat>, siehe EINGEFROREN).
    ========================================================================== */
-import { addDays, dow, dauer, fenster } from "./regelwerk.mjs";
+import { addDays, dow, dauerAm, fenster, uhrversatz } from "./regelwerk.mjs";
+import { KLEINGRUPPE_K, kleingruppeK } from "./kleingruppe.mjs";
 import { dienstAm, einheitAm, imDienst, nachtAnteil, nachtschwelle, rufbereitschaft } from "./fachpruefung.mjs";
 import { RUECKBLICK_TAGE } from "./zeiterfassung.mjs";
 import { istZeitFuer, ungeplanterDienst } from "./istdaten.mjs";
@@ -54,8 +64,10 @@ import { eingefrorenerTag } from "./isteinfrieren.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
 import { kernSchluessel } from "./scherben.mjs";
 
-/** Mindestgruppe für Zählwerte an den Betriebsrat (WP-10 M1-Rest, WP-27). */
-export const BR_MINDESTGRUPPE = 3;
+/** Untergrenze der Mindestgruppe für Zählwerte an den Betriebsrat (kleingruppe.mjs; wirksam je Betrieb: kleingruppeK). */
+export const BR_MINDESTGRUPPE = KLEINGRUPPE_K;
+/** Zeilen, deren Ist die Sperren dieser Rechnung zurückhalten — auch ein eingefrorenes Ist wird dann nicht ausgegeben. */
+const IST_ZURUECK = new WeakSet();
 /** Zeitraum der Auswertung: so viele ganze Monate zurück und voraus. */
 export const BR_MONATE_ZURUECK = 6;
 export const BR_MONATE_VORAUS = 2;
@@ -89,6 +101,7 @@ export function* auswertungSchritte(m, heute) {
   const bisMonat = monatPlus(monatVon(heute), BR_MONATE_VORAUS);
   const bis = addDays(`${monatPlus(bisMonat, 1)}-01`, -1);
   const einst = (m && m.einstellungen) || {};
+  const mindest = kleingruppeK(m);                                           // zentrale Mindestgruppe, je Betrieb nur erhöhbar
   const da = new Map(liste(m && m.dienstarten).map((x) => [String(x.id), x]));
   const erfassung = m && m.erfassung && typeof m.erfassung === "object" ? m.erfassung : {};
   /* Das Ist eines Monats ist erst frei, wenn niemand mehr nachbestätigen kann. */
@@ -164,8 +177,8 @@ export function* auswertungSchritte(m, heute) {
         z.dienste++;
         if (nachtAnteil(x, einst) >= nachtschwelle(einst)) z.nachtdienste++;
         if (dow(d) === 6) z.sonntagsdienste++;
-        if (!ruf && dauer(x) > 10) z.langeDienste++;
-        if (vorher && !ruf && (start - vorher.ende) / 60 < 11) z.ruhezeitUnter11++;
+        if (!ruf && dauerAm(d, x) > 10) z.langeDienste++;                     // mit Zeitumstellung (2026-11-29)
+        if (vorher && !ruf && (start - vorher.ende + uhrversatz(vorher.ende, start)) / 60 < 11) z.ruhezeitUnter11++;   // mit Zeitumstellung wie befunde.mjs
       }
       if (d < heute && ist && ist.bestaetigt) istZaehlen(p, d, x, String(eid));
       vorher = ruf ? vorher : { d, ende };
@@ -175,25 +188,26 @@ export function* auswertungSchritte(m, heute) {
   /* Zweitsperre: Ist in einem Monat eine Einheit gesperrt, fällt auch die
      Gesamtzeile des Betriebs weg — sonst ergäbe Gesamt minus übrige Einheiten
      die Zahlen der kleinen Einheit. Dasselbe, getrennt, für das Ist. */
-  const monatGesperrt = new Set([...zeilen.values()].filter((z) => z.einheitId !== null && z.personenSet.size < BR_MINDESTGRUPPE).map((z) => z.monat));
+  const monatGesperrt = new Set([...zeilen.values()].filter((z) => z.einheitId !== null && z.personenSet.size < mindest).map((z) => z.monat));
   const monatIstGesperrt = new Set([...zeilen.values()]
-    .filter((z) => z.einheitId !== null && z.istSet.size > 0 && z.istSet.size < BR_MINDESTGRUPPE).map((z) => z.monat));
+    .filter((z) => z.einheitId !== null && z.istSet.size > 0 && z.istSet.size < mindest).map((z) => z.monat));
   for (const z of zeilen.values()) {
     const nPers = z.personenSet.size;
-    if (nPers < BR_MINDESTGRUPPE || (z.einheitId === null && monatGesperrt.has(z.monat))) { aus.push({ monat: z.monat, einheitId: z.einheitId, personen: `<${BR_MINDESTGRUPPE}`, gesperrt: true }); continue; }
+    if (nPers < mindest || (z.einheitId === null && monatGesperrt.has(z.monat))) { aus.push({ monat: z.monat, einheitId: z.einheitId, personen: `<${mindest}`, gesperrt: true }); continue; }
     const r = { monat: z.monat, einheitId: z.einheitId, personen: nPers, gesperrt: false };
     for (const f of ZAHLEN) {
       if (f === "istStunden" || f === "istErfasst") continue;
       r[f] = z[f];
     }
     /* Ist: eigene Mindestgruppe der Beitragenden und Wartezeit nach Monatsende (F1). */
-    const istOffen = istFrei(z.monat) && z.istSet.size >= BR_MINDESTGRUPPE && !(z.einheitId === null && monatIstGesperrt.has(z.monat));
+    const istOffen = istFrei(z.monat) && z.istSet.size >= mindest && !(z.einheitId === null && monatIstGesperrt.has(z.monat));
     r.istStunden = istOffen ? Math.round(z.istStunden * 10) / 10 : null;
     r.istErfasst = istOffen ? z.istErfasst : null;
+    if (!istOffen) IST_ZURUECK.add(r);                                       // auch ein eingefrorenes Ist bleibt dann weg (einfrieren)
     aus.push(r);
   }
   aus.sort((a, b) => a.monat.localeCompare(b.monat) || String(a.einheitId ?? "").localeCompare(String(b.einheitId ?? "")));
-  return { stand: heute, von, bis, mindestgruppe: BR_MINDESTGRUPPE, zeilen: aus };
+  return { stand: heute, von, bis, mindestgruppe: mindest, zeilen: aus };
 }
 
 /** Synchron zu Ende rechnen (Prüfungen, kleine Betriebe). Im Betrieb: auswertungHolen. */
@@ -329,6 +343,9 @@ async function einfrieren(ablage, raum, betrieb, wert) {
     for (const z of zs) {
       const g = rahmen ? rahmen.zeilen[zeilenSchluessel(z.einheitId)] : undefined;
       const f = frisch[zeilenSchluessel(z.einheitId)];
+      /* Kleingruppenschutz auch für Eingefrorenes (k = 5 seit 2026-11-29): hält die Rechnung das Ist der Zeile heute
+         zurück (unter k Beitragende, Zweitsperre), bleibt auch ein früher — etwa unter k = 3 — eingefrorenes Ist weg. */
+      if (IST_ZURUECK.has(z) && g) { z.istStunden = null; z.istErfasst = null; continue; }
       if (rahmen && g && zahl(g.istStunden) && zahl(g.istErfasst)) {
         z.istStunden = g.istStunden; z.istErfasst = g.istErfasst;
         if (!f || f.istStunden !== g.istStunden || f.istErfasst !== g.istErfasst) z.istKorrigiert = true;

@@ -51,6 +51,7 @@ import { planbefundAufwandHoechst, PLANBEFUND_GRENZE } from "./einsatz.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen } from "./verteilung.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { aktiveVorgaben } from "../vorgaben.mjs";
+import { KLEINGRUPPE_K } from "../kleingruppe.mjs";
 
 /** Kategorien in der Rangfolge (kleinerer Index geht vor). */
 export const BERICHT_RANGFOLGE = Object.freeze(["gesetz", "qualifikation", "besetzung", "muss", "soll", "verteilung", "wunsch"]);
@@ -65,8 +66,10 @@ export const AUSSAGE_VORSCHLAG = "keine_befunde_in_eigenen_einteilungen";
  */
 export const BERICHT_GRENZE = Object.freeze({ personenTage: 200000, stellen: 20000, konflikte: 500,
   nachpruefung: PLANER_GRENZE.aufwand, planbefund: PLANBEFUND_GRENZE, verteilung: PLANER_GRENZE.aufwand });
-/** Verteilung: Spannweite und Überschreitung erst ab dieser Gruppengröße (kleine Gruppen deuten sonst auf Personen). */
-export const VERTEILUNG_MINDESTGRUPPE = 3;
+/** Verteilung: Spannweite und Überschreitung erst ab dieser Gruppengröße (kleine Gruppen deuten sonst auf Personen).
+ *  Die zentrale Mindestgruppe (kleingruppe.mjs, Betreiberentscheidung 2026-11-29: keine parallelen Konstanten; bis dahin 3).
+ *  Der Bericht ist operativ (Leitung, Planung): es gilt die Untergrenze, eine betriebliche Erhöhung betrifft die Ausgaben an den Betriebsrat. */
+export const VERTEILUNG_MINDESTGRUPPE = KLEINGRUPPE_K;
 /** Werteliste der Ursachen (luckenursache.mjs) und der Gründe offener Stellen (planer.mjs, Planbefunde einsatz.mjs). */
 export const BERICHT_URSACHEN = Object.freeze(["besetzt", "direktMoeglich", "hindernisse", "keinPersonal", "unvollstaendig", "qualifikationFehlt"]);
 export const BERICHT_GRUENDE = Object.freeze(["aufwand", "vorgabe", "verdraengung", "folgeVorwaerts", "nachtfolge", "ersatzruhe", "sonntagsfrei", "unbekannt"]);

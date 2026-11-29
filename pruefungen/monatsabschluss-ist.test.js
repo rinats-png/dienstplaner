@@ -282,12 +282,18 @@ describe("Betriebsrat-Auswertung (WP-27): das Ist abgeschlossener Monate aus dem
   it("Pause der Frühdienstart danach auf 0: offener Monat rechnet neu, abgeschlossener Monat nicht", async () => {
     vi.setSystemTime(new Date(JETZT));
     const m0 = betrieb();
+    /* k = 5 seit 2026-11-29 (Betreiberentscheidung P1, vorher 3): zwei weitere Beitragende (p1, l1 je 12./13. „wie geplant“),
+       sonst hielte der Kleingruppenschutz das Ist zurück. */
+    for (const pid of ["p1", "l1"]) for (const t of ["12", "13"]) {
+      m0.abweichungen[`${pid}|2026-10-${t}`] = "F";
+      m0.erfassung[`${pid}|2026-10-${t}`] = { start: null, ende: null, bestaetigt: true, grund: "" };
+    }
     const r = abschliessen(m0, { monat: OKT }, { personId: "l1", name: "L", rolle: "leitung" }, new Date(JETZT), "ma-x", "2026-11-05");
     if ("status" in r) throw new Error(r.grund);
     const heute = "2026-12-20";                                                          // Nachbestätigungsfrist vorbei
     const zeile = (m) => betriebsratAuswertung(m, heute).zeilen.find((z) => z.monat === OKT && z.einheitId === null);
     const vorher = zeile(r.mandant);
-    expect(vorher.istStunden).toBe(7.5 * 6 + 8 + 7.5);                                  // a1: 12., 13., 27., 28.; a2, a3: 12., 13.
+    expect(vorher.istStunden).toBe(7.5 * 10 + 8 + 7.5);                                 // a1: 12., 13., 27., 28.; a2, a3, p1, l1: 12., 13.
     const geaendert = { ...r.mandant, dienstarten: r.mandant.dienstarten.map((d) => (d.id === "F" ? { ...d, pause: 0 } : d)) };
     expect(zeile(geaendert).istStunden).toBe(vorher.istStunden);
     const offen = wiederoeffnen(geaendert, { monat: OKT, grund: "Gegenprobe ohne Freeze" }, { personId: "l1" }, new Date(JETZT), "w-x");

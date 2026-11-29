@@ -167,8 +167,8 @@ describe("Server: Rechte rund um Abweichungen und Selbstplanung", () => {
     alt.bestaetigungen = [eintrag("p1")];
     const aus = bestandFuerRolle({ mandanten: [alt] }, { rolle: "betriebsrat", person: null, betrieb: 0 });
     /* Nachprüfung WP-10 (M1-Rest): nur Zählwerte je Monat, Regel und Stufe —
-       keine Person, kein Name, keine Rolle, kein Tag; unter 3 als „<3“. */
-    expect(aus.mandanten[0].bestaetigungen).toEqual([{ monat: "2026-11", regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: "<3" }]);
+       keine Person, kein Name, keine Rolle, kein Tag; unter 5 als „<5“ (k = 5 seit 2026-11-29, Betreiberentscheidung P1; vorher 3). */
+    expect(aus.mandanten[0].bestaetigungen).toEqual([{ monat: "2026-11", regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: "<5" }]);
   });
 
   it("Selbstplanung: eigene Eintragungen kommen an, fremde bleiben unberührt", () => {

@@ -32,6 +32,7 @@ import { abschlussStatus } from "./monatsabschluss.mjs";
 import { istBetriebsSchluessel, istMonatsSchluessel } from "./isteinfrieren.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
 import { postenIdsVon } from "./modul-posten.mjs";
+import { KLEINGRUPPE_K, kleingruppeK } from "./kleingruppe.mjs";
 
 /* Die vier Entscheidungen. Reduziert heißt: Die Regel ist eine Funktion. */
 export const VOLL = "voll";
@@ -565,10 +566,16 @@ function regelFuerBetriebsrat(x) {
    Betriebsrat bekommt deshalb nur Zählwerte je Monat, Regel und Stufe —
    keine Einträge, keine Kennungen, keine Aktion, keine Rolle, keine
    Reihenfolge der Bestätigungen (sortiert nach Monat, Regel, Stufe). Unter
-   der Mindestgruppengröße steht „<3" statt der Zahl. Fachlich offen: Ist
-   das für die Mitbestimmung ausreichend, und welche Mindestgröße? */
-export const BR_MINDESTGRUPPE = 3;
-export function bestaetigungenBetriebsrat(w) {
+   der Mindestgruppe steht „<k" statt der Zahl. k: die zentrale Mindestgruppe
+   (kleingruppe.mjs, Betreiberentscheidung 2026-11-29: 5, je Betrieb nur
+   erhöhbar; bis dahin hier eine eigene Konstante 3). Offen (Hinweis,
+   KONZEPT-KLEINGRUPPEN.md E-B3): Die Zähler werden live gezählt — zwei
+   Abrufe vor und nach einer Bestätigung ergeben deren Differenz. */
+/** Untergrenze der Mindestgruppe (kleingruppe.mjs); der Name bleibt für bestehende Aufrufer. */
+export const BR_MINDESTGRUPPE = KLEINGRUPPE_K;
+/** @param {any} w Bestätigungsprotokoll @param {{ betrieb?: any }} [ctx] Sichtkontext (der Betrieb, für eine erhöhte Mindestgruppe) */
+export function bestaetigungenBetriebsrat(w, ctx) {
+  const mindest = kleingruppeK(ctx && ctx.betrieb);
   const zaehler = new Map();
   for (const b of liste(w)) {
     if (!b || typeof b !== "object" || typeof b.datum !== "string") continue;
@@ -583,7 +590,7 @@ export function bestaetigungenBetriebsrat(w) {
   }
   return [...zaehler.values()]
     .sort((a, b) => a.monat.localeCompare(b.monat) || a.regel.localeCompare(b.regel) || String(a.stufe).localeCompare(String(b.stufe)))
-    .map(({ monat, regel, stufe, n }) => ({ monat, regel, stufe, anzahl: n < BR_MINDESTGRUPPE ? `<${BR_MINDESTGRUPPE}` : n }));
+    .map(({ monat, regel, stufe, n }) => ({ monat, regel, stufe, anzahl: n < mindest ? `<${mindest}` : n }));
 }
 
 

@@ -14,6 +14,9 @@ import { describe, it, expect } from "vitest";
 import { bestandFuerRolle, zusammenfuehren, einheitZusammen, personenRueckfuellen } from "../server/lib/rechte.mjs";
 import { SICHTFENSTER, schichtKontext, schichtPersonSicht } from "../server/lib/sicht.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Verteilung, verteilungPersonen, verteilungNurBereich } from "../src/ansichten/verteilung.jsx";
 
 const HEUTE = heuteBerlin();
 const tag = (n) => tagePlus(HEUTE, n);
@@ -545,5 +548,50 @@ describe("Sammlungen: Planung und Leitung ohne Stufen der Schichtverantwortung",
       for (const f of ["abwesenheiten", "anfragen", "nachrichten", "erfassung", "einstempeln", "protokoll", "notizen"])
         expect(m[f], f).toEqual(roh[f]);
     }
+  });
+});
+
+/* P1-A (Betreiberentscheidung 2026-11-29): Die Schichtverantwortung behält die Verteilungsanzeige im EIGENEN Bereich —
+   nur Personen, die der Server ihr als "eigen"/"bereich" kennzeichnet (vorher rechnete die Ansicht über ALLE Personen
+   des Betriebs, auch fremde und Pool), nur Belastungszähler nach Namen, keine Rangfolge, keine Abweichung vom Mittel je
+   Person, keine Ausreißer-Diagramme, keine Gesundheitsangaben. Leitung unverändert. Echte Sicht des Servers
+   (bestandFuerRolle) und echte Ansicht (renderToStaticMarkup). */
+describe("Verteilung für die Schichtverantwortung: eigener Bereich, ohne Rangfolge und Ausreißer (P1-A)", () => {
+  const roh = () => {
+    const g = bestand();
+    const m = g.mandanten[0];
+    m.einstellungen = {}; m.aenderungen = [];
+    for (const p of m.personen) for (let n = -20; n < 0; n += 2) m.abweichungen[`${p.id}|${tag(n)}`] = "F";
+    m.abwesenheiten = [{ id: "ab1", personId: "a1", von: tag(-1), bis: tag(-1), kategorie: "krank", grund: "Grippe-geheim", notiz: "Arztbrief-geheim" }];
+    return g;
+  };
+  const ansicht = (sitzung) => {
+    const m = bestandFuerRolle(roh(), sitzung).mandanten[0];
+    const ich = m.personen.find((p) => p.id === sitzung.person);
+    const sitz = { rolle: sitzung.rolle, person: { ...ich, rolle: sitzung.rolle }, mandant: m };
+    return { sitz, html: renderToStaticMarkup(h(Verteilung, { sitz, ym: HEUTE.slice(0, 7) })) };
+  };
+  it("Personen: nur eigen/bereich laut Server; fremde, Pool und Leitung nicht", () => {
+    const { sitz } = ansicht(SUB);
+    expect(verteilungNurBereich(sitz)).toBe(true);
+    const ids = verteilungPersonen(sitz, HEUTE).map((p) => p.id);
+    expect(ids).toEqual(expect.arrayContaining(["s1", "a1"]));
+    for (const id of ["b1", "sp1", "alt1", "l1"]) expect(ids, id).not.toContain(id);
+    for (const p of verteilungPersonen(sitz, HEUTE)) expect(["eigen", "bereich"], p.id).toContain(p.sichtbereich);
+  });
+  it("Ansicht der Schichtverantwortung: Zähler je Person des Bereichs, keine Rangfolge/Ausreißer, nichts Privates", () => {
+    const { html } = ansicht(SUB);
+    expect(html).toContain("Na1, V");
+    for (const n of ["Nb1, V", "Nsp1, V", "Nalt1, V", "Nl1, V"]) expect(html, n).not.toContain(n);
+    for (const t of ["überdurchschnittlich", "Wochenendnächte je Person", "Abweichung vom Mittel der Belegschaft"]) expect(html, t).not.toContain(t);
+    expect(html).toContain("nach Namen sortiert");
+    for (const t of ["Grippe-geheim", "Arztbrief-geheim", "@privat.de", "Mutter von", "impf-", "schwerbehindert"]) expect(html, t).not.toContain(t);
+  });
+  it("Leitung unverändert: alle Personen, Abweichung vom Mittel und Ausreißer-Diagramme", () => {
+    const { sitz, html } = ansicht(LEITUNG);
+    expect(verteilungNurBereich(sitz)).toBe(false);
+    for (const n of ["Na1, V", "Nb1, V", "Nsp1, V"]) expect(html, n).toContain(n);
+    expect(html).toContain("überdurchschnittlich belastet");
+    expect(html).toContain("Wochenendnächte je Person");
   });
 });
