@@ -55,7 +55,7 @@ const MINDEST = {
   "pruefung:person-eintritt": 4,
   "pruefung:pwa": 3,
   "pruefung:qs-zeitbasis": 2,
-  "pruefung:querschnitt": 39,
+  "pruefung:querschnitt": 40,
   "pruefung:rechtematrix": 3,
   "pruefung:rechtstexte": 4,
   "pruefung:render": 3,

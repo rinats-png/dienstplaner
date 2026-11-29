@@ -80,6 +80,10 @@ verloren. Alte Kontodateien werden nicht unkontrolliert übernommen.
 | Z-A3 | Wiederherstellungscodes und Faktor-Geheimnisse der Neuanlage gehen nur an den Betreiber, nie in Repo, Chat oder Log | Betreiber bestätigt | [ ] |
 | Z-A4 | Zugang zum Server (SSH, Freigabeliste, Zugangsschutz am Proxy) bleibt unverändert und erreichbar | Betreiber bestätigt | [ ] |
 
+**Probenbericht Z-A2 (Hinweis auf den Nachweis, kein Abhaken):** Datum 2026-11-29 · Art: synthetisch, lokal, leere Wegwerf-Ablage, `NODE_ENV=production`, Kandidatenstand `integration/release-v4` mit PR `acc45/za2-betreiberzugang` ·
+Verweis: Test `pruefungen/za2-betreiberzugang-neustart.test.js` (Weg am Stück, 10 Prüfungen) und Anleitung [BETREIBERAUFGABEN.md](../BETREIBERAUFGABEN.md), Abschnitt V-0a · Ergebnis: Weg Ursprungsschlüssel → eigener Faktor → Betreibercode → Betreiber-Faktor → Anmeldung → Wiederherstellungscode durchgängig,
+Code der alten Zeit abgewiesen (Vorbereitung für S-8) · Werte: keine (Schlüssel, Codes und Geheimnisse entstehen im Lauf und stehen in keiner Ausgabe). Das ist **nicht** die Probe auf dem Server mit dem Kandidaten-Bild: Stand-Kästchen Z-A2 und Z-A3 hakt der Betreiber nach seiner eigenen Probe ab.
+
 Ist Z-A1 oder Z-A2 nicht erfüllt: **Der Neustart wird NICHT durchgeführt** (der Betreiber stünde sonst ohne Zugang da).
 
 ## 4. Neustart-Schritte (Reihenfolge; Durchführung nur mit gesonderter Produktionsfreigabe des Betreibers)
