@@ -376,7 +376,8 @@ export const VORSCHLAG_FEHLER = Object.freeze({
   "bestaetigung-fehlt": "Es fehlt die ausdrückliche Bestätigung. Es wurde nichts verändert.",
   "anheftungen-unlesbar": "Die Anheftungen des Betriebs sind nicht lesbar. Aus Vorsicht wird nichts verändert, bis die Leitung sie neu gesetzt hat.",
   "zeit-ungueltig": "Die Zeitangabe des Servers war nicht verwertbar. Es wurde nichts verändert.",
-  /* Verbessern (WP-I9 PR-B, server/lib/planer-verbessern-aktion.mjs) */
+  /* Verbessern (WP-I9 PR-B, server/lib/planer-verbessern-aktion.mjs); „monat-veroeffentlicht“ und „plan-sichtbar“ seit WP-I7 T0 auch für
+     Vorschlag, Übernahme und Rücknahme des Planvorschlags (dieselbe Sichtbarkeitssperre, server/lib/planer-aktion.mjs sichtbarGrund) */
   "benutzerkennung-fehlt": "Dieser Zugang ist keiner Person zugeordnet. Bitte persönlich anmelden. Es wurde nichts verändert.",
   "monat-veroeffentlicht": "Dieser Monat ist veröffentlicht. Er wird hier nicht verändert. Für Änderungen nimmt die Leitung die Freigabe zurück und gibt den Monat danach erneut frei.",
   "plan-sichtbar": "Dieser Betrieb gibt Monatspläne nicht eigens frei; Beschäftigte sehen den Plan sofort. Deshalb wird hier nichts verändert. Bitte zuerst die Freigabe der Monatspläne aktivieren.",

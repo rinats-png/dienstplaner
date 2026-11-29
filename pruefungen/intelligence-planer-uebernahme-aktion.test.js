@@ -977,6 +977,17 @@ describe("10. WP-I7 T0: Sichtbarkeitssperre der Planvorschlag-Wege (Betreiberent
     expect((await vorschlag(a)).code).toBe("planer-nicht-freigegeben");
     expect((await uebernehmen(v.vorschlag, [0], a.t.LT)).code).toBe("planer-nicht-freigegeben");
     expect(await zuruecknehmen(u.uebernahme, a.t.LT)).toEqual(veroeffentlicht);   // C-4: Rücknahme ohne Planer-Freigabe, aber nie an der Sperre vorbei
+    /* Auch ohne die Vorprüfung in daten.mjs (die Aktion selbst, direkt aufgerufen): Rolle vor Sichtbarkeit. */
+    frei(true);
+    const jetzt = new Date(T0);   // zeit-ok: feste Prüfuhr (T0), keine freie Uhr
+    for (const [rolle, person, demo] of [["subplaner", "s1"], ["mitarbeiter", "a1"], ["betriebsrat", "b1"], ["kunde", "k1"], ["leitung", "l1", true]]) {
+      const sitzung = { bestand: a.name, rolle, person, betrieb: 0, mandantId: a.mid, einheit: null, ...(demo ? { demo: true } : {}) };
+      for (const [weg, rumpf] of [["planer-vorschlag", { ym: YM }], ["planer-uebernahme", { vorschlag: v.vorschlag, auswahl: [0], bestaetigt: false }],
+        ["planer-rueckgaengig", { uebernahme: u.uebernahme, bestaetigt: false }]]) {
+        const x = await S.A.planerAktion(weg, { store: S.laden(), sitzung, rumpf, jetzt });
+        expect([x.status, x.daten.code], `${rolle} ${weg}`).toEqual([403, "keine-berechtigung"]);
+      }
+    }
     expect([await abdruck(a.name), await abdruck(b.name)]).toEqual(vorher);
   });
 
@@ -1014,6 +1025,7 @@ describe("10. WP-I7 T0: Sichtbarkeitssperre der Planvorschlag-Wege (Betreiberent
     expect(g(m, [""], H, "rueckgaengig-ungueltig")).toEqual({ grund: "rueckgaengig-ungueltig" });
     expect(g(m, ["2027-01-05"], "gestern")).toEqual({ grund: "zeit-ungueltig" });
     expect(g(null, [], H)).toEqual({ grund: "betrieb-ungueltig" });
+    expect(g({ einstellungen: {}, freigaben: {} }, [], H)).toEqual({ grund: "plan-sichtbar", hinweis: "planfreigabe" });   // ohne Planfreigabe nie frei, auch ohne Tage
     expect(g(m, "2027-01-05", H)).toEqual({ grund: "betrieb-ungueltig" });
     expect(S.A.planerSatzTage({ eintraege: [{ schluessel: "p1|2026-12-05" }, { schluessel: 3 }, null] })).toEqual(["2026-12-05", "", ""]);
     expect(S.A.planerSatzTage({})).toEqual([""]);
