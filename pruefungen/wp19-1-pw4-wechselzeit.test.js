@@ -193,3 +193,58 @@ describe("PW-4 Teil B — der echte Schreibweg (zusammenfuehren)", () => {
     expect(v && v.verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
   });
 });
+
+describe("PW-4 Teil C — Last: der Aufwand je Aufruf wächst nicht mit Einträgen × (Personen + Abwesenheiten) (C4)", () => {
+  /* Vorher (Suche je Eintrag in Personen und Abwesenheiten): 20.000 Wechsel bei 400 Personen und 4.000 Abwesenheiten rund 10-mal so
+     lang wie dieselbe Speicherung ohne Dienstprüfung; mit Maps je Aufruf rund 1,3-mal. Die Messung ist relativ (gleicher Lauf, gleiche
+     Maschine) und nimmt je Seite den besseren von zwei Läufen; dazu eine weite absolute Grenze. */
+  const PERSONEN = 400, ABWESENHEITEN = 4000, TAGE = 50;                       // 400 × 50 = 20.000 neue Wechsel
+  const tagN = (n) => new Date(Date.UTC(2026, 2, 1 + n)).toISOString().slice(0, 10);
+  const IDS = Array.from({ length: PERSONEN }, (_, i) => `x${i}`);
+  const gross = () => {
+    const m = betrieb({}, {});
+    m.personen = [...m.personen, ...IDS.map(person)];
+    // Abwesenheiten liegen zeitlich weit weg von den Wechseln: sie ändern das Ergebnis nicht, kosten aber bei jeder Suche je Eintrag
+    m.abwesenheiten = Array.from({ length: ABWESENHEITEN }, (_, i) =>
+      ({ id: `ab${i}`, personId: IDS[i % PERSONEN], von: "2025-01-01", bis: "2025-01-02", art: "U" }));
+    return m;
+  };
+  const mitPlan = (m, plan) => {
+    const neu = kopie(m); neu.postenPlan = plan;
+    for (const k of Object.keys(plan)) neu.abweichungen[k] = "F";
+    return neu;
+  };
+  const volltag = () => { const plan = {}; for (const id of IDS) for (let t = 0; t < TAGE; t++) plan[`${id}|${tagN(t)}`] = WECHSEL("10:00"); return plan; };
+  const zeit = (f) => { const t0 = process.hrtime.bigint(); const r = f(); return { r, ms: Number(process.hrtime.bigint() - t0) / 1e6 }; };
+
+  it("20.000 neue Wechsel bei 400 Personen und 4.000 Abwesenheiten: angenommen; Dienstprüfung höchstens ein Mehrfaches der Speicherung ohne sie", () => {
+    const basis = gross();
+    const alt = kopie(basis);
+    const neu = mitPlan(basis, volltag());
+    expect(Object.keys(neu.postenPlan)).toHaveLength(PERSONEN * TAGE);
+    const lauf = (opt) => { const a = zeit(() => postenZusammen(neu, alt, opt)), b = zeit(() => postenZusammen(neu, alt, opt)); return { grund: a.r.grund ?? b.r.grund, ms: Math.min(a.ms, b.ms) }; };
+    const ohne = lauf({});                                                    // Dienstprüfung aus: nur Form von Objekten und Postenplan
+    const mit = lauf({ dienstAm });
+    expect(ohne.grund).toBeUndefined();
+    expect(mit.grund).toBeUndefined();
+    expect(mit.ms, `mit ${mit.ms.toFixed(0)} ms, ohne ${ohne.ms.toFixed(0)} ms`).toBeLessThan(4 * Math.max(ohne.ms, 100));
+    expect(mit.ms, "absolute Obergrenze").toBeLessThan(6000);
+  }, 180000);
+
+  it("im Großen weiter richtig: die Abwesenheit der richtigen Person zählt, ein Wechsel außerhalb des Dienstes wird abgewiesen, unbekannte Person und Gegenprobe", () => {
+    const basis = gross();
+    const tag = tagN(3);
+    const plan = (id, ab = "10:00") => ({ [`${id}|${tag}`]: WECHSEL(ab) });
+    const pruefeGross = (m, neuPlan) => postenZusammen(mitPlan(m, neuPlan), m, { dienstAm }).grund;
+    expect(pruefeGross(basis, plan("x7")), "Gegenprobe: Dienst, keine Abwesenheit an dem Tag").toBeUndefined();
+    const abw = (id) => ({ ...basis, abwesenheiten: [...basis.abwesenheiten, { id: "ab-x", personId: id, von: tagN(2), bis: tagN(4), art: "K" }] });
+    expect(pruefeGross(abw("x7"), plan("x7")), "Abwesenheit von x7").toMatch(/keinen Dienst/);
+    expect(pruefeGross(abw("x7"), plan("x8")), "Abwesenheit von x7 gilt nicht für x8").toBeUndefined();
+    expect(pruefeGross(abw("x399"), plan("x399")), "letzte Person").toMatch(/keinen Dienst/);
+    expect(pruefeGross(basis, plan("x399", "20:00")), "außerhalb des Dienstes").toMatch(/nicht innerhalb des Dienstes \(06:00–14:00 Uhr\)/);
+    expect(pruefeGross(basis, plan("x400")), "Person gibt es nicht").toMatch(/keinen Dienst/);
+    // Personenkennung doppelt: die erste zählt (wie die bisherige Suche)
+    const doppelt = { ...basis, personen: [{ ...person("x7"), status: "gesperrt" }, ...basis.personen] };
+    expect(pruefeGross(doppelt, plan("x7")), "erste gleiche Kennung ist gesperrt").toMatch(/keinen Dienst/);
+  }, 120000);
+});

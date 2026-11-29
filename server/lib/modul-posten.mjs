@@ -465,14 +465,30 @@ export function postenZusammen(neuM, altM, { bekannt = true, dienstAm = undefine
 export function postenWechselImDienst(neuM, altM, dienstAm) {
   if (typeof dienstAm !== "function" || !istObjekt(neuM && neuM.postenPlan)) return null;
   const alt = istObjekt(altM && altM.postenPlan) ? altM.postenPlan : {};
+  /* C4 (Aufwand): Personen und Abwesenheiten je Person einmal je Aufruf aufbauen (nur bei Bedarf), nicht je Eintrag durchsuchen.
+     Der Dienststand sieht je Person eine flache Sicht des Betriebs, deren Abwesenheiten nur die dieser Person sind (gleiches Ergebnis). */
+  let nachId = null, abwNachPerson = null;
+  const sichten = new Map();
+  const aufbauen = () => {
+    nachId = new Map();
+    for (const x of liste(neuM.personen)) { const id = String(x.id); if (!nachId.has(id)) nachId.set(id, x); }
+    abwNachPerson = new Map();
+    for (const a of liste(neuM.abwesenheiten)) { const id = String(a.personId); const l = abwNachPerson.get(id); if (l) l.push(a); else abwNachPerson.set(id, [a]); }
+  };
+  const sichtVon = (pid) => {
+    let sicht = sichten.get(pid);
+    if (!sicht) { sicht = { ...neuM, abwesenheiten: abwNachPerson.get(pid) || [] }; sichten.set(pid, sicht); }
+    return sicht;
+  };
   for (const [k, v] of Object.entries(neuM.postenPlan)) {
     if (!Array.isArray(v) || (hat(alt, k) && gleich(alt[k], v))) continue;
     const i = k.lastIndexOf("|");
     if (i < 1) continue;                                       // Form meldet pruefePostenPlan
     const pid = k.slice(0, i), tag = k.slice(i + 1);
-    const person = liste(neuM.personen).find((x) => String(x.id) === pid);
+    if (!nachId) aufbauen();
+    const person = nachId.get(pid);
     let dienst = null;
-    try { dienst = person ? dienstAm(neuM, person, tag) : null; } catch { dienst = null; }
+    try { dienst = person ? dienstAm(sichtVon(pid), person, tag) : null; } catch { dienst = null; }
     if (!dienst) return `Postenwechsel am ${tag}: die Person hat an diesem Tag keinen Dienst.`;
     const da = dienstartVon(neuM, dienst);
     if (!postenZeitraeume(v, da)) {
