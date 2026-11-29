@@ -15,8 +15,9 @@
    PRÜFSTAND (Betreiberentscheidung zu Review #621): Ruhezeit grundsätzlich 11 h (§ 5 Abs. 1 ArbZG). Eine
    Einstellung `einstellungen.ruhezeit` unter 11 ist KEINE belegte Ausnahme (kein Datenmodell für Grundlage,
    Voraussetzungen, Ausgleich): Alle Prüfungen dieses Modus laufen auf einem Stand mit ruhezeit =
-   max(11, Einstellung). Dadurch bekommt keine Ersatzperson und kein Dritter eine Ruhe unter 11 h; der Modus
-   sieht dann auch Ruhezeiten unter 11 h als Konflikt, die die Planprüfung mit Einstellung < 11 nicht meldet.
+   max(11, Einstellung). Dadurch bekommt keine Ersatzperson und kein Dritter eine Ruhe unter 11 h. Seit
+   2026-11-29 rechnet jede Ruhezeitprüfung so (ruhezeitWirksam, regelwerk.mjs); der Prüfstand bleibt als
+   ausdrückliche Absicherung dieses Modus.
 
    RECHTSSTUFE statt Schwere (A2): `stufeVon` bildet jede Befundart auf gesetz | muss | qualifikation ab:
    gesetz: Ruhezeit unter 11 h (Rechnung wie ruhezeitStufe, fachpruefung.mjs: Planprüfung des Stands mit
@@ -64,7 +65,7 @@ import { monatAbgeschlossen } from "../monatsabschluss.mjs";
 import { freigegebeneMonate } from "../planfreigabe.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE, aktiveVorgaben } from "../vorgaben.mjs";
-import { imDienst, einheitAm, RUHEZEIT_GESETZ } from "../fachpruefung.mjs";
+import { imDienst, einheitAm, RUHEZEIT_GESETZ, ruhezeitWirksam } from "../fachpruefung.mjs";
 import { besetzung, personTag } from "./plan.mjs";
 import { pruefen, ersatzruheBefunde, sonntagsArbeit } from "./befunde.mjs";
 import { ersatzVorschlaege, hindernisBefunde, verdraengt, planbefundAufwandHoechst, PLANBEFUND_GRENZE } from "./einsatz.mjs";
@@ -159,7 +160,9 @@ const besserOhneVerschlechterung = (nachher, vorher) => NIE_SCHLECHTER.every((k)
   && verbessernRangVergleich(nachher, vorher) < 0;
 
 /* ---------- Prüfstand: Ruhezeit mindestens 11 h ---------- */
-const ruheStreng = (e) => Math.max(RUHEZEIT_GESETZ, Number(e && e.ruhezeit) || RUHEZEIT_GESETZ);
+/* Dieselbe Grenze wie jede andere Ruhezeitprüfung (ruhezeitWirksam, regelwerk.mjs): max(11, Einstellung), fehlend oder
+   ungültig (auch über 24 h) 11. */
+const ruheStreng = (e) => ruhezeitWirksam(e && e.ruhezeit);
 /** Prüfstand des Bestands: ruhezeit = max(11, Einstellung); sonst unverändert (eigenes Objekt). */
 const pruefstand = (m) => ({ ...m, einstellungen: { ...m.einstellungen, ruhezeit: ruheStreng(m.einstellungen) } });
 const gesetzStaende = new WeakMap();

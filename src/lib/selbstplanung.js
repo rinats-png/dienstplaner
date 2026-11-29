@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
-import { pad, addDays, dim_, dauer, fenster } from "../regelwerk.js";
+import { pad, addDays, dim_, dauer, fenster, ruhezeitWirksam } from "../regelwerk.js";
 import { heute } from "./datum.js";
 import { sperrtArt, ruhezeitStufe } from "../warnstufen.js";
 import { mindestFuer } from "../../server/lib/isteinfrieren.mjs";
@@ -42,7 +42,7 @@ export function ruhezeitVerletzt(m, davor, danach, datumDavor) {
   const [, ende1] = fenster(d1, davor);
   const [start2] = fenster(d2, danach);
   const ruhe = (start2 - ende1) / 60;
-  return ruhe < (m.einstellungen.ruhezeit || 11);
+  return ruhe < ruhezeitWirksam((m.einstellungen || {}).ruhezeit);   // nie unter 11 h (regelwerk.mjs)
 }
 
 /** Die laufende Selbstplanungsrunde, falls es eine gibt. */

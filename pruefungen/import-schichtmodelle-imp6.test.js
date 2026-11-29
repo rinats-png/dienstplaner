@@ -126,10 +126,13 @@ describe("IMP-6 Prüfung mit der bestehenden Planprüfung und den Dienstarten de
     /* Kein Auto-Fix: das Modell bleibt, wie es geliefert wurde. */
     expect(r.modelle[0].tage).toEqual(["da-S", "da-F", null]);
   });
-  it("die Grenze kommt aus den Einstellungen des Betriebs (Ruhezeit 8 h → kein Befund)", () => {
+  it("eine Einstellung unter 11 h senkt die Grenze nicht (Ruhezeit 8 h → Befund mit Hinweis; Betreiberentscheidung 2026-11-29)", () => {
+    /* Bis 2026-11-29: „Ruhezeit 8 h → kein Befund“. Eine Einstellung ist kein Nachweis einer Ausnahme; es gelten 11 h. */
     const r = analyse({ "Kurzwechsel": ["S", "F", "-"] }, null, "2026-06-01", "2026-06-06",
       { mandant: betrieb({ einstellungen: { ruhezeit: 8, maxFolge: 6, maxNachtFolge: 4 } }) });
-    expect(r.befunde.filter((b) => b.art === "ruhezeit")).toEqual([]);
+    const ruhe = r.modelle[0].befunde.filter((b) => b.art === "ruhezeit");
+    expect(ruhe.length).toBeGreaterThan(0);
+    expect(ruhe[0].text).toContain("Einstellung Ruhezeit 8 h unter 11 h; gesetzliche 11 h angewendet");
   });
   it("dasselbe Kürzel mit den Zeiten eines anderen Betriebs ergibt keinen Verstoß", () => {
     const andere = [da("F", "09:00", "17:00"), da("S", "12:00", "20:00")];
