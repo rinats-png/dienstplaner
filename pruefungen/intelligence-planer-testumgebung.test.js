@@ -399,4 +399,22 @@ describe("5. Seed und Spec", () => {
     expect(ausnahmen.filter((x) => flaechen.includes(x.flaeche))).toEqual([]);
     for (const f of flaechen) expect(lies("e2e/barrierefreiheit.spec.mjs").includes(`"${f}"`), f).toBe(false);
   });
+  it("E2E-Stabilisierung (CI #623): Wartebedingungen vor den Planer-Wegen, Antworten ausdrücklich geprüft", () => {
+    const spec = lies("e2e/intelligence-planer.spec.mjs");
+    /* Jede Bedienung von „Vorschlag erstellen“ und „Auswahl prüfen“ läuft über wegAntwort (Status + Kennung) nach der Schreibruhe. */
+    expect(spec.includes('knopf(page, "Auswahl prüfen").click();')).toBe(false);
+    expect(spec.includes('knopf(page, "Vorschlag erstellen").click();')).toBe(false);
+    const zahl = (re) => (spec.match(re) || []).length;
+    expect(zahl(/wegAntwort\(page, "planer-uebernahme", \(\) => .*, 200\);/g)).toBe(2);
+    expect(zahl(/wegAntwort\(page, "planer-vorschlag", \(\) => .*, 201\);/g)).toBe(2);
+    expect(zahl(/await schreibruhe\(page\);\r?\n\s+await wegAntwort\(/g)).toBe(4);
+    /* Vor dem Prüfen: Auswahl sichtbar gesetzt (alle gedrückt, Zählung N von N, Knopf aktiv). */
+    const vor = spec.slice(spec.indexOf('await knopf(page, "Alle auswählen").click();'), spec.indexOf('wegAntwort(page, "planer-uebernahme"'));
+    expect(vor).toContain(`locator('button[aria-pressed="true"]')).toHaveCount(n)`);
+    expect(vor).toContain("von ${n} ausgewählt");
+    expect(vor).toContain('knopf(page, "Auswahl prüfen")).toBeEnabled()');
+    /* Jede Seite, die zumPlan nutzt, verfolgt ihre Schreibvorgänge vor der Anmeldung; der erste Test endet mit der Schreibruhe. */
+    expect(spec).toMatch(/if \(!SCHREIBEN\.has\(page\)\) SCHREIBEN\.set\(page, await schreibvorgaengeVerfolgen\(page\)\);\r?\n\s+await anmeldenMitCode/);
+    expect(zahl(/await schreibruhe\(page\);   \/\/ kein offener Schreibvorgang/g)).toBe(1);
+  });
 });

@@ -14,7 +14,7 @@
    7. Thema dunkel: geöffnete Fläche — axe
    Gate wie die übrige Suite (e2e/hilfen.mjs axePruefen: WCAG 2.2 AA inkl. target-size, serious/critical rot). Gegen einen fremden
    Container (Staging-Gate, E2E_EXTERN_ADMIN) gibt es die Testumgebung nicht: dann übersprungen. */
-import { test, expect, anmeldenMitCode, geheZu, axePruefen } from "./hilfen.mjs";
+import { test, expect, anmeldenMitCode, geheZu, axePruefen, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
 import { planerUmgebung } from "./planer-testumgebung.mjs";
 import { PLANER_YM, PLANER_YM_FOLGE, PERSONEN_NAMEN } from "./planer-seed.mjs";
 
@@ -34,11 +34,30 @@ const zugang = (testInfo, k) => {
 const flaeche = (page) => page.locator('[data-testid="planer-vorschlag"]');
 const knopf = (page, name) => flaeche(page).getByRole("button", { name, exact: true });
 
+/* E2E-Stabilisierung (CI #623, 360x740; Ursache nicht belegt, siehe WP-I7-nachweis.md): Der Vorschlag ist an den Inhalt des Betriebs
+   gebunden (vorschlagBasis: Abweichungen, Personen, Regeln, Einstellungen). Ein PUT /api/bestand DIESER Seite zwischen „Vorschlag erstellen“
+   und „Auswahl prüfen“ ließe die Prüfung zu Recht scheitern (seit-vorschlag-geaendert, fail closed). SCHREIBEN gilt je Seite: Die
+   Schreibruhe wartet nur auf PUTs, die diese Seite bereits angefragt hat — nicht auf einen keepalive-PUT, der erst beim Schließen
+   (pagehide) einer Seite entsteht, auch nicht auf den der Seite des vorigen Tests. Der eigentliche Gewinn ist die Diagnose: Die Antworten
+   der Planer-Wege werden ausdrücklich geprüft; ein Fehlschlag nennt Status und Kennung oder läuft in die Zeitgrenze der Antwort, statt
+   eines stummen „element(s) not found“. */
+const SCHREIBEN = new WeakMap();
 /** Anmelden, Monatsplan öffnen und bis zum Monat `ym` blättern (Zeitwahl „Weiter“/„Zurück“). */
 async function zumPlan(page, testInfo, k, ym = PLANER_YM) {
+  if (!SCHREIBEN.has(page)) SCHREIBEN.set(page, await schreibvorgaengeVerfolgen(page));
   await anmeldenMitCode(page, zugang(testInfo, k));
   await geheZu(page, "Monatsplan");
   await monatWaehlen(page, ym);
+}
+/** Bis jeder schon angefragte PUT /api/bestand dieser Seite beantwortet ist (Bedingung, keine Wartezeit; nicht ein erst beim Schließen entstehender). */
+const schreibruhe = async (page) => { const v = SCHREIBEN.get(page); if (v) await v.abgeschlossen(); };
+const istWeg = (weg) => (r) => r.request().method() === "POST" && new URL(r.url()).pathname === `/api/${weg}`;
+/** Antwort eines Planer-Wegs zu einer Bedienung abwarten und prüfen; die Kennung steht bei einem Fehlschlag in der Meldung. */
+async function wegAntwort(page, weg, bedienen, erwartet) {
+  const [a] = await Promise.all([page.waitForResponse(istWeg(weg), { timeout: 60000 }), bedienen()]);
+  const d = await a.json().catch(() => ({}));
+  expect({ status: a.status(), code: d && d.code ? d.code : null }, `Antwort von /api/${weg}`).toEqual({ status: erwartet, code: null });
+  return d;
 }
 async function monatWaehlen(page, ym) {
   const zeit = page.getByRole("group", { name: "Zeitraum wechseln" }).first();
@@ -56,7 +75,8 @@ async function oeffnen(page) {
   await expect(knopf(page, "Planvorschlag ausblenden")).toHaveAttribute("aria-expanded", "true");
 }
 async function erstellen(page) {
-  await knopf(page, "Vorschlag erstellen").click();
+  await schreibruhe(page);
+  await wegAntwort(page, "planer-vorschlag", () => knopf(page, "Vorschlag erstellen").click(), 201);
   await expect(flaeche(page).getByText(/^\d+ Einteilungen? vorgeschlagen\.$/)).toBeVisible({ timeout: 60000 });
   await expect(flaeche(page).locator('[data-testid="planer-bericht"]'), "Erfüllungsbericht sichtbar").toBeVisible();
 }
@@ -79,6 +99,7 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await zumPlan(page, testInfo, "leitung");
     await expect(knopf(page, "Planvorschlag anzeigen")).toHaveAttribute("aria-expanded", "false");
     await axePruefen(page, testInfo, "planer-geschlossen");
+    await schreibruhe(page);   // kein offener Schreibvorgang dieser Seite, der schon angefragt ist (ein keepalive-PUT beim Schließen entsteht erst danach)
   });
 
   test("geöffnete Flächen: Vorschlag, Erfüllungsbericht, geprüfte Auswahl, geprüfte Rücknahme (nichts geschrieben)", async ({ page }, testInfo) => {
@@ -94,7 +115,15 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await axePruefen(page, testInfo, "planer-vorschlag-offen");
 
     await knopf(page, "Alle auswählen").click();
-    await knopf(page, "Auswahl prüfen").click();
+    /* Erst prüfen, wenn die Auswahl sichtbar gesetzt ist: jede Einteilung gedrückt und die Zählung „N von N ausgewählt“. */
+    const zeilen = flaeche(page).getByRole("list", { name: "Vorgeschlagene Einteilungen", exact: true }).locator(":scope > li");
+    const n = await zeilen.count();
+    expect(n).toBeGreaterThan(0);
+    await expect(flaeche(page).locator('button[aria-pressed="true"]')).toHaveCount(n);
+    await expect(flaeche(page).getByText(`${n} von ${n} ausgewählt`)).toBeVisible();
+    await expect(knopf(page, "Auswahl prüfen")).toBeEnabled();
+    await schreibruhe(page);
+    await wegAntwort(page, "planer-uebernahme", () => knopf(page, "Auswahl prüfen").click(), 200);
     /* Der Satz steht sichtbar (strong) und gleichlautend in der Ansage-Region (nurLeser): sichtbar geprüft wird der sichtbare. */
     await expect(flaeche(page).locator("strong").filter({ hasText: /^Geprüft: \d+ Einteilungen? können übernommen werden\./ })).toBeVisible({ timeout: 30000 });
     await expect(knopf(page, "Übernahme bestätigen")).toBeVisible();
@@ -109,6 +138,7 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await knopf(page, "Abbrechen").click();
     await expect(knopf(page, "Rücknahme bestätigen")).toHaveCount(0);
     await expect(rueckPunkte(page), "nichts zurückgenommen").toHaveCount(n0);
+    await schreibruhe(page);
   });
 
   test("Tastatur: Öffnen, Tab-Reihenfolge, Erstellen, Auswahl, Prüfen, Bestätigen, Rücknahme (Fokus auf den Ergebnissen)", async ({ page }, testInfo) => {
@@ -122,7 +152,8 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await knopf(page, "Planvorschlag ausblenden").focus();
     await page.keyboard.press("Tab");
     await expect(knopf(page, "Vorschlag erstellen")).toBeFocused();
-    await page.keyboard.press("Enter");
+    await schreibruhe(page);
+    await wegAntwort(page, "planer-vorschlag", () => page.keyboard.press("Enter"), 201);
     await expect(flaeche(page).getByText(/^\d+ Einteilungen? vorgeschlagen\.$/)).toBeVisible({ timeout: 60000 });
 
     /* Keine positive Tab-Reihenfolge in der Fläche; von „Vorschlag erstellen“ an folgt Tab der Reihenfolge im Dokument. */
@@ -153,7 +184,8 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await expect(erste).toHaveAttribute("aria-pressed", "true");
     await expect(erste).toHaveAccessibleName(/^Ausgewählt \(Einteilung übernehmen\): /);
     await knopf(page, "Auswahl prüfen").focus();
-    await page.keyboard.press("Enter");
+    await schreibruhe(page);
+    await wegAntwort(page, "planer-uebernahme", () => page.keyboard.press("Enter"), 200);
     await expect(knopf(page, "Übernahme bestätigen")).toBeVisible({ timeout: 30000 });
     await knopf(page, "Übernahme bestätigen").focus();
     await page.keyboard.press("Enter");
@@ -177,6 +209,7 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     const zurueck = flaeche(page).getByRole("heading", { level: 4, name: /^Rücknahme gespeichert: 1 Einteilung/ });
     await expect(zurueck, "Fokus nach der Rücknahme auf der Ergebnisüberschrift").toBeFocused({ timeout: 30000 });
     await expect(rueckPunkte(page)).toHaveCount(n0, { timeout: 30000 });
+    await schreibruhe(page);
   });
 
   test("Monatswechsel (Planung): der Vorschlag gilt nur für seinen Monat", async ({ page }, testInfo) => {
@@ -191,6 +224,7 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await monatWaehlen(page, PLANER_YM);
     await expect(flaeche(page).getByText(/vorgeschlagen\.$/), "alter Vorschlag nach dem Zurückwechseln verworfen").toHaveCount(0);
     await expect(rueckPunkte(page), "Liste des Monats neu gelesen").toHaveCount(n0, { timeout: 30000 });
+    await schreibruhe(page);
   });
 
   for (const [k, ansicht] of [["subplaner", "Personaleinsatz"], ["betriebsrat", "Monatsplan"], ["mitarbeiter", "Mein Plan"]]) {
@@ -230,5 +264,6 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     await oeffnen(page);
     await erstellen(page);
     await axePruefen(page, testInfo, "planer-dunkel-offen");
+    await schreibruhe(page);
   });
 });
