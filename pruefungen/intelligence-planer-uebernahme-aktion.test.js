@@ -880,3 +880,148 @@ describe("9. Vor Freigabe von PLANER_AN: Grenze der Vorschläge je Besitzer stat
     for (const id of [...ids.slice(1), sechs.vorschlag]) expect(roh(id), id).not.toBeNull();
   });
 });
+
+/* ------------------------------------------------------------------ 10. T0 */
+describe("10. WP-I7 T0: Sichtbarkeitssperre der Planvorschlag-Wege (Betreiberentscheidung 2026-11-28 b)", { timeout: 300000 }, () => {
+  const aendern = async (name, f) => { const b = kopie((await lesen(name)).bestand); f(b.mandanten[0], b); await S.B.bestandSchreiben(S.laden(), name, b, { durch: "Pruefung" }); };
+  const veroeffentlicht = { status: 409, ok: false, code: "monat-veroeffentlicht", fehler: "monat-veroeffentlicht", hinweis: "entwurfsweg" };
+  const sichtbar = { status: 409, ok: false, code: "plan-sichtbar", fehler: "plan-sichtbar", hinweis: "planfreigabe" };
+  const ohnePflicht = (mehr = {}) => { const g = bestandFuer(); g.mandanten[0].einstellungen.planFreigabePflicht = false; Object.assign(g.mandanten[0], mehr); return g; };
+  /** Eine Übernahme (Rückgängig-Datensatz `u`) und danach ein neuer, offener Vorschlag `v` desselben Monats. */
+  const offen = async (r) => {
+    const { u } = await uebernommen(r, 2);
+    const v = await vorschlag(r);
+    expect(v.status, JSON.stringify(v).slice(0, 300)).toBe(201);
+    return { v, u };
+  };
+
+  it("veröffentlichter Monat: Vorschlag, Übernahme (Prüfung und Bestätigung) und Rücknahme `monat-veroeffentlicht` — nichts gerechnet, nichts geschrieben; die Absage trägt nur Kennung und Hinweis", async () => {
+    const r = await raum({ bestand: (() => { const g = bestandFuer(); g.mandanten[0].freigaben = { [YM]: { am: T0, von: "l1" } }; return g; })() });
+    frei(true);
+    const vorher = await abdruck(r.name);
+    const n0 = laeufe();
+    const x = await vorschlag(r);
+    expect(x).toEqual(veroeffentlicht);   // genau diese Schlüssel: kein Tag, kein Monat, keine Freigabedaten, keine Person
+    expect(laeufe()).toBe(n0);
+    expect(await abdruck(r.name)).toBe(vorher);
+    /* Vorschlag und Übernahme im Entwurf, danach veröffentlicht: keine weitere Übernahme, keine Rücknahme der früheren. */
+    const r2 = await raum();
+    const { v, u } = await offen(r2);
+    await aendern(r2.name, (m) => { m.freigaben = { [YM]: { am: T0, von: "l1" } }; });
+    const vorher2 = await abdruck(r2.name);
+    for (const y of [await uebernehmen(v.vorschlag, [0], r2.t.LT), await uebernehmen(v.vorschlag, [0], r2.t.LT, false),
+      await zuruecknehmen(u.uebernahme, r2.t.LT), await zuruecknehmen(u.uebernahme, r2.t.LT, false)]) expect(y).toEqual(veroeffentlicht);
+    expect(await abdruck(r2.name)).toBe(vorher2);
+    /* Entwurfsweg: die Leitung nimmt die Freigabe zurück — Vorschlag und Rücknahme gehen wieder (Regression). */
+    await aendern(r2.name, (m) => { m.freigaben = {}; });
+    const w = await vorschlag(r2);
+    expect(w.status, JSON.stringify(w).slice(0, 300)).toBe(201);
+    const z = await zuruecknehmen(u.uebernahme, r2.t.LT);
+    expect(z.status, JSON.stringify(z).slice(0, 300)).toBe(200);
+  });
+
+  it("veröffentlicht nach dem Vorschlag: der gehaltene Vorschlag wird nicht verbraucht und ist nach Rücknahme der Freigabe wieder übernehmbar", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await vorschlag(r);
+    expect(v.status).toBe(201);
+    await aendern(r.name, (m) => { m.freigaben = { [YM]: { am: T0, von: "l1" } }; });
+    expect(await uebernehmen(v.vorschlag, [0], r.t.LT)).toEqual(veroeffentlicht);
+    expect(S.A._vorschlaege.roh(v.vorschlag)).not.toBeNull();
+    await aendern(r.name, (m) => { m.freigaben = {}; });
+    const u = await uebernehmen(v.vorschlag, [0], r.t.LT);
+    expect(u.status, JSON.stringify(u).slice(0, 300)).toBe(200);
+  });
+
+  it("Betrieb ohne Planfreigabe (Beschäftigte sehen alles): Vorschlag, Übernahme und Rücknahme `plan-sichtbar`, nichts gerechnet oder geschrieben", async () => {
+    const r = await raum({ bestand: ohnePflicht() });
+    frei(true);
+    const vorher = await abdruck(r.name);
+    const n0 = laeufe();
+    expect(await vorschlag(r)).toEqual(sichtbar);
+    expect(laeufe()).toBe(n0);
+    expect(await abdruck(r.name)).toBe(vorher);
+    const r2 = await raum();
+    const { v, u } = await offen(r2);
+    await aendern(r2.name, (m) => { m.einstellungen.planFreigabePflicht = false; delete m.freigaben; });
+    const vorher2 = await abdruck(r2.name);
+    for (const y of [await uebernehmen(v.vorschlag, [0], r2.t.LT), await uebernehmen(v.vorschlag, [0], r2.t.LT, false),
+      await zuruecknehmen(u.uebernahme, r2.t.LT), await zuruecknehmen(u.uebernahme, r2.t.PL, false)]) expect(y).toEqual(sichtbar);
+    expect(await abdruck(r2.name)).toBe(vorher2);
+  });
+
+  it("tagesgenau: ein ANDERER Monat freigegeben (keine Pflicht) — Entwurfsmonat bleibt übernehmbar und rücknehmbar (Regression); nach der Freigabe gesperrt", async () => {
+    const r = await raum({ bestand: ohnePflicht({ freigaben: { "2026-11": { am: T0, von: "l1" } } }) });
+    const { v, u } = await offen(r);   // Dezember ist Entwurf
+    const p = await uebernehmen(v.vorschlag, [0], r.t.LT, false);
+    expect(p.status, JSON.stringify(p).slice(0, 300)).toBe(200);
+    const z = await zuruecknehmen(u.uebernahme, r.t.LT, false);
+    expect(z.status, JSON.stringify(z).slice(0, 300)).toBe(200);
+    await aendern(r.name, (m) => { m.freigaben[YM] = { am: T0, von: "l1" }; });
+    expect(await uebernehmen(v.vorschlag, [0], r.t.LT)).toEqual(veroeffentlicht);
+    expect(await zuruecknehmen(u.uebernahme, r.t.LT)).toEqual(veroeffentlicht);
+  });
+
+  it("Reihenfolge: Rolle, Planer-Freigabe, Besitz und Mandant VOR der Sichtbarkeit — die Absage verrät den Freigabestand nie an Unberechtigte oder fremde Betriebe", async () => {
+    const a = await raum({ id: "m-a" });
+    const b = await raum({ id: "m-b" });
+    const { v, u } = await offen(a);
+    await aendern(a.name, (m) => { m.freigaben = { [YM]: { am: T0, von: "l1" } }; });
+    const vorher = [await abdruck(a.name), await abdruck(b.name)];
+    for (const k of ["SV", "MA", "BR", "KD", "DLT", "DPL"])
+      for (const x of [await vorschlag(a, a.t[k]), await uebernehmen(v.vorschlag, [0], a.t[k]), await zuruecknehmen(u.uebernahme, a.t[k])])
+        expect([x.status, x.code], k).toEqual([403, "keine-berechtigung"]);
+    expect((await uebernehmen(v.vorschlag, [0], b.t.LT)).code).toBe("vorschlag-unbekannt");
+    for (const bestaetigt of [false, true]) expect((await zuruecknehmen(u.uebernahme, b.t.LT, bestaetigt)).code).toBe("rueckgaengig-unbekannt");
+    frei(false);
+    expect((await vorschlag(a)).code).toBe("planer-nicht-freigegeben");
+    expect((await uebernehmen(v.vorschlag, [0], a.t.LT)).code).toBe("planer-nicht-freigegeben");
+    expect(await zuruecknehmen(u.uebernahme, a.t.LT)).toEqual(veroeffentlicht);   // C-4: Rücknahme ohne Planer-Freigabe, aber nie an der Sperre vorbei
+    expect([await abdruck(a.name), await abdruck(b.name)]).toEqual(vorher);
+  });
+
+  it("fail closed: `freigaben` unlesbar (kein einfaches Objekt) → `betrieb-ungueltig` auf allen drei Wegen, auch mit Planfreigabe-Pflicht; null gilt als keine Freigabe", async () => {
+    for (const kaputt of ["kaputt", ["2026-12"], 7, true]) {
+      const r = await raum();
+      const { v, u } = await offen(r);
+      await aendern(r.name, (m) => { m.freigaben = kaputt; });
+      const vorher = await abdruck(r.name);
+      const n0 = laeufe();
+      for (const y of [await vorschlag(r), await uebernehmen(v.vorschlag, [0], r.t.LT), await uebernehmen(v.vorschlag, [0], r.t.LT, false),
+        await zuruecknehmen(u.uebernahme, r.t.LT), await zuruecknehmen(u.uebernahme, r.t.LT, false)])
+        expect([y.status, y.code], JSON.stringify(kaputt)).toEqual([422, "betrieb-ungueltig"]);
+      expect(laeufe()).toBe(n0);
+      expect(await abdruck(r.name)).toBe(vorher);
+    }
+    const r = await raum();
+    await aendern(r.name, (m) => { m.freigaben = null; });
+    frei(true);
+    expect((await vorschlag(r)).status).toBe(201);   // Pflicht an, nichts freigegeben: alles Entwurf
+  });
+
+  it("die eine Prüfung (planerSichtbarGrund) für Planvorschlag und Verbessern: Tabelle, unlesbarer Tag, ungültiges Heute; keine zweite Fassung im Verbessern-Weg", async () => {
+    const g = S.A.planerSichtbarGrund;
+    const m = { einstellungen: { planFreigabePflicht: true }, freigaben: { "2026-12": { am: T0 } } };
+    const H = "2026-11-27";
+    expect(g(m, ["2027-01-05"], H)).toBe(null);
+    expect(g(m, ["2026-11-27", "2026-11-01"], H)).toBe(null);   // bis heute: zählt nicht (dafür „vergangen“)
+    expect(g({ ...m, freigaben: { "2026-11": { am: T0 } } }, ["2026-11-27"], H)).toBe(null);
+    expect(g(m, ["2027-01-05", "2026-12-01"], H)).toEqual({ grund: "monat-veroeffentlicht", hinweis: "entwurfsweg" });
+    expect(g({ ...m, einstellungen: {}, freigaben: {} }, ["2027-01-05"], H)).toEqual({ grund: "plan-sichtbar", hinweis: "planfreigabe" });
+    expect(g({ ...m, einstellungen: {}, freigaben: { "2027-02": { am: T0 } } }, ["2027-01-05"], H)).toBe(null);   // Freigabe genutzt, Januar Entwurf
+    expect(g({ ...m, freigaben: { "2026-12": null } }, ["2026-12-01"], H)).toBe(null);   // zurückgenommen: Entwurf (wie sicht.mjs)
+    expect(g(m, ["2027-1-5"], H)).toEqual({ grund: "betrieb-ungueltig" });
+    expect(g(m, [""], H, "rueckgaengig-ungueltig")).toEqual({ grund: "rueckgaengig-ungueltig" });
+    expect(g(m, ["2027-01-05"], "gestern")).toEqual({ grund: "zeit-ungueltig" });
+    expect(g(null, [], H)).toEqual({ grund: "betrieb-ungueltig" });
+    expect(g(m, "2027-01-05", H)).toEqual({ grund: "betrieb-ungueltig" });
+    expect(S.A.planerSatzTage({ eintraege: [{ schluessel: "p1|2026-12-05" }, { schluessel: 3 }, null] })).toEqual(["2026-12-05", "", ""]);
+    expect(S.A.planerSatzTage({})).toEqual([""]);
+    expect(S.A.planerMonatstage("2028-02")).toHaveLength(29);
+    const q = (await readFile(path.join(WURZEL, "server/lib/planer-verbessern-aktion.mjs"), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(q).toContain("planerSichtbarGrund(");
+    for (const x of ["istEntwurfstag", "planFreigabeAktiv", "freigegebeneMonate"]) expect(q.includes(x), x).toBe(false);
+    const p = (await readFile(path.join(WURZEL, "server/lib/planer-aktion.mjs"), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(p.match(/sichtbarAbsage\(m, /g) || []).toHaveLength(3);   // Vorschlag, Übernahme, Rücknahme
+  });
+});

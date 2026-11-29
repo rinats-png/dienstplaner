@@ -35,11 +35,11 @@ import { PLANER_AN } from "./engine/planer.mjs";
 import { planVerbessern, verbesserungNachrechnen, verbessernNeueBefunde, VERBESSERN_GRENZE, VERBESSERN_NICHT_BEWERTET } from "./engine/planer-verbessern.mjs";
 import { vorschlagBasis, planerSperre, patchAnwenden, ersetzenAnwenden, ersetzenRueckgaengigPruefen, ersetzenRueckgaengigAnwenden, ERSETZEN_ART,
   ERSETZEN_PROTOKOLL, benutzerkennungOk } from "./engine/planer-uebernahme.mjs";
-import { kontextAus, planerAktionErlaubt, planerSchreiben, planerProtokoll, planerAenderungen, planerBetrieb, planerUnterbesetzt } from "./planer-aktion.mjs";
+import { kontextAus, planerAktionErlaubt, planerSchreiben, planerProtokoll, planerAenderungen, planerBetrieb, planerUnterbesetzt, planerSichtbarGrund,
+  planerMonatstage as tageDes, planerSatzTage } from "./planer-aktion.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { bestandLesenStreng, unterRaumsperre } from "./bestand.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
-import { freigegebeneMonate, planFreigabeAktiv, istEntwurfstag } from "./planfreigabe.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
 
 /** Die Wege dieser Aktion (Pfad nach „/api/“). */
@@ -81,21 +81,16 @@ const STATUS = Object.freeze({
 const statusVon = (code) => STATUS[code] || 409;
 const nein = (code, mehr = {}) => ({ status: statusVon(code), ausgang: "abgewiesen", spur: `Verbessern: ${code}`, daten: { ok: false, code, fehler: code, ...mehr } });
 /**
- * Sehen Beschäftigte einen der Tage schon (planfreigabe.mjs istEntwurfstag)? Ein Tag nach heute ist nur dann Entwurf, wenn die Planfreigabe im
- * Betrieb wirkt (Pflicht oder mindestens ein freigegebener Monat) UND sein Monat nicht freigegeben ist; sonst ist er sichtbar und darf durch
- * Intelligence nie geändert werden (Betreiberentscheidung 2026-11-28 b). Tagesgenau; Tage bis heute sind ohnehin gesperrt (vergangen).
- * null = alle Tage sind Entwurf; sonst die Absage: `monat-veroeffentlicht` (Monat freigegeben, Hinweis entwurfsweg) bzw. `plan-sichtbar`
- * (Betrieb nutzt die Planfreigabe nicht: nichts ist Entwurf, Hinweis planfreigabe).
- * @param {any} m @param {string[]} tage @param {string} heute
+ * Sehen Beschäftigte einen der Tage schon? Die EINE Sichtbarkeitssperre (planer-aktion.mjs sichtbarGrund, gemeinsam mit dem Planvorschlag,
+ * WP-I7 T0): ein Tag nach heute ist nur Entwurf, wenn die Planfreigabe wirkt UND sein Monat nicht freigegeben ist (Betreiberentscheidung
+ * 2026-11-28 b). null = alle Tage sind Entwurf; sonst die Absage `monat-veroeffentlicht` (Hinweis entwurfsweg), `plan-sichtbar` (Hinweis
+ * planfreigabe) oder bei unlesbaren Freigabedaten `betrieb-ungueltig`.
+ * @param {any} m @param {string[]} tage @param {string} heute @param {string} [ungueltig]
  */
-function sichtbarAbsage(m, tage, heute) {
-  if (!planFreigabeAktiv(m)) return nein("plan-sichtbar", { hinweis: "planfreigabe" });
-  for (const d of tage) if (d > heute && !istEntwurfstag(m, d, heute))
-    return freigegebeneMonate(m).has(d.slice(0, 7)) ? nein("monat-veroeffentlicht", { hinweis: "entwurfsweg" }) : nein("plan-sichtbar", { hinweis: "planfreigabe" });
-  return null;
+function sichtbarAbsage(m, tage, heute, ungueltig) {
+  const g = planerSichtbarGrund(m, tage, heute, ungueltig);
+  return g ? nein(g.grund, g.hinweis ? { hinweis: g.hinweis } : {}) : null;
 }
-/** Alle Tage eines Monats JJJJ-MM. */
-const tageDes = (ym) => { const n = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate(); return Array.from({ length: n }, (_, i) => `${ym}-${String(i + 1).padStart(2, "0")}`); };
 const abgelehntAus = (r) => (Array.isArray(r.abgelehnt) ? { abgelehnt: r.abgelehnt.map((a) => ({ index: a.index, grund: a.grund })) } : {});
 const rumpfNur = (rumpf, felder) => istObjekt(rumpf) && Object.keys(rumpf).every((k) => felder.includes(k));
 
@@ -376,7 +371,7 @@ export async function verbessernRueckgaengig({ store, sitzung, rumpf, jetzt }) {
     const heute = betriebstag(jetzt);
     const gilt = rueckgaengigFaellig({ [RUECKGAENGIG_FELD]: [satz] }, heute, { abgeschlossen: (ym) => monatAbgeschlossen(m, ym) }).rest.length === 1;
     if (!gilt) return nein(monatAbgeschlossen(m, satz.ym) ? "monat-abgeschlossen" : "rueckgaengig-abgelaufen");
-    const sichtbar = sichtbarAbsage(m, (Array.isArray(satz.eintraege) ? satz.eintraege : []).map((e) => String(e && e.schluessel).slice(-10)), heute);
+    const sichtbar = sichtbarAbsage(m, planerSatzTage(satz), heute, "rueckgaengig-ungueltig");
     if (sichtbar) return sichtbar;
     if (!imBetrieb(m, benutzer)) return nein("benutzerkennung-fehlt");
     if (!bestaetigt) {

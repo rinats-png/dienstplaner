@@ -22,7 +22,8 @@ import * as PL from "../server/lib/engine/planer.mjs";
 import { PLANER_AGGREGATE_AN } from "../server/lib/engine/planeraggregate.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { vorschlagBasis, uebernahmePruefen, uebernahmeAnwenden, rueckgaengigPruefen, rueckgaengigAnwenden, patchAnwenden, darfUebernehmen,
-  UEBERNAHME_PROTOKOLL } from "../server/lib/engine/planer-uebernahme.mjs";
+  UEBERNAHME_PROTOKOLL, BASIS_OHNE_PERSONENFELDER } from "../server/lib/engine/planer-uebernahme.mjs";
+import { mitteilungenErzeugen } from "../server/lib/mitteilungen.mjs";
 
 /* Nur für den Zweig KI_PAUSIERT der Planer-Entscheidung (sonst immer die echte Funktion): globalThis.__kiCode setzt den Code. */
 vi.mock("../server/lib/ki-steuerung.mjs", async (original) => {
@@ -101,6 +102,62 @@ describe("1. Basis-Fingerprint", () => {
       "Abwesenheit weit weg": (x) => { x.abwesenheiten = [{ id: "a2", personId: "p2", art: "urlaub", von: "2027-04-01", bis: "2027-04-02" }]; },
     };
     for (const [n, f] of Object.entries(gleich)) expect(mit(f), n).toBe(b);
+  });
+  it("T0 Basis-Projektion: regelrelevante Personenfelder ändern die Basis, Erreichbarkeit/Zustellung/Push/Kalender/Darstellung nicht", () => {
+    const m = klein();
+    m.personen[0] = { ...m.personen[0], email: "p1@example.invalid", telefon: "0000", pushSchluessel: { endpoint: "https://example.invalid/x" } };
+    const b = vorschlagBasis(m, YM);
+    const mit = (f) => { const x = structuredClone(m); f(x.personen[0], x); return vorschlagBasis(x, YM); };
+    /* Felder, die Planer, Regeln, Besetzung oder Personentag lesen (Auswahl aus planungsreife.mjs, plan.mjs, einsatz.mjs, regelwerk.mjs) — dazu ein
+       unbekanntes Feld: nicht ausgeschlossen heißt im Fingerprint (fail closed). */
+    const anders = {
+      wochenstunden: (p) => { p.wochenstunden = 30; }, qualifikationen: (p) => { p.qualifikationen = ["q"]; }, status: (p) => { p.status = "gesperrt"; },
+      austritt: (p) => { p.austritt = "2026-12-15"; }, eintritt: (p) => { p.eintritt = "2026-12-02"; }, zugehoerigkeit: (p) => { p.zugehoerigkeit = []; },
+      bereich: (p) => { p.bereich = "ALLE"; }, rolle: (p) => { p.rolle = "planer"; }, imSchichtdienst: (p) => { p.imSchichtdienst = false; },
+      wunschfrei: (p) => { p.wunschfrei = ["2026-12-24"]; }, verfuegbarkeit: (p) => { p.verfuegbarkeit = { mo: false }; }, einschraenkungen: (p) => { p.einschraenkungen = ["nacht"]; },
+      geburtsdatum: (p) => { p.geburtsdatum = "2010-01-01"; }, planungsregeln: (p) => { p.planungsregeln = [{ art: "x" }]; }, schichtmodell: (p) => { p.schichtmodell = "m2"; },
+      teilzeit: (p) => { p.teilzeit = true; }, springer: (p) => { p.springer = true; }, nachname: (p) => { p.nachname = "Anders"; }, kuenftigesFeld: (p) => { p.kuenftigesFeld = 1; },
+      "Person dazu": (_, x) => { x.personen.push({ id: "p9" }); }, "Person weg": (_, x) => { x.personen.pop(); },
+    };
+    for (const [n, f] of Object.entries(anders)) expect(mit(f), n).not.toBe(b);
+    for (const k of BASIS_OHNE_PERSONENFELDER) {
+      expect(mit((p) => { p[k] = `neu-${k}`; }), `${k} gesetzt`).toBe(b);
+      expect(mit((p) => { delete p[k]; p[k] = { x: 1 }; }), `${k} als Objekt`).toBe(b);
+    }
+    expect(mit((p) => { delete p.email; delete p.telefon; delete p.pushSchluessel; }), "Kontakt entfernt").toBe(b);
+    /* Der echte Schreibweg einer Push-Anmeldung (mitteilungen.mjs macht daraus den Merker true) verbraucht keinen Vorschlag. */
+    const neu = mitteilungenErzeugen(m, { ...m, personen: m.personen.map((p, i) => (i === 0 ? { ...p, pushSchluessel: { endpoint: "https://example.invalid/y" } } : p)) }, "p1");
+    expect(neu.personen[0].pushSchluessel).toBe(true);
+    expect(vorschlagBasis(neu, YM)).toBe(b);
+    /* Unlesbare Personenliste bleibt im Fingerprint (nicht projiziert). */
+    expect(vorschlagBasis({ ...m, personen: "kaputt" }, YM)).not.toBe(vorschlagBasis({ ...m, personen: "anders" }, YM));
+    expect(vorschlagBasis({ ...m, personen: [null, 3] }, YM)).not.toBe(vorschlagBasis({ ...m, personen: [null, 4] }, YM));
+  });
+  it("T0 Leitplanke: kein ausgeschlossenes Personenfeld wird von einer Regel gelesen (Importbaum von Planer, Übernahme, Verbessern, Erfüllungsbericht)", () => {
+    const wurzel = new URL("../", import.meta.url);
+    const start = ["server/lib/engine/planer.mjs", "server/lib/engine/planer-uebernahme.mjs", "server/lib/engine/planer-verbessern.mjs", "server/lib/engine/erfuellungsbericht.mjs"];
+    /* Sicht, Schreibrecht, Mitteilungen und Aufbewahrung lesen sie (dafür sind sie da) — keine Regel. */
+    const OHNE_REGEL = new Set(["server/lib/sicht.mjs", "server/lib/rechte.mjs", "server/lib/mitteilungen.mjs", "server/lib/aufbewahrung.mjs"]);
+    const gesehen = new Set();
+    const offen = [...start];
+    while (offen.length) {
+      const f = /** @type {string} */ (offen.pop());
+      if (gesehen.has(f)) continue;
+      gesehen.add(f);
+      const t = readFileSync(new URL(f, wurzel), "utf8");
+      for (const x of t.matchAll(/(?:import|export)[^"';]*?from\s*["'](\.{1,2}\/[^"']+)["']/g)) offen.push(new URL(x[1], new URL(f, wurzel)).href.slice(wurzel.href.length));
+    }
+    expect(gesehen.size).toBeGreaterThan(30);
+    /* Bekannte Namensgleichheit ohne Personenbezug: „notfall“ ist dort ein Abweichungsgrund der Zeitbestätigung (ABWEICHUNG_GRUENDE). */
+    const KEIN_PERSONENFELD = new Set(["server/lib/bestaetigungen.mjs: notfall"]);
+    const treffer = [];
+    for (const f of [...gesehen].filter((x) => !OHNE_REGEL.has(x))) {
+      let t = readFileSync(new URL(f, wurzel), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+      if (f === "server/lib/engine/planer-uebernahme.mjs") t = t.slice(0, t.indexOf("export const BASIS_OHNE_PERSONENFELDER")) + t.slice(t.indexOf("]);", t.indexOf("export const BASIS_OHNE_PERSONENFELDER")));
+      for (const k of BASIS_OHNE_PERSONENFELDER) if (new RegExp(`\\.${k}\\b|["'\`]${k}["'\`]|\\b${k}\\s*:`).test(t) && !KEIN_PERSONENFELD.has(`${f}: ${k}`)) treffer.push(`${f}: ${k}`);
+    }
+    expect(treffer).toEqual([]);
+    expect(gesehen.has("server/lib/engine/planer-uebernahme.mjs") && gesehen.has("server/lib/regelwerk.mjs") && gesehen.has("server/lib/engine/einsatz.mjs")).toBe(true);
   });
 });
 
