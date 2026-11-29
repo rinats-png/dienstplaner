@@ -407,7 +407,16 @@ describe("5. Seed und Spec", () => {
     const zahl = (re) => (spec.match(re) || []).length;
     expect(zahl(/wegAntwort\(page, "planer-uebernahme", \(\) => .*, 200\);/g)).toBe(2);
     expect(zahl(/wegAntwort\(page, "planer-vorschlag", \(\) => .*, 201\);/g)).toBe(2);
-    expect(zahl(/await schreibruhe\(page\);\r?\n\s+await wegAntwort\(/g)).toBe(4);
+    expect(zahl(/await schreibruhe\(page\);\r?\n\s+await wegAntwort\(/g)).toBe(2);
+    /* Dritter Anlauf (CI #631, 409 seit-vorschlag-geaendert): vor jedem „Vorschlag erstellen“ erst Schreibruhe, dann ruhiger Stand
+       (zweimal gleich gelesen, Bedingung mit Obergrenze, keine feste Wartezeit), erst danach die Bedienung. */
+    expect(zahl(/await schreibruhe\(page\);\r?\n\s+await standRuhe\(page\);\r?\n\s+await wegAntwort\(page, "planer-vorschlag"/g)).toBe(2);
+    const ruhe = spec.slice(spec.indexOf("async function standRuhe"), spec.indexOf("const istWeg"));
+    expect(ruhe).toContain('page.request.get("/api/bestand"');
+    expect(ruhe).toContain("jetzt === vorher");
+    expect(ruhe).toContain("timeout: 10000");
+    expect(ruhe).not.toContain("waitForTimeout");
+    expect(ruhe).not.toContain("setTimeout");
     /* Vor dem Prüfen: Auswahl sichtbar gesetzt (alle gedrückt, Zählung N von N, Knopf aktiv). */
     const vor = spec.slice(spec.indexOf('await knopf(page, "Alle auswählen").click();'), spec.indexOf('wegAntwort(page, "planer-uebernahme"'));
     expect(vor).toContain(`locator('button[aria-pressed="true"]')).toHaveCount(n)`);
