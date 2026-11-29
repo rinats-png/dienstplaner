@@ -1,6 +1,6 @@
 # Betreiberaufgaben (konsolidierte Liste)
 
-Stand 2026-11-29 · Basis `integration/release-v4` (fe1e28de) · Art: reine Dokumentation. Diese Liste gibt nichts frei, ändert keinen
+Stand 2026-11-29 (Nachführung der bereits erledigten Betreiberhandlungen; Betreiberbefehl 2026-11-29) · Basis `integration/release-v4` (fe1e28de) · Art: reine Dokumentation. Diese Liste gibt nichts frei, ändert keinen
 Code, keinen Workflow und keinen Status. Sie ersetzt die Einzelverweise in den Quellen nicht, sondern bündelt sie.
 Jede Handlung nennt ihre Fundstelle (`Datei:Abschnitt`). Was in den Quellen nicht eindeutig steht, ist als **unklar** gekennzeichnet.
 Hosts, Adressen, Schlüssel und Kontaktdaten stehen bewusst nicht in diesem Dokument.
@@ -63,46 +63,127 @@ Die Entscheidungen vom 2026-11-29 zu PR #634 stehen im Abschnitt „Entschieden 
 Stufe 1 blockiert den Erstwechsel `v4-r1` (Release-Gates G1 bis G10). Stufe 2 blockiert den Livegang mit echten Nutzern. Stufe 3 blockiert
 die Produktivaktivierung neuer Funktionen. Stufe 4 sind Workflow-Patches, die der Betreiber bündelt (kein Gate, aber CI-Lücken).
 
-| Nr | Kl. | Handlung | Stufe |
-|---|---|---|---|
-| H-01 | B | Branch-Schutz und Code-Owner-Review (F9) | 1 |
-| H-02 | B | Schreib-Deploy-Key klären (B-4/O-5) | 1 |
-| H-03 | B | Speicherziel für Sicherung außer Haus (B-7) | 1 |
-| H-04 | B | Sicherung außer Haus einrichten und laufen lassen | 1 |
-| H-05 | B | Restore-Probe | 1 |
-| H-06 | B | Probe K0–K11 auf einer Kopie (B-8/B-11, O-4) | 1 |
-| H-07 | B | Widerrufbuch-Sicherung und -Probe (BE-3), Erstwechsel-Ausnahme | 1 |
-| H-08 | B | Workflow-Patches GATE-EW3 und RST-5 übernehmen | 1 |
-| H-09 | B | Variable `STAGING_GATE_AKTIV=true` setzen | 1 |
-| H-10 | B | Staging-Lauf am Kandidaten-Digest (Migrationsprobe, G5) | 1 |
-| H-11 | B | Rückweg-Entscheidungen O-1/O-2 (G7) | 1 |
-| H-12 | B | Umgebung `produktion` mit Freigabeschutz (B-3) | 1 |
-| H-13 | C | G8/G9: Fertigstellung oder einzeln begründete Annahmen | 1 |
-| H-14 | C | Merge des Kandidaten nach `main` (B-9) | 1 |
-| H-15 | C | Bildbau auslösen (`deploy.yml`) | 1 |
-| H-16 | C | Vorlagen-Hashes quittieren und Listen-PR mergen (G3, G4, G10) | 1 |
-| H-17 | C | Freigabedatei `v4-r1.freigabe.json` committen, Migration freigeben (G5, G10) | 1 |
-| H-18 | B | VPS vorbereiten, Deploy-Schlüssel, Variablen und Secrets (B-5) | 1 |
-| H-19 | C | Auslieferung auslösen | 1 |
-| H-20 | C | Live-Abnahme, 24-h-Beobachtung, Rückweg-Entscheidung | 1 |
-| H-21 | B | Monitoring und externe Alarmierung (E-8) | 2 |
-| H-22 | B | Mail und Push (E-9) | 2 |
-| H-23 | B | Dienstleisterverträge und AV-Verträge (E-32) | 2 |
-| H-24 | D | Rechtstexte final (E-18) | 2 |
-| H-25 | D | Arbeits- und datenschutzrechtliche Gesamtprüfung (E-30) | 2 |
-| H-26 | D | Externe Sicherheitsprüfung / Pentest (E-17) | 2 |
-| H-27 | D | Monatsabschluss-Korrekturrevisionen, lohn-/buchhalterische Anforderungen (E-29) | 2 |
-| H-28 | B | Pilotvertrag, Mitbestimmung im Pilotbetrieb (E-31, E-19, E-24) | 2 |
-| H-29 | B | Geräte- und Sichtabnahme (E-2 bis E-6, V4-4) | 2 |
-| H-30 | D | Rechtsprüfung Arbeitszeit-Ausnahmen (R-1 bis R-10) | 3 |
-| H-31 | D | Datenschutz und Mitbestimmung Kleingruppen (Q-2 bis Q-4) | 3 |
-| H-32 | D | Mitbestimmung, KI-VO und DSFA für Entwurfsmodell und Intelligence | 3 |
-| H-33 | C | Produktive Aktivierung neuer Funktionen (`PLANER_AN`, Entwurfsmodell, Migration) | 3 |
-| H-34 | B | Workflow-Patches in `pruefung.yml` (K4, RST-5, E2E-Fehlerkontext) | 4 |
-| H-35 | B | Weitere Workflow-Patches (Website W3b, RST-3) | 4 |
-| H-36 | B | Workflow-Härtung `deploy.yml` (REL-2, Anhang A) | 4 |
+| Nr | Kl. | Handlung | Stufe | Status (2026-11-29) |
+|---|---|---|---|---|
+| H-01 | B | Branch-Schutz und Code-Owner-Review (F9) | 1 | TEILWEISE ERLEDIGT |
+| H-02 | B | Schreib-Deploy-Key klären (B-4/O-5) | 1 | ERLEDIGT, FORMALER NACHWEIS FEHLT |
+| H-03 | B | Speicherziel für Sicherung außer Haus (B-7) | 1 | NICHT ERFORDERLICH |
+| H-04 | B | Sicherung außer Haus einrichten und laufen lassen | 1 | ERLEDIGT, AKTUALITÄTSPRÜFUNG NÖTIG |
+| H-05 | B | Restore-Probe | 1 | ERLEDIGT, FORMALER NACHWEIS FEHLT |
+| H-06 | B | Probe K0–K11 auf einer Kopie (B-8/B-11, O-4) | 1 | TATSÄCHLICH OFFEN |
+| H-07 | B | Widerrufbuch-Sicherung und -Probe (BE-3), Erstwechsel-Ausnahme | 1 | TATSÄCHLICH OFFEN |
+| H-08 | B | Workflow-Patches GATE-EW3 und RST-5 übernehmen | 1 | TATSÄCHLICH OFFEN |
+| H-09 | B | Variable `STAGING_GATE_AKTIV=true` setzen | 1 | TATSÄCHLICH OFFEN |
+| H-10 | B | Staging-Lauf am Kandidaten-Digest (Migrationsprobe, G5) | 1 | TATSÄCHLICH OFFEN |
+| H-11 | B | Rückweg-Entscheidungen O-1/O-2 (G7) | 1 | TATSÄCHLICH OFFEN |
+| H-12 | B | Umgebung `produktion` mit Freigabeschutz (B-3) | 1 | ERLEDIGT UND BELEGT |
+| H-13 | C | G8/G9: Fertigstellung oder einzeln begründete Annahmen | 1 | TATSÄCHLICH OFFEN |
+| H-14 | C | Merge des Kandidaten nach `main` (B-9) | 1 | TATSÄCHLICH OFFEN |
+| H-15 | C | Bildbau auslösen (`deploy.yml`) | 1 | TATSÄCHLICH OFFEN |
+| H-16 | C | Vorlagen-Hashes quittieren und Listen-PR mergen (G3, G4, G10) | 1 | TATSÄCHLICH OFFEN |
+| H-17 | C | Freigabedatei `v4-r1.freigabe.json` committen, Migration freigeben (G5, G10) | 1 | TATSÄCHLICH OFFEN |
+| H-18 | B | VPS vorbereiten, Deploy-Schlüssel, Variablen und Secrets (B-5) | 1 | TATSÄCHLICH OFFEN |
+| H-19 | C | Auslieferung auslösen | 1 | TATSÄCHLICH OFFEN |
+| H-20 | C | Live-Abnahme, 24-h-Beobachtung, Rückweg-Entscheidung | 1 | TATSÄCHLICH OFFEN |
+| H-21 | B | Monitoring und externe Alarmierung (E-8) | 2 | TATSÄCHLICH OFFEN |
+| H-22 | B | Mail und Push (E-9) | 2 | TEILWEISE ERLEDIGT |
+| H-23 | B | Dienstleisterverträge und AV-Verträge (E-32) | 2 | TEILWEISE ERLEDIGT |
+| H-24 | D | Rechtstexte final (E-18) | 2 | TATSÄCHLICH OFFEN |
+| H-25 | D | Arbeits- und datenschutzrechtliche Gesamtprüfung (E-30) | 2 | TATSÄCHLICH OFFEN |
+| H-26 | D | Externe Sicherheitsprüfung / Pentest (E-17) | 2 | TATSÄCHLICH OFFEN |
+| H-27 | D | Monatsabschluss-Korrekturrevisionen, lohn-/buchhalterische Anforderungen (E-29) | 2 | TATSÄCHLICH OFFEN |
+| H-28 | B | Pilotvertrag, Mitbestimmung im Pilotbetrieb (E-31, E-19, E-24) | 2 | TATSÄCHLICH OFFEN |
+| H-29 | B | Geräte- und Sichtabnahme (E-2 bis E-6, V4-4) | 2 | TATSÄCHLICH OFFEN |
+| H-30 | D | Rechtsprüfung Arbeitszeit-Ausnahmen (R-1 bis R-10) | 3 | TATSÄCHLICH OFFEN |
+| H-31 | D | Datenschutz und Mitbestimmung Kleingruppen (Q-2 bis Q-4) | 3 | TATSÄCHLICH OFFEN |
+| H-32 | D | Mitbestimmung, KI-VO und DSFA für Entwurfsmodell und Intelligence | 3 | TATSÄCHLICH OFFEN |
+| H-33 | C | Produktive Aktivierung neuer Funktionen (`PLANER_AN`, Entwurfsmodell, Migration) | 3 | TATSÄCHLICH OFFEN |
+| H-34 | B | Workflow-Patches in `pruefung.yml` (K4, RST-5, E2E-Fehlerkontext) | 4 | TATSÄCHLICH OFFEN |
+| H-35 | B | Weitere Workflow-Patches (Website W3b, RST-3) | 4 | TATSÄCHLICH OFFEN |
+| H-36 | B | Workflow-Härtung `deploy.yml` (REL-2, Anhang A) | 4 | TATSÄCHLICH OFFEN |
 
 Zahl der Handlungen: B 21, C 8, D 7, zusammen 36.
+
+Status je Handlung (Stand 2026-11-29, ein Status je Handlung; Beleg jeweils in der Zeile „Status“ der Handlung): ERLEDIGT UND BELEGT 1 (H-12) · ERLEDIGT, AKTUALITÄTSPRÜFUNG NÖTIG 1 (H-04) · ERLEDIGT, FORMALER NACHWEIS FEHLT 2 (H-02, H-05) · TEILWEISE ERLEDIGT 3 (H-01, H-22, H-23) · TATSÄCHLICH OFFEN 28 (H-06 bis H-11, H-13 bis H-21, H-24 bis H-36) · NICHT ERFORDERLICH 1 (H-03). Summe 36. Unterschieden wird zwischen fehlender Einrichtung, fehlendem Nachweis und fehlender Aktualitätsprüfung; bereits Eingerichtetes wird nicht neu geplant. Die bereinigte Kurzliste der wirklich verbleibenden Handlungen steht am Anfang des Abschnitts „Sicherung und G6 (Stand 2026-11-29)“ unmittelbar vor Stufe 1.
+
+---
+
+## Sicherung und G6 (Stand 2026-11-29)
+
+Diese Liste bleibt die einzige Betreiberliste. Bereits eingerichtete Infrastruktur (VPS, restic, Acronis, Sicherungsaufträge, Umgebung `produktion`, Ruleset auf `main`, entfernter Deploy-Key) wird nicht neu geplant, sondern nur bestätigt, geprüft oder gehärtet. Quellen der Statusangaben: Betreiberaussagen vom 2026-11-22 und 2026-11-25, lesende API-Abfragen des Maschinenkontos vom 2026-11-29 und die Repository-Dokumente. Hosts, Zugangsdaten und Schlüssel stehen hier nicht.
+
+### Nur diese Handlungen verbleiben tatsächlich
+
+| Handlung | Was fehlt tatsächlich | Warum die vorhandene Lösung noch nicht reicht | Mit vorhandener Infrastruktur? | Bestätigen oder neu einrichten? | Kosten | Erfüllt |
+|---|---|---|---|---|---|---|
+| Acronis prüfen und härten (H-04, H-05, H-07) | externer Löschschutz (Immutable), 2FA und Administratorrechte, Vollständigkeit des restic-Repositorys im Plan, aktueller externer Erfolg, Wiederherstellbarkeit von Konfiguration und Geheimnissen, RPO/RTO | Es gibt nur Betreiberaussagen vom 2026-11-22 und keine Nachweisdateien im Repository; Löschschutz und 2FA sind unbelegt | ja (vorhandener Acronis-Plan, vorhandene Backup-Konsole) | prüfen und härten, nicht neu einrichten | keine bekannt; nur bei Speicher über 100 GB ein Mehrpreis, Preis nicht belegt | G6 |
+| Nachweise ins Repository (H-02, H-05) | aktuelle Betreiberbestätigung zum Deploy-Key; Statusdateien vom Prüftag unter `docs/acc45/releases/<id>/nachweise/` | G6 liest nur diese drei Dateien aus HEAD | ja | bestätigen | keine bekannt | G6 |
+| Beschluss „Acronis statt Object Storage“ festhalten (H-03) | nur der Eintrag in `ENTSCHEIDUNGSLISTE.md` (P3-7, P3-8) | Betreiberentscheidung 2026-11-25 und 2026-11-29 liegt vor, war aber nur hier vermerkt | ja | bestätigen (mit diesem PR erfolgt) | keine | G6 |
+| Rulesets `integration-release-v4` und `koordination-lease`, `update`-Regel auf `main` samt Bypass-Frage (H-01) | zwei Rulesets, `update`-Regel (E14); Entscheidung, ob der Betreiber für sich einen Bypass braucht (kein Bypass für das Maschinenkonto) | `update` kann den eigenen Merge sperren; deshalb erst nach dem Wirkungstest 6a und PR #637 (CODEOWNERS) | ja (GitHub-Einstellungen) | ergänzen; das `main`-Ruleset nicht neu einrichten | keine | G2, E14 |
+| Patches GATE-EW3 und RST-5 samt `STAGING_GATE_AKTIV` (H-08, H-09) | Übernahme in `staging-gate.yml`; Variable setzen | Ohne beide Patches liefert das Staging-Gate keine `migrationsprobe` | ja (Runner, keine Dauerdienste) | neu (noch nie getan) | keine bekannt | G5, G6 (E6/E7) |
+| Nach Vorliegen eines Kandidaten: Staging-Lauf, K0 bis K11, O-1/O-2, Statusdateien ins Repository, Freigabedatei (H-06, H-10, H-11, H-13 bis H-17) | alles; es gibt keinen Kandidaten, keinen Digest, kein `docs/acc45/releases/` | hängt am Kandidaten | ja | neu | keine bekannt | G3 bis G10 |
+| Nach dem V4-Start: Widerrufbuch-Job und -Probe (H-07) | Sicherung der Widerrufbücher, Probe | Produktion läuft noch ohne Widerrufbücher; bis dahin Erstwechsel-Ausnahme E1 bis E15 (bis 2026-12-31 UTC) | ja (Acronis-Plan, lokales restic-Repository) | neu | keine bekannt | G6 |
+
+Alle weiteren Handlungen (H-18 bis H-36 außer den oben genannten) bleiben tatsächlich offen; sie hängen am Kandidaten, an Verträgen oder an externen Prüfungen und sind in den Stufen unten beschrieben. Nicht mehr offen sind H-12 (belegt) und H-03 (in der alten Form nicht erforderlich); für H-02, H-04 und H-05 fehlt nur Nachweis oder Aktualitätsprüfung.
+
+### (a) Was G6 genau liest
+
+`werkzeug/release-pruefung.mjs` (`g6Sicherung`, Nachweise über `nachweiseAusQuelle`) liest drei JSON-Dateien aus HEAD unter `docs/acc45/releases/<id>/nachweise/`:
+
+- `letzte-erfolgreiche.json`: `snapshot_id` nichtleer, `dateien` größer 0, Zeitstempel höchstens 26 Stunden alt.
+- `probe-status.json`: `art` = `wiederherstellungsprobe`, `ergebnis` = `ok`, höchstens 35 Tage alt, `abweichend` 0, `fehlend` 0.
+- `widerrufbuch-probe-status.json`: `art` = `widerrufbuch-probe`, höchstens 35 Tage alt; ersetzt durch die Erstwechsel-Ausnahme mit den Bedingungen E1 bis E15 (nur `v4-r1`, gültig bis 2026-12-31 UTC), wenn die Freigabedatei sie trägt. Sicherung und Restore-Probe laufen auch mit Ausnahme immer (E11).
+
+### (b) Fünf verschiedene Nachweise (verbindlich getrennt)
+
+| Nachweis | Status 2026-11-29 | Beleg |
+|---|---|---|
+| erfolgreiche lokale restic-Sicherung | ERLEDIGT, AKTUALITÄTSPRÜFUNG NÖTIG | Betreiberaussage 2026-11-22: täglich 02:30, 192 Dateien, `restic check` ok; erster planmäßiger Folgelauf (2026-11-23) und aktuelle Statusdateien ungeprüft |
+| erfolgreiche EXTERNE Acronis-Sicherung | ERLEDIGT, AKTUALITÄTSPRÜFUNG NÖTIG | Betreiberaussage 2026-11-22: verschlüsselter Plan für `sicherung/lokal`, täglich 04:00 UTC, 14 Stände; kein Nachweis im Repository, aktueller Erfolg ungeprüft |
+| erfolgreiche Wiederherstellungsprobe | ERLEDIGT, FORMALER NACHWEIS FEHLT | 2026-11-22: lokal 192/192, extern aus Acronis 192/192; Datei `g6-acronis-probe.json` nur auf dem Server |
+| technisch belegter Löschschutz (Immutable) | TATSÄCHLICH OFFEN | keine Quelle; Prüfung in der Backup-Konsole nötig |
+| Widerrufbuch-Sicherung | TATSÄCHLICH OFFEN | erst nach Einführung des V4-Stands möglich; bis dahin Ausnahme E1 bis E15 |
+
+Klartext: **Eine aktuelle lokale Statusdatei ist KEIN Nachweis einer aktuellen externen Sicherung.**
+
+### (c) Warum G6 die Nachweise heute nicht anerkennt
+
+FORMAL:
+
+- Die drei Dateien liegen nicht im Repository; `docs/acc45/releases/` existiert nicht.
+- Der Stand vom 2026-11-22 ist für die 26-Stunden-Grenze zu alt.
+- Das Format sieht Acronis nicht vor (siehe (e)).
+
+TECHNISCH (inhaltlich zu belegen, unabhängig vom Format):
+
+- Löschschutz (Immutable) und 2FA bei Acronis sind unbelegt.
+- Vollständigkeit: Liegt das restic-Repository der Ablage tatsächlich im Acronis-Plan (`sicherung/lokal`)?
+- Getrennte Zugänge für Ablage und Widerrufbücher (P3-6 c).
+- Widerrufbuch nach Einführung des neuen Produktionsstands: eigenes lokales restic-Repository und stündliche Außer-Haus-Kopie (Minute ungleich 17), Datenverlustgrenze höchstens 1 Stunde (BE-3). `zustand/` und `schluessel-epoche.json` kommen nie in den Plan.
+- Wiederherstellbarkeit der Konfiguration und der Geheimnisse, ohne deren Inhalt zu speichern: Pfeffer und `.env` nur im Passwortmanager oder verschlüsselten Tresor des Betreibers, nie in GitHub, KI-Transkripten oder ungeschützten Nachweisen.
+- RPO und RTO sind festzuhalten (heute nicht belegt).
+
+### (d) Kleinste noch nötige Prüfungen
+
+Wer: jeweils der Betreiber (nur er hat Zugang zur Backup-Konsole und zum Server). Wo: Backup-Konsole nach den Leseschritten L1 bis L9 und den Härtungsschritten H2 bis H6 des Prüfberichts vom 2026-11-25 (sinngemäß; Pfad hier nicht genannt) beziehungsweise Server. Keine Absenkung der Anforderungen allein wegen Kosten.
+
+| Prüfung | Aufwand (Schätzung) | Erfüllt |
+|---|---|---|
+| aktueller externer Erfolg: erster planmäßiger (2026-11-23) und letzter Lauf in der Konsole ansehen | gering, lesend | Nachweis externe Sicherung (G6, Aktualität) |
+| Vollständigkeit: liegt das restic-Repository der Ablage im Plan `sicherung/lokal`? | gering, lesend | Sicherungsumfang |
+| Löschschutz (Immutable) prüfen, falls nicht vorhanden aktivieren | gering bis mittel, ändernd | Löschschutz (P3-6 b) |
+| 2FA und Administratorrechte der Konsole | gering, lesend und ändernd | Zugangsschutz |
+| Wiederherstellbarkeit von Konfiguration und Geheimnissen bestätigen (nur Ablageort, kein Inhalt) | gering | Notfallwiederherstellung |
+| Widerrufbuch-Sicherung nach Einführung (Job, stündliche Außer-Haus-Kopie, Probe) | mittel, nach V4-Start | G6 Widerrufbuch, BE-3 |
+| RPO und RTO festhalten | gering | Betriebsnachweis |
+
+### (e) Kann das bestehende G6-Format die Acronis-Lösung abbilden?
+
+- Wiederherstellungsprobe: ja. `probe-status.json` beschreibt die Probe, kein Werkzeug; die Probe aus Acronis passt hinein, sofern sie als Datei im Repository liegt.
+- „Letzte erfolgreiche Sicherung“: `letzte-erfolgreiche.json` bildet nur die lokale restic-Statusdatei ab.
+- EXTERNER Erfolg: dafür hat `g6Sicherung` kein Feld. Eine bloße Umbenennung der lokalen Statusdatei wäre kein Nachweis.
+
+**Vorschlag zur Betreiberfreigabe (nicht umgesetzt, keine Gate-Änderung):** kleinste gleichwertige Anpassung: ein optionales Feld `extern: { anbieter, zeit, ergebnis, dateien }` in `letzte-erfolgreiche.json`, das G6 bei vorhandener Acronis-Entscheidung zusätzlich mit höchstens 26 Stunden prüft. Der Wert muss aus der Konsole oder dem Plan stammen; erfundene oder abgeleitete Nachweise sind ausgeschlossen. Ob und wann das umgesetzt wird, entscheidet der Betreiber.
 
 ---
 
@@ -115,10 +196,11 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-01 · B · Branch-Schutz und Code-Owner-Review (F9)
 
+- **Status (Stand 2026-11-29):** TEILWEISE ERLEDIGT. Ruleset `CENTRIC-main-protection` auf `main` aktiv (Lesung per API 2026-11-29): Löschen und Nicht-Fast-Forward gesperrt, Pull-Request mit 1 Freigabe, Code-Owner-Review, Freigabe des letzten Pushs, Auflösung aller Threads, leere Bypass-Liste. FEHLT: Ruleset `integration-release-v4`, Ruleset `koordination-lease`, `update`-Regel auf `main` (E14; könnte den eigenen Merge sperren, daher Bypass-Frage: Entscheidung kein Bypass für das Maschinenkonto, der Betreiber entscheidet für sich), Pflicht-Checks auf `main` bewusst zurückgestellt. Weiterführung: PR #637 (CODEOWNERS) und Wirkungstest 6a. Fehlt hier also teils die Einrichtung, nicht der Nachweis.
 - **Tun:** Je ein Ruleset für `main`, `integration/release-v4` und `koordination/lease` anlegen; Claude-Zugang ohne Administratorrecht
   einrichten (Entscheidung).
 - **Wo:** GitHub, Repository, Settings, Rules, Rulesets.
-- **Wert:** Rulesets `main-schutz`, `integration-release-v4`, `koordination-lease`; Löschen und Force-Push sperren, Bypass-Liste leer,
+- **Wert:** Rulesets `CENTRIC-main-protection` (vorhanden), `integration-release-v4`, `koordination-lease` (beide fehlen); Löschen und Force-Push sperren, Bypass-Liste leer,
   Enforcement `Active`; Pflicht-Checks wie in `BETREIBER-BRANCHSCHUTZ.md` Abschnitt 4 (13 Checks). Für `main` zusätzlich
   Code-Owner-Review und `update` (RUNBOOK E14). `.github/CODEOWNERS` liegt vor (Inhaber für `*`).
 - **Vorher:** Wegwerf-Test nach Abschnitt 6 der Quelle; `node werkzeug/koordination.mjs status` (Halter, Epoche notieren).
@@ -133,6 +215,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-02 · B · Schreib-Deploy-Key klären (B-4/O-5), dringend
 
+- **Status (Stand 2026-11-29):** ERLEDIGT, FORMALER NACHWEIS FEHLT. Betreiberaussage 2026-11-25: schreibberechtigter Deploy-Key entfernt, keine Deploy-Keys vorhanden, Abruf des Servers per HTTPS funktioniert, `main` auf dem Server a5b49709. Das Maschinenkonto kann die Schlüsselliste nicht lesen (API 404). Es fehlt nur der formale Nachweis: eine kurze aktuelle Betreiberbestätigung genügt; keine Neueinrichtung, keine Löschung.
 - **Tun:** Prüfen, ob der Schreib-Deploy-Key gebraucht wird; wenn nein löschen, wenn ja lesend neu anlegen.
 - **Wo:** GitHub, Settings, Deploy keys; Prüfung auf dem Server nur lesend (Remotekonsole).
 - **Wert:** kein Schlüssel mit `read_only: false`. Vor dem Löschen den öffentlichen Teil sichern und den Fingerabdruck abgleichen.
@@ -146,6 +229,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-03 · B · Speicherziel für Sicherung außer Haus (B-7)
 
+- **Status (Stand 2026-11-29):** NICHT ERFORDERLICH. In der Form „zwei Object-Storage-Buckets bestellen“ durch Betreiberentscheidung 2026-11-25 und 2026-11-29 überholt: Acronis (Cloud Backup) und restic statt Object Storage; keine zusätzliche kostenpflichtige Infrastruktur ohne nachgewiesenen Bedarf und ausdrückliche Zustimmung. Die Sicherheitsanforderungen (Löschschutz, getrennte Zugänge, Aufbewahrung) bleiben bestehen und werden im Abschnitt „Sicherung und G6 (Stand 2026-11-29)“ geführt. Entscheidungsliste P3-7/P3-8 entsprechend vermerkt.
 - **Tun:** Zwei restic-Speicherziele (Bestand, Widerrufbücher) mit getrennten Zugängen und Löschschutz bestellen; Passwörter verwahren;
   Aufbewahrung entscheiden.
 - **Wo:** IONOS-Konsole (Object Storage, zwei Buckets mit Object Lock Governance, zwei Nutzer, Policy, Lifecycle).
@@ -162,6 +246,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-04 · B · Sicherung außer Haus einrichten und laufen lassen
 
+- **Status (Stand 2026-11-29):** ERLEDIGT, AKTUALITÄTSPRÜFUNG NÖTIG. Betreiberaussage 2026-11-22: restic lokal täglich 02:30 (192 Dateien, Snapshot `c2738a45…`, `restic check` ok), monatliche Prüfung 04:15; Acronis-Agent mit verschlüsseltem Plan für `sicherung/lokal` täglich 04:00 UTC, 14 Stände. Nicht geprüft: Ergebnis des ersten planmäßigen Folgelaufs (2026-11-23) und der aktuellen Statusdateien. Eine lokale Statusdatei belegt keine aktuelle externe Sicherung.
 - **Tun:** Sicherung auf dem Server einrichten und einmal von Hand laufen lassen; Fehlalarmprobe auslösen.
 - **Wo:** Server (Remotekonsole), `docs/BETRIEB-SICHERUNG.md` Abschnitte 2.1 bis 2.9.
 - **Wert:** `status.json` mit `ergebnis: ok` und `snapshot_id`, `dateien` größer 0; Alter höchstens 26 h zum Zeitpunkt der Endprüfung.
@@ -173,6 +258,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-05 · B · Restore-Probe
 
+- **Status (Stand 2026-11-29):** ERLEDIGT, FORMALER NACHWEIS FEHLT. Betreiberaussage 2026-11-22: lokale Wiederherstellungsprobe 192/192, externe Probe aus Acronis 192/192, Testcontainer gesund. Die Nachweisdatei `g6-acronis-probe.json` liegt nur auf dem Server, nicht im Repository; G6 liest nur `docs/acc45/releases/<id>/nachweise/…`. Es fehlt nur die Überführung des Nachweises, keine Einrichtung.
 - **Tun:** `~/centric-sicherung/wiederherstellung-probe.sh` ausführen und die Statusdatei anzeigen.
 - **Wo:** Server (Remotekonsole), `docs/BETRIEB-SICHERUNG.md` Abschnitt 2.8.
 - **Wert:** `Manifest-Abgleich: N gleich, 0 abweichend, 0 fehlend, 0 überzählig`; `art: wiederherstellungsprobe`, `ergebnis: ok`; höchstens 35 Tage alt.
@@ -185,6 +271,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-06 · B · Probe K0–K11 auf einer Kopie (B-8/B-11), Entscheidung O-4
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. K0 bis K11 auf einer Kopie laufen erst mit dem Kandidaten-Digest (H-15); kein Kandidat vorhanden.
 - **Tun:** Vor dem ersten Wechsel die Probe K0 bis K11 auf einer isolierten Kopie ausführen; vorher entscheiden, ob eine Kopie echter
   Produktionsdaten verwendet werden darf (O-4).
 - **Wo:** Docker Desktop des Betreibers (isoliert, keine Verbindung zur Produktion); `PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md` Abschnitt 4.
@@ -200,6 +287,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-07 · B · Widerrufbuch-Sicherung und -Probe (BE-3), Erstwechsel-Ausnahme
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Widerrufbuch-Sicherung und -Probe erst nach Einführung des V4-Stands sinnvoll; Produktion läuft noch mit `274bfa0` ohne Widerrufbücher. Bis dahin gilt die Erstwechsel-Ausnahme E1 bis E15 (bis 2026-12-31 UTC).
 - **Tun:** Widerrufbuch-Sicherung einrichten (eigenes Repository, eigenes Passwort); für `v4-r1` die Ausnahme der Widerrufbuch-Probe
   nach den Bedingungen E1 bis E15 nutzen oder die Probe K10 auf der Kopie als Nachweis schriftlich anerkennen.
 - **Wo:** `docs/BETRIEB-SICHERUNG.md` Abschnitt 7 (Server); Freigabedatei Feld `erstwechselAusnahme.widerrufbuchProbe`.
@@ -214,6 +302,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-08 · B · Workflow-Patches GATE-EW3 und RST-5 übernehmen
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Patches GATE-EW3 und RST-5 sind nicht in `.github/workflows/staging-gate.yml` übernommen (Lesung dieser Basis).
 - **Tun:** Zuerst GATE-EW3, danach RST-5 als Änderung von `.github/workflows/staging-gate.yml` übernehmen (`git apply` oder Web-Editor mit der Vollfassung).
 - **Wo:** `docs/acc45/workflow-patches/gate-ew3/` und `docs/acc45/workflow-patches/rst-5/` (Patch, Vollfassung, README, Testplan, Rückbau).
 - **Wert:** Reihenfolge fest; Aktivierung (H-09) bleibt getrennt. Ohne beide Patches liefert der Staging-Lauf kein `migrationsprobe`
@@ -226,6 +315,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-09 · B · Variable `STAGING_GATE_AKTIV=true` setzen
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Repository-Variable `STAGING_GATE_AKTIV` nicht gesetzt (API-Lesung 2026-11-29: 0 Repository-Variablen).
 - **Tun:** Repository-Variable setzen. Aktuell ist sie nicht gesetzt, das Staging-Gate daher aus.
 - **Wo:** GitHub, Repository, Settings, Secrets and variables, Actions, Variables.
 - **Wert:** Name `STAGING_GATE_AKTIV`, Wert `true` (`staging-gate.yml`: `if: vars.STAGING_GATE_AKTIV == 'true'`; Auslöser nur `workflow_dispatch`).
@@ -237,6 +327,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-10 · B · Staging-Lauf am Kandidaten-Digest
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Staging-Gate für V4 nie gelaufen; setzt H-08, H-09 und einen Kandidaten-Digest voraus.
 - **Tun:** Workflow „Staging-Gate“ von Hand starten (`workflow_dispatch`) und den Nachweis des erfolgreichen Laufs unter
   `docs/acc45/releases/v4-r1/nachweise/` ablegen.
 - **Wo:** GitHub, Actions, Staging-Gate, „Run workflow“; Eingabe `digest`.
@@ -249,6 +340,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-11 · B · Rückweg-Entscheidungen O-1 und O-2 (G7)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Entscheidungen O-1/O-2 nicht getroffen; keine Freigabedatei vorhanden.
 - **Tun:** Festlegen und in der Freigabedatei (`rueckweg`) festhalten: Rolle von `274bfa0` beim ersten Wechsel (O-1) und Weg der Auslieferung (O-2).
 - **Wo:** Freigabedatei, Feld `rueckweg: { strategie, entscheidungO1, entscheidungO2 }`.
 - **Wert:** Für die erste Auslieferung von `274bfa0` ist nur `strategie: "r0"` GO (G7). Empfehlung der Quelle (Produktionsweg Abschnitt 6):
@@ -263,6 +355,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-12 · B · Umgebung `produktion` mit Freigabeschutz (B-3)
 
+- **Status (Stand 2026-11-29):** ERLEDIGT UND BELEGT. API-Lesung 2026-11-29: Umgebung `produktion` vorhanden, Prüfer Betreiber, Administrator-Bypass aus, Deployment nur von Branch `main`; angelegt 2026-11-25. Keine Neueinrichtung.
 - **Tun:** Umgebung anlegen. Variablen und Secrets noch nicht anlegen (erst H-18).
 - **Wo:** GitHub, Settings, Environments, New environment.
 - **Wert:** Name `produktion`; Required reviewers: Inhaber; „Allow administrators to bypass“ aus; „Prevent self-review“ nicht setzen, solange der
@@ -275,6 +368,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-13 · C · G8/G9: Fertigstellung oder einzeln begründete Annahmen
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Kein Kandidat; Vorschau G8/G9 erst mit Kandidat.
 - **Tun:** Für jedes im Kandidaten berührte, unfertige P0/P1-Paket (G8) und jeden offenen P0/P1-Befund (G9) entweder die Fertigstellung abwarten
   oder die Annahme einzeln mit Grund in der Freigabedatei eintragen (`akzeptiertePakete`, `akzeptierteBefunde`, `akzeptierteCommits`, `reviewBestaetigt`).
 - **Wo:** Freigabedatei; Vorschau über `node werkzeug/release-kandidat.mjs` (G8/G9-Vorschau, nur lesend).
@@ -292,6 +386,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-14 · C · Merge des Kandidaten nach `main` (B-9)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Kein Kandidat, kein Release-PR.
 - **Tun:** Den Release-PR (Kandidat M mit zwei Eltern: alter `main`-Kopf und Schnitt S, Baum gleich) mit Kopf-Pin mergen, nachdem Sie die Merge-Freigabe erteilt haben.
 - **Wo:** GitHub, Pull Request `release/rc-<id>` nach `main` (Muster laut RELEASE-PROZESS.md; konkreter Name, z. B. `release/rc-v4-r1`, vorläufig); Vorbereitung durch Claude (`werkzeug/release-kandidat.mjs`).
 - **Wert:** Merge-Commit, kein Squash (`--match-head-commit <SHA>`); Release-ID `v4-r1`.
@@ -303,6 +398,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-15 · C · Bildbau auslösen
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Kein Bildbau für den Kandidaten; kein Digest.
 - **Tun:** Workflow „Auslieferung“ (`deploy.yml`) von Hand starten mit `bauen=true` und `ausliefern=false`; danach Digest, Commit-Label und
   Provenienz festhalten (Claude prüft lesend).
 - **Wo:** GitHub, Actions, Auslieferung, „Run workflow“, Branch `main`.
@@ -315,6 +411,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-16 · C · Vorlagen-Hashes quittieren und Listen-PR mergen (G3, G4, G10)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Vorlagen-Hashes, kein Listen-PR (`deploy/FREIGEGEBENE-IMAGES.md`: `aktiv` weiter `274bfa0`).
 - **Tun:** Die von Claude erzeugten Vorlagen-Hashes (`--vorlagen-hashes`) prüfen und in der Freigabedatei quittieren; den Listen-PR
   (Kandidat `aktiv`, `274bfa0` `vorherig`, voller Digest für `0861adee…` nachtragen) mergen.
 - **Wo:** `docs/acc45/releases/v4-r1.freigabe.json` (`vorlagenHashes`); `deploy/FREIGEGEBENE-IMAGES.md`.
@@ -327,6 +424,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-17 · C · Freigabedatei `v4-r1.freigabe.json` committen und Migration freigeben (G5, G10)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Es gibt kein Verzeichnis `docs/acc45/releases/`, also keine Freigabedatei.
 - **Tun:** Die Freigabedatei selbst committen (Ziel F9: Claude legt den Entwurf als PR an, die Freigabe ist Ihr Code-Owner-Review als
   Nicht-Autor auf dem letzten Kopf); Migration nach G5 freigeben; die drei Nachweisdateien aus H-04, H-05, H-07 mit aufnehmen.
 - **Wo:** `docs/acc45/releases/v4-r1.freigabe.json`; `docs/acc45/releases/v4-r1/nachweise/`.
@@ -340,6 +438,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-18 · B · VPS vorbereiten, Deploy-Schlüssel, Variablen und Secrets (B-5)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. In der Umgebung `produktion` sind keine Variablen und Secrets sichtbar; abhängig von H-16.
 - **Tun:** Betriebsdateien des Listen-Commits auf den Server legen (alte Dateien mit Zeitstempel sichern); `.env` ergänzen; `zustand/` anlegen
   (Besitzer uid 1000, beschreibbar); eigenes Schlüsselpaar nur für Deploy, Forced-Command-Zeile, Host-Schlüssel festhalten; Variablen und Secrets
   nur in der Umgebung `produktion` anlegen.
@@ -354,6 +453,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-19 · C · Auslieferung auslösen
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Freigabe, keine Auslieferung.
 - **Tun:** Erst Trockenlauf (`--trocken` bzw. Trockenlauf des Workflows), dann echt: `deploy.sh` von Hand (erster Wechsel) oder `workflow_dispatch`
   „Auslieferung“ mit Umgebung `produktion` und Prüferfreigabe.
 - **Wo:** Server (`deploy/deploy.sh`) oder GitHub, Actions, Auslieferung.
@@ -366,6 +466,7 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 
 ### H-20 · C · Live-Abnahme, 24-h-Beobachtung, Rückweg-Entscheidung
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Setzt H-19 voraus.
 - **Tun:** Go-Kriterien G-a bis G-f innerhalb von 60 min prüfen und mit Uhrzeit vermerken; 24 h beobachten (`/gesund`, Alarm; Außenabruf wiederholt);
   bei Abweichung nach Entscheidungsbaum handeln.
 - **Wo:** `docs/acc45/PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md` Abschnitt 3.6; `deploy/deploy-smoke.mjs` von außen.
@@ -385,6 +486,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-21 · B · Monitoring und externe Alarmierung (E-8)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Kein Beleg für einen eingerichteten externen Alarm-Ping (in den Quellen unklar); nach Betreiberaussage nicht bestätigt.
 - **Tun:** Uptime- und Alarmdienst wählen (Datenschutz des Dienstes prüfen lassen); externen Check einrichten; Probealarm; Test „Container gestoppt“.
 - **Wo:** Dienst nach Wahl; Webhook-Adresse nur in der Produktions-`.env` (`CENTRIC_ALARM_WEBHOOK`); `docs/BETRIEB-UEBERWACHUNG.md`, `docs/INCIDENT-RUNBOOK.md`.
 - **Wert:** Check höchstens im Minutentakt, Alarm bei nicht 200 oder keiner Antwort in 10 s; Alarm in höchstens 5 Minuten nach gestopptem Container.
@@ -396,6 +498,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-22 · B · Mail und Push (E-9)
 
+- **Status (Stand 2026-11-29):** TEILWEISE ERLEDIGT. Mailweg entschieden (2026-11-07, `docs/FREIGABEPAKET-BETREIBER.md` F.4: vorhandenes IONOS-Postfach über SMTP, kein Zusatzanbieter). Offen: SPF/DKIM/DMARC, VAPID-Schlüsselpaar, Zustelltest (Android, iOS-PWA), Stufe der Adressbestätigung.
 - **Tun:** Mailanbieter inklusive AV-Vertrag, Drittlandfrage und EU-Region entscheiden; Absenderdomain mit SPF, DKIM, DMARC; VAPID-Schlüsselpaar;
   Zustelltest (Android, installierte iOS-PWA); Entscheidung zur Stufe der Adressbestätigung.
 - **Wo:** Anbieter und DNS-Verwaltung; Produktions-`.env` (privater VAPID-Schlüssel nur dort).
@@ -408,6 +511,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-23 · B · Dienstleisterverträge und AV-Verträge (E-32)
 
+- **Status (Stand 2026-11-29):** TEILWEISE ERLEDIGT. Vertrag IONOS für Server und Backup besteht. Nicht belegt: AV-Vertrag und Unterauftragsverarbeiter für Acronis, Mail, Alarmdienst.
 - **Tun:** Hoster, Mailanbieter, Uptime-/Alarmdienst, Speicherziel (und bei Intelligence den KI-Anbieter) vertraglich absichern; AV-Verträge abschließen;
   Drittlandprüfung veranlassen; Unterauftragsverarbeiter benennen.
 - **Wo:** außerhalb des Repositorys (Verträge); Platzhalterliste `rechtliches/PLATZHALTER.md`.
@@ -420,6 +524,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-24 · D · Rechtstexte final (E-18)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Externe Prüfung nicht beauftragt oder nicht abgeschlossen (kein Beleg).
 - **Tun:** Impressum, Datenschutzerklärung, AGB und Barrierefreiheitserklärung durch Kanzlei oder Datenschutzbeauftragte(n) prüfen lassen; Betreiberangaben
   und Verantwortlichen benennen; Ergebnis freigeben.
 - **Wo:** Texte im Repository (Entwurf, WP-36); Rückmeldungen bleiben beim Betreiber, nicht im Repository.
@@ -432,6 +537,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-25 · D · Arbeits- und datenschutzrechtliche Gesamtprüfung (E-30)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Externe Prüfung nicht beauftragt oder nicht abgeschlossen (kein Beleg).
 - **Tun:** Prüfauftrag an Kanzlei oder Datenschutzbeauftragte(n): Zeiterfassung, Geo, Betriebsrat-Auswertung, Beschäftigtendaten, Art. 9,
   JArbSchG/MuSchG-Fragen, DSFA-Bedarf; Bestellpflicht eines Datenschutzbeauftragten prüfen lassen.
 - **Wo:** außerhalb des Repositorys; Unterlagengerüste unter `extern/`.
@@ -444,6 +550,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-26 · D · Externe Sicherheitsprüfung / Pentest (E-17)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Externe Prüfung nicht beauftragt oder nicht abgeschlossen (kein Beleg).
 - **Tun:** Anbieter anfragen, auswählen und schriftlich beauftragen (Verschwiegenheit rechtlich prüfen); Scope festlegen; Zugänge nur über einen sicheren
   Kanal übergeben; Befunde bewerten; Zugänge des Prüfstands sperren.
 - **Wo:** außerhalb des Repositorys; Prüfstand: eingefrorener Stand mit Digest und synthetischen Daten.
@@ -457,6 +564,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-27 · D · Monatsabschluss-Korrekturrevisionen, lohn-/buchhalterische Anforderungen (E-29)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Externe Prüfung nicht beauftragt oder nicht abgeschlossen (kein Beleg).
 - **Tun:** Lohn-/buchhalterische Detailanforderungen an die Korrekturrevisionen (WP-16c) mit Kanzlei, Steuerberatung oder Lohnbüro klären.
 - **Wo:** außerhalb des Repositorys.
 - **Wert:** Anforderungsliste; die Quelle nennt Wochen Dauer und stuft E-29 als P0 ein.
@@ -468,6 +576,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-28 · B · Pilotvertrag, Mitbestimmung im Pilotbetrieb (E-31, E-19, E-24)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Erledigung belegt.
 - **Tun:** Pilotbetriebe auswählen (Pilot A Pflege, Pilot B Sicherheit laut Planung); Pilotvertrag, AV-Vertrag Pilot und Testdatenregeln abschließen;
   Kunde führt die Beteiligung des Betriebsrats; Leitung bestätigt im Produkt; Ansprechpartner benennen; Pilotabschluss nach zwei Wochen ohne P0/P1 bewerten.
 - **Wo:** außerhalb des Repositorys; Unterlagen `PILOT-BETRIEBSKONZEPT.md`, `PILOT-DATENSCHUTZ-RAHMEN.md`, `docs/intelligence/MUSTER-BETRIEBSVEREINBARUNG.md`.
@@ -480,6 +589,7 @@ Ihr Inhalt ist hier übernommen; ob einzelne Punkte seither erledigt sind, ist n
 
 ### H-29 · B · Geräte- und Sichtabnahme (E-2 bis E-6, V4-4)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Erledigung belegt.
 - **Tun:** Geräteläufe selbst ausführen oder eine Person benennen: Android (PWA, Offline-Stempeln), iOS (PWA, Offline-Stempeln; Gerät beschaffen oder leihen),
   Tablet, Desktop, Viewports 360/390/430 px, Offline und Wiederanlauf; Geo/GPS am Einsatzort (E-4) nur als Bedingung für die Aktivierung von Geo.
 - **Wo:** Geräte des Betreibers; Plan `STAGING-PLAN-V4.md` Abschnitte 6.1 und 6.2.
@@ -501,6 +611,7 @@ Entscheidungen stehen im Abschnitt „Entschieden 2026-11-29 (PR #634)“.
 
 ### H-30 · D · Rechtsprüfung Arbeitszeit-Ausnahmen (R-1 bis R-10)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Externe Prüfung nicht beauftragt oder nicht abgeschlossen (kein Beleg).
 - **Tun:** Offene Rechtsfragen R-1 bis R-10 durch eine fachkundige externe Stelle (Quelle: Betreiber und Fachanwalt) beantworten lassen; Primärquellen prüfen.
 - **Wo:** außerhalb des Repositorys; Fragen in `KONZEPT-ARBEITSZEIT-AUSNAHMEN.md` Abschnitt 5.3.
 - **Wert:** schriftliche Bestätigung je Frage; unbelegte Ruhezeitverkürzung bleibt unzulässig.
@@ -512,6 +623,7 @@ Entscheidungen stehen im Abschnitt „Entschieden 2026-11-29 (PR #634)“.
 
 ### H-31 · D · Datenschutz und Mitbestimmung Kleingruppen (Q-2 bis Q-4)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Externe Prüfung nicht beauftragt oder nicht abgeschlossen (kein Beleg).
 - **Tun:** Fragen Q-2 (Darf der Betriebsrat personenbezogene Verteilungen sehen?), Q-3 (Mitbestimmung bei Einführung der Auswertungen, § 87 Abs. 1 Nr. 6 BetrVG nur
   benannt) und Q-4 (Aufbewahrung des Abfrageprotokolls) prüfen lassen; Angemessenheit von k = 5 für Betriebsrat und Exporte (Q-1, Wert entschieden).
 - **Wo:** außerhalb des Repositorys; `KONZEPT-KLEINGRUPPEN.md` Abschnitt 0 (Rechtlich offen).
@@ -524,6 +636,7 @@ Entscheidungen stehen im Abschnitt „Entschieden 2026-11-29 (PR #634)“.
 
 ### H-32 · D · Mitbestimmung, KI-VO und DSFA für Entwurfsmodell und Intelligence
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Externe Prüfung nicht beauftragt oder nicht abgeschlossen (kein Beleg).
 - **Tun:** Bewertung durch die Rechtsprüfung (E-18, E-30): § 87 Abs. 1 Nr. 2 und Nr. 6 BetrVG für Veröffentlichung und Protokolle mit Benutzerkennung;
   KI-VO (Anhang III Nr. 4, Art. 26); bei Aktivierung von Intelligence zusätzlich DSFA (E-26), KI-Verordnung und Art. 22 DSGVO (E-27).
 - **Wo:** außerhalb des Repositorys; `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md` Abschnitt 5.2.
@@ -536,6 +649,7 @@ Entscheidungen stehen im Abschnitt „Entschieden 2026-11-29 (PR #634)“.
 
 ### H-33 · C · Produktive Aktivierung neuer Funktionen
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Erledigung belegt; externe Prüfung nicht beauftragt.
 - **Tun:** Je Funktion ausdrückliche Produktionsfreigabe erteilen: `PLANER_AN`, Entwurfsmodell (`ENTWURFSMODELL_AN`), produktive Migration der Betriebe (je Betrieb nach Bestätigung der Leitung).
 - **Wo:** Code-Konstanten und Schalter laut `RELEASE-SCHALTER.json` / `RELEASE-UNFERTIG.json`; Freigabe der Migration in der Freigabedatei des jeweiligen Releases.
 - **Wert:** Alle bleiben AUS, bis die Voraussetzungen erfüllt sind (Liste siehe Entscheidung „`PLANER_AN`“ unten).
@@ -555,6 +669,7 @@ in den Nachweisen. Die vorläufigen Einträge in `pruefungen/ci-abdeckung-ausnah
 
 ### H-34 · B · Workflow-Patches in `pruefung.yml` (K4, RST-5, E2E-Fehlerkontext)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Erledigung belegt.
 - **Tun:** Fünf Schritte in `.github/workflows/pruefung.yml` ergänzen: `pruefung:k4-altbestand` (K4-P3), `pruefung:k4-vorwaerts-reparatur` (K4-P4),
   `pruefung:k4-heuristik-zaehler` (K4-P2), `pruefung:rst5-migrationsprobe` (RST-5) und im Job `browser-abnahme` den Upload von `error-context.md` bei E2E-Fehlschlag.
 - **Wo:** GitHub, Datei `.github/workflows/pruefung.yml`; Texte in `K4-P2-nachweis.md` (CI), `K4-P4-nachweis.md` (CI), `RST-5-nachweis.md` Abschnitt 4,
@@ -570,6 +685,7 @@ in den Nachweisen. Die vorläufigen Einträge in `pruefungen/ci-abdeckung-ausnah
 
 ### H-35 · B · Weitere Workflow-Patches (Website W3b, RST-3)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Erledigung belegt.
 - **Tun:** `lieferkette.yml` (Job `caddy-vorlage`, Caddy-Rauchtest der Website-Site-Datei) und `betrieb-deploy.yml` (shellcheck `deploy/website/*.sh`) ergänzen; neuen Workflow
   `review-nachweis.yml` (REVIEW-NACHWEIS je Merge) einrichten.
 - **Wo:** `WEBSITE-W3b-nachweis.md` Abschnitt 4; `RST-3-nachweis.md` Abschnitt 4.
@@ -583,6 +699,7 @@ in den Nachweisen. Die vorläufigen Einträge in `pruefungen/ci-abdeckung-ausnah
 
 ### H-36 · B · Workflow-Härtung `deploy.yml` (REL-2, Anhang A)
 
+- **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Keine Erledigung belegt.
 - **Tun:** Entscheiden, ob und wann der Vorschlag A.1 bis A.5 (Concurrency, Gate-Job `release-gate`, Smoke von außen, Bau nur aus `main`, keine Zeitpläne) als eigener PR mit
   Sicherheitsreview umgesetzt wird.
 - **Wo:** `.github/workflows/deploy.yml`; Vorschlag in `RELEASE-PROZESS.md` Anhang A.
