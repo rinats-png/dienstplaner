@@ -6,7 +6,7 @@
        Kreis); Punkt „ja“ mit der Fläche C.okLight (hell), Punkt „nein“ unverändert mit der roten Tönung (begründete
        Ausnahme, V4-3d); jedes Element im Blatt mit var(--v4-r-…) im Inline-Stil hat den Radius seiner Stufe;
      - „Abbrechen“ schließt das Blatt ohne Übernahme; der Fokus geht zurück auf „Importieren“.
-   Der Dateiimport (import-datei.jsx) ist ausgeschaltet (IMPORT_DATEI_AKTIV = false) und im Browser nicht erreichbar;
+   Der Dateiimport (import-datei.jsx) ist seit 2026-11-29 in der Oberfläche angeboten (IMPORT_DATEI_AKTIV = true), hier aber nicht geprüft (Serverschalter aus);
    seine Fehlermeldung ist über Render-Test, feste Tabelle und Rückrechnung belegt (pruefungen/v4-3b-import.test.js).
    Der Test liest nur (kein Übernehmen, kein Speichern). Bremsen-Bilanz: 1 Anmeldung als Leitung je Lauf (nur Projekt
    390x844; Breitenwechsel ohne neue Anmeldung). Code und Herkunft je Test aus dem Zugangspool (e2e/herkunft.mjs).

@@ -437,17 +437,17 @@ export const HANDBUCH = [
   /* ------------------------------------------------------------------ */
   {
     id: "import", titel: "Import von Personal- und Schichtdaten", dauer: "10 Minuten",
-    einleitung: "Für die Leitung: wie das Einlesen einer Personaltabelle aus einer Datei funktioniert, sobald der Betreiber es freigibt.",
+    einleitung: "Für die Leitung: wie das Einlesen einer Personaltabelle aus einer Datei funktioniert, sobald der Betreiber es auf dem Server freigeschaltet hat.",
     abschnitte: [
       {
         titel: "Ist der Dateiimport verfügbar?",
-        text: "Noch nicht. Der Import aus einer Datei ist ausgeschaltet und steht erst zur Verfügung, wenn der Betreiber ihn ausdrücklich freigibt. Einen Termin gibt es nicht. Der Betreiber schaltet ihn erst nach einer Datenschutz- und Sicherheitsprüfung ein; bis dahin nimmt der Server keine Importdateien an. Solange der Dialog „Personal aus Datei importieren“ nicht erscheint, ist er für diesen Betrieb nicht freigegeben.",
+        text: "Das hängt von der Installation ab. Der Knopf „Datei hochladen“ erscheint im Dialog „Personal importieren“; der Server nimmt Importdateien aber nur an, wenn der Betreiber den Dateiimport dort eingeschaltet hat. Meldet der Dialog, der Dateiimport sei noch nicht freigeschaltet, ist er für diese Installation noch aus und es wurde nichts übernommen.",
         schritte: [
-          "Bis dahin bleiben zwei Wege: Personen einzeln anlegen oder die Tabelle unter Team → Personal → Importieren als Text einfügen (siehe Schritt 2).",
-          "Wer die Freigabe wünscht, wendet sich an den Betreiber. Der Betrieb entscheidet vorher über Datenschutz und, falls vorhanden, über die Mitbestimmung.",
+          "Solange er aus ist, bleiben zwei Wege: Personen einzeln anlegen oder die Tabelle unter Team → Personal → Importieren als Text einfügen (siehe Schritt 2).",
+          "Wer den Dateiimport braucht, wendet sich an den Betreiber. Der Betrieb entscheidet vorher über Datenschutz und, falls vorhanden, über die Mitbestimmung.",
           "Einlesen dürfen Leitung und Planung. Schichtverantwortung, Beschäftigte und Betriebsrat können den Import nicht verwenden.",
         ],
-        merke: "Dieses Kapitel beschreibt, wie der Import arbeiten wird. Es ist kein Versprechen, dass er in Ihrem Betrieb verfügbar ist.",
+        merke: "Nichts wird übernommen, bevor Sie die Vorschau ausdrücklich bestätigt haben.",
       },
       {
         titel: "Welche Dateien gehen",

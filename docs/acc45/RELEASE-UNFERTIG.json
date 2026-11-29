@@ -59,11 +59,11 @@
         {
           "datei": "src/lib/import-schnittstelle.js",
           "name": "IMPORT_DATEI_AKTIV",
-          "sollWert": "false"
+          "sollWert": "true"
         }
       ],
-      "stand": "aus bis Prüfung IMP-9 §13 und Betreiberfreigabe",
-      "quelle": "server/lib/schalter.mjs; docs/acc45/IMPORT-VERTRAG.md"
+      "stand": "Oberflächenkonstante IMPORT_DATEI_AKTIV seit 2026-11-29 absichtlich true (Betreiberauftrag Vollaktivierung; Sollwert true, damit ein Rückfall auf false als Abweichung auffällt). Der Server bleibt hinter CENTRIC_IMPORT_AKTIV: in keiner Release-Vorlage aktiv (variablen, G3), der Betreiber setzt ihn in der Produktions-.env. Offen: Prüfung IMP-9 §13, Browser-E2E (IMP-8-TESTMATRIX.md), Schichtzyklus-Oberfläche, Schichtprüfung am Endpunkt",
+      "quelle": "server/lib/schalter.mjs; docs/acc45/IMPORT-VERTRAG.md; src/lib/import-schnittstelle.js"
     },
     {
       "id": "push",
