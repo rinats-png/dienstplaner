@@ -56,3 +56,22 @@ falsch (Review #368, N2): Er war ein Defekt (siehe unten) und ist behoben.
 Offen: P2-16 (Altbestand mit ungültiger Pause), P2-6 (b) und P2-12 Schritt 3 (Abschlusssperre), Kennzeichnung in der eigenen Sicht der
 Beschäftigten (Meine Schichten, Personalakte) nicht ergänzt; Dienstarten-Pause im allgemeinen Speichern weiter ungeprüft (Restrisiko).
 Ein unabhängiges Review der Nachbesserung steht aus; WP-14c bleibt REVIEW.
+
+## Unabhängige Paketprüfung 2026-11-29 (Ergebnis: Status bleibt REVIEW)
+
+Prüfer: Sonnet, nicht Autor, auf `integration/release-v4` `f6b12686`. Läufe einzeln (TZ=UTC, `--maxWorkers=1`):
+`wp14c-folgebefunde` 27/27, `wp14c-nachbesserung` 36/36.
+
+| Kriterium | Ergebnis | Beleg |
+|---|---|---|
+| F2 Prüffall bei zu langer Pause/negativem Ist | erfüllt | `server/funktionen/daten.mjs:2588, 2644` (PAUSE_ZU_LANG), `server/lib/istdaten.mjs:108, 165`; Tests F2 und M-14c-1 in `wp14c-folgebefunde`; Review: Nachholreview 2026-11-13, Delta #268 (`REVIEW-NACHWEIS-2026-11-23.md`), #368 (`REVIEW-NACHWEIS-2026-11-19.md`) |
+| F4 ZEITUMSTELLUNG nicht umgehbar | erfüllt (Restrisiko Altstempel N-14c-2) | `server/lib/stempelintegritaet.mjs:431`, `korrekturworkflow.mjs:94`; Tests F4 (Funktion, Antrag, Genehmigung, HTTP, Ausnahme) |
+| F5 gemessene Dauer im Befund | erfüllt | `server/lib/istdaten.mjs:303, 311`; Tests F5 |
+| F6 24-h-Einsatz / verwerfen | nicht als Funktion umgesetzt; nach Betreiberentscheidung 2026-11-29 (F6a keine Sonderfunktion in V4.0, F6b Option A) ist das festgenagelte fail-closed-Verhalten der V4.0-Stand | Test „F6“; `BETREIBERAUFGABEN.md` Zeilen 3a/3b. F6a „externe Bestätigung offen“; der Wortlaut des Kriteriums in `work-packages.json` ist nicht auf die Entscheidung angepasst |
+| F7 „überholt“ in der Oberfläche | erfüllt | `server/lib/istdaten.mjs:317, 327`, `src/ansichten/korrekturantraege.jsx:9, 37`; Tests F7 |
+| F8 Selbstauskunft Mitternacht, `pauseZuLang(…, datum)` | erfüllt | `server/lib/zeiterfassung.mjs:174, 192`, `zeitregeln.mjs:44`; Tests F8 |
+
+Ergebnis: 5 von 6 Kriterien erfüllt, F6 nur über die Betreiberentscheidung. Der Status wird **nicht** angehoben. Offen: (1) Wortlaut
+von F6 an die Entscheidung anpassen oder F6a extern bestätigen lassen (Betreiber, unter 1 h); (2) P2-6 (a)/(b) und P2-16 sind nicht
+entschieden, die Restrisiken A1 bis A4 und N3 (Notiz in `work-packages.json`) sind nicht vom Betreiber angenommen (G8-Annahmetext
+`ENTSCHEIDUNGSLISTE.md`, Abschnitt E). Eine Anhebung auf INTEGRATED würde diese Annahme umgehen.

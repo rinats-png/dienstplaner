@@ -272,3 +272,22 @@ alte Nachweise/alter Lauf bei gleichem Digest, „produkt“/„image“/„sich
 - C-3 (umgesetzt): `ursache.aenderung` „keine“ trotz anderem Commit **und** anderem Digest ist kein NO-GO (keine
   künstliche Pflicht), erscheint aber als Hinweis in `manuelleBestaetigungen` und in der Belegzeile von G5
   („Deklaration … — Betreiber prüft“). Nur Commit oder nur Digest verschieden bleibt NO-GO (WH2).
+
+## Unabhängige Paketprüfung 2026-11-29 (Ergebnis: Status bleibt REVIEW)
+
+Prüfer: Sonnet, nicht Autor, auf `integration/release-v4` `f6b12686`. Läufe einzeln (TZ=UTC, `--maxWorkers=1`):
+`rst5-staging-probe` 11/11, `rst5-migrationsprobe` 82/82, `rst5-migrationsprobe-lauf` 1/1, `workflow-patch-ew3` 36/36.
+
+| Kriterium | Ergebnis | Beleg |
+|---|---|---|
+| Migrationsprobe W-1…W-9, Fixture, Nachweis mit exaktem Digest, Gate grün auf Fixture-Digest im Test, lokaler Skriptlauf mit derselben Fixture | als Code und Test erfüllt | `deploy/sicherung/ci/migrationsprobe-staging.mjs/.sh`, `werkzeug/migrationsprobe-synthetisch.mjs`, `rst5-migrationsprobe`, `rst5-migrationsprobe-lauf` |
+| Betriebskennungen am Digest | als Code und Test erfüllt | `widerrufbuch-staging.sh` (`kennungen_pruefen`), `rst5-staging-probe` |
+| Release-Gate verlangt Migrationsnachweis am Kandidaten-Digest, fail-closed; Wiederholung WH0–WH8 | erfüllt | `werkzeug/release-pruefung.mjs` (`migrationsnachweisPruefen`), Block „RST-5“ in `release-pruefung.test.js` |
+| Gate nur im Runner, keine Rechte außer contents/packages: read, `STAGING_GATE_AKTIV` nicht gesetzt | **offen** | `.github/workflows/staging-gate.yml` auf `f6b12686` enthält weder den GATE-EW3-Patch noch den RST-5-Schritt (kein Treffer für „migrationsprobe“); der Patch liegt nur als Vorschlag in `docs/acc45/workflow-patches/rst-5/` |
+| Rechte-/Mandanten-Proben, Widerrufbuch-Funktionstest im Gate-Lauf | offen (Docker-Teil nie im Runner gelaufen) | Abschnitt 2.3: „Nicht ausgeführt: der Docker-Teil“; WT-1 im TESTPLAN |
+| Review | offen | `reviewt` ist `false`; Reviews zu #565/#594/#598/#600 sind in den Nachträgen genannt, aber in keinem `REVIEW-NACHWEIS-*.md` eingetragen |
+
+Ergebnis: Code und Gate-Logik erfüllt, die Gate-Verdrahtung nicht. Der Status wird **nicht** angehoben. Rest: (1) Betreiber: Workflow-Patch
+GATE-EW3 und RST-5 als eigener PR mit Sicherheitsreview übernehmen (Betreiberhandlung, etwa 1 h plus Review); (2) Lauf von `staging-gate.yml`
+am Kandidaten-Digest nach `STAGING_GATE_AKTIV` (Betreiberhandlung, abhängig vom Runner); (3) Review-Nachweis für #565/#594/#598/#600 in
+`REVIEW-NACHWEIS-*.md` nachtragen (Doku, unter 1 h, nur mit den Rohberichten des Koordinators).
