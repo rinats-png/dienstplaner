@@ -150,3 +150,5 @@ fachlicher Prüfung). Dienstplanung, Personal, Zeiterfassung, Arbeitszeitkonten 
 | (c) `kiSteuerungZusammen`, `vorgabenZusammen`, `anheftenZusammen` | ohne Schalter | unverändert: Vorgaben/Anheftungen wirken im Kern (vorgabenwirkung, einsatz), KI-Steuerung trägt die Betriebsrat-Pause | — |
 | (d) `schichtzuordnungZusammen` | ohne Schalter | unverändert (P2-24 B: Schalter nur Anzeige; ohne `CENTRIC_SCHICHTMODELL_WIRKUNG` keine Planwirkung) | imp6-* |
 | (e) `leerbetrieb.mjs` `planFreigabePflicht: true` | neue Betriebe mit Planfreigabe-Pflicht | unverändert, nur dokumentiert | — |
+
+Bekannter Rest (V4.0-Schnitt): die Selbsttest-Kopie `src/pruefung.jsx` (Z. ~3601) trägt noch den alten Text „Lohnausgabe erzeugt eine CSV-Datei …“; wegen des Prüfsummen-Pins (`v4-3b-selbsttest`) nicht geändert. Der Text ist intern (Selbsttest), nicht Teil der Oberfläche.
