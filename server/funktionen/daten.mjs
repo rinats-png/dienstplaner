@@ -3237,22 +3237,24 @@ async function behandeln(req, context, ctx) {
       return antwort(eP.daten, eP.status);
     }
 
-    /* ------ Verbessern: Änderungsliste, Übernahme, Rücknahme, Ablehnung (WP-I9 PR-B) ------
+    /* ------ Verbessern: Änderungsliste, Übernahme, Rücknahme, Ablehnung, Liste der Rücknahmen (WP-I9 PR-B, PR-C) ------
        Eigene Server-Aktion (server/lib/planer-verbessern-aktion.mjs) wie die Planvorschlag-Wege: Liste und Rückgängig-Daten nur am Server,
        der Rumpf trägt nur Monat, Kennung, Indizes und die Bestätigung. Nur Leitung und Planung (plan.edit.all), nie Demo. Planer nicht
        freigegeben: Liste und Übernahme `planer-nicht-freigegeben` ohne zu rechnen oder zu schreiben. Veröffentlichter Monat:
        `monat-veroeffentlicht`, nichts geschrieben. Erst die Rolle, dann die Bremse, dann die Spur (ohne Person, Tag oder Namen). */
-    if (["planer-verbessern", "planer-verbessern-uebernahme", "planer-verbessern-rueckgaengig", "planer-verbessern-ablehnen"].includes(pfad)
+    if (["planer-verbessern", "planer-verbessern-uebernahme", "planer-verbessern-rueckgaengig", "planer-verbessern-ablehnen", "planer-verbessern-rueckgaengig-liste"].includes(pfad)
       && VERBESSERN_WEGE.includes(pfad) && req.method === "POST") {
       const kV = kennung(req, s);
+      /* Die Rücknahme-Liste (nur lesen) zählt wie die Liste der Planvorschlag-Rücknahmen zum Lesen, alle anderen Wege zum Schreiben. */
+      const artV = pfad === "planer-verbessern-rueckgaengig-liste" ? "lesen" : "schreiben";
       if (!planerAktionErlaubt(s)) {
-        await protokoll("schreiben", kV, "abgewiesen", `Verbessern · Rolle ${s.rolle}`, wer);
+        await protokoll(artV, kV, "abgewiesen", `Verbessern · Rolle ${s.rolle}`, wer);
         return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
       }
-      const bV = await bremse("schreiben", kV);
+      const bV = await bremse(artV, kV);
       if (!bV.frei) return zuVielAntwort(bV.wartet);
       const eV = await verbessernAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date() });
-      await protokoll("schreiben", kV, eV.ausgang, eV.spur, wer);
+      await protokoll(artV, kV, eV.ausgang, eV.spur, wer);
       return antwort(eV.daten, eV.status);
     }
 
