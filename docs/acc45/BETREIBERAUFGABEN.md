@@ -29,8 +29,8 @@ Zweiter Entscheidungsblock des 2026-11-29 (Betreiberbefehl). Er ergänzt den ers
 5. B-4 (Planer-Berechnung) ist als ausgelagerte Architektur genehmigt: Worker, begrenzte Warteschlange, Mandantenlimits, Fairness,
    Deduplizierung, Fortschritt, Abbruch, Laufzeit- und Speichergrenzen, Umgang mit veralteten Grundlagen, Neuprüfung vor der Übernahme,
    keine Rechteumgehung, Verhalten bei Worker-Ausfall; kein Redis und kein Kubernetes ohne Not. **Die endgültigen Kapazitätsgrenzen
-   erst nach einer Messung auf produktionsnaher Umgebung: FREIGABE OFFEN.** Der Planer bleibt AUS (`PLANER_AN`). Nachtrag 2026-11-30: Mit dem
-   Betreiberauftrag 29./30.11. (erster IONOS-Testrelease, synthetische Testbetriebe) ist `PLANER_AN = true`; die Kapazitätsfreigabe bleibt offen.
+   erst nach einer Messung auf produktionsnaher Umgebung: FREIGABE OFFEN.** Der Planer war damit zunächst AUS (`PLANER_AN`). Nachtrag 2026-11-30: Mit dem
+   Betreiberauftrag 29./30.11. (erster IONOS-Testrelease, synthetische Testbetriebe) ist `PLANER_AN = true` (ebenso `PLANER_AGGREGATE_AN`); die Kapazitätsfreigabe bleibt offen.
 6. Die Sicherheitsprioritäten laufen weiter. Die fachlich-rechtliche Freigabe belegter Arbeitszeit-Ausnahmen erfolgt separat.
    Eine unbelegte Ruhezeitverkürzung ist nie zulässig.
 7. Es gibt einen eigenständigen Release-Arbeitsstrang mit den Aufgabenklassen A (autonom), B (einmalige Mitwirkung),
@@ -57,7 +57,7 @@ Die Entscheidungen vom 2026-11-29 zu PR #634 stehen im Abschnitt „Entschieden 
   Identifizierbarkeit sind zu berücksichtigen; keine pauschalen neuen personenbezogenen Einsichten.
 - Sicherheitsprioritäten (Reihenfolge) nach Nr. 8; Änderungen mit rechtlichen oder erheblichen betrieblichen Auswirkungen brauchen
   vor der Produktivaktivierung eine gesonderte fachliche Prüfung.
-- `PLANER_AN` und `PLANER_AGGREGATE_AN` bleiben AUS; die Architekturgenehmigung ist keine Produktionsfreigabe.
+- `PLANER_AN` und `PLANER_AGGREGATE_AN` sind seit dem Betreiberauftrag 29./30.11.2026 im Code AN (Nachtrag 2026-11-30); die Architekturgenehmigung ist keine Produktionsfreigabe, die Kapazitätsfreigabe bleibt offen.
 
 ## Übersicht, nach Blockadewirkung geordnet
 

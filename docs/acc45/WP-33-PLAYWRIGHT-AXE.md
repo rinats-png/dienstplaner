@@ -237,7 +237,7 @@ schreibenden Teilsatz (`npm run e2e:echtserver`, `werkzeug/e2e-echtserver.mjs`, 
     und schreibt mit `PUT /api/bestand` (Rumpf `{ bestand, etag }`) zurück — derselbe Weg, den die Karte nutzt (`src/lib/ki-steuerung-aktionen.js`). Der Server stempelt Rolle und Zeit
     selbst und führt das Protokoll; Planung oder andere Rollen können die Steuerung so nicht ändern (ihre Absicht zählt nicht). `werkzeug/echtserver-testbetrieb.mjs` setzt `kiSteuerung`
     bewusst NICHT; der Schritt ist eine eigene, bewusste Handlung der Leitung (Betreiberaufgabe, `BETREIBERAUFGABEN.md`). Warum die Karte nicht einfach auf „an“ gestellt wird:
-    `RELEASE-PROZESS.md` §10.1 Zeile F1 (sie zeigte 17 Funktionsschalter ohne Implementierung).
+    `RELEASE-PROZESS.md` §10.1 Zeile F1 (sie zeigte 18 Funktionsschalter ohne Implementierung).
   - **Belegt und nicht belegt:** Fake-Server und der echte Handler (Wegwerf-Ablage) nehmen die Fixtures an (Leitung, fünf Speichern, zweiter Lauf ohne Schreiben); gegen einen echten Server mit Proxy lief
     es noch nie. Aufräumen wie oben: Betrieb in der Betreiberkonsole löschen, Codes widerrufen.
 - **Produktionsimage unberührt:** `e2e/`, `werkzeug/e2e-echtserver.mjs` und die Playwright-Konfigurationen stehen in der
