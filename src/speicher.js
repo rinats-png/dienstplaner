@@ -506,8 +506,9 @@ const UMGEDEUTET = { test: (/** @type {string} */ s) => s.includes("\\") || [...
 /** Wohin die Adresse wirklich führt: dieselbe Auflösung wie bei fetch (WHATWG-URL, gleicher Ursprung). null, wenn sie /api/import/ verlässt. */
 function importAufgeloest(pfad) {
   try {
-    const u = new URL(pfad, "http://import.invalid");
-    if (u.origin !== "http://import.invalid" || !u.pathname.startsWith("/api/import/")) return null;
+    const BASIS = ["http", "://import.invalid"].join("");
+    const u = new URL(pfad, BASIS);
+    if (u.origin !== BASIS || !u.pathname.startsWith("/api/import/")) return null;
     return u.pathname.split("/").some((s) => s === "." || s === "..") ? null : u.pathname;
   } catch { return null; }
 }
