@@ -23,6 +23,10 @@
         erlaubte Marker nur an erlaubten Pfaden; Mutation je bisherigem Leck (`nm`, `monatsabschluss.revisionen`, Freitext-Grund) ⇒ rot;
         alles, was die Rechenkette liest, bleibt in der Projektion (tiefe Aufzeichnung aller Faden-Felder); Ergebnisgleichheit (Vorschlag mit
         Bericht, mit Aggregaten, Verbessern) voll/alt/neu; Fingerabdruck; Drift der Kennungs- und Art.-9-Listen.
+     7. Folgepunkte des Reviews zu PR #687 (im Abschnitt 6 eingebettet): FADEN_FELDER als feste Liste; künftiges Namens-/Freitextfeld in
+        JEDEM Objekt jedes Faden-Felds ⇒ nach der Projektion nur an begründet durchgereichten Stellen (C-1; Mutation je Eintrag ⇒ rot);
+        Mitbestimmungsgrundlage nur als Kennung, Betriebsmittel ohne Träger/Kennung, `qualNachweise[].datei` gelesen ⇒ bleibt (C-3, tiefe
+        Aufzeichnung, Gleichwertigkeit für modulAktiv); Zeitumstellungsfall (C-5).
    Nur synthetische Daten. Aufruf: TZ=UTC npx vitest run pruefungen/intelligence-planer-projektion.test.js --maxWorkers=1
    ========================================================================== */
 import { describe, it, expect } from "vitest";
@@ -31,12 +35,13 @@ import v8 from "node:v8";
 import { kleinerBetrieb, YM, HEUTE } from "./hilfen/rechenpool-betrieb.mjs";
 import { rechnen } from "../server/lib/planer-rechenworker.mjs";
 import { projektionFuerFaden, FADEN_FELDER, IST_EINGEFROREN_OHNE, FADEN_FORMEN, ABSCHLUSS_FADEN_FELDER, ERFASSUNG_GRUND_KENNUNGEN,
-  ERFASSUNG_FADEN_FELDER } from "../server/lib/planer-auftrag.mjs";
+  ERFASSUNG_FADEN_FELDER, BETRIEBSMITTEL_OHNE } from "../server/lib/planer-auftrag.mjs";
 import { IST_EINGEFROREN } from "../server/lib/isteinfrieren.mjs";
 import { PERSONENFELDER, ART9_FELDER } from "../server/lib/sicht.mjs";
 import { PLANER_PERSONENFELDER, PLANER_NIE_PERSONENFELDER, BASIS_OHNE_PERSONENFELDER, personenFuerPlaner, vorschlagBasis, uebernahmePruefen,
-  UEBERNAHME_GRENZE, PLANER_ABWESENHEIT_OHNE } from "../server/lib/engine/planer-uebernahme.mjs";
+  UEBERNAHME_GRENZE, PLANER_ABWESENHEIT_OHNE, MITBESTIMMUNG_GRUNDLAGE_HINTERLEGT, einstellungenFuerPlaner } from "../server/lib/engine/planer-uebernahme.mjs";
 import { ANGEHEFTET_FELD } from "../server/lib/engine/anheften.mjs";
+import { BRANCHENMODULE, modulAktiv, mitbestimmungBestaetigt } from "../server/lib/branchenmodule.mjs";
 import { sha256Hex, abschliessen, lohnexportBestaetigen, korrekturBeginnen, abschlussEintrag, exportZeilenFuer, datevZeilenAbdruck,
   ABSCHLUSS_FELD } from "../server/lib/monatsabschluss.mjs";
 import { addDays, dim_, pad } from "../server/lib/regelwerk.mjs";
@@ -403,10 +408,14 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
   const HANDELND = Object.freeze({ personId: "tp-1000", name: "HANDELNDX-Leitung", rolle: "leitung" });
   /** Marker, die NIE im Faden stehen dürfen (Personalnummer, Bank, Steuer, SV, Lohn, Notizen, Freitext-Gründe, Kontakt, Namen Handelnder,
       Nachweise, unbekannte Felder, Nachrichten). */
-  const NIE = ["PNRX", "IBANX", "STEUERX", "SVNRX", "LOHNX", "NOTIZX", "GRUNDX", "KONTAKTX", "HANDELNDX", "NACHWEISX", "UNBEKANNTX", "NACHRICHTX"];
+  const NIE = ["PNRX", "IBANX", "STEUERX", "SVNRX", "LOHNX", "NOTIZX", "GRUNDX", "KONTAKTX", "HANDELNDX", "NACHWEISX", "UNBEKANNTX", "NACHRICHTX",
+    "KENNUNGX"];
   /** Erlaubte Marker NUR an diesen Pfaden: Vor- und Nachname der Personen (Befundtexte der Ausgabe enthalten sie; bewusst im Faden) und der
-      Grund einer dokumentierten Unterschreitung (engine/befunde.mjs schreibt ihn in den Befundtext „begründet: …“; gelesen ⇒ bleibt). */
-  const ERLAUBT_AN = Object.freeze({ PERSONNAMEX: /^personen\.\[\]\.(vorname|nachname)$/, BEGRUENDETX: /^unterschreitungen\.\[\]\.grund$/ });
+      Grund einer dokumentierten Unterschreitung (engine/befunde.mjs schreibt ihn in den Befundtext „begründet: …“; gelesen ⇒ bleibt) sowie
+      der Dateiname eines Qualifikationsnachweises (`qualNachweise[].datei`: fachpruefung.mjs nachweisStand LIEST ihn und kopiert ihn in
+      seinen Rückgabewert; im Ergebnis steht er nie — Abschnitt 7; Review C-3: gelesen ⇒ nicht wegprojiziert, offener Punkt). */
+  const ERLAUBT_AN = Object.freeze({ PERSONNAMEX: /^personen\.\[\]\.(vorname|nachname)$/, BEGRUENDETX: /^unterschreitungen\.\[\]\.grund$/,
+    DATEIX: /^personen\.\[\]\.qualNachweise\.\[\]\.datei$/ });
   const ALLE = [...NIE, ...Object.keys(ERLAUBT_AN)];
   const schritt = (r) => { if ("status" in r) throw new Error(`${r.code || ""} ${r.grund}`); return r.mandant; };
   const exportieren = (x, mon, id, t) => {
@@ -425,9 +434,21 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
       iban: `IBANX-${i}`, steuerId: `STEUERX-${i}`, sozialversicherung: `SVNRX-${i}`, gehalt: `LOHNX-G-${i}`, lohn: `LOHNX-L-${i}`, notiz: `NOTIZX-P-${i}`,
       notizen: `NOTIZX-PN-${i}`, email: `KONTAKTX-${i}@example.invalid`, telefon: `KONTAKTX-T-${i}`, mobil: `KONTAKTX-M-${i}`, anschrift: `KONTAKTX-A-${i}`,
       notfallkontakt: `KONTAKTX-N-${i}`, notfall: `KONTAKTX-NF-${i}`, urlaubshinweis: `NOTIZX-UH-${i}`, kuenftigesFeld: { geheim: `UNBEKANNTX-${i}` },
-      kompetenzNachweise: [{ kompetenzId: "k-x", ab: "2026-01-01", bis: null, zurueckgenommen: null, durch: `HANDELNDX-KN-${i}` }],
-      qualNachweise: [{ qualId: "q-x", vorhanden: true, ablauf: "2027-01-01", durch: `HANDELNDX-QN-${i}`, notiz: `NOTIZX-QN-${i}` }],
+      kompetenzNachweise: [{ kompetenzId: i % 2 ? "k-x" : "k-y", ab: "2026-01-01", bis: null, zurueckgenommen: null, durch: `HANDELNDX-KN-${i}` }],
+      qualifikationen: [...(p.qualifikationen || []), "q-x"],
+      qualNachweise: [{ qualId: "q-x", vorhanden: true, ablauf: "2027-01-01", durch: `HANDELNDX-QN-${i}`, notiz: `NOTIZX-QN-${i}`, datei: `DATEIX-${i}.pdf` }],
       rolleVerlauf: [{ rolle: "mitarbeiter", ab: "2020-01-01", durch: `HANDELNDX-RV-${i}` }] }));
+    /* Review C-3: nachweispflichtige Qualifikation mit Gültigkeit (nachweisStand liest den Nachweis bis `datei`), Geräteeinweisung an einem
+       Betriebsmittel (fehlt bei geraden Personen ⇒ der Name des Betriebsmittels wird gelesen), Betriebsmittel mit Träger und Kennung, alle
+       Pakete gebucht und alle Branchenmodule eingeschaltet mit Mitbestimmungsgrundlage (Freitext). */
+    m.qualifikationen.push({ id: "q-x", name: "Nachweis X", kurz: "NX", ebene: "betrieb", bezug: "person", gueltigMonate: 12, nachweisPflicht: true });
+    m.kompetenzen = [{ id: "k-x", name: "Einweisung X", art: "geraet", betriebsmittelId: "bm-1", pflichtFuer: [D[0]], grundlage: "§ 4", freigabeStelle: "x" }];
+    m.betriebsmittel = [{ id: "bm-1", art: "anlage", name: "Anlage 1", kennung: "KENNUNGX-1", personId: P[0], mindestBesetzung: { [D[0]]: 1 },
+      laufzeit: { wochentage: [true, true, true, true, true, true, true], ausnahmen: [] } },
+    { id: "bm-2", art: "schluessel", name: "Schlüssel 2", kennung: "KENNUNGX-2", personId: P[1] }];
+    m.pakete = ["pflege", "sicherheit", "klinik", "industrie"];
+    m.einstellungen.branchenmodule = Object.fromEntries(BRANCHENMODULE.map((x) => [x.id, { an: true, geaendertAm: JETZT, geaendertVon: P[0],
+      mitbestimmung: { grundlage: `GRUNDX-BV-${x.id} Betriebsvereinbarung`, bestaetigtAm: JETZT, bestaetigtVon: P[0] } }]));
     m.zuschlaege = [{ id: "z-sa", art: "samstag", name: "Samstag", prozent: 10, aktiv: true }, { id: "z-so", art: "sonntag", name: "Sonntag", prozent: 50, aktiv: true }];
     m.erfassung = {}; m.einstempeln = {};
     for (const mon of [OKT, NOV]) for (const p of P) for (const t of ["13", "14", "15"]) {
@@ -448,6 +469,8 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
       [`${P[2]}|${NOV}-22`]: { start: "06:00", ende: "14:00", bestaetigt: false, ungeplant: true, grund: "GRUNDX-ERF-ungeplant" },
       [`${P[3]}|${NOV}-23`]: { start: "22:00", ende: "06:00", bestaetigt: false, grund: "OFFLINE_PRUEFEN GRUNDX-ERF-offline" },
       [`${P[4]}|${YM}-02`]: { start: "06:00", ende: "15:00", bestaetigt: false, grund: "PAUSE_ZU_LANG GRUNDX-ERF-pause" },
+      /* Review C-5: Nachtdienst über die Zeitumstellung (25.10.2026, 03:00 → 02:00). */
+      [`${P[5]}|${OKT}-25`]: { start: "22:00", ende: "06:00", bestaetigt: false, grund: "ZEITUMSTELLUNG GRUNDX-ERF-zeit" },
     });
     x.einstempeln[`${P[0]}|${NOV}-20`] = { startAm: `${NOV}-20T06:00:00.000Z`, endeAm: `${NOV}-20T17:30:00.000Z`, markierungen: [], notiz: "NOTIZX-STEMPEL" };
     x.abwesenheiten = [{ id: "ab1", personId: P[3], art: "krank", von: `${YM}-07`, bis: `${YM}-09`, notiz: "NOTIZX-AB-krank", grund: "GRUNDX-AB",
@@ -488,10 +511,12 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
     return [...new Set(v)].sort();
   };
   /** Die Projektion bis zu dieser Korrektur (Kopf af9ef42d): die neu geformten Felder unprojiziert, die drei entfernten Felder dabei,
-      verschachtelte Personeneinträge unverändert. */
+      verschachtelte Personeneinträge unverändert; dazu (Review C-3, Kopf c4630384) die Betriebsmittel unprojiziert und die Einstellungen
+      nur ohne Modulprotokoll (Mitbestimmungsgrundlage als Freitext). */
   const altePfadProjektion = (m, b) => ({ ...b, personen: m.personen.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => ERLAUBT.has(k)))),
     ...Object.fromEntries(["abwesenheiten", ABSCHLUSS_FELD, "erfassung", "unterschreitungen", "einspruenge", "freigaben", "bestaetigungen", "paketGrundlage",
-      "paketZustimmungen"].map((f) => [f, m[f]])) });
+      "paketZustimmungen", "betriebsmittel"].map((f) => [f, m[f]])),
+    einstellungen: Object.fromEntries(Object.entries(m.einstellungen).filter(([k]) => k !== "modulprotokoll")) });
   const LAEUFE = [["vorschlag", { freigabe: true }], ["vorschlag", { freigabe: true, aggregate: true }], ["verbessern", {}]];
   const rechne = (bestand, [art, optionen]) => rechnen({ art, bestand, ym: YM, heute: HEUTE, optionen });
 
@@ -513,14 +538,15 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
     const b = projektionFuerFaden(m);
     expect(verstoesseFaden(b)).toEqual([]);
     const erlaubt = fundstellen(b, "", []).map((f) => `${f.mk} @ ${f.pfad.slice(1)}`);
-    expect([...new Set(erlaubt)].sort()).toEqual(["BEGRUENDETX @ unterschreitungen.[].grund", "PERSONNAMEX @ personen.[].nachname", "PERSONNAMEX @ personen.[].vorname"]);
+    expect([...new Set(erlaubt)].sort()).toEqual(["BEGRUENDETX @ unterschreitungen.[].grund", "DATEIX @ personen.[].qualNachweise.[].datei",
+      "PERSONNAMEX @ personen.[].nachname", "PERSONNAMEX @ personen.[].vorname"]);
     expect(["bestaetigungen", "paketGrundlage", "paketZustimmungen", "einstempeln", "lohnarten", "nachrichten", "anfragen", "krankmeldungen", "dienstbuch", "kontakt"]
       .filter((f) => f in b)).toEqual([]);
     /* Monatsabschluss je Monat nur die gelesenen Schlüssel; Erfassung nur Zeiten und Grund-Kennung. */
     for (const e of Object.values(b[ABSCHLUSS_FELD])) expect(Object.keys(e).every((k) => ABSCHLUSS_FADEN_FELDER.includes(k))).toBe(true);
     expect(b[ABSCHLUSS_FELD][OKT]).toEqual({ abgeschlossen: true, schema: 3, lohnexport: {} });
     expect(Object.values(b.erfassung).every((e) => Object.keys(e).every((k) => ERFASSUNG_FADEN_FELDER.includes(k) || k === "grund"))).toBe(true);
-    expect([...new Set(Object.values(b.erfassung).map((e) => e.grund))].sort()).toEqual(["", "LANGER_DIENST", "OFFLINE_PRUEFEN", "PAUSE_ZU_LANG"]);
+    expect([...new Set(Object.values(b.erfassung).map((e) => e.grund))].sort()).toEqual(["", "LANGER_DIENST", "OFFLINE_PRUEFEN", "PAUSE_ZU_LANG", "ZEITUMSTELLUNG"]);
   });
 
   it("Mutation: jedes der drei bisherigen Lecks einzeln durchgelassen (nm, monatsabschluss.revisionen, Freitext-Grund) ⇒ rot; ebenso jedes andere Formfeld", () => {
@@ -618,5 +644,193 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
     for (const x of t.matchAll(/\/\^\(([A-Z_|]+)\)\//g)) for (const k of x[1].split("|")) gefragt.add(k);
     expect([...gefragt].sort()).toEqual([...ERFASSUNG_GRUND_KENNUNGEN].sort());
     expect([...PLANER_ABWESENHEIT_OHNE].sort()).toEqual(ART9_FELDER.abwesenheit.map((f) => f.feld).sort());
+  });
+
+  describe("7. Folgepunkte des Reviews zu PR #687: feste Feldliste, künftige Felder in durchgereichten Strukturen (C-1), Freitexte C-3", () => {
+    /** FADEN_FELDER als feste Liste (C-1): ein neues Faden-Feld macht diese Prüfung rot, bis bewusst entschieden ist, ob es gelesen wird
+        und in welcher Form es hinausgeht (FADEN_FORMEN oder unten in DURCHGEREICHT begründet). */
+    const FADEN_FELDER_FEST = ["id", "branche", "bundesland", "anker", "zyklus", "personen", "abwesenheiten", "abweichungen", ANGEHEFTET_FELD,
+      ABSCHLUSS_FELD, IST_EINGEFROREN, "aufgaben", "bereichsPlan", "betriebsmittel", "dienstarten", "einheiten", "einspruenge", "einstellungen",
+      "erfassung", "freigaben", "funktionsbereiche", "kompetenzen", "objekte", "pakete", "postenPlan", "qualifikationen", "sichtEntwuerfe",
+      "sichtIstDaten", "standorte", "unterschreitungen", "vorgaben", "zuschlaege", "belegung"];
+    /** Skalare Faden-Felder (Kennung, Branche, Land, Ankertag): keine Struktur, in der ein künftiges Feld stecken kann. */
+    const SKALAR = ["id", "branche", "bundesland", "anker"];
+    /** Ein künftiges Feld mit Namens-/Freitextanteil. */
+    const KUENFTIG = "KUENFTIGX";
+    const SCHICHTMODELL = "schichtmodelle";   // steht für jedes Feld mit „schichtmodell“ im Namen (geht wie vorschlagBasis mit)
+    /**
+     * Wo ein künftiges Feld NACH der Projektion noch steht — bewusst entschieden und begründet (C-1). Pfade mit `[]` für Listeneinträge und
+     * `*` für Schlüssel von Schlüssel-Wert-Tabellen (Person|Tag, Monat, Kennungen). Alles hier geht unverändert (oder nur per Ausschlussliste
+     * geformt) an den Faden: Stamm- und Plandaten des Betriebs, deren Struktur die Rechenkette liest (Dienstarten, Einheiten, Qualifikationen,
+     * Zyklus, Bestandsplan …). Heute trägt keines dieser Felder einen bekannten Personen- oder Freitextanteil außer den in FADEN_FORMEN
+     * geformten. Ein künftiges Feld darin ginge mit — wer eines mit Personen-/Freitextanteil einführt, muss es hier (Begründung) oder in
+     * FADEN_FORMEN (Projektion) entscheiden; diese Prüfung zeigt die Stelle. Gemessen (nicht angenommen) auf dem maximal befüllten Betrieb.
+     */
+    const DURCHGEREICHT = Object.freeze([
+      /* Durchgereicht ohne Form (Stamm- und Plandaten; Schlüssel-Wert-Tabellen des Plans; sichtEntwuerfe/sichtIstDaten nur als
+         Vorhandensein-Wächter, gespeichert nie vorhanden; jedes Feld mit „schichtmodell“ im Namen wie in vorschlagBasis). */
+      "abweichungen", "abweichungen.*", "angeheftet.[]", "aufgaben.[]", "belegung", "belegung.*", "bereichsPlan.[]", "dienstarten.[]",
+      "dienstarten.[].mindest", "dienstarten.[].mindestQual", "einheiten.[]", "funktionsbereiche.[]", "kompetenzen.[]", "objekte.[]", "pakete.[]",
+      "postenPlan.[]", "qualifikationen.[]", "schichtmodelle.[]", "sichtEntwuerfe.[]", "sichtIstDaten.[]", "standorte.[]", "vorgaben.[]",
+      "zuschlaege.[]", "zyklus", "zyklus.*",
+      /* Nur per Ausschlussliste geformt — unbekannte Schlüssel gehen mit: abwesenheiten (PLANER_ABWESENHEIT_OHNE), betriebsmittel
+         (BETRIEBSMITTEL_OHNE; Unterstrukturen unverändert), einstellungen (ohne Modulprotokoll, Mitbestimmungsgrundlage als Kennung; sonst
+         unverändert — die Rechenkette liest Einstellungen breit), istEingefroren (ohne IST_EINGEFROREN_OHNE), verschachtelte Listen zugelassener
+         Personenfelder (ohne PLANER_VERSCHACHTELT_OHNE) und Objekt-Personenfelder (einschraenkungen, verfuegbarkeit: unverändert). */
+      "abwesenheiten.[]", "betriebsmittel.[]", "betriebsmittel.[].laufzeit", "betriebsmittel.[].mindestBesetzung", "einstellungen", "einstellungen.*",
+      "einstellungen.branchenmodule", "einstellungen.branchenmodule.*", "einstellungen.branchenmodule.*.mitbestimmung", "einstellungen.kiSteuerung",
+      "einstellungen.kiSteuerung.betrieb", "einstellungen.kiSteuerung.betriebsratFrage", "einstellungen.kiSteuerung.planerSchalter",
+      "einstellungen.pausen", "einstellungen.quote", "istEingefroren", "istEingefroren.*", "istEingefroren.*.da", "istEingefroren.*.da.*",
+      "istEingefroren.*.zs.[]", "personen.[].einschraenkungen", "personen.[].kompetenzNachweise.[]", "personen.[].qualNachweise.[]",
+      "personen.[].verfuegbarkeit", "personen.[].zugehoerigkeit.[]",
+      /* Kopfebene der Schlüssel-Wert-Tabellen mit Positivliste je Eintrag: ein Eintrag, der KEIN Objekt ist, bleibt unverändert („Unlesbares
+         bleibt“, gleiche Wirkung in der Rechenkette) — ein künftiger Text-Eintrag ginge darum mit (offener Punkt, Bericht). */
+      "erfassung", "monatsabschluss"]);
+    /* Entfernt (Positivliste): Kopfebene der Personen, Einträge von monatsabschluss, erfassung, unterschreitungen, einspruenge, freigaben. */
+    /** Normierter Pfad: Listeneintrag `[]`, Schlüssel ohne Namensform (Kennung, Person|Tag, Monat) `*`. */
+    const teil = (k) => (/^[a-z][A-Za-z_]*$/.test(k) ? k : "*");
+    /** Setzt in JEDES Objekt (auch verschachtelt und in Schlüssel-Wert-Tabellen) `kuenftigX` ein; leere/fehlende Strukturen bekommen einen
+        Eintrag, damit jedes Feld eines trägt. Nur für die reine Projektion (es wird damit nicht gerechnet). */
+    const mitKuenftigemFeld = (m) => {
+      const x = structuredClone(m);
+      x[SCHICHTMODELL] = [{ id: "sm-k" }];
+      for (const f of [...FADEN_FELDER_FEST.filter((k) => !SKALAR.includes(k)), SCHICHTMODELL]) {
+        if (Array.isArray(x[f])) x[f].push({ id: "eintrag-kuenftig" });
+        else if (x[f] && typeof x[f] === "object") x[f]["eintrag-kuenftig"] = {};
+        else x[f] = [{ id: "eintrag-kuenftig" }];
+      }
+      const setzen = (o) => {
+        if (Array.isArray(o)) o.forEach(setzen);
+        else if (o && typeof o === "object") { for (const v of Object.values(o)) setzen(v); o.kuenftigX = `${KUENFTIG}-Name und Freitext`; }
+      };
+      for (const f of Object.keys(x)) setzen(x[f]);
+      return x;
+    };
+    /** Normierte Pfade (des tragenden Objekts), an denen das künftige Feld steht. */
+    const kuenftigAn = (b) => {
+      const aus = new Set();
+      const gehen = (o, pfad) => {
+        if (Array.isArray(o)) o.forEach((e) => gehen(e, [...pfad, "[]"]));
+        else if (o && typeof o === "object")
+          for (const [k, v] of Object.entries(o)) {
+            if (typeof v === "string" && v.startsWith(KUENFTIG)) aus.add(pfad.join("."));
+            gehen(v, [...pfad, pfad.length ? teil(k) : k]);
+          }
+      };
+      gehen(b, []);
+      /* Kennungen der Branchenmodule sind Schlüssel einer Tabelle (Namensform, daher hier eigens als `*`). */
+      return [...new Set([...aus].map((p) => p.replace(/^einstellungen\.branchenmodule\.[a-z]+/, "einstellungen.branchenmodule.*")))].sort();
+    };
+
+    it("FADEN_FELDER ist als feste Liste entschieden; Mutation: ein neues Feld ⇒ rot", () => {
+      expect([...FADEN_FELDER]).toEqual(FADEN_FELDER_FEST);
+      expect([...FADEN_FELDER, "neuesFeld"]).not.toEqual(FADEN_FELDER_FEST);
+      /* Jedes Faden-Feld ist skalar, geformt (FADEN_FORMEN) oder durchgereicht (unten geprüft) — keine dritte Art. */
+      expect(Object.keys(FADEN_FORMEN).filter((f) => !FADEN_FELDER_FEST.includes(f))).toEqual([]);
+    });
+
+    it("künftiges Namens-/Freitextfeld in JEDEM Objekt jedes Faden-Felds: nach der Projektion nur an den begründet durchgereichten Stellen; Mutation ⇒ rot", () => {
+      const voll = mitKuenftigemFeld(maximalerBetrieb());
+      /* Die Einsetzung greift: jedes nicht skalare Faden-Feld (und ein Schichtmodell-Feld) trägt das künftige Feld im vollen Bestand. */
+      const imVollen = new Set(kuenftigAn(voll).map((p) => p.split(".")[0]));
+      for (const f of [...FADEN_FELDER_FEST.filter((k) => !SKALAR.includes(k)), SCHICHTMODELL]) expect(imVollen.has(f), f).toBe(true);
+      const b = projektionFuerFaden(voll);
+      const an = kuenftigAn(b);
+      console.log("künftiges Feld nach der Projektion an:", JSON.stringify(an));
+      expect(an).toEqual([...DURCHGEREICHT].sort());
+      /* Positivlisten entfernen es (Kopfebene der Person, Monatsabschluss, Erfassung, Unterschreitungen, Einsprüche, Freigaben). */
+      for (const f of ["personen.[]", `${ABSCHLUSS_FELD}.*`, "erfassung.*", "unterschreitungen.[]", "einspruenge.[]", "freigaben.*"])
+        expect(an.includes(f), f).toBe(false);
+      /* Mutation: ohne Erweiterung der begründeten Liste (ein Eintrag fehlt) bzw. ohne Projektion (Feld unprojiziert) ⇒ rot. */
+      const ungeklaert = (liste, x) => kuenftigAn(x).filter((p) => !liste.includes(p));
+      expect(ungeklaert(DURCHGEREICHT, b)).toEqual([]);
+      for (const p of DURCHGEREICHT) expect(ungeklaert(DURCHGEREICHT.filter((q) => q !== p), b), p).toEqual([p]);
+      expect(ungeklaert(DURCHGEREICHT, { ...b, einspruenge: voll.einspruenge })).toEqual(["einspruenge.[]"]);
+      expect(ungeklaert(DURCHGEREICHT, { ...b, erfassung: voll.erfassung })).toEqual(expect.arrayContaining(["erfassung.*", "erfassung.*.selbstauskunft"]));
+      expect(ungeklaert(DURCHGEREICHT, { ...b, personen: voll.personen })).toEqual(expect.arrayContaining(["personen.[]"]));
+      expect(ungeklaert(DURCHGEREICHT, { ...b, neuesFeld: [{ kuenftigX: `${KUENFTIG}-neu` }] })).toEqual(["neuesFeld.[]"]);
+    });
+
+    /** Tiefe Aufzeichnung aller gelesenen Pfade (normiert) über alle Faden-Einstiege auf dem VOLLEN Bestand. */
+    const gelesenePfade = (m) => {
+      const gelesen = new Set();
+      const huelle = (o, pfad) => new Proxy(o, {
+        get: (t, k, r) => {
+          const w = Reflect.get(t, k, r);
+          if (typeof k !== "string" || !Object.prototype.hasOwnProperty.call(t, k)) return w;
+          const p = [...pfad, Array.isArray(t) ? "[]" : teil(k)];
+          gelesen.add(p.join("."));
+          return w && typeof w === "object" ? huelle(w, p) : w;
+        },
+      });
+      const ergebnisse = [];
+      for (const lauf of LAEUFE) {
+        const c = structuredClone(m);
+        for (const f of Object.keys(c)) if (c[f] && typeof c[f] === "object") c[f] = huelle(c[f], [f]);
+        const r = rechne(c, lauf);
+        expect(r.ok, lauf[0]).toBe(true);
+        ergebnisse.push(JSON.stringify(r));
+      }
+      return { gelesen, ergebnisse };
+    };
+
+    it("C-3: Mitbestimmungsgrundlage, Betriebsmittel-Träger und -Kennung liest kein Rechenweg ⇒ projiziert; `qualNachweise[].datei` wird gelesen ⇒ bleibt (dokumentiert)", () => {
+      const m = maximalerBetrieb();
+      const { gelesen, ergebnisse } = gelesenePfade(m);
+      const g = [...gelesen];
+      /* Die Aufzeichnung greift in den betroffenen Strukturen (sonst bewiese sie nichts). */
+      for (const p of ["einstellungen.branchenmodule", "betriebsmittel.[].id", "betriebsmittel.[].name", "personen.[].qualNachweise.[].ablauf"])
+        expect(gelesen.has(p), p).toBe(true);
+      expect(g.filter((p) => /^einstellungen\.branchenmodule\..*\.(grundlage|bestaetigtVon)$/.test(p))).toEqual([]);
+      expect(g.filter((p) => /^betriebsmittel\.\[\]\.(personId|kennung)$/.test(p))).toEqual([]);
+      /* `datei`: fachpruefung.mjs nachweisStand kopiert ihn in seinen Rückgabewert (gelesen) — im Ergebnis steht er nie. */
+      expect(gelesen.has("personen.[].qualNachweise.[].datei")).toBe(true);
+      for (const t of ergebnisse) expect(/DATEIX|KENNUNGX|GRUNDX/.test(t)).toBe(false);
+      /* Projiziert: Grundlage nur als Kennung, Betriebsmittel ohne Träger und Kennung; der Bestand bleibt unverändert. */
+      const b = projektionFuerFaden(m);
+      for (const e of Object.values(b.einstellungen.branchenmodule)) expect(e.mitbestimmung.grundlage).toBe(MITBESTIMMUNG_GRUNDLAGE_HINTERLEGT);
+      expect(b.betriebsmittel.every((x) => BETRIEBSMITTEL_OHNE.every((f) => !(f in x)))).toBe(true);
+      expect(b.betriebsmittel.map((x) => x.name)).toEqual(m.betriebsmittel.map((x) => x.name));
+      expect(m.betriebsmittel[0].kennung).toBe("KENNUNGX-1");
+      expect(Object.values(m.einstellungen.branchenmodule)[0].mitbestimmung.grundlage).toMatch(/^GRUNDX-BV-/);
+      expect([...BETRIEBSMITTEL_OHNE]).toEqual(["personId", "kennung"]);
+    });
+
+    it("C-3: die Grundlage-Kennung ist für mitbestimmungBestaetigt/modulAktiv gleichwertig — auch wenn die Module wirksam würden (Status „vorlaeufig“)", () => {
+      const m = maximalerBetrieb();
+      const wirksam = BRANCHENMODULE.map((x) => ({ ...x, status: "vorlaeufig" }));
+      const mitGrundlage = (g) => { const x = structuredClone(m); for (const e of Object.values(x.einstellungen.branchenmodule)) e.mitbestimmung.grundlage = g; return x; };
+      let aktivMitBestimmung = 0;
+      for (const g of [`GRUNDX-BV Betriebsvereinbarung`, "   ", "", null, 7, undefined]) {
+        const voll = g === undefined ? (() => { const x = structuredClone(m); for (const e of Object.values(x.einstellungen.branchenmodule)) delete e.mitbestimmung.grundlage; return x; })() : mitGrundlage(g);
+        const b = projektionFuerFaden(voll);
+        for (const mod of wirksam) {
+          const e = voll.einstellungen.branchenmodule[mod.id], eb = b.einstellungen.branchenmodule[mod.id];
+          expect(mitbestimmungBestaetigt(eb), `${mod.id} ${String(g)}`).toBe(mitbestimmungBestaetigt(e));
+          expect(modulAktiv(b, mod.id, wirksam), `${mod.id} ${String(g)}`).toBe(modulAktiv(voll, mod.id, wirksam));
+          if (mod.mitbestimmung && modulAktiv(b, mod.id, wirksam)) aktivMitBestimmung++;
+        }
+        expect(vorschlagBasis(b, YM), String(g)).toBe(vorschlagBasis(voll, YM));
+      }
+      expect(aktivMitBestimmung).toBeGreaterThan(0);                                   // die Prüfung erreicht ein wirksames Mitbestimmungsmodul
+      /* Mutation: Grundlage ersatzlos entfernt ⇒ modulAktiv weicht ab (deshalb Kennung statt Entfernen). */
+      const ohne = projektionFuerFaden(m);
+      for (const e of Object.values(ohne.einstellungen.branchenmodule)) delete e.mitbestimmung.grundlage;
+      expect(wirksam.filter((x) => x.mitbestimmung).some((x) => modulAktiv(ohne, x.id, wirksam) !== modulAktiv(m, x.id, wirksam))).toBe(true);
+      /* Fingerabdruck: der Freitext der Grundlage ändert ihn nicht mehr, leer/nicht leer schon. */
+      expect(vorschlagBasis(mitGrundlage("GRUNDX-anders"), YM)).toBe(vorschlagBasis(m, YM));
+      expect(vorschlagBasis(mitGrundlage(""), YM)).not.toBe(vorschlagBasis(m, YM));
+      /* Ohne Branchenmodule ist die Form der Einstellungen unverändert (nur ohne Modulprotokoll; gleiche Schlüsselfolge). */
+      const ohneModule = { a: 1, modulprotokoll: [], b: { c: 2 } };
+      expect(JSON.stringify(einstellungenFuerPlaner(ohneModule))).toBe(JSON.stringify({ a: 1, b: { c: 2 } }));
+    });
+
+    it("C-5: der Zeitumstellungsfall geht nur als Kennung `ZEITUMSTELLUNG` hinaus (Freitext weg); Ergebnisgleichheit gilt mit ihm (Test oben)", () => {
+      const m = maximalerBetrieb();
+      const k = Object.keys(m.erfassung).find((x) => /^ZEITUMSTELLUNG /.test(m.erfassung[x].grund || ""));
+      expect(k).toBeTruthy();
+      expect(k.endsWith("-10-25")).toBe(true);
+      expect(projektionFuerFaden(m).erfassung[k]).toEqual({ start: "22:00", ende: "06:00", bestaetigt: false, grund: "ZEITUMSTELLUNG" });
+    });
   });
 });
