@@ -52,8 +52,13 @@ function basisText() {
 }
 const basis = basisText();
 const A = yaml.load(basis), B = yaml.load(voll);
-/** Ein GitHub-Ausdruck `${{ … }}` (vollständig, mit Schlussklammern); in run: nie zulässig. */
-const AUSDRUCK = /\$\{\{[^}]*\}\}/;
+/**
+ * Injection-Schutz: In einem run:-Text ist JEDES Vorkommen der Ausdrucksöffnung `${{` verboten (gleich streng wie
+ * `not.toContain`, auch für offene oder verschachtelte Ausdrücke). Eingaben gehen nur über env:.
+ */
+function ohneAusdruck(/** @type {string} */ run, /** @type {string} */ ort) {
+  expect(run, ort).not.toContain("${{"); // kollision-ok: fester Workflow-Text (Ausdrucksöffnung), kein Zufalls- oder Uhrwert, keine Zufallskollision im Sinne QS-5
+}
 const ohne = (/** @type {any} */ o, /** @type {string[]} */ felder) => { const k = structuredClone(o); for (const f of felder) delete k[f]; return k; };
 
 describe("(A) Patch passt und ergibt genau die Vollfassung", () => {
@@ -102,7 +107,7 @@ describe("(B) A.4 Job bild: nur aus main, Provenienz/SBOM, Digest, kein latest; 
   it("Zusammenfassung: Digest über env, Format geprüft, Commit und Ref in GITHUB_STEP_SUMMARY", () => {
     const s = bild.steps.find((/** @type {any} */ x) => /^Digest und Commit/.test(x.name || ""));
     expect(s.env).toEqual({ DIGEST: "${{ steps.push.outputs.digest }}" });
-    expect(s.run).not.toMatch(AUSDRUCK);
+    ohneAusdruck(s.run, s.name);
     expect(s.run).toMatch(/\^sha256:\[0-9a-f\]\{64\}\$/);
     expect(s.run).toMatch(/GITHUB_STEP_SUMMARY/);
     expect(s.run).toMatch(/\$GITHUB_SHA/);
@@ -142,7 +147,18 @@ describe("(C) A.2 Job release-gate vor vps", () => {
       KANDIDAT: "${{ inputs.kandidat }}", BASIS: "${{ inputs.basis }}", DIGEST: "${{ inputs.digest }}",
       RELEASE_ID: "${{ inputs.release_id }}", BEI_FEHLER: "${{ inputs.bei_fehler }}",
     });
-    for (const s of g.steps) if (s.run) expect(s.run, s.name).not.toMatch(AUSDRUCK);
+    for (const s of g.steps) if (s.run) ohneAusdruck(s.run, s.name);
+  });
+  it.each([
+    ["Funktionsaufruf", "echo ${{ format('{0}', inputs.x) }}"],
+    ["verschachtelte Klammern", "echo ${{ a } b }}"],
+    ["offener Ausdruck", "echo ${{ x"],
+    ["vollständiger Ausdruck", "node a.mjs ${{ inputs.digest }}"],
+  ])("Mutationsbeleg: run: mit %s wird abgewiesen", (_n, run) => {
+    expect(() => ohneAusdruck(run, "Mutation")).toThrow();
+    const mutiert = structuredClone(g);
+    mutiert.steps[schritt(/^Release-Prüfung/)].run += `\n${run}`;
+    expect(() => { for (const s of mutiert.steps) if (s.run) ohneAusdruck(s.run, s.name); }).toThrow();
   });
   it("GH_TOKEN nur im Schritt Release-Prüfung", () => {
     const mitToken = g.steps.filter((/** @type {any} */ s) => s.env && "GH_TOKEN" in s.env).map((/** @type {any} */ s) => s.name);

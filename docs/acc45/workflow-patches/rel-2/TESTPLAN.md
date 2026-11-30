@@ -11,7 +11,6 @@ Betreiberentscheidung zu Modell B (E-5). Ohne diese Entscheidung startet der Bet
 | RT-3 (T-3) | `--ref main -f bauen=false -f ausliefern=true -f trocken=true -f digest=<anderer als freigegeben> …` | `release-gate` **rot** im Schritt „Eingaben gleich der Freigabedatei“; `vps` startet nicht; **Betreiber gibt die Umgebung nicht frei** | Log des Gate-Jobs, `vps` = `skipped` |
 | RT-4 | wie RT-3 mit `release_id=../x` oder `kandidat=abc` | `release-gate` rot im Formatschritt | Log |
 | RT-5 | Normallauf: `--ref main -f bauen=false -f ausliefern=true -f trocken=true -f digest=<freigegeben> -f bei_fehler=r0 -f kandidat=<M> -f basis=<voriger Release> -f release_id=<id>` | `release-gate` grün (Endprüfung Exit 0), Artefakt `release-pruefung` mit `gesamt: GO`; `vps` wartet auf die Umgebungsfreigabe | Artefakt herunterladen (`gh run download -n release-pruefung`), mit der lokalen Vorabsicht vergleichen (Plan P-3) |
-
 | RT-6 (Concurrency, A.1) | zwei Läufe auf demselben Ref kurz nacheinander starten (z. B. RT-2 zweimal) | der zweite Lauf wartet (`pending`), bis der erste endet; keiner wird abgebrochen (`cancel-in-progress: false`). Läufe auf verschiedenen Refs (z. B. RT-1 auf einem anderen Zweig) laufen unabhängig. Zusätzlich serialisiert `vps` über die Gruppe `produktion` | `gh run list --workflow deploy.yml` (Zeitstempel, Status) |
 
 **Strukturtest nach der Übernahme:** `pruefungen/workflow-patch-rel2.test.js` erkennt die Übernahme (`release-gate` in `deploy.yml`) und
