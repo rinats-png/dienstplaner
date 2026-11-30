@@ -194,6 +194,81 @@
         "Fachliche Abnahme des Planers (Rangfolge, Erfüllungsbericht, Aggregate) und Rechtsbewertung (Mitbestimmung, Ruhezeit) vor einem Einsatz mit echten Betrieben: offen; der Testrelease nutzt nur synthetische Testbetriebe."
       ],
       "quelle": "server/lib/engine/planer.mjs; server/lib/engine/planeraggregate.mjs; docs/acc45/WP-I7-nachweis.md"
+    },
+    {
+      "id": "branchenmodule-status",
+      "name": "Status der zwölf Branchenmodule (WP-19, E1)",
+      "variablen": [],
+      "quelltextKonstanten": [
+        {
+          "datei": "server/lib/branchenmodule.mjs",
+          "name": "MODULSTATUS_POSTEN",
+          "sollWert": "\"geplant\""
+        },
+        {
+          "datei": "server/lib/branchenmodule.mjs",
+          "name": "MODULSTATUS_WACHBUCH",
+          "sollWert": "\"geplant\""
+        },
+        {
+          "datei": "server/lib/branchenmodule.mjs",
+          "name": "MODULSTATUS_OBJEKTBERICHT",
+          "sollWert": "\"geplant\""
+        },
+        {
+          "datei": "server/lib/branchenmodule.mjs",
+          "name": "MODULSTATUS_BEREICHSPLAN",
+          "sollWert": "\"geplant\""
+        },
+        {
+          "datei": "server/lib/branchenmodule.mjs",
+          "name": "MODULSTATUS_PFLEGEQUAL",
+          "sollWert": "\"geplant\""
+        },
+        {
+          "datei": "server/lib/branchenmodule.mjs",
+          "name": "MODULSTATUS_BEREITSCHAFTSDIENST",
+          "sollWert": "\"geplant\""
+        },
+        {
+          "datei": "server/lib/branchenmodule.mjs",
+          "name": "MODULSTATUS_GETEILTERDIENST",
+          "sollWert": "\"geplant\""
+        },
+        {
+          "datei": "server/lib/branchenmodule.mjs",
+          "name": "MODULSTATUS_FUNKTIONSDIENST",
+          "sollWert": "\"geplant\""
+        },
+        {
+          "datei": "server/lib/branchenmodule.mjs",
+          "name": "MODULSTATUS_ROTATION",
+          "sollWert": "\"geplant\""
+        },
+        {
+          "datei": "server/lib/branchenmodule.mjs",
+          "name": "MODULSTATUS_ANLAGEN",
+          "sollWert": "\"geplant\""
+        },
+        {
+          "datei": "server/lib/branchenmodule.mjs",
+          "name": "MODULSTATUS_MASCHINENQUAL",
+          "sollWert": "\"geplant\""
+        },
+        {
+          "datei": "server/lib/branchenmodule.mjs",
+          "name": "MODULSTATUS_KONTIMODELLE",
+          "sollWert": "\"geplant\""
+        }
+      ],
+      "stand": "Alle zwölf Module „geplant“ (ohne Wirkung, ohne abnahme). Der Status steht je Modul als Konstante MODULSTATUS_<ID> in server/lib/branchenmodule.mjs; dieser Eintrag bindet jede an ihren Sollwert. Ein Statuswechsel (Betreiberentscheidung, G8: status „vorlaeufig“ mit abnahme { datum, nachweis }) ändert die Konstante UND hier den sollWert in demselben Änderungsstand; sonst ist G3 NO-GO. Ebenso fällt ein versehentliches Zurückfallen eines freigegebenen Moduls auf.",
+      "gruende": [
+        "Betreiberentscheidung 2026-11-30 19:32: G3-Sollwert je Branchenmodul als Schutz gegen versehentliches Anheben oder Zurückfallen des Modulstatus."
+      ],
+      "vorbedingungen": [
+        "Je Modul: fachliche Abnahme und Nachweis (docs/acc45/wp19-modul-aktivierung.md, Aktivierungsliste), Reihenfolge posten vor objektbericht, anlagen vor maschinenqual."
+      ],
+      "quelle": "server/lib/branchenmodule.mjs; docs/acc45/wp19-modul-rest-nachweis.md"
     }
   ]
 }
