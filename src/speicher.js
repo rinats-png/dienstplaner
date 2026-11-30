@@ -500,6 +500,22 @@ export async function bereichsprotokollArchivierenSenden(angabe) {
 }
 
 /** WP-I7 Stufe 3: die Wege der Planvorschlag-Übernahme (server/lib/planer-aktion.mjs PLANER_WEGE). Nur diese vier, nie ein freier Pfad. */
+/**
+ * Dateiimport (/api/import/*): die Anfrage trägt den Anmeldekopf der Sitzung (Bearer), wie jeder Weg hier. Ohne ihn antwortet der Server
+ * mit 401 — die Oberfläche des Dateiimports konnte so nie hochladen (Befund der Browser-Abnahme e2e/import-datei.spec.mjs). Gibt die
+ * Antwort unverändert zurück; Status und Text deutet src/lib/import-schnittstelle.js. Der Kopf der Anfrage (Inhaltstyp, Dateiname-Hinweis)
+ * gewinnt über die Vorgabe. Nur Adressen unter /api/import/; 401 beendet die Sitzung wie überall.
+ * @param {string} pfad @param {RequestInit} [init]
+ * @returns {Promise<Response>}
+ */
+export async function importAnfrage(pfad, init = {}) {
+  if (typeof pfad !== "string" || !pfad.startsWith("/api/import/")) throw new Error("Unbekannter Weg.");
+  const gesendet = token;
+  const a = await fetch(pfad, { ...init, headers: { ...kopf(), ...(init.headers || {}) } });
+  if (a.status === 401) sitzungEndet(gesendet);
+  return a;
+}
+
 const PLANER_WEGE_CLIENT = Object.freeze(["planer-vorschlag", "planer-uebernahme", "planer-rueckgaengig", "planer-rueckgaengig-liste"]);
 /**
  * Ein Weg der Planvorschlag-Übernahme (POST, Rumpf nur Kennungen, Indizes, Monat und die ausdrückliche Bestätigung — nie Personen

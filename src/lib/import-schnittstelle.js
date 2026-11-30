@@ -13,6 +13,7 @@
    nie eine Ausnahme. Es wird nichts protokolliert und nichts in den Browser-
    Speicher geschrieben (Personaldaten bleiben im Arbeitsspeicher des Vorgangs).
    ========================================================================== */
+import { importAnfrage } from "../speicher.js";
 
 /** Schalter der Oberfläche: der Dateiweg wird angeboten. Er schützt den Server nicht; maßgeblich ist CENTRIC_IMPORT_AKTIV (Env, Vorgabe aus). */
 export const IMPORT_DATEI_AKTIV = true;
@@ -37,10 +38,11 @@ async function antwortLesen(r) {
 }
 
 /**
- * @param {{ fetchFn?: typeof fetch }} [opt] fetchFn: im Test das Testdouble; im Browser fetch.
+ * @param {{ fetchFn?: typeof fetch }} [opt] fetchFn: im Test das Testdouble; im Browser die Anfrage mit Anmeldekopf (speicher.js, importAnfrage).
  */
 export function erzeugeImportSchnittstelle({ fetchFn } = {}) {
-  const f = fetchFn || (typeof fetch === "function" ? fetch.bind(globalThis) : null);
+  /* Im Browser MUSS der Anmeldekopf mit: ein blankes fetch ergab 401 NICHT_ANGEMELDET (Bearer-Sitzung, kein Cookie). */
+  const f = fetchFn || (typeof fetch === "function" ? importAnfrage : null);
   const senden = async (pfad, init) => {
     if (!f) return NETZFEHLER;
     try { return await antwortLesen(await f(pfad, { credentials: "same-origin", method: "POST", ...init })); }
