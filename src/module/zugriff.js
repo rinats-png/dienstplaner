@@ -50,6 +50,22 @@ export function protokollArchivFuer(rolle) {
 }
 
 /**
+ * Stufe der Pflegemasken der Branchenmodule (M-UI-4) — dieselbe Zuordnung wie der Server (modul-wege.mjs, rechte.mjs):
+ *   "leitung"  Organisationsleitung: alles, auch Sachfelder mit Regel-, Tarif- oder Zugehörigkeitsbezug (funktionsbereiche,
+ *              bereitschaftStufen, pflegeNiveaus, rotationen) — Server: nur org.edit;
+ *   "planung"  Planung: Anlagen (betriebsmittel der Art „anlage“), Maschinenkompetenzen, zweiter Abschnitt der Dienstart,
+ *              funktionsPlan, bereitschaft — Server: Voll-Schreibweg bzw. org.edit/pattern.edit;
+ *   null       alle anderen (Schichtverantwortung, Beschäftigte, Betriebsrat, Kundenrolle, Betreiber, unbekannt) — fail-closed.
+ * Maßgeblich bleibt der Server; die Stufe steuert nur, welche Eingabefelder die Ansicht zeigt.
+ * @param {any} rolle
+ * @returns {"leitung" | "planung" | null}
+ */
+export function modulPflegeFuer(rolle) {
+  if (rolle === "leitung") return "leitung";
+  return rolle === "planer" ? "planung" : null;
+}
+
+/**
  * Die Rolle der Sitzung, nach der der Server entscheidet: die des Zugangs (`sitz.zugangRolle` = sitzung.rolle), sonst `sitz.rolle`
  * (Betreiber, Prüfungen) — nie die Rollenangabe der Person.
  * Befund M-UI-2 (Browser-E2E E1, e2e/branchenmodule-ablauf.spec.mjs): In der App trägt `sitz.rolle` für jede Betriebssitzung „kunde“
@@ -84,6 +100,8 @@ export function modulKontext({ sitz, kontext } = {}) {
     postenWechsel: postenSchreibenFuer(rolle) && !(sitz && sitz.demo === true),
     bereichSchreiben: bereichSchreibenFuer(rolle),
     protokollArchiv: protokollArchivFuer(rolle),
+    /* Pflegemasken der übrigen Branchenmodule (M-UI-4, src/module/modul-pflege.js): "leitung" | "planung" | null. */
+    modulPflege: modulPflegeFuer(rolle),
     person: person && person.id !== undefined && person.id !== null ? String(person.id) : null,
     eigeneEinheit: eigene,
     personen: m && Array.isArray(m.personen) ? m.personen.filter(istObjekt) : [],

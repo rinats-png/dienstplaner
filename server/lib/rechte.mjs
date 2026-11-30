@@ -37,7 +37,7 @@ import { anheftenZusammen } from "./anheften.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
 import { schichtzuordnungZusammen, schichtmodellAbsageCode } from "./schichtzuordnung.mjs";
 import { textimportOrgVerweigert } from "./import/org.mjs";
-import { anlagenZusammen } from "./modul-anlagen.mjs";
+import { anlagenZusammen, anlagenWaisenschutz } from "./modul-anlagen.mjs";
 import { maschinenqualZusammen } from "./modul-maschinenqual.mjs";
 import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
 import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen } from "./modul-posten.mjs";
@@ -1793,6 +1793,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
         ausnahme: moduldatenAusnahme });
       if (modulweg.grund) return { verweigert: modulweg.grund };
       geschickt = modulweg.mandant;
+      /* M-UI-4: Waisenschutz der Anlagen (keine Kompetenz zeigt auf eine entfernte Anlage) — nach der Wache der Module. */
+      const anlagenWaisen = anlagenWaisenschutz(geschickt, ort.betrieb);
+      if (anlagenWaisen.grund) return { verweigert: anlagenWaisen.grund };
     }
     /* E1 (Betreiberentscheidung 2026-11-26): Zuordnungen im Bereichsplan durch Leitung, Planung (und Kundenrolle) — ein Eintrag im
        Änderungsprotokoll, nach allen Schreibwegen gegen den gespeicherten Stand (was wirklich gespeichert wird), im selben Betriebsobjekt.

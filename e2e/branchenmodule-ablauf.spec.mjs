@@ -14,6 +14,9 @@
    6. Reihenfolge Industrie: Maschinenqualifikation vor Anlagen → „wirkt nicht“; Anlagen an → beide an — axe
    7. Planung: ein mitgeschickter Schalter wird vom Server nicht gespeichert (org.edit nur Leitung)
    8. Planung: erreicht ihre Betriebsansicht über die Navigation (M-UI-3), sieht Stand und Oberflächen, keine Schalter — axe
+   M-UI-4 (Eingabemasken, src/module/*-pflege.js):
+   9. Industrie: Anlage mit Mindestbesetzung und Laufzeit anlegen, Bedienungsqualifikation anlegen, Matrix füllt sich,
+      Waisenschutz beim Entfernen (Oberfläche und Server) — axe
    Gate wie die übrige Suite (e2e/hilfen.mjs axePruefen: WCAG 2.2 AA, serious/critical rot, keine Ausnahmen in e2e/axe-ausnahmen.json).
    Gegen einen fremden Container (Staging-Gate, E2E_EXTERN_ADMIN) gibt es die Testumgebung nicht: dann übersprungen. */
 import { test, expect, anmeldenMitCode, geheZu, axePruefen } from "./hilfen.mjs";
@@ -27,7 +30,7 @@ test.describe.configure({ mode: "serial", timeout: 150_000 });
 /** Die axe-Flächen dieser Datei (pruefungen/e2e-module-testumgebung.test.js hält sie eindeutig). */
 export const MODULE_FLAECHEN = Object.freeze(["module-verwaltung-aus", "module-sicherheit-reihenfolge", "module-posten-an",
   "module-posten-ausnahmeweg", "module-posten-ausnahmeweg-bestaetigen", "module-wachbuch-mitbestimmung", "module-industrie-an",
-  "module-planung-betrieb"]);
+  "module-planung-betrieb", "module-industrie-masken"]);
 
 const TAG_ANZEIGE = `${MODULE_TAG.slice(8, 10)}.${MODULE_TAG.slice(5, 7)}.${MODULE_TAG.slice(0, 4)}`;
 const ERSTE = MODULE_PERSONEN[0];
@@ -244,5 +247,49 @@ test.describe("E1: Bedienwege der Branchenmodule (Testserver mit Modulen „vorl
     await expect(page.getByRole("heading", { name: "Stammdaten", exact: true }), "keine Stammdaten der Leitung").toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "kein waagrechtes Scrollen").toBe(true);
     await axePruefen(page, testInfo, "module-planung-betrieb");
+  });
+  test("M-UI-4 Industrie: Anlage pflegen, Qualifikation anlegen, Matrix, Waisenschutz", async ({ page }, testInfo) => {
+    await zumBetrieb(page, testInfo);
+    const anlagen = oberflaeche(page, "Anlagen");
+    const pflege = anlagen.getByRole("region", { name: "Anlagen pflegen" });
+    await pflege.getByRole("button", { name: "Anlage hinzufügen", exact: true }).click();
+    await pflege.getByLabel("Name der Anlage").fill("Testpresse Nord");
+    await pflege.getByLabel("Mindestbesetzung im Dienst Frühdienst").fill("1");
+    await pflege.getByRole("checkbox", { name: /^Laufzeitkalender für Testpresse Nord hinterlegen/ }).check();
+    await expect(pflege.getByRole("checkbox", { name: "läuft Montag" })).toBeChecked();
+    await expect(pflege.getByRole("checkbox", { name: "läuft Samstag" })).not.toBeChecked();
+    await speichern(page, () => pflege.getByRole("button", { name: "Anlagen übernehmen", exact: true }).click());
+    let m = await serverBetrieb(page);
+    const anlage = (m.betriebsmittel || []).find((x) => x.art === "anlage");
+    expect(anlage && { name: anlage.name, mindestBesetzung: anlage.mindestBesetzung, wochentage: anlage.laufzeit.wochentage }, "Server: Anlage").toEqual(
+      { name: "Testpresse Nord", mindestBesetzung: { F: 1 }, wochentage: [true, true, true, true, true, false, false] });
+    /* Der Abnahmetag ist ein Samstag: Die Übersicht sagt „steht“. */
+    await expect(anlagen.getByRole("heading", { name: "Testpresse Nord" })).toBeVisible();
+    await expect(anlagen).toContainText("steht");
+
+    const quali = oberflaeche(page, "Qualifikationen je Anlage");
+    await speichern(page, () => quali.getByRole("button", { name: "Bedienung für Testpresse Nord anlegen", exact: true }).click());
+    m = await serverBetrieb(page);
+    expect((m.kompetenzen || []).filter((k) => k.betriebsmittelId === anlage.id).map((k) => [k.name, k.befaehigtePerson, k.wiederholungMonate]), "Server: Kompetenz")
+      .toEqual([["Bedienung Testpresse Nord", false, 12]]);
+    /* Spalte der Anlage steht; die Seed-Personen tragen noch kein Feld kompetenzNachweise — die Matrix sagt dann „nicht bewertbar“
+       (modul-maschinenqual.mjs nachweiseBekannt), nie „fehlt“ (Befund M-MQ-1, docs/acc45/wp19-modul-aktivierung.md §6). */
+    await expect(quali.getByRole("columnheader", { name: "Testpresse Nord" })).toBeVisible();
+    await expect(quali.getByRole("row", { name: new RegExp(`^${ERSTE.name}`) })).toContainText("nicht bewertbar");
+    await expect(quali.getByRole("button", { name: "Bedienung für Testpresse Nord anlegen" }), "nur einmal").toHaveCount(0);
+
+    /* Waisenschutz: Die Anlage hat eine Kompetenz — die Oberfläche lehnt ab, der Server (direkt) ebenso. */
+    await pflege.getByRole("button", { name: "Anlage Testpresse Nord entfernen", exact: true }).click();
+    await expect(pflege.getByRole("alert")).toContainText("Die Anlage hat noch eine Kompetenz (Bedienung Testpresse Nord)");
+    const token = await page.evaluate(() => { try { return sessionStorage.getItem("centric:token") || localStorage.getItem("centric:token"); } catch { return null; } });
+    const kopf = { authorization: `Bearer ${token}` };
+    const g = await (await page.request.get("/api/bestand", { headers: kopf })).json();
+    g.bestand.mandanten[0].betriebsmittel = (g.bestand.mandanten[0].betriebsmittel || []).filter((x) => x.art !== "anlage");
+    const w = await page.request.put("/api/bestand", { headers: kopf, data: { bestand: g.bestand, etag: g.etag } });
+    expect(w.status(), "PUT ohne Anlage").toBe(403);
+    expect(JSON.stringify(await w.json()), "Grund").toMatch(/verweisen noch Kompetenzen/);
+    expect(((await serverBetrieb(page)).betriebsmittel || []).some((x) => x.art === "anlage"), "Anlage bleibt").toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "kein waagrechtes Scrollen").toBe(true);
+    await axePruefen(page, testInfo, "module-industrie-masken");
   });
 });

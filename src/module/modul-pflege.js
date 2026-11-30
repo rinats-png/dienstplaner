@@ -1,0 +1,64 @@
+/* ==========================================================================
+   PFLEGEMASKEN DER BRANCHENMODULE — gemeinsamer Schreibweg und Bausteine (M-UI-4)
+
+   Kein JSX (createElement, wie posten-pflege.js): Die Dateien der Masken
+   zählen nicht zu den 13 Ansichtsdateien der Hauptansicht „Branchenmodule"
+   (V4-Inventar, gepinnt); die Übersichten (*.jsx) bleiben, wie sie sind.
+   Form nur über das Token var(--v4-r-klein); keine Farb- oder Formliteralwerte.
+
+   modulSchreibeVon(k, felder, { modul, stufe, liste })
+       Der Schreibweg einer Maske aus dem Kontext der Moduloberflächen
+       (kern.jsx): nur mit Pflegestufe der Rolle (zugriff.js modulPflegeFuer),
+       nur solange das Modul im Betrieb wirkt (modulAktiv — dieselbe Frage
+       wie der Server, altmodul-schreiben.js; ausgeschaltet heißt nur lesen,
+       G3) und nur für die genannten Felder. Sonst null: keine Eingabefelder.
+       Der Server prüft jeden Schreibweg selbst und entscheidet (403 mit Grund).
+   ========================================================================== */
+import { createElement as h } from "react";
+import { BRANCHENMODULE } from "../../server/lib/branchenmodule.mjs";
+import { modulSchreibbar } from "./altmodul-schreiben.js";
+
+export const RAHMEN = Object.freeze({ border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere" });
+export const FELD = Object.freeze({ display: "grid", gap: 4, maxWidth: "100%" });
+export const EINGABE = Object.freeze({ maxWidth: "100%", boxSizing: "border-box", width: "100%" });
+export const ZEILE = Object.freeze({ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" });
+export const UEBERSCHRIFT = Object.freeze({ margin: 0, fontSize: 15 });
+
+export const personName = (p) => `${(p && p.vorname) || ""} ${(p && p.nachname) || ""}`.trim() || "?";
+export const knopf = (text, onClick, extra = {}) => h("button", { type: "button", onClick, ...extra }, text);
+export const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+export const liste = (w) => (Array.isArray(w) ? w.filter(istObjekt) : []);
+/** Eine neue Kennung, die im Betrieb noch nicht vorkommt (Präfix + Zufall, wie uid in src/lib/format.js). */
+export function neueKennung(praefix, vorhanden = []) {
+  const belegt = new Set(vorhanden.map(String));
+  for (;;) {
+    const id = `${praefix}_${Math.random().toString(36).slice(2, 9)}`;
+    if (!belegt.has(id)) return id;
+  }
+}
+/** Die Meldungszeile einer Maske (role=alert nur mit Inhalt). */
+export const meldungZeile = (text) => (text ? h("p", { role: "alert", style: { margin: 0 } }, text) : null);
+/** Die Statuszeile nach einer Bedienung (role=status, höflich angesagt). */
+export const statusZeile = (text) => (text ? h("p", { role: "status", style: { margin: 0 } }, text) : null);
+
+const STUFEN = Object.freeze({ leitung: 2, planung: 1 });
+
+/**
+ * Der Schreibweg einer Maske. `stufe`: die Mindeststufe ("planung" oder "leitung").
+ * @param {any} k Kontext der Moduloberflächen (kern.jsx + zugriff.js)
+ * @param {readonly string[]} felder die Betriebsfelder, die diese Maske schreiben darf
+ * @param {{ modul: string, stufe: "planung" | "leitung", liste?: readonly any[] }} o
+ * @returns {((feld: string, wert: any) => void) | null}
+ */
+export function modulSchreibeVon(k, felder, { modul, stufe, liste: register = BRANCHENMODULE }) {
+  const akt = k && k.akt;
+  if (!k || !akt || typeof akt.setzeFeld !== "function") return null;
+  const hat = STUFEN[k.modulPflege] || 0;
+  if (!STUFEN[stufe] || hat < STUFEN[stufe]) return null;
+  if (!modulSchreibbar(k.m, modul, register)) return null;
+  return (feld, wert) => { if (felder.includes(feld)) akt.setzeFeld(feld, wert); };
+}
+
+/** Text, wenn die Rolle eine Maske nicht bedienen darf (oder das Modul nicht wirkt). */
+export const NUR_LEITUNG = "Pflegen kann nur die Leitung, solange das Modul wirkt.";
+export const NUR_PLANUNG = "Pflegen können Leitung und Planung, solange das Modul wirkt.";

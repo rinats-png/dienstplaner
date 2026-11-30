@@ -23,7 +23,6 @@
    ========================================================================== */
 import { createElement as h, Fragment } from "react";
 import { BRANCHENMODULE, modulVon, modulAktiv, modulNurLesen, modulParameter } from "../../server/lib/branchenmodule.mjs";
-import { kompetenzStand } from "../../server/lib/regelwerk.mjs";
 import { PostenUebersicht } from "./posten.jsx";
 import { PostenErgaenzung } from "./posten-pflege.js";
 import { WachbuchTages } from "./wachbuch.jsx";
@@ -35,8 +34,8 @@ import { PflegeVerteilung } from "./pflegequal.jsx";
 import { BereichsUebersicht } from "./bereichsplan.jsx";
 import { BereichsErgaenzung } from "./bereichsplan-pflege.js";
 import { AbschnittsAnzeige } from "./geteilterdienst.jsx";
-import { AnlagenUebersicht } from "./anlagen.jsx";
-import { QualifikationsMatrix } from "./maschinenqual.jsx";
+import { AnlagenErgaenzung } from "./anlagen-pflege.js";
+import { MaschinenQualErgaenzung } from "./maschinenqual-pflege.js";
 import { KontiAssistent } from "./kontimodelle.jsx";
 
 export const EINHAENGEORTE = Object.freeze(["betrieb", "tag", "dienstart"]);
@@ -72,11 +71,13 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
       h(BereichsUebersicht, { m: k.m, einheitId: k.einheitId, datum: k.datum, dienstId: k.dienstId, personenImDienst: k.personenImDienst }),
       h(BereichsErgaenzung, { k })) },
   { modul: "anlagen", ort: "tag", titel: "Anlagen",
-    ansicht: (k) => h(AnlagenUebersicht, { m: k.m, datum: k.datum }) },
+    /* Übersicht (anlagen.jsx) und Pflege der Anlagen (anlagen-pflege.js, M-UI-4: die Betriebsmittelansicht kennt die Art „anlage“ nicht). */
+    ansicht: (k) => h(AnlagenErgaenzung, { k }) },
   { modul: "geteilterdienst", ort: "dienstart", titel: "Abschnitte des geteilten Dienstes",
     ansicht: (k) => h(AbschnittsAnzeige, { da: k.da }) },
   { modul: "maschinenqual", ort: "betrieb", titel: "Qualifikationen je Anlage",
-    ansicht: (k) => h(QualifikationsMatrix, { m: k.m, datum: k.heute, stand: kompetenzStand }) },
+    /* Matrix (maschinenqual.jsx) und Anlegen der Qualifikationen je Anlage (maschinenqual-pflege.js, M-UI-4). */
+    ansicht: (k) => h(MaschinenQualErgaenzung, { k }) },
   /* Ohne onUebernehmen: der Assistent rechnet nur. Übernehmen (pattern.edit) hängt WP-19.12 ein. */
   { modul: "kontimodelle", ort: "betrieb", titel: "Kontischicht-Assistent",
     ansicht: (k) => {

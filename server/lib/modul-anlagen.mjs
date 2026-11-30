@@ -167,3 +167,37 @@ export function anlagenZusammen(neuM, altM) {
   }
   return {};
 }
+
+/**
+ * Waisenschutz (M-UI-4): Eine gespeicherte Anlage, die die Übermittlung entfernt (oder zu einer anderen Art macht), darf keine
+ * Kompetenz mehr als Betriebsmittel nennen — sonst zeigte eine Maschinenqualifikation auf nichts. Geprüft nur, wenn das Feld
+ * betriebsmittel mitkommt; die Kompetenzen aus der Übermittlung, fehlen sie dort, aus dem gespeicherten Stand. Der Grund nennt nur
+ * Anlage und Kompetenzen, keine Person. Aufgerufen in rechte.mjs NACH den Modulschreibwegen (die Wache eines nicht wirkenden
+ * Moduls meldet zuerst), unabhängig vom Modulstatus.
+ * @param {any} neuM übermittelter Betrieb
+ * @param {any} [altM] gespeicherter Betrieb
+ * @returns {{ grund?: string }}
+ */
+export function anlagenWaisenschutz(neuM, altM) {
+  if (neuM && Array.isArray(neuM.betriebsmittel)) {
+    const bleibt = new Set(neuM.betriebsmittel.filter(istAnlage).map((x) => String(x.id)));
+    const mitKompetenzen = Array.isArray(neuM.kompetenzen) ? neuM : altM;
+    for (const a of (Array.isArray(altM && altM.betriebsmittel) ? altM.betriebsmittel : []).filter(istAnlage)) {
+      if (bleibt.has(String(a.id))) continue;
+      const v = anlageVerweise(mitKompetenzen, a.id);
+      if (v.length) return { grund: `Anlage ${String(a.name || a.id).slice(0, 60)}: Es verweisen noch Kompetenzen darauf (${v.join(", ")}) — erst die Kompetenzen lösen.` };
+    }
+  }
+  return {};
+}
+
+/**
+ * Namen der Kompetenzen des Betriebs, die die Anlage als Betriebsmittel nennen (Waisenschutz der Pflege und des Schreibwegs).
+ * @param {any} m @param {any} anlageId
+ * @returns {string[]}
+ */
+export function anlageVerweise(m, anlageId) {
+  return (Array.isArray(m && m.kompetenzen) ? m.kompetenzen : [])
+    .filter((k) => istObjekt(k) && k.betriebsmittelId !== undefined && k.betriebsmittelId !== null && String(k.betriebsmittelId) === String(anlageId))
+    .map((k) => String(k.name || k.id || "Kompetenz").slice(0, 60));
+}
