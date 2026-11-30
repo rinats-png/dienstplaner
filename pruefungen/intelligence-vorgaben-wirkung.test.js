@@ -25,6 +25,15 @@ import { bestaetigungenBetriebsrat } from "../server/lib/sicht.mjs";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 import { FEST, zufall, betriebe } from "./engine-golden.fixture.mjs";
 
+/* Notschalter: PLANER_AGGREGATE_AN ist AN (Betreiberauftrag 29./30.11.2026). Damit der Rückweg „Konstante wieder false“ geprüft bleibt, schaltet
+   diese Datei sie je Fall über vi.mock ab (globalThis.__aggregateNotschalter); ohne den Merker gilt die echte Konstante. */
+vi.mock("../server/lib/engine/planeraggregate.mjs", async (orig) => {
+  const o = /** @type {any} */ (await orig());
+  return { ...o, get PLANER_AGGREGATE_AN() { return /** @type {any} */ (globalThis).__aggregateNotschalter === true ? false : o.PLANER_AGGREGATE_AN; } };
+});
+/** fn mit Notschalter (Aggregate AUS) ausführen. @template T @param {() => T} fn @returns {T} */
+const mitNotschalter = (fn) => { /** @type {any} */ (globalThis).__aggregateNotschalter = true; try { return fn(); } finally { delete /** @type {any} */ (globalThis).__aggregateNotschalter; } };
+
 const TAG = "2026-11-17";   // Dienstag
 const add = (t, n) => { const x = new Date(`${t}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const DA = [{ id: "F", name: "Frühdienst", kurz: "F", start: "06:00", ende: "15:45" }, { id: "S", name: "Spätdienst", kurz: "S", start: "13:45", ende: "23:30" },
@@ -153,15 +162,28 @@ describe("2. Was im Plan wirkt (eine Stelle für Rechnung und Verwaltung)", () =
       expect(w.grund).toMatch(/Testlauf/);
     }
   });
-  it("Qualifikationsgruppen wirken; große Zeiträume wirken nicht, mit Grund", () => {
+  it("Qualifikationsgruppen wirken; Notschalter (Aggregate AUS): große Zeiträume wirken nicht, mit Grund", () => {
     expect(vorgabePlanwirkung(V("a", { geltung: { art: "gruppe", gruppen: ["x"] } })).wirkt).toBe(true);
     const z = (fenster) => V("z", { regelart: "zaehlregel", parameter: { ereignis: "N", fenster, richtung: "hoechstens", grenze: 3 } });
-    expect(vorgabePlanwirkung(z({ art: "kalendermonat" })).wirkt).toBe(true);
-    expect(vorgabePlanwirkung(z({ art: "kalenderjahr" })).wirkt).toBe(false);
-    expect(vorgabePlanwirkung(z({ art: "rollierend", laenge: 8, einheit: "wochen" })).wirkt).toBe(true);
-    expect(vorgabePlanwirkung(z({ art: "rollierend", laenge: 9, einheit: "wochen" })).wirkt).toBe(false);
-    expect(vorgabePlanwirkung(z({ art: "rollierend", laenge: 3, einheit: "monate" })).wirkt).toBe(false);
-    expect(vorgabePlanwirkung(V("m", { parameter: { art: "hoechstensFolge", klassen: ["F"], max: 40, danachFrei: 0 } })).wirkt).toBe(false);
+    mitNotschalter(() => {
+      expect(vorgabePlanwirkung(z({ art: "kalendermonat" })).wirkt).toBe(true);
+      expect(vorgabePlanwirkung(z({ art: "kalenderjahr" })).wirkt).toBe(false);
+      expect(vorgabePlanwirkung(z({ art: "rollierend", laenge: 8, einheit: "wochen" })).wirkt).toBe(true);
+      expect(vorgabePlanwirkung(z({ art: "rollierend", laenge: 9, einheit: "wochen" })).wirkt).toBe(false);
+      expect(vorgabePlanwirkung(z({ art: "rollierend", laenge: 3, einheit: "monate" })).wirkt).toBe(false);
+      expect(vorgabePlanwirkung(V("m", { parameter: { art: "hoechstensFolge", klassen: ["F"], max: 40, danachFrei: 0 } })).wirkt).toBe(false);
+    });
+    expect(vorgabePlanwirkung(null).wirkt).toBe(false);
+  });
+  it("Aggregate AN (Betreiberauftrag 29./30.11.2026): Zeiträume bis 372 Tage wirken im Plan, darüber nicht, mit Grund", () => {
+    const z = (fenster) => V("z", { regelart: "zaehlregel", parameter: { ereignis: "N", fenster, richtung: "hoechstens", grenze: 3 } });
+    expect(vorgabePlanwirkung(z({ art: "kalenderjahr" })).wirkt).toBe(true);
+    expect(vorgabePlanwirkung(z({ art: "rollierend", laenge: 9, einheit: "wochen" })).wirkt).toBe(true);
+    expect(vorgabePlanwirkung(z({ art: "rollierend", laenge: 3, einheit: "monate" })).wirkt).toBe(true);
+    expect(vorgabePlanwirkung(V("m", { parameter: { art: "hoechstensFolge", klassen: ["F"], max: 40, danachFrei: 0 } })).wirkt).toBe(true);
+    const zu = vorgabePlanwirkung(z({ art: "rollierend", laenge: 400, einheit: "tage" }));
+    expect(zu.wirkt).toBe(false);
+    expect(zu.grund).toMatch(/Testlauf/);
     expect(vorgabePlanwirkung(null).wirkt).toBe(false);
   });
 });
@@ -530,7 +552,8 @@ describe("7. Review-Befunde PR #566: ein Budget je Einstieg, fail-closed, Fenste
       pruefe([Z()], {}, { da: "N", budget });
       /* 7 Tage rollierend: Plan von d−6 bis d+6 (13 Tage, je zweimal) plus 6 weitere Stichtage */
       expect(VORGABEN_WIRKUNG_GRENZE.aufwand - budget.rest).toBe(2 * 13 + 2 * 6);
-      expect(vorgabePlanwirkung(Z(3, { art: "rollierend", laenge: 63, einheit: "tage" })).wirkt).toBe(false);
+      expect(mitNotschalter(() => vorgabePlanwirkung(Z(3, { art: "rollierend", laenge: 63, einheit: "tage" })).wirkt)).toBe(false);   // Notschalter: Aggregate AUS
+      expect(vorgabePlanwirkung(Z(3, { art: "rollierend", laenge: 63, einheit: "tage" })).wirkt).toBe(true);                           // Aggregate AN
     });
   });
 
@@ -735,7 +758,7 @@ describe("8. Entscheidungen 26.11.: Qualifikationsgruppe, Teilzeit anteilig, Abw
 
   describe("Zählregeln und Muster über der Grenze (62 Tage) gelten nie still als bestanden", () => {
     const jahr = (extra = {}) => V("j", { regelart: "zaehlregel", parameter: { ereignis: "N", fenster: { art: "kalenderjahr" }, richtung: "hoechstens", grenze: 60 }, ...extra });
-    it("wirkt im Plan nicht (WP-I7, Aggregate) — die Prüfung meldet es als „nicht vollständig geprüft“ mit Grund, in der Automatik bei Muss als Achtung", () => {
+    it("Notschalter (Aggregate AUS): wirkt im Plan nicht (WP-I7, Aggregate) — die Prüfung meldet es als „nicht vollständig geprüft“ mit Grund, in der Automatik bei Muss als Achtung", () => mitNotschalter(() => {
       const b = pruefeM([jahr()], {});
       expect(b.map((x) => [x.regel, x.stufe])).toEqual([["vorgabeOffen", "hinweis"]]);
       expect(b[0].text).toMatch(/Zeitraum über 62 Tage/);
@@ -743,6 +766,15 @@ describe("8. Entscheidungen 26.11.: Qualifikationsgruppe, Teilzeit anteilig, Abw
       expect(pruefeM([jahr({ staerke: "soll" })], {}, { automatisch: true })[0].stufe).toBe("hinweis");
       const lang = V("m", { parameter: { art: "hoechstensFolge", klassen: ["F"], max: 40, danachFrei: 0 } });
       expect(regeln(pruefeM([lang], {}))).toEqual(["vorgabeOffen"]);
+    }));
+    it("Aggregate AN: ein Kalenderjahr und ein langes Muster wirken im Plan — kein „nicht vollständig geprüft“; ein verletztes Jahreslimit wird als Vorgabe-Befund gemeldet", () => {
+      expect(pruefeM([jahr()], {})).toEqual([]);
+      const lang = V("m", { parameter: { art: "hoechstensFolge", klassen: ["F"], max: 40, danachFrei: 0 } });
+      expect(regeln(pruefeM([lang], {}))).not.toContain("vorgabeOffen");
+      const knapp = jahr({ parameter: { ereignis: "N", fenster: { art: "kalenderjahr" }, richtung: "hoechstens", grenze: 0 } });
+      const hat = pruefeM([knapp], {}, { da: "N" });
+      expect(hat.some((x) => x.regel === "vorgabeOffen")).toBe(false);
+      expect(regeln(hat)).toEqual(["vorgabeMuss"]);
     });
     it("gilt die Vorgabe für die Person gar nicht (andere Person, Ausnahme), bleibt es still; Testlauf-Regelarten bleiben wie dokumentiert nur im Testlauf", () => {
       expect(pruefeM([jahr({ geltung: { art: "personen", personen: ["andere"] } })], {})).toEqual([]);
