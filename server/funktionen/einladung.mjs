@@ -199,10 +199,15 @@ export default async (req) => {
 
     /* -------------------------- Einladung einlösen -------------------------- */
     if (pfad === "/api/einladung/annehmen") {
-      /* Ohne Sitzung erreichbar, also eine Ratefläche: dieselbe harte Bremse wie die Anmeldung. */
+      /* Ohne Sitzung erreichbar, also eine Ratefläche: dieselbe harte Bremse wie die Anmeldung — aber eine EIGENE Art
+         (ABN-S2-b, schutz.mjs `einladung-annehmen`): eigene Zähler je Herkunft und eine eigene Gesamtgrenze. Eine Flut
+         falscher Zugangscodes legt das Einlösen nicht still, und eine Einlöseflut füllt `anmelden` nicht. */
       const k = kennung(req, null);
-      const b = await bremse("anmelden", k);
-      if (!b.frei) { await protokoll("einladung", k, "gebremst", b.grund); return zuVielAntwort(b.wartet); }
+      const b = await bremse("einladung-annehmen", k);
+      if (!b.frei) {
+        await protokoll("einladung", k, "gebremst", `${b.grund}${b.dimension ? ` (${b.dimension})` : ""}`);
+        return zuVielAntwort(b.wartet);
+      }
       let e;
       try {
         e = await einladungEinloesen(ablage, { einladung: rumpf.einladung,
