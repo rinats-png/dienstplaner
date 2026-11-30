@@ -38,6 +38,14 @@
      alten lokalen Stand zurückgeschrieben.
    - Epoche anders (Wiederherstellen) → kein Abgleich je Zelle, sondern
      „neu laden" mit der Liste des Ausstehenden (2.4, 409 NEU_LADEN).
+   - Differenzierte Konfliktauflösung (Befund B-TW1, Betreiberentscheidung
+     2026-11-30, docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md): Kernfelder aus
+     MISCHBAR (Listen von Einträgen mit Kennung, heute `personen`) werden
+     bei 409 je Eintrag und Eigenschaft drei-wege-zusammengeführt.
+     Unabhängige Änderungen gehen ohne Frage hinaus (neue Basisversion,
+     der Server prüft sie wieder); gefragt wird nur bei echtem Widerspruch,
+     je Person × Eigenschaft bzw. je Person bei Löschung gegen Änderung.
+     Protokoll und Server bleiben unverändert.
    ========================================================================== */
 
 export const TEILWEG_FORMAT = 1;
@@ -92,6 +100,205 @@ const wertIn = (o, k) => (hat(o, k) ? o[k] : null);
 const zellId = (feld, k) => `z:${feld}:${k}`;
 const kernId = (feld) => `k:${feld}`;
 
+/* ------------------------------------------------------------------------ */
+/* Zusammenführung je Eintrag und Eigenschaft (B-TW1)                       */
+
+/** Kernfelder, die bei 409 je Eintrag (Kennung `id`) und Eigenschaft zusammengeführt werden. Weitere nur nach
+    eigener Prüfung ihrer Semantik (offene Entscheidung E-K1, docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 9). */
+export const MISCHBAR = Object.freeze(["personen"]);
+
+/** Persönliche Anzeigeeinstellungen einer Person (Teilmenge von EIGENE_PERSON und SELBST_FELDER des Servers; der
+    Gleichlauftest erzwingt das). Getrennt benannt von Stammdaten; entschieden wird trotzdem nie still. */
+export const PERSOENLICHE_EINSTELLUNGEN = Object.freeze(["kontrastmodus", "feldmodus", "thema", "dichte", "tour",
+  "einfuehrung", "handbuch", "startansicht", "wenigerBewegung"]);
+
+/** Liste von Einträgen mit eindeutiger Kennung → { map, reihe } (Kennung als Zeichenkette), sonst null. */
+function eintragsListe(x) {
+  if (!Array.isArray(x)) return null;
+  const map = new Map();
+  const reihe = [];
+  for (const e of x) {
+    if (!objekt(e)) return null;
+    const id = e.id;
+    if (!((typeof id === "string" && id) || (typeof id === "number" && Number.isFinite(id)))) return null;
+    const k = String(id);
+    if (map.has(k)) return null;
+    map.set(k, e);
+    reihe.push(k);
+  }
+  return { map, reihe };
+}
+
+const vorsichtSchluessel = (id, prop) => `${id}\u0000${prop === null ? "*" : prop}`;
+
+/**
+ * Drei-Wege-Zusammenführung einer Liste von Einträgen mit Kennung (docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 3).
+ * @param {any} alt     Basis (fehlt/null ≙ leere Liste)
+ * @param {any} meins   jüngster lokaler Stand
+ * @param {any} fremd   aktueller Stand des Servers
+ * @param {boolean|Set<string>|{gesendet: any}} [vorsichtig]  ABA-Schutz für Einheiten, deren Ausgang unklar ist:
+ *   true = jede Einheit; `{ gesendet }` = die Einheiten, die die unklare Sendung gegenüber `alt` änderte (der gesendete
+ *   Feldwert; ist er nicht deutbar, gilt jede Einheit); Set = offene Fragen (Schlüssel `id\0prop` bzw. `id\0*`).
+ *   Für eine vorsichtige Einheit gilt: weicht mein Wert vom fremden ab, ist es IMMER eine Frage — auch wenn mein Wert
+ *   gleich der Basis ist (Rücknahme nach unklarer Sendung, Review HOCH-1) oder der fremde gleich der Basis.
+ * @returns {{ unmischbar: string } | { wert: any[], fragen: Array<{ eintrag: string, prop: string|null, meins: any,
+ *   fremd: any, meinsDa: boolean, fremdDa: boolean }> }}
+ */
+export function eintraegeMischen(alt, meins, fremd, vorsichtig = false) {
+  const A = alt === undefined || alt === null ? eintragsListe([]) : eintragsListe(alt);
+  const M = eintragsListe(meins), F = eintragsListe(fremd);
+  if (!A || !M || !F) return { unmischbar: "form" };
+  /* Eigene Umsortierung gemeinsamer Einträge ist keine Einzeländerung: nicht zusammenführbar (Frage je Kernfeld). */
+  const gemA = A.reihe.filter((k) => M.map.has(k)), gemM = M.reihe.filter((k) => A.map.has(k));
+  if (gemA.length !== gemM.length || gemA.some((k, i) => k !== gemM[i])) return { unmischbar: "reihenfolge" };
+  const G = objekt(vorsichtig) && !(vorsichtig instanceof Set) ? eintragsListe(vorsichtig.gesendet) : null;
+  const eig = (e, p) => (objekt(e) && hat(e, p) ? e[p] : undefined);
+  /** Ist die Einheit vorsichtig zu behandeln? prop null = der Eintrag als Ganzes (irgendeine seiner Einheiten). */
+  const vors = (id, prop) => {
+    if (vorsichtig === true) return true;
+    if (objekt(vorsichtig) && !(vorsichtig instanceof Set)) {
+      if (!G) return true;   // gesendeter Wert nicht deutbar: alles vorsichtig
+      const g = G.map.get(id), a = A.map.get(id);
+      return prop === null ? !gleich(g, a) : (g === undefined) !== (a === undefined) || !gleich(eig(g, prop), eig(a, prop));
+    }
+    if (!(vorsichtig instanceof Set) || !vorsichtig.size) return false;
+    if (vorsichtig.has(vorsichtSchluessel(id, null))) return true;
+    if (prop !== null) return vorsichtig.has(vorsichtSchluessel(id, prop));
+    for (const s of vorsichtig) if (s.startsWith(`${id}\u0000`)) return true;
+    return false;
+  };
+  const ergebnis = new Map();
+  const fragen = [];
+  const frage = (id, m, f) => {
+    fragen.push({ eintrag: id, prop: null, meins: m === undefined ? null : m, fremd: f === undefined ? null : f,
+      meinsDa: m !== undefined, fremdDa: f !== undefined });
+    if (m !== undefined) ergebnis.set(id, m);   // vorläufig gilt meins
+  };
+  for (const id of new Set([...A.reihe, ...M.reihe, ...F.reihe])) {
+    const a = A.map.get(id), m = M.map.get(id), f = F.map.get(id);
+    if (gleich(m, f)) { if (m !== undefined) ergebnis.set(id, m); continue; }
+    const v = vors(id, null);
+    /* Nur fremd geändert (auch angelegt/entfernt) — außer vorsichtig: dann kann „fremd" meine eigene, unklar gesendete
+       und lokal zurückgenommene Änderung sein (HOCH-1). Beide Seiten haben den Eintrag: das entscheidet je Eigenschaft. */
+    if (gleich(m, a) && !(v && (m === undefined || f === undefined))) {
+      if (m === undefined || !v) { if (f !== undefined) ergebnis.set(id, f); continue; }
+    }
+    if (m !== undefined && f !== undefined) {
+      /* Beide mit gleicher Kennung neu angelegt und verschieden: zwei verschiedene Einträge, nicht still verschmelzen. */
+      if (a === undefined) { frage(id, m, f); continue; }
+      const r = eigenschaftenMischen(id, a, m, f, vors);
+      ergebnis.set(id, r.wert);
+      fragen.push(...r.fragen);
+      continue;
+    }
+    /* Genau eine Seite hat den Eintrag. Nur ich geändert (angelegt/entfernt) → meins, außer vorsichtig. */
+    if (gleich(f, a) && !v) { if (m !== undefined) ergebnis.set(id, m); continue; }
+    /* Löschung gegen Änderung (oder vorsichtig): Frage je Eintrag. */
+    frage(id, m, f);
+  }
+  /* Reihenfolge: die des Servers; nur eigene Einträge hinter ihrem nächsten Vorgänger aus meins, sonst vorne. */
+  const reihe = F.reihe.filter((k) => ergebnis.has(k));
+  const platziert = new Set(reihe);
+  let vorgaenger = null;
+  for (const k of M.reihe) {
+    if (!ergebnis.has(k)) continue;
+    if (!platziert.has(k)) {
+      reihe.splice(vorgaenger === null ? 0 : reihe.indexOf(vorgaenger) + 1, 0, k);
+      platziert.add(k);
+    }
+    vorgaenger = k;
+  }
+  return { wert: reihe.map((k) => ergebnis.get(k)), fragen };
+}
+
+/** Beide Seiten haben den Eintrag: Drei-Wege je oberster Eigenschaft (verschachtelte Werte als Ganzes). */
+function eigenschaftenMischen(id, a, m, f, vors) {
+  const aus = {};
+  const fragen = [];
+  for (const p of new Set([...Object.keys(f), ...Object.keys(m), ...Object.keys(a)])) {
+    const av = hat(a, p) ? a[p] : undefined, mv = hat(m, p) ? m[p] : undefined, fv = hat(f, p) ? f[p] : undefined;
+    let nimmMeins;
+    const vp = gleich(mv, fv) ? false : vors(id, p);
+    if (gleich(mv, fv)) nimmMeins = hat(m, p);
+    else if (gleich(mv, av) && !vp) nimmMeins = false;
+    else if (gleich(fv, av) && !vp) nimmMeins = true;
+    else {
+      fragen.push({ eintrag: id, prop: p, meins: mv === undefined ? null : mv, fremd: fv === undefined ? null : fv,
+        meinsDa: hat(m, p), fremdDa: hat(f, p) });
+      nimmMeins = true;
+    }
+    if (nimmMeins ? hat(m, p) : hat(f, p)) aus[p] = nimmMeins ? mv : fv;
+  }
+  return { wert: aus, fragen };
+}
+
+/** Frage des Konfliktfensters aus einem Widerspruch von eintraegeMischen. */
+export function eintragFrage(feld, q) {
+  return { id: `e:${feld}:${q.eintrag}:${q.prop === null ? "*" : q.prop}`, art: "eintrag", feld, eintrag: q.eintrag,
+    prop: q.prop, meins: q.meins, fremd: q.fremd, meinsDa: !!q.meinsDa, fremdDa: !!q.fremdDa };
+}
+
+/** Offene Eintragsfragen eines Felds als Vorsicht-Menge (für erneutes Mischen nach neuem GET). */
+function offeneEintraege(konflikte, feld) {
+  const s = new Set();
+  for (const f of konflikte) if (f.art === "eintrag" && f.feld === feld) s.add(vorsichtSchluessel(f.eintrag, f.prop));
+  return s;
+}
+
+/**
+ * Vorgemerkte Zusammenführungen (aus einer 409-Antwort) auf den JÜNGSTEN lokalen Stand anwenden: unabhängige
+ * Änderungen beider Seiten bleiben, echte Widersprüche werden Fragen. Ein Feld, das nicht zusammenführbar ist, wird
+ * wie bisher eine Frage je Kernfeld. Danach ist nichts mehr vorgemerkt.
+ * @returns {{ zustand: any, lokal: any }}
+ */
+export function mischungAnwenden(zustand, lokal) {
+  const offen = Array.isArray(zustand.mischen) ? zustand.mischen : [];
+  if (!offen.length) return { zustand, lokal };
+  let neu = lokal;
+  const fragen = new Map(zustand.konflikte.map((f) => [f.id, f]));
+  const erledigt = new Set();
+  for (const x of offen) {
+    const meins = objekt(neu) ? neu[x.feld] : undefined;
+    const r = objekt(neu) ? eintraegeMischen(x.alt, meins, x.fremd, x.vorsichtig) : { unmischbar: "kein-betrieb" };
+    if ("unmischbar" in r) {
+      fragen.set(kernId(x.feld), { id: kernId(x.feld), art: "kern", feld: x.feld, meins: meins === undefined ? null : meins, fremd: x.fremd });
+      continue;
+    }
+    if (neu === lokal) neu = { ...lokal };
+    neu[x.feld] = r.wert;
+    for (const q of r.fragen) { const e = eintragFrage(x.feld, q); fragen.set(e.id, e); }
+    /* Unklares dieses Felds ist jetzt entschieden oder als Frage sichtbar (vorsichtiges Mischen). */
+    erledigt.add(kernId(x.feld));
+  }
+  const konflikte = [...fragen.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const wahl = Object.fromEntries(Object.entries(zustand.wahl).filter(([id]) => fragen.has(id)));
+  return { lokal: neu, zustand: { ...zustand, mischen: [], konflikte, wahl, unklar: zustand.unklar.filter((id) => !erledigt.has(id)),
+    phase: konflikte.length ? "konflikt" : "bereit" } };
+}
+
+/** „Fremd" für eine Eintragsfrage: gezielter Eingriff in die lokale Liste (nur dieser Eintrag bzw. diese Eigenschaft). */
+function eintragFremdSetzen(liste, f, basisListe) {
+  const l = Array.isArray(liste) ? liste : [];
+  const i = l.findIndex((e) => objekt(e) && String(e.id) === f.eintrag);
+  if (f.prop !== null) {
+    if (i < 0) return l;   // lokal inzwischen entfernt: die spätere eigene Entfernung bleibt Absicht
+    const e = { ...l[i] };
+    if (f.fremdDa) e[f.prop] = f.fremd; else delete e[f.prop];
+    return l.map((x, j) => (j === i ? e : x));
+  }
+  if (!f.fremdDa) return i < 0 ? l : l.filter((_, j) => j !== i);
+  if (i >= 0) return l.map((x, j) => (j === i ? f.fremd : x));
+  /* Wieder einfügen hinter dem nächsten Vorgänger im Serverstand (der Basis), sonst vorne. */
+  const b = Array.isArray(basisListe) ? basisListe : [];
+  const bi = b.findIndex((e) => objekt(e) && String(e.id) === f.eintrag);
+  let pos = 0;
+  for (let j = bi - 1; j >= 0; j--) {
+    const k = objekt(b[j]) ? l.findIndex((e) => objekt(e) && String(e.id) === String(b[j].id)) : -1;
+    if (k >= 0) { pos = k + 1; break; }
+  }
+  return [...l.slice(0, pos), f.fremd, ...l.slice(pos)];
+}
+
 function schluesselGueltig(k) {
   const m = typeof k === "string" ? SCHLUESSEL.exec(k) : null;
   if (!m) return false;
@@ -118,7 +325,7 @@ export function teilwegStart(antwort, mandantId) {
   const m = mandantAus(antwort.bestand, mandantId);
   if (!m) return null;
   return { format: TEILWEG_FORMAT, epoche: t.epoche, mandantId, basis: m, versionen: { ...t.versionen },
-    phase: "bereit", unterwegs: null, unklar: [], konflikte: [], wahl: {}, ausstehendBeiNeuLaden: null };
+    phase: "bereit", unterwegs: null, unklar: [], konflikte: [], wahl: {}, mischen: [], ausstehendBeiNeuLaden: null };
 }
 
 export function mandantAus(bestand, mandantId) {
@@ -142,6 +349,9 @@ export function mandantAus(bestand, mandantId) {
 export function deltaBilden(zustand, lokal) {
   if (zustand.phase === "neuLaden") return { gesperrt: "neu-laden" };
   if (zustand.konflikte.length) return { gesperrt: "frage-offen" };
+  /* Vorgemerkte Zusammenführung (409) noch nicht angewandt: Die Basis trägt schon den fremden Stand — ein Delta aus dem
+     ungemischten lokalen Stand schriebe fremde Änderungen still zurück. Erst mischungAnwenden. */
+  if (Array.isArray(zustand.mischen) && zustand.mischen.length) return { gesperrt: "mischen-offen" };
   const r = deltaRoh(zustand, lokal);
   if (zustand.unklar.length && ("voll" in r || "leer" in r)) return { neuAufsetzen: true, grund: "voll" in r ? r.voll : "unklar" };
   return r;
@@ -216,6 +426,7 @@ export function segmente(delta) {
 export function rumpfBauen(zustand, delta, { durch, neueKennung, sitzung }) {
   if (zustand.phase === "neuLaden") return { zustand, rumpf: null, grund: "neu-laden" };
   if (zustand.konflikte.length) return { zustand, rumpf: null, grund: "frage-offen" };
+  if (Array.isArray(zustand.mischen) && zustand.mischen.length) return { zustand, rumpf: null, grund: "mischen-offen" };
   if (typeof sitzung !== "string" || !sitzung) return { zustand, rumpf: null, grund: "sitzung-fehlt" };
   const u = zustand.unterwegs;
   const gleichGesendet = !!(u && u.anfrage && typeof u.sitzung === "string" && u.sitzung === sitzung
@@ -269,6 +480,8 @@ export function antwortVerarbeiten(zustand, antwort) {
     return { ergebnis: "neuLaden", zustand: { ...ohne, phase: "neuLaden", ausstehendBeiNeuLaden: u.delta } };
   if (status === 409 && d.code === "TEILE_KONFLIKT" && objekt(d.konflikt)) {
     const k = konfliktUebernehmen(ohne, u.delta, d);
+    /* Zusammenführbare Kernfelder: erst mischungAnwenden auf den jüngsten lokalen Stand (teilweg-steuerung.js). */
+    if (k.mischen.length) return { ergebnis: "mischen", zustand: k };
     /* Ein Konflikt, der keines der eigenen Segmente nennt, ist nicht deutbar: nicht still wiederholen
        (das liefe endlos in denselben 409), sondern neu laden lassen. */
     if (!k.konflikte.length) return { ergebnis: "neuLaden", zustand: { ...ohne, phase: "neuLaden", ausstehendBeiNeuLaden: u.delta } };
@@ -332,17 +545,25 @@ function konfliktUebernehmen(zustand, delta, d) {
     if (aktuell === null) delete basis[z.feld][z.k]; else basis[z.feld][z.k] = aktuell;
     fragen.set(zellId(z.feld, z.k), { id: zellId(z.feld, z.k), art: "zelle", feld: z.feld, k: z.k, meins: eigen.neu, fremd: aktuell });
   }
+  const mischen = [];
   for (const f of Array.isArray(d.konflikt.kern) ? d.konflikt.kern : []) {
     if (!f || typeof f.feld !== "string" || !hat(delta.kern, f.feld)) continue;
+    const alt = zustand.basis[f.feld];
     if (basis === zustand.basis) basis = { ...basis };
     const aktuell = f.aktuell === undefined ? null : f.aktuell;
     if (aktuell === null) delete basis[f.feld]; else basis[f.feld] = aktuell;
     if (typeof f.version === "string") versionen[`kern:${f.feld}`] = f.version;
+    /* B-TW1: zusammenführbar (Liste mit Kennungen, Version zum Wert bekannt) → vormerken statt einer Frage je Kernfeld. */
+    if (MISCHBAR.includes(f.feld) && typeof f.version === "string"
+      && !("unmischbar" in eintraegeMischen(alt, delta.kern[f.feld].wert, aktuell))) {
+      mischen.push({ feld: f.feld, alt, fremd: aktuell, vorsichtig: zustand.unklar.includes(kernId(f.feld)) ? { gesendet: delta.kern[f.feld].wert } : false });
+      continue;
+    }
     fragen.set(kernId(f.feld), { id: kernId(f.feld), art: "kern", feld: f.feld, meins: delta.kern[f.feld].wert, fremd: aktuell });
   }
   const konflikte = [...fragen.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const wahl = Object.fromEntries(Object.entries(zustand.wahl).filter(([id]) => fragen.has(id)));
-  return { ...zustand, basis, versionen, konflikte, wahl, phase: konflikte.length ? "konflikt" : "bereit" };
+  return { ...zustand, basis, versionen, konflikte, wahl, mischen, phase: konflikte.length ? "konflikt" : "bereit" };
 }
 
 /* ------------------------------------------------------------------------ */
@@ -373,6 +594,10 @@ export function aufloesen(zustand, lokal) {
   for (const f of zustand.konflikte) {
     if (zustand.wahl[f.id] !== "fremd") continue;
     if (neu === lokal) neu = { ...lokal };
+    if (f.art === "eintrag") {
+      neu[f.feld] = eintragFremdSetzen(neu[f.feld], f, zustand.basis[f.feld]);
+      continue;
+    }
     if (f.art === "kern") {
       if (f.fremd === null) delete neu[f.feld]; else neu[f.feld] = f.fremd;
       continue;
@@ -410,6 +635,8 @@ export function neuAufsetzen(zustand, antwort, lokal) {
   /* „neuLaden" ist endgültig: Der Ausweg ist teilwegStart (nach Sicherung als Datei), nie ein weiterer Abgleich
      des alten lokalen Stands gegen eine frische Sicht. */
   if (zustand.phase === "neuLaden") return { ergebnis: "neuLaden", zustand, lokal };
+  /* Eine vorgemerkte Zusammenführung zuerst anwenden (sonst bildete deltaRoh das Delta aus ungemischtem Stand). */
+  if (Array.isArray(zustand.mischen) && zustand.mischen.length) ({ zustand, lokal } = mischungAnwenden(zustand, lokal));
   const frisch = teilwegStart(antwort, zustand.mandantId);
   if (!frisch) return { ergebnis: "aus", zustand: null, lokal };
   /* Nicht nur unklare Segmente, auch jede noch nicht aufgelöste Konfliktfrage: Ihre Basis trägt schon den
@@ -446,6 +673,14 @@ export function neuAufsetzen(zustand, antwort, lokal) {
       if (gleich(meins, jetzt)) continue;
       /* Ein Kernfeld lässt sich nicht löschen: fehlt es lokal, nicht darstellbar → neu laden mit Sicherung. */
       if (meins === null) return neuLaden({ voll: `loeschen:${feld}` });
+      /* B-TW1: auch hier je Eintrag und Eigenschaft — vorsichtig genau für das, was die unklare Sendung änderte. */
+      const gesendet = zustand.unterwegs && zustand.unterwegs.delta && zustand.unterwegs.delta.kern && zustand.unterwegs.delta.kern[feld];
+      const r = MISCHBAR.includes(feld) ? eintraegeMischen(zustand.basis[feld], meins, jetzt, gesendet ? { gesendet: gesendet.wert } : true) : null;
+      if (r && !("unmischbar" in r)) {
+        ueberlagern.kern[feld] = { basis: "", wert: r.wert };
+        for (const q of r.fragen) fragen.push(eintragFrage(feld, q));
+        continue;
+      }
       ueberlagern.kern[feld] = { basis: "", wert: meins };
       fragen.push({ id, art: "kern", feld, meins, fremd: jetzt });
     }
@@ -460,8 +695,19 @@ export function neuAufsetzen(zustand, antwort, lokal) {
   for (const [feld, t] of Object.entries(offen.kern)) {
     const jetzt = hat(frisch.basis, feld) ? frisch.basis[feld] : null;
     if (gleich(jetzt, t.wert)) continue;
+    /* Vorsicht (ABA): Sendung des Felds unklar → ganzes Feld; offene Eintragsfragen → genau diese Einträge/Eigenschaften. */
+    const offeneE = offeneEintraege(zustand.konflikte, feld);
+    const gesendet = zustand.unterwegs && zustand.unterwegs.delta && zustand.unterwegs.delta.kern && zustand.unterwegs.delta.kern[feld];
+    const vorsichtig = unklar.has(kernId(feld)) ? (gesendet ? { gesendet: gesendet.wert } : true) : offeneE.size ? offeneE : false;
+    if (frisch.versionen[`kern:${feld}`] === t.basis && !vorsichtig) { ueberlagern.kern[feld] = t; continue; }
+    /* B-TW1: zusammenführbar → je Eintrag und Eigenschaft (gleiche Regel wie nach 409). */
+    const r = MISCHBAR.includes(feld) ? eintraegeMischen(zustand.basis[feld], t.wert, jetzt, vorsichtig) : null;
+    if (r && !("unmischbar" in r)) {
+      ueberlagern.kern[feld] = { basis: "", wert: r.wert };
+      for (const q of r.fragen) fragen.push(eintragFrage(feld, q));
+      continue;
+    }
     ueberlagern.kern[feld] = t;
-    if (frisch.versionen[`kern:${feld}`] === t.basis && !unklar.has(kernId(feld))) continue;
     fragen.push({ id: kernId(feld), art: "kern", feld, meins: t.wert, fremd: jetzt });
   }
   fragen.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -485,14 +731,68 @@ function zellwertText(feld, w, m) {
   return typeof w === "string" ? w : "geändert";
 }
 
+/** Lesbare Werte häufiger Anzeigeeinstellungen (wie in den Einstellungen benannt). */
+const EINSTELLUNGSWERTE = Object.freeze({ kompakt: "Kompakt", komfortabel: "Komfortabel", hell: "Hell", dunkel: "Dunkel",
+  auto: "Wie das Gerät" });
+
+function eigenschaftText(prop, w, da) {
+  if (!da || w === null || w === undefined || w === "") return "leer";
+  if (w === true) return "an";
+  if (w === false) return "aus";
+  if (typeof w === "string" && PERSOENLICHE_EINSTELLUNGEN.includes(prop) && hat(EINSTELLUNGSWERTE, w)) return EINSTELLUNGSWERTE[w];
+  /* Listen und Objekte kurz ausgeschrieben (nur Werte aus der Sicht der Rolle), damit nicht blind entschieden wird (NIEDRIG-5). */
+  const s = typeof w === "string" || typeof w === "number" ? String(w)
+    : Array.isArray(w) && w.every((x) => typeof x === "string" || typeof x === "number") ? (w.length ? w.join(", ") : "leer")
+      : stabil(w);
+  return s.length > 80 ? `${s.slice(0, 79)}…` : s;
+}
+
+/** Name eines Eintrags: Person „Vorname Nachname", sonst Name/Titel, sonst die Kennung. */
+function eintragName(feld, e, id) {
+  if (!objekt(e)) return id;
+  if (feld === "personen") return [e.vorname, e.nachname].filter((x) => typeof x === "string" && x).join(" ") || id;
+  for (const k of ["name", "titel", "bezeichnung"]) if (typeof e[k] === "string" && e[k]) return e[k];
+  return id;
+}
+
+function eintragText(frage, m, bezeichne) {
+  const b = (feld, prop) => { const x = typeof bezeichne === "function" ? bezeichne(feld, prop) : null; return typeof x === "string" && x ? x : prop || feld; };
+  const liste = Array.isArray(m && m[frage.feld]) ? m[frage.feld] : [];
+  const lokalE = liste.find((x) => objekt(x) && String(x.id) === frage.eintrag);
+  if (frage.prop === null) {
+    const e = objekt(frage.fremd) ? frage.fremd : frage.meins;
+    const name = eintragName(frage.feld, e, frage.eintrag);
+    const wer = frage.feld === "personen" ? `Person ${name}` : `${b(frage.feld, null)}: ${name}`;
+    /* Neutral formuliert: Im vorsichtigen Fall (unklare Sendung) hat womöglich niemand sonst etwas geändert (Review NIEDRIG-4). */
+    if (frage.meinsDa && frage.fremdDa)
+      return { titel: `${wer} doppelt angelegt`, meins: "deine Fassung", fremd: "die gespeicherte Fassung",
+        hinweis: "Zwei Einträge mit derselben Kennung. Die nicht gewählte Fassung wird nicht gespeichert." };
+    return { titel: `${wer} entfernt oder geändert`,
+      meins: frage.meinsDa ? "behalten, wie bei dir" : "entfernt",
+      fremd: frage.fremdDa ? "behalten, wie gespeichert" : "entfernt",
+      hinweis: frage.meinsDa ? "Im gespeicherten Stand fehlt dieser Eintrag; bei dir ist er vorhanden."
+        : "Bei dir ist dieser Eintrag entfernt; im gespeicherten Stand ist er vorhanden." };
+  }
+  const name = eintragName(frage.feld, lokalE, frage.eintrag);
+  const eigen = b(frage.feld, frage.prop);
+  const persoenlich = frage.feld === "personen" && PERSOENLICHE_EINSTELLUNGEN.includes(frage.prop);
+  const titel = frage.feld === "personen"
+    ? `${persoenlich ? "Anzeigeeinstellung" : "Stammdaten"} von ${name}: ${eigen}`
+    : `${b(frage.feld, null)}: ${name} – ${eigen}`;
+  return { titel, meins: eigenschaftText(frage.prop, frage.meins, frage.meinsDa), fremd: eigenschaftText(frage.prop, frage.fremd, frage.fremdDa),
+    hinweis: persoenlich ? "Betrifft nur die Darstellung, keine Personaldaten." : "" };
+}
+
 /**
  * Lesbare Beschreibung einer Frage: „Einteilung von Vorname Nachname am 14.08.2026: du F, inzwischen N".
  * @param {any} frage  Eintrag aus zustand.konflikte
  * @param {any} m      lokaler Betrieb (für Namen von Personen und Dienstarten)
- * @param {(feld: string) => (string|null|undefined)} [bezeichne]  Anzeigename eines Kernfelds; kommt von der
+ * @param {(feld: string, prop?: string|null) => (string|null|undefined)} [bezeichne]  Anzeigename eines Kernfelds (mit
+ *   `prop`: einer Eigenschaft eines Eintrags, für Eintragsfragen); kommt von der
  *   Oberfläche (Teil 2). Diese Logikschicht kennt keine Feldbezeichnungen; ohne Angabe steht der Schlüssel da.
  */
 export function frageText(frage, m, bezeichne) {
+  if (frage.art === "eintrag") return eintragText(frage, m, bezeichne);
   if (frage.art === "kern") {
     const b = typeof bezeichne === "function" ? bezeichne(frage.feld) : null;
     const name = typeof b === "string" && b ? b : frage.feld;
