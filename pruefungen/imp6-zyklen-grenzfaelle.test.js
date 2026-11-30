@@ -272,8 +272,16 @@ describe("D2. Wächter: nur bekannte Module lesen Zuordnungen und Modelldefiniti
      ihn liest (planDienst, schichtmodellLageAm, schichtmodellKlaerungen) — alle übrigen Rechnungen gehen über planDienst
      (Wächter imp6-planwirkung S). Die Differenz D bleibt unverändert bit-gleich (Wirkung aus); AN prüft imp6-planwirkung D3.
      Der Suchausdruck erkennt zusätzlich jedes Modul, das den Kern importiert. */
+  /* ACC45 datensparsame Planer-Projektion (PR #687, bewusste Erweiterung, keine neue Planwirkung, IMP-6 Q-Bezug „Planrechnung
+     liest Zuordnungen“): server/lib/engine/planer-uebernahme.mjs nennt den Feldnamen NUR als Eintrag der Positivliste
+     PLANER_PERSONENFELDER. Sie reicht das Feld unverändert an den Faden des Rechenpools (projektionFuerFaden) und in den
+     Fingerprint (vorschlagBasis) durch — vorher geschah dasselbe über die Ausschlussliste, ohne den Namen zu nennen. Das Modul
+     LIEST die Zuordnung nicht und importiert den Kern nicht; gelesen wird sie weiter nur in fachpruefung.mjs (planDienst).
+     Fehlte der Eintrag, sähe die Planrechnung im Faden keine Zuordnung (Ergebnis verschieden von der Übernahmeprüfung auf dem
+     vollen Bestand). Damit 9 statt 8 Einträge hier; in die Liste der Modelldefinitionen (unten) kommt das Modul NICHT. */
   const ERLAUBT = ["server/lib/schichtzuordnung.mjs", "server/lib/rechte.mjs", "server/lib/sicht.mjs", "server/funktionen/daten.mjs",
-    "server/lib/import/schichtvorschau.mjs", "src/lib/schichtmodelle-pflege.js", "server/lib/schichtmodell-kern.mjs", "server/lib/fachpruefung.mjs"];
+    "server/lib/import/schichtvorschau.mjs", "src/lib/schichtmodelle-pflege.js", "server/lib/schichtmodell-kern.mjs", "server/lib/fachpruefung.mjs",
+    "server/lib/engine/planer-uebernahme.mjs"];
   const wurzel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const dateien = (rel) => readdirSync(path.join(wurzel, rel)).flatMap((n) => {
     const r = `${rel}/${n}`;
@@ -290,7 +298,9 @@ describe("D2. Wächter: nur bekannte Module lesen Zuordnungen und Modelldefiniti
     /* Erlaubt: die Module, die schon Zuordnungen lesen, ohne daten.mjs (es liest Modelle nur über die Bibliothek), dazu
        src/app/feldbezeichnungen.js — dort steht nur die deutsche Bezeichnung des Kernfelds, kein Lesen der Definitionen. */
     /* fachpruefung.mjs liest die Modelldefinitionen nur über den Kern (modellVerzeichnis), nennt das Feld also nicht. */
-    const MODELL_ERLAUBT = [...ERLAUBT.filter((r) => r !== "server/funktionen/daten.mjs" && r !== "server/lib/fachpruefung.mjs"), "src/app/feldbezeichnungen.js"];
+    /* planer-uebernahme.mjs nennt nur den Feldnamen der Zuordnung (Positivliste), nie das Feld der Modelldefinitionen. */
+    const MODELL_ERLAUBT = [...ERLAUBT.filter((r) => r !== "server/funktionen/daten.mjs" && r !== "server/lib/fachpruefung.mjs"
+      && r !== "server/lib/engine/planer-uebernahme.mjs"), "src/app/feldbezeichnungen.js"];
     const treffer = [...dateien("server"), ...dateien("src")]
       .filter((r) => /\.schichtmodelle\b|["'`]schichtmodelle["'`]|\bschichtmodelle\s*:|\bMODELLE_FELD\b/.test(readFileSync(path.join(wurzel, r), "utf8")));
     expect(treffer.sort()).toEqual([...MODELL_ERLAUBT].sort());

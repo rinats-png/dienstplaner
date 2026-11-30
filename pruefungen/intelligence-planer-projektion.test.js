@@ -14,6 +14,9 @@
         Projektion byte-gleich; die Nachricht an den Faden (structured clone, v8.serialize) ist kleiner.
      4. Fingerabdruck v: 3: gleich für vollen Betrieb und Projektion; Lohn-/Bankfelder verbrauchen keinen Vorschlag mehr; ein mit v: 2
         gehaltener Vorschlag ⇒ `seit-vorschlag-geaendert` (kein Absturz, keine Fehlrechnung).
+     5. Korrektur nach Review (B-2, C-3): mit ABGESCHLOSSENEM Vormonat steht die Personalnummer (istEingefroren `nm`) nirgends im
+        serialisierten Faden (JSON und v8.serialize; Mutation ⇒ rot); Ergebnisgleichheit; `nm`, `einstempeln`, `lohnarten` liest kein
+        Rechenweg (tiefe Proxy-Aufzeichnung) und gehen nicht an den Faden; `erfassung` wird gelesen und bleibt; Drift der Lesermodule.
    Nur synthetische Daten. Aufruf: TZ=UTC npx vitest run pruefungen/intelligence-planer-projektion.test.js --maxWorkers=1
    ========================================================================== */
 import { describe, it, expect } from "vitest";
@@ -21,12 +24,13 @@ import { readFileSync } from "node:fs";
 import v8 from "node:v8";
 import { kleinerBetrieb, YM, HEUTE } from "./hilfen/rechenpool-betrieb.mjs";
 import { rechnen } from "../server/lib/planer-rechenworker.mjs";
-import { projektionFuerFaden } from "../server/lib/planer-auftrag.mjs";
+import { projektionFuerFaden, FADEN_FELDER, IST_EINGEFROREN_OHNE } from "../server/lib/planer-auftrag.mjs";
+import { IST_EINGEFROREN } from "../server/lib/isteinfrieren.mjs";
 import { PERSONENFELDER } from "../server/lib/sicht.mjs";
 import { PLANER_PERSONENFELDER, PLANER_NIE_PERSONENFELDER, BASIS_OHNE_PERSONENFELDER, personenFuerPlaner, vorschlagBasis, uebernahmePruefen,
   UEBERNAHME_GRENZE } from "../server/lib/engine/planer-uebernahme.mjs";
 import { ANGEHEFTET_FELD } from "../server/lib/engine/anheften.mjs";
-import { sha256Hex } from "../server/lib/monatsabschluss.mjs";
+import { sha256Hex, abschliessen } from "../server/lib/monatsabschluss.mjs";
 import { addDays, dim_, pad } from "../server/lib/regelwerk.mjs";
 
 const JETZT = "2026-11-30T10:00:00.000Z";
@@ -261,5 +265,127 @@ describe("4. Fingerabdruck vorschlagBasis (v: 3)", { timeout: 300000 }, () => {
     expect(uebernahmePruefen(m, YM, alt, auswahl, LEIT)).toMatchObject({ ok: false, grund: "seit-vorschlag-geaendert" });
     const neu = { ...planer, basis: vorschlagBasis(m, YM) };
     expect(uebernahmePruefen(m, YM, neu, auswahl, LEIT).ok).toBe(true);
+  });
+});
+
+describe("5. Abgeschlossener Monat: eingefrorenes Ist ohne Personalnummer (Review B-2); Ist- und Lohnfelder im Faden (Review C-3)", { timeout: 300000 }, () => {
+  const VORMONAT = "2026-11";
+  /** Betrieb A (jedes Katalogfeld, Personalnummern PNR-4711-i) mit ABGESCHLOSSENEM Vormonat: Plan, bestätigte Ist-Zeit, Stempel (auch ein
+      DAUER_NULL-Prüffall mit UNGEPLANTER_DIENST), eigene Lohnarten; abgeschlossen über monatsabschluss.mjs ⇒ istEinfrieren schreibt `nm`. */
+  const mitAbschluss = () => {
+    const m = betriebA();
+    const da = m.dienstarten[0].id;
+    m.erfassung = {}; m.einstempeln = {};
+    for (const p of m.personen) for (const t of ["10", "11", "12"]) {
+      const k = `${p.id}|${VORMONAT}-${t}`;
+      m.abweichungen[k] = da;
+      m.erfassung[k] = { start: null, ende: null, bestaetigt: true, grund: "" };
+      m.einstempeln[k] = { startAm: `${VORMONAT}-${t}T06:00:00.000Z`, endeAm: `${VORMONAT}-${t}T14:00:00.000Z`, markierungen: [] };
+    }
+    const k0 = `tp-1000|${VORMONAT}-20`;
+    m.erfassung[k0] = { start: null, ende: null, bestaetigt: false, grund: "DAUER_NULL: Prüffall" };
+    m.einstempeln[k0] = { startAm: `${VORMONAT}-20T06:00:00.000Z`, endeAm: `${VORMONAT}-20T06:00:00.000Z`, markierungen: ["UNGEPLANTER_DIENST"] };
+    m.lohnarten = { mehrarbeit: { nr: "LOHNART-VERTRAULICH" } };
+    const r = abschliessen(m, { monat: VORMONAT, trotzPrueffaellen: true }, { personId: "tp-1000", name: "L", rolle: "leitung" },
+      new Date("2026-12-02T10:00:00.000Z"), "ma-pruef", "2026-12-02");
+    if ("status" in r) throw new Error(r.grund);
+    return r.mandant;
+  };
+  const PNR = /PNR-4711/;
+  /** Alle NIE-Werte, die im GANZEN Text der Grundlage stehen — JSON und das, was der Pool wirklich verschickt (v8.serialize). */
+  const nieWerteIn = (b) => {
+    const texte = [JSON.stringify(b), v8.serialize(b).toString("latin1")];
+    const werte = [...NIE_WERTE, "VERTRAULICH-UNBEKANNT", "LOHNART-VERTRAULICH"].filter((w) => texte.some((t) => t.includes(w)));
+    if (texte.some((t) => PNR.test(t))) werte.push("Personalnummer PNR-4711-*");
+    return [...new Set(werte)].sort();
+  };
+  /** Rechnet mit tief aufzeichnenden Proxys auf den genannten Feldern; gibt je Feld die gelesenen Eigenschaftsnamen zurück. */
+  const gelesenTief = (m, art, felder) => {
+    const b = structuredClone(m);
+    /** @type {Record<string, Set<string>>} */
+    const namen = {};
+    const huelle = (o, s) => new Proxy(o, {
+      get: (t, k, r) => { if (typeof k === "string") s.add(k); const w = Reflect.get(t, k, r); return w && typeof w === "object" ? huelle(w, s) : w; },
+      has: (t, k) => { if (typeof k === "string") s.add(k); return Reflect.has(t, k); },
+      ownKeys: (t) => { s.add("<alle Schlüssel>"); return Reflect.ownKeys(t); },
+      getOwnPropertyDescriptor: (t, k) => { if (typeof k === "string") s.add(k); return Reflect.getOwnPropertyDescriptor(t, k); },
+    });
+    for (const f of felder) { namen[f] = new Set(); b[f] = huelle(b[f], namen[f]); }
+    expect(lauf(art, b).ok, art).toBe(true);
+    return namen;
+  };
+
+  it("die Personalnummer steht im eingefrorenen Ist (Voraussetzung), aber nirgends im serialisierten Faden; Mutation: `nm` wieder durchgelassen ⇒ rot", () => {
+    const m = mitAbschluss();
+    const ist = m[IST_EINGEFROREN];
+    const mitNm = Object.values(ist).filter((e) => e && typeof e === "object" && Array.isArray(e.nm));
+    expect(mitNm.length).toBe(m.personen.length);                                   // je Person ein Monatseintrag mit nm
+    expect(mitNm.every((e) => PNR.test(String(e.nm[0])))).toBe(true);
+    expect(nieWerteIn(m)).toContain("Personalnummer PNR-4711-*");                    // der volle Bestand trägt sie (Prüfung greift)
+    const b = projektionFuerFaden(m);
+    expect(nieWerteIn(b)).toEqual([]);
+    expect(Object.keys(b[IST_EINGEFROREN]).length).toBe(Object.keys(ist).length);    // nur `nm` fehlt, kein Eintrag
+    expect(Object.values(b[IST_EINGEFROREN]).some((e) => e && typeof e === "object" && ("nm" in e || "la" in e))).toBe(false);
+    expect(Object.values(ist).some((e) => e && typeof e === "object" && "la" in e)).toBe(true);   // der Betriebseintrag trägt die Lohnarten
+    expect([...IST_EINGEFROREN_OHNE]).toEqual(["nm", "la"]);
+    expect(mitNm.every((e) => Array.isArray(e.nm))).toBe(true);                      // die Projektion verändert den Bestand nicht
+    /* Mutation: das eingefrorene Ist unprojiziert ⇒ Personalnummer (nm) und Lohnarten (la) sind wieder im Faden; nur `nm` zurück ⇒ rot. */
+    expect(nieWerteIn({ ...b, [IST_EINGEFROREN]: ist })).toEqual(["LOHNART-VERTRAULICH", "PNR-4711", "Personalnummer PNR-4711-*"]);
+    const nurNm = Object.fromEntries(Object.entries(ist).map(([s, e]) => [s, e && typeof e === "object" && "la" in e ? { ...e, la: undefined } : e]));
+    expect(nieWerteIn({ ...b, [IST_EINGEFROREN]: nurNm })).toEqual(["PNR-4711", "Personalnummer PNR-4711-*"]);
+    /* C-3: Stempelereignisse und Lohnarten gehen nicht an den Faden; die bestätigte Ist-Zeit (erfassung) schon. */
+    expect(["einstempeln", "lohnarten"].filter((f) => f in b || FADEN_FELDER.includes(f))).toEqual([]);
+    expect(b.erfassung).toBe(m.erfassung);
+    expect(nieWerteIn({ ...b, lohnarten: m.lohnarten })).toEqual(["LOHNART-VERTRAULICH"]);   // Mutation Lohnarten ⇒ rot
+  });
+
+  it("Ergebnisgleichheit mit abgeschlossenem Vormonat (Vorschlag mit Bericht, Verbessern); gleiche Basis; gelesen wird `istEingefroren` ohne `nm`, `erfassung` ja, `einstempeln`/`lohnarten` nie", () => {
+    const m = mitAbschluss();
+    const b = projektionFuerFaden(m);
+    expect(vorschlagBasis(b, YM)).toBe(vorschlagBasis(m, YM));                       // istEingefroren/erfassung/einstempeln/lohnarten nicht in REGELFELDER
+    /** @type {Record<string, Set<string>>} */
+    const alle = { [IST_EINGEFROREN]: new Set(), erfassung: new Set(), einstempeln: new Set(), lohnarten: new Set() };
+    for (const art of Object.keys(ARTEN)) {
+      const voll = lauf(art, structuredClone(m));
+      expect(voll.ok, art).toBe(true);
+      expect(JSON.stringify(lauf(art, structuredClone(b))), art).toBe(JSON.stringify(voll));
+      const namen = gelesenTief(m, art, Object.keys(alle));
+      for (const [f, s] of Object.entries(namen)) for (const k of s) alle[f].add(k);
+    }
+    /* Der Vorschlag liest das eingefrorene Ist (darum bleibt der Eintrag), nie `nm`; die Ist-Zeit liest die Planrechnung (istdaten.mjs). */
+    expect(alle[IST_EINGEFROREN].size).toBeGreaterThan(0);
+    expect(alle[IST_EINGEFROREN].has("nm")).toBe(false);
+    expect(alle[IST_EINGEFROREN].has("la")).toBe(false);
+    expect(alle.erfassung.size).toBeGreaterThan(0);
+    expect([...alle.einstempeln]).toEqual([]);
+    expect([...alle.lohnarten]).toEqual([]);
+  });
+
+  it("Drift: im Importbaum des Rechenwegs nennen nur die geprüften Module `einstempeln` bzw. `lohnarten` (deren Leser ruft die Rechenkette nicht auf)", () => {
+    const wurzel = new URL("../", import.meta.url);
+    const offen = ["server/lib/planer-rechenworker.mjs"];
+    const gesehen = new Set();
+    while (offen.length) {
+      const f = /** @type {string} */ (offen.pop());
+      if (gesehen.has(f)) continue;
+      gesehen.add(f);
+      const t = readFileSync(new URL(f, wurzel), "utf8");
+      for (const x of t.matchAll(/(?:import|export)[^"';]*?from\s*["'](\.{1,2}\/[^"']+)["']/g)) offen.push(new URL(x[1], new URL(f, wurzel)).href.slice(wurzel.href.length));
+    }
+    /** @type {Record<string, string[]>} */
+    const treffer = { einstempeln: [], lohnarten: [] };
+    for (const f of gesehen) {
+      const t = readFileSync(new URL(f, wurzel), "utf8");
+      for (const k of Object.keys(treffer)) if (new RegExp(`(?<![A-Za-z0-9_])${k}(?![A-Za-z0-9_])`).test(t)) treffer[k].push(f);
+    }
+    for (const v of Object.values(treffer)) v.sort();
+    /* Leser: Monatsabschluss/Korrektur (abschliessen, offenePunkte, laufendAmMonatsletzten, korrekturAutoren), Aufbewahrung (vorschau, raeumen),
+       Stempelziel/Nachtdienst (zeiterfassung), Stempelintegrität, Prüfhinweis der Lohnausgabe (istdaten ohnePlanDauerNull), das Einfrieren
+       selbst (isteinfrieren: Lohnarten, Stempel ohne Eintritt) — keiner im Rechenweg aufgerufen (Aufzeichnung oben). Ein neues Modul hier ⇒
+       neu entscheiden, ob das Feld zurück in FADEN_FELDER muss. */
+    expect(treffer).toEqual({
+      einstempeln: ["server/lib/aufbewahrung.mjs", "server/lib/istdaten.mjs", "server/lib/isteinfrieren.mjs", "server/lib/monatsabschluss.mjs",
+        "server/lib/stempelintegritaet.mjs", "server/lib/zeiterfassung.mjs"],
+      lohnarten: ["server/lib/isteinfrieren.mjs"] });
   });
 });

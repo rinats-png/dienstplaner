@@ -13,6 +13,7 @@
      404 `auftrag-unbekannt` (kein Existenzorakel). Der Zustand des Pools (status()) geht an keinen Betrieb.
    - Der Faden erhält nur eine Projektion des EIGENEN Betriebs (projektionFuerFaden): Positivliste der Felder, die die Rechenkette liest,
      Personen nur mit der Positivliste PLANER_PERSONENFELDER (nie Bank-, Steuer-, Lohn-, Notiz- oder Kontaktangaben, Personalnummer),
+     das eingefrorene Ist ohne `nm` (Personalnummer/Name) und `la` (IST_EINGEFROREN_OHNE), ohne Stempelereignisse und Lohnarten,
      Einstellungen ohne Modulprotokoll — nie andere Betriebe, Nachrichten, Kontakt- oder Protokolldaten.
    - Alles liegt nur im Arbeitsspeicher dieses Prozesses (wie die Vorschläge). Ein Neustart verwirft Warteschlange, laufende und fertige
      Aufträge: der Abruf meldet dann `auftrag-unbekannt`, die Oberfläche bietet „neu starten“ an. Nichts wird über den Neustart gehalten.
@@ -99,13 +100,33 @@ export function planerPoolKonfiguration(env = process.env) {
 /** Felder des Betriebs, die die Rechenkette des Fadens liest (statisch aus der Importkette von planer-rechenworker.mjs ermittelt, Lesezugriffe
     in Prüfungen aufgezeichnet; Drift: pruefungen/intelligence-planer-auftrag.test.js). Dazu jedes Feld, dessen Name „schichtmodell“ enthält
     (wie vorschlagBasis). NICHT im Faden: Name, Kontakt, Anschrift, Nachrichten, Anfragen, Änderungs- und Modulprotokoll, Krankmeldungen,
-    Rechte-Tabelle, Dienstbuch, Rückgängig-Datensätze, Fahrzeiten — und jedes unbekannte Feld. */
+    Rechte-Tabelle, Dienstbuch, Rückgängig-Datensätze, Fahrzeiten — und jedes unbekannte Feld.
+    Korrektur nach Review (PR #687, C-3): `einstempeln` (Stempelereignisse) und `lohnarten` liest kein Rechenweg des Fadens — ihre Leser im
+    Importbaum (Monatsabschluss, Korrektur, Aufbewahrung, Stempelziel, Lohnausgabe/Prüfhinweis, das Einfrieren selbst) ruft die Rechenkette
+    nicht auf (Proxy-Aufzeichnung und Drift-Wächter der Lesermodule in pruefungen/intelligence-planer-projektion.test.js, Abschnitt 5) ⇒ nicht mehr im Faden. Bewusst im Faden:
+    `erfassung` (die Planrechnung liest die Ist-Zeit je Personentag: istdaten.mjs über engine/plan.mjs — Stundenkonto, ungeplanter Dienst,
+    Befunde), `istEingefroren` (Vorschlag liest das eingefrorene Ist abgeschlossener Monate), `sichtIstDaten`/`sichtEntwuerfe` (nur als
+    Vorhandensein-Wächter: planer-uebernahme/planer-verbessern weisen einen sichtprojizierten Bestand ab; der gespeicherte Bestand trägt sie nie). */
 export const FADEN_FELDER = Object.freeze(["id", "branche", "bundesland", "anker", "zyklus", "personen", "abwesenheiten", "abweichungen", ANGEHEFTET_FELD,
   ABSCHLUSS_FELD, IST_EINGEFROREN, "aufgaben", "bereichsPlan", "bestaetigungen", "betriebsmittel", "dienstarten", "einheiten", "einspruenge", "einstellungen",
-  "einstempeln", "erfassung", "freigaben", "funktionsbereiche", "kompetenzen", "lohnarten", "objekte", "pakete", "paketGrundlage", "paketZustimmungen",
+  "erfassung", "freigaben", "funktionsbereiche", "kompetenzen", "objekte", "pakete", "paketGrundlage", "paketZustimmungen",
   "postenPlan", "qualifikationen", "sichtEntwuerfe", "sichtIstDaten", "standorte", "unterschreitungen", "vorgaben", "zuschlaege", "belegung"]);
 const FELD = new Set(FADEN_FELDER);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+/**
+ * Einträge des eingefrorenen Ist (`istEingefroren`), die NICHT an den Faden gehen: `nm` = [Personalnummer, Nachname, Vorname] je Person und
+ * Monat und `la` = die beim Abschluss wirksamen Lohnarten im Betriebseintrag „*|JJJJ-MM“ (isteinfrieren.mjs istEinfrieren) — beide nur für
+ * Lohnausgabe/DATEV (datevAusFreeze, datevHinweise) und Aufbewahrung; kein Rechenweg des Fadens liest sie (tiefe Proxy-Aufzeichnung in
+ * pruefungen/intelligence-planer-projektion.test.js). Korrektur nach Review (PR #687, B-2): vorher erreichte die Personalnummer den Faden über
+ * `nm` (Betreibervorgabe: nie die Personalnummer); `la` folgt C-3 (Lohnarten nicht im Faden).
+ */
+export const IST_EINGEFROREN_OHNE = Object.freeze(["nm", "la"]);
+/** `istEingefroren` ohne die Einträge von IST_EINGEFROREN_OHNE (je Schlüssel; alles andere unverändert; Unlesbares bleibt). Rein. */
+function istEingefrorenFuerFaden(v) {
+  if (!istObjekt(v)) return v;
+  return Object.fromEntries(Object.entries(v).map(([s, e]) => [s, istObjekt(e) && IST_EINGEFROREN_OHNE.some((f) => f in e)
+    ? Object.fromEntries(Object.entries(e).filter(([f]) => !IST_EINGEFROREN_OHNE.includes(f))) : e]));
+}
 
 /**
  * Minimierte Projektion des eigenen Betriebs für den Faden (flach; der Pool kopiert beim Einreihen). vorschlagBasis bleibt gleich (geprüft).
@@ -120,6 +141,7 @@ export function projektionFuerFaden(m) {
     const v = m[k];
     if (k === "personen" && Array.isArray(v)) aus[k] = personenFuerPlaner(v);   // Positivliste PLANER_PERSONENFELDER (dieselbe wie vorschlagBasis)
     else if (k === "einstellungen" && istObjekt(v)) aus[k] = Object.fromEntries(Object.entries(v).filter(([f]) => f !== "modulprotokoll"));
+    else if (k === IST_EINGEFROREN) aus[k] = istEingefrorenFuerFaden(v);   // ohne `nm` (Personalnummer, Name) und `la` — Review B-2
     else aus[k] = v;
   }
   return aus;
