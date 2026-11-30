@@ -90,6 +90,12 @@ Umsetzung: `server/lib/import/schichtcache.mjs`, Aufruf über `schichtVorschauMi
 - Oberfläche: Die Import-Ansicht kennt die Art `schichtzyklus` nicht (nur Personal); keine Anzeige der Modellvorschau, die Oberfläche bleibt aus (`IMPORT_DATEI_AKTIV`).
 - Vor jedem Einschalten ist die Prüfung nach § 13 (IMP-9) nötig.
 
+**Nachtrag 2026-11-30 (A2, Branch `acc45/import-schichtzyklus`):** Die drei ersten Punkte sind erledigt bzw. überholt: Datenmodell
+entschieden (2026-11-13, `IMP-6-MEHRFACHMODELLE.md`); die Prüfung hängt mit Zeitraum am Endpunkt (`vorschau` mit `von`/`bis`, im eigenen
+Faden, nicht im Anfragefaden); die Übernahme schreibt Modelle und Zuordnungen (`schichtuebernahme.mjs`). Die Oberflächen-Schicht ist gebaut
+(`src/lib/import-schicht-ablauf.js`, `src/ansichten/import-schicht.jsx`), der Einhängepunkt in der gepinnten `import.jsx` steht aus
+(Pin-Antrag). Vertrag: `IMPORT-VERTRAG.md` §9a „Übernahme der Schichtmodelle (A2)“. §13 bleibt erfüllt: kein KI-Aufruf auf diesem Weg.
+
 ## Nachtrag 2026-11-20: Oberfläche (Pflege mehrerer Modelle je Person)
 
 Branch `acc45/imp/imp-6-ui` (PR gegen `integration/release-v4`, nicht gemergt). Beschreibung: `IMP-6-MEHRFACHMODELLE.md`, Abschnitt

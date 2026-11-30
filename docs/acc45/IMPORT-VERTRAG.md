@@ -279,12 +279,11 @@ auch ohne Sitzung mit **404** und `{ "fehler": "Gibt es nicht." }` (ohne `code`)
 | 401 | `NICHT_ANGEMELDET` | alle | keine Sitzung |
 | 403 | `KEINE_BERECHTIGUNG` | alle | nur Leitung und Planung mit vollem Schreibumfang; Betreiber, Rückfallrolle „kunde", Schichtverantwortung, Beschäftigte, Betriebsrat abgewiesen; auch bei der Übernahme, falls die Rolle dort nicht zulässig ist |
 | 404 | `NICHT_GEFUNDEN` | alle | kein eigener Betrieb in der Sitzung; Vorgang unbekannt oder gehört einem anderen Betrieb, Raum oder einer anderen Person |
-| 400 | `ART_UNBEKANNT` | upload | `art` weder `personal` noch `schichtzyklus` |
-| 415 | `FORMAT_DER_ANFRAGE` | upload | Inhaltstyp nicht `application/octet-stream` |
+| 400 | `ART_UNBEKANNT` | upload | `art` weder `personal` noch `schichtzyklus` || 415 | `FORMAT_DER_ANFRAGE` | upload | Inhaltstyp nicht `application/octet-stream` |
 | 413 | `DATEI_ZU_GROSS` | upload | größer als 10 MB (Kopf `Content-Length` oder Parser) |
-| 429 | (ohne code; `fehler: "zu viele Anfragen"`, `wartet`, Kopf `Retry-After`) | upload, uebernahme | allgemeine Bremse „schreiben" |
+| 429 | (ohne code; `fehler: "zu viele Anfragen"`, `wartet`, Kopf `Retry-After`) | upload, uebernahme; bei Art `schichtzyklus` auch analyse, vorschau | allgemeine Bremse „schreiben" |
 | 429 | `ZU_VIELE_VORGAENGE` | upload | Vorgangsgrenze (je Raum und gesamt) erreicht |
-| 503 | `ZU_VIEL_GLEICHZEITIG` (Kopf `Retry-After: 5`) | upload | Parser des Raums oder prozessweit belegt |
+| 503 | `ZU_VIEL_GLEICHZEITIG` (Kopf `Retry-After: 5`) | upload; vorschau (Art `schichtzyklus` mit Zeitraum) | Parser des Raums oder prozessweit belegt; bei der Vorschau: der Faden der arbeitszeitrechtlichen Prüfung ist belegt (prozessweit höchstens einer) |
 | 422 | Parsercode aus 9 (außer `DATEI_ZU_GROSS`, siehe 413) | upload | Datei nicht lesbar oder nicht unterstützt, kein Teilergebnis |
 | 201 | – | upload | Vorgang angelegt: `vorgang`, `art`, `format`, `blaetter`, `vorgabeBlatt`, `hinweise`, `gueltigBis`, `inaktivMinuten` |
 | 400 | `RUMPF_UNGUELTIG` | analyse, vorschau, uebernahme, verwerfen | kein JSON-Objekt oder größer als 2 MB |
@@ -298,10 +297,18 @@ auch ohne Sitzung mit **404** und `{ "fehler": "Gibt es nicht." }` (ohne `code`)
 | 422 | `PFLICHTSPALTE_FEHLT` | vorschau | Pflichtspalte nicht zugeordnet (`fehlendePflicht`) |
 | 422 | `ENTSCHEIDUNG_UNZULAESSIG`, `AKTUALISIERUNG_OHNE_BESTAETIGUNG`, `ZUORDNUNGSKONFLIKT` | vorschau | Entscheidungen passen nicht zu den Datensätzen (`datensaetze`) oder Einheit, Standort, Qualifikation fehlt ohne Anlegen |
 | 403 | `ORG_EDIT_FEHLT` | vorschau | Einheiten, Standorte oder Qualifikationen anlegen ohne Recht `org.edit` (Leitung) |
-| 422 | `ART_NICHT_FREIGEGEBEN` | uebernahme | Art `schichtzyklus`: „Schichtmodelle werden noch nicht übernommen. Es wurde nichts geändert.“ (zusätzlich `schichtmodelleUebernommen: false`); geschrieben wird nie, auch nicht mit Bestätigung |
-| 422 | `PRUEFUMFANG_ZU_GROSS` | analyse, vorschau | Art `schichtzyklus`: mehr als 10.000 Datenzeilen je Blatt oder Summe der Zykluslängen über 10.000 Tage; keine Teilausgabe |
+| 422 | `PRUEFUMFANG_ZU_GROSS` | analyse, vorschau | Art `schichtzyklus`: mehr als 10.000 Datenzeilen je Blatt oder Summe der Zykluslängen über 10.000 Tage; mit Prüfzeitraum zusätzlich mehr als 20.000 geprüfte Personentage (`grenze: "pruefTage"`, `wert`, `hoechstens`; `schichtpruefung.mjs` `SCHICHT_GRENZEN`); keine Teilausgabe |
+| 403 | `KEINE_BERECHTIGUNG` | vorschau (mit Zeitraum), uebernahme | Art `schichtzyklus`: Rolle ohne `org.edit` und ohne `pattern.edit` (Schichtmodelle pflegen wie über `PUT /api/bestand`) |
+| 422 | `ZEITRAUM_UNGUELTIG` | vorschau | Art `schichtzyklus`: `von`/`bis` keine Kalenderdaten `JJJJ-MM-TT` oder `von` nach `bis` (nur eines von beiden angegeben zählt ebenfalls) |
+| 422 | `PRUEFUNG_ZEITLIMIT`, `PRUEFUNG_SPEICHERLIMIT` | vorschau | Art `schichtzyklus`: die arbeitszeitrechtliche Prüfung im Faden überschritt Laufzeit (15 s) bzw. Speicher (128 MB); kein Teilergebnis |
+| 503 | `PRUEFUNG_SPEICHER_UNWIRKSAM` | vorschau | Speichergrenze des Fadens nicht wirksam (prozessweites `--max-old-space-size`), die Prüfung rechnet nicht (fail closed) |
+| 500 | `PRUEFUNG_FEHLGESCHLAGEN`, `PRUEFUNG_FEHLT` | vorschau | Faden abgestürzt oder Antwort außerhalb des Protokolls; `PRUEFUNG_FEHLT` nur intern (Plan ohne Prüfergebnis) |
+| 422 | `ENTSCHEIDUNG_UNZULAESSIG` (`modelle` bzw. `datensaetze`), `ZUORDNUNG_UNZULAESSIG` (`datensaetze`, `grund`), `ZU_VIELE_MODELLE` | vorschau | Art `schichtzyklus`: Wahl nicht erlaubt; ausdrücklich gewählte Zuordnungen einer Person rückwirkend, in einem abgeschlossenen/freigegebenen Monat oder überschneidend; mehr als 50 Modelle im Betrieb |
+| 409 | `VORSCHAU_VERALTET` | vorschau | Art `schichtzyklus`: der Vorgang wurde während der Prüfung neu analysiert, übernommen oder verworfen |
+| 409 | `VORSCHAU_FEHLT` | uebernahme | Art `schichtzyklus`: keine Vorschau mit Prüfzeitraum (die reine Strukturvorschau reicht nie) |
+| 422 | `MODELL_UNGUELTIG` | uebernahme | Art `schichtzyklus`: ein anzulegendes Modell besteht die Prüfung des Speicherwegs nicht (`pruefeModelle`, `grund`) |
 | 422 | `BLATT_UNGUELTIG` | analyse | gilt bei Art `schichtzyklus` auch für `zuordnungBlatt` (Zuordnungstabelle: Index, `null` = keine, ausgelassen = automatisch) |
-| 409 | `VORSCHAU_FEHLT`, `BESTAETIGUNG_UNGUELTIG`, `LAEUFT_BEREITS`, `VORSCHAU_VERALTET` | uebernahme | keine Vorschau, keine oder veraltete Bestätigung, Übernahme läuft; `VORSCHAU_VERALTET` auch, wenn sich der Bestand seit der Vorschau änderte |
+| 409 | `VORSCHAU_FEHLT`, `BESTAETIGUNG_UNGUELTIG`, `LAEUFT_BEREITS`, `VORSCHAU_VERALTET` | uebernahme | keine Vorschau, keine oder veraltete Bestätigung, Übernahme läuft; `VORSCHAU_VERALTET` auch, wenn sich der Bestand seit der Vorschau änderte (Art `schichtzyklus`: jede Änderung am eigenen Betrieb) |
 | 409 | `DATEI_BEREITS_UEBERNOMMEN`, `FACHPRUEFUNG`, `KONFLIKT` | uebernahme | gleiche Datei schon übernommen (`frueher`), Prüfbefunde, gleichzeitige Änderung; jeweils nichts geändert |
 | 422 | `NICHTS_ZU_UEBERNEHMEN`, `STANDORT_UNGUELTIG`, `GESTALT` | uebernahme | nichts übrig, ungültiger Standort, unvollständiger neuer Stand |
 | 500 | `UEBERNAHME_ABGEBROCHEN`, `INTERNE_PRUEFUNG`, `SCHREIBEN_UNKLAR` | uebernahme | Übernahme nicht ausgeführt; `SCHREIBEN_UNKLAR`: Bestand vor erneutem Versuch prüfen |
@@ -310,20 +317,54 @@ auch ohne Sitzung mit **404** und `{ "fehler": "Gibt es nicht." }` (ohne `code`)
 | 503 | `VORUEBERGEHEND` | alle | Speicher vorübergehend nicht verfügbar |
 | 500 | `INTERNER_FEHLER` | alle | unerwarteter Fehler, nichts übernommen, kein Stacktrace |
 
-Schichtzyklen und Schichtmodelle (`art=schichtzyklus`, IMP-6 Teil, nur Analyse und Vorschau, nichts wird geschrieben; das Ergebnis der Analyse wird je Vorgang höchstens 30 Minuten nur im Arbeitsspeicher gehalten und mit dem Vorgang verworfen, die Vorschau rechnet bei gleichen Eingaben nicht neu, Grenzen und Bremse gelten davor, siehe IMP-6-NACHWEIS.md; Rechnung in
+Schichtzyklen und Schichtmodelle (`art=schichtzyklus`, IMP-6 Teil; Analyse und Strukturvorschau schreiben nichts, die Übernahme siehe
+„Übernahme der Schichtmodelle (A2)“ unten; das Ergebnis der Analyse wird je Vorgang höchstens 30 Minuten nur im Arbeitsspeicher gehalten und mit dem Vorgang verworfen, die Vorschau rechnet bei gleichen Eingaben nicht neu, Grenzen und Bremse gelten davor, siehe IMP-6-NACHWEIS.md; Rechnung in
 `server/lib/import/schichtvorschau.mjs` über `schichtmodelle.mjs`): Ein Upload dieser Art nimmt eine Modelltabelle (`Modell | Tag | Dienst`, eine Zeile
 je Zyklustag) und optional ein zweites Blatt mit Zuordnungen (`Personalnummer | Modell | Beginn | Versatz`) an. `analyse` (Rumpf `vorgang`, optional
-`blatt` = Modellblatt, `zuordnungBlatt`, `zuordnung` = Spaltenzuordnung des Modellblatts) antwortet 200 mit `unterstuetzt: false`, `nurVorschau: true`,
-`hinweis` („Schichtmodelle werden noch nicht übernommen …“), `blatt`, `zuordnungBlatt`, `spalten`, `zuordnungSpalten` (je Spalte `index`, `feld` und die feste Rollenbezeichnung, nie der Überschriftstext), `fehlendePflicht`,
+`blatt` = Modellblatt, `zuordnungBlatt`, `zuordnung` = Spaltenzuordnung des Modellblatts) antwortet 200 mit `unterstuetzt: true`, `nurVorschau: true`,
+`hinweis` („Für die Übernahme bitte einen Prüfzeitraum wählen …“), `blatt`, `zuordnungBlatt`, `spalten`, `zuordnungSpalten` (je Spalte `index`, `feld` und die feste Rollenbezeichnung, nie der Überschriftstext), `fehlendePflicht`,
 `zyklen` (je Modell `nr` = „Modell #n“, ohne Namen, `laenge`, `dienste`, `freieTage`, `pruefbar`, `datensaetze`, `dienstarten` [Kürzel des Betriebs mit Tagen],
 `konflikte` [`art`, `anzahl`, Zeilennummern], `hinweise`), `zyklenGesamt`, `zuordnungen` (Anzahlen, Konfliktarten, Zeilennummern; `null` ohne Blatt),
-`unbekannteBezeichnungen` (nur Index, Anzahl, Zeilennummern), `abwesenheitsartig` (nur Anzahl und Zeilennummern) und `zaehler`. `vorschau` liefert dasselbe
-unter `vorschau` (mit `zeitraum: null`), `bereit: false` und ohne `bestaetigung`. Kein Freitext aus der Datei wird zurückgegeben (weder Modellnamen noch Überschriften noch Dienstbezeichnungen): unbekannte Bezeichnungen
+`unbekannteBezeichnungen` (nur Index, Anzahl, Zeilennummern), `abwesenheitsartig` (nur Anzahl und Zeilennummern) und `zaehler`. `vorschau` **ohne**
+`von`/`bis` liefert dasselbe unter `vorschau` (mit `zeitraum: null`), `nurVorschau: true`, `bereit: false` und ohne `bestaetigung` (Strukturvorschau). Kein Freitext aus der Datei wird zurückgegeben (weder Modellnamen noch Überschriften noch Dienstbezeichnungen): unbekannte Bezeichnungen
 nur anonym, Abwesenheitsbezeichnungen (krank, Attest, Reha …, auch „krank (Grippe)“) nie ausgegeben und nie einer Dienstart oder Abwesenheit zugeordnet (gleiche
 Regel wie die Altplan-Vorschau); Modelle nur als Nummer; Personalnummern und Namen erscheinen nicht. Grenzen: höchstens
 50 Modelle und 50 unbekannte Bezeichnungen in der Antwort, 20 Zeilennummern je Eintrag, je Blatt höchstens 10.000 Datenzeilen und Summe der Zykluslängen 10.000 (beides vor dem Rechnen geprüft, sonst 422 `PRUEFUMFANG_ZU_GROSS`), `analyse` und `vorschau` dieser Art laufen unter der Bremse „schreiben“ (429); Rumpf-, Zeilen- und
-Parsergrenzen unverändert. Die Übernahme antwortet 422 `ART_NICHT_FREIGEGEBEN` und ändert nichts. Der Personalimport (`art=personal`) ist unverändert und enthält
-keine Modellanalyse. Die Oberfläche zeigt die Modellvorschau nicht.
+Parsergrenzen unverändert. Der Personalimport (`art=personal`) ist unverändert und enthält keine Modellanalyse.
+
+**Übernahme der Schichtmodelle (A2, 2026-11-30; `server/lib/import/schichtuebernahme.mjs`, `schichtpruefung-faden.mjs`, `schichtpruefung-worker.mjs`).**
+Datenmodell: mehrere Schichtmodelle je Person (`m.schichtmodelle`, `person.schichtmodellZuordnungen`, `IMP-6-MEHRFACHMODELLE.md`); die Wirkung auf die
+Planrechnung bleibt hinter `CENTRIC_SCHICHTMODELL_WIRKUNG` (Vorgabe aus), der Import ändert daran nichts.
+- `vorschau` **mit** `von` und `bis` (Rumpf zusätzlich optional `modelle: { "<nr>": "uebernehmen"|"ueberspringen"|"klaeren" }` und
+  `entscheidungen: { "<Zeile der Zuordnungstabelle>": … }`) rechnet die arbeitszeitrechtliche Prüfung (`schichtpruefung.mjs`, bestehende Planprüfung:
+  Ruhezeit, Folge, Nachtfolge, Pause, Tagesgrenze, Ersatzruhetag, freie Sonntage, Schutz, Einschränkungen) für den Zeitraum — **nicht im Anfragefaden**,
+  sondern in einem eigenen Faden (`node:worker_threads`, prozessweit höchstens einer, 15 s, 128 MB + 16 MB, Umgebung nur `UMGEBUNG_ERLAUBT`; Zeitlimit,
+  Speicher, Absturz → Fehler ohne Teilergebnis, siehe Tabelle). Rechte: zusätzlich `org.edit` oder `pattern.edit` (wie `PUT /api/bestand` für
+  Schichtmodelle). Das Prüfergebnis hält der Vorgang im Arbeitsspeicher (Schlüssel: Inhaltshash des eigenen Betriebs und Zeitraum); eine neue Analyse
+  verwirft es.
+- Antwort: `unterstuetzt: true`, `nurVorschau: false`, `hinweis`, `vorschau` (Strukturvorschau wie oben, dazu `zeitraum` und `pruefung`: `zaehler`
+  [`befunde`, `schichten`, `pruefTage`], `hinweise` [Grundwerte], `modelle` [je Modell `nr`, `laenge`, `vorhanden`, `konflikte`, `befunde` (höchstens 10;
+  `art`, `schwere`, `datum`, `zyklusTag`, ohne Titel und Text), `befundeGesamt`, `erlaubt`, `vorgabe`, `wahl`], `zuordnungen` [je Zeile `datensatz`,
+  `modellNr`, `fehler`, `konflikte`, `hinweise`, `befunde`, `befundeGesamt`, `erlaubt`, `vorgabe`, `wahl`]), `zaehler` (`modelleNeu`, `modelleVorhanden`,
+  `modelleUebersprungen`, `zuordnungenNeu`, `personen`, `zuordnungenUebersprungen`, `zuordnungenKlaeren`), `bereit` und nur dann `bestaetigung`.
+  Keine Modellnamen, Personalnummern, Namen oder Personenkennungen.
+- Regeln (fail closed, nie still): Ein Modell mit Arbeitszeitbefund und eine Zeile mit Befund werden nur auf ausdrückliche Wahl übernommen (Vorgabe
+  „klären“). Ein gleichnamiges Modell des Betriebs mit denselben Zyklustagen wird wiederverwendet; mit anderen Tagen ist es ein Konflikt
+  (`name-vorhanden`, nur überspringen). Name über 80 Zeichen oder über 1000 Zyklustage: Konflikt. Zeile, deren Beginn außerhalb von `von`…`bis` liegt:
+  Konflikt `ausserhalb-pruefzeitraum` (ungeprüft); Zeile zu einem nicht übernommenen Modell: `modell-nicht-uebernommen`. Je Person ersetzt die Kette
+  der gewählten Zeilen die gespeicherten Zuordnungen ab dem ersten Beginn (davor bleibt, was gilt; ohne gespeicherte Zuordnung wird das bisherige
+  Betriebsmodell bis zum Vortag ausdrücklich eingetragen). Geprüft mit der Bibliothek des Speicherwegs (Form, Überschneidung, Rückwirkung: heute und
+  früher, abgeschlossene und freigegebene Monate); scheitert die Kette, wird die Person bei Vorgabewahlen auf „klären“ gesetzt (`rueckwirkend` bzw.
+  `zuordnung-ungueltig`), bei ausdrücklicher Wahl 422 `ZUORDNUNG_UNZULAESSIG`.
+- `uebernahme` (Rumpf `vorgang`, `bestaetigung`): nur mit der Bestätigung der letzten Vorschau mit Zeitraum; unter der Raumsperre muss der eigene
+  Betrieb byte-gleich zum Stand der Vorschau sein (sonst 409 `VORSCHAU_VERALTET`, keine Rechnung unter der Sperre). Geschrieben wird über dieselben
+  Stationen wie `PUT /api/bestand` (Sicht der Rolle, `zusammenfuehren` mit `schichtzuordnungZusammen`: Rechte, Prüfung, Stempel Wann/Wer/Version vom
+  Server; Fachprüfung; „nur Geplantes geändert“; Standort- und Gestaltprüfung; ein `bestandSchreiben` mit erwartetem Stand, `durch: "Import"`).
+  Rückweg wie bei jedem Speichern (Sicherungen, Wiederherstellen der Leitung; bekannte Grenze des Wiederherstellens: `IMP-6-MEHRFACHMODELLE.md`).
+  Wiederholschutz je Datei und Betrieb (30 Tage, getrennt vom Personalimport). Antwort 200 `{ ok, zaehler, etag }`. Protokoll: eine Zeile `import`
+  mit Zahlen und je Modell/Zuordnung eine Zeile `schreiben`/`schichtmodell` nur mit Kennungen (`schichtzuordnungProtokollZeilen`).
+- Prüfung: `pruefungen/import-schichtzyklus-uebernahme.test.js`. Die Oberfläche: `src/lib/import-schicht-ablauf.js`, `src/ansichten/import-schicht.jsx`
+  (Einhängepunkt in der gepinnten `import.jsx` steht aus, siehe `RELEASE-PROZESS.md` Restliste Punkt 3).
 
 **Oberfläche (Anmeldekopf).** Jeder Weg unter `/api/import/` verlangt die Sitzung (Bearer-Merkmal, kein Cookie). Die Oberfläche sendet sie über `importAnfrage` in `src/speicher.js` (nur Adressen unter `/api/import/`; 401 beendet die Sitzung wie bei jedem anderen Weg). Ein Aufruf ohne diesen Kopf endet im Browser mit 401 `NICHT_ANGEMELDET` (Befund 2026-11-30, behoben; `pruefungen/import-anmeldekopf.test.js`, `e2e/import-datei.spec.mjs`).
 

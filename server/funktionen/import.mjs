@@ -46,7 +46,9 @@ import { analysieren, planen, datumAnzeige } from "../lib/import/personen.mjs";
 import { besitzAus, vorgangAnlegen, vorgangFuellen, vorgangHolen, vorgangEntfernen, alsUebernommen, FRISTEN,
   parserPlatzBelegen, _pruefhaken as _importPruefhaken } from "../lib/import/vorgaenge.mjs";
 import { uebernehmen, erledigteAufraeumen } from "../lib/import/uebernahme.mjs";
-import { schichtVorschauMitSpeicher, blaetterErkennen, HINWEIS_NUR_VORSCHAU } from "../lib/import/schichtvorschau.mjs";
+import { schichtVorschauMitSpeicher, blaetterErkennen, zeilenGekuerzt, HINWEIS_ZEITRAUM, HINWEIS_GEPRUEFT } from "../lib/import/schichtvorschau.mjs";
+import { schichtPruefungImFaden } from "../lib/import/schichtpruefung-faden.mjs";
+import { schichtPlanen, schichtUebernehmen, betriebHash, zeitraumGueltig } from "../lib/import/schichtuebernahme.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 
 const laden = () => getStore({ name: "centric", consistency: "strong" });
@@ -59,6 +61,13 @@ const antwort = (daten, status = 200) => new Response(JSON.stringify(daten), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 const fehlerAntwort = (status, code, fehler, mehr = {}) => antwort({ fehler, code, ...mehr }, status);
 const NICHT_GEFUNDEN = () => fehlerAntwort(404, "NICHT_GEFUNDEN", "Importvorgang nicht gefunden.");
+/** Antwort auf einen Fehlschlag der arbeitszeitrechtlichen Prüfung im Faden (schichtpruefung-faden.mjs). Kein Teilergebnis. */
+const PRUEF_FEHLER = {
+  PRUEFUNG_ZEITLIMIT: [422, "Die arbeitszeitrechtliche Prüfung hat zu lange gedauert. Bitte den Prüfzeitraum verkürzen oder die Datei teilen. Es wurde nichts übernommen."],
+  PRUEFUNG_SPEICHERLIMIT: [422, "Die arbeitszeitrechtliche Prüfung braucht zu viel Speicher. Bitte den Prüfzeitraum verkürzen oder die Datei teilen. Es wurde nichts übernommen."],
+  PRUEFUNG_SPEICHER_UNWIRKSAM: [503, "Die arbeitszeitrechtliche Prüfung ist gerade nicht verfügbar. Es wurde nichts übernommen."],
+  PRUEFUNG_FEHLGESCHLAGEN: [500, "Die arbeitszeitrechtliche Prüfung ist fehlgeschlagen. Es wurde nichts übernommen."],
+};
 const parserBelegt = (fehler) => new Response(JSON.stringify({ fehler, code: "ZU_VIEL_GLEICHZEITIG" }), { status: 503,
   headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "retry-after": "5", "x-content-type-options": "nosniff" } });
 
@@ -242,9 +251,9 @@ export default async (req) => {
         const sv = schichtVorschauMitSpeicher({ raum: besitz.raum, vorgang: v.id }, { mandant: eigener, modellZeilen: mZeilen, zuordnungZeilen: zZeilen, zuordnung: rumpf.zuordnung, heute });
         if (!sv.ok) return fehlerAntwort(422, sv.code, sv.nachricht);
         v.zeilen = mZeilen; v.zuordnungZeilen = zZeilen; v.zuordnung = rumpf.zuordnung === undefined ? undefined : rumpf.zuordnung;
-        v.analyse = { art: v.art }; v.plan = null;
+        v.analyse = { art: v.art }; v.plan = null; v.pruefung = null;
         const { ok: _ok, ...ergebnis } = sv;
-        return antwort({ art: v.art, unterstuetzt: false, nurVorschau: true, hinweis: HINWEIS_NUR_VORSCHAU, blatt: mBlatt,
+        return antwort({ art: v.art, unterstuetzt: true, nurVorschau: true, hinweis: HINWEIS_ZEITRAUM, blatt: mBlatt,
           zuordnungBlatt: zBlatt, ...ergebnis });
       }
       const a = analysieren({ mandant: eigener, zeilen, zuordnung: rumpf.zuordnung, heute });
@@ -265,8 +274,54 @@ export default async (req) => {
         const sv = schichtVorschauMitSpeicher({ raum: besitz.raum, vorgang: v.id }, { mandant: eigener, modellZeilen: v.zeilen, zuordnungZeilen: v.zuordnungZeilen || null, zuordnung: v.zuordnung, heute });
         if (!sv.ok) return fehlerAntwort(422, sv.code, sv.nachricht);
         const { ok: _ok, ...ergebnis } = sv;
-        return antwort({ art: v.art, unterstuetzt: false, nurVorschau: true, vorschau: { ...ergebnis, zeitraum: null }, bereit: false,
-          hinweis: HINWEIS_NUR_VORSCHAU });
+        /* Ohne Prüfzeitraum: nur die Strukturvorschau (wie bisher), nie bereit, keine Bestätigung. */
+        if (rumpf.von === undefined && rumpf.bis === undefined) {
+          v.plan = null;
+          return antwort({ art: v.art, unterstuetzt: true, nurVorschau: true, vorschau: { ...ergebnis, zeitraum: null }, bereit: false,
+            hinweis: HINWEIS_ZEITRAUM });
+        }
+        /* A2: Mit Zeitraum: arbeitszeitrechtliche Prüfung (im Faden), Plan und Bestätigung. Schichtmodelle schreibt, wer sie
+           auch über PUT /api/bestand pflegen dürfte (org.edit oder pattern.edit, dazu staff.edit; rechte.mjs). */
+        if (!darf(s.rolle, "org.edit") && !darf(s.rolle, "pattern.edit")) {
+          await protokoll("import", k, "abgewiesen", "Schichtmodelle ohne org.edit/pattern.edit", wer);
+          return fehlerAntwort(403, "KEINE_BERECHTIGUNG", "Schichtmodelle übernehmen nur Leitung und Planung.");
+        }
+        v.plan = null;
+        if (!zeitraumGueltig(rumpf.von, rumpf.bis))
+          return fehlerAntwort(422, "ZEITRAUM_UNGUELTIG", "Der Prüfzeitraum ist ungültig (von und bis als JJJJ-MM-TT, von nicht nach bis).");
+        if (ergebnis.fehlendePflicht.length)
+          return fehlerAntwort(422, "PFLICHTSPALTE_FEHLT", "Nicht alle Pflichtspalten sind zugeordnet.", { fehlendePflicht: ergebnis.fehlendePflicht });
+        const mandantHash = betriebHash(eigener);
+        const schluessel = JSON.stringify([mandantHash, rumpf.von, rumpf.bis]);
+        let pr = v.pruefung && v.pruefung.schluessel === schluessel ? v.pruefung.ergebnis : null;
+        if (!pr) {
+          const zeilenVorher = v.zeilen;
+          const f = await schichtPruefungImFaden({ mandant: eigener, modellZeilen: zeilenGekuerzt(v.zeilen),
+            zuordnungZeilen: zeilenGekuerzt(v.zuordnungZeilen || null), modellSpalten: v.zuordnung, von: rumpf.von, bis: rumpf.bis });
+          if (!f.ok) {
+            await protokoll("import", k, "abgewiesen", `Schichtprüfung: ${f.code}`, wer);
+            if (f.code === "ZU_VIEL_GLEICHZEITIG") return parserBelegt("Gerade läuft eine andere Prüfung. Bitte in einigen Sekunden noch einmal versuchen.");
+            const bekannt = PRUEF_FEHLER[f.code];
+            const [st, text] = bekannt || PRUEF_FEHLER.PRUEFUNG_FEHLGESCHLAGEN;
+            return fehlerAntwort(st, bekannt ? f.code : "PRUEFUNG_FEHLGESCHLAGEN", text);
+          }
+          /* Während der Prüfung wurde der Vorgang neu analysiert, übernommen oder verworfen: dieses Ergebnis gilt nicht mehr. */
+          if (v.zeilen !== zeilenVorher || v.laeuft || v.zustand !== "offen" || !vorgangHolen(v.id, besitz))
+            return fehlerAntwort(409, "VORSCHAU_VERALTET", "Der Import wurde inzwischen geändert. Bitte die Vorschau erneut erstellen. Es wurde nichts geändert.");
+          pr = f.ergebnis;
+          if (!pr.ok) return fehlerAntwort(422, pr.code, pr.nachricht, pr.grenze ? { grenze: pr.grenze, wert: pr.wert, hoechstens: pr.hoechstens } : {});
+          v.pruefung = { schluessel, ergebnis: pr };
+        }
+        const p = schichtPlanen({ mandant: eigener, pruefung: pr, von: rumpf.von, bis: rumpf.bis, heute, mandantHash,
+          modellWahl: rumpf.modelle, zuordnungWahl: rumpf.entscheidungen });
+        if (!p.ok) return fehlerAntwort(p.status, p.code, p.nachricht, { ...(p.datensaetze ? { datensaetze: p.datensaetze } : {}),
+          ...(p.modelle ? { modelle: p.modelle } : {}), ...(p.grund ? { grund: p.grund } : {}) });
+        v.plan = { art: "schichtzyklus", hash: p.hash, plan: p.plan, mandantHash, zaehler: p.zaehler };
+        return antwort({ art: v.art, unterstuetzt: true, nurVorschau: false, hinweis: HINWEIS_GEPRUEFT,
+          vorschau: { ...ergebnis, zeitraum: { von: rumpf.von, bis: rumpf.bis },
+            pruefung: { zaehler: { befunde: pr.zaehler.befunde, schichten: pr.zaehler.schichten, pruefTage: pr.zaehler.pruefTage },
+              hinweise: pr.hinweise, modelle: p.anzeige.modelle, zuordnungen: p.anzeige.zuordnungen } },
+          zaehler: p.zaehler, bereit: p.bereit, ...(p.bereit ? { bestaetigung: p.hash } : {}) });
       }
       const a = analysieren({ mandant: eigener, zeilen: v.zeilen, zuordnung: v.zuordnung, heute });
       if (!a.ok) return fehlerAntwort(422, a.code, a.nachricht);
@@ -288,8 +343,7 @@ export default async (req) => {
 
     /* ------------------------------ Übernahme ------------------------------ */
     if (schritt === "uebernahme") {
-      if (v.art !== "personal")
-        return fehlerAntwort(422, "ART_NICHT_FREIGEGEBEN", "Schichtmodelle werden noch nicht übernommen. Es wurde nichts geändert.", { schichtmodelleUebernommen: false });
+      if (v.art === "schichtzyklus") return await schichtUebernahme();
       if (!v.plan) return fehlerAntwort(409, "VORSCHAU_FEHLT", "Bitte zuerst die Vorschau erstellen und prüfen.");
       if (typeof rumpf.bestaetigung !== "string" || !rumpf.bestaetigung)
         return fehlerAntwort(409, "BESTAETIGUNG_UNGUELTIG", "Die Übernahme braucht die Bestätigung der aktuellen Vorschau.");
@@ -323,6 +377,40 @@ export default async (req) => {
     }
 
     return fehlerAntwort(404, "NICHT_GEFUNDEN", "Nicht gefunden.");
+
+    /* --------------------- Übernahme Schichtmodelle (A2) --------------------- */
+    async function schichtUebernahme() {
+      if (!darf(s.rolle, "org.edit") && !darf(s.rolle, "pattern.edit")) {
+        await protokoll("import", k, "abgewiesen", "Schichtmodelle ohne org.edit/pattern.edit", wer);
+        return fehlerAntwort(403, "KEINE_BERECHTIGUNG", "Schichtmodelle übernehmen nur Leitung und Planung.");
+      }
+      if (!v.plan || v.plan.art !== "schichtzyklus")
+        return fehlerAntwort(409, "VORSCHAU_FEHLT", "Bitte zuerst die Vorschau mit Prüfzeitraum erstellen und prüfen. Es wurde nichts geändert.");
+      if (typeof rumpf.bestaetigung !== "string" || !rumpf.bestaetigung)
+        return fehlerAntwort(409, "BESTAETIGUNG_UNGUELTIG", "Die Übernahme braucht die Bestätigung der aktuellen Vorschau.");
+      if (v.laeuft) return fehlerAntwort(409, "LAEUFT_BEREITS", "Diese Übernahme läuft bereits.");
+      if (rumpf.bestaetigung !== v.plan.hash)
+        return fehlerAntwort(409, "VORSCHAU_VERALTET", "Die Bestätigung gehört nicht zur aktuellen Vorschau. Bitte die Vorschau erneut prüfen. Es wurde nichts geändert.");
+      v.laeuft = true;
+      const momentaufnahme = { plan: v.plan.plan, hash: v.plan.hash, mandantHash: v.plan.mandantHash, zaehler: v.plan.zaehler, dateiHash: v.dateiHash };
+      let r;
+      try {
+        const b = await bremse("schreiben", k);
+        if (!b.frei) return zuVielAntwort(b.wartet);
+        r = await schichtUebernehmen({ store, sitzung: s, vorgang: v, bestaetigung: rumpf.bestaetigung, momentaufnahme,
+          protokolliere: (ausgang, zusatz) => protokoll("import", k, ausgang, `Übernahme Schichtmodelle: ${zusatz}`, wer) });
+      } finally { v.laeuft = false; }
+      if (!r.ok) {
+        await protokoll("import", k, "abgewiesen", `Übernahme Schichtmodelle: ${r.code}`, wer);
+        return fehlerAntwort(r.status, r.code, r.nachricht, { ...(r.frueher ? { frueher: r.frueher } : {}), ...(r.grund ? { grund: r.grund } : {}) });
+      }
+      alsUebernommen(v, { zaehler: r.zaehler, zeit: r.zeit });
+      for (const z of r.protokollZeilen || []) await protokoll("schreiben", k, "schichtmodell", z, wer);
+      const z = r.zaehler;
+      await protokoll("import", k, "erfolg", `Schichtmodelle neu ${z.modelleNeu} · vorhanden ${z.modelleVorhanden} · Zuordnungen neu ${z.zuordnungenNeu}`
+        + ` · Personen ${z.personen} · übersprungen ${z.zuordnungenUebersprungen} · zu klären ${z.zuordnungenKlaeren}`, wer);
+      return antwort({ ok: true, zaehler: z, etag: r.stand });
+    }
   } catch (e) {
     if (voruebergehend(e))
       return fehlerAntwort(503, "VORUEBERGEHEND", "Gerade nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.");
