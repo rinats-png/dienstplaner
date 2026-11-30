@@ -59,6 +59,9 @@ export function erzeugeImportSchnittstelle({ fetchFn } = {}) {
     analyse: ({ vorgang, blatt, zuordnung }) => json(IMPORT_PFADE.analyse, { vorgang, blatt, zuordnung }),
     vorschau: ({ vorgang, entscheidungen, bestaetigungen, einheitenAnlegen }) =>
       json(IMPORT_PFADE.vorschau, { vorgang, entscheidungen, bestaetigungen, einheitenAnlegen }),
+    /** A2, Art schichtzyklus: Vorschau mit Prüfzeitraum (arbeitszeitrechtliche Prüfung am Server) und Wahlen je Modell und Zeile. */
+    schichtVorschau: ({ vorgang, von, bis, modelle, entscheidungen }) =>
+      json(IMPORT_PFADE.vorschau, { vorgang, von, bis, modelle, entscheidungen }),
     uebernahme: ({ vorgang, bestaetigung }) => json(IMPORT_PFADE.uebernahme, { vorgang, bestaetigung }),
     verwerfen: ({ vorgang }) => json(IMPORT_PFADE.verwerfen, { vorgang }),
   };

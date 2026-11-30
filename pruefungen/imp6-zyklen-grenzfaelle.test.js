@@ -279,9 +279,14 @@ describe("D2. Wächter: nur bekannte Module lesen Zuordnungen und Modelldefiniti
      LIEST die Zuordnung nicht und importiert den Kern nicht; gelesen wird sie weiter nur in fachpruefung.mjs (planDienst).
      Fehlte der Eintrag, sähe die Planrechnung im Faden keine Zuordnung (Ergebnis verschieden von der Übernahmeprüfung auf dem
      vollen Bestand). Damit 9 statt 8 Einträge hier; in die Liste der Modelldefinitionen (unten) kommt das Modul NICHT. */
+  /* A2 Import-Übernahme der Art schichtzyklus (2026-11-30, bewusste Erweiterung, keine Planwirkung):
+     server/lib/import/schichtuebernahme.mjs SCHREIBT Modelle und Zuordnungen, aber nur über den bestehenden Weg
+     (Sicht der Rolle → zusammenfuehren in rechte.mjs mit schichtzuordnungZusammen → bestandSchreiben) und prüft vorher mit
+     derselben Bibliothek (pruefeZuordnungen, historischeSperre). Es liest den Kern nicht und rechnet keinen Plan. Damit 10
+     Einträge hier und das Modul auch in der Liste der Modelldefinitionen (unten; es hängt neue Modelle an). */
   const ERLAUBT = ["server/lib/schichtzuordnung.mjs", "server/lib/rechte.mjs", "server/lib/sicht.mjs", "server/funktionen/daten.mjs",
     "server/lib/import/schichtvorschau.mjs", "src/lib/schichtmodelle-pflege.js", "server/lib/schichtmodell-kern.mjs", "server/lib/fachpruefung.mjs",
-    "server/lib/engine/planer-uebernahme.mjs"];
+    "server/lib/engine/planer-uebernahme.mjs", "server/lib/import/schichtuebernahme.mjs"];
   const wurzel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const dateien = (rel) => readdirSync(path.join(wurzel, rel)).flatMap((n) => {
     const r = `${rel}/${n}`;

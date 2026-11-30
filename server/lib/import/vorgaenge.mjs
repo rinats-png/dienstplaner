@@ -93,6 +93,7 @@ export function alsUebernommen(v, ergebnis) {
   v.zustand = "uebernommen";
   v.ergebnis = ergebnis;
   v.zeilen = null; v.blaetter = null; v.analyse = null; v.plan = null;
+  v.zuordnungZeilen = null; v.pruefung = null;   // A2: Zuordnungstabelle und Prüfergebnis der Schichtmodelle
   schichtErgebnisVerwerfen(v.id);   // IMP-6: zwischengespeichertes Schichtergebnis fällt mit dem Inhalt weg
 }
 

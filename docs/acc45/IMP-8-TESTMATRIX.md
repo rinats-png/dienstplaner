@@ -61,3 +61,19 @@ Kein Produktionscode, `IMPORT_DATEI_AKTIV` bleibt aus, IMP-6-Verdrahtung und E-2
 `e2e/import-datei.spec.mjs` (Projekt 1024x768, echter Testserver mit `CENTRIC_IMPORT_AKTIV`, nur dort gesetzt in `e2e/global-setup.mjs`; antwortet der Importweg 404, werden die Tests übersprungen) spielt den Dateiweg im Browser durch. Im Browser belegt, jeweils über die echte Oberfläche mit Server-Gegenprobe: F01 (CSV, Kommazahl, zwei Datumsformen, leere Zellen; D1), F05 (XLSX mit Datumszelle und Zahl; D3), F07 (ungültiges Datum nur „überspringen“; D1), F11 (Treffer über die Personalnummer, „klären“, Aktualisieren nur mit ausdrücklicher Bestätigung; D1/D2), F12 (leere Datei; D4b), F13 (Nicht-Tabelle mit Endung .csv; D4a), F19 (Pflichtspalte fehlt; D4c), dazu Übernahme, Abbrechen mit Verwerfen (D5), axe WCAG 2.2 AA (D6), Mandantentrennung (D7) und die Meldung bei ausgeschaltetem Server-Schalter (D4d, mit nachgestellter 404-Antwort). Die übrigen Fälle (F02, F03, F04, F06, F08, F09, F10, F14 bis F18, F20) bleiben auf Unit- und HTTP-Ebene belegt; ihre Browser-Breite lohnt erst bei einem Befund der Live-QA. Die Spalte E2E der Tabelle oben ist der Stand vom 2026-11-19.
 
 **Befund der Browser-Abnahme (behoben):** Die Oberfläche sendete keinen Anmeldekopf (`fetch` ohne `authorization`); der Server antwortete bei jedem Upload mit 401 `NICHT_ANGEMELDET`. Die Brückenprüfungen setzten den Kopf selbst und sahen das nicht. Behoben in `src/speicher.js` (`importAnfrage`, nur Adressen unter `/api/import/`) und `src/lib/import-schnittstelle.js`; Prüfung `pruefungen/import-anmeldekopf.test.js` (Produktionsweg gegen den echten Handler; Mutation: blankes `fetch` macht drei Prüfungen rot).
+
+## 7. Nachtrag 2026-11-30: Art `schichtzyklus` (A2, außerhalb der 20 Fälle)
+
+Die 20 Fälle oben gelten dem Personalimport. Für die Übernahme der Schichtmodelle (A2, `IMPORT-VERTRAG.md` §9a „Übernahme der Schichtmodelle“) gilt zusätzlich:
+
+| Fall | Zweck | Unit | HTTP (echter Handler) | E2E |
+|---|---|---|---|---|
+| S01 | Upload → Analyse → Vorschau mit Prüfzeitraum (Prüfung im Faden) → Übernahme; Modell und Zuordnungen mit Server-Stempel; nur Geplantes geändert; Protokoll ohne Namen | Plan/Anwenden (`import-schichtzyklus-uebernahme.test.js`, Abschnitt Mutationen) | belegt (`import-schichtzyklus-uebernahme.test.js` „Ablauf“) | Server-Durchstich und Sichtbarkeit in der Pflege: `e2e/import-schichtzyklus.spec.mjs` Z1/Z2 (geschrieben, Lauf siehe PR); Dialog im Browser offen (Z3, Einhängepunkt in der gepinnten `import.jsx`) |
+| S02 | Modell/Zeile mit Arbeitszeitbefund nur ausdrücklich; unzulässige Wahl 422; veraltete Bestätigung 409 | – | belegt | offen |
+| S03 | Rückwirkung (Beginn heute): Vorgabe klären, ausdrücklich 422 | – | belegt | offen |
+| S04 | Zeitraum ungültig, Beginn außerhalb, Prüfumfang > 20.000 Personentage | Zeitraumtexte (`import-schicht-oberflaeche.test.js`) | belegt | offen |
+| S05 | Bestand nach der Vorschau geändert → 409, nichts geschrieben | – | belegt | offen |
+| S06 | Mandanten-/Personentrennung, Rollen SV/MA/BR 403, Schalter aus 404 | – | belegt | offen |
+| S07 | Faden: Zeitlimit, Absturz, falsche Antwort, Belegung, Speichergrenze; Differenz Faden = direkt; Umgebung (Drift) | belegt | belegt | – |
+| S08 | Wiederholschutz derselben Datei; Wiederverwendung eines gleichen Modells; Namenskonflikt | belegt | belegt | Z1 (Wiederholschutz) |
+| S09 | Oberflächen-Schicht gegen den echten Handler: Wahl nur aus `erlaubt`, Häkchen, Doppelklick, keine Namen in der Anzeige | – | belegt (`import-schicht-oberflaeche.test.js`) | offen (Pin-Antrag) |
