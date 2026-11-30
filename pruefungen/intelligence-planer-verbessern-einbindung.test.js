@@ -1,0 +1,109 @@
+/* ==========================================================================
+   WP-I9 PR-C — Verbessern-Oberfläche im Monatsplan eingehängt (Betreiber-Pin-Freigabe 2026-11-30 13:13: monatsplan.jsx 225 → 227 Zeilen)
+
+   Geprüft (kein Browser; die Browserprobe steht in e2e/intelligence-planer-verbessern.spec.mjs):
+   1. Quelltext: genau ein Import und genau eine Einsatzzeile, beide hinter PLANER_AN; Zeilenzahlen der Pins (monatsplan.jsx 227,
+      planer-vorschlag.jsx 419 unverändert); die Komponente bleibt unter src/komponenten/ (Kennzahlen der V4-Wächter unberührt).
+   2. Gerenderter Monatsplan: Leitung und Planung sehen die Fläche (geschlossen, nach dem Planvorschlag); Betriebsrat, Schichtverantwortung,
+      Beschäftigte, Demo und eine Verdrahtung ohne die Aktion sehen sie nicht; der Planvorschlag bleibt.
+   3. Flächennamen der Browserprobe eindeutig, keine axe-Ausnahmen für sie.
+   Aufruf: TZ=UTC npx vitest run pruefungen/intelligence-planer-verbessern-einbindung.test.js --maxWorkers=1
+   ========================================================================== */
+import { describe, it, expect, beforeAll } from "vitest";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
+const zeilen = (d) => lies(d).split("\n").length - (lies(d).endsWith("\n") ? 1 : 0);
+
+describe("Einbindung im Quelltext", () => {
+  const q = lies("src/ansichten/monatsplan.jsx");
+  it("ein Import, eine Einsatzzeile hinter PLANER_AN, neben dem Planvorschlag", () => {
+    expect(q.match(/import \{ PlanerVerbessern \} from "\.\.\/komponenten\/planer-verbessern\.jsx";/g)).toHaveLength(1);
+    expect(q.match(/<PlanerVerbessern /g)).toHaveLength(1);
+    expect(q).toContain("{PLANER_AN && <PlanerVerbessern m={m} ym={ym} sitz={sitz} akt={akt} />}");
+    const a = q.indexOf("<PlanerVorschlag "), b = q.indexOf("<PlanerVerbessern ");
+    expect(a).toBeGreaterThan(0);
+    expect(b).toBeGreaterThan(a);
+    expect(q.slice(a, b).split("\n").length, "die beiden Zeilen stehen untereinander").toBe(2);
+  });
+  it("Pins: monatsplan.jsx 227 (vorher 225, vom Betreiber genehmigt), planer-vorschlag.jsx 419 unverändert", () => {
+    expect(zeilen("src/ansichten/monatsplan.jsx")).toBe(227);
+    expect(zeilen("src/ansichten/planer-vorschlag.jsx")).toBe(419);
+  });
+  it("die Komponente liegt weiter unter src/komponenten/ und hat keine Inline-Stile und keine Farbwerte", () => {
+    const k = lies("src/komponenten/planer-verbessern.jsx");
+    expect(k).not.toMatch(/style=\{\{/);
+    expect(k).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+    expect(k).not.toContain("NOCH NICHT EINGEHÄNGT");
+  });
+});
+
+describe("Gerenderter Monatsplan", () => {
+  let A, V = {};
+  beforeAll(async () => {
+    A = await import("../src/App.jsx");
+    ({ Monatsplan: V.Monatsplan } = await import("../src/ansichten/monatsplan.jsx"));
+  }, 240000);
+  const zu = () => {};
+  const mitAktion = new Proxy({}, { get: () => () => {} });                 // jede Aktion vorhanden, auch planerVerbessernErzeugen
+  const ohneAktion = new Proxy({}, { get: (_, k) => (k === "planerVerbessernErzeugen" ? undefined : () => {}) });
+  const betrieb = () => {
+    const m = A.leererMandant("Einbindung", "pflege");
+    const e = m.einheiten[0].id;
+    m.personen = ["leitung", "planer", "subplaner", "betriebsrat", "mitarbeiter"].map((rolle, i) => ({ ...A.zugangsPerson(rolle, e, i + 1), id: rolle, vorname: "T", nachname: rolle }));
+    return m;
+  };
+  const zeig = (rolle, akt, extra = {}) => {
+    const m = betrieb();
+    const person = m.personen.find((p) => p.id === rolle);
+    const sitz = { rolle: "kunde", zugangRolle: rolle, db: { mandanten: [m], session: { mandantId: m.id, personId: rolle, rolle } }, mandant: m, person, ...extra };
+    return renderToStaticMarkup(h(V.Monatsplan, { sitz, ym: "2026-12", setYm: zu, oeffneTag: zu, akt }));
+  };
+  const FLAECHE = 'data-testid="planer-verbessern"';
+  it("Leitung und Planung: Fläche da, geschlossen, nach dem Planvorschlag", () => {
+    for (const rolle of ["leitung", "planer"]) {
+      const html = zeig(rolle, mitAktion);
+      expect(html, rolle).toContain(FLAECHE);
+      expect(html.match(/data-testid="planer-verbessern"/g), rolle).toHaveLength(1);
+      expect(html).toContain('aria-label="Plan verbessern, 12/2026"');
+      expect(html).toContain("Verbessern anzeigen");
+      expect(html).not.toContain(`id="planer-verbessern-inhalt"`);   // geschlossen: kein Inhalt, keine Anfrage
+      expect(html.indexOf('data-testid="planer-vorschlag"'), "Planvorschlag bleibt und steht davor").toBeGreaterThan(-1);
+      expect(html.indexOf(FLAECHE)).toBeGreaterThan(html.indexOf('data-testid="planer-vorschlag"'));
+    }
+  });
+  it("andere Rollen, Demo und fehlende Aktion: keine Fläche; der Planvorschlag verhält sich unverändert", () => {
+    for (const rolle of ["subplaner", "betriebsrat", "mitarbeiter"]) expect(zeig(rolle, mitAktion), rolle).not.toContain(FLAECHE);
+    expect(zeig("leitung", mitAktion, { demo: true })).not.toContain(FLAECHE);
+    const ohne = zeig("leitung", ohneAktion);
+    expect(ohne).not.toContain(FLAECHE);
+    expect(ohne).toContain('data-testid="planer-vorschlag"');
+  });
+});
+
+describe("Browserprobe (Quelltext)", () => {
+  it("Flächennamen eindeutig und neu, über axePruefen, keine Ausnahmen, nur die Testumgebung", () => {
+    const spec = lies("e2e/intelligence-planer-verbessern.spec.mjs");
+    expect(spec).not.toMatch(/test\.only|\.fixme\(/);
+    expect(spec).toContain('from "./hilfen.mjs"');
+    expect(spec).toMatch(/test\.use\(\{ baseURL: U \? U\.basis : undefined \}\)/);
+    const liste = spec.match(/export const VERBESSERN_FLAECHEN = Object\.freeze\(\[([^\]]*)\]\)/);
+    expect(liste).not.toBe(null);
+    const flaechen = [...liste[1].matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
+    expect(flaechen.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(flaechen).size).toBe(flaechen.length);
+    const genutzt = [...spec.matchAll(/axePruefen\(page, testInfo, "([a-z-]+)"\)/g)].map((m) => m[1]);
+    expect([...new Set(genutzt)].sort()).toEqual([...flaechen].sort());
+    const ausnahmen = JSON.parse(lies("e2e/axe-ausnahmen.json")).ausnahmen;
+    expect(ausnahmen.filter((x) => flaechen.includes(x.flaeche))).toEqual([]);
+    for (const f of flaechen) {
+      expect(lies("e2e/barrierefreiheit.spec.mjs").includes(`"${f}"`), f).toBe(false);
+      expect(lies("e2e/intelligence-planer.spec.mjs").includes(`"${f}"`), f).toBe(false);
+    }
+  });
+});
