@@ -1116,8 +1116,9 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
          spätere Eingaben auf dem neuen Stand aufbauen; ein wartender älterer Auftrag ist darin enthalten. */
       uebernehmen: (b, e) => {
         letzterBestand = b;
-        vollSperre = false;   // ETag des frischen GET gehört jetzt zum lokalen Stand
-        if (e !== undefined && e !== null) etag = e;
+        /* Nur nach einem frischen GET (mit ETag) gehören ETag und lokaler Stand wieder zusammen. Eine Zusammenführung nach
+           409 (B-TW1, ohne ETag) ist kein gelesener Stand: die Sperre des Voll-PUT bleibt, wie sie ist. */
+        if (e !== undefined) { vollSperre = false; if (e !== null) etag = e; }
         if (offen) {
           /* Review #350 M2: Der wartende Auftrag geht in diesem auf — seine Vorgabe „voll“ auch. */
           Object.assign(auftrag, vorgabenAus(offen));

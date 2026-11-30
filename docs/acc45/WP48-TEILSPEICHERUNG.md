@@ -1492,6 +1492,11 @@ Personal“. Kein stiller Verlust im Sinne von 2.4 (die Person entscheidet ausdr
 sie überschreibt. Abhilfe (Wahl je Person bzw. eigene Einstellungen getrennt vom Personal) ändert die entschiedene Nutzerführung
 → **Betreiberentscheidung nötig** vor einer Aktivierung.
 
+*Nachtrag 2026-11-30 (Betreiberentscheidung 19:32, R2):* differenzierte Konfliktauflösung beauftragt und umgesetzt auf Branch
+`acc45/teilkonflikt-differenziert` — Zusammenführung je Person × Eigenschaft in der Oberfläche, Server und Protokoll unverändert,
+Schalter weiter AUS. Entwurf, Konfliktmatrix, Nachweise: `docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md`. Schritt M der Spec prüft
+jetzt das neue Verhalten (die Stammdatenänderung der Leitung bleibt).
+
 **Weiter offen vor einer Aktivierung (unverändert aus 7.11):** Staging-Messung auf der Zielmaschine; `ablage-pruefen` auf einer
 Sicherungskopie; festgelegter Betriebsumfang (Optionen A–C); Einschalten selbst (Betreiberfreigabe); Epochenwechsel/`NEU_LADEN` im
 Browser nur gestellt (`teilkonflikt.spec.mjs`), echt nur in `wp48-speicherkern`/`wp48-teilweg`.
