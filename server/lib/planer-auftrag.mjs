@@ -12,13 +12,14 @@
    - Besitz: Raum, Betrieb und Person der Sitzung (ohne Person: die Rolle — wie die gehaltenen Vorschläge seit WP-I7). Fremd oder unbekannt:
      404 `auftrag-unbekannt` (kein Existenzorakel). Der Zustand des Pools (status()) geht an keinen Betrieb.
    - Der Faden erhält nur eine Projektion des EIGENEN Betriebs (projektionFuerFaden): Positivliste der Felder, die die Rechenkette liest,
-     Personen ohne BASIS_OHNE_PERSONENFELDER, Einstellungen ohne Modulprotokoll — nie andere Betriebe, Nachrichten, Kontakt- oder Protokolldaten.
+     Personen nur mit der Positivliste PLANER_PERSONENFELDER (nie Bank-, Steuer-, Lohn-, Notiz- oder Kontaktangaben, Personalnummer),
+     Einstellungen ohne Modulprotokoll — nie andere Betriebe, Nachrichten, Kontakt- oder Protokolldaten.
    - Alles liegt nur im Arbeitsspeicher dieses Prozesses (wie die Vorschläge). Ein Neustart verwirft Warteschlange, laufende und fertige
      Aufträge: der Abruf meldet dann `auftrag-unbekannt`, die Oberfläche bietet „neu starten“ an. Nichts wird über den Neustart gehalten.
    Grenzen vorläufig, FREIGABE OFFEN (Messung auf Zielhardware, docs/acc45/WP-I7-nachweis.md „B-4 Schritt 2“).
    ========================================================================== */
 import { rechenpoolErzeugen, rechenpoolGrenzen, speicherHoechstMb, ergebnisGroesse, RECHENPOOL_VORGABEN, RECHENPOOL_BEREICH, RECHENPOOL_CODES } from "./planer-rechenpool.mjs";
-import { BASIS_OHNE_PERSONENFELDER } from "./engine/planer-uebernahme.mjs";
+import { personenFuerPlaner } from "./engine/planer-uebernahme.mjs";
 import { ANGEHEFTET_FELD } from "./engine/anheften.mjs";
 import { ABSCHLUSS_FELD } from "./monatsabschluss.mjs";
 import { IST_EINGEFROREN } from "./isteinfrieren.mjs";
@@ -104,7 +105,6 @@ export const FADEN_FELDER = Object.freeze(["id", "branche", "bundesland", "anker
   "einstempeln", "erfassung", "freigaben", "funktionsbereiche", "kompetenzen", "lohnarten", "objekte", "pakete", "paketGrundlage", "paketZustimmungen",
   "postenPlan", "qualifikationen", "sichtEntwuerfe", "sichtIstDaten", "standorte", "unterschreitungen", "vorgaben", "zuschlaege", "belegung"]);
 const FELD = new Set(FADEN_FELDER);
-const OHNE_PERSON = new Set(BASIS_OHNE_PERSONENFELDER);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
 /**
@@ -118,7 +118,7 @@ export function projektionFuerFaden(m) {
   for (const k of Object.keys(m)) {
     if (!FELD.has(k) && !/schichtmodell/i.test(k)) continue;
     const v = m[k];
-    if (k === "personen" && Array.isArray(v)) aus[k] = v.map((p) => (istObjekt(p) ? Object.fromEntries(Object.entries(p).filter(([f]) => !OHNE_PERSON.has(f))) : p));
+    if (k === "personen" && Array.isArray(v)) aus[k] = personenFuerPlaner(v);   // Positivliste PLANER_PERSONENFELDER (dieselbe wie vorschlagBasis)
     else if (k === "einstellungen" && istObjekt(v)) aus[k] = Object.fromEntries(Object.entries(v).filter(([f]) => f !== "modulprotokoll"));
     else aus[k] = v;
   }

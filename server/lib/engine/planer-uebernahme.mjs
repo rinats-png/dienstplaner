@@ -15,7 +15,7 @@
      Hauptschalter, Mitbestimmungsfrage, Planer-Schalter und Modus über dieselben Funktionen wie planerEinstieg (planerModusWirksam,
      kiPauseAktiv, kiPlanerEntscheidung) — ohne den Planer erneut zu rechnen (kein zweiter Planlauf, Budget unverändert).
    - Basis-Fingerprint (`vorschlagBasis`): Hash über den für die Übernahme relevanten Stand (Monat ± 31 Tage: Einteilungen, Anheftungen,
-     Abwesenheiten; Personen ohne Erreichbarkeit/Zustellung/Darstellung (BASIS_OHNE_PERSONENFELDER), Dienste, Einheiten, Folge, Vorgaben,
+     Abwesenheiten; Personen nur mit der Positivliste PLANER_PERSONENFELDER, Dienste, Einheiten, Folge, Vorgaben,
      Einstellungen ohne Modulprotokoll inkl. Schalterstand). Weicht er
      ab, wird nichts übernommen (`seit-vorschlag-geaendert`). Nach außen nur der Hash.
    - Je Eintrag auf dem ECHTEN aktuellen Stand: Dienst und Person vorhanden, Person im Betrieb, nicht abwesend, Zielschlüssel ohne Dienst,
@@ -89,8 +89,9 @@ const REGELFELDER = Object.freeze(["personen", "dienstarten", "einheiten", "zykl
 /**
  * Personenfelder, die KEINE Regel, kein Planer, keine Prüfung und keine Besetzung liest (WP-I7 T0, Review-Befund C1) — sie bleiben aus dem
  * Fingerprint, damit etwa eine neue Push-Anmeldung (mitteilungen.mjs setzt `pushSchluessel`) oder eine geänderte Telefonnummer keinen offenen
- * Vorschlag verbraucht. Bewusst eine Ausschlussliste, keine Positivliste: jedes andere Feld — auch ein künftiges, das eine Regel liest — bleibt
- * im Fingerprint (fail closed: im Zweifel verbraucht). Grundlage: die Liste der selbst gepflegten Angaben (rechte.mjs SELBST_FELDER: Erreichbarkeit,
+ * Vorschlag verbraucht. Seit der datensparsamen Planer-Projektion (Betreiberentscheidung 29.11., Checkpoint 22:44) entscheidet die
+ * Positivliste PLANER_PERSONENFELDER (unten); diese Liste bleibt als ausdrücklich entschiedener Ausschluss (Wächter: keines davon steht auf der
+ * Positivliste). Grundlage: die Liste der selbst gepflegten Angaben (rechte.mjs SELBST_FELDER: Erreichbarkeit,
  * Zustellung, Kalender, Darstellung) samt der Felder, die nur die eigene Sicht liest (sicht.mjs EIGENE_PERSON/VOLL_PERSON_WEG) — ohne
  * `verfuegbarkeit` und `wunschfrei` (Wünsche zählen für den Planer). Geprüft: keines davon wird im Importbaum von planer.mjs, planer-uebernahme.mjs,
  * planer-verbessern.mjs und erfuellungsbericht.mjs gelesen außer in sicht.mjs, rechte.mjs, mitteilungen.mjs, aufbewahrung.mjs (Sicht, Schreibrecht,
@@ -104,11 +105,38 @@ export const BASIS_OHNE_PERSONENFELDER = Object.freeze([
   /* Darstellung der Anwendung */
   "kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung", "handbuch", "startansicht", "wenigerBewegung",
 ]);
-const OHNE_PERSONENFELD = new Set(BASIS_OHNE_PERSONENFELDER);
-/** `personen` für den Fingerprint: jede Person ohne die Felder oben; alles andere (auch Unlesbares) unverändert. */
-const personenFuerBasis = (personen) => (Array.isArray(personen)
-  ? personen.map((p) => (istObjekt(p) ? Object.fromEntries(Object.entries(p).filter(([k]) => !OHNE_PERSONENFELD.has(k))) : p))
-  : personen);
+/**
+ * Personenfelder, die nie an den Planer gehen und nie in die Planungsgrundlage einfließen (Betreiberentscheidung 29.11., Checkpoint 22:44:
+ * Bank-, Steuer-, Sozialversicherungs-, Lohn- und Notizangaben sowie die Personalnummer). Kein Planer-, Regel- oder Prüfweg liest sie
+ * (nachgewiesen in pruefungen/intelligence-planer-projektion.test.js). Wächter: keines davon steht auf PLANER_PERSONENFELDER.
+ */
+export const PLANER_NIE_PERSONENFELDER = Object.freeze(["iban", "steuerId", "sozialversicherung", "gehalt", "lohn", "notiz", "notizen", "personalnummer"]);
+/**
+ * POSITIVLISTE der Personenfelder, die der Planer erhält (Faden des Rechenpools) und die in die Planungsgrundlage (vorschlagBasis) einfließen —
+ * Datenminimierung (Art. 5 Abs. 1 lit. c DSGVO als Gestaltungsziel, keine Rechtsbewertung). Ermittelt aus dem Code, nicht geraten:
+ * (1) Lesezugriffe der Rechenkette (planer-rechenworker.mjs: planerEinstieg, planVerbessern, erfuellungsbericht) auf Personen, aufgezeichnet
+ * in Prüfungen; (2) jedes Katalogfeld (sicht.mjs PERSONENFELDER), dessen Name im Importbaum des Rechenwegs und der Übernahme vorkommt, außer
+ * geprüften Namensgleichheiten (personalnummer nur im Lohnexport istEinfrieren/datev, notiz nur an Paketgrundlage/Krankmeldung, zuschlaege nur
+ * am Betrieb, nachweise nur als Parametername, wunschfrei nur im Kommentar). `planungsregeln` ist abgeleitet (planungsregeln.mjs), wird aber
+ * gelesen, wenn es vorliegt. `vorname`/`nachname` stehen in Befundtexten der Ausgabe. Jedes andere Feld — auch ein künftiges — geht NICHT an
+ * den Planer; liest ihn eine Regel, muss es hier eingetragen werden (Wächter: Aufzeichnung der Lesezugriffe in der Prüfung).
+ */
+export const PLANER_PERSONENFELDER = Object.freeze(["id", "vorname", "nachname", "funktion", "rolle", "bereich", "sichtbereich", "planungsregeln", "status",
+  "anonym", "zugehoerigkeit", "eintritt", "austritt", "imSchichtdienst", "springer", "teilzeit", "wochenstunden", "stundenuebertrag", "qualifikationen",
+  "qualNachweise", "kompetenzNachweise", "einschraenkungen", "verfuegbarkeit", "schutz", "mutterschutz", "mutterschutzEinwilligungen", "schwerbehindert",
+  "nachtvorsorge", "geburtstag", "geburtsdatum", "schichtmodellZuordnungen"]);
+const PLANER_FELD = new Set(PLANER_PERSONENFELDER);
+/**
+ * `personen` für Planer und Fingerprint: jede Person nur mit den Feldern der Positivliste (`liste`, Standard PLANER_PERSONENFELDER; ein anderer
+ * Wert nur in Prüfungen). Unlesbares (keine Liste, kein Objekt) bleibt unverändert, damit es im Fingerprint sichtbar bleibt. Rein.
+ * @param {any} personen @param {readonly string[]} [liste]
+ */
+export function personenFuerPlaner(personen, liste = PLANER_PERSONENFELDER) {
+  const erlaubt = liste === PLANER_PERSONENFELDER ? PLANER_FELD : new Set(liste);
+  return Array.isArray(personen)
+    ? personen.map((p) => (istObjekt(p) ? Object.fromEntries(Object.entries(p).filter(([k]) => erlaubt.has(k))) : p))
+    : personen;
+}
 
 /**
  * Stabiler Fingerprint des für die Übernahme relevanten Stands eines Monats. Wird beim Erzeugen des Vorschlags als `vorschlag.basis`
@@ -130,10 +158,11 @@ export function vorschlagBasis(m, ym) {
       : { _form: typeof m.abwesenheiten };
     const einst = istObjekt(m.einstellungen) ? Object.fromEntries(Object.entries(m.einstellungen).filter(([k]) => k !== "modulprotokoll")) : { _form: stabil(m.einstellungen) };
     const regeln = {};
-    for (const f of REGELFELDER) if (hat(m, f)) regeln[f] = f === "personen" ? personenFuerBasis(m[f]) : m[f];
+    for (const f of REGELFELDER) if (hat(m, f)) regeln[f] = f === "personen" ? personenFuerPlaner(m[f]) : m[f];
     for (const f of Object.keys(m).filter((k) => /schichtmodell/i.test(k))) regeln[f] = m[f];
-    /* v: 2 — seit T0 ohne die nicht fachlichen Personenfelder (BASIS_OHNE_PERSONENFELDER). */
-    const text = stabil({ v: 2, ym, abweichungen: ab, angeheftet: anh, abwesenheiten: abw, einstellungen: einst, regeln });
+    /* v: 3 — Personen nur mit der Positivliste PLANER_PERSONENFELDER (datensparsame Planer-Projektion); v: 2 (T0) schloss nur
+       BASIS_OHNE_PERSONENFELDER aus. Ein mit v: 2 gehaltener Vorschlag passt nie mehr ⇒ `seit-vorschlag-geaendert` bzw. `veraltet`. */
+    const text = stabil({ v: 3, ym, abweichungen: ab, angeheftet: anh, abwesenheiten: abw, einstellungen: einst, regeln });
     return `sha256:${sha256Hex(text)}`;
   } catch {
     return null;
