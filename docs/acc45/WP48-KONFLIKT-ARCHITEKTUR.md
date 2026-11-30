@@ -102,7 +102,10 @@ Kernfeld (sicherer Rückfall, kein Verlust).
 ### 2.3 Persönliche Anzeigeeinstellungen
 
 `PERSOENLICHE_EINSTELLUNGEN = kontrastmodus, feldmodus, thema, dichte, tour, einfuehrung, handbuch, startansicht,
-wenigerBewegung` (Teilmenge von `EIGENE_PERSON`/`SELBST_FELDER`; ein Gleichlauftest erzwingt das).
+wenigerBewegung` (Teilmenge von `EIGENE_PERSON`, Gleichlauftest C in `pruefungen/wp48-konflikt-differenziert.test.js`).
+**Berichtigung (Review C):** Bis 2026-11-30 war das für `SELBST_FELDER` **nicht** ganz zutreffend — `startansicht` und
+`wenigerBewegung` fehlten dort; Test C hielt die Ausnahme fest. Seit der Behebung (Abschnitt 12.1) gilt die Teilmenge
+auch für `SELBST_FELDER`, und Test C verlangt sie ohne Ausnahme.
 
 - **Datenmodell unverändert:** Die Einstellungen bleiben Eigenschaften der Person. Eine Auslagerung in ein eigenes
   Kernfeld/eigenen Endpunkt wäre eine Migration aller Bestände, berührt Sicht, Rechte und Rückfüllung und ist für die
@@ -257,12 +260,16 @@ Server betroffen; der Schalter bleibt AUS. Feinsteuerung ohne Revert: `MISCHBAR 
    (Version je Kernfeld, verlorene Antworten, Wettläufe innerhalb eines Speichervorgangs), feste Startwerte,
    Invarianten I1 (kein Schreiben ohne eigene Absicht je Person × Eigenschaft), I2 (gespeicherte Absicht steht nach
    „gespeichert“ auf dem Server), I3 (Terminierung).
-3. **Echter Client gegen echten Handler** (`pruefungen/wp48-5-oberflaeche.test.js`, neuer Block D): zwei bzw. drei
-   Oberflächen (`src/speicher.js`) gleichzeitig (Teil-POSTs am Tor zurückgehalten und gleichzeitig freigegeben, beide
-   Reihenfolgen), unabhängige Änderungen ohne Frage, echter Widerspruch je Person × Eigenschaft, Löschung gegen Änderung
-   (beide Wahlen), Rechte (Beschäftigte fremde Zelle 403), Mandantentrennung.
-4. **Server** (`pruefungen/wp48-teilweg.test.js` bleibt): mehrere gleichzeitige Teil-POSTs auf `kern:personen` — genau einer
-   gewinnt je Version, keiner verliert still (neuer Fall).
+3. **Echter Client gegen echten Handler** (umgesetzt in der eigenen Datei
+   `pruefungen/wp48-konflikt-differenziert-echt.test.js`, Fälle D1–D8; nicht, wie zunächst geplant, als Block D in
+   `pruefungen/wp48-5-oberflaeche.test.js`, die unverändert blieb): zwei bzw. drei Oberflächen (`src/speicher.js`)
+   gleichzeitig (Teil-POSTs am Tor zurückgehalten und gleichzeitig freigegeben, beide Reihenfolgen), unabhängige
+   Änderungen ohne Frage, echter Widerspruch je Person × Eigenschaft, Löschung gegen Änderung (beide Wahlen), Rechte
+   (Beschäftigte fremde Zelle 403), Mandantentrennung. Folgearbeit (Abschnitt 12): N6 (eigene Darstellung von
+   Beschäftigten/Schichtverantwortung, Schalter AN und AUS), N7 (Sperre des Voll-PUT nach Zusammenführung).
+4. **Server** (umgesetzt als Fall S in `pruefungen/wp48-konflikt-differenziert-echt.test.js`;
+   `pruefungen/wp48-teilweg.test.js` ist **unverändert**): sechs gleichzeitige Teil-POSTs auf `kern:personen` mit derselben
+   Basis — genau einer 200, fünf 409 `TEILE_KONFLIKT` mit dem Stand des Siegers, keiner verliert still.
 5. **Mutanten** (`werkzeug/wp48-mutanten.mjs`, Kennungen KD1…): je eingebaute Schwäche muss eine Prüfung rot werden.
 6. **Browser-E2E** (`e2e/teilweg-echtserver.spec.mjs`, echter Server mit Schalter AN): Schritt K wird „unabhängige
    Änderungen ohne Fenster“ (409 → automatisch 200, beide erhalten), Schritt M wird „echter Widerspruch der eigenen
@@ -316,3 +323,113 @@ kein eigener Test für die `speicher.js`-Zeile. Ein zweites Review der Nachbesse
 **Grenze der Drei-Wege-Zusammenführung (festgehalten):** Setzt eine Person einen Wert ausdrücklich auf den Basiswert zurück,
 während ein anderer ihn geändert hat, ist das von „nicht angefasst“ nicht zu unterscheiden — der fremde Wert gilt (keine eigene
 Änderung geht verloren, nur eine Rücknahme wird nicht gesendet). Nach unklarer Sendung wird genau dieser Fall gefragt (3.4).
+
+**Nachtrag 2026-11-30 (Folgearbeit, Abschnitt 12):** NIEDRIG-7 hat jetzt eine eigene Prüfung (N7, Mutante KD18), NIEDRIG-8
+eine Vorab-Erklärung im Hinweis der Frage; die Abschnitte 2.3 und 10 (Punkte 3 und 4) sind berichtigt.
+
+## 12 Folgearbeit nach PR #700 und Nebenbefunde (Stand 2026-11-30)
+
+Branch `acc45/teilkonflikt-folgepunkte` auf `integration/release-v4` (5d2d90e6, PR #700 gemergt). Der Schalter
+`CENTRIC_TEILSPEICHERUNG` bleibt AUS; kein Wächter gelockert, keine gepinnte Datei geändert (`src/ansichten/teilkonflikt.jsx`,
+`src/ansichten/einstellungen.jsx` unverändert).
+
+**Review-C-Punkte:**
+
+- **Zeitgrenzen im Echt-Test** (`pruefungen/wp48-konflikt-differenziert-echt.test.js`): `fertig()` und das Tor warteten
+  höchstens 600 × 5 ms bzw. 400 × 5 ms. Jetzt wird auf die Bedingung gewartet, Obergrenze 30 s Gesamtzeit (`WARTEN_MS`);
+  die Prüfungen danach sind unverändert (`teilTor.erreicht` muss genau der Zahl der Oberflächen entsprechen).
+- **Browser-Spec** (`e2e/teilweg-echtserver.spec.mjs`, `zusammengefuehrt`): statt exakt `"409,200"` gilt der Anfang der Folge
+  (`409,200` oder `409,200,…`). Ein späterer Schreibvorgang der Seite mit demselben eigenen Wert macht die Prüfung nicht
+  mehr rot; die ersten beiden Antworten bleiben genau 409 (`TEILE_KONFLIKT`) und 200.
+- **NIEDRIG-7** (Sperre des Voll-PUT hängt am fehlenden ETag in `uebernehmen`, `src/speicher.js`): Verhalten unverändert,
+  neue gezielte Prüfung N7 (Voll-PUT 409 → Sperre; Teil-POST 409 → Zusammenführung ohne ETag → 200; danach Ausgang einer
+  Sendung unklar und Server ohne Teilweg → der Voll-PUT bleibt gesperrt, kein PUT, nichts geschrieben). Mutante KD18
+  („Sperre immer aufheben“) macht N7 rot. Der Gegenfall „frisches GET hebt die Sperre auf“ ist durch die bestehenden Fälle
+  „Rennen …“ und „Sperre nach 409 endet …“ in `pruefungen/wp48-5-oberflaeche.test.js` belegt.
+- **NIEDRIG-8** (Rolle ohne Anlegerecht wählt bei fremd entfernter Person „Meins setzen“ → 403, kein Datenverlust):
+  Ausblenden der Wahl ginge nur im gepinnten Fenster (`teilkonflikt.jsx`), und die Logikschicht kennt die Rolle nicht.
+  Umgesetzt ist die Vorab-Erklärung im Hinweis der Frage (`src/app/teilkonflikt.js`, nur für Personal): „„Meins setzen“
+  legt die Person (wieder) an. Das geht nur mit dem Recht, Personal anzulegen — sonst wird das Speichern abgelehnt; dann
+  „Fremdes übernehmen“ wählen.“ Keine neuen Rechte. **Pin-Antrag (optional):** `src/ansichten/teilkonflikt.jsx` — bei
+  Eintragsfragen „Meins setzen“ für Rollen ohne Anlegerecht deaktivieren (Rolle aus der Sitzung, nicht aus dem Bestand).
+
+### 12.1 Nebenbefund `startansicht`/`wenigerBewegung` fehlten in `SELBST_FELDER` — behoben
+
+**Beleg (Code):** `src/ansichten/einstellungen.jsx` (Darstellung) bietet jeder Rolle „Bewegung reduzieren“ und
+„Startansicht“ an (`setzeMeineEinstellung`, nur die eigene Person). `server/lib/sicht.mjs` `EIGENE_PERSON` liefert beide
+Felder aus, `server/lib/rechte.mjs` `SELBST_FELDER` enthielt sie nicht. Folgen je Schreibweg:
+- Beschäftigte/Betriebsrat (`zusammenfuehren`, nur `SELBST_FELDER` der eigenen Person): still verworfen — die Oberfläche
+  meldet „Übernommen.“, gespeichert wird nichts.
+- Schichtverantwortung (`einheitZusammen`, jedes andere Feld der eigenen Person ist der Leitung vorbehalten): 403
+  „Keine Schreibberechtigung.“ — das ganze Speichern scheitert.
+
+**Beleg (Lauf, vor der Behebung):** N6 auf dem unveränderten `rechte.mjs`: Schalter AN und AUS rot; Schichtverantwortung
+`keinRecht` „Keine Schreibberechtigung.“, Beschäftigte ohne Fehler, gespeicherte Person ohne `startansicht`/`wenigerBewegung`.
+
+**Schweregrad:** niedrig bis mittel — kein Verlust fremder Daten, keine Rechteausweitung; für die Schichtverantwortung
+eine Absage des ganzen Speichervorgangs nach einer reinen Darstellungsänderung, für Beschäftigte eine falsche
+Erfolgsmeldung.
+
+**Behebung (umgesetzt, eindeutig):** beide Felder in `SELBST_FELDER` (Gruppe „Wie die Anwendung für sie aussieht“). Sie
+gehören der Person selbst (reine Darstellung, gleiche Klasse wie `dichte`/`thema`, RECHTEMATRIX-Zeile „Einstellungen der
+Anwendung“). Fremde Personen bleiben unberührt: Beschäftigte ändern weiter nur die eigene Person (N6 prüft, dass dieselben
+Felder an einer fremden Person wirkungslos bleiben); die Schichtverantwortung bekommt an fremden Personen weiter 403.
+Nachweis: N6 (Schalter AN und AUS) grün, Test C verlangt die Teilmenge ohne Ausnahme, Mutante KD19 (Felder entfernt) rot.
+Die Oberfläche bleibt unverändert (die Einstellung war richtig, der Server falsch).
+
+**Weiterer Befund derselben Klasse (nur Vorschlag, nicht geändert):** `weckzeit` („Weckruf zur Schicht“,
+`akt.setzeWeckzeit`, gelesen von `src/lib/verfuegbarkeit.js`) und `benachrichtigung` stehen ebenfalls in `EIGENE_PERSON`,
+aber nicht in `SELBST_FELDER` — der Weckruf von Beschäftigten geht beim Speichern still verloren, die
+Schichtverantwortung bekäme 403. Vorschlag: gleiche Behebung nach kurzer fachlicher Bestätigung (gehören sie nur der
+Person, oder legt der Betrieb sie fest?).
+
+**Weiterer Befund (nur Vorschlag):** `startansicht` und `wenigerBewegung` werden nirgends gelesen (`git grep` über `src/`:
+nur `einstellungen.jsx`); die Anwendung öffnet nicht mit der gewählten Startansicht und folgt bei Bewegung nur
+`prefers-reduced-motion`. Behebung braucht Änderungen außerhalb dieser Arbeit (u. a. `App.jsx`); `einstellungen.jsx` ist
+gepinnt.
+
+### 12.2 Nebenbefund `vollPersonSicht`: Anzeigeeinstellungen fremder Personen bei Planung und Leitung — nur Analyse
+
+**Beleg (Code):** `server/lib/sicht.mjs` `vollPersonSicht(p, ich)` gibt für fremde Personen `VOLL_PERSON` aus
+(= `PERSONENFELDER` ohne `VOLL_PERSON_WEG`); `VOLL_PERSON_WEG` enthält Kalender, Push, Zustellung, Bank/Steuer/Lohn, frühere
+Anmeldeadresse und Notfallangaben, aber keine Anzeigeeinstellung. Planung, Leitung und Kundenrolle bekommen daher an jeder
+fremden Person `thema`, `dichte`, `kontrastmodus`, `feldmodus`, `tour`, `einfuehrung`, `handbuch`, `startansicht`,
+`wenigerBewegung`, `weckzeit`, `benachrichtigung` (Test C hält das fest; RECHTEMATRIX-Zeile „Einstellungen der Anwendung“:
+PL/LT/VA-LT ✓, Einordnung A).
+
+**Fachlicher Bedarf:** keiner gefunden. Jede Leseschicht der Oberfläche liest diese Felder nur an der eigenen Person
+(`sitz.person.*` in `App.jsx`, `einstellungen.jsx`, `mobil.jsx`, `handbuch.jsx`, `kommandoleiste.jsx`, `aktionen/begleitung.js`);
+der Server liest sie für keine Regel, Planung, Prüfung oder Besetzung (`server/lib/engine/planer-uebernahme.mjs`
+`BASIS_OHNE_PERSONENFELDER`, Nachweis WP-I7 T0).
+
+**Überschreiben:** möglich. `server/lib/rechte.mjs` `vollRueckfuellen` übernimmt für fremde Personen jedes Feld aus
+`VOLL_PERSON` so, wie es geschickt wird (fehlt es, gilt es als entfernt); ebenso die Wiederherstellung durch die Leitung
+(`server/lib/sicherungen.mjs`). Eine Oberfläche dafür gibt es nicht; über die Schnittstelle können Planung und Leitung die
+Darstellung fremder Personen aber setzen oder entfernen.
+
+**Bewertung:** Datenminimierung nicht eingehalten (ausgeliefert ohne Bedarf), Schweregrad niedrig — mit einer
+Besonderheit: „Erhöhter Kontrast“ (Text: „hilft bei … schwacher Sicht“) und „Bewegung reduzieren“ können Rückschlüsse auf
+Bedürfnisse der Barrierefreiheit zulassen. Einordnung im Sinne der RECHTEMATRIX: eher **S** (dokumentierte Schuld) als
+**A**. Optionen:
+
+| Option | Inhalt | Folgen | Aufwand |
+|---|---|---|---|
+| **A** | beibehalten, nur dokumentieren | nichts zu ändern; Datenminimierung bleibt offen | S |
+| **B** (Empfehlung) | Anzeigeeinstellungen (dazu `weckzeit`, `benachrichtigung`) in `VOLL_PERSON_WEG` aufnehmen — wie `pushSchluessel`/`zustellung` seit Commit 4 | GET liefert sie Planung/Leitung nur noch an der eigenen Person; `vollRueckfuellen` füllt sie für fremde Personen aus dem Gespeicherten (Überschreiben/Entfernen nicht mehr möglich); Datenexport der Leitung (VA-LT, `EXPORT_PERSON.leitung`, für alle Personen gleich) ohne diese Felder, bei der Wiederherstellung durch die Leitung bleiben sie wie heute gespeichert (kein Zurückdrehen); Vollausgabe mit Sicherungsschlüssel unverändert; RECHTEMATRIX-Zeile (PL/LT/VA-LT → –), `pruefungen/rechtematrix-zeilen.test.js` und Test C mit ändern. Zusammenführung der Teilspeicherung unberührt (sie arbeitet auf der Sicht der Rolle) | S–M |
+| **C** | nur die Lesesicht kürzen, Schreibweg und Vollausgabe unverändert | **nicht empfohlen**: `vollRueckfuellen` hielte fehlende sichtbare Felder für entfernt — jedes Speichern von Planung/Leitung entfernte die Einstellungen aller fremden Personen | — |
+
+**Nicht geändert:** Sichtbarkeit und Rechte bleiben wie sie sind (Rollenmodell-/Datenschutzentscheidung des Betreibers).
+
+### 12.3 Läufe (2026-11-30, `TZ=UTC`, `--maxWorkers=1`, ein Lauf nach dem anderen)
+
+| Lauf | Ergebnis |
+|---|---|
+| `pruefungen/wp48-konflikt-differenziert.test.js` | 33/33 |
+| `pruefungen/wp48-konflikt-differenziert-echt.test.js` (S, D1–D8, N6 × 2, N7) | 18/18 |
+| N6 auf dem unveränderten `rechte.mjs` (Beleg vorher) | 2/2 rot (Schichtverantwortung 403, Beschäftigte still verworfen) |
+| `wp48-teilweg-testumgebung`, `doku`, `verdrahtung`, `prozess-wachen` | 12/12, 7/7, 8/8, 15/15 |
+| Regression `sicht`, `sicht-schichtverantwortung`, `beschaeftigung`, `rechtematrix`, `rechtematrix-zeilen`, `wp48-rundweg`, `wp48-5-oberflaeche` | 30, 63, 27, 64, 756, 31, 44 — alle grün |
+| Mutanten `werkzeug/wp48-mutanten.mjs --nur KD18,KD19` | 2/2 getötet |
+| `eslint` (geänderte Dateien), `tsc -p jsconfig.json` | ohne Befund |
+| Browser `e2e/teilkonflikt.spec.mjs`, Projekt 1024x768 | grün |
+| Browser `e2e/teilweg-echtserver.spec.mjs`, Projekt 1024x768 | Prüfablauf durchlaufen, danach rot im Abschluss der Testhilfe (`e2e/hilfen.mjs`, axe auf Meldungsstreifen): Kontrast des Streifens „Entschieden — wird gespeichert. Rückgängig“ (`.toast`, serious color-contrast). **Vorbestehend:** auf der unveränderten Basis 5d2d90e6 identisch rot; nicht durch diese Arbeit verursacht, nicht gelockert |

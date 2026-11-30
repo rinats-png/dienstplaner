@@ -228,6 +228,13 @@ export const MUTANTEN = [
     ersetzungen: [["    erledigt.add(kernId(x.feld));", ""]], pruefungen: KONFLIKT_MODELL },
   { id: "KD17", was: "Anlage/Anlage mit gleicher Kennung still verschmolzen", datei: "src/app/teilkonflikt.js",
     ersetzungen: [["      if (a === undefined) { frage(id, m, f); continue; }", ""]], pruefungen: KONFLIKT_MODELL },
+  /* Folgearbeit Review C (NIEDRIG-7): gezielte Prüfung N7 für die Sperre des Voll-PUT in src/speicher.js */
+  { id: "KD18", was: "NIEDRIG-7: Zusammenführung nach 409 (ohne ETag) hebt die Sperre des Voll-PUT auf", datei: "src/speicher.js",
+    ersetzungen: [["        if (e !== undefined) { vollSperre = false; if (e !== null) etag = e; }",
+      "        { vollSperre = false; if (e !== undefined && e !== null) etag = e; }"]], pruefungen: KONFLIKT_ECHT },
+  { id: "KD19", was: "Nebenbefund 12.1: startansicht/wenigerBewegung nicht in SELBST_FELDER (Beschäftigte verworfen, Schichtverantwortung 403)",
+    datei: "server/lib/rechte.mjs",
+    ersetzungen: [["\"handbuch\", \"startansicht\", \"wenigerBewegung\",\n];", "\"handbuch\",\n];"]], pruefungen: KONFLIKT_ECHT },
 ];
 
 function argWert(name) {
