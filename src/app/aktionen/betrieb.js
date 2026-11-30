@@ -2,6 +2,8 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { einheitLabel as brancheEinheit } from "../../../server/lib/branchen.mjs";
 import * as SP from "../../speicher.js";
+/* M-UI-1: Hilfsfunktion außerhalb der Aktionsfabriken (src/app/aktionen/* exportiert nur Fabriken, wp39-app-aufbau). */
+import { nachSpeichernNachladen } from "../../lib/nachspeichern.js";
 import { anwenden as tarifAnwenden, tarifwerk } from "../../tarifwerke.js";
 import { heute } from "../../lib/datum.js";
 import { fristen as loeschFristen, fristWert } from "../../aufbewahrung.js";
@@ -10,20 +12,6 @@ import { PALETTE } from "../../lib/fachlogik.js";
 import { einheitAm, imDienst } from "../../../server/lib/fachpruefung.mjs";
 import { MATRIX_STD, FESTE_RECHTE } from "../../lib/rollen.js";
 import { nameGueltig } from "../../../server/lib/rollenvergabe.mjs";
-
-/**
- * M-UI-1: Wartet, bis der Speicher-Effekt den Auftrag übergeben hat (höchstens ~2 s), schließt das Speichern ab und lädt den Serverstand
- * nach. serverstandNachladen (App.jsx) übernimmt ihn nur, wenn nichts mehr aussteht und der lokale Stand der zuletzt gesendete ist —
- * sonst bleibt der lokale Stand (keine Arbeit geht verloren).
- * @param {(spiegeln: (s: any) => any) => Promise<void>} nachladen
- * @param {{ warten?: (ms: number) => Promise<void>, ausstehend?: () => boolean, abschliessen?: () => Promise<void> }} [o]
- */
-export async function nachSpeichernNachladen(nachladen, { warten = (ms) => new Promise((r) => setTimeout(r, ms)),
-  ausstehend = SP.schreibenAusstehend, abschliessen = SP.schreibenAbschliessen } = {}) {
-  for (let i = 0; i < 40 && !ausstehend(); i++) await warten(50);
-  await abschliessen();
-  await nachladen((s) => s);
-}
 
 export function aktionenBetrieb(k) {
   const { mUpd, melde, ref, sitz, serverstandNachladen } = k;

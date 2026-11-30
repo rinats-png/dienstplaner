@@ -7,7 +7,7 @@
    Geprüft (ohne Browser):
      A  kern.jsx: der Modulschalter nutzt akt.branchenmoduleSetzen, sonst wie bisher setzeEinstellung (eine Zeile).
      B  betrieb.js: branchenmoduleSetzen schreibt lokal wie setzeEinstellung und lädt danach den Serverstand (erst nach dem Speichern).
-     C  nachSpeichernNachladen: wartet auf die Übergabe, schließt das Speichern ab, lädt nach — auch ohne Übergabe nach der Frist.
+     C  nachSpeichernNachladen (src/lib/nachspeichern.js): wartet auf die Übergabe, schließt das Speichern ab, lädt nach — auch ohne Übergabe nach der Frist.
      D  Ursache und Wirkung am Zustand: lokal ohne bestaetigtAm „mitbestimmung-offen“, mit Serverstand „an“ (Prüfmodus, nur Test).
    Aufruf: npx vitest run pruefungen/modul-ui1-status.test.js
    ========================================================================== */
@@ -15,7 +15,8 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { aktionenBetrieb, nachSpeichernNachladen } from "../src/app/aktionen/betrieb.js";
+import { aktionenBetrieb } from "../src/app/aktionen/betrieb.js";
+import { nachSpeichernNachladen } from "../src/lib/nachspeichern.js";
 import { BRANCHENMODULE, modulZustand } from "../server/lib/branchenmodule.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
