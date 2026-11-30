@@ -281,6 +281,33 @@ Folge für `deploy.sh`: Ein Rücksprung mit `--bei-fehler=ruecksprung` setzt vor
 Ein automatischer Rücksprung nach dem ersten Start ist deshalb **wahrscheinlich immer verweigert** → R0
 **[angenommen, K4 belegt es]**. Für den ersten Wechsel ist ohnehin `--bei-fehler=r0` vorgesehen (3.3a).
 
+#### 3.2a Pfad 0 (leeres `data/`, leeres `zustand/`): welche Zeilen von 3.2 gelten
+
+Betreiberentscheidung V-0 (Pfad 0, [RUNBOOK-ERSTWECHSEL-V4R1.md](RUNBOOK-ERSTWECHSEL-V4R1.md) Abschnitt 8): `data/` wird beiseitegelegt, der Kandidat startet auf
+leerem `data/` und leerem `zustand/` (Vorlage S-4). Dann **entfällt** die Spalte „Wirkung auf ein Altbild“ von 3.2 (es gibt
+keine Altdaten, die ein Altbild lesen müsste) und die Altbestand-Hälfte der Migrationsprobe RST-5. **Es bleibt**, was der
+**neue** Code beim ersten Start selbst schreibt, auch auf leerem `data/`. Die Tabelle gibt das je Eintrag an; Quelle ist eine
+Beobachtung (Beobachtungsmethode im [RUNBOOK](RUNBOOK-ERSTWECHSEL-V4R1.md) Abschnitt 8a: `node server.mjs`, `NODE_ENV=production`,
+leeres `data/` und `zustand/`, 127.0.0.1, 2026-11-30, Stand `fcc77724`; Skript liegt nicht im Repository) und die genannte Codestelle.
+„Test“ nennt nur Tests, die in diesem Lauf ausgeführt wurden (Ergebnis in 8a); was fehlt, heißt „nicht geprüft“.
+
+| Nr | Schreibt auf leerem `data/`? | Beobachtet (Vorabprobe) | Codestelle | Test / Stand |
+|---|---|---|---|---|
+| W-1 | **ja** | `data/.prozess` (76 B) | `server/lib/prozesssperre.mjs:48`, `:142-148` (`ablageBelegen`, `open(…, "wx")`) | `pruefungen/prozesssperre.test.js` |
+| W-2 | **ja** (Ordner, keine Datei) | `zustand/schreibhalt/` angelegt; Protokoll „Schreibhalt: Kanal bereit“ | `server/lib/schreibhalt.mjs:369-373` (`kanalStarten`, `mkdir`) | `pruefungen/schreibhalt.test.js` |
+| W-3 | **nein** (auf leerem Sitzungsstore) | keine Protokollzeile, nichts in `data/` oder `zustand/` | `server/lib/betreiber-zweifaktor.mjs:790-807`: schreibt nur, wenn Betreibersitzungen ohne zweiten Faktor vorhanden sind; Sitzungen liegen im Store `centric-sitzungen`, nicht in `data/` (3.1). Ob ein vorhandener Sitzungsstore den Fall auslöst: **nicht geprüft** | `pruefungen/betreiber-zweifaktor-pflicht.test.js` |
+| W-4 | **ja**, auch ohne Altdaten | `zustand/zugang-widerrufe.json` (226 B), `data/centric/widerrufbuch:anker.json` (136 B); „Widerrufbuch: 0 Einträge, 0 Marken, 0 Regime-Marken“ | `server/lib/widerrufbuch.mjs:637-655` („Erstes Mal“: leeres Buch schreiben, Anker setzen), `:817` | kein Test mit leerer Ablage ausgeführt: **nicht geprüft** (nur Probe) |
+| W-5 | **ja**, auch ohne Altdaten | `zustand/konto-widerrufe.json` (225 B), `data/centric/kontowiderrufbuch:anker.json` (136 B); „Konto-Widerrufbuch: 0 gesperrte Konten …“ | `server/lib/kontowiderrufbuch.mjs:614-630`, `:827` | `pruefungen/be1-konto-widerrufbuch.test.js` (Fall „Bestand ohne Widerruf: leeres Konto-Buch“) |
+| W-6 | **nein**, solange `zustand/` keine Epochendatei hat | nichts geschrieben; Protokoll „Sicherungsschlüssel: Zustandsverzeichnis nutzbar (noch keine Epoche)“ | `server/lib/schluesselepoche.mjs:248` (`!e && !d && nurWennVorhanden` → `erneuert: false`), Aufruf `server.mjs:575`. Liegt eine Epochendatei in `zustand/`, aber `data/` ist leer, erzeugt `bindungErneuern` eine neue Epoche (`:241-262`): nur Code gelesen, **nicht geprüft** | – |
+| W-7 | **ja**, 60 s nach dem Start | `data/centric/aufraeumen:letzter.json` (358 B); „Löschlauf: 0 Testräume geprüft, 0 gelöscht, 0 Fehler“ | `server/lib/aufraeumen.mjs:271`; Takt `server.mjs:601-655` | – |
+| W-8 | **ja**, 60 s nach dem Start (Modus `vorschau`) | `data/centric/datenschutzlauf:letzter.json` (415 B); „Datenschutzlauf (vorschau): 0 Räume … 0 Fehler“ | `server/lib/datenschutzlauf.mjs:266` (die Zeile `:253` in 3.2 ist überholt) | – |
+| W-9 | **nein beim Start**; erst beim ersten Schreiben eines Raumbestands | kein Standvermerk in `data/` nach Start und Läufen (es gibt keinen Raum) | `server/lib/bestand.mjs:61-70`; neue Vermerke sind von Anfang an SHA-256-Präfixe, es gibt nichts Altes zu übersetzen | `pruefungen/wp48-speicherkern.test.js` („Vermerk: nur Hash-Abdrücke“) |
+| STARTBLOCK | **ja** (siehe W-1 bis W-5, W-7, W-8) | Start in 6,9 s bereit, **0** `WARNUNG`-Zeilen; zusätzlich `data/.gesund/` (Probe von `GET /gesund`, `server/lib/gesund.mjs:94-100`, kein W-Eintrag) | `server.mjs:384-480` (Ablagesperre, Schreibhalt, Betreibersitzungen, beide Widerrufbücher) | `pruefungen/za2-betreiberzugang-neustart.test.js` (leere Ablage, `NODE_ENV=production`) |
+
+Folge für `deploy.sh` bei Pfad 0: Schon der erste Start schreibt Anker nach `data/` (W-4, W-5) und Bücher nach `zustand/`. Ein
+automatischer Rücksprung nach dem ersten Start bleibt aus dem gleichen Grund wahrscheinlich verweigert (siehe oben; die Prüfung
+`neu_geschrieben` von `deploy.sh` selbst wurde hier **nicht** ausgeführt), R0 ist der Weg.
+
 ### 3.3 Warum es für den ersten Wechsel kein Bild-Rücksprungziel gibt
 
 - `f03a8514…` und `0861adee…` sind gesperrt (Liste und fest in `deploy/freigabe-lib.sh`).
