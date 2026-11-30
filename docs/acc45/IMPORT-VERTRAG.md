@@ -317,6 +317,8 @@ auch ohne Sitzung mit **404** und `{ "fehler": "Gibt es nicht." }` (ohne `code`)
 | 503 | `VORUEBERGEHEND` | alle | Speicher vorübergehend nicht verfügbar |
 | 500 | `INTERNER_FEHLER` | alle | unerwarteter Fehler, nichts übernommen, kein Stacktrace |
 
+Platz der Prüfung im Faden (Invariante „nie zwei Fäden gleichzeitig im Speicher“, `schichtpruefung-faden.mjs`): Beim Zeitlimit bleibt der Platz belegt, bis `terminate()` den Faden beendet hat (Test: Platz direkt nach der Antwort noch belegt, zweiter Aufruf 503). Beim Speicherabbruch (`ERR_WORKER_OUT_OF_MEMORY`) ist der Platz bei der Antwort schon frei, ohne dass ein Faden darauf wartet. Gemessen (Test R2-C2, Node v24.18.0): Beim Fehlerereignis ist `_laufend()` bereits 0, und der nächste Aufruf läuft sofort ohne 503. Abgeleitet, nicht belegt (Quelltext `lib/internal/worker.js` nicht eingesehen): Node meldet dieses Fehlerereignis erst nach dem Ende des Fadens, kurz vor `exit`. Nach dieser Ableitung überlappen die Fäden nicht; der Prozessspeicher (Rückgabe des Heaps an das Betriebssystem) ist nicht gemessen, getestet sind nur Zähler und Statuscodes. Kein Code geändert; der Test R2-C2 hält das gemessene Verhalten fest, damit ein Node-Wechsel auffällt. Zum Zeitlimit siehe Test R2-C1.
+
 Schichtzyklen und Schichtmodelle (`art=schichtzyklus`, IMP-6 Teil; Analyse und Strukturvorschau schreiben nichts, die Übernahme siehe
 „Übernahme der Schichtmodelle (A2)“ unten; das Ergebnis der Analyse wird je Vorgang höchstens 30 Minuten nur im Arbeitsspeicher gehalten und mit dem Vorgang verworfen, die Vorschau rechnet bei gleichen Eingaben nicht neu, Grenzen und Bremse gelten davor, siehe IMP-6-NACHWEIS.md; Rechnung in
 `server/lib/import/schichtvorschau.mjs` über `schichtmodelle.mjs`): Ein Upload dieser Art nimmt eine Modelltabelle (`Modell | Tag | Dienst`, eine Zeile
@@ -372,7 +374,7 @@ Planrechnung bleibt hinter `CENTRIC_SCHICHTMODELL_WIRKUNG` (Vorgabe aus), der Im
   `VORSCHAU_VERALTET` und setzt weder Prüfergebnis noch Plan. Die Prüfung „nur Geplantes geändert“ vergleicht bei neuen Zuordnungen auch
   Modell und Versatz (Review #690 C2).
 - Prüfung: `pruefungen/import-schichtzyklus-uebernahme.test.js`. Die Oberfläche: `src/lib/import-schicht-ablauf.js`, `src/ansichten/import-schicht.jsx`
-  (Einhängepunkt in der gepinnten `import.jsx` steht aus, siehe `RELEASE-PROZESS.md` Restliste Punkt 3).
+  Eingehängt in `import.jsx` (Knopf „Schichtmodelle aus Datei“ nur mit Schnittstelle und `org.edit` oder `pattern.edit`; die Rechte entscheidet weiterhin der Server), siehe `RELEASE-PROZESS.md` Restliste Punkt 3.
 
 **Oberfläche (Anmeldekopf).** Jeder Weg unter `/api/import/` verlangt die Sitzung (Bearer-Merkmal, kein Cookie). Die Oberfläche sendet sie über `importAnfrage` in `src/speicher.js` (nur Adressen unter `/api/import/`; 401 beendet die Sitzung wie bei jedem anderen Weg). Ein Aufruf ohne diesen Kopf endet im Browser mit 401 `NICHT_ANGEMELDET` (Befund 2026-11-30, behoben; `pruefungen/import-anmeldekopf.test.js`, `e2e/import-datei.spec.mjs`).
 

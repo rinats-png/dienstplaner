@@ -99,6 +99,17 @@ describe("C: Voraussetzungen des Test-Einstiegs", () => {
     expect(a.filter((x) => /module-testfreigabe\.mjs$/.test(x))).toHaveLength(1);
     expect([...MODULE_PROJEKTE]).toEqual(["1024x768", "390x844"]);
   });
+  it("vier Testserver, vier verschiedene Ports (regulär, Planer, Teilweg, Branchenmodule); getrennte Seed-Präfixe", async () => {
+    const { PORT } = await import("../e2e/umgebung.mjs");
+    const { PLANER_PORT } = await import("../e2e/planer-testumgebung.mjs");
+    const { TEILWEG_PORT } = await import("../e2e/teilweg-testumgebung.mjs");
+    const { MODULE_PORT } = await import("../e2e/module-testumgebung.mjs");
+    expect(new Set([PORT, PLANER_PORT, TEILWEG_PORT, MODULE_PORT]).size, "vier verschiedene Ports").toBe(4);
+    expect(MODULE_PORT).toBe(PORT + 3);
+    const { DATEN_PRAEFIX: planerPraefix } = await import("../e2e/planer-freigabe.mjs");
+    expect(DATEN_PRAEFIX).not.toBe(planerPraefix);
+    expect(DATEN_PRAEFIX.startsWith(planerPraefix) || planerPraefix.startsWith(DATEN_PRAEFIX)).toBe(false);
+  });
 });
 
 describe("D: kein Produktionsweg kennt die Testumgebung", () => {

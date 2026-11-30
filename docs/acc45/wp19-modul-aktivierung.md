@@ -51,7 +51,7 @@ Muster: die frühere Testfreigabe des Planers (bis `3fbecea8`). Kein Produktions
 | Server | `e2e/module-testfreigabe.mjs`, `e2e/module-testfreigabe-haken.mjs` | `node --import e2e/uhr-vorlauf.mjs --import e2e/module-testfreigabe.mjs server.mjs`; Lade-Haken nur für `server/lib/branchenmodule.mjs`. |
 | Oberfläche | `e2e/module-vite.config.mjs` | eigener Bau mit Vite-Plugin (derselbe Austausch, genau einmal). |
 | Seed | `e2e/module-seed.mjs` | je Projekt ein Raum, ein synthetischer Betrieb (alle vier Pakete gebucht, kein Modul an), drei Personen im Frühdienst am Abnahmetag, Zugänge Leitung/Planung/Betriebsrat. |
-| Start | `e2e/module-testumgebung.mjs`, `e2e/global-setup.mjs` | dritter Testserver (Port + 2) neben dem regulären und dem Planer-Testserver; nicht gegen einen fremden Container (Staging-Gate). |
+| Start | `e2e/module-testumgebung.mjs`, `e2e/global-setup.mjs` | vierter Testserver (Port + 3) neben dem regulären, dem Planer- (Port + 1) und dem Teilweg-Testserver (Port + 2, WP-48); nicht gegen einen fremden Container (Staging-Gate). |
 | Spec | `e2e/branchenmodule-ablauf.spec.mjs` | sieben Tests je Projekt 1024x768 und 390x844 (serial), sieben axe-Flächen `module-*` (WCAG 2.2 AA, keine Ausnahme). |
 | Prüfung | `pruefungen/e2e-module-testumgebung.test.js` | A Registry unverändert, B Austausch/fail closed, C Voraussetzungen, D kein Produktionsweg, E Seed, F Befund M-UI-2, G axe-Flächen. |
 

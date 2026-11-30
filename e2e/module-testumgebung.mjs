@@ -6,11 +6,12 @@
    Statusentscheidung des Betreibers im Browser geprüft werden können, hebt NUR dieser Wegwerf-Testserver die Module auf „vorlaeufig“
    (e2e/module-freigabe.mjs). Der reguläre Testserver und alle anderen Specs sehen die echte Registry.
 
-   Gestartet aus e2e/global-setup.mjs NEBEN dem regulären Testserver (nicht gegen einen fremden Container):
+   Gestartet aus e2e/global-setup.mjs als VIERTER Testserver neben dem regulären, dem Planer- und dem Teilweg-Testserver (nicht gegen
+   einen fremden Container):
    1. Testbau der Oberfläche (e2e/module-vite.config.mjs) in einen Wegwerfordner.
    2. Seed (e2e/module-seed.mjs, Kindprozess): Markerdatei, je Projekt ein eigener Raum, Zugänge je Rolle.
    3. Server: node --import e2e/uhr-vorlauf.mjs --import e2e/module-testfreigabe.mjs server.mjs (eigener Port, E2E_MODULE_PORT, Vorgabe
-      Port des Testservers + 2; eigener Wegwerf-Datenordner; nur synthetische Daten).
+      Port des Testservers + 3 — PORT + 1 Planer, PORT + 2 Teilweg; eigener Wegwerf-Datenordner; nur synthetische Daten).
    Die Zugangscodes gehen nur über MODULE_UMGEBUNG_VAR an die Testprozesse und werden nie ausgegeben. Keine externen Dienste. */
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
@@ -23,7 +24,7 @@ import { UHR_VERSATZ_VAR } from "./zeitbasis.mjs";
 import { DATEN_PRAEFIX, MARKER_VAR, MARKER_WERT } from "./module-freigabe.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-export const MODULE_PORT = Number(process.env.E2E_MODULE_PORT || PORT + 2);
+export const MODULE_PORT = Number(process.env.E2E_MODULE_PORT || PORT + 3);
 export const MODULE_BASIS = `http://127.0.0.1:${MODULE_PORT}`;
 /** Umgebungsvariable mit { basis, raeume: { <Projekt>: { raum, codes } } } für die Testprozesse (nie ausgegeben). */
 export const MODULE_UMGEBUNG_VAR = "CENTRIC_E2E_MODULE";

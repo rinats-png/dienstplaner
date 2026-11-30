@@ -143,8 +143,46 @@ const ohneSchluessel = (o, ohne) => Object.fromEntries(Object.entries(o).filter(
 export function abwesenheitenFuerPlaner(liste) {
   return Array.isArray(liste) ? liste.map((a) => (istObjekt(a) ? ohneSchluessel(a, PLANER_ABWESENHEIT_OHNE) : a)) : liste;
 }
-/** Ein zugelassenes Personenfeld: Listen von Objekten ohne PLANER_VERSCHACHTELT_OHNE je Eintrag; alles andere unverändert. */
-const personenWert = (v) => (Array.isArray(v) ? v.map((x) => (istObjekt(x) ? ohneSchluessel(x, PLANER_VERSCHACHTELT_OHNE) : x)) : v);
+/**
+ * Ersatz für `einstellungen.branchenmodule[*].mitbestimmung.grundlage` (Freitext der Leitung, z. B. Betriebsvereinbarung) im Faden und im
+ * Fingerabdruck. Kein Rechenweg liest den Text (tiefe Proxy-Aufzeichnung, pruefungen/intelligence-planer-projektion.test.js Abschnitt 7);
+ * gefragt wird nur, ob er eine nicht leere Zeichenkette ist (branchenmodule.mjs mitbestimmungBestaetigt über modulAktiv, sobald ein
+ * mitbestimmungspflichtiges Modul wirksam wird). Darum NICHT ersatzlos entfernt (sonst wiche modulAktiv im Faden vom Server ab), sondern:
+ * nicht leerer Text ⇒ diese Kennung, leerer Text ⇒ "", kein Text ⇒ null — für mitbestimmungBestaetigt gleichwertig (Review PR #687, C-3).
+ */
+export const MITBESTIMMUNG_GRUNDLAGE_HINTERLEGT = "hinterlegt";
+const grundlageKennung = (g) => (typeof g === "string" ? (g.trim() ? MITBESTIMMUNG_GRUNDLAGE_HINTERLEGT : "") : null);
+/**
+ * `einstellungen` für Planer und Fingerprint: ohne `modulprotokoll`; je Branchenmodul mit gespeicherter Mitbestimmung die Grundlage nur
+ * als Kennung (MITBESTIMMUNG_GRUNDLAGE_HINTERLEGT). Alles andere unverändert (gleiche Schlüsselfolge); Unlesbares bleibt. Rein.
+ * @param {any} e
+ */
+export function einstellungenFuerPlaner(e) {
+  if (!istObjekt(e)) return e;
+  /** @type {Record<string, any>} */
+  const aus = Object.fromEntries(Object.entries(e).filter(([k]) => k !== "modulprotokoll"));
+  if (istObjekt(aus.branchenmodule))
+    aus.branchenmodule = Object.fromEntries(Object.entries(aus.branchenmodule).map(([id, x]) => [id,
+      istObjekt(x) && istObjekt(x.mitbestimmung) && hat(x.mitbestimmung, "grundlage")
+        ? { ...x, mitbestimmung: { ...x.mitbestimmung, grundlage: grundlageKennung(x.mitbestimmung.grundlage) } } : x]));
+  return aus;
+}
+/**
+ * Ersatz für `personen[].qualNachweise[].datei` (Dateiname des Nachweises, kann den Namen der Person tragen) im Faden und im Fingerabdruck
+ * (Review PR #692, B-1/C-2). Im Rechenweg des Fadens liest ihn nur fachpruefung.mjs nachweisStand, das ihn in seinen Rückgabewert kopiert;
+ * dessen Leser im Rechenweg (engine/befunde.mjs, engine/einsatz.mjs) nutzen nur `stand`/`ablauf` — im Ergebnis steht er nie (byte-gleich
+ * geprüft). Leser in der OBERFLÄCHE (src/ansichten/nachweispflege.jsx, nachweise.jsx über src/lib/fachlogik.js) bekommen den vollen Bestand,
+ * nicht den Faden; nachweisStand bleibt darum unverändert. Nicht leere Zeichenkette ⇒ diese Kennung, alles andere unverändert.
+ */
+export const NACHWEIS_DATEI_HINTERLEGT = "hinterlegt";
+const dateiKennung = (x) => (hat(x, "datei") && typeof x.datei === "string" && x.datei !== "" ? { ...x, datei: NACHWEIS_DATEI_HINTERLEGT } : x);
+/** Ein zugelassenes Personenfeld: Listen von Objekten ohne PLANER_VERSCHACHTELT_OHNE je Eintrag (in `qualNachweise` dazu `datei` nur als
+    Kennung); alles andere unverändert. */
+const personenWert = (v, k) => (Array.isArray(v) ? v.map((x) => {
+  if (!istObjekt(x)) return x;
+  const o = ohneSchluessel(x, PLANER_VERSCHACHTELT_OHNE);
+  return k === "qualNachweise" ? dateiKennung(o) : o;
+}) : v);
 /**
  * `personen` für Planer und Fingerprint: jede Person nur mit den Feldern der Positivliste (`liste`, Standard PLANER_PERSONENFELDER; ein anderer
  * Wert nur in Prüfungen). Unlesbares (keine Liste, kein Objekt) bleibt unverändert, damit es im Fingerprint sichtbar bleibt. Rein.
@@ -153,7 +191,7 @@ const personenWert = (v) => (Array.isArray(v) ? v.map((x) => (istObjekt(x) ? ohn
 export function personenFuerPlaner(personen, liste = PLANER_PERSONENFELDER) {
   const erlaubt = liste === PLANER_PERSONENFELDER ? PLANER_FELD : new Set(liste);
   return Array.isArray(personen)
-    ? personen.map((p) => (istObjekt(p) ? Object.fromEntries(Object.entries(p).filter(([k]) => erlaubt.has(k)).map(([k, v]) => [k, personenWert(v)])) : p))
+    ? personen.map((p) => (istObjekt(p) ? Object.fromEntries(Object.entries(p).filter(([k]) => erlaubt.has(k)).map(([k, v]) => [k, personenWert(v, k)])) : p))
     : personen;
 }
 
@@ -175,14 +213,17 @@ export function vorschlagBasis(m, ym) {
     const abw = Array.isArray(m.abwesenheiten)
       ? abwesenheitenFuerPlaner(m.abwesenheiten).filter((a) => !istObjekt(a) || typeof a.von !== "string" || typeof a.bis !== "string" || (a.von <= bis && a.bis >= von)).map(stabil).sort()
       : { _form: typeof m.abwesenheiten };
-    const einst = istObjekt(m.einstellungen) ? Object.fromEntries(Object.entries(m.einstellungen).filter(([k]) => k !== "modulprotokoll")) : { _form: stabil(m.einstellungen) };
+    const einst = istObjekt(m.einstellungen) ? einstellungenFuerPlaner(m.einstellungen) : { _form: stabil(m.einstellungen) };
     const regeln = {};
     for (const f of REGELFELDER) if (hat(m, f)) regeln[f] = f === "personen" ? personenFuerPlaner(m[f]) : m[f];
     for (const f of Object.keys(m).filter((k) => /schichtmodell/i.test(k))) regeln[f] = m[f];
     /* v: 3 — Personen nur mit der Positivliste PLANER_PERSONENFELDER (datensparsame Planer-Projektion); v: 2 (T0) schloss nur
        BASIS_OHNE_PERSONENFELDER aus. Ein mit v: 2 gehaltener Vorschlag passt nie mehr ⇒ `seit-vorschlag-geaendert` bzw. `veraltet`.
        Seit Review B-3 (im selben, noch nicht ausgelieferten Schritt, daher weiter v: 3): Abwesenheiten ohne PLANER_ABWESENHEIT_OHNE,
-       verschachtelte Personeneinträge ohne PLANER_VERSCHACHTELT_OHNE — wie im Faden. */
+       verschachtelte Personeneinträge ohne PLANER_VERSCHACHTELT_OHNE — wie im Faden. Seit Review C-3 (ebenso v: 3): die
+       Mitbestimmungsgrundlage der Branchenmodule nur als Kennung (einstellungenFuerPlaner); ohne gespeicherte Mitbestimmung unverändert (die
+       mitbestimmungspflichtigen Module stehen auf „geplant“ und sind über den Schreibweg heute nicht einschaltbar). Seit Review #692 C-2 (ebenso v: 3): `qualNachweise[].datei` nur als Kennung
+       (personenFuerPlaner, NACHWEIS_DATEI_HINTERLEGT). */
     const text = stabil({ v: 3, ym, abweichungen: ab, angeheftet: anh, abwesenheiten: abw, einstellungen: einst, regeln });
     return `sha256:${sha256Hex(text)}`;
   } catch {

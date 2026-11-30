@@ -21,7 +21,7 @@
    Grenzen vorläufig, FREIGABE OFFEN (Messung auf Zielhardware, docs/acc45/WP-I7-nachweis.md „B-4 Schritt 2“).
    ========================================================================== */
 import { rechenpoolErzeugen, rechenpoolGrenzen, speicherHoechstMb, ergebnisGroesse, RECHENPOOL_VORGABEN, RECHENPOOL_BEREICH, RECHENPOOL_CODES } from "./planer-rechenpool.mjs";
-import { personenFuerPlaner, abwesenheitenFuerPlaner } from "./engine/planer-uebernahme.mjs";
+import { personenFuerPlaner, abwesenheitenFuerPlaner, einstellungenFuerPlaner } from "./engine/planer-uebernahme.mjs";
 import { ANGEHEFTET_FELD } from "./engine/anheften.mjs";
 import { ABSCHLUSS_FELD } from "./monatsabschluss.mjs";
 import { IST_EINGEFROREN } from "./isteinfrieren.mjs";
@@ -111,7 +111,10 @@ export function planerPoolKonfiguration(env = process.env) {
     Korrektur nach Review (PR #687, B-3, generisch): `bestaetigungen` (Bestätigungsprotokoll mit Name `durch` und Freitext `grund`),
     `paketGrundlage` (Vertragsnotiz, `von`) und `paketZustimmungen` (`von`) liest kein Rechenweg des Fadens (befüllt aufgezeichnet; Leser nur
     Abrechnung/Rechnungsausgang, Protokoll, Sicht) ⇒ nicht mehr im Faden. Die übrigen Felder mit Personen- oder Freitextanteil gehen nur
-    projiziert hinaus (FADEN_FORMEN unten). */
+    projiziert hinaus (FADEN_FORMEN unten).
+    Folgepunkt C-1: Die Liste steht als feste Liste in pruefungen/intelligence-planer-projektion.test.js Abschnitt 7 — ein neues Feld macht
+    die Prüfung rot. Dort ist auch gemessen, an welchen Stellen ein KÜNFTIGES Feld unverändert mitginge (durchgereichte Strukturen, Liste
+    `DURCHGEREICHT` mit Begründung): wer ein Feld mit Personen- oder Freitextanteil einführt, entscheidet dort oder in FADEN_FORMEN. */
 export const FADEN_FELDER = Object.freeze(["id", "branche", "bundesland", "anker", "zyklus", "personen", "abwesenheiten", "abweichungen", ANGEHEFTET_FELD,
   ABSCHLUSS_FELD, IST_EINGEFROREN, "aufgaben", "bereichsPlan", "betriebsmittel", "dienstarten", "einheiten", "einspruenge", "einstellungen",
   "erfassung", "freigaben", "funktionsbereiche", "kompetenzen", "objekte", "pakete",
@@ -169,13 +172,18 @@ function erfassungFuerFaden(e) {
     aus.grund = typeof e.grund === "string" ? ERFASSUNG_GRUND_KENNUNGEN.find((k) => e.grund.startsWith(k)) || "" : null;
   return aus;
 }
+/** Schlüssel je Betriebsmittel, die nicht an den Faden gehen: `personId` (wer Schlüssel/Fahrzeug/Gerät trägt — die Sicht zeigt das nur
+    der eigenen Person bzw. dem Bereich, sicht.mjs betriebsmittelEigen) und `kennung` (Schlüssel-/Kennzeichen-/Seriennummer). Kein Rechenweg
+    liest sie (tiefe Proxy-Aufzeichnung mit wirksamer Geräteeinweisung: gelesen werden `id`, `name`; Abschnitt 7 der Projektionsprüfung). */
+export const BETRIEBSMITTEL_OHNE = Object.freeze(["personId", "kennung"]);
 /**
  * Formen der Faden-Felder mit Personen- oder Freitextanteil (Korrektur nach Review PR #687, B-3 — systemisch statt Einzelloch; drittes Leck
  * nach `nm` und `istEingefroren`). Je Feld bleibt genau, was die Rechenkette liest (tiefe Proxy-Aufzeichnung aller Faden-Einstiege auf einem
  * MAXIMAL befüllten Betrieb, Ergebnisgleichheit, generischer Nie-Wächter: pruefungen/intelligence-planer-projektion.test.js, Abschnitt 6):
  *   personen          Positivliste PLANER_PERSONENFELDER, verschachtelte Einträge ohne Namen Handelnder/Freitext (wie vorschlagBasis)
  *   abwesenheiten     ohne Art.-9-Freitexte/Nachweise (PLANER_ABWESENHEIT_OHNE; wie vorschlagBasis)
- *   einstellungen     ohne Modulprotokoll
+ *   einstellungen     ohne Modulprotokoll; Mitbestimmungsgrundlage der Branchenmodule nur als Kennung (einstellungenFuerPlaner, Review C-3)
+ *   betriebsmittel    ohne BETRIEBSMITTEL_OHNE (Review C-3)
  *   istEingefroren    ohne `nm` (Personalnummer, Name) und `la` (Review B-2)
  *   monatsabschluss   je Monat nur ABSCHLUSS_FADEN_FELDER (Review B-3)
  *   erfassung         je Personentag nur ERFASSUNG_FADEN_FELDER und die Grund-KENNUNG
@@ -187,7 +195,8 @@ function erfassungFuerFaden(e) {
 export const FADEN_FORMEN = Object.freeze({
   personen: (v) => personenFuerPlaner(v),
   abwesenheiten: abwesenheitenFuerPlaner,
-  einstellungen: (v) => (istObjekt(v) ? Object.fromEntries(Object.entries(v).filter(([f]) => f !== "modulprotokoll")) : v),
+  einstellungen: einstellungenFuerPlaner,
+  betriebsmittel: jeEintrag((e) => Object.fromEntries(Object.entries(e).filter(([f]) => !BETRIEBSMITTEL_OHNE.includes(f)))),
   [IST_EINGEFROREN]: istEingefrorenFuerFaden,
   [ABSCHLUSS_FELD]: abschlussFuerFaden,
   erfassung: jeSchluessel(erfassungFuerFaden),
