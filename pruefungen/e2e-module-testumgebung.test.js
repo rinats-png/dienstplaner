@@ -115,6 +115,59 @@ describe("D: kein Produktionsweg kennt die Testumgebung", () => {
     expect(lies(".dockerignore").split(/\r?\n/)).toContain("e2e");
     expect(existsSync(path.join(WURZEL, "e2e", "module-testfreigabe.mjs"))).toBe(true);
   });
+
+  /* Review C-3 / Betreiberentscheidung 2026-11-30 19:32: Bild, Workflows, Deploy, package.json-Skripte und vite.config mit Negativ- UND
+     Mutationsnachweis. produktionsFunde ist die eine Prüfregel; die Mutationsproben zeigen, dass sie anschlägt. */
+  const MERKMALE = ["module-freigabe", "module-testfreigabe", "module-vite.config", "e2e/module-testumgebung", "e2e/module-seed", "CENTRIC_E2E_MODULE"];
+  /** @param {{ dockerfile: string, dockerignore: string, vite: string, skripte: Record<string, string>, texte: [string, string][] }} q */
+  const produktionsFunde = (q) => {
+    const f = [];
+    const nennt = (wo, t) => { for (const v of MERKMALE) if (t.includes(v)) f.push(`${wo}: ${v}`); };
+    nennt("Dockerfile", q.dockerfile);
+    if (/--import|--loader|--experimental-loader|NODE_OPTIONS/.test(q.dockerfile)) f.push("Dockerfile: Vorlauf/Loader");
+    const ig = q.dockerignore.split(/\r?\n/).map((z) => z.trim());
+    if (!ig.includes("e2e")) f.push(".dockerignore: e2e nicht ausgeschlossen");
+    if (ig.some((z) => /^!\s*e2e/.test(z))) f.push(".dockerignore: e2e wieder eingeschlossen");
+    nennt(".dockerignore", q.dockerignore.replace(/^e2e$/m, ""));
+    nennt("vite.config.js", q.vite);
+    for (const [k, s] of Object.entries(q.skripte)) nennt(`package.json scripts.${k}`, s);
+    for (const [p, t] of q.texte) nennt(p, t);
+    return f;
+  };
+  const echteQuellen = async () => {
+    const { readdirSync, statSync } = await import("node:fs");
+    const texte = [];
+    for (const d of [".github/workflows", "deploy"]) if (existsSync(path.join(WURZEL, d)))
+      for (const n of readdirSync(path.join(WURZEL, d), { recursive: true })) {
+        const p = path.join(d, String(n));
+        if (statSync(path.join(WURZEL, p)).isFile()) texte.push([p, lies(p)]);
+      }
+    for (const n of readdirSync(WURZEL)) if (/^(docker-compose|compose).*\.ya?ml$/.test(n)) texte.push([n, lies(n)]);
+    return { dockerfile: lies("Dockerfile"), dockerignore: lies(".dockerignore"), vite: lies("vite.config.js"),
+      skripte: JSON.parse(lies("package.json")).scripts, texte };
+  };
+  it("C-3 Negativnachweis: Dockerfile, .dockerignore, vite.config.js, alle package.json-Skripte, .github/workflows, deploy/ — kein Fund", async () => {
+    const q = await echteQuellen();
+    expect(q.texte.some(([p]) => p.startsWith(".github"))).toBe(true);
+    expect(q.texte.some(([p]) => p.startsWith("deploy"))).toBe(true);
+    expect(Object.keys(q.skripte).length).toBeGreaterThan(50);
+    expect(produktionsFunde(q)).toEqual([]);
+  });
+  it("C-3 Mutationsproben: jeder Einbau des Hakens und jedes Öffnen von .dockerignore wird rot", async () => {
+    const q = await echteQuellen();
+    const mit = (ueber) => produktionsFunde({ ...q, ...ueber });
+    expect(mit({ dockerfile: `${q.dockerfile}\nCMD ["node", "--import", "./e2e/module-testfreigabe.mjs", "server.mjs"]` }).length).toBeGreaterThan(0);
+    expect(mit({ dockerfile: `${q.dockerfile}\nENV NODE_OPTIONS=--import=x` })).toContain("Dockerfile: Vorlauf/Loader");
+    expect(mit({ dockerignore: q.dockerignore.replace(/^e2e$/m, "") })).toContain(".dockerignore: e2e nicht ausgeschlossen");
+    expect(mit({ dockerignore: `${q.dockerignore}\n!e2e/module-testfreigabe.mjs` }).length).toBeGreaterThan(0);
+    expect(mit({ vite: `${q.vite}\nimport x from "./e2e/module-freigabe.mjs";` })).toContain("vite.config.js: module-freigabe");
+    expect(mit({ skripte: { ...q.skripte, start: "node --import ./e2e/module-testfreigabe.mjs server.mjs" } })).toContain("package.json scripts.start: module-testfreigabe");
+    expect(mit({ skripte: { ...q.skripte, build: "vite build --config e2e/module-vite.config.mjs" } })).toContain("package.json scripts.build: module-vite.config");
+    expect(mit({ texte: [...q.texte, [".github/workflows/x.yml", "env:\n  CENTRIC_E2E_MODULE_TESTFREIGABE: nur-synthetische-testumgebung"]] }))
+      .toContain(".github/workflows/x.yml: CENTRIC_E2E_MODULE");
+    expect(mit({ texte: [...q.texte, ["deploy/compose.yml", "command: node --import /app/e2e/module-testfreigabe.mjs server.mjs"]] }))
+      .toContain("deploy/compose.yml: module-testfreigabe");
+  });
 });
 
 describe("E: Seed", () => {
@@ -176,5 +229,28 @@ describe("G: axe-Flächen der Spec", () => {
     for (const n of namen) { expect(n).toMatch(/^module-[a-z0-9-]+$/); expect(quelle, n).toContain(`"${n}")`); }
     const ausnahmen = JSON.parse(lies("e2e/axe-ausnahmen.json")).ausnahmen;
     for (const a of ausnahmen) expect(namen).not.toContain(a.flaeche);
+  });
+});
+
+describe("H: M-UI-3 — Navigationsweg der Planung zur Ansicht Betrieb (nur Anzeige)", () => {
+  /** Sitzung in der Form der App (src/App.jsx sitz): rolle „kunde“, Rolle des Zugangs in zugangRolle, Rechte über die Person. */
+  const sitz = (personRolle, zugangRolle) => ({ rolle: "kunde", zugangRolle, mandant: { personen: [] }, person: { id: "x", rolle: personRolle, bereich: "ALLE" } });
+  it("Leitung und Planung: ja; Schichtverantwortung, Beschäftigte, Betriebsrat: nein; Zugang einer anderen Rolle: nein", async () => {
+    const { betriebAnsichtErlaubt, ansichtErlaubt, BEREICHE } = await import("../src/app/navigation.js");
+    expect(BEREICHE.flatMap((b) => b.views).find(([id]) => id === "betrieb")).toEqual(["betrieb", "Betrieb", "BETRIEB"]);
+    expect(betriebAnsichtErlaubt(sitz("leitung", "leitung"))).toBe(true);
+    expect(betriebAnsichtErlaubt(sitz("planer", "planer"))).toBe(true);
+    expect(ansichtErlaubt(sitz("planer", "planer"), "BETRIEB")).toBe(true);
+    for (const r of ["subplaner", "mitarbeiter", "betriebsrat"]) expect(betriebAnsichtErlaubt(sitz(r, r)), r).toBe(false);
+    expect(betriebAnsichtErlaubt(sitz("planer", "betriebsrat")), "Person Planung, Zugang Betriebsrat").toBe(false);
+    expect(betriebAnsichtErlaubt(sitz("planer", "subplaner")), "Person Planung, Zugang Schichtverantwortung").toBe(false);
+    expect(betriebAnsichtErlaubt(null)).toBe(false);
+    expect(betriebAnsichtErlaubt({ rolle: "betreiber" })).toBe(false);
+  });
+  it("keine Rechteerweiterung: die Planung hat weiter kein org.edit, die Moduloberfläche bietet ihr keinen Schalter", async () => {
+    const { darf } = await import("../src/lib/berechtigung.js");
+    expect(darf(sitz("planer", "planer"), "org.edit")).toBe(false);
+    const kern = lies("src/module/kern.jsx");
+    expect(kern).toContain('const darfSchalten = darf("org.edit");');
   });
 });

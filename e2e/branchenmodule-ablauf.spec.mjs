@@ -12,7 +12,8 @@
    4. Posten aus: nur lesen, Ausnahmeweg Art. 17 (Löschung einer Einteilung, Bestätigungsschritt, Serverstand und Modulprotokoll) — axe
    5. Wachbuch: Einschalten erst mit Grundlage und Bestätigung der Mitbestimmung (G6) — axe
    6. Reihenfolge Industrie: Maschinenqualifikation vor Anlagen → „wirkt nicht“; Anlagen an → beide an — axe
-   7. Planung: ein mitgeschickter Schalter wird vom Server nicht gespeichert (org.edit nur Leitung; Oberfläche: Befund M-UI-3)
+   7. Planung: ein mitgeschickter Schalter wird vom Server nicht gespeichert (org.edit nur Leitung)
+   8. Planung: erreicht ihre Betriebsansicht über die Navigation (M-UI-3), sieht Stand und Oberflächen, keine Schalter — axe
    Gate wie die übrige Suite (e2e/hilfen.mjs axePruefen: WCAG 2.2 AA, serious/critical rot, keine Ausnahmen in e2e/axe-ausnahmen.json).
    Gegen einen fremden Container (Staging-Gate, E2E_EXTERN_ADMIN) gibt es die Testumgebung nicht: dann übersprungen. */
 import { test, expect, anmeldenMitCode, geheZu, axePruefen } from "./hilfen.mjs";
@@ -25,7 +26,8 @@ test.describe.configure({ mode: "serial", timeout: 150_000 });
 
 /** Die axe-Flächen dieser Datei (pruefungen/e2e-module-testumgebung.test.js hält sie eindeutig). */
 export const MODULE_FLAECHEN = Object.freeze(["module-verwaltung-aus", "module-sicherheit-reihenfolge", "module-posten-an",
-  "module-posten-ausnahmeweg", "module-posten-ausnahmeweg-bestaetigen", "module-wachbuch-mitbestimmung", "module-industrie-an"]);
+  "module-posten-ausnahmeweg", "module-posten-ausnahmeweg-bestaetigen", "module-wachbuch-mitbestimmung", "module-industrie-an",
+  "module-planung-betrieb"]);
 
 const TAG_ANZEIGE = `${MODULE_TAG.slice(8, 10)}.${MODULE_TAG.slice(5, 7)}.${MODULE_TAG.slice(0, 4)}`;
 const ERSTE = MODULE_PERSONEN[0];
@@ -214,9 +216,8 @@ test.describe("E1: Bedienwege der Branchenmodule (Testserver mit Modulen „vorl
   });
 
   test("Planung: Schalten über den Server bleibt wirkungslos (org.edit nur Leitung)", async ({ page }, testInfo) => {
-    /* Befund M-UI-3: Die Ansicht „Betrieb“ steht in der Navigation nur mit org.edit (src/app/navigation.js), obwohl App.jsx für die
-       Planung eine eigene Betriebsansicht mit den Branchenmodulen vorsieht — die Planung erreicht die Moduloberflächen in der Oberfläche
-       nicht. Geprüft wird hier deshalb der Serverweg mit ihrem Zugang: ein Schalter, den sie mitschickt, wird nicht gespeichert. */
+    /* Serverweg mit dem Zugang der Planung: ein Schalter, den sie mitschickt, wird nicht gespeichert (org.edit nur Leitung). Die
+       Oberfläche (Test unten, M-UI-3) bietet ihr keinen Schalter an; dieser Test belegt, dass auch der direkte Weg nichts bewirkt. */
     await anmeldenMitCode(page, zugang(testInfo, "planer"));
     const token = await page.evaluate(() => { try { return sessionStorage.getItem("centric:token") || localStorage.getItem("centric:token"); } catch { return null; } });
     const kopf = { authorization: `Bearer ${token}` };
@@ -229,5 +230,19 @@ test.describe("E1: Bedienwege der Branchenmodule (Testserver mit Modulen „vorl
     const nachher = (await (await page.request.get("/api/bestand", { headers: kopf })).json()).bestand.mandanten[0].einstellungen.branchenmodule;
     expect(nachher.posten.an, "Posten bleibt aus").toBe(false);
     expect(nachher.bereichsplan, "Bereichsplan bleibt ungeschaltet").toBeUndefined();
+  });
+
+  test("Planung: erreicht ihre Betriebsansicht über die Navigation, sieht Stand und Oberflächen, schaltet nicht (M-UI-3)", async ({ page }, testInfo) => {
+    await zumBetrieb(page, testInfo, "planer");
+    await expect(stand(page, "Anlagenbindung")).toHaveText(ZUSTAND.an);
+    await expect(stand(page, "Objektbezogene Posten")).toHaveText(ZUSTAND.aus);
+    await expect(bereich(page)).toContainText("Ein- und Ausschalten und betriebliche Regelwerte: Organisationsleitung");
+    await expect(bereich(page).getByRole("button", { name: /^(Einschalten|Ausschalten)$/ })).toHaveCount(0);
+    await expect(bereich(page).getByRole("region", { name: /^Datenschutz-Ausnahmeweg/ }), "Ausnahmeweg nur Leitung").toHaveCount(0);
+    await expect(bereich(page).getByRole("button", { name: "Regelwert bearbeiten" }), "Regelwerte nur Leitung").toHaveCount(0);
+    await expect(oberflaeche(page, "Anlagen")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Stammdaten", exact: true }), "keine Stammdaten der Leitung").toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "kein waagrechtes Scrollen").toBe(true);
+    await axePruefen(page, testInfo, "module-planung-betrieb");
   });
 });

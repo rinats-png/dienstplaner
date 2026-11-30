@@ -74,7 +74,9 @@ export const BEREICHE = [
     ["abrechnung", "Abrechnungsdaten", "account.view.all"],
   ]},
   { id: "verwaltung", label: "Verwaltung", views: [
-    ["betrieb", "Betrieb", "org.edit"],
+    /* M-UI-3 (Betreiberentscheidung 2026-11-30 19:32): auch die Planung, für ihre eigene Betriebsansicht (App.jsx Betrieb: Standorte,
+       Jugendschutz, Branchenmodule ohne Schalter). Kein neues Recht: der Server entscheidet weiter (betriebAnsichtErlaubt). */
+    ["betrieb", "Betrieb", "BETRIEB"],
     ["dienste", "Dienstarten", "org.edit"],
     ["einstellungen", "Einstellungen", null],
     ["mitnahme", "Datenmitnahme", "org.edit"],
@@ -90,6 +92,19 @@ export const BEREICHE = [
 ];
 export const NAV_KUNDE = BEREICHE.flatMap((b) => b.views);
 
+/**
+ * Ansicht „Betrieb“ (M-UI-3): die Leitung (org.edit) wie bisher; dazu die Planung, für die App.jsx (Betrieb) eine eigene, schmalere
+ * Ansicht zeigt — nur wenn Person UND Zugang die Planung sind (wie die Abzweigung in App.jsx nach der Rolle der Person; ein Zugang
+ * einer anderen Rolle bekommt so keine Ansicht). Nur Anzeige und Navigation; Schalten bleibt org.edit, der Server prüft jeden Schreibweg.
+ * @param {any} sitz
+ */
+export function betriebAnsichtErlaubt(sitz) {
+  if (!sitz || !sitz.person) return false;
+  if (darf(sitz, "org.edit")) return true;
+  const zugang = typeof sitz.zugangRolle === "string" && sitz.zugangRolle ? sitz.zugangRolle : sitz.person.rolle;
+  return sitz.person.rolle === "planer" && zugang === "planer";
+}
+
 /** Darf diese Sitzung die Ansicht öffnen? Die dritte Spalte in BEREICHE. */
 export function ansichtErlaubt(sitz, recht) {
   /* WP-27: „BR:recht" nur für den Betriebsrat mit dem Recht; „OHNE_BR:recht"
@@ -100,6 +115,7 @@ export function ansichtErlaubt(sitz, recht) {
   if (recht && recht.startsWith("OHNE_BR_KUNDE:"))
     return sitz.person.rolle !== "betriebsrat" && sitz.zugangRolle !== "kunde" && darf(sitz, recht.slice(14));
   if (recht === "SCHICHT") return sitz.person.imSchichtdienst !== false;   // Geschäftszimmer fährt keine Schicht
+  if (recht === "BETRIEB") return betriebAnsichtErlaubt(sitz);
   if (recht && recht.startsWith("PAKET:")) {
     const [paket, zusatz] = recht.slice(6).split("|");
     return kann(sitz.mandant, paket) && (!zusatz || darf(sitz, zusatz));

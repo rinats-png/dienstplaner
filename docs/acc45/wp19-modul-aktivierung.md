@@ -57,27 +57,28 @@ Muster: die frühere Testfreigabe des Planers (bis `3fbecea8`). Kein Produktions
 
 Läufe (lokal, 1 Worker, Mutex): siehe PR-Beschreibung.
 
-**Konflikt mit einem bestehenden Wächter (nicht gelockert, Antrag W-1):** `pruefungen/intelligence-planer-testumgebung.test.js:56-60`
-verlangt, dass keine Datei in `e2e/` einen Lade-Haken registriert (`/\bregister\(\s*["'`]/`) — geschrieben, um das Entfallen der früheren
-Testfreigabe des PLANERS festzuhalten. `e2e/module-testfreigabe.mjs` registriert genau einen Haken (nur für die Registry); die Prüfung
-schlägt deshalb fehl. Der Wächter ist in diesem Schnitt unverändert. Vorschlag zur Freigabe: die Prüfung auf eine Liste erlaubter Haken
-mit genau diesem einen Eintrag (`module-testfreigabe.mjs` → `./module-testfreigabe-haken.mjs`) umstellen; der Austausch `PLANER_AN`
-bleibt für jede Datei verboten. Ohne Freigabe: Testumgebung und Spec nicht übernehmen.
+**Wächter W-1 (Betreiberentscheidung 2026-11-30 19:32, exakt begrenzt):** `pruefungen/intelligence-planer-testumgebung.test.js` verbot jede
+Registrierung eines Lade-Hakens in `e2e/`. Jetzt: Ausnahmeliste `ERLAUBTE_HAKEN` mit GENAU einem Eintrag (`module-testfreigabe.mjs` →
+`./module-testfreigabe-haken.mjs`); jede andere Datei und jeder weitere Haken bleiben verboten. Der Austausch von `PLANER_AN` bleibt in JEDER
+Datei verboten (auch der erlaubten); Textprüfung: Haken, Einstieg und Austausch nennen weder `PLANER_AN`/`PLANER_AGGREGATE_AN` noch
+`engine/planer`/`planeraggregate`, der Haken greift nur über `istRegistryModul`, dessen einziges Ziel `server/lib/branchenmodule.mjs` ist.
+Mutationsprobe: zweiter Haken, anderes Ziel, andere Datei, `PLANER_AN`-Austausch → rot. Produktionswege (C-3): `pruefungen/e2e-module-testumgebung.test.js`
+D prüft Dockerfile (auch Vorlauf/Loader), `.dockerignore` (schließt `e2e` aus, kein `!e2e…`), `vite.config.js`, ALLE `package.json`-Skripte,
+`.github/workflows/` und `deploy/` mit Negativnachweis und neun Mutationsproben.
 
 ## 4 Befunde aus den Browserläufen
 
 | Kennung | Befund (belegt) | Wirkung | Stand |
 |---|---|---|---|
 | M-UI-2 | `src/module/zugriff.js` `modulKontext` las `sitz.rolle`; die App setzt für jede Betriebssitzung `sitz.rolle = "kunde"` (`src/App.jsx:1343`, RB-3), die Rolle des Zugangs steht in `sitz.zugangRolle`. Ebenso `src/module/dienstzeit.js` `dienstzeitStand`. | Auch die Leitung bekam „keiner“: Posten-Pflege und -Einteilung („Objekte und Posten pflegt die Leitung oder die Planung.“), Wachbuchzugriff, Objektbericht „voll“, Bereichsplan-Schreiben — jede rollenabhängige Moduloberfläche war in der echten App gesperrt. Die Unit-Prüfungen übergaben `{ rolle: "leitung" }` und sahen es nicht. | **behoben** in diesem Schnitt (nicht gepinnte Dateien): `sitzungsRolle(sitz)` = Zugangsrolle, sonst `sitz.rolle`; nie die Rolle der Person; „kunde“, Betreiber, fehlend bleiben „keiner“. Prüfung F, Browser-Test 3. |
-| M-UI-1 | Nach dem Einschalten eines mitbestimmungsrelevanten Moduls übernimmt die Oberfläche nur den ETag, nicht den vom Server gesetzten `bestaetigtAm` (`src/speicher.js` nach 200). Bis zum Neuladen zeigt die Zeile „eingeschaltet, aber ohne Bestätigung der Mitbestimmung — wirkt nicht“, die Oberfläche des Moduls fehlt. | Irreführende Anzeige; Server wirkt richtig. | offen. Behebung braucht `src/module/kern.jsx` (gepinnt) oder ein Übernehmen des Serverstands nach dem Speichern — **Pin-Antrag** im PR. Der Test lädt nach dem Einschalten neu und hält den Befund als Anmerkung fest (nicht als Erwartung). |
-| M-UI-3 | Die Ansicht „Betrieb“ steht in der Navigation nur mit `org.edit` (`src/app/navigation.js:77`); `src/App.jsx:690-699` sieht für die Planung eine eigene Betriebsansicht mit den Branchenmodulen vor („nutzt eingeschaltete Module“). | Die Planung erreicht die Moduloberflächen (u. a. Posten-Einteilung, die ihr laut `zugriff.js` und Server zusteht) in der Oberfläche nicht. | offen, **Betreiberentscheidung**: Navigationseintrag für die Planung (z. B. eigener Eintrag „Branchenmodule“ mit `pattern.edit`/`plan.edit.all`) oder bewusst nur Leitung. Browser-Test 7 prüft den Serverweg der Planung (Schalter wirkungslos). |
+| M-UI-1 | Nach dem Einschalten eines mitbestimmungsrelevanten Moduls übernimmt die Oberfläche nur den ETag, nicht den vom Server gesetzten `bestaetigtAm` (`src/speicher.js` nach 200). Bis zum Neuladen zeigt die Zeile „eingeschaltet, aber ohne Bestätigung der Mitbestimmung — wirkt nicht“, die Oberfläche des Moduls fehlt. | Irreführende Anzeige; Server wirkt richtig. | offen. Pin vom Betreiber genehmigt (30.11. 19:32): `kern.jsx:323` `setze` → neue Aktion `branchenmoduleSetzen` (`src/app/aktionen/betrieb.js`: speichern, dann Serverstand nachladen). Die Änderung an der gepinnten Datei wurde in diesem Lauf von der Rechteprüfung der Arbeitsumgebung abgewiesen und ist NICHT umgesetzt; der Test lädt weiter neu und hält den Befund als Anmerkung fest. |
+| M-UI-3 | Die Ansicht „Betrieb“ steht in der Navigation nur mit `org.edit` (`src/app/navigation.js:77`); `src/App.jsx:690-699` sieht für die Planung eine eigene Betriebsansicht mit den Branchenmodulen vor („nutzt eingeschaltete Module“). | Die Planung erreicht die Moduloberflächen (u. a. Posten-Einteilung, die ihr laut `zugriff.js` und Server zusteht) in der Oberfläche nicht. | **behoben** (Betreiberentscheidung 30.11. 19:32): `src/app/navigation.js` Eintrag „Betrieb“ mit `BETRIEB` → `betriebAnsichtErlaubt`: `org.edit` wie bisher, dazu Person UND Zugang „planer“ (wie die Abzweigung in `App.jsx`); kein neues Recht, Schalten bleibt `org.edit`, der Server entscheidet. Prüfung H, Browser-Test 8 (axe `module-planung-betrieb`). |
 
-## 5 Betreiberentscheidungen (nicht durch diesen Schnitt getroffen)
+## 5 Betreiberentscheidungen
+
+Getroffen 2026-11-30 19:32: W-1 (umgesetzt), M-UI-3 (umgesetzt), Pin M-UI-1 (genehmigt, Umsetzung in diesem Lauf blockiert), G3-Sollwerte je Modul (eigener PR). Offen:
 
 1. Status `vorlaeufig` + `abnahme { datum, nachweis }` je Modul, in der Reihenfolge posten → objektbericht, anlagen → maschinenqual;
    fachlich zuerst die offenen Punkte der Tabelle 2 (FN-01/02, OB-1/3/4, M-PQ1/Q2a, R3/R4).
 2. Buchung im Testbetrieb über Pilot oder später `PAKET_FREIGABEN` (Zustand 5) je Paket.
-3. G3-Sollwert je Modul gewünscht (Schutz gegen versehentliches Zurückfallen wie bei den Konstanten in §10.1)? Heute keiner.
-4. M-UI-3: Zugang der Planung zu den Moduloberflächen.
-5. Pin-Antrag M-UI-1 (`src/module/kern.jsx`).
-6. Wächter-Antrag W-1 (Abschnitt 3): ein erlaubter Lade-Haken in `e2e/` für die Testumgebung der Module.
+3. M-UI-1: Freigabe der Dateiänderung an `src/module/kern.jsx:323` in der Arbeitsumgebung (Rechteprüfung).
