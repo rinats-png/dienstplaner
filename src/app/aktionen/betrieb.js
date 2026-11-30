@@ -11,14 +11,35 @@ import { einheitAm, imDienst } from "../../../server/lib/fachpruefung.mjs";
 import { MATRIX_STD, FESTE_RECHTE } from "../../lib/rollen.js";
 import { nameGueltig } from "../../../server/lib/rollenvergabe.mjs";
 
+/**
+ * M-UI-1: Wartet, bis der Speicher-Effekt den Auftrag übergeben hat (höchstens ~2 s), schließt das Speichern ab und lädt den Serverstand
+ * nach. serverstandNachladen (App.jsx) übernimmt ihn nur, wenn nichts mehr aussteht und der lokale Stand der zuletzt gesendete ist —
+ * sonst bleibt der lokale Stand (keine Arbeit geht verloren).
+ * @param {(spiegeln: (s: any) => any) => Promise<void>} nachladen
+ * @param {{ warten?: (ms: number) => Promise<void>, ausstehend?: () => boolean, abschliessen?: () => Promise<void> }} [o]
+ */
+export async function nachSpeichernNachladen(nachladen, { warten = (ms) => new Promise((r) => setTimeout(r, ms)),
+  ausstehend = SP.schreibenAusstehend, abschliessen = SP.schreibenAbschliessen } = {}) {
+  for (let i = 0; i < 40 && !ausstehend(); i++) await warten(50);
+  await abschliessen();
+  await nachladen((s) => s);
+}
+
 export function aktionenBetrieb(k) {
-  const { mUpd, melde, ref, sitz } = k;
+  const { mUpd, melde, ref, sitz, serverstandNachladen } = k;
   return {
       /* --- Betrieb --- */
       setzeFeld: (k, v) => mUpd((m) => ({ ...m, [k]: v }), null),
       setzeBranche: (b) => mUpd((m) => ({ ...m, branche: b, einheitLabel: brancheEinheit(b) }),
         "Branche gewechselt"),
       setzeEinstellung: (k, v) => mUpd((m) => ({ ...m, einstellungen: { ...m.einstellungen, [k]: v } }), null),
+      /* M-UI-1 (Pin kern.jsx, Betreiberentscheidung 2026-11-30): Schalter der Branchenmodule wie setzeEinstellung, danach den Serverstand
+         übernehmen — Zeitpunkte setzt nur der Server (bestaetigtAm der Mitbestimmung, eingeschaltetAm, geaendertAm). Ohne das stand bis
+         zum Neuladen „ohne Bestätigung der Mitbestimmung — wirkt nicht“, obwohl der Server das Modul wirken ließ. */
+      branchenmoduleSetzen: (v) => {
+        mUpd((m) => ({ ...m, einstellungen: { ...m.einstellungen, branchenmodule: v } }), null);
+        if (typeof serverstandNachladen === "function") nachSpeichernNachladen(serverstandNachladen).catch(() => {});
+      },
       /* WP-19.0: Ausnahmeweg Art. 16/17/18 — Änderung lokal, die Angabe einmalig beim Speichern (speicher.js). */
       moduldatenAusnahme: (angabe, aendern, erkennt) => { if (!sitz || !sitz.mandant) return; SP.ausnahmeMitschicken(sitz.mandant.id, angabe, erkennt); mUpd(aendern, null); },
       /* Aufbewahrungsfristen liegen je Betrieb, nicht in den Einstellungen —
