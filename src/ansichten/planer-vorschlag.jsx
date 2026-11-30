@@ -29,7 +29,7 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { Card, Btn, Feldfehler } from "../ui/bausteine.jsx";
 import { fKurz, DOW } from "../lib/datum.js";
 import { dow } from "../regelwerk.js";
-import { planerRechte, planerZustand, vorschlagErstellenGrund, vorschlagZeilen, ablehnungen, unterbesetztAnzeige, andererMonatHinweis } from "../lib/planer-oberflaeche.js";
+import { planerRechte, planerZustand, vorschlagErstellenGrund, vorschlagZeilen, ablehnungen, unterbesetztAnzeige, andererMonatHinweis, planerLaufText } from "../lib/planer-oberflaeche.js";
 import { berichtAnzeige, BERICHT_TEXTE } from "../lib/planer-bericht.js";
 import * as SP from "../speicher.js";
 
@@ -57,6 +57,7 @@ export const VORSCHLAG_TEXTE = Object.freeze({
   bestaetigenHinweis: "Mit der Bestätigung werden genau diese Einteilungen in den Plan eingetragen. Beschäftigte werden dabei nicht benachrichtigt. Bis zum genannten Datum lässt sich die Übernahme zurücknehmen.",
   verwerfen: "Vorschlag verwerfen",
   laeuft: "Wird ausgeführt …",
+  berechnungAbbrechen: "Berechnung abbrechen",   // B-4 Schritt 2: der Vorschlag rechnet im Hintergrund
   nichtMoeglich: "Nicht möglich",
   ergebnisTitel: "Übernahme gespeichert",
   keineMitteilung: "Es wurde keine Benachrichtigung an Beschäftigte versendet; die Planfreigabe bleibt ein eigener Schritt.",
@@ -155,7 +156,7 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
   vorschlag = null, bericht = null, auswahl = [], geprueft = null, abgelehnt = [], ergebnis = null, rueckErgebnis = null,
   liste = { zustand: "laden", eintraege: [], text: "" }, rueck = null, status = null, ansageArt = null, ergebnisRef = null, rueckRef = null,
   onErstellen = () => {}, onToggle = () => {}, onAlle = () => {}, onKeine = () => {}, onPruefen = () => {}, onBestaetigen = () => {}, onVerwerfen = () => {},
-  onListeNeu = () => {}, onRueckPruefen = () => {}, onRueckBestaetigen = () => {}, onRueckAbbrechen = () => {} }) {
+  onListeNeu = () => {}, onRueckPruefen = () => {}, onRueckBestaetigen = () => {}, onRueckAbbrechen = () => {}, lauf = null, onBerechnungAbbrechen = () => {} }) {
   const T = VORSCHLAG_TEXTE;
   const monat = `${ym.slice(5, 7)}/${ym.slice(0, 4)}`;
   const gewaehlt = new Set(auswahl);
@@ -182,6 +183,7 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
         <section aria-label={T.erstellen}>
           <Btn kind="primary" disabled={!!erstellenGrund || beschaeftigt} onClick={onErstellen}>{beschaeftigt ? T.laeuft : T.erstellen}</Btn>
           {erstellenGrund && <p>{erstellenGrund}</p>}
+          {lauf && <p role="status" data-testid="planer-vorschlag-lauf">{lauf}{" "}<Btn size="sm" kind="quiet" onClick={onBerechnungAbbrechen}>{T.berechnungAbbrechen}</Btn></p>}
         </section>
 
         {bericht && <Erfuellungsbericht b={bericht} />}
@@ -277,11 +279,14 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
   const [rueck, setRueck] = useState(null);
   const [status, setStatus] = useState(null);
   const [beschaeftigt, setBeschaeftigt] = useState(false);
+  const [lauf, setLauf] = useState(null);   // Stand der Berechnung im Hintergrund (Text), nur während des Erstellens
   const [ansageArt, setAnsageArt] = useState(null);   // was die eine Ansage-Region gerade sagt
   const sperre = useRef(false);        // Mehrfachklick: steht vor dem ersten await, anders als der Zustand
   const zaehler = useRef(0);           // veraltete Antworten der Liste verwerfen
   const aktRef = useRef(akt);
   aktRef.current = akt;
+  const rechnetHier = useRef(false);   // läuft gerade die Berechnung DIESER Fläche? (nur dann bricht ein Monatswechsel sie ab)
+  const abbrechenHier = () => { if (rechnetHier.current && aktRef.current && typeof aktRef.current.planerBerechnungAbbrechen === "function") aktRef.current.planerBerechnungAbbrechen(); };
   const ymRef = useRef(ym);            // der Monat, der jetzt angezeigt wird: nach jedem await prüfen, ob die Anfrage noch zu ihm gehört
   ymRef.current = ym;
   const epoche = useRef(0);            // zählt jeden Monatswechsel: Dez → Jan → Dez während einer Anfrage ist nicht derselbe Stand wie davor
@@ -294,7 +299,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
 
   const alleZurueck = () => { setVorschlag(null); setAuswahl([]); setGeprueft(null); setAbgelehnt([]); setErgebnis(null); setRueckErgebnis(null); setRueck(null); setStatus(null); setAnsageArt(null);
     setListe({ zustand: "laden", eintraege: [], text: "" }); };
-  useEffect(() => { epoche.current += 1; alleZurueck(); }, [ym]);   // ein Vorschlag gilt für genau einen Monat
+  useEffect(() => { epoche.current += 1; alleZurueck(); return abbrechenHier; }, [ym]);   // ein Vorschlag gilt für genau einen Monat; Monatswechsel und Verlassen beenden die eigene Berechnung
   useEffect(() => { if (ergebnis && ergebnisKopf.current) ergebnisKopf.current.focus(); }, [ergebnis]);
   useEffect(() => { if (rueckErgebnis && rueckKopf.current) rueckKopf.current.focus(); }, [rueckErgebnis]);
 
@@ -335,7 +340,10 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
 
   const erstellen = () => ausfuehren(async (monat, gilt) => {
     setErgebnis(null); setRueckErgebnis(null); setGeprueft(null); setAbgelehnt([]); setRueck(null);
-    const r = await planerAktion().planerVorschlagErzeugen(monat);
+    rechnetHier.current = true;
+    let r;
+    try { r = await planerAktion().planerVorschlagErzeugen(monat, { fortschritt: (f) => { if (gilt()) setLauf(planerLaufText(f)); } }); }
+    finally { rechnetHier.current = false; setLauf(null); }
     if (!gilt()) return;   // anderer Monat: am Plan hat sich nichts geändert, der Vorschlag verfällt am Server
     if (!r.ok) { setVorschlag(null); setAuswahl([]); setStatus(statusAus(r)); return; }
     const d = r.daten;
@@ -404,7 +412,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
   return <PlanerVorschlagAnsicht m={m} ym={ym} offen={offen} onOffen={() => setOffen((o) => !o)} erstellenGrund={vorschlagErstellenGrund(z)} beschaeftigt={beschaeftigt}
     vorschlag={vorschlag ? { zeilen, offen: vorschlag.offen } : null} bericht={berichtModell} auswahl={auswahl} geprueft={geprueft && geprueft.schluessel === schluessel ? geprueft : null}
     abgelehnt={abgelehnt} ergebnis={ergebnis} rueckErgebnis={rueckErgebnis} liste={liste} rueck={rueck} status={status}
-    ansageArt={ansageArt} ergebnisRef={ergebnisKopf} rueckRef={rueckKopf}
+    ansageArt={ansageArt} ergebnisRef={ergebnisKopf} rueckRef={rueckKopf} lauf={lauf} onBerechnungAbbrechen={abbrechenHier}
     onErstellen={erstellen} onToggle={umschalten} onAlle={() => waehle(zeilen.map((x) => x.index))} onKeine={() => waehle([])} onPruefen={pruefen}
     onBestaetigen={bestaetigen} onVerwerfen={() => { setVorschlag(null); setAuswahl([]); setGeprueft(null); setAbgelehnt([]); setStatus(null); setAnsageArt(null); }}
     onListeNeu={() => ladeListe(ym)} onRueckPruefen={rueckPruefen} onRueckBestaetigen={rueckBestaetigen} onRueckAbbrechen={() => setRueck(null)} />;

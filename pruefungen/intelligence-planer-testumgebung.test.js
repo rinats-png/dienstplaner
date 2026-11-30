@@ -278,7 +278,18 @@ describe("4. Echter Server mit synthetischem Seed", { timeout: 300_000 }, () => 
         ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
       return { status: a.status, d: await a.json().catch(() => ({})) };
     };
-    return { j, async tokens(codes) { const t = {}; for (const [k, c] of Object.entries(codes)) t[k] = (await j("/api/anmelden", { zugangscode: c })).d.token; return t; } };
+    /** B-4 Schritt 2: POST /api/planer-vorschlag antwortet 202 { auftragId }; abfragen bis zum Endzustand, Antwort in der früheren Form. */
+    const vorschlag = async (body, token) => {
+      const s = await j("/api/planer-vorschlag", body, token);
+      if (s.status !== 202) return s;
+      for (let i = 0; i < 2400; i++) {
+        const a = await j(`/api/planer-auftrag/${s.d.auftragId}`, null, token);
+        if (a.status !== 200 || !["wartet", "laeuft"].includes(a.d.zustand)) return a.d.ergebnis ? { status: a.d.ergebnisStatus, d: a.d.ergebnis } : { status: a.status, d: a.d };
+        await new Promise((res) => setTimeout(res, 50));
+      }
+      throw new Error("Planer-Auftrag endet nicht");
+    };
+    return { j, vorschlag, async tokens(codes) { const t = {}; for (const [k, c] of Object.entries(codes)) t[k] = (await j("/api/anmelden", { zugangscode: c })).d.token; return t; } };
   }
 
   beforeAll(async () => {
@@ -297,7 +308,7 @@ describe("4. Echter Server mit synthetischem Seed", { timeout: 300_000 }, () => 
       const t = await k.tokens(codes);
       for (const r of SEHEN) {
         expect(t[r], r).toBeTruthy();
-        const v = await k.j("/api/planer-vorschlag", { ym: PLANER_YM }, t[r]);
+        const v = await k.vorschlag({ ym: PLANER_YM }, t[r]);
         expect([v.status, v.d.code], r).toEqual([409, "planer-nicht-freigegeben"]);
         const u = await k.j("/api/planer-uebernahme", { vorschlag: `pv-${"0".repeat(32)}`, auswahl: [0], bestaetigt: true }, t[r]);
         expect([u.status, u.d.code], r).toEqual([409, "planer-nicht-freigegeben"]);
@@ -305,9 +316,9 @@ describe("4. Echter Server mit synthetischem Seed", { timeout: 300_000 }, () => 
         expect([l.status, l.d.eintraege], r).toEqual([200, []]);
       }
       /* Eingeschleuste Freigabe in der Anfrage wirkt nie. */
-      const x = await k.j("/api/planer-vorschlag", { ym: PLANER_YM, freigabe: true }, t.leitung);
+      const x = await k.vorschlag({ ym: PLANER_YM, freigabe: true }, t.leitung);
       expect(x.status).not.toBe(201);
-      for (const r of NIE) expect((await k.j("/api/planer-vorschlag", { ym: PLANER_YM }, t[r])).d.code, r).toBe("keine-berechtigung");
+      for (const r of NIE) expect((await k.vorschlag({ ym: PLANER_YM }, t[r])).d.code, r).toBe("keine-berechtigung");
     } finally { await stoppen(s); }
   });
 
@@ -317,7 +328,7 @@ describe("4. Echter Server mit synthetischem Seed", { timeout: 300_000 }, () => 
     try {
       const k = klient(s.basis);
       const t = await k.tokens(codes);
-      const v = await k.j("/api/planer-vorschlag", { ym: PLANER_YM }, t.leitung);
+      const v = await k.vorschlag({ ym: PLANER_YM }, t.leitung);
       expect(v.status, JSON.stringify(v.d).slice(0, 200)).toBe(201);
       expect(v.d.eintraege.length).toBeGreaterThan(0);
       expect(v.d.offen).toBeGreaterThan(0);                         // lösbare und offene Lücken
@@ -327,8 +338,8 @@ describe("4. Echter Server mit synthetischem Seed", { timeout: 300_000 }, () => 
       expect(vt.vorgaben.find((x) => x.vorgabeId === "vt-klein").kleineGruppe).toBe(true);
       expect(v.d.bericht.konflikte.length).toBeGreaterThan(0);
       expect(JSON.stringify(v.d)).not.toMatch(new RegExp(PERSONEN_NAMEN.A.map((x) => x.split(" ")[1]).join("|")));   // keine Namen in Antworten
-      expect((await k.j("/api/planer-vorschlag", { ym: PLANER_YM }, t.planer)).status).toBe(201);
-      for (const r of NIE) expect((await k.j("/api/planer-vorschlag", { ym: PLANER_YM }, t[r])).d.code, r).toBe("keine-berechtigung");
+      expect((await k.vorschlag({ ym: PLANER_YM }, t.planer)).status).toBe(201);
+      for (const r of NIE) expect((await k.vorschlag({ ym: PLANER_YM }, t[r])).d.code, r).toBe("keine-berechtigung");
       /* Mandantentrennung im selben Raum. */
       expect((await k.j("/api/planer-uebernahme", { vorschlag: v.d.vorschlag, auswahl: [0], bestaetigt: true }, t.leitungB)).d.code).toBe("vorschlag-unbekannt");
       const u = await k.j("/api/planer-uebernahme", { vorschlag: v.d.vorschlag, auswahl: [0], bestaetigt: true }, t.leitung);
@@ -406,7 +417,9 @@ describe("5. Seed und Spec", () => {
     expect(spec.includes('knopf(page, "Vorschlag erstellen").click();')).toBe(false);
     const zahl = (re) => (spec.match(re) || []).length;
     expect(zahl(/wegAntwort\(page, "planer-uebernahme", \(\) => .*, 200\);/g)).toBe(2);
-    expect(zahl(/wegAntwort\(page, "planer-vorschlag", \(\) => .*, 201\);/g)).toBe(2);
+    /* B-4 Schritt 2: der Start antwortet 202 { auftragId }; danach wartet jede Stelle auf den fertigen Auftrag (Endzustand mit 201-Datensatz). */
+    expect(zahl(/wegAntwort\(page, "planer-vorschlag", \(\) => .*, 202\);\r?\n\s+await auftragFertig\(page\);/g)).toBe(2);
+    expect(spec).toContain('toEqual({ zustand: "fertig", code: null, ergebnisStatus: 201 })');
     expect(zahl(/await schreibruhe\(page\);\r?\n\s+await wegAntwort\(/g)).toBe(2);
     /* Dritter Anlauf (CI #631, 409 seit-vorschlag-geaendert): vor jedem „Vorschlag erstellen“ erst Schreibruhe, dann ruhiger Stand
        (zweimal gleich gelesen, Bedingung mit Obergrenze, keine feste Wartezeit), erst danach die Bedienung. */

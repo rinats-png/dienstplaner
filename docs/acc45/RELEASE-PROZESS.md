@@ -1,4 +1,4 @@
-# Release-Prozess (REL-1, Stand 2026-11-27)
+# Release-Prozess (REL-1, Stand 2026-11-29)
 
 Diese Richtlinie legt fest, wie ein Stand von `integration/release-v4` in die Produktion kommt. Sie wiederholt
 vorhandene Dokumente nicht, sie verweist darauf. Lückenanalyse: [RELEASE-LUECKENANALYSE-2026-11-20.md](RELEASE-LUECKENANALYSE-2026-11-20.md).
@@ -13,6 +13,9 @@ Kadenz „höchstens ein Release je Woche (Vorschlag)“, jetzt die vom Betreibe
 (Kandidat, Bildabfrage, Nachweise) und Wechselregel; (2) §3 Rolle Claude: „Kandidat nach `main`“ ohne Merge-Freigabe (der Rest der Zeile war schon durch #529 berichtigt: der Betreiber löst
 den Bildbau aus); (3) §4: der seit #598 notwendige Migrationsnachweis am Digest; (4) neuer §9: die tägliche Release-Manager-Routine als
 Beschreibung. Das Titeldatum ist auf 2026-11-27 aktualisiert (der Struktur-Test bindet nur noch das Datumsformat); die ältere Fassung stammt vom 2026-11-20, der Stand einzelner Abschnitte steht jeweils im Text.
+
+**Ergänzung 2026-11-29 (Testrelease, nur Text, keine Gate-Regel geändert).** Neuer §11 und eine Zeile der Kadenz-Tabelle in §2 für den
+synthetischen Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Titeldatum 2026-11-29.
 
 ## 1. Begriffe
 
@@ -63,6 +66,7 @@ Vorschlag „höchstens ein Release je Woche“; das widersprach der beauftragte
 | Staging | alle 12 bis 24 h | nur bei freigabefähigen Änderungen seit dem letzten Staging-Stand. **Heute nicht wirksam:** das Runner-Staging (`staging-gate.yml`) ist ausgeschaltet, solange der Betreiber `STAGING_GATE_AKTIV` nicht setzt (§7); bis dahin gibt es keinen Staging-Takt |
 | Produktion | 3 bis 7 Tage | nur wenn G1 bis G10 auf dem Kandidaten GO sind. Mindestabstand 72 h zwischen zwei Releases bleibt (Beobachtungsphase Phase 6, 24 h, und eine Sicherungsrunde) |
 | Sicherheitskorrektur | beschleunigt | darf den Abstand unterschreiten; die Gates gelten trotzdem alle |
+| Testrelease (synthetischer Live-Testbetrieb, §11) | gebündelt, nach Bedarf | alle Gates G1 bis G10 GO wie bei Produktion; der 72-h-Abstand gilt hier nicht (Betreiberentscheidung 2026-11-29), auch nicht für die Fehlerkorrekturen dazu; die Fristen aus Gates und Runbook bleiben (§11) |
 
 Keine künstlichen Releases ohne Mehrwert: Sind seit dem Stand `aktiv` keine freigabefähigen Änderungen hinzugekommen, entfällt der Schnitt.
 Die Website ist ein eigenes Release-Produkt mit eigenem Zyklus (Betreiber 2026-11-24, Option A); diese Richtlinie regelt nur die App.
@@ -405,6 +409,38 @@ Maßgeblich ist die Spalte „Nötig für alle Funktionen?“. „Nein“ heißt
 6. **Browser-E2E des Dateiimports (A1, noch offen).** Wirkung: Der Dateiweg ist im Browser nicht durchgespielt (Server-Tests belegen alle 20 Fälle, `docs/acc45/IMP-8-TESTMATRIX.md`). Nächster Schritt: Server-Schalter in der E2E-Umgebung setzen und eine kleine CSV-Strecke mit synthetischen Daten prüfen.
 
 Nicht in dieser Liste, weil Betreiber- oder Einrichtungsaufgabe: Mail/Push (E-9), Branch-Schutz, Fachfragen (WP16C-Q10, LOHN-A-6) und rechtliche Freigaben; sie stehen in `docs/acc45/BETREIBERAUFGABEN.md` und `RELEASE-UNFERTIG.json`.
+
+## 11. Testrelease (synthetischer Live-Testbetrieb, Betreiberentscheidung 2026-11-29)
+
+Anlass: Betreiberentscheidung 2026-11-29 (abends): kontrollierter Live-Testbetrieb auf dem bestehenden IONOS-Server, nur mit synthetischen
+Testbetrieben und Testpersonen. **Kein Marktrelease.** Dieser Abschnitt ändert keine Gate-Regel und kein Werkzeug; er beschreibt, wie der
+vorhandene Mechanismus (§5, §6) für diesen Einsatz genutzt wird. Offene Paketstatus, externe Fachfragen und ausstehende Marktfreigaben
+verhindern den Testbetrieb nicht pauschal; G8 und G9 sind dafür per Betreiber-Annahme GO; die Befunde bleiben offen. Das ist keine Abnahme des Gesamtprodukts.
+
+| Punkt | Regel |
+|---|---|
+| Gates | G1 bis G10 gelten unverändert; die Endprüfung mit Exit 0 ist Pflicht (§4 Phase 2b). Es gibt keine Release-Klasse „test“ im Werkzeug und keine Übersteuerung |
+| G8, G9 | Offene P0/P1-Pakete und -Befunde im Kandidaten nimmt der Betreiber über die vorhandenen Einträge `akzeptiertePakete` und `akzeptierteBefunde` der Freigabedatei an (§5), je Eintrag einzeln mit `id` und dem Grund „Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus <Status> bleibt unverändert; keine Marktfreigabe“. `<Status>` ist der wahre Status aus `docs/acc45/work-packages.json`; der Paketstatus wird dafür nicht geändert. Nicht annehmbar bleibt, was G9 auch mit Annahme sperrt (unbekanntes `REL-`-Paket, ungültige ID oder ungültiger `strang`, §6). Bei den sieben Sicherheits- und Datenbefunden der Tabelle „Einzelannahme“ steht im Entwurf kein vorbefüllter Grund, sondern `grund: null`: das Schema (G10) lehnt die Datei dann ab, bis der Betreiber jeden Eintrag einzeln bewertet und selbst begründet hat |
+| Was die Annahme nicht ersetzt | Review (G2), CI (G1), Schalter und Vorlagenbindung (G3), Bild und Freigabeliste (G4), Migration mit Nachweis am Digest (G5), Sicherung, Restore-Probe und die Erstwechsel-Bedingungen E1–E15 (G6), Rückweg (G7), Freigabedatei und Vier-Augen (G10, E14). Berechtigungen, Mandantentrennung und sichere Speicherung bleiben. Ein nachgewiesener Befund mit Gefahr für Daten (auch Datenschutz), Zugänge oder Serverbetrieb blockiert den Kandidaten, außer der Betreiber nimmt ihn einzeln mit Risiko und Gegenmaßnahme an (siehe Tabelle unter diesem Abschnitt); Sicherheitsbefunde stehen in der Freigabedatei und im Bericht ausdrücklich da und werden nicht versteckt |
+| Abstand | Der Mindestabstand 72 h aus §2 gilt nicht für gebündelte Testreleases und ihre Fehlerkorrekturen. Er steht nur in dieser Richtlinie, nicht im Werkzeug. Es bleiben die Fristen aus Gates und Runbook: Sicherung höchstens 26 h, Restore-Probe und Widerrufbuch-Probe höchstens 35 Tage (G6), die Fristen nach T0 (Runbook N1 bis N4); die Beobachtung nach §4 Phase 6 beginnt mit jedem Wechsel neu |
+| Erstwechsel | Der erste Testrelease ist der Erstwechsel `v4-r1` (Basis `274bfa0`, vor T0, bis 2026-12-31 UTC); für ihn gilt die Ausnahme der Widerrufbuch-Probe (§8) mit allen Bedingungen E1–E15. Fehlerkorrekturen danach sind Folge-Releases (`v4-r2` …) mit eigener Freigabedatei: G6 verlangt dann Sicherung, Restore-Probe und Widerrufbuch-Probe ohne Ausnahme sowie `NACHHOL-GO` für `v4-r1` |
+| Entwurf der Freigabedatei | [vorlagen/v4-r1.freigabe.ENTWURF.json](vorlagen/v4-r1.freigabe.ENTWURF.json) (Stand Kopf `cc12237a`, G8 16 und G9 11 Einträge): `null` an allen Stellen, die der Betreiber liefert, auch beim `grund` der sieben Sicherheits- und Datenbefunde (Tabelle „Einzelannahme“). Der Entwurf liegt bewusst nicht unter `docs/acc45/releases/`, weil das Werkzeug dort jede frühere Fassung auswertet (E15, frühere Kandidaten). Der Betreiber rechnet die G8/G9-Liste am endgültigen Schnitt mit `node werkzeug/release-kandidat.mjs` nach, prüft jeden Eintrag, füllt die Felder und bringt die Datei als `docs/acc45/releases/v4-r1.freigabe.json` per PR nach `main` (Code-Owner-Freigabe des Inhabers, E14) |
+| Status | Paketstatus, Statusberichte und `freigabeBereit` bleiben wahr. Ein Testrelease ist keine fachliche Abnahme und keine Marktfreigabe; eine Annahme in der Freigabedatei macht kein Paket fertig |
+
+**Einzelannahme der sieben Sicherheits- und Datenbefunde (Entwurf `v4-r1`, Stand Kopf `cc12237a`).** Diese Befunde nimmt der Betreiber nicht durch bloßes
+Füllen der `null`-Felder an: Er bewertet jede Zeile einzeln und schreibt Risiko und Gegenmaßnahme in den `grund` seines Eintrags (die Einträge in
+`akzeptiertePakete` und `akzeptierteBefunde` zu ABN-A2 und WP-14c tragen denselben `null`-Grund). Die Spalten fassen nur den vorhandenen SSOT-Befund
+zusammen (`docs/acc45/work-packages.json`, Feld und Dokument je Zeile genannt); sie sind keine neue Bewertung und keine Betreiberentscheidung.
+
+| ID | Risiko (Kurzfassung aus dem SSOT-Befund) | Gegenmaßnahme (laut SSOT) | Betreiber entscheidet | Fundstelle |
+|---|---|---|---|---|
+| ABN-S2 | Flut aus ca. 45 Herkünften sperrt Betreiber-Neuanmeldung und Einladungseinlösung, bei ca. 134 Herkünften auch Leitungen mit gültigem Code; vorbestehend, Einstufung Mittel, in Produktion `274bfa0` schwerer | kein Fix vorhanden; Bewertung empfiehlt TEILWEISE: Annahme für Pilot Form I nur mit S2-d und S2-e, S2-b vor Pilot Form II, S2-a als eigenes Paket (Vorschlag, keine Betreiberentscheidung) | Annahme ja/nein, einzeln begründet | `work-packages.json` ABN-S2 (Titel, Notiz); `SICHERHEITSBEWERTUNG-ABN-A2-S2.md` |
+| ABN-S2-b | Einlösen (`POST /api/einladung/annehmen`) hat keine eigene Bremsart und füllt `anmelden:gesamt` | eigene Art für das Einlösen (Vorschlag der Bewertung: je Herkunft wie anmelden, Gesamt 200 je 300 s), Grenzwerte erst nach Messung und Betreiberentscheidung; verbindlich vor Pilot Form II und vor kommerziellem Betrieb; nicht umgesetzt | Annahme ja/nein, einzeln begründet | `work-packages.json` ABN-S2-b (Titel, Akzeptanz); `SICHERHEITSBEWERTUNG-ABN-A2-S2.md` Abschnitte 4.5 und 7 |
+| ABN-S2-de | Auflagen für Pilot Form I offen: Alarm auf `anmelden gebremst (gesamt)`, Betriebsregel „frische Betreibersitzung vor Eingriffen“, Proxy-Vertrauensliste `CENTRIC_VERTRAUTE_PROXYS` | Betreiberhandlung mit Nachweis: Alarm oder tägliche Auswertung eingerichtet (Lesenachweis), Betriebsregel schriftlich bestätigt, `CENTRIC_VERTRAUTE_PROXYS` in der Betriebsumgebung korrekt gesetzt (nur die feste Adresse des Proxys) | Annahme ja/nein, einzeln begründet | `work-packages.json` ABN-S2-de (Titel, Akzeptanz); `SICHERHEITSBEWERTUNG-ABN-A2-S2.md` Abschnitte 2, 7, 7.1 |
+| ABN-A2 | Einladungsbremse: Kernfehler (Leitung konnte sich aussperren) in #534 und #536 behoben und gemergt; Rest R-A2-1R und Punkte aus PR #277 offen; Sicherheitsbewertung vom Betreiber nicht bestätigt | Bestätigung der Bewertung oder Annahme durch den Betreiber (G9 gibt ABN-A2 sonst erst bei INTEGRATED/DONE frei); PR #277 bleibt offen und angehalten | Annahme ja/nein, einzeln begründet | `work-packages.json` ABN-A2 (Notiz); `SICHERHEITSBEWERTUNG-ABN-A2-S2.md` |
+| K4-P1 | ohne Schwärzungs-Wrapper `werkzeug/k4-bericht.mjs` darf kein K4-Bericht den lokalen Rechner verlassen (Datenschutz); Wrapper nicht umgesetzt, Paket zurückgestellt | K4 Pfad 0: kontrollierter Neustart mit sauberem Bestand, kein Altbestandsbericht für `v4-r1`; Echtdaten nur in gesondert abgesicherter lokaler Umgebung, nie an KI-Dienste, öffentliche Runner, Cloud-Dienste oder öffentliche Repo-Bereiche | Annahme ja/nein, einzeln begründet | `work-packages.json` K4-P1 (Notiz, Nachtrag 2026-11-25); `ENTSCHEIDUNGSLISTE.md` Nachtrag 2026-11-25 (b) |
+| WP-07b | Restpunkt N-07b-1: echter 500 nach dem Schreiben unter Last ist auf Staging/VPS nicht geprüft; sechs Szenarien der Akzeptanz sind einzeln belegt, Status bleibt REVIEW (kein PR-Beleg für den Direkt-Merge) | Last-500-Prüfung auf Staging/VPS (Stufe `stagingGeprueft`, offen); alternativ Annahme in `akzeptierteBefunde` | Annahme ja/nein, einzeln begründet | `work-packages.json` WP-07b (Notiz); `wp07b-nachweis.md` |
+| WP-14c | Restrisiken: Alteintrag mit leerer Pause zählt still mit 0; gespeicherte negative Pause zählt als Mehrarbeit; eigene Ansichten ohne Kennzeichnung; der Prüffall sperrt weder Abschluss noch Lohnexport (DATEV-CSV ohne Marke); 24-h-Einsatz (F6/H4) offen | Kennzeichnung „zur Prüfung“ an vier Stellen, ungültige Pausen beim Speichern abgewiesen (422 `PAUSE_UNGUELTIG`) (PR #368); Entscheidungen 2026-11-29: F6a keine Sonderfunktion in V4.0, F6b und F2 Option A; Textvorschlag für die Annahme in `ENTSCHEIDUNGSLISTE.md` Abschnitt E (keine Betreiberentscheidung) | Annahme ja/nein, einzeln begründet | `work-packages.json` WP-14c (Notiz); `wp14c-nachweis.md` |
 
 ## Anhang A — Vorschlag Workflow-Härtung (REL-2, nur Text)
 

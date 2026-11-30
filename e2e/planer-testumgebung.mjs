@@ -87,7 +87,19 @@ export async function planerTestumgebungStarten({ projekte, versatz, weg }) {
     for (const [projekt, raum] of Object.entries(raeume)) {
       const an = await j("/api/anmelden", { zugangscode: codes[raum].leitung });
       if (!an.d.token) throw new Error(`Anmeldung der Leitung im Raum ${projekt} gescheitert (Status ${an.s})`);
-      const v = await j("/api/planer-vorschlag", { ym: PLANER_YM }, an.d.token);
+      /* B-4 Schritt 2: der Vorschlag ist ein Auftrag (202 { auftragId }); wie in der E2E-Spec (auftragFertig) bis zum Ende abfragen und nur
+         `fertig` mit dem bisherigen Datensatz (201) gelten lassen. */
+      const start = await j("/api/planer-vorschlag", { ym: PLANER_YM }, an.d.token);
+      if (start.s !== 202 || typeof start.d.auftragId !== "string") throw new Error(`Vorschlag im Raum ${projekt}: Status ${start.s} ${start.d.code || ""}`);
+      let a = null;
+      for (const bis = Date.now() + 120000; Date.now() < bis;) {
+        a = await j(`/api/planer-auftrag/${start.d.auftragId}`, null, an.d.token);
+        if ((a.s !== 200 && a.s !== 429) || ["fertig", "fehlgeschlagen", "abgebrochen", "veraltet"].includes(a.d.zustand)) break;
+        await new Promise((r) => setTimeout(r, a.s === 429 ? 1000 : 250));
+      }
+      if (!a || a.s !== 200 || a.d.zustand !== "fertig" || a.d.code !== null || a.d.ergebnisStatus !== 201)
+        throw new Error(`Vorschlag im Raum ${projekt}: Auftrag ${a ? `${a.s} ${a.d.zustand || ""} ${a.d.code || ""}` : "ohne Antwort"}`);
+      const v = { s: a.d.ergebnisStatus, d: a.d.ergebnis || {} };
       if (v.s !== 201 || !Array.isArray(v.d.eintraege) || !v.d.eintraege.length) throw new Error(`Vorschlag im Raum ${projekt}: Status ${v.s} ${v.d.code || ""}`);
       const u = await j("/api/planer-uebernahme", { vorschlag: v.d.vorschlag, auswahl: [0], bestaetigt: true }, an.d.token);
       if (u.s !== 200 || u.d.geschrieben !== true) throw new Error(`Übernahme im Raum ${projekt}: Status ${u.s} ${u.d.code || ""}`);

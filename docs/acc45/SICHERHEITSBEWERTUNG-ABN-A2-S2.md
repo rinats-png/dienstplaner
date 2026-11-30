@@ -169,7 +169,7 @@ Keine Sitzung, keine Rolle, kein Wissen über Codes. Nur Herkunftsgruppen.
 
 | Funktion | Stufe 1 | Stufe 2 |
 |---|---|---|
-| Betreiber neu anmelden (gültiger Code) | **429** | **429** |
+| Betreiber neu anmelden (gültiger Code) | ~~429~~ → **200** seit S2-a (§4.7) | **429** (Rest, §4.7) |
 | Leitung/Beschäftigte mit gültigem Zugangscode | 200 (SI-P7) | **429** |
 | Einladung einlösen (gültiges Token) | ~~429~~ → **200** seit S2-b (§4.6) | ~~429~~ → **200** seit S2-b (§4.6) |
 | bestehende Sitzungen (Lesen) | 200 | 200 |
@@ -192,7 +192,7 @@ Grenzen des Angriffs (getestet): eine einzelne Herkunft (80 Fehlversuche) sperrt
 Kein Fix ist klein **und** ohne neue Grenzwertentscheidung:
 
 - **S2-b (klein, empfohlen als Folge-PR) — UMGESETZT 2026-11-29, §4.6:** `POST /api/einladung/annehmen` auf eine eigene Art (z. B. `einladung-annehmen`, je Herkunft 8/300 s steigend, eigene Gesamtgrenze) statt `anmelden`. Das Token hat 256 Bit und ist nicht ratbar. Wirkung: Einlösen unabhängig von der Anmeldeflut; die Einlöseflut füllt `anmelden:gesamt` nicht mehr. Ändern: `einladung.mjs:204`, `GRENZEN`/`WEITERE` in `schutz.mjs`; Prüfung S2-2 kehrt für das Einlösen um. Braucht die Zahl für die neue Gesamtgrenze → Betreiberentscheidung.
-- **S2-a (mittel, eigenes Paket mit Review):** Gültiger Betreibercode an `anmelden:gesamt` vorbei wie SI-P7; der zweite Faktor bleibt Pflicht und behält seine Bremse je Geheimnis. Berührt die SI-P7-Gleichzeitigkeitslogik (`sperrAuswertungenAbwarten`) — eigenes Sicherheitsreview nötig.
+- **S2-a (mittel, eigenes Paket mit Review) — UMGESETZT 2026-11-29 für Stufe 1, §4.7:** Gültiger Betreibercode an `anmelden:gesamt` vorbei wie SI-P7; der zweite Faktor bleibt Pflicht und behält seine Bremse je Geheimnis. Berührt die SI-P7-Gleichzeitigkeitslogik (`sperrAuswertungenAbwarten`) — eigenes Sicherheitsreview nötig.
 - **S2-d (Betrieb):** Ratenbegrenzung je IP im Reverse-Proxy und Alarm auf `anmelden · gebremst (gesamt)`. Außerhalb dieses Repos bzw. in `deploy/` (hier gesperrt).
 
 ### 4.6 Nachtrag 2026-11-29: S2-b behoben (Betreiberauftrag 29.11., öffentlich erreichbarer synthetischer Testbetrieb)
@@ -212,9 +212,39 @@ Kein Fix ist klein **und** ohne neue Grenzwertentscheidung:
 
 **Was gleich bleibt.** Anmelden (`anmelden`, alle Grenzen, SI-P7, Notbremse) unverändert; S2-1 und der Betreiber-Teil von S2-2/S2-3 (Befund S2-a) unverändert. Einlösen zählt weiter jeden Versuch (auch gelungene; keine Entlastung) und weist eine gesperrte Herkunft ab, bevor das Token geprüft wird.
 
+**Wirkung je Herkunft (Notiz, keine Verschlechterung).** Löst eine Adresse (zum Beispiel ein gemeinsames NAT, 20 Personen in 5 Minuten) mehr als 8 Einlösungen aus, bekommt die 9. eine 429 und eine steigende Sperre; gelungene Einlösungen zählen mit, es gibt keine Entlastung. Das war vorher genauso (Zähler geteilt mit `anmelden`), jetzt aber getrennt: Die Einlösesperre sperrt das Anmelden derselben Herkunft nicht mehr (S2-b2, S2-b3).
+
+**Mutation erneut ausgeführt (nach Abgleich mit #671).** `bremse("einladung-annehmen", k)` zurück auf `bremse("anmelden", k)` ⇒ S2-2, S2-3, S2-b1, S2-b2, S2-b3 rot (5 von 5). Weil seit #671 der Betreibercode in Stufe 1 ohnehin 200 liefert, unterscheidet S2-b1 über die exakte Zahl der verglichenen Tokens (178) und über einen falschen Code einer frischen Herkunft (401 statt 429), nicht über den Betreibercode.
+
 **Restrisiko (Niedrig).** Eine Einlöseflut aus ≥ 23 Herkünften verzögert das Einlösen installationsweit bis Fensterende (≤ 300 s, erneuerbar wie S2) — jetzt **nur** das Einlösen, nicht mehr Anmeldungen. Gelungene Einlösungen zählen in die 200 mit: Mehr als 200 Einlösungen in fünf Minuten installationsweit (Onboarding-Welle) würden warten; für den Pilot unerheblich, Anpassung über die Konstante.
 
 **Mutationen (Regressionsschutz).** `einladung.mjs` zurück auf `bremse("anmelden", k)` ⇒ S2-2, S2-3, S2-b1, S2-b2, S2-b3 rot. Gesamtgrenze entfernt ⇒ S2-b1 und „Grenzwerte“ rot. Herkunftsgrenze angehoben ⇒ S2-b2 und S2-b1 (exakte Zahl) rot.
+
+### 4.7 Nachtrag 2026-11-29: S2-a — Betreiberzugang vom Fremdverkehr getrennt (Betreiberauftrag 29.11.)
+
+**Änderung.** `POST /api/anmelden` (`server/funktionen/daten.mjs`, Abschnitt „Anmelden“): Ein **gültiger** Betreibercode — gefunden, nicht gesperrt, nicht im Widerrufbuch (und Widerrufbuch prüfbar), nicht abgelaufen, bekannte Rolle — zählt und prüft nur noch die **Herkunft**: `bremse("anmelden", k, null, { nurHerkunft: true })` (Sperre, Stufe, 8 je 300 s, fail-closed — unverändert Pflicht) und `notbremse("anmelden", k, { nurHerkunft: true })` (Notgrenze 20 je Herkunft). Ziel- und Gesamtgrenze (`anmelden:ziel:*` 40, `anmelden:gesamt` 400) und die Gesamt-Notgrenze (400) werden für ihn weder geprüft noch vermerkt. Der zweite Faktor (`betreiber-zweifaktor.mjs`) bleibt unverändert Pflicht (in der Auslieferung immer, `betreiberPflicht`) mit seiner Bremse je Faktor und je Herkunft (5 je 300 s, steigend bis 1 Tag). Rücknahme nach richtigem Betreibercode (`codeRichtig`): nur je Herkunft (`notentlasten(…, { nurHerkunft: true })`), damit ein Betreiber keine fremden Fehlversuche aus der Gesamt-Notgrenze nimmt. Falsche, gesperrte, widerrufene und abgelaufene Codes zählen wie bisher.
+
+**Sicherheitsgrenze: kein Ratekanal.** Unterschieden wird erst **nach** dem Nachschlagen des Codes, wie beim SI-P7-Durchlass. Die Gefahr einer solchen Trennung: Wer `anmelden:gesamt` selbst füllt, bekommt für jeden falschen Code 429 — **ohne** dass die Herkunft zählt (die Gesamtgrenze weist vor der Herkunftszählung ab) —, ein Treffer aber käme durch und verriete sich. Deshalb gilt die Trennung nur unter **denselben Bedingungen wie SI-P7**: Erst `sperrAuswertungenAbwarten(k)` (alle früher entschiedenen Fehlversuche dieser Herkunft sind gezählt, auch gleichzeitige), dann `gueltigeDurchlassen(k)`: keine harte Sperre der Herkunft (mehr als 8 abgewiesene Anfragen in einer Sperre, `SPERRVERSUCHE.herkunft`) und kein gerissener Dienst-Deckel (1200 Sperrversuche je 300 s). Sonst nimmt der Betreibercode den vollen Weg wie jeder Fehlversuch — gleiche Antwort (429, „zu viele Anfragen“). Damit sieht ein Rater je Herkunft und Sperre höchstens 8 freie + 8 abgewiesene ausgewertete Versuche, installationsweit gedeckelt durch den Dienst-Deckel — genau die Schranke, die SI-P7 für alle anderen gültigen Codes (die ohne zweiten Faktor eine volle Sitzung öffnen) schon angenommen hat. Betreibercodes haben ≈ 75 Bit und brauchen in der Auslieferung zusätzlich den zweiten Faktor. Zeitverhalten: Nur ein gültiger Code wartet auf offene Auswertungen derselben Herkunft (höchstens 10 s, `warteGrenzeMs`) — dasselbe, bereits bewertete Verhalten wie SI-P7; verraten wird erst die Antwort, und deren Reihenfolge legt der Zeitpunkt der Entscheidung fest.
+
+**Verhalten vorher → nachher.**
+
+| Lage | vorher | nachher |
+|---|---|---|
+| Stufe 1 (45 Herkünfte × 9 falsche Codes) → Betreiber-Neuanmeldung | 429 | **200** (S2-2); falscher Code einer frischen Herkunft weiter 429 |
+| Zielgrenze des Betreiberraums voll (40 Versuche mit gesperrtem Code) | 429 | **200** (S2-a3); gesperrter Code 429 |
+| Gesamt-Notgrenze im Speicher voll (400) | 429 | **200** (S2-a4); falscher Code 429 |
+| Gesamtgrenze voll, eine Herkunft rät weiter: nach 8 abgewiesenen | 429 | 200 (S2-a1) |
+| … nach dem 9. abgewiesenen (harte Sperre der Herkunft) | 429 | **429** (S2-a1, kein Ratekanal); andere Herkünfte 200 |
+| Herkunft durch 9 eigene Fehlversuche gesperrt | 429 | **429** (S2-a2, Herkunftsbremse Pflicht) |
+| zweiter Faktor unter der Flut: ohne Code / 6 falsche / danach richtiger | 429 / 429 / 429 | 401 „erforderlich“ / 5 × 401 + 429 / **429** (S2-a5, Faktorbremse Pflicht) |
+| Stufe 2 (Dienst-Deckel gerissen) | 429 | **429** (Rest, S2-3) |
+| bestehende Sitzungen | 200 | 200 |
+
+**Rest (bewusst).** Stufe 2 (≥ 134 Herkünfte, Dienst-Deckel gerissen) sperrt die Betreiber-Neuanmeldung weiter bis Fensterende (≤ 300 s, erneuerbar). Eine Ausnahme vom Dienst-Deckel wäre ein Ratekanal bei verteiltem Raten ohne installationsweite Schranke (je Herkunft 16 ausgewertete Versuche, beliebig viele Herkünfte mit IPv6) und wird deshalb **nicht** umgesetzt. Kleinste Alternative, falls der Betreiber Stufe 2 schließen will: eine **eigene** Gesamtgrenze nur für gültige Betreibercodes nach dem Dienst-Deckel (z. B. 20 je 300 s, `anmelden-betreiber:gesamt`) — Grenzwert = Betreiberentscheidung; oder Proxy-Ratenbegrenzung (S2-d). Ebenfalls unverändert: Die Leitung mit gültigem Code in Stufe 2 (S2-3), `/einrichten` (Verwalterschlüssel, eigene Art `einrichten`, Gesamt 20 je 600 s — nicht Teil von ABN-S2, nicht geprüft).
+
+**Entsperrweg.** Nicht nötig: `anmelden:gesamt`, Ziel- und Notgrenze und der Dienst-Deckel enden spätestens mit dem Fenster (≤ 300 s, gleitend etwas länger), die harte Herkunftssperre mit der laufenden Sperre; sie sind für den gültigen Betreibercode nun ohnehin nur noch über Herkunft und Dienst-Deckel wirksam. Die Plattensperre je Herkunft (`sperre:anmelden:<k>`, bis 7200 s) trifft nur die eigene Herkunft; Ausweg ohne Eingriff: andere Herkunft (Mobilnetz); mit Serverzugang: Eintrag `sperre:anmelden:<k>` und `stufe:anmelden:<k>` in der Ablage löschen (optional, kein eigener Weg gebaut).
+
+**Mutationen (Regressionsschutz).** Trennung entfernt (`betreiberGetrennt` immer falsch) ⇒ S2-2, S2-a3, S2-a4 rot. Bedingung `gueltigeDurchlassen` entfernt ⇒ S2-a1 rot. `nurHerkunft` überspringt auch die Herkunft ⇒ S2-a2 rot. Rücknahme senkt Gesamt-Notzähler ⇒ S2-a4 rot. Gesamt-Notgrenze für Betreiber wieder aktiv ⇒ S2-a4 rot.
 
 ---
 
@@ -256,11 +286,16 @@ Echte Grenzwerte (die Datei hebt nichts an; der erste Test prüft die Zahlen). F
 | A2-5g (Delta-Review #536) | 39 Fehlversuche aus 4 Räumen, Abweisung im Sperrpfad in Raum 5, 40. Fehlversuch → Opfer mit richtigem Nachweis 429 | — (Abwehr gegen Mutant c) | grün; Mutant „Präfix löschen“ rot |
 | A2-5h (Delta-Review #536) | Raumzähler `einladung-nachweis` direkt: nach 9 falschen + 1 richtigem Nachweis und nach einer Abweisung (Sperre > 1700 s) nicht zurückgesetzt | — (Abwehr gegen Mutanten d/d2) | grün; beide Mutanten rot |
 | S2-1 | eine Herkunft, 80 Fehlversuche: 8 × 401, Rest 429, kein Token; Betreiber und Leitung von anderswo 200 | grün | grün |
-| S2-2 | Stufe 1 (45 × 9): kein Token, ein Fehlertext; Betreiber 429, Einlösen 429 (Ist), Leitung 200, Sitzung liest; nach Fensterende Betreiber 200, Einlösen 200 | grün | grün; seit S2-b (§4.6): Einlösen während der Flut **200** |
-| S2-3 | Stufe 2 (Dienst-Deckel gerissen UND `anmelden:gesamt` voll): 90 Herkünfte je 9 Sperrversuche direkt (810, Leitung noch 200), dann 45 Herkünfte × 17 über HTTP (405 in der Gesamtgrenze, 1215 Sperrversuche): Deckel gerissen, kein Token, Leitung 429 (Ist), Sitzung liest; nach Fensterende 200 | grün | grün; seit S2-b: Einlösen in Stufe 2 **200** |
+| S2-2 | Stufe 1 (45 × 9): kein Token, ein Fehlertext; Betreiber 429, Einlösen 429 (Ist), Leitung 200, Sitzung liest; nach Fensterende Betreiber 200, Einlösen 200 | grün | grün; seit S2-a (§4.7): Betreiber während der Flut **200**, falscher Code einer frischen Herkunft 429; seit S2-b (§4.6): Einlösen während der Flut **200** |
+| S2-3 | Stufe 2 (Dienst-Deckel gerissen UND `anmelden:gesamt` voll): 90 Herkünfte je 9 Sperrversuche direkt (810, Leitung noch 200), dann 45 Herkünfte × 17 über HTTP (405 in der Gesamtgrenze, 1215 Sperrversuche): Deckel gerissen, kein Token, Leitung 429 (Ist), Sitzung liest; nach Fensterende 200 | grün | grün; seit S2-b: Einlösen in Stufe 2 **200**; seit S2-a: Betreiber in Stufe 2 weiter **429** (Rest §4.7) |
 | S2-b1 (§4.6) | Einlöseflut 45 × 9 falsche Tokens nacheinander: exakt 178 × 410, Rest 429; gültiges Token 429 (≤ 300 s); Betreiber-Neuanmeldung **200**, Leitung 200, Sitzung liest; nach Fensterende Einlösen 200 | rot (Betreiber 429) | grün |
 | S2-b2 (§4.6) | eine Herkunft, 9 falsche Tokens: `[8 × 410, 429]`, gültiges Token dieser Herkunft 429; Betreibercode derselben Herkunft **200**; von anderswo einlösbar | rot (Betreiber 429) | grün |
 | S2-b3 (§4.6) | eine Herkunft, 9 falsche Zugangscodes: `[8 × 401, 429]`, Betreibercode 429; Einlösen derselben Herkunft **200** | rot (Einlösen 429) | grün |
+| S2-a1 (§4.7) | `anmelden:gesamt` voll, eine Herkunft: 8 × 429, gültiger Betreibercode 200; nach dem 9. abgewiesenen (harte Sperre) Betreibercode 429 wie ein Fehlversuch; andere Herkunft 200 | rot (Betreiber 429 vor der Sperre) | grün; Mutant „ohne gueltigeDurchlassen“ rot |
+| S2-a2 (§4.7) | 9 eigene Fehlversuche einer Herkunft (`[8 × 401, 429]`) → Betreibercode dieser Herkunft 429, andere Herkunft 200; nach 8 Fehlversuchen ist der Betreibercode selbst der 9. gezählte Versuch (429) | grün | grün; Mutant „Herkunft übersprungen“ rot |
+| S2-a3 (§4.7) | 40 × gesperrter Code desselben Betreiberraums (403) → Zielgrenze voll: gesperrter Code 429, gültiger Betreibercode **200** | rot | grün |
+| S2-a4 (§4.7) | Gesamt-Notgrenze 400 voll; Rücknahme `nurHerkunft` senkt den Gesamtzähler nicht → Betreiber **200**, falscher Code 429 | rot | grün |
+| S2-a5 (§4.7) | zweiter Faktor eingerichtet, Flut Stufe 1: ohne Code 401 „erforderlich“, 6 falsche Codes `[5 × 401, 429]`, danach richtiger Code 429 | rot (429 statt 401) | grün |
 
 Angepasst: `pruefungen/abnahme-a-ablauf.test.js` Test 2.4 hielt den alten Fehler fest. Neu: Rollenabsagen (3 Rollen je 12×) zählen nicht; die Leitung bekommt erst nach ihren eigenen zehn Aufrufen 429.
 

@@ -23,6 +23,8 @@
            Zugang, kein Orakel, Fensterende, eine Herkunft allein genügt nicht).
            ABN-S2-b behoben: Einlösen zählt in der eigenen Art
            `einladung-annehmen` (S2-2 fürs Einlösen umgekehrt; S2-b1..S2-b3).
+           ABN-S2-a behoben für Stufe 1: ein gültiger Betreibercode zählt nur je
+           Herkunft (S2-2 für den Betreiber umgekehrt; S2-a1..S2-a5, Rest in S2-3).
 
    Aufruf: npx vitest run pruefungen/abn-a2-s2-sicherheit.test.js --maxWorkers=1 --testTimeout=120000
    ========================================================================== */
@@ -517,7 +519,7 @@ describe("ABN-S2: Anmeldeflut aus vielen Herkünften (vorbestehend) — Ist-Verh
     expect((await anmelden(codeL)).status).toBe(200);
   });
 
-  it("S2-2 Stufe 1 (Befund S-2): 45 Herkünfte × 9 falsche Codes → Betreiber-Neuanmeldung 429 (Ist); Einlösen 200 (ABN-S2-b), Leitung mit gültigem Code und bestehende Sitzungen frei; kein Zugang, kein Orakel", async () => {
+  it("S2-2 Stufe 1 (Befund S-2): 45 Herkünfte × 9 falsche Codes → Betreiber-Neuanmeldung 200 (ABN-S2-a) und Einlösen 200 (ABN-S2-b, eigene Art), Leitung mit gültigem Code und bestehende Sitzungen frei; Gegenprobe: falscher Code 429; kein Zugang, kein Orakel", async () => {
     const raum = "abn-s2-stufe1";
     await raumAnlegen(raum);
     const codeB = await codeAnlegen("abn-s2-betreiber-2", "betreiber", null);
@@ -533,9 +535,12 @@ describe("ABN-S2: Anmeldeflut aus vielen Herkünften (vorbestehend) — Ist-Verh
     const texte = new Set(st.filter((x) => x.status === 401).map((x) => JSON.parse(x.roh).fehler));
     expect([...texte]).toEqual(["Unbekannter Zugangscode."]);
 
+    /* ABN-S2-a (umgekehrt, vorher 429): Der gültige Betreibercode zählt nur je Herkunft, nicht in anmelden:gesamt. */
     const b = await anmelden(codeB);
-    expect(b.status, "Befund S-2: die Betreiber-Neuanmeldung wartet (anmelden:gesamt 400/300 s voll)").toBe(429);
-    expect(b.token).toBeUndefined();
+    expect(b.status, `ABN-S2-a: Betreiber-Neuanmeldung trotz anmelden:gesamt voll: ${b.roh}`).toBe(200);
+    expect(b.token).toBeTruthy();
+    const fremd = await anmelden("FALS-NACH-FLUT");
+    expect(fremd.status, "Gegenprobe: ein falscher Code von einer frischen Herkunft wartet (anmelden:gesamt voll)").toBe(429);
     /* S2-d (Auflage Pilot Form I): Der Alarm des Betreibers sucht in der Spur nach „anmelden · gebremst (gesamt)“.
        Der Schlüssel muss über den echten Weg entstehen, sonst bliebe die Auflage ein stiller Leerlauf. */
     const spur = await SCH.spurLesen(1);
@@ -578,8 +583,114 @@ describe("ABN-S2: Anmeldeflut aus vielen Herkünften (vorbestehend) — Ist-Verh
     expect(einl.status, einl.roh).toBe(200);
     const ein = await anfrage(einladung, "/api/einladung/annehmen", { rumpf: { einladung: einl.einladung } });
     expect(ein.status, `ABN-S2-b Stufe 2: Einlösen frei: ${ein.roh}`).toBe(200);
+    /* ABN-S2-a Rest (Ist, festgehalten, Bewertung §4.7): Ist der Dienst-Deckel gerissen, nimmt auch der gültige
+       Betreibercode den vollen Weg (kein Ratekanal bei verteiltem Raten) und wartet bis Fensterende. */
+    const codeB = await codeAnlegen("abn-s2-betreiber-3", "betreiber", null);
+    expect((await anmelden(codeB)).status, "ABN-S2-a Rest: Betreiber in Stufe 2").toBe(429);
     neuesFenster();
     expect((await anmelden(leitung.code)).status).toBe(200);
+  });
+
+  /* ---------------- ABN-S2-a: Betreiberzugang vom Fremdverkehr getrennt (Bewertung §4.7) ---------------- */
+  const raten = (ip, n, praefix) => (async () => {
+    const r = [];
+    for (let i = 0; i < n; i++) r.push((await anmelden(`${praefix}-${String(i).padStart(4, "0")}`, ip)).status);
+    return r;
+  })();
+
+  it("S2-a1 kein Ratekanal: anmelden:gesamt voll, eine Herkunft rät weiter — nach mehr als 8 abgewiesenen Anfragen wartet auch der gültige Betreibercode dieser Herkunft (harte Sperre wie SI-P7); andere Herkünfte frei", async () => {
+    const codeB = await codeAnlegen("abn-s2a-betreiber-1", "betreiber", null);
+    const st = await flut(ips(45, 86), 9);
+    expect(st.some((x) => x.token)).toBe(false);
+    const ip = "10.87.0.1";
+    /* Gesamtgrenze voll: Diese Fehlversuche weist die Gesamtgrenze ab, bevor die Herkunft zählt — gezählt werden sie
+       als Sperrversuche (sperrversuchZaehlen). Bis 8 gilt die Trennung noch: Der gültige Code kommt durch. */
+    expect(await raten(ip, 8, "FALS-RATA")).toEqual(Array(8).fill(429));
+    const vorher = await anmelden(codeB, ip);
+    expect(vorher.status, `8 Sperrversuche: noch getrennt: ${vorher.roh}`).toBe(200);
+    /* Der 9. abgewiesene Versuch macht die Herkunft hart gesperrt: Ab jetzt sieht diese Herkunft für den gültigen
+       Betreibercode dieselbe Antwort wie für jeden falschen — ein Treffer verrät sich nicht. */
+    expect(await raten(ip, 1, "FALS-RATB")).toEqual([429]);
+    const danach = await anmelden(codeB, ip);
+    expect(danach.status, "harte Sperre: gültiger Betreibercode wartet wie ein Fehlversuch").toBe(429);
+    expect(danach.token).toBeUndefined();
+    expect(danach.roh, "dieselbe Antwortform wie ein abgewiesener Fehlversuch").toMatch(/zu viele Anfragen/);
+    const anders = await anmelden(codeB, "10.87.0.2");
+    expect(anders.status, `andere Herkunft: ${anders.roh}`).toBe(200);
+  });
+
+  it("S2-a2 Herkunft bleibt Pflicht: 9 eigene Fehlversuche einer Herkunft sperren auch den gültigen Betreibercode dieser Herkunft (ohne Flut)", async () => {
+    const codeB = await codeAnlegen("abn-s2a-betreiber-2", "betreiber", null);
+    const ip = "10.88.0.1";
+    expect(await raten(ip, 9, "FALS-HERK")).toEqual([...Array(8).fill(401), 429]);
+    const b = await anmelden(codeB, ip);
+    expect(b.status, "Sperre der Herkunft gilt auch für den Betreibercode").toBe(429);
+    expect(b.token).toBeUndefined();
+    expect((await anmelden(codeB, "10.88.0.2")).status).toBe(200);
+    /* Der Betreibercode zählt selbst je Herkunft mit: nach 8 Fehlversuchen ist er der 9. Versuch und löst die Sperre aus
+       (wie vorher). Ohne Herkunftszählung käme er durch (Mutant „Herkunft übersprungen“). */
+    const ip2 = "10.88.0.3";
+    expect(await raten(ip2, 8, "FALS-HERZ")).toEqual(Array(8).fill(401));
+    const neunter = await anmelden(codeB, ip2);
+    expect(neunter.status, "der gültige Betreibercode ist der 9. gezählte Versuch dieser Herkunft").toBe(429);
+    expect(neunter.token).toBeUndefined();
+  });
+
+  it("S2-a3 Zielgrenze: 40 Versuche mit einem gesperrten Code desselben Betreiberraums füllen anmelden:ziel — der gültige Betreibercode kommt durch, der gesperrte wartet", async () => {
+    const raum = "abn-s2a-ziel";
+    const codeB = await codeAnlegen(raum, "betreiber", null);
+    const alt = "PRUF-ALTB-ABNS";
+    await kontoSchreiben(laden(), ablageSchluessel(alt), { name: "Pruefung", bestand: raum, rolle: "betreiber", person: null,
+      betrieb: 0, mandantId: null, gesperrt: true, angelegt: "2026-01-01T00:00:00.000Z" });
+    const st = [];
+    for (let q = 0; q < 5; q++) st.push(...await (async () => {
+      const r = [];
+      for (let i = 0; i < 8; i++) r.push((await anmelden(alt, `10.89.0.${q + 1}`)).status);
+      return r;
+    })());
+    expect(st, "gesperrter Code: 40 × 403").toEqual(Array(40).fill(403));
+    const g = await anmelden(alt, "10.89.1.1");
+    expect(g.status, "Zielgrenze voll: der gesperrte Code wartet").toBe(429);
+    const b = await anmelden(codeB, "10.89.1.2");
+    expect(b.status, `ABN-S2-a: gültiger Betreibercode an der Zielgrenze vorbei: ${b.roh}`).toBe(200);
+  });
+
+  it("S2-a4 Notgrenze im Speicher: Gesamt 400 voll → gültiger Betreibercode 200, falscher Code 429; die Rücknahme nur je Herkunft verringert den Gesamtzähler nicht", async () => {
+    const codeB = await codeAnlegen("abn-s2a-betreiber-4", "betreiber", null);
+    const g = SCH.NOTGRENZEN.anmelden.gesamt;
+    for (let i = 0; i < g; i++) expect(SCH.notbremse("anmelden", `a:not-${i}`).frei).toBe(true);
+    /* Genau an der Grenze: Die Rücknahme `nurHerkunft` darf den Gesamtzähler nicht senken (sonst nähme ein
+       Betreiber fremde Fehlversuche heraus); der nächste fremde Versuch reißt die Grenze. */
+    SCH.notentlasten("anmelden", "a:not-0", { nurHerkunft: true });
+    expect(SCH.notbremse("anmelden", "a:not-neu").dimension, "Gesamtgrenze gerissen").toBe("gesamt");
+    const b = await anmelden(codeB);
+    expect(b.status, `ABN-S2-a: Betreiber trotz voller Notgrenze: ${b.roh}`).toBe(200);
+    const f = await anmelden("FALS-NOTG-0001");
+    expect(f.status, "falscher Code: Notgrenze gesamt").toBe(429);
+  });
+
+  it("S2-a5 zweiter Faktor bleibt Pflicht: unter der Flut ohne Faktorcode 401 (kein Zugang), falsche Faktorcodes nach 5 Versuchen 429, danach auch der richtige", async () => {
+    const { hotp, base32Dekodieren, schrittZu } = await import("../server/lib/zweifaktor.mjs");
+    const totp = (b32, d = 0) => hotp(base32Dekodieren(b32), schrittZu(Date.now()) + d);
+    const codeB = await codeAnlegen("abn-s2a-betreiber-5", "betreiber", null);
+    const roh = (rumpf, ip) => anfrage(daten, "/api/anmelden", { rumpf: { zugangscode: codeB, ...rumpf }, ip });
+    const beg = await roh({ zweifaktorAktion: "beginnen" });
+    expect(beg.geheimnis, beg.roh).toBeTruthy();
+    const fest = await roh({ zweifaktorAktion: "bestaetigen", zweifaktor: totp(beg.geheimnis) });
+    expect(fest.status, fest.roh).toBe(200);
+    neuesFenster();
+    const st = await flut(ips(45, 90), 9);
+    expect(st.some((x) => x.token)).toBe(false);
+    const ohne = await roh({}, "10.91.0.1");
+    expect(ohne.status, ohne.roh).toBe(401);
+    expect(ohne.zweifaktor).toBe("erforderlich");
+    expect(ohne.token).toBeUndefined();
+    const falsch = [];
+    for (let i = 0; i < 6; i++) falsch.push((await roh({ zweifaktor: String(100000 + i) }, "10.91.0.2")).status);
+    expect(falsch, "Faktorbremse je Faktor und Herkunft: 5 frei, dann 429").toEqual([...Array(5).fill(401), 429]);
+    const richtig = await roh({ zweifaktor: totp(beg.geheimnis, 1) }, "10.91.0.3");
+    expect(richtig.status, "Faktor gesperrt: auch der richtige Code wartet").toBe(429);
+    expect(richtig.token).toBeUndefined();
   });
 });
 
@@ -618,6 +729,10 @@ describe("ABN-S2-b behoben: Einlösen und Anmelden teilen keinen Zähler mehr", 
     /* Kernaussage ABN-S2-b: 405 Einlöseversuche füllen `anmelden:gesamt` (400) nicht mehr. Vorher: Betreiber 429. */
     const b = await anmelden(codeB);
     expect(b.status, `Betreiber-Neuanmeldung trotz Einlöseflut: ${b.roh}`).toBe(200);
+    /* Unterscheidet auch ohne Betreiberzugang (seit ABN-S2-a gilt der Betreiber ohnehin je Herkunft): ein falscher Code
+       einer frischen Herkunft wird noch ausgewertet (401), `anmelden:gesamt` ist nicht gefüllt. */
+    const fremd = await anmelden("FALS-NACH-EINLOESEFLUT", "10.83.9.9");
+    expect(fremd.status, `anmelden:gesamt bleibt von der Einlöseflut unberührt: ${fremd.roh}`).toBe(401);
     expect((await anmelden(leitung.code)).status, "Leitung mit gültigem Code").toBe(200);
     expect(await lesenGet(leitung.token), "bestehende Sitzung liest weiter").toBe(200);
     /* Die Einladung ist nicht verbraucht: nach Fensterende eingelöst. */

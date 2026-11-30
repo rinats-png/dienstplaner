@@ -234,7 +234,7 @@ kopiert die bestehenden Abläufe nicht: Phase 4 bis 6 in [RELEASE-PROZESS.md](RE
 
 **Vorrang vor allem Folgenden sind die Fristen nach T0 aus Abschnitt 3, N1 bis N4** (`t0.json` sofort, Merge ≤ T0 + 12 h, Widerrufbuch-Erstlauf ≤ T0 + 2 h,
 Probe ≤ T0 + 24 h, Ablage-Merge ≤ T0 + 48 h); die Ausnahmefrist (Release-ID `v4-r1`, bis 2026-12-31 23:59:59 UTC) steht in Abschnitt 2 (E1, E9), der Mindestabstand
-von 72 h zum Folge-Release in RELEASE-PROZESS.md Abschnitt 2. Punkt 3 setzt voraus, dass PR #663 gemergt ist (Stand 2026-11-29 offen: auf `integration/release-v4`
+von 72 h zum Folge-Release in RELEASE-PROZESS.md Abschnitt 2 (gilt nicht für gebündelte Testreleases im synthetischen Live-Testbetrieb und ihre Fehlerkorrekturen, RELEASE-PROZESS.md Abschnitt 11; die Fristen N1 bis N4 bleiben). Punkt 3 setzt voraus, dass PR #663 gemergt ist (Stand 2026-11-29 offen: auf `integration/release-v4`
 gibt es weder `npm run e2e:echtserver` noch Abschnitt 7 der WP-33-Datei); Punkt 1, 2 und 4 brauchen ihn nicht.
 
 1. **Smoke von außen, anmeldefrei, schreibt nichts** (Befund `/gesund`-Stufe, 401 ohne Sitzung, Sicherheitsköpfe, Bundle):

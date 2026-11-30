@@ -950,6 +950,10 @@ export function herkunftStreng(req) {
  * dann im Prozessspeicher weiter (degradiert — je Prozess statt je Dienst),
  * und ein unlesbarer Sperreintrag gilt als Sperre. `fehler` im Ergebnis
  * meldet den Ausfall an den Aufrufer.
+ *
+ * `optionen.nurHerkunft` (ABN-S2-a): nur die Herkunft zählen und prüfen — Ziel- und Gesamtgrenze (WEITERE) werden
+ * weder geprüft noch vermerkt. Allein für einen bereits als GÜLTIG erkannten Betreibercode (daten.mjs, anmelden);
+ * Sperre, Stufe und Zähler der Herkunft gelten unverändert.
  */
 export async function bremse(art, kennung, ziel, optionen = {}) {
   const basisG = GRENZEN[art];
@@ -1022,7 +1026,7 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
        dauerhaft, sondern bremsen nur für dieses Fenster — sonst könnte
        jemand einen fremden Betrieb absichtlich lahmlegen, indem er dessen
        Zugang mit Fehlversuchen bombardiert. */
-    const w = WEITERE[art];
+    const w = optionen?.nurHerkunft === true ? null : WEITERE[art];
     if (w) {
       if (w.ziel && ziel) {
         const zl = fensterLage(jetztMs, w.ziel.fenster);
@@ -1420,11 +1424,15 @@ function notLesen(schluessel) {
  * Die Grenze, die ohne Ablage gilt. Synchron und ohne Wirkung außerhalb des
  * Prozesses.
  *
+ * `nurHerkunft` (ABN-S2-a): nur je Herkunft zählen und prüfen, die Gesamtgrenze weder zählen noch prüfen — allein für
+ * einen bereits als gültig erkannten Betreibercode; die Rücknahme dazu ist notentlasten(…, {nurHerkunft: true}).
+ *
  * @param {string} art
  * @param {string} kennung
+ * @param {{nurHerkunft?: boolean}} [optionen]
  * @returns {{frei: boolean, wartet?: number, dimension?: string}}
  */
-export function notbremse(art, kennung) {
+export function notbremse(art, kennung, { nurHerkunft = false } = {}) {
   const g = NOTGRENZEN[art];
   if (!g) return { frei: true };
   const ms = Date.now();
@@ -1438,6 +1446,7 @@ export function notbremse(art, kennung) {
   const eigene = gewichtet(notZaehlen(`${art}:${kennung}:${f}`, bis),
     notLesen(`${art}:${kennung}:${f - 1}`), lage.anteil);
   if (eigene > g.versuche) return { frei: false, wartet, dimension: "herkunft" };
+  if (nurHerkunft) return { frei: true };
   const alle = gewichtet(notZaehlen(`${art}:gesamt:${f}`, bis),
     notLesen(`${art}:gesamt:${f - 1}`), lage.anteil);
   if (alle > g.gesamt) return { frei: false, wartet, dimension: "gesamt" };
@@ -1455,7 +1464,7 @@ export function notbremse(art, kennung) {
  * @param {string} art
  * @param {string} kennung
  */
-export function notentlasten(art, kennung, { nurGesamt = false } = {}) {
+export function notentlasten(art, kennung, { nurGesamt = false, nurHerkunft = false } = {}) {
   const g = NOTGRENZEN[art];
   if (!g) return;
   const lage = fensterLage(Date.now(), g.fenster);
@@ -1464,8 +1473,12 @@ export function notentlasten(art, kennung, { nurGesamt = false } = {}) {
   /* Zurückgenommen wird im laufenden Fenster; lag der Versuch noch im
      vorigen (Anmeldung über die Grenze hinweg), dort. `nurGesamt`
      (Review-Auflage M1): ein gültiger Code an einer Lastgrenze — der Dienst
-     wird entlastet, die Herkunft nicht. */
-  for (const k of nurGesamt ? [`${art}:gesamt`] : [`${art}:${kennung}`, `${art}:gesamt`]) {
+     wird entlastet, die Herkunft nicht. `nurHerkunft` (ABN-S2-a): Gegenstück zu notbremse(…, {nurHerkunft: true}) —
+     der Gesamtzähler wurde nicht erhöht und wird deshalb nicht verringert (sonst nähme ein Betreiber fremde
+     Fehlversuche aus der Gesamtgrenze). */
+  const schluessel = nurGesamt ? [`${art}:gesamt`]
+    : nurHerkunft ? [`${art}:${kennung}`] : [`${art}:${kennung}`, `${art}:gesamt`];
+  for (const k of schluessel) {
     if (notLesen(`${k}:${f}`) > 0) notZaehlen(`${k}:${f}`, bis, -1);
     else notZaehlen(`${k}:${f - 1}`, bis, -1);
   }
@@ -1501,7 +1514,10 @@ export function notentlasten(art, kennung, { nurGesamt = false } = {}) {
                    steht unter verteiltem Raten; dann gilt wieder das alte Bild).
 
    Betreibercodes sind ausgenommen: Sie tragen den zweiten Faktor, und dessen
-   Fehlversuche bremst genau diese Bremse.
+   Fehlversuche bremst genau diese Bremse. Seit ABN-S2-a zählt ein gültiger
+   Betreibercode nur noch je Herkunft (nicht Ziel, nicht Gesamt) — unter genau
+   den Bedingungen dieses Abschnitts (gueltigeDurchlassen nach
+   sperrAuswertungenAbwarten); die Sperre der Herkunft bleibt für ihn bestehen.
 
    Gleichzeitige Anfragen (Review SI-P7, HOCH): Ein Fehlversuch wird erst gezählt,
    NACHDEM bremse() geantwortet hat — eine Platte später. Ein Bündel aus 200

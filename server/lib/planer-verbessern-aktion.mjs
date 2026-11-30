@@ -32,12 +32,13 @@
    ========================================================================== */
 import { randomBytes } from "node:crypto";
 import { PLANER_AN } from "./engine/planer.mjs";
-import { planVerbessern, verbesserungNachrechnen, verbessernNeueBefunde, VERBESSERN_GRENZE, VERBESSERN_NICHT_BEWERTET } from "./engine/planer-verbessern.mjs";
+import { verbesserungNachrechnen, verbessernNeueBefunde, VERBESSERN_GRENZE, VERBESSERN_NICHT_BEWERTET } from "./engine/planer-verbessern.mjs";
 import { vorschlagBasis, planerSperre, patchAnwenden, ersetzenAnwenden, ersetzenRueckgaengigPruefen, ersetzenRueckgaengigAnwenden, ERSETZEN_ART,
   ERSETZEN_PROTOKOLL, benutzerkennungOk } from "./engine/planer-uebernahme.mjs";
 import { kontextAus, planerAktionErlaubt, planerSchreiben, planerProtokoll, planerAenderungen, planerBetrieb, planerUnterbesetzt, planerSichtbarGrund,
-  planerMonatstage as tageDes, planerSatzTage } from "./planer-aktion.mjs";
+  planerMonatstage as tageDes, planerSatzTage, sitzungKopie as planerSitzungKopie } from "./planer-aktion.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import { auftragStarten } from "./planer-auftrag.mjs";
 import { bestandLesenStreng, unterRaumsperre } from "./bestand.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
@@ -70,9 +71,9 @@ const STATUS = Object.freeze({
   "vorschlag-abgelaufen": 410, "rueckgaengig-abgelaufen": 410,
   "verbesserung-abgelehnt": 422, "aufwand-erschoepft": 422, "rueckgaengig-ungueltig": 422, "betrieb-ungueltig": 422, "bestand-grenze": 422,
   "eintrag-abgelehnt": 422, "vorschlag-ungueltig": 422,
-  "zu-viele-vorschlaege": 429,
+  "zu-viele-vorschlaege": 429, "planer-ausgelastet": 429,
   "pruefung-fehlgeschlagen": 500, "anwendung-fehlgeschlagen": 500, "schreiben-unklar": 500,
-  "schreiben-fehlgeschlagen": 503,
+  "schreiben-fehlgeschlagen": 503, "planer-geschlossen": 503,
   "planer-nicht-freigegeben": 409, "planer-pausiert": 409, "planer-im-betrieb-aus": 409, "vergangen": 409, "monat-abgeschlossen": 409,
   "monat-veroeffentlicht": 409, "plan-sichtbar": 409, "benutzerkennung-fehlt": 409, "nicht-bewertet-unbestaetigt": 409,
   "bereits-uebernommen": 409, "bereits-abgelehnt": 409, "uebernahme-laeuft": 409, "seit-vorschlag-geaendert": 409, "konflikt": 409, "protokoll-voll": 409,
@@ -193,39 +194,58 @@ export async function verbessernVorschlag({ store, sitzung, rumpf, jetzt }) {
   const ym = rumpf.ym;
   const heute = betriebstag(jetzt);
   if (ym < heute.slice(0, 7)) return nein("vergangen");
+  const v = await verbessernVorpruefen(store, sitzung, ym, heute, jetzt, kontext, benutzer);
+  if (v.absage) return v.absage;
+  /* B-4 Schritt 2: gerechnet wird im Faden (planer-auftrag.mjs); Antwort 202 mit der Auftragskennung, die Liste baut der Abschluss. */
+  const s = planerSitzungKopie(sitzung);
+  const st = auftragStarten({ art: "verbessern", besitz: v.besitz, m: v.m, ym, heute, basis: v.basis,
+    abschluss: async (erg) => {
+      const fertig = (x) => ({ zustand: x.daten.ok === true ? "fertig" : "fehlgeschlagen", code: x.daten.ok === true ? null : x.daten.code, status: x.status, daten: x.daten });
+      if (!planerFrei()) return fertig(nein("planer-nicht-freigegeben"));
+      const w = await verbessernVorpruefen(store, s, ym, heute, jetzt, kontextAus(s, jetzt), benutzer);
+      if (w.absage) return fertig(w.absage);
+      if (w.besitz.mandantId !== v.besitz.mandantId) return fertig(nein("betrieb-unbekannt"));   // derselbe Betrieb wie beim Start
+      if (w.basis !== v.basis) return { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
+      /* Gebunden wird an die Grundlage, auf der GERECHNET wurde (v.basis), nie an die frisch gelesene: so bleibt die Basis-Prüfung der Übernahme wirksam. */
+      return fertig(verbessernEintragen({ .../** @type {any} */ (w), basis: v.basis, ym, r: erg && typeof erg === "object" ? erg.verbessern : null }));
+    } });
+  if (!st.ok) return nein(st.code, st.grund ? { grund: st.grund } : {});
+  return { status: 202, ausgang: "erfolg", spur: "Verbessern: Auftrag angenommen", daten: { ok: true, auftragId: st.auftragId, zustand: st.zustand, ym } };
+}
+
+/** Prüfungen vor dem Rechnen und im Abschluss (frisch gelesen): Betrieb, Abschluss, Sichtbarkeit, Sperre, Person, Grenzen nach Zahl, Basis. */
+async function verbessernVorpruefen(store, sitzung, ym, heute, jetzt, kontext, benutzer) {
   const mit = await bestandLesenStreng(store, sitzung.bestand);
   const m = planerBetrieb(mit, sitzung);
-  if (!m) return nein("betrieb-unbekannt");
-  if (monatAbgeschlossen(m, ym)) return nein("monat-abgeschlossen");
+  if (!m) return { absage: nein("betrieb-unbekannt") };
+  if (monatAbgeschlossen(m, ym)) return { absage: nein("monat-abgeschlossen") };
   const sichtbar = sichtbarAbsage(m, tageDes(ym), heute);
-  if (sichtbar) return sichtbar;
+  if (sichtbar) return { absage: sichtbar };
   const sperre = planerSperre(m, kontext);
-  if (sperre) return nein(sperre);
-  if (!imBetrieb(m, benutzer)) return nein("benutzerkennung-fehlt");
+  if (sperre) return { absage: nein(sperre) };
+  if (!imBetrieb(m, benutzer)) return { absage: nein("benutzerkennung-fehlt") };
   const besitz = besitzAus(sitzung, m.id, benutzer);
   const jetztMs = jetzt.getTime();
   listenAufraeumen(jetztMs);
   /* Grenzen (bis zum Eintragen ohne await): dieselbe Regel wie die Planvorschläge. */
-  const ersetzt = [...LISTEN.values()].find((v) => gleicherBesitz(v.besitz, besitz) && v.ym === ym && !v.laeuft);
+  const ersetzt = [...LISTEN.values()].find((x) => gleicherBesitz(x.besitz, besitz) && x.ym === ym && !x.laeuft);
   const G = grenzen();
-  const offen = [...LISTEN.values()].filter((v) => v !== ersetzt);
-  const eigene = offen.filter((v) => gleicherBesitz(v.besitz, besitz));
-  const verdraengbar = eigene.filter((v) => !v.laeuft).sort((a, b) => a.angelegt - b.angelegt);
+  const offen = [...LISTEN.values()].filter((x) => x !== ersetzt);
+  const eigene = offen.filter((x) => gleicherBesitz(x.besitz, besitz));
+  const verdraengbar = eigene.filter((x) => !x.laeuft).sort((a, b) => a.angelegt - b.angelegt);
   const zuViele = Math.max(0, eigene.length + 1 - G.jeBesitzer);
-  if (zuViele > verdraengbar.length) return nein("zu-viele-vorschlaege");
+  if (zuViele > verdraengbar.length) return { absage: nein("zu-viele-vorschlaege") };
   const weg = verdraengbar.slice(0, zuViele);
-  const bleibt = offen.filter((v) => !weg.includes(v));
-  const imRaum = bleibt.filter((v) => v.besitz.raum === besitz.raum && v.besitz.mandantId === besitz.mandantId);
-  if (bleibt.length >= G.gesamt || imRaum.length >= G.jeRaum) return nein("zu-viele-vorschlaege");
+  const bleibt = offen.filter((x) => !weg.includes(x));
+  const imRaum = bleibt.filter((x) => x.besitz.raum === besitz.raum && x.besitz.mandantId === besitz.mandantId);
+  if (bleibt.length >= G.gesamt || imRaum.length >= G.jeRaum) return { absage: nein("zu-viele-vorschlaege") };
   const basis = vorschlagBasis(m, ym);
-  if (!basis) return nein("betrieb-ungueltig");
-  /** @type {any} */
-  let r;
-  try {
-    r = planVerbessern(m, ym, { heute });
-  } catch {
-    return nein("pruefung-fehlgeschlagen");
-  }
+  if (!basis) return { absage: nein("betrieb-ungueltig") };
+  return { m, besitz, basis, ersetzt, weg, bleibt, imRaum, G, jetztMs };
+}
+
+/** Der bisherige Datensatz zu einer gerechneten Änderungsliste (synchron: kein Wettlauf zwischen Grenzen und Eintragen). */
+function verbessernEintragen({ ym, besitz, basis, ersetzt, weg, bleibt, imRaum, G, jetztMs, r }) {
   if (!r || r.ok !== true) return engineNein(r);
   const liste = r.aenderungen.map((x) => Object.freeze({ typ: x.typ, datum: x.datum, dienstId: x.dienstId, vonPersonId: x.vonPersonId, nachPersonId: x.nachPersonId, grund: x.grund }));
   if (liste.length > VERBESSERN_GRENZE.aenderungen) return nein("vorschlag-ungueltig");

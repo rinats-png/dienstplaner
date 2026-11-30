@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
+import { nachAuftrag } from "./hilfen/planer-auftrag-pruefung.mjs";
 
 /* Prüf-Zugang zur Freigabe des Planers (PLANER_AN bleibt im Code AUS) und Zähler der Planerläufe. */
 vi.mock("../server/lib/engine/planer.mjs", async (original) => {
@@ -31,6 +32,13 @@ vi.mock("../server/lib/engine/planer.mjs", async (original) => {
   return { ...o, get PLANER_AN() { return globalThis.__planerFreiPruefung === true; },
     planerEinstieg: (...a) => { globalThis.__planerLaeufe = (globalThis.__planerLaeufe || 0) + 1;
       return typeof globalThis.__planerErsatz === "function" ? globalThis.__planerErsatz(...a) : o.planerEinstieg(...a); } };
+});
+/* B-4 Schritt 2: gerechnet wird im Prüfprozess statt im Faden (Ersatz des Pools, pruefungen/hilfen/planer-auftrag-pruefung.mjs), damit Zähler und
+   untergeschobene Ergebnisse oben wirken; den echten Faden samt Schnittstelle prüft pruefungen/intelligence-planer-auftrag.test.js. */
+vi.mock("../server/lib/planer-rechenpool.mjs", async (original) => {
+  const o = /** @type {any} */ (await original());
+  const h = await import("./hilfen/planer-auftrag-pruefung.mjs");
+  return { ...o, rechenpoolErzeugen: (e) => h.rechenpoolImFaden(e) };
 });
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -59,6 +67,7 @@ beforeAll(async () => {
     A: await import("../server/lib/planer-aktion.mjs"), R: await import("../server/lib/planer-rueckgaengig.mjs"), AUF: await import("../server/lib/aufbewahrung.mjs") };
 }, 180000);
 afterAll(async () => {
+  await (await import("../server/lib/planer-auftrag.mjs")).planerAuftraegeSchliessen();
   vi.useRealTimers();
   frei(false);
   if (wurzel) await rm(wurzel, { recursive: true, force: true });
@@ -124,7 +133,7 @@ async function anfrage(pfad, { methode = "GET", rumpf, token } = {}) {
 }
 /** Die drei Wege (Sonden für routen-inventar.test.js). */
 const WEGE = Object.freeze({ "planer-vorschlag": "/api/planer-vorschlag", "planer-uebernahme": "/api/planer-uebernahme", "planer-rueckgaengig": "/api/planer-rueckgaengig" });
-const post = (weg, rumpf, token) => anfrage(WEGE[weg], { methode: "POST", token, rumpf });
+const post = async (weg, rumpf, token) => { const a = await anfrage(WEGE[weg], { methode: "POST", token, rumpf }); return weg === "planer-vorschlag" ? nachAuftrag(anfrage, a, token) : a; };
 const lesen = async (name) => S.B.bestandLesenStreng(S.laden(), name);
 const gespeichert = async (name) => (await lesen(name)).bestand.mandanten[0];
 /** Byte-Abdruck des ganzen gespeicherten Bestands (mit Stand). */
@@ -803,7 +812,8 @@ describe("9. Vor Freigabe von PLANER_AN: Grenze der Vorschläge je Besitzer stat
     const ids = await mehrere(r, r.t.LT, 5);
     globalThis.__planerErsatz = () => { throw new Error("Planlauf gestört (Prüfung)"); };
     const x = await vorschlag(r, r.t.LT, MONATE[5]);
-    expect([x.status, x.code]).toEqual([500, "pruefung-fehlgeschlagen"]);
+    /* B-4 Schritt 2: der Planlauf fällt im Rechenweg aus (rechnen fängt) ⇒ Auftrag `fehlgeschlagen` mit `planer-rechenfehler` (früher synchron pruefung-fehlgeschlagen). */
+    expect([x.status, x.code, x.auftrag.zustand]).toEqual([500, "planer-rechenfehler", "fehlgeschlagen"]);
     globalThis.__planerErsatz = undefined;
     for (const id of ids) expect(roh(id), id).not.toBeNull();
     expect(S.A._vorschlaege.anzahl()).toBe(5);

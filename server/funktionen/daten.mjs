@@ -68,6 +68,7 @@ import { modulProtokollZeilen, bestandOhneModuleinstellungen } from "../lib/bran
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
+import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand } from "../lib/schichtzuordnung.mjs";
 import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv } from "../lib/ki-steuerung.mjs";
 import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode }
@@ -1098,7 +1099,7 @@ async function behandeln(req, context, ctx) {
          Er nimmt aber auch keine Fehlversuche zurück (entlasten unten entfällt): Fehlversuche im Wechsel mit gültigen
          Anmeldungen bleiben begrenzt. Während der Sperre zählen abgewiesene Fehlversuche weiter (schutz.mjs,
          sperrversuchZaehlen); ist dieser Deckel gerissen, gilt die Durchlässigkeit nicht mehr. Betreibercodes tragen den
-         zweiten Faktor und behalten die volle Bremse. Die Last je Code und je Betrieb begrenzt weiter lastbremse unten. */
+         zweiten Faktor und behalten die Bremse je Herkunft (ABN-S2-a, unten: ohne Ziel- und Gesamtgrenze). Die Last je Code und je Betrieb begrenzt weiter lastbremse unten. */
       const nutzbar = !!eintragV && typeof zugangscode === "string" && zugangscode.length >= 6
         && eintragV.rolle !== "betreiber" && !eintragV.gesperrt
         && !(eintragV.laeuftAb && new Date(eintragV.laeuftAb).getTime() < Date.now())
@@ -1113,14 +1114,31 @@ async function behandeln(req, context, ctx) {
          Bleibt die Zählung aus (Zeitgrenze, Review 3): kein eigener Antwortweg (er wäre an Retry-After erkennbar und
          prüfte weder harte Sperre noch Dienst-Deckel), sondern derselbe Weg wie jeder Fehlversuch — über die Bremse,
          gezählt, mit derselben Antwort. */
+      /* ABN-S2-a (docs/acc45/SICHERHEITSBEWERTUNG-ABN-A2-S2.md §4.7): Ein GÜLTIGER Betreibercode (gefunden, nicht
+         gesperrt, nicht widerrufen, nicht abgelaufen) wird vom Fremdverkehr getrennt: Er zählt und prüft nur die
+         Herkunft (Sperre, Stufe, 8 je 300 s — Pflicht wie bisher) und die Notgrenze je Herkunft, nicht die Ziel- und
+         Gesamtgrenze `anmelden:gesamt`. Eine Flut falscher Codes aus vielen Herkünften legt so die Betreiber-Neuanmeldung
+         nicht mehr still. Der zweite Faktor bleibt Pflicht und behält seine Bremse je Faktor und Herkunft.
+         Kein Ratekanal: Dieselben Bedingungen wie beim SI-P7-Durchlass — erst warten, bis alle früher entschiedenen
+         Fehlversuche dieser Herkunft gezählt sind, dann gueltigeDurchlassen (harte Sperre der Herkunft nach mehr als 8
+         abgewiesenen Anfragen in einer Sperre, Dienst-Deckel). Ist eins davon gerissen, nimmt der Betreibercode den vollen
+         Weg wie jeder Fehlversuch (dieselbe Antwort). Damit sieht ein Rater, der die Gesamtgrenze selbst füllt, je
+         Herkunft höchstens so viele ausgewertete Versuche wie bei jedem anderen gültigen Code (SI-P7). */
+      const betreiberNutzbar = !!eintragV && typeof zugangscode === "string" && zugangscode.length >= 6
+        && eintragV.rolle === "betreiber" && !eintragV.gesperrt && !widerrufUnklar
+        && !(eintragV.laeuftAb && new Date(eintragV.laeuftAb).getTime() < Date.now())
+        && sitzungsRolleBekannt(eintragV.rolle);
       let durchlassen = false;
+      let betreiberGetrennt = false;
       if (nutzbar && (await sperrAuswertungenAbwarten(k))) durchlassen = gueltigeDurchlassen(k);
+      else if (betreiberNutzbar && (await sperrAuswertungenAbwarten(k))) betreiberGetrennt = gueltigeDurchlassen(k);
+      const nurHerkunft = betreiberGetrennt ? { nurHerkunft: true } : {};
       /** @type {any} */
       let b = { frei: true };
       if (!durchlassen) {
         const gezaehlt = sperrAuswertungBeginnen(k);
         try {
-          b = await bremse("anmelden", k, zielRaum);
+          b = await bremse("anmelden", k, betreiberGetrennt ? null : zielRaum, nurHerkunft);
           /* Ein Ausfall der Zählerablage bleibt nicht stumm (WP-46). */
           if (b.fehler) await protokoll("anmelden", k, "bremse-ausfall", b.fehler);
           if (!b.frei) {
@@ -1132,7 +1150,7 @@ async function behandeln(req, context, ctx) {
           /* Die zweite Grenze im Prozessspeicher, wie bei anmelden-konto: Sie
              kann nicht ausfallen und deckelt auch das Gesamtaufkommen, wenn die
              Hauptbremse degradiert nur noch je Herkunft zählt. */
-          const nb = notbremse("anmelden", k);
+          const nb = notbremse("anmelden", k, nurHerkunft);
           if (!nb.frei) {
             sperrversuchZaehlen(k, nb.wartet);
             gezaehlt();
@@ -1261,7 +1279,7 @@ async function behandeln(req, context, ctx) {
           mandantId: bindungC.mandantId }, gelesenC && gelesenC.bestand);
       if (eintrag.rolle === "betreiber") {
         const zf = await betreiberZweifaktor({ store, k, rumpf, codeSchluessel: neuS,
-          kontoSchluessel: fund.schluessel, altSchluessel: altS, name: eintrag.name });
+          kontoSchluessel: fund.schluessel, altSchluessel: altS, name: eintrag.name, nurHerkunft: betreiberGetrennt });
         if (zf.antwort) return zf.antwort;
         zfAktiv = !!zf.aktiv;
       } else if (zweifaktorRolle(eintrag.rolle) || zweifaktorRolle(rolleWirksamC)) {
@@ -3236,6 +3254,31 @@ async function behandeln(req, context, ctx) {
       const eV = await verbessernAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kV, eV.ausgang, eV.spur, wer);
       return antwort(eV.daten, eV.status);
+    }
+
+    /* ------ Planer-Aufträge (B-4 Schritt 2): Stand und Abbruch einer laufenden Berechnung ------
+       GET /api/planer-auftrag/<id> (Stand, Ergebnis), POST /api/planer-auftrag/<id>/abbrechen. Gleiche Reihenfolge wie die Wege oben: erst die
+       Rolle (Leitung/Planung, nie Demo, nie Sicherungsschlüssel), dann die Bremse (Abruf „lesen“, Abbruch „schreiben“), dann die Spur ohne
+       Kennung, Person oder Tag. Nur der eigene Auftrag (Raum, Betrieb, Person); fremd oder unbekannt 404 `auftrag-unbekannt`. Der Zustand des
+       Rechenpools (alle Betriebe) geht hier nie hinaus. Unabhängig von der Planer-Freigabe: ein Auftrag entsteht nur, wenn sie galt. */
+    if (pfad.startsWith("planer-auftrag/")) {
+      const teile = pfad.slice("planer-auftrag/".length).split("/");
+      const abbrechen = teile.length === 2 && teile[1] === "abbrechen";
+      if (!((teile.length === 1 && req.method === "GET") || (abbrechen && req.method === "POST")))
+        return antwort({ ok: false, code: "anfrage-ungueltig", fehler: "anfrage-ungueltig" }, teile.length <= 2 ? 405 : 404);
+      const kA = kennung(req, s);
+      const art = abbrechen ? "schreiben" : "lesen";
+      if (!planerAktionErlaubt(s)) {
+        await protokoll(art, kA, "abgewiesen", `Planer-Auftrag · Rolle ${s.rolle}`, wer);
+        return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
+      }
+      const bA = await bremse(art, kA);
+      if (!bA.frei) return zuVielAntwort(bA.wartet);
+      if (abbrechen && Object.keys(rumpf || {}).length) return antwort({ ok: false, code: "anfrage-ungueltig", fehler: "anfrage-ungueltig" }, 400);
+      const eA = abbrechen ? await auftragAbbrechen(teile[0], s, store) : await auftragAbrufen(teile[0], s, store);
+      /* Abrufe nur bei einer Absage ins Protokoll (sonst flutet das Abfragen alle 1–2 s das Protokoll); der Abbruch immer. */
+      if (abbrechen || eA.status !== 200) await protokoll(art, kA, eA.status < 400 ? "erfolg" : "abgewiesen", `Planer-Auftrag ${abbrechen ? "abbrechen" : "abrufen"}: ${eA.daten.code || eA.daten.zustand}`, wer);
+      return antwort(eA.daten, eA.status);
     }
 
     /* ------ Rückgängig-Liste der Planvorschlag-Übernahme (WP-I7 Stufe 3, nur lesen) ------
