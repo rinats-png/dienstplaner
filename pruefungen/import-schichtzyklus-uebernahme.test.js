@@ -414,6 +414,28 @@ describe("A2 Faden: Grenzen und Ausfälle", { timeout: 120000 }, () => {
     expect(r.status).toBe(422);
     expect(r.code).toBe("PRUEFUNG_SPEICHERLIMIT");
   });
+  /* R2-C1: Direkt auf dem Faden (nicht über den Endpunkt: dessen Wartepunkte lassen terminate() vorher fertig werden):
+     in der Fortsetzung unmittelbar nach der Antwort rechnet der Faden noch, der Platz bleibt belegt. */
+  it("R2-C1: Zeitlimit — Platz direkt nach der Antwort noch belegt, zweiter Aufruf nicht daneben, danach frei", async () => {
+    F._pruefhaken.datei = HILFE("schichtpruefung-faden-haengt.mjs");
+    F._pruefhaken.grenzen = { laufzeitMs: 300 };
+    const r = await F.schichtPruefungImFaden({});
+    expect(r.code).toBe("PRUEFUNG_ZEITLIMIT");
+    expect(F._laufend(), "Platz direkt nach dem Zeitlimit belegt").toBe(1);
+    expect((await F.schichtPruefungImFaden({})).code, "kein zweiter Faden neben dem alten").toBe("ZU_VIEL_GLEICHZEITIG");
+    await expect.poll(() => F._laufend(), { timeout: 10000 }).toBe(0);
+  });
+  /* R2-C2: Node meldet ERR_WORKER_OUT_OF_MEMORY erst im Exit-Handler, nachdem der Faden beendet und sein Isolat abgebaut
+     ist (lib/internal/worker.js, kOnExit: 'error' unmittelbar vor 'exit'). Der Platz ist daher bei der Antwort zu Recht
+     frei; ein neuer Faden läuft nicht neben dem Speicher des alten. Dieser Test hält das Verhalten fest (Drift bei Node-Wechsel). */
+  it("R2-C2: Speicherabbruch — Faden beim Fehlerereignis schon beendet: Platz frei, nächster Aufruf läuft sofort (kein 503)", async () => {
+    F._pruefhaken.datei = HILFE("schichtpruefung-faden-speicher.mjs");
+    F._pruefhaken.grenzen = { speicherMb: 16, jungMb: 4, laufzeitMs: 20000 };
+    expect((await F.schichtPruefungImFaden({})).code).toBe("PRUEFUNG_SPEICHERLIMIT");
+    expect(F._laufend()).toBe(0);
+    F._pruefhaken.datei = HILFE("schichtpruefung-faden-unsinn.mjs");
+    expect((await F.schichtPruefungImFaden({})).code).toBe("PRUEFUNG_FEHLGESCHLAGEN");
+  });
   it("Differenz: Faden und direkte Rechnung liefern dasselbe Ergebnis", async () => {
     const m = betrieb("m1", [person("x1", "mitarbeiter", "m1-e1", { personalnummer: "1001" })]);
     const e = { mandant: m, modellZeilen: MODELLE(), zuordnungZeilen: [["Personalnummer", "Modell", "Beginn", "Versatz"], ["1001", "Nacht", "2027-03-01", 2]],
