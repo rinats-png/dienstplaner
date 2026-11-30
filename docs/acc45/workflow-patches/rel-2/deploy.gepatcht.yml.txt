@@ -238,20 +238,18 @@ jobs:
     if: ${{ inputs.ausliefern && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # actions: read, weil E6/E7 den Staging-Lauf und sein Artefakt per API lesen.
     permissions:
-      contents: read
-      checks: read
-      pull-requests: read
-      packages: read
-      actions: read
+      contents: read        # Checkout mit voller Geschichte (G10, Nachholprüfung)
+      checks: read          # G1: Check-Runs des Kandidaten
+      pull-requests: read   # G2/G10: PRs, Autoren und Reviews
+      packages: read        # Bildangaben aus GHCR (imagetools inspect)
+      actions: read         # E6/E7: Staging-Lauf und sein Artefakt
     env:
       KANDIDAT: ${{ inputs.kandidat }}
       BASIS: ${{ inputs.basis }}
       DIGEST: ${{ inputs.digest }}
       RELEASE_ID: ${{ inputs.release_id }}
       BEI_FEHLER: ${{ inputs.bei_fehler }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Eingaben prüfen (Format)
         run: |
@@ -300,6 +298,9 @@ jobs:
             '{abgefragtAm: $t, quelle: "docker buildx imagetools inspect", roh: $roh}' > "$RUNNER_TEMP/bild-info.json"
 
       - name: Release-Prüfung (Endprüfung, Exit 0 Pflicht)
+        # Token nur in diesem Schritt (gh api GET im Werkzeug), nicht für den ganzen Job.
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           node werkzeug/release-pruefung.mjs --kandidat "$KANDIDAT" --basis "$BASIS" --digest "$DIGEST" \

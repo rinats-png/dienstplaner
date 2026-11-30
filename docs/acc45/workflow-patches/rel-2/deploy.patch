@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
-index 259b0618ea7d4b585a2ad96883a6f4cb7581ce00..59731b9f9c9384de60391796a5104cd227a66a70 100644
+index 259b0618ea7d4b585a2ad96883a6f4cb7581ce00..d81df0a8e231052981211c885114675931aa288c 100644
 --- a/.github/workflows/deploy.yml
 +++ b/.github/workflows/deploy.yml
 @@ -25,6 +25,16 @@
@@ -91,7 +91,7 @@ index 259b0618ea7d4b585a2ad96883a6f4cb7581ce00..59731b9f9c9384de60391796a5104cd2
          uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
          with:
            context: .
-@@ -177,6 +207,112 @@ jobs:
+@@ -177,6 +207,113 @@ jobs:
              VITE_ANWENDUNG_URL=${{ env.VITE_ANWENDUNG_URL }}
              VITE_KONTAKT_MAIL=${{ env.VITE_KONTAKT_MAIL }}
            cache-from: type=gha
@@ -126,20 +126,18 @@ index 259b0618ea7d4b585a2ad96883a6f4cb7581ce00..59731b9f9c9384de60391796a5104cd2
 +    if: ${{ inputs.ausliefern && github.ref == 'refs/heads/main' }}
 +    runs-on: ubuntu-latest
 +    timeout-minutes: 45
-+    # actions: read, weil E6/E7 den Staging-Lauf und sein Artefakt per API lesen.
 +    permissions:
-+      contents: read
-+      checks: read
-+      pull-requests: read
-+      packages: read
-+      actions: read
++      contents: read        # Checkout mit voller Geschichte (G10, Nachholprüfung)
++      checks: read          # G1: Check-Runs des Kandidaten
++      pull-requests: read   # G2/G10: PRs, Autoren und Reviews
++      packages: read        # Bildangaben aus GHCR (imagetools inspect)
++      actions: read         # E6/E7: Staging-Lauf und sein Artefakt
 +    env:
 +      KANDIDAT: ${{ inputs.kandidat }}
 +      BASIS: ${{ inputs.basis }}
 +      DIGEST: ${{ inputs.digest }}
 +      RELEASE_ID: ${{ inputs.release_id }}
 +      BEI_FEHLER: ${{ inputs.bei_fehler }}
-+      GH_TOKEN: ${{ github.token }}
 +    steps:
 +      - name: Eingaben prüfen (Format)
 +        run: |
@@ -188,6 +186,9 @@ index 259b0618ea7d4b585a2ad96883a6f4cb7581ce00..59731b9f9c9384de60391796a5104cd2
 +            '{abgefragtAm: $t, quelle: "docker buildx imagetools inspect", roh: $roh}' > "$RUNNER_TEMP/bild-info.json"
 +
 +      - name: Release-Prüfung (Endprüfung, Exit 0 Pflicht)
++        # Token nur in diesem Schritt (gh api GET im Werkzeug), nicht für den ganzen Job.
++        env:
++          GH_TOKEN: ${{ github.token }}
 +        run: |
 +          set -euo pipefail
 +          node werkzeug/release-pruefung.mjs --kandidat "$KANDIDAT" --basis "$BASIS" --digest "$DIGEST" \
@@ -204,7 +205,7 @@ index 259b0618ea7d4b585a2ad96883a6f4cb7581ce00..59731b9f9c9384de60391796a5104cd2
  
    # -------------------------------------------------------------------
    # 2. Auf den VPS (WP-31) — nur mit Freigabe in der GitHub-Umgebung
-@@ -198,7 +334,8 @@ jobs:
+@@ -198,7 +335,8 @@ jobs:
    #    Nichts davon legt dieser Workflow selbst an.
    # -------------------------------------------------------------------
    vps:

@@ -19,7 +19,7 @@ können; wenn er es könnte, ist das ein Sicherheitsbefund an den Betreiber, kei
 
 | Betriebsart | Gilt | Erlaubt |
 |---|---|---|
-| **Heute** (bis alle Bedingungen unten belegt sind) | `RELEASE-PROZESS.md` §3: Nur der Betreiber löst Bildbau und Auslieferung aus; Merge nach `main` nur nach ausdrücklicher Merge-Freigabe | nur R0, R2, Berichte; R1 (Schnitt) nur auf ausdrücklichen Betreiberauftrag; R4 nur mit ausdrücklicher Merge-Freigabe des exakten Kopfs; R5, R6, R10 **nicht** (fertige Befehlszeile an den Betreiber) |
+| **Heute** (bis alle Bedingungen unten belegt sind) | `RELEASE-PROZESS.md` §3: Nur der Betreiber löst Bildbau und Auslieferung aus; Merge nach `main` nur nach ausdrücklicher Merge-Freigabe | nur R0, R2, Berichte; R1 (Schnitt) nur auf ausdrücklichen Betreiberauftrag; R4 nur mit ausdrücklicher Merge-Freigabe des exakten Kopfs; **ausgeschlossen: R5, R6, R7, R9, R10, R11** (stattdessen fertige Befehlszeile bzw. Entwurf an den Betreiber; Listen-/Freigabedatei-PR, deren Merge, Außen-Smoke und Live-QA nur auf ausdrücklichen Betreiberauftrag nach dem heutigen Verfahren) |
 | **Modell B wirksam** | ab R2, wenn (a) REL-2-Patch auf `main` (Job `bild` nur aus `main`, Job `release-gate`), (b) `STAGING_GATE_AKTIV` dauerhaft `true`, (c) die Einzelentscheidungen zu Modell B (Entscheidungsvorlage E-1 bis E-10 des Plans) getroffen, (d) Wirkungstests T-1 bis T-6 protokolliert, (e) `node werkzeug/branchschutz-pruefen.mjs --soll` Exit 0 | R0 bis R11 wie unten; jeder Merge und jede Auslieferung nur nach der jeweiligen GitHub-Freigabe des Betreibers |
 
 Für R1 (`v4-r1`, Erstwechsel) gilt dieser Skill **nicht**; dort gelten Runbook und Betreiberanleitung unverändert.

@@ -52,6 +52,8 @@ function basisText() {
 }
 const basis = basisText();
 const A = yaml.load(basis), B = yaml.load(voll);
+/** Ein GitHub-Ausdruck `${{ … }}` (vollständig, mit Schlussklammern); in run: nie zulässig. */
+const AUSDRUCK = /\$\{\{[^}]*\}\}/;
 const ohne = (/** @type {any} */ o, /** @type {string[]} */ felder) => { const k = structuredClone(o); for (const f of felder) delete k[f]; return k; };
 
 describe("(A) Patch passt und ergibt genau die Vollfassung", () => {
@@ -100,7 +102,7 @@ describe("(B) A.4 Job bild: nur aus main, Provenienz/SBOM, Digest, kein latest; 
   it("Zusammenfassung: Digest über env, Format geprüft, Commit und Ref in GITHUB_STEP_SUMMARY", () => {
     const s = bild.steps.find((/** @type {any} */ x) => /^Digest und Commit/.test(x.name || ""));
     expect(s.env).toEqual({ DIGEST: "${{ steps.push.outputs.digest }}" });
-    expect(s.run).not.toContain("${{");
+    expect(s.run).not.toMatch(AUSDRUCK);
     expect(s.run).toMatch(/\^sha256:\[0-9a-f\]\{64\}\$/);
     expect(s.run).toMatch(/GITHUB_STEP_SUMMARY/);
     expect(s.run).toMatch(/\$GITHUB_SHA/);
@@ -129,15 +131,23 @@ describe("(C) A.2 Job release-gate vor vps", () => {
     expect(g.if).toBe("${{ inputs.ausliefern && github.ref == 'refs/heads/main' }}");
     expect(g.environment).toBeUndefined();
   });
-  it("nur lesende Rechte, genau diese fünf", () => {
+  it("nur lesende Rechte, genau diese fünf, jede Zeile mit Begründungskommentar", () => {
     expect(g.permissions).toEqual({ contents: "read", checks: "read", "pull-requests": "read", packages: "read", actions: "read" });
+    const start = voll.indexOf("  release-gate:");
+    const block = voll.slice(start, voll.indexOf("    env:", start));
+    for (const k of Object.keys(g.permissions)) expect(block, k).toMatch(new RegExp(`^ {6}${k}: read +# \\S`, "m"));
   });
-  it("Eingaben nur über env:, nie als Ausdruck in run:", () => {
+  it("Eingaben nur über env:, nie als Ausdruck in run:; kein Token auf Job-Ebene", () => {
     expect(g.env).toEqual({
       KANDIDAT: "${{ inputs.kandidat }}", BASIS: "${{ inputs.basis }}", DIGEST: "${{ inputs.digest }}",
-      RELEASE_ID: "${{ inputs.release_id }}", BEI_FEHLER: "${{ inputs.bei_fehler }}", GH_TOKEN: "${{ github.token }}",
+      RELEASE_ID: "${{ inputs.release_id }}", BEI_FEHLER: "${{ inputs.bei_fehler }}",
     });
-    for (const s of g.steps) if (s.run) expect(s.run, s.name).not.toContain("${{");
+    for (const s of g.steps) if (s.run) expect(s.run, s.name).not.toMatch(AUSDRUCK);
+  });
+  it("GH_TOKEN nur im Schritt Release-Prüfung", () => {
+    const mitToken = g.steps.filter((/** @type {any} */ s) => s.env && "GH_TOKEN" in s.env).map((/** @type {any} */ s) => s.name);
+    expect(mitToken).toEqual(["Release-Prüfung (Endprüfung, Exit 0 Pflicht)"]);
+    expect(g.steps[schritt(/^Release-Prüfung/)].env).toEqual({ GH_TOKEN: "${{ github.token }}" });
   });
   it("Reihenfolge: Format → checkout → Freigabedatei → Bildangaben → Endprüfung → Ergebnis", () => {
     const ix = [/^Eingaben prüfen/, /^actions\/checkout@/, /^Eingaben gleich der Freigabedatei/, /^Bildangaben/, /^Release-Prüfung/, /^Ergebnis sichern/].map(schritt);
