@@ -1,24 +1,24 @@
 /* ==========================================================================
-   WP-19 Modul-Rest (E1) — Ausnahmeweg Art. 16/17/18 DSGVO: bereichsplan ja, posten NEIN (bekannte Lücke)
+   WP-19 Modul-Rest (E1) — Ausnahmeweg Art. 16/17/18 DSGVO für bereichsplan und posten
 
-   Die Registry trägt `ausnahmeUi: true` für `bereichsplan` (nur Textwerte). Für `posten` trägt sie es
-   NICHT: ein `postenPlan`-Wert kann eine Liste von Abschnitten sein (Postenwechsel); die Karte bietet
-   dafür nur Löschen, der Server lässt eine Berichtigung Liste→Liste nicht zu (Wertschema nimmt nur Text).
+   Die Registry trägt `ausnahmeUi: true` für `bereichsplan` (nur Textwerte) und — seit R2 (Betreiber-
+   entscheidung 2026-11-30, Option A) — für `posten`: ein `postenPlan`-Wert kann eine Liste von Abschnitten
+   sein (Postenwechsel); Karte und Server berichtigen ihn jetzt fachgerecht (Textform, Wertschema
+   bekannterPostenOderWechsel, Dienstprüfung, Waisenschutz). Einzelheiten: modul-posten-berichtigung.test.js.
    Der Status aller zwölf Module bleibt `geplant`, ohne `abnahme` (das setzt allein der Betreiber).
 
-     A  Registry: nur bereichsplan trägt das Merkmal; Status unverändert; im Prüfmodus (alle zwölf
-        `vorlaeufig`, nur im Test) meldet pruefeModulStatus genau den Blocker `posten`; ohne das
-        Merkmal bei bereichsplan zusätzlich `bereichsplan` (Mutation).
+     A  Registry: beide tragen das Merkmal; Status unverändert; im Prüfmodus (alle zwölf `vorlaeufig`,
+        nur im Test) meldet pruefeModulStatus keinen Blocker; ohne das Merkmal bei bereichsplan oder posten
+        je dieses Modul (Mutation).
      B  Oberfläche (ausnahmeweg.js, Karte in kern.jsx): Personenfeld berichtigbar, Sachfeld `objekte`
         nur löschbar, Wertschema der Registry greift (Textwerte beider Module).
      C  Server, Modul ausgeschaltet (nur lesbar): Löschung und Berichtigung über die echte
         Schreibfunktion (zusammenfuehren) — Wertschema, nur Leitung, nur das Benannte (Textwerte).
      D  Server, Modul wirkend (Prüfmodus, Registry-Kopie nur im Test): bereichsplan: Löschweg über den
         Ausnahmeweg, Protokoll ohne Personenbezug; Berichtigung dort nicht; andere Rollen nie.
-        posten (ohne Merkmal): der Löschweg bei wirkendem Modul ist NICHT eröffnet.
-     E  Bekannter Zustand posten: Abschnittslisten (Postenwechsel) nur löschbar, Berichtigung Liste→Liste
-        fehlt (Oberfläche und Server). Eine künftige Lösung (Wertschema + Karte, oder „nur Löschung“ als
-        Entscheidung) muss diesen Test bewusst ändern.
+        posten (mit Merkmal, R2): der Löschweg bei wirkendem Modul ist eröffnet, mit Waisenschutz.
+     E  posten: Abschnittslisten (Postenwechsel) sind berichtigbar (Oberfläche und Server); früher als
+        bekannte Lücke festgehalten, mit R2 bewusst geändert.
    Aufruf: npm run pruefung:modulabnahme (läuft in der CI mit der Abnahmematrix)
    ========================================================================== */
 import { describe, it, expect } from "vitest";
@@ -68,25 +68,25 @@ const loeschForm = (feld, ...schl) => ({ ...leeresFormular(), aktenzeichen: "DS-
 const berichtForm = (feld, schl, neu) => ({ ...leeresFormular(), art: "berichtigung", grund: "art16", auswahl: { [feld]: { [schl]: true } }, neu: { [feld]: { [schl]: neu } } });
 
 /* ======================================================================== */
-describe("A — Registry: bereichsplan trägt das Merkmal, posten nicht; Status unverändert", () => {
-  it("bereichsplan trägt ausnahmeUi, posten nicht; alle zwölf bleiben geplant, ohne abnahme, eingefroren", () => {
+describe("A — Registry: bereichsplan und posten tragen das Merkmal; Status unverändert", () => {
+  it("bereichsplan und posten tragen ausnahmeUi; alle zwölf bleiben geplant, ohne abnahme, eingefroren", () => {
     expect(BM.modulVon("bereichsplan").ausnahmeUi).toBe(true);
-    expect(BM.modulVon("posten").ausnahmeUi).not.toBe(true);
+    expect(BM.modulVon("posten").ausnahmeUi).toBe(true);
     for (const x of BM.BRANCHENMODULE) { expect(x.status, x.id).toBe("geplant"); expect(x.abnahme, x.id).toBeUndefined(); expect(Object.isFrozen(x), x.id).toBe(true); }
     expect(BM.BRANCHENMODULE).toHaveLength(12);
   });
-  it("Prüfmodus (nur Testkopie): alle zwölf vorlaeufig + Abnahme → genau der Blocker posten; ohne das Merkmal bei bereichsplan auch dieser", () => {
+  it("Prüfmodus (nur Testkopie): alle zwölf vorlaeufig + Abnahme → kein Blocker; ohne das Merkmal bei bereichsplan oder posten je dieses", () => {
     const abn = { datum: "2026-12-01", nachweis: "docs/acc45/x.md" };
     const alle = (f) => BM.BRANCHENMODULE.map((x) => f({ ...x, status: "vorlaeufig", abnahme: abn }));
-    const jetzt = BM.pruefeModulStatus(alle((x) => x));
-    expect(jetzt).toHaveLength(1);
-    expect(jetzt[0]).toMatch(/^posten: ohne Oberfläche des Ausnahmewegs/);
+    expect(BM.pruefeModulStatus(alle((x) => x))).toEqual([]);
     const ohne = BM.pruefeModulStatus(alle((x) => (x.id === "bereichsplan" ? { ...x, ausnahmeUi: false } : x)));
-    expect(ohne).toHaveLength(2);
-    expect(ohne.join("\n")).toMatch(/bereichsplan: ohne Oberfläche des Ausnahmewegs/);
-    expect(ohne.join("\n")).toMatch(/posten: ohne Oberfläche des Ausnahmewegs/);
-    /* Auch mit gesetztem Merkmal für posten bliebe ohne die Kernoberfläche jedes Modul mit Daten ein Blocker. */
-    const mitPosten = BM.pruefeModulStatus(alle((x) => (x.id === "posten" ? { ...x, ausnahmeUi: true } : x)), { ausnahmeOberflaeche: false }).join("\n");
+    expect(ohne).toHaveLength(1);
+    expect(ohne[0]).toMatch(/^bereichsplan: ohne Oberfläche des Ausnahmewegs/);
+    const ohneP = BM.pruefeModulStatus(alle((x) => (x.id === "posten" ? { ...x, ausnahmeUi: false } : x)));
+    expect(ohneP).toHaveLength(1);
+    expect(ohneP[0]).toMatch(/^posten: ohne Oberfläche des Ausnahmewegs/);
+    /* Auch mit gesetztem Merkmal bliebe ohne die Kernoberfläche jedes Modul mit Daten ein Blocker. */
+    const mitPosten = BM.pruefeModulStatus(alle((x) => x), { ausnahmeOberflaeche: false }).join("\n");
     expect(mitPosten).toMatch(/posten: ohne Oberfläche/);
     expect(mitPosten).toMatch(/bereichsplan: ohne Oberfläche/);
   });
@@ -241,12 +241,16 @@ describe("D — Server, Modul wirkend (Prüfmodus, Registry-Kopie nur im Test): 
     const { ergebnis: v } = ueberOberflaeche(g, "bereichsplan", loeschForm("bereichsPlan", T1), "LT", ohne);
     expect(String(v.verweigert)).toMatch(/Nur für Daten eines ausgeschalteten Moduls/);   // Angabe wird abgewiesen
   });
-  it("posten (ohne Merkmal): bei wirkendem Modul ist der Löschweg über den Ausnahmeweg nicht eröffnet", () => {
+  it("posten (mit Merkmal, R2): bei wirkendem Modul ist der Löschweg eröffnet; ein Objekt mit Einteilungen hält der Waisenschutz", () => {
     const g = AN_BEIDE();
     const { ergebnis: v } = ueberOberflaeche(g, "posten", loeschForm("postenPlan", T1), "LT", PRUEF());
-    expect(String(v.verweigert)).toMatch(/Nur für Daten eines ausgeschalteten Moduls/);
+    expect(v.verweigert, JSON.stringify(v.verweigert)).toBeFalsy();
+    expect(v.mandanten[0].postenPlan[T1]).toBeUndefined();
     const { ergebnis: o } = ueberOberflaeche(g, "posten", loeschForm("objekte", "ob1"), "LT", PRUEF());
-    expect(String(o.verweigert)).toMatch(/Nur für Daten eines ausgeschalteten Moduls/);
+    expect(String(o.verweigert)).toMatch(/entfernter Posten hat noch Einteilungen/);
+    const ohne = PRUEF().map((x) => (x.id === "posten" ? { ...x, ausnahmeUi: false } : x));
+    const { ergebnis: m } = ueberOberflaeche(g, "posten", loeschForm("postenPlan", T1), "LT", ohne);
+    expect(String(m.verweigert)).toMatch(/Nur für Daten eines ausgeschalteten Moduls/);   // Mutation: ohne Merkmal kein Löschweg
   });
   it("Andere Rollen löschen über den Ausnahmeweg nie; die Planung bleibt bei den gewöhnlichen Rechten", () => {
     const g = AN_BEIDE();
@@ -263,26 +267,29 @@ describe("D — Server, Modul wirkend (Prüfmodus, Registry-Kopie nur im Test): 
 });
 
 /* ======================================================================== */
-describe("E — posten: Abschnittslisten (Postenwechsel) sind nur löschbar — bekannte Lücke, bewusst festgehalten", () => {
-  const ABSCHNITTE = [{ posten: "po1" }, { ab: "14:00", posten: "po2" }];
+describe("E — posten: Abschnittslisten (Postenwechsel) sind berichtigbar (R2, Option A; früher bekannte Lücke)", () => {
+  const ABSCHNITTE = [{ posten: "po1" }, { ab: "10:00", posten: "po2" }];
   const mitWechsel = () => { const g = betrieb({ posten: { ...AUS }, bereichsplan: { ...AUS } }); g.mandanten[0].postenPlan[T1] = kopie(ABSCHNITTE); return g; };
-  it("Oberfläche: der Eintrag ist nicht berichtigbar, die Berichtigung wird abgewiesen; Textwerte daneben bleiben berichtigbar", () => {
+  it("Oberfläche: der Eintrag ist berichtigbar (Textform); Textwerte daneben bleiben berichtigbar", () => {
     const m = kopie(bestandFuerRolle(mitWechsel(), SITZUNGEN.LT)).mandanten[0];
     const p = eintraegeListe(m, BM.modulVon("posten")).filter((x) => x.feld === "postenPlan");
-    expect(p.find((x) => x.schluessel === T1)).toMatchObject({ berichtigbar: false });
+    expect(p.find((x) => x.schluessel === T1)).toMatchObject({ berichtigbar: true, wert: "po1; 10:00 po2" });
     expect(p.find((x) => x.schluessel === T2)).toMatchObject({ berichtigbar: true });
-    expect(ausnahmeAngabe(m, BM.modulVon("posten"), berichtForm("postenPlan", T1, "po2")).fehler).toMatch(/nur löschen/);
+    expect(ausnahmeAngabe(m, BM.modulVon("posten"), berichtForm("postenPlan", T1, "po1; 11:00 po2")).fehler).toBeUndefined();
   });
-  it("Server: Berichtigung Liste→Liste wird abgewiesen (Wertschema nimmt nur Text), unabhängig von der Oberfläche", () => {
+  it("Server: Berichtigung Liste→Liste über die Oberfläche geht, mit Protokoll; unbekannter Posten bleibt abgewiesen", () => {
     const g = mitWechsel();
+    const { ergebnis: v } = ueberOberflaeche(g, "posten", berichtForm("postenPlan", T1, "po1; 11:00 po2"));
+    expect(v.verweigert, JSON.stringify(v.verweigert)).toBeFalsy();
+    expect(v.mandanten[0].postenPlan[T1]).toEqual([{ posten: "po1" }, { ab: "11:00", posten: "po2" }]);
+    expect(v.mandanten[0].einstellungen.modulprotokoll.at(-1)).toMatchObject({ art: "moduldaten-berichtigung", modul: "posten", feld: "postenPlan", anzahl: 1 });
     const s = kopie(bestandFuerRolle(g, SITZUNGEN.LT));
-    s.mandanten[0].postenPlan[T1] = [{ posten: "po1" }, { ab: "15:00", posten: "po2" }];
+    s.mandanten[0].postenPlan[T1] = [{ posten: "po1" }, { ab: "11:00", posten: "po-x" }];
     s.mandanten[0].moduldatenAusnahme = { modul: "posten", art: "berichtigung", grund: "art16", eintraege: { postenPlan: [T1] } };
     const r = zusammenfuehren(g, s, SITZUNGEN.LT);
-    expect(r.verweigert).toBeTruthy();
     expect(String(r.verweigert.grund || r.verweigert)).toMatch(/nicht zulässig/);
   });
-  it("Löschung des Postenwechsels geht (Modul ausgeschaltet, Leitung, protokolliert) — das ist heute der einzige Weg", () => {
+  it("Löschung des Postenwechsels geht weiterhin (Modul ausgeschaltet, Leitung, protokolliert)", () => {
     const g = mitWechsel();
     const { ergebnis: v } = ueberOberflaeche(g, "posten", loeschForm("postenPlan", T1));
     expect(v.verweigert, JSON.stringify(v.verweigert)).toBeFalsy();
@@ -290,8 +297,9 @@ describe("E — posten: Abschnittslisten (Postenwechsel) sind nur löschbar — 
     expect(v.mandanten[0].postenPlan[T2]).toBe("po1");
     expect(v.mandanten[0].einstellungen.modulprotokoll.at(-1)).toMatchObject({ art: "moduldaten-loeschung", modul: "posten", feld: "postenPlan", anzahl: 1 });
   });
-  it("Folge: pruefeModulStatus meldet posten als Blocker (kein ausnahmeUi); Entscheidung nötig: Wertschema + Karte oder „nur Löschung“", () => {
-    expect(BM.pruefeModulStatus(BM.BRANCHENMODULE.map((x) => ({ ...x, status: "vorlaeufig", abnahme: { datum: "2026-12-01", nachweis: "x" } })))
-      .map((x) => x.split(":")[0])).toEqual(["posten"]);
+  it("Folge: pruefeModulStatus meldet im Prüfmodus keinen Blocker mehr; der Status bleibt trotzdem geplant (nur der Betreiber hebt ihn)", () => {
+    expect(BM.pruefeModulStatus(BM.BRANCHENMODULE.map((x) => ({ ...x, status: "vorlaeufig", abnahme: { datum: "2026-12-01", nachweis: "x" } })))).toEqual([]);
+    expect(BM.modulVon("posten").status).toBe("geplant");
+    expect(BM.pruefeModulStatus()).toEqual([]);
   });
 });

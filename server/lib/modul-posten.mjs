@@ -30,7 +30,7 @@
    Beide Datenfelder stehen im Positivkatalog (server/lib/sicht.mjs).
    Befunde nur bei aktivem Modul. Rein: keine Ablage, keine Uhr.
    ========================================================================== */
-import { modulAktiv, BRANCHENMODULE } from "./branchenmodule.mjs";
+import { modulAktiv, modulNurLesen, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 
 export const POSTEN_GRENZEN = Object.freeze({ objekte: 500, postenJeObjekt: 100, planEintraege: 200_000, tageSpanne: 731, sollMax: 99, textMax: 120, idMax: 60,
@@ -96,6 +96,44 @@ export function postenAbschnitte(wert) {
   if (typeof wert === "string") return idOk(wert) ? [{ posten: wert, ab: null }] : null;
   if (wechselFehler(wert)) return null;
   return wert.map((a, i) => ({ posten: a.posten, ab: i === 0 ? null : a.ab }));
+}
+
+/**
+ * Textform eines Eintrags im Postenplan für die Berichtigung über den Ausnahmeweg (Art. 16 DSGVO, R2 posten):
+ * Kennung → „po1“; Postenwechsel → „po1; 14:00 po2; 18:00 po1“ (erster Abschnitt ohne Uhrzeit, jeder weitere
+ * „HH:MM Kennung“). Unlesbar (W5) → null. Rein.
+ * @param {any} wert
+ * @returns {string | null}
+ */
+export function postenWertText(wert) {
+  const a = postenAbschnitte(wert);
+  if (!a) return null;
+  return a.map((x, i) => (i === 0 ? x.posten : `${x.ab} ${x.posten}`)).join("; ");
+}
+
+/**
+ * Umkehrung von postenWertText: „po1“ → "po1"; „po1; 14:00 po2“ → [{ posten: "po1" }, { ab: "14:00", posten: "po2" }].
+ * Liefert den Wert nur, wenn er die Form des Postenplans hat (Kennung ohne Leerraum oder gültiger Wechsel nach
+ * wechselFehler); sonst null. Ob die Posten im Betrieb bekannt sind und der Wechsel zum Dienst passt, prüft das nicht
+ * (Wertschema der Registry und PW-4 auf dem Server). Rein.
+ * @param {any} text
+ * @returns {string | { posten: string, ab?: string }[] | null}
+ */
+export function postenWertAusText(text) {
+  if (typeof text !== "string") return null;
+  const teile = text.split(";").map((t) => t.trim());
+  if (teile.some((t) => !t)) return null;
+  const kennung = (t) => idOk(t) && !/\s/.test(t);
+  if (teile.length === 1) return kennung(teile[0]) ? teile[0] : null;
+  if (!kennung(teile[0])) return null;
+  /** @type {{ posten: string, ab?: string }[]} */
+  const aus = [{ posten: teile[0] }];
+  for (const t of teile.slice(1)) {
+    const z = /^(\d{2}:\d{2})\s+(\S+)$/.exec(t);
+    if (!z) return null;
+    aus.push({ ab: z[1], posten: z[2] });
+  }
+  return wechselFehler(aus) ? null : aus;
 }
 
 /** Alle Posten-Kennungen eines Eintrags (ohne Doppelte); unlesbar → keine. @param {any} wert @returns {string[]} */
@@ -416,15 +454,43 @@ export function postenBefunde(m, da, d, person, personen, { auswerten, qualGuelt
 }
 
 /**
+ * Welche Prüfungen von postenZusammen auf dem Ausnahmeweg Art. 16/17 gelten (R2, Betreiberentscheidung 2026-11-30, Option A).
+ * Ohne Angabe für `posten`: alle (Vorgabe). Mit Angabe:
+ *   bekannt  aus — das Wertschema der Berichtigung prüft gegen den gespeicherten Betrieb (F6), bei Löschung gibt es nichts Neues;
+ *   dienst   nur bei einer Berichtigung an — eine berichtigte Abschnittsliste muss zum Dienst passen wie jede andere (PW-4);
+ *   waisen   an, solange das Modul nicht nur lesbar ist (Löschweg bei wirkendem Modul über ausnahmeUi: kein entfernter Posten mit
+ *            Einteilungen). Nur lesbar (ausgeschaltet) bleibt der dokumentierte Stand: Objekte sind löschbar, ihre Zuordnungen
+ *            eigens (docs/acc45/wp19-modul-rest-nachweis.md §2, §2a).
+ * Der Schalterstand kommt aus der Übermittlung (nach branchenmoduleZusammen geprüft), Pakete aus dem gespeicherten Betrieb —
+ * wie im Nur-Lesen des Modulschreibwegs (modulschreibwege.mjs). Rein.
+ * @param {any} neuM übermittelter Betrieb
+ * @param {any} altM gespeicherter Betrieb
+ * @param {any} ausnahme die Ausnahmeangabe, nur wenn sie `posten` betrifft; sonst undefined
+ * @param {readonly any[]} [liste] Registry (Prüfmodus nur in Tests)
+ * @returns {{ bekannt: boolean, dienst: boolean, waisen: boolean }}
+ */
+export function postenAusnahmePruefungen(neuM, altM, ausnahme, liste = BRANCHENMODULE) {
+  if (!istObjekt(ausnahme)) return { bekannt: true, dienst: true, waisen: true };
+  const alt = istObjekt(altM) ? altM : {};
+  const stand = { ...alt, einstellungen: istObjekt(neuM) && istObjekt(neuM.einstellungen) ? neuM.einstellungen : alt.einstellungen };
+  return { bekannt: false, dienst: ausnahme.art === "berichtigung", waisen: !modulNurLesen(stand, "posten", liste) };
+}
+
+/**
  * Schreibweg: prüft Objekte und Postenplan. Mit `altM` nur Geändertes streng
  * (ein alter fehlerhafter Eintrag blockiert nicht den ganzen Betrieb).
  * @param {any} neuM
  * @param {any} [altM]
- * @param {{ bekannt?: boolean, dienstAm?: (m: any, p: any, d: string) => any }} [o] bekannt: false auf dem Ausnahmeweg Art. 16/17 (dort prüft das Wertschema der Berichtigung, F6);
+ * @param {{ bekannt?: boolean, dienst?: boolean, waisen?: boolean, dienstAm?: (m: any, p: any, d: string) => any }} [o]
+ *   bekannt: false auf dem Ausnahmeweg Art. 16/17 (dort prüft das Wertschema der Berichtigung, F6);
+ *   dienst: PW-4-Prüfung neuer oder geänderter Wechsel gegen den Dienst (Vorgabe wie `bekannt`). Der Schreibweg schaltet sie
+ *   auf dem Ausnahmeweg für eine Berichtigung ein: eine berichtigte Abschnittsliste muss zum Dienst passen wie jede andere (R2);
+ *   waisen: ein entfernter Posten darf keine Einteilung zurücklassen (Vorgabe wie `bekannt`). Der Schreibweg schaltet sie auf
+ *   dem Ausnahmeweg ein, solange das Modul nicht nur lesbar ist (Löschweg bei wirkendem Modul, ausnahmeUi, R2);
  *   dienstAm: Dienst einer Person an einem Tag (PW-4); ohne diese Funktion keine Dienstprüfung
  * @returns {{ grund?: string }}
  */
-export function postenZusammen(neuM, altM, { bekannt = true, dienstAm = undefined } = {}) {
+export function postenZusammen(neuM, altM, { bekannt = true, dienst = bekannt, waisen = bekannt, dienstAm = undefined } = {}) {
   if (!neuM || typeof neuM !== "object") return {};
   if (!(altM && gleich(neuM.objekte, altM.objekte))) {
     const f = pruefeObjekte(neuM.objekte);
@@ -433,13 +499,13 @@ export function postenZusammen(neuM, altM, { bekannt = true, dienstAm = undefine
   /* Neue oder geänderte Einteilungen müssen auf einen Posten der (neuen) Objekte zeigen; Altbestand blockiert nicht. */
   const f2 = pruefePostenPlan(neuM.postenPlan, altM && altM.postenPlan, bekannt ? new Set(postenIndex(neuM).keys()) : null);
   if (f2) return { grund: f2 };
-  /* PW-4: neue oder geänderte Wechsel müssen zum Dienst der Person an dem Tag passen (nicht auf dem Ausnahmeweg Art. 16/17). */
-  if (bekannt) {
+  /* PW-4: neue oder geänderte Wechsel müssen zum Dienst der Person an dem Tag passen (auf dem Ausnahmeweg nur bei Berichtigung). */
+  if (dienst) {
     const f3 = postenWechselImDienst(neuM, altM, dienstAm);
     if (f3) return { grund: f3 };
   }
   /* Ein Posten, der aus den Objekten verschwindet, darf keine Einteilung zurücklassen (verwaiste Einteilung). */
-  if (bekannt && altM && istObjekt(neuM.postenPlan)) {
+  if (waisen && altM && istObjekt(neuM.postenPlan)) {
     const jetzt = postenIndex(neuM);
     const entfernt = [...postenIndex(altM).keys()].filter((id) => !jetzt.has(id));
     if (entfernt.length) {

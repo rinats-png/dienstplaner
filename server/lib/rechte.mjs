@@ -40,7 +40,7 @@ import { textimportOrgVerweigert } from "./import/org.mjs";
 import { anlagenZusammen } from "./modul-anlagen.mjs";
 import { maschinenqualZusammen } from "./modul-maschinenqual.mjs";
 import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
-import { postenZusammen, postenWechselZusammen } from "./modul-posten.mjs";
+import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen } from "./modul-posten.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
 import { bereichsplanZusammen, bereichsPlanSchicht, bereichsprotokollEintrag, bereichsprotokollAnhaengen, bereichsprotokollVoll } from "./modul-bereichsplan.mjs";
 import { createHash } from "node:crypto";
@@ -1707,7 +1707,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Posten (WP-19): Form von Objekten und Postenplan, nur Neues oder Geändertes streng. */
       /* Nur die Ausnahmeangabe des eigenen Moduls nimmt die Bekannt-Prüfung zurück (Review #575 B-2b), nicht die eines anderen Moduls. */
       const ausnahmeFuer = (id) => !!moduldatenAusnahme && typeof moduldatenAusnahme === "object" && moduldatenAusnahme.modul === id;
-      const posten = postenZusammen(geschickt, ort.betrieb, { bekannt: !ausnahmeFuer("posten"), dienstAm });
+      /* R2 posten: welche Prüfungen auf dem Ausnahmeweg gelten (Bekannt, Dienst PW-4, Waisenschutz), entscheidet das Modul selbst
+         (postenAusnahmePruefungen, modul-posten.mjs) — hier keine Modulabfrage (G10). */
+      const posten = postenZusammen(geschickt, ort.betrieb, { ...postenAusnahmePruefungen(geschickt, ort.betrieb,
+        ausnahmeFuer("posten") ? moduldatenAusnahme : undefined, Array.isArray(optionen.liste) ? optionen.liste : undefined), dienstAm });
       if (posten.grund) return { verweigert: posten.grund };
       /* Postenwechsel (WP-19.1, W3): neu anlegen oder ändern nur Leitung und Planung (nicht Kundenrolle, nicht Demo). */
       const wechsel = postenWechselZusammen(geschickt, ort.betrieb, sitzung);
