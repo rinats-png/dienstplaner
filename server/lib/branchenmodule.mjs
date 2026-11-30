@@ -165,9 +165,9 @@ export const BRANCHENMODULE = Object.freeze([
   /* Sicherheit */
   modul({ id: "posten", merkmal: "posten", name: "Objektbezogene Posten", pakete: ["sicherheit"],
     beschreibung: "Objekte mit Posten, Sollbesetzung und Anforderungen je Posten; Einteilung auf Posten.",
-    /* server/lib/modul-posten.mjs: zwei Betriebsfelder (Positivkatalog in sicht.mjs, RECHTEMATRIX). Die Posten-Dienstarten
-       des Bestands (posten:true/quelle) bleiben unverändert (Matrix G10 a). */
-    datenfelder: ["objekte", "postenPlan"], personenfelder: ["postenPlan"], sachfelder: ["objekte"], ausnahmeUi: true, regelIds: ["POSTEN-BESETZUNG-01", "POSTEN-QUAL-01"],
+    /* modul-posten.mjs: zwei Betriebsfelder (Positivkatalog sicht.mjs, RECHTEMATRIX); Posten-Dienstarten des Bestands unverändert (G10 a).
+       Bewusst KEIN ausnahmeUi: Postenwechsel-Abschnittslisten nur löschbar, Berichtigung Liste→Liste fehlt (wp19-modul-rest-nachweis §2). */
+    datenfelder: ["objekte", "postenPlan"], personenfelder: ["postenPlan"], sachfelder: ["objekte"], regelIds: ["POSTEN-BESETZUNG-01", "POSTEN-QUAL-01"],
     berichtigungsWerte: Object.freeze({ postenPlan: bekannterPosten }) }),
   modul({ id: "wachbuch", merkmal: "wachbuch", name: "Wachbuch", pakete: ["sicherheit"], mitbestimmung: true,
     beschreibung: "Fortlaufende Einträge je Objekt und Dienst (Vorkommnisse, Kontrollgänge, Übergaben), Nachträge statt Änderung.",
