@@ -150,7 +150,9 @@ test.describe.serial("Import Schichtzyklus (A2): echter Server, Faden, Übernahm
   const schichtDialog = async (page) => {
     /* Nach about:blank ist die Sitzung im Browser noch gültig: Dann gibt es kein Anmeldefeld mehr. */
     await page.goto("/", { waitUntil: "load" });
-    if (await page.locator("input").first().isVisible({ timeout: 5000 }).catch(() => false)) await anmeldenBrowser(page, C.l);
+    /* Bedingung statt Wartezeit: warten, bis entweder das Anmeldefeld oder die Oberfläche steht (isVisible wartet nicht). */
+    await page.waitForSelector(".m-tabs, .kopfleiste, input", { state: "visible", timeout: 30000 });
+    if (!(await page.locator(".m-tabs, .kopfleiste").first().isVisible())) await anmeldenBrowser(page, C.l);
     await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
     await geheZu(page, "Personal");
     await page.getByRole("button", { name: "Importieren" }).first().click();

@@ -213,7 +213,7 @@
     "pruefung:einladungen": "vitest run pruefungen/einladungen.test.js pruefungen/einladungen-oberflaeche.test.js pruefungen/abn-a2-s2-sicherheit.test.js",
     "pruefung:schreibhalt-last": "vitest run pruefungen/schreibhalt-last.test.js --testTimeout=120000",
     "pruefung:import-endpunkt": "vitest run pruefungen/import-endpunkt.test.js pruefungen/import-rumpfgrenze.test.js pruefungen/import-sonden.test.js",
-    "pruefung:import-oberflaeche": "vitest run pruefungen/import-oberflaeche-imp4.test.js pruefungen/import-personal-e2e.test.js pruefungen/import-anmeldekopf.test.js pruefungen/import-schicht-oberflaeche.test.js",
+    "pruefung:import-oberflaeche": "vitest run pruefungen/import-oberflaeche-imp4.test.js pruefungen/import-personal-e2e.test.js pruefungen/import-anmeldekopf.test.js pruefungen/import-schicht-oberflaeche.test.js pruefungen/import-schicht-einhaengen.test.js",
     "pruefung:import-org": "vitest run pruefungen/import-org-imp5.test.js --testTimeout=120000",
     "pruefung:import-ki": "vitest run pruefungen/import-ki-schnittstelle-imp9.test.js --testTimeout=120000",
     "pruefung:konto-wiederherstellung": "vitest run pruefungen/konto-wiederherstellung-kern.test.js --testTimeout=60000",
