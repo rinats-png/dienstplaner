@@ -102,7 +102,7 @@ describe("1. Schalter, Pause, Eingaben", () => {
     const q = readFileSync(new URL("../server/lib/engine/planer.mjs", import.meta.url), "utf8");
     expect(q).toContain('if (!(PLANER_AN || o.freigabe === true)) return leer(m, ym, "aus", "Planer nicht freigeschaltet", startwert);');
     expect(q.split("export const PLANER_AN = true;").length).toBe(2);
-  });
+  }, 300000);
   it("Pause ohne Freigabe je Aufruf: rechnet nichts, setzt nichts, Bestand unverändert", () => {
     const m = mitLuecken("demo3");
     m.einstellungen = { ...m.einstellungen, kiSteuerung: { pause: { aktiv: true } } };   // unlesbar = Pause

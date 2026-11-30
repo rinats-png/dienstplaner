@@ -499,7 +499,8 @@ export async function bereichsprotokollArchivierenSenden(angabe) {
   return daten;
 }
 
-/** WP-I7 Stufe 3: die Wege der Planvorschlag-Übernahme (server/lib/planer-aktion.mjs PLANER_WEGE). Nur diese vier, nie ein freier Pfad. */
+/** Rück-Navigation in einer Importadresse: ein „..“-Segment, auch als %2e-Schreibweise (nur /api/import/…, nie darüber hinaus). */
+const RUECKWAERTS = /(?:^|\/)(?:\.|%2e){2}(?=\/|\?|#|$)/i;
 /**
  * Dateiimport (/api/import/*): die Anfrage trägt den Anmeldekopf der Sitzung (Bearer), wie jeder Weg hier. Ohne ihn antwortet der Server
  * mit 401 — die Oberfläche des Dateiimports konnte so nie hochladen (Befund der Browser-Abnahme e2e/import-datei.spec.mjs). Gibt die
@@ -509,14 +510,17 @@ export async function bereichsprotokollArchivierenSenden(angabe) {
  * @returns {Promise<Response>}
  */
 export async function importAnfrage(pfad, init = {}) {
-  if (typeof pfad !== "string" || !pfad.startsWith("/api/import/")) throw new Error("Unbekannter Weg.");
+  if (typeof pfad !== "string" || !pfad.startsWith("/api/import/") || RUECKWAERTS.test(pfad)) throw new Error("Unbekannter Weg.");
   const gesendet = token;
   const a = await fetch(pfad, { ...init, headers: { ...kopf(), ...(init.headers || {}) } });
   if (a.status === 401) sitzungEndet(gesendet);
   return a;
 }
 
-const PLANER_WEGE_CLIENT = Object.freeze(["planer-vorschlag", "planer-uebernahme", "planer-rueckgaengig", "planer-rueckgaengig-liste"]);
+/** WP-I7 Stufe 3 und WP-I9 PR-C: die Wege der Planvorschlag-Übernahme (server/lib/planer-aktion.mjs PLANER_WEGE) und des Verbesserns
+    (server/lib/planer-verbessern-aktion.mjs VERBESSERN_WEGE). Nur diese neun, nie ein freier Pfad. */
+const PLANER_WEGE_CLIENT = Object.freeze(["planer-vorschlag", "planer-uebernahme", "planer-rueckgaengig", "planer-rueckgaengig-liste",
+  "planer-verbessern", "planer-verbessern-uebernahme", "planer-verbessern-rueckgaengig", "planer-verbessern-ablehnen", "planer-verbessern-rueckgaengig-liste"]);
 /**
  * Ein Weg der Planvorschlag-Übernahme (POST, Rumpf nur Kennungen, Indizes, Monat und die ausdrückliche Bestätigung — nie Personen
  * oder Namen in Adresse oder Rumpf). Gibt Status und Antwort unverändert zurück; die Deutung (Texte je Kennung) steht in

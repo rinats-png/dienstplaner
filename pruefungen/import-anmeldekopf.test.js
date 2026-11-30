@@ -123,6 +123,20 @@ describe("Produktionsweg der Oberfläche: Anmeldekopf an jeder Anfrage", () => {
     expect(aufrufe).toEqual([]);
   });
 
+  it("importAnfrage lehnt Rück-Navigation ab (..-Segment, auch als %2e), bleibt innerhalb von /api/import/", async () => {
+    umgebung();
+    const SP = await import("../src/speicher.js");
+    await SP.anmelden("code-nur-zum-pruefen", false);
+    for (const pfad of ["/api/import/../bestand", "/api/import/%2e%2e/bestand", "/api/import/.%2E/bestand", "/api/import/%2e./bestand",
+      "/api/import/x/../../bestand", "/api/import/..", "/api/import/..?x=1", "/api/import/%2E%2E#a"])
+      await expect(SP.importAnfrage(pfad)).rejects.toThrow("Unbekannter Weg.");
+    expect(aufrufe).toEqual([]);
+    // Gegenprobe: Punkte innerhalb eines Namens sind keine Rück-Navigation.
+    const r = await SP.importAnfrage("/api/import/upload?art=personal&datei=a..b.csv", { method: "POST", body: "x" });
+    expect(aufrufe).toHaveLength(1);
+    expect(r).toBeInstanceOf(Response);
+  });
+
   it("Quelltext: die Schnittstelle benutzt im Browser importAnfrage, kein blankes fetch (Gegenprobe gegen den Rückfall)", async () => {
     const q = (await readFile(new URL("../src/lib/import-schnittstelle.js", import.meta.url), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
     expect(q).toMatch(/import \{ importAnfrage \} from "\.\.\/speicher\.js";/);

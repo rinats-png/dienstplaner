@@ -385,6 +385,7 @@ export const VORSCHLAG_FEHLER = Object.freeze({
   "nicht-bewertet-unbestaetigt": "Für die gewählten Änderungen ist mehr nicht bewertet als angezeigt. Es wurde nichts übernommen. Bitte die Liste neu erstellen und prüfen.",
   "verbesserung-abgelehnt": "Die gewählten Änderungen sind auf dem aktuellen Plan so nicht mehr besser oder nicht zusammen möglich. Es wurde nichts übernommen.",
   "aufwand-erschoepft": "Die Prüfung ist für diesen Betrieb zu umfangreich. Es wurde nichts verändert.",
+  "angeheftet": "Mindestens eine der gewählten Änderungen betrifft eine angeheftete Einteilung. Die ändert der Planer nicht. Es wurde nichts verändert.",
   /* Berechnung im Hintergrund (B-4 Schritt 2, server/lib/planer-auftrag.mjs) */
   "planer-ausgelastet": "Der Planer ist gerade ausgelastet. Es wurde nichts verändert. Bitte in einigen Minuten noch einmal versuchen.",
   "planer-geschlossen": "Der Planer steht gerade nicht zur Verfügung (der Server startet neu). Es wurde nichts verändert. Bitte gleich noch einmal versuchen.",
@@ -427,7 +428,7 @@ export const VORSCHLAG_NEU_LADEN = Object.freeze(["schreiben-unklar", "konflikt"
   "seit-uebernahme-geaendert", "bereits-rueckgaengig", "monat-abgeschlossen"]);
 /** Nach diesen Kennungen taugt der gehaltene Vorschlag nicht mehr (nie blind wiederholen; ein neuer muss gerechnet werden). */
 export const VORSCHLAG_VERBRAUCHT = Object.freeze(["vorschlag-unbekannt", "vorschlag-abgelaufen", "seit-vorschlag-geaendert", "bereits-uebernommen",
-  "uebernahme-laeuft", "schreiben-unklar", "vorschlag-ohne-basis", "auswahl-ungueltig", "auswahl-nicht-im-vorschlag", "auswahl-doppelt", "vergangen", "monat-abgeschlossen"]);
+  "uebernahme-laeuft", "bereits-abgelehnt", "schreiben-unklar", "vorschlag-ohne-basis", "auswahl-ungueltig", "auswahl-nicht-im-vorschlag", "auswahl-doppelt", "vergangen", "monat-abgeschlossen"]);
 
 /**
  * Die Absage des Servers als Anzeige: Text aus der Kennungstabelle (nie der Servertext), ob neu zu laden ist, ob der Vorschlag verbraucht
@@ -541,4 +542,82 @@ export function andererMonatHinweis(art, ym, r, imMonat = false) {
     return { ok: true, text: `Die ${was} für ${monat} wurde ausgeführt, während der Monat gewechselt wurde. ${imMonat ? "Die Liste der Rücknahmen ist aktualisiert." : `Bitte wieder zu ${monatZu} wechseln, um das Ergebnis zu sehen.`}${ohneMitteilung ? " Beschäftigte wurden nicht benachrichtigt." : ""}` };
   }
   return { ok: false, text: `Zur ${was} für ${monat}: ${r && typeof r.text === "string" && r.text ? r.text : "Die Antwort war nicht eindeutig. Bitte den Plan neu laden und prüfen."}` };
+}
+
+/* ------------------------------------------------------------------ Verbessern (WP-I9 PR-C): Anzeige der Änderungsliste und der Rücknahme-Warnung */
+
+/** Grund einer vorgeschlagenen Änderung (Werteliste VERBESSERN_GRUENDE des Servers) als Text; nie die Rohkennung. Gesehen nur von Leitung und Planung. */
+export const VERBESSERN_GRUND = Object.freeze({
+  abwesend: "Die Person ist an diesem Tag abwesend.",
+  sperre: "Für die Person gilt an diesem Tag eine Sperre.",
+  schutz: "Eine Schutzregel für die Person wird verletzt.",
+  nachweis: "Ein erforderlicher Nachweis fehlt.",
+  einschraenkung: "Eine Einschränkung der Person wird verletzt.",
+  ruhezeit: "Die Ruhezeit wird unterschritten.",
+  sonntagsfrei: "Die Regel zu freien Sonntagen wird verletzt.",
+  ersatzruhe: "Der Ersatzruhetag fehlt.",
+  nachtfolge: "Es folgen zu viele Nachtdienste aufeinander.",
+  folge: "Es folgen zu viele Dienste aufeinander.",
+  qualifikation: "Dem Dienst fehlt die nötige Qualifikation.",
+  fachkraft: "Dem Dienst fehlt eine Fachkraft.",
+  aufgabe: "Dem Dienst fehlt eine vorbehaltene Aufgabe.",
+});
+const VERBESSERN_GRUND_UNBEKANNT = "Grund nicht bewertbar.";
+/** Rangstufen der Wirkung (Reihenfolge des Servers: VERBESSERN_RANGFOLGE); je Stufe zählt ein kleinerer Wert besser. */
+export const VERBESSERN_STUFEN = Object.freeze([["gesetz", "Gesetzliche Vorgaben"], ["qualifikation", "Qualifikation"], ["besetzung", "Besetzung"],
+  ["muss", "Verbindliche Regeln"], ["soll", "Sollregeln"], ["verteilung", "Verteilung"]]);
+/** Was der Server nicht bewertet (`nichtBewertet`): immer Ausgleichszeitraum und Wünsche; Soll und Verteilung, wenn unvollständig. */
+export const VERBESSERN_NICHT_BEWERTET_TEXT = Object.freeze({
+  ausgleichszeitraum: "Der Ausgleichszeitraum nach dem Arbeitszeitgesetz (Durchschnitt über mehrere Monate)",
+  wunsch: "Wünsche der Beschäftigten",
+  soll: "Sollregeln (nicht vollständig)",
+  verteilung: "Verteilungsvorgaben (nicht vollständig)",
+});
+/** Die Liste des Nicht-Bewerteten als Texte (unbekannte Einträge: allgemein, nie die Rohkennung). */
+export const verbessernNichtBewertetTexte = (liste) => (Array.isArray(liste) ? liste : []).map((k) => (typeof k === "string" && Object.hasOwn(VERBESSERN_NICHT_BEWERTET_TEXT, k)
+  ? VERBESSERN_NICHT_BEWERTET_TEXT[k] : "Weitere Regeln (nicht bewertet)"));
+
+/**
+ * Die Änderungen der Liste für die Anzeige: Namen NUR hier, aus dem eigenen Bestand (die Antwort trägt nur Kennungen). Je Änderung die
+ * Wirkung je Stufe (vorher → nachher; `null` = nicht bewertet). Sortiert nach Tag, dann Name, dann Index. Rein; wirft nie; unbrauchbare Einträge fehlen.
+ * @param {any} m Betrieb @param {any} aenderungen `aenderungen` der Antwort
+ * @returns {{ index: number, datum: string, dienstName: string, vonName: string, nachName: string, grundText: string,
+ *   wirkung: { stufe: string, name: string, vorher: number | null, nachher: number | null }[] }[]}
+ */
+export function verbessernZeilen(m, aenderungen) {
+  const TAG = /^\d{4}-\d{2}-\d{2}$/;
+  const zahl = (x) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+  return (Array.isArray(aenderungen) ? aenderungen : [])
+    .filter((e) => istObjekt(e) && Number.isInteger(e.index) && e.index >= 0 && typeof e.datum === "string" && TAG.test(e.datum))
+    .map((e) => {
+      const w = istObjekt(e.wirkung) ? e.wirkung : {};
+      const vor = istObjekt(w.vorher) ? w.vorher : {}, nach = istObjekt(w.nachher) ? w.nachher : {};
+      return { index: e.index, datum: e.datum, dienstName: NAME_DIENST(m, e.dienstId), vonName: NAME_PERSON(m, e.vonPersonId), nachName: NAME_PERSON(m, e.nachPersonId),
+        grundText: typeof e.grund === "string" && Object.hasOwn(VERBESSERN_GRUND, e.grund) ? VERBESSERN_GRUND[e.grund] : VERBESSERN_GRUND_UNBEKANNT,
+        wirkung: VERBESSERN_STUFEN.map(([stufe, name]) => ({ stufe, name, vorher: zahl(vor[stufe]), nachher: zahl(nach[stufe]) })) };
+    })
+    .sort((a, b) => a.datum.localeCompare(b.datum) || a.vonName.localeCompare(b.vonName, "de") || a.index - b.index);
+}
+
+/** Eine Stufe der Wirkung als Text: „2 → 1“ oder „nicht bewertet“ (nie eine Zahl, wo der Server keine nennt). */
+export const verbessernWirkungText = (s) => (s && s.vorher !== null && s.nachher !== null ? `${s.vorher} → ${s.nachher}` : "nicht bewertet");
+
+/** Die Stufen der Warnung nach einer Rücknahme (`warnung.befunde` des Servers): Anzahl NEU entstehender Befunde je Stufe. */
+const WARNUNG_STUFEN = Object.freeze([["gesetz", "Gesetzliche Vorgaben"], ["qualifikation", "Qualifikation"], ["muss", "Verbindliche Regeln"],
+  ["sonstige", "Sonstige Hinweise (zum Beispiel Besetzung)"], ["nichtBewertbar", "Nicht bewertbar"]]);
+
+/**
+ * Die Warnung des Servers zu einer Rücknahme als Anzeige. Nie „unbedenklich“: `befunde: null` heißt nicht bewertbar; die Zahlen nennen nur, was NEU
+ * entsteht, und Ausgleichszeitraum und Wünsche sind nie bewertet.
+ * @param {any} w `warnung` der Antwort @param {any} m Betrieb (Dienstnamen)
+ * @returns {{ befunde: null | { zeilen: { name: string, anzahl: number }[], gesamt: number }, unterbesetzt: ReturnType<typeof unterbesetztAnzeige>, nichtBewertet: string[] }}
+ */
+export function verbessernWarnungAnzeige(w, m) {
+  const x = istObjekt(w) ? w : {};
+  const b = istObjekt(x.befunde) ? x.befunde : null;
+  const gueltig = b && WARNUNG_STUFEN.every(([k]) => Number.isInteger(b[k]) && b[k] >= 0);
+  const zeilen = gueltig ? WARNUNG_STUFEN.map(([k, name]) => ({ name, anzahl: b[k] })) : [];
+  return { befunde: gueltig ? { zeilen, gesamt: zeilen.reduce((s, z) => s + z.anzahl, 0) } : null, unterbesetzt: unterbesetztAnzeige(x.unterbesetzt, m),
+    /* Ausgleichszeitraum und Wunsch sind immer unbewertet, auch wenn der Server die Liste kürzt. */
+    nichtBewertet: verbessernNichtBewertetTexte(["ausgleichszeitraum", "wunsch"]) };
 }

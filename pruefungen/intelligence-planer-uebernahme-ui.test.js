@@ -39,6 +39,7 @@ import { VORSCHLAG_FEHLER, VORSCHLAG_ABLEHNUNG, planerWegFehler, vorschlagZeilen
 import { ANHEFTEN_ROLLEN } from "../server/lib/anheften.mjs";
 import { UEBERNAHME_ROLLEN } from "../server/lib/engine/planer-uebernahme.mjs";
 import { PLANER_WEGE } from "../server/lib/planer-aktion.mjs";
+import { VERBESSERN_WEGE } from "../server/lib/planer-verbessern-aktion.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (r) => readFile(path.join(WURZEL, r), "utf8");
@@ -683,10 +684,10 @@ describe("8. Quelltext: Bausteine, Einbindung, Server-Wege", () => {
     expect(await lies("src/ansichten/monatsplan.jsx")).toContain("<PlanerVorschlag m={m} ym={ym} sitz={sitz} akt={akt} />");
     const sp = await lies("src/speicher.js");
     const liste = sp.slice(sp.indexOf("const PLANER_WEGE_CLIENT"), sp.indexOf("export async function planerWegSenden"));
-    expect([...liste.matchAll(/"(planer-[a-z-]+)"/g)].map((x) => x[1]).sort()).toEqual([...PLANER_WEGE].sort());
+    expect([...liste.matchAll(/"(planer-[a-z-]+)"/g)].map((x) => x[1]).sort()).toEqual([...PLANER_WEGE, ...VERBESSERN_WEGE].sort());   // WP-I9 PR-C: dazu die Wege des Verbesserns
     const ak = await lies("src/lib/planer-aktionen.js");
     expect(ak).toContain("SP.planerWegSenden(weg, rumpf)");
-    expect(ak.match(/bestaetigt: true/g)).toHaveLength(2);   // nur Übernehmen und Rücknahme ausführen
+    expect(ak.match(/bestaetigt: true/g)).toHaveLength(4);   // nur Übernehmen und Rücknahme ausführen, je für Planvorschlag und Verbessern (WP-I9 PR-C; Ablehnen schreibt ohne diese Bestätigung)
   });
 });
 
