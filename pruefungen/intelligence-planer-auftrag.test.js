@@ -12,7 +12,7 @@
      6. Neustart (Pool und Aufträge weg) ⇒ 404 `auftrag-unbekannt`.
      7. Minimierte Projektion: nur der eigene Betrieb, ohne Kontakt-, Nachrichten-, Protokoll- und Erreichbarkeitsdaten; gleiche Basis und gleiches
         Ergebnis; Lesezugriffe der Rechenkette ⊆ FADEN_FELDER (Drift).
-     8. Speicher: Standard passt in 512m (compose.yml), 512/64 wird zurückgesetzt, Namen klassifiziert; status() geht an keinen Betrieb.
+     8. Speicher: Standard passt in 2048m (compose.yml, Reserve ≥ 20 %), 512/64 wird zurückgesetzt, Namen klassifiziert; status() geht an keinen Betrieb.
      9. Ereignisschleife: Verzögerung während der Berechnung im Faden klein gegen die Dauer derselben Berechnung im Hauptfaden (relativ).
     10. Größenschätzung: dünn besetzte Felder, viele Schlüssel und BigInt ohne vollen Durchlauf.
    Aufruf: TZ=UTC npx vitest run pruefungen/intelligence-planer-auftrag.test.js --maxWorkers=1
@@ -376,26 +376,38 @@ describe("7b. Personenfelder im Faden: jedes Feld des Katalogs ist entschieden (
 });
 
 describe("8. Speicher-Konfiguration und Zustand des Pools", () => {
-  it("Standard: 1 Faden, Heap 128/16 MB, Laufzeit 90 s; Bedarf ≤ 512 MB = compose.yml; 512/64 wird zurückgesetzt; ungültig ⇒ Standard", async () => {
+  it("Standard: 2 Fäden, Heap 192/24 MB, Laufzeit 90 s; Bedarf ≤ 2048 MB = compose.yml, Reserve ≥ 20 %; 512/64 wird zurückgesetzt; ungültig ⇒ Standard", async () => {
     const k = S.AUF.planerPoolKonfiguration({});
-    expect(k.grenzen).toMatchObject({ worker: 1, warteschlange: 8, warteschlangeMb: 16, speicherMb: 128, jungMb: 16, laufzeitMs: 90000, wiederverwendenMs: 0,
+    expect(k.grenzen).toMatchObject({ worker: 2, warteschlange: 8, warteschlangeMb: 32, speicherMb: 192, jungMb: 24, laufzeitMs: 90000, wiederverwendenMs: 0,
       ergebnisMb: 8, gehaltenMb: 8, haltenMs: 300000 });
-    expect(S.POOL.speicherHoechstMb(k.grenzen)).toBe(160);
-    expect([k.ergebnisseMb, k.bedarfMb]).toEqual([16, 504]);   // 256 + 16 + 8 + 16 + (160 + 48): die Bytegrenzen stehen im Budget (C1)
-    expect(k.bedarfMb).toBeLessThanOrEqual(512);
-    const zuviel = S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_WARTESCHLANGE_MB: "300", CENTRIC_PLANER_ERGEBNISSE_MB: "100" });
-    expect([zuviel.angepasst, zuviel.grenzen.warteschlangeMb, zuviel.ergebnisseMb]).toEqual([true, 16, 16]);
+    expect(S.POOL.speicherHoechstMb(k.grenzen)).toBe(236);
+    // 320 Hauptprozess + 32 + 8 + 32 (Bytegrenzen, C1) + 2 × (236 + 48) + 2 Import-Kinder × 256 + 410 Reserve = 1882
+    expect([k.ergebnisseMb, k.bedarfMb]).toEqual([32, 1882]);
+    expect(k.bedarfMb).toBeLessThanOrEqual(S.AUF.SPEICHER_BUDGET.containerMb);
+    // Reserve ausdrücklich ≥ 20 % des Containers, und zwar zusätzlich zu allen übrigen Posten
+    expect(S.AUF.SPEICHER_BUDGET.reserveMb).toBeGreaterThanOrEqual(0.2 * S.AUF.SPEICHER_BUDGET.containerMb);
+    expect(k.bedarfMb - S.AUF.SPEICHER_BUDGET.reserveMb).toBeLessThanOrEqual(0.8 * S.AUF.SPEICHER_BUDGET.containerMb);
+    // Import-Kindprozesse im Budget = Werte des Imports (Drift)
+    const { KIND_HEAP_MB } = await import("../server/lib/import/parser-prozess.mjs");
+    const { PARSER_GLEICHZEITIG_MAX } = await import("../server/lib/import/parser.mjs");
+    expect([S.AUF.SPEICHER_BUDGET.importKinder, S.AUF.SPEICHER_BUDGET.importKindMb]).toEqual([PARSER_GLEICHZEITIG_MAX, KIND_HEAP_MB]);
+    const zuviel = S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_WARTESCHLANGE_MB: "3000", CENTRIC_PLANER_ERGEBNISSE_MB: "1000" });
+    expect([zuviel.angepasst, zuviel.grenzen.warteschlangeMb, zuviel.ergebnisseMb]).toEqual([true, 32, 32]);
     const klein = S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_WARTESCHLANGE_MB: "4", CENTRIC_PLANER_ERGEBNISSE_MB: "2" });
     expect([klein.angepasst, klein.grenzen.warteschlangeMb, klein.ergebnisseMb, klein.ungueltig]).toEqual([false, 4, 2, []]);
     expect(S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_ERGEBNISSE_MB: "0" }).ungueltig).toEqual(["CENTRIC_PLANER_ERGEBNISSE_MB"]);
     expect([k.angepasst, k.ungueltig]).toEqual([false, []]);
     const compose = await readFile(path.join(WURZEL, "deploy/compose.yml"), "utf8");
-    expect(compose).toMatch(new RegExp(`memory: ${S.AUF.SPEICHER_BUDGET.containerMb}m`));
+    expect(compose).toMatch(new RegExp(`^ +memory: ${S.AUF.SPEICHER_BUDGET.containerMb}m\s*$`, "m"));
+    expect(compose).toMatch(new RegExp(`^ +memswap_limit: ${S.AUF.SPEICHER_BUDGET.containerMb}m\s*$`, "m"));
     const alt = S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_HEAP_MB: "512", CENTRIC_PLANER_JUNG_MB: "64" });
-    expect([alt.angepasst, alt.grenzen.speicherMb, alt.grenzen.jungMb]).toEqual([true, 128, 16]);
-    expect(S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_FAEDEN: "2" }).angepasst).toBe(true);   // zwei Fäden passen nicht in 512m
+    expect([alt.angepasst, alt.grenzen.speicherMb, alt.grenzen.jungMb]).toEqual([true, 192, 24]);   // 2 × (512 + 96 + 8 + 48) sprengt das Budget
+    expect(S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_FAEDEN: "2" }).angepasst).toBe(false);    // zwei Fäden sind der Standard
+    expect(S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_FAEDEN: "8" }).angepasst).toBe(true);     // acht Fäden passen nicht in 2048m
+    expect(S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_FAEDEN: "3" }).angepasst).toBe(true);     // 1882 + 284 = 2166 > 2048
+    expect(S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_FAEDEN: "3", CENTRIC_PLANER_HEAP_MB: "128", CENTRIC_PLANER_JUNG_MB: "16" }).bedarfMb).toBe(1938);   // drei Fäden mit 128/16 passen
     const u = S.AUF.planerPoolKonfiguration({ CENTRIC_PLANER_LAUFZEIT_MS: "1e9", CENTRIC_PLANER_HEAP_MB: "-5", CENTRIC_PLANER_JE_BETRIEB: "4" });
-    expect([u.ungueltig.sort(), u.grenzen.laufzeitMs, u.grenzen.speicherMb, u.grenzen.jeMandant]).toEqual([["CENTRIC_PLANER_HEAP_MB", "CENTRIC_PLANER_LAUFZEIT_MS"], 90000, 128, 4]);
+    expect([u.ungueltig.sort(), u.grenzen.laufzeitMs, u.grenzen.speicherMb, u.grenzen.jeMandant]).toEqual([["CENTRIC_PLANER_HEAP_MB", "CENTRIC_PLANER_LAUFZEIT_MS"], 90000, 192, 4]);
   });
   it("die Namen sind als Konfiguration klassifiziert (Release-Gate G3) und in .env.example beschrieben", async () => {
     const kl = JSON.parse(await readFile(path.join(WURZEL, "docs/acc45/RELEASE-SCHALTER.json"), "utf8"));
