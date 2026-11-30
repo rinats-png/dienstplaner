@@ -16,6 +16,7 @@
    ========================================================================== */
 import { WACHBUCH_ZUGRIFF } from "../../server/lib/modul-wachbuch.mjs";
 import { qualGueltig } from "../../server/lib/fachpruefung.mjs";
+import { nachweiseVollstaendigFuer } from "../../server/lib/modul-maschinenqual.mjs";
 
 /** Serverrolle → Kürzel der Zugriffstabellen. */
 export const ROLLE_KUERZEL = Object.freeze({ leitung: "LT", planer: "PL", subplaner: "SV", mitarbeiter: "MA", betriebsrat: "BR" });
@@ -88,6 +89,8 @@ export function modulKontext({ sitz, kontext } = {}) {
     eigeneEinheit: eigene,
     personen: m && Array.isArray(m.personen) ? m.personen.filter(istObjekt) : [],
     qualGueltig,
+    /* M-MQ-1: bekommt die Rolle die Kompetenznachweise aller Personen vollständig (Planung, Leitung, Betriebsrat)? Sonst false. */
+    nachweiseVollstaendig: nachweiseVollstaendigFuer(rolle),
     /* Bestätigte Ist-Zeiten (OB-2, src/module/dienstzeit.js): nur mit Berichtszugriff „voll“ (Planung, Leitung);
        ohne Quelle des Aufrufers oder ohne diesen Zugriff „ungeklärt“ (null), nie die Planzeit. */
     dienstzeit: berichtZugriff === "voll" && typeof k.dienstzeit === "function" ? k.dienstzeit : () => null,
