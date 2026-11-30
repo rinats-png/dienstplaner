@@ -79,15 +79,17 @@ services:
       resources:
         limits:
           memory: 512m
+          # Prozessgrenze gegen Fork-/Thread-Sturm. 512 ist bewusst großzügig: Node samt
+          # libuv-Pool und V8-Fäden, Worker-Threads des Planer-Pools und Parser-Kindprozesse
+          # des Imports brauchen im Normalbetrieb nur einige Dutzend. Gleiche Form wie memory
+          # (Compose lehnt pids_limit neben deploy.resources.limits.pids ab).
+          pids: 512
+
     # Kein Swap: memswap_limit gleich dem Speicherlimit (sonst darf der Container
     # zusätzlich Swap in Höhe des Limits belegen und den Host mit Caddy und Staging
     # verlangsamen). Der Wert muss zu deploy.resources.limits.memory passen.
-    memswap_limit: 512m
-    # Prozess-/Fadengrenze gegen einen Fork- oder Thread-Sturm. 512 ist bewusst
-    # großzügig: Node samt libuv-Pool und V8-Fäden, Worker-Threads des Planer-Pools
-    # und Parser-Kindprozesse des Imports brauchen im Normalbetrieb nur einige Dutzend.
     # Kein cpus-Wert: Kernzahl des Hosts unbekannt (Betreiber: docker update --cpus).
-    pids_limit: 512
+    memswap_limit: 512m
 
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/gesund').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]

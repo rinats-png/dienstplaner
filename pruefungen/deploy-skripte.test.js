@@ -208,7 +208,9 @@ describe("compose.yml: Bild nur per Digest", () => {
   it("Ressourcengrenzen: kein Swap (memswap_limit = Speicherlimit) und pids_limit gesetzt", () => {
     const mem = compose.match(/^\s+memory:\s*(\d+m)\s*$/m);
     const swap = compose.match(/^\s+memswap_limit:\s*(\d+m)\s*$/m);
-    const pids = compose.match(/^\s+pids_limit:\s*(\d+)\s*$/m);
+    // pids gehört in dieselbe Form wie memory (deploy.resources.limits); pids_limit daneben lehnt Compose ab.
+    const pids = compose.match(/^ +limits:\n +memory:.*\n(?: *#.*\n)* +pids: *(\d+) *(?:#.*)?$/m);
+    expect(compose).not.toMatch(/^\s+pids_limit:/m);
     expect(mem).not.toBeNull();
     expect(swap?.[1]).toBe(mem?.[1]);
     expect(Number(pids?.[1])).toBeGreaterThanOrEqual(128);
