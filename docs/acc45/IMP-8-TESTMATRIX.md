@@ -68,7 +68,7 @@ Die 20 Fälle oben gelten dem Personalimport. Für die Übernahme der Schichtmod
 
 | Fall | Zweck | Unit | HTTP (echter Handler) | E2E |
 |---|---|---|---|---|
-| S01 | Upload → Analyse → Vorschau mit Prüfzeitraum (Prüfung im Faden) → Übernahme; Modell und Zuordnungen mit Server-Stempel; nur Geplantes geändert; Protokoll ohne Namen | Plan/Anwenden (`import-schichtzyklus-uebernahme.test.js`, Abschnitt Mutationen) | belegt (`import-schichtzyklus-uebernahme.test.js` „Ablauf“) | Server-Durchstich und Sichtbarkeit in der Pflege: `e2e/import-schichtzyklus.spec.mjs` Z1/Z2 (geschrieben, Lauf siehe PR); Dialog im Browser offen (Z3, Einhängepunkt in der gepinnten `import.jsx`) |
+| S01 | Upload → Analyse → Vorschau mit Prüfzeitraum (Prüfung im Faden) → Übernahme; Modell und Zuordnungen mit Server-Stempel; nur Geplantes geändert; Protokoll ohne Namen | Plan/Anwenden (`import-schichtzyklus-uebernahme.test.js`, Abschnitt Mutationen) | belegt (`import-schichtzyklus-uebernahme.test.js` „Ablauf“) | Server-Durchstich und Sichtbarkeit in der Pflege: `e2e/import-schichtzyklus.spec.mjs` Z1/Z2 (geschrieben, Lauf siehe PR); Dialog im Browser: Z3a (Tastatur, Escape, voller Weg bis Übernahme) und Z3b (axe ohne Ausnahmen, hell und dunkel), lokal 1024x768 grün; Rollen des Knopfs: `import-schicht-einhaengen.test.js` |
 | S02 | Modell/Zeile mit Arbeitszeitbefund nur ausdrücklich; unzulässige Wahl 422; veraltete Bestätigung 409 | – | belegt | offen |
 | S03 | Rückwirkung (Beginn heute): Vorgabe klären, ausdrücklich 422 | – | belegt | offen |
 | S04 | Zeitraum ungültig, Beginn außerhalb, Prüfumfang > 20.000 Personentage | Zeitraumtexte (`import-schicht-oberflaeche.test.js`) | belegt | offen |
@@ -76,4 +76,4 @@ Die 20 Fälle oben gelten dem Personalimport. Für die Übernahme der Schichtmod
 | S06 | Mandanten-/Personentrennung, Rollen SV/MA/BR 403, Schalter aus 404 | – | belegt | offen |
 | S07 | Faden: Zeitlimit, Absturz, falsche Antwort, Belegung, Speichergrenze; Differenz Faden = direkt; Umgebung (Drift) | belegt | belegt | – |
 | S08 | Wiederholschutz derselben Datei; Wiederverwendung eines gleichen Modells; Namenskonflikt | belegt | belegt | Z1 (Wiederholschutz) |
-| S09 | Oberflächen-Schicht gegen den echten Handler: Wahl nur aus `erlaubt`, Häkchen, Doppelklick, keine Namen in der Anzeige | – | belegt (`import-schicht-oberflaeche.test.js`) | offen (Pin-Antrag) |
+| S09 | Oberflächen-Schicht gegen den echten Handler: Wahl nur aus `erlaubt`, Häkchen, Doppelklick, keine Namen in der Anzeige | – | belegt (`import-schicht-oberflaeche.test.js`, Einhängepunkt `import-schicht-einhaengen.test.js`) | belegt lokal 1024x768 (`e2e/import-schichtzyklus.spec.mjs` Z3a/Z3b) |

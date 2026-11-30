@@ -12,6 +12,7 @@ import { darf } from "../lib/berechtigung.js";
 /* IMP-4: Dateiimport über den Import-Endpunkt (IMP-3). IMPORT_DATEI_AKTIV bleibt false, bis der Import freigegeben ist. */
 import { IMPORT_DATEI_AKTIV, erzeugeImportSchnittstelle } from "../lib/import-schnittstelle.js";
 import { ImportDatei } from "./import-datei.jsx";
+import { ImportSchicht } from "./import-schicht.jsx";
 
 
 /* ===================== ABRECHNUNGSDATEN: ZUSCHLÄGE UND KONTEN ============ */
@@ -28,6 +29,7 @@ export function Import({ sitz, akt, onClose }) {
   const [anlegen, setAnlegen] = useState(false);
   const darfAnlegen = darf(sitz, "org.edit");
   const [datei, setDatei] = useState(false);
+  const [schicht, setSchicht] = useState(false);
   const schnittstelle = useMemo(() => (IMPORT_DATEI_AKTIV ? erzeugeImportSchnittstelle() : null), []);
   /* IMP-1 Review: Die Rollenprüfung rechnet mit der Rolle des Anwenders, nicht mit der Vorgabe „planer“
      (sonst wäre eine Leitung fälschlich gesperrt). sitz.rolle ist hier stets „kunde“ (Mandantensitzung);
@@ -58,6 +60,7 @@ export function Import({ sitz, akt, onClose }) {
 
   if (datei && schnittstelle)
     return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={() => window.location.reload()} />;
+  if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={() => window.location.reload()} />;
 
   return (
     <Sheet open onClose={onClose} titel="Personal importieren" width={860}>
@@ -75,6 +78,7 @@ export function Import({ sitz, akt, onClose }) {
             <div style={{ display: "flex", gap: 10 }}>
               <Btn kind="quiet" onClick={() => setText(IMPORT_BEISPIEL)}>Beispiel einfügen</Btn>
               {schnittstelle && <Btn kind="quiet" onClick={() => setDatei(true)}>Datei hochladen</Btn>}
+              {schnittstelle && (darf(sitz, "org.edit") || darf(sitz, "pattern.edit")) && <Btn kind="quiet" onClick={() => setSchicht(true)}>Schichtmodelle aus Datei</Btn>}
             </div>
             <div style={{ display: "flex", gap: 10 }}>
               <Btn kind="quiet" onClick={onClose}>Abbrechen</Btn>

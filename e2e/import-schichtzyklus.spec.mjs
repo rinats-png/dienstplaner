@@ -9,11 +9,12 @@
          des Serverprozesses) → Übernahme. Antworten ohne Modellname, Personalnummer, Name. Server-Gegenprobe: Modell mit Stempel,
          Zuordnungen der Person; zweite Übernahme derselben Datei 409, Bestand unverändert.
      Z2  Browser: Das importierte Modell erscheint in der bestehenden Pflege „Schichtfolge“ (Name, Zykluslänge) für die Leitung.
-     Z3  Dialog „Schichtmodelle aus Datei“ im Browser: ÜBERSPRUNGEN — der Einhängepunkt liegt in der gepinnten
-         src/ansichten/import.jsx (Pin-Antrag im PR). Die Komponente ist gegen den echten Handler in
-         pruefungen/import-schicht-oberflaeche.test.js geprüft.
+     Z3  Dialog „Schichtmodelle aus Datei“ im Browser (Einhängepunkt in src/ansichten/import.jsx, Pin-Erweiterung vom Betreiber
+         am 2026-11-30 genehmigt): Personal → Importieren → Knopf → Datei → Zeitraum → Vorschau → Bestätigung → Übernahme;
+         Tastaturweg (Fokus im Dialog, Escape schließt ohne Übernahme); axe WCAG 2.2 AA ohne Ausnahmen in Schritt Datei, Zeitraum
+         und Vorschau, hell und dunkel; Gegenprobe über die API (Modell vorhanden, Zuordnungen unverändert).
    Nur Projekt 1024x768 (schreibt Daten). zeit-ok: fester Prüfzeitraum weit in der Zukunft, Laufkennung nur als eindeutiger Raumname. */
-import { test, expect, geheZu, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
+import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen } from "./hilfen.mjs";
 import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
 import { mappe } from "../pruefungen/import-parser-hilfen.mjs";
 
@@ -54,6 +55,12 @@ async function anmeldenBrowser(page, code) {
 const upload = (token, datei) => api("/api/import/upload?art=schichtzyklus", { methode: "POST", token, typ: "application/octet-stream", roh: datei });
 const GEHEIM = [MODELL, "SZ-4711", `Probe-${MK}`];
 const ohneGeheimes = (x) => { const s = JSON.stringify(x); for (const g of GEHEIM) expect(s, g).not.toContain(g); };
+
+async function seiteZu(page, verfolgung) {
+  await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+  await page.goto("about:blank");
+  await verfolgung.abgeschlossen();
+}
 
 const C = {};
 test.describe.serial("Import Schichtzyklus (A2): echter Server, Faden, Übernahme, Sichtbarkeit in der Pflege", () => {
@@ -139,7 +146,95 @@ test.describe.serial("Import Schichtzyklus (A2): echter Server, Faden, Übernahm
     await expect(b.getByRole("button", { name: `Schichtmodell ${MODELL} bearbeiten` })).toBeVisible();
   });
 
-  test("Z3 Dialog „Schichtmodelle aus Datei“ im Browser", async () => {
-    test.skip(true, "Einhängepunkt in der gepinnten src/ansichten/import.jsx fehlt (Pin-Antrag A2); Komponente geprüft in pruefungen/import-schicht-oberflaeche.test.js");
+  /** Personal → Importieren → „Schichtmodelle aus Datei“. */
+  const schichtDialog = async (page) => {
+    /* Nach about:blank ist die Sitzung im Browser noch gültig: Dann gibt es kein Anmeldefeld mehr. */
+    await page.goto("/", { waitUntil: "load" });
+    if (await page.locator("input").first().isVisible({ timeout: 5000 }).catch(() => false)) await anmeldenBrowser(page, C.l);
+    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await geheZu(page, "Personal");
+    await page.getByRole("button", { name: "Importieren" }).first().click();
+    await expect(page.getByRole("dialog", { name: "Personal importieren" })).toBeVisible();
+    await page.getByRole("button", { name: "Schichtmodelle aus Datei" }).click();
+    const blatt = page.getByRole("dialog", { name: "Schichtmodelle aus Datei importieren" });
+    await expect(blatt).toBeVisible();
+    return blatt;
+  };
+  const NEU = `Spaet-${MK}`;
+  const dateiNeu = () => mappe({ Modelle: [["Modell", "Tag", "Dienst"], ...[1, 2, 3, 4, 5].map((d) => [NEU, d, C.kurz]), [NEU, 6, "-"], [NEU, 7, "-"]] });
+  const hochladen = (blatt, buffer) => blatt.getByLabel("Datei mit Schichtmodellen").setInputFiles({ name: `modelle-${MK}.xlsx`, mimeType: "application/octet-stream", buffer });
+  const zeitraum = async (blatt) => {
+    await blatt.getByLabel("Prüfzeitraum von").fill(VON);
+    await blatt.getByLabel("Prüfzeitraum bis").fill(BIS);
+  };
+
+  test("Z3a Dialog im Browser: Tastatur, Abbrechen übernimmt nichts, dann Datei, Vorschau, Bestätigung, Übernahme", async ({ page }) => {
+    test.skip(!C.modellId, "Z1 hat nichts übernommen (Importweg aus)");
+    const v = await schreibvorgaengeVerfolgen(page);
+    const vorher = JSON.stringify((await mandant(C.lT)).schichtmodelle);
+    /* Tastatur: der Knopf ist per Tab erreichbar und mit Enter auslösbar; Escape schließt den Dialog ohne Übernahme. */
+    await anmeldenBrowser(page, C.l);
+    await geheZu(page, "Personal");
+    await page.getByRole("button", { name: "Importieren" }).first().click();
+    const knopf = page.getByRole("button", { name: "Schichtmodelle aus Datei" });
+    await knopf.focus();
+    await expect(knopf).toBeFocused();
+    await page.keyboard.press("Enter");
+    const blatt = page.getByRole("dialog", { name: "Schichtmodelle aus Datei importieren" });
+    await expect(blatt).toBeVisible();
+    expect(await blatt.evaluate((e) => e.contains(document.activeElement)), "Fokus im Dialog").toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(blatt).toBeHidden();
+    expect(JSON.stringify((await mandant(C.lT)).schichtmodelle), "nach Escape unverändert").toBe(vorher);
+    /* Escape schließt das ganze Blatt (onClose); der volle Weg beginnt neu bei „Importieren“. */
+    await expect(page.getByRole("dialog", { name: "Personal importieren" })).toBeHidden();
+    await page.getByRole("button", { name: "Importieren" }).first().click();
+    await page.getByRole("button", { name: "Schichtmodelle aus Datei" }).click();
+    await expect(blatt).toBeVisible();
+    await hochladen(blatt, dateiNeu());
+    await expect(blatt.getByRole("region", { name: "Erkannte Schichtmodelle" })).toBeVisible();
+    await expect(blatt.getByText("Keine Zuordnungstabelle: Es werden nur Modelle angelegt.")).toBeVisible();
+    await zeitraum(blatt);
+    await blatt.getByRole("button", { name: "Prüfen und Vorschau erstellen" }).click();
+    await expect(blatt.getByRole("region", { name: "Geprüfte Vorschau" })).toBeVisible({ timeout: 30000 });
+    const uebernehmen = blatt.getByRole("button", { name: "Jetzt übernehmen" });
+    await expect(uebernehmen, "ohne Häkchen keine Übernahme").toBeDisabled();
+    expect(JSON.stringify((await mandant(C.lT)).schichtmodelle), "Vorschau ändert nichts").toBe(vorher);
+    /* Der Dialog zeigt keine Modellnamen (Datenschutz der Anzeige: nur „Modell #n“). */
+    await expect(blatt).not.toContainText(NEU);
+    await blatt.getByRole("checkbox").check();
+    await expect(uebernehmen).toBeEnabled();
+    await uebernehmen.click();
+    await expect(blatt.getByRole("status").filter({ hasText: "Übernommen" })).toBeVisible({ timeout: 30000 });
+    const mod = ((await mandant(C.lT)).schichtmodelle || []).find((x) => x.name === NEU);
+    expect(mod, "Modell übernommen").toBeTruthy();
+    expect(mod.version).toBe(1);
+    C.neuesModell = mod.id;
+    /* „Fertig“ schließt den Dialog (die Oberfläche lädt danach neu). */
+    await blatt.locator(".btn-primary").filter({ hasText: "Fertig" }).click();
+    await expect(blatt).toBeHidden();
+    await seiteZu(page, v);
+  });
+
+  test("Z3b axe WCAG 2.2 AA ohne Ausnahmen: Dialog in den Schritten Datei, Zeitraum, Vorschau; hell und dunkel", async ({ page }, testInfo) => {
+    test.skip(!C.neuesModell, "Z3a hat nichts übernommen");
+    for (const thema of ["hell", "dunkel"]) {
+      await page.emulateMedia({ colorScheme: thema === "dunkel" ? "dark" : "light" });
+      await page.addInitScript((t) => { try { localStorage.setItem("centric.thema", t); } catch { /* ohne Speicher */ } }, thema);
+      const v = await schreibvorgaengeVerfolgen(page);
+      const blatt = await schichtDialog(page);
+      await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-thema"))).toBe(thema);
+      await axePruefen(page, testInfo, `import-schicht-datei-${thema}`);
+      await hochladen(blatt, dateiNeu());
+      await expect(blatt.getByRole("region", { name: "Erkannte Schichtmodelle" })).toBeVisible();
+      await zeitraum(blatt);
+      await axePruefen(page, testInfo, `import-schicht-zeitraum-${thema}`);
+      await blatt.getByRole("button", { name: "Prüfen und Vorschau erstellen" }).click();
+      await expect(blatt.getByRole("region", { name: "Geprüfte Vorschau" })).toBeVisible({ timeout: 30000 });
+      await axePruefen(page, testInfo, `import-schicht-vorschau-${thema}`);
+      await blatt.getByRole("button", { name: "Abbrechen" }).click();
+      await expect(blatt).toBeHidden();
+      await seiteZu(page, v);
+    }
   });
 });

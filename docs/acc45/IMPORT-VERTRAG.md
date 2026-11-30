@@ -372,7 +372,7 @@ Planrechnung bleibt hinter `CENTRIC_SCHICHTMODELL_WIRKUNG` (Vorgabe aus), der Im
   `VORSCHAU_VERALTET` und setzt weder Prüfergebnis noch Plan. Die Prüfung „nur Geplantes geändert“ vergleicht bei neuen Zuordnungen auch
   Modell und Versatz (Review #690 C2).
 - Prüfung: `pruefungen/import-schichtzyklus-uebernahme.test.js`. Die Oberfläche: `src/lib/import-schicht-ablauf.js`, `src/ansichten/import-schicht.jsx`
-  (Einhängepunkt in der gepinnten `import.jsx` steht aus, siehe `RELEASE-PROZESS.md` Restliste Punkt 3).
+  Eingehängt in `import.jsx` (Knopf „Schichtmodelle aus Datei“ nur mit Schnittstelle und `org.edit` oder `pattern.edit`; die Rechte entscheidet weiterhin der Server), siehe `RELEASE-PROZESS.md` Restliste Punkt 3.
 
 **Oberfläche (Anmeldekopf).** Jeder Weg unter `/api/import/` verlangt die Sitzung (Bearer-Merkmal, kein Cookie). Die Oberfläche sendet sie über `importAnfrage` in `src/speicher.js` (nur Adressen unter `/api/import/`; 401 beendet die Sitzung wie bei jedem anderen Weg). Ein Aufruf ohne diesen Kopf endet im Browser mit 401 `NICHT_ANGEMELDET` (Befund 2026-11-30, behoben; `pruefungen/import-anmeldekopf.test.js`, `e2e/import-datei.spec.mjs`).
 
