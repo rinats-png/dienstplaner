@@ -74,7 +74,7 @@ Die Detailansicht von /gesund ist nur per `docker exec` erreichbar; nach außen 
 - **Erkennen:** Detail `fehler` mit Zählern der letzten 15 min.
 - **Diagnose:** `docker compose logs --since 30m centric-dp-web | grep -E "Interner Fehler|nicht lesbar|Journal|bremse-ausfall"`.
 - **Behebung je Zähler:** `unlesbar` → 8; `bremse-ausfall` → 9; `429-last` → 12; `journal` (abgebrochene Schreibvorgänge zu Ende
-  geschrieben) ist allein harmlos, gehäuft ein Hinweis auf Abbrüche (Platte, Speichergrenze 512 MB?); `5xx` → Logzeilen
+  geschrieben) ist allein harmlos, gehäuft ein Hinweis auf Abbrüche (Platte, Speichergrenze 2048 MB?); `5xx` → Logzeilen
   lesen, ggf. jüngste Auslieferung im Verdacht → R0 oder Rücksprung.
 - **Nachbereitung:** Zähler fallen nach 15 min von selbst.
 

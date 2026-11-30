@@ -265,3 +265,9 @@ Reihenfolge: Antworten F-1 bis F-14 einholen → Messwerte §1c → Entscheidung
   als Beleg verwendet.
 - Lokal geprüft: `npm run pruefung:doku`, `npm run pruefung:acc45-status` (je einzeln).
 - Nicht geprüft: alles auf dem VPS, im IONOS-Konto oder in der Backup-Konsole.
+
+---
+
+## Nachtrag Stand 2026-11-30: Limits jetzt
+
+Die Angaben „`memory: 512m`, kein CPU-Limit“ (Abschnitt 1b und Gegenüberstellung Produktion/Staging) sind der Stand der Inventur vom 2026-11-16 und bleiben als Befund unverändert. Die Produktionsgrenzen sind seit der Betreiberentscheidung 2026-11-30 in `deploy/compose.yml` anders: Speicher `2048m`, `memswap_limit: 2048m` (kein Swap), `pids: 2048`, `cpus: "4"` (4 von 6 vCPU des VPS). Quelle: `deploy/compose.yml`, `docs/BETRIEBSHANDBUCH.md` (Ressourcengrenzen). Das laufende Produktionsbild übernimmt die Werte erst mit der Neuerstellung des Containers; bis dahin gilt der Übergangsbefehl aus dem Betriebshandbuch.
