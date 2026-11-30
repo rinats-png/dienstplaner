@@ -2,7 +2,7 @@
    WP-I7 — PLANVORSCHLAG-ÜBERNAHME, Stufe 3: Oberfläche (src/ansichten/planer-vorschlag.jsx, src/lib/planer-aktionen.js,
    src/lib/planer-oberflaeche.js) und ihr Weg zu den Server-Wegen
 
-   Nur synthetische Daten, Uhr fest (vi.useFakeTimers, nur Date). PLANER_AN bleibt im Code AUS; die Prüfung gibt den Planer nur über
+   Nur synthetische Daten, Uhr fest (vi.useFakeTimers, nur Date). PLANER_AN ist im Code AN (Betreiberauftrag 30.11.2026); ohne Merker steht der Mock auf AUS (Notschalter), die Prüfung gibt den Planer nur über
    den Prüf-Zugang frei (vi.mock von engine/planer.mjs, nur im Ende-zu-Ende-Teil) — nie über eine Anfrage.
    1. Texte je Kennung: jede Kennung der Server-Tabelle hat einen deutschen Text; keine Rohkennung, kein Servertext; unklar → neu laden.
    2. Sichtbarkeit: nur Leitung und Planung, nie Demo, Schichtverantwortung, Beschäftigte, Betriebsrat; ohne Aktionen nichts.
@@ -26,7 +26,7 @@ import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 /* Der Browser-Speicher: nur der Weg zu den Server-Wegen und die Zugangsdaten sind ersetzt. */
 const SPM = vi.hoisted(() => ({ planerWegSenden: null, planerAuftragSenden: null, zugang: () => ({}) }));
 vi.mock("../src/speicher.js", () => ({ planerWegSenden: (...a) => SPM.planerWegSenden(...a), planerAuftragSenden: (...a) => SPM.planerAuftragSenden(...a), zugangsdaten: () => SPM.zugang() }));
-/* Prüf-Zugang zur Freigabe des Planers (PLANER_AN bleibt im Code AUS); ohne Schalter gilt die echte Vorgabe (AUS). */
+/* Prüf-Zugang zur Freigabe des Planers (PLANER_AN ist im Code AN); ohne Merker gilt AUS (Notschalter, wie PLANER_AN = false). */
 vi.mock("../server/lib/engine/planer.mjs", async (original) => {
   const o = /** @type {any} */ (await original());
   return { ...o, get PLANER_AN() { return globalThis.__uiFreiPruefung === true; } };
@@ -205,12 +205,12 @@ describe("2. Sichtbarkeit: nur Leitung und Planung, nie Demo", () => {
 });
 
 /* ------------------------------------------------------------------ 3. Planer aus */
-describe("3. Planer nicht freigegeben (Produktivzustand): ehrlich, wirkungslos, Rücknahme bleibt", () => {
-  it("PLANER_AN bleibt im Code AUS", async () => {
+describe("3. Planer nicht freigegeben (Notschalter PLANER_AN = false): ehrlich, wirkungslos, Rücknahme bleibt", () => {
+  it("PLANER_AN und PLANER_AGGREGATE_AN sind im Code AN (Betreiberauftrag 30.11.2026); hier gilt der Notschalter (Mock ohne Merker)", async () => {
     const echt = /** @type {any} */ (await vi.importActual("../server/lib/engine/planer.mjs"));
-    expect(echt.PLANER_AN).toBe(false);
+    expect(echt.PLANER_AN).toBe(true);
     const agg = /** @type {any} */ (await vi.importActual("../server/lib/engine/planeraggregate.mjs"));
-    expect(agg.PLANER_AGGREGATE_AN).toBe(false);
+    expect(agg.PLANER_AGGREGATE_AN).toBe(true);
   });
   it("ohne Freigabe: Text „nicht freigegeben“, der Erstellen-Knopf ist aus; die Rücknahme-Fläche steht trotzdem da", () => {
     const m = betrieb();

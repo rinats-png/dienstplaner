@@ -3,15 +3,19 @@
    - planerBestand(): rein, ohne Ablage (geprüft in pruefungen/intelligence-planer-testumgebung.test.js) — Betrieb A (planungsreif, Planer
      im Betrieb an, Knopfdruck) und Betrieb B (zweiter Mandant im selben Raum, für die Mandantentrennung) in der Form der Prüfungen
      (pruefungen/intelligence-planer-bericht-aktion.test.js bestandFuer).
-   - Als Kindprozess (`node e2e/planer-seed.mjs <codedatei> <raum> …`, nur aus e2e/planer-testumgebung.mjs, VOR dem Serverstart): schreibt
-     je Raum den Bestand und je Rolle einen Zugang (Konto mit Prüfsumme des Codes) direkt in die Wegwerf-Ablage (CENTRIC_DATEN) und legt
-     die Markerdatei an. Die Codes gehen nur in die Codedatei (Wegwerfordner des Elternprozesses) und werden nie ausgegeben. */
+   - Als Kindprozess (`node e2e/planer-seed.mjs <codedatei> [--ohne-steuerung] <raum> …`, nur aus e2e/planer-testumgebung.mjs und
+     pruefungen/intelligence-planer-testumgebung.test.js, VOR dem Serverstart): schreibt je Raum den Bestand und je Rolle einen Zugang
+     (Konto mit Prüfsumme des Codes) direkt in die Wegwerf-Ablage (CENTRIC_DATEN). Die Codes gehen nur in die Codedatei (Wegwerfordner des
+     Elternprozesses) und werden nie ausgegeben.
+   Die Intelligence-Steuerung (STEUERUNG_FREI) setzt der Seed direkt, weil die Karte „Intelligence: Steuerung“ in der Oberfläche noch
+   „nicht verfügbar“ ist (KI_STEUERUNG_PROZESS, src/ansichten/ki-steuerung.jsx). `--ohne-steuerung` lässt sie weg: Dann richtet die Leitung
+   sie über PUT /api/bestand ein (Einrichtungsweg des Testbetriebs, docs/acc45/WP-33-PLAYWRIGHT-AXE.md Abschn. 7). */
 import { randomBytes } from "node:crypto";
 import { writeFileSync, readdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { MARKER_DATEI, MARKER_INHALT, seedZielPruefen } from "./planer-freigabe.mjs";
+import { seedZielPruefen } from "./planer-freigabe.mjs";
 
 /** Planungsmonat der Abnahme: der Monat nach dem Abnahmetag (e2e/zeitbasis.mjs, 2026-11-14), nie vergangen. */
 export const PLANER_YM = "2026-12";
@@ -42,8 +46,9 @@ export const PERSONEN_NAMEN = Object.freeze({ A: NAMEN_A.map((n) => `Testperson 
  * Spätdienst Bedarf 1, zwei aktive Verteilungsvorgaben (`regelart`, Status aktiv — Planungsreife #619/#620): Nachtdienste im Betrieb und
  * dieselbe Größe für eine kleine Teilgruppe (zwei Personen, kleineGruppe im Erfüllungsbericht), eine angeheftete Einteilung.
  * @param {(o: any) => any} baueLeerenBetrieb @param {"A" | "B"} welcher @param {string} id
+ * @param {{ steuerung?: boolean }} [o] steuerung: false = ohne Intelligence-Steuerung (die Leitung richtet sie ein)
  */
-export function planerBetrieb(baueLeerenBetrieb, welcher, id) {
+export function planerBetrieb(baueLeerenBetrieb, welcher, id, { steuerung = true } = {}) {
   const g = baueLeerenBetrieb({ name: welcher === "A" ? "Testhaus Amselweg" : "Probehaus Nordlicht", branche: "pflege", email: "e2e@example.invalid", land: "HE", raum: "e2e" });
   const m = g.mandanten[0];
   m.id = id;
@@ -59,7 +64,7 @@ export function planerBetrieb(baueLeerenBetrieb, welcher, id) {
   ];
   m.dienstarten = m.dienstarten.map((d) => (d.id === "F" ? { ...d, mindest: { mo_do: 2, fr: 2, sa: 2, so: 2 }, mindestQual: { q1: 1 } }
     : d.id === "S" ? { ...d, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } } : d));
-  m.einstellungen = { ...m.einstellungen, kiSteuerung: structuredClone(STEUERUNG_FREI) };
+  if (steuerung) m.einstellungen = { ...m.einstellungen, kiSteuerung: structuredClone(STEUERUNG_FREI) };
   const vorgabe = (vid, name, geltung) => ({ id: vid, name, regelart: "verteilungsregel", parameter: { groesse: "nachtdienste", maxAbweichung: 1 }, geltung,
     staerke: "soll", prioritaet: 1, status: "aktiv", grundlage: { art: "hausregel" }, bezug: "monat" });
   m.vorgaben = [vorgabe("vt-betrieb", "Nächte gleichmäßig", { art: "betrieb" }), vorgabe("vt-klein", "Nächte in der kleinen Gruppe", { art: "personen", personen: ["p5", "p6"] })];
@@ -68,10 +73,10 @@ export function planerBetrieb(baueLeerenBetrieb, welcher, id) {
   return m;
 }
 
-/** Der ganze Raum: Betrieb A (Index 0) und Betrieb B (Index 1). */
-export function planerBestand(baueLeerenBetrieb) {
+/** Der ganze Raum: Betrieb A (Index 0) und Betrieb B (Index 1). @param {(o: any) => any} baueLeerenBetrieb @param {{ steuerung?: boolean }} [o] */
+export function planerBestand(baueLeerenBetrieb, o = {}) {
   const g = baueLeerenBetrieb({ name: "Testhaus Amselweg", branche: "pflege", email: "e2e@example.invalid", land: "HE", raum: "e2e" });
-  g.mandanten = [planerBetrieb(baueLeerenBetrieb, "A", "m-a"), planerBetrieb(baueLeerenBetrieb, "B", "m-b")];
+  g.mandanten = [planerBetrieb(baueLeerenBetrieb, "A", "m-a", o), planerBetrieb(baueLeerenBetrieb, "B", "m-b", o)];
   g.version = 9;
   return g;
 }
@@ -84,11 +89,11 @@ export function planerCode() {
 }
 
 /* ------------------------------ Kindprozess ------------------------------ */
-async function seedSchreiben(raeume) {
+/** @param {string[]} raeume @param {{ steuerung?: boolean }} [o] */
+async function seedSchreiben(raeume, o = {}) {
   /* Dieselbe Prüfung des Datenordners wie der Test-Einstieg (direkt im Temp-Verzeichnis, Präfix), dazu: leer, nie production (Review #622 C1). */
   const ziel = seedZielPruefen(process.env, { tmpdir, realpath: (p) => realpathSync(p), liste: (p) => readdirSync(p) });
   if (!ziel.ok) throw new Error(`Seed nur in einen frischen Wegwerf-Datenordner des Seeds (${ziel.grund}).`);
-  const daten = ziel.echt;
   const { baueLeerenBetrieb } = await import("../server/lib/leerbetrieb.mjs");
   const { getStore } = await import("../server/lib/ablage.mjs");
   const B = await import("../server/lib/bestand.mjs");
@@ -100,7 +105,7 @@ async function seedSchreiben(raeume) {
   const codes = {};
   for (const raum of raeume) {
     if (!/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raum)) throw new Error("Kein gültiger Raumname.");
-    const g = G.personenAngleichen(planerBestand(baueLeerenBetrieb));
+    const g = G.personenAngleichen(planerBestand(baueLeerenBetrieb, o));
     await B.bestandSchreiben(store, raum, g, { durch: "E2E-Seed (synthetisch)" });
     codes[raum] = {};
     for (const [k, [person, rolle, betrieb]] of Object.entries(PLANER_ZUGAENGE)) {
@@ -110,13 +115,14 @@ async function seedSchreiben(raeume) {
       codes[raum][k] = code;
     }
   }
-  writeFileSync(path.join(daten, MARKER_DATEI), JSON.stringify(MARKER_INHALT));
   return codes;
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
-  const [codedatei, ...raeume] = process.argv.slice(2);
-  seedSchreiben(raeume).then((codes) => { writeFileSync(codedatei, JSON.stringify(codes), { mode: 0o600 }); }, (x) => {
+  const [codedatei, ...rest] = process.argv.slice(2);
+  const ohne = rest[0] === "--ohne-steuerung";
+  const raeume = ohne ? rest.slice(1) : rest;
+  seedSchreiben(raeume, { steuerung: !ohne }).then((codes) => { writeFileSync(codedatei, JSON.stringify(codes), { mode: 0o600 }); }, (x) => {
     process.stderr.write(`E2E-Seed gescheitert: ${String(x && x.message ? x.message : x).split("\n")[0].slice(0, 200)}\n`);
     process.exitCode = 1;
   });

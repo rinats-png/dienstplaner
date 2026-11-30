@@ -1,6 +1,9 @@
 /* WP-I7/WP-I8-Abnahme, Stufe 1 (Betreiberentscheidung 2026-11-28): Browser-/axe-Abnahme des Planvorschlags in der isolierten
-   synthetischen Testumgebung (e2e/planer-testumgebung.mjs: eigener Testserver mit Test-Einstieg e2e/planer-testfreigabe.mjs, eigener
-   Testbau der Oberfläche, Seed e2e/planer-seed.mjs). Der reguläre Testserver der Suite bleibt unverändert (PLANER_AN AUS).
+   synthetischen Testumgebung (e2e/planer-testumgebung.mjs: eigener Testserver, Seed e2e/planer-seed.mjs). Seit dem Betreiberauftrag
+   29./30.11.2026 ist PLANER_AN im Code AN: Der Testserver ist der unveränderte Produktions-Einstieg `node server.mjs` mit der regulären
+   Oberfläche (kein Test-Einstieg, kein Lade-Haken, kein eigener Testbau) — der Nutzerweg ist derselbe wie im Testbetrieb. Nur die
+   Intelligence-Steuerung des Betriebs (Hauptschalter, Frage nach der Vertretung, Planerschalter) setzt der Seed, weil ihre Karte in der
+   Oberfläche noch „nicht verfügbar“ ist (Einrichtungsweg: docs/acc45/WP-33-PLAYWRIGHT-AXE.md Abschn. 7).
 
    Je Viewport-Projekt ein eigener Raum (Betrieb A und B); die Tests einer Datei laufen nacheinander (fullyParallel: false):
    1. geschlossene Fläche (Leitung) — axe

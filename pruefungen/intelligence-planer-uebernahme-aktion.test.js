@@ -2,7 +2,7 @@
    WP-I7 — PLANVORSCHLAG-ÜBERNAHME, SERVER-AKTION (Stufe 2): server/lib/planer-aktion.mjs über den echten Handler (daten.mjs)
    POST /api/planer-vorschlag, /api/planer-uebernahme, /api/planer-rueckgaengig
 
-   Nur synthetische Daten, Uhr fest (vi.useFakeTimers, nur Date). PLANER_AN bleibt im Code AUS; die Prüfung gibt den Planer nur über
+   Nur synthetische Daten, Uhr fest (vi.useFakeTimers, nur Date). PLANER_AN ist im Code AN (Betreiberauftrag 30.11.2026); ohne Merker steht der Mock auf AUS (Notschalter), die Prüfung gibt den Planer nur über
    den Prüf-Zugang frei (vi.mock von engine/planer.mjs, Schalter globalThis.__planerFreiPruefung) — nie über die Anfrage.
    1. Planer aus: Vorschlag und Übernahme `planer-nicht-freigegeben`, nichts gerechnet (Zähler der Planerläufe), nichts geschrieben;
       Rückgängig geht trotzdem (C-4).
@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { nachAuftrag } from "./hilfen/planer-auftrag-pruefung.mjs";
 
-/* Prüf-Zugang zur Freigabe des Planers (PLANER_AN bleibt im Code AUS) und Zähler der Planerläufe. */
+/* Prüf-Zugang zur Freigabe des Planers (PLANER_AN ist im Code AN; ohne Merker AUS = Notschalter) und Zähler der Planerläufe. */
 vi.mock("../server/lib/engine/planer.mjs", async (original) => {
   const o = /** @type {any} */ (await original());
   return { ...o, get PLANER_AN() { return globalThis.__planerFreiPruefung === true; },
@@ -153,9 +153,9 @@ async function uebernommen(r, n = 3, token = r.t.LT) {
 }
 
 describe("0. Grundlage", { timeout: 300000 }, () => {
-  it("PLANER_AN bleibt im Code AUS; der Vorschlag liefert Einträge ohne Namen", async () => {
+  it("PLANER_AN ist im Code AN; der Vorschlag liefert Einträge ohne Namen", async () => {
     const echt = /** @type {any} */ (await vi.importActual("../server/lib/engine/planer.mjs"));
-    expect(echt.PLANER_AN).toBe(false);
+    expect(echt.PLANER_AN).toBe(true);
     const r = await raum();
     frei(true);
     const v = await vorschlag(r);

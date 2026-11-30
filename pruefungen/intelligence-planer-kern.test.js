@@ -33,6 +33,15 @@ import { ersatzruheBefunde } from "../server/lib/engine/befunde.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { FEST, zufall, betriebe } from "./engine-golden.fixture.mjs";
 
+/* Notschalter der Aggregate: PLANER_AGGREGATE_AN ist AN (Betreiberauftrag 29./30.11.2026). Damit der Rückweg „Konstante wieder false“ geprüft
+   bleibt, schaltet diese Datei sie je Fall über vi.mock ab (globalThis.__aggregateNotschalter); ohne den Merker gilt die echte Konstante. */
+vi.mock("../server/lib/engine/planeraggregate.mjs", async (orig) => {
+  const o = /** @type {any} */ (await orig());
+  return { ...o, get PLANER_AGGREGATE_AN() { return /** @type {any} */ (globalThis).__aggregateNotschalter === true ? false : o.PLANER_AGGREGATE_AN; } };
+});
+/** fn mit Notschalter der Aggregate ausführen. @template T @param {() => T} fn @returns {T} */
+const ohneAggregate = (fn) => { /** @type {any} */ (globalThis).__aggregateNotschalter = true; try { return fn(); } finally { delete /** @type {any} */ (globalThis).__aggregateNotschalter; } };
+
 const add = (t, n) => { const x = new Date(`${t}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const YM = "2026-12";
 const TAGE = []; for (let t = "2026-12-01"; t <= "2026-12-31"; t = add(t, 1)) TAGE.push(t);
@@ -82,15 +91,26 @@ const pruefwegFehler = (m, r, budget) => {
 };
 
 describe("1. Schalter, Pause, Eingaben", () => {
-  it("Schalter AUS: ohne Freigabe rechnet nichts, setzt nichts, Bestand unverändert", () => {
-    expect(PLANER_AN).toBe(false);
+  it("Schalter AN (Betreiberauftrag 30.11.2026): der Kern rechnet ohne Freigabe je Aufruf wie mit; die Notschalter-Stelle steht unverändert vor jeder Rechnung", () => {
+    expect(PLANER_AN).toBe(true);
     const m = mitLuecken("demo3");
     const r = planeVorschlag(m, YM);
-    expect(r.status).toBe("aus");
+    expect(r.status).toBe("ok");
+    expect(r).toEqual(planeVorschlag(mitLuecken("demo3"), YM, { freigabe: true }));
+    expect(planeVorschlag(m, YM, { freigabe: "ja" }), "ein anderer Wert als true ändert nichts").toEqual(r);
+    /* Notschalter (Konstante false): ohne Freigabe nichts gerechnet — die Prüfung steht als erste Zeile nach der Eingabeprüfung. */
+    const q = readFileSync(new URL("../server/lib/engine/planer.mjs", import.meta.url), "utf8");
+    expect(q).toContain('if (!(PLANER_AN || o.freigabe === true)) return leer(m, ym, "aus", "Planer nicht freigeschaltet", startwert);');
+    expect(q.split("export const PLANER_AN = true;").length).toBe(2);
+  });
+  it("Pause ohne Freigabe je Aufruf: rechnet nichts, setzt nichts, Bestand unverändert", () => {
+    const m = mitLuecken("demo3");
+    m.einstellungen = { ...m.einstellungen, kiSteuerung: { pause: { aktiv: true } } };   // unlesbar = Pause
+    const r = planeVorschlag(m, YM);
+    expect(r.status).toBe("pausiert");
     expect(r.gesetzt).toEqual([]);
     expect(r.abweichungen).toBe(m.abweichungen);
     expect(r.aufwand).toBe(null);
-    expect(planeVorschlag(m, YM, { freigabe: "ja" }).status, "nur ausdrücklich true").toBe("aus");
   });
   it("KI-Pause hält den Planer an, auch ein unlesbarer Pausenstand", () => {
     const m = mitLuecken("demo3");
@@ -216,14 +236,15 @@ describe("4. Aufwand je Aufruf", () => {
 describe("5. Interne Vorgaben (fail-closed)", () => {
   const jahrN = (grenze) => ({ id: "jN", name: "Jahr N", regelart: "zaehlregel", parameter: { ereignis: "N", fenster: { art: "kalenderjahr" }, richtung: "hoechstens", grenze },
     geltung: { art: "betrieb" }, bezug: "monat", staerke: "muss", prioritaet: 1, grundlage: { art: "hausregel" }, status: "aktiv" });
-  it("Muss über ein Kalenderjahr ohne Aggregate (nicht prüfbar): die Automatik teilt nicht ein; mit Aggregaten: teilt ein, keine Muss-Verletzung", () => {
+  it("Muss über ein Kalenderjahr ohne Aggregate (Notschalter; nicht prüfbar): die Automatik teilt nicht ein; mit Aggregaten (Vorgabe): teilt ein, keine Muss-Verletzung", () => {
     const m = mitLuecken("demo3");
     const nJahr = (p) => { let c = 0; for (let t = "2026-01-01"; t <= "2026-12-31"; t = add(t, 1)) if (F.personTag(m, p, t).dienstId === "N") c++; return c; };
     m.vorgaben = [jahrN(Math.max(...m.personen.map(nJahr)) + 2)];
-    const ohne = planeVorschlag(m, YM, { freigabe: true });
+    const ohne = ohneAggregate(() => planeVorschlag(m, YM, { freigabe: true }));
     expect(ohne.status).toBe("ok");
     expect(ohne.gesetzt).toEqual([]);
     const mit = planeVorschlag(m, YM, { freigabe: true, aggregate: true });
+    expect(planeVorschlag(m, YM, { freigabe: true }), "Vorgabe seit 30.11.2026: mit Aggregaten").toEqual(mit);
     expect(mit.gesetzt.filter((g) => g.dienstId === "N").length).toBeGreaterThan(0);
     expect(pruefwegFehler(m, mit, neuesVorgabenBudget(undefined, { aggregate: true }))).toEqual([]);
     expect(mit.rang.muss).toBe(0);
@@ -1115,9 +1136,13 @@ describe("10. Betriebsmodus je Betrieb, Planungsreife, Ursache offener Stellen (
     return m;
   };
 
-  it("Schalter: PLANER_AN bleibt AUS; ohne Freigabe ist jeder gespeicherte Modus AUS; nach Freigabe Standard Knopfdruck, automatisch nur ausdrücklich; unbekannt/unlesbar = AUS", () => {
-    expect(PLANER_AN).toBe(false);
-    expect(PL.planerModusWirksam(mitModus({ einstellungen: {} }, "automatisch").einstellungen)).toBe("aus");
+  it("Schalter: PLANER_AN ist AN; ohne Betriebsfreigabe ist jeder gespeicherte Modus AUS; nach Freigabe Standard Knopfdruck, automatisch nur ausdrücklich; unbekannt/unlesbar = AUS", () => {
+    expect(PLANER_AN).toBe(true);
+    expect(PL.planerModusWirksam(mitModus({ einstellungen: {} }, "automatisch").einstellungen), "Vorgabe global frei: der gespeicherte Modus wirkt").toBe("automatisch");
+    expect(PL.planerModusWirksam(mitModus({ einstellungen: {} }, "automatisch").einstellungen, false), "Notschalter").toBe("aus");
+    expect(PL.planerModusWirksam({ kiSteuerung: { planerModus: { modus: "automatisch", am: T0 } } }), "ohne Betriebsfreigabe: AUS").toBe("aus");
+    expect(PL.planerModusWirksam({ kiSteuerung: structuredClone(FREI) }), "Vorgabe global frei, Betrieb frei: Standard").toBe("knopfdruck");
+    expect(PL.planerModusWirksam({ kiSteuerung: structuredClone(FREI) }, false), "Notschalter").toBe("aus");
     expect(PL.planerModusWirksam({ kiSteuerung: structuredClone(FREI) }, true), "freigeschaltet, kein Modus: Standard").toBe("knopfdruck");
     expect(PL.PLANER_SCHALTER).toBe("planerSchalter");
     expect(PL).not.toHaveProperty("PLANER_FUNKTION");
@@ -1171,10 +1196,13 @@ describe("10. Betriebsmodus je Betrieb, Planungsreife, Ursache offener Stellen (
     expect(r.mandant.einstellungen.kiSteuerung.planerModus).toMatchObject({ modus: "aus", vonRolle: "system" });
   });
 
-  it("planerEinstieg: aus / wartet auf Knopfdruck / pausiert / Knopfdruck rechnet / automatisch rechnet; ohne Freigabe nichts", () => {
+  it("planerEinstieg: aus / wartet auf Knopfdruck / pausiert / Knopfdruck rechnet / automatisch rechnet; ohne Freigabe je Aufruf wie mit (PLANER_AN an)", () => {
     const m = klein();
     const leerErg = (r) => { expect(r.gesetzt).toEqual([]); expect(r.abweichungen).toEqual(m.abweichungen); };
-    let r = PL.planerEinstieg(mitModus(m, "automatisch"), YM, { knopf: true });
+    let r = PL.planerEinstieg(mitModus(m, "automatisch"), YM, { knopf: true, zuege: 0 });
+    expect([r.status, r.modus]).toEqual(["ok", "automatisch"]);
+    expect(r).toEqual(PL.planerEinstieg(mitModus(m, "automatisch"), YM, { knopf: true, zuege: 0, freigabe: true }));
+    r = PL.planerEinstieg(mitSteuerung(m, { ...structuredClone(FREI), betrieb: { an: false, ...st } }), YM, { knopf: true });
     expect([r.status, r.modus]).toEqual(["aus", "aus"]); leerErg(r);
     r = PL.planerEinstieg(freigeschaltet(m), YM, { freigabe: true });
     expect([r.status, r.modus]).toEqual(["wartet", "knopfdruck"]); leerErg(r);
@@ -1213,8 +1241,9 @@ describe("10. Betriebsmodus je Betrieb, Planungsreife, Ursache offener Stellen (
     expect(fall({ ...structuredClone(FREI), betriebsratFrage: { antwort: "ja", ...st }, leitungPause: { aktiv: false, nr: 2, ...st } }).status).toBe("ok");
     for (const p of [{ pause: { aktiv: true, ...st } }, { leitungPause: { aktiv: true, ...st } }, { pause: "kaputt" }])
       expect(kiPlanerEntscheidung({ kiSteuerung: { ...structuredClone(FREI), ...p } }), JSON.stringify(p)).toBe("KI_PAUSIERT");
-    /* Ohne PLANER_AN/Freigabe nützt auch die volle Freischaltung nichts. */
-    expect(PL.planerEinstieg(freigeschaltet(m), YM, { knopf: true }).status).toBe("aus");
+    /* PLANER_AN ist an: mit voller Freischaltung des Betriebs rechnet der Einstieg auch ohne Freigabe je Aufruf; ohne Planer-Schalter nicht. */
+    expect(PL.planerEinstieg(freigeschaltet(m), YM, { knopf: true, zuege: 0 }).status).toBe("ok");
+    expect(PL.planerEinstieg(mitSteuerung(m, ohne("planerSchalter")), YM, { knopf: true, zuege: 0 }).status).toBe("aus");
     /* Schreibweg: den Planer-Schalter schaltet nur die Leitung (nicht Demo); Stempel vom Server; ungültig abgewiesen; Sicht des Betriebsrats ohne Person. */
     const alt = { id: "b1", einstellungen: { kiSteuerung: { betrieb: { an: true, ...st }, betriebsratFrage: { antwort: "nein", ...st } } } };
     const absicht = (w) => ({ id: "b1", einstellungen: { kiSteuerung: { planerSchalter: w } } });

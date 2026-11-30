@@ -4,7 +4,7 @@
    Akzeptanz (INTELLIGENCE-ENTWICKLUNGSPLAN.md, Block K, I9): Plan begutachten → Änderungsliste mit Grund;
    nichts geschrieben, nichts überschrieben (reine Rechnung, keine Route, keine Oberfläche).
 
-   Geprüft (nur synthetische Daten; PLANER_AN / PLANER_AGGREGATE_AN bleiben AUS):
+   Geprüft (nur synthetische Daten; PLANER_AN / PLANER_AGGREGATE_AN seit 30.11.2026 AN):
    V1  Grün/Rot je Grund: Ruhezeit, Abwesenheit, Qualifikation (am Dienst), Nachtfolge; ohne Konflikt keine Änderung.
    V2  Strikter Rangvorteil nötig; „nicht bewertbar“ ist nie besser (Rangvergleich).
    V3  Unberührt: angeheftete Einträge (auch als Ersatz), Vergangenheit, abgeschlossener Monat, Schichtfolge.
@@ -81,9 +81,9 @@ function datenschutz(r, m) {
 
 /* ------------------------------------------------------------------------ */
 describe("Schalter und Grenzen unverändert", () => {
-  it("PLANER_AN und PLANER_AGGREGATE_AN bleiben AUS; Grenzen = Planer (40 Mio, 1 Mio, 372 Tage); nur Ersetzen", () => {
-    expect(PLANER_AN).toBe(false);
-    expect(PLANER_AGGREGATE_AN).toBe(false);
+  it("PLANER_AN und PLANER_AGGREGATE_AN sind AN (Betreiberauftrag 30.11.2026); Grenzen = Planer (40 Mio, 1 Mio, 372 Tage); nur Ersetzen", () => {
+    expect(PLANER_AN).toBe(true);
+    expect(PLANER_AGGREGATE_AN).toBe(true);
     expect(PLANBEFUND_GRENZE).toBe(40000000);
     expect(VERBESSERN_GRENZE.planbefund).toBe(PLANBEFUND_GRENZE);
     expect(VERBESSERN_GRENZE.aufwand).toBe(PLANER_GRENZE.aufwand);

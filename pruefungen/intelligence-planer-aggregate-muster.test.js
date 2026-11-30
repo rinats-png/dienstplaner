@@ -6,14 +6,14 @@
    Bis 62 Tage rechnet der kurze Weg; länger (bis 372 Tage) jetzt mit den Monatsblöcken der Aggregate, darüber offen.
 
    Geprüft (nur synthetische Daten, kein KI-Anteil):
-   1. Schalter AUS / Verwaltung / Obergrenze: ohne Aggregate unverändert offen; mit Aggregaten bis 372 Tage wirksam, darüber offen mit Grund;
+   1. Schalter (seit 30.11.2026 AN; Notschalter AUS per vi.mock je Fall) / Verwaltung / Obergrenze: ohne Aggregate unverändert offen; mit Aggregaten bis 372 Tage wirksam, darüber offen mit Grund;
       KI-Pause (auch unlesbar) hält an; Automatik bei Muss offen = Achtung.
    2. Gleichwertigkeit: kurzer Weg = Regelbaukasten (Referenz) = Aggregatweg, Zufallsfälle über Fenstergrenzen, Jahreswechsel, Schaltjahre
       (2000/2028 ja, 2100 nein), Abwesenheit (nie frei), Klasse „frei“ im Muster, eigene Freiklasse; musterVerschaerft direkt gegen den Baukasten.
    3. Rechenlast: Grundbetrag + ein Schritt je gelesenem Tag, vorab angemeldet; Budget leer/knapp = offen, nie bestanden; ungültige Tage und
       kaputte Parameter = offen; Mandantengrenze.
    4. Fortschreiben mit Posten (Tagesklasse hängt an anderen Personen): nach jeder Einteilung dieselben Befunde wie frisch gerechnet.
-   5. planeMonat mit langer Muss-Musterregel: Schalter AUS = keine Einteilung (fail-closed); Aggregate an = Einteilungen, keine verletzt
+   5. planeMonat mit langer Muss-Musterregel: Notschalter AUS oder Pause = keine Einteilung (fail-closed); Aggregate an = Einteilungen, keine verletzt
       die Vorgabe (Prüfweg), wiederholbar.
    6. Messung: planeMonat mit langen Musterregeln gegen den Lauf ohne Vorgaben (feste Obergrenze, relativ).
 
@@ -27,6 +27,15 @@ import { PLANER_AGGREGATE_AN, AGGREGAT_GRENZE, tagNr } from "../server/lib/engin
 import { musterregel } from "../server/lib/regelbaukasten-erweitert.mjs";
 import { kiPauseAktiv } from "../server/lib/ki-steuerung.mjs";
 import { FEST, zufall, betriebe } from "./engine-golden.fixture.mjs";
+
+/* Notschalter: PLANER_AGGREGATE_AN ist AN (Betreiberauftrag 29./30.11.2026). Damit der Rückweg „Konstante wieder false“ geprüft bleibt, schaltet
+   diese Datei sie je Fall über vi.mock ab (globalThis.__aggregateNotschalter); ohne den Merker gilt die echte Konstante. */
+vi.mock("../server/lib/engine/planeraggregate.mjs", async (orig) => {
+  const o = /** @type {any} */ (await orig());
+  return { ...o, get PLANER_AGGREGATE_AN() { return /** @type {any} */ (globalThis).__aggregateNotschalter === true ? false : o.PLANER_AGGREGATE_AN; } };
+});
+/** fn mit Notschalter (Aggregate AUS) ausführen. @template T @param {() => T} fn @returns {T} */
+const mitNotschalter = (fn) => { /** @type {any} */ (globalThis).__aggregateNotschalter = true; try { return fn(); } finally { delete /** @type {any} */ (globalThis).__aggregateNotschalter; } };
 
 const TAG = "2026-11-17";
 const add = (t, n) => { const x = new Date(`${t}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -68,18 +77,25 @@ function referenz(v, plan, abw, d, da) {
 }
 const bild = (l) => l.map((b) => (b.regel === "vorgabeOffen" ? `vorgabeOffen|${b.stufe}` : `${b.regel}|${b.text}`));
 
-describe("1. Schalter AUS, Verwaltung, Obergrenze 372 Tage, Pause", () => {
-  it("Schalter AUS (Vorgabe): lange Muster wie bisher offen mit Grund „Zeitraum über 62 Tage“, Automatik bei Muss Achtung; Verwaltung unverändert", () => {
-    expect(PLANER_AGGREGATE_AN).toBe(false);
+describe("1. Schalter (AN; Notschalter AUS), Verwaltung, Obergrenze 372 Tage, Pause", () => {
+  it("Schalter AN (Vorgabe seit 30.11.2026): lange Muster wirken; Notschalter AUS: wie bisher offen mit Grund „Zeitraum über 62 Tage“, Automatik bei Muss Achtung; Verwaltung unverändert", async () => {
+    const echt = /** @type {any} */ (await vi.importActual("../server/lib/engine/planeraggregate.mjs"));
+    expect(echt.PLANER_AGGREGATE_AN).toBe(true);
+    expect(PLANER_AGGREGATE_AN).toBe(true);
     expect(VORGABEN_WIRKUNG_GRENZE).toEqual({ aktive: 50, fensterTage: 62, aufwand: 200000 });   // keine Budgeterhöhung
     expect(AGGREGAT_GRENZE).toEqual({ fensterTage: 372 });
     const lang = M(FOLGE(40));
-    const b = pruefe([lang], {}, { budget: neuesVorgabenBudget() });
-    expect(b.map((x) => [x.regel, x.stufe])).toEqual([["vorgabeOffen", "hinweis"]]);
-    expect(b[0].text).toMatch(/Zeitraum über 62 Tage \(rechnet erst mit den Aggregaten des Planers\)/);
-    expect(pruefe([lang], {}, { budget: neuesVorgabenBudget(), automatisch: true })[0].stufe).toBe("achtung");
-    expect(vorgabePlanwirkung(lang)).toEqual({ wirkt: false, grund: "Muster über mehr als 62 Tage rechnen nur im Testlauf; im Plan wirkt diese Regel noch nicht." });
-    expect(vorgabePlanwirkung(M(FOLGE(29))).wirkt).toBe(true);   // kurz: wie bisher
+    expect(vorgabePlanwirkung(lang)).toEqual({ wirkt: true, grund: null });           // Vorgabe: mit den Aggregaten
+    expect(neuesVorgabenBudget().aggregat).not.toBe(null);
+    mitNotschalter(() => {
+      expect(PLANER_AGGREGATE_AN).toBe(false);
+      const b = pruefe([lang], {}, { budget: neuesVorgabenBudget() });
+      expect(b.map((x) => [x.regel, x.stufe])).toEqual([["vorgabeOffen", "hinweis"]]);
+      expect(b[0].text).toMatch(/Zeitraum über 62 Tage \(rechnet erst mit den Aggregaten des Planers\)/);
+      expect(pruefe([lang], {}, { budget: neuesVorgabenBudget(), automatisch: true })[0].stufe).toBe("achtung");
+      expect(vorgabePlanwirkung(lang)).toEqual({ wirkt: false, grund: "Muster über mehr als 62 Tage rechnen nur im Testlauf; im Plan wirkt diese Regel noch nicht." });
+      expect(vorgabePlanwirkung(M(FOLGE(29))).wirkt).toBe(true);   // kurz: wie bisher
+    });
   });
   it("mit Aggregaten: Fenster bis 372 Tage wirkt (halb 185), 373 nicht — Verwaltung und Prüfung sagen dasselbe; verbotene Folge ebenso", () => {
     const an = { aggregate: true };
@@ -186,7 +202,7 @@ describe("2. Gleichwertigkeit: kurzer Weg = Regelbaukasten = Aggregatweg", () =>
     expect(treffer, "Befunde und Nicht-Befunde kommen vor").toBeGreaterThan(30);
     expect(treffer).toBeLessThan(270);
   }, 120000);
-  it("400 lange Muster (Fenster 63–371 Tage; Jahreswechsel, Schaltjahre 2000/2028, 2100 kein Schaltjahr): Aggregatweg = Referenz, gleicher Text; Schalter AUS = offen", () => {
+  it("400 lange Muster (Fenster 63–371 Tage; Jahreswechsel, Schaltjahre 2000/2028, 2100 kein Schaltjahr): Aggregatweg = Referenz, gleicher Text; Notschalter AUS = offen", () => {
     const r = rng(4711);
     let treffer = 0;
     for (let i = 0; i < 400; i++) {
@@ -195,7 +211,7 @@ describe("2. Gleichwertigkeit: kurzer Weg = Regelbaukasten = Aggregatweg", () =>
       const erwartet = referenz(v, f.plan, f.abw, f.d, f.da);
       const opt = { d: f.d, da: f.da, abw: f.abw };
       expect(bild(pruefe([v], f.plan, { ...opt, budget: AN(10000000) })), `Fall ${i} ${JSON.stringify(f.par)} ${f.d} ${f.da}`).toEqual(erwartet);
-      expect(regeln(pruefe([v], f.plan, { ...opt, budget: neuesVorgabenBudget() }))).toEqual(["vorgabeOffen"]);
+      expect(regeln(mitNotschalter(() => pruefe([v], f.plan, { ...opt, budget: neuesVorgabenBudget() })))).toEqual(["vorgabeOffen"]);
       if (erwartet.length) treffer++;
     }
     expect(treffer, "Befunde und Nicht-Befunde kommen vor").toBeGreaterThan(40);
@@ -326,10 +342,12 @@ describe("5. planeMonat mit langer Muss-Musterregel (demo3, Dezember, Nachtdiens
   const dienste = () => B.find(([n]) => n.startsWith("demo3"))[1].dienstarten.map((x) => String(x.id));
   const lange = () => [M(VERBOTEN(35, ["N"], ["N"])), { ...M(FOLGE(31, 0, dienste())), id: "m2", name: "Vorgabe m2" }];
 
-  it("Schalter AUS: Muss offen = Achtung, der Assistent teilt keinen Nachtdienst ein (fail-closed); Aggregate an: teilt ein, wiederholbar, und keine Einteilung verletzt die Vorgaben (Prüfweg, frisch)", () => {
+  it("Notschalter AUS und Pause: Muss offen = Achtung, der Assistent teilt keinen Nachtdienst ein (fail-closed); Aggregate an: teilt ein, wiederholbar, und keine Einteilung verletzt die Vorgaben (Prüfweg, frisch)", () => {
     const m = vorbereitet(lange());
-    const aus = F.planeMonat(m, "2026-12", { maxProPerson: 3 });
+    const aus = mitNotschalter(() => F.planeMonat(m, "2026-12", { maxProPerson: 3 }));
     expect(aus.gesetzt.filter((g) => g.dienstId === "N")).toEqual([]);
+    const pausiert = { ...m, einstellungen: { ...(m.einstellungen || {}), kiSteuerung: { pause: { aktiv: true } } } };   // unlesbar = Pause
+    expect(F.planeMonat(pausiert, "2026-12", { maxProPerson: 3 }).gesetzt.filter((g) => g.dienstId === "N")).toEqual([]);
     const e1 = F.planeMonat(m, "2026-12", { maxProPerson: 3, aggregate: true });
     const e2 = F.planeMonat(m, "2026-12", { maxProPerson: 3, aggregate: true });
     expect(e2).toEqual(e1);

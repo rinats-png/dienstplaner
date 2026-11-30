@@ -4,7 +4,7 @@
 
    Belegt (nur synthetische Daten, feste Uhr, Ablage im Temp-Verzeichnis):
    1. LOHNEXPORT_AN ist eine harte Konstante (true), nicht über die Umgebung schaltbar; G3 prüft ihren Sollwert
-      (RELEASE-UNFERTIG.json: LOHNEXPORT_AN true, PLANER_AN und PLANER_AGGREGATE_AN false).
+      (RELEASE-UNFERTIG.json: LOHNEXPORT_AN true; PLANER_AN und PLANER_AGGREGATE_AN seit 30.11.2026 ebenfalls true).
    2. Rollen: lohnexport, korrektur-beginnen, -freigeben, -verwerfen nur für die Leitung (org.edit); Planung, Schichtverantwortung,
       Beschäftigte und Betriebsrat 403 mit Spur, Bestand byte-gleich. Abschließen und Wiederöffnen laufen wie zuvor.
    3. Die Leitung bestätigt den Lohnexport (Marke im Bestand nur über die Route); danach Wiederöffnen 409 KORREKTUR_ERFORDERLICH
@@ -142,11 +142,11 @@ describe("1. Konstante und Release-Prüfung", () => {
     expect(q).not.toMatch(/process\.env/);
     expect(q).not.toMatch(/LOHNEXPORT_AN\s*=(?!\s*true;)/);
   });
-  it("G3 kennt LOHNEXPORT_AN (Sollwert true), PLANER_AN und PLANER_AGGREGATE_AN (Sollwert false) als Quelltext-Konstanten", async () => {
+  it("G3 kennt LOHNEXPORT_AN, PLANER_AN und PLANER_AGGREGATE_AN (Sollwert je true, Betreiberauftrag 29./30.11.) als Quelltext-Konstanten", async () => {
     const u = JSON.parse(await lies("docs/acc45/RELEASE-UNFERTIG.json"));
     const k = u.funktionen.flatMap((f) => (Array.isArray(f.quelltextKonstanten) ? f.quelltextKonstanten : []));
-    const soll = { LOHNEXPORT_AN: ["server/lib/monatsabschluss.mjs", "true"], PLANER_AN: ["server/lib/engine/planer.mjs", "false"],
-      PLANER_AGGREGATE_AN: ["server/lib/engine/planeraggregate.mjs", "false"] };
+    const soll = { LOHNEXPORT_AN: ["server/lib/monatsabschluss.mjs", "true"], PLANER_AN: ["server/lib/engine/planer.mjs", "true"],
+      PLANER_AGGREGATE_AN: ["server/lib/engine/planeraggregate.mjs", "true"] };
     for (const [name, [datei, wert]] of Object.entries(soll)) {
       expect(k.find((x) => x.name === name), name).toEqual({ datei, name, sollWert: wert });
       expect(new RegExp(`\\b${name}\\s*=\\s*([^;\\n]+)`).exec(await lies(datei))[1].trim(), name).toBe(wert);

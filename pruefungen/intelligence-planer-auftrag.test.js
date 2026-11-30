@@ -1,7 +1,7 @@
 /* ==========================================================================
    B-4 SCHRITT 2 — ASYNCHRONER PLANER ÜBER HTTP, ECHTER FADEN (server/lib/planer-auftrag.mjs, planer-aktion.mjs, planer-verbessern-aktion.mjs)
 
-   Nur synthetische Daten. PLANER_AN bleibt im Code AUS; freigegeben wird nur über vi.mock (Schalter globalThis.__auftragFrei), nie über die
+   Nur synthetische Daten. PLANER_AN ist im Code AN (Betreiberauftrag 30.11.2026); ohne Merker steht der Mock auf AUS (Notschalter), freigegeben wird nur über vi.mock (Schalter globalThis.__auftragFrei), nie über die
    Anfrage. Gerechnet wird im ECHTEN Faden (planer-rechenworker.mjs); der Pool ist nur umhüllt, damit die Prüfung sieht, was eingereiht wird,
    und für Ausfall/Abbruch einen Testfaden (hilfen/planer-auftrag-faden.mjs) einsetzen kann.
      1. Schnittstelle: 202 { auftragId } → GET fertig mit dem bisherigen Datensatz → Übernahme wie bisher; Verbessern ebenso.

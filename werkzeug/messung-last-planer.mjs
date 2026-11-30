@@ -1,5 +1,5 @@
 // Lastmessung der Planer-Funktionen (Nachweis docs/acc45/MESSUNG-LAST-PLANER.md). Rein lokal, synthetisch, deterministisch,
-// kein Netzwerk, keine Ablage ausser der Ergebnisdatei, keine Schalter geaendert (PLANER_AN bleibt AUS; Freigabe je Aufruf).
+// kein Netzwerk, keine Ablage ausser der Ergebnisdatei, keine Schalter geaendert (PLANER_AN unveraendert; Freigabe je Aufruf).
 // Ein Prozess je Groesse und Gruppe; je Lauf ein frischer Bestand (Zwischenspeicher haengen am Objekt). RSS-Spitze: Messfaden.
 //
 // Aufruf: node --max-old-space-size=1536 --expose-gc werkzeug/messung-last-planer.mjs <personen> <planer|verbessern|warnung> <ergebnis.jsonl> [laeufe=3] [typisch|viele]

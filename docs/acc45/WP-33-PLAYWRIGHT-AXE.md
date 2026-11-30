@@ -218,11 +218,34 @@ schreibenden Teilsatz (`npm run e2e:echtserver`, `werkzeug/e2e-echtserver.mjs`, 
     Rufbereitschaft (Form `ruf`); vier Abwesenheiten (Urlaub, Schulung; nie Krank); ein Plan für den Planmonat (Mo bis Do, Wechsel F, S, N, frei; einzelne Lücken bleiben offen);
     zwei aktive Planer-Vorgaben. Die Planungsreife meldet für das Ergebnis „bereit“ (Test).
   - **Nicht gesetzt, mit Grund** (Ausgabe „nicht gesetzt: <Bereich>, <Grund>“): `kiSteuerung` (Hauptschalter, Frage zur Mitbestimmungsvertretung, Planerschalter, Modus). Der Server nähme den Wert
-    von der Leitung über `PUT /api/bestand` an (kein Betreiberrecht nötig), aber die Karte „Intelligence: Steuerung“ ist noch gesperrt (`KI_STEUERUNG_PROZESS="aus"`) und der Planer selbst ist global
-    aus (`PLANER_AN=false`); das Werkzeug geht nicht an der gesperrten Oberfläche vorbei. Offen für eine Betreiberentscheidung. Ebenso gemeldet: fehlen die Dienstarten F, S, N (andere
+    von der Leitung über `PUT /api/bestand` an (kein Betreiberrecht nötig), aber die Karte „Intelligence: Steuerung“ ist noch gesperrt (`KI_STEUERUNG_PROZESS="aus"`), und die Antwort auf die Frage
+    nach der Mitbestimmungsvertretung gibt die Leitung selbst; das Werkzeug setzt sie bewusst nicht (der Planer ist seit 2026-11-30 global an, `PLANER_AN=true`). Einrichtung: Abschnitt
+    „Einrichtung eines Testbetriebs für den Planer“ unten. Ebenso gemeldet: fehlen die Dienstarten F, S, N (andere
     Betriebsform), wird nichts erfunden; lehnt der Server einen Bereich ab oder verlangt eine Bestätigung, steht der Bereich als „nicht gesetzt“ da (nie automatisch bestätigt; Exit 1).
   - **Grenzen des Wiederholens und Bekannte Eigenheiten (V-12, Korrektur nach Review):** (1) Eine **Teilspeicherung** der Oberfläche wird bewusst ignoriert; das Werkzeug sendet immer das volle `PUT /api/bestand` (der Weg der Leitung), nie einen Teilstand. (2) „Ein zweiter Lauf schreibt nichts“ gilt **nur innerhalb desselben Monats**: Ein Lauf im neuen Monat hat einen neuen Planmonat und schreibt einen weiteren Plan (ohne Abwesenheiten) zusätzlich zum alten. (3) **Von Menschen gelöschte** `ze2e-…`-Einträge (Personen, Abwesenheiten, Vorgaben, Einteilungen) legt ein neuer Lauf wieder an, weil das Werkzeug nur auf die festen Kennungen schaut. (4) `E2E_BEZUGSDATUM` wird gegen das Serverdatum geprüft: liegt der Monat des Bezugsdatums vor dem Monat des Servers, bricht der Lauf ab, ohne zu schreiben (auch bei `--pruefen`). (5) Die Vorabprüfung der Anmeldungen bricht nach der **ersten** Ablehnung (401/403, ebenso bei 429) sofort ab: „Zugang abgelehnt: <Schlüsselname>; Lauf abgebrochen, keine weiteren Versuche“ (nie ein Wert), damit veraltete Codes keine Fehlversuche je Herkunft sammeln und den Betreiberzugang vom selben Rechner nicht mitsperren. (6) Fehlertexte werden erst maskiert, dann auf 200 Zeichen gekürzt (nie umgekehrt), damit an der Schnittkante kein Bruchstück eines Zugangscodes bleibt.
   - **Bremse:** wenige Anfragen (je Schritt ein Lesen und ein Schreiben, 1,5 s Pause), bei 429 Wartezeit nach `Retry-After` (höchstens 120 s, drei Wiederholungen).
+  - **Einrichtung eines Testbetriebs für den Planer (V-12, Stand 2026-11-30, Betreiberauftrag Planer-Aktivierung):** `PLANER_AN` und `PLANER_AGGREGATE_AN` sind im Code an; je Betrieb
+    rechnet der Planer erst, wenn ALLE folgenden Voraussetzungen erfüllt sind (sonst 409 `planer-im-betrieb-aus`, `planer-pausiert` oder 422 `nicht-planungsreif`; belegt am echten
+    `node server.mjs` in `pruefungen/intelligence-planer-testumgebung.test.js`, Abschnitt 4):
+    1. **Leitungszugang mit persönlicher Kennung:** ein Zugang der Rolle Leitung (oder Planung für Vorschlag und Übernahme; die Einrichtung selbst nur Leitung, `KI_RECHTE`), an eine Person
+       des Betriebs gebunden (der Verbessern-Weg verlangt eine Benutzerkennung im Betrieb, sonst `benutzerkennung-fehlt`); kein Betreibercode, kein Demozugang.
+    2. **Hauptschalter an** und 3. **Frage nach der Mitbestimmungsvertretung beantwortet** — beides in EINEM Speichern, weil der Hauptschalter ohne beantwortete Frage abgewiesen wird.
+       Bedeutung der Antwort: „nein“ erklärt die Leitung, dass es im Betrieb keinen Betriebsrat, Personalrat und keine Mitarbeitervertretung gibt; dann gibt es keine automatische Pause.
+       Für einen **synthetischen** Testbetrieb ist „nein“ zutreffend. „ja“ setzt der Server sofort eine Pause der Leitung (`leitungPause`); der Planer bleibt pausiert, bis die Leitung sie
+       mit dem gesehenen Stempel (`am`, `nr`) aufhebt — im echten Betrieb erst nach geklärter Mitbestimmung. Die Antwort ist eine Erklärung der Leitung, keine Rechtsbewertung.
+    4. **Planerschalter an** (`planerSchalter`; in der Oberfläche unter „Planer“ in den Einstellungen, `src/ansichten/planer-steuerung.jsx`); Modus ohne Angabe = Knopfdruck.
+    5. **keine Pause** (weder `pause` des Betriebsrats noch `leitungPause`; ein unlesbarer Stand zählt als Pause).
+    6. **Planungsreife** des Monats (Personen, Dienstarten mit Bedarf, aktive Vorgaben ohne Entwurf; die Befüllung oben liefert sie) und ein **künftiger, nicht freigegebener Monat** in einem
+       Betrieb, in dem die **Planfreigabe wirkt** (Pflicht oder mindestens ein freigegebener Monat). Sonst sperrt die Sichtbarkeitssperre T0 (`planer-aktion.mjs` `sichtbarGrund`): ein
+       veröffentlichter Monat ergibt 409 `monat-veroeffentlicht` (Hinweis `entwurfsweg`), ein Betrieb ohne Planfreigabe 409 `plan-sichtbar` (Hinweis `planfreigabe`). Die Übernahme schreibt
+       damit nur in Entwurfsmonate und versendet keine Mitteilung (`mitteilungen.versandt: false`).
+
+    **Weg für 2. bis 4., solange die Karte „Intelligence: Steuerung“ „nicht verfügbar“ ist** (kleinste Alternative ohne Oberflächenänderung, keine neue Route, kein neues Recht): die Leitung
+    liest `GET /api/bestand`, setzt im eigenen Betrieb `einstellungen.kiSteuerung` auf die Absicht `{ "betrieb": { "an": true }, "betriebsratFrage": { "antwort": "nein" }, "planerSchalter": { "an": true } }`
+    und schreibt mit `PUT /api/bestand` (Rumpf `{ bestand, etag }`) zurück — derselbe Weg, den die Karte nutzt (`src/lib/ki-steuerung-aktionen.js`). Der Server stempelt Rolle und Zeit
+    selbst und führt das Protokoll; Planung oder andere Rollen können die Steuerung so nicht ändern (ihre Absicht zählt nicht). `werkzeug/echtserver-testbetrieb.mjs` setzt `kiSteuerung`
+    bewusst NICHT; der Schritt ist eine eigene, bewusste Handlung der Leitung (Betreiberaufgabe, `BETREIBERAUFGABEN.md`). Warum die Karte nicht einfach auf „an“ gestellt wird:
+    `RELEASE-PROZESS.md` §10.1 Zeile F1 (sie zeigte 18 Funktionsschalter ohne Implementierung).
   - **Belegt und nicht belegt:** Fake-Server und der echte Handler (Wegwerf-Ablage) nehmen die Fixtures an (Leitung, fünf Speichern, zweiter Lauf ohne Schreiben); gegen einen echten Server mit Proxy lief
     es noch nie. Aufräumen wie oben: Betrieb in der Betreiberkonsole löschen, Codes widerrufen.
 - **Produktionsimage unberührt:** `e2e/`, `werkzeug/e2e-echtserver.mjs` und die Playwright-Konfigurationen stehen in der

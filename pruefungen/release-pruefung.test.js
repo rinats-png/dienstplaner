@@ -31,12 +31,13 @@ const D_ALT = "sha256:" + "d".repeat(64);
 const PFLICHT = KONFIG_STANDARD.pflichtChecks;
 const KL = JSON.parse(readFileSync(join(WURZEL, "docs/acc45/RELEASE-SCHALTER.json"), "utf8"));
 const UNFERTIG = JSON.parse(readFileSync(join(WURZEL, "docs/acc45/RELEASE-UNFERTIG.json"), "utf8"));
-/* Quelltext-Konstanten aus RELEASE-UNFERTIG.json im Sollzustand: PLANER_AN und PLANER_AGGREGATE_AN AUS (false);
+/* Quelltext-Konstanten aus RELEASE-UNFERTIG.json im Sollzustand: PLANER_AN und PLANER_AGGREGATE_AN seit dem Betreiberauftrag 29./30.11.2026
+   AN (true; Rückfall auf false ist eine Abweichung);
    IMPORT_DATEI_AKTIV seit 2026-11-29 absichtlich true (Betreiberauftrag Vollaktivierung; der Server bleibt hinter CENTRIC_IMPORT_AKTIV);
    LOHNEXPORT_AN = true seit der Betreiberanweisung 2026-11-29 (Lohnexport aktiviert; der Eintrag schützt vor dem Zurückschalten). */
 const QT_AUS = Object.freeze({ "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = true;",
-  "server/lib/monatsabschluss.mjs": "export const LOHNEXPORT_AN = true;", "server/lib/engine/planer.mjs": "export const PLANER_AN = false;",
-  "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = false;" });
+  "server/lib/monatsabschluss.mjs": "export const LOHNEXPORT_AN = true;", "server/lib/engine/planer.mjs": "export const PLANER_AN = true;",
+  "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = true;" });
 
 const liste = (zeilen) => [
   "# Freigegebene Images", "",
@@ -454,6 +455,10 @@ describe("G3 Schalter und unfertige Funktionen", () => {
     expect(g3("", "env", { quelltexte: { ...QT_AUS, "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = false;" } }).ergebnis).toBe("NO-GO");
     // Lohnexport: Sollwert true — ein versehentliches Zurückschalten auf false ist NO-GO
     expect(g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/monatsabschluss.mjs": "export const LOHNEXPORT_AN = false;" } }).ergebnis).toBe("NO-GO");
+    // Planer und Aggregate: Sollwert true (seit 30.11.2026) — ein versehentliches Zurückschalten auf false ist NO-GO
+    expect(g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/engine/planer.mjs": "export const PLANER_AN = false;" } }).ergebnis).toBe("NO-GO");
+    expect(g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = false;" } }).ergebnis).toBe("NO-GO");
+    expect(g3("CENTRIC_DEMO=false\n", "env", { quelltexte: QT_AUS }).ergebnis).toBe("GO");
     expect(g3(null).ergebnis).toBe("NO-GO");
     expect(g3("", "env", { unfertig: null }).ergebnis).toBe("NO-GO");
     expect(g3("", "env", { klassen: null }).ergebnis).toBe("NO-GO");

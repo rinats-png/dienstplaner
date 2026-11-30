@@ -4,7 +4,7 @@
    Reine Logik ohne Route und Oberfläche. Geprüft (nur synthetische Daten, Uhr fest, kein KI-Anteil):
    1. Basis-Fingerprint: stabil, nur der Hash, ändert sich mit Einteilung/Anheftung/Abwesenheit/Vorgabe/Schalter, nicht mit Protokoll.
    2. Rolle/Recht: nur Leitung/Planung (plan.edit.all), nie SV, BR, Beschäftigte, Kunde, Demo — Prüfen, Anwenden, Rückgängig.
-   3. Planer-Freigabe: PLANER_AN AUS, Pause (auch unlesbar), Hauptschalter/Planer-Schalter aus oder unlesbar, Modus aus; automatisch
+   3. Planer-Freigabe: PLANER_AN AN (30.11.2026; Notschalter-Stelle im Code), Pause (auch unlesbar), Hauptschalter/Planer-Schalter aus oder unlesbar, Modus aus; automatisch
       ändert nichts an der Pflicht zur Bestätigung.
    4. Fingerprint-Abweichung, Eingaben (leer, doppelt, fremd, Monatsgrenze, Schaltjahr).
    5. Je Eintrag auf dem echten Stand (belegt, angeheftet, abwesend, harte Regel, keine Lücke, Dienst/Person unbekannt, nicht im Betrieb),
@@ -184,16 +184,22 @@ describe("2. Rolle und Recht", () => {
 });
 
 describe("3. Planer-Freigabe, Schalter, Pause, Modus, Bestätigung", () => {
-  it("PLANER_AN und PLANER_AGGREGATE_AN bleiben AUS; ohne ausdrückliche Freigabe (genau true) wird nichts übernommen", () => {
-    expect(PL.PLANER_AN).toBe(false);
-    expect(PLANER_AGGREGATE_AN).toBe(false);
+  it("PLANER_AN und PLANER_AGGREGATE_AN sind AN (Betreiberauftrag 30.11.2026): ein Wert von `freigabe` je Aufruf ändert nichts; der Notschalter bleibt im Code", () => {
+    expect(PL.PLANER_AN).toBe(true);
+    expect(PLANER_AGGREGATE_AN).toBe(true);
     const m = klein();
     const v = vorschlagFuer(m);
+    const soll = uebernahmePruefen(m, YM, v, v.gesetzt, { ...LEIT, freigabe: true });
+    expect(soll.grund).not.toBe("planer-nicht-freigegeben");
+    const sollAn = uebernahmeAnwenden(m, YM, v, v.gesetzt, { ...LEIT, freigabe: true });
     for (const f of [undefined, false, "ja", 1]) {
       const k = { ...LEIT, freigabe: f };
-      expect(uebernahmePruefen(m, YM, v, v.gesetzt, k).grund, String(f)).toBe("planer-nicht-freigegeben");
-      expect(uebernahmeAnwenden(m, YM, v, v.gesetzt, k).grund, String(f)).toBe("planer-nicht-freigegeben");
+      expect(uebernahmePruefen(m, YM, v, v.gesetzt, k), String(f)).toEqual(soll);
+      expect(uebernahmeAnwenden(m, YM, v, v.gesetzt, k).grund, String(f)).toBe(sollAn.grund);
     }
+    /* Notschalter (Konstante false): dieselbe Stelle wie bisher, vor jeder anderen Prüfung des Betriebs. */
+    const q = readFileSync(new URL("../server/lib/engine/planer-uebernahme.mjs", import.meta.url), "utf8");
+    expect(q).toContain('if (!(PLANER_AN || kontext.freigabe === true)) return "planer-nicht-freigegeben";');
   });
   it("Pause (gestempelt, ungestempelt), unlesbare Steuerung, Hauptschalter/Frage/Planer-Schalter aus oder unlesbar, Modus aus: ehrliche Kennung, nichts übernommen", () => {
     const m0 = klein();
@@ -472,7 +478,7 @@ describe("8. Eingefroren, wirft nie, Leitplanken im Quelltext", () => {
     const q = readFileSync(new URL("../server/lib/engine/planer-uebernahme.mjs", import.meta.url), "utf8");
     const code = q.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
     for (const x of ["anheftenZusammen", "Math.random", "Date.now", "new Date()", "PLANER_AN =", "zusammenfuehren"]) expect(code, x).not.toContain(x);
-    expect(PL.PLANER_AN).toBe(false);
+    expect(PL.PLANER_AN).toBe(true);
     for (const f of ["server/routes", "server/index.mjs", "src/App.jsx", "src/app/aktionen/assistenz.js", "server/lib/rechte.mjs"]) {
       let t = "";
       try { t = readFileSync(new URL(`../${f}`, import.meta.url), "utf8"); } catch { t = ""; }

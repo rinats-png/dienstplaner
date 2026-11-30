@@ -11,7 +11,7 @@
    3. Nur lesen, ohne Planer-Freigabe: der Bestand bleibt byte-gleich, kein Planerlauf, die Liste geht bei ausgeschaltetem Planer.
    4. Mandantentrennung: ein anderer Betrieb desselben Raums sieht die Datensätze nicht.
    5. Ende zu Ende mit dem echten Weg: übernehmen → Liste → zurücknehmen → Liste leer.
-   Nur synthetische Daten, Uhr fest (vi.useFakeTimers, nur Date). PLANER_AN bleibt im Code AUS; die Prüfung gibt den Planer nur über
+   Nur synthetische Daten, Uhr fest (vi.useFakeTimers, nur Date). PLANER_AN ist im Code AN (Betreiberauftrag 30.11.2026); ohne Merker steht der Mock auf AUS (Notschalter), die Prüfung gibt den Planer nur über
    den Prüf-Zugang frei (vi.mock von engine/planer.mjs) — nie über die Anfrage.
    Aufruf: TZ=UTC npx vitest run pruefungen/intelligence-planer-rueckgaengig-liste.test.js
    ========================================================================== */

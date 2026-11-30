@@ -3,7 +3,8 @@
    (Betreiberentscheidung I5-4)
 
    Geprüft (nur synthetische Daten, kein KI-Anteil):
-   1. Schalter AUS: ohne Freischaltung bleibt alles wie in WP-I5 (Zeitraum über 62 Tage = „nicht vollständig geprüft“, nie „bestanden“).
+   1. Schalter: seit dem Betreiberauftrag 29./30.11.2026 AN (echte Konstante). Notschalter (Konstante false, hier per vi.mock je Fall): ohne
+      Freischaltung bleibt alles wie in WP-I5 (Zeitraum über 62 Tage = „nicht vollständig geprüft“, nie „bestanden“).
    2. Mit Aggregaten: Kalenderjahr und rollierend bis 372 Tage wirken; darüber offen mit Grund; Verwaltung (vorgabePlanwirkung) sagt dasselbe.
    3. Gleiches Ergebnis wie der Regelbaukasten (Prüfweg/Testlauf) für Zufallsfälle; Urlaub/Krankheit, Abwesenheit, Teilzeit wie in WP-I5.
    4. Rechenlast: Kosten = tatsächliche Arbeit (Monat lesen, Präfixsumme, Schritte), ein Budget je Einstieg, aufgebraucht = offen (fail-closed),
@@ -13,7 +14,7 @@
 
    Aufruf: npx vitest run pruefungen/intelligence-planer-aggregate.test.js
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync, appendFileSync } from "node:fs";
 import { vorgabenBefunde, vorgabePlanwirkung, neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../server/lib/vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE, vorgabeAlsRegel } from "../server/lib/vorgaben.mjs";
@@ -21,6 +22,14 @@ import { PLANER_AGGREGATE_AN, AGGREGAT_GRENZE, aggregatZaehler, aggregateFortsch
 import { kiPauseAktiv } from "../server/lib/ki-steuerung.mjs";
 import { zaehlregel } from "../server/lib/regelbaukasten.mjs";
 import { FEST, zufall, betriebe } from "./engine-golden.fixture.mjs";
+
+/* Notschalter: PLANER_AGGREGATE_AN ist AN (Betreiberauftrag 29./30.11.2026). Damit der Rückweg „Konstante wieder false“ geprüft bleibt, schaltet
+   diese Datei sie je Fall über vi.mock ab (globalThis.__aggregateNotschalter); ohne den Merker gilt die echte Konstante. */
+vi.mock("../server/lib/engine/planeraggregate.mjs", async (orig) => {
+  const o = /** @type {any} */ (await orig());
+  return { ...o, get PLANER_AGGREGATE_AN() { return /** @type {any} */ (globalThis).__aggregateNotschalter === true ? false : o.PLANER_AGGREGATE_AN; } };
+});
+const notschalter = (an) => { if (an) /** @type {any} */ (globalThis).__aggregateNotschalter = true; else delete /** @type {any} */ (globalThis).__aggregateNotschalter; };
 
 const TAG = "2026-11-17";
 const add = (t, n) => { const x = new Date(`${t}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -39,10 +48,19 @@ const pruefe = (vorgaben, plan, { d = TAG, da = "N", p = P, budget = AN(), abw =
 };
 const regeln = (l) => l.map((b) => b.regel);
 
-describe("1. Schalter AUS (Vorgabe): nichts ändert sich gegenüber WP-I5", () => {
-  it("der Schalter ist aus; ein Budget ohne ausdrückliche Freischaltung hat keine Aggregate", () => {
-    expect(PLANER_AGGREGATE_AN).toBe(false);
+describe("1. Schalter AN (Vorgabe seit 30.11.2026); Notschalter AUS: nichts ändert sich gegenüber WP-I5", () => {
+  beforeEach(() => notschalter(true));
+  afterEach(() => notschalter(false));
+  it("der Schalter ist an; mit dem Notschalter hat ein Budget ohne ausdrückliche Freischaltung keine Aggregate", async () => {
+    const echt = /** @type {any} */ (await vi.importActual("../server/lib/engine/planeraggregate.mjs"));
+    expect(echt.PLANER_AGGREGATE_AN).toBe(true);
+    expect(PLANER_AGGREGATE_AN).toBe(false);                                        // Notschalter dieser Prüfung
     expect(neuesVorgabenBudget().aggregat).toBe(null);
+    notschalter(false);
+    expect(PLANER_AGGREGATE_AN).toBe(true);
+    expect(neuesVorgabenBudget().aggregat).not.toBe(null);                          // Vorgabe: Aggregate an
+    expect(vorgabePlanwirkung(Z(JAHR)).wirkt).toBe(true);
+    notschalter(true);
     expect(AN().aggregat).not.toBe(null);
     expect(AGGREGAT_GRENZE).toEqual({ fensterTage: 372 });
     expect(VORGABEN_WIRKUNG_GRENZE).toEqual({ aktive: 50, fensterTage: 62, aufwand: 200000 });   // die Lastgrenzen bleiben
@@ -342,10 +360,18 @@ describe("5. Planer (planeMonat) mit Aggregaten", () => {
     vorgabenPlanFortschreiben(budget, a, b, [{ personId: R.id, tag: d }]);
     expect(prue(b, budget), "nach dem Fortschreiben wie frisch gerechnet").toEqual(frisch);
   }, 180000);
-  it("ohne Freischaltung bleibt der Planer fail-closed: die Jahresregel ist offen, es wird nichts eingeteilt, die Lücken bleiben sichtbar", () => {
-    const e = F.planeMonat(klein([jahrN(5)]), "2026-11", { maxProPerson: 31 });
+  it("Pause des Betriebs und Notschalter: ohne Aggregate bleibt der Planer fail-closed: die Jahresregel ist offen, es wird nichts eingeteilt, die Lücken bleiben sichtbar", () => {
+    const m = klein([jahrN(5)]);
+    const pausiert = { ...m, einstellungen: { ...(m.einstellungen || {}), kiSteuerung: { pause: { aktiv: true } } } };   // unlesbar = Pause (fail-closed)
+    const e = F.planeMonat(pausiert, "2026-11", { maxProPerson: 31 });
     expect(e.gesetzt).toEqual([]);
     expect(e.offen.length).toBeGreaterThan(0);
+    notschalter(true);
+    try {
+      const n = F.planeMonat(klein([jahrN(5)]), "2026-11", { maxProPerson: 31 });
+      expect(n.gesetzt).toEqual([]);
+      expect(n.offen.length).toBeGreaterThan(0);
+    } finally { notschalter(false); }
   }, 180000);
   it("Quelle: planeMonat schreibt die Aggregate nach jeder Einteilung fort (ein Budget je Monat)", () => {
     const q = readFileSync("src/lib/fachlogik.js", "utf8");

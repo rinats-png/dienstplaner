@@ -178,17 +178,20 @@
         {
           "datei": "server/lib/engine/planer.mjs",
           "name": "PLANER_AN",
-          "sollWert": "false"
+          "sollWert": "true"
         },
         {
           "datei": "server/lib/engine/planeraggregate.mjs",
           "name": "PLANER_AGGREGATE_AN",
-          "sollWert": "false"
+          "sollWert": "true"
         }
       ],
-      "stand": "harte Konstanten im Code (nicht über die Umgebung schaltbar), AUS: Vorschlag, Übernahme und Verbessern 409 planer-nicht-freigegeben; die Planvorschlag-Fläche im Monatsplan ist ausgeblendet (V4.0-Schnitt). Nur die isolierte E2E-Testumgebung (e2e/planer-testfreigabe.mjs, nie im Image) setzt PLANER_AN beim Laden auf true.",
+      "stand": "AKTIV seit dem Betreiberauftrag 2026-11-29/30 (erster IONOS-Testrelease, synthetische Testbetriebe): harte Konstanten im Code (nicht über die Umgebung schaltbar), Sollwert true; der Eintrag bleibt als Schutz gegen versehentliches Zurückschalten. Die Planvorschlag-Fläche im Monatsplan ist sichtbar; Vorschlag, Übernahme, Rücknahme und Verbessern laufen für Leitung und Planung (plan.edit.all), aber je Betrieb erst mit Hauptschalter, beantworteter Frage nach der Mitbestimmungsvertretung, Planerschalter, ohne Pause und bei Planungsreife; sonst 409 planer-im-betrieb-aus bzw. planer-pausiert. Die Übernahme schreibt nur in nicht veröffentlichte Entwurfsmonate (Sichtbarkeitssperre T0) und versendet keine Mitteilung. Offen: Die Karte „Intelligence: Steuerung“ ist weiter „nicht verfügbar“ (KI_STEUERUNG_PROZESS); Hauptschalter und Frage richtet die Leitung bis dahin über PUT /api/bestand ein (WP-33 Abschn. 7). Die frühere E2E-Testfreigabe (Lade-Haken) ist entfallen.",
       "gruende": [
-        "Intelligence-Planer nicht freigegeben (Scope V4.0); Freigabe erst nach fachlicher Abnahme und Betreiberfreigabe."
+        "Betreiberauftrag 2026-11-29/30: technisch fertige Funktionen für den ersten Testrelease tatsächlich aktivieren und über den Nutzerweg prüfen, auch den Planer; Rollen, Mandantentrennung, Bremse, Spur, Sichtbarkeitssperre und Betriebssteuerung bleiben wirksam."
+      ],
+      "vorbedingungen": [
+        "Fachliche Abnahme des Planers (Rangfolge, Erfüllungsbericht, Aggregate) und Rechtsbewertung (Mitbestimmung, Ruhezeit) vor einem Einsatz mit echten Betrieben: offen; der Testrelease nutzt nur synthetische Testbetriebe."
       ],
       "quelle": "server/lib/engine/planer.mjs; server/lib/engine/planeraggregate.mjs; docs/acc45/WP-I7-nachweis.md"
     }

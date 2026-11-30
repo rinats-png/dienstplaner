@@ -4,7 +4,7 @@
    Akzeptanz (INTELLIGENCE-ENTWICKLUNGSPLAN.md, Block K, I8): Bericht nennt nur Zählwerte; je offenem
    Konflikt Wo/Warum/Wege; keine Scores je Person (D-16). Plan 7.4: keine Gesamtnote in Prozent.
 
-   Geprüft (nur synthetische Daten, Planer nur mit `freigabe: true`; PLANER_AN bleibt AUS):
+   Geprüft (nur synthetische Daten, Planer mit `freigabe: true`; PLANER_AN seit 30.11.2026 AN):
    E1  Grün: voll besetzter Vorschlag ⇒ Gesetz, Qualifikation, Besetzung erfüllt; Zählwerte stimmen.
    E2  Je Status ein Fall: verletzt (Gesetz, Soll, Verteilung), offen (Besetzung, Qualifikation mit Ursache),
        nicht bewertbar (keine Vorgabe, Bedarf nicht festgelegt, Soll ungeprüft, Wunsch) — nie „erfüllt“.
@@ -120,9 +120,9 @@ beforeAll(() => {
 }, 180000);
 
 describe("Schalter und Grenzen unverändert", () => {
-  it("PLANER_AN und PLANER_AGGREGATE_AN bleiben AUS; Rangfolge und Status wie vereinbart", () => {
-    expect(PLANER_AN).toBe(false);
-    expect(PLANER_AGGREGATE_AN).toBe(false);
+  it("PLANER_AN und PLANER_AGGREGATE_AN sind AN (Betreiberauftrag 29./30.11.2026); Rangfolge und Status wie vereinbart", () => {
+    expect(PLANER_AN).toBe(true);
+    expect(PLANER_AGGREGATE_AN).toBe(true);
     expect([...BERICHT_RANGFOLGE]).toEqual(["gesetz", "qualifikation", "besetzung", "muss", "soll", "verteilung", "wunsch"]);
     expect([...BERICHT_STATUS]).toEqual(["erfuellt", "verletzt", "offen", "nicht-bewertbar"]);
     /* Grenzen der Neurechnung = Obergrenzen des Planers, nicht erhöht (Planbefunde 40 Mio, Aufwand 1 Mio Personenprüfungen). */
@@ -180,10 +180,14 @@ describe("E2: je Status ein Fall", () => {
     expect(rot.r.rang.soll).toBeGreaterThan(0);
     expect(kat(br, "soll")).toMatchObject({ status: "verletzt", verletzt: rot.r.rang.soll });
     expect(br.erstesProblem).toEqual({ kategorie: "soll", status: "verletzt" });
-    /* Soll über ein Kalenderjahr ist ohne Aggregate nicht prüfbar: nicht bewertbar, nie erfüllt. */
+    /* Soll über ein Kalenderjahr: mit den Aggregaten (PLANER_AGGREGATE_AN, seit 30.11.2026 an) geprüft und gezählt. */
     const jahr = lauf(mitVorgaben([Z("v-muss", "N", "muss"), Z("v-soll", "N", "soll", { art: "kalenderjahr" }, 400)]), "2026-11");
-    expect(jahr.r.rang.soll).toBe(null);
-    expect(kat(erfuellungsbericht(jahr.m, jahr.r), "soll")).toMatchObject({ status: "nicht-bewertbar", grund: "vorgaben_nicht_vollstaendig_geprueft" });
+    expect(jahr.r.rang.soll).toBe(0);
+    expect(kat(erfuellungsbericht(jahr.m, jahr.r), "soll").status).not.toBe("nicht-bewertbar");
+    /* Soll über mehr als 372 Tage (über die Grenze der Aggregate): nicht prüfbar, nicht bewertbar, nie erfüllt. */
+    const lang = lauf(mitVorgaben([Z("v-muss", "N", "muss"), Z("v-soll", "N", "soll", { art: "rollierend", laenge: 400, einheit: "tage" }, 400)]), "2026-11");
+    expect(lang.r.rang.soll).toBe(null);
+    expect(kat(erfuellungsbericht(lang.m, lang.r), "soll")).toMatchObject({ status: "nicht-bewertbar", grund: "vorgaben_nicht_vollstaendig_geprueft" });
     /* Eine inaktive Vorgabe zählt nicht (und prüft nichts). */
     const inaktiv = erfuellungsbericht({ ...G11.m, vorgaben: [{ ...Z("v-x", "F", "muss"), status: "entwurf" }] }, G11.r);
     expect(kat(inaktiv, "muss").status).toBe("nicht-bewertbar");
@@ -406,9 +410,11 @@ describe("E4: Konflikte mit Wo, Warum, Wege", () => {
 });
 
 describe("E5: fail closed", () => {
-  it("kein Vorschlag (Planer AUS, pausiert, ungültig) ⇒ kein Bericht", () => {
+  it("kein Vorschlag (pausiert, ungültig) ⇒ kein Bericht", () => {
     const m = gruen();
-    expect(erfuellungsbericht(m, planeVorschlag(kopie(m), "2026-11"))).toEqual({ ok: false, grund: "kein_vorschlag", status: "aus" });
+    /* Seit PLANER_AN an ist, hält die Pause des Betriebs den Planer an (auch ohne Freigabe je Aufruf). */
+    const pausiert = { ...kopie(m), einstellungen: { ...(m.einstellungen || {}), kiSteuerung: { pause: { aktiv: true, nr: 1, am: "2026-11-01T00:00:00.000Z", vonRolle: "betriebsrat" } } } };
+    expect(erfuellungsbericht(pausiert, planeVorschlag(kopie(pausiert), "2026-11"))).toEqual({ ok: false, grund: "kein_vorschlag", status: "pausiert" });
     expect(erfuellungsbericht(m, planeVorschlag(kopie(m), "2026-13", { freigabe: true }))).toMatchObject({ ok: false, grund: "kein_vorschlag", status: "ungueltig" });
   });
   it("Ergebnis passt nicht zum Bestand (offene Stelle fehlt, eigene Einteilung fehlt im Stand, fremder Monat) ⇒ kein Bericht", () => {

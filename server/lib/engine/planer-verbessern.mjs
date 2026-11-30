@@ -58,7 +58,7 @@
    `wirkung` sind in kleinen Einheiten personenbeziehbar — andere Sichten bekommen sie nicht (PR-B/PR-C).
 
    Rein: keine Uhr, kein Zufall, keine Ablage; Eingaben nie verändert; wirft nie ({ ok: false, grund }).
-   Unabhängig vom Planer-Schalter (PLANER_AN bleibt AUS): Schalter, Pause, Rechte prüft die Verdrahtung.
+   Unabhängig vom Planer-Schalter (PLANER_AN, AN seit 30.11.2026): Schalter, Pause, Rechte prüft die Verdrahtung.
    ========================================================================== */
 import { dim_, pad, addDays, montag } from "../regelwerk.mjs";
 import { monatAbgeschlossen } from "../monatsabschluss.mjs";

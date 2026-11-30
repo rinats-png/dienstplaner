@@ -173,10 +173,11 @@ export default async function globalSetup(config) {
       if (k === 0) { process.env[ZUGAENGE_VAR] = JSON.stringify(r.codes); process.env[BETREIBER_VAR] = r.betreiber; }
     }
     process.env[RAEUME_VAR] = String(raeume);
-    /* WP-I7/WP-I8-Abnahme (Betreiberentscheidung 2026-11-28): zweiter, isolierter Testserver mit testweise freigegebenem Planer
-       (e2e/planer-testumgebung.mjs, Test-Einstieg e2e/planer-testfreigabe.mjs). Der Server oben bleibt unverändert (PLANER_AN AUS).
-       Gegen einen fremden Container (Staging-Gate) nicht: dort gilt allein das Bild, und e2e/intelligence-planer.spec.mjs entfällt. */
-    if (!extern) planerZu = (await planerTestumgebungStarten({ projekte: VIEWPORTS.map((v) => v.id), versatz, weg })).aufraeumen;
+    /* WP-I7/WP-I8-Abnahme (Betreiberentscheidung 2026-11-28): zweiter, isolierter Testserver des Planers mit eigenem synthetischem Seed
+       (e2e/planer-testumgebung.mjs). Seit 30.11.2026 ist PLANER_AN im Code AN: derselbe Produktions-Einstieg und derselbe Bau der
+       Oberfläche wie oben, kein Test-Einstieg. Gegen einen fremden Container (Staging-Gate) nicht: dort gilt allein das Bild, und
+       e2e/intelligence-planer.spec.mjs entfällt. */
+    if (!extern) planerZu = (await planerTestumgebungStarten({ projekte: VIEWPORTS.map((v) => v.id), versatz, weg, dist: /** @type {string} */ (dist) })).aufraeumen;
     console.log(`E2E: Server ${BASIS}, Abnahmetag ${abnahmeHeute()}${extern ? " (echte Uhr, fremder Container)" : ""}, ${raeume} Raum/Räume (je Arbeiter einer) mit Demo-Bestand aus je ${personenZahl} erfundenen Personen, Zugänge für ${ROLLEN.join(", ")}`);
   } catch (x) {
     await aufraeumen();

@@ -39,11 +39,12 @@
 
    Rein: keine Uhr, kein Zufall, keine Ablage, kein Protokoll. Die Blöcke liegen
    nur im Speicher des Einstiegs und verlassen ihn nie (kein Personenbezug in
-   Ergebnissen). Schalter: PLANER_AGGREGATE_AN (AUS bis zur fachlichen Abnahme).
+   Ergebnissen). Schalter: PLANER_AGGREGATE_AN (AN seit 30.11.2026, Betreiberauftrag).
    ========================================================================== */
 
-/** Schalter der Aggregate (Vorgabe AUS). Einschalten ist eine bewusste Codeänderung dieser einen Konstante; Prüfungen schalten je Budget ein. */
-export const PLANER_AGGREGATE_AN = false;
+/** Schalter der Aggregate: AN seit dem Betreiberauftrag 29./30.11.2026 (erster IONOS-Testrelease), eine bewusste Codeänderung dieser einen
+    Konstante. Während einer Intelligence-Pause ruhen die Aggregate weiter (vorgabenwirkung.mjs, kiPauseAktiv). */
+export const PLANER_AGGREGATE_AN = true;
 
 /** Längster Zeitraum, den die Aggregate rechnen: Kalenderjahr, rollierend bis 372 Tage (53 Wochen, 12 Monate zu je höchstens 31 Tagen). */
 export const AGGREGAT_GRENZE = Object.freeze({ fensterTage: 372 });
