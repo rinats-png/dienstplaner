@@ -24,6 +24,8 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+// Nur lesend: Zweigliste des Vier-Augen-Gates E14, damit die Liste nicht doppelt gepflegt wird.
+import { KONFIG_STANDARD } from "./release-pruefung.mjs";
 
 /** Branches, deren Force-Push und Löschen gesperrt sein müssen. */
 export const ZWEIGE = Object.freeze([
@@ -86,24 +88,29 @@ export function exitCode(ergebnisse) {
 /* ------------------------------------------------ Soll-Prüfung (--soll) */
 
 /**
- * Soll für Modell B (Release-Manager-Plan 2026-11-30, Abschnitte 1.1, 5 Block 0/1; Gate E14 in
+ * Soll für Modell B (Release-Manager-Plan 2026-11-30, Abschnitte 1.1, 5 Block 0/1; Gate E14 und Wiederholung WH8 in
  * werkzeug/release-pruefung.mjs). Nur Mindestanforderungen: mehr Schutz ist nie eine Abweichung.
- * Die Regel `update` auf `main` ist bewusst KEIN Soll (Entscheidung E-6 offen; E14 verlangt sie nur für den
- * Erstwechsel und prüft sie dort selbst) und erscheint nur als Hinweis.
+ * Die Zweigliste kommt aus der Konfiguration des Gates (vierAugenZweige), nicht aus einer zweiten Pflege hier.
+ * Die Regel `update` auf `main` ist Soll: E14 (Erstwechsel) und WH8 (Wiederholung) verlangen sie als
+ * Merge-Sperre für das Maschinenkonto. Sie darf aus einem eigenen Ruleset stammen; ausgewertet werden die
+ * wirksamen Regeln aller Rulesets (rules/branches/<zweig>).
  */
+export const VIER_AUGEN_ZWEIGE = Object.freeze([...KONFIG_STANDARD.erstwechselAusnahme.widerrufbuchProbe.vierAugenZweige]);
+/** Zweige, auf denen E14 zusätzlich die Regel `update` verlangt (release-pruefung.mjs: hat("main", "update")). */
+export const UPDATE_ZWEIGE = Object.freeze(["main"]);
+const SOLL_ZWEIG_BASIS = { typen: ["deletion", "non_fast_forward", "pull_request"], pullRequest: { require_code_owner_review: true }, mindestFreigaben: 0 };
+const SOLL_ZWEIG_EXTRA = {
+  main: { pullRequest: { require_last_push_approval: true, dismiss_stale_reviews_on_push: true }, mindestFreigaben: 1 },
+};
 export const SOLL = Object.freeze({
-  zweige: Object.freeze({
-    main: Object.freeze({
-      typen: Object.freeze(["deletion", "non_fast_forward", "pull_request"]),
-      pullRequest: Object.freeze({ require_code_owner_review: true, require_last_push_approval: true, dismiss_stale_reviews_on_push: true }),
-      mindestFreigaben: 1,
-    }),
-    "integration/release-v4": Object.freeze({
-      typen: Object.freeze(["deletion", "non_fast_forward", "pull_request"]),
-      pullRequest: Object.freeze({ require_code_owner_review: true }),
-      mindestFreigaben: 0,
-    }),
-  }),
+  zweige: Object.freeze(Object.fromEntries(VIER_AUGEN_ZWEIGE.map((z) => {
+    const x = SOLL_ZWEIG_EXTRA[z] ?? {};
+    return [z, Object.freeze({
+      typen: Object.freeze([...SOLL_ZWEIG_BASIS.typen, ...(UPDATE_ZWEIGE.includes(z) ? ["update"] : [])]),
+      pullRequest: Object.freeze({ ...SOLL_ZWEIG_BASIS.pullRequest, ...(x.pullRequest ?? {}) }),
+      mindestFreigaben: x.mindestFreigaben ?? SOLL_ZWEIG_BASIS.mindestFreigaben,
+    })];
+  }))),
   umgebung: Object.freeze({
     name: "produktion",
     zweige: Object.freeze(["main"]),
@@ -137,9 +144,24 @@ export function regelSoll(zweig, gh = ghStandard, soll = SOLL.zweige[zweig]) {
     const max = Math.max(...pr.map((r) => Number(r?.parameters?.required_approving_review_count ?? 0)));
     if (!(max >= soll.mindestFreigaben)) abw.push(`pull_request.required_approving_review_count < ${soll.mindestFreigaben}`);
   }
-  if (zweig === "main") hinweise.push(`Regel update: ${typen.has("update") ? "gesetzt" : "nicht gesetzt"} (kein Soll; E14 Erstwechsel, Entscheidung E-6)`);
   hinweise.push(`Regeltypen: ${typen.size ? [...typen].sort().join(", ") : "keine"}`);
-  return { gegenstand, status: statusAus(abw, []), befunde: abw, hinweise };
+  const num = (x, y) => x - y;
+  if (soll.typen.includes("update") && typen.has("update")) {
+    const quellen = [...new Set(regeln.filter((r) => r?.type === "update" && Number.isInteger(r?.ruleset_id)).map((r) => r.ruleset_id))].sort(num);
+    hinweise.push(`Regel update gesetzt (Quelle: Ruleset ${quellen.join(", ") || "unbekannt"}; ausgewertet werden die wirksamen Regeln aller Rulesets)`);
+  }
+  // Bypass-Listen: nur ausgewiesen, nie als erfüllt behauptet. Das Maschinenkonto (Rolle write) sieht bypass_actors nicht.
+  const bypass = [];
+  for (const id of [...new Set(regeln.map((r) => r?.ruleset_id).filter(Number.isInteger))].sort(num)) {
+    try {
+      const rs = JSON.parse(gh(["api", `repos/{owner}/{repo}/rulesets/${id}`]));
+      bypass.push(Array.isArray(rs?.bypass_actors) ? { ruleset: id, lesbar: true, anzahl: rs.bypass_actors.length } : { ruleset: id, lesbar: false });
+    } catch (e) { bypass.push({ ruleset: id, lesbar: false, grund: kurz(e) }); }
+  }
+  const nichtLesbar = bypass.filter((b) => !b.lesbar).map((b) => b.ruleset);
+  if (nichtLesbar.length) hinweise.push(`Bypass NICHT LESBAR (Ruleset ${nichtLesbar.join(", ")}; dieses Konto sieht bypass_actors nicht): Bypass-Freiheit ist NICHT belegt, nur durch Sichtprüfung des Betreibers`);
+  for (const b of bypass.filter((x) => x.lesbar)) hinweise.push(`Bypass Ruleset ${b.ruleset}: ${b.anzahl} Eintrag/Einträge (das Soll prüft keinen Bypass)`);
+  return { gegenstand, status: statusAus(abw, []), befunde: abw, hinweise, bypass };
 }
 
 /** Nur die Namen aus einer Listenantwort (Variablen/Secrets); Werte werden nie übernommen. */

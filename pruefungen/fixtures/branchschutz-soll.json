@@ -1,5 +1,5 @@
 {
-  "_hinweis": "Synthetische Antworten der GitHub-REST-Schnittstelle (Form wie die lesende Abfrage 2026-11-30, Werte erfunden). Für pruefungen/branchschutz.test.js (Soll-Prüfung, ohne Netz). Die Variablenwerte sind Köder: sie dürfen in keiner Ausgabe erscheinen.",
+  "_hinweis": "Synthetische Antworten der GitHub-REST-Schnittstelle (Form wie die lesende Abfrage 2026-11-30, Werte erfunden). Für pruefungen/branchschutz.test.js (Soll-Prüfung, ohne Netz). Die Variablenwerte und Ruleset-Namen sind Köder: sie dürfen in keiner Ausgabe erscheinen. Ruleset 1 und 2 tragen die Regeln von main und integration, Ruleset 3 nur `update` auf main (eigenes Ruleset). bypass_actors null = für das Konto nicht lesbar.",
   "rules/branches/main": [
     { "type": "deletion", "ruleset_source_type": "Repository", "ruleset_id": 1 },
     { "type": "non_fast_forward", "ruleset_source_type": "Repository", "ruleset_id": 1 },
@@ -15,7 +15,8 @@
         "required_review_thread_resolution": true,
         "allowed_merge_methods": ["merge", "squash", "rebase"]
       }
-    }
+    },
+    { "type": "update", "ruleset_source_type": "Repository", "ruleset_id": 3 }
   ],
   "rules/branches/integration%2Frelease-v4": [
     { "type": "deletion", "ruleset_source_type": "Repository", "ruleset_id": 2 },
@@ -27,6 +28,9 @@
       "parameters": { "required_approving_review_count": 0, "require_code_owner_review": true, "dismiss_stale_reviews_on_push": false, "require_last_push_approval": false }
     }
   ],
+  "rulesets/1": { "id": 1, "name": "KOEDER-ruleset-1", "bypass_actors": null, "current_user_can_bypass": "never" },
+  "rulesets/2": { "id": 2, "name": "KOEDER-ruleset-2", "bypass_actors": null, "current_user_can_bypass": "never" },
+  "rulesets/3": { "id": 3, "name": "KOEDER-ruleset-3", "bypass_actors": null, "current_user_can_bypass": "never" },
   "environments/produktion": {
     "id": 1,
     "name": "produktion",

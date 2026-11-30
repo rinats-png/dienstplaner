@@ -1,15 +1,29 @@
 # Betreiberaufgabe (prioritär): Branch-Schutz für main, integration/release-v4, koordination/lease
 
-Stand 2026-11-10. **Nichts davon ist gesetzt.** Das Setzen ändert, wer was im Repository darf. Es ist
+Stand 2026-11-30 (Live-Stand nur lesend belegt, siehe Abschnitt 0a; Ursprungsfassung 2026-11-10). Das Setzen ändert, wer was im Repository darf. Es ist
 Betreiberaufgabe; Claude ändert keine GitHub-Berechtigungen und keine Rulesets.
 
 ## 0. Kurzfassung
-- Beleg Ist-Stand (nur lesend, `node werkzeug/branchschutz-pruefen.mjs`, Exit 1): Für **alle drei** Branches ist
-  Force-Push erlaubt und Löschen erlaubt. Es gibt weder klassischen Schutz noch Rulesets.
-- Folge: Die Lease (`werkzeug/koordination.mjs`) ist bis dahin nur ein **kooperativer** Schutz. Wer den Branch
+- Ist-Stand 2026-11-10 (historisch): Für alle drei Branches war Force-Push und Löschen erlaubt, es gab weder klassischen Schutz noch Rulesets. Der heutige Stand steht in Abschnitt 0a.
+- Folge, solange `koordination/lease` ungeschützt ist: Die Lease (`werkzeug/koordination.mjs`) ist nur ein **kooperativer** Schutz. Wer den Branch
   `koordination/lease` per Force-Push überschreibt oder löscht, setzt die Epoche zurück und umgeht ihn.
 - Ziel: Je ein Ruleset je Branch (GitHub: *Settings → Rules → Rulesets*). Danach muss
   `node werkzeug/branchschutz-pruefen.mjs` mit **Exit 0** enden und der Wirkungstest (Abschnitt 6) bestanden sein.
+
+## 0a. Live-Stand der Rulesets (Stand 2026-11-30, nur lesend: `rulesets` und `rules/branches/<Branch>`)
+Drei aktive Rulesets. Das Maschinenkonto (Rolle `write`) sieht `bypass_actors` nicht (Antwort `null`) und hat selbst keinen Bypass.
+Die Bypass-Listen sind daher **nicht belegt**; sie lassen sich nur durch Sichtprüfung des Betreibers bestätigen (Web: Settings, Rules, Rulesets, je Ruleset die Bypass-Liste).
+
+| Ruleset (ID) | Ziel | Regeln |
+|---|---|---|
+| `CENTRIC-main-protection` (28069917) | Standardbranch (`~DEFAULT_BRANCH`, also `main`) | `deletion`, `non_fast_forward`, `pull_request`: 1 Freigabe, `require_code_owner_review: true`, `require_last_push_approval: true`, `dismiss_stale_reviews_on_push: true`, `required_review_thread_resolution: true` |
+| `CENTRIC-integration-protection` (28416842) | `integration/release-v4` | `deletion`, `non_fast_forward`, `pull_request`: 0 Freigaben, `require_code_owner_review: true`, `require_last_push_approval: false`, `dismiss_stale_reviews_on_push: true`, `required_review_thread_resolution: false`; **keine** `required_status_checks` |
+| `CENTRIC-main-operator-update` (28417099) | `refs/heads/main` | nur `update` (Merge-Sperre für das Maschinenkonto; Bypass-Modus laut Betreiberentscheidung, hier nicht belegbar) |
+
+- Wirksame Regeln: `main` hat `update`, `deletion`, `non_fast_forward`, `pull_request` (aus den Rulesets 28417099 und 28069917); `integration/release-v4` hat `deletion`, `non_fast_forward`, `pull_request`. Die Regel `update` auf `main` stammt aus einem **eigenen** Ruleset; der Prüfer wertet die wirksamen Regeln aller Rulesets aus.
+- `koordination/lease` hat **kein** Ruleset (offene Betreiberaufgabe, Abschnitt 3). Das ist der einzige Grund, warum `node werkzeug/branchschutz-pruefen.mjs --soll` mit Exit 1 endet.
+- Soll des Gates E14 (`werkzeug/release-pruefung.mjs`): für `main` und `integration/release-v4` eine `pull_request`-Regel mit `require_code_owner_review: true`, für `main` zusätzlich `update`. `node werkzeug/branchschutz-pruefen.mjs --soll` prüft dasselbe (Zweigliste aus der Konfiguration des Gates) und mehr (Löschsperre, Force-Push-Sperre, Freigaben), aber **keinen Bypass**; er meldet ausdrücklich „Bypass NICHT LESBAR“, wenn `bypass_actors` fehlt.
+- Die Abschnitte 4 und 5 unten zeigen die Zielform. Wo sie vom Live-Stand abweichen (Status-Checks, Namen), gilt für die Wirkung der Live-Stand hier.
 
 ## 1. Rechte: Wer braucht was
 | Wer | Heute | Nach der Einrichtung nötig |
@@ -68,14 +82,14 @@ Claude braucht hier: **direkter Push ohne Force** auf diesen Branch (Werkzeug `w
 ## 4. integration/release-v4
 | Einstellung | Wert |
 |---|---|
-| Ruleset-Name | `integration-release-v4` |
+| Ruleset-Name | `integration-release-v4` (live: `CENTRIC-integration-protection`, Abschnitt 0a) |
 | Target | *Include by pattern* `integration/release-v4` |
 | Restrict deletions / Block force pushes | an / an |
-| Require a pull request | an, **0** erforderliche Freigaben (ein Inhaber kann die eigene Freigabe nicht geben) |
-| Require status checks | an, *Require branches to be up to date* **aus** (sonst muss jeder PR nach jedem anderen neu gebaut werden) |
-| Bypass-Liste | leer |
+| Require a pull request | an, **0** erforderliche Freigaben (ein Inhaber kann die eigene Freigabe nicht geben), **Code-Owner-Review an** (Gate E14 verlangt `require_code_owner_review: true`) |
+| Require status checks | Zielform: an, *Require branches to be up to date* **aus** (sonst muss jeder PR nach jedem anderen neu gebaut werden). **Live nicht gesetzt** (Abschnitt 0a) |
+| Bypass-Liste | leer (live nicht lesbar, Abschnitt 0a) |
 
-**Erforderliche CI-Checks** (Name = Job-Kennung; Quelle: GitHub Actions, `integration_id` 15368). Alle laufen
+**Erforderliche CI-Checks** (Zielform, live noch nicht gesetzt) (Name = Job-Kennung; Quelle: GitHub Actions, `integration_id` 15368). Alle laufen
 bei jedem Pull Request und bei jedem Push (`.github/workflows/*.yml`: `pull_request`, `push: ["**"]`):
 
 | Check | Workflow |
@@ -112,8 +126,8 @@ gh api -X POST repos/rinats-png/dienstplaner/rulesets --input - <<'JSON'
     { "type": "deletion" },
     { "type": "non_fast_forward" },
     { "type": "pull_request", "parameters": {
-        "required_approving_review_count": 0, "dismiss_stale_reviews_on_push": false,
-        "require_code_owner_review": false, "require_last_push_approval": false,
+        "required_approving_review_count": 0, "dismiss_stale_reviews_on_push": true,
+        "require_code_owner_review": true, "require_last_push_approval": false,
         "required_review_thread_resolution": false } },
     { "type": "required_status_checks", "parameters": {
         "strict_required_status_checks_policy": false,
@@ -145,12 +159,14 @@ SSOT-Werkzeuge schreiben auf PR-Branches).
 ## 5. main
 | Einstellung | Wert |
 |---|---|
-| Ruleset-Name | `main-schutz` |
+| Ruleset-Name | `main-schutz` (live: `CENTRIC-main-protection` und `CENTRIC-main-operator-update`, Abschnitt 0a) |
 | Target | *Include by pattern* `main` |
 | Restrict deletions / Block force pushes | an / an |
 | Require a pull request | an. Freigaben: 0, oder 1 mit Bypass nur für Administratoren im Modus *pull request* (`bypass_actors`: `RepositoryRole` Administrator, `bypass_mode: pull_request`), damit der Inhaber die eigene Änderung mergen kann |
-| Require status checks | wie in 4, dieselbe Liste |
-| Bypass-Liste | leer oder nur der genannte Admin-Eintrag im Modus *pull request* |
+| Require status checks | Zielform wie in 4, dieselbe Liste (live nicht gesetzt) |
+| Code-Owner-Review | an (`require_code_owner_review: true`, E14) |
+| Regel `update` | an, in einem eigenen Ruleset (live: `CENTRIC-main-operator-update`); E14 und WH8 verlangen sie als Merge-Sperre für das Maschinenkonto. Ein Bypass dafür ist nur im Modus *pull request* für Administratoren vorgesehen; ob und wie er gesetzt ist, ist für das Maschinenkonto nicht lesbar |
+| Bypass-Liste | leer oder nur der genannte Admin-Eintrag im Modus *pull request* (live nicht lesbar) |
 
 Claude merkt **nie** nach `main` (verbindliche Vorgabe). Claude braucht hier kein Recht außer Lesen. Ältere
 Empfehlung für `main` und `integration/centric-complete`: `docs/BRANCH-SCHUTZ.md` (klassischer Schutz). Ihre
@@ -198,9 +214,9 @@ Vorschlag, keine Einstellung. CODEOWNERS gilt nur Pfaden der Release-Kette (Quel
 
 **Restrisiko:** `package.json` (Test-Skripte), `server.mjs` und `server/lib/schalter.mjs` sind bewusst keine Owner-Pfade. Die Pflicht-Checks hängen an `.github/` (geschützt); ein ausgehöhltes Skript bliebe durch CI-Tests und Review begrenzt. Der Betreiber kann sie später aufnehmen (kostet Freigaben bei vielen PRs).
 
-**Wirkung (Nachrechnung der letzten 40 Merge-PRs):** 5 von 40 hätten die Inhaber-Freigabe gebraucht (#597, #598, #600, #601, #603, alles Release-Strang-PRs); gewöhnliche PRs und SSOT-/STATUS-Pflege sind nicht erfasst.
+**Wirkung (Nachrechnung 2026-11-29 an den letzten 60 Merges in `integration/release-v4`):** 34 von 60 berührten einen CODEOWNERS-Pfad, überwiegend `docs/acc45/RELEASE-PROZESS.md`, und brauchen damit die Freigabe des Inhabers. Die frühere Angabe „5 von 40“ ist überholt. Folge: deutlich mehr Inhaber-Freigaben; jeder weitere Push verwirft die Freigabe (`dismiss_stale_reviews_on_push: true`).
 
-**CODEOWNERS auf main:** GitHub bewertet einen Release-PR `integration/release-v4` nach `main` gegen die CODEOWNERS des Zielbranches `main`. Dort liegt aktuell keine Datei. **Entschieden 2026-11-30 (Weg C):** kein eigener Vorab-PR (#658 geparkt); `.github/CODEOWNERS` kommen zusammen mit dem ersten Release-PR (`release/rc-v4-r1` nach `main`) nach `main`. Wirkung: Beim Erstwechsel erzwingt GitHub beim Release-PR selbst **keine** Code-Owner-Freigabe (die Datei fehlt auf `main`, solange er offen ist). Je nach Ruleset-Einstellung erzwingt GitHub auch sonst nichts: Soll laut §4/§5 sind 0 Freigaben (`main`: 0, oder 1 mit Admin-Bypass), bei 0 erzwingt GitHub beim rc-PR gar nichts; der Live-Zustand ist **nicht geprüft** (das Maschinenkonto kann ihn nicht lesen). Den Vier-Augen-Schritt ersetzen die unabhängige Prüfung und die ausdrückliche Betreiberfreigabe des **exakten Release-Kopfs** (voller SHA) vor dem Merge: Das ist **Verfahren, nicht technisch erzwungen**. Die SHA-Bindung (`gh pr merge <pr> --merge --match-head-commit <sha>`) bindet nur den Kopf-SHA; sie erzwingt weder Prüfung noch Freigabe. Kein Admin-Override, keine Abschwächung von Ruleset oder CI. Der PR der Freigabedatei und der Listen-PR folgen erst nach dem rc-Merge; ab dann wirkt `CODEOWNERS` auf `main`: GitHub wertet die `CODEOWNERS` des Zielbranches aus. Das Gate E14 liest die Datei dagegen aus dem Kandidaten-Baum. Ablauf: [BETREIBER-ANLEITUNG-ERSTRELEASE.md](BETREIBER-ANLEITUNG-ERSTRELEASE.md) 5.2, 7.1, 7.2, OF-6.
+**CODEOWNERS auf main:** GitHub bewertet einen Release-PR `integration/release-v4` nach `main` gegen die CODEOWNERS des Zielbranches `main`. Dort liegt aktuell keine Datei. **Entschieden 2026-11-30 (Weg C):** kein eigener Vorab-PR (#658 geparkt); `.github/CODEOWNERS` kommen zusammen mit dem ersten Release-PR (`release/rc-v4-r1` nach `main`) nach `main`. Wirkung: Beim Erstwechsel erzwingt GitHub beim Release-PR selbst **keine** Code-Owner-Freigabe (die Datei fehlt auf `main`, solange er offen ist). `main` verlangt live 1 Freigabe und die Freigabe des letzten Pushs (Abschnitt 0a); der rc-PR braucht also trotzdem eine Freigabe, nur eben nicht als Code-Owner-Freigabe. Die Bypass-Listen sind für das Maschinenkonto nicht lesbar und damit nicht belegt. Den Vier-Augen-Schritt ersetzen die unabhängige Prüfung und die ausdrückliche Betreiberfreigabe des **exakten Release-Kopfs** (voller SHA) vor dem Merge: Das ist **Verfahren, nicht technisch erzwungen**. Die SHA-Bindung (`gh pr merge <pr> --merge --match-head-commit <sha>`) bindet nur den Kopf-SHA; sie erzwingt weder Prüfung noch Freigabe. Kein Admin-Override, keine Abschwächung von Ruleset oder CI. Der PR der Freigabedatei und der Listen-PR folgen erst nach dem rc-Merge; ab dann wirkt `CODEOWNERS` auf `main`: GitHub wertet die `CODEOWNERS` des Zielbranches aus. Das Gate E14 liest die Datei dagegen aus dem Kandidaten-Baum. Ablauf: [BETREIBER-ANLEITUNG-ERSTRELEASE.md](BETREIBER-ANLEITUNG-ERSTRELEASE.md) 5.2, 7.1, 7.2, OF-6.
 
 ## 7. Lease nicht blockieren
 Vor dem Setzen: `node werkzeug/koordination.mjs status` (Halter und Epoche notieren). **Nach** dem Setzen von
@@ -220,8 +236,8 @@ Eintrag, der Pushes auf bestimmte Personen einschränkt, jeweils auf `koordinati
 wieder auf `active` stellen.
 
 ## 8. Eintrag des Betreibers
-- Rulesets gesetzt am: _offen_ (`koordination-lease`, `integration-release-v4`, `main-schutz`)
-- `branchschutz-pruefen` Exit: _offen_
+- Rulesets gesetzt: `CENTRIC-main-protection` (28069917), `CENTRIC-integration-protection` (28416842), `CENTRIC-main-operator-update` (28417099) laut Abschnitt 0a (lesend belegt 2026-11-30); `koordination-lease`: _offen_
+- `branchschutz-pruefen` Exit: 1 (2026-11-30, nur wegen `koordination/lease` ohne Ruleset; Soll für `main`, `integration/release-v4` und Umgebung `produktion` erfüllt; Bypass-Listen nicht lesbar)
 - Wirkungstest (Abschnitt 6, Schritte 1 und 2) bestanden: _offen_
 - Lease-Erneuerung nach Setzen (Abschnitt 7) OK: _offen_
 - Claude-Zugang ohne Administratorrecht eingerichtet: _offen_ (Entscheidung)

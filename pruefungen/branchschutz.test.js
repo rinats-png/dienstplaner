@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { schutzFuer, exitCode, ZWEIGE, SOLL, regelSoll, umgebungSoll, sollPruefen } from "../werkzeug/branchschutz-pruefen.mjs";
+import { schutzFuer, exitCode, ZWEIGE, SOLL, regelSoll, umgebungSoll, sollPruefen, VIER_AUGEN_ZWEIGE, UPDATE_ZWEIGE } from "../werkzeug/branchschutz-pruefen.mjs";
+import { KONFIG_STANDARD } from "../werkzeug/release-pruefung.mjs";
 
 /* Austauschbares gh: klassischer Schutz und Rulesets getrennt steuerbar. */
 function fehler(text, stderr = "") { const e = new Error(text); e.stderr = stderr; return e; }
@@ -139,13 +140,54 @@ describe("Branchschutz-Prüfer: Soll für den Release Manager (Modell B, ohne Ne
     expect(r.befunde.join(" ")).toMatch(muster);
   });
 
-  it("main: Regel update ist kein Soll, nur Hinweis (Entscheidung E-6 offen)", () => {
-    const ohne = regelSoll("main", sollGh());
-    expect(ohne.status).toBe("erfuellt");
-    expect(ohne.hinweise.join(" ")).toMatch(/update: nicht gesetzt/);
-    const mit = regelSoll("main", sollGh({ "rules/branches/main": [...FIXTURE["rules/branches/main"], { type: "update" }] }));
-    expect(mit.status).toBe("erfuellt");
-    expect(mit.hinweise.join(" ")).toMatch(/update: gesetzt/);
+  it("main: Regel update ist Soll (E14 Z. 1216, WH8); fehlt sie, ist es eine Abweichung", () => {
+    const ohne = klon(FIXTURE["rules/branches/main"]).filter((x) => x.type !== "update");
+    const r = regelSoll("main", sollGh({ "rules/branches/main": ohne }));
+    expect(r.status).toBe("abweichung");
+    expect(r.befunde).toEqual(["Regel update fehlt"]);
+    expect(exitCode([r])).toBe(1);
+    // integration verlangt kein update
+    expect(SOLL.zweige["integration/release-v4"].typen).not.toContain("update");
+    expect(regelSoll("integration/release-v4", sollGh()).status).toBe("erfuellt");
+  });
+
+  it("main: update aus einem EIGENEN Ruleset genügt (wirksame Regeln), die Quelle wird genannt", () => {
+    const r = regelSoll("main", sollGh());
+    expect(r.status).toBe("erfuellt");
+    expect(r.hinweise.join(" ")).toMatch(/update gesetzt \(Quelle: Ruleset 3/);
+    // dieselbe Regel im selben Ruleset wie der Rest ist ebenso gültig
+    const regeln = klon(FIXTURE["rules/branches/main"]);
+    regeln.find((x) => x.type === "update").ruleset_id = 1;
+    expect(regelSoll("main", sollGh({ "rules/branches/main": regeln })).status).toBe("erfuellt");
+  });
+
+  it("Bypass nicht lesbar (bypass_actors null) wird ausdrücklich gemeldet, nie als belegt; Ruleset-Namen erscheinen nicht", () => {
+    const r = regelSoll("main", sollGh());
+    expect(r.bypass.map((b) => [b.ruleset, b.lesbar])).toEqual([[1, false], [3, false]]);
+    expect(r.hinweise.join(" ")).toMatch(/Bypass NICHT LESBAR \(Ruleset 1, 3;.*Bypass-Freiheit ist NICHT belegt/);
+    expect(r.hinweise.join(" ")).not.toMatch(/Bypass.*(erfüllt|frei: ja|leer)/i);
+    expect(JSON.stringify(r)).not.toMatch(KOEDER);
+  });
+
+  it("Bypass lesbar: nur Anzahl ausgewiesen, Ruleset-Lesefehler ⇒ ebenfalls nicht lesbar, Status der Regeln bleibt", () => {
+    const lesbar = regelSoll("main", sollGh({ "rulesets/1": { id: 1, bypass_actors: [{ actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "pull_request" }] }, "rulesets/3": { id: 3, bypass_actors: [] } }));
+    expect(lesbar.hinweise.join(" ")).toMatch(/Bypass Ruleset 1: 1 Eintrag/);
+    expect(lesbar.hinweise.join(" ")).toMatch(/Bypass Ruleset 3: 0 Eintrag/);
+    expect(lesbar.hinweise.join(" ")).not.toMatch(/NICHT LESBAR/);
+    const gesperrt = regelSoll("main", sollGh({ "rulesets/1": KEIN_RECHT }));
+    expect(gesperrt.bypass.find((b) => b.ruleset === 1).lesbar).toBe(false);
+    expect(gesperrt.status).toBe("erfuellt");
+  });
+
+  it("Zweigliste kommt aus der Konfiguration des Gates E14, nicht aus einer zweiten Pflege", () => {
+    expect(Object.keys(SOLL.zweige)).toEqual(KONFIG_STANDARD.erstwechselAusnahme.widerrufbuchProbe.vierAugenZweige);
+    expect(VIER_AUGEN_ZWEIGE).toEqual(KONFIG_STANDARD.erstwechselAusnahme.widerrufbuchProbe.vierAugenZweige);
+    const gate = readFileSync(new URL("../werkzeug/release-pruefung.mjs", import.meta.url), "utf8");
+    // E14 und WH8 verlangen update nur für main: dasselbe gilt hier
+    expect(gate).toMatch(/hat\("main", "update"\)/);
+    expect(UPDATE_ZWEIGE).toEqual(["main"]);
+    const quelle = readFileSync(new URL("../werkzeug/branchschutz-pruefen.mjs", import.meta.url), "utf8");
+    expect(quelle).not.toMatch(/nur für den Erstwechsel|kein Soll; E14/);
   });
 
   it("mehr Schutz ist keine Abweichung (zusätzliche Regeln, mehr Freigaben)", () => {
