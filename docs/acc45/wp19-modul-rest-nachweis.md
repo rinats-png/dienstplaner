@@ -13,20 +13,20 @@ Spalten: Server = Daten, Rechte (Positivkatalog `server/lib/sicht.mjs`, `RECHTEM
 
 | Modul | Server | UI | AUI | BS | E2E | Entwurf |
 |---|---|---|---|---|---|---|
-| posten | fertig: `modul-posten.mjs` (757 Z.), sicht `:640,649`, RM `:81-82`, Schreibwache `modul-altwege.mjs`; Handler-Test `modul-b1`, `modul-posten-wechsel` | fertig `posten.jsx` | **fertig (R2)** `:185` (Kennung und Postenwechsel, §2a) | fertig `:144` (`bekannterPostenOderWechsel`: bekannte Kennung oder gültiger Wechsel aus bekannten Posten) | fehlt | fehlt |
-| wachbuch | fertig: `modul-wachbuch.mjs`, sicht `:656`, RM `:84`; Mitbestimmung, BewachV-Frist; Fachfreigabe FN-01/02 offen | fertig `wachbuch.jsx` | fertig `:190` | fertig `:191` (nur Löschung) | fehlt | fehlt |
-| objektbericht | teilweise: nur Ausgabe (`modul-objektbericht.mjs`, CSV, keine Daten, kein Ausnahmeweg nötig); abhängig von posten (`:197`); OB-1/3/4 Rechtsgrundlage offen | fertig `objektbericht.jsx` | n. a. (keine Datenfelder) | n. a. | fehlt | fehlt |
+| posten | fertig: `modul-posten.mjs` (757 Z.), sicht `:640,649`, RM `:81-82`, Schreibwache `modul-altwege.mjs`; Handler-Test `modul-b1`, `modul-posten-wechsel` | fertig `posten.jsx` | **fertig (R2)** `:185` (Kennung und Postenwechsel, §2a) | fertig `:144` (`bekannterPostenOderWechsel`: bekannte Kennung oder gültiger Wechsel aus bekannten Posten) | Bedienweg im Testserver (`wp19-modul-aktivierung.md` §3) | fehlt |
+| wachbuch | fertig: `modul-wachbuch.mjs`, sicht `:656`, RM `:84`; Mitbestimmung, BewachV-Frist; Fachfreigabe FN-01/02 offen | fertig `wachbuch.jsx` | fertig `:190` | fertig `:191` (nur Löschung) | Bedienweg im Testserver (`wp19-modul-aktivierung.md` §3) | fehlt |
+| objektbericht | teilweise: nur Ausgabe (`modul-objektbericht.mjs`, CSV, keine Daten, kein Ausnahmeweg nötig); abhängig von posten (`:197`); OB-1/3/4 Rechtsgrundlage offen | fertig `objektbericht.jsx` | n. a. (keine Datenfelder) | n. a. | Bedienweg im Testserver (`wp19-modul-aktivierung.md` §3) | fehlt |
 | bereichsplan | fertig: `modul-bereichsplan.mjs` (517 Z.), sicht `:78,747`, RM `:83`, Archiv/Protokoll-Tests | fertig `bereichsplan.jsx` | **neu fertig** `:204` (nur Textwerte) | fertig `:205` (bekannter Bereich) | fehlt | fehlt |
 | pflegequal | teilweise: `modul-pflegequal.mjs`, sicht `:763`, RM `:90`; Defekt M-PQ1 (Betreuungskraft zählt als Pflegekraft, Fachfrage Q2a) offen | fertig `pflegequal.jsx` | fertig `:210` | n. a. (nur Sachfeld) | fehlt | fehlt |
 | bereitschaftsdienst | fertig/teilweise: `modul-bereitschaftsdienst.mjs`, sicht `:753-754`, RM `:85-86`; Fachfragen R3/R4 offen | fertig `bereitschaftsdienst.jsx` | fertig `:218` | fertig `:218` (nur Löschung) | fehlt | fehlt |
 | geteilterdienst | fertig: `modul-geteilterdienst.mjs`, Feld der Dienstart (Bestand), Schreibwache `modul-altwege.mjs`; keine Datenfelder | fertig `geteilterdienst.jsx` | n. a. | n. a. | fehlt | fehlt |
 | funktionsdienst | fertig: `modul-funktionsdienst.mjs`, sicht `:757-758`, RM `:87-88` | fertig `funktionsdienst.jsx` | fertig `:236` | fertig `:236` | fehlt | fehlt |
 | rotation | fertig: `modul-rotation.mjs`, sicht `:761`, RM `:89` | fertig `rotation.jsx` | fertig `:242` | fertig `:243` (nur Löschung) | fehlt | fehlt |
-| anlagen | fertig: `modul-anlagen.mjs`, Betriebsmittel Art „anlage“ (Bestand), Schreibwache; keine Datenfelder | fertig `anlagen.jsx` | n. a. | n. a. | fehlt | fehlt |
-| maschinenqual | fertig: `modul-maschinenqual.mjs`, bestehende Kompetenzen; abhängig von anlagen (`:252`) | fertig `maschinenqual.jsx` | n. a. | n. a. | fehlt | fehlt |
+| anlagen | fertig: `modul-anlagen.mjs`, Betriebsmittel Art „anlage“ (Bestand), Schreibwache; keine Datenfelder | fertig `anlagen.jsx` | n. a. | n. a. | Bedienweg im Testserver (`wp19-modul-aktivierung.md` §3) | fehlt |
+| maschinenqual | fertig: `modul-maschinenqual.mjs`, bestehende Kompetenzen; abhängig von anlagen (`:252`) | fertig `maschinenqual.jsx` | n. a. | n. a. | Bedienweg im Testserver (`wp19-modul-aktivierung.md` §3) | fehlt |
 | kontimodelle | fertig: `modul-kontimodelle.mjs` (Rechnung; Assistent über `pattern.edit`), keine Daten | fertig `kontimodelle.jsx` | n. a. | n. a. | fehlt | fehlt |
 
-Belege der Spalten E2E und Entwurf: `e2e/` enthält keine Moduloberflächen-Spezifikation; `e2e/v4-3b-branchenmodule-form.spec.mjs`
+Belege der Spalten E2E und Entwurf (Stand vor acc45/module-e2e; Nachtrag siehe `wp19-modul-aktivierung.md`): `e2e/` enthielt keine Moduloberflächen-Spezifikation; `e2e/v4-3b-branchenmodule-form.spec.mjs`
 liest nur die Verwaltungsansicht „Branchenmodule“ (`:7-9`: Moduloberflächen erscheinen nur mit eingeschaltetem Modul, Registry steht auf
 `geplant`). Ein Abnahme-Entwurfsmuster gibt es im Repository nicht (Suche nach „Abnahme-Entwurf/-Vorlage“ ohne Treffer);
 `docs/acc45/WP-19-MODULABNAHME.md` ist die erzeugte Rollen-/Prüfmodus-Matrix, keine Vorlage für `abnahme`.
@@ -95,7 +95,7 @@ der Zeile darüber). Ob ein Wechsel zum Dienst passt, prüft die Oberfläche nic
 | Offen | Grund | Nächster Schritt |
 |---|---|---|
 | Status und `abnahme` je Modul | Betreiber setzt sie; Fachbefunde (M-PQ1, FN-01…05, FN-12…19, OB-1/3/4, R3/R4) | Betreiber nach `BETREIBERAUFGABEN.md`; Reihenfolge posten vor objektbericht, anlagen vor maschinenqual |
-| Browser-E2E je Modul | Solange kein Modul wirkt, ist nichts zu sehen; ein Test mit gesetztem Status wäre ein Prüfmodus im Browser (in der Produktion nicht gebaut, `WP-19-MODULABNAHME.md` Abschn. 1) | Nach der ersten Statusvergabe im Testrelease: Spec im Muster von `e2e/v4-3b-branchenmodule-form.spec.mjs` mit synthetischem Betrieb |
+| Browser-E2E je Modul | Fünf Module über einen Wegwerf-Testserver mit Modulen `vorlaeufig` (nur dort, Lade-Haken und Testbau; in der Produktion weiter kein Prüfmodus): `e2e/branchenmodule-ablauf.spec.mjs`, `docs/acc45/wp19-modul-aktivierung.md` | bereichsplan, pflegequal, bereitschaftsdienst, geteilterdienst, funktionsdienst, rotation, kontimodelle im selben Testserver ergänzen |
 | Abnahme-Entwurf | Kein Vorlagenmuster im Repository | Vorlage mit dem Betreiber abstimmen; erst dann ohne Datum/Nachweis anlegen |
 | posten: Karte mit Postennamen und Vorbelegung | Karte `kern.jsx` ist gepinnt (Pin-Fixture `v4-radiusstufen-basis.json`); Eingabe heute als Kennungen in Textform (§2a) | Nur mit Pin-Nachführung durch den Betreiber (V4-3c); fachlich nicht nötig für die Berichtigung |
 | Ausnahmeweg-Karte bei wirkendem Modul | Karte erscheint nur bei ausgeschaltetem Modul (`kern.jsx`, `nurLesen`); Löschung bei wirkendem Modul geht nur serverseitig (getestet) | Oberflächenänderung in `kern.jsx`, eigener Schnitt (V4-3c) |

@@ -17,6 +17,7 @@ import { BASIS, E2E_MODUS, PORT, ROLLEN, ZUSATZ_ZUGAENGE, OEFFNEN_ZUGAENGE, ZONE
   RAEUME_VAR, RAEUME_HOECHSTENS, VIEWPORTS } from "./umgebung.mjs";
 import { ABNAHME_ZEITPUNKT, UHR_VERSATZ_VAR, uhrVersetzen, abnahmeHeute } from "./zeitbasis.mjs";
 import { planerTestumgebungStarten } from "./planer-testumgebung.mjs";
+import { moduleTestumgebungStarten } from "./module-testumgebung.mjs";
 import { zugaengeLesen, vorabpruefung, BETRIEB_PRAEFIX, appZugangLesen, mitAppZugang } from "./echtserver.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -43,9 +44,11 @@ export default async function globalSetup(config) {
   const weg = [];
   let srv = null;
   let planerZu = null;
+  let moduleZu = null;
   const aufraeumen = async () => {
     try { if (srv) srv.kill(); } catch { /* schon weg */ }
     try { if (planerZu) planerZu(); } catch { /* schon weg */ }
+    try { if (moduleZu) moduleZu(); } catch { /* schon weg */ }
     for (const d of weg) await rm(d, { recursive: true, force: true }).catch(() => {});
   };
   try {
@@ -180,6 +183,10 @@ export default async function globalSetup(config) {
        Oberfläche wie oben, kein Test-Einstieg. Gegen einen fremden Container (Staging-Gate) nicht: dort gilt allein das Bild, und
        e2e/intelligence-planer.spec.mjs entfällt. */
     if (!extern) planerZu = (await planerTestumgebungStarten({ projekte: VIEWPORTS.map((v) => v.id), versatz, weg, dist: /** @type {string} */ (dist) })).aufraeumen;
+    /* E1 (WP-19): dritter, isolierter Testserver der Branchenmodule (e2e/module-testumgebung.mjs) mit eigenem Testbau und Test-Einstieg:
+       NUR dort stehen die zwölf Module auf „vorlaeufig“ (die Registry im Code bleibt „geplant“). Gegen einen fremden Container nicht:
+       dort gilt allein das Bild, und e2e/branchenmodule-ablauf.spec.mjs entfällt. */
+    if (!extern) moduleZu = (await moduleTestumgebungStarten({ versatz, weg })).aufraeumen;
     console.log(`E2E: Server ${BASIS}, Abnahmetag ${abnahmeHeute()}${extern ? " (echte Uhr, fremder Container)" : ""}, ${raeume} Raum/Räume (je Arbeiter einer) mit Demo-Bestand aus je ${personenZahl} erfundenen Personen, Zugänge für ${ROLLEN.join(", ")}`);
   } catch (x) {
     await aufraeumen();

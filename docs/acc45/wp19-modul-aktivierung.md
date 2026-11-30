@@ -1,0 +1,83 @@
+# WP-19 / E1 — Aktivierungsliste der zwölf Branchenmodule und Browser-E2E der Bedienwege
+
+Stand: 2026-11-30 · Branch `acc45/module-e2e` gegen `integration/release-v4` (R2). Basis `a90204c1`.
+
+**Kein Modulstatus geändert, keine `abnahme` gesetzt.** Alle zwölf Module stehen in `server/lib/branchenmodule.mjs` weiter auf
+`geplant` (Vorgabe `:168`), ohne `abnahme`. Status und `abnahme { datum, nachweis }` sind Betreiberentscheidung (G8, WP-19.13,
+`pruefeModulStatus` `:1153`). Die Browser-E2E dieses Schnitts laufen gegen einen Wegwerf-Testserver, der die Module NUR dort auf
+`vorlaeufig` hebt (Abschnitt 3); sie sind keine fachliche Abnahme.
+
+## 1 Was ein Statuswechsel technisch bedeutet
+
+| Frage | Antwort (belegt) |
+|---|---|
+| Wo steht der Status? | Als Konstante in der Registry, je Modul (`modul({ id: …, status, abnahme })`, `branchenmodule.mjs:166-266`). Keine Betriebseinstellung, keine Umgebungsvariable. Die Oberfläche liest dieselbe Datei (`src/module/kern.jsx:27`, `src/module/index.js:26`), also wirkt ein Wechsel erst mit neuem Bau und Release (Server und Oberfläche). |
+| Was braucht ein Wechsel auf `vorlaeufig`? | `status: "vorlaeufig"` UND `abnahme: { datum: "JJJJ-MM-TT", nachweis: "<Dokument>" }` im Moduleintrag; `pruefeModulStatus` meldet sonst einen Blocker. Technische Blocker (Datenfelder eingeordnet, `ausnahmeUi`, Wertschema je Personenfeld) meldet `pruefeModulStatus` im Prüfmodus für keines der zwölf Module mehr (`wp19-modul-rest-nachweis.md` §2a). |
+| Welche Prüfungen sind nachzuführen? | Rund zwanzig Prüfungen schreiben „alle zwölf `geplant`“ fest (u. a. `modul-inert`, `modul-kern`, `modulaktiv-allowlist`, `modul-abnahme*`, `abnahme-c-module`, `g9-verkauf`, `e2e-module-testumgebung` A). Der Wechsel-PR führt sie für das betroffene Modul bewusst nach (Erwartung umdrehen, nicht löschen). |
+| Wirkt das Modul danach sofort? | Nein. Zusätzlich nötig: (1) Paket im Betrieb gebucht (Vertragsfeld, nur Betreiber). Zubuchen geht nur bei Paketzustand 5 oder mit Pilot (`server/lib/paketstand.mjs` `paketeNachServerregel`, `paketZubuchenErlaubt`). Zustand 1 gilt, solange IRGENDEIN Modul des Pakets `geplant` ist (`paketZustand`); Zustand 5 braucht alle Module des Pakets mit Abnahme und eine Betreiberfreigabe in `PAKET_FREIGABEN` (heute leer). Für Testbetriebe bleibt der Pilot-Weg. (2) Die Leitung schaltet das Modul im Betrieb ein (Ansicht Betrieb → Branchenmodule; `branchenmoduleZusammen`), bei Wachbuch und Objektbericht nur mit Grundlage und Bestätigung der Mitbestimmung (G6). (3) Abhängigkeit aktiv: Objektbericht braucht Posten, Maschinenqualifikation braucht Anlagen (`abhaengigVon`). |
+| G3 / `RELEASE-UNFERTIG.json` / `QT_AUS`? | Die Module sind KEINE Notschalter-Konstante im Sinn von RELEASE-PROZESS §10.1 (`QT_AUS` in `pruefungen/release-pruefung.test.js` kennt nur `IMPORT_DATEI_AKTIV`, `LOHNEXPORT_AN`, `PLANER_AN`, `PLANER_AGGREGATE_AN`; `RELEASE-UNFERTIG.json` hat keinen Moduleintrag). Ein Statuswechsel braucht dort keinen Eintrag. Ob der Betreiber einen G3-Sollwert je Modul will (Schutz gegen versehentliches Zurückfallen), ist eine eigene Entscheidung (siehe 5). |
+| Rückweg | (a) Betrieblich, ohne Release: Die Leitung schaltet aus (`{ an: false }`); die Daten bleiben nur lesbar, Berichtigung/Löschung nach Art. 16/17 über den Ausnahmeweg (G3; im Browser belegt, Abschnitt 3). (b) Im Code: Status zurück auf `geplant` (eigener Release); das Modul wirkt dann in keinem Betrieb, gespeicherte Daten bleiben unberührt (`modulNurLesen`, G10). |
+
+## 2 Aktivierungsliste je Modul (Code-Sicht)
+
+„Technisch bereit“ heißt: `pruefeModulStatus` meldet im Prüfmodus keinen Blocker, Server- und Oberflächenweg sind vorhanden. Fachliche
+Blocker nur, soweit im Repository belegt (Quelle in der Spalte). **Für jedes Modul ist die Statusvergabe Betreiberentscheidung.**
+
+| Modul | Paket | Technisch bereit für `vorlaeufig` | Browser-E2E (dieser Schnitt) | Belegte offene Punkte | Nächster Schritt |
+|---|---|---|---|---|---|
+| posten | sicherheit | ja (`ausnahmeUi` R2, Wertschema `bekannterPostenOderWechsel`) | **ja**: Einschalten, Objekt/Posten pflegen, Einteilung (Serverstand), Ausschalten, nur lesen, Ausnahmeweg Art. 17 mit Bestätigung, Modulprotokoll ohne Personenbezug — 1024x768 und 390x844, axe | Karte zeigt Posten-Kennungen statt Namen (`kern.jsx` gepinnt, §2a Nachweis); Befunde M-UI-1/-2/-3 (Abschnitt 4) | Betreiberentscheidung Status + `abnahme`; zuerst vor objektbericht |
+| objektbericht | sicherheit | ja (keine Datenfelder) | **ja**: Einschalten mit Mitbestimmung vor posten → „wirkt nicht“; nach posten „an“; Vorschau zeigt Objekt | OB-1/3/4 Rechtsgrundlage offen (`wp19-modul-rest-nachweis.md` Tabelle) | erst nach posten; Betreiberentscheidung |
+| wachbuch | sicherheit | ja | **ja**: Einschalten erst mit Grundlage und Haken (Knopf vorher gesperrt), Bestätigung gespeichert, Oberfläche sichtbar | Fachfreigabe FN-01/02 (BewachV-Frist) offen (Nachweis-Tabelle) | Betreiberentscheidung nach FN-01/02 |
+| bereichsplan | pflege | ja (`ausnahmeUi`, `bekannterBereich`) | nein (nächster Schnitt; Testserver trägt das Modul schon) | — | Betreiberentscheidung |
+| pflegequal | pflege | ja | nein | Defekt M-PQ1 (Betreuungskraft zählt als Pflegekraft, Fachfrage Q2a) offen (Nachweis-Tabelle, RELEASE-PROZESS Restliste 4) | erst nach M-PQ1/Q2a |
+| bereitschaftsdienst | klinik | ja | nein | Fachfragen R3/R4 offen (Nachweis-Tabelle) | Betreiberentscheidung nach R3/R4 |
+| geteilterdienst | klinik | ja (keine Datenfelder) | nein | — | Betreiberentscheidung |
+| funktionsdienst | klinik | ja | nein | — | Betreiberentscheidung |
+| rotation | klinik | ja | nein | — im aktuellen Nachweis; die Bereitschaftsanalyse vom 2026-11-12 nennt RO-1/RO-2 (§ 99 BetrVG), nicht neu geprüft | Betreiberentscheidung |
+| anlagen | industrie | ja (keine Datenfelder) | **ja**: Einschalten, Oberfläche „Anlagen“ (leer) | — | Betreiberentscheidung; zuerst vor maschinenqual |
+| maschinenqual | industrie | ja (keine Datenfelder) | **ja**: Einschalten vor anlagen → „wirkt nicht“; nach anlagen „an“, Matrix sichtbar | — | erst nach anlagen |
+| kontimodelle | industrie | ja (keine Datenfelder) | nein | Assistent rechnet nur, Übernehmen nicht eingehängt (`index.js`, „hängt WP-19.12 ein“) | Betreiberentscheidung |
+
+Paketfolge: Ein Paket wird für Kunden erst buchbar (Zustand 5), wenn ALLE seine Module abgenommen sind und `PAKET_FREIGABEN` es freigibt
+(Abschnitt 1). Für die Reihenfolge-Aktivierung im synthetischen Testbetrieb bucht der Betreiber über den Pilot-Weg.
+
+## 3 Browser-E2E: Wegwerf-Testserver mit Modulen „vorlaeufig“
+
+Muster: die frühere Testfreigabe des Planers (bis `3fbecea8`). Kein Produktionscode kennt sie (Prüfung D).
+
+| Teil | Datei | Was |
+|---|---|---|
+| Austausch | `e2e/module-freigabe.mjs` | `registryQuelleAnheben`: in einer KOPIE der Registry-Quelle je Modul `status: "vorlaeufig"` vor die Kennung; fail closed, wenn die Vorgabe `status: "geplant"` oder ein Eintrag nicht genau einmal vorkommt. Keine `abnahme`. Voraussetzungen des Test-Einstiegs: nicht production, Marker, Ablage „dateien“, frischer Datenordner direkt im Temp-Verzeichnis mit Präfix und Markerdatei. |
+| Server | `e2e/module-testfreigabe.mjs`, `e2e/module-testfreigabe-haken.mjs` | `node --import e2e/uhr-vorlauf.mjs --import e2e/module-testfreigabe.mjs server.mjs`; Lade-Haken nur für `server/lib/branchenmodule.mjs`. |
+| Oberfläche | `e2e/module-vite.config.mjs` | eigener Bau mit Vite-Plugin (derselbe Austausch, genau einmal). |
+| Seed | `e2e/module-seed.mjs` | je Projekt ein Raum, ein synthetischer Betrieb (alle vier Pakete gebucht, kein Modul an), drei Personen im Frühdienst am Abnahmetag, Zugänge Leitung/Planung/Betriebsrat. |
+| Start | `e2e/module-testumgebung.mjs`, `e2e/global-setup.mjs` | dritter Testserver (Port + 2) neben dem regulären und dem Planer-Testserver; nicht gegen einen fremden Container (Staging-Gate). |
+| Spec | `e2e/branchenmodule-ablauf.spec.mjs` | sieben Tests je Projekt 1024x768 und 390x844 (serial), sieben axe-Flächen `module-*` (WCAG 2.2 AA, keine Ausnahme). |
+| Prüfung | `pruefungen/e2e-module-testumgebung.test.js` | A Registry unverändert, B Austausch/fail closed, C Voraussetzungen, D kein Produktionsweg, E Seed, F Befund M-UI-2, G axe-Flächen. |
+
+Läufe (lokal, 1 Worker, Mutex): siehe PR-Beschreibung.
+
+**Konflikt mit einem bestehenden Wächter (nicht gelockert, Antrag W-1):** `pruefungen/intelligence-planer-testumgebung.test.js:56-60`
+verlangt, dass keine Datei in `e2e/` einen Lade-Haken registriert (`/\bregister\(\s*["'`]/`) — geschrieben, um das Entfallen der früheren
+Testfreigabe des PLANERS festzuhalten. `e2e/module-testfreigabe.mjs` registriert genau einen Haken (nur für die Registry); die Prüfung
+schlägt deshalb fehl. Der Wächter ist in diesem Schnitt unverändert. Vorschlag zur Freigabe: die Prüfung auf eine Liste erlaubter Haken
+mit genau diesem einen Eintrag (`module-testfreigabe.mjs` → `./module-testfreigabe-haken.mjs`) umstellen; der Austausch `PLANER_AN`
+bleibt für jede Datei verboten. Ohne Freigabe: Testumgebung und Spec nicht übernehmen.
+
+## 4 Befunde aus den Browserläufen
+
+| Kennung | Befund (belegt) | Wirkung | Stand |
+|---|---|---|---|
+| M-UI-2 | `src/module/zugriff.js` `modulKontext` las `sitz.rolle`; die App setzt für jede Betriebssitzung `sitz.rolle = "kunde"` (`src/App.jsx:1343`, RB-3), die Rolle des Zugangs steht in `sitz.zugangRolle`. Ebenso `src/module/dienstzeit.js` `dienstzeitStand`. | Auch die Leitung bekam „keiner“: Posten-Pflege und -Einteilung („Objekte und Posten pflegt die Leitung oder die Planung.“), Wachbuchzugriff, Objektbericht „voll“, Bereichsplan-Schreiben — jede rollenabhängige Moduloberfläche war in der echten App gesperrt. Die Unit-Prüfungen übergaben `{ rolle: "leitung" }` und sahen es nicht. | **behoben** in diesem Schnitt (nicht gepinnte Dateien): `sitzungsRolle(sitz)` = Zugangsrolle, sonst `sitz.rolle`; nie die Rolle der Person; „kunde“, Betreiber, fehlend bleiben „keiner“. Prüfung F, Browser-Test 3. |
+| M-UI-1 | Nach dem Einschalten eines mitbestimmungsrelevanten Moduls übernimmt die Oberfläche nur den ETag, nicht den vom Server gesetzten `bestaetigtAm` (`src/speicher.js` nach 200). Bis zum Neuladen zeigt die Zeile „eingeschaltet, aber ohne Bestätigung der Mitbestimmung — wirkt nicht“, die Oberfläche des Moduls fehlt. | Irreführende Anzeige; Server wirkt richtig. | offen. Behebung braucht `src/module/kern.jsx` (gepinnt) oder ein Übernehmen des Serverstands nach dem Speichern — **Pin-Antrag** im PR. Der Test lädt nach dem Einschalten neu und hält den Befund als Anmerkung fest (nicht als Erwartung). |
+| M-UI-3 | Die Ansicht „Betrieb“ steht in der Navigation nur mit `org.edit` (`src/app/navigation.js:77`); `src/App.jsx:690-699` sieht für die Planung eine eigene Betriebsansicht mit den Branchenmodulen vor („nutzt eingeschaltete Module“). | Die Planung erreicht die Moduloberflächen (u. a. Posten-Einteilung, die ihr laut `zugriff.js` und Server zusteht) in der Oberfläche nicht. | offen, **Betreiberentscheidung**: Navigationseintrag für die Planung (z. B. eigener Eintrag „Branchenmodule“ mit `pattern.edit`/`plan.edit.all`) oder bewusst nur Leitung. Browser-Test 7 prüft den Serverweg der Planung (Schalter wirkungslos). |
+
+## 5 Betreiberentscheidungen (nicht durch diesen Schnitt getroffen)
+
+1. Status `vorlaeufig` + `abnahme { datum, nachweis }` je Modul, in der Reihenfolge posten → objektbericht, anlagen → maschinenqual;
+   fachlich zuerst die offenen Punkte der Tabelle 2 (FN-01/02, OB-1/3/4, M-PQ1/Q2a, R3/R4).
+2. Buchung im Testbetrieb über Pilot oder später `PAKET_FREIGABEN` (Zustand 5) je Paket.
+3. G3-Sollwert je Modul gewünscht (Schutz gegen versehentliches Zurückfallen wie bei den Konstanten in §10.1)? Heute keiner.
+4. M-UI-3: Zugang der Planung zu den Moduloberflächen.
+5. Pin-Antrag M-UI-1 (`src/module/kern.jsx`).
+6. Wächter-Antrag W-1 (Abschnitt 3): ein erlaubter Lade-Haken in `e2e/` für die Testumgebung der Module.
