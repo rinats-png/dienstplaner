@@ -14,13 +14,14 @@
    - Der Faden erhält nur eine Projektion des EIGENEN Betriebs (projektionFuerFaden): Positivliste der Felder, die die Rechenkette liest,
      Personen nur mit der Positivliste PLANER_PERSONENFELDER (nie Bank-, Steuer-, Lohn-, Notiz- oder Kontaktangaben, Personalnummer),
      das eingefrorene Ist ohne `nm` (Personalnummer/Name) und `la` (IST_EINGEFROREN_OHNE), ohne Stempelereignisse und Lohnarten,
-     Einstellungen ohne Modulprotokoll — nie andere Betriebe, Nachrichten, Kontakt- oder Protokolldaten.
+     Einstellungen ohne Modulprotokoll, Monatsabschluss, Ist-Erfassung, Abwesenheiten, Unterschreitungen, Einsprüche und Freigaben nur
+     mit den gelesenen Schlüsseln (FADEN_FORMEN, Review B-3) — nie andere Betriebe, Nachrichten, Kontakt- oder Protokolldaten.
    - Alles liegt nur im Arbeitsspeicher dieses Prozesses (wie die Vorschläge). Ein Neustart verwirft Warteschlange, laufende und fertige
      Aufträge: der Abruf meldet dann `auftrag-unbekannt`, die Oberfläche bietet „neu starten“ an. Nichts wird über den Neustart gehalten.
    Grenzen vorläufig, FREIGABE OFFEN (Messung auf Zielhardware, docs/acc45/WP-I7-nachweis.md „B-4 Schritt 2“).
    ========================================================================== */
 import { rechenpoolErzeugen, rechenpoolGrenzen, speicherHoechstMb, ergebnisGroesse, RECHENPOOL_VORGABEN, RECHENPOOL_BEREICH, RECHENPOOL_CODES } from "./planer-rechenpool.mjs";
-import { personenFuerPlaner } from "./engine/planer-uebernahme.mjs";
+import { personenFuerPlaner, abwesenheitenFuerPlaner } from "./engine/planer-uebernahme.mjs";
 import { ANGEHEFTET_FELD } from "./engine/anheften.mjs";
 import { ABSCHLUSS_FELD } from "./monatsabschluss.mjs";
 import { IST_EINGEFROREN } from "./isteinfrieren.mjs";
@@ -106,10 +107,14 @@ export function planerPoolKonfiguration(env = process.env) {
     nicht auf (Proxy-Aufzeichnung und Drift-Wächter der Lesermodule in pruefungen/intelligence-planer-projektion.test.js, Abschnitt 5) ⇒ nicht mehr im Faden. Bewusst im Faden:
     `erfassung` (die Planrechnung liest die Ist-Zeit je Personentag: istdaten.mjs über engine/plan.mjs — Stundenkonto, ungeplanter Dienst,
     Befunde), `istEingefroren` (Vorschlag liest das eingefrorene Ist abgeschlossener Monate), `sichtIstDaten`/`sichtEntwuerfe` (nur als
-    Vorhandensein-Wächter: planer-uebernahme/planer-verbessern weisen einen sichtprojizierten Bestand ab; der gespeicherte Bestand trägt sie nie). */
+    Vorhandensein-Wächter: planer-uebernahme/planer-verbessern weisen einen sichtprojizierten Bestand ab; der gespeicherte Bestand trägt sie nie).
+    Korrektur nach Review (PR #687, B-3, generisch): `bestaetigungen` (Bestätigungsprotokoll mit Name `durch` und Freitext `grund`),
+    `paketGrundlage` (Vertragsnotiz, `von`) und `paketZustimmungen` (`von`) liest kein Rechenweg des Fadens (befüllt aufgezeichnet; Leser nur
+    Abrechnung/Rechnungsausgang, Protokoll, Sicht) ⇒ nicht mehr im Faden. Die übrigen Felder mit Personen- oder Freitextanteil gehen nur
+    projiziert hinaus (FADEN_FORMEN unten). */
 export const FADEN_FELDER = Object.freeze(["id", "branche", "bundesland", "anker", "zyklus", "personen", "abwesenheiten", "abweichungen", ANGEHEFTET_FELD,
-  ABSCHLUSS_FELD, IST_EINGEFROREN, "aufgaben", "bereichsPlan", "bestaetigungen", "betriebsmittel", "dienstarten", "einheiten", "einspruenge", "einstellungen",
-  "erfassung", "freigaben", "funktionsbereiche", "kompetenzen", "objekte", "pakete", "paketGrundlage", "paketZustimmungen",
+  ABSCHLUSS_FELD, IST_EINGEFROREN, "aufgaben", "bereichsPlan", "betriebsmittel", "dienstarten", "einheiten", "einspruenge", "einstellungen",
+  "erfassung", "freigaben", "funktionsbereiche", "kompetenzen", "objekte", "pakete",
   "postenPlan", "qualifikationen", "sichtEntwuerfe", "sichtIstDaten", "standorte", "unterschreitungen", "vorgaben", "zuschlaege", "belegung"]);
 const FELD = new Set(FADEN_FELDER);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -129,6 +134,69 @@ function istEingefrorenFuerFaden(v) {
 }
 
 /**
+ * Schlüssel je Monat des Monatsabschlusses (`monatsabschluss`), die an den Faden gehen — genau die, die die Rechenkette liest
+ * (monatAbgeschlossen: `abgeschlossen`; freezeStatus über engine/plan.mjs: `schema` und nur das VORHANDENSEIN von `lohnexport`, daher als
+ * leeres Objekt). Tiefe Proxy-Aufzeichnung aller Faden-Einstiege (Vorschlag mit Bericht, mit Aggregaten, Verbessern) über abgeschlossene,
+ * exportierte und in Korrektur befindliche Monate: pruefungen/intelligence-planer-projektion.test.js, Abschnitt 6.
+ * Korrektur nach Review (PR #687, B-3): vorher ging der Abschluss unprojiziert an den Faden — mit `revisionen[*].zeilen`
+ * ([Personalnummer, Lohnart, Stunden]) und `bez` nach bestätigtem Lohnexport und Korrekturbeginn, `verlauf[].grund` (Freitext),
+ * `wer.name` (Namen Handelnder), `abgewiesen` (Stempel mit Person und Tag), Prüfsummen und Stände. Nichts davon liest ein Rechenweg.
+ */
+export const ABSCHLUSS_FADEN_FELDER = Object.freeze(["abgeschlossen", "schema", "lohnexport"]);
+/** `monatsabschluss` je Monat nur mit ABSCHLUSS_FADEN_FELDER (`lohnexport` als `{}`, wenn vorhanden und ein Objekt). Unlesbares bleibt. Rein. */
+function abschlussFuerFaden(v) {
+  if (!istObjekt(v)) return v;
+  return Object.fromEntries(Object.entries(v).map(([mon, e]) => [mon, istObjekt(e)
+    ? Object.fromEntries(ABSCHLUSS_FADEN_FELDER.filter((f) => Object.prototype.hasOwnProperty.call(e, f) && (f !== "lohnexport" || istObjekt(e[f])))
+      .map((f) => [f, f === "lohnexport" ? {} : e[f]]))
+    : e]));
+}
+
+/** Kennungen am Anfang von `erfassung[].grund`, nach denen die Ist-Rechnung fragt (istdaten.mjs zurPruefung, ohnePlanDauerNull,
+    nurKorrekturGrund: nur `startsWith`; Drift geprüft). Der Rest des Grundes ist Freitext und geht nicht an den Faden. */
+export const ERFASSUNG_GRUND_KENNUNGEN = Object.freeze(["LANGER_DIENST", "OFFLINE_PRUEFEN", "DAUER_NULL", "ZEITUMSTELLUNG", "PAUSE_ZU_LANG"]);
+/** Schlüssel je Ist-Erfassung, die an den Faden gehen (wie die Bereichssicht der Schichtverantwortung, sicht.mjs schichtErfassung), dazu
+    `grund` NUR als Kennung (ERFASSUNG_GRUND_KENNUNGEN). Nicht: Freitext-Grund, `selbstauskunft` (Namen, Begründungen), `korrigiert`. */
+export const ERFASSUNG_FADEN_FELDER = Object.freeze(["start", "ende", "bestaetigt", "pause", "ungeplant"]);
+const nurFelder = (e, felder) => Object.fromEntries(felder.filter((f) => Object.prototype.hasOwnProperty.call(e, f)).map((f) => [f, e[f]]));
+const jeEintrag = (f) => (v) => (Array.isArray(v) ? v.map((e) => (istObjekt(e) ? f(e) : e)) : v);
+const jeSchluessel = (f) => (v) => (istObjekt(v) ? Object.fromEntries(Object.entries(v).map(([k, e]) => [k, istObjekt(e) ? f(e) : e])) : v);
+function erfassungFuerFaden(e) {
+  const aus = nurFelder(e, ERFASSUNG_FADEN_FELDER);
+  /* Der Schlüssel bleibt, wenn er da ist (gelesen wird `typeof grund === "string" && grund.startsWith(…)`): Text mit Kennung ⇒ die Kennung,
+     anderer Text ⇒ "", kein Text ⇒ null — für jede Abfrage der Ist-Rechnung gleichwertig, ohne den Freitext. */
+  if (Object.prototype.hasOwnProperty.call(e, "grund"))
+    aus.grund = typeof e.grund === "string" ? ERFASSUNG_GRUND_KENNUNGEN.find((k) => e.grund.startsWith(k)) || "" : null;
+  return aus;
+}
+/**
+ * Formen der Faden-Felder mit Personen- oder Freitextanteil (Korrektur nach Review PR #687, B-3 — systemisch statt Einzelloch; drittes Leck
+ * nach `nm` und `istEingefroren`). Je Feld bleibt genau, was die Rechenkette liest (tiefe Proxy-Aufzeichnung aller Faden-Einstiege auf einem
+ * MAXIMAL befüllten Betrieb, Ergebnisgleichheit, generischer Nie-Wächter: pruefungen/intelligence-planer-projektion.test.js, Abschnitt 6):
+ *   personen          Positivliste PLANER_PERSONENFELDER, verschachtelte Einträge ohne Namen Handelnder/Freitext (wie vorschlagBasis)
+ *   abwesenheiten     ohne Art.-9-Freitexte/Nachweise (PLANER_ABWESENHEIT_OHNE; wie vorschlagBasis)
+ *   einstellungen     ohne Modulprotokoll
+ *   istEingefroren    ohne `nm` (Personalnummer, Name) und `la` (Review B-2)
+ *   monatsabschluss   je Monat nur ABSCHLUSS_FADEN_FELDER (Review B-3)
+ *   erfassung         je Personentag nur ERFASSUNG_FADEN_FELDER und die Grund-KENNUNG
+ *   unterschreitungen nur `datum`, `dienstId`, `grund` — der Grund steht im Befundtext der Ausgabe („begründet: …“, engine/befunde.mjs) und
+ *                     bleibt darum; ohne Namen `durch` und Zeitpunkt
+ *   einspruenge       nur `personId` (gezählt je Person, engine/planer.mjs, einsatz.mjs)
+ *   freigaben         je Monat nur das Vorhandensein (`{}`; engine/planungsreife.mjs fragt nur danach) — ohne Namen `durch`
+ */
+export const FADEN_FORMEN = Object.freeze({
+  personen: (v) => personenFuerPlaner(v),
+  abwesenheiten: abwesenheitenFuerPlaner,
+  einstellungen: (v) => (istObjekt(v) ? Object.fromEntries(Object.entries(v).filter(([f]) => f !== "modulprotokoll")) : v),
+  [IST_EINGEFROREN]: istEingefrorenFuerFaden,
+  [ABSCHLUSS_FELD]: abschlussFuerFaden,
+  erfassung: jeSchluessel(erfassungFuerFaden),
+  unterschreitungen: jeEintrag((e) => nurFelder(e, ["datum", "dienstId", "grund"])),
+  einspruenge: jeEintrag((e) => nurFelder(e, ["personId"])),
+  freigaben: (v) => (istObjekt(v) ? Object.fromEntries(Object.entries(v).map(([k, e]) => [k, e ? {} : e])) : v),
+});
+
+/**
  * Minimierte Projektion des eigenen Betriebs für den Faden (flach; der Pool kopiert beim Einreihen). vorschlagBasis bleibt gleich (geprüft).
  * @param {any} m @returns {any}
  */
@@ -139,10 +207,7 @@ export function projektionFuerFaden(m) {
   for (const k of Object.keys(m)) {
     if (!FELD.has(k) && !/schichtmodell/i.test(k)) continue;
     const v = m[k];
-    if (k === "personen" && Array.isArray(v)) aus[k] = personenFuerPlaner(v);   // Positivliste PLANER_PERSONENFELDER (dieselbe wie vorschlagBasis)
-    else if (k === "einstellungen" && istObjekt(v)) aus[k] = Object.fromEntries(Object.entries(v).filter(([f]) => f !== "modulprotokoll"));
-    else if (k === IST_EINGEFROREN) aus[k] = istEingefrorenFuerFaden(v);   // ohne `nm` (Personalnummer, Name) und `la` — Review B-2
-    else aus[k] = v;
+    aus[k] = Object.prototype.hasOwnProperty.call(FADEN_FORMEN, k) ? FADEN_FORMEN[k](v) : v;
   }
   return aus;
 }

@@ -17,6 +17,12 @@
      5. Korrektur nach Review (B-2, C-3): mit ABGESCHLOSSENEM Vormonat steht die Personalnummer (istEingefroren `nm`) nirgends im
         serialisierten Faden (JSON und v8.serialize; Mutation ⇒ rot); Ergebnisgleichheit; `nm`, `einstempeln`, `lohnarten` liest kein
         Rechenweg (tiefe Proxy-Aufzeichnung) und gehen nicht an den Faden; `erfassung` wird gelesen und bleibt; Drift der Lesermodule.
+     6. Korrektur nach Review (B-3, generisch statt Einzelloch): MAXIMAL befüllter Betrieb (jedes Personen- und Freitextfeld, verschachtelte
+        Strukturen, Vormonat abgeschlossen, Lohnexport bestätigt, Korrektur begonnen, Verlauf mit Begründung, Abwesenheiten/Erfassung/
+        Unterschreitungen/Bestätigungen/Freigaben mit Freitext und Namen) — NIE-Wächter über den GANZEN serialisierten Faden (JSON, v8.serialize):
+        erlaubte Marker nur an erlaubten Pfaden; Mutation je bisherigem Leck (`nm`, `monatsabschluss.revisionen`, Freitext-Grund) ⇒ rot;
+        alles, was die Rechenkette liest, bleibt in der Projektion (tiefe Aufzeichnung aller Faden-Felder); Ergebnisgleichheit (Vorschlag mit
+        Bericht, mit Aggregaten, Verbessern) voll/alt/neu; Fingerabdruck; Drift der Kennungs- und Art.-9-Listen.
    Nur synthetische Daten. Aufruf: TZ=UTC npx vitest run pruefungen/intelligence-planer-projektion.test.js --maxWorkers=1
    ========================================================================== */
 import { describe, it, expect } from "vitest";
@@ -24,13 +30,15 @@ import { readFileSync } from "node:fs";
 import v8 from "node:v8";
 import { kleinerBetrieb, YM, HEUTE } from "./hilfen/rechenpool-betrieb.mjs";
 import { rechnen } from "../server/lib/planer-rechenworker.mjs";
-import { projektionFuerFaden, FADEN_FELDER, IST_EINGEFROREN_OHNE } from "../server/lib/planer-auftrag.mjs";
+import { projektionFuerFaden, FADEN_FELDER, IST_EINGEFROREN_OHNE, FADEN_FORMEN, ABSCHLUSS_FADEN_FELDER, ERFASSUNG_GRUND_KENNUNGEN,
+  ERFASSUNG_FADEN_FELDER } from "../server/lib/planer-auftrag.mjs";
 import { IST_EINGEFROREN } from "../server/lib/isteinfrieren.mjs";
-import { PERSONENFELDER } from "../server/lib/sicht.mjs";
+import { PERSONENFELDER, ART9_FELDER } from "../server/lib/sicht.mjs";
 import { PLANER_PERSONENFELDER, PLANER_NIE_PERSONENFELDER, BASIS_OHNE_PERSONENFELDER, personenFuerPlaner, vorschlagBasis, uebernahmePruefen,
-  UEBERNAHME_GRENZE } from "../server/lib/engine/planer-uebernahme.mjs";
+  UEBERNAHME_GRENZE, PLANER_ABWESENHEIT_OHNE } from "../server/lib/engine/planer-uebernahme.mjs";
 import { ANGEHEFTET_FELD } from "../server/lib/engine/anheften.mjs";
-import { sha256Hex, abschliessen } from "../server/lib/monatsabschluss.mjs";
+import { sha256Hex, abschliessen, lohnexportBestaetigen, korrekturBeginnen, abschlussEintrag, exportZeilenFuer, datevZeilenAbdruck,
+  ABSCHLUSS_FELD } from "../server/lib/monatsabschluss.mjs";
 import { addDays, dim_, pad } from "../server/lib/regelwerk.mjs";
 
 const JETZT = "2026-11-30T10:00:00.000Z";
@@ -335,7 +343,7 @@ describe("5. Abgeschlossener Monat: eingefrorenes Ist ohne Personalnummer (Revie
     expect(nieWerteIn({ ...b, [IST_EINGEFROREN]: nurNm })).toEqual(["PNR-4711", "Personalnummer PNR-4711-*"]);
     /* C-3: Stempelereignisse und Lohnarten gehen nicht an den Faden; die bestätigte Ist-Zeit (erfassung) schon. */
     expect(["einstempeln", "lohnarten"].filter((f) => f in b || FADEN_FELDER.includes(f))).toEqual([]);
-    expect(b.erfassung).toBe(m.erfassung);
+    expect(Object.keys(b.erfassung)).toEqual(Object.keys(m.erfassung));            // je Personentag projiziert (Review B-3, Abschnitt 6)
     expect(nieWerteIn({ ...b, lohnarten: m.lohnarten })).toEqual(["LOHNART-VERTRAULICH"]);   // Mutation Lohnarten ⇒ rot
   });
 
@@ -387,5 +395,228 @@ describe("5. Abgeschlossener Monat: eingefrorenes Ist ohne Personalnummer (Revie
       einstempeln: ["server/lib/aufbewahrung.mjs", "server/lib/istdaten.mjs", "server/lib/isteinfrieren.mjs", "server/lib/monatsabschluss.mjs",
         "server/lib/stempelintegritaet.mjs", "server/lib/zeiterfassung.mjs"],
       lohnarten: ["server/lib/isteinfrieren.mjs"] });
+  });
+});
+
+describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden (Review B-3)", { timeout: 600000 }, () => {
+  const OKT = "2026-10", NOV = "2026-11";
+  const HANDELND = Object.freeze({ personId: "tp-1000", name: "HANDELNDX-Leitung", rolle: "leitung" });
+  /** Marker, die NIE im Faden stehen dürfen (Personalnummer, Bank, Steuer, SV, Lohn, Notizen, Freitext-Gründe, Kontakt, Namen Handelnder,
+      Nachweise, unbekannte Felder, Nachrichten). */
+  const NIE = ["PNRX", "IBANX", "STEUERX", "SVNRX", "LOHNX", "NOTIZX", "GRUNDX", "KONTAKTX", "HANDELNDX", "NACHWEISX", "UNBEKANNTX", "NACHRICHTX"];
+  /** Erlaubte Marker NUR an diesen Pfaden: Vor- und Nachname der Personen (Befundtexte der Ausgabe enthalten sie; bewusst im Faden) und der
+      Grund einer dokumentierten Unterschreitung (engine/befunde.mjs schreibt ihn in den Befundtext „begründet: …“; gelesen ⇒ bleibt). */
+  const ERLAUBT_AN = Object.freeze({ PERSONNAMEX: /^personen\.\[\]\.(vorname|nachname)$/, BEGRUENDETX: /^unterschreitungen\.\[\]\.grund$/ });
+  const ALLE = [...NIE, ...Object.keys(ERLAUBT_AN)];
+  const schritt = (r) => { if ("status" in r) throw new Error(`${r.code || ""} ${r.grund}`); return r.mandant; };
+  const exportieren = (x, mon, id, t) => {
+    const a = abschlussEintrag(x, mon);
+    return schritt(lohnexportBestaetigen(x, { monat: mon, abdruck: a.abdruck, stand: a.stand, revision: a.revision ?? 1,
+      zeilen: datevZeilenAbdruck(exportZeilenFuer(x, mon).zeilen), trotzVormonat: true, vormonatKategorie: "sonstiges",
+      vormonatGrund: "GRUNDX-Vormonat wegen Krankheit" }, HANDELND, new Date(t), id));
+  };
+  /** Betrieb A (jedes Katalogfeld) mit Markern in jedem Personen- und Freitextfeld und jeder verschachtelten Struktur; Oktober abgeschlossen
+      und exportiert (eingefrorenes Ist mit `nm`), November abgeschlossen, exportiert und in Korrektur (Revision mit Lohnzeilen
+      [Personalnummer, Lohnart, Stunden], Verlauf mit Begründung, Namen Handelnder). */
+  function maximalerBetrieb() {
+    const m = betriebA();
+    const P = m.personen.map((p) => p.id), D = m.dienstarten.map((d) => d.id);
+    m.personen.forEach((p, i) => Object.assign(p, { vorname: `PERSONNAMEX-V-${i}`, nachname: `PERSONNAMEX-N-${i}`, personalnummer: `PNRX-${i}`,
+      iban: `IBANX-${i}`, steuerId: `STEUERX-${i}`, sozialversicherung: `SVNRX-${i}`, gehalt: `LOHNX-G-${i}`, lohn: `LOHNX-L-${i}`, notiz: `NOTIZX-P-${i}`,
+      notizen: `NOTIZX-PN-${i}`, email: `KONTAKTX-${i}@example.invalid`, telefon: `KONTAKTX-T-${i}`, mobil: `KONTAKTX-M-${i}`, anschrift: `KONTAKTX-A-${i}`,
+      notfallkontakt: `KONTAKTX-N-${i}`, notfall: `KONTAKTX-NF-${i}`, urlaubshinweis: `NOTIZX-UH-${i}`, kuenftigesFeld: { geheim: `UNBEKANNTX-${i}` },
+      kompetenzNachweise: [{ kompetenzId: "k-x", ab: "2026-01-01", bis: null, zurueckgenommen: null, durch: `HANDELNDX-KN-${i}` }],
+      qualNachweise: [{ qualId: "q-x", vorhanden: true, ablauf: "2027-01-01", durch: `HANDELNDX-QN-${i}`, notiz: `NOTIZX-QN-${i}` }],
+      rolleVerlauf: [{ rolle: "mitarbeiter", ab: "2020-01-01", durch: `HANDELNDX-RV-${i}` }] }));
+    m.zuschlaege = [{ id: "z-sa", art: "samstag", name: "Samstag", prozent: 10, aktiv: true }, { id: "z-so", art: "sonntag", name: "Sonntag", prozent: 50, aktiv: true }];
+    m.erfassung = {}; m.einstempeln = {};
+    for (const mon of [OKT, NOV]) for (const p of P) for (const t of ["13", "14", "15"]) {
+      m.abweichungen[`${p}|${mon}-${t}`] = D[0];
+      m.erfassung[`${p}|${mon}-${t}`] = { start: null, ende: null, bestaetigt: true, grund: "" };
+    }
+    let x = schritt(abschliessen(m, { monat: OKT, trotzPrueffaellen: true }, HANDELND, new Date("2026-11-02T10:00:00.000Z"), "ma-okt", "2026-11-02"));
+    x = exportieren(x, OKT, "le-okt", "2026-11-03T10:00:00.000Z");
+    x = schritt(abschliessen(x, { monat: NOV, trotzPrueffaellen: true }, HANDELND, new Date("2026-12-02T10:00:00.000Z"), "ma-nov", "2026-12-02"));
+    x = exportieren(x, NOV, "le-nov", "2026-12-03T10:00:00.000Z");
+    x = schritt(korrekturBeginnen(x, { monat: NOV, anlass: "fehler", grund: "GRUNDX-Korrektur wegen Krankheit" }, HANDELND,
+      new Date("2026-12-04T10:00:00.000Z"), "kb-nov"));
+    const sa = (i) => ({ id: `sa-${i}`, status: "offen", von: { personId: P[i], name: `HANDELNDX-SA-${i}`, rolle: "mitarbeiter" }, grund: `GRUNDX-SA-${i}`,
+      entschieden: { durch: { personId: P[0], name: "HANDELNDX-ENT", rolle: "leitung" }, wann: JETZT, begruendung: "GRUNDX-ABGELEHNT" } });
+    Object.assign(x.erfassung, {
+      [`${P[0]}|${NOV}-20`]: { start: "06:00", ende: "17:30", bestaetigt: false, pause: 30, grund: "LANGER_DIENST GRUNDX-ERF-lang", korrigiert: true, selbstauskunft: sa(0) },
+      [`${P[1]}|${NOV}-21`]: { start: "06:00", ende: "14:00", bestaetigt: true, grund: "GRUNDX-ERF-frei", korrigiert: true, selbstauskunft: sa(1) },
+      [`${P[2]}|${NOV}-22`]: { start: "06:00", ende: "14:00", bestaetigt: false, ungeplant: true, grund: "GRUNDX-ERF-ungeplant" },
+      [`${P[3]}|${NOV}-23`]: { start: "22:00", ende: "06:00", bestaetigt: false, grund: "OFFLINE_PRUEFEN GRUNDX-ERF-offline" },
+      [`${P[4]}|${YM}-02`]: { start: "06:00", ende: "15:00", bestaetigt: false, grund: "PAUSE_ZU_LANG GRUNDX-ERF-pause" },
+    });
+    x.einstempeln[`${P[0]}|${NOV}-20`] = { startAm: `${NOV}-20T06:00:00.000Z`, endeAm: `${NOV}-20T17:30:00.000Z`, markierungen: [], notiz: "NOTIZX-STEMPEL" };
+    x.abwesenheiten = [{ id: "ab1", personId: P[3], art: "krank", von: `${YM}-07`, bis: `${YM}-09`, notiz: "NOTIZX-AB-krank", grund: "GRUNDX-AB",
+      anmerkung: "GRUNDX-AB-anm", nachweis: "NACHWEISX-AB" }, { id: "ab2", personId: P[4], art: "urlaub", von: `${YM}-14`, bis: `${YM}-18`, notiz: "NOTIZX-AB-urlaub" }];
+    x.einspruenge = [{ id: "e1", personId: P[5], datum: `${YM}-03`, dienstId: D[0], zeit: "03.12. 10:00", text: "GRUNDX-EINSPRUCH" }];
+    x.unterschreitungen = [{ id: "u1", datum: `${YM}-02`, dienstId: D[2], grund: "BEGRUENDETX-Unterschreitung", durch: "HANDELNDX-U", zeit: "02.12. 08:00" }];
+    x.bestaetigungen = [{ id: "b1", personId: P[1], datum: `${YM}-05`, dienstId: D[0], aktion: "zuweisen", stufe: "warn", befunde: [{ regel: "ruhezeit", stufe: "warn" }],
+      regelIds: ["ruhezeit"], grundArt: "sonstiges", grund: "GRUNDX-BEST", ohneGrund: false, gelesen: false, durch: "HANDELNDX-BEST", durchId: P[0], rolle: "leitung",
+      zeit: JETZT, regelstand: null, behoben: null }];
+    x.freigaben = { [NOV]: { stand: 1, zeit: "01.11. 10:00", durch: "HANDELNDX-FREIGABE" } };
+    x.paketGrundlage = [{ paket: "pflege", datum: "2026-01-01", preis: 1, intervall: "monatlich", von: "HANDELNDX-PG", notiz: "NOTIZX-PAKET" }];
+    x.paketZustimmungen = [{ paket: "pflege", datum: "2026-01-01", preis: 1, intervall: "monatlich", von: "HANDELNDX-PZ" }];
+    x.einstellungen = { ...x.einstellungen, modulprotokoll: [{ am: JETZT, text: "GRUNDX-MODUL", durch: "HANDELNDX-MODUL" }] };
+    Object.assign(x, { nachrichten: [{ id: "n1", text: "NACHRICHTX" }], anfragen: [{ id: "a1", personId: P[0], text: "GRUNDX-ANFRAGE" }],
+      krankmeldungen: [{ id: "k1", personId: P[0], notiz: "NOTIZX-KRANK" }], dienstbuch: [{ id: "d1", text: "NOTIZX-DIENSTBUCH", durch: "HANDELNDX-DB" }],
+      kontakt: "KONTAKTX-BETRIEB", lohnarten: { mehrarbeit: { nr: "LOHNX-ART" } } });
+    return x;
+  }
+  /** Jede Fundstelle eines Markers (Wert oder Schlüssel) mit Pfad (Listenindex `[]`). */
+  const fundstellen = (x, pfad, aus) => {
+    if (typeof x === "string") { for (const mk of ALLE) if (x.includes(mk)) aus.push({ pfad, mk }); }
+    else if (Array.isArray(x)) x.forEach((e) => fundstellen(e, `${pfad}.[]`, aus));
+    else if (x && typeof x === "object")
+      for (const [k, v] of Object.entries(x)) {
+        for (const mk of ALLE) if (k.includes(mk)) aus.push({ pfad: `${pfad}.<schluessel>`, mk });
+        fundstellen(v, `${pfad}.${k}`, aus);
+      }
+    return aus;
+  };
+  /** Verstöße im GANZEN Faden: Marker außerhalb ihrer erlaubten Pfade (Struktur) und NIE-Marker im serialisierten Text (JSON, v8.serialize
+      als Latin-1 und UTF-16 — v8 schreibt Zeichenketten ein- oder zweibytig). */
+  const verstoesseFaden = (b) => {
+    const v = fundstellen(b, "", []).map((f) => ({ ...f, pfad: f.pfad.slice(1) }))
+      .filter((f) => !(f.mk in ERLAUBT_AN && ERLAUBT_AN[f.mk].test(f.pfad))).map((f) => `${f.mk} @ ${f.pfad}`);
+    const roh = v8.serialize(b);
+    const texte = [JSON.stringify(b), roh.toString("latin1"), roh.toString("utf16le")];
+    for (const mk of NIE) if (texte.some((t) => t.includes(mk))) v.push(`${mk} (serialisiert)`);
+    return [...new Set(v)].sort();
+  };
+  /** Die Projektion bis zu dieser Korrektur (Kopf af9ef42d): die neu geformten Felder unprojiziert, die drei entfernten Felder dabei,
+      verschachtelte Personeneinträge unverändert. */
+  const altePfadProjektion = (m, b) => ({ ...b, personen: m.personen.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => ERLAUBT.has(k)))),
+    ...Object.fromEntries(["abwesenheiten", ABSCHLUSS_FELD, "erfassung", "unterschreitungen", "einspruenge", "freigaben", "bestaetigungen", "paketGrundlage",
+      "paketZustimmungen"].map((f) => [f, m[f]])) });
+  const LAEUFE = [["vorschlag", { freigabe: true }], ["vorschlag", { freigabe: true, aggregate: true }], ["verbessern", {}]];
+  const rechne = (bestand, [art, optionen]) => rechnen({ art, bestand, ym: YM, heute: HEUTE, optionen });
+
+  it("Voraussetzungen: der volle Betrieb trägt jedes bisherige Leck (nm, Revisions-Lohnzeilen mit Personalnummer, Freitext-Gründe, Namen)", () => {
+    const m = maximalerBetrieb();
+    const nov = m[ABSCHLUSS_FELD][NOV];
+    expect(nov.korrektur && nov.korrektur.offen).toBe(true);
+    expect(nov.revisionen[0].zeilen.length).toBeGreaterThan(0);
+    expect(nov.revisionen[0].zeilen.every((z) => /^PNRX-\d+$/.test(z[0]))).toBe(true);           // [Personalnummer, Lohnart, Stunden]
+    expect(nov.verlauf.some((e) => /GRUNDX/.test(e.grund || ""))).toBe(true);
+    expect(m[ABSCHLUSS_FELD][OKT]).toMatchObject({ abgeschlossen: true, schema: 3 });
+    expect(Object.values(m[IST_EINGEFROREN]).some((e) => e && Array.isArray(e.nm) && /^PNRX/.test(e.nm[0]))).toBe(true);
+    const voll = verstoesseFaden(m);
+    for (const mk of NIE) expect(voll.some((v) => v.startsWith(`${mk} `)), mk).toBe(true);           // jeder Marker ist wirklich im Bestand
+  });
+
+  it("NIE-Wächter: im ganzen Faden keine Personalnummer, IBAN, Steuer-ID, SV-Nr., Lohn, Notiz, Freitext-Grund, Kontakt, Name Handelnder; Namen nur an personen[].vorname/nachname", () => {
+    const m = maximalerBetrieb();
+    const b = projektionFuerFaden(m);
+    expect(verstoesseFaden(b)).toEqual([]);
+    const erlaubt = fundstellen(b, "", []).map((f) => `${f.mk} @ ${f.pfad.slice(1)}`);
+    expect([...new Set(erlaubt)].sort()).toEqual(["BEGRUENDETX @ unterschreitungen.[].grund", "PERSONNAMEX @ personen.[].nachname", "PERSONNAMEX @ personen.[].vorname"]);
+    expect(["bestaetigungen", "paketGrundlage", "paketZustimmungen", "einstempeln", "lohnarten", "nachrichten", "anfragen", "krankmeldungen", "dienstbuch", "kontakt"]
+      .filter((f) => f in b)).toEqual([]);
+    /* Monatsabschluss je Monat nur die gelesenen Schlüssel; Erfassung nur Zeiten und Grund-Kennung. */
+    for (const e of Object.values(b[ABSCHLUSS_FELD])) expect(Object.keys(e).every((k) => ABSCHLUSS_FADEN_FELDER.includes(k))).toBe(true);
+    expect(b[ABSCHLUSS_FELD][OKT]).toEqual({ abgeschlossen: true, schema: 3, lohnexport: {} });
+    expect(Object.values(b.erfassung).every((e) => Object.keys(e).every((k) => ERFASSUNG_FADEN_FELDER.includes(k) || k === "grund"))).toBe(true);
+    expect([...new Set(Object.values(b.erfassung).map((e) => e.grund))].sort()).toEqual(["", "LANGER_DIENST", "OFFLINE_PRUEFEN", "PAUSE_ZU_LANG"]);
+  });
+
+  it("Mutation: jedes der drei bisherigen Lecks einzeln durchgelassen (nm, monatsabschluss.revisionen, Freitext-Grund) ⇒ rot; ebenso jedes andere Formfeld", () => {
+    const m = maximalerBetrieb();
+    const b = projektionFuerFaden(m);
+    const mit = (f, w = m[f]) => verstoesseFaden({ ...b, [f]: w });
+    /* 1. nm (Review B-2) */
+    expect(mit(IST_EINGEFROREN)).toEqual(expect.arrayContaining([expect.stringMatching(/^PNRX @ istEingefroren\..*\.nm\.\[\]$/)]));
+    /* 2. monatsabschluss.revisionen (Review B-3): nur die Revisionen zurück ⇒ Personalnummer aus den Lohnzeilen */
+    const nurRev = Object.fromEntries(Object.entries(b[ABSCHLUSS_FELD]).map(([mon, e]) => [mon, { ...e, revisionen: m[ABSCHLUSS_FELD][mon].revisionen }]));
+    expect(mit(ABSCHLUSS_FELD, nurRev)).toEqual(expect.arrayContaining([`PNRX @ monatsabschluss.${NOV}.revisionen.[].zeilen.[].[]`]));
+    expect(mit(ABSCHLUSS_FELD)).toEqual(expect.arrayContaining([expect.stringMatching(/^GRUNDX @ monatsabschluss\..*\.verlauf\.\[\]\.grund$/),
+      expect.stringMatching(/^HANDELNDX @ monatsabschluss\./)]));
+    /* 3. Freitext-Grund: Ist-Erfassung und Abwesenheit unprojiziert */
+    expect(mit("erfassung")).toEqual(expect.arrayContaining([expect.stringMatching(/^GRUNDX @ erfassung\..*\.grund$/)]));
+    expect(mit("abwesenheiten")).toEqual(expect.arrayContaining(["GRUNDX @ abwesenheiten.[].grund", "NOTIZX @ abwesenheiten.[].notiz", "NACHWEISX @ abwesenheiten.[].nachweis"]));
+    /* Jedes Formfeld und jedes entfernte Feld: unprojiziert ⇒ rot (der Wächter ist generisch, nicht auf die drei Fälle zugeschnitten). */
+    for (const f of [...Object.keys(FADEN_FORMEN), "bestaetigungen", "paketGrundlage", "paketZustimmungen"]) expect(mit(f).length, f).toBeGreaterThan(0);
+    expect(mit("personen", m.personen.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => ERLAUBT.has(k))))))
+      .toEqual(expect.arrayContaining(["HANDELNDX @ personen.[].kompetenzNachweise.[].durch", "NOTIZX @ personen.[].qualNachweise.[].notiz"]));
+  });
+
+  it("alles, was die Rechenkette liest, bleibt in der Projektion (tiefe Aufzeichnung ALLER Faden-Felder auf dem alten Pfad); Mutation ⇒ rot", () => {
+    const m = maximalerBetrieb();
+    const b = projektionFuerFaden(m);
+    const alt = altePfadProjektion(m, b);
+    /** Gelesene Pfade (nur vorhandene eigene Schlüssel) über alle Faden-Einstiege. */
+    const gelesen = new Map();
+    const huelle = (o, pfad) => new Proxy(o, {
+      get: (t, k, r) => {
+        const w = Reflect.get(t, k, r);
+        if (typeof k !== "string" || !Object.prototype.hasOwnProperty.call(t, k)) return w;
+        const p = [...pfad, k];
+        gelesen.set(p.join("\u0000"), p);
+        return w && typeof w === "object" ? huelle(w, p) : w;
+      },
+    });
+    for (const lauf of LAEUFE) {
+      const c = structuredClone(alt);
+      for (const f of Object.keys(c)) if (c[f] && typeof c[f] === "object") c[f] = huelle(c[f], [f]);
+      expect(rechne(c, lauf).ok, lauf[0]).toBe(true);
+    }
+    const fehlt = (ziel) => [...gelesen.values()].filter((p) => {
+      let o = ziel;
+      for (const k of p) { if (!o || typeof o !== "object" || !Object.prototype.hasOwnProperty.call(o, k)) return true; o = o[k]; }
+      return false;
+    }).map((p) => p.join("."));
+    expect(gelesen.size).toBeGreaterThan(200);
+    expect(fehlt(b)).toEqual([]);
+    /* Die Aufzeichnung greift in den neu geformten Feldern (sonst bewiese sie nichts). */
+    const felder = new Set([...gelesen.values()].map((p) => p[0]));
+    for (const f of ["personen", "abwesenheiten", ABSCHLUSS_FELD, "erfassung", "unterschreitungen", "einspruenge", "freigaben", IST_EINGEFROREN])
+      expect(felder.has(f), f).toBe(true);
+    const imAbschluss = new Set([...gelesen.values()].filter((p) => p[0] === ABSCHLUSS_FELD && p.length > 2).map((p) => p[2]));
+    expect([...imAbschluss].filter((k) => !ABSCHLUSS_FADEN_FELDER.includes(k))).toEqual([]);
+    expect(imAbschluss.has("abgeschlossen")).toBe(true);
+    for (const f of ["bestaetigungen", "paketGrundlage", "paketZustimmungen"]) expect(felder.has(f), f).toBe(false);
+    /* Mutation: fehlt ein gelesener Schlüssel in der Projektion (z. B. `abgeschlossen`), schlägt der Wächter an. */
+    const ohne = { ...b, [ABSCHLUSS_FELD]: Object.fromEntries(Object.entries(b[ABSCHLUSS_FELD]).map(([mon, e]) => {
+      const { abgeschlossen: _x, ...r } = e; void _x; return [mon, r]; })) };
+    expect(fehlt(ohne).some((p) => p.startsWith(`${ABSCHLUSS_FELD}.`) && p.endsWith(".abgeschlossen"))).toBe(true);
+  });
+
+  it("Ergebnisgleichheit (Vorschlag mit Bericht, mit Aggregaten, Verbessern): voller Betrieb, alter und neuer Pfad byte-gleich; Nachricht kleiner", () => {
+    const m = maximalerBetrieb();
+    const b = projektionFuerFaden(m);
+    const alt = altePfadProjektion(m, b);
+    for (const lauf of LAEUFE) {
+      const voll = rechne(structuredClone(m), lauf);
+      expect(voll.ok, lauf[0]).toBe(true);
+      const text = JSON.stringify(voll);
+      expect(JSON.stringify(rechne(structuredClone(alt), lauf)), `${lauf[0]} alt`).toBe(text);
+      expect(JSON.stringify(rechne(structuredClone(b), lauf)), `${lauf[0]} neu`).toBe(text);
+      if (lauf[0] === "vorschlag") expect(voll.ergebnis.planer.status).toBe("ok");
+    }
+    expect(v8.serialize(b).length).toBeLessThan(v8.serialize(alt).length);
+  });
+
+  it("Fingerabdruck v: 3: gleich für vollen Betrieb und Projektion; Monatsabschluss, Erfassung, Unterschreitungen, Einsprüche, Freigaben und Abwesenheits-Freitexte ändern ihn nicht", () => {
+    const m = maximalerBetrieb();
+    const basis = vorschlagBasis(m, YM);
+    expect(vorschlagBasis(projektionFuerFaden(m), YM)).toBe(basis);
+    expect(vorschlagBasis({ ...m, [ABSCHLUSS_FELD]: {}, [IST_EINGEFROREN]: {}, erfassung: {}, unterschreitungen: [], einspruenge: [], freigaben: {} }, YM)).toBe(basis);
+    const abw = (f) => vorschlagBasis({ ...m, abwesenheiten: m.abwesenheiten.map((a, i) => (i === 0 ? f(a) : a)) }, YM);
+    for (const k of PLANER_ABWESENHEIT_OHNE) expect(abw((a) => ({ ...a, [k]: "anders" })), k).toBe(basis);
+    expect(abw((a) => ({ ...a, art: "urlaub" }))).not.toBe(basis);
+    const durch = structuredClone(m);
+    durch.personen[0].kompetenzNachweise[0].durch = "anders";
+    expect(vorschlagBasis(durch, YM)).toBe(basis);
+  });
+
+  it("Drift: Grund-Kennungen = die Präfixe, nach denen istdaten.mjs fragt; Abwesenheits-Ausschluss = Art.-9-Katalog (sicht.mjs)", () => {
+    const t = readFileSync(new URL("../server/lib/istdaten.mjs", import.meta.url), "utf8");
+    const gefragt = new Set([...t.matchAll(/grund\.startsWith\("([A-Z_]+)"\)/g)].map((x) => x[1]));
+    for (const x of t.matchAll(/\/\^\(([A-Z_|]+)\)\//g)) for (const k of x[1].split("|")) gefragt.add(k);
+    expect([...gefragt].sort()).toEqual([...ERFASSUNG_GRUND_KENNUNGEN].sort());
+    expect([...PLANER_ABWESENHEIT_OHNE].sort()).toEqual(ART9_FELDER.abwesenheit.map((f) => f.feld).sort());
   });
 });

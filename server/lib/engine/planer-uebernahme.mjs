@@ -127,6 +127,25 @@ export const PLANER_PERSONENFELDER = Object.freeze(["id", "vorname", "nachname",
   "nachtvorsorge", "geburtstag", "geburtsdatum", "schichtmodellZuordnungen"]);
 const PLANER_FELD = new Set(PLANER_PERSONENFELDER);
 /**
+ * Schlüssel, die in Einträgen VERSCHACHTELTER Listen zugelassener Personenfelder (z. B. `kompetenzNachweise[].durch` = Name der eintragenden
+ * Person, `qualNachweise`) nicht an den Planer gehen: Namen Handelnder und Freitexte. Kein Rechenweg liest sie (tiefe Proxy-Aufzeichnung,
+ * pruefungen/intelligence-planer-projektion.test.js Abschnitt 6). Korrektur nach Review (PR #687, B-3: generisch statt Einzelloch).
+ */
+export const PLANER_VERSCHACHTELT_OHNE = Object.freeze(["durch", "notiz", "notizen", "grund", "kommentar", "bemerkung", "begruendung"]);
+/**
+ * Schlüssel einer Abwesenheit, die nicht an den Planer gehen: die Freitexte und Nachweise des Art.-9-Katalogs (sicht.mjs
+ * ART9_FELDER.abwesenheit, Gleichstand geprüft) — bei Krankheit Gesundheitsangaben. Gelesen werden nur `personId`, `art`, `von`, `bis`
+ * (Aufzeichnung wie oben). Gilt für Faden UND Fingerabdruck (sonst wiche die Basis der Projektion vom vollen Betrieb ab).
+ */
+export const PLANER_ABWESENHEIT_OHNE = Object.freeze(["notiz", "grund", "anmerkung", "nachweis"]);
+const ohneSchluessel = (o, ohne) => Object.fromEntries(Object.entries(o).filter(([k]) => !ohne.includes(k)));
+/** `abwesenheiten` für Planer und Fingerprint: jeder Eintrag ohne PLANER_ABWESENHEIT_OHNE. Unlesbares bleibt. Rein. */
+export function abwesenheitenFuerPlaner(liste) {
+  return Array.isArray(liste) ? liste.map((a) => (istObjekt(a) ? ohneSchluessel(a, PLANER_ABWESENHEIT_OHNE) : a)) : liste;
+}
+/** Ein zugelassenes Personenfeld: Listen von Objekten ohne PLANER_VERSCHACHTELT_OHNE je Eintrag; alles andere unverändert. */
+const personenWert = (v) => (Array.isArray(v) ? v.map((x) => (istObjekt(x) ? ohneSchluessel(x, PLANER_VERSCHACHTELT_OHNE) : x)) : v);
+/**
  * `personen` für Planer und Fingerprint: jede Person nur mit den Feldern der Positivliste (`liste`, Standard PLANER_PERSONENFELDER; ein anderer
  * Wert nur in Prüfungen). Unlesbares (keine Liste, kein Objekt) bleibt unverändert, damit es im Fingerprint sichtbar bleibt. Rein.
  * @param {any} personen @param {readonly string[]} [liste]
@@ -134,7 +153,7 @@ const PLANER_FELD = new Set(PLANER_PERSONENFELDER);
 export function personenFuerPlaner(personen, liste = PLANER_PERSONENFELDER) {
   const erlaubt = liste === PLANER_PERSONENFELDER ? PLANER_FELD : new Set(liste);
   return Array.isArray(personen)
-    ? personen.map((p) => (istObjekt(p) ? Object.fromEntries(Object.entries(p).filter(([k]) => erlaubt.has(k))) : p))
+    ? personen.map((p) => (istObjekt(p) ? Object.fromEntries(Object.entries(p).filter(([k]) => erlaubt.has(k)).map(([k, v]) => [k, personenWert(v)])) : p))
     : personen;
 }
 
@@ -154,14 +173,16 @@ export function vorschlagBasis(m, ym) {
     const roh = hat(m, ANGEHEFTET_FELD) ? m[ANGEHEFTET_FELD] : undefined;
     const anh = roh === undefined ? null : istObjekt(roh) ? Object.fromEntries(Object.entries(roh).filter(([k]) => imFenster(k))) : { _unlesbar: stabil(roh) };
     const abw = Array.isArray(m.abwesenheiten)
-      ? m.abwesenheiten.filter((a) => !istObjekt(a) || typeof a.von !== "string" || typeof a.bis !== "string" || (a.von <= bis && a.bis >= von)).map(stabil).sort()
+      ? abwesenheitenFuerPlaner(m.abwesenheiten).filter((a) => !istObjekt(a) || typeof a.von !== "string" || typeof a.bis !== "string" || (a.von <= bis && a.bis >= von)).map(stabil).sort()
       : { _form: typeof m.abwesenheiten };
     const einst = istObjekt(m.einstellungen) ? Object.fromEntries(Object.entries(m.einstellungen).filter(([k]) => k !== "modulprotokoll")) : { _form: stabil(m.einstellungen) };
     const regeln = {};
     for (const f of REGELFELDER) if (hat(m, f)) regeln[f] = f === "personen" ? personenFuerPlaner(m[f]) : m[f];
     for (const f of Object.keys(m).filter((k) => /schichtmodell/i.test(k))) regeln[f] = m[f];
     /* v: 3 — Personen nur mit der Positivliste PLANER_PERSONENFELDER (datensparsame Planer-Projektion); v: 2 (T0) schloss nur
-       BASIS_OHNE_PERSONENFELDER aus. Ein mit v: 2 gehaltener Vorschlag passt nie mehr ⇒ `seit-vorschlag-geaendert` bzw. `veraltet`. */
+       BASIS_OHNE_PERSONENFELDER aus. Ein mit v: 2 gehaltener Vorschlag passt nie mehr ⇒ `seit-vorschlag-geaendert` bzw. `veraltet`.
+       Seit Review B-3 (im selben, noch nicht ausgelieferten Schritt, daher weiter v: 3): Abwesenheiten ohne PLANER_ABWESENHEIT_OHNE,
+       verschachtelte Personeneinträge ohne PLANER_VERSCHACHTELT_OHNE — wie im Faden. */
     const text = stabil({ v: 3, ym, abweichungen: ab, angeheftet: anh, abwesenheiten: abw, einstellungen: einst, regeln });
     return `sha256:${sha256Hex(text)}`;
   } catch {
