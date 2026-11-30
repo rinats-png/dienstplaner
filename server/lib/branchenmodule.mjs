@@ -45,6 +45,8 @@ import { REGELN_BRANCHEN } from "./branchenkatalog.mjs";
 import { kanonischerStatus, regelGeprueft } from "./regelstatus.mjs";
 /* Gegenseitiger Import (nur in Funktionen gelesen): die Registerwache der fünf älteren Module. */
 import { altmoduldatenVerwerfen } from "./modul-altwege.mjs";
+/* Gegenseitiger Import (nur in Funktionen gelesen): die Form eines Postenwechsels für das Wertschema der Berichtigung. */
+import { postenAbschnitte } from "./modul-posten.mjs";
 
 /**
  * Status eines Moduls.
@@ -133,8 +135,18 @@ export const PARAMETER_TYPEN = Object.freeze(["boolean", "zahl", "text", "auswah
 const kennungenVon = (liste, unter) => new Set((Array.isArray(liste) ? liste : []).flatMap((x) =>
   (x && typeof x === "object" && Array.isArray(x[unter]) ? x[unter] : []).map((y) => (y && typeof y === "object" ? y.id : undefined)))
   .filter((id) => typeof id === "string" && id !== ""));
-/** Berichtigung postenPlan: ein Posten, den es im Betrieb gibt (objekte[].posten[].id). */
+/** Ein Posten, den es im Betrieb gibt (objekte[].posten[].id). */
 const bekannterPosten = (w, m) => typeof w === "string" && kennungenVon(m && m.objekte, "posten").has(w);
+/** Berichtigung postenPlan (R2, Betreiberentscheidung 2026-11-30, Option A): eine bekannte Posten-Kennung ODER ein Postenwechsel
+    in gültiger Form (postenAbschnitte: W1/W13, Reihenfolge, Folgeposten verschieden), dessen Posten alle im Betrieb bekannt sind
+    (Waisenschutz: kein Verweis auf einen Posten, den es nicht gibt). Ob der Wechsel zum Dienst passt, prüft der Schreibweg
+    zusätzlich (PW-4, postenZusammen mit `dienst`). */
+const bekannterPostenOderWechsel = (w, m) => {
+  if (typeof w === "string") return bekannterPosten(w, m);
+  if (!Array.isArray(w)) return false;
+  const a = postenAbschnitte(w);
+  return !!a && a.every((x) => bekannterPosten(x.posten, m));
+};
 /** Berichtigung bereichsPlan: ein Bereich, den es im Betrieb gibt (einheiten[].bereiche[].id). */
 const bekannterBereich = (w, m) => typeof w === "string" && kennungenVon(m && m.einheiten, "bereiche").has(w);
 /** Berichtigung funktionsPlan: ein Funktionsbereich, den es im Betrieb gibt (funktionsbereiche[].id). */
@@ -165,10 +177,12 @@ export const BRANCHENMODULE = Object.freeze([
   /* Sicherheit */
   modul({ id: "posten", merkmal: "posten", name: "Objektbezogene Posten", pakete: ["sicherheit"],
     beschreibung: "Objekte mit Posten, Sollbesetzung und Anforderungen je Posten; Einteilung auf Posten.",
-    /* server/lib/modul-posten.mjs: zwei Betriebsfelder (Positivkatalog in sicht.mjs, RECHTEMATRIX). Die Posten-Dienstarten
-       des Bestands (posten:true/quelle) bleiben unverändert (Matrix G10 a). */
+    /* modul-posten.mjs: zwei Betriebsfelder (Positivkatalog sicht.mjs, RECHTEMATRIX); Posten-Dienstarten des Bestands unverändert (G10 a).
+       ausnahmeUi (R2, Option A): Die Karte berichtigt auch Postenwechsel-Abschnittslisten (Textform postenWertText/postenWertAusText,
+       src/module/ausnahmeweg.js); Wertschema bekannterPostenOderWechsel, Dienstprüfung und Waisenschutz im Schreibweg
+       (wp19-modul-rest-nachweis §2a, pruefungen/modul-posten-berichtigung.test.js). Status bleibt „geplant“. */
     datenfelder: ["objekte", "postenPlan"], personenfelder: ["postenPlan"], sachfelder: ["objekte"], regelIds: ["POSTEN-BESETZUNG-01", "POSTEN-QUAL-01"],
-    berichtigungsWerte: Object.freeze({ postenPlan: bekannterPosten }) }),
+    ausnahmeUi: true, berichtigungsWerte: Object.freeze({ postenPlan: bekannterPostenOderWechsel }) }),
   modul({ id: "wachbuch", merkmal: "wachbuch", name: "Wachbuch", pakete: ["sicherheit"], mitbestimmung: true,
     beschreibung: "Fortlaufende Einträge je Objekt und Dienst (Vorkommnisse, Kontrollgänge, Übergaben), Nachträge statt Änderung.",
     /* server/lib/modul-wachbuch.mjs: eigenes Betriebsfeld `wachbuch`, Form „Kennung|Tag“ (W1 a); der Verfasser je
@@ -187,7 +201,7 @@ export const BRANCHENMODULE = Object.freeze([
   modul({ id: "bereichsplan", merkmal: "bereichsplan", name: "Bereichs- und Wachabteilungsplanung", pakete: ["pflege"],
     beschreibung: "Zuordnung der Personen eines Dienstes zu Bereichen (Tageseinsatzplan) mit Besetzung je Bereich.",
     /* server/lib/modul-bereichsplan.mjs: Bereiche je Einheit (einheiten[].bereiche) und das Betriebsfeld bereichsPlan. */
-    datenfelder: ["bereichsPlan"], personenfelder: ["bereichsPlan"], regelIds: ["BEREICH-BESETZUNG-01"],
+    datenfelder: ["bereichsPlan"], personenfelder: ["bereichsPlan"], ausnahmeUi: true, regelIds: ["BEREICH-BESETZUNG-01"],
     berichtigungsWerte: Object.freeze({ bereichsPlan: bekannterBereich }) }),
   modul({ id: "pflegequal", merkmal: "pflegequal", name: "Pflegequalifikationen", pakete: ["pflege"],
     beschreibung: "Qualifikationsniveaus und Betreuungskräfte nach § 43b SGB XI in der Besetzung je Dienst.",

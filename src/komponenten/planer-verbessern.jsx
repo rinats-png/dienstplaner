@@ -1,7 +1,7 @@
 /* ==========================================================================
    PLAN VERBESSERN (WP-I9 PR-C, Oberfläche für Leitung und Planung): Änderungsliste zu einem bestehenden Plan ansehen, Teilmenge prüfen,
-   übernehmen oder ablehnen und eine Übernahme zurücknehmen. NOCH NICHT EINGEHÄNGT: Die Komponente wird eigenständig geliefert; das Einhängen in den
-   Monatsplan (src/ansichten/planer-vorschlag.jsx bzw. monatsplan.jsx, beide gepinnt) braucht eine ausdrückliche Pin-Freigabe des Betreibers.
+   übernehmen oder ablehnen und eine Übernahme zurücknehmen. EINGEHÄNGT im Monatsplan (src/ansichten/monatsplan.jsx, hinter PLANER_AN, nach dem Planvorschlag;
+   Pin 225 → 227 Zeilen vom Betreiber genehmigt am 30.11.2026 13:13).
 
    Ablauf (jeder Schritt ein ausdrücklicher Klick, nie automatisch):
    1. „Plan begutachten“ (Server: POST /api/planer-verbessern, rechnet im Hintergrund). Ohne Freigabe des Planers ist der Knopf aus und sagt warum.

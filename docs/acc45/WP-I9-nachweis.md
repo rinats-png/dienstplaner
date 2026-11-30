@@ -319,9 +319,9 @@ Erster Lauf (Kopf d50499ea, Serie): M1–M17, 16 getötet, 1 überlebend (M13, g
 - **Datenintegrität:** Rücknahme verlangt alle Schlüssel exakt; der Datensatz liegt am Betrieb und wird nur von dieser Aktion geschrieben (NUR_SERVER, `bestand-anlegen` verwirft, PUT füllt zurück); die Wiederherstellung verwirft ihn jetzt auch für Planvorschlag-Datensätze (Verhaltensänderung gegenüber #614). Zwischen Liste und Übernahme schützt der Basis-Fingerprint (Monat ± 31 Tage); `freigaben` ist nicht Teil der Basis, darum eigene Prüfung.
 - **Veröffentlichung:** Prüfung über `freigegebeneMonate` je Weg; der Entwurfsweg ist die bestehende Rücknahme der Freigabe (Kehrseite oben). Die Rangregel in der Nachrechnung ist wie B5-M1 in PR-A in allen gebauten Fällen durch „Befund weg“ und „kein neuer Befund“ schon erfüllt (siehe Mutation M13).
 
-## PR-C (Teil 1) Oberfläche: Aktionen, Liste der Rücknahmen, Komponente (nicht eingehängt)
+## PR-C (Teil 1) Oberfläche: Aktionen, Liste der Rücknahmen, Komponente (eingehängt in Teil 2, siehe unten)
 
-Stand: Komponente und Aktionen sind fertig und geprüft, aber NICHT in eine Ansicht eingehängt. Das Einhängen verändert gepinnte Dateien (`src/ansichten/planer-vorschlag.jsx`, `monatsplan.jsx`) und braucht eine ausdrückliche Pin-Freigabe des Betreibers.
+Stand von Teil 1: Komponente und Aktionen waren fertig und geprüft, aber noch NICHT in eine Ansicht eingehängt (eingehängt in Teil 2). Das Einhängen verändert gepinnte Dateien (`src/ansichten/planer-vorschlag.jsx`, `monatsplan.jsx`) und braucht eine ausdrückliche Pin-Freigabe des Betreibers.
 
 | Teil | Datei | Inhalt |
 |---|---|---|
@@ -332,3 +332,15 @@ Stand: Komponente und Aktionen sind fertig und geprüft, aber NICHT in eine Ansi
 | Prüfungen | `pruefungen/intelligence-planer-verbessern-rueckliste.test.js` (Server), `…-aktionen.test.js` (Client), `…-ui.test.js` (Komponente) | Rollen, Rumpf, Inhalt ohne Personendaten, Trennung der Listen und Betriebe, T0-Sperre, Frist; Wege/Felder/Fehlerfälle 409/410/422/429/503, Hintergrundauftrag; Ablauf, Fehler, Rücknahme, Monatswechsel, Mehrfachklick |
 
 Ablage: Die Komponente liegt bewusst in `src/komponenten/` und nicht in `src/ansichten/`: Eine neue Datei unter `src/ansichten/` würde die Kennzahlen der V4-Wächter (`v4-3b-querschnitt-1/-2`: Dateien 37, Zeilen 7266, farbrein 23, …) ändern. Beim Einhängen entscheidet der Betreiber, ob die Datei dorthin umzieht und die Pins folgen.
+
+## PR-C (Teil 2) Einhängen im Monatsplan (Branch `acc45/verbessern-einhaengen`)
+
+**Pin-Freigabe:** vom Betreiber genehmigt 30.11.2026 13:13: `src/ansichten/monatsplan.jsx` 225 → 227 Zeilen, nur für das Einhängen (ein Import, eine Einsatzzeile), nichts sonst. `src/ansichten/planer-vorschlag.jsx` bleibt 419 Zeilen (Querschnitt 7266 unverändert, die Komponente liegt weiter unter `src/komponenten/`). Die Fixture `pruefungen/fixtures/v4-radiusstufen-basis.json` bleibt unverändert: sie hält die Basis (git show) der Radius-Literale, nicht den aktuellen Stand (die Zeilenzahl 225 steht in keiner Fixture; die neue Prüfung hält jetzt 227).
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Einsatz | `src/ansichten/monatsplan.jsx` | `import { PlanerVerbessern } from "../komponenten/planer-verbessern.jsx";` und `{PLANER_AN && <PlanerVerbessern m={m} ym={ym} sitz={sitz} akt={akt} />}` unter dem Planvorschlag; ohne Freigabe des Planers (`PLANER_AN`) keine Fläche; Leitung und Planung (nicht Demo, nicht ohne Aktion) sehen sie geschlossen; es wird erst nach „Verbessern anzeigen“ und „Plan begutachten“ gerechnet |
+| Prüfung | `pruefungen/intelligence-planer-verbessern-einbindung.test.js` | Quelltext (ein Import, eine Zeile, hinter `PLANER_AN`, Pins 227/419), gerenderter Monatsplan je Rolle (Leitung/Planung ja; Schichtverantwortung, Betriebsrat, Beschäftigte, Demo, fehlende Aktion nein; Planvorschlag bleibt), Flächennamen der Browserprobe |
+| Browser | `e2e/intelligence-planer-verbessern.spec.mjs` | Testumgebung wie `intelligence-planer.spec.mjs`: geschlossene Fläche (axe), „Plan begutachten“ → 202 → Ergebnis, nichts übernommen (axe), Tastatur, Rollen ohne Fläche, dunkles Thema (axe); Flächen `verbessern-geschlossen`, `verbessern-begutachtet`, `verbessern-dunkel-offen`, keine Ausnahmen |
+
+**Nicht Teil dieses PR:** Übernahme und Rücknahme im Browser gegen den Testserver (nur Komponententest `…-ui.test.js` und Servertests); fachliche Abnahme der Verbesserungen; die Karte der Intelligence-Steuerung (Hauptschalter, Frage) bleibt wie bei B1.
