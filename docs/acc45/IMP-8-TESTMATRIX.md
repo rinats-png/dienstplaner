@@ -55,3 +55,9 @@ Alle Personen heißen „Testperson NN“ (Vorname „Fiktiv“), Personalnummer
 ## 5. Nicht geändert
 
 Kein Produktionscode, `IMPORT_DATEI_AKTIV` bleibt aus, IMP-6-Verdrahtung und E-25/E-26 unberührt. Bestehende Importtests unverändert grün (`import-parser`, `import-bestand-imp1`, `import-endpunkt`).
+
+## 6. Nachtrag 2026-11-30: Browser-E2E des Dateiwegs
+
+`e2e/import-datei.spec.mjs` (Projekt 1024x768, echter Testserver mit `CENTRIC_IMPORT_AKTIV`, nur dort gesetzt in `e2e/global-setup.mjs`; antwortet der Importweg 404, werden die Tests übersprungen) spielt den Dateiweg im Browser durch. Im Browser belegt, jeweils über die echte Oberfläche mit Server-Gegenprobe: F01 (CSV, Kommazahl, zwei Datumsformen, leere Zellen; D1), F05 (XLSX mit Datumszelle und Zahl; D3), F07 (ungültiges Datum nur „überspringen“; D1), F11 (Treffer über die Personalnummer, „klären“, Aktualisieren nur mit ausdrücklicher Bestätigung; D1/D2), F12 (leere Datei; D4b), F13 (Nicht-Tabelle mit Endung .csv; D4a), F19 (Pflichtspalte fehlt; D4c), dazu Übernahme, Abbrechen mit Verwerfen (D5), axe WCAG 2.2 AA (D6), Mandantentrennung (D7) und die Meldung bei ausgeschaltetem Server-Schalter (D4d, mit nachgestellter 404-Antwort). Die übrigen Fälle (F02, F03, F04, F06, F08, F09, F10, F14 bis F18, F20) bleiben auf Unit- und HTTP-Ebene belegt; ihre Browser-Breite lohnt erst bei einem Befund der Live-QA. Die Spalte E2E der Tabelle oben ist der Stand vom 2026-11-19.
+
+**Befund der Browser-Abnahme (behoben):** Die Oberfläche sendete keinen Anmeldekopf (`fetch` ohne `authorization`); der Server antwortete bei jedem Upload mit 401 `NICHT_ANGEMELDET`. Die Brückenprüfungen setzten den Kopf selbst und sahen das nicht. Behoben in `src/speicher.js` (`importAnfrage`, nur Adressen unter `/api/import/`) und `src/lib/import-schnittstelle.js`; Prüfung `pruefungen/import-anmeldekopf.test.js` (Produktionsweg gegen den echten Handler; Mutation: blankes `fetch` macht drei Prüfungen rot).
