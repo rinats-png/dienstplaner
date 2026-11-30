@@ -1431,6 +1431,8 @@ Reduzierung mit 413 abgelehnt“). Prüfungen: `pruefungen/wp48-fruehwarnung.tes
 - Staging-Messung bestanden: **offen** (dieser Rechner ist keine Referenz; die Ziele sind hier in keiner Zelle erreicht).
 - Browser-Abnahme mit Teilweg: `e2e/teilkonflikt.spec.mjs` gibt es, aber mit Schalter AUS und gestellten Antworten (`page.route`);
   **eine Spezifikation gegen den echten Server mit Schalter AN fehlt** (Ausführung nur in CI/isolierter Umgebung).
+  *Nachtrag 2026-11-30: umgesetzt, siehe 7.12 (`e2e/teilweg-echtserver.spec.mjs`, isolierter Testserver mit Schalter AN nur im
+  Kindprozess; lokal 3 von 3 Läufen grün; CI-Lauf siehe PR).*
 - Konfliktführung, Rollen/Mandantentrennung, gleichzeitige Änderungen: belegt durch `wp48-teilweg`, `wp48-5-*`, `wp48-6-kette`,
   `wp48-9-aktiver-weg` (Läufe siehe Bericht zum PR).
 - Backup/Restore: Epoche/409 `NEU_LADEN` belegt; `ablage-pruefen` auf einer Sicherungskopie vor dem Einschalten: offen.
@@ -1452,3 +1454,44 @@ Reduzierung mit 413 abgelehnt“). Prüfungen: `pruefungen/wp48-fruehwarnung.tes
   den offenen Freigabebedingungen oben (echte E2E mit Schalter AN, `ablage-pruefen` auf Sicherungskopie).
 - **C — volle Ziele 4.4 (400 × 36):** braucht Lesen nur berührter Scherben unter der Sperre und Häppchen für die synchronen Schritte
   (5–8 PT plus Prüfnetz); nicht V4.0.
+
+### 7.12 Browser-Abnahme gegen den echten Server mit Schalter AN (Branch `acc45/teilspeicherung-inkrement`, Basis `integration/release-v4` 2de50174)
+
+Stand 2026-11-30. Schließt die Freigabebedingung „Browser-Abnahme mit Teilweg gegen den echten Server mit Schalter AN“ aus 7.11
+für die lokale/CI-Testumgebung. **Nichts aktiviert:** `CENTRIC_TEILSPEICHERUNG` bleibt in der Vorgabe, in `.env.example`, in
+`RELEASE-SCHALTER.json` (Klasse `schalter-aus`) und auf dem regulären E2E-Testserver AUS; kein Produktcode geändert.
+
+**Neu:**
+- `e2e/teilweg-testumgebung.mjs`: dritter, isolierter Testserver aus `e2e/global-setup.mjs` (nur lokal, nicht gegen einen fremden
+  Container/Staging-Gate, nicht im Echtserver-Modus): unveränderter Produktions-Einstieg `node server.mjs`, reguläre Oberfläche,
+  eigener Port (Testserver-Port + 2), eigener Wegwerf-Datenordner, synthetischer Seed aus `e2e/planer-seed.mjs` (Betrieb A und B).
+  Einziger Unterschied: `CENTRIC_TEILSPEICHERUNG=true` nur in diesem Kindprozess; nichts aus dem Aufrufer öffnet weitere Schalter.
+- `e2e/teilweg-echtserver.spec.mjs` (Projekt 1024x768, keine gestellten Antworten): G Gegenprobe Schalter AUS (regulärer Server: kein
+  `teile`, `POST /api/bestand/teile` 404) · F Fähigkeit vom Server · A getrennte Änderungen (Leitung Zelle, Planung mit altem Stand
+  Personal) → 200 ohne Fenster, beide gespeichert · K echter 409 `TEILE_KONFLIKT` im Kernfeld Personal → Fenster je Feld, kein
+  „alles übernehmen“, „Fremdes übernehmen“ → fremde Änderung bleibt, verworfene nicht geschrieben, nächste Änderung 200 · M „Meins
+  setzen“ → 200, eigener Wert gespeichert · R Beschäftigte, fremde Zelle → 403, ETag gleich · T Leitung B sieht keinen Namen aus A,
+  ihr Teil-PUT ändert A nicht (Zelle, Version `kern:personen`) · kein Voll-PUT der Seite.
+- `pruefungen/wp48-teilweg-testumgebung.test.js` (12 Tests, in `pruefung:e2e-flaechen`): Schalter nur im dritten Server, Planer- und
+  regulärer Testserver ohne ihn, Vorgabe AUS (`teilwegAn` nur bei genau `true`), Produktion/Image/Deploy/Workflows nennen die
+  Umgebung nicht, Spec ohne `page.route`, global-setup nur lokal mit Aufräumen.
+
+**Mutanten (je einzeln, danach zurückgesetzt):**
+
+| Mutant | Ergebnis |
+|---|---|
+| Schalter im dritten Server `"false"` | Vertragstest rot; Spec rot bei F („Fähigkeit teile“) |
+| Server prüft die Basisversion eines Kernfelds nicht (`teilweg.mjs` ~226) | Spec rot bei K („Konflikt vom Server“) |
+| Frühe Grobprüfung `TEILE_FREMD` aus (`teilweg.mjs` ~158) | Spec rot bei R: 200 statt 403. Probe: die fremde Zelle bleibt unverändert, der ETag ändert sich aber — die Schreibkette verwirft die fremde Zelle still. Die Grobprüfung trägt also das ausdrückliche 403, nicht den Datenschutz der Zelle. |
+
+**Befund B-TW1 (Ist-Verhalten, festgehalten, keine Änderung):** Die Konfliktwahl gilt je Kernfeld (Betreiberentscheidung
+2026-11-18, 6.4 Option A). `personen` ist ein einziges Feld für alle Personen. Ändert die Leitung die Stammdaten einer Person und
+die Planung gleichzeitig nur ihre eigene Anzeigedichte, schreibt „Meins setzen“ das ganze Personal aus der Basis der Planung — die
+Stammdatenänderung der Leitung ist danach überschrieben (in der Spec belegt, Schritt M). Das Fenster nennt nur „Stammdaten:
+Personal“. Kein stiller Verlust im Sinne von 2.4 (die Person entscheidet ausdrücklich), aber für die Person nicht erkennbar, was
+sie überschreibt. Abhilfe (Wahl je Person bzw. eigene Einstellungen getrennt vom Personal) ändert die entschiedene Nutzerführung
+→ **Betreiberentscheidung nötig** vor einer Aktivierung.
+
+**Weiter offen vor einer Aktivierung (unverändert aus 7.11):** Staging-Messung auf der Zielmaschine; `ablage-pruefen` auf einer
+Sicherungskopie; festgelegter Betriebsumfang (Optionen A–C); Einschalten selbst (Betreiberfreigabe); Epochenwechsel/`NEU_LADEN` im
+Browser nur gestellt (`teilkonflikt.spec.mjs`), echt nur in `wp48-speicherkern`/`wp48-teilweg`.
