@@ -218,8 +218,11 @@ const nichtPruefbar = () => json({ fehler: "Der zweite Faktor lässt sich gerade
  * auch wenn der Code längst umgeschlüsselt ist: Sitzungen aus der Zeit davor
  * tragen ihn noch (B-M1).
  *
+ * `nurHerkunft` (ABN-S2-a): Die Anmeldung wurde nur je Herkunft gezählt (gültiger Betreibercode an Ziel- und
+ * Gesamtgrenze vorbei) — die Rücknahme nach richtigem Code betrifft dann nur die Herkunft.
+ *
  * @param {{store: any, k: string, rumpf: any, codeSchluessel: string, kontoSchluessel?: string,
- *   altSchluessel?: string, name: string}} a
+ *   altSchluessel?: string, name: string, nurHerkunft?: boolean}} a
  * @returns {Promise<{antwort?: Response, aktiv?: boolean}>}
  *   `antwort` gesetzt: genau diese zurückgeben, keine Sitzung anlegen.
  */
@@ -240,11 +243,12 @@ export const rollenZweifaktor = (a) => codeZweifaktor({ ...a, art: ART.rolle });
 /**
  * @param {{store: any, k: string, rumpf: any, codeSchluessel: string, kontoSchluessel?: string,
  *   altSchluessel?: string, name: string, art: typeof ART.betreiber, faktorVermerkt?: boolean,
- *   pflichtErzwungen?: boolean, ersteinrichtung?: boolean, verlustKontext?: any}} a
+ *   pflichtErzwungen?: boolean, ersteinrichtung?: boolean, verlustKontext?: any, nurHerkunft?: boolean}} a
  * @returns {Promise<{antwort?: Response, aktiv?: boolean}>}
  */
 async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel, altSchluessel, name, art,
-  faktorVermerkt = false, pflichtErzwungen = false, ersteinrichtung = false, verlustKontext = null }) {
+  faktorVermerkt = false, pflichtErzwungen = false, ersteinrichtung = false, verlustKontext = null,
+  nurHerkunft = false }) {
   const id = art.id(codeSchluessel);
   const E = art.etikett;
   /* Review-Auflage N2: Ohne Pfeffer liegt der Faktor unter einer anderen Kennung (ungepfefferter Schlüssel) und lässt
@@ -314,7 +318,10 @@ async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel
   const entlastenAlle = async () => { for (const kk of kennungen) await entlasten("zweifaktor", kk); };
   /* Der Betreibercode selbst war richtig — der Anmeldeversuch zählt nicht
      gegen die Herkunft, auch wenn keine Sitzung entsteht. */
-  const codeRichtig = async () => { await entlasten("anmelden", k); notentlasten("anmelden", k); };
+  /* `nurHerkunft` (ABN-S2-a, daten.mjs): Der gültige Betreibercode wurde nur je Herkunft gezählt — dann wird auch nur
+     dort entlastet, nie der Gesamtzähler der Notbremse (er enthält dann nur fremde Versuche). */
+  const codeRichtig = async () => { await entlasten("anmelden", k);
+    notentlasten("anmelden", k, nurHerkunft === true ? { nurHerkunft: true } : {}); };
 
   /** Code prüfen (TOTP oder Wiederherstellungscode, nie Nachweis). null = bestanden. */
   const pruefen = async () => {
