@@ -127,7 +127,10 @@ beforeAll(async () => {
   plus = (await import("../server/lib/schichtzuordnung.mjs")).plusTage;
 });
 afterAll(async () => { delete process.env.CENTRIC_IMPORT_AKTIV; if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
-afterEach(() => { process.env.CENTRIC_IMPORT_AKTIV = "true"; V._zuruecksetzen(); F._pruefhaken.datei = null; F._pruefhaken.grenzen = null; });
+/* Isolation (CI #690): nach einem Zeitlimit rechnet ein Faden noch, bis terminate() fertig ist; der nächste Test beginnt erst mit freiem Platz. */
+afterEach(async () => { process.env.CENTRIC_IMPORT_AKTIV = "true"; V._zuruecksetzen(); F._pruefhaken.datei = null; F._pruefhaken.grenzen = null;
+  for (let i = 0; i < 200 && F._laufend() > 0; i++) await new Promise((ok) => setTimeout(ok, 50));
+  expect(F._laufend(), "Platz der Schichtprüfung nach dem Test frei").toBe(0); });
 
 describe("A2 Übernahme: Ablauf", { timeout: 120000 }, () => {
   it("Vorschau mit Zeitraum prüft im Faden, Vorgaben richtig, Übernahme schreibt genau Modell und Zuordnungen", async () => {
@@ -320,8 +323,7 @@ describe("A2 Faden: Grenzen und Ausfälle", { timeout: 120000 }, () => {
     F._pruefhaken.grenzen = { laufzeitMs: 300 };
     const r = await schritt(t.LT, "vorschau", { vorgang: up.vorgang, von: beginn, bis: plus(beginn, 27) });
     expect(r).toMatchObject({ status: 422, code: "PRUEFUNG_ZEITLIMIT" });
-    await new Promise((ok) => setTimeout(ok, 200));
-    expect(F._laufend()).toBe(0);
+    await expect.poll(() => F._laufend(), { timeout: 10000 }).toBe(0);
     expect((await schritt(t.LT, "uebernahme", { vorgang: up.vorgang, bestaetigung: "x" })).code).toBe("VORSCHAU_FEHLT");
     expect(await roh(raum)).toEqual(vorher);
   });
@@ -366,6 +368,28 @@ describe("A2 Faden: Grenzen und Ausfälle", { timeout: 120000 }, () => {
     expect(vs.vorschau.pruefung.zuordnungen).toEqual([]);
     expect(vs.zaehler).toMatchObject({ modelleNeu: 1, zuordnungenNeu: 0 });
     expect(await roh(raum)).toEqual(vorher);
+  });
+  it("CI #690: der Platz ist frei, BEVOR das Ergebnis ankommt (beendete Prüfung, Fehlermeldung, Absturz); nur beim Zeitlimit erst nach dem Beenden", async () => {
+    /* Ursache des CI-Befunds: der Platz wurde erst nach w.terminate() (asynchron) freigegeben, die Antwort kam vorher —
+       eine Anfrage direkt danach bekam 503 ZU_VIEL_GLEICHZEITIG, obwohl keine Prüfung mehr lief. Geprüft synchron nach
+       dem Auflösen, ohne Warten (deterministisch, unabhängig von der Maschinengeschwindigkeit). */
+    const m = betrieb("m1", [person("x1", "mitarbeiter", "m1-e1", { personalnummer: "1001" })]);
+    const e = { mandant: m, modellZeilen: MODELLE(), zuordnungZeilen: null, von: "2027-06-07", bis: "2027-06-20" };
+    for (const [datei, code] of [[null, null], ["schichtpruefung-faden-unsinn.mjs", "PRUEFUNG_FEHLGESCHLAGEN"],
+      ["schichtpruefung-faden-absturz.mjs", "PRUEFUNG_FEHLGESCHLAGEN"], ["schichtpruefung-faden-unwirksam.mjs", "PRUEFUNG_SPEICHER_UNWIRKSAM"]]) {
+      F._pruefhaken.datei = datei ? HILFE(datei) : null;
+      const r = await F.schichtPruefungImFaden(structuredClone(e));
+      expect(F._laufend(), datei || "echter Faden").toBe(0);
+      if (code) expect(r.code).toBe(code); else expect(r.ok).toBe(true);
+      /* Unmittelbar danach ist eine neue Prüfung möglich. */
+      F._pruefhaken.datei = HILFE("schichtpruefung-faden-unwirksam.mjs");
+      expect((await F.schichtPruefungImFaden({})).code).toBe("PRUEFUNG_SPEICHER_UNWIRKSAM");
+    }
+    /* Zeitlimit: der Faden rechnet noch — der Platz bleibt belegt, bis er beendet ist, und wird dann frei. */
+    F._pruefhaken.datei = HILFE("schichtpruefung-faden-haengt.mjs");
+    F._pruefhaken.grenzen = { laufzeitMs: 200 };
+    expect((await F.schichtPruefungImFaden({})).code).toBe("PRUEFUNG_ZEITLIMIT");
+    await expect.poll(() => F._laufend(), { timeout: 10000 }).toBe(0);
   });
   it("Review #690 C1: Speichergrenze im Faden unwirksam → 503 PRUEFUNG_SPEICHER_UNWIRKSAM, nichts gerechnet und geschrieben", async () => {
     const { raum, t } = await neuerRaum();

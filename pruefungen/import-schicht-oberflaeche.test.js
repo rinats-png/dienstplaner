@@ -164,8 +164,8 @@ describe("A2 Oberfläche gegen den echten Handler", { timeout: 120000 }, () => {
     /* Abbrechen verwirft den Vorgang am Server. */
     const vorgang = a.zustand().vorgang;
     a.verwerfen();
-    await new Promise((ok) => setTimeout(ok, 50));
-    expect(V._roh(vorgang)).toBeNull();
+    /* Das Verwerfen läuft ohne Warten (wie beim Schließen des Blatts); unter Last braucht der Aufruf länger (CI #690). */
+    await expect.poll(() => V._roh(vorgang), { timeout: 10000 }).toBeNull();
     expect(a.zustand().schritt).toBe("wahl");
   });
 

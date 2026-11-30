@@ -49,12 +49,17 @@ export function schichtPruefungImFaden(eingabe) {
   if (laufend >= g.gleichzeitig) return Promise.resolve({ ok: false, code: "ZU_VIEL_GLEICHZEITIG" });
   laufend += 1;
   return new Promise((loesen) => {
-    let fertig = false, w = null, uhr = null;
-    const frei = () => { laufend = Math.max(0, laufend - 1); };
-    const ende = (r) => {
+    let fertig = false, w = null, uhr = null, freigegeben = false;
+    const frei = () => { if (freigegeben) return; freigegeben = true; laufend = Math.max(0, laufend - 1); };
+    /* CI #690: Der Platz wird VOR der Antwort frei, wenn der Faden nicht mehr rechnet (Ergebnis, eigene Fehlermeldung,
+       Absturz, Speicherabbruch). Vorher erst nach terminate() (asynchron): eine Anfrage direkt nach einer fertigen Prüfung
+       bekam 503 ZU_VIEL_GLEICHZEITIG. Nur beim Zeitlimit rechnet der Faden noch — dann bleibt der Platz belegt, bis er
+       beendet ist (sonst liefen zwei rechnende Fäden). */
+    const ende = (r, { rechnetNoch = false } = {}) => {
       if (fertig) return;
       fertig = true;
       if (uhr) clearTimeout(uhr);
+      if (!rechnetNoch) frei();
       loesen(r);
       if (w) w.terminate().then(frei, frei); else frei();
     };
@@ -69,7 +74,7 @@ export function schichtPruefungImFaden(eingabe) {
       return;
     }
     w.stdout.resume(); w.stderr.resume();
-    uhr = setTimeout(() => ende({ ok: false, code: "PRUEFUNG_ZEITLIMIT" }), g.laufzeitMs);
+    uhr = setTimeout(() => ende({ ok: false, code: "PRUEFUNG_ZEITLIMIT" }, { rechnetNoch: true }), g.laufzeitMs);
     w.on("message", (n) => {
       if (n && n.typ === "fertig" && n.ergebnis && typeof n.ergebnis === "object") ende({ ok: true, ergebnis: n.ergebnis });
       else ende({ ok: false, code: n && typeof n.code === "string" && /^PRUEFUNG_[A-Z_]+$/.test(n.code) ? n.code : "PRUEFUNG_FEHLGESCHLAGEN" });
