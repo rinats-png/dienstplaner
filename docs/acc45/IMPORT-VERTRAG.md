@@ -325,6 +325,8 @@ Regel wie die Altplan-Vorschau); Modelle nur als Nummer; Personalnummern und Nam
 Parsergrenzen unverändert. Die Übernahme antwortet 422 `ART_NICHT_FREIGEGEBEN` und ändert nichts. Der Personalimport (`art=personal`) ist unverändert und enthält
 keine Modellanalyse. Die Oberfläche zeigt die Modellvorschau nicht.
 
+**Oberfläche (Anmeldekopf).** Jeder Weg unter `/api/import/` verlangt die Sitzung (Bearer-Merkmal, kein Cookie). Die Oberfläche sendet sie über `importAnfrage` in `src/speicher.js` (nur Adressen unter `/api/import/`; 401 beendet die Sitzung wie bei jedem anderen Weg). Ein Aufruf ohne diesen Kopf endet im Browser mit 401 `NICHT_ANGEMELDET` (Befund 2026-11-30, behoben; `pruefungen/import-anmeldekopf.test.js`, `e2e/import-datei.spec.mjs`).
+
 ## 10. Sicherheitsregeln (verbindlich)
 
 - Bibliothek: ausschließlich `vendor/sheetjs/xlsx.mjs` (SheetJS CE 0.20.3, Prüfsummen in `vendor/sheetjs/PRUEFSUMMEN.txt`); nie das npm-Paket `xlsx`; nur Lesen, kein Schreiben.
@@ -362,6 +364,8 @@ Umsetzung: `server/lib/import/org.mjs` (rein), eingebunden in `personen.mjs` und
 
 Umsetzung: `server/lib/import/ki-schnittstelle.mjs`. Prüfung: `pruefungen/import-ki-schnittstelle-imp9.test.js` (`npm run pruefung:import-ki`).
 **Nicht verdrahtet:** kein Import-Modul, kein Endpunkt, kein Server ruft sie auf (Quelltextprüfung); der deterministische Import ist unabhängig von der KI.
+
+**Prüfung nach §13 vor dem Einschalten des Dateiimports (2026-11-30, Schreiber, nicht Betreiber).** Befund: Der Port ist an keiner Stelle von `server/`, `src/`, `werkzeug/` und `server.mjs` eingebunden (Test „Import-Module kennen die KI-Schnittstelle nicht“, Quelltextsuche ohne Kommentare; zusätzlich `git grep` auf `erzeugeKiPort`, `kiVorschlagEinholen`, `KI_PORT_AUS`, `ki-schnittstelle` außerhalb von Dokumentation und Prüfungen: nur die Datei selbst und ein Kommentar in `personen.mjs`). Die 115 Prüfungen der Datei sind grün, darunter die Allowlist-Garantie (Überschriften nur als kanonischer Feldname, sonst „Spalte N“), die Leck-Prüfung, Port aus und Ergebnis nur als Vorschlag. Folge: Der Dateiimport (Parser, Analyse, Vorschau, Übernahme) sendet nichts an einen Anbieter; die Bedingung „§13 geprüft“ ist für ihn erfüllt. Sie gilt **nicht** für eine spätere Verdrahtung: Vor jeder Verdrahtung oder Aktivierung von E-25/E-26 sind §13 und die Allowlist-Garantie erneut zu prüfen. Die Betreiberfreigabe des Server-Schalters `CENTRIC_IMPORT_AKTIV` bleibt davon getrennt.
 
 - **Port** `erzeugeKiPort({ anbieter, konfig, schalter })`; Vorgabe `KI_PORT_AUS` (kein Anbieter, beide Schalter „aus“). Der Anbieter ist ein Adapter nach `intelligence/gateway/anbieter.mjs`. Kein Netz, keine Umgebung, kein Schlüssel im Modul.
 - **Freigabe, alles oder nichts, bei jedem Aufruf:** Notschalter beider Ebenen `"an"` (`gatewayAn`) **und** Freigabe-Gate (`freigabe`, `monatsbudget` > 0, bestätigter AV-Vertrag mit Datum, `freigabeGate`) **und** ein protokollierter Vermerk

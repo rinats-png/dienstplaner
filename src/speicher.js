@@ -499,6 +499,37 @@ export async function bereichsprotokollArchivierenSenden(angabe) {
   return daten;
 }
 
+/** Rück-Navigation in einer Importadresse: ein „..“-Segment, auch als %2e-Schreibweise (nur /api/import/…, nie darüber hinaus). */
+const RUECKWAERTS = /(?:^|\/)(?:\.|%2e){2}(?=\/|\?|#|$)/i;
+/** Zeichen, die der Browser vor der Auflösung umdeutet: Backslash gilt wie „/“, Tabulator und Zeilenumbruch werden entfernt; Steuerzeichen sind nie Teil eines Weges. */
+const UMGEDEUTET = { test: (/** @type {string} */ s) => s.includes("\\") || [...s].some((c) => c.charCodeAt(0) <= 0x1f || c.charCodeAt(0) === 0x7f) };
+/** Wohin die Adresse wirklich führt: dieselbe Auflösung wie bei fetch (WHATWG-URL, gleicher Ursprung). null, wenn sie /api/import/ verlässt. */
+function importAufgeloest(pfad) {
+  try {
+    /* Basis ist die echte Herkunft der Seite (so löst fetch relative Adressen auf); fehlt sie oder ist sie "null"/leer, wirft new URL und der catch lehnt ab (fail-closed). */
+    const basis = globalThis.location && globalThis.location.origin;
+    const u = new URL(pfad, basis);
+    if (u.origin !== basis || !u.pathname.startsWith("/api/import/")) return null;
+    return u.pathname.split("/").some((s) => s === "." || s === "..") ? null : u.pathname;
+  } catch { return null; }
+}
+/**
+ * Dateiimport (/api/import/*): die Anfrage trägt den Anmeldekopf der Sitzung (Bearer), wie jeder Weg hier. Ohne ihn antwortet der Server
+ * mit 401 — die Oberfläche des Dateiimports konnte so nie hochladen (Befund der Browser-Abnahme e2e/import-datei.spec.mjs). Gibt die
+ * Antwort unverändert zurück; Status und Text deutet src/lib/import-schnittstelle.js. Der Kopf der Anfrage (Inhaltstyp, Dateiname-Hinweis)
+ * gewinnt über die Vorgabe. Nur Adressen unter /api/import/; 401 beendet die Sitzung wie überall.
+ * @param {string} pfad @param {RequestInit} [init]
+ * @returns {Promise<Response>}
+ */
+export async function importAnfrage(pfad, init = {}) {
+  if (typeof pfad !== "string" || !pfad.startsWith("/api/import/") || RUECKWAERTS.test(pfad)
+    || UMGEDEUTET.test(pfad) || importAufgeloest(pfad) === null) throw new Error("Unbekannter Weg.");
+  const gesendet = token;
+  const a = await fetch(pfad, { ...init, headers: { ...kopf(), ...(init.headers || {}) } });
+  if (a.status === 401) sitzungEndet(gesendet);
+  return a;
+}
+
 /** WP-I7 Stufe 3 und WP-I9 PR-C: die Wege der Planvorschlag-Übernahme (server/lib/planer-aktion.mjs PLANER_WEGE) und des Verbesserns
     (server/lib/planer-verbessern-aktion.mjs VERBESSERN_WEGE). Nur diese neun, nie ein freier Pfad. */
 const PLANER_WEGE_CLIENT = Object.freeze(["planer-vorschlag", "planer-uebernahme", "planer-rueckgaengig", "planer-rueckgaengig-liste",
