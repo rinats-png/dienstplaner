@@ -27,6 +27,7 @@ import { kompetenzStand } from "../../server/lib/regelwerk.mjs";
 import { PostenUebersicht } from "./posten.jsx";
 import { PostenErgaenzung } from "./posten-pflege.js";
 import { WachbuchTages } from "./wachbuch.jsx";
+import { WachbuchEintrag } from "./wachbuch-eintrag.js";
 import { ObjektberichtVorschau } from "./objektbericht.jsx";
 import { BereitschaftsUebersicht } from "./bereitschaftsdienst.jsx";
 import { FunktionsUebersicht } from "./funktionsdienst.jsx";
@@ -55,8 +56,11 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
     ansicht: (k) => h(Fragment, null,
       h(PostenUebersicht, { m: k.m, datum: k.datum, dienstId: k.dienstId, personenImDienst: k.personenImDienst }),
       h(PostenErgaenzung, { k })) },
+  /* Darunter das Eintragen über den eigenen Schreibweg (WB-1, wachbuch-eintrag.js) — nur für berechtigte, eingeteilte Personen. */
   { modul: "wachbuch", ort: "tag", titel: "Wachbuch",
-    ansicht: (k) => h(WachbuchTages, { m: k.m, datum: k.datum, zugriff: k.wachbuchZugriff || "keiner", person: k.person || null, eigeneEinheit: k.eigeneEinheit || null }) },
+    ansicht: (k) => h(Fragment, null,
+      h(WachbuchTages, { m: k.m, datum: k.datum, zugriff: k.wachbuchZugriff || "keiner", person: k.person || null, eigeneEinheit: k.eigeneEinheit || null }),
+      h(WachbuchEintrag, { k })) },
   { modul: "objektbericht", ort: "betrieb", titel: "Objektbericht (Vorschau)",
     ansicht: (k) => h(ObjektberichtVorschau, { m: k.m, von: k.heute, bis: k.heute, zugriff: k.berichtZugriff || "keiner", dienstzeit: k.dienstzeit }) },
   { modul: "bereitschaftsdienst", ort: "tag", titel: "Bereitschaft",

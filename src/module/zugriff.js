@@ -28,6 +28,16 @@ export function wachbuchZugriffFuer(rolle) {
   return (k && WACHBUCH_ZUGRIFF[k]) || "keiner";
 }
 
+/**
+ * Eintragen ins Wachbuch (WB-1, POST /api/wachbuch): wie am Server (server/lib/wachbuch-endpunkt.mjs WACHBUCH_EINTRAG_ROLLEN) nur
+ * Leitung, Planung und Beschäftigte — nie in einer Demo-Sitzung. Die Posten-Einteilung am Tag prüft die Oberfläche zusätzlich
+ * (wachbuch-eintrag.js); maßgeblich bleibt der Server. Alles andere: nein (fail-closed).
+ * @param {any} rolle @param {{ demo?: boolean }} [o]
+ */
+export function wachbuchEintragenFuer(rolle, { demo = false } = {}) {
+  return demo !== true && (rolle === "leitung" || rolle === "planer" || rolle === "mitarbeiter");
+}
+
 /** Zugriff auf den Objektbericht: „voll“ nur für Planung und Leitung (O1, Plan: „nur Leitung/Planung“). @param {any} rolle */
 export function berichtZugriffFuer(rolle) {
   return rolle === "leitung" || rolle === "planer" ? "voll" : "keiner";
@@ -78,6 +88,7 @@ export function modulKontext({ sitz, kontext } = {}) {
   const berichtZugriff = berichtZugriffFuer(rolle);
   return {
     wachbuchZugriff: wachbuchZugriffFuer(rolle),
+    wachbuchEintragen: wachbuchEintragenFuer(rolle, { demo: !!(sitz && sitz.demo === true) }),
     berichtZugriff,
     postenSchreiben: postenSchreibenFuer(rolle),
     /* Postenwechsel (WP-19.1, W3): wie der Server nur Leitung und Planung und nie in einer Demo-Sitzung (Server 403 bleibt). */
