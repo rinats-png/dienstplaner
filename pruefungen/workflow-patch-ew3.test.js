@@ -40,6 +40,7 @@ const WF_REL = ".github/workflows/staging-gate.yml";
 const ORDNER_REL = "docs/acc45/workflow-patches/gate-ew3";
 const PATCH_REL = `${ORDNER_REL}/staging-gate.patch`;
 const VOLL_REL = `${ORDNER_REL}/staging-gate.gepatcht.yml.txt`;
+const RST5_VOLL_REL = "docs/acc45/workflow-patches/rst-5/staging-gate.gepatcht.yml.txt";
 const SKRIPT_REL = "deploy/sicherung/ci/widerrufbuch-ende-zu-ende.sh";
 const STAGING_REL = "deploy/sicherung/ci/widerrufbuch-staging.sh";
 const C274 = "274bfa0baca5681f383eea334aab69875f31d5c1";
@@ -219,7 +220,11 @@ const vollText = lesen(VOLL_REL);
 const wfIst = lesen(WF_REL);
 /** Nach der Übernahme durch den Betreiber ist die Workflow-Datei die Vollfassung; dann wird sie selbst geprüft. */
 const ende = (/** @type {string} */ s) => s.replace(/\s+$/, "") + "\n"; // der Web-Editor setzt den letzten Zeilenumbruch selbst
-const uebernommen = ende(wfIst) === ende(vollText);
+const ew3Uebernommen = ende(wfIst) === ende(vollText);
+/** Nach dem zweiten Patch (RST-5, setzt auf die EW3-Vollfassung auf) ist die Workflow-Datei die RST-5-Vollfassung (nur Zusätze); sie gilt ebenfalls als übernommen und wird selbst geprüft. */
+const rst5Text = existsSync(path.join(WURZEL, RST5_VOLL_REL)) ? lesen(RST5_VOLL_REL) : null;
+const rst5Uebernommen = rst5Text !== null && ende(wfIst) === ende(rst5Text);
+const uebernommen = ew3Uebernommen || rst5Uebernommen;
 const angewandt = uebernommen ? { ok: true, text: wfIst } : patchAnwenden(patchText, wfIst);
 const gepatcht = angewandt.ok ? angewandt.text : "";
 
@@ -227,7 +232,7 @@ describe("GATE-EW3 (a)/(b): Patch passt zur Workflow-Datei der Integration", () 
   it("git apply --check und git apply auf einer Kopie gelingen (oder der Patch ist schon übernommen)", () => {
     expect(angewandt.fehler ?? null).toBeNull();
     expect(angewandt.ok).toBe(true);
-    if (uebernommen) expect(git(WURZEL, ["apply", "--reverse", "--check", "--cached", PATCH_REL]).status).toBe(0);
+    if (ew3Uebernommen) expect(git(WURZEL, ["apply", "--reverse", "--check", "--cached", PATCH_REL]).status).toBe(0);
   });
 
   it("der Patch ändert genau eine Datei: .github/workflows/staging-gate.yml", () => {
@@ -239,7 +244,7 @@ describe("GATE-EW3 (a)/(b): Patch passt zur Workflow-Datei der Integration", () 
 
   it("Ergebnis ist gültiges YAML und gleich der Vollfassung für den Web-Editor", () => {
     expect(() => yaml.load(gepatcht)).not.toThrow();
-    expect(gepatcht).toBe(vollText);
+    expect(gepatcht).toBe(rst5Uebernommen ? rst5Text : vollText);
   });
 });
 
@@ -285,8 +290,10 @@ describe("GATE-EW3 (c): Sicherheit und Nachweisformat der gepatchten Datei", () 
     const erg = nachweisErzeugen(yaml.load(gepatcht), { umgebung: { CENTRIC_ADMIN: merkwert, GHCR_TOKEN: merkwert } });
     const roh = erg.roh.toString("utf8");
     expect(roh).not.toContain(merkwert);
-    expect(Object.keys(erg.nachweis).sort()).toEqual(["baum", "bindung", "browserabnahme", "commit", "digest", "ergebnis", "erstellt",
-      "lauf", "laufCommit", "widerrufbuch"]);
+    // Nach der RST-5-Übernahme kommt genau ein festes Feld hinzu: migrationsprobe (aus der Probe-Datei, nie aus der Umgebung).
+    expect(Object.keys(erg.nachweis).sort()).toEqual([
+      "baum", "bindung", "browserabnahme", "commit", "digest", "ergebnis", "erstellt", "lauf", "laufCommit",
+      ...(rst5Uebernommen ? ["migrationsprobe"] : []), "widerrufbuch"]);
   });
 
   it("die aufgerufenen Skripte liegen im Repository; S1–S3 nur mit Bildern per Digest und ohne Netz für die Einmal-Container", () => {
@@ -439,7 +446,10 @@ describe("GATE-EW3 × GATE-EW1 (#535)", () => {
     };
     // RST-5 (Betreiberentscheidung 2026-11-27): E6 verlangt zusätzlich das Feld migrationsprobe. Die EW3-Fassung allein
     // trägt es nicht ⇒ genau dieser eine Grund; mit dem RST-5-Patch besteht der Nachweis (pruefungen/rst5-migrationsprobe.test.js, E).
-    expect(pruefen(gepatcht)).toEqual([expect.stringMatching(/^E6: Migrationsnachweis: migrationsprobe fehlt — Runner-Lauf am Kandidaten-Digest ist Pflicht/)]);
+    // Nach der RST-5-Übernahme trägt der Nachweis das Feld migrationsprobe (hier ohne Probe-Datei: nicht bewertbar); die Prüfung am echten Nachweis liegt in rst5-migrationsprobe.test.js (E).
+    if (!rst5Uebernommen) {
+      expect(pruefen(gepatcht)).toEqual([expect.stringMatching(/^E6: Migrationsnachweis: migrationsprobe fehlt — Runner-Lauf am Kandidaten-Digest ist Pflicht/)]);
+    }
     expect(pruefen(gepatcht.replace("baum: process.env.BAUM || null, ", "")).join("\n")).toMatch(/^E6: .*baum/);
   });
 });

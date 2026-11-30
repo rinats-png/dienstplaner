@@ -351,8 +351,11 @@ describe("(D) Workflow-Patch rst-5 (Vorschlag; .github/workflows bleibt unverän
     const n = nachweis(mp, digest);
     expect(n.migrationsprobe).toMatchObject({ ergebnis: "nicht bewertbar", digest: null });
   });
-  it("die echte Workflow-Datei ist nicht geändert (Patch nur als Vorschlag)", () => {
-    expect(lesen(WF_REL)).not.toMatch(/migrationsprobe/);
+  it("die echte Workflow-Datei ist unverändert (Patch nur als Vorschlag) oder nach der Übernahme genau die RST-5-Vollfassung", () => {
+    const ist = lesen(WF_REL);
+    // Nach der Übernahme durch den Betreiber (G5 Weg 2) steht migrationsprobe in der Datei; dann muss sie der Vollfassung gleichen.
+    const ende = (/** @type {string} */ x) => x.replace(/\s+$/, "") + "\n";
+    if (/migrationsprobe/.test(ist)) expect(ende(ist)).toBe(ende(voll));
   });
 });
 
