@@ -39,6 +39,56 @@ export const ECHT_SPECS = Object.freeze([
 /** Größe des Zugangspools je Rolle (Schlüssel „rolle“, „rolle~2“ … „rolle~4“); entspricht ZUGANG_POOL in umgebung.mjs. */
 export const ZUGANG_POOL_MAX = 4;
 
+/* Zugangsbeschränkung der geschützten Live-QA (docs/CADDY-UND-XFF.md Abschnitt 8): Caddy lässt eine Anfrage nur durch, wenn sie
+   den Zugangswert im Kopf ZUGANG_KOPF (Werkzeuge, Node-fetch) oder im Cookie ZUGANG_COOKIE (Browser) trägt; sonst 403 am Proxy.
+   Der Wert kommt nur aus der Umgebung (APP_ZUGANG_VAR), ist genau 64 Hexadezimalzeichen lang (`openssl rand -hex 32`, 256 Bit)
+   und erscheint nie in einer Ausgabe. Ohne die Variable ändert sich nichts. */
+export const APP_ZUGANG_VAR = "CENTRIC_APP_ZUGANG";
+export const ZUGANG_KOPF = "x-centric-zugang";
+export const ZUGANG_COOKIE = "centric_zugang";
+const ZUGANG_FORM = /^[0-9a-f]{64}$/;
+
+/**
+ * Liest den Zugangswert der Proxy-Zugangsbeschränkung. Leer oder nicht gesetzt: "" (keine Beschränkung). Falsche Form: Fehler,
+ * dessen Meldung nur die Länge nennt, nie den Wert.
+ * @param {Record<string, string | undefined>} env @returns {string}
+ */
+export function appZugangLesen(env) {
+  const w = env[APP_ZUGANG_VAR];
+  if (w === undefined || w === "") return "";
+  if (!ZUGANG_FORM.test(w)) throw new Error(`${APP_ZUGANG_VAR}: erwartet genau 64 Zeichen 0-9a-f (openssl rand -hex 32), erhalten ${String(w).length} Zeichen.`);
+  return w;
+}
+
+/**
+ * Hüllt ein fetch so ein, dass jede Anfrage an GENAU den Ursprung `basis` den Zugangskopf trägt (an keinen anderen Ursprung).
+ * Ohne Zugangswert wird `holen` unverändert zurückgegeben. Fehlertexte des inneren fetch werden maskiert.
+ * @param {typeof fetch} holen @param {string} zugang @param {string} basis @returns {typeof fetch}
+ */
+export function mitAppZugang(holen, zugang, basis) {
+  if (!zugang) return holen;
+  const ursprung = new URL(basis).origin;
+  /** @type {(url: any, opt?: any) => Promise<Response>} */
+  const gehuellt = async (url, opt = {}) => {
+    if (new URL(String(url), ursprung).origin !== ursprung) return holen(url, opt);
+    const h = opt.headers instanceof Headers ? Object.fromEntries(opt.headers.entries()) : { ...(opt.headers || {}) };
+    try { return await holen(url, { ...opt, headers: { ...h, [ZUGANG_KOPF]: zugang } }); }
+    catch (e) {
+      const f = new Error(zugangMaskieren(e && e.message, [zugang]));
+      f.name = (e && e.name) || "Error";
+      f.stack = zugangMaskieren(e && e.stack, [zugang]);
+      throw f;
+    }
+  };
+  return /** @type {typeof fetch} */ (gehuellt);
+}
+
+/** Kopf für einzelne Node-Aufrufe der Specs (im lokalen Modus oder ohne Zugangswert leer). */
+export function appZugangKopf(env, modus) {
+  const z = modus === "echtserver" ? appZugangLesen(env) : "";
+  return z ? { [ZUGANG_KOPF]: z } : {};
+}
+
 const IP_V4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
 /**
@@ -64,6 +114,7 @@ export function basisBestimmen(env, port) {
   if (env[BETREIBER_NAME]) throw new Error(`${BETREIBER_NAME} gilt im Echtserver-Modus nicht: Die Suite benutzt keinen Betreibercode.`);
   if (env[BESTAETIGT_VAR] !== host)
     throw new Error(`${BESTAETIGT_VAR} fehlt oder stimmt nicht: Zur Bestätigung muss der Wert genau dem Hostnamen der Basis entsprechen (${host}).`);
+  appZugangLesen(env);                                       // falsche Form des Proxy-Zugangs: Abbruch vor jedem Netzaufruf
   return { modus: "echtserver", basis: u.origin, host };
 }
 
@@ -108,6 +159,7 @@ export async function vorabpruefung({ basis, zugaenge, rollen, holen: holenRoh =
   /* Fail-closed: kein Redirect (ein 307/308 würde den Anmeldecode an einen anderen Host senden); ein Redirect ist ein Fehler. */
   const holen = (url, opt = {}) => holenRoh(url, { ...opt, redirect: "error" });
   const g = await holen(basis + "/gesund", { signal: AbortSignal.timeout(15000) }).catch(() => null);
+  if (g && g.status === 403) return [`/gesund: Status 403 (Zugangsbeschränkung des Proxys? ${APP_ZUGANG_VAR} fehlt oder stimmt nicht).`];
   if (!g || !g.ok) return [`Server nicht erreichbar oder /gesund nicht in Ordnung (Status ${g ? g.status : "keiner"}).`];
   /* ALLE Schlüssel, nicht nur die Rollen: Tests wählen je Test aus dem Pool (rolle~2 …), jeder Zugang muss synthetisch sein. */
   const schluessel = [...new Set([...rollen, ...Object.keys(zugaenge)])];

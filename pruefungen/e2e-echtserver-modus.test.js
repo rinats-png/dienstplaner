@@ -18,7 +18,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { basisBestimmen, zugaengeLesen, betriebGekennzeichnet, vorabpruefung, zugangMaskieren, zugangEintragen, ECHT_SPECS, ECHT_VIEWPORTS, BETRIEB_PRAEFIX } from "../e2e/echtserver.mjs";
+import { basisBestimmen, zugaengeLesen, betriebGekennzeichnet, vorabpruefung, zugangMaskieren, zugangEintragen, ECHT_SPECS, ECHT_VIEWPORTS, BETRIEB_PRAEFIX,
+  APP_ZUGANG_VAR, ZUGANG_KOPF, ZUGANG_COOKIE, appZugangLesen, appZugangKopf, mitAppZugang } from "../e2e/echtserver.mjs";
 
 const WURZEL = fileURLToPath(new URL("..", import.meta.url));
 const lies = (p) => readFileSync(WURZEL + p, "utf8");
@@ -334,5 +335,124 @@ describe("Werkzeug, Konfiguration, Image", () => {
     expect(i).toMatch(/^e2e$/m);
     expect(i).toMatch(/^werkzeug\/\*$/m);
     expect(i).not.toMatch(/!werkzeug\/e2e-echtserver/);
+  });
+});
+
+/* Zugangsbeschränkung der Live-QA am Proxy (docs/CADDY-UND-XFF.md Abschnitt 8): CENTRIC_APP_ZUGANG, Kopf x-centric-zugang (Node), Cookie
+   centric_zugang (Browser), Caddy-Block auskommentiert in der Vorlage. Kein Wert in Meldungen; die übrigen Guards unverändert. */
+describe("Proxy-Zugangsbeschränkung (CENTRIC_APP_ZUGANG)", () => {
+  const ZUGANG = "c0ffee".repeat(10) + "abcd";
+  const SONST = ["c0ffee".repeat(10) + "abc", ZUGANG.toUpperCase(), "g".repeat(64), ZUGANG + "0", " " + ZUGANG.slice(1)];
+
+  it("Form: genau 64 Zeichen 0-9a-f; leer = keine Beschränkung; jede andere Form ist ein Fehler ohne den Wert", () => {
+    expect(ZUGANG).toHaveLength(64);
+    expect(APP_ZUGANG_VAR).toBe("CENTRIC_APP_ZUGANG");
+    expect(appZugangLesen({})).toBe("");
+    expect(appZugangLesen({ CENTRIC_APP_ZUGANG: "" })).toBe("");
+    expect(appZugangLesen({ CENTRIC_APP_ZUGANG: ZUGANG })).toBe(ZUGANG);
+    for (const w of SONST) {
+      let m = "";
+      try { appZugangLesen({ CENTRIC_APP_ZUGANG: w }); } catch (e) { m = e.message; }
+      expect(m, `Länge ${w.length}`).toMatch(/CENTRIC_APP_ZUGANG/);
+      expect(m).not.toContain(w.trim().slice(0, 20));
+    }
+  });
+  it("basisBestimmen: falsche Form bricht den Echtserver-Modus ab (ohne Wert); der lokale Standard bleibt unberührt", () => {
+    expect(() => basisBestimmen(echt({ CENTRIC_APP_ZUGANG: "kurz" }), 0)).toThrow(/CENTRIC_APP_ZUGANG/);
+    expect(basisBestimmen(echt({ CENTRIC_APP_ZUGANG: ZUGANG }), 0).modus).toBe("echtserver");
+    expect(basisBestimmen({ CENTRIC_APP_ZUGANG: "kurz" }, 5173).modus).toBe("lokal");
+    expect(appZugangKopf({ CENTRIC_APP_ZUGANG: ZUGANG }, "lokal")).toEqual({});
+    expect(appZugangKopf({ CENTRIC_APP_ZUGANG: ZUGANG }, "echtserver")).toEqual({ [ZUGANG_KOPF]: ZUGANG });
+    expect(appZugangKopf({}, "echtserver")).toEqual({});
+  });
+  it("mitAppZugang: Kopf nur an genau den Ursprung der Basis, andere Köpfe bleiben; ohne Wert unverändert dasselbe fetch", async () => {
+    const gesehen = [];
+    const roh = async (url, opt = {}) => { gesehen.push({ url: String(url), h: opt.headers || {}, redirect: opt.redirect }); return { ok: true, status: 200 }; };
+    expect(mitAppZugang(roh, "", `https://${HOST}`)).toBe(roh);
+    const h = mitAppZugang(roh, ZUGANG, `https://${HOST}`);
+    await h(`https://${HOST}/api/bestand`, { headers: { authorization: "Bearer T" }, redirect: "error" });
+    await h(`https://${HOST}/gesund`, { headers: new Headers({ origin: `https://${HOST}` }) });
+    await h("https://anderer.example/x", { headers: { a: "1" } });
+    await h(`https://${HOST}:8443/x`, {});
+    await h(`http://${HOST}/x`, {});
+    expect(gesehen[0]).toEqual({ url: `https://${HOST}/api/bestand`, h: { authorization: "Bearer T", [ZUGANG_KOPF]: ZUGANG }, redirect: "error" });
+    expect(gesehen[1].h).toEqual({ origin: `https://${HOST}`, [ZUGANG_KOPF]: ZUGANG });
+    expect(gesehen).toHaveLength(5);
+    for (const g of gesehen.slice(2)) expect(JSON.stringify(g.h)).not.toContain(ZUGANG);
+  });
+  it("mitAppZugang: ein Netzfehler mit dem Wert im Text wird maskiert (Meldung und Stack)", async () => {
+    const h = mitAppZugang(async (u, o) => { throw new TypeError(`fetch failed ${o.headers[ZUGANG_KOPF]}`); }, ZUGANG, `https://${HOST}`);
+    const e = await h(`https://${HOST}/gesund`).catch((x) => x);
+    expect(e.name).toBe("TypeError");
+    expect(e.message + e.stack).not.toContain(ZUGANG);
+  });
+  it("Vorabprüfung über mitAppZugang: jede Anfrage mit Kopf und redirect error; 403 an /gesund nennt die Sperre, nie den Wert", async () => {
+    const aufrufe = [];
+    const antwort = (status, daten) => ({ ok: status < 400, status, json: async () => daten });
+    const roh = async (url, opt = {}) => {
+      aufrufe.push(opt);
+      if ((opt.headers || {})[ZUGANG_KOPF] !== ZUGANG) return antwort(403, {});
+      if (url.endsWith("/gesund")) return antwort(200, { status: "ok" });
+      if (url.endsWith("/api/anmelden")) return antwort(200, { token: "T" });
+      if (url.endsWith("/api/bestand")) return antwort(200, { bestand: { mandanten: [{ name: "ZZ-E2E-Probe" }] } });
+      return antwort(200, {});
+    };
+    const basis = `https://${HOST}`;
+    expect(await vorabpruefung({ basis, zugaenge: zugaenge(), rollen: ROLLEN, holen: mitAppZugang(roh, ZUGANG, basis) })).toEqual([]);
+    expect(aufrufe.length).toBe(1 + ROLLEN.length * 3);
+    expect(aufrufe.every((o) => o.headers[ZUGANG_KOPF] === ZUGANG && o.redirect === "error")).toBe(true);
+    const ohne = await vorabpruefung({ basis, zugaenge: zugaenge(), rollen: ROLLEN, holen: roh });
+    expect(ohne).toHaveLength(1);
+    expect(ohne[0]).toMatch(/403.*Zugangsbeschränkung.*CENTRIC_APP_ZUGANG/);
+  });
+  it("Werkzeug: Trockenlauf nennt nur „gesetzt“, nie den Wert; falsche Form: Exit 2 ohne Wert", () => {
+    const lauf = (env) => spawnSync(process.execPath, ["werkzeug/e2e-echtserver.mjs", "--trocken"], { cwd: WURZEL, encoding: "utf8",
+      env: { PATH: process.env.PATH, ...echt(), CENTRIC_E2E_ZUGAENGE: zugaengeEnv(), ...env }, timeout: 30000 });
+    const a = lauf({ CENTRIC_APP_ZUGANG: ZUGANG });
+    expect(a.status, a.stderr).toBe(0);
+    expect(a.stdout).toMatch(/Proxy-Zugang \(CENTRIC_APP_ZUGANG\): gesetzt/);
+    expect(a.stdout + a.stderr).not.toContain(ZUGANG);
+    expect(lauf({}).stdout).toMatch(/Proxy-Zugang \(CENTRIC_APP_ZUGANG\): nicht gesetzt/);
+    const b = lauf({ CENTRIC_APP_ZUGANG: ZUGANG.slice(0, 40) });
+    expect(b.status).toBe(2);
+    expect(b.stdout + b.stderr).not.toContain(ZUGANG.slice(0, 40));
+  });
+  it("Browser: die context-Fixture setzt das Cookie nur im Echtserver-Modus; Specs nutzen den Kopf für Node-Aufrufe; Manifest mit Cookie", () => {
+    const h = lies("e2e/hilfen.mjs");
+    expect(h).toMatch(/context: async \(\{ context \}, use\) => \{\s*const zugang = E2E_MODUS === "echtserver" \? appZugangLesen\(process\.env\) : "";/);
+    expect(h).toMatch(/addCookies\(\[\{ name: ZUGANG_COOKIE, value: zugang, url: BASIS, secure: true, httpOnly: true, sameSite: "Lax" \}\]\)/);
+    expect(h).toMatch(/zugangMaskieren\(e && e\.message, \[zugang\]\)/);
+    expect(lies("e2e/echtserver-grundprobe.spec.mjs")).toMatch(/\.\.\.appZugangKopf\(process\.env, E2E_MODUS\)/);
+    expect(lies("e2e/pwa-dienstarbeiter.spec.mjs")).toMatch(/\.\.\.appZugangKopf\(process\.env, E2E_MODUS\)/);
+    expect(lies("e2e/global-setup.mjs")).toMatch(/const holen = mitAppZugang\(fetch, appZugangLesen\(process\.env\), BASIS\);\s*const befunde = await vorabpruefung\(\{ basis: BASIS, zugaenge, rollen: ROLLEN, holen \}\);/);
+    expect(lies("index.html")).toMatch(/<link rel="manifest" href="\/manifest\.webmanifest" crossorigin="use-credentials" \/>/);
+    /* Die Guards bleiben: keine Zugangsdaten in der Konfiguration, Spuren, Videos und Bildschirmfotos aus. */
+    const k = lies("playwright.echtserver.config.mjs");
+    for (const z of ["trace: \"off\"", "video: \"off\"", "screenshot: \"off\""]) expect(k).toContain(z);
+    expect(k).not.toMatch(/httpCredentials|extraHTTPHeaders/);
+  });
+  it("Caddy-Vorlage: Block standardmäßig aus, vier Platzhalter, 403, Kopf nicht an die Anwendung, kein Wert, kein basic_auth; Website unberührt", () => {
+    const v = lies("deploy/caddy/Caddyfile.vorlage");
+    const zeilen = v.split("\n");
+    const aktiv = zeilen.filter((z) => z.trim() && !z.trim().startsWith("#"));
+    const block = zeilen.filter((z) => /^\s*#z/.test(z)).map((z) => z.replace(/^(\s*)#z/, "$1"));
+    expect(aktiv.join("\n")).not.toMatch(/ZUGANGSWERT|centric_zugang|X-Centric-Zugang|__zugang|basic_?auth/i);
+    expect(block.join("\n").match(/<ZUGANGSWERT>/g)).toHaveLength(4);
+    const b = block.join("\n");
+    expect(b).toMatch(/^\s*@ohne_zugang \{\n\s*not header Cookie \*centric_zugang=<ZUGANGSWERT>\*\n\s*not header X-Centric-Zugang <ZUGANGSWERT>\n\s*\}$/m);
+    expect(b).toMatch(/^\s*respond @ohne_zugang "Zugang erforderlich" 403$/m);
+    expect(b).toMatch(/^\s*path \/__zugang\n\s*query t=<ZUGANGSWERT>$/m);
+    expect(b).toMatch(/header Set-Cookie "centric_zugang=<ZUGANGSWERT>; Path=\/; Max-Age=\d+; Secure; HttpOnly; SameSite=Lax"/);
+    expect(b).toMatch(/^\s*redir \* \/ 303$/m);
+    expect(b).toMatch(/^\s*header_up -X-Centric-Zugang$/m);
+    expect(ZUGANG_COOKIE).toBe("centric_zugang");
+    expect(ZUGANG_KOPF).toBe("X-Centric-Zugang".toLowerCase());
+    expect(v).not.toMatch(/[0-9a-f]{64}/i);
+    /* Entkommentiert steht der Block im App-Site-Block vor reverse_proxy, die Kopfzeile im reverse_proxy-Block. */
+    const ein = zeilen.map((z) => z.replace(/^(\s*)#z/, "$1")).join("\n");
+    expect(ein.indexOf("respond @ohne_zugang")).toBeGreaterThan(ein.indexOf("app.centric-dienstplanung.de {"));
+    expect(ein.indexOf("respond @ohne_zugang")).toBeLessThan(ein.indexOf("reverse_proxy centric-dp-web:3000 {"));
+    expect(ein.indexOf("header_up -X-Centric-Zugang")).toBeGreaterThan(ein.indexOf("reverse_proxy centric-dp-web:3000 {"));
+    expect(lies("deploy/website/centric-dienstplanung.de.caddy")).not.toMatch(/centric_zugang|X-Centric-Zugang|ZUGANGSWERT/i);
   });
 });

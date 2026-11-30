@@ -193,3 +193,139 @@ und dann so kurz wie möglich.
   gesetzt: `pruefungen/serverlauf.mjs` (`127.0.0.1,::1`), Container in
   `pruefung.yml` und `deploy.yml` (`127.0.0.1,::1,172.16.0.0/12` — die
   Docker-Bridge, über die der veröffentlichte Port ankommt).
+
+## 8. Zugangsbeschränkung der ganzen App für die geschützte Live-QA (2026-11-30)
+
+Betreiberentscheidung 2026-11-30: Für die synthetische Live-QA ist die
+**gesamte** App (nicht nur `/einrichten`) zugangsbeschränkt, innerhalb der
+vorhandenen Caddy-Infrastruktur, ohne neuen Dienst und ohne Fremdmodul. Die
+Marketingwebsite (`deploy/website/centric-dienstplanung.de.caddy`, eigene
+Site-Blöcke) bleibt unverändert. Der Block steht **auskommentiert** in
+`deploy/caddy/Caddyfile.vorlage` (Präfix `#z`); die CI (`caddy-vorlage`)
+validiert die Vorlage damit unverändert.
+
+### Entscheidung
+
+| Weg | Ergebnis |
+|---|---|
+| IP-Allowlist (`not remote_ip …`, Muster aus `deploy/staging-o2/Caddyfile`) | scheidet aus: wechselnde Mobilfunkadressen. |
+| `basic_auth` am App-Block | **unbrauchbar.** Die Anwendung setzt `Authorization: Bearer <Sitzung>` selbst (`src/speicher.js:83`, `src/betreiber-2fa.jsx:34`; der Server liest ihn z. B. in `server/funktionen/einrichten.mjs:68`, die Arbeitssitzung steht laut `server/funktionen/anmeldung.mjs:636` „im Kopf `authorization`“). Ein von `fetch` gesetzter `Authorization`-Kopf ersetzt die gemerkten Basic-Daten des Browsers; `basic_auth` sähe `Bearer …` und wiese jeden API-Aufruf der angemeldeten Oberfläche ab. |
+| `basic_auth` nur auf einem Präfix | schützt nicht die ganze App (API offen). |
+| `forward_auth` | braucht einen zusätzlichen Prüfdienst (neue Infrastruktur). |
+| **Cookie- oder Kopf-Matcher auf einen langen Zufallswert** | **gewählt.** Nur Standarddirektiven (`header`-, `path`-, `query`-Matcher mit `not`, `handle`, `header`, `redir`, `respond`, `header_up`). Browser: Cookie `centric_zugang`, einmal gesetzt über `/__zugang?t=<Wert>`; Werkzeuge: Kopf `X-Centric-Zugang`. Kollidiert nicht mit `Authorization`. |
+
+Antwort ohne Zugang: **403** (nicht 401): kein `WWW-Authenticate`, also kein
+Anmeldedialog des Browsers, und vom 401 der Anwendung unterscheidbar, so dass
+`deploy-smoke.mjs` (erwartet 401 von der Anwendung) nicht versehentlich grün
+wird.
+
+**Ausnahmen: keine.** Auch `/gesund` bleibt gesperrt: Die
+Gesundheitsprüfungen laufen im Container über `127.0.0.1:3000`
+(`deploy/compose.yml` healthcheck, `deploy/deploy.sh` Smoke per `docker exec`,
+`deploy.yml`), ein externer Uptime-Dienst ist nicht eingerichtet
+(`docs/BETRIEB-UEBERWACHUNG.md`, Kopf). Wird später einer eingerichtet, gibt
+er den Kopf mit oder bekommt bewusst eine Ausnahme genau für `/gesund`
+(die Stufe `ok`/`warnung` wäre dann öffentlich).
+
+### Wirkung
+
+- **Anwendung:** sieht den Kopf nicht (`header_up -X-Centric-Zugang`). Das
+  Cookie kommt an, wird aber nicht gelesen: Der Server liest Cookies nur für
+  `__Host-centric_konto` (`server/funktionen/anmeldung.mjs:137`).
+- **PWA, Dienstarbeiter, Push:** Anfragen des Dienstarbeiters an den eigenen
+  Ursprung tragen das Cookie (SameSite=Lax, gleicher Host). Das Manifest holt
+  der Browser ohne Cookies, solange `<link rel="manifest">` kein
+  `crossorigin="use-credentials"` trägt; das Attribut ist in `index.html`
+  gesetzt (ohne Beschränkung wirkungslos). Push-Nachrichten kommen über den
+  Push-Dienst des Browsers, nicht über Caddy; was der Dienstarbeiter danach
+  lädt, trägt das Cookie. Websocket oder SSE gibt es in der Anwendung nicht.
+- **Weiterleitungen:** nur `/__zugang` leitet um (303 auf `/`). Die Werkzeuge
+  rufen es nie auf; ohne Zugang bekommen sie 403, keine Weiterleitung
+  (`redirect: "error"` bleibt unberührt).
+- **CORS, Preflight:** Die Anwendung spricht nur den eigenen Ursprung an
+  (CSP `connect-src 'self'`, `server.mjs`). Ein fremder Preflight (OPTIONS
+  ohne Cookie) bekommt 403, gewollt.
+- **Bewusst mitgesperrt:** alles von außen ohne Cookie, z. B. abonnierte
+  Kalender-Feeds (`/kalender/feed/…`) aus Kalender-Apps und Links aus Mails
+  auf Geräten ohne Cookie. Während der Live-QA nicht nutzbar.
+- **Abgelaufenes Cookie** (30 Tage, `Max-Age=2592000`) oder neuer Wert: die
+  Seite zeigt „Zugang erforderlich“; `/__zugang?t=<Wert>` erneut öffnen.
+- **ABN-S2 (anonyme Flut):** endet mit 403 an Caddy und erreicht weder die
+  Bremsen noch die Ablage der Anwendung. Caddy schreibt kein Zugriffsprotokoll
+  (Vorlage, Abschnitt „Zugriffsprotokoll“), also auch nichts auf die Platte.
+  Ein Ratenlimit hat die Caddy-Standardbuild nicht; bei 256 Bit ist es auch
+  nicht nötig.
+
+### Sicherheit
+
+- Wert: `openssl rand -hex 32`, 64 Zeichen 0-9a-f, 256 Bit. Online-Raten ist
+  aussichtslos (selbst bei einer Milliarde Versuchen je Sekunde weit über
+  10^50 Jahre); die Werkzeuge lehnen jede andere Form ab
+  (`appZugangLesen` in `e2e/echtserver.mjs`, `deploy/deploy-smoke.mjs`).
+- Der Wert steht im Klartext **nur** in der Site-Datei auf dem VPS (Caddy
+  muss ihn vergleichen; ein bcrypt-Hash wie bei `basic_auth` lässt sich für
+  Cookie oder Kopf nicht prüfen) und im Passwortmanager. Nie im Repository,
+  Chat, Ticket oder Bericht.
+- Über `/__zugang?t=<Wert>` steht er einmal im Verlauf des eigenen Browsers;
+  Caddy protokolliert nicht, die Anfrage erreicht die Anwendung nicht, die
+  Umleitung trägt `Referrer-Policy: no-referrer` und `Cache-Control: no-store`.
+- Werkzeuge senden den Kopf nur an genau den Ursprung der Basis
+  (`mitAppZugang`), nur über https, und geben den Wert nie aus (maskiert wie
+  die Zugangscodes).
+
+### Betreiberschritte (auf dem VPS)
+
+Pfade und Containername stammen aus dieser Datei (Abschnitt 6) und der
+Vorlage; der Live-Zustand auf dem VPS ist nicht gelesen. Erst vergleichen.
+
+```sh
+SITE=/opt/proxy/sites/app.centric-dienstplanung.de.caddy
+cp "$SITE" "$SITE.vor-zugang"                       # Rückweg
+WERT=$(openssl rand -hex 32)                         # nur in dieser Shell
+printf '%s\n' "$WERT"                                # einmal ansehen, in den Passwortmanager übernehmen
+# Block „Zugangsbeschränkung für die geschützte Live-QA“ aus
+# deploy/caddy/Caddyfile.vorlage vor reverse_proxy einfügen und „#z“ entfernen,
+# ebenso in der Zeile „header_up -X-Centric-Zugang“ im reverse_proxy-Block.
+sed -i "s/<ZUGANGSWERT>/$WERT/g" "$SITE"
+grep -c "$WERT" "$SITE"                              # erwartet: 4
+grep -c '<ZUGANGSWERT>' "$SITE"                      # erwartet: 0
+docker exec caddy caddy validate --config /etc/caddy/Caddyfile
+docker exec caddy caddy reload --config /etc/caddy/Caddyfile
+```
+
+Erfolgskriterium (von außen, z. B. vom eigenen Rechner):
+
+```sh
+read -rs CENTRIC_APP_ZUGANG; export CENTRIC_APP_ZUGANG   # Wert aus dem Passwortmanager einfügen (nicht im Verlauf)
+curl -s -o /dev/null -w '%{http_code}\n' https://app.centric-dienstplanung.de/gesund        # 403
+curl -s -o /dev/null -w '%{http_code}\n' -H "X-Centric-Zugang: $CENTRIC_APP_ZUGANG" \
+  https://app.centric-dienstplanung.de/gesund                                                # 200
+curl -s -o /dev/null -w '%{http_code}\n' https://centric-dienstplanung.de/                   # 200 (Website unverändert)
+CENTRIC_SMOKE_BASIS=https://app.centric-dienstplanung.de node deploy/deploy-smoke.mjs
+#   SMOKE OK, erste Zeile „GET /gesund ohne Proxy-Zugang: 403“
+```
+
+Am Telefon einmal `https://app.centric-dienstplanung.de/__zugang?t=<Wert>`
+öffnen (aus dem Passwortmanager einfügen): Weiterleitung auf `/`, die App
+lädt. Ohne das: „Zugang erforderlich“.
+
+Playwright und Befüllung: dieselbe Variable `CENTRIC_APP_ZUGANG` zusätzlich zu
+den Variablen des Echtserver-Modus (`docs/acc45/WP-33-PLAYWRIGHT-AXE.md`
+Abschnitt 7).
+
+**Rückweg:** `cp "$SITE.vor-zugang" "$SITE"`, dann `caddy validate` und
+`caddy reload` wie oben. Gesetzte Cookies sind danach wirkungslos.
+**Wechsel des Werts:** Schritte mit neuem Wert wiederholen; alle Browser
+brauchen `/__zugang` erneut.
+
+### Nicht geprüft
+
+- Der Block lief nie gegen einen echten Caddy, auch nicht durch
+  `caddy validate` (die CI validiert die Vorlage mit auskommentiertem Block;
+  lokal stand weder Docker noch Caddy zur Verfügung). Vor dem Reload zwingend
+  `caddy validate`.
+- Ob `/opt/proxy/sites/app.centric-dienstplanung.de.caddy`, der Containername
+  `caddy` und `/etc/caddy/Caddyfile` dem Live-Zustand entsprechen.
+- `openssl` auf dem VPS (Ersatz: `head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'`).
+- Verhalten am echten Telefon (Installation als App, Symbole beim Ablegen auf
+  dem Startbildschirm, iOS-Safari).

@@ -15,7 +15,7 @@ import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { serverStarten } from "./hilfen/port.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -861,6 +861,75 @@ describe("deploy-abgleich.mjs gegen eine echte Sicherung", { timeout: 60000 }, (
     } finally {
       rmSync(daten, { recursive: true, force: true });
       rmSync(ziel, { recursive: true, force: true });
+    }
+  });
+});
+
+/* ---------- Live-QA: deploy-smoke.mjs hinter der Zugangsbeschränkung des Proxys (docs/CADDY-UND-XFF.md Abschnitt 8) ----------
+   Mit CENTRIC_APP_ZUGANG trägt jede Anfrage den Kopf x-centric-zugang, und vorweg muss eine Anfrage OHNE ihn 403 bekommen. Ein https-Ziel
+   gibt es hier nicht: ein vorgeladenes Modul ersetzt fetch durch einen Proxy-Nachbau (403 ohne Kopf, sonst Antworten wie der Server)
+   und schreibt jede Anfrage in eine Datei. Falsche Form oder http-Basis: Exit 2, keine Anfrage. Der Wert steht nie in der Ausgabe. */
+describe("deploy-smoke.mjs mit CENTRIC_APP_ZUGANG (Zugangsbeschränkung am Proxy)", () => {
+  const ZUGANG = "5a".repeat(32);
+  const BASIS = "https://app.beispiel.example";
+  const NACHBAU = `
+import { appendFileSync } from "node:fs";
+const LOG = process.env.SMOKE_FAKE_LOG, WERT = process.env.SMOKE_FAKE_WERT, OHNE_SPERRE = process.env.SMOKE_FAKE_OHNE_SPERRE === "ja";
+const KOEPFE = { "content-security-policy": "default-src 'self'", "strict-transport-security": "max-age=31536000",
+  "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer", "permissions-policy": "camera=()" };
+globalThis.fetch = async (url, init = {}) => {
+  const h = init.headers || {};
+  const u = new URL(url);
+  appendFileSync(LOG, JSON.stringify({ url: u.href, methode: init.method || "GET", zugang: h["x-centric-zugang"] ?? null, redirect: init.redirect }) + "\\n");
+  if (!OHNE_SPERRE && h["x-centric-zugang"] !== WERT) return new Response("Zugang erforderlich", { status: 403 });
+  if (u.pathname === "/gesund") return new Response('{"status":"ok"}', { status: 200, headers: { "content-type": "application/json" } });
+  if (u.pathname.startsWith("/api/")) return new Response("{}", { status: 401 });
+  if (u.pathname === "/") return new Response('<script type="module" src="/assets/a.js"></script>', { status: 200, headers: { "content-type": "text/html", ...KOEPFE } });
+  if (u.pathname === "/assets/a.js") return new Response("console.log(1);\\n".repeat(200), { status: 200, headers: { "content-type": "text/javascript" } });
+  return new Response("", { status: 404 });
+};
+`;
+  let ordner;
+  beforeEach(() => { ordner = mkdtempSync(path.join(tmpdir(), "centric-smoke-zugang-")); writeFileSync(path.join(ordner, "nachbau.mjs"), NACHBAU); });
+  afterEach(() => rmSync(ordner, { recursive: true, force: true }));
+  const smoke = (env) => {
+    const log = path.join(ordner, "anfragen.jsonl");
+    const r = spawnSync(process.execPath, ["--import", pathToFileURL(path.join(ordner, "nachbau.mjs")).href, "--input-type=module", "-"],
+      { input: readFileSync(path.join(DEPLOY, "deploy-smoke.mjs")), encoding: "utf8", timeout: 30000,
+        env: { PATH: process.env.PATH, SMOKE_FAKE_LOG: log, SMOKE_FAKE_WERT: ZUGANG, ...env } });
+    const anfragen = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((z) => JSON.parse(z)) : [];
+    return { code: r.status, t: (r.stdout || "") + (r.stderr || ""), anfragen };
+  };
+
+  it("mit Zugang: zuerst ohne Kopf (403 erwartet), danach jede Anfrage mit Kopf; SMOKE OK; Wert nie in der Ausgabe", () => {
+    const a = smoke({ CENTRIC_SMOKE_BASIS: BASIS, CENTRIC_APP_ZUGANG: ZUGANG });
+    expect(a.code, a.t).toBe(0);
+    expect(a.t).toMatch(/^ok {6}GET \/gesund ohne Proxy-Zugang: 403 \(Zugangsbeschränkung greift\)$/m);
+    expect(a.t).toMatch(/^SMOKE OK$/m);
+    expect(a.t).not.toContain(ZUGANG);
+    expect(a.anfragen[0]).toMatchObject({ url: BASIS + "/gesund", zugang: null });
+    expect(a.anfragen.length).toBeGreaterThan(5);
+    expect(a.anfragen.slice(1).every((q) => q.zugang === ZUGANG && q.redirect === "manual" && q.url.startsWith(BASIS + "/"))).toBe(true);
+  });
+  it("Sperre greift nicht (Caddy-Block fehlt): die Vorprüfung „ohne Zugang 403“ ist rot, Exit 1", () => {
+    const a = smoke({ CENTRIC_SMOKE_BASIS: BASIS, CENTRIC_APP_ZUGANG: ZUGANG, SMOKE_FAKE_OHNE_SPERRE: "ja" });
+    expect(a.code).toBe(1);
+    expect(a.t).toMatch(/^FEHLER  GET \/gesund ohne Proxy-Zugang: 200, erwartet 403$/m);
+    expect(a.t).not.toContain(ZUGANG);
+  });
+  it("ohne Zugang gegen die Sperre: 403 statt 401 macht die Prüfungen rot (kein falsches Grün über den Proxy)", () => {
+    const a = smoke({ CENTRIC_SMOKE_BASIS: BASIS });
+    expect(a.code).toBe(1);
+    expect(a.t).toMatch(/^FEHLER  GET \/api\/bestand ohne Sitzung: 403, erwartet 401$/m);
+    expect(a.anfragen.every((q) => q.zugang === null)).toBe(true);
+  });
+  it("falsche Form oder http-Basis: Exit 2, keine einzige Anfrage, Wert nicht in der Ausgabe", () => {
+    for (const [basis, wert] of [[BASIS, ZUGANG.slice(0, 63)], [BASIS, ZUGANG.toUpperCase()], ["http://127.0.0.1:3000", ZUGANG], [undefined, ZUGANG]]) {
+      const a = smoke({ ...(basis ? { CENTRIC_SMOKE_BASIS: basis } : {}), CENTRIC_APP_ZUGANG: wert });
+      expect(a.code, `${basis} ${wert.length}`).toBe(2);
+      expect(a.anfragen).toHaveLength(0);
+      expect(a.t).not.toContain(wert);
+      expect(a.t).toMatch(/CENTRIC_APP_ZUGANG/);
     }
   });
 });
