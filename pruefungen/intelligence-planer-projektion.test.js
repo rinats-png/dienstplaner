@@ -25,7 +25,7 @@
         Bericht, mit Aggregaten, Verbessern) voll/alt/neu; Fingerabdruck; Drift der Kennungs- und Art.-9-Listen.
      7. Folgepunkte des Reviews zu PR #687 (im Abschnitt 6 eingebettet): FADEN_FELDER als feste Liste; künftiges Namens-/Freitextfeld in
         JEDEM Objekt jedes Faden-Felds ⇒ nach der Projektion nur an begründet durchgereichten Stellen (C-1; Mutation je Eintrag ⇒ rot);
-        Mitbestimmungsgrundlage nur als Kennung, Betriebsmittel ohne Träger/Kennung, `qualNachweise[].datei` gelesen ⇒ bleibt (C-3, tiefe
+        Mitbestimmungsgrundlage nur als Kennung, Betriebsmittel ohne Träger/Kennung, `qualNachweise[].datei` nur als Kennung (C-3 und #692 B-1/C-2, tiefe
         Aufzeichnung, Gleichwertigkeit für modulAktiv); Zeitumstellungsfall (C-5).
    Nur synthetische Daten. Aufruf: TZ=UTC npx vitest run pruefungen/intelligence-planer-projektion.test.js --maxWorkers=1
    ========================================================================== */
@@ -39,7 +39,7 @@ import { projektionFuerFaden, FADEN_FELDER, IST_EINGEFROREN_OHNE, FADEN_FORMEN, 
 import { IST_EINGEFROREN } from "../server/lib/isteinfrieren.mjs";
 import { PERSONENFELDER, ART9_FELDER } from "../server/lib/sicht.mjs";
 import { PLANER_PERSONENFELDER, PLANER_NIE_PERSONENFELDER, BASIS_OHNE_PERSONENFELDER, personenFuerPlaner, vorschlagBasis, uebernahmePruefen,
-  UEBERNAHME_GRENZE, PLANER_ABWESENHEIT_OHNE, MITBESTIMMUNG_GRUNDLAGE_HINTERLEGT, einstellungenFuerPlaner } from "../server/lib/engine/planer-uebernahme.mjs";
+  UEBERNAHME_GRENZE, PLANER_ABWESENHEIT_OHNE, MITBESTIMMUNG_GRUNDLAGE_HINTERLEGT, NACHWEIS_DATEI_HINTERLEGT, einstellungenFuerPlaner } from "../server/lib/engine/planer-uebernahme.mjs";
 import { ANGEHEFTET_FELD } from "../server/lib/engine/anheften.mjs";
 import { BRANCHENMODULE, modulAktiv, mitbestimmungBestaetigt } from "../server/lib/branchenmodule.mjs";
 import { sha256Hex, abschliessen, lohnexportBestaetigen, korrekturBeginnen, abschlussEintrag, exportZeilenFuer, datevZeilenAbdruck,
@@ -409,13 +409,10 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
   /** Marker, die NIE im Faden stehen dürfen (Personalnummer, Bank, Steuer, SV, Lohn, Notizen, Freitext-Gründe, Kontakt, Namen Handelnder,
       Nachweise, unbekannte Felder, Nachrichten). */
   const NIE = ["PNRX", "IBANX", "STEUERX", "SVNRX", "LOHNX", "NOTIZX", "GRUNDX", "KONTAKTX", "HANDELNDX", "NACHWEISX", "UNBEKANNTX", "NACHRICHTX",
-    "KENNUNGX"];
+    "KENNUNGX", "DATEIX"];
   /** Erlaubte Marker NUR an diesen Pfaden: Vor- und Nachname der Personen (Befundtexte der Ausgabe enthalten sie; bewusst im Faden) und der
-      Grund einer dokumentierten Unterschreitung (engine/befunde.mjs schreibt ihn in den Befundtext „begründet: …“; gelesen ⇒ bleibt) sowie
-      der Dateiname eines Qualifikationsnachweises (`qualNachweise[].datei`: fachpruefung.mjs nachweisStand LIEST ihn und kopiert ihn in
-      seinen Rückgabewert; im Ergebnis steht er nie — Abschnitt 7; Review C-3: gelesen ⇒ nicht wegprojiziert, offener Punkt). */
-  const ERLAUBT_AN = Object.freeze({ PERSONNAMEX: /^personen\.\[\]\.(vorname|nachname)$/, BEGRUENDETX: /^unterschreitungen\.\[\]\.grund$/,
-    DATEIX: /^personen\.\[\]\.qualNachweise\.\[\]\.datei$/ });
+      Grund einer dokumentierten Unterschreitung (engine/befunde.mjs schreibt ihn in den Befundtext „begründet: …“; gelesen ⇒ bleibt). */
+  const ERLAUBT_AN = Object.freeze({ PERSONNAMEX: /^personen\.\[\]\.(vorname|nachname)$/, BEGRUENDETX: /^unterschreitungen\.\[\]\.grund$/ });
   const ALLE = [...NIE, ...Object.keys(ERLAUBT_AN)];
   const schritt = (r) => { if ("status" in r) throw new Error(`${r.code || ""} ${r.grund}`); return r.mandant; };
   const exportieren = (x, mon, id, t) => {
@@ -449,6 +446,10 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
     m.pakete = ["pflege", "sicherheit", "klinik", "industrie"];
     m.einstellungen.branchenmodule = Object.fromEntries(BRANCHENMODULE.map((x) => [x.id, { an: true, geaendertAm: JETZT, geaendertVon: P[0],
       mitbestimmung: { grundlage: `GRUNDX-BV-${x.id} Betriebsvereinbarung`, bestaetigtAm: JETZT, bestaetigtVon: P[0] } }]));
+    /* Review #692 C-3: KI-Steuerung mit Funktionsschaltern und Protokoll (Stempel mit Rolle und Personenkennung, wie ki-steuerung.mjs sie schreibt). */
+    const stempel = { am: JETZT, vonRolle: "leitung", vonPerson: P[0] };
+    m.einstellungen.kiSteuerung = { ...m.einstellungen.kiSteuerung, funktionen: { F1: { an: true, ...stempel }, F2: { an: false, ...stempel } },
+      protokoll: [{ art: "funktion-an", ziel: "F1", wert: true, ...stempel }, { art: "planer-an", ziel: "planer", wert: true, ...stempel }] };
     m.zuschlaege = [{ id: "z-sa", art: "samstag", name: "Samstag", prozent: 10, aktiv: true }, { id: "z-so", art: "sonntag", name: "Sonntag", prozent: 50, aktiv: true }];
     m.erfassung = {}; m.einstempeln = {};
     for (const mon of [OKT, NOV]) for (const p of P) for (const t of ["13", "14", "15"]) {
@@ -538,8 +539,7 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
     const b = projektionFuerFaden(m);
     expect(verstoesseFaden(b)).toEqual([]);
     const erlaubt = fundstellen(b, "", []).map((f) => `${f.mk} @ ${f.pfad.slice(1)}`);
-    expect([...new Set(erlaubt)].sort()).toEqual(["BEGRUENDETX @ unterschreitungen.[].grund", "DATEIX @ personen.[].qualNachweise.[].datei",
-      "PERSONNAMEX @ personen.[].nachname", "PERSONNAMEX @ personen.[].vorname"]);
+    expect([...new Set(erlaubt)].sort()).toEqual(["BEGRUENDETX @ unterschreitungen.[].grund", "PERSONNAMEX @ personen.[].nachname", "PERSONNAMEX @ personen.[].vorname"]);
     expect(["bestaetigungen", "paketGrundlage", "paketZustimmungen", "einstempeln", "lohnarten", "nachrichten", "anfragen", "krankmeldungen", "dienstbuch", "kontakt"]
       .filter((f) => f in b)).toEqual([]);
     /* Monatsabschluss je Monat nur die gelesenen Schlüssel; Erfassung nur Zeiten und Grund-Kennung. */
@@ -679,7 +679,8 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
          Personenfelder (ohne PLANER_VERSCHACHTELT_OHNE) und Objekt-Personenfelder (einschraenkungen, verfuegbarkeit: unverändert). */
       "abwesenheiten.[]", "betriebsmittel.[]", "betriebsmittel.[].laufzeit", "betriebsmittel.[].mindestBesetzung", "einstellungen", "einstellungen.*",
       "einstellungen.branchenmodule", "einstellungen.branchenmodule.*", "einstellungen.branchenmodule.*.mitbestimmung", "einstellungen.kiSteuerung",
-      "einstellungen.kiSteuerung.betrieb", "einstellungen.kiSteuerung.betriebsratFrage", "einstellungen.kiSteuerung.planerSchalter",
+      "einstellungen.kiSteuerung.betrieb", "einstellungen.kiSteuerung.betriebsratFrage", "einstellungen.kiSteuerung.funktionen",
+      "einstellungen.kiSteuerung.funktionen.*", "einstellungen.kiSteuerung.planerSchalter", "einstellungen.kiSteuerung.protokoll.[]",
       "einstellungen.pausen", "einstellungen.quote", "istEingefroren", "istEingefroren.*", "istEingefroren.*.da", "istEingefroren.*.da.*",
       "istEingefroren.*.zs.[]", "personen.[].einschraenkungen", "personen.[].kompetenzNachweise.[]", "personen.[].qualNachweise.[]",
       "personen.[].verfuegbarkeit", "personen.[].zugehoerigkeit.[]",
@@ -774,7 +775,7 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
       return { gelesen, ergebnisse };
     };
 
-    it("C-3: Mitbestimmungsgrundlage, Betriebsmittel-Träger und -Kennung liest kein Rechenweg ⇒ projiziert; `qualNachweise[].datei` wird gelesen ⇒ bleibt (dokumentiert)", () => {
+    it("C-3: Mitbestimmungsgrundlage, Betriebsmittel-Träger und -Kennung liest kein Rechenweg ⇒ projiziert; `qualNachweise[].datei` wird gelesen, aber nie verwendet ⇒ nur als Kennung", () => {
       const m = maximalerBetrieb();
       const { gelesen, ergebnisse } = gelesenePfade(m);
       const g = [...gelesen];
@@ -783,11 +784,25 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
         expect(gelesen.has(p), p).toBe(true);
       expect(g.filter((p) => /^einstellungen\.branchenmodule\..*\.(grundlage|bestaetigtVon)$/.test(p))).toEqual([]);
       expect(g.filter((p) => /^betriebsmittel\.\[\]\.(personId|kennung)$/.test(p))).toEqual([]);
-      /* `datei`: fachpruefung.mjs nachweisStand kopiert ihn in seinen Rückgabewert (gelesen) — im Ergebnis steht er nie. */
+      /* `datei`: fachpruefung.mjs nachweisStand kopiert ihn in seinen Rückgabewert (gelesen); dessen Leser im Rechenweg (engine/befunde.mjs,
+         engine/einsatz.mjs) nutzen nur `stand`/`ablauf` — im Ergebnis steht er nie. Leser in der Oberfläche bekommen den vollen Bestand. */
       expect(gelesen.has("personen.[].qualNachweise.[].datei")).toBe(true);
       for (const t of ergebnisse) expect(/DATEIX|KENNUNGX|GRUNDX/.test(t)).toBe(false);
-      /* Projiziert: Grundlage nur als Kennung, Betriebsmittel ohne Träger und Kennung; der Bestand bleibt unverändert. */
+      /* Projiziert: Grundlage und Dateiname nur als Kennung, Betriebsmittel ohne Träger und Kennung; der Bestand bleibt unverändert. */
       const b = projektionFuerFaden(m);
+      expect(b.personen.flatMap((p) => p.qualNachweise.map((n) => n.datei))).toEqual(m.personen.map(() => NACHWEIS_DATEI_HINTERLEGT));
+      expect(m.personen[0].qualNachweise[0].datei).toBe("DATEIX-0.pdf");
+      /* Mutation: Dateiname unprojiziert ⇒ Nie-Wächter rot. */
+      expect(verstoesseFaden({ ...b, personen: b.personen.map((p, i) => ({ ...p, qualNachweise: m.personen[i].qualNachweise.map((n) => ({ ...n, durch: undefined, notiz: undefined })) })) }))
+        .toEqual(["DATEIX (serialisiert)", "DATEIX @ personen.[].qualNachweise.[].datei"]);
+      /* Byte-gleiches Ergebnis mit vollem Bestand und Projektion (zusätzlich zur Ergebnisgleichheit oben). */
+      for (const [i, lauf] of LAEUFE.entries()) expect(JSON.stringify(rechne(structuredClone(b), lauf)), lauf[0]).toBe(ergebnisse[i]);
+      /* Fingerabdruck: Projektion = voller Bestand für jede Form des Dateinamens; ein anderer Dateiname verbraucht keinen Vorschlag mehr. */
+      const mitDatei = (d) => { const x = structuredClone(m); for (const p of x.personen) p.qualNachweise[0].datei = d; return x; };
+      for (const d of ["DATEIX-anders.pdf", " ", "", null, 7, {}]) expect(vorschlagBasis(projektionFuerFaden(mitDatei(d)), YM), String(d)).toBe(vorschlagBasis(mitDatei(d), YM));
+      expect(vorschlagBasis(b, YM)).toBe(vorschlagBasis(m, YM));
+      expect(vorschlagBasis(mitDatei("DATEIX-anders.pdf"), YM)).toBe(vorschlagBasis(m, YM));
+      expect(vorschlagBasis(mitDatei(""), YM)).not.toBe(vorschlagBasis(m, YM));
       for (const e of Object.values(b.einstellungen.branchenmodule)) expect(e.mitbestimmung.grundlage).toBe(MITBESTIMMUNG_GRUNDLAGE_HINTERLEGT);
       expect(b.betriebsmittel.every((x) => BETRIEBSMITTEL_OHNE.every((f) => !(f in x)))).toBe(true);
       expect(b.betriebsmittel.map((x) => x.name)).toEqual(m.betriebsmittel.map((x) => x.name));
@@ -801,7 +816,7 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
       const wirksam = BRANCHENMODULE.map((x) => ({ ...x, status: "vorlaeufig" }));
       const mitGrundlage = (g) => { const x = structuredClone(m); for (const e of Object.values(x.einstellungen.branchenmodule)) e.mitbestimmung.grundlage = g; return x; };
       let aktivMitBestimmung = 0;
-      for (const g of [`GRUNDX-BV Betriebsvereinbarung`, "   ", "", null, 7, undefined]) {
+      for (const g of [`GRUNDX-BV Betriebsvereinbarung`, "   ", "", null, 7, {}, undefined]) {
         const voll = g === undefined ? (() => { const x = structuredClone(m); for (const e of Object.values(x.einstellungen.branchenmodule)) delete e.mitbestimmung.grundlage; return x; })() : mitGrundlage(g);
         const b = projektionFuerFaden(voll);
         for (const mod of wirksam) {

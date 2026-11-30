@@ -167,8 +167,22 @@ export function einstellungenFuerPlaner(e) {
         ? { ...x, mitbestimmung: { ...x.mitbestimmung, grundlage: grundlageKennung(x.mitbestimmung.grundlage) } } : x]));
   return aus;
 }
-/** Ein zugelassenes Personenfeld: Listen von Objekten ohne PLANER_VERSCHACHTELT_OHNE je Eintrag; alles andere unverändert. */
-const personenWert = (v) => (Array.isArray(v) ? v.map((x) => (istObjekt(x) ? ohneSchluessel(x, PLANER_VERSCHACHTELT_OHNE) : x)) : v);
+/**
+ * Ersatz für `personen[].qualNachweise[].datei` (Dateiname des Nachweises, kann den Namen der Person tragen) im Faden und im Fingerabdruck
+ * (Review PR #692, B-1/C-2). Im Rechenweg des Fadens liest ihn nur fachpruefung.mjs nachweisStand, das ihn in seinen Rückgabewert kopiert;
+ * dessen Leser im Rechenweg (engine/befunde.mjs, engine/einsatz.mjs) nutzen nur `stand`/`ablauf` — im Ergebnis steht er nie (byte-gleich
+ * geprüft). Leser in der OBERFLÄCHE (src/ansichten/nachweispflege.jsx, nachweise.jsx über src/lib/fachlogik.js) bekommen den vollen Bestand,
+ * nicht den Faden; nachweisStand bleibt darum unverändert. Nicht leere Zeichenkette ⇒ diese Kennung, alles andere unverändert.
+ */
+export const NACHWEIS_DATEI_HINTERLEGT = "hinterlegt";
+const dateiKennung = (x) => (hat(x, "datei") && typeof x.datei === "string" && x.datei !== "" ? { ...x, datei: NACHWEIS_DATEI_HINTERLEGT } : x);
+/** Ein zugelassenes Personenfeld: Listen von Objekten ohne PLANER_VERSCHACHTELT_OHNE je Eintrag (in `qualNachweise` dazu `datei` nur als
+    Kennung); alles andere unverändert. */
+const personenWert = (v, k) => (Array.isArray(v) ? v.map((x) => {
+  if (!istObjekt(x)) return x;
+  const o = ohneSchluessel(x, PLANER_VERSCHACHTELT_OHNE);
+  return k === "qualNachweise" ? dateiKennung(o) : o;
+}) : v);
 /**
  * `personen` für Planer und Fingerprint: jede Person nur mit den Feldern der Positivliste (`liste`, Standard PLANER_PERSONENFELDER; ein anderer
  * Wert nur in Prüfungen). Unlesbares (keine Liste, kein Objekt) bleibt unverändert, damit es im Fingerprint sichtbar bleibt. Rein.
@@ -177,7 +191,7 @@ const personenWert = (v) => (Array.isArray(v) ? v.map((x) => (istObjekt(x) ? ohn
 export function personenFuerPlaner(personen, liste = PLANER_PERSONENFELDER) {
   const erlaubt = liste === PLANER_PERSONENFELDER ? PLANER_FELD : new Set(liste);
   return Array.isArray(personen)
-    ? personen.map((p) => (istObjekt(p) ? Object.fromEntries(Object.entries(p).filter(([k]) => erlaubt.has(k)).map(([k, v]) => [k, personenWert(v)])) : p))
+    ? personen.map((p) => (istObjekt(p) ? Object.fromEntries(Object.entries(p).filter(([k]) => erlaubt.has(k)).map(([k, v]) => [k, personenWert(v, k)])) : p))
     : personen;
 }
 
@@ -208,7 +222,8 @@ export function vorschlagBasis(m, ym) {
        Seit Review B-3 (im selben, noch nicht ausgelieferten Schritt, daher weiter v: 3): Abwesenheiten ohne PLANER_ABWESENHEIT_OHNE,
        verschachtelte Personeneinträge ohne PLANER_VERSCHACHTELT_OHNE — wie im Faden. Seit Review C-3 (ebenso v: 3): die
        Mitbestimmungsgrundlage der Branchenmodule nur als Kennung (einstellungenFuerPlaner); ohne gespeicherte Mitbestimmung unverändert (die
-       mitbestimmungspflichtigen Module stehen auf „geplant“ und sind über den Schreibweg heute nicht einschaltbar). */
+       mitbestimmungspflichtigen Module stehen auf „geplant“ und sind über den Schreibweg heute nicht einschaltbar). Seit Review #692 C-2 (ebenso v: 3): `qualNachweise[].datei` nur als Kennung
+       (personenFuerPlaner, NACHWEIS_DATEI_HINTERLEGT). */
     const text = stabil({ v: 3, ym, abweichungen: ab, angeheftet: anh, abwesenheiten: abw, einstellungen: einst, regeln });
     return `sha256:${sha256Hex(text)}`;
   } catch {
