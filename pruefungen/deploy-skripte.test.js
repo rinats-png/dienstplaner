@@ -205,6 +205,16 @@ describe("compose.yml: Bild nur per Digest", () => {
     expect(compose).toMatch(/image: ghcr\.io\/rinats-png\/dienstplaner@\$\{IMAGE_DIGEST:\?[^}]+\}/);
   });
 
+  it("Ressourcengrenzen: kein Swap (memswap_limit = Speicherlimit) und pids_limit gesetzt", () => {
+    const mem = compose.match(/^\s+memory:\s*(\d+m)\s*$/m);
+    const swap = compose.match(/^\s+memswap_limit:\s*(\d+m)\s*$/m);
+    const pids = compose.match(/^\s+pids_limit:\s*(\d+)\s*$/m);
+    expect(mem).not.toBeNull();
+    expect(swap?.[1]).toBe(mem?.[1]);
+    expect(Number(pids?.[1])).toBeGreaterThanOrEqual(128);
+    expect(Number(pids?.[1])).toBeLessThanOrEqual(4096);
+  });
+
   it("zieht nie selbst (pull_policy: never)", () => {
     expect(compose).toMatch(/^\s+pull_policy: never\s*$/m);
   });
