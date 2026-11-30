@@ -140,6 +140,8 @@ grep -c "env digest=<V4-Digest>" betrieb-protokoll.log
 sha256sum betrieb-protokoll.log
 ```
 
+**Vor dem Staging-Lauf (G5 Weg 2, Betreiberentscheidung 2026-11-30):** Reihenfolge und Befehle für die Patches GATE-EW3 und RST-5, die Variable `STAGING_GATE_AKTIV`, den Lauf am Digest und die Ablage des Nachweises stehen in [BETREIBERAUFGABEN.md](BETREIBERAUFGABEN.md), Abschnitt „G5 Weg 2“ (zu H-08 bis H-10); die Patches müssen vor dem Schnitt auf der Integration liegen.
+
 **Annahmen des Werkzeugs (online):** Das Artefakt `staging-nachweis` lädt `gh api …/artifacts/<id>/zip` in den
 Speicher (Puffer höchstens 512 MB; ZIP höchstens 1000 Einträge, 10 MB je Eintrag, 50 MB entpackt). Ein größeres
 Artefakt scheitert ⇒ E7 NO-GO.

@@ -340,6 +340,72 @@ unverändert). Die Reihenfolge unten folgt `BETREIBER-ANLEITUNG-ERSTRELEASE.md` 
 - **Schaltet frei:** G5 (Migrationsprobe am exakten Digest), G6 E6 und E7.
 - **Quelle:** `RELEASE-PROZESS.md` Abschnitt 4 (Pflichtnachweis Migration); `RUNBOOK-ERSTWECHSEL-V4R1.md` Abschnitt 2 (E6, E7); `RST-5-nachweis.md` Abschnitt 4.
 
+### G5 Weg 2 · Betreiberfolge Staging-Gate (zu H-08, H-09, H-10; Betreiberentscheidung 2026-11-30)
+
+Entschieden 2026-11-30: G5 über Weg 2 (Patches GATE-EW3 und RST-5 übernehmen, Prüfung am konkreten Release-Digest); Pfad 0 bleibt (kein Altdaten-Migrationsweg,
+keine zusätzliche Serverinstanz, keine neue Freigabearchitektur). Staging ist nur der flüchtige Runner-Lauf (synthetische Daten, keine Dauerdienste, keine Kosten).
+Das ist keine zweite Liste, sondern die Ausführungsreihenfolge von H-08, H-09 und H-10 (Patches vor dem Schnitt, Staging-Lauf nach dem Bildbau; V-4, V-6, V-7 verweisen darauf).
+Stand der Prüfung (Integrationskopf `6806e084`): `git apply --check` für GATE-EW3 auf die heutige `staging-gate.yml` und danach für RST-5 auf das Ergebnis ist fehlerfrei; die Ergebnisse sind byte-gleich den Vollfassungen (`*.gepatcht.yml.txt`).
+
+**Was belegt ist (Quellen in Klammern):**
+- Die Datei `staging-gate.yml` liegt schon auf `main` (alte, ausgeschaltete Fassung) und ist damit als Workflow bekannt. Ein `workflow_dispatch`-Lauf nimmt die Workflow-Datei **des gewählten Refs**.
+  Der Lauf geht auf `release/rc-v4-r1` (Schnitt S; Testplan WT-2); die Patches müssen also **vor dem Schnitt** auf `integration/release-v4` liegen und kommen mit dem rc-PR nach `main`. Ein eigener Patch-PR nach `main` ist nicht nötig. Nach dem Schnitt lässt G10 nur noch `docs/acc45/releases/` und `deploy/FREIGEGEBENE-IMAGES.md` zu.
+  Der Schnitt `cc12237a` im Entwurf der Freigabedatei enthält die Patches nicht: Nach den Patch-Merges kommt ein **neuer Schnitt**, und `schnittCommit` im Entwurf wird neu gesetzt.
+- Das Werkzeug verlangt für E7 `head_sha` = Kandidat M oder Schnitt S, Pfad `.github/workflows/staging-gate.yml`, Ereignis `workflow_dispatch`, Lauf `completed/success` (`werkzeug/release-pruefung.mjs`, E7); für E6 den Nachweis mit Bytes per SHA-256, `migrationsprobe` am Kandidaten-Digest und höchstens 7 Tage Alter.
+- `STAGING_GATE_AKTIV` ist eine **Repository-Variable** (`if: vars.STAGING_GATE_AKTIV == 'true'` in `staging-gate.yml`), keine Datei. Ohne sie wird der Job übersprungen (kein Lauf, kein Nachweis).
+- `.github/CODEOWNERS` (auf `integration/release-v4` vorhanden) schützt `/.github/`. Das Ruleset `integration-release-v4` fehlt laut H-01 (Stand 2026-11-29): Der Patch-PR braucht dort die CI, aber keinen zweiten Prüfer. Wird das Ruleset vorher gesetzt und verlangt Code-Owner-Review, braucht der PR einen Nicht-Autor als Prüfer. Auf `main` kommen `CODEOWNERS` mit dem rc-PR (Weg C); die Patches gehen nie als eigener PR nach `main`.
+- Prüfung der Wächter in beiden Zuständen (Wegwerfkopie, 2026-11-30): Nach Nr. 1 grün. Nach Nr. 2 war `pruefungen/workflow-patch-ew3.test.js` rot (er kannte als „übernommen“ nur die EW3-Fassung, die RST-5-Fassung nicht), und damit der Patch-PR von Nr. 2 in `pruefung:staging-o2`. Der Test erkennt jetzt auch die RST-5-Vollfassung als übernommenen Stand (gleicher PR wie dieser Abschnitt); **dieser PR muss vor Nr. 2 in `integration/release-v4` sein.**
+
+**Ausführungsreihenfolge (Betreiber; Claude startet keinen Workflow und ändert nichts unter `.github/workflows/`):**
+
+| Nr | Was | Wo / Befehl | Erfolgskriterium | Rückweg |
+|---|---|---|---|---|
+| 1 | GATE-EW3 als PR gegen `integration/release-v4` | **Web-Editor:** Branches, New branch `betreiber/ew3-staging-gate` (Quelle `integration/release-v4`); `docs/acc45/workflow-patches/gate-ew3/staging-gate.gepatcht.yml.txt` öffnen, Raw, alles kopieren; `.github/workflows/staging-gate.yml` öffnen, Stift, Inhalt ersetzen (am Ende genau ein Zeilenumbruch), Commit auf den Branch (Nachricht `GATE-EW3: Staging-Gate S1–S6 und Bindung B-3 (Patch übernommen)`), Pull Request gegen `integration/release-v4`. **Terminal:** siehe Block 1 unten. | Reiter Files changed: nur `.github/workflows/staging-gate.yml`; CI grün (`pruefung:staging-o2`, `workflow-haertung`, `actions-pins`); danach mergen | `workflow-patches/gate-ew3/RUECKBAU.md`; Revert-PR |
+| 2 | RST-5 als zweiter PR, erst **nach** dem Merge von Nr. 1 | wie Nr. 1 mit `docs/acc45/workflow-patches/rst-5/staging-gate.gepatcht.yml.txt`, Branch `betreiber/rst5-staging-gate`, Nachricht `RST-5: Migrationsprobe W-1…W-9 im Staging-Gate (Patch übernommen)`; Terminal: Block 2 unten | Files changed: nur die Workflow-Datei; CI grün; `grep -c migrationsprobe .github/workflows/staging-gate.yml` zeigt eine Zahl größer 0 | Revert-PR |
+| 3 | Claude schneidet neu (Weg C, Anleitung 7.1) und setzt `schnittCommit`; Bildbau auf `main` nach dem rc-Merge | V-5, V-6 | `staging-gate.yml` auf `release/rc-v4-r1` und `main` enthält `migrationsprobe`; Bild mit Digest, Label `revision` = M | V-5, V-6 |
+| 4 | `STAGING_GATE_AKTIV` setzen, erst unmittelbar vor dem Lauf (Aktivierungsentscheidung N-9) | **Web:** Settings, Secrets and variables, Actions, Variables, New repository variable, Name `STAGING_GATE_AKTIV`, Wert `true`. **Terminal:** `gh variable set STAGING_GATE_AKTIV --body true --repo rinats-png/dienstplaner` | `gh variable list --repo rinats-png/dienstplaner` zeigt `STAGING_GATE_AKTIV  true` | `gh variable delete STAGING_GATE_AKTIV --repo rinats-png/dienstplaner` |
+| 5 | Staging-Gate am Release-Digest (Testplan WT-2). Eingabe nur `digest` (`sha256:<64 hex>`, kein Tag) | **Web:** Actions, Staging-Gate, Run workflow, „Use workflow from“ = Branch `release/rc-v4-r1`, Feld `digest`. **Terminal:** `gh workflow run staging-gate.yml --ref release/rc-v4-r1 -f digest=sha256:<64 hex> --repo rinats-png/dienstplaner`, dann `gh run list --workflow staging-gate.yml --limit 3` und `gh run watch <id>` | Lauf `completed/success` (bis ca. 90 min); im Log 14 Zeilen `✔` der Migrationsprobe und `MIGRATIONSPROBE-NACHWEIS … bestanden`; Artefakt `staging-nachweis`; `ergebnis: success`, `bindung: schnitt` | neuer Lauf am selben Digest (nur wiederholbar, solange der Nachweis nicht älter als 7 Tage werden muss) |
+| 6 | Nachweis in die Freigabedatei (Claude legt den PR an, Betreiber gibt `lauf` und Digest an) | Lauf-Nummer notieren: `lauf` = `<run_id>-<run_attempt>`. `gh run download <run_id> -n staging-nachweis --repo rinats-png/dienstplaner`; Datei **unverändert** (byte-gleich) nach `docs/acc45/releases/v4-r1/nachweise/staging-nachweis.json`; `sha256sum` der Datei; in `v4-r1.freigabe.json` unter `erstwechselAusnahme.widerrufbuchProbe.staging` eintragen: `lauf`, `nachweis` (Pfad), `sha256`; außerdem `kandidatCommit` und `digest` (Entwurf: `docs/acc45/vorlagen/v4-r1.freigabe.ENTWURF.json`) | Endprüfung G5, G6 E6 und E7 ohne Grund (E6: Alter höchstens 7 Tage) | A-STG: neuer grüner Lauf am selben Digest |
+| 7 | Variable wieder entfernen, sobald der Nachweis gebunden ist und kein weiterer Lauf geplant ist | wie Nr. 4, Rückweg | `gh variable list` ohne `STAGING_GATE_AKTIV` | Nr. 4 |
+
+**Block 1 (Terminal, GATE-EW3; Arbeitsrechner mit git und gh, Inhaber-Anmeldung):**
+
+```bash
+git fetch origin
+git switch -c betreiber/ew3-staging-gate origin/integration/release-v4
+git apply --check docs/acc45/workflow-patches/gate-ew3/staging-gate.patch   # keine Ausgabe = passt
+git apply docs/acc45/workflow-patches/gate-ew3/staging-gate.patch
+git status --short            # genau: M .github/workflows/staging-gate.yml
+git commit -am "GATE-EW3: Staging-Gate S1–S6 und Bindung B-3 (Patch übernommen)"
+git push -u origin betreiber/ew3-staging-gate   # Workflow-Datei: Inhaber-Anmeldung (Token mit workflow-Scope)
+gh pr create --base integration/release-v4 --head betreiber/ew3-staging-gate --title "GATE-EW3: Staging-Gate S1–S6 und Bindung B-3" --body "Patch aus docs/acc45/workflow-patches/gate-ew3/ übernommen (G5 Weg 2)."
+```
+
+**Block 2 (Terminal, RST-5; erst nach dem Merge von Block 1):**
+
+```bash
+git fetch origin
+git switch -c betreiber/rst5-staging-gate origin/integration/release-v4
+git apply --check docs/acc45/workflow-patches/rst-5/staging-gate.patch
+git apply docs/acc45/workflow-patches/rst-5/staging-gate.patch
+git status --short            # genau: M .github/workflows/staging-gate.yml
+git commit -am "RST-5: Migrationsprobe W-1…W-9 im Staging-Gate (Patch übernommen)"
+git push -u origin betreiber/rst5-staging-gate
+gh pr create --base integration/release-v4 --head betreiber/rst5-staging-gate --title "RST-5: Migrationsprobe im Staging-Gate" --body "Patch aus docs/acc45/workflow-patches/rst-5/ übernommen (G5 Weg 2)."
+```
+
+Meldet `git apply --check` unter Windows einen Zeilenenden-Fehler: `git apply --cached --check …`, `git apply --cached …`, dann `git restore .github/workflows/staging-gate.yml`.
+Mit `core.autocrlf=true` wandelt git die Nachweisdatei aus Nr. 6 beim Einchecken sonst in CRLF um und der SHA-256 stimmt nicht mehr (E6): dafür gilt `docs/acc45/releases/** -text` in `.gitattributes`, oder die Datei über „Add file, Upload files“ im Browser hochladen.
+
+**Empfohlen vor Nr. 5, Testplan WT-1 (Docker im Runner ist nie gelaufen):** Das Staging-Gate hat noch nie einen Lauf mit echtem Docker auf dem Runner gehabt (`TESTPLAN.md`: S1–S3 örtlich nur ohne Docker; Risiko: Startprotokoll mit `WARNUNG`, Bind-Mounts).
+Ein roter Lauf bleibt dauerhaft als Check-Run auf seinem Commit und macht G1 für diesen Kandidaten NO-GO (`TESTPLAN.md`). Deshalb ein Probelauf **abseits** des Kandidaten: Wegwerf-Branch `betreiber/wt1` mit einem zusätzlichen Commit (anderer SHA als der Schnitt),
+Testbild über „Auslieferung“ mit `bauen=true`, `ausliefern=false` auf diesem Branch (Bildveröffentlichung nach GHCR ist eine eigene Betreiberentscheidung, `TESTPLAN.md`), dann Nr. 4 und Nr. 5 mit Ref `betreiber/wt1` und dem Digest des Testbilds (`bindung: gleich`). Rot ist dort ein Befund an Claude, kein Schaden für den Kandidaten.
+WT-3 und WT-4 (absichtlich rot) nur auf Wegwerf-Branches. Grün auf WT-1 oder WT-2 ist Voraussetzung dafür, den Nachweis für die Freigabe zu verwenden (N-9).
+
+**Testplan in Kürze (`workflow-patches/gate-ew3/TESTPLAN.md`):** WT-0 = CI des Patch-PR (automatisch). WT-1 = Lauf auf dem Commit des Testbilds. WT-2 = Lauf auf `release/rc-v4-r1` mit dem Digest des Bildes von M (Nr. 5; der eigentliche Nachweis). WT-3 anderer Baum, WT-4 Eingabe `latest` (beide absichtlich rot, nur Wegwerf-Branch). WT-5 Ref `main`, solange `main` = M. Die Läufe löst der Betreiber aus, Claude liest nur (`gh run view`, Artefakt, Felder nachrechnen).
+
+**Nicht Teil dieser Folge (unabhängig, kein Blocker für G5):** der Schritt `pruefung:rst5-migrationsprobe` in `pruefung.yml` (H-34) und der Folge-PR von Claude nach WT-1 (Patchdateien entfernen, Tests umstellen).
+
 ### H-11 · B · Rückweg-Entscheidungen O-1 und O-2 (G7)
 
 - **Status (Stand 2026-11-29):** TATSÄCHLICH OFFEN. Entscheidungen O-1/O-2 nicht getroffen; keine Freigabedatei vorhanden.
