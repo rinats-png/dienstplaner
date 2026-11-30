@@ -39,9 +39,10 @@ describe("Warnstufen", () => {
     expect(ruhezeitStufe(11, 11)).toBe(null);
     expect(ruhezeitStufe(11.5, 12)).toBe("achtung");
     expect(ruhezeitStufe(10, 12)).toBe("recht");
-    /* Eine Betriebsgrenze unter dem Gesetz (z. B. § 5 Abs. 2 ArbZG, 10 h)
-       macht 10,5 h nicht zum Verstoß gegen die eigene Einstellung. */
-    expect(ruhezeitStufe(10.5, 10)).toBe(null);
+    /* Bis 2026-11-29: eine Einstellung unter dem Gesetz (10 h) machte 10,5 h zu keinem Befund (toBe(null)).
+       Eine Einstellung ist kein Nachweis einer Ausnahme (§ 5 Abs. 2 ArbZG braucht Voraussetzungen und
+       Ausgleich; Modell separat): unter 11 h bleibt ein Rechtsverstoß (ruhezeitWirksam = max(11, Einstellung)). */
+    expect(ruhezeitStufe(10.5, 10)).toBe("recht");
     expect(ruhezeitStufe(9, 10)).toBe("recht");
   });
 
@@ -166,8 +167,8 @@ describe("Server: Rechte rund um Abweichungen und Selbstplanung", () => {
     alt.bestaetigungen = [eintrag("p1")];
     const aus = bestandFuerRolle({ mandanten: [alt] }, { rolle: "betriebsrat", person: null, betrieb: 0 });
     /* Nachprüfung WP-10 (M1-Rest): nur Zählwerte je Monat, Regel und Stufe —
-       keine Person, kein Name, keine Rolle, kein Tag; unter 3 als „<3“. */
-    expect(aus.mandanten[0].bestaetigungen).toEqual([{ monat: "2026-11", regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: "<3" }]);
+       keine Person, kein Name, keine Rolle, kein Tag; unter 5 als „<5“ (k = 5 seit 2026-11-29, Betreiberentscheidung P1; vorher 3). */
+    expect(aus.mandanten[0].bestaetigungen).toEqual([{ monat: "2026-11", regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: "<5" }]);
   });
 
   it("Selbstplanung: eigene Eintragungen kommen an, fremde bleiben unberührt", () => {

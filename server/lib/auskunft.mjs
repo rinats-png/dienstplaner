@@ -256,7 +256,14 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     /* RB-2: eigene Krankmeldungen in Bearbeitung samt Verlauf (Schritt, Rolle, Zeit). */
     krankmeldungen: eigene(m.krankmeldungen, pid),
     antraege,
-    planaenderungen: eigene(m.aenderungen, pid),
+    /* WP-I9 PR-B: die Herkunft (vorgeschlagen von CENTRIC, Variante) bleibt; die Kennung der bestätigenden Person ist eine Angabe über
+       eine andere Person und geht hier nicht hinaus (Betreiberentscheidung 2026-11-28 c). */
+    planaenderungen: eigene(m.aenderungen, pid).map((e) => {
+      if (!e || typeof e !== "object" || !("uebernommenVon" in e)) return e;
+      const r = { ...e };
+      delete r.uebernommenVon;
+      return r;
+    }),
     mitteilungen: eigene(m.nachrichten, pid),
     bestaetigungen: eigene(m.bestaetigungen, pid)
       .map((e) => felder(e, selbst ? BESTAETIGUNG_SELBST : BESTAETIGUNG_FELDER)),

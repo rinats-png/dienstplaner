@@ -17,6 +17,8 @@ import { NAV_KUNDE, ansichtErlaubt } from "../app/navigation.js";
 import { useTour } from "./tourleiste.jsx";
 import { InterneVorgaben } from "./vorgaben.jsx";
 import { MailBestaetigung } from "./mailbestaetigung.jsx";
+import { KiSteuerung } from "./ki-steuerung.jsx";
+import { PlanerSteuerung } from "./planer-steuerung.jsx";
 
 
 /* ==========================================================================
@@ -218,7 +220,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           {p.kalenderVerweis && (<>
             <Zeile titel="Dein Verweis"
               text="Wer ihn hat, sieht deine Dienste. Nicht öffentlich teilen — bei Verdacht neu erzeugen.">
-              <code style={{ fontSize: 11.5, padding: "7px 11px", borderRadius: 8,
+              <code style={{ fontSize: 11.5, padding: "7px 11px", borderRadius: "var(--v4-r-klein)",
                 background: C.bg, border: `1px solid ${C.line}`, maxWidth: 300,
                 display: "block", overflow: "hidden", textOverflow: "ellipsis",
                 whiteSpace: "nowrap", ...NUM }}>{p.kalenderVerweis}</code>
@@ -341,27 +343,30 @@ export function Einstellungen({ sitz, akt, gehZu }) {
         })}
       </Card>}
 
-      {/* ------------------- Nur für die Leitung ----------------------- */}
-      {sitz.mandant && darf(sitz, "mandant.edit") && (
+      {/* Leitung: Karte wie der Server (SICHERUNG_ROLLEN), Verweise mit org.edit wie die Navigation */}
+      {sitz.mandant && SP.angemeldet() && darfSicherungenSehen(serverRolle) && (
         <Card>
           <CardHead>Für den Betrieb</CardHead>
-          <Zeile titel="Arbeitszeitregeln, Standorte, Dienstarten"
+          {darf(sitz, "org.edit") && <Zeile titel="Arbeitszeitregeln, Standorte, Dienstarten"
             text="Betriebliche Festlegungen stehen getrennt — sie gelten für alle, nicht nur für dich.">
             <Btn size="sm" onClick={() => gehZu("betrieb")}>Zum Betrieb</Btn>
-          </Zeile>
-          <Zeile titel="Datenmitnahme"
+          </Zeile>}
+          {darf(sitz, "org.edit") && <Zeile titel="Datenmitnahme"
             text="Alle Daten als CSV, jederzeit, ohne Gebühr.">
             <Btn size="sm" onClick={() => gehZu("mitnahme")}>Öffnen</Btn>
-          </Zeile>
+          </Zeile>}
           <Zeile titel="Sicherung anlegen"
             text="Legt eine Kopie des heutigen Standes an. Zurückspielen kann die Leitung unten unter „Sicherungen“.">
-            <Btn size="sm" onClick={async () => { await akt.sicherungAnlegen(); melde("Sicherung angelegt."); setSicherungsRunde((n) => n + 1); }}>
+            <Btn size="sm" onClick={async () => { if (await akt.sicherungAnlegen()) melde("Sicherung angelegt."); setSicherungsRunde((n) => n + 1); }}>
               Jetzt sichern</Btn>
           </Zeile>
         </Card>)}
 
-      {/* WP-I4: interne Vorgaben verwalten — nur org.edit (Leitung, Kundenrolle); der Server entscheidet ebenso. */}
-      {sitz.mandant && darf(sitz, "org.edit") && <InterneVorgaben sitz={sitz} akt={akt} />}
+      {/* WP-I4: interne Vorgaben — verwalten nur org.edit (Leitung, Kundenrolle), lesen die Planung; die Komponente und der Server entscheiden ebenso. */}
+      {sitz.mandant && <InterneVorgaben sitz={sitz} akt={akt} />}
+      {/* WP-I16 Teil 1: Steuerung und Transparenz; ohne Prozessschalter nur „nicht verfügbar“, für Beschäftigte nichts. */}
+      {sitz.mandant && sitz.rolle !== "betreiber" && <KiSteuerung sitz={sitz} akt={akt} />}
+      {sitz.mandant && sitz.rolle !== "betreiber" && <PlanerSteuerung sitz={sitz} akt={akt} />}
 
       {/* ------------- Sicherungen: Liste und Zurückspielen (WP-25) ------------- */}
       {sitz.mandant && SP.angemeldet() && darfSicherungenSehen(serverRolle) && (

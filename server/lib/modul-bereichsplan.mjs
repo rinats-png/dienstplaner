@@ -18,7 +18,7 @@
    BEREICH-BESETZUNG-01), nie eine Sperre; nur bei aktivem Modul.
    Rein: keine Ablage, keine Uhr.
    ========================================================================== */
-import { modulAktiv, BRANCHENMODULE } from "./branchenmodule.mjs";
+import { modulAktiv, BRANCHENMODULE, BEREICH_PROTOKOLL_ART, BEREICH_ARCHIV_ART, BEREICH_LUECKE_ART, AKTENZEICHEN_MUSTER } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 
 export const BEREICH_GRENZEN = Object.freeze({ bereicheJeEinheit: 50, planEintraege: 200_000, aenderungenSchicht: 500, tageSpanne: 731,
@@ -155,12 +155,15 @@ export function bereichsplanBefunde(m, da, d, person, personen, { auswerten, ein
 
 /**
  * Schreibweg (Planung, Leitung): prüft Bereiche und Zuordnung, mit `altM`
- * nur Neues oder Geändertes streng.
+ * nur Neues oder Geändertes streng. Neue oder geänderte Zuordnungen müssen auf
+ * einen Bereich des Betriebs zeigen, und ein Bereich, der verschwindet, darf
+ * keine Zuordnung zurücklassen (WP-19.4, wie beim Postenplan).
  * @param {any} neuM
  * @param {any} [altM]
+ * @param {{ bekannt?: boolean }} [o] bekannt: false auf dem Ausnahmeweg Art. 16/17 (dort prüft das Wertschema der Berichtigung)
  * @returns {{ grund?: string }}
  */
-export function bereichsplanZusammen(neuM, altM) {
+export function bereichsplanZusammen(neuM, altM, { bekannt = true } = {}) {
   if (!neuM || typeof neuM !== "object") return {};
   const bereiche = (m) => liste(m && m.einheiten).map((e) => JSON.stringify([e.id, e.bereiche]));
   const gleichB = altM && JSON.stringify(bereiche(neuM)) === JSON.stringify(bereiche(altM));
@@ -169,7 +172,95 @@ export function bereichsplanZusammen(neuM, altM) {
     if (f) return { grund: f };
   }
   const f2 = pruefeBereichsPlan(neuM.bereichsPlan, altM && altM.bereichsPlan);
-  return f2 ? { grund: f2 } : {};
+  if (f2) return { grund: f2 };
+  if (bekannt && istObjekt(neuM.bereichsPlan)) {
+    const ix = bereichsIndex(neuM);
+    const vorher = istObjekt(altM && altM.bereichsPlan) ? altM.bereichsPlan : {};
+    for (const [k, v] of Object.entries(neuM.bereichsPlan))
+      if (!(hat(vorher, k) && vorher[k] === v) && !ix.has(v)) return { grund: `Bereichsplan: den Bereich „${String(v).slice(0, 30)}“ gibt es im Betrieb nicht.` };
+    if (altM) {
+      /* Nur Bereiche, deren Einheit weiter besteht: Eine Einheit zu löschen ist ein Kernweg und bleibt erlaubt (modul-altwege.mjs);
+         Zuordnungen auf Bereiche gelöschter Einheiten sind Altbestand und blockieren nicht. */
+      const bleibend = new Set(liste(neuM.einheiten).map((e) => String(e.id)));
+      const w = new Set([...bereichsIndex(altM)].filter(([id, e]) => !ix.has(id) && bleibend.has(String(e.einheitId))).map(([id]) => id));
+      if (w.size && Object.values(neuM.bereichsPlan).some((v) => w.has(v)))
+        return { grund: "Bereichsplan: ein entfernter Bereich hat noch Zuordnungen — erst die Zuordnungen lösen." };
+      /* B-2: Eine unveränderte Altzuordnung darf nicht auf einen Bereich zeigen, der es im alten Stand nicht gab oder dort zu einer
+         anderen Einheit gehörte (neu vergeben, auch im selben Schreiben wie das Löschen der Einheit, oder verschoben): sonst lebt der
+         Plan eines gelöschten Bereichs im neuen Bereich still wieder auf. Neue Zuordnungen auf den Bereich im selben Schreiben bleiben erlaubt. */
+      const altIx = bereichsIndex(altM);
+      for (const [k, v] of Object.entries(neuM.bereichsPlan)) {
+        if (!(hat(vorher, k) && vorher[k] === v) || !ix.has(v)) continue;
+        const frueher = altIx.get(v);
+        if (!frueher) return { grund: `Bereichsplan: die Kennung „${String(v).slice(0, 30)}“ gehört noch zu Zuordnungen eines gelöschten Bereichs — erst die Zuordnungen lösen.` };
+        if (String(frueher.einheitId) !== String(ix.get(v).einheitId))
+          return { grund: `Bereichsplan: der Bereich „${String(v).slice(0, 30)}“ wechselt die Einheit oder wird neu vergeben, die Zuordnungen darauf gelten noch dem alten — erst die Zuordnungen lösen.` };
+      }
+    }
+  }
+  return {};
+}
+
+/* ---- Pflege: reine Funktionen für die Oberfläche (nichts wird verändert, der Server prüft das Ergebnis noch einmal) ---- */
+
+const freieId = (belegt, praefix) => { let n = belegt.size + 1; while (belegt.has(`${praefix}${n}`)) n += 1; return `${praefix}${n}`; };
+const zuordnungenAuf = (m, ids) => (istObjekt(m && m.bereichsPlan) ? Object.values(m.bereichsPlan).filter((v) => ids.has(v)).length : 0);
+const AENDERBAR = Object.freeze(["name", "soll"]);
+const mitBereichen = (einheiten, einheitId, f) => liste(einheiten).map((e) => (String(e.id) === String(einheitId) ? { ...e, bereiche: f(liste(e.bereiche)) } : e));
+
+/** Neuer Bereich in einer Einheit (Name leer: „Neuer Bereich“); Einheit unbekannt oder voll: unverändert. @param {any[]} einheiten @param {any} einheitId @param {string} name @param {any} [bereichsPlan] */
+export function bereichHinzufuegen(einheiten, einheitId, name, bereichsPlan) {
+  const e = liste(einheiten).find((x) => String(x.id) === String(einheitId));
+  if (!e || liste(e.bereiche).length >= BEREICH_GRENZEN.bereicheJeEinheit) return einheiten;
+  const belegt = new Set(liste(einheiten).flatMap((x) => liste(x.bereiche).map((b) => b.id)));
+  /* B-2: auch Kennungen, auf die der Bereichsplan noch zeigt (Bereiche gelöschter Einheiten), sind belegt. */
+  if (istObjekt(bereichsPlan)) for (const v of Object.values(bereichsPlan)) belegt.add(v);
+  return mitBereichen(einheiten, einheitId, (bs) => [...bs, { id: freieId(belegt, "b"), name: String(name || "").trim() || "Neuer Bereich", soll: {} }]);
+}
+/** Name oder Soll ändern; die Kennung nie. @param {any[]} einheiten @param {any} einheitId @param {string} bereichId @param {Record<string, any>} patch */
+export function bereichAendern(einheiten, einheitId, bereichId, patch) {
+  const nimm = Object.fromEntries(AENDERBAR.filter((k) => istObjekt(patch) && hat(patch, k)).map((k) => [k, patch[k]]));
+  return mitBereichen(einheiten, einheitId, (bs) => bs.map((b) => (b.id === bereichId ? { ...b, ...nimm } : b)));
+}
+/** Sollbesetzung eines Dienstes setzen; ohne Zahl entfällt der Eintrag. Ungültiges bleibt stehen (pruefeBereiche meldet es). */
+export function bereichSollSetzen(soll, dienstId, n) {
+  const neu = { ...(istObjekt(soll) ? soll : {}) };
+  if (n === undefined || n === null || (typeof n === "number" && Number.isNaN(n))) delete neu[dienstId];
+  else neu[dienstId] = n;
+  return neu;
+}
+/**
+ * Entfernt einen Bereich — nur ohne Zuordnung im Bereichsplan (sonst bliebe der Plan ohne Bereich).
+ * @param {any} m @param {string} bereichId
+ * @returns {{ einheiten: any[] } | { grund: string }}
+ */
+export function bereichEntfernen(m, bereichId) {
+  if (!bereichsIndex(m).get(bereichId)) return { grund: "Bereich unbekannt." };
+  const n = zuordnungenAuf(m, new Set([bereichId]));
+  if (n > 0) return { grund: `Dem Bereich sind noch ${n} Zuordnung${n === 1 ? "" : "en"} im Bereichsplan zugeordnet — erst dort lösen.` };
+  return { einheiten: liste(m.einheiten).map((e) => (e.bereiche === undefined ? e : { ...e, bereiche: liste(e.bereiche).filter((b) => b.id !== bereichId) })) };
+}
+/**
+ * Zuordnung einer Person an einem Tag zu einem Bereich setzen (leer: lösen). Mit `einheitId` muss der Bereich zu dieser
+ * Einheit gehören. Der Server prüft dasselbe noch einmal.
+ * @param {any} m @param {string} personId @param {string} tag @param {string | null} bereichId @param {any} [einheitId]
+ * @returns {{ plan: Record<string, string> } | { grund: string }}
+ */
+export function zuordnungSetzen(m, personId, tag, bereichId, einheitId) {
+  if (typeof personId !== "string" || !personId || personId.includes("|") || personId.length > BEREICH_GRENZEN.idMax) return { grund: "Person ungültig." };
+  if (typeof tag !== "string" || !echterTag(tag)) return { grund: "Tag ungültig (JJJJ-MM-TT)." };
+  const alt = istObjekt(m && m.bereichsPlan) ? m.bereichsPlan : {};
+  const plan = { ...alt };
+  const k = `${personId}|${tag}`;
+  if (bereichId === null || bereichId === undefined || bereichId === "") delete plan[k];
+  else {
+    const eintrag = bereichsIndex(m).get(bereichId);
+    if (!eintrag) return { grund: "Bereich unbekannt." };
+    if (einheitId !== undefined && String(eintrag.einheitId) !== String(einheitId)) return { grund: "Der Bereich gehört nicht zu dieser Einheit." };
+    plan[k] = bereichId;
+  }
+  const fehler = pruefeBereichsPlan(plan, alt);
+  return fehler ? { grund: fehler } : { plan };
 }
 
 /**
@@ -200,4 +291,227 @@ export function bereichsPlanSchicht(altO, neuO, { imBereich, eigeneBereiche }) {
       return { ok: false, grund: "Dieser Bereich gehört nicht zu deiner Einheit." };
   }
   return { ok: true, plan: neuO };
+}
+
+/* ---- Änderungsprotokoll im Schreibweg der Schichtverantwortung (WP-19.4, Matrix B2 b; Invarianten WP19-MODULPLAN.md §17) ----
+   Im bestehenden Modulprotokoll des Betriebs (einstellungen.modulprotokoll: nur der Server schreibt, Aufbewahrung und Löschweg wie
+   dort; eigene Grenzen statt der gemeinsamen, BEREICH_PROTOKOLL_GRENZEN). Je angenommenem Speichern mit Änderung genau ein Eintrag: wer (Kennung), wann (Serverzeit), eigene Einheit,
+   Anzahl und je Änderung Person (Kennung), Tag, Bereich vorher und nachher (Kennung oder null) — keine Namen, nichts weiter. */
+export { BEREICH_PROTOKOLL_ART };
+
+/**
+ * Der Protokolleintrag zu einer angenommenen Änderung des Bereichsplans; ohne Änderung null.
+ * @param {any} altO gespeicherter Bereichsplan
+ * @param {any} neuO angenommener Bereichsplan
+ * @param {{ am: string, von: any, einheit: any }} k
+ * @returns {null | { art: string, modul: string, am: string, von: any, einheit: any, anzahl: number,
+ *   zuordnungen: { person: string, tag: string, vorher: (string | null), nachher: (string | null) }[] }}
+ */
+export function bereichsprotokollEintrag(altO, neuO, { am, von, einheit }) {
+  const alt = istObjekt(altO) ? altO : {}, neu = istObjekt(neuO) ? neuO : {};
+  const wert = (o, k) => (hat(o, k) && typeof o[k] === "string" ? o[k] : null);
+  const zuordnungen = [];
+  for (const k of [...new Set([...Object.keys(alt), ...Object.keys(neu)])].sort()) {
+    const vorher = wert(alt, k), nachher = wert(neu, k);
+    if (vorher === nachher) continue;
+    const i = k.lastIndexOf("|");
+    zuordnungen.push({ person: k.slice(0, i), tag: k.slice(i + 1), vorher, nachher });
+  }
+  if (!zuordnungen.length) return null;
+  return { art: BEREICH_PROTOKOLL_ART, modul: "bereichsplan", am, von: von === undefined ? null : von,
+    einheit: einheit === undefined ? null : einheit, anzahl: zuordnungen.length, zuordnungen };
+}
+
+/**
+ * Eigene Grenzen dieser Art (Review #578 B-1/B-2): Sie zählen NICHT zur gemeinsamen Grenze des Modulprotokolls
+ * (modulprotokollBelegt) und sperren nur das Zuordnen durch die Schichtverantwortung — nie Leitung, Planung oder andere Einträge.
+ * E1: dieselben Werte gelten getrennt für die Einträge der Schichtverantwortung (ohne `rolle`) und die von Leitung/Planung (mit
+ * `rolle`, bereichsprotokollVoll) — Worst Case der Art also 2 × 1 MiB ≤ 1/3 von RUMPF_MAX.
+ * Worst Case Bytes: alle Einträge dieser Art zusammen höchstens `gesamtBytes` (1 MiB, UTF-8 der JSON-Form), also ≤ 1/6 von
+ * RUMPF_MAX (6 MiB, server/funktionen/daten.mjs) — unabhängig von der Zahl der Einheiten, weil die Grenze je Betrieb gilt.
+ * Ein Eintrag: höchstens `jeSpeichern` Zuordnungen und `eintragBytes`; je Zuordnung höchstens ≈ 240 Byte (Kennungen ≤ 60 Zeichen).
+ */
+export const BEREICH_PROTOKOLL_GRENZEN = Object.freeze({ jeSpeichern: 100, eintragBytes: 32 * 1024, eintraege: 2000, gesamtBytes: 1024 * 1024 });
+
+/** Bytes der JSON-Form (UTF-8) — im Browser und auf dem Server gleich. @param {any} x */
+export const protokollBytes = (x) => new TextEncoder().encode(JSON.stringify(x)).length;
+
+/**
+ * Hängt den Eintrag an das gespeicherte Modulprotokoll an (nie an das übermittelte). Nur anhängen: nichts wird hier entfernt oder
+ * verdrängt (Platz schafft nur die Archivierung der Leitung, bereichsprotokollArchivieren, WP19-MODULPLAN.md 17.1 A1–A12). Über einer eigenen Grenze wird das Speichern der
+ * Schichtverantwortung abgewiesen — keine Zuordnung ohne Protokoll (fail-closed).
+ * @param {any} einstellungen gespeicherte Einstellungen des Betriebs
+ * @param {any} eintrag
+ * @param {{ grenzen?: typeof BEREICH_PROTOKOLL_GRENZEN }} [o]
+ * @returns {{ einstellungen: any } | { grund: string }}
+ */
+export function bereichsprotokollAnhaengen(einstellungen, eintrag, { grenzen = BEREICH_PROTOKOLL_GRENZEN } = {}) {
+  const e = istObjekt(einstellungen) ? einstellungen : {};
+  const bisher = Array.isArray(e.modulprotokoll) ? e.modulprotokoll : [];
+  const n = Array.isArray(eintrag && eintrag.zuordnungen) ? eintrag.zuordnungen.length : 0;
+  if (n > grenzen.jeSpeichern)
+    return { grund: `Bereichsplan: höchstens ${grenzen.jeSpeichern} Änderungen je Speichern (Änderungsprotokoll) — bitte in kleineren Schritten speichern.` };
+  const b = protokollBytes(eintrag);
+  if (b > grenzen.eintragBytes) return { grund: "Bereichsplan: Die Änderung ist für das Änderungsprotokoll zu groß — bitte in kleineren Schritten speichern." };
+  /* E1: Gezählt werden nur Einträge der Schichtverantwortung (ohne `rolle`) — Einträge von Leitung und Planung sperren die SV nie. */
+  const eigene = bisher.filter((x) => istObjekt(x) && x.art === BEREICH_PROTOKOLL_ART && !hat(x, "rolle"));
+  if (eigene.length + 1 > grenzen.eintraege || protokollBytes(eigene) + b > grenzen.gesamtBytes)
+    return { grund: "Bereichsplan: Das Änderungsprotokoll der Zuordnungen ist voll. Zuordnen durch die Schichtverantwortung geht erst wieder, "
+      + "wenn die Leitung das Änderungsprotokoll archiviert hat (Export und Vermerk); Leitung und Planung ordnen weiter zu." };
+  return { einstellungen: { ...e, modulprotokoll: [...bisher, eintrag] } };
+}
+
+/* ---- E1 (Betreiberentscheidung 2026-11-26): Änderungsprotokoll auch für Leitung und Planung (voller Schreibweg) ----
+   Gleiche Art und gleicher Inhalt wie bei der Schichtverantwortung (nur Kennungen, vorher → nachher), dazu `rolle`; Einträge ohne
+   `rolle` stammen von der Schichtverantwortung. Risikogerecht und fail-open (WP19-MODULPLAN.md 17.1, L1–L10): Das Protokoll hindert
+   Leitung und Planung NIE am Speichern. Mehr als `jeSpeichern` Zuordnungen oder mehr als `eintragBytes` in einem Speichern →
+   ein verdichteter Eintrag (Anzahl, Prüfsumme der Einzelliste, keine Einzelwerte). Eigenes Kontingent (`eintraege`/`gesamtBytes`
+   zählen nur Einträge mit `rolle`); ist es erschöpft, entsteht kein Einzeleintrag, das Speichern geht durch; dauerhaft bleibt ein
+   Lückenvermerk je Erschöpfungsperiode (Review #590 B-2), dazu bestmöglich die Zeile im Betriebsprotokoll des Servers (30 Tage,
+   modulProtokollZeilen: „ohne Eintrag im Änderungsprotokoll“). Platz schafft die Archivierung. */
+/** Rolle des vollen Schreibwegs → Angabe im Eintrag. */
+export const BEREICH_PROTOKOLL_ROLLEN = Object.freeze({ leitung: "leitung", planer: "planung", kunde: "kunde" });
+/** Eintrag aus dem vollen Schreibweg (Leitung, Planung, Kundenrolle)? @param {any} x */
+export const bereichsprotokollVonVoll = (x) => istObjekt(x) && x.art === BEREICH_PROTOKOLL_ART && hat(x, "rolle");
+
+/** Die Einheit, zu der alle berührten Bereiche gehören (alter oder neuer Stand), sonst null. */
+function einheitDerAenderung(altM, neuM, zuordnungen) {
+  const ixN = bereichsIndex(neuM), ixA = bereichsIndex(altM);
+  const ids = new Set();
+  for (const z of zuordnungen) for (const b of [z.vorher, z.nachher]) {
+    if (b === null) continue;
+    const t = ixN.get(b) || ixA.get(b);
+    ids.add(t ? String(t.einheitId) : "\u0000");
+  }
+  return ids.size === 1 && !ids.has("\u0000") ? [...ids][0] : null;
+}
+
+/**
+ * Hängt zu einer Änderung des Bereichsplans im vollen Schreibweg (Leitung, Planung) genau einen Eintrag an — oder, bei
+ * erschöpftem Kontingent, keinen (`voll: true`). Weist nie ab. Ohne Änderung: `eintrag: null`, `mandant` unverändert (dasselbe Objekt).
+ * @param {any} altM gespeicherter Betrieb
+ * @param {any} neuM zu speichernder Betrieb (nach allen Schreibwegen; sein Modulprotokoll ist das vom Server gesetzte)
+ * @param {{ am: string, von: any, rolle: string, pruefsumme?: (text: string) => string, grenzen?: typeof BEREICH_PROTOKOLL_GRENZEN }} k
+ * @returns {{ mandant: any, eintrag: any, voll?: boolean, luecke?: any }}
+ */
+export function bereichsprotokollVoll(altM, neuM, { am, von, rolle, pruefsumme, grenzen = BEREICH_PROTOKOLL_GRENZEN }) {
+  if (!istObjekt(neuM)) return { mandant: neuM, eintrag: null };
+  const roh = bereichsprotokollEintrag(altM && altM.bereichsPlan, neuM.bereichsPlan, { am, von, einheit: null });
+  if (!roh) return { mandant: neuM, eintrag: null };
+  const kopf = { art: roh.art, modul: roh.modul, am: roh.am, von: roh.von,
+    rolle: hat(BEREICH_PROTOKOLL_ROLLEN, rolle) ? BEREICH_PROTOKOLL_ROLLEN[rolle] : String(rolle).slice(0, 20),
+    einheit: einheitDerAenderung(altM, neuM, roh.zuordnungen), anzahl: roh.anzahl };
+  /** @type {Record<string, any>} */
+  let eintrag = { ...kopf, zuordnungen: roh.zuordnungen };
+  if (roh.anzahl > grenzen.jeSpeichern || protokollBytes(eintrag) > grenzen.eintragBytes)
+    eintrag = { ...kopf, verdichtet: true, ...(typeof pruefsumme === "function" ? { pruefsumme: pruefsumme(JSON.stringify(roh.zuordnungen)) } : {}) };
+  const e = istObjekt(neuM.einstellungen) ? neuM.einstellungen : {};
+  const bisher = Array.isArray(e.modulprotokoll) ? e.modulprotokoll : [];
+  const eigene = bisher.filter(bereichsprotokollVonVoll);
+  if (eigene.length + 1 > grenzen.eintraege || protokollBytes(eigene) + protokollBytes(eintrag) > grenzen.gesamtBytes) {
+    /* Review #590 B-2/B-3: Beim ersten Überlauf einer Erschöpfungsperiode ein dauerhafter Lückenvermerk im SELBEN Schreiben (nicht über das
+       kurzlebige Betriebsprotokoll); weitere Änderungen derselben Periode ohne weiteren Vermerk (die Periode endet nur mit einer Archivierung).
+       Höchstens BEREICH_LUECKE_GRENZE insgesamt; der letzte trägt `hoechstzahl: true` — danach bleibt der Zustand über
+       bereichsprotokollLueckeHoechstzahl sichtbar, auch ohne weiteren Vermerk. */
+    const zahl = bisher.filter((x) => istObjekt(x) && x.art === BEREICH_LUECKE_ART).length;
+    if (bereichsprotokollLueckeOffen(bisher) || zahl >= BEREICH_LUECKE_GRENZE)
+      return { mandant: neuM, eintrag: null, voll: true };
+    const luecke = { art: BEREICH_LUECKE_ART, modul: "bereichsplan", am: kopf.am, von: kopf.von, rolle: kopf.rolle,
+      ...(zahl + 1 === BEREICH_LUECKE_GRENZE ? { hoechstzahl: true } : {}) };
+    return { mandant: { ...neuM, einstellungen: { ...e, modulprotokoll: [...bisher, luecke] } }, eintrag: null, voll: true, luecke };
+  }
+  return { mandant: { ...neuM, einstellungen: { ...e, modulprotokoll: [...bisher, eintrag] } }, eintrag };
+}
+
+/* ---- Lückenvermerk (E1, Review #590 B-2) ----
+   Eine Erschöpfungsperiode beginnt mit dem Lückenvermerk und endet NUR mit dem nächsten Archivierungsvermerk (Review #590 B-3: endete sie
+   auch mit einem Einzeleintrag, erzeugte ein Wechsel kleiner und großer Änderungen bei fast vollem Kontingent je Wechsel einen neuen Vermerk).
+   Kleine Änderungen, die in der Periode noch passen, bekommen weiter ihren Einzeleintrag; die Periode bleibt offen. Der Vermerk selbst ist nicht archivierbar (bereichsprotokollExport nimmt nur die
+   Art bereich-zuordnung) und wird über den vollen Weg nicht geändert (das Modulprotokoll kommt aus dem gespeicherten Stand). */
+export { BEREICH_LUECKE_ART };
+/** Höchstzahl der Lückenvermerke je Betrieb (Größenrechnung WP19-MODULPLAN.md 17.1 L6); jede neue Periode setzt eine Archivierung voraus. */
+export const BEREICH_LUECKE_GRENZE = 500;
+/**
+ * Der Lückenvermerk der laufenden Erschöpfungsperiode oder null.
+ * @param {any} liste Modulprotokoll
+ */
+export function bereichsprotokollLueckeOffen(liste) {
+  const l = Array.isArray(liste) ? liste : [];
+  for (let i = l.length - 1; i >= 0; i--) {
+    const x = l[i];
+    if (!istObjekt(x)) continue;
+    if (x.art === BEREICH_LUECKE_ART) return x;
+    if (x.art === BEREICH_ARCHIV_ART) return null;
+  }
+  return null;
+}
+
+/**
+ * Höchstzahl der Lückenvermerke erreicht? Dann entsteht bei erschöpftem Kontingent kein weiterer Vermerk — die Oberfläche zeigt das
+ * dauerhaft an (aus dem Zustand abgeleitet, ohne weiteren Eintrag). @param {any} liste Modulprotokoll
+ */
+export const bereichsprotokollLueckeHoechstzahl = (liste) =>
+  (Array.isArray(liste) ? liste : []).filter((x) => istObjekt(x) && x.art === BEREICH_LUECKE_ART).length >= BEREICH_LUECKE_GRENZE;
+
+/* ---- Archivierung durch die Leitung (E7 b, Betreiberentscheidung 2026-11-26; Invarianten A1–A12, WP19-MODULPLAN.md 17.1) ----
+   Kein stilles Löschen und keine höheren Grenzen: Die Leitung zieht aus ihrer Sicht einen Export der ältesten Einträge dieser Art
+   (kanonisch JSON, Bytes, SHA-256) und bestätigt ihn mit Anzahl, Bytes und Prüfsumme. Nur wenn das zum gespeicherten Stand passt,
+   entfernt der Server genau diese Einträge und hängt im SELBEN Schreiben einen Vermerk an (ohne Namen, ohne Freitext). Browser und
+   Server rechnen dasselbe (WebCrypto). Das Archiv ist das Exportpaket der Leitung; eine Serverablage gibt es nicht (E8). */
+export { BEREICH_ARCHIV_ART };
+
+/** Archivieren nur bei wirkendem Modul (A8; die Abfrage bleibt im Modul, G10). @param {any} m @param {readonly any[]} [module] */
+export const bereichsprotokollArchivierbar = (m, module = BRANCHENMODULE) => modulAktiv(m, "bereichsplan", module);
+const PRUEFSUMME = /^[0-9a-f]{64}$/;
+
+/**
+ * Die ältesten `anzahl` Einträge dieser Art (ohne Angabe: alle) in gespeicherter Reihenfolge — dieselben Objekte, nicht kopiert —
+ * mit der kanonischen Form `text` (JSON), über die `bytes` (UTF-8) und die Prüfsumme laufen.
+ * @param {any} einstellungen
+ * @param {{ anzahl?: number }} [o]
+ * @returns {{ eintraege: any[], anzahl: number, vorhanden: number, bytes: number, text: string }}
+ */
+export function bereichsprotokollExport(einstellungen, { anzahl } = {}) {
+  const liste = istObjekt(einstellungen) && Array.isArray(einstellungen.modulprotokoll) ? einstellungen.modulprotokoll : [];
+  const alle = liste.filter((x) => istObjekt(x) && x.art === BEREICH_PROTOKOLL_ART);
+  const eintraege = anzahl === undefined ? alle : alle.slice(0, Math.max(0, anzahl));
+  const text = JSON.stringify(eintraege);
+  return { eintraege, anzahl: eintraege.length, vorhanden: alle.length, bytes: new TextEncoder().encode(text).length, text };
+}
+
+/** SHA-256 (hex) der UTF-8-Form — im Browser und auf dem Server gleich. @param {string} text @returns {Promise<string>} */
+export async function bereichsprotokollPruefsumme(text) {
+  const d = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(text)));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Archiviert nach bestätigtem Export: entfernt die ältesten `anzahl` Einträge dieser Art und hängt den Vermerk an — beides im
+ * Ergebnis, sonst nichts (fail-closed; die Eingabe bleibt unverändert). 400: Form; 409: Export passt nicht zum gespeicherten Stand.
+ * Grenzen bleiben, wie sie sind (A10); der Vermerk wird auch an der gemeinsamen Grenze geschrieben (wie Ausschalten, Art. 16/17).
+ * @param {any} einstellungen gespeicherte Einstellungen des Betriebs (frisch gelesen)
+ * @param {any} angabe { anzahl, bytes, pruefsumme, exportGespeichert: true, aktenzeichen? } (E9: optional, nur AKTENZEICHEN_MUSTER, kein Freitext)
+ * @param {{ am: string, von: any }} k
+ * @returns {Promise<{ einstellungen: any, vermerk: any } | { status: 400 | 409, grund: string }>}
+ */
+export async function bereichsprotokollArchivieren(einstellungen, angabe, { am, von }) {
+  const a = istObjekt(angabe) ? angabe : {};
+  if (a.exportGespeichert !== true)
+    return { status: 400, grund: "Archivieren: Erst den Export herunterladen und bestätigen, dass er gespeichert ist." };
+  if (!Number.isInteger(a.anzahl) || a.anzahl < 1 || !Number.isInteger(a.bytes) || a.bytes < 2 || typeof a.pruefsumme !== "string" || !PRUEFSUMME.test(a.pruefsumme))
+    return { status: 400, grund: "Archivieren: Anzahl, Bytes und Prüfsumme des Exports fehlen oder sind ungültig." };
+  /* E9: nur ein Aktenzeichen nach dem vorhandenen Muster, nie Freitext; ein ungültiges wird nicht still verworfen. */
+  if (a.aktenzeichen !== undefined && a.aktenzeichen !== null && (typeof a.aktenzeichen !== "string" || !AKTENZEICHEN_MUSTER.test(a.aktenzeichen)))
+    return { status: 400, grund: "Archivieren: Das Aktenzeichen hat nicht die vorgesehene Form (Buchstabenkürzel und Ziffern, höchstens 20 Zeichen)." };
+  const e = istObjekt(einstellungen) ? einstellungen : {};
+  const ex = bereichsprotokollExport(e, { anzahl: a.anzahl });
+  if (ex.anzahl !== a.anzahl || ex.bytes !== a.bytes || (await bereichsprotokollPruefsumme(ex.text)) !== a.pruefsumme)
+    return { status: 409, grund: "Archivieren: Der Export passt nicht zum gespeicherten Änderungsprotokoll (inzwischen archiviert oder unvollständig). "
+      + "Nichts entfernt — bitte neu exportieren." };
+  const zeit = (x) => (typeof x.am === "string" ? x.am.slice(0, 40) : null);
+  const vermerk = { art: BEREICH_ARCHIV_ART, modul: "bereichsplan", am, von: von === undefined ? null : von, anzahl: ex.anzahl, bytes: ex.bytes,
+    pruefsumme: a.pruefsumme, erster: zeit(ex.eintraege[0]), letzter: zeit(ex.eintraege[ex.eintraege.length - 1]),
+    ...(typeof a.aktenzeichen === "string" ? { aktenzeichen: a.aktenzeichen } : {}) };
+  const weg = new Set(ex.eintraege);
+  return { einstellungen: { ...e, modulprotokoll: [...e.modulprotokoll.filter((x) => !weg.has(x)), vermerk] }, vermerk };
 }

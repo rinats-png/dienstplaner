@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { pad, dim_, AUSGLEICH_WOCHEN, addDays, uhrsprung, DURCHSCHNITT_TAG, dow, REGELSTAND } from "../regelwerk.js";
+import { pad, dim_, AUSGLEICH_WOCHEN, addDays, uhrsprung, DURCHSCHNITT_TAG, dow, REGELSTAND, ruhezeitWirksam } from "../regelwerk.js";
 import { useState, useMemo } from "react";
 import { befundeFuer, pruefen, ausgleichVerstoesse, rechtsquelle } from "../lib/fachlogik.js";
 import { H1, Btn, Card, Pill, CardHead, klickbar, Leer } from "../ui/bausteine.jsx";
@@ -37,7 +37,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
     <div>
       {/* Die Prüfung zeigte einen Monat, ließ ihn aber nicht wechseln — wer
           den nächsten sehen wollte, musste über den Monatsplan gehen. */}
-      <H1 sub={`Geprüft werden Mindestbesetzung, Qualifikationen, Ruhezeit (${m.einstellungen.ruhezeit} h), Dienst- und Nachtfolgen, Dienst trotz Abwesenheit, überlappende Abwesenheiten, gleichzeitige Urlaube und die Schutzvorschriften für Jugendliche, Schwangere und schwerbehinderte Menschen.`}
+      <H1 sub={`Geprüft werden Mindestbesetzung, Qualifikationen, Ruhezeit (${ruhezeitWirksam((m.einstellungen || {}).ruhezeit)} h), Dienst- und Nachtfolgen, Dienst trotz Abwesenheit, überlappende Abwesenheiten, gleichzeitige Urlaube und die Schutzvorschriften für Jugendliche, Schwangere und schwerbehinderte Menschen.`}
         right={setYm ? (<div style={{ display: "flex", gap: 9 }} className="noprint">
           <Btn onClick={() => { const d = new Date(y, mo - 2, 1);
             setYm(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`); }} aria-label="Monat zurück"><Icon n="chevron-links" size={16} /></Btn>

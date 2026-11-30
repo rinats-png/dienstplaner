@@ -1,5 +1,7 @@
 # IONOS-Bestandsprüfung: reicht VPS Linux L+ und Cloud Backup Starter 100 für Staging, Sicherung und Wiederherstellung?
 
+> **Hinweis (2026-11-29):** Stand 2026-11-16; seitdem: Cloud Backup/Acronis eingerichtet (22.11.), Object Storage entfällt (25.11.; Betreiberentscheidung, siehe `ENTSCHEIDUNGSLISTE.md` P3-7/P3-8 und `BETREIBERAUFGABEN.md`, Abschnitt „Sicherung und G6 (Stand 2026-11-29)“). Die Bewertung unten kennt Acronis als eingerichtete Lösung nicht; der Inhalt ist unverändert.
+
 Stand 2026-11-16, Basis `integration/release-v4` @ `ba5055e4`. Auftrag: Betreiber, **ausschließlich lesend**.
 Vorarbeit: [INFRA-VORBEREITUNG-STAGING-BACKUP.md](INFRA-VORBEREITUNG-STAGING-BACKUP.md),
 [ABNAHME-V4-BE3-WIDERRUFBUCH-SICHERUNG.md](ABNAHME-V4-BE3-WIDERRUFBUCH-SICHERUNG.md), [../BETRIEB-SICHERUNG.md](../BETRIEB-SICHERUNG.md),

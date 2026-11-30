@@ -12,7 +12,8 @@
    Eingabe  daten    ein Betriebsbestand mit den Feldern des Mandanten
                      (src/App.jsx, Kopfkommentar „Datenbestand"): personen,
                      qualifikationen, dienstarten, abwesenheiten, freigaben,
-                     optional vorgaben (Regelobjekte), wuensche, zyklus.
+                     optional vorgaben (Bestandsvorgaben mit `regelart` und
+                     `status`; Altform Regelobjekt mit `typ`), wuensche, zyklus.
             optionen { von, bis }            Planungszeitraum (JJJJ-MM-TT)
                      { heute? }              Tagesdatum; ohne dieses wird
                                              „liegt in der Vergangenheit" nicht geprüft
@@ -89,7 +90,7 @@ function einheitDerPerson(p, tag) {
 /**
  * Prüft, ob ein Plan für den Zeitraum aufgestellt werden kann.
  * @param {any} daten Betriebsbestand (wird nicht verändert)
- * @param {{von:string, bis:string, heute?:string, schichtsystemGenutzt?:boolean, einheitId?:string}} optionen
+ * @param {{von?:string, bis?:string, heute?:string, schichtsystemGenutzt?:boolean, einheitId?:string}} [optionen] von und bis werden gebraucht (sonst Fehlerbefund)
  */
 export function planungsreife(daten, optionen = {}) {
   const o = optionen || {};
@@ -231,8 +232,15 @@ export function planungsreife(daten, optionen = {}) {
   else if (vorRoh === null) luecke(p.vorgaben, "Die internen Vorgaben sind nicht lesbar.");
   else {
     zaehler.vorgaben = vorRoh.length;
-    const schlecht = vorRoh.filter((v) => !v || typeof v !== "object" || !REGELARTEN_ALLE.includes(v.typ) || !v.parameter || typeof v.parameter !== "object" || !Object.keys(v.parameter).length)
-      .map((v, i) => String(v && v.id !== undefined ? v.id : `#${i}`));
+    /* Bestandsvorgaben (server/lib/vorgaben.mjs) führen die Regelart im Feld „regelart“; „typ“ ist die Form des Regelobjekts
+       (vorgabeAlsRegel) und bleibt als Altform lesbar. Nur Entwurf und inaktiv bleiben ungeprüft: sie wirken nicht und sind
+       keine Blockade; ohne Status (Regelobjekt) und mit jedem anderen Status wird geprüft (fail-closed). */
+    const regelartVon = (v) => (v.regelart !== undefined && v.regelart !== null ? v.regelart : v.typ);
+    const ruhend = (v) => v.status === "entwurf" || v.status === "inaktiv";
+    const schlecht = vorRoh.map((v, i) => [v, i])
+      .filter(([v]) => !v || typeof v !== "object"
+        || (!ruhend(v) && (!REGELARTEN_ALLE.includes(regelartVon(v)) || !v.parameter || typeof v.parameter !== "object" || Array.isArray(v.parameter) || !Object.keys(v.parameter).length)))
+      .map(([v, i]) => String(v && v.id !== undefined ? v.id : `#${i}`));
     if (schlecht.length) luecke(p.vorgaben, `${n(schlecht.length, "Vorgabe ist", "Vorgaben sind")} unvollständig.`, schlecht);
   }
   if (daten.wuensche !== undefined && !liste(daten.wuensche)) luecke(p.vorgaben, "Die Wünsche sind nicht lesbar.");

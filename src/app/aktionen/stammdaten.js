@@ -7,6 +7,7 @@ import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
 import { darf } from "../../lib/berechtigung.js";
 import { exportWarnung } from "../../istdaten.js";
+import { ZUSCHLAGSBASIS_HINWEIS } from "../../../server/lib/monatsabschluss.mjs";
 
 export function aktionenStammdaten(k) {
   const { mUpd, melde, setAusgabe, setImp, sitz } = k;
@@ -112,14 +113,14 @@ export function aktionenStammdaten(k) {
         return { ...org.mandant, personen: [...m.personen, ...neue] };
       }, "Personal importiert"),
       dienstbuchEintrag: (datum, art, text, einheitId = null) => mUpd((m) => ({ ...m, dienstbuch: [
-        { id: uid("db"), datum, art, text, zeit: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }),
+        { id: uid("db"), datum, art, text, zeit: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }),
           durch: `${sitz.person.vorname} ${sitz.person.nachname}`, vonId: sitz.person.id,
           einheitId: waehltEinheit(sitz) ? einheitId : eigeneEinheitVon(sitz) }, ...(m.dienstbuch || [])] }), "Dienstbucheintrag"),
 
       melden: melde,
       /* --- Schichtübergabe --- */
       uebergabeSpeichern: (datum, dienstId, f, einheitWahl = null) => mUpd((m) => {
-        const jetzt = new Date().toLocaleString("de-DE");
+        const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
         const einheitId = waehltEinheit(sitz) ? einheitWahl : eigeneEinheitVon(sitz);
         if (uebergabeAm(m, datum, dienstId, einheitId)) { melde("Für diese Schicht und Einheit gibt es schon eine Übergabe."); return m; }
         const b = besetzung(m, datum)[dienstId];
@@ -136,7 +137,7 @@ export function aktionenStammdaten(k) {
         uebergaben: uebergabenVon(m).map((u) => u === uebergabeAm(m, datum, dienstId,
           waehltEinheit(sitz) ? einheitWahl : eigeneEinheitVon(sitz))
           ? { ...u, ergaenzungen: [...(u.ergaenzungen || []),
-              { zeit: new Date().toLocaleString("de-DE"),
+              { zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
                 von: `${sitz.person.vorname} ${sitz.person.nachname}`, text }] }
           : u) }), "Ergänzung angehängt"),
 
@@ -169,16 +170,19 @@ export function aktionenStammdaten(k) {
       exportDATEV: (ym) => {
         /* Ist-Zeiten zur Prüfung (WP-17, W1): Die Datei rechnet dort vorläufig
            mit der Planzeit — vor dem Download ausdrücklich sagen. */
-        const warnung = lohnWarnung(sitz.mandant, ym, exportWarnung(sitz.mandant, ym));
-        if (warnung && !window.confirm(warnung)) return;
+        const roh = lohnWarnung(sitz.mandant, ym, exportWarnung(sitz.mandant, ym));
+        /* Der Hinweis „Zuschlagsbasis vorläufig“ steht nicht in der CSV-Datei (Spalten und Dateiname bleiben unverändert):
+           deshalb immer in der Rückfrage vor dem Download und in der Ersatzanzeige. */
+        const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${roh || "Jetzt ausgeben?"}`;
+        if (!window.confirm(warnung)) return;
         const inhalt = datevCSV(sitz.mandant, ym);
         const z = datevSaetze(sitz.mandant, ym).length;
         /* Den Stand der ausgegebenen Datei merken (WP-16, Nachtrag dritter Review H-2): Bestätigt wird genau er. */
         const stand = lohnexportStand(sitz.mandant, ym);
         if (stand) EXPORT_STAND.set(`${sitz.mandant.id}|${ym}`, stand); else EXPORT_STAND.delete(`${sitz.mandant.id}|${ym}`);
         if (lade(lohnausgabeDateiname(sitz.mandant, ym, "csv"), inhalt, "text/csv"))
-          melde(`${z} Lohnartensätze ausgegeben.`);
-        else setAusgabe({ titel: "Lohnausgabe", inhalt });
+          melde(`${z} Lohnartensätze ausgegeben. ${ZUSCHLAGSBASIS_HINWEIS}`);
+        else setAusgabe({ titel: `Lohnausgabe — ${ZUSCHLAGSBASIS_HINWEIS}`, inhalt });
       },
       exportLohnBlatt: (ym) => {
         const inhalt = lohnausgabeText(sitz.mandant, ym);

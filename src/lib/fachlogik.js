@@ -1,8 +1,8 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { branchenListe } from "../../server/lib/branchen.mjs";
 import { uid, n1, eur, zahl, n2, sgn } from "./format.js";
-import { nachtAnteil, imDienst, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon } from "../../server/lib/fachpruefung.mjs";
-import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm } from "../regelwerk.js";
+import { nachtAnteil, imDienst, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm } from "../../server/lib/fachpruefung.mjs";
+import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
 import { planFreigabeAktiv } from "../../server/lib/planfreigabe.mjs";
@@ -29,7 +29,7 @@ import { darf, krankRolle } from "./berechtigung.js";
 import { jeStandort as aufstellungJeStandort, standortzuschlaege } from "../standorte.js";
 import { mandantPaketkosten, monatsanfang, paketTag, paketPositionen, kannMerkmal } from "../paketlogik.js";
 import { monatspreis } from "../preisgestaltung.js";
-import { monatAbgeschlossen, datevZeilenAbdruck, VORMONAT_KATEGORIEN as VORMONAT_KATEGORIEN_SERVER, monatText, datevReihenfolge, lohnexportVergleich, exportZeilenFuer } from "../../server/lib/monatsabschluss.mjs";
+import { monatAbgeschlossen, datevZeilenAbdruck, VORMONAT_KATEGORIEN as VORMONAT_KATEGORIEN_SERVER, monatText, datevReihenfolge, lohnexportVergleich, exportZeilenFuer, ZUSCHLAGSBASIS_HINWEIS } from "../../server/lib/monatsabschluss.mjs";
 import { stufeRang, abwesenheitTagAufheben as abwTagAufheben, bestaetigungsEintraege } from "../warnstufen.js";
 import { useSchutzkonflikte as useSchutzkonflikteBasis } from "../schutzkonflikte-hook.js";
 import { fristen as loeschFristen } from "../aufbewahrung.js";
@@ -44,7 +44,8 @@ import { pruefen } from "../../server/lib/engine/befunde.mjs";
 export { verteilung, planKennzahlen } from "../../server/lib/engine/kennzahlen.mjs";
 /* WP-I12a: Einsatzprüfung und Ersatzsuche stehen ebenfalls im Rechenkern. Der Client hängt die Regelkennung des Regelregisters ein (Frage 6). */
 export { SCHUTZ_QUELLE_NEUTRAL, SCHUTZ_QUELLE_EINSCHRAENKUNG, einschr, nachtJahr, FENSTER, fensterVon, verfuegbarFuer, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege } from "../../server/lib/engine/einsatz.mjs";
-import { SCHUTZ_QUELLE_NEUTRAL, nachtJahr, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege, regelIdHakenSetzen } from "../../server/lib/engine/einsatz.mjs";
+import { SCHUTZ_QUELLE_NEUTRAL, nachtJahr, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege, regelIdHakenSetzen, verdraengt, folgeVorwaerts, planbefundeNeu, PLANBEFUND_GRENZE } from "../../server/lib/engine/einsatz.mjs";
+import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../../server/lib/vorgabenwirkung.mjs";
 import { krankSchrittErlaubt } from "../../server/lib/krankmeldung.mjs";
 regelIdHakenSetzen(regelIdFuerBefund);
 
@@ -740,7 +741,8 @@ export function urlaubskonto(m, p, jahr) {
       let tage = 0;
       for (let d = a.von; d <= a.bis; d = addDays(d, 1)) {
         if (d.slice(0, 4) !== String(jahr) || feiertagFuer(m, d, p) || !imDienst(p, d)) continue;
-        const eid = einheitAm(p, d); if (eid && einheitDienst(m, eid, d)) tage++;
+        /* IMP-6 Planwirkung (Vorgabe aus): bei AN zählt der Tag nach dem Modell der Person (Lücke: kein Urlaubstag); aus wie bisher. */
+        const eid = einheitAm(p, d); if (schichtfolgeAm(m, p, d, () => eid && einheitDienst(m, eid, d))) tage++;
       }
       genommen += tage; zeilen.push({ ...a, tage });
     }
@@ -852,7 +854,7 @@ export function simulation(m) {
         if (nx && nx !== "-" && map[c] && map[nx]) {
           const [, e1] = fenster("2024-01-01", map[c]); const [s2] = fenster("2024-01-02", map[nx]);
           const ruhe = (s2 - e1) / 60;
-          if (ruhe < m.einstellungen.ruhezeit) konflikte.push({ von: c, nach: nx, ruhe: Math.round(ruhe * 10) / 10, tag: i });
+          if (ruhe < ruhezeitWirksam((m.einstellungen || {}).ruhezeit)) konflikte.push({ von: c, nach: nx, ruhe: Math.round(ruhe * 10) / 10, tag: i });
         }
       } else { lauf = 0; nl = 0; }
     }
@@ -1158,7 +1160,7 @@ export function baueRechnung(db, m, monatISO) {
   const netto = p.gesamt;
   const steuer = Math.round(netto * (db.betreiber || BETREIBER_LEER).steuersatz) / 100;
   return { nummer: nr, datum: heute(), faellig: addDays(heute(), (db.betreiber || BETREIBER_LEER).zahlungsziel),
-    zeitraum: `${MON[Number(monatISO.slice(5, 7)) - 1]} ${monatISO.slice(0, 4)}`,
+    zeitraum: `${MON[Number(monatISO.slice(5, 7)) - 1]} ${monatISO.slice(0, 4)}`, monat: monatISO,
     mandantId: m.id, mandant: m.name, anschrift: m.anschrift, betreiber: db.betreiber || BETREIBER_LEER,
     positionen, netto, rabattBetrag: 0, rabattText: "", steuersatz: (db.betreiber || BETREIBER_LEER).steuersatz,
     steuer, brutto: Math.round((netto + steuer) * 100) / 100,
@@ -1217,7 +1219,7 @@ export const offeneErfassung = (m, p, bis) => {
 
 /** Die Befunde als Text — für alle Stellen, die nur den Wortlaut brauchen. */
 /* Nur was ab „Achtung" wiegt; ein Hinweis (etwa „nicht bewertbar") hindert nicht. */
-export const hindernisse = (m, p, d, da) => hindernisBefunde(m, p, d, da).filter((b) => stufeRang(b.stufe) >= 2).map((b) => b.text);
+export const hindernisse = (m, p, d, da, opt) => hindernisBefunde(m, p, d, da, opt).filter((b) => stufeRang(b.stufe) >= 2).map((b) => b.text);
 
 /** Der erste harte Schutzbefund (sperrt: true) oder null. Die Planungsaktionen
     prüfen ihn selbst noch einmal — der Warndialog ist nicht die einzige
@@ -1553,6 +1555,18 @@ export function urlaubsRang(m, w) {
 }
 
 /* --------------------------- Planungsassistent --------------------------- */
+/** Aufwand der Verdrängungsprüfung in planeMonat je Aufruf (Personenprüfungen; Review #577). `grenzen.verdraengungAufwand` setzt ihn je Aufruf (Prüfungen). */
+export const PLANEMONAT_VERDRAENGUNG_AUFWAND = 1000000;
+/** Aufwand der Vorwärtsprüfung (Dienste in Folge nach dem Tag; Betreiberentscheidung 26.11.) je Aufruf in Tagesprüfungen; `grenzen.folgeAufwand`
+    setzt ihn je Aufruf. Eigener Zähler nach demselben Muster, damit die Verdrängungsprüfung ohne Posten weiter ohne jeden Aufwand bleibt. */
+export const PLANEMONAT_FOLGE_AUFWAND = 1000000;
+/** Aufwand der Planbefundprüfung (Nachtdienste in Folge, § 11 ArbZG; Betreiberentscheidung 26.11. Variante A) je Aufruf in Personentagen
+    (planbefundeNeu meldet je Einteilung die Obergrenze der Tage an, die eine Regel betrachtet; Review #588 B-3); `grenzen.planbefundAufwand`
+    setzt ihn je Aufruf. Eigener Zähler nach demselben Muster; dieselbe Grenze wie im Planer. */
+export const PLANEMONAT_PLANBEFUND_AUFWAND = PLANBEFUND_GRENZE;
+/* Budget ohne Rechenleistung (0) für die Mitgliederprüfung der Verdrängung: Vorgaben werden dort nicht gerechnet (sie hängen nur am eigenen,
+   unveränderten Plan); das eine Monatsbudget von planeMonat bleibt das einzige, das Arbeit für Vorgaben leistet. */
+const leeresVorgabenBudget = () => neuesVorgabenBudget(0);
 /**
  * Füllt offene Stellen eines Monats automatisch.
  * Nutzt dieselbe Bewertung wie die Ersatzsuche und meldet, was offen bleibt.
@@ -1562,7 +1576,9 @@ export function planeMonat(m, ym, grenzen = {}) {
   const [y, mo] = ym.split("-").map(Number);
   const n = dim_(y, mo - 1);
   const maxProPerson = grenzen.maxProPerson || 3;
-  const ctx = { konten: new Map(), einspruenge: {}, nachtAnzahl: new Map() };
+  /* WP-I5: ein Budget für den ganzen Monat (nicht je Suchschritt); ohne Mensch: ungeprüfte Muss-Vorgaben lassen die Lücke offen.
+     WP-I7: `grenzen.aggregate` (nur ausdrücklich; Vorgabe AUS) rechnet Zählregeln über 62 Tage mit den Aggregaten des Planer-Kerns. */
+  const ctx = { konten: new Map(), einspruenge: {}, nachtAnzahl: new Map(), vorgabenBudget: neuesVorgabenBudget(undefined, { aggregate: grenzen.aggregate === true }), vorgabenAutomatisch: true };
   const jahr = Number(ym.slice(0, 4));
   for (const p of m.personen) {
     ctx.konten.set(p.id, stundenkonto(m, p, ym));
@@ -1580,6 +1596,88 @@ export function planeMonat(m, ym, grenzen = {}) {
   const offen = [];
   const jePerson = {};
 
+  /* Verdrängung (Review #577, Betreiberentscheidung 26.11.): Mit Posten kann eine Einteilung eine Person der Rotation aus der
+     Postenbesetzung auf ihren Quelldienst verdrängen. Nach jeder Einteilung wird der Tag frisch gegen den Bestand gerechnet (verdraengt,
+     dieselbe Prüfung wie im Planer-Kern); jede veränderte Person wird für ihren neuen Dienst geprüft wie eine Einteilung (hindernisBefunde,
+     Automatik: Muss ungeprüft = Achtung). Ab Achtung, ohne Dienst danach oder nicht prüfbar: die Einteilung wird NICHT gesetzt, die Stelle
+     bleibt offen mit Grund (fail-closed). Hinweise (Soll) stehen beim Grund der Einteilung. Ohne Posten ändert eine Einteilung niemand
+     anderen: keine Prüfung, kein Aufwand, Ergebnis wie bisher. Aufwand: EIN Budget je Aufruf in Personenprüfungen (Vergleich des Tags
+     = P, Prüfung einer verdrängten Person = 1), vor der Arbeit angemeldet; reicht es nicht, wird nicht eingeteilt (Grund „aufwand“).
+     Delta-Review #579 B-1: Eine Verdrängung ändert auch, WER in einem Dienst steht (Posten: die eingeteilte Person rückt nach, die
+     verdrängte geht). Davon hängen Befunde von Personen mit UNVERÄNDERTEM Dienst ab (keinAlleindienst über alleinOhnePartner; Branchen-
+     hinweise). Deshalb werden bei einer Verdrängung zusätzlich alle Personen jedes Dienstes geprüft, dessen Besetzung am Tag sich durch
+     diese Einteilung geändert hat (auch die eingeteilte Person selbst): Befunde ab Achtung auf dem neuen Stand, die auf dem Stand davor
+     nicht bestanden, lehnen die Einteilung ab (Grund „verdraengung“). Vorgaben gehen dort nicht ein: Sie hängen nur vom eigenen Plan der
+     Person ab, der unverändert ist (die eingeteilte Person wurde dafür schon in der Ersatzsuche geprüft); eigenes leeres Budget ohne
+     Automatik, kein Verbrauch des Monatsbudgets. Kosten: 2 je Person (vorher, nachher), vorab angemeldet. */
+  const mitPosten = m.dienstarten.some((x) => x && x.posten);
+  const P = Math.max(1, m.personen.length);
+  const aufwandGrenze = Number.isInteger(grenzen.verdraengungAufwand) && grenzen.verdraengungAufwand >= 0 ? Math.min(grenzen.verdraengungAufwand, PLANEMONAT_VERDRAENGUNG_AUFWAND) : PLANEMONAT_VERDRAENGUNG_AUFWAND;
+  let aufwandRest = aufwandGrenze;
+  const leisten = (k) => { if (aufwandRest < k) { aufwandRest = -1; return false; } aufwandRest -= k; return true; };
+  /* Vorwärtsprüfung (Betreiberentscheidung 26.11.): Eine Einteilung an d verlängert eine Folge bestehender Dienste derselben Person NACH d;
+     „folge“ zählt nur rückwärts, den späteren Tag prüfte niemand. folgeVorwaerts (einsatz.mjs) prüft die betroffenen späteren Tage frisch
+     mit hindernisBefunde (Stand davor gegen Stand mit der Einteilung). Ein neuer Befund ab Achtung ⇒ dieser Kandidat nicht, der nächste
+     (die Stelle bleibt nicht unnötig offen); scheitern alle, bleibt sie offen mit Grund „folgeVorwaerts“. Ohne Dienst der Person an d+1:
+     keine Prüfung, kein Aufwand, Ergebnis wie bisher. Aufwand: eigener Zähler je Aufruf (2 je geprüftem Tag, vorab angemeldet); reicht er
+     nicht, wird nicht eingeteilt (Grund „aufwand“). */
+  const folgeGrenze = Number.isInteger(grenzen.folgeAufwand) && grenzen.folgeAufwand >= 0 ? Math.min(grenzen.folgeAufwand, PLANEMONAT_FOLGE_AUFWAND) : PLANEMONAT_FOLGE_AUFWAND;
+  let folgeRest = folgeGrenze;
+  const folgeLeisten = (k) => { if (folgeRest < k) { folgeRest = -1; return false; } folgeRest -= k; return true; };
+  /* Planbefunde (Betreiberentscheidung 26.11. Variante A): `nachtfolge` (betrieblich), `sonntagsfrei` und `ersatzruhe` (§ 11 ArbZG) kennt
+     hindernisBefunde nicht. planbefundeNeu (einsatz.mjs) prüft sie auf dem Stand davor und mit der Einteilung (Nachtlauf durch d länger
+     als die Grenze; Jahresbilanz unter 15 freien Sonntagen; neuer fehlender Ersatzruhetag in einer Monatsansicht der Prüfung) oder die
+     Regel ist nicht bewertbar: dann wird der nächste Kandidat versucht; scheitern alle, bleibt die Stelle offen mit der Regel als Grund.
+     Ohne neuen Nacht- oder Arbeitstag keine Arbeit. Eigener Zähler in Personentagen. */
+  const planGrenze = Number.isInteger(grenzen.planbefundAufwand) && grenzen.planbefundAufwand >= 0 ? Math.min(grenzen.planbefundAufwand, PLANEMONAT_PLANBEFUND_AUFWAND) : PLANEMONAT_PLANBEFUND_AUFWAND;
+  let planRest = planGrenze;
+  const planLeisten = (k) => { if (planRest < k) { planRest = -1; return false; } planRest -= k; return true; };
+  const bestand = { ...m, abweichungen: { ...m.abweichungen } };
+  const eigene = new Set();
+  /** null = niemand verdrängt oder alle Verdrängten bestehen; sonst der Grund, weshalb die Einteilung nicht gesetzt wird. */
+  const ohneVorgaben = () => ({ vorgabenBudget: leeresVorgabenBudget(), vorgabenAutomatisch: false });
+  /** Befunde ab Achtung ohne Vorgaben als Schlüssel (Regel und Text). */
+  const harte = (st, p, d, dx) => new Set(hindernisBefunde(st, p, d, dx, ohneVorgaben())
+    .filter((x) => stufeRang(x.stufe) >= 2 && !String(x.regel).startsWith("vorgabe")).map((x) => `${x.regel}|${x.text}`));
+  const verdraengungPruefen = (stand, vorher, d, hinweise) => {
+    const liste = [];
+    if (!verdraengt(bestand, stand, d, eigene, liste)) return null;
+    /* B-1: Personen in Diensten, deren Besetzung sich durch diese Einteilung geändert hat (ohne die Verdrängten, die unten voll geprüft werden). */
+    const verdrId = new Set(liste.map((v) => v.person.id));
+    const bAlt = besetzung(vorher, d), bNeu = besetzung(stand, d);
+    const mitglieder = [];
+    for (const dx of m.dienstarten) {
+      const a = (bAlt[dx.id] ? bAlt[dx.id].personen : []).map((x) => x.id).sort().join("|");
+      const nl = bNeu[dx.id] ? bNeu[dx.id].personen : [];
+      if (a === nl.map((x) => x.id).sort().join("|")) continue;
+      for (const x of nl) if (!verdrId.has(x.id)) mitglieder.push({ person: x, da: dx });
+    }
+    if (!leisten(2 * mitglieder.length)) return "aufwand";
+    for (const { person, da: dx } of mitglieder) {
+      const alt = harte(vorher, person, d, dx);
+      for (const k of harte(stand, person, d, dx)) if (!alt.has(k)) return "verdraengung";
+    }
+    const neu = [];
+    for (const v of liste) {
+      const daN = v.nachher ? m.dienstarten.find((x) => x.id === v.nachher) : null;
+      if (!daN) return "verdraengung";               // ohne Dienst danach (oder unbekannter Dienst): ungeprüft, nicht setzen
+      if (!leisten(1)) return "aufwand";
+      const bef = hindernisBefunde(stand, v.person, d, daN, { vorgabenBudget: ctx.vorgabenBudget, vorgabenAutomatisch: true });
+      if (bef.some((x) => stufeRang(x.stufe) >= 2)) return bef.some((x) => x.regel === "vorgabeOffen") && ctx.vorgabenBudget.ausgeschoepft ? "vorgabe" : "verdraengung";
+      /* Vorwärts: wer an d neu einen Dienst bekommt (vorher frei, hineingezogen), verlängert ggf. eine Folge danach wie eine Einteilung. */
+      if (!v.vorher) {
+        const f = folgeVorwaerts(vorher, v.person, d, daN, folgeLeisten, stand);
+        if (f) return f === "aufwand" ? "aufwand" : "folgeVorwaerts";
+      }
+      /* Planbefunde des neuen Dienstes (Nachtdienste in Folge, § 11 ArbZG) wie bei einer Einteilung. */
+      const z = planbefundeNeu(vorher, v.person, d, daN, planLeisten, stand);
+      if (z) return z === "aufwand" ? "aufwand" : z.regel;
+      neu.push(`verdrängt ${v.person.vorname} ${v.person.nachname} in ${daN.kurz || daN.name}`, ...bef.map((x) => `Hinweis: ${x.text}`));
+    }
+    hinweise.push(...neu);
+    return null;
+  };
+
   for (let i = 1; i <= n; i++) {
     const d = `${ym}-${pad(i)}`;
     for (const da of m.dienstarten) {
@@ -1590,14 +1688,42 @@ export function planeMonat(m, ym, grenzen = {}) {
         const kand = ersatzVorschlaege(arbeit, d, da.id, ctx)
           .filter((x) => x.moeglich && (jePerson[x.person.id] || 0) < maxProPerson);
         if (!kand.length) {
-          offen.push({ datum: d, dienstId: da.id, fehlt: Math.max(0, -b.diff), qualFehlt: b.qualFehlt });
+          /* Grund „vorgabe“, wenn das Monatsbudget der Vorgaben aufgebraucht ist: Der Rest bleibt wegen der Rechengrenze offen (nicht wegen fehlender Personen). */
+          offen.push({ datum: d, dienstId: da.id, fehlt: Math.max(0, -b.diff), qualFehlt: b.qualFehlt, ...(ctx.vorgabenBudget.ausgeschoepft ? { grund: "vorgabe" } : {}) });
           break;
         }
-        const beste = kand[0];
-        arbeit = { ...arbeit, abweichungen: { ...arbeit.abweichungen, [`${beste.person.id}|${d}`]: da.id } };
+        /* Vorwärtsprüfung und Planbefunde je Kandidat in der Reihenfolge der Ersatzsuche: der erste ohne neuen Befund. */
+        let beste = null, folgeGrund = null;
+        for (const x of kand) {
+          const f = folgeVorwaerts(arbeit, x.person, d, da, folgeLeisten);
+          const z = f === null ? planbefundeNeu(arbeit, x.person, d, da, planLeisten) : null;
+          if (f === null && z === null) { beste = x; break; }
+          folgeGrund = f === "aufwand" || z === "aufwand" ? "aufwand" : f ? "folgeVorwaerts" : z.regel;
+          if (folgeGrund === "aufwand") break;
+        }
+        if (!beste) { offen.push({ datum: d, dienstId: da.id, fehlt: Math.max(0, -b.diff), qualFehlt: b.qualFehlt, grund: folgeGrund }); break; }
+        /* Verdrängung (Review #577): Arbeit vorab anmelden (Vergleich des Tags, P Personen); reicht es nicht, wird nicht eingeteilt. */
+        if (mitPosten && !leisten(P)) { offen.push({ datum: d, dienstId: da.id, fehlt: Math.max(0, -b.diff), qualFehlt: b.qualFehlt, grund: "aufwand" }); break; }
+        const vorher = arbeit;
+        const schluessel = `${beste.person.id}|${d}`;
+        arbeit = { ...arbeit, abweichungen: { ...arbeit.abweichungen, [schluessel]: da.id } };
+        /* WP-I7: Aggregate wandern zum neuen Stand, nur dieser Tag wird nachgelesen (mit Posten bei allen Personen; ohne Aggregate: nichts). */
+        vorgabenPlanFortschreiben(ctx.vorgabenBudget, vorher, arbeit, [{ personId: beste.person.id, tag: d }]);
+        eigene.add(schluessel);
+        const hinweiseVerdraengt = [];
+        const pruef = mitPosten ? verdraengungPruefen(arbeit, vorher, d, hinweiseVerdraengt) : null;
+        if (pruef) {
+          /* Durchgefallen oder nicht prüfbar: diese Einteilung NICHT setzen (fail-closed), die Stelle bleibt offen mit Grund.
+             Der alte Stand gilt weiter; seine Aggregate kommen zurück (dieser Tag wird nachgelesen). */
+          eigene.delete(schluessel);
+          vorgabenPlanFortschreiben(ctx.vorgabenBudget, arbeit, vorher, [{ personId: beste.person.id, tag: d }]);
+          arbeit = vorher;
+          offen.push({ datum: d, dienstId: da.id, fehlt: Math.max(0, -b.diff), qualFehlt: b.qualFehlt, grund: pruef });
+          break;
+        }
         jePerson[beste.person.id] = (jePerson[beste.person.id] || 0) + 1;
         gesetzt.push({ personId: beste.person.id, name: `${beste.person.vorname} ${beste.person.nachname}`,
-          datum: d, dienstId: da.id, punkte: beste.punkte, grund: beste.gruende.slice(0, 2).join(" · ") });
+          datum: d, dienstId: da.id, punkte: beste.punkte, grund: [...beste.gruende.slice(0, 2), ...hinweiseVerdraengt].join(" · ") });
       }
     }
   }
@@ -2709,7 +2835,7 @@ export function planVergleich(m, ym) {
       const damals = stand[k] !== undefined ? stand[k] : null;
       const jetztAb = m.abweichungen[k];
       const eid = einheitAm(p, d);
-      const plan = eid && p.imSchichtdienst !== false ? einheitDienst(m, eid, d) : null;
+      const plan = schichtfolgeAm(m, p, d, () => (eid && p.imSchichtdienst !== false ? einheitDienst(m, eid, d) : null));   // IMP-6: AUS wie bisher
       const alt = damals !== null ? damals : plan;
       const neu = jetztAb !== undefined ? jetztAb : plan;
       if ((alt || "-") === (neu || "-")) continue;
@@ -3270,7 +3396,7 @@ export function datevSaetze(m, ym) {
       if (!da) continue;
       const std = t.idn && t.idn.std !== null && t.idn.std !== undefined && Number.isFinite(Number(t.idn.std)) ? Number(t.idn.std) : dauerAm(d, da);
       if (da.form === "bereitschaft") ber += std;
-      else if (da.form === "ruf" || da.rufbereitschaft) ruf += std;
+      else if (da.form === "ruf") ruf += std;   // nur die Form (P5, 2026-11-29), wie summeAusTagen (isteinfrieren.mjs)
     }
     eintrag("bereitschaft", ber);
     eintrag("ruf", ruf);
@@ -3544,9 +3670,10 @@ export function lohnausgabeText(m, ym) {
   return [
     `Lohnausgabe ${m.name}`,
     `Abrechnungsmonat: ${MON[Number(monat) - 1]} ${jahr}`,
-    `Erstellt: ${new Date().toLocaleString("de-DE")}`,
+    `Erstellt: ${new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" })}`,
     ...(st ? [`Abschluss: Revision ${st.revision} · Prüfsumme ${st.abdruck} · Zeilen-Prüfsumme ${st.zeilen}`]
       : ["Monat nicht abgeschlossen — vorläufige Ausgabe, nicht als Lohnexport bestätigbar."]),
+    ZUSCHLAGSBASIS_HINWEIS,
     "",
     ...lohnPruefZeilen(m, ym),
     "Summen je Lohnart",
@@ -3577,15 +3704,18 @@ export function lohnausgabeText(m, ym) {
  * Mindestbesetzung unterschritten wird? Zählt echte Reserve, nicht Hoffnung:
  * Springer werden mitgerechnet, wenn sie an dem Tag frei und einsetzbar sind.
  */
-export function tagesReserve(m, datum, dienstId) {
+/* `opt.vorgabenBudget`: das Rechenbudget des äußeren Einstiegs (WP-I5, Review #566): belastbarkeit legt EINS für alle Tage und Dienste an. */
+export function tagesReserve(m, datum, dienstId, opt) {
+  const vorgabenBudget = (opt && opt.vorgabenBudget) || neuesVorgabenBudget();
   const b = besetzung(m, datum)[dienstId];
   if (!b) return null;
   const da = b.da;
   const puffer = b.anzahl - b.soll;                       // schon eingeteilte Reserve
   // Wer könnte einspringen, ohne gegen harte Regeln zu verstoßen?
-  const ersatz = ersatzVorschlaege(m, datum, dienstId).filter((x) => x.moeglich).length;
+  const ersatz = ersatzVorschlaege(m, datum, dienstId, undefined, { vorgabenBudget }).filter((x) => x.moeglich).length;
   const traegt = Math.max(0, puffer) + ersatz;
-  return { datum, dienstId, da, ist: b.anzahl, soll: b.soll, puffer, ersatz, traegt,
+  /* vorgabenUnvollstaendig: Das Vorgaben-Budget war aufgebraucht — weitere Personen zählen mit Hinweis als möglich, die Reserve kann zu hoch sein. */
+  return { datum, dienstId, da, ist: b.anzahl, soll: b.soll, puffer, ersatz, traegt, vorgabenUnvollstaendig: vorgabenBudget.ausgeschoepft,
     stufe: traegt >= 3 ? "robust" : traegt >= 1 ? "knapp" : "ohne Reserve" };
 }
 
@@ -3593,7 +3723,9 @@ export function tagesReserve(m, datum, dienstId) {
  * Belastbarkeit über einen Zeitraum: welche Woche und welcher Dienst bricht
  * zuerst. Bewusst als Wochenbild — der Planer denkt in Wochen, nicht in Tagen.
  */
-export function belastbarkeit(m, wochen = 8) {
+export function belastbarkeit(m, wochen = 8, opt) {
+  /* EIN Vorgaben-Budget je Aufruf (nicht je Tag und Dienst); wer eines übergibt (Test), bekommt kein neues. */
+  const vorgabenBudget = (opt && opt.vorgabenBudget) || neuesVorgabenBudget();
   const start = montag(heute());
   const dienste = m.dienstarten.filter((d) => !d.posten && d.form !== "ruf");
   const out = [];
@@ -3601,21 +3733,21 @@ export function belastbarkeit(m, wochen = 8) {
     const von = addDays(start, w * 7);
     const zeilen = [];
     for (const da of dienste) {
-      let min = 99, minTag = null, summe = 0, tage = 0;
+      let min = 99, minTag = null, summe = 0, tage = 0, unvollstaendig = false;
       for (let i = 0; i < 7; i++) {
         const d = addDays(von, i);
-        const r = tagesReserve(m, d, da.id);
+        const r = tagesReserve(m, d, da.id, { vorgabenBudget });
         if (!r || r.soll === 0) continue;
-        tage++; summe += r.traegt;
+        tage++; summe += r.traegt; unvollstaendig = unvollstaendig || r.vorgabenUnvollstaendig === true;
         if (r.traegt < min) { min = r.traegt; minTag = d; }
       }
       if (!tage) continue;
       zeilen.push({ da, min: min === 99 ? 0 : min, minTag,
-        schnitt: Math.round((summe / tage) * 10) / 10,
+        schnitt: Math.round((summe / tage) * 10) / 10, vorgabenUnvollstaendig: unvollstaendig,
         stufe: min >= 3 ? "robust" : min >= 1 ? "knapp" : "ohne Reserve" });
     }
     const schwaechste = zeilen.slice().sort((a, b) => a.min - b.min)[0] || null;
-    out.push({ kw: w, von, bis: addDays(von, 6), zeilen, schwaechste,
+    out.push({ kw: w, von, bis: addDays(von, 6), zeilen, schwaechste, vorgabenUnvollstaendig: zeilen.some((z) => z.vorgabenUnvollstaendig),
       stufe: schwaechste ? schwaechste.stufe : "robust" });
   }
   return out;

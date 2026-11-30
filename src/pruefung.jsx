@@ -22,7 +22,9 @@ import { orgSchluessel, orgAnzeigeName, orgNameMerken } from "../server/lib/impo
 /* WP-I12c: Den Szenarienvergleich (planKennzahlen) gibt es nur einmal, im Rechenkern
    (server/lib/engine/kennzahlen.mjs, weitergereicht über src/lib/fachlogik.js). Die frühere
    Kopie hier rief verteilung mit einem Monat statt von/bis auf (spanne undefined, wochenenden NaN). */
-import { planKennzahlen } from "./lib/fachlogik.js";
+import { planKennzahlen, planeMonat } from "./lib/fachlogik.js";
+/* Den Planungsassistenten (planeMonat) und die Klartexte seiner Gründe gibt es nur einmal (fachlogik.js, assistentGruende.js). */
+import { offenText } from "./lib/assistentGruende.js";
 let _dunkel = false;
 const istDunkel = () => _dunkel;
 function themaSetzen(dunkel) {
@@ -724,7 +726,7 @@ function modellPruefen(modell) {
    ========================================================================== */
 const _c = new WeakMap();
 function cache(m) { let c = _c.get(m); if (!c) { c = { map: new Map(), abs: null, posten: new Map() }; _c.set(m, c); } return c; }
-function memo(m, k, fn) { const c = cache(m); if (c.map.has(k)) return c.map.get(k); const v = fn(); c.map.set(k, v); return v; }
+function memo(m, k, fn) { const c = cache(m); if (c.map.has(k)) return c.map.get(k); c.fehl = (c.fehl || 0) + 1; const v = fn(); c.map.set(k, v); return v; }
 function absIdx(m) {
   const c = cache(m); if (c.abs) return c.abs;
   const x = new Map();
@@ -915,7 +917,7 @@ function pruefen(m, von, bis) {
       for (let d = vor; d <= addDays(bis, 2); d = addDays(d, 1)) {
         const t = personTag(m, p, d);
         if (t.dienstId) { const da = m.dienstarten.find((x) => x.id === t.dienstId);
-          if (da && !da.ruhezeitNeutral) reihe.push({ d, da }); }
+          if (da && da.form !== "ruf") reihe.push({ d, da }); }   // wie ruhezeitAusgenommen (regelwerk.mjs, P5 2026-11-29): nur Form „ruf“
       }
       for (let i = 1; i < reihe.length; i++) {
         const [, e1] = fenster(reihe[i - 1].d, reihe[i - 1].da); const [s2] = fenster(reihe[i].d, reihe[i].da);
@@ -1739,59 +1741,6 @@ function urlaubsRang(m, w) {
   const p = m.personen.find((x) => x.id === w.personId);
   const zurueck = ((m.urlaubsrunde && m.urlaubsrunde.vorjahrZurueck) || []).includes(w.personId) ? 0 : 1;
   return [zurueck, w.prio || 3, w.erstellt || "", p ? p.nachname : ""];
-}
-
-/* --------------------------- Planungsassistent --------------------------- */
-/**
- * Füllt offene Stellen eines Monats automatisch.
- * Nutzt dieselbe Bewertung wie die Ersatzsuche und meldet, was offen bleibt.
- * Rechnet mit vorab ermittelten Konten, sonst wäre der Durchlauf zu langsam.
- */
-function planeMonat(m, ym, grenzen = {}) {
-  const [y, mo] = ym.split("-").map(Number);
-  const n = dim_(y, mo - 1);
-  const maxProPerson = grenzen.maxProPerson || 3;
-  const ctx = { konten: new Map(), einspruenge: {}, nachtAnzahl: new Map() };
-  const jahr = Number(ym.slice(0, 4));
-  for (const p of m.personen) {
-    ctx.konten.set(p.id, stundenkonto(m, p, ym));
-    ctx.nachtAnzahl.set(p.id, nachtJahr(m, p, jahr).anzahl);
-  }
-  for (const e of m.einspruenge || []) ctx.einspruenge[e.personId] = (ctx.einspruenge[e.personId] || 0) + 1;
-  const werte = [...ctx.konten.values()].sort((a, b) => a - b);
-  ctx.median = werte.length ? werte[Math.floor(werte.length / 2)] : 0;
-  ctx.mittelEinspruenge = m.personen.length ? (m.einspruenge || []).length / m.personen.length : 0;
-  const nw = [...ctx.nachtAnzahl.values()];
-  ctx.nachtMittel = nw.length ? nw.reduce((a, b) => a + b, 0) / nw.length : 0;
-
-  let arbeit = { ...m, abweichungen: { ...m.abweichungen } };
-  const gesetzt = [];
-  const offen = [];
-  const jePerson = {};
-
-  for (let i = 1; i <= n; i++) {
-    const d = `${ym}-${pad(i)}`;
-    for (const da of m.dienstarten) {
-      let schutz = 0;
-      while (schutz++ < 12) {
-        const b = besetzung(arbeit, d)[da.id];
-        if (b.diff >= 0 && !b.qualFehlt) break;
-        const kand = ersatzVorschlaege(arbeit, d, da.id, ctx)
-          .filter((x) => x.moeglich && (jePerson[x.person.id] || 0) < maxProPerson);
-        if (!kand.length) {
-          offen.push({ datum: d, dienstId: da.id, fehlt: Math.max(0, -b.diff), qualFehlt: b.qualFehlt });
-          break;
-        }
-        const beste = kand[0];
-        arbeit = { ...arbeit, abweichungen: { ...arbeit.abweichungen, [`${beste.person.id}|${d}`]: da.id } };
-        jePerson[beste.person.id] = (jePerson[beste.person.id] || 0) + 1;
-        gesetzt.push({ personId: beste.person.id, name: `${beste.person.vorname} ${beste.person.nachname}`,
-          datum: d, dienstId: da.id, punkte: beste.punkte, grund: beste.gruende.slice(0, 2).join(" · ") });
-      }
-    }
-  }
-  return { gesetzt, offen, abweichungen: arbeit.abweichungen,
-    betroffene: Object.keys(jePerson).length, ym };
 }
 
 /* ------------------- Eskalation bei nicht deckbarer Lücke ---------------- */
@@ -3077,7 +3026,7 @@ function datevSaetze(m, ym) {
       const da = m.dienstarten.find((x) => x.id === t.dienstId);
       if (!da) continue;
       if (da.form === "bereitschaft") ber += dauer(da);
-      else if (da.form === "ruf" || da.rufbereitschaft) ruf += dauer(da);
+      else if (da.form === "ruf") ruf += dauer(da);   // nur die Form (P5, 2026-11-29), wie fachlogik.js
     }
     eintrag("bereitschaft", ber);
     eintrag("ruf", ruf);
@@ -6321,12 +6270,44 @@ function selbsttest() {
     `${einheitAm(pvD, "2026-07-15")}|${einheitAm(pvD, "2026-08-15")}`);
   ok("Feiertag senkt die Mindestbesetzung nicht", 7, mindestFuer(m, m.dienstarten.find((x) => x.id === "N"), "2026-04-03"));
 
-  const t0 = Date.now();
-  for (const p of m.personen) { stundenkonto(m, p, ym); nachtJahr(m, p, 2026); urlaubskonto(m, p, ym.slice(0, 4)); }
-  const t1 = Date.now();
-  for (const p of m.personen) { stundenkonto(m, p, ym); nachtJahr(m, p, 2026); urlaubskonto(m, p, ym.slice(0, 4)); }
-  ok("Zwischenspeicher greift", true, Date.now() - t1 < 30);
-  ok("Erster Aufbau unter 500 ms", true, t1 - t0 < 500);
+  /* Leistungsvertrag des Zwischenspeichers. Wandzeit allein ist auf einem geteilten Runner kein
+     Beweis: ein einziger Messwert (kalter Start, Planer-Wechsel, GC) schlug dort schon rot, ohne
+     dass sich am Code etwas geändert hatte. Darum gelten drei Kriterien, von denen keines an
+     einem einzelnen Wandzeit-Ausreißer hängt:
+     1. Zähler: Der zweite Durchlauf berechnet nichts neu, der erste höchstens so viel, wie die
+        Schlüsselmenge hergibt. Fällt der Zwischenspeicher aus, springt der Zähler sofort.
+     2. Skalierung: Dauer(n) / Dauer(n/2) bleibt nahe 2. Ein quadratisches Verhalten in der
+        Personenzahl liegt bei 4. Beide Werte stammen vom selben Lauf, Rechnerlast kürzt sich heraus.
+     3. Grobgrenze: das Minimum aus fünf frischen Aufbauten bleibt unter dem Vierzigfachen einer
+        festen Vergleichsarbeit auf demselben Rechner (gemessen etwa 8-fach). Ein absolutes
+        „unter 500 ms" entfällt: es maß den Runner statt den Code. */
+  const aufbau = (mm) => { for (const p of mm.personen) { stundenkonto(mm, p, ym); nachtJahr(mm, p, Number(ym.slice(0, 4))); urlaubskonto(mm, p, ym.slice(0, 4)); } };
+  const f0 = cache(m).fehl || 0;
+  aufbau(m);
+  const f1 = cache(m).fehl || 0;
+  aufbau(m);
+  ok("Zwischenspeicher greift: zweiter Durchlauf berechnet nichts neu", 0, (cache(m).fehl || 0) - f1);
+  const bis = Number(ym.slice(5, 7));
+  ok("Erster Aufbau: Zahl der Berechnungen begrenzt", true, f1 - f0 <= Math.ceil(m.personen.length * (3 + 12 + bis) * 1.25));
+  const minZeit = (mm) => {                         // frischer Zwischenspeicher je Lauf (WeakMap am Objekt)
+    let best = Infinity;
+    for (let i = 0; i < 5; i++) { const x = { ...mm }; const a = performance.now(); aufbau(x); best = Math.min(best, performance.now() - a); }
+    return best;
+  };
+  const halb = { ...m, personen: m.personen.slice(0, Math.floor(m.personen.length / 2)) };
+  const tHalb = minZeit(halb), tVoll = minZeit(m);
+  const kalib = () => {                              // feste Vergleichsarbeit: Map-Zugriffe und Zeichenketten wie der Zwischenspeicher
+    let best = Infinity;
+    for (let i = 0; i < 5; i++) {
+      const a = performance.now(), mp = new Map(); let s = 0;
+      for (let j = 0; j < 300000; j++) { const k = "k" + (j % 997); mp.set(k, (mp.get(k) || 0) + j); s += k.length; }
+      best = Math.min(best, performance.now() - a + (s < 0 ? 1 : 0));
+    }
+    return best;
+  };
+  const tKal = kalib();
+  ok("Erster Aufbau skaliert nicht überlinear", true, tVoll <= Math.max(tHalb * 3.2, 5));
+  ok("Erster Aufbau: Dauer im Verhältnis zur Vergleichsarbeit begrenzt", true, tVoll <= tKal * 40);
 
   const mE = { ...m, dienstarten: m.dienstarten.map((x) => x.id === "F" ? { ...x, mindestQual: { q1: 99 } } : x) };
   ok("Qualifikationsprüfung schlägt an", true, pruefen(mE, `${ym}-01`, `${ym}-07`).some((x) => x.art === "qualifikation"));
@@ -6431,7 +6412,7 @@ function selbsttest() {
   ok("Anteilige Abrechnung liegt unter der vollen", true,
     preisAnteilig(db, mTeil, ym).gesamt < preis(db, mTeil).gesamt);
   ok("Voller Monat wird voll berechnet", n2(preis(db, m).gesamt),
-    n2(preisAnteilig(db, m, ym).gesamt));
+    n2(preisAnteilig(db, { ...m, seit: addDays(`${ym}-01`, -1) }, ym).gesamt));
   ok("Spaeter Beginn wird anteilig berechnet", true, pa.gesamt < pg.gesamt);
   const rgA = baueRechnung(db, spaetVertrag, ym);
   ok("Rechnung weist den Anteil aus", true,
@@ -6464,7 +6445,7 @@ function selbsttest() {
   const pA = m.personen.reduce((a, b2) => (stundenkonto(m, b2, ym) > stundenkonto(m, a, ym) ? b2 : a));
   const ab = ausgleichBedarf(m, pA, ym);
   ok("Ausgleichsbedarf wird erkannt", true, ab.schichten > 0);
-  const tagA = ausgleichTage(m, pA, heute(), 5)[0];
+  const tagA = ausgleichTage(m, pA, `${ym}-01`, 5)[0]; // zeitunabhängig: erster Diensttag des geprüften Monats, nie im Folgemonat
   const mFrei = { ...m, abwesenheiten: [...m.abwesenheiten,
     { id: "fz", personId: pA.id, art: "ausgleich", von: tagA.datum, bis: tagA.datum, notiz: "" }] };
   ok("Freischicht senkt das Stundenkonto", true, stundenkonto(mFrei, pA, ym) < stundenkonto(m, pA, ym));
@@ -6482,6 +6463,7 @@ function selbsttest() {
     const je = {}; plan.gesetzt.forEach((g) => { je[g.personId] = (je[g.personId] || 0) + 1; });
     return Object.values(je).every((v2) => v2 <= 3); })());
   const nachPlan = { ...luecke, abweichungen: plan.abweichungen };
+  ok("Offene Stellen des Assistenten haben nie eine leere Anzeige", true, plan.offen.every((o) => offenText(o).length > 0 || o.fehlt === 0));
   ok("Assistent erzeugt keine Ruhezeitverstöße", 0,
     pruefen(nachPlan, `${ym}-01`, `${ym}-28`).filter((x) => x.art === "ruhezeit").length);
   ok("Assistent verletzt keine Einschränkungen", 0,
@@ -6532,7 +6514,7 @@ function selbsttest() {
   // der Anteil gleicht sich erst über mehrere Zyklen aus.
   let tzI = 0, tzS = 0;
   for (let i = 0; i < 3; i++) {
-    const k = `${ym.slice(0, 4)}-${pad(((Number(ym.slice(5)) - 1 + i) % 12) + 1)}`;
+    const k = `${Number(ym.slice(0, 4)) + Math.floor((Number(ym.slice(5)) - 1 + i) / 12)}-${pad(((Number(ym.slice(5)) - 1 + i) % 12) + 1)}`;
     tzI += istStunden(m, pTZ, k).gesamt; tzS += sollStunden(m, pTZ, k);
   }
   ok("Teilzeit trifft das Sollkonto über ein Quartal", true, Math.abs(tzI - tzS) / Math.max(1, tzS) < 0.10);

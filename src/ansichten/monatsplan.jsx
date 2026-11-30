@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useMemo } from "react";
-import { einheitAm, einheitDienst } from "../../server/lib/fachpruefung.mjs";
+import { einheitAm, einheitDienst, abweichendVomBetriebsmodell } from "../../server/lib/fachpruefung.mjs";
+import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
 import { pad, pISO, dow, dim_, dauer } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { Card, Lab, Schalter, Filterleiste, Planzelle, Btn, Sel, H1 } from "../ui/bausteine.jsx";
@@ -14,6 +15,10 @@ import { Freigabeleiste } from "./freigabeleiste.jsx";
 import { Wochenliste } from "./wochenliste.jsx";
 import { TeamAuslastungLeiste } from "./teamauslastungleiste.jsx";
 import { Tagesfazit } from "./tagesfazit.jsx";
+import { Anheftungen } from "./anheftungen.jsx";
+import { PlanerVerteilung } from "./planer-steuerung.jsx";
+import { PlanerVorschlag } from "./planer-vorschlag.jsx";
+import { PLANER_AN } from "../../server/lib/engine/planer.mjs";
 import { Standortwahl, Standortleiste, Zelle } from "../ui/leisten.jsx";
 import { aktive, abwesenheitAm, besetzung, teamAuslastung, ALLE_STANDORTE, einheitenAmStandort, sollAnzeige, besetztText, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
@@ -65,6 +70,11 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           <Zeitwahl onZurueck={() => shift(-1)} onHeute={() => setYm(d0.slice(0, 7))} onWeiter={() => shift(1)} /></div>}>{MON[mo - 1]} {y}</H1>
 
       <Freigabeleiste sitz={sitz} ym={ym} akt={akt} />
+      <Anheftungen m={m} ym={ym} sitz={sitz} akt={akt} />
+      <PlanerVerteilung m={m} ym={ym} sitz={sitz} />
+      {/* V4.0-Schnitt (2026-11-29): ohne Freigabe des Planers (PLANER_AN) keine Planvorschlag-Fläche. Anheftungen und Verteilung
+          bleiben: Anheftungen wirken auf die Ersatzsuche (einsatz.mjs), die Verteilung zeigt nur eine aktive Vorgabe (WP-I5). */}
+      {PLANER_AN && <PlanerVorschlag m={m} ym={ym} sitz={sitz} akt={akt} />}
 
       {standortId === ALLE_STANDORTE && (
         <Standortleiste m={m} wert={standortId} setWert={setStandortId} />)}
@@ -139,10 +149,14 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                 <td style={{ position: "sticky", left: 0, zIndex: 1, background: C.flaeche, padding: "11px 20px",
                   borderBottom: `1px solid ${C.lineSoft}` }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <span style={{ width: 8, height: 8, borderRadius: 4, background: lesbar(e.farbe, 3), flexShrink: 0 }} />
+                    <span style={{ width: 8, height: 8, borderRadius: "var(--v4-r-pille)", background: lesbar(e.farbe, 3), flexShrink: 0 }} />
                     <div><div style={{ fontSize: 14, fontWeight: 500 }}>{e.name}</div>
                       <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>
-                        {aktive(m, tage[0]).filter((p) => einheitAm(p, tage[0]) === e.id).length} Pers. · Versatz {e.versatz}</div></div>
+                        {aktive(m, tage[0]).filter((p) => einheitAm(p, tage[0]) === e.id).length} Pers. · Versatz {e.versatz}</div>
+                      {/* IMP-6 Planwirkung (Vorgabe aus): die Zeile ist die Folge der Einheit (Betriebsmodell); bei AN nennt ein
+                          Hinweis die Zahl der Personen mit eigenem Modell. AUS: nichts (Markup wie bisher). */}
+                      {(() => { const t = schichtmodellHinweis(abweichendVomBetriebsmodell(m, e.id, tage));
+                        return t && <div style={{ fontSize: 11.5, color: C.warn, maxWidth: 240, whiteSpace: "normal" }}>{t}</div>; })()}</div>
                   </div></td>
                 {tage.map((d) => {
                   const da = map[einheitDienst(m, e.id, d)];
@@ -188,11 +202,11 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                       <div style={{ fontSize: 11.5, lineHeight: 1.1, ...NUM }}>
                         <span style={{ color: col, fontWeight: b.status === "ok" ? 500 : 700 }}>{b.anzahl}</span>
                         <span style={{ color: C.dimmer, fontSize: 9.5 }} {...(b.bedarfOffen ? { title: BEDARF_OFFEN_TEXT } : {})}>/{sollAnzeige(b)}</span></div>
-                      <div style={{ width: "72%", height: 3, borderRadius: 2, background: C.lineSoft, overflow: "hidden" }}>
+                      <div style={{ width: "72%", height: 3, borderRadius: "var(--v4-r-pille)", background: C.lineSoft, overflow: "hidden" }}>
                         <div style={{ width: `${anteil}%`, height: "100%",
                           background: b.status === "ok" ? C.ok : b.status === "warn" ? C.warn : C.danger }} /></div>
                       {b.qualFehlt && <div title="Fachkraftquote nicht erfüllt"
-                        style={{ width: 5, height: 5, borderRadius: 3, background: C.danger }} />}
+                        style={{ width: 5, height: 5, borderRadius: "var(--v4-r-pille)", background: C.danger }} />}
                     </div></td>); })}
               </tr>))}
           </tbody>

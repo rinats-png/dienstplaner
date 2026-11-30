@@ -12,11 +12,27 @@ import { AbweichungsDiagramm } from "../ui/diagramme.jsx";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 
 /* ======================= VERTEILUNGSGERECHTIGKEIT ======================== */
+/* Schichtverantwortung (Betreiberentscheidung 2026-11-29, P1-A): nur Personen des EIGENEN Bereichs (und sie selbst) —
+   der Server kennzeichnet sie (sichtbereich "eigen"/"bereich", server/lib/sicht.mjs), fremde und Pool-Personen trägt
+   ihr Bestand nur gekürzt; ohne Kennzeichnung (lokaler Stand) die Einheit am Stichtag. Nur Belastungszähler, nach Namen
+   sortiert: keine Rangfolge, keine Abweichung vom Mittel je Person, keine Ausreißer-Diagramme („überdurchschnittlich
+   belastet“). Leitung und Planung unverändert; Betriebsrat und Kundenzugang erreichen die Ansicht nicht (navigation.js). */
+export const verteilungNurBereich = (sitz) => !!sitz && !!sitz.person && sitz.person.rolle === "subplaner";
+export function verteilungPersonen(sitz, stichtag) {
+  const ich = sitz.person;
+  return (sitz.mandant.personen || []).filter((p) => p && (p.id === ich.id || (p.sichtbereich
+    ? p.sichtbereich === "eigen" || p.sichtbereich === "bereich"
+    : ich.bereich !== "ALLE" && einheitAm(p, stichtag) === ich.bereich)));
+}
 export function Verteilung({ sitz, ym }) {
-  const m = sitz.mandant;
+  const sv = verteilungNurBereich(sitz);
   const [zeitraum, setZeitraum] = useState("90");
   const bis = heute(), von = addDays(bis, -Number(zeitraum));
-  const v = useMemo(() => verteilung(m, von, bis), [m, von, bis]);
+  const m = useMemo(() => (sv ? { ...sitz.mandant, personen: verteilungPersonen(sitz, bis) } : sitz.mandant), [sv, sitz, bis]);
+  const v = useMemo(() => {
+    const r = verteilung(m, von, bis);
+    return sv ? { ...r, zeilen: [...r.zeilen].sort((a, b) => `${a.person.nachname}, ${a.person.vorname}`.localeCompare(`${b.person.nachname}, ${b.person.vorname}`, "de")) } : r;
+  }, [m, von, bis, sv]);
   const sicher = planungssicherheit(m, ym);
   const spalten = [["weNacht", "Wochenendnächte"], ["feier", "Feiertagsdienste"], ["naechte", "Nachtdienste"],
     ["wochenenden", "Wochenenddienste"], ["kurzfristig", "kurzfristige Änderungen"]];
@@ -34,11 +50,13 @@ export function Verteilung({ sitz, ym }) {
           ton: sicher.anteil > 30 ? "danger" : sicher.anteil > 15 ? "warn" : "ok",
           hervor: sicher.anteil > 15 ? (sicher.anteil > 30 ? "danger" : "warn") : undefined,
           sub: `${sicher.kurzfristig} von ${sicher.gesamt} Änderungen unter ${sicher.grenze} Tagen Vorlauf` },
+        /* Schichtverantwortung (P1-A): Spannweite und Mittel als neutrale Zahlen — ohne Warnfarbe und ohne Bewertung,
+           denn eine Warnfarbe an der Spannweite ist eine Ausreißer-Wertung. */
         ...spalten.slice(0, 3).map(([fe, l]) => ({ label: `Spannweite ${l}`, wert: spanne(fe),
-          ton: spanne(fe) > 4 ? "warn" : "ok", hervor: spanne(fe) > 4 ? "warn" : undefined,
+          ...(sv ? {} : { ton: spanne(fe) > 4 ? "warn" : "ok", hervor: spanne(fe) > 4 ? "warn" : undefined }),
           sub: `Mittel ${n1(v.mittel[fe])}` }))]} />
 
-      {spanne("weNacht") <= 1 && spanne("feier") <= 1 && (
+      {!sv && spanne("weNacht") <= 1 && spanne("feier") <= 1 && (
         <Hinweisband ton="ok">
           Die Belastung ist annähernd gleich verteilt. Das ist die Eigenschaft eines sauberen Rotationsmodells —
           Ungleichheit entsteht erst durch Abweichungen, Einsprünge und kurzfristige Änderungen. Genau die zeigt
@@ -65,11 +83,11 @@ export function Verteilung({ sitz, ym }) {
                 <div style={{ fontSize: 11.5, color: e ? lesbar(e.farbe) : C.dimmer }}>{e ? e.name : "—"}</div></td>
               {spalten.map(([f]) => {
                 const a = z.abw[f];
-                const auf = Math.abs(a) >= 2;
+                const auf = !sv && Math.abs(a) >= 2;                       // Schichtverantwortung: keine Ausreißer-Hervorhebung
                 return (<td key={f} style={{ padding: "12px 16px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}>
                   <div style={{ fontSize: 14, fontWeight: auf ? 650 : 400,
                     color: !auf ? C.text : a > 0 ? C.warn : C.ok, ...NUM }}>{z[f]}</div>
-                  <div style={{ fontSize: 11, color: C.dimmer, ...NUM }}>{a >= 0 ? "+" : "−"}{n1(Math.abs(a))}</div>
+                  {!sv && <div style={{ fontSize: 11, color: C.dimmer, ...NUM }}>{a >= 0 ? "+" : "−"}{n1(Math.abs(a))}</div>}
                 </td>); })}
               <td style={{ padding: "12px 20px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right", fontSize: 13.5, color: C.dim, ...NUM }}>
                 {z.dienste}</td>
@@ -77,11 +95,11 @@ export function Verteilung({ sitz, ym }) {
         </table>
       </Card>
       <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.55, maxWidth: 760 }}>
-        Die kleine Zahl unter jedem Wert ist die Abweichung vom Mittel der Belegschaft. Hervorgehoben wird ab
-        zwei Diensten Unterschied — darunter ist es Zufall, darüber wird es zur Frage.
+        {sv ? "Personen Ihres Bereichs, nach Namen sortiert: Anzahl der Dienste je Art im Zeitraum. Rangfolge, Abweichung vom Mittel und Ausreißer sehen Leitung und Planung."
+          : "Die kleine Zahl unter jedem Wert ist die Abweichung vom Mittel der Belegschaft. Hervorgehoben wird ab zwei Diensten Unterschied — darunter ist es Zufall, darüber wird es zur Frage."}
       </div>
           </>}
-        seite={<>
+        seite={sv ? null : <>
       <Card>
         <CardHead right={<Lab>Abweichung vom Mittel</Lab>}>Wochenendnächte je Person</CardHead>
         <div style={{ padding: "22px 24px 18px", maxHeight: 420, overflowY: "auto" }}>
@@ -91,7 +109,7 @@ export function Verteilung({ sitz, ym }) {
       </Card>
 
         </>} />
-      <div style={{ marginTop: 16 }}>
+      {!sv && <div style={{ marginTop: 16 }}>
       <Card style={{ padding: 24 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", gap: 28 }}>
           {spalten.slice(0, 4).map(([f, l]) => (
@@ -109,6 +127,6 @@ export function Verteilung({ sitz, ym }) {
         </div>
       </Card>
 
-      </div>
+      </div>}
     </div>);
 }

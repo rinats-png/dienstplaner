@@ -2,5 +2,25 @@
   {
     "skript": "pruefung:serverlauf",
     "grund": "Entwicklungs-Abkürzung ohne Docker: startet 25-mal einen frischen Server (rund 3,5 Minuten) und wiederholt Prüfungen, die in der CI bereits als vitest-Skripte oder gegen das Docker-Bild laufen; im Workflow steht die Auslassung ausdrücklich begründet."
+  },
+  {
+    "skript": "pruefung:k4-altbestand",
+    "grund": "K4-P3: Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen der Betreiber gebündelt macht (Patch-Vorschlag in der PR-Beschreibung); danach diesen Eintrag entfernen.",
+    "vorlaeufig": true
+  },
+  {
+    "skript": "pruefung:k4-vorwaerts-reparatur",
+    "grund": "K4-P4: Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen der Betreiber gebündelt macht (Patch-Vorschlag in der PR-Beschreibung); danach diesen Eintrag entfernen.",
+    "vorlaeufig": true
+  },
+  {
+    "skript": "pruefung:k4-heuristik-zaehler",
+    "grund": "K4-P2: Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen der Betreiber gebündelt macht (Patch-Vorschlag in der PR-Beschreibung); danach diesen Eintrag entfernen.",
+    "vorlaeufig": true
+  },
+  {
+    "skript": "pruefung:rst5-migrationsprobe",
+    "grund": "RST-5: lokaler Skriptlauf der synthetischen Migrationsprobe (echter Server, ≈ 2 min). Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen der Betreiber gebündelt macht (Patch-Vorschlag docs/acc45/workflow-patches/rst-5/README.md); danach diesen Eintrag entfernen.",
+    "vorlaeufig": true
   }
 ]

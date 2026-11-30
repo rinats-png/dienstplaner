@@ -5,8 +5,9 @@
    1. Aufräumen von −2 — OFFEN: Die Auslegung ist nicht eindeutig; Frage in
       docs/acc45/wp-kleinpakete-fragen.md. Hier nicht geändert.
    2. Ungeplanter Dienst sperrt die Gesamtzeile — geprüft: Ein ungeplant
-      bestätigter Dienst zählt als Beitrag; trägt die Einheit nur 1–2 Personen
-      bei, fällt das Ist der Gesamtzeile weg (Zweitsperre). Kein Personenbezug.
+      bestätigter Dienst zählt als Beitrag; trägt die Einheit nur 1 bis k−1
+      Personen bei, fällt das Ist der Gesamtzeile weg (Zweitsperre). Kein
+      Personenbezug. k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3.
    3. Rufbereitschaft im Ist — bereits in br-auswertung.test.js (WP-27b B5c).
    4. Test Weiterleitung — bereits in istdaten.test.js (src/istdaten.js ist
       nur die Weiterleitung auf server/lib/istdaten.mjs).
@@ -27,10 +28,11 @@ const person = (id, einheit) => ({
   geburtstag: "1980-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: einheit }],
 });
 
-/** Einheit A: drei Personen mit bestätigtem Plan-Ist. Einheit B: `bUngeplant` Personen mit ungeplanten Diensten am Samstag. */
+/** Einheit A: fünf Personen mit bestätigtem Plan-Ist. Einheit B: `bUngeplant` Personen mit ungeplanten Diensten am Samstag.
+    k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3: A vorher drei Personen, B vorher 2/3 statt 4/5. */
 function betrieb(bUngeplant) {
   const personen = [], erfassung = {};
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 5; i++) {
     personen.push(person(`a${i}`, "A"));
     erfassung[`a${i}|${TAG}`] = { start: "06:00", ende: "15:00", bestaetigt: true };
   }
@@ -49,27 +51,29 @@ function betrieb(bUngeplant) {
 const zeile = (w, eid) => w.zeilen.find((r) => r.monat === "2026-05" && r.einheitId === eid);
 
 describe("WP-27c Punkt 2: ungeplanter Dienst und die Gesamtzeile", () => {
-  it("zwei Beitragende allein aus ungeplanten Diensten sperren das Ist der Gesamtzeile", () => {
-    const w = betriebsratAuswertung(betrieb(2), SPAET);
-    expect(zeile(w, "A").istStunden).toBe(25.5);
-    expect(zeile(w, "B").gesperrt).toBe(true);                             // Mindestgruppe 3: keine Zahl
+  it("vier Beitragende (k − 1) allein aus ungeplanten Diensten sperren das Ist der Gesamtzeile", () => {
+    const w = betriebsratAuswertung(betrieb(4), SPAET);
+    expect(zeile(w, "A").istStunden).toBe(42.5);                           // 5 × 8,5 h
+    expect(zeile(w, "B").gesperrt).toBe(true);                             // k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3: keine Zahl
+    expect(zeile(w, "B").personen).toBe("<5");
     const gesamt = zeile(w, null);
     expect(gesamt.gesperrt).toBe(true);                                    // die Gesamtzeile des Monats ist gesperrt
     expect(gesamt.istStunden).toBeUndefined();                             // ohne Zahl, auch ohne Ist
     expect(gesamt.istErfasst).toBeUndefined();
   });
 
-  it("drei Beitragende aus ungeplanten Diensten: die Gesamtzeile zeigt die Summe", () => {
-    const w = betriebsratAuswertung(betrieb(3), SPAET);
-    expect(zeile(w, "B").istErfasst).toBe(3);
+  it("fünf Beitragende (k) aus ungeplanten Diensten: die Gesamtzeile zeigt die Summe", () => {
+    const w = betriebsratAuswertung(betrieb(5), SPAET);                    // k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3
+    expect(zeile(w, "B").istErfasst).toBe(5);
+    expect(zeile(w, "B").istStunden).toBe(20);                             // 5 × 4 h ungeplant (08–12 Uhr)
+    expect(zeile(w, null).istStunden).toBe(62.5);                          // 42,5 (A) + 20 (B)
     expect(zeile(w, null).istStunden).toBeGreaterThan(zeile(w, "A").istStunden);
     expect(zeile(w, null).istStunden).not.toBeNull();
   });
 
-  it("kein Personenbezug unter der Mindestgruppe: Namen der Zwei-Personen-Einheit erscheinen nie", () => {
-    const w = betriebsratAuswertung(betrieb(2), SPAET);
+  it("kein Personenbezug unter der Mindestgruppe: Namen der Vier-Personen-Einheit erscheinen nie", () => {
+    const w = betriebsratAuswertung(betrieb(4), SPAET);                    // k = 5 seit 2026-11-29 (Betreiberentscheidung P1), vorher 3 (dort zwei Personen)
     const text = JSON.stringify(w);
-    expect(text).not.toContain("NAME-b0");
-    expect(text).not.toContain("NAME-b1");
+    for (let i = 0; i < 4; i++) expect(text).not.toContain(`NAME-b${i}`);
   });
 });

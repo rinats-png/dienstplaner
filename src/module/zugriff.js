@@ -33,6 +33,22 @@ export function berichtZugriffFuer(rolle) {
   return rolle === "leitung" || rolle === "planer" ? "voll" : "keiner";
 }
 
+/** Schreibweg der Posten-Oberfläche (Objekte, Einteilung): wie am Server nur Leitung und Planung. Alles andere: nein (fail-closed). @param {any} rolle */
+export function postenSchreibenFuer(rolle) {
+  return rolle === "leitung" || rolle === "planer";
+}
+
+/** Schreibweg der Bereichs-Oberfläche: "voll" (Zuordnung und Pflege) für Leitung und Planung, "einheit" (nur Zuordnung, nur eigene Einheit) für die Schichtverantwortung, sonst null (fail-closed). @param {any} rolle */
+export function bereichSchreibenFuer(rolle) {
+  if (rolle === "leitung" || rolle === "planer") return "voll";
+  return rolle === "subplaner" ? "einheit" : null;
+}
+
+/** Archivierung des Änderungsprotokolls der Zuordnungen: wie am Server (A7) nur die Rolle Leitung — nicht Planung, nicht Schichtverantwortung; alles andere: nein (fail-closed). @param {any} rolle */
+export function protokollArchivFuer(rolle) {
+  return rolle === "leitung";
+}
+
 /**
  * Der Basiskontext für die Moduloberflächen.
  * @param {{ sitz?: any, kontext?: any }} o
@@ -48,6 +64,11 @@ export function modulKontext({ sitz, kontext } = {}) {
   return {
     wachbuchZugriff: wachbuchZugriffFuer(rolle),
     berichtZugriff,
+    postenSchreiben: postenSchreibenFuer(rolle),
+    /* Postenwechsel (WP-19.1, W3): wie der Server nur Leitung und Planung und nie in einer Demo-Sitzung (Server 403 bleibt). */
+    postenWechsel: postenSchreibenFuer(rolle) && !(sitz && sitz.demo === true),
+    bereichSchreiben: bereichSchreibenFuer(rolle),
+    protokollArchiv: protokollArchivFuer(rolle),
     person: person && person.id !== undefined && person.id !== null ? String(person.id) : null,
     eigeneEinheit: eigene,
     personen: m && Array.isArray(m.personen) ? m.personen.filter(istObjekt) : [],

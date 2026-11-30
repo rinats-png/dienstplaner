@@ -28,15 +28,22 @@ import { freigegebeneMonate, planFreigabePflicht } from "./planfreigabe.mjs";
 import { fachpruefungUebermittlung, sperrendeBefunde, letzteLaufzeit } from "./schutzdurchsetzung.mjs";
 import { EINWILLIGUNG_ARTEN } from "./schutzpruefung.mjs";
 import { branchenmoduleZusammen, moduleinstellungenVerwerfen } from "./branchenmodule.mjs";
+import { kiSteuerungZusammen, kiSteuerungVerwerfen, kiPauseDurchBetriebsrat, betriebsratKontenSperre } from "./ki-steuerung.mjs";
+import { kiBetriebsratPauseAn } from "./schalter.mjs";
 import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
 import { modulSchreibwegeAnwenden } from "./modulschreibwege.mjs";
 import { vorgabenZusammen } from "./vorgaben.mjs";
-import { schichtzuordnungZusammen } from "./schichtzuordnung.mjs";
+import { anheftenZusammen } from "./anheften.mjs";
+import { anheftungenLesen } from "./engine/anheften.mjs";
+import { schichtzuordnungZusammen, schichtmodellAbsageCode } from "./schichtzuordnung.mjs";
+import { textimportOrgVerweigert } from "./import/org.mjs";
 import { anlagenZusammen } from "./modul-anlagen.mjs";
 import { maschinenqualZusammen } from "./modul-maschinenqual.mjs";
 import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
-import { postenZusammen } from "./modul-posten.mjs";
-import { bereichsplanZusammen, bereichsPlanSchicht } from "./modul-bereichsplan.mjs";
+import { postenZusammen, postenWechselZusammen } from "./modul-posten.mjs";
+import { dienstAm } from "./fachpruefung.mjs";
+import { bereichsplanZusammen, bereichsPlanSchicht, bereichsprotokollEintrag, bereichsprotokollAnhaengen, bereichsprotokollVoll } from "./modul-bereichsplan.mjs";
+import { createHash } from "node:crypto";
 import { fallAusAbwesenheit, svZustaendig, krankSchrittErlaubt, krankmeldungMitteilungen } from "./krankmeldung.mjs";
 import { klaerungFuerRolle, KLAERUNG_ROLLEN } from "./klaerung.mjs";
 import { ausschreibungDerEinheit, eintragDerEinheit, bestandSichtBetreiber, bestandSicht, SICHT_ROLLEN, schichtKontext, schichtPersonSicht, betriebSichtSchicht, OBEN_FELDER,
@@ -458,7 +465,7 @@ function notrufeZusammen(alt, neu, ich, personen) {
       id: n.id, personId: n.personId, art: n.art,
       notiz: typeof n.notiz === "string" ? n.notiz : "",
       zeit: typeof n.zeit === "string" && n.zeit.length <= 40 ? n.zeit : new Date().toISOString(),
-      datum: typeof n.datum === "string" && DATUM.test(n.datum) ? n.datum : new Date().toISOString().slice(0, 10),
+      datum: typeof n.datum === "string" && DATUM.test(n.datum) ? n.datum : heuteBerlin(),
       dienst: typeof n.dienst === "string" && n.dienst.length <= 200 ? n.dienst : null,
       ort: typeof n.ort === "string" && n.ort.length <= 200 ? n.ort : null,
       /* Wer unterrichtet wird, bestimmt nicht die Übermittlung: nur
@@ -682,12 +689,8 @@ function bestandFuerRolleKern(bestand, sitzung) {
     for (const feld of OBEN_FELDER) if (Object.prototype.hasOwnProperty.call(bestand, feld)) aus[feld] = bestand[feld];
     const eigenerV = eigenerMandant(bestand, sitzung);
     if (eigenerV) aus.mandanten = [betriebSichtVoll(eigenerV, sitzung)];
-    /* Interne Vorgaben (WP-I4): nur wer org.edit hat (Leitung, Kundenrolle) liest sie; die Planung bekommt das Feld nicht. */
-    if (aus.mandanten && !darf(rolle, "org.edit")) {
-      const ohneVorgaben = { ...aus.mandanten[0] };
-      delete ohneVorgaben.vorgaben;
-      aus.mandanten = [ohneVorgaben];
-    }
+    /* Interne Vorgaben (WP-I4, Betreiberentscheidung 2026-11-25, 1.1): Planung und Leitung lesen die Vorgaben des eigenen Betriebs;
+       geschrieben werden sie nur mit org.edit (vorgabenZusammen). */
     /* Die Kosten des eigenen Betriebs (B2): Wer billing.view hat — Leitung,
        Kundenrolle —, bekommt die Preisgrundlage nur lesend: Tarif,
        Preisgestaltung und Rabatt des eigenen Betriebs, oben nur den Eintrag
@@ -1472,7 +1475,11 @@ export function rollenwechselErlaubt(gespeichert, uebermittelt, sitzung) {
      am Server ermittelt, nie aus einer Anfrage; fehlt der Vermerk, gilt der Rang. */
   if (sitzung.ersteinrichtungAltweg === true && (!Array.isArray(alt.personen) || alt.personen.length === 0))
     return { ok: true, grund: null };
-  return pruefeRollenwechsel(Array.isArray(alt.personen) ? alt.personen : [], neu.personen, rolle);
+  const rv = pruefeRollenwechsel(Array.isArray(alt.personen) ? alt.personen : [], neu.personen, rolle);
+  if (!rv.ok) return rv;
+  /* WP-I16: Die Rollenvergabe hebelt die Pause des Betriebsrats nicht aus (betriebsratKontenSperre). */
+  const sp = betriebsratKontenSperre(alt, neu);
+  return sp.ok ? rv : { ...rv, ok: false, grund: sp.grund };
 }
 
 /* Abgeleitete Personenfelder (planungsregeln, sichtbereich) entstehen beim
@@ -1488,8 +1495,9 @@ function abgeleiteteEntfernen(uebermittelt) {
   const ohneVermerk = (m) => {
     /* Ebenso die Markierung „Besetzung klärungsbedürftig“ (RB-5, klaerung.mjs): mitgeschickt, verändert oder
        gelöscht ohne Wirkung — sie entsteht beim Lesen allein aus den offenen Fällen. */
-    if (!m || typeof m !== "object" || (!("sichtIstDaten" in m) && !("auswertungBetriebsrat" in m) && !("klaerung" in m))) return m;
-    const { sichtIstDaten, auswertungBetriebsrat, klaerung, ...rest } = m; // eslint-disable-line no-unused-vars
+    /* Ebenso der Hinweis „Fest eingeplant“ der Beschäftigten (WP-I7 Teil 7, sicht.mjs festEingeplantEigene): nie gespeichert. */
+    if (!m || typeof m !== "object" || (!("sichtIstDaten" in m) && !("auswertungBetriebsrat" in m) && !("klaerung" in m) && !("festEingeplant" in m))) return m;
+    const { sichtIstDaten, auswertungBetriebsrat, klaerung, festEingeplant, ...rest } = m; // eslint-disable-line no-unused-vars
     return rest;
   };
   return { ...uebermittelt, mandanten: uebermittelt.mandanten.map((m0) => {
@@ -1552,6 +1560,18 @@ export function sammelAnzahlSetzen(mandant, sammel, altM = null) {
       ? { ...b, anzahl: s[String(b.id)].anzahl, von: s[String(b.id)].von, bis: s[String(b.id)].bis, datum: s[String(b.id)].von } : b)) };
 }
 
+function betriebsratPause(gespeichert, uebermittelt, sitzung) {
+  if (!gespeichert || typeof gespeichert !== "object" || !uebermittelt || typeof uebermittelt !== "object") return null;
+  const alt = eigenerMandant(gespeichert, sitzung);
+  if (!alt || !Array.isArray(uebermittelt.mandanten)) return null;
+  const geschickt = uebermittelt.mandanten.find((x) => x && x.id === alt.id);
+  if (!geschickt) return null;
+  const r = kiPauseDurchBetriebsrat(alt, geschickt, sitzung, { schalter: kiBetriebsratPauseAn() });
+  if (!r) return null;
+  if ("verweigert" in r) return { verweigert: r.verweigert };
+  return { ...gespeichert, mandanten: gespeichert.mandanten.map((x) => (x === alt ? r.mandant : x)) };
+}
+
 function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {}) {
   /* Unbekannte Rolle schreibt nicht (Commit D1d) — vorher machte
      „|| kunde" aus einer leeren Bezeichnung das volle Schreibrecht. */
@@ -1559,6 +1579,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
   const uebermittelt = abgeleiteteEntfernen(uebermitteltRoh);
   const rolle = sitzung.rolle;
   const umfang = schreibumfang(rolle);
+  /* Der Betriebsrat schreibt sonst nirgends (Rechtematrix). WP-I16 Teil 1: einzige Ausnahme ist die Pause der
+     Intelligence-Funktionen im eigenen Betrieb — aus dem gespeicherten Stand, nichts sonst aus der Anfrage. Ohne
+     Änderung der Pause bleibt es bei null (keine Schreibberechtigung), wie bisher. */
+  if (umfang === SCHREIBEN_NEIN && rolle === "betriebsrat") return betriebsratPause(gespeichert, uebermittelt, sitzung);
   if (umfang === SCHREIBEN_NEIN) return null;
 
   if (umfang === SCHREIBEN_VOLL || umfang === SCHREIBEN_EINHEIT) {
@@ -1611,6 +1635,12 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       && hat(geschickt, "dienstarten") && !gleichJson(geschickt.dienstarten, ort.betrieb.dienstarten))
       return { verweigert: "Dienstarten legen Leitung und Planung an und ändern sie (org.edit oder pattern.edit)." };
 
+    /* P2-22 (B-I1): Der Textimport legt Einheiten, Qualifikationen und Standorte nur mit org.edit an — wie der
+       Dateiimport (IMP-5). Erkannt am neuen Protokolleintrag des Textimports; der allgemeine Speicherweg bleibt
+       unverändert (Planung legt im Einrichtungsassistenten Einheiten an), siehe textimportOrgVerweigert. */
+    const textimportGrund = textimportOrgVerweigert(ort.betrieb, geschickt, darf(rolle, "org.edit"));
+    if (textimportGrund) return { verweigert: textimportGrund };
+
     /* Mitteilungen: Notruf- und Tauschmitteilungen des Clients verworfen,
        Zustellwege und -status aus dem gespeicherten Stand, Grenzen für
        Titel und Text (Commit 4, mitteilungen.mjs). */
@@ -1660,6 +1690,11 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const module = branchenmoduleZusammen(ort.betrieb, geschickt, sitzung, darf(rolle, "org.edit"));
       if (module.grund) return { verweigert: module.grund };
       geschickt = module.mandant;
+      /* Intelligence-Steuerung (WP-I16): Hauptschalter, Funktionen und Frage nur die Leitung, die Pause nie hier
+         (nur der Betriebsrat, eigener Weg unten); Wann/Wer und Protokoll setzt der Server. */
+      const kiSt = kiSteuerungZusammen(ort.betrieb, geschickt, sitzung);
+      if (kiSt.grund) return { verweigert: kiSt.grund };
+      geschickt = kiSt.mandant;
       /* Anlagen (WP-19): Form von Mindestbesetzung und Laufzeit an Betriebsmitteln der Art „anlage“. */
       const anlagen = anlagenZusammen(geschickt, ort.betrieb);
       if (anlagen.grund) return { verweigert: anlagen.grund };
@@ -1670,22 +1705,32 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const geteilt = geteilterdienstZusammen(geschickt, ort.betrieb);
       if (geteilt.grund) return { verweigert: geteilt.grund };
       /* Posten (WP-19): Form von Objekten und Postenplan, nur Neues oder Geändertes streng. */
-      const posten = postenZusammen(geschickt, ort.betrieb);
+      /* Nur die Ausnahmeangabe des eigenen Moduls nimmt die Bekannt-Prüfung zurück (Review #575 B-2b), nicht die eines anderen Moduls. */
+      const ausnahmeFuer = (id) => !!moduldatenAusnahme && typeof moduldatenAusnahme === "object" && moduldatenAusnahme.modul === id;
+      const posten = postenZusammen(geschickt, ort.betrieb, { bekannt: !ausnahmeFuer("posten"), dienstAm });
       if (posten.grund) return { verweigert: posten.grund };
+      /* Postenwechsel (WP-19.1, W3): neu anlegen oder ändern nur Leitung und Planung (nicht Kundenrolle, nicht Demo). */
+      const wechsel = postenWechselZusammen(geschickt, ort.betrieb, sitzung);
+      if (wechsel.grund) return { verweigert: wechsel.grund };
       /* Bereichsplan (WP-19): Bereiche je Einheit und Zuordnung, nur Neues oder Geändertes streng. */
-      const bereiche = bereichsplanZusammen(geschickt, ort.betrieb);
+      const bereiche = bereichsplanZusammen(geschickt, ort.betrieb, { bekannt: !ausnahmeFuer("bereichsplan") });
       if (bereiche.grund) return { verweigert: bereiche.grund };
       /* Interne Vorgaben (WP-I4): nur org.edit (sonst wirkungslos), Form, Stufengrenze und Wann/Wer vom Server (vorgaben.mjs). */
       const vorgaben = vorgabenZusammen(ort.betrieb, geschickt, { darfOrgEdit: darf(rolle, "org.edit"), person: sitzung.person,
         tarif: ort.betrieb.tarif, jetzt: new Date().toISOString() });
       if (vorgaben.grund) return { verweigert: vorgaben.grund };
       geschickt = vorgaben.mandant;
+      /* Anheften (WP-I7 Teil 6): anheften und lösen nur Leitung und Planung (sonst wirkungslos); eine geänderte angeheftete Einteilung
+         verliert genau ihre Anheftung (Vermerk in der Karte, Modulprotokoll); Stempel vom Server (anheften.mjs). */
+      const anheften = anheftenZusammen(ort.betrieb, geschickt, sitzung, { jetzt: new Date().toISOString() });
+      if (anheften.grund) return { verweigert: anheften.grund };
+      geschickt = anheften.mandant;
       /* Mehrere Schichtmodelle je Person (IMP-6 Teil 2, Betreiberentscheidung 2026-11-13): wer heute Schichtfolge und Personal
          pflegt (org.edit oder pattern.edit, dazu staff.edit). Form, Überschneidung, unbekanntes Modell und Rückwirkung
          (vergangene, abgeschlossene, freigegebene Monate) weist der Server ab (Lücken sind zulässig: Frage 5 vom 2026-11-14); Wann/Wer/Version vom Server. Ohne Recht wirkungslos. */
       const modelle = schichtzuordnungZusammen(ort.betrieb, geschickt, { darf: (darf(rolle, "org.edit") || darf(rolle, "pattern.edit")) && darf(rolle, "staff.edit"),
         person: sitzung.person, jetzt: new Date().toISOString(), heute: heuteBerlin() });
-      if (modelle.grund) return { verweigert: modelle.grund };
+      if (modelle.grund) return { verweigert: modelle.grund, code: schichtmodellAbsageCode(modelle.code) };
       geschickt = modelle.mandant;
       /* Einwilligungen nach dem Mutterschutzgesetz: Form und Wann/Wer vom Server. */
       const einw = einwilligungenZusammen(ort.betrieb, geschickt, sitzung);
@@ -1745,6 +1790,15 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
         ausnahme: moduldatenAusnahme });
       if (modulweg.grund) return { verweigert: modulweg.grund };
       geschickt = modulweg.mandant;
+    }
+    /* E1 (Betreiberentscheidung 2026-11-26): Zuordnungen im Bereichsplan durch Leitung, Planung (und Kundenrolle) — ein Eintrag im
+       Änderungsprotokoll, nach allen Schreibwegen gegen den gespeicherten Stand (was wirklich gespeichert wird), im selben Betriebsobjekt.
+       Weist nie ab (fail-open, modul-bereichsplan.mjs bereichsprotokollVoll). Ausgenommen mit eigener Spur: Ausnahmeweg Art. 16/17
+       (eigener Eintrag moduldaten-*, das Gelöschte darf nicht im Protokoll weiterleben) und der Löschlauf der Leitung (Fristablauf). */
+    if (umfang === SCHREIBEN_VOLL && optionen.loeschlauf !== true
+      && !(moduldatenAusnahme && typeof moduldatenAusnahme === "object" && moduldatenAusnahme.modul === "bereichsplan")) {
+      geschickt = bereichsprotokollVoll(ort.betrieb, geschickt, { am: new Date().toISOString(), von: sitzung.person ?? null, rolle,
+        pruefsumme: (t) => createHash("sha256").update(t, "utf8").digest("hex") }).mandant;
     }
     /* Harte Schutzregeln setzt der Server selbst durch (WP-11, B2): Eine neue
        oder geänderte Einteilung, die schutzEinsatz sperrt, wird abgewiesen —
@@ -1827,6 +1881,14 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
           /* Interne Vorgaben (WP-I4) ebenso: nur über vorgabenZusammen (org.edit), nie mit dem neuen Betrieb. */
           const neuerBetrieb = { ...moduleinstellungenVerwerfen(geschickt) };
           delete neuerBetrieb.vorgaben;
+          /* Anheftungen (WP-I7 Teil 6) ebenso: nur über anheftenZusammen. */
+          delete neuerBetrieb.angeheftet;
+          /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2) entstehen nur in der eigenen Server-Aktion (planer-aktion.mjs). */
+          delete neuerBetrieb.planerRueckgaengig;
+          /* Monatsabschluss und eingefrorenes Ist (Lohnexport-Marke, WP-16/16c) entstehen nur auf dem Server (POST /api/monatsabschluss):
+             eine erfundene Exportmarke dürfte sonst eine Korrekturrevision auf erfundener Grundlage freischalten (wie funktionen/daten.mjs, Raum anlegen). */
+          delete neuerBetrieb.monatsabschluss;
+          delete neuerBetrieb.istEingefroren;
           /* Schichtmodelle und Zuordnungen (IMP-6 Teil 2) ebenso: nur über schichtzuordnungZusammen (Planung, Leitung). */
           delete neuerBetrieb.schichtmodelle;
           if (Array.isArray(neuerBetrieb.personen))
@@ -1835,7 +1897,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
               const { schichtmodellZuordnungen: _weg, ...ohne } = x; // eslint-disable-line no-unused-vars
               return ohne;
             });
-          return paketeGeprueft(neuerBetrieb, null);
+          return paketeGeprueft(kiSteuerungVerwerfen(neuerBetrieb), null);
         }
         const zusammen = { ...alt };
         for (const feld of KAUFMAENNISCHE_FELDER) {
@@ -1958,7 +2020,7 @@ export function eigeneEinheit(altM, ich) {
   if (!ich) return null;
   const gueltig = new Set((altM.einheiten || []).filter(Boolean).map((e) => String(e.id)));
   if (ich.bereich && ich.bereich !== "ALLE" && gueltig.has(String(ich.bereich))) return String(ich.bereich);
-  const heute = einheitAm(ich, new Date().toISOString().slice(0, 10));
+  const heute = einheitAm(ich, heuteBerlin());
   if (heute && heute !== "ALLE" && gueltig.has(String(heute))) return String(heute);
   return null;
 }
@@ -2046,12 +2108,12 @@ export function imEigenenBereich(altM, ichId, pid) {
   const ich = personen.find((p) => String(p.id) === String(ichId));
   const eigene = eigeneEinheit(altM, ich);
   const p = personen.find((x) => String(x.id) === String(pid));
-  return !!(eigene && p && einheitAm(p, new Date().toISOString().slice(0, 10)) === eigene);
+  return !!(eigene && p && einheitAm(p, heuteBerlin()) === eigene);
 }
 
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ohne = (o, felder) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !felder.includes(k)));
-const jetztText = () => new Date().toLocaleString("de-DE");
+const jetztText = () => new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const TEXT_MAX = 500;
 
@@ -2250,8 +2312,11 @@ function bestaetigungenZusammen(altM, n, sitzung, imBereich) {
   if (neue.length && altL.length + neue.length > BESTAETIGUNGEN_GESAMT)
     return { grund: `bestaetigungen: Das Bestätigungsprotokoll hat seine Grenze von ${BESTAETIGUNGEN_GESAMT} Einträgen erreicht. Bitte die Leitung ansprechen — ältere Einträge werden nicht verdrängt.` };
   if (neue.length && ich) {
-    const heute = new Date().toISOString().slice(0, 10);
-    const heuteVonMir = altL.filter((x) => String(x.durchId) === String(ich.id) && typeof x.zeit === "string" && x.zeit.startsWith(heute)).length;
+    /* Der Tag der Bremse ist der betriebliche Kalendertag (Europe/Berlin), nicht der UTC-Tag: `zeit` ist ein
+       UTC-Zeitpunkt (ISO); ein unlesbarer Zeitpunkt zählt nicht zu heute. */
+    const heute = heuteBerlin();
+    const tagVon = (z) => { const ms = typeof z === "string" ? Date.parse(z) : NaN; return Number.isFinite(ms) ? heuteBerlin(new Date(ms)) : null; };
+    const heuteVonMir = altL.filter((x) => String(x.durchId) === String(ich.id) && tagVon(x.zeit) === heute).length;
     if (heuteVonMir + neue.length > BESTAETIGUNGEN_JE_TAG)
       return { grund: `bestaetigungen: höchstens ${BESTAETIGUNGEN_JE_TAG} Bestätigungen je Person und Tag.` };
   }
@@ -2280,7 +2345,7 @@ export function einheitZusammen(altM, neuM, sitzung) {
   /* Eine Pool-Einheit ist kein eigener Bereich (C1/C2). */
   const eigeneNutzbar = !(altM.einheiten || []).some((x) => x && x.pool && String(x.id) === eigene);
   const meinName = `${ich.vorname || ""} ${ich.nachname || ""}`.trim() || ichId;
-  const heute = new Date().toISOString().slice(0, 10);
+  const heute = heuteBerlin();
 
   /** Gehört die Person am Tag zum eigenen Bereich? Ohne gültigen Tag nein
       (WP-43, wie die Lesesicht) — bis dahin galt dann der heutige Tag, und
@@ -2317,10 +2382,15 @@ export function einheitZusammen(altM, neuM, sitzung) {
         const altO = a && typeof a === "object" ? a : {};
         const neuO = n && typeof n === "object" && !Array.isArray(n) ? n : null;
         if (!neuO) return nein("abweichungen: ungültige Form.");
+        /* Anheften (WP-I7 Teil 6): Eine angeheftete Einteilung ändert die Schichtverantwortung nicht (kein neues Recht, auch nicht das
+           Aufheben); eine unlesbare Karte sperrt jede Änderung (fail closed). */
+        const anh = anheftungenLesen(altM);
         for (const k of new Set([...Object.keys(altO), ...Object.keys(neuO)])) {
           if (gleich(altO[k], neuO[k])) continue;
           const [pid, tag] = String(k).split("|");
           if (!pid || !TAG.test(tag || "")) return nein("abweichungen: ungültiger Schlüssel.");
+          if (!anh.ok) return nein("Anheftungen des Betriebs sind nicht lesbar – bitte die Leitung ansprechen.");
+          if (anh.aktiv.has(String(k))) return nein(`Die Einteilung am ${tag} ist angeheftet; ändern können sie Planung und Leitung.`);
           if (!personen.has(pid)) return nein("Eine geänderte Person gehört nicht zum Betrieb.");
           if (!imBereich(pid, tag))
             return nein(ohneEinheit(pid, tag) ? OHNE_EINHEIT : `${personen.get(pid).nachname || "Diese Person"} gehört am ${tag} nicht zu deinem Bereich.`);
@@ -2336,6 +2406,14 @@ export function einheitZusammen(altM, neuM, sitzung) {
         const urteil = bereichsPlanSchicht(a, n, { imBereich,
           eigeneBereiche: new Set((eigeneE && Array.isArray(eigeneE.bereiche) ? eigeneE.bereiche : []).filter(Boolean).map((b) => b.id)) });
         if (urteil.ok === false) return nein(urteil.grund);
+        /* Änderungsprotokoll (WP-19.4, B2 b): im selben Betrieb wie die Zuordnung, aus dem gespeicherten Protokoll — wird das
+           Speichern danach abgewiesen (Registerwache, Fachprüfung …), entfällt beides; ohne Platz im Protokoll kein Speichern. */
+        const eintrag = bereichsprotokollEintrag(a, urteil.plan, { am: new Date().toISOString(), von: ichId, einheit: eigene });
+        if (eintrag) {
+          const prot = bereichsprotokollAnhaengen(altM.einstellungen, eintrag);
+          if ("grund" in prot) return nein(prot.grund);
+          aus.einstellungen = prot.einstellungen;
+        }
         aus.bereichsPlan = urteil.plan;
         break;
       }

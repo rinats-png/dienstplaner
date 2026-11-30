@@ -9,3 +9,9 @@
 *.mjs text eol=lf
 *.js  text eol=lf
 *.sh  text eol=lf
+
+# GATE-EW3: Workflow-Patch und Vollfassung zeichengenau (git apply, Web-Editor), unabhaengig von core.autocrlf.
+docs/acc45/workflow-patches/** text eol=lf
+
+# G5 Weg 2: Staging-Nachweis (E6: SHA-256 der Bytes) darf beim Einchecken nie umgewandelt werden (core.autocrlf).
+docs/acc45/releases/** -text

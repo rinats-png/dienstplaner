@@ -85,3 +85,98 @@ Tests: `wp16c` 26 (HTTP: PUT ohne Änderung, Selbstauskunft, Wiederherstellen, S
 
 ## Nachtrag letzte Review-Runde
 Mitwirkung nach Eingabe-Fingerabdruck (`korrekturFingerabdruck`), Vorfilter über Kern/Scherben-Hashes, Basis des Schreibers bei veraltetem Stand, Schnellpfad ohne laufende Korrektur; `"?"` sperrt die Freigabe; `korrektur-verwerfen` als Ausweg (Spur ohne Grund); Grenze 200. `wp16c`: 33 Tests, Mutanten (Fingerabdruck ignoriert 1 rot, `"?"` ohne Wirkung 2, Basis statt aktuellem Stand 1, Wiederherstellen-Sperre 1). Restrisiken: `wp16c-fragen.md` L1–L7.
+
+## Nachtrag 2026-11-26: Nachweis Abschlusspfad (HTTP)
+`pruefungen/wp16c-abschlusspfad.test.js` (2 Tests, in `pruefung:wp-nachtraege`): nach Abschluss und bestätigtem Lohnexport wird eine Ist-Änderung per PUT abgewiesen und der Bestand bleibt
+byte-identisch; der Export (`exportZeilenFuer`) kommt aus dem Freeze, auch ein verändertes Ist ändert die Zeilen nicht; unberechtigte, unvollständige und anmeldelose Anfragen sowie Wiederöffnen nach Export
+(Absagen) lassen den Bestand unverändert; Mandantentrennung: Abschluss/Wiederöffnen eines zweiten Betriebs derselben Ablage lässt Abschluss und Export des ersten unverändert (HTTP, zwei Mandanten).
+Klasse C/D unverändert offen: E-29 (Kanzlei/Lohnbüro), Messung Offline/Migration/VPS.
+
+## Nachtrag 2026-11-29: technische Abnahme (unabhängig von A-6, E-29, Fragen 1/3/5/6/7, R2, R7, L5)
+Zahlen und Messumgebung (Celeron N4120, Windows, keine VPS-Werte): `WP-16c-MESSUNG.md`, Abschnitt „Nachtrag 2026-11-29“.
+1. **HTTP-Pfad** (`werkzeug/wp16c-messung.mjs --http`, `zelleKorrekturServer`): 60 × 12, 150 × 24, 400 × 12 ohne Befund; alle
+   Absagen (403 Beschäftigte/Beginner, 409 Wiederöffnen nach Export, zweiter Beginn, ohne Freigabe, Vorschau, falsche Prüfsumme,
+   später Stempel `lohnexportiert`) und Erfolge wie erwartet. 400 × 36 nicht ausführbar (Speicher des Laptops). Voll-PUT über
+   `RUMPF_MAX` (400 × 12: 7,51 MB ⇒ 413): Änderung nur über Teilweg (Schalter aus) oder Einzelwege — bekannter WP-48-Blocker,
+   releaseblockierend für große Betriebe, kein neuer WP-16c-Befund. CI-Stichprobe 12 × 2: `pruefungen/wp16c-messung.test.js`.
+2. **Offline-Stempel bei offener Revision**: HTTP-Test (offline vor Beginn erfasst → Revision offen → Synchronisierung → kein
+   Verlust, nie still bestätigt, Wiederholung ohne Doppel, Spur, über Freigabe in R2 und Korrekturexport; danach 409 mit Vermerk).
+3. **Altbestand Schema 1/2** ohne Revisionsschema mit bestätigtem Export: 409 `KORREKTUR_BASIS_FEHLT` (Bibliothek und HTTP),
+   Wiederöffnen/Freigabe/Stempel 409, Bestand byte-gleich. Echte Prod-Migration: Betreiber/G5.
+4. **L6**: Fingerabdruck bei ~12 MB (400 × 12) ~4 s je Aufruf, ~8 s je Schreibvorgang während offener Korrektur; Grenze benannt,
+   optionale Verkürzung, kein Defekt.
+Tests: `wp16c-korrekturrevision` 35/35 (+2), `wp16c-messung` 5/5 (+1); drei Mutationen rot (siehe Messdokument).
+Weiterhin offen (Betreiber/extern): E-29, A-6, Fachfragen, VPS-Messung (auch 400 × 36), Prod-Altbestand, Aktivierung WP-48-Teilweg.
+
+**Offen, nicht entschieden (E-29, Frage 10 in `wp16c-fragen.md`):** Der Samstagszuschlag wird auf die Anwesenheit von 8 h gerechnet, nicht auf die Arbeitszeit von 7,5 h nach Pause; geplanter und gestempelter Dienst rechnen gleich. Der Test hält den IST-STAND fest, KEINE Entscheidung.
+
+## V4.0-Schnitt: Lohnexport/Korrektur aus (Betreiberentscheidung 2026-11-29) — aufgehoben am 2026-11-29: Lohnexport aktiviert; Zuschlagsbasis vorläufig
+
+**Aufhebung (Betreiberanweisung 2026-11-29 abends: Vollaktivierung aller Funktionen für berechtigte Rollen, auch Lohnexport und
+Korrekturrevisionen).** `LOHNEXPORT_AN = true` (`server/lib/monatsabschluss.mjs`); `POST /api/monatsabschluss` nimmt `lohnexport` und
+`korrektur-beginnen/-freigeben/-verwerfen` für die Leitung (`org.edit`) wieder an — Rolle (403), Bremse, Fachprüfung (Abschluss,
+Exportstand, zweite Person bei der Freigabe), Mandantentrennung und Datenverlustschutz unverändert. Die Bremse bleibt als Notschalter im
+Server (bei `false` 409 `LOHNEXPORT_NICHT_FREIGEGEBEN`). Die Bedienelemente („Lohnexport bestätigen“, „Korrektur nach Lohnexport“,
+„Als CSV ausgeben“) sind wieder da und hängen nicht mehr an der Konstante; Handbuch, Hilfekorpus und der Korrekturtext (Verweis auf
+`korrektur-beginnen`) sagen wieder den echten Zustand. G3: `RELEASE-UNFERTIG.json`, Eintrag `lohnexport`, Sollwert jetzt `true`
+(Schutz gegen versehentliches Zurückschalten); `PLANER_AN` und `PLANER_AGGREGATE_AN` bleiben `false`. Prüfung: `pruefungen/v40-lohnexport-verfuegbar.test.js`
+(früher `v40-schnitt-lohnexport-aus.test.js`; Mutationen „Rollenprüfung entfernt“ und Notschalter); die Bestandsprüfungen brauchen kein `vi.mock` mehr.
+
+**Zuschlagsbasis vorläufig (extern offen, Frage WP16C-Q10/E-29):** Der Ist-Stand rechnet Zuschläge auf die Anwesenheit, nicht auf die
+Arbeitszeit nach Pause; die Prüfung durch das Lohnbüro steht aus. Sichtbar gekennzeichnet („Zuschlagsbasis vorläufig: Prüfung durch das
+Lohnbüro steht aus.“, `ZUSCHLAGSBASIS_HINWEIS`) in der Lohnausgabe, im Blatt zum Gegenlesen, in der Rückmeldung nach „Als CSV ausgeben“
+und in der Zuschlags-CSV-Rückmeldung; Spaltenstruktur, Dateiname und Dateiinhalt der CSV bleiben unverändert (Importe lesen das Format).
+
+**C1-Erkennungslauf:** Die Festfahr-Sorge entfällt (mit aktivem Korrekturweg lässt sich ein Altbestand mit Exportmarke oder laufender
+Korrektur regulär weiterführen). `werkzeug/erkennung-lohnexport.mjs` bleibt als Altbestand-Prüfung auf einer Sicherungskopie: sie zählt
+Monate mit Exportmarke, laufender Korrektur und Revisionen, damit die Leitung weiß, welche Monate nur noch über den Korrekturweg zu ändern sind.
+
+*Der folgende Abschnitt beschreibt den aufgehobenen Schnitt (historisch; Konstante, 409-Sperre, ausgeblendete Oberfläche und der Zuschlags-CSV-Hinweis
+„nicht zur Lohnabrechnung freigegeben“ gelten nicht mehr).*
+
+V4.0 wird ohne aktivierten Lohnexport und ohne Korrekturrevision nach dem Lohnexport ausgeliefert (beide mit V4.1 nach externer
+fachlicher Prüfung). Dienstplanung, Personal, Zeiterfassung, Arbeitszeitkonten und Monatsabschluss bleiben.
+
+- **Schalter:** `LOHNEXPORT_AN = false` in `server/lib/monatsabschluss.mjs`, harte Konstante nach dem Muster `PLANER_AN`, nicht über
+  die Umgebung schaltbar; G3 prüft den Sollwert (`docs/acc45/RELEASE-UNFERTIG.json`, Eintrag `lohnexport`; dort jetzt auch `planer`
+  mit `PLANER_AN` und `PLANER_AGGREGATE_AN`). `RELEASE-SCHALTER.json` klassifiziert nur `CENTRIC_*`-Umgebungsnamen — kein Eintrag nötig.
+- **Server:** `POST /api/monatsabschluss` mit `lohnexport`, `korrektur-beginnen`, `korrektur-freigeben`, `korrektur-verwerfen`: erst
+  Rolle (403 unverändert), dann Bremse, dann 409 `LOHNEXPORT_NICHT_FREIGEGEBEN` mit Spur „nicht freigegeben“ — vor jedem Lesen oder
+  Schreiben des Bestands, auch im segmentweisen Weg (WP-48.7). Gilt für alte Oberflächen und direkte Aufrufe. Andere Wege zum Export
+  gibt es nach dem Stand der Prüfung nicht: `PUT /api/bestand` übernimmt `monatsabschluss` aus dem gespeicherten Stand. Einschränkung: beim
+  Betreiber-PUT mit einem neuen Betrieb (`server/lib/rechte.mjs` ~1880–1895) wird `monatsabschluss`/`istEingefroren` nicht entfernt
+  (Mangel bestand vorher; Wirkung fail-closed, nur Betreiber).
+- **Vor dem Produktions-Release (C1):** Erkennungslauf auf einer Sicherungskopie: hat ein Betrieb `lohnexport` oder eine laufende
+  `korrektur`? Wenn ja, Entscheidung des Betreibers; `korrektur-verwerfen` ist KEIN Ausweg (der Monat bliebe laufend).
+  Werkzeug: `node werkzeug/erkennung-lohnexport.mjs <Pfad zur Sicherungskopie>` (nur lesend; Ausgang 0 = nichts, 2 = Fund mit Zählung und Monaten JJJJ-MM,
+  1 = Fehler; gilt nur für Kopien, nie für Livedaten; Ergebnis dem Betreiber melden). Test: `pruefungen/erkennungslauf-lohnexport.test.js`.
+- **Zuschlags-CSV in V4.0:** bleibt als Auswertung erreichbar (`exportZuschlaege`, Spalten und Dateiname unverändert); Rückmeldung und Titel der Ausgabe
+  tragen „Auswertung der Zuschläge – nicht zur Lohnabrechnung freigegeben (V4.0 ohne Lohnexport)“ (`ZUSCHLAG_HINWEIS` in `src/app/aktionen/ausgaben.js`).
+  Der alte Untertitel in `abrechnungsdaten.jsx` („Was die Lohnstelle braucht …“) bleibt wegen des Prüfsummen-Pins (`v4-3b-zeit`, Radiusstufen-Basis) unverändert — Entscheidung beim Betreiber.
+- **Bestand mit Exportmarke** (Altbestand, Wiederherstellung, Import): unverändert fail-closed — Wiederöffnen 409
+  `KORREKTUR_ERFORDERLICH`; `korrektur-*` trotz Exportmarke 409 `LOHNEXPORT_NICHT_FREIGEGEBEN`. Eine im Altbestand laufende Korrektur
+  lässt sich weder freigeben noch verwerfen (Entscheidungsfrage an den Betreiber, unten).
+- **Oberfläche:** „Lohnexport bestätigen“ (monatsabschluss.jsx), die Fläche „Korrektur nach Lohnexport“ (monatskorrektur.jsx) und
+  „Als CSV ausgeben“ (lohnausgabe.jsx, mit Hinweis) fehlen; die Aktionen `lohnexportBestaetigen`, `monatKorrektur`, `exportDATEV` senden
+  nichts. Summen je Lohnart, „Blatt zum Gegenlesen“, Zuschlags-Export, Vollexport, Auskunft, Sicherung und Aufbewahrung bleiben.
+- **Lohnart 1200 (A-6):** Konto (`stundenkonto`, engine/plan.mjs) und Freeze-Salden rechnen ohne Lohnarten; aus `lohnrechnung.mjs`
+  nutzt das Konto nur `gewertet` (Anrechnung der Dienstform), keine Lohnartennummer. Die Lohnzeile 1200 folgt dem Konto, nie umgekehrt
+  — keine Entkopplung nötig (Test 7).
+- **Prüfung:** `pruefungen/v40-lohnexport-verfuegbar.test.js` (in `pruefung:wp-nachtraege`); Mutation über einen Prüf-Getter
+  (Konstante frei ⇒ dieselben Aufrufe 200). Die bestehenden Prüfungen des Lohnexport- und Korrekturwegs (nachtrag, nachtrag3/4,
+  wp16c-*, wp48-7-*) geben `LOHNEXPORT_AN` nur in ihrer Datei frei (`vi.mock`), wie die Planer-Prüfungen `PLANER_AN`.
+
+| Pfad | vorher | nachher | Test |
+|---|---|---|---|
+| `POST /api/monatsabschluss` `lohnexport`, `korrektur-*` | erreichbar (Leitung) | (Schnitt) 409 `LOHNEXPORT_NICHT_FREIGEGEBEN` nach Rolle/Bremse; seit 2026-11-29 wieder erreichbar (Leitung), 409 nur als Notschalter | v40 §2–5 |
+| Wiederöffnen mit Exportmarke im Bestand | 409 `KORREKTUR_ERFORDERLICH` | unverändert | v40 §3 |
+| Oberfläche Lohnexport/Korrektur/CSV | sichtbar | (Schnitt) ausgeblendet; seit 2026-11-29 wieder sichtbar | v40 §6, einbindung-korrektur-selbstauskunft |
+| (a) `planer-vorschlag/-uebernahme/-verbessern*` | Rolle → Bremse → 409 `planer-nicht-freigegeben` → Spur | unverändert (dokumentierte Reihenfolge, Bremse und Spur gewollt) | intelligence-planer-*-aktion |
+| (a) `planer-rueckgaengig`, `-liste` | unabhängig von `PLANER_AN` (C-4) | unverändert; ohne Übernahme keine Datensätze | intelligence-planer-rueckgaengig-liste |
+| (b) Planvorschlag-Fläche `monatsplan.jsx` | sichtbar, Knopf aus („nicht freigegeben“) | nur mit `PLANER_AN` (Testbau der E2E-Umgebung: sichtbar) | v40 §6 |
+| (b) `Anheftungen`, `PlanerVerteilung` | sichtbar | unverändert: Anheftungen wirken auf die Ersatzsuche (`engine/einsatz.mjs`), Verteilung zeigt eine aktive Vorgabe (WP-I5) | v40 §6 |
+| (c) `kiSteuerungZusammen`, `vorgabenZusammen`, `anheftenZusammen` | ohne Schalter | unverändert: Vorgaben/Anheftungen wirken im Kern (vorgabenwirkung, einsatz), KI-Steuerung trägt die Betriebsrat-Pause | — |
+| (d) `schichtzuordnungZusammen` | ohne Schalter | unverändert (P2-24 B: Schalter nur Anzeige; ohne `CENTRIC_SCHICHTMODELL_WIRKUNG` keine Planwirkung) | imp6-* |
+| (e) `leerbetrieb.mjs` `planFreigabePflicht: true` | neue Betriebe mit Planfreigabe-Pflicht | unverändert, nur dokumentiert | — |
+
+Bekannter Rest (V4.0-Schnitt): die Selbsttest-Kopie `src/pruefung.jsx` (Z. ~3601) trägt noch den alten Text „Lohnausgabe erzeugt eine CSV-Datei …“; wegen des Prüfsummen-Pins (`v4-3b-selbsttest`) nicht geändert. Der Text ist intern (Selbsttest), nicht Teil der Oberfläche.

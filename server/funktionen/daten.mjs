@@ -1,13 +1,16 @@
 import { getStore } from "../lib/ablage.mjs";
 import { createHash, randomBytes } from "node:crypto";
-import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
+import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
   protokoll, notbremse, notentlasten, lesenGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
   sperrAuswertungBeginnen, sperrAuswertungenAbwarten } from "../lib/schutz.mjs";
 import { ereignis } from "../lib/gesund-zaehler.mjs";
+import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT } from "../lib/bestandgroesse.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
-import { fachpruefungUebermittlungAsync, strukturAenderung, strukturBremse, letzteLaufzeit } from "../lib/schutzdurchsetzung.mjs";
+import { fachpruefungUebermittlungAsync, strukturAenderung, strukturBremse, letzteLaufzeit,
+  wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
 import { pruefeGestalt, schrumpfung, SICHERUNGSSCHWELLE, mandantenKennungenGeprueft, uebergabenAngleichen,
   personenAngleichen, personenFehler, dienstartenFehler, dienstartenAngleichen, kalendertagFehler, erfassungPauseFehler } from "../lib/gestalt.mjs";
 import { ablageSchluessel, altHash } from "../lib/codes.mjs";
@@ -21,16 +24,20 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
-import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn } from "../lib/schalter.mjs";
+import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungAn } from "../lib/schalter.mjs";
+/* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
+import "../lib/schichtmodell-wirkung.mjs";
+import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen } from "../lib/schichtfolge-teilrollen.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
-import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionen, beruehrteVersionen, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
-import { bestandLesen, bestandLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
+import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionen, sichtBetrieb, beruehrteVersionen, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
+import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
 import { personalnummerKonflikt, personalnummerText } from "../lib/personalnummer.mjs";
+import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE } from "../lib/regelwerk.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
-import { stempelZiel, geplanterDienst, heuteBerlin, uhrzeitBerlin, startZuordenbar,
+import { stempelZiel, geplanterDienst, heuteBerlin, uhrzeitBerlin, startZuordenbar, tagePlus,
   offenSeitMinuten, langerDienstGrenze, stempelEreignis, ereignisFinden, OFFLINE_PRUEF_MARKIERUNGEN,
   offlineVerspaetet, offlineVertrauen, UHR_TOLERANZ_MS, pauseAngabe }
   from "../lib/zeiterfassung.mjs";
@@ -40,6 +47,7 @@ import { istWiderrufen, widerrufen as widerrufbuchEintragen, gesperrtesKonto, ke
 import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_STANDARD_TAGE, SK_WARNUNG_PASSWORT, grundAusPruefung, raumIndex,
   schluesselDerZugaenge, schluesselWiderrufen, schluesselWiderrufenWenn, widerrufText } from "../lib/sicherungsschluessel.mjs";
 import { paketfelderGeprueft } from "../lib/paketstand.mjs";
+import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
 import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
 import { stempelWiderspruch, stempelSichern, korrekturAnhaengen } from "../lib/stempelintegritaet.mjs";
@@ -49,17 +57,23 @@ import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSc
 import { selbstauskunftStellen, selbstauskunftEntscheiden } from "../lib/selbstauskunft.mjs";
 import { schreibKontext } from "../lib/schreibkontext.mjs";
 import { abschlussSperre, abschlussWiderspruch, abschliessen, wiederoeffnen, lohnexportBestaetigen, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
-  monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur } from "../lib/monatsabschluss.mjs";
+  monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur,
+  LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
 import { auskunftBauen, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen } from "../lib/branchenmodule.mjs";
+import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar } from "../lib/modul-bereichsplan.mjs";
+import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
+import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
+import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand } from "../lib/schichtzuordnung.mjs";
+import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv } from "../lib/ki-steuerung.mjs";
 import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode }
   from "../lib/erstbefuellung.mjs";
-import { SICHERUNG_ROLLEN, WIEDERHERSTELLEN_ROLLEN, MARKE, markeNeu, eigenerBetrieb,
+import { SICHERUNG_ROLLEN, WIEDERHERSTELLEN_ROLLEN, MARKE, sicherungAnlegen, eigenerBetrieb,
   betriebsSicherung, auszuduennen, listenEintrag, betriebWiederherstellen,
   vollausgabeBetrieb } from "../lib/sicherungen.mjs";
 /* Sitzungen liegen in lib/sitzungen.mjs — dieselbe Logik wie vorher hier,
@@ -166,6 +180,7 @@ function bytesMerken(raum, mit) {
     /* Stand allein reicht nicht: der Stand „alt“ wechselt nie (Altformat) — deshalb auch die Zeit. */
     if (alt && alt.stand === mit.stand && alt.zeit === mit.zeit) return alt.bytes;
     const bytes = Buffer.byteLength(JSON.stringify(mit.bestand), "utf8");
+    groesseVermerken(raum, bytes);
     if (raumBytes.size > 5000) raumBytes.clear();
     raumBytes.set(String(raum), { stand: mit.stand, zeit: mit.zeit, bytes });
     return bytes;
@@ -186,6 +201,8 @@ async function rumpfLesen(req) {
     const daten = JSON.parse(text);
     if (!daten || typeof daten !== "object")
       return { ok: false, antwort: antwort({ fehler: "Der Rumpf muss ein JSON-Objekt sein." }, 400) };
+    /* WP-19.5 (Review #502 H1): Tiefendeckel vor jeder rekursiven Funktion (gleich, JSON.stringify, Schreibwege). */
+    if (zuTief(daten)) return { ok: false, antwort: antwort(zuTiefRumpf(), 400) };
     return { ok: true, daten };
   } catch {
     return { ok: false, antwort: antwort({ fehler: "Der Rumpf ist kein gültiges JSON." }, 400) };
@@ -309,6 +326,8 @@ async function sicherungsschluesselAbgleichen(store, raum) {
 /** Wege, die Personal, Rollen oder den Bestand im Ganzen ändern können: immer abgleichen. Alle anderen höchstens alle
     zehn Sekunden je Raum, damit häufige Schreibvorgänge (Stempeln) nicht jedes Mal zahlen. */
 const SK_IMMER_ABGLEICHEN = new Set(["bestand", "bestand/teile", "wiederherstellen"]);
+/** Laufende Wiederherstellungs-Prüfungen in diesem Prozess (Delta-Review #419; Obergrenze WIEDERHERSTELLEN_GRENZEN.gleichzeitig). */
+let wiederherstellenLaufend = 0;
 const skZuletzt = new Map();
 
 /** WP-48.3: Teilweg nur mit Schalter, nur für schreibende Rollen des eigenen Betriebs — der Betreiber (mehrere
@@ -405,6 +424,19 @@ async function behandeln(req, context, ctx) {
       const zielGelesen = await bestandLesen(store, ziel);
       const bindungZ = betriebFuerNeuenCode(zielGelesen && zielGelesen.bestand, 0);
       if (bindungZ.grund) return antwort({ fehler: bindungZ.grund }, 409);
+      /* WP-I16 Teil 2 (Betreiberentscheidung 2026-11-26, Nr. 3): Dieselbe Pausenschutzregel wie bei der Rollenvergabe
+         (betriebsratKontenSperre) und bei Einladungen: Bei aktiver Pause entstehen keine neuen Betriebsrat-Zugänge — auch ohne den
+         Schalter, auch bei unlesbarem Pausenstand (fail closed); die ganze Anfrage wird abgewiesen, nichts entsteht.
+         Vor Kundenraumschutz und Ersteinrichtungsvermerk, damit eine Abweisung nichts schreibt. */
+      {
+        const neueBr = eintraege.filter((e) => e.rolle === "betriebsrat").length;
+        const zm = zielGelesen && zielGelesen.bestand && Array.isArray(zielGelesen.bestand.mandanten) ? zielGelesen.bestand.mandanten[bindungZ.betrieb] : null;
+        if (neueBr && zm && kiBrPauseAktiv(zm.einstellungen && typeof zm.einstellungen === "object" ? zm.einstellungen : null)) {
+          await protokoll("zugaenge", kZ, "abgewiesen", `Neue Betriebsrat-Zugänge bei aktiver Pause: ${neueBr}`);
+          return antwort({ fehler: "Solange die Intelligence-Funktionen pausiert sind, lassen sich keine Betriebsrat-Zugänge anlegen. "
+            + "Die Leitung hebt zuerst die Pause auf." }, 403);
+        }
+      }
       /* SI-P6 (2/2), Betreiberentscheidung G.2: Für einen BESTEHENDEN Kundenraum legt der Betreiber ohne nachweisbare
          Kundenzustimmung keine neuen Zugänge an — gleich welche Rolle, gleich ob eine Leitung fehlt. Erlaubt ist die
          Ersteinrichtung eines neuen Betriebs (lib/kundenraumschutz.mjs). Dieser Weg legt nie Demozugänge an.
@@ -569,7 +601,11 @@ async function behandeln(req, context, ctx) {
       }
       if (!frisch(sB)) return neuAnmelden();
       const kS = kennung(req, sB);
-      const bS = await bremse("zugaenge", kS);
+      /* R-A2-1 (Bewertung ABN-A2 §3.5, X-Z aus PR #277): Die Leitung zählt gegen `zugang-sperren` je BETRIEB — dieselben
+         Zahlen wie `zugaenge`, aber ohne dessen installationsweite Gesamtgrenze. Vorher konnten Leitungen aus ≥ 4
+         Betrieben diese Grenze füllen und damit das Zurückziehen eines verlorenen Zugangs überall verhindern. Gezählt
+         wird weiter erst nach Rolle und frischer Anmeldung. Der Betreiber bleibt bei `zugaenge` (mit Gesamtgrenze). */
+      const bS = sB.rolle === "betreiber" ? await bremse("zugaenge", kS) : await bremse("zugang-sperren", kennungBetrieb(sB));
       if (!bS.frei) { await protokoll("zugaenge", kS, "gebremst", bS.grund);
         return zuVielAntwort(bS.wartet); }
 
@@ -647,6 +683,49 @@ async function behandeln(req, context, ctx) {
         if (sB.rolle === "betreiber") return true;
         return imEigenenBetrieb(k);
       });
+      /* WP-I16: Bei aktiver Pause der Intelligence-Funktionen lassen sich Betriebsrat-Zugänge nicht zurückziehen — auch nicht
+         über „alle des Betriebs“ (dann die ganze Anfrage, nichts wird gesperrt). Wie die Rollenvergabe
+         (betriebsratKontenSperre): unabhängig vom Betreiberschalter; ein nicht lesbarer Bestand oder Pausenstand zählt als
+         pausiert (fail closed). Im Protokoll steht nur die Zahl. */
+      /** Sicherheitssperre des Betreibers (Nr. 1 und Nachtrag, Invarianten S1–S8 in docs/acc45/WP-I16-nachweis.md):
+          `begonnen` VOR dem Sperren, das tatsächliche Ergebnis („x von n“) DANACH, beide mit derselben Vorgangskennung.
+          @type {null | { vorgang: string, ziele: string[], protokollLuecke: boolean, unvollstaendig: boolean }} */
+      let sicherheitssperre = null;
+      {
+        const brZiele = [...new Set([...erlaubt, ...kettenHuelle(konten, erlaubt)])]
+          .filter((h) => konten[h] && !konten[h].gesperrt && konten[h].rolle === "betriebsrat");
+        if (brZiele.length) {
+          let gesperrtDurchPause = false;
+          try {
+            for (const raum of new Set(brZiele.map((h) => konten[h].bestand))) {
+              const g = await bestandLesen(store, raum);
+              const ms = g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : [];
+              for (const h of brZiele.filter((x) => konten[x].bestand === raum)) {
+                const k = konten[h];
+                const m = k.mandantId ? ms.find((x) => x && x.id === k.mandantId) : ms[Number(k.betrieb ?? 0)];
+                if (m && kiBrPauseAktiv(m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen : null)) gesperrtDurchPause = true;
+              }
+            }
+          } catch { gesperrtDurchPause = true; }
+          if (gesperrtDurchPause && sB.rolle === "betreiber") {
+            /* Betreiberentscheidung 2026-11-26 (Nr. 1): Der Betreiber darf kompromittierte Betriebsrat-Zugänge aus
+               Sicherheitsgründen sperren (Widerruf) — auch bei aktiver oder unlesbarer Pause. Nur Sperren: die Pause bleibt
+               unberührt, Anlegen und Umstellen bleiben gesperrt, die Leitung bleibt bei aktiver Pause gesperrt (oben). Pflicht:
+               eine Protokollzeile VOR dem Sperren, nur Art und Zahl, keine Person.
+               Nachtrag (Betreiberentscheidung 2026-11-26): Diese Zeile sagt „begonnen“, nicht „erfolg“ — ein fehlgeschlagener
+               Vorgang darf nie als erfolgreich dastehen. Das Ergebnis folgt nach dem Sperren. Ist die Zeile nicht schreibbar,
+               wird trotzdem gesperrt (die Sicherheitssperre unterbleibt nie wegen des Protokolls); die Antwort sagt es. */
+            sicherheitssperre = { vorgang: randomBytes(4).toString("hex"), ziele: brZiele, protokollLuecke: false, unvollstaendig: false };
+            if (!(await protokoll("zugaenge", kS, "begonnen",
+              `Sicherheitssperre durch Betreiber: ${brZiele.length} Betriebsrat-Zugang bei aktiver Pause · Vorgang ${sicherheitssperre.vorgang}`)))
+              sicherheitssperre.protokollLuecke = true;
+          } else if (gesperrtDurchPause) {
+            await protokoll("zugaenge", kS, "abgewiesen", `Sperrung von Betriebsrat-Zugängen bei aktiver Pause: ${brZiele.length}`);
+            return antwort({ fehler: "Solange die Intelligence-Funktionen pausiert sind, lassen sich Betriebsrat-Zugänge nicht zurückziehen. "
+              + "Die Leitung hebt zuerst die Pause auf." }, 403);
+          }
+        }
+      }
       /* E-M6 (Review, Befund 3): Der Widerruf wirkt ZUERST — in der Ablage gesperrt (jedes Glied der Kette
          `ersetztDurch`: ein älteres Bild folgt ihr nicht, kennt aber `gesperrt`, Produktion 274bfa0), Sitzungen und
          Sicherungsschlüssel beendet. ERST DANN das Widerrufbuch (außerhalb der gesicherten Ablage). Scheitert es, bleibt
@@ -660,16 +739,40 @@ async function behandeln(req, context, ctx) {
          wurde die zu Beginn gelesene Kopie zurückgeschrieben — eine gleichzeitige Bindung (Erstanmeldung), ein
          Faktorvermerk oder eine Umschlüsselung ging dabei verloren. Der Sammelblob wird nicht mehr gepflegt; ein Zugang,
          der nur dort steht, wird hier vereinzelt (die Basis ist dann die gelesene Kopie). */
-      for (const h of new Set([...erlaubt, ...kette])) {
-        if (!konten[h] || konten[h].gesperrt) continue;
-        let neu = false;
-        konten[h] = await kontoAendern(store, h, (f) => {
-          const basis = f || konten[h];
-          if (!basis || basis.gesperrt) return f || basis;
-          neu = true;
-          return gesperrtesKonto(basis, sB.name || sB.rolle);
-        });
-        if (neu && erlaubt.includes(h)) gesperrt++;
+      /* Sicherheitssperre: wie viele der angefragten Betriebsrat-Zugänge stehen jetzt gesperrt (auch durch einen gleichzeitigen Vorgang)? */
+      const brWirksam = () => sicherheitssperre
+        ? sicherheitssperre.ziele.filter((h) => konten[h] && konten[h].gesperrt).length : 0;
+      try {
+        for (const h of new Set([...erlaubt, ...kette])) {
+          if (!konten[h] || konten[h].gesperrt) continue;
+          let neu = false;
+          konten[h] = await kontoAendern(store, h, (f) => {
+            const basis = f || konten[h];
+            if (!basis || basis.gesperrt) return f || basis;
+            neu = true;
+            return gesperrtesKonto(basis, sB.name || sB.rolle);
+          });
+          if (neu && erlaubt.includes(h)) gesperrt++;
+        }
+      } catch (e) {
+        /* Gewöhnliche Sperre: wie bisher der allgemeine Fehlerweg (Zeile `fehler`). Sicherheitssperre (S5): das Ergebnis
+           des Vorgangs mit der tatsächlich erreichten Zahl, nie `erfolg`. Schon gesperrte bleiben gesperrt (Sitzungen
+           hängen am Kontozustand); eine Wiederholung ist idempotent. */
+        if (!sicherheitssperre) throw e;
+        const n = sicherheitssperre.ziele.length, x = brWirksam();
+        await protokoll("zugaenge", kS, "fehler",
+          `Sicherheitssperre Ergebnis · Vorgang ${sicherheitssperre.vorgang}: ${x} von ${n} Betriebsrat-Zugang gesperrt, abgebrochen (Ablagefehler)`);
+        return antwort({ fehler: "Sicherheitssperre nicht vollständig.",
+          text: `${x} von ${n} Betriebsrat-Zugängen sind gesperrt. Die Ablage hat das Sperren abgebrochen — bitte wiederholen.`,
+          widerrufWirksam: x > 0, betriebsratGesperrt: x, betriebsratAngefragt: n, gesperrt, vorgang: sicherheitssperre.vorgang }, 503);
+      }
+      if (sicherheitssperre) {
+        /* S1/S2: das Ergebnis erst jetzt, nachdem jede Sperre in der Ablage steht — `erfolg` nur bei x = n. */
+        const n = sicherheitssperre.ziele.length, x = brWirksam();
+        if (x !== n) sicherheitssperre.unvollstaendig = true;
+        if (!(await protokoll("zugaenge", kS, x === n ? "erfolg" : "fehler",
+          `Sicherheitssperre Ergebnis · Vorgang ${sicherheitssperre.vorgang}: ${x} von ${n} Betriebsrat-Zugang gesperrt`)))
+          sicherheitssperre.protokollLuecke = true;
       }
       /* WP-24 (Review-Auflage A4a): Ein Kalender-Feed aus der Zeit vor WP-24 trägt keine Herkunft
          und hinge sonst nur an der Person. Die Sperre widerruft zusätzlich den herkunftslosen Feed der
@@ -733,10 +836,23 @@ async function behandeln(req, context, ctx) {
             text: "Der Zugang ist gesperrt und seine Sitzungen sind beendet. Dass er auch nach dem Zurückspielen einer älteren "
               + "Sicherung gesperrt bleibt, ist noch nicht festgehalten — der Betreiber ist informiert (Überwachung); "
               + "der nächste Serverstart holt es nach.",
-            widerrufWirksam: true, gesperrt, sitzungenBeendet: beendet, schluesselBeendet }, 503);
+            widerrufWirksam: true, gesperrt, sitzungenBeendet: beendet, schluesselBeendet,
+            ...(sicherheitssperre ? { vorgang: sicherheitssperre.vorgang, protokollVollstaendig: !sicherheitssperre.protokollLuecke } : {}) }, 503);
         }
       }
-      await protokoll("zugaenge", kS, "erfolg", `${gesperrt} gesperrt · ${beendet} Sitzungen, ${schluesselBeendet} Sicherungsschlüssel beendet`);
+      await protokoll("zugaenge", kS, sicherheitssperre && sicherheitssperre.unvollstaendig ? "fehler" : "erfolg",
+        `${gesperrt} gesperrt · ${beendet} Sitzungen, ${schluesselBeendet} Sicherungsschlüssel beendet`);
+      /* S4: Steht „begonnen“ oder das Ergebnis der Sicherheitssperre nicht im Protokoll (oder ist sie unvollständig), ist die
+         Sperre trotzdem wirksam — der Betreiber bekommt aber kein `ok`, sondern eine Fehlerantwort mit der Vorgangskennung. */
+      if (sicherheitssperre && (sicherheitssperre.protokollLuecke || sicherheitssperre.unvollstaendig))
+        return antwort({ fehler: sicherheitssperre.unvollstaendig ? "Sicherheitssperre nicht vollständig." : "Sperre wirksam, Protokoll unvollständig.",
+          text: sicherheitssperre.unvollstaendig
+            ? "Nicht alle angefragten Betriebsrat-Zugänge sind gesperrt — bitte wiederholen."
+            : "Die Zugänge sind gesperrt und ihre Sitzungen beendet. Der Vorgang steht nicht vollständig im Betriebsprotokoll; "
+              + "bitte die Vorgangskennung festhalten.",
+          widerrufWirksam: !sicherheitssperre.unvollstaendig || brWirksam() > 0, protokollVollstaendig: !sicherheitssperre.protokollLuecke,
+          vorgang: sicherheitssperre.vorgang, betriebsratGesperrt: brWirksam(), betriebsratAngefragt: sicherheitssperre.ziele.length,
+          gesperrt, sitzungenBeendet: beendet, schluesselBeendet }, 503);
       return antwort({ ok: true, gesperrt, sitzungenBeendet: beendet, schluesselBeendet });
     }
 
@@ -776,14 +892,18 @@ async function behandeln(req, context, ctx) {
       if (personA) return antwort({ fehler: "Der Bestand ist ungültig.", text: personA.grund, feld: personA.feld }, 422);
       /* Moduleinstellungen (Schalter, Bestätigungen, Regelwerte, Modulprotokoll) bringt kein
          Inhalt mit — jeder Betrieb beginnt ohne (G1/G2/G6, WP-19.0 Nachtrag). */
-      const angeglichen = bestandOhneModuleinstellungen(personenAngleichen(roh));
+      const angeglichen0 = bestandOhneModuleinstellungen(personenAngleichen(roh));
+      /* Auch die Intelligence-Steuerung (WP-I16) bringt kein Inhalt mit. */
+      const angeglichen = angeglichen0 && Array.isArray(angeglichen0.mandanten)
+        ? { ...angeglichen0, mandanten: angeglichen0.mandanten.map(kiSteuerungVerwerfen) } : angeglichen0;
       /* Monatsabschluss und eingefrorenes Ist entstehen nur auf dem Server (POST /api/monatsabschluss) — aus
          einem übermittelten Inhalt werden sie verworfen (WP-16, Nachtrag N4), nie ungeprüft übernommen. */
       let neuerBestand = angeglichen && Array.isArray(angeglichen.mandanten)
         ? { ...angeglichen, mandanten: angeglichen.mandanten.map((x) => {
           if (!x || typeof x !== "object") return x;
-          const { monatsabschluss: _ma, istEingefroren: _ie, ...rest } = x;
-          void _ma; void _ie;
+          /* Ebenso die Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2, nur die Server-Aktion planer-aktion.mjs). */
+          const { monatsabschluss: _ma, istEingefroren: _ie, planerRueckgaengig: _pr, ...rest } = x;
+          void _ma; void _ie; void _pr;
           return rest;
         }) }
         : angeglichen;
@@ -799,9 +919,30 @@ async function behandeln(req, context, ctx) {
       /* Dienstarten (A-4): jede Dienstart braucht eine gültige Mindestbesetzung (ganze Zahlen ab 0) — sonst 422. */
       const daA = dienstartenFehler(neuerBestand, null);
       if (daA) return antwort({ fehler: "Der Bestand ist ungültig.", text: daA.grund, feld: daA.feld }, 422);
+      /* MODINERT-L4: Rechnungen im eigenen Inhalt gelten als neu — dasselbe Schema, dieselbe Paketregel, Serverfelder vom
+         Server. Einträge in Altform (ohne nummer und positionen, Prüfstände vor der Regel) bleiben unverändert. */
+      if (neuerBestand.rechnungen !== undefined) {
+        const altA = Array.isArray(neuerBestand.rechnungen) ? neuerBestand.rechnungen.filter(rechnungAltform) : [];
+        /* Review #542 A1: Altform eng begrenzt (keine Serverfelder, kein Status, flach, klein) — sie wird unveränderlich. */
+        const afI = altA.findIndex((x) => altformFehler(x));
+        if (afI >= 0) {
+          const af = altformFehler(altA[afI]);
+          return antwort({ fehler: "Der Bestand ist ungültig.", code: af.code, text: af.grund,
+            feld: `rechnungen[${neuerBestand.rechnungen.indexOf(altA[afI])}]` }, 422);
+        }
+        const rgA = rechnungenPruefen(neuerBestand.rechnungen, altA, { mandanten: neuerBestand.mandanten, heute: heuteBerlin(), jetzt: new Date().toISOString() });
+        if ("fehler" in rgA) return antwort({ fehler: "Der Bestand ist ungültig.", code: rgA.fehler.code, text: rgA.fehler.grund, feld: rgA.fehler.feld }, 422);
+        neuerBestand = { ...neuerBestand, rechnungen: rgA.rechnungen };
+      }
       /* Standort- und Einsatzortangaben (Wertebereiche, Quelle, Art): dieselbe Prüfung wie am Schreibweg. */
       const ortA = bestandStandorteFehler(null, neuerBestand) || bestandDienstartOrtFehler(null, neuerBestand);
       if (ortA) return antwort({ fehler: "Der Bestand ist ungültig.", text: ortA }, 422);
+      /* Einstellung Ruhezeit (Review B zu #631): ein angelegter Betrieb hat keinen Vorgänger — jeder Wert zählt als neu. */
+      const ruheA = bestandRuhezeitFehler(null, neuerBestand);
+      if (ruheA) return antwort({ fehler: "Der Bestand ist ungültig.", code: RUHEZEIT_UNGUELTIG_CODE, text: `${ruheA.grund} Es wurde nichts angelegt.`, feld: ruheA.feld }, 422);
+      /* P5 (2026-11-29): Rufbereitschafts-Merker nur mit der Form „ruf“ (regelwerk.mjs, bestandRufmerkerFehler). */
+      const rufA = bestandRufmerkerFehler(null, neuerBestand);
+      if (rufA) return antwort({ fehler: "Der Bestand ist ungültig.", code: RUFMERKER_UNGUELTIG_CODE, text: `${rufA.grund} Es wurde nichts angelegt.`, feld: rufA.feld }, 422);
       if (vorlage === "demo") {
         const demoGrund = demoGestaltPruefen(neuerBestand);
         if (demoGrund) return antwort({ fehler: "Das ist nicht die Demo.", text: demoGrund }, 422);
@@ -958,7 +1099,7 @@ async function behandeln(req, context, ctx) {
          Er nimmt aber auch keine Fehlversuche zurück (entlasten unten entfällt): Fehlversuche im Wechsel mit gültigen
          Anmeldungen bleiben begrenzt. Während der Sperre zählen abgewiesene Fehlversuche weiter (schutz.mjs,
          sperrversuchZaehlen); ist dieser Deckel gerissen, gilt die Durchlässigkeit nicht mehr. Betreibercodes tragen den
-         zweiten Faktor und behalten die volle Bremse. Die Last je Code und je Betrieb begrenzt weiter lastbremse unten. */
+         zweiten Faktor und behalten die Bremse je Herkunft (ABN-S2-a, unten: ohne Ziel- und Gesamtgrenze). Die Last je Code und je Betrieb begrenzt weiter lastbremse unten. */
       const nutzbar = !!eintragV && typeof zugangscode === "string" && zugangscode.length >= 6
         && eintragV.rolle !== "betreiber" && !eintragV.gesperrt
         && !(eintragV.laeuftAb && new Date(eintragV.laeuftAb).getTime() < Date.now())
@@ -973,14 +1114,31 @@ async function behandeln(req, context, ctx) {
          Bleibt die Zählung aus (Zeitgrenze, Review 3): kein eigener Antwortweg (er wäre an Retry-After erkennbar und
          prüfte weder harte Sperre noch Dienst-Deckel), sondern derselbe Weg wie jeder Fehlversuch — über die Bremse,
          gezählt, mit derselben Antwort. */
+      /* ABN-S2-a (docs/acc45/SICHERHEITSBEWERTUNG-ABN-A2-S2.md §4.7): Ein GÜLTIGER Betreibercode (gefunden, nicht
+         gesperrt, nicht widerrufen, nicht abgelaufen) wird vom Fremdverkehr getrennt: Er zählt und prüft nur die
+         Herkunft (Sperre, Stufe, 8 je 300 s — Pflicht wie bisher) und die Notgrenze je Herkunft, nicht die Ziel- und
+         Gesamtgrenze `anmelden:gesamt`. Eine Flut falscher Codes aus vielen Herkünften legt so die Betreiber-Neuanmeldung
+         nicht mehr still. Der zweite Faktor bleibt Pflicht und behält seine Bremse je Faktor und Herkunft.
+         Kein Ratekanal: Dieselben Bedingungen wie beim SI-P7-Durchlass — erst warten, bis alle früher entschiedenen
+         Fehlversuche dieser Herkunft gezählt sind, dann gueltigeDurchlassen (harte Sperre der Herkunft nach mehr als 8
+         abgewiesenen Anfragen in einer Sperre, Dienst-Deckel). Ist eins davon gerissen, nimmt der Betreibercode den vollen
+         Weg wie jeder Fehlversuch (dieselbe Antwort). Damit sieht ein Rater, der die Gesamtgrenze selbst füllt, je
+         Herkunft höchstens so viele ausgewertete Versuche wie bei jedem anderen gültigen Code (SI-P7). */
+      const betreiberNutzbar = !!eintragV && typeof zugangscode === "string" && zugangscode.length >= 6
+        && eintragV.rolle === "betreiber" && !eintragV.gesperrt && !widerrufUnklar
+        && !(eintragV.laeuftAb && new Date(eintragV.laeuftAb).getTime() < Date.now())
+        && sitzungsRolleBekannt(eintragV.rolle);
       let durchlassen = false;
+      let betreiberGetrennt = false;
       if (nutzbar && (await sperrAuswertungenAbwarten(k))) durchlassen = gueltigeDurchlassen(k);
+      else if (betreiberNutzbar && (await sperrAuswertungenAbwarten(k))) betreiberGetrennt = gueltigeDurchlassen(k);
+      const nurHerkunft = betreiberGetrennt ? { nurHerkunft: true } : {};
       /** @type {any} */
       let b = { frei: true };
       if (!durchlassen) {
         const gezaehlt = sperrAuswertungBeginnen(k);
         try {
-          b = await bremse("anmelden", k, zielRaum);
+          b = await bremse("anmelden", k, betreiberGetrennt ? null : zielRaum, nurHerkunft);
           /* Ein Ausfall der Zählerablage bleibt nicht stumm (WP-46). */
           if (b.fehler) await protokoll("anmelden", k, "bremse-ausfall", b.fehler);
           if (!b.frei) {
@@ -992,7 +1150,7 @@ async function behandeln(req, context, ctx) {
           /* Die zweite Grenze im Prozessspeicher, wie bei anmelden-konto: Sie
              kann nicht ausfallen und deckelt auch das Gesamtaufkommen, wenn die
              Hauptbremse degradiert nur noch je Herkunft zählt. */
-          const nb = notbremse("anmelden", k);
+          const nb = notbremse("anmelden", k, nurHerkunft);
           if (!nb.frei) {
             sperrversuchZaehlen(k, nb.wartet);
             gezaehlt();
@@ -1121,7 +1279,7 @@ async function behandeln(req, context, ctx) {
           mandantId: bindungC.mandantId }, gelesenC && gelesenC.bestand);
       if (eintrag.rolle === "betreiber") {
         const zf = await betreiberZweifaktor({ store, k, rumpf, codeSchluessel: neuS,
-          kontoSchluessel: fund.schluessel, altSchluessel: altS, name: eintrag.name });
+          kontoSchluessel: fund.schluessel, altSchluessel: altS, name: eintrag.name, nurHerkunft: betreiberGetrennt });
         if (zf.antwort) return zf.antwort;
         zfAktiv = !!zf.aktiv;
       } else if (zweifaktorRolle(eintrag.rolle) || zweifaktorRolle(rolleWirksamC)) {
@@ -1279,6 +1437,20 @@ async function behandeln(req, context, ctx) {
       if (bestandGelesen === undefined) bestandGelesen = await bestandLesenStreng(store, s0.bestand);
       return bestandGelesen;
     };
+    /* Messung 2026-11-29 (docs/acc45/WP48-TEILSPEICHERUNG.md 7.11): Die Sitzungsprüfung braucht nur Felder des Kerns
+       (Betrieb, Personen, Rolle — mandantPruefen, sitzungPersonGilt, wirksameRolle). Die Schreibwege unten, die unter der
+       Raumsperre ohnehin den ganzen Bestand streng lesen (PUT /bestand, POST /stempeln, mit Schalter der Teilweg und der
+       Löschlauf), lasen ihn hier ein erstes Mal ganz — gut ein Drittel ihrer Laufzeit. Für sie liest die Sitzungsprüfung
+       nur den Kern (streng, dieselbe Klammer). Eine unlesbare Scherbe wird dort weiter unter der Sperre erkannt (503);
+       alle anderen Wege lesen wie bisher. */
+    const nurKernFuerSitzung = (pfad === "bestand" && req.method === "PUT") || (pfad === "stempeln" && req.method === "POST")
+      || ((pfad === "bestand/teile" || pfad === "loeschlauf") && req.method === "POST" && teilwegAn());
+    let kernGelesen;
+    const sitzungsBestand = async () => {
+      if (!nurKernFuerSitzung || bestandGelesen !== undefined) return bestandJetzt();
+      if (kernGelesen === undefined) kernGelesen = await bestandKernLesenStreng(store, s0.bestand);
+      return kernGelesen;
+    };
 
     /* Technisch gültig ist nicht fachlich gültig: Eine Sitzung, die aus
        einem Konto entstand, trägt einen Herkunftsanker — und der wird
@@ -1290,7 +1462,7 @@ async function behandeln(req, context, ctx) {
        unten begrenzt sie auf das Lesen. Ein widerrufener Sicherungsschlüssel bekommt eine erkennbare
        Absage mit Grund (SI-P1); jede andere Sitzung sieht nur „Nicht angemeldet". */
     const lese = await arbeitssitzungLesen(req, { store, sicherungsschluessel: true,
-      bestandLader: (sx) => { s0 = sx; return bestandJetzt(); } });
+      bestandLader: (sx) => { s0 = sx; return sitzungsBestand(); } });
     if (!lese.sitzung) {
       if (lese.abgewiesen) {
         await protokoll("schreiben", kennung(req, null), "abgewiesen",
@@ -1308,7 +1480,7 @@ async function behandeln(req, context, ctx) {
     s0 = lese.sitzung;
     const s = (s0.nurSicherung || s0.rolle === "betreiber"
       || s0.person === null || s0.person === undefined) ? s0
-      : { ...s0, rolle: wirksameRolle(s0, (await bestandJetzt())?.bestand) };
+      : { ...s0, rolle: wirksameRolle(s0, (await sitzungsBestand())?.bestand) };
     /* E-D2 hinter dem Schalter (lib/erstleitung.mjs, erstleitungStreng): Nur in einem Bestandsbetrieb (weder Regime-
        noch Erstanmeldemarke) und bei ausgeschaltetem CENTRIC_ERSTLEITUNG_STRENG gilt beim Schreiben noch die alte
        Ausnahme „leerer Betrieb“ (rechte.mjs, rollenwechselErlaubt). Ein neuer Betrieb ist ab seiner Anlage streng.
@@ -1379,7 +1551,7 @@ async function behandeln(req, context, ctx) {
       if (!bg.frei) return zuVielAntwort(bg.wartet);
       const mit = await bestandJetzt();
       if (mit) groesseMerken(s.bestand, mit.bestand);
-      if (mit) bytesMerken(s.bestand, mit);
+      const bytesG = mit ? bytesMerken(s.bestand, mit) : null;
       /* Delta-Review e8b9b93d, Punkt 3: Gilt für den Betrieb dieser Sitzung das strenge Regime (lib/erstleitung.mjs)?
          Die Oberfläche (src/app/zugangssitzung.js) richtet sich danach: nicht streng = bisheriger Ablauf. Nur ein
          Wahrheitswert, keine personenbezogene Angabe; am Server ermittelt, nie aus der Anfrage. */
@@ -1403,8 +1575,25 @@ async function behandeln(req, context, ctx) {
       return antwort({ bestand: sichtG, etag: mit.stand, ...(teileG ? { teile: teileG } : {}),
         rolle: s.rolle, person: s.person, betrieb: s.betrieb, name: s.name,
         einheit: s.einheit ?? null, demo: s.demo === true, schreiben: schreibumfang(s.rolle), inhaber: stempelInhaber(s),
+        /* WP-48 Frühwarnung: nur Leitung/Planer/Betreiber, nur der eigene Raum, nur Prozent und Ja/Nein. */
+        ...(bestandGroesseFuer(s.rolle, bytesG) ? { bestandGroesse: bestandGroesseFuer(s.rolle, bytesG) } : {}),
         /* SI-P4: Gilt der gemerkte Zugang noch? Die wirksame Rolle kann sich seit der Anmeldung geändert haben. */
         merkenErlaubt: merkenErlaubt([s0.rolle, s.rolle], s0.zweifaktor === true), erstleitungStreng: strengG,
+        /* IMP-6/P2-24 B: Anzeige der Schichtmodell-Pflege nur mit Schalter (Vorgabe aus); fehlt die Angabe, bleibt sie aus. */
+        ...(schichtmodellPflegeAn() ? { schichtmodellPflege: true } : {}),
+        /* IMP-6 Planwirkung (Vorgabe aus): Die Oberfläche rechnet nur mit den Modellen, wenn sie ALLE Zuordnungen sieht —
+           Rollen, die sie pflegen und vollständig lesen (Vollschreibrecht, org.edit oder pattern.edit, staff.edit; wie
+           rechte.mjs). Teilsichten (Beschäftigte, Schichtverantwortung, Betriebsrat) rechneten sonst für andere still das
+           Betriebsmodell (Q4/Q5); sie bekommen stattdessen den vom Server gerechneten Dienst (unten). */
+        ...(schichtmodellWirkungAn() && vollsichtSchichtmodelle(s.rolle) ? { schichtmodellWirkung: true } : {}),
+        /* Teilrollen (Vorbedingung 1 vor AN): der vom Server gerechnete Dienst der Personen ihrer Sicht, nie Modelle oder
+           Zuordnungen anderer (lib/schichtfolge-teilrollen.mjs). AUS: keine Angabe. */
+        ...(() => {
+          if (!schichtmodellWirkungAn() || vollsichtSchichtmodelle(s.rolle) || s.rolle === "betreiber" || s.nurSicherung) return {};
+          const roh = eigenerMandant(angeglichenG, s);
+          const f = roh ? schichtfolgeFuerSicht(roh, sichtBetrieb(sichtG, roh.id), heuteBerlin()) : null;
+          return f ? { schichtfolgeServer: f } : {};
+        })(),
         geaendert: mit.zeit, durch: mit.durch });
     }
 
@@ -1447,7 +1636,10 @@ async function behandeln(req, context, ctx) {
 
       /* Erst die Rolle, dann alles andere. Wer gar nicht schreiben darf,
          soll auch keine Bremse und keinen Konfliktvergleich auslösen. */
-      if (schreibumfang(s.rolle) === SCHREIBEN_NEIN) {
+      /* WP-I16 Teil 1: Einzige Ausnahme ist der Betriebsrat im Voll-PUT — er darf die Pause der Intelligence-Funktionen
+         setzen. Ob die Anfrage genau das und nichts sonst ist, entscheidet zusammenfuehren (rechte.mjs);
+         ohne Änderung der Pause weist es mit derselben Absage ab wie bisher. Der Teilweg bleibt für ihn gesperrt. */
+      if (schreibumfang(s.rolle) === SCHREIBEN_NEIN && !(s.rolle === "betriebsrat" && kiBetriebsratPauseAn() && !teilweg && !loeschweg)) {
         await protokoll(loeschweg ? "loeschlauf" : "schreiben", ks, "abgewiesen", `Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Keine Schreibberechtigung.",
           text: absageText(s.rolle) }, 403);
@@ -1625,8 +1817,12 @@ async function behandeln(req, context, ctx) {
         /* B-9-1: Ein Schreibvorgang ohne ETag überschrieb auf einem vorhandenen Bestand still
            jede fremde Änderung. Jetzt: Ohne ETag wird nur geschrieben, wenn es noch keinen
            Bestand gibt (Erstanlage). Sonst 409 mit dem aktuellen Stand zum Neuladen. Gilt nur für
-           diesen Endpunkt; interne Lese-Ändern-Schreiben-Abläufe halten ihre Sperre selbst. */
-        const etagGueltig = (typeof etag === "string" || typeof etag === "number") && /^[0-9]+$/.test(String(etag));
+           diesen Endpunkt; interne Lese-Ändern-Schreiben-Abläufe halten ihre Sperre selbst.
+           K4-P4: Ein Raum in der Altform (unzerlegt) meldet den Stand "alt" — der gilt als ETag genau dann, wenn der Raum
+           JETZT (unter der Sperre gelesen) noch unzerlegt ist; sonst wäre er nach dem Wechsel nie mehr speicherbar. Ist
+           er inzwischen zerlegt, ist "alt" veraltet: 409 hier bzw. Konflikt im Abgleich (bestand.mjs, ohne Basis). */
+        const etagGueltig = ((typeof etag === "string" || typeof etag === "number") && /^[0-9]+$/.test(String(etag)))
+          || (etag === "alt" && !!jetzt && jetzt.unzerlegt === true && jetzt.stand === "alt");
         if (!etagGueltig && jetzt && jetzt.bestand) {
           await protokoll("schreiben", ks, "konflikt", "ohne ETag auf vorhandenem Bestand", wer);
           return antwort({ fehler: "konflikt",
@@ -1695,7 +1891,18 @@ async function behandeln(req, context, ctx) {
            festgehalten. Ein Löschvermerk (am = jetzt) entsteht erst darin; die Sicherung „vor Verlust"
            zeigt den Stand vor dieser Änderung und trägt deshalb diese frühere Zeit — nie eine spätere. */
         const lesezeit = new Date().toISOString();
-        let zuSchreiben = zusammenfuehren(jetzt ? personenAngleichen(jetzt.bestand) : null, bestand, s, { fachpruefung: "aussen" });
+        /* IMP-6 Teilrollen (Vorbedingung 1 vor AN; AUS und volle Rollen: unverändert): Abweichungen gegen den Modelldienst
+           entscheiden, nicht gegen die Annahme des Clients — vor der Rechteprüfung, damit Rechte und Fachprüfung den
+           wirksamen Stand sehen. Verglichen wird mit der Sicht der Rolle auf den gespeicherten Stand (wie GET). */
+        if (jetzt && jetzt.bestand && schichtmodellWirkungAn() && !vollsichtSchichtmodelle(s.rolle) && s.rolle !== "betreiber") {
+          const angeglichenA = personenAngleichen(jetzt.bestand);
+          const rohA = eigenerMandant(angeglichenA, s);
+          if (rohA && typeof rohA.id === "string")
+            bestand = abweichungenTeilrollen(bestand, { roh: rohA, sicht: sichtBetrieb(bestandFuerAntwort(angeglichenA, s), rohA.id),
+              rolle: s.rolle, person: s.person ?? null, heute: heuteBerlin(), basisServer: req.headers.get("x-centric-schichtfolge") === "server" });
+        }
+        /* loeschlauf: Fristablauf ist keine Zuordnungsänderung — kein Eintrag im Änderungsprotokoll des Bereichsplans (E1, rechte.mjs). */
+        let zuSchreiben = zusammenfuehren(jetzt ? personenAngleichen(jetzt.bestand) : null, bestand, s, { fachpruefung: "aussen", ...(loeschweg ? { loeschlauf: true } : {}) });
         if (!zuSchreiben) {
           await protokoll("schreiben", ks, "abgewiesen", `Rolle ${s.rolle}`, wer);
           return antwort({ fehler: "Keine Schreibberechtigung.",
@@ -1711,8 +1918,27 @@ async function behandeln(req, context, ctx) {
         }
         if (zuSchreiben.verweigert) {
           await protokoll("schreiben", ks, "abgewiesen", zuSchreiben.verweigert, wer);
+          /* Stabiler Code, wo die Rechtekette einen setzt (Schichtmodelle: SCHICHTMODELL_…); sonst wie bisher ohne. */
           return antwort({ fehler: "Keine Schreibberechtigung.",
-            text: zuSchreiben.verweigert }, 403);
+            text: zuSchreiben.verweigert, ...(typeof zuSchreiben.code === "string" ? { code: zuSchreiben.code } : {}) }, 403);
+        }
+        /* MODINERT-L4 (Audit Modul-inert 2026-11-24, G9): `rechnungen` übernimmt die Rechtezusammenführung für den
+           Betreiber aus der Übermittlung. Hier prüft der Server: gespeicherte Rechnungen unveränderlich (nicht ändern,
+           nicht löschen; Reihenfolge vom Server), neue nach festem Schema, Paketpositionen nur buchbar mit Grund und ohne
+           Pilot, Storno nur als Gegenbuchung; lfd, erstellt, datum und faellig setzt der Server
+           (lib/rechnungsausgang.mjs). Antwort und Protokoll ohne Werte aus der Rechnung. */
+        let rechnungenNeu = null;
+        if (s.rolle === "betreiber") {
+          const rgS = rechnungenPruefen(zuSchreiben.rechnungen, jetzt && jetzt.bestand ? jetzt.bestand.rechnungen : undefined,
+            { mandanten: zuSchreiben.mandanten, heute: heuteBerlin(), jetzt: new Date().toISOString() });
+          if ("fehler" in rgS) {
+            await protokoll("schreiben", ks, "abgewiesen", `Rechnungen: ${rgS.fehler.code}`, wer);
+            return antwort({ fehler: "Die Rechnung wurde nicht gespeichert.", code: rgS.fehler.code,
+              text: `${rgS.fehler.grund} Es wurde nichts geändert.`, feld: rgS.fehler.feld }, 422);
+          }
+          /* An Ort und Stelle (wie dienstartenAngleichen): die offene Fachprüfung hängt an diesem Objekt. */
+          if (zuSchreiben.rechnungen !== undefined || rgS.geaendert) zuSchreiben.rechnungen = rgS.rechnungen;
+          if (rgS.neu) rechnungenNeu = rgS;
         }
         /* Dienstarten (A-4, Betreiberentscheidung 2026-11-13): Eine NEUE Dienstart ohne mindest ist 422 — nichts wird
            still als 0 gelesen; ein neues oder geändertes mindest muss ganze Zahlen 0..999 tragen, sonst 422. Eine
@@ -1848,6 +2074,9 @@ async function behandeln(req, context, ctx) {
         /* Schichtmodelle und Zuordnungen (IMP-6 Teil 2): je Änderung nur Kennungen (Modell, Person, Zuordnung) — keine Namen,
            keine Modellnamen, keine Zeiträume. Wer, steht am Datensatz (geaendertVon). */
         for (const z of schichtzuordnungProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "schichtmodell", z, wer);
+        /* Intelligence-Steuerung (WP-I16): Art, Ziel und Rolle — ohne Person und ohne Inhalt. */
+        for (const z of kiSteuerungProtokollZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "ki-steuerung", z, wer);
+        for (const z of betriebsratKontenZeilen(jetzt ? jetzt.bestand : null, zuSchreiben)) await protokoll("schreiben", ks, "ki-steuerung", z, wer);
         /* Rücknahme einer Planfreigabe (WP-23b): ohne Monat, nur die Zahl. */
         const frei = freigabeRuecknahmen(jetzt ? jetzt.bestand : null, zuSchreiben);
         /* RB-2: eingegangene Krankmeldungen und unmittelbar (endgültig) eingetragene — nur Kennung, Schritt, Rolle. */
@@ -1871,6 +2100,26 @@ async function behandeln(req, context, ctx) {
         if (standortGrund) {
           await protokoll("schreiben", ks, "abgewiesen", `Standort: ${standortGrund}`, wer);
           return antwort({ fehler: "Ungültige Standortangabe.", text: `${standortGrund} Es wurde nichts geändert.` }, 422);
+        }
+
+        /* Einstellung Ruhezeit (Review B zu #631, Betreiberentscheidung 2026-11-29): ein NEUER oder GEÄNDERTER Wert nur
+           11 bis 24 h (Zahl). Ein unveränderter Bestandswert — auch einer unter 11 oder ein ungültiger — blockiert das
+           Speichern anderer Felder nicht (er gilt als 11 h und wird in der Oberfläche gekennzeichnet). Gilt für Voll- und
+           Teilweg und jede Rolle; kein Ausnahme-Schalter. Protokoll ohne Wert und ohne Person. */
+        const ruheFehler = bestandRuhezeitFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
+        if (ruheFehler) {
+          await protokoll("schreiben", ks, "abgewiesen", "Einstellung Ruhezeit ungültig", wer);
+          return antwort({ fehler: "Die Mindestruhezeit ist ungültig.", code: RUHEZEIT_UNGUELTIG_CODE,
+            text: `${ruheFehler.grund} Es wurde nichts geändert.`, feld: ruheFehler.feld }, 422);
+        }
+        /* P5 (Betreiberentscheidung 2026-11-29): Eine NEUE oder in Form/Merker GEÄNDERTE Dienstart mit
+           Rufbereitschafts-Merker ohne Form „ruf“ wird abgewiesen — der Merker allein nimmt nichts mehr von der
+           Ruhezeitprüfung aus. Unveränderte gespeicherte Dienstarten blockieren nie (keine Umschreibung). */
+        const rufFehler = bestandRufmerkerFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
+        if (rufFehler) {
+          await protokoll("schreiben", ks, "abgewiesen", "Dienstart: Rufbereitschafts-Merker ohne Form", wer);
+          return antwort({ fehler: "Die Dienstart ist widersprüchlich.", code: RUFMERKER_UNGUELTIG_CODE,
+            text: `${rufFehler.grund} Es wurde nichts geändert.`, feld: rufFehler.feld }, 422);
         }
 
         /* Auflage C (Datenreview PR #130): Personalnummer je Betrieb eindeutig — nur NEUE Doppelungen
@@ -1922,15 +2171,28 @@ async function behandeln(req, context, ctx) {
 
         /* Auffälliger Verlust wird nicht abgelehnt — es gibt gute Gründe, viel
            zu löschen —, aber vorher gesichert. Eine Sicherung, die niemand
-           angefordert hat, ist genau dann wertvoll, wenn es niemand kommen sah. */
+           angefordert hat, ist genau dann wertvoll, wenn es niemand kommen sah.
+           Betreiberentscheidung 2026-11-26 (A, WP-26 Nachtrag): Diese Sicherung ist der Rückweg für genau diesen
+           Verlust. Scheitert sie (Ablage voll/nicht beschreibbar, alle Marken belegt), wird NICHT geschrieben — kein
+           stiller Verlust des Rückwegs, kein „gesichert“ im Protokoll. Normales Speichern unter der Schwelle legt
+           keine Sicherung an und ist davon nicht berührt. */
         if (jetzt) {
           const schrumpf = schrumpfung(jetzt.bestand, zuSchreiben);
           if (schrumpf.anteil >= SICHERUNGSSCHWELLE) {
-            const marke = markeNeu();
-            await store.setJSON(`sicherung:${s.bestand}:${marke}`, jetzt.bestand,
-              { metadata: { zeit: lesezeit,
-                durch: `automatisch vor Verlust von ${Math.round(schrumpf.anteil * 100)} %`,
-                automatisch: "ja", zeitquelle: "lesezeit" } }).catch(() => {});
+            try {
+              await sicherungAnlegen(store, s.bestand, jetzt.bestand,
+                { metadata: { zeit: lesezeit,
+                  durch: `automatisch vor Verlust von ${Math.round(schrumpf.anteil * 100)} %`,
+                  automatisch: "ja", zeitquelle: "lesezeit" } });
+            } catch (e) {
+              await protokoll("schreiben", ks, "abgewiesen",
+                `Sicherung fehlgeschlagen, Änderung nicht durchgeführt (vor Verlust ${schrumpf.vorher} → ${schrumpf.nachher} Datensätze)`, wer);
+              console.error(`Sicherung vor Verlust (${s.bestand}) fehlgeschlagen, nichts gespeichert: ${String(e && /** @type {any} */ (e).message || e).slice(0, 200)}`);
+              return antwort({ fehler: "Die Schutzsicherung vor dieser Änderung ließ sich nicht anlegen.",
+                text: "Es wurde nichts gespeichert. Diese Änderung entfernt viele Einträge; ohne Sicherung davor wird sie "
+                  + "nicht ausgeführt. Bitte später erneut versuchen oder den Betreiber verständigen.",
+                code: "SICHERUNG_FEHLGESCHLAGEN" }, 503);
+            }
             await sicherungenAusduennen(store, s.bestand);
             await protokoll("schreiben", ks, "gesichert",
               `${schrumpf.vorher} → ${schrumpf.nachher} Datensätze`, wer);
@@ -1965,6 +2227,9 @@ async function behandeln(req, context, ctx) {
            nimmt nichts zurück und steht deshalb nicht als Rücknahme im Protokoll. */
         if (frei) await protokoll("schreiben", ks, "freigabe-zurueckgenommen", `${frei} Monat(e)`, wer);
         for (const z of krankZeilen) await protokoll("schreiben", ks, "krankmeldung", z, wer);
+        /* MODINERT-L4: neue Rechnungen nur mit Anzahl und laufenden Nummern — ohne Betrieb, Anschrift, Betrag. */
+        if (rechnungenNeu) await protokoll("schreiben", ks, "rechnung",
+          `${rechnungenNeu.neu} neu, lfd ${rechnungenNeu.lfdVon}–${rechnungenNeu.lfdBis}`, wer);
         await protokoll("schreiben", ks, "erfolg",
           `${erg.geschrieben} Stücke · ${s.rolle}`
           + (erg.zusammengefuehrt ? ` · zusammengeführt: ${erg.zusammengefuehrt.join(", ")}` : ""), wer);
@@ -2183,7 +2448,7 @@ async function behandeln(req, context, ctx) {
              START_VERALTET, obwohl nichts veraltet ist. */
           let jetzt = jetzt0;
           if (art === "ende" && stEreignis.offline) {
-            for (const tag of [heuteBerlin(jetzt0), heuteBerlin(new Date(jetzt0.getTime() - 86400000))]) {
+            for (const tag of [heuteBerlin(jetzt0), tagePlus(heuteBerlin(jetzt0), -1)]) {
               const e0 = (m.einstempeln || {})[`${person.id}|${tag}`];
               const ab = e0 && e0.start && !e0.ende ? Date.parse(e0.startAm) : NaN;
               if (Number.isFinite(ab) && ab > jetzt0.getTime() && ab - jetzt0.getTime() <= UHR_TOLERANZ_MS) { jetzt = new Date(ab); break; }
@@ -2689,6 +2954,14 @@ async function behandeln(req, context, ctx) {
       }
       const bM = await bremse("schreiben", kM);
       if (!bM.frei) return zuVielAntwort(bM.wartet);
+      /* Notschalter (Betreiberentscheidung 2026-11-29: Lohnexport aktiviert, LOHNEXPORT_AN = true): bei false sind Lohnexport und
+         Korrektur nach dem Lohnexport nicht freigegeben — erst die Rolle, dann die Bremse, dann Absage mit Spur, ohne den Bestand
+         zu lesen oder zu schreiben. Gilt auch für alte Oberflächen und direkte Aufrufe. */
+      if (LOHNEXPORT_AKTIONEN.includes(aktionM) && /** @type {boolean} */ (LOHNEXPORT_AN) !== true) {
+        await protokoll("schreiben", kM, "abgewiesen", `Monatsabschluss ${aktionM} ${monatM}: nicht freigegeben`, wer);
+        return antwort({ fehler: "Lohnexport und Korrektur nach dem Lohnexport sind in dieser Version nicht freigegeben. Nichts geändert.",
+          code: LOHNEXPORT_NICHT_FREIGEGEBEN }, 409);
+      }
       const werM = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
       /* Positivliste (WP-16c, Review): nur diese Felder des Rumpfes erreichen die Monatsabschluss-Funktionen; interne Schalter
          (etwa die Vorschau der Freigabe) lassen sich von außen nicht setzen. */
@@ -2902,6 +3175,127 @@ async function behandeln(req, context, ctx) {
         await protokoll("schreiben", kS, "erfolg", `Selbstauskunft ${r.antrag.id}: ${r.antrag.status}${spurHinweise(r.hinweise)}`, wer);
         return antwort({ ok: true, antrag: r.antrag, eintrag: r.eintrag, hinweise: r.hinweise || [], etag: ergS.stand || null });
       });
+    }
+
+    /* ------ Änderungsprotokoll der Schichtverantwortung archivieren (WP-19.4 E7 b) ------
+       Betreiberentscheidung 2026-11-26 (WP19-MODULPLAN.md 17.1, A1–A12): nur die Leitung, frisch angemeldet, nur der eigene Betrieb
+       und nur bei wirkendem Modul. Voraussetzung ist ihr Export (aus ihrer Sicht): Anzahl, Bytes und Prüfsumme müssen zu den ältesten
+       Einträgen dieser Art im frisch gelesenen Stand passen — sonst 409, nichts entfernt. Entfernen und Vermerk in EINEM Schreiben
+       mit erwartetem Stand unter der Raumsperre (fail-closed). Der volle Weg leert das Protokoll weiterhin nicht. */
+    if (pfad === "bereichsprotokoll-archivieren" && req.method === "POST") {
+      const kA = kennung(req, s);
+      if (s.rolle !== "leitung" || s.demo) {
+        await protokoll("schreiben", kA, "abgewiesen", `Bereichsprotokoll archivieren · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Das Änderungsprotokoll archiviert nur die Leitung.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      const bA = await bremse("schreiben", kA);
+      if (!bA.frei) return zuVielAntwort(bA.wartet);
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitA = await bestandLesenStreng(store, s.bestand);
+        if (!mitA) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const mA = eigenerMandant(mitA.bestand, s);
+        if (!mA) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        if (!bereichsprotokollArchivierbar(mA)) {
+          await protokoll("schreiben", kA, "abgewiesen", "Bereichsprotokoll archivieren: Modul wirkt nicht", wer);
+          return antwort({ fehler: "Archivieren geht nur, solange der Bereichsplan im Betrieb wirkt (gebucht, verfügbar, eingeschaltet)." }, 403);
+        }
+        const rA = await bereichsprotokollArchivieren(mA.einstellungen, rumpf, { am: new Date().toISOString(), von: s.person ?? null });
+        if ("status" in rA) {
+          await protokoll("schreiben", kA, "abgewiesen", `Bereichsprotokoll archivieren: ${rA.status}`, wer);
+          return antwort({ fehler: rA.grund }, rA.status);
+        }
+        const ergA = await bestandSchreiben(store, s.bestand,
+          { ...mitA.bestand, mandanten: mitA.bestand.mandanten.map((x) => (x === mA ? { ...mA, einstellungen: rA.einstellungen } : x)) },
+          { erwarteterStand: mitA.stand, durch: s.name || "Archivierung" });
+        if (!ergA.ok) {
+          await protokoll("schreiben", kA, "konflikt", "Bereichsprotokoll archivieren", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts archiviert — bitte neu exportieren." }, 409);
+        }
+        /* Spur nur mit der Zahl (WP-14b M1): keine Person, kein Tag, kein Bereich. */
+        await protokoll("schreiben", kA, "erfolg", `Branchenmodul bereichsplan: ${rA.vermerk.anzahl} Einträge des Änderungsprotokolls nach Export archiviert`, wer);
+        return antwort({ ok: true, archiviert: rA.vermerk.anzahl, vermerk: rA.vermerk, etag: ergA.stand || null });
+      });
+    }
+
+    /* ------ Planvorschlag erzeugen, Übernahme bestätigen, rückgängig (WP-I7 Stufe 2) ------
+       Eigene Server-Aktion (server/lib/planer-aktion.mjs), NICHT über PUT /api/bestand, zusammenfuehren oder anheftenZusammen:
+       Vorschlag, basis und Rückgängig-Daten nur am Server; der Rumpf trägt nur Monat, Kennungen, Indizes und die Bestätigung.
+       Nur Leitung und Planung (plan.edit.all), nie Demo. Planer nicht freigegeben (Notschalter PLANER_AN = false; AN seit 30.11.2026): Vorschlag und Übernahme
+       `planer-nicht-freigegeben` ohne zu rechnen oder zu schreiben; Rückgängig braucht nur die Rechte. Erst die Rolle, dann die
+       Bremse, dann die Spur (ohne Person, Tag oder Namen). */
+    if ((pfad === "planer-vorschlag" || pfad === "planer-uebernahme" || pfad === "planer-rueckgaengig") && req.method === "POST") {
+      const kP = kennung(req, s);
+      if (!planerAktionErlaubt(s)) {
+        await protokoll("schreiben", kP, "abgewiesen", `Planvorschlag · Rolle ${s.rolle}`, wer);
+        return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
+      }
+      const bP = await bremse("schreiben", kP);
+      if (!bP.frei) return zuVielAntwort(bP.wartet);
+      const eP = await planerAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kP, eP.ausgang, eP.spur, wer);
+      return antwort(eP.daten, eP.status);
+    }
+
+    /* ------ Verbessern: Änderungsliste, Übernahme, Rücknahme, Ablehnung (WP-I9 PR-B) ------
+       Eigene Server-Aktion (server/lib/planer-verbessern-aktion.mjs) wie die Planvorschlag-Wege: Liste und Rückgängig-Daten nur am Server,
+       der Rumpf trägt nur Monat, Kennung, Indizes und die Bestätigung. Nur Leitung und Planung (plan.edit.all), nie Demo. Planer nicht
+       freigegeben: Liste und Übernahme `planer-nicht-freigegeben` ohne zu rechnen oder zu schreiben. Veröffentlichter Monat:
+       `monat-veroeffentlicht`, nichts geschrieben. Erst die Rolle, dann die Bremse, dann die Spur (ohne Person, Tag oder Namen). */
+    if (["planer-verbessern", "planer-verbessern-uebernahme", "planer-verbessern-rueckgaengig", "planer-verbessern-ablehnen"].includes(pfad)
+      && VERBESSERN_WEGE.includes(pfad) && req.method === "POST") {
+      const kV = kennung(req, s);
+      if (!planerAktionErlaubt(s)) {
+        await protokoll("schreiben", kV, "abgewiesen", `Verbessern · Rolle ${s.rolle}`, wer);
+        return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
+      }
+      const bV = await bremse("schreiben", kV);
+      if (!bV.frei) return zuVielAntwort(bV.wartet);
+      const eV = await verbessernAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kV, eV.ausgang, eV.spur, wer);
+      return antwort(eV.daten, eV.status);
+    }
+
+    /* ------ Planer-Aufträge (B-4 Schritt 2): Stand und Abbruch einer laufenden Berechnung ------
+       GET /api/planer-auftrag/<id> (Stand, Ergebnis), POST /api/planer-auftrag/<id>/abbrechen. Gleiche Reihenfolge wie die Wege oben: erst die
+       Rolle (Leitung/Planung, nie Demo, nie Sicherungsschlüssel), dann die Bremse (Abruf „lesen“, Abbruch „schreiben“), dann die Spur ohne
+       Kennung, Person oder Tag. Nur der eigene Auftrag (Raum, Betrieb, Person); fremd oder unbekannt 404 `auftrag-unbekannt`. Der Zustand des
+       Rechenpools (alle Betriebe) geht hier nie hinaus. Unabhängig von der Planer-Freigabe: ein Auftrag entsteht nur, wenn sie galt. */
+    if (pfad.startsWith("planer-auftrag/")) {
+      const teile = pfad.slice("planer-auftrag/".length).split("/");
+      const abbrechen = teile.length === 2 && teile[1] === "abbrechen";
+      if (!((teile.length === 1 && req.method === "GET") || (abbrechen && req.method === "POST")))
+        return antwort({ ok: false, code: "anfrage-ungueltig", fehler: "anfrage-ungueltig" }, teile.length <= 2 ? 405 : 404);
+      const kA = kennung(req, s);
+      const art = abbrechen ? "schreiben" : "lesen";
+      if (!planerAktionErlaubt(s)) {
+        await protokoll(art, kA, "abgewiesen", `Planer-Auftrag · Rolle ${s.rolle}`, wer);
+        return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
+      }
+      const bA = await bremse(art, kA);
+      if (!bA.frei) return zuVielAntwort(bA.wartet);
+      if (abbrechen && Object.keys(rumpf || {}).length) return antwort({ ok: false, code: "anfrage-ungueltig", fehler: "anfrage-ungueltig" }, 400);
+      const eA = abbrechen ? await auftragAbbrechen(teile[0], s, store) : await auftragAbrufen(teile[0], s, store);
+      /* Abrufe nur bei einer Absage ins Protokoll (sonst flutet das Abfragen alle 1–2 s das Protokoll); der Abbruch immer. */
+      if (abbrechen || eA.status !== 200) await protokoll(art, kA, eA.status < 400 ? "erfolg" : "abgewiesen", `Planer-Auftrag ${abbrechen ? "abbrechen" : "abrufen"}: ${eA.daten.code || eA.daten.zustand}`, wer);
+      return antwort(eA.daten, eA.status);
+    }
+
+    /* ------ Rückgängig-Liste der Planvorschlag-Übernahme (WP-I7 Stufe 3, nur lesen) ------
+       Die offenen Datensätze des EIGENEN Betriebs für einen Monat (Kennung, Zahl, Zeitraum, Frist — nie Person|Tag, Namen oder
+       Vorwerte), damit die Oberfläche nach dem Neuladen noch zurücknehmen kann. Gleiche Reihenfolge wie die Wege oben: erst die Rolle
+       (Leitung/Planung, nie Demo), dann die Bremse (Lesen), dann die Spur ohne Person. Unabhängig von der Planer-Freigabe (C-4). */
+    if (pfad === "planer-rueckgaengig-liste" && req.method === "POST") {
+      const kL = kennung(req, s);
+      if (!planerAktionErlaubt(s)) {
+        await protokoll("lesen", kL, "abgewiesen", `Planvorschlag Liste · Rolle ${s.rolle}`, wer);
+        return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
+      }
+      const bL = await bremse("lesen", kL);
+      if (!bL.frei) return zuVielAntwort(bL.wartet);
+      const eL = await rueckgaengigListeAusgeben({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("lesen", kL, eL.ausgang, eL.spur, wer);
+      return antwort(eL.daten, eL.status);
     }
 
     /* ------------------------------ Abmelden ------------------------- */
@@ -3251,7 +3645,9 @@ async function behandeln(req, context, ctx) {
       if (!ortVorab) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
       const bS = await bremse("sicherung", `${s.bestand}:${ortVorab.betrieb.id}`);
       if (!bS.frei) return zuVielAntwort(bS.wartet);
-      const marke = markeNeu();
+      let marke = "";
+      /** @type {any} */
+      let fehlerS = null;
       /* Die Momentaufnahme unter der Sperre des Raums und streng gelesen:
          Ohne Sperre konnte sie mitten in einen Schreibvorgang fallen — Kern
          und erster Monat schon neu, zweiter Monat noch alt —, und ohne
@@ -3262,13 +3658,25 @@ async function behandeln(req, context, ctx) {
         const mit = await bestandLesenStreng(store, s.bestand);
         const o = mit ? eigenerBetrieb(mit.bestand, s) : null;
         if (!o) return null;
-        await store.setJSON(`sicherung:${s.bestand}:${marke}`,
-          betriebsSicherung(mit.bestand, o, { stand: mit.stand, durch: s.name || null }),
-          { metadata: { zeit: new Date().toISOString(), durch: s.name || null,
-            mandantId: o.betrieb.id, rolle: s.rolle } });
+        /* Betreiberentscheidung 2026-11-26 (A): Ein Fehler der manuellen Sicherung geht sichtbar an den Aufrufer
+           (eigene Antwort statt des allgemeinen „Serverfehler“); Lese- und Sperrfehler laufen weiter nach außen. */
+        try {
+          marke = await sicherungAnlegen(store, s.bestand,
+            betriebsSicherung(mit.bestand, o, { stand: mit.stand, durch: s.name || null }),
+            { metadata: { zeit: new Date().toISOString(), durch: s.name || null,
+              mandantId: o.betrieb.id, rolle: s.rolle } });
+        } catch (e) { fehlerS = e; }
         return o;
       });
       if (!ort) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+      if (fehlerS) {
+        await protokoll("sicherung", kennung(req, s), "fehler",
+          `${ort.betrieb.id} · Sicherung fehlgeschlagen (${String(fehlerS && fehlerS.code || "Fehler").slice(0, 40)})`, wer);
+        console.error(`Manuelle Sicherung (${s.bestand}) fehlgeschlagen: ${String(fehlerS && fehlerS.message || fehlerS).slice(0, 200)}`);
+        return antwort({ fehler: "Die Sicherung konnte nicht angelegt werden.",
+          text: "Es wurde keine Sicherung angelegt; der Bestand ist unverändert. Bitte später erneut versuchen oder den Betreiber verständigen.",
+          code: "SICHERUNG_FEHLGESCHLAGEN" }, 503);
+      }
       await protokoll("sicherung", kennung(req, s), "erfolg", `${ort.betrieb.id} · ${marke}`, wer);
       await sicherungenAusduennen(store, s.bestand);
       return antwort({ ok: true, marke });
@@ -3308,6 +3716,17 @@ async function behandeln(req, context, ctx) {
           text: absageText(s.rolle) }, 403);
       if (!frisch(s)) return neuAnmelden();
       const kW = kennung(req, s);
+      /* Delta-Review #419: Beginn der Anfrage (Gesamtgrenze unten) und prozessweite Obergrenze gleichzeitiger
+         Wiederherstellungs-Prüfungen — vor der Bremse, damit ein belegter Prozess keinen Versuch verbraucht. */
+      const t0W = performance.now();
+      if (wiederherstellenLaufend >= WIEDERHERSTELLEN_GRENZEN.gleichzeitig)
+        return antwort({ fehler: "Gerade laufen andere Wiederherstellungen.",
+          text: "Es wurde nichts zurückgespielt, und der Versuch zählt nicht. Bitte in einigen Minuten noch einmal versuchen.",
+          code: "WIEDERHERSTELLEN_BELEGT" }, 503, { "retry-after": "60" });
+      wiederherstellenLaufend++;
+      let platzFrei = false;
+      const platzFreigeben = () => { if (!platzFrei) { platzFrei = true; wiederherstellenLaufend--; } };
+      try {
       const bW = await bremse("schreiben", kW);
       if (!bW.frei) return zuVielAntwort(bW.wartet);
       const bW2 = await bremse("wiederherstellen", kW);
@@ -3317,27 +3736,23 @@ async function behandeln(req, context, ctx) {
       if (!marke || !MARKE.test(String(marke)))
         return antwort({ fehler: "Keine gültige Marke." }, 400);
 
-      /* Unter der Sperre des Raums: Die Prüfung „Stand unverändert", die
-         Sicherung des jetzigen Stands und der Tausch bilden eine Folge.
-         Ohne Sperre konnte zwischen Prüfung und Tausch jemand speichern —
-         seine Arbeit fehlte dann in der Sicherung „vor Wiederherstellung". */
-      return await unterRaumsperre(s.bestand, async () => {
-        /* Fünfter Review B-1: Lesezeit des Stands, der unten als „vor Wiederherstellung" gesichert wird. */
-        const lesezeitW = new Date().toISOString();
-        const jetztGelesen = await bestandLesenStreng(store, s.bestand);
-        if (!jetztGelesen) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+      /* Den zurückzuspielenden Stand aus einem gelesenen Stand bauen und prüfen (Form, Orte). Zweimal benutzt:
+         vor der Raumsperre für die Fachprüfung (P2-21) und unter der Sperre für den Tausch. Zurück kommt
+         entweder eine fertige Antwort ({ ende }) oder der Stand ({ w }). */
+      const vorbereiten = async (jetztGelesen) => {
+        if (!jetztGelesen) return { ende: antwort({ fehler: "Kein Bestand vorhanden." }, 404) };
         if (etagW === undefined || etagW === null || String(etagW) !== String(jetztGelesen.stand))
-          return antwort({ fehler: "konflikt",
+          return { ende: antwort({ fehler: "konflikt",
             text: "Der Bestand hat sich geändert. Bitte neu laden und die Wiederherstellung erneut bestätigen.",
-            etag: jetztGelesen.stand }, 409);
+            etag: jetztGelesen.stand }, 409) };
 
         /* Offene Korrekturrevision (WP-16c): kein Zurückspielen, das Ist und Abschlüsse still verändert. */
         if ((jetztGelesen.bestand.mandanten || []).some(hatOffeneKorrektur)) {
           await protokoll("schreiben", kW, "abgewiesen", "Wiederherstellen: Korrektur offen", wer);
-          return antwort({ fehler: "Es läuft eine Korrektur nach dem Lohnexport. Wiederherstellen ist erst nach ihrem Abschluss möglich.", code: "KORREKTUR_OFFEN" }, 409);
+          return { ende: antwort({ fehler: "Es läuft eine Korrektur nach dem Lohnexport. Wiederherstellen ist erst nach ihrem Abschluss möglich.", code: "KORREKTUR_OFFEN" }, 409) };
         }
         const alt2 = await store.get(`sicherung:${s.bestand}:${marke}`, { type: "json" });
-        if (!alt2) return antwort({ fehler: "Diese Sicherung gibt es nicht." }, 404);
+        if (!alt2) return { ende: antwort({ fehler: "Diese Sicherung gibt es nicht." }, 404) };
         const metaW = await store.getMetadata(`sicherung:${s.bestand}:${marke}`).catch(() => null);
 
         const w = betriebWiederherstellen(jetztGelesen.bestand, alt2, s,
@@ -3346,22 +3761,107 @@ async function behandeln(req, context, ctx) {
             zeitquelle: metaW?.metadata?.zeitquelle === "lesezeit" ? "lesezeit" : null });
         if (w.verweigert) {
           await protokoll("schreiben", kW, "abgewiesen", `wiederherstellen ${marke}: ${w.verweigert}`, wer);
-          return antwort({ fehler: "Wiederherstellung nicht möglich.", text: w.verweigert }, w.status);
+          return { ende: antwort({ fehler: "Wiederherstellung nicht möglich.", text: w.verweigert }, w.status) };
         }
         w.bestand = personenAngleichen(uebergabenAngleichen(w.bestand));
         const form = pruefeGestalt(w.bestand, { vorher: jetztGelesen.bestand });
         if (!form.ok)
-          return antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: form.grund }, 422);
+          return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: form.grund }, 422) };
         /* Geänderte Standort- und Einsatzortangaben müssen gültig sein (Wertebereiche, Quelle, Art). */
         const ortW = bestandStandorteFehler(jetztGelesen.bestand, w.bestand);
-        if (ortW) return antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: ortW }, 422);
+        if (ortW) return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: ortW }, 422) };
+        const ortJetztW = eigenerBetrieb(personenAngleichen(jetztGelesen.bestand), s);
+        const ortNeuW = eigenerBetrieb(w.bestand, s);
+        if (!ortJetztW || !ortNeuW)
+          return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: "Der eigene Betrieb ist nicht prüfbar." }, 422) };
+        /* Abdruck der Sicherung: Der Bericht gilt nur für genau diese Sicherung (Delta-Review #419). */
+        const abdruck = createHash("sha256").update(JSON.stringify(alt2)).digest("hex");
+        return { w, ortJetztW, ortNeuW, abdruck };
+      };
 
-        /* Erst den jetzigen Stand wegschreiben, dann tauschen. */
-        const m2 = markeNeu();
-        await store.setJSON(`sicherung:${s.bestand}:${m2}`, jetztGelesen.bestand,
-          { metadata: { zeit: lesezeitW,
-            durch: `automatisch vor Wiederherstellung von ${marke}`, automatisch: "ja", zeitquelle: "lesezeit" } })
-          .catch(() => {});
+      /* P2-21 (Empfehlung B, ENTSCHEIDUNGSLISTE): Fachprüfung der zurückgespielten Einteilungen mit derselben
+         Rechnung wie beim Speichern (Ruhezeit, Schutzregeln, Qualifikation, Höchstzahl, Mindestbesetzung) —
+         als Bericht, nicht als Sperre: Die Datenrettung bleibt möglich, die neuen Befunde (Anzahl je Regel,
+         ohne Person, Tag oder Merkmal) stehen in der Antwort, im Betriebsprotokoll und im Serverprotokoll.
+         Review #419 (Auflage 1): Die Prüfung rechnet VOR der Raumsperre mit eigenem Zeitbudget
+         (WIEDERHERSTELLEN_BUDGET_MS) — andere Schreiber desselben Raums warten nicht. Unter der Sperre gilt der
+         Bericht nur für genau den geprüften Stand (Stand gleich, sonst 409 wie bisher).
+         Fail-closed: Rechnet die Prüfung nicht zu Ende (Zeitbudget, Fehler), wird nichts zurückgespielt. Der
+         Versuch zählt zur Bremse „wiederherstellen" (5 je Stunde): Ein nicht gezählter Abbruch erlaubte beliebig
+         viele 30-s-Rechnungen. Notweg für sehr große Abweichungen: docs/BETRIEB-SICHERUNG.md (Betreiber, Ablage).
+         Der zurückgespielte Stand selbst (Ist, Abschlüsse, Abrechnung) bleibt unverändert; Sperren wie beim
+         Speichern (Option C′) ist Betreiberentscheidung. */
+      const vor = await vorbereiten(await bestandLesenStreng(store, s.bestand));
+      if ("ende" in vor) return vor.ende;
+      const gepruefterStand = String(etagW);
+      let fachW = null;
+      try { fachW = await wiederherstellungsPruefung(vor.ortJetztW.betrieb, vor.ortNeuW.betrieb); }
+      catch { fachW = null; await protokoll("fehler", kW, "wiederherstellen", "Fachprüfung: Ausnahme beim Rechnen").catch(() => {}); }
+      if (!fachW || !("bericht" in fachW)) {
+        await protokoll("schreiben", kW, "abgewiesen", `wiederherstellen ${marke}: Fachprüfung nicht abgeschlossen`, wer);
+        return antwort({ fehler: "Die Fachprüfung dieser Wiederherstellung ist nicht fertig geworden.",
+          text: "Es wurde nichts zurückgespielt. Mit dieser Sicherung bricht ein erneuter Versuch voraussichtlich wieder ab, "
+            + "und jeder Versuch zählt zur Grenze von fünf Wiederherstellungen je Stunde. Bitte den Betreiber verständigen "
+            + "(Notweg über die Ablage).",
+          code: "FACHPRUEFUNG_OFFEN" }, 503);
+      }
+      const berichtW = fachW.bericht;
+      const berichtZeileW = wiederherstellungsBerichtZeile(berichtW);
+      platzFreigeben();                                                     // die teure Rechnung ist vorbei
+
+      /* Unter der Sperre des Raums: Die Prüfung „Stand unverändert", die
+         Sicherung des jetzigen Stands und der Tausch bilden eine Folge.
+         Ohne Sperre konnte zwischen Prüfung und Tausch jemand speichern —
+         seine Arbeit fehlte dann in der Sicherung „vor Wiederherstellung". */
+      return await unterRaumsperre(s.bestand, async () => {
+        /* Fünfter Review B-1: Lesezeit des Stands, der unten als „vor Wiederherstellung" gesichert wird. */
+        const lesezeitW = new Date().toISOString();
+        const jetztGelesen = await bestandLesenStreng(store, s.bestand);
+        /* Der Bericht gilt nur für genau den geprüften Stand (Review #419, Auflage 1). */
+        if (jetztGelesen && String(jetztGelesen.stand) !== gepruefterStand)
+          return antwort({ fehler: "konflikt",
+            text: "Der Bestand hat sich geändert. Bitte neu laden und die Wiederherstellung erneut bestätigen.",
+            etag: jetztGelesen.stand }, 409);
+        const unter = await vorbereiten(jetztGelesen);
+        if ("ende" in unter) return unter.ende;
+        const { w, ortNeuW } = unter;
+        if (unter.abdruck !== vor.abdruck)
+          return antwort({ fehler: "konflikt",
+            text: "Die Sicherung hat sich während der Prüfung geändert. Es wurde nichts zurückgespielt. Bitte neu laden und erneut bestätigen.",
+            etag: jetztGelesen.stand }, 409);
+        /* Delta-Review #419 (Auflage 2): Prüfung + Warten auf die Raumsperre + Lesen dürfen die Proxy-Grenze (60 s)
+           nicht reißen. Ist die Gesamtgrenze erreicht, VOR dem Schreiben abbrechen — dann ist sicher nichts geändert. */
+        if (performance.now() - t0W > WIEDERHERSTELLEN_GRENZEN.gesamtMs) {
+          await protokoll("schreiben", kW, "abgewiesen", `wiederherstellen ${marke}: Zeitgrenze vor dem Schreiben`, wer);
+          return antwort({ fehler: "Die Wiederherstellung hat zu lange gedauert.",
+            text: "Es wurde nichts zurückgespielt (abgebrochen vor dem Schreiben). Meist war gerade viel zu speichern. "
+              + "Bitte später noch einmal versuchen; der Versuch zählt zur Grenze von fünf Wiederherstellungen je Stunde.",
+            code: "WIEDERHERSTELLEN_ZEIT" }, 503);
+        }
+        /* Sichtbar für die Leitung: im Eintrag „wiederhergestellt" des Betriebsprotokolls (nur neuer Eintrag). */
+        w.bestand = { ...w.bestand, mandanten: w.bestand.mandanten.map((m) => (m && m.id === ortNeuW.betrieb.id
+          && Array.isArray(m.protokoll) && m.protokoll[0] && m.protokoll[0].id === `w-${marke}`
+          ? { ...m, protokoll: [{ ...m.protokoll[0], text: `${m.protokoll[0].text} · ${berichtZeileW}`.slice(0, 600) }, ...m.protokoll.slice(1)] }
+          : m)) };
+        /* Auditierbar, bevor getauscht wird: Bericht im Serverprotokoll. */
+        await protokoll("schreiben", kW, "pruefung", `wiederherstellen ${marke}: ${berichtZeileW}`.slice(0, 400), wer);
+
+        /* Erst den jetzigen Stand wegschreiben, dann tauschen. Betreiberentscheidung 2026-11-26 (A): Diese
+           Sicherung ist der Rückweg der Wiederherstellung — scheitert sie, wird nicht getauscht (fail-closed). */
+        try {
+          await sicherungAnlegen(store, s.bestand, jetztGelesen.bestand,
+            { metadata: { zeit: lesezeitW,
+              durch: `automatisch vor Wiederherstellung von ${marke}`, automatisch: "ja", zeitquelle: "lesezeit" } });
+        } catch (e) {
+          await protokoll("schreiben", kW, "abgewiesen",
+            `wiederherstellen ${marke}: Sicherung fehlgeschlagen, Änderung nicht durchgeführt`, wer);
+          console.error(`Sicherung vor Wiederherstellung (${s.bestand}) fehlgeschlagen, nichts zurückgespielt: ${String(e && /** @type {any} */ (e).message || e).slice(0, 200)}`);
+          return antwort({ fehler: "Die Sicherung des jetzigen Stands ließ sich nicht anlegen.",
+            text: "Es wurde nichts zurückgespielt. Ohne diese Sicherung gäbe es keinen Weg zurück zum jetzigen Stand. "
+              + "Bitte später erneut versuchen oder den Betreiber verständigen; der Versuch zählt zur Grenze von fünf "
+              + "Wiederherstellungen je Stunde.",
+            code: "SICHERUNG_FEHLGESCHLAGEN" }, 503);
+        }
         await sicherungenAusduennen(store, s.bestand);
 
         const ergW = await bestandSchreiben(store, s.bestand, w.bestand, {
@@ -3375,9 +3875,17 @@ async function behandeln(req, context, ctx) {
         }
         await protokoll("schreiben", kW, "erfolg",
           `wiederhergestellt aus ${marke}${w.stempelBehalten ? ` · ${w.stempelBehalten} Stempel behalten` : ""}`
-          + `${w.fristen ? ` · Fristen (${w.fristen.modus}): ${w.fristen.text}` : ""}`.slice(0, 400), wer);
-        return antwort({ ok: true, etag: ergW.stand, marke, fristen: w.fristen || null });
+          + `${w.fristen ? ` · Fristen (${w.fristen.modus}): ${w.fristen.text}` : ""}`.slice(0, 400)
+          + ` · ${berichtZeileW}`.slice(0, 400), wer);
+        /* WP-48: Die Notfallwiederherstellung wird nie wegen der Größe abgelehnt; die Leitung bekommt einen Hinweis. */
+        const grW = bestandGroesse(Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));
+        if (grW) groesseVermerken(s.bestand, Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));
+        const hinweisW = grW && (grW.warnung || grW.ueberGrenze)
+          ? { bestandGroesse: { prozent: grW.prozent, warnung: true, ueberGrenze: grW.ueberGrenze,
+              ...(grW.ueberGrenze ? { text: UEBER_GRENZE_TEXT } : {}) } } : {};
+        return antwort({ ok: true, etag: ergW.stand, marke, fristen: w.fristen || null, fachpruefung: berichtW, ...hinweisW });
       });
+      } finally { platzFreigeben(); }
     }
 
     return antwort({ fehler: "Unbekannter Pfad." }, 404);

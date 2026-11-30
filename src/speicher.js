@@ -21,6 +21,9 @@
 import * as PUF from "./stempelpuffer.js";
 import { mitEinmaligerAngabe } from "./module/ausnahmeweg.js";
 import { teilwegStart } from "./app/teilkonflikt.js";
+import { schichtmodellPflegeSetzen } from "./lib/schichtmodell-schalter.js";
+import { RUHEZEIT_UNGUELTIG_CODE } from "./regelwerk.js";
+import { schichtmodellWirkungSetzen, schichtfolgeServerSetzen, schichtfolgeServerAktiv } from "../server/lib/fachpruefung.mjs";
 import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig as teilRuhig } from "./app/teilweg-steuerung.js";
 
 const SCHLUESSEL = "centric:token";
@@ -126,6 +129,9 @@ function sitzungEndet(gesendet) {
   if (!gesendet) return;
   for (const fn of [...sitzungsendeHoerer]) { try { fn(); } catch { /* ein Hörer hält die anderen nicht auf */ } }
 }
+
+/** Kennzeichen beim Schreiben: Die Oberfläche rechnet mit dem Dienst des Servers (Teilrollen, IMP-6). Ohne: keiner. */
+const schichtfolgeKopf = () => (schichtfolgeServerAktiv() ? { "x-centric-schichtfolge": "server" } : {});
 
 async function ruf(pfad, opt = {}) {
   const gesendet = token;
@@ -372,6 +378,13 @@ export async function lies() {
   }
   if (status !== 200) throw new Error(daten?.fehler || "Laden fehlgeschlagen.");
   etag = daten.etag;
+  /* IMP-6/P2-24 B: Pflege der Schichtmodelle nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
+  schichtmodellPflegeSetzen(daten.schichtmodellPflege === true);
+  /* IMP-6 Planwirkung (Vorgabe aus): Die Planrechnung der Oberfläche folgt den Schichtmodellen nur, wenn der Server es
+     meldet — er meldet es nur Rollen, die alle Zuordnungen sehen. Fehlt die Angabe: aus (bisheriger Stand). */
+  schichtmodellWirkungSetzen(daten.schichtmodellWirkung === true);
+  /* Teilrollen (Vorbedingung 1 vor AN): der vom Server gerechnete Dienst (fehlt die Angabe: keiner, bisheriger Stand). */
+  schichtfolgeServerSetzen(daten.schichtfolgeServer);
   /* Delta-Review #381 (9): frisch gelesen mit dem geprüften Merkmal — der Merker des Sitzungsendes ist erledigt. */
   if (!ausSpeicher && vorSitzungsende && gelesenFuer && token === gelesenFuer && vorSitzungsende.fuer === gelesenFuer)
     vorSitzungsende = null;
@@ -388,7 +401,10 @@ export async function lies() {
     /* A-3 (Delta-Review e8b9b93d, Punkt 3): Gilt für den Betrieb das strenge Regime? Nur der Server weiß es
        (server/lib/erstleitung.mjs); fehlt die Angabe, bleibt die Oberfläche beim bisherigen Ablauf
        (src/app/zugangssitzung.js). Rechte bestimmt ohnehin allein der Server. */
-    erstleitungStreng: daten.erstleitungStreng === true };
+    erstleitungStreng: daten.erstleitungStreng === true,
+    /* WP-48: Frühwarnung vor der Speichergrenze — nur Leitung/Planer/Betreiber bekommen sie vom Server. */
+    bestandGroesse: daten.bestandGroesse && typeof daten.bestandGroesse.prozent === "number"
+      ? { prozent: daten.bestandGroesse.prozent, warnung: daten.bestandGroesse.warnung === true } : null };
   stempelPufferMelden().catch(() => {});
   /* Jetzt ist der Inhaber bekannt: Wartendes senden — beim Start der
      Anwendung der Weg, auf dem ein offline erfasster Stempel nach einem
@@ -399,6 +415,21 @@ export async function lies() {
     /* WP-48.5: Fähigkeit `teile` (nur mit Schalter, nie aus dem Speicher des Dienstarbeiters). Übernommen wird sie
        erst mit teilwegUebernehmen — dort, wo die Oberfläche diesen Stand als lokalen Stand übernimmt. */
     teilAntwort: !ausSpeicher && daten.teile ? { bestand: daten.bestand, etag: daten.etag, teile: daten.teile } : null };
+}
+
+/**
+ * WP-I16: Liest den Stand des Servers NUR zum Vergleichen (Bestätigung einer Änderung). Setzt weder ETag noch Zugang noch
+ * Teilweg-Basis: Der ETag rückt nie vor, ohne dass der lokale Bestand den Serverstand mitbekommt (sonst würde ein späterer
+ * Voll-PUT mit altem Bestand eine fremde Änderung still überschreiben, statt mit 409 abgewiesen zu werden).
+ * Wirft bei jedem Fehler und wenn die Antwort aus dem Speicher des Dienstarbeiters stammt (nie eine Bestätigung).
+ * @returns {Promise<any>} der Bestand in der Sicht der Rolle
+ */
+export async function liesZumVergleich() {
+  const gelesenFuer = token;
+  const { status, daten, ausSpeicher } = await ruf("bestand");
+  if (token !== gelesenFuer) throw new Error("nicht-angemeldet");
+  if (status !== 200 || ausSpeicher || !daten || !daten.bestand) throw new Error("Lesen fehlgeschlagen.");
+  return daten.bestand;
 }
 
 /**
@@ -450,6 +481,78 @@ export const teilSicherung = () => sicherungInhalt(teil, letzterBestand, new Dat
  */
 export async function loeschlaufServer(rumpf) {
   const { status, daten } = await ruf("loeschlauf", { method: "POST", body: JSON.stringify(rumpf) });
+  return { status, daten: daten || {} };
+}
+
+/**
+ * WP-19.4 (E7 b): Änderungsprotokoll der Zuordnungen archivieren — POST /api/bereichsprotokoll-archivieren (nur Leitung, nur mit
+ * bestätigtem Export: Anzahl, Bytes, Prüfsumme, exportGespeichert, optional Aktenzeichen). Der Server entfernt die Einträge und
+ * schreibt den Vermerk in einem Schreiben. Fail-closed: alles außer einer ausdrücklichen Erfolgsantwort (200, ok, Anzahl) wirft;
+ * ein Fehlschlag ist nie „archiviert“. Die Oberfläche (bereichsplan-archiv.js) ruft das erst, wenn der Betreiber den Schritt freigibt.
+ * @param {{ anzahl: number, bytes: number, pruefsumme: string, exportGespeichert: boolean, aktenzeichen?: string }} angabe
+ * @returns {Promise<{ ok: true, archiviert: number, vermerk: any }>}
+ */
+export async function bereichsprotokollArchivierenSenden(angabe) {
+  const { status, daten } = await ruf("bereichsprotokoll-archivieren", { method: "POST", body: JSON.stringify(angabe) });
+  if (status !== 200 || !daten || daten.ok !== true || !Number.isInteger(daten.archiviert))
+    throw new Error((daten && (daten.text || daten.fehler)) || "Das Änderungsprotokoll wurde nicht archiviert.");
+  return daten;
+}
+
+/** Rück-Navigation in einer Importadresse: ein „..“-Segment, auch als %2e-Schreibweise (nur /api/import/…, nie darüber hinaus). */
+const RUECKWAERTS = /(?:^|\/)(?:\.|%2e){2}(?=\/|\?|#|$)/i;
+/** Zeichen, die der Browser vor der Auflösung umdeutet: Backslash gilt wie „/“, Tabulator und Zeilenumbruch werden entfernt; Steuerzeichen sind nie Teil eines Weges. */
+const UMGEDEUTET = { test: (/** @type {string} */ s) => s.includes("\\") || [...s].some((c) => c.charCodeAt(0) <= 0x1f || c.charCodeAt(0) === 0x7f) };
+/** Wohin die Adresse wirklich führt: dieselbe Auflösung wie bei fetch (WHATWG-URL, gleicher Ursprung). null, wenn sie /api/import/ verlässt. */
+function importAufgeloest(pfad) {
+  try {
+    /* Basis ist die echte Herkunft der Seite (so löst fetch relative Adressen auf); fehlt sie oder ist sie "null"/leer, wirft new URL und der catch lehnt ab (fail-closed). */
+    const basis = globalThis.location && globalThis.location.origin;
+    const u = new URL(pfad, basis);
+    if (u.origin !== basis || !u.pathname.startsWith("/api/import/")) return null;
+    return u.pathname.split("/").some((s) => s === "." || s === "..") ? null : u.pathname;
+  } catch { return null; }
+}
+/**
+ * Dateiimport (/api/import/*): die Anfrage trägt den Anmeldekopf der Sitzung (Bearer), wie jeder Weg hier. Ohne ihn antwortet der Server
+ * mit 401 — die Oberfläche des Dateiimports konnte so nie hochladen (Befund der Browser-Abnahme e2e/import-datei.spec.mjs). Gibt die
+ * Antwort unverändert zurück; Status und Text deutet src/lib/import-schnittstelle.js. Der Kopf der Anfrage (Inhaltstyp, Dateiname-Hinweis)
+ * gewinnt über die Vorgabe. Nur Adressen unter /api/import/; 401 beendet die Sitzung wie überall.
+ * @param {string} pfad @param {RequestInit} [init]
+ * @returns {Promise<Response>}
+ */
+export async function importAnfrage(pfad, init = {}) {
+  if (typeof pfad !== "string" || !pfad.startsWith("/api/import/") || RUECKWAERTS.test(pfad)
+    || UMGEDEUTET.test(pfad) || importAufgeloest(pfad) === null) throw new Error("Unbekannter Weg.");
+  const gesendet = token;
+  const a = await fetch(pfad, { ...init, headers: { ...kopf(), ...(init.headers || {}) } });
+  if (a.status === 401) sitzungEndet(gesendet);
+  return a;
+}
+
+/** WP-I7 Stufe 3: die Wege der Planvorschlag-Übernahme (server/lib/planer-aktion.mjs PLANER_WEGE). Nur diese vier, nie ein freier Pfad. */
+const PLANER_WEGE_CLIENT = Object.freeze(["planer-vorschlag", "planer-uebernahme", "planer-rueckgaengig", "planer-rueckgaengig-liste"]);
+/**
+ * Ein Weg der Planvorschlag-Übernahme (POST, Rumpf nur Kennungen, Indizes, Monat und die ausdrückliche Bestätigung — nie Personen
+ * oder Namen in Adresse oder Rumpf). Gibt Status und Antwort unverändert zurück; die Deutung (Texte je Kennung) steht in
+ * src/lib/planer-aktionen.js. Ohne Anmeldung (401) wirft es wie jeder Weg hier.
+ * @param {string} weg @param {Record<string, any>} rumpf
+ * @returns {Promise<{ status: number, daten: any }>}
+ */
+export async function planerWegSenden(weg, rumpf) {
+  if (!PLANER_WEGE_CLIENT.includes(weg)) throw new Error("Unbekannter Weg.");
+  const { status, daten } = await ruf(weg, { method: "POST", body: JSON.stringify(rumpf || {}) });
+  return { status, daten: daten || {} };
+}
+/**
+ * B-4 Schritt 2: Stand eines Planer-Auftrags abfragen (GET /api/planer-auftrag/<id>) oder ihn abbrechen (POST …/abbrechen). Nur die Kennung des
+ * Servers (pa-…) in der Adresse, nie Personen oder Namen; sonst wie planerWegSenden.
+ * @param {string} auftragId @param {{ abbrechen?: boolean }} [o]
+ * @returns {Promise<{ status: number, daten: any }>}
+ */
+export async function planerAuftragSenden(auftragId, o = {}) {
+  if (typeof auftragId !== "string" || !/^pa-[0-9a-f]{32}$/.test(auftragId)) throw new Error("Unbekannter Auftrag.");
+  const { status, daten } = await ruf(`planer-auftrag/${auftragId}${o.abbrechen ? "/abbrechen" : ""}`, o.abbrechen ? { method: "POST", body: "{}" } : {});
   return { status, daten: daten || {} };
 }
 
@@ -847,6 +950,18 @@ function kalendertagAngaben(f, d) {
   if (d && typeof d.feld === "string") f.feld = d.feld.slice(0, 200);
   if (d && typeof d.text === "string") f.text = d.text.slice(0, 500);
 }
+/* IMP-6 Oberfläche: Absagen zu Schichtmodellen und Zuordnungen, erkannt nur am stabilen Code des Servers — nie am Text.
+   422 MODELL_VERKUERZT_VERSATZ trägt Code, Feld und Text; die inhaltlichen 403 aus der Rechtekette (Überschneidung,
+   rückwirkend, Modell noch verwendet, Dienstart noch im Modell …) tragen SCHICHTMODELL_<Prüfcode>
+   (Serverbibliothek der Schichtzuordnung: SCHICHTMODELL_CODE_PRAEFIX, schichtmodellAbsageCode). Eine 403 ohne diesen Code
+   (älterer Server) bleibt wie bisher „keinRecht“ mit der Begründung (fail-safe). Kein Rollenproblem, und „Noch einmal
+   senden“ hülfe nicht (derselbe Stand). */
+const SCHICHTMODELL_CODE = "MODELL_VERKUERZT_VERSATZ";
+const SCHICHTMODELL_PRAEFIX = "SCHICHTMODELL_";
+/** Ist der Code einer 403 eine inhaltliche Absage zu Schichtmodellen? @param {unknown} code */
+export const istSchichtmodellCode = (code) => typeof code === "string" && code.length <= 60
+  && code.startsWith(SCHICHTMODELL_PRAEFIX) && /^[A-Z_]+$/.test(code);
+
 /** Bereich zu einem Feld des Servers („mandanten[0].abwesenheiten[2].bis" → „Abwesenheiten"), sonst null. */
 export function kalendertagBereich(feld) {
   const m = typeof feld === "string" ? /^mandanten\[\d+\]\.([a-z]+)/.exec(feld) : null;
@@ -859,17 +974,29 @@ function fehlerart(e, status) {
   /* Ein Stempel ist ein Beleg (WP-06): Die Kopie widerspricht dem gespeicherten Stand — kein Rollenproblem,
      sondern ein veralteter Bestand. Der Rat ist „neu laden", nicht „Rolle prüfen". */
   if (status === 403 && e && e.code === "STEMPEL_UNVERAENDERLICH") return "stempelStand";
+  if (status === 403 && e && istSchichtmodellCode(e.code)) return "schichtmodell";
   if (status === 403) return "keinRecht";
   if (status === 413) return "zuGross";
   /* P2-12 (Folgepunkt (1) Review #344): Ein Eintrag mit einem Kalendertag, den es nicht gibt (2026-02-30) — keine
      unbekannte Störung, und „Noch einmal senden" hülfe nicht (derselbe Stand, dasselbe 422). */
   if (status === 422 && e && e.code === KALENDERTAG_CODE) return "kalendertag";
+  if (status === 422 && e && e.code === SCHICHTMODELL_CODE) return "schichtmodell";
+  /* WP-22 (Review B zu #631): geänderte Mindestruhezeit außerhalb 11–24 h — derselbe Stand scheiterte wieder. */
+  if (status === 422 && e && e.code === RUHEZEIT_UNGUELTIG_CODE) return "ruhezeit";
   if (status && status >= 500) return "server";
   if (e && (e.name === "AbortError" || e.name === "TimeoutError")) return "netz";   // Zeitgrenze (B-2)
   if (e && e.teilNetz) return "netz";   // WP-48.5: Teilweg ohne Antwort (Ausgang unklar)
   if (e && (e.name === "TypeError" || /fetch|network|Failed to fetch/i.test(String(e.message))))
     return "netz";
   return "unbekannt";
+}
+
+/** E1 (Review #397), B-P3-Paket: Begründung einer 403 (`text` der Absage, etwa „Einteilung am … nicht möglich:
+    Ruhezeit …"). Nur was der Server dieser Sitzung ohnehin sendet (er hält Fremdes dort schon neutral), nur als
+    Zeichenkette, gekürzt; angezeigt als Text. Gilt für Voll-PUT, Teilweg und Ausnahmeweg. Sonst null. */
+function grund403(status, daten) {
+  if (status !== 403 || !daten || typeof daten.text !== "string" || !daten.text.trim()) return null;
+  return daten.text.trim().slice(0, 500);
 }
 
 /* Der laufende Schreibvorgang, damit man auf ihn warten kann (schreibenAbschliessen). */
@@ -961,7 +1088,7 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
         if (andereAnmeldung()) return { status: 401, daten: {} };
         try {
           const a = await ruf("bestand/teile", { method: "POST", ...(beimSchliessen ? { keepalive: true } : {}),
-            ...(abbruch ? { signal: abbruch.signal } : {}), body: JSON.stringify(rumpf) });
+            ...(abbruch ? { signal: abbruch.signal } : {}), headers: schichtfolgeKopf(), body: JSON.stringify(rumpf) });
           /* Für die jetzige Anmeldung ist der Ausgang unklar (gesendet wurde unter der vorherigen). */
           if (andereAnmeldung()) return { status: null, netz: true };
           return { status: a.status, daten: a.daten || {} };
@@ -1053,7 +1180,10 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
   const f = new Error(String((d.code === "PERSONALNUMMER_DOPPELT" ? d.text : null) || d.fehler || r.meldung
     || "Speichern fehlgeschlagen."));
   if (typeof d.code === "string") /** @type {any} */ (f).code = d.code;
-  if (a.status === 422 && d.code === KALENDERTAG_CODE) kalendertagAngaben(f, d);
+  if (a.status === 422 && (d.code === KALENDERTAG_CODE || d.code === SCHICHTMODELL_CODE || d.code === RUHEZEIT_UNGUELTIG_CODE)) kalendertagAngaben(f, d);
+  /* E1/B-P3: Begründung einer 403 auch auf dem Teilweg (wie beim Voll-PUT). */
+  const g = grund403(a.status, d);
+  if (g) /** @type {any} */ (f).grund = g;
   return { weiter: false, status: a.status, fehler: f };
 }
 
@@ -1182,10 +1312,11 @@ async function schreibenAusfuehren(beimSchliessen) {
       return;
     }
     /* Abgewiesen (403/409): Angabe verwerfen, lokale Änderung zurücknehmen — Neuladen (F2). */
-    const ausnahmeAbgewiesen = (text) => {
+    const ausnahmeAbgewiesen = (text, grund = null) => {
       if (einmalig === auftrag.ausnahme) einmalig = null;
       auftrag.ausnahme = null;
-      gescheitert = { auftrag, lage: { art: "ausnahmeZurueck", text, status, zeit: new Date().toISOString() } };
+      gescheitert = { auftrag, lage: { art: "ausnahmeZurueck", text, status, zeit: new Date().toISOString(),
+        ...(grund ? { grund } : {}) } };
       if (auftrag.onFehler) auftrag.onFehler(gescheitert.lage);
     };
     /* Review #381 (1): unmittelbar vor dem PUT (synchron bis zum fetch in ruf) — inzwischen anders angemeldet und
@@ -1196,7 +1327,7 @@ async function schreibenAusfuehren(beimSchliessen) {
     auftrag.putGesendet = true;
     const antwort = await ruf("bestand", { method: "PUT",
       ...(beimSchliessen ? { keepalive: true } : {}),
-      ...(abbruch ? { signal: abbruch.signal } : {}),
+      ...(abbruch ? { signal: abbruch.signal } : {}), headers: schichtfolgeKopf(),
       body: JSON.stringify({ bestand: hinaus, etag, durch: auftrag.durch }) });
     status = antwort.status;
     /* Delta-Review #381 (7): Die Antwort gehört zur Anmeldung, mit der der PUT hinausging. Gilt inzwischen eine andere,
@@ -1244,15 +1375,16 @@ async function schreibenAusfuehren(beimSchliessen) {
       else if (konfliktSperre && auftrag.onFehler) auftrag.onFehler(gescheitert.lage);
       return;
     }
-    if (status === 403 && auftrag.ausnahme) { ausnahmeAbgewiesen(String(daten?.fehler || "Abgewiesen.")); return; }
+    /* E1/B-P3: auch auf dem Ausnahmeweg die Begründung einer 403 mitgeben. */
+    if (status === 403 && auftrag.ausnahme) { ausnahmeAbgewiesen(String(daten?.fehler || "Abgewiesen."), grund403(status, daten)); return; }
     if (status !== 200) {
       const f = new Error(daten?.fehler || "Speichern fehlgeschlagen.");
       if (daten && typeof daten.code === "string") f.code = daten.code;
-      if (status === 422 && f.code === KALENDERTAG_CODE) kalendertagAngaben(f, daten);
+      if (status === 422 && (f.code === KALENDERTAG_CODE || f.code === SCHICHTMODELL_CODE || f.code === RUHEZEIT_UNGUELTIG_CODE)) kalendertagAngaben(f, daten);
       /* E1 (Review #397): Die Begründung einer 403 (`text`, etwa „Einteilung am … nicht möglich: Ruhezeit …") geht mit
-         in die Lage. Nur was der Server dieser Sitzung ohnehin sendet (er hält Fremdes dort schon neutral), nur als
-         Zeichenkette, gekürzt; angezeigt als Text. */
-      if (status === 403 && daten && typeof daten.text === "string" && daten.text.trim()) f.grund = daten.text.trim().slice(0, 500);
+         in die Lage (grund403). */
+      const g = grund403(status, daten);
+      if (g) f.grund = g;
       throw f;
     }
     etag = daten.etag;
@@ -1273,6 +1405,16 @@ async function schreibenAusfuehren(beimSchliessen) {
       /* Folgepunkt (1): Text des Servers (welcher Tag), Feld und Bereich — sonst wie bisher. */
       ? { art, text: String(e.text || e.message), status, zeit: new Date().toISOString(),
         feld: typeof e.feld === "string" ? e.feld : null, bereich: kalendertagBereich(e.feld) }
+      /* IMP-6 Oberfläche: Text des Servers (422 mit Feld, 403 als Begründung), Bereich „Schichtmodelle“. */
+      : art === "schichtmodell"
+        ? { art, text: String(e.text || e.grund || e.message), status, zeit: new Date().toISOString(),
+          feld: typeof e.feld === "string" ? e.feld : null, bereich: "Schichtmodelle" }
+      /* WP-22 (Review B zu #631): Einstellung Ruhezeit abgewiesen (422 RUHEZEIT_EINSTELLUNG_UNGUELTIG). Die Leiste
+         (speicherlage.jsx, V4-3b-Schnitt eingefroren) kennt die Lage noch nicht und zeigt die allgemeine; der
+         verständliche Grund des Servers steht als „Begründung“ darunter (nie der Code). Eigene Leiste: offener Punkt. */
+      : art === "ruhezeit"
+        ? { art, text: String(e.message), grund: String(e.text || e.message).slice(0, 500), status, zeit: new Date().toISOString(),
+          feld: typeof e.feld === "string" ? e.feld : null }
       : { art, text: String(e && e.message || e), status, zeit: new Date().toISOString(),
         ...(e && typeof e.grund === "string" ? { grund: e.grund } : {}) } };
     if (auftrag.onFehler) auftrag.onFehler({ ...gescheitert.lage, fehler: e });

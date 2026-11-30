@@ -7,11 +7,13 @@
    ändern). Alle axe-Läufe einer Seite gehen über eine Kette, damit sich Streifen- und Seitenscan nicht überschneiden.
    Der Konfliktdialog „Gleichzeitig bearbeitet“ lässt den Test mit genau dieser Meldung scheitern. */
 import { test as basis, expect } from "@playwright/test";
+import { herkunftFuerTest, codeSchluessel } from "./herkunft.mjs";
+import { zugangEintragen, zugangMaskieren, appZugangLesen, ZUGANG_COOKIE } from "./echtserver.mjs";
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AXE_GATE, AXE_TAGS, ZUGAENGE_VAR } from "./umgebung.mjs";
+import { AXE_GATE, AXE_TAGS, ZUGAENGE_VAR, ZUGANG_POOL, E2E_MODUS, BASIS } from "./umgebung.mjs";
 import { uhrVersetzen, versatzMs } from "./zeitbasis.mjs";
 
 const HIER = path.dirname(fileURLToPath(import.meta.url));
@@ -50,10 +52,24 @@ function seitenBeobachter(tags) {
 /** Jeder Test ein eigener „Rechner“: Hinter Caddy setzt der Proxy die Herkunft; ohne eigenen Kopf zählten die
  *  Bremsen je Herkunft die ganze Suite als einen Besucher. Der Server vertraut 127.0.0.1 als Proxy (global-setup.mjs). */
 export const test = basis.extend({
+  /* Proxy-Zugangsbeschränkung der Live-QA (docs/CADDY-UND-XFF.md Abschnitt 8): im Echtserver-Modus mit CENTRIC_APP_ZUGANG trägt
+     der Browserkontext das Zugangs-Cookie, wie es der Betreiber über /__zugang bekommt. Ein Cookie statt eines Kopfes, weil
+     Navigationen, Dienstarbeiter und Manifest es von selbst mitnehmen und es nur an diesen Host geht. */
+  context: async ({ context }, use) => {
+    const zugang = E2E_MODUS === "echtserver" ? appZugangLesen(process.env) : "";
+    if (zugang) {
+      try { await context.addCookies([{ name: ZUGANG_COOKIE, value: zugang, url: BASIS, secure: true, httpOnly: true, sameSite: "Lax" }]); }
+      catch (e) {
+        const grund = zugangMaskieren(e && e.message, [zugang]);    // Playwright nennt den Cookie-Wert sonst womöglich im Fehler
+        throw new Error("Zugangs-Cookie nicht gesetzt: " + grund);
+      }
+    }
+    await use(context);
+  },
   page: async ({ page }, use, testInfo) => {
-    let h = 7;
-    for (const z of `${testInfo.testId}:${testInfo.retry}`) h = (h * 31 + z.charCodeAt(0)) >>> 0;
-    await page.context().setExtraHTTPHeaders({ "x-forwarded-for": `10.33.${(h >> 8) % 240}.${(h % 254) + 1}` });
+    /* Befund CI #423: früher mit Vorzeichen gerechnet, ungültige Adressen fielen auf 127.0.0.1 zurück (e2e/herkunft.mjs). */
+    /* Echtserver-Modus: keine erfundene Herkunft; der Proxy des Servers setzt sie (e2e/echtserver.mjs). */
+    if (E2E_MODUS === "lokal") await page.context().setExtraHTTPHeaders({ "x-forwarded-for": herkunftFuerTest(testInfo.testId, testInfo.retry) });
     page.setDefaultTimeout(15000);
     page.on("dialog", (d) => d.accept().catch(() => {}));
     await page.addInitScript(uhrVersetzen, versatzMs());            // QS-ZEIT: Browseruhr = Serveruhr (e2e/zeitbasis.mjs)
@@ -92,11 +108,16 @@ async function meldungenAuswerten(page, testInfo) {
   expect(probleme, `axe WCAG 2.2 AA auf Meldungsstreifen @ ${viewport}: serious/critical (keine Ausnahmen)`).toEqual([]);
 }
 
-function code(rolle) {
+/** Zugangscode der Rolle für den laufenden Test: einer aus dem Pool der Rolle, stabil je Test (Befund CI #423, Lastbremse je
+    Code; umgebung.mjs ZUGANG_POOL). Außerhalb eines Tests der Rollenzugang. */
+export function zugangscode(rolle) {
   const alle = JSON.parse(process.env[ZUGAENGE_VAR] || "{}");
   if (!alle[rolle]) throw new Error(`Kein Testzugang für ${rolle} (global-setup.mjs gelaufen?)`);
-  return alle[rolle];
+  let id = "";
+  try { id = basis.info().testId; } catch { /* nicht in einem Test */ }
+  return alle[codeSchluessel(alle, rolle, id, id ? ZUGANG_POOL : 1)];
 }
+const code = zugangscode;
 
 async function tourZu(page) {
   for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
@@ -114,8 +135,13 @@ async function ruhe(page) {
 
 /** Anmeldung über die echte Anmeldeseite mit dem synthetischen Zugang der Rolle. */
 export async function anmelden(page, rolle) {
+  await anmeldenMitCode(page, code(rolle));
+}
+
+/** Dieselbe Anmeldung mit einem gegebenen synthetischen Code (Testumgebung des Planers, e2e/planer-testumgebung.mjs). */
+export async function anmeldenMitCode(page, zugang) {
   await page.goto("/", { waitUntil: "load" });
-  await page.locator("input").first().fill(code(rolle), { timeout: 30000 });
+  await zugangEintragen(page.locator("input").first(), zugang, { timeout: 30000 });  // ohne Wert in Fehlertexten (echtserver.mjs)
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
   await ruhe(page);

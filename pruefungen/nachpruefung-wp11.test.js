@@ -434,6 +434,20 @@ describe("N1: eine verwendete Dienstart löschen", () => {
   });
 });
 
+/* Messtag der Laufzeitprüfungen (N1, B2): fest, nicht `heute`. Seit 2026-11-29
+   rechnet die Einteilungssperre die Ruhe mit der Zeitumstellung (uhrversatz).
+   Ab einem `heute` zwischen Ende November und Ende März reicht der Horizont
+   von 121 Tagen über den letzten Märzsonntag; dort wird aus Spät 12–19 Uhr
+   (Samstag) und Früh 06 Uhr (Sonntag) — nach der Uhr genau 11 h — tatsächlich
+   10 h, und die neue Schichtfolge sperrt zu Recht (z. B. 27./28.3.2027).
+   Diese Sperre prüfen die Zeitumstellungsfälle (ruhezeit-einstellung*.test.js,
+   Z1–Z4); hier geht es um Laufzeit und Schutz bei einer gewöhnlichen
+   Schichtfolge. Deshalb ein Horizont ohne Zeitumstellung (4.5.–1.9.2026),
+   unabhängig vom Tag des Laufs; die Jugendlichen sind an diesem Tag 17 Jahre
+   und einen Monat alt (bis Horizontende minderjährig). */
+const MESSTAG = "2026-05-04";
+const J17_MESS = { geburtstag: "2009-04-04" };
+
 describe("N1 / WP-22: Laufzeit der Nachrechnung", () => {
   /* Seit WP-22 rechnet der Server bei einer strukturellen Änderung nicht nur
      die Schutzprüfung für geschützte Personen nach, sondern die ganze
@@ -445,18 +459,18 @@ describe("N1 / WP-22: Laufzeit der Nachrechnung", () => {
   const szenario = (anzahl, geschuetzt) => {
     const personen = [];
     for (let i = 0; i < anzahl; i++)
-      personen.push(person(`x${i}`, "mitarbeiter", `e${i % 20}`, i < geschuetzt ? (i % 2 ? { mutterschutz: true } : J17) : {}));
+      personen.push(person(`x${i}`, "mitarbeiter", `e${i % 20}`, i < geschuetzt ? (i % 2 ? { mutterschutz: true } : J17_MESS) : {}));
     const altM = { id: "m1", einheiten: Array.from({ length: 20 }, (_, i) => ({ id: `e${i}`, versatzTage: i % 7 })),
       dienstarten: [{ id: "F", start: "06:00", ende: "14:00" }, { id: "S", start: "12:00", ende: "19:00" }, { id: "N", start: "22:00", ende: "06:00" }],
       zyklus: { tage: ["F", "F", "S", "S", "-", "-", "-"] }, anker: "2026-01-05", personen, abweichungen: {}, einstellungen: { ...MEHR, ruhezeit: 11, maxFolge: 6 },
       qualifikationen: [] };
     /* Abweichungen: jede Person an zehn Tagen im Horizont. */
-    for (const p of personen) for (let i = 0; i < 120; i += 12) altM.abweichungen[`${p.id}|${tag(i)}`] = i % 24 ? "F" : "-";
+    for (const p of personen) for (let i = 0; i < 120; i += 12) altM.abweichungen[`${p.id}|${tagePlus(MESSTAG, i)}`] = i % 24 ? "F" : "-";
     const neuM = { ...altM, abweichungen: { ...altM.abweichungen }, zyklus: { tage: ["F", "S", "S", "F", "-", "-", "-"] } };   // wie vom Client: eine Kopie
     /* Der Server läuft dauerhaft: Maßgeblich ist ein warmer Aufruf — das
        Minimum aus drei, damit parallel laufende Prüfdateien die Messung nicht
        verfälschen. Der erste (kalt, ohne JIT) wird nur ausgegeben. */
-    const lauf = () => { const t0 = performance.now(); expect(SD.fachpruefungUebermittlung(altM, neuM, HEUTE)).toBeNull(); return performance.now() - t0; };
+    const lauf = () => { const t0 = performance.now(); expect(SD.fachpruefungUebermittlung(altM, neuM, MESSTAG)).toBeNull(); return performance.now() - t0; };
     const kalt = lauf();
     const warm = Math.min(lauf(), lauf(), lauf());
     console.log(`Nachrechnung ${anzahl} Personen / ${geschuetzt} geschützt / 121 Tage / ${Object.keys(altM.abweichungen).length} Abweichungen: kalt ${kalt.toFixed(1)} ms, warm ${warm.toFixed(1)} ms (${SD.letzteLaufzeit.geprueft} Einteilungen geprüft)`);
@@ -464,7 +478,12 @@ describe("N1 / WP-22: Laufzeit der Nachrechnung", () => {
     return warm;
   };
   it("WP-22: 300 Personen, 120 Tage, Schichtfolge geändert: unter 300 ms", () => {
-    /* Nachtrag WP-22b: Laufzeit in CI hart, lokal (belastete Maschine) eine Warnung — die CI-Grenze bleibt. */
+    /* Nachtrag WP-22b: Laufzeit in CI hart, lokal (belastete Maschine) eine Warnung — die CI-Grenze bleibt.
+       QS-2, Restpaket (Messung 2026-11-23): Der Vorrat auf dem CI-Runner ist belegt. Aus den Logs von 10 erfolgreichen Läufen des Workflows Prüfung
+       (Schritt „Eine Schutzprüfung“, Zeile „Nachrechnung 300 Personen … warm“) stammen diese Werte für `warm` (Minimum aus 3, in ms):
+       78,0 / 84,5 / 43,3 / 76,3 / 57,3 / 74,5 / 69,9 / 65,5 / 64,4 / 84,7 (Median etwa 70, Maximum 84,7; kalt 98 bis 171). Der Vorrat zur Grenze
+       300 ms ist damit mindestens 3,5-fach (Median etwa 4,3-fach). Test und Grenze bleiben unverändert. Lokal unter Last (349 bis 442 ms) gilt
+       weiter nur die Warnung. Wird der Runner langsamer als etwa 3,5-fach, ist die Grenze zu prüfen. */
     const ms = szenario(300, 60);
     if (process.env.CI) expect(ms).toBeLessThan(300);
     else if (ms >= 300) console.warn(`WARNUNG: 300 Personen ${ms.toFixed(1)} ms (in CI wäre das rot)`);
@@ -478,7 +497,7 @@ describe("Review B2: die Nachrechnung blockiert den gemeinsamen Prozess nicht", 
   const gross = () => {
     const personen = [];
     for (let i = 0; i < 2000; i++)
-      personen.push(person(`x${i}`, "mitarbeiter", `e${i % 20}`, i < 300 ? (i % 2 ? { mutterschutz: true } : J17) : {}));
+      personen.push(person(`x${i}`, "mitarbeiter", `e${i % 20}`, i < 300 ? (i % 2 ? { mutterschutz: true } : J17_MESS) : {}));
     const altM = { id: "m1", einheiten: Array.from({ length: 20 }, (_, i) => ({ id: `e${i}`, versatzTage: i % 7 })),
       dienstarten: [{ id: "F", start: "06:00", ende: "14:00" }, { id: "S", start: "12:00", ende: "19:00" }, { id: "N", start: "22:00", ende: "06:00" }],
       zyklus: { tage: ["F", "F", "S", "S", "-", "-", "-"] }, anker: "2026-01-05", personen, abweichungen: {}, einstellungen: { ...MEHR, ruhezeit: 11, maxFolge: 6 },
@@ -488,11 +507,12 @@ describe("Review B2: die Nachrechnung blockiert den gemeinsamen Prozess nicht", 
   it("2000 Personen: kein Block über 50 ms (perf_hooks.monitorEventLoopDelay), Ergebnis wie synchron", async () => {
     const { monitorEventLoopDelay } = await import("node:perf_hooks");
     const { altM, neuM } = gross();
-    const sync = SD.fachpruefungUebermittlung(altM, neuM, HEUTE);
+    const sync = SD.fachpruefungUebermittlung(altM, neuM, MESSTAG);
+    expect(sync).toBeNull();   // volle Nachrechnung, keine frühe Sperre (siehe MESSTAG)
     const messen = async () => {
       const h = monitorEventLoopDelay({ resolution: 5 });
       h.enable();
-      const r = await SD.fachpruefungUebermittlungAsync(altM, neuM, HEUTE, { budgetMs: 60000 });
+      const r = await SD.fachpruefungUebermittlungAsync(altM, neuM, MESSTAG, { budgetMs: 60000 });
       h.disable();
       return { r, maxMs: h.max / 1e6, blockMs: SD.letzteLaufzeit.blockMs };
     };
@@ -515,7 +535,7 @@ describe("Review B2: die Nachrechnung blockiert den gemeinsamen Prozess nicht", 
   }, 120000);
   it("Zeitbudget überschritten: { zeitbudget: true } (der Server antwortet 503)", async () => {
     const { altM, neuM } = gross();
-    expect(await SD.fachpruefungUebermittlungAsync(altM, neuM, HEUTE, { budgetMs: 1 })).toEqual({ zeitbudget: true });
+    expect(await SD.fachpruefungUebermittlungAsync(altM, neuM, MESSTAG, { budgetMs: 1 })).toEqual({ zeitbudget: true });
   }, 60000);
   it("Bremse für Strukturänderungen: höchstens 10 je Raum und Minute", () => {
     const t = 1_000_000;

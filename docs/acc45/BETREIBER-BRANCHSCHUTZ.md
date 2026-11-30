@@ -80,7 +80,10 @@ bei jedem Pull Request und bei jedem Push (`.github/workflows/*.yml`: `pull_requ
 
 | Check | Workflow |
 |---|---|
-| `pruefen` | Prüfung |
+| `pruefen-a` | Prüfung (Pilot f1: früher ein Job `pruefen`, siehe QS-CI-AUFTEILUNG-PILOT-2026-11-24.md) |
+| `pruefen-b` | Prüfung |
+| `pruefen-c` | Prüfung |
+| `browser-abnahme` | Prüfung (fehlte hier bis 2026-11-24; G1 führt ihn schon als Pflicht) |
 | `abhaengigkeiten` | Sicherheit |
 | `geheimnisse` | Sicherheit |
 | `interne-pruefung` | Sicherheit |
@@ -115,7 +118,10 @@ gh api -X POST repos/rinats-png/dienstplaner/rulesets --input - <<'JSON'
     { "type": "required_status_checks", "parameters": {
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
-          { "context": "pruefen",          "integration_id": 15368 },
+          { "context": "pruefen-a",        "integration_id": 15368 },
+          { "context": "pruefen-b",        "integration_id": 15368 },
+          { "context": "pruefen-c",        "integration_id": 15368 },
+          { "context": "browser-abnahme",  "integration_id": 15368 },
           { "context": "abhaengigkeiten",  "integration_id": 15368 },
           { "context": "geheimnisse",      "integration_id": 15368 },
           { "context": "interne-pruefung", "integration_id": 15368 },
@@ -147,8 +153,10 @@ SSOT-Werkzeuge schreiben auf PR-Branches).
 | Bypass-Liste | leer oder nur der genannte Admin-Eintrag im Modus *pull request* |
 
 Claude merkt **nie** nach `main` (verbindliche Vorgabe). Claude braucht hier kein Recht außer Lesen. Ältere
-Empfehlung für `main` und `integration/centric-complete`: `docs/BRANCH-SCHUTZ.md` (klassischer Schutz, gleiche
-Check-Liste; diese Datei hat Vorrang, wo sie abweicht, weil `interne-pruefung` dort noch fehlt).
+Empfehlung für `main` und `integration/centric-complete`: `docs/BRANCH-SCHUTZ.md` (klassischer Schutz). Ihre
+Check-Liste ist nach #514 auf denselben Stand gezogen (`pruefen-a/-b/-c`, `browser-abnahme`, `interne-pruefung`);
+diese Datei hat Vorrang, wo sie abweicht. Wer ein älteres JSON mit dem Check `pruefen` setzt, lässt jeden PR
+dauerhaft auf einen Check warten, den es nicht mehr gibt.
 
 ## 6. Gefahrlos testen (nie gegen die echten Branches)
 Wegwerf-Branches unter `schutztest/`. Ein Fehlschlag kann nichts zerstören.
@@ -162,7 +170,7 @@ Wegwerf-Branches unter `schutztest/`. Ein Fehlschlag kann nichts zerstören.
    git push origin :refs/heads/schutztest/probe                        # erwartet: abgelehnt (GH013)
    ```
 2. **PR-Pflicht und Checks (Form der Integration/main):** Drittes Ruleset `schutztest-pr`, Target `schutztest-pr/*`,
-   Regeln `pull_request` (0 Freigaben) und `required_status_checks` mit `pruefen`.
+   Regeln `pull_request` (0 Freigaben) und `required_status_checks` mit `pruefen-a`.
    `git push origin HEAD:refs/heads/schutztest-pr/probe` **erwartet: abgelehnt** (Änderung nur per Pull Request).
 3. **Aufräumen:** beide Test-Rulesets auf *Disabled* stellen, Branches löschen
    (`git push origin :refs/heads/schutztest/probe`), Test-Rulesets löschen.
@@ -171,6 +179,28 @@ Wegwerf-Branches unter `schutztest/`. Ein Fehlschlag kann nichts zerstören.
 5. **Integration funktional:** Der nächste reguläre PR nach der Einrichtung wird von Claude wie gewohnt mit grünem CI
    gemergt. Gelingt das, ist die PR-/Check-Regel richtig dimensioniert. Meldet GitHub einen fehlenden oder
    „erwarteten“ Check, stimmt die Check-Liste nicht (Abschnitt 4).
+
+### 6a. Wirkungstest Code-Owner-Review (Zielform Integration, Testbranch `testschutz/ziel`)
+Vorschlag, keine Einstellung. CODEOWNERS gilt nur Pfaden der Release-Kette (Quelle: `codeOwnerPfade` in `werkzeug/release-pruefung.mjs`, Gate E14 b). Der Betreiber legt `testschutz/ziel` (mit Kopie von `.github/CODEOWNERS`) an und wendet ein Test-Ruleset an: PR-Pflicht, `require_code_owner_review: true`, `required_approving_review_count: 0`, Pflicht-Check `pruefen-a`, Löschen/Force-Push gesperrt, Bypass leer. Ob GitHub Code-Owner-Review bei 0 Freigaben erzwingt, ist UNBEKANNT und wird mit Test 2 geklärt. Gemergt wird nur auf `testschutz/ziel`.
+
+| Nr. | Test | Befehl (Beispiel) | Erwartet |
+|---|---|---|---|
+| 1 | Gewöhnlicher PR (Doku außerhalb der Pfade) | `gh pr create --base testschutz/ziel`, danach `gh pr merge --squash` nach grüner CI | ohne Betreiberfreigabe integrierbar |
+| 2 | PR mit Kommentarzeile in `deploy/` oder `.github/CODEOWNERS` | wie 1; danach Freigabe durch `rinats-png` (Autor ≠ Inhaber) | ohne Freigabe NICHT integrierbar; mit Freigabe integrierbar |
+| 3 | Maschinenkonto ändert Ruleset | `gh api -X PUT repos/rinats-png/dienstplaner/rulesets/<id>`, `-X DELETE` als `centric-dev-bot` | 403/404; kein Bypass |
+| 4 | Änderung von `.github/CODEOWNERS` selbst | PR nur mit dieser Datei | unterliegt Test-2-Schutz (durch `/.github/`) |
+| 5 | E14-Nachweis | `TZ=UTC npx vitest run pruefungen/release-pruefung.test.js --maxWorkers=1`; `node werkzeug/release-pruefung.mjs` (E14-Teil) | Pflichtpfade einzeln gedeckt, alle Regeln allein `@rinats-png` |
+| 6 | Reine SSOT-Pflege (`docs/acc45/work-packages.json`, `STATUS.md`) | wie 1 | ohne Betreiberfreigabe integrierbar |
+
+**Falls GitHub bei 0 Freigaben keine Code-Owner-Review erzwingt (Test 2 schlägt fehl):** kleinste sichere Alternative (nur Vorschlag): ein Pflicht-Check `release-pfade` als CI-Job, der bei Änderungen in den `codeOwnerPfade` ohne `APPROVED` des Inhabers (Autor ≠ Inhaber, letzter Kopf) rot wird; der Betreiber spielt ihn als Workflow-Patch ein. Eine Freigabezahl pro Pfad kennt GitHub nicht.
+
+**Skript-Ernstprüfung (neu):** `pruefungen/release-skripte-ernst.test.js` (unter CODEOWNERS, Betreiber-Freigabe nötig, gewollt) liest die aus den Workflows aufgerufenen `npm run`-Skripte und wird rot, wenn ein Skript entwertet ist (`|| true`, `;`, `echo`, `exit`, `--passWithNoTests`, `--bail`, `-t`, geleerte Dateiliste, unbekannte Form) oder die Zahl der Testdateien unter die dort eingetragene Mindestzahl fällt (Erhöhung erlaubt). Zusätzlich stehen die Wächter `ci-abdeckung`, `ci-aufteilung`, `verdrahtung`, `sammelpruefung` unter CODEOWNERS. Das Restrisiko unten bleibt für `package.json` selbst: eine Skriptänderung allein macht den Test rot, sobald Form, Optionen (Weißliste, jedes Token streng klassifiziert; Anführungszeichen, `$`, `Datei:Zeile` verboten; `--import` nur mit der Datei aus der Positivliste im Test) oder Dateizahl verletzt sind; nur eine Änderung, die Skript UND Mindestzahl-Tabelle zugleich senkt, berührt den geschützten Test und braucht die Inhaber-Freigabe. Die `--import`-Datei `werkzeug/betreiber-faktor-vorlauf.mjs` (Vorlauf der `pruefung:*-http`-Skripte) steht unter CODEOWNERS. Erlaubte Argumentwörter bei node-Skripten (`--trocken`, `--pruefen`) sind ein bekanntes Restrisiko: im Bestand nutzt nur `pruefung:sammelpruefung` `--trocken` (das Werkzeug ist geschützt). Nicht erfasst (bekanntes Restrisiko, durch Betreibersicht und Review begrenzt): ausgehöhlte oder leere Testdateien (`it.skip`, leerer Inhalt), neue leere `werkzeug/*.mjs` und direkte `npx vitest`-Aufrufe in `betrieb-deploy.yml`, `lieferkette.yml`, `betrieb-sicherung.yml` (deren Tests, z. B. `deploy-skripte.test.js`, sind nicht geschützt).
+
+**Restrisiko:** `package.json` (Test-Skripte), `server.mjs` und `server/lib/schalter.mjs` sind bewusst keine Owner-Pfade. Die Pflicht-Checks hängen an `.github/` (geschützt); ein ausgehöhltes Skript bliebe durch CI-Tests und Review begrenzt. Der Betreiber kann sie später aufnehmen (kostet Freigaben bei vielen PRs).
+
+**Wirkung (Nachrechnung der letzten 40 Merge-PRs):** 5 von 40 hätten die Inhaber-Freigabe gebraucht (#597, #598, #600, #601, #603, alles Release-Strang-PRs); gewöhnliche PRs und SSOT-/STATUS-Pflege sind nicht erfasst.
+
+**CODEOWNERS auf main:** GitHub bewertet einen Release-PR `integration/release-v4` nach `main` gegen die CODEOWNERS des Zielbranches `main`. Dort liegt aktuell keine Datei. **Entschieden 2026-11-30 (Weg C):** kein eigener Vorab-PR (#658 geparkt); `.github/CODEOWNERS` kommen zusammen mit dem ersten Release-PR (`release/rc-v4-r1` nach `main`) nach `main`. Wirkung: Beim Erstwechsel erzwingt GitHub beim Release-PR selbst **keine** Code-Owner-Freigabe (die Datei fehlt auf `main`, solange er offen ist). Je nach Ruleset-Einstellung erzwingt GitHub auch sonst nichts: Soll laut §4/§5 sind 0 Freigaben (`main`: 0, oder 1 mit Admin-Bypass), bei 0 erzwingt GitHub beim rc-PR gar nichts; der Live-Zustand ist **nicht geprüft** (das Maschinenkonto kann ihn nicht lesen). Den Vier-Augen-Schritt ersetzen die unabhängige Prüfung und die ausdrückliche Betreiberfreigabe des **exakten Release-Kopfs** (voller SHA) vor dem Merge: Das ist **Verfahren, nicht technisch erzwungen**. Die SHA-Bindung (`gh pr merge <pr> --merge --match-head-commit <sha>`) bindet nur den Kopf-SHA; sie erzwingt weder Prüfung noch Freigabe. Kein Admin-Override, keine Abschwächung von Ruleset oder CI. Der PR der Freigabedatei und der Listen-PR folgen erst nach dem rc-Merge; ab dann wirkt `CODEOWNERS` auf `main`: GitHub wertet die `CODEOWNERS` des Zielbranches aus. Das Gate E14 liest die Datei dagegen aus dem Kandidaten-Baum. Ablauf: [BETREIBER-ANLEITUNG-ERSTRELEASE.md](BETREIBER-ANLEITUNG-ERSTRELEASE.md) 5.2, 7.1, 7.2, OF-6.
 
 ## 7. Lease nicht blockieren
 Vor dem Setzen: `node werkzeug/koordination.mjs status` (Halter und Epoche notieren). **Nach** dem Setzen von

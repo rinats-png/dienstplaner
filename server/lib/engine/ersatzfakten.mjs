@@ -27,9 +27,10 @@
    Eignung. Rein: keine Uhr außer heute(), kein Zufall, keine Mutation.
    ========================================================================== */
 import { addDays, fenster, uhrversatz } from "../regelwerk.mjs";
-import { rufbereitschaft, RUHEZEIT_GESETZ } from "../fachpruefung.mjs";
+import { rufbereitschaft, ruhezeitWirksam } from "../fachpruefung.mjs";
 import { personTag } from "./plan.mjs";
 import { ersatzVorschlaege, hindernisBefunde, stufeRang } from "./einsatz.mjs";
+import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 
 export const RUHE_REGELN = Object.freeze(["ruhezeitGesetz", "ruhezeitBetrieb"]);
 /** Höchstzahl je Liste (Faktenpaket hat eine Obergrenze). */
@@ -41,9 +42,11 @@ const dienstart = (m, id) => (m.dienstarten || []).find((x) => x.id === id) || n
  * Ruhezeit in Minuten zwischen der Dienstart `da` am Tag `d` und den Diensten der Person an den zwei Tagen davor
  * und danach (Rufbereitschaft zählt nicht, wie in der Fachprüfung). `vor` = die kürzeste Ruhezeit zu einem Dienst
  * davor (null: keiner), `kuerzeste` = die kürzeste über alle Nachbarn (null: keiner).
+ * Zeitumstellung (2026-11-29): Vorgabe `true` — wie Planprüfung und Einsatzsperre (fachpruefung.mjs); vorher rechneten
+ * Near-Miss, Spielraum und Ausfall-Vorschlag nach der Uhr. `{ zeitumstellung: false }` nur noch ausdrücklich.
  * @returns {{ vor: number|null, kuerzeste: number|null }}
  */
-export function ruheZuNachbarn(m, p, d, da, { zeitumstellung = false } = {}) {
+export function ruheZuNachbarn(m, p, d, da, { zeitumstellung = true } = {}) {
   let vor = null, kuerzeste = null;
   if (!da || !da.start || !da.ende || rufbereitschaft(da)) return { vor, kuerzeste };
   const [nStart, nEnde] = fenster(d, da);
@@ -65,12 +68,12 @@ export function ruheZuNachbarn(m, p, d, da, { zeitumstellung = false } = {}) {
 
 /**
  * ruhezeit.ist — die EINE Rechnung der geplanten Ruhezeit vor dem Dienst `da` am Tag `d` (Minuten, gerundet; null: kein
- * Dienst davor). Verhalten wie bisher, nichts geändert: Der Ruhezeitbefund der Planprüfung rechnet mit Zeitumstellung
- * (`{ zeitumstellung: true }`, Rechenkern), Near-Miss, Spielraum, RB-5 und Ausfall-Vorschlag ohne (Vorgabe), damit
- * ist + Spielraum = Grenze bleibt. Ob alle Pfade die Zeitumstellung zählen sollen, ist offen (wp-i20-nachweis.md).
+ * Dienst davor). Seit 2026-11-29 rechnen alle Pfade mit Zeitumstellung (Vorgabe `true`): Ruhezeitbefund der Planprüfung
+ * (Rechenkern), Einsatzsperre (fachpruefung.mjs), Near-Miss, Spielraum, RB-5 und Ausfall-Vorschlag — ist + Spielraum =
+ * Grenze bleibt (vorher waren die letzten vier ohne, die offene Frage aus wp-i20-nachweis.md ist damit beantwortet).
  * @returns {number|null}
  */
-export function ruheIst(m, p, d, da, { zeitumstellung = false } = {}) {
+export function ruheIst(m, p, d, da, { zeitumstellung = true } = {}) {
   const { vor } = ruheZuNachbarn(m, p, d, da, { zeitumstellung });
   return vor === null ? null : Math.round(vor);
 }
@@ -81,14 +84,16 @@ export function ruheIst(m, p, d, da, { zeitumstellung = false } = {}) {
  *   nahe: { personId: string, hinderung: string, spielraumMin: number, ruheVorMin: number|null, punkte: number }[],
  *   andere: number }}
  */
-export function ersatzKandidaten(m, d, dienstId) {
+export function ersatzKandidaten(m, d, dienstId, opt) {
   const da = dienstart(m, dienstId);
   const aus = { datum: d, dienst: dienstId, direkt: [], nahe: [], andere: 0 };
   if (!da) return aus;
-  const grenzeMin = (Number((m.einstellungen || {}).ruhezeit) || RUHEZEIT_GESETZ) * 60;
-  for (const k of ersatzVorschlaege(m, d, dienstId)) {
+  const grenzeMin = ruhezeitWirksam((m.einstellungen || {}).ruhezeit) * 60;   // dieselbe Grenze wie die Einsatzprüfung
+  /* WP-I5: EIN Budget für Suche und Nachprüfung; der äußere Einstieg (mehrere Dienste) übergibt seines in opt.vorgabenBudget. */
+  const vorgabenBudget = (opt && opt.vorgabenBudget) || neuesVorgabenBudget();
+  for (const k of ersatzVorschlaege(m, d, dienstId, undefined, { vorgabenBudget })) {
     if (k.moeglich) { aus.direkt.push({ personId: String(k.person.id), punkte: k.punkte }); continue; }
-    const ernst = hindernisBefunde(m, k.person, d, da).filter((b) => stufeRang(b.stufe) >= 2);
+    const ernst = hindernisBefunde(m, k.person, d, da, { vorgabenBudget }).filter((b) => stufeRang(b.stufe) >= 2);
     const nurRuhe = ernst.length > 0 && ernst.every((b) => RUHE_REGELN.includes(b.regel));
     if (!nurRuhe) { aus.andere++; continue; }
     const { kuerzeste } = ruheZuNachbarn(m, k.person, d, da);

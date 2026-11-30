@@ -74,7 +74,7 @@
    ========================================================================== */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, rename, rm, stat, unlink } from "node:fs/promises";
 import { constants as FS } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { performance } from "node:perf_hooks";
@@ -90,6 +90,15 @@ export const ANFRAGE = "anfrage.json";
 export const ANTWORT = "antwort.json";
 /** So alt darf eine Anfrage höchstens sein (Uhrzeit des Hosts): Reste eines früheren Laufs gelten nicht. */
 export const ANFRAGE_FRISCH_MS = 30_000;
+/** Eine fremde Zwischendatei gilt erst nach so langer Zeit ohne Änderung als
+ *  Absturzrest (Millisekunden, ab letzter Änderung). Ein Schreibvorgang dauert
+ *  Millisekunden — wer eine .tmp-Datei länger als eine Minute liegen lässt,
+ *  läuft nicht mehr. Vorher wäre die Datei eines gleichzeitig laufenden
+ *  Prozesses (Überlappung beim Ausrollen, Hilfswerkzeug ohne Prozesssperre)
+ *  gelöscht worden und sein rename() mit ENOENT gescheitert. Gilt für die
+ *  Ablage (ablage.mjs gibt sie unverändert weiter) und für den Halte-Kanal
+ *  (`aufraeumen`). Nicht zu verwechseln mit ANFRAGE_FRISCH_MS (Alter einer Anfrage). */
+export const FREMDE_TMP_ALTER_MS = 60_000;
 const TOKEN = /^[0-9a-f]{32}$/;
 const GROESSE_MAX = 1024;
 
@@ -319,12 +328,30 @@ async function atomar(/** @type {string} */ datei, /** @type {object} */ inhalt)
   }
 }
 
-/** Reste eines früheren Laufs entfernen: kein Halt über einen Neustart. */
+/**
+ * Reste eines früheren Laufs entfernen: kein Halt über einen Neustart.
+ * Anfrage und Antwort verschwinden immer. Zwischendateien (.tmp): nur, wenn sie seit
+ * FREMDE_TMP_ALTER_MS nicht verändert wurden — unabhängig von der Prozessnummer im Namen.
+ * Server und Werkzeug laufen im Container beide als PID 1; die Kennung unterscheidet sie
+ * dort nicht. Das Werkzeug (haltAnfordern) schreibt seine Anfrage über dieselbe
+ * Zwischendatei im selben Ordner, ohne Prozesssperre, und kann genau jetzt schreiben
+ * (Start des Servers während einer Sicherung); sein rename() soll nicht mit ENOENT
+ * scheitern. Je Datei ein eigener Versuch: ein nicht entfernbarer Eintrag
+ * bricht die Schleife nicht ab.
+ */
 async function aufraeumen(/** @type {string} */ verz) {
   await rm(path.join(verz, ANFRAGE), { force: true });
   await rm(path.join(verz, ANTWORT), { force: true });
-  for (const n of await readdir(verz).catch(() => []))
-    if (n.endsWith(".tmp")) await rm(path.join(verz, n), { force: true }).catch(() => {});
+  const jetztMs = Date.now();
+  for (const n of await readdir(verz).catch(() => [])) {
+    if (!n.endsWith(".tmp")) continue;
+    const datei = path.join(verz, n);
+    try {
+      const { mtimeMs } = await stat(datei);
+      if (jetztMs - mtimeMs < FREMDE_TMP_ALTER_MS) continue;  // könnte noch geschrieben werden
+      await unlink(datei);
+    } catch { /* verschwunden (der andere Prozess war fertig) oder nicht entfernbar: weiter */ }
+  }
 }
 
 /* ---------------------------------------------------------------------------

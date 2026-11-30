@@ -115,7 +115,7 @@ describe("H1: was sperrt, steht an einer Stelle und ist streng", () => {
     expect(Object.isFrozen(W.SPERR_REGELN)).toBe(true);
   });
   it("jeder Befund in hindernisBefunde trägt seinen Schlüssel, sperrt kommt nur aus der Tabelle", () => {
-    const h = funktionAb("function hindernisBefunde(m, p, d, da) {");
+    const h = funktionAb("function hindernisBefunde(m, p, d, da, opt) {");
     expect(h).toContain("sperrt: sperrtArt(");
     expect(h.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/sperrt: true/);
     /* WP-22: Die Fachprüfung der Einteilung steht in server/lib/fachpruefung.mjs
@@ -178,13 +178,15 @@ describe("M1/N1: Befunde nur als Katalogkennung, Betriebsrat ohne Tag und Dienst
       expect(e.verweigert, regel).toMatch(/sperrender Befund/);
     }
   });
-  it("der Betriebsrat sieht nur Zählwerte je Monat, Regel und Stufe, unter 3 als „<3“ (Nachprüfung M1-Rest)", () => {
+  it("der Betriebsrat sieht nur Zählwerte je Monat, Regel und Stufe, unter 5 als „<5“ (k = 5 seit 2026-11-29, Betreiberentscheidung P1; vorher 3) (Nachprüfung M1-Rest)", () => {
     const e = speichern(bestand(), "PL", [neu("x4"), neu("x5", { personId: "a1" }), neu("x6", { personId: "m0" }),
       neu("x7", { befunde: [{ regel: "abwesend", stufe: "achtung" }] })]);
     const br = bestandFuerRolle(e, SITZ.BR).mandanten[0].bestaetigungen;
     expect(br).toEqual([
-      { monat: tag(3).slice(0, 7), regel: "abwesend", stufe: "achtung", anzahl: "<3" },
-      { monat: tag(3).slice(0, 7), regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: 3 }]);
+      { monat: tag(3).slice(0, 7), regel: "abwesend", stufe: "achtung", anzahl: "<5" },
+      /* k = 5 seit 2026-11-29: drei Bestätigungen liegen unter der Mindestgruppe (vorher stand hier 3); „ab k die Zahl“
+         prüft datenschutz-schutz.test.js an der Grenze 4/5. */
+      { monat: tag(3).slice(0, 7), regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: "<5" }]);
     for (const x of br) expect(Object.keys(x).sort()).toEqual(["anzahl", "monat", "regel", "stufe"]);
   });
   it("die Stufe bestimmt der Katalog, nicht der Client (Nachprüfung N3)", () => {

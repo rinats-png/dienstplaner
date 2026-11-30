@@ -288,6 +288,7 @@ auch ohne Sitzung mit **404** und `{ "fehler": "Gibt es nicht." }` (ohne `code`)
 | 422 | Parsercode aus 9 (außer `DATEI_ZU_GROSS`, siehe 413) | upload | Datei nicht lesbar oder nicht unterstützt, kein Teilergebnis |
 | 201 | – | upload | Vorgang angelegt: `vorgang`, `art`, `format`, `blaetter`, `vorgabeBlatt`, `hinweise`, `gueltigBis`, `inaktivMinuten` |
 | 400 | `RUMPF_UNGUELTIG` | analyse, vorschau, uebernahme, verwerfen | kein JSON-Objekt oder größer als 2 MB |
+| 400 | `RUMPF_ZU_TIEF` | analyse, vorschau, uebernahme, verwerfen | Rumpf tiefer als 64 Ebenen (WP-19.5, `server/lib/rumpftiefe.mjs`); Antwort `{ fehler: "Der Rumpf ist zu tief verschachtelt.", text, code }`, geprüft vor jeder Verwendung des Rumpfs |
 | 200 | – | verwerfen | `{ ok: true }`, Vorgang gelöscht |
 | 409 | `BEREITS_UEBERNOMMEN` | analyse, vorschau, uebernahme | Vorgang schon übernommen (`ergebnis`) |
 | 409 | `UEBERNAHME_LAEUFT` | analyse, vorschau | Übernahme dieses Vorgangs läuft |
@@ -323,6 +324,8 @@ Regel wie die Altplan-Vorschau); Modelle nur als Nummer; Personalnummern und Nam
 50 Modelle und 50 unbekannte Bezeichnungen in der Antwort, 20 Zeilennummern je Eintrag, je Blatt höchstens 10.000 Datenzeilen und Summe der Zykluslängen 10.000 (beides vor dem Rechnen geprüft, sonst 422 `PRUEFUMFANG_ZU_GROSS`), `analyse` und `vorschau` dieser Art laufen unter der Bremse „schreiben“ (429); Rumpf-, Zeilen- und
 Parsergrenzen unverändert. Die Übernahme antwortet 422 `ART_NICHT_FREIGEGEBEN` und ändert nichts. Der Personalimport (`art=personal`) ist unverändert und enthält
 keine Modellanalyse. Die Oberfläche zeigt die Modellvorschau nicht.
+
+**Oberfläche (Anmeldekopf).** Jeder Weg unter `/api/import/` verlangt die Sitzung (Bearer-Merkmal, kein Cookie). Die Oberfläche sendet sie über `importAnfrage` in `src/speicher.js` (nur Adressen unter `/api/import/`; 401 beendet die Sitzung wie bei jedem anderen Weg). Ein Aufruf ohne diesen Kopf endet im Browser mit 401 `NICHT_ANGEMELDET` (Befund 2026-11-30, behoben; `pruefungen/import-anmeldekopf.test.js`, `e2e/import-datei.spec.mjs`).
 
 ## 10. Sicherheitsregeln (verbindlich)
 
@@ -361,6 +364,8 @@ Umsetzung: `server/lib/import/org.mjs` (rein), eingebunden in `personen.mjs` und
 
 Umsetzung: `server/lib/import/ki-schnittstelle.mjs`. Prüfung: `pruefungen/import-ki-schnittstelle-imp9.test.js` (`npm run pruefung:import-ki`).
 **Nicht verdrahtet:** kein Import-Modul, kein Endpunkt, kein Server ruft sie auf (Quelltextprüfung); der deterministische Import ist unabhängig von der KI.
+
+**Prüfung nach §13 vor dem Einschalten des Dateiimports (2026-11-30, Schreiber, nicht Betreiber).** Befund: Der Port ist an keiner Stelle von `server/`, `src/`, `werkzeug/` und `server.mjs` eingebunden (Test „Import-Module kennen die KI-Schnittstelle nicht“, Quelltextsuche ohne Kommentare; zusätzlich `git grep` auf `erzeugeKiPort`, `kiVorschlagEinholen`, `KI_PORT_AUS`, `ki-schnittstelle` außerhalb von Dokumentation und Prüfungen: nur die Datei selbst und ein Kommentar in `personen.mjs`). Die 115 Prüfungen der Datei sind grün, darunter die Allowlist-Garantie (Überschriften nur als kanonischer Feldname, sonst „Spalte N“), die Leck-Prüfung, Port aus und Ergebnis nur als Vorschlag. Folge: Der Dateiimport (Parser, Analyse, Vorschau, Übernahme) sendet nichts an einen Anbieter; die Bedingung „§13 geprüft“ ist für ihn erfüllt. Sie gilt **nicht** für eine spätere Verdrahtung: Vor jeder Verdrahtung oder Aktivierung von E-25/E-26 sind §13 und die Allowlist-Garantie erneut zu prüfen. Die Betreiberfreigabe des Server-Schalters `CENTRIC_IMPORT_AKTIV` bleibt davon getrennt.
 
 - **Port** `erzeugeKiPort({ anbieter, konfig, schalter })`; Vorgabe `KI_PORT_AUS` (kein Anbieter, beide Schalter „aus“). Der Anbieter ist ein Adapter nach `intelligence/gateway/anbieter.mjs`. Kein Netz, keine Umgebung, kein Schlüssel im Modul.
 - **Freigabe, alles oder nichts, bei jedem Aufruf:** Notschalter beider Ebenen `"an"` (`gatewayAn`) **und** Freigabe-Gate (`freigabe`, `monatsbudget` > 0, bestätigter AV-Vertrag mit Datum, `freigabeGate`) **und** ein protokollierter Vermerk

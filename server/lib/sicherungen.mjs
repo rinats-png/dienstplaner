@@ -23,7 +23,9 @@ import { raeumen, vorschau, berichtstext, aufbewahrungFehler, datenschutzModus }
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { planFreigabeAktiv } from "./planfreigabe.mjs";
 import { MODULEINSTELLUNGEN_FELDER } from "./branchenmodule.mjs";
+import { KI_FELD } from "./ki-steuerung.mjs";
 import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
+import { RUECKGAENGIG_FELD } from "./planer-rueckgaengig.mjs";
 
 /* Wer Sicherungen seines Betriebs anlegen und sehen darf. Die Leitung
    verwaltet den Betrieb; `kunde` ist der eigene Probierraum mit allen
@@ -44,12 +46,44 @@ const PERSON_GEHEIMNISSE = ["kalenderGeheim", "kalenderVerweis", "kalenderStand"
   "pushSchluessel", "zustellung"];
 
 /** Zeitmarke einer Sicherung: Datum, Uhrzeit, vier Zufallsziffern.
-    Die Ziffern halten zwei Sicherungen derselben Sekunde auseinander. */
-export function markeNeu(jetzt = new Date(), zufall = Math.random) {
+    Die Ziffern halten zwei Sicherungen derselben Sekunde auseinander —
+    allein aber nicht sicher (1:10 000, CI-Check #577): Angelegt wird deshalb
+    nur über sicherungAnlegen (unten). `versuch` rückt die Ziffern weiter. */
+export function markeNeu(jetzt = new Date(), zufall = Math.random, versuch = 0) {
   const zeit = jetzt.toISOString().slice(0, 19).replace(/[:T]/g, "-");
-  return `${zeit}-${String(Math.floor(zufall() * 10000)).padStart(4, "0")}`;
+  const ziffern = (Math.floor(zufall() * 10000) + versuch) % 10000;
+  return `${zeit}-${String(ziffern).padStart(4, "0")}`;
 }
 export const MARKE = /^\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(-\d{4})?$/;
+
+/** Wie oft bei einer belegten Marke neu gebildet wird, bevor das Anlegen scheitert. */
+export const MARKE_VERSUCHE = 50;
+
+/**
+ * Eine Sicherung unter `sicherung:<raum>:<marke>` anlegen — nie über eine
+ * vorhandene. Bis November 2026 schrieben alle Stellen mit setJSON: Zwei
+ * Sicherungen eines Raums in derselben Sekunde mit gleichen Zufallsziffern
+ * überschrieben einander still (CI-Check #577). Jetzt atomar über
+ * setJSONWennNeu (ablage.mjs: link() → EEXIST, auch zwischen Prozessen); ist
+ * die Marke belegt, wird eine neue gebildet (gleiche Sekunde, Ziffern rücken
+ * weiter), höchstens `versuche` Mal — danach Fehler statt Überschreiben.
+ * Gibt die Marke zurück.
+ * @param {{ setJSONWennNeu?: Function }} store
+ * @param {string} raum
+ * @param {any} daten
+ * @param {{ metadata?: object, jetzt?: Date, zufall?: () => number, versuche?: number }} [o]
+ * @returns {Promise<string>}
+ */
+export async function sicherungAnlegen(store, raum, daten,
+  { metadata = {}, jetzt = new Date(), zufall = Math.random, versuche = MARKE_VERSUCHE } = {}) {
+  if (!store || typeof store.setJSONWennNeu !== "function")
+    throw new Error("Sicherung nicht angelegt: Ablage ohne atomares Anlegen.");
+  for (let versuch = 0; versuch < versuche; versuch++) {
+    const marke = markeNeu(jetzt, zufall, versuch);
+    if (await store.setJSONWennNeu(`sicherung:${raum}:${marke}`, daten, { metadata })) return marke;
+  }
+  throw new Error(`Sicherung nicht angelegt: ${versuche} Marken dieser Sekunde sind belegt (nichts überschrieben).`);
+}
 
 /** Der Betrieb dieser Sitzung im gespeicherten Bestand — oder null. */
 export function eigenerBetrieb(bestand, sitzung) {
@@ -209,8 +243,10 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
     return rein;
   });
 
-  const eintrag = { id: `w-${marke || "?"}`, zeit: heute.toLocaleString("de-DE"),
-    text: `Betrieb aus der Sicherung ${marke || "?"} wiederhergestellt` };
+  /* Interne Vorgaben (WP-I4, Review #561 Befund 2): gelten weiter, wie sie heute sind (unten). Weicht die Sicherung ab, steht das im Protokoll. */
+  const vorgabenAbweichend = JSON.stringify(aus.vorgaben) !== JSON.stringify(alt.vorgaben);
+  const eintrag = { id: `w-${marke || "?"}`, zeit: heute.toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
+    text: `Betrieb aus der Sicherung ${marke || "?"} wiederhergestellt${vorgabenAbweichend ? " · interne Vorgaben aus dem aktuellen Stand behalten (nicht aus der Sicherung)" : ""}` };
   const zurueck = { ...aus, id: alt.id, personen,
     protokoll: [eintrag, ...(Array.isArray(alt.protokoll) ? alt.protokoll : [])],
     aenderungen: alt.aenderungen };
@@ -225,6 +261,10 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
     if (feld in alt) zurueck[feld] = alt[feld];
     else delete zurueck[feld];
   }
+  /* Rückgängig-Daten der Planvorschlag- und Verbessern-Übernahme (planerRueckgaengig, WP-I7/WP-I9; Betreiberentscheidung 2026-11-28 a):
+     Sie gehören zu genau dem Plan, auf dem die Übernahme lief. Nach dem Rückspielen ist das nicht mehr dieser Plan — weder der
+     heutige Datensatz (er stammt aus der Zeit VOR dem Rückspiel) noch einer aus der Sicherung darf greifen. Sie entfallen. */
+  delete zurueck[RUECKGAENGIG_FELD];
 
   /* Planfreigabe (WP-23): Die Pflicht samt Wann/Wer gilt weiter, wie sie heute ist — eine alte
      Sicherung (vor WP-23 oder vor der Aktivierung) schaltet den Entwurfsschutz nicht still ab.
@@ -243,11 +283,16 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      kein Modul ohne Bestätigung ein, hebt keinen Regelwert an und kürzt das Protokoll nicht. */
   {
     const z = { ...(zurueck.einstellungen && typeof zurueck.einstellungen === "object" ? zurueck.einstellungen : {}) };
-    for (const f of MODULEINSTELLUNGEN_FELDER) {
+    /* Intelligence-Steuerung (WP-I16): Schalter, Pause und Protokoll gelten weiter, wie sie heute sind —
+       eine alte Sicherung hebt keine Pause des Betriebsrats auf und schaltet nichts ein. */
+    for (const f of [...MODULEINSTELLUNGEN_FELDER, KI_FELD]) {
       if (f in altE) z[f] = altE[f]; else delete z[f];
     }
     if ((zurueck.einstellungen && typeof zurueck.einstellungen === "object") || Object.keys(z).length) zurueck.einstellungen = z;
   }
+  /* Interne Vorgaben (WP-I4): wie die Branchenmodule — sie gelten weiter, wie sie heute sind, samt Modulprotokoll (oben). Aus der Sicherung
+     käme sonst eine Vorgabe an der Löschsperre, am Server-Test und an der Stufengrenze von vorgabenZusammen vorbei. */
+  if ("vorgaben" in alt) zurueck.vorgaben = alt.vorgaben; else delete zurueck.vorgaben;
   /* Moduldaten (zweiter Opus-Review M3, Betreiber-Ergänzung A4):
      - Die Daten eines Moduls, das heute nur lesbar ist (G3), kommen aus dem jetzigen Stand —
        sonst wäre Wiederherstellen ein Umweg am Nur-Lesen vorbei (ohne Ausnahmeweg, ohne Protokoll).

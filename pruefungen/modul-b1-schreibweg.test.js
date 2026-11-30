@@ -481,3 +481,41 @@ describe("Wache und Neuanlage direkt (rein)", () => {
     expect(altmoduldatenVerwerfen(kern)).toBe(kern);
   });
 });
+
+/* ======================================================================== */
+describe("PW-4 (C5) — Postenwechsel gegen den Dienst über den Teilweg POST /api/bestand/teile", { timeout: 300000 }, () => {
+  beforeAll(async () => { S = await server(() => "vorlaeufig"); }, 120000);
+  afterAll(async () => { S = await server(null); }, 120000);
+  /* a1 hat am Testtag den Frühdienst 06:00–14:00 (ausdrückliche Abweichung), a2 ausdrücklich frei. */
+  const WECHSEL = (ab) => [{ posten: "po1" }, { ab, posten: "po2" }];
+  const teil = async (k, schluessel, wert) => {
+    const T = tag(5);
+    const { name, token } = await raum(k, (m) => { m.abweichungen = { [`a1|${T}`]: "F", [`a2|${T}`]: "-" }; });
+    const vorher = await gespeichertM(name);
+    const g = await anfrage("/api/bestand", { token });
+    const kern = { postenPlan: { basis: g.teile.versionen["kern:postenPlan"] ?? null, wert: { ...kopie(g.bestand.mandanten[0].postenPlan), [`${schluessel}|${T}`]: wert } } };
+    const r = await anfrage("/api/bestand/teile", { methode: "POST", token, rumpf: { format: 1, epoche: g.teile.epoche, durch: "Pruefung", kern } });
+    return { r, vorher, nachher: await gespeichertM(name), T };
+  };
+  it("Wechsel außerhalb des Dienstes: abgewiesen mit „Postenwechsel am <Tag>: …“, nichts gespeichert (Leitung und Planung)", async () => {
+    for (const k of ["LT", "PL"]) {
+      const { r, vorher, nachher, T } = await teil(k, "a1", WECHSEL("20:00"));
+      expect(r.status, `${k} ${JSON.stringify(r).slice(0, 200)}`).toBe(403);
+      expect(String(r.text), k).toBe(`Postenwechsel am ${T}: die Zeitpunkte liegen nicht innerhalb des Dienstes (06:00–14:00 Uhr).`);
+      expect(nachher.postenPlan, k).toEqual(vorher.postenPlan);
+    }
+  });
+  it("Wechsel an einem Tag ohne Dienst: abgewiesen („keinen Dienst“), nichts gespeichert", async () => {
+    const { r, vorher, nachher, T } = await teil("LT", "a2", WECHSEL("10:00"));
+    expect(r.status).toBe(403);
+    expect(String(r.text)).toBe(`Postenwechsel am ${T}: die Person hat an diesem Tag keinen Dienst.`);
+    expect(nachher.postenPlan).toEqual(vorher.postenPlan);
+  });
+  it("Gegenprobe: derselbe Wechsel im Dienst (10:00) wird gespeichert", async () => {
+    for (const k of ["LT", "PL"]) {
+      const { r, nachher, T } = await teil(k, "a1", WECHSEL("10:00"));
+      expect(r.status, `${k} ${JSON.stringify(r).slice(0, 200)}`).toBe(200);
+      expect(nachher.postenPlan[`a1|${T}`], k).toEqual(WECHSEL("10:00"));
+    }
+  });
+});

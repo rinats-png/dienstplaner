@@ -306,6 +306,10 @@ async function zaehlerLeeren(s, art, kennung, fenster) {
   await atomarLoeschen([laufend, vorig]);
 }
 
+/** Die Zahlen der Art `zugaenge`; R-A2-1 übernimmt sie unverändert für Einladen und Zurückziehen (siehe GRENZEN). */
+const ZUGAENGE_ZAHLEN = Object.freeze({ versuche: 10, fenster: 600, sperre: 1800, steigend: true, max: 86400,
+  failClosed: true });
+
 /** Grenzen je Endpunkt: wie viele Versuche in wie vielen Sekunden. */
 export const GRENZEN = {
   /* steigend: die Sperre verdoppelt sich mit jeder Wiederholung
@@ -316,9 +320,28 @@ export const GRENZEN = {
        Speicher weiter, damit ein Fehler im Zählerstore nicht die ganze
        Anwendung lahmlegt (bremse()). */
   anmelden:   { versuche: 8,   fenster: 300,  sperre: 300,  steigend: true, max: 7200, failClosed: true, stufeVerfall: 3600 },
-  demo:       { versuche: 20,  fenster: 300,  sperre: 300,  failClosed: true },
+  /* ABN-S2-b (docs/acc45/SICHERHEITSBEWERTUNG-ABN-A2-S2.md §4.5): Einlösen einer Einladung (/api/einladung/annehmen)
+     zählt in einer EIGENEN Art, nicht mehr in `anmelden`. Je Herkunft dieselben Zahlen wie das Anmelden (ohne Sitzung
+     erreichbar, also eine Ratefläche, auch wenn das Token mit 256 Bit nicht ratbar ist), aber eigene Zähler: Eine Flut
+     falscher Zugangscodes sperrt das Einlösen nicht mehr, und eine Flut gegen das Einlösen füllt weder die Herkunft
+     noch `anmelden:gesamt`. Die Gesamtgrenze steht in WEITERE (EINLADUNG_ANNEHMEN_GESAMT). */
+  "einladung-annehmen": { versuche: 8, fenster: 300, sperre: 300, steigend: true, max: 7200, failClosed: true,
+    stufeVerfall: 3600 },
+  demo:      { versuche: 20,  fenster: 300,  sperre: 300,  failClosed: true },
   einrichten: { versuche: 5,   fenster: 600,  sperre: 1800, steigend: true, max: 86400, failClosed: true },
-  zugaenge:   { versuche: 10,  fenster: 600,  sperre: 1800, steigend: true, max: 86400, failClosed: true },
+  zugaenge:   { ...ZUGAENGE_ZAHLEN },
+  /* R-A2-1 (docs/acc45/SICHERHEITSBEWERTUNG-ABN-A2-S2.md §3.5): Einladen und Zurückziehen durch die Leitung zählen
+     nicht mehr in `zugaenge` und damit nicht mehr in dessen installationsweiter Gesamtgrenze (WEITERE.zugaenge), die
+     jetzt nur noch die Betreiberwege speisen. Dieselben Zahlen wie `zugaenge` — keine neue Grenze, nur getrennte Zähler:
+       einladung           Ausstellen je RAUM (kennung), jeder Aufruf nach der Rollenprüfung (wie bisher `zugaenge`).
+       einladung-nachweis  nur Aufrufe MIT Nachweis (Zugangscode, Passwort, Code aus der App), je Raum; trägt die
+                           installationsweite Rategrenze WEITERE["einladung-nachweis"]. Ein stimmender Nachweis nimmt
+                           seinen Gesamtvermerk zurück (vermerkeZuruecknehmen): Dort bleiben nur Fehlversuche.
+       zugang-sperren      Zurückziehen durch die Leitung je BETRIEB (kennungBetrieb), OHNE installationsweite Grenze —
+                           ein sicherheitskritischer Widerruf hängt nicht davon ab, was andere Betriebe tun. */
+  einladung:            { ...ZUGAENGE_ZAHLEN },
+  "einladung-nachweis": { ...ZUGAENGE_ZAHLEN },
+  "zugang-sperren":     { ...ZUGAENGE_ZAHLEN },
   lesen:      { versuche: 300, fenster: 60,   sperre: 60 },
   /* Abrufe eines Kalender-Feeds je GEHEIMNIS (WP-47b). Eigene Art, damit ein
      Kalender-Abruf nicht das Lesen der Anwendung bremst und umgekehrt. 30 je
@@ -472,11 +495,26 @@ export function lesenGrenze(bytes) {
   return Math.max(1, Math.min(GRENZEN.lesen.versuche, Math.floor(LESEN_BYTES_JE_MINUTE / b)));
 }
 
+/**
+ * Installationsweite Grenze für das Einlösen von Einladungen (ABN-S2-b): Anfragen je Fenster (Sekunden), über alle
+ * Herkünfte, nur für /api/einladung/annehmen — getrennt von `anmelden:gesamt`. Vorschlag aus der Bewertung
+ * (§8 Nr. 3): 200 je 300 s wie `anmelden-konto`. Betreiber kann anpassen (Betreiberentscheidung; keine
+ * Umgebungsvariable, Änderung hier und in pruefungen/abn-a2-s2-sicherheit.test.js).
+ */
+export const EINLADUNG_ANNEHMEN_GESAMT = Object.freeze({ versuche: 200, fenster: 300 });
+
 /** Grenzen für die weiteren Zähldimensionen — großzügiger als je Herkunft. */
 export const WEITERE = {
+  /* ABN-S2-b: eigener Gesamtzähler `einladung-annehmen:gesamt`; kein Ziel (das Token nennt vor der Prüfung keinen Raum). */
+  "einladung-annehmen": { gesamt: EINLADUNG_ANNEHMEN_GESAMT },
   anmelden: { ziel: { versuche: 40, fenster: 300 }, gesamt: { versuche: 400, fenster: 300 } },
   einrichten: { gesamt: { versuche: 20, fenster: 600 } },
+  /* Seit R-A2-1 nur noch Betreiberwege (/api/zugaenge, Raumweg, Übersicht, Zurückziehen durch den Betreiber). */
   zugaenge: { gesamt: { versuche: 40, fenster: 600 } },
+  /* R-A2-1: installationsweite Rategrenze für Nachweise beim Ausstellen einer Einladung — derselbe Wert wie bisher
+     (40 je 10 Minuten), aber ein eigener Zähler: Fehlversuche füllen ihn, gelungene Nachweise nehmen ihren Vermerk
+     zurück, Aufrufe ohne Nachweis zählen nicht. Restrisiko (Fehlversuche aus ≥ 4 Räumen): Bewertung §3.5. */
+  "einladung-nachweis": { gesamt: { versuche: 40, fenster: 600 } },
   /* Auch insgesamt gedeckelt — ein verteilter Ansturm soll nicht durchkommen. */
   starten: { gesamt: { versuche: 60, fenster: 3600 } },
   /* Zwei weitere Dimensionen für die Registrierung: dieselbe Adresse aus
@@ -515,6 +553,13 @@ export function kennungPerson(sitzung) {
   const s = sitzung || {};
   const wer = s.person !== null && s.person !== undefined ? `p:${s.person}` : `r:${s.rolle || "?"}`;
   return `s:${kurz(s.bestand ?? "")}:${kurz(`${String(s.mandantId ?? s.betrieb ?? "")}|${wer}`)}`;
+}
+
+/** Die Kennung eines BETRIEBS innerhalb eines Raums (Hashwert): für Zähler, die alle Personen eines Betriebs teilen,
+    aber kein anderer Betrieb (R-A2-1, übernommen aus PR #277). */
+export function kennungBetrieb(sitzung) {
+  const s = sitzung || {};
+  return `s:${kurz(s.bestand ?? "")}:b:${kurz(String(s.mandantId ?? s.betrieb ?? ""))}`;
 }
 
 /** Die Kennung eines Raums/Betriebs für Lastgrenzen (Hashwert, kein Klartext). */
@@ -905,6 +950,10 @@ export function herkunftStreng(req) {
  * dann im Prozessspeicher weiter (degradiert — je Prozess statt je Dienst),
  * und ein unlesbarer Sperreintrag gilt als Sperre. `fehler` im Ergebnis
  * meldet den Ausfall an den Aufrufer.
+ *
+ * `optionen.nurHerkunft` (ABN-S2-a): nur die Herkunft zählen und prüfen — Ziel- und Gesamtgrenze (WEITERE) werden
+ * weder geprüft noch vermerkt. Allein für einen bereits als GÜLTIG erkannten Betreibercode (daten.mjs, anmelden);
+ * Sperre, Stufe und Zähler der Herkunft gelten unverändert.
  */
 export async function bremse(art, kennung, ziel, optionen = {}) {
   const basisG = GRENZEN[art];
@@ -977,7 +1026,7 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
        dauerhaft, sondern bremsen nur für dieses Fenster — sonst könnte
        jemand einen fremden Betrieb absichtlich lahmlegen, indem er dessen
        Zugang mit Fehlversuchen bombardiert. */
-    const w = WEITERE[art];
+    const w = optionen?.nurHerkunft === true ? null : WEITERE[art];
     if (w) {
       if (w.ziel && ziel) {
         const zl = fensterLage(jetztMs, w.ziel.fenster);
@@ -1066,7 +1115,10 @@ export async function bremse(art, kennung, ziel, optionen = {}) {
          Sperre: Scheitert es, bleibt der Speicherzähler die einzige
          Erinnerung (catch unten). */
       await zaehlerLeeren(s, art, kennung, fenster);
-      return { frei: false, wartet: dauer, grund: "zu viele Versuche", stufe };
+      /* `vermerke`: die Ziel-/Gesamtvermerke dieses abgewiesenen Aufrufs (R-A2-1R, Review #536). Bewusst NICHT
+         `zurueck` — bestehende Aufrufer (vermerkeZuruecknehmen/entlasten mit einem gesperrten Ergebnis) bleiben
+         unverändert; nur wer ausdrücklich will, nimmt sie zurück (einladung.mjs). */
+      return { frei: false, wartet: dauer, grund: "zu viele Versuche", stufe, vermerke: zurueck };
     }
     /* Gelegentlich aufräumen, damit die Vermerke nicht mitwachsen. */
     if (Math.random() < 0.02) alteFensterRaeumen(s, art, fenster).catch(() => {});
@@ -1184,6 +1236,8 @@ export function adresseFuersProtokoll(url) {
  * @param {string} [zusatz]
  * @param {{rolle?: string, person?: (string|number|null), weg?: string,
  *          verfahren?: string, herkunft?: string, mandantId?: string, tag?: string}} [wer]
+ * @returns {Promise<boolean>} ob die Zeile geschrieben wurde. Wirft nie — wer darauf angewiesen ist, dass eine Zeile
+ *   wirklich steht (WP-I16, Sicherheitssperre: „begonnen“/Ergebnis), wertet den Rückgabewert aus; alle anderen ignorieren ihn.
  */
 export async function protokoll(art, kennung, ausgang, zusatz, wer) {
   try {
@@ -1217,7 +1271,8 @@ export async function protokoll(art, kennung, ausgang, zusatz, wer) {
        über die Zeit im Eintrag. */
     const marke = `${jetzt.getTime().toString(36)}${randomBytes(5).toString("hex")}`;
     await spur().setJSON(`${tag}/${art}/${marke}`, zeile);
-  } catch { /* Protokollieren darf nie eine Anfrage scheitern lassen */ }
+    return true;
+  } catch { /* Protokollieren darf nie eine Anfrage scheitern lassen */ return false; }
 }
 
 /** Was ist in den letzten Tagen passiert? Für die Betreiberkonsole. */
@@ -1369,11 +1424,15 @@ function notLesen(schluessel) {
  * Die Grenze, die ohne Ablage gilt. Synchron und ohne Wirkung außerhalb des
  * Prozesses.
  *
+ * `nurHerkunft` (ABN-S2-a): nur je Herkunft zählen und prüfen, die Gesamtgrenze weder zählen noch prüfen — allein für
+ * einen bereits als gültig erkannten Betreibercode; die Rücknahme dazu ist notentlasten(…, {nurHerkunft: true}).
+ *
  * @param {string} art
  * @param {string} kennung
+ * @param {{nurHerkunft?: boolean}} [optionen]
  * @returns {{frei: boolean, wartet?: number, dimension?: string}}
  */
-export function notbremse(art, kennung) {
+export function notbremse(art, kennung, { nurHerkunft = false } = {}) {
   const g = NOTGRENZEN[art];
   if (!g) return { frei: true };
   const ms = Date.now();
@@ -1387,6 +1446,7 @@ export function notbremse(art, kennung) {
   const eigene = gewichtet(notZaehlen(`${art}:${kennung}:${f}`, bis),
     notLesen(`${art}:${kennung}:${f - 1}`), lage.anteil);
   if (eigene > g.versuche) return { frei: false, wartet, dimension: "herkunft" };
+  if (nurHerkunft) return { frei: true };
   const alle = gewichtet(notZaehlen(`${art}:gesamt:${f}`, bis),
     notLesen(`${art}:gesamt:${f - 1}`), lage.anteil);
   if (alle > g.gesamt) return { frei: false, wartet, dimension: "gesamt" };
@@ -1404,7 +1464,7 @@ export function notbremse(art, kennung) {
  * @param {string} art
  * @param {string} kennung
  */
-export function notentlasten(art, kennung, { nurGesamt = false } = {}) {
+export function notentlasten(art, kennung, { nurGesamt = false, nurHerkunft = false } = {}) {
   const g = NOTGRENZEN[art];
   if (!g) return;
   const lage = fensterLage(Date.now(), g.fenster);
@@ -1413,8 +1473,12 @@ export function notentlasten(art, kennung, { nurGesamt = false } = {}) {
   /* Zurückgenommen wird im laufenden Fenster; lag der Versuch noch im
      vorigen (Anmeldung über die Grenze hinweg), dort. `nurGesamt`
      (Review-Auflage M1): ein gültiger Code an einer Lastgrenze — der Dienst
-     wird entlastet, die Herkunft nicht. */
-  for (const k of nurGesamt ? [`${art}:gesamt`] : [`${art}:${kennung}`, `${art}:gesamt`]) {
+     wird entlastet, die Herkunft nicht. `nurHerkunft` (ABN-S2-a): Gegenstück zu notbremse(…, {nurHerkunft: true}) —
+     der Gesamtzähler wurde nicht erhöht und wird deshalb nicht verringert (sonst nähme ein Betreiber fremde
+     Fehlversuche aus der Gesamtgrenze). */
+  const schluessel = nurGesamt ? [`${art}:gesamt`]
+    : nurHerkunft ? [`${art}:${kennung}`] : [`${art}:${kennung}`, `${art}:gesamt`];
+  for (const k of schluessel) {
     if (notLesen(`${k}:${f}`) > 0) notZaehlen(`${k}:${f}`, bis, -1);
     else notZaehlen(`${k}:${f - 1}`, bis, -1);
   }
@@ -1450,7 +1514,10 @@ export function notentlasten(art, kennung, { nurGesamt = false } = {}) {
                    steht unter verteiltem Raten; dann gilt wieder das alte Bild).
 
    Betreibercodes sind ausgenommen: Sie tragen den zweiten Faktor, und dessen
-   Fehlversuche bremst genau diese Bremse.
+   Fehlversuche bremst genau diese Bremse. Seit ABN-S2-a zählt ein gültiger
+   Betreibercode nur noch je Herkunft (nicht Ziel, nicht Gesamt) — unter genau
+   den Bedingungen dieses Abschnitts (gueltigeDurchlassen nach
+   sperrAuswertungenAbwarten); die Sperre der Herkunft bleibt für ihn bestehen.
 
    Gleichzeitige Anfragen (Review SI-P7, HOCH): Ein Fehlversuch wird erst gezählt,
    NACHDEM bremse() geantwortet hat — eine Platte später. Ein Bündel aus 200

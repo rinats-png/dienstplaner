@@ -9,6 +9,7 @@ import { zahl } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { besetzung, hindernisse } from "../lib/fachlogik.js";
+import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
 import { darf } from "../lib/berechtigung.js";
 import { OFFEN_STATUS, ausschreibungLage, bewerbbarOhneHinweis } from "../lib/offene-schichten.js";
 
@@ -19,6 +20,7 @@ import { OFFEN_STATUS, ausschreibungLage, bewerbbarOhneHinweis } from "../lib/of
    Person oben steht. Ein Griff, und sie ist eingeteilt.
    ========================================================================== */
 export function OffeneSchichten({ sitz, akt, gehZu }) {
+  const vorgabenBudget = neuesVorgabenBudget();   // ein Vorgaben-Budget je Renderdurchlauf (Review #566), nicht je Eintrag
   const m = sitz.mandant;
   const darfVergeben = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all");
   const [gewaehlt, setGewaehlt] = useState(null);
@@ -68,7 +70,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
                 <div key={i} style={{ display: "flex", alignItems: "center", gap: 14,
                   padding: "13px var(--pad-x)",
                   borderBottom: i < Math.min(5, luecken.length - 1) ? `1px solid ${C.lineSoft}` : "none" }}>
-                  <span style={{ width: 4, alignSelf: "stretch", borderRadius: 2,
+                  <span style={{ width: 4, alignSelf: "stretch", borderRadius: "var(--v4-r-pille)",
                     background: da ? da.farbe : C.line }} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 14.5, fontWeight: 550 }}>
@@ -105,7 +107,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
                     background: an ? C.accentLight : "transparent",
                     borderLeft: `3px solid ${an ? C.accent : "transparent"}`,
                     borderBottom: i < offen.length - 1 ? `1px solid ${C.lineSoft}` : "none" }}>
-                  <span style={{ width: 4, alignSelf: "stretch", minHeight: 34, borderRadius: 2,
+                  <span style={{ width: 4, alignSelf: "stretch", minHeight: 34, borderRadius: "var(--v4-r-pille)",
                     background: da ? da.farbe : C.line }} />
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span style={{ display: "block", fontSize: 14, fontWeight: an ? 640 : 550 }}>
@@ -194,7 +196,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
                           <div style={{ fontSize: 13.5, color: C.dim, marginTop: 10,
                             paddingLeft: 52, lineHeight: 1.5, fontStyle: "italic" }}>„{b.text}"</div>)}
                         {(() => { const dx = m.dienstarten.find((x) => x.id === a.dienstId);
-                          const h = dx ? hindernisse(m, b.person, a.datum, dx) : [];
+                          const h = dx ? hindernisse(m, b.person, a.datum, dx, { vorgabenBudget }) : [];
                           return h.length > 0 && (
                             <div style={{ display: "flex", gap: 7, fontSize: 12.5, color: C.warn, marginTop: 8, paddingLeft: 52, lineHeight: 1.45 }}>
                               <Icon n="warnung" size={14} /><span>mit Hinweis: {h.join(" · ")}</span></div>); })()}
@@ -257,7 +259,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
                       {" "}· {da.start}–{da.ende}</span>}</div>
                 </div>
 
-                <div style={{ padding: "14px 16px", borderRadius: 10,
+                <div style={{ padding: "14px 16px", borderRadius: "var(--v4-r-mittel)",
                   background: moeglich > 0 ? C.okLight : C.warnLight,
                   border: `1px solid ${moeglich > 0 ? C.ok : C.warn}66` }}>
                   <div style={{ fontSize: 14, lineHeight: 1.55,

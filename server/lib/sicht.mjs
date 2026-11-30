@@ -26,8 +26,13 @@ import { RUNDENKOPF, nichtUebernommenNormal } from "./selbstplanung.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
 import { planFreigabeAktiv, istEntwurfstag, laufenderTag } from "./planfreigabe.mjs";
 import { moduleinstellungenSicht } from "./branchenmodule.mjs";
+import { vorgabenBetriebsratSicht, VORGABEN_BETRIEBSRAT_LESEN } from "./vorgaben.mjs";
+import { kiSteuerungSicht, kiSteuerungSichtVoll } from "./ki-steuerung.mjs";
 import { abschlussStatus } from "./monatsabschluss.mjs";
 import { istBetriebsSchluessel, istMonatsSchluessel } from "./isteinfrieren.mjs";
+import { anheftungenLesen } from "./engine/anheften.mjs";
+import { postenIdsVon } from "./modul-posten.mjs";
+import { KLEINGRUPPE_K, kleingruppeK } from "./kleingruppe.mjs";
 
 /* Die vier Entscheidungen. Reduziert heißt: Die Regel ist eine Funktion. */
 export const VOLL = "voll";
@@ -548,6 +553,8 @@ const schutzText = (b) => /Schutz|Einsatzregel|Einsatzeinschränkung|MuSchG|JArb
   .test(`${b && b.quelle || ""} ${b && b.text || ""}`);
 function regelFuerBetriebsrat(x) {
   const k = BEFUND_KATALOG[x.regel];
+  /* WP-I5: Befunde interner Vorgaben bleiben dem Betriebsrat verborgen (Entscheidung 2026-11-25, 1.2: keine Sicht, Schalter AUS). */
+  if (k && k.vorgabe) return "sonstiges";
   if (k) return k.schutz ? SCHUTZ_NEUTRAL : x.regel;
   /* Altbestand ohne Kennung: nie der Wortlaut. */
   if (schutzText(x)) return SCHUTZ_NEUTRAL;
@@ -559,10 +566,16 @@ function regelFuerBetriebsrat(x) {
    Betriebsrat bekommt deshalb nur Zählwerte je Monat, Regel und Stufe —
    keine Einträge, keine Kennungen, keine Aktion, keine Rolle, keine
    Reihenfolge der Bestätigungen (sortiert nach Monat, Regel, Stufe). Unter
-   der Mindestgruppengröße steht „<3" statt der Zahl. Fachlich offen: Ist
-   das für die Mitbestimmung ausreichend, und welche Mindestgröße? */
-export const BR_MINDESTGRUPPE = 3;
-export function bestaetigungenBetriebsrat(w) {
+   der Mindestgruppe steht „<k" statt der Zahl. k: die zentrale Mindestgruppe
+   (kleingruppe.mjs, Betreiberentscheidung 2026-11-29: 5, je Betrieb nur
+   erhöhbar; bis dahin hier eine eigene Konstante 3). Offen (Hinweis,
+   KONZEPT-KLEINGRUPPEN.md E-B3): Die Zähler werden live gezählt — zwei
+   Abrufe vor und nach einer Bestätigung ergeben deren Differenz. */
+/** Untergrenze der Mindestgruppe (kleingruppe.mjs); der Name bleibt für bestehende Aufrufer. */
+export const BR_MINDESTGRUPPE = KLEINGRUPPE_K;
+/** @param {any} w Bestätigungsprotokoll @param {{ betrieb?: any }} [ctx] Sichtkontext (der Betrieb, für eine erhöhte Mindestgruppe) */
+export function bestaetigungenBetriebsrat(w, ctx) {
+  const mindest = kleingruppeK(ctx && ctx.betrieb);
   const zaehler = new Map();
   for (const b of liste(w)) {
     if (!b || typeof b !== "object" || typeof b.datum !== "string") continue;
@@ -577,7 +590,7 @@ export function bestaetigungenBetriebsrat(w) {
   }
   return [...zaehler.values()]
     .sort((a, b) => a.monat.localeCompare(b.monat) || a.regel.localeCompare(b.regel) || String(a.stufe).localeCompare(String(b.stufe)))
-    .map(({ monat, regel, stufe, n }) => ({ monat, regel, stufe, anzahl: n < BR_MINDESTGRUPPE ? `<${BR_MINDESTGRUPPE}` : n }));
+    .map(({ monat, regel, stufe, n }) => ({ monat, regel, stufe, anzahl: n < mindest ? `<${mindest}` : n }));
 }
 
 
@@ -636,7 +649,7 @@ function objekteEigene(w, ctx) {
   const roh = ctx.betrieb && typeof ctx.betrieb.postenPlan === "object" && ctx.betrieb.postenPlan ? ctx.betrieb.postenPlan : {};
   /* Die Objekte leiten sich aus dem Posten-Plan ab: Ohne denselben Filter verriete ein Objekt die Entwurfsplanung. */
   const plan = planOhneEntwurf(roh, ctx);
-  const ids = new Set(Object.entries(plan).filter(([k]) => eigenerSchluessel(k, ctx.ich)).map(([, v]) => v));
+  const ids = new Set(Object.entries(plan).filter(([k]) => eigenerSchluessel(k, ctx.ich)).flatMap(([, v]) => postenIdsVon(v)));
   return objekteMitPosten(w, ids);
 }
 
@@ -655,7 +668,7 @@ export const BETRIEB = {
   /* Einstellungen: alles wie bisher; nur die Branchenmodule (WP-19.0) gekürzt — Beschäftigte und
      Schichtverantwortung ohne Wer, Mitbestimmungsgrundlage und Modulprotokoll, der Betriebsrat ganz
      (moduleinstellungenSicht, server/lib/branchenmodule.mjs; RECHTEMATRIX ²⁹). */
-  einstellungen: [R((w, ctx) => moduleinstellungenSicht(w, ctx.rolle)), R((w, ctx) => moduleinstellungenSicht(w, ctx.rolle))],
+  einstellungen: [R((w, ctx) => kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle)), R((w, ctx) => kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle))],
   /* Die Oberfläche richtet Navigation und Knöpfe danach (darf → m.matrix). */
   matrix: [VOLL, VOLL],
   briefing: [VOLL, VOLL], aufgaben: [VOLL, VOLL], qualifikationen: [VOLL, VOLL],
@@ -748,10 +761,15 @@ export const BETRIEB = {
   rotationen: [R(rotationEigene), WEG],
   /* Pflegequalifikation (WP-19, modul-pflegequal.mjs): Niveaus je Betrieb (Konfiguration, keine Personendaten). Fail-closed. */
   pflegeNiveaus: [WEG, WEG],
-  /* Interne Vorgaben (WP-I4, vorgaben.mjs): Beschäftigte, Schichtverantwortung und Betriebsrat nichts (Mitbestimmung nach
-     § 87 BetrVG offen: eine Lesesicht des Betriebsrats gibt es nicht). Planung sieht das Feld nicht (rechte.mjs nimmt es aus der
-     Sicht); nur org.edit (Leitung, Kundenrolle) liest und schreibt. */
-  vorgaben: [WEG, WEG],
+  /* Interne Vorgaben (WP-I4, vorgaben.mjs): Beschäftigte und Schichtverantwortung nichts. Planung und Leitung lesen den eigenen
+     Betrieb (Betreiberentscheidung 2026-11-25, 1.1); ändern darf nur org.edit (Leitung, Kundenrolle). Betriebsrat: vorläufig nichts
+     (Mitbestimmung nach § 87 BetrVG, rechtliche Rückmeldung offen); die Lesesicht ohne Personenbezug steht hinter
+     VORGABEN_BETRIEBSRAT_LESEN (AUS, 1.2), das Protokoll der Vorgaben ebenso (moduleinstellungenSicht). */
+  vorgaben: [WEG, R((w, ctx) => vorgabenBetriebsratSicht(w, ctx.vorgabenBetriebsrat))],
+  /* Anheften (WP-I7 Teil 6, anheften.mjs): Karte „Person|Tag“ → Stempel. Planung und Leitung (Vollsicht) lesen sie; Beschäftigte,
+     Schichtverantwortung und Betriebsrat nicht. Beschäftigte bekommen seit Teil 7 (Betreiberentscheidung 27.11.) nur den abgeleiteten
+     Hinweis `festEingeplant` an eigenen Einteilungen (bestandSicht), nie die Karte. */
+  angeheftet: [WEG, WEG],
   /* Mehrere Schichtmodelle je Betrieb (IMP-6 Teil 2, schichtzuordnung.mjs): vollständig nur Planung, Leitung und
      Kundenrolle; sie wirken noch nicht auf die Planrechnung. Beschäftigte und Schichtverantwortung (SCHICHT übernimmt die
      Spalte) seit IMP-6 Q4 nur die Modelle ihrer eigenen Zuordnungen ohne Stempel; der Betriebsrat nichts. */
@@ -800,7 +818,8 @@ function leerFuer(feld, wert) {
 }
 
 /** Der Betrieb in der Sicht der Rolle. Unbekannte Felder fallen weg. */
-export function betriebSicht(m, sitzung) {
+/** @param {any} m @param {any} sitzung @param {{ vorgabenBetriebsrat?: boolean }} [optionen] nur für Tests: den Schalter der Betriebsrat-Sicht der Vorgaben setzen */
+export function betriebSicht(m, sitzung, optionen) {
   if (!m || typeof m !== "object") return m;
   const rolle = sitzung.rolle;
   const spalte = rolle === "betriebsrat" ? 1 : 0;
@@ -808,6 +827,7 @@ export function betriebSicht(m, sitzung) {
     rolle, ich: sitzung.person,
     entwurfVerbergen: rolle === "mitarbeiter" && planFreigabeAktiv(m), betrieb: m, laufenderTag: laufenderTag(),
     nurStatus: new Set(liste(m.qualifikationen).filter((q) => q && q.nurStatus).map((q) => q.id)),
+    vorgabenBetriebsrat: optionen && typeof optionen.vorgabenBetriebsrat === "boolean" ? optionen.vorgabenBetriebsrat : VORGABEN_BETRIEBSRAT_LESEN,
   };
   const aus = {};
   for (const [feld, wert] of Object.entries(m)) {
@@ -848,7 +868,31 @@ export function bestandSicht(bestand, sitzung, eigener) {
        nur in der Antwort (wie sichtIstDaten), ein gespeichertes zählt nie. */
     if (sitzung && sitzung.rolle === "mitarbeiter" && planFreigabeAktiv(eigener))
       aus.mandanten[0].sichtEntwuerfe = { heute: laufenderTag() };
+    /* Anheften (WP-I7 Teil 7, Betreiberentscheidung 27.11.): Beschäftigte sehen an ihren EIGENEN Einteilungen den Hinweis „Fest
+       eingeplant“ — nur ein Kennzeichen je eigenem Person|Tag, ohne Wann/Wer, ohne fremde Anheftungen, ohne Protokoll; die Karte
+       selbst bleibt WEG. Nie gespeichert (rechte.mjs abgeleiteteEntfernen, teilweg.mjs NUR_SERVER), keine Rechte daraus. */
+    if (sitzung && sitzung.rolle === "mitarbeiter") {
+      const fest = festEingeplantEigene(eigener, aus.mandanten[0], sitzung.person);
+      if (Object.keys(fest).length) aus.mandanten[0].festEingeplant = fest;
+    }
   }
+  return aus;
+}
+
+/**
+ * „Fest eingeplant“ für die eigene Person: { "<ich>|<JJJJ-MM-TT>": true } für jede aktive Anheftung einer eigenen Einteilung, die in
+ * der Sicht der Person steht (eine verborgene Entwurfseinteilung verrät der Hinweis nicht). Unlesbare Karte: kein Hinweis (nie eine
+ * Aussage, die nicht sicher ist). Rein.
+ * @param {any} roh gespeicherter Betrieb @param {any} sichtBetrieb Betrieb in der Sicht der Person @param {any} ich
+ */
+export function festEingeplantEigene(roh, sichtBetrieb, ich) {
+  const aus = {};
+  if (ich === null || ich === undefined || ich === "") return aus;
+  const l = anheftungenLesen(roh);
+  if (!l.ok) return aus;
+  const abw = sichtBetrieb && sichtBetrieb.abweichungen && typeof sichtBetrieb.abweichungen === "object" ? sichtBetrieb.abweichungen : {};
+  /* Eigene Eigenschaften (Review #605 C-2: kein Schlüssel wie „__proto__“ geht still verloren). */
+  for (const k of l.aktiv) if (eigenerSchluessel(k, ich) && Object.prototype.hasOwnProperty.call(abw, k)) Object.defineProperty(aus, k, { value: true, enumerable: true, writable: true, configurable: true });
   return aus;
 }
 
@@ -1093,7 +1137,7 @@ Object.assign(SCHICHT, {
   objekte: R((w, ctx) => {
     const plan = ctx.betrieb && typeof ctx.betrieb.postenPlan === "object" && ctx.betrieb.postenPlan ? ctx.betrieb.postenPlan : {};
     const ids = new Set(Object.entries(plan)
-      .filter(([k]) => imScopeAm(ctx, schluesselPerson(k), schluesselTag(k), schluesselTag(k), ["eigen", "bereich"])).map(([, v]) => v));
+      .filter(([k]) => imScopeAm(ctx, schluesselPerson(k), schluesselTag(k), schluesselTag(k), ["eigen", "bereich"])).flatMap(([, v]) => postenIdsVon(v)));
     return objekteMitPosten(w, ids);
   }),
   bereichsPlan: R(schichtSchluessel(["eigen", "bereich"])),
@@ -1291,6 +1335,7 @@ export function betriebSichtVoll(m, sitzung) {
   if (!m || typeof m !== "object") return m;
   const aus = nimm(m, VOLL_BETRIEB);
   if (Array.isArray(m.personen)) aus.personen = m.personen.map((p) => vollPersonSicht(p, sitzung.person));
+  if (aus.einstellungen) aus.einstellungen = kiSteuerungSichtVoll(aus.einstellungen);
   return aus;
 }
 

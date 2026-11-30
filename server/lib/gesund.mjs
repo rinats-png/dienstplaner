@@ -33,6 +33,8 @@
      sicherung   Alter der letzten erfolgreichen Sicherung (WP-04), wenn
                  CENTRIC_SICHERUNG_STATUS auf deren Statusdatei zeigt  → warnung
      loeschlauf  letzter Lauf des Löschlaufs (aufraeumen:letzter)      → warnung
+                 dazu Datenschutzlauf: Schutzsicherung gescheitert
+                 (datenschutzlauf:letzter, art „sicherung“)            → warnung
      fehler      gleitende Fehlerzählung (gesund-zaehler.mjs)          → warnung
      widerrufbuch  E-M6: Buch nicht prüfbar oder Widerruf nicht im Buch
                  (widerrufbuch.mjs, widerrufbuchLage)                 → warnung
@@ -58,6 +60,7 @@ import { sperrZustand } from "./raumsperre.mjs";
 import { zaehlung, FENSTER_MS } from "./gesund-zaehler.mjs";
 import { zustellZaehlung, ZAEHL_FENSTER_MS } from "./zustellzaehler.mjs";
 import { zustellKonfiguration } from "./versand.mjs";
+import { raeumeUeberSchwelle } from "./bestandgroesse.mjs";
 
 export const STUFEN = ["ok", "warnung", "kritisch"];
 const rang = (s) => STUFEN.indexOf(s);
@@ -171,17 +174,26 @@ async function loeschlaufPruefen(g, jetzt) {
   let v;
   try { v = await getStore({ name: "centric", consistency: "strong" }).get("aufraeumen:letzter", { type: "json" }); }
   catch { return { stufe: "warnung", text: "Vermerk nicht lesbar" }; }
+  /* Datenschutzlauf (Review #586 B-2): Ließ sich vor dem Löschen eines Raums die Schutzsicherung nicht anlegen,
+     unterblieb dort die fristgebundene Löschung — Warnung. Gezählt werden nur Einträge mit art „sicherung“
+     (datenschutzlauf.mjs); Fristfehler und andere Einträge alarmieren hier wie bisher nicht. Nur die Anzahl. */
+  let sicherungFehler = 0;
+  try {
+    const d = await getStore({ name: "centric", consistency: "strong" }).get("datenschutzlauf:letzter", { type: "json" });
+    if (d && Array.isArray(d.fehler)) sicherungFehler = d.fehler.filter((f) => f && f.art === "sicherung").length;
+  } catch { return { stufe: "warnung", text: "Vermerk nicht lesbar" }; }
   const zeit = v && Date.parse(v.zeit);
   /* Der erste Lauf kommt eine Minute nach dem Start; vorher ist „keiner“
      kein Befund. */
   if (!Number.isFinite(zeit)) {
     const laeuftStunden = (jetzt - START) / 3600000;
-    return { stufe: laeuftStunden > g.loeschlaufWarnungStunden ? "warnung" : "ok", text: "noch kein Lauf" };
+    return { stufe: laeuftStunden > g.loeschlaufWarnungStunden || sicherungFehler > 0 ? "warnung" : "ok", text: "noch kein Lauf",
+      ...(sicherungFehler ? { sicherungFehler } : {}) };
   }
   const stunden = Math.round(((jetzt - zeit) / 3600000) * 10) / 10;
   const fehler = Array.isArray(v.fehler) ? v.fehler.length : 0;
-  return { stufe: stunden > g.loeschlaufWarnungStunden || fehler > 0 ? "warnung" : "ok",
-    alterStunden: stunden, fehler };
+  return { stufe: stunden > g.loeschlaufWarnungStunden || fehler > 0 || sicherungFehler > 0 ? "warnung" : "ok",
+    alterStunden: stunden, fehler, ...(sicherungFehler ? { sicherungFehler } : {}) };
 }
 
 function fehlerPruefen(g, jetzt) {
@@ -207,9 +219,27 @@ function zustellungPruefen(g, jetzt) {
   return { stufe: warn ? "warnung" : "ok", konfiguriert: k, fensterMinuten: ZAEHL_FENSTER_MS / 60000, ...z };
 }
 
+function bestandGroessePruefen() {
+  const z = raeumeUeberSchwelle();
+  return { stufe: z.raeume > 0 ? "warnung" : "ok", ...z };
+}
+
 /* ------------------------------------------------------------------ */
 
 let letzte = null;
+/* B-4 Schritt 2 (C4): Lage des Planer-Rechenpools — nur der Zähler `terminateFrist` (Fäden, deren terminate() die Frist überschritt: der Platz
+   gilt als frei, der Faden lebt womöglich weiter und belegt Speicher). Warnung, nie kritisch. Keine Betriebe, Personen, Kennungen. Der Pool
+   meldet sich selbst an (planer-auftrag.mjs), damit /gesund die Engine nicht lädt; ohne Pool „ok“. */
+let planerLageGeber = /** @type {null | (() => any)} */ (null);
+export function planerLageAnmelden(/** @type {any} */ f) { planerLageGeber = typeof f === "function" ? f : null; }
+function planerLage() {
+  try {
+    const z = planerLageGeber ? planerLageGeber() : null;
+    const n = z && Number.isInteger(z.terminateFrist) ? z.terminateFrist : 0;
+    return n > 0 ? { stufe: "warnung", terminateFrist: n } : { stufe: "ok", terminateFrist: 0 };
+  } catch { return { stufe: "warnung", text: "nicht prüfbar" }; }
+}
+
 /** Die gerade laufende Prüfung — alle gleichzeitigen Aufrufer teilen sie
     (single-flight, Review H1), auch die mit frisch = true. */
 let laufend = null;
@@ -268,7 +298,10 @@ async function pruefenAlle(g, jetzt) {
     sicherung: await sicherungPruefen(g, jetzt),
     loeschlauf: await loeschlaufPruefen(g, jetzt),
     fehler: fehlerPruefen(g, jetzt),
+    planer: planerLage(),
     zustellung: zustellungPruefen(g, jetzt),
+    /* WP-48: Räume ab 4,5 MB (nur Zahl und Höchstwert, keine Raumnamen) — Warnung, nie eine Sperre. */
+    bestandgroesse: bestandGroessePruefen(),
     /* Wiederherstellungsschutz der Sicherungsschlüssel: Warnung (nicht kritisch), wenn CENTRIC_ZUSTAND nicht nutzbar
        ist; dann gilt kein Sicherungsschlüssel, der übrige Dienst ist nicht gestört. */
     schluessel: await zustandPruefen().catch(() => ({ stufe: "warnung", text: "nicht prüfbar" })),

@@ -3,6 +3,8 @@
 import { sicherungenAktionen } from "../../sicherungen-ui.js";
 import * as SP from "../../speicher.js";
 import { heute } from "../../lib/datum.js";
+import { kiSteuerungAktionen } from "../../lib/ki-steuerung-aktionen.js";
+import { planerAktionen } from "../../lib/planer-aktionen.js";
 
 export function aktionenEinstellungen(k) {
   const { mUpd, melde, ref, sitz } = k;
@@ -15,6 +17,10 @@ export function aktionenEinstellungen(k) {
       vorgabeStatus: (id, status) => mUpd((m) => ({ ...m,
         vorgaben: (m.vorgaben || []).map((x) => x.id === id ? { ...x, status } : x) }), status === "aktiv" ? "Vorgabe aktiviert" : "Vorgabe deaktiviert"),
       vorgabeLoeschen: (id) => mUpd((m) => ({ ...m, vorgaben: (m.vorgaben || []).filter((x) => x.id !== id) }), "Vorgabe gelöscht"),
+      /* WP-I16 Teil 1: Steuerung der Intelligence-Funktionen (Hauptschalter, Funktionen, Frage; Pause des Betriebsrats). */
+      ...kiSteuerungAktionen(k),
+      /* WP-I7 Teil 6 Stufe 1: Planer-Schalter, Betriebsmodus, Anheften und Lösen (bestätigt erst nach dem Zurücklesen des Serverstands). */
+      ...planerAktionen(k),
       /* --- Tour und Einstellungen --- */
       /* Wer die Tour ausdrücklich startet, hebt damit auch das frühere
          Wegklicken und Einklappen auf — sonst öffnete sich eine Tour, die
@@ -73,7 +79,7 @@ export function aktionenEinstellungen(k) {
             zeit: new Date().toISOString() }, ...(m.adressAenderungen || [])].slice(0, 200) };
       }, "Anmeldeadresse geändert"),
 
-      sicherungAnlegen: async () => { try { await SP.sicherung(); } catch (e) { melde(e.message); } },
+      sicherungAnlegen: async () => { try { await SP.sicherung(); return true; } catch (e) { melde(e.message); return false; } },
       /* WP-25: Liste und Zurückspielen (sicherungenLaden, zurueckspielen) — die Einstellungen
          reichen sie an SicherungenVerwalten weiter. Fehlten sie hier, bliebe die Liste bei „Lädt …“. */
       ...sicherungenAktionen(SP),

@@ -18,6 +18,8 @@ import { abschlussRecht } from "../server/lib/rechte.mjs";
 import { spurLesen } from "../server/lib/schutz.mjs";
 import { abschlussPersonenRaeumen } from "../server/lib/aufbewahrung.mjs";
 import { LOHNARTEN_STD } from "../server/lib/lohnrechnung.mjs";
+import { datevAusFreeze } from "../server/lib/isteinfrieren.mjs";
+import { istEinfrierenSchema1 } from "../werkzeug/wp16-messung.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-11-05T09:00:00Z";
@@ -737,11 +739,126 @@ describe("Letzte Review-Runde: Fingerabdruck, Verwerfen, Basis des Schreibers, S
     const ohne = await schreibe(false, 1), mit = await schreibe(true, 2);
     expect(mit).toEqual(ohne);
     const g = beginnen(m).mandant;
-    const t0 = performance.now();
-    for (let i = 0; i < 100; i++) hatLaufendeKorrektur(m);
-    expect((performance.now() - t0) / 100).toBeLessThan(5);
+    /* QS-2, Mittelpaket: Der Vertrag „< 5 ms je Aufruf“ bleibt, aber als Minimum der Mittel aus 7 Blöcken zu je 100 Aufrufen statt als
+       Mittel eines einzigen Blocks: Ein Scheduler- oder GC-Stillstand müsste alle 7 Blöcke treffen. Gemessen etwa 0,001 ms je Aufruf (Vorrat etwa 5000-fach)
+       (die Prüfung ist ein Durchlauf über wenige Monatseinträge). Reichweite: Ein Aufwand unter 5 ms je Aufruf bleibt unerkannt;
+       die Absicht „keine Fingerabdruck- oder Differenzrechnung im Schnellpfad“ sichert zusätzlich der Zugriffszähler oben. */
+    let besteMs = Infinity;
+    for (let block = 0; block < 7; block++) {
+      const t0 = performance.now();
+      for (let i = 0; i < 100; i++) hatLaufendeKorrektur(m);
+      besteMs = Math.min(besteMs, (performance.now() - t0) / 100);
+    }
+    expect(besteMs).toBeLessThan(5);
     expect(hatLaufendeKorrektur(g)).toBe(true);
     expect(hatLaufendeKorrektur(m)).toBe(false);
     void korrekturVerwerfen;
+  });
+});
+
+/* ------------------------------ Technische Abnahme 2026-11-29 (Kriterien 2 und 3) ------------------------------ */
+describe("Abnahme: Offline-Stempel während einer offenen Revision; Altbestand ohne Revisionsschema (Schema 1/2)", { timeout: 240000 }, () => {
+  const spurZeilen = async () => {
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const sp = getStore({ name: "centric-spur" });
+    const { blobs } = await sp.list({ prefix: "2026-11-05/schreiben/" });
+    const z = [];
+    for (const bl of blobs) z.push(await sp.get(bl.key, { type: "json" }));
+    return z;
+  };
+  const stempel = (t, art, n, erfasstAm) => anfrage("stempeln", { token: t, rumpf: { art, clientEventId: ID(n), offline: true, erfasstAm, gesendetAm: JETZT } });
+  const offlineEingaenge = async () => (await spurZeilen()).filter((z) => z.ausgang === "erfolg" && /^stempeln (start|ende) · offline$/.test(z.zusatz || "")).length;
+
+  it("offline erfasst (vor Beginn) → Revision offen → Synchronisierung: angenommen, unverfälscht, nie still bestätigt, Wiederholung ohne Doppel, Spur; fließt über die Korrektur in Revision 2 und den Korrekturexport", async () => {
+    const raum = "wp16c-abn-offline";
+    await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [betrieb()] }, { durch: "Pruefung" });
+    const t = { l1: await token("l1", raum), l2: await token("l2", raum), a2: await token("a2", raum) };
+    expect((await abschlussPost(t.l1, { aktion: "abschliessen" })).status).toBe(200);
+    const sicht = (await anfrage("bestand", { methode: "GET", token: t.l1 })).bestand.mandanten[0];
+    expect((await abschlussPost(t.l1, { aktion: "lohnexport", ...FL.lohnexportStand(sicht, OKT), ...TROTZ })).status).toBe(200);
+    const vollR1 = exportZeilenFuer(await mandant(raum), OKT).zeilen;
+    expect((await abschlussPost(t.l1, { aktion: "korrektur-beginnen", anlass: "fehler", grund: "Samstagsdienst von a2 war länger" })).status).toBe(200);
+    const spurVor = await offlineEingaenge();
+
+    /* Samstag 24.10. (ohne Plan): auf dem Gerät offline 06:00 und 14:00 erfasst — vor dem Beginn der Korrektur —, erst jetzt (5.11.) gesendet. */
+    const s1 = await stempel(t.a2, "start", 21, "2026-10-24T04:00:00.000Z");
+    expect(s1.status, s1.roh).toBe(200);
+    const s2 = await stempel(t.a2, "ende", 22, "2026-10-24T12:00:00.000Z");
+    expect(s2.status, s2.roh).toBe(200);
+    const m1 = await mandant(raum);
+    expect(m1.einstempeln["a2|2026-10-24"]).toMatchObject({ start: "06:00", ende: "14:00", ereignisStart: ID(21), ereignisEnde: ID(22) });  // kein Verlust, keine Verfälschung
+    expect(m1.erfassung["a2|2026-10-24"]).toMatchObject({ start: "06:00", ende: "14:00", bestaetigt: false });                         // ungeplant und spät offline ⇒ Prüffall, nie still bestätigt
+    expect(m1.erfassung["a2|2026-10-24"].grund).toMatch(/^UNGEPLANT/);
+    expect(m1.monatsabschluss[OKT].abgewiesen || []).toEqual([]);
+
+    /* Das Gerät sendet dieselben Ereignisse noch einmal (Verbindung abgerissen): nichts doppelt, nichts geändert. */
+    const vorW = JSON.stringify(m1);
+    for (const [art, n, am] of [["start", 21, "2026-10-24T04:00:00.000Z"], ["ende", 22, "2026-10-24T12:00:00.000Z"]]) {
+      const w = await stempel(t.a2, art, n, am);
+      expect([w.status, w.wiederholt], w.roh).toEqual([200, true]);
+    }
+    expect(JSON.stringify(await mandant(raum))).toBe(vorW);
+    expect(await offlineEingaenge() - spurVor).toBe(2);                                                       // Audit: genau die zwei Eingänge
+
+    /* Ohne Bestätigung zählt der Prüffall nicht; die Leitung bestätigt ihn über die Stempelkorrektur; Freigabe durch die zweite Leitung; Revision 2. */
+    const k = await anfrage("stempel-korrektur", { token: t.l1, rumpf: { personId: "a2", datum: "2026-10-24", start: "06:00", ende: "14:00", pause: 30, grund: "Offline-Stempel geprüft und bestätigt" } });
+    expect(k.status, k.roh).toBe(200);
+    const vor = await abschlussPost(t.l2, { aktion: "korrektur-freigeben" });
+    expect([vor.status, vor.code], vor.roh).toEqual([409, KORREKTUR_DIFFERENZ_FEHLT]);
+    expect(vor.differenz.zeilen.map((z) => [z.personalnummer, z.lohnart, z.stunden])).toEqual([["P6", "1430", 8]]);   // genau der Samstag von a2 (Zuschlagsbasis wie im Plan: 8 h; OFFEN, nicht entschieden: E-29 / Frage 10 in wp16c-fragen.md, der Test hält den IST-STAND fest, KEINE Entscheidung)
+    expect((await abschlussPost(t.l2, { aktion: "korrektur-freigeben", differenz: vor.differenz.abdruck })).status).toBe(200);
+    const z2 = await abschlussPost(t.l1, { aktion: "abschliessen", trotzPrueffaellen: true });
+    expect(z2.status, z2.roh).toBe(200);
+    const m2 = await mandant(raum);
+    expect(m2.einstempeln["a2|2026-10-24"]).toMatchObject({ start: "06:00", ende: "14:00", ereignisStart: ID(21), ereignisEnde: ID(22) });  // Original unverändert
+    expect(m2.einstempeln["a2|2026-10-24"].korrekturen).toHaveLength(1);
+    const kz = exportZeilenFuer(m2, OKT);
+    expect(kz).toMatchObject({ revision: 2, korrekturZu: 1 });
+    expect(kz.zeilen.map((z) => [z.personalnummer, z.stunden])).toEqual([["P6", 8]]);
+    const summe = (zeilen) => sa(zeilen, "P6").reduce((s, z) => s + Number(z.stunden), 0);
+    expect(summe(vollR1) + 8).toBeCloseTo(summe(datevAusFreeze(m2, OKT)), 2);                             // Revision 1 + Korrektur = volle Revision 2
+
+    /* Revision 2 zu, noch nicht exportiert: ein weiterer später Offline-Stempel wird abgewiesen (nicht lohnexportiert) und vermerkt. */
+    const s3 = await stempel(t.a2, "start", 23, "2026-10-29T05:00:00.000Z");
+    expect([s3.status, s3.code, s3.lohnexportiert === true], s3.roh).toEqual([409, "MONAT_ABGESCHLOSSEN", false]);
+    const m3 = await mandant(raum);
+    expect(m3.monatsabschluss[OKT].abgewiesen).toEqual([expect.objectContaining({ personId: "a2", datum: "2026-10-29", ereignis: ID(23), offline: true })]);
+    expect(m3.einstempeln["a2|2026-10-29"]).toBeUndefined();
+  });
+
+  it("Altbestand Schema 1 und 2 (vor dem Revisionsschema, ohne revision/revisionen/korrektur, Lohnexport bestätigt): Beginnen 409 KORREKTUR_BASIS_FEHLT, Wiederöffnen 409, später Stempel 409 — sonst bleibt der Bestand byte-gleich (Bibliothek und HTTP)", async () => {
+    const neu = exportiert(zu(betrieb()));
+    const { revision: _r, revisionen: _rv, korrektur: _k, ...ohneRev } = neu.monatsabschluss[OKT];
+    void _r; void _rv; void _k;
+    /* Schema 2: kompakt, Betriebseintrag v 2 */
+    const s2 = { ...neu, monatsabschluss: { [OKT]: { ...ohneRev, schema: 2 } },
+      istEingefroren: { ...neu.istEingefroren, [`*|${OKT}`]: { ...neu.istEingefroren[`*|${OKT}`], v: 2 } } };
+    /* Schema 1: je Tag volle Dienstart-Kopie, kein Betriebs- und kein Monatseintrag, kein schema-Feld */
+    const { schema: _s, ...ohneSchema } = ohneRev;
+    void _s;
+    const s1 = { ...neu, monatsabschluss: { [OKT]: ohneSchema },
+      istEingefroren: { ...Object.fromEntries(Object.entries(neu.istEingefroren).filter(([k]) => !k.includes(`|${OKT}`))), ...istEinfrierenSchema1(neu, OKT) } };
+    expect(Object.keys(s1.istEingefroren).some((k) => /\|2026-10-\d\d$/.test(k) && s1.istEingefroren[k].da)).toBe(true);
+    for (const [name, alt, nr] of [["s1", s1, 31], ["s2", s2, 32]]) {
+      const b = beginnen(alt);
+      expect([b.status, b.code], name).toEqual([409, KORREKTUR_BASIS_FEHLT]);
+      const raum = `wp16c-abn-alt-${name}`;
+      await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [alt] }, { durch: "Pruefung" });
+      const vorher = JSON.stringify(await mandant(raum));
+      const tL = await token("l1", raum);
+      const r = await abschlussPost(tL, { aktion: "korrektur-beginnen", anlass: "fehler", grund: "Altbestand soll korrigiert werden" });
+      expect([r.status, r.code], `${name} ${r.roh}`).toEqual([409, KORREKTUR_BASIS_FEHLT]);
+      const w = await abschlussPost(tL, { aktion: "wiederoeffnen", grund: "Altbestand einfach wiederöffnen" });
+      expect([w.status, w.code], name).toEqual([409, KORREKTUR_ERFORDERLICH]);
+      const f = await abschlussPost(await token("l2", raum), { aktion: "korrektur-freigeben" });
+      expect(f.status, name).toBe(409);
+      expect(JSON.stringify(await mandant(raum)), name).toBe(vorher);
+      const s = await stempel(await token("a1", raum), "start", nr, "2026-10-12T04:00:00.000Z");
+      expect([s.status, s.lohnexportiert], name).toEqual([409, true]);
+      const nachher = await mandant(raum);
+      const { abgewiesen: _ab, ...ohneVermerk } = nachher.monatsabschluss[OKT];
+      void _ab;
+      expect(JSON.stringify({ ...nachher, monatsabschluss: { [OKT]: ohneVermerk } }), name).toBe(vorher);      // nur der Vermerk des abgewiesenen Stempels kommt hinzu
+    }
   });
 });

@@ -178,10 +178,12 @@ describe("Betriebsrat-Auswertung: Wiederöffnen und Korrektur nach der Frist ble
   };
   const betrieb = () => {
     const personen = [], erfassung = {}, einstempeln = {};
-    for (let i = 0; i < 4; i++) {
+    /* k = 5 seit 2026-11-29 (Betreiberentscheidung P1, vorher 3): sechs Personen, fünf mit Ist am 12.05. (a3 ohne,
+       für den ungeplanten Dienst unten) — sonst hielte der Kleingruppenschutz das Ist zurück. */
+    for (let i = 0; i < 6; i++) {
       personen.push({ id: `a${i}`, vorname: "V", nachname: `N${i}`, rolle: "mitarbeiter", bereich: "A", status: "aktiv",
         zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "A" }] });
-      if (i < 3) {
+      if (i !== 3) {
         einstempeln[`a${i}|2026-05-12`] = st("06:00", "15:00");
         erfassung[`a${i}|2026-05-12`] = { start: "06:00", ende: "15:00", bestaetigt: true };
       }
@@ -194,13 +196,23 @@ describe("Betriebsrat-Auswertung: Wiederöffnen und Korrektur nach der Frist ble
   const zeile = (w) => w.zeilen.find((r) => r.monat === "2026-05" && r.einheitId === "A");
   beforeEach(() => auswertungenVergessen());
 
+  it("Kleingruppenschutz k = 5 (P1): vier Personen → Zeile gesperrt, kein Ist; fünf Personen → Ist ausgewiesen", () => {
+    const mit = (ids) => { const b = betrieb(); b.personen = b.personen.filter((x) => ids.includes(x.id)); return b; };
+    const vier = betriebsratAuswertung(mit(["a0", "a1", "a2", "a4"]), SPAET).zeilen.find((r) => r.monat === "2026-05" && r.einheitId === "A");
+    expect(vier).toMatchObject({ personen: "<5", gesperrt: true });
+    expect(vier.istStunden).toBeUndefined();
+    const fuenf = betriebsratAuswertung(mit(["a0", "a1", "a2", "a4", "a5"]), SPAET).zeilen.find((r) => r.monat === "2026-05" && r.einheitId === "A");
+    expect(fuenf.gesperrt).toBe(false);
+    expect([fuenf.istStunden, fuenf.istErfasst]).toEqual([42.5, 5]);
+  });
+
   it("Mai abgeschlossen, ausgegeben; wiedergeöffnet und eine Zeit korrigiert: dieselbe Zahl, istKorrigiert", async () => {
     const ablage = ablageNeu();
     const t0 = Date.now();
     const z0 = abschliessen(betrieb(), { monat: "2026-05" }, WER_L, new Date("2026-06-02T08:00:00Z"), "ma", SPAET);
     if ("status" in z0) throw new Error(z0.grund);
     const vorher = zeile((await warte({ raum: "br16", heute: SPAET, mandant: z0.mandant, ablage, jetzt: t0 })).wert);
-    expect(vorher.istStunden).toBe(25.5);
+    expect(vorher.istStunden).toBe(42.5);                                       // 5 × 8,5
     const w = wiederoeffnen(z0.mandant, { monat: "2026-05", grund: "Nachtrag nach Beschwerde" }, WER_L, new Date("2026-06-20T08:00:00Z"), "w1");
     if ("status" in w) throw new Error(w.grund);
     const k = korrekturAnhaengen(w.mandant, { personId: "a0", datum: "2026-05-12", start: "06:00", ende: "17:00", grund: "Übergabe dauerte zwei Stunden länger" },
@@ -211,7 +223,7 @@ describe("Betriebsrat-Auswertung: Wiederöffnen und Korrektur nach der Frist ble
     if ("status" in z1) throw new Error(z1.grund);
     auswertungenVergessen();
     const nachher = zeile((await warte({ raum: "br16", heute: SPAET, mandant: z1.mandant, ablage, jetzt: t0 + BR_NEUBERECHNUNG_MS + 1000 })).wert);
-    expect(nachher.istStunden).toBe(25.5);
+    expect(nachher.istStunden).toBe(42.5);
     expect(nachher.istKorrigiert).toBe(true);
     expect(vorher.istKorrigiert).toBeUndefined();
   });
@@ -221,17 +233,17 @@ describe("Betriebsrat-Auswertung: Wiederöffnen und Korrektur nach der Frist ble
     b.einstempeln["a3|2026-05-16"] = { ...st("08:00", "12:00"), markierungen: ["UNGEPLANTER_DIENST"] };
     b.erfassung["a3|2026-05-16"] = { start: "08:00", ende: "12:00", bestaetigt: true, ungeplant: true };
     const offen = betriebsratAuswertung(b, SPAET).zeilen.find((r) => r.monat === "2026-05" && r.einheitId === "A");
-    expect(offen.istStunden).toBe(29.5);                                        // 3 × 8,5 + 4
-    expect(offen.istErfasst).toBe(4);
+    expect(offen.istStunden).toBe(46.5);                                        // 5 × 8,5 + 4
+    expect(offen.istErfasst).toBe(6);
     const z = abschliessen(b, { monat: "2026-05" }, WER_L, new Date("2026-06-02T08:00:00Z"), "ma", SPAET);
     if ("status" in z) throw new Error(z.grund);
     expect(z.mandant.istEingefroren["a3|2026-05-16"]).toMatchObject({ std: 4, e: 1 });
     const zu = betriebsratAuswertung(z.mandant, SPAET).zeilen.find((r) => r.monat === "2026-05" && r.einheitId === "A");
-    expect([zu.istStunden, zu.istErfasst]).toEqual([29.5, 4]);                  // nicht doppelt (33,5 / 5)
+    expect([zu.istStunden, zu.istErfasst]).toEqual([46.5, 6]);                  // nicht doppelt (50,5 / 7)
     /* Plan nachträglich geändert: a0 am 12.05. frei, a3 am 16.05. Früh — das Ist des abgeschlossenen Monats bleibt. */
     const umgeplant = { ...z.mandant, abweichungen: { "a0|2026-05-12": "-", "a3|2026-05-16": "F" } };
     const danach = betriebsratAuswertung(umgeplant, SPAET).zeilen.find((r) => r.monat === "2026-05" && r.einheitId === "A");
-    expect([danach.istStunden, danach.istErfasst]).toEqual([29.5, 4]);
+    expect([danach.istStunden, danach.istErfasst]).toEqual([46.5, 6]);
   });
 });
 

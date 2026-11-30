@@ -1,0 +1,199 @@
+{
+  "schema": 1,
+  "hinweis": "Liste unfertiger oder nicht freigegebener Funktionen (REL-1, Gate G3 in werkzeug/release-pruefung.mjs). Keine dieser Variablen darf in einer Release-Vorlage (.env.example, deploy/compose.yml, Dockerfile, deploy/staging-o2/*) aktiv gesetzt sein. Aktiv heißt: Zeile nicht auskommentiert, Wert (auch der Vorgabewert in ${X:-wert}) nicht leer, kein Platzhalter <…> und nach trim/Kleinschreibung nicht aus/false/0/nein/off und nicht in sicherWerte. Ein Eintrag wird erst entfernt, wenn die Funktion fertig und vom Betreiber freigegeben ist. Optional: gruende und vorbedingungen (Text, vor AN zu erledigen); ssotPakete (Paket-IDs aus work-packages.json, G8 prüft, dass sie dort stehen); ssotPrs (nur mit ssotPakete, sonst NO-GO: nicht leere Liste der PR-Nummern genau \"#123\", jede im pr eines genannten Pakets, die der Schalter VOLL deckt; nur diese nennt G8 als „nur hinter Schalter AUS“, teilweise gedeckte PRs gehören nicht hinein; fehlt das Feld, behauptet G8 keine Deckung).",
+  "funktionen": [
+    {
+      "id": "schichtmodell-pflege",
+      "name": "Schichtmodell-Pflege (IMP-6, P2-24 a)",
+      "variablen": [
+        "CENTRIC_SCHICHTMODELL_PFLEGE"
+      ],
+      "stand": "im Code (server/lib/schalter.mjs, #423), Vorgabe AUS, nur genau true schaltet ein",
+      "quelle": "server/lib/schalter.mjs; PR #423",
+      "ssotPakete": [
+        "IMP-6"
+      ]
+    },
+    {
+      "id": "ki-betriebsrat-pause",
+      "name": "Betriebsrat darf die Intelligence-Funktionen pausieren (WP-I16, P2-8 Variante A)",
+      "variablen": [
+        "CENTRIC_KI_BR_PAUSE"
+      ],
+      "stand": "im Code (server/lib/schalter.mjs, kiBetriebsratPauseAn), Vorgabe AUS, nur genau true schaltet ein; nirgends gesetzt, auch nicht in CI",
+      "gruende": [
+        "Neues Schreibrecht des Betriebsrats (nur Pause setzen, nie aufheben); produktive Rechte und endgültige Wiederaktivierungsregeln erst nach rechtlicher Prüfung (Betreiberentscheidung 2026-11-25)."
+      ],
+      "quelle": "server/lib/schalter.mjs; docs/acc45/WP-I16-nachweis.md (WP-I16); docs/acc45/ENTSCHEIDUNGSLISTE.md P2-8"
+    },
+    {
+      "id": "schichtmodell-wirkung",
+      "name": "Schichtmodell-Planwirkung (IMP-6)",
+      "variablen": [
+        "CENTRIC_SCHICHTMODELL_WIRKUNG"
+      ],
+      "stand": "im Code (server/lib/schalter.mjs, schichtmodellWirkungAn; #429, #431, #436), Vorgabe AUS, nur genau true schaltet ein; nirgends gesetzt, auch nicht in CI. Bleibt AUS, bis alle Vorbedingungen erledigt oder entschieden sind",
+      "gruende": [
+        "Bei AN rechnen Plan, Ist offener Monate, Urlaubskonto und Änderungsliste nach den Modellen der Personen; mehrere Folgen davon sind fachlich nicht entschieden (Kategorie C, ENTSCHEIDUNGSLISTE P2-24 b, P2-25 bis P2-31).",
+        "Zwei bekannte Lücken im Code (Review #431, Befund 4 und 5) sind vor AN nicht behoben."
+      ],
+      "vorbedingungen": [
+        "Offline-Merker (Befund 5, Review #431): src/speicher.js (lies, ~Z. 381) übernimmt schichtmodellWirkung und schichtfolgeServer auch aus einer gemerkten Antwort des Dienstarbeiters; nach dem Abschalten rechnet ein Offline-Client weiter mit den Modellen. Vor AN: gemerkte Antwort nicht als Quelle nehmen oder den Speicher beim Abschalten verwerfen.",
+        "Teilzeitprofil (Befund 4, Review #431): teilzeitProfil (src/lib/fachlogik.js, ~Z. 1743) rechnet aus m.zyklus (Betriebsmodell), auch bei AN; gehört zu P2-28.",
+        "Entscheidungen beim Betreiber: P2-24 (b) Versionierung laufender Modelle, P2-25 Auskunft Art. 15, P2-26 Wiederherstellen (Vorbedingung), P2-27 Stichtag, P2-28 Teilzeit und Urlaubskonto im eigenen Modell.",
+        "Entscheidungen aus Review #436 (Teilrollen): P2-29 Mitteilung „eigene Zuordnung“ (mit Datenschutzbeauftragten, einschließlich Ruhezeit-Nebenkanal), P2-30 Ersatzvorschlag, P2-31 Entwurfstage.",
+        "Deploy-Hinweis beim Einschalten: „Clients neu laden“ (veraltete Clients schicken den Kopf x-centric-schichtfolge nicht; IMP-6-MEHRFACHMODELLE.md, Teilrollen, Grenze 1; wie P2-19 e)."
+      ],
+      "quelle": "server/lib/schalter.mjs; docs/acc45/IMP-6-MEHRFACHMODELLE.md (Vorbedingungen vor AN, Teilrollen/Grenzen); docs/acc45/ENTSCHEIDUNGSLISTE.md P2-24 bis P2-31; PR #429, #431, #436",
+      "ssotPakete": [
+        "IMP-6"
+      ]
+    },
+    {
+      "id": "import-dateiweg",
+      "name": "Personalimport (Dateiweg /api/import/*)",
+      "variablen": [
+        "CENTRIC_IMPORT_AKTIV"
+      ],
+      "quelltextKonstanten": [
+        {
+          "datei": "src/lib/import-schnittstelle.js",
+          "name": "IMPORT_DATEI_AKTIV",
+          "sollWert": "true"
+        }
+      ],
+      "stand": "Oberflächenkonstante IMPORT_DATEI_AKTIV seit 2026-11-29 absichtlich true (Betreiberauftrag Vollaktivierung; Sollwert true, damit ein Rückfall auf false als Abweichung auffällt). Der Server bleibt hinter CENTRIC_IMPORT_AKTIV: in keiner Release-Vorlage aktiv (variablen, G3), der Betreiber setzt ihn in der Produktions-.env. Anmeldekopf der Oberfläche behoben und Browser-E2E des Dateiwegs vorhanden (e2e/import-datei.spec.mjs, 2026-11-30); Prüfung IMP-9 §13 am 2026-11-30 durchgeführt (nicht verdrahtet). Offen: Schichtzyklus-Oberfläche, Schichtprüfung am Endpunkt",
+      "quelle": "server/lib/schalter.mjs; docs/acc45/IMPORT-VERTRAG.md; src/lib/import-schnittstelle.js"
+    },
+    {
+      "id": "push",
+      "name": "Push-Mitteilungen (WP-30, E-9)",
+      "variablen": [
+        "VAPID_PUBLIC",
+        "VAPID_PRIVATE"
+      ],
+      "stand": "Einrichtung E-9 offen",
+      "quelle": "docs/acc45/work-packages.json E-9"
+    },
+    {
+      "id": "mail",
+      "name": "E-Mail-Versand (WP-30, E-9)",
+      "variablen": [
+        "RESEND_API_KEY",
+        "CENTRIC_MAIL_WEG",
+        "CENTRIC_SMTP_HOST",
+        "CENTRIC_SMTP_PASSWORT"
+      ],
+      "stand": "Einrichtung E-9 offen",
+      "quelle": "docs/acc45/work-packages.json E-9"
+    },
+    {
+      "id": "dauerlauf",
+      "name": "Dauerlauf (Entwicklungswerkzeug, nie im Betrieb)",
+      "variablen": [
+        "CENTRIC_DAUERLAUF_TESTWORKER",
+        "CENTRIC_DAUERLAUF_UHRDATEI"
+      ],
+      "stand": "nur Entwicklung",
+      "quelle": "werkzeug/dauerlauf.mjs"
+    },
+    {
+      "id": "teilspeicherung",
+      "name": "Teilspeicherung je Segment und Löschlauf-Weg (WP-48.3/48.4)",
+      "variablen": [
+        "CENTRIC_TEILSPEICHERUNG"
+      ],
+      "stand": "aus bis Oberfläche WP-48.5 und Betreiberfreigabe",
+      "quelle": "server/lib/schalter.mjs; docs/acc45/WP48-TEILSPEICHERUNG.md",
+      "ssotPakete": [
+        "WP-48"
+      ],
+      "ssotPrs": [
+        "#342",
+        "#348",
+        "#350"
+      ],
+      "ssotUmfang": "Hinter dem Schalter liegen nur diese Wege: POST /api/bestand/teile und POST /api/loeschlauf (server/funktionen/daten.mjs:1461, :1465, nur mit teilwegAn(), server/lib/schalter.mjs:21, genau true; Teilweg-Nutzung daten.mjs:322) und die Oberfläche des Teilwegs und des Löschlauf-Knopfs (nur mit Fähigkeit teile aus dem GET: src/speicher.js:411-413, :435; src/app/aktionen/ausgaben.js:93, :105). Damit gedeckt: #342, #348, #350 (Oberfläche) und der Löschlauf-Weg aus #346. NUR TEILWEISE gedeckt, aktiver Anteil ohne Schalter: #224 (server/lib/rechte.mjs:1514 zusammenfuehren entfernt abgeleitete Felder aus dem gespeicherten Stand bei jedem vollen PUT; server/lib/arbeitssitzung.mjs:256-257 sitzungsKennung bei jeder Sitzungsprüfung; server/lib/raumloeschung.mjs:249; Umbau des vollen PUT-Wegs in daten.mjs ab :1466) und #346 (gemeinsamer Schreibweg daten.mjs ab :1466 mit Abzweig loeschweg). NICHT gedeckt, aktiv ausgeliefert: #87 (Bestand/Scherben), #271 (Öffnen schreibt nicht), #341 (Kette, an ohne CENTRIC_KETTE_AUS). WP-48 bleibt G8-Blocker bis fertig oder akzeptiertePakete."
+    },
+    {
+      "id": "abschluss-segmentweise",
+      "name": "Monatsabschluss segmentweise / ohne Sperre (WP-48.7)",
+      "variablen": [
+        "CENTRIC_ABSCHLUSS_SEGMENTWEISE",
+        "CENTRIC_ABSCHLUSS_OHNE_SPERRE"
+      ],
+      "stand": "aus bis Messung auf Staging (WP-48.9) und Betreiberfreigabe",
+      "quelle": "server/lib/schalter.mjs",
+      "ssotPakete": [
+        "WP-48"
+      ],
+      "ssotUmfang": "Hinter dem Schalter liegen nur die segmentweisen Zweige des Monatsabschlusses: server/funktionen/daten.mjs:2765 (abschlussOhneSperreAn(), Stufe b) und :2791 (abschlussSegmentweiseAn(), Stufe a); Abfragen server/lib/schalter.mjs:36, :52, genau true, OHNE_SPERRE nur zusammen mit SEGMENTWEISE. NUR TEILWEISE gedeckt, aktiver Anteil ohne Schalter: #322 und #351 haben den vollen Monatsabschluss-Weg in daten.mjs umgebaut (Rechnung als rechnenM, Reihenfolge der Prüfungen); dieser Umbau läuft bei jedem Monatsabschluss, auch mit Schalter AUS. Übrige WP-48-PRs siehe Eintrag teilspeicherung. WP-48 bleibt G8-Blocker bis fertig oder akzeptiertePakete."
+    },
+    {
+      "id": "hilfe-assistent",
+      "name": "Hilfe-Assistent (WP-I23)",
+      "variablen": [
+        "CENTRIC_HILFE_ASSISTENT"
+      ],
+      "stand": "aus bis Betreiberfreigabe",
+      "quelle": "server/lib/schalter.mjs"
+    },
+    {
+      "id": "datenschutzlauf-loeschen",
+      "name": "Datenschutzlauf mit Löschen",
+      "variablen": [
+        "CENTRIC_DATENSCHUTZLAUF"
+      ],
+      "stand": "Betreiberentscheidung offen (W-8, Produktionsweg 3.2)",
+      "quelle": "docs/acc45/PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md",
+      "sicherWerte": [
+        "vorschau"
+      ]
+    },
+    {
+      "id": "lohnexport",
+      "name": "Lohnexport bestätigen, CSV-Datei für die Lohnbuchhaltung und Korrekturrevision nach dem Lohnexport (WP-16, WP-16c)",
+      "variablen": [],
+      "quelltextKonstanten": [
+        {
+          "datei": "server/lib/monatsabschluss.mjs",
+          "name": "LOHNEXPORT_AN",
+          "sollWert": "true"
+        }
+      ],
+      "stand": "AKTIV seit der Betreiberanweisung 2026-11-29 (abends): harte Konstante im Code (nicht über die Umgebung schaltbar), Sollwert true; Lohnexport bestätigen, CSV-Datei und Korrekturrevision laufen für die Leitung (org.edit). Der Eintrag bleibt als Schutz gegen versehentliches Zurückschalten. Offen und gekennzeichnet: Zuschlagsbasis vorläufig (Anwesenheit statt Arbeitszeit nach Pause, WP16C-Q10), Prüfung durch das Lohnbüro steht aus.",
+      "gruende": [
+        "Betreiberanweisung 2026-11-29 (abends): Vollaktivierung aller Funktionen für berechtigte Rollen, auch Lohnexport und Korrekturrevisionen; sie hebt den V4.0-Schnitt (#647) auf. Rechte, Mandantentrennung, Fachprüfungen und Datenverlustschutz bleiben wirksam."
+      ],
+      "vorbedingungen": [
+        "Externe fachliche Prüfung der Zuschlagsbasis durch das Lohnbüro (WP16C-Q10), der Lohnausgabe (Lohnarten, Mehrarbeit A-6) und der Korrekturrevision (WP-16c): offen, die Ausgabe ist als vorläufig gekennzeichnet."
+      ],
+      "quelle": "server/lib/monatsabschluss.mjs; server/funktionen/daten.mjs (POST /api/monatsabschluss); docs/acc45/wp16c-nachweis.md (Abschnitt V4.0-Schnitt, aufgehoben am 2026-11-29)"
+    },
+    {
+      "id": "planer",
+      "name": "Planer: Planvorschlag, Übernahme, Verbessern und Planer-Aggregate (WP-I7, WP-I8, WP-I9)",
+      "variablen": [],
+      "quelltextKonstanten": [
+        {
+          "datei": "server/lib/engine/planer.mjs",
+          "name": "PLANER_AN",
+          "sollWert": "true"
+        },
+        {
+          "datei": "server/lib/engine/planeraggregate.mjs",
+          "name": "PLANER_AGGREGATE_AN",
+          "sollWert": "true"
+        }
+      ],
+      "stand": "AKTIV seit dem Betreiberauftrag 2026-11-29/30 (erster IONOS-Testrelease, synthetische Testbetriebe): harte Konstanten im Code (nicht über die Umgebung schaltbar), Sollwert true; der Eintrag bleibt als Schutz gegen versehentliches Zurückschalten. Die Planvorschlag-Fläche im Monatsplan ist sichtbar; Vorschlag, Übernahme, Rücknahme und Verbessern laufen für Leitung und Planung (plan.edit.all), aber je Betrieb erst mit Hauptschalter, beantworteter Frage nach der Mitbestimmungsvertretung, Planerschalter, ohne Pause und bei Planungsreife; sonst 409 planer-im-betrieb-aus bzw. planer-pausiert. Die Übernahme schreibt nur in nicht veröffentlichte Entwurfsmonate (Sichtbarkeitssperre T0) und versendet keine Mitteilung. Offen: Die Karte „Intelligence: Steuerung“ ist weiter „nicht verfügbar“ (KI_STEUERUNG_PROZESS); Hauptschalter und Frage richtet die Leitung bis dahin über PUT /api/bestand ein (WP-33 Abschn. 7). Die frühere E2E-Testfreigabe (Lade-Haken) ist entfallen.",
+      "gruende": [
+        "Betreiberauftrag 2026-11-29/30: technisch fertige Funktionen für den ersten Testrelease tatsächlich aktivieren und über den Nutzerweg prüfen, auch den Planer; Rollen, Mandantentrennung, Bremse, Spur, Sichtbarkeitssperre und Betriebssteuerung bleiben wirksam."
+      ],
+      "vorbedingungen": [
+        "Fachliche Abnahme des Planers (Rangfolge, Erfüllungsbericht, Aggregate) und Rechtsbewertung (Mitbestimmung, Ruhezeit) vor einem Einsatz mit echten Betrieben: offen; der Testrelease nutzt nur synthetische Testbetriebe."
+      ],
+      "quelle": "server/lib/engine/planer.mjs; server/lib/engine/planeraggregate.mjs; docs/acc45/WP-I7-nachweis.md"
+    }
+  ]
+}

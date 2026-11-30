@@ -1,0 +1,196 @@
+{
+  "schema": 1,
+  "releaseId": "v4-r1",
+  "schnittCommit": "cc12237a166c210b3d567936ec8c6aa5f854e911",
+  "kandidatCommit": null,
+  "digest": null,
+  "umgebung": "produktion",
+  "freigegebenDurch": null,
+  "datum": null,
+  "basisCommit": "274bfa0baca5681f383eea334aab69875f31d5c1",
+  "vorlagenHashes": {
+    ".env.example": "d4480e9b6c7873ae91220e1940f52bccdc1c4e2fd87d927d30b026b4ecb3f3da",
+    "deploy/compose.yml": "8a4ff9f297a97296d4d452252fca9ac1f7552c721799f7d8aa948643f1955058",
+    "deploy/sicherung/env.beispiel": "029bffef91d66986c180afc9f9e6850edcc03048722da6f95402dec92173dc0f",
+    "deploy/sicherung/widerrufbuch.env.beispiel": "318a285fa36a7bfa98b0de38ec526fce78780c7714390c3651e1261b551eb7fd",
+    "deploy/staging-o2/compose.yml": "b916a5c5ba472bc6498c796dca1e22507109aae0d175a36557bbc7352144f882",
+    "deploy/staging-o2/env.staging.beispiel": "3ad413c0cef44271781ab8e7c771eddca2b3a92ded6188b0ac9bf08688156a0a",
+    "deploy/staging-o2/sicherung.env.beispiel": "fcb9203d77f397ccf6da6e22f7fea83ae578c9fc1d3053cffbcb28a055330a2a",
+    "deploy/staging-o2/widerrufbuch.env.beispiel": "7b124bdfc38f41432e48ea626c6880e5b63349820fc895c4eab5438033ab4e26",
+    "Dockerfile": "e321786b9af74aa12347b3799406f2db228c65769829085d6cb49f135cb986b3"
+  },
+  "rueckweg": {
+    "strategie": "r0",
+    "entscheidungO1": null,
+    "entscheidungO2": null
+  },
+  "migration": {
+    "freigegeben": null,
+    "basisCommit": "274bfa0baca5681f383eea334aab69875f31d5c1",
+    "abgedeckt": [
+      "STARTBLOCK",
+      "W-1",
+      "W-2",
+      "W-3",
+      "W-4",
+      "W-5",
+      "W-6",
+      "W-7",
+      "W-8",
+      "W-9"
+    ],
+    "bericht": null
+  },
+  "erstwechselAusnahme": {
+    "widerrufbuchProbe": {
+      "releaseId": "v4-r1",
+      "basisCommit": "274bfa0baca5681f383eea334aab69875f31d5c1",
+      "kandidatCommit": null,
+      "schnittCommit": "cc12237a166c210b3d567936ec8c6aa5f854e911",
+      "digest": null,
+      "nachholFristStunden": 24,
+      "repoFristStunden": 48,
+      "gueltigBis": "2026-12-31",
+      "staging": {
+        "lauf": null,
+        "nachweis": null,
+        "sha256": null
+      },
+      "abbruchBedingungen": [
+        "A-VOR",
+        "A-STG",
+        "A-START",
+        "A-ABN",
+        "A-SICHER",
+        "A-DATEN",
+        "A-BUCH",
+        "A-SICH",
+        "A-PROBE",
+        "A-PROBE-W",
+        "A-BILD",
+        "A-FRIST",
+        "A-REPO",
+        "A-ABLAUF",
+        "A-VIER",
+        "A-HOST"
+      ],
+      "nachholAblage": "docs/acc45/releases/v4-r1/nachhol/",
+      "quittung": null
+    }
+  },
+  "reviewBestaetigt": [],
+  "akzeptiertePakete": [
+    {
+      "id": "WP-16",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus REVIEW bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "WP-19",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus IN_PROGRESS bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "WP-21",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus BLOCKED bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "WP-16c",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus REVIEW bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "WP-48",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus IN_PROGRESS bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "WP-14c",
+      "grund": null
+    },
+    {
+      "id": "WP-19.1",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus IN_PROGRESS bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "WP-19.3",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus BLOCKED bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "WP-19.5",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus BLOCKED bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "WP-19.6",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus BLOCKED bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "WP-19.13",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus IN_PROGRESS bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "E-9",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus READY bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "OPT-4",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus BLOCKED bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "WP-ST1",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus BLOCKED bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "ABN-A2",
+      "grund": null
+    },
+    {
+      "id": "RST-5",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus REVIEW bleibt unverändert; keine Marktfreigabe"
+    }
+  ],
+  "akzeptierteBefunde": [
+    {
+      "id": "WP-14c",
+      "grund": null
+    },
+    {
+      "id": "WP-07b",
+      "grund": null
+    },
+    {
+      "id": "ABN-A2",
+      "grund": null
+    },
+    {
+      "id": "RB-P217",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus BLOCKED bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "ABN-S2",
+      "grund": null
+    },
+    {
+      "id": "RST-3",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus READY bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "RST-5",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus REVIEW bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "GATE-EW3",
+      "grund": "Synthetischer Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Paketstatus BLOCKED bleibt unverändert; keine Marktfreigabe"
+    },
+    {
+      "id": "ABN-S2-b",
+      "grund": null
+    },
+    {
+      "id": "ABN-S2-de",
+      "grund": null
+    },
+    {
+      "id": "K4-P1",
+      "grund": null
+    }
+  ],
+  "akzeptierteCommits": [],
+  "freigegebeneSchalter": []
+}

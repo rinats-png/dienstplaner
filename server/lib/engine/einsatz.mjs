@@ -14,12 +14,18 @@
    beim Laden von fachlogik.js; ohne Haken (Server) gilt null.
    ========================================================================== */
 import { addDays, montag, toMin, dow, dauer, pad, stundengrenzeHinweis } from "../regelwerk.mjs";
-import { einteilungsBefunde, einheitAm, einheitDienst, imDienst, nachtAnteil, nachtschwelle } from "../fachpruefung.mjs";
+import { einteilungsBefunde, einheitAm, einheitDienst, imDienst, nachtAnteil, nachtschwelle, schichtmodellWirkungAktiv,
+  schichtmodellLageAm, schichtfolgeAm, landFuerEinheit } from "../fachpruefung.mjs";
+import { feiertagFuer } from "../isteinfrieren.mjs";
+import { feiertage } from "../feiertage.mjs";
+import { ersatzruheBefunde, sonntagsfreiBefund, sonntagsArbeit, istNachtdienst } from "./befunde.mjs";
 import { istVerfuegbar, zeitraumJahr } from "../istdaten.mjs";
+import { vorgabenBefunde, neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
 import { memo, besetzung, personTag, abwesenheitAm, abwArt, stundenkonto, istStunden, nachweisStand, qualGueltig } from "./plan.mjs";
 import { heute } from "./zeit.mjs";
 import { n1, DOW } from "./textformat.mjs";
+import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
 
 /* Rang der Warnstufen (src/warnstufen.js hält dieselbe Tabelle mit Beschriftung; Test: gleicher Rang). */
 const STUFEN_RANG = { hinweis: 1, achtung: 2, recht: 3 };
@@ -94,8 +100,10 @@ export function wochenStundenGeplant(m, p, d) {
  * oder warnt, steht an genau einer Stelle: SPERR_REGELN in src/warnstufen.js
  * (Review WP-10, H1 — bis zur Fachentscheidung die strenge Kette-B-Variante).
  * `regel` ist der Schlüssel dort.
+ * `opt.vorgabenBudget`: das Rechenbudget des äußeren Einstiegs für interne Vorgaben (WP-I5); ohne eines hat dieser Aufruf sein eigenes.
+ * `opt.vorgabenAutomatisch`: die Einteilung geschieht ohne Mensch (Planungsassistent): ungeprüfte Muss-Vorgaben gelten dann als Achtung.
  */
-export function hindernisBefunde(m, p, d, da) {
+export function hindernisBefunde(m, p, d, da, opt) {
   const g = [];
   /* regel: Schlüssel im Befundkatalog (sperrt oder warnt, BEFUND_KATALOG);
      regelId: Kennung im Regelregister (Fundstelle, Quellenstand) — beides
@@ -147,6 +155,9 @@ export function hindernisBefunde(m, p, d, da) {
   for (const b of bis(["ruhezeitGesetz", "ruhezeitBetrieb", "maxDiensteWoche", "keinAlleindienst", "tagesgrenze"])) fachPush(b);
   /* Branchenmodule (WP-19): Hinweise mit eigener Regelkennung aus dem Register. */
   for (const b of bis(["branche"])) push(b.stufe, b.text, b.quelle, b.art, b.regel, /** @type {any} */ (b).regelId || null);
+  /* Interne Vorgaben des Betriebs (WP-I5): Muss = Achtung mit Bestätigung, Soll = Hinweis, sperrt nie; Budget je Anfrage. */
+  for (const b of vorgabenBefunde(m, p, d, da, { dienstAm: (x, t) => personTag(m, x, t).dienstId || null, einheitAm, abwesendAm: (x, t) => { const ab = abwesenheitAm(m, x.id, t); return ab ? ab.art : null; }, budget: opt && opt.vorgabenBudget, automatisch: !!(opt && opt.vorgabenAutomatisch) }))
+    push(b.stufe, b.text, b.quelle, b.art, b.regel, b.regelId);
   // Dienste in Folge (Einstellung des Betriebs; nur die Oberfläche)
   let lauf = 0;
   for (let i = 1; i <= m.einstellungen.maxFolge + 1; i++) {
@@ -159,10 +170,195 @@ export function hindernisBefunde(m, p, d, da) {
 }
 
 /**
+ * Bestandspersonen eines Tags gegen den Bestand, frisch gerechnet: Jede Person OHNE eigene Einteilung an diesem Tag muss dort denselben
+ * Dienst haben wie im Bestand (Review #572 A1, Posten: eine Einteilung kann eine andere Person aus der Postenbesetzung verdrängen oder
+ * hineinziehen; dann hätte sie einen Dienst, den niemand geprüft hat). Gibt die Zahl der veränderten Personen zurück. Arbeit: P Tagesabfragen
+ * je Stand (der Bestand liegt im Zwischenspeicher). Ohne Posten ändert eine Einteilung keine andere Person (personTag hängt nur über die
+ * Postenbesetzung von anderen ab). Aus planer.mjs hierher (gemeinsam mit planeMonat, Review #577); `liste` (wahlweise) sammelt die
+ * veränderten Personen mit ihrem Dienst vorher und nachher.
+ * @param {any} bestand Bestand als Stand (Abweichungen des Bestands) @param {any} stand @param {string} d @param {{ has: (k: string) => boolean }} eigene Schlüssel personId|tag
+ * @param {{ person: any, vorher: any, nachher: any }[]} [liste]
+ */
+export function verdraengt(bestand, stand, d, eigene, liste) {
+  let n = 0;
+  for (const x of bestand.personen) {
+    if (eigene.has(`${x.id}|${d}`)) continue;
+    const nachher = personTag(stand, x, d).dienstId || null, vorher = personTag(bestand, x, d).dienstId || null;
+    if (nachher !== vorher) { n++; if (liste) liste.push({ person: x, vorher, nachher }); }
+  }
+  return n;
+}
+
+/**
+ * Vorwärtsprüfung einer Einteilung (Betreiberentscheidung 26.11., WP-I5/I7): Eine Einteilung der Person p am Tag d darf an SPÄTEREN Tagen
+ * derselben Person keinen Befund ab Achtung auslösen, den es auf dem Stand davor nicht gab. Einzige einseitige Regel in hindernisBefunde
+ * ist „folge“ (Dienste in Folge, zählt nur rückwärts); Ruhezeit (±2 Tage), Dienste je Woche (ganze Woche) und Vorgaben (Fenster um d)
+ * rechnet die Prüfung am Tag d schon in beide Richtungen. Betroffen sind deshalb nur die zusammenhängenden Diensttage der Person ab d+1,
+ * solange ihr Lauf rückwärts auf dem Stand davor unter maxFolge bleibt (danach bestand der Befund schon; Fenster = maxFolge Tage).
+ * Für jeden dieser Tage wird hindernisBefunde frisch auf beiden Ständen gerufen (keine eigene Regellogik): Befunde ab Achtung ohne
+ * Vorgaben (Regel + Text; Vorgaben sind an d schon symmetrisch geprüft und belasten so kein Monatsbudget); einer, der davor nicht bestand,
+ * lehnt ab. Kosten 2 je Tag, VOR der Arbeit über `leisten(k)` angemeldet (false = Budget leer). Ohne Dienst an d+1: keine Arbeit.
+ * `stand` (wahlweise): der Stand mit der Einteilung; sonst der Stand davor mit der Abweichung p|d = da.
+ * @param {any} vorher Stand ohne die Einteilung @param {any} p @param {string} d @param {any} da @param {(k: number) => boolean} leisten
+ * @param {any} [stand]
+ * @returns {null | "aufwand" | { tag: string, regel: string, text: string }}
+ */
+export function folgeVorwaerts(vorher, p, d, da, leisten, stand) {
+  const max = Number(vorher.einstellungen && vorher.einstellungen.maxFolge);
+  const tage = [];
+  for (let j = 1; j - 1 < max; j++) {
+    const t = addDays(d, j);
+    const id = personTag(vorher, p, t).dienstId;
+    if (!id) break;
+    tage.push({ t, id });
+  }
+  if (!tage.length) return null;
+  if (!leisten(2 * tage.length)) return "aufwand";
+  const neu = stand || { ...vorher, abweichungen: { ...vorher.abweichungen, [`${p.id}|${d}`]: da.id } };
+  const harte = (st, t, dx) => new Set(hindernisBefunde(st, p, t, dx, { vorgabenBudget: neuesVorgabenBudget(/** @type {any} */ (0)), vorgabenAutomatisch: false })
+    .filter((b) => stufeRang(b.stufe) >= 2 && !String(b.regel).startsWith("vorgabe")).map((b) => `${b.regel}|${b.text}`));
+  for (const { t, id } of tage) {
+    const dx = vorher.dienstarten.find((x) => x.id === id);
+    if (!dx) return { tag: t, regel: "unbekannt", text: "Dienst unbekannt (nicht prüfbar)" };   // fail-closed
+    const alt = harte(vorher, t, dx);
+    for (const k of harte(neu, t, dx)) if (!alt.has(k)) return { tag: t, regel: k.slice(0, k.indexOf("|")), text: k.slice(k.indexOf("|") + 1) };
+  }
+  return null;
+}
+
+/** Budget der Planbefunde je Aufruf (planeMonat, Planer) in Personentagen: Obergrenze, Begründung und Messung im Nachweis (WP-I7). */
+export const PLANBEFUND_GRENZE = 40000000;
+const LAENDER_KENNUNG = new Set(["BW", "BY", "BE", "BB", "HB", "HH", "HE", "MV", "NI", "NW", "RP", "SL", "SN", "ST", "SH", "TH"]);
+/** Ersatzruhe-Fristen in Tagen (§ 11 Abs. 3 ArbZG; regelwerk.mjs ERSATZ_TAGE_*): ein Anspruch erreicht Tage im Abstand frist − 1. */
+const ERSATZ_WEITE_SONNTAG = 13, ERSATZ_WEITE_FEIERTAG = 55;
+/** Rand der Prüfansicht für die Zuordnung (ersatzruheBefunde: RAND 56) und die Reichweite, in der eine Einteilung eine Monatsansicht
+    berühren kann (Rand + Suche eines Anspruchs am Rand). */
+const ERSATZ_RAND = 56, ERSATZ_REICHWEITE = ERSATZ_RAND + ERSATZ_WEITE_FEIERTAG;
+/** Länder des Betriebs (Sitz und Standorte): landFuerEinheit liefert für jede Person eines davon. */
+const laenderDes = (m) => [...new Set([m.bundesland, ...((m.standorte || []).map((s) => s && s.bundesland))].filter(Boolean))];
+/** Feiertage in a … b, vereinigt über alle Länder des Betriebs (Obergrenze für jede Person). */
+const feiertageIn = (m, a, b) => {
+  const s = new Set();
+  for (let y = Number(a.slice(0, 4)); y <= Number(b.slice(0, 4)); y++) for (const l of laenderDes(m)) for (const t of Object.keys(feiertage(y, l))) if (t >= a && t <= b) s.add(t);
+  return s.size;
+};
+
+/** Erster und letzter Tag des Kalendermonats von t. */
+const monatVon = (t) => `${t.slice(0, 7)}-01`;
+const monatBis = (t) => { const [y, m] = t.slice(0, 7).split("-").map(Number); return addDays(m === 12 ? `${y + 1}-01-01` : `${y}-${pad(m + 1)}-01`, -1); };
+/** Monatsansichten (Prüfansicht je Kalendermonat), deren Rechnung den Tag d lesen kann: d in [Monatsanfang − 111, Monatsende + 111]. */
+const monateUm = (d) => { const l = []; for (let f = monatVon(addDays(d, -ERSATZ_REICHWEITE)); f <= addDays(d, ERSATZ_REICHWEITE); f = addDays(monatBis(f), 1)) l.push([f, monatBis(f)]); return l; };
+const tageZwischen = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5) + 1;
+/** Obergrenze der Arbeit der Ersatzruhe-Prüfung einer Monatsansicht in Personentagen, je Stand: Tage des Zuordnungsfensters (Monat ± 56)
+    plus die Suche je möglichem Anspruch (jeder Sonntag 26, jeder Feiertag eines Landes des Betriebs 110 Tage). */
+const ersatzAufwandAnsicht = (m, f, l) => {
+  const a = addDays(f, -ERSATZ_RAND), b = addDays(l, ERSATZ_RAND), n = tageZwischen(a, b);
+  return n + (Math.ceil(n / 7) + 1) * 2 * ERSATZ_WEITE_SONNTAG + feiertageIn(m, a, b) * 2 * ERSATZ_WEITE_FEIERTAG;
+};
+
+/**
+ * Obergrenze des Aufwands von planbefundeNeu für eine Einteilung an einem Tag des Jahres `jahr` in Personentagen (für Reserven, z. B.
+ * die Nachprüfung des Planers): Nachtlauf 2 · (maxNachtFolge + 1), Jahresbilanz 2 · 366 (sonntagsfreiBefund sucht den letzten Sonntag, freieSonntage
+ * zählt: zweimal das ganze Jahr), Auslöseprüfung 110, Ersatzruhe in höchstens 9
+ * Monatsansichten zu je zwei Ständen mit der größten Zahl an Feiertagen in einem Fenster von 143 Tagen (Jahre jahr − 1 … jahr + 1).
+ */
+export function planbefundAufwandHoechst(m, jahr) {
+  const max = m && m.einstellungen ? m.einstellungen.maxNachtFolge : 0;
+  const n = 31 + 2 * ERSATZ_RAND;
+  const tage = [];
+  for (let y = jahr - 1; y <= jahr + 1; y++) for (const l of laenderDes(m)) tage.push(...Object.keys(feiertage(y, l)));
+  const fei = [...new Set(tage)].sort();
+  let h = 0;
+  for (let i = 0; i < fei.length; i++) { const bis = addDays(fei[i], n - 1); let k = i; while (k < fei.length && fei[k] <= bis) k++; h = Math.max(h, k - i); }
+  const ansicht = n + (Math.ceil(n / 7) + 1) * 2 * ERSATZ_WEITE_SONNTAG + h * 2 * ERSATZ_WEITE_FEIERTAG;
+  return 2 * ((Number.isInteger(max) && max >= 1 ? max : 0) + 1) + 2 * 366 + 2 * ERSATZ_WEITE_FEIERTAG + 9 * 2 * ansicht;
+}
+
+/**
+ * Planbefunde, die eine Einteilung NEU auslöst (Betreiberentscheidung 26.11. Variante A, WP-I5/I7; Reviews #579/#584 B-1, #588): die drei
+ * Regeln aus der Planprüfung, die hindernisBefunde nicht kennt, Stand davor gegen Stand mit der Einteilung, in beide Richtungen um d:
+ * - `nachtfolge` (betrieblich, Einstellung `maxNachtFolge`): nur wenn d neu ein Nachtdienst ist. Ist der Lauf von Nachtdiensten durch d
+ *   danach länger als `maxNachtFolge`, lehnt die Einteilung ab — auch wenn er schon vorher zu lang war (Verlängerung, beide Richtungen;
+ *   wie `folge` in hindernisBefunde). Ein zu langer Lauf an anderer Stelle sperrt nicht. Grenze keine ganze Zahl ≥ 1: nicht bewertbar.
+ * - `sonntagsfrei` (§ 11 Abs. 1, gesetzlich): nur wenn d ein Sonntag ist und neu gearbeitet wird. Bilanz des ganzen Kalenderjahrs
+ *   (sonntagsfreiBefund über das Jahr: jeder geplante Sonntag zählt); weniger als 15 freie Sonntage danach lehnt ab, auch wenn es davor
+ *   schon so war.
+ * - `ersatzruhe` (§ 11 Abs. 3, gesetzlich): nur wenn an d neu gearbeitet wird und d ein Sonn- oder Feiertag ist oder ein gearbeiteter
+ *   Sonntag in ± 13 bzw. Feiertag in ± 55 Tagen d als Ersatzruhetag brauchen kann (sonst liest keine Zuordnung d). Dann für JEDE
+ *   Monatsansicht, deren Rechnung d lesen kann (Monat ± 111), genau die Rechnung der Prüfansicht (ersatzruheBefunde Monatsanfang …
+ *   Monatsende) vorher und nachher; ein Befund, den es in einer dieser Ansichten vorher nicht gab, lehnt ab. Alle anderen Monatsansichten
+ *   lesen d nicht und bleiben gleich. Ansichten mit anderem Schnitt (z. B. 14 Tage) rechnen die Ersatzruhe je Kalendermonat
+ *   (pruefen → ersatzruheMonatsweise, WP-I7 Teil 5) und sind damit abgedeckt. Bundesland
+ *   unbekannt (Feiertage nicht bestimmbar): nicht bewertbar.
+ * Nicht bewertbar ⇒ abgelehnt (ohne Rechenarbeit, ohne Aufwand). Aufwand in Personentagen (Tage, die eine Regel betrachtet), als
+ * Obergrenze VOR der Arbeit über `leisten(k)` angemeldet (false = Budget leer ⇒ "aufwand"): Nachtlauf 2 · (maxNachtFolge + 1),
+ * Jahresbilanz zweimal die Tage des Jahres (Suche des letzten Sonntags und Zählung, Review #588), Auslöseprüfung der Ersatzruhe 110, Ersatzruhe je Ansicht und Stand ersatzAufwandAnsicht. Ohne neuen
+ * Nacht- oder Arbeitstag an d keine Arbeit und kein Aufwand. `stand` (wahlweise): der Stand mit der Einteilung; sonst der Stand davor mit
+ * der Abweichung p|d = da. Der Stand danach unterscheidet sich für p nur am Tag d (eine Einteilung; Posten wirken nur am selben Tag).
+ * @param {any} vorher @param {any} p @param {string} d @param {any} da @param {(k: number) => boolean} leisten @param {any} [stand]
+ * @returns {null | "aufwand" | { tag: string, regel: string, text: string }}
+ */
+export function planbefundeNeu(vorher, p, d, da, leisten, stand) {
+  const neu = stand || { ...vorher, abweichungen: { ...vorher.abweichungen, [`${p.id}|${d}`]: da.id } };
+  const nachtAm = (st, t) => { const id = personTag(st, p, t).dienstId; return istNachtdienst(st, id ? st.dienstarten.find((y) => y.id === id) : null); };
+  /* Alle Tage außer d aus dem Stand davor (dessen Zwischenspeicher, z. B. die Postenbesetzung, gilt; sonst rechnete jeder Kandidat sie
+     für jeden Tag neu). */
+  const aV = sonntagsArbeit(vorher, p), aNd = sonntagsArbeit(neu, p)(d);
+  const aN = (t) => (t === d ? aNd : aV(t));
+  const nachtNeu = nachtAm(neu, d) && !nachtAm(vorher, d);
+  const arbeitNeu = aNd && !aV(d);
+  const sonntag = arbeitNeu && dow(d) === 6;
+  /* Nicht bewertbar: nie bestanden. */
+  const max = vorher.einstellungen ? vorher.einstellungen.maxNachtFolge : undefined;
+  if (nachtNeu && !(Number.isInteger(max) && max >= 1))
+    return { tag: d, regel: "nachtfolge", text: "Grenze für Nachtdienste in Folge ungültig oder leer (nicht bewertbar)" };
+  if (arbeitNeu && !LAENDER_KENNUNG.has(landFuerEinheit(vorher, einheitAm(p, d))))
+    return { tag: d, regel: "ersatzruhe", text: "Bundesland unbekannt: Feiertage und Ersatzruhetage nicht bewertbar" };
+  const jahr = d.slice(0, 4);
+  const k = (nachtNeu ? 2 * (max + 1) : 0) + (sonntag ? 2 * tageZwischen(`${jahr}-01-01`, `${jahr}-12-31`) : 0) + (arbeitNeu ? 2 * ERSATZ_WEITE_FEIERTAG : 0);
+  if (!k) return null;
+  if (!leisten(k)) return "aufwand";
+  if (nachtNeu) {
+    /* Lauf durch d: je Seite höchstens max + 1 Tage (dann steht „zu lang“ fest). */
+    let lauf = 1, voll = false;
+    for (const s of [-1, 1]) {
+      let i = 1;
+      for (; i <= max + 1 && nachtAm(vorher, addDays(d, s * i)); i++) lauf++;
+      if (i > max + 1) voll = true;
+    }
+    if (lauf > max)
+      return { tag: d, regel: "nachtfolge", text: `${voll ? "mehr als " : ""}${voll ? max + 1 : lauf} Nachtdienste in Folge, Grenzwert ${max}` };
+  }
+  if (sonntag) {
+    const b = sonntagsfreiBefund(neu, p, `${jahr}-01-01`, `${jahr}-12-31`, aN).befund;
+    if (b) return { tag: d, regel: "sonntagsfrei", text: b.text };
+  }
+  if (!arbeitNeu) return null;
+  let ersatz = sonntag || !!feiertagFuer(vorher, d, p);
+  for (let i = -ERSATZ_WEITE_FEIERTAG; i <= ERSATZ_WEITE_FEIERTAG && !ersatz; i++) {
+    if (!i) continue;
+    const t = addDays(d, i);
+    if (((dow(t) === 6 && Math.abs(i) <= ERSATZ_WEITE_SONNTAG) || feiertagFuer(vorher, t, p)) && aV(t)) ersatz = true;
+  }
+  if (!ersatz) return null;
+  const ansichten = monateUm(d);
+  if (!leisten(ansichten.reduce((s, [f, l]) => s + 2 * ersatzAufwandAnsicht(vorher, f, l), 0))) return "aufwand";
+  for (const [f, l] of ansichten) {
+    const alt = new Set(ersatzruheBefunde(vorher, p, f, l, aV).map((b) => b.datum));
+    const n = ersatzruheBefunde(neu, p, f, l, aN).find((b) => !alt.has(b.datum));
+    if (n) return { tag: n.datum, regel: "ersatzruhe", text: n.text };
+  }
+  return null;
+}
+
+/**
  * Ersatzsuche für einen unterbesetzten Dienst.
  * Sortiert nach Eignung: Qualifikation, Stundenkonto im Minus, Belastungsausgleich.
  */
-export function ersatzVorschlaege(m, d, dienstId, ctx) {
+export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
+  /* WP-I5: ein Budget je äußerem Einstieg — wer eines übergibt (opt oder ctx), bekommt kein neues; sonst eines für alle Personen dieser Suche. */
+  const vorgabenBudget = (opt && opt.vorgabenBudget) || (ctx && ctx.vorgabenBudget) || neuesVorgabenBudget();
+  const vorgabenAutomatisch = !!((opt && opt.vorgabenAutomatisch) || (ctx && ctx.vorgabenAutomatisch));
   const da = m.dienstarten.find((x) => x.id === dienstId);
   if (!da) return [];
   const ym = d.slice(0, 7);
@@ -185,14 +381,20 @@ export function ersatzVorschlaege(m, d, dienstId, ctx) {
     nachtMittel = naechteJe.length ? naechteJe.reduce((a, b2) => a + b2, 0) / naechteJe.length : 0;
   }
 
+  /* Einmal prüfen (WP-11): was ab „Achtung" wiegt, hindert; Hinweise (nicht bewertbar) stehen bei den Gründen.
+     Geprüft wird in stabiler Reihenfolge der Personenkennung, nicht der Eingabe: Ist das gemeinsame Budget (WP-I5) aufgebraucht,
+     trifft es immer dieselben Personen. */
+  const eingabe = new Map(m.personen.map((x, i) => [x, i]));   // gleichstarke Ergebnisse behalten die Reihenfolge der Eingabe
+  /* Anheften (WP-I7 Teil 6): an einem angehefteten Tag (auch „frei“) schlägt die Suche die Person nicht vor — die Automatik (planeMonat,
+     Planer) setzt dort nichts; unlesbare Karte: niemand (fail closed, anheften.mjs). Eine manuelle Änderung hebt die Anheftung auf (Server). */
+  const anh = anheftungenLesen(m);
   const out = [];
-  for (const p of m.personen) {
+  for (const p of [...m.personen].sort((a, b2) => (String(a.id) < String(b2.id) ? -1 : String(a.id) > String(b2.id) ? 1 : 0))) {
     const t = personTag(m, p, d);
     if (t.dienstId) continue;                      // hat bereits Dienst
-    /* Einmal prüfen (WP-11): was ab „Achtung" wiegt, hindert; Hinweise
-       (nicht bewertbar) stehen bei den Gründen. */
-    const bef = hindernisBefunde(m, p, d, da);
+    const bef = hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch });
     const g = bef.filter((b) => stufeRang(b.stufe) >= 2).map((b) => b.text);
+    if (anheftungSperrt(anh, p.id, d)) g.push(anh.ok ? "Einteilung an diesem Tag angeheftet" : "Anheftungen nicht lesbar");
     const kto = ctx ? (ctx.konten.has(p.id) ? ctx.konten.get(p.id) : 0) : stundenkonto(m, p, ym);
     const eigene = ctx ? (ctx.einspruenge[p.id] || 0) : (einspruengeJe[p.id] || 0);
     const passendeQuals = fehlendeQuals.filter((q) => qualGueltig(m, p, q));
@@ -215,7 +417,14 @@ export function ersatzVorschlaege(m, d, dienstId, ctx) {
     if (p.springer) { punkte += 28; gruende.push("Springerpool"); }
     else {
       const eid = einheitAm(p, d);
-      if (eid && einheitDienst(m, eid, d)) { punkte -= 10; gruende.push("hätte regulär frei"); }
+      /* IMP-6 Planwirkung (Vorgabe aus): die Folge des zugeordneten Modells; aus wörtlich wie bisher (schichtfolgeAm).
+         Review #429 Hinweis 3: An Tagen ohne eindeutiges Modell (Lücke nach Q5, Überschneidung, ungültige Zuordnung)
+         gilt weder „hätte regulär frei“ noch „in der Dienstphase“ — beides wäre eine Aussage über eine Folge, die es an
+         diesem Tag nicht gibt. Neutral: keine Punkte, der Grund wird genannt (die Planung entscheidet). */
+      const lage = schichtmodellWirkungAktiv() ? schichtmodellLageAm(m, p, d) : null;
+      if (lage && (lage.art === "keine" || lage.art === "uneindeutig" || lage.art === "ungueltig"))
+        gruende.push(lage.art === "keine" ? "kein Schichtmodell an diesem Tag" : "Schichtmodell unklar (Klärung)");
+      else if (schichtfolgeAm(m, p, d, () => eid && einheitDienst(m, eid, d))) { punkte -= 10; gruende.push("hätte regulär frei"); }
       else { punkte += 8; gruende.push("in der Dienstphase"); }
       if (p.teilzeit && p.teilzeit.aktiv) { punkte -= 6; gruende.push("Teilzeit"); }
     }
@@ -230,6 +439,6 @@ export function ersatzVorschlaege(m, d, dienstId, ctx) {
     if (grenze) gruende.push(`Hinweis: ${grenze.text}`);
     out.push({ person: p, punkte: Math.round(punkte), gruende, hindernisse: g, moeglich: g.length === 0 });
   }
-  out.sort((a, b2) => (a.moeglich !== b2.moeglich) ? (a.moeglich ? -1 : 1) : b2.punkte - a.punkte);
+  out.sort((a, b2) => (a.moeglich !== b2.moeglich) ? (a.moeglich ? -1 : 1) : (b2.punkte - a.punkte) || (eingabe.get(a.person) - eingabe.get(b2.person)));
   return out;
 }

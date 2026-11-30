@@ -14,7 +14,8 @@
          Dienstarbeiters ist geleert (keine Personaldaten offline nach dem Abmelden); Gegenprobe: vorher lag er dort.
    Nur Projekt 390x844 (Telefon). Keine Installation, kein iOS/Safari — das bleibt produktionsnah (echtes Gerät). */
 import { test, expect, anmelden, geheZu, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
-import { BASIS } from "./umgebung.mjs";
+import { BASIS, E2E_MODUS } from "./umgebung.mjs";
+import { appZugangKopf } from "./echtserver.mjs";
 
 const PROJEKT = "390x844";
 /* Einziger Unterschied zur Konfiguration: Dienstarbeiter erlaubt. Alles Übrige (axe-Streifenprüfung, Uhr, Herkunft)
@@ -126,7 +127,8 @@ test.describe("PWA: Dienstarbeiter lokal (nur diese Datei erlaubt ihn)", () => {
     await page.getByRole("button", { name: "Abmelden", exact: true }).click();
     await expect(page.getByRole("button", { name: /anmelden/i }).first()).toBeVisible({ timeout: 30000 });
     await expect.poll(() => bestandGespeichert(page), { timeout: 20000, message: "Bestand im Zwischenspeicher nach dem Abmelden" }).toBe(false);
-    const altStatus = async () => (await fetch(BASIS + "/api/bestand", { headers: { authorization: `Bearer ${merkmal}`, "x-forwarded-for": "10.75.0.1" } })).status;
+    const altStatus = async () => (await fetch(BASIS + "/api/bestand", { redirect: "error", headers: { authorization: `Bearer ${merkmal}`, ...(E2E_MODUS === "lokal" ? { "x-forwarded-for": "10.75.0.1" } : {}),
+      ...appZugangKopf(process.env, E2E_MODUS) } })).status;  // am echten Server setzt der Proxy die Herkunft; Zugangskopf nur mit CENTRIC_APP_ZUGANG
     /* Die Abmeldung geht als keepalive-Anfrage hinaus (src/speicher.js abmelden), die Seite wartet nicht auf sie:
        darum eine Bedingung (Poll), keine feste Wartezeit. */
     try { await expect.poll(altStatus, { timeout: 15000, message: "altes Merkmal nach dem Abmelden" }).toBe(401); }

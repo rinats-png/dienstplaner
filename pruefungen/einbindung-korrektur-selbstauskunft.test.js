@@ -53,10 +53,12 @@ const befunde = (rolle, abschluss = false) => text(h(StempelBefunde, { sitz: sit
 const meine = (rolle) => text(h(A.MeineSchichten, { sitz: sitzFuer(betrieb(), rolle), akt, ym: MONAT }));
 
 describe("Einbindung Monatskorrektur (WP-16c): nur Leitung (org.edit)", () => {
-  it("Leitung sieht „Korrektur beginnen“ nach bestätigtem Lohnexport", () => {
+  it("Lohnexport aktiv (2026-11-29): Leitung sieht nach bestätigtem Lohnexport (Altbestand) „Korrektur beginnen“, kein einfaches Wiederöffnen; die Marke bleibt sichtbar", () => {
     const t = befunde("leitung", true);
     expect(t).toContain("Korrektur nach Lohnexport");
     expect(t).toContain("Korrektur beginnen");
+    expect(t).not.toContain("Wiederöffnen");
+    expect(t).toContain("Lohnexport bestätigt am");
   });
   it.each(["planer", "subplaner", "mitarbeiter", "betriebsrat"])("%s sieht keine Monatskorrektur", (rolle) => {
     expect(befunde(rolle, true)).not.toContain("Korrektur nach Lohnexport");

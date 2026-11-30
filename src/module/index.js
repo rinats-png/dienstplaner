@@ -10,6 +10,7 @@
    Orte und was der Kontext dort enthält (kern.jsx baut ihn):
      betrieb    { m, heute, darf }
      tag        dazu { datum, dienstId, einheitId, personenImDienst: Person[] }
+     (alle Orte: akt, postenSchreiben und bereichSchreiben — Posten-Pflege und -Einteilung nur für Leitung und Planung, posten-pflege.js; Bereichs-Zuordnung auch für die Schichtverantwortung in der eigenen Einheit, bereichsplan-pflege.js)
      dienstart  dazu { da } — je Dienstart des Betriebs
 
    Gezeigt wird eine Oberfläche nur, wenn ihr Modul im Betrieb wirkt
@@ -20,10 +21,11 @@
 
    Kein JSX in dieser Datei (createElement), damit sie überall lesbar ist.
    ========================================================================== */
-import { createElement as h } from "react";
+import { createElement as h, Fragment } from "react";
 import { BRANCHENMODULE, modulVon, modulAktiv, modulNurLesen, modulParameter } from "../../server/lib/branchenmodule.mjs";
 import { kompetenzStand } from "../../server/lib/regelwerk.mjs";
 import { PostenUebersicht } from "./posten.jsx";
+import { PostenErgaenzung } from "./posten-pflege.js";
 import { WachbuchTages } from "./wachbuch.jsx";
 import { ObjektberichtVorschau } from "./objektbericht.jsx";
 import { BereitschaftsUebersicht } from "./bereitschaftsdienst.jsx";
@@ -31,6 +33,7 @@ import { FunktionsUebersicht } from "./funktionsdienst.jsx";
 import { RotationUebersicht } from "./rotation.jsx";
 import { PflegeVerteilung } from "./pflegequal.jsx";
 import { BereichsUebersicht } from "./bereichsplan.jsx";
+import { BereichsErgaenzung } from "./bereichsplan-pflege.js";
 import { AbschnittsAnzeige } from "./geteilterdienst.jsx";
 import { AnlagenUebersicht } from "./anlagen.jsx";
 import { QualifikationsMatrix } from "./maschinenqual.jsx";
@@ -47,8 +50,11 @@ const dienstzeiten = (m) => Object.fromEntries((Array.isArray(m && m.dienstarten
 
 /** @type {readonly ModulOberflaeche[]} */
 export const MODUL_OBERFLAECHEN = Object.freeze([
+  /* Eine Oberfläche je Modul (Vertrag der Liste): die Übersicht am Tag, darunter Alleinarbeit, Einteilung und Pflege (posten-pflege.js). */
   { modul: "posten", ort: "tag", titel: "Posten je Objekt",
-    ansicht: (k) => h(PostenUebersicht, { m: k.m, datum: k.datum, dienstId: k.dienstId, personenImDienst: k.personenImDienst }) },
+    ansicht: (k) => h(Fragment, null,
+      h(PostenUebersicht, { m: k.m, datum: k.datum, dienstId: k.dienstId, personenImDienst: k.personenImDienst }),
+      h(PostenErgaenzung, { k })) },
   { modul: "wachbuch", ort: "tag", titel: "Wachbuch",
     ansicht: (k) => h(WachbuchTages, { m: k.m, datum: k.datum, zugriff: k.wachbuchZugriff || "keiner", person: k.person || null, eigeneEinheit: k.eigeneEinheit || null }) },
   { modul: "objektbericht", ort: "betrieb", titel: "Objektbericht (Vorschau)",
@@ -62,7 +68,9 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
   { modul: "pflegequal", ort: "tag", titel: "Pflegeniveaus im Dienst",
     ansicht: (k) => h(PflegeVerteilung, { m: k.m, personenImDienst: k.personenImDienst || [], qualGueltig: k.qualGueltig, heute: k.heute }) },
   { modul: "bereichsplan", ort: "tag", titel: "Bereiche",
-    ansicht: (k) => h(BereichsUebersicht, { m: k.m, einheitId: k.einheitId, datum: k.datum, dienstId: k.dienstId, personenImDienst: k.personenImDienst }) },
+    ansicht: (k) => h(Fragment, null,
+      h(BereichsUebersicht, { m: k.m, einheitId: k.einheitId, datum: k.datum, dienstId: k.dienstId, personenImDienst: k.personenImDienst }),
+      h(BereichsErgaenzung, { k })) },
   { modul: "anlagen", ort: "tag", titel: "Anlagen",
     ansicht: (k) => h(AnlagenUebersicht, { m: k.m, datum: k.datum }) },
   { modul: "geteilterdienst", ort: "dienstart", titel: "Abschnitte des geteilten Dienstes",

@@ -2,7 +2,7 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { heute } from "../../lib/datum.js";
 import { stat, baueRechnung, rechnungPDF, rechnungHTML } from "../../lib/fachlogik.js";
-import { baueAusAnlage } from "../../lib/mandant-anlage.js";
+import { baueAusAnlage, anlageRuhezeitFehler } from "../../lib/mandant-anlage.js";
 import { mehrzahl } from "../../lib/rollen.js";
 import { pilotSetzen, paketTag, zustimmungErfassen, grundlageErfassen, paketSchalten, grundEntziehen } from "../../paketlogik.js";
 import { paketVon } from "../../stufen.js";
@@ -66,12 +66,17 @@ export function aktionenBetreiber(k) {
         `Aussetzung zurückgenommen bei ${m.name}`);
       }),
       setzeTarifFeld: (id, k, v) => upd((s) => ({ ...s, tarife: s.tarife.map((t) => t.id === id ? { ...t, [k]: v } : t) })),
-      neuerMandant: (f) => upd((s) => {
-        const m = baueAusAnlage(f);
-        melde(`${m.name} angelegt · ${m.einheiten.filter((e) => !e.pool).length} ${mehrzahl(f.einheitLabel)}, ${m.dienstarten.length} Dienstarten.`);
-        return bLog({ ...s, mandanten: [...s.mandanten, m] },
-          `Mandant „${m.name}" eingerichtet: ${m.einheiten.filter((e) => !e.pool).length} Einheiten`);
-      }),
+      neuerMandant: (f) => {
+        /* WP-22: Ruhezeit wie der Server prüfen, BEVOR der Betrieb entsteht (sonst läge ein abgewiesener Bestand in der Warteschlange). */
+        const rzFehler = anlageRuhezeitFehler(f);
+        if (rzFehler) return melde(`Betrieb nicht angelegt. ${rzFehler}`);
+        return upd((s) => {
+          const m = baueAusAnlage(f);
+          melde(`${m.name} angelegt · ${m.einheiten.filter((e) => !e.pool).length} ${mehrzahl(f.einheitLabel)}, ${m.dienstarten.length} Dienstarten.`);
+          return bLog({ ...s, mandanten: [...s.mandanten, m] },
+            `Mandant „${m.name}" eingerichtet: ${m.einheiten.filter((e) => !e.pool).length} Einheiten`);
+        });
+      },
       /* Pilotbetrieb: nur der Betreiber (diese Konsole), mit Protokoll. */
       /* Pilot: gesonderte, protokollierte Betreiberentscheidung je Betrieb, mit Pflichtgrund.
          Kein Standard- und kein Migrationspfad setzt ihn. */
@@ -123,7 +128,7 @@ export function aktionenBetreiber(k) {
       }),
       loescheMandant: (id) => upd((s) => {
         const m = s.mandanten.find((x) => x.id === id);
-        if (window.prompt(`Löscht Mandant, Einheiten, Personal und Pläne unwiderruflich.\nZur Bestätigung den Namen eingeben:\n\n${m.name}`) !== m.name) {
+        if (window.prompt(`Löscht Mandant, Einheiten, Personal und Pläne unwiderruflich. Seine Rechnungen bleiben im Rechnungsausgang erhalten.\nZur Bestätigung den Namen eingeben:\n\n${m.name}`) !== m.name) {
           melde("Löschung abgebrochen."); return s; }
         /* Der Datenraum auf dem Server geht mit — Bestand, Monatsscherben,
            Sicherungen, Zugangscodes und offene Sitzungen. Vorher verschwand
@@ -134,8 +139,8 @@ export function aktionenBetreiber(k) {
            Server die Löschung als vollständig meldet. Sonst bleibt er stehen,
            damit dieselbe Löschung erneut ausgeführt werden kann — ein halb
            gelöschter Raum ist bis dahin für neue Zugänge gesperrt. */
-        const entfernen = (st) => bLog({ ...st, mandanten: st.mandanten.filter((x) => x.id !== id),
-          rechnungen: st.rechnungen.filter((r) => r.mandantId !== id) }, `Mandant „${m.name}" gelöscht`);
+        /* MODINERT-L4: Rechnungen bleiben (Aufbewahrungspflicht; der Server nimmt keine Löschung an). */
+        const entfernen = (st) => bLog({ ...st, mandanten: st.mandanten.filter((x) => x.id !== id) }, `Mandant „${m.name}" gelöscht`);
         if (!m.raum) { melde(`${m.name} gelöscht.`); setDetail(null); return entfernen(s); }
         SP.raumLoeschen(m.raum)
           .then((r) => { melde(`${m.name} gelöscht — Datenraum „${m.raum}" (${r.geloescht} Einträge).`); setDetail(null); upd(entfernen); })
@@ -182,7 +187,9 @@ export function aktionenBetreiber(k) {
         return bLog({ ...s, rechnungen: [...neu, ...s.rechnungen] },
           `Rechnungslauf ${monat}: ${neu.length} Rechnungen${nachsatz}`);
       }),
-      rechnungenLeeren: () => upd((s) => { melde("Rechnungsausgang geleert."); return { ...s, rechnungen: [] }; }),
+      /* MODINERT-L4: Rechnungen sind unveränderlich (Aufbewahrungspflicht; der Server nimmt keine Löschung an,
+         server/lib/rechnungsausgang.mjs). Der Knopf bleibt bis zum Folgepaket stehen (Ansicht per V4-3b-Fixture eingefroren) und löscht nichts. */
+      rechnungenLeeren: () => melde("Rechnungen werden aufbewahrt und hier nicht gelöscht."),
       rechnungPDF: (rg) => {
         const bytes = rechnungPDF(rg);
         if (lade(`${rg.nummer}.pdf`, bytes, "application/pdf")) melde("PDF erstellt.");

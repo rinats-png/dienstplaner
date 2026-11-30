@@ -72,14 +72,17 @@ describe("§ 5 ArbZG — Ruhezeit", () => {
     expect(ruhezeitStunden("2026-08-03", S, S)).toBe(16);
     expect(ruhezeitVerletzt({ ruhezeit: 11 }, "2026-08-03", S, S)).toBe(false);
   });
-  it("berücksichtigt die verkürzte Ruhezeit der Pflege", () => {
-    /* Zehn Stunden sind in Pflege und Klinik unter Bedingungen zulässig. */
+  it("eine Einstellung unter 11 h senkt die Grenze nicht (keine belegte Ausnahme; Betreiberentscheidung 2026-11-29)", () => {
+    /* Bis 2026-11-29 hieß dieser Test „berücksichtigt die verkürzte Ruhezeit der Pflege“ und verlangte mit
+       ruhezeit: 8 KEINE Verletzung bei 9 h. Eine Verkürzung (§ 5 Abs. 2, § 7 ArbZG) braucht aber Grundlage,
+       Voraussetzungen und Ausgleich; dafür gibt es noch kein Modell (KONZEPT-ARBEITSZEIT-AUSNAHMEN.md). */
     const knapp = ruhezeitStunden("2026-08-03", { start: "14:00", ende: "21:00", pause: 30 }, F);
     expect(knapp).toBe(9);
     expect(ruhezeitVerletzt({ ruhezeit: 11 }, "2026-08-03",
       { start: "14:00", ende: "21:00", pause: 30 }, F)).toBe(true);
     expect(ruhezeitVerletzt({ ruhezeit: 8 }, "2026-08-03",
-      { start: "14:00", ende: "21:00", pause: 30 }, F)).toBe(false);
+      { start: "14:00", ende: "21:00", pause: 30 }, F)).toBe(true);
+    expect(ruhezeitVerletzt({}, "2026-08-03", { start: "14:00", ende: "21:00", pause: 30 }, F)).toBe(true);
   });
   it("rechnet nach einem Nachtdienst richtig", () => {
     /* Nacht endet am Folgetag um 06:00. Der nächste Frühdienst am selben

@@ -15,7 +15,7 @@ import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { serverStarten } from "./hilfen/port.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -720,6 +720,95 @@ describe("deploy-smoke.mjs gegen server.mjs", () => {
   }, 30000);
 });
 
+/* ---------- RST-7: derselbe Smoke als Außenabruf mit Beobachtungsprotokoll ----------
+   Nach T0 ruft der Betreiber deploy-smoke.mjs von außen über die Domain auf (CENTRIC_SMOKE_BASIS), wiederholt bis
+   T0+24 h (Produktionsweg §3.6 Phase 3). Mit CENTRIC_SMOKE_PROTOKOLL hängt jeder Lauf eine JSON-Zeile an: Zeit,
+   Ergebnis, Stufe von /gesund, Namen der fehlgeschlagenen Prüfungen — ohne Basis, Host, Port oder Fehlermeldung
+   (öffentliches Repo, das Protokoll kann in die Ablage). Ohne die Variable bleibt der Lauf im Container wie bisher. */
+
+function smokeAsync(basis, extra = {}) {
+  return new Promise((fertig) => {
+    const k = spawn(process.execPath, ["--input-type=module", "-"],
+      { env: { ...process.env, CENTRIC_SMOKE_BASIS: basis, ...extra } });
+    let t = ""; k.stdout.on("data", (d) => { t += d; }); k.stderr.on("data", (d) => { t += d; });
+    k.on("close", (code) => fertig({ code, t }));
+    k.stdin.end(readFileSync(path.join(DEPLOY, "deploy-smoke.mjs")));
+  });
+}
+
+describe("RST-7: deploy-smoke.mjs als Außenabruf mit Beobachtungsprotokoll", () => {
+  it("echter Server: Stufe von /gesund in der Ausgabe; Protokollzeilen ok/fehlgeschlagen ohne Host und Port", async () => {
+    const statik = mkdtempSync(path.join(tmpdir(), "centric-rst7-statik-"));
+    const daten = mkdtempSync(path.join(tmpdir(), "centric-rst7-daten-"));
+    const ablage = mkdtempSync(path.join(tmpdir(), "centric-rst7-protokoll-"));
+    const protokoll = path.join(ablage, "beobachtung.jsonl");
+    mkdirSync(path.join(statik, "assets"));
+    writeFileSync(path.join(statik, "index.html"), '<!doctype html><script type="module" crossorigin src="/assets/index-probe.js"></script>');
+    writeFileSync(path.join(statik, "assets", "index-probe.js"), "console.log(1);\n".repeat(200));
+    const st = await serverStarten({ cwd: WURZEL,
+      env: { CENTRIC_STATIK: statik, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien",
+        CENTRIC_PFEFFER: "smoke", NODE_ENV: "production", CENTRIC_AUFRAEUMEN: "aus" } });
+    const { kind, port } = st;
+    try {
+      const a = await smokeAsync(`http://127.0.0.1:${port}`, { CENTRIC_SMOKE_PROTOKOLL: protokoll });
+      expect(a.code, a.t).toBe(0);
+      expect(a.t).toMatch(/^ok {6}GET \/gesund: 200 \(Stufe (ok|warnung)\)$/m);
+      expect(a.t.match(/^ok /gm).length).toBe(11);
+      const b = await smokeAsync("http://127.0.0.1:1", { CENTRIC_SMOKE_PROTOKOLL: protokoll });
+      expect(b.code).toBe(1);
+      const roh = readFileSync(protokoll, "utf8");
+      expect(roh).not.toContain("127.0.0.1");
+      expect(roh).not.toContain(String(port));
+      const zeilen = roh.trim().split("\n").map((z) => JSON.parse(z));
+      expect(zeilen).toHaveLength(2);
+      expect(Object.keys(zeilen[0]).sort()).toEqual(["ergebnis", "fehler", "gesund", "zeit"]);
+      expect(zeilen[0].ergebnis).toBe("ok");
+      expect(["ok", "warnung"]).toContain(zeilen[0].gesund);
+      expect(zeilen[0].fehler).toEqual([]);
+      expect(Number.isNaN(Date.parse(zeilen[0].zeit))).toBe(false);
+      expect(zeilen[1].ergebnis).toBe("fehlgeschlagen");
+      expect(zeilen[1].gesund).toBeNull();
+      expect(zeilen[1].fehler).toContain("GET /gesund");
+      expect(zeilen[1].fehler).toContain("GET /");
+    } finally {
+      kind.kill();
+      for (const d of [statik, daten, ablage]) rmSync(d, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  it("fehlender Sicherheitskopf und Stufe warnung landen namentlich im Protokoll; Protokoll nicht schreibbar → Exit 1", async () => {
+    const http = await import("node:http");
+    const js = "console.log(1);\n".repeat(200);
+    const koepfe = { "content-security-policy": "default-src 'self'", "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY", "referrer-policy": "no-referrer", "permissions-policy": "camera=()" };
+    const srv = http.createServer((q, r) => {
+      if (q.url === "/gesund") { r.writeHead(200, { "content-type": "application/json" }); return r.end('{"status":"warnung"}'); }
+      if (q.url === "/") { r.writeHead(200, { "content-type": "text/html", ...koepfe });
+        return r.end('<script type="module" src="/assets/a.js"></script>'); }
+      if (q.url === "/assets/a.js") { r.writeHead(200, { "content-type": "text/javascript" }); return r.end(js); }
+      r.writeHead(401); r.end();
+    });
+    await new Promise((f) => srv.listen(0, "127.0.0.1", f));
+    const ablage = mkdtempSync(path.join(tmpdir(), "centric-rst7-protokoll-"));
+    const protokoll = path.join(ablage, "beobachtung.jsonl");
+    try {
+      const basis = `http://127.0.0.1:${srv.address().port}`;
+      const r = await smokeAsync(basis, { CENTRIC_SMOKE_PROTOKOLL: protokoll });
+      expect(r.code, r.t).toBe(1);
+      expect(r.t).toMatch(/^ok {6}GET \/gesund: 200 \(Stufe warnung\)$/m);
+      const [z] = readFileSync(protokoll, "utf8").trim().split("\n").map((x) => JSON.parse(x));
+      expect(z).toMatchObject({ ergebnis: "fehlgeschlagen", gesund: "warnung", fehler: ["Kopf strict-transport-security"] });
+      /* Protokoll nicht schreibbar (Verzeichnis statt Datei): kein stilles OK. */
+      const n = await smokeAsync(basis, { CENTRIC_SMOKE_PROTOKOLL: ablage });
+      expect(n.code).toBe(1);
+      expect(n.t).toMatch(/^FEHLER {2}Protokoll/m);
+    } finally {
+      srv.close();
+      rmSync(ablage, { recursive: true, force: true });
+    }
+  }, 60000);
+});
+
 describe("deploy-abgleich.mjs gegen eine echte Sicherung", { timeout: 60000 }, () => {
   it("gleich → 0; verändert oder fehlend → 1; Spur, Takt und aufraeumen:* zählen nicht", async () => {
     const daten = mkdtempSync(path.join(tmpdir(), "centric-abgleich-daten-"));
@@ -772,6 +861,75 @@ describe("deploy-abgleich.mjs gegen eine echte Sicherung", { timeout: 60000 }, (
     } finally {
       rmSync(daten, { recursive: true, force: true });
       rmSync(ziel, { recursive: true, force: true });
+    }
+  });
+});
+
+/* ---------- Live-QA: deploy-smoke.mjs hinter der Zugangsbeschränkung des Proxys (docs/CADDY-UND-XFF.md Abschnitt 8) ----------
+   Mit CENTRIC_APP_ZUGANG trägt jede Anfrage den Kopf x-centric-zugang, und vorweg muss eine Anfrage OHNE ihn 403 bekommen. Ein https-Ziel
+   gibt es hier nicht: ein vorgeladenes Modul ersetzt fetch durch einen Proxy-Nachbau (403 ohne Kopf, sonst Antworten wie der Server)
+   und schreibt jede Anfrage in eine Datei. Falsche Form oder http-Basis: Exit 2, keine Anfrage. Der Wert steht nie in der Ausgabe. */
+describe("deploy-smoke.mjs mit CENTRIC_APP_ZUGANG (Zugangsbeschränkung am Proxy)", () => {
+  const ZUGANG = "5a".repeat(32);
+  const BASIS = "https://app.beispiel.example";
+  const NACHBAU = `
+import { appendFileSync } from "node:fs";
+const LOG = process.env.SMOKE_FAKE_LOG, WERT = process.env.SMOKE_FAKE_WERT, OHNE_SPERRE = process.env.SMOKE_FAKE_OHNE_SPERRE === "ja";
+const KOEPFE = { "content-security-policy": "default-src 'self'", "strict-transport-security": "max-age=31536000",
+  "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer", "permissions-policy": "camera=()" };
+globalThis.fetch = async (url, init = {}) => {
+  const h = init.headers || {};
+  const u = new URL(url);
+  appendFileSync(LOG, JSON.stringify({ url: u.href, methode: init.method || "GET", zugang: h["x-centric-zugang"] ?? null, redirect: init.redirect }) + "\\n");
+  if (!OHNE_SPERRE && h["x-centric-zugang"] !== WERT) return new Response("Zugang erforderlich", { status: 403 });
+  if (u.pathname === "/gesund") return new Response('{"status":"ok"}', { status: 200, headers: { "content-type": "application/json" } });
+  if (u.pathname.startsWith("/api/")) return new Response("{}", { status: 401 });
+  if (u.pathname === "/") return new Response('<script type="module" src="/assets/a.js"></script>', { status: 200, headers: { "content-type": "text/html", ...KOEPFE } });
+  if (u.pathname === "/assets/a.js") return new Response("console.log(1);\\n".repeat(200), { status: 200, headers: { "content-type": "text/javascript" } });
+  return new Response("", { status: 404 });
+};
+`;
+  let ordner;
+  beforeEach(() => { ordner = mkdtempSync(path.join(tmpdir(), "centric-smoke-zugang-")); writeFileSync(path.join(ordner, "nachbau.mjs"), NACHBAU); });
+  afterEach(() => rmSync(ordner, { recursive: true, force: true }));
+  const smoke = (env) => {
+    const log = path.join(ordner, "anfragen.jsonl");
+    const r = spawnSync(process.execPath, ["--import", pathToFileURL(path.join(ordner, "nachbau.mjs")).href, "--input-type=module", "-"],
+      { input: readFileSync(path.join(DEPLOY, "deploy-smoke.mjs")), encoding: "utf8", timeout: 30000,
+        env: { PATH: process.env.PATH, SMOKE_FAKE_LOG: log, SMOKE_FAKE_WERT: ZUGANG, ...env } });
+    const anfragen = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((z) => JSON.parse(z)) : [];
+    return { code: r.status, t: (r.stdout || "") + (r.stderr || ""), anfragen };
+  };
+
+  it("mit Zugang: zuerst ohne Kopf (403 erwartet), danach jede Anfrage mit Kopf; SMOKE OK; Wert nie in der Ausgabe", () => {
+    const a = smoke({ CENTRIC_SMOKE_BASIS: BASIS, CENTRIC_APP_ZUGANG: ZUGANG });
+    expect(a.code, a.t).toBe(0);
+    expect(a.t).toMatch(/^ok {6}GET \/gesund ohne Proxy-Zugang: 403 \(Zugangsbeschränkung greift\)$/m);
+    expect(a.t).toMatch(/^SMOKE OK$/m);
+    expect(a.t).not.toContain(ZUGANG);
+    expect(a.anfragen[0]).toMatchObject({ url: BASIS + "/gesund", zugang: null });
+    expect(a.anfragen.length).toBeGreaterThan(5);
+    expect(a.anfragen.slice(1).every((q) => q.zugang === ZUGANG && q.redirect === "manual" && q.url.startsWith(BASIS + "/"))).toBe(true);
+  });
+  it("Sperre greift nicht (Caddy-Block fehlt): die Vorprüfung „ohne Zugang 403“ ist rot, Exit 1", () => {
+    const a = smoke({ CENTRIC_SMOKE_BASIS: BASIS, CENTRIC_APP_ZUGANG: ZUGANG, SMOKE_FAKE_OHNE_SPERRE: "ja" });
+    expect(a.code).toBe(1);
+    expect(a.t).toMatch(/^FEHLER  GET \/gesund ohne Proxy-Zugang: 200, erwartet 403$/m);
+    expect(a.t).not.toContain(ZUGANG);
+  });
+  it("ohne Zugang gegen die Sperre: 403 statt 401 macht die Prüfungen rot (kein falsches Grün über den Proxy)", () => {
+    const a = smoke({ CENTRIC_SMOKE_BASIS: BASIS });
+    expect(a.code).toBe(1);
+    expect(a.t).toMatch(/^FEHLER  GET \/api\/bestand ohne Sitzung: 403, erwartet 401$/m);
+    expect(a.anfragen.every((q) => q.zugang === null)).toBe(true);
+  });
+  it("falsche Form oder http-Basis: Exit 2, keine einzige Anfrage, Wert nicht in der Ausgabe", () => {
+    for (const [basis, wert] of [[BASIS, ZUGANG.slice(0, 63)], [BASIS, ZUGANG.toUpperCase()], ["http://127.0.0.1:3000", ZUGANG], [undefined, ZUGANG]]) {
+      const a = smoke({ ...(basis ? { CENTRIC_SMOKE_BASIS: basis } : {}), CENTRIC_APP_ZUGANG: wert });
+      expect(a.code, `${basis} ${wert.length}`).toBe(2);
+      expect(a.anfragen).toHaveLength(0);
+      expect(a.t).not.toContain(wert);
+      expect(a.t).toMatch(/CENTRIC_APP_ZUGANG/);
     }
   });
 });

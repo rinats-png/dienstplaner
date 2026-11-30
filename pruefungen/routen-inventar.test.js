@@ -65,6 +65,16 @@ export const INVENTAR = {
   "/api/korrektur-entscheiden": ["rollen-failclosed.test.js"],
   "/api/krankmeldung": ["rb2-krankmeldung.test.js"],                // RB-2: melden, vorläufig (SV), endgültig (Planung/Leitung)
   "/api/selbstauskunft-entscheiden": ["rollen-failclosed.test.js", "selbstauskunft.test.js"],   // WP-15
+  "/api/bereichsprotokoll-archivieren": ["modul-bereichsplan-archiv.test.js"],   // WP-19.4 E7: nur Leitung, frisch, nach Export (Prüfsumme)
+  "/api/planer-vorschlag": ["intelligence-planer-uebernahme-aktion.test.js"],     // WP-I7 Stufe 2: nur Leitung/Planung; Notschalter PLANER_AN aus → planer-nicht-freigegeben
+  "/api/planer-uebernahme": ["intelligence-planer-uebernahme-aktion.test.js"],    // WP-I7 Stufe 2: Patch nur abweichungen, ein Schreiben, 409 bei Konflikt
+  "/api/planer-rueckgaengig": ["intelligence-planer-uebernahme-aktion.test.js"],  // WP-I7 Stufe 2: einmalig, nur Rechte (C-4)
+  "/api/planer-rueckgaengig-liste": ["intelligence-planer-rueckgaengig-liste.test.js"],  // WP-I7 Stufe 3: nur lesen, nur Leitung/Planung, ohne Planer-Freigabe (C-4)
+  "/api/planer-verbessern": ["intelligence-planer-verbessern-aktion.test.js"],              // WP-I9 PR-B: nur Leitung/Planung; Notschalter PLANER_AN aus → planer-nicht-freigegeben
+  "/api/planer-verbessern-uebernahme": ["intelligence-planer-verbessern-aktion.test.js"],   // WP-I9 PR-B: Teilmenge am Server neu geprüft, ein Schreiben
+  "/api/planer-verbessern-rueckgaengig": ["intelligence-planer-verbessern-aktion.test.js"], // WP-I9 PR-B: einmalig, beide Schlüssel unverändert
+  "/api/planer-verbessern-ablehnen": ["intelligence-planer-verbessern-aktion.test.js"],     // WP-I9 PR-B: Ablehnung protokolliert, Liste entwertet
+  "/api/planer-auftrag": ["intelligence-planer-auftrag.test.js"],                           // B-4 Schritt 2: Stand/Abbruch nur für den eigenen Auftrag, fremd 404
   "/api/monatsabschluss": ["rollen-failclosed.test.js"],   // WP-16: abschliessen staff.edit, wiederoeffnen/lohnexport org.edit; Matrixzeile §2
   "/api/zeit-bestaetigen": ["rollen-failclosed.test.js", "zeiterfassung.test.js"],   // stempel-datenschutz: nur Kommentar (S4)
   "/api/auskunft": ["dsgvo-server.test.js"],

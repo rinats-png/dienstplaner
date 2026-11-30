@@ -85,6 +85,11 @@ Betrieb, ohne Eingabe) erschien in zwei Läufen der Dialog „Gleichzeitig bearb
 deshalb nacheinander (`workers: 1`). Ob das bloße Öffnen in zwei Sitzungen einen Schreibkonflikt auslösen darf, gehört fachlich
 geprüft (WP-48/WP-16-Umfeld).
 
+Nachtrag 2026-11-22 (WP-48-GB): Das bloße Öffnen schreibt seit #271/#365/#374 nicht mehr. Der verbliebene Grund für
+`workers: 1` waren echte Konflikte: Die Specs schreiben in den gemeinsamen Demo-Raum (Tour schließen, Abläufe). Seitdem legt
+`e2e/global-setup.mjs` je Arbeiter einen eigenen Raum an (`e2e/umgebung.mjs` `arbeiterRaumWaehlen`); die Suite läuft mit zwei
+Arbeitern (`E2E_WORKERS`, höchstens vier). Analyse: `docs/acc45/WP-48-GB-ANALYSE.md` Abschnitt 9.
+
 ## 4a. Teil 4: Toast-Kontrast und stabile Prüfung (2026-11-13)
 
 Nach dem Merge (#262) schlug `browser-abnahme` in der CI zeitabhängig fehl, beide Male `[360x740] einstellungen-leitung`:
@@ -165,3 +170,87 @@ und verlangt eine ganz leere Ausnahmeliste). Gate bleibt der Browser-axe-Lauf de
 plan-mitarbeiter ist für die Telefone quer (feste untere Leiste) nur durch die CI belegbar.
 
 Nachtrag 2026-11-20: `target-size`/Telefon-Viewports: an allen acht Viewports durch die CI belegt (browser-abnahme beider Läufe auf `96550b70` grün; Läufe 44602429299 und 44602446785).
+
+## 7. Echtserver-Modus (2026-11-29, Vorbereitung der Vollauslieferung)
+
+Der Standard bleibt: `npm run e2e` läuft nur gegen den eigenen Wegwerfserver auf 127.0.0.1 und verweigert die Variablen dieses
+Abschnitts. Für die Prüfung am ausgelieferten Stand gibt es einen ausdrücklich bestätigten, nur lesend und im eigenen Testbetrieb
+schreibenden Teilsatz (`npm run e2e:echtserver`, `werkzeug/e2e-echtserver.mjs`, `playwright.echtserver.config.mjs`, Logik in
+`e2e/echtserver.mjs`, Konfigurationstest `pruefungen/e2e-echtserver-modus.test.js`).
+
+- **Opt-in, kein stiller Produktionstest:** `E2E_BASIS_URL` (nur `https://<hostname>`, keine IP, kein localhost, kein Punkt am Ende, kein Pfad; ein Port in der Adresse ist erlaubt, die Bestätigung nennt nur den Hostnamen ohne Port) und
+  `E2E_ECHTSERVER_BESTAETIGT` mit genau demselben Hostnamen. Fehlt die Bestätigung oder weicht sie ab, startet nichts (Exit 2).
+  Kein lokaler Webserver, kein Container, kein Bau; keine Mischung mit `E2E_EXTERN_ADMIN`.
+- **Zugänge nur aus der Umgebung:** `CENTRIC_E2E_ZUGAENGE` (JSON `{rolle: code}` für mitarbeiter, subplaner, planer, leitung, betriebsrat;
+  optional weitere Schlüssel `rolle~2` für die Anmeldebremse je Code). Nie im Repository, in Argumenten, Logs oder Berichten; ein
+  Betreibercode wird abgelehnt. Erlaubt sind nur die fünf Rollen und `rolle~2` bis `rolle~4`, jeder andere Schlüssel ist ein Fehler. Fehler beim Eintragen des Codes in das Anmeldefeld (Playwright schreibt den Wert sonst ins Aufrufprotokoll) werden ohne den Wert neu geworfen (`zugangEintragen`). Die Zugänge beschafft der Betreiber über einen sicheren Kanal (Betreiber-Checkliste im Abschnitt „Vollauslieferung“ von `BETREIBERAUFGABEN.md`, sobald gemergt).
+- **Synthetischer Testbetrieb:** Betriebsname mit Präfix `ZZ-E2E-`. Die Vorabprüfung (nur Produkt-API: `/gesund`, Anmelden, Bestand lesen,
+  Abmelden) bricht ab, wenn irgendein Zugang (auch `rolle~2` bis `rolle~4`) zu einem anderen Betrieb gehört; Weiterleitungen gelten als Fehler (Anmeldecode geht nie an einen anderen Host). Die Suite legt keinen Betrieb an und löscht keinen
+  (keine Ablage-Schreibzugriffe; der Betreiber legt ihn in der Betreiberkonsole an). **Aufräumen:** Der tägliche Löschlauf
+  (`server/lib/aufraeumen.mjs`, W-7) löscht nur selbst angelegte Testbetriebe (Raum mit Präfix `t-`, `status: "test"`, 30 Tage plus 90 Tage); ein
+  vom Betreiber angelegter Raum `zz-e2e-…` wird davon NICHT erfasst und wird nach der Abnahme in der Betreiberkonsole gelöscht
+  (`/api/raum-loeschen`, Bestätigung durch Wiederholen des Raumnamens).
+- **Teilsatz** (`ECHT_SPECS`): `echtserver-grundprobe` (Anmeldung und Hauptansicht je Rolle, Rollenmatrix, Laden, Speichern als
+  Dienstart hin und zurück, nur im gekennzeichneten Betrieb), `barrierefreiheit` (axe serious/critical, Anmeldung und je Rollenfamilie
+  eine Ansicht), `v4-variablen` (V4-Design, hell/dunkel), `wcag-320`, `pwa-dienstarbeiter` (erlaubt den Dienstarbeiter selbst über
+  `test.use`, https ist ein sicherer Ursprung; schreibt nichts). Viewports 390x844, 768x1024, 1024x768, ein Arbeiter. Ausgelassen:
+  Betreiberkonsole und alle Specs, die Betriebe oder Bestandsdaten anlegen. Ohne Testbetrieb und Zugänge läuft nichts.
+- **Echtserver-Unterschiede zum lokalen Lauf:** keine erfundene Herkunft (`X-Forwarded-For` setzt der Proxy; weder die Hilfen noch die Specs senden den Header im Echtserver-Modus), echte Uhr (Versatz 0), eigene
+  Ergebnisdatei `e2e/ergebnisse/ergebnis-echtserver.json` (ignoriert, ohne Zugangswerte).
+- **Zugangsbeschränkung am Proxy (2026-11-30, `docs/CADDY-UND-XFF.md` Abschnitt 8):** Ist die ganze App für die Live-QA hinter Caddy gesperrt,
+  zusätzlich `CENTRIC_APP_ZUGANG=<64 Zeichen 0-9a-f>` setzen (derselbe Wert wie in der Caddy-Site; nur aus der Umgebung, z. B. `read -rs`).
+  Der Browserkontext bekommt ihn als Cookie `centric_zugang` (`context`-Fixture in `e2e/hilfen.mjs`; Navigation, Dienstarbeiter und Manifest
+  tragen es), Node-Aufrufe (Vorabprüfung, Grundprobe, Dienstarbeiter-Spec, Befüllung) als Kopf `x-centric-zugang` (`mitAppZugang`,
+  `appZugangKopf` in `e2e/echtserver.mjs`), nur an genau den Ursprung der Basis. Andere Form: Abbruch vor jedem Netzaufruf (Exit 2), Meldung
+  nur mit der Länge. Der Wert erscheint in keiner Ausgabe. Fehlt die Variable bei aktiver Sperre, meldet die Vorabprüfung „/gesund: Status 403
+  (Zugangsbeschränkung des Proxys?)“. Ohne die Variable bleibt alles wie oben. Die Guards (https, exakter Hostname, ZZ-E2E-Vorabprüfung,
+  `redirect: "error"`) sind unverändert. Smoke von außen: `CENTRIC_APP_ZUGANG` gilt dort ebenso (`deploy/deploy-smoke.mjs`).
+- **Befüllung des Testbetriebs** (`npm run e2e:echtserver-testbetrieb`, `werkzeug/echtserver-testbetrieb.mjs`, Logik `e2e/testbetrieb.mjs`, Test `pruefungen/e2e-testbetrieb-seed.test.js`):
+  füllt den vom Betreiber angelegten, noch LEEREN Betrieb `ZZ-E2E-…` für die Live-QA mit erfundenen Daten, ausschließlich über die Produkt-API mit dem Zugang der
+  Rolle Leitung (GET und PUT `/api/bestand`, genau der Weg der Oberfläche; kein Betreibercode, kein Ablagezugriff, kein Anlegen oder Löschen von Betrieben). Dieselben Wachen wie
+  die Suite (https, bestätigter Hostname, kein Redirect, Zugänge nur aus der Umgebung, Vorabprüfung für JEDEN Zugang inklusive `rolle~2` bis `rolle~4`); dazu bricht es ab, wenn eine
+  Person ohne Namenspräfix `ZZ-E2E`, eine Mailadresse außerhalb von `@example.invalid`, eine fremde Einheit, Abwesenheit, Vorgabe oder Einteilung oder ein freigegebener Monat
+  vorhanden ist. Aufrufe: `-- --trocken` (nur Konfiguration, kein Netz), `-- --pruefen` (liest nur und nennt, was geschrieben würde), `E2E_TESTBETRIEB_BEFUELLEN=ja` (schreibt;
+  ohne diese Variable passiert nichts). Optional `E2E_BEZUGSDATUM=JJJJ-MM-TT`, sonst das Datum aus dem Date-Header des Servers; der Planmonat ist der Monat danach und bleibt
+  nicht freigegeben.
+  - **Was gesetzt wird** (je Schritt ein Speichern, danach frisch gelesen; nur Fehlendes mit festen Kennungen `ze2e-…`, ein zweiter Lauf schreibt nichts): eine zweite Einheit und zwölf
+    Personen (Vorname `ZZ-E2E`, Mail `zz-e2e-NN@example.invalid`, Qualifikationen aus dem Katalog des Betriebs); Bedarf je Tag für F, S, N (nur wo er noch auf Null steht) und die Dienstart
+    Rufbereitschaft (Form `ruf`); vier Abwesenheiten (Urlaub, Schulung; nie Krank); ein Plan für den Planmonat (Mo bis Do, Wechsel F, S, N, frei; einzelne Lücken bleiben offen);
+    zwei aktive Planer-Vorgaben. Die Planungsreife meldet für das Ergebnis „bereit“ (Test).
+  - **Nicht gesetzt, mit Grund** (Ausgabe „nicht gesetzt: <Bereich>, <Grund>“): `kiSteuerung` (Hauptschalter, Frage zur Mitbestimmungsvertretung, Planerschalter, Modus). Der Server nähme den Wert
+    von der Leitung über `PUT /api/bestand` an (kein Betreiberrecht nötig), aber die Karte „Intelligence: Steuerung“ ist noch gesperrt (`KI_STEUERUNG_PROZESS="aus"`), und die Antwort auf die Frage
+    nach der Mitbestimmungsvertretung gibt die Leitung selbst; das Werkzeug setzt sie bewusst nicht (der Planer ist seit 2026-11-30 global an, `PLANER_AN=true`). Einrichtung: Abschnitt
+    „Einrichtung eines Testbetriebs für den Planer“ unten. Ebenso gemeldet: fehlen die Dienstarten F, S, N (andere
+    Betriebsform), wird nichts erfunden; lehnt der Server einen Bereich ab oder verlangt eine Bestätigung, steht der Bereich als „nicht gesetzt“ da (nie automatisch bestätigt; Exit 1).
+  - **Grenzen des Wiederholens und Bekannte Eigenheiten (V-12, Korrektur nach Review):** (1) Eine **Teilspeicherung** der Oberfläche wird bewusst ignoriert; das Werkzeug sendet immer das volle `PUT /api/bestand` (der Weg der Leitung), nie einen Teilstand. (2) „Ein zweiter Lauf schreibt nichts“ gilt **nur innerhalb desselben Monats**: Ein Lauf im neuen Monat hat einen neuen Planmonat und schreibt einen weiteren Plan (ohne Abwesenheiten) zusätzlich zum alten. (3) **Von Menschen gelöschte** `ze2e-…`-Einträge (Personen, Abwesenheiten, Vorgaben, Einteilungen) legt ein neuer Lauf wieder an, weil das Werkzeug nur auf die festen Kennungen schaut. (4) `E2E_BEZUGSDATUM` wird gegen das Serverdatum geprüft: liegt der Monat des Bezugsdatums vor dem Monat des Servers, bricht der Lauf ab, ohne zu schreiben (auch bei `--pruefen`). (5) Die Vorabprüfung der Anmeldungen bricht nach der **ersten** Ablehnung (401/403, ebenso bei 429) sofort ab: „Zugang abgelehnt: <Schlüsselname>; Lauf abgebrochen, keine weiteren Versuche“ (nie ein Wert), damit veraltete Codes keine Fehlversuche je Herkunft sammeln und den Betreiberzugang vom selben Rechner nicht mitsperren. (6) Fehlertexte werden erst maskiert, dann auf 200 Zeichen gekürzt (nie umgekehrt), damit an der Schnittkante kein Bruchstück eines Zugangscodes bleibt.
+  - **Bremse:** wenige Anfragen (je Schritt ein Lesen und ein Schreiben, 1,5 s Pause), bei 429 Wartezeit nach `Retry-After` (höchstens 120 s, drei Wiederholungen).
+  - **Einrichtung eines Testbetriebs für den Planer (V-12, Stand 2026-11-30, Betreiberauftrag Planer-Aktivierung):** `PLANER_AN` und `PLANER_AGGREGATE_AN` sind im Code an; je Betrieb
+    rechnet der Planer erst, wenn ALLE folgenden Voraussetzungen erfüllt sind (sonst 409 `planer-im-betrieb-aus`, `planer-pausiert` oder 422 `nicht-planungsreif`; belegt am echten
+    `node server.mjs` in `pruefungen/intelligence-planer-testumgebung.test.js`, Abschnitt 4):
+    1. **Leitungszugang mit persönlicher Kennung:** ein Zugang der Rolle Leitung (oder Planung für Vorschlag und Übernahme; die Einrichtung selbst nur Leitung, `KI_RECHTE`), an eine Person
+       des Betriebs gebunden (der Verbessern-Weg verlangt eine Benutzerkennung im Betrieb, sonst `benutzerkennung-fehlt`); kein Betreibercode, kein Demozugang.
+    2. **Hauptschalter an** und 3. **Frage nach der Mitbestimmungsvertretung beantwortet** — beides in EINEM Speichern, weil der Hauptschalter ohne beantwortete Frage abgewiesen wird.
+       Bedeutung der Antwort: „nein“ erklärt die Leitung, dass es im Betrieb keinen Betriebsrat, Personalrat und keine Mitarbeitervertretung gibt; dann gibt es keine automatische Pause.
+       Für einen **synthetischen** Testbetrieb ist „nein“ zutreffend. „ja“ setzt der Server sofort eine Pause der Leitung (`leitungPause`); der Planer bleibt pausiert, bis die Leitung sie
+       mit dem gesehenen Stempel (`am`, `nr`) aufhebt — im echten Betrieb erst nach geklärter Mitbestimmung. Die Antwort ist eine Erklärung der Leitung, keine Rechtsbewertung.
+    4. **Planerschalter an** (`planerSchalter`; in der Oberfläche unter „Planer“ in den Einstellungen, `src/ansichten/planer-steuerung.jsx`); Modus ohne Angabe = Knopfdruck.
+    5. **keine Pause** (weder `pause` des Betriebsrats noch `leitungPause`; ein unlesbarer Stand zählt als Pause).
+    6. **Planungsreife** des Monats (Personen, Dienstarten mit Bedarf, aktive Vorgaben ohne Entwurf; die Befüllung oben liefert sie) und ein **künftiger, nicht freigegebener Monat** in einem
+       Betrieb, in dem die **Planfreigabe wirkt** (Pflicht oder mindestens ein freigegebener Monat). Sonst sperrt die Sichtbarkeitssperre T0 (`planer-aktion.mjs` `sichtbarGrund`): ein
+       veröffentlichter Monat ergibt 409 `monat-veroeffentlicht` (Hinweis `entwurfsweg`), ein Betrieb ohne Planfreigabe 409 `plan-sichtbar` (Hinweis `planfreigabe`). Die Übernahme schreibt
+       damit nur in Entwurfsmonate und versendet keine Mitteilung (`mitteilungen.versandt: false`).
+
+    **Weg für 2. bis 4., solange die Karte „Intelligence: Steuerung“ „nicht verfügbar“ ist** (kleinste Alternative ohne Oberflächenänderung, keine neue Route, kein neues Recht): die Leitung
+    liest `GET /api/bestand`, setzt im eigenen Betrieb `einstellungen.kiSteuerung` auf die Absicht `{ "betrieb": { "an": true }, "betriebsratFrage": { "antwort": "nein" }, "planerSchalter": { "an": true } }`
+    und schreibt mit `PUT /api/bestand` (Rumpf `{ bestand, etag }`) zurück — derselbe Weg, den die Karte nutzt (`src/lib/ki-steuerung-aktionen.js`). Der Server stempelt Rolle und Zeit
+    selbst und führt das Protokoll; Planung oder andere Rollen können die Steuerung so nicht ändern (ihre Absicht zählt nicht). `werkzeug/echtserver-testbetrieb.mjs` setzt `kiSteuerung`
+    bewusst NICHT; der Schritt ist eine eigene, bewusste Handlung der Leitung (Betreiberaufgabe, `BETREIBERAUFGABEN.md`). Warum die Karte nicht einfach auf „an“ gestellt wird:
+    `RELEASE-PROZESS.md` §10.1 Zeile F1 (sie zeigte 18 Funktionsschalter ohne Implementierung).
+  - **Belegt und nicht belegt:** Fake-Server und der echte Handler (Wegwerf-Ablage) nehmen die Fixtures an (Leitung, fünf Speichern, zweiter Lauf ohne Schreiben); gegen einen echten Server mit Proxy lief
+    es noch nie. Aufräumen wie oben: Betrieb in der Betreiberkonsole löschen, Codes widerrufen.
+- **Produktionsimage unberührt:** `e2e/`, `werkzeug/e2e-echtserver.mjs` und die Playwright-Konfigurationen stehen in der
+  Bau-Stufe nicht in der Endstufe des `Dockerfile` (nur `server`, `vendor`, `dist` und namentlich genannte Werkzeuge) und `.dockerignore`
+  schließt `e2e` und `werkzeug/*` aus; der Konfigurationstest prüft das.
+- **Belegt und nicht belegt:** Konfiguration, Zugangsschutz und Vorabprüfung sind durch den Konfigurationstest belegt; die Grundprobe lief lokal gegen den
+  Wegwerfserver (7 von 7, Projekt 1024x768, Windows, 2026-11-29). Der Teilsatz lief noch **nie gegen einen echten Server** (kein https-Ziel in dieser Umgebung); die Vorabprüfung
+  gegen eine nicht erreichbare Adresse bricht wie vorgesehen ohne Zugangswerte in der Ausgabe ab. Der erste echte Lauf ist Teil der Live-Abnahme.

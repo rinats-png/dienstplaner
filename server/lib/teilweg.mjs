@@ -59,13 +59,15 @@ export const NUR_SERVER = Object.freeze([
   /* Ist und Abschluss: nur über die eigenen Endpunkte (Stempeln, Korrektur, Abschluss) */
   "einstempeln", "istEingefroren", "monatsabschluss", "protokoll",
   /* entstehen nur in der Antwort (rechte.mjs abgeleiteteEntfernen) */
-  "sichtIstDaten", "auswertungBetriebsrat", "klaerung",
+  "sichtIstDaten", "auswertungBetriebsrat", "klaerung", "festEingeplant",
   /* Kaufmännisches und Vertragliches (sicht.mjs BETRIEB) und der Vertragsstatus */
   "tarif", "seit", "bis", "testTage", "selbstAngelegt", "preisgestaltung", "rabattGrund",
   "kontakt", "kontaktName", "anschrift", "ustId", "notiz", "raum",
   "pakete", "status", "stichtag", "laeuftAb",
   /* gehört dem Betreiber */
   "adressAenderungen",
+  /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2): nur die eigene Server-Aktion (planer-aktion.mjs) */
+  "planerRueckgaengig",
 ]);
 
 /** Kernfelder, die der Teilweg annimmt: der Positivkatalog (sicht.mjs BETRIEB) ohne Monats- und Serverfelder. */

@@ -42,6 +42,7 @@
 import { addDays } from "./regelwerk.mjs";
 import { personTag, besetzung } from "./engine/plan.mjs";
 import { ersatzKandidaten, KANDIDATEN_MAX } from "./engine/ersatzfakten.mjs";
+import { neuesVorgabenBudget } from "./vorgabenwirkung.mjs";
 import { fallOffen, svZustaendig } from "./krankmeldung.mjs";
 
 export const KLAERUNG_HINWEIS = "Besetzung klärungsbedürftig";
@@ -151,7 +152,7 @@ export const klaerungGekuerzt = (m) => istObj(m) && liste(m.krankmeldungen).filt
  * @param {any} m  der Betrieb in der Sicht von Planung oder Leitung (mit `klaerung`)
  * @param {{ fallId?: string, max?: number }} [wahl]  nur die Dienste dieses Falls; höchstens `max` Dienste
  * @returns {{ fallId: string, personId: any, datum: string, dienstId: string, hinweis: string,
- *   besetzung: { soll: number, jetzt: number, ohne: number, fehlt: number, qualFehlt: string[] },
+ *   besetzung: { soll: number, jetzt: number, ohne: number, fehlt: number, qualFehlt: string[], bedarfOffen?: boolean },
  *   direkt: { personId: string, punkte: number }[], nahe: any[], andere: number }[]}
  */
 export function ersatzVorbereiten(m, wahl = {}) {
@@ -166,15 +167,19 @@ export function ersatzVorbereiten(m, wahl = {}) {
   const gedacht = { ...r, abwesenheiten: [...r.abwesenheiten, ...aktuell.filter((k) => tagGueltig(k.datum))
     .map((k, i) => ({ id: `klaerung-gedacht-${i}`, personId: k.personId, art: "abwesend", von: k.datum, bis: k.datum }))] };
   const aus = [];
+  const vorgabenBudget = neuesVorgabenBudget();   // WP-I5: ein Budget für alle vorbereiteten Dienste dieses Einstiegs
   for (const k of marker.slice(0, max)) {
     try {
       const vor = besetzung(r, k.datum)[k.dienstId];
       const nach = besetzung(gedacht, k.datum)[k.dienstId];
       if (!vor || !nach) continue;
-      const kand = ersatzKandidaten(gedacht, k.datum, k.dienstId);
+      const kand = ersatzKandidaten(gedacht, k.datum, k.dienstId, { vorgabenBudget });
       aus.push({ fallId: k.fallId, personId: k.personId, datum: k.datum, dienstId: k.dienstId, hinweis: VORSCHLAG_HINWEIS,
-        besetzung: { soll: nach.soll, jetzt: vor.anzahl, ohne: nach.anzahl, fehlt: Math.max(0, nach.soll - nach.anzahl),
-          qualFehlt: (nach.qual || []).filter((q) => !q.ok).map((q) => String(q.qid)) },
+        besetzung: { soll: nach.soll, jetzt: vor.anzahl, ohne: nach.anzahl,
+          /* ABN-A4: Bedarf nicht festgelegt (Dienstart ohne gültiges mindest): kein Fehlbetrag erfunden (nie NaN). */
+          fehlt: nach.bedarfOffen === true ? 0 : Math.max(0, nach.soll - nach.anzahl),
+          qualFehlt: (nach.qual || []).filter((q) => !q.ok).map((q) => String(q.qid)),
+          ...(nach.bedarfOffen === true ? { bedarfOffen: true } : {}) },
         direkt: kand.direkt.slice(0, KANDIDATEN_MAX), nahe: kand.nahe.slice(0, KANDIDATEN_MAX), andere: kand.andere });
     } catch { /* nicht rechenbar: kein Vorschlag (nichts geraten) */ }
   }

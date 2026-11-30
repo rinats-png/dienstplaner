@@ -75,6 +75,23 @@ import { ketteAn } from "./kette.mjs";
 
 export { abschlussPersonenRaeumen };
 
+/* LOHNEXPORT_AN — harte Konstante nach dem Muster von PLANER_AN (engine/planer.mjs), ausdrücklich NICHT über die Umgebung
+   schaltbar; Gate G3 (docs/acc45/RELEASE-UNFERTIG.json) prüft ihren Sollwert. Der V4.0-Schnitt (2026-11-29, #647) hatte sie auf
+   false gesetzt; die Betreiberanweisung vom 2026-11-29 (abends) aktiviert alle Funktionen für berechtigte Rollen: Lohnexport
+   bestätigen und Korrekturrevision nach dem Lohnexport (WP-16c) laufen. Die Bremse bleibt als Notschalter im Code: stünde die
+   Konstante auf false, wiese POST /api/monatsabschluss die vier Aktionen nach Rolle und Bremse mit 409 LOHNEXPORT_NICHT_FREIGEGEBEN
+   ab (daten.mjs, vor jedem Lesen und Schreiben des Bestands). Rolle, Mandantentrennung, Fachprüfung und Datenverlustschutz gelten
+   unverändert. Die Zuschlagsbasis (Anwesenheit statt Arbeitszeit nach Pause, WP16C-Q10) ist fachlich extern offen; die
+   Lohnausgabe kennzeichnet sie als vorläufig. */
+export const LOHNEXPORT_AN = true;
+/** Die Aktionen hinter LOHNEXPORT_AN (Lohnexport bestätigen und die Korrekturrevision danach, WP-16c). */
+export const LOHNEXPORT_AKTIONEN = Object.freeze(["lohnexport", "korrektur-beginnen", "korrektur-freigeben", "korrektur-verwerfen"]);
+export const LOHNEXPORT_NICHT_FREIGEGEBEN = "LOHNEXPORT_NICHT_FREIGEGEBEN";
+/** Kennzeichnung der Zuschlagsbasis (Betreiberanweisung 2026-11-29, Frage WP16C-Q10 extern offen): Der Ist-Stand rechnet die
+ *  Anwesenheit, nicht die Arbeitszeit nach Pause. Erscheint in der Lohnausgabe, im Blatt zum Gegenlesen und in der Rückmeldung
+ *  der Ausgabe — nie in der CSV-Datei selbst (Spaltenstruktur und Dateiname bleiben). */
+export const ZUSCHLAGSBASIS_HINWEIS = "Zuschlagsbasis vorläufig: Prüfung durch das Lohnbüro steht aus.";
+
 /* SHA-256 ohne node:crypto: Diese Datei erreicht über sicht.mjs und
    rechte.mjs auch die Oberfläche (Vite-Bündel), dort gibt es node:crypto
    nicht. Nur für die Prüfsumme der Ist-Daten, kein Geheimnis. */
