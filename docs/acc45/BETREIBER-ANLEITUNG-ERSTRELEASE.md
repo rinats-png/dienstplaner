@@ -167,9 +167,15 @@ Claude startet nie einen Deploy-Workflow und greift nie auf den VPS zu ([RELEASE
   `integration/release-v4` und `koordination/lease` kommt. Diese beiden dürfen später folgen; sie blockieren das
   Erstrelease nicht.
 - **Rückweg:** Notausstieg BETREIBER-BRANCHSCHUTZ §7 (Ruleset auf `disabled`, ändert keine Daten).
-- **Danach Claude:** führt `branchschutz-pruefen` aus. **offen:** Es gibt noch keine `CODEOWNERS`-Datei für
-  `docs/acc45/releases/` und `deploy/FREIGEGEBENE-IMAGES.md` (RELEASE-PROZESS §5). Claude legt sie per PR an, wenn
-  Sie das entscheiden.
+- **Danach Claude:** führt `branchschutz-pruefen` aus. **Entschieden 2026-11-30 (Weg C, OF-6):** `CODEOWNERS` kommen
+  zusammen mit dem ersten Release-PR (`release/rc-v4-r1` nach `main`) nach `main`, nicht über einen eigenen Vorab-PR
+  (#658 geparkt). Folge: Beim Erstwechsel erzwingt GitHub beim Release-PR selbst **keine** Code-Owner-Freigabe (auf
+  `main` fehlt die Datei, solange er offen ist; die allgemeine Pflicht-Freigabe des Rulesets bleibt). Den
+  Vier-Augen-Schritt ersetzt dort die unabhängige Prüfung plus Ihre ausdrückliche Freigabe des **exakten Release-Kopfs**
+  vor dem Merge mit Kopf-Pin (7.2). Danach liegt `CODEOWNERS` auf `main`; Listen-PR (9.2) und PR der Freigabedatei
+  (9.3) folgen erst nach dem Release-Merge und unterliegen dann der Code-Owner-Freigabe (E14 liest `CODEOWNERS` aus
+  dem Kandidaten-Baum). Kein Admin-Override, keine Abschwächung der CI. Einzelheiten:
+  [BETREIBER-BRANCHSCHUTZ.md](BETREIBER-BRANCHSCHUTZ.md) Abschnitt 5 (Ende).
 
 ### 5.3 Umgebung `produktion` mit Freigabeschutz (B-3)
 
@@ -348,7 +354,14 @@ Widerrufbuch-Probe jünger als 35 Tage, `ergebnis: ok`, `abweichend` und `fehlen
 - **Ziel / Gate:** F-2, G1 (CI auf genau dem Kandidaten), G2.
 - **Handlung (Claude):** Branch `release/rc-<JJJJ-MM-TT>` vom Kopf `integration/release-v4`, PR nach `main` (Muster
   #416). PR-Text: Integrationskopf (voller SHA), „kein Deployment, keine Migration, keine Schalter“. Volle CI auf dem
-  exakten PR-Kopf abwarten.
+  exakten PR-Kopf abwarten. Mit dem Werkzeug (nur auf Ihren ausdrücklichen Auftrag): `node werkzeug/release-kandidat.mjs
+  --kandidat <schnitt-commit> --basis <basis> --release-id v4-r1 --ausgabe <Verzeichnis außerhalb des Repos> --anlegen
+  --ausfuehren` legt `release/rc-v4-r1` an, pusht ihn einmal (nie überschreibend) und öffnet einen **Entwurfs-PR** gegen
+  `main`; vorher läuft derselbe Aufruf ohne `--anlegen` als reiner Trockenlauf (RELEASE-PROZESS §4). Der Zweig heißt dann
+  `release/rc-<Release-ID>`, nicht datumsbasiert. Der Entwurf muss vor dem Merge auf „Ready for review“ gestellt werden.
+- **Weg C (2026-11-30):** Dieser PR bringt `.github/CODEOWNERS` nach `main` (siehe 5.2). Er braucht deshalb vor dem Merge
+  die unabhängige Prüfung des **exakten Kopfs** (voller SHA, Prüfbericht im PR) und Ihre ausdrückliche Freigabe dieses
+  SHA; erst dann 7.2. Ändert sich der Kopf (neuer Commit), beginnen Prüfung und Freigabe von vorn.
 - **Erwartet:** alle Pflicht-Checks `success` auf dem PR-Kopf.
 - **Weiter nur wenn:** CI grün auf genau diesem Kopf; kein neuer Commit nach dem Lauf.
 - **Rückweg:** PR schließen. `main` bleibt unverändert.
@@ -364,6 +377,8 @@ Widerrufbuch-Probe jünger als 35 Tage, `ergebnis: ok`, `abweichend` und `fehlen
   ```
 
   (Muster aus BETREIBER-BRANCHSCHUTZ §4; `--match-head-commit` verweigert den Merge, wenn sich der Kopf geändert hat.)
+  Weg C: Hier erzwingt GitHub keine Code-Owner-Freigabe (7.1); die Kopf-Pin-Bindung an den von Ihnen freigegebenen SHA
+  ist die Sperre. Kein Admin-Override. Erst **nach** diesem Merge folgen Listen-PR und Freigabedatei-PR (Abschnitt 9).
 - **Erwartet:** Merge-Commit auf `main`. Dieser Merge-Commit ist `<kandidat>`.
 - **Weiter nur wenn:** `git rev-parse origin/main` = `<kandidat>` und die CI auf `main` für `<kandidat>` grün ist.
   Danach bis 8.1 **nichts** weiter nach `main` mergen (der Bildbau nimmt den jeweiligen Kopf von `main`).
@@ -794,7 +809,7 @@ hier keinen eigenen Schritt:
 | OF-3 | Widerrufbuch-Nachweis vor dem ersten Wechsel (nur aus K10) | Ihre Entscheidung (6.4) |
 | OF-4 | K0–K11 ohne Skript; K4/K6 brauchen den Kandidaten-Digest | O-4, Ergebnis 8.2 |
 | OF-5 | Bildangaben-Datei braucht lokal Docker buildx; unsigniert | REL-2 (Gate-Job) |
-| OF-6 | `CODEOWNERS` für `docs/acc45/releases/` und die Liste fehlt | Ihre Entscheidung (5.2) |
+| OF-6 | entschieden 2026-11-30 (Weg C): `CODEOWNERS` kommen mit dem ersten Release-PR nach `main` (#658 geparkt); beim rc-PR keine erzwungene Code-Owner-Freigabe, Ersatz: unabhängige Prüfung und Ihre Freigabe des exakten Kopfs vor dem Merge mit Kopf-Pin; Listen-PR und Freigabedatei-PR erst danach (5.2, 7.1, 7.2) | erledigt (Entscheidung), wirksam mit dem rc-Merge |
 | OF-7 | Mit O-2 b: Fehler nach dem Anhalten (Schritt 4/5) = Ausfall (kein Neustart von `274bfa0`); Abbrüche in 1–3b lassen `274bfa0` laufen | Ihre Annahme (5.4) |
 | OF-8 | `BEREITSTELLUNG.md` §3.1 „Daten von Bildwechsel nie betroffen“ ist für diesen Wechsel falsch | O-7, eigener Doku-PR |
 | OF-9 | erledigt (REL-1 Nachzug 2, Branch `acc45/release/rel-1-nachzug-2`): `RELEASE-PROZESS.md` enthielt §1–§6 dreifach (JS-`replace` mit dem Ersatzmuster `` $` `` in 8ac80cfa). Jetzt jede Überschrift einmal, G3-Zeile zusammenhängend, G1–G10 je einmal; Test in `pruefungen/release-pruefung.test.js` | — |
