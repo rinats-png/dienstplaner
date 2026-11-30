@@ -26,15 +26,18 @@ import { bestandLesenStreng } from "./bestand.mjs";
 import { eigenerMandant } from "./rechte.mjs";
 import { planerLageAnmelden } from "./gesund.mjs";
 
-/** Standardwerte im Betrieb (vorläufig, FREIGABE OFFEN). Sie passen mit einem Faden in das Containerlimit 512m (SPEICHER_BUDGET).
+/** Standardwerte im Betrieb (vorläufig, FREIGABE OFFEN). Sie passen mit zwei Fäden in das Containerlimit 2048m (SPEICHER_BUDGET, Betreiberentscheidung 2026-11-30).
     Laufzeit: gemessen 31,5 s (Median, Maximum 35,4 s) bei 160 Personen und 28–40 s ab 250 Personen, wenn das Aufwandsbudget endet
     (docs/acc45/MESSUNG-LAST-PLANER.md, Entwicklungslaptop) ⇒ 90 s mit Spielraum für Fadenstart und Bericht. Keine Wiederverwendung fertiger
     Ergebnisse (der daraus gehaltene Vorschlag kann inzwischen übernommen oder verdrängt sein); laufende gleiche Aufträge werden geteilt.
-    Warteschlange 8 (wartend + laufend) bei einem Faden: schlimmstenfalls 7 × 90 s ≈ 10,5 min, üblich 7 × 32 s ≈ 4 min bis zum Start des
-    letzten — mehr Plätze verlängern nur das Warten (C2). Rohergebnisse hält der Pool nur bis zum Abschluss (gehaltenMb = ergebnisMb = 8). */
+    Warteschlange 8 (wartend + laufend) bei zwei Fäden: schlimmstenfalls 3 Läufe hintereinander je Faden ≈ 4,5 min, üblich ≈ 2 min bis zum Start des
+    letzten — mehr Plätze verlängern nur das Warten (C2). Zwei Fäden, weil der Container 4 vCPU hat (compose.yml): zwei Kerne für Fäden, zwei für
+    Hauptprozess und Import. Heap 192 + Jung 24 je Faden: gemessen reichten 128/16 für 160 und 250 Personen (19,6 s / 37,7 s) ohne Speicherabbruch;
+    die Hälfte mehr ist Spielraum für größere Betriebe, ohne eine Funktion zu begrenzen. Die Kapazität wird nach dem Deployment unter synthetischer
+    Last gemessen. Rohergebnisse hält der Pool nur bis zum Abschluss (gehaltenMb = ergebnisMb = 8). */
 export const PLANER_POOL_STANDARD = Object.freeze({
   ...RECHENPOOL_VORGABEN,
-  worker: 1, warteschlange: 8, warteschlangeMb: 16, laufzeitMs: 90000, speicherMb: 128, jungMb: 16, wiederverwendenMs: 0, haltenMs: 5 * 60 * 1000, gehalten: 100,
+  worker: 2, warteschlange: 8, warteschlangeMb: 32, laufzeitMs: 90000, speicherMb: 192, jungMb: 24, wiederverwendenMs: 0, haltenMs: 5 * 60 * 1000, gehalten: 100,
   ergebnisMb: 8, gehaltenMb: 8,
 });
 /** Umgebungsvariablen (Klasse „konfiguration“, docs/acc45/RELEASE-SCHALTER.json). Ganze Zahl im Bereich RECHENPOOL_BEREICH bzw.
@@ -44,21 +47,27 @@ export const PLANER_POOL_UMGEBUNG = Object.freeze({
   jeBesitzer: "CENTRIC_PLANER_JE_PERSON", laufzeitMs: "CENTRIC_PLANER_LAUFZEIT_MS", speicherMb: "CENTRIC_PLANER_HEAP_MB", jungMb: "CENTRIC_PLANER_JUNG_MB",
   warteschlangeMb: "CENTRIC_PLANER_WARTESCHLANGE_MB", ergebnisseMb: "CENTRIC_PLANER_ERGEBNISSE_MB",
 });
-/** Speicherbudget des Containers (deploy/compose.yml `memory: 512m`, Prüfung auf Gleichstand): Hauptprozess-Reserve + Bytegrenzen der
-    Warteschlange (wartende Bestandskopien), der Rohergebnisse im Pool und der gehaltenen Ergebnis-Datensätze (C1: nicht im Posten der
-    Reserve versteckt) + je Faden die wirksame Heap-Grenze (speicherHoechstMb) und eine Grundlast (Modulcode, Puffer außerhalb des Heaps).
-    Standard: 256 + 16 + 8 + 16 + 1 × (160 + 48) = 504 MB ≤ 512. Passt eine Einstellung nicht ⇒ Fäden, Heap und Bytegrenzen auf den Standard
-    (fail safe, `angepasst`). Gemessen: Prozess rund 68 MB Basis, Spitze ≤ 278 MB RSS beim Rechnen im Hauptfaden. */
-export const SPEICHER_BUDGET = Object.freeze({ containerMb: 512, hauptprozessMb: 256, fadenGrundlastMb: 48 });
+/** Speicherbudget des Containers (deploy/compose.yml `memory: 2048m`, Prüfung auf Gleichstand; Betreiberentscheidung 2026-11-30: Host 6 vCPU,
+    7,7 GiB RAM, Container 2 GiB ohne Swap): Hauptprozess-Reserve + Bytegrenzen der Warteschlange (wartende Bestandskopien), der Rohergebnisse
+    im Pool und der gehaltenen Ergebnis-Datensätze (C1: nicht im Posten der Reserve versteckt) + je Faden die wirksame Heap-Grenze
+    (speicherHoechstMb) und eine Grundlast (Modulcode, Puffer außerhalb des Heaps) + Import-Parser-Kindprozesse (höchstens
+    PARSER_GLEICHZEITIG_MAX = 2 gleichzeitig, je Heap KIND_HEAP_MB = 256 — server/lib/import/parser.mjs, parser-prozess.mjs; das Adressraumlimit
+    1,5 GB je Kind ist virtueller Adressraum, nicht RSS) + Reserve von mindestens 20 % des Containers für Caches, Puffer außerhalb des Heaps,
+    Node-Grundlast und Lastspitzen.
+    Standard: 320 + 32 + 8 + 32 + 2 × (192 + 36 + 8 + 48) + 2 × 256 + 410 = 1882 MB ≤ 2048 (Reserve 410 MB = 20 % ausdrücklich, dazu 166 MB
+    nicht verplant). Passt eine Einstellung nicht ⇒ Fäden, Heap und Bytegrenzen auf den Standard (fail safe, `angepasst`). Gemessen: Prozess rund
+    68 MB Basis, Spitze ≤ 278 MB RSS beim Rechnen im Hauptfaden (⇒ Hauptprozess 320). */
+export const SPEICHER_BUDGET = Object.freeze({ containerMb: 2048, hauptprozessMb: 320, fadenGrundlastMb: 48, importKinder: 2, importKindMb: 256, reserveMb: 410 });
 /** Grenzen des Auftragsspeichers (Hülle und Ergebnis-Datensatz; das Rohergebnis hält der Pool). Endzustände bleiben haltenMs abrufbar, nach dem
     ersten Abruf im Endzustand noch nachAbrufMs (eine Wiederholung des Clients bekommt dasselbe Ergebnis), höchstens ergebnisseMb geschätzte
     Größe aller Datensätze zusammen (erst abgeholte, dann älteste beendete verworfen ⇒ `auftrag-unbekannt`, die Oberfläche bietet „neu starten“). */
-export const AUFTRAG_HOECHST = Object.freeze({ gesamt: 500, haltenMs: 5 * 60 * 1000, nachAbrufMs: 60 * 1000, ergebnisseMb: 16 });
+export const AUFTRAG_HOECHST = Object.freeze({ gesamt: 500, haltenMs: 5 * 60 * 1000, nachAbrufMs: 60 * 1000, ergebnisseMb: 32 });
 export const AUFTRAG_BEREICH = Object.freeze({ ergebnisseMb: [1, 1024] });
 
 /** Speicherbedarf (MB) einer Konfiguration nach SPEICHER_BUDGET (g: Grenzen des Pools, dazu ergebnisseMb des Auftragsspeichers). */
 export const speicherBedarfMb = (/** @type {any} */ g, ergebnisseMb = g.ergebnisseMb ?? AUFTRAG_HOECHST.ergebnisseMb) => SPEICHER_BUDGET.hauptprozessMb
-  + g.warteschlangeMb + g.gehaltenMb + ergebnisseMb + g.worker * (speicherHoechstMb(g) + SPEICHER_BUDGET.fadenGrundlastMb);
+  + g.warteschlangeMb + g.gehaltenMb + ergebnisseMb + g.worker * (speicherHoechstMb(g) + SPEICHER_BUDGET.fadenGrundlastMb)
+  + SPEICHER_BUDGET.importKinder * SPEICHER_BUDGET.importKindMb + SPEICHER_BUDGET.reserveMb;
 
 /**
  * Konfiguration des Pools aus der Umgebung. Wirft nie.
