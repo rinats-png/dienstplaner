@@ -424,6 +424,9 @@ describe("Proxy-Zugangsbeschränkung (CENTRIC_APP_ZUGANG)", () => {
     expect(h).toMatch(/zugangMaskieren\(e && e\.message, \[zugang\]\)/);
     expect(lies("e2e/echtserver-grundprobe.spec.mjs")).toMatch(/\.\.\.appZugangKopf\(process\.env, E2E_MODUS\)/);
     expect(lies("e2e/pwa-dienstarbeiter.spec.mjs")).toMatch(/\.\.\.appZugangKopf\(process\.env, E2E_MODUS\)/);
+    /* Node-fetch der Specs mit dem Zugangskopf folgen nie einer Weiterleitung (der Kopf ginge sonst an einen anderen Host). */
+    expect(lies("e2e/echtserver-grundprobe.spec.mjs")).toMatch(/redirect: "error", signal: AbortSignal\.timeout\(30000\)/);
+    expect(lies("e2e/pwa-dienstarbeiter.spec.mjs")).toMatch(/fetch\(BASIS \+ "\/api\/bestand", \{ redirect: "error", headers:/);
     expect(lies("e2e/global-setup.mjs")).toMatch(/const holen = mitAppZugang\(fetch, appZugangLesen\(process\.env\), BASIS\);\s*const befunde = await vorabpruefung\(\{ basis: BASIS, zugaenge, rollen: ROLLEN, holen \}\);/);
     expect(lies("index.html")).toMatch(/<link rel="manifest" href="\/manifest\.webmanifest" crossorigin="use-credentials" \/>/);
     /* Die Guards bleiben: keine Zugangsdaten in der Konfiguration, Spuren, Videos und Bildschirmfotos aus. */

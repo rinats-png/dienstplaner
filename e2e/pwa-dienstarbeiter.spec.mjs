@@ -127,7 +127,7 @@ test.describe("PWA: Dienstarbeiter lokal (nur diese Datei erlaubt ihn)", () => {
     await page.getByRole("button", { name: "Abmelden", exact: true }).click();
     await expect(page.getByRole("button", { name: /anmelden/i }).first()).toBeVisible({ timeout: 30000 });
     await expect.poll(() => bestandGespeichert(page), { timeout: 20000, message: "Bestand im Zwischenspeicher nach dem Abmelden" }).toBe(false);
-    const altStatus = async () => (await fetch(BASIS + "/api/bestand", { headers: { authorization: `Bearer ${merkmal}`, ...(E2E_MODUS === "lokal" ? { "x-forwarded-for": "10.75.0.1" } : {}),
+    const altStatus = async () => (await fetch(BASIS + "/api/bestand", { redirect: "error", headers: { authorization: `Bearer ${merkmal}`, ...(E2E_MODUS === "lokal" ? { "x-forwarded-for": "10.75.0.1" } : {}),
       ...appZugangKopf(process.env, E2E_MODUS) } })).status;  // am echten Server setzt der Proxy die Herkunft; Zugangskopf nur mit CENTRIC_APP_ZUGANG
     /* Die Abmeldung geht als keepalive-Anfrage hinaus (src/speicher.js abmelden), die Seite wartet nicht auf sie:
        darum eine Bedingung (Poll), keine feste Wartezeit. */

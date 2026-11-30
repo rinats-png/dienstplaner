@@ -21,7 +21,7 @@ async function api(pfad, { methode = "GET", rumpf, token } = {}) {
     ...appZugangKopf(process.env, E2E_MODUS) };              // Proxy-Zugangsbeschränkung (docs/CADDY-UND-XFF.md Abschnitt 8)
   /* Lokal (eigener Server hinter „Proxy“ 127.0.0.1) zählen die Bremsen je Herkunft; am echten Server setzt der Proxy sie. */
   if (E2E_MODUS === "lokal") kopf["x-forwarded-for"] = `10.71.${Math.floor(zaehler / 250) % 250}.${(zaehler % 250) + 1}`;
-  const a = await fetch(BASIS + pfad, { method: methode, headers: kopf, body: methode === "GET" ? undefined : JSON.stringify(rumpf || {}), signal: AbortSignal.timeout(30000) });
+  const a = await fetch(BASIS + pfad, { method: methode, headers: kopf, body: methode === "GET" ? undefined : JSON.stringify(rumpf || {}), redirect: "error", signal: AbortSignal.timeout(30000) });
   return { status: a.status, ...(await a.json().catch(() => ({}))) };
 }
 const codes = () => JSON.parse(process.env[ZUGAENGE_VAR] || "{}");
