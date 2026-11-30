@@ -38,6 +38,7 @@ function umgebung() {
   globalThis.sessionStorage = lokalerSpeicher();
   Object.defineProperty(globalThis, "navigator", { configurable: true, writable: true, value: {} });
   globalThis.window = { addEventListener: () => {}, removeEventListener: () => {}, confirm: () => true, location: { reload: () => {} } };
+  Object.defineProperty(globalThis, "location", { configurable: true, writable: true, value: { origin: "http://localhost" } });
   globalThis.document = { addEventListener: () => {}, removeEventListener: () => {}, visibilityState: "visible" };
   globalThis.fetch = async (url, init = {}) => {
     if (url === "/api/anmelden") return new Response(JSON.stringify({ token, name: "Lea", rolle: "leitung" }), { status: 200, headers: { "content-type": "application/json" } });
@@ -154,6 +155,19 @@ describe("Produktionsweg der Oberfläche: Anmeldekopf an jeder Anfrage", () => {
     // Jede Adresse, die die Auflösung durchlässt, bleibt wirklich unter /api/import/ (so löst auch fetch sie auf).
     for (const pfad of ["/api/import/vorschau", "/api/import/upload?art=personal&datei=a..b.csv", "/api/import/a..b", "/api/import/..;/x", "/api/import/%252e%252e/x"])
       expect(new URL(pfad, "http://x").pathname.startsWith("/api/import/"), pfad).toBe(true);
+  });
+
+  it("importAnfrage ohne Herkunft der Seite: fail-closed (location fehlt oder origin \"null\"/leer), keine Anfrage", async () => {
+    umgebung();
+    const SP = await import("../src/speicher.js");
+    await SP.anmelden("code-nur-zum-pruefen", false);
+    for (const loc of [undefined, { origin: "null" }, { origin: "" }, {}]) {
+      Object.defineProperty(globalThis, "location", { configurable: true, writable: true, value: loc });
+      await expect(SP.importAnfrage("/api/import/vorschau"), JSON.stringify(loc)).rejects.toThrow("Unbekannter Weg.");
+    }
+    expect(aufrufe).toEqual([]);
+    Object.defineProperty(globalThis, "location", { configurable: true, writable: true, value: { origin: "http://localhost" } });
+    expect(await SP.importAnfrage("/api/import/vorschau")).toBeInstanceOf(Response);
   });
 
   it("importAnfrage lässt wörtliche, harmlose Schreibweisen zu (%252e, ..;, a..b, vorschau)", async () => {

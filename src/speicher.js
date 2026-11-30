@@ -506,9 +506,11 @@ const UMGEDEUTET = { test: (/** @type {string} */ s) => s.includes("\\") || [...
 /** Wohin die Adresse wirklich führt: dieselbe Auflösung wie bei fetch (WHATWG-URL, gleicher Ursprung). null, wenn sie /api/import/ verlässt. */
 function importAufgeloest(pfad) {
   try {
-    const BASIS = ["http", "://import.invalid"].join("");
-    const u = new URL(pfad, BASIS);
-    if (u.origin !== BASIS || !u.pathname.startsWith("/api/import/")) return null;
+    /* Basis ist die echte Herkunft der Seite (so löst fetch relative Adressen auf); fehlt sie oder ist sie "null", wird abgelehnt (fail-closed). */
+    const basis = globalThis.location && globalThis.location.origin;
+    if (typeof basis !== "string" || basis === "" || basis === "null") return null;
+    const u = new URL(pfad, basis);
+    if (u.origin !== basis || !u.pathname.startsWith("/api/import/")) return null;
     return u.pathname.split("/").some((s) => s === "." || s === "..") ? null : u.pathname;
   } catch { return null; }
 }
