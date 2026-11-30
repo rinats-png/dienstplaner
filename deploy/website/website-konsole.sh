@@ -129,7 +129,7 @@ bash "$SKRIPT_DIR/website-ausliefern.sh" "$ZIEL" || { echo "FEHLER beim Ausliefe
 echo ""
 echo "FERTIG. Kontrolle (von aussen):"
 echo "  curl -sI https://centric-dienstplanung.de        (HTTP 200)"
-echo "  curl -sI https://app.centric-dienstplanung.de    (HTTP 200)"
+echo "  curl -sI https://app.centric-dienstplanung.de    (HTTP 200; bei aktiver Zugangsbeschraenkung 403 - dann mit -H \"X-Centric-Zugang: \$CENTRIC_APP_ZUGANG\")"
 echo "  curl -sI https://centric-dienstplanung.de/x      (HTTP 404, und auch hier die Sicherheits-Kopfzeilen: Strict-Transport-Security, X-Content-Type-Options, Content-Security-Policy)"
 if ! getent ahosts "www.centric-dienstplanung.de" >/dev/null 2>&1; then
   echo "www hat noch keinen DNS-Eintrag - nach dem Eintrag diesen Befehl erneut ausfuehren: bash $SKRIPT_DIR/website-konsole.sh"

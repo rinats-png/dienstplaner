@@ -7,7 +7,7 @@
    Betreiberkonsole ab. Keine Zugangswerte in Ausgaben. Einmal je Lauf (Projekt 1024x768). */
 import { test, expect, anmelden, geheZu } from "./hilfen.mjs";
 import { BASIS, ROLLEN, ZUGAENGE_VAR, E2E_MODUS } from "./umgebung.mjs";
-import { betriebGekennzeichnet } from "./echtserver.mjs";
+import { betriebGekennzeichnet, appZugangKopf } from "./echtserver.mjs";
 
 const PROJEKT = "1024x768";
 /** Hauptansicht je Rolle (wie e2e/barrierefreiheit.spec.mjs). */
@@ -17,10 +17,11 @@ const PROBE_ID = "ZE";
 let zaehler = 0;
 async function api(pfad, { methode = "GET", rumpf, token } = {}) {
   zaehler += 1;
-  const kopf = { "content-type": "application/json", origin: new URL(BASIS).origin, ...(token ? { authorization: `Bearer ${token}` } : {}) };
+  const kopf = { "content-type": "application/json", origin: new URL(BASIS).origin, ...(token ? { authorization: `Bearer ${token}` } : {}),
+    ...appZugangKopf(process.env, E2E_MODUS) };              // Proxy-Zugangsbeschränkung (docs/CADDY-UND-XFF.md Abschnitt 8)
   /* Lokal (eigener Server hinter „Proxy“ 127.0.0.1) zählen die Bremsen je Herkunft; am echten Server setzt der Proxy sie. */
   if (E2E_MODUS === "lokal") kopf["x-forwarded-for"] = `10.71.${Math.floor(zaehler / 250) % 250}.${(zaehler % 250) + 1}`;
-  const a = await fetch(BASIS + pfad, { method: methode, headers: kopf, body: methode === "GET" ? undefined : JSON.stringify(rumpf || {}), signal: AbortSignal.timeout(30000) });
+  const a = await fetch(BASIS + pfad, { method: methode, headers: kopf, body: methode === "GET" ? undefined : JSON.stringify(rumpf || {}), redirect: "error", signal: AbortSignal.timeout(30000) });
   return { status: a.status, ...(await a.json().catch(() => ({}))) };
 }
 const codes = () => JSON.parse(process.env[ZUGAENGE_VAR] || "{}");

@@ -202,3 +202,81 @@ describe("Bereitstellungsskript", () => {
     expect(liste.find((d) => d.betrieb === 1).id).not.toBe(ziel.id);
   }, 30000);
 });
+
+/* --------------------------------------------------------------------------
+   Zugangsbeschränkung der geschützten Live-QA (docs/CADDY-UND-XFF.md Abschnitt 8): Ist die App per Caddy gesperrt,
+   antwortet sie ohne den Kopf X-Centric-Zugang mit 403. Mit CENTRIC_APP_ZUGANG geht der Kopf an die https-Basis mit;
+   ohne die Variable bleibt alles wie bisher; ein ungültiger Wert oder eine Nicht-https-Basis bricht ab, ohne den Wert
+   auszugeben und ohne etwas zu senden. Geprüft mit gefälschtem curl (Argumentprotokoll) und jq im PATH.
+   -------------------------------------------------------------------------- */
+describe("Bereitstellungsskript: Zugangsbeschränkung der App", () => {
+  const ZUGANG = "cd34".repeat(16);
+  const KOPF = `X-Centric-Zugang: ${ZUGANG}`;
+  let stubs, protokoll;
+  const DUMMY = "#!/bin/bash\n";
+  beforeAll(async () => {
+    stubs = await mkdtemp(path.join(tmpdir(), "centric-zugang-stubs-"));
+    protokoll = path.join(stubs, "curl.log");
+    /* curl protokolliert jeden Aufruf (alle Argumente je Zeile) und liefert eine unlesbare Antwort: das Skript bricht an der
+       ersten Abfrage ab, mehr braucht es nicht. jq ist eine Attrappe, damit der Test ohne jq-Installation läuft. */
+    await writeFile(path.join(stubs, "curl"), `${DUMMY}printf '%s\n' "$*" >> "$STUB_LOG"\necho '{}'\n`, { mode: 0o755 });
+    await writeFile(path.join(stubs, "jq"), `${DUMMY}exit 1\n`, { mode: 0o755 });
+  });
+  afterAll(async () => { await rm(stubs, { recursive: true, force: true }); });
+  const stubLauf = async (env) => {
+    await rm(protokoll, { force: true });
+    const ausgabeDatei = path.join(arbeit, `zugang-stub-${Math.random().toString(36).slice(2)}.txt`);
+    const sauber = { ...process.env }; delete sauber.CENTRIC_APP_ZUGANG;
+    try {
+      const { stdout, stderr } = await ausfuehren("bash", ["-c", 'PATH="$STUBDIR:$PATH"; exec bash "$0"', SKRIPT],
+        { cwd: arbeit, env: { ...sauber, STUBDIR: posix(stubs), STUB_LOG: posix(protokoll),
+          CENTRIC_ADMIN: ADMIN, AUSGABE: ausgabeDatei, ...env } });
+      return { status: 0, aus: stdout + stderr };
+    } catch (e) { return { status: e.code ?? 1, aus: (e.stdout || "") + (e.stderr || "") }; }
+  };
+  const posix = (p) => p.split(path.sep).join("/").replace(/^([A-Za-z]):/, (_, d) => "/" + d.toLowerCase());
+  const aufrufe = async () => (await readFile(protokoll, "utf8").catch(() => "")).split("\n").filter(Boolean);
+
+  it("mit Variable und https-Basis: jeder Aufruf trägt den Kopf, der Wert steht in keiner Ausgabe", async () => {
+    const r = await stubLauf({ SITE: "https://app.beispiel.invalid", CENTRIC_APP_ZUGANG: ZUGANG });
+    expect(r.aus).toContain("Übersicht von https://app.beispiel.invalid nicht lesbar");
+    expect(r.aus).not.toContain(ZUGANG);
+    const z = await aufrufe();
+    expect(z.length).toBeGreaterThanOrEqual(1);
+    for (const l of z) { expect(l).toContain(`-H ${KOPF}`); expect(l).toContain("https://app.beispiel.invalid/"); }
+  });
+  it("mit Variable: Kopf zusammen mit dem Nachweis des zweiten Faktors", async () => {
+    await stubLauf({ SITE: "https://app.beispiel.invalid", CENTRIC_APP_ZUGANG: ZUGANG, CENTRIC_ZWEIFAKTOR_NACHWEIS: "nachweis-1" });
+    const z = await aufrufe();
+    expect(z[0]).toContain(`-H x-centric-zweifaktor-nachweis: nachweis-1`);
+    expect(z[0]).toContain(`-H ${KOPF}`);
+  });
+  it("ohne Variable: wie bisher, kein Zugangskopf", async () => {
+    const r = await stubLauf({ SITE: "https://app.beispiel.invalid" });
+    expect(r.aus).toContain("nicht lesbar");
+    const z = await aufrufe();
+    expect(z.length).toBeGreaterThanOrEqual(1);
+    for (const l of z) expect(l).not.toMatch(/X-Centric-Zugang/i);
+  });
+  it("auch ohne Variable funktioniert eine http-Basis weiter (lokaler Probelauf)", async () => {
+    const r = await stubLauf({ SITE: "http://127.0.0.1:1" });
+    expect(r.aus).not.toContain("nur über https");
+    expect((await aufrufe()).length).toBeGreaterThanOrEqual(1);
+  });
+  for (const [name, wert] of [["zu kurz", "cd34"], ["zu lang", ZUGANG + "0"], ["Großbuchstaben", ZUGANG.toUpperCase()], ["kein Hex", ZUGANG.slice(0, 63) + "g"]]) {
+    it(`ungültiger Wert (${name}): Abbruch, der Wert steht in keiner Ausgabe, nichts gesendet`, async () => {
+      const r = await stubLauf({ SITE: "https://app.beispiel.invalid", CENTRIC_APP_ZUGANG: wert });
+      expect(r.status).toBe(1);
+      expect(r.aus).toContain("CENTRIC_APP_ZUGANG ungültig");
+      expect(r.aus).not.toContain(wert);
+      expect(await aufrufe()).toEqual([]);
+    });
+  }
+  it("Variable mit http-Basis: Abbruch, nichts gesendet (der Kopf geht nie ungeschützt hinaus)", async () => {
+    const r = await stubLauf({ SITE: "http://app.beispiel.invalid", CENTRIC_APP_ZUGANG: ZUGANG });
+    expect(r.status).toBe(1);
+    expect(r.aus).toContain("nur über https");
+    expect(r.aus).not.toContain(ZUGANG);
+    expect(await aufrufe()).toEqual([]);
+  });
+});
