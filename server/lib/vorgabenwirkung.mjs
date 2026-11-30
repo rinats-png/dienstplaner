@@ -33,9 +33,10 @@
    vorberechneten Aggregaten des Planer-Kerns (engine/planeraggregate.mjs)
    rechnen Kalenderjahr und rollierende Zeiträume bis 372 Tage — mit derselben
    Fensterentscheidung wie der kurze Weg (eine Stelle: fensterBewerten). Die
-   Aggregate sind AUS (PLANER_AGGREGATE_AN) und ruhen, solange Intelligence
-   pausiert ist (WP-I16); dann bleibt es beim Hinweis „nicht vollständig
-   geprüft“ (in der Automatik bei Muss: nicht einteilen).
+   Aggregate sind AN (PLANER_AGGREGATE_AN, seit 30.11.2026; Notschalter: Konstante
+   auf false) und ruhen, solange Intelligence pausiert ist (WP-I16); dann bleibt
+   es beim Hinweis „nicht vollständig geprüft“ (in der Automatik bei Muss: nicht
+   einteilen).
 
    Lange Musterregeln (WP-I7, Betreiberentscheidung 26.11.): Muster, deren
    Auswertungsfenster d ± halb länger als 62 Tage ist (bis 372 Tage), rechnen

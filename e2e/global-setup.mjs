@@ -17,7 +17,7 @@ import { BASIS, E2E_MODUS, PORT, ROLLEN, ZUSATZ_ZUGAENGE, OEFFNEN_ZUGAENGE, ZONE
   RAEUME_VAR, RAEUME_HOECHSTENS, VIEWPORTS } from "./umgebung.mjs";
 import { ABNAHME_ZEITPUNKT, UHR_VERSATZ_VAR, uhrVersetzen, abnahmeHeute } from "./zeitbasis.mjs";
 import { planerTestumgebungStarten } from "./planer-testumgebung.mjs";
-import { zugaengeLesen, vorabpruefung, BETRIEB_PRAEFIX } from "./echtserver.mjs";
+import { zugaengeLesen, vorabpruefung, BETRIEB_PRAEFIX, appZugangLesen, mitAppZugang } from "./echtserver.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RAUM = "e2e-wp33";
@@ -28,7 +28,9 @@ const kurz = (x) => String(x && x.message ? x.message : x).split("\n")[0].slice(
  *  einem Betrieb mit dem Präfix ZZ-E2E- gehört. Nichts wird angelegt oder gelöscht, nichts davon ausgegeben. */
 async function echtserverEinrichten() {
   const zugaenge = zugaengeLesen(process.env, ROLLEN);
-  const befunde = await vorabpruefung({ basis: BASIS, zugaenge, rollen: ROLLEN });
+  /* Proxy-Zugangsbeschränkung (CENTRIC_APP_ZUGANG, docs/CADDY-UND-XFF.md Abschnitt 8): Kopf an jede Anfrage genau dieser Basis. */
+  const holen = mitAppZugang(fetch, appZugangLesen(process.env), BASIS);
+  const befunde = await vorabpruefung({ basis: BASIS, zugaenge, rollen: ROLLEN, holen });
   if (befunde.length) throw new Error("Echtserver-Vorabprüfung gescheitert:\n - " + befunde.join("\n - "));
   process.env[UHR_VERSATZ_VAR] = "0";                       // echte Uhr des echten Servers
   console.log(`E2E (Echtserver-Modus): ${BASIS}, Testbetrieb mit Präfix ${BETRIEB_PRAEFIX} für ${ROLLEN.join(", ")} geprüft (Zugangswerte werden nie ausgegeben)`);

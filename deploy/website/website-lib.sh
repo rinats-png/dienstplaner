@@ -49,6 +49,26 @@ for _h in HAUPT_HOST APP_HOST; do
   fi
 done
 unset _h _w
+
+# Zugangsbeschraenkung der geschuetzten Live-QA (docs/CADDY-UND-XFF.md Abschnitt 8): Ist die App per Caddy gesperrt,
+# antwortet sie ohne den Kopf X-Centric-Zugang mit 403. Ist CENTRIC_APP_ZUGANG gesetzt (genau 64 Zeichen 0-9a-f), geht der
+# Kopf NUR an Aufrufe der App (APP_HOST, immer https); die oeffentliche Website (HAUPT_HOST) bekommt ihn nie. Ein anderer
+# Wert bricht ab; der Wert steht in keiner Meldung. xtrace wird um die Stellen mit dem Wert herum ausgeschaltet.
+APP_ZUGANG_KOPF=()
+app_zugang_pruefen() {
+  local xt=0 gueltig=1
+  case "$-" in *x*) xt=1; set +x ;; esac
+  if [ -n "${CENTRIC_APP_ZUGANG:-}" ]; then
+    if [[ "$CENTRIC_APP_ZUGANG" =~ ^[0-9a-f]{64}$ ]]; then
+      APP_ZUGANG_KOPF=(-H "X-Centric-Zugang: $CENTRIC_APP_ZUGANG")
+    else
+      gueltig=0
+    fi
+  fi
+  [ "$xt" = 0 ] || set -x
+  [ "$gueltig" = 1 ] || fehler_ende "CENTRIC_APP_ZUGANG ungueltig: erwartet genau 64 Zeichen 0-9a-f (der Wert wird nicht ausgegeben). Nichts geaendert."
+}
+app_zugang_pruefen
 SUDO_HINWEIS="mit 'sudo -E' ausfuehren: sudo -E ./$SKRIPT_NAME ..."
 
 # Freier Platz in KB (df -P) fuer den Ordner, in dem geschrieben wird.
@@ -165,8 +185,15 @@ caddy_kennt_hauptdomain() {
 
 # HTTP-Statuscode direkt gegen diesen Host (127.0.0.1), mit dem Namen als SNI/Host.
 http_code() {
-  local c
-  c="$(curl -s -o /dev/null -m 10 -w '%{http_code}' --resolve "$1:443:127.0.0.1" "https://$1${2:-/}" 2>/dev/null || true)"
+  local c xt=0
+  case "$-" in *x*) xt=1; set +x ;; esac
+  # Der Zugangskopf geht nur an die App, nie an die oeffentliche Website (siehe app_zugang_pruefen).
+  if [ "$1" = "$APP_HOST" ] && [ "${#APP_ZUGANG_KOPF[@]}" -gt 0 ]; then
+    c="$(curl -s -o /dev/null -m 10 -w '%{http_code}' "${APP_ZUGANG_KOPF[@]}" --resolve "$1:443:127.0.0.1" "https://$1${2:-/}" 2>/dev/null || true)"
+  else
+    c="$(curl -s -o /dev/null -m 10 -w '%{http_code}' --resolve "$1:443:127.0.0.1" "https://$1${2:-/}" 2>/dev/null || true)"
+  fi
+  [ "$xt" = 0 ] || set -x
   echo "${c:-000}"
 }
 

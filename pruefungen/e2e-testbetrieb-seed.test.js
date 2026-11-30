@@ -606,3 +606,41 @@ describe("Die Schreibkette des echten Servers nimmt die Fixtures an (Leitung, PU
     expect(JSON.stringify(await gespeichert())).toBe(vorher);
   }, 120000);
 });
+
+/* Proxy-Zugangsbeschränkung der Live-QA (docs/CADDY-UND-XFF.md Abschnitt 8): mit CENTRIC_APP_ZUGANG trägt JEDE Anfrage an die Basis den
+   Kopf x-centric-zugang (auch Vorabprüfung und Abmelden); ohne die Variable keine; falsche Form: Exit 2 ohne Anfrage und ohne Wert. */
+describe("Proxy-Zugang (CENTRIC_APP_ZUGANG)", () => {
+  const ZUGANG = "ab".repeat(32);
+  it("jede Anfrage trägt den Kopf, die Ausgabe nie den Wert; Authorization bleibt daneben erhalten", async () => {
+    const s = fakeServer();
+    const r = await lauf({ env: schreiben({ CENTRIC_APP_ZUGANG: ZUGANG }), modus: "schreiben", holen: s.holen, warten: keinWarten });
+    expect(r.code, ausgabe(r)).toBe(0);
+    expect(s.aufrufe.length).toBeGreaterThan(10);
+    expect(s.aufrufe.every((a) => a.opt.headers && a.opt.headers["x-centric-zugang"] === ZUGANG)).toBe(true);
+    expect(s.aufrufe.filter((a) => String(a.opt.headers.authorization || "").startsWith("Bearer ")).length).toBeGreaterThan(5);
+    expect(s.aufrufe.every((a) => a.opt.redirect === "error")).toBe(true);
+    expect(ausgabe(r)).not.toContain(ZUGANG);
+  }, 60000);
+  it("ohne die Variable: kein Zugangskopf (Verhalten unverändert)", async () => {
+    const s = fakeServer();
+    await lauf({ env: echt({ E2E_BEZUGSDATUM: BEZUG }), modus: "pruefen", holen: s.holen, warten: keinWarten });
+    expect(s.aufrufe.length).toBeGreaterThan(0);
+    expect(s.aufrufe.some((a) => a.opt.headers && "x-centric-zugang" in a.opt.headers)).toBe(false);
+  });
+  it("falsche Form (zu kurz, Großbuchstaben, kein Hex): Exit 2, keine Anfrage, Meldung ohne Wert", async () => {
+    for (const w of ["ab".repeat(31), "AB".repeat(32), "zz".repeat(32), ZUGANG + "0"]) {
+      const s = fakeServer();
+      const r = await lauf({ env: schreiben({ CENTRIC_APP_ZUGANG: w }), modus: "schreiben", holen: s.holen, warten: keinWarten });
+      expect(r.code, w.length + ":" + ausgabe(r)).toBe(2);
+      expect(s.aufrufe).toHaveLength(0);
+      expect(ausgabe(r)).not.toContain(w);
+      expect(ausgabe(r)).toMatch(/CENTRIC_APP_ZUGANG/);
+    }
+  });
+  it("Fehler des Netzes mit dem Wert im Text: maskiert", async () => {
+    const s = fakeServer({ wirf: (url, opt) => { if (new URL(url).pathname === "/api/bestand") throw new Error(`kaputt ${opt.headers["x-centric-zugang"]}`); } });
+    const r = await lauf({ env: schreiben({ CENTRIC_APP_ZUGANG: ZUGANG }), modus: "schreiben", holen: s.holen, warten: keinWarten });
+    expect(r.code).toBe(1);
+    expect(ausgabe(r)).not.toContain(ZUGANG);
+  });
+});

@@ -9,6 +9,8 @@
        E2E_TESTBETRIEB_BEFUELLEN=ja npm run e2e:echtserver-testbetrieb      (schreibt)
        npm run e2e:echtserver-testbetrieb -- --trocken     (nur Konfiguration, kein Netz)
      Optional: E2E_BEZUGSDATUM=JJJJ-MM-TT (sonst Datum aus dem Date-Header des Servers); Planmonat ist der Monat danach, nie freigegeben.
+     Optional: CENTRIC_APP_ZUGANG=<64 Hexzeichen> (Proxy-Zugangsbeschränkung der Live-QA, docs/CADDY-UND-XFF.md Abschnitt 8): Kopf
+       x-centric-zugang an jede Anfrage an genau diese Basis; Wert nie ausgegeben.
 
    Grenzen (bewusst): nur die Produkt-API mit dem Zugang der Rolle Leitung (GET/PUT /api/bestand), kein Betreibercode, kein Ablagezugriff, kein Anlegen
    oder Löschen von Betrieben; bricht ab, wenn ein Zugang zu einem Betrieb ohne Präfix ZZ-E2E- gehört oder der Betrieb nicht leer/synthetisch aussieht;

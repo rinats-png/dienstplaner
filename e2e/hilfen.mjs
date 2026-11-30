@@ -8,12 +8,12 @@
    Der Konfliktdialog „Gleichzeitig bearbeitet“ lässt den Test mit genau dieser Meldung scheitern. */
 import { test as basis, expect } from "@playwright/test";
 import { herkunftFuerTest, codeSchluessel } from "./herkunft.mjs";
-import { zugangEintragen } from "./echtserver.mjs";
+import { zugangEintragen, zugangMaskieren, appZugangLesen, ZUGANG_COOKIE } from "./echtserver.mjs";
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AXE_GATE, AXE_TAGS, ZUGAENGE_VAR, ZUGANG_POOL, E2E_MODUS } from "./umgebung.mjs";
+import { AXE_GATE, AXE_TAGS, ZUGAENGE_VAR, ZUGANG_POOL, E2E_MODUS, BASIS } from "./umgebung.mjs";
 import { uhrVersetzen, versatzMs } from "./zeitbasis.mjs";
 
 const HIER = path.dirname(fileURLToPath(import.meta.url));
@@ -52,6 +52,20 @@ function seitenBeobachter(tags) {
 /** Jeder Test ein eigener „Rechner“: Hinter Caddy setzt der Proxy die Herkunft; ohne eigenen Kopf zählten die
  *  Bremsen je Herkunft die ganze Suite als einen Besucher. Der Server vertraut 127.0.0.1 als Proxy (global-setup.mjs). */
 export const test = basis.extend({
+  /* Proxy-Zugangsbeschränkung der Live-QA (docs/CADDY-UND-XFF.md Abschnitt 8): im Echtserver-Modus mit CENTRIC_APP_ZUGANG trägt
+     der Browserkontext das Zugangs-Cookie, wie es der Betreiber über /__zugang bekommt. Ein Cookie statt eines Kopfes, weil
+     Navigationen, Dienstarbeiter und Manifest es von selbst mitnehmen und es nur an diesen Host geht. */
+  context: async ({ context }, use) => {
+    const zugang = E2E_MODUS === "echtserver" ? appZugangLesen(process.env) : "";
+    if (zugang) {
+      try { await context.addCookies([{ name: ZUGANG_COOKIE, value: zugang, url: BASIS, secure: true, httpOnly: true, sameSite: "Lax" }]); }
+      catch (e) {
+        const grund = zugangMaskieren(e && e.message, [zugang]);    // Playwright nennt den Cookie-Wert sonst womöglich im Fehler
+        throw new Error("Zugangs-Cookie nicht gesetzt: " + grund);
+      }
+    }
+    await use(context);
+  },
   page: async ({ page }, use, testInfo) => {
     /* Befund CI #423: früher mit Vorzeichen gerechnet, ungültige Adressen fielen auf 127.0.0.1 zurück (e2e/herkunft.mjs). */
     /* Echtserver-Modus: keine erfundene Herkunft; der Proxy des Servers setzt sie (e2e/echtserver.mjs). */

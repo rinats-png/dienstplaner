@@ -205,16 +205,66 @@ describe("compose.yml: Bild nur per Digest", () => {
     expect(compose).toMatch(/image: ghcr\.io\/rinats-png\/dienstplaner@\$\{IMAGE_DIGEST:\?[^}]+\}/);
   });
 
-  it("Ressourcengrenzen: kein Swap (memswap_limit = Speicherlimit) und pids_limit gesetzt", () => {
-    const mem = compose.match(/^\s+memory:\s*(\d+m)\s*$/m);
-    const swap = compose.match(/^\s+memswap_limit:\s*(\d+m)\s*$/m);
-    // pids gehört in dieselbe Form wie memory (deploy.resources.limits); pids_limit daneben lehnt Compose ab.
-    const pids = compose.match(/^ +limits:\n +memory:.*\n(?: *#.*\n)* +pids: *(\d+) *(?:#.*)?$/m);
+  /* Ressourcengrenzen (Betreiberentscheidung 2026-11-30): Container 2 GiB, kein Swap, 2048 Prozesse, 4 vCPU. Speicher, Prozesse und CPU
+     stehen in derselben Form unter deploy.resources.limits (Compose v2 lehnt Service-Schlüssel wie pids_limit oder cpus daneben ab, siehe
+     #673); memswap_limit hat keine deploy-Entsprechung und steht auf Service-Ebene. Gibt die Verstöße als Liste zurück. */
+  const SOLL = { memory: "2048m", memswap_limit: "2048m", pids: "2048", cpus: "4" };
+  const grenzenPruefen = (/** @type {string} */ text) => {
+    const zeilen = text.split("\n");
+    const verstoesse = [];
+    const kopf = zeilen.findIndex((z, i) => /^ +limits:\s*$/.test(z) && /^ +resources:\s*$/.test(zeilen[i - 1] ?? "") && /^ +deploy:\s*$/.test(zeilen[i - 2] ?? ""));
+    /** @type {Record<string, string>} */
+    const limits = {};
+    if (kopf < 0) verstoesse.push("deploy.resources.limits fehlt");
+    else {
+      const tiefe = zeilen[kopf].search(/\S/);
+      for (let i = kopf + 1; i < zeilen.length; i++) {
+        if (/^\s*(#.*)?$/.test(zeilen[i])) continue;
+        if (zeilen[i].search(/\S/) <= tiefe) break;
+        const m = zeilen[i].match(/^\s+([a-z_]+): *"?([^"#\s]+)"? *(?:#.*)?$/);
+        if (m) limits[m[1]] = m[2];
+      }
+    }
+    if (limits.memory !== SOLL.memory) verstoesse.push(`memory ${limits.memory} statt ${SOLL.memory}`);
+    if (limits.pids !== SOLL.pids) verstoesse.push(`pids ${limits.pids} statt ${SOLL.pids}`);
+    if (limits.cpus !== SOLL.cpus) verstoesse.push(`cpus ${limits.cpus} statt ${SOLL.cpus}`);
+    const swap = text.match(/^ {4}memswap_limit: *"?([^"#\s]+)"? *(?:#.*)?$/m)?.[1];
+    if (swap !== SOLL.memswap_limit) verstoesse.push(`memswap_limit ${swap} statt ${SOLL.memswap_limit}`);
+    if (swap !== limits.memory) verstoesse.push("memswap_limit ungleich memory (Swap erlaubt)");
+    for (const k of ["pids_limit", "cpus", "mem_limit", "mem_reservation"]) {
+      if (new RegExp(`^ {4}${k}:`, "m").test(text)) verstoesse.push(`${k} auf Service-Ebene neben deploy.resources.limits`);
+    }
+    return verstoesse;
+  };
+
+  it("Ressourcengrenzen: 2048m, kein Swap (memswap_limit = Speicherlimit), pids 2048, cpus 4; alle unter deploy.resources.limits", () => {
+    expect(grenzenPruefen(compose)).toEqual([]);
     expect(compose).not.toMatch(/^\s+pids_limit:/m);
-    expect(mem).not.toBeNull();
-    expect(swap?.[1]).toBe(mem?.[1]);
-    expect(Number(pids?.[1])).toBeGreaterThanOrEqual(128);
-    expect(Number(pids?.[1])).toBeLessThanOrEqual(4096);
+  });
+
+  describe("Ressourcengrenzen: jede Abweichung wird erkannt (Mutationen)", () => {
+    const mutiert = (/** @type {RegExp} */ von, /** @type {string} */ nach) => {
+      const t = compose.replace(von, nach);
+      expect(t, `Mutation traf nicht: ${von}`).not.toBe(compose);
+      return grenzenPruefen(t);
+    };
+    it("memory 512m ⇒ rot", () => expect(mutiert(/^( +memory: )2048m/m, "$1512m").some((v) => v.startsWith("memory"))).toBe(true));
+    it("memory 4096m (memswap bleibt) ⇒ rot", () => expect(mutiert(/^(?<p> +memory: )2048m/m, "$<p>4096m").length).toBeGreaterThan(0));
+    it("memswap_limit 4096m (Swap erlaubt) ⇒ rot", () => expect(mutiert(/^(?<p> +memswap_limit: )2048m/m, "$<p>4096m").some((v) => v.includes("memswap_limit"))).toBe(true));
+    it("memswap_limit entfernt ⇒ rot", () => expect(mutiert(/^ {4}memswap_limit: 2048m\n/m, "").some((v) => v.includes("memswap_limit"))).toBe(true));
+    it("pids 512 ⇒ rot", () => expect(mutiert(/^( +pids: )2048/m, "$1512").some((v) => v.startsWith("pids"))).toBe(true));
+    it("pids entfernt ⇒ rot", () => expect(mutiert(/^ +pids: 2048\n/m, "").some((v) => v.startsWith("pids"))).toBe(true));
+    it("pids als pids_limit auf Service-Ebene statt unter limits ⇒ rot", () => {
+      const t = compose.replace(/^ +pids: 2048\n/m, "").replace(/^( {4}memswap_limit:)/m, "    pids_limit: 2048\n$1");
+      expect(grenzenPruefen(t).some((v) => v.includes("pids_limit"))).toBe(true);
+    });
+    it("cpus 2 ⇒ rot", () => expect(mutiert(/^( +cpus: )"4"/m, '$1"2"').some((v) => v.startsWith("cpus"))).toBe(true));
+    it("cpus 6 ⇒ rot", () => expect(mutiert(/^( +cpus: )"4"/m, '$1"6"').some((v) => v.startsWith("cpus"))).toBe(true));
+    it("cpus entfernt ⇒ rot", () => expect(mutiert(/^ +cpus: "4"\n/m, "").some((v) => v.startsWith("cpus"))).toBe(true));
+    it("cpus auf Service-Ebene statt unter limits ⇒ rot", () => {
+      const t = compose.replace(/^ +cpus: "4"\n/m, "").replace(/^( {4}memswap_limit:)/m, '    cpus: "4"\n$1');
+      expect(grenzenPruefen(t).some((v) => v.includes("cpus"))).toBe(true);
+    });
   });
 
   it("zieht nie selbst (pull_policy: never)", () => {

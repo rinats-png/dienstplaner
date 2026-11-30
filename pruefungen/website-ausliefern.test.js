@@ -115,10 +115,18 @@ exit 0
 const CURL = `#!/bin/bash
 url="\${@: -1}"
 host="\${url#https://}"; host="\${host%%/*}"
+# Aufrufprotokoll fuer die Zugangsproben (FAKE_CURL_LOG): je Aufruf eine Zeile mit allen Argumenten.
+[ -z "\${FAKE_CURL_LOG:-}" ] || printf '%s\\n' "$*" >> "$FAKE_CURL_LOG"
 case "$url" in
   *gibt-es-nicht*) printf 404; exit 0 ;;
 esac
-if [ "$host" = "app.centric-dienstplanung.de" ]; then printf "%s" "\${FAKE_APP_CODE:-200}"; exit 0; fi
+# Zugangsbeschraenkung der App (FAKE_APP_ZUGANG): ohne den passenden Kopf 403, wie die Caddy-Sperre.
+if [ "$host" = "app.centric-dienstplanung.de" ]; then
+  if [ -n "\${FAKE_APP_ZUGANG:-}" ]; then
+    case " $* " in *" X-Centric-Zugang: $FAKE_APP_ZUGANG "*) ;; *) printf 403; exit 0 ;; esac
+  fi
+  printf "%s" "\${FAKE_APP_CODE:-200}"; exit 0
+fi
 if [ -f "$FAKE_SITES/centric-dienstplanung.de.caddy" ]; then printf "%s" "\${FAKE_MAIN_CODE:-200}"; else printf 404; fi
 `;
 // df -P: Attrappe nur, wenn FAKE_DF_KB gesetzt ist; sonst das echte df.
@@ -925,5 +933,120 @@ dl("Auflagen: www-Block nur mit DNS (B13/A2)", () => {
     expect(mit.replace(/# WWW-BEGIN[\s\S]*?# WWW-ENDE\n/, "")).toBe(ohne);
     expect(ausliefern({ FAKE_WWW_DNS: "1" }).code).toBe(0);
     expect(site()).toBe(mit);
+  });
+});
+
+/* --------------------------------------------------------------------------
+   Zugangsbeschraenkung der geschuetzten Live-QA (docs/CADDY-UND-XFF.md Abschnitt 8): Die App antwortet ohne den
+   Kopf X-Centric-Zugang mit 403. Mit CENTRIC_APP_ZUGANG (64 Zeichen 0-9a-f) geht der Kopf NUR an die App, nie an die
+   oeffentliche Website; ohne die Variable bleibt alles wie bisher; ein ungueltiger Wert bricht ab, ohne ihn auszugeben.
+   -------------------------------------------------------------------------- */
+const ZUGANG = "ab12".repeat(16);
+const KOPF = `X-Centric-Zugang: ${ZUGANG}`;
+const curlProtokoll = () => (existsSync(join(wurzel, "curl.log")) ? readFileSync(join(wurzel, "curl.log"), "utf8").split("\n").filter(Boolean) : []);
+const mitZugang = (env = {}) => ({ FAKE_CURL_LOG: sh(join(wurzel, "curl.log")), ...env });
+
+describe("Zugangsbeschraenkung: Kopf nur an die App (website-lib.sh http_code)", () => {
+  const httpCode = (host, env = {}) => {
+    const r = spawnSync("bash", ["-c", 'PATH="$FAKEBIN:$PATH"; . "$0"; http_code "$1" /', sh(join(SKRIPTE, "website-lib.sh")), host],
+      { env: { ...process.env, FAKEBIN: sh(bin), FAKE_SITES: sh(sites), ...mitZugang(), ...env }, encoding: "utf8" });
+    return { code: r.status, aus: (r.stdout || "") + (r.stderr || "") };
+  };
+  it("mit Variable: der App-Aufruf traegt den Kopf, der Website-Aufruf nicht", () => {
+    expect(httpCode("app.centric-dienstplanung.de", { CENTRIC_APP_ZUGANG: ZUGANG, FAKE_APP_ZUGANG: ZUGANG }).aus.trim()).toBe("200");
+    expect(httpCode("centric-dienstplanung.de", { CENTRIC_APP_ZUGANG: ZUGANG }).code).toBe(0);
+    const z = curlProtokoll();
+    expect(z).toHaveLength(2);
+    expect(z[0]).toContain(`-H ${KOPF}`);
+    expect(z[0]).toContain("--resolve app.centric-dienstplanung.de:443:127.0.0.1 https://app.centric-dienstplanung.de/");
+    expect(z[1]).toContain("https://centric-dienstplanung.de/");
+    expect(z[1]).not.toMatch(/X-Centric-Zugang/i);
+  });
+  it("ohne Variable: wie bisher, kein Kopf; die gesperrte App liefert 403", () => {
+    expect(httpCode("app.centric-dienstplanung.de", { FAKE_APP_ZUGANG: ZUGANG }).aus.trim()).toBe("403");
+    expect(httpCode("app.centric-dienstplanung.de").aus.trim()).toBe("200");
+    for (const z of curlProtokoll()) expect(z).not.toMatch(/X-Centric-Zugang/i);
+  });
+  it("leere Variable gilt als nicht gesetzt", () => {
+    expect(httpCode("app.centric-dienstplanung.de", { CENTRIC_APP_ZUGANG: "" }).aus.trim()).toBe("200");
+    for (const z of curlProtokoll()) expect(z).not.toMatch(/X-Centric-Zugang/i);
+  });
+  it("auch unter bash -x steht der Wert in keiner Ausgabe", () => {
+    const r = spawnSync("bash", ["-x", "-c", 'PATH="$FAKEBIN:$PATH"; . "$0"; http_code "$1" /', sh(join(SKRIPTE, "website-lib.sh")), "app.centric-dienstplanung.de"],
+      { env: { ...process.env, FAKEBIN: sh(bin), FAKE_SITES: sh(sites), ...mitZugang(), CENTRIC_APP_ZUGANG: ZUGANG }, encoding: "utf8" });
+    expect((r.stdout || "") + (r.stderr || "")).not.toContain(ZUGANG);
+  });
+  for (const [name, wert] of [["zu kurz", "ab12"], ["zu lang", ZUGANG + "0"], ["Grossbuchstaben", ZUGANG.toUpperCase()], ["Sonderzeichen", ZUGANG.slice(0, 63) + "g"], ["mit Leerzeichen", ZUGANG.slice(0, 63) + " "]]) {
+    it(`ungueltiger Wert (${name}): Abbruch beim Laden, der Wert steht in keiner Ausgabe, nichts wurde aufgerufen`, () => {
+      const r = httpCode("app.centric-dienstplanung.de", { CENTRIC_APP_ZUGANG: wert });
+      expect(r.code).toBe(1);
+      expect(r.aus).toContain("CENTRIC_APP_ZUGANG ungueltig");
+      expect(r.aus).not.toContain(wert.trim());
+      expect(curlProtokoll()).toEqual([]);
+    });
+  }
+});
+
+describe("Zugangsbeschraenkung: Auslieferung, Vorpruefung, Rueckweg", () => {
+  it("website-ausliefern.sh: gesperrte App ohne Variable -> Abbruch vorab (403), nichts geaendert", () => {
+    const vor = baum(sites);
+    const r = ausliefern(mitZugang({ FAKE_APP_ZUGANG: ZUGANG }));
+    expect(r.code).toBe(1);
+    expect(r.aus).toContain("Die App antwortet vorab mit 403 statt 200");
+    expect(baum(sites)).toEqual(vor);
+    expect(existsSync(web)).toBe(false);
+  });
+  it("website-ausliefern.sh: ungueltiger Wert -> Abbruch ohne Ausgabe des Werts, nichts geaendert, kein curl", () => {
+    const vor = baum(sites);
+    const r = ausliefern(mitZugang({ CENTRIC_APP_ZUGANG: ZUGANG.slice(0, 40) + "XY" }));
+    expect(r.code).toBe(1);
+    expect(r.aus).toContain("CENTRIC_APP_ZUGANG ungueltig");
+    expect(r.aus).not.toContain(ZUGANG.slice(0, 40));
+    expect(baum(sites)).toEqual(vor);
+    expect(existsSync(web)).toBe(false);
+    expect(curlProtokoll()).toEqual([]);
+  });
+  it("website-vorpruefung.sh: gesperrte App: mit Variable OK (Kopf nur an die App), ohne ABWEICHUNG 403", () => {
+    const gut = lauf("website-vorpruefung.sh", [], mitZugang({ FAKE_APP_ZUGANG: ZUGANG, CENTRIC_APP_ZUGANG: ZUGANG }));
+    expect(gut.aus).toContain("OK: App antwortet vorab genau 200");
+    expect(gut.aus).not.toContain(ZUGANG);
+    expect(curlProtokoll().every((z) => z.includes(KOPF) && z.includes("https://app.centric-dienstplanung.de/"))).toBe(true);
+    const ohne = lauf("website-vorpruefung.sh", [], mitZugang({ FAKE_APP_ZUGANG: ZUGANG }));
+    expect(ohne.aus).toContain("ABWEICHUNG: App antwortet vorab mit 403 statt 200");
+  });
+  it("website-vorpruefung.sh und website-zurueck.sh: ungueltiger Wert -> Abbruch ohne Ausgabe des Werts", () => {
+    const wert = "nicht-hex-" + "z".repeat(54);
+    for (const s of ["website-vorpruefung.sh", "website-zurueck.sh"]) {
+      const r = lauf(s, [], mitZugang({ CENTRIC_APP_ZUGANG: wert }));
+      expect(r.code, s).toBe(1);
+      expect(r.aus).toContain("CENTRIC_APP_ZUGANG ungueltig");
+      expect(r.aus).not.toContain(wert);
+    }
+    expect(curlProtokoll()).toEqual([]);
+  });
+});
+
+dl("Zugangsbeschraenkung: vollstaendiger Lauf gegen die gesperrte App", () => {
+  it("ausliefern mit Variable: Vorab- und Gegenprobe der App tragen den Kopf, jeder Website-Aufruf bleibt ohne; Rueckweg ebenso", () => {
+    const r = ausliefern(mitZugang({ FAKE_APP_ZUGANG: ZUGANG, CENTRIC_APP_ZUGANG: ZUGANG }));
+    expect(r.code, r.aus).toBe(0);
+    expect(r.aus).not.toContain(ZUGANG);
+    const z = curlProtokoll();
+    const app = z.filter((l) => l.includes("https://app.centric-dienstplanung.de/"));
+    const website = z.filter((l) => !l.includes("https://app.centric-dienstplanung.de/"));
+    expect(app.length).toBeGreaterThanOrEqual(2);      // vorab und Gegenprobe
+    expect(website.length).toBeGreaterThanOrEqual(2);  // Hauptdomain und unbekannte Seite
+    for (const l of app) expect(l).toContain(`-H ${KOPF}`);
+    for (const l of website) expect(l).not.toMatch(/X-Centric-Zugang/i);
+    rmSync(join(wurzel, "curl.log"));
+    const z2 = lauf("website-zurueck.sh", [], mitZugang({ FAKE_APP_ZUGANG: ZUGANG, CENTRIC_APP_ZUGANG: ZUGANG }));
+    expect(z2.code, z2.aus).toBe(0);
+    for (const l of curlProtokoll().filter((x) => x.includes("https://app.centric-dienstplanung.de/"))) expect(l).toContain(`-H ${KOPF}`);
+    for (const l of curlProtokoll().filter((x) => !x.includes("https://app.centric-dienstplanung.de/"))) expect(l).not.toMatch(/X-Centric-Zugang/i);
+  });
+  it("ausliefern ohne Variable gegen die gesperrte App: 403, Abbruch ohne Aenderung", () => {
+    const r = ausliefern(mitZugang({ FAKE_APP_ZUGANG: ZUGANG }));
+    expect(r.code).toBe(1);
+    expect(existsSync(join(web, "aktuell"))).toBe(false);
   });
 });

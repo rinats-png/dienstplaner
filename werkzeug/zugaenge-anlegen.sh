@@ -63,6 +63,26 @@ if [ -n "${CENTRIC_ZWEIFAKTOR_NACHWEIS:-}" ]; then
   ZF_KOPF=(-H "x-centric-zweifaktor-nachweis: ${CENTRIC_ZWEIFAKTOR_NACHWEIS}")
 fi
 
+# Zugangsbeschränkung der geschützten Live-QA (docs/CADDY-UND-XFF.md Abschnitt 8): Ist die App gesperrt, antwortet sie ohne
+# den Kopf X-Centric-Zugang mit 403. Mit CENTRIC_APP_ZUGANG (genau 64 Zeichen 0-9a-f) geht er an SITE mit, nur über https
+# (SITE ist die App-Basis, kein anderer Host). Ein anderer Wert oder eine Nicht-https-Basis bricht ab, ohne etwas zu senden;
+# der Wert steht in keiner Meldung. Ohne die Variable bleibt alles wie bisher.
+if [ -n "${CENTRIC_APP_ZUGANG:-}" ]; then
+  _xt=0; case "$-" in *x*) _xt=1; set +x ;; esac
+  _gueltig=0; if [[ "$CENTRIC_APP_ZUGANG" =~ ^[0-9a-f]{64}$ ]]; then _gueltig=1; fi
+  if [ "$_gueltig" = 1 ]; then ZF_KOPF+=(-H "X-Centric-Zugang: ${CENTRIC_APP_ZUGANG}"); fi
+  if [ "$_xt" = 1 ]; then set -x; fi
+  if [ "$_gueltig" != 1 ]; then
+    echo "CENTRIC_APP_ZUGANG ungültig: erwartet genau 64 Zeichen 0-9a-f (der Wert wird nicht ausgegeben). Nichts gesendet." >&2
+    exit 1
+  fi
+  case "$SITE" in
+    https://*) ;;
+    *) echo "CENTRIC_APP_ZUGANG wird nur über https gesendet, SITE ist keine https-Adresse. Nichts gesendet." >&2; exit 1 ;;
+  esac
+  unset _xt _gueltig
+fi
+
 for werkzeug in curl jq; do
   if ! command -v "$werkzeug" >/dev/null 2>&1; then
     echo "$werkzeug fehlt. Bitte installieren (apt install $werkzeug)." >&2

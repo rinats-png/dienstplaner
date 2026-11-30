@@ -197,6 +197,14 @@ schreibenden Teilsatz (`npm run e2e:echtserver`, `werkzeug/e2e-echtserver.mjs`, 
   Betreiberkonsole und alle Specs, die Betriebe oder Bestandsdaten anlegen. Ohne Testbetrieb und Zugänge läuft nichts.
 - **Echtserver-Unterschiede zum lokalen Lauf:** keine erfundene Herkunft (`X-Forwarded-For` setzt der Proxy; weder die Hilfen noch die Specs senden den Header im Echtserver-Modus), echte Uhr (Versatz 0), eigene
   Ergebnisdatei `e2e/ergebnisse/ergebnis-echtserver.json` (ignoriert, ohne Zugangswerte).
+- **Zugangsbeschränkung am Proxy (2026-11-30, `docs/CADDY-UND-XFF.md` Abschnitt 8):** Ist die ganze App für die Live-QA hinter Caddy gesperrt,
+  zusätzlich `CENTRIC_APP_ZUGANG=<64 Zeichen 0-9a-f>` setzen (derselbe Wert wie in der Caddy-Site; nur aus der Umgebung, z. B. `read -rs`).
+  Der Browserkontext bekommt ihn als Cookie `centric_zugang` (`context`-Fixture in `e2e/hilfen.mjs`; Navigation, Dienstarbeiter und Manifest
+  tragen es), Node-Aufrufe (Vorabprüfung, Grundprobe, Dienstarbeiter-Spec, Befüllung) als Kopf `x-centric-zugang` (`mitAppZugang`,
+  `appZugangKopf` in `e2e/echtserver.mjs`), nur an genau den Ursprung der Basis. Andere Form: Abbruch vor jedem Netzaufruf (Exit 2), Meldung
+  nur mit der Länge. Der Wert erscheint in keiner Ausgabe. Fehlt die Variable bei aktiver Sperre, meldet die Vorabprüfung „/gesund: Status 403
+  (Zugangsbeschränkung des Proxys?)“. Ohne die Variable bleibt alles wie oben. Die Guards (https, exakter Hostname, ZZ-E2E-Vorabprüfung,
+  `redirect: "error"`) sind unverändert. Smoke von außen: `CENTRIC_APP_ZUGANG` gilt dort ebenso (`deploy/deploy-smoke.mjs`).
 - **Befüllung des Testbetriebs** (`npm run e2e:echtserver-testbetrieb`, `werkzeug/echtserver-testbetrieb.mjs`, Logik `e2e/testbetrieb.mjs`, Test `pruefungen/e2e-testbetrieb-seed.test.js`):
   füllt den vom Betreiber angelegten, noch LEEREN Betrieb `ZZ-E2E-…` für die Live-QA mit erfundenen Daten, ausschließlich über die Produkt-API mit dem Zugang der
   Rolle Leitung (GET und PUT `/api/bestand`, genau der Weg der Oberfläche; kein Betreibercode, kein Ablagezugriff, kein Anlegen oder Löschen von Betrieben). Dieselben Wachen wie

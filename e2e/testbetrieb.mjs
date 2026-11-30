@@ -10,7 +10,7 @@
      - jeder Schritt liest frisch, ergänzt nur Fehlendes (feste Kennungen ze2e-…) und schreibt nur bei einer Änderung: ein zweiter Lauf schreibt nichts,
      - alle Daten sind Quelltext-Konstanten; die Zeit kommt aus E2E_BEZUGSDATUM oder dem Date-Header des Servers (nie aus der Uhr dieses Rechners).
    Was die Oberfläche nicht freigegeben hat, setzt das Werkzeug nicht (siehe NICHT_GESETZT). */
-import { basisBestimmen, zugaengeLesen, vorabpruefung, zugangMaskieren, betriebGekennzeichnet } from "./echtserver.mjs";
+import { basisBestimmen, zugaengeLesen, vorabpruefung, zugangMaskieren, betriebGekennzeichnet, appZugangLesen, mitAppZugang } from "./echtserver.mjs";
 
 export const BEFUELLEN_VAR = "E2E_TESTBETRIEB_BEFUELLEN";
 export const BEZUGSDATUM_VAR = "E2E_BEZUGSDATUM";
@@ -253,7 +253,11 @@ export async function lauf({ env, modus, holen: holenRoh = fetch, warten = (ms) 
       bezug = env[BEZUGSDATUM_VAR];
     }
   } catch (x) { aus("Befüllung abgelehnt: " + kappe(x.message)); return ende(2); }
-  geheim = Object.values(zugaenge);
+  /* Proxy-Zugangsbeschränkung (CENTRIC_APP_ZUGANG, docs/CADDY-UND-XFF.md Abschnitt 8): basisBestimmen hat die Form schon geprüft;
+     ab hier trägt JEDE Anfrage an genau diese Basis den Zugangskopf (auch Vorabprüfung und Abmelden), an keine andere. */
+  const appZugang = appZugangLesen(env);
+  holenRoh = mitAppZugang(holenRoh, appZugang, basis.basis);
+  geheim = [...Object.values(zugaenge), ...(appZugang ? [appZugang] : [])];
   const maske = (t) => zugangMaskieren(t, geheim);
   /* Redirect ist ein Fehler (der Code ginge sonst an einen anderen Host); 429 wartet nach Retry-After, höchstens WIEDERHOLUNGEN_429 Mal. */
   const senden = async (pfad, opt = {}) => {

@@ -31,6 +31,9 @@
    Fehlermeldung (das Protokoll darf in die Ablage). Ist die Datei nicht
    beschreibbar, schlägt der Lauf fehl. Ohne die Variable (deploy.sh im
    Container) wird nichts geschrieben.
+
+   Zugangsbeschränkung (Live-QA): CENTRIC_APP_ZUGANG=<64 Hexzeichen> setzt
+   den Kopf x-centric-zugang und prüft zuerst „ohne Zugang 403“ (siehe unten).
    ========================================================================== */
 
 import { appendFileSync } from "node:fs";
@@ -38,6 +41,15 @@ import { appendFileSync } from "node:fs";
 const BASIS = (process.env.CENTRIC_SMOKE_BASIS || "http://127.0.0.1:3000").replace(/\/+$/, "");
 const ZEIT = 10_000;
 const PROTOKOLL = process.env.CENTRIC_SMOKE_PROTOKOLL || "";
+/* Zugangsbeschränkung der geschützten Live-QA (docs/CADDY-UND-XFF.md Abschnitt 8): Mit CENTRIC_APP_ZUGANG (genau 64 Zeichen
+   0-9a-f) trägt jede Anfrage den Kopf x-centric-zugang, und vorweg wird geprüft, dass Caddy eine Anfrage OHNE ihn mit 403
+   abweist. Nur mit https-Basis (der Wert geht nie im Klartext über das Netz); falsche Form oder http: Exit 2, kein Netzaufruf,
+   kein Protokoll. Der Wert erscheint in keiner Ausgabe. Ohne die Variable (deploy.sh im Container) unverändert. */
+const ZUGANG = process.env.CENTRIC_APP_ZUGANG || "";
+if (ZUGANG && (!/^[0-9a-f]{64}$/.test(ZUGANG) || !BASIS.startsWith("https://"))) {
+  console.log("FEHLER  CENTRIC_APP_ZUGANG: erwartet genau 64 Zeichen 0-9a-f und eine https-Basis; nichts gesendet");
+  process.exit(2);
+}
 let fehler = 0;
 const namen = [];
 let stufe = null;
@@ -45,8 +57,18 @@ let stufe = null;
 const ok = (t) => console.log(`ok      ${t}`);
 const schlecht = (t, name) => { fehler++; namen.push(name); console.log(`FEHLER  ${t}`); };
 
-async function holen(pfad, init = {}) {
-  return fetch(BASIS + pfad, { redirect: "manual", signal: AbortSignal.timeout(ZEIT), ...init });
+async function holen(pfad, init = {}, mitZugang = true) {
+  const headers = { ...(init.headers || {}), ...(ZUGANG && mitZugang ? { "x-centric-zugang": ZUGANG } : {}) };
+  return fetch(BASIS + pfad, { redirect: "manual", signal: AbortSignal.timeout(ZEIT), ...init, headers });
+}
+
+if (ZUGANG) {
+  try {
+    const r = await holen("/gesund", {}, false);
+    await r.arrayBuffer().catch(() => {});
+    if (r.status === 403) ok("GET /gesund ohne Proxy-Zugang: 403 (Zugangsbeschränkung greift)");
+    else schlecht(`GET /gesund ohne Proxy-Zugang: ${r.status}, erwartet 403`, "ohne Proxy-Zugang");
+  } catch (e) { schlecht(`GET /gesund ohne Proxy-Zugang: ${e && e.message ? e.message : e}`, "ohne Proxy-Zugang"); }
 }
 
 async function status(name, pfad, init, soll) {

@@ -55,7 +55,49 @@ app.centric-dienstplanung.de {
 		-X-Powered-By
 	}
 
+	# -----------------------------------------------------------------
+	# Zugangsbeschränkung für die geschützte Live-QA
+	# (Betreiberentscheidung 2026-11-30, docs/CADDY-UND-XFF.md Abschnitt 8)
+	#
+	# STANDARDMÄSSIG AUS. Einschalten: in den Zeilen, die mit „#z“ beginnen,
+	# nur diese zwei Zeichen entfernen (auch in reverse_proxy unten) und
+	# <ZUGANGSWERT> an allen VIER Stellen durch denselben Wert aus
+	# `openssl rand -hex 32` ersetzen (64 Zeichen 0-9a-f, 256 Bit). Der Wert
+	# steht nur in der Datei auf dem VPS und im Passwortmanager, nie im
+	# Repository, in einem Chat, Ticket oder Bericht.
+	#
+	# Durchgelassen wird nur, wer den Wert trägt: im Cookie centric_zugang
+	# (Browser; einmalig gesetzt über /__zugang?t=<Wert>) oder im Kopf
+	# X-Centric-Zugang (Werkzeuge: e2e/echtserver.mjs, deploy-smoke.mjs).
+	# Alle anderen bekommen 403 von Caddy und erreichen die Anwendung nicht.
+	# Ausnahmen: keine, auch /gesund nicht (die Gesundheitsprüfungen laufen
+	# im Container über 127.0.0.1:3000 und berühren Caddy nicht).
+	#
+	# Kein basic_auth: Die Anwendung schickt ihre Sitzung selbst im Kopf
+	# Authorization (Bearer, src/speicher.js). basic_auth prüft genau diesen
+	# Kopf und wiese damit jeden API-Aufruf der angemeldeten Oberfläche ab.
+	#
+	#z	@zugang_setzen {
+	#z		path /__zugang
+	#z		query t=<ZUGANGSWERT>
+	#z	}
+	#z	handle @zugang_setzen {
+	#z		header Set-Cookie "centric_zugang=<ZUGANGSWERT>; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax"
+	#z		header Cache-Control "no-store"
+	#z		header Referrer-Policy "no-referrer"
+	#z		redir * / 303
+	#z	}
+	#z	@ohne_zugang {
+	#z		not header Cookie *centric_zugang=<ZUGANGSWERT>*
+	#z		not header X-Centric-Zugang <ZUGANGSWERT>
+	#z	}
+	#z	respond @ohne_zugang "Zugang erforderlich" 403
+	# -----------------------------------------------------------------
+
 	reverse_proxy centric-dp-web:3000 {
+		# Zugangsbeschränkung (oben): der Kopf geht nicht an die Anwendung.
+		#z	header_up -X-Centric-Zugang
+
 		# X-Forwarded-For ausdrücklich überschreiben: genau eine Adresse,
 		# die des unmittelbaren Gegenübers von Caddy. {remote_host} hängt
 		# nicht an trusted_proxies — selbst wenn dort später etwas
