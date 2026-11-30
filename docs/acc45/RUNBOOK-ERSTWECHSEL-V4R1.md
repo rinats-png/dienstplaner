@@ -225,6 +225,38 @@ Dieser Abschnitt ändert **keine** Gate-Regel (Werkzeug maßgeblich). Er genehmi
 - **Ab T0:** `data/` und `zustand/` werden nie zurückgesetzt. Widerrufene Zugangscodes bleiben ungültig. Rückweg nach einem Fehler: R0 und Vorwärts-Reparatur (Abschnitt 6).
 - **Widerspruch in der Bestandsverifikation** (Fremdnutzung, echte Personendaten, Demozugang mit fremden Konten, Sicherung nicht wiederherstellbar): Neustart wird nicht durchgeführt, Befund melden.
 
+### 8a. N-5n-Bericht (synthetisch, Vorabprobe am Integrationskopf `fcc77724`, 2026-11-30)
+
+Das ist **kein** N-5n-Nachweis am Kandidaten: Es gibt noch keinen Schnitt-Commit, der Lauf galt dem Kopf von `origin/integration/release-v4`
+(`fcc77724f3c113e71f072589c8f1d4eb3714186c`). N-5n verlangt die Probe am konkreten Kandidaten, ≤ 7 Tage vor T0; sie ist dann zu wiederholen. Die
+Kästchen in der [Vorlage](vorlagen/K4-NEUSTART-NACHWEIS.md) sind nicht abgehakt (Betreiber bzw. Runner). Die Einzelzeilen W-1…W-9 und STARTBLOCK
+bei leerem `data/` stehen im [Produktionsweg](PRODUKTIONSWEG-VORBEREITUNG-2026-11-20.md) 3.2a. Windows, Node v24.18.0, `TZ=UTC`, nur Wegwerfordner,
+nur synthetische Daten, nur 127.0.0.1.
+
+| Befehl | Ergebnis |
+|---|---|
+| Pfad-0-Beobachtung (ad hoc, Skript nicht im Repository): `node server.mjs` mit `NODE_ENV=production`, `CENTRIC_ADMIN` und `CENTRIC_PFEFFER` gesetzt, **leeres** `data/` und **leeres** `zustand/`, Ablage `dateien`, 150 s Wartezeit für Löschlauf und Datenschutzlauf, dann Dateilisten und Startprotokoll | Start in 6,9 s bereit, 0 `WARNUNG`-Zeilen, Prozess lief bis zum Stopp. Geschrieben: `data/.prozess`, `data/centric/{widerrufbuch:anker, kontowiderrufbuch:anker, aufraeumen:letzter, datenschutzlauf:letzter}.json`, `zustand/{zugang-widerrufe.json, konto-widerrufe.json, schreibhalt/}`. Das ist **keine** Prüfung nach `werkzeug/migrationsprobe-synthetisch.mjs`-Regeln (deren Fixture ist ein Altbestand) |
+| `TZ=UTC npx vitest run pruefungen/rst5-migrationsprobe-lauf.test.js --maxWorkers=1 --testTimeout=480000 --hookTimeout=480000` (`npm run pruefung:rst5-migrationsprobe`) | bestanden, 1 von 1, 94,6 s. Gilt dem **Altbestand** (Fixture aus `274bfa0`); bei Pfad 0 nur Verfahrensbeleg, kein Pfad-0-Beleg |
+| `TZ=UTC npx vitest run pruefungen/synthetischer-altbestand.test.js --maxWorkers=1 --testTimeout=180000` (`npm run pruefung:k4-altbestand`) | bestanden, 77 bestanden, 1 übersprungen (laut Testcode nur bei fehlenden 8.3-Kurznamen), 144 s. Prüft den Erzeuger der Altbestand-Fixture; bei Pfad 0 nur Verfahrensbeleg |
+| `TZ=UTC npx vitest run` mit `za2-betreiberzugang-neustart`, `prozesssperre`, `schreibhalt`, `betreiber-zweifaktor-pflicht`, `wp48-speicherkern`, `be1-konto-widerrufbuch` (`--maxWorkers=1 --testTimeout=240000 --hookTimeout=240000`) | bestanden, 6 Dateien, 121 bestanden, 1 übersprungen (`schreibhalt.test.js`, Fall nur außerhalb Windows), 343 s |
+
+**Nicht lokal gelaufen:** der Runner-Lauf `staging-gate.yml` (Docker; `docker` ist in der Git-Bash dieses Rechners nicht auffindbar), also kein Nachweis
+`migrationsprobe` am Kandidaten-Digest und keine Probe am Bild. **Nicht geprüft:** W-3 mit vorhandenen Betreibersitzungen im Sitzungsstore; W-6 bei
+vorhandener Epochendatei in `zustand/`; W-4 mit einem eigenen Test auf leerer Ablage (nur die Beobachtung); W-9 beim ersten echten Raum-Schreibvorgang
+im laufenden Server (nur der Test des Speicherkerns); die Prüfung `neu_geschrieben` von `deploy.sh`; alle Zeilen am Kandidaten statt am Integrationskopf.
+**Folge für den Bericht `migration.bericht`:** Das Gate prüft nur, dass das Feld gefüllt ist (G5 Teil B); der Bericht muss aber **wahr** sein. Bei Pfad
+0 gehört hinein, dass W-4, W-5, W-1, W-2, W-7 und W-8 auch auf leerem `data/` schreiben (Tabelle 3.2a), W-3, W-6 und W-9 beim Start nichts.
+
+### 8b. Lücke Gate G5/G6 bei Pfad 0 (Hinweis an den Betreiber, nur Fakten)
+
+G5 (Migrationsbericht, `werkzeug/release-pruefung.mjs`: `migrationsbericht` :986-1003, Teil A RST-5 :1066-1076) und G6 (E6/E7) verlangen für den Erstwechsel von
+`274bfa0` online einen Staging-Nachweis mit dem Feld `migrationsprobe` aus einem Runner-Lauf von `staging-gate.yml`; dafür sind die Workflow-Patches GATE-EW3
+([gate-ew3](workflow-patches/gate-ew3/README.md)) und RST-5 ([rst-5](workflow-patches/rst-5/README.md)) und das Setzen von `STAGING_GATE_AKTIV` Betreiberhandlungen; die
+vorhandene `.github/workflows/staging-gate.yml` enthält die Probe nicht (0 Treffer für `migrationsprobe`). Ohne diese Patches ist G5 online NO-GO. Bei Pfad 0
+entfällt die Altbestand-Probe fachlich, das Gate kennt aber keinen Pfad-0-Zweig und prüft weiter die Probe auf dem synthetischen `274bfa0`-Altbestand.
+`release-pruefung` ist ein Prozessschritt, technisch nicht erzwungen: weder `deploy.yml` noch `deploy.sh` (noch ein anderer Workflow) rufen es auf (nur
+`.github/CODEOWNERS` nennt die Datei).
+
 ## 9. Prüfung am ausgelieferten Stand von außen (Vollauslieferung, 2026-11-29)
 
 Reihenfolge nach dem Start (T0), über die **echte Domain** und nicht über den Container. Dieser Abschnitt ändert keine Gate-Regel und
