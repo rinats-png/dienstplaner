@@ -145,7 +145,7 @@ function maskeText(s, register, tage) {
   let t = s;
   for (const [roh, name] of register) if (roh && t.includes(roh)) t = t.split(roh).join(name);
   t = t.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})/g, "<ZEIT>");
-  t = t.replace(/\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}(?::\d{2})?/g, "<ZEIT>");
+  t = t.replace(/\d{1,2}\.\d{1,2}\.\d{4}, \d{1,2}:\d{2}(?::\d{2})?/g, "<ZEIT>");
   for (const [tag, name] of tage) if (t.includes(tag)) t = t.split(tag).join(name);
   /* Marke einer Sicherung: Tag-Uhrzeit-Zufall. */
   t = t.replace(/<HEUTE>-\d{2}-\d{2}-\d{2}-\d+/g, "<SICHERUNGSMARKE>");
