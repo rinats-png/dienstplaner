@@ -47,7 +47,7 @@ Muster: die frühere Testfreigabe des Planers (bis `3fbecea8`). Kein Produktions
 
 | Teil | Datei | Was |
 |---|---|---|
-| Austausch | `e2e/module-freigabe.mjs` | `registryQuelleAnheben`: in einer KOPIE der Registry-Quelle je Modul `status: "vorlaeufig"` vor die Kennung; fail closed, wenn die Vorgabe `status: "geplant"` oder ein Eintrag nicht genau einmal vorkommt. Keine `abnahme`. Voraussetzungen des Test-Einstiegs: nicht production, Marker, Ablage „dateien“, frischer Datenordner direkt im Temp-Verzeichnis mit Präfix und Markerdatei. |
+| Austausch | `e2e/module-freigabe.mjs` | `registryQuelleAnheben`: in einer KOPIE der Registry-Quelle (nur im Speicher; die Datei auf der Platte und damit G3 bleiben unberührt) die zwölf G3-Statuskonstanten `export const MODULSTATUS_<ID> = "geplant";` (#699) auf `"vorlaeufig"` mit Herkunftskommentar; fail closed, wenn die Vorgabe `status: "geplant"` oder eine Konstante nicht genau einmal vorkommt oder ein Eintrag seinen Status nicht aus seiner Konstante nimmt. Keine `abnahme`. Voraussetzungen des Test-Einstiegs: nicht production, Marker, Ablage „dateien“, frischer Datenordner direkt im Temp-Verzeichnis mit Präfix und Markerdatei. |
 | Server | `e2e/module-testfreigabe.mjs`, `e2e/module-testfreigabe-haken.mjs` | `node --import e2e/uhr-vorlauf.mjs --import e2e/module-testfreigabe.mjs server.mjs`; Lade-Haken nur für `server/lib/branchenmodule.mjs`. |
 | Oberfläche | `e2e/module-vite.config.mjs` | eigener Bau mit Vite-Plugin (derselbe Austausch, genau einmal). |
 | Seed | `e2e/module-seed.mjs` | je Projekt ein Raum, ein synthetischer Betrieb (alle vier Pakete gebucht, kein Modul an), drei Personen im Frühdienst am Abnahmetag, Zugänge Leitung/Planung/Betriebsrat. |

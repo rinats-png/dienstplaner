@@ -17,7 +17,7 @@ import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
-import { MODULE_TEST, registryQuelleAnheben, testfreigabeVoraussetzungen, seedZielPruefen, istRegistryModul, MARKER_VAR, MARKER_WERT,
+import { MODULE_TEST, registryQuelleAnheben, statusZeile, moduleTestfreigabeVite, testfreigabeVoraussetzungen, seedZielPruefen, istRegistryModul, MARKER_VAR, MARKER_WERT,
   DATEN_PRAEFIX, MARKER_DATEI, MARKER_INHALT, REGISTRY_VORGABE } from "../e2e/module-freigabe.mjs";
 import { moduleBestand, MODULE_PAKETE, MODULE_TAG, IM_DIENST } from "../e2e/module-seed.mjs";
 import { moduleServerUmgebung, moduleServerArgumente, MODULE_PROJEKTE } from "../e2e/module-testumgebung.mjs";
@@ -37,17 +37,61 @@ describe("A: Registry im Code unverändert", () => {
 });
 
 describe("B: Austausch nur in der Kopie", () => {
-  it("hebt genau die zwölf Module, die Vorgabe bleibt „geplant“", async () => {
+  /* Seit #699 (G3-Sollwerte) steht der Status je Modul als Konstante MODULSTATUS_<ID>; der Austausch ersetzt genau diese zwölf Zeilen,
+     nur im Speicher (Lade-Haken, Vite-Plugin). */
+  const ERSATZ = '"vorlaeufig" /* e2e/module-freigabe.mjs: nur isolierte synthetische Testumgebung */';
+  it("hebt genau die zwölf Statuskonstanten, die Vorgabe bleibt „geplant“, keine abnahme; Rückweg ergibt die Quelle", async () => {
     const neu = registryQuelleAnheben(REGISTRY);
     expect(neu).toContain(REGISTRY_VORGABE);
-    expect(neu.split('status: "vorlaeufig" /* e2e/module-freigabe.mjs').length - 1).toBe(12);
-    expect(neu.replace(/status: "vorlaeufig" \/\* e2e\/module-freigabe\.mjs: nur isolierte synthetische Testumgebung \*\/, /g, "")).toBe(REGISTRY);
+    expect(neu.split(`= ${ERSATZ};`).length - 1).toBe(12);
+    for (const id of MODULE_TEST) {
+      expect(neu, id).toContain(`export const MODULSTATUS_${id.toUpperCase()} = ${ERSATZ};`);
+      expect(neu, id).not.toContain(statusZeile(id));
+    }
+    expect(neu.split(ERSATZ).join('"geplant"')).toBe(REGISTRY);
+    expect(neu.split("abnahme").length).toBe(REGISTRY.split("abnahme").length);
+    expect(neu).not.toMatch(/PLANER_AN|PLANER_AGGREGATE_AN/);
   });
-  it("fail closed bei veränderter Quelle", () => {
+  it("die angehobene Quelle lädt: alle zwölf Module „vorlaeufig“, ohne abnahme, pruefeModulStatus meldet nur die fehlende Abnahme", async () => {
+    const { mkdtemp, writeFile, rm, cp } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { pathToFileURL } = await import("node:url");
+    /* Kopie im Temp-Ordner mit den Nachbardateien, die die Registry importiert — die Datei im Repository bleibt unberührt. */
+    const ordner = await mkdtemp(path.join(tmpdir(), "centric-modul-haken-"));
+    try {
+      await cp(path.join(WURZEL, "server"), path.join(ordner, "server"), { recursive: true });
+      await cp(path.join(WURZEL, "src"), path.join(ordner, "src"), { recursive: true });
+      await writeFile(path.join(ordner, "server", "lib", "branchenmodule.mjs"), registryQuelleAnheben(REGISTRY));
+      const R = await import(pathToFileURL(path.join(ordner, "server", "lib", "branchenmodule.mjs")).href);
+      expect(R.BRANCHENMODULE.map((x) => x.status)).toEqual(MODULE_TEST.map(() => "vorlaeufig"));
+      for (const x of R.BRANCHENMODULE) expect(x.abnahme, x.id).toBeUndefined();
+      expect(R.pruefeModulStatus().every((z) => /nur mit Abnahme/.test(z))).toBe(true);
+    } finally { await rm(ordner, { recursive: true, force: true }); }
+  }, 120000);
+  it("G3 unberührt: die Datei auf der Platte bleibt byte-gleich, der Austausch liegt nur im Speicher", async () => {
+    const { createHash } = await import("node:crypto");
+    const vorher = createHash("sha256").update(readFileSync(path.join(WURZEL, "server/lib/branchenmodule.mjs"))).digest("hex");
+    registryQuelleAnheben(REGISTRY);
+    const plugin = moduleTestfreigabeVite(WURZEL);
+    const r = plugin.transform(REGISTRY, path.join(WURZEL, "server", "lib", "branchenmodule.mjs"));
+    expect(r.code.split(ERSATZ).length - 1).toBe(12);
+    expect(plugin.transform("x", path.join(WURZEL, "server", "lib", "branchenkatalog.mjs"))).toBeNull();
+    const nachher = createHash("sha256").update(readFileSync(path.join(WURZEL, "server/lib/branchenmodule.mjs"))).digest("hex");
+    expect(nachher).toBe(vorher);
+    for (const id of MODULE_TEST) expect(readFileSync(path.join(WURZEL, "server/lib/branchenmodule.mjs"), "utf8"), id).toContain(statusZeile(id));
+    expect(lies("e2e/module-freigabe.mjs")).not.toMatch(/writeFile|appendFile|createWriteStream/);
+    expect(lies("e2e/module-testfreigabe-haken.mjs")).not.toMatch(/writeFile|appendFile|createWriteStream/);
+  });
+  it("fail closed bei veränderter Quelle (Mutationsproben)", () => {
+    const K = statusZeile("anlagen");
     expect(() => registryQuelleAnheben(REGISTRY.replace(REGISTRY_VORGABE, "const modul = (e) => Object.freeze({"))).toThrow(/Vorgabe/);
-    expect(() => registryQuelleAnheben(REGISTRY + `\nmodul({ id: "posten", x: 1 });`)).toThrow(/posten.*2-mal/);
-    expect(() => registryQuelleAnheben(REGISTRY.replace('modul({ id: "anlagen",', 'modul({ id:"anlagen",'))).toThrow(/anlagen.*0-mal/);
+    expect(() => registryQuelleAnheben(REGISTRY.replace(K, 'export const MODULSTATUS_ANLAGEN = "freigegeben";'))).toThrow(/ANLAGEN.*0-mal/);
+    expect(() => registryQuelleAnheben(`${REGISTRY}\n${K}`)).toThrow(/ANLAGEN.*2-mal/);
+    expect(() => registryQuelleAnheben(REGISTRY.replace("modul({ status: MODULSTATUS_ANLAGEN, id: \"anlagen\",", "modul({ id: \"anlagen\",")))
+      .toThrow(/Eintrag/);
     expect(() => registryQuelleAnheben(REGISTRY, ["Posten"])).toThrow(/ungültig/);
+    /* Die frühere Form (vor #699) wird nicht mehr still angehoben. */
+    expect(() => registryQuelleAnheben(REGISTRY.split(K).join(""))).toThrow(/0-mal/);
   });
   it("erkennt nur die Registry-Datei", () => {
     const reg = path.join(WURZEL, "server", "lib", "branchenmodule.mjs");

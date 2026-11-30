@@ -7,8 +7,9 @@
    alle zwölf Module `geplant`, keine `abnahme`; kein Setter, keine Umgebungsvariable, kein Feld in Anfrage, Bestand oder Datenordner wird
    dort gelesen. Angehoben wird ausschließlich in einem Prozess, der ausdrücklich mit dem Test-Einstieg gestartet wurde:
    - Server: `node --import e2e/uhr-vorlauf.mjs --import e2e/module-testfreigabe.mjs server.mjs` — ein Lade-Haken
-     (e2e/module-testfreigabe-haken.mjs) setzt beim Laden der Registry je Modul `status: "vorlaeufig"` vor die Kennung
-     (`modul({ id: "posten",` → `modul({ status: "vorlaeufig", id: "posten",`). Der Haken wird erst registriert, wenn
+     (e2e/module-testfreigabe-haken.mjs) ersetzt beim Laden der Registry im SPEICHER die zwölf G3-Statuskonstanten
+     (`export const MODULSTATUS_POSTEN = "geplant";` → `… = "vorlaeufig"` mit Herkunftskommentar, seit #699; die Datei auf der Platte bleibt
+     unverändert, G3 liest sie dort). Der Haken wird erst registriert, wenn
      testfreigabeVoraussetzungen() erfüllt ist; sonst bricht der Start ab (fail closed, nie ein still angehobener Server).
    - Oberfläche: ein eigener Bau mit e2e/module-vite.config.mjs (Vite-Plugin moduleTestfreigabeVite, derselbe Austausch). Die
      Produktions-Konfiguration vite.config.js kennt das Plugin nicht.
@@ -23,8 +24,10 @@ export const MODULE_TEST = Object.freeze(["posten", "wachbuch", "objektbericht",
   "geteilterdienst", "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle"]);
 /** Die Vorgabe der Registry, die der Austausch voraussetzt (genau einmal): ohne sie stimmt der Ausgangszustand nicht. */
 export const REGISTRY_VORGABE = 'const modul = (e) => Object.freeze({ status: "geplant",';
-/** Kennzeichen im geladenen Quelltext (Herkunft sichtbar). */
-export const STATUS_TEST = 'status: "vorlaeufig" /* e2e/module-freigabe.mjs: nur isolierte synthetische Testumgebung */,';
+/** Ersatzwert im geladenen Quelltext (Herkunft sichtbar). */
+export const STATUS_TEST = '"vorlaeufig" /* e2e/module-freigabe.mjs: nur isolierte synthetische Testumgebung */';
+/** Die G3-Statuskonstante eines Moduls (server/lib/branchenmodule.mjs, #699) im Ausgangszustand — genau diese Zeile wird ersetzt. */
+export const statusZeile = (id) => `export const MODULSTATUS_${id.toUpperCase()} = "geplant";`;
 
 /** Ausdrücklicher Marker des Testprozesses (Umgebung). Kein Produktionswert: in keinem Deploy-, Compose- oder Workflow-Text gesetzt (Test). */
 export const MARKER_VAR = "CENTRIC_E2E_MODULE_TESTFREIGABE";
@@ -102,8 +105,10 @@ export function testfreigabeVoraussetzungen(env, fs) {
 }
 
 /**
- * Die Quelle der Registry mit den Modulen auf „vorlaeufig“. Wirft, wenn die Vorgabe `status: "geplant"` oder ein Moduleintrag nicht
- * GENAU einmal vorkommt (die Quelle hat sich geändert: dann lieber kein Testserver als ein falsch ersetzter).
+ * Die Quelle der Registry mit den Modulen auf „vorlaeufig“ — nur als Text im Speicher. Wirft, wenn die Vorgabe `status: "geplant"`
+ * oder eine Statuskonstante `export const MODULSTATUS_<ID> = "geplant";` nicht GENAU einmal vorkommt, oder wenn ein Moduleintrag
+ * seinen Status nicht aus seiner Konstante nimmt (die Quelle hat sich geändert: dann lieber kein Testserver als ein falsch ersetzter).
+ * Keine `abnahme`.
  * @param {string} quelle
  * @param {readonly string[]} [ids]
  */
@@ -113,10 +118,12 @@ export function registryQuelleAnheben(quelle, ids = MODULE_TEST) {
   if (vorgabe !== 1) throw new Error(`e2e/module-freigabe.mjs: Vorgabe „status: geplant“ steht ${vorgabe}-mal in der Registry (erwartet: genau einmal).`);
   for (const id of ids) {
     if (!/^[a-z][a-z0-9]*$/.test(id)) throw new Error(`e2e/module-freigabe.mjs: Kennung „${String(id).slice(0, 40)}“ ungültig.`);
-    const alt = `modul({ id: "${id}",`;
+    const alt = statusZeile(id);
     const teile = text.split(alt);
     if (teile.length !== 2) throw new Error(`e2e/module-freigabe.mjs: „${alt}“ steht ${teile.length - 1}-mal in der Registry (erwartet: genau einmal).`);
-    text = teile.join(`modul({ ${STATUS_TEST} id: "${id}",`);
+    const eintrag = `modul({ status: MODULSTATUS_${id.toUpperCase()}, id: "${id}",`;
+    if (text.split(eintrag).length !== 2) throw new Error(`e2e/module-freigabe.mjs: Eintrag „${eintrag}“ fehlt oder steht mehrfach in der Registry.`);
+    text = teile.join(`export const MODULSTATUS_${id.toUpperCase()} = ${STATUS_TEST};`);
   }
   return text;
 }
