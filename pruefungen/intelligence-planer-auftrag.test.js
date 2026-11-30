@@ -360,18 +360,18 @@ describe("7. Minimierte Projektion für den Faden", { timeout: 300000 }, () => {
 });
 
 describe("7b. Personenfelder im Faden: jedes Feld des Katalogs ist entschieden (C5)", () => {
-  it("Katalog (sicht.mjs PERSONENFELDER) ohne BASIS_OHNE_PERSONENFELDER = diese Liste; ein neues Personenfeld muss hier ODER in der Negativliste eingetragen werden", async () => {
+  it("Katalog (sicht.mjs PERSONENFELDER) ∩ Positivliste PLANER_PERSONENFELDER = diese Liste; Lohn-, Bank-, Notizfelder und Personalnummer nie im Faden", async () => {
     const { PERSONENFELDER } = await import("../server/lib/sicht.mjs");
-    const { BASIS_OHNE_PERSONENFELDER } = await import("../server/lib/engine/planer-uebernahme.mjs");
-    const ohne = new Set(BASIS_OHNE_PERSONENFELDER);
-    /* Diese Felder gehen in Planungsgrundlage UND Faden (die Projektion muss dieselbe Basis haben). Darunter auch Lohn-/Bankfelder: offener
-       Punkt (Basis ohne sie wäre eine Änderung von vorschlagBasis), docs/acc45/WP-I7-nachweis.md „B-4 Schritt 2“. */
-    expect(PERSONENFELDER.filter((f) => !ohne.has(f)).sort()).toEqual(["anonym", "anonymSeit", "austritt", "bereich", "beschaeftigungsmodell", "einarbeitung",
-      "einschraenkungen", "eintritt", "funktion", "geburtsdatum", "geburtstag", "gehalt", "iban", "id", "imSchichtdienst", "kompetenzNachweise", "lohn", "mutterschutz",
-      "mutterschutzEinwilligungen", "nachname", "nachtvorsorge", "nachweise", "neuerZugang", "notiz", "notizen", "personalnummer", "qualNachweise", "qualifikationen",
-      "rolle", "rolleSeit", "rolleVerlauf", "schichtmodellZuordnungen", "schutz", "schwerbehindert", "sichtbereich", "sozialversicherung", "springer", "status",
-      "steuerId", "stundenGrenzeMonat", "stundenuebertrag", "teilzeit", "urlaubsanspruch", "urlaubshinweis", "urlaubsuebertrag", "verfuegbarkeit", "vorname",
-      "wochenstunden", "wunschfrei", "zugehoerigkeit", "zuschlaege"]);
+    const { PLANER_PERSONENFELDER, PLANER_NIE_PERSONENFELDER } = await import("../server/lib/engine/planer-uebernahme.mjs");
+    const erlaubt = new Set(PLANER_PERSONENFELDER);
+    /* Diese Felder gehen in Planungsgrundlage UND Faden (dieselbe Positivliste, damit die Basis gleich bleibt). Seit der datensparsamen
+       Planer-Projektion (Betreiberentscheidung 29.11.) NICHT mehr: Lohn-/Bankfelder, Notizen, Personalnummer und die nicht gelesenen Felder —
+       Entscheidung je Katalogfeld: pruefungen/intelligence-planer-projektion.test.js, docs/acc45/WP-I7-nachweis.md „Datensparsame Planer-Projektion“. */
+    expect(PERSONENFELDER.filter((f) => erlaubt.has(f)).sort()).toEqual(["anonym", "austritt", "bereich", "einschraenkungen", "eintritt", "funktion", "geburtsdatum",
+      "geburtstag", "id", "imSchichtdienst", "kompetenzNachweise", "mutterschutz", "mutterschutzEinwilligungen", "nachname", "nachtvorsorge", "qualNachweise",
+      "qualifikationen", "rolle", "schichtmodellZuordnungen", "schutz", "schwerbehindert", "sichtbereich", "springer", "status", "stundenuebertrag", "teilzeit",
+      "verfuegbarkeit", "vorname", "wochenstunden", "zugehoerigkeit"]);
+    for (const f of PLANER_NIE_PERSONENFELDER) expect(erlaubt.has(f), f).toBe(false);
   });
 });
 
