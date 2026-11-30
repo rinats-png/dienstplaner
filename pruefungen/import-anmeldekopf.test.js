@@ -123,7 +123,7 @@ describe("Produktionsweg der Oberfläche: Anmeldekopf an jeder Anfrage", () => {
     expect(aufrufe).toEqual([]);
   });
 
-  it("importAnfrage lehnt Rück-Navigation ab (..-Segment, auch als %2e), bleibt innerhalb von /api/import/", async () => {
+  it("importAnfrage lehnt Rück-Navigation ab (..-Segment, auch als %2e)", async () => {
     umgebung();
     const SP = await import("../src/speicher.js");
     await SP.anmelden("code-nur-zum-pruefen", false);
@@ -135,6 +135,34 @@ describe("Produktionsweg der Oberfläche: Anmeldekopf an jeder Anfrage", () => {
     const r = await SP.importAnfrage("/api/import/upload?art=personal&datei=a..b.csv", { method: "POST", body: "x" });
     expect(aufrufe).toHaveLength(1);
     expect(r).toBeInstanceOf(Response);
+  });
+
+  it("importAnfrage lehnt umgedeutete Rück-Navigation ab (Backslash, Tabulator, Steuerzeichen, abschließendes Leerzeichen): keine Anfrage verlässt /api/import/", async () => {
+    umgebung();
+    const SP = await import("../src/speicher.js");
+    await SP.anmelden("code-nur-zum-pruefen", false);
+    // Der Browser löst diese Adressen anders auf, als der Text vermuten lässt: Backslash = „/“, Tabulator/Zeilenumbruch fallen weg.
+    // Jede wird hier einzeln geprüft und löst kein fetch aus.
+    const umgedeutet = ["/api/import/..\\bestand", "/api/import/%2e%2e\\x", "/api/import/.\t./bestand", "/api/import/.\n./bestand",
+      "/api/import/\r..\r/bestand", "/api/import/x\\..\\..\\bestand", "/api/import/a\u0000b", "/api/import/a\u007fb", "/api/import/upload\\datei.csv"];
+    for (const pfad of umgedeutet) await expect(SP.importAnfrage(pfad), JSON.stringify(pfad)).rejects.toThrow("Unbekannter Weg.");
+    // Nur die Auflösung erkennt es: das abschließende Leerzeichen entfernt der URL-Parser, danach ist „..“ ein Segment (-> /api/).
+    // Ohne die Auflösung (importAufgeloest) und ohne Steuerzeichen/Backslash bliebe dieser Weg offen.
+    for (const pfad of ["/api/import/.. ", "/api/import/%2e%2E  ", "/api/import/.%2e "])
+      await expect(SP.importAnfrage(pfad), JSON.stringify(pfad)).rejects.toThrow("Unbekannter Weg.");
+    expect(aufrufe).toEqual([]);
+    // Jede Adresse, die die Auflösung durchlässt, bleibt wirklich unter /api/import/ (so löst auch fetch sie auf).
+    for (const pfad of ["/api/import/vorschau", "/api/import/upload?art=personal&datei=a..b.csv", "/api/import/a..b", "/api/import/..;/x", "/api/import/%252e%252e/x"])
+      expect(new URL(pfad, "http://x").pathname.startsWith("/api/import/"), pfad).toBe(true);
+  });
+
+  it("importAnfrage lässt wörtliche, harmlose Schreibweisen zu (%252e, ..;, a..b, vorschau)", async () => {
+    umgebung();
+    const SP = await import("../src/speicher.js");
+    await SP.anmelden("code-nur-zum-pruefen", false);
+    const erlaubt = ["/api/import/vorschau", "/api/import/%252e%252e/x", "/api/import/..;/x", "/api/import/a..b"];
+    for (const pfad of erlaubt) expect(await SP.importAnfrage(pfad)).toBeInstanceOf(Response);
+    expect(aufrufe).toHaveLength(erlaubt.length);
   });
 
   it("Quelltext: die Schnittstelle benutzt im Browser importAnfrage, kein blankes fetch (Gegenprobe gegen den Rückfall)", async () => {

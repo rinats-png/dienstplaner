@@ -501,6 +501,16 @@ export async function bereichsprotokollArchivierenSenden(angabe) {
 
 /** Rück-Navigation in einer Importadresse: ein „..“-Segment, auch als %2e-Schreibweise (nur /api/import/…, nie darüber hinaus). */
 const RUECKWAERTS = /(?:^|\/)(?:\.|%2e){2}(?=\/|\?|#|$)/i;
+/** Zeichen, die der Browser vor der Auflösung umdeutet: Backslash gilt wie „/“, Tabulator und Zeilenumbruch werden entfernt; Steuerzeichen sind nie Teil eines Weges. */
+const UMGEDEUTET = { test: (/** @type {string} */ s) => s.includes("\\") || [...s].some((c) => c.charCodeAt(0) <= 0x1f || c.charCodeAt(0) === 0x7f) };
+/** Wohin die Adresse wirklich führt: dieselbe Auflösung wie bei fetch (WHATWG-URL, gleicher Ursprung). null, wenn sie /api/import/ verlässt. */
+function importAufgeloest(pfad) {
+  try {
+    const u = new URL(pfad, "http://import.invalid");
+    if (u.origin !== "http://import.invalid" || !u.pathname.startsWith("/api/import/")) return null;
+    return u.pathname.split("/").some((s) => s === "." || s === "..") ? null : u.pathname;
+  } catch { return null; }
+}
 /**
  * Dateiimport (/api/import/*): die Anfrage trägt den Anmeldekopf der Sitzung (Bearer), wie jeder Weg hier. Ohne ihn antwortet der Server
  * mit 401 — die Oberfläche des Dateiimports konnte so nie hochladen (Befund der Browser-Abnahme e2e/import-datei.spec.mjs). Gibt die
@@ -510,7 +520,8 @@ const RUECKWAERTS = /(?:^|\/)(?:\.|%2e){2}(?=\/|\?|#|$)/i;
  * @returns {Promise<Response>}
  */
 export async function importAnfrage(pfad, init = {}) {
-  if (typeof pfad !== "string" || !pfad.startsWith("/api/import/") || RUECKWAERTS.test(pfad)) throw new Error("Unbekannter Weg.");
+  if (typeof pfad !== "string" || !pfad.startsWith("/api/import/") || RUECKWAERTS.test(pfad)
+    || UMGEDEUTET.test(pfad) || importAufgeloest(pfad) === null) throw new Error("Unbekannter Weg.");
   const gesendet = token;
   const a = await fetch(pfad, { ...init, headers: { ...kopf(), ...(init.headers || {}) } });
   if (a.status === 401) sitzungEndet(gesendet);
