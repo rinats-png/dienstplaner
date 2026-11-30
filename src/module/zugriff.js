@@ -50,13 +50,28 @@ export function protokollArchivFuer(rolle) {
 }
 
 /**
+ * Die Rolle der Sitzung, nach der der Server entscheidet: die des Zugangs (`sitz.zugangRolle` = sitzung.rolle), sonst `sitz.rolle`
+ * (Betreiber, Prüfungen) — nie die Rollenangabe der Person.
+ * Befund M-UI-2 (Browser-E2E E1, e2e/branchenmodule-ablauf.spec.mjs): In der App trägt `sitz.rolle` für jede Betriebssitzung „kunde“
+ * (App.jsx, RB-3); die Rolle des Zugangs steht in `sitz.zugangRolle` (wie sitzRolle in src/lib/planer-oberflaeche.js). Wer nur
+ * `sitz.rolle` las, gab auch der Leitung überall „keiner“ (Posten-Pflege, Wachbuch, Objektbericht, Bereichsplan).
+ * @param {any} sitz
+ * @returns {string | null}
+ */
+export function sitzungsRolle(sitz) {
+  if (!sitz) return null;
+  if (typeof sitz.zugangRolle === "string" && sitz.zugangRolle) return sitz.zugangRolle;
+  return typeof sitz.rolle === "string" ? sitz.rolle : null;
+}
+
+/**
  * Der Basiskontext für die Moduloberflächen.
  * @param {{ sitz?: any, kontext?: any }} o
  */
 export function modulKontext({ sitz, kontext } = {}) {
   const person = sitz && istObjekt(sitz.person) ? sitz.person : null;
   /* Die Rolle der Sitzung (wie der Server), nicht die Rollenangabe der Person: Betreiber und Unbekanntes ergeben „keiner“. */
-  const rolle = sitz && typeof sitz.rolle === "string" ? sitz.rolle : null;
+  const rolle = sitzungsRolle(sitz);
   const eigene = person && typeof person.bereich === "string" && person.bereich && person.bereich !== "ALLE" ? person.bereich : null;
   const m = sitz && istObjekt(sitz.mandant) ? sitz.mandant : null;
   const k = istObjekt(kontext) ? kontext : {};

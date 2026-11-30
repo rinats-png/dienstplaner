@@ -32,7 +32,7 @@
 import { istVerfuegbar } from "../../server/lib/istdaten.mjs";
 import { aktive, personTag } from "../../server/lib/engine/plan.mjs";
 import { fenster, bruttoAm } from "../../server/lib/regelwerk.mjs";
-import { berichtZugriffFuer } from "./zugriff.js";
+import { berichtZugriffFuer, sitzungsRolle } from "./zugriff.js";
 
 /** Grundcodes, wenn keine bestätigte Dienstzeit vorliegt. */
 export const DIENSTZEIT_GRUND = Object.freeze({
@@ -99,7 +99,7 @@ function eigenerBetrieb(sitz, m) {
  */
 export function dienstzeitStand(m, sitz, datum, dienstId) {
   const nein = (grund) => ({ personen: null, grund });
-  const rolle = sitz && typeof sitz.rolle === "string" ? sitz.rolle : null;
+  const rolle = sitzungsRolle(sitz);   // Zugangsrolle wie der Server (M-UI-2, zugriff.js)
   if (berichtZugriffFuer(rolle) !== "voll" || !eigenerBetrieb(sitz, m)) return nein(DIENSTZEIT_GRUND.KEIN_ZUGRIFF);
   if (!echterTag(datum)) return nein(DIENSTZEIT_GRUND.TAG_UNGUELTIG);
   const da = (Array.isArray(m.dienstarten) ? m.dienstarten : []).find((d) => istObjekt(d) && d.id === dienstId);
