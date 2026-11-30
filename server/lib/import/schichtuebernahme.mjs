@@ -276,6 +276,13 @@ export function nurGeplantSchicht(altM, neuM, plan, neueModellIds) {
       const vergleich = s.gespeichert ? ohneStempel(s.gespeichert) : null;
       if (vergleich && j(z) !== j(vergleich)) return "Person";
       if (!vergleich && (z.gueltigAb !== s.gueltigAb || z.gueltigBis !== s.gueltigBis)) return "Person";
+      /* Review #690 C2: auch Modell und Versatz neuer Einträge (bisheriges Betriebsmodell ohne Versatz; Importzeile mit dem
+         geplanten Modell — neu angelegt über die Nummer, vorhanden über die Kennung — und genau dem Versatz der Datei). */
+      if (!vergleich && s.neu === "bisher" && (z.modellId !== s.modellId || (z.versatz !== undefined && z.versatz !== null))) return "Person";
+      if (!vergleich && s.neu === "zuordnung") {
+        const sollId = s.modell.id !== undefined ? s.modell.id : neueModellIds[plan.neueModelle.findIndex((m) => m.nr === s.modell.nr)];
+        if (sollId === undefined || z.modellId !== sollId || z.versatz !== s.versatz) return "Person";
+      }
     }
   }
   return null;

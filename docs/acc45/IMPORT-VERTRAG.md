@@ -363,6 +363,14 @@ Planrechnung bleibt hinter `CENTRIC_SCHICHTMODELL_WIRKUNG` (Vorgabe aus), der Im
   Rückweg wie bei jedem Speichern (Sicherungen, Wiederherstellen der Leitung; bekannte Grenze des Wiederherstellens: `IMP-6-MEHRFACHMODELLE.md`).
   Wiederholschutz je Datei und Betrieb (30 Tage, getrennt vom Personalimport). Antwort 200 `{ ok, zaehler, etag }`. Protokoll: eine Zeile `import`
   mit Zahlen und je Modell/Zuordnung eine Zeile `schreiben`/`schichtmodell` nur mit Kennungen (`schichtzuordnungProtokollZeilen`).
+- Schalter (Review #690 C4): Die Übernahme der Schichtmodelle hat **keinen eigenen Schalter**. Ist `CENTRIC_IMPORT_AKTIV=true`, ist sie per API
+  sofort mit aktiv (unabhängig davon, ob die Oberfläche den Dialog schon anbietet). Die Rollen sind dieselben wie für Schichtmodelle über
+  `PUT /api/bestand` (Leitung, Planung: `staff.edit` mit vollem Schreibumfang und `org.edit` oder `pattern.edit`); der Import öffnet keinen Weg,
+  den die Rolle dort nicht hätte.
+- Veraltet-Schutz (Review #690 B1): Jede Analyse zählt eine Generation hoch (`analyseNr`); Prüfergebnis und Plan gelten nur für die Generation
+  und Spaltenzuordnung, mit der sie gerechnet wurden. Wird während der Prüfung im Faden neu analysiert, antwortet die Vorschau 409
+  `VORSCHAU_VERALTET` und setzt weder Prüfergebnis noch Plan. Die Prüfung „nur Geplantes geändert“ vergleicht bei neuen Zuordnungen auch
+  Modell und Versatz (Review #690 C2).
 - Prüfung: `pruefungen/import-schichtzyklus-uebernahme.test.js`. Die Oberfläche: `src/lib/import-schicht-ablauf.js`, `src/ansichten/import-schicht.jsx`
   (Einhängepunkt in der gepinnten `import.jsx` steht aus, siehe `RELEASE-PROZESS.md` Restliste Punkt 3).
 

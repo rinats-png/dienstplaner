@@ -252,6 +252,9 @@ export default async (req) => {
         if (!sv.ok) return fehlerAntwort(422, sv.code, sv.nachricht);
         v.zeilen = mZeilen; v.zuordnungZeilen = zZeilen; v.zuordnung = rumpf.zuordnung === undefined ? undefined : rumpf.zuordnung;
         v.analyse = { art: v.art }; v.plan = null; v.pruefung = null;
+        /* Review #690 B1: Generation der Analyse. Jede Analyse (auch mit gleichem Modellblatt, aber anderer Spaltenzuordnung oder
+           Zuordnungstabelle) zählt hoch; Prüfergebnis und Plan gelten nur für genau die Generation, mit der sie gerechnet wurden. */
+        v.analyseNr = (v.analyseNr || 0) + 1;
         const { ok: _ok, ...ergebnis } = sv;
         return antwort({ art: v.art, unterstuetzt: true, nurVorschau: true, hinweis: HINWEIS_ZEITRAUM, blatt: mBlatt,
           zuordnungBlatt: zBlatt, ...ergebnis });
@@ -292,7 +295,8 @@ export default async (req) => {
         if (ergebnis.fehlendePflicht.length)
           return fehlerAntwort(422, "PFLICHTSPALTE_FEHLT", "Nicht alle Pflichtspalten sind zugeordnet.", { fehlendePflicht: ergebnis.fehlendePflicht });
         const mandantHash = betriebHash(eigener);
-        const schluessel = JSON.stringify([mandantHash, rumpf.von, rumpf.bis]);
+        const analyseNr = v.analyseNr;
+        const schluessel = JSON.stringify([mandantHash, rumpf.von, rumpf.bis, analyseNr, v.zuordnung === undefined ? null : v.zuordnung]);
         let pr = v.pruefung && v.pruefung.schluessel === schluessel ? v.pruefung.ergebnis : null;
         if (!pr) {
           const zeilenVorher = v.zeilen;
@@ -306,7 +310,7 @@ export default async (req) => {
             return fehlerAntwort(st, bekannt ? f.code : "PRUEFUNG_FEHLGESCHLAGEN", text);
           }
           /* Während der Prüfung wurde der Vorgang neu analysiert, übernommen oder verworfen: dieses Ergebnis gilt nicht mehr. */
-          if (v.zeilen !== zeilenVorher || v.laeuft || v.zustand !== "offen" || !vorgangHolen(v.id, besitz))
+          if (v.analyseNr !== analyseNr || v.zeilen !== zeilenVorher || v.laeuft || v.zustand !== "offen" || !vorgangHolen(v.id, besitz))
             return fehlerAntwort(409, "VORSCHAU_VERALTET", "Der Import wurde inzwischen geändert. Bitte die Vorschau erneut erstellen. Es wurde nichts geändert.");
           pr = f.ergebnis;
           if (!pr.ok) return fehlerAntwort(422, pr.code, pr.nachricht, pr.grenze ? { grenze: pr.grenze, wert: pr.wert, hoechstens: pr.hoechstens } : {});

@@ -342,7 +342,44 @@ describe("A2 Faden: Grenzen und Ausfälle", { timeout: 120000 }, () => {
     expect(r).toMatchObject({ status: 503, code: "ZU_VIEL_GLEICHZEITIG" });
     expect((await haengt).code).toBe("PRUEFUNG_ZEITLIMIT");
   });
-  it("Speichergrenze des Fadens: zu kleiner Heap → 422 PRUEFUNG_SPEICHERLIMIT oder unwirksam erkannt (fail closed)", async () => {
+  it("Review #690 B1: parallele Analyse während der Prüfung (gleiches Modellblatt, andere Zuordnung) → 409, kein Plan, keine Übernahme", async () => {
+    const { raum, t } = await neuerRaum();
+    const vorher = await roh(raum);
+    const beginn = juni(0);
+    const up = await hochladen(t.LT, DATEI(beginn));
+    expect((await schritt(t.LT, "analyse", { vorgang: up.vorgang })).zuordnungBlatt).toBe(1);
+    F._pruefhaken.datei = HILFE("schichtpruefung-faden-langsam.mjs");
+    const lauf = schritt(t.LT, "vorschau", { vorgang: up.vorgang, von: beginn, bis: plus(beginn, 27) });
+    await new Promise((ok) => setTimeout(ok, 300));
+    /* Dieselbe Modelltabelle (gleiche Referenz v.zeilen), aber ohne Zuordnungstabelle: eine andere Interpretation. */
+    const neu = await schritt(t.LT, "analyse", { vorgang: up.vorgang, blatt: 0, zuordnungBlatt: null });
+    expect(neu).toMatchObject({ status: 200, zuordnungBlatt: null });
+    const r = await lauf;
+    expect(r).toMatchObject({ status: 409, code: "VORSCHAU_VERALTET" });
+    expect(r.bestaetigung).toBeUndefined();
+    expect(V._roh(up.vorgang).plan).toBeNull();
+    expect(V._roh(up.vorgang).pruefung).toBeNull();
+    expect((await schritt(t.LT, "uebernahme", { vorgang: up.vorgang, bestaetigung: "x" })).code).toBe("VORSCHAU_FEHLT");
+    /* Neue Vorschau rechnet mit der neuen Interpretation (keine Zuordnungen). */
+    F._pruefhaken.datei = null;
+    const vs = await schritt(t.LT, "vorschau", { vorgang: up.vorgang, von: beginn, bis: plus(beginn, 27) });
+    expect(vs.vorschau.pruefung.zuordnungen).toEqual([]);
+    expect(vs.zaehler).toMatchObject({ modelleNeu: 1, zuordnungenNeu: 0 });
+    expect(await roh(raum)).toEqual(vorher);
+  });
+  it("Review #690 C1: Speichergrenze im Faden unwirksam → 503 PRUEFUNG_SPEICHER_UNWIRKSAM, nichts gerechnet und geschrieben", async () => {
+    const { raum, t } = await neuerRaum();
+    const vorher = await roh(raum);
+    const beginn = juni(0);
+    const up = await hochladen(t.LT, DATEI(beginn));
+    await schritt(t.LT, "analyse", { vorgang: up.vorgang });
+    F._pruefhaken.datei = HILFE("schichtpruefung-faden-unwirksam.mjs");
+    const r = await schritt(t.LT, "vorschau", { vorgang: up.vorgang, von: beginn, bis: plus(beginn, 27) });
+    expect(r).toMatchObject({ status: 503, code: "PRUEFUNG_SPEICHER_UNWIRKSAM" });
+    expect(V._roh(up.vorgang).plan).toBeNull();
+    expect(await roh(raum)).toEqual(vorher);
+  });
+  it("Speichergrenze des Fadens: Faden wächst über seinen Heap → 422 PRUEFUNG_SPEICHERLIMIT", async () => {
     const { t } = await neuerRaum();
     const beginn = juni(0);
     const up = await hochladen(t.LT, DATEI(beginn));
@@ -417,11 +454,30 @@ describe("A2 Plan und Prüfung der Änderung (Mutationen)", () => {
       (x) => { x.schichtmodelle[1].tage = ["F", "F"]; },
       (x) => { x.personen[0].schichtmodellZuordnungen[0].gueltigAb = "2027-01-02"; },
       (x) => { x.personen.pop(); },
+      /* Review #690 C2: Modell und Versatz neuer Einträge. */
+      (x) => { x.personen[0].schichtmodellZuordnungen[0].modellId = "alt1"; },
+      (x) => { x.personen[0].schichtmodellZuordnungen[0].versatz = 1; },
+      (x) => { delete x.personen[0].schichtmodellZuordnungen[0].versatz; },
     ];
     for (const [i, mut] of mutanten.entries()) {
       const y = structuredClone(neu);
       mut(y);
       expect(U.nurGeplantSchicht(alt, y, plan, neueModellIds), `Mutante ${i}`).not.toBeNull();
+    }
+  });
+  it("Review #690 C2: nurGeplantSchicht prüft auch das bisherige Betriebsmodell und ein vorhandenes Modell", () => {
+    const alt = betrieb("m1", [person("x1", "mitarbeiter", "m1-e1")], { schichtmodelle: [{ id: "alt1", name: "A", tage: ["F"] }, { id: "alt2", name: "B", tage: ["S"] }] });
+    const plan = { neueModelle: [], personen: [{ personId: "x1", liste: [
+      { neu: "bisher", modellId: "betrieb", gueltigAb: null, gueltigBis: "2026-12-31" },
+      { neu: "zuordnung", modell: { id: "alt1" }, gueltigAb: "2027-01-01", gueltigBis: null, versatz: 0 }] }] };
+    const { mandant: neu, neueModellIds } = U.schichtAnwenden(alt, plan);
+    expect(U.nurGeplantSchicht(alt, neu, plan, neueModellIds)).toBeNull();
+    for (const mut of [(x) => { x.personen[0].schichtmodellZuordnungen[0].modellId = "alt1"; },
+      (x) => { x.personen[0].schichtmodellZuordnungen[0].versatz = 0; },
+      (x) => { x.personen[0].schichtmodellZuordnungen[1].modellId = "alt2"; }]) {
+      const y = structuredClone(neu);
+      mut(y);
+      expect(U.nurGeplantSchicht(alt, y, plan, neueModellIds)).not.toBeNull();
     }
   });
   it("wahlenBereinigt: nur Zeilennummern mit bekannter Aktion, kein Prototyp", () => {
