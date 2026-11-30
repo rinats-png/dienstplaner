@@ -168,6 +168,23 @@ const bekannterFunktionsbereich = (w, m) => typeof w === "string" && Array.isArr
 const modul = (e) => Object.freeze({ status: "geplant", abhaengigVon: [], mitbestimmung: false, parameter: {},
   regelIds: [], datenfelder: [], personenfelder: [], sachfelder: [], ...e });
 
+/* G3-Sollwerte (Betreiberentscheidung 2026-11-30 19:32): der Status jedes Moduls als eigene Konstante, je eine Zeile. Sie sind in
+   docs/acc45/RELEASE-UNFERTIG.json (Eintrag „branchenmodule-status“) mit ihrem Sollwert gebunden: Weicht eine Konstante ab, ist G3 NO-GO
+   (werkzeug/release-pruefung.mjs g3Schalter, quelltextKonstanten). Ein Statuswechsel braucht deshalb die bewusste Änderung BEIDER Stellen
+   (hier und den Sollwert, CODEOWNERS) — kein versehentliches Anheben oder Zurückfallen. Status und abnahme setzt allein der Betreiber (G8). */
+export const MODULSTATUS_POSTEN = "geplant";
+export const MODULSTATUS_WACHBUCH = "geplant";
+export const MODULSTATUS_OBJEKTBERICHT = "geplant";
+export const MODULSTATUS_BEREICHSPLAN = "geplant";
+export const MODULSTATUS_PFLEGEQUAL = "geplant";
+export const MODULSTATUS_BEREITSCHAFTSDIENST = "geplant";
+export const MODULSTATUS_GETEILTERDIENST = "geplant";
+export const MODULSTATUS_FUNKTIONSDIENST = "geplant";
+export const MODULSTATUS_ROTATION = "geplant";
+export const MODULSTATUS_ANLAGEN = "geplant";
+export const MODULSTATUS_MASCHINENQUAL = "geplant";
+export const MODULSTATUS_KONTIMODELLE = "geplant";
+
 /* Die zwölf Module. Alle „geplant" — fachliche Fragen stehen in der
    Entscheidungsmatrix, Akzeptanzkriterien (vorläufig) in
    docs/acc45/wp19-module.md. Parameter werden erst mit der Entscheidung
@@ -175,7 +192,7 @@ const modul = (e) => Object.freeze({ status: "geplant", abhaengigVon: [], mitbes
 /** @type {readonly BranchenModul[]} */
 export const BRANCHENMODULE = Object.freeze([
   /* Sicherheit */
-  modul({ id: "posten", merkmal: "posten", name: "Objektbezogene Posten", pakete: ["sicherheit"],
+  modul({ status: MODULSTATUS_POSTEN, id: "posten", merkmal: "posten", name: "Objektbezogene Posten", pakete: ["sicherheit"],
     beschreibung: "Objekte mit Posten, Sollbesetzung und Anforderungen je Posten; Einteilung auf Posten.",
     /* modul-posten.mjs: zwei Betriebsfelder (Positivkatalog sicht.mjs, RECHTEMATRIX); Posten-Dienstarten des Bestands unverändert (G10 a).
        ausnahmeUi (R2, Option A): Die Karte berichtigt auch Postenwechsel-Abschnittslisten (Textform postenWertText/postenWertAusText,
@@ -183,7 +200,7 @@ export const BRANCHENMODULE = Object.freeze([
        (wp19-modul-rest-nachweis §2a, pruefungen/modul-posten-berichtigung.test.js). Status bleibt „geplant“. */
     datenfelder: ["objekte", "postenPlan"], personenfelder: ["postenPlan"], sachfelder: ["objekte"], regelIds: ["POSTEN-BESETZUNG-01", "POSTEN-QUAL-01"],
     ausnahmeUi: true, berichtigungsWerte: Object.freeze({ postenPlan: bekannterPostenOderWechsel }) }),
-  modul({ id: "wachbuch", merkmal: "wachbuch", name: "Wachbuch", pakete: ["sicherheit"], mitbestimmung: true,
+  modul({ status: MODULSTATUS_WACHBUCH, id: "wachbuch", merkmal: "wachbuch", name: "Wachbuch", pakete: ["sicherheit"], mitbestimmung: true,
     beschreibung: "Fortlaufende Einträge je Objekt und Dienst (Vorkommnisse, Kontrollgänge, Übergaben), Nachträge statt Änderung.",
     /* server/lib/modul-wachbuch.mjs: eigenes Betriebsfeld `wachbuch`, Form „Kennung|Tag“ (W1 a); der Verfasser je
        Eintrag macht es zum Personenfeld. Berichtigung über den Ausnahmeweg gibt es nicht (W2 a): nur Löschung. */
@@ -193,23 +210,23 @@ export const BRANCHENMODULE = Object.freeze([
       kontrollIntervallMinuten: { typ: "zahl", standard: 0, min: 0, max: 1440, ganzzahl: true, vorlaeufig: true,
         text: "Längste erlaubte Zeit zwischen zwei Kontrollgängen; 0 = keine Meldung (Matrix W5 b, standardmäßig aus)." },
     } }),
-  modul({ id: "objektbericht", merkmal: "objektbericht", name: "Objektbericht", pakete: ["sicherheit"], mitbestimmung: true,
+  modul({ status: MODULSTATUS_OBJEKTBERICHT, id: "objektbericht", merkmal: "objektbericht", name: "Objektbericht", pakete: ["sicherheit"], mitbestimmung: true,
     abhaengigVon: ["posten"], bewachvFrist: true,
     /* server/lib/modul-objektbericht.mjs: nur Ausgabe (CSV), keine eigenen Betriebsfelder. */
     beschreibung: "Bericht je Objekt und Zeitraum für den Auftraggeber: Soll- und Ist-Besetzung der Posten, optional Wachbuchauszug." }),
   /* Pflege */
-  modul({ id: "bereichsplan", merkmal: "bereichsplan", name: "Bereichs- und Wachabteilungsplanung", pakete: ["pflege"],
+  modul({ status: MODULSTATUS_BEREICHSPLAN, id: "bereichsplan", merkmal: "bereichsplan", name: "Bereichs- und Wachabteilungsplanung", pakete: ["pflege"],
     beschreibung: "Zuordnung der Personen eines Dienstes zu Bereichen (Tageseinsatzplan) mit Besetzung je Bereich.",
     /* server/lib/modul-bereichsplan.mjs: Bereiche je Einheit (einheiten[].bereiche) und das Betriebsfeld bereichsPlan. */
     datenfelder: ["bereichsPlan"], personenfelder: ["bereichsPlan"], ausnahmeUi: true, regelIds: ["BEREICH-BESETZUNG-01"],
     berichtigungsWerte: Object.freeze({ bereichsPlan: bekannterBereich }) }),
-  modul({ id: "pflegequal", merkmal: "pflegequal", name: "Pflegequalifikationen", pakete: ["pflege"],
+  modul({ status: MODULSTATUS_PFLEGEQUAL, id: "pflegequal", merkmal: "pflegequal", name: "Pflegequalifikationen", pakete: ["pflege"],
     beschreibung: "Qualifikationsniveaus und Betreuungskräfte nach § 43b SGB XI in der Besetzung je Dienst.",
     /* server/lib/modul-pflegequal.mjs: Niveaus als Sachfeld (Konfiguration, keine Personendaten). Betreuung wird getrennt
        gezählt (Q2 a). Keine Registerregel: die Besetzungswerte sind offen (Q3 b). */
     datenfelder: ["pflegeNiveaus"], sachfelder: ["pflegeNiveaus"], ausnahmeUi: true }),
   /* Klinik */
-  modul({ id: "bereitschaftsdienst", merkmal: "bereitschaftsdienst", name: "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
+  modul({ status: MODULSTATUS_BEREITSCHAFTSDIENST, id: "bereitschaftsdienst", merkmal: "bereitschaftsdienst", name: "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
     pakete: ["klinik"],
     beschreibung: "Bereitschaftsstufen mit Anrechnungsfaktor, Inanspruchnahme, Anrechnung auf Höchstarbeitszeit.",
     /* server/lib/modul-bereitschaftsdienst.mjs: Stufen (Sachfeld, R1 a) und Dienste je Person und Tag (Personenfeld,
@@ -221,7 +238,7 @@ export const BRANCHENMODULE = Object.freeze([
       hoechstArbeitszeitStunden: { typ: "zahl", standard: 0, min: 0, max: 168, ganzzahl: false, vorlaeufig: true,
         text: "Höchstarbeitszeit je Woche einschließlich Bereitschaft, gegen die der Hinweis prüft; 0 = keine Prüfung (Vorgabe des Betriebs, R4 offen)." },
     } }),
-  modul({ id: "geteilterdienst", merkmal: "geteilterdienst", name: "Geteilte Dienste", pakete: ["klinik"],
+  modul({ status: MODULSTATUS_GETEILTERDIENST, id: "geteilterdienst", merkmal: "geteilterdienst", name: "Geteilte Dienste", pakete: ["klinik"],
     beschreibung: "Dienste mit zwei Abschnitten: Bearbeitung, Dauer, Ruhezeit und Besetzung je Abschnitt.",
     /* server/lib/modul-geteilterdienst.mjs: Feld zweiterAbschnitt der Dienstart (Bestand) — keine neuen Betriebsfelder. */
     regelIds: ["GETEILT-RUHE-01", "GETEILT-SPANNE-01"],
@@ -229,13 +246,13 @@ export const BRANCHENMODULE = Object.freeze([
       hoechstSpanneStunden: { typ: "zahl", standard: 0, min: 0, max: 24, ganzzahl: false, vorlaeufig: true,
         text: "Höchstspanne vom Beginn des ersten bis zum Ende des zweiten Abschnitts; 0 = keine Grenze (Matrix T2 b)." },
     } }),
-  modul({ id: "funktionsdienst", merkmal: "funktionsdienst", name: "Funktionsdienste", pakete: ["klinik"],
+  modul({ status: MODULSTATUS_FUNKTIONSDIENST, id: "funktionsdienst", merkmal: "funktionsdienst", name: "Funktionsdienste", pakete: ["klinik"],
     beschreibung: "Funktionsbereiche (etwa OP, Anästhesie, Endoskopie) mit eigener Besetzung und Qualifikation.",
     /* server/lib/modul-funktionsdienst.mjs: Bereiche (Sachfeld, F1 a) und Einteilung je Person und Tag (Personenfeld). */
     datenfelder: ["funktionsbereiche", "funktionsPlan"], sachfelder: ["funktionsbereiche"], personenfelder: ["funktionsPlan"],
     ausnahmeUi: true, berichtigungsWerte: Object.freeze({ funktionsPlan: bekannterFunktionsbereich }),
     regelIds: ["FUNKTION-BESETZUNG-01", "FUNKTION-QUAL-01"] }),
-  modul({ id: "rotation", merkmal: "rotation", name: "Rotationen", pakete: ["klinik"],
+  modul({ status: MODULSTATUS_ROTATION, id: "rotation", merkmal: "rotation", name: "Rotationen", pakete: ["klinik"],
     beschreibung: "Geplante Wechsel von Personen zwischen Einheiten über Zeiträume (Einsatzrotation).",
     /* server/lib/modul-rotation.mjs: Einsätze und Zugehörigkeitswechsel, Form „Kennung|von“ (X2 a). Personenfeld;
        Berichtigung gibt es nicht (nur Löschung). Ein Dienstplaneintrag ändert die Zugehörigkeit nie (X2). */
@@ -243,17 +260,17 @@ export const BRANCHENMODULE = Object.freeze([
     berichtigungsWerte: Object.freeze({ rotationen: () => false }),
     regelIds: ["ROTATION-UEBERSCHNEIDUNG-01"] }),
   /* Industrie */
-  modul({ id: "anlagen", merkmal: "anlagen", name: "Anlagenbindung", pakete: ["industrie"],
+  modul({ status: MODULSTATUS_ANLAGEN, id: "anlagen", merkmal: "anlagen", name: "Anlagenbindung", pakete: ["industrie"],
     beschreibung: "Anlagen als Einsatzort mit Mindestbesetzung und Laufzeitkalender.",
     /* server/lib/modul-anlagen.mjs: Betriebsmittel der Art „anlage" (Matrix A1 a), Felder
        mindestBesetzung und laufzeit — keine neuen Betriebsfelder. */
     regelIds: ["ANLAGEN-BESETZUNG-01"] }),
-  modul({ id: "maschinenqual", merkmal: "maschinenqual", name: "Maschinenqualifikationen", pakete: ["industrie"],
+  modul({ status: MODULSTATUS_MASCHINENQUAL, id: "maschinenqual", merkmal: "maschinenqual", name: "Maschinenqualifikationen", pakete: ["industrie"],
     abhaengigVon: ["anlagen"],
     beschreibung: "Qualifikationsmatrix Person × Anlage mit Ablauf und Unterweisung.",
     /* server/lib/modul-maschinenqual.mjs: bestehende Kompetenzen (Matrix M1 a), Feld befaehigtePerson (M3 a). */
     regelIds: ["MASCHQUAL-BESETZUNG-01"] }),
-  modul({ id: "kontimodelle", merkmal: "kontimodelle", name: "Kontischichtmodelle mit Stufenversatz", pakete: ["industrie"],
+  modul({ status: MODULSTATUS_KONTIMODELLE, id: "kontimodelle", merkmal: "kontimodelle", name: "Kontischichtmodelle mit Stufenversatz", pakete: ["industrie"],
     beschreibung: "Assistent für Schichtgruppen, Versatz und Jahresarbeitszeit im kontinuierlichen Betrieb.",
     /* Rechnung: server/lib/modul-kontimodelle.mjs. Keine Registerregel (Matrix K1 a), keine neuen Daten —
        der Assistent setzt Schichtfolge und Einheiten über die bestehenden Felder (pattern.edit). */

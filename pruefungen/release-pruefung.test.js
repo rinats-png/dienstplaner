@@ -35,9 +35,17 @@ const UNFERTIG = JSON.parse(readFileSync(join(WURZEL, "docs/acc45/RELEASE-UNFERT
    AN (true; Rückfall auf false ist eine Abweichung);
    IMPORT_DATEI_AKTIV seit 2026-11-29 absichtlich true (Betreiberauftrag Vollaktivierung; der Server bleibt hinter CENTRIC_IMPORT_AKTIV);
    LOHNEXPORT_AN = true seit der Betreiberanweisung 2026-11-29 (Lohnexport aktiviert; der Eintrag schützt vor dem Zurückschalten). */
+/** Die zwölf Statuskonstanten der Branchenmodule (server/lib/branchenmodule.mjs), je eine Zeile; `ueber` setzt einzelne anders. */
+const MODUL_IDS = ["posten", "wachbuch", "objektbericht", "bereichsplan", "pflegequal", "bereitschaftsdienst", "geteilterdienst", "funktionsdienst",
+  "rotation", "anlagen", "maschinenqual", "kontimodelle"];
+function MODULSTATUS_ZEILEN(wert, ueber = {}) {
+  return MODUL_IDS.map((id) => `export const MODULSTATUS_${id.toUpperCase()} = "${ueber[id] || wert}";`).join("\n");
+}
 const QT_AUS = Object.freeze({ "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = true;",
   "server/lib/monatsabschluss.mjs": "export const LOHNEXPORT_AN = true;", "server/lib/engine/planer.mjs": "export const PLANER_AN = true;",
-  "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = true;" });
+  "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = true;",
+  /* G3-Sollwerte der Branchenmodule (Betreiberentscheidung 2026-11-30 19:32): alle zwölf „geplant“. */
+  "server/lib/branchenmodule.mjs": MODULSTATUS_ZEILEN("geplant") });
 
 const liste = (zeilen) => [
   "# Freigegebene Images", "",
@@ -102,6 +110,7 @@ beforeEach(() => {
   repoKopie("server/lib/monatsabschluss.mjs");
   repoKopie("server/lib/engine/planer.mjs");
   repoKopie("server/lib/engine/planeraggregate.mjs");
+  repoKopie("server/lib/branchenmodule.mjs");   // G3-Sollwerte der Branchenmodule (MODULSTATUS_*)
   datei("docs/acc45/work-packages.json", SSOT);
   datei("docs/acc45/REVIEW-NACHWEIS-2026-11-20.md", "| PR | Modell | Urteil | Stand |\n|---|---|---|---|\n| #10 | Opus | 2 Runden → MERGEBAR | gemergt |\n");
   // Delta-Review 7: die Freigabe bindet die ausgelieferten Vorlagen per SHA-256 (vorlagenHashes)
@@ -458,6 +467,13 @@ describe("G3 Schalter und unfertige Funktionen", () => {
     // Planer und Aggregate: Sollwert true (seit 30.11.2026) — ein versehentliches Zurückschalten auf false ist NO-GO
     expect(g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/engine/planer.mjs": "export const PLANER_AN = false;" } }).ergebnis).toBe("NO-GO");
     expect(g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = false;" } }).ergebnis).toBe("NO-GO");
+    // Branchenmodule: Sollwert „geplant“ je Modul — ein Statuswechsel ohne bewusste Änderung des Sollwerts ist NO-GO (Betreiberentscheidung 2026-11-30)
+    for (const id of MODUL_IDS) {
+      const g = g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/branchenmodule.mjs": MODULSTATUS_ZEILEN("geplant", { [id]: "vorlaeufig" }) } });
+      expect(g.ergebnis, id).toBe("NO-GO");
+      expect(g.gruende.join(), id).toContain(`MODULSTATUS_${id.toUpperCase()} ist nicht "geplant"`);
+    }
+    expect(g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/branchenmodule.mjs": MODULSTATUS_ZEILEN("geplant").replace(/^export const MODULSTATUS_POSTEN.*$/m, "") } }).ergebnis, "Konstante fehlt").toBe("NO-GO");
     expect(g3("CENTRIC_DEMO=false\n", "env", { quelltexte: QT_AUS }).ergebnis).toBe("GO");
     expect(g3(null).ergebnis).toBe("NO-GO");
     expect(g3("", "env", { unfertig: null }).ergebnis).toBe("NO-GO");
