@@ -71,7 +71,7 @@
    nichts (Status „ungueltig“). Das Budget der Vorgaben (WP-I5/I7) ist eines je
    Aufruf, wie in planeMonat.
 
-   Schalter PLANER_AN (AUS): Ohne ihn und ohne ausdrückliche Freigabe je
+   Schalter PLANER_AN (AN seit 30.11.2026): Ohne ihn und ohne ausdrückliche Freigabe je
    Aufruf (`freigabe: true`, nur Prüfungen) rechnet nichts. KI-Pause (auch ein
    unlesbarer Pausenstand) hält den Planer an (Status „pausiert“). Der
    bestehende Planungsassistent (planeMonat) und die Oberfläche sind
@@ -92,8 +92,10 @@ import { besetzung, personTag, stundenkonto } from "./plan.mjs";
 import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, planbefundeNeu, planbefundAufwandHoechst, PLANBEFUND_GRENZE } from "./einsatz.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen, nachtAm } from "./verteilung.mjs";
 
-/** Schalter des eigenen Planers (Vorgabe AUS). Einschalten ist eine bewusste Codeänderung dieser Konstante; Prüfungen geben je Aufruf frei. */
-export const PLANER_AN = false;
+/** Schalter des eigenen Planers: AN seit dem Betreiberauftrag 29./30.11.2026 (erster IONOS-Testrelease, synthetische Testbetriebe), eine
+    bewusste Codeänderung dieser Konstante. Er öffnet nur die globale Sperre; je Betrieb gelten weiter Rolle (plan.edit.all), Pause,
+    Hauptschalter, Frage nach der Mitbestimmungsvertretung, Planerschalter, Modus und Planungsreife (kiPlanerEntscheidung, planerModusWirksam). */
+export const PLANER_AN = true;
 
 /** Obergrenzen: Aufwand (Personenprüfungen je Aufruf), Züge des Verbesserns, Blocklänge, Höchstzahl zusätzlicher Dienste je Person;
     Aufwand der Planbefunde (Personentage je Aufruf, planbefundeNeu; eigene Einheit, eigenes Budget). */
@@ -590,7 +592,7 @@ export function planeVorschlag(m, ym, opt = {}) {
 }
 
 /* ---------- Betriebsmodus (WP-I7 Teil 5, Betreiberentscheidung 26.11.) ----------
-   AUS / Knopfdruck / automatisch je Betrieb. Vorgabe AUS, solange der Planer nicht freigegeben ist (PLANER_AN, bleibt AUS); nach der
+   AUS / Knopfdruck / automatisch je Betrieb. Vorgabe AUS, solange der Planer nicht freigegeben ist (PLANER_AN, AN seit 30.11.2026; false = Notschalter); nach der
    Freigabe ist Knopfdruck der Standard, automatisch nur, wenn die Leitung es ausdrücklich eingestellt hat (kiSteuerung.planerModus,
    Schreibweg und Rechte in ki-steuerung.mjs). Unlesbarer oder unbekannter Wert = AUS (fail closed).
    Betreiberentscheidung 27.11.: zusätzlich ein Schalter des Betriebs — seit WP-I7 Teil 6 (Betreiberentscheidung 27.11., Trennung von

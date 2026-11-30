@@ -1,12 +1,14 @@
-/* WP-I7/WP-I8-Abnahme (Betreiberentscheidung 2026-11-28): isolierte synthetische Testumgebung mit testweise freigegebenem Planer.
+/* WP-I7/WP-I8-Abnahme (Betreiberentscheidung 2026-11-28): isolierte synthetische Testumgebung des Planers.
 
-   Gestartet aus e2e/global-setup.mjs NEBEN dem regulären Testserver (der bleibt unverändert: PLANER_AN AUS). Eigener Prozess, eigener
-   Port (E2E_PLANER_PORT, Vorgabe Port des Testservers + 1; angesprochen über 127.0.0.1, server.mjs bindet wie beim regulären Testserver
-   0.0.0.0 — nur synthetische Daten, Wegwerf-Zugänge), eigener Wegwerf-Datenordner, eigener Bau der Oberfläche:
-   1. Bau mit e2e/planer-vite.config.mjs in ein Wegwerfverzeichnis (die Oberfläche sieht den Planer freigegeben).
+   Seit dem Betreiberauftrag 29./30.11.2026 ist PLANER_AN im Code AN; einen Test-Einstieg, Lade-Haken oder eigenen Testbau gibt es nicht
+   mehr. Gestartet aus e2e/global-setup.mjs NEBEN dem regulären Testserver: eigener Prozess mit dem unveränderten Produktions-Einstieg
+   `node server.mjs` (nur der Uhr-Vorlauf der Suite davor), eigener Port (E2E_PLANER_PORT, Vorgabe Port des Testservers + 1; angesprochen
+   über 127.0.0.1, server.mjs bindet wie beim regulären Testserver 0.0.0.0 — nur synthetische Daten, Wegwerf-Zugänge), eigener
+   Wegwerf-Datenordner, dieselbe Oberfläche wie der reguläre Testserver (Bau mit vite.config.js aus global-setup.mjs):
+   1. (entfallen: eigener Testbau)
    2. Seed (e2e/planer-seed.mjs, Kindprozess): je Viewport-Projekt ein eigener Raum (keine Schreibkonflikte zwischen parallelen Arbeitern)
-      mit Betrieb A und B, Zugänge je Rolle, Markerdatei.
-   3. Server: node --import e2e/uhr-vorlauf.mjs --import e2e/planer-testfreigabe.mjs server.mjs (Test-Einstieg, gemeinsame Zeitbasis).
+      mit Betrieb A und B, Zugänge je Rolle.
+   3. Server: node --import e2e/uhr-vorlauf.mjs server.mjs (Produktions-Einstieg, gemeinsame Zeitbasis der Suite).
    4. Je Raum EINE Übernahme über die echten Wege (Leitung A: Vorschlag, eine Einteilung übernommen), damit die Rücknahme-Liste
       etwas zeigt (der Rückgängig-Datensatz ist ein reines Serverfeld; nur die Server-Aktion schreibt ihn).
    Die Zugangscodes gehen nur über PLANER_UMGEBUNG_VAR an die Testprozesse und werden nie ausgegeben. Keine externen Dienste. */
@@ -18,7 +20,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { PORT } from "./umgebung.mjs";
 import { UHR_VERSATZ_VAR } from "./zeitbasis.mjs";
-import { DATEN_PRAEFIX, MARKER_VAR, MARKER_WERT } from "./planer-freigabe.mjs";
+import { DATEN_PRAEFIX } from "./planer-freigabe.mjs";
 import { PLANER_YM } from "./planer-seed.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -40,28 +42,25 @@ export function planerServerUmgebung({ daten, dist, admin, pfeffer, versatz, bas
   for (const k of ["PATH", "Path", "SystemRoot", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "LANG", "TZ"]) if (basis[k] !== undefined) env[k] = basis[k];
   return { ...env, PORT: String(PLANER_PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: admin, CENTRIC_PFEFFER: pfeffer,
     CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development", CENTRIC_AUFRAEUMEN: "aus", CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_UEBERWACHUNG: "aus",
-    [UHR_VERSATZ_VAR]: String(versatz), [MARKER_VAR]: MARKER_WERT };
+    [UHR_VERSATZ_VAR]: String(versatz) };
 }
 
-/** Startargumente des Testservers: beide Vorläufe aus e2e/, dann der unveränderte Produktions-Einstieg server.mjs. */
-export const planerServerArgumente = () => ["--import", pathToFileURL(path.join(WURZEL, "e2e", "uhr-vorlauf.mjs")).href,
-  "--import", pathToFileURL(path.join(WURZEL, "e2e", "planer-testfreigabe.mjs")).href, "server.mjs"];
+/** Startargumente des Testservers: nur der Uhr-Vorlauf der Suite, dann der unveränderte Produktions-Einstieg server.mjs. */
+export const planerServerArgumente = () => ["--import", pathToFileURL(path.join(WURZEL, "e2e", "uhr-vorlauf.mjs")).href, "server.mjs"];
 
 /**
- * Baut, seedet und startet die Testumgebung. Gibt { umgebung, aufraeumen } zurück; legt die Umgebung in process.env[PLANER_UMGEBUNG_VAR].
- * @param {{ projekte: string[], versatz: number, weg: string[] }} o  weg: Liste der Wegwerfordner (räumt der Aufrufer ab)
+ * Seedet und startet die Testumgebung. Gibt { umgebung, aufraeumen } zurück; legt die Umgebung in process.env[PLANER_UMGEBUNG_VAR].
+ * @param {{ projekte: string[], versatz: number, weg: string[], dist: string }} o  weg: Liste der Wegwerfordner (räumt der Aufrufer ab);
+ *   dist: der Bau der Oberfläche des regulären Testservers (vite.config.js)
  */
-export async function planerTestumgebungStarten({ projekte, versatz, weg }) {
-  const dist = await mkdtemp(path.join(tmpdir(), "centric-e2e-planerbau-")); weg.push(dist);
-  execFileSync(process.execPath, [path.join(WURZEL, "node_modules", "vite", "bin", "vite.js"), "build", "--config", path.join(WURZEL, "e2e", "planer-vite.config.mjs"),
-    "--outDir", dist, "--emptyOutDir"], { cwd: WURZEL, stdio: "ignore" });
+export async function planerTestumgebungStarten({ projekte, versatz, weg, dist }) {
+  if (typeof dist !== "string" || !dist) throw new Error("Testumgebung des Planers: Bau der Oberfläche fehlt");
   const daten = await mkdtemp(path.join(tmpdir(), DATEN_PRAEFIX)); weg.push(daten);
   const zufall = () => Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
   const admin = "e2e-planer-admin-" + zufall();
   const pfeffer = "e2e-planer-pfeffer-" + zufall();
   const raeume = Object.fromEntries(projekte.map((p) => [p, planerRaum(p)]));
   const seedEnv = { ...planerServerUmgebung({ daten, dist, admin, pfeffer, versatz }) };
-  delete seedEnv[MARKER_VAR];
   const geheim = await mkdtemp(path.join(tmpdir(), "centric-e2e-planercodes-")); weg.push(geheim);
   const codedatei = path.join(geheim, "codes.json");
   execFileSync(process.execPath, [path.join(WURZEL, "e2e", "planer-seed.mjs"), codedatei, ...Object.values(raeume)], { cwd: WURZEL, env: seedEnv, stdio: "ignore" });

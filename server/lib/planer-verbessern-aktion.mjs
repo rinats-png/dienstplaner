@@ -13,7 +13,7 @@
    Verbindlich (Betreiberentscheidungen 2026-11-28, docs/acc45/WP-I9-nachweis.md „PR-B Übernahme (Server)“):
    - Rechte wie die Übernahme (planerAktionErlaubt): nur Leitung und Planung mit plan.edit.all, nie Demo, Kundenrolle, Schichtverantwortung,
      Betriebsrat, Beschäftigte, Sicherungsschlüssel. `kontext` nur aus Sitzung, Serveruhr und Schalter (kontextAus).
-   - Planer nicht freigegeben (PLANER_AN AUS): Vorschlag und Übernahme `planer-nicht-freigegeben` VOR jedem Lesen, Rechnen oder Schreiben;
+   - Planer nicht freigegeben (Notschalter PLANER_AN = false): Vorschlag und Übernahme `planer-nicht-freigegeben` VOR jedem Lesen, Rechnen oder Schreiben;
      Pause, Planer-Schalter, Hauptschalter, Mitbestimmungsfrage und Modus wie bei der Übernahme (planerSperre, fail closed).
      Rücknahme und Ablehnung brauchen nur die Rechte (sie stellen den Menschenstand her bzw. schreiben nur das Protokoll).
    - Der Client schickt nie `aenderungen`, `wirkung`, `basis`, `freigabe`, `rolle`, `demo`: unbekannte Felder 400 `anfrage-ungueltig`.
@@ -61,7 +61,7 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 const LISTE_ID = /^vv-[0-9a-f]{32}$/;
-/** PLANER_AN — ausschließlich der Schalter im Code (bleibt AUS). */
+/** PLANER_AN — ausschließlich der Schalter im Code (AN seit 30.11.2026; false = Notschalter). */
 const planerFrei = () => /** @type {boolean} */ (PLANER_AN) === true;
 
 const STATUS = Object.freeze({

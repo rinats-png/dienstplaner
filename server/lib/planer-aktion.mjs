@@ -18,9 +18,9 @@
    - Der Client schickt nur Kennungen und Indizes — nie `gesetzt`, `basis`, Patch, `freigabe`, `rolle`, `demo`. Unbekannte Felder im
      Rumpf: 400 `anfrage-ungueltig` (keine Übernahme von Feldern aus dem Rumpf).
    - `kontext` nur hier gebaut: `rolle` = Rolle der Sitzung (wirksame Rolle aus daten.mjs, „kunde“ bleibt „kunde“, keine Abbildung auf
-     Leitung), `demo` = echtes Boolean (`sitzung.demo === true`), `jetzt` = Serveruhr (ISO), `freigabe` = PLANER_AN (bleibt AUS),
+     Leitung), `demo` = echtes Boolean (`sitzung.demo === true`), `jetzt` = Serveruhr (ISO), `freigabe` = PLANER_AN (AN seit 30.11.2026),
      `bestaetigt` nur aus dem ausdrücklichen Feld der Übernahme/Rücknahme.
-   - Planer nicht freigegeben (PLANER_AN AUS): `planer-nicht-freigegeben`, VOR jedem Lesen, Rechnen oder Schreiben. Rückgängig braucht nur
+   - Planer nicht freigegeben (Notschalter PLANER_AN = false): `planer-nicht-freigegeben`, VOR jedem Lesen, Rechnen oder Schreiben. Rückgängig braucht nur
      die Rechte (C-4: stellt nur den Menschenstand her).
    - Sichtbarkeitssperre (WP-I7 T0, Betreiberentscheidung 2026-11-28 b): Vorschlag, Übernahme und Rücknahme ändern keinen künftigen Tag, den
      Beschäftigte schon sehen — `monat-veroeffentlicht` (Hinweis `entwurfsweg`) bzw. `plan-sichtbar` (Betrieb ohne Planfreigabe, Hinweis
@@ -82,7 +82,7 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 const VORSCHLAG_ID = /^pv-[0-9a-f]{32}$/;
-/** PLANER_AN — ausschließlich der Schalter im Code (bleibt AUS). Nie aus der Anfrage. */
+/** PLANER_AN — ausschließlich der Schalter im Code (AN seit 30.11.2026; false = Notschalter). Nie aus der Anfrage. */
 const planerFrei = () => /** @type {boolean} */ (PLANER_AN) === true;
 
 /** Statuscode je Kennung (Fehlertexte kommen später aus der Oberfläche). */
@@ -432,7 +432,7 @@ async function vorschlagVorpruefen(store, sitzung, ym, heute, jetzt) {
 
 /**
  * Abschluss eines Vorschlag-Auftrags im Hauptfaden (B-4 Schritt 2): frisch lesen, dieselben Prüfungen wie vor dem Einreihen, Planungsgrundlage
- * vergleichen (abweichend ⇒ `veraltet`, nichts gehalten), dann der bisherige Datensatz. Die Planer-Freigabe gilt weiter (PLANER_AN AUS ⇒ abgelehnt).
+ * vergleichen (abweichend ⇒ `veraltet`, nichts gehalten), dann der bisherige Datensatz. Die Planer-Freigabe gilt weiter (Notschalter PLANER_AN = false ⇒ abgelehnt).
  * Der Betrieb muss derselbe sein wie beim Start (startBesitz.mandantId; sonst `betrieb-unbekannt`, nichts gehalten).
  * @param {{ store: any, sitzung: any, ym: string, heute: string, jetzt: Date, basis: string, startBesitz: any, ergebnis: any }} e
  * @returns {Promise<{ zustand: string, code?: string | null, status: number, daten: any }>}

@@ -68,8 +68,10 @@ describe("1. Definition, Rang, nie still „erfüllt“", () => {
     expect(r.nichtBewertet).toEqual(["verteilung", "wunsch"]);
     expect(r.verteilung).toBe(null);
     expect(NICHT_BEWERTET).toEqual(["wunsch"]);
-    expect([PLANER_AN, PLANER_AGGREGATE_AN, PLANBEFUND_GRENZE, AGGREGAT_GRENZE.fensterTage]).toEqual([false, false, 40000000, 372]);
-    expect(planeVorschlag(klein(), YM, {}).status, "ohne Freigabe nichts").toBe("aus");
+    expect([PLANER_AN, PLANER_AGGREGATE_AN, PLANBEFUND_GRENZE, AGGREGAT_GRENZE.fensterTage]).toEqual([true, true, 40000000, 372]);
+    /* Seit PLANER_AN an ist (30.11.2026), hält die Pause des Betriebs den Planer an, auch ohne Freigabe je Aufruf (unlesbare Pause = Pause). */
+    const k = klein();
+    expect(planeVorschlag({ ...k, einstellungen: { ...(k.einstellungen || {}), kiSteuerung: { pause: { aktiv: true } } } }, YM, {}).status, "pausiert: nichts").toBe("pausiert");
   });
 
   it("Werte je Person, Spannweite gegen maxAbweichung (Baukasten), Abweichung = Wert − niedrigster Wert, Rang = Überschreitung", () => {

@@ -163,12 +163,19 @@ describe("Rechte der Oberfläche (Tabellen des Servers, nicht rohe Rollenstrings
 const VOLL = () => ({ kiSteuerung: { betrieb: ST(true), betriebsratFrage: { antwort: "nein", ...ST(true) }, planerSchalter: ST(true), planerModus: { modus: "knopfdruck", ...ST(true) } } });
 const REIFE_OK = { bereit: true, luecken: [] };
 describe("Wirksamer Zustand: ehrlich, mit Gründen", () => {
-  it("Vorgabe: Der Planer ist global nicht freigegeben", () => { expect(PLANER_AN).toBe(false); });
-  it("alles im Betrieb gesetzt, aber global nicht freigegeben: Anzeige AUS und „global nicht freigegeben“ — nie ein wirksamer Schalter", () => {
+  it("Vorgabe: Der Planer ist global freigegeben (Betreiberauftrag 30.11.2026); alles im Betrieb gesetzt ⇒ wirksam wie am Server", () => {
+    expect(PLANER_AN).toBe(true);
     const z = planerZustand(VOLL(), { reife: REIFE_OK });
+    expect(z.freigegeben).toBe(true);
+    expect(z.wirksam).toBe("knopfdruck");
+    expect(z.wirksam).toBe(planerModusWirksam(VOLL(), PLANER_AN));
+    expect(html(h(PlanerSteuerungAnsicht, { z, steuern: true }))).toContain("Wirksam jetzt: Auf Knopfdruck");
+  });
+  it("Notschalter (global nicht freigegeben), alles im Betrieb gesetzt: Anzeige AUS und „global nicht freigegeben“ — nie ein wirksamer Schalter", () => {
+    const z = planerZustand(VOLL(), { freigegeben: false, reife: REIFE_OK });
     expect(z.freigegeben).toBe(false);
     expect(z.wirksam).toBe("aus");
-    expect(z.wirksam).toBe(planerModusWirksam(VOLL(), PLANER_AN));
+    expect(z.wirksam).toBe(planerModusWirksam(VOLL(), false));
     const s = html(h(PlanerSteuerungAnsicht, { z, steuern: true }));
     expect(s).toContain("Wirksam jetzt: AUS");
     expect(s).toContain("global nicht freigegeben");
@@ -240,10 +247,10 @@ describe("Wirksamer Zustand: ehrlich, mit Gründen", () => {
     expect(s).toContain("Wirksam jetzt: Auf Knopfdruck (eingeschränkt: Planungsreife fehlt)");
     expect(s).toContain("Planer für diesen Betrieb: an");
     expect(planerZustand(VOLL(), { freigegeben: true, reife: REIFE_OK }).reifeFehlt).toBe(false);
-    expect(html(h(PlanerSteuerungAnsicht, { z: planerZustand(VOLL(), { reife: nein }) }))).not.toContain("eingeschränkt");
+    expect(html(h(PlanerSteuerungAnsicht, { z: planerZustand(VOLL(), { freigegeben: false, reife: nein }) }))).not.toContain("eingeschränkt");
   });
   it("C-4: „vorgemerkt“ nur, solange der Planer nicht wirksam ist", () => {
-    const aus = html(h(PlanerSteuerungAnsicht, { z: planerZustand(VOLL(), { reife: REIFE_OK }) }));
+    const aus = html(h(PlanerSteuerungAnsicht, { z: planerZustand(VOLL(), { freigegeben: false, reife: REIFE_OK }) }));
     expect(aus).toContain("vorgemerkt: an");
     expect(aus).toContain("Betriebsmodus: Auf Knopfdruck (vorgemerkt)");
     const an = html(h(PlanerSteuerungAnsicht, { z: planerZustand(VOLL(), { freigegeben: true, reife: REIFE_OK }) }));
@@ -319,7 +326,7 @@ describe("Planer-Schalter und Betriebsmodus: Oberfläche → Aktion → PUT /api
     }
     expect(ki(await gespeichert()).betrieb).toMatchObject({ an: true, vonRolle: "leitung" });
   });
-  it("Leitung schaltet den Planer: Server setzt Stempel, Meldung erst nach Bestätigung, die Anzeige zeigt weiter AUS (global)", async () => {
+  it("Leitung schaltet den Planer: Server setzt Stempel, Meldung erst nach Bestätigung, die Anzeige zeigt den wirksamen Planer (global seit 30.11.2026 frei; Hauptschalter und Frage aus den vorigen Fällen gesetzt)", async () => {
     const o = await oberflaeche("l1");
     const r = await mit(o, () => o.akt.setzePlanerSteuerung({ planerSchalter: { an: true } }));
     expect(r.ok, r.text).toBe(true);
@@ -327,10 +334,16 @@ describe("Planer-Schalter und Betriebsmodus: Oberfläche → Aktion → PUT /api
     expect(ki(await gespeichert()).planerSchalter).toMatchObject({ an: true, vonRolle: "leitung", vonPerson: "l1" });
     expect(ki(o.lokal()).planerSchalter).toMatchObject({ an: true, vonRolle: "leitung" });   // Stand des Servers übernommen
     const s = html(h(PlanerSteuerung, { sitz: o.sitz(), akt: o.akt }));
-    expect(s).toContain("Wirksam jetzt: AUS");
-    expect(s).toContain("global nicht freigegeben");
-    expect(s).toContain("vorgemerkt: an");
+    expect(kiPlanerEntscheidung((await gespeichert()).einstellungen)).toBe("OK");    // Betrieb freigeschaltet: Anzeige = Server
+    expect(s).toContain("Wirksam jetzt: Auf Knopfdruck");
+    expect(s).not.toContain("global nicht freigegeben");
+    expect(s).not.toContain("vorgemerkt: an");
     expect(s).toContain("Schalter des Planers: an — erfüllt");
+    /* Notschalter (global nicht freigegeben): dieselbe Ansicht zeigt AUS und „vorgemerkt“. */
+    const aus = html(h(PlanerSteuerungAnsicht, { z: planerZustand(o.sitz().mandant.einstellungen, { freigegeben: false }), steuern: true }));
+    expect(aus).toContain("Wirksam jetzt: AUS");
+    expect(aus).toContain("global nicht freigegeben");
+    expect(aus).toContain("vorgemerkt: an");
   });
   it("Betriebsmodus: Knopf der Ansicht löst genau die Absicht aus; der Server übernimmt, Meldung erst nach Bestätigung", async () => {
     const o = await oberflaeche("l1");
@@ -346,7 +359,8 @@ describe("Planer-Schalter und Betriebsmodus: Oberfläche → Aktion → PUT /api
     const z = planerZustand((await gespeichert()).einstellungen, { freigegeben: true, reife: REIFE_OK });
     expect(z.modusGespeichert).toBe("automatisch");
     expect(z.wirksam).toBe("automatisch");             // mit Freigabe (nur Projektion der Prüfung)
-    expect(planerZustand((await gespeichert()).einstellungen, { reife: REIFE_OK }).wirksam).toBe("aus");   // Vorgabe: global AUS
+    expect(planerZustand((await gespeichert()).einstellungen, { reife: REIFE_OK }).wirksam).toBe("automatisch");   // Vorgabe seit 30.11.2026: global AN
+    expect(planerZustand((await gespeichert()).einstellungen, { freigegeben: false, reife: REIFE_OK }).wirksam).toBe("aus");   // Notschalter
   });
   it("Schalter-Knopf der Ansicht schickt den umgekehrten Wert", () => {
     const aufrufe = [];

@@ -265,9 +265,9 @@ describe("5. Lesend und barrierefrei: Quelltext", () => {
     expect(teilq).not.toMatch(/planeVorschlag|planerEinstieg|PLANER_AN\b|freigabe/);
     expect(q).toContain('from "../../server/lib/engine/verteilung.mjs"');
   });
-  it("der Monatsplan bindet die Fläche mit Rolle und Betrieb ein; die Planer-Schalter bleiben AUS", () => {
+  it("der Monatsplan bindet die Fläche mit Rolle und Betrieb ein; die Planer-Schalter sind AN (Betreiberauftrag 30.11.2026)", () => {
     expect(lies("src/ansichten/monatsplan.jsx")).toContain("<PlanerVerteilung m={m} ym={ym} sitz={sitz} />");
-    expect([PLANER_AN, PLANER_AGGREGATE_AN]).toEqual([false, false]);
+    expect([PLANER_AN, PLANER_AGGREGATE_AN]).toEqual([true, true]);
   });
 });
 

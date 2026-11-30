@@ -1,27 +1,30 @@
 /* ==========================================================================
-   WP-I7/WP-I8-Abnahme (Betreiberentscheidung 2026-11-28): Beweis-Tests der testbezogenen Freigabe des Planers in der isolierten
-   synthetischen Testumgebung (e2e/planer-freigabe.mjs, e2e/planer-testfreigabe.mjs, e2e/planer-testfreigabe-haken.mjs,
-   e2e/planer-vite.config.mjs, e2e/planer-seed.mjs, e2e/planer-testumgebung.mjs, e2e/intelligence-planer.spec.mjs).
+   WP-I7/WP-I8-Abnahme (Betreiberentscheidung 2026-11-28; Aktivierung Betreiberauftrag 29./30.11.2026): Beweis-Tests der isolierten
+   synthetischen Testumgebung des Planers (e2e/planer-freigabe.mjs, e2e/planer-seed.mjs, e2e/planer-testumgebung.mjs,
+   e2e/intelligence-planer.spec.mjs).
 
-   1. PLANER_AN bleibt im Code false; die Quelle enthält die Zeile genau einmal; der Austausch ersetzt genau sie oder scheitert.
-   2. Selbstschutz des Test-Einstiegs: jede Voraussetzung einzeln fail closed.
-   3. Produktion erreicht den Test-Einstieg nicht: kein Import aus server.mjs/server/src in e2e/, kein Verweis auf die Testfreigabe in
-      Produktionscode, Image (Dockerfile, .dockerignore), Start- und Bauskripten, Deploy und Workflows; vite.config.js ohne Plugin.
-   4. Echter Server (Kindprozess, synthetischer Seed): Produktions-Einstieg `node server.mjs` — selbst mit Marker, Markerdatei und Seed —
-      antwortet `planer-nicht-freigegeben`; mit Test-Einstieg rechnet er (Rollen, Mandantentrennung, Erfüllungsbericht); mit verletzter
-      Voraussetzung startet der Test-Einstieg gar nicht.
+   Seit dem Betreiberauftrag ist PLANER_AN im Code AN. Die frühere Testfreigabe (Test-Einstieg, Lade-Haken, eigener Testbau mit Austausch
+   der Zeile `export const PLANER_AN = false;`) ist entfallen; der Testserver ist der unveränderte Produktions-Einstieg.
+   1. PLANER_AN ist im Code AN (genau eine Zeile), die Austausch-Werkzeuge gibt es nicht mehr.
+   2. Schutz des Seeds: nur ein frischer, leerer Wegwerf-Datenordner direkt im Temp-Verzeichnis, nie production.
+   3. Produktion erreicht e2e/ nicht: kein Import aus server.mjs/server/src in e2e/, kein Verweis auf die Testumgebung in
+      Produktionscode, Image (Dockerfile, .dockerignore), Start- und Bauskripten, Deploy und Workflows; Testserver = node server.mjs.
+   4. Echter Server (Kindprozess `node server.mjs`, synthetischer Seed): mit eingerichteter Steuerung rechnet er (Rollen,
+      Mandantentrennung, Erfüllungsbericht, Übernahme, Rücknahme); OHNE Betriebsfreigabe sperren die Schutzschichten (Hauptschalter,
+      Frage nach der Vertretung, Planerschalter, Pause, Rolle) — und die Leitung richtet den Betrieb über PUT /api/bestand ein.
    5. Seed und Spec: Inhalt des Seeds (Planungsreife, Qualifikationen, Vorgaben, Anheftung, zwei Betriebe), Flächen der Spec.
    Aufruf: TZ=UTC npx vitest run pruefungen/intelligence-planer-testumgebung.test.js
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, writeFile, rm, cp } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { readFileSync, readdirSync, statSync, existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { serverStarten } from "./hilfen/port.mjs";
 import { PLANER_AN } from "../server/lib/engine/planer.mjs";
+import { PLANER_AGGREGATE_AN } from "../server/lib/engine/planeraggregate.mjs";
 import { planungsreife } from "../server/lib/engine/planungsreife.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import * as F from "../e2e/planer-freigabe.mjs";
@@ -33,110 +36,65 @@ const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (rel) => readFileSync(path.join(WURZEL, rel), "utf8");
 const PLANER_QUELLE = "server/lib/engine/planer.mjs";
 const echtFs = { tmpdir, realpath: (p) => realpathSync(p), lesen: (p) => readFileSync(p, "utf8") };
+/** Die entfallene Testfreigabe (bis 29.11.2026). */
+const ENTFALLEN = ["e2e/planer-testfreigabe.mjs", "e2e/planer-testfreigabe-haken.mjs", "e2e/planer-vite.config.mjs"];
 
 /* ------------------------------------------------------------------ 1 ------------------------------------------------------------------ */
-describe("1. Freigabe-Konstante und Austausch", () => {
-  it("PLANER_AN bleibt im Code false (unverändert)", () => {
-    expect(PLANER_AN).toBe(false);
-  });
-  it("planer.mjs enthält die Zeile genau einmal; der Austausch ersetzt genau sie", () => {
+describe("1. Freigabe-Konstante (Betreiberauftrag 29./30.11.2026)", () => {
+  it("PLANER_AN und PLANER_AGGREGATE_AN sind im Code AN, je genau eine Zeile, keine AUS-Zeile mehr", () => {
+    expect(PLANER_AN).toBe(true);
+    expect(PLANER_AGGREGATE_AN).toBe(true);
     const q = lies(PLANER_QUELLE);
-    expect(q.split(F.PLANER_ZEILE_AUS).length).toBe(2);
-    const neu = F.planerQuelleFreigeben(q);
-    expect(neu.split(F.PLANER_ZEILE_TEST).length).toBe(2);
-    expect(neu.includes(F.PLANER_ZEILE_AUS)).toBe(false);
-    expect(neu.replace(F.PLANER_ZEILE_TEST, F.PLANER_ZEILE_AUS)).toBe(q);
+    expect(q.split("export const PLANER_AN = true;").length).toBe(2);
+    expect(q).not.toMatch(/export const PLANER_AN\s*=\s*false/);
+    expect(lies("server/lib/engine/planeraggregate.mjs").split("export const PLANER_AGGREGATE_AN = true;").length).toBe(2);
   });
-  it("Austausch scheitert ohne Zeile, bei doppelter Zeile und bei abweichender Schreibweise", () => {
-    expect(() => F.planerQuelleFreigeben("export const PLANER_AN = true;")).toThrow(/0-mal/);
-    expect(() => F.planerQuelleFreigeben(`${F.PLANER_ZEILE_AUS}\n${F.PLANER_ZEILE_AUS}`)).toThrow(/2-mal/);
-    expect(() => F.planerQuelleFreigeben("export const PLANER_AN=false;")).toThrow();
-  });
-  it("istPlanerModul trifft nur genau server/lib/engine/planer.mjs (Pfad, file://, Abfrage)", () => {
-    const ziel = path.join(WURZEL, "server", "lib", "engine", "planer.mjs");
-    expect(F.istPlanerModul(ziel, WURZEL)).toBe(true);
-    expect(F.istPlanerModul(pathToFileURL(ziel).href, WURZEL)).toBe(true);
-    expect(F.istPlanerModul(`${pathToFileURL(ziel).href}?t=1`, WURZEL)).toBe(true);
-    for (const anders of ["server/lib/engine/planer-uebernahme.mjs", "server/lib/planer-aktion.mjs", "src/lib/planer-oberflaeche.js", "planer.mjs"])
-      expect(F.istPlanerModul(path.join(WURZEL, anders), WURZEL), anders).toBe(false);
-  });
-  it("Vite-Plugin: ersetzt nur planer.mjs und verlangt genau eine Ersetzung je Bau", () => {
-    const p = F.planerTestfreigabeVite(WURZEL);
-    expect(p.apply).toBe("build");
-    expect(p.transform("x", path.join(WURZEL, "src", "x.js"))).toBe(null);
-    expect(() => p.buildEnd()).toThrow(/0-mal/);
-    const r = p.transform(lies(PLANER_QUELLE), path.join(WURZEL, PLANER_QUELLE).split(path.sep).join("/"));
-    expect(r.code.includes(F.PLANER_ZEILE_TEST)).toBe(true);
-    expect(() => p.buildEnd()).not.toThrow();
+  it("die Austausch-Werkzeuge der früheren Testfreigabe gibt es nicht mehr (kein Haken, kein Test-Einstieg, kein Testbau)", () => {
+    for (const d of ENTFALLEN) expect(existsSync(path.join(WURZEL, d)), d).toBe(false);
+    for (const k of ["planerQuelleFreigeben", "planerTestfreigabeVite", "istPlanerModul", "testfreigabeVoraussetzungen", "PLANER_ZEILE_AUS", "MARKER_VAR"])
+      expect(k in F, k).toBe(false);
+    for (const n of readdirSync(path.join(WURZEL, "e2e"))) if (/\.(mjs|js)$/.test(n)) {
+      const t = lies(`e2e/${n}`);
+      expect(/\bregister\(\s*["'`]/.test(t), `${n}: Lade-Haken`).toBe(false);
+      expect(t.includes("export const PLANER_AN = true; /*"), `${n}: Austausch`).toBe(false);
+    }
   });
 });
 
 /* ------------------------------------------------------------------ 2 ------------------------------------------------------------------ */
-describe("2. Selbstschutz des Test-Einstiegs (jede Voraussetzung einzeln)", () => {
-  let gut, env;
+describe("2. Schutz des Seeds (Review #622 C1)", () => {
   const weg = [];
-  beforeAll(async () => {
-    gut = await mkdtemp(path.join(tmpdir(), F.DATEN_PRAEFIX)); weg.push(gut);
-    await writeFile(path.join(gut, F.MARKER_DATEI), JSON.stringify(F.MARKER_INHALT));
-    env = { NODE_ENV: "development", [F.MARKER_VAR]: F.MARKER_WERT, CENTRIC_ABLAGE: "dateien", CENTRIC_DATEN: gut };
-  });
   afterAll(async () => { for (const d of weg) await rm(d, { recursive: true, force: true }).catch(() => {}); });
+  const fsL = { ...echtFs, liste: (q) => readdirSync(q) };
 
-  it("alle Voraussetzungen erfüllt: frei", () => {
-    expect(F.testfreigabeVoraussetzungen(env, echtFs)).toEqual({ ok: true });
-  });
-  it.each([
-    ["NODE_ENV=production", { NODE_ENV: "production" }, /production/],
-    ["NODE_ENV= Production ", { NODE_ENV: " Production " }, /production/],
-    ["Marker fehlt", { [F.MARKER_VAR]: undefined }, /Marker/],
-    ["Marker falsch", { [F.MARKER_VAR]: "1" }, /Marker/],
-    ["Marker true", { [F.MARKER_VAR]: "true" }, /Marker/],
-    ["Ablage nicht dateien", { CENTRIC_ABLAGE: "redis" }, /Ablage/],
-    ["Datenordner fehlt", { CENTRIC_DATEN: undefined }, /Datenordner/],
-    ["Datenordner relativ", { CENTRIC_DATEN: "daten" }, /Datenordner/],
-    ["Produktionsordner /data", { CENTRIC_DATEN: path.resolve("/data") }, /Datenordner/],
-  ])("%s: gesperrt", (_n, aenderung, grund) => {
-    const e = { ...env, ...aenderung };
-    for (const [k, v] of Object.entries(aenderung)) if (v === undefined) delete e[k];
-    const r = F.testfreigabeVoraussetzungen(e, echtFs);
-    expect(r.ok).toBe(false);
-    expect(r.grund).toMatch(grund);
-  });
-  it("Datenordner ohne Präfix, verschachtelt oder außerhalb des Temp-Verzeichnisses: gesperrt", async () => {
-    const ohne = await mkdtemp(path.join(tmpdir(), "centric-anders-")); weg.push(ohne);
-    await writeFile(path.join(ohne, F.MARKER_DATEI), JSON.stringify(F.MARKER_INHALT));
-    expect(F.testfreigabeVoraussetzungen({ ...env, CENTRIC_DATEN: ohne }, echtFs).grund).toMatch(/Präfix/);
-    const tief = path.join(ohne, `${F.DATEN_PRAEFIX}x`);
-    await mkdir(tief); await writeFile(path.join(tief, F.MARKER_DATEI), JSON.stringify(F.MARKER_INHALT));
-    expect(F.testfreigabeVoraussetzungen({ ...env, CENTRIC_DATEN: tief }, echtFs).grund).toMatch(/direkt im Temp/);
-    const aussen = path.join(WURZEL, "e2e");
-    expect(F.testfreigabeVoraussetzungen({ ...env, CENTRIC_DATEN: aussen }, echtFs).grund).toMatch(/Temp/);
-  });
-  it("Markerdatei fehlt, ist kaputt, falsch oder hat Zusatzfelder: gesperrt", async () => {
-    const d = await mkdtemp(path.join(tmpdir(), F.DATEN_PRAEFIX)); weg.push(d);
-    const e = { ...env, CENTRIC_DATEN: d };
-    expect(F.testfreigabeVoraussetzungen(e, echtFs).grund).toMatch(/Markerdatei fehlt/);
-    for (const inhalt of ["{", "null", "[]", JSON.stringify({ ...F.MARKER_INHALT, synthetisch: "true" }), JSON.stringify({ ...F.MARKER_INHALT, extra: 1 }),
-      JSON.stringify({ zweck: "e2e-planer-abnahme" })]) {
-      await writeFile(path.join(d, F.MARKER_DATEI), inhalt);
-      expect(F.testfreigabeVoraussetzungen(e, echtFs).ok, inhalt).toBe(false);
+  it("Datenordner: Ablage, absolut, direkt im Temp-Verzeichnis, mit Präfix — jede Bedingung einzeln", async () => {
+    const gut = await mkdtemp(path.join(tmpdir(), F.DATEN_PRAEFIX)); weg.push(gut);
+    const env = { NODE_ENV: "development", CENTRIC_ABLAGE: "dateien", CENTRIC_DATEN: gut };
+    expect(F.datenordnerDesSeeds(env, echtFs).ok).toBe(true);
+    for (const [aenderung, grund] of [[{ CENTRIC_ABLAGE: "redis" }, /Ablage/], [{ CENTRIC_DATEN: undefined }, /Datenordner/], [{ CENTRIC_DATEN: "daten" }, /Datenordner/],
+      [{ CENTRIC_DATEN: path.resolve("/data") }, /Datenordner/]]) {
+      const e = { ...env, ...aenderung };
+      for (const [k, v] of Object.entries(aenderung)) if (v === undefined) delete e[k];
+      const r = F.datenordnerDesSeeds(e, echtFs);
+      expect(r.ok, JSON.stringify(aenderung)).toBe(false);
+      expect(r.grund).toMatch(grund);
     }
+    expect(F.datenordnerDesSeeds(null, echtFs).ok).toBe(false);
   });
-  it("bestehender Ordner außerhalb des Temp-Verzeichnisses mit Präfix und Markerdatei (wie /data mit eingeschleuster Marke): gesperrt", async () => {
+  it("bestehender Ordner außerhalb des Temp-Verzeichnisses mit Präfix (wie /data): gesperrt", async () => {
     const basis = path.join(WURZEL, "e2e", "ergebnisse");   // von e2e/.gitignore ausgenommen, nie im Temp-Verzeichnis
     await mkdir(basis, { recursive: true });
     const aussen = await mkdtemp(path.join(basis, F.DATEN_PRAEFIX)); weg.push(aussen);
-    await writeFile(path.join(aussen, F.MARKER_DATEI), JSON.stringify(F.MARKER_INHALT));
-    const r = F.testfreigabeVoraussetzungen({ ...env, CENTRIC_DATEN: aussen }, echtFs);
-    expect(r).toEqual({ ok: false, grund: "Datenordner liegt nicht direkt im Temp-Verzeichnis" });
-    expect(F.seedZielPruefen({ ...env, CENTRIC_DATEN: aussen }, { ...echtFs, liste: (q) => readdirSync(q) }).ok).toBe(false);
+    const env = { NODE_ENV: "development", CENTRIC_ABLAGE: "dateien", CENTRIC_DATEN: aussen };
+    expect(F.datenordnerDesSeeds(env, echtFs)).toEqual({ ok: false, grund: "Datenordner liegt nicht direkt im Temp-Verzeichnis" });
+    expect(F.seedZielPruefen(env, fsL).ok).toBe(false);
   });
-  it("Seed (Review #622 C1): dieselbe Ordnerprüfung wie der Test-Einstieg, dazu leer und nie production", async () => {
-    const fsL = { ...echtFs, liste: (q) => readdirSync(q) };
+  it("Seed: dieselbe Ordnerprüfung, dazu leer und nie production; der Kindprozess lehnt ab und schreibt nichts", async () => {
     const leer = await mkdtemp(path.join(tmpdir(), F.DATEN_PRAEFIX)); weg.push(leer);
     const e = { NODE_ENV: "development", CENTRIC_ABLAGE: "dateien", CENTRIC_DATEN: leer };
     expect(F.seedZielPruefen(e, fsL).ok).toBe(true);
     expect(F.seedZielPruefen({ ...e, NODE_ENV: "production" }, fsL).grund).toMatch(/production/);
+    expect(F.seedZielPruefen({ ...e, NODE_ENV: " Production " }, fsL).grund).toMatch(/production/);
     expect(F.seedZielPruefen({ ...e, CENTRIC_ABLAGE: "redis" }, fsL).grund).toMatch(/Ablage/);
     const ohne = await mkdtemp(path.join(tmpdir(), "centric-anders-")); weg.push(ohne);
     expect(F.seedZielPruefen({ ...e, CENTRIC_DATEN: ohne }, fsL).grund).toMatch(/Präfix/);
@@ -145,13 +103,13 @@ describe("2. Selbstschutz des Test-Einstiegs (jede Voraussetzung einzeln)", () =
     const voll = await mkdtemp(path.join(tmpdir(), F.DATEN_PRAEFIX)); weg.push(voll);
     await writeFile(path.join(voll, "irgendwas.json"), "{}");
     expect(F.seedZielPruefen({ ...e, CENTRIC_DATEN: voll }, fsL).grund).toMatch(/nicht leer/);
-    /* Der Kindprozess selbst lehnt ab und schreibt nichts. */
     const geheim = await mkdtemp(path.join(tmpdir(), "centric-e2e-planercodes-")); weg.push(geheim);
     for (const ziel of [voll, ohne]) {
+      const vorher = readdirSync(ziel).sort();
       expect(() => execFileSync(process.execPath, [path.join(WURZEL, "e2e", "planer-seed.mjs"), path.join(geheim, "c.json"), "e2e-planer-pruefung"],
         { cwd: WURZEL, env: { ...process.env, ...e, CENTRIC_DATEN: ziel, CENTRIC_PFEFFER: "pfeffer-nur-zum-pruefen-planer-0123456789" }, stdio: "pipe" })).toThrow(/frischen Wegwerf-Datenordner/);
       expect(existsSync(path.join(geheim, "c.json"))).toBe(false);
-      expect(existsSync(path.join(ziel, F.MARKER_DATEI))).toBe(false);
+      expect(readdirSync(ziel).sort()).toEqual(vorher);
     }
   });
   it("liegtUnter: Präfix-Namen sind kein Unterordner", () => {
@@ -171,9 +129,9 @@ function dateien(rel) {
 }
 /** Statische und literale dynamische Importe einer Datei. */
 const importe = (text) => [...text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'`]([^"'`]+)["'`]/g)].map((m) => m[1]);
-const VERBOTEN = ["planer-testfreigabe", "planer-freigabe", "planer-vite.config", "planer-testumgebung", "planer-seed", F.MARKER_VAR, F.MARKER_WERT];
+const VERBOTEN = ["planer-testfreigabe", "planer-freigabe", "planer-vite.config", "planer-testumgebung", "planer-seed", "CENTRIC_E2E_PLANER_TESTFREIGABE"];
 
-describe("3. Produktion erreicht den Test-Einstieg nicht", () => {
+describe("3. Produktion erreicht die Testumgebung nicht", () => {
   it("Importgraph ab server.mjs (statisch und die von server.mjs dynamisch geladenen server/funktionen/*) enthält nichts aus e2e/", () => {
     const gesehen = new Set();
     /* server.mjs lädt server/funktionen/* über readdir (funktionenLaden); das sind die einzigen weiteren Wurzeln. */
@@ -190,7 +148,7 @@ describe("3. Produktion erreicht den Test-Einstieg nicht", () => {
     expect([...gesehen].filter((f) => f.startsWith(e2e)).map((f) => path.relative(WURZEL, f))).toEqual([]);
     expect(gesehen.has(path.join(WURZEL, PLANER_QUELLE))).toBe(true);   // die Probe sieht planer.mjs (nicht blind)
   });
-  it("Produktionscode (server.mjs, server/, src/, vendor/) nennt weder e2e/ als Import noch die Testfreigabe", () => {
+  it("Produktionscode (server.mjs, server/, src/, vendor/) nennt weder e2e/ als Import noch die Testumgebung", () => {
     const funde = [];
     for (const f of [path.join(WURZEL, "server.mjs"), ...dateien("server"), ...dateien("src"), ...(existsSync(path.join(WURZEL, "vendor")) ? dateien("vendor") : [])]) {
       const t = readFileSync(f, "utf8");
@@ -216,7 +174,7 @@ describe("3. Produktion erreicht den Test-Einstieg nicht", () => {
     expect(bild).toMatch(/NODE_ENV=production/);
     for (const v of VERBOTEN) expect(df.includes(v), v).toBe(false);
   });
-  it("Start- und Bauskripte, vite.config.js, Deploy und Workflows kennen die Testfreigabe nicht", () => {
+  it("Start- und Bauskripte, vite.config.js, Deploy und Workflows kennen die Testumgebung nicht", () => {
     const skripte = JSON.parse(lies("package.json")).scripts;
     for (const k of ["start", "build", "preview"]) if (skripte[k]) { expect(skripte[k], k).not.toMatch(/e2e|--import|NODE_OPTIONS/); }
     const vite = lies("vite.config.js");
@@ -228,59 +186,58 @@ describe("3. Produktion erreicht den Test-Einstieg nicht", () => {
     expect(texte.length).toBeGreaterThan(0);
     for (const [p, t] of texte) for (const v of VERBOTEN) expect(t.includes(v), `${path.relative(WURZEL, p)}: ${v}`).toBe(false);
   });
-  it("Test-Einstieg: Voraussetzungen VOR dem Haken; Haken nur für planer.mjs; Testserver mit beiden Vorläufen und unverändertem server.mjs", () => {
-    const ein = lies("e2e/planer-testfreigabe.mjs");
-    expect(ein.indexOf("testfreigabeVoraussetzungen(process.env")).toBeGreaterThan(0);
-    expect(ein.indexOf("if (!v.ok) throw")).toBeGreaterThan(ein.indexOf("testfreigabeVoraussetzungen(process.env"));
-    expect(ein.indexOf("register(")).toBeGreaterThan(ein.indexOf("if (!v.ok) throw"));
-    expect(lies("e2e/planer-testfreigabe-haken.mjs")).toMatch(/if \(!istPlanerModul\(url, WURZEL\)\) return r;/);
+  it("Testserver: nur der Uhr-Vorlauf, dann der unveränderte Produktions-Einstieg server.mjs; dieselbe Oberfläche wie der reguläre Testserver", () => {
     const a = planerServerArgumente();
     expect(a.at(-1)).toBe("server.mjs");
-    expect(a.filter((x) => x === "--import").length).toBe(2);
-    expect(a[3]).toMatch(/e2e\/planer-testfreigabe\.mjs$/);
-    const env = planerServerUmgebung({ daten: "d", dist: "s", admin: "a", pfeffer: "p", versatz: 0, basis: { CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true", CENTRIC_PUBLIC_REGISTRATION: "true", PATH: "x" } });
+    expect(a.length).toBe(3);
+    expect(a.filter((x) => x === "--import").length).toBe(1);
+    expect(a[1]).toMatch(/e2e\/uhr-vorlauf\.mjs$/);
+    const env = planerServerUmgebung({ daten: "d", dist: "s", admin: "a", pfeffer: "p", versatz: 0, basis: { CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true", CENTRIC_PUBLIC_REGISTRATION: "true", CENTRIC_KI_BR_PAUSE: "true", PATH: "x" } });
     expect(env.NODE_ENV).toBe("development");
-    for (const k of ["CENTRIC_DEMO", "CENTRIC_SELBSTSTART", "CENTRIC_PUBLIC_REGISTRATION"]) expect(env[k], k).toBe(undefined);
+    for (const k of ["CENTRIC_DEMO", "CENTRIC_SELBSTSTART", "CENTRIC_PUBLIC_REGISTRATION", "CENTRIC_KI_BR_PAUSE", "NODE_OPTIONS", "CENTRIC_E2E_PLANER_TESTFREIGABE"]) expect(env[k], k).toBe(undefined);
+    const tu = lies("e2e/planer-testumgebung.mjs");
+    expect(tu).not.toMatch(/vite\.js|--config|planer-vite/);
     const gs = lies("e2e/global-setup.mjs");
-    expect(gs).toMatch(/if \(!extern\) planerZu = \(await planerTestumgebungStarten\(/);
+    expect(gs).toMatch(/if \(!extern\) planerZu = \(await planerTestumgebungStarten\(\{.*\bdist: /);
   });
 });
 
 /* ------------------------------------------------------------------ 4 ------------------------------------------------------------------ */
-describe("4. Echter Server mit synthetischem Seed", { timeout: 300_000 }, () => {
+describe("4. Echter Server (node server.mjs) mit synthetischem Seed", { timeout: 600_000 }, () => {
   const weg = [];
   let statik;
   const RAUM = "e2e-planer-pruefung";
   /* zeit-ok: Kindprozess-Server; seine Uhr läuft über e2e/uhr-vorlauf.mjs auf dem festen Abnahmezeitpunkt (Versatz zur echten Uhr). */
   const versatz = () => Date.parse(ABNAHME_ZEITPUNKT) - Date.now();
   const imp = (rel) => `--import=${pathToFileURL(path.join(WURZEL, rel)).href}`;
+  const ADMIN = "admin-nur-zum-pruefen-planer-0123456789", PFEFFER = "pfeffer-nur-zum-pruefen-planer-0123456789";
 
-  /** Seed in einen frischen Datenordner des Seeds; gibt { daten, codes }. */
-  async function seed() {
+  /** Seed in einen frischen Datenordner des Seeds; gibt { daten, codes }. `ohneSteuerung`: Betriebe ohne Intelligence-Steuerung. */
+  async function seed({ ohneSteuerung = false } = {}) {
     const daten = await mkdtemp(path.join(tmpdir(), F.DATEN_PRAEFIX)); weg.push(daten);
     const geheim = await mkdtemp(path.join(tmpdir(), "centric-e2e-planercodes-")); weg.push(geheim);
-    const env = planerServerUmgebung({ daten, dist: statik, admin: "admin-nur-zum-pruefen-planer-0123456789", pfeffer: "pfeffer-nur-zum-pruefen-planer-0123456789", versatz: versatz() });
-    delete env[F.MARKER_VAR];
-    execFileSync(process.execPath, [path.join(WURZEL, "e2e", "planer-seed.mjs"), path.join(geheim, "c.json"), RAUM], { cwd: WURZEL, env, stdio: "ignore" });
+    const env = planerServerUmgebung({ daten, dist: statik, admin: ADMIN, pfeffer: PFEFFER, versatz: versatz() });
+    execFileSync(process.execPath, [path.join(WURZEL, "e2e", "planer-seed.mjs"), path.join(geheim, "c.json"), ...(ohneSteuerung ? ["--ohne-steuerung"] : []), RAUM],
+      { cwd: WURZEL, env, stdio: "ignore" });
     return { daten, codes: JSON.parse(readFileSync(path.join(geheim, "c.json"), "utf8"))[RAUM] };
   }
-  /** Server starten: `vorlauf` = NODE_OPTIONS (undefined: Produktions-Einstieg ohne Vorlauf). */
-  async function starten(daten, { vorlauf, mehr = {} } = {}) {
-    const env = { ...planerServerUmgebung({ daten, dist: statik, admin: "admin-nur-zum-pruefen-planer-0123456789", pfeffer: "pfeffer-nur-zum-pruefen-planer-0123456789", versatz: versatz() }),
-      VITEST: undefined, NODE_OPTIONS: vorlauf, ...mehr };
+  /** Produktions-Einstieg node server.mjs, davor nur der Uhr-Vorlauf der Suite (NODE_OPTIONS). */
+  async function starten(daten) {
+    const env = { ...planerServerUmgebung({ daten, dist: statik, admin: ADMIN, pfeffer: PFEFFER, versatz: versatz() }), VITEST: undefined, NODE_OPTIONS: imp("e2e/uhr-vorlauf.mjs") };
     return serverStarten({ cwd: WURZEL, env, wartenMs: 30_000 });
   }
   const stoppen = async (s) => { if (s && s.kind.exitCode === null) { s.kind.kill("SIGKILL"); await new Promise((r) => s.kind.once("exit", r)); } };
   function klient(basis) {
     let n = 0;
-    const j = async (p, body, token) => {
-      const a = await fetch(basis + p, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", origin: basis, "x-forwarded-for": `10.78.1.${++n % 250}`,
+    const j = async (p, body, token, methode) => {
+      const a = await fetch(basis + p, { method: methode || (body ? "POST" : "GET"), headers: { "content-type": "application/json", origin: basis, "x-forwarded-for": `10.78.1.${++n % 250}`,
         ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
       return { status: a.status, d: await a.json().catch(() => ({})) };
     };
-    /** B-4 Schritt 2: POST /api/planer-vorschlag antwortet 202 { auftragId }; abfragen bis zum Endzustand, Antwort in der früheren Form. */
-    const vorschlag = async (body, token) => {
-      const s = await j("/api/planer-vorschlag", body, token);
+    /** B-4 Schritt 2: POST /api/planer-vorschlag und /api/planer-verbessern antworten 202 { auftragId }; abfragen bis zum Endzustand,
+        Antwort in der früheren Form. */
+    const auftrag = (weg) => async (body, token) => {
+      const s = await j(weg, body, token);
       if (s.status !== 202) return s;
       for (let i = 0; i < 2400; i++) {
         const a = await j(`/api/planer-auftrag/${s.d.auftragId}`, null, token);
@@ -289,7 +246,23 @@ describe("4. Echter Server mit synthetischem Seed", { timeout: 300_000 }, () => 
       }
       throw new Error("Planer-Auftrag endet nicht");
     };
-    return { j, vorschlag, async tokens(codes) { const t = {}; for (const [k, c] of Object.entries(codes)) t[k] = (await j("/api/anmelden", { zugangscode: c })).d.token; return t; } };
+    const vorschlag = auftrag("/api/planer-vorschlag"), verbessern = auftrag("/api/planer-verbessern");
+    /** Wie die Oberfläche (src/lib/ki-steuerung-aktionen.js): eigene Sicht lesen, im eigenen Betrieb die Absicht als kiSteuerung setzen, zurückschreiben. */
+    const steuern = async (token, absicht) => {
+      const r = await j("/api/bestand", null, token);
+      expect(r.status, "Bestand lesen").toBe(200);
+      const b = JSON.parse(JSON.stringify(r.d.bestand));
+      const m = b.mandanten.find((x) => x && x.id === "m-a");
+      m.einstellungen = { ...(m.einstellungen || {}), kiSteuerung: absicht };
+      return j("/api/bestand", { bestand: b, etag: r.d.etag, durch: "Pruefung" }, token, "PUT");
+    };
+    const stand = async (token) => {
+      const r = await j("/api/bestand", null, token);
+      const m = r.d.bestand.mandanten.find((x) => x && x.id === "m-a") || {};
+      return (m.einstellungen || {}).kiSteuerung || null;
+    };
+    return { j, vorschlag, verbessern, steuern, stand,
+      async tokens(codes) { const t = {}; for (const [k, c] of Object.entries(codes)) t[k] = (await j("/api/anmelden", { zugangscode: c })).d.token; return t; } };
   }
 
   beforeAll(async () => {
@@ -299,32 +272,9 @@ describe("4. Echter Server mit synthetischem Seed", { timeout: 300_000 }, () => 
   }, 60_000);
   afterAll(async () => { for (const d of weg) await rm(d, { recursive: true, force: true }).catch(() => {}); });
 
-  it("Produktions-Einstieg node server.mjs — mit Marker, Markerdatei, Seed, NODE_ENV development: planer-nicht-freigegeben", async () => {
+  it("eingerichteter Betrieb: Planer rechnet; Rollen, Mandantentrennung, Erfüllungsbericht (kleine Gruppe), Übernahme und Rücknahme", async () => {
     const { daten, codes } = await seed();
-    expect(F.testfreigabeVoraussetzungen({ ...planerServerUmgebung({ daten, dist: statik, admin: "a", pfeffer: "p", versatz: 0 }) }, echtFs)).toEqual({ ok: true });
-    const s = await starten(daten, { vorlauf: imp("e2e/uhr-vorlauf.mjs") });
-    try {
-      const k = klient(s.basis);
-      const t = await k.tokens(codes);
-      for (const r of SEHEN) {
-        expect(t[r], r).toBeTruthy();
-        const v = await k.vorschlag({ ym: PLANER_YM }, t[r]);
-        expect([v.status, v.d.code], r).toEqual([409, "planer-nicht-freigegeben"]);
-        const u = await k.j("/api/planer-uebernahme", { vorschlag: `pv-${"0".repeat(32)}`, auswahl: [0], bestaetigt: true }, t[r]);
-        expect([u.status, u.d.code], r).toEqual([409, "planer-nicht-freigegeben"]);
-        const l = await k.j("/api/planer-rueckgaengig-liste", { ym: PLANER_YM }, t[r]);   // C-4: Rücknahme-Liste ohne Freigabe erreichbar
-        expect([l.status, l.d.eintraege], r).toEqual([200, []]);
-      }
-      /* Eingeschleuste Freigabe in der Anfrage wirkt nie. */
-      const x = await k.vorschlag({ ym: PLANER_YM, freigabe: true }, t.leitung);
-      expect(x.status).not.toBe(201);
-      for (const r of NIE) expect((await k.vorschlag({ ym: PLANER_YM }, t[r])).d.code, r).toBe("keine-berechtigung");
-    } finally { await stoppen(s); }
-  });
-
-  it("Test-Einstieg: Planer rechnet; Rollen, Mandantentrennung, Erfüllungsbericht (kleine Gruppe), Übernahme und Rücknahme", async () => {
-    const { daten, codes } = await seed();
-    const s = await starten(daten, { vorlauf: `${imp("e2e/uhr-vorlauf.mjs")} ${imp("e2e/planer-testfreigabe.mjs")}` });
+    const s = await starten(daten);
     try {
       const k = klient(s.basis);
       const t = await k.tokens(codes);
@@ -350,23 +300,69 @@ describe("4. Echter Server mit synthetischem Seed", { timeout: 300_000 }, () => 
       const z = await k.j("/api/planer-rueckgaengig", { uebernahme: u.d.uebernahme, bestaetigt: true }, t.leitung);
       expect([z.status, z.d.geschrieben]).toEqual([200, true]);
       expect((await k.j("/api/planer-rueckgaengig-liste", { ym: PLANER_YM }, t.leitung)).d.eintraege).toEqual([]);
+      /* Verbessern-Serverweg (ohne Oberfläche): erreichbar für Leitung und Planung, nie für die übrigen Rollen. */
+      for (const r of ["leitung", "planer"]) {
+        const vb = await k.verbessern({ ym: PLANER_YM }, t[r]);
+        expect(vb.d.code, `${r}: ${JSON.stringify(vb.d).slice(0, 200)}`).not.toBe("planer-nicht-freigegeben");
+        /* 201 Änderungsliste oder 200 „0 Änderungen“ — beides ein fertiger Lauf im Faden mit ok: true. */
+        expect([200, 201], `${r}: ${vb.status} ${JSON.stringify(vb.d).slice(0, 200)}`).toContain(vb.status);
+        expect(vb.d.ok, r).toBe(true);
+        expect(Array.isArray(vb.d.aenderungen), r).toBe(true);
+      }
+      for (const r of NIE) expect((await k.verbessern({ ym: PLANER_YM }, t[r])).d.code, r).toBe("keine-berechtigung");
     } finally { await stoppen(s); }
   });
 
-  it.each([
-    ["NODE_ENV=production", {}, { NODE_ENV: "production" }, /NODE_ENV=production/],
-    ["ohne Marker", {}, { [F.MARKER_VAR]: undefined }, /Marker fehlt/],
-    ["Marker mit anderem Wert", {}, { [F.MARKER_VAR]: "true" }, /Marker fehlt/],
-    ["Datenordner ohne Präfix des Seeds", { umbenennen: "centric-anders-" }, {}, /Präfix/],
-    ["ohne Markerdatei", { ohneDatei: true }, {}, /Markerdatei fehlt/],
-  ])("Test-Einstieg mit verletzter Voraussetzung (%s): Start abgebrochen, kein Port", async (_n, o, mehr, grund) => {
-    let { daten } = await seed();
-    if (o.ohneDatei) await rm(path.join(daten, F.MARKER_DATEI));
-    /* Der Seed schreibt nur in einen Ordner mit Präfix (C1); für den Fall ohne Präfix wird die fertige Ablage kopiert. */
-    if (o.umbenennen) { const ziel = await mkdtemp(path.join(tmpdir(), o.umbenennen)); weg.push(ziel); await cp(daten, ziel, { recursive: true }); daten = ziel; }
-    await expect(starten(daten, { vorlauf: imp("e2e/planer-testfreigabe.mjs"), mehr })).rejects.toThrow(grund);
+  it("ohne Betriebsfreigabe sperren die Schutzschichten; die Leitung richtet über PUT /api/bestand ein (Hauptschalter, Frage, Planerschalter, Pause)", async () => {
+    const { daten, codes } = await seed({ ohneSteuerung: true });
+    const s = await starten(daten);
+    try {
+      const k = klient(s.basis);
+      const t = await k.tokens(codes);
+      const code = async (tok, body = { ym: PLANER_YM }) => { const v = await k.vorschlag(body, tok); return [v.status, v.d.code ?? null]; };
+      /* Ohne Intelligence-Steuerung: AUS für Leitung und Planung, auch mit eingeschleuster Freigabe in der Anfrage; Rollen ohne Recht unverändert. */
+      for (const r of SEHEN) {
+        expect(await code(t[r]), r).toEqual([409, "planer-im-betrieb-aus"]);
+        const l = await k.j("/api/planer-rueckgaengig-liste", { ym: PLANER_YM }, t[r]);
+        expect([l.status, l.d.eintraege], r).toEqual([200, []]);
+      }
+      expect(await code(t.leitung, { ym: PLANER_YM, freigabe: true, knopf: true, PLANER_AN: true })).toEqual([400, "anfrage-ungueltig"]);   // unbekannte Felder: abgewiesen
+      for (const r of NIE) expect((await k.vorschlag({ ym: PLANER_YM }, t[r])).d.code, r).toBe("keine-berechtigung");
+      expect((await k.verbessern({ ym: PLANER_YM }, t.leitung)).d.code).toBe("planer-im-betrieb-aus");
+      /* Planung hat kein Recht an der Steuerung: ihre Absicht zählt nicht (der gespeicherte Stand bleibt). */
+      await k.steuern(t.planer, { betrieb: { an: true }, betriebsratFrage: { antwort: "nein" }, planerSchalter: { an: true } });
+      expect(await k.stand(t.leitung)).toBe(null);
+      expect(await code(t.planer)).toEqual([409, "planer-im-betrieb-aus"]);
+      /* Hauptschalter vor beantworteter Frage: abgewiesen. */
+      expect((await k.steuern(t.leitung, { betrieb: { an: true } })).status).not.toBe(200);
+      /* Leitung: Hauptschalter an + Frage „nein“ — ohne Planerschalter weiter AUS. */
+      expect((await k.steuern(t.leitung, { betrieb: { an: true }, betriebsratFrage: { antwort: "nein" } })).status).toBe(200);
+      expect(await code(t.leitung)).toEqual([409, "planer-im-betrieb-aus"]);
+      /* Planerschalter an: der Planer rechnet (Modus nicht gesetzt = Knopfdruck). */
+      expect((await k.steuern(t.leitung, { planerSchalter: { an: true } })).status).toBe(200);
+      expect(await code(t.leitung)).toEqual([201, null]);
+      expect(await code(t.planer)).toEqual([201, null]);
+      /* Der andere Betrieb im selben Raum bleibt unberührt AUS (Mandantentrennung der Einrichtung). */
+      expect(await code(t.leitungB)).toEqual([409, "planer-im-betrieb-aus"]);
+      /* Frage „ja“: der Server setzt die Pause der Leitung — pausiert, bis die Leitung sie mit dem gesehenen Stempel aufhebt. */
+      expect((await k.steuern(t.leitung, { betriebsratFrage: { antwort: "ja" } })).status).toBe(200);
+      expect(await code(t.leitung)).toEqual([409, "planer-pausiert"]);
+      const lp = (await k.stand(t.leitung)).leitungPause;
+      expect(lp && lp.aktiv).toBe(true);
+      expect((await k.steuern(t.leitung, { leitungPause: { aktiv: false, am: lp.am, nr: lp.nr ?? 0 } })).status).toBe(200);
+      expect(await code(t.leitung)).toEqual([201, null]);
+      /* Eigene Pause der Leitung: pausiert. */
+      expect((await k.steuern(t.leitung, { leitungPause: { aktiv: true } })).status).toBe(200);
+      expect(await code(t.leitung)).toEqual([409, "planer-pausiert"]);
+      const lp2 = (await k.stand(t.leitung)).leitungPause;
+      expect((await k.steuern(t.leitung, { leitungPause: { aktiv: false, am: lp2.am, nr: lp2.nr ?? 0 } })).status).toBe(200);
+      /* Hauptschalter aus: wieder AUS. */
+      expect((await k.steuern(t.leitung, { betrieb: { an: false } })).status).toBe(200);
+      expect(await code(t.leitung)).toEqual([409, "planer-im-betrieb-aus"]);
+    } finally { await stoppen(s); }
   });
 });
+
 
 /* ------------------------------------------------------------------ 5 ------------------------------------------------------------------ */
 describe("5. Seed und Spec", () => {

@@ -2,7 +2,7 @@
    WP-I8 — ERFÜLLUNGSBERICHT IN DER ANTWORT DES PLANVORSCHLAGS (Server-Verdrahtung)
    POST /api/planer-vorschlag liefert zusätzlich `bericht` (erfuellungsbericht aus server/lib/engine/erfuellungsbericht.mjs) und `berichtGrund`.
 
-   Nur synthetische Daten, Uhr fest (vi.useFakeTimers, nur Date). PLANER_AN bleibt im Code AUS; die Prüfung gibt den Planer nur über den
+   Nur synthetische Daten, Uhr fest (vi.useFakeTimers, nur Date). PLANER_AN ist im Code AN (Betreiberauftrag 30.11.2026); ohne Merker steht der Mock auf AUS (Notschalter), die Prüfung gibt den Planer nur über den
    Prüf-Zugang frei (vi.mock von engine/planer.mjs, Schalter globalThis.__planerFreiPruefung) — nie über die Anfrage. Der Zähler der Berichte
    läuft über den Prüf-Haken `_pruefhaken.bericht` (wirkt nur unter vitest).
    1. Antwort: Bericht zum selben Ergebnis (ein Planlauf, ein Bericht), Schlüssel- und Werte-Positivliste, keine Personenkennung, kein Name,
@@ -155,9 +155,9 @@ function ohnePersonenbezug(bericht, personen) {
 }
 
 describe("1. Antwort des Vorschlags mit Erfüllungsbericht", { timeout: 300000 }, () => {
-  it("PLANER_AN bleibt AUS; Leitung bekommt Vorschlag und Bericht aus einem Planlauf und einem Bericht, alle bisherigen Felder unverändert", async () => {
+  it("PLANER_AN ist im Code AN; Leitung bekommt Vorschlag und Bericht aus einem Planlauf und einem Bericht, alle bisherigen Felder unverändert", async () => {
     const echt = /** @type {any} */ (await vi.importActual("../server/lib/engine/planer.mjs"));
-    expect(echt.PLANER_AN).toBe(false);
+    expect(echt.PLANER_AN).toBe(true);
     const r = await raum();
     frei(true);
     S.A._pruefhaken.bericht = zaehlen();

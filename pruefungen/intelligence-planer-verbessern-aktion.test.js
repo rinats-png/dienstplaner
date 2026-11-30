@@ -2,7 +2,7 @@
    WP-I9 PR-B — VERBESSERN, SERVER-AKTION: server/lib/planer-verbessern-aktion.mjs über den echten Handler (daten.mjs)
    POST /api/planer-verbessern, /api/planer-verbessern-uebernahme, /api/planer-verbessern-rueckgaengig, /api/planer-verbessern-ablehnen
 
-   Nur synthetische Daten, Uhr fest (vi.useFakeTimers, nur Date). PLANER_AN bleibt im Code AUS; die Prüfung gibt den Planer nur über
+   Nur synthetische Daten, Uhr fest (vi.useFakeTimers, nur Date). PLANER_AN ist im Code AN (Betreiberauftrag 30.11.2026); ohne Merker steht der Mock auf AUS (Notschalter), die Prüfung gibt den Planer nur über
    den Prüf-Zugang frei (vi.mock von engine/planer.mjs, Schalter globalThis.__verbFrei) — nie über die Anfrage. Die Engine
    (engine/planer-verbessern.mjs) bleibt echt; der Mock zählt nur die Läufe und kann für einzelne Fälle eine verfälschte Liste
    unterschieben (globalThis.__verbErsatz), um zu zeigen, dass der Server nie der gehaltenen Wirkung traut.
@@ -170,9 +170,9 @@ function kaputtAb(n) {
 
 /* ------------------------------------------------------------------------------ */
 describe("0. Grundlage", { timeout: 300000 }, () => {
-  it("PLANER_AN bleibt im Code AUS; die Liste liefert zwei Ersetzungen nur mit Kennungen und Zählern, ohne Namen; nichts geschrieben", async () => {
+  it("PLANER_AN ist im Code AN; die Liste liefert zwei Ersetzungen nur mit Kennungen und Zählern, ohne Namen; nichts geschrieben", async () => {
     const echt = /** @type {any} */ (await vi.importActual("../server/lib/engine/planer.mjs"));
-    expect(echt.PLANER_AN).toBe(false);
+    expect(echt.PLANER_AN).toBe(true);
     const r = await raum();
     const vorher = await abdruck(r.name);
     frei(true);

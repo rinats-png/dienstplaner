@@ -11,7 +11,7 @@
    - Rechte: nur Leitung und Planung mit `plan.edit.all` (rechte.mjs `darf`), nie Demo; Schichtverantwortung, Betriebsrat, Beschäftigte
      und die Altrolle „kunde“ nie (Muster wie darfAnheften, server/lib/anheften.mjs).
    - Keine Auto-Übernahme: auch im Modus „automatisch“ verlangt die Anwendung `kontext.bestaetigt === true` (Mensch hat bestätigt).
-   - Freigabe des Planers wie im Einstieg (PLANER_AN bleibt AUS; `kontext.freigabe: true` nur in Prüfungen), Pause (auch unlesbar),
+   - Freigabe des Planers wie im Einstieg (PLANER_AN, AN seit 30.11.2026 — false ist der Notschalter; `kontext.freigabe: true` nur in Prüfungen), Pause (auch unlesbar),
      Hauptschalter, Mitbestimmungsfrage, Planer-Schalter und Modus über dieselben Funktionen wie planerEinstieg (planerModusWirksam,
      kiPauseAktiv, kiPlanerEntscheidung) — ohne den Planer erneut zu rechnen (kein zweiter Planlauf, Budget unverändert).
    - Basis-Fingerprint (`vorschlagBasis`): Hash über den für die Übernahme relevanten Stand (Monat ± 31 Tage: Einteilungen, Anheftungen,

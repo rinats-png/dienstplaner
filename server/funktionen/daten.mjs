@@ -3204,7 +3204,7 @@ async function behandeln(req, context, ctx) {
     /* ------ Planvorschlag erzeugen, Übernahme bestätigen, rückgängig (WP-I7 Stufe 2) ------
        Eigene Server-Aktion (server/lib/planer-aktion.mjs), NICHT über PUT /api/bestand, zusammenfuehren oder anheftenZusammen:
        Vorschlag, basis und Rückgängig-Daten nur am Server; der Rumpf trägt nur Monat, Kennungen, Indizes und die Bestätigung.
-       Nur Leitung und Planung (plan.edit.all), nie Demo. Planer nicht freigegeben (PLANER_AN AUS): Vorschlag und Übernahme
+       Nur Leitung und Planung (plan.edit.all), nie Demo. Planer nicht freigegeben (Notschalter PLANER_AN = false; AN seit 30.11.2026): Vorschlag und Übernahme
        `planer-nicht-freigegeben` ohne zu rechnen oder zu schreiben; Rückgängig braucht nur die Rechte. Erst die Rolle, dann die
        Bremse, dann die Spur (ohne Person, Tag oder Namen). */
     if ((pfad === "planer-vorschlag" || pfad === "planer-uebernahme" || pfad === "planer-rueckgaengig") && req.method === "POST") {

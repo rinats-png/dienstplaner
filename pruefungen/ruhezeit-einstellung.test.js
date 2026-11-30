@@ -7,7 +7,7 @@
    fehlend/ungültig (nicht numerisch, nicht endlich, ≤ 0, über 24) → 11 h; unter 11 → 11 h (keine belegte
    Ausnahme; Ausnahmen separat: docs/acc45/KONZEPT-ARBEITSZEIT-AUSNAHMEN.md); 11 bis 24 → Einstellung.
 
-   Geprüft (nur synthetische Daten; PLANER_AN / PLANER_AGGREGATE_AN bleiben AUS):
+   Geprüft (nur synthetische Daten; PLANER_AN / PLANER_AGGREGATE_AN seit 30.11.2026 AN):
    R1  ruhezeitLage / ruhezeitWirksam / ruhezeitStufe: Matrix der Einstellungen, Hinweistext ohne Personenbezug.
    R2  Gleichlauf: dieselbe Schichtfolge (Ruhe 8 / 10,5 / 11,5 / 12,5 h) durch Befund (pruefen),
        Einsatzprüfung (hindernisBefunde), Planer-Prüfstand (nachpruefen), Verbessern (planVerbessern) und
@@ -135,7 +135,7 @@ function entscheidungen(einstellung, v) {
 }
 
 describe("R2: Gleichlauf — Befund, Einsatzprüfung, Planer-Prüfstand, Verbessern, Ersatzsuche", () => {
-  it("die Schalter bleiben aus", () => { expect(PLANER_AN).toBe(false); expect(PLANER_AGGREGATE_AN).toBe(false); });
+  it("die Schalter sind an (Betreiberauftrag 30.11.2026)", () => { expect(PLANER_AN).toBe(true); expect(PLANER_AGGREGATE_AN).toBe(true); });
 
   it.each(EINSTELLUNGEN)("Einstellung %s: jede Ruhe gegen dieselbe wirksame Grenze, in jedem Pfad dieselbe Entscheidung", (_n, e) => {
     const grenze = wirksamFuer(e);

@@ -68,12 +68,16 @@ describe("echter Planerlauf im Faden = direkter Aufruf", () => {
     expect(direkt.ok).toBe(true);
     expect(e.ergebnis.verbessern).toEqual(structuredClone(direkt));
   });
-  it("nicht freigegeben (Vorgabe PLANER_AN aus, keine Freigabe): kein Vorschlag, auch nicht im Faden", { timeout: 180000 }, async () => {
-    const r = pool.einreihen({ art: "vorschlag", besitz, bestand: kleinerBetrieb(12), ym: YM, heute: HEUTE });
-    const e = await pool.warten(r.auftragId, besitz);
-    expect(e.zustand).toBe("fertig");
-    expect(e.ergebnis.planer).toMatchObject({ status: "aus", gesetzt: [] });
-    expect(e.ergebnis.bericht).toBe(null);
+  it("ohne Betriebsfreigabe (Hauptschalter aus) und bei Pause: kein Vorschlag, auch nicht im Faden (PLANER_AN ist seit 30.11.2026 an)", { timeout: 180000 }, async () => {
+    for (const [aendern, status] of [[(k) => { k.betrieb = { ...k.betrieb, an: false }; }, "aus"], [(k) => { k.pause = { aktiv: true }; }, "pausiert"]]) {
+      const m = kleinerBetrieb(12);
+      aendern(m.einstellungen.kiSteuerung);
+      const r = pool.einreihen({ art: "vorschlag", besitz, bestand: m, ym: YM, heute: HEUTE });
+      const e = await pool.warten(r.auftragId, besitz);
+      expect(e.zustand, status).toBe("fertig");
+      expect(e.ergebnis.planer, status).toMatchObject({ status, gesetzt: [] });
+      expect(e.ergebnis.bericht, status).toBe(null);
+    }
   });
 });
 

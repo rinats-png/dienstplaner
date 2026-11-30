@@ -29,7 +29,8 @@ export const WIEDERHOLUNGEN_429 = 3;
 export const NICHT_GESETZT = Object.freeze([
   ["Intelligence-Steuerung (kiSteuerung: Hauptschalter, Frage zur Mitbestimmungsvertretung, Planerschalter, Modus)",
     "die Karte „Intelligence: Steuerung“ ist noch nicht freigegeben (KI_STEUERUNG_PROZESS=\"aus\"); der Server nähme den Wert zwar von der Leitung an, "
-    + "das wäre aber ein Weg an der gesperrten Oberfläche vorbei, und der Planer selbst ist global aus (PLANER_AN=false)"],
+    + "das wäre aber ein Weg an der gesperrten Oberfläche vorbei; der Planer ist zwar global an (PLANER_AN=true, seit 30.11.2026), die Antwort auf die "
+    + "Frage nach der Mitbestimmungsvertretung gibt aber die Leitung selbst (Einrichtungsweg: docs/acc45/WP-33-PLAYWRIGHT-AXE.md Abschn. 7)"],
 ]);
 
 /* ------------------------------------------------------------------ Fixtures */
