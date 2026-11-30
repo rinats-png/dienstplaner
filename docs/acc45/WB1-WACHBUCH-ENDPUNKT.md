@@ -13,7 +13,7 @@ prüft `modulAktiv` und ist deshalb heute für **jede** Rolle geschlossen (403 `
 
 | Teil | Datei |
 |---|---|
-| Kern (rein): Rollen, Form, Serverfelder, Tag, Posten-Bindung, Nachtrag, Wiederholung | `server/lib/wachbuch-endpunkt.mjs` |
+| Kern (rein): Rollen, Form, Serverfelder, Tag, Posten-Bindung, Nachtrag, Wiederholung — als Moduldatei benannt, weil nur Kern und Module ein Modul abfragen dürfen (G10, Wächter N7 in `pruefungen/modul-kern-nachtrag.test.js`) | `server/lib/modul-wachbuchweg.mjs` |
 | Handler (Bremse, Rumpfgrenze, Raumsperre, erwarteter Stand, Protokoll) | `server/funktionen/daten.mjs` (`pfad === "wachbuch"`) |
 | Client-Weg | `src/speicher.js` `wachbuchEintragen` |
 | Aktion (Serverstand nachladen oder genau den gespeicherten Eintrag spiegeln) | `src/app/aktionen/branchen.js` `wachbuchEintragen` |

@@ -20,7 +20,7 @@
      - Wachbuch: nur anhängen (W2 a); eintragen darf nur, wer an dem Tag auf einem
        Posten des Objekts eingeteilt ist (Postenplan). Beschäftigte schreiben hier
        nicht; ihr Weg ist der eigene Endpunkt POST /api/wachbuch (WB-1,
-       server/lib/wachbuch-endpunkt.mjs, nutzt darfEintragen von hier).
+       server/lib/modul-wachbuchweg.mjs, nutzt darfEintragen von hier).
 
    Rein: keine Ablage. Uhren: der Zeitpunkt der Erfassung im Wachbuch und der Prüftag des
    Bereitschaftsdienstes (betriebstag der Serveruhr, M-BD2/N-BD3; das Modul selbst liest keine Uhr).

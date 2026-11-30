@@ -65,7 +65,7 @@ import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
 import { auskunftBauen, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE } from "../lib/branchenmodule.mjs";
-import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/wachbuch-endpunkt.mjs";
+import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
@@ -2934,7 +2934,7 @@ async function behandeln(req, context, ctx) {
 
     /* ------------------- Wachbuch: eigener Schreibweg (WB-1) -------------------
        Betreiberentscheidung 2026-11-30: ein abgesicherter Weg, über den auch die Wachleute (Beschäftigte) eintragen.
-       Genau EIN Eintrag wird angehängt (server/lib/wachbuch-endpunkt.mjs): Leitung, Planung, Beschäftigte, nur bei
+       Genau EIN Eintrag wird angehängt (server/lib/modul-wachbuchweg.mjs): Leitung, Planung, Beschäftigte, nur bei
        wirkendem Modul (Mitbestimmung bestätigt) und nur mit Posten-Einteilung am Tag im gespeicherten Postenplan.
        Verfasser (`vonId`) und Erfassungszeit (`erfasst`) setzt der Server; stehen sie im Rumpf: 400. Unter der
        Raumsperre am frisch gelesenen Stand mit erwartetem Stand (zwei gleichzeitige Anhänge laufen nacheinander, keiner
@@ -2949,8 +2949,10 @@ async function behandeln(req, context, ctx) {
         await protokoll("schreiben", kW, "abgewiesen", `Wachbuch: ${WB.GROESSE}`, wer);
         return antwort({ fehler: "Anfrage zu groß.", code: WB.GROESSE }, 413);
       }
-      if (!wachbuchEintragRolle(s.rolle, { demo: s.demo === true })) {
-        await protokoll("schreiben", kW, "abgewiesen", `Wachbuch · Rolle ${s.rolle}${s.demo === true ? " (Demo)" : ""}`, wer);
+      /* Demo-Sitzung (Merkmal der Sitzung, nie aus dem Rumpf): wie die übrigen Schreibwege der Leitung gesperrt (403). */
+      const demoW = s.demo === true;
+      if (!wachbuchEintragRolle(s.rolle, { demo: demoW })) {
+        await protokoll("schreiben", kW, "abgewiesen", `Wachbuch · Rolle ${s.rolle}${demoW ? " (Demo)" : ""}`, wer);
         return antwort({ fehler: "Keine Schreibberechtigung.", code: WB.ROLLE,
           text: "Ins Wachbuch tragen Leitung, Planung und Beschäftigte ein, die an dem Tag auf einem Posten des Objekts eingeteilt sind." }, 403);
       }
@@ -2961,7 +2963,7 @@ async function behandeln(req, context, ctx) {
         if (!mitW) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mW = eigenerMandant(mitW.bestand, s);
         if (!mW) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const r = wachbuchAnhaengen(mW, { personId: s.person, rolle: s.rolle, demo: s.demo === true }, rumpf,
+        const r = wachbuchAnhaengen(mW, { personId: s.person, rolle: s.rolle, demo: demoW }, rumpf,
           { jetzt: new Date().toISOString(), id: `wb-${randomBytes(9).toString("base64url")}`, heute: heuteBerlin(), liste: BRANCHENMODULE });
         if ("status" in r) {
           await protokoll("schreiben", kW, "abgewiesen", `Wachbuch: ${r.code}`, wer);

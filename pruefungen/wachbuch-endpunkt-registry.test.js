@@ -11,7 +11,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BRANCHENMODULE, modulVon } from "../server/lib/branchenmodule.mjs";
-import { WB } from "../server/lib/wachbuch-endpunkt.mjs";
+import { WB } from "../server/lib/modul-wachbuchweg.mjs";
 import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
 
 const HEUTE = heuteBerlin();

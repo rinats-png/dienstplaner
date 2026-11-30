@@ -26,7 +26,7 @@ vi.mock("../src/speicher.js", () => ({
 
 const { WachbuchEintrag, eintragbareObjekte, tagEintragbar, wachbuchAngabe, neueWachbuchKennung, WACHBUCH_FREITEXT_HINWEIS } = await import("../src/module/wachbuch-eintrag.js");
 const { wachbuchEintragenFuer, modulKontext } = await import("../src/module/zugriff.js");
-const { WACHBUCH_EINTRAG_ROLLEN, WACHBUCH_ID_MUSTER } = await import("../server/lib/wachbuch-endpunkt.mjs");
+const { WACHBUCH_EINTRAG_ROLLEN, WACHBUCH_ID_MUSTER } = await import("../server/lib/modul-wachbuchweg.mjs");
 const { wachbuchZusammen } = await import("../server/lib/modul-wachbuch.mjs");
 const { aktionenBranchen } = await import("../src/app/aktionen/branchen.js");
 

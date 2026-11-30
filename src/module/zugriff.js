@@ -29,7 +29,7 @@ export function wachbuchZugriffFuer(rolle) {
 }
 
 /**
- * Eintragen ins Wachbuch (WB-1, POST /api/wachbuch): wie am Server (server/lib/wachbuch-endpunkt.mjs WACHBUCH_EINTRAG_ROLLEN) nur
+ * Eintragen ins Wachbuch (WB-1, POST /api/wachbuch): wie am Server (server/lib/modul-wachbuchweg.mjs WACHBUCH_EINTRAG_ROLLEN) nur
  * Leitung, Planung und Beschäftigte — nie in einer Demo-Sitzung. Die Posten-Einteilung am Tag prüft die Oberfläche zusätzlich
  * (wachbuch-eintrag.js); maßgeblich bleibt der Server. Alles andere: nein (fail-closed).
  * @param {any} rolle @param {{ demo?: boolean }} [o]

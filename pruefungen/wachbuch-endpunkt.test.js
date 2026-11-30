@@ -2,7 +2,7 @@
    WB-1 — EIGENER WACHBUCH-SCHREIBWEG (POST /api/wachbuch)
 
    Betreiberentscheidung 2026-11-30. Geprüft (synthetische Daten):
-   A  Kern (server/lib/wachbuch-endpunkt.mjs): Rollen, Serverfelder, Tag, Posten-Bindung,
+   A  Kern (server/lib/modul-wachbuchweg.mjs): Rollen, Serverfelder, Tag, Posten-Bindung,
       Nachtrag nur zu Sichtbarem, Wiederholung, Modul wirkt / Mitbestimmung.
    B  HTTP über den Handler (server/funktionen/daten.mjs): alle Rollen (Leitung, Planung,
       Schichtverantwortung, Beschäftigte, Betriebsrat, Betreiber, Kundenrolle, Demo), fremder
@@ -25,7 +25,7 @@ vi.mock("../server/lib/branchenmodule.mjs", async (original) => {
   return { ...echt, BRANCHENMODULE: Object.freeze(echt.BRANCHENMODULE.map((x) => (x.id === "wachbuch" ? Object.freeze({ ...x, status: "vorlaeufig" }) : x))) };
 });
 
-const { wachbuchAnhaengen, wachbuchEintragRolle, WB, WACHBUCH_RUMPF_MAX, WACHBUCH_EINTRAG_ROLLEN } = await import("../server/lib/wachbuch-endpunkt.mjs");
+const { wachbuchAnhaengen, wachbuchEintragRolle, WB, WACHBUCH_RUMPF_MAX, WACHBUCH_EINTRAG_ROLLEN } = await import("../server/lib/modul-wachbuchweg.mjs");
 const { BRANCHENMODULE } = await import("../server/lib/branchenmodule.mjs");
 const { heuteBerlin, tagePlus } = await import("../server/lib/zeiterfassung.mjs");
 
