@@ -1,0 +1,77 @@
+/* ==========================================================================
+   PFLEGEQUALIFIKATIONEN — Niveaus pflegen (M-UI-4, WP-19 Strang B)
+
+   Kein JSX (wie posten-pflege.js): pflegequal.jsx (Verteilung) bleibt
+   unverändert (V4-Pin).
+
+   Niveaus sind Gruppen von Qualifikationen des Betriebs (Q1 a+b): Name,
+   Gruppe (Fachkraft, Assistenz, Betreuung, Sonstige), Versorgungsform (nur
+   wo angegeben) und die Qualifikationen. Nur die Leitung (org.edit). Die
+   Maske prüft wie der Server (pruefePflegeNiveaus): bekannte
+   Qualifikationen, jede höchstens in einem Niveau, Fachkraft-Qualifikationen
+   nur als Fachkraft, Betreuungsqualifikationen (§ 43b SGB XI) nur in der
+   Gruppe Betreuung (Q2 a, FN-14). Der Server entscheidet (pflegeZusammen).
+   Offen (fachlich): Defekt M-PQ1 / Fachfrage Q2a und Besetzungswerte (Q3 b)
+   — die Verteilung bleibt eine Kennzahl, keine Prüfung.
+   ========================================================================== */
+import { createElement as h, useState } from "react";
+import { pruefePflegeNiveaus, PFLEGE_GRUPPEN, PFLEGE_VERSORGUNG, PFLEGE_GRENZEN } from "../../server/lib/modul-pflegequal.mjs";
+import { PflegeVerteilung } from "./pflegequal.jsx";
+import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, statusZeile, modulSchreibeVon, NUR_LEITUNG } from "./modul-pflege.js";
+
+const GRUPPE_TEXT = Object.freeze({ fachkraft: "Fachkraft", assistenz: "Assistenz", betreuung: "Betreuung (§ 43b SGB XI)", sonstige: "Sonstige" });
+const VERSORGUNG_TEXT = Object.freeze({ "": "nicht angegeben", vollstationaer: "vollstationär", ambulant: "ambulant", beides: "beides" });
+
+/** Schreibweg: nur die Leitung, nur pflegeNiveaus. @param {any} k @param {readonly any[]} [register] */
+export const pflegeNiveausSchreibeVon = (k, register) => modulSchreibeVon(k, ["pflegeNiveaus"], { modul: "pflegequal", stufe: "leitung", liste: register });
+
+/** @param {{ m: any, schreibe: ((feld: string, wert: any) => void) | null }} props */
+export function PflegeNiveausPflege({ m, schreibe }) {
+  const gespeichert = liste(m && m.pflegeNiveaus);
+  const [entwurf, setEntwurf] = useState(gespeichert);
+  const [status, setStatus] = useState("");
+  if (!schreibe) return h("p", { style: { margin: 0 } }, `Pflegeniveaus: ${NUR_LEITUNG}`);
+  const quals = liste(m.qualifikationen).filter((q) => q.id);
+  const fehler = pruefePflegeNiveaus(entwurf, liste(m.qualifikationen), gespeichert) || "";
+  const geaendert = JSON.stringify(entwurf) !== JSON.stringify(gespeichert);
+  const setze = (id, patch) => setEntwurf(entwurf.map((n) => (n.id === id ? { ...n, ...patch } : n)));
+  return h("section", { "aria-label": "Pflegeniveaus pflegen", style: { display: "grid", gap: 10, maxWidth: "100%" } },
+    h("h4", { style: UEBERSCHRIFT }, "Pflegeniveaus pflegen"),
+    h("p", { style: { margin: 0 } }, "Niveaus als Gruppen von Qualifikationen. Betreuungskräfte (§ 43b SGB XI) zählen nie als Pflege- oder Fachkraft. Die Verteilung ist eine Kennzahl, keine Prüfung gegen Besetzungswerte."),
+    !quals.length && h("p", { style: { margin: 0 } }, "Der Betrieb hat noch keine Qualifikationen (Ansicht Betrieb, Qualifikationen)."),
+    entwurf.map((n) => {
+      const titel = n.name || "Neues Niveau";
+      const nq = Array.isArray(n.qualifikationen) ? n.qualifikationen : [];
+      return h("article", { key: n.id, "aria-label": `Niveau ${titel}`, style: { ...RAHMEN, display: "grid", gap: 8 } },
+        h("label", { style: FELD }, "Name des Niveaus",
+          h("input", { value: n.name || "", maxLength: PFLEGE_GRENZEN.nameMax, style: EINGABE, onChange: (e) => setze(n.id, { name: e.target.value }) })),
+        h("label", { style: FELD }, `Gruppe von ${titel}`,
+          h("select", { value: n.gruppe, style: EINGABE, onChange: (e) => setze(n.id, { gruppe: e.target.value }) },
+            PFLEGE_GRUPPEN.map((g) => h("option", { key: g, value: g }, GRUPPE_TEXT[g] || g)))),
+        h("label", { style: FELD }, `Versorgungsform von ${titel}`,
+          h("select", { value: n.versorgung || "", style: EINGABE, onChange: (e) => setze(n.id, { versorgung: e.target.value || null }) },
+            PFLEGE_VERSORGUNG.map((v) => h("option", { key: v || "leer", value: v || "" }, VERSORGUNG_TEXT[v || ""])))),
+        quals.length > 0 && h("fieldset", { style: { margin: 0, display: "grid", gap: 4 } },
+          h("legend", null, `Qualifikationen in ${titel}`),
+          quals.map((q) => h("label", { key: q.id, style: ZEILE },
+            h("input", { type: "checkbox", checked: nq.includes(q.id),
+              onChange: (e) => setze(n.id, { qualifikationen: e.target.checked ? [...nq, q.id] : nq.filter((x) => x !== q.id) }) }),
+            h("span", null, `${q.name || q.id}${q.fachkraft === true ? " (Fachkraft)" : ""}`)))),
+        h("div", null, knopf(`Niveau ${titel} entfernen`, () => { setStatus(""); setEntwurf(entwurf.filter((x) => x.id !== n.id)); })));
+    }),
+    h("div", { style: ZEILE },
+      knopf("Niveau hinzufügen", () => setEntwurf([...entwurf, { id: neueKennung("niv", entwurf.map((x) => x.id)), name: "", gruppe: "sonstige", versorgung: null, qualifikationen: [] }]),
+        { disabled: entwurf.length >= PFLEGE_GRENZEN.niveaus })),
+    meldungZeile(geaendert ? fehler : ""),
+    statusZeile(status),
+    h("div", { style: ZEILE },
+      knopf("Niveaus übernehmen", () => { schreibe("pflegeNiveaus", entwurf); setStatus("Niveaus übernommen — wird gespeichert."); }, { disabled: !geaendert || !!fehler }),
+      knopf("Niveaus verwerfen", () => { setEntwurf(gespeichert); setStatus(""); }, { disabled: !geaendert })));
+}
+
+/** Die eine Oberfläche des Moduls am Ort „tag“: Verteilung (pflegequal.jsx) und Pflege der Niveaus (index.js). */
+export function PflegeQualErgaenzung({ k, register }) {
+  return h("div", { style: { display: "grid", gap: 10 } },
+    h(PflegeVerteilung, { m: k.m, personenImDienst: k.personenImDienst || [], qualGueltig: k.qualGueltig, heute: k.heute }),
+    h(PflegeNiveausPflege, { m: k.m, schreibe: pflegeNiveausSchreibeVon(k, register) }));
+}

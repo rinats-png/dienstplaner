@@ -17,6 +17,10 @@
    M-UI-4 (Eingabemasken, src/module/*-pflege.js):
    9. Industrie: Anlage mit Mindestbesetzung und Laufzeit anlegen, Bedienungsqualifikation anlegen, Matrix füllt sich,
       Waisenschutz beim Entfernen (Oberfläche und Server) — axe
+   10. Klinik/Pflege: zweiter Abschnitt einer Dienstart, Funktionsbereich und Einteilung, Bereitschaftsstufe und Dienst,
+      Pflegeniveau, Rotation — je Serverstand geprüft — axe
+   11. Planung: Masken der Planung (Anlagen, Einteilung, Bereitschaft, zweiter Abschnitt) ja, Masken der Leitung
+      (Funktionsbereiche, Stufen, Niveaus, Rotation) nein — axe
    Gate wie die übrige Suite (e2e/hilfen.mjs axePruefen: WCAG 2.2 AA, serious/critical rot, keine Ausnahmen in e2e/axe-ausnahmen.json).
    Gegen einen fremden Container (Staging-Gate, E2E_EXTERN_ADMIN) gibt es die Testumgebung nicht: dann übersprungen. */
 import { test, expect, anmeldenMitCode, geheZu, axePruefen } from "./hilfen.mjs";
@@ -30,7 +34,7 @@ test.describe.configure({ mode: "serial", timeout: 150_000 });
 /** Die axe-Flächen dieser Datei (pruefungen/e2e-module-testumgebung.test.js hält sie eindeutig). */
 export const MODULE_FLAECHEN = Object.freeze(["module-verwaltung-aus", "module-sicherheit-reihenfolge", "module-posten-an",
   "module-posten-ausnahmeweg", "module-posten-ausnahmeweg-bestaetigen", "module-wachbuch-mitbestimmung", "module-industrie-an",
-  "module-planung-betrieb", "module-industrie-masken"]);
+  "module-planung-betrieb", "module-industrie-masken", "module-klinik-masken", "module-planung-masken"]);
 
 const TAG_ANZEIGE = `${MODULE_TAG.slice(8, 10)}.${MODULE_TAG.slice(5, 7)}.${MODULE_TAG.slice(0, 4)}`;
 const ERSTE = MODULE_PERSONEN[0];
@@ -291,5 +295,89 @@ test.describe("E1: Bedienwege der Branchenmodule (Testserver mit Modulen „vorl
     expect(((await serverBetrieb(page)).betriebsmittel || []).some((x) => x.art === "anlage"), "Anlage bleibt").toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "kein waagrechtes Scrollen").toBe(true);
     await axePruefen(page, testInfo, "module-industrie-masken");
+  });
+
+  test("M-UI-4 Klinik/Pflege: zweiter Abschnitt, Funktionsdienst, Bereitschaft, Pflegeniveau, Rotation", async ({ page }, testInfo) => {
+    await zumBetrieb(page, testInfo);
+    for (const name of ["Geteilte Dienste", "Funktionsdienste", "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung", "Rotationen", "Pflegequalifikationen"]) {
+      await speichern(page, () => zeile(page, name).getByRole("button", { name: "Einschalten", exact: true }).click());
+      await expect(stand(page, name), name).toHaveText(ZUSTAND.an);
+    }
+    /* Geteilter Dienst: zweiter Abschnitt des Frühdienstes (06:00–14:00) von 18:00 bis 21:00. */
+    const geteilt = oberflaeche(page, "Abschnitte des geteilten Dienstes");
+    await geteilt.getByRole("button", { name: "Zweiten Abschnitt für Frühdienst anlegen", exact: true }).click();
+    await geteilt.getByLabel("Beginn des zweiten Abschnitts von Frühdienst").fill("18:00");
+    await geteilt.getByLabel("Ende des zweiten Abschnitts von Frühdienst").fill("21:00");
+    await speichern(page, () => geteilt.getByRole("button", { name: "Zweiten Abschnitt von Frühdienst übernehmen", exact: true }).click());
+    let m = await serverBetrieb(page);
+    expect(m.dienstarten.find((d) => d.id === "F").zweiterAbschnitt, "Server: zweiter Abschnitt").toEqual({ start: "18:00", ende: "21:00" });
+    await expect(geteilt.getByText("18:00–21:00", { exact: true })).toBeVisible();
+
+    /* Funktionsdienst: Bereich anlegen (Leitung), dann eine Person im Dienst einteilen. */
+    const funktion = oberflaeche(page, "Funktionsbereiche");
+    const fb = funktion.getByRole("region", { name: "Funktionsbereiche pflegen" });
+    await fb.getByRole("button", { name: "Funktionsbereich hinzufügen", exact: true }).click();
+    await fb.getByLabel("Name des Funktionsbereichs").fill("Leitstelle");
+    await fb.getByLabel("Soll von Leitstelle im Dienst Frühdienst").fill("1");
+    await speichern(page, () => fb.getByRole("button", { name: "Funktionsbereiche übernehmen", exact: true }).click());
+    const einteilung = funktion.getByRole("combobox", { name: `Funktionsbereich für ${ERSTE.name} am ${MODULE_TAG}` });
+    await speichern(page, () => einteilung.selectOption({ label: "Leitstelle" }));
+    m = await serverBetrieb(page);
+    const fbId = m.funktionsbereiche[0].id;
+    expect(m.funktionsbereiche.map((b) => [b.name, b.soll]), "Server: Funktionsbereich").toEqual([["Leitstelle", { F: 1 }]]);
+    expect(m.funktionsPlan, "Server: Einteilung").toEqual({ [`${ERSTE.id}|${MODULE_TAG}`]: fbId });
+    await expect(funktion).toContainText("1 von 1 besetzt");
+
+    /* Bereitschaftsdienst: Stufe (Faktor leer = ungeklärt), dann Dienst 20:00–06:00. */
+    const bereit = oberflaeche(page, "Bereitschaft");
+    const stufen = bereit.getByRole("region", { name: "Bereitschaftsstufen pflegen" });
+    await stufen.getByRole("button", { name: "Stufe hinzufügen", exact: true }).click();
+    await stufen.getByLabel("Name der Stufe").fill("Stufe A (synthetisch)");
+    await speichern(page, () => stufen.getByRole("button", { name: "Stufen übernehmen", exact: true }).click());
+    const ein = bereit.getByRole("region", { name: `Bereitschaft eintragen am ${MODULE_TAG}` });
+    await ein.getByLabel("Person", { exact: true }).selectOption({ label: ERSTE.name });
+    await ein.getByLabel("Beginn", { exact: true }).fill("20:00");
+    await ein.getByLabel("Ende", { exact: true }).fill("06:00");
+    await speichern(page, () => ein.getByRole("button", { name: "Bereitschaft eintragen", exact: true }).click());
+    m = await serverBetrieb(page);
+    expect(m.bereitschaftStufen.map((s) => [s.name, s.art, s.faktor === undefined ? "ungeklärt" : s.faktor]), "Server: Stufe").toEqual([["Stufe A (synthetisch)", "bereitschaft", "ungeklärt"]]);
+    expect(m.bereitschaft, "Server: Dienst").toEqual({ [`${ERSTE.id}|${MODULE_TAG}`]: { stufe: m.bereitschaftStufen[0].id, beginn: "20:00", ende: "06:00" } });
+    await expect(ein.getByRole("list", { name: `Eingetragene Bereitschaften am ${MODULE_TAG}` })).toContainText(`${ERSTE.name}: Stufe A (synthetisch), 20:00–06:00`);
+
+    /* Pflegequalifikation: ein Niveau ohne Qualifikationen (Gruppe Sonstige). */
+    const niv = oberflaeche(page, "Pflegeniveaus im Dienst").getByRole("region", { name: "Pflegeniveaus pflegen" });
+    await niv.getByRole("button", { name: "Niveau hinzufügen", exact: true }).click();
+    await niv.getByLabel("Name des Niveaus").fill("Hilfskräfte");
+    await speichern(page, () => niv.getByRole("button", { name: "Niveaus übernehmen", exact: true }).click());
+    m = await serverBetrieb(page);
+    expect(m.pflegeNiveaus.map((n) => [n.name, n.gruppe, n.versorgung, n.qualifikationen]), "Server: Niveau").toEqual([["Hilfskräfte", "sonstige", null, []]]);
+
+    /* Rotation: befristeter Einsatz in der Einheit des Betriebs. */
+    const rot = oberflaeche(page, "Rotation").getByRole("region", { name: "Rotation eintragen" });
+    await rot.getByLabel("Person", { exact: true }).selectOption({ label: ERSTE.name });
+    await rot.getByLabel("Von", { exact: true }).fill("2026-12-01");
+    await rot.getByLabel("Bis", { exact: true }).fill("2026-12-14");
+    await speichern(page, () => rot.getByRole("button", { name: "Rotation eintragen", exact: true }).click());
+    m = await serverBetrieb(page);
+    expect(Object.values(m.rotationen || {}).map((e) => [e.personId, e.art, e.einheitId, e.von, e.bis]), "Server: Rotation")
+      .toEqual([[ERSTE.id, "einsatz", m.einheiten[0].id, "2026-12-01", "2026-12-14"]]);
+    expect((m.einstellungen.modulprotokoll || []).map((x) => `${x.art}:${x.modul}`), "Modulprotokoll").toEqual(
+      expect.arrayContaining(["eingeschaltet:geteilterdienst", "eingeschaltet:funktionsdienst", "eingeschaltet:bereitschaftsdienst", "eingeschaltet:rotation", "eingeschaltet:pflegequal"]));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "kein waagrechtes Scrollen").toBe(true);
+    await axePruefen(page, testInfo, "module-klinik-masken");
+  });
+
+  test("M-UI-4 Planung: Masken der Planung ja, Masken der Leitung nein", async ({ page }, testInfo) => {
+    await zumBetrieb(page, testInfo, "planer");
+    await expect(oberflaeche(page, "Anlagen").getByRole("button", { name: "Anlagen übernehmen" })).toBeVisible();
+    await expect(oberflaeche(page, "Funktionsbereiche").getByRole("combobox", { name: `Funktionsbereich für ${ERSTE.name} am ${MODULE_TAG}` })).toBeVisible();
+    await expect(oberflaeche(page, "Bereitschaft").getByRole("button", { name: "Bereitschaft eintragen", exact: true })).toBeVisible();
+    await expect(oberflaeche(page, "Abschnitte des geteilten Dienstes").getByRole("button", { name: "Zweiten Abschnitt von Frühdienst bearbeiten" })).toBeVisible();
+    for (const [titel, text] of [["Funktionsbereiche", "Funktionsbereiche: Pflegen kann nur die Leitung"], ["Bereitschaft", "Bereitschaftsstufen: Pflegen kann nur die Leitung"],
+      ["Pflegeniveaus im Dienst", "Pflegeniveaus: Pflegen kann nur die Leitung"], ["Rotation", "Rotation eintragen: Pflegen kann nur die Leitung"]])
+      await expect(oberflaeche(page, titel), titel).toContainText(text);
+    await expect(bereich(page).getByRole("button", { name: /^(Funktionsbereiche|Stufen|Niveaus) übernehmen$|^Rotation eintragen$/ })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "kein waagrechtes Scrollen").toBe(true);
+    await axePruefen(page, testInfo, "module-planung-masken");
   });
 });

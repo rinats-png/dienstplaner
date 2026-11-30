@@ -111,7 +111,9 @@ const bereitschaftWeg = weg("bereitschaftsdienst", { bereitschaftStufen: "leitun
   (altM, neuM) => bereitschaftZusammen(neuM, altM, { heute: betriebstag() }));
 
 const funktionsWeg = weg("funktionsdienst", { funktionsbereiche: "leitung", funktionsPlan: "planung" },
-  (altM, neuM) => funktionsZusammen(neuM, altM));
+  /* Waisenschutz (M-UI-4) außer auf dem geprüften Ausnahmeweg dieses Moduls (Art. 16/17: Sachfeld und Einteilung je eigens, wie bisher). */
+  (altM, neuM, ktx) => funktionsZusammen(neuM, altM,
+    { waisen: !(ktx && istObjekt(ktx.ausnahme) && ktx.ausnahme.modul === "funktionsdienst") }));
 
 const rotationWeg = weg("rotation", { rotationen: "leitung" }, (_altM, neuM) => rotationZusammen(neuM));
 
