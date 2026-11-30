@@ -13,8 +13,10 @@
       lokalen Stand; aufloesen je Wahl; neuAufsetzen mit offener
       Eintragsfrage (nie still „meins“); vollVorbereiten; Sperre solange
       eine Zusammenführung vorgemerkt ist; Texte.
-   C  Gleichlauf: persönliche Anzeigeeinstellungen sind genau die eigenen
-      (sicht.mjs zeigt sie fremden Personen nicht, rechte.mjs SELBST_FELDER).
+   C  Gleichlauf: persönliche Anzeigeeinstellungen sind Felder der eigenen
+      Person (sicht.mjs EIGENE_PERSON; Planung/Leitung bekommen sie auch an
+      fremden Personen, Nebenbefund ARCHITEKTUR 12.2) und die Person setzt sie
+      selbst (rechte.mjs SELBST_FELDER, seit 12.1 vollständig).
    M  Modell: zwei Oberflächen (echter Ablauf teilweg-steuerung.js) und ein
       Fremdschreiber gegen einen simulierten Teilweg-Server (Version je
       Kernfeld, alles oder nichts, Wiederholvermerk je Kennung, verlorene
@@ -336,6 +338,14 @@ describe("B Verdrahtung", () => {
     const t3 = T.frageText({ art: "eintrag", feld: "personen", eintrag: "x1", prop: null, meins: null, fremd: P("x1", { vorname: "Xa", nachname: "Ver" }), meinsDa: false, fremdDa: true }, m, bezeichne);
     expect(t3.titel).toBe("Person Xa Ver entfernt oder geändert");
     expect([t3.meins, t3.fremd]).toEqual(["entfernt", "behalten, wie gespeichert"]);
+    expect(t3.hinweis, "eigene Löschung: kein Hinweis aufs Anlegen").not.toMatch(/anzulegen/);
+    /* NIEDRIG-8: fremd entfernt, bei mir vorhanden → „Meins setzen“ legt neu an; die Folge ohne Anlegerecht steht vorab da. */
+    const t6 = T.frageText({ art: "eintrag", feld: "personen", eintrag: "x1", prop: null, meins: P("x1", { vorname: "Xa", nachname: "Ver" }), fremd: null, meinsDa: true, fremdDa: false }, m, bezeichne);
+    expect([t6.titel, t6.meins, t6.fremd]).toEqual(["Person Xa Ver entfernt oder geändert", "behalten, wie bei dir", "entfernt"]);
+    expect(t6.hinweis).toBe("Im gespeicherten Stand fehlt dieser Eintrag; bei dir ist er vorhanden. „Meins setzen“ legt die Person (wieder) an."
+      + " Das geht nur mit dem Recht, Personal anzulegen — sonst wird das Speichern abgelehnt; dann „Fremdes übernehmen“ wählen.");
+    const t7 = T.frageText({ art: "eintrag", feld: "wuensche", eintrag: "w1", prop: null, meins: { id: "w1", name: "W" }, fremd: null, meinsDa: true, fremdDa: false }, m, bezeichne);
+    expect(t7.hinweis, "nur Personal").toBe("Im gespeicherten Stand fehlt dieser Eintrag; bei dir ist er vorhanden.");
     const t5 = T.frageText({ art: "eintrag", feld: "personen", eintrag: "p1", prop: "qualifikationen", meins: ["q1", "q2"], fremd: [], meinsDa: true, fremdDa: true }, m, bezeichne);
     expect([t5.titel, t5.meins, t5.fremd]).toEqual(["Stammdaten von Pia Plan: Qualifikationen", "q1, q2", "leer"]);
     const t4 = T.frageText({ art: "eintrag", feld: "personen", eintrag: "p1", prop: "kontrastmodus", meins: true, fremd: false, meinsDa: true, fremdDa: false }, m, bezeichne);
@@ -361,12 +371,12 @@ describe("C Gleichlauf der persönlichen Anzeigeeinstellungen", () => {
     const fremd = vollPersonSicht(p, "y");
     expect(T.PERSOENLICHE_EINSTELLUNGEN.filter((k) => Object.prototype.hasOwnProperty.call(fremd, k))).toEqual(T.PERSOENLICHE_EINSTELLUNGEN);
   });
-  it("SELBST_FELDER (die Person setzt sie selbst): alle außer startansicht und wenigerBewegung (Befund, festgehalten)", () => {
+  it("SELBST_FELDER (die Person setzt sie selbst): alle — auch startansicht und wenigerBewegung (Nebenbefund behoben 2026-11-30, ARCHITEKTUR 12.1)", () => {
     const q = readFileSync(new URL("../server/lib/rechte.mjs", import.meta.url), "utf8");
     const block = /const SELBST_FELDER = \[([\s\S]*?)\];/.exec(q);
     expect(block).toBeTruthy();
     const selbst = [...block[1].replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/"([^"]+)"/g)].map((x) => x[1]);
-    expect(T.PERSOENLICHE_EINSTELLUNGEN.filter((k) => !selbst.includes(k))).toEqual(["startansicht", "wenigerBewegung"]);
+    expect(T.PERSOENLICHE_EINSTELLUNGEN.filter((k) => !selbst.includes(k))).toEqual([]);
   });
   it("MISCHBAR ist ausdrücklich nur personen (E-K1 offen)", () => {
     expect(T.MISCHBAR).toEqual(["personen"]);

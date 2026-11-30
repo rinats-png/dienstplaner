@@ -128,9 +128,11 @@ test.describe("WP-48 Teilspeicherung gegen den echten Server (Schalter AN)", () 
         { timeout: 20000, message: `Teil-PUT der Seite mit ${prop} ${wert} beantwortet` }).toBe(true);
       return { status: treffer.status, code: treffer.code };
     };
-    /** Zusammengeführt (B-TW1): erst 409 vom Server, dann von selbst derselbe eigene Wert mit 200. Gibt den Rumpf des 200 zurück. */
+    /** Zusammengeführt (B-TW1): erst 409 vom Server, dann von selbst derselbe eigene Wert mit 200. Gibt den Rumpf des 200 zurück.
+        Geprüft wird der Anfang der Folge („409,200“, Präfix): ein späterer Schreibvorgang der Seite, der denselben eigenen Wert
+        mitträgt, hängt hinten an und macht die Prüfung nicht rot; die ersten beiden Antworten bleiben genau 409 und 200. */
     const zusammengefuehrt = async (vorher, wert, prop = "dichte") => {
-      await expect.poll(() => mitEigenem(vorher, prop, wert).map((x) => x.status).join(","),
+      await expect.poll(() => { const f = mitEigenem(vorher, prop, wert).map((x) => x.status).join(","); return f === "409,200" || f.startsWith("409,200,") ? "409,200" : f; },
         { timeout: 20000, message: `409, dann 200 mit ${prop} ${wert}` }).toBe("409,200");
       const [erst, dann] = mitEigenem(vorher, prop, wert);
       expect(erst.code).toBe("TEILE_KONFLIKT");

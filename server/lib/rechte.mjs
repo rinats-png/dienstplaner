@@ -522,8 +522,10 @@ const SELBST_FELDER = [
   "kalenderGeheim", "kalenderStand",
   /* Wann sie kann und was sie sich wünscht */
   "verfuegbarkeit", "wunschfrei",
-  /* Wie die Anwendung für sie aussieht */
-  "kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung", "handbuch",
+  /* Wie die Anwendung für sie aussieht. startansicht und wenigerBewegung (Einstellungen → Darstellung) fehlten bis
+     2026-11-30: Beschäftigte konnten sie umstellen, der Server verwarf sie still, die Schichtverantwortung bekam 403
+     (docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 12.1). Reine Darstellung der eigenen Person, kein Personaldatum. */
+  "kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung", "handbuch", "startansicht", "wenigerBewegung",
 ];
 
 /* Felder des Gesamtbestands, die jede Rolle setzen darf: der Zählerstand
