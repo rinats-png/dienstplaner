@@ -82,6 +82,10 @@ Claude startet nie einen Deploy-Workflow und greift nie auf den VPS zu ([RELEASE
 | 15 | Live-Smoke, Go-Kriterien G-a…G-f | REL-4 | Betreiber | 14 |
 | 16 | Rückweg im Fehlerfall, Abschluss nach 24 h | REL-4 | Betreiber | 15 |
 
+Abweichung bei Nr 6 (OF-4, 6.5): Von der Probe K0–K11 brauchen K4 und K6 den Kandidaten-Digest (Ergebnis von 8.2).
+Sicherung außer Haus, Restore-Probe und Widerrufbuch-Probe (6.1 bis 6.4, 6.6) bleiben früh; K4 und K6 folgen **nach**
+Nr 8 und gehen Nr 9 (Listen-PR und Freigabedatei, die den K4-Bericht enthält, V-8) und Nr 10 (Migrationsfreigabe) voraus.
+
 ---
 
 ## 4. REL-0: VPS-Zugang und Inventur
@@ -170,12 +174,17 @@ Claude startet nie einen Deploy-Workflow und greift nie auf den VPS zu ([RELEASE
 - **Danach Claude:** führt `branchschutz-pruefen` aus. **Entschieden 2026-11-30 (Weg C, OF-6):** `CODEOWNERS` kommen
   zusammen mit dem ersten Release-PR (`release/rc-v4-r1` nach `main`) nach `main`, nicht über einen eigenen Vorab-PR
   (#658 geparkt). Folge: Beim Erstwechsel erzwingt GitHub beim Release-PR selbst **keine** Code-Owner-Freigabe (auf
-  `main` fehlt die Datei, solange er offen ist; die allgemeine Pflicht-Freigabe des Rulesets bleibt). Den
-  Vier-Augen-Schritt ersetzt dort die unabhängige Prüfung plus Ihre ausdrückliche Freigabe des **exakten Release-Kopfs**
-  vor dem Merge mit Kopf-Pin (7.2). Danach liegt `CODEOWNERS` auf `main`; Listen-PR (9.2) und PR der Freigabedatei
-  (9.3) folgen erst nach dem Release-Merge und unterliegen dann der Code-Owner-Freigabe (E14 liest `CODEOWNERS` aus
-  dem Kandidaten-Baum). Kein Admin-Override, keine Abschwächung der CI. Einzelheiten:
-  [BETREIBER-BRANCHSCHUTZ.md](BETREIBER-BRANCHSCHUTZ.md) Abschnitt 5 (Ende).
+  `main` fehlt die Datei, solange er offen ist; GitHub liest `CODEOWNERS` aus dem Zielbranch). Ob GitHub dort
+  überhaupt eine Freigabe erzwingt, hängt von der Ruleset-Einstellung ab: Soll laut
+  [BETREIBER-BRANCHSCHUTZ.md](BETREIBER-BRANCHSCHUTZ.md) §4/§5 sind 0 Freigaben (`main`: 0, oder 1 mit Admin-Bypass);
+  bei 0 erzwingt GitHub nichts. Der Live-Zustand ist **nicht geprüft** (das Maschinenkonto kann ihn nicht lesen).
+  Den Vier-Augen-Schritt ersetzt dort die unabhängige Prüfung plus Ihre ausdrückliche Freigabe des **exakten
+  Release-Kopfs** vor dem Merge. Das ist **Verfahren, nicht technisch erzwungen**. Der Kopf-Pin (7.2,
+  `--match-head-commit`) bindet nur den SHA: Er erzwingt weder Prüfung noch Freigabe. Danach liegt `CODEOWNERS`
+  auf `main`; Listen-PR (9.2) und PR der Freigabedatei (9.3) folgen erst nach dem Release-Merge und unterliegen
+  dann der Code-Owner-Freigabe (E14 liest `CODEOWNERS` aus dem Kandidaten-Baum). Kein Admin-Override, keine
+  Abschwächung der CI. Einzelheiten: [BETREIBER-BRANCHSCHUTZ.md](BETREIBER-BRANCHSCHUTZ.md) Abschnitt 6a (Ende,
+  Absatz „CODEOWNERS auf main“).
 
 ### 5.3 Umgebung `produktion` mit Freigabeschutz (B-3)
 
