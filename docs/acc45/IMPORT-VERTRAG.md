@@ -317,6 +317,8 @@ auch ohne Sitzung mit **404** und `{ "fehler": "Gibt es nicht." }` (ohne `code`)
 | 503 | `VORUEBERGEHEND` | alle | Speicher vorübergehend nicht verfügbar |
 | 500 | `INTERNER_FEHLER` | alle | unerwarteter Fehler, nichts übernommen, kein Stacktrace |
 
+Platz der Prüfung im Faden (Invariante „nie zwei Fäden gleichzeitig im Speicher“, `schichtpruefung-faden.mjs`): Beim Zeitlimit bleibt der Platz belegt, bis `terminate()` den Faden beendet hat (Test: Platz direkt nach der Antwort noch belegt, zweiter Aufruf 503). Beim Speicherabbruch (`ERR_WORKER_OUT_OF_MEMORY`) meldet Node das Fehlerereignis erst im Exit-Handler des Fadens, unmittelbar vor `exit`, also nachdem der Faden beendet ist; der sofort freigegebene Platz überlappt dort nicht mit dem Speicher des alten Fadens (kein Restrisiko von etwa 2 × 128 MB; kein Code geändert, Verhalten durch Test festgehalten, damit ein Node-Wechsel auffällt).
+
 Schichtzyklen und Schichtmodelle (`art=schichtzyklus`, IMP-6 Teil; Analyse und Strukturvorschau schreiben nichts, die Übernahme siehe
 „Übernahme der Schichtmodelle (A2)“ unten; das Ergebnis der Analyse wird je Vorgang höchstens 30 Minuten nur im Arbeitsspeicher gehalten und mit dem Vorgang verworfen, die Vorschau rechnet bei gleichen Eingaben nicht neu, Grenzen und Bremse gelten davor, siehe IMP-6-NACHWEIS.md; Rechnung in
 `server/lib/import/schichtvorschau.mjs` über `schichtmodelle.mjs`): Ein Upload dieser Art nimmt eine Modelltabelle (`Modell | Tag | Dienst`, eine Zeile
