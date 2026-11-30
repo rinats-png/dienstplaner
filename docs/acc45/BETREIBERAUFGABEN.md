@@ -730,10 +730,31 @@ keinen Merge nach `main`, keinen Bildbau, keine Auslieferung und keinen Workflow
 
 **Offene Voraussetzungen in anderen Pull Requests (Stand 2026-11-29, per `gh pr view` gelesen):**
 (1) PR #663 (Playwright-Gerüst für den echten Server: `npm run e2e:echtserver`, die Umgebungsvariablen `E2E_BASIS_URL` und `E2E_ECHTSERVER_BESTAETIGT`,
-`WP-33-PLAYWRIGHT-AXE.md` Abschnitt 7) ist **OFFEN** (Kopf `1862b636`) und auf `integration/release-v4` **noch nicht vorhanden**. V-11 Punkt 3, V-12 und
-Runbook Abschnitt 9 Punkt 3 sind erst verfügbar, wenn #663 gemergt ist; bis dahin gibt es dafür weder den Befehl noch den Abschnitt 7.
-(2) PR #658 (`CODEOWNERS` für `main`, Kopf `24f69de1`) ist **OFFEN**, Merge-Status BLOCKED; Sie mergen ihn selbst. V-4, V-5 und V-8 setzen H-01 und
-den Code-Owner-Review als Nicht-Autor voraus; ohne #658 ist das nicht erfüllt, die Schritte beginnen erst danach.
+`WP-33-PLAYWRIGHT-AXE.md` Abschnitt 7) ist seit 2026-11-29 **gemergt**; das Skript `e2e:echtserver` steht in `package.json`. V-11 Punkt 3, V-12 und
+Runbook Abschnitt 9 Punkt 3 sind damit verfügbar (Stand der Prüfung: der Kopf, auf dem dieser Abschnitt steht).
+(2) **Entschieden 2026-11-30 (Weg C):** PR #658 (`CODEOWNERS` für `main`) ist geparkt. `CODEOWNERS` kommen zusammen mit dem Release-PR (V-5) nach `main`
+(`BETREIBER-ANLEITUNG-ERSTRELEASE.md` 5.2, OF-6). V-5 hängt deshalb nicht an #658: beim Release-PR erzwingt GitHub keine Code-Owner-Freigabe (CODEOWNERS fehlen auf `main`; GitHub liest sie aus dem Zielbranch); ob GitHub sonst eine Freigabe erzwingt, hängt vom Ruleset ab (Soll laut `BETREIBER-BRANCHSCHUTZ.md` §5: 0 Freigaben oder 1 mit Admin-Bypass; Live-Zustand nicht geprüft). Die
+Ersatzprüfung (unabhängige Prüfung und Ihre ausdrückliche Freigabe des exakten Kopfs vor dem Merge) ist Verfahren, nicht technisch erzwungen; der Kopf-Pin bindet nur den SHA. V-8 (Listen-PR, Freigabedatei-PR) folgt erst nach
+dem Release-Merge und braucht dann den Code-Owner-Review als Nicht-Autor.
+
+**Ausführungsreihenfolge des ersten Wechsels (Weg C; Verweise statt Kopie, Einzelheiten je V-Schritt):**
+
+| Nr | Schritt (wer) | Erfolgskriterium | Verweis |
+|---|---|---|---|
+| 1 | Workflow-Patches GATE-EW3 und RST-5 als PR gegen `integration/release-v4` mergen (Betreiber), **vor dem Schnitt**: G10 lässt nach dem Kandidaten nur `docs/acc45/releases/` und `deploy/FREIGEGEBENE-IMAGES.md` zu | `staging-gate.yml` auf `integration/release-v4` enthält `migrationsprobe` | V-4 (H-08, H-09) |
+| 2 | Zugang und 2FA des Betreibers (V-0a), Sicherung außer Haus des Altbestands, Restore-Probe und Widerrufbuch-Probe (Betreiber); **ohne** die Probe K0–K11: K4 und K6 brauchen den Kandidaten-Digest, den erst Schritt 5 liefert | Zugang mit Faktor bewiesen; Sicherung jünger als 26 h; drei Statusdateien | V-0, V-0a, V-2, Anleitung 6.1–6.4 und 6.6 |
+| 3 | Schnitt: Trockenlauf des Werkzeugs auf dem endgültigen Integrationskopf, dann `release-kandidat.mjs --anlegen --ausfuehren` nur auf Ihren Auftrag (Claude) | `release/rc-v4-r1` gepusht, Entwurfs-PR gegen `main`, CI auf dem exakten Kopf grün | Anleitung 7.1 |
+| 4 | rc-PR: unabhängige Prüfung, Freigabe des exakten Kopfs, „Ready for review“, Merge mit Kopf-Pin (Betreiber) | `origin/main` = Merge-Commit M; CI auf M grün (G1); danach nichts weiter nach `main` bis zum Bildbau | V-5 (H-14), Anleitung 7.2 |
+| 5 | Workflow `Auslieferung`, Branch `main`, `bauen=true`, `ausliefern=false` (Betreiber) | Digest, Label `revision` = M, Provenienz; Vorprüfung `vorpruefungOk: true` | V-6 (H-15), Anleitung 8 |
+| 6 | Staging-Gate am Digest (Betreiber) | S1–S6 und `migrationsprobe` `ok` | V-7 (H-10) |
+| 7 | Probe K0–K11 auf einer Kopie, **nach dem Bildbau** (K4 und K6 brauchen den Kandidaten-Digest aus Schritt 5: Anleitung 6.5, OF-4, 8.2); K4 liefert den Migrationsbericht, den die Freigabedatei in Schritt 8 braucht (V-8, Anleitung 10) (Betreiber) | Probe bestanden; K4-Migrationsbericht liegt vor; K6/K7 ausgewertet | H-06, Anleitung 6.5 und 10 |
+| 8 | Listen-PR (`FREIGEGEBENE-IMAGES.md`) und Freigabedatei-PR, **erst nach dem rc-Merge** (Claude legt an, Betreiber Code-Owner-Review als Nicht-Autor und Merge) | Endprüfung Exit 0 auf `main`-HEAD | V-8 (H-16, H-17), Anleitung 9 |
+| 9 | Server vorbereiten, Umgebung `produktion` (Betreiber) | Anmeldung des Workflows, Inventur am Wechseltag ohne Abweichung | V-9, Anleitung 12 und 14.0 |
+| 10 | Trockenlauf: Workflow `Auslieferung` mit `trocken=true` (ändert nichts, der Dienst läuft weiter; `deploy/deploy.sh` prüft nur Liste, Sperre, Status, `.env`, Docker und Digest und verlangt lediglich, dass ein `data/` existiert, ohne dessen Inhalt zu lesen; er braucht deshalb V-3 nicht und steht vor dem Beiseitelegen) (Betreiber, Claude liest den Plan) | Plan zeigt Ziel = Digest, Commit = M | V-10 (H-19), Anleitung 14.1 |
+| 11 | Pfad 0 und echte Auslieferung nach `vorlagen/K4-NEUSTART-NACHWEIS.md` Abschnitt 4 (dort tragen die Schritte die Nummern **S-1 bis S-9**; S-1 bedeutet dort „Abschnitte 1–3 und N-Punkte vollständig ohne Widerspruch“, **nicht** „Dienst anhalten“): S-1 und S-2 (Formular vollständig; **S-2:** Dienst anhalten und Sicherung erneut prüfen), S-3 (`data/` beiseitelegen, neues leeres `data/`), S-4 (`zustand/`), S-5 (Konfiguration, Schlüssel, `CENTRIC_PFEFFER` unverändert); nach Ihrem Wort „Auslieferung freigegeben“ echt mit `trocken=false` (= S-6, T0 notieren), dann S-7 bis S-9 (Betreiber) | `SMOKE OK`, Container healthy, `env digest=<digest>` im Protokoll; S-1…S-9 abgehakt; Abbruch vor T0 nach Runbook 8 (A-VOR) | V-3, V-10, K4-NEUSTART-NACHWEIS §4 (S-1 bis S-9), Anleitung 14.2 |
+| 12 | Außen-Smoke `CENTRIC_SMOKE_BASIS=https://<app-domain> node deploy/deploy-smoke.mjs`, Go-Kriterien G-a bis G-f in 60 min (Betreiber) | `SMOKE OK` von außen | V-11, Runbook 9 |
+| 13 | Betreiberzugang mit 2FA am neuen Bestand, Testbetrieb und Testzugänge anlegen, Live-QA starten (Betreiber, dann Claude) | Zugang mit Faktor; `npm run e2e:echtserver -- --trocken`: „Umgebung in Ordnung“ | V-0a (S-7), V-12, V-11 (3) |
+
 
 ### V-0 · Rückfrage und Annahme „Pfad 0“: Altdaten werden beiseitegelegt, nicht gelöscht, nicht migriert (bitte bestätigen)
 
@@ -845,20 +866,20 @@ Dass die Anmeldemaske „Betreiberkonsole“ keinen Einrichtungsknopf zeigt, ist
 - **Aktion:** Vor T0 die Kopie von `data/` und `zustand/` außer Haus prüfen und die Bestandsverifikation (Punkte V-1…V-8 der Vorlage `vorlagen/K4-NEUSTART-NACHWEIS.md`, nicht dieser Liste) ausführen; dann erst beiseitelegen (verschieben auf demselben Datenträger, kein `rm`, kein `docker compose down -v`).
 - **Wo:** Server; Vorlage `K4-NEUSTART-NACHWEIS.md`. **Wert:** Beiseite-Name mit Datum; `CENTRIC_PFEFFER` und Schlüssel bleiben unverändert.
 - **Voraussetzung:** V-0 (a), V-2. **Erfolg:** Kopie wiederherstellbar belegt; Bestandsverifikation ohne Widerspruch (sonst Neustart abgebrochen, Befund melden).
-- **Schaltet frei:** V-10 (H-19, Wechsel). **Rückweg:** A-VOR: leeres `data/` beiseite, ursprüngliches zurück (Runbook Abschnitt 8).
+- **Schaltet frei:** den echten Lauf von V-10 (H-19, Wechsel); der Trockenlauf braucht V-3 nicht (Tabelle oben, Schritt 10). **Rückweg:** A-VOR: leeres `data/` beiseite, ursprüngliches zurück (Runbook Abschnitt 8).
 
 ### V-4 · Workflow-Patches GATE-EW3 und RST-5 übernehmen, `STAGING_GATE_AKTIV` setzen (H-08, H-09)
 
 - **Aktion:** Zuerst `docs/acc45/workflow-patches/gate-ew3/`, dann `docs/acc45/workflow-patches/rst-5/` in `.github/workflows/staging-gate.yml` übernehmen (PR mit Ihrem Review; das Maschinenkonto hat keinen workflow-Scope). Danach Repository-Variable `STAGING_GATE_AKTIV` = `true` setzen.
 - **Wo:** GitHub, Pull Request bzw. Settings, Secrets and variables, Actions, Variables. **Wert:** Reihenfolge fest; Variable `true`.
-- **Voraussetzung:** Branch-Schutz H-01 (damit die Übernahme als Pull Request mit Ihrem Review als Nicht-Autor läuft; setzt #658 voraus, siehe oben). **Erfolg:** `staging-gate.yml` enthält `migrationsprobe`; Staging-Gate startbar (nur von Hand).
+- **Voraussetzung:** Branch-Schutz H-01 (damit die Übernahme als Pull Request mit Ihrem Review als Nicht-Autor läuft). Der PR geht gegen `integration/release-v4` (dort liegt `CODEOWNERS` schon) und muss **vor dem Schnitt** gemergt sein (Reihenfolge Nr. 1 oben); #658 wird dafür nicht gebraucht. **Erfolg:** `staging-gate.yml` enthält `migrationsprobe`; Staging-Gate startbar (nur von Hand).
 - **Schaltet frei:** V-7 (Staging-Lauf, G5-Beleg). **Rückweg:** `workflow-patches/gate-ew3/RUECKBAU.md`; Variable entfernen.
 
 ### V-5 · Merge Kandidat `release/rc-v4-r1` nach `main` (Klasse C = nur nach Ihrer ausdrücklichen Freigabe; H-14)
 
 - **Aktion:** Nach Ihrem Wort „Merge freigegeben“ den von Claude vorbereiteten Release-PR (Entwurf, Basis `main`; Anlage erst nach Ihrem Auftrag mit `release-kandidat.mjs --anlegen --ausfuehren`) als **Merge-Commit** mit Kopf-Pin mergen:
   `gh pr merge <nr> --merge --match-head-commit <40-stelliger SHA des Kandidaten-Kopfes>` (Kopf-Pin: GitHub merged nur, wenn der PR genau diesen Stand hat; Kopf-SHA aus dem PR-Text; kein Squash).
-- **Wo:** GitHub, Branch `main` als Ziel. **Wert:** SHA = `kandidatCommit` der Freigabedatei. **Voraussetzung:** H-01 (mit #658), H-13 (G8/G9 entschieden), Gates R1–R3 (`RELEASE-GATES-R1-R2-R3.md`).
+- **Wo:** GitHub, Branch `main` als Ziel. **Wert:** SHA = `kandidatCommit` der Freigabedatei. **Voraussetzung:** H-13 (G8/G9 entschieden), Gates R1–R3 (`RELEASE-GATES-R1-R2-R3.md`), unabhängige Prüfung und Ihre ausdrückliche Freigabe des exakten Kopfs (Weg C: auf `main` gibt es bis zu diesem Merge keine `CODEOWNERS`, GitHub erzwingt hier keine Code-Owner-Freigabe; kein Admin-Override; #658 geparkt).
 - **Erfolg:** `main` enthält den Kandidaten; erst dann ist der Bildbau möglich. **Schaltet frei:** V-6. **Rückweg:** Revert-PR; ein gebautes Bild bleibt unverändert.
 
 ### V-6 · Bildbau (`deploy.yml`, `bauen=true`, `ausliefern=false`) und Bildangaben (Klasse C, H-15)
@@ -874,8 +895,8 @@ Dass die Anmeldemaske „Betreiberkonsole“ keinen Einrichtungsknopf zeigt, ist
 
 ### V-8 · G5-Migrationsfreigabe, Freigabedatei und Listen-PR (Klasse C, H-16, H-17)
 
-- **Aktion:** (1) Listen-PR (Kandidat `aktiv`, `274bfa0b` `vorherig` oder `gesperrt`, voller Digest für `0861adee…`) mergen und die `vorlagenHashes` aus dem Trockenlauf quittieren. (2) **Nur Sie** committen `docs/acc45/releases/v4-r1.freigabe.json` (Entwurf legt Claude als PR an; Ihr Code-Owner-Review als Nicht-Autor auf dem letzten Kopf; setzt #658 voraus) mit `migration: { freigegeben: true, abgedeckt: [W-1…W-9, STARTBLOCK], bericht }`, `rueckweg` (nur `r0`), den drei Nachweisdateien.
-- **Wo:** GitHub, `docs/acc45/releases/`, `deploy/FREIGEGEBENE-IMAGES.md`. **Voraussetzung:** V-0, V-2, V-6, V-7, H-11 (Rückweg O-1/O-2).
+- **Aktion:** (1) Listen-PR (Kandidat `aktiv`, `274bfa0b` `vorherig` oder `gesperrt`, voller Digest für `0861adee…`) mergen und die `vorlagenHashes` aus dem Trockenlauf quittieren. (2) **Nur Sie** committen `docs/acc45/releases/v4-r1.freigabe.json` (Entwurf legt Claude als PR an; Ihr Code-Owner-Review als Nicht-Autor auf dem letzten Kopf; wirkt erst nach dem Release-Merge, weil `CODEOWNERS` mit dem Release-PR nach `main` kommen, Weg C; beide PRs erst nach V-5) mit `migration: { freigegeben: true, abgedeckt: [W-1…W-9, STARTBLOCK], bericht }`, `rueckweg` (nur `r0`), den drei Nachweisdateien.
+- **Wo:** GitHub, `docs/acc45/releases/`, `deploy/FREIGEGEBENE-IMAGES.md`. **Voraussetzung:** V-0, V-2, V-6, V-7, H-06 (Probe K0–K11, K4-Bericht für G5; nach dem Bildbau V-6), H-11 (Rückweg O-1/O-2).
 - **Erfolg:** Endprüfung (Phase 2b) Exit 0 auf `main`-HEAD. **Schaltet frei:** G3, G4, G5, G6, G7, G10, V-9 und V-10. **Rückweg:** Listen-PR revertieren, Freigabedatei vor dem ersten V4-Start entfernen.
 
 ### V-9 · Server vorbereiten, Umgebung `produktion` freigeben (H-12, H-18)
@@ -888,17 +909,17 @@ Dass die Anmeldemaske „Betreiberkonsole“ keinen Einrichtungsknopf zeigt, ist
 
 - **Aktion:** Nur über den Workflow (`workflow_dispatch`, Umgebung `produktion`), wie `BETREIBER-ANLEITUNG-ERSTRELEASE.md` Abschnitt 14.1 und 14.2; ein Aufruf von `deploy.sh` von Hand ist nicht vorgesehen. Zuerst der Trockenlauf (ändert nichts, zeigt nur den Plan): Actions, „Auslieferung“, „Run workflow“, **Branch `main`**, oder
   `gh workflow run deploy.yml --ref main -f bauen=false -f ausliefern=true -f digest=<sha256:…> -f bei_fehler=r0 -f trocken=true`.
-  Nach dem Lesen des Plans und Ihrem Wort „Auslieferung freigegeben“ echt mit `-f trocken=false` (sonst gleiche Eingaben). In beiden Läufen wartet der Job `vps` auf **Ihre** Freigabe der Umgebung `produktion` („Review deployments“). Die Uhrzeit des echten Starts notieren (**T0**). Pfad 0: `data/` zuvor beiseitegelegt (V-3).
-- **Wo:** GitHub, Actions. **Wert:** `bauen=false`, `ausliefern=true`, `digest=<sha256:…>` wie in der Liste, `bei_fehler=r0`, `trocken=true`, danach `trocken=false`. **Voraussetzung:** V-3, V-8, V-9, Probe K0–K11 bestanden (H-06), frische Sicherung außer Haus, Inventur am Wechseltag (Anleitung 14.0).
+  Nach dem Lesen des Plans und Ihrem Wort „Auslieferung freigegeben“ echt mit `-f trocken=false` (sonst gleiche Eingaben). In beiden Läufen wartet der Job `vps` auf **Ihre** Freigabe der Umgebung `produktion` („Review deployments“). Die Uhrzeit des echten Starts notieren (**T0**). Pfad 0: `data/` vor dem echten Lauf beiseitegelegt (V-3).
+- **Wo:** GitHub, Actions. **Wert:** `bauen=false`, `ausliefern=true`, `digest=<sha256:…>` wie in der Liste, `bei_fehler=r0`, `trocken=true`, danach `trocken=false`. **Voraussetzung:** für den Trockenlauf V-8 (dort schon die Probe K0–K11 über den K4-Bericht, H-06), V-9 und die Inventur am Wechseltag (Anleitung 14.0); für den echten Lauf zusätzlich V-3 und eine frische Sicherung außer Haus. Grund: `deploy.sh --trocken` ändert nichts und verlangt nur ein vorhandenes `data/` (`deploy/deploy.sh`, Schritt 1); V-3 betrifft das Beiseitelegen von `data/`, das erst vor dem echten Lauf erfolgt.
 - **Erfolg:** der automatische Funktionstest nach dem Start (Smoke) meldet `SMOKE OK`, Container healthy, Zeile `env digest=<digest>` in `betrieb-protokoll.log`.
 - **Zeitkritisch nach T0 (`RUNBOOK-ERSTWECHSEL-V4R1.md` Abschnitt 3, N1 bis N4):** `t0.json` **sofort** an Claude; Merge dieser Datei **spätestens T0 + 12 h** (sonst gilt T0 als nicht belegt, Meldung A-FRIST); Widerrufbuch-Erstlauf (`widerrufbuch-sicherung.sh --erster-lauf`) **spätestens T0 + 2 h**; Widerrufbuch-Probe (`widerrufbuch-probe.sh`) **spätestens T0 + 24 h**; Merge der Nachhol-Ablage **spätestens T0 + 48 h**. Die Ausnahme gilt nur für die Release-ID genau `v4-r1` und nur bis 2026-12-31 23:59:59 UTC (Abschnitt 2, E1 und E9); zum Folge-Release mindestens 72 h Abstand (`RELEASE-PROZESS.md` Abschnitt 2, Kadenz).
 - **Schaltet frei:** V-11. **Rückweg:** R0 (`deploy/abschalten.sh`), Vorwärts-Reparatur; Datenrücksprung nur bei Datenschaden (Runbook Abschnitte 4 und 6).
 
 ### V-11 · Live-Abnahme und Prüfung am ausgelieferten Stand (H-20)
 
-- **Aktion:** Reihenfolge laut `RUNBOOK-ERSTWECHSEL-V4R1.md` Abschnitt 9: (1) Außen-Smoke über die echte Domain mit Protokolldatei, (2) Go-Kriterien G-a bis G-f in 60 Minuten, (3) mit dem synthetischen Testbetrieb `npm run e2e:echtserver` (V-12; erst nach Merge von #663 verfügbar), (4) 24-Stunden-Beobachtung. Fehler: reproduzieren, beheben, neuer Kandidat/Bild, erneut ausliefern, nachprüfen (Kadenz `RELEASE-PROZESS.md` Abschnitt 2).
+- **Aktion:** Reihenfolge laut `RUNBOOK-ERSTWECHSEL-V4R1.md` Abschnitt 9: (1) Außen-Smoke über die echte Domain mit Protokolldatei, (2) Go-Kriterien G-a bis G-f in 60 Minuten, (3) mit dem synthetischen Testbetrieb `npm run e2e:echtserver` (V-12; #663 ist gemergt), (4) 24-Stunden-Beobachtung. Fehler: reproduzieren, beheben, neuer Kandidat/Bild, erneut ausliefern, nachprüfen (Kadenz `RELEASE-PROZESS.md` Abschnitt 2).
 - **Zeitkritisch:** die Fristen nach T0 aus V-10 laufen parallel und gehen der Beobachtung vor.
-- **Voraussetzung:** V-10; für Punkt 3 zusätzlich V-12 und PR #663 (siehe oben). **Erfolg:** `SMOKE OK` von außen; Go-Kriterien erfüllt; Playwright-Teilsatz grün; Alarm ruhig. **Schaltet frei:** Folge-Releases, Stufe 2 (Livegang mit echten Nutzern). **Rückweg:** R0 oder Vorwärts-Reparatur, Listenzeile `gesperrt`.
+- **Voraussetzung:** V-10; für Punkt 3 zusätzlich V-12 (PR #663 ist gemergt, siehe oben). **Erfolg:** `SMOKE OK` von außen; Go-Kriterien erfüllt; Playwright-Teilsatz grün; Alarm ruhig. **Schaltet frei:** Folge-Releases, Stufe 2 (Livegang mit echten Nutzern). **Rückweg:** R0 oder Vorwärts-Reparatur, Listenzeile `gesperrt`.
 
 ### V-12 · Testzugänge für den synthetischen Betrieb beschaffen (sicherer Kanal)
 
