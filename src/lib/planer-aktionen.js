@@ -128,7 +128,7 @@ export function planerAktionen(k) {
 
     /* Planvorschlag erzeugen, prüfen, übernehmen, zurücknehmen (WP-I7 Stufe 3): eigene Server-Wege, nie PUT /api/bestand. Jede Aktion liefert
        { ok, text, daten, code?, unklar?, verbraucht? }; die Texte stammen aus der Kennungstabelle (planerWegFehler), nie vom Server. */
-    /* B-4 Schritt 2: der Vorschlag rechnet im Hintergrund (die Verbessern-Oberfläche folgt mit WP-I9 PR-C und nutzt denselben Abfrageweg) (Antwort 202 { auftragId }); die Aktion fragt den Auftrag ab, bis er
+    /* B-4 Schritt 2: der Vorschlag rechnet im Hintergrund (das Verbessern nutzt denselben Abfrageweg, planerVerbessernErzeugen) (Antwort 202 { auftragId }); die Aktion fragt den Auftrag ab, bis er
        beendet ist. `o.fortschritt(stand)` meldet Warteschlange und Phase; planerBerechnungAbbrechen() bricht die laufende Berechnung ab. */
     planerVorschlagErzeugen: (ym, o = {}) => planerWeg(k, "planer-vorschlag", { ym }, { auftrag: true, fortschritt: o.fortschritt, gut: (d) => Array.isArray(d.eintraege) }),
     planerBerechnungAbbrechen: () => berechnungAbbrechen(),
@@ -137,6 +137,21 @@ export function planerAktionen(k) {
     planerRueckgaengigListe: (ym) => planerWeg(k, "planer-rueckgaengig-liste", { ym }, { lesen: true, gut: (d) => Array.isArray(d.eintraege) }),
     planerRueckgaengigPruefen: (uebernahme) => planerWeg(k, "planer-rueckgaengig", { uebernahme }, { gut: (d) => d.geprueft === true && d.geschrieben === false }),
     planerRueckgaengigAusfuehren: (uebernahme) => planerWeg(k, "planer-rueckgaengig", { uebernahme, bestaetigt: true }, { schreibend: true, gut: (d) => d.geschrieben === true }),
+
+    /* Verbessern (WP-I9 PR-C; Server: server/lib/planer-verbessern-aktion.mjs): Änderungsliste zu einem bestehenden Plan begutachten, die gewählte Teilmenge
+       prüfen, übernehmen, ablehnen und eine Übernahme zurücknehmen. Dieselben Regeln wie oben: eigene Server-Wege, nie PUT /api/bestand; Erfolg nur mit
+       ausdrücklicher Erfolgsantwort; die Texte stammen aus der Kennungstabelle (planerWegFehler). Die Liste rechnet im Hintergrund (Antwort 202): wie beim
+       Planvorschlag fragt die Aktion den Auftrag ab (`o.fortschritt`, planerBerechnungAbbrechen); eine Liste ohne Änderungen ist ein Erfolg (`aenderungen: []`).
+       `nichtBewertetBestaetigt` sendet die Aktion nur, wenn der Aufrufer es ausdrücklich meldet (die Oberfläche zeigt das nicht Bewertete vorher): ohne
+       antwortet der Server `bestaetigung-fehlt` und schreibt nichts. */
+    planerVerbessernErzeugen: (ym, o = {}) => planerWeg(k, "planer-verbessern", { ym }, { auftrag: true, fortschritt: o.fortschritt, gut: (d) => Array.isArray(d.aenderungen) }),
+    planerVerbessernPruefen: (vorschlag, auswahl) => planerWeg(k, "planer-verbessern-uebernahme", { vorschlag, auswahl }, { gut: (d) => d.geprueft === true && d.geschrieben === false }),
+    planerVerbessernUebernehmen: (vorschlag, auswahl, o = {}) => planerWeg(k, "planer-verbessern-uebernahme",
+      { vorschlag, auswahl, bestaetigt: true, ...(o && o.nichtBewertetBestaetigt === true ? { nichtBewertetBestaetigt: true } : {}) }, { schreibend: true, gut: (d) => d.geschrieben === true }),
+    planerVerbessernAblehnen: (vorschlag) => planerWeg(k, "planer-verbessern-ablehnen", { vorschlag }, { schreibend: true, gut: (d) => d.geschrieben === true }),
+    planerVerbessernRueckgaengigListe: (ym) => planerWeg(k, "planer-verbessern-rueckgaengig-liste", { ym }, { lesen: true, gut: (d) => Array.isArray(d.eintraege) }),
+    planerVerbessernRueckgaengigPruefen: (uebernahme) => planerWeg(k, "planer-verbessern-rueckgaengig", { uebernahme }, { gut: (d) => d.geprueft === true && d.geschrieben === false }),
+    planerVerbessernRueckgaengigAusfuehren: (uebernahme) => planerWeg(k, "planer-verbessern-rueckgaengig", { uebernahme, bestaetigt: true }, { schreibend: true, gut: (d) => d.geschrieben === true }),
 
     /** Die Anheftung einer Einteilung lösen; die Einteilung selbst bleibt. */
     loeseAnheftung: (schluessel) => {

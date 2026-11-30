@@ -499,8 +499,10 @@ export async function bereichsprotokollArchivierenSenden(angabe) {
   return daten;
 }
 
-/** WP-I7 Stufe 3: die Wege der Planvorschlag-Übernahme (server/lib/planer-aktion.mjs PLANER_WEGE). Nur diese vier, nie ein freier Pfad. */
-const PLANER_WEGE_CLIENT = Object.freeze(["planer-vorschlag", "planer-uebernahme", "planer-rueckgaengig", "planer-rueckgaengig-liste"]);
+/** WP-I7 Stufe 3 und WP-I9 PR-C: die Wege der Planvorschlag-Übernahme (server/lib/planer-aktion.mjs PLANER_WEGE) und des Verbesserns
+    (server/lib/planer-verbessern-aktion.mjs VERBESSERN_WEGE). Nur diese neun, nie ein freier Pfad. */
+const PLANER_WEGE_CLIENT = Object.freeze(["planer-vorschlag", "planer-uebernahme", "planer-rueckgaengig", "planer-rueckgaengig-liste",
+  "planer-verbessern", "planer-verbessern-uebernahme", "planer-verbessern-rueckgaengig", "planer-verbessern-ablehnen", "planer-verbessern-rueckgaengig-liste"]);
 /**
  * Ein Weg der Planvorschlag-Übernahme (POST, Rumpf nur Kennungen, Indizes, Monat und die ausdrückliche Bestätigung — nie Personen
  * oder Namen in Adresse oder Rumpf). Gibt Status und Antwort unverändert zurück; die Deutung (Texte je Kennung) steht in

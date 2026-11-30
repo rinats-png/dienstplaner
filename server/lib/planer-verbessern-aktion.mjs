@@ -1,7 +1,7 @@
 /* ==========================================================================
    VERBESSERN — SERVER-AKTION (WP-I9 PR-B): begutachten → Änderungsliste ansehen → Teilmenge bestätigen → rückgängig / ablehnen
 
-   Vier Wege (POST, server/funktionen/daten.mjs; Sitzung, Rolle, Bremse und Spur wie die Planvorschlag-Wege, planer-aktion.mjs):
+   Fünf Wege (POST, server/funktionen/daten.mjs; Sitzung, Rolle, Bremse und Spur wie die Planvorschlag-Wege, planer-aktion.mjs):
      /api/planer-verbessern             { ym }                                → planVerbessern am Server auf dem ROHEN gespeicherten Bestand mit der
                                                                                  Serveruhr; die Liste wird nur am Server gehalten (Arbeitsspeicher)
      /api/planer-verbessern-uebernahme  { vorschlag, auswahl: [Index], bestaetigt } → ohne `bestaetigt: true` nur Prüfung; mit: die gewählte Teilmenge
@@ -9,6 +9,8 @@
                                                                                  (verbesserungNachrechnen: gemeinsam, Rang am Server), dann EIN Schreiben
      /api/planer-verbessern-rueckgaengig { uebernahme, bestaetigt }           → ohne `bestaetigt: true` nur Prüfung; mit: exakte Vorwerte zurück, einmalig
      /api/planer-verbessern-ablehnen    { vorschlag }                         → Ablehnung protokolliert, gehaltene Liste entwertet
+     /api/planer-verbessern-rueckgaengig-liste { ym }                         → (nur lesen) offene Rückgängig-Datensätze der Verbessern-Übernahmen des Monats
+                                                                                 (Kennung, Zahl, Zeitraum, Frist, Sperre), damit nach dem Neuladen noch zurückgenommen werden kann
 
    Verbindlich (Betreiberentscheidungen 2026-11-28, docs/acc45/WP-I9-nachweis.md „PR-B Übernahme (Server)“):
    - Rechte wie die Übernahme (planerAktionErlaubt): nur Leitung und Planung mit plan.edit.all, nie Demo, Kundenrolle, Schichtverantwortung,
@@ -44,7 +46,8 @@ import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
 
 /** Die Wege dieser Aktion (Pfad nach „/api/“). */
-export const VERBESSERN_WEGE = Object.freeze(["planer-verbessern", "planer-verbessern-uebernahme", "planer-verbessern-rueckgaengig", "planer-verbessern-ablehnen"]);
+export const VERBESSERN_WEGE = Object.freeze(["planer-verbessern", "planer-verbessern-uebernahme", "planer-verbessern-rueckgaengig", "planer-verbessern-ablehnen",
+  "planer-verbessern-rueckgaengig-liste"]);
 /** Variante der Änderungsliste (eine Liste; mehrere Varianten: Betreiberentscheidung offen). */
 export const VERBESSERN_VARIANTE = "standard";
 /** Höchstdauer einer gehaltenen Liste: 24 h (jede Änderung am Betrieb macht sie ohnehin ungültig: basis). */
@@ -462,6 +465,48 @@ export async function verbessernAblehnen({ store, sitzung, rumpf, jetzt }) {
 }
 
 /**
+ * POST /api/planer-verbessern-rueckgaengig-liste — die offenen Rückgängig-Datensätze der VERBESSERN-Übernahmen des eigenen Betriebs für einen Monat
+ * (damit die Oberfläche nach dem Neuladen noch zurücknehmen kann; die Kennung `pu-…` wäre sonst verloren). NUR LESEN, nur die Rechte (wie die
+ * Rücknahme selbst unabhängig von der Planer-Freigabe). Je Eintrag allein Kennung, Monat, Zahl der Änderungen, Zeitraum (Tage, ohne Personen),
+ * letzter Tag der Rücknahme und `gesperrt`: null oder die feste Kennung der Sichtbarkeitssperre (T0: Beschäftigte sehen einen der Tage schon —
+ * die Rücknahme würde abgelehnt; dieselbe Prüfung wie bei der Rücknahme selbst). Nie Person|Tag, Namen, Vorwerte oder Zeitpunkte. Datensätze des
+ * Planvorschlags stehen nicht hier (eigene Liste), abgelaufene und abgeschlossene Monate auch nicht; unbrauchbare Datensätze werden nicht angeboten.
+ * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} e
+ */
+export async function verbessernRueckgaengigListe({ store, sitzung, rumpf, jetzt }) {
+  if (!planerAktionErlaubt(sitzung)) return nein("keine-berechtigung");
+  if (!rumpfNur(rumpf, ["ym"])) return nein("anfrage-ungueltig");
+  if (typeof rumpf.ym !== "string" || !MONAT.test(rumpf.ym)) return nein("monat-ungueltig");
+  const ym = rumpf.ym;
+  let m;
+  try {
+    m = planerBetrieb(await bestandLesenStreng(store, sitzung.bestand), sitzung);
+  } catch {
+    return nein("pruefung-fehlgeschlagen");
+  }
+  if (!m) return nein("betrieb-unbekannt");
+  const heute = betriebstag(jetzt);
+  const TAG = /^\d{4}-\d{2}-\d{2}$/;
+  const gilt = rueckgaengigFaellig(m, heute, { abgeschlossen: (x) => monatAbgeschlossen(m, x) }).rest;
+  const eintraege = [];
+  for (const s of gilt) {
+    if (!istObjekt(s) || s.ym !== ym || s.art !== ERSETZEN_ART) continue;
+    const tage = planerSatzTage(s);
+    /* Je Änderung zwei Schlüssel (von und nach): ungerade Zahl, leer oder unlesbar → nicht anbieten (die Rücknahme würde ihn ohnehin ablehnen). */
+    if (!tage.length || tage.length % 2 !== 0 || !tage.every((d) => TAG.test(d))) continue;
+    const sortiert = [...tage].sort();
+    const sperre = planerSichtbarGrund(m, tage, heute, "rueckgaengig-ungueltig");
+    eintraege.push({ am: String(s.am || ""), uebernahme: s.id, ym: s.ym, anzahl: tage.length / 2, von: sortiert[0], bis: sortiert[sortiert.length - 1],
+      rueckgaengigBis: aufbewahrenBis(s.ym), gesperrt: sperre ? sperre.grund : null });
+  }
+  /* Neueste zuerst (die Zeit der Übernahme dient nur der Reihenfolge und geht nicht hinaus). */
+  eintraege.sort((x, y) => y.am.localeCompare(x.am) || String(x.uebernahme).localeCompare(String(y.uebernahme)));
+  return { status: 200, ausgang: "erfolg", spur: `Verbessern Rücknahme-Liste: ${eintraege.length} Einträge`,
+    daten: { ok: true, ym, eintraege: eintraege.map((x) => ({ uebernahme: x.uebernahme, ym: x.ym, anzahl: x.anzahl, von: x.von, bis: x.bis, rueckgaengigBis: x.rueckgaengigBis,
+      gesperrt: x.gesperrt })) } };
+}
+
+/**
  * Verteiler für daten.mjs.
  * @param {string} weg @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} e
  */
@@ -470,5 +515,6 @@ export function verbessernAktion(weg, e) {
   if (weg === "planer-verbessern-uebernahme") return verbessernUebernahme(e);
   if (weg === "planer-verbessern-rueckgaengig") return verbessernRueckgaengig(e);
   if (weg === "planer-verbessern-ablehnen") return verbessernAblehnen(e);
+  if (weg === "planer-verbessern-rueckgaengig-liste") return verbessernRueckgaengigListe(e);
   return Promise.resolve(nein("anfrage-ungueltig"));
 }
