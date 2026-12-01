@@ -9,7 +9,9 @@
    2. Seed (e2e/planer-seed.mjs, Kindprozess): je Viewport-Projekt ein eigener Raum (keine Schreibkonflikte zwischen parallelen Arbeitern)
       mit Betrieb A und B, Zugänge je Rolle; dazu je Projekt ein zweiter Raum mit demselben Seed nur für
       e2e/intelligence-planer-monatswechsel.spec.mjs (planerRaumMonatswechsel, Review #710 B-1: verschiedene Spec-Dateien desselben
-      Projekts laufen bei 2 Arbeitern parallel).
+      Projekts laufen bei 2 Arbeitern parallel); dazu je Projekt ein dritter Raum OHNE Intelligence-Steuerung nur für
+      e2e/intelligence-ki-grundlagen.spec.mjs (planerRaumGrundlagen: die Leitung richtet Frage, Hauptschalter und Pause in der Oberfläche ein;
+      keine Aufbau-Übernahme, weil der Planer dort erst nach der Einrichtung rechnet).
    3. Server: node --import e2e/uhr-vorlauf.mjs server.mjs (Produktions-Einstieg, gemeinsame Zeitbasis der Suite).
    4. Je Raum EINE Übernahme über die echten Wege (Leitung A: Vorschlag, eine Einteilung übernommen), damit die Rücknahme-Liste
       etwas zeigt (der Rückgängig-Datensatz ist ein reines Serverfeld; nur die Server-Aktion schreibt ihn).
@@ -28,7 +30,7 @@ import { PLANER_YM } from "./planer-seed.mjs";
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const PLANER_PORT = Number(process.env.E2E_PLANER_PORT || PORT + 1);
 export const PLANER_BASIS = `http://127.0.0.1:${PLANER_PORT}`;
-/** Umgebungsvariable mit { basis, raeume: { <Projekt>: { raum, codes } }, raeumeMonatswechsel: { <Projekt>: { raum, codes } } } für die
+/** Umgebungsvariable mit { basis, raeume: { <Projekt>: { raum, codes } }, raeumeMonatswechsel: …, raeumeGrundlagen: … } für die
     Testprozesse (nie ausgegeben). */
 export const PLANER_UMGEBUNG_VAR = "CENTRIC_E2E_PLANER";
 /** Raumname je Viewport-Projekt. */
@@ -37,6 +39,10 @@ export const planerRaum = (projekt) => `e2e-planer-${String(projekt).toLowerCase
     Rücknahme) und läuft bei 2 Arbeitern parallel zu den übrigen Planer-Specs desselben Projekts — eigener Bestand mit demselben Seed,
     keine gemeinsame Rücknahme-Liste, kein gemeinsamer Vorschlags-Stand. */
 export const planerRaumMonatswechsel = (projekt) => `e2e-planer-monat-${String(projekt).toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`;
+
+/** Eigener Raum je Viewport-Projekt für e2e/intelligence-ki-grundlagen.spec.mjs: geseedet OHNE Intelligence-Steuerung (Bedienweg der Leitung,
+    docs/acc45/KI-STEUERUNG-BEDIENWEG.md); die Spec schreibt dort und läuft parallel zu den übrigen Planer-Specs desselben Projekts. */
+export const planerRaumGrundlagen = (projekt) => `e2e-planer-grund-${String(projekt).toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`;
 
 /** Die Umgebung im Testprozess (null: nicht gestartet, z. B. Staging-Gate mit fremdem Container). */
 export function planerUmgebung(env = process.env) {
@@ -68,12 +74,14 @@ export async function planerTestumgebungStarten({ projekte, versatz, weg, dist }
   const pfeffer = "e2e-planer-pfeffer-" + zufall();
   const raeume = Object.fromEntries(projekte.map((p) => [p, planerRaum(p)]));
   const raeumeMonat = Object.fromEntries(projekte.map((p) => [p, planerRaumMonatswechsel(p)]));
+  const raeumeGrund = Object.fromEntries(projekte.map((p) => [p, planerRaumGrundlagen(p)]));
   /** Alle Räume (Seed und Übernahme aus dem Aufbau in jedem): [Bezeichnung für Fehlermeldungen, Raum]. */
   const alle = [...Object.entries(raeume), ...Object.entries(raeumeMonat).map(([p, r]) => [`${p} (Monatswechsel)`, r])];
   const seedEnv = { ...planerServerUmgebung({ daten, dist, admin, pfeffer, versatz }) };
   const geheim = await mkdtemp(path.join(tmpdir(), "centric-e2e-planercodes-")); weg.push(geheim);
   const codedatei = path.join(geheim, "codes.json");
-  execFileSync(process.execPath, [path.join(WURZEL, "e2e", "planer-seed.mjs"), codedatei, ...alle.map(([, r]) => r)], { cwd: WURZEL, env: seedEnv, stdio: "ignore" });
+  execFileSync(process.execPath, [path.join(WURZEL, "e2e", "planer-seed.mjs"), codedatei, ...alle.map(([, r]) => r), "--ohne-steuerung", ...Object.values(raeumeGrund)],
+    { cwd: WURZEL, env: seedEnv, stdio: "ignore" });
   const codes = JSON.parse(readFileSync(codedatei, "utf8"));
   const srv = spawn(process.execPath, planerServerArgumente(), { cwd: WURZEL, stdio: ["ignore", "ignore", "pipe"],
     env: planerServerUmgebung({ daten, dist, admin, pfeffer, versatz }) });
@@ -115,7 +123,8 @@ export async function planerTestumgebungStarten({ projekte, versatz, weg, dist }
       await j("/api/abmelden", {}, an.d.token).catch(() => {});
     }
     const umgebung = { basis: PLANER_BASIS, ym: PLANER_YM, raeume: Object.fromEntries(Object.entries(raeume).map(([p, r]) => [p, { raum: r, codes: codes[r] }])),
-      raeumeMonatswechsel: Object.fromEntries(Object.entries(raeumeMonat).map(([p, r]) => [p, { raum: r, codes: codes[r] }])) };
+      raeumeMonatswechsel: Object.fromEntries(Object.entries(raeumeMonat).map(([p, r]) => [p, { raum: r, codes: codes[r] }])),
+      raeumeGrundlagen: Object.fromEntries(Object.entries(raeumeGrund).map(([p, r]) => [p, { raum: r, codes: codes[r] }])) };
     process.env[PLANER_UMGEBUNG_VAR] = JSON.stringify(umgebung);
     return { umgebung, aufraeumen };
   } catch (x) {

@@ -70,11 +70,48 @@ function schreibenBestaetigt(a) {
 const mitSteuerung = (m, fn) => ({ ...m, einstellungen: { ...(m.einstellungen || {}), kiSteuerung: fn((m.einstellungen || {}).kiSteuerung || {}) } });
 const ersetzeMandant = (d, id, fn) => ({ ...d, mandanten: d.mandanten.map((m) => (m.id === id ? fn(m) : m)) });
 
+/** Teile der Steuerung, die `setzeKiGrundsteuerung` sendet (Voraussetzungen des Planers; src/komponenten/ki-grundlagen.jsx). Nie die
+    Pause des Betriebsrats, nie Funktionsschalter: deren Bedienweg ist offen (docs/acc45/KI-STEUERUNG-BEDIENWEG.md, E-1, E-4, E-5). */
+export const KI_GRUNDLAGEN_TEILE = Object.freeze(["betriebsratFrage", "betrieb", "leitungPause"]);
+
+/**
+ * Schreibt eine Absicht der Steuerung und bestätigt sie am zurückgelesenen Serverstand. `felder`: Teile, die bei einem Fehlschlag auf den
+ * Stand davor zurückgehen; `gestempelt`: Teile, die lokal bis zur Bestätigung den Stempel „ausstehend“ tragen (der Server ignoriert
+ * mitgeschickte Stempel). Pausen werden NICHT gestempelt: ihr Aufheben braucht den gesehenen Stempel (`am`, `nr`) als Compare-and-set.
+ */
+function steuerungSchreiben(k, s, absicht, felder, gestempelt, textOk) {
+  const { melde, upd } = k;
+  const id = s.session.mandantId;
+  const rolle = sitzRolle(k.sitz) || "leitung";
+  /* Vorläufige Anzeige: lesbar (mit Stempel „ausstehend“), bis der Serverstand zurückgelesen ist. Der Server ignoriert den Stempel. */
+  const lokal = { ...absicht };
+  for (const f of gestempelt) if (lokal[f]) lokal[f] = { ...lokal[f], am: "ausstehend", vonRolle: rolle };
+  const vorher = (((s.mandanten.find((m) => m.id === id) || {}).einstellungen || {}).kiSteuerung) || {};
+  const neu = (d) => ersetzeMandant(d, id, (m) => mitSteuerung(m, (st) => kiAbsichtAnwenden(st, lokal)));
+  const stelleHer = (d) => ersetzeMandant(d, id, (m) => mitSteuerung(m, (st) => {
+    const aus = { ...st };
+    for (const f of felder) if (absicht[f]) { if (vorher[f] === undefined) delete aus[f]; else aus[f] = vorher[f]; }
+    return aus;
+  }));
+  const mitServer = (stand) => (d) => ersetzeMandant(d, id, (m) => mitSteuerung(m, () => stand));
+  upd(neu);
+  return schreibenBestaetigt({
+    neu: neu(s), id, durch: sitzRolleText(k.sitz), melde,
+    bestaetigt: (m) => kiSteuerungBestaetigt(absicht, m.einstellungen ? m.einstellungen.kiSteuerung : null),
+    textOk,
+    bei: {
+      bestaetigt: (m) => upd(mitServer(m.einstellungen.kiSteuerung)),
+      abgelehnt: (m) => upd(m && m.einstellungen && m.einstellungen.kiSteuerung ? mitServer(m.einstellungen.kiSteuerung) : stelleHer),
+      zurueck: () => upd(stelleHer),
+    },
+  });
+}
+
 /**
  * @param {{ melde: (t: string) => void, ref: { current: any }, upd: (fn: (d: any) => any) => void, sitz?: any }} k
  */
 export function planerAktionen(k) {
-  const { melde, ref, upd } = k;
+  const { melde, ref } = k;
   const jetzt = () => ref && ref.current;
   const abgewiesen = (text) => { melde(text); return Promise.resolve({ ok: false, text }); };
   return {
@@ -85,30 +122,22 @@ export function planerAktionen(k) {
     setzePlanerSteuerung: (absicht) => {
       const s = jetzt();
       if (!s || !s.session || !Array.isArray(s.mandanten) || !absicht || typeof absicht !== "object") return abgewiesen("Die Änderung konnte nicht gesendet werden.");
-      const id = s.session.mandantId;
-      const rolle = sitzRolle(k.sitz) || "leitung";
-      /* Vorläufige Anzeige: lesbar (mit Stempel „ausstehend“), bis der Serverstand zurückgelesen ist. Der Server ignoriert den Stempel. */
-      const lokal = { ...absicht };
-      for (const f of ["planerSchalter", "planerModus"]) if (lokal[f]) lokal[f] = { ...lokal[f], am: "ausstehend", vonRolle: rolle };
-      const vorher = (((s.mandanten.find((m) => m.id === id) || {}).einstellungen || {}).kiSteuerung) || {};
-      const neu = (d) => ersetzeMandant(d, id, (m) => mitSteuerung(m, (st) => kiAbsichtAnwenden(st, lokal)));
-      const stelleHer = (d) => ersetzeMandant(d, id, (m) => mitSteuerung(m, (st) => {
-        const aus = { ...st };
-        for (const f of ["planerSchalter", "planerModus"]) if (absicht[f]) { if (vorher[f] === undefined) delete aus[f]; else aus[f] = vorher[f]; }
-        return aus;
-      }));
-      const mitServer = (stand) => (d) => ersetzeMandant(d, id, (m) => mitSteuerung(m, () => stand));
-      upd(neu);
-      return schreibenBestaetigt({
-        neu: neu(s), id, durch: sitzRolleText(k.sitz), melde,
-        bestaetigt: (m) => kiSteuerungBestaetigt(absicht, m.einstellungen ? m.einstellungen.kiSteuerung : null),
-        textOk: "Planer-Einstellung geändert. Sie wirkt erst, wenn der Planer freigegeben ist und alle Voraussetzungen erfüllt sind.",
-        bei: {
-          bestaetigt: (m) => upd(mitServer(m.einstellungen.kiSteuerung)),
-          abgelehnt: (m) => upd(m && m.einstellungen && m.einstellungen.kiSteuerung ? mitServer(m.einstellungen.kiSteuerung) : stelleHer),
-          zurueck: () => upd(stelleHer),
-        },
-      });
+      return steuerungSchreiben(k, s, absicht, ["planerSchalter", "planerModus"], ["planerSchalter", "planerModus"],
+        "Planer-Einstellung geändert. Sie wirkt erst, wenn der Planer freigegeben ist und alle Voraussetzungen erfüllt sind.");
+    },
+
+    /**
+     * Voraussetzungen des Planers im Betrieb (nur Leitung; der Server prüft Rolle und Inhalt): Frage nach der Vertretung, Hauptschalter,
+     * Pause der Leitung. Genau EIN Teil je Aufruf aus KI_GRUNDLAGEN_TEILE; alles andere wird nicht gesendet.
+     * @param {{ betriebsratFrage?: { antwort: "ja" | "nein" }, betrieb?: { an: boolean }, leitungPause?: { aktiv: boolean, am?: string, nr?: number } }} absicht
+     */
+    setzeKiGrundsteuerung: (absicht) => {
+      const s = jetzt();
+      if (!s || !s.session || !Array.isArray(s.mandanten) || !absicht || typeof absicht !== "object" || Array.isArray(absicht)) return abgewiesen("Die Änderung konnte nicht gesendet werden.");
+      const teile = Object.keys(absicht);
+      if (teile.length !== 1 || !KI_GRUNDLAGEN_TEILE.includes(teile[0]) || !absicht[teile[0]] || typeof absicht[teile[0]] !== "object" || Array.isArray(absicht[teile[0]]))
+        return abgewiesen("Diese Änderung ist hier nicht vorgesehen.");
+      return steuerungSchreiben(k, s, absicht, KI_GRUNDLAGEN_TEILE, ["betriebsratFrage", "betrieb"], "Voraussetzung des Planers geändert.");
     },
 
     /** Eine Einteilung anheften: der Planer ändert sie nicht (Leitung, Planung; der Server prüft Rolle und Einteilung). */
