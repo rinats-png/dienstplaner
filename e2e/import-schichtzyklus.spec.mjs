@@ -13,16 +13,21 @@
          am 2026-11-30 genehmigt): Personal → Importieren → Knopf → Datei → Zeitraum → Vorschau → Bestätigung → Übernahme;
          Tastaturweg (Fokus im Dialog, Escape schließt ohne Übernahme); axe WCAG 2.2 AA ohne Ausnahmen in Schritt Datei, Zeitraum
          und Vorschau, hell und dunkel; Gegenprobe über die API (Modell vorhanden, Zuordnungen unverändert).
-   Nur Projekt 1024x768 (schreibt Daten). zeit-ok: fester Prüfzeitraum weit in der Zukunft, Laufkennung nur als eindeutiger Raumname. */
+   Nur Projekt 1024x768 (schreibt Daten). zeit-ok: Prüfzeitraum relativ zu „heute“ (Berlin), Laufkennung nur als eindeutiger Raumname. */
 import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen } from "./hilfen.mjs";
 import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
+import { abnahmeHeute } from "./zeitbasis.mjs";                       // Berliner Betriebstag nach der gemeinsamen Zeitbasis (Uhr des Testservers)
 import { mappe } from "../pruefungen/import-parser-hilfen.mjs";
 
 const PROJEKT = "1024x768";
 const MK = "SzE2e";
 const MODELL = `Woche-${MK}`;
-/** Fester Montag weit in der Zukunft (auch bei versetzter Uhr des Testservers „ab morgen“, Juni: genug freie Sonntage im Jahr). */
-const VON = "2030-06-03", BIS = "2030-06-30";
+/** Prüfzeitraum relativ zu „heute“ (Berlin): vier Wochen ab dem ersten Montag im Juni des Folgejahres. Wie in pruefungen/import-schichtzyklus-uebernahme.test.js:
+    sicher in der Zukunft (nie Rückwirkung, auch bei versetzter Uhr des Testservers) und genug freie Sonntage in der Jahresbilanz
+    (§ 11 ArbZG: vor Mitte April meldet die Planprüfung sonst immer „knapp“). Beginn am Montag passt zum Wochenmodell (Tag 1 = Montag). */
+const plusTage = (s, n) => new Date(Date.parse(`${s}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const montagAb = (d) => { let x = d; while (new Date(`${x}T00:00:00Z`).getUTCDay() !== 1) x = plusTage(x, 1); return x; };
+const VON = montagAb(`${Number(abnahmeHeute().slice(0, 4)) + 1}-06-01`), BIS = plusTage(VON, 27);
 
 let xff = 0;
 async function api(pfad, { methode = "GET", rumpf, token, roh, typ } = {}) {

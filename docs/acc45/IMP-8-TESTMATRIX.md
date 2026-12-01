@@ -1,4 +1,4 @@
-# IMP-8 — Synthetische Testdateien und Testmatrix (20 Fälle)
+Browser: `e2e/import-schicht-fehler.spec.mjs` (siehe Nachtrag unten) |Browser: `e2e/import-schicht-fehler.spec.mjs` (siehe Nachtrag unten) |Browser: `e2e/import-schicht-fehler.spec.mjs` (siehe Nachtrag unten) |Browser: `e2e/import-schicht-fehler.spec.mjs` (siehe Nachtrag unten) |Browser: `e2e/import-schicht-fehler.spec.mjs` (siehe Nachtrag unten) |# IMP-8 — Synthetische Testdateien und Testmatrix (20 Fälle)
 
 Stand: 2026-11-19 (HTTP-Rest geschlossen; erste Fassung 2026-11-12, PR #215). Paket: `work-packages.json` IMP-8 („Synthetische Testdateien und Testmatrix (20 Fälle, je Unit/HTTP/E2E)“), Akzeptanz: „Alle Fälle aus der Anforderungsliste durch Tests belegt; keine echten Personendaten“. Abhängigkeit IMP-2 (integriert).
 Test: `pruefungen/imp8-testmatrix.test.js` (`npm run pruefung:imp8-testmatrix`, Teil der Kette `pruefung` und des Workflows `pruefung.yml`). Fixtures: `pruefungen/import-fixtures/`.
@@ -82,3 +82,7 @@ Die 20 Fälle oben gelten dem Personalimport. Für die Übernahme der Schichtmod
 | S07 | Faden: Zeitlimit, Absturz, falsche Antwort, Belegung, Speichergrenze; Differenz Faden = direkt; Umgebung (Drift) | belegt | belegt | – |
 | S08 | Wiederholschutz derselben Datei; Wiederverwendung eines gleichen Modells; Namenskonflikt | belegt | belegt | Z1 (Wiederholschutz) |
 | S09 | Oberflächen-Schicht gegen den echten Handler: Wahl nur aus `erlaubt`, Häkchen, Doppelklick, keine Namen in der Anzeige | – | belegt (`import-schicht-oberflaeche.test.js`, Einhängepunkt `import-schicht-einhaengen.test.js`) | belegt lokal 1024x768 (`e2e/import-schichtzyklus.spec.mjs` Z3a/Z3b) |
+
+## 8. Nachtrag 2026-12-01: Fehlerzustände des Schicht-Dialogs im Browser
+
+`e2e/import-schicht-fehler.spec.mjs` belegt S02 (E5, E6), S03 (E3), S04 (E1, E2, E4), S05 (E6a/b) und S06 (E8a–c) im Browser mit Meldungstext, Rückfalloption, ohne Personendaten, axe ohne Ausnahmen; Telefonbreite T1. Nachgestellt (Serverantwort per Route) sind 503 `ZU_VIEL_GLEICHZEITIG`, Schalter aus und 403; die Rollenprüfung selbst bleibt HTTP-belegt. Einzelheiten: `IMPORT-RESTLISTE-2026-12.md` §6.
