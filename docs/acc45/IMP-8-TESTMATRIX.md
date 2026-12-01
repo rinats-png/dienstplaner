@@ -74,11 +74,15 @@ Die 20 Fälle oben gelten dem Personalimport. Für die Übernahme der Schichtmod
 | Fall | Zweck | Unit | HTTP (echter Handler) | E2E |
 |---|---|---|---|---|
 | S01 | Upload → Analyse → Vorschau mit Prüfzeitraum (Prüfung im Faden) → Übernahme; Modell und Zuordnungen mit Server-Stempel; nur Geplantes geändert; Protokoll ohne Namen | Plan/Anwenden (`import-schichtzyklus-uebernahme.test.js`, Abschnitt Mutationen) | belegt (`import-schichtzyklus-uebernahme.test.js` „Ablauf“) | Server-Durchstich und Sichtbarkeit in der Pflege: `e2e/import-schichtzyklus.spec.mjs` Z1/Z2 (geschrieben, Lauf siehe PR); Dialog im Browser: Z3a (Tastatur, Escape, voller Weg bis Übernahme) und Z3b (axe ohne Ausnahmen, hell und dunkel), lokal 1024x768 grün; Rollen des Knopfs: `import-schicht-einhaengen.test.js` |
-| S02 | Modell/Zeile mit Arbeitszeitbefund nur ausdrücklich; unzulässige Wahl 422; veraltete Bestätigung 409 | – | belegt | offen |
-| S03 | Rückwirkung (Beginn heute): Vorgabe klären, ausdrücklich 422 | – | belegt | offen |
-| S04 | Zeitraum ungültig, Beginn außerhalb, Prüfumfang > 20.000 Personentage | Zeitraumtexte (`import-schicht-oberflaeche.test.js`) | belegt | offen |
-| S05 | Bestand nach der Vorschau geändert → 409, nichts geschrieben | – | belegt | offen |
-| S06 | Mandanten-/Personentrennung, Rollen SV/MA/BR 403, Schalter aus 404 | – | belegt | offen |
+| S02 | Modell/Zeile mit Arbeitszeitbefund nur ausdrücklich; unzulässige Wahl 422; veraltete Bestätigung 409 | – | belegt | teilweise (`e2e/import-schichtzyklus.spec.mjs` E5, E6a/b: Vorschau fehlt und veraltet 409 mit Meldung und Rückfall); **nicht im Browser:** Arbeitszeitbefund nur ausdrücklich, unzulässige Wahl 422 |
+| S03 | Rückwirkung (Beginn heute): Vorgabe klären, ausdrücklich 422 | – | belegt | belegt (`e2e/import-schichtzyklus.spec.mjs` E3: Rückwirkung, Beginn heute) |
+| S04 | Zeitraum ungültig, Beginn außerhalb, Prüfumfang > 20.000 Personentage | Zeitraumtexte (`import-schicht-oberflaeche.test.js`) | belegt | belegt (`e2e/import-schichtzyklus.spec.mjs` E1, E2, E4, T1: Zeitraum ungültig, Beginn außerhalb, Prüfumfang zu groß) |
+| S05 | Bestand nach der Vorschau geändert → 409, nichts geschrieben | – | belegt | belegt (`e2e/import-schichtzyklus.spec.mjs` E6a/b) |
+| S06 | Mandanten-/Personentrennung, Rollen SV/MA/BR 403, Schalter aus 404 | – | belegt | teilweise (`e2e/import-schichtzyklus.spec.mjs` E8a Schalter aus und E8b 403 nur als nachgestellte Serverantwort, E8c Vorgang unbekannt echt); **nicht im Browser:** Mandanten-/Personentrennung, Rollen SV/MA/BR 403 |
 | S07 | Faden: Zeitlimit, Absturz, falsche Antwort, Belegung, Speichergrenze; Differenz Faden = direkt; Umgebung (Drift) | belegt | belegt | – |
 | S08 | Wiederholschutz derselben Datei; Wiederverwendung eines gleichen Modells; Namenskonflikt | belegt | belegt | Z1 (Wiederholschutz) |
 | S09 | Oberflächen-Schicht gegen den echten Handler: Wahl nur aus `erlaubt`, Häkchen, Doppelklick, keine Namen in der Anzeige | – | belegt (`import-schicht-oberflaeche.test.js`, Einhängepunkt `import-schicht-einhaengen.test.js`) | belegt lokal 1024x768 (`e2e/import-schichtzyklus.spec.mjs` Z3a/Z3b) |
+
+## 8. Nachtrag 2026-12-01: Fehlerzustände des Schicht-Dialogs im Browser
+
+`e2e/import-schichtzyklus.spec.mjs` belegt S03, S04 und S05 vollständig, S02 und S06 nur teilweise (Tabelle §7) im Browser mit Meldungstext, Rückfalloption, ohne Personendaten, axe ohne Ausnahmen; Telefonbreite T1. **Nicht im Browser geprüft:** Arbeitszeitbefund nur ausdrücklich und unzulässige Wahl 422 (S02), Mandanten-/Personentrennung und Rollen SV/MA/BR 403 (S06; der 403 ist nur nachgestellt). Nachgestellt (Serverantwort per Route) sind 503 `ZU_VIEL_GLEICHZEITIG`, Schalter aus und 403; die Rollenprüfung selbst bleibt HTTP-belegt. Einzelheiten: `IMPORT-RESTLISTE-2026-12.md` §6.

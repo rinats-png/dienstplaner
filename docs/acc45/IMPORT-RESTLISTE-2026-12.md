@@ -29,8 +29,8 @@ Jede Zeile nennt den Beleg (Datei, Zeile oder Test). „Pin“ = Datei mit SHA-R
 | O-1 | **Browser-Breite der IMP-8-Fälle**: F02, F03, F04, F06, F08, F09, F10, F13 (UTF-16), F14, F17, F18, F20 nur Unit/HTTP | `IMP-8-TESTMATRIX.md` §6; `RELEASE-PROZESS.md` §10.3 Nr. 6 („Offen bleibt nur die Browser-Breite“) | nein (nur E2E) — **erledigt in diesem Inkrement (§5)**; F15/F16 (Zeilen-/Zellgrenzen, ZIP-Bombe) bleiben bewusst HTTP (Browser fügt nichts hinzu, Laufzeit) |
 | O-2 | **Telefonbreite**: Dateiimport im Browser nur bei 1024x768 geprüft, kein Lauf bei 390 px, kein axe dort, kein Überlauftest | `e2e/import-datei.spec.mjs:22,28` (`PROJEKT = "1024x768"`) | nein — **erledigt in diesem Inkrement (§5)**; dabei Befund P-2 (außerhalb des Imports) |
 | O-3 | **Datei-Hinweise des Parsers werden nicht angezeigt**: `ZEICHENSATZ_ERSATZ` („bitte Umlaute prüfen“), `DATUMSSYSTEM_1904`, `MAKROS_VERWORFEN`, `AUSGEBLENDETES_BLATT`, `ENDUNG_ABWEICHEND` usw. kommen beim Upload an (`server/funktionen/import.mjs:209`) und landen im Zustand (`src/lib/import-ablauf.js:150` `dateiHinweise`), aber keine Ansicht liest `dateiHinweise` (`grep -rn dateiHinweise src` → nur `import-ablauf.js`). Folge: eine nicht als UTF-8 gespeicherte Datei in einer anderen 8-Bit-Kodierung wird ohne sichtbaren Hinweis als Windows-1252 gelesen. | Quelltext oben; Vertrag §8 | **ja**: Anzeige gehört in `src/ansichten/import-datei.jsx` (gepinnt) → Pin-Antrag P-1 |
-| O-4 | Schicht-Dialog (A2) im Browser nur Gutweg; Fehlerpfade S02–S06 (Befund nur ausdrücklich, Rückwirkung, Zeitraum ungültig, 409 veraltet, Rollen) nur HTTP | `IMP-8-TESTMATRIX.md` §7 Spalte E2E „offen“ | nein (`import-schicht.jsx` nicht gepinnt); nächstes Inkrement |
-| O-5 | `e2e/import-schichtzyklus.spec.mjs` nutzt einen festen Kalenderzeitraum (`VON = "2030-06-03"`, Zeile 24) mit Ablaufdatum 2030 | Datei:Zeile | nein; Umstellung auf „relativ zu heute“ (nächster Montag in ≥ 6 Monaten, Monat mit freien Sonntagen) im Inkrement O-4 |
+| O-4 | Schicht-Dialog (A2) im Browser nur Gutweg; Fehlerpfade S02–S06 (Befund nur ausdrücklich, Rückwirkung, Zeitraum ungültig, 409 veraltet, Rollen) nur HTTP | `IMP-8-TESTMATRIX.md` §7 Spalte E2E „offen“ | nein (`import-schicht.jsx` nicht gepinnt) — **überwiegend erledigt im Folgeinkrement (§6)**: `e2e/import-schichtzyklus.spec.mjs` E1–E8, T1; **nicht im Browser geprüft:** Arbeitszeitbefund nur ausdrücklich und unzulässige Wahl 422 (S02), Mandanten-/Personentrennung und Rollen SV/MA/BR 403 (S06); Teilvorbehalt: 503 ZU_VIEL_GLEICHZEITIG, Schalter aus und 403 sind im Browser mit nachgestellter Serverantwort belegt (nicht herstellbar bzw. Rolle ohne Knopf), die Server-Seite bleibt HTTP-belegt |
+| O-5 | `e2e/import-schichtzyklus.spec.mjs` nutzt einen festen Kalenderzeitraum (`VON = "2030-06-03"`, Zeile 24) mit Ablaufdatum 2030 | Datei:Zeile | nein — **erledigt im Folgeinkrement (§6)**: Prüfzeitraum = vier Wochen ab dem ersten Montag im Juni des Folgejahres, gerechnet aus der Zeitbasis der Suite (`abnahmeHeute()`, `e2e/zeitbasis.mjs`) |
 | O-6 | IMP-8 Status `IN_PROGRESS`, `reviewt: false`; Fallliste nicht gegen eine Betreiberliste bestätigt (`IMPORT-PLAN.md` fehlt) | `work-packages.json` IMP-8 | Koordination, keine Technik |
 
 ## 3. Entscheidung nötig (nicht umgesetzt)
@@ -70,3 +70,31 @@ Läufe (lokal, 1 Arbeiter, `TZ` des Rechners, echter Testserver aus `e2e/global-
 | Mutation M1: Windows-1252-Rückfall durch UTF-8 ersetzt (`parser-kern.mjs` `dekodiere`) | B1 rot (Zeile „Müller-…, Jörg“ nicht gefunden), Rest nicht gelaufen (serial) |
 | Mutation M2: Dubletten-Erkennung in der Datei aus (`personen.mjs` `gleicheNr`) | B0–B2 grün, B3 rot („steht in der Datei mehrfach“ fehlt) |
 | Abschluss (beide Projekte, Mutationen zurückgenommen) | 8 passed (B0–B6, T1), 8 übersprungen (fremdes Projekt) |
+
+## 6. Folgeinkrement (O-4 und O-5): O-5 erledigt, O-4 überwiegend
+
+`e2e/import-schichtzyklus.spec.mjs` (neu): Fehlerzustände des Dialogs „Schichtmodelle aus Datei“ im Browser, je mit Meldungstext, Rückfalloption, Prüfung auf Personendaten, Bestandsgegenprobe und axe WCAG 2.2 AA ohne Ausnahmen (hell und dunkel). Im Betrieb und Ablauf der bestehenden Spec (Z0–Z3b), eigene Beschäftigte `SF-4711`; kein zusätzlicher Betrieb, kein zusätzlicher Zugangsaufruf, keine zusätzliche Browser-Anmeldung (Sitzung des Browsers aus dem API-Token der Leitung).
+
+| Fall | Zustand | Herkunft der Serverantwort |
+|---|---|---|
+| E1 | Zeitraum ungültig (Beginn nach Ende, leeres Datum): Meldung, Knopf gesperrt, Korrektur ⇒ Prüfung | Oberfläche (der Server wird nicht erreicht) |
+| E2 | Beginn außerhalb des Prüfzeitraums: Konflikt, „Übernehmen“ nicht wählbar; passender Zeitraum ⇒ Zuordnung übernommen | echt |
+| E3 | Rückwirkung (Beginn heute): Konflikt, „Übernehmen“ nicht wählbar; Übernahme legt nur das Modell an | echt |
+| E4 | Prüfumfang zu groß (422 `PRUEFUMFANG_ZU_GROSS`); kürzerer Zeitraum ⇒ Vorschau | echt |
+| E5 | Vorschau fehlt (409 `VORSCHAU_FEHLT`); neue Vorschau ⇒ Übernahme | echt |
+| E6a/b | Vorschau veraltet (409): andere Wahl am Server bzw. Betrieb geändert; neue Vorschau ⇒ Übernahme | echt |
+| E7 | Prüfung belegt (503 `ZU_VIEL_GLEICHZEITIG`); erneuter Versuch gelingt | **nachgestellt** (Wortlaut aus `server/funktionen/import.mjs`), Belegung des Prüffadens im Browserlauf nicht herstellbar |
+| E8a | Schalter aus (404) ⇒ Meldung, Rückfall Textimport | **nachgestellt** |
+| E8b | 403 `KEINE_BERECHTIGUNG` | **nachgestellt** (ohne Recht erscheint der Knopf gar nicht; die Serverseite ist per HTTP belegt) |
+| E8c | Vorgang unbekannt (404 `NICHT_GEFUNDEN`) ⇒ zurück zur Dateiwahl, neuer Versuch gelingt | echt |
+| T1 (390x844) | Zeitraum ungültig und Konflikt „Beginn außerhalb“: Meldung im Sichtfeld, kein waagrechtes Scrollen, axe; läuft im Projekt 1024x768 mit Fenstergröße 390x844 im selben Raum | echt |
+
+O-5: `e2e/import-schichtzyklus.spec.mjs` rechnet den Prüfzeitraum aus der Zeitbasis der Suite (`abnahmeHeute()`, `e2e/zeitbasis.mjs`, Uhr des Testservers): vier Wochen ab dem ersten Montag im Juni des Folgejahres. Die Aussagen von Z0–Z3b sind unverändert. Alle Daten der neuen Spec (auch die Rückwirkung „Beginn heute“) hängen an derselben Zeitbasis; mit `new Date()` stünde „heute“ vor dem Abnahmetag des Servers und die Rückwirkung würde nicht erkannt.
+
+Läufe (lokal, echter Testserver): `import-schichtzyklus.spec.mjs` 1024x768, 1 Arbeiter: 18 passed (Z0–Z3b, E0–E8c, T1). Mutation (erwarteter Meldungstext in E1 falsch, in der früheren eigenen Spec) ⇒ E1 rot. Lauf mit 2 Arbeitern (`E2E_WORKERS=2`, Projekte 1024x768 und 390x844) zusammen mit `lokale-abnahme-luecken`, `import-datei`, `import-datei-breite`, `import-schichtzyklus`, `hauptfunktionen-import`, `-personal-plan`, `-zeit-abrechnung`, `abnahme-a-ablauf` und `imp6-schichtmodelle`: 78 passed, 78 übersprungen (fremdes Projekt), 8,0 min, ohne 429. Die CI (alle Specs, alle Projekte) bleibt der maßgebliche Beleg für die Bremse.
+
+### Bremsen (CI #713: `lokale-abnahme-luecken` L0 `Zugang 429`, zweimal rot)
+
+Ursache nach Quelltext (`server/lib/schutz.mjs`, `server/funktionen/daten.mjs`): `/api/zugaenge` zählt je **Betreibersitzung** (`kennung`: `s:<Raum der Sitzung>`, nicht je X-Forwarded-For) mit 10 Aufrufen je 600 s (gleitend gewichtet: das Vorfenster zählt anteilig mit; danach Sperre 1800 s, steigend) und installationsweit 40 je 600 s. Jeder Arbeiter hat einen eigenen Betreiber-Raum und damit einen eigenen Zähler; die Specs eines Arbeiters teilen ihn. Zählt gleich: Raumlöschen, Übersicht, Sperren (`/api/bestand-anlegen` zählt hier nicht). Aufrufe je Lauf: `global-setup` 2 je Raum, `abnahme-a-ablauf` 2, `hauptfunktionen-import`, `-personal-plan`, `-zeit-abrechnung`, `imp6-schichtmodelle`, `import-datei`, `import-schichtzyklus` je 1, `import-datei-breite` 2, `lokale-abnahme-luecken` 2 = 16 (`retries: 0`). Das liegt nahe an der Grenze von 10 je Zähler; wegen der gleitenden Gewichtung genügt schon ein weiterer Aufruf je nach Verteilung der Dateien auf die Arbeiter. Gleiches gilt für `anmelden-code` (20 gelungene Anmeldungen je Code in 5 Minuten).
+
+Lösung: Die Fehlerzustände (E0–E8c, T1) liegen am Ende von `e2e/import-schichtzyklus.spec.mjs` im selben Betrieb (netto 0 zusätzliche Zugangsaufrufe gegenüber `main`/#712) und melden sich nicht im Browser an, sondern setzen den API-Token der Leitung aus Z0 als Sitzung des Reiters. Die Bremsen sind unverändert. Die frühere eigene Spec `import-schicht-fehler.spec.mjs` entfällt.
