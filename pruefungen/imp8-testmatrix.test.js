@@ -535,7 +535,7 @@ describe("IMP-8 Dateinamen, Spalten, nicht unterstützte Formate (F17–F20)", {
       expect(s.length).toBeLessThan(2000);
       for (const h of r.hinweise) {   // Vertrag §2 (E-4, 2026-12-01): der Hinweis nennt nur das Format, keinen Teil des Namens
         if (h.code === "ENDUNG_ABWEICHEND") expect(h.nachricht).toBe(ENDUNG_SATZ);
-        expect(h.nachricht).not.toContain("„.");
+        expect(h.nachricht).not.toContain("Dateiendung „");   // alte Form „Dateiendung „.xyz“ … nannte die Endung
       }
     }
   });
@@ -545,7 +545,7 @@ describe("IMP-8 Dateinamen, Spalten, nicht unterstützte Formate (F17–F20)", {
       expect(r.status, name.slice(0, 20)).toBe(201);
       for (const h of r.hinweise || []) {
         if (h.code === "ENDUNG_ABWEICHEND") expect(h.nachricht).toBe(ENDUNG_SATZ);
-        expect(h.nachricht).not.toContain("„.");
+        expect(h.nachricht).not.toContain("Dateiendung „");   // alte Form „Dateiendung „.xyz“ … nannte die Endung
       }
       expect(JSON.stringify(r)).not.toMatch(/passwd|boot\.ini|onerror/);
       V._zuruecksetzen();
