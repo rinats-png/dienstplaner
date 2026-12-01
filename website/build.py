@@ -342,51 +342,59 @@ def rotation_ring(size=420, dark=True):
     return "".join(o)
 
 
-def logo(size=30, wort=True, hell=True):
-    """Die Bildmarke. Sie trägt Klassen statt fester Farben und nimmt
-    dadurch die Werte der Fläche an, auf der sie liegt — dunkel auf
-    Papier, hell auf der Seitenleiste."""
-    return (f'<svg class="logo" width="{size}" height="{size}" viewBox="0 0 100 100" '
-            f'fill="none" aria-hidden="true" focusable="false">'
-            f'<rect class="lb" x="6" y="8" width="88" height="26" rx="13"/>'
-            f'<rect class="lm" x="6" y="37" width="88" height="26" rx="13"/>'
-            f'<rect class="lb" x="6" y="66" width="88" height="26" rx="13"/>'
-            f'<path class="lk" d="M92 26 C99 30 99 41 90 45 C78 50 62 44 50 47 '
-            f'C38 50 26 58 20 63 C13 69 13 78 20 82"/></svg>')
+# ── Marke (V4) ─────────────────────────────────────────────────────────────
+# Die C-Bildmarke und die Wortmarke sind die kanonischen SVG-Dateien der
+# Anwendung (public/centric-bildmarke.svg, centric-wortmarke.svg,
+# centric-wortmarke-hell.svg), byte-gleich nach assets/marke/ kopiert
+# (pruefungen/website-quelle.test.js gleicht sie ab). DESIGNSYSTEM: Wortmarke
+# immer als bereitgestelltes SVG, nicht als HTML-Text nachgebaut. Auf hellen
+# Flächen steht die dunkle Wortmarke, auf dunklen die helle; welche sichtbar
+# ist, entscheiden die Variablen --wm-dunkel und --wm-hell der Fläche.
+MARKE_DATEIEN = ["centric-bildmarke.svg", "centric-wortmarke.svg", "centric-wortmarke-hell.svg"]
+WORTMARKE_B, WORTMARKE_H = 268.8, 43
 
 
-def marke(size=26, hell=True):
-    """Bildmarke plus Wortmarke — die Wortmarke kommt aus der Schmalschrift."""
-    return (f'<span class="wortmarke">{logo(size)}'
-            f'<span class="wortmarke-text">CENTRIC</span></span>')
+def marke(size=26, alt="CENTRIC"):
+    """Bildmarke plus Wortmarke. `alt=""`, wenn der umgebende Verweis den Namen
+    schon trägt (aria-label) — sonst hört man „CENTRIC“ zweimal."""
+    h = 13 if size < 28 else 15
+    b = round(h * WORTMARKE_B / WORTMARKE_H, 1)
+    return (f'<span class="wortmarke">'
+            f'<img class="bildmarke" src="assets/marke/centric-bildmarke.svg" alt="" '
+            f'width="{size}" height="{size}">'
+            f'<img class="wm wm-dunkel" src="assets/marke/centric-wortmarke.svg" alt="{alt}" '
+            f'width="{b}" height="{h}">'
+            f'<img class="wm wm-hell" src="assets/marke/centric-wortmarke-hell.svg" alt="{alt}" '
+            f'width="{b}" height="{h}"></span>')
 
 
-# ── Schriften ──────────────────────────────────────────────────────────────
-# Drei Rollen: eine schmale Signalschrift für Überschriften (sie trägt lange
-# deutsche Komposita in großem Grad), eine Grotesk für den Fließtext und eine
-# Festbreitenschrift für alles Zählbare. Alle drei liegen als Datei bei.
+# ── Schrift (V4) ───────────────────────────────────────────────────────────
+# Inter, wie in der Anwendung (src/schrift.css, @fontsource-variable/inter,
+# OFL): eine variable Datei je Zeichensatz, Gewicht 100 bis 900. Nur
+# Lateinisch und Lateinisch erweitert — die Seite ist deutschsprachig.
 SCHRIFTEN = [
-    ("Signal", "Jura-Light.ttf", 300, "normal"),
-    ("Signal", "Jura-Medium.ttf", 500, "normal"),
-    ("Lauf", "InstrumentSans-Regular.ttf", 400, "normal"),
-    ("Lauf", "InstrumentSans-Bold.ttf", 700, "normal"),
-    ("Lauf", "InstrumentSans-Italic.ttf", 400, "italic"),
-    ("Zaehl", "GeistMono-Regular.ttf", 400, "normal"),
+    ("inter-latin-wght-normal.woff2",
+     "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, "
+     "U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"),
+    ("inter-latin-ext-wght-normal.woff2",
+     "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, "
+     "U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, "
+     "U+2C60-2C7F, U+A720-A7FF"),
 ]
 
 
 def schrift_css(einbetten=False):
     import base64
     o = []
-    for fam, datei, gew, stil in SCHRIFTEN:
+    for datei, bereich in SCHRIFTEN:
         if einbetten:
             roh = open(os.path.join(ASSETS_QUELLE, "fonts", datei), "rb").read()
-            src = ("url(data:font/ttf;base64,%s) format('truetype')"
+            src = ("url(data:font/woff2;base64,%s) format('woff2')"
                    % base64.b64encode(roh).decode())
         else:
-            src = f"url(fonts/{datei}) format('truetype')"
-        o.append(f"@font-face{{font-family:'{fam}';src:{src};"
-                 f"font-weight:{gew};font-style:{stil};font-display:swap}}")
+            src = f"url(fonts/{datei}) format('woff2')"
+        o.append(f"@font-face{{font-family:'Inter';src:{src};font-weight:100 900;"
+                 f"font-style:normal;font-display:swap;unicode-range:{bereich}}}")
     return "\n".join(o)
 
 
@@ -414,75 +422,51 @@ FOOTER = [
 ]
 
 
-def app_verweise(html):
-    """Hängt die Testen-Aufrufe auf die Anwendung um.
+# Der Weg in die Anwendung. Die Anwendung wertet beim Aufruf weder einen
+# Anker (#…) noch einen Pfad für die Anmeldung aus: Ohne Sitzung zeigt ihr
+# Einstieg (src/main.jsx) die Anmeldung mit dem Zugangscode, egal mit welchem
+# Anker sie geöffnet wird. Ausgewertet wird nur `?ansicht=` (src/verknuepfung.js,
+# PWA-Verknüpfungen) — für die Anmeldung nicht nötig. Deshalb führt jeder
+# Verweis auf die Startadresse der Anwendung, ohne Anker.
+# Einen Knopf „Testen“ gibt es nicht: Der öffentliche Selbststart und der
+# Demozugang der Anwendung sind abgeschaltet (CENTRIC_SELBSTSTART und
+# CENTRIC_DEMO nicht gesetzt, deploy/compose.yml). Einen Testzugang fragt man
+# über das Kontaktformular an.
+APP_EINSTIEG = APP + "/"
 
-    Nur die Knöpfe, deren Beschriftung ein Testversprechen ist — die
-    Vorführung, das Handbuch und der Support gehen weiter über die
-    Kontaktseite. Umgeschrieben wird am fertigen Markup, damit die
-    Inhalte selbst unangetastet bleiben und die Regel an einer Stelle
-    steht statt an dreiundfünfzig.
-    """
-    import re
-    muster = re.compile(
-        r'href="kontakt\.html#demo"([^>]*>\s*)'
-        r'(Kostenlos testen|30 Tage testen|Unverbindlich testen|Testen)\b')
-    return muster.sub(rf'href="{APP}/#testen"\1\2', html)
+# Sachlicher Hinweis vor der Markteinführung — auf jeder Seite unter dem Kopf.
+HINWEIS_VORABFASSUNG = ("<strong>Vor der Markteinführung:</strong> CENTRIC ist noch nicht "
+                        "allgemein buchbar. Preise und Leistungsumfang sind vorläufig.")
+
+THEMA_KNOPF = ('<button class="thema-knopf" id="thema-knopf" type="button" hidden '
+               'aria-label="Darstellung: wie System">'
+               '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+               '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/>'
+               '<path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg></button>')
 
 
-def layout(slug, title, desc, body, hero_dark=False):
-    halle_skripte = ('<script src="assets/vendor/three.min.js" defer></script>\n'
-                     '<script src="assets/halle.js" defer></script>'
-                     if slug == "index.html" else "")
-    aktiv = ' aria-current="page"'
-    nav = "".join(
-        '<a href="%s"%s>%s</a>' % (h, aktiv if h == slug else "", t)
-        for h, t in NAV)
-    cols = "".join(
-        '<div><h2>' + name + '</h2><ul>' +
-        "".join(f'<li><a href="{h}">{t}</a></li>' for h, t in links) + '</ul></div>'
-        for name, links in FOOTER)
-    body = app_verweise(body)
-    return f"""<!doctype html>
-<html lang="de">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title}</title>
-<meta name="description" content="{desc}">
-<meta name="theme-color" content="#EDF2F4">
-<meta property="og:title" content="{title}">
-<meta property="og:description" content="{desc}">
-<meta property="og:type" content="website">
-<meta property="og:locale" content="de_DE">
-<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="assets/style.css">
-</head>
-<body>
-<a class="skip" href="#inhalt">Zum Inhalt springen</a>
-
-<header class="kopf">
+def kopf_markup(nav):
+    return f"""<header class="kopf">
   <div class="wrap kopf-in">
-    <a class="marke" href="index.html" aria-label="CENTRIC — Startseite">{marke(24)}</a>
+    <a class="marke" href="index.html" aria-label="CENTRIC — Startseite">{marke(28, alt="")}</a>
     <nav class="nav" id="nav" aria-label="Hauptnavigation">{nav}</nav>
     <div class="kopf-akt">
-      <a class="btn nur-breit" href="{APP}/#anmelden">Anmelden</a>
-      <a class="btn btn-voll-akzent" href="{APP}/#testen">Testen</a>
-      <button class="burger" id="burger" aria-expanded="false" aria-controls="nav"
-              aria-label="Navigation öffnen"><span></span><span></span></button>
+      {THEMA_KNOPF}
+      <a class="btn btn-primary" href="{APP_EINSTIEG}">Anmelden</a>
+      <button class="burger" id="burger" type="button" aria-expanded="false" aria-controls="nav"
+              aria-label="Navigation öffnen"><span></span><span></span><span></span></button>
     </div>
   </div>
 </header>
+<div class="hinweis-band" role="note"><div class="wrap">{HINWEIS_VORABFASSUNG}</div></div>"""
 
-<main id="inhalt">
-{body}
-</main>
 
-<footer class="fuss">
+def fuss_markup(cols):
+    return f"""<footer class="fuss">
   <div class="wrap">
     <div class="fuss-oben">
       <div class="fuss-marke">
-        {marke(30)}
+        {marke(32)}
         <p>Dienstplanung für rotierende Schichtbetriebe. Der Plan wird gerechnet,
            nicht ausgerollt — vorwärts wie rückwärts, ohne Jahresgrenze.</p>
         <p class="fuss-adr">Centric UG (haftungsbeschränkt) · Berliner Straße 49 · 64839 Münster<br>
@@ -495,10 +479,52 @@ def layout(slug, title, desc, body, hero_dark=False):
       <p>Ohne Tracker · ohne Werbe-Cookies · Server in der EU</p>
     </div>
   </div>
-</footer>
+</footer>"""
+
+
+def fuss_spalten():
+    return "".join(
+        '<div><h2>' + name + '</h2><ul>' +
+        "".join(f'<li><a href="{h}">{t}</a></li>' for h, t in links) + '</ul></div>'
+        for name, links in FOOTER)
+
+
+def layout(slug, title, desc, body, hero_dark=False):
+    aktiv = ' aria-current="page"'
+    nav = "".join(
+        '<a href="%s"%s>%s</a>' % (h, aktiv if h == slug else "", t)
+        for h, t in NAV)
+    farbe = V4_FARBEN
+    return f"""<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<meta name="description" content="{desc}">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="{farbe["hell"]["bg"]}" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="{farbe["dunkel"]["bg"]}" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{desc}">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="de_DE">
+<link rel="icon" href="assets/marke/centric-bildmarke.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/thema.js"></script>
+</head>
+<body>
+<a class="skip" href="#inhalt">Zum Inhalt springen</a>
+
+{kopf_markup(nav)}
+
+<main id="inhalt">
+{body}
+</main>
+
+{fuss_markup(fuss_spalten())}
 
 <script src="assets/site.js" defer></script>
-{halle_skripte}
 </body>
 </html>
 """
@@ -547,15 +573,14 @@ def faq_liste(paare):
 
 
 def cta(titel="Sehen Sie Ihren eigenen Plan gerechnet",
-        text="Dreißig Tage testen, ohne Zahlungsdaten. Wir richten Ihren ersten "
-             "Standort gemeinsam ein — meist in unter einer Stunde."):
+        text="CENTRIC ist vor der Markteinführung und noch nicht allgemein buchbar. "
+             "Eine Vorführung oder einen Testzugang fragen Sie über das Kontaktformular an."):
     return f"""<section class="sect sect-cta dunkel">
   <div class="wrap">
     <div class="cta">
       <div class="cta-text"><p class="rail-lab">Nächster Schritt</p><h2>{titel}</h2><p>{text}</p></div>
       <div class="cta-akt">
-        <a class="btn btn-voll-akzent btn-gross" href="kontakt.html#demo">Kostenlos testen</a>
-        <a class="btn btn-gross" href="kontakt.html#demo">Vorführung buchen</a>
+        <a class="btn btn-primary btn-gross" href="kontakt.html#demo">Vorführung anfragen</a>
       </div>
     </div>
   </div>
@@ -623,43 +648,23 @@ seiten["index.html"] = dict(
          "jeder Gruppe. Jeder Tag wird gerechnet — vorwärts wie rückwärts, ohne Jahresgrenze. "
          "Für Sicherheitsdienste, Pflege, Klinik und Industrie.",
     body=f"""
-<section class="halle dunkel" id="halle">
-  <canvas id="halle-c" aria-label="Trommel mit den acht Bereichen der Anwendung über stillem Wasser — ziehen dreht sie"></canvas>
-  <div class="hud">
-    <div class="vignette"></div>
-    <div class="rahmen"></div>
-    <header class="mast">
-      <p class="kicker">CENTRIC · <b>Dienstplanung</b></p>
-      <h1>Ihr Dienstplan endet nicht im Dezember.</h1>
-    </header>
-    <div class="fokus">
-      <div class="zaehler"><span class="num" id="fokus-num">01</span><i>/</i><span id="fokus-total">08</span></div>
-      <div class="name" id="fokus-name">Funktionen</div>
-      <div class="punkte" id="fokus-punkte"></div>
-      <a class="fokus-link" id="fokus-link" href="funktionen.html">Bereich öffnen</a>
-    </div>
-    <p class="wink">Ziehen zum Erkunden</p>
-  </div>
-</section>
-
-<section class="sect">
+<section class="hero">
   <div class="wrap">
-    <p class="rail-lab">Das Prinzip</p>
-    <div>
-      <p class="lead">Andere Systeme rollen Dienstpläne aus und stoßen am Jahresende an
-        eine Grenze. CENTRIC speichert den Zyklus und den Startpunkt jeder Gruppe — und
-        rechnet daraus jeden Tag, vorwärts wie rückwärts, ohne Ende.</p>
-      <div class="hero-akt">
-        <a class="btn btn-voll-akzent btn-gross" href="kontakt.html#demo">30 Tage testen</a>
-        <a class="btn btn-gross" href="funktionen.html">Funktionen ansehen</a>
-      </div>
+    <p class="eyebrow tint">CENTRIC · Dienstplanung</p>
+    <h1>Ihr Dienstplan endet nicht im Dezember.</h1>
+    <p class="lead">Andere Systeme rollen Dienstpläne aus und stoßen am Jahresende an
+      eine Grenze. CENTRIC speichert den Zyklus und den Startpunkt jeder Gruppe — und
+      rechnet daraus jeden Tag, vorwärts wie rückwärts, ohne Ende.</p>
+    <div class="hero-akt">
+      <a class="btn btn-primary btn-gross" href="kontakt.html#demo">Vorführung anfragen</a>
+      <a class="btn btn-gross" href="funktionen.html">Funktionen ansehen</a>
     </div>
   </div>
 </section>
 
 <div class="instrument-w">
   <div class="instrument">
-    <div class="wrap instrument-leiste">
+    <div class="instrument-leiste">
       <div class="i-stand">
         <span class="rail-lab">Gerechnet für</span>
         <p class="i-datum" id="p-datum" aria-live="polite">August 2026</p>
@@ -674,7 +679,7 @@ seiten["index.html"] = dict(
       <p class="i-notiz">Kein Rollout, kein Horizont —<br>jedes Datum wird gerechnet.</p>
     </div>
     {hero_plan()}
-    <div class="wrap i-legende">
+    <div class="i-legende">
       <span><i class="m f"></i> Früh</span><span><i class="m s"></i> Spät</span>
       <span><i class="m n"></i> Nacht</span><span><i class="m o"></i> frei</span>
       <span class="i-regel">Zyklus 24 Tage · sechs Gruppen · Versatz +4</span>
@@ -763,9 +768,9 @@ seiten["index.html"] = dict(
   <li><span class="nr">01</span><h3>Standorte und Regeln</h3>
       <p>Betrieb, Standorte und Einheiten anlegen. Das Bundesland entscheidet über die
          Feiertage — deshalb wird jeder Standort einzeln geführt.</p></li>
-  <li><span class="nr">02</span><h3>Personal einlesen</h3>
-      <p>Bestehende Liste importieren oder einzeln anlegen. Wochenstunden, Teilzeit,
-         Qualifikationen und Zugangsart in einem Durchgang.</p></li>
+  <li><span class="nr">02</span><h3>Personal anlegen</h3>
+      <p>Personen mit Wochenstunden, Teilzeit, Qualifikationen und Zugangsart anlegen.
+         Das Einlesen einer bestehenden Liste per Datei ist in Vorbereitung.</p></li>
   <li><span class="nr">03</span><h3>Modell und Startpunkt</h3>
       <p>Ein Rotationsmodell wählen, den Gruppen ihren Startpunkt geben — ab hier steht
          der Plan für jeden Tag, rückwärts wie vorwärts.</p></li>
@@ -784,24 +789,6 @@ seiten["index.html"] = dict(
           f'<a href="branchen.html#{p["id"]}">Ansehen</a></article>'
           for p in PAKETE) + "</div>")}
 
-{sect('''<p class="rail-lab">Aus dem Betrieb</p>
-<div class="stimmen">
-  <figure><blockquote>Wir haben acht Objekte und vorher acht Excel-Dateien gehabt. Der
-    Unterschied ist nicht die Zeitersparnis — es ist, dass der Sachkundenachweis jetzt
-    sperrt, statt dass ihn jemand übersieht.</blockquote>
-    <figcaption><b>Leitung Einsatzplanung</b><span>Sicherheitsdienst · 74 Kräfte ·
-    8 Objekte</span></figcaption></figure>
-  <figure><blockquote>Die Fachkraftquote wird je Dienst geprüft, nicht je Schicht. Das
-    klingt nach einer Kleinigkeit und ist der ganze Unterschied zur Prüfung durch die
-    Heimaufsicht.</blockquote>
-    <figcaption><b>Pflegedienstleitung</b><span>Vollstationäre Pflege ·
-    3 Wohnbereiche</span></figcaption></figure>
-  <figure><blockquote>Der Betriebsrat hat einen eigenen, lesenden Zugang und das Protokoll.
-    Seitdem diskutieren wir über Modelle statt über Zahlen.</blockquote>
-    <figcaption><b>Werkleitung</b><span>Konti-Betrieb · 5 Gruppen ·
-    212 Beschäftigte</span></figcaption></figure>
-</div>''', "sect-nacht")}
-
 {sect(f'''<div class="split split-eng">
   <div>
     <p class="eyebrow tint">Preise</p>
@@ -814,7 +801,7 @@ seiten["index.html"] = dict(
       <li>Basis 89 € · Business 159 € · Enterprise 279 € je Monat für den Betrieb</li>
       <li>Standorte im Kontingent sind kostenfrei, unabhängig von ihrer Größe</li>
       <li>Zugänge für den Betriebsrat sind kostenfrei</li>
-      <li>30 Tage testen, monatlich kündbar, Datenmitnahme jederzeit</li>
+      <li>Vorläufige Preise — CENTRIC ist noch nicht allgemein buchbar</li>
     </ul>
     <a class="btn btn-primary" href="preise.html">Preise und Rechner</a>
   </div>
@@ -832,7 +819,7 @@ seiten["index.html"] = dict(
       faq_liste([
           ("Müssen wir unseren bestehenden Plan neu aufbauen?",
            "Nein. Sie tragen das Modell ein, das Sie ohnehin fahren — Zyklus und Startpunkt "
-           "je Gruppe. Bestehende Abweichungen und Abwesenheiten lesen wir als Liste ein."),
+           "je Gruppe. Ein Dateiimport für bestehende Listen ist in Vorbereitung."),
           ("Was passiert am Jahresende?",
            "Nichts. Es gibt keine Jahresgrenze, weil nichts ausgerollt wird. Der 14. März "
            "in vier Jahren wird genauso gerechnet wie der morgige Tag."),
@@ -939,7 +926,7 @@ seiten["funktionen.html"] = dict(
 {sect(f'''{kopfzeile("Zugriff", "Sechs Rollen, gestaffelte Tiefe",
       "Jeder sieht genau so viel, wie er zu verantworten hat. Der Betreiber der Software "
       "sieht ausschließlich Zahlen — niemals Namen, niemals Dienstpläne.")}
-<div class="tabelle-w"><table class="tab">
+<div class="tabelle-w" tabindex="0" role="region" aria-label="Tabelle, seitlich verschiebbar"><table class="tab">
 <thead><tr><th>Rolle</th><th>Kürzel</th><th>Was diese Rolle darf</th></tr></thead>
 <tbody>{"".join(f"<tr><td><strong>{n}</strong></td><td><span class='kurz'>{k}</span></td>"
                 f"<td>{t}</td></tr>" for n, k, t in ROLLEN)}</tbody>
@@ -956,10 +943,10 @@ lesend — Pläne und Protokoll, keine Bearbeitung.</p>''', "", "rollen")}
         <li>Ihre Dienstarten mit Start, Ende und Pause</li>
         <li>Das Rotationsmodell, das Sie heute fahren</li></ul></div>
       <div class="karte"><h3>Was wir übernehmen</h3><ul class="tick">
-        <li>Einlesen der Personalliste aus Tabelle oder Vorsystem</li>
+        <li>Übernahme der Personalliste (der Dateiimport ist in Vorbereitung)</li>
         <li>Aufsetzen des Rotationsmodells samt Startpunkten</li>
         <li>Ersteinstellung der Arbeitszeitregeln für Ihre Branche</li>
-        <li>Schulung für Planer, ein Termin, meist 90 Minuten</li>
+        <li>Schulung für Planer</li>
         <li>Begleitung durch den ersten freigegebenen Monat</li></ul></div>
       </div>''', "sect-hell", "einrichtung")}
 
@@ -1022,7 +1009,7 @@ def tarif_tafel():
         f' · {mehrzahl(s["standorte_inkl"], "Standort", "Standorte")} beliebiger Größe</p>'
         f'<ul class="tick">{"".join(f"<li>{x}</li>" for x in s["leistungen"])}</ul>'
         f'<a class="btn {"btn-voll-akzent" if s["id"] == "pro" else ""} btn-voll" '
-        f'href="kontakt.html#demo">30 Tage testen</a></div>'
+        f'href="kontakt.html#demo">Angebot anfragen</a></div>'
         for s in STUFEN)
     return f'<div class="tarif-tafel">{sp}</div>'
 
@@ -1040,6 +1027,8 @@ seiten["preise.html"] = dict(
                 "Umsatzsteuer.", tag="h1"), "sect-titel")}
 
 {sect(tarif_tafel() +
+      '<p class="klein mitte"><strong>Vorläufige Preise.</strong> CENTRIC ist noch nicht '
+      'allgemein buchbar; abgerechnet wird erst nach Vertragsschluss.</p>'
       '<p class="klein mitte">Innerhalb des Kontingents kostet ein Standort nichts, '
       'unabhängig von seiner Größe. Wer an einem Ort wächst, zahlt dafür nie mehr — '
       'erst ein <em>weiterer</em>, eigenständiger Standort macht einen Unterschied.</p>')}
@@ -1061,7 +1050,7 @@ seiten["preise.html"] = dict(
     <p class="ra-summe"><span id="summe">—</span> <em>€</em></p>
     <dl class="ra-zeilen" id="zeilen"></dl>
     <p class="ra-kopf" id="jekopf"></p>
-    <a class="btn btn-primary btn-voll" href="kontakt.html#demo">Unverbindlich testen</a>
+    <a class="btn btn-primary btn-voll" href="kontakt.html#demo">Angebot anfragen</a>
   </aside>
 </div>
 <p class="klein">Vorgeschlagen wird die kleinste Stufe, die Ihre Planer-Zugänge ohne
@@ -1075,7 +1064,7 @@ das — auch wenn es die kleinere ist.</p>''', "sect-hell", "rechner")}
       "Die größten Standorte zählen automatisch ins Kontingent; ausgewählt werden muss "
       "nichts. Was darüber hinausgeht, wird nach der Personenzahl dieses einen Standorts "
       "eingestuft, nicht nach der des ganzen Betriebs.")}
-<div class="tabelle-w"><table class="tab">
+<div class="tabelle-w" tabindex="0" role="region" aria-label="Tabelle, seitlich verschiebbar"><table class="tab">
 <thead><tr><th>Größe des zusätzlichen Standorts</th><th>Zuschlag je Monat</th></tr></thead>
 <tbody>{"".join(
     f"<tr><td>{lab}</td><td><strong>"
@@ -1127,8 +1116,9 @@ Planer-Zugang kostet {ZUSATZ_PLANER} € im Monat, unabhängig von der Betriebsg
            "größten Standorte zählen dabei automatisch ins Kontingent — auswählen "
            "müssen Sie nichts."),
           ("Gibt es eine Mindestlaufzeit?",
-           "Nein. CENTRIC ist monatlich kündbar. Die Testphase läuft 30 Tage und erfordert "
-           "keine Zahlungsdaten."),
+           "Vorgesehen ist: keine Mindestlaufzeit, monatlich kündbar, vorher 30 Tage testen "
+           "ohne Zahlungsdaten. CENTRIC ist vor der Markteinführung und noch nicht allgemein "
+           "buchbar; einen Testzugang fragen Sie über das Kontaktformular an."),
           ("Wie wird abgerechnet?",
            "Monatlich per Rechnung an den Betrieb, mit getrennt ausgewiesenen Posten für "
            "Grundgebühr, zusätzliche Planer-Zugänge, Standortzuschläge und Branchenpakete (noch nicht buchbar). "
@@ -1142,8 +1132,8 @@ Planer-Zugang kostet {ZUSATZ_PLANER} € im Monat, unabhängig von der Betriebsg
       ]), "sect-hell")}
 
 {cta("Rechnen Sie mit Ihren eigenen Zahlen",
-     "Nennen Sie uns Standorte, Personen und Branche — Sie bekommen ein verbindliches "
-     "Angebot, meist am selben Tag.")}
+     "Nennen Sie uns Standorte, Personen und Branche — Sie bekommen ein Angebot "
+     "zu den dann geltenden Preisen.")}
 """)
 
 # ── Sicherheit ──────────────────────────────────────────────────────────────
@@ -1245,7 +1235,7 @@ seiten["sicherheit.html"] = dict(
 
 {cta("Prüfen Sie uns vor der Unterschrift",
      "Wir schicken AV-Vertrag, TOM-Verzeichnis und Unterauftragsverarbeiter vorab — "
-     "damit Ihr Datenschutzbeauftragter entscheiden kann, bevor Sie testen.")}
+     "damit Ihr Datenschutzbeauftragter entscheiden kann, bevor Daten eingestellt werden.")}
 """)
 
 # ── Über uns ────────────────────────────────────────────────────────────────
@@ -1304,7 +1294,6 @@ seiten["ueber-uns.html"] = dict(
   <div><strong>24</strong><span>Tage im Beispielzyklus — beliebig viele sind möglich</span></div>
   <div><strong>6</strong><span>Rollen vom Betreiber bis zum Betriebsrat</span></div>
   <div><strong>{len(PAKETE)}</strong><span>Branchenpakete in Vorbereitung auf einem gemeinsamen Rechenkern</span></div>
-  <div><strong>261</strong><span>Selbsttests, nachgezählt aus dem Prüflauf</span></div>
 </div>''')}
 
 {sect(kopfzeile("Arbeiten bei CENTRIC", "Kleines Team, lange Entscheidungen",
@@ -1464,17 +1453,16 @@ seiten["faq.html"] = dict(
          "Datenschutz und Mitbestimmung.",
     body=f"""
 {sect(kopfzeile("Häufige Fragen", "Antworten, bevor Sie fragen müssen",
-                "Ist Ihre Frage nicht dabei, schreiben Sie uns — wir antworten am selben "
-                "Werktag.", tag="h1"), "sect-titel")}
+                "Ist Ihre Frage nicht dabei, schreiben Sie uns.", tag="h1"), "sect-titel")}
 
 {sect('<h2>Einführung</h2>' + faq_liste([
     ("Wie lange dauert die Einrichtung?",
-     "Der erste Standort steht meist in unter einer Stunde. Was Zeit kostet, ist nicht die "
-     "Software, sondern die Klärung der eigenen Regeln — Mindestbesetzung, Qualifikationen, "
+     "Was Zeit kostet, ist meist nicht die Software, sondern die Klärung der eigenen Regeln — Mindestbesetzung, Qualifikationen, "
      "Grenzwerte. Diese Klärung nehmen wir Ihnen nicht ab, aber wir führen durch sie hindurch."),
     ("Können wir unsere Personalliste übernehmen?",
-     "Ja. Eine Tabelle mit Name, Eintritt, Wochenstunden und Einheit reicht. Qualifikationen "
-     "und Zugangsarten lassen sich im selben Durchgang zuordnen."),
+     "Der Dateiimport für Personallisten ist in Vorbereitung und noch nicht freigeschaltet. "
+     "Bis dahin werden Personen in der Anwendung angelegt, mit Wochenstunden, Einheit, "
+     "Qualifikationen und Zugangsart."),
     ("Müssen wir unser Rotationsmodell ändern?",
      "Nein. Sie tragen das Modell ein, das Sie fahren. CENTRIC bringt Vorlagen für gängige "
      "Drei-, Vier- und Fünfgruppenmodelle sowie Vollkonti-Vorlagen mit, aber jeder eigene Zyklus über "
@@ -1512,7 +1500,8 @@ seiten["faq.html"] = dict(
      "mitplanen, und wie viele eigenständige Standorte er führt. Beides ist im "
      "Kontingent der Stufe enthalten; nur was darüber liegt, kostet extra."),
     ("Gibt es eine Mindestlaufzeit?",
-     "Nein, monatlich kündbar. Die Testphase läuft 30 Tage ohne Zahlungsdaten."),
+     "Vorgesehen: monatlich kündbar, vorher 30 Tage testen ohne Zahlungsdaten. Noch ist "
+     "CENTRIC nicht allgemein buchbar."),
     ("Was kostet ein Zugang für den Betriebsrat?",
      "Nichts. Der rein lesende Prüfzugang ist in allen Stufen kostenfrei."),
     ("Kommen wir mit unseren Daten wieder heraus?",
@@ -1539,7 +1528,7 @@ seiten["faq.html"] = dict(
 # ── Kontakt ─────────────────────────────────────────────────────────────────
 seiten["kontakt.html"] = dict(
     title="Kontakt — CENTRIC",
-    desc="Vorführung buchen, Test starten, AV-Unterlagen anfordern oder Support erreichen.",
+    desc="Vorführung oder Testzugang anfragen, AV-Unterlagen anfordern oder Support erreichen.",
     body=f"""
 {sect(kopfzeile("Kontakt", "Sprechen Sie mit jemandem, der plant",
                 "Keine Warteschleife, keine Ticketnummer für die erste Frage. Werktags "
@@ -1583,11 +1572,9 @@ seiten["kontakt.html"] = dict(
   <aside class="k-seite">
     <div class="karte" id="anmelden">
       <h3>Anmelden</h3>
-      <p>Verwaltende Zugänge melden sich mit E-Mail-Adresse und Passwort an;
-         „Passwort vergessen" schickt einen Link zum Neusetzen. Beschäftigte ohne
-         hinterlegte Adresse nutzen ihren Zugangscode — verloren? Die Planung stellt
-         ihn in der Personalliste in zwei Klicks neu aus.</p>
-      <p><a class="btn" href="{APP}/#anmelden">Zur Anmeldung</a></p>
+      <p>Die Anmeldung in der Anwendung läuft über den Zugangscode, den Ihr Betrieb
+         ausgegeben hat. Ist er verloren, stellt die Planung ihn neu aus.</p>
+      <p><a class="btn" href="{APP_EINSTIEG}">Zur Anmeldung</a></p>
       <p><a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
     </div>
     <div class="karte" id="support">
@@ -1824,8 +1811,8 @@ beschrifteten Formularfeldern</li>
 </ul>
 
 <h2>Bekannte Einschränkungen</h2>
-<p>Die Trommel auf der Startseite wird mit dem Zeiger gedreht. Alle Bereiche, die sie zeigt,
-sind ebenso über die Hauptnavigation erreichbar.</p>
+<p>Geprüft wird automatisiert (axe-core, WCAG 2.2 A und AA, hell und dunkel, 320 bis 1280
+Pixel Breite). Eine Prüfung mit Hilfsmitteln wie Screenreadern durch Betroffene steht noch aus.</p>
 
 <h2>Rückmeldung</h2>
 <p>Sind Ihnen Barrieren aufgefallen, schreiben Sie an
@@ -1856,69 +1843,51 @@ Vielleicht hilft einer dieser Wege weiter.</p>
 
 CSS = """
 /* ══════════════════════════════════════════════════════════════════════════
-   CENTRIC — Website
+   CENTRIC — Website, Gestaltung V4
 
-   Haltung: durchgehender Betrieb. Der Grund ist Nacht, in ihn sind Bögen aus
-   Papier eingelegt — der Aushang ist das Licht. Aufgebaut wie ein Planbogen:
-   links eine Beschriftungsspalte, rechts das Feld, dazwischen eine
-   durchlaufende Haarlinie. Es gibt keine schwebenden Karten und keine runden
-   Ecken; rund ist auf dieser Seite ausschließlich eine Schicht.
+   Dieselbe Marke und dieselben Tokens wie die Anwendung (src/v4/tokens.js,
+   design/v4-glass/DESIGNSYSTEM.md): Grund, Fläche, Text, Akzent und Fokus
+   in Hell und Dunkel. Die Werte stehen in build.py (V4_FARBEN) und werden
+   hier als Variablen eingesetzt; pruefungen/website-quelle.test.js gleicht
+   sie mit der Anwendung ab.
 
-   Schrift: Signal (schmale Signalschrift, trägt lange Komposita groß),
-   Lauf (Grotesk für Fließtext), Zaehl (Festbreite für alles Zählbare).
+   Erscheinungsbild: ohne Wahl folgt die Seite dem System; eine feste Wahl
+   (Knopf im Kopf, gemerkt je Gerät) hat Vorrang. Ohne Skript gilt das
+   System. Weniger Glas als die Anwendung: opake Flächen, nur der Kopf
+   ist leicht durchscheinend.
+
+   Schrift: Inter (OFL), lokal, eine variable Datei je Zeichensatz.
    ══════════════════════════════════════════════════════════════════════════ */
 
-/* ── Nachtgrund: die Grundeinstellung der ganzen Seite ── */
 :root{
-  /* Übernommen aus src/farben.js der Anwendung, Satz C — der helle
-     Modus. Inhalt liegt auf Papier, der Grund ist einen Hauch
-     zurückgenommen, und die Hierarchie kommt aus der dunklen
-     Seitenleiste und der Typografie, nicht aus Rändern um jedes
-     Kästchen. Genau so ist diese Seite aufgebaut. */
-  --grund:#EDF2F4;              /* bg */
-  --flaeche:#FFFFFF;            /* flaeche · das Papier */
-  --still:#E1EAEE;              /* flaecheStill · Sea Salt */
-  --tief:#001619;               /* sidebarTief · Blue Charcoal */
-  --sidebar:#071317;            /* sidebar · Midnight Edition */
-  --text:#071317;               /* 14,55:1 */
-  --text-dim:#3D4E55;
-  --text-schwach:#5B6B72;
-  --linie:#BCCDD4;              /* line */
-  --linie-weich:#CBDAE0;        /* lineSoft */
-  --linie-stark:#9DB3BC;        /* lineStark */
-  --akzent:#017070;             /* accent · 4,56:1 */
-  --akzent-hell:#028E8E;        /* accentHi */
-  --akzent-tief:#023441;        /* accentDeep · Natural Indigo */
-  --glanz:#50E8F4;              /* accentGlanz — nur auf Dunkel */
-  --akzent-flaeche:#DFF0F0;     /* accentLight */
-  --auf-akzent:#FFFFFF;         /* 5,91:1 auf dem Akzent */
-  --ok:#0E6B45; --warn:#955410; --danger:#4E0401; --violett:#316C81;
-  /* Schichtarten aus derselben Sammlung, Helligkeit fällt zur Nacht hin */
-  --fruh:#02A0A0; --spat:#017070; --nachtm:#023441;
-  --frei:#CBDAE0;              /* lineSoft — freie Zeiten treten zurück */
-  --leucht:none;                /* Leuchten gehört auf Dunkel, nicht aufs Papier */
-
-  --wrap:1280px;
-  --pad:clamp(20px,4vw,44px);
+__TOKENS_HELL__
+  --wrap:1240px;
+  --pad:clamp(16px,4vw,44px);
   --rail:150px;
   --spalt:40px;
   --rand:max(var(--pad), calc((100vw - var(--wrap)) / 2 + var(--pad)));
-
-  --sig:"Signal","Jura",system-ui,sans-serif;
-  --lauf:"Lauf","Helvetica Neue",Arial,sans-serif;
-  --zaehl:"Zaehl",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  --r-klein:8px; --r-mittel:12px; --r-gross:18px; --r-pille:999px;
+  --ziel:44px;
+  --schrift:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
+  --sig:var(--schrift); --lauf:var(--schrift); --zaehl:var(--schrift);
+  color-scheme:light;
 }
-
-/* ── Papierbogen: dieselben Rollen, andere Werte ──
-   Die abgedunkelten Akzente stammen aus dem Farbschema der Anwendung; die
-   Originaltöne tragen auf Sea Salt keinen Text (2,48:1 statt 4,5:1). */
-
+@media (prefers-color-scheme:dark){
+  :root:not([data-thema="hell"]){
+__TOKENS_DUNKEL__
+    color-scheme:dark;
+  }
+}
+:root[data-thema="dunkel"]{
+__TOKENS_DUNKEL__
+  color-scheme:dark;
+}
 
 *,*::before,*::after{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%; scroll-behavior:smooth; scroll-padding-top:96px}
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
-  *,*::before,*::after{animation:none!important; transition-duration:.01ms!important}
+  *,*::before,*::after{animation:none!important; transition:none!important}
   .p-gitter{transform:none!important}
   .p-gitter .m{opacity:1!important}
 }
@@ -1927,9 +1896,9 @@ body{
   margin:0;
   background:var(--grund);
   color:var(--text);
-  font-family:var(--lauf);
+  font-family:var(--schrift);
   font-size:17px;
-  line-height:1.62;
+  line-height:1.6;
   -webkit-font-smoothing:antialiased;
   font-variant-numeric:tabular-nums;
 }
@@ -1939,244 +1908,171 @@ p{margin:0 0 1em}
 ul{margin:0 0 1em; padding-left:1.1em}
 
 h1,h2,h3{
-  font-family:var(--sig);
-  font-weight:300;
-  line-height:1.06;
-  letter-spacing:.015em;
+  font-family:var(--schrift);
+  font-weight:650;
+  line-height:1.12;
+  letter-spacing:-.022em;
   text-wrap:balance;
-  margin:0 0 .34em;
+  margin:0 0 .4em;
+  overflow-wrap:break-word;
+  hyphens:auto;
 }
-h1{font-size:clamp(2.3rem,1.5rem + 3.4vw,4.3rem);
-  text-shadow:var(--leucht)}
-h2{font-size:clamp(1.75rem,1.25rem + 2.1vw,3rem);
-  text-shadow:var(--leucht)}
-h3,.zelle h2,.artikel h2,h2.tf-name{font-size:clamp(1.12rem,1.02rem + .5vw,1.4rem);
-  font-weight:500; line-height:1.2; margin-bottom:.5em}
-/* Die Stufe einer Überschrift beschreibt die Gliederung, nicht die Größe.
-   Auf zwei Seiten steht eine Kartengruppe direkt unter der h1 und ist damit
-   selbst die oberste Ebene — sie wird zur h2 und sieht aus wie vorher. */
-.zelle h2,.artikel h2,h2.tf-name{text-shadow:none}
+h1{font-size:clamp(2rem,1.4rem + 2.8vw,3.6rem)}
+h2{font-size:clamp(1.6rem,1.2rem + 1.7vw,2.5rem)}
+h3,.zelle h2,.artikel h2,h2.tf-name{font-size:clamp(1.1rem,1.02rem + .4vw,1.3rem);
+  font-weight:650; line-height:1.25; letter-spacing:-.01em; margin-bottom:.5em}
+/* Rechtstexte: lange Komposita brechen notfalls im Wort, statt über den Rand zu ragen */
+.recht-kopf h1,.sect-titel h1{overflow-wrap:anywhere}
 
 a{color:var(--akzent); text-decoration:none}
-a:hover{text-decoration:underline; text-underline-offset:.28em;
-  text-decoration-thickness:1px}
-:focus-visible{outline:2px solid var(--akzent); outline-offset:3px}
+a:hover{text-decoration:underline; text-underline-offset:.2em; text-decoration-thickness:1px}
+/* Verweise im Fließtext sind unterstrichen: Farbe allein unterscheidet nicht (WCAG 1.4.1) */
+main p a:not(.btn),main li a:not(.btn),main dd a:not(.btn),main label a,.fuss-adr a{text-decoration:underline;
+  text-underline-offset:.2em; text-decoration-thickness:1px}
+:focus-visible{outline:3px solid var(--fokus); outline-offset:2px}
 
-.skip{position:absolute; left:-9999px; top:0; background:var(--akzent);
-  color:var(--auf-akzent); padding:14px 20px; z-index:100; font-family:var(--zaehl);
-  font-size:.8rem; letter-spacing:.1em; text-transform:uppercase}
-.skip:focus{left:0}
+.skip{position:absolute; left:8px; top:-200px; background:var(--flaeche); color:var(--text);
+  padding:12px 18px; z-index:100; font-weight:600; border:2px solid var(--fokus);
+  border-radius:var(--r-mittel)}
+.skip:focus{top:8px}
 
 .wrap{max-width:var(--wrap); margin-inline:auto; padding-inline:var(--pad)}
 
-/* ── Marken und Beschriftungen: alles Zählbare in Festbreite ── */
+/* ── Hinweis vor der Markteinführung ── */
+.hinweis-band{margin:0; background:var(--warn-flaeche); color:var(--text);
+  border-bottom:1px solid var(--linie); font-size:.88rem; line-height:1.5}
+.hinweis-band .wrap{padding-block:9px}
+.hinweis-band strong{font-weight:650}
+
+/* ── Beschriftungen ── */
 .rail-lab,.eyebrow,.kat,.band-lab{
-  font-family:var(--zaehl);
-  font-size:.7rem;
+  font-size:.74rem;
+  font-weight:600;
   line-height:1.5;
-  letter-spacing:.3em;
+  letter-spacing:.1em;
   text-transform:uppercase;
   color:var(--text-schwach);
-  margin:0 0 1.1em;
+  margin:0 0 1em;
 }
 .eyebrow.tint,.kat{color:var(--akzent)}
-.lead{font-size:clamp(1.08rem,1rem + .4vw,1.28rem); line-height:1.55;
-  color:var(--text-dim); max-width:60ch; margin-bottom:0}
-.klein{font-size:.87rem; line-height:1.6; color:var(--text-schwach); max-width:74ch}
-.klein.mitte{text-align:center}
-.mehr{margin:44px 0 0}
+.lead{font-size:clamp(1.06rem,1rem + .35vw,1.24rem); line-height:1.55;
+  color:var(--text-dim); max-width:62ch; margin-bottom:0}
+.klein{font-size:.88rem; line-height:1.6; color:var(--text-schwach); max-width:74ch}
+.klein.mitte{text-align:center; margin-inline:auto}
+.mehr{margin:40px 0 0}
 
 /* ══ Kopf ══════════════════════════════════════════════════════════════ */
-.kopf{position:sticky; top:0; z-index:60; background:rgba(237,242,244,.88);
-  backdrop-filter:blur(14px) saturate(1.4); border-bottom:1px solid var(--linie)}
-.kopf-in{display:flex; align-items:center; gap:clamp(16px,3vw,44px); min-height:66px}
-.marke{color:var(--text)}
+.kopf{position:sticky; top:0; z-index:60; background:var(--glas);
+  border-bottom:1px solid var(--linie)}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .kopf{-webkit-backdrop-filter:blur(14px) saturate(1.4); backdrop-filter:blur(14px) saturate(1.4)}
+}
+@media (prefers-reduced-transparency:reduce){ .kopf{background:var(--grund); backdrop-filter:none} }
+.kopf-in{display:flex; align-items:center; gap:clamp(12px,2.6vw,36px); min-height:68px}
+.marke{display:inline-flex; color:var(--text); border-radius:var(--r-klein)}
 .marke:hover{text-decoration:none}
 .wortmarke{display:inline-flex; align-items:center; gap:10px}
-.wortmarke-text{font-family:var(--sig); font-weight:500; font-size:1.02rem;
-  letter-spacing:.3em; line-height:1; padding-top:.1em}
-.nav{display:flex; gap:clamp(14px,2.2vw,30px); margin-left:auto}
-.nav a{font-family:var(--zaehl); font-size:.76rem; letter-spacing:.11em;
-  text-transform:uppercase; color:var(--text-dim); padding:8px 0;
-  border-bottom:1px solid transparent}
-.nav a:hover{color:var(--text); text-decoration:none; border-bottom-color:var(--linie-stark)}
-.nav a[aria-current]{color:var(--akzent); border-bottom-color:var(--akzent)}
+.wortmarke .bildmarke{display:block; flex-shrink:0}
+.wortmarke .wm{height:13px; width:auto}
+.fuss-marke .wortmarke .wm{height:15px}
+/* Genau eine Wortmarke ist sichtbar: die dunkle auf hellen, die helle auf dunklen Flächen */
+.wortmarke .wm-dunkel{display:var(--wm-dunkel)}
+.wortmarke .wm-hell{display:var(--wm-hell)}
+.nav{display:flex; gap:clamp(4px,1vw,10px); margin-left:auto}
+.nav a{font-size:.94rem; font-weight:500; color:var(--text-dim); padding:9px 12px;
+  border-radius:var(--r-pille); min-height:var(--ziel); display:inline-flex; align-items:center}
+.nav a:hover{color:var(--text); background:var(--still); text-decoration:none}
+.nav a[aria-current]{color:var(--akzent); background:var(--akzent-flaeche); font-weight:600}
 .kopf-akt{display:flex; align-items:center; gap:8px}
 
-/* ── Schalter: eckig, beschriftet wie an einem Gerät ── */
+/* ── Knöpfe: Pille, mindestens 44 px hoch ── */
 .btn{
-  display:inline-flex; align-items:center; justify-content:center;
-  font-family:var(--zaehl); font-size:.76rem; letter-spacing:.11em;
-  text-transform:uppercase; padding:11px 18px;
-  border:1px solid var(--linie-stark); color:var(--text);
-  background:transparent; cursor:pointer; border-radius:0;
-  transition:background .16s, color .16s, border-color .16s;
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  min-height:var(--ziel); padding:0 20px;
+  font-family:var(--schrift); font-size:.95rem; font-weight:600; letter-spacing:0;
+  border:1px solid var(--steuer); color:var(--text);
+  background:transparent; cursor:pointer; border-radius:var(--r-pille);
+  text-align:center; line-height:1.25;
+  transition:background .14s, color .14s, border-color .14s;
 }
-.btn:hover{border-color:var(--akzent); color:var(--akzent);
-  background:var(--akzent-flaeche); text-decoration:none}
-.btn-voll-akzent{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
-.btn-voll-akzent:hover{background:transparent; color:var(--akzent); border-color:var(--akzent)}
-.btn-gross{padding:15px 26px; font-size:.8rem}
+.btn:hover{background:var(--still); text-decoration:none}
+.btn-voll-akzent,.btn-primary{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
+.btn-voll-akzent:hover,.btn-primary:hover{background:var(--akzent-hell); border-color:var(--akzent-hell)}
+.btn-ghost{border-color:var(--steuer)}
+.btn-gross{min-height:50px; padding:0 26px; font-size:1rem}
 .btn-voll{width:100%; margin-top:20px}
 
-.burger{display:none; width:40px; height:36px; border:1px solid var(--linie-stark);
-  background:transparent; padding:11px 10px; cursor:pointer; border-radius:0}
-.burger span{display:block; height:1px; background:var(--text)}
+.thema-knopf{display:inline-flex; align-items:center; justify-content:center;
+  width:var(--ziel); height:var(--ziel); border:1px solid var(--steuer); border-radius:var(--r-pille);
+  background:transparent; color:var(--text); cursor:pointer; padding:0}
+.thema-knopf:hover{background:var(--still)}
+.thema-knopf[hidden]{display:none}
+.thema-knopf svg{width:20px; height:20px}
+
+.burger{display:none; width:var(--ziel); height:var(--ziel); border:1px solid var(--steuer);
+  background:transparent; padding:13px 12px; cursor:pointer; border-radius:var(--r-pille)}
+.burger span{display:block; height:2px; border-radius:2px; background:var(--text)}
 .burger span+span{margin-top:6px}
 
-/* ══ Abschnitte: der Planbogen ═════════════════════════════════════════ */
-.sect{padding:clamp(64px,7vw,112px) 0; background:var(--grund); color:var(--text);
+/* ══ Abschnitte ═══════════════════════════════════════════════════════ */
+.sect{padding:clamp(56px,6.5vw,104px) 0; background:var(--grund); color:var(--text);
   position:relative}
 .sect>.wrap{position:relative; display:grid;
   grid-template-columns:var(--rail) minmax(0,1fr); column-gap:var(--spalt)}
 .sect>.wrap>*{grid-column:2; min-width:0}
-/* die durchlaufende Linie zwischen Beschriftung und Feld */
-.sect>.wrap::before{content:""; position:absolute; top:-.6em; bottom:-.6em;
-  left:calc(var(--pad) + var(--rail) + var(--spalt)/2); width:1px;
-  background:var(--linie)}
 .sect-kopf{display:contents}
 .sect-kopf>.rail-lab,.sect>.wrap>.rail-lab{grid-column:1; align-self:start;
-  position:sticky; top:98px; margin:0}
-.sect-kopf>.titel{grid-column:2; margin-bottom:clamp(38px,4vw,60px)}
+  position:sticky; top:100px; margin:0; padding-top:.35em}
+.sect-kopf>.titel{grid-column:2; margin-bottom:clamp(32px,3.6vw,52px)}
 .sect-kopf>.titel>h1,.sect-kopf>.titel>h2{margin-bottom:.3em}
 
-.sect-hell{--grund:#E1EAEE}
+/* Auf der stillen Fläche reicht der schwächste Schriftton nicht für 4,5:1; dort trägt der zweite */
+.sect-hell{background:var(--still); --text-schwach:var(--text-dim)}
 
-/* ── Midnight: die Rolle der Seitenleiste. Traditional Turquoise und
-   Fluorescent Blue leben laut Farbdatei genau hier — auf Dunkel. ── */
+/* Dunkle Bänder: die Rolle der Seitenleiste der Anwendung, in beiden Erscheinungsbildern dunkel */
 .dunkel{
-  --grund:#071317; --flaeche:#001619; --still:#0C1E24;
-  --text:#EDF2F4; --text-dim:#9FB2B9; --text-schwach:#7A8D95;
-  --linie:#1E3138; --linie-weich:#152830; --linie-stark:#33454C;
-  --akzent:#02A0A0;             /* accentOrig · 5,87:1 auf der Seitenleiste */
-  --akzent-hell:#50E8F4;        /* accentGlanz */
-  --akzent-flaeche:#0C2A2E; --auf-akzent:#001619;
-  --fruh:#50E8F4; --spat:#02A0A0; --nachtm:#316C81; --frei:#1E3138;
-  --leucht:0 0 30px rgba(80,232,244,.3);
+__TOKENS_BAND__
 }
-.sect-titel{padding:clamp(52px,6vw,88px) 0 clamp(26px,3vw,40px)}
-.sect-titel+.sect{padding-top:clamp(30px,3vw,48px)}
-.sect-titel .lead{margin-top:1.2em}
+.sect-titel{padding:clamp(48px,5.5vw,84px) 0 clamp(24px,3vw,40px)}
+.sect-titel+.sect{padding-top:clamp(28px,3vw,48px)}
+.sect-titel .lead{margin-top:1.1em}
+.sect-dunkel,.sect-nacht{border-block:1px solid var(--linie)}
+.sect-band{padding:clamp(28px,3.2vw,40px) 0; background:var(--grund)}
 
-/* Planmuster als Atmosphäre — dieselbe Teilung wie im Raster oben */
-.sect-dunkel,.sect-nacht{
-  background:
-    repeating-linear-gradient(90deg, var(--linie-weich) 0 1px, transparent 1px 72px),
-    var(--grund);
-  border-block:1px solid var(--linie);
-}
-.sect-band{padding:clamp(30px,3.4vw,44px) 0; background:var(--flaeche);
-  border-block:1px solid var(--linie)}
-
-/* ══ Spiegelhalle — der Kopf der Startseite ════════════════════════════
-   Eine Rotunde aus leuchtenden Tafeln über stillem, spiegelndem Wasser.
-   Der HUD darüber ist reines DOM: Vignette, Haarlinienrahmen mit
-   Eckwinkeln, Masthead, Fokuszeile, Zugwink. Nur die Leinwand nimmt
-   Zeiger entgegen. */
-.halle{position:relative; height:100svh; min-height:600px; overflow:hidden;
-  background:radial-gradient(120% 70% at 50% 0%, #072429 0%, #001619 64%), #001619}
-.halle canvas{position:absolute; inset:0; width:100%; height:100%; display:block;
-  touch-action:pan-y; cursor:grab}
-.halle canvas.-zieht{cursor:grabbing}
-.halle.flach canvas{display:none}
-.halle .hud{position:absolute; inset:0; z-index:3; pointer-events:none; color:var(--text)}
-.halle .vignette{position:absolute; inset:0; background:
-  radial-gradient(130% 90% at 50% 42%, transparent 52%, rgba(4,10,12,.55) 100%),
-  linear-gradient(to bottom, rgba(4,10,12,.42) 0%, transparent 20%, transparent 62%, rgba(4,10,12,.62) 100%)}
-.halle .rahmen{position:absolute; inset:clamp(14px,2.4vh,26px);
-  border:1px solid var(--linie); box-shadow:inset 0 0 60px rgba(0,22,25,.5)}
-.halle .rahmen::before,.halle .rahmen::after{content:""; position:absolute;
-  width:9px; height:9px; border:1px solid rgba(2,160,160,.6)}
-.halle .rahmen::before{top:-1px; left:-1px; border-right:0; border-bottom:0}
-.halle .rahmen::after{bottom:-1px; right:-1px; border-left:0; border-top:0}
-.halle .mast{position:absolute; top:clamp(30px,6.6vh,66px); left:50%;
-  transform:translateX(-50%); width:92%; text-align:center}
-.halle .kicker{font-family:var(--zaehl); font-size:clamp(8.5px,.95vw,10px);
-  letter-spacing:.42em; text-transform:uppercase; color:var(--text-schwach);
-  margin:0 0 15px}
-.halle .kicker b{color:var(--akzent); font-weight:600}
-.halle .mast h1{margin:0 auto; font-weight:300; font-size:clamp(30px,5.6vw,66px);
-  line-height:1.06; letter-spacing:.015em; color:var(--text); max-width:17ch;
-  text-wrap:balance;
-  text-shadow:0 2px 44px rgba(80,232,244,.28), 0 1px 3px rgba(0,0,0,.55)}
-.halle .sub{margin:16px 0 0; font-size:clamp(10.5px,1.25vw,13px);
-  letter-spacing:.05em; color:var(--text-dim)}
-.halle .fokus{position:absolute; bottom:clamp(34px,7vh,74px); left:50%;
-  transform:translateX(-50%); width:92%; display:flex; flex-direction:column;
-  align-items:center; gap:13px}
-.halle .zaehler{display:flex; align-items:baseline; gap:7px;
-  font-family:var(--zaehl); font-size:12px; letter-spacing:.16em}
-.halle .zaehler .num{color:var(--akzent-hell); font-size:14px;
-  text-shadow:0 0 16px rgba(80,232,244,.5)}
-.halle .zaehler i{color:var(--text-schwach); font-style:normal}
-.halle .zaehler span:last-child{color:var(--text-dim)}
-.halle .name{font-family:var(--sig); font-weight:300;
-  font-size:clamp(20px,3.4vw,34px); letter-spacing:.12em; text-transform:uppercase;
-  color:var(--text); text-shadow:0 2px 30px rgba(80,232,244,.28), 0 1px 2px rgba(0,0,0,.6);
-  will-change:transform,opacity,filter}
-@keyframes fokusTausch{from{opacity:0; transform:translateY(9px); filter:blur(5px)}
-  to{opacity:1; transform:none; filter:blur(0)}}
-.halle .name.-tausch{animation:fokusTausch .5s cubic-bezier(.22,.61,.36,1) both}
-.halle .punkte{display:flex; align-items:center; gap:9px; margin-top:2px}
-.halle .punkte i{width:5px; height:5px; border-radius:4px;
-  background:var(--linie-stark);
-  transition:width .5s cubic-bezier(.22,.61,.36,1), background .5s ease, box-shadow .5s ease}
-.halle .punkte i.-an{width:22px; background:var(--akzent-hell);
-  box-shadow:0 0 12px rgba(80,232,244,.55)}
-.halle .fokus-link{pointer-events:auto; margin-top:6px; font-family:var(--zaehl);
-  font-size:.68rem; letter-spacing:.2em; text-transform:uppercase; color:var(--akzent);
-  border:1px solid rgba(2,160,160,.5); padding:9px 16px}
-.halle .fokus-link:hover{background:var(--akzent-flaeche); text-decoration:none}
-.halle .wink{position:absolute; bottom:clamp(34px,7vh,74px);
-  right:clamp(26px,4vw,58px); display:flex; align-items:center; gap:9px; margin:0;
-  font-family:var(--zaehl); font-size:10px; letter-spacing:.26em;
-  text-transform:uppercase; color:var(--text-dim); transition:opacity .8s ease}
-.halle .wink::before{content:""; width:22px; height:1px;
-  background:var(--text-schwach); animation:winkSchub 2.4s ease-in-out infinite}
-@keyframes winkSchub{0%,100%{transform:translateX(0); opacity:.35}
-  50%{transform:translateX(6px); opacity:.9}}
-/* Einblendung: nur wenn das Skript da ist, wird zuerst versteckt */
-.halle-js .halle .mast,.halle-js .halle .fokus,.halle-js .halle .wink{opacity:0;
-  transition:opacity 1.1s ease, transform 1.1s cubic-bezier(.22,.61,.36,1)}
-.halle-js .halle .mast{transform:translateX(-50%) translateY(-12px)}
-.halle-js .halle .fokus{transform:translateX(-50%) translateY(14px)}
-body.-bereit .halle .mast{opacity:1; transform:translateX(-50%) translateY(0)}
-body.-bereit .halle .fokus{opacity:1; transform:translateX(-50%) translateY(0)}
-body.-bereit .halle .wink{opacity:1}
-body.-gezogen .halle .wink{opacity:0!important}
-.halle-js .halle .rahmen{opacity:0; transition:opacity 1.6s ease}
-body.-bereit .halle .rahmen{opacity:1}
-@media (max-width:620px){
-  .halle .wink{display:none}
-  .halle .fokus{bottom:clamp(26px,5vh,40px)}
-}
-
-.hero-akt{display:flex; gap:10px; flex-wrap:wrap; margin-top:clamp(28px,3vw,40px)}
+/* ══ Kopf der Startseite ═══════════════════════════════════════════════ */
+.hero{position:relative; isolation:isolate; overflow:hidden;
+  padding:clamp(56px,8vw,120px) 0 clamp(40px,5vw,72px)}
+.hero::before{content:""; position:absolute; inset:0 0 auto 0; height:520px; z-index:-1;
+  pointer-events:none;
+  background:radial-gradient(ellipse 46% 60% at 30% 0%, var(--verlauf-a), var(--verlauf-b) 48%, transparent 76%),
+    radial-gradient(ellipse 28% 44% at 82% 14%, var(--verlauf-c), transparent 74%)}
+.hero h1{max-width:18ch; margin-bottom:.35em}
+.hero .lead{max-width:58ch}
+.hero-akt{display:flex; gap:10px; flex-wrap:wrap; margin-top:clamp(24px,3vw,36px)}
 
 /* Der Plan als Instrument. Er läuft rechts aus dem Bild — er hört nicht auf. */
-.instrument{position:relative; z-index:1; border-top:1px solid var(--linie-stark);
-  background:var(--flaeche); overflow:hidden}
-.instrument-leiste{display:grid; grid-template-columns:var(--rail) minmax(0,1fr) auto;
-  column-gap:var(--spalt); align-items:end; padding-block:22px 20px}
-.i-stand .rail-lab{margin-bottom:.5em}
-.i-datum{font-family:var(--sig); font-weight:300; font-size:clamp(1.6rem,1.1rem + 1.8vw,2.5rem);
-  line-height:1; margin:0; letter-spacing:.02em}
-.i-steuer{display:flex; gap:0; flex-wrap:wrap}
-.i-steuer button{font-family:var(--zaehl); font-size:.72rem; letter-spacing:.09em;
-  text-transform:uppercase; padding:9px 13px; background:transparent;
-  color:var(--text-dim); border:1px solid var(--linie); margin-left:-1px;
-  cursor:pointer; border-radius:0; transition:color .15s, background .15s}
-.i-steuer button:hover{color:var(--auf-akzent); background:var(--akzent);
-  border-color:var(--akzent); position:relative; z-index:1}
-.i-notiz{font-family:var(--zaehl); font-size:.7rem; line-height:1.6;
-  letter-spacing:.06em; color:var(--text-schwach); margin:0; text-align:right}
+.instrument-w{padding:0 0 clamp(40px,5vw,72px)}
+.instrument{position:relative; z-index:1; overflow:hidden; background:var(--flaeche);
+  border:1px solid var(--linie); border-radius:var(--r-gross); box-shadow:var(--schatten);
+  margin-inline:var(--pad); max-width:calc(var(--wrap) - 2 * var(--pad));}
+@media (min-width:1240px){ .instrument{margin-inline:auto} }
+.instrument-leiste{display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:24px;
+  align-items:end; padding:20px 20px 18px; max-width:none}
+.i-stand .rail-lab{margin-bottom:.4em}
+.i-datum{font-weight:650; font-size:clamp(1.4rem,1.1rem + 1.3vw,2.1rem); letter-spacing:-.02em;
+  line-height:1.1; margin:0}
+.i-steuer{display:flex; gap:6px; flex-wrap:wrap}
+.i-steuer button{font-family:var(--schrift); font-size:.86rem; font-weight:600;
+  min-height:var(--ziel); padding:0 14px; background:transparent;
+  color:var(--text); border:1px solid var(--steuer); border-radius:var(--r-pille);
+  cursor:pointer; transition:background .14s}
+.i-steuer button:hover{background:var(--akzent-flaeche)}
+.i-notiz{display:none}
 
-/* Bühne: links die feste Beschriftung, rechts das laufende Gitter.
-   Beide teilen dieselben Zeilenhöhen, damit die Zeilen fluchten. */
 .plan-buehne{
-  --pitch:26px; --zh:21px; --kh:30px; --luecke:5px; --takt:2.4s;
+  --pitch:26px; --zh:21px; --kh:32px; --luecke:5px; --takt:2.4s;
   display:grid; grid-template-columns:56px minmax(0,1fr);
-  padding:6px 0 18px; padding-left:var(--rand); contain:paint;
+  padding:6px 0 16px 20px; contain:paint;
 }
 .p-marken,.p-gitter{display:grid;
   grid-template-rows:var(--kh) repeat(6,var(--zh)); row-gap:var(--luecke);
@@ -2188,16 +2084,13 @@ body.-bereit .halle .rahmen{opacity:1}
 @keyframes laufen{from{transform:translateX(0)}
   to{transform:translateX(calc(-1 * var(--pitch)))}}
 .p-tag{display:flex; flex-direction:column; align-items:center; gap:1px;
-  font-family:var(--zaehl); font-size:.56rem; letter-spacing:.04em;
-  color:var(--text-schwach)}
-.p-tag i{font-style:normal; opacity:.62}
-.p-tag b{font-weight:400; font-size:.66rem; color:var(--text-dim)}
-.p-tag.we b,.p-tag.we i{color:var(--akzent); opacity:.85}
-.p-lab{font-family:var(--zaehl); font-size:.68rem; letter-spacing:.12em;
-  color:var(--text-schwach)}
+  font-size:.66rem; color:var(--text-schwach)}
+.p-tag i{font-style:normal}
+.p-tag b{font-weight:600; font-size:.74rem; color:var(--text-dim)}
+.p-tag.we b,.p-tag.we i{color:var(--akzent)}
+.p-lab{font-size:.74rem; font-weight:600; letter-spacing:.06em; color:var(--text-schwach)}
 .p-z{display:flex; justify-content:center}
 
-/* Das einzig Runde auf dieser Seite: eine Schicht. */
 .m{display:block; width:13px; height:21px; border-radius:7px; background:var(--frei)}
 .m.f{background:var(--fruh)}
 .m.s{background:var(--spat)}
@@ -2209,390 +2102,295 @@ body.-bereit .halle .rahmen{opacity:1}
 .frisch .p-gitter>*{animation:rechnen .46s cubic-bezier(.2,.75,.3,1) both;
   animation-delay:calc(var(--i,0) * 13ms)}
 
-/* Die Welle: eine Helligkeit, die diagonal durch den Plan wandert. Sie
-   läuft nur über besetzte Schichten — die Lücken bleiben ruhig. */
-@keyframes atmen{0%,100%{opacity:.55} 50%{opacity:1}}
+@keyframes atmen{0%,100%{opacity:.6} 50%{opacity:1}}
 .p-gitter .m.f,.p-gitter .m.s,.p-gitter .m.n{
   animation:atmen 9s ease-in-out infinite;
   animation-delay:calc(var(--ph,0) * -1ms)}
 
-.i-legende{display:flex; gap:12px 26px; flex-wrap:wrap; align-items:center;
-  padding-block:16px; border-top:1px solid var(--linie);
-  font-family:var(--zaehl); font-size:.7rem; letter-spacing:.08em;
-  text-transform:uppercase; color:var(--text-schwach)}
-.i-legende span{display:inline-flex; align-items:center; gap:9px}
+.i-legende{display:flex; gap:10px 24px; flex-wrap:wrap; align-items:center;
+  padding:14px 20px; border-top:1px solid var(--linie); max-width:none;
+  font-size:.84rem; color:var(--text-dim)}
+.i-legende span{display:inline-flex; align-items:center; gap:8px}
 .i-legende .m{width:9px; height:15px; border-radius:5px}
-.i-regel{margin-left:auto; color:var(--text-dim)}
+.i-regel{margin-left:auto; color:var(--text-schwach)}
 
 /* ══ Fachwelten-Band ═══════════════════════════════════════════════════ */
 .branchen-band{list-style:none; margin:0; padding:0; display:grid;
-  grid-template-columns:repeat(4,1fr); gap:1px; background:var(--linie)}
-.branchen-band li{background:var(--flaeche); padding:16px 20px; display:grid;
-  grid-template-columns:1fr auto; align-items:baseline; gap:2px 12px}
-.branchen-band b{font-family:var(--sig); font-size:1.05rem; font-weight:500;
-  letter-spacing:.03em}
-.branchen-band span{grid-column:1; font-size:.85rem; color:var(--text-schwach)}
-.branchen-band em{grid-column:1; font-family:var(--zaehl); font-style:normal; font-size:.8rem;
-  color:var(--akzent)}
+  grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px}
+.branchen-band li{background:var(--flaeche); padding:16px 18px; display:grid; gap:2px;
+  border:1px solid var(--linie); border-radius:var(--r-mittel)}
+.branchen-band b{font-size:1.02rem; font-weight:650}
+.branchen-band span{font-size:.88rem; color:var(--text-schwach)}
+.branchen-band em{font-style:normal; font-size:.84rem; font-weight:600; color:var(--warn)}
 
-/* ══ Zellen statt Karten ═══════════════════════════════════════════════ */
-.feld-3,.grid-3{display:grid; grid-template-columns:repeat(3,1fr); gap:1px;
-  background:var(--linie); border-block:1px solid var(--linie)}
-.feld-3>*,.grid-3>*{background:var(--flaeche); padding:26px 24px 30px}
-.grid-4{display:grid; grid-template-columns:repeat(4,1fr); gap:1px;
-  background:var(--linie); border-block:1px solid var(--linie)}
-.grid-4>*{background:var(--flaeche); padding:24px 22px 28px}
-.grid-2{display:grid; grid-template-columns:repeat(2,1fr); gap:1px;
-  background:var(--linie); border-block:1px solid var(--linie)}
-.grid-2>*{background:var(--flaeche); padding:28px 26px 32px}
+/* ══ Karten ════════════════════════════════════════════════════════════ */
+.feld-3,.grid-3{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px}
+.grid-4{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px}
+.grid-2{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px}
+.feld-3>*,.grid-3>*,.grid-4>*,.grid-2>*{background:var(--flaeche); padding:24px 22px 26px;
+  border:1px solid var(--linie); border-radius:var(--r-gross); box-shadow:var(--schatten)}
 .zelle,.karte{position:relative}
 .zelle p,.karte p{color:var(--text-dim); font-size:.97rem; margin-bottom:0}
 .zelle p+p,.karte p+p{margin-top:.8em}
-/* die Linie über der Zelle füllt sich beim Überfahren */
-.feld-3>.zelle::before,.grid-3>.karte::before,.grid-4>.karte::before,
-.grid-2>.karte::before{
-  content:""; position:absolute; top:-1px; left:0; width:0; height:1px;
-  background:var(--akzent); transition:width .32s cubic-bezier(.2,.75,.3,1)}
-.feld-3>.zelle:hover::before,.grid-3>.karte:hover::before,
-.grid-4>.karte:hover::before,.grid-2>.karte:hover::before{width:100%}
 .karte-still{background:var(--still)!important}
-.karte-link a{font-family:var(--zaehl); font-size:.74rem; letter-spacing:.1em;
-  text-transform:uppercase; display:inline-block; margin-top:16px}
-.preis-mini{font-family:var(--zaehl); font-size:.82rem; color:var(--akzent)!important;
-  margin-top:14px!important}
+.karte-link a{display:inline-flex; align-items:center; min-height:var(--ziel); margin-top:8px;
+  font-weight:600; text-decoration:underline; text-underline-offset:.2em}
+.preis-mini{font-size:.86rem; font-weight:600; color:var(--warn)!important; margin-top:12px!important}
 
-/* Aufzählung: das Zeichen ist eine Schicht */
 .tick{list-style:none; padding:0; margin:18px 0 0; display:grid; gap:9px}
-.tick li{position:relative; padding-left:24px; color:var(--text-dim); font-size:.95rem;
+.tick li{position:relative; padding-left:22px; color:var(--text-dim); font-size:.96rem;
   line-height:1.5}
-.tick li::before{content:""; position:absolute; left:0; top:.44em; width:9px; height:15px;
-  border-radius:5px; background:var(--akzent); opacity:.85}
+.tick li::before{content:""; position:absolute; left:0; top:.36em; width:9px; height:14px;
+  border-radius:5px; background:var(--akzent)}
 .tick.gross li{font-size:1.02rem}
 
 /* ══ Zweispalter ═══════════════════════════════════════════════════════ */
-.split{display:grid; grid-template-columns:1fr .92fr; gap:clamp(36px,5vw,72px);
+.split{display:grid; grid-template-columns:1fr .92fr; gap:clamp(32px,5vw,72px);
   align-items:center}
 .split-eng{grid-template-columns:1fr .86fr}
 .split.umgekehrt>div:first-child{order:2}
 .split h2{margin-bottom:.34em}
 .split .lead{margin-bottom:1.4em}
-.split .btn{margin-top:26px}
+.split .btn{margin-top:24px}
 .ring{display:flex; flex-direction:column; gap:18px; align-items:center}
-.bild-lab{font-family:var(--zaehl); font-size:.72rem; line-height:1.7;
-  letter-spacing:.05em; color:var(--text-schwach); text-align:center;
+.bild-lab{font-size:.84rem; line-height:1.6; color:var(--text-schwach); text-align:center;
   max-width:44ch; margin:0}
 
-/* ══ Schritte: eine echte Folge, deshalb nummeriert ════════════════════ */
+/* ══ Schritte ══════════════════════════════════════════════════════════ */
 .schritte{list-style:none; margin:0; padding:0; display:grid;
-  grid-template-columns:repeat(4,1fr); gap:1px; background:var(--linie);
-  border-block:1px solid var(--linie)}
-.schritte li{background:var(--flaeche); padding:24px 22px 30px}
-.schritte .nr{display:block; font-family:var(--zaehl); font-size:.72rem;
-  letter-spacing:.14em; color:var(--akzent); margin-bottom:22px}
+  grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px}
+.schritte li{background:var(--flaeche); padding:22px 20px 26px; border:1px solid var(--linie);
+  border-radius:var(--r-gross)}
+.schritte .nr{display:inline-flex; align-items:center; justify-content:center; width:34px; height:34px;
+  border-radius:50%; background:var(--akzent-flaeche); color:var(--akzent); font-weight:700;
+  font-size:.82rem; margin-bottom:16px}
 .schritte h3{margin-bottom:.5em}
-.schritte p{margin:0; font-size:.94rem; color:var(--text-dim)}
+.schritte p{margin:0; font-size:.95rem; color:var(--text-dim)}
 
 /* ══ Prüfliste ═════════════════════════════════════════════════════════ */
-.pruef-liste{display:grid; grid-template-columns:repeat(2,1fr); gap:1px;
-  background:var(--linie); border-block:1px solid var(--linie)}
-.pruef-liste>div{background:var(--flaeche); padding:18px 22px; display:grid; gap:3px}
-.pruef-liste strong{font-family:var(--sig); font-weight:500; font-size:1.05rem;
-  letter-spacing:.02em; line-height:1.3}
-.pruef-liste span{font-size:.9rem; color:var(--text-dim)}
+.pruef-liste{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px}
+.pruef-liste>div{background:var(--flaeche); padding:16px 20px; display:grid; gap:3px;
+  border:1px solid var(--linie); border-radius:var(--r-mittel)}
+.pruef-liste strong{font-weight:650; font-size:1.02rem; line-height:1.3}
+.pruef-liste span{font-size:.92rem; color:var(--text-dim)}
 
 /* ══ Tafeln ════════════════════════════════════════════════════════════ */
-.tabelle-w{overflow-x:auto; border-block:1px solid var(--linie-stark)}
-.tab{width:100%; border-collapse:collapse; min-width:580px}
-.tab th,.tab td{text-align:left; padding:15px 20px 15px 0;
-  border-bottom:1px solid var(--linie); font-size:.95rem}
-.tab th{font-family:var(--zaehl); font-size:.68rem; letter-spacing:.14em;
-  text-transform:uppercase; color:var(--text-schwach); padding-top:0}
-.tab td:first-child,.tab th:first-child{padding-left:0}
+.tabelle-w{overflow-x:auto; border:1px solid var(--linie); border-radius:var(--r-mittel);
+  background:var(--flaeche)}
+.tabelle-w:focus-visible{outline:3px solid var(--fokus); outline-offset:2px}
+.tab{width:100%; border-collapse:collapse; min-width:560px}
+.tab th,.tab td{text-align:left; padding:14px 18px; border-bottom:1px solid var(--linie);
+  font-size:.95rem}
+.tab th{font-size:.76rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase;
+  color:var(--text-schwach)}
 .tab tbody tr:last-child td{border-bottom:0}
-.tab tbody tr{transition:background .15s}
-.tab tbody tr:hover{background:var(--flaeche)}
-.tab strong{font-weight:700}
-.kurz{font-family:var(--zaehl); font-size:.72rem; letter-spacing:.1em;
-  color:var(--akzent)}
-
-/* ══ Stimmen: Zitate mit hängender Quelle, keine Kästen ════════════════ */
-.stimmen{display:grid; grid-template-columns:repeat(3,1fr); gap:1px;
-  background:var(--linie); border-block:1px solid var(--linie)}
-.stimmen figure{margin:0; background:var(--flaeche); padding:30px 26px;
-  display:flex; flex-direction:column; gap:22px}
-.stimmen blockquote{margin:0; font-family:var(--sig); font-weight:300;
-  font-size:clamp(1.3rem,1.1rem + .8vw,1.7rem); line-height:1.3;
-  letter-spacing:.01em; text-wrap:pretty}
-.stimmen figcaption{margin-top:auto; display:grid; gap:3px;
-  font-family:var(--zaehl); font-size:.72rem; letter-spacing:.07em}
-.stimmen figcaption b{font-weight:400; color:var(--text)}
-.stimmen figcaption span{color:var(--text-schwach); text-transform:uppercase;
-  font-size:.66rem; letter-spacing:.11em}
+.tab strong{font-weight:650}
+.kurz{display:inline-block; font-size:.78rem; font-weight:700; letter-spacing:.06em;
+  color:var(--akzent); background:var(--akzent-flaeche); border-radius:var(--r-klein); padding:2px 8px}
 
 /* ══ Preise ════════════════════════════════════════════════════════════ */
-.tarif-tafel{display:grid; grid-template-columns:repeat(3,1fr); gap:1px;
-  background:var(--linie-stark); border-block:1px solid var(--linie-stark)}
-.tf-sp{background:var(--flaeche); padding:28px 26px 32px; display:flex;
-  flex-direction:column}
-.tf-sp-mitte{background:var(--still)}
-.tf-name{font-family:var(--zaehl); font-size:.74rem; letter-spacing:.16em;
-  font-weight:400; margin:0;
-  text-transform:uppercase; color:var(--akzent); margin:0 0 18px}
-.tf-preis{display:flex; align-items:baseline; gap:10px; margin:0 0 16px}
-.tf-preis b{font-family:var(--sig); font-weight:300; font-size:clamp(3.2rem,2rem + 3.6vw,4.6rem);
-  line-height:.86; letter-spacing:0; color:var(--akzent);
-  text-shadow:var(--leucht)}
-.tf-preis span{font-family:var(--zaehl); font-size:.7rem; line-height:1.5;
-  letter-spacing:.07em; color:var(--text-schwach)}
-.tf-claim{color:var(--text-dim); font-size:.96rem; margin-bottom:14px}
-.tf-grenze{font-family:var(--zaehl); font-size:.72rem; letter-spacing:.05em;
-  color:var(--text-schwach); border-top:1px solid var(--linie); padding-top:14px;
-  margin:0}
+.tarif-tafel{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px}
+.tf-sp{background:var(--flaeche); padding:26px 24px 28px; display:flex; flex-direction:column;
+  border:1px solid var(--linie); border-radius:var(--r-gross); box-shadow:var(--schatten)}
+.tf-sp-mitte{border:2px solid var(--akzent)}
+.tf-name{font-size:.8rem!important; letter-spacing:.1em; font-weight:700!important;
+  text-transform:uppercase; color:var(--akzent); margin:0 0 16px!important}
+.tf-preis{display:flex; align-items:baseline; gap:10px; margin:0 0 14px}
+.tf-preis b{font-weight:700; font-size:clamp(2.6rem,2rem + 2.4vw,3.6rem); line-height:1;
+  letter-spacing:-.03em; color:var(--text)}
+.tf-preis span{font-size:.82rem; line-height:1.45; color:var(--text-schwach)}
+.tf-claim{color:var(--text-dim); font-size:.96rem; margin-bottom:12px}
+.tf-grenze{font-size:.86rem; color:var(--text-schwach); border-top:1px solid var(--linie);
+  padding-top:12px; margin:0}
 .tf-sp .tick{flex:1}
 
-.preis-teaser{border-block:1px solid var(--linie-stark)}
+.preis-teaser{background:var(--flaeche); border:1px solid var(--linie); border-radius:var(--r-gross);
+  padding:8px 22px 20px; box-shadow:var(--schatten)}
 .pt-zeile{display:grid; grid-template-columns:1fr auto; gap:2px 20px;
-  padding:18px 0; border-bottom:1px solid var(--linie); align-items:baseline}
+  padding:16px 0; border-bottom:1px solid var(--linie); align-items:baseline}
 .pt-zeile:last-of-type{border-bottom:0}
-.pt-zeile>span:first-child{font-family:var(--sig); font-size:1.35rem; font-weight:500;
-  letter-spacing:.02em}
-.pt-preis{font-family:var(--sig); font-weight:300; font-size:1.9rem; line-height:1;
-  color:var(--akzent); text-shadow:var(--leucht)}
-.pt-bis{grid-column:1/-1; font-family:var(--zaehl); font-size:.72rem;
-  letter-spacing:.05em; color:var(--text-schwach)}
-.preis-teaser .klein{margin:16px 0 0}
+.pt-zeile>span:first-child{font-size:1.2rem; font-weight:650}
+.pt-preis{font-weight:700; font-size:1.6rem; line-height:1; letter-spacing:-.02em; color:var(--text)}
+.pt-bis{grid-column:1/-1; font-size:.86rem; color:var(--text-schwach)}
+.preis-teaser .klein{margin:12px 0 0}
 
-/* ══ Rechner: ein Gerät, kein Formular ═════════════════════════════════ */
-.rechner{display:grid; grid-template-columns:1.1fr .9fr; gap:1px;
-  background:var(--linie-stark); border:1px solid var(--linie-stark)}
-/* Drei Ringe nebeneinander, solange die Spalte es trägt — darunter bricht
-   der letzte um. Feste zwei Spalten ließen den dritten Ring allein in
-   einer eigenen Zeile stehen, mit viel Weiß daneben. */
-.rechner-ein{background:var(--flaeche); padding:30px 28px; display:grid;
+/* ══ Rechner ═══════════════════════════════════════════════════════════ */
+.rechner{display:grid; grid-template-columns:1.1fr .9fr; overflow:hidden;
+  border:1px solid var(--linie); border-radius:var(--r-gross); box-shadow:var(--schatten)}
+.rechner-ein{background:var(--flaeche); padding:28px 26px; display:grid;
   grid-template-columns:repeat(auto-fit,minmax(146px,1fr)); gap:22px 16px;
   align-content:start; align-items:end}
 .feld{display:grid; gap:8px}
 .feld-voll{grid-column:1/-1}
-.feld label,.feld legend{font-family:var(--zaehl); font-size:.7rem;
-  letter-spacing:.12em; text-transform:uppercase; color:var(--text-schwach); padding:0}
+.feld label,.feld legend{font-size:.86rem; font-weight:600; color:var(--text-dim); padding:0}
 fieldset.feld{border:0; margin:0; padding:0}
 input:not([type=checkbox]):not([type=radio]),select,textarea{
-  font-family:var(--zaehl); font-size:1rem; padding:12px 14px;
-  border:1px solid var(--linie-stark); border-radius:0; background:var(--flaeche);
+  font-family:var(--schrift); font-size:1rem; min-height:var(--ziel); padding:10px 14px;
+  border:1px solid var(--steuer); border-radius:var(--r-mittel); background:var(--flaeche);
   color:var(--text); width:100%}
-textarea{font-family:var(--lauf)}
-input:focus,select:focus,textarea:focus{outline:none; border-color:var(--akzent);
-  box-shadow:inset 0 -2px 0 var(--akzent)}
-/* ── Der Ringregler im Preisrechner ── */
-.ringfeld{justify-items:center; gap:16px; align-content:start}
-/* „Personen je Standort" bricht auf zwei Zeilen, „Standorte" nicht. Ohne
-   feste Höhe stünden die Scheiben daneben um eine Zeile versetzt. */
-.ring-lab{font-family:var(--zaehl); font-size:.7rem; letter-spacing:.12em;
-  text-transform:uppercase; color:var(--text-schwach); justify-self:start;
+textarea{min-height:110px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--fokus);
+  outline-offset:2px; border-color:var(--akzent)}
+.ringfeld{justify-items:center; gap:14px; align-content:start}
+.ring-lab{font-size:.86rem; font-weight:600; color:var(--text-dim); justify-self:start;
   display:flex; align-items:flex-end; min-height:2.6em; line-height:1.3}
 .ring{display:grid; justify-items:center; gap:14px; width:100%}
 .rr-scheibe{width:min(200px,100%); aspect-ratio:1; border-radius:50%;
   cursor:pointer; touch-action:none}
-/* Der Fokusring hugt die Scheibe, statt weit außen einen zweiten Kreis
-   zu zeichnen — sonst sieht er aus wie Teil der Grafik. */
-.rr-scheibe:focus-visible{outline:2px solid var(--akzent); outline-offset:-1px}
+.rr-scheibe:focus-visible{outline:3px solid var(--fokus); outline-offset:0}
 .rr-scheibe:active{cursor:grabbing}
 .ring-svg-regler{display:block; width:100%; height:100%; overflow:visible}
-.rr-spur{fill:none; stroke:var(--linie); stroke-width:1; opacity:.7}
-.rr-stufe{fill:none; stroke-linecap:round; stroke:var(--linie-weich);
+.rr-spur{fill:none; stroke:var(--linie); stroke-width:1}
+.rr-stufe{fill:none; stroke-linecap:round; stroke:var(--linie-stark);
   transition:stroke .18s ease, stroke-width .18s ease}
 .rr-stufe.-belegt{stroke:var(--akzent)}
 .rr-stufe.-griff{stroke:var(--akzent-hell)}
-.-aktiv .rr-stufe.-belegt{filter:drop-shadow(0 0 6px var(--akzent-hell))}
-.rr-zahl{fill:var(--text); font-family:var(--sig); font-weight:300; font-size:42px;
+.rr-zahl{fill:var(--text); font-family:var(--schrift); font-weight:650; font-size:40px;
   letter-spacing:-.02em}
-.rr-einheit{fill:var(--text-schwach); font-family:var(--zaehl); font-size:10px;
-  letter-spacing:.16em}
-.rr-tasten{display:flex; align-items:center; gap:8px; font-family:var(--zaehl);
-  font-size:.72rem; letter-spacing:.06em; color:var(--text-schwach)}
-.rr-tasten button{width:32px; height:32px; border:1px solid var(--linie-stark);
-  background:var(--flaeche); color:var(--text); font-size:16px; line-height:1;
-  border-radius:0; cursor:pointer}
-.rr-tasten button:hover:not(:disabled){border-color:var(--akzent); color:var(--akzent)}
-.rr-tasten button:disabled{opacity:.35; cursor:default}
+.rr-einheit{fill:var(--text-schwach); font-family:var(--schrift); font-size:10px; font-weight:600;
+  letter-spacing:.12em}
+.rr-tasten{display:flex; align-items:center; gap:8px; font-size:.84rem; color:var(--text-schwach)}
+.rr-tasten button{width:var(--ziel); height:var(--ziel); border:1px solid var(--steuer);
+  background:var(--flaeche); color:var(--text); font-size:18px; line-height:1;
+  border-radius:50%; cursor:pointer}
+.rr-tasten button:hover:not(:disabled){background:var(--akzent-flaeche)}
+.rr-tasten button:disabled{opacity:.45; cursor:default}
 .rr-tasten span{min-width:72px; text-align:center}
 
-/* ── Branchenpakete als Schalter, nicht als nackte Kästchen ── */
-.checks{display:grid; grid-template-columns:repeat(2,1fr); gap:10px}
+.checks{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
 .checks .check{position:relative; cursor:pointer}
 .checks .check input{position:absolute; opacity:0; width:1px; height:1px}
 .check-feld{display:flex; align-items:baseline; justify-content:space-between;
-  gap:10px; width:100%; padding:12px 14px; border:1px solid var(--linie-stark);
-  background:var(--flaeche); transition:border-color .16s, background .16s}
-.check-feld b{font-weight:400; font-size:.93rem}
-.check-feld em{font-family:var(--zaehl); font-style:normal; font-size:.76rem;
-  color:var(--text-schwach)}
-.checks .check:hover .check-feld{border-color:var(--akzent)}
-.checks .check input:focus-visible + .check-feld{outline:2px solid var(--akzent);
-  outline-offset:2px}
-.checks .check input:checked + .check-feld{border-color:var(--akzent);
-  background:var(--akzent-flaeche)}
-.checks .check input:checked + .check-feld em{color:var(--akzent)}
+  gap:10px; width:100%; padding:12px 14px; border:1px solid var(--steuer);
+  border-radius:var(--r-mittel); background:var(--flaeche); transition:border-color .14s, background .14s}
+.check-feld b{font-weight:500; font-size:.94rem}
+.check-feld em{font-style:normal; font-size:.84rem; color:var(--text-schwach)}
+.checks .check input:focus-visible + .check-feld{outline:3px solid var(--fokus); outline-offset:2px}
+.checks .check input:checked + .check-feld{border-color:var(--akzent); background:var(--akzent-flaeche)}
 .feld .check,.check{display:flex; align-items:flex-start; gap:11px;
-  font-family:var(--lauf); font-size:.93rem; line-height:1.45; letter-spacing:0;
-  text-transform:none; color:var(--text); cursor:pointer}
-.check input{margin-top:.3em; accent-color:var(--akzent); width:16px; height:16px;
-  flex-shrink:0}
-.check em{font-family:var(--zaehl); font-style:normal; font-size:.8rem;
-  color:var(--text-schwach)}
+  font-size:.94rem; line-height:1.45; color:var(--text); cursor:pointer}
+.check input{margin-top:.25em; accent-color:var(--akzent); width:18px; height:18px; flex-shrink:0}
 
-.rechner-aus{background:var(--grund); color:var(--text); padding:30px 28px}
-.ra-lab{font-family:var(--zaehl); font-size:.68rem; letter-spacing:.15em;
-  text-transform:uppercase; color:var(--text-schwach); margin:0 0 10px}
-.ra-summe{font-family:var(--sig); font-weight:300; font-size:clamp(3.2rem,2rem + 4.4vw,5.2rem);
-  line-height:.86; color:var(--akzent); text-shadow:var(--leucht);
-  margin:0 0 24px}
-.ra-summe em{font-style:normal; font-size:.34em; color:var(--text-dim)}
-.ra-zeilen{margin:0 0 18px; padding-top:18px; border-top:1px solid var(--linie);
-  display:grid; grid-template-columns:1fr auto; gap:9px 18px;
-  font-family:var(--zaehl); font-size:.78rem; letter-spacing:.03em}
-.ra-zeilen dt{color:var(--text-schwach)}
+.rechner-aus{background:var(--grund); color:var(--text); padding:28px 26px}
+.ra-lab{font-size:.84rem; font-weight:600; color:var(--text-dim); margin:0 0 10px}
+.ra-summe{font-weight:700; font-size:clamp(2.8rem,2rem + 3.4vw,4.4rem); line-height:1;
+  letter-spacing:-.03em; color:var(--text); margin:0 0 22px}
+.ra-summe em{font-style:normal; font-size:.4em; color:var(--text-dim)}
+.ra-zeilen{margin:0 0 18px; padding-top:16px; border-top:1px solid var(--linie);
+  display:grid; grid-template-columns:1fr auto; gap:8px 18px; font-size:.9rem}
+.ra-zeilen dt{color:var(--text-dim)}
 .ra-zeilen dd{margin:0; text-align:right; color:var(--text)}
-.ra-kopf{font-size:.86rem; line-height:1.55; color:var(--text-dim); margin:0 0 22px}
+.ra-kopf{font-size:.9rem; line-height:1.55; color:var(--text-dim); margin:0 0 20px}
 .rechner-aus .btn-voll{margin-top:0}
 
 /* ══ Fragen ════════════════════════════════════════════════════════════ */
-.faq{border-top:1px solid var(--linie-stark); max-width:none}
+.faq{border-top:1px solid var(--linie)}
 .faq details{border-bottom:1px solid var(--linie)}
-.faq summary{cursor:pointer; padding:20px 48px 20px 0; position:relative;
-  list-style:none; display:block}
+.faq summary{cursor:pointer; padding:18px 48px 18px 4px; position:relative;
+  list-style:none; display:block; border-radius:var(--r-klein)}
 .faq summary::-webkit-details-marker{display:none}
-.faq summary span{font-family:var(--sig); font-weight:500;
-  font-size:clamp(1.05rem,.95rem + .4vw,1.3rem); line-height:1.25; letter-spacing:.02em}
+.faq summary span{font-weight:600; font-size:clamp(1.02rem,.96rem + .3vw,1.16rem); line-height:1.35}
 .faq summary:hover span{color:var(--akzent)}
-.faq summary::after{content:""; position:absolute; right:6px; top:calc(50% - 1px);
-  width:15px; height:1px; background:var(--akzent)}
-.faq summary::before{content:""; position:absolute; right:13px; top:calc(50% - 8px);
-  width:1px; height:15px; background:var(--akzent); transition:transform .22s,opacity .22s}
+.faq summary::after{content:""; position:absolute; right:10px; top:calc(50% - 1px);
+  width:14px; height:2px; border-radius:2px; background:var(--akzent)}
+.faq summary::before{content:""; position:absolute; right:16px; top:calc(50% - 7px);
+  width:2px; height:14px; border-radius:2px; background:var(--akzent); transition:transform .2s,opacity .2s}
 .faq details[open] summary::before{transform:scaleY(0); opacity:0}
-.faq-a{padding:0 12% 24px 0; color:var(--text-dim); max-width:74ch}
-.faq-a:last-child{margin:0}
-.sect h2+.faq{margin-bottom:52px}
+.faq-a{padding:0 10% 22px 4px; color:var(--text-dim); max-width:76ch}
+.sect h2+.faq{margin-bottom:48px}
 
 /* ══ Zahlen ════════════════════════════════════════════════════════════ */
-.zahlen{display:grid; grid-template-columns:repeat(4,1fr); gap:1px;
-  background:var(--linie); border-block:1px solid var(--linie)}
-.zahlen>div{background:var(--flaeche); padding:26px 22px 30px}
-.zahlen strong{display:block; font-family:var(--sig); font-weight:300;
-  font-size:clamp(3rem,2rem + 3vw,4.2rem); line-height:.86; color:var(--akzent);
-  text-shadow:var(--leucht)}
-.zahlen span{display:block; margin-top:16px; font-size:.92rem; color:var(--text-dim)}
+.zahlen{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px}
+.zahlen>div{background:var(--flaeche); padding:24px 22px 26px; border:1px solid var(--linie);
+  border-radius:var(--r-gross)}
+.zahlen strong{display:block; font-weight:700; font-size:clamp(2.4rem,1.8rem + 2.4vw,3.4rem);
+  line-height:1; letter-spacing:-.03em; color:var(--akzent)}
+.zahlen span{display:block; margin-top:12px; font-size:.94rem; color:var(--text-dim)}
 
 /* ══ Artikel ═══════════════════════════════════════════════════════════ */
-.artikel h2 a{color:var(--text)}
-.artikel h2 a:hover{color:var(--akzent); text-decoration:none}
+.artikel h2 a{color:var(--text); text-decoration:none}
+.artikel h2 a:hover{color:var(--akzent); text-decoration:underline}
 .artikel-text{max-width:70ch; font-size:1.06rem}
-.artikel-text h2{margin-top:1.9em; font-size:clamp(1.7rem,1.3rem + 1.6vw,2.4rem)}
+.artikel-text h2{margin-top:1.8em; font-size:clamp(1.5rem,1.2rem + 1.2vw,2.1rem)}
 .artikel-text p{color:var(--text-dim)}
 .artikel-text strong{color:var(--text)}
-.art-bild{margin:48px 0; text-align:center}\n.art-bild .ring-svg{max-width:420px}
-.art-bild figcaption{font-family:var(--zaehl); font-size:.72rem; line-height:1.7;
-  color:var(--text-schwach); margin-top:16px}
-.art-schluss{margin-top:2em; padding-top:1.5em; border-top:1px solid var(--linie-stark);
-  font-family:var(--sig); font-weight:300; font-size:clamp(1.4rem,1.15rem + 1vw,1.9rem);
-  line-height:1.25; color:var(--akzent)!important;
-  text-shadow:var(--leucht)}
+.art-bild{margin:44px 0; text-align:center}
+.art-bild .ring-svg{max-width:420px}
+.art-bild figcaption{font-size:.86rem; line-height:1.6; color:var(--text-schwach); margin-top:14px}
+.art-schluss{margin-top:2em; padding-top:1.4em; border-top:1px solid var(--linie);
+  font-weight:650; font-size:clamp(1.3rem,1.1rem + .8vw,1.7rem); line-height:1.3;
+  color:var(--akzent)!important}
 
 /* ══ Kontakt ═══════════════════════════════════════════════════════════ */
-.kontakt{display:grid; grid-template-columns:1.08fr .92fr; gap:clamp(28px,3vw,44px);
+.kontakt{display:grid; grid-template-columns:1.08fr .92fr; gap:clamp(24px,3vw,40px);
   align-items:start}
-.k-form{border:1px solid var(--linie-stark); padding:32px 30px; display:grid;
-  grid-template-columns:repeat(2,1fr); gap:20px}
+.k-form{background:var(--flaeche); border:1px solid var(--linie); border-radius:var(--r-gross);
+  box-shadow:var(--schatten); padding:28px 26px; display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px}
 .k-form h2,.k-form>.klein,.k-form>button,.k-hinweis{grid-column:1/-1}
 .k-form h2{margin-bottom:0}
-.k-hinweis{margin:0; font-family:var(--zaehl); font-size:.8rem; color:var(--akzent);
-  min-height:1.5em}
-.k-seite{display:grid; gap:1px; background:var(--linie); border:1px solid var(--linie)}
-.k-seite .karte{background:var(--flaeche); padding:24px 24px 26px}
-.k-seite p{font-size:.94rem; color:var(--text-dim)}
+.k-hinweis{margin:0; font-size:.9rem; font-weight:600; color:var(--akzent); min-height:1.5em}
+.k-seite{display:grid; gap:16px}
+.k-seite .karte{background:var(--flaeche); padding:22px 22px 24px; border:1px solid var(--linie);
+  border-radius:var(--r-gross)}
+.k-seite p{font-size:.95rem; color:var(--text-dim)}
 .k-seite p:last-child{margin-bottom:0}
 
 /* ══ Rechtstexte ═══════════════════════════════════════════════════════ */
 .recht{max-width:72ch}
-.recht h2{font-size:clamp(1.3rem,1.1rem + .8vw,1.7rem); margin-top:2em}
+.recht h2{font-size:clamp(1.25rem,1.1rem + .6vw,1.55rem); margin-top:1.9em}
 .recht p,.recht li{color:var(--text-dim)}
-.muster{margin-top:2.6em; padding:18px 20px; background:var(--flaeche);
-  border-left:2px solid var(--warn)}
+.muster{margin-top:2.4em; padding:16px 18px; background:var(--warn-flaeche);
+  border-left:3px solid var(--warn); border-radius:var(--r-klein); color:var(--text)!important}
 .vier{max-width:60ch}
-.vier .hero-akt{display:flex; gap:10px; flex-wrap:wrap; margin-top:32px}
+.vier .hero-akt{display:flex; gap:10px; flex-wrap:wrap; margin-top:28px}
 
 /* ══ Band, Aufruf, Fuß ═════════════════════════════════════════════════ */
-.band{display:flex; gap:12px 28px; flex-wrap:wrap; font-family:var(--zaehl);
-  font-size:.78rem; letter-spacing:.12em; text-transform:uppercase;
-  color:var(--text-dim)}
+.band{display:flex; gap:10px; flex-wrap:wrap; font-size:.9rem; font-weight:600; color:var(--text-dim)}
+.band span{border:1px solid var(--linie); border-radius:var(--r-pille); padding:6px 14px;
+  background:var(--flaeche)}
 .band-mitte{justify-content:center}
 
-.sect-cta{padding:clamp(52px,5.5vw,84px) 0}
+.sect-cta{padding:clamp(48px,5vw,80px) 0}
 .sect-cta>.wrap{display:block}
-.sect-cta>.wrap::before{display:none}
-.cta{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:clamp(28px,4vw,64px);
-  align-items:end; border:1px solid var(--linie-stark);
-  padding:clamp(26px,3.5vw,44px); box-shadow:inset 0 0 60px rgba(4,10,12,.4)}
+.cta{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:clamp(24px,4vw,56px);
+  align-items:end; border:1px solid var(--linie-stark); border-radius:var(--r-gross);
+  padding:clamp(24px,3.4vw,44px); background:var(--flaeche)}
 .cta h2{margin-bottom:.24em}
-.cta p{color:var(--text-dim); max-width:52ch; margin:0}
+.cta p{color:var(--text-dim); max-width:56ch; margin:0}
 .cta .rail-lab{color:var(--text-dim)}
 .cta-akt{display:flex; gap:10px; flex-wrap:wrap}
-/* Eckwinkel — dieselbe Sprache wie der Rahmen der Halle */
-.cta,.rechner,.k-form,.karte-bild{position:relative}
-.cta::before,.cta::after,.rechner::before,.rechner::after,
-.k-form::before,.k-form::after,.karte-bild::before,.karte-bild::after{
-  content:""; position:absolute; width:9px; height:9px; z-index:1;
-  border:1px solid var(--akzent)}
-.cta::before,.rechner::before,.k-form::before,.karte-bild::before{
-  top:-1px; left:-1px; border-right:0; border-bottom:0}
-.cta::after,.rechner::after,.k-form::after,.karte-bild::after{
-  bottom:-1px; right:-1px; border-left:0; border-top:0}
 
-/* Der Fuß trug bisher Midnight und stieß ohne Naht an das ebenfalls
-   dunkle Aufrufband — die letzten 825 px waren ein einziger Block. Das
-   Aufrufband bleibt der letzte laute Moment; der Fuß ist ein Verzeichnis
-   und tritt zurück. */
-.fuss{background:var(--still); color:var(--text-dim);
-  border-top:1px solid var(--linie-stark);
-  padding:clamp(52px,5vw,76px) 0 26px; font-size:.92rem}
+.fuss{background:var(--still); color:var(--text-dim); border-top:1px solid var(--linie); --text-schwach:var(--text-dim);
+  padding:clamp(48px,5vw,72px) 0 24px; font-size:.94rem}
 .fuss-oben{display:grid; grid-template-columns:minmax(0,.85fr) minmax(0,2fr);
-  gap:clamp(32px,4vw,64px); padding-bottom:40px; border-bottom:1px solid var(--linie)}
-.fuss-marke .wortmarke-text{color:var(--text)}
-.fuss-marke p{max-width:36ch; margin:20px 0 0; color:var(--text-dim)}
-.fuss-adr{font-family:var(--zaehl); font-size:.76rem; line-height:1.8;
-  color:var(--text-schwach)!important}
+  gap:clamp(28px,4vw,64px); padding-bottom:36px; border-bottom:1px solid var(--linie)}
+.fuss-marke p{max-width:38ch; margin:18px 0 0; color:var(--text-dim)}
+.fuss-adr{font-size:.88rem; line-height:1.7; color:var(--text-schwach)!important}
 .fuss a{color:var(--text-dim)}
 .fuss a:hover{color:var(--akzent)}
-.fuss-spalten{display:grid; grid-template-columns:repeat(4,1fr); gap:28px}
-.fuss-spalten h2{font-family:var(--zaehl); font-weight:400; font-size:.68rem;
-  letter-spacing:.16em; text-transform:uppercase; color:var(--text-schwach);
-  margin-bottom:16px}
-.fuss-spalten ul{list-style:none; padding:0; margin:0; display:grid; gap:10px}
+.fuss-spalten{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:24px}
+.fuss-spalten h2{font-size:.78rem; font-weight:700; letter-spacing:.1em; text-transform:uppercase;
+  color:var(--text-schwach); margin-bottom:12px}
+.fuss-spalten ul{list-style:none; padding:0; margin:0; display:grid; gap:2px}
+.fuss-spalten a{display:inline-flex; align-items:center; min-height:36px}
 .fuss-unten{display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap;
-  padding-top:22px; font-family:var(--zaehl); font-size:.7rem; letter-spacing:.08em;
-  text-transform:uppercase; color:var(--text-schwach)}
+  padding-top:20px; font-size:.84rem; color:var(--text-schwach)}
 .fuss-unten p{margin:0}
 
 /* ══ Beispielbögen auf der Branchenseite ═══════════════════════════════ */
-.karte-bild{padding:24px!important; border:1px solid var(--linie)}
-.plan-kopf{display:flex; justify-content:space-between; align-items:baseline; gap:14px;
-  font-family:var(--zaehl); font-size:.7rem; letter-spacing:.1em; text-transform:uppercase;
-  color:var(--text-schwach); margin-bottom:18px}
-.lab{color:var(--akzent)}
-.plan-fuss{display:flex; gap:16px; flex-wrap:wrap; margin-top:18px;
-  font-family:var(--zaehl); font-size:.66rem; letter-spacing:.08em;
-  text-transform:uppercase; color:var(--text-schwach)}
+.karte-bild{background:var(--flaeche); padding:22px!important; border:1px solid var(--linie);
+  border-radius:var(--r-gross); box-shadow:var(--schatten)}
+.plan-kopf{display:flex; justify-content:space-between; align-items:baseline; gap:14px; flex-wrap:wrap;
+  font-size:.84rem; font-weight:600; color:var(--text-dim); margin-bottom:16px}
+.lab{color:var(--text-schwach); font-weight:500}
+.plan-fuss{display:flex; gap:14px; flex-wrap:wrap; margin-top:16px; font-size:.84rem;
+  color:var(--text-dim)}
 .plan-fuss span{display:inline-flex; align-items:center; gap:7px}
 .pt{width:8px; height:13px; border-radius:4px; display:inline-block; background:var(--frei)}
 .pt.f{background:var(--fruh)} .pt.s{background:var(--spat)}
 .pt.n{background:var(--nachtm)}
 .pt.o{background:none; box-shadow:inset 0 0 0 1px var(--frei)}
-
-/* ── Grafiken nehmen die Werte ihrer Fläche an ── */
-.logo .lb{fill:var(--text)}
-.logo .lm{fill:var(--akzent)}
-.logo .lk{fill:none; stroke:var(--text); stroke-width:2.6; stroke-linecap:round;
-  opacity:.8}
 
 .plan-svg .f{fill:var(--fruh)}
 .plan-svg .s{fill:var(--spat)}
@@ -2608,46 +2406,144 @@ input:focus,select:focus,textarea:focus{outline:none; border-color:var(--akzent)
   animation:ringgang var(--dauer,60s) linear infinite}
 @keyframes ringgang{to{transform:rotate(calc(var(--richtung,1) * 360deg))}}
 .ring-svg .mitte-ring{fill:none; stroke:var(--linie-stark); stroke-width:1.2}
-.ring-svg .mitte{fill:var(--text); font-family:var(--sig); font-weight:300}
-.ring-svg .mitte-lab{fill:var(--text-schwach); font-family:var(--zaehl);
-  letter-spacing:3px}
+.ring-svg .mitte{fill:var(--text); font-family:var(--schrift); font-weight:650}
+.ring-svg .mitte-lab{fill:var(--text-schwach); font-family:var(--schrift); font-weight:600;
+  letter-spacing:2px}
 
 /* ══ Schmale Bildschirme ═══════════════════════════════════════════════ */
+@media (max-width:1100px){
+  .nav a{padding:9px 8px; font-size:.9rem}
+}
 @media (max-width:1040px){
   :root{--rail:120px; --spalt:28px}
   .split,.split-eng,.rechner,.kontakt{grid-template-columns:1fr}
   .split.umgekehrt>div:first-child{order:0}
-  .grid-4,.schritte,.zahlen,.branchen-band{grid-template-columns:repeat(2,1fr)}
-  .feld-3,.grid-3,.stimmen,.tarif-tafel{grid-template-columns:repeat(2,1fr)}
+  .grid-4,.schritte,.branchen-band{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .feld-3,.grid-3,.tarif-tafel,.zahlen{grid-template-columns:repeat(2,minmax(0,1fr))}
   .fuss-oben{grid-template-columns:1fr}
-  .fuss-spalten{grid-template-columns:repeat(2,1fr)}
-  .instrument-leiste{grid-template-columns:1fr auto; row-gap:18px}
-  .i-notiz{display:none}
+  .fuss-spalten{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ring{max-width:400px; margin-inline:auto}
 }
-@media (max-width:820px){
+@media (max-width:900px){
   body{font-size:16px}
   :root{--rail:0px; --spalt:0px}
   .sect>.wrap{grid-template-columns:1fr}
   .sect>.wrap>*,.sect-kopf>.rail-lab,.sect-kopf>.titel{grid-column:1}
-  .sect-kopf>.rail-lab,.sect>.wrap>.rail-lab{position:static}
-  .sect>.wrap::before{display:none}
+  .sect-kopf>.rail-lab,.sect>.wrap>.rail-lab{position:static; padding-top:0; margin-bottom:.8em}
   .nav{position:absolute; top:100%; left:0; right:0; background:var(--grund);
-    border-bottom:1px solid var(--linie-stark); flex-direction:column; gap:0;
-    padding:4px var(--pad) 16px; display:none}
+    border-bottom:1px solid var(--linie); flex-direction:column; gap:2px;
+    padding:8px var(--pad) 16px; display:none}
   .nav.offen{display:flex}
-  .nav a{padding:14px 0; border-bottom:1px solid var(--linie); width:100%;
-    font-size:.85rem}
+  .nav a{width:100%; border-radius:var(--r-mittel)}
   .burger{display:block}
-  .nur-breit{display:none}
-  .feld-3,.grid-2,.grid-3,.grid-4,.stimmen,.schritte,.zahlen,.pruef-liste,
+  .kopf-akt{margin-left:auto}
+  .feld-3,.grid-2,.grid-3,.grid-4,.schritte,.zahlen,.pruef-liste,
   .checks,.rechner-ein,.k-form,.tarif-tafel,.branchen-band,.fuss-spalten,
   .cta{grid-template-columns:1fr}
   .cta{align-items:start}
-  .plan-buehne{--pitch:22px; grid-template-columns:44px minmax(0,1fr)}
+  .instrument-leiste{grid-template-columns:1fr; row-gap:14px}
+  .i-regel{margin-left:0}
+  .plan-buehne{--pitch:22px; grid-template-columns:40px minmax(0,1fr); padding-left:14px}
   .faq-a{padding-right:0}
 }
+@media (max-width:420px){
+  .kopf-akt .btn{padding:0 14px}
+  .wortmarke .wm{display:none!important}
+}
 """
+
+# ════════════════════════════════════════════════════════════════════════════
+# V4-TOKENS — dieselben Werte wie die Anwendung
+#
+# Quelle: src/v4/tokens.js (V4_FARBEN, V4_GLAS, V4_VERLAUF, V4_SCHATTEN) nach
+# design/v4-glass/DESIGNSYSTEM.md. Hier steht nur die Teilmenge, die die
+# Website braucht, mit denselben Schlüsseln. pruefungen/website-quelle.test.js
+# vergleicht jeden Wert mit der Anwendung: Ändert sich dort ein Ton, wird die
+# Prüfung rot, bis er hier nachgezogen ist.
+# ════════════════════════════════════════════════════════════════════════════
+V4_FARBEN = {
+    "hell": {
+        "bg": "#f0f3ed", "flaeche": "#fffefa", "flaecheStill": "#e6ebe3",
+        "text": "#112b30", "dim": "#3e585c", "aus": "#566e72",
+        "akzentAufDunkel": "#5fc9b3",
+        "line": "#c2cec9", "lineSoft": "#d3dcd7", "lineStark": "#9db0ab",
+        "steuer": "#6a8083",
+        "accent": "#0b6058", "accentHi": "#0f7a6f", "accentDeep": "#084a44",
+        "accentLight": "#dcede6", "aufAkzent": "#fffefa",
+        "warn": "#9c5907", "warnLight": "#fbe8cc",
+        "focus": "#ac670e",
+        "sidebar": "#0e3034", "sidebarTief": "#071e22",
+    },
+    "dunkel": {
+        "bg": "#071e22", "flaeche": "#0e3034", "flaecheStill": "#123b40",
+        "text": "#eef8f3", "dim": "#bad0cc", "aus": "#7c9a96",
+        "akzentAufDunkel": "#b9efdc",
+        "line": "#27494d", "lineSoft": "#1c3d41", "lineStark": "#3a6166",
+        "steuer": "#6f979b",
+        "accent": "#b9efdc", "accentHi": "#d2f6e9", "accentDeep": "#8fe0c6",
+        "accentLight": "#134042", "aufAkzent": "#071e22",
+        "warn": "#ffc979", "warnLight": "#3a2c14",
+        "focus": "#ffd77b",
+        "sidebar": "#071e22", "sidebarTief": "#04161a",
+    },
+}
+V4_GLAS = {"hell": "rgba(255,255,252,.72)", "dunkel": "rgba(25,65,68,.62)"}
+V4_VERLAUF = {
+    "hell": {"a": "rgba(11,96,88,.16)", "b": "rgba(15,122,111,.08)", "c": "rgba(8,74,68,.07)"},
+    "dunkel": {"a": "rgba(185,239,220,.14)", "b": "rgba(143,224,198,.07)", "c": "rgba(25,65,68,.22)"},
+}
+V4_SCHATTEN_KARTE = {
+    "hell": "0 1px 2px rgba(7,30,34,.05), 0 8px 22px rgba(7,30,34,.06)",
+    "dunkel": "0 1px 2px rgba(0,0,0,.30)",
+}
+
+# Schichtarten in den Grafiken (Website-eigene Zuordnung aus den V4-Tönen):
+# Helligkeit fällt zur Nacht hin; „frei“ tritt als Umriss zurück. Die Grafiken
+# tragen zusätzlich Beschriftungen, die Farbe allein unterscheidet nichts.
+SCHICHT_TOENE = {
+    "hell": {"fruh": "akzentAufDunkel", "spat": "accent", "nachtm": "text", "frei": "lineStark"},
+    "dunkel": {"fruh": "accentHi", "spat": "accentDeep", "nachtm": "steuer", "frei": "lineStark"},
+}
+
+
+def token_css(thema, grund=None, einzug="  "):
+    """Die CSS-Variablen der Website für ein Erscheinungsbild.
+
+    `grund` ersetzt die Grundfläche — die dunklen Bänder tragen die Fläche
+    der Seitenleiste statt des Seitengrunds."""
+    f = V4_FARBEN[thema]
+    v = V4_VERLAUF[thema]
+    werte = [
+        ("grund", grund or f["bg"]), ("flaeche", f["flaeche"]), ("still", f["flaecheStill"]),
+        ("text", f["text"]), ("text-dim", f["dim"]), ("text-schwach", f["aus"]),
+        ("linie", f["line"]), ("linie-weich", f["lineSoft"]), ("linie-stark", f["lineStark"]),
+        ("steuer", f["steuer"]),
+        ("akzent", f["accent"]), ("akzent-hell", f["accentHi"]), ("akzent-tief", f["accentDeep"]),
+        ("akzent-flaeche", f["accentLight"]), ("auf-akzent", f["aufAkzent"]),
+        ("warn", f["warn"]), ("warn-flaeche", f["warnLight"]), ("fokus", f["focus"]),
+        ("glas", V4_GLAS[thema]),
+        ("verlauf-a", v["a"]), ("verlauf-b", v["b"]), ("verlauf-c", v["c"]),
+        ("schatten", V4_SCHATTEN_KARTE[thema]),
+    ]
+    werte += [(k, f[s]) for k, s in SCHICHT_TOENE[thema].items()]
+    # Wortmarke: dunkle Schrift auf hellen Flächen, helle Schrift auf dunklen
+    werte += [("wm-dunkel", "block" if thema == "hell" else "none"),
+              ("wm-hell", "none" if thema == "hell" else "block")]
+    return "\n".join(f"{einzug}--{k}:{w};" for k, w in werte)
+
+
+def css_bauen():
+    """Das Stylesheet mit eingesetzten Tokens."""
+    band_tief = V4_FARBEN["dunkel"]["sidebarTief"]
+    css = (CSS.replace("__TOKENS_HELL__", token_css("hell"))
+              .replace("__TOKENS_DUNKEL__", token_css("dunkel", einzug="    "))
+              .replace("__TOKENS_BAND__", token_css("dunkel", grund=V4_FARBEN["dunkel"]["sidebar"])))
+    # Im dunklen Erscheinungsbild liegen die Bänder eine Stufe tiefer als der Seitengrund
+    css += ("\n@media (prefers-color-scheme:dark){\n"
+            f"  :root:not([data-thema=\"hell\"]) .dunkel{{--grund:{band_tief}}}\n}}\n"
+            f":root[data-thema=\"dunkel\"] .dunkel{{--grund:{band_tief}}}\n")
+    return css
+
 
 JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
 (function () {
@@ -3075,595 +2971,11 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
         "&body=" + encodeURIComponent(zeilen);
       window.location.href = url;
       hinweis.textContent = "Ihr E-Mail-Programm wurde geöffnet. Senden Sie die Nachricht ab, " +
-        "dann melden wir uns am selben Werktag.";
+        "dann melden wir uns.";
     });
   }
 })();
 """
-
-
-HALLE_JS = """/* CENTRIC — Spiegelhalle.
-   Der Kopf der Startseite: eine Rotunde aus 26 leuchtenden Tafeln über
-   stillem, spiegelndem Wasser. Ziehen dreht den Ring (mit Nachlauf),
-   Überfahren hebt eine Tafel an, der Zeiger hinterlässt Ringe im Wasser.
-   Die Spiegelung ist echt: eine gespiegelte Kamera zeichnet die Szene in
-   eine Textur, die die Wellen verzerren. Drei.js liegt lokal bei —
-   nichts wird nachgeladen. Bei reduzierter Bewegung steht die Halle und
-   wird nur auf Eingaben neu gezeichnet. */
-(function () {
-  "use strict";
-  document.documentElement.classList.add("halle-js");
-  var abschnitt = document.getElementById("halle");
-  var leinwand = document.getElementById("halle-c");
-  requestAnimationFrame(function () { document.body.classList.add("-bereit"); });
-  if (!abschnitt || !leinwand) return;
-  if (!window.THREE) { abschnitt.classList.add("flach"); return; }
-
-  var ruhig = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var T = __TOENE__;
-  var KARTEN = __KARTEN__;
-  var ZYKLUS = __ZYKLUS__;
-
-  var P = {
-    /* Konvex: die Kamera steht außerhalb, die Tafeln liegen auf der
-       Außenhaut einer Trommel. Deshalb ist die Wölbung je Tafel negativ
-       (die Ränder weichen von der Kamera zurück, nicht zu ihr hin), der
-       Bildwinkel enger und die Kamera um `abstand` von der Haut entfernt. */
-    ringRadius: 8.5, kartenB: 1.68, kartenH: 2.74, woelbung: -1, luecke: 0.36,
-    hub: 0.05, eckradius: 0.035, hebung: 1.035, abstand: 9.6,
-    fov: 46, augenhoehe: 2.52, eigendreh: 0.04, zugtempo: 0.0085, nachlauf: 0.89,
-    spiegelhelle: 0.25, wellenmass: 0.68, verzerrung: 0.1, glanz: 0.04,
-    fresnel: 2.1, etikettabstand: 0.2,
-  };
-
-  var renderer;
-  try {
-    renderer = new THREE.WebGL1Renderer({ canvas: leinwand, antialias: true });
-  } catch (e) { abschnitt.classList.add("flach"); return; }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  var DPR = renderer.getPixelRatio();
-
-  var szene = new THREE.Scene();
-  szene.background = new THREE.Color(T.raum);
-
-  var kamera = new THREE.PerspectiveCamera(P.fov, 1, 0.1, 220);
-  kamera.position.set(0, P.augenhoehe, P.ringRadius + P.abstand);
-  var blick = new THREE.Vector3(0, 1.05, 0);
-  kamera.lookAt(blick);
-
-  /* ── Himmel: fast schwarz, im Zenit ein Rest Nachtblau ── */
-  var himmel = new THREE.Mesh(
-    new THREE.SphereGeometry(180, 32, 24),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false,
-      vertexShader: "varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
-      uniforms: { uUnten: { value: new THREE.Vector3().fromArray(T.himmelUnten) },
-                  uOben: { value: new THREE.Vector3().fromArray(T.himmelOben) } },
-      fragmentShader: [
-        "precision highp float; varying vec3 vP;",
-        "uniform vec3 uUnten, uOben;",
-        "void main(){",
-        "  float h = normalize(vP).y;",
-        "  vec3 col = mix(uUnten, uOben, smoothstep(0.02, 0.72, h));",
-        "  gl_FragColor = vec4(pow(max(col, 0.0), vec3(1.0/2.2)), 1.0);",
-        "}",
-      ].join("\\n"),
-    }));
-  himmel.renderOrder = -1;
-  szene.add(himmel);
-
-  /* ── Sternfeld: 700 stille Punkte, deterministisch gesetzt ── */
-  (function () {
-    var N = 700, pos = new Float32Array(N * 3), keim = 1234.5;
-    var rnd = function () { keim = Math.sin(keim * 12.9898 + 78.233) * 43758.5453; return keim - Math.floor(keim); };
-    for (var i = 0; i < N; i++) {
-      var r = 70 + rnd() * 80, th = rnd() * Math.PI * 2, ph = (rnd() * 0.6 + 0.2) * Math.PI;
-      pos[i * 3] = Math.sin(ph) * Math.cos(th) * r;
-      pos[i * 3 + 1] = Math.abs(Math.cos(ph)) * r * 0.7 + 5;
-      pos[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * r;
-    }
-    var g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    szene.add(new THREE.Points(g, new THREE.PointsMaterial({
-      color: T.sterne, size: 0.16, sizeAttenuation: true,
-      transparent: true, opacity: T.sterneDeckung, depthWrite: false })));
-  })();
-
-  /* ── Tafelbilder: prozedural gezeichnet, in der Sprache des Blatts ── */
-  /* Auf Dunkel: Fluorescent Blue, Traditional Turquoise, Vintage Aqua */
-  var FARBE = T.schicht;
-  function pfadRund(x, l, o, b, h, r) {
-    x.beginPath();
-    x.moveTo(l + r, o);
-    x.arcTo(l + b, o, l + b, o + h, r);
-    x.arcTo(l + b, o + h, l, o + h, r);
-    x.arcTo(l, o + h, l, o, r);
-    x.arcTo(l, o, l + b, o, r);
-    x.closePath();
-  }
-  function tafelBild(idx) {
-    var b = document.createElement("canvas");
-    b.width = 512; b.height = 836;
-    var x = b.getContext("2d");
-    var grad = x.createLinearGradient(0, 0, 0, 836);
-    grad.addColorStop(0, T.tafelOben); grad.addColorStop(1, T.tafelUnten);
-    x.fillStyle = grad; x.fillRect(0, 0, 512, 836);
-    x.strokeStyle = T.tafelRand; x.lineWidth = 2;
-    x.strokeRect(18, 18, 476, 800);
-    x.strokeStyle = T.tafelEcke; x.lineWidth = 3;
-    x.beginPath(); x.moveTo(18, 44); x.lineTo(18, 18); x.lineTo(44, 18); x.stroke();
-    x.beginPath(); x.moveTo(494, 792); x.lineTo(494, 818); x.lineTo(468, 818); x.stroke();
-    x.font = "500 24px Zaehl, ui-monospace, monospace";
-    x.fillStyle = T.tafelNummer; x.textAlign = "left";
-    x.fillText("N\\u00BA " + ("0" + (idx + 1)).slice(-2), 46, 82);
-    x.fillStyle = T.tafelNeben; x.textAlign = "right";
-    x.fillText("24/6", 466, 82);
-    /* Das Leuchtfeld: der Zyklus, je Tafel mit eigenem Startpunkt —
-       die Tafeln sind das einzige Licht im Raum. */
-    for (var g2 = 0; g2 < 6; g2++) {
-      for (var r2 = 0; r2 < 13; r2++) {
-        var tag = r2 + idx * 3;
-        var st = ZYKLUS[(((tag - g2 * 4) % 24) + 24) % 24];
-        var px = 46 + g2 * 76, py = 130 + r2 * 50;
-        x.save();
-        if (st === "-") {
-          x.strokeStyle = T.tafelFrei; x.lineWidth = 1.5;
-          pfadRund(x, px, py, 40, 44, 20); x.stroke();
-        } else {
-          x.shadowColor = FARBE[st];
-          x.shadowBlur = T.schein ? (st === "F" ? 30 : st === "S" ? 18 : 8) : 0;
-          x.fillStyle = FARBE[st];
-          pfadRund(x, px, py, 40, 44, 20); x.fill();
-        }
-        x.restore();
-      }
-    }
-    x.font = "500 20px Zaehl, ui-monospace, monospace";
-    x.fillStyle = T.tafelFuss; x.textAlign = "left";
-    x.fillText("CENTRIC", 46, 806);
-    return b;
-  }
-  function etikettBild(text) {
-    var b = document.createElement("canvas");
-    b.width = 1024; b.height = 96;
-    var x = b.getContext("2d");
-    x.font = "500 46px Lauf, system-ui, sans-serif";
-    try { x.letterSpacing = "7px"; } catch (e) {}
-    x.textAlign = "center"; x.textBaseline = "middle";
-    x.shadowColor = T.etikettSchatten; x.shadowBlur = 12;
-    x.fillStyle = T.etikett;
-    x.fillText(text.toUpperCase(), 512, 52);
-    return b;
-  }
-
-  /* ── Der Ring: Tafeln auf den Zylinder gewölbt ── */
-  function gewoelbt(w, h, R, k) {
-    var g = new THREE.PlaneGeometry(w, h, 28, 1), pos = g.attributes.position;
-    for (var i = 0; i < pos.count; i++) {
-      var x = pos.getX(i), d = x / R;
-      var cx = R * Math.sin(d), cz = R * (1 - Math.cos(d));
-      pos.setX(i, x + (cx - x) * k);
-      pos.setZ(i, cz * k);
-    }
-    pos.needsUpdate = true;
-    return g;
-  }
-  function tafelMaterial(map) {
-    return new THREE.ShaderMaterial({
-      uniforms: {
-        map: { value: map },
-        uAspect: { value: P.kartenB / P.kartenH },
-        uBildAspect: { value: 512 / 836 },
-        uRadius: { value: P.eckradius },
-      },
-      transparent: true, extensions: { derivatives: true },
-      vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
-      fragmentShader: [
-        "#extension GL_OES_standard_derivatives : enable",
-        "precision highp float;",
-        "uniform sampler2D map; uniform float uAspect, uBildAspect, uRadius; varying vec2 vUv;",
-        "float sdRR(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r; }",
-        "void main(){",
-        "  vec2 p = (vUv - 0.5); p.x *= uAspect;",
-        "  float d = sdRR(p, vec2(0.5 * uAspect, 0.5), uRadius);",
-        "  float aa = max(fwidth(d), 1e-4);",
-        "  float innen = 1.0 - smoothstep(0.0, aa, d);",
-        "  if(innen < 0.003) discard;",
-        "  vec2 s = uAspect > uBildAspect ? vec2(1.0, uBildAspect / uAspect) : vec2(uAspect / uBildAspect, 1.0);",
-        "  vec2 iuv = (vUv - 0.5) * s + 0.5;",
-        "  gl_FragColor = vec4(texture2D(map, iuv).rgb, innen);",
-        "}",
-      ].join("\\n"),
-    });
-  }
-
-  var rondell = new THREE.Group(); szene.add(rondell);
-  rondell.rotation.y = 0;            /* Tafel 01 beginnt vorn in der Mitte */
-  var tafeln = [], neuzeichnen = [], RING_N = 0;
-  (function () {
-    var umfang = 2 * Math.PI * P.ringRadius;
-    RING_N = Math.max(KARTEN.length, Math.floor(umfang / (P.kartenB + P.luecke)));
-    var y = P.hub + P.kartenH / 2;
-    var aniso = renderer.capabilities.getMaxAnisotropy();
-    for (var i = 0; i < RING_N; i++) {
-      var k = i % KARTEN.length;
-      var a = (i / RING_N) * Math.PI * 2;
-      var g = new THREE.Group();
-      g.position.set(Math.sin(a) * P.ringRadius, y, Math.cos(a) * P.ringRadius);
-      g.rotation.y = a;
-      g.userData = { mass: 1, seite: KARTEN[k].seite };
-
-      var tex = new THREE.CanvasTexture(tafelBild(k));
-      tex.anisotropy = aniso;
-      var mesh = new THREE.Mesh(
-        gewoelbt(P.kartenB, P.kartenH, P.ringRadius, P.woelbung), tafelMaterial(tex));
-      mesh.userData.gruppe = g;
-      g.add(mesh); tafeln.push(mesh);
-
-      var et = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.206),
-        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(etikettBild(KARTEN[k].titel)),
-          transparent: true, opacity: 0.68, depthWrite: false }));
-      et.position.set(0, P.kartenH / 2 + P.etikettabstand + 0.1, 0.02);
-      g.add(et);
-
-      (function (m, e2, kk) {
-        neuzeichnen.push(function () {
-          var t2 = new THREE.CanvasTexture(tafelBild(kk)); t2.anisotropy = aniso;
-          m.material.uniforms.map.value = t2;
-          e2.material.map = new THREE.CanvasTexture(etikettBild(KARTEN[kk].titel));
-          e2.material.needsUpdate = true;
-        });
-      })(mesh, et, k);
-      rondell.add(g);
-    }
-  })();
-
-  /* ── Wasser: Spur, Wellen, echte planare Spiegelung ── */
-  var SPUR_N = 14, spur = [];
-  for (var si = 0; si < SPUR_N; si++) spur.push(new THREE.Vector3(0, 0, -1000));
-  var spiegelRT = new THREE.WebGLRenderTarget(2, 2,
-    { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-  var spiegelKam = new THREE.PerspectiveCamera();
-  var texMatrix = new THREE.Matrix4();
-  var wu = {
-    tReflect: { value: spiegelRT.texture }, uTexMatrix: { value: texMatrix },
-    uTime: { value: 0 }, uCamPos: { value: new THREE.Vector3() },
-    uReflBright: { value: T.spiegelhelle },
-    uGlanzR: { value: T.glanz[0] }, uGlanzG: { value: T.glanz[1] },
-    uGlanzB: { value: T.glanz[2] }, uRipScale: { value: P.wellenmass },
-    uRipDistort: { value: P.verzerrung }, uGlint: { value: P.glanz },
-    uFresnel: { value: P.fresnel }, uTrail: { value: spur },
-    uTief: { value: new THREE.Vector3().fromArray(T.wasserTief) },
-  };
-  var wasser = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.ShaderMaterial({
-    uniforms: wu,
-    vertexShader: "precision highp float; uniform mat4 uTexMatrix; varying vec4 vRefl; varying vec3 vWpos; void main(){ vec4 wp = modelMatrix * vec4(position,1.); vWpos = wp.xyz; vRefl = uTexMatrix * vec4(position,1.); gl_Position = projectionMatrix * viewMatrix * wp; }",
-    fragmentShader: [
-      "precision highp float;",
-      "#define SPUR_N 14",
-      "uniform sampler2D tReflect; uniform float uTime, uReflBright, uRipScale, uRipDistort, uGlint, uFresnel;",
-      "uniform float uGlanzR, uGlanzG, uGlanzB;",
-      "uniform vec3 uCamPos, uTief; uniform vec3 uTrail[SPUR_N];",
-      "varying vec4 vRefl; varying vec3 vWpos;",
-      "void wave(vec2 p, vec2 d, float k, float w, float a, inout vec2 grad){ grad += a * k * cos(dot(d,p)*k + uTime*w) * d; }",
-      "void main(){",
-      "  vec2 p = vWpos.xz; vec2 grad = vec2(0.0); float A = uRipScale;",
-      "  wave(p, normalize(vec2( 1.0, 0.35)), 1.7, 1.30, 0.045*A, grad);",
-      "  wave(p, normalize(vec2(-0.6, 1.0 )), 2.4, 1.05, 0.034*A, grad);",
-      "  wave(p, normalize(vec2( 0.4,-1.0 )), 3.6, 1.70, 0.022*A, grad);",
-      "  wave(p, normalize(vec2(-1.0,-0.2 )), 5.1, 2.20, 0.013*A, grad);",
-      "  float kamm = 0.0;",
-      "  for(int i=0;i<SPUR_N;i++){",
-      "    vec3 e = uTrail[i]; float alter = uTime - e.z;",
-      "    if(alter > 0.0 && alter < 2.4){",
-      "      float d = distance(p, e.xy); float rad = alter * 2.1;",
-      "      float band = exp(-pow((d - rad) * 3.2, 2.0)); float abkling = (1.0 - alter / 2.4);",
-      "      vec2 dir = d > 1e-4 ? (p - e.xy) / d : vec2(0.0);",
-      "      grad += dir * (-sin((d - rad) * 9.0) * 9.0 * band * abkling * 0.010 * A);",
-      "      kamm += cos((d - rad) * 9.0) * band * abkling;",
-      "    }",
-      "  }",
-      "  vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));",
-      "  vec3 V = normalize(uCamPos - vWpos);",
-      "  vec2 ruv = vRefl.xy / vRefl.w; ruv += N.xz * uRipDistort;",
-      "  vec3 spiegel = pow(texture2D(tReflect, clamp(ruv, 0.001, 0.999)).rgb, vec3(2.2)) * uReflBright;",
-      "  float fres = 0.02 + 0.95 * pow(1.0 - clamp(dot(V, N), 0.0, 1.0), uFresnel);",
-      "  vec3 col = mix(uTief, spiegel, fres);",
-      "  vec3 gdir = normalize(vec3(0.2, 1.0, -0.3)); vec3 H = normalize(gdir + V);",
-      "  float spec = pow(clamp(dot(N, H), 0.0, 1.0), 200.0);",
-      "  col += vec3(uGlanzR, uGlanzG, uGlanzB) * spec * uGlint;",
-      "  col += spiegel * max(kamm, 0.0) * 0.09;",
-      "  float dist = length(vWpos.xz - uCamPos.xz);",
-      "  col = mix(col, uTief, smoothstep(14.0, 50.0, dist));",
-      "  gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(1.0/2.2)), 1.0);",
-      "}",
-    ].join("\\n"),
-  }));
-  wasser.rotation.x = -Math.PI / 2;
-  szene.add(wasser);
-
-  /* Gespiegelte Kamera mit schiefem Nahclip — nichts unter dem Wasser
-     schlägt in die Spiegelung durch. */
-  var _rN = new THREE.Vector3(), _rW = new THREE.Vector3(), _cW = new THREE.Vector3();
-  var _rot = new THREE.Matrix4(), _la = new THREE.Vector3(), _vw = new THREE.Vector3();
-  var _tg = new THREE.Vector3(), _q = new THREE.Vector4(), _cl = new THREE.Vector4();
-  var _pl = new THREE.Plane();
-  function spiegelung() {
-    _rW.setFromMatrixPosition(wasser.matrixWorld);
-    _cW.setFromMatrixPosition(kamera.matrixWorld);
-    _rot.extractRotation(wasser.matrixWorld); _rN.set(0, 0, 1).applyMatrix4(_rot);
-    _vw.subVectors(_rW, _cW); if (_vw.dot(_rN) > 0) return;
-    _vw.reflect(_rN).negate().add(_rW);
-    _rot.extractRotation(kamera.matrixWorld);
-    _la.set(0, 0, -1).applyMatrix4(_rot).add(_cW);
-    _tg.subVectors(_rW, _la).reflect(_rN).negate().add(_rW);
-    spiegelKam.position.copy(_vw);
-    spiegelKam.up.set(0, 1, 0).applyMatrix4(_rot).reflect(_rN);
-    spiegelKam.lookAt(_tg);
-    spiegelKam.far = kamera.far; spiegelKam.updateMatrixWorld();
-    spiegelKam.projectionMatrix.copy(kamera.projectionMatrix);
-    texMatrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
-    texMatrix.multiply(spiegelKam.projectionMatrix);
-    texMatrix.multiply(spiegelKam.matrixWorldInverse);
-    texMatrix.multiply(wasser.matrixWorld);
-    _pl.setFromNormalAndCoplanarPoint(_rN, _rW).applyMatrix4(spiegelKam.matrixWorldInverse);
-    _cl.set(_pl.normal.x, _pl.normal.y, _pl.normal.z, _pl.constant);
-    var M = spiegelKam.projectionMatrix;
-    _q.x = (Math.sign(_cl.x) + M.elements[8]) / M.elements[0];
-    _q.y = (Math.sign(_cl.y) + M.elements[9]) / M.elements[5];
-    _q.z = -1.0; _q.w = (1.0 + M.elements[10]) / M.elements[14];
-    _cl.multiplyScalar(2.0 / _cl.dot(_q));
-    M.elements[2] = _cl.x; M.elements[6] = _cl.y;
-    M.elements[10] = _cl.z + 1.0; M.elements[14] = _cl.w;
-    wasser.visible = false;
-    var vorher = renderer.getRenderTarget();
-    renderer.setRenderTarget(spiegelRT); renderer.clear();
-    renderer.render(szene, spiegelKam);
-    renderer.setRenderTarget(vorher);
-    wasser.visible = true;
-  }
-
-  /* ── Eingaben: Ziehen (mit Nachlauf), Heben, Wellenspur, Öffnen ── */
-  var zieht = false, letztesX = 0, drall = 0, zugweite = 0;
-  var mausZiel = new THREE.Vector2(), maus = new THREE.Vector2(), ndc = new THREE.Vector2();
-  var strahl = new THREE.Raycaster();
-  var schwebt = null, wach = 0;
-  function anstossen(n) { wach = Math.max(wach, n || 2); }
-  function ndcSetzen(e, ziel) {
-    var r = leinwand.getBoundingClientRect();
-    ziel.set(((e.clientX - r.left) / r.width) * 2 - 1,
-             -(((e.clientY - r.top) / r.height) * 2 - 1));
-  }
-  var _ro = new THREE.Vector3(), _rd = new THREE.Vector3();
-  function zeigerAufWasser(e) {
-    ndcSetzen(e, ndc); strahl.setFromCamera(ndc, kamera);
-    _ro.copy(strahl.ray.origin); _rd.copy(strahl.ray.direction);
-    if (_rd.y > -1e-4) return null;
-    var t = -_ro.y / _rd.y;
-    if (t <= 0 || t > 80) return null;
-    return { x: _ro.x + _rd.x * t, z: _ro.z + _rd.z * t };
-  }
-  var spurKopf = 0, lRx = 1e9, lRz = 1e9;
-  function tropfen(e) {
-    if (ruhig) return;
-    var w = zeigerAufWasser(e); if (!w) return;
-    if (Math.hypot(w.x - lRx, w.z - lRz) < 0.14) return;
-    spur[spurKopf].set(w.x, w.z, wu.uTime.value);
-    spurKopf = (spurKopf + 1) % SPUR_N; lRx = w.x; lRz = w.z;
-  }
-  function oeffnen(seite) {
-    if (document.querySelector(".seite")) location.hash = "#" + seite;
-    else location.href = seite;
-  }
-  leinwand.addEventListener("pointerdown", function (e) {
-    zieht = true; zugweite = 0; letztesX = e.clientX; drall = 0;
-    leinwand.classList.add("-zieht"); leinwand.setPointerCapture(e.pointerId);
-    tropfen(e); document.body.classList.add("-gezogen"); anstossen(2);
-  });
-  leinwand.addEventListener("pointermove", function (e) {
-    ndcSetzen(e, mausZiel); tropfen(e); anstossen(2);
-    if (zieht) {
-      var dx = e.clientX - letztesX; letztesX = e.clientX; zugweite += Math.abs(dx);
-      var d = dx * P.zugtempo; rondell.rotation.y += d; drall = d;
-    }
-  });
-  leinwand.addEventListener("pointerup", function () {
-    if (zieht && zugweite < 6 && schwebt) oeffnen(schwebt.userData.seite);
-    zieht = false; leinwand.classList.remove("-zieht");
-  });
-  leinwand.addEventListener("pointercancel", function () {
-    zieht = false; leinwand.classList.remove("-zieht");
-  });
-  function schwebePruefen() {
-    if (zieht) { schwebt = null; return; }
-    strahl.setFromCamera(mausZiel, kamera);
-    var traf = strahl.intersectObjects(tafeln, false)[0];
-    schwebt = traf ? traf.object.userData.gruppe : null;
-    leinwand.style.cursor = schwebt ? "pointer" : "";
-  }
-
-  /* ── Fokuszeile: verfolgt die Tafel vorn in der Mitte ── */
-  var fokusName = document.getElementById("fokus-name");
-  var fokusNum = document.getElementById("fokus-num");
-  var fokusLink = document.getElementById("fokus-link");
-  var punkteWrap = document.getElementById("fokus-punkte");
-  document.getElementById("fokus-total").textContent = ("0" + KARTEN.length).slice(-2);
-  var punkte = KARTEN.map(function () {
-    var d = document.createElement("i"); punkteWrap.appendChild(d); return d;
-  });
-  var fokusIdx = -1;
-  function fokusAngleichen() {
-    var platz = Math.round((-rondell.rotation.y) / (2 * Math.PI) * RING_N);
-    platz = ((platz % RING_N) + RING_N) % RING_N;
-    var idx = platz % KARTEN.length;
-    if (idx === fokusIdx) return;
-    fokusIdx = idx;
-    fokusName.textContent = KARTEN[idx].titel;
-    fokusNum.textContent = ("0" + (idx + 1)).slice(-2);
-    fokusLink.href = KARTEN[idx].seite;
-    for (var i = 0; i < punkte.length; i++) punkte[i].classList.toggle("-an", i === idx);
-    fokusName.classList.remove("-tausch"); void fokusName.offsetWidth;
-    fokusName.classList.add("-tausch");
-  }
-
-  /* ── Maße, Sichtbarkeit, Schleife ── */
-  var sichtbar = true;
-  if ("IntersectionObserver" in window) {
-    new IntersectionObserver(function (es) {
-      sichtbar = es[0].isIntersecting; if (sichtbar) anstossen(3);
-    }).observe(abschnitt);
-  }
-  function messen() {
-    var r = abschnitt.getBoundingClientRect();
-    var w = Math.max(2, r.width | 0), h = Math.max(2, r.height | 0);
-    renderer.setSize(w, h, false);
-    kamera.aspect = w / h; kamera.updateProjectionMatrix();
-    /* Von außen hängt die Bildeinstellung am Seitenverhältnis: auf einem
-       hochkant gehaltenen Telefon ist der waagerechte Bildwinkel schmal,
-       und die Trommel würde angeschnitten. Der Abstand wächst deshalb so
-       weit, dass ihr Umriss hineinpasst — und nie so weit, dass die
-       Kamera in die Trommel geriete. */
-    var halbSenkr = P.fov * Math.PI / 360;
-    var halbWaagr = Math.atan(Math.tan(halbSenkr) * kamera.aspect);
-    var noetig = P.ringRadius / Math.sin(Math.max(0.2, halbWaagr * 0.86));
-    /* Nach oben gedeckelt: auf einem hochkant gehaltenen Telefon müsste die
-       Kamera sonst über fünfzig Einheiten zurück, damit der ganze Umriss
-       hineinpasst — die Tafeln wären winzig. Dort ist Anschneiden besser
-       als Schrumpfen. */
-    kamera.position.z = Math.min(P.ringRadius + 14,
-                                 Math.max(P.ringRadius + 5, noetig));
-    kamera.lookAt(blick);
-    spiegelRT.setSize(Math.max(2, Math.floor(w * DPR)), Math.max(2, Math.floor(h * DPR)));
-    anstossen(3);
-  }
-  if ("ResizeObserver" in window) new ResizeObserver(messen).observe(abschnitt);
-  messen();
-  if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(function () {
-      for (var i = 0; i < neuzeichnen.length; i++) neuzeichnen[i]();
-      anstossen(3);
-    });
-  }
-
-  var vorherT = performance.now(), startT = vorherT;
-  function bild() {
-    requestAnimationFrame(bild);
-    var jetzt = performance.now();
-    var dt = Math.min((jetzt - vorherT) / 1000, 0.05);
-    vorherT = jetzt;
-    if (!sichtbar) return;
-    if (ruhig && wach <= 0) return;
-    if (wach > 0) wach--;
-    if (!ruhig) {
-      if (!zieht) { rondell.rotation.y += drall + P.eigendreh * dt; drall *= P.nachlauf; }
-      wu.uTime.value = (jetzt - startT) / 1000;
-    } else if (!zieht) { drall = 0; }
-    schwebePruefen(); fokusAngleichen();
-    for (var i = 0; i < rondell.children.length; i++) {
-      var g = rondell.children[i];
-      var ziel = (g === schwebt) ? P.hebung : 1;
-      g.userData.mass += (ziel - g.userData.mass) * Math.min(1, dt * 12);
-      g.scale.setScalar(g.userData.mass);
-    }
-    maus.lerp(mausZiel, 0.06);
-    kamera.position.x = maus.x * 0.35;
-    kamera.position.y = P.augenhoehe + maus.y * 0.18;
-    kamera.lookAt(blick);
-    wu.uCamPos.value.copy(kamera.position);
-    spiegelung();
-    renderer.render(szene, kamera);
-  }
-  anstossen(6);
-  bild();
-})();
-"""
-
-
-# Die Farbtöne der Halle. Nacht ist die ausgelieferte Fassung; Hell
-# dient der Vorschau, wenn alle dunklen Flächen entfallen.
-TOENE_NACHT = {"raum": "#001619", "himmelUnten": [0, 0, 0], "himmelOben": [0.004, 0.055, 0.062], "sterne": 8031637, "sterneDeckung": 0.55, "wasserTief": [0, 0, 0], "spiegelhelle": 0.25, "glanz": [0.12, 0.6, 0.62], "schicht": {"F": "#50E8F4", "S": "#02A0A0", "N": "#316C81"}, "schein": True, "tafelOben": "#0B1E24", "tafelUnten": "#001619", "tafelRand": "rgba(157,179,188,.22)", "tafelEcke": "rgba(2,160,160,.85)", "tafelNummer": "rgba(80,232,244,.9)", "tafelNeben": "rgba(159,178,185,.6)", "tafelFrei": "rgba(30,49,56,.95)", "tafelFuss": "rgba(159,178,185,.5)", "etikett": "#EDF2F4", "etikettSchatten": "rgba(0,0,0,.7)"}
-
-TOENE_HELL = {"raum": "#E1EAEE", "himmelUnten": [0.6654, 0.7605, 0.7991], "himmelOben": [0.8469, 0.8879, 0.9047], "sterne": 10335164, "sterneDeckung": 0.3, "wasserTief": [0.7157, 0.7991, 0.8308], "spiegelhelle": 0.92, "glanz": [0.9, 0.97, 1.0], "schicht": {"F": "#02A0A0", "S": "#017070", "N": "#023441"}, "schein": False, "tafelOben": "#FFFFFF", "tafelUnten": "#E4EDF0", "tafelRand": "rgba(7,19,23,.16)", "tafelEcke": "rgba(1,112,112,.75)", "tafelNummer": "rgba(1,112,112,.95)", "tafelNeben": "rgba(91,107,114,.65)", "tafelFrei": "rgba(188,205,212,.95)", "tafelFuss": "rgba(91,107,114,.55)", "etikett": "#071317", "etikettSchatten": "rgba(255,255,255,.85)"}
-
-
-def halle_daten(hell=False):
-    import json
-    karten = json.dumps(
-        [{"titel": t, "seite": h} for h, t in HALLE_KARTEN], ensure_ascii=False)
-    zyklus = "[" + ",".join('"%s"' % x for x in CYCLE) + "]"
-    toene = json.dumps(TOENE_HELL if hell else TOENE_NACHT, ensure_ascii=False)
-    return (HALLE_JS.replace("__KARTEN__", karten).replace("__ZYKLUS__", zyklus)
-            .replace("__TOENE__", toene))
-
-
-HALLE_KARTEN = [
-    ("funktionen.html", "Funktionen"), ("branchen.html", "Branchen"),
-    ("preise.html", "Preise"), ("sicherheit.html", "Sicherheit"),
-    ("wissen.html", "Wissen"), ("ueber-uns.html", "Über uns"),
-    ("kontakt.html", "Kontakt"), ("faq.html", "Fragen"),
-]
-
-
-CSS_HELL = """
-/* ══════════════════════════════════════════════════════════════════════
-   VORSCHAU: ALLES HELL
-
-   Ein Aufsatz, kein Umbau. Er hebt die Rolle der Seitenleiste auf — die
-   Klasse .dunkel bekommt dieselben Rollen mit hellen Werten, und damit
-   wechseln Halle, Midnight-Bänder, Rechnerausgabe, Aufrufband und Fuß
-   auf Papier. Wo Dunkel getragen hat, trägt jetzt der Abstand zwischen
-   Papier und Sea Salt; wo Leuchten getragen hat, trägt der Akzent.
-   ══════════════════════════════════════════════════════════════════════ */
-.dunkel{
-  --grund:#E1EAEE; --flaeche:#FFFFFF; --still:#EDF2F4;
-  --text:#071317; --text-dim:#3D4E55; --text-schwach:#5B6B72;
-  --linie:#BCCDD4; --linie-weich:#CBDAE0; --linie-stark:#9DB3BC;
-  --akzent:#017070; --akzent-hell:#028E8E; --akzent-flaeche:#DFF0F0;
-  --auf-akzent:#FFFFFF;
-  --fruh:#02A0A0; --spat:#017070; --nachtm:#023441; --frei:#CBDAE0;
-  --leucht:none;
-}
-
-/* Die Halle wird ein heller Raum. Das Leuchten der Tafeln entfällt —
-   auf Papier gibt es nichts zu überstrahlen; die Tafeln stehen als
-   gedruckte Bögen über stillem, blassem Wasser. */
-.halle{background:radial-gradient(120% 70% at 50% 0%, #F4F8F9 0%, #E1EAEE 64%), #E1EAEE}
-.halle .vignette{background:
-  radial-gradient(130% 90% at 50% 42%, transparent 54%, rgba(93,116,126,.30) 100%),
-  linear-gradient(to bottom, rgba(255,255,255,.55) 0%, transparent 24%,
-    transparent 58%, rgba(93,116,126,.26) 100%)}
-.halle .mast h1,.halle .name,.halle .zaehler .num{text-shadow:none}
-.halle .punkte i.-an{box-shadow:none}
-.halle .rahmen{box-shadow:inset 0 0 60px rgba(157,179,188,.28)}
-
-/* Der Rechner zeigt sein Ergebnis jetzt auf getöntem statt dunklem Grund */
-.rechner-aus{background:var(--akzent-flaeche)}
-.ra-summe{text-shadow:none}
-
-/* Das Aufrufband bleibt der letzte Akzent der Seite — als Fläche in
-   accentLight statt als Midnight-Block */
-.sect-cta{--grund:#DFF0F0; --flaeche:#FFFFFF; --linie:#B6D9D9; --linie-stark:#8FC4C4}
-/* Der eingesenkte Schatten der Karte war fast schwarz — er sollte den Block
-   in Midnight vertiefen. Auf der hellen Fläche wird daraus ein grauer
-   Schleier; hier senkt ein Ton aus derselben Familie die Karte ein. */
-.cta{box-shadow:inset 0 0 70px rgba(143,196,196,.32)}
-
-/* Der Fuß trägt Sea Salt und eine Kante nach oben, damit er sich vom
-   Inhalt löst, ohne dunkel zu werden */
-.fuss{background:#E1EAEE; color:var(--text-dim); border-top:1px solid var(--linie-stark)}
-
-/* Ein Hinweisband, damit die Vorschau nicht mit der Seite verwechselt wird */
-.vorschau-band{position:sticky; top:0; z-index:70; background:var(--akzent);
-  color:#FFFFFF; font-family:var(--zaehl); font-size:.72rem; letter-spacing:.14em;
-  text-transform:uppercase; text-align:center; padding:9px 16px}
-.kopf{top:35px}
-"""
-
-FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
-           '<rect width="100" height="100" fill="#EDF2F4"/>'
-           '<rect x="10" y="16" width="80" height="20" rx="10" fill="#071317"/>'
-           '<rect x="10" y="40" width="80" height="20" rx="10" fill="#017070"/>'
-           '<rect x="10" y="64" width="80" height="20" rx="10" fill="#071317"/></svg>')
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -3694,27 +3006,82 @@ def js_daten():
               .replace("__ZYKLUS__", zyklus))
 
 
-def einzeldatei(hell=False):
+THEMA_JS = """/* CENTRIC — Erscheinungsbild (V4: System, Hell, Dunkel).
+   Wie in der Anwendung: Ohne Wahl folgt die Seite dem System, auch späteren
+   Änderungen; eine feste Wahl hat Vorrang und bleibt je Gerät gemerkt
+   (localStorage, Schlüssel centric.thema). Ohne Skript gilt das System.
+   Läuft im Kopf der Seite, damit eine feste Wahl ohne Aufblitzen gilt. */
+(function () {
+  "use strict";
+  var SCHLUESSEL = "centric.thema";
+  var FOLGE = ["system", "hell", "dunkel"];
+  var NAME = { system: "wie System", hell: "hell", dunkel: "dunkel" };
+  var wurzel = document.documentElement;
+  function gemerkt() {
+    try {
+      var w = window.localStorage.getItem(SCHLUESSEL);
+      return w === "hell" || w === "dunkel" ? w : "system";
+    } catch (e) { return "system"; }
+  }
+  function merken(w) {
+    try {
+      if (w === "system") window.localStorage.removeItem(SCHLUESSEL);
+      else window.localStorage.setItem(SCHLUESSEL, w);
+    } catch (e) { /* ohne Speicher gilt die Wahl nur für diese Seite */ }
+  }
+  function anwenden(w) {
+    if (w === "system") wurzel.removeAttribute("data-thema");
+    else wurzel.setAttribute("data-thema", w);
+  }
+  var wahl = gemerkt();
+  anwenden(wahl);
+  function knopfBeschriften(k) {
+    var dunkel = wahl === "dunkel" || (wahl === "system" && window.matchMedia &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches);
+    k.setAttribute("aria-label", "Darstellung: " + NAME[wahl] +
+      (wahl === "system" ? " (" + (dunkel ? "dunkel" : "hell") + ")" : "") + ". Wechseln");
+    k.title = "Darstellung: " + NAME[wahl];
+  }
+  document.addEventListener("DOMContentLoaded", function () {
+    var k = document.getElementById("thema-knopf");
+    if (!k) return;
+    k.hidden = false;
+    knopfBeschriften(k);
+    k.addEventListener("click", function () {
+      wahl = FOLGE[(FOLGE.indexOf(wahl) + 1) % FOLGE.length];
+      merken(wahl);
+      anwenden(wahl);
+      knopfBeschriften(k);
+    });
+    if (window.matchMedia) {
+      var mq = window.matchMedia("(prefers-color-scheme: dark)");
+      var neu = function () { knopfBeschriften(k); };
+      if (mq.addEventListener) mq.addEventListener("change", neu);
+      else if (mq.addListener) mq.addListener(neu);
+    }
+  });
+})();
+"""
+
+
+def einzeldatei():
     """Die gesamte Website in einer Datei — zum Doppelklicken und zum Teilen.
 
     Jede Seite wird zu einem Abschnitt; ein kleiner Router im Browser blendet
     um, wenn ein interner Verweis angeklickt wird. Inhalt, Gestaltung und
-    Verhalten sind identisch mit der mehrseitigen Fassung.
+    Verhalten sind identisch mit der mehrseitigen Fassung; Schrift und Marke
+    sind eingebettet.
     """
+    import base64
     reihenfolge = ["index.html", "funktionen.html", "branchen.html", "preise.html",
                    "sicherheit.html", "wissen.html", "wissen-rotation.html",
                    "ueber-uns.html", "kontakt.html", "faq.html", "impressum.html",
                    "datenschutz.html", "agb.html", "barrierefreiheit.html"]
-    aktiv = ' aria-current="page"'
     nav = "".join('<a href="%s">%s</a>' % (h, t) for h, t in NAV)
-    cols = "".join(
-        '<div><h2>' + name + '</h2><ul>' +
-        "".join(f'<li><a href="{h}">{t}</a></li>' for h, t in links) + '</ul></div>'
-        for name, links in FOOTER)
 
     seitenmarkup = "".join(
         f'<div class="seite" data-seite="{s}" data-titel="{seiten[s]["title"]}" hidden>'
-        f'{app_verweise(seiten[s]["body"])}</div>' for s in reihenfolge)
+        f'{seiten[s]["body"]}</div>' for s in reihenfolge)
 
     router = """
 /* ── Router: eine Datei, vierzehn Seiten ── */
@@ -3773,77 +3140,54 @@ def einzeldatei(hell=False):
     # Ohne diese Angabe rät der Browser beim Öffnen der Datei von der
     # Platte, und die Umlaute brechen. Im Artefakt liefert die Hülle den
     # Kopf; hier muss die Datei für sich stehen.
-    html = f"""<meta charset="utf-8">
-<title>{"CENTRIC Hellfassung" if hell else "CENTRIC — Dienstplanung für rotierende Schichtbetriebe"}</title>
+    html = f"""<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CENTRIC — Dienstplanung für rotierende Schichtbetriebe</title>
 <meta name="description" content="{seiten['index.html']['desc']}">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/marke/centric-bildmarke.svg" type="image/svg+xml">
 <style>
 {schrift_css(True)}
 
-{CSS.strip()}
+{css_bauen().strip()}
 
 /* Einzeldatei: Seiten liegen übereinander, der Router blendet um. */
 .seite[hidden]{{display:none}}
-{CSS_HELL if hell else ''}
 </style>
-
-{'<p class="vorschau-band">Vorschau · alles hell · nicht die ausgelieferte Fassung</p>' if hell else ''}
+<script>
+{THEMA_JS}
+</script>
+</head>
+<body>
 <a class="skip" href="#inhalt">Zum Inhalt springen</a>
 
-<header class="kopf">
-  <div class="wrap kopf-in">
-    <a class="marke" href="index.html" aria-label="CENTRIC — Startseite">{marke(24)}</a>
-    <nav class="nav" id="nav" aria-label="Hauptnavigation">{nav}</nav>
-    <div class="kopf-akt">
-      <a class="btn btn-ghost nur-breit" href="{APP}/#anmelden">Anmelden</a>
-      <a class="btn btn-primary" href="{APP}/#testen">Kostenlos testen</a>
-      <button class="burger" id="burger" aria-expanded="false" aria-controls="nav"
-              aria-label="Navigation öffnen"><span></span><span></span><span></span></button>
-    </div>
-  </div>
-</header>
+{kopf_markup(nav)}
 
 <main id="inhalt">{seitenmarkup}</main>
 
-<footer class="fuss">
-  <div class="wrap">
-    <div class="fuss-oben">
-      <div class="fuss-marke">
-        {marke(30)}
-        <p>Dienstplanung für rotierende Schichtbetriebe. Der Plan wird gerechnet,
-           nicht ausgerollt — vorwärts wie rückwärts, ohne Jahresgrenze.</p>
-        <p class="fuss-adr">Centric UG (haftungsbeschränkt) · Berliner Straße 49 · 64839 Münster<br>
-           <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
-      </div>
-      <div class="fuss-spalten">{cols}</div>
-    </div>
-    <div class="fuss-unten">
-      <p>© 2026 Centric UG (haftungsbeschränkt). Alle Rechte vorbehalten.</p>
-      <p class="fuss-hinweis">Ohne Tracker, ohne Werbe-Cookies. Server in der EU.</p>
-    </div>
-  </div>
-</footer>
+{fuss_markup(fuss_spalten())}
 
 <script>
 {js_daten()}
 {router}
 </script>
-<script>
-{open(os.path.join(ASSETS_QUELLE, "vendor", "three.min.js"), encoding="utf-8").read()}
-</script>
-<script>
-{halle_daten(hell)}
-</script>
+</body>
+</html>
 """
-    ziel = os.path.join(OUT, "centric-hell-vorschau.html" if hell
-                        else "centric-website-einzeldatei.html")
-    return schreibe(ziel, html)
+    for datei in MARKE_DATEIEN:
+        roh = open(os.path.join(ASSETS_QUELLE, "marke", datei), "rb").read()
+        html = html.replace(f"assets/marke/{datei}",
+                            "data:image/svg+xml;base64," + base64.b64encode(roh).decode())
+    return schreibe(os.path.join(OUT, "centric-website-einzeldatei.html"), html)
 
 
 HILFE = """CENTRIC — Website-Generator
 
   python build.py                 die Website nach dist/ — das, was ausgeliefert wird
   python build.py --einzeldatei   zusätzlich die ganze Website in einer Datei
-  python build.py --hell          nur die helle Vorschau (Einzeldatei, alles hell)
 
 Umgebung: CENTRIC_APP, CENTRIC_WEBSITE, CENTRIC_OUT (siehe README.md).
 """
@@ -3860,25 +3204,18 @@ def main():
         print(HILFE)
         return
 
-    os.makedirs(OUT, exist_ok=True)
-    if "--hell" in sys.argv:
-        ziel = einzeldatei(hell=True)
-        print(f"Vorschau (alles hell): {ziel} "
-              f"({os.path.getsize(ziel)/1024:.0f} kB)")
-        return
     os.makedirs(ASSETS, exist_ok=True)
 
-    # Schriften und Drei.js mit ins Ergebnis — dist/ soll ohne die Quelle
-    # auskommen. Die Lizenztexte reisen mit, sie gehören zu den Dateien.
-    for ordner in ("fonts", "vendor"):
+    # Schrift und Marke mit ins Ergebnis — dist/ soll ohne die Quelle
+    # auskommen. Der Lizenztext der Schrift reist mit.
+    for ordner in ("fonts", "marke"):
         shutil.copytree(os.path.join(ASSETS_QUELLE, ordner),
                         os.path.join(ASSETS, ordner), dirs_exist_ok=True)
 
     schreibe(os.path.join(ASSETS, "style.css"),
-             schrift_css(False) + "\n\n" + CSS.strip() + "\n")
+             schrift_css(False) + "\n\n" + css_bauen().strip() + "\n")
     schreibe(os.path.join(ASSETS, "site.js"), js_daten())
-    schreibe(os.path.join(ASSETS, "halle.js"), halle_daten())
-    schreibe(os.path.join(ASSETS, "favicon.svg"), FAVICON)
+    schreibe(os.path.join(ASSETS, "thema.js"), THEMA_JS)
 
     for slug, s in seiten.items():
         html = layout(slug, s["title"], s["desc"], s["body"])
