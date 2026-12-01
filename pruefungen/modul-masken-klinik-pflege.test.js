@@ -136,6 +136,9 @@ describe("Funktionsdienst: Bereiche und Einteilung", () => {
     const ausnahme = { modul: "funktionsdienst", art: "loeschung", eintraege: { funktionsbereiche: ["fb1"] } };
     expect(weg.zusammen(altM, neuM, { ...ktx, ausnahme }).grund).toBeUndefined();
     expect(weg.zusammen(altM, neuM, { ...ktx, ausnahme: { ...ausnahme, modul: "rotation" } }).grund, "Ausnahme eines anderen Moduls zählt nicht").toMatch(/eingeteilt/);
+    /* Review #723 C: nur die Löschung hebt den Waisenschutz auf — eine Berichtigung oder eine Angabe ohne Einträge nicht. */
+    expect(weg.zusammen(altM, neuM, { ...ktx, ausnahme: { ...ausnahme, art: "berichtigung" } }).grund, "Berichtigung entfernt keinen Bereich").toMatch(/eingeteilt/);
+    expect(weg.zusammen(altM, neuM, { ...ktx, ausnahme: { modul: "funktionsdienst", art: "loeschung" } }).grund, "Löschung ohne Einträge zählt nicht").toMatch(/eingeteilt/);
   });
 });
 
