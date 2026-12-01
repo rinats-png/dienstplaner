@@ -267,9 +267,16 @@ async function planerWeg(k, weg, rumpf, o) {
     setzt sie neu. Dazu eine großzügige Gesamtobergrenze (Warteschlange 8 × 90 s und Spielraum). 429/503 beim Abfragen beendet das Warten nicht:
     längerer Abstand (`wartet` der Bremse, sonst verdoppelt, höchstens bremseMaxMs), die Fristen gelten weiter. */
 export const AUFTRAG_ABFRAGE = Object.freeze({ abstandMs: 1500, fristMs: 240000, hoechstMs: 20 * 60 * 1000, fehlversuche: 3, bremseMaxMs: 30000 });
-/** Die laufende Berechnung (höchstens eine zugleich, wie planerLauf). */
-const berechnung = { auftragId: /** @type {string | null} */ (null), abbrechen: false };
-const warte = (ms) => new Promise((res) => setTimeout(res, ms));
+/** Die laufende Berechnung (höchstens eine zugleich, wie planerLauf). `wecken` beendet das laufende Warten zwischen zwei Abfragen sofort. */
+const berechnung = { auftragId: /** @type {string | null} */ (null), abbrechen: false, wecken: /** @type {null | (() => void)} */ (null) };
+/** Warten zwischen zwei Abfragen; ein Abbruch (Monatswechsel, Verlassen, Knopf) weckt sofort. Sonst hielte der Rückzug nach 429/503 (bis
+    bremseMaxMs) die Sperre des Planers und die Knöpfe der Fläche im NEUEN Monat bis zum Ende des Abstands fest (Monatswechsel-Ablauf,
+    docs/acc45/WP-I7-monatswechsel-ablauf.md). */
+const warte = (ms) => new Promise((res) => {
+  const fertig = () => { clearTimeout(uhr); if (berechnung.wecken === fertig) berechnung.wecken = null; res(); };
+  const uhr = setTimeout(fertig, ms);
+  berechnung.wecken = fertig;
+});
 const ENDZUSTAND = new Set(["fertig", "fehlgeschlagen", "abgebrochen", "veraltet"]);
 
 /** Bricht die laufende Berechnung ab (der Server beendet sie und gibt den Platz frei). Ohne laufende Berechnung: nichts. */
@@ -277,6 +284,7 @@ async function berechnungAbbrechen() {
   const id = berechnung.auftragId;
   if (!id) return { ok: false, text: "" };
   berechnung.abbrechen = true;
+  if (berechnung.wecken) berechnung.wecken();
   try { await SP.planerAuftragSenden(id, { abbrechen: true }); } catch { /* die Abfrage meldet den Ausgang */ }
   return { ok: true, text: VORSCHLAG_FEHLER["planer-abgebrochen"] };
 }
@@ -339,6 +347,6 @@ async function auftragAbwarten(k, auftragId, o) {
       return { ok: false, text: f.text, daten: e, status: Number.isInteger(d.ergebnisStatus) ? d.ergebnisStatus : 500, code: f.code };
     }
   } finally {
-    berechnung.auftragId = null; berechnung.abbrechen = false;
+    berechnung.auftragId = null; berechnung.abbrechen = false; berechnung.wecken = null;
   }
 }

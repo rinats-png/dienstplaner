@@ -285,6 +285,14 @@ describe("1b. Hinweistext (rein)", () => {
     expect(hier).not.toContain("Bitte wieder zu");
     expect(andererMonatHinweis("uebernahme", DEZ, { ok: "ja" }).ok).toBe(false);   // nur ausdrücklich true
   });
+  it("Ablehnung (Verbessern „Alle ablehnen“, Monatswechsel-Ablauf L-4): Erfolg nennt Monat und „Plan bleibt unverändert“, nie „bitte wechseln“; Fehler mit Text; unklar ehrlich", () => {
+    const gut = andererMonatHinweis("ablehnung", JAN, { ok: true, daten: {} });
+    expect(gut).toEqual({ ok: true, text: "Die Änderungsliste für 01/2027 wurde abgelehnt und protokolliert, während der Monat gewechselt wurde. Der Plan bleibt unverändert." });
+    expect(andererMonatHinweis("ablehnung", DEZ, { ok: false, text: "T." })).toEqual({ ok: false, text: "Zur Ablehnung für 12/2026: T." });
+    expect(andererMonatHinweis("ablehnung", DEZ, null)).toEqual({ ok: false, text: "Zur Ablehnung für 12/2026: Die Antwort war nicht eindeutig. Der Plan bleibt unverändert." });
+    expect(andererMonatHinweis("ablehnung", "kaputt", { ok: true }).text).toContain("für den vorigen Monat");
+    expect(andererMonatHinweis("ablehnung", DEZ, { ok: "ja" }).ok).toBe(false);
+  });
 });
 
 describe("2. Fokus nach der Bestätigung", () => {

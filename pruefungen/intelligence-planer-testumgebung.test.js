@@ -29,7 +29,7 @@ import { planungsreife } from "../server/lib/engine/planungsreife.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import * as F from "../e2e/planer-freigabe.mjs";
 import { planerBestand, PLANER_ZUGAENGE, PLANER_YM, PERSONEN_NAMEN, SEHEN, NIE } from "../e2e/planer-seed.mjs";
-import { planerServerUmgebung, planerServerArgumente } from "../e2e/planer-testumgebung.mjs";
+import { planerServerUmgebung, planerServerArgumente, planerRaum, planerRaumMonatswechsel } from "../e2e/planer-testumgebung.mjs";
 import { UHR_VERSATZ_VAR, ABNAHME_ZEITPUNKT } from "../e2e/zeitbasis.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -434,5 +434,24 @@ describe("5. Seed und Spec", () => {
     /* Jede Seite, die zumPlan nutzt, verfolgt ihre Schreibvorgänge vor der Anmeldung; der erste Test endet mit der Schreibruhe. */
     expect(spec).toMatch(/if \(!SCHREIBEN\.has\(page\)\) SCHREIBEN\.set\(page, await schreibvorgaengeVerfolgen\(page\)\);\r?\n\s+await anmeldenMitCode/);
     expect(zahl(/await schreibruhe\(page\);   \/\/ kein offener Schreibvorgang/g)).toBe(1);
+  });
+});
+
+/* ------------------------------------------------------------------ Review #710 B-1 ------------------------------------------------------------------ */
+describe("Eigener Raum der Monatswechsel-Probe (Review #710 B-1: Spec-Dateien desselben Projekts laufen bei 2 Arbeitern parallel)", () => {
+  it("je Projekt ein zweiter Raum, gültig, verschieden von jedem Planer-Raum; geseedet und mit der Aufbau-Übernahme; nur die Monatswechsel-Spec nutzt ihn", async () => {
+    const { VIEWPORTS } = await import("../e2e/umgebung.mjs");
+    const ids = VIEWPORTS.map((v) => v.id);
+    const a = ids.map(planerRaum), b = ids.map(planerRaumMonatswechsel);
+    expect(new Set([...a, ...b]).size).toBe(a.length + b.length);
+    for (const r of b) expect(r).toMatch(/^[a-z0-9][a-z0-9_-]{2,79}$/);   // dieselbe Form wie der Seed (planer-seed.mjs)
+    const tu = lies("e2e/planer-testumgebung.mjs");
+    expect(tu).toMatch(/codedatei, \.\.\.alle\.map\(\(\[, r\]\) => r\)\]/);          // beide Räume geseedet
+    expect(tu).toContain("for (const [projekt, raum] of alle) {");                   // Aufbau-Übernahme in beiden
+    expect(tu).toContain("raeumeMonatswechsel: Object.fromEntries(");
+    const mw = lies("e2e/intelligence-planer-monatswechsel.spec.mjs");
+    expect(mw).toContain("U.raeumeMonatswechsel[testInfo.project.name]");
+    expect(mw).not.toMatch(/U\.raeume\[/);
+    for (const f of ["e2e/intelligence-planer.spec.mjs", "e2e/intelligence-planer-verbessern.spec.mjs"]) expect(lies(f), f).not.toContain("raeumeMonatswechsel");
   });
 });
