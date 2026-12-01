@@ -428,3 +428,73 @@ describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
     }
   });
 });
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   Betreiberentscheidung CP-717-C2 (2026-12-01): Vor der Markteinführung nennt die Website keine unbelegten kommerziellen
+   Zusagen — keine zugesicherte Verfügbarkeit, keine Supportzeiten oder Rückrufzusagen, keine kostenlose Einrichtung,
+   Datenübernahme oder Schulung, keine Testzeit oder Kündigungsfrist, keinen „unabhängigen“ Kalender-Feed, keine Gratis-
+   Zusage für Datenmitnahme oder den Betriebsrats-Zugang. Statt dessen der neutrale Satz. Muster sind lang und eindeutig
+   (QS-5); die Mutationsprobe zeigt, dass jede Zusage wieder auffällt.
+   --------------------------------------------------------------------------------------------------------------------- */
+const NEUTRAL_SATZ = "Konditionen, Supportzeiten und Leistungsumfang werden individuell vereinbart; für die Vorveröffentlichung gelten keine Zusagen.";
+const ZUSAGE_MUSTER = [
+  ["Verfügbarkeit in Prozent", /\d+(?:,\d+)?\s?%\s+im\s+Monatsmittel|Verfügbarkeit\s+von\s+\d+(?:,\d+)?\s?%/],
+  ["Supportzeiten", /[Ww]erktags?\s+(?:zwischen\s+)?\d{1,2}(?:[.:]\d{2})?\s*(?:und|–|-|bis)\s*\d{1,2}(?:[.:]\d{2})?\s*Uhr/],
+  ["Rückrufzusage", /[Bb]evorzugte[rn]?\s+Rückruf/],
+  ["Testzeit", /\d+\s+Tage\s+testen|Testphase\s+läuft\s+\d+\s+Tage/],
+  ["Kündigungsfrist", /monatlich\s+kündbar|keine\s+Mindestlaufzeit/],
+  ["kostenlose Einrichtung", /gehören\s+zum\s+Einstieg|sind\s+Teil\s+des\s+Einstiegs|Was\s+kostet\s+die\s+Einrichtung\?\s+Nichts/],
+  ["Datenmitnahme gratis", /ohne\s+Zusatzkosten|in\s+jeder\s+Stufe\s+enthalten/],
+  ["Betriebsrats-Zugang gratis", /Prüfzugang[^.]{0,80}kostenfrei|[Kk]ostenfreie[rn]?,?\s+rein\s+lesende[rn]?\s+Zugang|Zugänge\s+für\s+den\s+Betriebsrat\s+sind\s+kostenfrei|Kostenfrei,\s+in\s+jedem\s+Tarif/],
+  ["unabhängiger Kalender-Feed", /Kalender-Feed[^.]{0,60}unabhängig\s+von\s+der\s+Anwendung/],
+  ["Jahresrechnung", /Jahresrechnung\s+ist\s+möglich/],
+];
+function zusagen(seiten) {
+  const aus = [];
+  for (const [f, html] of Object.entries(seiten)) {
+    const t = klartext(html);
+    for (const [was, re] of ZUSAGE_MUSTER) {
+      const m = re.exec(t);
+      if (m) aus.push(`${f}: ${was}: „${m[0]}“`);
+    }
+  }
+  return aus;
+}
+
+describe("website-quelle CP-717-C2: keine unbelegten kommerziellen Zusagen", () => {
+  bauprobe("gebauter Text ohne Verfügbarkeits-, Support-, Test-, Kündigungs- und Gratis-Zusagen; neutraler Satz auf Kontakt und Preise", () => {
+    const a = tmp("web-c2-");
+    try {
+      bauen(WEB, a);
+      const seiten = htmlSeiten(a);
+      expect(zusagen(seiten)).toEqual([]);
+      for (const f of ["kontakt.html", "preise.html"]) expect(klartext(seiten[f]), f).toContain(NEUTRAL_SATZ);
+      expect(klartext(seiten["agb.html"]), "AGB § 7 ohne zugesicherte Verfügbarkeit").toContain("Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet.");
+    } finally {
+      rmSync(a, { recursive: true, force: true });
+    }
+  });
+
+  bauprobe("Mutation: jede frühere Zusage, wieder eingesetzt, macht die Prüfung rot", () => {
+    const faelle = [
+      ["Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet.", "Wir schulden eine Verfügbarkeit von 99 % im Monatsmittel."],
+      ["Supportzeiten und Supportleistungen werden individuell vereinbart.", "Werktags 7 – 18 Uhr. Für Enterprise ein bevorzugter Rückruf."],
+      ["Umfang nach individueller\n        Vereinbarung.", "Ersteinrichtung und eine Planerschulung sind Teil des Einstiegs."],
+      ["Die Anwendung exportiert in offenen Formaten.", "Jederzeit, vollständig, in offenen Formaten — in jeder Stufe enthalten. Monatlich kündbar, 30 Tage testen."],
+      ["Rein lesender Prüfzugang auf\n        Pläne und Protokoll.", "Rein lesender Prüfzugang auf Pläne und Protokoll. Kostenfrei, in jedem Tarif."],
+      ["Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar.", "Der Kalender-Feed und exportierte Pläne funktionieren unabhängig von der Anwendung."],
+    ];
+    for (const [alt, neu] of faelle) {
+      const r = bauenMitQuelle((roh) => {
+        const q = roh.replace(alt, neu);
+        expect(q, `Mutationsstelle fehlt: ${alt.slice(0, 40)}`).not.toBe(roh);
+        return q;
+      });
+      try {
+        expect(zusagen(r.seiten).length, neu).toBeGreaterThan(0);
+      } finally {
+        r.aufraeumen();
+      }
+    }
+  });
+});
