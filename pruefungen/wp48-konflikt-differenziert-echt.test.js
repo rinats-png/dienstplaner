@@ -10,8 +10,8 @@
 
    S  Server: viele gleichzeitige Teil-POSTs auf kern:personen mit derselben
       Basis — genau einer gewinnt, alle anderen 409, nichts still verloren.
-   D1 B-TW1: Leitung ändert eine fremde Person, Planung ihre Dichte —
-      beide Reihenfolgen und gleichzeitig: 409 → von selbst zusammengeführt
+   D1 B-TW1: Leitung ändert eine fremde Person, Planung ihre Dichte (seit 2026-12-01 für die Leitung unsichtbar) —
+      beide Reihenfolgen und gleichzeitig: wer die fremde Änderung sieht, 409 → zusammengeführt
       → 200, KEIN Fenster, beide Änderungen auf dem Server.
    D2 drei Oberflächen gleichzeitig (Leitung, Planung, Planung auf zweitem
       Gerät): alles erhalten.
@@ -210,17 +210,24 @@ describe("B-TW1 echter Client gegen echten Handler (Schalter AN nur hier)", { ti
         expect(o.SP.schreibenAusstehend()).toBe(false);
       }
       expect(aufrufe.some((a) => a.methode === "PUT"), "kein Voll-PUT").toBe(false);
-      const zweiter = art === "PL zuerst" ? lt : art === "LT zuerst" ? pl : null;
-      if (zweiter) expect(von(zweiter)).toEqual(["POST /api/bestand/teile 409", "POST /api/bestand/teile 200"]);
-      else expect(aufrufe.filter((a) => a.methode === "POST").map((a) => a.status).sort()).toEqual([200, 200, 409]);
+      /* Seit der Betreiberentscheidung 2026-12-01 (ARCHITEKTUR 12.4, Option B) sieht die Leitung die Dichte der Planung nicht
+         mehr: ihre Sicht auf das Personal ändert sich dadurch nicht, ihr Teil-POST geht ohne 409 durch (vorher bei „PL zuerst“
+         409 → zusammengeführt → 200). Die Dichte bleibt trotzdem erhalten (Rückfüllung aus dem gespeicherten Stand). Die
+         Planung sieht die Änderung der Leitung weiterhin: Kommt die Leitung zuerst, bekommt die Planung 409 → 200. */
+      expect(von(lt), "Leitung: nie ein Konflikt mit der Dichte einer anderen Person").toEqual(["POST /api/bestand/teile 200"]);
+      if (art === "LT zuerst") expect(von(pl)).toEqual(["POST /api/bestand/teile 409", "POST /api/bestand/teile 200"]);
+      else if (art === "PL zuerst") expect(von(pl)).toEqual(["POST /api/bestand/teile 200"]);
+      else expect([["POST /api/bestand/teile 200"], ["POST /api/bestand/teile 409", "POST /api/bestand/teile 200"]]).toContainEqual(von(pl));
       expect(aufrufe.filter((a) => a.methode === "GET").length, "kein zusätzliches GET zum Zusammenführen (nur das Laden je Oberfläche)").toBe(2);
       const m = await gespeichertM(raum);
       expect(pers(m, "a1").nachname, "Änderung der Leitung erhalten").toBe("Leitung-Neu");
       expect(pers(m, "p1").dichte, "Dichte der Planung erhalten").toBe("kompakt");
-      /* Wer den 409 bekam, sieht danach den zusammengeführten Stand. */
-      const mit409 = [lt, pl].find((o) => von(o)[0] === "POST /api/bestand/teile 409");
-      expect(pers(mit409.db.mandanten[0], "a1").nachname).toBe("Leitung-Neu");
-      expect(pers(mit409.db.mandanten[0], "p1").dichte).toBe("kompakt");
+      expect(Object.prototype.hasOwnProperty.call(pers(lt.db.mandanten[0], "p1"), "dichte"), "die Leitung sieht die Dichte der Planung nicht").toBe(false);
+      /* Bekam die Planung den 409, sieht sie danach den zusammengeführten Stand. */
+      if (von(pl)[0] === "POST /api/bestand/teile 409") {
+        expect(pers(pl.db.mandanten[0], "a1").nachname).toBe("Leitung-Neu");
+        expect(pers(pl.db.mandanten[0], "p1").dichte).toBe("kompakt");
+      }
     });
   }
 
@@ -375,7 +382,7 @@ describe("B-TW1 echter Client gegen echten Handler (Schalter AN nur hier)", { ti
   });
 
   for (const schalter of ["AN", "AUS"]) {
-    it(`N6 Nebenbefund (Schalter ${schalter}): Beschäftigte und Schichtverantwortung speichern Startansicht und „Bewegung reduzieren“ der eigenen Person; fremde Person unverändert`, async () => {
+    it(`N6 Nebenbefund (Schalter ${schalter}): Beschäftigte und Schichtverantwortung speichern Startansicht, „Bewegung reduzieren“, Weckruf und Hinweise der eigenen Person; fremde Person unverändert`, async () => {
       /* Vorher (bis 2026-11-30): beide Felder fehlten in rechte.mjs SELBST_FELDER — Beschäftigte: still verworfen,
          Schichtverantwortung: 403 „An der eigenen Person ist startansicht der Leitung vorbehalten.“ */
       if (schalter === "AUS") delete process.env.CENTRIC_TEILSPEICHERUNG;
@@ -384,12 +391,14 @@ describe("B-TW1 echter Client gegen echten Handler (Schalter AN nur hier)", { ti
       /* Nacheinander geladen und gespeichert: ohne Teilweg hätte die zweite Oberfläche sonst einen veralteten ETag (409,
          gewöhnlicher Voll-PUT-Konflikt, nicht Gegenstand dieser Prüfung). */
       const sv = await oberflaeche(token.SV, "s1");
-      aendere(sv, "s1", (p) => ({ ...p, startansicht: "plan", wenigerBewegung: true }));
+      /* weckzeit/benachrichtigung seit 2026-12-01 (Betreiberentscheidung; vorher ebenso verworfen bzw. 403). */
+      const erinnern = { weckzeit: { aktiv: true, vorlauf: 60 }, benachrichtigung: { push: false, briefing: false, briefingZeit: "07:00" } };
+      aendere(sv, "s1", (p) => ({ ...p, startansicht: "plan", wenigerBewegung: true, ...erinnern }));
       await speichern(sv);
       const ma = await oberflaeche(token.MA, "m0");
-      aendere(ma, "m0", (p) => ({ ...p, startansicht: "meinplan", wenigerBewegung: true }));
+      aendere(ma, "m0", (p) => ({ ...p, startansicht: "meinplan", wenigerBewegung: true, ...erinnern }));
       /* Beschäftigte „schicken“ dieselben Felder an einer fremden Person mit — wirkungslos (nur die eigene Person zählt). */
-      aendere(ma, "a1", (p) => ({ ...p, startansicht: "fremd", wenigerBewegung: true }));
+      aendere(ma, "a1", (p) => ({ ...p, startansicht: "fremd", wenigerBewegung: true, ...erinnern }));
       await speichern(ma);
       for (const o of [sv, ma]) { expect(o.fehler).toEqual([]); expect(o.konflikt).toEqual([]); expect(o.SP.schreibenAusstehend()).toBe(false); }
       expect(aufrufe.filter((a) => a.methode !== "GET").map((a) => a.url)).toEqual(schalter === "AN"
@@ -398,6 +407,8 @@ describe("B-TW1 echter Client gegen echten Handler (Schalter AN nur hier)", { ti
       expect([pers(m, "s1").startansicht, pers(m, "s1").wenigerBewegung]).toEqual(["plan", true]);
       expect([pers(m, "m0").startansicht, pers(m, "m0").wenigerBewegung]).toEqual(["meinplan", true]);
       expect([pers(m, "a1").startansicht, pers(m, "a1").wenigerBewegung], "fremde Person unverändert").toEqual([undefined, undefined]);
+      for (const pid of ["s1", "m0"]) expect([pers(m, pid).weckzeit, pers(m, pid).benachrichtigung], pid).toEqual([erinnern.weckzeit, erinnern.benachrichtigung]);
+      expect([pers(m, "a1").weckzeit, pers(m, "a1").benachrichtigung], "a1").toEqual([undefined, undefined]);
     });
   }
 

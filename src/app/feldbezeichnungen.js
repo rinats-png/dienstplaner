@@ -45,6 +45,7 @@ const PERSONENEIGENSCHAFT = Object.freeze({
   notiz: "Notiz", springer: "Springer",
   dichte: "Dichte", thema: "Farbstimmung", kontrastmodus: "Erhöhter Kontrast", wenigerBewegung: "Bewegung reduzieren",
   startansicht: "Startansicht", feldmodus: "Feldmodus", tour: "Einführungstour", einfuehrung: "Einführung", handbuch: "Handbuch",
+  weckzeit: "Weckruf zur Schicht", benachrichtigung: "Hinweise",
 });
 
 /**
