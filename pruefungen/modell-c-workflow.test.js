@@ -46,14 +46,17 @@ function ausdruckInRun(/** @type {any} */ wf) {
   return runs(wf).filter(([, r]) => r.includes("${{")).map(([o]) => o); // kollision-ok: fester Workflow-Text (Ausdrucksöffnung), kein Zufallswert
 }
 /** Regel C: Umgebungen und Namen. */
+/** YAML-Text ohne Kommentarzeilen (Kommentare dürfen Namen wie DEPLOY_* erklären). */
+const ohneKommentar = (/** @type {string} */ t) => t.split("\n").filter((z) => !/^\s*#/.test(z)).join("\n");
 function umgebungsBefunde(/** @type {any} */ wf, /** @type {string} */ text) {
   const b = [];
   for (const [n, j] of Object.entries(wf.jobs)) {
     const e = /** @type {any} */ (j).environment;
     if (e !== undefined && e !== "vorveroeffentlichung") b.push(`${n}: Umgebung ${JSON.stringify(e)}`);
   }
-  if (/produktion/.test(text.replace(/^\s*#.*$/gm, ""))) b.push("Wort produktion außerhalb von Kommentaren");
-  for (const m of text.matchAll(/\b(secrets|vars)\.(\w+)/g)) {
+  const code = ohneKommentar(text);
+  if (/produktion/.test(code)) b.push("Wort produktion außerhalb von Kommentaren");
+  for (const m of code.matchAll(/\b(secrets|vars)\.(\w+)/g)) {
     if (m[2] === "GITHUB_TOKEN" || (m[1] === "vars" && ["VITE_ANWENDUNG_URL", "VITE_KONTAKT_MAIL"].includes(m[2]))) continue;
     if (!m[2].startsWith("VORAB_")) b.push(`${m[1]}.${m[2]} ist kein VORAB_-Name`);
   }
@@ -118,7 +121,7 @@ describe("(B) Auslöser, Zweigbindung, Concurrency", () => {
   it("nur workflow_dispatch mit genau bauen, quelle_commit, app, website_sha256, trocken (kein frei wählbarer Digest)", () => {
     expect(Object.keys(W.on)).toEqual(["workflow_dispatch"]);
     expect(Object.keys(W.on.workflow_dispatch.inputs)).toEqual(["bauen", "quelle_commit", "app", "website_sha256", "trocken"]);
-    expect(voll).not.toMatch(/^\s*(schedule|pull_request_target|pull_request|workflow_run|push):/m);
+    expect(voll).not.toMatch(/^ {2}(schedule|pull_request_target|pull_request|workflow_run|push):/m);
   });
   it("Jobs mit Wirkung nur auf integration/release-v4", () => {
     expect(zweigBefunde(W)).toEqual([]);
@@ -153,7 +156,7 @@ describe("(C) Umgebung nur vorveroeffentlichung, keine Produktionsnamen", () => 
     expect(umgebungsBefunde(W, voll)).toEqual([]);
   });
   it("genau diese Secrets und Variablen; jedes nur im zuständigen Job", () => {
-    const menge = (/** @type {RegExp} */ re) => [...new Set(voll.match(re) || [])].sort();
+    const menge = (/** @type {RegExp} */ re) => [...new Set(ohneKommentar(voll).match(re) || [])].sort();
     expect(menge(/secrets\.\w+/g)).toEqual(["secrets.GITHUB_TOKEN", "secrets.VORAB_APP_ZUGANG", "secrets.VORAB_HOST", "secrets.VORAB_KNOWN_HOSTS", "secrets.VORAB_SSH_KEY"]);
     expect(menge(/vars\.\w+/g)).toEqual(["vars.VITE_ANWENDUNG_URL", "vars.VITE_KONTAKT_MAIL", "vars.VORAB_USER"]);
     const wo = (/** @type {string} */ name) => Object.entries(W.jobs).filter(([, j]) => JSON.stringify(j).includes(name)).map(([n]) => n);

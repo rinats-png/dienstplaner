@@ -2,7 +2,7 @@ diff --git a/.github/workflows/vorveroeffentlichung.yml b/.github/workflows/vorv
 new file mode 100644
 --- /dev/null
 +++ b/.github/workflows/vorveroeffentlichung.yml
-@@ -0,0 +1,322 @@
+@@ -0,0 +1,325 @@
 +# Vorveröffentlichung (Modell C): Bau und autonome Auslieferung von App und Website auf den EINEN Server,
 +# nur solange der Server in der Phase „vorveroeffentlichung“ steht.
 +#
@@ -254,13 +254,16 @@ new file mode 100644
 +            # Nur das in DIESEM Lauf gebaute Bild (Bindung Lauf ↔ Commit ↔ Digest); kein frei wählbarer Digest.
 +            [[ "$GEBAUT_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::kein in diesem Lauf gebautes Bild (App braucht bauen=true)"; exit 1; }
 +            [[ "$GEBAUT_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Quell-Commit des Baus fehlt"; exit 1; }
-+            echo "APP_DIGEST=$GEBAUT_DIGEST" >>"$GITHUB_ENV"
-+            echo "APP_COMMIT=$GEBAUT_COMMIT" >>"$GITHUB_ENV"
 +          fi
 +          if [[ -n "$WEBSITE_SHA256" ]]; then
 +            [[ "$WEBSITE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::website_sha256 ist keine sha256-Summe (64 hex)"; exit 1; }
 +          fi
 +          [[ "$APP" == "true" || -n "$WEBSITE_SHA256" ]] || { echo "::error::weder App noch Website angefordert"; exit 1; }
++          # Erst nach allen Prüfungen weitergeben.
++          if [[ "$APP" == "true" ]]; then
++            echo "APP_DIGEST=$GEBAUT_DIGEST" >>"$GITHUB_ENV"
++            echo "APP_COMMIT=$GEBAUT_COMMIT" >>"$GITHUB_ENV"
++          fi
 +
 +      - name: SSH-Zugang (eigener Schlüssel und festgelegter Host-Schlüssel)
 +        env:

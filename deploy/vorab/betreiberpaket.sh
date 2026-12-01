@@ -64,8 +64,9 @@ protokoll="$PWD/modell-c-paket-$(date -u +%Y%m%dT%H%M%SZ).log"
 
 # Schreibende Schritte nur über tun: im Trockenlauf nur anzeigen.
 tun() {
-  if ((trocken)); then printf 'WÜRDE:  %s\n' "$*"; return 0; fi
-  printf 'AUS:    %s\n' "$*"; "$@"
+  # Anzeige auf stderr: eine Umleitung der Ausgabe des Befehls (>/dev/null) verschluckt sie nicht.
+  if ((trocken)); then printf 'WÜRDE:  %s\n' "$*" >&2; return 0; fi
+  printf 'AUS:    %s\n' "$*" >&2; "$@"
 }
 ja() { # $1 Frage
   ((trocken)) && { hinweis "(Trockenlauf: Rückfrage „$1“ übersprungen)"; return 0; }
@@ -143,7 +144,7 @@ ci_abwarten() { # Checks erscheinen erst kurz nach dem Push
 tun ci_abwarten
 tun gh pr review "$nr" --repo "$REPO" --approve --body "Betreiberpaket Modell C: geprüft am Kopf $kopf, eigener Commit $neu."
 tun gh pr merge "$nr" --repo "$REPO" --merge --match-head-commit "$neu"
-merge="$KANDIDAT"
+merge="<merge-commit>"
 if ((!trocken)); then
   merge="$(gh pr view "$nr" --repo "$REPO" --json mergeCommit -q .mergeCommit.oid)"
   [[ "$merge" =~ ^[0-9a-f]{40}$ ]] || abbruch 4 "Merge-Commit nicht lesbar"

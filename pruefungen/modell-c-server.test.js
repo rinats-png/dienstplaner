@@ -220,7 +220,8 @@ describe.skipIf(!BASH)("Phasen-Schloss", () => {
     expect(aufrufe()).toBe("");
   });
   it("Mutationsbeleg: ohne Phasenvergleich liefe die App in Phase kunde aus", () => {
-    wrapper([['if [[ "$phase" != "$PHASE_AUTONOM" ]]; then', "if false; then"]]);
+    // Erste Prüfung UND die erneuten Prüfungen während des Laufs entfernt — nur dann läuft es durch.
+    wrapper([['if [[ "$phase" != "$PHASE_AUTONOM" ]]; then', "if false; then"], ['[[ "$p" == "$PHASE_AUTONOM" ]] && return 0', "return 0"]]);
     phase("kunde");
     expect(ssh(`app ${A} ${CA}`).code).not.toBe(9);
   });
@@ -356,10 +357,15 @@ describe.skipIf(!BASH)("App: Sperren, Label, Vorab-Liste", () => {
     bild("bilder", P00, CA);
     expect(ssh(`app ${P00} ${CA}`).code).not.toBe(3);
   });
-  it("Mutationsbeleg: ohne Labelprüfung liefe ein Bild ohne Herkunft", () => {
+  it("Mutationsbeleg: ohne Bindungsprüfung liefe ein Bild eines anderen Commits (Label ≠ angefordert)", () => {
+    wrapper([['[[ "$label" == "$commit_soll" ]] ||', "true ||"]]);
+    expect(ssh(`app ${A} ${CB}`).code).not.toBe(4);
+  });
+  it("Bild ohne Label bleibt auch ohne Formatprüfung abgewiesen (zweite Grenze: Vorab-Liste verlangt 40 hex)", () => {
     wrapper([['[[ "$label" =~ ^[0-9a-f]{40}$ ]] ||', "true ||"], ['[[ "$label" == "$commit_soll" ]] ||', "true ||"]]);
     bild("bilder", G, undefined);
-    expect(ssh(`app ${G} ${CG}`).code).not.toBe(4);
+    expect(ssh(`app ${G} ${CG}`).code).toBe(4);
+    expect(aufgerufen()).toBe(false);
   });
 });
 
@@ -506,7 +512,9 @@ describe("Struktur der Shell-Skripte (shellcheck-ähnlich) und MANIFEST", () => 
     if (BASH) expect(spawnSync(BASH, ["-n", p(path.join(VD, f))], { encoding: "utf8" }).status).toBe(0);
     const code = t.split("\n").filter((z) => !/^\s*#/.test(z)).join("\n");
     expect(code).not.toMatch(/\beval\b|rm -rf \/|\bchmod [0-7]*7[0-7]?\b|docker (rm|rmi|system|volume|network)\b|>>?\s*\S*authorized_keys/);
-    expect(code).not.toMatch(/>\s*"?\$PHASE_DATEI|tee .*PHASE_DATEI/); // keine Schreibstelle der Phase (außer Anlegen in einrichten.sh über mv)
+    // Keine Schreibstelle der Phase; einrichten.sh legt sie nur über mv an und nennt den Betreiberbefehl in einer Ausgabezeile.
+    const ohneAusgabe = code.split("\n").filter((z) => !/^\s*hinweis /.test(z)).join("\n");
+    expect(ohneAusgabe).not.toMatch(/>\s*"?\$PHASE_DATEI|tee .*PHASE_DATEI/);
   });
   it("vorab-ausliefern.sh und vorab-website.sh schreiben die Phase nie; nur einrichten.sh legt sie an (kunde)", () => {
     for (const f of ["vorab-ausliefern.sh", "vorab-website.sh"]) {
