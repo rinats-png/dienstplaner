@@ -470,6 +470,10 @@ function zusagen(seiten) {
   }
   return aus;
 }
+/** Alle Texte, die Besucher sehen: die HTML-Seiten und das Skript des Preisrechners (assets/site.js schreibt Sätze in die Seite). */
+function sichtbareTexte(wurzel) {
+  return { ...htmlSeiten(wurzel), "assets/site.js": readFileSync(join(wurzel, "assets", "site.js"), "utf8") };
+}
 
 describe("website-quelle CP-717-C2: keine unbelegten kommerziellen Zusagen", () => {
   bauprobe("gebauter Text ohne Verfügbarkeits-, Support-, Test-, Kündigungs- und Gratis-Zusagen; neutraler Satz auf Kontakt und Preise", () => {
@@ -477,7 +481,7 @@ describe("website-quelle CP-717-C2: keine unbelegten kommerziellen Zusagen", () 
     try {
       bauen(WEB, a);
       const seiten = htmlSeiten(a);
-      expect(zusagen(seiten)).toEqual([]);
+      expect(zusagen(sichtbareTexte(a))).toEqual([]);
       for (const f of ["kontakt.html", "preise.html"]) expect(klartext(seiten[f]), f).toContain(NEUTRAL_SATZ);
       expect(klartext(seiten["agb.html"]), "AGB § 7 ohne zugesicherte Verfügbarkeit").toContain("Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet.");
       expect(klartext(seiten["agb.html"]), "AGB: Entwurfshinweis am Kopf").toContain(ENTWURF_HINWEIS);
@@ -500,6 +504,8 @@ describe("website-quelle CP-717-C2: keine unbelegten kommerziellen Zusagen", () 
       ["Bezahlt wird, wer plant — im vorläufigen Preismodell zählen Planer-Zugänge und Standorte. ", "Der vollständige Export ist Teil jedes Tarifs. "],
       /* Ohne Entwurfshinweis fallen die unveränderten AGB-Klauseln (§ 3, § 4, § 9) wieder auf. */
       ['<p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong>', '<p class="muster" id="entwurf"><strong>Fassung.</strong>'],
+      /* Review #729 B-1: der Satz im Preisrechner (assets/site.js) wird ebenso geprüft. */
+      ['"zehn weitere einstellen. Im vorl', '"zehn weitere einstellen. Wer geplant wird, kostet nichts. Im vorl'],
     ];
     for (const [alt, neu] of faelle) {
       const r = bauenMitQuelle((roh) => {
@@ -508,7 +514,7 @@ describe("website-quelle CP-717-C2: keine unbelegten kommerziellen Zusagen", () 
         return q;
       });
       try {
-        expect(zusagen(r.seiten).length, neu).toBeGreaterThan(0);
+        expect(zusagen(sichtbareTexte(r.wurzel)).length, neu).toBeGreaterThan(0);
       } finally {
         r.aufraeumen();
       }

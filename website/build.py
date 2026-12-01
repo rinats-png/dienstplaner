@@ -67,7 +67,7 @@ def schreibe(pfad, text):
 # Kontingent an Planer-Zugängen und ein Kontingent an Standorten
 # beliebiger Größe. Jeder Planer-Zugang darüber kostet eine feste
 # Pauschale. Jeder Standort darüber kostet nach SEINER eigenen Größe.
-# Wer geplant wird, kostet nichts.
+# Die Zahl der Beschäftigten geht in dieses vorläufige Preismodell nicht ein.
 # ════════════════════════════════════════════════════════════════════════════
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -1103,8 +1103,8 @@ Planer-Zugang kostet {ZUSATZ_PLANER} € im Monat, unabhängig von der Betriebsg
            "Preis deshalb nach Planer-Zugängen und Standorten. Die Konditionen werden "
            "individuell vereinbart."),
           ("Was passiert, wenn ein Standort wächst?",
-           "Nichts. Ein Standort im Kontingent kostet nichts, unabhängig von seiner "
-           "Größe — vier Personen wie vierhundert. Der Preis ändert sich erst, wenn ein "
+           "Ein Standort im Kontingent ist im Grundpreis der Stufe enthalten, unabhängig "
+           "von seiner Größe — vier Personen wie vierhundert. Der Preis ändert sich erst, wenn ein "
            "weiterer, eigenständiger Standort dazukommt und das Kontingent der Stufe "
            "voll ist."),
           ("Was kostet ein zusätzlicher Standort?",
@@ -2932,7 +2932,8 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
       elKopf.textContent = "Das sind " + eur(r.gesamt / koepfe) +
         " \\u20ac je Person und Monat bei " + koepfe.toLocaleString("de-DE") +
         " Personen \\u2014 und diese Zahl f\\u00e4llt weiter, wenn Sie morgen " +
-        "zehn weitere einstellen. Wer geplant wird, kostet nichts.";
+        "zehn weitere einstellen. Im vorl\\u00e4ufigen Preismodell geht die Zahl der " +
+        "Besch\\u00e4ftigten nicht in den Preis ein.";
     };
 
     form.addEventListener("input", rechne);

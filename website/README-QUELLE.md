@@ -119,7 +119,8 @@ Preis, deshalb: wer eine Zahl ändert, ändert sie an beiden Orten.
 Das Modell in drei Sätzen: Die Grundgebühr der Stufe deckt ein Kontingent an
 Planer-Zugängen und ein Kontingent an Standorten beliebiger Größe. Jeder Planer-Zugang
 darüber kostet eine feste Pauschale. Jeder Standort darüber kostet nach *seiner eigenen*
-Größe, nicht nach der des Betriebs. Wer geplant wird, kostet nichts.
+Größe, nicht nach der des Betriebs. Die Zahl der Beschäftigten geht in dieses (vorläufige)
+Preismodell nicht ein.
 
 ## Seiten
 

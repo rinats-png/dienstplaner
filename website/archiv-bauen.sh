@@ -53,7 +53,8 @@ fi
 [ -n "$PY" ] || fehler "Python 3 nicht gefunden (WEBSITE_PYTHON setzen)."
 
 ARBEIT="$(mktemp -d)"
-trap 'rm -rf "$ARBEIT"' EXIT
+TEIL=""
+trap 'rm -rf "$ARBEIT"; [ -z "$TEIL" ] || rm -f -- "$TEIL"' EXIT
 DIST="$ARBEIT/dist"
 
 # 2 Bau
@@ -72,8 +73,9 @@ DATEIEN="$(wc -l < "$IST_NAMEN" | tr -d ' ')"
 if [ -z "$ZIEL" ]; then ZIEL="$(mktemp -d)"; fi
 mkdir -p -- "$ZIEL"
 ARCHIV="$(cd -- "$ZIEL" && pwd)/centric-website-dist.tgz"
-# Erst in eine Temp-Datei im Arbeitsordner, dann umbenennen: ein abgebrochener Lauf hinterlaesst kein halbes Archiv.
-TEIL="$ARBEIT/centric-website-dist.tgz.teil"
+# Erst in eine Temp-Datei im Zielordner (gleiches Dateisystem, mv ist atomar), dann umbenennen; ein abgebrochener
+# Lauf hinterlaesst kein halbes Archiv (die EXIT-Falle loescht die Temp-Datei).
+TEIL="$ZIEL/.centric-website-dist.tgz.teil.$$"
 (cd "$DIST" && TZ=UTC tar --format=gnu --sort=name --mtime='2026-11-04 00:00:00' --owner=0 --group=0 --numeric-owner \
   --mode='u=rwX,go=rX' -cf - .) | gzip -n -9 > "$TEIL"
 mv -f -- "$TEIL" "$ARCHIV"
