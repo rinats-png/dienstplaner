@@ -368,18 +368,59 @@ function standFuerAblage(s) {
 export function kiSteuerungZusammen(altM, neuM, sitzung, o = {}) {
   if (!istObjekt(neuM)) return { mandant: neuM };
   const altE = altM && istObjekt(altM.einstellungen) ? altM.einstellungen : {};
-  const alt = kiSteuerungLesen(altE);
+  /* Review PR #715: Ein vorhandener, aber UNLESBARER Stand (kiSteuerungUnlesbar: Feld kein Objekt, oder die Einstellungen selbst kein
+     Objekt) gilt fail closed als Pause. Er darf beim Schreiben nicht still zu einem leeren Stand werden: Grundlage ist dann ein
+     synthetischer Stand mit beiden Pausen ungültig (= aktiv, Rolle „system“), Aufheben bleibt ein eigenes, protokolliertes Ereignis. */
+  const unlesbar = !!altM && hat(altM, "einstellungen") && kiSteuerungUnlesbar(altM.einstellungen);
+  const alt = unlesbar ? unlesbarerStand() : kiSteuerungLesen(altE);
   const gespeichert = hat(altE, KI_FELD) ? altE[KI_FELD] : undefined;
   const neuE = istObjekt(neuM.einstellungen) ? neuM.einstellungen : null;
-  const absicht = neuE && hat(neuE, KI_FELD) ? neuE[KI_FELD] : undefined;
+  const absicht = echoOhne(neuE && hat(neuE, KI_FELD) ? neuE[KI_FELD] : undefined, gespeichert, unlesbar);
   const jetzt = o.jetzt || new Date().toISOString();
   const aus = kiSteuerungAnwenden(alt, absicht, sitzung, jetzt);
   if ("grund" in aus) return { grund: aus.grund };
   const e = { ...(neuE || {}) };
-  if (aus.ereignisse.length) e[KI_FELD] = standFuerAblage(aus.stand);
-  else if (gespeichert !== undefined) e[KI_FELD] = gespeichert;      // unverändert: genau der gespeicherte Stand
+  /* Unlesbar und nichts geändert: der gespeicherte Wert bleibt genau so liegen (Pause gilt weiter). Nur wenn es ihn als Feld nicht gibt
+     (die Einstellungen selbst unlesbar) oder die Leitung die Steuerung ändert, wird er durch den synthetischen Stand ersetzt — mit Vermerk. */
+  if (aus.ereignisse.length || (unlesbar && gespeichert === undefined)) {
+    e[KI_FELD] = standFuerAblage(unlesbar ? { ...aus.stand, protokoll: [{ art: "steuerung-unlesbar-ersetzt", ziel: "betrieb",
+      wert: unlesbarArt(altM.einstellungen), am: jetzt, vonRolle: sitzung && typeof sitzung.rolle === "string" ? sitzung.rolle : "unbekannt",
+      vonPerson: null }, ...aus.stand.protokoll].slice(-KI_PROTOKOLL_GRENZE) } : aus.stand);
+  } else if (gespeichert !== undefined) e[KI_FELD] = gespeichert;      // unverändert: genau der gespeicherte Stand
   else delete e[KI_FELD];
   return { mandant: { ...neuM, einstellungen: e } };
+}
+
+/** Grundlage beim Schreiben über einen unlesbaren Stand: nichts an, beide Pausen ungültig (fail closed), Protokoll leer. */
+function unlesbarerStand() {
+  return { betrieb: null, funktionen: {}, betriebsratFrage: null, pause: null, pauseUngueltig: true, leitungPause: null, leitungPauseUngueltig: true,
+    planerModus: null, planerModusUngueltig: false, planerSchalter: null, planerSchalterUngueltig: false, protokoll: [] };
+}
+
+/** Nur die Art des unlesbaren Werts fürs Protokoll, nie sein Inhalt. */
+function unlesbarArt(e) {
+  const art = (x) => (x === null ? "null" : Array.isArray(x) ? "liste" : typeof x === "string" ? "text" : typeof x === "number" ? "zahl"
+    : typeof x === "boolean" ? "wahrheitswert" : "sonstiges");
+  return istObjekt(e) ? art(e[KI_FELD]) : `einstellungen-${art(e)}`;
+}
+
+/**
+ * Was die Rolle nur zurückschickt, wie sie es gelesen hat, ist keine Absicht (Review PR #715, Nebenbefund): Bei unlesbarem Stand zählt ein
+ * Wert, der kein Objekt ist, nicht; bei lesbarem Stand fällt jeder Teil weg, der dem gespeicherten gleicht (auch je Funktion). Für gültige
+ * Teile ändert das nichts (unverändert ist keine Änderung); ein unlesbarer Teil ließ sonst jeden normalen Speichervorgang scheitern.
+ */
+function echoOhne(absicht, gespeichert, unlesbar) {
+  if (unlesbar) return istObjekt(absicht) ? absicht : undefined;
+  if (!istObjekt(absicht) || !istObjekt(gespeichert)) return absicht;
+  const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const aus = {};
+  for (const [k, v] of Object.entries(absicht)) {
+    if (hat(gespeichert, k) && gleich(v, gespeichert[k])) continue;
+    if (k === "funktionen" && istObjekt(v) && istObjekt(gespeichert.funktionen)) {
+      aus[k] = Object.fromEntries(Object.entries(v).filter(([id, w]) => !(hat(gespeichert.funktionen, id) && gleich(w, gespeichert.funktionen[id]))));
+    } else aus[k] = v;
+  }
+  return aus;
 }
 
 /**
