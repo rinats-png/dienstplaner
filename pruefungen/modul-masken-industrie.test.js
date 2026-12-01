@@ -77,7 +77,7 @@ describe("A Pflegestufe und gemeinsamer Schreibweg", () => {
 });
 
 describe("B Anlagen-Maske", () => {
-  const m = { ...MODULE_AN, dienstarten: [{ id: "F", name: "Frühdienst" }], betriebsmittel: [{ id: "s1", art: "schluessel", name: "Tor" }, ANLAGE] };
+  const m = { ...MODULE_AN, dienstarten: [{ id: "F", name: "Frühdienst" }], betriebsmittel: [{ id: "s1", art: "schluessel", name: "Torschlüssel Hof" }, ANLAGE] };
   it("ohne Schreibweg nur ein Hinweis, keine Eingabe", () => {
     const html = renderToStaticMarkup(h(AnlagenPflege, { m, datum: "2026-11-14", schreibe: null }));
     expect(html).toContain("Pflegen können Leitung und Planung, solange das Modul wirkt.");
@@ -88,11 +88,11 @@ describe("B Anlagen-Maske", () => {
     for (const t of ["Name der Anlage", "Mindestbesetzung im Dienst Frühdienst", "Laufzeitkalender für Presse 1 hinterlegen", "läuft Montag", "läuft Sonntag",
       "Ausnahme für Presse 1 hinzufügen", "Anlage Presse 1 entfernen", "Anlage hinzufügen", "Anlagen übernehmen"]) expect(html, t).toContain(t);
     expect(html).toMatch(/<button type="button" disabled="">Anlagen übernehmen<\/button>/);
-    expect(html, "Schlüssel ist keine Anlage").not.toContain("Tor");
+    expect(html, "Schlüssel ist keine Anlage").not.toContain("Torschlüssel Hof");
   });
   it("Übernehmen ersetzt nur Anlagen: andere Betriebsmittel bleiben an ihrem Platz, Entfernte weg, Neue am Ende", () => {
     const neu = { id: "a2", art: "anlage", name: "Säge" };
-    expect(betriebsmittelMitAnlagen(m.betriebsmittel, [{ ...ANLAGE, name: "Presse 1b" }, neu]).map((x) => `${x.id}:${x.name}`)).toEqual(["s1:Tor", "a1:Presse 1b", "a2:Säge"]);
+    expect(betriebsmittelMitAnlagen(m.betriebsmittel, [{ ...ANLAGE, name: "Presse 1b" }, neu]).map((x) => `${x.id}:${x.name}`)).toEqual(["s1:Torschlüssel Hof", "a1:Presse 1b", "a2:Säge"]);
     expect(betriebsmittelMitAnlagen(m.betriebsmittel, []).map((x) => x.id)).toEqual(["s1"]);
   });
   it("Fehlerprüfung der Maske wie am Server (Name, ganze Zahl 0..99, Laufzeitform)", () => {
