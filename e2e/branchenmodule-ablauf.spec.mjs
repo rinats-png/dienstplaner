@@ -272,10 +272,11 @@ test.describe("E1: Bedienwege der Branchenmodule (Testserver mit Modulen „vorl
     m = await serverBetrieb(page);
     expect((m.kompetenzen || []).filter((k) => k.betriebsmittelId === anlage.id).map((k) => [k.name, k.befaehigtePerson, k.wiederholungMonate]), "Server: Kompetenz")
       .toEqual([["Bedienung Testpresse Nord", false, 12]]);
-    /* Spalte der Anlage steht; die Seed-Personen tragen noch kein Feld kompetenzNachweise — die Matrix sagt dann „nicht bewertbar“
-       (modul-maschinenqual.mjs nachweiseBekannt), nie „fehlt“ (Befund M-MQ-1, docs/acc45/wp19-modul-aktivierung.md §6). */
+    /* Spalte der Anlage steht; die Seed-Personen tragen noch kein Feld kompetenzNachweise. Seit M-MQ-1 (#706) heißt das bei
+       vollständiger Sicht (Leitung) „fehlt“ (mitVollstaendigenNachweisen), nicht mehr „nicht bewertbar“. */
     await expect(quali.getByRole("columnheader", { name: "Testpresse Nord" })).toBeVisible();
-    await expect(quali.getByRole("row", { name: new RegExp(`^${ERSTE.name}`) })).toContainText("nicht bewertbar");
+    await expect(quali.getByRole("row", { name: new RegExp(`^${ERSTE.name}`) })).toContainText("fehlt");
+    await expect(quali.getByRole("row", { name: new RegExp(`^${ERSTE.name}`) })).not.toContainText("nicht bewertbar");
     await expect(quali.getByRole("button", { name: "Bedienung für Testpresse Nord anlegen" }), "nur einmal").toHaveCount(0);
 
     /* Waisenschutz: Die Anlage hat eine Kompetenz — die Oberfläche lehnt ab, der Server (direkt) ebenso. */
