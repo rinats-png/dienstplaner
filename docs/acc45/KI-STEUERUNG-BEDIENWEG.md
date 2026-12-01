@@ -66,10 +66,10 @@ ohne Änderung an Server, Konstanten oder Schaltern:
   ändert oder die Einstellungen selbst unlesbar sind), gilt die **Sperre durch das System** (`kiSteuerung.systemSperre`, Rolle `system`,
   Ereignis `system-sperre` mit Hinweis, dass der frühere Zustand der Pause des Betriebsrats nicht lesbar war). Keine Pause des
   Betriebsrats wird vorgetäuscht; `kiBrPauseAktiv` und damit die Betriebsrat-Konten-Sperre bleiben unberührt (D5).
-- Aufheben nur die Leitung, nur mit dem Stempel der GESPEICHERTEN Sperre (`am`, `nr`; Review #716 C-3): Der ersetzende Schreibvorgang legt die
+- Aufheben nur die Leitung, nur mit dem Stempel der GESPEICHERTEN Sperre (`am`, `nr`; Review #716-C3): Der ersetzende Schreibvorgang legt die
   Sperre erst an (auch wenn die Leitung sie dabei anspricht), aufgehoben wird mit der nächsten Anfrage; ohne Stempel nur eine selbst unlesbare
   Sperre. Ereignis `system-sperre-aufgehoben`. Setzt der Betriebsrat seine Pause auf einen ganz unlesbaren Stand, bleiben Sperre und Vermerk,
-  die Pause kommt dazu (C-1).
+  die Pause kommt dazu (#716-C1).
 - Oberfläche (`ki-grundlagen.jsx`): Anzeige „Sperre durch das System (Stand nicht lesbar)“ samt Hinweis; bei lesbarem (ersetztem) Stand
   Knopf „Sperre durch das System aufheben“ mit ausdrücklicher Erklärung im zweiten Schritt über `setzeKiGrundsteuerung`
   (`KI_GRUNDLAGEN_TEILE` + `systemSperre`). Bei ganz unlesbarem Stand bleibt es bei Warnung ohne Bedienung (Review C-1) —
