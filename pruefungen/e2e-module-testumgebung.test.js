@@ -65,7 +65,9 @@ describe("B: Austausch nur in der Kopie", () => {
       const R = await import(pathToFileURL(path.join(ordner, "server", "lib", "branchenmodule.mjs")).href);
       expect(R.BRANCHENMODULE.map((x) => x.status)).toEqual(MODULE_TEST.map(() => "vorlaeufig"));
       for (const x of R.BRANCHENMODULE) expect(x.abnahme, x.id).toBeUndefined();
-      expect(R.pruefeModulStatus().every((z) => /nur mit Abnahme/.test(z))).toBe(true);
+      /* Einziger Blocker im Testbau: die fehlende technische Freigabe (CP-717-C2) — keine Abnahme, keine Freigabe gesetzt. */
+      expect(R.pruefeModulStatus().every((z) => /nur mit technischer Freigabe/.test(z))).toBe(true);
+      for (const x of R.BRANCHENMODULE) expect(x.technischFreigabe, x.id).toBeUndefined();
     } finally { await rm(ordner, { recursive: true, force: true }); }
   }, 120000);
   it("G3 unberührt: die Datei auf der Platte bleibt byte-gleich, der Austausch liegt nur im Speicher", async () => {
