@@ -540,25 +540,31 @@ let CODE_P1 = null;
     const wP = await schreib(tL, bP, rP.etag);
     pruef("Vorbereitung S5: Person 0 und 1 wieder im Betrieb", wP.status === 200, `Status ${wP.status}`);
   }
+  /* Tage relativ zum Berliner Heute: S1 stempelt Person 0 HEUTE; ein fester „künftiger" Tag (bis 30.11.2026:
+     „2026-12-01") fiel am 01.12.2026 auf den gestempelten Tag, und die Stempel-Integrität wies das Speichern zu Recht
+     ab (403 STEMPEL_UNVERAENDERLICH). Deshalb hier nur Tage ab morgen. */
+  const heuteS5 = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date());
+  const tagS5 = (n) => { const d = new Date(`${heuteS5}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const [KUENFTIG, URLAUB_F, URLAUB_E, WUNSCH, AUSSCHR] = [tagS5(7), tagS5(8), tagS5(9), tagS5(10), tagS5(16)];
   const tM0 = await anmelden(await zugang("mitarbeiter", 0));
   const r = await lies(tM0);
   const b = JSON.parse(JSON.stringify(r.bestand));
   const m = b.mandanten[0];
-  m.erfassung = { ...(m.erfassung || {}), "1|2026-12-01": { von: "06:00", bis: "23:00" },
-    "0|2026-12-01": { von: "06:00", bis: "14:00" } };
+  m.erfassung = { ...(m.erfassung || {}), [`1|${KUENFTIG}`]: { von: "06:00", bis: "23:00" },
+    [`0|${KUENFTIG}`]: { von: "06:00", bis: "14:00" } };
   m.anfragen = [...(m.anfragen || []),
-    { id: "s5-fremd", personId: 1, art: "urlaub", von: "2026-12-02", bis: "2026-12-02", status: "genehmigt" },
-    { id: "s5-eigen", personId: 0, art: "urlaub", von: "2026-12-03", bis: "2026-12-03", status: "genehmigt" }];
-  m.wuensche = [...(m.wuensche || []), { id: "s5-w1", personId: 1, datum: "2026-12-04", art: "moechte" },
-    { id: "s5-w0", personId: 0, datum: "2026-12-04", art: "moechte" }];
+    { id: "s5-fremd", personId: 1, art: "urlaub", von: URLAUB_F, bis: URLAUB_F, status: "genehmigt" },
+    { id: "s5-eigen", personId: 0, art: "urlaub", von: URLAUB_E, bis: URLAUB_E, status: "genehmigt" }];
+  m.wuensche = [...(m.wuensche || []), { id: "s5-w1", personId: 1, datum: WUNSCH, art: "moechte" },
+    { id: "s5-w0", personId: 0, datum: WUNSCH, art: "moechte" }];
   const w = await schreib(tM0, b, r.etag);
   pruef("Beschäftigte dürfen ihre eigenen Einträge schreiben", w.status === 200, `Status ${w.status}`);
 
   const n = (await lies(tL)).bestand.mandanten[0];
   /* Seit Commit 1d.1: eine rohe eigene Zeit für einen künftigen Tag, mit
      fremden Feldern, ist keine zulässige Selbstauskunft (zeiterfassung.mjs). */
-  pruef("Eigene Rohzeit für einen künftigen Tag ist verworfen", !(n.erfassung || {})["0|2026-12-01"]);
-  pruef("Fremde Zeiterfassung ist nicht gespeichert", !(n.erfassung || {})["1|2026-12-01"]);
+  pruef("Eigene Rohzeit für einen künftigen Tag ist verworfen", !(n.erfassung || {})[`0|${KUENFTIG}`]);
+  pruef("Fremde Zeiterfassung ist nicht gespeichert", !(n.erfassung || {})[`1|${KUENFTIG}`]);
   pruef("Fremder Antrag ist verworfen", !(n.anfragen || []).some((a) => a.id === "s5-fremd"));
   const eigen = (n.anfragen || []).find((a) => a.id === "s5-eigen");
   pruef("Eigener Antrag ist angelegt", !!eigen);
@@ -569,7 +575,7 @@ let CODE_P1 = null;
   /* Bewerbung auf eine offene Schicht muss weiterhin ankommen. */
   const rL = await lies(tL);
   const bL = JSON.parse(JSON.stringify(rL.bestand));
-  bL.mandanten[0].ausschreibungen = [{ id: "s5-as", datum: "2026-12-10", dienstId: "F", status: "offen", bewerbungen: [] }];
+  bL.mandanten[0].ausschreibungen = [{ id: "s5-as", datum: AUSSCHR, dienstId: "F", status: "offen", bewerbungen: [] }];
   await schreib(tL, bL, rL.etag);
   const r2 = await lies(tM0);
   const b2 = JSON.parse(JSON.stringify(r2.bestand));

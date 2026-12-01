@@ -10,6 +10,7 @@ import { fristen as loeschFristen, fristWert } from "../../aufbewahrung.js";
 import { uid } from "../../lib/format.js";
 import { PALETTE } from "../../lib/fachlogik.js";
 import { einheitAm, imDienst } from "../../../server/lib/fachpruefung.mjs";
+import { rotationVerweise } from "../../../server/lib/modul-rotation.mjs";
 import { MATRIX_STD, FESTE_RECHTE } from "../../lib/rollen.js";
 import { nameGueltig } from "../../../server/lib/rollenvergabe.mjs";
 
@@ -60,6 +61,9 @@ export function aktionenBetrieb(k) {
       loescheEinheit: (id) => mUpd((m) => {
         const n = m.personen.filter((p) => einheitAm(p, heute()) === id && imDienst(p, heute())).length;
         if (n) { melde(`Der Einheit sind noch ${n} Personen zugeordnet.`); return m; }
+        /* Löschschutz wie am Server (rotationEinheitenSchutz): keine Einheit, auf die noch Rotationen verweisen. Nur die Zahl. */
+        const r = rotationVerweise(m.rotationen, id);
+        if (r) { melde(`Auf die Einheit verweisen noch ${r === 1 ? "ein Rotationseintrag" : `${r} Rotationseinträge`}. Erst die Rotationen lösen.`); return m; }
         return { ...m, einheiten: m.einheiten.filter((e) => e.id !== id) };
       }, "Einheit gelöscht"),
       neueQual: () => mUpd((m) => ({ ...m, qualifikationen: [...m.qualifikationen,

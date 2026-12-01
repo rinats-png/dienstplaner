@@ -21,7 +21,10 @@
    D5 Löschung gegen Änderung (beide Richtungen, beide Wahlen); D6 Anlage/
       Anlage. D7 Rechte: Schichtverantwortung und Beschäftigte mischen nur
       ihre Sicht; Verborgenes bleibt; fremde Zelle 403. D8 Mandantentrennung.
-   // zeit-ok: Tagesangaben nur relativ zu heute (Kalenderrechnung des Servers), keine Zeitmessung
+   N7 Review NIEDRIG-7 (src/speicher.js, uebernehmen): eine Zusammenführung nach
+      409 (ohne ETag) hebt die Sperre des Voll-PUT nicht auf.
+   // zeit-ok: Tagesangaben nur relativ zu heute (Kalenderrechnung des Servers); die Uhr dient nur als Obergrenze des
+   //   Wartens auf eine Bedingung (WARTEN_MS), nie als Prüfgegenstand
    Aufruf: TZ=UTC npx vitest run pruefungen/wp48-konflikt-differenziert-echt.test.js
    ========================================================================== */
 
@@ -77,6 +80,10 @@ const speicherAttrappe = (vorab = {}) => { const m = new Map(Object.entries(vora
 const aufrufe = [];
 /** Tor für Teil-POSTs: { offen: Promise, erreicht: number } — alle warten, bis es aufgeht (Gleichzeitigkeit). */
 let teilTor = null;
+/** Einmalig nach dem nächsten GET /api/bestand (Fremdschreiber zwischen frischem GET und Voll-PUT, wie wp48-5-oberflaeche). */
+let nachGet = null;
+/** Einmalig: die Antwort auf den nächsten Teil-POST geht verloren, nachdem der Server ihn bearbeitet hat (Ausgang unklar). */
+let teilAntwortVerlieren = false;
 function fetchStub() {
   vi.stubGlobal("fetch", async (url, opt = {}) => {
     nr += 1;
@@ -87,6 +94,10 @@ function fetchStub() {
     if (teilTor && methode === "POST" && url === "/api/bestand/teile") { teilTor.erreicht += 1; await teilTor.offen; }
     const a = await daten(new Request(`http://${WIRT}${url}`, { method: methode, headers: kopf, ...(opt.body ? { body: opt.body } : {}) }), {});
     eintrag.status = a.status;
+    if (nachGet && methode === "GET" && url === "/api/bestand") { const f = nachGet; nachGet = null; await f(); }
+    if (teilAntwortVerlieren && methode === "POST" && url === "/api/bestand/teile") {
+      teilAntwortVerlieren = false; eintrag.status = "verloren"; throw new TypeError("Failed to fetch");
+    }
     return a;
   });
 }
@@ -101,7 +112,14 @@ async function oberflaeche(token, pid) {
 }
 const optionen = (o) => ({ sofort: true, durch: "Pruefung", onKonflikt: (d) => o.konflikt.push(d), onFehler: (l) => o.fehler.push(l),
   onTeilLage: (z) => o.lage.push(z), onTeilLokal: (b) => { o.db = b; } });
-async function fertig(SP) { for (let i = 0; i < 600 && SP.schreibenAusstehend() && !SP.teilwegLage()?.konflikte.length && SP.teilwegLage()?.phase !== "neuLaden"; i++) await new Promise((r) => setTimeout(r, 5)); }
+/** Obergrenze für das Warten auf eine Bedingung (Review C): auf langsamen CI-Rechnern großzügig. Gewartet wird auf die
+    Bedingung, nicht auf eine feste Zahl von Runden; die Prüfungen danach entscheiden, ob das Ergebnis stimmt. */
+const WARTEN_MS = 30000;
+async function bis(bedingung) {
+  const ende = performance.now() + WARTEN_MS;
+  while (!bedingung() && performance.now() < ende) await new Promise((r) => setTimeout(r, 5));
+}
+const fertig = (SP) => bis(() => !SP.schreibenAusstehend() || !!SP.teilwegLage()?.konflikte.length || SP.teilwegLage()?.phase === "neuLaden");
 const speichern = async (o) => { await o.SP.schreib(o.db, optionen(o)); await fertig(o.SP); };
 /** Eine Person im lokalen Stand ändern (fn: Person → Person oder null = entfernen). */
 const aendere = (o, pid, fn) => { const m = o.db.mandanten.find((x) => x.id === "m1");
@@ -116,7 +134,7 @@ async function gleichzeitig(os) {
   let auf;
   teilTor = { offen: new Promise((r) => { auf = r; }), erreicht: 0 };
   const laeufe = os.map((o) => o.SP.schreib(o.db, optionen(o)));
-  for (let i = 0; i < 400 && teilTor.erreicht < os.length; i++) await new Promise((r) => setTimeout(r, 5));
+  await bis(() => teilTor.erreicht >= os.length);
   expect(teilTor.erreicht, "alle Teil-POSTs am Tor").toBe(os.length);
   auf();
   await Promise.all(laeufe);
@@ -143,7 +161,8 @@ describe("B-TW1 echter Client gegen echten Handler (Schalter AN nur hier)", { ti
     const HEUTE = Z.heuteBerlin();
     tag = (n) => Z.tagePlus(HEUTE, n);
   });
-  afterEach(() => { vi.unstubAllGlobals(); aufrufe.length = 0; teilTor = null; });
+  afterEach(() => { vi.unstubAllGlobals(); aufrufe.length = 0; teilTor = null; nachGet = null; teilAntwortVerlieren = false;
+    process.env.CENTRIC_TEILSPEICHERUNG = "true"; });
   afterAll(async () => {
     delete process.env.CENTRIC_TEILSPEICHERUNG;
     if (wurzel) await rm(wurzel, { recursive: true, force: true });
@@ -349,5 +368,77 @@ describe("B-TW1 echter Client gegen echten Handler (Schalter AN nur hier)", { ti
     await gleichzeitig([lt, pl]);
     for (const a of aufrufe.filter((x) => x.methode === "POST")) expect(JSON.stringify(a.rumpf)).not.toMatch(/z9|"m2"/);
     expect((await gespeichert(raum)).mandanten[1]).toEqual(vorher);
+  });
+
+  for (const schalter of ["AN", "AUS"]) {
+    it(`N6 Nebenbefund (Schalter ${schalter}): Beschäftigte und Schichtverantwortung speichern Startansicht und „Bewegung reduzieren“ der eigenen Person; fremde Person unverändert`, async () => {
+      /* Vorher (bis 2026-11-30): beide Felder fehlten in rechte.mjs SELBST_FELDER — Beschäftigte: still verworfen,
+         Schichtverantwortung: 403 „An der eigenen Person ist startansicht der Leitung vorbehalten.“ */
+      if (schalter === "AUS") delete process.env.CENTRIC_TEILSPEICHERUNG;
+      fetchStub();
+      const { raum, token } = await raumMit(["SV", "MA"]);
+      /* Nacheinander geladen und gespeichert: ohne Teilweg hätte die zweite Oberfläche sonst einen veralteten ETag (409,
+         gewöhnlicher Voll-PUT-Konflikt, nicht Gegenstand dieser Prüfung). */
+      const sv = await oberflaeche(token.SV, "s1");
+      aendere(sv, "s1", (p) => ({ ...p, startansicht: "plan", wenigerBewegung: true }));
+      await speichern(sv);
+      const ma = await oberflaeche(token.MA, "m0");
+      aendere(ma, "m0", (p) => ({ ...p, startansicht: "meinplan", wenigerBewegung: true }));
+      /* Beschäftigte „schicken“ dieselben Felder an einer fremden Person mit — wirkungslos (nur die eigene Person zählt). */
+      aendere(ma, "a1", (p) => ({ ...p, startansicht: "fremd", wenigerBewegung: true }));
+      await speichern(ma);
+      for (const o of [sv, ma]) { expect(o.fehler).toEqual([]); expect(o.konflikt).toEqual([]); expect(o.SP.schreibenAusstehend()).toBe(false); }
+      expect(aufrufe.filter((a) => a.methode !== "GET").map((a) => a.url)).toEqual(schalter === "AN"
+        ? ["/api/bestand/teile", "/api/bestand/teile"] : ["/api/bestand", "/api/bestand"]);
+      const m = await gespeichertM(raum);
+      expect([pers(m, "s1").startansicht, pers(m, "s1").wenigerBewegung]).toEqual(["plan", true]);
+      expect([pers(m, "m0").startansicht, pers(m, "m0").wenigerBewegung]).toEqual(["meinplan", true]);
+      expect([pers(m, "a1").startansicht, pers(m, "a1").wenigerBewegung], "fremde Person unverändert").toEqual([undefined, undefined]);
+    });
+  }
+
+  it("N7 (Review NIEDRIG-7): Zusammenführung nach 409 hebt die Sperre des Voll-PUT nicht auf — der spätere Voll-PUT bleibt gesperrt", async () => {
+    /* Die Sperre (src/speicher.js, uebernehmen) hängt daran, ob ein ETag übergeben wird: die Zusammenführung übergibt keinen
+       (undefined), ein frisches GET seinen ETag. Diese Prüfung hält das Verhalten fest; Mutante: Sperre immer aufheben. */
+    fetchStub();
+    const { raum, token } = await raumMit(["LT", "PL"]);
+    const lt = await oberflaeche(token.LT, "l1");
+    const pl = await oberflaeche(token.PL, "p1");
+    const betriebSetzen = (o, fn) => { o.db = { ...o.db, mandanten: o.db.mandanten.map((x) => (x.id === "m1" ? fn(x) : x)) }; };
+    aendere(lt, "a1", (p) => ({ ...p, nachname: "N7-1" }));
+    await speichern(lt);
+    expect(von(lt)).toEqual(["POST /api/bestand/teile 200"]);
+    /* 1  Voll-PUT (Feld ohne Version) mit Fremdschreiber zwischen frischem GET und PUT → 409 → Sperre. */
+    betriebSetzen(lt, (m) => ({ ...m, notizen: [] }));
+    nachGet = async () => { aendere(pl, "x1", (p) => ({ ...p, telefon: "pl-1" })); await speichern(pl); };
+    aufrufe.length = 0;
+    await lt.SP.schreib(lt.db, optionen(lt));
+    expect(von(lt)).toEqual(["PUT /api/bestand 409"]);
+    expect(lt.konflikt).toHaveLength(1);
+    /* 2  Ohne das Feld ohne Version: Teil-POST, 409 (Personal inzwischen fremd geändert) → zusammengeführt → 200. Die
+          Zusammenführung übernimmt einen Stand OHNE ETag. */
+    betriebSetzen(lt, (m) => { const { notizen: _weg, ...rest } = m; return rest; });
+    aendere(lt, "l1", (p) => ({ ...p, dichte: "kompakt" }));
+    aufrufe.length = 0;
+    await speichern(lt);
+    expect(von(lt)).toEqual(["POST /api/bestand/teile 409", "POST /api/bestand/teile 200"]);
+    expect(lt.lage).toEqual([]);
+    expect([pers(await gespeichertM(raum), "x1").telefon, pers(await gespeichertM(raum), "l1").dichte]).toEqual(["pl-1", "kompakt"]);
+    /* 3  Ausgang einer Sendung unklar, dann schaltet der Server den Teilweg ab: neu aufsetzen liest frisch, findet keinen
+          Teilweg („aus“, ohne den gelesenen Stand zu übernehmen) → Voll-PUT. Der ist weiter gesperrt: kein PUT. */
+    aendere(lt, "l1", (p) => ({ ...p, thema: "dunkel" }));
+    teilAntwortVerlieren = true;
+    await lt.SP.schreib(lt.db, optionen(lt));
+    expect(aufrufe.at(-1)).toMatchObject({ methode: "POST", status: "verloren" });
+    delete process.env.CENTRIC_TEILSPEICHERUNG;
+    const vorher = await gespeichert(raum);
+    aendere(lt, "a1", (p) => ({ ...p, nachname: "N7-3" }));
+    aufrufe.length = 0;
+    const fehlerVorher = lt.fehler.length;
+    await lt.SP.schreib(lt.db, optionen(lt));
+    expect(von(lt), "gesperrt: kein Voll-PUT nach einer Zusammenführung ohne gelesenen Stand").toEqual([]);
+    expect(aufrufe.map((a) => `${a.methode} ${a.url}`)).toEqual(["GET /api/bestand"]);
+    expect(lt.fehler.slice(fehlerVorher).map((f) => f.art)).toEqual(["vollGesperrt"]);
+    expect(await gespeichert(raum), "nichts geschrieben").toEqual(vorher);
   });
 });
