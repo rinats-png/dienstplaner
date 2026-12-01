@@ -18,7 +18,7 @@
    Rein, ohne Ablage. Die Merkmalslisten der Pakete stehen hier und nur hier;
    src/stufen.js liest sie von hier (keine zweite Liste, die driftet).
    ========================================================================== */
-import { BRANCHENMODULE, pruefeModulStatus } from "./branchenmodule.mjs";
+import { BRANCHENMODULE, pruefeModulStatus, fachlichAbgenommen } from "./branchenmodule.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 
 export const PAKET_MERKMALE = Object.freeze({
@@ -80,7 +80,9 @@ export function paketFuerNeubuchung(paketId, liste = BRANCHENMODULE, freigaben =
 
      1 geplant                    mindestens ein Modul des Pakets ist „geplant"
      2 technisch implementiert    kein Modul „geplant", aber der Statusvertrag
-                                  (pruefeModulStatus, Abnahme WP-19.13) fehlt
+                                  (pruefeModulStatus, WP-19.13) oder die fachliche
+                                  Abnahme eines Moduls fehlt (technische Freigabe
+                                  allein, CP-717-C2)
      3 getestet und abgenommen    alle Module mit gültigem Abnahmenachweis
      4 für Kunden freigegeben     + Betreiberfreigabe stufe „kunden"
      5 buchbar und abrechenbar    + Betreiberfreigabe stufe „buchbar"
@@ -140,6 +142,8 @@ export function paketZustand(paketId, liste = BRANCHENMODULE, freigaben = PAKET_
   const mods = liste.filter((x) => Array.isArray(x.pakete) && x.pakete.includes(paketId));
   if (!mods.length || mods.some((x) => x.status === "geplant")) return 1;
   if (mods.some((x) => pruefeModulStatus([x]).length > 0)) return 2;
+  /* CP-717-C2: Zustand 3 „getestet und abgenommen“ nur mit fachlicher Abnahme jedes Moduls; die technische Freigabe allein bleibt 2. */
+  if (!mods.every(fachlichAbgenommen)) return 2;
   const f = freigaben && typeof freigaben === "object" && Object.hasOwn(freigaben, paketId) ? freigaben[paketId] : undefined;
   if (!freigabeGueltig(f)) return 3;
   return f.stufe === "buchbar" ? 5 : 4;
@@ -308,7 +312,10 @@ export function paketAnzeige(paketId, { pilot = false, zustimmungFehlt = false, 
   if (pilot) {
     const nutzbar = merkmaleVon(paketId).filter((x) => !offen.includes(x));
     const namen = offen.map((x) => (liste.find((y) => y.merkmal === x) || { name: x }).name);
-    return `Pilot – freigeschaltet, nicht berechnet (eingeschränkter Umfang): nutzbar: ${nutzbar.join(", ") || "nichts"}; in Vorbereitung: ${namen.join(", ") || "nichts"}.`;
+    /* CP-717-C2: technisch freigegebene, fachlich nicht abgenommene Module ausdrücklich kennzeichnen. */
+    const ohneAbnahme = nutzbar.filter((x) => liste.some((y) => y.merkmal === x) && !liste.some((y) => y.merkmal === x && fachlichAbgenommen(y)));
+    const kennzeichnung = ohneAbnahme.length ? ` (technisch freigegeben, fachlich nicht abgenommen: ${ohneAbnahme.join(", ")})` : "";
+    return `Pilot – freigeschaltet, nicht berechnet (eingeschränkter Umfang): nutzbar: ${nutzbar.join(", ") || "nichts"}${kennzeichnung}; in Vorbereitung: ${namen.join(", ") || "nichts"}.`;
   }
   return `In Vorbereitung (Zustand ${z}: ${PAKET_ZUSTAENDE[z]}). Berechnung ausgesetzt, bis das Paket freigegeben ist.`;
 }

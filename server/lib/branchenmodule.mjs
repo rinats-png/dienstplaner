@@ -104,6 +104,7 @@ export const PARAMETER_TYPEN = Object.freeze(["boolean", "zahl", "text", "auswah
  *   bewachvFrist?: boolean,
  *   berichtigungsWerte?: Record<string, (wert: any, mandant: any) => boolean>,
  *   beschreibung?: string,
+ *   technischFreigabe?: { datum: string, nachweis: string, umfang: string },
  *   abnahme?: { datum: string, nachweis: string },
  * }} BranchenModul
  *
@@ -1171,9 +1172,11 @@ export function pruefeModulStatus(liste = BRANCHENMODULE, { ausnahmeOberflaeche 
   const m = [];
   for (const x of liste) {
     if (!x || x.status === "geplant") continue;
-    const a = x.abnahme;
-    if (!istObjekt(a) || typeof a.datum !== "string" || !TAG.test(a.datum) || typeof a.nachweis !== "string" || !a.nachweis.trim())
-      m.push(`${x.id}: Status „${x.status}" nur mit Abnahme { datum, nachweis } (WP-19.13)`);
+    /* CP-717-C2: „vorlaeufig“ verlangt die technische Freigabe (oder eine fachliche Abnahme), „freigegeben“ die fachliche Abnahme. */
+    if (x.status === "freigegeben" ? !fachlichAbgenommen(x) : !(technischFreigegeben(x) || fachlichAbgenommen(x)))
+      m.push(x.status === "freigegeben"
+        ? `${x.id}: Status „freigegeben" nur mit fachlicher Abnahme { datum, nachweis } (WP-19.13)`
+        : `${x.id}: Status „${x.status}" nur mit technischer Freigabe { datum, nachweis, umfang: "${TECHNISCH_FREIGABE_UMFANG}" } oder fachlicher Abnahme (WP-19.13, CP-717-C2)`);
     const personen = Array.isArray(x.personenfelder) ? x.personenfelder : [];
     const sachen = Array.isArray(x.sachfelder) ? x.sachfelder : [];
     const daten = Array.isArray(x.datenfelder) ? x.datenfelder : [];
@@ -1192,6 +1195,41 @@ export function pruefeModulStatus(liste = BRANCHENMODULE, { ausnahmeOberflaeche 
     }
   }
   return m;
+}
+
+/* --------------------------------------------------------------------------
+   TECHNISCHE FREIGABE UND FACHLICHE ABNAHME (Betreiberentscheidung CP-717-C2, 2026-12-01)
+
+   Zwei getrennte Felder im Registry-Eintrag:
+     technischFreigabe { datum, nachweis, umfang: "synthetische Vorveröffentlichung" }
+         technischer Nachweis (Bedienweg, Server, Rechte, Datenhaltung, Mindesttests, Rollen/Mandanten)
+         für die geschützte synthetische Vorveröffentlichung. Reicht für Status „vorlaeufig“.
+     abnahme { datum, nachweis }
+         fachliche Abnahme durch Betreiber/Kunden. Bleibt leer, bis sie erteilt ist; nötig für
+         „freigegeben“ und für Paketzustand 3+ (server/lib/paketstand.mjs).
+   „geplant“ bleibt fail-closed (statusWirksam); keines der Felder macht ein geplantes Modul wirksam.
+   -------------------------------------------------------------------------- */
+export const TECHNISCH_FREIGABE_UMFANG = "synthetische Vorveröffentlichung";
+
+/** Trägt der Eintrag eine gültige technische Freigabe (Tag, Nachweis, Umfang exakt TECHNISCH_FREIGABE_UMFANG)? */
+export function technischFreigegeben(x) {
+  const t = x && istObjekt(x.technischFreigabe) ? x.technischFreigabe : null;
+  return !!t && typeof t.datum === "string" && TAG.test(t.datum) && typeof t.nachweis === "string" && !!t.nachweis.trim()
+    && t.umfang === TECHNISCH_FREIGABE_UMFANG;
+}
+
+/** Trägt der Eintrag eine gültige fachliche Abnahme { datum, nachweis }? */
+export function fachlichAbgenommen(x) {
+  const a = x && istObjekt(x.abnahme) ? x.abnahme : null;
+  return !!a && typeof a.datum === "string" && TAG.test(a.datum) && typeof a.nachweis === "string" && !!a.nachweis.trim();
+}
+
+/** Kennzeichnung für Anzeige und Ausgabe; null für nicht wirksame Module. */
+export function modulFreigabeText(x) {
+  if (!x || !statusWirksam(x.status)) return null;
+  if (fachlichAbgenommen(x)) return `fachlich abgenommen am ${x.abnahme.datum}`;
+  if (technischFreigegeben(x)) return `technisch freigegeben (${TECHNISCH_FREIGABE_UMFANG}), fachlich nicht abgenommen`;
+  return null;
 }
 
 /** Gibt es die Kernoberfläche des Ausnahmewegs (src/module/kern.jsx, AusnahmewegKarte)? Prüfung: modul-kern-nachtrag2. */
