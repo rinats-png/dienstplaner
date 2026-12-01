@@ -409,7 +409,8 @@ describe("4. Negativ- und Mutationsfälle: Rollen, Mandant, Mitbestimmung, Teile
     expect(ki(await gespeichert("m-a"))).toEqual(vorherA);
   });
   it("die Aktion sendet nur einen Teil aus KI_GRUNDLAGEN_TEILE: Betriebsrat-Pause, Funktionen, Planer, mehrere Teile, Unsinn → kein PUT", async () => {
-    expect([...KI_GRUNDLAGEN_TEILE]).toEqual(["betriebsratFrage", "betrieb", "leitungPause"]);
+    /* + systemSperre (nur Aufheben, Leitung): Betreiberentscheidung 01.12., PR #716 */
+    expect([...KI_GRUNDLAGEN_TEILE]).toEqual(["betriebsratFrage", "betrieb", "leitungPause", "systemSperre"]);
     const o = await oberflaeche("l1");
     for (const absicht of [{ pause: { aktiv: false, am: "x", nr: 1 } }, { funktionen: { F3: { an: true } } }, { planerSchalter: { an: false } },
       { betrieb: { an: true }, betriebsratFrage: { antwort: "nein" } }, {}, [], null, "betrieb", { betrieb: true }, { betrieb: [true] }]) {

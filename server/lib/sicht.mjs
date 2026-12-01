@@ -1303,6 +1303,16 @@ export function bestandSichtBetreiber(bestand) {
    Kontaktangabe für Planung und Leitung sichtbar (Datenauskunft, Export).
    ------------------------------------------------------------------------ */
 
+/** Persönliche Anzeige- und Benachrichtigungseinstellungen einer Person: gehören nur ihr selbst
+    (rechte.mjs SELBST_FELDER), sind keine Personalstammdaten und werden von keiner Regel, keinem Planer und
+    keiner Prüfung gelesen (engine/planer-uebernahme.mjs BASIS_OHNE_PERSONENFELDER). Betreiberentscheidung
+    2026-12-01 (docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 12.2, Option B): Planung, Leitung und Kundenrolle
+    bekommen sie an fremden Personen nicht mehr — weder lesend noch schreibend (vollRueckfuellen füllt sie aus
+    dem gespeicherten Stand), auch nicht im Datenexport der Leitung. Kontrast und „Bewegung reduzieren“ können
+    Rückschlüsse auf Bedürfnisse der Barrierefreiheit zulassen. */
+export const EIGENE_EINSTELLUNGEN = Object.freeze(["kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung",
+  "handbuch", "startansicht", "wenigerBewegung", "weckzeit", "benachrichtigung"]);
+
 /** Was Planung und Leitung an fremden Personen nicht bekommen. */
 export const VOLL_PERSON_WEG = ["kalenderGeheim", "kalenderVerweis", "kalenderStand", "pushSchluessel", "zustellung",
   "emailVorher", "emailGeaendert", "iban", "steuerId", "sozialversicherung", "lohn", "gehalt",
@@ -1310,7 +1320,8 @@ export const VOLL_PERSON_WEG = ["kalenderGeheim", "kalenderVerweis", "kalenderSt
      schreibt es, ein Import oder Altbestand kann es tragen). Bis WP-43 fehlte
      es hier und ging an Planung, Leitung und die Vollausgabe der Leitung — die
      Rechtematrix gibt Notfallkontakte nur der Sicherung heraus. */
-  "notfallkontakt", "notfall"];
+  "notfallkontakt", "notfall",
+  ...EIGENE_EINSTELLUNGEN];
 /** Fremde Personen: alle bekannten Felder ohne die obigen. */
 export const VOLL_PERSON = PERSONENFELDER.filter((f) => !VOLL_PERSON_WEG.includes(f));
 /** Was Planung und Leitung im Betrieb nicht bekommen: Vertrag, Rechnungsangaben

@@ -39,7 +39,7 @@ import { readFileSync } from "node:fs";
 import * as T from "../src/app/teilkonflikt.js";
 import * as W from "../src/app/teilweg-steuerung.js";
 import { bezeichne } from "../src/app/feldbezeichnungen.js";
-import { vollPersonSicht, PERSONENFELDER } from "../server/lib/sicht.mjs";
+import { vollPersonSicht, PERSONENFELDER, EIGENE_EINSTELLUNGEN, VOLL_PERSON_WEG } from "../server/lib/sicht.mjs";
 
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 const V = (c) => c.repeat(32);
@@ -335,6 +335,8 @@ describe("B Verdrahtung", () => {
     const t2 = T.frageText({ art: "eintrag", feld: "personen", eintrag: "p1", prop: "thema", meins: "hell", fremd: "dunkel", meinsDa: true, fremdDa: true }, m, bezeichne);
     expect(t2).toEqual({ titel: "Anzeigeeinstellung von Pia Plan: Farbstimmung", meins: "Hell", fremd: "Dunkel",
       hinweis: "Betrifft nur die Darstellung, keine Personaldaten." });
+    const tW = T.frageText({ art: "eintrag", feld: "personen", eintrag: "p1", prop: "weckzeit", meins: { aktiv: true }, fremd: { aktiv: false }, meinsDa: true, fremdDa: true }, m, bezeichne);
+    expect([tW.titel, tW.hinweis]).toEqual(["Benachrichtigungseinstellung von Pia Plan: Weckruf zur Schicht", "Betrifft nur Erinnerungen an diese Person, keine Personaldaten."]);
     const t3 = T.frageText({ art: "eintrag", feld: "personen", eintrag: "x1", prop: null, meins: null, fremd: P("x1", { vorname: "Xa", nachname: "Ver" }), meinsDa: false, fremdDa: true }, m, bezeichne);
     expect(t3.titel).toBe("Person Xa Ver entfernt oder geändert");
     expect([t3.meins, t3.fremd]).toEqual(["entfernt", "behalten, wie gespeichert"]);
@@ -359,24 +361,30 @@ describe("B Verdrahtung", () => {
 /* -------------------------------------------------------------------------- */
 /* C  Gleichlauf                                                              */
 
-describe("C Gleichlauf der persönlichen Anzeigeeinstellungen", () => {
+describe("C Gleichlauf der persönlichen Anzeige- und Benachrichtigungseinstellungen", () => {
+  const ALLE = [...T.PERSOENLICHE_EINSTELLUNGEN, ...T.PERSOENLICHE_BENACHRICHTIGUNG];
+  it("Oberfläche und Server meinen dieselben persönlichen Einstellungen (sicht.mjs EIGENE_EINSTELLUNGEN), Anzeige und Benachrichtigung getrennt", () => {
+    expect([...ALLE].sort()).toEqual([...EIGENE_EINSTELLUNGEN].sort());
+    expect(T.PERSOENLICHE_EINSTELLUNGEN.filter((k) => T.PERSOENLICHE_BENACHRICHTIGUNG.includes(k))).toEqual([]);
+    expect(EIGENE_EINSTELLUNGEN.filter((k) => !VOLL_PERSON_WEG.includes(k))).toEqual([]);
+  });
   it("jede ist ein Personenfeld der eigenen Person (sicht.mjs PERSONENFELDER) und in der eigenen Sicht", () => {
-    const p = { id: "x", vorname: "A", nachname: "B", ...Object.fromEntries(T.PERSOENLICHE_EINSTELLUNGEN.map((k) => [k, "w"])) };
-    for (const k of T.PERSOENLICHE_EINSTELLUNGEN) {
+    const p = { id: "x", vorname: "A", nachname: "B", ...Object.fromEntries(ALLE.map((k) => [k, "w"])) };
+    for (const k of ALLE) {
       expect(PERSONENFELDER, k).toContain(k);
       expect(vollPersonSicht(p, "x"), k).toHaveProperty(k);
     }
-    /* Ist-Stand (festgehalten): Planung und Leitung bekommen sie auch an fremden Personen (VOLL_PERSON). Für die
-       Zusammenführung ohne Belang — getrennt wird je Eigenschaft, nicht über die Sicht. */
+    /* Betreiberentscheidung 2026-12-01 (ARCHITEKTUR 12.2, Option B): Planung und Leitung bekommen sie an fremden Personen
+       nicht mehr (vorher festgehalten: alle). Eine Frage zu fremden persönlichen Einstellungen kann deshalb nicht entstehen. */
     const fremd = vollPersonSicht(p, "y");
-    expect(T.PERSOENLICHE_EINSTELLUNGEN.filter((k) => Object.prototype.hasOwnProperty.call(fremd, k))).toEqual(T.PERSOENLICHE_EINSTELLUNGEN);
+    expect(ALLE.filter((k) => Object.prototype.hasOwnProperty.call(fremd, k))).toEqual([]);
   });
-  it("SELBST_FELDER (die Person setzt sie selbst): alle — auch startansicht und wenigerBewegung (Nebenbefund behoben 2026-11-30, ARCHITEKTUR 12.1)", () => {
+  it("SELBST_FELDER (die Person setzt sie selbst): alle — auch startansicht/wenigerBewegung (12.1) und weckzeit/benachrichtigung (2026-12-01)", () => {
     const q = readFileSync(new URL("../server/lib/rechte.mjs", import.meta.url), "utf8");
     const block = /const SELBST_FELDER = \[([\s\S]*?)\];/.exec(q);
     expect(block).toBeTruthy();
     const selbst = [...block[1].replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/"([^"]+)"/g)].map((x) => x[1]);
-    expect(T.PERSOENLICHE_EINSTELLUNGEN.filter((k) => !selbst.includes(k))).toEqual([]);
+    expect(ALLE.filter((k) => !selbst.includes(k))).toEqual([]);
   });
   it("MISCHBAR ist ausdrücklich nur personen (E-K1 offen)", () => {
     expect(T.MISCHBAR).toEqual(["personen"]);

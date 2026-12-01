@@ -59,8 +59,8 @@ async function neuerRaum(mehr = {}) {
   const raum = `a2s-${++raumNr}`;
   const m1 = betrieb("m1", [person("l1", "leitung", "ALLE"), person("p1", "planer", "ALLE"), person("s1", "subplaner", "m1-e1"),
     person("a1", "mitarbeiter", "m1-e1"), person("br1", "betriebsrat", "ALLE"),
-    person("x1", "mitarbeiter", "m1-e1", { vorname: "Testperson", nachname: "Eins", personalnummer: "1001", email: "eins@example.invalid" }),
-    person("x2", "mitarbeiter", "m1-e1", { vorname: "Testperson", nachname: "Zwei", personalnummer: "1002" })], mehr);
+    person("x1", "mitarbeiter", "m1-e1", { vorname: "Testperson", nachname: "Eins", personalnummer: "PN-1001-Q", email: "eins@example.invalid" }),
+    person("x2", "mitarbeiter", "m1-e1", { vorname: "Testperson", nachname: "Zwei", personalnummer: "PN-1002-Q" })], mehr);
   await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [m1] }, { durch: "Prüfung" });
   const t = {};
   const anlegen = async (k, rolle, p, einheit = null) => {
@@ -85,8 +85,8 @@ const juni = (n) => montag(plus(`${Number(heute.slice(0, 4)) + 1}-06-01`, n));
 const MODELLE = () => [["Modell", "Tag", "Dienst"], ...[1, 2, 3, 4, 5].map((d) => ["Woche", d, "F"]), ["Woche", 6, "-"], ["Woche", 7, "-"],
   ...[1, 2, 3, 4, 5, 6].map((d) => ["Nacht", d, "N"]), ["Nacht", 7, "-"]];
 const DATEI = (beginn, extra = []) => mappe({ Modelle: MODELLE(), Zuordnungen: [["Personalnummer", "Modell", "Beginn", "Versatz"],
-  ["1001", "Woche", beginn, 0], ["1002", "Nacht", beginn, 0], ["9999", "Woche", beginn, 0], ...extra] });
-const GEHEIM = ["1001", "1002", "9999", "Testperson", "example.invalid", "Woche", "Nacht", "Eins"];
+  ["PN-1001-Q", "Woche", beginn, 0], ["PN-1002-Q", "Nacht", beginn, 0], ["PN-9999-Q", "Woche", beginn, 0], ...extra] });
+const GEHEIM = ["PN-1001-Q", "PN-1002-Q", "PN-9999-Q", "Testperson", "example.invalid", "Woche", "Nacht", "Eins"];
 const ohneGeheimes = (x, wo) => { const s = JSON.stringify(x); for (const g of GEHEIM) expect(s, `${wo}: ${g}`).not.toContain(g); };
 
 async function bisVorschau(token, beginn, rumpf = {}) {
@@ -192,7 +192,7 @@ describe("A2 Übernahme: Ablauf", { timeout: 120000 }, () => {
     expect(w).toMatchObject({ status: 409, code: "DATEI_BEREITS_UEBERNOMMEN" });
     expect(await roh(raum)).toEqual(nach1);
     /* Andere Datei (zusätzliche Zeile für x2 mit Woche): Modell wiederverwendet, kein Duplikat. */
-    const up = await hochladen(t.PL, mappe({ Modelle: MODELLE(), Zuordnungen: [["Personalnummer", "Modell", "Beginn", "Versatz"], ["1002", "Woche", beginn, 0]] }));
+    const up = await hochladen(t.PL, mappe({ Modelle: MODELLE(), Zuordnungen: [["Personalnummer", "Modell", "Beginn", "Versatz"], ["PN-1002-Q", "Woche", beginn, 0]] }));
     await schritt(t.PL, "analyse", { vorgang: up.vorgang });
     const vs = await schritt(t.PL, "vorschau", { vorgang: up.vorgang, von: beginn, bis: plus(beginn, 27) });
     expect(vs.zaehler).toMatchObject({ modelleNeu: 0, modelleVorhanden: 1, zuordnungenNeu: 1 });
@@ -373,7 +373,7 @@ describe("A2 Faden: Grenzen und Ausfälle", { timeout: 120000 }, () => {
     /* Ursache des CI-Befunds: der Platz wurde erst nach w.terminate() (asynchron) freigegeben, die Antwort kam vorher —
        eine Anfrage direkt danach bekam 503 ZU_VIEL_GLEICHZEITIG, obwohl keine Prüfung mehr lief. Geprüft synchron nach
        dem Auflösen, ohne Warten (deterministisch, unabhängig von der Maschinengeschwindigkeit). */
-    const m = betrieb("m1", [person("x1", "mitarbeiter", "m1-e1", { personalnummer: "1001" })]);
+    const m = betrieb("m1", [person("x1", "mitarbeiter", "m1-e1", { personalnummer: "PN-1001-Q" })]);
     const e = { mandant: m, modellZeilen: MODELLE(), zuordnungZeilen: null, von: "2027-06-07", bis: "2027-06-20" };
     for (const [datei, code] of [[null, null], ["schichtpruefung-faden-unsinn.mjs", "PRUEFUNG_FEHLGESCHLAGEN"],
       ["schichtpruefung-faden-absturz.mjs", "PRUEFUNG_FEHLGESCHLAGEN"], ["schichtpruefung-faden-unwirksam.mjs", "PRUEFUNG_SPEICHER_UNWIRKSAM"]]) {
@@ -437,8 +437,8 @@ describe("A2 Faden: Grenzen und Ausfälle", { timeout: 120000 }, () => {
     expect((await F.schichtPruefungImFaden({})).code).toBe("PRUEFUNG_FEHLGESCHLAGEN");
   });
   it("Differenz: Faden und direkte Rechnung liefern dasselbe Ergebnis", async () => {
-    const m = betrieb("m1", [person("x1", "mitarbeiter", "m1-e1", { personalnummer: "1001" })]);
-    const e = { mandant: m, modellZeilen: MODELLE(), zuordnungZeilen: [["Personalnummer", "Modell", "Beginn", "Versatz"], ["1001", "Nacht", "2027-03-01", 2]],
+    const m = betrieb("m1", [person("x1", "mitarbeiter", "m1-e1", { personalnummer: "PN-1001-Q" })]);
+    const e = { mandant: m, modellZeilen: MODELLE(), zuordnungZeilen: [["Personalnummer", "Modell", "Beginn", "Versatz"], ["PN-1001-Q", "Nacht", "2027-03-01", 2]],
       von: "2027-03-01", bis: "2027-04-15" };
     const direkt = W.pruefungRechnen(structuredClone(e));
     const faden = await F.schichtPruefungImFaden(structuredClone(e));

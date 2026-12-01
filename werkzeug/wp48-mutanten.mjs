@@ -36,6 +36,8 @@ const ABSCHLUSS = ["pruefungen/wp48-7-abschluss-segmentweise.test.js"];
 const AKTIV = ["pruefungen/wp48-9-aktiver-weg.test.js"];
 const KONFLIKT_MODELL = ["pruefungen/wp48-konflikt-differenziert.test.js"];
 const KONFLIKT_ECHT = ["pruefungen/wp48-konflikt-differenziert-echt.test.js"];
+const ANZEIGE = ["pruefungen/anzeige-einstellungen-sicht.test.js"];
+const MATRIX_ZEILEN = ["pruefungen/rechtematrix-zeilen.test.js"];
 
 /** @type {Array<{id: string, was: string, datei: string, ersetzungen: Array<[string, string]>, pruefungen: string[]}>} */
 export const MUTANTEN = [
@@ -234,7 +236,14 @@ export const MUTANTEN = [
       "        { vollSperre = false; if (e !== undefined && e !== null) etag = e; }"]], pruefungen: KONFLIKT_ECHT },
   { id: "KD19", was: "Nebenbefund 12.1: startansicht/wenigerBewegung nicht in SELBST_FELDER (Beschäftigte verworfen, Schichtverantwortung 403)",
     datei: "server/lib/rechte.mjs",
-    ersetzungen: [["\"handbuch\", \"startansicht\", \"wenigerBewegung\",\n];", "\"handbuch\",\n];"]], pruefungen: KONFLIKT_ECHT },
+    ersetzungen: [["\"handbuch\", \"startansicht\", \"wenigerBewegung\",\n", "\"handbuch\",\n"]], pruefungen: KONFLIKT_ECHT },
+  /* Betreiberentscheidung 2026-12-01: persönliche Einstellungen (ARCHITEKTUR 12.2 Option B, 12.4) */
+  { id: "KD20", was: "weckzeit/benachrichtigung nicht in SELBST_FELDER (eigene Erinnerung verworfen bzw. 403)", datei: "server/lib/rechte.mjs",
+    ersetzungen: [["  \"weckzeit\", \"benachrichtigung\",\n];", "];"]], pruefungen: ANZEIGE },
+  { id: "KD21", was: "Option B zurückgenommen: persönliche Einstellungen fremder Personen wieder bei Planung/Leitung (lesen, überschreiben, Export)",
+    datei: "server/lib/sicht.mjs", ersetzungen: [["  \"notfallkontakt\", \"notfall\",\n  ...EIGENE_EINSTELLUNGEN];", "  \"notfallkontakt\", \"notfall\"];"]], pruefungen: ANZEIGE },
+  { id: "KD22", was: "wie KD21, gemessen an der Rechtematrix (Zelle PL/LT/VA-LT und Rundreise)", datei: "server/lib/sicht.mjs",
+    ersetzungen: [["  \"notfallkontakt\", \"notfall\",\n  ...EIGENE_EINSTELLUNGEN];", "  \"notfallkontakt\", \"notfall\"];"]], pruefungen: MATRIX_ZEILEN },
 ];
 
 function argWert(name) {
