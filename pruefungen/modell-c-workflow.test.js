@@ -481,3 +481,41 @@ describe("Ordner modell-c: Unterlagen vollständig", () => {
     expect(lesen(`${ORDNER}/RUECKBAU.md`)).toMatch(/\/etc\/centric\/phase/);
   });
 });
+
+describe("(H) pipefail: keine früh endenden Leser in Pipelines (SIGPIPE ⇒ Fehlschlag)", () => {
+  const SKRIPTE = ["deploy/vorab/vorab-ausliefern.sh", "deploy/vorab/vorab-website.sh", "deploy/vorab/einrichten.sh", "deploy/vorab/betreiberpaket.sh"];
+  /** Zeilen mit „| grep -q…“ oder „| head“ (früh endende Leser); Kommentarzeilen zählen nicht. */
+  const frueh = (/** @type {string} */ text) => text.split("\n").filter((z) => !/^\s*#/.test(z) && /\|\s*(grep\s+-[A-Za-z]*q|head\b)/.test(z));
+  it("Workflow-Schritte und Server-/Paket-Skripte ohne „| grep -q“ und „| head“", () => {
+    for (const [ort, r] of runs(W)) expect(frueh(r), ort).toEqual([]);
+    for (const s of SKRIPTE) expect(frueh(lesen(s)), s).toEqual([]);
+  });
+  it("Mutationsbeleg: „rev-list | grep -qx“ fiele auf", () => {
+    expect(frueh('if git rev-list --first-parent x | grep -qx "$Q"; then').length).toBe(1);
+    expect(frueh("a | head -n 1").length).toBe(1);
+  });
+  it("großes Repository (2500 Commits): Quelle tief in der ersten Elternkette wird in 10 Läufen immer erkannt", () => {
+    const d = tmp();
+    expect(git(d, ["init", "-q"]).status).toBe(0);
+    const z = [];
+    for (let i = 1; i <= 2500; i++) {
+      z.push("commit refs/heads/haupt", `mark :${i}`, `committer t <t@example.invalid> ${1700000000 + i} +0000`, "data 2", "cx");
+      if (i > 1) z.push(`from :${i - 1}`);
+      z.push(`M 644 inline f`, "data 2", "ab", "");
+    }
+    const imp = spawnSync("git", ["fast-import", "--quiet"], { cwd: d, input: z.join("\n") + "\n", encoding: "utf8" });
+    expect(imp.status, imp.stderr).toBe(0);
+    const kopf = git(d, ["rev-parse", "haupt"]).stdout.trim();
+    expect(git(d, ["update-ref", "refs/remotes/origin/integration/release-v4", kopf]).status).toBe(0);
+    const tief = git(d, ["rev-list", "--first-parent", "--reverse", "haupt"]).stdout.split("\n")[5];
+    expect(git(d, ["checkout", "-q", "--detach", kopf]).status).toBe(0);
+    const schritt = run("quelle-vorab", /^Quelle prüfen/);
+    for (let i = 0; i < 10; i++) {
+      for (const qq of [tief, kopf]) {
+        const out = path.join(d, `o${i}`); writeFileSync(out, "");
+        const r = spawnSync("bash", ["-c", schritt], { cwd: d, encoding: "utf8", env: { ...process.env, QUELLE: qq, AKTIV: "keiner", GITHUB_OUTPUT: bashPfad(out) } });
+        expect(r.status, `${i}: ${r.stdout}${r.stderr}`).toBe(0);
+      }
+    }
+  });
+});

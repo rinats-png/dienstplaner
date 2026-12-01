@@ -123,10 +123,13 @@ jobs:
           [[ "$AKTIV" =~ ^([0-9a-f]{40}|keiner)$ ]] || { echo "::error::aktiver Stand ungültig"; exit 1; }
           git cat-file -e "${QUELLE}^{commit}" || { echo "::error::Commit nicht im Repository"; exit 1; }
           liste="docs/acc45/releases/vorab-quellen.txt"
-          erlaubt() { [[ -f "$liste" ]] && grep -v '^[[:space:]]*#' "$liste" | grep -qx "$1"; }
+          # Ohne „grep -q“ in Pipelines: unter pipefail bekäme der Schreiber sonst SIGPIPE (legitime Quelle abgewiesen).
+          erlaubt() { [[ -f "$liste" ]] && grep -v '^[[:space:]]*#' "$liste" | grep -Fx -- "$1" >/dev/null; }
           # Nur Commits der ersten Elternkette (Merge-Commits und direkte Commits der Integration), nie Zwischen-Commits
-          # eines per Merge eingebrachten PR-Zweigs.
-          if git rev-list --first-parent refs/remotes/origin/integration/release-v4 | grep -qx "$QUELLE"; then
+          # eines per Merge eingebrachten PR-Zweigs. Erst vollständig in eine Datei, dann suchen.
+          kette="$(mktemp)"
+          git rev-list --first-parent refs/remotes/origin/integration/release-v4 >"$kette"
+          if grep -Fx -- "$QUELLE" "$kette" >/dev/null; then
             echo "Quelle liegt auf der ersten Elternkette von integration/release-v4"
           elif erlaubt "$QUELLE"; then
             echo "Quelle steht in $liste"
@@ -157,7 +160,7 @@ jobs:
           for job in pruefen-a pruefen-b pruefen-c browser-abnahme abhaengigkeiten geheimnisse interne-pruefung muster; do
             treffer="$(awk -F'\t' -v j="$job" '$1 == j || $1 ~ ("/ " j "$")' <<<"$laeufe")"
             [[ -n "$treffer" ]] || { echo "::error::Gate-Job $job fehlt für den Quell-Commit"; exit 1; }
-            ! awk -F'\t' '$3 != "success"' <<<"$treffer" | grep -q . || { echo "::error::Gate-Job $job nicht erfolgreich"; exit 1; }
+            [[ -z "$(awk -F'\t' '$3 != "success"' <<<"$treffer")" ]] || { echo "::error::Gate-Job $job nicht erfolgreich"; exit 1; }
           done
 
   # Bau und Push: einmal, ohne Repository-Code-Schritte, ohne Cache; einziges Schreibrecht des Workflows.

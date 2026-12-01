@@ -15,7 +15,7 @@ G1–G10) bleibt Modell B und unverändert.
 Bot: PR mit docs/acc45/vorab/AUSLIEFERUNG.json {quelle_commit, app, website, trocken} → Merge nach integration/release-v4
   ⇒ Workflow vorveroeffentlichung.yml (push auf integration/release-v4, nur diese Datei)
   stand-vorab   [Umgebung vorveroeffentlichung, kein Repo-Code]  ssh „phase“ ⇒ Phase muss vorveroeffentlichung sein; Aktiv-Commit
-  quelle-vorab  [contents/checks: read]  Auftrag lesen · Quelle = Vorfahr von integration/release-v4 ODER exakt in
+  quelle-vorab  [contents/checks: read]  Auftrag lesen · Quelle = Commit der ersten Elternkette von integration/release-v4 ODER exakt in
                 docs/acc45/releases/vorab-quellen.txt (CODEOWNERS) · kein Rückschritt hinter den Aktiv-Commit · CI des
                 Quell-Commits: benannte Gate-Jobs (pruefung.yml, sicherheit.yml) abgeschlossen und erfolgreich
   bild-vorab    [packages: write]  Bau EINMAL aus dem Quell-Commit, ohne Repo-Code-Schritte, ohne Cache; Label = Quell-Commit
@@ -33,7 +33,7 @@ Server (root-eigen, außerhalb jedes Repo-Klons): /usr/local/lib/centric/vorab/v
 
 | Befund | Behebung | Beleg (Test / Mutation) |
 |---|---|---|
-| A-1 `release/rc-*` ungeschützt | Quelle nur Vorfahr von `integration/release-v4` oder exakter Eintrag in `docs/acc45/releases/vorab-quellen.txt` (CODEOWNERS; nur `cd8a8fe…`) | workflow (F) „Quelle“: Kandidat nur mit Allowlist, fremder Zweig abgewiesen; (G) Allowlist = genau der Kandidat |
+| A-1 `release/rc-*` ungeschützt | Quelle nur Commit der ersten Elternkette von `integration/release-v4` (keine Zwischen-Commits gemergter PR-Zweige, N-1) oder exakter Eintrag in `docs/acc45/releases/vorab-quellen.txt` (CODEOWNERS; nur `cd8a8fe…`) | workflow (F) „Quelle“: Kandidat nur mit Allowlist, fremder Zweig abgewiesen; (G) Allowlist = genau der Kandidat |
 | B-1 CI-grün schwach | `--paginate`, Abbruch bei nicht abgeschlossenen Läufen, Pflichtliste benannter Gate-Jobs (= Jobs aus `pruefung.yml` + `sicherheit.yml`), alle `success` | workflow (F) „CI“: fehlend/rot/übersprungen/offen/leer ⇒ 1; Pflichtliste = Workflow-Jobs |
 | B-2 Bau und Prüfung im selben Job | `bild-vorab` baut einmal ohne Repo-Code-Schritte und ohne Cache (einziges `packages: write`); `pruefen-vorab` zieht genau diesen Digest (nur lesend) und prüft ihn; Auslieferung desselben Digests | workflow (E) mit Mutationen (npm, Cache, no-cache entfernt), (D) Auslieferung nur aus Ausgaben dieses Laufs |
 | B-3 Website-Summe frei | keine freie Eingabe; Archiv wird im Lauf mit `website/archiv-bauen.sh` aus dem Quell-Commit gebaut (Abbruch bei Abweichung von `website/DIST-SHA256`), als Artefakt dieses Laufs weitergegeben und über die ssh-Standardeingabe ans Server-Skript geschickt (kein beschreibbarer Zweig) | workflow (D/F); server „Website … Standardeingabe“ |

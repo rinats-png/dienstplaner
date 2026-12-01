@@ -78,7 +78,7 @@ ja() { # $1 Frage
 for w in gh git ssh ssh-keygen ssh-keyscan sha256sum node; do command -v "$w" >/dev/null 2>&1 || abbruch 2 "$w fehlt"; done
 login="$(gh api user -q .login 2>/dev/null || true)"
 [[ "$login" == "$BETREIBER" ]] || abbruch 2 "gh ist nicht als $BETREIBER angemeldet (sondern '${login:-keiner}'). Das Paket gehört dem Inhaber, nicht dem Bot."
-gh auth status 2>&1 | grep -q "'workflow'" || abbruch 2 "gh-Anmeldung ohne Scope workflow: gh auth refresh -s workflow"
+gh auth status 2>&1 | grep -F "'workflow'" >/dev/null || abbruch 2 "gh-Anmeldung ohne Scope workflow: gh auth refresh -s workflow"
 pr="$(gh pr list --repo "$REPO" --head "$PR_ZWEIG" --state open --json number,headRefOid,baseRefName \
   -q '.[0] | "\(.number) \(.headRefOid) \(.baseRefName)"')" || abbruch 4 "PR nicht lesbar"
 read -r nr pr_kopf pr_basis <<<"$pr"
@@ -161,7 +161,7 @@ hinweis "== P-3 Umgebung $UMGEBUNG =="
 umg="repos/$REPO/environments/$UMGEBUNG"
 printf '%s' '{"wait_timer":0,"reviewers":[],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' >"$arbeit/umgebung.json"
 tun gh api -X PUT "$umg" --input "$arbeit/umgebung.json" >/dev/null
-if ! gh api "$umg/deployment-branch-policies" -q '.branch_policies[].name' 2>/dev/null | grep -qx "$BASIS"; then
+if ! gh api "$umg/deployment-branch-policies" -q '.branch_policies[].name' 2>/dev/null | grep -Fx -- "$BASIS" >/dev/null; then
   tun gh api -X POST "$umg/deployment-branch-policies" -f name="$BASIS" -f type=branch >/dev/null
 fi
 tun gh variable set VORAB_USER --env "$UMGEBUNG" --repo "$REPO" --body "$benutzer"
@@ -204,7 +204,7 @@ git -C "$q" fetch -q origin "$merge" && git -C "$q" checkout -q --detach "$merge
 [[ "$(sha256sum "$q/deploy/vorab/einrichten.sh" | cut -d' ' -f1)" == "$sha_einr" ]] || { echo "Prüfsumme einrichten.sh weicht ab"; exit 4; }
 [[ "$(sha256sum "$q/deploy/vorab/MANIFEST.sha256" | cut -d' ' -f1)" == "$sha_man" ]] || { echo "Prüfsumme MANIFEST weicht ab"; exit 4; }
 # Prüfzeile (nur lesen): darf der Betriebsbenutzer Docker ohne sudo bedienen (deploy.sh, P-4b)?
-id -nG | grep -qw docker || { echo "$(id -un) ist nicht in der Gruppe docker — docker compose ohne sudo nicht möglich"; exit 5; }
+id -nG | grep -w docker >/dev/null || { echo "$(id -un) ist nicht in der Gruppe docker — docker compose ohne sudo nicht möglich"; exit 5; }
 docker ps >/dev/null || { echo "docker ps scheitert"; exit 5; }
 sudo bash "$q/deploy/vorab/einrichten.sh" --quelle "$q"
 # Zugangswert der App (root, 0600) für die Website-Gegenprobe; Eingabe verdeckt, nie ausgegeben.
@@ -226,7 +226,7 @@ tun ssh -t "$ziel" "bash ~/.modell-c-p4.sh && rm -f ~/.modell-c-p4.sh"
 v() { ssh -i "$arbeit/centric-vorab" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$arbeit/known_hosts" -o BatchMode=yes "$ziel" "$1"; }
 NULL="sha256:$(printf '0%.0s' $(seq 1 64)) $(printf '0%.0s' $(seq 1 40))"
 if ((!trocken)); then
-  v phase | grep -q "ENTZOGEN" || abbruch 5 "Selbsttest: Phase sollte nach der Einrichtung entzogen (kunde) sein"
+  v phase | grep -F "ENTZOGEN" >/dev/null || abbruch 5 "Selbsttest: Phase sollte nach der Einrichtung entzogen (kunde) sein"
   rc=0; v "app $NULL" >/dev/null 2>&1 || rc=$?
   ((rc == 9)) || abbruch 5 "Selbsttest Entzug: erwartet Exit 9, erhalten $rc"
   hinweis "Selbsttest: Phase kunde ⇒ Exit 9 (Entzug wirkt)"
@@ -253,7 +253,7 @@ hinweis "== P-5 Phase vorveroeffentlichung =="
 ja "Autonome Auslieferung für die Vorveröffentlichungsphase einschalten (Phase vorveroeffentlichung)"
 tun ssh -t "$ziel" "echo vorveroeffentlichung | sudo tee /etc/centric/phase >/dev/null"
 if ((!trocken)); then
-  v phase | grep -q "erlaubt" || abbruch 5 "Selbsttest: Phase nicht erlaubt"
+  v phase | grep -F "erlaubt" >/dev/null || abbruch 5 "Selbsttest: Phase nicht erlaubt"
   rc=0; v "app $NULL --trocken" >/dev/null 2>&1 || rc=$?
   ((rc == 0)) || abbruch 5 "Selbsttest Trockenlauf: erwartet 0, erhalten $rc"
   rc=0; v "bash" >/dev/null 2>&1 || rc=$?

@@ -117,7 +117,7 @@ nur_eigentuemer "$LIB_VERZ/$(basename "${BASH_SOURCE[0]}")" || selbstschutz "Skr
 # --- 3. Phasen-Schloss -----------------------------------------------------
 phase_lesen() {
   if nur_eigentuemer "$PHASE_DATEI" && [[ -f "$PHASE_DATEI" ]]; then
-    head -c 64 "$PHASE_DATEI" | head -n 1 | tr -d '[:space:]'
+    head -c 64 "$PHASE_DATEI" | sed -n '1p' | tr -d '[:space:]'
   elif [[ -e "$PHASE_DATEI" || -L "$PHASE_DATEI" ]]; then
     printf '%s' "(ungültig: Eigentümer, Rechte oder Verknüpfung)"
   else

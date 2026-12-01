@@ -54,12 +54,12 @@ done
 # Zugangswert der geschlossenen Phase (root-eigen, 0600, vom Betreiber im Paket angelegt): website-ausliefern.sh
 # braucht ihn für die Gegenprobe der App (ohne Kopf antwortet Caddy 403). Wird nie ausgegeben.
 nur_eigentuemer "$ZUGANG_DATEI" || selbstschutz "$ZUGANG_DATEI fehlt, gehört nicht $EIGENTUEMER oder ist für andere beschreibbar"
-zugang="$(head -c 200 "$ZUGANG_DATEI" | head -n 1 | tr -d '[:space:]')"
+zugang="$(head -c 200 "$ZUGANG_DATEI" | sed -n '1p' | tr -d '[:space:]')"
 [[ "$zugang" =~ ^[0-9a-f]{64}$ ]] || selbstschutz "$ZUGANG_DATEI enthält keinen gültigen Zugangswert (64 hex)"
 
 phase_lesen() {
   if nur_eigentuemer "$PHASE_DATEI" && [[ -f "$PHASE_DATEI" ]]; then
-    head -c 64 "$PHASE_DATEI" | head -n 1 | tr -d '[:space:]'
+    head -c 64 "$PHASE_DATEI" | sed -n '1p' | tr -d '[:space:]'
   else
     printf '%s' "(fehlt oder ungültig)"
   fi
