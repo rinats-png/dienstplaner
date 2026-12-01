@@ -1,0 +1,72 @@
+# Import-Restliste (Stand 2026-12-01)
+
+Basis: `origin/integration/release-v4` @ `d6d63070`. Geprüft gegen `IMPORT-VERTRAG.md`, `IMP-8-TESTMATRIX.md` (inkl. Nachträge 2026-11-30),
+`RELEASE-PROZESS.md` §10.1 (A1/A2) und §10.3 Nr. 3/6, `work-packages.json` (IMP-0 … IMP-11), `ENTSCHEIDUNGSLISTE.md` (P2-22),
+`LOKALE-E2E-ABNAHME-2026-11-20.md` (B-I1) und den Quelltext. `docs/acc45/ENTWICKLUNGSSTAND.md` liegt auf dem Zielbranch noch nicht vor.
+Jede Zeile nennt den Beleg (Datei, Zeile oder Test). „Pin“ = Datei mit SHA-Rückrechnung in `pruefungen/v4-3b-import.test.js`
+(`pruefungen/fixtures/v4-radiusstufen-basis.json`): `src/ansichten/import.jsx` und `src/ansichten/import-datei.jsx`.
+
+## 1. Abgedeckt (belegt)
+
+| Thema | Beleg |
+|---|---|
+| Parser-Breite der 20 Fälle (Formate, Zeichensatz, BOM, TSV, XLS, 1904, Formel-Text, Dubletten, Grenzen, ZIP-Bombe, Dateinamen, unbekannte Spalten, nicht unterstützte Formate) | Unit und HTTP: `pruefungen/imp8-testmatrix.test.js`, Matrix `IMP-8-TESTMATRIX.md` §2 (20/20 Unit, 20/20 HTTP) |
+| Dateiweg im Browser: Durchstich CSV/XLSX, Dublette, Aktualisieren, neue Einheit, leere Datei, keine Tabelle, Pflichtspalte, Schalter aus, Abbrechen, axe, Mandantentrennung | `e2e/import-datei.spec.mjs` D0–D7 (nur 1024x768) |
+| Schichtzyklus (A2) Server, Faden, Wiederholschutz, Rechte, Rückwirkung, 409 bei verändertem Bestand | HTTP `pruefungen/import-schichtzyklus-uebernahme.test.js` (S01–S08); Browser Z1–Z3b `e2e/import-schichtzyklus.spec.mjs` |
+| Rechte je Rolle (Leitung/Planung ja; SV, MA, BR, Betreiber, `kunde` 403; neue Einheiten nur `org.edit`) | `server/funktionen/import.mjs:132-142`, `:289`, `:339`; `pruefungen/import-endpunkt.test.js`, `import-org-imp5.test.js`, `import-schicht-einhaengen.test.js` |
+| „mit anlegen“ (B-I1) | behoben PR #412 (Haken Vorgabe aus, nur `org.edit`); Server-Durchsetzung für den Textimport (P2-22, `server/lib/import/org.mjs` `textimportOrgVerweigert`); Browser D3 |
+| Datenschutz: Vorgänge nur im Arbeitsspeicher, Fristen 30 min / 2 h, nach Übernahme verworfen | `server/lib/import/vorgaenge.mjs:1-40`; `pruefungen/import-analyse-cache-imp6.test.js` (Analyse-Cache am Vorgang) |
+| Datenschutz: Protokoll nur Zahlen, Codes, Format; kein Name, kein Dateiname | `server/funktionen/import.mjs:142-414` (alle `protokoll(...)`-Aufrufe); `import-endpunkt.test.js`, F17 [HTTP] |
+| Datenschutz: kein Browser-Speicher, kein Service-Worker-Zwischenspeicher, `cache-control: no-store` | `src/lib/import-schnittstelle.js:10-14`; `public/sw.js:139-141` (nur `/api/bestand`); `server/funktionen/import.mjs:61,72` |
+| Anmeldekopf im Browser (Upload 401) | behoben, `pruefungen/import-anmeldekopf.test.js` |
+| Mehrfach-Dateien | bewusst eine Datei je Vorgang (`<input type="file">` ohne `multiple`, `import-datei.jsx:40`); höchstens 3 offene Vorgänge je Raum, 20 gesamt (`vorgaenge.mjs` `HOECHST`) |
+| Last-/Zeitgrenzen | Vertrag §3/§4 (10 MB, 20.000 Zeilen, 200 Spalten, Zeit- und Speichergrenze im Kindprozess, Parser je Raum belegt → 503); `import-sonden.test.js`, `import-rumpfgrenze.test.js`, F14–F16 [HTTP] |
+
+## 2. Offen ohne Betreiberentscheidung (technisch machbar)
+
+| Nr | Lücke | Beleg | Pin? |
+|---|---|---|---|
+| O-1 | **Browser-Breite der IMP-8-Fälle**: F02, F03, F04, F06, F08, F09, F10, F13 (UTF-16), F14, F17, F18, F20 nur Unit/HTTP | `IMP-8-TESTMATRIX.md` §6; `RELEASE-PROZESS.md` §10.3 Nr. 6 („Offen bleibt nur die Browser-Breite“) | nein (nur E2E) — **erledigt in diesem Inkrement (§5)**; F15/F16 (Zeilen-/Zellgrenzen, ZIP-Bombe) bleiben bewusst HTTP (Browser fügt nichts hinzu, Laufzeit) |
+| O-2 | **Telefonbreite**: Dateiimport im Browser nur bei 1024x768 geprüft, kein Lauf bei 390 px, kein axe dort, kein Überlauftest | `e2e/import-datei.spec.mjs:22,28` (`PROJEKT = "1024x768"`) | nein — **erledigt in diesem Inkrement (§5)**; dabei Befund P-2 (außerhalb des Imports) |
+| O-3 | **Datei-Hinweise des Parsers werden nicht angezeigt**: `ZEICHENSATZ_ERSATZ` („bitte Umlaute prüfen“), `DATUMSSYSTEM_1904`, `MAKROS_VERWORFEN`, `AUSGEBLENDETES_BLATT`, `ENDUNG_ABWEICHEND` usw. kommen beim Upload an (`server/funktionen/import.mjs:209`) und landen im Zustand (`src/lib/import-ablauf.js:150` `dateiHinweise`), aber keine Ansicht liest `dateiHinweise` (`grep -rn dateiHinweise src` → nur `import-ablauf.js`). Folge: eine nicht als UTF-8 gespeicherte Datei in einer anderen 8-Bit-Kodierung wird ohne sichtbaren Hinweis als Windows-1252 gelesen. | Quelltext oben; Vertrag §8 | **ja**: Anzeige gehört in `src/ansichten/import-datei.jsx` (gepinnt) → Pin-Antrag P-1 |
+| O-4 | Schicht-Dialog (A2) im Browser nur Gutweg; Fehlerpfade S02–S06 (Befund nur ausdrücklich, Rückwirkung, Zeitraum ungültig, 409 veraltet, Rollen) nur HTTP | `IMP-8-TESTMATRIX.md` §7 Spalte E2E „offen“ | nein (`import-schicht.jsx` nicht gepinnt); nächstes Inkrement |
+| O-5 | `e2e/import-schichtzyklus.spec.mjs` nutzt einen festen Kalenderzeitraum (`VON = "2030-06-03"`, Zeile 24) mit Ablaufdatum 2030 | Datei:Zeile | nein; Umstellung auf „relativ zu heute“ (nächster Montag in ≥ 6 Monaten, Monat mit freien Sonntagen) im Inkrement O-4 |
+| O-6 | IMP-8 Status `IN_PROGRESS`, `reviewt: false`; Fallliste nicht gegen eine Betreiberliste bestätigt (`IMPORT-PLAN.md` fehlt) | `work-packages.json` IMP-8 | Koordination, keine Technik |
+
+## 3. Entscheidung nötig (nicht umgesetzt)
+
+| Nr | Frage | Beleg | Vorschlag |
+|---|---|---|---|
+| E-1 | **Import rückgängig machen.** Heute ausdrücklich nicht vorhanden („Eine Funktion, um einen Import rückgängig zu machen, gibt es nicht“, `src/handbuch-inhalt.js:487`); Rückweg nur über Wiederherstellen eines Sicherungsstands (ganzer Bestand). Ein gezieltes Rückgängig müsste neu angelegte Personen löschen (Folgen: Dienste, Stempel, Zugänge) und Aktualisierungen zurücksetzen. | Handbuch; `uebernahme.mjs` (keine Rücknahme-Aktion) | Option A: Rücknahme nur, solange keine angelegte Person Dienste/Stempel/Zugang hat (Frist z. B. 24 h, Protokoll „rückgängig“); Option B: bleibt beim Wiederherstellen. |
+| E-2 | **Zweistellige Jahre und Excel-Seriennummern als Text** (`01.02.26`, `45658` in CSV) sind „Eintrittsdatum ungültig“ (`server/lib/import/personen.mjs:118-123`). Excel speichert deutsche Kurzdaten beim CSV-Export oft zweistellig. | Quelltext | Option A: so lassen (sicher, Zeile bleibt „überspringen“); Option B: `TT.MM.JJ` mit fester Jahrhundertregel annehmen (Regel festlegen). |
+| E-3 | **Excel „Unicode-Text“ (UTF-16)** wird als `UNBEKANNTES_FORMAT` abgewiesen (Vertrag §2, F13); die Meldung empfiehlt UTF-8. | `parser-kern.mjs:832` | Option A: so lassen; Option B: UTF-16 mit BOM als TSV lesen (Vertragsänderung §2, neue Grenzfälle). |
+| E-4 | **Anzeige von `ENDUNG_ABWEICHEND`** zeigt bis zu 10 Zeichen aus dem Dateinamen (Vertrag §2, Beobachtung B-2 in `IMP-8-TESTMATRIX.md`). Bei Umsetzung von P-1: Hinweis ohne die Endung anzeigen? | Vertrag §2 | Empfehlung: in der Oberfläche nur der Code-Text ohne Namensteil (Datenschutz D4: „Dateiname in keiner Meldung“). |
+
+## 4. Pin-Anträge
+
+- **P-1** `src/ansichten/import-datei.jsx` (Pin über `v4-3b-import.test.js`, SHA-Rückrechnung): im Schritt „Prüfen“ eine Hinweisliste `z.dateiHinweise` (nur `nachricht`, als Text gerendert; ohne Namensteil bei `ENDUNG_ABWEICHEND`, siehe E-4) über den erkannten Spalten. Umfang ca. 4–6 Zeilen; Fixture-Nachführung der Basis (`v4-radiusstufen-basis.json`, Eintrag der Datei) gehört zur Genehmigung. Test: Unit gegen die Attrappe (Hinweis sichtbar, kein Dateiname), E2E-Fall E1 dieses Inkrements um „Hinweis sichtbar“ ergänzen.
+
+- **P-2** `src/ansichten/personal.jsx` (Pin über die V4-3b-Rückrechnung, `v4-radiusstufen-basis.json`): **axe-Befund, gefunden mit diesem Inkrement.**
+  Im leeren Betrieb (höchstens eine Person) zeigt Personal die Karte „Erster Schritt“; deren zwei klickbaren Karten tragen `aria-label="Liste einlesen"`
+  bzw. „Person einzeln anlegen“ (`personal.jsx:92` `klickbar(akt.oeffneImport, "Liste einlesen")` und `:100`), der sichtbare Text ist länger
+  (Titel, Beschreibung, „Importieren“). axe meldet `label-content-name-mismatch` (serious), gesehen bei 390x844 mit offenem Dateidialog (Lauf 1 dieses PR).
+  Der Befund gehört nicht zum Import (dieselbe Karte bei jeder Breite, sobald der Betrieb leer ist). Vorschlag: `aria-label` entfernen (Name aus dem Inhalt)
+  oder den sichtbaren Titel als Namen verwenden (`aria-labelledby`). Bis dahin legt T1 eine Beschäftigte über die API an, damit die Karte nicht erscheint —
+  der Befund ist damit nicht ausgenommen (`e2e/axe-ausnahmen.json` unverändert leer), sondern hier gemeldet.
+
+## 5. Dieses Inkrement (O-1 und O-2): erledigt
+
+`e2e/import-datei-breite.spec.mjs`: Browser-Breite der IMP-8-Fälle F02, F03, F04, F06, F08, F09, F10, F13 (UTF-16), F14, F17, F18, F20 (xlsm, ods, verschlüsselt)
+über die echte Oberfläche mit Server-Gegenprobe (B0–B6, 1024x768), dazu der Durchstich bei 390x844 (T1) mit axe und Überlaufprüfung. Eigene Betriebe je Projekt
+(Raum-Isolation bei 2 Arbeitern in CI), Datumswerte relativ zu heute. Keine Produktionsdatei, kein Pin, kein Schalter geändert.
+
+Läufe (lokal, 1 Arbeiter, `TZ` des Rechners, echter Testserver aus `e2e/global-setup.mjs`):
+
+| Lauf | Ergebnis |
+|---|---|
+| 1 (erste Fassung, beide Projekte) | 2 passed, 2 failed: T1 axe-Befund P-2 (Karte „Erster Schritt“), B2 Navigation nach „Fertig“ (Testfehler, Hilfsfunktion lädt jetzt neu) |
+| 2 (beide Projekte) | T1 grün; B2 rot (Seitenleiste nach „Fertig“ zu; Testfehler) |
+| 3 (1024x768) | 7 passed (B0–B6) |
+| Mutation M1: Windows-1252-Rückfall durch UTF-8 ersetzt (`parser-kern.mjs` `dekodiere`) | B1 rot (Zeile „Müller-…, Jörg“ nicht gefunden), Rest nicht gelaufen (serial) |
+| Mutation M2: Dubletten-Erkennung in der Datei aus (`personen.mjs` `gleicheNr`) | B0–B2 grün, B3 rot („steht in der Datei mehrfach“ fehlt) |
+| Abschluss (beide Projekte, Mutationen zurückgenommen) | 8 passed (B0–B6, T1), 8 übersprungen (fremdes Projekt) |
