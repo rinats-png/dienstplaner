@@ -52,7 +52,7 @@ describe("B: Austausch nur in der Kopie", () => {
     expect(neu.split("abnahme").length).toBe(REGISTRY.split("abnahme").length);
     expect(neu).not.toMatch(/PLANER_AN|PLANER_AGGREGATE_AN/);
   });
-  it("die angehobene Quelle lädt: alle zwölf Module „vorlaeufig“, ohne abnahme, pruefeModulStatus meldet nur die fehlende Abnahme", async () => {
+  it("die angehobene Quelle lädt: alle zwölf Module „vorlaeufig“, ohne abnahme und ohne technische Freigabe, pruefeModulStatus meldet je Modul genau die fehlende technische Freigabe", async () => {
     const { mkdtemp, writeFile, rm, cp } = await import("node:fs/promises");
     const { tmpdir } = await import("node:os");
     const { pathToFileURL } = await import("node:url");
@@ -66,7 +66,9 @@ describe("B: Austausch nur in der Kopie", () => {
       expect(R.BRANCHENMODULE.map((x) => x.status)).toEqual(MODULE_TEST.map(() => "vorlaeufig"));
       for (const x of R.BRANCHENMODULE) expect(x.abnahme, x.id).toBeUndefined();
       /* Einziger Blocker im Testbau: die fehlende technische Freigabe (CP-717-C2) — keine Abnahme, keine Freigabe gesetzt. */
-      expect(R.pruefeModulStatus().every((z) => /nur mit technischer Freigabe/.test(z))).toBe(true);
+      const blocker = R.pruefeModulStatus();
+      expect(blocker.length, "je Modul genau ein Blocker (kein leeres every)").toBe(12);
+      expect(blocker.every((z) => /nur mit technischer Freigabe/.test(z))).toBe(true);
       for (const x of R.BRANCHENMODULE) expect(x.technischFreigabe, x.id).toBeUndefined();
     } finally { await rm(ordner, { recursive: true, force: true }); }
   }, 120000);
