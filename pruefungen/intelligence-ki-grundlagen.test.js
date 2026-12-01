@@ -98,6 +98,8 @@ const textVon = (c) => (Array.isArray(c) ? c.map(textVon).join("") : typeof c ==
 const knopf = (baum, text) => finde(baum, (n) => typeof n.props.onClick === "function" && textVon(n.props.children).trim() === text)[0] || null;
 const knoepfe = (s) => [...s.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
 const html = (el) => renderToStaticMarkup(el);
+/** Kennung als eigenes Wort (kein Buchstabe, keine Ziffer, kein _ davor oder danach); bewusst ohne Backslash-Wortgrenze. */
+const kennung = (id) => new RegExp(`(^|[^A-Za-z0-9_])${id}([^A-Za-z0-9_]|$)`);
 /** Nur der Teil der Fläche (data-testid="ki-grundlagen") aus dem HTML der Planer-Einstellungen. */
 const teil = (s) => { const i = s.indexOf('data-testid="ki-grundlagen"'); return i < 0 ? "" : s.slice(s.lastIndexOf("<div", i)); };
 
@@ -246,7 +248,7 @@ describe("2. Anzeige: Reihenfolge der Schritte, Pausen, Protokoll", () => {
       expect(s).toMatch(/Pause des Betriebsrats (aktiv|nicht lesbar)/);
       expect(s).toContain(T.pauseBetriebsratHinweis);
       expect(knoepfe(s).some((k) => /aufheben/i.test(k))).toBe(false);
-      expect(s).not.toMatch(/r1/);                         // Personenkennung des Betriebsratsmitglieds (Wortgrenze)
+      expect(s).not.toMatch(kennung("r1"));                  // Personenkennung des Betriebsratsmitglieds (eigenes Wort, ohne Buchstabe/Ziffer/_ daneben)
     }
   });
   it("unlesbarer Stand der Steuerung: Warnung, keine Bedienung", () => {
@@ -354,7 +356,7 @@ describe("3. Ende zu Ende: Oberfläche → Aktion → PUT /api/bestand → Serve
       "Intelligence für diesen Betrieb eingeschaltet", "Pause der Leitung gesetzt", "Frage nach der Vertretung beantwortet: Ja"]);
     expect(z.protokoll.every((x) => x.rolle === "Leitung")).toBe(true);
     const s = html(h(KiGrundlagenAnsicht, { z, steuern: true, protokollOffen: true }));
-    expect(s).not.toMatch(/l1/);                           // Personenkennung der Leitung (Wortgrenze)
+    expect(s).not.toMatch(kennung("l1"));                    // Personenkennung der Leitung (eigenes Wort, ohne Buchstabe/Ziffer/_ daneben)
   });
   it("Hauptschalter aus schaltet den Planer im Betrieb sofort aus", async () => {
     const o = await oberflaeche("l1");
