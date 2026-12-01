@@ -21,6 +21,7 @@ import { reifeFuerMonat } from "./planungsreife.jsx";
 import { PLANER_TEXTE, MODUS_TEXT, planerRechte, planerZustand, hatVerteilungsvorgabe, verteilungErgebnis, verteilungAnzeige, zahlDe } from "../lib/planer-oberflaeche.js";
 import { KI_PLANER_MODI } from "../../server/lib/ki-steuerung.mjs";
 import * as SP from "../speicher.js";
+import { KiGrundlagen } from "../komponenten/ki-grundlagen.jsx";
 
 /** Nur die Darstellung (Eigenschaften statt Zustand, damit sie ohne Browser prüfbar ist). */
 export function PlanerSteuerungAnsicht({ z, steuern = false, demo = false, status = null, beschaeftigt = false, onSchalter = () => {}, onModus = () => {} }) {
@@ -91,8 +92,10 @@ export function PlanerSteuerung({ sitz, akt, freigegeben }) {
     setBeschaeftigt(true); setStatus(null);
     try { setStatus(await akt.setzePlanerSteuerung(absicht)); } catch { setStatus({ ok: false, text: "Die Änderung konnte nicht gespeichert werden." }); } finally { setBeschaeftigt(false); }
   };
-  return <PlanerSteuerungAnsicht z={z} steuern={steuern} demo={demo} status={status} beschaeftigt={beschaeftigt}
-    onSchalter={(an) => aendern({ planerSchalter: { an } })} onModus={(modus) => aendern({ planerModus: { modus } })} />;
+  /* Darunter die Voraussetzungen im Betrieb (Frage, Hauptschalter, Pause der Leitung, Protokoll): docs/acc45/KI-STEUERUNG-BEDIENWEG.md. */
+  return <><PlanerSteuerungAnsicht z={z} steuern={steuern} demo={demo} status={status} beschaeftigt={beschaeftigt}
+    onSchalter={(an) => aendern({ planerSchalter: { an } })} onModus={(modus) => aendern({ planerModus: { modus } })} />
+    <KiGrundlagen sitz={sitz} akt={akt} demo={demo} /></>;
 }
 
 /* ------------------------------------------------------------------ Verteilung (Stufe 2, nur lesen) */

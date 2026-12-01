@@ -22,9 +22,9 @@
 
    Aufruf: npx vitest run pruefungen/wp48-loeschlauf.test.js
    ========================================================================== */
-// zeit-ok: Der Handler rechnet mit dem Berliner Tag der echten Uhr (heuteBerlin, Fristen, Sitzungen); alle Prüftage sind relativ zu diesem Tag gebaut und liegen mindestens Wochen von jeder Fristgrenze entfernt. Die Uhrzeit des Protokolleintrags der nachgebildeten Oberfläche wird im Vergleich maskiert.
+// zeit-ok: Feste Uhr (vi.useFakeTimers nur für Date + setSystemTime, siehe beforeAll): Handler (heuteBerlin, Fristen, Sitzungen) und Prüftage rechnen mit demselben eingefrorenen Berliner Tag 2026-06-15; alle Prüftage liegen relativ dazu mindestens Wochen von jeder Fristgrenze entfernt. Die Uhrzeit des Protokolleintrags der nachgebildeten Oberfläche wird im Vergleich maskiert.
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -187,6 +187,10 @@ async function neuerWeg(token) {
 }
 
 beforeAll(async () => {
+  /* Feste Uhr (nur Date; Timer, Raumsperre und Dateisystem bleiben echt): HEUTE und das „heute“ des Handlers können nicht über
+     Berliner Mitternacht auseinanderlaufen. Mitte Juni, weit von jeder Zeitumstellung. */
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-06-15T10:00:00Z"));
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-wp48-loeschlauf-"));
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
@@ -207,6 +211,7 @@ beforeAll(async () => {
   tag = (n) => Z.tagePlus(HEUTE, n);
 });
 afterAll(async () => {
+  vi.useRealTimers();
   delete process.env.CENTRIC_TEILSPEICHERUNG;
   if (wurzel) await rm(wurzel, { recursive: true, force: true });
 });

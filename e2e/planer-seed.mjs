@@ -3,7 +3,7 @@
    - planerBestand(): rein, ohne Ablage (geprüft in pruefungen/intelligence-planer-testumgebung.test.js) — Betrieb A (planungsreif, Planer
      im Betrieb an, Knopfdruck) und Betrieb B (zweiter Mandant im selben Raum, für die Mandantentrennung) in der Form der Prüfungen
      (pruefungen/intelligence-planer-bericht-aktion.test.js bestandFuer).
-   - Als Kindprozess (`node e2e/planer-seed.mjs <codedatei> [--ohne-steuerung] <raum> …`, nur aus e2e/planer-testumgebung.mjs und
+   - Als Kindprozess (`node e2e/planer-seed.mjs <codedatei> <raum> … [--ohne-steuerung <raum> …]`; alle Räume NACH `--ohne-steuerung` ohne Steuerung, nur aus e2e/planer-testumgebung.mjs und
      pruefungen/intelligence-planer-testumgebung.test.js, VOR dem Serverstart): schreibt je Raum den Bestand und je Rolle einen Zugang
      (Konto mit Prüfsumme des Codes) direkt in die Wegwerf-Ablage (CENTRIC_DATEN). Die Codes gehen nur in die Codedatei (Wegwerfordner des
      Elternprozesses) und werden nie ausgegeben.
@@ -89,8 +89,8 @@ export function planerCode() {
 }
 
 /* ------------------------------ Kindprozess ------------------------------ */
-/** @param {string[]} raeume @param {{ steuerung?: boolean }} [o] */
-async function seedSchreiben(raeume, o = {}) {
+/** @param {Array<[string, boolean]>} raeume je Raum: [Name, mit Intelligence-Steuerung] */
+async function seedSchreiben(raeume) {
   /* Dieselbe Prüfung des Datenordners wie der Test-Einstieg (direkt im Temp-Verzeichnis, Präfix), dazu: leer, nie production (Review #622 C1). */
   const ziel = seedZielPruefen(process.env, { tmpdir, realpath: (p) => realpathSync(p), liste: (p) => readdirSync(p) });
   if (!ziel.ok) throw new Error(`Seed nur in einen frischen Wegwerf-Datenordner des Seeds (${ziel.grund}).`);
@@ -103,9 +103,9 @@ async function seedSchreiben(raeume, o = {}) {
   const store = getStore({ name: "centric", consistency: "strong" });
   /** @type {Record<string, Record<string, string>>} */
   const codes = {};
-  for (const raum of raeume) {
+  for (const [raum, steuerung] of raeume) {
     if (!/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raum)) throw new Error("Kein gültiger Raumname.");
-    const g = G.personenAngleichen(planerBestand(baueLeerenBetrieb, o));
+    const g = G.personenAngleichen(planerBestand(baueLeerenBetrieb, { steuerung }));
     await B.bestandSchreiben(store, raum, g, { durch: "E2E-Seed (synthetisch)" });
     codes[raum] = {};
     for (const [k, [person, rolle, betrieb]] of Object.entries(PLANER_ZUGAENGE)) {
@@ -120,9 +120,10 @@ async function seedSchreiben(raeume, o = {}) {
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const [codedatei, ...rest] = process.argv.slice(2);
-  const ohne = rest[0] === "--ohne-steuerung";
-  const raeume = ohne ? rest.slice(1) : rest;
-  seedSchreiben(raeume, { steuerung: !ohne }).then((codes) => { writeFileSync(codedatei, JSON.stringify(codes), { mode: 0o600 }); }, (x) => {
+  /* Räume vor `--ohne-steuerung` mit, danach ohne Intelligence-Steuerung (die Leitung richtet sie in der Oberfläche oder über die API ein). */
+  const marke = rest.indexOf("--ohne-steuerung");
+  const raeume = marke < 0 ? rest.map((x) => [x, true]) : [...rest.slice(0, marke).map((x) => [x, true]), ...rest.slice(marke + 1).map((x) => [x, false])];
+  seedSchreiben(raeume).then((codes) => { writeFileSync(codedatei, JSON.stringify(codes), { mode: 0o600 }); }, (x) => {
     process.stderr.write(`E2E-Seed gescheitert: ${String(x && x.message ? x.message : x).split("\n")[0].slice(0, 200)}\n`);
     process.exitCode = 1;
   });
