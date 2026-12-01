@@ -111,6 +111,9 @@ export const MISCHBAR = Object.freeze(["personen"]);
     Gleichlauftest erzwingt das). Getrennt benannt von Stammdaten; entschieden wird trotzdem nie still. */
 export const PERSOENLICHE_EINSTELLUNGEN = Object.freeze(["kontrastmodus", "feldmodus", "thema", "dichte", "tour",
   "einfuehrung", "handbuch", "startansicht", "wenigerBewegung"]);
+/** Persönliche Benachrichtigungseinstellungen (Weckruf, Hinweise): ebenfalls nur der Person selbst (SELBST_FELDER), getrennt
+    von Stammdaten und Darstellung benannt. Zusammen mit PERSOENLICHE_EINSTELLUNGEN genau sicht.mjs EIGENE_EINSTELLUNGEN. */
+export const PERSOENLICHE_BENACHRICHTIGUNG = Object.freeze(["weckzeit", "benachrichtigung"]);
 
 /** Liste von Einträgen mit eindeutiger Kennung → { map, reihe } (Kennung als Zeichenkette), sonst null. */
 function eintragsListe(x) {
@@ -782,11 +785,13 @@ function eintragText(frage, m, bezeichne) {
   const name = eintragName(frage.feld, lokalE, frage.eintrag);
   const eigen = b(frage.feld, frage.prop);
   const persoenlich = frage.feld === "personen" && PERSOENLICHE_EINSTELLUNGEN.includes(frage.prop);
+  const erinnerung = frage.feld === "personen" && PERSOENLICHE_BENACHRICHTIGUNG.includes(frage.prop);
   const titel = frage.feld === "personen"
-    ? `${persoenlich ? "Anzeigeeinstellung" : "Stammdaten"} von ${name}: ${eigen}`
+    ? `${persoenlich ? "Anzeigeeinstellung" : erinnerung ? "Benachrichtigungseinstellung" : "Stammdaten"} von ${name}: ${eigen}`
     : `${b(frage.feld, null)}: ${name} – ${eigen}`;
   return { titel, meins: eigenschaftText(frage.prop, frage.meins, frage.meinsDa), fremd: eigenschaftText(frage.prop, frage.fremd, frage.fremdDa),
-    hinweis: persoenlich ? "Betrifft nur die Darstellung, keine Personaldaten." : "" };
+    hinweis: persoenlich ? "Betrifft nur die Darstellung, keine Personaldaten."
+      : erinnerung ? "Betrifft nur Erinnerungen an diese Person, keine Personaldaten." : "" };
 }
 
 /**
