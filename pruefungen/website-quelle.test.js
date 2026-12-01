@@ -72,8 +72,9 @@ function tmp(pre) {
 }
 
 describe("website-quelle: Dateien", () => {
-  it("website/ ist da und enthaelt Generator, Schriften, Drei.js und Pruefsummenliste", () => {
-    for (const f of ["build.py", "README.md", "README-QUELLE.md", "DIST-SHA256", "assets/vendor/three.min.js", "assets/fonts/Jura-Light.ttf"]) {
+  it("website/ ist da und enthaelt Generator, Schrift, Marke und Pruefsummenliste", () => {
+    for (const f of ["build.py", "README.md", "README-QUELLE.md", "DIST-SHA256", "assets/fonts/inter-latin-wght-normal.woff2",
+      "assets/fonts/Inter-OFL.txt", "assets/marke/centric-bildmarke.svg"]) {
       expect(existsSync(join(WEB, f)), f).toBe(true);
     }
   });
@@ -84,12 +85,12 @@ describe("website-quelle: Dateien", () => {
     for (const f of alle) expect(statSync(join(WEB, f)).size, f).toBeLessThan(5 * 1024 * 1024);
   });
 
-  it("DIST-SHA256 ist gueltig: 32 Dateien, sortiert, LF, keine Pfade nach draussen", () => {
+  it("DIST-SHA256 ist gueltig: 26 Dateien (V4, W5), sortiert, LF, keine Pfade nach draussen", () => {
     const roh = readFileSync(LISTE, "utf8");
     expect(roh.includes("\r")).toBe(false);
     const m = liste();
     const namen = Object.keys(m);
-    expect(namen.length).toBe(32);
+    expect(namen.length).toBe(26);
     expect(namen).toEqual([...namen].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
     for (const n of namen) expect(n.startsWith("/") || n.includes("..")).toBe(false);
   });
@@ -141,11 +142,11 @@ describe("website-quelle: Bau", () => {
       expect(Object.keys(s1).filter((f) => s1[f] !== l[f]).length).toBeGreaterThan(0);
 
       writeFileSync(bp, roh);
-      const lic = join(q, "assets", "vendor", "three.LICENSE.txt");
+      const lic = join(q, "assets", "fonts", "Inter-OFL.txt");
       writeFileSync(lic, `${readFileSync(lic, "utf8")}x`);
       bauen(q, o2);
       const s2 = summen(o2);
-      expect(s2["assets/vendor/three.LICENSE.txt"]).not.toBe(l["assets/vendor/three.LICENSE.txt"]);
+      expect(s2["assets/fonts/Inter-OFL.txt"]).not.toBe(l["assets/fonts/Inter-OFL.txt"]);
     } finally {
       for (const d of [q, o1, o2]) rmSync(d, { recursive: true, force: true });
     }
@@ -349,6 +350,81 @@ describe("website-quelle W4: Pakete unter Zustand 5 ohne Preis und Schalter, fai
       }
     } finally {
       r.aufraeumen();
+    }
+  });
+});
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   WEBSITE-W5 (V4-Gestaltung der Website, SSOT V4-5; Betreiberentscheidung 2026-11-04: V4-Logo verbindlich, Hell/Dunkel):
+   Die Website trägt dieselbe Marke, Schrift und dieselben Farbtöne wie die Anwendung. Diese Proben halten die zweite
+   Fassung in website/build.py gegen die eine Quelle (src/v4/tokens.js, public/*.svg, @fontsource-variable/inter) und prüfen
+   im Bauergebnis den Weg in die Anwendung (ohne toten Anker, ohne Testen-Knopf) und den Hinweis vor der Markteinführung.
+   --------------------------------------------------------------------------------------------------------------------- */
+describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
+  const q = () => readFileSync(join(WEB, "build.py"), "utf8");
+
+  it("V4_FARBEN, V4_GLAS und V4_VERLAUF in build.py = src/v4/tokens.js (jeder Schlüssel, beide Erscheinungsbilder)", async () => {
+    const T = await import("../src/v4/tokens.js");
+    const block = /\nV4_FARBEN = \{\n([\s\S]*?)\n\}\n/.exec(q());
+    expect(block, "V4_FARBEN fehlt in build.py").not.toBeNull();
+    const [, hellTeil, dunkelTeil] = /"hell": \{([\s\S]*?)\},\s*"dunkel": \{([\s\S]*?)\},/.exec(block[1]) || [];
+    const lesen = (t) => Object.fromEntries([...t.matchAll(/"(\w+)": "(#[0-9a-f]{6})"/g)].map((m) => [m[1], m[2]]));
+    for (const [thema, teil] of [["hell", hellTeil], ["dunkel", dunkelTeil]]) {
+      const web = lesen(teil || "");
+      expect(Object.keys(web).length, thema).toBeGreaterThanOrEqual(20);
+      for (const [k, v] of Object.entries(web)) expect(v, `${thema}.${k}`).toBe(T.V4_FARBEN[thema][k]);
+    }
+    const glas = /\nV4_GLAS = \{"hell": "([^"]+)", "dunkel": "([^"]+)"\}/.exec(q());
+    expect([glas[1], glas[2]]).toEqual([T.V4_GLAS.hell.flaeche, T.V4_GLAS.dunkel.flaeche]);
+    for (const thema of ["hell", "dunkel"]) {
+      const verlauf = /\nV4_VERLAUF = \{([\s\S]*?)\n\}/.exec(q())[1];
+      const m = new RegExp(`"${thema}": [{]"a": "([^"]+)", "b": "([^"]+)", "c": "([^"]+)"[}]`).exec(verlauf);
+      expect({ a: m[1], b: m[2], c: m[3] }, `Verlauf ${thema}`).toEqual(T.V4_VERLAUF[thema]);
+    }
+  });
+
+  it("Marke: assets/marke/* byte-gleich zu public/* (C-Bildmarke, Wortmarke hell/dunkel); kein Dreiband-Logo im Generator", () => {
+    for (const f of ["centric-bildmarke.svg", "centric-wortmarke.svg", "centric-wortmarke-hell.svg"]) {
+      expect(sha(join(WEB, "assets", "marke", f)), f).toBe(sha(join(WURZEL, "public", f)));
+    }
+    expect(q()).not.toMatch(/class="logo"|class="lb"|wortmarke-text/);
+  });
+
+  it("Schrift: Inter-Dateien byte-gleich zum Paket der Anwendung (@fontsource-variable/inter), mit Lizenztext", () => {
+    const paket = join(WURZEL, "node_modules", "@fontsource-variable", "inter");
+    for (const f of ["inter-latin-wght-normal.woff2", "inter-latin-ext-wght-normal.woff2"]) {
+      expect(sha(join(WEB, "assets", "fonts", f)), f).toBe(sha(join(paket, "files", f)));
+    }
+    expect(sha(join(WEB, "assets", "fonts", "Inter-OFL.txt"))).toBe(sha(join(paket, "LICENSE")));
+    expect(existsSync(join(WEB, "assets", "vendor")), "kein Drei.js mehr").toBe(false);
+  });
+
+  bauprobe("Bauergebnis: Weg in die Anwendung ohne Anker, kein Testen-Knopf, Hinweis vor Markteinführung, Hell/Dunkel, kein V3-Rest", () => {
+    const a = tmp("web-w5-");
+    try {
+      bauen(WEB, a);
+      const seiten = htmlSeiten(a);
+      const APP = "https://app.centric-dienstplanung.de";
+      const css = readFileSync(join(a, "assets", "style.css"), "utf8");
+      expect(css).toMatch(/@media \(prefers-color-scheme:dark\)\{\s*:root:not\(\[data-thema="hell"\]\)/);
+      expect(css).toContain(':root[data-thema="dunkel"]');
+      expect(css).not.toMatch(/Jura|Instrument ?Sans|Geist|\.halle|three/i);
+      for (const [f, html] of Object.entries(seiten)) {
+        const appZiele = [...html.matchAll(/href="(https:\/\/app\.[^"]*)"/g)].map((m) => m[1]);
+        expect(appZiele.length, `${f}: Verweis zur Anmeldung`).toBeGreaterThan(0);
+        expect([...new Set(appZiele)], `${f}: nur die Startadresse der Anwendung`).toEqual([`${APP}/`]);
+        expect(/#(testen|anmelden)"/.test(html.replace(/id="anmelden"/g, "")), `${f}: toter Anker`).toBe(false);
+        const knoepfe = [...html.matchAll(/<(a|button)\b[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => klartext(m[2]));
+        expect(knoepfe.filter((t) => /testen/i.test(t)), `${f}: Knopf mit „testen“`).toEqual([]);
+        expect(html, `${f}: Hinweis vor der Markteinführung`).toContain("Vor der Markteinführung:");
+        expect(html, `${f}: Erscheinungsbild im Kopf`).toContain('<script src="assets/thema.js"></script>');
+        expect(html, `${f}: Favicon = C-Bildmarke`).toContain('href="assets/marke/centric-bildmarke.svg"');
+        expect(html, `${f}: keine Kundenstimmen`).not.toMatch(/<blockquote|class="stimmen"/);
+        expect(html, `${f}: keine Halle`).not.toMatch(/halle|three\.min/);
+      }
+      expect(readFileSync(join(a, "assets", "thema.js"), "utf8")).toContain('"centric.thema"');
+    } finally {
+      rmSync(a, { recursive: true, force: true });
     }
   });
 });
