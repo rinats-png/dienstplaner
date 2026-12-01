@@ -153,11 +153,22 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
   const personen = async () => (await mandant(C.lT)).personen;
   const nach = (liste, n) => liste.filter((p) => p.nachname === n);
 
-  test("B0 Einrichtung: Leitung im Browser", async ({ page }) => {
+  test("B0 Einrichtung: Leitung im Browser; Karte „Erster Schritt“ im leeren Betrieb mit axe (P-2)", async ({ page }, testInfo) => {
     const v = await schreibvorgaengeVerfolgen(page);
     await anmeldenBrowser(page, C.l);
     C.lT = await anmeldenApi(C.l);
     await expect.poll(async () => ((await personen()) || []).filter((p) => p.rolle === "leitung").length, { timeout: 20000 }).toBe(1);
+    /* P-2 (docs/acc45/IMPORT-RESTLISTE-2026-12.md): Der Betrieb ist hier noch leer (nur die Leitung), Personal zeigt die Karte
+       „Erster Schritt“. Ihre Kartenknöpfe heißen, was sichtbar steht (WCAG 2.5.3); axe ohne Ausnahme bei 1024x768 und im
+       Telefonfenster 390x844 (selber Betrieb, kein weiterer Zugangsaufruf). */
+    await geheZu(page, "Personal");
+    await expect(page.getByText("Erster Schritt", { exact: true })).toBeVisible();
+    await expect(page.locator("main").getByRole("button", { name: /^Liste einlesen Aus Excel/ })).toBeVisible();
+    await expect(page.locator("main").getByRole("button", { name: /^Einzeln anlegen Name, Einheit/ })).toBeVisible();
+    await axePruefen(page, testInfo, "personal-erster-schritt");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByText("Erster Schritt", { exact: true })).toBeVisible();
+    await axePruefen(page, testInfo, "personal-erster-schritt-390x844");
     await seiteZu(page, v);
     C.einheit = (await mandant(C.lT)).einheiten[0];
     C.anzahl = (await personen()).length;
@@ -342,9 +353,8 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     await anmeldenBrowser(page, C.l);
     const lT = C.lT;
     await expect.poll(async () => ((await mandant(lT)).personen || []).filter((p) => p.rolle === "leitung").length, { timeout: 20000 }).toBe(1);
-    /* Eine vorhandene Beschäftigte: Betrieb mit Personal, wie beim Import einer weiteren Liste. Ein ganz leerer Betrieb zeigt
-       unter dem Dialog die Karte „Erster Schritt“; deren axe-Befund (label-content-name-mismatch, src/ansichten/personal.jsx,
-       gepinnt) steht als Pin-Antrag P-2 in docs/acc45/IMPORT-RESTLISTE-2026-12.md und gehört nicht zum Dateiimport. */
+    /* Eine vorhandene Beschäftigte: Betrieb mit Personal, wie beim Import einer weiteren Liste. Die Karte „Erster Schritt“ des
+       ganz leeren Betriebs (Befund P-2, behoben) prüft B0 mit axe; hier geht es um den Dateiimport mit vorhandenem Personal. */
     const e0 = (await mandant(lT)).einheiten[0];
     await schreiben(lT, (m) => { m.personen = [...m.personen, { id: "t1", vorname: "Vea", nachname: `Vorhanden-${MK}`, personalnummer: "BR-0700",
       rolle: "mitarbeiter", bereich: e0.id, status: "aktiv", geburtstag: "1990-04-04", qualifikationen: [], eintritt: tag(-800).iso,
