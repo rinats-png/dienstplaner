@@ -246,7 +246,7 @@ describe("2. Anzeige: Reihenfolge der Schritte, Pausen, Protokoll", () => {
       expect(s).toMatch(/Pause des Betriebsrats (aktiv|nicht lesbar)/);
       expect(s).toContain(T.pauseBetriebsratHinweis);
       expect(knoepfe(s).some((k) => /aufheben/i.test(k))).toBe(false);
-      expect(s).not.toContain("r1");
+      expect(s).not.toMatch(/r1/);                         // Personenkennung des Betriebsratsmitglieds (Wortgrenze)
     }
   });
   it("unlesbarer Stand der Steuerung: Warnung, keine Bedienung", () => {
@@ -354,7 +354,7 @@ describe("3. Ende zu Ende: Oberfläche → Aktion → PUT /api/bestand → Serve
       "Intelligence für diesen Betrieb eingeschaltet", "Pause der Leitung gesetzt", "Frage nach der Vertretung beantwortet: Ja"]);
     expect(z.protokoll.every((x) => x.rolle === "Leitung")).toBe(true);
     const s = html(h(KiGrundlagenAnsicht, { z, steuern: true, protokollOffen: true }));
-    expect(s).not.toContain("l1");
+    expect(s).not.toMatch(/l1/);                           // Personenkennung der Leitung (Wortgrenze)
   });
   it("Hauptschalter aus schaltet den Planer im Betrieb sofort aus", async () => {
     const o = await oberflaeche("l1");
@@ -367,6 +367,17 @@ describe("3. Ende zu Ende: Oberfläche → Aktion → PUT /api/bestand → Serve
 
 /* ------------------------------------------------------------------ 4. Negativfälle */
 describe("4. Negativ- und Mutationsfälle: Rollen, Mandant, Mitbestimmung, Teile", () => {
+  it("Review C-1: unlesbarer Stand der Steuerung — beide Aktionen weisen selbst ab, kein PUT (nicht nur die Oberfläche)", async () => {
+    for (const kaputt of ["kaputt", [1], 7, true]) {
+      const o = await oberflaeche("l1");
+      o.ref.current = { ...o.ref.current, mandanten: o.ref.current.mandanten.map((m) => (m.id === "m-a" ? { ...m, einstellungen: { ...m.einstellungen, kiSteuerung: kaputt } } : m)) };
+      for (const r of [await mit(o, () => o.akt.setzeKiGrundsteuerung({ betrieb: { an: true } })), await mit(o, () => o.akt.setzePlanerSteuerung({ planerSchalter: { an: true } }))]) {
+        expect(r.ok, JSON.stringify(kaputt)).toBe(false);
+        expect(r.text).toMatch(/nicht lesbar/);
+      }
+      expect(o.puts, JSON.stringify(kaputt)).toBe(0);
+    }
+  });
   it("Planung, Schichtverantwortung, Beschäftigte: wirkungslos, sichtbar „nicht übernommen“; Betriebsrat ohne CENTRIC_KI_BR_PAUSE: 403", async () => {
     expect(process.env.CENTRIC_KI_BR_PAUSE).toBeUndefined();
     const vorher = ki(await gespeichert());
@@ -387,7 +398,7 @@ describe("4. Negativ- und Mutationsfälle: Rollen, Mandant, Mitbestimmung, Teile
   it("anderer Betrieb: die Leitung von B sieht nichts von A, A's Schalten berührt B nicht; B schaltet nur B", async () => {
     expect(ki(await gespeichert("m-b"))).toEqual({});
     const ob = await oberflaeche("lb");
-    expect(ob.ref.current.mandanten.map((m) => m.id)).not.toContain("m-a");
+    expect(ob.ref.current.mandanten.map((m) => m.id)).toEqual(["m-b"]);   // nur der eigene Betrieb in der Sicht
     const z = kiGrundlagenZustand(ob.lokal().einstellungen);
     expect([z.betriebAn, z.frage, z.protokoll.length]).toEqual([false, null, 0]);
     const vorherA = ki(await gespeichert("m-a"));

@@ -12,6 +12,7 @@ import * as SP from "../speicher.js";
 import { kiAbsichtAnwenden, kiSteuerungBestaetigt } from "./ki-steuerung-aktionen.js";
 import { sitzRolle, sitzRolleText, einteilungZumAnheften, mitAnheftung, ohneAnheftung, anheftungBestaetigt, planerWegFehler, VORSCHLAG_FEHLER } from "./planer-oberflaeche.js";
 import { ANGEHEFTET_FELD } from "../../server/lib/engine/anheften.mjs";
+import { kiSteuerungUnlesbar } from "../../server/lib/ki-steuerung.mjs";
 
 /** Obergrenze für das Warten auf eine Rückmeldung des Speicherwegs (ms). */
 export const PLANER_WARTEZEIT = 45000;
@@ -110,6 +111,14 @@ function steuerungSchreiben(k, s, absicht, felder, gestempelt, textOk) {
 /**
  * @param {{ melde: (t: string) => void, ref: { current: any }, upd: (fn: (d: any) => any) => void, sitz?: any }} k
  */
+/** Review C-1: Ein unlesbarer Stand der Steuerung gilt als Pause; die Aktionen schreiben dann nichts (der Server würde ihn sonst durch einen
+    frischen Stand ersetzen). Auch ohne Oberfläche, nicht nur dort. */
+const UNLESBAR = "Die Intelligence-Steuerung dieses Betriebs ist nicht lesbar. Es wird nichts geändert; bitte den Betreiber verständigen.";
+const steuerungUnlesbar = (s) => {
+  const m = s.mandanten.find((x) => x && x.id === s.session.mandantId);
+  try { return !!m && kiSteuerungUnlesbar(m.einstellungen); } catch { return true; }
+};
+
 export function planerAktionen(k) {
   const { melde, ref } = k;
   const jetzt = () => ref && ref.current;
@@ -122,6 +131,7 @@ export function planerAktionen(k) {
     setzePlanerSteuerung: (absicht) => {
       const s = jetzt();
       if (!s || !s.session || !Array.isArray(s.mandanten) || !absicht || typeof absicht !== "object") return abgewiesen("Die Änderung konnte nicht gesendet werden.");
+      if (steuerungUnlesbar(s)) return abgewiesen(UNLESBAR);
       return steuerungSchreiben(k, s, absicht, ["planerSchalter", "planerModus"], ["planerSchalter", "planerModus"],
         "Planer-Einstellung geändert. Sie wirkt erst, wenn der Planer freigegeben ist und alle Voraussetzungen erfüllt sind.");
     },
@@ -137,6 +147,7 @@ export function planerAktionen(k) {
       const teile = Object.keys(absicht);
       if (teile.length !== 1 || !KI_GRUNDLAGEN_TEILE.includes(teile[0]) || !absicht[teile[0]] || typeof absicht[teile[0]] !== "object" || Array.isArray(absicht[teile[0]]))
         return abgewiesen("Diese Änderung ist hier nicht vorgesehen.");
+      if (steuerungUnlesbar(s)) return abgewiesen(UNLESBAR);
       return steuerungSchreiben(k, s, absicht, KI_GRUNDLAGEN_TEILE, ["betriebsratFrage", "betrieb"], "Voraussetzung des Planers geändert.");
     },
 
