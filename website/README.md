@@ -101,11 +101,32 @@ CENTRIC_OUT=/tmp/web python website/build.py
 
 ## Auslieferung
 
-Nicht Teil dieses Pakets. Der Weg liegt auf den Zweigen
-`origin/deploy/hauptwebsite-auflagen` und `origin/deploy/hauptwebsite-docker`
-(`deploy/website/*`, `docs/DEPLOY-HAUPTWEBSITE.md`), noch nicht in
-`integration/release-v4` und nicht in `main`. Auslieferung nach Produktion ist
-eine Freigabe-Kategorie und braucht den Betreiber.
+Die Auslieferung selbst ist eine Freigabe-Kategorie und braucht den Betreiber
+(P2-44). Die Skripte dafuer liegen unter `deploy/website/` (Ablauf:
+`deploy/website/dist-bauen.md`, `docs/DEPLOY-HAUPTWEBSITE.md`).
+
+Vorbereitung in diesem Ordner (Paket W6, liefert nichts aus): `archiv-bauen.sh`
+baut das Archiv `centric-website-dist.tgz` nur aus einem eingecheckten Stand, dessen
+Bau Datei fuer Datei `DIST-SHA256` entspricht, und zwar reproduzierbar (fester
+Zeitstempel in UTC, sortierte Namen, normierte Rechte, gzip ohne Name/Zeit):
+
+```bash
+bash website/archiv-bauen.sh /pfad/ziel     # WEBSITE_PYTHON setzt den Interpreter
+# ARCHIV=/pfad/ziel/centric-website-dist.tgz
+# ARCHIV_SHA256=<64 hex>        Summe des Archivs (fuer website/dist und den Auslieferungsweg)
+# QUELL_COMMIT=<commit>         gepruefter Quellstand (website/ unveraendert zum Commit, sonst Abbruch)
+# DIST_LISTE_SHA256=<64 hex>    Summe von website/DIST-SHA256
+# DATEIEN=26
+```
+
+Pruefung: `pruefungen/website-archiv.test.js` (zwei Laeufe = gleiche Summe, Abbruch bei
+geaenderter Quelle oder zusaetzlicher Datei). Schnittstelle zum vorbereiteten
+autonomen Weg (Modell C): Archiv unter
+`https://raw.githubusercontent.com/rinats-png/dienstplaner/website/dist/centric-website-dist.tgz`
+(Branch `website/dist`) und `ARCHIV_SHA256` als Eingabe; der Weg prueft Summe und
+Inhalt und ruft `deploy/website/website-ausliefern.sh` unveraendert auf.
+`deploy/website/DIST-SHA256.txt` (Weg ueber `website-konsole.sh`) wird erst mit der
+Auslieferungsfreigabe geaendert.
 
 ## Branchenpakete: "In Vorbereitung" (Paket W4)
 
