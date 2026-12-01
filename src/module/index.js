@@ -22,7 +22,7 @@
    Kein JSX in dieser Datei (createElement), damit sie überall lesbar ist.
    ========================================================================== */
 import { createElement as h, Fragment } from "react";
-import { BRANCHENMODULE, modulVon, modulAktiv, modulNurLesen, modulParameter } from "../../server/lib/branchenmodule.mjs";
+import { BRANCHENMODULE, modulVon, modulAktiv, modulNurLesen } from "../../server/lib/branchenmodule.mjs";
 import { kompetenzStand } from "../../server/lib/regelwerk.mjs";
 import { PostenUebersicht } from "./posten.jsx";
 import { PostenErgaenzung } from "./posten-pflege.js";
@@ -39,7 +39,7 @@ import { AbschnittsAnzeige } from "./geteilterdienst.jsx";
 import { AnlagenUebersicht } from "./anlagen.jsx";
 import { QualifikationsMatrix } from "./maschinenqual.jsx";
 import { mitVollstaendigenNachweisen } from "../../server/lib/modul-maschinenqual.mjs";
-import { KontiAssistent } from "./kontimodelle.jsx";
+import { KontiErgaenzung } from "./kontimodelle-uebernehmen.js";
 
 export const EINHAENGEORTE = Object.freeze(["betrieb", "tag", "dienstart"]);
 
@@ -83,11 +83,11 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
   { modul: "maschinenqual", ort: "betrieb", titel: "Qualifikationen je Anlage",
     /* M-MQ-1: bei vollständiger Sicht heißt ein fehlendes Feld „keine Nachweise“ (fehlt), sonst „nicht bewertbar“. */
     ansicht: (k) => h(QualifikationsMatrix, { m: mitVollstaendigenNachweisen(k.m, k.nachweiseVollstaendig === true), datum: k.heute, stand: kompetenzStand }) },
-  /* Ohne onUebernehmen: der Assistent rechnet nur. Übernehmen (pattern.edit) hängt WP-19.12 ein. */
+  /* Assistent; „Übernehmen“ nur bei Recht und angebotener Schichtmodell-Pflege (kontimodelle-uebernehmen.js). */
   { modul: "kontimodelle", ort: "betrieb", titel: "Kontischicht-Assistent",
     ansicht: (k) => {
-      const p = modulParameter(k.m, "kontimodelle");
-      return h(KontiAssistent, { dienstarten: dienstzeiten(k.m), sollWochenstunden: p.sollWochenstunden, stundenJeFreischicht: p.stundenJeFreischicht });
+      /* WP-19.12: „Übernehmen“ legt ein neues Schichtmodell an (kontimodelle-uebernehmen.js) — nie rückwirkend, keine Zuordnung. */
+      return h(KontiErgaenzung, { k, dienstarten: dienstzeiten(k.m) });
     } },
 ]);
 
