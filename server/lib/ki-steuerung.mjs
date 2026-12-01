@@ -295,13 +295,14 @@ export function kiSteuerungAnwenden(alt, absicht, sitzung, jetzt) {
       ereignisse.push({ art: p.aktiv ? "leitungspause-gesetzt" : "leitungspause-aufgehoben", ziel: "betrieb", wert: p.aktiv, ...stempel });
     }
   }
-  /* Sperre durch das System: nur AUFHEBEN, nur die Leitung (setzen kann sie nur der Server). Compare-and-set auf am UND nr wie bei den Pausen;
-     ohne Stempel nur im ersetzenden Schreibvorgang (unlesbarer Stand, es gibt keinen Stempel) und bei selbst unlesbarer Sperre. */
+  /* Sperre durch das System: nur AUFHEBEN, nur die Leitung (setzen kann sie nur der Server). Compare-and-set auf am UND nr der GESPEICHERTEN
+     Sperre (Review #716 C-3): Im ersetzenden Schreibvorgang gibt es noch keine gespeicherte Sperre, also kein Aufheben — erst die nächste
+     Anfrage mit deren Stempel. Ohne Stempel nur eine selbst unlesbare gespeicherte Sperre (sonst bliebe sie für immer). */
   if (hat(absicht, KI_SYSTEM_SPERRE) && darfRecht("systemSperre")) {
     const p = absicht[KI_SYSTEM_SPERRE];
     if (!istObjekt(p) || (hat(p, "aktiv") && typeof p.aktiv !== "boolean")) return { grund: "Intelligence-Steuerung: Die Sperre durch das System braucht den Wert „aktiv“ (wahr oder falsch)." };
     const jetztAktiv = stand.systemSperre ? stand.systemSperre.aktiv === true : false;
-    const gesehen = !!alt && (alt.systemSperreNeu === true || alt.systemSperreUngueltig || (!!alt.systemSperre && typeof p.am === "string" && p.am === alt.systemSperre.am
+    const gesehen = !!alt && alt.systemSperreNeu !== true && (alt.systemSperreUngueltig || (!!alt.systemSperre && typeof p.am === "string" && p.am === alt.systemSperre.am
       && typeof p.nr === "number" && p.nr === nrVon(alt.systemSperre)));
     if (hat(p, "aktiv") && p.aktiv === false && jetztAktiv && gesehen) {
       stand.systemSperre = { aktiv: false, nr: nrVon(stand.systemSperre) + 1, ...stempel };
@@ -410,15 +411,22 @@ export function kiSteuerungZusammen(altM, neuM, sitzung, o = {}) {
   const aus = kiSteuerungAnwenden(alt, absicht, sitzung, jetzt);
   if ("grund" in aus) return { grund: aus.grund };
   const e = { ...(neuE || {}) };
-  /* Unlesbar und nichts geändert: der gespeicherte Wert bleibt genau so liegen (Pause gilt weiter). Nur wenn es ihn als Feld nicht gibt
-     (die Einstellungen selbst unlesbar) oder die Leitung die Steuerung ändert, wird er durch den synthetischen Stand ersetzt — mit Vermerk. */
-  if (aus.ereignisse.length || (unlesbar && gespeichert === undefined)) {
-    e[KI_FELD] = standFuerAblage(unlesbar ? { ...aus.stand, protokoll: [{ art: "system-sperre", ziel: "betrieb",
-      wert: unlesbarArt(altM.einstellungen), hinweis: SYSTEM_SPERRE_HINWEIS, am: jetzt, vonRolle: "system", vonPerson: null },
-    ...aus.stand.protokoll].slice(-KI_PROTOKOLL_GRENZE) } : aus.stand);
+  /* Unlesbar und nichts geändert: der gespeicherte Wert bleibt genau so liegen (Sperre gilt weiter). Ersetzt wird er (mit Vermerk), wenn es
+     ihn als Feld nicht gibt (die Einstellungen selbst unlesbar), die Leitung die Steuerung ändert oder die Sperre ausdrücklich anspricht
+     (Aufheben braucht danach den Stempel der gespeicherten Sperre, C-3). */
+  const sperreAngesprochen = unlesbar && istObjekt(absicht) && hat(absicht, KI_SYSTEM_SPERRE) && !!sitzung && sitzung.demo !== true
+    && Object.hasOwn(KI_RECHTE, sitzung.rolle) && KI_RECHTE[sitzung.rolle].includes("systemSperre");
+  if (aus.ereignisse.length || (unlesbar && gespeichert === undefined) || sperreAngesprochen) {
+    e[KI_FELD] = standFuerAblage(unlesbar ? mitSystemSperreVermerk(aus.stand, altM.einstellungen, jetzt) : aus.stand);
   } else if (gespeichert !== undefined) e[KI_FELD] = gespeichert;      // unverändert: genau der gespeicherte Stand
   else delete e[KI_FELD];
   return { mandant: { ...neuM, einstellungen: e } };
+}
+
+/** Der Vermerk „system-sperre“ (Rolle system, nur die Art des unlesbaren Werts, keine Person) als erstes Ereignis des ersetzenden Stands. */
+function mitSystemSperreVermerk(stand, einstellungen, jetzt) {
+  return { ...stand, protokoll: [{ art: "system-sperre", ziel: "betrieb", wert: unlesbarArt(einstellungen), hinweis: SYSTEM_SPERRE_HINWEIS, am: jetzt,
+    vonRolle: "system", vonPerson: null }, ...stand.protokoll].slice(-KI_PROTOKOLL_GRENZE) };
 }
 
 /** Grundlage beim Schreiben über einen unlesbaren Stand: nichts an, keine Pause (weder Betriebsrat noch Leitung), aber die Sperre durch
@@ -472,11 +480,16 @@ export function kiPauseDurchBetriebsrat(gespeicherterBetrieb, geschickterBetrieb
   const altE = istObjekt(gespeicherterBetrieb.einstellungen) ? gespeicherterBetrieb.einstellungen : {};
   const neuE = istObjekt(geschickterBetrieb.einstellungen) ? geschickterBetrieb.einstellungen : null;
   if (!neuE || !hat(neuE, KI_FELD)) return null;
-  const alt = kiSteuerungLesen(altE);
-  const r = kiSteuerungAnwenden(alt, neuE[KI_FELD], sitzung, o.jetzt || new Date().toISOString());
+  /* Review #716 C-1: Auf einem ganz unlesbaren Stand bleibt die Sperre durch das System samt Vermerk erhalten; die Pause des Betriebsrats
+     kommt zusätzlich. Die Rechte des Betriebsrats bleiben dieselben (nur die Pause setzen; die Sperre heben nur die Leitung auf). */
+  const unlesbar = hat(gespeicherterBetrieb, "einstellungen") && kiSteuerungUnlesbar(gespeicherterBetrieb.einstellungen);
+  const alt = unlesbar ? unlesbarerStand() : kiSteuerungLesen(altE);
+  const jetzt = o.jetzt || new Date().toISOString();
+  const r = kiSteuerungAnwenden(alt, neuE[KI_FELD], sitzung, jetzt);
   if ("grund" in r) return { verweigert: r.grund };
   if (!r.ereignisse.length) return null;
-  return { mandant: { ...gespeicherterBetrieb, einstellungen: { ...altE, [KI_FELD]: standFuerAblage(r.stand) } } };
+  const stand = unlesbar ? mitSystemSperreVermerk(r.stand, gespeicherterBetrieb.einstellungen, jetzt) : r.stand;
+  return { mandant: { ...gespeicherterBetrieb, einstellungen: { ...altE, [KI_FELD]: standFuerAblage(stand) } } };
 }
 
 /* ------------------------------------------------- Neuer Betrieb, Sicherung, Sicht */
