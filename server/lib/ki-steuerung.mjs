@@ -26,6 +26,9 @@
      Aus: der Betriebsrat schreibt nirgends, wie bisher.
    - Die Antwort „ja“ auf die Frage setzt die Leitung-Pause (Server, nicht die Anfrage; Betreiberentscheidung 2026-11-26, spät);
      sie gilt, bis die Leitung sie aufhebt.
+   - Sperre durch das System (`systemSperre`, Betreiberentscheidung 01.12.): setzt nur der Server, wenn er einen unlesbaren Stand ersetzt
+     (Rolle „system“, eigenes Ereignis „system-sperre“); sie ist keine Pause des Betriebsrats und löst die Konten-Sperre nicht aus.
+     Aufheben nur die Leitung (Compare-and-set), Ereignis „system-sperre-aufgehoben“.
    - Alle anderen Rollen (Planung, Schichtverantwortung, Beschäftigte, Kunde, Betreiber, Demo): nie. Die Planung
      sieht den Stand, ändert ihn nicht.
    - Die normale Dienstplanung bleibt unberührt: Die Pause sperrt nur `intelligenceErlaubt`.
@@ -49,7 +52,13 @@ export const KI_ROLLEN_AUSLOESEN = Object.freeze(["leitung", "planer", "mitarbei
 export const KI_GESPERRT = Object.freeze({ F7A: "serverseitige Maskierung der Tabelle vor der Leck-Prüfung fehlt" });
 
 export const KI_FELD = "kiSteuerung";
-const KI_TEILE = Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "pauseSetzen", "leitungPause", "planerModus", "planerSchalter"]);
+const KI_TEILE = Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "pauseSetzen", "leitungPause", "planerModus", "planerSchalter", "systemSperre"]);
+/** Sperre durch das System (Betreiberentscheidung 01.12., Review PR #715): `kiSteuerung.systemSperre` ({ aktiv, nr, am, vonRolle, vonPerson }).
+    Setzt NUR der Server, wenn er einen unlesbaren Stand ersetzt (Rolle `system`); sie sperrt Intelligence wie eine Pause, ist aber weder
+    eine Pause des Betriebsrats noch der Leitung und löst die Betriebsrat-Kontensperre nicht aus (kiBrPauseAktiv liest nur `pause`).
+    Aufheben nur die Leitung, protokolliert, Compare-and-set wie bei den Pausen. */
+export const KI_SYSTEM_SPERRE = "systemSperre";
+const SYSTEM_SPERRE_HINWEIS = "Stand der Steuerung nicht lesbar; der frühere Zustand der Pause des Betriebsrats ist nicht bekannt.";
 /** Betriebsmodus der Planer-Funktion (WP-I7 Teil 5, Betreiberentscheidung 26.11.): aus, nur auf Knopfdruck, automatisch. Gespeichert in
     `kiSteuerung.planerModus` ({ modus, am, vonRolle, vonPerson }); ändern darf nur die Leitung. Ein fehlender oder unbekannter Wert ist
     hier nie „automatisch“: was gilt, sagt planerModusWirksam (engine/planer.mjs; Vorgabe AUS bis zur Freigabe). */
@@ -63,7 +72,7 @@ export const KI_PROTOKOLL_GRENZE = 200;
 export const KI_FRAGE_ANTWORTEN = Object.freeze(["ja", "nein"]);
 
 export const KI_RECHTE = Object.freeze({
-  leitung: Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "leitungPause", "planerModus", "planerSchalter"]),
+  leitung: Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "leitungPause", "planerModus", "planerSchalter", "systemSperre"]),
   betriebsrat: Object.freeze(["pauseSetzen"]),
 });
 
@@ -87,7 +96,7 @@ const schalterOk = (x) => istObjekt(x) && typeof x.an === "boolean" && stempelOk
  * Der gespeicherte Stand, streng gelesen. Alles Ungültige heißt „nicht vorhanden“
  * (also aus); ein einzelner kaputter Eintrag macht nur sich selbst zu „aus“.
  * @param {any} e einstellungen des Betriebs
- * @returns {null | { betrieb: any, funktionen: Record<string, any>, betriebsratFrage: any, pause: any, pauseUngueltig: boolean, leitungPause: any, leitungPauseUngueltig: boolean, planerModus: any, planerModusUngueltig: boolean, planerSchalter: any, planerSchalterUngueltig: boolean, protokoll: any[] }}
+ * @returns {null | { betrieb: any, funktionen: Record<string, any>, betriebsratFrage: any, pause: any, pauseUngueltig: boolean, leitungPause: any, leitungPauseUngueltig: boolean, planerModus: any, planerModusUngueltig: boolean, planerSchalter: any, planerSchalterUngueltig: boolean, systemSperre: any, systemSperreUngueltig: boolean, systemSperreNeu?: boolean, protokoll: any[] }}
  */
 export function kiSteuerungLesen(e) {
   if (!istObjekt(e) || !hat(e, KI_FELD) || !istObjekt(e[KI_FELD])) return null;
@@ -112,6 +121,8 @@ export function kiSteuerungLesen(e) {
     planerModusUngueltig: hat(s, "planerModus") && !planerModusOk(s.planerModus),
     planerSchalter: schalterOk(s.planerSchalter) ? { ...s.planerSchalter } : null,
     planerSchalterUngueltig: hat(s, "planerSchalter") && !schalterOk(s.planerSchalter),
+    systemSperre: pauseOk(s[KI_SYSTEM_SPERRE]) ? { ...s[KI_SYSTEM_SPERRE] } : null,
+    systemSperreUngueltig: hat(s, KI_SYSTEM_SPERRE) && !pauseOk(s[KI_SYSTEM_SPERRE]),
     protokoll: Array.isArray(s.protokoll) ? s.protokoll.filter((x) => istObjekt(x) && typeof x.art === "string" && stempelOk(x)).slice(-KI_PROTOKOLL_GRENZE) : [],
   };
 }
@@ -180,7 +191,8 @@ function betriebsVoraussetzungen(einstellungen) {
   const s = kiSteuerungLesen(einstellungen);
   if (!s) return { code: "KI_AUS", s };
   /* Die Pause geht vor jedem Schalter. Ein unlesbarer Pausenstand (vorhanden, aber ungültig) zählt als aktiv. */
-  if (s.pauseUngueltig || (s.pause && s.pause.aktiv === true) || s.leitungPauseUngueltig || (s.leitungPause && s.leitungPause.aktiv === true)) return { code: "KI_PAUSIERT", s };
+  if (s.pauseUngueltig || (s.pause && s.pause.aktiv === true) || s.leitungPauseUngueltig || (s.leitungPause && s.leitungPause.aktiv === true)
+    || s.systemSperreUngueltig || (s.systemSperre && s.systemSperre.aktiv === true)) return { code: "KI_PAUSIERT", s };
   if (!s.betrieb || s.betrieb.an !== true) return { code: "KI_AUS", s };
   if (!s.betriebsratFrage) return { code: "KI_AUS", s };
   /* „Ja“: erst nach der ausdrücklichen Aufhebung einer Pause durch die Leitung (vorhanden und aufgehoben) — die „ja“-Pause liegt
@@ -234,8 +246,11 @@ export function kiSteuerungAnwenden(alt, absicht, sitzung, jetzt) {
       /* Unlesbarer Betriebsmodus: beim nächsten Schreiben AUS (fail closed), nie geraten. */
       planerModus: alt.planerModusUngueltig ? { modus: "aus", am: jetzt, vonRolle: "system", vonPerson: null } : alt.planerModus,
       /* Unlesbarer Schalter des Planers: beim nächsten Schreiben AUS (fail closed). */
-      planerSchalter: alt.planerSchalterUngueltig ? { an: false, am: jetzt, vonRolle: "system", vonPerson: null } : alt.planerSchalter, protokoll: [...alt.protokoll] }
-    : { betrieb: null, funktionen: {}, betriebsratFrage: null, pause: null, leitungPause: null, planerModus: null, planerSchalter: null, protokoll: [] };
+      planerSchalter: alt.planerSchalterUngueltig ? { an: false, am: jetzt, vonRolle: "system", vonPerson: null } : alt.planerSchalter,
+      /* Sperre durch das System: neu (unlesbarer Stand wird ersetzt) oder selbst unlesbar ⇒ aktiv, Rolle system (fail closed). */
+      systemSperre: alt.systemSperreNeu || alt.systemSperreUngueltig ? { aktiv: true, nr: 1, am: jetzt, vonRolle: "system", vonPerson: null } : (alt.systemSperre || null),
+      protokoll: [...alt.protokoll] }
+    : { betrieb: null, funktionen: {}, betriebsratFrage: null, pause: null, leitungPause: null, planerModus: null, planerSchalter: null, systemSperre: null, protokoll: [] };
   const ereignisse = [];
   if (absicht === undefined || absicht === null) return { stand, ereignisse };
   /* Ohne Recht an irgendeinem Teil zählt die Anfrage nicht: Der gespeicherte Stand bleibt (wie branchenmoduleZusammen). */
@@ -278,6 +293,19 @@ export function kiSteuerungAnwenden(alt, absicht, sitzung, jetzt) {
     if (setzen || aufheben) {
       stand.leitungPause = { aktiv: p.aktiv, nr: nrVon(stand.leitungPause) + 1, ...stempel };
       ereignisse.push({ art: p.aktiv ? "leitungspause-gesetzt" : "leitungspause-aufgehoben", ziel: "betrieb", wert: p.aktiv, ...stempel });
+    }
+  }
+  /* Sperre durch das System: nur AUFHEBEN, nur die Leitung (setzen kann sie nur der Server). Compare-and-set auf am UND nr wie bei den Pausen;
+     ohne Stempel nur im ersetzenden Schreibvorgang (unlesbarer Stand, es gibt keinen Stempel) und bei selbst unlesbarer Sperre. */
+  if (hat(absicht, KI_SYSTEM_SPERRE) && darfRecht("systemSperre")) {
+    const p = absicht[KI_SYSTEM_SPERRE];
+    if (!istObjekt(p) || (hat(p, "aktiv") && typeof p.aktiv !== "boolean")) return { grund: "Intelligence-Steuerung: Die Sperre durch das System braucht den Wert „aktiv“ (wahr oder falsch)." };
+    const jetztAktiv = stand.systemSperre ? stand.systemSperre.aktiv === true : false;
+    const gesehen = !!alt && (alt.systemSperreNeu === true || alt.systemSperreUngueltig || (!!alt.systemSperre && typeof p.am === "string" && p.am === alt.systemSperre.am
+      && typeof p.nr === "number" && p.nr === nrVon(alt.systemSperre)));
+    if (hat(p, "aktiv") && p.aktiv === false && jetztAktiv && gesehen) {
+      stand.systemSperre = { aktiv: false, nr: nrVon(stand.systemSperre) + 1, ...stempel };
+      ereignisse.push({ art: "system-sperre-aufgehoben", ziel: "betrieb", wert: false, ...stempel });
     }
   }
   if (hat(absicht, "betrieb") && darfRecht("betrieb")) {
@@ -353,6 +381,7 @@ function standFuerAblage(s) {
   if (s.leitungPause) aus.leitungPause = s.leitungPause;
   if (s.planerModus) aus.planerModus = s.planerModus;
   if (s.planerSchalter) aus.planerSchalter = s.planerSchalter;
+  if (s.systemSperre) aus[KI_SYSTEM_SPERRE] = s.systemSperre;
   if (s.protokoll.length) aus.protokoll = s.protokoll;
   return aus;
 }
@@ -368,9 +397,10 @@ function standFuerAblage(s) {
 export function kiSteuerungZusammen(altM, neuM, sitzung, o = {}) {
   if (!istObjekt(neuM)) return { mandant: neuM };
   const altE = altM && istObjekt(altM.einstellungen) ? altM.einstellungen : {};
-  /* Review PR #715: Ein vorhandener, aber UNLESBARER Stand (kiSteuerungUnlesbar: Feld kein Objekt, oder die Einstellungen selbst kein
-     Objekt) gilt fail closed als Pause. Er darf beim Schreiben nicht still zu einem leeren Stand werden: Grundlage ist dann ein
-     synthetischer Stand mit beiden Pausen ungültig (= aktiv, Rolle „system“), Aufheben bleibt ein eigenes, protokolliertes Ereignis. */
+  /* Review PR #715, Betreiberentscheidung 01.12.: Ein vorhandener, aber UNLESBARER Stand (kiSteuerungUnlesbar: Feld kein Objekt, oder die
+     Einstellungen selbst kein Objekt) gilt fail closed als gesperrt. Er darf beim Schreiben nicht still zu einem leeren Stand werden: Grundlage
+     ist dann ein synthetischer Stand mit der SPERRE DURCH DAS SYSTEM (eigener Zustand, Rolle „system“). Keine Pause des Betriebsrats wird
+     vorgetäuscht, die Betriebsrat-Kontensperre bleibt unberührt (D5). Aufheben ist ein eigenes, protokolliertes Ereignis der Leitung. */
   const unlesbar = !!altM && hat(altM, "einstellungen") && kiSteuerungUnlesbar(altM.einstellungen);
   const alt = unlesbar ? unlesbarerStand() : kiSteuerungLesen(altE);
   const gespeichert = hat(altE, KI_FELD) ? altE[KI_FELD] : undefined;
@@ -383,18 +413,20 @@ export function kiSteuerungZusammen(altM, neuM, sitzung, o = {}) {
   /* Unlesbar und nichts geändert: der gespeicherte Wert bleibt genau so liegen (Pause gilt weiter). Nur wenn es ihn als Feld nicht gibt
      (die Einstellungen selbst unlesbar) oder die Leitung die Steuerung ändert, wird er durch den synthetischen Stand ersetzt — mit Vermerk. */
   if (aus.ereignisse.length || (unlesbar && gespeichert === undefined)) {
-    e[KI_FELD] = standFuerAblage(unlesbar ? { ...aus.stand, protokoll: [{ art: "steuerung-unlesbar-ersetzt", ziel: "betrieb",
-      wert: unlesbarArt(altM.einstellungen), am: jetzt, vonRolle: sitzung && typeof sitzung.rolle === "string" ? sitzung.rolle : "unbekannt",
-      vonPerson: null }, ...aus.stand.protokoll].slice(-KI_PROTOKOLL_GRENZE) } : aus.stand);
+    e[KI_FELD] = standFuerAblage(unlesbar ? { ...aus.stand, protokoll: [{ art: "system-sperre", ziel: "betrieb",
+      wert: unlesbarArt(altM.einstellungen), hinweis: SYSTEM_SPERRE_HINWEIS, am: jetzt, vonRolle: "system", vonPerson: null },
+    ...aus.stand.protokoll].slice(-KI_PROTOKOLL_GRENZE) } : aus.stand);
   } else if (gespeichert !== undefined) e[KI_FELD] = gespeichert;      // unverändert: genau der gespeicherte Stand
   else delete e[KI_FELD];
   return { mandant: { ...neuM, einstellungen: e } };
 }
 
-/** Grundlage beim Schreiben über einen unlesbaren Stand: nichts an, beide Pausen ungültig (fail closed), Protokoll leer. */
+/** Grundlage beim Schreiben über einen unlesbaren Stand: nichts an, keine Pause (weder Betriebsrat noch Leitung), aber die Sperre durch
+    das System (fail closed); Protokoll leer. */
 function unlesbarerStand() {
-  return { betrieb: null, funktionen: {}, betriebsratFrage: null, pause: null, pauseUngueltig: true, leitungPause: null, leitungPauseUngueltig: true,
-    planerModus: null, planerModusUngueltig: false, planerSchalter: null, planerSchalterUngueltig: false, protokoll: [] };
+  return { betrieb: null, funktionen: {}, betriebsratFrage: null, pause: null, pauseUngueltig: false, leitungPause: null, leitungPauseUngueltig: false,
+    planerModus: null, planerModusUngueltig: false, planerSchalter: null, planerSchalterUngueltig: false,
+    systemSperre: null, systemSperreUngueltig: false, systemSperreNeu: true, protokoll: [] };
 }
 
 /** Nur die Art des unlesbaren Werts fürs Protokoll, nie sein Inhalt. */
@@ -474,7 +506,8 @@ export function kiSteuerungSicht(e, rolle) {
     betrieb: ohnePerson(s2.betrieb),
     funktionen: Object.fromEntries(Object.entries(s2.funktionen).map(([k, v]) => [k, ohnePerson(v)])),
     betriebsratFrage: ohnePerson(s2.betriebsratFrage), pause: ohnePerson(s2.pause), leitungPause: ohnePerson(s2.leitungPause),
-    planerModus: ohnePerson(s2.planerModus), planerSchalter: ohnePerson(s2.planerSchalter), protokoll: s2.protokoll.map(ohnePerson) }) };
+    planerModus: ohnePerson(s2.planerModus), planerSchalter: ohnePerson(s2.planerSchalter), systemSperre: ohnePerson(s2.systemSperre),
+    protokoll: s2.protokoll.map(ohnePerson) }) };
 }
 
 /**
@@ -537,11 +570,12 @@ export function kiSteuerungUnlesbar(einstellungen) {
   return hat(einstellungen, KI_FELD) && einstellungen[KI_FELD] !== undefined && !istObjekt(einstellungen[KI_FELD]);
 }
 
-/** Ist Intelligence pausiert (EINE der beiden Pausen aktiv oder unlesbar, auch ein unlesbarer Stand der ganzen Steuerung)? */
+/** Ist Intelligence pausiert (EINE der beiden Pausen oder die Sperre durch das System aktiv oder unlesbar, auch ein unlesbarer Stand der ganzen Steuerung)? */
 export function kiPauseAktiv(einstellungen) {
   if (kiSteuerungUnlesbar(einstellungen)) return true;
   const s = kiSteuerungLesen(einstellungen);
-  return !!s && (s.pauseUngueltig || s.leitungPauseUngueltig || (!!s.pause && s.pause.aktiv === true) || (!!s.leitungPause && s.leitungPause.aktiv === true));
+  return !!s && (s.pauseUngueltig || s.leitungPauseUngueltig || (!!s.pause && s.pause.aktiv === true) || (!!s.leitungPause && s.leitungPause.aktiv === true)
+    || s.systemSperreUngueltig || (!!s.systemSperre && s.systemSperre.aktiv === true));
 }
 
 /**

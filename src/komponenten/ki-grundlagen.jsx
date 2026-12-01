@@ -10,6 +10,9 @@
    - Pause der Leitung setzen; aufheben im zweiten Schritt (nach „ja“ nur mit der Erklärung, dass die Beteiligung der Vertretung geklärt
      ist), Compare-and-set mit dem Stempel der gesehenen Pause (`am`, `nr`).
    - Pause des Betriebsrats: nur angezeigt. Aufheben (Wiederaktivierung) bleibt bis zur rechtlichen Prüfung außerhalb dieser Fläche.
+   - Sperre durch das System (Betreiberentscheidung 01.12.): angezeigt, solange der Stand nicht lesbar ist oder der Server ihn ersetzt hat;
+     aufheben (Leitung) im zweiten Schritt mit ausdrücklicher Erklärung, Compare-and-set mit dem gesehenen Stempel. Bei ganz unlesbarem
+     Stand bleibt es bei der Warnung ohne Bedienung (Review C-1).
    - Protokoll der Steuerung (auf Knopfdruck): Datum, Art, Rolle — keine Personenkennung.
    Rechte: sehen Leitung und Planung (planerRechte), schalten nur die Leitung, nicht Demo (KI_RECHTE des Servers); entschieden wird am
    Server. Unlesbarer Stand: Warnung, keine Bedienung (der Server zählt ihn als Pause).
@@ -58,6 +61,10 @@ export const KI_GRUNDLAGEN_TEXTE = Object.freeze({
   nie: "noch nie geändert",
   nurLesen: "Nur lesen: Ändern kann die Leitung.",
   demoLesen: "In der Demo lässt sich hier nichts ändern.",
+  systemSperre: "Sperre durch das System (Stand nicht lesbar)",
+  systemSperreHinweis: "Der frühere Stand der Steuerung war nicht lesbar; ob eine Pause des Betriebsrats bestand, ist nicht bekannt.",
+  systemSperreAufheben: "Sperre durch das System aufheben",
+  systemSperreErklaerung: "Ich bestätige für die Leitung: Der frühere Stand der Steuerung war nicht lesbar. Ob eine Pause des Betriebsrats bestand, ist geklärt; die Sperre durch das System wird aufgehoben.",
   unlesbar: "Die Intelligence-Steuerung dieses Betriebs ist nicht lesbar. Sie gilt als pausiert; hier lässt sich nichts ändern. Bitte den Betreiber verständigen.",
   speichern: "Wird gespeichert …",
 });
@@ -83,6 +90,8 @@ export function protokollText(x) {
     case "pause-aufgehoben": return "Pause des Betriebsrats aufgehoben";
     case "leitungspause-gesetzt": return "Pause der Leitung gesetzt";
     case "leitungspause-aufgehoben": return "Pause der Leitung aufgehoben";
+    case "system-sperre": return "Sperre durch das System gesetzt: Stand nicht lesbar, früherer Zustand der Pause des Betriebsrats nicht bekannt";
+    case "system-sperre-aufgehoben": return "Sperre durch das System aufgehoben";
     case "planer-an": return "Planer für diesen Betrieb eingeschaltet";
     case "planer-aus": return "Planer für diesen Betrieb ausgeschaltet";
     case "planermodus": return `Betriebsmodus des Planers geändert: ${w === "aus" ? "AUS" : w === "knopfdruck" ? "Auf Knopfdruck" : w === "automatisch" ? "Automatisch" : "unbekannt"}`;
@@ -101,6 +110,7 @@ export function kiGrundlagenZustand(einstellungen) {
   try { unlesbar = kiSteuerungUnlesbar(einstellungen); s = unlesbar ? null : kiSteuerungLesen(einstellungen); } catch { unlesbar = true; s = null; }
   const ohne = (x) => (x ? { am: typeof x.am === "string" ? x.am : null, vonRolle: typeof x.vonRolle === "string" ? x.vonRolle : null } : null);
   const lp = s && s.leitungPause ? s.leitungPause : null;
+  const ss = s && s.systemSperre ? s.systemSperre : null;
   const protokoll = s ? s.protokoll.slice(-KI_GRUNDLAGEN_PROTOKOLL_ZAHL).reverse()
     .map((x) => ({ datum: datum(x.am) || "—", text: protokollText(x), rolle: rolleText(x.vonRolle) })) : [];
   return {
@@ -116,6 +126,9 @@ export function kiGrundlagenZustand(einstellungen) {
     /** Stempel der gesehenen Leitungspause für das Aufheben (Compare-and-set); null bei unlesbarer Pause (der Server hebt sie ohne Stempel auf). */
     leitungPauseStempel: lp && !s.leitungPauseUngueltig ? { am: lp.am, nr: Number.isInteger(lp.nr) ? lp.nr : 0 } : null,
     leitungPauseZeit: ohne(lp),
+    /** Sperre durch das System: ganz unlesbarer Stand (der Server zählt ihn als gesperrt) oder vom Server gesetzt bzw. selbst unlesbar. */
+    systemSperreAktiv: unlesbar || (!!s && (s.systemSperreUngueltig === true || (!!ss && ss.aktiv === true))),
+    systemSperreStempel: ss && !s.systemSperreUngueltig ? { am: ss.am, nr: Number.isInteger(ss.nr) ? ss.nr : 0 } : null,
     protokoll,
   };
 }
@@ -125,6 +138,8 @@ export function kiGrundlagenZustand(einstellungen) {
  * @param {ReturnType<typeof kiGrundlagenZustand>} z
  */
 export const aufhebenAbsicht = (z) => ({ leitungPause: z.leitungPauseStempel ? { aktiv: false, am: z.leitungPauseStempel.am, nr: z.leitungPauseStempel.nr } : { aktiv: false } });
+/** Die Absicht für „Sperre durch das System aufheben“: mit dem Stempel der gesehenen Sperre; eine selbst unlesbare ohne Stempel. @param {ReturnType<typeof kiGrundlagenZustand>} z */
+export const systemSperreAufhebenAbsicht = (z) => ({ systemSperre: z.systemSperreStempel ? { aktiv: false, am: z.systemSperreStempel.am, nr: z.systemSperreStempel.nr } : { aktiv: false } });
 
 /**
  * Darf diese Sitzung hier schalten? Nur mit allen drei Rechten des Servers (KI_RECHTE), nie Demo.
@@ -139,13 +154,23 @@ export function kiGrundlagenRechte(sitz, o = {}) {
 }
 
 /**
- * Nur die Darstellung (Eigenschaften statt Zustand, ohne Browser prüfbar).
- * `bestaetigen`: null | "nein" | "aufheben" (zweiter Schritt offen).
+ * Darf diese Sitzung die Sperre durch das System aufheben? Steuern (oben) und das Recht `systemSperre` des Servers (KI_RECHTE), nie Demo.
+ * @param {any} sitz @param {{ demo?: boolean }} [o]
  */
-export function KiGrundlagenAnsicht({ z, steuern = false, demo = false, status = null, beschaeftigt = false, bestaetigen = null, protokollOffen = false,
-  onProtokoll = () => {}, onFrage = () => {}, onHaupt = () => {}, onPauseSetzen = () => {}, onPauseAufheben = () => {}, onBestaetigen = () => {}, onAbbrechen = () => {} }) {
+export function kiGrundlagenSperreAufheben(sitz, o = {}) {
+  const rolle = sitzRolle(sitz);
+  return kiGrundlagenRechte(sitz, o).steuern && !!rolle && Object.hasOwn(KI_RECHTE, rolle) && KI_RECHTE[rolle].includes("systemSperre");
+}
+
+/**
+ * Nur die Darstellung (Eigenschaften statt Zustand, ohne Browser prüfbar).
+ * `bestaetigen`: null | "nein" | "aufheben" | "system-aufheben" (zweiter Schritt offen). `sperreAufheben`: Recht, die Sperre durch das System aufzuheben.
+ */
+export function KiGrundlagenAnsicht({ z, steuern = false, sperreAufheben = false, demo = false, status = null, beschaeftigt = false, bestaetigen = null, protokollOffen = false,
+  onProtokoll = () => {}, onFrage = () => {}, onHaupt = () => {}, onPauseSetzen = () => {}, onPauseAufheben = () => {}, onSystemSperreAufheben = () => {}, onBestaetigen = () => {}, onAbbrechen = () => {} }) {
   const bedienen = steuern && !z.unlesbar;
-  const pausiert = z.brPauseAktiv || z.leitungPauseAktiv;
+  const pausiert = z.brPauseAktiv || z.leitungPauseAktiv || z.systemSperreAktiv;
+  const sperreBedienen = bedienen && sperreAufheben && z.systemSperreAktiv;
   const kopf = z.unlesbar ? "nicht lesbar" : pausiert ? "pausiert" : z.betriebAn && z.frage ? "eingerichtet" : "nicht eingerichtet";
   return (
     <Card role="region" aria-label={T.titel} data-testid="ki-grundlagen">
@@ -185,7 +210,18 @@ export function KiGrundlagenAnsicht({ z, steuern = false, demo = false, status =
         <ul>
           <li>{z.leitungPauseUnlesbar ? T.pauseLeitungUnlesbar : z.leitungPauseAktiv ? `${T.pauseLeitung} · ${stempelText(z.leitungPauseZeit)}` : `Pause der Leitung: keine`}</li>
           <li>{z.brPauseUnlesbar ? T.pauseBetriebsratUnlesbar : z.brPauseAktiv ? T.pauseBetriebsrat : "Pause des Betriebsrats: keine"}</li>
+          {z.systemSperreAktiv && <li>{T.systemSperre}</li>}
         </ul>
+        {z.systemSperreAktiv && <p>{T.systemSperreHinweis}</p>}
+        {sperreBedienen && bestaetigen !== "system-aufheben" && <p><Btn disabled={beschaeftigt} onClick={onSystemSperreAufheben}>{T.systemSperreAufheben}</Btn></p>}
+        {sperreBedienen && bestaetigen === "system-aufheben" && (
+          <div role="group" aria-label={T.systemSperreAufheben}>
+            <p>{T.systemSperreErklaerung}</p>
+            <p>
+              <Btn kind="primary" disabled={beschaeftigt} onClick={() => onBestaetigen("system-aufheben")}>{T.aufhebenBestaetigen}</Btn>{" "}
+              <Btn disabled={beschaeftigt} onClick={onAbbrechen}>{T.abbrechen}</Btn>
+            </p>
+          </div>)}
         <p>{T.pauseHinweis}</p>
         {z.brPauseAktiv && <p>{T.pauseBetriebsratHinweis}</p>}
         {bedienen && !z.leitungPauseAktiv && <p><Btn disabled={beschaeftigt} onClick={onPauseSetzen}>{T.pauseSetzen}</Btn></p>}
@@ -222,9 +258,9 @@ export function KiGrundlagenAnsicht({ z, steuern = false, demo = false, status =
 /**
  * Was eine Bedienung auslöst (rein): `senden` = Absicht an den Server oder null, `bestaetigen` = zweiter Schritt, der jetzt offen ist.
  * „Ja“, Hauptschalter und Pause setzen senden sofort; „Nein“ und „Aufheben“ öffnen erst den zweiten Schritt; nur dessen Bestätigung sendet.
- * @param {"frage-ja" | "frage-nein" | "haupt-an" | "haupt-aus" | "pause-setzen" | "pause-aufheben" | "bestaetigt-nein" | "bestaetigt-aufheben" | "abbrechen"} was
+ * @param {"frage-ja" | "frage-nein" | "haupt-an" | "haupt-aus" | "pause-setzen" | "pause-aufheben" | "bestaetigt-nein" | "bestaetigt-aufheben" | "system-aufheben" | "bestaetigt-system-aufheben" | "abbrechen"} was
  * @param {ReturnType<typeof kiGrundlagenZustand>} z
- * @returns {{ senden: any, bestaetigen: null | "nein" | "aufheben" }}
+ * @returns {{ senden: any, bestaetigen: null | "nein" | "aufheben" | "system-aufheben" }}
  */
 export function kiGrundlagenSchritt(was, z) {
   switch (was) {
@@ -236,6 +272,9 @@ export function kiGrundlagenSchritt(was, z) {
     case "pause-setzen": return { senden: { leitungPause: { aktiv: true } }, bestaetigen: null };
     case "pause-aufheben": return { senden: null, bestaetigen: z && z.leitungPauseAktiv ? "aufheben" : null };
     case "bestaetigt-aufheben": return { senden: z && z.leitungPauseAktiv ? aufhebenAbsicht(z) : null, bestaetigen: null };
+    /* Sperre durch das System: nur bei lesbarem Stand (bei ganz unlesbarem keine Bedienung, Review C-1). */
+    case "system-aufheben": return { senden: null, bestaetigen: z && z.systemSperreAktiv && !z.unlesbar ? "system-aufheben" : null };
+    case "bestaetigt-system-aufheben": return { senden: z && z.systemSperreAktiv && !z.unlesbar ? systemSperreAufhebenAbsicht(z) : null, bestaetigen: null };
     default: return { senden: null, bestaetigen: null };
   }
 }
@@ -261,12 +300,13 @@ export function KiGrundlagen({ sitz, akt, demo = false }) {
     setBeschaeftigt(true);
     try { setStatus(await akt.setzeKiGrundsteuerung(senden)); } catch { setStatus({ ok: false, text: "Die Änderung konnte nicht gespeichert werden." }); } finally { setBeschaeftigt(false); }
   };
-  return <KiGrundlagenAnsicht z={z} steuern={steuern} demo={demo || sitz.demo === true} status={status} beschaeftigt={beschaeftigt} bestaetigen={bestaetigen}
+  return <KiGrundlagenAnsicht z={z} steuern={steuern} sperreAufheben={steuern && kiGrundlagenSperreAufheben(sitz, { demo })} demo={demo || sitz.demo === true} status={status} beschaeftigt={beschaeftigt} bestaetigen={bestaetigen}
     protokollOffen={protokollOffen} onProtokoll={() => setProtokollOffen((o) => !o)}
     onFrage={(a) => schritt(a === "nein" ? "frage-nein" : "frage-ja")}
     onHaupt={(an) => schritt(an ? "haupt-an" : "haupt-aus")}
     onPauseSetzen={() => schritt("pause-setzen")}
     onPauseAufheben={() => schritt("pause-aufheben")}
-    onBestaetigen={(was) => schritt(was === "nein" ? "bestaetigt-nein" : "bestaetigt-aufheben")}
+    onSystemSperreAufheben={() => schritt("system-aufheben")}
+    onBestaetigen={(was) => schritt(was === "nein" ? "bestaetigt-nein" : was === "system-aufheben" ? "bestaetigt-system-aufheben" : "bestaetigt-aufheben")}
     onAbbrechen={() => schritt("abbrechen")} />;
 }

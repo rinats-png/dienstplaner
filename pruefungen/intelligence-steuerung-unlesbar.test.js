@@ -11,9 +11,12 @@
    Erwartet (rot vor, grün nach der Änderung):
    - normaler Speichervorgang der Leitung (andere Änderung, Steuerung nur zurückgeschickt) geht durch, der unlesbare Stand bleibt
      genau so liegen (Pause gilt weiter, nichts entsteht, nichts verschwindet);
-   - ändert die Leitung die Steuerung, gelten beide Pausen als gesetzt (synthetischer Stand, Rolle „system“), das Ersetzen steht als
-     Ereignis „steuerung-unlesbar-ersetzt“ im Protokoll (nur Rolle, keine Personenkennung, nur die Art des Werts, nie der Inhalt);
-   - Aufheben ist ein eigenes, protokolliertes Ereignis („pause-aufgehoben“ / „leitungspause-aufgehoben“) und nur durch die Leitung;
+   - ändert die Leitung die Steuerung, gilt die SPERRE DURCH DAS SYSTEM (Betreiberentscheidung 01.12.): eigener Zustand `systemSperre`,
+     Ereignis „system-sperre“ mit Rolle „system“ (keine Personenkennung, nur die Art des Werts, nie der Inhalt, Hinweis auf den nicht
+     lesbaren früheren Zustand der Pause des Betriebsrats). KEINE Pause des Betriebsrats wird vorgetäuscht; kiBrPauseAktiv bleibt vor
+     und nach dem Ersetzen nein (D5), die Betriebsrat-Konten bleiben frei;
+   - Aufheben nur die Leitung, als eigenes Ereignis „system-sperre-aufgehoben“: im ersetzenden Schreibvorgang ohne Stempel, danach
+     Compare-and-set (am UND nr); Anzeige und Aufheben in der Oberfläche (ki-grundlagen.jsx) nur bei lesbarem Stand (Review C-1);
    - alle anderen Rollen ändern nichts; der Weg des Betriebsrats ist unverändert; andere Betriebe bleiben unberührt.
    Nur erfundene Testdaten; Zeit relativ (keine festen Daten in den Erwartungen).
    ========================================================================== */
@@ -21,11 +24,16 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { zusammenfuehren, bestandFuerRolle } from "../server/lib/rechte.mjs";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { zusammenfuehren, bestandFuerRolle, rollenwechselErlaubt } from "../server/lib/rechte.mjs";
 import {
   kiPauseAktiv, kiBrPauseAktiv, kiSteuerungLesen, kiSteuerungUnlesbar, kiSteuerungProtokollZeilen, kiPauseDurchBetriebsrat,
-  intelligenceErlaubt, kiPlanerEntscheidung,
+  intelligenceErlaubt, kiPlanerEntscheidung, betriebsratKontenSperre,
 } from "../server/lib/ki-steuerung.mjs";
+import { KiGrundlagenAnsicht, kiGrundlagenZustand, kiGrundlagenSchritt, kiGrundlagenSperreAufheben, protokollText, KI_GRUNDLAGEN_TEXTE } from "../src/komponenten/ki-grundlagen.jsx";
+import { kiAbsichtAnwenden, kiSteuerungBestaetigt } from "../src/lib/ki-steuerung-aktionen.js";
+import { KI_GRUNDLAGEN_TEILE } from "../src/lib/planer-aktionen.js";
 
 const SCHALTER = "CENTRIC_KI_BR_PAUSE";
 let schalterVorher;
@@ -110,8 +118,8 @@ describe("normaler Speichervorgang der Leitung bei unlesbarem Stand", () => {
   });
 });
 
-describe("die Leitung ändert die Steuerung bei unlesbarem Stand", () => {
-  it("beide Pausen bleiben (synthetisch, Rolle system), das Ersetzen steht im Protokoll — ohne Personenkennung, ohne Inhalt", () => {
+describe("die Leitung ändert die Steuerung bei unlesbarem Stand: Sperre durch das System (Betreiberentscheidung 01.12.)", () => {
+  it("eigene System-Sperre statt Pausen; protokolliert mit Rolle system — keine Betriebsratsentscheidung vorgetäuscht, keine Person, kein Inhalt", () => {
     for (const [name, k] of GANZ_UNLESBAR) {
       const r = schreibe("leitung", bestandMit(k), steuere({ funktionen: { F3: { an: true } } }));
       expect(r.abgewiesen, `${name}: ${r.grund}`).toBe(false);
@@ -119,41 +127,71 @@ describe("die Leitung ändert die Steuerung bei unlesbarem Stand", () => {
       const s = kiSteuerungLesen(e);
       expect(s, name).toBeTruthy();
       expect(s.funktionen.F3.an, name).toBe(true);                               // die Absicht wirkt
-      expect(s.pause, name).toMatchObject({ aktiv: true, vonRolle: "system", vonPerson: null });
-      expect(s.leitungPause, name).toMatchObject({ aktiv: true, vonRolle: "system", vonPerson: null });
+      expect(s.systemSperre, name).toMatchObject({ aktiv: true, vonRolle: "system", vonPerson: null });
+      expect(s.pause, name).toBeNull();                                         // keine Pause des Betriebsrats vorgetäuscht
+      expect(s.leitungPause, name).toBeNull();
       expect(kiPauseAktiv(e), name).toBe(true);
       expect(intelligenceErlaubt(r.bestand.mandanten[0], "F3", "leitung", { prozess: "an" }), name).toBe(false);
       expect(kiPlanerEntscheidung(e), name).toBe("KI_PAUSIERT");
-      const ersetzt = s.protokoll.find((x) => x.art === "steuerung-unlesbar-ersetzt");
-      expect(ersetzt, name).toMatchObject({ ziel: "betrieb", vonRolle: "leitung", vonPerson: null });
-      expect(typeof ersetzt.wert, name).toBe("string");
-      expect(JSON.stringify(ersetzt), name).not.toMatch(/kaputt|"l1"|pause/);       // nur die Art des Werts, keine Person, kein Inhalt
-      expect(["null", "text", "liste", "zahl", "wahrheitswert"], name).toContain(ersetzt.wert);
-      expect(s.protokoll.findIndex((x) => x.art === "steuerung-unlesbar-ersetzt"), name).toBe(0);
-      expect(s.protokoll.some((x) => x.art === "funktion-an"), name).toBe(true);
+      const sp = s.protokoll[0];
+      expect(sp, name).toMatchObject({ art: "system-sperre", ziel: "betrieb", vonRolle: "system", vonPerson: null });
+      expect(["null", "text", "liste", "zahl", "wahrheitswert"], name).toContain(sp.wert);
+      expect(sp.hinweis, name).toMatch(/Pause des Betriebsrats/);               // verdeckte BR-Pause nicht still verworfen
+      expect(JSON.stringify(sp), name).not.toMatch(/kaputt|"l1"|"r1"/);
+      expect(s.protokoll.some((x) => x.vonRolle === "betriebsrat" || /^pause-/.test(x.art)), name).toBe(false);
+      expect(s.protokoll.map((x) => x.art), name).toEqual(["system-sperre", "funktion-an"]);
       /* Betriebsprotokoll des Servers: Art, Ziel, Rolle */
       const zeilen = kiSteuerungProtokollZeilen(bestandMit(k), r.bestand);
-      expect(zeilen, name).toContain("steuerung-unlesbar-ersetzt betrieb (leitung)");
-      for (const z of zeilen) expect(z).not.toMatch(/l1|Haus|kaputt/);
+      expect(zeilen, name).toContain("system-sperre betrieb (system)");
+      for (const z of zeilen) expect(z).not.toMatch(/l1|Haus|kaputt|betriebsrat/);
     }
   });
-  it("Aufheben ist ein eigenes, protokolliertes Ereignis; jede Pause einzeln; erst beide aufgehoben ist frei", () => {
+  it("D5 bleibt: kiBrPauseAktiv nein vor UND nach dem Ersetzen, Betriebsrat-Konten frei, solange nur die System-Sperre besteht", () => {
     for (const [name, k] of GANZ_UNLESBAR) {
-      const nurBr = schreibe("leitung", bestandMit(k), steuere({ pause: { aktiv: false } }));
-      expect(nurBr.abgewiesen, `${name}: ${nurBr.grund}`).toBe(false);
-      const s1 = kiSteuerungLesen(nurBr.bestand.mandanten[0].einstellungen);
-      expect(s1.pause, name).toMatchObject({ aktiv: false, vonRolle: "leitung" });
-      expect(s1.leitungPause, name).toMatchObject({ aktiv: true, vonRolle: "system" });
-      expect(s1.protokoll.map((x) => x.art), name).toEqual(["steuerung-unlesbar-ersetzt", "pause-aufgehoben"]);
-      expect(kiPauseAktiv(nurBr.bestand.mandanten[0].einstellungen), name).toBe(true);           // Leitungspause hält
-      const beide = schreibe("leitung", bestandMit(k), steuere({ pause: { aktiv: false }, leitungPause: { aktiv: false } }));
-      const s2 = kiSteuerungLesen(beide.bestand.mandanten[0].einstellungen);
-      expect(s2.protokoll.map((x) => x.art), name).toEqual(["steuerung-unlesbar-ersetzt", "pause-aufgehoben", "leitungspause-aufgehoben"]);
-      expect(kiPauseAktiv(beide.bestand.mandanten[0].einstellungen), name).toBe(false);
-      expect(kiBrPauseAktiv(beide.bestand.mandanten[0].einstellungen), name).toBe(false);
+      const alt = bestandMit(k);
+      expect(kiBrPauseAktiv(alt.mandanten[0].einstellungen), name).toBe(false);
+      const r = schreibe("leitung", alt, steuere({ funktionen: { F3: { an: true } } }));
+      const nach = r.bestand;
+      expect(kiBrPauseAktiv(nach.mandanten[0].einstellungen), name).toBe(false);
+      expect(kiPauseAktiv(nach.mandanten[0].einstellungen), name).toBe(true);
+      const neu = kopie(nach); neu.mandanten[0].personen.find((x) => x.id === "r1").rolle = "mitarbeiter";
+      expect(betriebsratKontenSperre(nach.mandanten[0], neu.mandanten[0]), name).toEqual({ ok: true, grund: null });
+      expect(rollenwechselErlaubt(nach, neu, SITZ.leitung).ok, name).toBe(true);
     }
   });
-  it("die Einstellungen selbst unlesbar (Text, Liste): ein Speichervorgang ersetzt sie nicht still — beide Pausen bleiben, mit Vermerk", () => {
+  it("Aufheben nur die Leitung, als eigenes Ereignis: im ersetzenden Schreibvorgang ohne Stempel, danach nur mit dem Stempel der gesehenen Sperre", () => {
+    for (const [name, k] of GANZ_UNLESBAR) {
+      const auf = schreibe("leitung", bestandMit(k), steuere({ systemSperre: { aktiv: false } }));
+      expect(auf.abgewiesen, `${name}: ${auf.grund}`).toBe(false);
+      const s1 = kiSteuerungLesen(auf.bestand.mandanten[0].einstellungen);
+      expect(s1.protokoll.map((x) => [x.art, x.vonRolle]), name).toEqual([["system-sperre", "system"], ["system-sperre-aufgehoben", "leitung"]]);
+      expect(s1.systemSperre, name).toMatchObject({ aktiv: false, nr: 2, vonRolle: "leitung" });
+      expect(kiPauseAktiv(auf.bestand.mandanten[0].einstellungen), name).toBe(false);
+      expect(intelligenceErlaubt(auf.bestand.mandanten[0], "F3", "leitung", { prozess: "an" }), name).toBe(false);   // nichts eingeschaltet
+      /* „Pause aufheben“ hebt die System-Sperre nicht auf (es gibt keine Pause): der unlesbare Stand bleibt liegen */
+      const falsch = schreibe("leitung", bestandMit(k), steuere({ pause: { aktiv: false }, leitungPause: { aktiv: false } }));
+      expect(KI(falsch.bestand), name).toEqual(k);
+      /* nach dem Ersetzen: Compare-and-set */
+      const ersetzt = schreibe("leitung", bestandMit(k), steuere({ funktionen: { F3: { an: true } } })).bestand;
+      const sp = KI(ersetzt).systemSperre;
+      for (const p of [{ aktiv: false }, { aktiv: false, am: "1999-01-01T00:00:00.000Z", nr: sp.nr }, { aktiv: false, am: sp.am, nr: sp.nr + 1 }, { aktiv: false, am: sp.am }]) {
+        const r = schreibe("leitung", ersetzt, steuere({ systemSperre: p }));
+        expect(KI(r.bestand).systemSperre, `${name} ${JSON.stringify(p)}`).toEqual(sp);
+      }
+      for (const s of ["planer", "kunde", "leitungDemo", "subplaner", "mitarbeiter", "betriebsrat", "betreiber"]) {
+        const r = schreibe(s, ersetzt, steuere({ systemSperre: { aktiv: false, am: sp.am, nr: sp.nr } }));
+        expect(KI(r.bestand).systemSperre, `${name}/${s}`).toEqual(sp);
+      }
+      const ok = schreibe("leitung", ersetzt, steuere({ systemSperre: { aktiv: false, am: sp.am, nr: sp.nr } }));
+      expect(KI(ok.bestand).systemSperre, name).toMatchObject({ aktiv: false, nr: sp.nr + 1, vonRolle: "leitung" });
+      expect(KI(ok.bestand).protokoll.at(-1), name).toMatchObject({ art: "system-sperre-aufgehoben", vonRolle: "leitung" });
+      /* setzen kann sie nur der Server: aktiv:true der Leitung bleibt wirkungslos */
+      const wieder = schreibe("leitung", ok.bestand, steuere({ systemSperre: { aktiv: true } }));
+      expect(KI(wieder.bestand).systemSperre.aktiv, name).toBe(false);
+      expect(schreibe("leitung", ersetzt, steuere({ systemSperre: { aktiv: "nein" } })).abgewiesen, name).toBe(true);
+    }
+  });
+  it("die Einstellungen selbst unlesbar (Text, Liste): ein Speichervorgang ersetzt sie nicht still — System-Sperre mit Vermerk", () => {
     for (const [name, e0] of [["Text", "kaputt"], ["Liste", []]]) {
       const alt = bestandMit(undefined); alt.mandanten[0].einstellungen = e0;
       expect(kiPauseAktiv(e0), name).toBe(true);
@@ -162,11 +200,12 @@ describe("die Leitung ändert die Steuerung bei unlesbarem Stand", () => {
       expect(e && e.verweigert, name).toBeFalsy();
       const m = e.mandanten[0];
       expect(kiPauseAktiv(m.einstellungen), name).toBe(true);
+      expect(kiBrPauseAktiv(m.einstellungen), name).toBe(false);
       const s = kiSteuerungLesen(m.einstellungen);
-      expect(s.protokoll[0], name).toMatchObject({ art: "steuerung-unlesbar-ersetzt", wert: `einstellungen-${name === "Text" ? "text" : "liste"}`, vonPerson: null });
+      expect(s.protokoll[0], name).toMatchObject({ art: "system-sperre", wert: `einstellungen-${name === "Text" ? "text" : "liste"}`, vonRolle: "system", vonPerson: null });
     }
   });
-  it("Hauptschalter und Frage heben keine Pause auf (kein Umweg)", () => {
+  it("Hauptschalter und Frage heben keine Sperre auf (kein Umweg)", () => {
     for (const [name, k] of GANZ_UNLESBAR) {
       const r = schreibe("leitung", bestandMit(k), steuere({ betriebsratFrage: { antwort: "nein" }, betrieb: { an: true }, funktionen: { F3: { an: true } } }));
       expect(r.abgewiesen, `${name}: ${r.grund}`).toBe(false);
@@ -174,12 +213,24 @@ describe("die Leitung ändert die Steuerung bei unlesbarem Stand", () => {
       expect(intelligenceErlaubt(r.bestand.mandanten[0], "F3", "leitung", { prozess: "an" }), name).toBe(false);
     }
   });
-  it("Gegenprobe Teilfelder ungültig: unverändert synthetische Pause, ohne Ersatz-Ereignis (der Stand war lesbar)", () => {
+  it("eine selbst unlesbare System-Sperre sperrt (fail closed), löst keine Betriebsrat-Konten-Sperre aus; die Leitung hebt sie ohne Stempel auf", () => {
+    for (const w of ["kaputt", { aktiv: "ja" }, { aktiv: true }, null]) {
+      const e = { kiSteuerung: { betrieb: { an: true, ...ST }, betriebsratFrage: { antwort: "nein", ...ST }, funktionen: { F3: { an: true, ...ST } }, systemSperre: w } };
+      expect(kiPauseAktiv(e), JSON.stringify(w)).toBe(true);
+      expect(kiBrPauseAktiv(e), JSON.stringify(w)).toBe(false);
+      expect(intelligenceErlaubt({ einstellungen: e }, "F3", "leitung", { prozess: "an" }), JSON.stringify(w)).toBe(false);
+      const r = schreibe("leitung", bestandMit(e.kiSteuerung), steuere({ systemSperre: { aktiv: false } }));
+      expect(KI(r.bestand).systemSperre, JSON.stringify(w)).toMatchObject({ aktiv: false, vonRolle: "leitung" });
+      expect(intelligenceErlaubt(r.bestand.mandanten[0], "F3", "leitung", { prozess: "an" }), JSON.stringify(w)).toBe(true);
+    }
+  });
+  it("Gegenprobe Teilfelder ungültig: unverändert synthetische Pause, keine System-Sperre (der Stand war lesbar)", () => {
     for (const [name, k] of TEIL_UNLESBAR) {
       const r = schreibe("leitung", bestandMit(k), steuere({ funktionen: { F3: { an: true } } }));
       expect(r.abgewiesen, `${name}: ${r.grund}`).toBe(false);
       expect(kiPauseAktiv(r.bestand.mandanten[0].einstellungen), name).toBe(true);
-      expect(KI(r.bestand).protokoll.some((x) => x.art === "steuerung-unlesbar-ersetzt"), name).toBe(false);
+      expect(KI(r.bestand).protokoll.some((x) => /^system-sperre/.test(x.art)), name).toBe(false);
+      expect(KI(r.bestand).systemSperre, name).toBeUndefined();
     }
   });
 });
@@ -217,7 +268,8 @@ describe("Rollen, Betriebsrat-Weg, Mandantentrennung, Sicht", () => {
   it("Sicht: Betriebsrat sieht den ersetzten Stand ohne Personenkennung; Beschäftigte und Schichtverantwortung nichts", () => {
     const r = schreibe("leitung", bestandMit("kaputt"), steuere({ funktionen: { F3: { an: true } } }));
     const br = bestandFuerRolle(r.bestand, SITZ.betriebsrat).mandanten[0].einstellungen.kiSteuerung;
-    expect(br.protokoll.some((x) => x.art === "steuerung-unlesbar-ersetzt")).toBe(true);
+    expect(br.protokoll.some((x) => x.art === "system-sperre")).toBe(true);
+    expect(br.systemSperre).toMatchObject({ aktiv: true, vonRolle: "system" });
     expect(JSON.stringify(br)).not.toMatch(/vonPerson|"l1"/);
     for (const s of ["subplaner", "mitarbeiter"]) expect(bestandFuerRolle(r.bestand, SITZ[s]).mandanten[0].einstellungen.kiSteuerung, s).toBeUndefined();
   });
@@ -292,25 +344,83 @@ describe("echter Handler PUT /api/bestand (Leitung)", () => {
       expect(kiPauseAktiv(m.einstellungen), name).toBe(true);
     }
   }, 180000);
-  it("Änderung an der Steuerung: Pausen bleiben, Ersatz-Ereignis im Protokoll; Aufheben als eigenes Ereignis", async () => {
+  it("Änderung an der Steuerung: System-Sperre (keine BR-Pause), Ereignis im Protokoll; Aufheben mit Stempel als eigenes Ereignis", async () => {
     for (const [name, k] of [["Text", "kaputt"], ["null", null], ["Liste", []]]) {
       await setzeStand(k);
       const p = await leitungSchreibt(steuere({ funktionen: { F3: { an: true } } }));
       expect(p.status, `${name}: ${p.roh}`).toBe(200);
       let s = kiSteuerungLesen((await gespeichert()).einstellungen);
-      expect(s.pause, name).toMatchObject({ aktiv: true, vonRolle: "system" });
-      expect(s.leitungPause, name).toMatchObject({ aktiv: true, vonRolle: "system" });
-      expect(s.protokoll.map((x) => x.art), name).toEqual(["steuerung-unlesbar-ersetzt", "funktion-an"]);
-      /* Aufheben jetzt wie bei jedem gültigen Stand: mit dem Stempel der gesehenen Pause */
+      expect(s.systemSperre, name).toMatchObject({ aktiv: true, vonRolle: "system", vonPerson: null });
+      expect(s.pause, name).toBeNull();
+      expect(kiBrPauseAktiv((await gespeichert()).einstellungen), name).toBe(false);
+      expect(s.protokoll.map((x) => x.art), name).toEqual(["system-sperre", "funktion-an"]);
+      /* Aufheben jetzt wie bei jedem gültigen Stand: mit dem Stempel der gesehenen Sperre */
       const auf = await leitungSchreibt((m) => {
         const kk = m.einstellungen.kiSteuerung;
-        m.einstellungen.kiSteuerung = { ...kk, pause: { aktiv: false, am: kk.pause.am, nr: kk.pause.nr },
-          leitungPause: { aktiv: false, am: kk.leitungPause.am, nr: kk.leitungPause.nr } };
+        m.einstellungen.kiSteuerung = { ...kk, systemSperre: { aktiv: false, am: kk.systemSperre.am, nr: kk.systemSperre.nr } };
       });
       expect(auf.status, `${name}: ${auf.roh}`).toBe(200);
       s = kiSteuerungLesen((await gespeichert()).einstellungen);
-      expect(s.protokoll.map((x) => x.art), name).toEqual(["steuerung-unlesbar-ersetzt", "funktion-an", "pause-aufgehoben", "leitungspause-aufgehoben"]);
+      expect(s.protokoll.map((x) => x.art), name).toEqual(["system-sperre", "funktion-an", "system-sperre-aufgehoben"]);
       expect(kiPauseAktiv((await gespeichert()).einstellungen), name).toBe(false);
     }
   }, 180000);
+});
+
+/* ------------------------------------------------- Oberfläche (ki-grundlagen.jsx, Aktion): Anzeige und Aufheben */
+
+describe("Oberfläche: Sperre durch das System", () => {
+  const T = KI_GRUNDLAGEN_TEXTE;
+  const html = (el) => renderToStaticMarkup(el);
+  const ersetzt = () => KI(schreibe("leitung", bestandMit("kaputt"), steuere({ funktionen: { F3: { an: true } } })).bestand);
+  it("ganz unlesbarer Stand: Anzeige „Sperre durch das System (Stand nicht lesbar)“, keine Bedienung (Review C-1 bleibt)", () => {
+    for (const [name, k] of GANZ_UNLESBAR) {
+      const z = kiGrundlagenZustand({ kiSteuerung: k });
+      expect(z.systemSperreAktiv, name).toBe(true);
+      const s = html(h(KiGrundlagenAnsicht, { z, steuern: true, sperreAufheben: true }));
+      expect(s, name).toContain(T.systemSperre);
+      expect(s, name).toContain(T.unlesbar);
+      expect(s, name).not.toContain(T.systemSperreAufheben);
+      expect(kiGrundlagenSchritt("bestaetigt-system-aufheben", z).senden, name).toBeNull();
+    }
+  });
+  it("ersetzter Stand: Anzeige, Aufheben im zweiten Schritt mit Erklärung, Absicht mit dem Stempel der gesehenen Sperre", () => {
+    const k = ersetzt();
+    const z = kiGrundlagenZustand({ kiSteuerung: k });
+    expect(z.systemSperreAktiv).toBe(true);
+    expect(z.brPauseAktiv).toBe(false);
+    const s = html(h(KiGrundlagenAnsicht, { z, steuern: true, sperreAufheben: true }));
+    expect(s).toContain(T.systemSperre);
+    expect(s).toContain(T.systemSperreAufheben);
+    expect(s).toContain("Pause des Betriebsrats: keine");
+    expect(kiGrundlagenSchritt("system-aufheben", z)).toEqual({ senden: null, bestaetigen: "system-aufheben" });
+    const offen = html(h(KiGrundlagenAnsicht, { z, steuern: true, sperreAufheben: true, bestaetigen: "system-aufheben" }));
+    expect(offen).toContain(T.systemSperreErklaerung);
+    const { senden } = kiGrundlagenSchritt("bestaetigt-system-aufheben", z);
+    expect(senden).toEqual({ systemSperre: { aktiv: false, am: k.systemSperre.am, nr: k.systemSperre.nr } });
+    expect(KI_GRUNDLAGEN_TEILE).toContain("systemSperre");
+    /* die gesendete Absicht wirkt am Server und die Aktion bestätigt sie am zurückgelesenen Stand */
+    const alt = bestandMit(k);
+    const r = schreibe("leitung", alt, (m) => { m.einstellungen.kiSteuerung = kiAbsichtAnwenden(m.einstellungen.kiSteuerung, senden); });
+    expect(KI(r.bestand).systemSperre).toMatchObject({ aktiv: false, vonRolle: "leitung" });
+    expect(kiSteuerungBestaetigt(senden, KI(r.bestand))).toBe(true);
+    expect(kiSteuerungBestaetigt(senden, k)).toBe(false);
+    /* ohne Recht (Planung liest, Demo) kein Knopf */
+    for (const [steuern, sperreAufheben] of [[false, false], [true, false]]) {
+      expect(html(h(KiGrundlagenAnsicht, { z, steuern, sperreAufheben })), String(sperreAufheben)).not.toContain(T.systemSperreAufheben);
+    }
+    const sitzR = (rolle, extra = {}) => ({ zugangRolle: rolle, person: { id: "x", rolle }, mandant: { id: "m1", einstellungen: {} }, ...extra });
+    expect(kiGrundlagenSperreAufheben(sitzR("leitung"))).toBe(true);
+    for (const r2 of ["planer", "betriebsrat", "mitarbeiter", "subplaner", "kunde", "betreiber"]) expect(kiGrundlagenSperreAufheben(sitzR(r2)), r2).toBe(false);
+    expect(kiGrundlagenSperreAufheben(sitzR("leitung"), { demo: true })).toBe(false);
+    expect(kiGrundlagenSperreAufheben(sitzR("leitung", { demo: true }))).toBe(false);
+  });
+  it("Protokolltexte nennen die Sperre durch das System, nie eine Person und nie eine Betriebsratsentscheidung", () => {
+    const k = ersetzt();
+    const z = kiGrundlagenZustand({ kiSteuerung: k });
+    const sp = z.protokoll.find((x) => /Sperre durch das System/.test(x.text));
+    expect(sp).toMatchObject({ rolle: "System" });
+    expect(protokollText({ art: "system-sperre-aufgehoben" })).toBe("Sperre durch das System aufgehoben");
+    expect(JSON.stringify(z.protokoll)).not.toMatch(/l1|Betriebsrat gesetzt|Pause des Betriebsrats gesetzt/);
+  });
 });

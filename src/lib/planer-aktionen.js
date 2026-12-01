@@ -73,7 +73,7 @@ const ersetzeMandant = (d, id, fn) => ({ ...d, mandanten: d.mandanten.map((m) =>
 
 /** Teile der Steuerung, die `setzeKiGrundsteuerung` sendet (Voraussetzungen des Planers; src/komponenten/ki-grundlagen.jsx). Nie die
     Pause des Betriebsrats, nie Funktionsschalter: deren Bedienweg ist offen (docs/acc45/KI-STEUERUNG-BEDIENWEG.md, E-1, E-4, E-5). */
-export const KI_GRUNDLAGEN_TEILE = Object.freeze(["betriebsratFrage", "betrieb", "leitungPause"]);
+export const KI_GRUNDLAGEN_TEILE = Object.freeze(["betriebsratFrage", "betrieb", "leitungPause", "systemSperre"]);
 
 /**
  * Schreibt eine Absicht der Steuerung und bestätigt sie am zurückgelesenen Serverstand. `felder`: Teile, die bei einem Fehlschlag auf den
@@ -138,8 +138,9 @@ export function planerAktionen(k) {
 
     /**
      * Voraussetzungen des Planers im Betrieb (nur Leitung; der Server prüft Rolle und Inhalt): Frage nach der Vertretung, Hauptschalter,
-     * Pause der Leitung. Genau EIN Teil je Aufruf aus KI_GRUNDLAGEN_TEILE; alles andere wird nicht gesendet.
-     * @param {{ betriebsratFrage?: { antwort: "ja" | "nein" }, betrieb?: { an: boolean }, leitungPause?: { aktiv: boolean, am?: string, nr?: number } }} absicht
+     * Pause der Leitung, Aufheben der Sperre durch das System (Betreiberentscheidung 01.12.; nur bei lesbarem Stand, Review C-1 bleibt).
+     * Genau EIN Teil je Aufruf aus KI_GRUNDLAGEN_TEILE; alles andere wird nicht gesendet.
+     * @param {{ betriebsratFrage?: { antwort: "ja" | "nein" }, betrieb?: { an: boolean }, leitungPause?: { aktiv: boolean, am?: string, nr?: number }, systemSperre?: { aktiv: false, am?: string, nr?: number } }} absicht
      */
     setzeKiGrundsteuerung: (absicht) => {
       const s = jetzt();
