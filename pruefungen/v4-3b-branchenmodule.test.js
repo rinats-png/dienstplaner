@@ -83,6 +83,11 @@ const WP191_RUECK = {
     ["function Oberflaechen({ m, sitz, darf, kontext, liste, akt }) {", "function Oberflaechen({ m, sitz, darf, kontext, liste }) {"],
     ["const basis = { m, heute: heuteTag(), darf, akt,\n", "const basis = { m, heute: heuteTag(), darf,\n"],
     ["<Oberflaechen m={m} sitz={sitz} darf={darf} kontext={kontext} liste={liste} akt={akt} />", "<Oberflaechen m={m} sitz={sitz} darf={darf} kontext={kontext} liste={liste} />"],
+    /* Bewusste Abweichung M-UI-1 (Pin kern.jsx, Betreiberentscheidung 2026-11-30, ausdrücklich genehmigt): Der Modulschalter nutzt die
+       Aktion branchenmoduleSetzen (src/app/aktionen/betrieb.js: speichern, dann Serverstand übernehmen), sonst wie bisher
+       setzeEinstellung. Eine Zeile, Zeilenzahl unverändert; Basis-Fixture unverändert. */
+    ["  const setze = (id, wert) => (akt.branchenmoduleSetzen || ((v) => akt.setzeEinstellung(\"branchenmodule\", v)))({ ...(e.branchenmodule || {}), [id]: wert });",
+      "  const setze = (id, wert) => akt.setzeEinstellung(\"branchenmodule\", { ...(e.branchenmodule || {}), [id]: wert });"],
   ],
 };
 /** Setzt die WP-19.1-Stellen zurück; jede muss genau einmal vorkommen (sonst bleibt der Text, die Prüfsumme fällt auf). */
