@@ -28,13 +28,13 @@ import { PostenErgaenzung } from "./posten-pflege.js";
 import { WachbuchTages } from "./wachbuch.jsx";
 import { WachbuchEintrag } from "./wachbuch-eintrag.js";
 import { ObjektberichtVorschau } from "./objektbericht.jsx";
-import { BereitschaftsUebersicht } from "./bereitschaftsdienst.jsx";
-import { FunktionsUebersicht } from "./funktionsdienst.jsx";
-import { RotationUebersicht } from "./rotation.jsx";
-import { PflegeVerteilung } from "./pflegequal.jsx";
+import { BereitschaftErgaenzung } from "./bereitschaft-pflege.js";
+import { FunktionsErgaenzung } from "./funktionsdienst-pflege.js";
+import { RotationErgaenzung } from "./rotation-pflege.js";
+import { PflegeQualErgaenzung } from "./pflegequal-pflege.js";
 import { BereichsUebersicht } from "./bereichsplan.jsx";
 import { BereichsErgaenzung } from "./bereichsplan-pflege.js";
-import { AbschnittsAnzeige } from "./geteilterdienst.jsx";
+import { GeteilterDienstErgaenzung } from "./geteilterdienst-pflege.js";
 import { AnlagenErgaenzung } from "./anlagen-pflege.js";
 import { MaschinenQualErgaenzung } from "./maschinenqual-pflege.js";
 import { KontiErgaenzung } from "./kontimodelle-uebernehmen.js";
@@ -63,13 +63,17 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
   { modul: "objektbericht", ort: "betrieb", titel: "Objektbericht (Vorschau)",
     ansicht: (k) => h(ObjektberichtVorschau, { m: k.m, von: k.heute, bis: k.heute, zugriff: k.berichtZugriff || "keiner", dienstzeit: k.dienstzeit }) },
   { modul: "bereitschaftsdienst", ort: "tag", titel: "Bereitschaft",
-    ansicht: (k) => h(BereitschaftsUebersicht, { m: k.m, datum: k.datum, personen: Object.fromEntries((k.personenImDienst || []).map((p) => [p.id, `${p.vorname || ""} ${p.nachname || ""}`.trim()])) }) },
+    /* Übersicht (bereitschaftsdienst.jsx), Eintragen und Stufen (bereitschaft-pflege.js, M-UI-4). */
+    ansicht: (k) => h(BereitschaftErgaenzung, { k }) },
   { modul: "funktionsdienst", ort: "tag", titel: "Funktionsbereiche",
-    ansicht: (k) => h(FunktionsUebersicht, { m: k.m, datum: k.datum, dienstId: k.dienstId, personenImDienst: k.personenImDienst || null }) },
+    /* Übersicht (funktionsdienst.jsx), Einteilung und Bereiche (funktionsdienst-pflege.js, M-UI-4). */
+    ansicht: (k) => h(FunktionsErgaenzung, { k }) },
   { modul: "rotation", ort: "betrieb", titel: "Rotation",
-    ansicht: (k) => h(RotationUebersicht, { m: k.m, datum: k.heute, heute: k.heute, personen: Object.fromEntries((k.personen || []).map((x) => [x.id, `${x.vorname || ""} ${x.nachname || ""}`.trim()])) }) },
+    /* Übersicht (rotation.jsx) und Eintragen (rotation-pflege.js, M-UI-4; nur Leitung). */
+    ansicht: (k) => h(RotationErgaenzung, { k }) },
   { modul: "pflegequal", ort: "tag", titel: "Pflegeniveaus im Dienst",
-    ansicht: (k) => h(PflegeVerteilung, { m: k.m, personenImDienst: k.personenImDienst || [], qualGueltig: k.qualGueltig, heute: k.heute }) },
+    /* Verteilung (pflegequal.jsx) und Pflege der Niveaus (pflegequal-pflege.js, M-UI-4; nur Leitung). */
+    ansicht: (k) => h(PflegeQualErgaenzung, { k }) },
   { modul: "bereichsplan", ort: "tag", titel: "Bereiche",
     ansicht: (k) => h(Fragment, null,
       h(BereichsUebersicht, { m: k.m, einheitId: k.einheitId, datum: k.datum, dienstId: k.dienstId, personenImDienst: k.personenImDienst }),
@@ -78,7 +82,8 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
     /* Übersicht (anlagen.jsx) und Pflege der Anlagen (anlagen-pflege.js, M-UI-4: die Betriebsmittelansicht kennt die Art „anlage“ nicht). */
     ansicht: (k) => h(AnlagenErgaenzung, { k }) },
   { modul: "geteilterdienst", ort: "dienstart", titel: "Abschnitte des geteilten Dienstes",
-    ansicht: (k) => h(AbschnittsAnzeige, { da: k.da }) },
+    /* Anzeige (geteilterdienst.jsx) und Pflege des zweiten Abschnitts (geteilterdienst-pflege.js, M-UI-4: der Dienstarten-Editor hat kein Feld). */
+    ansicht: (k) => h(GeteilterDienstErgaenzung, { k }) },
   { modul: "maschinenqual", ort: "betrieb", titel: "Qualifikationen je Anlage",
     /* Matrix (maschinenqual.jsx) und Anlegen der Qualifikationen je Anlage (maschinenqual-pflege.js, M-UI-4). */
     ansicht: (k) => h(MaschinenQualErgaenzung, { k }) },

@@ -82,3 +82,35 @@ Getroffen 2026-11-30 19:32: W-1 (umgesetzt), M-UI-3 (umgesetzt), Pin M-UI-1 (gen
    fachlich zuerst die offenen Punkte der Tabelle 2 (FN-01/02, OB-1/3/4, M-PQ1/Q2a, R3/R4).
 2. Buchung im Testbetrieb über Pilot oder später `PAKET_FREIGABEN` (Zustand 5) je Paket.
 3. M-UI-1: Freigabe der Dateiänderung an `src/module/kern.jsx:323` in der Arbeitsumgebung (Rechteprüfung).
+
+## 6 M-UI-4: Eingabemasken der Moduldaten (R2, Entscheidung 30.11.2026)
+
+Befund: Für mehrere Module gab es in der App keine Maske für ihre Daten. Umgesetzt in NICHT gepinnten Dateien (Masken ohne JSX unter
+`src/module/*-pflege.js`, eingehängt über `src/module/index.js`; die Übersichten `*.jsx`, `kern.jsx`, `betriebsmittel.jsx`, `dienstarten.jsx`
+bleiben byte-gleich). Gemeinsamer Schreibweg `src/module/modul-pflege.js` `modulSchreibeVon`: nur mit Pflegestufe der Zugangsrolle
+(`zugriff.js` `modulPflegeFuer`: Leitung „leitung“, Planung „planung“, sonst null — fail-closed, Kundenrolle/Betreiber null), nur bei wirkendem
+Modul (`modulAktiv`, ausgeschaltet = nur lesen) und nur für die Felder der Maske. Der Server bleibt maßgeblich. **Kein Status, keine `abnahme`,
+kein Schalter geändert.**
+
+| Modul | Server-Schreibweg vorher | Rechte (Server = Maske) | Maske neu | Server ergänzt | Offen (fachlich/sicherheitlich) |
+|---|---|---|---|---|---|
+| posten / objektbericht | vorhanden / keine Daten | — | bestand schon (`posten-pflege.js`) | — | wie Tabelle 2 |
+| anlagen | ja (Betriebsmittel, `anlagenZusammen`, Altmodulwache) | Leitung, Planung | `anlagen-pflege.js`: Anlage anlegen/entfernen, Name, Mindestbesetzung je Dienst, Laufzeit (Wochentage, Ausnahmen) | **Waisenschutz** `anlagenWaisenschutz` (Anlage mit Kompetenz nicht entfernbar, auch nicht durch Artwechsel; in `rechte.mjs` nach den Modulschreibwegen) | Betriebsmittelansicht zeigt bei Art „anlage“ kein Artenschild (`MITTEL_ARTEN`, gepinnt) — kosmetisch, optionaler Pin `betriebsmittel.jsx:17`; Übersichtstext „als Betriebsmittel der Art Anlage anlegen“ (gepinnt `anlagen.jsx:18`) verweist auf den alten Weg |
+| maschinenqual | ja (Kompetenzen, `maschinenqualZusammen`) | Leitung, Planung | `maschinenqual-pflege.js`: Bedienung / befähigte Person je Anlage aus `maschinenKompetenzVorlage` (je einmal) | — | Nachweise je Person weiter in der Ansicht Kompetenzen; M2 a/M3 a (BetrSichV, TRBS) „zu prüfen“; **Befund M-MQ-1** (Browserlauf): Personen ohne Feld `kompetenzNachweise` (etwa frisch angelegte) stehen in der Matrix auch für die Leitung als „nicht bewertbar“, nicht „fehlt“ (`modul-maschinenqual.mjs` `nachweiseBekannt` unterscheidet „nicht ausgeliefert“ nicht von „keine Nachweise“) — **behoben in integration (#706)**; nach dem Abgleich wirkt `mitVollstaendigenNachweisen` in `maschinenqual-pflege.js` nur auf die Anzeige der Matrix |
+| geteilterdienst | ja (Dienstarten, `geteilterdienstZusammen`) | Leitung, Planung (org.edit/pattern.edit) | `geteilterdienst-pflege.js` am Ort „dienstart“: zweiten Abschnitt anlegen/bearbeiten/entfernen | — | Stempeln je Abschnitt nicht angebunden (T3 a) |
+| funktionsdienst | ja (`modul-wege.mjs`) | Bereiche: nur Leitung; Einteilung: Leitung, Planung | `funktionsdienst-pflege.js`: Bereiche (Name, Soll, Qualifikationen), Einteilung je Person im Dienst | **Waisenschutz** in `funktionsZusammen` (Bereich mit Einteilung nicht entfernbar; aus nur bei der Löschung auf dem Ausnahmeweg dieses Moduls, nicht bei einer Berichtigung). Hinweis: Der Schutz zählt auch Einteilungen früherer Tage; ein einmal genutzter Bereich lässt sich deshalb praktisch nur über den Ausnahmeweg (Löschung der Einteilungen, dann des Bereichs) entfernen | — |
+| bereitschaftsdienst | ja | Stufen: nur Leitung; Dienste: Leitung, Planung | `bereitschaft-pflege.js`: Stufen (Art, Faktor leer = ungeklärt, Quelle; gebundene Stufe gesperrt), Dienst je Person/Tag mit Inanspruchnahmen, Entfernen | — (Waisenschutz bestand: „Stufe unbekannt“) | R3 (Opt-out), R4 (Ruhezeit) offen |
+| pflegequal | ja | nur Leitung | `pflegequal-pflege.js`: Niveaus (Gruppe, Versorgung, Qualifikationen) | — | M-PQ1/Q2a, Q3 b offen |
+| rotation | ja | nur Leitung | `rotation-pflege.js`: Einsatz/Zugehörigkeit/Ziel eintragen, entfernen | — | RO-1/RO-2 (§ 99 BetrVG) nicht neu geprüft; Löschschutz der Einheiten bei Rotationsverweisen seit #706 in integration (`rotationEinheitenSchutz`, läuft in `rechte.mjs` neben dem Waisenschutz der Anlagen) |
+| wachbuch | seit #704 eigener Weg `POST /api/wachbuch` (WB-1, nur anhängen, Verfasser/Zeit vom Server) | Leitung, Planung, Beschäftigte — jeweils nur am Tag auf einem Posten des Objekts eingeteilt; nicht SV/BR/Kundenrolle | in integration: `src/module/wachbuch-eintrag.js` (Tagesansicht) | — | SV-Eintragsrecht (R-1) und Rückreichweite des Eintragstags offen (Betreiber); FN-01/02 |
+
+**Wachbuch — Stand 2026-12-01:** Der unten beschriebene STOPP ist durch #704 (WB-1, `POST /api/wachbuch` und `wachbuch-eintrag.js`) aufgelöst; der Absatz bleibt als Begründung stehen. Ursprünglicher Befund (30.11.): (1) Wer eintragen soll (Wachpersonal = Beschäftigte), hat keinen
+Schreibweg; ein eigener Endpunkt ist offen (WB-1, `modul-wege.mjs` Kopf, RECHTEMATRIX ²⁹). (2) Der bestehende Weg über den Voll-PUT setzt
+`vonId` und `erfasst` am Server; die Oberfläche übernimmt nach 200 nur den ETag (wie M-UI-1). Das nächste Speichern derselben Seite schickte den
+Eintrag ohne diese Felder und würde mit „ein gespeicherter Eintrag wird nicht geändert“ abgewiesen — ein Formular auf diesem Weg wäre ohne
+Neuladen-Mechanik (gepinnte `kern.jsx`/`App.jsx` bzw. neuer Endpunkt) nicht verlässlich bedienbar. Vorschlag: eigener Endpunkt
+`POST /api/wachbuch` (nur anhängen, Verfasser/Zeit vom Server, Rechte nach WB-1), Antwort mit dem gespeicherten Eintrag.
+
+Prüfungen: `pruefungen/modul-masken-industrie.test.js`, `pruefungen/modul-masken-klinik-pflege.test.js` (Rollen am Server LT/PL/SV/MA/BR,
+Modul aus/„geplant“, Form, Waisenschutz, Masken je Rolle; Mutationsproben siehe PR); Browser-E2E Tests 9–11 in
+`e2e/branchenmodule-ablauf.spec.mjs` (axe `module-industrie-masken`, `module-klinik-masken`, `module-planung-masken`).
