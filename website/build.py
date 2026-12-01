@@ -1753,9 +1753,8 @@ Prüffunktionen der Software unterstützen ihn dabei, ersetzen aber weder rechtl
 noch seine eigene Prüfung.</p>
 
 <h2>§ 7 Verfügbarkeit</h2>
-<p>Wir schulden eine Verfügbarkeit von 99 % im Monatsmittel, gemessen am Monatsende und
-ohne angekündigte Wartungsfenster. Wartungsarbeiten kündigen wir vorher an und legen sie
-außerhalb üblicher Übergabezeiten.</p>
+<p>Verfügbarkeit, Wartungsfenster und deren Ankündigung werden im Einzelvertrag vereinbart.
+Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet.</p>
 
 <h2>§ 8 Datenschutz</h2>
 <p>Soweit wir personenbezogene Daten im Auftrag des Kunden verarbeiten, schließen die
