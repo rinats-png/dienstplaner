@@ -1713,6 +1713,8 @@ seiten["agb.html"] = dict(
     desc="Vertragsbedingungen für die Überlassung der Software CENTRIC im Abonnement.",
     body=sect('''<h1>Allgemeine Geschäftsbedingungen</h1>
 <div class="recht">
+<p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong> In der Vorveröffentlichung gelten keine Zusagen;
+Konditionen, Testphase, Laufzeit, Abrechnung und Datenmitnahme werden im Einzelvertrag vereinbart.</p>
 <h2>§ 1 Geltungsbereich</h2>
 <p>Diese Bedingungen gelten für die Überlassung der Software CENTRIC zur Nutzung über das
 Internet gegenüber Unternehmern im Sinne des § 14 BGB. Abweichende Bedingungen des Kunden

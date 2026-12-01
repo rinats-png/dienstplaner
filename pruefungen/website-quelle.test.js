@@ -448,12 +448,22 @@ const ZUSAGE_MUSTER = [
   ["Betriebsrats-Zugang gratis", /Prüfzugang[^.]{0,80}kostenfrei|[Kk]ostenfreie[rn]?,?\s+rein\s+lesende[rn]?\s+Zugang|Zugänge\s+für\s+den\s+Betriebsrat\s+sind\s+kostenfrei|Kostenfrei,\s+in\s+jedem\s+Tarif/],
   ["unabhängiger Kalender-Feed", /Kalender-Feed[^.]{0,60}unabhängig\s+von\s+der\s+Anwendung/],
   ["Jahresrechnung", /Jahresrechnung\s+ist\s+möglich/],
+  /* Review #729 A1/A2: Gratis- und Export-Zusagen auch im Preismodell und in den Seitenbeschreibungen. */
+  ["Gratis-Zugänge", /unbegrenzt\s+und\s+kostenfrei|kostet\s+Einstellen\s+nichts|[Ww]er\s+geplant\s+wird,\s+kostet\s+nichts|Betriebsrat\s+kosten\s+nichts/],
+  ["Export-Zusage", /[Dd]atenmitnahme\s+jederzeit|[Vv]ollständige[rn]?\s+Export|Teil\s+jedes\s+Tarifs|Funktionsumfang\s+aller\s+Tarife|exportieren\s+vollständig/],
+  /* A3: in den AGB (Rechtstext, Klauseln unverändert) nur unter dem Entwurfshinweis erlaubt, sonst nirgends. */
+  ["Testphase gratis", /Testphase\s+beträgt\s+\d+\s+Tage|ist\s+unentgeltlich/, "agb-entwurf"],
+  ["Zugänge unentgeltlich", /sind\s+unentgeltlich\s+und\s+in\s+der\s+Zahl\s+nicht\s+begrenzt/, "agb-entwurf"],
+  ["Export jederzeit vollständig", /jederzeit\s+vollständig/, "agb-entwurf"],
 ];
+const ENTWURF_HINWEIS = "Vertragsentwurf. In der Vorveröffentlichung gelten keine Zusagen; Konditionen, Testphase, Laufzeit, Abrechnung und Datenmitnahme werden im Einzelvertrag vereinbart.";
 function zusagen(seiten) {
   const aus = [];
   for (const [f, html] of Object.entries(seiten)) {
     const t = klartext(html);
-    for (const [was, re] of ZUSAGE_MUSTER) {
+    const entwurf = f === "agb.html" && t.includes(ENTWURF_HINWEIS);
+    for (const [was, re, ausnahme] of ZUSAGE_MUSTER) {
+      if (ausnahme === "agb-entwurf" && entwurf) continue;
       const m = re.exec(t);
       if (m) aus.push(`${f}: ${was}: „${m[0]}“`);
     }
@@ -470,6 +480,9 @@ describe("website-quelle CP-717-C2: keine unbelegten kommerziellen Zusagen", () 
       expect(zusagen(seiten)).toEqual([]);
       for (const f of ["kontakt.html", "preise.html"]) expect(klartext(seiten[f]), f).toContain(NEUTRAL_SATZ);
       expect(klartext(seiten["agb.html"]), "AGB § 7 ohne zugesicherte Verfügbarkeit").toContain("Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet.");
+      expect(klartext(seiten["agb.html"]), "AGB: Entwurfshinweis am Kopf").toContain(ENTWURF_HINWEIS);
+      const agb = klartext(seiten["agb.html"]);
+      expect(agb.indexOf(ENTWURF_HINWEIS), "Entwurfshinweis vor § 1").toBeLessThan(agb.indexOf("§ 1 Geltungsbereich"));
     } finally {
       rmSync(a, { recursive: true, force: true });
     }
@@ -483,6 +496,10 @@ describe("website-quelle CP-717-C2: keine unbelegten kommerziellen Zusagen", () 
       ["Die Anwendung exportiert in offenen Formaten.", "Jederzeit, vollständig, in offenen Formaten — in jeder Stufe enthalten. Monatlich kündbar, 30 Tage testen."],
       ["Rein lesender Prüfzugang auf\n        Pläne und Protokoll.", "Rein lesender Prüfzugang auf Pläne und Protokoll. Kostenfrei, in jedem Tarif."],
       ["Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar.", "Der Kalender-Feed und exportierte Pläne funktionieren unabhängig von der Anwendung."],
+      ["Im vorläufigen Preismodell bestimmen zwei Entscheidungen den Preis:", "Beschäftigte, Sub-Planer und Betriebsrat sind unbegrenzt und kostenfrei. Den Preis bestimmen:"],
+      ["Bezahlt wird, wer plant — im vorläufigen Preismodell zählen Planer-Zugänge und Standorte. ", "Der vollständige Export ist Teil jedes Tarifs. "],
+      /* Ohne Entwurfshinweis fallen die unveränderten AGB-Klauseln (§ 3, § 4, § 9) wieder auf. */
+      ['<p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong>', '<p class="muster" id="entwurf"><strong>Fassung.</strong>'],
     ];
     for (const [alt, neu] of faelle) {
       const r = bauenMitQuelle((roh) => {
