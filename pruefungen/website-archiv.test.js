@@ -3,9 +3,11 @@
 // Schnittstelle fuer den Vorab-Weg (Modell C): KEY=VALUE-Zeilen, insbesondere ARCHIV_SHA256 (64 hex).
 // Gebaut wird nur in Temp-Ordner; die Proben arbeiten auf einer Kopie von website/ ausserhalb von Git
 // (QUELL_COMMIT=keiner), damit sie unabhaengig vom Zustand des Arbeitsbaums sind. Ohne Python, bash oder GNU tar
-// laufen die Bauproben lokal als skip; in der CI ist fehlendes Python ein Fehler (bauModus).
+// laufen die Bauproben lokal als skip; in der CI (Linux) ist beides ein Fehler, kein stilles Ueberspringen: Die
+// verbindliche ARCHIV_SHA256 ist die im Linux-CI/Workflow gebaute; eine lokal (Windows/Git Bash) gebaute Summe ist
+// nicht massgeblich. Der Test verlangt deshalb in der CI zwei byte-gleiche Archive aus derselben Quelle.
 import { describe, it, expect } from "vitest";
-import { pythonFinden, bauModus, PYTHON_FEHLT_TEXT } from "../e2e/website.mjs";
+import { pythonFinden, bauModus, istCi, PYTHON_FEHLT_TEXT } from "../e2e/website.mjs";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,9 +20,11 @@ const PY = pythonFinden();
 const MODUS = bauModus(PY);
 const werkzeug = (cmd, args) => spawnSync(cmd, args, { encoding: "utf8" }).status === 0;
 const GNU_TAR = werkzeug("bash", ["-c", "tar --version | head -n 1 | grep -q 'GNU tar' && command -v gzip && command -v sha256sum"]);
+const TAR_FEHLT_TEXT = "bash, GNU tar, gzip oder sha256sum fehlen: Das Archiv kann nicht gebaut werden. In der CI ist das ein Fehler.";
 const bauprobe = MODUS === "lauf" && GNU_TAR ? it
   : MODUS === "fehler" ? (name) => it(name, () => { throw new Error(PYTHON_FEHLT_TEXT); })
-    : it.skip;
+    : MODUS === "lauf" && istCi() ? (name) => it(name, () => { throw new Error(TAR_FEHLT_TEXT); })
+      : it.skip;
 
 function kopie() {
   const d = mkdtempSync(join(tmpdir(), "web-archiv-q-"));

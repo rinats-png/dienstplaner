@@ -14,7 +14,9 @@ Baut `website/build.py` in einen Temp-Ordner (ohne `CENTRIC_APP`/`CENTRIC_WEBSIT
 jeder Datei gegen `website/DIST-SHA256` (Bindung an den geprueften Quellstand; `website/` muss unveraendert zum Commit
 sein) und schreibt `<ziel-ordner>/centric-website-dist.tgz` reproduzierbar (wie Abschnitt 2, Zeitstempel in UTC,
 normierte Rechte). Ausgabe: `ARCHIV=`, `ARCHIV_SHA256=`, `QUELL_COMMIT=`, `DIST_LISTE_SHA256=`, `DATEIEN=`.
-Python 3, bash, GNU tar, gzip und sha256sum genuegen; Git Bash unter Windows reicht.
+Python 3, bash, GNU tar, gzip und sha256sum genuegen. **Verbindlich ist die im Linux-CI/Workflow gebaute
+`ARCHIV_SHA256`**; ein Bau unter Windows/Git Bash dient nur zur Probe, seine Summe ist nicht massgeblich
+(`pruefungen/website-archiv.test.js` verlangt in der CI zwei byte-gleiche Archive).
 
 ## 1. Bauen von Hand (Alternative)
 
@@ -33,7 +35,7 @@ Gleicher Inhalt ergibt dieselbe Pruefsumme: sortierte Namen, fester Zeitstempel,
 
 ```bash
 cd dist
-TZ=UTC tar --format=gnu --sort=name --mtime='2026-11-04 00:00:00' --owner=0 --group=0 --numeric-owner   --mode='u=rwX,go=rX' -cf - . | gzip -n -9 > ../centric-website-dist.tgz
+TZ=UTC tar --format=gnu --sort=name --mtime='2026-11-04 00:00:00' --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' -cf - . | gzip -n -9 > ../centric-website-dist.tgz
 cd ..
 sha256sum centric-website-dist.tgz
 ```
@@ -49,9 +51,10 @@ Die Summe, die ueber `website-konsole.sh` ausgeliefert wird, ist immer die in `D
 - `deploy/website/DIST-SHA256.txt`: die neue Summe (eine Zeile, 64 Hexzeichen; Zeilen mit `#` sind Kommentar).
   Ohne passende Summe bricht `website-konsole.sh` ab, bevor etwas geaendert wird. **Erst mit der
   Auslieferungsfreigabe aendern** (Betreiber; `deploy/` ist CODEOWNERS-Pfad). Der vorbereitete autonome Weg (Modell C)
-  liest diese Datei nicht: er bekommt `ARCHIV_SHA256` aus Abschnitt 1a als Eingabe, laedt nur von der festen Quelle
-  (Branch `website/dist`, `centric-website-dist.tgz`), prueft Summe und Inhalt und ruft `website-ausliefern.sh`
-  unveraendert auf.
+  liest diese Datei nicht. Er baut das Archiv selbst aus dem geprueften Quell-Commit (Linux-Runner, Abschnitt 1a aus
+  genau diesem Commit, Bindung an `website/DIST-SHA256`) und gibt die dabei ermittelte `ARCHIV_SHA256` weiter; keine
+  freie Summen-Eingabe, kein Archiv von einem beschreibbaren Zweig (Sicherheitsreview #725 B-3). `website/dist` ist
+  dort hoechstens Transportweg oder entfaellt; eingespielt wird mit `website-ausliefern.sh` unveraendert.
 - `deploy/website/DIST-QUELLE.txt`: **optional** die Download-URL (nur `https://`, eine Zeile, ohne Anfuehrungszeichen und
   ohne Sonderzeichen wie `;`, `$`, Leerzeichen). Erlaubt ist nur der Host `raw.githubusercontent.com` (Allowlist im Skript); aktuell Branch `website/dist`. Leer = kein Download; dann muss die Datei
   `/root/centric-website-dist.tgz` auf dem Server liegen (oder der Pfad wird als Argument uebergeben).

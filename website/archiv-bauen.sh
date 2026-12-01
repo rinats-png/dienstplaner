@@ -15,7 +15,9 @@
 #   5 Ausgabe als KEY=VALUE-Zeilen (fuer Menschen und Skripte):
 #       ARCHIV=<pfad>  ARCHIV_SHA256=<64 hex>  QUELL_COMMIT=<commit|keiner>  DIST_LISTE_SHA256=<64 hex>  DATEIEN=<n>
 #
-# Danach (nicht Teil dieses Skripts): Archiv auf Branch website/dist als centric-website-dist.tgz ablegen;
+# Verbindlich ist die ARCHIV_SHA256 aus dem Linux-CI/Workflow, der dieses Skript aus dem geprueften Quell-Commit
+# selbst ausfuehrt; eine lokal (z. B. Windows/Git Bash) gebaute Summe ist nicht massgeblich. Keine freie
+# Summen-Eingabe, kein Archiv von einem beschreibbaren Zweig (Sicherheitsreview #725 B-3).
 # Auslieferung nur mit Freigabe (deploy/website/dist-bauen.md).
 set -eo pipefail
 set -u
