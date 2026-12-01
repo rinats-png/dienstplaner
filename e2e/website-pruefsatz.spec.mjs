@@ -1,13 +1,13 @@
-/* WEBSITE-W2: Prüfsatz für die statisch gebaute öffentliche Website (website/, Bestand V3, Quelle gesichert in W1).
+/* WEBSITE-W2: Prüfsatz für die statisch gebaute öffentliche Website (website/, seit W5 in V4-Gestaltung).
    Die Spec baut website/build.py in einen Temp-Ordner (CENTRIC_OUT), bedient ihn mit einem eigenen Server auf 127.0.0.1
    und prüft alle Seiten (Dateiliste, gegen sitemap.xml abgeglichen) bei 320, 390, 768 und 1280 px:
      (1) kein horizontales Scrollen, (2) keine Konsolenfehler, keine fehlgeschlagenen Anfragen, nur Same-Origin
      (Datenschutz), (3) axe-core (WCAG 2.x A/AA, AXE_TAGS wie in der App) in hell und dunkel, (4) interne Links lösen auf,
      mailto:/tel: nur im Format, (5) Preisabgleich mit src/stufen.js und src/standorte.js, (6) Pflichtseiten da und im
-     Footer verlinkt, (7) Hell/Dunkel: V3 kennt kein prefers-color-scheme; geprüft wird, dass die Seiten in
-     colorScheme dark nicht unlesbar werden.
-   Bestehende Verstöße der V3-Seite stehen in e2e/website-axe-ausnahmen.json (V3-Bestand, Migration in Paket W5). Neue
-   Verstöße oder mehr Knoten als dort vermerkt schlagen fehl. Die ausgelieferten Bytes ändert dieser Satz nicht.
+     Footer verlinkt, (7) Hell/Dunkel (V4): ohne Wahl folgt die Seite dem System, eine feste Wahl über den Knopf im Kopf
+     hat Vorrang und bleibt gemerkt; die Grundfläche entspricht den Tokens der Anwendung (src/v4/tokens.js).
+   Ausnahmen stehen in e2e/website-axe-ausnahmen.json (Herkunft V3-Bestand, Paket W5); mit der V4-Umstellung (W5) ist die
+   Liste leer. Jeder axe-Fund und jeder Seitenscroll schlägt fehl. Die ausgelieferten Bytes ändert dieser Satz nicht.
    Läuft im Projekt "website" der playwright.config.mjs (also in `npm run e2e`); die Viewport-Projekte lassen ihn aus. */
 import { test, expect } from "@playwright/test";
 import { readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
@@ -23,6 +23,7 @@ import { STUFEN, ZUSATZ_PLANER, paketeAngebot } from "../src/stufen.js";
 import { STANDORT_BAENDER } from "../src/standorte.js";
 import { PAKETE_ROH } from "../server/lib/paketliste.mjs";
 import { TESTTAGE } from "../server/lib/aufraeumen.mjs";
+import { V4_FARBEN } from "../src/v4/tokens.js";
 
 const HIER = path.dirname(fileURLToPath(import.meta.url));
 const AXE_QUELLE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
@@ -101,9 +102,8 @@ test.describe("Website-Prüfsatz: Seiten", () => {
       const neueAxe = [];
       const beobachtet = [];
       /* Eine Ladung hell; die vier Breiten per Größenänderung (Scroll und axe an jeder Breite), danach derselbe Stand mit
-         colorScheme dark (axe bei 1280 px). V3 kennt kein prefers-color-scheme, das Bild bleibt gleich; die Prüfung fängt
-         ab, dass eine spätere Dunkelfassung unlesbar wird. Eine Ladung statt zwölf hält die Laufzeit klein (die
-         Halle der Startseite ist langsam). */
+         colorScheme dark (axe bei 1280 px, V4: echtes dunkles Erscheinungsbild). Eine Ladung statt zwölf hält die
+         Laufzeit klein. */
       const messen = (modus, breite, erg) => {
         const befunde = axeBefunde(erg);
         beobachtet.push({ breite, modus, befunde });
@@ -247,10 +247,39 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
   });
 });
 
-/* ---------- Hell/Dunkel: Ist-Zustand ---------- */
-test("Hell/Dunkel Ist-Zustand V3: kein prefers-color-scheme in style.css (nur dokumentiert, kein Gate)", async ({}, testInfo) => {
+/* ---------- Hell/Dunkel (V4) ---------- */
+const rgb = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+};
+test("Hell/Dunkel V4: System bestimmt, feste Wahl hat Vorrang und bleibt gemerkt, Knopf schaltet", async ({ page }) => {
   const css = readFileSync(path.join(wurzel, "assets", "style.css"), "utf8");
-  const n = (css.match(/prefers-color-scheme/g) || []).length;
-  testInfo.annotations.push({ type: "website-dunkel", description: `V3-Ist: ${n} Treffer prefers-color-scheme in style.css; colorScheme dark ändert nichts am Bild` });
-  expect(typeof n).toBe("number");
+  expect(css, "style.css kennt prefers-color-scheme").toMatch(/prefers-color-scheme:dark/);
+  const HELL = rgb(V4_FARBEN.hell.bg);
+  const DUNKEL = rgb(V4_FARBEN.dunkel.bg);
+  const grund = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.emulateMedia({ colorScheme: "light" });
+  /* Genau eine Wortmarke im Kopf sichtbar: die dunkle auf hellem Grund, die helle auf dunklem. */
+  const wortmarke = () => page.evaluate(() => [...document.querySelectorAll(".kopf .wm")]
+    .filter((e) => getComputedStyle(e).display !== "none").map((e) => e.getAttribute("src")));
+  await page.goto(`${server.url}/index.html`, { waitUntil: "load" });
+  expect(await grund(), "System hell").toBe(HELL);
+  expect(await wortmarke(), "Wortmarke hell").toEqual(["assets/marke/centric-wortmarke.svg"]);
+  await page.emulateMedia({ colorScheme: "dark" });
+  expect(await grund(), "System dunkel").toBe(DUNKEL);
+  expect(await wortmarke(), "Wortmarke dunkel").toEqual(["assets/marke/centric-wortmarke-hell.svg"]);
+  const knopf = page.locator("#thema-knopf");
+  await expect(knopf).toBeVisible();
+  await expect(knopf).toHaveAttribute("aria-label", /wie System \(dunkel\)/);
+  await knopf.click();
+  expect(await grund(), "feste Wahl hell schlägt System dunkel").toBe(HELL);
+  await expect(knopf).toHaveAttribute("aria-label", /Darstellung: hell/);
+  await page.reload({ waitUntil: "load" });
+  expect(await grund(), "feste Wahl bleibt nach dem Neuladen").toBe(HELL);
+  await page.locator("#thema-knopf").click();
+  await page.emulateMedia({ colorScheme: "light" });
+  expect(await grund(), "feste Wahl dunkel schlägt System hell").toBe(DUNKEL);
+  await page.locator("#thema-knopf").click();
+  expect(await grund(), "zurück auf System: hell").toBe(HELL);
+  expect(await page.evaluate(() => localStorage.getItem("centric.thema")), "System-Wahl merkt nichts").toBeNull();
 });

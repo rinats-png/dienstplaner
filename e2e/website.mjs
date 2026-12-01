@@ -60,7 +60,7 @@ export function websiteBauen(python, quelle = WEBSITE_QUELLE) {
 }
 
 const TYPEN = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".svg": "image/svg+xml", ".ttf": "font/ttf", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml; charset=utf-8" };
+  ".svg": "image/svg+xml", ".ttf": "font/ttf", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml; charset=utf-8" };
 
 /** Einfacher statischer Server auf 127.0.0.1 (freier Port). Unbekannte Pfade: 404 mit der Seite 404.html. Keine
  *  Caddy-Kopfzeilen (die Site-Datei liegt nicht in diesem Zweig); Prüfsatz und Kopfzeilen sind getrennte Fragen. */
