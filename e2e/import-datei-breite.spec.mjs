@@ -2,8 +2,8 @@
    docs/acc45/IMP-8-TESTMATRIX.md §2/§6). Ergänzt e2e/import-datei.spec.mjs (D0–D7: F01, F05, F07, F11, F12, F13-PNG, F19) um die Fälle,
    die bisher nur auf Unit- und HTTP-Ebene belegt waren. Jeder Fall über die echte Oberfläche, mit Server-Gegenprobe über die API.
 
-   Gegen den echten Server aus e2e/global-setup.mjs (127.0.0.1, Wegwerfdaten; CENTRIC_IMPORT_AKTIV nur dort an). JE PROJEKT EIN EIGENER
-   leerer Betrieb über die API (Raum-Isolation: in CI laufen zwei Arbeiter, 1024x768 und 390x844 können parallel laufen). Nur erfundene
+   Gegen den echten Server aus e2e/global-setup.mjs (127.0.0.1, Wegwerfdaten; CENTRIC_IMPORT_AKTIV nur dort an). EIN EIGENER
+   leerer Betrieb über die API (nur im Projekt 1024x768; das Telefon-Fenster T1 läuft darin, Raum-Isolation je Arbeiter). Nur erfundene
    Namen (Marke DateiBr). Antwortet der Importweg mit 404 (Schalter aus), werden die Tests übersprungen, nicht als grün gezählt.
 
    Projekt 1024x768:
@@ -20,7 +20,7 @@
          der Dialog bleibt bei der Dateiwahl, der Dateiname steht in keiner Meldung, nichts übernommen.
      B6  F17 Dateinamen-Tricks (Pfadteile, HTML, RTL-Zeichen, Gerätename): gleiches Ergebnis wie mit harmlosem Namen, der Name steht
          nirgends im Dialog, kein Skript läuft.
-   Projekt 390x844 (Telefon):
+   Telefonbreite im selben Projekt und Betrieb (Fenster per setViewportSize 390x844; kein zweiter Betrieb, kein zweiter /api/zugaenge-Aufruf):
      T1  Durchstich Upload → Prüfen → Vorschau → Übernahme; kein waagrechtes Scrollen der Seite; axe WCAG 2.2 AA in Prüfen und Vorschau.
 
    zeit-ok: Datumswerte relativ zu „heute“ (Uhr des Testprozesses; der Import prüft den Eintritt nicht gegen den Tag), keine festen
@@ -318,25 +318,12 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     expect(dialoge, "kein Skript-Dialog").toEqual([]);
     expect((await personen()).length, "abgebrochen = nichts übernommen").toBe(C.anzahl);
   });
-});
 
-const T = {};
-test.describe.serial("Dateiimport im Browser: Telefonbreite (390x844)", () => {
-  const PROJEKT = "390x844";
-  test.beforeAll(async ({}, testInfo) => {
-    if (testInfo.project.name !== PROJEKT) return;
-    T.l = await betriebAnlegen("datei-telefon");
-  });
-  test.beforeEach(async ({}, testInfo) => {
-    test.skip(testInfo.project.name !== PROJEKT, "Ablauf einmal je Lauf (schreibt Daten)");
-    if (T.wegDa === undefined) T.wegDa = await wegDa();
-    test.skip(!T.wegDa, "Server-Schalter CENTRIC_IMPORT_AKTIV aus: der Importweg antwortet 404");
-  });
-
-  test("T1 Durchstich am Telefon: Prüfen, Vorschau, Übernahme; kein waagrechtes Scrollen; axe", async ({ page }, testInfo) => {
+  test("T1 Durchstich am Telefon: Prüfen, Vorschau, Übernahme; kein waagrechtes Scrollen; axe (Fenster 390x844 im selben Betrieb)", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     const v = await schreibvorgaengeVerfolgen(page);
-    await anmeldenBrowser(page, T.l);
-    const lT = await anmeldenApi(T.l);
+    await anmeldenBrowser(page, C.l);
+    const lT = C.lT;
     await expect.poll(async () => ((await mandant(lT)).personen || []).filter((p) => p.rolle === "leitung").length, { timeout: 20000 }).toBe(1);
     /* Eine vorhandene Beschäftigte: Betrieb mit Personal, wie beim Import einer weiteren Liste. Ein ganz leerer Betrieb zeigt
        unter dem Dialog die Karte „Erster Schritt“; deren axe-Befund (label-content-name-mismatch, src/ansichten/personal.jsx,

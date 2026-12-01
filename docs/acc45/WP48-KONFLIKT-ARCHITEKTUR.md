@@ -358,13 +358,17 @@ Branch `acc45/teilkonflikt-folgepunkte` auf `integration/release-v4` (5d2d90e6, 
 **Beleg (Code):** `src/ansichten/einstellungen.jsx` (Darstellung) bietet jeder Rolle „Bewegung reduzieren“ und
 „Startansicht“ an (`setzeMeineEinstellung`, nur die eigene Person). `server/lib/sicht.mjs` `EIGENE_PERSON` liefert beide
 Felder aus, `server/lib/rechte.mjs` `SELBST_FELDER` enthielt sie nicht. Folgen je Schreibweg:
-- Beschäftigte/Betriebsrat (`zusammenfuehren`, nur `SELBST_FELDER` der eigenen Person): still verworfen — die Oberfläche
-  meldet „Übernommen.“, gespeichert wird nichts.
-- Schichtverantwortung (`einheitZusammen`, jedes andere Feld der eigenen Person ist der Leitung vorbehalten): 403
-  „Keine Schreibberechtigung.“ — das ganze Speichern scheitert.
+- Beschäftigte (`zusammenfuehren`, nur `SELBST_FELDER` der eigenen Person): still verworfen — die Oberfläche
+  meldet „Übernommen.“, gespeichert wird nichts. Der Betriebsrat schreibt nicht über `zusammenfuehren`
+  (`SCHREIBEN_NEIN`, nur die enge Ausnahme `betriebsratPause` in `rechte.mjs`) und kann diese Einstellungen deshalb auch
+  nach der Behebung nicht speichern; für ihn ändert 12.1 nichts.
+- Schichtverantwortung (`einheitZusammen`, jedes andere Feld der eigenen Person ist der Leitung vorbehalten): 403 — das
+  ganze Speichern scheitert. Der Grund im Server lautet „An der eigenen Person ist <Feld> der Leitung vorbehalten.“
+  (`rechte.mjs:2724`); „Keine Schreibberechtigung.“ ist der allgemeine Text der Oberfläche (Lage `keinRecht`) bzw. anderer
+  Schreibwege (`daten.mjs`).
 
 **Beleg (Lauf, vor der Behebung):** N6 auf dem unveränderten `rechte.mjs`: Schalter AN und AUS rot; Schichtverantwortung
-`keinRecht` „Keine Schreibberechtigung.“, Beschäftigte ohne Fehler, gespeicherte Person ohne `startansicht`/`wenigerBewegung`.
+`keinRecht` (Oberflächentext „Keine Schreibberechtigung.“, Servergrund siehe oben), Beschäftigte ohne Fehler, gespeicherte Person ohne `startansicht`/`wenigerBewegung`.
 
 **Schweregrad:** niedrig bis mittel — kein Verlust fremder Daten, keine Rechteausweitung; für die Schichtverantwortung
 eine Absage des ganzen Speichervorgangs nach einer reinen Darstellungsänderung, für Beschäftigte eine falsche

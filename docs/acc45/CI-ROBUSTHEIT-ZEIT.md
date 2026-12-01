@@ -72,7 +72,7 @@ Simuliert mit `serverlauf.mjs` an allen Zeitpunkten oben; alle Läufe bestanden 
 |---|---|
 | `abnahme-a-ablauf.test.js:345` `zeit: new Date().toLocaleString(…)` | **stabil.** Freitext der Freigabe (anderswo im selben Test `"x"`, `"jetzt"`); geprüft wird nur das Vorhandensein der Freigabe, nie der Text. |
 | `antrag-kapern-orakel.test.js:513` `jetztText` | **stabil.** Globale feste Uhr (`vi.useFakeTimers` + `setSystemTime(JETZT)`, Zeilen 33/34). |
-| `wp48-loeschlauf.test.js:174` Protokoll `zeit` | **stabil** für den Inhalt (Anzeigetext, nicht geprüft). **Offen (gering):** `HEUTE` wird einmal in `beforeAll` mit echter Uhr bestimmt; ein Lauf genau über Berliner Mitternacht würde Client-`HEUTE` und Server-„heute“ trennen. Nicht beobachtet, nicht simulierbar ohne eingefrorene Uhr; kein Eingriff. |
+| `wp48-loeschlauf.test.js:174` Protokoll `zeit` | **stabil** für den Inhalt (Anzeigetext, nicht geprüft). **Offen (gering):** `HEUTE` wird einmal in `beforeAll` mit echter Uhr bestimmt; ein Lauf genau über Berliner Mitternacht würde Client-`HEUTE` und Server-„heute“ trennen. Nicht beobachtet. **Behoben (R2-Sammel-PR):** `beforeAll` friert nur `Date` ein (`vi.useFakeTimers({ toFake: ["Date"] })`, `setSystemTime` 2026-06-15T10:00Z), Raumsperre und Timer bleiben echt; Assertions unverändert, 17/17 grün. |
 
 ### Planer-Tests ohne Uhr-Injektion
 

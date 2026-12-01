@@ -64,7 +64,7 @@ Kein Produktionscode, `IMPORT_DATEI_AKTIV` bleibt aus, IMP-6-Verdrahtung und E-2
 
 **Nachtrag 2026-12-01 (Browser-Breite):** `e2e/import-datei-breite.spec.mjs` belegt im Browser zusätzlich F02, F03, F04 (B1), F06, F08 (B2), F10 (B3),
 F09, F18 (B4), F13 (UTF-16), F14, F20 (xlsm, ODS, verschlüsselt) (B5) und F17 (B6), je mit Server-Gegenprobe, sowie den Durchstich bei 390x844 mit axe (T1).
-Damit sind im Browser 18 der 20 Fälle belegt; F15 und F16 bleiben auf Unit-/HTTP-Ebene (Grenzen und ZIP-Bomben, der Browser fügt nichts hinzu).
+Damit sind im Browser 18 der 20 Fälle belegt, davon drei nur teilweise: F09 ohne die XLSX-Formelvariante (nur CSV), F20 ohne xlsb, F17 ohne NUL-Name und ohne Namen von 5000 Zeichen (die übrigen Varianten bleiben Unit/HTTP); F15 und F16 bleiben auf Unit-/HTTP-Ebene (Grenzen und ZIP-Bomben, der Browser fügt nichts hinzu).
 Mutationen M1 (Windows-1252-Rückfall) und M2 (Dubletten in der Datei) machen B1 bzw. B3 rot. Restliste und Befunde: `IMPORT-RESTLISTE-2026-12.md`.
 
 ## 7. Nachtrag 2026-11-30: Art `schichtzyklus` (A2, außerhalb der 20 Fälle)
@@ -73,7 +73,7 @@ Die 20 Fälle oben gelten dem Personalimport. Für die Übernahme der Schichtmod
 
 | Fall | Zweck | Unit | HTTP (echter Handler) | E2E |
 |---|---|---|---|---|
-| S01 | Upload → Analyse → Vorschau mit Prüfzeitraum (Prüfung im Faden) → Übernahme; Modell und Zuordnungen mit Server-Stempel; nur Geplantes geändert; Protokoll ohne Namen | Plan/Anwenden (`import-schichtzyklus-uebernahme.test.js`, Abschnitt Mutationen) | belegt (`import-schichtzyklus-uebernahme.test.js` „Ablauf“) | Server-Durchstich und Sichtbarkeit in der Pflege: `e2e/import-schichtzyklus.spec.mjs` Z1/Z2 (geschrieben, Lauf siehe PR); Dialog im Browser: Z3a (Tastatur, Escape, voller Weg bis Übernahme) und Z3b (axe ohne Ausnahmen, hell und dunkel), lokal 1024x768 grün; Rollen des Knopfs: `import-schicht-einhaengen.test.js` |
+| S01 | Upload → Analyse → Vorschau mit Prüfzeitraum (Prüfung im Faden) → Übernahme; Modell und Zuordnungen mit Server-Stempel; nur Geplantes geändert; Protokoll ohne Namen | Plan/Anwenden (`import-schichtzyklus-uebernahme.test.js`, Abschnitt Mutationen) | belegt (`import-schichtzyklus-uebernahme.test.js` „Ablauf“) | Server-Durchstich und Sichtbarkeit in der Pflege: `e2e/import-schichtzyklus.spec.mjs` Z1/Z2 (lokal grün, Kopf 7545d155: 18 passed, 1024x768, 1 Arbeiter; Lauf siehe `IMPORT-RESTLISTE-2026-12.md` §6); Dialog im Browser: Z3a (Tastatur, Escape, voller Weg bis Übernahme) und Z3b (axe ohne Ausnahmen, hell und dunkel), lokal 1024x768 grün; Rollen des Knopfs: `import-schicht-einhaengen.test.js` |
 | S02 | Modell/Zeile mit Arbeitszeitbefund nur ausdrücklich; unzulässige Wahl 422; veraltete Bestätigung 409 | – | belegt | teilweise (`e2e/import-schichtzyklus.spec.mjs` E5, E6a/b: Vorschau fehlt und veraltet 409 mit Meldung und Rückfall); **nicht im Browser:** Arbeitszeitbefund nur ausdrücklich, unzulässige Wahl 422 |
 | S03 | Rückwirkung (Beginn heute): Vorgabe klären, ausdrücklich 422 | – | belegt | belegt (`e2e/import-schichtzyklus.spec.mjs` E3: Rückwirkung, Beginn heute) |
 | S04 | Zeitraum ungültig, Beginn außerhalb, Prüfumfang > 20.000 Personentage | Zeitraumtexte (`import-schicht-oberflaeche.test.js`) | belegt | belegt (`e2e/import-schichtzyklus.spec.mjs` E1, E2, E4, T1: Zeitraum ungültig, Beginn außerhalb, Prüfumfang zu groß) |
