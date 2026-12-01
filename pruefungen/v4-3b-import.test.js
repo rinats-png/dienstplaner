@@ -63,6 +63,17 @@ const EINHAENGUNG = { datei: "src/ansichten/import.jsx", zeilen: [
   '  if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={() => window.location.reload()} />;',
   '              {schnittstelle && (darf(sitz, "org.edit") || darf(sitz, "pattern.edit")) && <Btn kind="quiet" onClick={() => setSchicht(true)}>Schichtmodelle aus Datei</Btn>}'] };
 
+/** Dokumentierte Abweichung von der Basis (P-1, docs/acc45/IMPORT-RESTLISTE-2026-12.md; Betreiber 01.12.2026: nicht sicherheitsrelevante
+    Pins bei begrenztem Umfang genehmigt; 243 → 247 Zeilen): die vier Zeilen der Hinweisliste zur Datei im Schritt „Prüfen“ (feste Sätze
+    aus src/lib/import-ablauf.js `dateiHinweiseText`, kein Text des Servers). Weder Radius noch Farbliteral (Farbe C.warn aus der Palette);
+    die Rückrechnung entfernt sie wie EINHAENGUNG (jede Zeile genau einmal) und prüft danach byte-gleich zur Basis. */
+const DATEI_HINWEISE = { datei: "src/ansichten/import-datei.jsx", zeilen: [
+  'import { dateiHinweiseText } from "../lib/import-ablauf.js";',
+  "  const dateiHinweise = dateiHinweiseText(z.dateiHinweise, z.format);",
+  '    {dateiHinweise.length > 0 && <ul aria-label="Hinweise zur Datei" style={{ margin: "0 0 14px", paddingLeft: 18, fontSize: 13, color: C.warn, lineHeight: 1.55 }}>',
+  "      {dateiHinweise.map((t) => <li key={t}>{t}</li>)}</ul>}"] };
+const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE];
+
 /** Begründete Ausnahmen (V4-3d): rote Tönungen ohne Token, das Kontrast UND Fehlertönung hält. */
 const AUSNAHMEN = [
   { datei: "src/ansichten/import.jsx", wo: "Prüfpunkt „nein“", literal: "rgba(179,38,30,.12)", rgb: [179, 38, 30], a: 0.12 },
@@ -87,9 +98,9 @@ function rueckgerechnet(datei) {
   });
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   const NL = "\n";
-  if (datei === EINHAENGUNG.datei) {
-    for (const z of EINHAENGUNG.zeilen) {
-      if (t.split(z + NL).length !== 2) throw new Error("Einhängezeile nicht genau einmal: " + z);
+  for (const abw of ABWEICHUNGEN.filter((x) => x.datei === datei)) {
+    for (const z of abw.zeilen) {
+      if (t.split(z + NL).length !== 2) throw new Error("Abweichungszeile nicht genau einmal: " + z);
       t = t.replace(z + NL, () => "");
     }
   }

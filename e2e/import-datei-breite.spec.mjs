@@ -9,9 +9,11 @@
    Projekt 1024x768:
      B0  Einrichtung: Leitung meldet sich erstmals im Browser an.
      B1  F02 UTF-8 mit BOM (erste Spalte „Personalnummer“ wird zugeordnet), F04 TSV, F03 Windows-1252 mit Umlauten: Umlaute stehen
-         richtig in der Prüfansicht und nach der Übernahme im Bestand.
+         richtig in der Prüfansicht und nach der Übernahme im Bestand; bei F03 steht der Hinweis „nicht als UTF-8 gespeichert“ (P-1),
+         bei F02/F04 kein Hinweis.
      B2  F06 XLS (BIFF) und F08 XLSX im Datumssystem 1904: echte Datumszellen ergeben nach der Übernahme genau die Kalendertage der
-         Datei (keine Verschiebung um vier Jahre), Zahl mit Nachkommastelle bleibt.
+         Datei (keine Verschiebung um vier Jahre), Zahl mit Nachkommastelle bleibt; bei F08 steht der Hinweis „Datumssystem 1904“ (P-1),
+         bei F06 kein Hinweis.
      B3  F10 doppelte Personalnummer in der Datei (auch in anderer Schreibweise): beide Zeilen „klären“, „neu“ nicht wählbar,
          Meldung je Zeile; die Übernahme legt nur die eindeutige Zeile an.
      B4  F09 Text, der wie eine Formel beginnt (=, @), und F18 unbekannte Spalte: Text bleibt unverändert Text, nichts wird
@@ -80,6 +82,10 @@ const fertig = (blatt) => blatt.locator(".btn-primary").filter({ hasText: "Ferti
 const csv = (zeilen, kodierung = "utf8") => Buffer.from(zeilen.join("\n") + "\n", kodierung);
 const kennzahl = (blatt, name) => blatt.getByText(name, { exact: true }).locator("xpath=..");
 const zeile = (blatt, text) => blatt.getByRole("row").filter({ hasText: text });
+/** Hinweisliste zur Datei im Schritt „Prüfen“ (P-1): feste Sätze, ohne Dateinamen. */
+const hinweisListe = (blatt) => blatt.getByRole("list", { name: "Hinweise zur Datei" });
+const ZEICHENSATZ_SATZ = /nicht als UTF-8 gespeichert und wurde als Windows-1252 gelesen\. Bitte Umlaute/;
+const SATZ_1904 = /Datumssystem 1904/;
 const hochladen = (blatt, name, buffer) => blatt.getByLabel("Datei für den Personalimport").setInputFiles({ name, mimeType: "application/octet-stream", buffer });
 
 /** Importieren → „Datei hochladen“ → der Dateidialog. Steht das Blatt „Personal importieren“ noch offen, nur der zweite Schritt. */
@@ -167,6 +173,7 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
       csv(["Personalnummer;Nachname;Vorname;Einheit", `BR-0201;Bom-${MK};Bea;${E}`])]));
     await expect(zeile(blatt, `Bom-${MK}, Bea`)).toBeVisible();
     await expect(blatt.getByLabel("Spalte für Personalnummer")).toHaveValue("0");
+    await expect(hinweisListe(blatt), "F02 UTF-8 mit BOM: kein Zeichensatz-Hinweis").toHaveCount(0);
     await expect(zeile(blatt, `Bom-${MK}, Bea`)).toContainText("BR-0201");
     await abbrechen(blatt);
     /* F04: Tabulator als Trennzeichen. */
@@ -175,6 +182,7 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
       `BR-0212\tTab-Zwei-${MK}\tTom\t${E}`]));
     await expect(zeile(blatt, `Tab-Eins-${MK}, Tia`)).toBeVisible();
     await expect(zeile(blatt, `Tab-Zwei-${MK}, Tom`)).toBeVisible();
+    await expect(hinweisListe(blatt), "F04 TSV (UTF-8): kein Hinweis").toHaveCount(0);
     await abbrechen(blatt);
     /* F03: Windows-1252 (Excel „CSV (Trennzeichen-getrennt)“): Umlaute und ß bleiben erhalten, bis in den Bestand. */
     blatt = await dateiDialog(page);
@@ -183,6 +191,9 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     await expect(zeile(blatt, `Müller-${MK}, Jörg`)).toBeVisible();
     await expect(zeile(blatt, `Weiß-${MK}, Änne`)).toBeVisible();
     await expect(blatt).not.toContainText("�");
+    /* P-1: der Parser-Hinweis ZEICHENSATZ_ERSATZ ist sichtbar (vorher nur im Zustand), ohne Dateinamen. */
+    await expect(hinweisListe(blatt).getByRole("listitem")).toHaveText([ZEICHENSATZ_SATZ]);
+    await expect(hinweisListe(blatt)).not.toContainText("ansi");
     await uebernehmen(blatt, 2);
     await expect.poll(async () => (await personen()).length, { timeout: 20000 }).toBe(C.anzahl + 2);
     await seiteZu(page, v);
@@ -193,7 +204,7 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     C.anzahl += 2;
   });
 
-  test("B2 F06 XLS und F08 XLSX 1904: Datumszellen ergeben genau die Kalendertage der Datei", async ({ page }) => {
+  test("B2 F06 XLS und F08 XLSX 1904: Datumszellen ergeben genau die Kalendertage der Datei", async ({ page }, testInfo) => {
     const E = C.einheit.name;
     const t1 = tag(-400), t2 = tag(-35), t3 = tag(-1500), t4 = tag(-9);
     const v = await schreibvorgaengeVerfolgen(page);
@@ -202,12 +213,18 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     await hochladen(blatt, "alt.xls", mappe({ Personal: [["Personalnummer", "Nachname", "Vorname", "Einheit", "Eintritt", "Wochenstunden"],
       ["BR-0301", `Xls-Eins-${MK}`, "Xia", E, t1.zelle, 38.5], ["BR-0302", `Xls-Zwei-${MK}`, "Xan", E, t2.zelle, 20]] }, "xls", { cellDates: true }));
     await expect(zeile(blatt, `Xls-Eins-${MK}, Xia`)).toBeVisible();
+    await expect(hinweisListe(blatt), "F06 XLS (System 1900): kein Hinweis").toHaveCount(0);
     await uebernehmen(blatt, 2);
     blatt = await dateiDialog(page);
     await hochladen(blatt, "mac.xlsx", mappe({ Personal: [["Personalnummer", "Nachname", "Vorname", "Einheit", "Eintritt", "Wochenstunden"],
       ["BR-0311", `Mac-Eins-${MK}`, "Mia", E, t3.zelle, 30], ["BR-0312", `Mac-Zwei-${MK}`, "Mo", E, t4.zelle, 12.5]] },
     "xlsx", { cellDates: true }, { date1904: true }));
     await expect(zeile(blatt, `Mac-Eins-${MK}, Mia`)).toBeVisible();
+    /* P-1: DATUMSSYSTEM_1904 ist sichtbar. */
+    await expect(hinweisListe(blatt).getByRole("listitem")).toHaveText([SATZ_1904]);
+    /* axe mit sichtbarer Hinweisliste. Hier (nicht in B1), weil der Betrieb erst ab B1 Personal hat: im leeren Betrieb meldet axe
+       unter dem Dialog die Karte „Erster Schritt“ (Befund P-2, eigener PR). */
+    await axePruefen(page, testInfo, "import-datei-hinweise");
     await uebernehmen(blatt, 2);
     await expect.poll(async () => (await personen()).length, { timeout: 20000 }).toBe(C.anzahl + 4);
     await seiteZu(page, v);

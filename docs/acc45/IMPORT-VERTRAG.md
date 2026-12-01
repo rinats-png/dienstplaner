@@ -45,7 +45,7 @@ parseDatei({ buffer, name, grenzen }) → Promise<
   ohne Inhalt ergeben `NICHT_UNTERSTUETZT`; ein doppelter Tabellenstrom `BESCHAEDIGT` (Review 561dd32, H2a–d). XML/HTML, ZIP64, mehrteilige Archive.
 
 Alles Unbekannte ergibt `UNBEKANNTES_FORMAT`. Weicht die Endung vom erkannten Format ab, wird trotzdem nach Inhalt gelesen und der Hinweis
-`ENDUNG_ABWEICHEND` gesetzt (die Endung erscheint darin höchstens mit 10 Zeichen).
+`ENDUNG_ABWEICHEND` gesetzt. Der Hinweis nennt nur das erkannte Format, keinen Teil des Dateinamens, auch nicht die Endung (E-4, 2026-12-01: die „Endung“ ist alles nach dem letzten Punkt und kann ein Namensteil sein; vorher bis zu 10 Zeichen).
 **Abgleich nach dem Lesen**: SheetJS muss im erkannten Format gelesen haben (`bookType` `"xlsx"` bei xlsx, kein `bookType` bei xls); sonst
 `BESCHAEDIGT`. Bei xlsx muss jedes Blatt der Mappe gelesen worden sein; ein nicht lesbares Blatt wird nicht still leer geliefert (`BESCHAEDIGT`,
 bzw. `NICHT_UNTERSTUETZT`, wenn es auf einen `.bin`-Teil verwies).
@@ -243,6 +243,8 @@ enthält die Datei insgesamt keine Daten → Fehler `LEER`. Vollständig leere Z
 `LEERE_ZEILEN_ENTFERNT`, `LEERE_SPALTEN_ENTFERNT`, `LEERES_BLATT`, `ENDUNG_ABWEICHEND`, `ZEICHENSATZ_ERSATZ`, `MAKROS_VERWORFEN`
 (xlsm/vbaProject.bin, VBA in XLS: nichts wird ausgeführt oder übernommen), `EXTERNE_VERWEISE_IGNORIERT` (`xl/externalLinks`),
 `EINGEBETTETE_OBJEKTE_IGNORIERT`, `AUSGEBLENDETES_BLATT` (Blatt wird trotzdem geliefert), `DATUMSSYSTEM_1904` (Datumswerte auf 1900 normiert, Zusatzfeld `datumssystemQuelle: "1904"`, siehe 6).
+Anzeige (P-1, 2026-12-01): Der Dateiimport zeigt im Schritt „Prüfen“ eine Liste „Hinweise zur Datei“ mit **festen Sätzen je Code**
+(`src/lib/import-ablauf.js` `dateiHinweiseText`), nie `nachricht` des Servers; die Bereinigungs-Hinweise (`LEERE_*`, `LEERES_BLATT`) und unbekannte Codes erscheinen nicht.
 `MAKROS_VERWORFEN` wird nur bei echten Makro-Bestandteilen gesetzt: Eintrag `vbaProject.bin`, oder in `[Content_Types].xml`
 ein `ContentType="application/vnd.ms-office.vbaProject"`. Die Arbeitsmappe mit Makro-Typ `application/vnd.ms-excel.sheet.macroEnabled.main+xml`
 wird seit imp-2-fix4 nicht mehr mit Hinweis durchgelassen, sondern mit `NICHT_UNTERSTUETZT` abgewiesen (E4-Entscheidung).

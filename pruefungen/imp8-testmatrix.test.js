@@ -444,6 +444,7 @@ describe("IMP-8 Größen- und Grenzfälle (F14–F16)", { timeout: 180000 }, () 
 describe("IMP-8 Dateinamen, Spalten, nicht unterstützte Formate (F17–F20)", { timeout: 180000 }, () => {
   const NAMEN = ["../../../etc/passwd", "..\\..\\windows\\boot.ini", "x\u0000.csv", "‮fdp.csv", `${"a".repeat(5000)}.xlsx`,
     "CON.csv", "personal.csv;rm -rf", "daten.<img src=x onerror=alert(1)>", "x.xlsx"];
+  const ENDUNG_SATZ = "Die Dateiendung passt nicht zum Inhalt; die Datei wurde als CSV gelesen.";
   it("F17 [Unit] Dateiname steuert nie die Erkennung: derselbe Inhalt gibt bei jedem Namen dasselbe Ergebnis; Hinweise tragen keinen langen Namen", async () => {
     const roh = F.fixture("f01-gueltig.csv");
     const basis = await parseDatei({ buffer: roh, name: "f01.csv" });
@@ -455,9 +456,9 @@ describe("IMP-8 Dateinamen, Spalten, nicht unterstützte Formate (F17–F20)", {
       const s = JSON.stringify(r.hinweise);
       expect(s).not.toMatch(/passwd|boot\.ini|onerror/);
       expect(s.length).toBeLessThan(2000);
-      for (const h of r.hinweise) {   // Vertrag §2: die Endung erscheint höchstens mit 10 Zeichen
-        const m = /Dateiendung „([^“]*)“/.exec(h.nachricht);
-        if (m) expect(m[1].replace(/^.|…$/g, "").length).toBeLessThanOrEqual(10);
+      for (const h of r.hinweise) {   // Vertrag §2 (E-4, 2026-12-01): der Hinweis nennt nur das Format, keinen Teil des Namens
+        if (h.code === "ENDUNG_ABWEICHEND") expect(h.nachricht).toBe(ENDUNG_SATZ);
+        expect(h.nachricht).not.toContain("„.");
       }
     }
   });
@@ -466,8 +467,8 @@ describe("IMP-8 Dateinamen, Spalten, nicht unterstützte Formate (F17–F20)", {
       const r = await hochladen(F.fixture("f01-gueltig.csv"), name);
       expect(r.status, name.slice(0, 20)).toBe(201);
       for (const h of r.hinweise || []) {
-        const m = /Dateiendung „([^“]*)“/.exec(h.nachricht);
-        if (m) expect(m[1].replace(/^.|…$/g, "").length).toBeLessThanOrEqual(10);
+        if (h.code === "ENDUNG_ABWEICHEND") expect(h.nachricht).toBe(ENDUNG_SATZ);
+        expect(h.nachricht).not.toContain("„.");
       }
       expect(JSON.stringify(r)).not.toMatch(/passwd|boot\.ini|onerror/);
       V._zuruecksetzen();
