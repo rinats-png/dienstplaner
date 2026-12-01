@@ -26,12 +26,13 @@ import { DATEN_PRAEFIX, MARKER_VAR, MARKER_WERT } from "./module-freigabe.mjs";
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const MODULE_PORT = Number(process.env.E2E_MODULE_PORT || PORT + 3);
 export const MODULE_BASIS = `http://127.0.0.1:${MODULE_PORT}`;
-/** Umgebungsvariable mit { basis, raeume: { <Projekt>: { raum, codes } } } für die Testprozesse (nie ausgegeben). */
+/** Umgebungsvariable mit { basis, raeume: { <Projekt>: { raum, codes } }, rest: { <Projekt>: { raum, codes } } } für die Testprozesse (nie
+    ausgegeben). `raeume`: e2e/branchenmodule-ablauf.spec.mjs; `rest`: e2e/branchenmodule-rest.spec.mjs (eigene Räume, kein gemeinsamer Zustand). */
 export const MODULE_UMGEBUNG_VAR = "CENTRIC_E2E_MODULE";
 /** Die Projekte, in denen e2e/branchenmodule-ablauf.spec.mjs läuft: Tablet quer (1024x768) und Telefon (390x844). */
 export const MODULE_PROJEKTE = Object.freeze(["1024x768", "390x844"]);
 /** Raumname je Projekt. */
-export const moduleRaum = (projekt) => `e2e-module-${String(projekt).toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`;
+export const moduleRaum = (projekt, teil = "") => `e2e-module-${teil ? `${teil}-` : ""}${String(projekt).toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`;
 
 /** Die Umgebung im Testprozess (null: nicht gestartet, z. B. Staging-Gate mit fremdem Container). */
 export function moduleUmgebung(env = process.env) {
@@ -64,12 +65,13 @@ export async function moduleTestumgebungStarten({ versatz, weg, projekte = MODUL
   const admin = "e2e-module-admin-" + zufall();
   const pfeffer = "e2e-module-pfeffer-" + zufall();
   const raeume = Object.fromEntries(projekte.map((p) => [p, moduleRaum(p)]));
+  const restRaeume = Object.fromEntries(projekte.map((p) => [p, moduleRaum(p, "rest")]));
   const umg = moduleServerUmgebung({ daten, dist, admin, pfeffer, versatz });
   const seedEnv = { ...umg };
   delete seedEnv[MARKER_VAR];
   const geheim = await mkdtemp(path.join(tmpdir(), "centric-e2e-modulcodes-")); weg.push(geheim);
   const codedatei = path.join(geheim, "codes.json");
-  execFileSync(process.execPath, [path.join(WURZEL, "e2e", "module-seed.mjs"), codedatei, ...Object.values(raeume)], { cwd: WURZEL, env: seedEnv, stdio: "ignore" });
+  execFileSync(process.execPath, [path.join(WURZEL, "e2e", "module-seed.mjs"), codedatei, ...Object.values(raeume), ...Object.values(restRaeume)], { cwd: WURZEL, env: seedEnv, stdio: "ignore" });
   const codes = JSON.parse(readFileSync(codedatei, "utf8"));
   const srv = spawn(process.execPath, moduleServerArgumente(), { cwd: WURZEL, stdio: ["ignore", "ignore", "pipe"], env: umg });
   let fehlerLog = "";
@@ -81,7 +83,8 @@ export async function moduleTestumgebungStarten({ versatz, weg, projekte = MODUL
       try { da = (await fetch(MODULE_BASIS + "/gesund")).ok; } catch { await new Promise((r) => setTimeout(r, 200)); }
     }
     if (!da) throw new Error("Testserver der Module startet nicht" + (fehlerLog ? `: ${fehlerLog.split("\n").find((z) => /Error|Fehler/.test(z)) || ""}`.slice(0, 200) : ""));
-    const umgebung = { basis: MODULE_BASIS, raeume: Object.fromEntries(Object.entries(raeume).map(([p, r]) => [p, { raum: r, codes: codes[r] }])) };
+    const je = (rs) => Object.fromEntries(Object.entries(rs).map(([p, r]) => [p, { raum: r, codes: codes[r] }]));
+    const umgebung = { basis: MODULE_BASIS, raeume: je(raeume), rest: je(restRaeume) };
     process.env[MODULE_UMGEBUNG_VAR] = JSON.stringify(umgebung);
     return { umgebung, aufraeumen };
   } catch (x) {
