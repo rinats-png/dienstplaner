@@ -821,6 +821,16 @@ describe("RECHTEMATRIX.md, Fußnoten", () => {
     expect(sichten.BR.betrieb.sichtIstDaten).toEqual({ umfang: "keine" });
     expect(sichten.MA.betrieb.sichtIstDaten).toEqual({ umfang: "eigene", person: "m0" });
   });
+  it("³³ persönliche Einstellungen: an fremden Personen nur in der Vollausgabe mit Sicherungsschlüssel; die eigene Person sieht ihre in jeder Rolle", () => {
+    const felder = ["weckzeit", "benachrichtigung", "thema", "dichte", "kontrastmodus", "feldmodus", "tour", "einfuehrung", "handbuch",
+      "startansicht", "wenigerBewegung"];
+    for (const k of ["MA", "BR", "SV", "PL", "LT", "KU", "BT", "VA-LT"])
+      for (const f of felder) expect(mk(`EINSTELLUNG-${f}-B1`)(sichten[k]), `${k} b1.${f}`).toBe(false);
+    for (const f of felder) expect(mk(`EINSTELLUNG-${f}-B1`)(sichten["VA-SK"]), `VA-SK b1.${f}`).toBe(true);
+    /* Die eigene Person (b1 als Planung angemeldet) sieht alle ihre Einstellungen. */
+    const eigen = bestandFuerRolle(bestand(), { rolle: "planer", person: "b1", betrieb: 0 }).mandanten[0];
+    for (const f of felder) expect(hat(personIn(eigen, "b1"), f), `eigene b1.${f}`).toBe(true);
+  });
   it("oben: alle Rollen außer dem Betreiber nur Zähler, Sitzungsmarke und genau den eigenen Betrieb", () => {
     for (const k of ["MA", "BR", "SV", "PL", "LT", "KU"]) {
       const v = JSON.parse(sichten[k].json);
@@ -871,6 +881,10 @@ describe("Rundreise: gefilterte Sicht zurück — nichts verloren, nichts Verbor
     "Notfallangabe (notfall)": anB1("notfall", "ANGRIFF"),
     "Notfallkontakt": anB1("notfallkontakt", "ANGRIFF"),
     "Kalendergeheimnis": anB1("kalenderGeheim", "ANGRIFF"),
+    /* Fußnote ³³ (2026-12-01): persönliche Anzeige- und Benachrichtigungseinstellungen fremder Personen. */
+    "Anzeigeeinstellung (thema)": anB1("thema", "ANGRIFF"),
+    "Barrierefreiheit (wenigerBewegung)": anB1("wenigerBewegung", "ANGRIFF"),
+    "Weckruf (weckzeit)": anB1("weckzeit", { aktiv: "ANGRIFF" }),
     "frühere Anmeldeadresse": anB1("emailVorher", "angriff@x.de"),
     "Betriebsnotiz": (m) => { m.notiz = "ANGRIFF"; return true; },
   };

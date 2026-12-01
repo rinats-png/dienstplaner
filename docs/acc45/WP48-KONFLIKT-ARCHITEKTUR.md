@@ -385,12 +385,12 @@ Die Oberfläche bleibt unverändert (die Einstellung war richtig, der Server fal
 `akt.setzeWeckzeit`, gelesen von `src/lib/verfuegbarkeit.js`) und `benachrichtigung` stehen ebenfalls in `EIGENE_PERSON`,
 aber nicht in `SELBST_FELDER` — der Weckruf von Beschäftigten geht beim Speichern still verloren, die
 Schichtverantwortung bekäme 403. Vorschlag: gleiche Behebung nach kurzer fachlicher Bestätigung (gehören sie nur der
-Person, oder legt der Betrieb sie fest?).
+Person, oder legt der Betrieb sie fest?). **Entschieden 2026-12-01, umgesetzt: 12.4.**
 
 **Weiterer Befund (nur Vorschlag):** `startansicht` und `wenigerBewegung` werden nirgends gelesen (`git grep` über `src/`:
 nur `einstellungen.jsx`); die Anwendung öffnet nicht mit der gewählten Startansicht und folgt bei Bewegung nur
 `prefers-reduced-motion`. Behebung braucht Änderungen außerhalb dieser Arbeit (u. a. `App.jsx`); `einstellungen.jsx` ist
-gepinnt.
+gepinnt. **Stand 2026-12-01: begründet offen, 12.4.**
 
 ### 12.2 Nebenbefund `vollPersonSicht`: Anzeigeeinstellungen fremder Personen bei Planung und Leitung — nur Analyse
 
@@ -422,7 +422,7 @@ Bedürfnisse der Barrierefreiheit zulassen. Einordnung im Sinne der RECHTEMATRIX
 | **B** (Empfehlung) | Anzeigeeinstellungen (dazu `weckzeit`, `benachrichtigung`) in `VOLL_PERSON_WEG` aufnehmen — wie `pushSchluessel`/`zustellung` seit Commit 4 | GET liefert sie Planung/Leitung nur noch an der eigenen Person; `vollRueckfuellen` füllt sie für fremde Personen aus dem Gespeicherten (Überschreiben/Entfernen nicht mehr möglich); Datenexport der Leitung (VA-LT, `EXPORT_PERSON.leitung`, für alle Personen gleich) ohne diese Felder, bei der Wiederherstellung durch die Leitung bleiben sie wie heute gespeichert (kein Zurückdrehen); Vollausgabe mit Sicherungsschlüssel unverändert; RECHTEMATRIX-Zeile (PL/LT/VA-LT → –), `pruefungen/rechtematrix-zeilen.test.js` und Test C mit ändern. Zusammenführung der Teilspeicherung unberührt (sie arbeitet auf der Sicht der Rolle) | S–M |
 | **C** | nur die Lesesicht kürzen, Schreibweg und Vollausgabe unverändert | **nicht empfohlen**: `vollRueckfuellen` hielte fehlende sichtbare Felder für entfernt — jedes Speichern von Planung/Leitung entfernte die Einstellungen aller fremden Personen | — |
 
-**Nicht geändert:** Sichtbarkeit und Rechte bleiben wie sie sind (Rollenmodell-/Datenschutzentscheidung des Betreibers).
+**Nicht geändert (Stand 2026-11-30):** Sichtbarkeit und Rechte bleiben wie sie sind (Rollenmodell-/Datenschutzentscheidung des Betreibers). **Betreiberentscheidung 2026-12-01: Option B — umgesetzt, 12.4.**
 
 ### 12.3 Läufe (2026-11-30, `TZ=UTC`, `--maxWorkers=1`, ein Lauf nach dem anderen)
 
@@ -437,3 +437,77 @@ Bedürfnisse der Barrierefreiheit zulassen. Einordnung im Sinne der RECHTEMATRIX
 | `eslint` (geänderte Dateien), `tsc -p jsconfig.json` | ohne Befund |
 | Browser `e2e/teilkonflikt.spec.mjs`, Projekt 1024x768 | grün |
 | Browser `e2e/teilweg-echtserver.spec.mjs`, Projekt 1024x768 | Prüfablauf durchlaufen, danach rot im Abschluss der Testhilfe (`e2e/hilfen.mjs`, axe auf Meldungsstreifen): Kontrast des Streifens „Entschieden — wird gespeichert. Rückgängig“ (`.toast`, serious color-contrast). **Vorbestehend:** auf der unveränderten Basis 5d2d90e6 identisch rot; nicht durch diese Arbeit verursacht, nicht gelockert |
+
+
+### 12.4 Umsetzung der Betreiberentscheidung 2026-12-01 (Branch `acc45/anzeige-einstellungen-sicht`)
+
+**Entscheidung:** (1) Option B aus 12.2; (2) `weckzeit` und `benachrichtigung` in `SELBST_FELDER`, ohne den Versand zu
+aktivieren; Wirkung von `startansicht`/`wenigerBewegung` nur ohne gepinnte Datei oder mit begrenztem Pin.
+
+**Ein Katalog:** `server/lib/sicht.mjs` `EIGENE_EINSTELLUNGEN` = `kontrastmodus`, `feldmodus`, `thema`, `dichte`, `tour`,
+`einfuehrung`, `handbuch`, `startansicht`, `wenigerBewegung`, `weckzeit`, `benachrichtigung`. Er steht vollständig in
+`VOLL_PERSON_WEG`. Damit gilt an **fremden** Personen für Planung, Leitung und Kundenrolle (auch als Demo, gleiche Sicht):
+- **Lesen** (`vollPersonSicht`/`betriebSichtVoll`): nicht mehr ausgeliefert. Die eigene Person bekommt sie weiter vollständig
+  (`PERSONENFELDER`).
+- **Schreiben** (`vollRueckfuellen`): aus dem gespeicherten Stand; Setzen, Leeren und Weglassen bleiben wirkungslos.
+- **Neue Person** über Planung/Leitung: die Einstellungen werden nicht übernommen (wie `pushSchluessel`); die Person
+  setzt sie selbst. Kein Leser ist betroffen (der Server liest sie nicht, die Oberfläche nur an `sitz.person`).
+- **Datenexport der Leitung** (`EXPORT_PERSON.leitung`, für alle Personen gleich, auch die eigene): ohne sie.
+  **Vollausgabe mit Sicherungsschlüssel:** mit ihnen (unverändert).
+- **Wiederherstellung durch die Leitung** (`betriebWiederherstellen`): an fremden Personen bleiben sie wie heute (kein
+  Zurückdrehen), an der eigenen kommen sie aus der Sicherung.
+- **Teilspeicherung/Konfliktauflösung (#700):** arbeitet auf der Sicht der Rolle — eine Frage zu fremden persönlichen
+  Einstellungen kann nicht mehr entstehen. In der Oberfläche getrennt benannt: `PERSOENLICHE_EINSTELLUNGEN` („Anzeigeeinstellung
+  von …“) und neu `PERSOENLICHE_BENACHRICHTIGUNG` („Benachrichtigungseinstellung von …: Weckruf zur Schicht“, Hinweis
+  „Betrifft nur Erinnerungen an diese Person, keine Personaldaten.“); beide zusammen = `EIGENE_EINSTELLUNGEN` (Test C).
+- **Planer-Projektion:** unverändert und konsistent — alle Felder in `BASIS_OHNE_PERSONENFELDER`, keines in
+  `PLANER_PERSONENFELDER`. `PLANER_NIE_PERSONENFELDER` (Betreiberliste vom 29.11., exakt geprüft) bleibt unverändert; die
+  Felder gehen schon über die Positivliste nie an den Planer (geprüft in `pruefungen/anzeige-einstellungen-sicht.test.js`).
+
+**Schreibrecht der eigenen Person:** `weckzeit` und `benachrichtigung` in `server/lib/rechte.mjs` `SELBST_FELDER`. Vorher
+gingen sie für Beschäftigte still verloren, die Schichtverantwortung bekam 403. **Kein Versand:** der Server liest beide
+Felder nirgends (nur Sicht, Recht und Ersteinrichtung `provisionierung.mjs`); Mail/Push-Schalter unverändert aus, kein neuer
+Sender oder Zustellweg. Der Betriebsrat schreibt weiter nirgends (unverändert), der Betreiber sieht Personen nur als
+Abrechnungsgerüst — keine Rechteausweitung.
+
+**Rollenmatrix (geprüft in `pruefungen/anzeige-einstellungen-sicht.test.js`):**
+
+| Rolle | eigene lesen | eigene setzen | fremde lesen | fremde setzen/leeren |
+|---|---|---|---|---|
+| Leitung, Planung, Kundenrolle, Demo (Leitung mit `demo`) | ✓ | ✓ | – | wirkungslos |
+| Schichtverantwortung | ✓ | ✓ | – | abgewiesen (403) |
+| Beschäftigte | ✓ | ✓ | – | wirkungslos |
+| Betriebsrat | ✓ | – (schreibt nirgends, unverändert) | – | – |
+| Betreiber | – (keine Person) | – | – | – |
+
+Mandantentrennung: keine Sicht aus Betrieb A nennt Betrieb B; Schreiben in A lässt B bytegleich.
+RECHTEMATRIX.md: Zeile „Einstellungen der Anwendung an der Person“ PL/LT/VA-LT auf –, Fußnote ³³;
+`pruefungen/rechtematrix-zeilen.test.js`: Zellen, Fußnote ³³, verborgene Werte `thema`/`wenigerBewegung`/`weckzeit` in der
+Rundreise aller schreibenden Rollen. Mutanten KD20 (`weckzeit`/`benachrichtigung` aus `SELBST_FELDER`), KD21/KD22 (Option B
+zurückgenommen) in `werkzeug/wp48-mutanten.mjs`.
+
+**Wirkung von `startansicht`/`wenigerBewegung` — begründet offen.** Gelesen werden müssten sie in `src/App.jsx`
+(Anfangsansicht `useState("start")`, Klasse an der Wurzel für reduzierte Bewegung neben `@media (prefers-reduced-motion)`).
+`src/App.jsx` ist über die V4-3b-Basis (`pruefungen/fixtures/v4-radiusstufen-basis.json`, Schnitte „Querschnitt/Bausteine“
+Teil 1 und 2, Rückrechnung auf den Basis-Quelltext per SHA-256) byte-gepinnt; jede Änderung verlangt eine neue
+Basis-Festlegung für die ganze Querschnittsdatei (Erzeuger `werkzeug/v4-radiusstufen-basis.mjs`, „nicht von Hand ändern“).
+Das ist kein begrenzter Pin. `src/ansichten/einstellungen.jsx` ist ebenfalls gepinnt; nicht gepinnte Module (z. B.
+`src/app/aktionen/einstellungen.js`) wirken nur beim Umschalten, nicht beim Laden. **Pin-Antrag:** `src/App.jsx` — zwei
+kleine Leser (Anfangsansicht aus `sitz.person.startansicht`, sofern `ansichtErlaubt`; Klasse `weniger-bewegung` mit denselben
+Regeln wie der `prefers-reduced-motion`-Block) samt neuer Basis-Festlegung der beiden Querschnitt-Schnitte und unabhängiger
+Prüfung. Bis dahin verspricht die Einstellungsseite eine Wirkung, die nicht eintritt (unverändert seit vor #703).
+
+**Bewusst umgestellte Erwartung (Folge von Option B):** `pruefungen/wp48-konflikt-differenziert-echt.test.js` D1. Die Leitung
+sieht die Dichte der Planung nicht mehr; ihre Sicht auf das Personal ändert sich dadurch nicht, ihr Teil-POST geht ohne 409
+durch (vorher bei „PL zuerst“ 409 → zusammengeführt → 200). Die Dichte bleibt trotzdem erhalten (Rückfüllung), und die
+Planung bekommt weiterhin 409 → 200, wenn die Leitung zuerst speichert. Weniger Konflikte, kein stilles Überschreiben.
+`e2e/teilweg-echtserver.spec.mjs` (Schritt K: die Planung sieht die Änderung der Leitung) ist davon nicht betroffen.
+
+**Läufe 2026-12-01** (`TZ=UTC`, `--maxWorkers=1`, einzeln): `anzeige-einstellungen-sicht` 34/34, `sicht` 30, `sicht-schichtverantwortung`
+63, `sicht-planung-leitung` 43, `rechtematrix` 64, `rechtematrix-zeilen` 775, `wp48-konflikt-differenziert` 34,
+`wp48-konflikt-differenziert-echt` 18, `wp48-5-oberflaeche` 44, `wp48-rundweg` 31, `wp48-teilweg-testumgebung` 12,
+`intelligence-planer-projektion` 24, `intelligence-planer-auftrag` 23, `intelligence-planer-uebernahme` 33, `sicherungen` 33,
+`vollausgabe` 22, `wiederherstellung-schutz` 9, `kette-a-rundreise` 36, `doku` 7, `verdrahtung` 8, `ci-abdeckung` 9,
+`prozess-wachen` 15 — alle grün. Mutanten KD19–KD22 4/4 getötet. eslint/tsc ohne Befund. Browser 1024x768:
+`e2e/teilkonflikt.spec.mjs` und `e2e/teilweg-echtserver.spec.mjs` grün (der Kontrastbefund aus 12.3 trat auf dieser Basis
+nicht mehr auf).

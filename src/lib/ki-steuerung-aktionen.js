@@ -19,6 +19,7 @@ export function kiAbsichtAnwenden(s, absicht) {
   if (absicht.leitungPause) aus.leitungPause = { ...(s.leitungPause || {}), ...absicht.leitungPause };
   if (absicht.planerModus) aus.planerModus = { ...(s.planerModus || {}), ...absicht.planerModus };      // Planer-Oberfläche (WP-I7 Teil 6, Stufe 1)
   if (absicht.planerSchalter) aus.planerSchalter = { ...(s.planerSchalter || {}), ...absicht.planerSchalter };
+  if (absicht.systemSperre) aus.systemSperre = { ...(s.systemSperre || {}), ...absicht.systemSperre };   // Sperre durch das System: nur Aufheben (Leitung)
   return aus;
 }
 
@@ -32,6 +33,7 @@ export function kiSteuerungBestaetigt(absicht, stand) {
   if (absicht.leitungPause && !gleich(absicht.leitungPause, stand.leitungPause, "aktiv")) return false;
   if (absicht.planerModus && !gleich(absicht.planerModus, stand.planerModus, "modus")) return false;      // Planer-Oberfläche: Modus und Schalter wie der Server sie hält
   if (absicht.planerSchalter && !gleich(absicht.planerSchalter, stand.planerSchalter, "an")) return false;
+  if (absicht.systemSperre && !gleich(absicht.systemSperre, stand.systemSperre, "aktiv")) return false;
   if (absicht.funktionen) {
     for (const [id, w] of Object.entries(absicht.funktionen)) if (!gleich(w, (stand.funktionen || {})[id], "an")) return false;
   }
