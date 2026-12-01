@@ -2,7 +2,7 @@ diff --git a/.github/workflows/vorveroeffentlichung.yml b/.github/workflows/vorv
 new file mode 100644
 --- /dev/null
 +++ b/.github/workflows/vorveroeffentlichung.yml
-@@ -0,0 +1,453 @@
+@@ -0,0 +1,458 @@
 +# Vorveröffentlichung (Modell C): autonome Auslieferung von App und Website auf den EINEN Server,
 +# nur solange der Server in der Phase „vorveroeffentlichung“ steht (root-eigene Phasendatei, Forced Command).
 +#
@@ -11,12 +11,12 @@ new file mode 100644
 +#
 +# Auslöser: Merge einer Änderung an docs/acc45/vorab/AUSLIEFERUNG.json nach integration/release-v4 (kein main nötig,
 +# kein workflow_dispatch). Grenzen (per Prüfung festgenagelt, pruefungen/modell-c-workflow.test.js):
-+#   - Quelle: Vorfahr von integration/release-v4 ODER exakter Eintrag in docs/acc45/releases/vorab-quellen.txt
++#   - Quelle: Commit der ersten Elternkette von integration/release-v4 ODER exakter Eintrag in docs/acc45/releases/vorab-quellen.txt
 +#     (CODEOWNERS); kein Rückschritt hinter den aktiven Stand (außer Allowlist); CI des Quell-Commits grün
 +#     (benannte Gate-Jobs, alle abgeschlossen und erfolgreich).
 +#   - Bau ohne Repository-Code-Schritte (kein npm), ohne Cache, einziges Schreibrecht packages; Prüfung des Bilds per
 +#     Digest in einem eigenen Job nur mit Leserechten.
-+#   - Website nur, wenn das Archiv an der festen Quelle byte-gleich dem aus dem Quell-Commit gebauten dist ist.
++#   - Website nur als im Lauf aus dem Quell-Commit gebautes Archiv (website/archiv-bauen.sh), Artefakt dieses Laufs.
 +#   - Umgebung nur vorveroeffentlichung; nie die Umgebung der Kundenauslieferung, nie DEPLOY_*-Namen.
 +#   - ausliefern-vorab: kein Checkout, kein npm, kein uses:; Eingaben nur über env:; kein Ausdruck in run:.
 +#   - alle Actions mit SHA gepinnt, dieselben wie in deploy.yml.
@@ -129,16 +129,21 @@ new file mode 100644
 +          git cat-file -e "${QUELLE}^{commit}" || { echo "::error::Commit nicht im Repository"; exit 1; }
 +          liste="docs/acc45/releases/vorab-quellen.txt"
 +          erlaubt() { [[ -f "$liste" ]] && grep -v '^[[:space:]]*#' "$liste" | grep -qx "$1"; }
-+          if git merge-base --is-ancestor "$QUELLE" refs/remotes/origin/integration/release-v4; then
-+            echo "Quelle ist in integration/release-v4 enthalten"
++          # Nur Commits der ersten Elternkette (Merge-Commits und direkte Commits der Integration), nie Zwischen-Commits
++          # eines per Merge eingebrachten PR-Zweigs.
++          if git rev-list --first-parent refs/remotes/origin/integration/release-v4 | grep -qx "$QUELLE"; then
++            echo "Quelle liegt auf der ersten Elternkette von integration/release-v4"
 +          elif erlaubt "$QUELLE"; then
 +            echo "Quelle steht in $liste"
 +          else
-+            echo "::error::Quelle ist weder in integration/release-v4 enthalten noch in $liste freigegeben"; exit 1
++            echo "::error::Quelle liegt weder auf der ersten Elternkette von integration/release-v4 noch in $liste"; exit 1
 +          fi
-+          if [[ "$AKTIV" != "keiner" && "$AKTIV" != "$QUELLE" ]] && ! erlaubt "$AKTIV" && ! erlaubt "$QUELLE"; then
++          if [[ "$AKTIV" != "keiner" && "$AKTIV" != "$QUELLE" ]] && ! erlaubt "$QUELLE"; then
 +            git cat-file -e "${AKTIV}^{commit}" || { echo "::error::aktiver Commit unbekannt — Rückschritt nicht prüfbar"; exit 1; }
-+            git merge-base --is-ancestor "$AKTIV" "$QUELLE" || { echo "::error::Rückschritt: aktiver Stand $AKTIV ist kein Vorfahr der Quelle"; exit 1; }
++            untergrenze="$AKTIV"
++            # Aktiver Stand aus der Allowlist: Untergrenze ist sein gemeinsamer Stand mit der Integration.
++            if erlaubt "$AKTIV"; then untergrenze="$(git merge-base "$AKTIV" refs/remotes/origin/integration/release-v4)"; fi
++            git merge-base --is-ancestor "$untergrenze" "$QUELLE" || { echo "::error::Rückschritt: Quelle liegt hinter dem aktiven Stand"; exit 1; }
 +          fi
 +          echo "commit=$QUELLE" >>"$GITHUB_OUTPUT"
 +

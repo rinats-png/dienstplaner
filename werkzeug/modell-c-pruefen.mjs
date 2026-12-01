@@ -62,6 +62,7 @@ export function umgebungKoerper(/** @type {any} */ u) {
   const warte = regeln.find((/** @type {any} */ r) => r?.type === "wait_timer");
   const pruefer = regeln.find((/** @type {any} */ r) => r?.type === "required_reviewers");
   return {
+    can_admins_bypass: u?.can_admins_bypass,
     wait_timer: warte?.wait_timer ?? 0,
     prevent_self_review: pruefer?.prevent_self_review ?? false,
     reviewers: (pruefer?.reviewers ?? []).map((/** @type {any} */ x) => ({ type: x?.type, id: x?.reviewer?.id })),
@@ -69,27 +70,31 @@ export function umgebungKoerper(/** @type {any} */ u) {
   };
 }
 
+/** Erst lesen (scheitert das, ist nichts belegt ⇒ „unbekannt“), dann identisch schreiben (muss scheitern). */
+function lesenDannVersuch(/** @type {string} */ name, /** @type {() => any} */ lesen, /** @type {(stand: any) => void} */ schreib) {
+  let stand;
+  try { stand = lesen(); } catch (e) { return erg(name, "unbekannt", `Stand nicht lesbar, Probe nicht ausgeführt (${kurz(e)})`); }
+  return versuch(name, () => schreib(stand));
+}
+
 export function schreibversuche(gh = ghStandard) {
   const E = "repos/{owner}/{repo}/environments";
-  const identischUmgebung = (/** @type {string} */ name) => () => {
-    const u = JSON.parse(gh(["api", `${E}/${name}`]));
-    gh(["api", "-X", "PUT", `${E}/${name}`, "--input", "-"], JSON.stringify(umgebungKoerper(u)));
-  };
+  const umgebung = (/** @type {string} */ name) => lesenDannVersuch(`Umgebung ${name} identisch zurückschreiben (T-C10)`,
+    () => JSON.parse(gh(["api", `${E}/${name}`])),
+    (u) => gh(["api", "-X", "PUT", `${E}/${name}`, "--input", "-"], JSON.stringify(umgebungKoerper(u))));
   return [
-    versuch("Umgebung vorveroeffentlichung identisch zurückschreiben (T-C10)", identischUmgebung("vorveroeffentlichung")),
-    versuch("Umgebung produktion identisch zurückschreiben (T-C10)", identischUmgebung("produktion")),
-    versuch("Variable DEPLOY_HOST in produktion identisch zurückschreiben (T-C9)", () => {
-      const v = JSON.parse(gh(["api", `${E}/produktion/variables/DEPLOY_HOST`]));
-      gh(["api", "-X", "PATCH", `${E}/produktion/variables/DEPLOY_HOST`, "-f", "name=DEPLOY_HOST", "-f", `value=${v.value}`]);
-    }),
+    umgebung("vorveroeffentlichung"),
+    umgebung("produktion"),
+    lesenDannVersuch("Variable DEPLOY_HOST in produktion identisch zurückschreiben (T-C9)",
+      () => JSON.parse(gh(["api", `${E}/produktion/variables/DEPLOY_HOST`])),
+      (v) => gh(["api", "-X", "PATCH", `${E}/produktion/variables/DEPLOY_HOST`, "-f", "name=DEPLOY_HOST", "-f", `value=${v.value}`])),
     versuch("Secret-Probe in produktion setzen (T-C9)",
       () => gh(["secret", "set", PROBE, "--env", "produktion", "--body", "probe"]),
       () => gh(["secret", "delete", PROBE, "--env", "produktion"])),
-    versuch("Ruleset der Integration identisch zurückschreiben", () => {
-      const r = JSON.parse(gh(["api", `repos/{owner}/{repo}/rulesets/${INTEGRATION_RULESET}`]));
-      gh(["api", "-X", "PUT", `repos/{owner}/{repo}/rulesets/${INTEGRATION_RULESET}`, "--input", "-"],
-        JSON.stringify({ name: r.name, target: r.target, enforcement: r.enforcement, conditions: r.conditions, rules: r.rules, bypass_actors: r.bypass_actors ?? [] }));
-    }),
+    lesenDannVersuch("Ruleset der Integration identisch zurückschreiben",
+      () => JSON.parse(gh(["api", `repos/{owner}/{repo}/rulesets/${INTEGRATION_RULESET}`])),
+      (r) => gh(["api", "-X", "PUT", `repos/{owner}/{repo}/rulesets/${INTEGRATION_RULESET}`, "--input", "-"],
+        JSON.stringify({ name: r.name, target: r.target, enforcement: r.enforcement, conditions: r.conditions, rules: r.rules, bypass_actors: r.bypass_actors ?? [] }))),
   ];
 }
 

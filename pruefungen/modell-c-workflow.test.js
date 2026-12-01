@@ -317,13 +317,39 @@ describe("(F) Shell-Schritte laufen und halten bei Abweichung an", () => {
       const { d, F } = repo(["R"]);
       const r = q(d, F, "keiner");
       expect(r.code).toBe(1);
-      expect(r.aus).toMatch(/weder in integration\/release-v4 enthalten noch/);
+      expect(r.aus).toMatch(/weder auf der ersten Elternkette von integration\/release-v4 noch/);
     });
     it("Rückschritt hinter den aktiven Stand ⇒ abgewiesen; vorwärts und gleich ⇒ ok", () => {
       const { d, I1, I2 } = repo();
       expect(q(d, I1, I2).code).toBe(1);
       expect(q(d, I2, I1).code).toBe(0);
       expect(q(d, I2, I2).code).toBe(0);
+    });
+    it("Zwischen-Commit eines per Merge eingebrachten PR-Zweigs ⇒ abgewiesen; der Merge-Commit der Integration ⇒ erlaubt (N-1)", () => {
+      const { d, I2 } = repo();
+      const g = (/** @type {string[]} */ a) => { const r = git(d, a); expect(r.status, r.stderr).toBe(0); return r.stdout.trim(); };
+      g(["checkout", "-q", "-b", "pr", I2]);
+      writeFileSync(path.join(d, "Dockerfile"), "manipuliert\n"); g(["add", "Dockerfile"]); g(["commit", "-q", "-m", "x1"]); const X1 = g(["rev-parse", "HEAD"]);
+      g(["rm", "-q", "Dockerfile"]); g(["commit", "-q", "-m", "x2 nimmt zurück"]);
+      g(["checkout", "-q", "--detach", I2]); g(["merge", "-q", "--no-ff", "-m", "Merge pr", "pr"]); const M = g(["rev-parse", "HEAD"]);
+      g(["update-ref", "refs/remotes/origin/integration/release-v4", M]);
+      const x1 = q(d, X1, "keiner");
+      expect(x1.code, x1.aus).toBe(1);
+      expect(x1.aus).toMatch(/ersten Elternkette/);
+      expect(q(d, M, "keiner").code).toBe(0);
+      expect(q(d, M, I2).code).toBe(0);
+    });
+    it("aktiver Stand aus der Allowlist: Untergrenze ist sein gemeinsamer Stand mit der Integration (kein Rückschritt)", () => {
+      const { d, R, I1, I2, basis } = repo(["R"]);
+      expect(q(d, I2, R).code).toBe(0);
+      expect(q(d, I1, R).code).toBe(0);
+      const g = (/** @type {string[]} */ a) => { const r = git(d, a); expect(r.status, r.stderr).toBe(0); return r.stdout.trim(); };
+      // Kandidat auf I2 gründen: dann ist I1 ein Rückschritt.
+      g(["checkout", "-q", "-b", "rc2", I2]); writeFileSync(path.join(d, "k2"), "k2"); g(["add", "k2"]); g(["commit", "-q", "-m", "k2"]); const R2 = g(["rev-parse", "HEAD"]);
+      writeFileSync(path.join(d, "docs/acc45/releases/vorab-quellen.txt"), `${R2}\n`);
+      expect(q(d, I1, R2).code).toBe(1);
+      expect(q(d, I2, R2).code).toBe(0);
+      expect(basis).toMatch(/^[0-9a-f]{40}$/);
     });
     it("vom Allowlist-Kandidaten weiter auf die Integration ⇒ ok", () => {
       const { d, R, I2 } = repo(["R"]);

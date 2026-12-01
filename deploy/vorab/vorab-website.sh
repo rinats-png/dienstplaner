@@ -103,7 +103,7 @@ phase_noch "unmittelbar vor dem Umschalten" || exit 9
 umgebung=(env -i "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}" "HOME=/root" "LANG=C.UTF-8" "CENTRIC_APP_ZUGANG=$zugang")
 rc=0
 "${umgebung[@]}" bash "$LIB_VERZ/website/website-ausliefern.sh" "$arbeit/dist" >"$arbeit/ausgabe" 2>&1 || rc=$?
-cat "$arbeit/ausgabe"
+cat "$arbeit/ausgabe" || true
 if ((rc == 0)) && ! phase_noch "während des Umschaltens"; then
   # Entzug während des Laufs: zurück auf den Stand vor diesem Lauf (website-zurueck.sh, unverändert).
   stempel="$(sed -n 's#^[[:space:]]*sudo -E .*/website-zurueck\.sh \([A-Za-z0-9][A-Za-z0-9_.-]*\)$#\1#p' "$arbeit/ausgabe" | tail -n 1)"

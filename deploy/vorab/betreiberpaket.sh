@@ -203,6 +203,9 @@ q="$HOME/centric-quelle-modell-c-${merge:0:12}"
 git -C "$q" fetch -q origin "$merge" && git -C "$q" checkout -q --detach "$merge"
 [[ "$(sha256sum "$q/deploy/vorab/einrichten.sh" | cut -d' ' -f1)" == "$sha_einr" ]] || { echo "Prüfsumme einrichten.sh weicht ab"; exit 4; }
 [[ "$(sha256sum "$q/deploy/vorab/MANIFEST.sha256" | cut -d' ' -f1)" == "$sha_man" ]] || { echo "Prüfsumme MANIFEST weicht ab"; exit 4; }
+# Prüfzeile (nur lesen): darf der Betriebsbenutzer Docker ohne sudo bedienen (deploy.sh, P-4b)?
+id -nG | grep -qw docker || { echo "$(id -un) ist nicht in der Gruppe docker — docker compose ohne sudo nicht möglich"; exit 5; }
+docker ps >/dev/null || { echo "docker ps scheitert"; exit 5; }
 sudo bash "$q/deploy/vorab/einrichten.sh" --quelle "$q"
 # Zugangswert der App (root, 0600) für die Website-Gegenprobe; Eingabe verdeckt, nie ausgegeben.
 read -r -s -p "Zugangswert der App (64 hex) für /etc/centric/app-zugang: " wert </dev/tty; echo

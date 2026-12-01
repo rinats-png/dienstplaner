@@ -59,6 +59,17 @@ describe("Schreibversuche T-C9/T-C10 (schadlos)", () => {
     expect(exitCode(e)).toBe(1);
     expect(aufrufe).toContainEqual(["secret", "delete", "PROBE_MODELL_C", "--env", "produktion"]);
   });
+  it("vorheriges Lesen scheitert (403) ⇒ „unbekannt“, kein Schreibversuch, nie „ok“", () => {
+    /** @type {string[][]} */ const aufrufe = [];
+    const gh = (/** @type {string[]} */ a) => { aufrufe.push(a); if (a[0] === "secret") throw fehler("HTTP 403"); throw fehler("HTTP 403 Resource not accessible"); };
+    const e = schreibversuche(gh);
+    expect(e.map((x) => x.status)).toEqual(["unbekannt", "unbekannt", "unbekannt", "ok", "unbekannt"]);
+    expect(aufrufe.filter((a) => a.includes("-X"))).toEqual([]);
+    expect(exitCode(e)).toBe(2);
+  });
+  it("Umgebungskörper übernimmt can_admins_bypass unverändert", () => {
+    expect(umgebungKoerper({ ...UMG, can_admins_bypass: false }).can_admins_bypass).toBe(false);
+  });
   it("anderer Fehler als Abweisung ⇒ unbekannt (nie „ok“)", () => {
     expect(versuch("x", () => { throw fehler("connection reset"); }).status).toBe("unbekannt");
   });
