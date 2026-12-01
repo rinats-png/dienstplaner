@@ -130,7 +130,7 @@ STUFEN = [
          claim="Eine Planung, ein Standort. Für den Betrieb, der an einem Ort arbeitet.",
          leistungen=["Dienstplanung mit Rotationsmodellen", "Anträge und Tauschbörse",
                      "Kalender-Feed und Weckzeiten", "Mobile Ansicht",
-                     "Datenmitnahme jederzeit"]),
+                     "Export in offenen Formaten"]),
     dict(id="pro", name="Business", grund=159, planer_inkl=3, standorte_inkl=2, pakete_frei=0,
          claim="Der Regelfall: mehrere Planende, geprüfte Arbeitszeit, Lohnübergabe.",
          leistungen=["Alles aus Basis", "Qualifikationen mit Ablauf", "Arbeitszeitprüfung",
@@ -754,9 +754,8 @@ seiten["index.html"] = dict(
           dict(icon="handy", h="Mobil ohne App-Zwang",
                t="Der eigene Plan, Kalender-Feed, Weckzeiten und Stempeln im Browser — "
                  "auf jedem Gerät, ohne Installationszwang."),
-          dict(icon="export", h="Datenmitnahme jederzeit",
-               t="Vollständiger Export in offenen Formaten. Ihre Daten gehören Ihnen, auch "
-                 "wenn Sie gehen."),
+          dict(icon="export", h="Datenmitnahme",
+               t="Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
           dict(icon="auge", h="Gestaffelte Zugriffstiefe",
                t="Sechs Rollen vom Betreiber bis zum Betriebsrat. Jeder sieht genau so viel, "
                  "wie er zu verantworten hat."),
@@ -794,13 +793,13 @@ seiten["index.html"] = dict(
   <div>
     <p class="eyebrow tint">Preise</p>
     <h2>Bezahlt wird, wer plant.</h2>
-    <p class="lead">Wer geplant wird, kostet nichts. Beschäftigte, Sub-Planer und
-      Betriebsrat sind unbegrenzt und kostenfrei — ob fünf oder fünfhundert ändert am
-      Preis nichts. Den bestimmen zwei Entscheidungen: wie viele Personen zentral
-      mitplanen, und wie viele eigenständige Standorte Sie führen.</p>
+    <p class="lead">Im vorläufigen Preismodell bestimmen zwei Entscheidungen den Preis:
+      wie viele Personen zentral mitplanen, und wie viele eigenständige Standorte Sie
+      führen — nicht die Zahl der Beschäftigten. Die Konditionen werden individuell
+      vereinbart.</p>
     <ul class="tick gross">
       <li>Basis 89 € · Business 159 € · Enterprise 279 € je Monat für den Betrieb</li>
-      <li>Standorte im Kontingent sind kostenfrei, unabhängig von ihrer Größe</li>
+      <li>Standorte im Kontingent sind im Grundpreis der Stufe enthalten, unabhängig von ihrer Größe</li>
       <li>Vorläufige Preise — CENTRIC ist noch nicht allgemein buchbar</li>
     </ul>
     <a class="btn btn-primary" href="preise.html">Preise und Rechner</a>
@@ -827,8 +826,7 @@ seiten["index.html"] = dict(
            "Vorher. Vor dem Eintragen zeigt CENTRIC die Folgen: Ruhezeit, Wochenstunden, "
            "nächste Dienste. Wer nicht darf, steht mit Begründung unten in der Liste."),
           ("Kommen wir wieder heraus?",
-           "Jederzeit. Der vollständige Export in offenen Formaten gehört zum Funktionsumfang "
-           "aller Tarife, nicht zu einem Zusatzpaket."),
+           "Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
       ]) +
       '<p class="mehr"><a class="btn btn-ghost" href="faq.html">Alle Fragen</a></p>')}
 
@@ -979,7 +977,7 @@ for i, p in enumerate(PAKETE):
   </div>
 </div>''', "sect-hell" if i % 2 else "", p["id"]))
 branchen_body.append(sect(kopfzeile(
-    "Kernplattform", "In jedem Tarif enthalten",
+    "Kernplattform", "Der gemeinsame Kern",
     "Schichtplanung, Anträge, Zeiten, Stundenkonten, Qualifikationen und Export. Die "
     "Branchenpakete (in Vorbereitung) sollen darauf aufsetzen — sie ersetzen nichts.") +
     '<div class="band band-mitte"><span>Plan</span><span>Anträge</span><span>Zeiten</span>'
@@ -1014,12 +1012,12 @@ def tarif_tafel():
 seiten["preise.html"] = dict(
     title="Preise — CENTRIC",
     desc="Bezahlt wird, wer plant: Basis 89 €, Business 159 €, Enterprise 279 € je Monat "
-         "für den Betrieb. Beschäftigte, Sub-Planer und Betriebsrat kosten nichts. "
+         "für den Betrieb, vorläufig; Konditionen werden individuell vereinbart. "
          "Branchenpakete sind in Vorbereitung und noch nicht buchbar.",
     body=f"""
 {sect(kopfzeile("Preise", "Bezahlt wird, wer plant.",
-                "Wer geplant wird, kostet nichts — Beschäftigte, Sub-Planer und Betriebsrat "
-                "sind in jeder Stufe unbegrenzt und kostenfrei. Den Preis bestimmen zwei "
+                "Im vorläufigen Preismodell geht die Zahl der Beschäftigten nicht in den Preis "
+                "ein; die Konditionen werden individuell vereinbart. Den Preis bestimmen zwei "
                 "Organisationsentscheidungen: wie viele Personen zentral mitplanen, und wie "
                 "viele eigenständige Standorte der Betrieb führt. Alle Preise zuzüglich "
                 "Umsatzsteuer.", tag="h1"), "sect-titel")}
@@ -1101,9 +1099,9 @@ Planer-Zugang kostet {ZUSATZ_PLANER} € im Monat, unabhängig von der Betriebsg
            "Weil Kopfpauschalen genau die Betriebe bestrafen, die viele Menschen "
            "beschäftigen — und das sind in der Schichtarbeit alle. Ein Pflegedienst mit "
            "fünf Touren oder ein Wachdienst mit acht Objekten zahlt bei Kopfpreisen "
-           "schnell das Drei- bis Vierfache. Bei uns kostet Einstellen nichts, und zwar "
-           "gar nichts: Beschäftigte, Sub-Planer und Betriebsrat sind in jeder Stufe "
-           "unbegrenzt."),
+           "schnell das Drei- bis Vierfache. Im vorläufigen Preismodell richtet sich der "
+           "Preis deshalb nach Planer-Zugängen und Standorten. Die Konditionen werden "
+           "individuell vereinbart."),
           ("Was passiert, wenn ein Standort wächst?",
            "Nichts. Ein Standort im Kontingent kostet nichts, unabhängig von seiner "
            "Größe — vier Personen wie vierhundert. Der Preis ändert sich erst, wenn ein "
@@ -1140,7 +1138,7 @@ Planer-Zugang kostet {ZUSATZ_PLANER} € im Monat, unabhängig von der Betriebsg
 seiten["sicherheit.html"] = dict(
     title="Sicherheit und Datenschutz — CENTRIC",
     desc="Server in der EU, gestaffelte Zugriffstiefe, Protokoll, Auskunft nach "
-         "Artikel 15, Auftragsverarbeitung nach Artikel 28 und Datenmitnahme jederzeit.",
+         "Artikel 15, Auftragsverarbeitung nach Artikel 28 und Export in offenen Formaten.",
     body=f"""
 {sect(kopfzeile("Sicherheit und Datenschutz",
                 "Dienstpläne sind Personaldaten",
@@ -1204,7 +1202,7 @@ seiten["sicherheit.html"] = dict(
       '''<div class="grid-3">
       <div class="karte"><h3>Sicherungen</h3><p>Sicherungen entstehen automatisch vor
         eingreifenden Vorgängen und lassen sich aus der Anwendung wiederherstellen. Eine
-        Vollausgabe ermöglicht jederzeit eine eigene Sicherung außer Haus.</p></div>
+        Vollausgabe ermöglicht eine eigene Sicherung außer Haus.</p></div>
       <div class="karte"><h3>Wartung</h3><p>Wartungsarbeiten werden so geplant, dass
         Beeinträchtigungen des laufenden Betriebs möglichst gering bleiben.</p></div>
       <div class="karte"><h3>Ausfall</h3><p>Exportierte Pläne liegen als Datei vor und
@@ -1226,8 +1224,8 @@ seiten["sicherheit.html"] = dict(
            "Ja, das ist vorgesehen. Der Zugang ist rein lesend und umfasst Pläne sowie "
            "das Protokoll."),
           ("Was passiert bei Kündigung mit unseren Daten?",
-           "Sie exportieren vollständig in offenen Formaten. Danach werden die Daten nach "
-           "vereinbarter Frist gelöscht; die Löschung wird bestätigt."),
+           "Die Anwendung exportiert in offenen Formaten. Umfang, Fristen und Löschung nach "
+           "Vertragsende werden individuell vereinbart."),
           ("Werden Beschäftigte überwacht?",
            "Nein. CENTRIC wertet aus, was für die Planung nötig ist — Belastung, Stunden, "
            "Qualifikationen. Es gibt keine verdeckte Auswertung und keine Kennzahl, die "
@@ -1276,10 +1274,9 @@ seiten["ueber-uns.html"] = dict(
                  "statt es kommentarlos zu übernehmen. Nichts wird überschrieben, ohne "
                  "es zu zeigen."),
           dict(h="Ihre Daten gehören Ihnen",
-               t="Der vollständige Export ist Teil jedes Tarifs. Wir binden niemanden "
-                 "über die Schwierigkeit, wieder herauszukommen."),
+               t="Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
           dict(h="Preis ohne Strafe fürs Wachsen",
-               t="Bezahlt wird, wer plant — wer geplant wird, kostet nichts. "
+               t="Bezahlt wird, wer plant — im vorläufigen Preismodell zählen Planer-Zugänge und Standorte. "
                  "Kopfpauschalen bestrafen genau die Betriebe, die viele Menschen "
                  "beschäftigen."),
           dict(h="Der Betreiber sieht keine Namen",
@@ -1493,9 +1490,9 @@ seiten["faq.html"] = dict(
      "Planung."),
 ]) + '<h2>Preise und Vertrag</h2>' + faq_liste([
     ("Warum zahlt nur, wer plant?",
-     "Weil Kopfpauschalen Betriebe mit vielen Beschäftigten strukturell bestrafen. Bei "
-     "uns kostet Einstellen nichts: Beschäftigte, Sub-Planer und Betriebsrat sind in "
-     "jeder Stufe unbegrenzt und kostenfrei."),
+     "Weil Kopfpauschalen Betriebe mit vielen Beschäftigten strukturell bestrafen. Im "
+     "vorläufigen Preismodell richtet sich der Preis nach Planer-Zugängen und Standorten; "
+     "die Konditionen werden individuell vereinbart."),
     ("Was bestimmt dann den Preis?",
      "Zwei Entscheidungen, die der Betrieb selbst trifft: wie viele Personen zentral "
      "mitplanen, und wie viele eigenständige Standorte er führt. Beides ist im "
