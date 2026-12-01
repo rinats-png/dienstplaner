@@ -1,0 +1,122 @@
+/* ==========================================================================
+   WACHBUCH — Eintragen über den eigenen Schreibweg (WB-1)
+
+   Kein JSX (createElement, wie posten-pflege.js): wachbuch.jsx (V4-Pin) bleibt, wie es
+   ist; diese Datei hängt sich über src/module/index.js unter die Tagesansicht. Form nur
+   über das Token var(--v4-r-klein); keine Farb- oder Formliteralwerte.
+
+   Gezeigt nur, wenn
+     - die Rolle eintragen darf (zugriff.js `wachbuchEintragen`: Leitung, Planung,
+       Beschäftigte, nicht Demo — wie am Server),
+     - die Sitzung eine Person hat und ein Aktionsobjekt mit `wachbuchEintragen`,
+     - die Person an diesem Tag im Postenplan auf einem Posten eines Objekts steht
+       (dieselbe Regel wie am Server, R-2) und der Tag heute oder gestern ist.
+   Maßgeblich bleibt der Server (POST /api/wachbuch). Verfasser und Erfassungszeit
+   setzt er; die Oberfläche übernimmt den gespeicherten Eintrag aus der Antwort
+   (src/app/aktionen/branchen.js). Eine Absage steht sichtbar da (role="alert"), nie
+   „gespeichert“. Dieselbe Kennung bleibt bis zum Erfolg (Wiederholung nach
+   Verbindungsabbruch legt keinen zweiten Eintrag an). Hinweis zum Freitext (Modulplan
+   2 (e)): keine Gesundheitsdaten, Dritte nur soweit für den Vorfall nötig.
+   ========================================================================== */
+import { createElement as h, useState } from "react";
+import { WACHBUCH_ARTEN, WACHBUCH_GRENZEN } from "../../server/lib/modul-wachbuch.mjs";
+import { postenIdsVon } from "../../server/lib/modul-posten.mjs";
+
+const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere", display: "grid", gap: 8 };
+const FELD = { display: "grid", gap: 4, maxWidth: "100%" };
+const EINGABE = { maxWidth: "100%", boxSizing: "border-box", width: "100%" };
+const ART = { vorkommnis: "Vorkommnis", kontrollgang: "Kontrollgang", uebergabe: "Übergabe", hinweis: "Hinweis" };
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+
+export const WACHBUCH_FREITEXT_HINWEIS = "Bitte keine Gesundheitsdaten oder andere besonders schützenswerte Angaben eintragen. "
+  + "Andere Personen nur nennen, soweit es für den Vorfall nötig ist.";
+
+/** Der Vortag eines Tages (JJJJ-MM-TT). */
+const vortag = (t) => new Date(new Date(`${t}T12:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10);
+
+/**
+ * Objekte, auf deren Posten die Person an diesem Tag eingeteilt ist (gespiegelte Regel von darfEintragen, server/lib/modul-wege.mjs).
+ * @param {any} m @param {string | null} person @param {string} datum
+ * @returns {any[]}
+ */
+export function eintragbareObjekte(m, person, datum) {
+  if (!istObjekt(m) || !person || typeof datum !== "string" || !TAG.test(datum)) return [];
+  const plan = istObjekt(m.postenPlan) ? m.postenPlan : {};
+  const posten = postenIdsVon(plan[`${person}|${datum}`]);
+  if (!posten.length) return [];
+  return (Array.isArray(m.objekte) ? m.objekte : []).filter((o) => istObjekt(o) && Array.isArray(o.posten)
+    && o.posten.some((p) => istObjekt(p) && posten.includes(p.id)));
+}
+
+/** Darf an diesem Tag eingetragen werden (heute oder gestern, wie am Server)? @param {string} datum @param {string} heute */
+export function tagEintragbar(datum, heute) {
+  return typeof datum === "string" && typeof heute === "string" && TAG.test(datum) && TAG.test(heute) && datum <= heute && datum >= vortag(heute);
+}
+
+/** Eine neue Kennung der Form, die der Server annimmt (wb-…). */
+export function neueWachbuchKennung() {
+  const c = globalThis.crypto;
+  const roh = c && typeof c.getRandomValues === "function"
+    ? Array.from(c.getRandomValues(new Uint8Array(9)), (b) => b.toString(16).padStart(2, "0")).join("")
+    : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  return `wb-${roh}`;
+}
+
+/** Die Felder, die hinausgehen — nie vonId, erfasst oder einheitId. */
+export function wachbuchAngabe({ id, datum, uhrzeit, objektId, art, text }) {
+  return { id, datum, uhrzeit, objektId, art, text };
+}
+
+/** @param {{ k: any }} props */
+export function WachbuchEintrag({ k }) {
+  const darf = !!k && k.wachbuchEintragen === true && !!k.person && !!k.akt && typeof k.akt.wachbuchEintragen === "function";
+  const objekte = darf ? eintragbareObjekte(k.m, k.person, k.datum) : [];
+  const [objektId, setObjekt] = useState("");
+  const [uhrzeit, setUhrzeit] = useState("");
+  const [art, setArt] = useState(WACHBUCH_ARTEN[0]);
+  const [text, setText] = useState("");
+  const [kennung, setKennung] = useState("");
+  const [laeuft, setLaeuft] = useState(false);
+  const [meldung, setMeldung] = useState("");
+  const [fehler, setFehler] = useState("");
+  if (!darf) return null;
+  if (!tagEintragbar(k.datum, k.heute)) return h("p", null, "Eingetragen wird nur für heute oder gestern.");
+  if (!objekte.length) return h("p", null, "Eintragen kann, wer an diesem Tag auf einem Posten eines Objekts eingeteilt ist.");
+  const ziel = objektId && objekte.some((o) => o.id === objektId) ? objektId : objekte[0].id;
+  const zuLang = text.length > WACHBUCH_GRENZEN.textMax;
+  const bereit = !laeuft && /^([01]\d|2[0-3]):[0-5]\d$/.test(uhrzeit) && !!text.trim() && !zuLang;
+  const absenden = async () => {
+    if (!bereit) return;
+    const id = kennung || neueWachbuchKennung();
+    setKennung(id); setLaeuft(true); setFehler(""); setMeldung("");
+    try {
+      const erg = await k.akt.wachbuchEintragen(wachbuchAngabe({ id, datum: k.datum, uhrzeit, objektId: ziel, art, text }));
+      setMeldung(`${erg.wiederholt ? "Schon eingetragen" : "Eingetragen"}: ${erg.eintrag.uhrzeit} · erfasst ${String(erg.eintrag.erfasst).slice(0, 16).replace("T", " ")} (Serverzeit, UTC)`);
+      setText(""); setKennung("");
+    } catch (e) {
+      setFehler((e && e.message) || "Der Eintrag wurde nicht gespeichert.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+  const aendern = (setter) => (ev) => { setter(ev.target.value); setKennung(""); };
+  return h("form", { "aria-label": "Wachbucheintrag", style: RAHMEN, onSubmit: (ev) => { ev.preventDefault(); absenden(); } },
+    h("strong", null, "Neuer Eintrag"),
+    h("label", { style: FELD }, "Objekt",
+      h("select", { value: ziel, onChange: aendern(setObjekt), style: EINGABE },
+        objekte.map((o) => h("option", { key: o.id, value: o.id }, o.name || o.id)))),
+    h("label", { style: FELD }, "Uhrzeit des Ereignisses",
+      h("input", { type: "time", value: uhrzeit, required: true, onChange: aendern(setUhrzeit), style: EINGABE })),
+    h("label", { style: FELD }, "Art",
+      h("select", { value: art, onChange: aendern(setArt), style: EINGABE },
+        WACHBUCH_ARTEN.map((a) => h("option", { key: a, value: a }, ART[a] || a)))),
+    h("label", { style: FELD }, "Text",
+      h("textarea", { value: text, rows: 3, maxLength: WACHBUCH_GRENZEN.textMax, required: true, onChange: aendern(setText), style: EINGABE,
+        "aria-describedby": "wachbuch-freitext-hinweis" })),
+    h("p", { id: "wachbuch-freitext-hinweis", style: { margin: 0 } }, WACHBUCH_FREITEXT_HINWEIS),
+    h("p", { style: { margin: 0 } }, "Ein gespeicherter Eintrag lässt sich nicht ändern; Korrekturen als Nachtrag. Verfasser und Zeit der Erfassung setzt der Server."),
+    h("div", null, h("button", { type: "submit", disabled: !bereit }, laeuft ? "Wird gespeichert …" : "Eintragen")),
+    fehler ? h("p", { role: "alert", style: { margin: 0 } }, fehler) : null,
+    meldung ? h("p", { role: "status", style: { margin: 0 } }, meldung) : null);
+}

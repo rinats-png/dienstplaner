@@ -520,6 +520,32 @@ describe("6. Monatswechsel, Verlassen, Mehrfachklick", () => {
     expect(p.status.ok).toBe(true);
     expect(p.status.text).toContain("Die Übernahme für 12/2026 wurde ausgeführt, während der Monat gewechselt wurde.");
   });
+  it("„Alle ablehnen“, das erst nach dem Monatswechsel antwortet (Monatswechsel-Ablauf L-4): ehrlich gemeldet mit Monat, Plan unverändert; Absage mit Text — nie still verworfen", async () => {
+    const auf = aufschub();
+    const a = aufbau({ planerVerbessernAblehnen: vi.fn(() => auf.p) });
+    await biszurListe(a);
+    const laeuft = a.rendere().onAblehnen();
+    await nachlauf();
+    a.rendere({ ym: JAN });
+    auf.los({ ok: true, text: "", status: 200, daten: { ok: true, geschrieben: true, abgelehnt: 2 } }); await laeuft;
+    let p = await a.sicht();
+    expect([p.liste, p.ergebnis]).toEqual([null, null]);
+    expect(p.status.ok).toBe(true);
+    expect(p.status.text).toBe("Die Änderungsliste für 12/2026 wurde abgelehnt und protokolliert, während der Monat gewechselt wurde. Der Plan bleibt unverändert.");
+    expect(p.ansageArt).toBe("status");
+    expect(markup(p)).not.toMatch(ROHKENNUNG);
+    RT.slots = []; RT.wartend = [];
+    const f = aufschub();
+    const b = aufbau({ planerVerbessernAblehnen: vi.fn(() => f.p) });
+    await biszurListe(b);
+    const l2 = b.rendere().onAblehnen();
+    await nachlauf();
+    b.rendere({ ym: JAN });
+    f.los({ ok: false, text: VORSCHLAG_FEHLER["vorschlag-abgelaufen"], status: 410, daten: { code: "vorschlag-abgelaufen" }, code: "vorschlag-abgelaufen", verbraucht: true }); await l2;
+    p = await b.sicht();
+    expect(p.status).toMatchObject({ ok: false, text: `Zur Ablehnung für 12/2026: ${VORSCHLAG_FEHLER["vorschlag-abgelaufen"]}` });
+    expect(p.ansageArt).toBeNull();
+  });
   it("Monatswechsel und Verlassen der Ansicht während der Berechnung brechen ab (je einmal); ohne eigene Berechnung nicht", async () => {
     const auf = aufschub();
     const a = aufbau({ planerVerbessernErzeugen: vi.fn(() => auf.p) });

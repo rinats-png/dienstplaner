@@ -103,7 +103,16 @@ export function vollVorbereiten(z, lokal, antwort) {
     }
     const b = wertVon(basis, feld), m = wertVon(l, feld), fr = wertVon(f, feld);
     const meins = !T.gleich(m, b), fremd = !T.gleich(fr, b);
-    if (meins && fremd && !T.gleich(m, fr)) fragen.push({ id: `k:${feld}`, art: "kern", feld, meins: m, fremd: fr });
+    if (meins && fremd && !T.gleich(m, fr)) {
+      /* B-TW1: zusammenführbar → je Eintrag und Eigenschaft (gleiche Regel wie nach 409 und in neuAufsetzen). */
+      const r = T.MISCHBAR.includes(feld) ? T.eintraegeMischen(b, m, fr, z.unklar.includes(`k:${feld}`)) : null;
+      if (r && !("unmischbar" in r)) {
+        neu[feld] = r.wert;
+        for (const q of r.fragen) fragen.push(T.eintragFrage(feld, q));
+        continue;
+      }
+      fragen.push({ id: `k:${feld}`, art: "kern", feld, meins: m, fremd: fr });
+    }
     const quelle = meins ? l : f;
     if (hatFeld(quelle, feld)) neu[feld] = quelle[feld];
   }
@@ -158,7 +167,8 @@ export async function teilSpeichern(teil, o) {
   const annehmen = (jetzt, lokalNeu, etag) => {
     bestand = bestandMitBetrieb(jetzt, z.mandantId, lokalNeu);
     neu.bestand = bestand;
-    neu.etag = etag;
+    /* Ohne ETag (Zusammenführung nach 409, kein frisch gelesener Stand): ein früherer ETag dieses Vorgangs bleibt. */
+    if (etag !== undefined) neu.etag = etag;
     if (typeof o.uebernehmen === "function") o.uebernehmen(bestand, etag);
   };
 
@@ -192,7 +202,9 @@ export async function teilSpeichern(teil, o) {
     return mit({ teil: z, ergebnis: "voll", grund, ...(meldung ? { meldung } : {}) });
   };
 
-  for (let runde = 0; runde < 3; runde++) {
+  /* Fünf Runden: Zusammenführung nach 409 kostet eine Runde je Wettlauf (B-TW1); danach „nicht gespeichert", nichts
+     verloren. */
+  for (let runde = 0; runde < 5; runde++) {
     /* Der Betrieb der Sitzung muss der des Teilwegs sein — sonst lägen die Änderungen außerhalb des Deltas. */
     const sitz = bestand && bestand.session;
     if (sitz && sitz.mandantId && sitz.mandantId !== z.mandantId) return mit({ teil: null, ergebnis: "aus", grund: "anderer-betrieb" });
@@ -222,6 +234,17 @@ export async function teilSpeichern(teil, o) {
     try { a = await o.senden(r.rumpf); } catch { a = { status: null, netz: true }; }
     const e = T.antwortVerarbeiten(r.zustand, a);
     z = e.zustand;
+    if (e.ergebnis === "mischen") {
+      /* B-TW1: 409 auf ein zusammenführbares Kernfeld. Auf den JÜNGSTEN lokalen Stand anwenden (Eingaben während des
+         Sendens bleiben), sofort übernehmen; ohne echten Widerspruch geht das zusammengeführte Feld mit der neuen
+         Basisversion wieder hinaus (der Server prüft sie erneut), sonst Fragen je Person × Eigenschaft. */
+      const jetzt = neuester();
+      const mm = T.mischungAnwenden(z, T.mandantAus(jetzt, z.mandantId));
+      z = mm.zustand;
+      if (mm.lokal && typeof mm.lokal === "object") annehmen(jetzt, mm.lokal, undefined);
+      if (z.konflikte.length) return mit({ teil: z, ergebnis: "konflikt" });
+      continue;
+    }
     if (e.ergebnis === "gespeichert") return mit({ teil: z, ergebnis: "gespeichert", gesendet: bestand });
     if (e.ergebnis === "konflikt" || e.ergebnis === "neuLaden") return mit({ teil: z, ergebnis: e.ergebnis });
     if (e.ergebnis === "voll") return vorbereiten("zu-gross", e.meldung);
@@ -268,7 +291,8 @@ export function sicherungInhalt(teil, bestand, zeit) {
     grund: aus && typeof aus === "object" && "voll" in aus ? aus.voll : null,
     ausstehend: aus && typeof aus === "object" && !("voll" in aus) ? aus : null,
     unklar: teil ? [...teil.unklar] : [],
-    offeneFragen: teil ? teil.konflikte.map((f) => ({ art: f.art, feld: f.feld, k: f.k || null, meins: f.meins, fremd: f.fremd })) : [],
+    offeneFragen: teil ? teil.konflikte.map((f) => ({ art: f.art, feld: f.feld, k: f.k || null, meins: f.meins, fremd: f.fremd,
+      ...(f.art === "eintrag" ? { eintrag: f.eintrag, eigenschaft: f.prop } : {}) })) : [],
     meinBetrieb: lokal,
   };
 }

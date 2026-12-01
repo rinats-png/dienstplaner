@@ -320,7 +320,7 @@ export function BranchenModule({ sitz, akt, darf, kontext, liste = BRANCHENMODUL
   const darfSchalten = darf("org.edit");
   const darfExport = darf("export.data");
   const e = m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen : {};
-  const setze = (id, wert) => akt.setzeEinstellung("branchenmodule", { ...(e.branchenmodule || {}), [id]: wert });
+  const setze = (id, wert) => (akt.branchenmoduleSetzen || ((v) => akt.setzeEinstellung("branchenmodule", v)))({ ...(e.branchenmodule || {}), [id]: wert });
   const setzeRegelwert = (id, wert) => akt.setzeEinstellung("regelwerte", { ...(e.regelwerte || {}), [id]: wert });
   /* Ausnahmeweg: nur wenn der Aufrufer den einmaligen Schreibweg anbietet (App.jsx → src/speicher.js). */
   const onAusnahme = darfSchalten && akt && typeof akt.moduldatenAusnahme === "function"

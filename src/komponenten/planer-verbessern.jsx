@@ -372,7 +372,7 @@ export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigeg
   const ablehnen = () => ausfuehren(async (monat, gilt) => {
     if (!liste) return;
     const r = await aktion().planerVerbessernAblehnen(liste.id);
-    if (!gilt()) return;
+    if (!gilt()) { const h = andererMonatHinweis("ablehnung", monat, r); setStatus({ ...h, code: null }); setAnsageArt(h.ok ? "status" : null); return; }   // protokolliert ist es trotzdem: nie still verwerfen
     if (r.ok) { verwerfen(); setAnsageArt("status"); setStatus({ ok: true, text: VERBESSERN_TEXTE.abgelehntText, code: null }); return; }
     setStatus(statusAus(r));
     if (r.verbraucht) verwerfen();

@@ -118,9 +118,14 @@ describe("4. Die Spec prüft den echten Server", () => {
   it("keine gestellten Antworten, keine Umleitung", () => {
     expect(code).not.toMatch(/\.route\(|route\.fulfill|routeFromHAR|route\.abort/);
   });
-  it("prüft Gegenprobe AUS, Fähigkeit, getrennte Änderungen, echten Konflikt je Feld, beide Entscheidungen, Rechte, Mandanten, kein Voll-PUT", () => {
+  /* B-TW1 (Betreiberentscheidung 2026-11-30, docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md): „Stammdaten: Personal“ (Frage je Kernfeld)
+     ist ersetzt durch Zusammenführung ohne Fenster („409,200“) und eine Frage je Person × Eigenschaft („Anzeigeeinstellung von“);
+     die Spec muss außerdem belegen, dass „Meins setzen“ die gleichzeitige Änderung der Leitung NICHT überschreibt. */
+  it("prüft Gegenprobe AUS, Fähigkeit, getrennte Änderungen, Zusammenführung, echten Konflikt je Person × Eigenschaft, beide Entscheidungen, Rechte, Mandanten, kein Voll-PUT", () => {
     for (const s of ["toBe(404)", "teile.format", "TEILE_KONFLIKT", "Fremdes übernehmen", "Meins setzen", "toBe(403)", "U.codes.leitungB",
-      "kein Voll-PUT auf dem Teilweg", "Stammdaten: Personal", "toHaveCount(0)"]) expect(code.includes(s), s).toBe(true);
+      "kein Voll-PUT auf dem Teilweg", "toHaveCount(0)", '"409,200"', "Anzeigeeinstellung von", "überschreibt die gleichzeitige Änderung der Leitung NICHT",
+      "fremd entfernte Person nicht zurückgeschrieben"]) expect(code.includes(s), s).toBe(true);
+    expect(code.includes("Stammdaten: Personal"), "keine Frage je Kernfeld mehr für das Personal").toBe(false);
     expect(code).toMatch(/test\.skip\(E2E_MODUS !== "lokal" \|\| !U/);
   });
 });

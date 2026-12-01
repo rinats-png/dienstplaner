@@ -32,12 +32,33 @@ const BEZEICHNUNG = Object.freeze({
   listeneintraege: "Listeneinträge",
 });
 
+/* Eigenschaften einer Person (Fragen je Person × Eigenschaft, docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md). Die
+   Anzeigeeinstellungen heißen wie in den Einstellungen. */
+const PERSONENEIGENSCHAFT = Object.freeze({
+  vorname: "Vorname", nachname: "Nachname", funktion: "Funktion", rolle: "Rolle", status: "Status", eintritt: "Eintritt",
+  austritt: "Austritt", wochenstunden: "Wochenstunden", bereich: "Bereich", zugehoerigkeit: "Zugehörigkeit",
+  qualifikationen: "Qualifikationen", qualNachweise: "Nachweise", kompetenzNachweise: "Kompetenznachweise",
+  einschraenkungen: "Einsatzeinschränkungen", verfuegbarkeit: "Verfügbarkeit", wunschfrei: "Wunschfrei",
+  email: "E-Mail", telefon: "Telefon", mobil: "Mobilnummer", anschrift: "Anschrift", notfallkontakt: "Notfallkontakt",
+  personalnummer: "Personalnummer", urlaubsanspruch: "Urlaubsanspruch", urlaubsuebertrag: "Urlaubsübertrag",
+  stundenuebertrag: "Stundenübertrag", beschaeftigungsmodell: "Beschäftigungsmodell", stundenGrenzeMonat: "Monatsstundengrenze",
+  notiz: "Notiz", springer: "Springer",
+  dichte: "Dichte", thema: "Farbstimmung", kontrastmodus: "Erhöhter Kontrast", wenigerBewegung: "Bewegung reduzieren",
+  startansicht: "Startansicht", feldmodus: "Feldmodus", tour: "Einführungstour", einfuehrung: "Einführung", handbuch: "Handbuch",
+});
+
 /**
- * Deutscher Anzeigename eines Kernfelds (für frageText in src/app/teilkonflikt.js).
+ * Deutscher Anzeigename eines Kernfelds (für frageText in src/app/teilkonflikt.js) — oder, mit `prop`, einer
+ * Eigenschaft eines Eintrags dieses Felds (heute: Personen).
  * @param {string} feld
+ * @param {string|null} [prop]
  * @returns {string}
  */
-export function bezeichne(feld) {
+export function bezeichne(feld, prop) {
+  if (typeof prop === "string" && prop) {
+    if (feld === "personen" && Object.prototype.hasOwnProperty.call(PERSONENEIGENSCHAFT, prop)) return PERSONENEIGENSCHAFT[prop];
+    return prop.charAt(0).toUpperCase() + prop.slice(1);
+  }
   if (typeof feld !== "string" || !feld) return "Angaben";
   if (Object.prototype.hasOwnProperty.call(BEZEICHNUNG, feld)) return BEZEICHNUNG[feld];
   return feld.charAt(0).toUpperCase() + feld.slice(1);

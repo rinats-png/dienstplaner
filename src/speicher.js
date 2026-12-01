@@ -499,6 +499,25 @@ export async function bereichsprotokollArchivierenSenden(angabe) {
   return daten;
 }
 
+/**
+ * WB-1: genau einen Wachbucheintrag anhängen — POST /api/wachbuch ({ id?, datum, uhrzeit, objektId, art, text, nachtragZu? }).
+ * Verfasser und Erfassungszeit setzt der Server; die Antwort trägt den gespeicherten Eintrag und seinen Schlüssel. Die Oberfläche
+ * übernimmt GENAU diesen Eintrag (nie einen selbst gebauten), damit das nächste Speichern ihn byte-gleich mitschickt. Den etag der
+ * Antwort übernimmt sie nicht (sonst überschriebe das nächste Speichern fremde Änderungen, die sie nicht kennt). Fail-closed: alles
+ * außer 200 mit Eintrag wirft; der Fehler trägt den Absagecode des Servers (`code`).
+ * @param {{ id?: string, datum: string, uhrzeit: string, objektId: string, art: string, text: string, nachtragZu?: string }} angabe
+ * @returns {Promise<{ ok: true, eintrag: any, schluessel: string, wiederholt?: boolean }>}
+ */
+export async function wachbuchEintragen(angabe) {
+  const { status, daten } = await ruf("wachbuch", { method: "POST", body: JSON.stringify(angabe || {}) });
+  if (status !== 200 || !daten || daten.ok !== true || !daten.eintrag || typeof daten.schluessel !== "string") {
+    const f = /** @type {Error & { code?: string }} */ (new Error((daten && (daten.text || daten.fehler)) || "Der Wachbucheintrag wurde nicht gespeichert."));
+    f.code = daten && typeof daten.code === "string" ? daten.code : undefined;
+    throw f;
+  }
+  return daten;
+}
+
 /** Rück-Navigation in einer Importadresse: ein „..“-Segment, auch als %2e-Schreibweise (nur /api/import/…, nie darüber hinaus). */
 const RUECKWAERTS = /(?:^|\/)(?:\.|%2e){2}(?=\/|\?|#|$)/i;
 /** Zeichen, die der Browser vor der Auflösung umdeutet: Backslash gilt wie „/“, Tabulator und Zeilenumbruch werden entfernt; Steuerzeichen sind nie Teil eines Weges. */
@@ -1116,8 +1135,9 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
          spätere Eingaben auf dem neuen Stand aufbauen; ein wartender älterer Auftrag ist darin enthalten. */
       uebernehmen: (b, e) => {
         letzterBestand = b;
-        vollSperre = false;   // ETag des frischen GET gehört jetzt zum lokalen Stand
-        if (e !== undefined && e !== null) etag = e;
+        /* Nur nach einem frischen GET (mit ETag) gehören ETag und lokaler Stand wieder zusammen. Eine Zusammenführung nach
+           409 (B-TW1, ohne ETag) ist kein gelesener Stand: die Sperre des Voll-PUT bleibt, wie sie ist. */
+        if (e !== undefined) { vollSperre = false; if (e !== null) etag = e; }
         if (offen) {
           /* Review #350 M2: Der wartende Auftrag geht in diesem auf — seine Vorgabe „voll“ auch. */
           Object.assign(auftrag, vorgabenAus(offen));
