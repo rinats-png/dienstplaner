@@ -174,7 +174,7 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     C.anzahl = (await personen()).length;
   });
 
-  test("B1 F02 BOM, F04 TSV, F03 Windows-1252: Zuordnung und Umlaute stimmen in Prüfansicht und Bestand", async ({ page }) => {
+  test("B1 F02 BOM, F04 TSV, F03 Windows-1252: Zuordnung und Umlaute stimmen in Prüfansicht und Bestand", async ({ page }, testInfo) => {
     const E = C.einheit.name;
     const v = await schreibvorgaengeVerfolgen(page);
     await ausPersonal(page);
@@ -205,6 +205,8 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     /* P-1: der Parser-Hinweis ZEICHENSATZ_ERSATZ ist sichtbar (vorher nur im Zustand), ohne Dateinamen. */
     await expect(hinweisListe(blatt).getByRole("listitem")).toHaveText([ZEICHENSATZ_SATZ]);
     await expect(hinweisListe(blatt)).not.toContainText("ansi");
+    /* axe mit sichtbarer Hinweisliste, im noch leeren Betrieb (unter dem Dialog die Karte „Erster Schritt“, seit #719 ohne Befund). */
+    await axePruefen(page, testInfo, "import-datei-hinweise");
     await uebernehmen(blatt, 2);
     await expect.poll(async () => (await personen()).length, { timeout: 20000 }).toBe(C.anzahl + 2);
     await seiteZu(page, v);
@@ -215,7 +217,7 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     C.anzahl += 2;
   });
 
-  test("B2 F06 XLS und F08 XLSX 1904: Datumszellen ergeben genau die Kalendertage der Datei", async ({ page }, testInfo) => {
+  test("B2 F06 XLS und F08 XLSX 1904: Datumszellen ergeben genau die Kalendertage der Datei", async ({ page }) => {
     const E = C.einheit.name;
     const t1 = tag(-400), t2 = tag(-35), t3 = tag(-1500), t4 = tag(-9);
     const v = await schreibvorgaengeVerfolgen(page);
@@ -233,9 +235,6 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     await expect(zeile(blatt, `Mac-Eins-${MK}, Mia`)).toBeVisible();
     /* P-1: DATUMSSYSTEM_1904 ist sichtbar. */
     await expect(hinweisListe(blatt).getByRole("listitem")).toHaveText([SATZ_1904]);
-    /* axe mit sichtbarer Hinweisliste. Hier (nicht in B1), weil der Betrieb erst ab B1 Personal hat: im leeren Betrieb meldet axe
-       unter dem Dialog die Karte „Erster Schritt“ (Befund P-2, eigener PR). */
-    await axePruefen(page, testInfo, "import-datei-hinweise");
     await uebernehmen(blatt, 2);
     await expect.poll(async () => (await personen()).length, { timeout: 20000 }).toBe(C.anzahl + 4);
     await seiteZu(page, v);
