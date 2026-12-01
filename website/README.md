@@ -137,6 +137,17 @@ Zweig `website/dist` ist hoechstens Transportweg fuer genau dieses Archiv oder e
 auf. `deploy/website/DIST-SHA256.txt` (Weg ueber `website-konsole.sh`) wird erst mit der
 Auslieferungsfreigabe geaendert.
 
+Hinweise fuer den Workflow-PR (Modell C), damit die Bindung an den geprueften Stand nicht
+verloren geht:
+
+- `QUELL_COMMIT=keiner` ablehnen (dann lief das Skript ausserhalb eines Git-Arbeitsbaums);
+  `QUELL_COMMIT` muss gleich dem ausgecheckten, freigegebenen Commit sein.
+- Exit-Code ungleich 0 oder eine fehlende Zeile (`ARCHIV`, `ARCHIV_SHA256`, `QUELL_COMMIT`,
+  `DIST_LISTE_SHA256`, `DATEIEN`) ist ein Abbruch; `ARCHIV_SHA256` muss 64 Hexzeichen haben.
+- `DIST_LISTE_SHA256` gegen die Summe von `website/DIST-SHA256` im selben Commit pruefen,
+  `DATEIEN` gegen deren Zeilenzahl.
+- Das Skript aus dem ausgecheckten Commit ausfuehren, nicht aus einem anderen Stand.
+
 ## Branchenpakete: "In Vorbereitung" (Paket W4)
 
 Betreiberentscheidung 2026-11-24 (P2-39, Option A): Nicht verfuegbare oder nicht
