@@ -30,7 +30,7 @@ parseDatei({ buffer, name, grenzen }) → Promise<
 |---|---|
 | `xlsx` | ZIP (`PK\x03\x04`) ohne ODS-/Numbers-Merkmale, mit `[Content_Types].xml`, das **genau eine** Arbeitsmappe mit dem Typ `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml` (der xlsm-Typ `application/vnd.ms-excel.sheet.macroEnabled.main+xml` wird abgewiesen, siehe 8) deklariert; Pfad nicht auf `bin` endend und im Archiv vorhanden. Strikte Paketprüfung siehe 5. |
 | `xls` | OLE2/CFB (`D0 CF 11 E0 A1 B1 1A E1`) mit plausibler CFB-Struktur (siehe 5a) und einem Tabellenstrom, den SheetJS selbst wählt: `CFB.find("/Workbook")`, sonst `CFB.find("/Book")` (exakter Pfad direkt unter der Wurzel; Großschreibung und Namenslänge wie SheetJS); genau ein Treffer, Typ Strom, mit Inhalt (Länge > 0). Siehe 5a (Review 561dd32, H2) |
-| `csv` / `tsv` | reiner Text (keine NUL-Bytes, < 1 % Steuerzeichen), Trenner `;` `,` Tab automatisch (Tab bei Endung `.tsv`) |
+| `csv` / `tsv` | reiner Text (keine NUL-Bytes, < 1 % Steuerzeichen; oder UTF-16 mit BOM, siehe unten), Trenner `;` `,` Tab automatisch (Tab bei Endung `.tsv`) |
 
 **Nicht unterstützt** (`NICHT_UNTERSTUETZT`, Review 8725dc5, Entscheidungen E1/E3; Begründung in 11):
 - **ODS / OpenDocument**: Eintrag `mimetype` (Tabelle oder anderes ODF-Dokument), `META-INF/manifest.xml` oder `objectdata.xml` im Archiv
@@ -50,6 +50,11 @@ Alles Unbekannte ergibt `UNBEKANNTES_FORMAT`. Weicht die Endung vom erkannten Fo
 `BESCHAEDIGT`. Bei xlsx muss jedes Blatt der Mappe gelesen worden sein; ein nicht lesbares Blatt wird nicht still leer geliefert (`BESCHAEDIGT`,
 bzw. `NICHT_UNTERSTUETZT`, wenn es auf einen `.bin`-Teil verwies).
 CSV: UTF-8 (BOM wird entfernt); ist der Text kein gültiges UTF-8, wird Windows-1252 angenommen (Hinweis `ZEICHENSATZ_ERSATZ`).
+**UTF-16 (E-3, 2026-12-01):** Text mit UTF-16-BOM (`FF FE` Little Endian, `FE FF` Big Endian; Excel „Unicode-Text“, Tabulator) wird als Text gelesen
+(Trennzeichen wie bei UTF-8, also meist `tsv`). Erkannt wird **nur** an der BOM; UTF-16 ohne BOM und UTF-32 (`FF FE 00 00`) bleiben `UNBEKANNTES_FORMAT`.
+Streng dekodiert (`TextDecoder` mit `fatal`): ungerade Bytezahl, einzelne Ersatzzeichenhälfte, NUL oder ≥ 1 % Steuerzeichen → `UNBEKANNTES_FORMAT`
+ohne Teilergebnis, nie Ersatzzeichen; XML/HTML in UTF-16 → `NICHT_UNTERSTUETZT`. Größen-, Zeilen-, Spalten- und Textgrenzen gelten unverändert (die 10 MB
+zählen die Bytes vor dem Dekodieren). Kein Hinweis-Code (die Kodierung ist durch die BOM eindeutig). Die Oberfläche bietet dafür `.txt` im Dateidialog an.
 CSV-Anführungszeichen nach RFC 4180 (Trenner und Zeilenumbrüche in Anführungszeichen, `""` als Anführungszeichen). Blattname bei CSV/TSV: `Tabelle1`.
 
 ## 3. Grenzen (technische Schutzgrenzen, keine Geschäftsregeln)

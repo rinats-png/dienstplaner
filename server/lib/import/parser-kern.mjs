@@ -804,6 +804,38 @@ function istText(buf) {
   return steuer / n < 0.01;
 }
 
+/* E-3 (IMPORT-RESTLISTE-2026-12): Excel „Unicode-Text“ = UTF-16 mit BOM, Tabulator-getrennt. Erkannt NUR an der BOM
+   (FF FE = Little Endian, FE FF = Big Endian); UTF-32 (FF FE 00 00) und UTF-16 ohne BOM bleiben abgewiesen (NUL-Bytes, istText).
+   Dekodiert wird streng (TextDecoder fatal: ungerade Länge, einzelne Ersatzzeichenhälften → Abweisung, kein Ersatzzeichen), danach
+   dieselbe Textprüfung wie bei 8-Bit-Text (keine NUL, Steuerzeichenanteil < 1 %) und dieselbe XML/HTML-Abweisung. Die Größengrenze
+   (10 MB) gilt vorher für die Bytes; der Text ist höchstens halb so lang. Kein Nachladen, keine weitere Kodierung. */
+function utf16Kennung(buf) {
+  if (buf.length < 2) return null;
+  if (buf[0] === 0xff && buf[1] === 0xfe) return buf.length >= 4 && buf[2] === 0 && buf[3] === 0 ? null : "utf-16le";
+  if (buf[0] === 0xfe && buf[1] === 0xff) return "utf-16be";
+  return null;
+}
+const UTF16_KAPUTT = "Die Datei ist als Unicode-Text (UTF-16) gekennzeichnet, lässt sich aber nicht fehlerfrei lesen. Bitte als CSV (UTF-8) speichern. ";
+function dekodiereUtf16(buf, kodierung) {
+  if (buf.length % 2 !== 0) throw abbruch("UNBEKANNTES_FORMAT", UTF16_KAPUTT + UNTERSTUETZT);
+  let text;
+  try {
+    text = new TextDecoder(kodierung, { fatal: true }).decode(buf);   // BOM wird dabei entfernt (ignoreBOM: false)
+  } catch {
+    throw abbruch("UNBEKANNTES_FORMAT", UTF16_KAPUTT + UNTERSTUETZT);
+  }
+  const n = Math.min(text.length, 8192);
+  let steuer = 0;
+  for (let i = 0; i < n; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 0) throw abbruch("UNBEKANNTES_FORMAT", UTF16_KAPUTT + UNTERSTUETZT);
+    if (c < 9 || (c > 13 && c < 32)) steuer++;
+  }
+  if (n > 0 && steuer / n >= 0.01) throw abbruch("UNBEKANNTES_FORMAT", UTF16_KAPUTT + UNTERSTUETZT);
+  if (text.trimStart().startsWith("<")) throw abbruch("NICHT_UNTERSTUETZT", "XML- und HTML-Dateien werden nicht unterstützt. " + UNTERSTUETZT);
+  return text;
+}
+
 function erkenne(buf, g) {
   if (buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50) {
     const p = pruefeZip(buf, g);
@@ -828,6 +860,8 @@ function erkenne(buf, g) {
       (kopf[0] === 0x50 && kopf[1] === 0x4b)) {
     throw abbruch("UNBEKANNTES_FORMAT", "Dieses Dateiformat wird nicht unterstützt. " + UNTERSTUETZT);
   }
+  const u16 = utf16Kennung(buf);
+  if (u16) return { format: "text", text: dekodiereUtf16(buf, u16), namen: [], inhalte: new Map() };
   if (!istText(buf)) {
     throw abbruch("UNBEKANNTES_FORMAT", "Das Dateiformat ist nicht erkennbar oder wird nicht unterstützt (bei Textdateien bitte als UTF-8 speichern). " + UNTERSTUETZT);
   }
@@ -1060,7 +1094,7 @@ export function parseKern({ buffer, name, grenzen }) {
     let datumssystem, datumssystemQuelle;
 
     if (format === "text") {
-      const text = dekodiere(buf, hinweise);
+      const text = typeof erk.text === "string" ? erk.text : dekodiere(buf, hinweise);
       const trenner = waehleTrenner(text, ext);
       format = trenner === "\t" ? "tsv" : "csv";
       const roh = leseCsv(text, trenner, g).map((z) => z.map((s) => (s === "" ? null : s)));

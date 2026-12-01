@@ -211,6 +211,25 @@ describe("IMP-8 Datum (F07–F08)", { timeout: 120000 }, () => {
     }
     expect(a.zaehler.fehlerhaft).toBe(5);
   });
+  /* E-2 (docs/acc45/IMPORT-RESTLISTE-2026-12.md, 2026-12-01): zweistellige Jahre und Zahlen statt Datum bleiben ungültig (mehrdeutig);
+     neu ist nur ein fester Hinweis an der Zeile, der den Grund nennt, nie den Wert. Echte Excel-Datumszellen bleiben gültig (F05/F08). */
+  it("F07b [Unit] Zweistellige Jahre und Excel-Seriennummern als Text/Zahl: ungültig, nur überspringen, Hinweis mit Grund, ohne Wert", async () => {
+    const zeilen = [["Personalnummer", "Nachname", "Vorname", "Einheit", "Eintritt"],
+      ["TP-7201", "Zwei", "Jahr", "Wohnbereich 1", "01.02.26"], ["TP-7202", "Zwei", "Kurz", "Wohnbereich 1", "1.2.89"],
+      ["TP-7203", "Serie", "Text", "Wohnbereich 1", "45658"], ["TP-7204", "Serie", "Zahl", "Wohnbereich 1", 45658],
+      ["TP-7205", "Serie", "Komma", "Wohnbereich 1", "45658,5"], ["TP-7206", "Vier", "Stellig", "Wohnbereich 1", "01.02.2026"],
+      ["TP-7207", "Text", "Anders", "Wohnbereich 1", "demnaechst"], ["TP-7208", "Datum", "Zelle", "Wohnbereich 1", { typ: "datum", roh: 46054, text: "01.02.26" }]];
+    const a = analysieren({ mandant: betrieb(), zeilen, heute: HEUTE });
+    const d = a.datensaetze;
+    const JAHR = "Eintritt mit zweistelliger Jahreszahl: bitte vierstellig angeben (TT.MM.JJJJ); das Jahrhundert wird nicht geraten.";
+    const ZAHL = "Eintritt ist eine Zahl statt eines Datums (etwa eine Excel-Seriennummer): bitte als Datum TT.MM.JJJJ angeben.";
+    expect(d.map((x) => [x.werte.eintritt, x.fehler, x.hinweise])).toEqual([
+      [null, ["Eintrittsdatum ungültig"], [JAHR]], [null, ["Eintrittsdatum ungültig"], [JAHR]],
+      [null, ["Eintrittsdatum ungültig"], [ZAHL]], [null, ["Eintrittsdatum ungültig"], [ZAHL]], [null, ["Eintrittsdatum ungültig"], [ZAHL]],
+      ["2026-02-01", [], []], [null, ["Eintrittsdatum ungültig"], []], ["2026-02-01", [], []]]);
+    for (const i of [0, 1, 2, 3, 4, 6]) expect(d[i].erlaubt, `Zeile ${i + 1}`).toEqual(["ueberspringen"]);
+    expect(JSON.stringify(d.map((x) => [x.fehler, x.hinweise]))).not.toMatch(/45658|01\.02\.26|1\.2\.89|1926|2026|1989/);
+  });
   it("F07 [HTTP] Datumsformen über den Endpunkt: fünf ungültige Zeilen nur überspringen, Meldung ohne Wert; leer = null", async () => {
     const up = await hochladen(F.fixture("f07-datumsformate.csv"), "f07.csv");
     expect(up.status, JSON.stringify(up)).toBe(201);
@@ -375,8 +394,8 @@ describe("IMP-8 Leer, binär, falsche Kodierung (F12–F13)", { timeout: 120000 
     expect(r.code).toBe("LEER");
     expect(V._anzahl()).toBe(0);
   });
-  it("F13 [Unit] PNG, EXE, Zufallsbytes und UTF-16-Text (enthält NUL): UNBEKANNTES_FORMAT, kein Teilergebnis, auch bei Endung .xlsx/.csv", async () => {
-    for (const [n, buffer] of [["png", F.png()], ["exe", F.exe()], ["zufall", F.zufall()], ["utf16", F.csvUtf16()]]) {
+  it("F13 [Unit] PNG, EXE, Zufallsbytes und UTF-16-Text ohne BOM (enthält NUL): UNBEKANNTES_FORMAT, kein Teilergebnis, auch bei Endung .xlsx/.csv", async () => {
+    for (const [n, buffer] of [["png", F.png()], ["exe", F.exe()], ["zufall", F.zufall()], ["utf16-ohne-bom", F.csvUtf16OhneBom()]]) {
       for (const name of ["x.xlsx", "x.csv"]) {
         const r = await parseDatei({ buffer, name });
         expect(r.ok, `${n} ${name}`).toBe(false);
@@ -384,6 +403,64 @@ describe("IMP-8 Leer, binär, falsche Kodierung (F12–F13)", { timeout: 120000 
         expect(r.blaetter).toBeUndefined();
       }
     }
+  });
+  /* E-3 (docs/acc45/IMPORT-RESTLISTE-2026-12.md, 2026-12-01): Excel „Unicode-Text“ = UTF-16 mit BOM wird gelesen; erkannt nur an der BOM. */
+  it("F13b [Unit] UTF-16 mit BOM (LE und BE, Tabulator, CRLF, Semikolon): gelesen wie UTF-8, Umlaute richtig, ohne Zeichensatz-Hinweis", async () => {
+    for (const [n, buffer, name] of [["le", F.txtUnicode(), "unicode.txt"], ["be", F.txtUnicodeBe(), "unicode.txt"], ["le-csv", F.txtUnicode(), "x.csv"]]) {
+      const { r, a } = await lesenUndAnalysieren(buffer, name);
+      expect(r.format, n).toBe("tsv");
+      expect(r.blaetter[0].zeilen, n).toEqual([["Personalnummer", "Nachname", "Vorname", "Einheit"], ["TP-8104", "Kühn-Testperson", "Jörg", "Wohnbereich 1"]]);
+      expect(hat(r, "ZEICHENSATZ_ERSATZ"), n).toBe(false);
+      expect(r.hinweise, n).toEqual([]);
+      expect(a.datensaetze.map((d) => [d.werte.nachname, d.werte.vorname, d.fehler]), n).toEqual([["Kühn-Testperson", "Jörg", []]]);
+    }
+    const s = await parseDatei({ buffer: F.csvUtf16(), name: "x.csv" });
+    expect(s.format).toBe("csv");
+    expect(s.blaetter[0].zeilen[1]).toEqual(["TP-8102", "Testperson 92", "Fiktiv", "Wohnbereich 1"]);
+    /* dieselbe Datei als UTF-8 ergibt dieselben Zeilen */
+    const u8 = await parseDatei({ buffer: Buffer.from(F.txtUnicode().toString("utf16le").slice(1), "utf8"), name: "u.txt" });
+    expect((await parseDatei({ buffer: F.txtUnicode(), name: "u.txt" })).blaetter).toEqual(u8.blaetter);
+  });
+  it("F13b [Unit] UTF-16-Grenzfälle: ungerade Länge, halbes Ersatzzeichenpaar, NUL, Steuerzeichen, UTF-32, XML, nur BOM: abgewiesen, kein Teilergebnis", async () => {
+    const le = (s) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(s, "utf16le")]);
+    const faelle = [
+      ["ungerade", Buffer.concat([F.txtUnicode(), Buffer.from([0x41])]), "UNBEKANNTES_FORMAT"],
+      ["halbes-paar", Buffer.concat([le("a\tb\n"), Buffer.from([0x00, 0xd8]), Buffer.from("x\n", "utf16le")]), "UNBEKANNTES_FORMAT"],
+      ["halbes-paar-be", Buffer.from([0xfe, 0xff, 0x00, 0x61, 0xdc, 0x00, 0x00, 0x0a]), "UNBEKANNTES_FORMAT"],
+      ["nul", le("a\tb\n\u0000\t1\n"), "UNBEKANNTES_FORMAT"],
+      ["steuerzeichen", le("a\tb\n" + "\u0001".repeat(10) + "x".repeat(50) + "\n"), "UNBEKANNTES_FORMAT"],
+      ["utf32", Buffer.concat([Buffer.from([0xff, 0xfe, 0, 0]), Buffer.from("a\tb\n".split("").flatMap((c) => [c.charCodeAt(0), 0, 0, 0]))]), "UNBEKANNTES_FORMAT"],
+      ["xml", le("  <?xml version=\"1.0\"?><Workbook/>"), "NICHT_UNTERSTUETZT"],
+      ["html", le("<table><tr><td>a</td></tr></table>"), "NICHT_UNTERSTUETZT"],
+      ["nur-bom", Buffer.from([0xff, 0xfe]), "LEER"],
+    ];
+    for (const [n, buffer, code] of faelle) {
+      const r = await parseDatei({ buffer, name: "x.txt" });
+      expect(r.ok, n).toBe(false);
+      expect(r.code, n).toBe(code);
+      expect(r.blaetter, n).toBeUndefined();
+      expect(r.nachricht, n).toMatch(/[a-zäöü]{4,}/i);
+    }
+  });
+  it("F13b [Unit] UTF-16 hält die Grenzen: Zeilen- und Größengrenze gelten wie bei UTF-8", async () => {
+    const viele = Buffer.from("﻿Nachname\tVorname\n" + "A\tB\n".repeat(21000), "utf16le");
+    expect(await parseDatei({ buffer: viele, name: "x.txt" })).toMatchObject({ ok: false, code: "ZU_VIELE_ZEILEN" });
+    const gross = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.alloc(10 * 1024 * 1024, 0x41)]);
+    expect(await parseDatei({ buffer: gross, name: "x.txt" })).toMatchObject({ ok: false, code: "DATEI_ZU_GROSS" });
+  });
+  it("F13b [HTTP] Excel „Unicode-Text“: 201, Format tsv, Analyse mit richtigen Umlauten; UTF-16 ohne BOM 422", async () => {
+    const r = await hochladen(F.txtUnicode(), "unicode.txt");
+    expect(r.status).toBe(201);
+    expect(r.format).toBe("tsv");
+    expect(r.hinweise).toEqual([]);
+    const a = await schritt("analyse", { vorgang: r.vorgang });
+    expect(a.status).toBe(200);
+    expect(a.datensaetze.map((d) => [d.werte.nachname, d.werte.vorname])).toEqual([["Kühn-Testperson", "Jörg"]]);
+    V._zuruecksetzen();
+    const o = await hochladen(F.csvUtf16OhneBom(), "x.csv");
+    expect(o.status).toBe(422);
+    expect(o.code).toBe("UNBEKANNTES_FORMAT");
+    expect(V._anzahl()).toBe(0);
   });
   it("F13 [HTTP] Binärdatei: 422, verständliche Meldung, kein Stacktrace, kein Vorgang", async () => {
     const r = await hochladen(F.exe(), "x.xlsx");

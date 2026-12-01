@@ -16,10 +16,12 @@
          Meldung je Zeile; die Übernahme legt nur die eindeutige Zeile an.
      B4  F09 Text, der wie eine Formel beginnt (=, @), und F18 unbekannte Spalte: Text bleibt unverändert Text, nichts wird
          ausgewertet; Werte der unbekannten Spalte erscheinen weder in der Prüfansicht noch im Bestand.
-     B5  Ablehnungen: F13 UTF-16-Text, F14 Übergröße (10 MB + 1 Byte), F20 xlsm, ODS, verschlüsselt. Je eine verständliche Meldung,
+     B5  Ablehnungen: F13 UTF-16-Text ohne BOM, F14 Übergröße (10 MB + 1 Byte), F20 xlsm, ODS, verschlüsselt. Je eine verständliche Meldung,
          der Dialog bleibt bei der Dateiwahl, der Dateiname steht in keiner Meldung, nichts übernommen.
      B6  F17 Dateinamen-Tricks (Pfadteile, HTML, RTL-Zeichen, Gerätename): gleiches Ergebnis wie mit harmlosem Namen, der Name steht
          nirgends im Dialog, kein Skript läuft.
+     B7  F13b Excel „Unicode-Text“ (UTF-16 mit BOM, Tabulator, *.txt; E-3): LE wird gelesen und übernommen (Umlaute bis in den Bestand),
+         BE zeigt dieselben Zeilen.
    Telefonbreite im selben Projekt und Betrieb (Fenster per setViewportSize 390x844; kein zweiter Betrieb, kein zweiter /api/zugaenge-Aufruf):
      T1  Durchstich Upload → Prüfen → Vorschau → Übernahme; kein waagrechtes Scrollen der Seite; axe WCAG 2.2 AA in Prüfen und Vorschau.
 
@@ -28,7 +30,7 @@
 import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen } from "./hilfen.mjs";
 import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
 import { mappe } from "../pruefungen/import-parser-hilfen.mjs";
-import { csvUtf16, xlsm, ods, verschluesselt } from "../pruefungen/import-fixtures/erzeuge.mjs";
+import { csvUtf16OhneBom, xlsm, ods, verschluesselt } from "../pruefungen/import-fixtures/erzeuge.mjs";
 
 const MK = "DateiBr";
 const DATEINAME_GEHEIM = "personalliste-geheim-DateiBr";
@@ -275,13 +277,13 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     C.anzahl += 2;
   });
 
-  test("B5 Ablehnungen F13 UTF-16, F14 Übergröße, F20 xlsm/ODS/verschlüsselt: Meldung, kein Dateiname, nichts übernommen", async ({ page }) => {
+  test("B5 Ablehnungen F13 UTF-16 ohne BOM, F14 Übergröße, F20 xlsm/ODS/verschlüsselt: Meldung, kein Dateiname, nichts übernommen", async ({ page }) => {
     const v = await schreibvorgaengeVerfolgen(page);
     await ausPersonal(page);
     const blatt = await dateiDialog(page);
     const meldung = blatt.getByRole("alert");
     const faelle = [
-      ["F13 UTF-16", `${DATEINAME_GEHEIM}.csv`, csvUtf16(), /nicht unterstützt/],
+      ["F13 UTF-16 ohne BOM", `${DATEINAME_GEHEIM}.csv`, csvUtf16OhneBom(), /nicht unterstützt/],
       ["F14 Übergröße", `${DATEINAME_GEHEIM}.csv`, Buffer.alloc(10 * 1024 * 1024 + 1, 0x41), /zu groß/],
       ["F20 xlsm", `${DATEINAME_GEHEIM}.xlsm`, xlsm(), /Makros/],
       ["F20 ODS", `${DATEINAME_GEHEIM}.ods`, ods(), /bitte als XLSX oder CSV speichern/],
@@ -317,6 +319,28 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     await seiteZu(page, v);
     expect(dialoge, "kein Skript-Dialog").toEqual([]);
     expect((await personen()).length, "abgebrochen = nichts übernommen").toBe(C.anzahl);
+  });
+
+  test("B7 F13b Excel „Unicode-Text“ (UTF-16 mit BOM): gelesen, Umlaute richtig in Prüfansicht und Bestand", async ({ page }) => {
+    const E = C.einheit.name;
+    const unicode = (zeilen) => Buffer.from("\ufeff" + zeilen.join("\r\n") + "\r\n", "utf16le");
+    const zeilen = ["Personalnummer\tNachname\tVorname\tEinheit", `BR-0801\tKühn-Utf-${MK}\tJörg\t${E}`];
+    const v = await schreibvorgaengeVerfolgen(page);
+    await ausPersonal(page);
+    let blatt = await dateiDialog(page);
+    await hochladen(blatt, "unicode-be.txt", Buffer.from(unicode(zeilen)).swap16());
+    await expect(zeile(blatt, `Kühn-Utf-${MK}, Jörg`), "UTF-16 BE").toBeVisible();
+    await abbrechen(blatt);
+    blatt = await dateiDialog(page);
+    await hochladen(blatt, "unicode.txt", unicode(zeilen));
+    await expect(zeile(blatt, `Kühn-Utf-${MK}, Jörg`)).toBeVisible();
+    await expect(zeile(blatt, `Kühn-Utf-${MK}, Jörg`)).toContainText("BR-0801");
+    await expect(blatt).not.toContainText("�");
+    await uebernehmen(blatt, 1);
+    await expect.poll(async () => (await personen()).length, { timeout: 20000 }).toBe(C.anzahl + 1);
+    await seiteZu(page, v);
+    expect(nach(await personen(), `Kühn-Utf-${MK}`).map((x) => [x.vorname, x.personalnummer])).toEqual([["Jörg", "BR-0801"]]);
+    C.anzahl += 1;
   });
 
   test("T1 Durchstich am Telefon: Prüfen, Vorschau, Übernahme; kein waagrechtes Scrollen; axe (Fenster 390x844 im selben Betrieb)", async ({ page }, testInfo) => {
