@@ -88,6 +88,12 @@ const WP191_RUECK = {
        setzeEinstellung. Eine Zeile, Zeilenzahl unverändert; Basis-Fixture unverändert. */
     ["  const setze = (id, wert) => (akt.branchenmoduleSetzen || ((v) => akt.setzeEinstellung(\"branchenmodule\", v)))({ ...(e.branchenmodule || {}), [id]: wert });",
       "  const setze = (id, wert) => akt.setzeEinstellung(\"branchenmodule\", { ...(e.branchenmodule || {}), [id]: wert });"],
+    /* Bewusste Abweichung CP-717-C2 (Pin kern.jsx, nicht sicherheitsrelevant, Betreiberregel 2026-12-01, vom Koordinator entschieden):
+       Import modulFreigabeText und die Kennzeichnung „technisch freigegeben, fachlich nicht abgenommen“ in der Zeile „Stand“.
+       Zeilenzahl unverändert; Basis-Fixture unverändert. */
+    ["import { BRANCHENMODULE, modulEinstellung, modulZustand, modulNurLesen, modulFreigabeText, MITBESTIMMUNG_HINWEIS, GRUNDLAGE_MAX,",
+      "import { BRANCHENMODULE, modulEinstellung, modulZustand, modulNurLesen, MITBESTIMMUNG_HINWEIS, GRUNDLAGE_MAX,"],
+    ["{modulFreigabeText(mod) && ` · ${modulFreigabeText(mod)}`}</p>", "</p>"],
   ],
 };
 /** Setzt die WP-19.1-Stellen zurück; jede muss genau einmal vorkommen (sonst bleibt der Text, die Prüfsumme fällt auf). */

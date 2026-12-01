@@ -172,8 +172,7 @@ function ModulZeile({ m, mod, liste, darfSchalten, darfExport, setze, onAusnahme
     <article style={RAHMEN} aria-label={mod.name}>
       <h3 style={{ margin: 0, fontSize: 15 }}>{mod.name}</h3>
       <p style={{ margin: "4px 0 0" }}>Stand: <strong>{ZUSTAND[zustand]}</strong>
-        {mod.mitbestimmung && " · mitbestimmungsrelevant (§ 87 Abs. 1 Nr. 6 BetrVG)"}
-        {modulFreigabeText(mod) && ` · ${modulFreigabeText(mod)}`}</p>
+        {mod.mitbestimmung && " · mitbestimmungsrelevant (§ 87 Abs. 1 Nr. 6 BetrVG)"}{modulFreigabeText(mod) && ` · ${modulFreigabeText(mod)}`}</p>
       {mod.beschreibung && <p style={{ margin: "4px 0 0" }}>{mod.beschreibung}</p>}
       {e && e.geaendertAm && (
         <p style={{ margin: "4px 0 0" }}>Zuletzt geschaltet am {datum(e.geaendertAm)}{nameVon(m, e.geaendertVon) ? ` von ${nameVon(m, e.geaendertVon)}` : ""}.</p>)}
