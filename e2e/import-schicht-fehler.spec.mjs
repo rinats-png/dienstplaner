@@ -26,8 +26,11 @@
      E8  S06 Modul-/Rechtefehler: (a) Schalter aus (404, nachgestellt) ⇒ Meldung, Rückfall Textimport; (b) KEINE_BERECHTIGUNG (403,
          nachgestellt) ⇒ Meldung, nichts geschrieben; (c) Vorgang unbekannt (404 NICHT_GEFUNDEN, echter Server, Vorgang verworfen) ⇒
          zurück zur Dateiwahl, neuer Versuch gelingt.
-   Projekt 390x844 (Telefon):
-     T1  Zeitraum ungültig und Konfliktvorschau (Beginn außerhalb) am Telefon: Meldungen sichtbar, kein waagrechtes Scrollen, axe.
+     T1  Telefonbreite 390x844 (Fenstergröße im selben Raum und Projekt): Zeitraum ungültig und Konfliktvorschau (Beginn außerhalb): Meldungen
+         sichtbar, kein waagrechtes Scrollen, axe.
+   Nur Projekt 1024x768 (schreibt Daten): EIN Raum, EIN Aufruf von /api/zugaenge je Lauf. Grund: Die Bremse „zugaenge“ zählt je Betreibersitzung
+   (server/lib/schutz.mjs kennung: `s:<Raum der Sitzung>`, 10 Aufrufe je 600 s, Gesamtgrenze 40 je 600 s); jede Spec mit eigenem Betrieb kostet
+   dort einen Aufruf je Projekt. Deshalb kein zweiter Betrieb für 390x844.
 
    zeit-ok: alle Daten relativ zu „heute“ (Berlin); Laufkennung nur als eindeutiger Raumname; kein Warten auf feste Zeiten. */
 import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen } from "./hilfen.mjs";
@@ -194,7 +197,7 @@ async function neuPruefenUndUebernehmen(blatt) {
 }
 
 const C = {};
-test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768)", () => {
+test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768, dazu ein Fall in Telefonbreite)", () => {
   const PROJEKT = "1024x768";
   test.beforeAll(async ({}, testInfo) => {
     if (testInfo.project.name !== PROJEKT) return;
@@ -474,32 +477,14 @@ test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768)", ()
     await expect(blatt).toBeHidden();
     await seiteZu(page, v);
   });
-});
 
-const T = {};
-test.describe.serial("Schicht-Dialog: Fehlerzustände am Telefon (390x844)", () => {
-  const PROJEKT = "390x844";
-  test.beforeAll(async ({}, testInfo) => {
-    if (testInfo.project.name !== PROJEKT) return;
-    T.l = await betriebAnlegen("schicht-fehler-tel");
-  });
-  test.beforeEach(async ({}, testInfo) => {
-    test.skip(testInfo.project.name !== PROJEKT, "Ablauf einmal je Lauf (schreibt Daten)");
-    if (T.wegDa === undefined) T.wegDa = await wegDa();
-    test.skip(!T.wegDa, "Server-Schalter CENTRIC_IMPORT_AKTIV aus: der Importweg antwortet 404");
-  });
-
-  test("T0 Einrichtung am Telefon: Leitung im Browser, eine Beschäftigte mit Personalnummer über die API", async ({ page }) => {
-    await einrichten(page, T);
-    expect((await mandant(T.lT)).personen.find((p) => p.id === "sf1").personalnummer).toBe(PNR);
-  });
-
-  test("T1 Zeitraum ungültig und Konflikt „Beginn außerhalb“ am Telefon: Meldungen sichtbar, kein waagrechtes Scrollen, axe", async ({ page }, testInfo) => {
+  test("T1 (Telefonbreite 390x844 im selben Raum) Zeitraum ungültig und Konflikt „Beginn außerhalb“ am Telefon: Meldungen sichtbar, kein waagrechtes Scrollen, axe", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     const v = await schreibvorgaengeVerfolgen(page);
     const modell = `Tel-${MK}`;
-    const vorher = [await schichtmodelle(T), await zuordnungen(T)];
+    const vorher = [await schichtmodelle(C), await zuordnungen(C)];
     const ueberlauf = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    const blatt = await bisZeitraum(page, T, modell);
+    const blatt = await bisZeitraum(page, C, modell);
     await zeitraum(blatt, plusTage(VON, 40), VON);
     await expect(meldung(blatt)).toHaveText("Der Beginn des Prüfzeitraums liegt nach dem Ende.");
     await expect(meldung(blatt)).toBeInViewport();
@@ -515,7 +500,7 @@ test.describe.serial("Schicht-Dialog: Fehlerzustände am Telefon (390x844)", () 
     expect(await ueberlauf(), "Konfliktvorschau: kein waagrechtes Scrollen").toBeLessThanOrEqual(1);
     await ohnePersonendaten(blatt, [modell]);
     await axeBeide(page, testInfo, "tel-beginn-ausserhalb");
-    expect([await schichtmodelle(T), await zuordnungen(T)], "nichts übernommen").toEqual(vorher);
+    expect([await schichtmodelle(C), await zuordnungen(C)], "nichts übernommen").toEqual(vorher);
     await blatt.getByRole("button", { name: "Abbrechen" }).click();
     await expect(blatt).toBeHidden();
     await seiteZu(page, v);

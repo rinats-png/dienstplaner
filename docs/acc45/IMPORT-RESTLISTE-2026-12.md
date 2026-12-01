@@ -73,7 +73,7 @@ Läufe (lokal, 1 Arbeiter, `TZ` des Rechners, echter Testserver aus `e2e/global-
 
 ## 6. Folgeinkrement (O-4 und O-5): O-5 erledigt, O-4 überwiegend
 
-`e2e/import-schicht-fehler.spec.mjs` (neu): Fehlerzustände des Dialogs „Schichtmodelle aus Datei“ im Browser, je mit Meldungstext, Rückfalloption, Prüfung auf Personendaten, Bestandsgegenprobe und axe WCAG 2.2 AA ohne Ausnahmen (hell und dunkel). Eigene Betriebe je Projekt (`datei-schicht-fehler-…`, `datei-schicht-fehler-tel-…`), kein Raum einer anderen Spec.
+`e2e/import-schicht-fehler.spec.mjs` (neu): Fehlerzustände des Dialogs „Schichtmodelle aus Datei“ im Browser, je mit Meldungstext, Rückfalloption, Prüfung auf Personendaten, Bestandsgegenprobe und axe WCAG 2.2 AA ohne Ausnahmen (hell und dunkel). Ein eigener Betrieb (`datei-schicht-fehler-…`), kein Raum einer anderen Spec.
 
 | Fall | Zustand | Herkunft der Serverantwort |
 |---|---|---|
@@ -87,8 +87,12 @@ Läufe (lokal, 1 Arbeiter, `TZ` des Rechners, echter Testserver aus `e2e/global-
 | E8a | Schalter aus (404) ⇒ Meldung, Rückfall Textimport | **nachgestellt** |
 | E8b | 403 `KEINE_BERECHTIGUNG` | **nachgestellt** (ohne Recht erscheint der Knopf gar nicht; die Serverseite ist per HTTP belegt) |
 | E8c | Vorgang unbekannt (404 `NICHT_GEFUNDEN`) ⇒ zurück zur Dateiwahl, neuer Versuch gelingt | echt |
-| T1 (390x844) | Zeitraum ungültig und Konflikt „Beginn außerhalb“: Meldung im Sichtfeld, kein waagrechtes Scrollen, axe | echt |
+| T1 (390x844) | Zeitraum ungültig und Konflikt „Beginn außerhalb“: Meldung im Sichtfeld, kein waagrechtes Scrollen, axe; läuft im Projekt 1024x768 mit Fenstergröße 390x844 im selben Raum (kein zweiter Betrieb, siehe Bremse unten) | echt |
 
 O-5: `e2e/import-schichtzyklus.spec.mjs` rechnet den Prüfzeitraum aus der Zeitbasis der Suite (`abnahmeHeute()`, `e2e/zeitbasis.mjs`, Uhr des Testservers): vier Wochen ab dem ersten Montag im Juni des Folgejahres. Die Aussagen von Z0–Z3b sind unverändert. Alle Daten der neuen Spec (auch die Rückwirkung „Beginn heute“) hängen an derselben Zeitbasis; mit `new Date()` stünde „heute“ vor dem Abnahmetag des Servers und die Rückwirkung würde nicht erkannt.
 
-Läufe (lokal, echter Testserver): neue Spec, beide Projekte, 1 Arbeiter: 14 passed (E0–E8c, T0, T1), 14 übersprungen (fremdes Projekt). `import-schichtzyklus.spec.mjs` 1024x768, 1 Arbeiter: 5 passed. Mutation (erwarteter Meldungstext in E1 falsch) ⇒ E1 rot. Ein Lauf mit 2 Arbeitern zusammen mit `import-datei.spec.mjs` und `import-datei-breite.spec.mjs` wurde vom System wegen Speichermangels abgebrochen und ist **nicht** bewertbar; er steht aus (CI bei 2 Arbeitern ist der Beleg).
+Läufe (lokal, echter Testserver): neue Spec, beide Projekte, 1 Arbeiter: 13 passed (E0–E8c, T1), 13 übersprungen (fremdes Projekt). `import-schichtzyklus.spec.mjs` 1024x768, 1 Arbeiter: 5 passed. Mutation (erwarteter Meldungstext in E1 falsch) ⇒ E1 rot. Lauf mit 2 Arbeitern (`E2E_WORKERS=2`, Projekt 1024x768) zusammen mit `lokale-abnahme-luecken`, `import-datei`, `import-datei-breite`, `import-schichtzyklus` und `import-schicht-fehler`: 46 passed, 1 skipped (5,2 min). Ein früherer Versuch wurde vom System wegen Speichermangels abgebrochen und nicht gewertet.
+
+### Bremse „zugaenge“ (CI #713, `lokale-abnahme-luecken` L0: `Zugang 429`)
+
+`/api/zugaenge` zählt je **Betreibersitzung** (`server/lib/schutz.mjs` `kennung`: `s:<Raum der Sitzung>`, nicht je X-Forwarded-For; `GRENZEN.zugaenge`: 10 Aufrufe je 600 s, danach Sperre 1800 s, steigend) und installationsweit höchstens 40 je 600 s (`WEITERE.zugaenge`). Jeder Arbeiter hat seinen Betreiber-Raum, also seinen Zähler; die Specs eines Arbeiters teilen ihn. Aufrufe je Lauf (Quelltext, 1024x768, ohne Zusatzspecs): `global-setup` 2 je Raum (4), `abnahme-a-ablauf` 2, `hauptfunktionen-import` 1, `-personal-plan` 1, `-zeit-abrechnung` 1, `imp6-schichtmodelle` 1, `import-datei` 1, `import-datei-breite` 2 (1024x768 und 390x844), `import-schichtzyklus` 1, `lokale-abnahme-luecken` 2 = 16, bei zwei Arbeitern rund 8 je Zähler. Die erste Fassung von #713 fügte 2 hinzu (zwei Projekte, zwei Betriebe) und kam damit im ungünstig verteilten Fall auf 10. Jetzt: 1 Betrieb, 1 Aufruf (T1 läuft im selben Raum mit Fenstergröße 390x844). Die X-Forwarded-For-Rotation hilft hier nicht (die Kennung hängt an der Sitzung). Die Bremse ist unverändert. Restrisiko: `import-datei-breite` (#712) braucht weiterhin 2 Aufrufe; ein Zusammenlegen auf einen Betrieb würde einen weiteren sparen (Vorschlag, nicht umgesetzt).
