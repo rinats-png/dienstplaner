@@ -30,7 +30,8 @@
    - Die Leitung (und „kunde", dieselben Rollen wie bei Sicherungen) für eine
      Person des eigenen Betriebs, auf Anfrage dieser Person: genau das, was
      die Leitung ohnehin sieht (bestandFuerRolle) — kein Protokoll (das sieht
-     sonst nur der Betreiber), kein Push- und Kalenderstatus, kein Konto.
+     sonst nur der Betreiber), kein Push- und Kalenderstatus, kein Konto,
+     keine persönlichen Anzeige- und Benachrichtigungseinstellungen (seit 2026-12-01 nicht in ihrer Sicht).
    - Niemand sonst. Der Betreiber nicht, andere Rollen nur für sich selbst.
    ========================================================================== */
 
@@ -220,7 +221,8 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
       ? "Auskunft über die zu deiner Person gespeicherten Daten. Nicht enthalten: " + LUECKEN_SELBST.join("; ") + "."
       : "Erstellt durch die Leitung auf Anfrage der Person. Enthalten ist nur, was die Leitung ohnehin einsehen "
         + "darf; Angaben, die nur der Person selbst zugänglich sind (z. B. Notfallkontakt, Bank-, Steuer- und "
-        + "Sozialversicherungsdaten, Konto, Protokoll, Push- und Kalenderstatus), fehlen — die Person erhält sie "
+        + "Sozialversicherungsdaten, persönliche Anzeige- und Benachrichtigungseinstellungen, Konto, Protokoll, "
+        + "Push- und Kalenderstatus), fehlen — die Person erhält sie "
         + "über ihre eigene Auskunft.",
     verantwortlicher: { betrieb: m.name || null, betriebId: m.id || null, raum },
     zwecke: ["Dienstplanung", "Arbeitszeiterfassung (§ 16 Abs. 2 ArbZG, ggf. § 17 MiLoG)",
