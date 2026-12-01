@@ -152,7 +152,9 @@ describe("(iii) PUT mit auffälligem Verlust: Sicherung ist der Rückweg", () =>
       /* Datenschutz: im Protokoll nur Zahlen/Kennungen, kein Name, kein Tag. Ausgenommen sind nur die vollständigen
          Zeitstempel der Zeilen selbst (ISO mit Uhrzeit): Ab dem 01.12.2026 beginnt „zeit“ selbst mit „2026-12-0“ (CI rot
          am Datumswechsel); ein durchgesickerter Plantag oder Schlüssel „a1|2026-12-0x“ bleibt ein Treffer. */
-      const ohneZeitstempel = JSON.stringify(neu).replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, "<ZEIT>");
+      /* R2 (Klasse C): nur der Wert des Feldes „zeit“ wird maskiert — ein Plantag mit Uhrzeit (ISO) in einem anderen
+         Feld bleibt ein Treffer. */
+      const ohneZeitstempel = JSON.stringify(neu).replace(/"zeit":"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z"/g, '"zeit":"<ZEIT>"');
       expect(ohneZeitstempel).not.toMatch(/Va1|Na1|2026-12-0/);
     }, 120000);
   }

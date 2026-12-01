@@ -16,7 +16,7 @@
    Nur synthetische Daten (Personen l1/a1/s1 aus der Testhilfe, Posten po1…po3).
    Aufruf: npm run pruefung:modulabnahme
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as BM from "../server/lib/branchenmodule.mjs";
@@ -193,6 +193,13 @@ describe("U — Oberfläche: Abschnittslisten in Textform berichtigbar", () => {
 
 /* ======================================================================== */
 describe("S — Server, Modul ausgeschaltet: Berichtigung über den geprüften Weg", () => {
+  /* Feste Uhr (R2 CI-Robustheit, 2026-12-01): Der Server stempelt Protokoll und Vermerk mit `am` = jetzt. Mit echter Uhr
+     traf die Ausschlussprüfung unten den eigenen Zeitstempel: „10:00“ bzw. „11:30“ als Stunde:Minute oder Minute:Sekunde
+     (rund 170 s je Tag; nachgestellt mit Uhr 2026-12-02T10:00Z: rot) und „2026-11-02“ am 02.11. selbst. Die feste Uhr
+     enthält keinen der gesuchten Werte; ein echter Wert (Person|Tag, Uhrzeit, Posten) bleibt ein Treffer. */
+  const UHR_S = "2026-12-01T08:15:42.000Z";
+  beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(UHR_S)); });
+  afterAll(() => { vi.useRealTimers(); });
   it("Liste→Liste (Leitung): gespeichert, nur das Benannte, Revisionsspur ohne Personenbezug", () => {
     const g = AUS_P();
     const { ergebnis: v } = ueberOberflaeche(g, berichtForm(W1, "po1; 11:30 po3"));
@@ -203,11 +210,11 @@ describe("S — Server, Modul ausgeschaltet: Berichtigung über den geprüften W
     expect(m.postenPlan[S1]).toBe("po3");
     expect(m.objekte).toEqual(g.mandanten[0].objekte);
     const prot = m.einstellungen.modulprotokoll.at(-1);
-    expect(prot).toMatchObject({ art: "moduldaten-berichtigung", modul: "posten", feld: "postenPlan", anzahl: 1, grund: "art16", aktenzeichen: "DS-2026-31", von: "l1" });
+    expect(prot).toMatchObject({ art: "moduldaten-berichtigung", modul: "posten", feld: "postenPlan", anzahl: 1, grund: "art16", aktenzeichen: "DS-2026-31", von: "l1", am: UHR_S });
     expect(JSON.stringify(prot)).not.toMatch(/a1\||10:00|11:30|po\d/);       // weder Person|Tag noch alter oder neuer Wert
     const vm = m.einstellungen.moduldatenLoeschvermerke;
     expect(vm).toHaveLength(1);
-    expect(vm[0]).toMatchObject({ modul: "posten", feld: "postenPlan", art: "berichtigung" });
+    expect(vm[0]).toMatchObject({ modul: "posten", feld: "postenPlan", art: "berichtigung", am: UHR_S });
     expect(JSON.stringify(vm)).not.toMatch(/a1\||2026-11-02|po\d/);
     expect(BM.modulNurLesen(m, "posten")).toBe(true);
   });
