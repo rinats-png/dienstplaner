@@ -141,7 +141,7 @@ async function gespeichert(raum) {
 }
 /** Vergleichbar: Zeitpunkte maskiert (entstehen beim Schreiben), sonst tief gleich. */
 const vergleichbar = (b) => JSON.parse(JSON.stringify(b).replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, "ZEIT")
-  .replace(/\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}(:\d{2})?/g, "ZEIT"));
+  .replace(/\d{1,2}\.\d{1,2}\.\d{4}, \d{1,2}:\d{2}(:\d{2})?/g, "ZEIT"));
 
 /** Unabhängig vom Server (Orakel): stabiles JSON und Version wie im Entwurf 2.2. */
 function stabil(x) {

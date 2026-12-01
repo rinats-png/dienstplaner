@@ -38,6 +38,7 @@ import { BereichsErgaenzung } from "./bereichsplan-pflege.js";
 import { AbschnittsAnzeige } from "./geteilterdienst.jsx";
 import { AnlagenUebersicht } from "./anlagen.jsx";
 import { QualifikationsMatrix } from "./maschinenqual.jsx";
+import { mitVollstaendigenNachweisen } from "../../server/lib/modul-maschinenqual.mjs";
 import { KontiAssistent } from "./kontimodelle.jsx";
 
 export const EINHAENGEORTE = Object.freeze(["betrieb", "tag", "dienstart"]);
@@ -80,7 +81,8 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
   { modul: "geteilterdienst", ort: "dienstart", titel: "Abschnitte des geteilten Dienstes",
     ansicht: (k) => h(AbschnittsAnzeige, { da: k.da }) },
   { modul: "maschinenqual", ort: "betrieb", titel: "Qualifikationen je Anlage",
-    ansicht: (k) => h(QualifikationsMatrix, { m: k.m, datum: k.heute, stand: kompetenzStand }) },
+    /* M-MQ-1: bei vollständiger Sicht heißt ein fehlendes Feld „keine Nachweise“ (fehlt), sonst „nicht bewertbar“. */
+    ansicht: (k) => h(QualifikationsMatrix, { m: mitVollstaendigenNachweisen(k.m, k.nachweiseVollstaendig === true), datum: k.heute, stand: kompetenzStand }) },
   /* Ohne onUebernehmen: der Assistent rechnet nur. Übernehmen (pattern.edit) hängt WP-19.12 ein. */
   { modul: "kontimodelle", ort: "betrieb", titel: "Kontischicht-Assistent",
     ansicht: (k) => {

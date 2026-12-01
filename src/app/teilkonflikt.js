@@ -755,6 +755,12 @@ function eintragName(feld, e, id) {
   return id;
 }
 
+/* Review NIEDRIG-8: Wer kein Personal anlegen darf (z. B. Schichtverantwortung), bekäme nach „Meins setzen“ bei einer fremd
+   entfernten Person eine Absage (403, nichts verloren). Diese Logikschicht kennt die Rolle nicht und das Fenster
+   (teilkonflikt.jsx) ist gepinnt; deshalb steht die Folge vorab im Hinweis der Frage — keine neuen Rechte. */
+const WIEDER_ANLEGEN = " „Meins setzen“ legt die Person (wieder) an. Das geht nur mit dem Recht, Personal anzulegen — sonst wird"
+  + " das Speichern abgelehnt; dann „Fremdes übernehmen“ wählen.";
+
 function eintragText(frage, m, bezeichne) {
   const b = (feld, prop) => { const x = typeof bezeichne === "function" ? bezeichne(feld, prop) : null; return typeof x === "string" && x ? x : prop || feld; };
   const liste = Array.isArray(m && m[frage.feld]) ? m[frage.feld] : [];
@@ -770,7 +776,7 @@ function eintragText(frage, m, bezeichne) {
     return { titel: `${wer} entfernt oder geändert`,
       meins: frage.meinsDa ? "behalten, wie bei dir" : "entfernt",
       fremd: frage.fremdDa ? "behalten, wie gespeichert" : "entfernt",
-      hinweis: frage.meinsDa ? "Im gespeicherten Stand fehlt dieser Eintrag; bei dir ist er vorhanden."
+      hinweis: frage.meinsDa ? `Im gespeicherten Stand fehlt dieser Eintrag; bei dir ist er vorhanden.${frage.feld === "personen" ? WIEDER_ANLEGEN : ""}`
         : "Bei dir ist dieser Eintrag entfernt; im gespeicherten Stand ist er vorhanden." };
   }
   const name = eintragName(frage.feld, lokalE, frage.eintrag);

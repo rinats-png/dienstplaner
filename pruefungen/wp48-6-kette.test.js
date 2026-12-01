@@ -285,7 +285,7 @@ afterAll(async () => {
 /** Zeitpunkte, Epochen und Raumnamen maskiert — sie entstehen beim Schreiben bzw. sind je Raum verschieden. */
 const maske = (x, raum) => JSON.parse(JSON.stringify(x === undefined ? null : x)
   .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, "ZEIT")
-  .replace(/\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}(:\d{2})?/g, "ZEIT")
+  .replace(/\d{1,2}\.\d{1,2}\.\d{4}, \d{1,2}:\d{2}(:\d{2})?/g, "ZEIT")
   .replace(/"epoche":"[0-9a-f]{8,64}"/g, "\"epoche\":\"E\"")
   .split(raum).join("RAUM"));
 
