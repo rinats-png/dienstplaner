@@ -59,3 +59,20 @@ ohne Änderung an Server, Konstanten oder Schaltern:
 - Unverändert: `KI_STEUERUNG_PROZESS = "aus"`, `CENTRIC_KI_BR_PAUSE` aus, `PLANER_AN`, Server, Rechte, Seeds der übrigen Specs.
   Nichts schaltet sich für einen Betrieb von selbst ein: jeder Schritt ist ein Klick der Leitung des eigenen Betriebs.
 - Zählwerte der Querschnitt-Messung (`v4-3b-querschnitt-1/-2.test.js`, Zeilen von `planer-steuerung.jsx`) als dokumentierte Abweichung nachgeführt.
+
+## 5. Sperre durch das System bei unlesbarem Stand (PR #716, Betreiberentscheidung 01.12.)
+
+- Server (`kiSteuerungZusammen`, `server/lib/ki-steuerung.mjs`): Ersetzt der Server einen unlesbaren Stand (weil die Leitung die Steuerung
+  ändert oder die Einstellungen selbst unlesbar sind), gilt die **Sperre durch das System** (`kiSteuerung.systemSperre`, Rolle `system`,
+  Ereignis `system-sperre` mit Hinweis, dass der frühere Zustand der Pause des Betriebsrats nicht lesbar war). Keine Pause des
+  Betriebsrats wird vorgetäuscht; `kiBrPauseAktiv` und damit die Betriebsrat-Konten-Sperre bleiben unberührt (D5).
+- Aufheben nur die Leitung, nur mit dem Stempel der GESPEICHERTEN Sperre (`am`, `nr`; Review #716-C3): Der ersetzende Schreibvorgang legt die
+  Sperre erst an (auch wenn die Leitung sie dabei anspricht), aufgehoben wird mit der nächsten Anfrage; ohne Stempel nur eine selbst unlesbare
+  Sperre. Ereignis `system-sperre-aufgehoben`. Setzt der Betriebsrat seine Pause auf einen ganz unlesbaren Stand, bleiben Sperre und Vermerk,
+  die Pause kommt dazu (#716-C1).
+- Oberfläche (`ki-grundlagen.jsx`): Anzeige „Sperre durch das System (Stand nicht lesbar)“ samt Hinweis; bei lesbarem (ersetztem) Stand
+  Knopf „Sperre durch das System aufheben“ mit ausdrücklicher Erklärung im zweiten Schritt über `setzeKiGrundsteuerung`
+  (`KI_GRUNDLAGEN_TEILE` + `systemSperre`). Bei ganz unlesbarem Stand bleibt es bei Warnung ohne Bedienung (Review C-1) —
+  der Ersatz entsteht dort nur über einen Schreibvorgang am Server (API); offen, ob die Oberfläche dafür einen eigenen Schritt anbieten soll.
+- Die Karte „Intelligence: Steuerung“ (`src/ansichten/ki-steuerung.jsx`, V4-3b-Pin) zeigt die System-Sperre nicht (sie liest nur `pause`/`leitungPause`;
+  die Karte meldet ohnehin „nicht verfügbar“, solange `KI_STEUERUNG_PROZESS` aus ist); Änderung dort bräuchte einen Pin-Antrag.
