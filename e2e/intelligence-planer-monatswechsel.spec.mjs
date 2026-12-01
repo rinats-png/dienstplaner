@@ -1,7 +1,7 @@
 /* WP-I7 Monatswechsel-Ablauf (docs/acc45/WP-I7-monatswechsel-ablauf.md): Browserwege des Planvorschlags über den Monatswechsel, die
    e2e/intelligence-planer.spec.mjs nicht geht (dort nur: Vorschlag fertig → Folgemonat → zurück). Isolierte synthetische Testumgebung
    (e2e/planer-testumgebung.mjs, Seed e2e/planer-seed.mjs: Planungsmonat 12/2026, Folgemonat 01/2027 — Jahreswechsel), reguläre Oberfläche,
-   Rolle Planung des Betriebs A. Zeit: gemeinsame Zeitbasis der Suite (e2e/zeitbasis.mjs, Abnahmetag fest), keine echten Kalendertage.
+   Rolle Planung des Betriebs A in einem EIGENEN Raum je Projekt (planerRaumMonatswechsel, Review #710 B-1). Zeit: gemeinsame Zeitbasis der Suite (e2e/zeitbasis.mjs, Abnahmetag fest), keine echten Kalendertage.
 
    1. Wechsel WÄHREND der Berechnung: der laufende Auftrag wird am Server abgebrochen (POST /api/planer-auftrag/<id>/abbrechen), der
       Folgemonat zeigt weder Vorschlag noch Fortschritt, „Vorschlag erstellen“ ist dort sofort wieder bedienbar und rechnet einen Vorschlag
@@ -22,8 +22,11 @@ test.describe.configure({ timeout: 180_000 });
 export const MONATSWECHSEL_FLAECHEN = Object.freeze(["planer-folgemonat-vorschlag"]);
 
 const monatText = (ym) => `${ym.slice(5, 7)}/${ym.slice(0, 4)}`;
+/** Eigener Raum je Projekt (planerRaumMonatswechsel, Review #710 B-1): diese Spec schreibt und läuft bei 2 Arbeitern parallel zu
+    e2e/intelligence-planer.spec.mjs und e2e/intelligence-planer-verbessern.spec.mjs desselben Projekts — nie in deren Raum. */
+const raumVon = (testInfo) => (U && U.raeumeMonatswechsel ? U.raeumeMonatswechsel[testInfo.project.name] : null);
 const zugang = (testInfo, k) => {
-  const r = U && U.raeume[testInfo.project.name];
+  const r = raumVon(testInfo);
   if (!r || !r.codes || !r.codes[k]) throw new Error(`Kein Zugang ${k} der Testumgebung für ${testInfo.project.name}`);
   return r.codes[k];
 };
@@ -101,7 +104,7 @@ const LEER = "Für diesen Monat gibt es zurzeit nichts zurückzunehmen.";
 test.describe("Intelligence: Planvorschlag über den Monatswechsel (Testumgebung)", () => {
   test.beforeEach(({}, testInfo) => {
     test.skip(!U, "Testumgebung des Planers nicht gestartet (fremder Container im Staging-Gate)");
-    test.skip(!U.raeume[testInfo.project.name], "nur in den Viewport-Projekten");
+    test.skip(!raumVon(testInfo), "nur in den Viewport-Projekten (eigener Raum der Monatswechsel-Probe)");
   });
 
   test("Wechsel während der Berechnung: Auftrag abgebrochen, Folgemonat (Jahreswechsel) sofort bedienbar und rechnet nur seine Tage", async ({ page }, testInfo) => {

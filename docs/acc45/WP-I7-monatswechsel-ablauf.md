@@ -84,11 +84,19 @@ Keine Änderung an gepinnten Dateien in diesem Zweig. Nur im Fall E-1 (b): `src/
 
 ## Reale Läufe
 
-Lokal 2026-12-01, `TZ=UTC`, `--maxWorkers=1`, ein Prozess; Playwright 1 Worker:
+Lokal 2026-12-01, `TZ=UTC`, `--maxWorkers=1`, ein Prozess (Vitest); Playwright-Worker je Lauf angegeben.
 - Vitest, 11 Dateien (`intelligence-planer-monatsgrenze`, `-abbruch-rueckzug`, `-monatswechsel`, `-verbessern-ui`, `-verbessern-aktionen`,
   `-lauf-ui`, `-oberflaeche`, `-uebernahme-ui`, `-verbessern-einbindung`, `-testumgebung`, `e2e-flaechen`): **240/240 grün**.
 - Gegenproben ohne Korrektur: `intelligence-planer-abbruch-rueckzug` rot („die Aktion endet ohne den Rest des Rückzugs abzuwarten:
   expected false to be true“); `intelligence-planer-verbessern-ui` 1 rot (L-4-Fall), 35 grün.
-- Playwright Projekt `1024x768`: `intelligence-planer-monatswechsel.spec.mjs` + `intelligence-planer.spec.mjs` **11/11 grün** (2,4 min).
-- Playwright Projekt `360x740`: `intelligence-planer-monatswechsel.spec.mjs` + `intelligence-planer-verbessern.spec.mjs` **6 grün, 3 übersprungen**
-  (Rollen nur an zwei Geräten, wie vorgesehen) (1,6 min).
+- Erster Stand (Kopf `5b4272cb`, nur **1 Worker**): Projekt `1024x768` Monatswechsel-Spec + `intelligence-planer.spec.mjs` 11/11 grün;
+  Projekt `360x740` Monatswechsel-Spec + Verbessern-Spec 6 grün, 3 übersprungen (Rollen nur an zwei Geräten). Ein Lauf mit 1 Worker
+  kann Überschneidungen zwischen Spec-Dateien nicht zeigen.
+- Review #710 B-1: Die Monatswechsel-Spec schrieb in denselben Raum wie `intelligence-planer.spec.mjs` (Raum je Projekt, nicht je Arbeiter;
+  verschiedene Dateien desselben Projekts laufen bei 2 Arbeitern parallel). Behoben: eigener Raum je Projekt `e2e-planer-monat-<Projekt>`
+  (`planerRaumMonatswechsel` in `e2e/planer-testumgebung.mjs`, gleicher Seed samt Aufbau-Übernahme, Umgebung `raeumeMonatswechsel`); die
+  übrigen Planer-Specs unverändert; Vertragstest in `pruefungen/intelligence-planer-testumgebung.test.js`.
+- Nach der Korrektur, **2 Worker** (`E2E_WORKERS=2`), Projekt `1024x768`, alle drei Planer-Specs im selben Lauf
+  (`intelligence-planer-monatswechsel`, `intelligence-planer`, `intelligence-planer-verbessern`): Lauf 1 **18/18 grün** (2,9 min),
+  Lauf 2 **18/18 grün** (2,8 min).
+- Vitest `intelligence-planer-testumgebung` + `intelligence-planer-monatsgrenze` nach der Korrektur: **29/29 grün**; ESLint ohne Befund.
