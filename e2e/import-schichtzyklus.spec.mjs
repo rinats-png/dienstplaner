@@ -13,6 +13,7 @@
          am 2026-11-30 genehmigt): Personal → Importieren → Knopf → Datei → Zeitraum → Vorschau → Bestätigung → Übernahme;
          Tastaturweg (Fokus im Dialog, Escape schließt ohne Übernahme); axe WCAG 2.2 AA ohne Ausnahmen in Schritt Datei, Zeitraum
          und Vorschau, hell und dunkel; Gegenprobe über die API (Modell vorhanden, Zuordnungen unverändert).
+     E0–E8c, T1  Fehlerzustände des Dialogs im Browser (IMPORT-RESTLISTE-2026-12.md O-4), im selben Betrieb, siehe Kommentar ab „A2: Fehlerzustände“.
    Nur Projekt 1024x768 (schreibt Daten). zeit-ok: Prüfzeitraum relativ zu „heute“ (Berlin), Laufkennung nur als eindeutiger Raumname. */
 import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen } from "./hilfen.mjs";
 import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
@@ -243,5 +244,410 @@ test.describe.serial("Import Schichtzyklus (A2): echter Server, Faden, Übernahm
       await expect(blatt).toBeHidden();
       await seiteZu(page, v);
     }
+  });
+});
+
+const FMK = "SfE2e";
+const FPNR = "SF-4711";
+const FNACHNAME = `Probe-${FMK}`;
+
+/** Wochenmodell (Mo–Fr Dienst, Sa/So frei) mit einer Zuordnung der Beschäftigten ab `beginn`. */
+const datei = (S, modell, beginn) => mappe({ Modelle: [["Modell", "Tag", "Dienst"], ...[1, 2, 3, 4, 5].map((d) => [modell, d, S.kurz]), [modell, 6, "-"], [modell, 7, "-"]],
+  Zuordnungen: [["Personalnummer", "Modell", "Beginn", "Versatz"], [FPNR, modell, beginn, 0]] });
+const hochladen = (blatt, buffer) => blatt.getByLabel("Datei mit Schichtmodellen").setInputFiles({ name: `modelle-${FMK}.xlsx`, mimeType: "application/octet-stream", buffer });
+const zeitraum = async (blatt, von, bis) => {
+  await blatt.getByLabel("Prüfzeitraum von").fill(von);
+  await blatt.getByLabel("Prüfzeitraum bis").fill(bis);
+};
+const pruefen = (blatt) => blatt.getByRole("button", { name: "Prüfen und Vorschau erstellen" });
+const uebernehmen = (blatt) => blatt.getByRole("button", { name: "Jetzt übernehmen" });
+const meldung = (blatt) => blatt.getByRole("alert");
+const vorschau = (blatt) => blatt.getByRole("region", { name: "Geprüfte Vorschau" });
+const zeitraumSchritt = (blatt) => blatt.getByRole("region", { name: "Erkannte Schichtmodelle" });
+
+/** Sitzung ohne neue Anmeldung: Der API-Token der Leitung (C.lT, einmal in Z0 angemeldet) kommt als Sitzung dieses Reiters in die Seite
+    (sessionStorage „centric:token“, src/speicher.js). Grund: Die Bremse „anmelden-code“ erlaubt je Code nur 20 gelungene Anmeldungen in 5 Minuten;
+    zusammen mit den Fällen Z0–Z3b würden 14 weitere Browser-Anmeldungen sie reißen. */
+async function dialogOeffnen(page, _code) {
+  await page.addInitScript((t) => { try { sessionStorage.setItem("centric:token", t); } catch { /* ohne Speicher */ } }, C.lT);
+  await page.goto("/", { waitUntil: "load" });
+  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+  for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
+    const t = page.locator(zu).first();
+    if (await t.count()) await t.click().catch(() => {});
+  }
+  await geheZu(page, "Personal");
+  await page.locator("main").getByRole("button", { name: "Importieren", exact: true }).first().click();
+  await expect(page.getByRole("dialog", { name: "Personal importieren" })).toBeVisible();
+  await page.getByRole("button", { name: "Schichtmodelle aus Datei" }).click();
+  const blatt = page.getByRole("dialog", { name: "Schichtmodelle aus Datei importieren" });
+  await expect(blatt).toBeVisible();
+  return blatt;
+}
+/** Vorgangskennung aus der Antwort des Uploads (für Gegenproben und Eingriffe über die API). */
+function vorgangMerken(page) {
+  const o = {};
+  page.on("response", async (r) => {
+    if (new URL(r.url()).pathname === "/api/import/upload" && r.status() === 201) { try { o.id = (await r.json()).vorgang; } catch { /* ohne Rumpf */ } }
+  });
+  return o;
+}
+const vorgangDa = (o) => expect.poll(() => o.id, { timeout: 15000 }).toBeTruthy();
+
+/** Keine Personendaten im Dialog: weder Personalnummer noch Name noch ein Modellname. */
+async function ohnePersonendaten(blatt, modelle = []) {
+  const text = await blatt.innerText();
+  for (const g of [FPNR, FNACHNAME, "Sina", FMK, ...modelle]) expect(text, `Dialog enthält „${g}“`).not.toContain(g);
+}
+/** axe im aktuellen Zustand, hell und dunkel (die Anwendung folgt der Farbvorgabe des Browsers). */
+async function axeBeide(page, testInfo, name) {
+  for (const thema of ["hell", "dunkel"]) {
+    await page.emulateMedia({ colorScheme: thema === "dunkel" ? "dark" : "light" });
+    await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-thema"))).toBe(thema);
+    await axePruefen(page, testInfo, `import-schicht-fehler-${name}-${thema}`);
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-thema"))).toBe("hell");
+}
+const schichtmodelle = async (S) => JSON.stringify((await mandant(S.lT)).schichtmodelle || []);
+const zuordnungen = async (S) => JSON.stringify(((await mandant(S.lT)).personen.find((p) => p.id === "sf1") || {}).schichtmodellZuordnungen || []);
+
+/** Bis zum Prüfzeitraum-Schritt: Dialog, Datei hochladen, Strukturvorschau. */
+async function bisZeitraum(page, S, modell, beginn = VON) {
+  const blatt = await dialogOeffnen(page, S.l);
+  await hochladen(blatt, datei(S, modell, beginn));
+  await expect(zeitraumSchritt(blatt)).toBeVisible();
+  return blatt;
+}
+/** Bis zur geprüften Vorschau für VON … BIS. */
+async function bisVorschau(page, S, modell, beginn = VON, von = VON, bis = BIS) {
+  const blatt = await bisZeitraum(page, S, modell, beginn);
+  await zeitraum(blatt, von, bis);
+  await pruefen(blatt).click();
+  await expect(vorschau(blatt)).toBeVisible({ timeout: 30000 });
+  return blatt;
+}
+/** Zurück zum Zeitraum, passender Zeitraum, Prüfung, Häkchen, Übernahme; erwartet die Erfolgsmeldung. */
+async function neuPruefenUndUebernehmen(blatt) {
+  await blatt.getByRole("button", { name: "Zeitraum ändern" }).click();
+  await zeitraum(blatt, VON, BIS);
+  await pruefen(blatt).click();
+  await expect(vorschau(blatt)).toBeVisible({ timeout: 30000 });
+  await expect(meldung(blatt)).toHaveCount(0);
+  await blatt.getByRole("checkbox").check();
+  await uebernehmen(blatt).click();
+  await expect(blatt.getByRole("status").filter({ hasText: "Übernommen" })).toBeVisible({ timeout: 30000 });
+}
+
+/* ===== A2: Fehlerzustände des Dialogs im Browser (docs/acc45/IMPORT-RESTLISTE-2026-12.md O-4, IMP-8-TESTMATRIX.md §7 S02–S06) =====
+   Im Raum und Ablauf dieser Datei (Z0–Z3b): kein weiterer Betrieb, kein weiterer Zugangsaufruf, keine weitere Browser-Anmeldung
+   (Bremsen „zugaenge“ je Betreibersitzung und „anmelden-code“ je Code). Eine eigene Beschäftigte (Personalnummer SF-4711) hält die Zuordnungen
+   dieser Fälle unabhängig von denen der Beschäftigten aus Z1. Je Zustand: Meldungstext, Rückfalloption, keine Personendaten im Dialog,
+   Bestand unverändert, axe WCAG 2.2 AA ohne Ausnahmen (hell und dunkel). Nachgestellt (Serverantwort per Route, Wortlaut aus
+   server/funktionen/import.mjs): 503 ZU_VIEL_GLEICHZEITIG, Schalter aus (404), 403 KEINE_BERECHTIGUNG. T1: Telefonbreite 390x844 (Fenstergröße). */
+test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768, dazu ein Fall in Telefonbreite)", () => {
+  test.beforeEach(async ({}, testInfo) => {
+    test.skip(testInfo.project.name !== PROJEKT, "Ablauf einmal je Lauf (schreibt Daten)");
+    test.skip(!C.modellId, "Z1 hat nichts übernommen (Importweg aus)");
+  });
+
+  test("E0 Einrichtung: eine weitere Beschäftigte mit Personalnummer über die API (selber Betrieb wie Z0–Z3b)", async () => {
+    await schreiben(C.lT, (m) => { m.personen = [...m.personen, { id: "sf1", vorname: "Sina", nachname: FNACHNAME, personalnummer: FPNR,
+      rolle: "mitarbeiter", bereich: C.einheit.id, status: "aktiv", geburtstag: "1990-04-04", qualifikationen: [], eintritt: "2021-01-01",
+      urlaubsanspruch: 30, wochenstunden: 39, zugehoerigkeit: [{ ab: "2021-01-01", einheitId: C.einheit.id }] }]; });
+    expect((await mandant(C.lT)).personen.find((p) => p.id === "sf1").personalnummer).toBe(FPNR);
+  });
+
+  test("E1 Zeitraum ungültig: Meldung, Knopf gesperrt, Korrektur ⇒ Prüfung", async ({ page }, testInfo) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    const vorher = [await schichtmodelle(C), await zuordnungen(C)];
+    const blatt = await bisZeitraum(page, C, `Zeit-${FMK}`);
+    /* Beginn nach Ende. */
+    await zeitraum(blatt, plusTage(VON, 40), VON);
+    await expect(meldung(blatt)).toHaveText("Der Beginn des Prüfzeitraums liegt nach dem Ende.");
+    await expect(pruefen(blatt)).toBeDisabled();
+    await ohnePersonendaten(blatt, [`Zeit-${FMK}`]);
+    await axeBeide(page, testInfo, "zeitraum-nach-ende");
+    /* Leeres Datum. */
+    await blatt.getByLabel("Prüfzeitraum von").fill("");
+    await expect(meldung(blatt)).toHaveText("Bitte Beginn und Ende des Prüfzeitraums als Datum angeben.");
+    await expect(pruefen(blatt)).toBeDisabled();
+    await axePruefen(page, testInfo, "import-schicht-fehler-zeitraum-leer-hell");
+    /* Rückfall: Korrektur macht die Meldung weg, die Prüfung läuft. */
+    await zeitraum(blatt, VON, BIS);
+    await expect(meldung(blatt)).toHaveCount(0);
+    await expect(pruefen(blatt)).toBeEnabled();
+    await pruefen(blatt).click();
+    await expect(vorschau(blatt)).toBeVisible({ timeout: 30000 });
+    expect([await schichtmodelle(C), await zuordnungen(C)], "nichts übernommen").toEqual(vorher);
+    await blatt.getByRole("button", { name: "Abbrechen" }).click();
+    await expect(blatt).toBeHidden();
+    await seiteZu(page, v);
+  });
+
+  test("E2 Beginn außerhalb des Prüfzeitraums: Konflikt in der Vorschau, „Übernehmen“ nicht wählbar, passender Zeitraum ⇒ Zuordnung neu", async ({ page }, testInfo) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    const modell = `Aussen-${FMK}`;
+    const zuVorher = await zuordnungen(C);
+    const blatt = await bisVorschau(page, C, modell, VON, plusTage(VON, 1), plusTage(VON, 20));
+    await expect(vorschau(blatt)).toContainText("Beginn liegt außerhalb des Prüfzeitraums");
+    const wahl = blatt.getByRole("combobox", { name: "Wahl für Zeile 1" });
+    await expect(wahl).toHaveValue("klaeren");
+    await expect(wahl.locator("option").filter({ hasText: /^Übernehmen$/ }), "„Übernehmen“ nicht wählbar").toHaveCount(0);
+    await expect(blatt.getByText("Zuordnungen neu", { exact: true }).locator("xpath=..")).toContainText("0");
+    await ohnePersonendaten(blatt, [modell]);
+    await axeBeide(page, testInfo, "beginn-ausserhalb");
+    /* Rückfall: Zeitraum ändern, Beginn liegt drin ⇒ Zuordnung wird angeboten; Übernahme legt Modell und Zuordnung an. */
+    await blatt.getByRole("button", { name: "Zeitraum ändern" }).click();
+    await zeitraum(blatt, VON, BIS);
+    await pruefen(blatt).click();
+    await expect(vorschau(blatt)).toBeVisible({ timeout: 30000 });
+    await expect(vorschau(blatt)).not.toContainText("außerhalb des Prüfzeitraums");
+    await expect(blatt.getByRole("combobox", { name: "Wahl für Zeile 1" })).toHaveValue("uebernehmen");
+    expect(await zuordnungen(C), "Vorschau ändert nichts").toBe(zuVorher);
+    await blatt.getByRole("checkbox").check();
+    await uebernehmen(blatt).click();
+    await expect(blatt.getByRole("status").filter({ hasText: "Übernommen" })).toBeVisible({ timeout: 30000 });
+    const p = (await mandant(C.lT)).personen.find((x) => x.id === "sf1");
+    expect(p.schichtmodellZuordnungen.at(-1)).toMatchObject({ gueltigAb: VON });
+    await blatt.locator(".btn-primary").filter({ hasText: "Fertig" }).click();
+    await expect(blatt).toBeHidden();
+    await seiteZu(page, v);
+  });
+
+  test("E3 Rückwirkung (Beginn heute): Konflikt, nur „noch klären“; Übernahme legt nur das Modell an", async ({ page }, testInfo) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    const modell = `Rueck-${FMK}`;
+    const heute = abnahmeHeute();
+    const zuVorher = await zuordnungen(C);
+    const blatt = await bisVorschau(page, C, modell, heute, heute, plusTage(heute, 27));
+    await expect(vorschau(blatt)).toContainText("wirkt auf heute, die Vergangenheit oder einen abgeschlossenen/freigegebenen Monat");
+    const wahl = blatt.getByRole("combobox", { name: "Wahl für Zeile 1" });
+    await expect(wahl).toHaveValue("klaeren");
+    await expect(wahl.locator("option").filter({ hasText: /^Übernehmen$/ }), "ausdrücklich übernehmen ist nicht erlaubt").toHaveCount(0);
+    await ohnePersonendaten(blatt, [modell]);
+    await axeBeide(page, testInfo, "rueckwirkung");
+    /* Rückfall: das Modell lässt sich trotzdem übernehmen, die Zeile bleibt „noch zu klären“. */
+    await blatt.getByRole("checkbox").check();
+    await uebernehmen(blatt).click();
+    const status = blatt.getByRole("status").filter({ hasText: "Übernommen" });
+    await expect(status).toBeVisible({ timeout: 30000 });
+    await expect(status).toContainText("1 Schichtmodelle neu, 0 Zuordnungen für 0 Personen");
+    await expect(status).toContainText("1 Zeilen noch zu klären");
+    expect((await mandant(C.lT)).schichtmodelle.some((m) => m.name === modell), "Modell übernommen").toBe(true);
+    expect(await zuordnungen(C), "Zuordnung nicht übernommen").toBe(zuVorher);
+    await blatt.locator(".btn-primary").filter({ hasText: "Fertig" }).click();
+    await expect(blatt).toBeHidden();
+    await seiteZu(page, v);
+  });
+
+  test("E4 Prüfumfang zu groß: Meldung im Zeitraumschritt, kürzerer Zeitraum ⇒ Vorschau", async ({ page }, testInfo) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    const modell = `Gross-${FMK}`;
+    const vorher = [await schichtmodelle(C), await zuordnungen(C)];
+    const blatt = await bisZeitraum(page, C, modell);
+    await zeitraum(blatt, VON, plusTage(VON, 30000));
+    await expect(meldung(blatt)).toHaveCount(0);
+    await pruefen(blatt).click();
+    await expect(meldung(blatt)).toHaveText("Die Prüfung wäre zu umfangreich. Bitte den Zeitraum verkürzen oder die Datei teilen.");
+    await expect(zeitraumSchritt(blatt), "bleibt im Zeitraumschritt").toBeVisible();
+    await expect(vorschau(blatt)).toHaveCount(0);
+    await ohnePersonendaten(blatt, [modell]);
+    await expect(blatt).not.toContainText("20000");
+    await axeBeide(page, testInfo, "pruefumfang");
+    /* Rückfall: Zeitraum verkürzen. */
+    await zeitraum(blatt, VON, BIS);
+    await pruefen(blatt).click();
+    await expect(vorschau(blatt)).toBeVisible({ timeout: 30000 });
+    await expect(meldung(blatt)).toHaveCount(0);
+    expect([await schichtmodelle(C), await zuordnungen(C)], "nichts übernommen").toEqual(vorher);
+    await blatt.getByRole("button", { name: "Abbrechen" }).click();
+    await expect(blatt).toBeHidden();
+    await seiteZu(page, v);
+  });
+
+  test("E5 Vorschau fehlt (409): Meldung, Häkchen zurückgenommen, neue Vorschau ⇒ Übernahme gelingt", async ({ page }, testInfo) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    const modell = `Fehlt-${FMK}`;
+    const vorgang = vorgangMerken(page);
+    const blatt = await bisVorschau(page, C, modell);
+    await vorgangDa(vorgang);
+    await blatt.getByRole("checkbox").check();
+    await expect(uebernehmen(blatt)).toBeEnabled();
+    const vorher = [await schichtmodelle(C), await zuordnungen(C)];
+    /* Eine Strukturvorschau ohne Zeitraum (zweiter Tab, anderes Gerät) hebt den geprüften Plan des Vorgangs auf. */
+    const s = await api("/api/import/vorschau", { methode: "POST", token: C.lT, rumpf: { vorgang: vorgang.id } });
+    expect(s).toMatchObject({ status: 200, nurVorschau: true, bereit: false });
+    await uebernehmen(blatt).click();
+    await expect(meldung(blatt)).toHaveText("Bitte zuerst die Vorschau mit Prüfzeitraum erstellen und prüfen. Es wurde nichts geändert.");
+    await expect(blatt.getByRole("checkbox"), "Häkchen zurückgenommen").not.toBeChecked();
+    await expect(uebernehmen(blatt)).toBeDisabled();
+    await ohnePersonendaten(blatt, [modell]);
+    expect([await schichtmodelle(C), await zuordnungen(C)], "nichts geschrieben").toEqual(vorher);
+    await axeBeide(page, testInfo, "vorschau-fehlt");
+    await neuPruefenUndUebernehmen(blatt);
+    expect((await mandant(C.lT)).schichtmodelle.some((m) => m.name === modell), "Modell übernommen").toBe(true);
+    await blatt.locator(".btn-primary").filter({ hasText: "Fertig" }).click();
+    await expect(blatt).toBeHidden();
+    await seiteZu(page, v);
+  });
+
+  test("E6a Vorschau veraltet (409): andere Wahl am Server; Meldung, nichts geschrieben, neue Vorschau ⇒ Übernahme gelingt", async ({ page }, testInfo) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    const modell = `Veraltet-${FMK}`;
+    const vorgang = vorgangMerken(page);
+    const blatt = await bisVorschau(page, C, modell);
+    await vorgangDa(vorgang);
+    await blatt.getByRole("checkbox").check();
+    const vorher = [await schichtmodelle(C), await zuordnungen(C)];
+    /* Eine andere Sitzung rechnet die Vorschau dieses Vorgangs mit einer anderen Wahl neu: die Bestätigung der Seite gilt nicht mehr. */
+    const s = await api("/api/import/vorschau", { methode: "POST", token: C.lT, rumpf: { vorgang: vorgang.id, von: VON, bis: BIS, modelle: { 1: "ueberspringen" } } });
+    expect(s, JSON.stringify(s).slice(0, 200)).toMatchObject({ status: 200, nurVorschau: false });
+    await uebernehmen(blatt).click();
+    await expect(meldung(blatt)).toHaveText("Die Bestätigung gehört nicht zur aktuellen Vorschau. Bitte die Vorschau erneut prüfen. Es wurde nichts geändert.");
+    await expect(blatt.getByRole("checkbox")).not.toBeChecked();
+    await ohnePersonendaten(blatt, [modell]);
+    expect([await schichtmodelle(C), await zuordnungen(C)], "nichts geschrieben").toEqual(vorher);
+    await axeBeide(page, testInfo, "vorschau-veraltet");
+    await neuPruefenUndUebernehmen(blatt);
+    expect((await mandant(C.lT)).schichtmodelle.some((m) => m.name === modell), "Modell übernommen").toBe(true);
+    await blatt.locator(".btn-primary").filter({ hasText: "Fertig" }).click();
+    await expect(blatt).toBeHidden();
+    await seiteZu(page, v);
+  });
+
+  test("E6b Vorschau veraltet (409): Betrieb nach der Vorschau geändert; Meldung, nichts geschrieben, neue Vorschau ⇒ Übernahme gelingt", async ({ page }) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    const modell = `Bestand-${FMK}`;
+    const blatt = await bisVorschau(page, C, modell);
+    await blatt.getByRole("checkbox").check();
+    await v.abgeschlossen();
+    await schreiben(C.lT, (m) => { m.personen.find((p) => p.id === "sf1").wochenstunden = 30; });
+    const vorher = [await schichtmodelle(C), await zuordnungen(C)];
+    await uebernehmen(blatt).click();
+    await expect(meldung(blatt)).toHaveText("Der Betrieb hat sich seit der Vorschau geändert. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
+    await expect(blatt.getByRole("checkbox")).not.toBeChecked();
+    await ohnePersonendaten(blatt, [modell]);
+    expect([await schichtmodelle(C), await zuordnungen(C)], "nichts geschrieben").toEqual(vorher);
+    await neuPruefenUndUebernehmen(blatt);
+    expect((await mandant(C.lT)).schichtmodelle.some((m) => m.name === modell), "Modell übernommen").toBe(true);
+    await blatt.locator(".btn-primary").filter({ hasText: "Fertig" }).click();
+    await expect(blatt).toBeHidden();
+    await seiteZu(page, v);
+  });
+
+  test("E7 Prüfung belegt (503 ZU_VIEL_GLEICHZEITIG): Meldung, erneuter Versuch gelingt", async ({ page }, testInfo) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    const modell = `Belegt-${FMK}`;
+    const vorher = [await schichtmodelle(C), await zuordnungen(C)];
+    /* Antwort des Servers nachgestellt (Wortlaut und Kopf wie server/funktionen/import.mjs parserBelegt): einmal 503, dann der echte Server. */
+    let belegt = 1;
+    await page.route("**/api/import/vorschau", async (route) => {
+      if (belegt-- > 0) return route.fulfill({ status: 503, headers: { "content-type": "application/json; charset=utf-8", "retry-after": "5", "cache-control": "no-store" },
+        body: JSON.stringify({ fehler: "Gerade läuft eine andere Prüfung. Bitte in einigen Sekunden noch einmal versuchen.", code: "ZU_VIEL_GLEICHZEITIG" }) });
+      return route.fallback();
+    });
+    const blatt = await bisZeitraum(page, C, modell);
+    await zeitraum(blatt, VON, BIS);
+    await pruefen(blatt).click();
+    await expect(meldung(blatt)).toHaveText("Gerade läuft eine andere Prüfung. Bitte in einigen Sekunden noch einmal versuchen.");
+    await expect(zeitraumSchritt(blatt)).toBeVisible();
+    await expect(pruefen(blatt), "erneuter Versuch angeboten").toBeEnabled();
+    await ohnePersonendaten(blatt, [modell]);
+    await axeBeide(page, testInfo, "belegt");
+    await pruefen(blatt).click();
+    await expect(vorschau(blatt)).toBeVisible({ timeout: 30000 });
+    await expect(meldung(blatt)).toHaveCount(0);
+    expect([await schichtmodelle(C), await zuordnungen(C)], "nichts übernommen").toEqual(vorher);
+    await blatt.getByRole("button", { name: "Abbrechen" }).click();
+    await expect(blatt).toBeHidden();
+    await seiteZu(page, v);
+  });
+
+  test("E8a Schalter aus (404, nachgestellt): Meldung, Rückfall Textimport", async ({ page }, testInfo) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    await page.route("**/api/import/upload**", (route) => route.fulfill({ status: 404, headers: { "content-type": "application/json; charset=utf-8" },
+      body: JSON.stringify({ fehler: "Gibt es nicht." }) }));
+    const blatt = await dialogOeffnen(page, C.l);
+    await hochladen(blatt, datei(C, `Aus-${FMK}`, VON));
+    await expect(meldung(blatt)).toHaveText("Der Dateiimport ist für diese Installation noch nicht freigeschaltet. Es wurde nichts übernommen. Die Tabelle lässt sich weiter als Text einfügen.");
+    await expect(blatt.getByRole("region", { name: "Datei wählen" }), "bleibt bei der Dateiwahl").toBeVisible();
+    await ohnePersonendaten(blatt, [`Aus-${FMK}`]);
+    await axeBeide(page, testInfo, "schalter-aus");
+    /* Rückfall: Abbrechen, der Textimport ist weiter da. */
+    await blatt.getByRole("button", { name: "Abbrechen" }).click();
+    await expect(blatt).toBeHidden();
+    await page.locator("main").getByRole("button", { name: "Importieren", exact: true }).first().click();
+    await expect(page.getByRole("dialog", { name: "Personal importieren" })).toBeVisible();
+    await seiteZu(page, v);
+  });
+
+  test("E8b Rechtefehler (403 KEINE_BERECHTIGUNG, nachgestellt): Meldung, nichts geschrieben", async ({ page }, testInfo) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    const modell = `Recht-${FMK}`;
+    const vorher = [await schichtmodelle(C), await zuordnungen(C)];
+    await page.route("**/api/import/vorschau", (route) => route.fulfill({ status: 403, headers: { "content-type": "application/json; charset=utf-8" },
+      body: JSON.stringify({ fehler: "Schichtmodelle übernehmen nur Leitung und Planung.", code: "KEINE_BERECHTIGUNG" }) }));
+    const blatt = await bisZeitraum(page, C, modell);
+    await zeitraum(blatt, VON, BIS);
+    await pruefen(blatt).click();
+    await expect(meldung(blatt)).toHaveText("Schichtmodelle übernehmen nur Leitung und Planung.");
+    await expect(vorschau(blatt)).toHaveCount(0);
+    await ohnePersonendaten(blatt, [modell]);
+    expect([await schichtmodelle(C), await zuordnungen(C)], "nichts geschrieben").toEqual(vorher);
+    await axeBeide(page, testInfo, "rechte");
+    await blatt.getByRole("button", { name: "Abbrechen" }).click();
+    await expect(blatt).toBeHidden();
+    await seiteZu(page, v);
+  });
+
+  test("E8c Vorgang unbekannt (404 NICHT_GEFUNDEN, echter Server): zurück zur Dateiwahl, neuer Versuch gelingt", async ({ page }, testInfo) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    const modell = `Weg-${FMK}`;
+    const vorgang = vorgangMerken(page);
+    const blatt = await bisZeitraum(page, C, modell);
+    await vorgangDa(vorgang);
+    expect((await api("/api/import/verwerfen", { methode: "POST", token: C.lT, rumpf: { vorgang: vorgang.id } })).status).toBe(200);
+    await zeitraum(blatt, VON, BIS);
+    await pruefen(blatt).click();
+    await expect(meldung(blatt)).toHaveText("Importvorgang nicht gefunden.");
+    await expect(blatt.getByRole("region", { name: "Datei wählen" }), "zurück zur Dateiwahl").toBeVisible();
+    await ohnePersonendaten(blatt, [modell]);
+    await axeBeide(page, testInfo, "vorgang-unbekannt");
+    await hochladen(blatt, datei(C, modell, VON));
+    await expect(zeitraumSchritt(blatt)).toBeVisible();
+    await expect(meldung(blatt)).toHaveCount(0);
+    await blatt.getByRole("button", { name: "Abbrechen" }).click();
+    await expect(blatt).toBeHidden();
+    await seiteZu(page, v);
+  });
+
+  test("T1 (Telefonbreite 390x844 im selben Raum) Zeitraum ungültig und Konflikt „Beginn außerhalb“ am Telefon: Meldungen sichtbar, kein waagrechtes Scrollen, axe", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const v = await schreibvorgaengeVerfolgen(page);
+    const modell = `Tel-${FMK}`;
+    const vorher = [await schichtmodelle(C), await zuordnungen(C)];
+    const ueberlauf = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    const blatt = await bisZeitraum(page, C, modell);
+    await zeitraum(blatt, plusTage(VON, 40), VON);
+    await expect(meldung(blatt)).toHaveText("Der Beginn des Prüfzeitraums liegt nach dem Ende.");
+    await expect(meldung(blatt)).toBeInViewport();
+    await expect(pruefen(blatt)).toBeDisabled();
+    expect(await ueberlauf(), "Zeitraum ungültig: kein waagrechtes Scrollen").toBeLessThanOrEqual(1);
+    await ohnePersonendaten(blatt, [modell]);
+    await axeBeide(page, testInfo, "tel-zeitraum-nach-ende");
+    await zeitraum(blatt, plusTage(VON, 1), plusTage(VON, 20));
+    await pruefen(blatt).click();
+    await expect(vorschau(blatt)).toBeVisible({ timeout: 30000 });
+    await expect(vorschau(blatt)).toContainText("Beginn liegt außerhalb des Prüfzeitraums");
+    await expect(blatt.getByRole("combobox", { name: "Wahl für Zeile 1" }).locator("option").filter({ hasText: /^Übernehmen$/ })).toHaveCount(0);
+    expect(await ueberlauf(), "Konfliktvorschau: kein waagrechtes Scrollen").toBeLessThanOrEqual(1);
+    await ohnePersonendaten(blatt, [modell]);
+    await axeBeide(page, testInfo, "tel-beginn-ausserhalb");
+    expect([await schichtmodelle(C), await zuordnungen(C)], "nichts übernommen").toEqual(vorher);
+    await blatt.getByRole("button", { name: "Abbrechen" }).click();
+    await expect(blatt).toBeHidden();
+    await seiteZu(page, v);
   });
 });
