@@ -93,7 +93,9 @@ export function KontiErgaenzung({ k, dienstarten, pflegeAn = schichtmodellPflege
     const r = kontiAlsSchichtmodell(k.m, vorlage, name, k.heute);
     if ("fehler" in r) { setMeldung({ art: "fehler", text: r.fehler }); return; }
     k.akt.setzeSchichtmodelle(r.liste, `Schichtmodell „${r.neu.name}“ aus dem Kontischicht-Assistenten angelegt`);
-    setMeldung({ art: "ok", text: `Schichtmodell „${r.neu.name}“ angelegt. Es gilt für niemanden, bis Sie Personen in „Schichtmodelle“ zuordnen (frühestens ab morgen).`,
+    /* Review #726: keine Erfolgsmeldung vor der Serverantwort. Gespeichert wird über den gewöhnlichen Speicherweg (src/speicher.js);
+       eine Absage zeigt dort „Nicht gespeichert“ mit dem Text des Servers (Lage „schichtmodell“). */
+    setMeldung({ art: "ok", text: `Schichtmodell „${r.neu.name}“ wird gespeichert. Ob der Server es übernommen hat, zeigt die Speicheranzeige; eine Absage erscheint dort als „Nicht gespeichert“. Das Modell gilt für niemanden, bis Sie Personen in „Schichtmodelle“ zuordnen (frühestens ab morgen).`,
       versatz: gruppenVersatz(vorlage) });
     setVorlage(null);
   };

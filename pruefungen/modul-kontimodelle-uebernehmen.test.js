@@ -12,6 +12,7 @@
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
 import { BRANCHENMODULE, modulVon } from "../server/lib/branchenmodule.mjs";
 import { kontiSchichtfolge } from "../server/lib/modul-kontimodelle.mjs";
 import { anzuwendendesModell, MODELLE_FELD } from "../server/lib/schichtzuordnung.mjs";
@@ -113,6 +114,13 @@ describe("C  Oberfläche", () => {
     expect(renderToStaticMarkup(h(KontiErgaenzung, { k: { ...k(), akt: {} }, dienstarten: {}, pflegeAn: true, liste: LISTE }))).not.toMatch(knopf);
     expect(renderToStaticMarkup(h(KontiErgaenzung, { k: k(), dienstarten: {}, pflegeAn: true }))).not.toMatch(knopf);
     expect(renderToStaticMarkup(h(KontiErgaenzung, { k: k(), dienstarten: {}, pflegeAn: true }))).toMatch(/Kontischichtmodell/);
+  });
+  it("keine Erfolgsmeldung vor der Serverantwort (Review #726): „wird gespeichert“, nie „angelegt“", () => {
+    const q = readFileSync(new URL("../src/module/kontimodelle-uebernehmen.js", import.meta.url), "utf8");
+    const meldungen = [...q.matchAll(/setMeldung\(\{ art: "ok", text: `([^`]*)`/g)].map((x) => x[1]);
+    expect(meldungen).toHaveLength(1);
+    expect(meldungen[0]).toMatch(/wird gespeichert/);
+    expect(meldungen[0]).not.toMatch(/angelegt/);
   });
   it("eingehängt über MODUL_OBERFLAECHEN; Registry unverändert „geplant“", () => {
     const e = MODUL_OBERFLAECHEN.find((x) => x.modul === "kontimodelle");
