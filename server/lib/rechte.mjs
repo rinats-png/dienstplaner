@@ -39,6 +39,7 @@ import { schichtzuordnungZusammen, schichtmodellAbsageCode } from "./schichtzuor
 import { textimportOrgVerweigert } from "./import/org.mjs";
 import { anlagenZusammen, anlagenWaisenschutz } from "./modul-anlagen.mjs";
 import { maschinenqualZusammen } from "./modul-maschinenqual.mjs";
+import { rotationEinheitenSchutz } from "./modul-rotation.mjs";
 import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
 import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen } from "./modul-posten.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
@@ -522,8 +523,10 @@ const SELBST_FELDER = [
   "kalenderGeheim", "kalenderStand",
   /* Wann sie kann und was sie sich wünscht */
   "verfuegbarkeit", "wunschfrei",
-  /* Wie die Anwendung für sie aussieht */
-  "kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung", "handbuch",
+  /* Wie die Anwendung für sie aussieht. startansicht und wenigerBewegung (Einstellungen → Darstellung) fehlten bis
+     2026-11-30: Beschäftigte konnten sie umstellen, der Server verwarf sie still, die Schichtverantwortung bekam 403
+     (docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 12.1). Reine Darstellung der eigenen Person, kein Personaldatum. */
+  "kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung", "handbuch", "startansicht", "wenigerBewegung",
 ];
 
 /* Felder des Gesamtbestands, die jede Rolle setzen darf: der Zählerstand
@@ -1796,6 +1799,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* M-UI-4: Waisenschutz der Anlagen (keine Kompetenz zeigt auf eine entfernte Anlage) — nach der Wache der Module. */
       const anlagenWaisen = anlagenWaisenschutz(geschickt, ort.betrieb);
       if (anlagenWaisen.grund) return { verweigert: anlagenWaisen.grund };
+      /* Löschschutz der Einheiten (2026-11-30): keine Einheit entfernen, auf die noch Rotationen verweisen — nach der Wache der Module. */
+      const rotationWaisen = rotationEinheitenSchutz(geschickt, ort.betrieb);
+      if (rotationWaisen.grund) return { verweigert: rotationWaisen.grund };
     }
     /* E1 (Betreiberentscheidung 2026-11-26): Zuordnungen im Bereichsplan durch Leitung, Planung (und Kundenrolle) — ein Eintrag im
        Änderungsprotokoll, nach allen Schreibwegen gegen den gespeicherten Stand (was wirklich gespeichert wird), im selben Betriebsobjekt.
