@@ -57,8 +57,12 @@ function bestandC() {
   return { version: 9, stand: 1, mandanten: [
     betrieb("m1", [person("m0", "mitarbeiter", "e1"), person("a1", "mitarbeiter", "e1"), person("s1", "subplaner", "e1"),
       person("p1", "planer", "ALLE"), person("l1", "leitung", "ALLE"), person("x1", "mitarbeiter", "e2")]),
-    betrieb("m2", [person("z9", "leitung", "ALLE")])] };
+    betrieb("m2", [person(M2_PERSON, "leitung", "ALLE")])] };
 }
+/* D8: Kennung der einzigen m2-Person. Lang und unverwechselbar, damit die Prüfung „keine m2-Daten“ nicht zufällig in
+   der Anfragekennung des Teilwegs (24 Zeichen aus [A-Za-z0-9_-]) trifft — mit „z9“ geschah das in ~0,56 % je POST. */
+const M2_PERSON = "fremdbetrieb-m2-leitung";
+const M2_SPUR = new RegExp(`${M2_PERSON}|Haus m2|"m2"`);
 let raumNr = 0;
 async function raumMit(rollen) {
   const raum = `wp48-kd-${++raumNr}`;
@@ -362,11 +366,11 @@ describe("B-TW1 echter Client gegen echten Handler (Schalter AN nur hier)", { ti
     const vorher = kopie((await gespeichert(raum)).mandanten[1]);
     const lt = await oberflaeche(token.LT, "l1");
     const pl = await oberflaeche(token.PL, "p1");
-    expect(JSON.stringify(pl.g.bestand)).not.toMatch(/z9|Haus m2/);
+    expect(JSON.stringify(pl.g.bestand)).not.toMatch(M2_SPUR);
     aendere(lt, "a1", (p) => ({ ...p, nachname: "T" }));
     aendere(pl, "p1", (p) => ({ ...p, dichte: "kompakt" }));
     await gleichzeitig([lt, pl]);
-    for (const a of aufrufe.filter((x) => x.methode === "POST")) expect(JSON.stringify(a.rumpf)).not.toMatch(/z9|"m2"/);
+    for (const a of aufrufe.filter((x) => x.methode === "POST")) expect(JSON.stringify(a.rumpf)).not.toMatch(M2_SPUR);
     expect((await gespeichert(raum)).mandanten[1]).toEqual(vorher);
   });
 
