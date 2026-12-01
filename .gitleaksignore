@@ -2,3 +2,8 @@
 # sondern erkennbare Platzhalter (…-nur-zum-pruefen-MARKEn), die prüfen, dass Werte nicht in /gesund erscheinen.
 d2aa9dd0b8d0c9f7a1a1ffee6d513ba41f169821:pruefungen/mail-push-produktion.test.js:generic-api-key:541
 d2aa9dd0b8d0c9f7a1a1ffee6d513ba41f169821:pruefungen/mail-push-produktion.test.js:generic-api-key:543
+# Testmarken in pruefungen/skill-pruefen.test.js (Zeilen 188–190, nur im Verlauf; Datei später entfernt): keine echten Zugangsdaten,
+# sondern erkennbare Platzhalter (nur-zum-pruefen-…), die dem Test der Skill-Vorprüfung als Eingabe dienen. Verlaufs-Scan der Auslieferung (deploy.yml, workflow_dispatch).
+deacc74b4490dbb345c5018f4d0a8f2f5a1a977e:pruefungen/skill-pruefen.test.js:generic-api-key:188
+deacc74b4490dbb345c5018f4d0a8f2f5a1a977e:pruefungen/skill-pruefen.test.js:generic-api-key:189
+deacc74b4490dbb345c5018f4d0a8f2f5a1a977e:pruefungen/skill-pruefen.test.js:generic-api-key:190
