@@ -1,0 +1,322 @@
+# Vorveröffentlichung (Modell C): Bau und autonome Auslieferung von App und Website auf den EINEN Server,
+# nur solange der Server in der Phase „vorveroeffentlichung“ steht.
+#
+# NUR ALS TEXT VORBEREITET (docs/acc45/workflow-patches/modell-c/). Der Betreiber übernimmt die Datei als
+# .github/workflows/vorveroeffentlichung.yml (Betreiberhandlung G-2). Bis dahin und bis zur Erklärung „Modell C aktiv“
+# wirkt nichts davon.
+#
+# Grenzen (per Prüfung festgenagelt, pruefungen/modell-c-workflow.test.js):
+#   - Quelle nur integration/release-v4 (if an jedem Job mit Wirkung; dazu die Branch-Policy der Umgebung).
+#   - Umgebung nur vorveroeffentlichung; nie die Umgebung der Kundenauslieferung, nie secrets.DEPLOY_*/vars.DEPLOY_*.
+#   - ausliefern-vorab: kein Checkout, kein npm, kein Repository-Code; nur Eingabeprüfung und ssh mit dem eigenen
+#     Schlüssel. Am Server darf dieser Schlüssel nur vorab-ausliefern.sh (Forced Command), und das nur in der Phase
+#     vorveroeffentlichung (root-eigene Phasendatei).
+#   - Eingaben gehen nur über env: in die Schritte; kein Ausdruck in einem run:-Text.
+#   - Schreibrecht nur bild-vorab/packages (GHCR, Kennzeichen vorab-<sha>, nie latest); sonst nur lesen.
+#   - alle Actions mit SHA gepinnt, dieselben wie in deploy.yml.
+name: Vorveröffentlichung
+
+on:
+  workflow_dispatch:
+    inputs:
+      bauen:
+        description: "App-Bild bauen, prüfen und nach GHCR laden (Kennzeichen vorab-<sha>)?"
+        type: boolean
+        default: true
+      quelle_commit:
+        description: "Zu bauender Commit (40 hex; leer = Kopf des gestarteten Zweigs). Muss in integration/release-v4 oder einem release/rc-* enthalten sein"
+        type: string
+        default: ""
+      app:
+        description: "App ausliefern? Nur das in DIESEM Lauf gebaute Bild (kein frei wählbarer Digest; braucht bauen)"
+        type: boolean
+        default: true
+      website_sha256:
+        description: "Website ausliefern: sha256 des Archivs an der festen Quelle (64 hex; leer = Website nicht ausliefern)"
+        type: string
+        default: ""
+      trocken:
+        description: "Nur Trockenlauf am Server (prüft und zeigt den Plan, ändert nichts)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vorveroeffentlichung
+  cancel-in-progress: false
+
+env:
+  BILD: ghcr.io/${{ github.repository }}
+  VITE_ANWENDUNG_URL: ${{ vars.VITE_ANWENDUNG_URL || 'https://app.centric-dienstplanung.de' }}
+  VITE_KONTAKT_MAIL: ${{ vars.VITE_KONTAKT_MAIL || 'info@centric-dienstplanung.de' }}
+
+jobs:
+  pruefung:
+    uses: ./.github/workflows/pruefung.yml
+
+  sicherheit:
+    uses: ./.github/workflows/sicherheit.yml
+
+  bild-vorab:
+    needs: [pruefung, sicherheit]
+    if: ${{ inputs.bauen && github.ref == 'refs/heads/integration/release-v4' }}
+    permissions:
+      contents: read
+      packages: write
+      checks: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+      commit: ${{ steps.quelle.outputs.commit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # Quelle nur aus integration/release-v4 oder release/rc-* (z. B. Kandidat v4-r1 aus #717, unverändert).
+      - name: Quelle prüfen (40 hex, enthalten in integration/release-v4 oder release/rc-*)
+        id: quelle
+        env:
+          QUELLE_EINGABE: ${{ inputs.quelle_commit }}
+        run: |
+          set -euo pipefail
+          q="${QUELLE_EINGABE:-$GITHUB_SHA}"
+          [[ "$q" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::quelle_commit ist kein voller Commit (40 hex)"; exit 1; }
+          git cat-file -e "${q}^{commit}" || { echo "::error::Commit nicht im Repository"; exit 1; }
+          ok=0
+          while IFS= read -r r; do
+            if git merge-base --is-ancestor "$q" "$r"; then ok=1; echo "enthalten in $r"; break; fi
+          done < <(git for-each-ref --format='%(refname)' refs/remotes/origin/integration/release-v4 'refs/remotes/origin/release/rc-*')
+          ((ok)) || { echo "::error::Commit ist weder in integration/release-v4 noch in einem release/rc-* enthalten"; exit 1; }
+          git checkout --quiet --detach "$q"
+          echo "commit=$q" >>"$GITHUB_OUTPUT"
+
+      # CI des Quell-Commits muss grün sein (abgeschlossene Check-Läufe: mindestens ein Erfolg, kein Fehlschlag).
+      - name: CI des Quell-Commits grün
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUELLE: ${{ steps.quelle.outputs.commit }}
+        run: |
+          set -euo pipefail
+          ergebnisse="$(gh api "repos/$GITHUB_REPOSITORY/commits/$QUELLE/check-runs?per_page=100" --jq '[.check_runs[] | select(.status == "completed") | .conclusion] | join(" ")')"
+          echo "Check-Läufe des Quell-Commits: $ergebnisse"
+          [[ " $ergebnisse " == *" success "* ]] || { echo "::error::kein erfolgreicher CI-Lauf für den Quell-Commit"; exit 1; }
+          for schlecht in failure cancelled timed_out action_required startup_failure stale; do
+            [[ " $ergebnisse " != *" $schlecht "* ]] || { echo "::error::CI des Quell-Commits nicht grün ($schlecht)"; exit 1; }
+          done
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Kennzeichen (nur vorab-<Quell-Commit>, kein latest; Label revision = Quell-Commit)
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        with:
+          images: ${{ env.BILD }}
+          tags: |
+            type=raw,value=vorab-${{ steps.quelle.outputs.commit }}
+          labels: |
+            org.opencontainers.image.revision=${{ steps.quelle.outputs.commit }}
+          flavor: |
+            latest=false
+
+      - name: Bild bauen (lokal, für die Prüfung)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          load: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VITE_ANWENDUNG_URL=${{ env.VITE_ANWENDUNG_URL }}
+            VITE_KONTAKT_MAIL=${{ env.VITE_KONTAKT_MAIL }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max,ignore-error=true
+
+      # Der Server (vorab-ausliefern.sh) verlangt revision = 40 hex und führt sie als Commit; sie muss der Quell-Commit sein.
+      - name: Label revision = Quell-Commit
+        env:
+          KENNZEICHEN: ${{ steps.meta.outputs.version }}
+          QUELLE: ${{ steps.quelle.outputs.commit }}
+        run: |
+          set -euo pipefail
+          label="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "${BILD}:${KENNZEICHEN}")"
+          [[ "$label" == "$QUELLE" ]] || { echo "::error::Label revision ($label) ist nicht der Quell-Commit ($QUELLE)"; exit 1; }
+
+      - name: Container starten (gehärtet wie auf dem Server)
+        env:
+          KENNZEICHEN: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker run -d --name centric-pruefung -p 127.0.0.1:3000:3000 \
+            -e CENTRIC_ADMIN=ci-geheim -e CENTRIC_PFEFFER=ci-pfeffer-nur-zum-pruefen \
+            -e CENTRIC_SELBSTSTART=true \
+            -e CENTRIC_DEMO=true \
+            -e CENTRIC_BASIS=http://127.0.0.1:3000 \
+            -e CENTRIC_VERTRAUTE_PROXYS=127.0.0.1,::1,172.16.0.0/12 \
+            --user 1000:1000 --read-only --tmpfs /tmp --cap-drop ALL \
+            -e CENTRIC_ZUSTAND=/zustand --tmpfs /zustand:uid=1000,gid=1000,mode=0700 \
+            --security-opt no-new-privileges:true --memory 512m \
+            "${BILD}:${KENNZEICHEN}"
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:3000/gesund >/dev/null && break
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:3000/gesund
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+
+      - name: Rechteprüfung gegen den Container
+        run: npm run pruefung:rechte
+        env:
+          CENTRIC_BASIS: http://127.0.0.1:3000
+          CENTRIC_ADMIN: ci-geheim
+          CENTRIC_HERKUNFT: 10.9.8.9
+
+      - name: Container-Logs (bei Fehler)
+        if: failure()
+        run: docker logs centric-pruefung
+
+      - name: GHCR anmelden
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Bild nach GHCR laden
+        id: push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VITE_ANWENDUNG_URL=${{ env.VITE_ANWENDUNG_URL }}
+            VITE_KONTAKT_MAIL=${{ env.VITE_KONTAKT_MAIL }}
+          cache-from: type=gha
+
+      - name: Digest und Commit in die Zusammenfassung
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          QUELLE: ${{ steps.quelle.outputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::kein gültiger Digest vom Push"; exit 1; }
+          {
+            echo "### Vorab-Bild"
+            echo ""
+            echo "| Digest | Commit | Ref |"
+            echo "|---|---|---|"
+            echo "| \`$DIGEST\` | \`$QUELLE\` | \`$GITHUB_REF\` |"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  ausliefern-vorab:
+    needs: [pruefung, sicherheit, bild-vorab]
+    # Auch ohne Bau (nur Website); nie nach Fehler oder Abbruch, nie außerhalb der Integration.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/integration/release-v4' && needs.pruefung.result == 'success' && needs.sicherheit.result == 'success' && (needs.bild-vorab.result == 'success' || needs.bild-vorab.result == 'skipped') }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: vorveroeffentlichung
+    concurrency:
+      group: vorveroeffentlichung-ausliefern
+      cancel-in-progress: false
+    env:
+      APP: ${{ inputs.app }}
+      GEBAUT_COMMIT: ${{ needs.bild-vorab.outputs.commit }}
+      GEBAUT_DIGEST: ${{ needs.bild-vorab.outputs.digest }}
+      WEBSITE_SHA256: ${{ inputs.website_sha256 }}
+      TROCKEN: ${{ inputs.trocken }}
+      VORAB_USER: ${{ vars.VORAB_USER }}
+    steps:
+      - name: Eingaben prüfen (Digest, Website-Summe, kein Tag)
+        run: |
+          set -euo pipefail
+          [[ "$TROCKEN" == "true" || "$TROCKEN" == "false" ]] || { echo "::error::trocken unbekannt"; exit 1; }
+          [[ "$APP" == "true" || "$APP" == "false" ]] || { echo "::error::app unbekannt"; exit 1; }
+          [[ "$VORAB_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "::error::Variable VORAB_USER der Umgebung vorveroeffentlichung fehlt oder ist ungültig"; exit 1; }
+          if [[ "$APP" == "true" ]]; then
+            # Nur das in DIESEM Lauf gebaute Bild (Bindung Lauf ↔ Commit ↔ Digest); kein frei wählbarer Digest.
+            [[ "$GEBAUT_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::kein in diesem Lauf gebautes Bild (App braucht bauen=true)"; exit 1; }
+            [[ "$GEBAUT_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Quell-Commit des Baus fehlt"; exit 1; }
+            echo "APP_DIGEST=$GEBAUT_DIGEST" >>"$GITHUB_ENV"
+            echo "APP_COMMIT=$GEBAUT_COMMIT" >>"$GITHUB_ENV"
+          fi
+          if [[ -n "$WEBSITE_SHA256" ]]; then
+            [[ "$WEBSITE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::website_sha256 ist keine sha256-Summe (64 hex)"; exit 1; }
+          fi
+          [[ "$APP" == "true" || -n "$WEBSITE_SHA256" ]] || { echo "::error::weder App noch Website angefordert"; exit 1; }
+
+      - name: SSH-Zugang (eigener Schlüssel und festgelegter Host-Schlüssel)
+        env:
+          SCHLUESSEL: ${{ secrets.VORAB_SSH_KEY }}
+          HOSTS: ${{ secrets.VORAB_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$SCHLUESSEL" && -n "$HOSTS" ]] || { echo "::error::VORAB_SSH_KEY oder VORAB_KNOWN_HOSTS fehlt"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SCHLUESSEL" > ~/.ssh/vorab && chmod 600 ~/.ssh/vorab
+          printf '%s\n' "$HOSTS" > ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
+
+      - name: vorab-ausliefern.sh am Server (Forced Command, Phasen-Schloss)
+        env:
+          VORAB_HOST: ${{ secrets.VORAB_HOST }}
+        run: |
+          set -euo pipefail
+          [[ -n "$VORAB_HOST" ]] || { echo "::error::Secret VORAB_HOST der Umgebung vorveroeffentlichung fehlt"; exit 1; }
+          zusatz=""
+          [[ "$TROCKEN" == "true" ]] && zusatz=" --trocken"
+          senden() {
+            echo "Befehl: $1"
+            ssh -i ~/.ssh/vorab -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=~/.ssh/known_hosts -o BatchMode=yes \
+              "$VORAB_USER@$VORAB_HOST" "$1"
+          }
+          senden "phase"
+          if [[ "$APP" == "true" ]]; then senden "app ${APP_DIGEST} ${APP_COMMIT}${zusatz}"; fi
+          if [[ -n "$WEBSITE_SHA256" ]]; then senden "website ${WEBSITE_SHA256}${zusatz}"; fi
+
+      - name: Schlüssel entfernen
+        if: always()
+        run: rm -f ~/.ssh/vorab
+
+  smoke-vorab:
+    needs: [ausliefern-vorab]
+    if: ${{ !inputs.trocken && inputs.app && github.ref == 'refs/heads/integration/release-v4' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: vorveroeffentlichung
+    steps:
+      # Nur die eine Datei, ohne gespeichertes Token; kein npm.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            deploy/deploy-smoke.mjs
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
+      - name: Außen-Smoke der App (mit Zugangswert der geschlossenen Phase)
+        env:
+          CENTRIC_SMOKE_BASIS: ${{ env.VITE_ANWENDUNG_URL }}
+          CENTRIC_APP_ZUGANG: ${{ secrets.VORAB_APP_ZUGANG }}
+        run: |
+          set -euo pipefail
+          [[ "$CENTRIC_SMOKE_BASIS" =~ ^https://[a-z0-9.-]+$ ]] || { echo "::error::App-Basis ist keine https-Basis"; exit 1; }
+          [[ "$CENTRIC_APP_ZUGANG" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Secret VORAB_APP_ZUGANG fehlt oder hat nicht 64 Hexzeichen"; exit 1; }
+          node deploy/deploy-smoke.mjs

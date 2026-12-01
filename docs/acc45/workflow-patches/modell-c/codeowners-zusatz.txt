@@ -1,0 +1,4 @@
+# Modell C (Vorveroeffentlichung): Pruefwerkzeug, Tests und Doku allein beim Inhaber (Betreiberschritt P-1 im Paket)
+/werkzeug/modell-c-*.mjs                    @rinats-png
+/pruefungen/modell-c-*                      @rinats-png
+/docs/acc45/modell-c/                       @rinats-png
