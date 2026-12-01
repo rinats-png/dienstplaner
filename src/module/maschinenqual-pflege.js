@@ -16,7 +16,7 @@
    ========================================================================== */
 import { createElement as h, useState } from "react";
 import { istAnlage } from "../../server/lib/modul-anlagen.mjs";
-import { maschinenKompetenzVorlage, pruefeMaschinenKompetenz } from "../../server/lib/modul-maschinenqual.mjs";
+import { maschinenKompetenzVorlage, pruefeMaschinenKompetenz, mitVollstaendigenNachweisen } from "../../server/lib/modul-maschinenqual.mjs";
 import { kompetenzStand } from "../../server/lib/regelwerk.mjs";
 import { QualifikationsMatrix } from "./maschinenqual.jsx";
 import { RAHMEN, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, statusZeile, modulSchreibeVon, NUR_PLANUNG } from "./modul-pflege.js";
@@ -78,6 +78,7 @@ export function MaschinenQualPflege({ m, schreibe }) {
 /** Die eine Oberfläche des Moduls am Ort „betrieb“: Matrix (maschinenqual.jsx) und Anlegen (index.js). */
 export function MaschinenQualErgaenzung({ k, register }) {
   return h("div", { style: { display: "grid", gap: 10 } },
-    h(QualifikationsMatrix, { m: k.m, datum: k.heute, stand: kompetenzStand }),
+    /* M-MQ-1 (#706): bei vollständiger Sicht heißt ein fehlendes Feld „keine Nachweise“ (fehlt) — nur für die Anzeige, der Schreibweg bekommt k.m. */
+    h(QualifikationsMatrix, { m: mitVollstaendigenNachweisen(k.m, k.nachweiseVollstaendig === true), datum: k.heute, stand: kompetenzStand }),
     h(MaschinenQualPflege, { m: k.m, schreibe: maschinenqualSchreibeVon(k, register) }));
 }

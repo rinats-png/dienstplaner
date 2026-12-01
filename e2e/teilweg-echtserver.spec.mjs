@@ -11,11 +11,15 @@
      F  Fähigkeit: der Teilweg-Server meldet `teile` (Format 1, Epoche, Versionen) im GET der Planung.
      A  Getrennte Änderungen: Leitung ändert eine Planzelle, die Planung (Browser, alter Stand) danach ihre Anzeigedichte →
         POST /api/bestand/teile 200, KEIN Konfliktfenster, kein Voll-PUT; beide Änderungen liegen auf dem Server.
-     K  Echter Konflikt im selben Kernfeld (Personal): Leitung ändert Stammdaten einer Person, die Planung (alter Stand) ihre Dichte →
-        409 TEILE_KONFLIKT vom Server → Fenster „gleichzeitig geändert“ mit der Frage je Feld, kein „alles übernehmen“;
-        „Fremdes übernehmen“ → die Änderung der Leitung bleibt, die verworfene der Planung wird nicht geschrieben; die nächste
-        Änderung der Planung geht danach ohne Fenster durch (200), die der Leitung bleibt erhalten.
-     M  „Meins setzen“: wie K, Entscheidung für den eigenen Wert → 200, der eigene Wert steht auf dem Server.
+     K  Unabhängige Änderungen im selben Kernfeld (Personal, B-TW1 behoben, docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md): Leitung ändert
+        Stammdaten einer Person, die Planung (alter Stand) ihre Dichte → 409 TEILE_KONFLIKT vom Server, die Oberfläche führt je
+        Person × Eigenschaft zusammen und sendet von selbst erneut → 200, KEIN Fenster; beide Änderungen auf dem Server.
+     L  Fremde Anlage und Löschung einer Person während der eigenen Änderung: zusammengeführt, die fremde Löschung wird nicht
+        zurückgeschrieben, die fremde Anlage bleibt.
+     M  Echter Widerspruch derselben Person × Eigenschaft (eigene Farbstimmung, zweite Sitzung derselben Planung), dazu gleichzeitig
+        eine Stammdatenänderung der Leitung: Fenster mit genau einer Frage „Anzeigeeinstellung von …: Farbstimmung“, kein „alles
+        übernehmen“; „Meins setzen“ → eigener Wert gespeichert UND die Änderung der Leitung bleibt (vorher Befund B-TW1: überschrieben);
+        zweite Runde „Fremdes übernehmen“ → Wert der anderen Sitzung bleibt, die Änderung der Leitung ebenso.
      R  Rechte: Beschäftigte ändern eine Zelle einer anderen Person → 403, nichts geschrieben.
      T  Mandantentrennung: Leitung von Betrieb B sieht keinen Namen aus A; ihr Teil-PUT ändert nur B (A: Zelle und Versionen gleich).
    Am Ende: kein einziger Voll-PUT der Seite (PUT /api/bestand), jeder Teil-PUT der Seite beantwortet.
@@ -68,7 +72,7 @@ async function teilPut(token, mid, { kern = {}, zellen = [] }) {
 const nachnameVon = (pid, wert) => (personen) => personen.map((p) => (p && p.id === pid ? { ...p, nachname: wert } : p));
 
 test.describe("WP-48 Teilspeicherung gegen den echten Server (Schalter AN)", () => {
-  test("getrennte Änderungen ohne Fenster, echter Konflikt je Feld, Rechte und Mandantentrennung", async ({ page }, testInfo) => {
+  test("getrennte Änderungen ohne Fenster, Zusammenführung je Person × Eigenschaft, echter Widerspruch als Frage, Rechte und Mandantentrennung", async ({ page }, testInfo) => {
     test.skip(E2E_MODUS !== "lokal" || !U, "Testumgebung der Teilspeicherung nur am lokalen Testlauf (nicht Echtserver/Staging-Gate)");
     test.skip(testInfo.project.name !== TEILWEG_PROJEKT, `nur ${TEILWEG_PROJEKT}: eine Breite genügt für den Speicherweg`);
     test.setTimeout(180_000);
@@ -112,15 +116,27 @@ test.describe("WP-48 Teilspeicherung gegen den echten Server (Schalter AN)", () 
       await nicht.click();
       return wert;
     };
-    /** Die Antwort auf den Teil-PUT der Seite, der die eigene Dichte auf `wert` setzt (nach Index `vorher`). Gesucht wird nach dem
-        Inhalt, nicht nach der Reihenfolge: ein anderer Schreibvorgang der Seite (z. B. Tourzustand nach der Anmeldung) zählt nicht. */
-    const naechsteAntwort = async (vorher, wert) => {
-      const passt = (x) => { const w = x.rumpf && x.rumpf.kern && x.rumpf.kern.personen && x.rumpf.kern.personen.wert;
-        return Array.isArray(w) && w.some((q) => q && q.id === "pl1" && q.dichte === wert); };
+    /** Teil-PUTs der Seite (nach Index `vorher`), deren eigene Person `pl1` die Eigenschaft `prop` auf `wert` setzt. Gesucht wird nach
+        dem Inhalt, nicht nach der Reihenfolge: ein anderer Schreibvorgang der Seite (z. B. Tourzustand nach der Anmeldung) zählt nicht. */
+    const mitEigenem = (vorher, prop, wert) => teilAntworten.slice(vorher).filter((x) => {
+      const w = x.rumpf && x.rumpf.kern && x.rumpf.kern.personen && x.rumpf.kern.personen.wert;
+      return Array.isArray(w) && w.some((q) => q && q.id === "pl1" && q[prop] === wert); });
+    /** Die erste Antwort auf einen solchen Teil-PUT. */
+    const naechsteAntwort = async (vorher, wert, prop = "dichte") => {
       let treffer = null;
-      await expect.poll(() => { treffer = teilAntworten.slice(vorher).find(passt) || null; return !!treffer; },
-        { timeout: 20000, message: `Teil-PUT der Seite mit Dichte ${wert} beantwortet` }).toBe(true);
+      await expect.poll(() => { treffer = mitEigenem(vorher, prop, wert)[0] || null; return !!treffer; },
+        { timeout: 20000, message: `Teil-PUT der Seite mit ${prop} ${wert} beantwortet` }).toBe(true);
       return { status: treffer.status, code: treffer.code };
+    };
+    /** Zusammengeführt (B-TW1): erst 409 vom Server, dann von selbst derselbe eigene Wert mit 200. Gibt den Rumpf des 200 zurück.
+        Geprüft wird der Anfang der Folge („409,200“, Präfix): ein späterer Schreibvorgang der Seite, der denselben eigenen Wert
+        mitträgt, hängt hinten an und macht die Prüfung nicht rot; die ersten beiden Antworten bleiben genau 409 und 200. */
+    const zusammengefuehrt = async (vorher, wert, prop = "dichte") => {
+      await expect.poll(() => { const f = mitEigenem(vorher, prop, wert).map((x) => x.status).join(","); return f === "409,200" || f.startsWith("409,200,") ? "409,200" : f; },
+        { timeout: 20000, message: `409, dann 200 mit ${prop} ${wert}` }).toBe("409,200");
+      const [erst, dann] = mitEigenem(vorher, prop, wert);
+      expect(erst.code).toBe("TEILE_KONFLIKT");
+      return dann.rumpf;
     };
     /* Erst wenn die Seite nach der Anmeldung nichts mehr schreibt: Stand zweimal hintereinander gleich (Bedingung, höchstens 15 s). */
     let vorStand = null;
@@ -141,55 +157,86 @@ test.describe("WP-48 Teilspeicherung gegen den echten Server (Schalter AN)", () 
     expect(await dichtePL(), "Dichte der Planung gespeichert").toBe(wertA);
     expect(mA.abweichungen[ZELLE_A], "Zelle der Leitung erhalten").toBe("-");
 
-    /* K — echter Konflikt im Kernfeld Personal, Entscheidung „Fremdes übernehmen“. */
+    /* K — unabhängige Änderungen im Kernfeld Personal. Bis 2026-11-30 war das ein Fenster „Stammdaten: Personal“, und „Meins
+       setzen“ überschrieb die Änderung der Leitung (Befund B-TW1, WP48-TEILSPEICHERUNG.md 7.12). Betreiberentscheidung 2026-11-30:
+       Zusammenführung je Person × Eigenschaft (docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md). Erwartung deshalb bewusst umgestellt:
+       409 vom Server, dann von selbst 200 mit beiden Änderungen, kein Fenster. */
     const lWert1 = `${person(mA, "p1").nachname}-K`;
-    expect((await teilPut(tL, MANDANT_A, { kern: { personen: nachnameVon("p1", lWert1) } })).status, "Leitung: Stammdaten").toBe(200);
-    n = teilAntworten.length;
-    const verworfen = await dichteUmschalten();
-    expect(await naechsteAntwort(n, verworfen), "Konflikt vom Server").toEqual({ status: 409, code: "TEILE_KONFLIKT" });
-    await expect(fenster).toBeVisible({ timeout: 20000 });
-    const gruppe = fenster.getByRole("group", { name: "Stammdaten: Personal" });
-    await expect(gruppe).toBeVisible();
-    await expect(fenster.getByRole("button", { name: /übernehmen/i }), "kein blindes „alles übernehmen“").toHaveCount(0);
-    const speichern = fenster.getByRole("button", { name: "Entscheidungen speichern" });
-    await expect(speichern).toBeDisabled();
-    await gruppe.getByRole("radio", { name: /Fremdes übernehmen/ }).check();
-    await expect(speichern).toBeEnabled();
-    await speichern.click();
-    await expect(fenster).toBeHidden();
-    mA = await serverA();
-    expect(person(mA, "p1").nachname, "Änderung der Leitung bleibt (kein stiller Verlust)").toBe(lWert1);
-    expect(await dichtePL(), "verworfene Änderung der Planung nicht geschrieben").toBe(wertA);
-    expect(verworfen).not.toBe(wertA);
-    /* Danach ohne Fenster: die nächste Änderung der Planung beruht auf dem übernommenen Stand. */
+    const neuP = (id, nachname) => ({ id, vorname: "Testperson", nachname, rolle: "mitarbeiter", eintritt: "2020-01-01", status: "aktiv",
+      wochenstunden: 20, zugehoerigkeit: structuredClone(person(mA, "p1").zugehoerigkeit), qualifikationen: [] });
+    /* Dazu legt die Leitung p7 an (für Schritt L). */
+    const anK = await teilPut(tL, MANDANT_A, { kern: { personen: (l) => [...nachnameVon("p1", lWert1)(l), neuP("p7", "Lerchenstab")] } });
+    expect(anK.status, `Leitung: Stammdaten und Anlage (${JSON.stringify(anK.d).slice(0, 300)})`).toBe(200);
     n = teilAntworten.length;
     const wertK = await dichteUmschalten();
-    expect(await naechsteAntwort(n, wertK), "nach der Entscheidung: angenommen").toEqual({ status: 200, code: null });
+    const rumpfK = await zusammengefuehrt(n, wertK);
+    expect(person({ personen: rumpfK.kern.personen.wert }, "p1").nachname, "die zweite Sendung trägt die Änderung der Leitung").toBe(lWert1);
     await expect(fenster).toHaveCount(0);
     mA = await serverA();
-    expect(await dichtePL()).toBe(wertK);
-    expect(person(mA, "p1").nachname, "Leitung weiter erhalten").toBe(lWert1);
+    expect(await dichtePL(), "Dichte der Planung gespeichert").toBe(wertK);
+    expect(person(mA, "p1").nachname, "Änderung der Leitung erhalten").toBe(lWert1);
 
-    /* M — derselbe Konflikt, Entscheidung „Meins setzen“. */
+    /* L — fremde Löschung (p7, die die Planung über K kennt) und fremde Anlage (p8) während der eigenen Änderung: die Löschung wird
+       nicht zurückgeschrieben, die Anlage bleibt. (Personen ohne Rolle — die Seed-Personen p1…p6 — darf auch die Leitung nicht
+       entfernen; p7/p8 tragen deshalb eine Rolle.) */
+    expect(person(mA, "p7"), "p7 kam mit K zur Planung").toBeTruthy();
+    const anL = await teilPut(tL, MANDANT_A, { kern: { personen: (l) => [...l.filter((p) => p.id !== "p7"), neuP("p8", "Meisenstab")] } });
+    expect(anL.status, `Leitung: anlegen und entfernen (${JSON.stringify(anL.d).slice(0, 300)})`).toBe(200);
+    n = teilAntworten.length;
+    const wertL = await dichteUmschalten();
+    const rumpfL = await zusammengefuehrt(n, wertL);
+    expect(rumpfL.kern.personen.wert.map((p) => p.id), "fremd entfernte Person nicht zurückgeschrieben").not.toContain("p7");
+    expect(rumpfL.kern.personen.wert.map((p) => p.id), "fremd angelegte Person bleibt").toContain("p8");
+    await expect(fenster).toHaveCount(0);
+    mA = await serverA();
+    expect([person(mA, "p7"), person(mA, "p8") && person(mA, "p8").nachname, await dichtePL()]).toEqual([undefined, "Meisenstab", wertL]);
+
+    /* M — echter Widerspruch derselben Person × Eigenschaft: die Planung ändert ihre Farbstimmung über eine zweite Sitzung (tPL, wie
+       ein zweites Gerät) und im Browser verschieden; gleichzeitig ändert die Leitung Stammdaten. */
+    const themaVon = (pid, wert) => (personen) => personen.map((p) => (p && p.id === pid ? { ...p, thema: wert } : p));
+    const themaPL = async () => person(betrieb(await lesen(tPL), MANDANT_A), "pl1").thema;
+    const themaTab = (name) => page.getByRole("tab", { name, exact: true });
+    const speichern = fenster.getByRole("button", { name: "Entscheidungen speichern" });
     const lWert2 = `${lWert1}M`;
+    expect((await teilPut(tPL, MANDANT_A, { kern: { personen: themaVon("pl1", "dunkel") } })).status, "zweites Gerät: Farbstimmung").toBe(200);
     expect((await teilPut(tL, MANDANT_A, { kern: { personen: nachnameVon("p1", lWert2) } })).status, "Leitung: Stammdaten erneut").toBe(200);
     n = teilAntworten.length;
-    const meins = await dichteUmschalten();
-    expect(await naechsteAntwort(n, meins), "Konflikt vom Server").toEqual({ status: 409, code: "TEILE_KONFLIKT" });
+    await expect(themaTab("Hell")).toHaveCount(1);
+    await themaTab("Hell").click();
+    expect(await naechsteAntwort(n, "hell", "thema"), "Konflikt vom Server").toEqual({ status: 409, code: "TEILE_KONFLIKT" });
     await expect(fenster).toBeVisible({ timeout: 20000 });
+    await expect(fenster.getByRole("group"), "genau eine Frage: nur der echte Widerspruch").toHaveCount(1);
+    const gruppeM = fenster.getByRole("group", { name: /^Anzeigeeinstellung von .+: Farbstimmung$/ });
+    await expect(gruppeM).toBeVisible();
+    await expect(gruppeM.getByText("Betrifft nur die Darstellung, keine Personaldaten.")).toBeVisible();
+    await expect(fenster.getByRole("button", { name: /übernehmen/i }), "kein blindes „alles übernehmen“").toHaveCount(0);
+    await expect(speichern).toBeDisabled();
+    await gruppeM.getByRole("radio", { name: "Meins setzen: Hell" }).check();
+    await expect(speichern).toBeEnabled();
     n = teilAntworten.length;
-    await fenster.getByRole("group", { name: "Stammdaten: Personal" }).getByRole("radio", { name: /Meins setzen/ }).check();
-    await fenster.getByRole("button", { name: "Entscheidungen speichern" }).click();
+    await speichern.click();
     await expect(fenster).toBeHidden();
-    expect(await naechsteAntwort(n, meins), "„Meins setzen“: angenommen").toEqual({ status: 200, code: null });
+    expect(await naechsteAntwort(n, "hell", "thema"), "„Meins setzen“: angenommen").toEqual({ status: 200, code: null });
     mA = await serverA();
-    expect(await dichtePL(), "eigener Wert auf dem Server").toBe(meins);
-    /* Befund (Ist-Verhalten, festgehalten, keine Wertung als richtig): Die Entscheidung gilt je KERNFELD (Betreiberentscheidung
-       2026-11-18, 6.4 Option A) — `personen` ist EIN Feld für alle Personen. „Meins setzen“ schreibt daher das ganze Personal aus
-       der eigenen Basis; die zwischenzeitliche Stammdatenänderung der Leitung an einer ANDEREN Person ist danach überschrieben.
-       Das Fenster nennt nur „Stammdaten: Personal“. Eine feinere Wahl (je Person) wäre eine neue Produktentscheidung
-       (docs/acc45/WP48-TEILSPEICHERUNG.md 7.12). Ändert sich das Verhalten, muss dieser Test bewusst angepasst werden. */
-    expect(person(mA, "p1").nachname, "Befund: „Meins setzen“ ersetzt das ganze Kernfeld personen").toBe(lWert1);
+    expect(await themaPL(), "eigener Wert auf dem Server").toBe("hell");
+    /* Umgekehrte Erwartung gegenüber dem Befund B-TW1 (vorher: toBe(lWert1), überschrieben): beabsichtigt, behoben. */
+    expect(person(mA, "p1").nachname, "„Meins setzen“ überschreibt die gleichzeitige Änderung der Leitung NICHT").toBe(lWert2);
+
+    /* M2 — derselbe Widerspruch, „Fremdes übernehmen“: der Wert der anderen Sitzung bleibt, die Leitung ebenso. */
+    const lWert3 = `${lWert2}F`;
+    expect((await teilPut(tPL, MANDANT_A, { kern: { personen: themaVon("pl1", "dunkel") } })).status).toBe(200);
+    expect((await teilPut(tL, MANDANT_A, { kern: { personen: nachnameVon("p1", lWert3) } })).status).toBe(200);
+    n = teilAntworten.length;
+    await themaTab("Wie das Gerät").click();
+    expect(await naechsteAntwort(n, "auto", "thema"), "Konflikt vom Server").toEqual({ status: 409, code: "TEILE_KONFLIKT" });
+    await expect(fenster).toBeVisible({ timeout: 20000 });
+    await gruppeM.getByRole("radio", { name: "Fremdes übernehmen: Dunkel" }).check();
+    await speichern.click();
+    await expect(fenster).toBeHidden();
+    await expect.poll(async () => (await themaPL()), { timeout: 10000 }).toBe("dunkel");
+    mA = await serverA();
+    expect(person(mA, "p1").nachname, "Leitung erhalten").toBe(lWert3);
+    expect(mitEigenem(n, "thema", "auto").filter((x) => x.status === 200), "verworfener eigener Wert nie geschrieben").toEqual([]);
 
     /* R — Rechte: Beschäftigte ändern die Zelle einer anderen Person. */
     const tMA = await anmeldenApi(U.basis, U.codes.mitarbeiter);

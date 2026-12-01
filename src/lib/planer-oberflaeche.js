@@ -529,7 +529,7 @@ export function vorschlagErstellenGrund(z) {
  * nicht dem jetzt angezeigten Monat zugeschrieben werden, soll aber auch nicht still verschwinden (geschrieben sein kann es trotzdem).
  * Erfolg heißt nur eine ausdrückliche Erfolgsantwort (`r.ok`); sonst gilt der Text der Kennung, den die Aktion schon liefert.
  * `imMonat`: nach einem Hin- und Zurückwechseln ist wieder derselbe Monat angezeigt (kein „bitte wechseln“).
- * @param {"uebernahme" | "rueckgaengig"} art @param {string} ym Monat, für den bestätigt wurde @param {any} r Ergebnis der Aktion @param {boolean} [imMonat]
+ * @param {"uebernahme" | "rueckgaengig" | "ablehnung"} art @param {string} ym Monat, für den bestätigt wurde @param {any} r Ergebnis der Aktion @param {boolean} [imMonat]
  * @returns {{ ok: boolean, text: string }}
  */
 export function andererMonatHinweis(art, ym, r, imMonat = false) {
@@ -537,6 +537,11 @@ export function andererMonatHinweis(art, ym, r, imMonat = false) {
   const gueltig = typeof ym === "string" && /^\d{4}-\d{2}$/.test(ym);
   const monat = gueltig ? `${ym.slice(5, 7)}/${ym.slice(0, 4)}` : "den vorigen Monat";   // „für den vorigen Monat“ (Akkusativ)
   const monatZu = gueltig ? monat : "dem vorigen Monat";                                  // „zu dem vorigen Monat“ (Dativ)
+  /* „Alle ablehnen“ (Verbessern): ändert den Plan nie, wird aber protokolliert — auch nach dem Wechsel ehrlich melden (Monatswechsel-Ablauf L-4). */
+  if (art === "ablehnung") {
+    if (r && r.ok === true) return { ok: true, text: `Die Änderungsliste für ${monat} wurde abgelehnt und protokolliert, während der Monat gewechselt wurde. Der Plan bleibt unverändert.` };
+    return { ok: false, text: `Zur Ablehnung für ${monat}: ${r && typeof r.text === "string" && r.text ? r.text : "Die Antwort war nicht eindeutig. Der Plan bleibt unverändert."}` };
+  }
   if (r && r.ok === true) {
     const ohneMitteilung = art === "rueckgaengig" || (r.daten && r.daten.mitteilungen && r.daten.mitteilungen.versandt === false);
     return { ok: true, text: `Die ${was} für ${monat} wurde ausgeführt, während der Monat gewechselt wurde. ${imMonat ? "Die Liste der Rücknahmen ist aktualisiert." : `Bitte wieder zu ${monatZu} wechseln, um das Ergebnis zu sehen.`}${ohneMitteilung ? " Beschäftigte wurden nicht benachrichtigt." : ""}` };

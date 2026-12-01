@@ -1,0 +1,376 @@
+/* Dateiimport Personal im Browser: Breite der IMP-8-Fälle und Telefonbreite (docs/acc45/IMPORT-RESTLISTE-2026-12.md O-1/O-2,
+   docs/acc45/IMP-8-TESTMATRIX.md §2/§6). Ergänzt e2e/import-datei.spec.mjs (D0–D7: F01, F05, F07, F11, F12, F13-PNG, F19) um die Fälle,
+   die bisher nur auf Unit- und HTTP-Ebene belegt waren. Jeder Fall über die echte Oberfläche, mit Server-Gegenprobe über die API.
+
+   Gegen den echten Server aus e2e/global-setup.mjs (127.0.0.1, Wegwerfdaten; CENTRIC_IMPORT_AKTIV nur dort an). EIN EIGENER
+   leerer Betrieb über die API (nur im Projekt 1024x768; das Telefon-Fenster T1 läuft darin, Raum-Isolation je Arbeiter). Nur erfundene
+   Namen (Marke DateiBr). Antwortet der Importweg mit 404 (Schalter aus), werden die Tests übersprungen, nicht als grün gezählt.
+
+   Projekt 1024x768:
+     B0  Einrichtung: Leitung meldet sich erstmals im Browser an.
+     B1  F02 UTF-8 mit BOM (erste Spalte „Personalnummer“ wird zugeordnet), F04 TSV, F03 Windows-1252 mit Umlauten: Umlaute stehen
+         richtig in der Prüfansicht und nach der Übernahme im Bestand.
+     B2  F06 XLS (BIFF) und F08 XLSX im Datumssystem 1904: echte Datumszellen ergeben nach der Übernahme genau die Kalendertage der
+         Datei (keine Verschiebung um vier Jahre), Zahl mit Nachkommastelle bleibt.
+     B3  F10 doppelte Personalnummer in der Datei (auch in anderer Schreibweise): beide Zeilen „klären“, „neu“ nicht wählbar,
+         Meldung je Zeile; die Übernahme legt nur die eindeutige Zeile an.
+     B4  F09 Text, der wie eine Formel beginnt (=, @), und F18 unbekannte Spalte: Text bleibt unverändert Text, nichts wird
+         ausgewertet; Werte der unbekannten Spalte erscheinen weder in der Prüfansicht noch im Bestand.
+     B5  Ablehnungen: F13 UTF-16-Text, F14 Übergröße (10 MB + 1 Byte), F20 xlsm, ODS, verschlüsselt. Je eine verständliche Meldung,
+         der Dialog bleibt bei der Dateiwahl, der Dateiname steht in keiner Meldung, nichts übernommen.
+     B6  F17 Dateinamen-Tricks (Pfadteile, HTML, RTL-Zeichen, Gerätename): gleiches Ergebnis wie mit harmlosem Namen, der Name steht
+         nirgends im Dialog, kein Skript läuft.
+   Telefonbreite im selben Projekt und Betrieb (Fenster per setViewportSize 390x844; kein zweiter Betrieb, kein zweiter /api/zugaenge-Aufruf):
+     T1  Durchstich Upload → Prüfen → Vorschau → Übernahme; kein waagrechtes Scrollen der Seite; axe WCAG 2.2 AA in Prüfen und Vorschau.
+
+   zeit-ok: Datumswerte relativ zu „heute“ (Uhr des Testprozesses; der Import prüft den Eintritt nicht gegen den Tag), keine festen
+   Kalendertage; Laufkennung nur als eindeutiger Raumname. */
+import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen } from "./hilfen.mjs";
+import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
+import { mappe } from "../pruefungen/import-parser-hilfen.mjs";
+import { csvUtf16, xlsm, ods, verschluesselt } from "../pruefungen/import-fixtures/erzeuge.mjs";
+
+const MK = "DateiBr";
+const DATEINAME_GEHEIM = "personalliste-geheim-DateiBr";
+
+let xff = 0;
+async function api(pfad, { methode = "GET", rumpf, token } = {}) {
+  xff += 1;
+  const a = await fetch(BASIS + pfad, { method: methode, headers: { "content-type": "application/json",
+    "x-forwarded-for": `10.79.${Math.floor(xff / 250) % 250}.${(xff % 250) + 1}`, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+  body: methode === "GET" ? undefined : JSON.stringify(rumpf || {}) });
+  return { status: a.status, ...(await a.json().catch(() => ({}))) };
+}
+const anmeldenApi = async (code) => (await api("/api/anmelden", { methode: "POST", rumpf: { zugangscode: code } })).token;
+const mandant = async (token) => (await api("/api/bestand", { token })).bestand.mandanten[0];
+async function schreiben(token, aendern) {
+  const g = await api("/api/bestand", { token });
+  const b = JSON.parse(JSON.stringify(g.bestand));
+  aendern(b.mandanten[0]);
+  const a = await api("/api/bestand", { methode: "PUT", token, rumpf: { bestand: b, etag: g.etag } });
+  if (a.status !== 200) throw new Error(`Speichern ${a.status}: ${a.text || a.fehler}`);
+}
+async function anmeldenBrowser(page, code) {
+  await page.goto("/", { waitUntil: "load" });
+  await page.locator("input").first().fill(code, { timeout: 30000 });
+  await page.getByRole("button", { name: /anmelden/i }).first().click();
+  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+  for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
+    const t = page.locator(zu).first();
+    if (await t.count()) await t.click().catch(() => {});
+  }
+}
+async function seiteZu(page, verfolgung) {
+  await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+  await page.goto("about:blank");
+  await verfolgung.abgeschlossen();
+}
+
+/** Ein Kalendertag relativ zu heute (lokale Uhr des Testprozesses): ISO, TT.MM.JJJJ und lokale Mitternacht für die Excel-Zelle. */
+function tag(versatzTage) {
+  const d = new Date();                                               // zeit-ok: nur Ausgangspunkt „heute“
+  const t = new Date(d.getFullYear(), d.getMonth(), d.getDate() + versatzTage);
+  const zz = (n) => String(n).padStart(2, "0");
+  return { iso: `${t.getFullYear()}-${zz(t.getMonth() + 1)}-${zz(t.getDate())}`,
+    de: `${zz(t.getDate())}.${zz(t.getMonth() + 1)}.${t.getFullYear()}`, zelle: new Date(t.getFullYear(), t.getMonth(), t.getDate()) };
+}
+
+const fertig = (blatt) => blatt.locator(".btn-primary").filter({ hasText: "Fertig" }).click();
+const csv = (zeilen, kodierung = "utf8") => Buffer.from(zeilen.join("\n") + "\n", kodierung);
+const kennzahl = (blatt, name) => blatt.getByText(name, { exact: true }).locator("xpath=..");
+const zeile = (blatt, text) => blatt.getByRole("row").filter({ hasText: text });
+const hochladen = (blatt, name, buffer) => blatt.getByLabel("Datei für den Personalimport").setInputFiles({ name, mimeType: "application/octet-stream", buffer });
+
+/** Importieren → „Datei hochladen“ → der Dateidialog. Steht das Blatt „Personal importieren“ noch offen, nur der zweite Schritt. */
+async function dateiDialog(page) {
+  const textBlatt = page.getByRole("dialog", { name: "Personal importieren" });
+  if (!(await textBlatt.isVisible().catch(() => false))) {
+    const knopf = page.locator("main").getByRole("button", { name: "Importieren", exact: true }).first();
+    /* Nach „Fertig“ führt die Anwendung zur Startansicht zurück: neu laden (Navigation im Ausgangszustand), dann zu Personal. */
+    if (!(await knopf.isVisible().catch(() => false))) {
+      await page.reload({ waitUntil: "load" });
+      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await geheZu(page, "Personal");
+    }
+    await knopf.click();
+    await expect(textBlatt).toBeVisible();
+  }
+  await textBlatt.getByRole("button", { name: "Datei hochladen" }).click();
+  const blatt = page.getByRole("dialog", { name: "Personal aus Datei importieren" });
+  await expect(blatt).toBeVisible();
+  return blatt;
+}
+/** Vorschau erstellen, prüfen, übernehmen; erwartet „n neu angelegt“. */
+async function uebernehmen(blatt, neu) {
+  await blatt.getByRole("button", { name: "Vorschau erstellen" }).click();
+  await expect(kennzahl(blatt, "Neu")).toHaveText(`Neu${neu}`);
+  await blatt.getByRole("checkbox", { name: /Ich habe die Vorschau geprüft/ }).check();
+  await blatt.getByRole("button", { name: "Jetzt übernehmen" }).click();
+  await expect(blatt.getByRole("status")).toContainText(new RegExp(`Der Import ist abgeschlossen: ${neu} neu angelegt, 0 aktualisiert`));
+  await fertig(blatt);
+  await expect(blatt).toBeHidden();
+}
+async function abbrechen(blatt) {
+  await blatt.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(blatt).toBeHidden();
+}
+
+/** Eigener leerer Betrieb mit Leitungszugang (je Projekt, also je Arbeiter getrennt). */
+async function betriebAnlegen(kuerzel) {
+  const bcode = process.env[BETREIBER_VAR];
+  if (!bcode) throw new Error("Kein Betreibercode (global-setup.mjs gelaufen?)");
+  const bt = await anmeldenApi(bcode);
+  const raum = `${kuerzel}-${Date.now().toString(36)}`;                // zeit-ok: nur eindeutiger Raumname je Lauf
+  const a = await api("/api/bestand-anlegen", { methode: "POST", token: bt, rumpf: { bestand: raum, vorlage: "leer", name: `Haus ${MK} ${kuerzel}` } });
+  if (a.status !== 200) throw new Error(`Betrieb ${a.status}`);
+  const z = await api("/api/zugaenge", { methode: "POST", token: bt, rumpf: { bestand: raum, eintraege: [{ rolle: "leitung", personId: null }] } });
+  if (z.status !== 200) throw new Error(`Zugang ${z.status}`);
+  return z.zugaenge[0].code;
+}
+/** Schalter des Servers aus (Staging-Gate mit fremdem Container): nicht als grün zählen. 401 = Weg da, 404 = aus. */
+const wegDa = async () => (await api("/api/import/verwerfen", { methode: "POST", rumpf: {} })).status !== 404;
+
+const C = {};
+test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)", () => {
+  const PROJEKT = "1024x768";
+  test.beforeAll(async ({}, testInfo) => {
+    if (testInfo.project.name !== PROJEKT) return;
+    C.l = await betriebAnlegen("datei-breite");
+  });
+  test.beforeEach(async ({}, testInfo) => {
+    test.skip(testInfo.project.name !== PROJEKT, "Ablauf einmal je Lauf (schreibt Daten)");
+    if (C.wegDa === undefined) C.wegDa = await wegDa();
+    test.skip(!C.wegDa, "Server-Schalter CENTRIC_IMPORT_AKTIV aus: der Importweg antwortet 404");
+  });
+  const ausPersonal = async (page) => { await anmeldenBrowser(page, C.l); await geheZu(page, "Personal"); };
+  const personen = async () => (await mandant(C.lT)).personen;
+  const nach = (liste, n) => liste.filter((p) => p.nachname === n);
+
+  test("B0 Einrichtung: Leitung im Browser; Karte „Erster Schritt“ im leeren Betrieb mit axe (P-2)", async ({ page }, testInfo) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    await anmeldenBrowser(page, C.l);
+    C.lT = await anmeldenApi(C.l);
+    await expect.poll(async () => ((await personen()) || []).filter((p) => p.rolle === "leitung").length, { timeout: 20000 }).toBe(1);
+    /* P-2 (docs/acc45/IMPORT-RESTLISTE-2026-12.md): Der Betrieb ist hier noch leer (nur die Leitung), Personal zeigt die Karte
+       „Erster Schritt“. Ihre Kartenknöpfe heißen, was sichtbar steht (WCAG 2.5.3); axe ohne Ausnahme bei 1024x768 und im
+       Telefonfenster 390x844 (selber Betrieb, kein weiterer Zugangsaufruf). */
+    await geheZu(page, "Personal");
+    await expect(page.getByText("Erster Schritt", { exact: true })).toBeVisible();
+    await expect(page.locator("main").getByRole("button", { name: /^Liste einlesen Aus Excel/ })).toBeVisible();
+    await expect(page.locator("main").getByRole("button", { name: /^Einzeln anlegen Name, Einheit/ })).toBeVisible();
+    await axePruefen(page, testInfo, "personal-erster-schritt");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByText("Erster Schritt", { exact: true })).toBeVisible();
+    await axePruefen(page, testInfo, "personal-erster-schritt-390x844");
+    await seiteZu(page, v);
+    C.einheit = (await mandant(C.lT)).einheiten[0];
+    C.anzahl = (await personen()).length;
+  });
+
+  test("B1 F02 BOM, F04 TSV, F03 Windows-1252: Zuordnung und Umlaute stimmen in Prüfansicht und Bestand", async ({ page }) => {
+    const E = C.einheit.name;
+    const v = await schreibvorgaengeVerfolgen(page);
+    await ausPersonal(page);
+    /* F02: Mit BOM muss die erste Überschrift „Personalnummer“ heißen, sonst bliebe die Spalte unzugeordnet. */
+    let blatt = await dateiDialog(page);
+    await hochladen(blatt, "bom.csv", Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]),
+      csv(["Personalnummer;Nachname;Vorname;Einheit", `BR-0201;Bom-${MK};Bea;${E}`])]));
+    await expect(zeile(blatt, `Bom-${MK}, Bea`)).toBeVisible();
+    await expect(blatt.getByLabel("Spalte für Personalnummer")).toHaveValue("0");
+    await expect(zeile(blatt, `Bom-${MK}, Bea`)).toContainText("BR-0201");
+    await abbrechen(blatt);
+    /* F04: Tabulator als Trennzeichen. */
+    blatt = await dateiDialog(page);
+    await hochladen(blatt, "liste.tsv", csv(["Personalnummer\tNachname\tVorname\tEinheit", `BR-0211\tTab-Eins-${MK}\tTia\t${E}`,
+      `BR-0212\tTab-Zwei-${MK}\tTom\t${E}`]));
+    await expect(zeile(blatt, `Tab-Eins-${MK}, Tia`)).toBeVisible();
+    await expect(zeile(blatt, `Tab-Zwei-${MK}, Tom`)).toBeVisible();
+    await abbrechen(blatt);
+    /* F03: Windows-1252 (Excel „CSV (Trennzeichen-getrennt)“): Umlaute und ß bleiben erhalten, bis in den Bestand. */
+    blatt = await dateiDialog(page);
+    await hochladen(blatt, "ansi.csv", csv(["Personalnummer;Nachname;Vorname;Einheit", `BR-0221;Müller-${MK};Jörg;${E}`,
+      `BR-0222;Weiß-${MK};Änne;${E}`], "latin1"));
+    await expect(zeile(blatt, `Müller-${MK}, Jörg`)).toBeVisible();
+    await expect(zeile(blatt, `Weiß-${MK}, Änne`)).toBeVisible();
+    await expect(blatt).not.toContainText("�");
+    await uebernehmen(blatt, 2);
+    await expect.poll(async () => (await personen()).length, { timeout: 20000 }).toBe(C.anzahl + 2);
+    await seiteZu(page, v);
+    const p = await personen();
+    expect(nach(p, `Müller-${MK}`).map((x) => [x.vorname, x.personalnummer])).toEqual([["Jörg", "BR-0221"]]);
+    expect(nach(p, `Weiß-${MK}`).map((x) => [x.vorname, x.personalnummer])).toEqual([["Änne", "BR-0222"]]);
+    expect(nach(p, `Bom-${MK}`).concat(nach(p, `Tab-Eins-${MK}`)), "abgebrochen = nicht übernommen").toEqual([]);
+    C.anzahl += 2;
+  });
+
+  test("B2 F06 XLS und F08 XLSX 1904: Datumszellen ergeben genau die Kalendertage der Datei", async ({ page }) => {
+    const E = C.einheit.name;
+    const t1 = tag(-400), t2 = tag(-35), t3 = tag(-1500), t4 = tag(-9);
+    const v = await schreibvorgaengeVerfolgen(page);
+    await ausPersonal(page);
+    let blatt = await dateiDialog(page);
+    await hochladen(blatt, "alt.xls", mappe({ Personal: [["Personalnummer", "Nachname", "Vorname", "Einheit", "Eintritt", "Wochenstunden"],
+      ["BR-0301", `Xls-Eins-${MK}`, "Xia", E, t1.zelle, 38.5], ["BR-0302", `Xls-Zwei-${MK}`, "Xan", E, t2.zelle, 20]] }, "xls", { cellDates: true }));
+    await expect(zeile(blatt, `Xls-Eins-${MK}, Xia`)).toBeVisible();
+    await uebernehmen(blatt, 2);
+    blatt = await dateiDialog(page);
+    await hochladen(blatt, "mac.xlsx", mappe({ Personal: [["Personalnummer", "Nachname", "Vorname", "Einheit", "Eintritt", "Wochenstunden"],
+      ["BR-0311", `Mac-Eins-${MK}`, "Mia", E, t3.zelle, 30], ["BR-0312", `Mac-Zwei-${MK}`, "Mo", E, t4.zelle, 12.5]] },
+    "xlsx", { cellDates: true }, { date1904: true }));
+    await expect(zeile(blatt, `Mac-Eins-${MK}, Mia`)).toBeVisible();
+    await uebernehmen(blatt, 2);
+    await expect.poll(async () => (await personen()).length, { timeout: 20000 }).toBe(C.anzahl + 4);
+    await seiteZu(page, v);
+    const p = await personen();
+    const werte = (n) => nach(p, n).map((x) => [x.eintritt, x.wochenstunden]);
+    expect(werte(`Xls-Eins-${MK}`)).toEqual([[t1.iso, 38.5]]);
+    expect(werte(`Xls-Zwei-${MK}`)).toEqual([[t2.iso, 20]]);
+    expect(werte(`Mac-Eins-${MK}`), "1904: keine Verschiebung").toEqual([[t3.iso, 30]]);
+    expect(werte(`Mac-Zwei-${MK}`), "1904: keine Verschiebung").toEqual([[t4.iso, 12.5]]);
+    C.anzahl += 4;
+  });
+
+  test("B3 F10 doppelte Personalnummer in der Datei: beide klären, „neu“ nicht wählbar, nur die eindeutige Zeile übernommen", async ({ page }) => {
+    const E = C.einheit.name;
+    const v = await schreibvorgaengeVerfolgen(page);
+    await ausPersonal(page);
+    const blatt = await dateiDialog(page);
+    await hochladen(blatt, "doppelt.csv", csv(["Personalnummer;Nachname;Vorname;Einheit", `BR-0401;Doppel-A-${MK};Dana;${E}`,
+      `br-0401;Doppel-B-${MK};Dirk;${E}`, `BR-0402;Einzel-${MK};Eva;${E}`]));
+    for (const [nr, n] of [[1, `Doppel-A-${MK}, Dana`], [2, `Doppel-B-${MK}, Dirk`]]) {
+      await expect(zeile(blatt, n)).toContainText("Diese Personalnummer steht in der Datei mehrfach.");
+      const wahl = blatt.getByLabel(`Wahl für Datensatz ${nr}`);
+      await expect(wahl).toHaveValue("klaeren");
+      await expect(wahl.locator("option[value=neu]"), `Datensatz ${nr}: „neu“ nicht wählbar`).toHaveCount(0);
+    }
+    await expect(blatt.getByLabel("Wahl für Datensatz 3")).toHaveValue("neu");
+    await blatt.getByRole("button", { name: "Vorschau erstellen" }).click();
+    await expect(kennzahl(blatt, "Noch offen")).toHaveText("Noch offen2");
+    await expect(kennzahl(blatt, "Neu")).toHaveText("Neu1");
+    await blatt.getByRole("checkbox", { name: /Ich habe die Vorschau geprüft/ }).check();
+    await blatt.getByRole("button", { name: "Jetzt übernehmen" }).click();
+    await expect(blatt.getByRole("status")).toContainText(/1 neu angelegt, 0 aktualisiert/);
+    await fertig(blatt);
+    await expect.poll(async () => (await personen()).length, { timeout: 20000 }).toBe(C.anzahl + 1);
+    await seiteZu(page, v);
+    const p = await personen();
+    expect(nach(p, `Einzel-${MK}`).map((x) => x.personalnummer)).toEqual(["BR-0402"]);
+    expect(nach(p, `Doppel-A-${MK}`).concat(nach(p, `Doppel-B-${MK}`)), "Dubletten nicht übernommen").toEqual([]);
+    C.anzahl += 1;
+  });
+
+  test("B4 F09 Formel-Text bleibt Text, F18 unbekannte Spalte wird nicht gelesen", async ({ page }) => {
+    const E = C.einheit.name;
+    const dialoge = [];
+    page.on("dialog", (d) => { dialoge.push(d.type()); d.dismiss().catch(() => {}); });
+    const v = await schreibvorgaengeVerfolgen(page);
+    await ausPersonal(page);
+    const blatt = await dateiDialog(page);
+    await hochladen(blatt, "formel.csv", csv(["Personalnummer;Nachname;Vorname;Einheit;Lieblingsfarbe",
+      `BR-0501;=1+1-${MK};Fia;${E};geheimblau-${MK}`, `BR-0502;@Summe-${MK};Fio;${E};geheimgruen-${MK}`]));
+    await expect(zeile(blatt, `=1+1-${MK}, Fia`)).toBeVisible();
+    await expect(zeile(blatt, `@Summe-${MK}, Fio`)).toBeVisible();
+    await expect(blatt).not.toContainText(`geheimblau-${MK}`);
+    await expect(blatt).not.toContainText(`geheimgruen-${MK}`);
+    await uebernehmen(blatt, 2);
+    await expect.poll(async () => (await personen()).length, { timeout: 20000 }).toBe(C.anzahl + 2);
+    await seiteZu(page, v);
+    const m = await mandant(C.lT);
+    expect(nach(m.personen, `=1+1-${MK}`).map((x) => x.vorname), "Text unverändert, nicht ausgewertet").toEqual(["Fia"]);
+    expect(nach(m.personen, `@Summe-${MK}`).map((x) => x.vorname)).toEqual(["Fio"]);
+    const roh = JSON.stringify(m);
+    expect(roh).not.toContain(`geheimblau-${MK}`);
+    expect(roh).not.toContain(`geheimgruen-${MK}`);
+    expect(dialoge, "kein Skript-Dialog").toEqual([]);
+    C.anzahl += 2;
+  });
+
+  test("B5 Ablehnungen F13 UTF-16, F14 Übergröße, F20 xlsm/ODS/verschlüsselt: Meldung, kein Dateiname, nichts übernommen", async ({ page }) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    await ausPersonal(page);
+    const blatt = await dateiDialog(page);
+    const meldung = blatt.getByRole("alert");
+    const faelle = [
+      ["F13 UTF-16", `${DATEINAME_GEHEIM}.csv`, csvUtf16(), /nicht unterstützt/],
+      ["F14 Übergröße", `${DATEINAME_GEHEIM}.csv`, Buffer.alloc(10 * 1024 * 1024 + 1, 0x41), /zu groß/],
+      ["F20 xlsm", `${DATEINAME_GEHEIM}.xlsm`, xlsm(), /Makros/],
+      ["F20 ODS", `${DATEINAME_GEHEIM}.ods`, ods(), /bitte als XLSX oder CSV speichern/],
+      ["F20 verschlüsselt", `${DATEINAME_GEHEIM}.xlsx`, verschluesselt(), /passwortgeschützt/],
+    ];
+    for (const [fall, name, inhalt, text] of faelle) {
+      await hochladen(blatt, name, inhalt);
+      await expect(meldung, fall).toContainText(text);
+      await expect(meldung, `${fall}: Dateiname nicht in der Meldung`).not.toContainText(DATEINAME_GEHEIM);
+      await expect(blatt.getByLabel("Datei für den Personalimport"), `${fall}: bleibt bei der Dateiwahl`).toBeEnabled();
+      await expect(blatt.getByRole("button", { name: "Vorschau erstellen" }), `${fall}: keine Prüfansicht`).toHaveCount(0);
+    }
+    await abbrechen(blatt);
+    await seiteZu(page, v);
+    expect((await personen()).length, "nichts übernommen").toBe(C.anzahl);
+  });
+
+  test("B6 F17 Dateinamen-Tricks: gleiches Ergebnis, Name nirgends im Dialog, kein Skript", async ({ page }) => {
+    const E = C.einheit.name;
+    const dialoge = [];
+    page.on("dialog", (d) => { dialoge.push(d.type()); d.dismiss().catch(() => {}); });
+    const v = await schreibvorgaengeVerfolgen(page);
+    await ausPersonal(page);
+    const inhalt = csv(["Personalnummer;Nachname;Vorname;Einheit", `BR-0601;Name-${MK};Nia;${E}`]);
+    for (const name of [`..\\..\\CON-trick${MK}.csv`, `<img src=x onerror=alert(1)>trick${MK}.csv`, `‮trick${MK}vsc.csv`]) {
+      const blatt = await dateiDialog(page);
+      await hochladen(blatt, name, inhalt);
+      await expect(zeile(blatt, `Name-${MK}, Nia`), name).toBeVisible();
+      await expect(blatt.getByLabel("Wahl für Datensatz 1")).toHaveValue("neu");
+      await expect(blatt, `${name}: nicht im Dialog`).not.toContainText(`trick${MK}`);
+      await abbrechen(blatt);
+    }
+    await seiteZu(page, v);
+    expect(dialoge, "kein Skript-Dialog").toEqual([]);
+    expect((await personen()).length, "abgebrochen = nichts übernommen").toBe(C.anzahl);
+  });
+
+  test("T1 Durchstich am Telefon: Prüfen, Vorschau, Übernahme; kein waagrechtes Scrollen; axe (Fenster 390x844 im selben Betrieb)", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const v = await schreibvorgaengeVerfolgen(page);
+    await anmeldenBrowser(page, C.l);
+    const lT = C.lT;
+    await expect.poll(async () => ((await mandant(lT)).personen || []).filter((p) => p.rolle === "leitung").length, { timeout: 20000 }).toBe(1);
+    /* Eine vorhandene Beschäftigte: Betrieb mit Personal, wie beim Import einer weiteren Liste. Die Karte „Erster Schritt“ des
+       ganz leeren Betriebs (Befund P-2, behoben) prüft B0 mit axe; hier geht es um den Dateiimport mit vorhandenem Personal. */
+    const e0 = (await mandant(lT)).einheiten[0];
+    await schreiben(lT, (m) => { m.personen = [...m.personen, { id: "t1", vorname: "Vea", nachname: `Vorhanden-${MK}`, personalnummer: "BR-0700",
+      rolle: "mitarbeiter", bereich: e0.id, status: "aktiv", geburtstag: "1990-04-04", qualifikationen: [], eintritt: tag(-800).iso,
+      urlaubsanspruch: 30, wochenstunden: 39, zugehoerigkeit: [{ ab: tag(-800).iso, einheitId: e0.id }] }]; });
+    const m0 = await mandant(lT);
+    const E = m0.einheiten[0].name;
+    const vorher = m0.personen.length;
+    await page.reload({ waitUntil: "load" });
+    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    const t1 = tag(-60);
+    await geheZu(page, "Personal");
+    const blatt = await dateiDialog(page);
+    const ueberlauf = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(await ueberlauf(), "Dateiwahl: kein waagrechtes Scrollen").toBeLessThanOrEqual(1);
+    await hochladen(blatt, "telefon.csv", csv(["Personalnummer;Nachname;Vorname;Einheit;Eintritt;Wochenstunden",
+      `BR-0701;Tel-Eins-${MK};Tea;${E};${t1.de};19,5`, `BR-0702;Tel-Zwei-${MK};Tim;${E};;30`]));
+    await expect(zeile(blatt, `Tel-Eins-${MK}, Tea`)).toBeVisible();
+    expect(await ueberlauf(), "Prüfen: kein waagrechtes Scrollen").toBeLessThanOrEqual(1);
+    await axePruefen(page, testInfo, "import-datei-pruefen");
+    await blatt.getByRole("button", { name: "Vorschau erstellen" }).click();
+    await expect(blatt.getByText("Wird neu angelegt")).toBeVisible();
+    expect(await ueberlauf(), "Vorschau: kein waagrechtes Scrollen").toBeLessThanOrEqual(1);
+    await axePruefen(page, testInfo, "import-datei-vorschau");
+    await expect(kennzahl(blatt, "Neu")).toHaveText("Neu2");
+    await blatt.getByRole("checkbox", { name: /Ich habe die Vorschau geprüft/ }).check();
+    await blatt.getByRole("button", { name: "Jetzt übernehmen" }).click();
+    await expect(blatt.getByRole("status")).toContainText(/Der Import ist abgeschlossen: 2 neu angelegt, 0 aktualisiert/);
+    await fertig(blatt);
+    await expect(blatt).toBeHidden();
+    await expect.poll(async () => (await mandant(lT)).personen.length, { timeout: 20000 }).toBe(vorher + 2);
+    await seiteZu(page, v);
+    const p = (await mandant(lT)).personen;
+    expect(p.filter((x) => x.nachname === `Tel-Eins-${MK}`).map((x) => [x.vorname, x.eintritt, x.wochenstunden])).toEqual([["Tea", t1.iso, 19.5]]);
+    expect(p.filter((x) => x.nachname === `Tel-Zwei-${MK}`).map((x) => [x.vorname, x.eintritt, x.wochenstunden])).toEqual([["Tim", null, 30]]);
+  });
+});
