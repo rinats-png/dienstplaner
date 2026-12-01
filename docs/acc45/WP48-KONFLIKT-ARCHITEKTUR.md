@@ -511,3 +511,32 @@ Planung bekommt weiterhin 409 → 200, wenn die Leitung zuerst speichert. Wenige
 `prozess-wachen` 15 — alle grün. Mutanten KD19–KD22 4/4 getötet. eslint/tsc ohne Befund. Browser 1024x768:
 `e2e/teilkonflikt.spec.mjs` und `e2e/teilweg-echtserver.spec.mjs` grün (der Kontrastbefund aus 12.3 trat auf dieser Basis
 nicht mehr auf).
+
+
+### 12.5 Wirkung von „Startansicht“ und „Bewegung reduzieren“ (Pin `src/App.jsx`, genehmigt 2026-12-01)
+
+Genehmigt als begrenzter, nicht sicherheitsrelevanter Pin (Betreiber 01.12., Entscheidung des Koordinators im Review #724).
+Branch `acc45/app-pin-startansicht-bewegung`.
+
+- **`src/App.jsx`: genau zwei neue Zeilen** — der Import von `usePersoenlicheWirkung` und dessen Aufruf
+  `usePersoenlicheWirkung(sitz, setView);` unmittelbar vor dem Effekt der Manifest-Verknüpfungen (eine Verknüpfung
+  `/?ansicht=…` behält Vorrang, weil ihr Effekt danach läuft). Keine Form-, Farb- oder Inline-Stil-Änderung.
+- **`src/app/persoenliche-wirkung.js` (neu):** Startansicht einmal je Anmeldung (je Person) und nur, wenn die Ansicht in der
+  Navigation steht und `ansichtErlaubt` sie der Sitzung erlaubt — ein veralteter, gesperrter, unbekannter oder leerer Wert
+  öffnet nie etwas (bleibt „start“); ohne Betrieb (Betreiber) nichts. „Bewegung reduzieren“ (`=== true`) setzt die
+  Wurzelklasse `weniger-bewegung` an `<html>`, Leeren und Abmelden entfernen sie.
+- **`src/v4/app-stil.js`:** Regeln unter `html.weniger-bewegung`, dieselben wie die beiden `prefers-reduced-motion`-Blöcke
+  (App.jsx und V4-Schicht); die Systemeinstellung wirkt unverändert weiter.
+- **Pin-Nachführung (wie #693/#705):** `pruefungen/v4-3b-querschnitt-1.test.js` und `-2.test.js` entfernen die zwei Zeilen
+  vor der Rückrechnung ausdrücklich (jede genau einmal, sonst Fehler) und prüfen danach weiter per SHA-256 byte-gleich zur
+  Basis; Zeilenzahl der Zeile 7430 → 7432. Die Basis-Fixture bleibt unverändert (`werkzeug/v4-radiusstufen-basis.mjs`
+  erzeugt sie aus den Basis-Commits; sie ändert sich durch neue Zeilen nicht).
+- **`src/ansichten/einstellungen.jsx` unverändert:** Die Texte („Womit die Anwendung nach dem Anmelden öffnet“, „Schaltet
+  Übergänge und Animationen ab“) stimmen jetzt.
+- **Auskunft (C1):** `server/lib/auskunft.mjs` nennt in der Auskunft durch die Leitung „persönliche Anzeige- und
+  Benachrichtigungseinstellungen“ unter dem, was nur die Person selbst erhält (`pruefungen/dsgvo-server.test.js` M1).
+
+Prüfungen: `pruefungen/persoenliche-wirkung.test.js` (Rollen Leitung, Planung, Kundenrolle, Demo, Schichtverantwortung,
+Betriebsrat, Beschäftigte, Betreiber; gesperrte und veraltete Werte; einmal je Anmeldung; Klasse an/aus; CSS-Gleichlauf;
+genau zwei App.jsx-Zeilen), `e2e/persoenliche-wirkung.spec.mjs` (1024x768, eine Anmeldung, danach nur Neuladen, keine
+weiteren Aufrufe von `/api/zugaenge` oder `/api/anmelden`). Mutanten KD23/KD24 in `werkzeug/wp48-mutanten.mjs`.
