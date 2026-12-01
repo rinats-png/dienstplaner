@@ -62,6 +62,11 @@ Kein Produktionscode, `IMPORT_DATEI_AKTIV` bleibt aus, IMP-6-Verdrahtung und E-2
 
 **Befund der Browser-Abnahme (behoben):** Die Oberfläche sendete keinen Anmeldekopf (`fetch` ohne `authorization`); der Server antwortete bei jedem Upload mit 401 `NICHT_ANGEMELDET`. Die Brückenprüfungen setzten den Kopf selbst und sahen das nicht. Behoben in `src/speicher.js` (`importAnfrage`, nur Adressen unter `/api/import/`) und `src/lib/import-schnittstelle.js`; Prüfung `pruefungen/import-anmeldekopf.test.js` (Produktionsweg gegen den echten Handler; Mutation: blankes `fetch` macht drei Prüfungen rot).
 
+**Nachtrag 2026-12-01 (Browser-Breite):** `e2e/import-datei-breite.spec.mjs` belegt im Browser zusätzlich F02, F03, F04 (B1), F06, F08 (B2), F10 (B3),
+F09, F18 (B4), F13 (UTF-16), F14, F20 (xlsm, ODS, verschlüsselt) (B5) und F17 (B6), je mit Server-Gegenprobe, sowie den Durchstich bei 390x844 mit axe (T1).
+Damit sind im Browser 18 der 20 Fälle belegt; F15 und F16 bleiben auf Unit-/HTTP-Ebene (Grenzen und ZIP-Bomben, der Browser fügt nichts hinzu).
+Mutationen M1 (Windows-1252-Rückfall) und M2 (Dubletten in der Datei) machen B1 bzw. B3 rot. Restliste und Befunde: `IMPORT-RESTLISTE-2026-12.md`.
+
 ## 7. Nachtrag 2026-11-30: Art `schichtzyklus` (A2, außerhalb der 20 Fälle)
 
 Die 20 Fälle oben gelten dem Personalimport. Für die Übernahme der Schichtmodelle (A2, `IMPORT-VERTRAG.md` §9a „Übernahme der Schichtmodelle“) gilt zusätzlich:
