@@ -10,8 +10,8 @@
 #  Aufruf nur durch vorab-ausliefern.sh:  sudo -n …/vorab-website.sh <64 hex> [--trocken]
 #
 #  Ablauf: Selbstschutz (Ort, Eigentum root) → Phasen-Schloss ERNEUT
-#  (unabhängig vom Aufrufer) → Archiv von der FESTEN Quelle laden
-#  (https, nur raw.githubusercontent.com/rinats-png/dienstplaner, Größe
+#  (unabhängig vom Aufrufer) → Archiv von der Standardeingabe (im Workflow
+#  mit website/archiv-bauen.sh aus dem geprüften Quell-Commit gebaut; Größe
 #  begrenzt) → sha256 = Argument → Inhalt prüfen (keine absoluten Pfade,
 #  kein „..“, keine Verknüpfungen/Geräte; index.html, 404.html, assets/)
 #  → entpacken in frisches Temp-Verzeichnis → UNVERÄNDERTE root-eigene
@@ -26,10 +26,11 @@ set -euo pipefail
 LIB_VERZ="/usr/local/lib/centric/vorab"
 PHASE_DATEI="/etc/centric/phase"
 EIGENTUEMER="root"
+ZUGANG_DATEI="/etc/centric/app-zugang"
 PHASE_AUTONOM="vorveroeffentlichung"
-QUELLE_URL="https://raw.githubusercontent.com/rinats-png/dienstplaner/website/dist/centric-website-dist.tgz"
 MAX_BYTES=20000000
 
+trap '' HUP PIPE   # Verbindungsabbruch beendet keinen halben Wechsel
 fehler() { printf 'FEHLER: %s\n' "$*" >&2; }
 hinweis() { printf '%s\n' "$*"; }
 selbstschutz() { fehler "SELBSTSCHUTZ: $* — nichts verändert."; exit 6; }
@@ -46,9 +47,15 @@ if (($# == 2)); then [[ "$2" == "--trocken" ]] || { fehler "unbekanntes Argument
 
 skript_verz="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 [[ "$skript_verz" == "$LIB_VERZ" ]] || selbstschutz "Skript liegt nicht in $LIB_VERZ"
-for n in "$LIB_VERZ" "$LIB_VERZ/vorab-website.sh" "$LIB_VERZ/website" "$LIB_VERZ/website/website-ausliefern.sh" "$LIB_VERZ/website/website-lib.sh" "$LIB_VERZ/website/website-zurueck.sh"; do
+for n in "$(dirname "$LIB_VERZ")" "$(dirname "$PHASE_DATEI")" "$LIB_VERZ" "$LIB_VERZ/vorab-website.sh" "$LIB_VERZ/website" \
+         "$LIB_VERZ/website/website-ausliefern.sh" "$LIB_VERZ/website/website-lib.sh" "$LIB_VERZ/website/website-zurueck.sh"; do
   nur_eigentuemer "$n" || selbstschutz "$n gehört nicht $EIGENTUEMER, ist für andere beschreibbar oder eine Verknüpfung"
 done
+# Zugangswert der geschlossenen Phase (root-eigen, 0600, vom Betreiber im Paket angelegt): website-ausliefern.sh
+# braucht ihn für die Gegenprobe der App (ohne Kopf antwortet Caddy 403). Wird nie ausgegeben.
+nur_eigentuemer "$ZUGANG_DATEI" || selbstschutz "$ZUGANG_DATEI fehlt, gehört nicht $EIGENTUEMER oder ist für andere beschreibbar"
+zugang="$(head -c 200 "$ZUGANG_DATEI" | head -n 1 | tr -d '[:space:]')"
+[[ "$zugang" =~ ^[0-9a-f]{64}$ ]] || selbstschutz "$ZUGANG_DATEI enthält keinen gültigen Zugangswert (64 hex)"
 
 phase_lesen() {
   if nur_eigentuemer "$PHASE_DATEI" && [[ -f "$PHASE_DATEI" ]]; then
@@ -66,13 +73,14 @@ phase_noch() {
 }
 phase_noch "Start" || exit 9
 
-[[ "$QUELLE_URL" =~ ^https://raw\.githubusercontent\.com/rinats-png/dienstplaner/[A-Za-z0-9._/-]+\.tgz$ && "$QUELLE_URL" != *..* ]] ||
-  selbstschutz "Quelle ist nicht in der Allowlist"
 arbeit="$(mktemp -d "${TMPDIR:-/tmp}/centric-vorab-web.XXXXXX")"
 trap 'rm -rf "$arbeit"' EXIT
 archiv="$arbeit/dist.tgz"
-curl -fsSL --proto '=https' --max-filesize "$MAX_BYTES" --max-time 120 -o "$archiv" "$QUELLE_URL" ||
-  { fehler "Archiv nicht ladbar"; exit 4; }
+# Das Archiv kommt über die Standardeingabe der ssh-Verbindung (im Workflow aus dem geprüften Commit gebaut);
+# kein Abruf von einem beschreibbaren Zweig. Größe begrenzt.
+head -c "$((MAX_BYTES + 1))" >"$archiv" || { fehler "Archiv nicht lesbar"; exit 4; }
+groesse="$(wc -c <"$archiv")"
+((groesse > 0 && groesse <= MAX_BYTES)) || { fehler "Archiv leer oder größer als $MAX_BYTES Bytes"; exit 4; }
 ist="$(sha256sum "$archiv" | cut -d' ' -f1)"
 [[ "$ist" == "$soll" ]] || { fehler "Prüfsumme des Archivs ($ist) ≠ angefordert ($soll) — nichts verändert"; exit 4; }
 phase_noch "nach dem Laden" || exit 9
@@ -92,7 +100,7 @@ fi
 mkdir "$arbeit/dist"
 tar -xzf "$archiv" -C "$arbeit/dist" --no-same-owner --no-same-permissions
 phase_noch "unmittelbar vor dem Umschalten" || exit 9
-umgebung=(env -i "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}" "HOME=/root" "LANG=C.UTF-8")
+umgebung=(env -i "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}" "HOME=/root" "LANG=C.UTF-8" "CENTRIC_APP_ZUGANG=$zugang")
 rc=0
 "${umgebung[@]}" bash "$LIB_VERZ/website/website-ausliefern.sh" "$arbeit/dist" >"$arbeit/ausgabe" 2>&1 || rc=$?
 cat "$arbeit/ausgabe"

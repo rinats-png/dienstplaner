@@ -109,8 +109,8 @@ hinweis "== Soll-Prüfung vorher (erwartet: Umgebung fehlt) =="
 node werkzeug/modell-c-soll.mjs || true
 
 # --- P-0 Erstwechsel-Erklärung --------------------------------------------------
-erklaerung="Erstwechsel v4-r1 in der Vorveroeffentlichungsphase: Kandidat $KANDIDAT (PR #717, unveraendert) ist freigegeben.
-Pfad 0: kontrollierter Neustart mit sauberem, nur synthetischem Bestand; keine Uebernahme von Altbestand.
+erklaerung="Erstwechsel v4-r1 in der Vorveroeffentlichungsphase: Kandidat $KANDIDAT (PR #717, unveraendert) ist freigegeben (Allowlist docs/acc45/releases/vorab-quellen.txt).
+Pfad 0: Dienst anhalten, data/ und zustand/ datiert beiseitelegen (nur synthetische Testdaten, nichts geloescht), leer neu anlegen (Schritt P-4b).
 Rueckweg: Sicherung vor jedem Wechsel (deploy.sh) und R0; kein Ruecksprung auf gesperrte Staende.
 G1-G10, Freigabedatei und T0-Pflichten N0-N3 gelten fuer den Kundenbetrieb (Phase kunde) und werden vor dessen Beginn erfuellt."
 hinweis "== P-0 Erstwechsel-Erklärung =="; hinweis "$erklaerung"
@@ -149,6 +149,9 @@ if ((!trocken)); then
   merge="$(gh pr view "$nr" --repo "$REPO" --json mergeCommit -q .mergeCommit.oid)"
   [[ "$merge" =~ ^[0-9a-f]{40}$ ]] || abbruch 4 "Merge-Commit nicht lesbar"
   git fetch -q origin "$merge" && git checkout -q --detach "$merge"
+  # Die Server-Skripte am Merge-Commit müssen genau die geprüften des Kopfs sein.
+  git diff --quiet "$kopf" "$merge" -- deploy/vorab deploy/website docs/acc45/releases/vorab-quellen.txt ||
+    abbruch 4 "deploy/vorab, deploy/website oder die Allowlist weichen zwischen geprüftem Kopf und Merge-Commit ab"
 fi
 sha_einr="$(sha256sum deploy/vorab/einrichten.sh | cut -d' ' -f1)"
 sha_man="$(sha256sum deploy/vorab/MANIFEST.sha256 | cut -d' ' -f1)"
@@ -181,8 +184,11 @@ if ((!trocken)); then
 else
   hinweis "WÜRDE:  gh secret set VORAB_SSH_KEY / VORAB_KNOWN_HOSTS (aus Dateien) / VORAB_APP_ZUGANG (Eingabe)"
 fi
-hinweis "== Soll-Prüfung nachher (erwartet Exit 0) =="
-if ((!trocken)); then node werkzeug/modell-c-soll.mjs || abbruch 4 "Soll nach P-3 nicht erfüllt"; fi
+hinweis "== Soll-Prüfung nachher (erwartet Exit 0; Werkzeug aus dem geprüften Kopf) =="
+if ((!trocken)); then
+  git show "$kopf:werkzeug/modell-c-soll.mjs" >"$arbeit/modell-c-soll.mjs"
+  node "$arbeit/modell-c-soll.mjs" || abbruch 4 "Soll nach P-3 nicht erfüllt"   # im Klon: gh kennt das Repository
+fi
 
 # --- P-4 Server: Einrichtung, Schlüsselzeile, Selbsttest „Entzug wirkt“ ------------------
 hinweis "== P-4 Server $ziel =="
@@ -198,8 +204,16 @@ git -C "$q" fetch -q origin "$merge" && git -C "$q" checkout -q --detach "$merge
 [[ "$(sha256sum "$q/deploy/vorab/einrichten.sh" | cut -d' ' -f1)" == "$sha_einr" ]] || { echo "Prüfsumme einrichten.sh weicht ab"; exit 4; }
 [[ "$(sha256sum "$q/deploy/vorab/MANIFEST.sha256" | cut -d' ' -f1)" == "$sha_man" ]] || { echo "Prüfsumme MANIFEST weicht ab"; exit 4; }
 sudo bash "$q/deploy/vorab/einrichten.sh" --quelle "$q"
+# Zugangswert der App (root, 0600) für die Website-Gegenprobe; Eingabe verdeckt, nie ausgegeben.
+read -r -s -p "Zugangswert der App (64 hex) für /etc/centric/app-zugang: " wert </dev/tty; echo
+[[ "$wert" =~ ^[0-9a-f]{64}$ ]] || { echo "Zugangswert ungültig"; exit 4; }
+printf '%s\n' "$wert" | sudo install -o root -g root -m 600 /dev/stdin /etc/centric/app-zugang
+unset wert
+# Schlüsselzeile: alte centric-vorab-Zeilen entfernen, genau eine neue (C-4).
 umask 077; mkdir -p "$HOME/.ssh"; touch "$HOME/.ssh/authorized_keys"
-grep -qxF "$zeile" "$HOME/.ssh/authorized_keys" || printf '%s\n' "$zeile" >>"$HOME/.ssh/authorized_keys"
+grep -v ' centric-vorab$' "$HOME/.ssh/authorized_keys" >"$HOME/.ssh/authorized_keys.neu" || true
+printf '%s\n' "$zeile" >>"$HOME/.ssh/authorized_keys.neu"
+mv -f "$HOME/.ssh/authorized_keys.neu" "$HOME/.ssh/authorized_keys"
 echo "P-4 am Server erledigt"
 FERN
 } >"$arbeit/p4.sh"
@@ -214,6 +228,22 @@ if ((!trocken)); then
   ((rc == 9)) || abbruch 5 "Selbsttest Entzug: erwartet Exit 9, erhalten $rc"
   hinweis "Selbsttest: Phase kunde ⇒ Exit 9 (Entzug wirkt)"
 else hinweis "WÜRDE:  Selbsttest mit Schlüssel V: phase ⇒ ENTZOGEN, app <0…0> ⇒ Exit 9"; fi
+
+# --- P-4b Pfad 0: Dienst anhalten, Daten datiert beiseitelegen, leer neu anlegen ------------
+hinweis "== P-4b Pfad 0 (nur synthetische Testdaten; nichts wird gelöscht) =="
+ja "Pfad 0: centric-dp-web anhalten, data/ und zustand/ datiert beiseitelegen und leer neu anlegen"
+pfad0='set -euo pipefail
+cd /opt/apps/centric-dienstplanung
+s="$(date -u +%Y%m%dT%H%M%SZ)"
+docker compose stop centric-dp-web
+for d in data zustand; do
+  if [[ -d "$d" ]]; then sudo mv "$d" "$d.pfad0-$s"; fi
+  sudo install -d -m 700 -o 1000 -g 1000 "$d"
+done
+printf "%s betreiberpaket pfad0 data,zustand beiseite: *.pfad0-%s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$s" >>betrieb-protokoll.log
+[[ -z "$(ls -A data)" && "$(stat -c %u data)" == 1000 && "$(stat -c %u zustand)" == 1000 ]] || { echo "Pfad 0 nicht wie erwartet"; exit 5; }
+echo "Pfad 0 erledigt: data.pfad0-$s, zustand.pfad0-$s"'
+tun ssh -t "$ziel" "bash -c $(printf '%q' "$pfad0")"
 
 # --- P-5 Phase setzen, Selbsttest ---------------------------------------------------------
 hinweis "== P-5 Phase vorveroeffentlichung =="

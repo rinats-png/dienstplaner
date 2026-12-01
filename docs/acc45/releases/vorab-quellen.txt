@@ -1,0 +1,4 @@
+# Modell C: zusätzlich erlaubte Quell-Commits der Vorveröffentlichung (CODEOWNERS: /docs/acc45/releases/).
+# Je Zeile genau ein voller Commit (40 hex). Alles andere muss in integration/release-v4 enthalten sein.
+# Kandidat v4-r1 (PR #717, release/rc-v4-r1c), unverändert:
+cd8a8fe25a3a62758d0124c27d54fccc5d942794

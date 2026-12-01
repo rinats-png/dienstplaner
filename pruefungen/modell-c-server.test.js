@@ -15,7 +15,7 @@
    Unter Windows nur mit Git Bash (CENTRIC_BASH oder Standardpfad).
    ========================================================================== */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, chmodSync, copyFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,8 +40,10 @@ const sha = (/** @type {string|Buffer} */ x) => createHash("sha256").update(x).d
 const K = {
   lib: 'LIB_VERZ="/usr/local/lib/centric/vorab"', phase: 'PHASE_DATEI="/etc/centric/phase"', prod: 'PROD_VERZ="/opt/apps/centric-dienstplanung"',
   eig: 'EIGENTUEMER="root"', sudoers: 'SUDOERS_DATEI="/etc/sudoers.d/centric-vorab"', benutzer: 'BETRIEB_BENUTZER="admin"',
+  zugang: 'ZUGANG_DATEI="/etc/centric/app-zugang"',
 };
 const KANDIDAT_717 = "cd8a8fe25a3a62758d0124c27d54fccc5d942794";
+const ZUGANG = "7".repeat(64); // synthetischer Zugangswert, nur im Test
 const P00 = "sha256:f03a8514db6f07db5617e6818edd6505f0607d52ffcf5f985c862cfefc9c5a79";
 const COMMIT_P00 = "64d08a4957c5374e1f04c17be2b75162c07573d2";
 const AKTIV_HAND = "sha256:0b1929273a79d6c010c9a0303b0d624a8e61e3555df77c08773bd573dd3e452f";
@@ -125,21 +127,33 @@ const wrapper = (/** @type {[string,string][]} */ mehr = [], /** @type {string} 
   kopieMit(path.join(VD, "vorab-ausliefern.sh"), z, [...standardErsatz(eig), [K.prod, `PROD_VERZ="${B_.prod}"`], ...mehr]);
   return z;
 };
-const website = (/** @type {[string,string][]} */ mehr = []) => kopieMit(path.join(VD, "vorab-website.sh"), path.join(LIB, "vorab-website.sh"), [...standardErsatz(), ...mehr]);
+const website = (/** @type {[string,string][]} */ mehr = []) => kopieMit(path.join(VD, "vorab-website.sh"), path.join(LIB, "vorab-website.sh"),
+  [...standardErsatz(), [K.zugang, `ZUGANG_DATEI="${bashPfad(ETC)}/app-zugang"`], ...mehr]);
+/** Website-Archiv bauen (relativer Pfad: GNU tar unter Windows deutet „C:“ sonst als entfernten Rechner). */
+const archivBauen = (/** @type {string} */ dist, /** @type {string} */ befehl = "tar -czf ../archiv.tgz .") => {
+  const r = spawnSync(BASH, ["-c", befehl], { cwd: dist, encoding: "utf8" });
+  expect(r.status, r.stderr).toBe(0);
+  return readFileSync(path.join(dist, "..", "archiv.tgz"));
+};
 const phase = (/** @type {string} */ wert) => writeFileSync(path.join(ETC, "phase"), `${wert}\n`);
 const bild = (/** @type {string} */ ort, /** @type {string} */ digest, /** @type {string|undefined} */ label) => {
   const d = path.join(stub, ort, digest.slice(7)); mkdirSync(d, { recursive: true });
   writeFileSync(path.join(d, "id"), `sha256:${digest.slice(7, 15)}${"0".repeat(56)}\n`);
   if (label !== undefined) writeFileSync(path.join(d, "label"), label + "\n");
 };
-/** @param {string[]} args @param {Record<string,string>} [env] @param {string} [skript] */
-function lauf(args, env = {}, skript = path.join(LIB, "vorab-ausliefern.sh")) {
+/** @param {string[]} args @param {Record<string,string>} [env] @param {string} [skript] @param {Buffer|string} [eingabe] */
+function lauf(args, env = {}, skript = path.join(LIB, "vorab-ausliefern.sh"), eingabe = "") {
   const umgebung = { ...process.env, PATH: bin + path.delimiter + process.env.PATH, STUB_DIR: p(stub), ...(FLOCK ? {} : { CENTRIC_OHNE_FLOCK: "1" }), ...env };
   for (const n of ["IMAGE_DIGEST", "SSH_ORIGINAL_COMMAND"]) if (!(n in env)) delete umgebung[n];
-  const r = spawnSync(BASH, [p(skript), ...args], { encoding: "utf8", env: umgebung });
+  const r = spawnSync(BASH, [p(skript), ...args], { encoding: "utf8", env: umgebung, input: eingabe });
   return { code: r.status, alles: r.stdout + r.stderr };
 }
-const ssh = (/** @type {string} */ befehl, /** @type {Record<string,string>} */ env = {}) => lauf(["--ssh"], { SSH_ORIGINAL_COMMAND: befehl, ...env });
+/** Wie über ssh: Forced Command mit SSH_ORIGINAL_COMMAND. Ohne flock (Windows) derselbe Befehl als Argumente, weil das
+    Forced Command CENTRIC_OHNE_FLOCK bewusst ignoriert (Linux-CI prüft den --ssh-Weg vollständig). */
+const ssh = (/** @type {string} */ befehl, /** @type {Record<string,string>} */ env = {}, /** @type {Buffer|string} */ eingabe = "") =>
+  FLOCK || /^(phase|)$/.test(befehl) || !/^(app|website) /.test(befehl)
+    ? lauf(["--ssh"], { SSH_ORIGINAL_COMMAND: befehl, ...env }, undefined, eingabe)
+    : lauf(befehl.split(" "), env, undefined, eingabe);
 const vorab = () => readFileSync(path.join(PROD, "VORAB-FREIGABEN.md"), "utf8");
 const zeilen = () => vorab().split("\n").filter((z) => z.startsWith("| `sha256"));
 const aufgerufen = () => existsSync(path.join(tmp, "apps", "attrappe.args"));
@@ -154,6 +168,7 @@ const WEB_ATTRAPPE = `#!/usr/bin/env bash
 s="$(cd "$(dirname "\${BASH_SOURCE[0]}")/../../.." && pwd)/stub"
 printf 'website-ausliefern %s\\n' "$*" >>"$s/aufrufe.log"
 ls "$1" >"$s/ausgeliefert.txt"
+printf 'zugang=%s\\n' "\${CENTRIC_APP_ZUGANG:-fehlt}" >>"$s/aufrufe.log"
 if [[ -f "$s/web_phase" ]]; then cat "$s/web_phase" >"$(cat "$s/phase_pfad")"; fi
 echo "Rueckweg (stellt den Zustand vor diesem Lauf wieder her):"
 echo "  sudo -E /usr/local/lib/centric/vorab/website/website-zurueck.sh 20261201T000000000000000Z-1"
@@ -174,6 +189,7 @@ beforeEach(() => {
   writeFileSync(path.join(LIB, "website", "website-zurueck.sh"), WEB_ZURUECK);
   bild("bilder", A, CA); bild("bilder", B, CB); bild("bilder", C, CC);
   phase("vorveroeffentlichung");
+  writeFileSync(path.join(ETC, "app-zugang"), `${ZUGANG}\n`);
 });
 afterEach(() => {
   expect(readFileSync(path.join(PROD, "FREIGEGEBENE-IMAGES.md"), "utf8")).toBe(HAND); // Handliste wird nie geschrieben
@@ -330,11 +346,20 @@ describe.skipIf(!BASH)("App: Sperren, Label, Vorab-Liste", () => {
   it("Fortschreibung: aktiv → vorherig → gesperrt „überholt“; überholt bleibt gesperrt", () => {
     for (const [d, c] of [[A, CA], [B, CB], [C, CC]]) expect(ssh(`app ${d} ${c}`).code).toBe(0);
     const z = zeilen();
-    expect(z.find((x) => x.includes(A))).toMatch(/\| gesperrt \| überholt \(Vorveröffentlichung\) \|$/);
+    // Gesperrt wird nur der Digest; der Commit steht im Grund, nicht in der Commit-Spalte (C-2).
+    expect(z.find((x) => x.includes(A))).toMatch(/^\| `sha256:a{64}` \| {2}\| .* \| gesperrt \| überholt \(Vorveröffentlichung\), Commit 1{40} \|$/);
     expect(z.find((x) => x.includes(B))).toMatch(/\| vorherig \|/);
     expect(z.find((x) => x.includes(C))).toMatch(/\| `3{40}` \| \d{4}-\d{2}-\d{2} \| vorveroeffentlichung \| aktiv \|/);
     expect(ssh(`app ${A} ${CA}`).code).toBe(3);
+    // Neubau desselben Commits (neuer Digest) bleibt möglich.
+    const A2 = "sha256:" + "e".repeat(64); bild("bilder", A2, CA);
+    expect(ssh(`app ${A2} ${CA}`).code).toBe(0);
     expect(readFileSync(path.join(PROD, "betrieb-protokoll.log"), "utf8")).toMatch(/vorab liste digest=sha256:c.* phase=vorveroeffentlichung/);
+  });
+  it("phase meldet den aktiven Commit der Vorab-Liste (für die Rückschritt-Prüfung im Workflow)", () => {
+    expect(ssh("phase").alles).toMatch(/^Aktiv-Commit: keiner$/m);
+    expect(ssh(`app ${B} ${CB}`).code).toBe(0);
+    expect(ssh("phase").alles).toMatch(new RegExp(`^Aktiv-Commit: ${CB}$`, "m"));
   });
   it("Trockenlauf: Liste und Protokoll unverändert, deploy.sh mit --trocken und temporärer Liste", () => {
     const vorher = vorab();
@@ -383,58 +408,75 @@ describe.skipIf(!BASH)("App mit der UNVERÄNDERTEN deploy.sh (Trockenlauf gegen 
   });
 });
 
-describe.skipIf(!BASH)("Website über vorab-website.sh (sudo, root)", () => {
-  /** @type {string} */ let archivSha;
+describe.skipIf(!BASH)("Website über vorab-website.sh (sudo, root; Archiv über die Standardeingabe)", () => {
+  /** @type {Buffer} */ let archiv; /** @type {string} */ let archivSha;
+  const direkt = (/** @type {string[]} */ a, /** @type {Buffer|string} */ eingabe = "") =>
+    spawnSync(BASH, [p(path.join(LIB, "vorab-website.sh")), ...a], { encoding: "utf8", input: eingabe, env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH, STUB_DIR: p(stub) } });
   beforeEach(() => {
     bereit(); website();
     const dist = path.join(tmp, "dist"); mkdirSync(path.join(dist, "assets"), { recursive: true });
     for (const f of ["index.html", "404.html", "assets/a.css"]) writeFileSync(path.join(dist, f), `${f}\n`);
-    const r = spawnSync(BASH, ["-c", `cd "${p(dist)}" && tar -czf "${p(path.join(stub, "archiv.tgz"))}" .`], { encoding: "utf8" });
-    expect(r.status, r.stderr).toBe(0);
-    archivSha = sha(readFileSync(path.join(stub, "archiv.tgz")));
+    archiv = archivBauen(dist);
+    archivSha = sha(archiv);
   });
-  it("passende Prüfsumme ⇒ sudo -n vorab-website.sh, feste Quelle, website-ausliefern.sh mit entpacktem Ordner", () => {
-    const r = ssh(`website ${archivSha}`);
+  it("passende Prüfsumme ⇒ sudo -n vorab-website.sh, website-ausliefern.sh mit entpacktem Ordner und Zugangswert", () => {
+    const r = ssh(`website ${archivSha}`, {}, archiv);
     expect(r.code, r.alles).toBe(0);
-    expect(aufrufe()).toMatch(new RegExp(`^sudo -n ${B_.lib}/vorab-website\\.sh ${archivSha}$`, "m"));
-    expect(aufrufe()).toMatch(/^curl .*--proto =https .*https:\/\/raw\.githubusercontent\.com\/rinats-png\/dienstplaner\/website\/dist\/centric-website-dist\.tgz$/m);
+    expect(aufrufe()).toMatch(new RegExp(`^sudo -n ${B_.lib}/vorab-website\.sh ${archivSha}$`, "m"));
     expect(aufrufe()).toMatch(/^website-ausliefern /m);
+    expect(aufrufe()).toContain(`zugang=${ZUGANG}`);
+    expect(r.alles).not.toContain(ZUGANG);
     expect(readFileSync(path.join(stub, "ausgeliefert.txt"), "utf8").split("\n").filter(Boolean).sort()).toEqual(["404.html", "assets", "index.html"]);
   });
   it("Trockenlauf: geprüft, nicht ausgeliefert", () => {
-    const r = ssh(`website ${archivSha} --trocken`);
-    expect(r.code, r.alles).toBe(0);
+    expect(ssh(`website ${archivSha} --trocken`, {}, archiv).code).toBe(0);
     expect(aufrufe()).not.toMatch(/^website-ausliefern/m);
   });
-  it("falsche Prüfsumme ⇒ Exit 4, nicht ausgeliefert", () => {
-    const r = ssh(`website ${"0".repeat(64)}`);
+  it.each([["falsche Prüfsumme", "0".repeat(64), "archiv"], ["kein Archiv", "", "leer"]])("%s ⇒ Exit 4, nicht ausgeliefert", (_n, s, art) => {
+    const r = ssh(`website ${s || archivSha}`, {}, art === "leer" ? "" : archiv);
     expect(r.code, r.alles).toBe(4);
     expect(aufrufe()).not.toMatch(/^website-ausliefern/m);
   });
   it.each([
-    ["Pfad mit ..", (/** @type {string} */ d) => `cd "${d}" && mkdir -p x && echo a > x/b && tar -czPf a.tgz index.html 404.html assets x/../x/b`],
-    ["ohne 404.html", (/** @type {string} */ d) => `cd "${d}" && rm 404.html && tar -czf a.tgz index.html assets`],
-  ])("Archiv %s ⇒ Exit 4", (_n, bau) => {
-    const dist = path.join(tmp, "dist");
-    const r0 = spawnSync(BASH, ["-c", `${bau(p(dist))} && mv "${p(dist)}/a.tgz" "${p(path.join(stub, "archiv.tgz"))}"`], { encoding: "utf8" });
-    expect(r0.status, r0.stderr).toBe(0);
-    const r = ssh(`website ${sha(readFileSync(path.join(stub, "archiv.tgz")))}`);
+    ["Pfad mit ..", "mkdir -p x && echo a > x/b && tar -czPf ../archiv.tgz index.html 404.html assets x/../x/b"],
+    ["ohne 404.html", "rm 404.html && tar -czf ../archiv.tgz index.html assets"],
+  ])("Archiv %s ⇒ Exit 4", (_n, befehl) => {
+    const a = archivBauen(path.join(tmp, "dist"), befehl);
+    const r = ssh(`website ${sha(a)}`, {}, a);
     expect(r.code, r.alles).toBe(4);
+    expect(aufrufe()).not.toMatch(/^website-ausliefern/m);
+  });
+  it("Zugangswert fehlt oder ungültig ⇒ Exit 6, nichts ausgeliefert", () => {
+    writeFileSync(path.join(ETC, "app-zugang"), "kurz\n");
+    expect(ssh(`website ${archivSha}`, {}, archiv).code).toBe(6);
+    rmSync(path.join(ETC, "app-zugang"));
+    expect(ssh(`website ${archivSha}`, {}, archiv).code).toBe(6);
     expect(aufrufe()).not.toMatch(/^website-ausliefern/m);
   });
   it("vorab-website.sh prüft die Phase selbst (auch bei direktem sudo-Aufruf)", () => {
     phase("kunde");
-    const r = spawnSync(BASH, [p(path.join(LIB, "vorab-website.sh")), archivSha], { encoding: "utf8", env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH, STUB_DIR: p(stub) } });
-    expect(r.status).toBe(9);
-    expect(aufrufe()).not.toMatch(/^curl/m);
+    expect(direkt([archivSha], archiv).status).toBe(9);
+    expect(aufrufe()).not.toMatch(/^website-ausliefern/m);
   });
   it.each([["kein Argument", []], ["Präfix", [`sha256:${"e".repeat(64)}`]], ["zusätzliches Argument", ["e".repeat(64), "--x"]]])("vorab-website.sh: %s ⇒ Exit 2", (_n, a) => {
-    const r = spawnSync(BASH, [p(path.join(LIB, "vorab-website.sh")), ...a], { encoding: "utf8", env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH, STUB_DIR: p(stub) } });
-    expect(r.status).toBe(2);
+    expect(direkt(a).status).toBe(2);
   });
   it("Mutationsbeleg: ohne Prüfsummenvergleich ginge ein fremdes Archiv durch", () => {
     website([['[[ "$ist" == "$soll" ]] ||', "true ||"]]);
-    expect(ssh(`website ${"0".repeat(64)}`).code).not.toBe(4);
+    expect(ssh(`website ${"0".repeat(64)}`, {}, archiv).code).not.toBe(4);
+  });
+  // Unter Windows greift die frisch geschriebene curl-Attrappe nicht zuverlässig (echtes curl ⇒ 000); Linux-CI prüft.
+  it.skipIf(process.platform === "win32")("website-lib.sh (UNVERÄNDERT) schickt den Zugangswert nur an die App: ohne ihn 403 (curl-Attrappe)", () => {
+    const c = `#!/usr/bin/env bash
+k=0; for a in "$@"; do [[ "$a" == "X-Centric-Zugang: ${ZUGANG}" ]] && k=1; done
+if ((k)); then printf 200; else printf 403; fi
+`;
+    writeFileSync(path.join(bin, "curl"), c); chmodSync(path.join(bin, "curl"), 0o755);
+    const probe = (/** @type {Record<string,string>} */ env) => spawnSync(BASH, ["-c", `source "${p(path.join(WURZEL, "deploy", "website", "website-lib.sh"))}" && http_code "$APP_HOST" /`],
+      { encoding: "utf8", env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH, ...env } }).stdout.trim();
+    probe({ CENTRIC_APP_ZUGANG: "" }); // Vorlauf: eine eben geschriebene Attrappe ist unter Windows erst danach sicher ausführbar
+    expect(probe({ CENTRIC_APP_ZUGANG: ZUGANG })).toBe("200");
+    expect(probe({ CENTRIC_APP_ZUGANG: "" })).toBe("403");
   });
 });
 
@@ -519,7 +561,7 @@ describe("Struktur der Shell-Skripte (shellcheck-ähnlich) und MANIFEST", () => 
   it("vorab-ausliefern.sh und vorab-website.sh schreiben die Phase nie; nur einrichten.sh legt sie an (kunde)", () => {
     for (const f of ["vorab-ausliefern.sh", "vorab-website.sh"]) {
       const code = readFileSync(path.join(VD, f), "utf8").split("\n").filter((z) => !/^\s*#/.test(z)).join("\n");
-      for (const z of code.split("\n").filter((x) => x.includes("PHASE_DATEI") && !/^PHASE_DATEI=/.test(x))) expect(z, z).toMatch(/nur_eigentuemer "\$PHASE_DATEI"|head -c 64 "\$PHASE_DATEI"|\[\[ -[efL] "\$PHASE_DATEI" /);
+      for (const z of code.split("\n").filter((x) => x.includes("PHASE_DATEI") && !/^PHASE_DATEI=/.test(x))) expect(z, z).toMatch(/nur_eigentuemer "\$PHASE_DATEI"|head -c 64 "\$PHASE_DATEI"|\[\[ -[efL] "\$PHASE_DATEI" |"\$\(dirname "\$PHASE_DATEI"\)"/);
     }
     expect(readFileSync(path.join(VD, "einrichten.sh"), "utf8")).toMatch(/printf 'kunde\\n' >"\$tmp"/);
   });
@@ -667,9 +709,9 @@ describe.skipIf(!BASH)("Entzug MITTEN im Lauf (Phase wird vor jedem irreversible
   it("Website: Entzug während des Umschaltens ⇒ website-zurueck.sh mit dem Stempel dieses Laufs, Exit 9", () => {
     const dist = path.join(tmp, "dist"); mkdirSync(path.join(dist, "assets"), { recursive: true });
     for (const f of ["index.html", "404.html", "assets/a.css"]) writeFileSync(path.join(dist, f), `${f}\n`);
-    expect(spawnSync(BASH, ["-c", `cd "${p(dist)}" && tar -czf "${p(path.join(stub, "archiv.tgz"))}" .`]).status).toBe(0);
+    const a = archivBauen(dist);
     writeFileSync(path.join(stub, "web_phase"), "kunde\n");
-    const r = ssh(`website ${sha(readFileSync(path.join(stub, "archiv.tgz")))}`);
+    const r = ssh(`website ${sha(a)}`, {}, a);
     expect(r.code, r.alles).toBe(9);
     expect(aufrufe()).toMatch(/^website-zurueck 20261201T000000000000000Z-1$/m);
   });
@@ -682,4 +724,20 @@ describe.skipIf(!BASH)("Entzug MITTEN im Lauf (Phase wird vor jedem irreversible
     expect(aufgerufen()).toBe(false);
   });
   it("App ohne Commit (alte Form) ⇒ Exit 2", () => expect(ssh(`app ${A}`).code).toBe(2));
+  it.skipIf(process.platform === "win32")("Client trennt während deploy.sh (SIGHUP) ⇒ Auslieferung läuft zu Ende, Liste fortgeschrieben", async () => {
+    writeFileSync(path.join(PROD, "deploy.sh"), ATTRAPPE.replace("exit \"$(cat", "sleep 2\nexit \"$(cat"));
+    const umgebung = { ...process.env, PATH: bin + path.delimiter + process.env.PATH, STUB_DIR: p(stub), SSH_ORIGINAL_COMMAND: `app ${A} ${CA}` };
+    const kind = spawn(BASH, [p(path.join(LIB, "vorab-ausliefern.sh")), "--ssh"], { env: umgebung, stdio: ["ignore", "pipe", "pipe"] });
+    const ende = new Promise((ok) => kind.on("exit", (code) => ok(code)));
+    await new Promise((ok) => setTimeout(ok, 1000)); // zeit-ok: Wartezeit bis deploy.sh läuft, kein Uhrwert im Ergebnis
+    kind.stdout.destroy(); kind.stderr.destroy(); kind.kill("SIGHUP");
+    expect(await ende).toBe(0);
+    expect(zeilen().find((x) => x.includes(A))).toMatch(/\| aktiv \|/);
+    expect(readdirSync(PROD).some((f) => /^vorab-lauf-.*\.log$/.test(f))).toBe(true);
+  });
+  it.skipIf(FLOCK)("Forced Command ignoriert CENTRIC_OHNE_FLOCK: ohne flock keine Auslieferung über ssh (Exit 4)", () => {
+    const r = lauf(["--ssh"], { SSH_ORIGINAL_COMMAND: `app ${A} ${CA}`, CENTRIC_OHNE_FLOCK: "1" });
+    expect(r.code, r.alles).toBe(4);
+    expect(r.alles).toMatch(/flock fehlt/);
+  });
 });

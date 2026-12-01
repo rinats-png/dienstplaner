@@ -1,0 +1,7 @@
+{
+  "quelle_commit": "cd8a8fe25a3a62758d0124c27d54fccc5d942794",
+  "app": true,
+  "website": false,
+  "trocken": true,
+  "auftrag": "Beispiel: der Bot legt docs/acc45/vorab/AUSLIEFERUNG.json mit diesem Aufbau per PR nach integration/release-v4; der Merge löst die Auslieferung aus"
+}

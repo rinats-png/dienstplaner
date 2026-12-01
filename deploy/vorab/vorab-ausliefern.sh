@@ -63,13 +63,17 @@ DIENST="centric-dp-web"
 BILD_REPO="ghcr.io/rinats-png/dienstplaner"
 PHASE_AUTONOM="vorveroeffentlichung"
 
+# Trennt der Client (ssh) die Verbindung, läuft die Auslieferung zu Ende (kein halber Wechsel).
+trap '' HUP PIPE
+# Nur von Hand (Prüfungen unter Windows ohne flock) und nie im Forced Command.
 ohne_flock=0
-[[ "${CENTRIC_OHNE_FLOCK:-}" == "1" ]] && ohne_flock=1
+[[ "${CENTRIC_OHNE_FLOCK:-}" == "1" && "${1:-}" != "--ssh" ]] && ohne_flock=1
 while IFS= read -r v; do unset "$v"; done < <(compgen -v CENTRIC_ || true)
 unset IMAGE_DIGEST IMAGE_TAG BASH_ENV ENV
 
-fehler() { printf 'FEHLER: %s\n' "$*" >&2; }
-hinweis() { printf '%s\n' "$*"; }
+# Ausgaben dürfen nie den Lauf beenden (getrennte Verbindung ⇒ EPIPE).
+fehler() { printf 'FEHLER: %s\n' "$*" >&2 || true; }
+hinweis() { printf '%s\n' "$*" || true; }
 selbstschutz() { fehler "SELBSTSCHUTZ: $* — nichts verändert."; exit 6; }
 
 # --- 1. Aufruf -----------------------------------------------------------
@@ -104,6 +108,10 @@ skript_verz="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 [[ "$skript_verz" == "$LIB_VERZ" ]] || selbstschutz "Skript liegt nicht in $LIB_VERZ, sondern in $skript_verz"
 [[ ! -L "${BASH_SOURCE[0]}" ]] || selbstschutz "Skript ist eine Verknüpfung"
 nur_eigentuemer "$LIB_VERZ" || selbstschutz "$LIB_VERZ gehört nicht $EIGENTUEMER oder ist für andere beschreibbar"
+# Auch die Elternverzeichnisse von Skript und Phase (sonst ließe sich der Ordner austauschen).
+for eltern in "$(dirname "$LIB_VERZ")" "$(dirname "$PHASE_DATEI")"; do
+  nur_eigentuemer "$eltern" || selbstschutz "$eltern gehört nicht $EIGENTUEMER oder ist für andere beschreibbar"
+done
 nur_eigentuemer "$LIB_VERZ/$(basename "${BASH_SOURCE[0]}")" || selbstschutz "Skript gehört nicht $EIGENTUEMER oder ist für andere beschreibbar"
 
 # --- 3. Phasen-Schloss -----------------------------------------------------
@@ -127,6 +135,10 @@ phase="$(phase_lesen)"
 if [[ "$art" == "phase" ]]; then
   hinweis "Phase: $phase"
   [[ "$phase" == "$PHASE_AUTONOM" ]] && hinweis "Autonome Auslieferung: erlaubt" || hinweis "Autonome Auslieferung: ENTZOGEN"
+  # Aktiver Commit der Vorab-Liste (für die Downgrade-Prüfung im Workflow); nur lesen.
+  aktiv_commit="$(awk -F'|' '/^\|[[:space:]]*`sha256:[0-9a-f]{64}`/ && $6 ~ /^[[:space:]]*aktiv[[:space:]]*$/ { c = $3; gsub(/[` ]/, "", c); print c; exit }' "$PROD_VERZ/VORAB-FREIGABEN.md" 2>/dev/null || true)"
+  [[ "$aktiv_commit" =~ ^[0-9a-f]{40}$ ]] || aktiv_commit="keiner"
+  hinweis "Aktiv-Commit: $aktiv_commit"
   exit 0
 fi
 if [[ "$phase" != "$PHASE_AUTONOM" ]]; then
@@ -155,6 +167,9 @@ CENTRIC_DIENST="$DIENST"
 CENTRIC_PROTOKOLL="$PROD_VERZ/betrieb-protokoll.log"
 # shellcheck source=deploy/freigabe-lib.sh
 source "$PROD_VERZ/freigabe-lib.sh"
+# freigabe-lib.sh definiert fehler/hinweis neu; robust gegen getrennte Verbindung bleiben.
+fehler() { printf 'FEHLER: %s\n' "$*" >&2 || true; }
+hinweis() { printf '%s\n' "$*" || true; }
 
 freigaben_pruefen || { fehler "Vorab-Liste $VORAB_LISTE ist fehlerhaft — nichts verändert"; exit 4; }
 # Die Handliste des Betreibers muss lesbar und gültig sein (sonst wären ihre Sperren unsichtbar).
@@ -206,12 +221,18 @@ ziel_status="$(eintrag_zu_digest "$ziel" | cut -f5)" || ziel_status=""
       [[ "$d" == "$ziel" ]] && continue
       case "$st" in
         aktiv) st="vorherig" ;;
-        vorherig) st="gesperrt"; gr="überholt (Vorveröffentlichung)" ;;
+        # Nur der Digest wird gesperrt, nicht der Commit (Neubau desselben Commits bleibt möglich).
+        vorherig) st="gesperrt"; gr="überholt (Vorveröffentlichung), Commit $c"; c="" ;;
       esac
     fi
     [[ "$gr" == "-" ]] && gr=""
     [[ "$ber" == "-" ]] && ber=""
-    printf '| `%s` | `%s` | %s | %s | %s | %s |\n' "$d" "$c" "$dat" "$ber" "$st" "$gr"
+    [[ "$c" == "-" ]] && c=""
+    if [[ -n "$c" ]]; then
+      printf '| `%s` | `%s` | %s | %s | %s | %s |\n' "$d" "$c" "$dat" "$ber" "$st" "$gr"
+    else
+      printf '| `%s` |  | %s | %s | %s | %s |\n' "$d" "$dat" "$ber" "$st" "$gr"
+    fi
   done < <(freigaben_lesen)
   if [[ "$ziel_status" != "aktiv" ]]; then
     printf '| `%s` | `%s` | %s | vorveroeffentlichung | aktiv | Modell C (autonom) |\n' "$ziel" "$label" "$heute"
@@ -243,12 +264,21 @@ if ! phase_noch "unmittelbar vor deploy.sh"; then
   ((trocken)) || liste_zurueck "phase-vor-deploy"
   exit 9
 fi
+# Ausgabe in eine Logdatei im App-Verzeichnis und danach anzeigen: Bricht die ssh-Verbindung ab,
+# läuft deploy.sh trotzdem zu Ende (HUP/PIPE ignoriert, kein Schreiben in eine tote Verbindung).
 rc=0
-"${lauf[@]}" bash "$PROD_VERZ/deploy.sh" "${d_args[@]}" || rc=$?
+if ((trocken)); then
+  lauflog=/dev/null
+  "${lauf[@]}" bash "$PROD_VERZ/deploy.sh" "${d_args[@]}" || rc=$?
+else
+  lauflog="$PROD_VERZ/vorab-lauf-$(date -u +%Y%m%dT%H%M%SZ).log"
+  "${lauf[@]}" bash "$PROD_VERZ/deploy.sh" "${d_args[@]}" >"$lauflog" 2>&1 || rc=$?
+  cat "$lauflog" 2>/dev/null || true
+fi
 if ((!trocken)) && ! phase_noch "während deploy.sh"; then
   # Entzug während des Wechsels: konsistent auf R0 (Dienst angehalten) und vorige Liste.
   r0=0
-  "${lauf[@]}" bash "$PROD_VERZ/abschalten.sh" || r0=$?
+  "${lauf[@]}" bash "$PROD_VERZ/abschalten.sh" >>"$lauflog" 2>&1 || r0=$?
   liste_zurueck "phase-waehrend-deploy rc=$rc r0=$r0"
   protokoll "vorab phase entzogen waehrend deploy.sh digest=$ziel r0=$r0"
   ((r0 == 0)) || exit 8

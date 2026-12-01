@@ -15,3 +15,7 @@ Umgebung `vorveroeffentlichung` löschen. Danach gilt wieder ausschließlich Mod
 `docs/acc45/workflow-patches/modell-c/`, `werkzeug/modell-c-soll.mjs`, `pruefungen/modell-c-*.test.js`, Eintrag in
 `pruefung:staging-o2`). Nach der Übernahme zusätzlich Revert-PR für `.github/workflows/vorveroeffentlichung.yml` (Betreiber),
 am Server `/usr/local/lib/centric/vorab` umbenennen.
+
+**Laufende Auslieferung:** Eine bereits laufende Auslieferung stoppt nur der Phasenwechsel (`kunde`): Das Server-Skript prüft die
+Phase vor jedem irreversiblen Schritt und nach `deploy.sh` erneut (dann R0). Das Entfernen der Schlüsselzeile oder der Umgebung
+wirkt erst auf die nächste Verbindung.

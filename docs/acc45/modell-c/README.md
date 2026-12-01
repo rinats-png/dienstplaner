@@ -4,79 +4,76 @@
 kein Token, keine Workflow-Datei, nichts am Server und startet keinen Workflow. Aktiv wird Modell C erst mit dem **einen**
 Betreiberpaket ([BETREIBERHANDLUNGEN.md](BETREIBERHANDLUNGEN.md), Skript `deploy/vorab/betreiberpaket.sh`).
 
-Vorgabe (Betreiberauftrag 01.12.): **eine** Website und **eine** App auf dem bestehenden IONOS-Server; keine zweite Instanz,
-kein Testcontainer, keine Testdomain. Geschlossene Vorveröffentlichungsphase, nur synthetische Daten, geschützter Zugriff.
-Claude liefert Website, App und Backend selbständig aus — **nur** solange der Server in der Phase `vorveroeffentlichung` steht.
-Kundenpfad (`main`, Umgebung `produktion`, Handliste, G1–G10) bleibt Modell B und unverändert.
+Vorgabe (Betreiberauftrag 01.12.): **eine** Website und **eine** App auf dem bestehenden IONOS-Server; geschlossene
+Vorveröffentlichungsphase, nur synthetische Daten, geschützter Zugriff. Claude liefert Website, App und Backend selbständig aus —
+**nur** solange der Server in der Phase `vorveroeffentlichung` steht. Kundenpfad (`main`, Umgebung `produktion`, Handliste,
+G1–G10) bleibt Modell B und unverändert.
 
-## Architektur (Variante A, kleinste Anpassung)
+## Ablauf (Variante A)
 
 ```
-integration/release-v4  ── gh workflow run vorveroeffentlichung.yml --ref integration/release-v4 -f quelle_commit=<40 hex>   (Bot)
-  pruefung + sicherheit
-  bild-vorab: Quelle = Commit aus integration/release-v4 oder release/rc-* (Vorfahrenprüfung), CI des Commits grün (Check-Läufe),
-              Bau mit Label revision = Quelle (nachgeprüft), Rechteprüfung, GHCR vorab-<commit>
-  ausliefern-vorab [Umgebung vorveroeffentlichung, kein Checkout/npm, Eingaben nur über env:] ── ssh (Schlüssel V) ──►
-     authorized_keys: restrict,command="/usr/local/lib/centric/vorab/vorab-ausliefern.sh --ssh"
-     vorab-ausliefern.sh (root-eigen, außerhalb jedes Repo-Klons)
-        phase                         → nur lesen
-        app <digest> <commit>         → Phase · Sperren (fest + Handliste + Vorab-Liste) · Phase · Pull · Phase · Label == commit
-                                        · Phase · VORAB-FREIGABEN.md · Phase · deploy.sh (UNVERÄNDERT, env -i, R0) · Phase (sonst R0)
-        website <sha256>              → sudo -n vorab-website.sh (root): Phase · feste Quelle · sha256 · Phase · Inhalt
-                                        · Phase · website-ausliefern.sh (UNVERÄNDERT) · Phase (sonst website-zurueck.sh)
-  smoke-vorab: Außen-Smoke mit Zugangswert
+Bot: PR mit docs/acc45/vorab/AUSLIEFERUNG.json {quelle_commit, app, website, trocken} → Merge nach integration/release-v4
+  ⇒ Workflow vorveroeffentlichung.yml (push auf integration/release-v4, nur diese Datei)
+  stand-vorab   [Umgebung vorveroeffentlichung, kein Repo-Code]  ssh „phase“ ⇒ Phase muss vorveroeffentlichung sein; Aktiv-Commit
+  quelle-vorab  [contents/checks: read]  Auftrag lesen · Quelle = Vorfahr von integration/release-v4 ODER exakt in
+                docs/acc45/releases/vorab-quellen.txt (CODEOWNERS) · kein Rückschritt hinter den Aktiv-Commit · CI des
+                Quell-Commits: benannte Gate-Jobs (pruefung.yml, sicherheit.yml) abgeschlossen und erfolgreich
+  bild-vorab    [packages: write]  Bau EINMAL aus dem Quell-Commit, ohne Repo-Code-Schritte, ohne Cache; Label = Quell-Commit
+  pruefen-vorab [packages/contents: read]  Pull GENAU dieses Digests, Label prüfen, Container + Rechteprüfung gegen ihn
+  website-vorab [contents: read]  website/archiv-bauen.sh des Quell-Commits ⇒ Archiv + Summe ⇒ Artefakt dieses Laufs
+  ausliefern-vorab [Umgebung vorveroeffentlichung, kein Checkout/npm/Repo-Code]  ssh Schlüssel V:
+        app <digest> <commit>   (Digest aus bild-vorab, geprüft in pruefen-vorab — identisch)
+        website <summe>  < Archiv  (Archiv aus dem Artefakt, Summe aus website-vorab)
+  smoke-vorab   Außen-Smoke mit Zugangswert
+Server (root-eigen, außerhalb jedes Repo-Klons): /usr/local/lib/centric/vorab/vorab-ausliefern.sh (Forced Command),
+  vorab-website.sh (sudo-Regel), /etc/centric/phase, /etc/centric/app-zugang; deploy.sh/website-ausliefern.sh UNVERÄNDERT
 ```
 
-## Nachweis je Anforderung
+## Befunde des Sicherheitsreviews (b37aeb11) und Behebung
 
-| Anforderung | Umsetzung | Beleg (Test) |
+| Befund | Behebung | Beleg (Test / Mutation) |
 |---|---|---|
-| Autonomie nur in Phase `vorveroeffentlichung` | root-eigene Phasendatei, Forced Command und Website-Skript prüfen sie (jeweils selbst) | `modell-c-server.test.js` „Phasen-Schloss“ |
-| Entzug wirkt auch für LAUFENDE Auslieferungen | erneute Prüfung vor Pull, nach Pull, vor Listen-Schreiben, unmittelbar vor `deploy.sh`, nach `deploy.sh` (dann R0 + vorige Liste, Exit 9); Website vor/nach Laden, vor/nach Umschalten (dann `website-zurueck.sh`) | „Entzug MITTEN im Lauf“ (Phasenwechsel während Pull, während `deploy.sh`, während Website-Umschaltung; Mutationsbeleg) |
-| Grenze des Entzugs | `deploy.sh` bleibt unverändert und wird nicht mitten im Wechsel unterbrochen (Halt-/Sicherungs-/Startfolge ≤ ~3 min); der Entzug greift an dessen Ende mit R0 | dokumentiert; Test „Entzug während deploy.sh“ |
-| Bindung Commit ↔ Lauf ↔ Digest | kein frei wählbarer Digest (Eingabe entfernt); App nur mit dem im SELBEN Lauf gebauten Digest und dessen Quell-Commit; Label = Quell-Commit im Lauf nachgeprüft; Server verlangt `app <digest> <commit>` und Label == commit; Vorab-Liste führt Commit = Label | `modell-c-workflow.test.js` (B, D, F, G); Server „Bindung“ |
-| CI-grün des Commits | Schritt „CI des Quell-Commits grün“ (abgeschlossene Check-Läufe: ≥1 Erfolg, kein Fehlschlag) vor dem Bau | Workflow-Test (F) |
-| Quelle begrenzt | `integration/release-v4` oder `release/rc-*` (Vorfahrenprüfung); Umgebung nur von `integration/release-v4` startbar | Workflow-Test (G), Soll-Prüfung |
-| Sperren/Freigabeliste wirksam | fest eingebaute Sperren + gesperrte Zeilen der Handliste (nur gelesen, muss gültig sein) + Vorab-Liste | Server „App: Sperren“ |
-| Werkzeuge vor dem Agenten geschützt | Skripte, Phasendatei, sudo-Regel root-eigen außerhalb des Repos; Hash-geprüfte Einrichtung; Ort-/Eigentumsprüfung (Exit 6); Allowlist; Workflow ruft nur Server-Skripte, nutzt keine Repo-Skripte als Autorität; CODEOWNERS deckt `.github/`, `deploy/` (inkl. `deploy/vorab/`), `docs/acc45/releases/`, `docs/acc45/workflow-patches/` — Zusatz für `werkzeug/modell-c-*`, `pruefungen/modell-c-*`, `docs/acc45/modell-c/` im Paket (P-1) | Server „Selbstschutz“, Workflow-Test (H) |
-| Website UND App/Backend | `app` und `website` im selben Forced Command, ein Workflow-Lauf | Server „Website“, Workflow-Test (F) |
-| keine Selbstfreigabe | Umgebung ohne Prüfer = einmalige Delegation des Betreibers; Bot kann Phase, Skripte, sudo-Regel, `authorized_keys` nicht ändern; Rulesets/Umgebungen/Secrets: Schreibversuche T-C9/T-C10 (`werkzeug/modell-c-pruefen.mjs --schreibversuche`) | `modell-c-pruefen.test.js`, `modell-c-soll.test.js` |
+| A-1 `release/rc-*` ungeschützt | Quelle nur Vorfahr von `integration/release-v4` oder exakter Eintrag in `docs/acc45/releases/vorab-quellen.txt` (CODEOWNERS; nur `cd8a8fe…`) | workflow (F) „Quelle“: Kandidat nur mit Allowlist, fremder Zweig abgewiesen; (G) Allowlist = genau der Kandidat |
+| B-1 CI-grün schwach | `--paginate`, Abbruch bei nicht abgeschlossenen Läufen, Pflichtliste benannter Gate-Jobs (= Jobs aus `pruefung.yml` + `sicherheit.yml`), alle `success` | workflow (F) „CI“: fehlend/rot/übersprungen/offen/leer ⇒ 1; Pflichtliste = Workflow-Jobs |
+| B-2 Bau und Prüfung im selben Job | `bild-vorab` baut einmal ohne Repo-Code-Schritte und ohne Cache (einziges `packages: write`); `pruefen-vorab` zieht genau diesen Digest (nur lesend) und prüft ihn; Auslieferung desselben Digests | workflow (E) mit Mutationen (npm, Cache, no-cache entfernt), (D) Auslieferung nur aus Ausgaben dieses Laufs |
+| B-3 Website-Summe frei | keine freie Eingabe; Archiv wird im Lauf mit `website/archiv-bauen.sh` aus dem Quell-Commit gebaut (Abbruch bei Abweichung von `website/DIST-SHA256`), als Artefakt dieses Laufs weitergegeben und über die ssh-Standardeingabe ans Server-Skript geschickt (kein beschreibbarer Zweig) | workflow (D/F); server „Website … Standardeingabe“ |
+| B-4 Gegenprobe ohne Zugangswert | `/etc/centric/app-zugang` (root, 0600, Paket P-4) ⇒ `CENTRIC_APP_ZUGANG` in die leere Umgebung von `website-ausliefern.sh`; fehlt/ungültig ⇒ Exit 6 | server: Zugangswert erreicht `website-ausliefern.sh`, nie in der Ausgabe; UNVERÄNDERTE `website-lib.sh` mit curl-Attrappe: ohne Wert 403, mit Wert 200 |
+| B-5 Verbindungsabbruch | `trap '' HUP PIPE`; Ausgabe von `deploy.sh`/`abschalten.sh` in `vorab-lauf-<UTC>.log`, danach angezeigt; Ausgaben können den Lauf nicht beenden | server „Client trennt während deploy.sh (SIGHUP)“ (Linux) |
+| B-6 Proben nicht schadlos | Schreibproben schreiben den gelesenen Stand identisch zurück; Secret-Probe wird sofort gelöscht; „Bot legt Zweig an ⇒ Quelle abgewiesen“ als Test | `modell-c-pruefen.test.js`; workflow (F) „Bot legt Branch an …“ |
+| B-7 Pfad 0 | Paket P-4b: Dienst anhalten, `data/`+`zustand/` datiert beiseitelegen (nicht löschen), leer mit uid 1000 anlegen, protokollieren, prüfen | Paket-Trockenlauf zeigt den Schritt |
+| B-8 `workflow_dispatch` braucht `main` | Auslöser `push` auf `integration/release-v4` nur bei Änderung von `docs/acc45/vorab/AUSLIEFERUNG.json`; kein `pull_request(_target)`; Concurrency ohne Abbruch | workflow (B) mit Mutationen (dispatch, Pfadfilter, main) |
+
+C-Punkte umgesetzt, soweit trivial: C-1 (`CENTRIC_OHNE_FLOCK` im Forced Command ignoriert), C-2 („überholt“ sperrt nur den Digest),
+C-3 (Rückbau: laufende Sitzung nur per Phase), C-4 (alte Schlüsselzeilen ersetzt), C-5 (`git diff --quiet` Kopf ↔ Merge,
+Soll-Prüfung aus dem Kopf), C-6 (Elternverzeichnisse geprüft), C-7 (kein Rückschritt hinter den Aktiv-Commit, außer Allowlist).
+**Tickets (nicht umgesetzt):** C-8 Rechteprüfung, `package.json`-Prüfskripte und Tests sind nicht CODEOWNERS-geschützt — „geprüft“
+heißt CI mit vom Bot änderbaren Tests (ehrlich); kleinster Zusatz wäre `/package.json` in CODEOWNERS (Betreiberentscheidung, da es
+jeden PR betrifft). C-9 sudoers-Argument-Regex erst ab sudo 1.9.10 — am Server nicht geprüft; das Skript prüft seine Argumente selbst.
 
 ## Erstwechsel v4-r1 in diesem Weg
 
-| Bedingung (verbindlich) | Nachweis im Vorab-Weg |
+| Bedingung | Nachweis |
 |---|---|
-| Freigabe des Kandidaten | Betreiber-Erklärung P-0 im Paket: Kandidat `cd8a8fe25a3a62758d0124c27d54fccc5d942794` (PR #717, unverändert); als Datei `docs/acc45/releases/v4-r1.vorab-erklaerung.md` im Betreiber-Commit (CODEOWNERS) |
-| Pfad 0 (kontrollierter Neustart, sauberer synthetischer Bestand) | P-0; Regel „nur synthetische Daten“ in der Phase |
-| Sicherung vor dem Wechsel | `deploy.sh` (unverändert): Sicherung + Prüfung vor jedem Wechsel |
-| Rückweg | R0 (`--bei-fehler=r0` fest), kein Rücksprung auf gesperrte Stände; Website `website-zurueck.sh` |
-| Kandidat = ausgelieferter Stand | Bindung Commit ↔ Label ↔ Digest (oben) |
-| G1–G10, Freigabedatei, T0-Pflichten N0–N3 | gelten für den Kundenbetrieb (Phase `kunde`) und werden vor dessen Beginn erfüllt (P-0) |
+| Freigabe des Kandidaten | Paket P-0 + Allowlist-Eintrag `cd8a8fe…` (CODEOWNERS, Approve im Paket) |
+| Pfad 0 | Paket P-4b (Daten datiert beiseite, leer neu) |
+| Sicherung vor dem Wechsel | `deploy.sh` (unverändert) |
+| Rückweg | R0 fest; Website `website-zurueck.sh` |
+| Kandidat = ausgelieferter Stand | Label = Commit, Digest identisch geprüft und ausgeliefert |
+| G1–G10, Freigabedatei, N0–N3 | Kundenbetrieb (Phase `kunde`), vor dessen Beginn |
 
-#717 wird für Modell C **nicht** gemergt und braucht kein weiteres Approval; der Kandidat wird aus `release/rc-v4-r1c` gebaut.
+Website im Erstwechsel: `website/archiv-bauen.sh` kommt mit PR #729; der Kandidat `cd8a8fe` enthält es nicht. Die erste Lieferung ist
+daher App/Backend; Website ab einem Integrationsstand mit #729.
 
-## Ehrliche Restrisiken
+## Restrisiken
 
-- Ein fehlerhaftes Bild trifft die eine Instanz (Sicherung je Wechsel, R0); nur synthetische Daten.
-- `admin` ist in der Docker-Gruppe (root-gleich); der Bot hat keine Shell, Schlüssel V nur das Forced Command.
-- Website-Archiv und Summe kommen in der Phase vom Bot (Delegation); die Summe sichert nur die Übertragung.
-- Ob die Rolle `write` Umgebungen/Secrets ändern kann, ist bis T-C9/T-C10 unbelegt; die serverseitige Grenze bleibt davon unberührt.
-- Prüfwerkzeug und Tests sind bis P-1 nicht Code-Owner-geschützt (Befund, Workflow-Test H).
+Ein fehlerhaftes Bild trifft die eine Instanz (Sicherung je Wechsel, R0); `admin` ist in der Docker-Gruppe (Bot ohne Shell);
+`deploy.sh` wird nicht mitten im Wechsel unterbrochen (Entzug greift an dessen Ende mit R0); Rolle `write` und Umgebungen bis
+T-C9/T-C10 unbelegt; Prüfwerkzeug/Tests erst nach P-1 Code-Owner-geschützt.
 
-## Dateien
-
-`deploy/vorab/` (`vorab-ausliefern.sh`, `vorab-website.sh`, `einrichten.sh`, `betreiberpaket.sh`, `sudoers.vorlage`,
-`VORAB-FREIGABEN.vorlage.md`, `MANIFEST.sha256`), `docs/acc45/workflow-patches/modell-c/` (Workflow nur als Text,
-`codeowners-zusatz.txt`), `werkzeug/modell-c-soll.mjs`, `werkzeug/modell-c-pruefen.mjs`, `pruefungen/modell-c-*.test.js`
-(über `npm run pruefung:staging-o2`, läuft in der CI). Unverändert: `deploy.sh`, `freigabe-lib.sh`, `abschalten.sh`,
-`ruecksprung.sh`, `compose.yml`, `FREIGEGEBENE-IMAGES.md`, `deploy/website/*`, `.github/`.
-
-`MANIFEST.sha256` neu erzeugen, wenn eine der eingerichteten Dateien sich ändert (Test verlangt Gleichstand):
+`MANIFEST.sha256` neu erzeugen, wenn eine der eingerichteten Dateien sich ändert:
 
 ```
 sha256sum -t deploy/vorab/vorab-ausliefern.sh deploy/vorab/vorab-website.sh deploy/website/website-ausliefern.sh \
   deploy/website/website-lib.sh deploy/website/website-zurueck.sh deploy/website/centric-dienstplanung.de.caddy \
   deploy/vorab/sudoers.vorlage deploy/vorab/VORAB-FREIGABEN.vorlage.md > deploy/vorab/MANIFEST.sha256
 ```
-
-Die CI-Shellcheck-Stufe (`betrieb-deploy.yml`) erfasst nur `deploy/*.sh`; Ersatz: `bash -n` und Strukturprüfungen in den Tests.
