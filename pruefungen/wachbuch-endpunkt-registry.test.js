@@ -6,7 +6,7 @@
    eingeschaltetem Modul, bestätigter Mitbestimmung und Posten-Einteilung — nichts wird
    gespeichert. Diese Datei mockt nichts (Gegenstück zu wachbuch-endpunkt.test.js).
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,6 +14,11 @@ import { BRANCHENMODULE, modulVon } from "../server/lib/branchenmodule.mjs";
 import { WB } from "../server/lib/modul-wachbuchweg.mjs";
 import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
 
+/* Feste Uhr (QS-2/QS-4, prozess-wachen): nur Date ist gefälscht (Raumsperre, Bremse und Ablage laufen mit echten Timern).
+   Server und Prüfung lesen denselben Instant — die Regel „heute oder gestern (Europe/Berlin)“ hängt nicht am Laufdatum. */
+const FEST = Date.parse("2026-12-02T10:00:00.000Z");
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(FEST);
 const HEUTE = heuteBerlin();
 const person = (id, rolle) => ({ id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: "e1", status: "aktiv" });
 const betrieb = () => ({
@@ -53,7 +58,7 @@ describe("POST /api/wachbuch mit der echten Registry (Wachbuch „geplant“)", 
     B = await import("../server/lib/bestand.mjs");
     await B.bestandSchreiben(laden(), R, { version: 9, stand: 1, mandanten: [betrieb()] }, { durch: "Pruefung" });
   }, 60000);
-  afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
+  afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); vi.useRealTimers(); });
 
   it("die Registry führt das Wachbuch „geplant“ ohne Abnahme (dieser Weg ändert keinen Modulstatus)", () => {
     const w = modulVon("wachbuch", BRANCHENMODULE);

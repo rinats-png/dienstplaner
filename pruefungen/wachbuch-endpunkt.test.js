@@ -29,7 +29,14 @@ const { wachbuchAnhaengen, wachbuchEintragRolle, WB, WACHBUCH_RUMPF_MAX, WACHBUC
 const { BRANCHENMODULE } = await import("../server/lib/branchenmodule.mjs");
 const { heuteBerlin, tagePlus } = await import("../server/lib/zeiterfassung.mjs");
 
+/* Feste Uhr (QS-2/QS-4, prozess-wachen): nur Date ist gefälscht (Raumsperre, Bremse und Ablage laufen mit echten Timern).
+   Server und Prüfung lesen denselben Instant — die Regel „heute oder gestern (Europe/Berlin)“ hängt nicht am Laufdatum. */
+const FEST = Date.parse("2026-12-02T10:00:00.000Z");
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(FEST);
+
 const HEUTE = heuteBerlin();
+if (HEUTE !== "2026-12-02") throw new Error("feste Uhr greift nicht");
 const GESTERN = tagePlus(HEUTE, -1);
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 const person = (id, rolle, extra = {}) => ({ id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: "e1", status: "aktiv", ...extra });
@@ -138,6 +145,7 @@ describe("B  HTTP: POST /api/wachbuch", () => {
   let wurzel, laden, daten, sitzungAnlegen, B, nr = 0;
   const anfrage = async (pfad, { methode = "POST", rumpf, roh, token } = {}) => {
     nr += 1;
+    vi.setSystemTime(FEST + nr * 1000);   // fortschreitend, aber fest: jede Anfrage eine Sekunde später, nie über den Tag hinaus
     const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": `10.73.${Math.floor(nr / 250) % 250}.${nr % 250}`, "content-type": "application/json" };
     if (token) kopf.authorization = `Bearer ${token}`;
     const a = await daten(new Request(`http://${WIRT}${pfad}`, { method: methode, headers: kopf, ...(methode === "GET" ? {} : { body: roh ?? JSON.stringify(rumpf || {}) }) }), {});
@@ -168,7 +176,7 @@ describe("B  HTTP: POST /api/wachbuch", () => {
     ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
     B = await import("../server/lib/bestand.mjs");
   }, 60000);
-  afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
+  afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); vi.useRealTimers(); });
 
   it("Beschäftigte, Leitung, Planung mit Posten am Tag: 200, Antwort = gespeicherter Eintrag mit Serverfeldern", async () => {
     await zuruecksetzen();
@@ -179,7 +187,8 @@ describe("B  HTTP: POST /api/wachbuch", () => {
       expect(r.status, JSON.stringify(r)).toBe(200);
       expect(r.eintrag.vonId).toBe(pid);
       const t = Date.parse(r.eintrag.erfasst);
-      expect(t >= vor - 5 && t <= nach + 5, r.eintrag.erfasst).toBe(true);
+      expect(t >= vor && t <= nach, r.eintrag.erfasst).toBe(true);
+      expect(r.eintrag.erfasst.slice(0, 10)).toBe("2026-12-02");
       expect(r.eintrag.id).toMatch(/^wb-[A-Za-z0-9_-]{12}$/);
       expect((await gespeichert()).wachbuch[r.schluessel]).toEqual(r.eintrag);
     }
