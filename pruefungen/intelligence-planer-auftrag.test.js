@@ -17,7 +17,7 @@
     10. Größenschätzung: dünn besetzte Felder, viele Schlüssel und BigInt ohne vollen Durchlauf.
    Aufruf: TZ=UTC npx vitest run pruefungen/intelligence-planer-auftrag.test.js --maxWorkers=1
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from "vitest";
 import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -58,6 +58,8 @@ beforeAll(async () => {
     B: await import("../server/lib/bestand.mjs"), G: await import("../server/lib/gestalt.mjs"), sitzungAnlegen: (await import("../server/lib/sitzungen.mjs")).sitzungAnlegen,
     AUF: await import("../server/lib/planer-auftrag.mjs"), A: await import("../server/lib/planer-aktion.mjs"), POOL: await import("../server/lib/planer-rechenpool.mjs") };
 }, 180000);
+/* Uhr fest (nur Date): YM ist 2026-12; mit der echten Uhr werden die Vorschlagstage ab dem 02.12.2026 als „vergangen“ abgelehnt (Kalenderbombe, CI rot seit 2026-12-02). */
+beforeEach(() => { vi.useFakeTimers({ now: new Date("2026-11-27T10:00:00.000Z"), toFake: ["Date"], shouldAdvanceTime: true }); });
 afterEach(async () => {
   frei(false);
   globalThis.__fadenDatei = undefined;
