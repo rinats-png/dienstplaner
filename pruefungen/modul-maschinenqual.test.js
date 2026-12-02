@@ -6,7 +6,7 @@
    keine neue Struktur; M2 a — Wiederholung jährlich als änderbare Vorgabe;
    M3 a — befähigte Person als Merkmal der Kompetenz. Qualifizierte Besetzung
    je Anlage ist ein Hinweis (vorläufige Regel). Hängt an „anlagen";
-   Status „geplant"; ein inaktives Modul erzeugt keine Befunde.
+   Status „vorlaeufig“ (Live-Aktivierung 2026-12-02); ein inaktives Modul erzeugt keine Befunde.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
@@ -36,6 +36,8 @@ const P_GUELTIG = person("a", [{ kompetenzId: "k1", ab: "2026-06-01" }]);
 const P_ALT = person("b", [{ kompetenzId: "k1", ab: "2024-01-01" }]);
 const P_OHNE = person("c");
 
+/* Fixture: die Registry mit Status „geplant“ — der fail-closed-Pfad (WIRKSAME_STATUS) bleibt ein echter Codepfad. */
+const GEPLANT = BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));
 const AKTIV = BRANCHENMODULE.map((x) => (x.id === "anlagen" || x.id === "maschinenqual" ? { ...x, status: "vorlaeufig" } : x));
 const betrieb = ({ module = { anlagen: { an: true }, maschinenqual: { an: true } }, kompetenzen = [K_PRESSE, K_TOR] } = {}) => ({
   ...branchenbestand({ pakete: ["industrie"], branchenmodule: module }).mandanten[0],
@@ -43,8 +45,8 @@ const betrieb = ({ module = { anlagen: { an: true }, maschinenqual: { an: true }
 const auswerten = (r, k) => pruefeRegel(r, k);
 
 describe("Registry und Katalog", () => {
-  it("Modul registriert, hängt an anlagen, „geplant“, mit vorläufiger Regel", () => {
-    expect(modulVon("maschinenqual")).toMatchObject({ pakete: ["industrie"], status: "geplant", abhaengigVon: ["anlagen"],
+  it("Modul registriert, hängt an anlagen, „vorlaeufig“ (Live-Aktivierung), mit vorläufiger Regel", () => {
+    expect(modulVon("maschinenqual")).toMatchObject({ pakete: ["industrie"], status: "vorlaeufig", abhaengigVon: ["anlagen"],
       regelIds: ["MASCHQUAL-BESETZUNG-01"] });
     expect(REGELN_BRANCHEN.find((r) => r.id === "MASCHQUAL-BESETZUNG-01"))
       .toMatchObject({ modul: "maschinenqual", pruefstatus: "provisional", hoechsteStufe: "hinweis" });
@@ -104,8 +106,11 @@ describe("Befunde (Hinweis, sperrt nie; inaktiv: keine)", () => {
     const b = maschinenqualBefunde(betrieb(), MO, "F", [P_GUELTIG, zweiter], opts());
     expect(b.some((x) => x.text.includes("Presse 1"))).toBe(false);
   });
-  it("inaktives Modul erzeugt keine Befunde — geplant, aus, oder anlagen aus", () => {
-    expect(maschinenqualBefunde(betrieb(), MO, "F", [P_OHNE], opts({ module: BRANCHENMODULE }))).toEqual([]);
+  it("inaktives Modul erzeugt keine Befunde — geplant (Fixture), aus, oder anlagen aus", () => {
+    expect(maschinenqualBefunde(betrieb(), MO, "F", [P_OHNE], opts({ module: GEPLANT }))).toEqual([]);
+    /* Echte Registry (vorlaeufig): ohne Schalter des Betriebs keine Wirkung, mit Schalter und Paket Hinweise. */
+    expect(maschinenqualBefunde(betrieb({ module: {} }), MO, "F", [P_OHNE], opts({ module: BRANCHENMODULE }))).toEqual([]);
+    expect(maschinenqualBefunde(betrieb(), MO, "F", [P_OHNE], opts({ module: BRANCHENMODULE })).length).toBeGreaterThan(0);
     expect(maschinenqualBefunde(betrieb({ module: { anlagen: { an: true } } }), MO, "F", [P_OHNE], opts())).toEqual([]);
     expect(maschinenqualBefunde(betrieb({ module: { maschinenqual: { an: true } } }), MO, "F", [P_OHNE], opts())).toEqual([]);
   });
@@ -146,11 +151,19 @@ describe("Review-Auflage 2: Altbestand blockiert nicht", () => {
 });
 
 describe("Schreibweg (Server)", () => {
-  it("WP-19 B1: bei Status „geplant“ speichert keine Rolle eine Maschinenkompetenz; Kompetenzen ohne Modulteil bleiben frei", () => {
+  it("WP-19 B1: bei Status „geplant“ (Fixture) speichert keine Rolle eine Maschinenkompetenz; Kompetenzen ohne Modulteil bleiben frei", () => {
     const g = branchenbestand({ pakete: ["industrie"], branchenmodule: schalterAn("anlagen", "maschinenqual") });
-    for (const r of ["LT", "KD", "PL"]) expect(schreibeAls(g, r, (m) => { m.kompetenzen = [{ ...K_PRESSE, befaehigtePerson: true }]; }).verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/);
+    for (const r of ["LT", "KD", "PL"]) expect(schreibeAls(g, r, (m) => { m.kompetenzen = [{ ...K_PRESSE, befaehigtePerson: true }]; }, { liste: GEPLANT }).verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/);
     const { befaehigtePerson: _b, ...ohne } = { ...K_PRESSE, id: "k-kern", betriebsmittelId: null }; void _b;
-    expect(schreibeAls(g, "LT", (m) => { m.kompetenzen = [ohne]; }).verweigert).toBeFalsy();
+    expect(schreibeAls(g, "LT", (m) => { m.kompetenzen = [ohne]; }, { liste: GEPLANT }).verweigert).toBeFalsy();
+  });
+  it("Live-Aktivierung (echte Registry „vorlaeufig“): nur mit Paket und Schalter des Betriebs wirkt das Modul", () => {
+    const an = branchenbestand({ pakete: ["industrie"], branchenmodule: schalterAn("anlagen", "maschinenqual") });
+    expect(schreibeAls(an, "LT", (m) => { m.kompetenzen = [{ ...K_PRESSE, befaehigtePerson: true }]; }).verweigert).toBeFalsy();
+    expect(schreibeAls(an, "LT", (m) => { m.kompetenzen = [{ ...K_PRESSE, befaehigtePerson: 1 }]; }).verweigert).toMatch(/befähigte/i);
+    const aus = branchenbestand({ pakete: ["industrie"], branchenmodule: {} });
+    const ungebucht = branchenbestand({ pakete: [], branchenmodule: schalterAn("anlagen", "maschinenqual") });
+    for (const g of [aus, ungebucht]) expect(schreibeAls(g, "LT", (m) => { m.kompetenzen = [{ ...K_PRESSE, befaehigtePerson: true }]; }).verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
   });
   it("fehlerhafte Kompetenzfelder werden abgewiesen, gültige gespeichert (Prüfmodus „vorlaeufig“, Module an)", () => {
     expect(maschinenqualZusammen({ kompetenzen: [K_PRESSE, K_TOR] }).grund).toBeUndefined();

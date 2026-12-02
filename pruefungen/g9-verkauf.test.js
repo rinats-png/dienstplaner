@@ -31,8 +31,10 @@ const ABNAHME = { datum: "2026-12-01", nachweis: "docs/acc45/abnahme-test.md" };
 const PAKET_IDS = ["sicherheit", "pflege", "klinik", "industrie"];
 const ZIELPREISE = { sicherheit: 79, pflege: 89, klinik: 129, industrie: 59 };
 
-/** Registry, in der die Module der genannten Pakete (oder die genannten Module) so weit sind. */
-const lage = ({ impl = [], abgenommen = [] } = {}) => BRANCHENMODULE.map((m) => {
+/** Fixture: alle zwölf Module „geplant“ (Registry-Stand vor der Betreiberentscheidung 2026-12-02; alle Pakete Zustand 1). */
+const GEPLANT = BRANCHENMODULE.map((m) => { const { abnahme, ...rest } = m; return { ...rest, status: "geplant" }; });
+/** Registry, in der die Module der genannten Pakete (oder die genannten Module) so weit sind; Ausgangslage: alles „geplant“. */
+const lage = ({ impl = [], abgenommen = [] } = {}) => GEPLANT.map((m) => {
   if (m.pakete.some((p) => abgenommen.includes(p))) return { ...m, status: "vorlaeufig", abnahme: ABNAHME, ausnahmeUi: true };
   if (m.pakete.some((p) => impl.includes(p))) return { ...m, status: "vorlaeufig" };   // ohne Abnahmenachweis
   return m;

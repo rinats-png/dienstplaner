@@ -83,14 +83,15 @@ def schreibe(pfad, text):
 # Ein Wert außerhalb 1 bis 5 gilt ebenfalls als Zustand 1. Die Zielpreise stehen
 # als `zielpreis` in PAKETE; gedruckt werden sie nur über `paket_preis()`.
 # Quelle der Wahrheit in der Anwendung: server/lib/paketstand.mjs
-# (PAKET_FREIGABEN ist heute leer: kein Paket ist buchbar). Wird dort ein Paket
+# (Stand 2026-12-02: Betreiberentscheidung, alle zwölf Branchenmodule vorläufig aktiviert =
+# Registry-Zustand 3 je Paket; PAKET_FREIGABEN ist weiter leer: kein Paket ist buchbar). Wird dort ein Paket
 # freigegeben, ändert sich hier genau diese Tabelle — bewusst, mit Prüfsatz.
 # ════════════════════════════════════════════════════════════════════════════
 PAKET_ZUSTAND = {
-    "sicherheit": 1,
-    "pflege": 1,
-    "klinik": 1,
-    "industrie": 1,
+    "sicherheit": 3,
+    "pflege": 3,
+    "klinik": 3,
+    "industrie": 3,
 }
 PAKET_BUCHBAR_AB = 5
 PAKET_VORB = "In Vorbereitung \u2013 noch nicht buchbar"

@@ -9,7 +9,7 @@
      P4  Atomar/fail-closed: jede Absage lässt Zuordnung UND Protokoll unverändert; Grenze erreicht → kein Speichern.
      P5  Lesen: Leitung und Planung; nicht Schichtverantwortung, Beschäftigte, Betriebsrat; Auskunft nur Positivkatalog.
      P6  Modul geplant/aus: nichts geöffnet. P7 Mandantentrennung.
-   Schreibfälle im Prüfmodus (Registry-Kopie „vorlaeufig“ nur im Test), das Geschlossene mit der echten Registry.
+   Schreibfälle mit Registry-Kopie „vorlaeufig“ (echt seit 2026-12-02 ebenso), das Geschlossene (geplant) mit einer Registry-Kopie „geplant“.
    Teil B über die echten Handler (PUT /api/bestand und POST /api/bestand/teile).
    ========================================================================== */
 // zeit-ok: Der Server stempelt den Eintrag mit der echten Uhr (geprüft wird nur „nicht vor Testbeginn“), und das Tagesfenster des
@@ -35,6 +35,8 @@ import { BereichsProtokoll, BereichsErgaenzung } from "../src/module/bereichspla
 
 const MO = "2026-11-02", DI = "2026-11-03";
 const AKTIV = BRANCHENMODULE.map((x) => (x.id === "bereichsplan" ? { ...x, status: "vorlaeufig" } : x));
+/* Der inerte Fall: Registry-Kopie mit „geplant“ (echt ist das Modul seit 2026-12-02 „vorlaeufig“; der Codepfad bleibt fail-closed). */
+const GEPLANT = BRANCHENMODULE.map((x) => (x.id === "bereichsplan" ? { ...x, status: "geplant" } : x));
 const schreibeAls = (g, r, aendern) => schreibeAlsEcht(g, r, aendern, { liste: AKTIV });
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 const ALTEINTRAG = Object.freeze({ art: "eingeschaltet", modul: "bereichsplan", am: "2026-10-01T08:00:00.000Z", von: "l1" });
@@ -186,10 +188,13 @@ describe("Teil A — Schreibweg der Schichtverantwortung (zusammenfuehren)", () 
     expect(schreibeAls(bestand(), "SV", (m) => { eigene(m); m.bereichsPlan = { [`a1|${MO}`]: "b1" }; }).verweigert).toMatch(/einstellungen sind der Leitung vorbehalten/);
   });
 
-  it("P6: Registry echt (Modul „geplant“) → abgewiesen, kein Protokoll; Modul im Betrieb aus → ebenso", () => {
+  it("P6: Registry-Kopie „geplant“ → abgewiesen, kein Protokoll; Modul im Betrieb aus → ebenso; echte Registry (vorlaeufig) lässt die SV schreiben", () => {
     const g = bestand();
-    const r = schreibeAlsEcht(g, "SV", (m) => { m.bereichsPlan = { [`a1|${MO}`]: "b1" }; });
+    const r = schreibeAlsEcht(g, "SV", (m) => { m.bereichsPlan = { [`a1|${MO}`]: "b1" }; }, { liste: GEPLANT });
     expect(r.verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
+    const echt = schreibeAlsEcht(g, "SV", (m) => { m.bereichsPlan = { [`a1|${MO}`]: "b1" }; });
+    expect(echt.verweigert).toBeFalsy();
+    expect(echt.mandanten[0].bereichsPlan).toEqual({ [`a1|${MO}`]: "b1" });
     const aus = bestand();
     aus.mandanten[0].einstellungen.branchenmodule = { bereichsplan: { an: false, eingeschaltetAm: "2026-10-01T08:00:00.000Z" } };
     expect(schreibeAls(aus, "SV", (m) => { m.bereichsPlan = { [`a1|${MO}`]: "b1" }; }).verweigert).toBeTruthy();
@@ -468,11 +473,11 @@ describe("Teil E1 — Leitung und Planung (Betreiberentscheidung 2026-11-26; Inv
     }
   });
 
-  it("L8: Modul geplant (echte Registry) oder aus → Leitung/Planung abgewiesen, kein Eintrag; Ausnahmeweg Art. 17 → kein Zuordnungseintrag, eigene Spur", () => {
+  it("L8: Modul geplant (Registry-Kopie) oder aus → Leitung/Planung abgewiesen, kein Eintrag; Ausnahmeweg Art. 17 → kein Zuordnungseintrag, eigene Spur", () => {
     for (const r of ["LT", "PL"]) {
       const g = bestand();
       const vorher = kopie(g);
-      expect(schreibeAlsEcht(g, r, (m) => { m.bereichsPlan = { [`a1|${MO}`]: "b1" }; }).verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/);
+      expect(schreibeAlsEcht(g, r, (m) => { m.bereichsPlan = { [`a1|${MO}`]: "b1" }; }, { liste: GEPLANT }).verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/);
       expect(g).toEqual(vorher);
     }
     const EIN = "2026-10-01T08:00:00.000Z";

@@ -31,6 +31,8 @@ const BEREICHE_E2 = [{ id: "b3", name: "Station 3", soll: { F: 1 } }];
 const person = (id, extra = {}) => ({ id, vorname: "V", nachname: id, status: "aktiv", ...extra });
 
 const AKTIV = BRANCHENMODULE.map((x) => (x.id === "bereichsplan" ? { ...x, status: "vorlaeufig" } : x));
+/* Der inerte Fall: Registry-Kopie mit „geplant“ (echt ist das Modul seit 2026-12-02 „vorlaeufig“; der Codepfad bleibt fail-closed). */
+const GEPLANT = BRANCHENMODULE.map((x) => (x.id === "bereichsplan" ? { ...x, status: "geplant" } : x));
 /* WP-19 B1: Bei Status „geplant“ ist das Schreiben geschlossen. Die Schreibfälle laufen deshalb im Prüfmodus (Registry-Kopie
    „vorlaeufig“ nur im Test, über den echten zusammenfuehren); das Geschlossene prüft „WP-19 B1“ mit schreibeAlsEcht. */
 const schreibeAls = (g, r, aendern) => schreibeAlsEcht(g, r, aendern, { liste: AKTIV });
@@ -49,8 +51,8 @@ function bestand({ pakete = ["pflege"], an = true, plan = {} } = {}) {
 }
 
 describe("Registry und Katalog", () => {
-  it("Modul registriert, Pflege, „geplant“, mit vorläufiger Regel und Datenfeld", () => {
-    expect(modulVon("bereichsplan")).toMatchObject({ pakete: ["pflege"], status: "geplant", datenfelder: ["bereichsPlan"],
+  it("Modul registriert, Pflege, „vorlaeufig“ (Live-Aktivierung 2026-12-02), mit vorläufiger Regel und Datenfeld", () => {
+    expect(modulVon("bereichsplan")).toMatchObject({ pakete: ["pflege"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" }, datenfelder: ["bereichsPlan"],
       regelIds: ["BEREICH-BESETZUNG-01"] });
     expect(REGELN_BRANCHEN.find((r) => r.id === "BEREICH-BESETZUNG-01")).toMatchObject({ modul: "bereichsplan", pruefstatus: "provisional",
       hoechsteStufe: "hinweis", regelstand: null });
@@ -138,7 +140,8 @@ describe("Befunde (Hinweis, sperrt nie; inaktiv: keine)", () => {
     const a = person("a1");
     const plan = { [`a1|${MO}`]: "b1" };
     const art = (g, module) => bereichsplanBefunde(g.mandanten[0], F, MO, a, [a], opts({ module }));
-    expect(art(bestand({ plan }), undefined)).toEqual([]);
+    expect(art(bestand({ plan }), GEPLANT)).toEqual([]);
+    expect(art(bestand({ plan }), undefined).length).toBeGreaterThan(0);          // echte Registry (vorlaeufig): wirkt
     expect(art(bestand({ plan, an: false }), AKTIV)).toEqual([]);
     expect(art(bestand({ plan, pakete: [] }), AKTIV)).toEqual([]);
   });
@@ -152,12 +155,18 @@ describe("Schreibweg (Server) — Planung, Leitung und Schichtverantwortung (B2 
     const alt = { einheiten: [{ id: "e1", bereiche: [{ id: "b" }] }], bereichsPlan: { kaputt: 1 } };
     expect(bereichsplanZusammen(alt, alt).grund).toBeUndefined();
   });
-  it("WP-19 B1: bei Status „geplant“ speichert keine Rolle Zuordnungen oder Bereiche (Planung, Leitung, Kundenrolle, Schichtverantwortung)", () => {
+  it("WP-19 B1: bei Status „geplant“ (Registry-Kopie) speichert keine Rolle Zuordnungen oder Bereiche (Planung, Leitung, Kundenrolle, Schichtverantwortung)", () => {
     for (const r of ["PL", "LT", "KD", "SV"])
-      expect(schreibeAlsEcht(bestand(), r, (m) => { m.bereichsPlan = { [`a1|${MO}`]: "b1" }; }).verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/);
+      expect(schreibeAlsEcht(bestand(), r, (m) => { m.bereichsPlan = { [`a1|${MO}`]: "b1" }; }, { liste: GEPLANT }).verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/);
     for (const r of ["PL", "LT"])
-      expect(schreibeAlsEcht(bestand(), r, (m) => { m.einheiten[0].bereiche = [...m.einheiten[0].bereiche, { id: "b9", name: "Neu", soll: { F: 1 } }]; }).verweigert, r)
+      expect(schreibeAlsEcht(bestand(), r, (m) => { m.einheiten[0].bereiche = [...m.einheiten[0].bereiche, { id: "b9", name: "Neu", soll: { F: 1 } }]; }, { liste: GEPLANT }).verweigert, r)
         .toMatch(/wirkt in diesem Betrieb nicht/);
+  });
+  it("echte Registry (vorlaeufig): Modul an → Planung und Leitung speichern; Schalter aus oder Paket nicht gebucht → geschlossen", () => {
+    const zuord = (m) => { m.bereichsPlan = { [`a1|${MO}`]: "b1" }; };
+    for (const r of ["PL", "LT"]) expect(schreibeAlsEcht(bestand(), r, zuord).verweigert, r).toBeFalsy();
+    for (const g of [bestand({ an: false }), bestand({ pakete: [] })])
+      expect(schreibeAlsEcht(g, "PL", zuord).verweigert).toMatch(/wirkt in diesem Betrieb nicht|nur lesbar/);
   });
   it("Planung und Leitung speichern Bereiche und Zuordnungen; Fehlerhaftes wird abgewiesen", () => {
     for (const r of ["PL", "LT"]) {

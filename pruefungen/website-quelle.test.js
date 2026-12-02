@@ -254,7 +254,7 @@ describe("website-quelle W4: Pakete unter Zustand 5 ohne Preis und Schalter, fai
   });
 
   bauprobe("Sentinel-Gegenprobe: Zustand 5 für Sicherheitsdienst zeigt den Zielpreis an allen Ausgabestellen, andere Pakete nicht", () => {
-    const r = bauenMitQuelle((roh) => sentinelQuelle(roh).replace('"sicherheit": 1,', '"sicherheit": 5,'));
+    const r = bauenMitQuelle((roh) => sentinelQuelle(roh).replace('"sicherheit": 3,', '"sicherheit": 5,'));
     try {
       const n = (f) => (r.seiten[f].match(/97301/g) || []).length;
       expect(n("index.html"), "Startseite: Band und Karte").toBeGreaterThanOrEqual(2);
@@ -318,7 +318,7 @@ describe("website-quelle W4: Pakete unter Zustand 5 ohne Preis und Schalter, fai
   bauprobe("fail-closed: ein neues Paket ohne Eintrag und ungültige Zustandswerte (9, „5“, 5.0) bleiben ohne Preis und Schalter", () => {
     const r = bauenMitQuelle((roh) => {
       let q = roh.replace("\nROLLEN = [", '\nPAKETE.append(dict(id="neumodul", name="Neues Modul", zielpreis=49, band="x", kurz="Kurz", punkte=["P"]))\n\nROLLEN = [');
-      q = q.replace('"sicherheit": 1,', '"sicherheit": 9,').replace('"pflege": 1,', '"pflege": "5",').replace('"industrie": 1,', '"industrie": 5.0,');
+      q = q.replace('"sicherheit": 3,', '"sicherheit": 9,').replace('"pflege": 3,', '"pflege": "5",').replace('"industrie": 3,', '"industrie": 5.0,');
       expect(q).not.toBe(roh);
       return q;
     });
@@ -337,7 +337,7 @@ describe("website-quelle W4: Pakete unter Zustand 5 ohne Preis und Schalter, fai
 
   bauprobe("Gegenprobe: Zustand 5 für ein Paket zeigt Preis, Schalter und die Enterprise-Aussage (die Prüfung kann also rot werden)", () => {
     const r = bauenMitQuelle((roh) => {
-      const q = roh.replace('"sicherheit": 1,', '"sicherheit": 5,');
+      const q = roh.replace('"sicherheit": 3,', '"sicherheit": 5,');
       expect(q).not.toBe(roh);
       return q;
     });
