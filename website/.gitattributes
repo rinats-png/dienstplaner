@@ -5,3 +5,4 @@ assets/** -text
 build.py text eol=lf
 *.md text eol=lf
 DIST-SHA256 text eol=lf
+*.sh text eol=lf

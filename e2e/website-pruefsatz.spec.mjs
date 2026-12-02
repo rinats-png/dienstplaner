@@ -22,7 +22,6 @@ import {
 import { STUFEN, ZUSATZ_PLANER, paketeAngebot } from "../src/stufen.js";
 import { STANDORT_BAENDER } from "../src/standorte.js";
 import { PAKETE_ROH } from "../server/lib/paketliste.mjs";
-import { TESTTAGE } from "../server/lib/aufraeumen.mjs";
 import { V4_FARBEN } from "../src/v4/tokens.js";
 
 const HIER = path.dirname(fileURLToPath(import.meta.url));
@@ -215,7 +214,7 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
     for (const p of PFLICHT) expect(klartext(readFileSync(path.join(wurzel, p), "utf8")).length, p).toBeGreaterThan(500);
   });
 
-  test("Preise der Website = src/stufen.js und src/standorte.js (Stufen, Zusatz-Planer, Standortbänder, Testzeit)", () => {
+  test("Preise der Website = src/stufen.js und src/standorte.js (Stufen, Zusatz-Planer, Standortbänder); keine Testzeit-Zusage", () => {
     const w = websitePreise(wurzel);
     const app = Object.fromEntries(STUFEN.map((s) => [s.id, s.grund]));
     expect(w.stufen, "Grundgebühren Basis/Business/Enterprise").toEqual(app);
@@ -226,9 +225,9 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
     expect(w.rechner.baender, "Standortzuschläge (Rechner)").toEqual(baender);
     expect(w.rechner.stufen.map((s) => ({ id: s.id, grund: s.grund, planerInkl: s.planerInkl, standorteInkl: s.standorteInkl, paketeFrei: s.paketeFrei })))
       .toEqual(STUFEN.map((s) => ({ id: s.id, grund: s.grund, planerInkl: s.planerInklusive, standorteInkl: s.standorteInklusive, paketeFrei: s.paketeFrei })));
-    expect(w.testTage.length, "„N Tage testen“ kommt vor").toBeGreaterThan(0);
-    expect([...new Set(w.testTage)], "Testzeit").toEqual([TESTTAGE]);
-    expect(TESTTAGE).toBe(30);
+    /* Betreiberentscheidung CP-717-C2 (2026-12-01): vor der Markteinführung keine Testzeit-Zusage auf der Website, auch nicht
+       die TESTTAGE der Anwendung (server/lib/aufraeumen.mjs, Aufbewahrung selbst angelegter Testbetriebe). */
+    expect(w.testTage, "keine „N Tage testen“-Zusage").toEqual([]);
   });
 
   /* WEBSITE-W4 (Betreiberentscheidung 2026-11-24, P2-39 Option A; Befund F1 erledigt): Nach G9 bewirbt und berechnet die App
