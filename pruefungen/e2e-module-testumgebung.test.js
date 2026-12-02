@@ -229,6 +229,33 @@ describe("F: M-UI-2 — Rolle der Sitzung in den Moduloberflächen", () => {
   });
 });
 
+describe("G2: axe-Flächen der Spec der übrigen Module, eigene Räume", () => {
+  it("eindeutig, im Namensmuster, keine Überschneidung mit der ersten Spec, keine Ausnahme", async () => {
+    const namen = (datei, konst) => {
+      const q = lies(datei);
+      const block = new RegExp(`${konst} = Object\\.freeze\\(\\[([\\s\\S]*?)\\]\\)`).exec(q);
+      expect(block, datei).not.toBeNull();
+      const n = [...block[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+      for (const x of n) expect(q, x).toContain(`"${x}")`);
+      return n;
+    };
+    const a = namen("e2e/branchenmodule-ablauf.spec.mjs", "MODULE_FLAECHEN");
+    const b = namen("e2e/branchenmodule-rest.spec.mjs", "MODULE_REST_FLAECHEN");
+    expect(b.length).toBeGreaterThanOrEqual(4);
+    expect(new Set([...a, ...b]).size).toBe(a.length + b.length);
+    for (const x of b) expect(x).toMatch(/^module-[a-z0-9-]+$/);
+    const ausnahmen = JSON.parse(lies("e2e/axe-ausnahmen.json")).ausnahmen;
+    for (const x of ausnahmen) expect(b).not.toContain(x.flaeche);
+  });
+  it("die zweite Spec hat eigene Räume je Projekt", async () => {
+    const { moduleRaum } = await import("../e2e/module-testumgebung.mjs");
+    for (const p of MODULE_PROJEKTE) expect(moduleRaum(p, "rest")).not.toBe(moduleRaum(p));
+    expect(moduleRaum("1024x768")).toBe("e2e-module-1024x768");
+    expect(moduleRaum("1024x768", "rest")).toBe("e2e-module-rest-1024x768");
+    expect(lies("e2e/branchenmodule-rest.spec.mjs")).toContain("U.rest[testInfo.project.name]");
+  });
+});
+
 describe("G: axe-Flächen der Spec", () => {
   it("eindeutig, im Namensmuster, keine Ausnahme", async () => {
     const quelle = lies("e2e/branchenmodule-ablauf.spec.mjs");
