@@ -12,7 +12,7 @@ ersetzt kein Gate. „Belegt“ = am 2026-12-02 aus dem Repository oder der GitH
 | `integration/release-v4` | `0eb5cdc6` (2026-12-01), 106 Commits vor dem Kandidatenschnitt r1c (`cd8a8fe2`). Alle 13 Prüfjobs auf `0eb5cdc6` grün (Prüfung, Sicherheit, Lieferkette, Betrieb: Deploy-Skripte/Sicherung) |
 | Kandidat r1c | PR #717 (`release/rc-v4-r1c` → `main`), Entwurf, „Nicht mergen“, `freigabeBereit:false`; `deploy.yml` auf r1c am 2026-12-01: Gates grün, Jobs `bild` und `vps` übersprungen (also **kein Bild gebaut**, nichts ausgeliefert) |
 | Trockenlauf `release-kandidat.mjs` (Schnitt `0eb5cdc6`, Basis `274bfa0`, `v4-r1`) | Exit 0, `unterlagen-erzeugt`, 1959 Dateien, 82 kritische; G8: 16 und G9: 11 Annahmen-Kandidaten; keine nicht bewertbaren Gründe. Erzeugte Unterlagen liegen nur lokal im Scratchpad dieser Sitzung (nicht im Repo) und sind jederzeit mit demselben Aufruf reproduzierbar |
-| Offene PRs | 40 (u. a. #731, #730, #729, #727, #725, #723, #722, #718, #717, #707, #701, #699, #696, #694; Dependabot; ältere Entwürfe). Keiner davon ist als Deployment-Blocker belegt; Zuordnung der inhaltlich deploymentrelevanten in Abschnitt 4 |
+| Offene PRs | 44 (u. a. #731, #730, #729, #727, #725, #723, #722, #718, #717, #707, #701, #699, #696, #694; Dependabot; ältere Entwürfe). Keiner davon ist als Deployment-Blocker belegt; Zuordnung der inhaltlich deploymentrelevanten in Abschnitt 4 |
 | Von hier nicht prüfbar | GitHub-Umgebung `produktion`, Secrets/Variablen (`STAGING_GATE_AKTIV`, `DEPLOY_*`), Rulesets im Detail, VPS (Plattenplatz, Sicherung ≤ 26 h, Restore-Probe), IONOS-Zugang |
 
 ## 2. Empfehlung Zielstand
