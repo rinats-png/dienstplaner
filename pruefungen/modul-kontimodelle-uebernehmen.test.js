@@ -7,7 +7,7 @@
    B  Server: derselbe Schreibweg der Schichtmodelle — Leitung und Planung schreiben, Schichtverantwortung,
       Beschäftigte und Betriebsrat nicht; kein Tag einer Person ändert sein anzuwendendes Modell (keine Rückwirkung).
    C  Oberfläche: „Übernehmen“ nur bei wirkendem Modul, Recht und angebotener Pflege; mit echter Registry
-      („geplant“) nie. Status bleibt „geplant“.
+      („geplant“, Registry-Kopie) nie. Echt ist das Modul seit 2026-12-02 „vorlaeufig“.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
@@ -24,6 +24,8 @@ import { MODUL_OBERFLAECHEN } from "../src/module/index.js";
 const HEUTE = "2026-12-01";
 const MODELL = { tage: ["F", "F", "-", "-"], gruppen: 2, versatzTage: 2 };
 const LISTE = vorlaeufigListe("kontimodelle");
+/* Der inerte Fall: Registry-Kopie mit „geplant“ (Codepfad fail-closed). */
+const GEPLANT = BRANCHENMODULE.map((x) => (x.id === "kontimodelle" ? { ...x, status: "geplant" } : x));
 const fester = () => 0.5;
 const betrieb = (extra = {}) => {
   const g = branchenbestand({ pakete: ["industrie"], branchenmodule: schalterAn("kontimodelle") });
@@ -108,12 +110,19 @@ describe("C  Oberfläche", () => {
   it("mit Recht, wirkendem Modul (Prüfmodus) und angebotener Pflege: Übernehmen sichtbar", () => {
     expect(renderToStaticMarkup(h(KontiErgaenzung, { k: k(), dienstarten: {}, pflegeAn: true, liste: LISTE }))).toMatch(knopf);
   });
-  it("ohne Recht, ohne Pflege, ohne Aktion oder mit echter Registry („geplant“): nur rechnen", () => {
+  it("echte Registry (vorlaeufig), Modul an: Übernehmen sichtbar; Betrieb ohne Schalter oder ohne Paket: nur rechnen", () => {
+    expect(renderToStaticMarkup(h(KontiErgaenzung, { k: k(), dienstarten: {}, pflegeAn: true }))).toMatch(knopf);
+    const aus = branchenbestand({ pakete: ["industrie"], branchenmodule: {} }).mandanten[0];
+    expect(renderToStaticMarkup(h(KontiErgaenzung, { k: { ...k(), m: aus }, dienstarten: {}, pflegeAn: true }))).not.toMatch(knopf);
+    const ohnePaket = branchenbestand({ pakete: [], branchenmodule: schalterAn("kontimodelle") }).mandanten[0];
+    expect(renderToStaticMarkup(h(KontiErgaenzung, { k: { ...k(), m: ohnePaket }, dienstarten: {}, pflegeAn: true }))).not.toMatch(knopf);
+  });
+  it("ohne Recht, ohne Pflege, ohne Aktion oder mit Registry-Kopie „geplant“: nur rechnen", () => {
     expect(renderToStaticMarkup(h(KontiErgaenzung, { k: k((x) => x === "pattern.edit"), dienstarten: {}, pflegeAn: true, liste: LISTE }))).not.toMatch(knopf);
     expect(renderToStaticMarkup(h(KontiErgaenzung, { k: k(), dienstarten: {}, pflegeAn: false, liste: LISTE }))).not.toMatch(knopf);
     expect(renderToStaticMarkup(h(KontiErgaenzung, { k: { ...k(), akt: {} }, dienstarten: {}, pflegeAn: true, liste: LISTE }))).not.toMatch(knopf);
-    expect(renderToStaticMarkup(h(KontiErgaenzung, { k: k(), dienstarten: {}, pflegeAn: true }))).not.toMatch(knopf);
-    expect(renderToStaticMarkup(h(KontiErgaenzung, { k: k(), dienstarten: {}, pflegeAn: true }))).toMatch(/Kontischichtmodell/);
+    expect(renderToStaticMarkup(h(KontiErgaenzung, { k: k(), dienstarten: {}, pflegeAn: true, liste: GEPLANT }))).not.toMatch(knopf);
+    expect(renderToStaticMarkup(h(KontiErgaenzung, { k: k(), dienstarten: {}, pflegeAn: true, liste: GEPLANT }))).toMatch(/Kontischichtmodell/);
   });
   it("keine Erfolgsmeldung vor der Serverantwort (Review #726): „wird gespeichert“, nie „angelegt“", () => {
     const q = readFileSync(new URL("../src/module/kontimodelle-uebernehmen.js", import.meta.url), "utf8");
@@ -122,10 +131,10 @@ describe("C  Oberfläche", () => {
     expect(meldungen[0]).toMatch(/wird gespeichert/);
     expect(meldungen[0]).not.toMatch(/angelegt/);
   });
-  it("eingehängt über MODUL_OBERFLAECHEN; Registry unverändert „geplant“", () => {
+  it("eingehängt über MODUL_OBERFLAECHEN; Registry „vorlaeufig“ (Live-Aktivierung 2026-12-02)", () => {
     const e = MODUL_OBERFLAECHEN.find((x) => x.modul === "kontimodelle");
     expect(renderToStaticMarkup(e.ansicht(k()))).toMatch(/Kontischichtmodell/);
-    expect(modulVon("kontimodelle", BRANCHENMODULE).status).toBe("geplant");
-    expect(modulVon("kontimodelle", BRANCHENMODULE).abnahme).toBeUndefined();
+    expect(modulVon("kontimodelle", BRANCHENMODULE).status).toBe("vorlaeufig");
+    expect(modulVon("kontimodelle", BRANCHENMODULE).abnahme).toMatchObject({ datum: "2026-12-02" });
   });
 });

@@ -14,9 +14,10 @@
          nie auf „recht", nie ohne geprüfte Quelle, nie als Sperre.
      G5  Kein Modul führt eine Planungssperre ein.
      G6  Mitbestimmungsbestätigung beim Einschalten, protokolliert.
-     G8  Status ehrlich: Der Kern hebt kein Modul über „geplant".
+     G8  Status ehrlich: Jedes Modul trägt einen Status mit Abnahmenachweis; der Kern hebt keinen Status selbst.
 
-   Die echten Module sind „geplant" und lassen sich nicht einschalten. Für
+   Die echten Module sind seit der Betreiberentscheidung 2026-12-02 „vorlaeufig" (mit Abnahme) und einschaltbar;
+   „geplant" (nicht einschaltbar, wirkt nie) bleibt ein echter Codepfad und wird mit Registry-Kopien geprüft. Für
    Fälle, die ein einschaltbares Modul brauchen, nimmt der Test dieselbe
    Registry mit zwei Testmodulen (die Funktionen des Kerns nehmen die Liste
    als letzten Parameter). Über den Schreibweg des Servers (zusammenfuehren)
@@ -48,6 +49,8 @@ const TM = Object.freeze({ id: "testmodul", merkmal: "testmodul", name: "Testmod
   parameter: { intervall: { typ: "zahl", standard: 120, min: 15, max: 720, vorlaeufig: true } } });
 const TMB = Object.freeze({ ...TM, id: "testwache", merkmal: "testwache", name: "Testwache", mitbestimmung: true, datenfelder: ["testWache"], personenfelder: ["testWache"], parameter: {} });
 const LISTE = [...BRANCHENMODULE, TM, TMB];
+/* Der inerte Fall: Registry-Kopie, in der alle zwölf „geplant“ stehen (Codepfad fail-closed). */
+const ALLE_GEPLANT = BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));
 
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 const SITZ = { person: "l1" };
@@ -58,10 +61,22 @@ const GRUNDLAGE = "Betriebsvereinbarung Wachdokumentation vom 01.10.2026, § 3";
 const BEST = { bestaetigt: true, grundlage: GRUNDLAGE };
 
 /* ------------------------------------------------------------------------ */
-describe("G8 — Status ehrlich: der Kern hebt kein Modul über „geplant“", () => {
-  it("alle zwölf Module bleiben Lieferumfang, keines gestrichen, keines durch den Kern einschaltbar", () => {
+describe("G8 — Status ehrlich: alle zwölf vorlaeufig mit Abnahme (Betreiberentscheidung 2026-12-02); „geplant“ bleibt fail-closed", () => {
+  it("alle zwölf Module bleiben Lieferumfang, keines gestrichen, alle vorlaeufig mit Abnahme 2026-12-02", () => {
     expect(BRANCHENMODULE.map((x) => x.id).sort()).toEqual([...ZWOELF].sort());
-    for (const mod of BRANCHENMODULE) expect(mod.status, mod.id).toBe("geplant");
+    for (const mod of BRANCHENMODULE) {
+      expect(mod.status, mod.id).toBe("vorlaeufig");
+      expect(mod.abnahme, mod.id).toMatchObject({ datum: "2026-12-02" });
+    }
+  });
+  it("„geplant“ (Fixture) ist nie wirksam: nicht einschaltbar, wirkt nicht, auch bei Paket und Schalter an", () => {
+    expect([...BM.WIRKSAME_STATUS]).toEqual(["vorlaeufig", "freigegeben"]);
+    const m = betrieb(Object.fromEntries(ZWOELF.map((id) => [id, { an: true }])));
+    for (const id of ZWOELF) {
+      expect(BM.modulAktiv(m, id, ALLE_GEPLANT), id).toBe(false);
+      expect(BM.modulZustand(m, id, ALLE_GEPLANT), id).toBe("in-vorbereitung");
+    }
+    expect(BM.pruefeModulStatus(ALLE_GEPLANT)).toEqual([]);
   });
   it("„vorläufig“ oder „freigegeben“ nur mit Abnahmenachweis (19.13) — der Vertragsprüfer verlangt ihn", () => {
     expect(typeof BM.pruefeModulStatus).toBe("function");
@@ -71,10 +86,13 @@ describe("G8 — Status ehrlich: der Kern hebt kein Modul über „geplant“", 
     expect(BM.pruefeModulStatus([{ ...TM, abnahme: { datum: "2026-12-01", nachweis: "docs/acc45/wp19-13-nachweis.md" } }])).toEqual([]);
     expect(BM.pruefeModulStatus([{ ...TM, status: "freigegeben", abnahme: { datum: "2026-12-01" } }]).join("\n")).toMatch(/Abnahme/);
   });
-  it("Zustand je Modul für die Oberfläche: in Vorbereitung, nicht gebucht, aus, an", () => {
+  it("Zustand je Modul für die Oberfläche: in Vorbereitung (nur geplant), nicht gebucht, aus, an", () => {
     expect(typeof BM.modulZustand).toBe("function");
     const m = betrieb(undefined);
-    for (const id of ZWOELF) expect(BM.modulZustand(m, id), id).toBe("in-vorbereitung");
+    for (const id of ZWOELF) expect(BM.modulZustand(m, id, ALLE_GEPLANT), id).toBe("in-vorbereitung");
+    /* Echte Registry (vorlaeufig): Paket sicherheit gebucht, nicht eingeschaltet → aus; andere Pakete → nicht gebucht. */
+    for (const mod of BRANCHENMODULE) expect(BM.modulZustand(m, mod.id), mod.id).toBe(mod.pakete.includes("sicherheit") ? "aus" : "nicht-gebucht");
+    expect(BM.modulZustand(betrieb({ posten: { an: true } }), "posten")).toBe("an");
     expect(BM.modulZustand(m, "testmodul", LISTE)).toBe("aus");
     expect(BM.modulZustand({ ...m, pakete: [] }, "testmodul", LISTE)).toBe("nicht-gebucht");
     expect(BM.modulZustand(betrieb({ testmodul: { an: true } }), "testmodul", LISTE)).toBe("an");
@@ -139,7 +157,7 @@ describe("G2 — nur org.edit schaltet, serverseitig erzwungen", () => {
     expect(rund.verweigert).toBeFalsy();
     expect(rund.mandanten[0].einstellungen.branchenmodule).toEqual(gespeichert);
   });
-  it("Leitung und Kundenrolle: Regelwert zu einem Modul „geplant“ wird abgewiesen (L-2, Audit 24.11.)", () => {
+  it("Leitung und Kundenrolle: Regelwert zu einem Modul, das im Betrieb nicht wirkt (nicht eingeschaltet), wird abgewiesen (L-2, Audit 24.11.)", () => {
     for (const r of ["LT", "KD"]) {
       const g = branchenbestand({ pakete: ["sicherheit"] });
       const v = schreibeAls(g, r, (m) => {
@@ -310,7 +328,8 @@ describe("G3 — Abschalten: keine Löschung, kein Einfluss, nur lesbar", () => 
     expect(BM.modulNurLesen({ ...betrieb({ testmodul: { an: true, eingeschaltetAm: "t0" } }), pakete: [] }, "testmodul", LISTE)).toBe(true);
     expect(BM.modulNurLesen(betrieb({ testmodul: { an: true } }), "testmodul", LISTE)).toBe(false);
     expect(BM.modulNurLesen(betrieb(undefined), "testmodul", LISTE)).toBe(false);
-    expect(BM.modulNurLesen(betrieb({ posten: { an: true } }), "posten")).toBe(false);          // geplant, Entwicklungsstand
+    expect(BM.modulNurLesen(betrieb({ posten: { an: true } }), "posten")).toBe(false);          // echt vorlaeufig und an: wirkt, nicht nur lesbar
+    expect(BM.modulNurLesen(betrieb({ posten: { an: true } }), "posten", ALLE_GEPLANT)).toBe(false);   // geplant (Fixture), Entwicklungsstand
     expect(BM.modulNurLesen(betrieb({ posten: { an: false, eingeschaltetAm: "t0" } }), "posten")).toBe(true);
   });
   it("Moduldaten eines ausgeschalteten Moduls: Ändern und Löschen abgewiesen, Fehlen füllt der Server auf", () => {
