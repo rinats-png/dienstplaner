@@ -38,6 +38,9 @@ const PLANER_QUELLE = "server/lib/engine/planer.mjs";
 const echtFs = { tmpdir, realpath: (p) => realpathSync(p), lesen: (p) => readFileSync(p, "utf8") };
 /** Die entfallene Testfreigabe (bis 29.11.2026). */
 const ENTFALLEN = ["e2e/planer-testfreigabe.mjs", "e2e/planer-testfreigabe-haken.mjs", "e2e/planer-vite.config.mjs"];
+/** W-1 (Betreiberentscheidung 2026-11-30 19:32): die EINZIGE erlaubte Registrierung eines Lade-Hakens in e2e/ — Datei → Haken.
+    Synthetische Testumgebung der Branchenmodule (e2e/module-freigabe.mjs); keine allgemeine Lockerung. */
+const ERLAUBTE_HAKEN = Object.freeze({ "module-testfreigabe.mjs": "./module-testfreigabe-haken.mjs" });
 
 /* ------------------------------------------------------------------ 1 ------------------------------------------------------------------ */
 describe("1. Freigabe-Konstante (Betreiberauftrag 29./30.11.2026)", () => {
@@ -55,9 +58,40 @@ describe("1. Freigabe-Konstante (Betreiberauftrag 29./30.11.2026)", () => {
       expect(k in F, k).toBe(false);
     for (const n of readdirSync(path.join(WURZEL, "e2e"))) if (/\.(mjs|js)$/.test(n)) {
       const t = lies(`e2e/${n}`);
-      expect(/\bregister\(\s*["'`]/.test(t), `${n}: Lade-Haken`).toBe(false);
+      const haken = [...t.matchAll(/\bregister\(\s*["'`]([^"'`]*)["'`]/g)].map((x) => x[1]);
+      /* W-1 (Betreiberentscheidung 2026-11-30 19:32): genau EINE Ausnahme — der synthetische Haken der Modul-Testumgebung
+         (e2e/module-testfreigabe.mjs → ./module-testfreigabe-haken.mjs). Jeder andere Lade-Haken in e2e/ bleibt verboten. */
+      expect(haken, `${n}: Lade-Haken`).toEqual(Object.hasOwn(ERLAUBTE_HAKEN, n) ? [ERLAUBTE_HAKEN[n]] : []);
+      /* Der Austausch von PLANER_AN bleibt in JEDER Datei verboten, auch in der erlaubten. */
       expect(t.includes("export const PLANER_AN = true; /*"), `${n}: Austausch`).toBe(false);
+      expect(/PLANER_AN|engine\/planer\.mjs|planer\.mjs/.test(t) && /module-testfreigabe/.test(n), `${n}: Modul-Haken nennt den Planer`).toBe(false);
     }
+  });
+  it("W-1: die Ausnahmeliste hat genau einen Eintrag; der erlaubte Haken schreibt nur die Modul-Registry um, nie den Planer", () => {
+    expect(Object.entries(ERLAUBTE_HAKEN)).toEqual([["module-testfreigabe.mjs", "./module-testfreigabe-haken.mjs"]]);
+    const haken = lies("e2e/module-testfreigabe-haken.mjs");
+    const austausch = lies("e2e/module-freigabe.mjs");
+    for (const t of [haken, austausch, lies("e2e/module-testfreigabe.mjs")]) {
+      expect(t).not.toMatch(/PLANER_AN|PLANER_AGGREGATE_AN|engine\/planer|planeraggregate/);
+    }
+    /* Der Haken greift nur, wenn istRegistryModul zutrifft, und das Ziel ist genau server/lib/branchenmodule.mjs. */
+    expect(haken).toMatch(/if \(!istRegistryModul\(url, WURZEL\)\) return r;/);
+    expect(haken.match(/source:/g)).toHaveLength(1);
+    expect(austausch).toMatch(/path\.resolve\(wurzel, "server", "lib", "branchenmodule\.mjs"\)/);
+    expect(austausch.match(/path\.resolve\(wurzel,/g)).toHaveLength(1);
+  });
+  it("W-1 Mutationsprobe: ein zweiter Haken, ein anderes Ziel oder ein PLANER_AN-Austausch würden erkannt", () => {
+    const pruefe = (n, t) => {
+      const haken = [...t.matchAll(/\bregister\(\s*["'`]([^"'`]*)["'`]/g)].map((x) => x[1]);
+      const soll = Object.hasOwn(ERLAUBTE_HAKEN, n) ? [ERLAUBTE_HAKEN[n]] : [];
+      return JSON.stringify(haken) === JSON.stringify(soll) && !t.includes("export const PLANER_AN = true; /*");
+    };
+    const echt = lies("e2e/module-testfreigabe.mjs");
+    expect(pruefe("module-testfreigabe.mjs", echt)).toBe(true);
+    expect(pruefe("planer-testfreigabe.mjs", echt)).toBe(false);
+    expect(pruefe("module-testfreigabe.mjs", echt.replace("./module-testfreigabe-haken.mjs", "./planer-haken.mjs"))).toBe(false);
+    expect(pruefe("module-testfreigabe.mjs", `${echt}\nregister("./zweiter.mjs", import.meta.url);`)).toBe(false);
+    expect(pruefe("module-testfreigabe.mjs", `${echt}\n// export const PLANER_AN = true; /* x */`)).toBe(false);
   });
 });
 
