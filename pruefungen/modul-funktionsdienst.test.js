@@ -3,7 +3,7 @@
 
    Vorläufig nach der Entscheidungsmatrix: eigene Besetzung und Qualifikation
    je Bereich (F1 a), fehlende Besetzung und Qualifikation nur als Hinweis
-   (F2 a). Das Modul bleibt „geplant“; der Positivkatalog ist fail-closed.
+   (F2 a). Das Modul ist seit 2026-12-02 „vorlaeufig“; der Positivkatalog ist fail-closed.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
@@ -34,8 +34,8 @@ const qualGueltig = (_m, p, qid) => (p.qualifikationen || []).includes(qid);
 const opts = (extra = {}) => ({ auswerten: pruefeRegel, module: AKTIV, qualGueltig, heute: MO, ...extra });
 
 describe("Registry und Katalog", () => {
-  it("Modul registriert, Klinik, „geplant“, mit vorläufigen Regeln und den beiden Feldern", () => {
-    expect(modulVon("funktionsdienst")).toMatchObject({ pakete: ["klinik"], status: "geplant",
+  it("Modul registriert, Klinik, „vorlaeufig“ (Live-Aktivierung 2026-12-02), mit vorläufigen Regeln und den beiden Feldern", () => {
+    expect(modulVon("funktionsdienst")).toMatchObject({ pakete: ["klinik"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" },
       datenfelder: ["funktionsbereiche", "funktionsPlan"], sachfelder: ["funktionsbereiche"], personenfelder: ["funktionsPlan"],
       regelIds: ["FUNKTION-BESETZUNG-01", "FUNKTION-QUAL-01"] });
     for (const id of ["FUNKTION-BESETZUNG-01", "FUNKTION-QUAL-01"])

@@ -4,7 +4,7 @@
    Vorläufig nach der Entscheidungsmatrix: Stufen mit Faktor aus dem Tarif
    (R1 a), Arbeitszeit und Vergütung getrennt (R2 c), Rufbereitschaft eigene
    Art (R4 a), Höchstarbeitszeit nur mit Vorgabe des Betriebs (R4). Das Modul
-   bleibt „geplant“.
+   ist seit 2026-12-02 „vorlaeufig“.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
@@ -32,8 +32,8 @@ const TAG = "2026-11-02";
 const DIENST = (extra = {}) => ({ stufe: "B", beginn: "16:00", ende: "08:00", ...extra });
 
 describe("Registry, Katalog und Felder", () => {
-  it("Modul „geplant“ mit Klinik, Sach- und Personenfeld, Regel und Vorgabe 0 (aus)", () => {
-    expect(modulVon("bereitschaftsdienst")).toMatchObject({ pakete: ["klinik"], status: "geplant",
+  it("Modul „vorlaeufig“ (Live-Aktivierung 2026-12-02) mit Klinik, Sach- und Personenfeld, Regel und Vorgabe 0 (aus)", () => {
+    expect(modulVon("bereitschaftsdienst")).toMatchObject({ pakete: ["klinik"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" },
       datenfelder: ["bereitschaftStufen", "bereitschaft"], sachfelder: ["bereitschaftStufen"], personenfelder: ["bereitschaft"],
       regelIds: ["BEREIT-HOECHST-01"] });
     expect(modulVon("bereitschaftsdienst").parameter.hoechstArbeitszeitStunden).toMatchObject({ standard: 0, min: 0 });
@@ -46,7 +46,7 @@ describe("Registry, Katalog und Felder", () => {
     expect(BETRIEB.bereitschaft[1]).toBe("weg");                    // Betriebsrat nie
     expect(BETRIEB.bereitschaft[0].art).toBe("reduziert");        // Beschäftigte nur Eigenes (modul-rechte-wp19.test.js)
   });
-  it("Datenschutzgate: mit Personenfeld, Sachfeld, Ausnahmeweg und Schema verlässt das Modul „geplant“ ohne Befund", () => {
+  it("Datenschutzgate: mit Personenfeld, Sachfeld, Ausnahmeweg und Schema verlässt das Modul „geplant“ (Fixture; echt bereits vorlaeufig) ohne Befund", () => {
     const abgenommen = { ...modulVon("bereitschaftsdienst"), status: "vorlaeufig", abnahme: { datum: "2026-12-01", nachweis: "docs/acc45/x.md" } };
     expect(pruefeModulStatus([abgenommen])).toEqual([]);
     expect(pruefeModulStatus([{ ...abgenommen, berichtigungsWerte: undefined }]).join()).toMatch(/Wertschema/);

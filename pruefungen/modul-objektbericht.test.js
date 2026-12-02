@@ -29,8 +29,8 @@ const dienstzeit = (datum, dienst) => (dienst === "F" ? ["pers-anna-7x", "pers-b
 const bericht = (extra = {}) => objektberichtDaten(M, { objektId: "o1", von: TAG, bis: TAG, zugriff: "voll", dienstzeit, ...extra });
 
 describe("Registry (keine eigenen Betriebsfelder)", () => {
-  it("Modul „geplant“, nach Posten abhängig, ohne Datenfelder; Registry stimmig", () => {
-    expect(modulVon("objektbericht")).toMatchObject({ pakete: ["sicherheit"], status: "geplant", abhaengigVon: ["posten"], datenfelder: [] });
+  it("Modul „vorlaeufig“ (Live-Aktivierung), nach Posten abhängig, ohne Datenfelder; Registry stimmig", () => {
+    expect(modulVon("objektbericht")).toMatchObject({ pakete: ["sicherheit"], status: "vorlaeufig", abhaengigVon: ["posten"], datenfelder: [] });
     expect(pruefeModulRegistry()).toEqual([]);
     expect(BRANCHENMODULE.length).toBe(12);
   });

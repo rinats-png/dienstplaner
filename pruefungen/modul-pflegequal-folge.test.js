@@ -305,7 +305,7 @@ describe("AU-3: Vergleich unabhängig von der Schlüsselreihenfolge (Altbestand 
     const r = schreibeAls(g, "LT", (m) => { m.pflegeNiveaus = m.pflegeNiveaus.map(umgedreht); m.einstellungen = { ...m.einstellungen, ruhezeit: 12 }; });
     expect(abgewiesen(r), r && r.verweigert).toBe(false);
     expect(r.mandanten[0].einstellungen.ruhezeit).toBe(12);
-    const nein = schreibeAls(g, "LT", (m) => { m.pflegeNiveaus = m.pflegeNiveaus.map((n) => (n.id === "n-fk" ? { ...n, name: "FK" } : n)); });
+    const nein = schreibeAls(g, "LT", (m) => { m.pflegeNiveaus = m.pflegeNiveaus.map((n) => (n.id === ALT.id ? { ...n, versorgung: "ambulant" } : n)); });
     expect(abgewiesen(nein)).toBe(true);
   });
 });

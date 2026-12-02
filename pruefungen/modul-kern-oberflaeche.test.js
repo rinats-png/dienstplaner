@@ -6,7 +6,7 @@
      G6     Bestätigungsdialog mit dem Hinweis, dass er keine Mitbestimmung
             ersetzt.
      G9     Pakete werben nicht mit Modulen, die noch nicht nutzbar sind;
-            sie stehen dort „in Vorbereitung“ (aus dem Registry-Status).
+            sie stehen dort „in Vorbereitung“ (aus dem Registry-Status; seit 2026-12-02 sind alle zwölf vorlaeufig, also nichts mehr in Vorbereitung).
      G10    Bestehende Funktionen hängen an keinem der zwölf Module.
      Einhängepunkte: src/module/index.js ist die eine Liste; App.jsx liest
             sie an genau einer Stelle (Komponente BranchenModule).
@@ -19,7 +19,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PAKETE } from "../src/stufen.js";
+import { PAKETE, paketeAngebot } from "../src/stufen.js";
+import { inVorbereitungModule } from "../server/lib/paketliste.mjs";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { appQuelle } from "./app-quelle.js";
 import { berlinZeitpunkt } from "../server/lib/zeiterfassung.mjs";
@@ -31,6 +32,8 @@ const HIER = path.dirname(fileURLToPath(import.meta.url));
 const lies = (datei) => readFileSync(path.join(HIER, "..", datei), "utf8");
 const APP = lies("src/App.jsx");
 const ZWOELF = BRANCHENMODULE.map((x) => x.id);
+/* Der inerte Fall: Registry-Kopie, in der alle zwölf „geplant“ stehen (echt sind sie seit 2026-12-02 „vorlaeufig“; der Codepfad bleibt fail-closed). */
+const ALLE_GEPLANT = BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));
 const JSX_MODULE = ["posten", "wachbuch", "objektbericht", "bereitschaftsdienst", "funktionsdienst", "rotation", "pflegequal", "bereichsplan", "geteilterdienst", "anlagen", "maschinenqual", "kontimodelle"];
 
 /* Neue Dateien des Kerns — fehlen sie, ist jeder Fall damit rot, nicht die ganze Datei. */
@@ -81,10 +84,18 @@ describe("G9 — Pakete werben nur mit Nutzbarem; Module „in Vorbereitung“",
       expect(p.inVorbereitung, p.id).toEqual(geplant.map((x) => x.id));
     }
   });
-  it("die Kennzeichnung folgt dem Registry-Status, nicht einer zweiten Liste", () => {
+  it("die Kennzeichnung folgt dem Registry-Status, nicht einer zweiten Liste: echt (alle vorlaeufig) nichts in Vorbereitung", () => {
     const S = /** @type {any} */ (PAKETE);
-    expect(S.find((p) => p.id === "industrie").inVorbereitung).toEqual(["anlagen", "maschinenqual", "kontimodelle"]);
-    expect(S.find((p) => p.id === "kern").inVorbereitung || []).toEqual([]);
+    for (const p of S) expect(p.inVorbereitung || [], p.id).toEqual([]);
+    expect(S.find((p) => p.id === "industrie").beschreibung).not.toMatch(/In Vorbereitung/);
+  });
+  it("Fixture alle zwölf „geplant“: die Pakete führen ihre Module wieder unter „In Vorbereitung“ (Codepfad bleibt fail-closed)", () => {
+    const S = /** @type {any} */ (PAKETE);
+    const ids = (id) => inVorbereitungModule(S.find((p) => p.id === id), ALLE_GEPLANT).map((x) => x.id);
+    expect(ids("industrie")).toEqual(["anlagen", "maschinenqual", "kontimodelle"]);
+    expect(ids("kern")).toEqual([]);
+    for (const p of S.filter((x) => !x.pflicht)) expect(ids(p.id), p.id).toEqual(BRANCHENMODULE.filter((x) => p.merkmale.includes(x.merkmal)).map((x) => x.id));
+    expect(paketeAngebot(ALLE_GEPLANT).find((p) => p.id === "industrie").inVorbereitung).toHaveLength(3);
   });
   it("Preise und Merkmale bleiben (keine Zahlungs- oder Paywall-Änderung)", () => {
     expect(PAKETE.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis, p.merkmale.length])).toEqual([
@@ -121,9 +132,21 @@ describe("Einhängepunkte: src/module/index.js", () => {
     expect(IDX.pruefeOberflaechen([{ modul: "gibtsnicht", ort: "betrieb", titel: "x", ansicht: () => null }]).join()).toMatch(/gibtsnicht/);
     expect(IDX.pruefeOberflaechen([{ modul: "posten", ort: "irgendwo", titel: "x", ansicht: () => null }]).join()).toMatch(/irgendwo/);
   });
-  it("geplante Module zeigen keine Oberfläche — auch eingeschaltet nicht", () => {
+  it("geplante Module (Fixture-Liste) zeigen keine Oberfläche — auch eingeschaltet nicht", () => {
     const m = { pakete: ["sicherheit", "industrie"], einstellungen: { branchenmodule: Object.fromEntries(ZWOELF.map((id) => [id, { an: true }])) } };
-    for (const ort of IDX.EINHAENGEORTE) expect(IDX.oberflaechenFuer(m, ort, { darf: () => true }), ort).toEqual([]);
+    for (const ort of IDX.EINHAENGEORTE) expect(IDX.oberflaechenFuer(m, ort, { darf: () => true, liste: ALLE_GEPLANT }), ort).toEqual([]);
+  });
+  it("echte Registry (alle vorlaeufig): eingeschaltete Module gebuchter Pakete zeigen ihre Oberfläche; Schalter aus oder Paket nicht gebucht: keine", () => {
+    const an = Object.fromEntries(ZWOELF.map((id) => [id, { an: true, mitbestimmung: { bestaetigtAm: "2026-12-02T08:00:00.000Z", bestaetigtVon: "l1", grundlage: "Test" } }]));
+    const m = { pakete: ["sicherheit", "industrie"], einstellungen: { branchenmodule: an } };
+    const gebucht = new Set(BRANCHENMODULE.filter((x) => x.pakete.some((p) => m.pakete.includes(p))).map((x) => x.id));
+    const gezeigt = new Set(IDX.EINHAENGEORTE.flatMap((ort) => IDX.oberflaechenFuer(m, ort, { darf: () => true }).filter((x) => x.modus === "aktiv").map((x) => x.eintrag.modul)));
+    expect(gezeigt.size).toBeGreaterThan(0);
+    for (const id of gezeigt) expect(gebucht.has(id), `${id} ohne gebuchtes Paket gezeigt`).toBe(true);
+    const aus = { pakete: ["sicherheit", "industrie"], einstellungen: { branchenmodule: {} } };
+    for (const ort of IDX.EINHAENGEORTE) expect(IDX.oberflaechenFuer(aus, ort, { darf: () => true }).filter((x) => x.modus === "aktiv"), ort).toEqual([]);
+    const ohnePaket = { pakete: [], einstellungen: { branchenmodule: an } };
+    for (const ort of IDX.EINHAENGEORTE) expect(IDX.oberflaechenFuer(ohnePaket, ort, { darf: () => true }).filter((x) => x.modus === "aktiv"), ort).toEqual([]);
   });
   it("aktiv: „aktiv“; ausgeschaltet mit Daten: „nur lesen“ nur mit export.data; ohne Daten: nichts", () => {
     const liste = BRANCHENMODULE.map((x) => (x.id === "posten" ? { ...x, status: "vorlaeufig" } : x));
@@ -144,12 +167,23 @@ describe("Einhängepunkte: src/module/index.js", () => {
 
 /* ------------------------------------------------------------------------ */
 describe("G1/G2/G6 — Einschalt-Oberfläche (BranchenModule)", () => {
-  it("Leitung: alle zwölf Module mit ehrlichem Stand; geplante „in Vorbereitung“ ohne Schalter", () => {
+  it("Leitung: alle zwölf Module mit ehrlichem Stand; geplante (Fixture-Liste) „in Vorbereitung“ ohne Schalter", () => {
+    const sitz = sitzFuer(betrieb(), "leitung");
+    const t = text(h(KERN.BranchenModule, { sitz, akt, darf: () => true, liste: ALLE_GEPLANT }));
+    for (const mod of BRANCHENMODULE) expect(t, mod.id).toContain(mod.name);
+    expect((t.match(/in Vorbereitung/g) || []).length).toBeGreaterThanOrEqual(12);
+    expect(renderToStaticMarkup(h(KERN.BranchenModule, { sitz, akt, darf: () => true, liste: ALLE_GEPLANT }))).not.toMatch(/>Einschalten</);
+  });
+  it("Leitung, echte Registry (alle vorlaeufig): nichts „noch nicht einschaltbar“; gebuchte Module aus mit Schalter, nicht gebuchte „Paket nicht gebucht“ ohne Schalter", () => {
     const sitz = sitzFuer(betrieb(), "leitung");
     const t = text(h(KERN.BranchenModule, { sitz, akt, darf: () => true }));
     for (const mod of BRANCHENMODULE) expect(t, mod.id).toContain(mod.name);
-    expect((t.match(/in Vorbereitung/g) || []).length).toBeGreaterThanOrEqual(12);
-    expect(renderToStaticMarkup(h(KERN.BranchenModule, { sitz, akt, darf: () => true }))).not.toMatch(/>Einschalten</);
+    expect(t).not.toMatch(/noch nicht einschaltbar/);
+    expect(t).toMatch(/Paket nicht gebucht/);
+    expect(t).toContain("Stand: aus");
+    expect(renderToStaticMarkup(h(KERN.BranchenModule, { sitz, akt, darf: () => true }))).toMatch(/>Einschalten</);
+    const planung = renderToStaticMarkup(h(KERN.BranchenModule, { sitz: sitzFuer(betrieb(), "planer"), akt, darf: (r) => r !== "org.edit" }));
+    expect(planung).not.toMatch(/>Einschalten</);
   });
   it("Leitung mit einschaltbarem, mitbestimmungsrelevantem Modul: Bestätigung mit dem Hinweis „ersetzt keine Mitbestimmung“", () => {
     const liste = BRANCHENMODULE.map((x) => (x.id === "wachbuch" ? { ...x, status: "vorlaeufig" } : x));

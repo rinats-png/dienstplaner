@@ -3,7 +3,7 @@
 
    Betreiberentscheidung 2026-11-30, Option A: vollständige Berichtigung statt „nur Löschung“, kein bloßes
    Registry-Merkmal. Ein Eintrag im Postenplan ist eine Posten-Kennung oder eine Liste von Abschnitten
-   [{ posten }, { ab: "HH:MM", posten }, …] (modul-posten.mjs). Der Status bleibt `geplant`, ohne `abnahme`.
+   [{ posten }, { ab: "HH:MM", posten }, …] (modul-posten.mjs). Der Status ist seit 2026-12-02 `vorlaeufig` (mit `abnahme`).
 
      T  Textform: postenWertText / postenWertAusText (Form W1/W13, Rundweg, Negativfälle)
      R  Registry: ausnahmeUi gesetzt; Wertschema bekannterPostenOderWechsel; Prüfmodus ohne Blocker; Mutation
@@ -99,14 +99,19 @@ describe("T — Textform der Postenplan-Einträge", () => {
 });
 
 /* ======================================================================== */
-describe("R — Registry: posten trägt ausnahmeUi mit Wertschema für Abschnittslisten; Status unverändert", () => {
-  it("ausnahmeUi gesetzt, Status geplant, keine abnahme, eingefroren", () => {
+describe("R — Registry: posten trägt ausnahmeUi mit Wertschema für Abschnittslisten; Status „vorlaeufig“ (Live-Aktivierung)", () => {
+  it("ausnahmeUi gesetzt, Status vorlaeufig mit Abnahme, eingefroren", () => {
     const P = BM.modulVon("posten");
     expect(P.ausnahmeUi).toBe(true);
-    expect(P.status).toBe("geplant");
-    expect(P.abnahme).toBeUndefined();
+    expect(P.status).toBe("vorlaeufig");
+    expect(P.abnahme).toMatchObject({ datum: "2026-12-02" });
     expect(Object.isFrozen(P)).toBe(true);
-    expect(BM.modulAktiv({ pakete: ["sicherheit"], einstellungen: { branchenmodule: { posten: { an: true } } } }, "posten")).toBe(false);
+    expect(BM.modulAktiv({ pakete: ["sicherheit"], einstellungen: { branchenmodule: { posten: { an: true } } } }, "posten")).toBe(true);
+    /* Wirkung bleibt je Betrieb: ohne Paket oder ohne Schalter wirkt das Modul nicht; mit Status „geplant“ (Fixture) nie. */
+    expect(BM.modulAktiv({ pakete: [], einstellungen: { branchenmodule: { posten: { an: true } } } }, "posten")).toBe(false);
+    expect(BM.modulAktiv({ pakete: ["sicherheit"], einstellungen: { branchenmodule: {} } }, "posten")).toBe(false);
+    const geplant = BM.BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));
+    expect(BM.modulAktiv({ pakete: ["sicherheit"], einstellungen: { branchenmodule: { posten: { an: true } } } }, "posten", geplant)).toBe(false);
   });
   it("Wertschema: bekannte Kennung oder gültiger Wechsel aus bekannten Posten — sonst nein", () => {
     const s = BM.modulVon("posten").berichtigungsWerte.postenPlan;

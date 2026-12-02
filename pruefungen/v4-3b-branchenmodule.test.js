@@ -240,10 +240,21 @@ describe("V4-3b Branchenmodule: Darstellung (echte Komponente BranchenModule)", 
     expect(s).toContain("border:1px solid currentColor;border-radius:var(--v4-r-klein);padding:12px");
   });
 
-  it("Modulzeilen (Registry „geplant“, wie im Betrieb sichtbar): je Modul ein article mit Stufe klein, Texte unverändert", () => {
+  it("Modulzeilen (echte Registry, alle Module vorläufig aktiviert, Stand 2026-12-02): je Modul ein article mit Stufe klein; keine Zeile „in Vorbereitung“", () => {
     const s = rendere(BRANCHENMODULE);
-    expect(s).toContain("Keine Moduloberfläche: Kein Branchenmodul wirkt in diesem Betrieb.");
     for (const mod of BRANCHENMODULE) {
+      const a = new RegExp(`<article style="([^"]*)" aria-label="${alsRe(mod.name)}">`).exec(s);
+      expect(a, mod.name).not.toBeNull();
+      expect(a[1], mod.name).toContain("border-radius:var(--v4-r-klein)");
+    }
+    expect(s).not.toContain("in Vorbereitung — noch nicht einschaltbar");
+  });
+
+  it("Modulzeilen (Fixture: alle Module „geplant“, Registry-Stand vor 2026-12-02): je Modul ein article mit Stufe klein, Texte unverändert", () => {
+    const geplant = BRANCHENMODULE.map((m) => { const { abnahme, ...rest } = m; return { ...rest, status: "geplant" }; });
+    const s = rendere(geplant);
+    expect(s).toContain("Keine Moduloberfläche: Kein Branchenmodul wirkt in diesem Betrieb.");
+    for (const mod of geplant) {
       const a = new RegExp(`<article style="([^"]*)" aria-label="${alsRe(mod.name)}">`).exec(s);
       expect(a, mod.name).not.toBeNull();
       expect(a[1], mod.name).toContain("border-radius:var(--v4-r-klein)");

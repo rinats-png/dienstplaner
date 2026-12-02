@@ -5,7 +5,7 @@
    Nutzerentscheidung): T1 a — Ruhezeit ab Ende des zweiten Abschnitts, die
    Lücke ist keine Ruhezeit; T2 b — Höchstspanne trägt der Betrieb ein
    (Vorgabe: keine Grenze); T3 a — Kommen/Gehen je Abschnitt. Das Modul
-   bleibt „geplant"; ein inaktives Modul erzeugt keine Befunde.
+   ist seit 2026-12-02 „vorlaeufig"; ein inaktives Modul (auch „geplant“ als Fixture) erzeugt keine Befunde.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
@@ -28,6 +28,8 @@ const FRUEH = { id: "F", name: "Früh", start: "06:00", ende: "14:00" };
 const SPAET = { id: "S", name: "Spät", start: "14:00", ende: "22:00" };
 
 const AKTIV = BRANCHENMODULE.map((x) => (x.id === "geteilterdienst" ? { ...x, status: "vorlaeufig" } : x));
+/* Der inerte Fall: Registry-Kopie mit „geplant“ (echt ist das Modul seit 2026-12-02 „vorlaeufig“; der Codepfad bleibt fail-closed). */
+const GEPLANT = BRANCHENMODULE.map((x) => (x.id === "geteilterdienst" ? { ...x, status: "geplant" } : x));
 const betrieb = ({ an = true, pakete = ["klinik"], hoechstSpanne } = {}) => {
   const parameter = hoechstSpanne === undefined ? undefined : { hoechstSpanneStunden: hoechstSpanne };
   const m = branchenbestand({ pakete, branchenmodule: an ? { geteilterdienst: parameter ? { an: true, parameter } : { an: true } } : {} }).mandanten[0];
@@ -36,8 +38,8 @@ const betrieb = ({ an = true, pakete = ["klinik"], hoechstSpanne } = {}) => {
 const opts = (extra = {}) => ({ auswerten: pruefeRegel, module: AKTIV, ...extra });
 
 describe("Registry und Katalog", () => {
-  it("Modul registriert, Klinik, „geplant“, mit zwei vorläufigen Regeln", () => {
-    expect(modulVon("geteilterdienst")).toMatchObject({ pakete: ["klinik"], status: "geplant",
+  it("Modul registriert, Klinik, „vorlaeufig“ (Live-Aktivierung 2026-12-02), mit zwei vorläufigen Regeln", () => {
+    expect(modulVon("geteilterdienst")).toMatchObject({ pakete: ["klinik"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" },
       regelIds: ["GETEILT-RUHE-01", "GETEILT-SPANNE-01"] });
     expect(modulVon("geteilterdienst").parameter.hoechstSpanneStunden).toMatchObject({ typ: "zahl", standard: 0, vorlaeufig: true });
     for (const id of ["GETEILT-RUHE-01", "GETEILT-SPANNE-01"])
@@ -141,7 +143,8 @@ describe("Befunde (Hinweis, sperrt nie; inaktiv: keine)", () => {
   it("inaktives Modul erzeugt keine Befunde — geplant, ausgeschaltet, ohne Paket", () => {
     const spaet = { ...GET, zweiterAbschnitt: { start: "15:00", ende: "23:00" } };
     const art = (m, module) => geteilterdienstBefunde({ ...m, dienstarten: [spaet, FRUEH] }, spaet, MO, { auswerten: pruefeRegel, module, person: {}, dienstAm: dienstAmMit("F") });
-    expect(art(betrieb(), undefined)).toEqual([]);
+    expect(art(betrieb(), GEPLANT)).toEqual([]);
+    expect(art(betrieb(), undefined).length).toBeGreaterThan(0);          // echte Registry (vorlaeufig): wirkt
     expect(art(betrieb({ an: false }), AKTIV)).toEqual([]);
     expect(art(betrieb({ pakete: [] }), AKTIV)).toEqual([]);
   });
@@ -153,10 +156,16 @@ describe("Schreibweg (Server)", () => {
     expect(geteilterdienstZusammen({}).grund).toBeUndefined();
     expect(geteilterdienstZusammen({ dienstarten: [{ ...GET, zweiterAbschnitt: { start: "09:00", ende: "12:00" } }] }).grund).toMatch(/Geteilt/);
   });
-  it("WP-19 B1: bei Status „geplant“ speichert keine Rolle einen zweiten Abschnitt; Dienstarten ohne zweiten Abschnitt bleiben frei", () => {
+  it("WP-19 B1: bei Status „geplant“ (Registry-Kopie) speichert keine Rolle einen zweiten Abschnitt; Dienstarten ohne zweiten Abschnitt bleiben frei", () => {
     const g = branchenbestand({ pakete: ["klinik"], branchenmodule: schalterAn("geteilterdienst") });
-    for (const r of ["LT", "KD", "PL"]) expect(schreibeAls(g, r, (m) => { m.dienstarten = [...m.dienstarten, GET]; }).verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/);
-    expect(schreibeAls(g, "LT", (m) => { m.dienstarten = [...m.dienstarten, { ...GET, id: "N", zweiterAbschnitt: null }]; }).verweigert).toBeFalsy();
+    for (const r of ["LT", "KD", "PL"]) expect(schreibeAls(g, r, (m) => { m.dienstarten = [...m.dienstarten, GET]; }, { liste: GEPLANT }).verweigert, r).toMatch(/wirkt in diesem Betrieb nicht/);
+    expect(schreibeAls(g, "LT", (m) => { m.dienstarten = [...m.dienstarten, { ...GET, id: "N", zweiterAbschnitt: null }]; }, { liste: GEPLANT }).verweigert).toBeFalsy();
+  });
+  it("echte Registry (vorlaeufig): Modul an → zweiter Abschnitt wird gespeichert; Schalter aus oder Paket nicht gebucht → geschlossen", () => {
+    const neu = (m) => { m.dienstarten = [...m.dienstarten, GET]; };
+    expect(schreibeAls(branchenbestand({ pakete: ["klinik"], branchenmodule: schalterAn("geteilterdienst") }), "LT", neu).verweigert).toBeFalsy();
+    expect(schreibeAls(branchenbestand({ pakete: ["klinik"], branchenmodule: {} }), "LT", neu).verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
+    expect(schreibeAls(branchenbestand({ pakete: [], branchenmodule: schalterAn("geteilterdienst") }), "LT", neu).verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
   });
   it("über den Serverweg (Prüfmodus „vorlaeufig“, Modul an): Leitung speichert einen gültigen, ein fehlerhafter wird abgewiesen", () => {
     const g = branchenbestand({ pakete: ["klinik"], branchenmodule: schalterAn("geteilterdienst") });
