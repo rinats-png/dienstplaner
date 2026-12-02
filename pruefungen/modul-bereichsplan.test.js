@@ -8,7 +8,7 @@
    Schlüssel „personId|Tag" → Bereich), die Schichtverantwortung nur im
    eigenen Bereich am Tag; B3 a — dasselbe Modul für die Wachabteilung im
    Rettungsdienst. Unterbesetzung eines Bereichs ist ein Hinweis. Das Modul
-   bleibt „geplant"; ein inaktives Modul erzeugt keine Befunde.
+   ist seit 2026-12-02 „vorlaeufig"; ein inaktives Modul (auch „geplant“ als Fixture) erzeugt keine Befunde.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";

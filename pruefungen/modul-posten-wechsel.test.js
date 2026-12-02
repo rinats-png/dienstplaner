@@ -352,9 +352,22 @@ describe("Teil B — Server (W2, W3, W7–W9)", () => {
       expect(gespeichert[`a1|${T}`], r).toBeUndefined();
     }
   });
-  it("Modul „geplant“ (echte Registry): auch die Leitung legt keinen Wechsel an", () => {
-    const v = schreibeAlsEcht(gesamt(), "LT", (m) => { m.postenPlan = { [`a1|${T}`]: WECHSEL }; });
+  it("Status „geplant“ (Fixture): auch die Leitung legt keinen Wechsel an", () => {
+    const GEPLANT = BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));
+    const v = schreibeAlsEcht(gesamt(), "LT", (m) => { m.postenPlan = { [`a1|${T}`]: WECHSEL }; }, { liste: GEPLANT });
     expect(v && v.verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
+  });
+  it("Live-Aktivierung (echte Registry „vorlaeufig“): die Leitung legt einen Wechsel nur an, wenn der Betrieb Paket und Schalter hat", () => {
+    const an = schreibeAlsEcht(gesamt(), "LT", (m) => { m.postenPlan = { [`a1|${T}`]: WECHSEL }; });
+    expect(an && an.verweigert).toBeFalsy();
+    expect(an.mandanten[0].postenPlan[`a1|${T}`]).toEqual(WECHSEL);
+    const aus = gesamt(); aus.mandanten[0].einstellungen.branchenmodule = {};
+    const ungebucht = gesamt(); ungebucht.mandanten[0].pakete = [];
+    for (const g of [aus, ungebucht]) {
+      const v = schreibeAlsEcht(g, "LT", (m) => { m.postenPlan = { [`a1|${T}`]: WECHSEL }; });
+      expect(v && v.verweigert).toBeTruthy();
+    }
+    expect(schreibeAlsEcht(aus, "LT", (m) => { m.postenPlan = { [`a1|${T}`]: WECHSEL }; }).verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
   });
   it("Sicht (W9): Beschäftigte sehen den eigenen Wechsel und die Objekte aller Abschnitte; Betriebsrat nichts", () => {
     const g = gesamt({ [`a1|${T}`]: W("pf", ["10:00", "tor"]), [`x9|${T}`]: "st" });

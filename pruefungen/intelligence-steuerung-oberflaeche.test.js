@@ -1,7 +1,9 @@
 /* ==========================================================================
    WP-I16 — Transparenzansicht und Oberfläche „Intelligence: Steuerung und Transparenz“
 
-   - Prozessschalter aus (Vorgabe, nicht verdrahtet): je Rolle nur „nicht verfügbar“, keine Funktionsliste,
+   - Prozessschalter an (Vorgabe seit der Betreiberentscheidung 2026-12-02): je Rolle das Steuerungspanel — Leitung: Absicht
+     (Hauptschalter), Betriebsratsfrage, Pause aufheben; Betriebsrat: Pause setzen; Planung: nur lesen
+   - Prozessschalter aus (ausdrücklich übergeben, fail closed): je Rolle nur „nicht verfügbar“, keine Funktionsliste,
      keine „KI“-Behauptung; Beschäftigte, Schichtverantwortung, Betreiber: nichts
    - Prozessschalter an: Leitung bedient (und hebt die Pause auf), Betriebsrat setzt nur die Pause (Variante A), Planung liest
    - Transparenz: Funktionen, Zustand, Wer/Wann (nur Rolle), Datenkategorien aus der Positivliste — kein Dateninhalt
@@ -36,13 +38,50 @@ const AKT = { setzeKiSteuerung: () => {}, setzeKiPause: () => {} };
 const rendere = (rolle, prozess, einstellungen) => renderToStaticMarkup(h(KiSteuerung, { sitz: sitz(rolle, einstellungen), akt: AKT, ...(prozess === undefined ? {} : { prozess }) }));
 const knoepfe = (html) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
 
-describe("Vorgabe: Prozessschalter aus", () => {
-  it("die Oberfläche steht auf „aus“ (nicht verdrahtet)", () => {
-    expect(KI_STEUERUNG_PROZESS).toBe("aus");
+describe("Vorgabe: Prozessschalter an (Betreiberentscheidung 2026-12-02)", () => {
+  it("die Oberfläche steht auf „an“ (sichtbar; die Wirkung bleibt je Betrieb an Absicht, Betriebsratsfrage und Pause gebunden)", () => {
+    expect(KI_STEUERUNG_PROZESS).toBe("an");
   });
   for (const rolle of TRANSPARENZ_ROLLEN) {
-    it(`${rolle}: nur „nicht verfügbar“ — keine Funktionsliste, keine Schalter, keine „KI“-Behauptung`, () => {
+    it(`${rolle}: ohne ausdrücklichen Prozess zeigt die Oberfläche das Panel statt „nicht verfügbar“`, () => {
       const html = rendere(rolle);
+      expect(html).toBe(rendere(rolle, "an"));
+      expect(html).toContain(KI_STEUERUNG_TEXTE.titel);
+      expect(html).toContain(KI_STEUERUNG_TEXTE.haupt);
+      expect(html).toContain(KI_STEUERUNG_TEXTE.frage);
+      expect(html).toContain(KI_STEUERUNG_TEXTE.pause);
+      expect(html).not.toContain(KI_STEUERUNG_TEXTE.nichtVerfuegbarText);
+    });
+  }
+  it("Leitung: Absicht (Hauptschalter), Frage nach dem Betriebsrat, Pause aufheben; Betriebsrat: nur Pause setzen (ohne laufende Pause); Planung: nur lesen", () => {
+    const frei = { kiSteuerung: { ...STAND.kiSteuerung, pause: { aktiv: false, am: "2026-11-12T08:00:00.000Z", vonRolle: "leitung" } } };
+    const lt = rendere("leitung");
+    expect(lt).toContain('role="switch"');
+    expect(knoepfe(lt)).toEqual(expect.arrayContaining(["Ja", "Nein", KI_STEUERUNG_TEXTE.pauseAufheben]));
+    expect(knoepfe(rendere("betriebsrat", undefined, frei))).toEqual([KI_STEUERUNG_TEXTE.pauseSetzen]);
+    const pl = rendere("planer");
+    expect(knoepfe(pl)).toEqual([]);
+    expect(pl).not.toContain('role="switch"');
+    expect(pl).toContain(KI_STEUERUNG_TEXTE.nurLesen);
+  });
+  it("ohne Absicht und ohne Antwort des Betriebs steht alles auf „aus“ / „noch nicht beantwortet“ — angezeigt wird keine Wirkung", () => {
+    const html = rendere("leitung", undefined, {});
+    expect(html).toContain(`${KI_STEUERUNG_TEXTE.haupt}: ${KI_STEUERUNG_TEXTE.aus}`);
+    expect(html).toContain(KI_STEUERUNG_TEXTE.unbeantwortet);
+    expect(html).not.toMatch(/F\d+[A-Z]? [^<]*: an/);
+  });
+  for (const rolle of ["mitarbeiter", "subplaner", "betreiber", "kunde", "gast", undefined]) {
+    it(`${String(rolle)}: kein Abschnitt, auch nicht mit eingeschaltetem Prozessschalter`, () => {
+      expect(rendere(rolle, "an")).toBe("");
+      expect(rendere(rolle)).toBe("");
+    });
+  }
+});
+
+describe("Prozessschalter aus (ausdrücklich übergeben)", () => {
+  for (const rolle of TRANSPARENZ_ROLLEN) {
+    it(`${rolle}: nur „nicht verfügbar“ — keine Funktionsliste, keine Schalter, keine „KI“-Behauptung`, () => {
+      const html = rendere(rolle, "aus");
       expect(html).toContain(KI_STEUERUNG_TEXTE.titel);
       expect(html).toContain("nicht verfügbar");
       expect(html).not.toMatch(/<button|role="switch"|F\d+ /);
@@ -51,13 +90,12 @@ describe("Vorgabe: Prozessschalter aus", () => {
     });
   }
   for (const rolle of ["mitarbeiter", "subplaner", "betreiber", "kunde", "gast", undefined]) {
-    it(`${String(rolle)}: kein Abschnitt, auch nicht mit eingeschaltetem Prozessschalter`, () => {
-      expect(rendere(rolle, "an")).toBe("");
-      expect(rendere(rolle)).toBe("");
+    it(`${String(rolle)}: kein Abschnitt, auch nicht mit Prozessschalter „aus“`, () => {
+      expect(rendere(rolle, "aus")).toBe("");
     });
   }
   it("jeder Wert außer genau „an“ bleibt „nicht verfügbar“ (fail closed)", () => {
-    for (const p of ["AN", true, 1, "an ", "", null, {}]) expect(rendere("leitung", p), String(p)).toContain("nicht verfügbar");
+    for (const p of ["aus", "AN", true, 1, "an ", "", null, {}]) expect(rendere("leitung", p), String(p)).toContain("nicht verfügbar");
   });
 });
 

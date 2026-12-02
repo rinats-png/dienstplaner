@@ -10,7 +10,7 @@
    3. Ende zu Ende: Ja → Server pausiert; Hauptschalter; Aufheben mit Stempel; Nein; der Planer wird im Betrieb wirksam.
    4. Negativ- und Mutationsfälle: andere Rollen wirkungslos (Betriebsrat 403 ohne CENTRIC_KI_BR_PAUSE), anderer Betrieb unberührt,
       Aufheben ohne oder mit veraltetem Stempel wirkungslos, die Aktion sendet nie andere Teile (Betriebsrat-Pause, Funktionen, Planer).
-   5. Schutz: KI_STEUERUNG_PROZESS bleibt „aus“, CENTRIC_KI_BR_PAUSE bleibt ungesetzt; Quelltext ohne Inline-Stile und rohe Bedienelemente.
+   5. Schutz: KI_STEUERUNG_PROZESS steht seit 2026-12-02 auf „an“ (Sichtbarkeit; Wirkung je Betrieb gebunden), CENTRIC_KI_BR_PAUSE bleibt ungesetzt; Quelltext ohne Inline-Stile und rohe Bedienelemente.
    Feste Uhr: Stempel kommen vom Server; die Prüfung vergleicht nur Rollen, Werte und relative Reihenfolge, nie einen Kalendertag.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
@@ -432,8 +432,8 @@ describe("4. Negativ- und Mutationsfälle: Rollen, Mandant, Mitbestimmung, Teile
 
 /* ------------------------------------------------------------------ 5. Schutz */
 describe("5. Schutz: keine Aktivierung, kein Umweg", () => {
-  it("KI_STEUERUNG_PROZESS bleibt „aus“; CENTRIC_KI_BR_PAUSE ist nicht gesetzt", () => {
-    expect(KI_STEUERUNG_PROZESS).toBe("aus");
+  it("KI_STEUERUNG_PROZESS steht auf „an“ (Betreiberentscheidung 2026-12-02: Sichtbarkeit, Wirkung je Betrieb gebunden); CENTRIC_KI_BR_PAUSE ist nicht gesetzt", () => {
+    expect(KI_STEUERUNG_PROZESS).toBe("an");
     expect(process.env.CENTRIC_KI_BR_PAUSE).toBeUndefined();
   });
   it("Quelltext: keine Umgebung, kein Prozessschalter, keine Inline-Stile, keine rohen Bedienelemente, keine Rohrollen", () => {

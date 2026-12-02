@@ -6,7 +6,8 @@
    darf (Rolle für Rolle), dass fremde Betriebe nichts sehen und nichts ändern, dass die
    Auskunft und der Ausnahmeweg die neuen Personenfelder abdecken, und dass die strengen
    Vorgaben gelten, wo die Entscheidungen offen sind (docs/acc45/wp19-offene-fragen-agent.md,
-   Abschnitt „Rechte“). Alle Module bleiben „geplant“.
+   Abschnitt „Rechte“). Alle Module stehen seit der Live-Aktivierung 2026-12-02 auf „vorlaeufig“;
+   „geplant“ (fail-closed) wird über Registry-Kopien (GEPLANT) geprüft.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { BRANCHENMODULE, MODULDATEN_AUFBEWAHRUNG, modulVon, pruefeModulStatus } from "../server/lib/branchenmodule.mjs";
@@ -64,17 +65,19 @@ describe("Einhängung und Status", () => {
     expect(pruefeModulSchreibwege(MODUL_SCHREIBWEGE, BRANCHENMODULE)).toEqual([]);
     expect(modulVon("objektbericht").datenfelder).toEqual([]);
   });
-  it("alle sechs Module bleiben „geplant“, ohne Abnahme", () => {
+  it("alle sechs Module stehen auf „vorlaeufig“ mit Abnahme der Live-Aktivierung (2026-12-02)", () => {
     for (const id of ["wachbuch", "objektbericht", "bereitschaftsdienst", "funktionsdienst", "rotation", "pflegequal"]) {
-      expect(modulVon(id).status, id).toBe("geplant");
-      expect(modulVon(id).abnahme, id).toBeUndefined();
+      expect(modulVon(id).status, id).toBe("vorlaeufig");
+      expect(modulVon(id).abnahme, id).toMatchObject({ datum: "2026-12-02" });
     }
     expect(pruefeModulStatus()).toEqual([]);
   });
 });
 
-/* Wirkende Module (Status „vorlaeufig“ nur in diesem Test; in der Registry bleiben alle „geplant“) und der Schreibweg direkt
-   (modulSchreibwegeAnwenden) — der echte Schreibweg lässt solange nichts durch, wie die Module „geplant“ sind. */
+/* Wirkende Module (Registry-Kopie, mitbestimmung hier aus, damit die Schreibmatrix ohne Bestätigung läuft; die Registry selbst steht
+   seit 2026-12-02 auf „vorlaeufig“) und der Schreibweg direkt (modulSchreibwegeAnwenden). GEPLANT: Kopie, in der alle Module
+   „geplant“ sind — der fail-closed-Pfad (WIRKSAME_STATUS) bleibt ein echter Codepfad. */
+const GEPLANT = BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));
 const LISTE = BRANCHENMODULE.map((x) => (["wachbuch", "bereitschaftsdienst", "funktionsdienst", "rotation", "pflegequal"].includes(x.id)
   ? { ...x, status: "vorlaeufig", mitbestimmung: false } : x));
 const KTX = {
@@ -150,10 +153,18 @@ describe("Schreibmatrix je Rolle (Module wirkend)", () => {
 });
 
 describe("Aktivität (R-9): ohne wirkendes Modul keine Änderung", () => {
-  it("geplante Module (Registry): kein Speichern, auch nicht von der Leitung — über den echten Schreibweg", () => {
+  it("Status „geplant“ (Fixture): kein Speichern, auch nicht von der Leitung — über den echten Schreibweg", () => {
     for (const [feld, wert] of Object.entries(FELDER)) {
-      const res = schreibeAls(wirkend(vorab(feld)), "LT", (m) => { m[feld] = kopie(wert); });
+      const res = schreibeAls(wirkend(vorab(feld)), "LT", (m) => { m[feld] = kopie(wert); }, { liste: GEPLANT });
       expect(res && res.verweigert, feld).toMatch(/wirkt in diesem Betrieb nicht/);
+    }
+  });
+  it("echte Registry („vorlaeufig“): Speichern nur mit Paket und Schalter des Betriebs — über den echten Schreibweg", () => {
+    for (const [feld, wert] of Object.entries(FELDER)) {
+      const mit = schreibeAls(wirkend(vorab(feld)), "LT", (m) => { m[feld] = kopie(wert); });
+      expect(mit && mit.verweigert, `${feld} mit Schalter`).toBeFalsy();
+      const ohne = schreibeAls(vorab(feld), "LT", (m) => { m[feld] = kopie(wert); });
+      expect(ohne && ohne.verweigert, `${feld} ohne Schalter`).toMatch(/wirkt in diesem Betrieb nicht/);
     }
   });
   it("ausgeschaltet, ohne Paket oder ohne Schalter: abgewiesen; wirkend: erlaubt", () => {
@@ -207,8 +218,9 @@ describe("Wachbuch: nur anhängen, nur eingeteilt", () => {
     const liste = LISTE.map((x) => (x.id === "posten" ? { ...x, status: "vorlaeufig" } : x));
     const res = direkt(g, "LT", (m) => { m.postenPlan = { [`l1|${TAG}`]: "po1" }; m.wachbuch = { [`w1|${TAG}`]: eintrag() }; }, { liste });
     expect(res.grund).toMatch(/im Dienst/);
-    /* Bei „geplant“ (Registry echt für Posten) weist schon der Postenplan ab. */
-    expect(direkt(g, "LT", (m) => { m.postenPlan = { [`l1|${TAG}`]: "po1" }; m.wachbuch = { [`w1|${TAG}`]: eintrag() }; }).grund).toMatch(/posten wirkt in diesem Betrieb nicht/);
+    /* Bei Status „geplant“ für Posten (Fixture) weist schon der Postenplan ab. */
+    const postenGeplant = LISTE.map((x) => (x.id === "posten" ? { ...x, status: "geplant" } : x));
+    expect(direkt(g, "LT", (m) => { m.postenPlan = { [`l1|${TAG}`]: "po1" }; m.wachbuch = { [`w1|${TAG}`]: eintrag() }; }, { liste: postenGeplant }).grund).toMatch(/posten wirkt in diesem Betrieb nicht/);
   });
   it("Befund 2: die Einheit des Eintrags muss eine Einheit des Betriebs sein", () => {
     const res = direkt(mitPosten(grund(), "l1"), "LT", (m) => { m.wachbuch = { [`w1|${TAG}`]: eintrag({ einheitId: "gibt-es-nicht" }) }; });

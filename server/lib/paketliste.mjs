@@ -37,7 +37,7 @@ export const PAKETE_ROH = [
     verfuegbar: "Übergabeprotokoll und Fachkraftquote je Dienst.",
     merkmale: PAKET_MERKMALE.klinik },
   { id: "industrie", name: "Industrie, Technik und Anlagen", aufpreis: 59,
-    verfuegbar: "Noch keine nutzbare Funktion.",
+    verfuegbar: "Anlagenbindung, Maschinenqualifikationen und Kontischichtmodelle mit Stufenversatz.",
     merkmale: PAKET_MERKMALE.industrie },
 ];
 
