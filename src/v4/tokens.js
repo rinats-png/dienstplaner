@@ -112,7 +112,7 @@ export const v4AvatarPaare = (thema) =>
 
 export const V4_UEBERLAGERUNG = { hell: "rgba(7,30,34,.40)", dunkel: "rgba(0,0,0,.60)" };
 
-export const V4_RADIEN = { klein: "8px", mittel: "12px", gross: "18px", pille: "999px" };
+export const V4_RADIEN = { klein: "8px", mittel: "12px", gross: "24px", pille: "999px" };
 
 /* 4-px-Raster */
 export const V4_ABSTAND = { 1: "4px", 2: "8px", 3: "12px", 4: "16px", 5: "24px", 6: "32px", 7: "48px" };
