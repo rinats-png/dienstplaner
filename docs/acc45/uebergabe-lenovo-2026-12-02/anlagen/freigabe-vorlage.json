@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "releaseId": "v4-r1e",
+  "schnittCommit": "5e6229609468ed8fdcbf77d4b61e357d5c13ac2d",
+  "kandidatCommit": null,
+  "digest": null,
+  "umgebung": "produktion",
+  "freigegebenDurch": null,
+  "datum": null,
+  "basisCommit": "274bfa0baca5681f383eea334aab69875f31d5c1",
+  "vorlagenHashes": {
+    ".env.example": "b64ca5d3815968ef66676db939e084afe29c8ee6b6f14e112ba280d5814aecb9",
+    "deploy/compose.yml": "3f441c68bfa9f8b2b3f87eeeca7d9c9f09ef07a4dd4b2ac5cdf55d1bb2149bcd",
+    "deploy/sicherung/env.beispiel": "029bffef91d66986c180afc9f9e6850edcc03048722da6f95402dec92173dc0f",
+    "deploy/sicherung/widerrufbuch.env.beispiel": "318a285fa36a7bfa98b0de38ec526fce78780c7714390c3651e1261b551eb7fd",
+    "deploy/staging-o2/compose.yml": "b916a5c5ba472bc6498c796dca1e22507109aae0d175a36557bbc7352144f882",
+    "deploy/staging-o2/env.staging.beispiel": "3ad413c0cef44271781ab8e7c771eddca2b3a92ded6188b0ac9bf08688156a0a",
+    "deploy/staging-o2/sicherung.env.beispiel": "fcb9203d77f397ccf6da6e22f7fea83ae578c9fc1d3053cffbcb28a055330a2a",
+    "deploy/staging-o2/widerrufbuch.env.beispiel": "7b124bdfc38f41432e48ea626c6880e5b63349820fc895c4eab5438033ab4e26",
+    "Dockerfile": "fd040bc7f086efc71849fb3784446cc32dd9b1617cad493b13738e1bf3157410"
+  },
+  "rueckweg": {
+    "strategie": null
+  },
+  "reviewBestaetigt": [],
+  "akzeptiertePakete": [],
+  "akzeptierteBefunde": [],
+  "akzeptierteCommits": [],
+  "freigegebeneSchalter": []
+}

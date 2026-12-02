@@ -1,0 +1,46 @@
+{
+  "bewertbar": true,
+  "g8": {
+    "vorschau": "Blocker vorhanden",
+    "blocker": [
+      "WP-16 (P1, REVIEW) steckt im Kandidaten über #85",
+      "WP-19 (P1, IN_PROGRESS) steckt im Kandidaten über #234, #243, #244, #247, #249, #359",
+      "WP-21 (P1, BLOCKED) steckt im Kandidaten über #183, #192, #211, #213, #258",
+      "WP-16c (P0, REVIEW) steckt im Kandidaten über #223",
+      "WP-48 (P0, IN_PROGRESS) steckt im Kandidaten über #87, #224, #271, #322, #341, #342, #346, #348, #350, #351",
+      "WP-14c (P1, REVIEW) steckt im Kandidaten über #368",
+      "WP-19.1 (P1, IN_PROGRESS) steckt im Kandidaten über #569, #604",
+      "WP-19.3 (P1, BLOCKED) steckt im Kandidaten über #234",
+      "WP-19.5 (P1, BLOCKED) steckt im Kandidaten über #359",
+      "WP-19.6 (P1, BLOCKED) steckt im Kandidaten über #359",
+      "WP-19.13 (P1, IN_PROGRESS) steckt im Kandidaten über #243",
+      "E-9 (P1, READY) steckt im Kandidaten über #353",
+      "OPT-4 (P1, BLOCKED) steckt im Kandidaten über #182",
+      "WP-ST1 (P1, BLOCKED) steckt im Kandidaten über #279, #299",
+      "ABN-A2 (P1, BLOCKED) steckt im Kandidaten über #534, #536",
+      "RST-5 (P1, REVIEW) steckt im Kandidaten über #565, #594, #598, #600"
+    ],
+    "blockerGesamt": 16,
+    "blockerGekuerzt": 0
+  },
+  "g9": {
+    "vorschau": "Blocker vorhanden",
+    "blocker": [
+      "WP-14c (P1, REVIEW): Stempel-/Korrekturkette: Folgebefunde F2, F4–F8 aus dem WP-14b-Delta-Review",
+      "WP-07b (P1, REVIEW): Stempel-Sonderfall „500 nach Speicherung“ (clientEventId, sechs Szenarien)",
+      "ABN-A2 (P1, BLOCKED): Abnahme V4 A-2: Einladungsbremse sperrt die Leitung nicht mehr aus (PR #277 ange",
+      "RB-P217 (P1, BLOCKED): P2-17-Nachentscheidung: Ampel/Befundliste bei fehlendem Besetzungsbedarf (offene",
+      "ABN-S2 (P1, BLOCKED): SECURITY S-2 (vorbestehend): Flut aus ca. 45 Herkünften sperrt Betreiber-Neuanme",
+      "RST-3 (P1, READY): REVIEW-NACHWEIS je Merge automatisch und G2-Sammelbelegliste mit Hash (P2-47 B3)",
+      "RST-5 (P1, REVIEW): Staging-Gate erweitern: Migrationsprobe mit synthetischem 274bfa0-Bestand, Betri",
+      "GATE-EW3 (P1, BLOCKED): Staging-Gate-Patch (docs/acc45/workflow-patches/gate-ew3/): Workflow-Änderung al",
+      "ABN-S2-b (P1, BLOCKED): ABN-S2 S2-b: eigene Bremsart für das Einlösen (POST /api/einladung/annehmen) mit",
+      "ABN-S2-de (P1, READY): ABN-S2 Auflagen für Pilot Form I: S2-d Alarm auf anmelden gebremst (gesamt), S2-",
+      "K4-P1 (P1, BLOCKED): K4 P-1: Schwärzungs-Wrapper werkzeug/k4-bericht.mjs (Positivliste, keine Klarnam"
+    ],
+    "blockerGesamt": 11,
+    "blockerGekuerzt": 0
+  },
+  "unfertigeFunktionenListeGelesen": true,
+  "schalterklassenGelesen": true
+}

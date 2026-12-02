@@ -1,0 +1,3174 @@
+{
+  "werkzeug": "release-kandidat",
+  "version": 1,
+  "modus": "trockenlauf",
+  "releaseId": "v4-r1e",
+  "schnittCommit": "5e6229609468ed8fdcbf77d4b61e357d5c13ac2d",
+  "schnittBaum": "b8c3a7d028975420e497e009fd1fbc8a810509de",
+  "basisCommit": "274bfa0baca5681f383eea334aab69875f31d5c1",
+  "rcZweig": "release/rc-v4-r1e",
+  "status": "unterlagen-erzeugt",
+  "freigabeBereit": false,
+  "nichtBewertbarGruende": [],
+  "warnungen": [],
+  "basis": {
+    "commits": 3000,
+    "listenstatus": "aktiv"
+  },
+  "pfade": {
+    "bewertbar": true,
+    "geaenderteDateien": 1962,
+    "pfadklassen": [
+      {
+        "klasse": "workflows",
+        "nahAnAuslieferung": false,
+        "dateien": 11
+      },
+      {
+        "klasse": "server",
+        "nahAnAuslieferung": true,
+        "dateien": 222
+      },
+      {
+        "klasse": "app",
+        "nahAnAuslieferung": true,
+        "dateien": 302
+      },
+      {
+        "klasse": "deploy-vorlagen",
+        "nahAnAuslieferung": true,
+        "dateien": 69
+      },
+      {
+        "klasse": "paketkette",
+        "nahAnAuslieferung": true,
+        "dateien": 2
+      },
+      {
+        "klasse": "pruefungen",
+        "nahAnAuslieferung": false,
+        "dateien": 733
+      },
+      {
+        "klasse": "werkzeug",
+        "nahAnAuslieferung": false,
+        "dateien": 68
+      },
+      {
+        "klasse": "docs",
+        "nahAnAuslieferung": false,
+        "dateien": 336
+      },
+      {
+        "klasse": "website-marketing",
+        "nahAnAuslieferung": false,
+        "dateien": 12
+      },
+      {
+        "klasse": "sonstiges",
+        "nahAnAuslieferung": false,
+        "dateien": 207
+      }
+    ],
+    "kritischeDateien": [
+      ".env.example",
+      ".github/CODEOWNERS",
+      ".github/ISSUE_TEMPLATE/pilot-fehler.yml",
+      ".github/dependabot.yml",
+      ".github/workflows/betrieb-deploy.yml",
+      ".github/workflows/betrieb-sicherung.yml",
+      ".github/workflows/deploy.yml",
+      ".github/workflows/lasttest.yml",
+      ".github/workflows/lieferkette.yml",
+      ".github/workflows/pruefung.yml",
+      ".github/workflows/sicherheit.yml",
+      ".github/workflows/staging-gate.yml",
+      "Dockerfile",
+      "deploy/FREIGEGEBENE-IMAGES.md",
+      "deploy/abnahme-7-9-lokal.mjs",
+      "deploy/abnahme-7-9-staging.mjs",
+      "deploy/abschalten.sh",
+      "deploy/auslastung-messen.sh",
+      "deploy/betriebskennungen-pruefen.mjs",
+      "deploy/caddy/Caddyfile.vorlage",
+      "deploy/compose.yml",
+      "deploy/deploy-abgleich.mjs",
+      "deploy/deploy-smoke.mjs",
+      "deploy/deploy.sh",
+      "deploy/digest-pruefen.sh",
+      "deploy/freigabe-lib.sh",
+      "deploy/import/ci/bild-pruefen.sh",
+      "deploy/inventur-install.sh",
+      "deploy/inventur-konsole.sh",
+      "deploy/inventur-lesen.sh",
+      "deploy/inventur-sammler.sh",
+      "deploy/inventur.sh",
+      "deploy/migrationsprobe-lokal.mjs",
+      "deploy/migrationsprobe-regeln.mjs",
+      "deploy/rollenlose-zugaenge-lesen.mjs",
+      "deploy/ruecksprung.sh",
+      "deploy/sicherung/README.md",
+      "deploy/sicherung/ci/aufbewahrung-erwartet.py",
+      "deploy/sicherung/ci/ende-zu-ende.sh",
+      "deploy/sicherung/ci/fake-docker.sh",
+      "deploy/sicherung/ci/fake-restic.sh",
+      "deploy/sicherung/ci/migrationsprobe-staging.mjs",
+      "deploy/sicherung/ci/migrationsprobe-staging.sh",
+      "deploy/sicherung/ci/ping-empfaenger.py",
+      "deploy/sicherung/ci/restic-ordnung.sh",
+      "deploy/sicherung/ci/testdaten.mjs",
+      "deploy/sicherung/ci/widerrufbuch-ende-zu-ende.sh",
+      "deploy/sicherung/ci/widerrufbuch-staging.mjs",
+      "deploy/sicherung/ci/widerrufbuch-staging.sh",
+      "deploy/sicherung/ci/widerrufbuch-testdaten.mjs"
+    ],
+    "kritischeDateienGesamt": 82,
+    "kritischeDateienGekuerzt": 32,
+    "startschreibvorgaengeBetroffen": [
+      "STARTBLOCK",
+      "W-1",
+      "W-2",
+      "W-3",
+      "W-4",
+      "W-5",
+      "W-6",
+      "W-7",
+      "W-8",
+      "W-9"
+    ]
+  },
+  "g2Belege": {
+    "hinweis": "Nur Kandidatenliste aus den Commit-Betreffs. Belege (GitHub-Review eines anderen Kontos, REVIEW-NACHWEIS, SSOT reviewt) und die Bestätigung der PRs prüft release-pruefung G2 online.",
+    "prs": [
+      {
+        "pr": 39,
+        "beleg": null
+      },
+      {
+        "pr": 50,
+        "beleg": null
+      },
+      {
+        "pr": 51,
+        "beleg": null
+      },
+      {
+        "pr": 52,
+        "beleg": null
+      },
+      {
+        "pr": 53,
+        "beleg": null
+      },
+      {
+        "pr": 54,
+        "beleg": null
+      },
+      {
+        "pr": 55,
+        "beleg": null
+      },
+      {
+        "pr": 56,
+        "beleg": null
+      },
+      {
+        "pr": 57,
+        "beleg": null
+      },
+      {
+        "pr": 58,
+        "beleg": null
+      },
+      {
+        "pr": 59,
+        "beleg": null
+      },
+      {
+        "pr": 60,
+        "beleg": null
+      },
+      {
+        "pr": 61,
+        "beleg": null
+      },
+      {
+        "pr": 62,
+        "beleg": null
+      },
+      {
+        "pr": 63,
+        "beleg": null
+      },
+      {
+        "pr": 64,
+        "beleg": null
+      },
+      {
+        "pr": 65,
+        "beleg": null
+      },
+      {
+        "pr": 66,
+        "beleg": null
+      },
+      {
+        "pr": 67,
+        "beleg": null
+      },
+      {
+        "pr": 68,
+        "beleg": null
+      },
+      {
+        "pr": 69,
+        "beleg": null
+      },
+      {
+        "pr": 70,
+        "beleg": null
+      },
+      {
+        "pr": 71,
+        "beleg": null
+      },
+      {
+        "pr": 72,
+        "beleg": null
+      },
+      {
+        "pr": 73,
+        "beleg": null
+      },
+      {
+        "pr": 74,
+        "beleg": null
+      },
+      {
+        "pr": 75,
+        "beleg": null
+      },
+      {
+        "pr": 76,
+        "beleg": null
+      },
+      {
+        "pr": 77,
+        "beleg": null
+      },
+      {
+        "pr": 78,
+        "beleg": null
+      },
+      {
+        "pr": 79,
+        "beleg": null
+      },
+      {
+        "pr": 81,
+        "beleg": null
+      },
+      {
+        "pr": 82,
+        "beleg": null
+      },
+      {
+        "pr": 83,
+        "beleg": null
+      },
+      {
+        "pr": 84,
+        "beleg": null
+      },
+      {
+        "pr": 85,
+        "beleg": null
+      },
+      {
+        "pr": 86,
+        "beleg": null
+      },
+      {
+        "pr": 87,
+        "beleg": null
+      },
+      {
+        "pr": 88,
+        "beleg": null
+      },
+      {
+        "pr": 89,
+        "beleg": null
+      },
+      {
+        "pr": 90,
+        "beleg": null
+      },
+      {
+        "pr": 93,
+        "beleg": null
+      },
+      {
+        "pr": 95,
+        "beleg": null
+      },
+      {
+        "pr": 99,
+        "beleg": null
+      },
+      {
+        "pr": 101,
+        "beleg": null
+      },
+      {
+        "pr": 103,
+        "beleg": null
+      },
+      {
+        "pr": 107,
+        "beleg": null
+      },
+      {
+        "pr": 108,
+        "beleg": null
+      },
+      {
+        "pr": 109,
+        "beleg": null
+      },
+      {
+        "pr": 110,
+        "beleg": null
+      },
+      {
+        "pr": 111,
+        "beleg": null
+      },
+      {
+        "pr": 112,
+        "beleg": null
+      },
+      {
+        "pr": 113,
+        "beleg": null
+      },
+      {
+        "pr": 114,
+        "beleg": null
+      },
+      {
+        "pr": 116,
+        "beleg": null
+      },
+      {
+        "pr": 117,
+        "beleg": null
+      },
+      {
+        "pr": 118,
+        "beleg": null
+      },
+      {
+        "pr": 119,
+        "beleg": null
+      },
+      {
+        "pr": 120,
+        "beleg": null
+      },
+      {
+        "pr": 121,
+        "beleg": null
+      },
+      {
+        "pr": 123,
+        "beleg": null
+      },
+      {
+        "pr": 124,
+        "beleg": null
+      },
+      {
+        "pr": 125,
+        "beleg": null
+      },
+      {
+        "pr": 126,
+        "beleg": null
+      },
+      {
+        "pr": 128,
+        "beleg": null
+      },
+      {
+        "pr": 130,
+        "beleg": null
+      },
+      {
+        "pr": 131,
+        "beleg": null
+      },
+      {
+        "pr": 132,
+        "beleg": null
+      },
+      {
+        "pr": 133,
+        "beleg": null
+      },
+      {
+        "pr": 134,
+        "beleg": null
+      },
+      {
+        "pr": 135,
+        "beleg": null
+      },
+      {
+        "pr": 136,
+        "beleg": null
+      },
+      {
+        "pr": 137,
+        "beleg": null
+      },
+      {
+        "pr": 138,
+        "beleg": null
+      },
+      {
+        "pr": 140,
+        "beleg": null
+      },
+      {
+        "pr": 141,
+        "beleg": null
+      },
+      {
+        "pr": 142,
+        "beleg": null
+      },
+      {
+        "pr": 143,
+        "beleg": null
+      },
+      {
+        "pr": 144,
+        "beleg": null
+      },
+      {
+        "pr": 145,
+        "beleg": null
+      },
+      {
+        "pr": 146,
+        "beleg": null
+      },
+      {
+        "pr": 147,
+        "beleg": null
+      },
+      {
+        "pr": 148,
+        "beleg": null
+      },
+      {
+        "pr": 149,
+        "beleg": null
+      },
+      {
+        "pr": 150,
+        "beleg": null
+      },
+      {
+        "pr": 151,
+        "beleg": null
+      },
+      {
+        "pr": 152,
+        "beleg": null
+      },
+      {
+        "pr": 153,
+        "beleg": null
+      },
+      {
+        "pr": 154,
+        "beleg": null
+      },
+      {
+        "pr": 155,
+        "beleg": null
+      },
+      {
+        "pr": 156,
+        "beleg": null
+      },
+      {
+        "pr": 157,
+        "beleg": null
+      },
+      {
+        "pr": 158,
+        "beleg": null
+      },
+      {
+        "pr": 159,
+        "beleg": null
+      },
+      {
+        "pr": 160,
+        "beleg": null
+      },
+      {
+        "pr": 161,
+        "beleg": null
+      },
+      {
+        "pr": 162,
+        "beleg": null
+      },
+      {
+        "pr": 163,
+        "beleg": null
+      },
+      {
+        "pr": 165,
+        "beleg": null
+      },
+      {
+        "pr": 167,
+        "beleg": null
+      },
+      {
+        "pr": 169,
+        "beleg": null
+      },
+      {
+        "pr": 170,
+        "beleg": null
+      },
+      {
+        "pr": 171,
+        "beleg": null
+      },
+      {
+        "pr": 172,
+        "beleg": null
+      },
+      {
+        "pr": 173,
+        "beleg": null
+      },
+      {
+        "pr": 174,
+        "beleg": null
+      },
+      {
+        "pr": 176,
+        "beleg": null
+      },
+      {
+        "pr": 178,
+        "beleg": null
+      },
+      {
+        "pr": 179,
+        "beleg": null
+      },
+      {
+        "pr": 180,
+        "beleg": null
+      },
+      {
+        "pr": 181,
+        "beleg": null
+      },
+      {
+        "pr": 182,
+        "beleg": null
+      },
+      {
+        "pr": 183,
+        "beleg": null
+      },
+      {
+        "pr": 184,
+        "beleg": null
+      },
+      {
+        "pr": 185,
+        "beleg": null
+      },
+      {
+        "pr": 186,
+        "beleg": null
+      },
+      {
+        "pr": 187,
+        "beleg": null
+      },
+      {
+        "pr": 188,
+        "beleg": null
+      },
+      {
+        "pr": 189,
+        "beleg": null
+      },
+      {
+        "pr": 190,
+        "beleg": null
+      },
+      {
+        "pr": 191,
+        "beleg": null
+      },
+      {
+        "pr": 192,
+        "beleg": null
+      },
+      {
+        "pr": 193,
+        "beleg": null
+      },
+      {
+        "pr": 194,
+        "beleg": null
+      },
+      {
+        "pr": 195,
+        "beleg": null
+      },
+      {
+        "pr": 196,
+        "beleg": null
+      },
+      {
+        "pr": 197,
+        "beleg": null
+      },
+      {
+        "pr": 198,
+        "beleg": null
+      },
+      {
+        "pr": 199,
+        "beleg": null
+      },
+      {
+        "pr": 200,
+        "beleg": null
+      },
+      {
+        "pr": 201,
+        "beleg": null
+      },
+      {
+        "pr": 202,
+        "beleg": null
+      },
+      {
+        "pr": 203,
+        "beleg": null
+      },
+      {
+        "pr": 204,
+        "beleg": null
+      },
+      {
+        "pr": 205,
+        "beleg": null
+      },
+      {
+        "pr": 206,
+        "beleg": null
+      },
+      {
+        "pr": 207,
+        "beleg": null
+      },
+      {
+        "pr": 208,
+        "beleg": null
+      },
+      {
+        "pr": 209,
+        "beleg": null
+      },
+      {
+        "pr": 210,
+        "beleg": null
+      },
+      {
+        "pr": 211,
+        "beleg": null
+      },
+      {
+        "pr": 212,
+        "beleg": null
+      },
+      {
+        "pr": 213,
+        "beleg": null
+      },
+      {
+        "pr": 214,
+        "beleg": null
+      },
+      {
+        "pr": 215,
+        "beleg": null
+      },
+      {
+        "pr": 216,
+        "beleg": null
+      },
+      {
+        "pr": 217,
+        "beleg": null
+      },
+      {
+        "pr": 218,
+        "beleg": null
+      },
+      {
+        "pr": 219,
+        "beleg": null
+      },
+      {
+        "pr": 220,
+        "beleg": null
+      },
+      {
+        "pr": 221,
+        "beleg": null
+      },
+      {
+        "pr": 222,
+        "beleg": null
+      },
+      {
+        "pr": 223,
+        "beleg": null
+      },
+      {
+        "pr": 224,
+        "beleg": null
+      },
+      {
+        "pr": 225,
+        "beleg": null
+      },
+      {
+        "pr": 226,
+        "beleg": null
+      },
+      {
+        "pr": 227,
+        "beleg": null
+      },
+      {
+        "pr": 228,
+        "beleg": null
+      },
+      {
+        "pr": 229,
+        "beleg": null
+      },
+      {
+        "pr": 230,
+        "beleg": null
+      },
+      {
+        "pr": 231,
+        "beleg": null
+      },
+      {
+        "pr": 232,
+        "beleg": null
+      },
+      {
+        "pr": 233,
+        "beleg": null
+      },
+      {
+        "pr": 234,
+        "beleg": null
+      },
+      {
+        "pr": 235,
+        "beleg": null
+      },
+      {
+        "pr": 236,
+        "beleg": null
+      },
+      {
+        "pr": 237,
+        "beleg": null
+      },
+      {
+        "pr": 239,
+        "beleg": null
+      },
+      {
+        "pr": 240,
+        "beleg": null
+      },
+      {
+        "pr": 241,
+        "beleg": null
+      },
+      {
+        "pr": 242,
+        "beleg": null
+      },
+      {
+        "pr": 243,
+        "beleg": null
+      },
+      {
+        "pr": 244,
+        "beleg": null
+      },
+      {
+        "pr": 245,
+        "beleg": null
+      },
+      {
+        "pr": 246,
+        "beleg": null
+      },
+      {
+        "pr": 247,
+        "beleg": null
+      },
+      {
+        "pr": 248,
+        "beleg": null
+      },
+      {
+        "pr": 249,
+        "beleg": null
+      },
+      {
+        "pr": 250,
+        "beleg": null
+      },
+      {
+        "pr": 251,
+        "beleg": null
+      },
+      {
+        "pr": 252,
+        "beleg": null
+      },
+      {
+        "pr": 253,
+        "beleg": null
+      },
+      {
+        "pr": 254,
+        "beleg": null
+      },
+      {
+        "pr": 255,
+        "beleg": null
+      },
+      {
+        "pr": 256,
+        "beleg": null
+      },
+      {
+        "pr": 257,
+        "beleg": null
+      },
+      {
+        "pr": 258,
+        "beleg": null
+      },
+      {
+        "pr": 259,
+        "beleg": null
+      },
+      {
+        "pr": 260,
+        "beleg": null
+      },
+      {
+        "pr": 261,
+        "beleg": null
+      },
+      {
+        "pr": 262,
+        "beleg": null
+      },
+      {
+        "pr": 263,
+        "beleg": null
+      },
+      {
+        "pr": 264,
+        "beleg": null
+      },
+      {
+        "pr": 265,
+        "beleg": null
+      },
+      {
+        "pr": 266,
+        "beleg": null
+      },
+      {
+        "pr": 267,
+        "beleg": null
+      },
+      {
+        "pr": 268,
+        "beleg": null
+      },
+      {
+        "pr": 269,
+        "beleg": null
+      },
+      {
+        "pr": 270,
+        "beleg": null
+      },
+      {
+        "pr": 271,
+        "beleg": null
+      },
+      {
+        "pr": 272,
+        "beleg": null
+      },
+      {
+        "pr": 274,
+        "beleg": null
+      },
+      {
+        "pr": 275,
+        "beleg": null
+      },
+      {
+        "pr": 276,
+        "beleg": null
+      },
+      {
+        "pr": 278,
+        "beleg": null
+      },
+      {
+        "pr": 279,
+        "beleg": null
+      },
+      {
+        "pr": 280,
+        "beleg": null
+      },
+      {
+        "pr": 281,
+        "beleg": null
+      },
+      {
+        "pr": 282,
+        "beleg": null
+      },
+      {
+        "pr": 283,
+        "beleg": null
+      },
+      {
+        "pr": 284,
+        "beleg": null
+      },
+      {
+        "pr": 285,
+        "beleg": null
+      },
+      {
+        "pr": 286,
+        "beleg": null
+      },
+      {
+        "pr": 287,
+        "beleg": null
+      },
+      {
+        "pr": 288,
+        "beleg": null
+      },
+      {
+        "pr": 289,
+        "beleg": null
+      },
+      {
+        "pr": 290,
+        "beleg": null
+      },
+      {
+        "pr": 291,
+        "beleg": null
+      },
+      {
+        "pr": 292,
+        "beleg": null
+      },
+      {
+        "pr": 293,
+        "beleg": null
+      },
+      {
+        "pr": 294,
+        "beleg": null
+      },
+      {
+        "pr": 295,
+        "beleg": null
+      },
+      {
+        "pr": 296,
+        "beleg": null
+      },
+      {
+        "pr": 298,
+        "beleg": null
+      },
+      {
+        "pr": 299,
+        "beleg": null
+      },
+      {
+        "pr": 300,
+        "beleg": null
+      },
+      {
+        "pr": 301,
+        "beleg": null
+      },
+      {
+        "pr": 303,
+        "beleg": null
+      },
+      {
+        "pr": 304,
+        "beleg": null
+      },
+      {
+        "pr": 305,
+        "beleg": null
+      },
+      {
+        "pr": 306,
+        "beleg": null
+      },
+      {
+        "pr": 307,
+        "beleg": null
+      },
+      {
+        "pr": 308,
+        "beleg": null
+      },
+      {
+        "pr": 309,
+        "beleg": null
+      },
+      {
+        "pr": 310,
+        "beleg": null
+      },
+      {
+        "pr": 311,
+        "beleg": null
+      },
+      {
+        "pr": 312,
+        "beleg": null
+      },
+      {
+        "pr": 313,
+        "beleg": null
+      },
+      {
+        "pr": 314,
+        "beleg": null
+      },
+      {
+        "pr": 315,
+        "beleg": null
+      },
+      {
+        "pr": 316,
+        "beleg": null
+      },
+      {
+        "pr": 317,
+        "beleg": null
+      },
+      {
+        "pr": 318,
+        "beleg": null
+      },
+      {
+        "pr": 319,
+        "beleg": null
+      },
+      {
+        "pr": 320,
+        "beleg": null
+      },
+      {
+        "pr": 321,
+        "beleg": null
+      },
+      {
+        "pr": 322,
+        "beleg": null
+      },
+      {
+        "pr": 323,
+        "beleg": null
+      },
+      {
+        "pr": 324,
+        "beleg": null
+      },
+      {
+        "pr": 325,
+        "beleg": null
+      },
+      {
+        "pr": 326,
+        "beleg": null
+      },
+      {
+        "pr": 328,
+        "beleg": null
+      },
+      {
+        "pr": 329,
+        "beleg": null
+      },
+      {
+        "pr": 330,
+        "beleg": null
+      },
+      {
+        "pr": 331,
+        "beleg": null
+      },
+      {
+        "pr": 332,
+        "beleg": null
+      },
+      {
+        "pr": 333,
+        "beleg": null
+      },
+      {
+        "pr": 334,
+        "beleg": null
+      },
+      {
+        "pr": 335,
+        "beleg": null
+      },
+      {
+        "pr": 336,
+        "beleg": null
+      },
+      {
+        "pr": 337,
+        "beleg": null
+      },
+      {
+        "pr": 338,
+        "beleg": null
+      },
+      {
+        "pr": 339,
+        "beleg": null
+      },
+      {
+        "pr": 340,
+        "beleg": null
+      },
+      {
+        "pr": 341,
+        "beleg": null
+      },
+      {
+        "pr": 342,
+        "beleg": null
+      },
+      {
+        "pr": 343,
+        "beleg": null
+      },
+      {
+        "pr": 344,
+        "beleg": null
+      },
+      {
+        "pr": 345,
+        "beleg": null
+      },
+      {
+        "pr": 346,
+        "beleg": null
+      },
+      {
+        "pr": 347,
+        "beleg": null
+      },
+      {
+        "pr": 348,
+        "beleg": null
+      },
+      {
+        "pr": 349,
+        "beleg": null
+      },
+      {
+        "pr": 350,
+        "beleg": null
+      },
+      {
+        "pr": 351,
+        "beleg": null
+      },
+      {
+        "pr": 352,
+        "beleg": null
+      },
+      {
+        "pr": 353,
+        "beleg": null
+      },
+      {
+        "pr": 354,
+        "beleg": null
+      },
+      {
+        "pr": 355,
+        "beleg": null
+      },
+      {
+        "pr": 356,
+        "beleg": null
+      },
+      {
+        "pr": 357,
+        "beleg": null
+      },
+      {
+        "pr": 358,
+        "beleg": null
+      },
+      {
+        "pr": 359,
+        "beleg": null
+      },
+      {
+        "pr": 360,
+        "beleg": null
+      },
+      {
+        "pr": 361,
+        "beleg": null
+      },
+      {
+        "pr": 362,
+        "beleg": null
+      },
+      {
+        "pr": 363,
+        "beleg": null
+      },
+      {
+        "pr": 364,
+        "beleg": null
+      },
+      {
+        "pr": 365,
+        "beleg": null
+      },
+      {
+        "pr": 366,
+        "beleg": null
+      },
+      {
+        "pr": 367,
+        "beleg": null
+      },
+      {
+        "pr": 368,
+        "beleg": null
+      },
+      {
+        "pr": 369,
+        "beleg": null
+      },
+      {
+        "pr": 370,
+        "beleg": null
+      },
+      {
+        "pr": 371,
+        "beleg": null
+      },
+      {
+        "pr": 372,
+        "beleg": null
+      },
+      {
+        "pr": 373,
+        "beleg": null
+      },
+      {
+        "pr": 374,
+        "beleg": null
+      },
+      {
+        "pr": 375,
+        "beleg": null
+      },
+      {
+        "pr": 376,
+        "beleg": null
+      },
+      {
+        "pr": 377,
+        "beleg": null
+      },
+      {
+        "pr": 378,
+        "beleg": null
+      },
+      {
+        "pr": 379,
+        "beleg": null
+      },
+      {
+        "pr": 380,
+        "beleg": null
+      },
+      {
+        "pr": 381,
+        "beleg": null
+      },
+      {
+        "pr": 382,
+        "beleg": null
+      },
+      {
+        "pr": 383,
+        "beleg": null
+      },
+      {
+        "pr": 384,
+        "beleg": null
+      },
+      {
+        "pr": 385,
+        "beleg": null
+      },
+      {
+        "pr": 386,
+        "beleg": null
+      },
+      {
+        "pr": 387,
+        "beleg": null
+      },
+      {
+        "pr": 388,
+        "beleg": null
+      },
+      {
+        "pr": 389,
+        "beleg": null
+      },
+      {
+        "pr": 390,
+        "beleg": null
+      },
+      {
+        "pr": 391,
+        "beleg": null
+      },
+      {
+        "pr": 392,
+        "beleg": null
+      },
+      {
+        "pr": 393,
+        "beleg": null
+      },
+      {
+        "pr": 395,
+        "beleg": null
+      },
+      {
+        "pr": 396,
+        "beleg": null
+      },
+      {
+        "pr": 397,
+        "beleg": null
+      },
+      {
+        "pr": 398,
+        "beleg": null
+      },
+      {
+        "pr": 399,
+        "beleg": null
+      },
+      {
+        "pr": 401,
+        "beleg": null
+      },
+      {
+        "pr": 402,
+        "beleg": null
+      },
+      {
+        "pr": 403,
+        "beleg": null
+      },
+      {
+        "pr": 408,
+        "beleg": null
+      },
+      {
+        "pr": 409,
+        "beleg": null
+      },
+      {
+        "pr": 410,
+        "beleg": null
+      },
+      {
+        "pr": 411,
+        "beleg": null
+      },
+      {
+        "pr": 412,
+        "beleg": null
+      },
+      {
+        "pr": 413,
+        "beleg": null
+      },
+      {
+        "pr": 414,
+        "beleg": null
+      },
+      {
+        "pr": 415,
+        "beleg": null
+      },
+      {
+        "pr": 416,
+        "beleg": null
+      },
+      {
+        "pr": 417,
+        "beleg": null
+      },
+      {
+        "pr": 418,
+        "beleg": null
+      },
+      {
+        "pr": 419,
+        "beleg": null
+      },
+      {
+        "pr": 420,
+        "beleg": null
+      },
+      {
+        "pr": 421,
+        "beleg": null
+      },
+      {
+        "pr": 422,
+        "beleg": null
+      },
+      {
+        "pr": 423,
+        "beleg": null
+      },
+      {
+        "pr": 424,
+        "beleg": null
+      },
+      {
+        "pr": 425,
+        "beleg": null
+      },
+      {
+        "pr": 426,
+        "beleg": null
+      },
+      {
+        "pr": 427,
+        "beleg": null
+      },
+      {
+        "pr": 428,
+        "beleg": null
+      },
+      {
+        "pr": 429,
+        "beleg": null
+      },
+      {
+        "pr": 430,
+        "beleg": null
+      },
+      {
+        "pr": 431,
+        "beleg": null
+      },
+      {
+        "pr": 432,
+        "beleg": null
+      },
+      {
+        "pr": 433,
+        "beleg": null
+      },
+      {
+        "pr": 434,
+        "beleg": null
+      },
+      {
+        "pr": 435,
+        "beleg": null
+      },
+      {
+        "pr": 436,
+        "beleg": null
+      },
+      {
+        "pr": 437,
+        "beleg": null
+      },
+      {
+        "pr": 438,
+        "beleg": null
+      },
+      {
+        "pr": 439,
+        "beleg": null
+      },
+      {
+        "pr": 440,
+        "beleg": null
+      },
+      {
+        "pr": 441,
+        "beleg": null
+      },
+      {
+        "pr": 442,
+        "beleg": null
+      },
+      {
+        "pr": 443,
+        "beleg": null
+      },
+      {
+        "pr": 444,
+        "beleg": null
+      },
+      {
+        "pr": 445,
+        "beleg": null
+      },
+      {
+        "pr": 446,
+        "beleg": null
+      },
+      {
+        "pr": 447,
+        "beleg": null
+      },
+      {
+        "pr": 448,
+        "beleg": null
+      },
+      {
+        "pr": 449,
+        "beleg": null
+      },
+      {
+        "pr": 450,
+        "beleg": null
+      },
+      {
+        "pr": 451,
+        "beleg": null
+      },
+      {
+        "pr": 452,
+        "beleg": null
+      },
+      {
+        "pr": 453,
+        "beleg": null
+      },
+      {
+        "pr": 454,
+        "beleg": null
+      },
+      {
+        "pr": 455,
+        "beleg": null
+      },
+      {
+        "pr": 456,
+        "beleg": null
+      },
+      {
+        "pr": 457,
+        "beleg": null
+      },
+      {
+        "pr": 458,
+        "beleg": null
+      },
+      {
+        "pr": 459,
+        "beleg": null
+      },
+      {
+        "pr": 460,
+        "beleg": null
+      },
+      {
+        "pr": 461,
+        "beleg": null
+      },
+      {
+        "pr": 462,
+        "beleg": null
+      },
+      {
+        "pr": 463,
+        "beleg": null
+      },
+      {
+        "pr": 464,
+        "beleg": null
+      },
+      {
+        "pr": 465,
+        "beleg": null
+      },
+      {
+        "pr": 466,
+        "beleg": null
+      },
+      {
+        "pr": 467,
+        "beleg": null
+      },
+      {
+        "pr": 469,
+        "beleg": null
+      },
+      {
+        "pr": 470,
+        "beleg": null
+      },
+      {
+        "pr": 471,
+        "beleg": null
+      },
+      {
+        "pr": 472,
+        "beleg": null
+      },
+      {
+        "pr": 473,
+        "beleg": null
+      },
+      {
+        "pr": 474,
+        "beleg": null
+      },
+      {
+        "pr": 475,
+        "beleg": null
+      },
+      {
+        "pr": 476,
+        "beleg": null
+      },
+      {
+        "pr": 477,
+        "beleg": null
+      },
+      {
+        "pr": 478,
+        "beleg": null
+      },
+      {
+        "pr": 481,
+        "beleg": null
+      },
+      {
+        "pr": 482,
+        "beleg": null
+      },
+      {
+        "pr": 483,
+        "beleg": null
+      },
+      {
+        "pr": 484,
+        "beleg": null
+      },
+      {
+        "pr": 485,
+        "beleg": null
+      },
+      {
+        "pr": 486,
+        "beleg": null
+      },
+      {
+        "pr": 487,
+        "beleg": null
+      },
+      {
+        "pr": 488,
+        "beleg": null
+      },
+      {
+        "pr": 490,
+        "beleg": null
+      },
+      {
+        "pr": 491,
+        "beleg": null
+      },
+      {
+        "pr": 492,
+        "beleg": null
+      },
+      {
+        "pr": 493,
+        "beleg": null
+      },
+      {
+        "pr": 494,
+        "beleg": null
+      },
+      {
+        "pr": 495,
+        "beleg": null
+      },
+      {
+        "pr": 499,
+        "beleg": null
+      },
+      {
+        "pr": 500,
+        "beleg": null
+      },
+      {
+        "pr": 501,
+        "beleg": null
+      },
+      {
+        "pr": 502,
+        "beleg": null
+      },
+      {
+        "pr": 503,
+        "beleg": null
+      },
+      {
+        "pr": 504,
+        "beleg": null
+      },
+      {
+        "pr": 505,
+        "beleg": null
+      },
+      {
+        "pr": 506,
+        "beleg": null
+      },
+      {
+        "pr": 507,
+        "beleg": null
+      },
+      {
+        "pr": 508,
+        "beleg": null
+      },
+      {
+        "pr": 509,
+        "beleg": null
+      },
+      {
+        "pr": 510,
+        "beleg": null
+      },
+      {
+        "pr": 511,
+        "beleg": null
+      },
+      {
+        "pr": 512,
+        "beleg": null
+      },
+      {
+        "pr": 513,
+        "beleg": null
+      },
+      {
+        "pr": 514,
+        "beleg": null
+      },
+      {
+        "pr": 515,
+        "beleg": null
+      },
+      {
+        "pr": 516,
+        "beleg": null
+      },
+      {
+        "pr": 517,
+        "beleg": null
+      },
+      {
+        "pr": 518,
+        "beleg": null
+      },
+      {
+        "pr": 519,
+        "beleg": null
+      },
+      {
+        "pr": 520,
+        "beleg": null
+      },
+      {
+        "pr": 521,
+        "beleg": null
+      },
+      {
+        "pr": 522,
+        "beleg": null
+      },
+      {
+        "pr": 523,
+        "beleg": null
+      },
+      {
+        "pr": 524,
+        "beleg": null
+      },
+      {
+        "pr": 525,
+        "beleg": null
+      },
+      {
+        "pr": 526,
+        "beleg": null
+      },
+      {
+        "pr": 529,
+        "beleg": null
+      },
+      {
+        "pr": 530,
+        "beleg": null
+      },
+      {
+        "pr": 531,
+        "beleg": null
+      },
+      {
+        "pr": 532,
+        "beleg": null
+      },
+      {
+        "pr": 533,
+        "beleg": null
+      },
+      {
+        "pr": 534,
+        "beleg": null
+      },
+      {
+        "pr": 535,
+        "beleg": null
+      },
+      {
+        "pr": 536,
+        "beleg": null
+      },
+      {
+        "pr": 537,
+        "beleg": null
+      },
+      {
+        "pr": 538,
+        "beleg": null
+      },
+      {
+        "pr": 539,
+        "beleg": null
+      },
+      {
+        "pr": 540,
+        "beleg": null
+      },
+      {
+        "pr": 541,
+        "beleg": null
+      },
+      {
+        "pr": 542,
+        "beleg": null
+      },
+      {
+        "pr": 543,
+        "beleg": null
+      },
+      {
+        "pr": 544,
+        "beleg": null
+      },
+      {
+        "pr": 545,
+        "beleg": null
+      },
+      {
+        "pr": 546,
+        "beleg": null
+      },
+      {
+        "pr": 547,
+        "beleg": null
+      },
+      {
+        "pr": 548,
+        "beleg": null
+      },
+      {
+        "pr": 549,
+        "beleg": null
+      },
+      {
+        "pr": 550,
+        "beleg": null
+      },
+      {
+        "pr": 553,
+        "beleg": null
+      },
+      {
+        "pr": 554,
+        "beleg": null
+      },
+      {
+        "pr": 555,
+        "beleg": null
+      },
+      {
+        "pr": 556,
+        "beleg": null
+      },
+      {
+        "pr": 557,
+        "beleg": null
+      },
+      {
+        "pr": 558,
+        "beleg": null
+      },
+      {
+        "pr": 559,
+        "beleg": null
+      },
+      {
+        "pr": 560,
+        "beleg": null
+      },
+      {
+        "pr": 561,
+        "beleg": null
+      },
+      {
+        "pr": 562,
+        "beleg": null
+      },
+      {
+        "pr": 563,
+        "beleg": null
+      },
+      {
+        "pr": 564,
+        "beleg": null
+      },
+      {
+        "pr": 565,
+        "beleg": null
+      },
+      {
+        "pr": 566,
+        "beleg": null
+      },
+      {
+        "pr": 567,
+        "beleg": null
+      },
+      {
+        "pr": 568,
+        "beleg": null
+      },
+      {
+        "pr": 569,
+        "beleg": null
+      },
+      {
+        "pr": 570,
+        "beleg": null
+      },
+      {
+        "pr": 571,
+        "beleg": null
+      },
+      {
+        "pr": 572,
+        "beleg": null
+      },
+      {
+        "pr": 573,
+        "beleg": null
+      },
+      {
+        "pr": 574,
+        "beleg": null
+      },
+      {
+        "pr": 575,
+        "beleg": null
+      },
+      {
+        "pr": 576,
+        "beleg": null
+      },
+      {
+        "pr": 577,
+        "beleg": null
+      },
+      {
+        "pr": 578,
+        "beleg": null
+      },
+      {
+        "pr": 579,
+        "beleg": null
+      },
+      {
+        "pr": 580,
+        "beleg": null
+      },
+      {
+        "pr": 581,
+        "beleg": null
+      },
+      {
+        "pr": 582,
+        "beleg": null
+      },
+      {
+        "pr": 583,
+        "beleg": null
+      },
+      {
+        "pr": 584,
+        "beleg": null
+      },
+      {
+        "pr": 585,
+        "beleg": null
+      },
+      {
+        "pr": 586,
+        "beleg": null
+      },
+      {
+        "pr": 587,
+        "beleg": null
+      },
+      {
+        "pr": 588,
+        "beleg": null
+      },
+      {
+        "pr": 589,
+        "beleg": null
+      },
+      {
+        "pr": 590,
+        "beleg": null
+      },
+      {
+        "pr": 591,
+        "beleg": null
+      },
+      {
+        "pr": 592,
+        "beleg": null
+      },
+      {
+        "pr": 593,
+        "beleg": null
+      },
+      {
+        "pr": 594,
+        "beleg": null
+      },
+      {
+        "pr": 595,
+        "beleg": null
+      },
+      {
+        "pr": 596,
+        "beleg": null
+      },
+      {
+        "pr": 597,
+        "beleg": null
+      },
+      {
+        "pr": 598,
+        "beleg": null
+      },
+      {
+        "pr": 599,
+        "beleg": null
+      },
+      {
+        "pr": 600,
+        "beleg": null
+      },
+      {
+        "pr": 601,
+        "beleg": null
+      },
+      {
+        "pr": 602,
+        "beleg": null
+      },
+      {
+        "pr": 603,
+        "beleg": null
+      },
+      {
+        "pr": 604,
+        "beleg": null
+      },
+      {
+        "pr": 605,
+        "beleg": null
+      },
+      {
+        "pr": 606,
+        "beleg": null
+      },
+      {
+        "pr": 607,
+        "beleg": null
+      },
+      {
+        "pr": 609,
+        "beleg": null
+      },
+      {
+        "pr": 610,
+        "beleg": null
+      },
+      {
+        "pr": 611,
+        "beleg": null
+      },
+      {
+        "pr": 612,
+        "beleg": null
+      },
+      {
+        "pr": 613,
+        "beleg": null
+      },
+      {
+        "pr": 614,
+        "beleg": null
+      },
+      {
+        "pr": 615,
+        "beleg": null
+      },
+      {
+        "pr": 616,
+        "beleg": null
+      },
+      {
+        "pr": 617,
+        "beleg": null
+      },
+      {
+        "pr": 618,
+        "beleg": null
+      },
+      {
+        "pr": 619,
+        "beleg": null
+      },
+      {
+        "pr": 620,
+        "beleg": null
+      },
+      {
+        "pr": 621,
+        "beleg": null
+      },
+      {
+        "pr": 622,
+        "beleg": null
+      },
+      {
+        "pr": 623,
+        "beleg": null
+      },
+      {
+        "pr": 624,
+        "beleg": null
+      },
+      {
+        "pr": 625,
+        "beleg": null
+      },
+      {
+        "pr": 626,
+        "beleg": null
+      },
+      {
+        "pr": 627,
+        "beleg": null
+      },
+      {
+        "pr": 628,
+        "beleg": null
+      },
+      {
+        "pr": 629,
+        "beleg": null
+      },
+      {
+        "pr": 630,
+        "beleg": null
+      },
+      {
+        "pr": 631,
+        "beleg": null
+      },
+      {
+        "pr": 632,
+        "beleg": null
+      },
+      {
+        "pr": 633,
+        "beleg": null
+      },
+      {
+        "pr": 634,
+        "beleg": null
+      },
+      {
+        "pr": 635,
+        "beleg": null
+      },
+      {
+        "pr": 636,
+        "beleg": null
+      },
+      {
+        "pr": 637,
+        "beleg": null
+      },
+      {
+        "pr": 638,
+        "beleg": null
+      },
+      {
+        "pr": 639,
+        "beleg": null
+      },
+      {
+        "pr": 640,
+        "beleg": null
+      },
+      {
+        "pr": 641,
+        "beleg": null
+      },
+      {
+        "pr": 642,
+        "beleg": null
+      },
+      {
+        "pr": 643,
+        "beleg": null
+      },
+      {
+        "pr": 644,
+        "beleg": null
+      },
+      {
+        "pr": 645,
+        "beleg": null
+      },
+      {
+        "pr": 646,
+        "beleg": null
+      },
+      {
+        "pr": 647,
+        "beleg": null
+      },
+      {
+        "pr": 648,
+        "beleg": null
+      },
+      {
+        "pr": 649,
+        "beleg": null
+      },
+      {
+        "pr": 650,
+        "beleg": null
+      },
+      {
+        "pr": 651,
+        "beleg": null
+      },
+      {
+        "pr": 652,
+        "beleg": null
+      },
+      {
+        "pr": 653,
+        "beleg": null
+      },
+      {
+        "pr": 654,
+        "beleg": null
+      },
+      {
+        "pr": 655,
+        "beleg": null
+      },
+      {
+        "pr": 656,
+        "beleg": null
+      },
+      {
+        "pr": 657,
+        "beleg": null
+      },
+      {
+        "pr": 659,
+        "beleg": null
+      },
+      {
+        "pr": 660,
+        "beleg": null
+      },
+      {
+        "pr": 661,
+        "beleg": null
+      },
+      {
+        "pr": 662,
+        "beleg": null
+      },
+      {
+        "pr": 663,
+        "beleg": null
+      },
+      {
+        "pr": 664,
+        "beleg": null
+      },
+      {
+        "pr": 665,
+        "beleg": null
+      },
+      {
+        "pr": 666,
+        "beleg": null
+      },
+      {
+        "pr": 667,
+        "beleg": null
+      },
+      {
+        "pr": 668,
+        "beleg": null
+      },
+      {
+        "pr": 669,
+        "beleg": null
+      },
+      {
+        "pr": 670,
+        "beleg": null
+      },
+      {
+        "pr": 671,
+        "beleg": null
+      },
+      {
+        "pr": 672,
+        "beleg": null
+      },
+      {
+        "pr": 673,
+        "beleg": null
+      },
+      {
+        "pr": 674,
+        "beleg": null
+      },
+      {
+        "pr": 675,
+        "beleg": null
+      },
+      {
+        "pr": 676,
+        "beleg": null
+      },
+      {
+        "pr": 677,
+        "beleg": null
+      },
+      {
+        "pr": 678,
+        "beleg": null
+      },
+      {
+        "pr": 679,
+        "beleg": null
+      },
+      {
+        "pr": 680,
+        "beleg": null
+      },
+      {
+        "pr": 681,
+        "beleg": null
+      },
+      {
+        "pr": 683,
+        "beleg": null
+      },
+      {
+        "pr": 684,
+        "beleg": null
+      },
+      {
+        "pr": 685,
+        "beleg": null
+      },
+      {
+        "pr": 686,
+        "beleg": null
+      },
+      {
+        "pr": 687,
+        "beleg": null
+      },
+      {
+        "pr": 688,
+        "beleg": null
+      },
+      {
+        "pr": 689,
+        "beleg": null
+      },
+      {
+        "pr": 690,
+        "beleg": null
+      },
+      {
+        "pr": 691,
+        "beleg": null
+      },
+      {
+        "pr": 692,
+        "beleg": null
+      },
+      {
+        "pr": 693,
+        "beleg": null
+      },
+      {
+        "pr": 695,
+        "beleg": null
+      },
+      {
+        "pr": 697,
+        "beleg": null
+      },
+      {
+        "pr": 698,
+        "beleg": null
+      },
+      {
+        "pr": 700,
+        "beleg": null
+      },
+      {
+        "pr": 702,
+        "beleg": null
+      },
+      {
+        "pr": 703,
+        "beleg": null
+      },
+      {
+        "pr": 704,
+        "beleg": null
+      },
+      {
+        "pr": 705,
+        "beleg": null
+      },
+      {
+        "pr": 706,
+        "beleg": null
+      },
+      {
+        "pr": 708,
+        "beleg": null
+      },
+      {
+        "pr": 709,
+        "beleg": null
+      },
+      {
+        "pr": 710,
+        "beleg": null
+      },
+      {
+        "pr": 711,
+        "beleg": null
+      },
+      {
+        "pr": 712,
+        "beleg": null
+      },
+      {
+        "pr": 713,
+        "beleg": null
+      },
+      {
+        "pr": 714,
+        "beleg": null
+      },
+      {
+        "pr": 715,
+        "beleg": null
+      },
+      {
+        "pr": 716,
+        "beleg": null
+      },
+      {
+        "pr": 719,
+        "beleg": null
+      },
+      {
+        "pr": 720,
+        "beleg": null
+      },
+      {
+        "pr": 721,
+        "beleg": null
+      },
+      {
+        "pr": 724,
+        "beleg": null
+      },
+      {
+        "pr": 726,
+        "beleg": null
+      },
+      {
+        "pr": 728,
+        "beleg": null
+      },
+      {
+        "pr": 732,
+        "beleg": null
+      },
+      {
+        "pr": 733,
+        "beleg": null
+      },
+      {
+        "pr": 734,
+        "beleg": null
+      },
+      {
+        "pr": 736,
+        "beleg": null
+      }
+    ],
+    "prsGesamt": 625,
+    "prsGekuerzt": 0,
+    "commitsOhnePrBetreff": [
+      {
+        "sha": "031ef0140f411f03667550820f14b6ef51adbca0",
+        "betreff": "Merge remote-tracking branch 'origin/feature/wp-i3-regelbaukasten' into integrat"
+      },
+      {
+        "sha": "075e096a4542aa5a8141217444adaf4b492f627f",
+        "betreff": "Browser-Abläufe: robustes Warten unter Last; Status Integrationsstand"
+      },
+      {
+        "sha": "07da16693ac6249b281d226b6e433d01fce69783",
+        "betreff": "Merge V4 Phase 1 (Tokens, Basiskomponenten, Einstieg)"
+      },
+      {
+        "sha": "087fbe9747f7eaf7f3da3ad42b7bfe0a16dc9e2e",
+        "betreff": "STATUS: Browserproben auf daa8e46"
+      },
+      {
+        "sha": "0c8af2052e9e29c532ba5091af297bb7b5890be1",
+        "betreff": "ETag-Pflicht bei vorhandenem Bestand (B-9-1), tote Stilkopie in pruefung.jsx ent"
+      },
+      {
+        "sha": "0ccf2aeaee16fe173323f1503a5aeb56b3f38f5f",
+        "betreff": "Merge #34: WP-05 Überwachung und Alarme (in Integrationsstand)"
+      },
+      {
+        "sha": "0ea0b2e78f1f7f12190605e35f4a1e45927fbcdc",
+        "betreff": "Merge PR #102: CI-Basis repariert (Docker-COPY, tsc, Muster, Testfixes, 2FA-Vorl"
+      },
+      {
+        "sha": "0f4bda6392a319fcfa49af5573bbdd369f93d17e",
+        "betreff": "docs(acc45): zurückgestellte und getroffene Nutzerentscheidungen festgehalten"
+      },
+      {
+        "sha": "1be78dfb99fd6759dd79fa82ae1654f463faf03c",
+        "betreff": "Regelbaukasten: Grenzregel mit Grenze aus Betriebsvorgabe ohne Eintrag ist offen"
+      },
+      {
+        "sha": "1c1a27e0987da3c7e005b36e8f52716b822fc792",
+        "betreff": "Merge WP-15/WP-32d (nach Opus-Review) in den Integrationsbranch"
+      },
+      {
+        "sha": "1cc75929cae7df48fe2462914e89da63fbf717de",
+        "betreff": "docs(acc45): Backlog – WP-10/11/32 integriert, WP-22/26/31 in Arbeit, WP-06 bere"
+      },
+      {
+        "sha": "28659c62d69c8253c83e9ea3ac4d3d9d857437b3",
+        "betreff": "Freigabepaket: Befund Rolle kunde"
+      },
+      {
+        "sha": "2b48972b1328a9a8bbe1b27784c1296483d678b7",
+        "betreff": "Backlog: SI-P6b (Kundenzustimmung/Notfall-Wiederherstellung, BLOCKED); Freigabep"
+      },
+      {
+        "sha": "2d0e9d37126e26d327d34d5d8bf6cd3c64a258ed",
+        "betreff": "Mobil: Schichtfolge-Zellen umbrechen, Tour blendet sich bei offener Schublade au"
+      },
+      {
+        "sha": "2f457dcf8ef5c619f9fc09ef3bd322fc36817c91",
+        "betreff": "Status und Freigabepaket: kunde-Ablösung, Vollregression, Integrationen"
+      },
+      {
+        "sha": "336788a1611dfd7b1864d88f23913853d7e50bd2",
+        "betreff": "Merge #28: WP-46 Nachtrag (in Integrationsstand)"
+      },
+      {
+        "sha": "37227195eacaeaae009579efdbd02d2daa227b04",
+        "betreff": "Merge #24: WP-02 Schreibserialisierung, kein Stempelverlust (in Integrationsstan"
+      },
+      {
+        "sha": "42a8c1a7bb2331fa6db35d60f34c5f9d043688c7",
+        "betreff": "Merge V4 Phase 2 (Oberflächenschicht der Hauptanwendung)"
+      },
+      {
+        "sha": "42e940d89dea670533b9dc09146ce900af1af46c",
+        "betreff": "wp48-rundweg: Prüfbestand belegt die neuen WP-19-Katalogfelder"
+      },
+      {
+        "sha": "4300f8d4a303dbbb43dee9ccbf1e6901e041bb22",
+        "betreff": "Merge #32: WP-31 + WP-32c (in Integrationsstand)"
+      },
+      {
+        "sha": "45456cfffab7e972e646630f0e0591e9935e8d53",
+        "betreff": "docs(acc45): Backlog – WP-05/31 integriert, WP-41 in Arbeit, Merges #32–#37"
+      },
+      {
+        "sha": "46ad9ffea1b4c31c1eae9890e912bf5585b1317d",
+        "betreff": "docs(acc45): Backlog – WP-12/22/26/41 integriert, laufende Pakete nachgeführt"
+      },
+      {
+        "sha": "46dd93bc8a7aaf515e94915ed5352b36870464b7",
+        "betreff": "Merge Kleinpakete (WP-28b, WP-47b nach Review, WP-27c, WP-38, WP-S1); Sweep miss"
+      },
+      {
+        "sha": "4b89a2e372c565cbe1761d456028757b00a7dd44",
+        "betreff": "Freigabepaket: Klärung Rolle kunde (Matrix, Empfehlung)"
+      },
+      {
+        "sha": "4d55328006ab026c4378f6339a1c2c8a4919f8c0",
+        "betreff": "WP-I12: Rechenkern (Decision Engine) nach server/lib/engine/ extrahiert"
+      },
+      {
+        "sha": "4db9ede83ce29256265533d8e36d03ed7b1798ce",
+        "betreff": "fix(kommentar): leerbetrieb.mjs ohne 'Pilot' (g9-nachtrag Quelltextscan war seit"
+      },
+      {
+        "sha": "4f4758c09f6bf1fa84eea1c09bda7ea34c50b671",
+        "betreff": "einrichten: ungenutzten createHash-Import entfernt"
+      },
+      {
+        "sha": "5014e13f0e96c23f6e12e314e25ac4d19466eb26",
+        "betreff": "Mobil: Tour auf dem Telefon eingeklappt, Kopfzeilen und Buttons umbrechen, Abzei"
+      },
+      {
+        "sha": "541ebc27693045c03d5149006a48c4d7e6889502",
+        "betreff": "docs(acc45): Backlog – WP-45/46 integriert, WP-10/11/17/32 in Arbeit, WP-33 Revi"
+      },
+      {
+        "sha": "56a776fcf964fa9d3538da1564068eaa21c56571",
+        "betreff": "Freigabepaket für den Betreiber (ein Dokument)"
+      },
+      {
+        "sha": "56c73d08fa832744f708cd21bfb0adf2ddead6c1",
+        "betreff": "Merge #27: WP-46 Bremse fail-closed (in Integrationsstand)"
+      },
+      {
+        "sha": "57717df62d850055bfe89881ab18e478d9b57f5e",
+        "betreff": "Merge #38: WP-45d Wiederherstellungsvermerk (in Integrationsstand)"
+      },
+      {
+        "sha": "594f32c3a7a680059f9c852b8e2358ff6efad599",
+        "betreff": "Merge WP-16c/14c/16b/07b (nach drei Opus-Review-Runden) in den Integrationsbranc"
+      },
+      {
+        "sha": "5a263dd5b500f290b72b1af4361deb2c05a36f2f",
+        "betreff": "Gesamtplan: Intelligence-Freigabe (E-21i) erfasst, WP-I2/I3/I6/I10 startfähig, W"
+      },
+      {
+        "sha": "5ddda3fd53ffd69956be9ed1db551900320b6db0",
+        "betreff": "docs(acc45): Modell-Routing für neue Agenten (Sonnet Standard, Haiku Routine, Op"
+      },
+      {
+        "sha": "5ea61327687c1d5b1d9585789cc638f806830a0e",
+        "betreff": "Merge #48: ACC45-Werkzeuge und stabilisierte CI-Tests (in Integrationsstand)"
+      },
+      {
+        "sha": "5ed86b514da601574f087a2917de0ef64ac81fff",
+        "betreff": "Backlog – WP-28/29/37 integriert, WP-16 in Zusammenführung"
+      },
+      {
+        "sha": "5fd26961a023f0e947fd84e94284f916c059a4d4",
+        "betreff": "Merge #21: WP-04 verschlüsselte Offsite-Sicherung (in Integrationsstand)"
+      },
+      {
+        "sha": "60818c0c0bd5a967bc1d7c9365674f453b697a5c",
+        "betreff": "Merge #29: WP-45 atomares Schreiben (in Integrationsstand)"
+      },
+      {
+        "sha": "613c3e8e5748f2cc50314d3fdd2ddbc8f2666ef7",
+        "betreff": "Merge remote-tracking branch 'origin/feature/wp39-app-aufteilung' into integrati"
+      },
+      {
+        "sha": "64b891fe592733237b61684622c496734dda46ef",
+        "betreff": "Backlog: WP-28c wartet nicht auf WP-28b-Abschluss, Voraussetzung ist Teilfix PR "
+      },
+      {
+        "sha": "6570858011613ab4fb8ea357f0c31d23bb95f530",
+        "betreff": "Merge #37: WP-05b Überwachung-Nachtrag (in Integrationsstand)"
+      },
+      {
+        "sha": "65c1188e03067732c38686ff8679790aacc4dcf3",
+        "betreff": "Merge Kette B (feature/geo-zeiterfassung, a379095) in den Integrationsstand"
+      },
+      {
+        "sha": "6dd20a395262c78a9c87833835849dd5596768e4",
+        "betreff": "Selbstauskunft-Übernahme: serverstandNachladen statt upd (Opus-Review N4)"
+      },
+      {
+        "sha": "6fd71e425f16cf6c5859a8185911388b7fe0108f",
+        "betreff": "Merge remote-tracking branch 'origin/feature/ready-kleinpakete' into integration"
+      },
+      {
+        "sha": "7010208c8ee6799a2909bc5586ea8551bf204b3a",
+        "betreff": "docs(acc45): Backlog – WP-06/17 integriert, Prüfpakete nachgeführt"
+      },
+      {
+        "sha": "737c4537fe22b94828d4acb7737be7e1daa320cf",
+        "betreff": "Merge #33: WP-45b Rückweg bei unlesbarer Datei (in Integrationsstand)"
+      },
+      {
+        "sha": "74abb11ecde74844545b04703f92b04f3ac5df4a",
+        "betreff": "Merge WP-28b/2: Sicherung unter Last, fail-closed Teilfix (PR #100, Gegenprüfung"
+      },
+      {
+        "sha": "771a7e10875d16a8b887399a976163120ddb2949",
+        "betreff": "Browserproben: NODE_ENV=development (Pflicht-2FA unter production)"
+      },
+      {
+        "sha": "77cfb42a76a6d71656880d2d30bdb0df624e6244",
+        "betreff": "Backlog/Status: SI-P1/P2/P3/P6/P7 und WP-28c integriert, Zentralisierung, offene"
+      },
+      {
+        "sha": "7b96e7a9c343b143b2583442a0d315f038524df0",
+        "betreff": "docs(acc45): WP-09 nur Livegang-Reihenfolge – WP-23/24/25/27/37 bereit; WP-12 un"
+      },
+      {
+        "sha": "7cacbf7095a28c615423b0bda9bf89674c62ea94",
+        "betreff": "Merge #46: WP-12b Regressionstest 409-Pfad (in Integrationsstand)"
+      },
+      {
+        "sha": "7cee8eaff7b4c859cd792bc1a4391711eed3c653",
+        "betreff": "Einbindung: Monatskorrektur (WP-16c) und Selbstauskunft (WP-15) in die Oberflaec"
+      },
+      {
+        "sha": "7eae3d216f0d784ac1d3dd49a9f842c7ec27a2f6",
+        "betreff": "STATUS: UI-Einbindung WP-16c/WP-15, Beschleunigungsprüfung"
+      },
+      {
+        "sha": "7f8493322b22e76bc762b60021f81a4f5caa3c2d",
+        "betreff": "Rolle kunde abgelöst: keine Vorgabe bei fehlender Rolle, kunde nicht mehr vergeb"
+      },
+      {
+        "sha": "82324bd794a754b4fd4b4eac4fbae7e4c933fff5",
+        "betreff": "Merge WP-39 Schritt 3 (App.jsx 12 538 Zeilen); ESLint react/jsx-no-undef als Feh"
+      },
+      {
+        "sha": "833ad53bb7f7cc0acfcbdb8309348646f5f181db",
+        "betreff": "STATUS/Freigabepaket: Integrationsstand 2026-11-07 (CI-Basis, Legal, SMTP, SI-P1"
+      },
+      {
+        "sha": "85337ac1da74acbff860c00a55a567d5fdfb0a12",
+        "betreff": "Merge #39: WP-11 MuSchG-Einwilligung, Schutzkonflikte (in Integrationsstand)"
+      },
+      {
+        "sha": "866eec674f24fa22af1cf890e7537f9f13c2099f",
+        "betreff": "A11y: Namen für Eingabefelder und Sammelauswahl, Tour-Überschrift h2, Sweep mit "
+      },
+      {
+        "sha": "88b556b74d4aceb47e6605557ea988be9085afc7",
+        "betreff": "Status: Gesamtumfang und Prognose"
+      },
+      {
+        "sha": "8be0420d6445ec6745d9e67169cee2b37298fe54",
+        "betreff": "Merge SI-P8: Actions per Commit-SHA gepinnt (PR #98, Gegenprüfung durch Orchestr"
+      },
+      {
+        "sha": "9aac167016a3c8634b53c364a628afd24452e080",
+        "betreff": "Merge remote-tracking branch 'origin/feature/intelligence-gateway' into integrat"
+      },
+      {
+        "sha": "9abf988b8b784b1a8cae2c3ba2c1205ecbf0991d",
+        "betreff": "Merge #40: WP-26 DSGVO serverseitig (in Integrationsstand)"
+      },
+      {
+        "sha": "9d0ff51eb4554ba1ae25923cfb23cc4e2bf8c03f",
+        "betreff": "Merge #43: WP-12 Integrationsabnahme A+B (in Integrationsstand)"
+      },
+      {
+        "sha": "9e041af23c73fb1df7a881d091ba780ba78bf673",
+        "betreff": "STATUS: Parallelitaet und Integrationsdurchsatz (Regeln, Zustaendigkeit daten.mj"
+      },
+      {
+        "sha": "a063925ea787448766bcf469e1e6af0eb3090f60",
+        "betreff": "Merge #23: WP-03 Nachtrag (in Integrationsstand)"
+      },
+      {
+        "sha": "a771657e518337992a0ac32864c65ee407f513bf",
+        "betreff": "Status: Tour, ETag-Browserprobe, Review, Sweep"
+      },
+      {
+        "sha": "a7c2948be741ca63ae82283565509600c684cc55",
+        "betreff": "WP-40: Einrichtung und Telefon-Konto benannt, Branche per aria-pressed"
+      },
+      {
+        "sha": "abe3e1576b88483c8861dd9f62f8c349828b5818",
+        "betreff": "Merge remote-tracking branch 'origin/feature/branchenmodule-wp19' into integrati"
+      },
+      {
+        "sha": "b32880c8c56e479b43502a18e09dd0efafa1a4a4",
+        "betreff": "Merge #31: WP-10 + WP-11 (in Integrationsstand)"
+      },
+      {
+        "sha": "b3707d886d1d1b5a6c97cd91c5cc7c6deb440fa3",
+        "betreff": "Merge #47: WP-17 + WP-06 Serverdatum und Stempel-Integrität (in Integrationsstan"
+      },
+      {
+        "sha": "b84de345071c44934b1b3b491bd256c35d4df8fa",
+        "betreff": "Merge #35: WP-11-Nachtrag (in Integrationsstand)"
+      },
+      {
+        "sha": "b8dffd1a7a1e62f698743d032d28354a536afe03",
+        "betreff": "Status: Prognose unter Beschleunigungsstrategie, Agenten-Worktrees"
+      },
+      {
+        "sha": "ba0d846b479cb4ddec48bf51505621c7086e0c79",
+        "betreff": "WP-40: Blatt führt den Fokus, Schalter benannt, Seg ohne Absenden"
+      },
+      {
+        "sha": "bb5ade8cfab701ba97d0e306fb456952ca583b92",
+        "betreff": "Merge #30: WP-32 + WP-32b Lieferkette (in Integrationsstand)"
+      },
+      {
+        "sha": "bca96dc2f5889fbc46e827d406dc23a92c85092f",
+        "betreff": "Statusprüfung: DONE bei externen Entscheidungen ohne produktiv, E-21i nicht prod"
+      },
+      {
+        "sha": "bda8b68f2a1d6ef832f46210a0377c5439965c45",
+        "betreff": "Merge remote-tracking branch 'origin/feature/wp39-app-aufteilung' into integrati"
+      },
+      {
+        "sha": "bfcc6ea8fca7782bc092b1d9bea1b7c2ba6908d3",
+        "betreff": "V4: Geführte Tour blendet sich bei offenem Dialog aus; Browserprobe Tour/ETag/Ko"
+      },
+      {
+        "sha": "ca8c4bc0060a7481bf497f6039b426f0af955eb0",
+        "betreff": "Merge #45: WP-22b Nachtrag Schutzkonflikte (in Integrationsstand)"
+      },
+      {
+        "sha": "cc19eb4841596e0dafafdfa0d03861036c16c760",
+        "betreff": "Merge #41: WP-22 Fachprüfungen auf dem Server (in Integrationsstand)"
+      },
+      {
+        "sha": "ccc24d9152e721fe4d437e722b20dc17ee5e7d3a",
+        "betreff": "Backlog – WP-07/13/14/20/23/25/27/47 integriert, WP-24 Review"
+      },
+      {
+        "sha": "cce1c32a6caf87b2b69ab60a02d7f8b584bd9c73",
+        "betreff": "docs(acc45): Status – Integrations-CI grün, Kette-A-Matrix bestätigt"
+      },
+      {
+        "sha": "ce8bc8c81616d9419a9845e134c4b78b794e35fc",
+        "betreff": "Browser-Abläufe mit Demo-Betrieb (Antrag, Entscheid, Tagesdetail, Rechte) 12/12;"
+      },
+      {
+        "sha": "d2d3f7af4a9c6aa12b571640a52ced45fc255b15",
+        "betreff": "Merge #42: WP-31b + WP-41 (in Integrationsstand)"
+      },
+      {
+        "sha": "d31c0dfb67ed1d0d217d829045f10e825e8fad5f",
+        "betreff": "docs(acc45): Status – WP-02/03/04/43 integriert, WP-45/46 neu"
+      },
+      {
+        "sha": "d5b27bd38f0118a36ce8e10330c105d6914b64ed",
+        "betreff": "Merge #44: WP-19 Kern Branchenmodule + Strang C (in Integrationsstand)"
+      },
+      {
+        "sha": "daa8e464abfc443e96fe6a27300254bd82f1bf1c",
+        "betreff": "Demo-Rollenwähler über demo, Demo-Sitzung auch bei Code-Anmeldung, Betreiber-Nac"
+      },
+      {
+        "sha": "de84428f49c9f5027808ceeaa1d04d3c9b51e746",
+        "betreff": "Backlog – WP-24 integriert"
+      },
+      {
+        "sha": "e3a658a32dda4f72034cf3d84b32b7ab52ef5663",
+        "betreff": "Mobil: Querscroll in Betrieb, Pakete, Neuer Mandant behoben (Pillen umbrechen, R"
+      },
+      {
+        "sha": "e6418bd979037251dbba609954c30e8ba67146db",
+        "betreff": "docs(acc45): Steuerung – Backlog als Daten, Abhängigkeiten, Agenten, Gates, Road"
+      },
+      {
+        "sha": "e748c70ca9987c7b2de6d0ced83f32c02b73dd56",
+        "betreff": "Merge #22: WP-03 Digest-Rücksprung und R0 (in Integrationsstand)"
+      },
+      {
+        "sha": "eb5fc98dea74eefc03be0740962a11bd133efac2",
+        "betreff": "Merge #25: WP-43 Personaldaten-Filter (in Integrationsstand)"
+      },
+      {
+        "sha": "ee38af2621df8f1499109af2cfb00f12307e4bdf",
+        "betreff": "Merge #49: WP-19 Module geteilterdienst, posten, bereichsplan (in Integrationsst"
+      },
+      {
+        "sha": "ef17f06a860ec7aeb94467083eac93672ffc6303",
+        "betreff": "V4: Betreiberkonsole ohne Betreiberblock, lesbare Einheitenfarben im Dunkelmodus"
+      },
+      {
+        "sha": "efdde6bd0ebab784e0828a645b66f56473310247",
+        "betreff": "Merge #36: WP-45c Rückweg-Nachtrag (in Integrationsstand)"
+      },
+      {
+        "sha": "f265cc44e4b7757c8555f5193af8c9a87dd1cea1",
+        "betreff": "WP-19: 50 Produktentscheidungen vom 2026-11-03 dokumentiert; Backlog-Stand"
+      },
+      {
+        "sha": "f495c805fd7b2505b2e4a327dba7fdabedd1b429",
+        "betreff": "Merge remote-tracking branch 'origin/feature/wp39-app-aufteilung' into integrati"
+      },
+      {
+        "sha": "f5bec0d664a7d7da9f32974ccf0528b06b688971",
+        "betreff": "Merge #26: WP-43 Nachtrag N1 (in Integrationsstand)"
+      },
+      {
+        "sha": "f8e96d7197316e630f4b69fdfae959b13a57f140",
+        "betreff": "Freigabepaket: Pflicht-2FA"
+      },
+      {
+        "sha": "fb05da2958cdfd6967b8830e831912f37df2c00e",
+        "betreff": "ETag-Pflicht gehärtet (nur ganzzahlige Stände, Review), V4: Tour über Unterleist"
+      }
+    ],
+    "commitsOhnePrBetreffGesamt": 101,
+    "commitsOhnePrBetreffGekuerzt": 1
+  },
+  "g8g9Listen": {
+    "bewertbar": true,
+    "g8": {
+      "vorschau": "Blocker vorhanden",
+      "blocker": [
+        "WP-16 (P1, REVIEW) steckt im Kandidaten über #85",
+        "WP-19 (P1, IN_PROGRESS) steckt im Kandidaten über #234, #243, #244, #247, #249, #359",
+        "WP-21 (P1, BLOCKED) steckt im Kandidaten über #183, #192, #211, #213, #258",
+        "WP-16c (P0, REVIEW) steckt im Kandidaten über #223",
+        "WP-48 (P0, IN_PROGRESS) steckt im Kandidaten über #87, #224, #271, #322, #341, #342, #346, #348, #350, #351",
+        "WP-14c (P1, REVIEW) steckt im Kandidaten über #368",
+        "WP-19.1 (P1, IN_PROGRESS) steckt im Kandidaten über #569, #604",
+        "WP-19.3 (P1, BLOCKED) steckt im Kandidaten über #234",
+        "WP-19.5 (P1, BLOCKED) steckt im Kandidaten über #359",
+        "WP-19.6 (P1, BLOCKED) steckt im Kandidaten über #359",
+        "WP-19.13 (P1, IN_PROGRESS) steckt im Kandidaten über #243",
+        "E-9 (P1, READY) steckt im Kandidaten über #353",
+        "OPT-4 (P1, BLOCKED) steckt im Kandidaten über #182",
+        "WP-ST1 (P1, BLOCKED) steckt im Kandidaten über #279, #299",
+        "ABN-A2 (P1, BLOCKED) steckt im Kandidaten über #534, #536",
+        "RST-5 (P1, REVIEW) steckt im Kandidaten über #565, #594, #598, #600"
+      ],
+      "blockerGesamt": 16,
+      "blockerGekuerzt": 0
+    },
+    "g9": {
+      "vorschau": "Blocker vorhanden",
+      "blocker": [
+        "WP-14c (P1, REVIEW): Stempel-/Korrekturkette: Folgebefunde F2, F4–F8 aus dem WP-14b-Delta-Review",
+        "WP-07b (P1, REVIEW): Stempel-Sonderfall „500 nach Speicherung“ (clientEventId, sechs Szenarien)",
+        "ABN-A2 (P1, BLOCKED): Abnahme V4 A-2: Einladungsbremse sperrt die Leitung nicht mehr aus (PR #277 ange",
+        "RB-P217 (P1, BLOCKED): P2-17-Nachentscheidung: Ampel/Befundliste bei fehlendem Besetzungsbedarf (offene",
+        "ABN-S2 (P1, BLOCKED): SECURITY S-2 (vorbestehend): Flut aus ca. 45 Herkünften sperrt Betreiber-Neuanme",
+        "RST-3 (P1, READY): REVIEW-NACHWEIS je Merge automatisch und G2-Sammelbelegliste mit Hash (P2-47 B3)",
+        "RST-5 (P1, REVIEW): Staging-Gate erweitern: Migrationsprobe mit synthetischem 274bfa0-Bestand, Betri",
+        "GATE-EW3 (P1, BLOCKED): Staging-Gate-Patch (docs/acc45/workflow-patches/gate-ew3/): Workflow-Änderung al",
+        "ABN-S2-b (P1, BLOCKED): ABN-S2 S2-b: eigene Bremsart für das Einlösen (POST /api/einladung/annehmen) mit",
+        "ABN-S2-de (P1, READY): ABN-S2 Auflagen für Pilot Form I: S2-d Alarm auf anmelden gebremst (gesamt), S2-",
+        "K4-P1 (P1, BLOCKED): K4 P-1: Schwärzungs-Wrapper werkzeug/k4-bericht.mjs (Positivliste, keine Klarnam"
+      ],
+      "blockerGesamt": 11,
+      "blockerGekuerzt": 0
+    },
+    "unfertigeFunktionenListeGelesen": true,
+    "schalterklassenGelesen": true
+  },
+  "statuswechsel": {
+    "bewertbar": false,
+    "grund": "SSOT der Basis fehlt oder ist unlesbar"
+  },
+  "vorlagenVergleichMitBasis": {
+    ".env.example": "geändert",
+    "deploy/compose.yml": "geändert",
+    "deploy/sicherung/env.beispiel": "neu",
+    "deploy/sicherung/widerrufbuch.env.beispiel": "neu",
+    "deploy/staging-o2/compose.yml": "neu",
+    "deploy/staging-o2/env.staging.beispiel": "neu",
+    "deploy/staging-o2/sicherung.env.beispiel": "neu",
+    "deploy/staging-o2/widerrufbuch.env.beispiel": "neu",
+    "Dockerfile": "geändert"
+  },
+  "gateVoraussetzungen": [
+    {
+      "gate": "G1",
+      "name": "CI auf dem Kandidaten-SHA (Check-Runs)",
+      "trockenlauf": "online auf dem Release-Commit M; im Trockenlauf nicht bewertbar",
+      "bewertung": "nicht bewertet"
+    },
+    {
+      "gate": "G2",
+      "name": "Review-Belege je PR",
+      "trockenlauf": "Belegliste erzeugt (g2Belege); Belege und PR-Bestätigung prüft release-pruefung online",
+      "bewertung": "nicht bewertet"
+    },
+    {
+      "gate": "G3",
+      "name": "Schalter und Vorlagen",
+      "trockenlauf": "Vorlagen-Hashes erzeugt; Schalter- und Grammatikprüfung nur durch release-pruefung",
+      "bewertung": "nicht bewertet"
+    },
+    {
+      "gate": "G4",
+      "name": "Bild, Digest, Freigabeliste",
+      "trockenlauf": "Endprüfung: braucht Digest, Bildangaben und die Zeile aktiv; nicht bewertbar",
+      "bewertung": "nicht bewertet"
+    },
+    {
+      "gate": "G5",
+      "name": "Migration (Startschreibvorgänge)",
+      "trockenlauf": "betroffene Quellen aufgelistet (startschreibvorgaengeBetroffen); Bericht und Freigabe nur durch release-pruefung und Betreiber",
+      "bewertung": "nicht bewertet"
+    },
+    {
+      "gate": "G6",
+      "name": "Sicherung, Restore-Probe, Widerrufbuch-Probe",
+      "trockenlauf": "Endprüfung: braucht Nachweise des Betreibers; nicht bewertbar",
+      "bewertung": "nicht bewertet"
+    },
+    {
+      "gate": "G7",
+      "name": "Rückweg",
+      "trockenlauf": "Endprüfung: braucht Zeile vorherig und Freigabedatei; nicht bewertbar",
+      "bewertung": "nicht bewertet"
+    },
+    {
+      "gate": "G8",
+      "name": "Keine offenen P0/P1-Pakete im Kandidaten",
+      "trockenlauf": "Vorschau erzeugt (g8g9Listen), ohne Betreiber-Annahmen",
+      "bewertung": "nicht bewertet"
+    },
+    {
+      "gate": "G9",
+      "name": "Keine offenen P0/P1-Befunde",
+      "trockenlauf": "Vorschau erzeugt (g8g9Listen), ohne Betreiber-Annahmen",
+      "bewertung": "nicht bewertet"
+    },
+    {
+      "gate": "G10",
+      "name": "Betreiberfreigabe (Freigabedatei)",
+      "trockenlauf": "Endprüfung: Vorlage erzeugt, Freigabe und Commit nur durch den Betreiber",
+      "bewertung": "nicht bewertet"
+    }
+  ]
+}
