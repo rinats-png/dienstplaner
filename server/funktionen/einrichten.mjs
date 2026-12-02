@@ -384,6 +384,22 @@ export default async (req) => {
         + "(also über einen Proxy). Alle Nutzer zählen unter der Adresse des Proxys — die Bremse "
         + "je Herkunft träfe alle gemeinsam. Netz des Caddy-Containers eintragen.");
 
+    /* Betriebsbereitschaft der mailabhängigen öffentlichen Wege (Betreiberentscheidung 2026-12-02): „an“ heißt noch nicht „betriebsbereit“.
+       Registrierung (Bestätigungs- und Passwortmails) und Kontowiederherstellung gelten erst mit funktionierendem Mailweg als bereit:
+       SMTP konfiguriert, oder Resend-Schlüssel mit eigener (nicht Sandbox-)Absenderadresse. Nie ein Wert, nur ja/nein und der Grund. */
+    const mailweg = smtp === "konfiguriert" || (gesetzt("RESEND_API_KEY") && !!absender && !sandbox);
+    const schalterAn = { registrierung: process.env.CENTRIC_PUBLIC_REGISTRATION === "true",
+      kontowiederherstellung: (process.env.CENTRIC_KONTOWIEDERHERSTELLUNG || "").trim() === "1" };
+    const betriebsbereit = {
+      mailweg,
+      registrierung: { schalterAn: schalterAn.registrierung, betriebsbereit: schalterAn.registrierung && mailweg },
+      kontowiederherstellung: { schalterAn: schalterAn.kontowiederherstellung, betriebsbereit: schalterAn.kontowiederherstellung && mailweg },
+    };
+    if (schalterAn.registrierung && !mailweg)
+      warnungen.push("Die öffentliche Registrierung ist eingeschaltet, aber der Mailweg funktioniert nicht (SMTP oder RESEND_API_KEY mit eigener Absenderadresse fehlt). "
+        + "Bestätigungs- und Passwortmails gehen nicht hinaus: nicht betriebsbereit.");
+    if (schalterAn.kontowiederherstellung && !mailweg)
+      warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber der Mailweg funktioniert nicht: nicht betriebsbereit.");
     /* SI-P4, Review-Auflage N4: Der Schalter kennt nur „1“. Ein anderer Wert schaltet die Pflicht NICHT ein. */
     if (rollenPflichtUnerwartet())
       warnungen.push("CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT hat einen unerwarteten Wert. Nur „1“ schaltet die Pflicht "
@@ -406,6 +422,7 @@ export default async (req) => {
         rollenZweifaktorPflicht: rollenPflicht(),
       },
       verwalterkonten: await verwalterAktiv(s0),
+      betriebsbereit,
       warnungen,
       /* Ein leeres `warnungen` ist die einzige Aussage, die zählt. */
       inOrdnung: warnungen.length === 0,
