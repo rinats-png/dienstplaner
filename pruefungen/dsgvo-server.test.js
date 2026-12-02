@@ -67,7 +67,7 @@ beforeAll(async () => {
   D = await import("../server/lib/datenschutzlauf.mjs");
   A = await import("../server/lib/aufbewahrung.mjs");
   await B.bestandSchreiben(laden(), RAUM, { version: 9, mandanten: [
-    betrieb("m1", [person("a1", "mitarbeiter", { notfallkontakt: "Mutter 0151", iban: "DE00 1234" }),
+    betrieb("m1", [person("a1", "mitarbeiter", { notfallkontakt: "Mutter 0151", iban: "DE00 1234", thema: "dunkel", weckzeit: { aktiv: true } }),
       person("b1"), person("l1", "leitung"), person("s1", "subplaner"), person("r1", "betriebsrat"), person("p1", "planer")], {
       abweichungen: { [`a1|${HEUTE}`]: "F", [`b1|${HEUTE}`]: "F" },
       erfassung: { "a1|2026-10-05": { start: "06:00", ende: "14:10", bestaetigt: true, grund: "" } },
@@ -150,9 +150,14 @@ describe("Art. 15: GET /api/auskunft", () => {
     expect(a.person.id).toBe("a1");
     expect(a.stempel.length).toBeGreaterThan(0);
     for (const f of ["protokoll", "pushAnmeldung", "kalenderverweis", "konto"]) expect(a[f], f).toBeUndefined();
+    /* C1 (2026-12-01): persönliche Anzeige- und Benachrichtigungseinstellungen sieht die Leitung nicht (sicht.mjs
+       EIGENE_EINSTELLUNGEN) — sie fehlen und der Hinweis nennt sie; die eigene Auskunft enthält sie. */
+    for (const f of ["thema", "weckzeit"]) expect(a.person[f], f).toBeUndefined();
+    expect(a.hinweis).toMatch(/persönliche Anzeige- und Benachrichtigungseinstellungen/);
     expect((await anfrage("/api/auskunft?person=x1", { token: t })).status).toBe(404);
     /* Die Person sieht in ihrer eigenen Auskunft, dass die Leitung Auskunft erteilt hat (Empfänger). */
     const selbst = await anfrage("/api/auskunft", { token: await sitzung(RAUM, "a1", "mitarbeiter", "m1") });
+    expect([selbst.person.thema, selbst.person.weckzeit]).toEqual(["dunkel", { aktiv: true }]);
     /* N-2: nur Rolle, Zeit und Art — keine Kennung, keine Herkunft der Leitung. */
     const ueberMich = selbst.protokoll.filter((r) => r.art === "auskunft" && r.rolle === "leitung");
     expect(ueberMich.length).toBeGreaterThan(0);

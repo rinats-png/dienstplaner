@@ -1,0 +1,60 @@
+/* ==========================================================================
+   WIRKUNG DER PERSÖNLICHEN EINSTELLUNGEN „Startansicht“ und „Bewegung reduzieren“
+
+   Die Einstellungsseite (src/ansichten/einstellungen.jsx) bietet beide an; bis 2026-12-01 las sie niemand
+   (docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 12.1/12.4). Jetzt:
+
+   - Startansicht: einmal je Anmeldung (je Person) öffnet die Anwendung die gewählte Ansicht — nur, wenn es sie in der
+     Navigation gibt UND die Sitzung sie öffnen darf (ansichtErlaubt, dieselbe Regel wie die Navigation). Ein veralteter
+     oder fremder Wert (Rolle gewechselt, Ansicht gesperrt, unbekannt, leer) öffnet nie etwas — es bleibt „start“.
+     Eine Verknüpfung des Manifests (/?ansicht=…) hat Vorrang: App.jsx ruft diesen Haken VOR deren Effekt auf.
+   - Bewegung reduzieren: die Wurzelklasse `weniger-bewegung` an <html>; die Regeln dazu stehen in src/v4/app-stil.js
+     und sind dieselben wie im Block @media (prefers-reduced-motion: reduce) von App.jsx (Gleichlauf geprüft in
+     pruefungen/persoenliche-wirkung.test.js). Die Systemeinstellung wirkt unabhängig davon weiter.
+
+   Kein Netz, kein Speichern: es wird nur gelesen, was die Person selbst eingestellt hat (sitz.person).
+   ========================================================================== */
+import { useEffect, useRef } from "react";
+import { NAV_KUNDE, ansichtErlaubt } from "./navigation.js";
+
+export const WENIGER_BEWEGUNG_KLASSE = "weniger-bewegung";
+
+/** Die zu öffnende Startansicht dieser Sitzung oder null (dann bleibt „start“). */
+export function startansichtFuer(sitz) {
+  const p = sitz && sitz.person;
+  if (!p || !sitz.mandant) return null;
+  const wunsch = p.startansicht;
+  if (typeof wunsch !== "string" || !wunsch || wunsch === "start") return null;
+  const eintrag = NAV_KUNDE.find((v) => v[0] === wunsch);
+  if (!eintrag) return null;
+  try { return ansichtErlaubt(sitz, eintrag[2]) ? eintrag[0] : null; } catch { return null; }
+}
+
+/** Wurzelklasse setzen oder entfernen (ohne Dokument: nichts). */
+export function wenigerBewegungSetzen(an, wurzel = typeof document !== "undefined" ? document.documentElement : null) {
+  if (!wurzel || !wurzel.classList) return;
+  wurzel.classList.toggle(WENIGER_BEWEGUNG_KLASSE, !!an);
+}
+
+/**
+ * In AppInnen vor dem Effekt der Manifest-Verknüpfungen aufrufen.
+ * @param {any} sitz  Sitzung (mit person und mandant) oder null
+ * @param {(id: string) => void} setView
+ */
+export function usePersoenlicheWirkung(sitz, setView) {
+  const erledigtFuer = useRef(null);
+  const pid = sitz && sitz.person ? sitz.person.id : null;
+  const sitzRef = useRef(sitz);
+  sitzRef.current = sitz;
+  useEffect(() => {
+    if (pid === null || pid === undefined || erledigtFuer.current === pid) return;
+    erledigtFuer.current = pid;
+    const ziel = startansichtFuer(sitzRef.current);
+    if (ziel) setView(ziel);
+  }, [pid, setView]);
+  const an = !!(sitz && sitz.person && sitz.person.wenigerBewegung === true);
+  useEffect(() => {
+    wenigerBewegungSetzen(an);
+    return () => wenigerBewegungSetzen(false);
+  }, [an]);
+}
