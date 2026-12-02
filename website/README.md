@@ -14,7 +14,7 @@ Dieser Ordner aendert die Live-Seite nicht. Es gibt hier keine Auslieferung.
 | Pfad | Zweck |
 |---|---|
 | `build.py` | Generator: Seiten, Preise, V4-Tokens, CSS, JS in einer Datei (nur Python-Standardbibliothek) |
-| `assets/fonts/` | Inter (variabel, woff2, Lateinisch und Lateinisch erweitert; OFL, Lizenztext `Inter-OFL.txt`), byte-gleich zu `@fontsource-variable/inter` der Anwendung |
+| `assets/fonts/` | Instrument Sans (Designreferenz 2026-12-02; variabel, woff2, Lateinisch und Lateinisch erweitert; OFL, Lizenztext `Instrument-Sans-OFL.txt`), byte-gleich zu `src/schrift/` der Anwendung |
 | `assets/marke/` | C-Bildmarke und Wortmarke (hell/dunkel), byte-gleich zu `public/*.svg` der Anwendung |
 | `DIST-SHA256` | SHA-256 jeder erzeugten Datei (26 Dateien, Pfade relativ zu `dist/`) |
 | `README-QUELLE.md` | Original-README der Quelle (V3-Gestaltung, historisch), nur LF-Zeilenenden angepasst |

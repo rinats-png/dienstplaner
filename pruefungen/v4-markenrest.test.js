@@ -87,7 +87,11 @@ describe("V4-2: Browserfarbe (theme-color) und Manifest", () => {
     const html = lies("index.html");
     const meta = html.match(/<meta name="theme-color" content="([^"]+)"/);
     expect(meta?.[1]).toBe(V4_FARBEN.hell.bg);
-    expect(`${html}\n${lies("public/manifest.webmanifest")}`.toUpperCase()).not.toContain("#D9E4E8");
+    /* Designreferenz 2026-12-02: Der Grund der Referenz (#D9E4E8) ist zufällig derselbe Hexwert wie die alte V3-Farbe.
+       Statt „#D9E4E8 kommt nicht vor“ gilt jetzt: Index und Manifest tragen keinen anderen Farbwert als den Token. */
+    const farben = `${html}\n${lies("public/manifest.webmanifest")}`.match(/#[0-9A-Fa-f]{6}\b/g) || [];
+    expect(farben.length).toBeGreaterThanOrEqual(3);
+    for (const f of farben) expect(f.toLowerCase()).toBe(V4_FARBEN.hell.bg);
   });
 });
 

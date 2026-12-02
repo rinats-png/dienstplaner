@@ -73,8 +73,8 @@ function tmp(pre) {
 
 describe("website-quelle: Dateien", () => {
   it("website/ ist da und enthaelt Generator, Schrift, Marke und Pruefsummenliste", () => {
-    for (const f of ["build.py", "README.md", "README-QUELLE.md", "DIST-SHA256", "assets/fonts/inter-latin-wght-normal.woff2",
-      "assets/fonts/Inter-OFL.txt", "assets/marke/centric-bildmarke.svg"]) {
+    for (const f of ["build.py", "README.md", "README-QUELLE.md", "DIST-SHA256", "assets/fonts/instrument-sans-latin-wght-normal.woff2",
+      "assets/fonts/Instrument-Sans-OFL.txt", "assets/marke/centric-bildmarke.svg"]) {
       expect(existsSync(join(WEB, f)), f).toBe(true);
     }
   });
@@ -142,11 +142,11 @@ describe("website-quelle: Bau", () => {
       expect(Object.keys(s1).filter((f) => s1[f] !== l[f]).length).toBeGreaterThan(0);
 
       writeFileSync(bp, roh);
-      const lic = join(q, "assets", "fonts", "Inter-OFL.txt");
+      const lic = join(q, "assets", "fonts", "Instrument-Sans-OFL.txt");
       writeFileSync(lic, `${readFileSync(lic, "utf8")}x`);
       bauen(q, o2);
       const s2 = summen(o2);
-      expect(s2["assets/fonts/Inter-OFL.txt"]).not.toBe(l["assets/fonts/Inter-OFL.txt"]);
+      expect(s2["assets/fonts/Instrument-Sans-OFL.txt"]).not.toBe(l["assets/fonts/Instrument-Sans-OFL.txt"]);
     } finally {
       for (const d of [q, o1, o2]) rmSync(d, { recursive: true, force: true });
     }
@@ -357,7 +357,7 @@ describe("website-quelle W4: Pakete unter Zustand 5 ohne Preis und Schalter, fai
 /* ---------------------------------------------------------------------------------------------------------------------
    WEBSITE-W5 (V4-Gestaltung der Website, SSOT V4-5; Betreiberentscheidung 2026-11-04: V4-Logo verbindlich, Hell/Dunkel):
    Die Website trägt dieselbe Marke, Schrift und dieselben Farbtöne wie die Anwendung. Diese Proben halten die zweite
-   Fassung in website/build.py gegen die eine Quelle (src/v4/tokens.js, public/*.svg, @fontsource-variable/inter) und prüfen
+   Fassung in website/build.py gegen die eine Quelle (src/v4/tokens.js, public/*.svg, src/schrift/) und prüfen
    im Bauergebnis den Weg in die Anwendung (ohne toten Anker, ohne Testen-Knopf) und den Hinweis vor der Markteinführung.
    --------------------------------------------------------------------------------------------------------------------- */
 describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
@@ -390,12 +390,13 @@ describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
     expect(q()).not.toMatch(/class="logo"|class="lb"|wortmarke-text/);
   });
 
-  it("Schrift: Inter-Dateien byte-gleich zum Paket der Anwendung (@fontsource-variable/inter), mit Lizenztext", () => {
-    const paket = join(WURZEL, "node_modules", "@fontsource-variable", "inter");
-    for (const f of ["inter-latin-wght-normal.woff2", "inter-latin-ext-wght-normal.woff2"]) {
-      expect(sha(join(WEB, "assets", "fonts", f)), f).toBe(sha(join(paket, "files", f)));
+  it("Schrift (Designreferenz 2026-12-02): Instrument-Sans-Dateien byte-gleich zu src/schrift/ der Anwendung, mit Lizenztext; kein Inter mehr", () => {
+    const quelle = join(WURZEL, "src", "schrift");
+    for (const f of ["instrument-sans-latin-wght-normal.woff2", "instrument-sans-latin-ext-wght-normal.woff2"]) {
+      expect(sha(join(WEB, "assets", "fonts", f)), f).toBe(sha(join(quelle, f)));
     }
-    expect(sha(join(WEB, "assets", "fonts", "Inter-OFL.txt"))).toBe(sha(join(paket, "LICENSE")));
+    expect(sha(join(WEB, "assets", "fonts", "Instrument-Sans-OFL.txt"))).toBe(sha(join(quelle, "OFL.txt")));
+    expect(existsSync(join(WEB, "assets", "fonts", "inter-latin-wght-normal.woff2")), "Inter-Dateien entfernt").toBe(false);
     expect(existsSync(join(WEB, "assets", "vendor")), "kein Drei.js mehr").toBe(false);
   });
 
@@ -408,7 +409,9 @@ describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
       const css = readFileSync(join(a, "assets", "style.css"), "utf8");
       expect(css).toMatch(/@media \(prefers-color-scheme:dark\)\{\s*:root:not\(\[data-thema="hell"\]\)/);
       expect(css).toContain(':root[data-thema="dunkel"]');
-      expect(css).not.toMatch(/Jura|Instrument ?Sans|Geist|\.halle|three/i);
+      /* Designreferenz 2026-12-02: Instrument Sans ist jetzt die Schrift der Website (Verbot aufgehoben), Inter entfällt. */
+      expect(css).toMatch(/font-family:'Instrument Sans'/);
+      expect(css).not.toMatch(/Jura|Geist|\bInter\b|\.halle|three/i);
       for (const [f, html] of Object.entries(seiten)) {
         const appZiele = [...html.matchAll(/href="(https:\/\/app\.[^"]*)"/g)].map((m) => m[1]);
         expect(appZiele.length, `${f}: Verweis zur Anmeldung`).toBeGreaterThan(0);

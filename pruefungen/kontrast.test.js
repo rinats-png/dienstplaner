@@ -372,8 +372,13 @@ describe("V4-3d-B1 Planzelle: Schrift auf der Tönung ≥ 4,5:1 (alle Dienstfarb
     }
   }
 
-  it("hell: eine Farbe, die schon trägt, bleibt unverändert (Frühdienst #1D4ED8)", () => {
-    mitThema(false, () => expect(zellenSchrift("#1D4ED8").toLowerCase()).toBe("#1d4ed8"));
+  /* Designreferenz 2026-12-02: Auf dem dunkleren Grund (#D9E4E8) trägt das alte Frühdienst-Blau #1D4ED8 in der Tönung
+     knapp nicht mehr und wird minimal abgedunkelt. Die Eigenschaft wird am Früh-Ton der Referenz (#1F4E99) geprüft. */
+  it("hell: eine Farbe, die schon trägt, bleibt unverändert (Früh-Ton der Referenz #1F4E99)", () => {
+    mitThema(false, () => expect(zellenSchrift("#1F4E99").toLowerCase()).toBe("#1f4e99"));
+  });
+  it("hell: das alte Frühdienst-Blau #1D4ED8 wird auf dem Referenzgrund nur minimal abgedunkelt", () => {
+    mitThema(false, () => expect(zellenSchrift("#1D4ED8").toLowerCase()).toBe("#1c4cd4"));
   });
   it("hell: Nacht und Spät werden abgedunkelt, die Tönung (Hintergrund) bleibt die Dienstfarbe", () => {
     mitThema(false, () => {

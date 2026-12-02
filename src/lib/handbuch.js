@@ -79,7 +79,7 @@ export function handbuchDruck(m, alle) {
 <title>CENTRIC — Handbuch · ${esc(m.name)}</title><style>
 @page{size:A4;margin:20mm 18mm}
 *{box-sizing:border-box}
-body{font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:#1C1917;font-size:10.5pt;
+body{font-family:'Instrument Sans',-apple-system,'Segoe UI',Roboto,sans-serif;color:#1C1917;font-size:10.5pt;
   line-height:1.6;margin:0}
 .deckel{page-break-after:always;padding-top:70mm}
 .deckel h1{font-size:44pt;font-weight:300;letter-spacing:-2px;margin:6px 0 4px}

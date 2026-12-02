@@ -15,15 +15,40 @@
    Qualitätsgate 5 und 1.
    ========================================================================== */
 
+import { V4_SCHRIFT } from "./tokens.js";
+
 /** Klassen, die diese Schicht überschreibt. Der Test prüft, dass jede davon im App-Stil vorkommt. */
 export const V4_APP_KLASSEN = [
   "seitenleiste", "slink", "karte", "karte-still", "karte-hover", "noprint", "btn", "btn-primary", "btn-sm", "inp", "sel", "blatt", "sheet-back", "toast", "seg", "suchknopf", "inhalt",
+  "sw-root",
 ];
 
 export const v4AppStil = () => `
 /* ---- V4 Oberflächenschicht (Phase 2) ---- */
 html[data-v4-app] :focus-visible{
   outline:var(--v4-fokus-breite) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand);}
+
+/* Designreferenz 2026-12-02: Seitengrund = grund mit zwei weichen Türkis-Ellipsen am oberen Rand (Referenz .app::before,
+   440 px hoch; auf dem Telefon .tel::before, 260 px). Gleiche Geometrie wie der Einstieg (main.jsx VERLAUF). Schrift aus
+   den Tokens (Instrument Sans); Größe und Zeilenhöhe bleiben bei der Dichte (--schrift), damit feste Zeilenhöhen halten. */
+html[data-v4-app] .sw-root{
+  background:radial-gradient(ellipse 46% 60% at 46% 0%, var(--v4-verlauf-a), var(--v4-verlauf-b) 48%, transparent 76%) top left / 100% 440px no-repeat,
+    radial-gradient(ellipse 28% 44% at 82% 14%, var(--v4-verlauf-c), transparent 74%) top left / 100% 440px no-repeat,
+    var(--v4-bg);
+  font-family:var(--v4-schrift);}
+@media (max-width: 560px){
+  html[data-v4-app] .sw-root{
+    background:radial-gradient(ellipse 90% 70% at 34% 0%, var(--v4-verlauf-a), var(--v4-verlauf-b) 50%, transparent 78%) top left / 100% 260px no-repeat,
+      radial-gradient(ellipse 50% 46% at 96% 10%, var(--v4-verlauf-c), transparent 74%) top left / 100% 260px no-repeat,
+      var(--v4-bg);}
+}
+@media print{ html[data-v4-app] .sw-root{background:none;} }
+
+/* Seitentitel nach der Referenz (Begrüßung 34px, Gewicht 600, -0.025em); Überschriften durchgehend 600 */
+html[data-v4-app] h1.titel{font-size:var(--v4-schrift-anzeige); font-weight:${V4_SCHRIFT.gewicht.halb};
+  letter-spacing:-.025em; line-height:var(--v4-zeile-anzeige);}
+html[data-v4-app] h1.titel b{font-weight:inherit;}
+@media (max-width: 560px){ html[data-v4-app] h1.titel{font-size:26px;} }
 
 /* Inhalt: auf schmalen Breiten ohne Überlauf (Innenabstand zählt zur Breite) */
 html[data-v4-app] main.bereich{box-sizing:border-box; max-width:100%; min-width:0;}

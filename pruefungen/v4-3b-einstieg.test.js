@@ -139,8 +139,12 @@ const ATTRIBUTE_BASIS = {
 /** Pin-Neubasierung 2026-12-02: Betreiber-Ersteinrichtung des zweiten Faktors in der Anmeldemaske (Betreiberentscheidung),
  *  nur Logik, keine Form-/Farbwerte. Für genau diese zwei Dateien gilt statt des Basis-Hashes b9ab081a der Hash des
  *  zurückgerechneten Neustands. Die Fixture bleibt unverändert, damit die Git-Gegenprobe (Fixture = git show Basis) gültig bleibt. */
+/* Pin-Neubasierung Designreferenz 2026-12-02 (Betreiberentscheidung): Grundschrift Instrument Sans statt Inter. main.jsx:
+ * fontFamily der öffentlichen Seiten liest var(--v4-schrift); startbild.jsx: Schriftname in zwei Inline-Stilen. Keine
+ * Form-/Farbwerte, keine Logik. Vorher main.jsx 0d4bf167…, startbild.jsx = Basis der Fixture. */
 const NEUBASIS_SHA256 = {
-  "src/main.jsx": "0d4bf167b45c614a83af37e75fa7f483f75e6125bafcdd219c85da1b53ab972b",
+  "src/main.jsx": "e7dc9b449485d71329b5f8548d1decd4d228994edecbdc309c68ec38cac0f5d2",
+  "src/startbild.jsx": "d8ab04e0749a3036ab46b8e7c6028a358650e5e07bafbe4f6153e0e96f226687",
   "src/betreiber-2fa.jsx": "3817b4a46cbd05d50d3dfefb0a443833ef8f25244daabfb07469edc812002ac8",
 };
 
@@ -305,7 +309,8 @@ describe("V4-3b Einstieg: Messung", () => {
 
 describe("V4-3b Einstieg: Farbe (Kontrast hell und dunkel nicht schlechter)", () => {
   it("Überlagerung des Rechtsfensters: V4_UEBERLAGERUNG hebt die Kante der Fensterfläche hell und dunkel", () => {
-    for (const [thema, vorher, nachher] of [["hell", 2.572, 2.734], ["dunkel", 1.268, 1.403]]) {
+    /* Designreferenz 2026-12-02: auf den neuen Flächen (grund/kachel der Referenz) neu gemessen; die Regel „nachher > vorher“ bleibt. */
+    for (const [thema, vorher, nachher] of [["hell", 2.926, 3.274], ["dunkel", 1.097, 1.183]]) {
       expect(kanteGegen(thema, "rgba(7,19,23,.36)"), `${thema} vorher`).toBeCloseTo(vorher, 3);
       expect(kanteGegen(thema, V4_UEBERLAGERUNG[thema]), `${thema} nachher`).toBeCloseTo(nachher, 3);
       expect(nachher).toBeGreaterThan(vorher);
@@ -314,8 +319,9 @@ describe("V4-3b Einstieg: Farbe (Kontrast hell und dunkel nicht schlechter)", ()
 
   it("Schatten des Rechtsfensters (E5) und Hover der Rollenwahl (E3): kräftigste Schicht hell und dunkel nicht schwächer", () => {
     const faelle = [
-      ["blatt", "rgba(7,19,23,.18)", { hell: [1.631, 1.688], dunkel: [1.247, 1.396] }],
-      ["hoch", "rgba(16,16,24,.12)", { hell: [1.426, 1.477], dunkel: [1.244, 1.323] }],
+      /* Designreferenz 2026-12-02: neu gemessen auf den Referenzflächen; Dunkel trägt die Ebene E3 als Lichtring (Referenz). */
+      ["blatt", "rgba(7,19,23,.18)", { hell: [1.899, 1.983], dunkel: [1.097, 1.170] }],
+      ["hoch", "rgba(16,16,24,.12)", { hell: [1.652, 1.656], dunkel: [1.095, 1.118] }],
     ];
     for (const [ebene, alt, werte] of faelle) {
       for (const thema of ["hell", "dunkel"]) {

@@ -49,7 +49,7 @@ const TON = (farbe, staerke = 1) => ({
   borderLeft: `2.5px solid ${farbe}`,
 });
 
-const FONT = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif";
+const FONT = "'Instrument Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 const NUM = { fontVariantNumeric: "tabular-nums", fontFeatureSettings: "'tnum'" };
 
 /* --------------------------------- Datum --------------------------------- */
@@ -5813,7 +5813,7 @@ function handbuchDruck(m) {
 <title>CENTRIC — Handbuch · ${esc(m.name)}</title><style>
 @page{size:A4;margin:20mm 18mm}
 *{box-sizing:border-box}
-body{font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:#1C1917;font-size:10.5pt;
+body{font-family:'Instrument Sans',-apple-system,'Segoe UI',Roboto,sans-serif;color:#1C1917;font-size:10.5pt;
   line-height:1.6;margin:0}
 .deckel{page-break-after:always;padding-top:70mm}
 .deckel h1{font-size:44pt;font-weight:300;letter-spacing:-2px;margin:6px 0 4px}
@@ -7348,9 +7348,9 @@ function selbsttest() {
     kon(C.accentOrig, C.bg) >= 3);
   ok("Glanzlicht traegt auf der Seitenleiste", true,
     kon(C.accentGlanz, C.sidebar) >= 4.5);
-  /* Karten heben sich auf Sea Salt kaum ab — der Rand muss es tragen */
-  ok("Kartenrand ist gegen die Grundflaeche sichtbar", true,
-    kon(C.line, C.bg) >= 1.25);
+  /* Designreferenz 2026-12-02: Kachel trägt sich über den Schatten; die Linie trennt innerhalb der Karte */
+  ok("Trennlinie ist auf der Karte sichtbar", true,
+    kon(C.line, C.flaeche) >= 1.25);
   ok("Karte allein traegt nicht — Rand ist Pflicht", true, kon(C.flaeche, C.bg) < 1.5);
   ok("Stille Flaeche liegt zwischen Grund und Karte", true,
     kon(C.flaecheStill, C.bg) < kon(C.flaeche, C.bg));
@@ -7368,7 +7368,7 @@ function selbsttest() {
   /* Hell ist die Vorgabe — nicht das Systemthema. Ein Betriebsprogramm soll
      bei jedem gleich aussehen. */
   ok("C traegt die hellen Werte", C_HELL.bg, C.bg);
-  ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#f0f3ed", C_HELL.bg);
+  ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#d9e4e8", C_HELL.bg);   // Designreferenz 2026-12-02
   ok("Hell und Dunkel sind verschieden", true, C_HELL.bg !== C_DUNKEL.bg);
   ok("Die helle Flaeche ist wirklich hell", true, kon(C_HELL.bg, "#000000") > 10);
   ok("Die dunkle Flaeche ist wirklich dunkel", true, kon(C_DUNKEL.bg, "#FFFFFF") > 10);

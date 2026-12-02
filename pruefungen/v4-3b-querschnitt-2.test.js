@@ -45,7 +45,7 @@ import { PALETTE } from "../src/lib/fachlogik.js";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { V4_RADIEN, v4AlsAltePalette } from "../src/v4/tokens.js";
 import { regelStufe, ladeBasisFixture, abgleichMitFixture, abgleichMitLiteralen, kanteImKontext, gitGegenprobe,
-  fixtureBefunde, sha256, SCHNITTE, ansichtVon } from "./v4-radiusstufen.mjs";
+  fixtureBefunde, sha256, SCHNITTE, ansichtVon, STUFENWERTE_V4_3B } from "./v4-radiusstufen.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 /** V4-3d-B1 (bewusste, begründete Ausnahme vom Byte-Pin): src/ui/bausteine.jsx trägt seit B1 zusätzlich die Planzellen-Schrift
@@ -212,6 +212,13 @@ const THEMEN = ["hell", "dunkel"];
 /** Größe nach Zustand mit Zahl im letzten Zweig (`width: a ? 11 : 8`). */
 const RE_ZUSTANDSGROESSE = /\b(?:width|height):\s*[^,{}()?:\n]*\?\s*([\d.]+)\s*:\s*([\d.]+)/;
 
+/** Pin-Neubasierung Designreferenz 2026-12-02 (Betreiberentscheidung): src/ui/schriftart.js liest die Schriftfamilie
+ *  (Instrument Sans) aus den Tokens statt Inter als Literal; keine Form-/Farbwerte. Für diese Datei gilt statt des
+ *  Basis-Hashes der Hash des zurückgerechneten Neustands; die Fixture bleibt unverändert (Git-Gegenprobe gültig). */
+const NEUBASIS_SHA256 = {
+  "src/ui/schriftart.js": "70dc77155c0909dffbfcca961a13f4c5d2181910f8f3a60b9dc77433e480917c",
+};
+
 describe("V4-3b Querschnitt Teil 2: Messung", () => {
   it("Zeile: Form-Literale 24 → 9, Farbliterale 10; Form 18/24 → 21/24, „voll V4“ 9/24 → 13/24; Inline-Stile 428, Dialog 12", async () => {
     const inv = await inventar();
@@ -255,7 +262,8 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
     expect(Object.values(QUERSCHNITT2_ZUORDNUNG).flat()).toHaveLength(15);
     /* 50 % am Quadrat = halbe Kante: pille bei jeder Kante (der Ring ist min(216 px, 100 %) breit). */
     for (const k of [40, 120, 216]) expect(regelStufe(k / 2, k)).toBe("pille");
-    const px = (s) => parseFloat(V4_RADIEN[s]);
+    /* Designreferenz 2026-12-02: „sichtbar“ meint die Wirkung des V4-3b-Schnitts, gemessen an den Stufenwerten jenes Schnitts. */
+    const px = (s) => STUFENWERTE_V4_3B[s];
     const sichtbar = Object.entries(QUERSCHNITT2_ZUORDNUNG).flatMap(([d, st]) => st
       .filter((s) => s.stufe !== "pille" && px(s.stufe) !== s.alt)
       .map((s) => [d, s.wo, `${s.alt} px → ${px(s.stufe)} px`]));
@@ -302,7 +310,7 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
     for (const d of dateien) {
       const r = rueckgerechnet(d);
       expect(r.ersetzt, `Anzahl Stufen in ${d}`).toBe((QUERSCHNITT2_ZUORDNUNG[d] || []).length);
-      expect(sha256(r.text), `${d} zurückgerechnet = Basis`).toBe(fx.dateien[d].sha256);
+      expect(sha256(r.text), `${d} zurückgerechnet = Basis`).toBe(NEUBASIS_SHA256[d] || fx.dateien[d].sha256);
     }
   });
 
@@ -416,11 +424,13 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
     }
     /* Beobachtung (V4-3d): Der gewählte Treffer ist dunkel kaum abgesetzt (1,00:1 gegen die Fläche); er bleibt über
        Schriftgewicht und Zeichen ↵ erkennbar. */
-    expect(Number(kontrastVon(mische("rgba(43,44,37,.07)", P.dunkel.flaeche), P.dunkel.flaeche).toFixed(2))).toBe(1);
-    /* Schrift auf der Dienstfarbe beim Ziehen: aufAkzent und flaeche sind gegen mindestens eine Farbe in jedem Thema
-       schwächer als #fff. */
-    for (const t of THEMEN) for (const k of ["aufAkzent", "flaeche"]) {
-      expect(PALETTE.some((c) => kontrastVon(P[t][k], c) < kontrastVon("#ffffff", c)), `${t}: ${k}`).toBe(true);
+    /* Designreferenz 2026-12-02: auf der Referenzkachel dunkel neu gemessen 1,01:1. */
+    expect(Number(kontrastVon(mische("rgba(43,44,37,.07)", P.dunkel.flaeche), P.dunkel.flaeche).toFixed(2))).toBe(1.01);
+    /* Schrift auf der Dienstfarbe beim Ziehen: aufAkzent und flaeche sind dunkel gegen mindestens eine Farbe schwächer als
+       #fff. Designreferenz 2026-12-02: hell sind beide jetzt reines Weiß (gleichwertig; Ersatz wäre ein Folgeschritt). */
+    for (const k of ["aufAkzent", "flaeche"]) {
+      expect(P.hell[k], `hell: ${k}`).toBe("#ffffff");
+      expect(PALETTE.some((c) => kontrastVon(P.dunkel[k], c) < kontrastVon("#ffffff", c)), `dunkel: ${k}`).toBe(true);
     }
   });
 

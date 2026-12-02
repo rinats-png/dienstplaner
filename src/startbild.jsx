@@ -416,7 +416,7 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
         <div ref={wortRef} aria-hidden="true"
           style={{ opacity: 0, marginTop: 11, fontSize: 19, fontWeight: 800,
             letterSpacing: "-.035em", color: C.text, willChange: "transform, opacity",
-            fontFamily: "Inter, -apple-system, system-ui, sans-serif" }}>
+            fontFamily: "'Instrument Sans', ui-sans-serif, system-ui, sans-serif" }}>
           CENTRIC
         </div>
       </div>
@@ -426,7 +426,7 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
       {hinweis && (
         <div style={{ position: "absolute", left: 0, right: 0, top: "calc(50% + 96px)",
           textAlign: "center", fontSize: 13, color: C.dim,
-          fontFamily: "Inter, -apple-system, system-ui, sans-serif",
+          fontFamily: "'Instrument Sans', ui-sans-serif, system-ui, sans-serif",
           animation: "startHinweis .2s ease-out both" }}>
           {ohneVerbindung ? "Ohne Verbindung gestartet" : "Daten werden geladen …"}
         </div>)}
