@@ -38,7 +38,7 @@ weiter die Freigabe des Inhabers (Code-Owner-Review). Force-Push und Löschen bl
   **Nicht** eintragen: `sicherung` (läuft nur bei bestimmten Pfaden und würde sonst jeden PR blockieren).
 - Bypass-Liste leer lassen. *Restrict deletions* und *Block force pushes* bleiben an. Speichern.
 
-**A2. Operator-Update-Sperre entfernen (nur nötig für E1 = Maschinenkonto)** – https://github.com/rinats-png/dienstplaner/rules/28417099 → *Delete ruleset*.
+**A2. ZURÜCKGEZOGEN (siehe Abschnitt 9): Gate E14 verlangt die `update`-Regel auf `main`; Ruleset 28417099 bleibt bestehen.** Ursprünglicher Text: Operator-Update-Sperre entfernen – https://github.com/rinats-png/dienstplaner/rules/28417099 → *Delete ruleset*.
 Ersatz sind PR-Pflicht, Pflicht-Checks und Code-Owner-Review aus A1. Vorher A1 speichern.
 
 **A3. Integration: Checks erzwingen** – https://github.com/rinats-png/dienstplaner/rules/28416842 → *Edit* → *Add rule* → *Require status checks to pass* mit denselben 13 Checks; sonst unverändert.
@@ -206,3 +206,50 @@ Offene Abweichungen (nur diese Prüfungen, alle lesend):
 4. GitHub: Umgebung `produktion` und ihre Variablen/Secrets existieren? Von hier nicht lesbar (Proxy).
 
 Stand GitHub (live gelesen): Rulesets noch unverändert (A1–A3 offen); `centric-dev-bot` hat bereits Schreibrecht (A4 Schritt 1 erledigt, es bleibt der Token).
+
+## 9. Korrekturen nach Gate-Lektüre und Sicherungsbefund (2026-12-02)
+
+**9.1 A2 ist zurückgezogen.** `vierAugenGruende` in `werkzeug/release-pruefung.mjs` (E14) verlangt ausdrücklich: `main` mit `update`-Regel und Code-Owner-Review
+(auch `integration/release-v4`), CODEOWNERS allein beim Inhaber, und für den PR der Freigabedatei sowie die PRs der Pakete GATE-EW1/EW2 ein `APPROVED` des
+Inhabers ≠ Autor auf dem letzten Kopf. Ruleset 28417099 bleibt also. Folge: auf `main` mergt nur ein Administrator im Modus „Pull request“ (dein Konto bzw. mein Token
+als `rinats-png`), nicht das Maschinenkonto. Das trifft nur Release-Merges nach `main`; die laufende Entwicklung geht auf `integration/release-v4`
+(keine `update`-Regel), dort kann `centric-dev-bot` nach grünen Pflicht-Checks selbst mergen. A1 und A3 bleiben unverändert gültig (E14 prüft nur Code-Owner-Review und `update`).
+Zu klären im Gate-Lauf: Zählen die PRs von GATE-EW1/EW2 (laut SSOT `pr`) schon als freigegeben? Falls nicht, braucht jeder genau ein Tippen von dir.
+
+**9.2 Sicherung/Restore: nichts einzurichten.** Gemeldet: restic 0.18.1, Skripte, Cron 02:30 UTC täglich und monatlich am 3. 04:15 UTC, letzte Sicherung 02.12. 02:30:02 ok (200 Dateien),
+Restore-Probe 22.11. 10:33:39 ok, Daten 3,1 MB, lokal 22 MB, `g6-acronis-probe.json` vorhanden. Block S entfällt vollständig.
+G6 (`g6Sicherung`) verlangt: Sicherung mit `snapshot_id`, `dateien > 0`, Alter ≤ 26 h; Restore-Probe mit `art: "wiederherstellungsprobe"`, `ergebnis: "ok"`, `abweichend: 0`,
+`fehlend: 0`, Alter ≤ 35 Tage. Der Speicherort wird nicht geprüft. Die Monatsprobe am 3.12. 04:15 erneuert den Probe-Nachweis automatisch.
+Noch offen ist nur die Verifikation des externen Ziels (Betreiber, lesend), und dass die beiden Statusdateien **kurz vor der Endprüfung** als Nachweise ins Repository kommen
+(`docs/acc45/releases/v4-r1/nachweise/`, Pfad = Owner-Pfad, PR vom Maschinenkonto, ein Tippen Freigabe). Wegen der 26-h-Grenze lege ich den Termin so, dass die Endprüfung
+innerhalb von 26 h nach dem 02:30-Lauf liegt. Die Dateien enthalten nur Zähler und IDs; zum Ablegen brauche ich ihren Inhalt:
+`cat ~/sicherung/letzte-erfolgreiche.json ~/sicherung/probe-status.json` (bitte einfügen).
+
+**9.3 Widerrufbuch-Ausnahme (geprüft: `RELEASE-PROZESS` §8, Runbook E1–E15, `g6Sicherung`).** Die fehlende `widerrufbuch-probe-status.json` ist **gewollt**: E10 verlangt, dass sie zusammen mit
+der Ausnahme nicht existiert. Die Ausnahme gilt nur für `v4-r1`, nur vor dem ersten V4-Start (T0) und nur bis 2026-12-31 23:59:59 UTC; Sicherung und Restore-Probe bleiben Pflicht (E11).
+Voraussetzungen, die erfüllbar sind: Basis `274bfa0…` (E2), Freigabeliste M `aktiv`/274bfa0 `vorherig` (E4), Staging-Nachweis S1–S6 am Digest ≤ 7 Tage (E6/E7, Runner-Gate),
+M hat zwei Eltern, zweiter Elter S, Baum(M) = Baum(S) (E13), keine Platzhalter (E12), Quittung im festen Wortlaut (E8).
+Pflichten **nach** T0 (Frist verbraucht die Ausnahme beim ersten V4-Start):
+1. `t0.json` sofort nach dem Start (Formular Runbook 5.1) → Nachhol-PR, **Merge ≤ T0 + 12 h**; vor jeder weiteren Endprüfung muss er gemergt sein.
+2. Widerrufbuch-Probe binnen 24 h nach T0, Nachweis im Repository binnen 48 h.
+3. Widerrufbuch-Sicherung (`widerrufbuch-sicherung.sh`) braucht ein **eigenes** restic-Repository (nicht das der Ablage; das Skript bricht sonst ab). Das ist Konfiguration des vorhandenen Skripts
+   (`widerrufbuch.env`, zweites Verzeichnis oder Ziel) und die Cron-Zeilen 17 \* \* \* \* und 45 4 5 \* \*; kein neues System, keine Kosten. Ziel nach deiner Verifikation (siehe 3-Optionen-Tabelle).
+Ein Abbruch vor dem Start verbraucht die Ausnahme nicht (A-VOR); ein unklarer Startzustand ist NO-GO.
+
+**9.4 Kritischer Deployment-Pfad (neu, nur noch tatsächlich offen):**
+| # | Was | Wer | Stand |
+|---|---|---|---|
+| 1 | A1 + A3 (Ruleset-Einstellungen) | Betreiber | offen |
+| 2 | Umgebung `produktion` inkl. Variablen/Secrets prüfen bzw. anlegen; Forced-Command-Zeile prüfen | Betreiber | Existenz ungeklärt |
+| 3 | `STAGING_GATE_AKTIV=true` | Betreiber | offen |
+| 4 | Externes Sicherungsziel lesend benennen (Zielart/Host) | Betreiber | in Prüfung |
+| 5 | Token `centric-dev-bot` (A4), Entscheidungen E1/E3/E4 | Betreiber | offen |
+| 6 | #739 ready, Merge mit Kopf-Pin | Claude | nach 1 |
+| 7 | Bild bauen (`deploy.yml`), Digest, Trivy am Digest | Claude (sonst ein Tippen „Run workflow“) | nach 6 |
+| 8 | Staging-Gate am Digest | Claude/Betreiber | nach 7 und 3 |
+| 9 | Release-Unterlagen-PR(s): Liste, Freigabedatei, Nachweise (Bot-PR, Freigabe Inhaber; ggf. zu einem PR gebündelt, Gate-Lauf klärt) | Claude + 1 Tippen | nach 8 |
+| 10 | Betriebsdateien auf den VPS (Block D, Prüfsummen zweiter Kanal) | Betreiber | nach 9 |
+| 11 | Endprüfung Exit 0 (≤ 26 h nach dem Sicherungslauf) | Claude | nach 10 |
+| 12 | Trockenlauf, dann Auslieferung, Freigabe in `produktion` (E4) | Claude + 1 Tippen | nach 11 |
+| 13 | `t0.json`, Smoke, Live-Abnahme, Nachholpflichten 9.3 | Claude/Betreiber | nach 12 |
+Entfallen gegenüber den 16 Schritten: Sicherungs-Einrichtung, restic, Sicherungsskripte, Cron, Block K, K0–K11-Probe auf Kopie (sofern das Gate sie nicht verlangt), Staging-VM, Autor-Workaround.
