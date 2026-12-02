@@ -1,99 +1,57 @@
-# Direkt-Deployment 2026-12-02 (Betreiberanweisung, außerhalb der GitHub-Release-Pipeline)
 
-Quelle: integrierter Stand `053e668a7e39b1098dd6288e0037f43930ee992a` (`integration/release-v4`, öffentlich, Archiv per codeload).
-Keine Umgehung technischer Zugriffskontrollen: nichts nach `main`, kein Ruleset angefasst. Alles läuft auf dem VPS als `admin` in
-`/opt/apps/centric-dienstplanung`. Rückweg: Abschnitt R. Geprüft in der Cloud: Website-Bau (26 Dateien, nur Python-Standardbibliothek) und Bauanfang des
-App-Bildes (Vite-Stufe ok); der vollständige Bau scheiterte in der Cloud nur am Netz (Proxy: `apk upgrade`, npm-Timeouts), er läuft in der CI und auf dem VPS.
+## 7 Aktivierung (Stand: Commit siehe `C` unten) — gilt zusätzlich zu 0–6
+Variante: `C` = der in der Nachricht genannte Commit von `ccr-9d49e38c-tpomun`, `T` = die ersten 7 Zeichen. Abschnitte 0–5 laufen unverändert mit diesem `C`.
 
-## 0 Variablen (nur lesend)
+### 7a Schalter in der `.env` (nach Abschnitt 4, vor Abschnitt 5; die Neuerzeugung in 5 lädt sie)
 ```bash
 cd /opt/apps/centric-dienstplanung
-export C=053e668a7e39b1098dd6288e0037f43930ee992a T=053e668 ST=$(date -u +%Y%m%dT%H%M%SZ)
-echo "export C=$C T=$T ST=$ST" > ~/deploy-vars.sh; echo "T=$T ST=$ST"
-docker inspect centric-dp-web --format 'ALT-IMAGE: {{.Image}} | {{.Config.Image}}'
-docker compose ps; df -h . | tail -1; free -m | sed -n 2p
-curl -s -o /dev/null -w 'app %{http_code}\n' https://app.centric-dienstplanung.de/gesund
-curl -s -o /dev/null -w 'web %{http_code}\n' https://centric-dienstplanung.de/
+cp -p .env .env.vor-akt-$ST
+for kv in CENTRIC_DEMO=true CENTRIC_SELBSTSTART=true CENTRIC_PUBLIC_REGISTRATION=true CENTRIC_TEILSPEICHERUNG=true \
+  CENTRIC_ABSCHLUSS_SEGMENTWEISE=true CENTRIC_ABSCHLUSS_OHNE_SPERRE=true CENTRIC_IMPORT_AKTIV=true CENTRIC_HILFE_ASSISTENT=an \
+  CENTRIC_SCHICHTMODELL_PFLEGE=true CENTRIC_SCHICHTMODELL_WIRKUNG=true CENTRIC_KONTOWIEDERHERSTELLUNG=1; do
+  k=${kv%%=*}; if grep -q "^$k=" .env; then sed -i "s|^$k=.*|$kv|" .env; else echo "$kv" >> .env; fi; done
+grep -E '^CENTRIC_(DEMO|SELBSTSTART|PUBLIC_REGISTRATION|TEILSPEICHERUNG|ABSCHLUSS_[A-Z_]+|IMPORT_AKTIV|HILFE_ASSISTENT|SCHICHTMODELL_[A-Z]+|KONTOWIEDERHERSTELLUNG)=' .env
+grep -oE '^(RESEND_API_KEY|CENTRIC_SMTP_HOST|CENTRIC_ABSENDER|CENTRIC_MAIL_WEG|VAPID_PUBLIC|VAPID_PRIVATE)=' .env
 ```
+Bewusst NICHT gesetzt: `CENTRIC_DATENSCHUTZLAUF` (an = löscht Personendaten; bleibt „vorschau“), `CENTRIC_KI_BR_PAUSE` (rechtlich nicht freigegeben), `CENTRIC_KETTE_AUS` (Notfall-Rückfall), `CENTRIC_ERSTLEITUNG_STRENG` (nur nach Bestandsanalyse).
+Ohne Mailweg (RESEND/SMTP + Absender) senden Registrierung, Passwort und Kontowiederherstellung keine Mail; ohne VAPID keine Push-Mitteilungen. Werte nie in Chat/Repo.
+Zurücknehmen: `cp -p .env.vor-akt-$ST .env` und Neuerzeugung wie in 5.
 
-## 1 Bauen (ändert Produktion nicht)
+### 8 Datensicherung an das laufende Bild anpassen (nach erfolgreichem Abschnitt 5)
+Das Sicherungsskript startet das Werkzeug aus dem Produktionsbild und verlangt `CENTRIC_PROD_IMAGE` als Digest-Form; für ein lokal gebautes Bild gilt die Bild-ID (`sha256:<64 hex>`).
 ```bash
-mkdir -p ~/build-$ST && cd ~/build-$ST
-curl -fsSL "https://codeload.github.com/rinats-png/dienstplaner/tar.gz/$C" | tar -xz --strip-components=1
-test -f Dockerfile && test -f server.mjs && echo "Quelle ok"
-docker build --build-arg VITE_ANWENDUNG_URL=https://app.centric-dienstplanung.de \
-  --build-arg VITE_KONTAKT_MAIL=info@centric-dienstplanung.de -t centric-dp:$T . 2>&1 | tail -25
-docker image inspect centric-dp:$T --format '{{.Id}} {{.Size}}'
-```
-Bei npm-Fehler „Exit handler never called“: Befehl einmal wiederholen.
-
-## 2 Sicherheitsscan des Bildes (ändert Produktion nicht)
-```bash
-docker save centric-dp:$T -o ~/img-$T.tar
-docker run --rm -v ~/img-$T.tar:/img.tar:ro aquasec/trivy:latest image --input /img.tar \
-  --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1; echo "trivy exit=$?"
-```
-Exit 0 = weiter. Exit 1 = Ausgabe an mich, nicht ausliefern.
-
-## 3 Migrationsprobe auf einer Kopie der echten Daten (isoliert, ohne Netz; ändert Produktion nicht)
-```bash
-cd /opt/apps/centric-dienstplanung
-cp -a data ~/mig-$ST-data && cp -a zustand ~/mig-$ST-zustand
-sed -E "s/^([A-Za-z_][A-Za-z0-9_]*)=[\"'](.*)[\"']\$/\1=\2/" .env > ~/mig-$ST.env && chmod 600 ~/mig-$ST.env
-docker run -d --name centric-mig --network none --read-only --tmpfs /tmp --cap-drop ALL \
-  --security-opt no-new-privileges:true --user 1000:1000 --memory 1g --env-file ~/mig-$ST.env \
-  -e NODE_ENV=production -e PORT=3000 -e CENTRIC_DATEN=/data -e CENTRIC_ABLAGE=dateien -e CENTRIC_ZUSTAND=/zustand \
-  -v ~/mig-$ST-data:/data -v ~/mig-$ST-zustand:/zustand centric-dp:$T
-sleep 30
-docker inspect centric-mig --format 'status={{.State.Status}} restart={{.RestartCount}}'
-docker exec centric-mig node -e "fetch('http://127.0.0.1:3000/gesund').then(async r=>console.log(r.status, await r.text()))"
-docker logs centric-mig 2>&1 | tail -40
-diff -rq data ~/mig-$ST-data | head -20
-```
-Erwartet: `status=running restart=0`, Gesundheitsantwort 200, keine Fehlerzeilen. Die `diff`-Zeilen zeigen, was die Migration an der Kopie ändert.
-Aufräumen: `docker rm -f centric-mig; shred -u ~/mig-$ST.env; rm -rf ~/mig-$ST-data ~/mig-$ST-zustand`.
-Nicht „running/200“ oder Fehler im Log: Ausgabe an mich, nicht umstellen.
-
-## 4 Sicherung und Rückweg-Anker (vor der Umstellung)
-```bash
+IMG=$(docker inspect centric-dp-web --format '{{.Image}}'); echo "$IMG"
+ls ~/.config/centric-sicherung/
+for f in ~/.config/centric-sicherung/*.env; do cp -p "$f" "$f.vor-$ST"; grep -q '^CENTRIC_PROD_IMAGE=' "$f" && sed -i "s|^CENTRIC_PROD_IMAGE=.*|CENTRIC_PROD_IMAGE=$IMG|" "$f"; done
+grep -H '^CENTRIC_PROD_IMAGE=' ~/.config/centric-sicherung/*.env
 ~/centric-sicherung/sicherung-ausser-haus.sh && cat ~/sicherung/status.json
-cd /opt/apps/centric-dienstplanung
-cp -a data data.vor-$ST; cp -a zustand zustand.vor-$ST; cp -p .env .env.vor-$ST; cp -p compose.yml compose.yml.vor-$ST
-du -sh data.vor-$ST; ls -d *.vor-$ST
 ```
+Erwartet `ergebnis: ok`, `bild` = die ID. Danach (einmal) `~/centric-sicherung/wiederherstellung-probe.sh && cat ~/sicherung/probe-status.json`.
 
-## 5 Umstellen (Produktion, kurze Unterbrechung beim Neustart)
+### 9 Betreiberzugang
+**Erstmalige Einrichtung des Authenticators (neu in der Anmeldemaske):** Anmeldeseite → „Zur Betreiberkonsole“ → Link „Zweiten Faktor einrichten oder verwalten“ → Betreibercode eingeben → „Einrichten“ → Geheimnis in die App übernehmen → Code aus der App → „Mit Code bestätigen“ → Wiederherstellungscodes sofort offline sichern (erscheinen nur einmal).
+**Neue Wiederherstellungscodes:** dieselbe Ansicht (oder Konsole → Zwei-Faktor) → Betreibercode + aktueller Code → „Neue Wiederherstellungscodes“ (die alten gelten sofort nicht mehr).
+**Gerätewechsel/Verlust des Authenticators (offline, nur mit Serverzugriff UND Betreibercode; Abschalten über das Netz ist unter Pflicht gesperrt):**
 ```bash
-cd /opt/apps/centric-dienstplanung
-cat > compose.lokal.yml <<EOF
-services:
-  centric-dp-web:
-    image: centric-dp:$T
-    pull_policy: never
-EOF
-docker compose -f compose.yml -f compose.lokal.yml config | grep -E '^\s+image:'
-docker compose -f compose.yml -f compose.lokal.yml up -d --pull never centric-dp-web
-for i in $(seq 1 24); do s=$(docker inspect centric-dp-web --format '{{.State.Health.Status}}'); echo "$i $s"; [ "$s" = healthy ] && break; sleep 5; done
-docker logs --tail 30 centric-dp-web
-curl -s https://app.centric-dienstplanung.de/gesund; echo
-```
-Erwartet: `healthy`, Antwort 200. Sonst sofort Abschnitt R.
-
-## R Rückweg (ändert zurück, löscht nichts)
-```bash
-cd /opt/apps/centric-dienstplanung
+cd /opt/apps/centric-dienstplanung && . ~/deploy-vars.sh
+sed -E "s/^([A-Za-z_][A-Za-z0-9_]*)=[\"'](.*)[\"']\$/\1=\2/" .env > ~/zf.env && chmod 600 ~/zf.env
 docker compose stop centric-dp-web
-mv data data.fehl-$ST && cp -a data.vor-$ST data     # nur nötig, wenn die neue Version Daten verändert hat
-docker compose -f compose.yml up -d --pull never centric-dp-web      # ohne compose.lokal.yml = altes Bild 274bfa0 per Digest
+read -rs -p 'Betreibercode: ' BC; echo
+printf '%s\n' "$BC" | docker run --rm -i --network none --read-only --cap-drop ALL --user 1000:1000 --env-file ~/zf.env \
+  -e CENTRIC_DATEN=/data -e CENTRIC_ZUSTAND=/zustand -v "$PWD/data:/data" -v "$PWD/zustand:/zustand" \
+  -v ~/build-$ST/werkzeug:/app/werkzeug2:ro --entrypoint node centric-dp:$T /app/werkzeug2/betreiber-2fa-zuruecksetzen.mjs --ja
+unset BC; shred -u ~/zf.env
+docker compose -f compose.yml -f compose.lokal.yml up -d --pull never centric-dp-web
 ```
-`zustand/` wird nie zurückgespielt (Schlüsselepoche, siehe `compose.yml`). Notbremse: `./abschalten.sh`.
-
-## 6 Website (zweiter, getrennter Schritt; Skript sichert selbst und rollt bei Fehler zurück)
+Das Werkzeug zeigt ein neues Geheimnis; danach in der Maske mit dem ersten Code bestätigen.
+**Verwalterschlüssel (`/einrichten`) erneuern:** neuen benannten Schlüssel ausstellen, mit dem neuen den alten sperren (der eigene lässt sich nicht sperren). Jeder Aufruf braucht einen frischen Code aus der App (je ein neuer 30-s-Schritt):
 ```bash
-cd ~/build-$ST/website && CENTRIC_OUT=~/web-dist-$ST python3 build.py | tail -3
-cd ~/build-$ST/deploy/website
-sudo -E ./website-vorpruefung.sh          # nur lesend; nur ABWEICHUNG-Zeilen melden
-sudo -E ./website-ausliefern.sh ~/web-dist-$ST
-curl -s -o /dev/null -w 'web %{http_code}\n' https://centric-dienstplanung.de/
+read -rs -p 'ALTER Verwalterschlüssel: ' K; echo; read -rp 'Code aus der App: ' Z
+curl -sS -X POST https://app.centric-dienstplanung.de/einrichten/verwalter -H "authorization: Bearer $K" -H "x-centric-zweifaktor: $Z" \
+  -H 'content-type: application/json' -d '{"neuerName":"Betreiber 2026-12","tage":365}'      # neuer Schlüssel erscheint genau einmal
+curl -sS https://app.centric-dienstplanung.de/einrichten/verwalter -H "authorization: Bearer $K" -H "x-centric-zweifaktor: <neuer Code>"   # Liste: Kennung des alten
+# mit dem NEUEN Schlüssel (K=…): alten sperren
+curl -sS -X DELETE https://app.centric-dienstplanung.de/einrichten/verwalter -H "authorization: Bearer $K" -H "x-centric-zweifaktor: <frischer Code>" \
+  -H 'content-type: application/json' -d '{"kennung":"<Kennung des alten>"}'
+unset K Z
 ```
-Rückweg Website: `sudo -E ./website-zurueck.sh <Stempel aus der Ausgabe>`.

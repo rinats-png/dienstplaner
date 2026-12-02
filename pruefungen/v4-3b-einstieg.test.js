@@ -129,9 +129,19 @@ const attributeIn = (text) => [...text.matchAll(RE_ATTRIBUT)].map((m) => `${m[1]
 /** Basis b9ab081a (git show, LF): Anzahl und SHA-256 der Attributliste je sicherheitsrelevanter Datei. */
 const ATTRIBUTE_BASIS = {
   [MAIN]: [39, "35dafb58599dca7109602bc23e780c0f3c7b0bde5fb2f5443fbda1117fb9c24e"],
-  [ZF]: [9, "160120425a451d265dcf1d316e5daf5414327b96a66652497e35313923a16802"],
+  /* Pin-Neubasierung 2026-12-02: Betreiber-Ersteinrichtung des zweiten Faktors in der Anmeldemaske (Betreiberentscheidung),
+     nur Logik, keine Form-/Farbwerte. betreiber-2fa.jsx: 9 → 10 Attribute (neues Hinweisfeld, Attributliste neu gemessen). */
+  [ZF]: [10, "c13e0662da949ace85c24c639b6c54c0982f97d4a1d53b6561966ca1def2bb9c"],
   [VERLUST]: [50, "0379880bc936563cb43690c2ee6b442e41466e717630268878ebf7b3d8db0931"],
   [ANMELDUNG]: [1, "1bef8392e6dae3a3727c6548c17c852965d385dd2a019294291344e070c54cb2"],
+};
+
+/** Pin-Neubasierung 2026-12-02: Betreiber-Ersteinrichtung des zweiten Faktors in der Anmeldemaske (Betreiberentscheidung),
+ *  nur Logik, keine Form-/Farbwerte. Für genau diese zwei Dateien gilt statt des Basis-Hashes b9ab081a der Hash des
+ *  zurückgerechneten Neustands. Die Fixture bleibt unverändert, damit die Git-Gegenprobe (Fixture = git show Basis) gültig bleibt. */
+const NEUBASIS_SHA256 = {
+  "src/main.jsx": "0d4bf167b45c614a83af37e75fa7f483f75e6125bafcdd219c85da1b53ab972b",
+  "src/betreiber-2fa.jsx": "3817b4a46cbd05d50d3dfefb0a443833ef8f25244daabfb07469edc812002ac8",
 };
 
 /** Basis b9ab081a: Anzahl „transition“ je Datei (ohne Kommentare). */
@@ -187,7 +197,8 @@ describe("V4-3b Einstieg: Messung", () => {
     expect(e.farbrein).toBe(7);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 289, V4-3d). */
     expect(e.voll).toBe(5);
-    expect(e.inlineStil).toBe(289);
+    /* Pin-Neubasierung 2026-12-02 (Betreiber-Ersteinrichtung des zweiten Faktors, nur Logik): 289 → 290, ein neues Hinweisfeld mit Inline-Stil in betreiber-2fa.jsx. */
+    expect(e.inlineStil).toBe(290);
     expect(e.dialog).toBe(5);
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort())
       .toEqual([...HAUPTANSICHT_DATEIEN.Einstieg].sort());
@@ -234,7 +245,7 @@ describe("V4-3b Einstieg: Messung", () => {
     for (const d of HAUPTANSICHT_DATEIEN.Einstieg) {
       const r = rueckgerechnet(d);
       expect(r.ersetzt, `Anzahl Stufen in ${d}`).toBe((EINSTIEG_ZUORDNUNG[d] || []).length);
-      expect(sha256(r.text), `${d} zurückgerechnet = Basis`).toBe(fx.dateien[d].sha256);
+      expect(sha256(r.text), `${d} zurückgerechnet = Basis`).toBe(NEUBASIS_SHA256[d] || fx.dateien[d].sha256);
     }
     for (const f of FARB_ZUORDNUNG) expect(lies(f.datei).split(f.nachher), f.wo).toHaveLength(2);
   });

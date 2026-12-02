@@ -319,8 +319,23 @@ describe("Wiedergabe", () => {
     expect(konsole).not.toContain("Zugang verloren");
     const main = (await readFile(new URL("../src/main.jsx", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
     expect(main).toMatch(/\{zfNoetig && !betreiber && \(/);
-    expect(main).toMatch(/\{!betreiber && zfVerwalten && <ZugangZweifaktor/);
     expect(main).toContain("Gerät oder Wiederherstellungscodes verloren?");
+    expect(main).toMatch(/\{zfNoetig && !betreiber && \(/);                                    // der Verweis bleibt dem Nicht-Betreiber vorbehalten
+  });
+  it("Betreiber (Entscheidung 2026-12-02): Ersteinrichtung des zweiten Faktors in der Anmeldemaske ja, Verlustweg nein", async () => {
+    const main = (await readFile(new URL("../src/main.jsx", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+    expect(main).toMatch(/\{zfVerwalten && <ZugangZweifaktor key=\{zfVerlust\} F=\{C\} verlustStart=\{zfVerlust > 0 && !betreiber\} betreiber=\{betreiber\} \/>\}/);
+    expect(main).not.toMatch(/\{!betreiber && zfVerwalten && <ZugangZweifaktor/);          // Einrichtung nicht mehr verwehrt
+    expect(main).not.toMatch(/verlustStart=\{zfVerlust > 0\}/);                            // Betreiber startet nie im Verlustweg
+    const betrieb = html(h(Z.ZugangZweifaktor, { F, betreiber: true, verlustStart: false }));
+    expect(betrieb).toContain("Zweiter Faktor für deinen Betreibercode");                  // Einrichtungsfeld da
+    expect(betrieb).not.toContain("Zugang verloren");
+    expect(betrieb).not.toContain("Vier-Augen-Prinzip");
+    expect(betrieb).not.toContain('id="verlust-traeger"');
+    const erzwungen = html(h(Z.ZugangZweifaktor, { F, betreiber: true, verlustStart: true }));
+    expect(erzwungen).not.toContain("Zugang verloren");
+    expect(erzwungen).not.toContain("Vier-Augen-Prinzip");
+    expect(html(h(Z.ZugangZweifaktor, { F }))).toContain("Zugang verloren");                // Nicht-Betreiber unverändert
   });
 });
 

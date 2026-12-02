@@ -8,12 +8,13 @@
 
    Je Modul: Maske je Rolle (Pflegestufe, wirkendes Modul), reine Funktionen der Maske prüfen wie der Server, Serverweg mit allen
    Rollen (Leitung/Planung/Schichtverantwortung/Beschäftigte/Betriebsrat) im Prüfmodus (Registry-Kopie „vorlaeufig“ nur im Test),
-   Negativfälle. Status bleibt „geplant“.
+   Negativfälle. Stand seit 2026-12-02: Registry „vorlaeufig“ mit abnahme (Live-Aktivierung), Wirkung je Betrieb; der inerte Fall „geplant“
+   läuft über eine Registry-Kopie (GEPLANT) bzw. Betriebsschalter (Paket nicht gebucht).
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
+import { BRANCHENMODULE, pruefeModulStatus } from "../server/lib/branchenmodule.mjs";
 import { funktionsZusammen } from "../server/lib/modul-funktionsdienst.mjs";
 import { MODULWEGE_WP19 } from "../server/lib/modul-wege.mjs";
 import { branchenbestand, schreibeAls, vorlaeufigListe, schalterAn } from "./hilfen/branchenbetrieb.mjs";
@@ -26,6 +27,8 @@ import { RotationPflege, rotationEintragen, rotationSchreibeVon } from "../src/m
 
 const IDS = ["geteilterdienst", "funktionsdienst", "bereitschaftsdienst", "pflegequal", "rotation"];
 const LISTE = vorlaeufigListe(...IDS);
+/** Inerter Fall: Registry-Kopie, alle Module „geplant“ (die echte Registry ist seit 2026-12-02 „vorlaeufig“). */
+const GEPLANT = BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));
 const MODULE_AN = { pakete: ["klinik", "pflege"], einstellungen: { branchenmodule: schalterAn(...IDS) } };
 const ROLLEN = ["LT", "PL", "SV", "MA", "BR"];
 const gesamt = (extra = {}) => {
@@ -56,10 +59,12 @@ describe("Pflegestufe je Modul: Leitung alles; Planung nur Plan-/Einrichtungsfel
     expect(wege[name](kontext("leitung", m), LISTE), "Leitung").not.toBeNull();
     expect(wege[name](kontext("planer", m), LISTE) !== null, "Planung").toBe(PLANUNG_DARF.has(name));
     for (const r of ["subplaner", "mitarbeiter", "betriebsrat", "kunde"]) expect(wege[name](kontext(r, m), LISTE), r).toBeNull();
-    expect(wege[name](kontext("leitung", m)), "echte Registry: „geplant“").toBeNull();
+    expect(wege[name](kontext("leitung", m), GEPLANT), "Registry-Kopie „geplant“").toBeNull();
+    expect(wege[name](kontext("leitung", m)), "echte Registry: wirkt").not.toBeNull();
+    expect(wege[name](kontext("leitung", { ...m, pakete: [] })), "echte Registry, Paket nicht gebucht").toBeNull();
   });
-  it("Registry unverändert: alle fünf „geplant“, ohne abnahme", () => {
-    for (const id of IDS) { const mod = BRANCHENMODULE.find((x) => x.id === id); expect(mod.status, id).toBe("geplant"); expect(mod.abnahme, id).toBeUndefined(); }
+  it("Registry live: alle fünf „vorlaeufig“ mit abnahme 2026-12-02, pruefeModulStatus ohne Meldung", () => {
+    for (const id of IDS) { const mod = BRANCHENMODULE.find((x) => x.id === id); expect(mod.status, id).toBe("vorlaeufig"); expect(mod.abnahme?.datum, id).toBe("2026-12-02"); expect(pruefeModulStatus([mod]), id).toEqual([]); }
   });
 });
 
@@ -88,7 +93,8 @@ describe("Geteilter Dienst: zweiter Abschnitt", () => {
     const setze = (mm) => { mm.dienstarten = mm.dienstarten.map((d) => ({ ...d, start: "06:00", ende: "10:00", zweiterAbschnitt: { start: "16:00", ende: "20:00" } })); };
     expect(wirkt(gesamt, setze, (m) => !!m.dienstarten[0].zweiterAbschnitt)).toEqual({ LT: true, PL: true, SV: false, MA: false, BR: false });
     expect(schreibeAls(gesamt(), "LT", (mm) => { mm.dienstarten = mm.dienstarten.map((d) => ({ ...d, zweiterAbschnitt: { start: "07:00", ende: "08:00" } })); }, { liste: LISTE }).verweigert).toMatch(/Lücke/);
-    expect(schreibeAls(gesamt(), "LT", setze).verweigert, "Registry „geplant“").toBeTruthy();
+    expect(schreibeAls(gesamt(), "LT", setze, { liste: GEPLANT }).verweigert, "Registry „geplant“ (Kopie)").toBeTruthy();
+    expect(ergebnisM(schreibeAls(gesamt(), "LT", setze)), "echte Registry wirkt").not.toBeNull();
   });
 });
 
@@ -217,6 +223,7 @@ describe("Rotation: Einträge", () => {
     const rot = (pid) => (mm) => { mm.rotationen = { [`r1|${TAG}`]: { id: "r1", personId: pid, art: "zugehoerigkeit", einheitId: "e1", von: TAG } }; };
     expect(wirkt(gesamt, rot("a1"), (m) => Object.keys(m.rotationen || {}).length === 1)).toEqual({ LT: true, PL: false, SV: false, MA: false, BR: false });
     expect(schreibeAls(gesamt(), "LT", rot("zz"), { liste: LISTE }).verweigert).toMatch(/Person gehört nicht/);
-    expect(schreibeAls(gesamt(), "LT", rot("a1")).verweigert, "Registry „geplant“").toBeTruthy();
+    expect(schreibeAls(gesamt(), "LT", rot("a1"), { liste: GEPLANT }).verweigert, "Registry „geplant“ (Kopie)").toBeTruthy();
+    expect(ergebnisM(schreibeAls(gesamt(), "LT", rot("a1")))?.rotationen, "echte Registry wirkt").toBeTruthy();
   });
 });
