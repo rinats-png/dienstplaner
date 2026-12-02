@@ -64,7 +64,8 @@ import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
 import { auskunftBauen, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
-import { modulProtokollZeilen, bestandOhneModuleinstellungen } from "../lib/branchenmodule.mjs";
+import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE } from "../lib/branchenmodule.mjs";
+import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
@@ -2931,6 +2932,56 @@ async function behandeln(req, context, ctx) {
       });
     }
 
+    /* ------------------- Wachbuch: eigener Schreibweg (WB-1) -------------------
+       Betreiberentscheidung 2026-11-30: ein abgesicherter Weg, über den auch die Wachleute (Beschäftigte) eintragen.
+       Genau EIN Eintrag wird angehängt (server/lib/modul-wachbuchweg.mjs): Leitung, Planung, Beschäftigte, nur bei
+       wirkendem Modul (Mitbestimmung bestätigt) und nur mit Posten-Einteilung am Tag im gespeicherten Postenplan.
+       Verfasser (`vonId`) und Erfassungszeit (`erfasst`) setzt der Server; stehen sie im Rumpf: 400. Unter der
+       Raumsperre am frisch gelesenen Stand mit erwartetem Stand (zwei gleichzeitige Anhänge laufen nacheinander, keiner
+       geht verloren). Rumpf höchstens WACHBUCH_RUMPF_MAX Bytes. Protokoll: Kennung des Eintrags, Rolle, Absagecode —
+       kein Text, kein Objekt, kein Tag, keine Uhrzeit. Die Antwort trägt den gespeicherten Eintrag (mit den Serverfeldern),
+       damit die Oberfläche ihn unverändert übernimmt. */
+    if (pfad === "wachbuch" && req.method === "POST") {
+      const kW = kennung(req, s);
+      const bW = await bremse("schreiben", kW);
+      if (!bW.frei) return zuVielAntwort(bW.wartet);
+      if (Buffer.byteLength(JSON.stringify(rumpf), "utf8") > WACHBUCH_RUMPF_MAX) {
+        await protokoll("schreiben", kW, "abgewiesen", `Wachbuch: ${WB.GROESSE}`, wer);
+        return antwort({ fehler: "Anfrage zu groß.", code: WB.GROESSE }, 413);
+      }
+      /* Demo-Sitzung (Merkmal der Sitzung, nie aus dem Rumpf): wie die übrigen Schreibwege der Leitung gesperrt (403). */
+      const demoW = s.demo === true;
+      if (!wachbuchEintragRolle(s.rolle, { demo: demoW })) {
+        await protokoll("schreiben", kW, "abgewiesen", `Wachbuch · Rolle ${s.rolle}${demoW ? " (Demo)" : ""}`, wer);
+        return antwort({ fehler: "Keine Schreibberechtigung.", code: WB.ROLLE,
+          text: "Ins Wachbuch tragen Leitung, Planung und Beschäftigte ein, die an dem Tag auf einem Posten des Objekts eingeteilt sind." }, 403);
+      }
+      if (s.person === null || s.person === undefined)
+        return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitW = await bestandLesenStreng(store, s.bestand);
+        if (!mitW) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const mW = eigenerMandant(mitW.bestand, s);
+        if (!mW) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const r = wachbuchAnhaengen(mW, { personId: s.person, rolle: s.rolle, demo: demoW }, rumpf,
+          { jetzt: new Date().toISOString(), id: `wb-${randomBytes(9).toString("base64url")}`, heute: heuteBerlin(), liste: BRANCHENMODULE });
+        if ("status" in r) {
+          await protokoll("schreiben", kW, "abgewiesen", `Wachbuch: ${r.code}`, wer);
+          return antwort({ fehler: r.grund, code: r.code }, r.status);
+        }
+        if (r.wiederholt) return antwort({ ok: true, wiederholt: true, eintrag: r.eintrag, schluessel: r.schluessel, etag: mitW.stand || null });
+        const ergW = await bestandSchreiben(store, s.bestand,
+          { ...mitW.bestand, mandanten: mitW.bestand.mandanten.map((x) => (x === mW ? r.mandant : x)) },
+          { erwarteterStand: mitW.stand, durch: s.name || "Wachbuch" });
+        if (!ergW.ok) {
+          await protokoll("schreiben", kW, "konflikt", "Wachbuch", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
+        }
+        await protokoll("schreiben", kW, "erfolg", `Wachbuch ${r.eintrag.id}: angehängt · Rolle ${s.rolle}`, wer);
+        return antwort({ ok: true, eintrag: r.eintrag, schluessel: r.schluessel, etag: ergW.stand || null });
+      });
+    }
+
     /* ------------------------ Monatsabschluss (WP-16) -----------------------
        Abschließen: Leitung, Planung, Kundenrolle (staff.edit, Vollschreibrecht).
        Wiederöffnen: nur Leitung und Kundenrolle (org.edit), mit Grund. Beides
@@ -3237,22 +3288,24 @@ async function behandeln(req, context, ctx) {
       return antwort(eP.daten, eP.status);
     }
 
-    /* ------ Verbessern: Änderungsliste, Übernahme, Rücknahme, Ablehnung (WP-I9 PR-B) ------
+    /* ------ Verbessern: Änderungsliste, Übernahme, Rücknahme, Ablehnung, Liste der Rücknahmen (WP-I9 PR-B, PR-C) ------
        Eigene Server-Aktion (server/lib/planer-verbessern-aktion.mjs) wie die Planvorschlag-Wege: Liste und Rückgängig-Daten nur am Server,
        der Rumpf trägt nur Monat, Kennung, Indizes und die Bestätigung. Nur Leitung und Planung (plan.edit.all), nie Demo. Planer nicht
        freigegeben: Liste und Übernahme `planer-nicht-freigegeben` ohne zu rechnen oder zu schreiben. Veröffentlichter Monat:
        `monat-veroeffentlicht`, nichts geschrieben. Erst die Rolle, dann die Bremse, dann die Spur (ohne Person, Tag oder Namen). */
-    if (["planer-verbessern", "planer-verbessern-uebernahme", "planer-verbessern-rueckgaengig", "planer-verbessern-ablehnen"].includes(pfad)
+    if (["planer-verbessern", "planer-verbessern-uebernahme", "planer-verbessern-rueckgaengig", "planer-verbessern-ablehnen", "planer-verbessern-rueckgaengig-liste"].includes(pfad)
       && VERBESSERN_WEGE.includes(pfad) && req.method === "POST") {
       const kV = kennung(req, s);
+      /* Die Rücknahme-Liste (nur lesen) zählt wie die Liste der Planvorschlag-Rücknahmen zum Lesen, alle anderen Wege zum Schreiben. */
+      const artV = pfad === "planer-verbessern-rueckgaengig-liste" ? "lesen" : "schreiben";
       if (!planerAktionErlaubt(s)) {
-        await protokoll("schreiben", kV, "abgewiesen", `Verbessern · Rolle ${s.rolle}`, wer);
+        await protokoll(artV, kV, "abgewiesen", `Verbessern · Rolle ${s.rolle}`, wer);
         return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
       }
-      const bV = await bremse("schreiben", kV);
+      const bV = await bremse(artV, kV);
       if (!bV.frei) return zuVielAntwort(bV.wartet);
       const eV = await verbessernAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date() });
-      await protokoll("schreiben", kV, eV.ausgang, eV.spur, wer);
+      await protokoll(artV, kV, eV.ausgang, eV.spur, wer);
       return antwort(eV.daten, eV.status);
     }
 

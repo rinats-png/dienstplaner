@@ -95,12 +95,21 @@ function kalenderGueltig(j, mo, t) {
   return `${j}-${pad(mo)}-${pad(t)}`;
 }
 
+/** E-2: feste Hinweise zum ungültigen Eintritt (ohne Zellwert). */
+const EINTRITT_GRUND = {
+  "jahr-zweistellig": "Eintritt mit zweistelliger Jahreszahl: bitte vierstellig angeben (TT.MM.JJJJ); das Jahrhundert wird nicht geraten.",
+  zahl: "Eintritt ist eine Zahl statt eines Datums (etwa eine Excel-Seriennummer): bitte als Datum TT.MM.JJJJ angeben.",
+};
+
 /**
  * Datum aus einer Zelle: `{ wert }`, `{ leer: true }` oder `{ ungueltig: true }`. Strenge Kalenderprüfung wie IMP-1
  * (31.02. und 2024-02-30 sind ungültig); nie Ersatz durch „heute" bei einem nicht lesbaren Wert.
  * Excel-Datumszellen: Seriennummer im Datumssystem 1900. Der Parser (IMP-2) rechnet 1904er-Mappen bereits beim Lesen
  * auf 1900 um; hier wird NICHT mehr umgerechnet (sonst Doppelverschiebung um 1462 Tage). Vorschau und Übernahme
  * tragen dasselbe ISO-Datum (Freigabe Betreiber IMP-3).
+ * E-2 (IMPORT-RESTLISTE-2026-12): Zweistellige Jahre („01.02.26“) und Zahlen als Text oder Zahlzelle („45658“) bleiben ungültig,
+ * weil jede Deutung geraten wäre (1926 oder 2026; Seriennummer im System 1900 oder 1904, oder gar keine). `grund` benennt den Fall
+ * nur für einen Hinweis an der Zeile; der Wert wird nie übernommen.
  */
 export function datumAusZelle(z) {
   if (z && typeof z === "object" && z.typ === "datum") {
@@ -112,7 +121,8 @@ export function datumAusZelle(z) {
     }
     z = String(z.text ?? "");
   }
-  if (typeof z === "number" || typeof z === "boolean" || (z && typeof z === "object")) return { ungueltig: true };
+  if (typeof z === "number") return { ungueltig: true, grund: "zahl" };
+  if (typeof z === "boolean" || (z && typeof z === "object")) return { ungueltig: true };
   const t = zellText(z);
   if (!t) return { leer: true };
   const iso = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -120,7 +130,10 @@ export function datumAusZelle(z) {
   let w = null;
   if (iso) w = kalenderGueltig(Number(iso[1]), Number(iso[2]), Number(iso[3]));
   else if (de) w = kalenderGueltig(Number(de[3]), Number(de[2]), Number(de[1]));
-  return w ? { wert: w } : { ungueltig: true };
+  if (w) return { wert: w };
+  if (/^\d{1,2}\.\d{1,2}\.\d{2}$/.test(t)) return { ungueltig: true, grund: "jahr-zweistellig" };
+  if (/^\d{1,7}([.,]\d+)?$/.test(t)) return { ungueltig: true, grund: "zahl" };
+  return { ungueltig: true };
 }
 
 /** Datum für die Vorschau: genau der Wert, der gespeichert würde, als TT.MM.JJJJ; leer → „nicht angegeben". */
@@ -244,6 +257,7 @@ export function analysieren({ mandant, zeilen, zuordnung, heute }) {
     if (qualifikationenZuGross(werte.qualifikationen)) fehler.push("Qualifikationen zu umfangreich");
     const ein = datumAusZelle(hol("eintritt", z));
     if (ein.ungueltig) fehler.push("Eintrittsdatum ungültig");
+    if (ein.ungueltig && Object.prototype.hasOwnProperty.call(EINTRITT_GRUND, ein.grund)) hinweise.push(EINTRITT_GRUND[ein.grund]);
     /* Leer und optional -> null; nie „heute" (Entscheidung 2026-11-09). */
     werte.eintritt = ein.wert ?? null;
     const std = zahlAusZelle(hol("wochenstunden", z), 0, 60);

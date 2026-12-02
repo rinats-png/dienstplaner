@@ -108,18 +108,22 @@ describe("1. Basis-Fingerprint", () => {
     m.personen[0] = { ...m.personen[0], email: "p1@example.invalid", telefon: "0000", pushSchluessel: { endpoint: "https://example.invalid/x" } };
     const b = vorschlagBasis(m, YM);
     const mit = (f) => { const x = structuredClone(m); f(x.personen[0], x); return vorschlagBasis(x, YM); };
-    /* Felder, die Planer, Regeln, Besetzung oder Personentag lesen (Auswahl aus planungsreife.mjs, plan.mjs, einsatz.mjs, regelwerk.mjs) — dazu ein
-       unbekanntes Feld: nicht ausgeschlossen heißt im Fingerprint (fail closed). */
+    /* Felder, die Planer, Regeln, Besetzung oder Personentag lesen (Auswahl aus planungsreife.mjs, plan.mjs, einsatz.mjs, regelwerk.mjs). Seit der
+       datensparsamen Planer-Projektion (v: 3) zählt nur die Positivliste PLANER_PERSONENFELDER: ein unbekanntes Feld, `wunschfrei` (von keinem
+       Rechenweg gelesen) und die Lohn-/Bank-/Notizfelder ändern die Basis nicht mehr (pruefungen/intelligence-planer-projektion.test.js). */
     const anders = {
       wochenstunden: (p) => { p.wochenstunden = 30; }, qualifikationen: (p) => { p.qualifikationen = ["q"]; }, status: (p) => { p.status = "gesperrt"; },
       austritt: (p) => { p.austritt = "2026-12-15"; }, eintritt: (p) => { p.eintritt = "2026-12-02"; }, zugehoerigkeit: (p) => { p.zugehoerigkeit = []; },
       bereich: (p) => { p.bereich = "ALLE"; }, rolle: (p) => { p.rolle = "planer"; }, imSchichtdienst: (p) => { p.imSchichtdienst = false; },
-      wunschfrei: (p) => { p.wunschfrei = ["2026-12-24"]; }, verfuegbarkeit: (p) => { p.verfuegbarkeit = { mo: false }; }, einschraenkungen: (p) => { p.einschraenkungen = ["nacht"]; },
-      geburtsdatum: (p) => { p.geburtsdatum = "2010-01-01"; }, planungsregeln: (p) => { p.planungsregeln = [{ art: "x" }]; }, schichtmodell: (p) => { p.schichtmodell = "m2"; },
-      teilzeit: (p) => { p.teilzeit = true; }, springer: (p) => { p.springer = true; }, nachname: (p) => { p.nachname = "Anders"; }, kuenftigesFeld: (p) => { p.kuenftigesFeld = 1; },
+      verfuegbarkeit: (p) => { p.verfuegbarkeit = { mo: false }; }, einschraenkungen: (p) => { p.einschraenkungen = ["nacht"]; },
+      geburtsdatum: (p) => { p.geburtsdatum = "2010-01-01"; }, planungsregeln: (p) => { p.planungsregeln = [{ art: "x" }]; },
+      schichtmodellZuordnungen: (p) => { p.schichtmodellZuordnungen = [{ id: "z", modellId: "m2" }]; },
+      teilzeit: (p) => { p.teilzeit = true; }, springer: (p) => { p.springer = true; }, nachname: (p) => { p.nachname = "Anders"; },
       "Person dazu": (_, x) => { x.personen.push({ id: "p9" }); }, "Person weg": (_, x) => { x.personen.pop(); },
     };
     for (const [n, f] of Object.entries(anders)) expect(mit(f), n).not.toBe(b);
+    for (const k of ["wunschfrei", "kuenftigesFeld", "iban", "steuerId", "sozialversicherung", "gehalt", "lohn", "notiz", "notizen", "personalnummer"])
+      expect(mit((p) => { p[k] = `neu-${k}`; }), `${k} gesetzt`).toBe(b);
     for (const k of BASIS_OHNE_PERSONENFELDER) {
       expect(mit((p) => { p[k] = `neu-${k}`; }), `${k} gesetzt`).toBe(b);
       expect(mit((p) => { delete p[k]; p[k] = { x: 1 }; }), `${k} als Objekt`).toBe(b);

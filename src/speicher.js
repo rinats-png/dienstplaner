@@ -499,6 +499,25 @@ export async function bereichsprotokollArchivierenSenden(angabe) {
   return daten;
 }
 
+/**
+ * WB-1: genau einen Wachbucheintrag anhängen — POST /api/wachbuch ({ id?, datum, uhrzeit, objektId, art, text, nachtragZu? }).
+ * Verfasser und Erfassungszeit setzt der Server; die Antwort trägt den gespeicherten Eintrag und seinen Schlüssel. Die Oberfläche
+ * übernimmt GENAU diesen Eintrag (nie einen selbst gebauten), damit das nächste Speichern ihn byte-gleich mitschickt. Den etag der
+ * Antwort übernimmt sie nicht (sonst überschriebe das nächste Speichern fremde Änderungen, die sie nicht kennt). Fail-closed: alles
+ * außer 200 mit Eintrag wirft; der Fehler trägt den Absagecode des Servers (`code`).
+ * @param {{ id?: string, datum: string, uhrzeit: string, objektId: string, art: string, text: string, nachtragZu?: string }} angabe
+ * @returns {Promise<{ ok: true, eintrag: any, schluessel: string, wiederholt?: boolean }>}
+ */
+export async function wachbuchEintragen(angabe) {
+  const { status, daten } = await ruf("wachbuch", { method: "POST", body: JSON.stringify(angabe || {}) });
+  if (status !== 200 || !daten || daten.ok !== true || !daten.eintrag || typeof daten.schluessel !== "string") {
+    const f = /** @type {Error & { code?: string }} */ (new Error((daten && (daten.text || daten.fehler)) || "Der Wachbucheintrag wurde nicht gespeichert."));
+    f.code = daten && typeof daten.code === "string" ? daten.code : undefined;
+    throw f;
+  }
+  return daten;
+}
+
 /** Rück-Navigation in einer Importadresse: ein „..“-Segment, auch als %2e-Schreibweise (nur /api/import/…, nie darüber hinaus). */
 const RUECKWAERTS = /(?:^|\/)(?:\.|%2e){2}(?=\/|\?|#|$)/i;
 /** Zeichen, die der Browser vor der Auflösung umdeutet: Backslash gilt wie „/“, Tabulator und Zeilenumbruch werden entfernt; Steuerzeichen sind nie Teil eines Weges. */
@@ -530,8 +549,10 @@ export async function importAnfrage(pfad, init = {}) {
   return a;
 }
 
-/** WP-I7 Stufe 3: die Wege der Planvorschlag-Übernahme (server/lib/planer-aktion.mjs PLANER_WEGE). Nur diese vier, nie ein freier Pfad. */
-const PLANER_WEGE_CLIENT = Object.freeze(["planer-vorschlag", "planer-uebernahme", "planer-rueckgaengig", "planer-rueckgaengig-liste"]);
+/** WP-I7 Stufe 3 und WP-I9 PR-C: die Wege der Planvorschlag-Übernahme (server/lib/planer-aktion.mjs PLANER_WEGE) und des Verbesserns
+    (server/lib/planer-verbessern-aktion.mjs VERBESSERN_WEGE). Nur diese neun, nie ein freier Pfad. */
+const PLANER_WEGE_CLIENT = Object.freeze(["planer-vorschlag", "planer-uebernahme", "planer-rueckgaengig", "planer-rueckgaengig-liste",
+  "planer-verbessern", "planer-verbessern-uebernahme", "planer-verbessern-rueckgaengig", "planer-verbessern-ablehnen", "planer-verbessern-rueckgaengig-liste"]);
 /**
  * Ein Weg der Planvorschlag-Übernahme (POST, Rumpf nur Kennungen, Indizes, Monat und die ausdrückliche Bestätigung — nie Personen
  * oder Namen in Adresse oder Rumpf). Gibt Status und Antwort unverändert zurück; die Deutung (Texte je Kennung) steht in
@@ -1114,8 +1135,9 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
          spätere Eingaben auf dem neuen Stand aufbauen; ein wartender älterer Auftrag ist darin enthalten. */
       uebernehmen: (b, e) => {
         letzterBestand = b;
-        vollSperre = false;   // ETag des frischen GET gehört jetzt zum lokalen Stand
-        if (e !== undefined && e !== null) etag = e;
+        /* Nur nach einem frischen GET (mit ETag) gehören ETag und lokaler Stand wieder zusammen. Eine Zusammenführung nach
+           409 (B-TW1, ohne ETag) ist kein gelesener Stand: die Sperre des Voll-PUT bleibt, wie sie ist. */
+        if (e !== undefined) { vollSperre = false; if (e !== null) etag = e; }
         if (offen) {
           /* Review #350 M2: Der wartende Auftrag geht in diesem auf — seine Vorgabe „voll“ auch. */
           Object.assign(auftrag, vorgabenAus(offen));

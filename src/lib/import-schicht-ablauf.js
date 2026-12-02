@@ -1,0 +1,127 @@
+/* ==========================================================================
+   A2 — Ablauf „Schichtmodelle aus Datei“ in der Oberfläche (reine Logik, ohne React)
+
+   Schritte: wahl → zeitraum (Strukturvorschau aus der Analyse, Prüfzeitraum wählen) → vorschau (arbeitszeitrechtlich
+   geprüft, Wahlen je Modell und Zeile) → fertig.
+
+   Maßgeblich ist der Server (server/funktionen/import.mjs, server/lib/import/schichtuebernahme.mjs). Diese Datei
+   bietet nur an, was der Server erlaubt:
+     - Gewählt wird nur aus `erlaubt` der letzten Vorschau; jede Wahl rechnet die Vorschau am Server neu (der Server
+       prüft Wahl, Kette und Rückwirkung) und macht das Häkchen ungültig.
+     - Die Übernahme braucht die Vorschau mit Prüfzeitraum, ihren Bestätigungscode UND das ausdrückliche Häkchen.
+     - Ein geänderter Zeitraum macht die Vorschau ungültig (zurück zum Schritt „zeitraum“).
+     - Doppelklick: Während ein Schritt läuft, wird kein zweiter gestartet.
+   Keine Personendaten: Der Server liefert Modelle nur als Nummer und Zuordnungen nur als Zeilennummer.
+   ========================================================================== */
+
+export const SCHICHT_AKTIONEN = Object.freeze(["uebernehmen", "ueberspringen", "klaeren"]);
+export const SCHICHT_AKTION_TEXT = Object.freeze({
+  uebernehmen: "Übernehmen",
+  ueberspringen: "Überspringen",
+  klaeren: "Noch klären (wird nicht übernommen)",
+});
+
+/** Deutsche Texte zu den Konfliktarten (Server: schichtmodelle.mjs, schichtuebernahme.mjs). Unbekanntes bleibt als Code sichtbar. */
+export const KONFLIKT_TEXT = Object.freeze({
+  "modell-mit-konflikt": "Modell fehlerhaft (Lücke, doppelter Tag oder unbekannter Dienst)",
+  "name-zu-lang": "Modellname länger als 80 Zeichen",
+  "zu-viele-tage": "mehr als 1000 Zyklustage",
+  "name-vorhanden": "gleichnamiges Modell mit anderen Tagen gibt es schon",
+  "person-unbekannt": "Personalnummer im Betrieb unbekannt",
+  "person-mehrdeutig": "Personalnummer im Betrieb mehrdeutig",
+  "modell-unbekannt": "Modell steht nicht in der Modelltabelle",
+  "zuordnung-doppelt": "gleiche Person mit gleichem Beginn mehrfach",
+  "ausserhalb-pruefzeitraum": "Beginn liegt außerhalb des Prüfzeitraums",
+  "modell-nicht-uebernommen": "Modell wird nicht übernommen",
+  "rueckwirkend": "wirkt auf heute, die Vergangenheit oder einen abgeschlossenen/freigegebenen Monat",
+  "zuordnung-ungueltig": "Zuordnungen der Person wären ungültig oder überschneiden sich",
+  "person-nicht-im-dienst": "Person ist im Zeitraum nicht beschäftigt",
+});
+/** Deutsche Texte zu den Befundarten der Planprüfung (schichtpruefung.mjs ARBEITSZEIT_ARTEN). */
+export const BEFUND_TEXT = Object.freeze({
+  ruhezeit: "Ruhezeit", folge: "Dienste in Folge", nachtfolge: "Nachtdienste in Folge", pause: "Pause", tagesgrenze: "Tagesgrenze",
+  ersatzruhe: "Ersatzruhetag", sonntagsfrei: "freie Sonntage", schutz: "Schutzvorschrift", einschraenkung: "Einsatzeinschränkung", istdaten: "Ist-Daten",
+});
+
+export const konfliktText = (k) => KONFLIKT_TEXT[k && k.art] || String((k && k.art) || "");
+/** Befunde knapp: „Nachtdienste in Folge (2)“ je Art. */
+export function befundeText(befunde, gesamt) {
+  const z = new Map();
+  for (const b of Array.isArray(befunde) ? befunde : []) z.set(b.art, (z.get(b.art) || 0) + 1);
+  const teile = [...z.entries()].map(([art, n]) => `${BEFUND_TEXT[art] || art} (${n})`);
+  const mehr = Number.isInteger(gesamt) && gesamt > (befunde || []).length ? ` und ${gesamt - befunde.length} weitere` : "";
+  return teile.length ? teile.join(", ") + mehr : "keine";
+}
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const gueltig = (s) => typeof s === "string" && ISO.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+const plusTage = (s, n) => new Date(Date.parse(`${s}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+/** Heute im Kalender des Browsers (nur Vorbelegung; maßgeblich ist der Server). */
+const heuteLokal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+export function zeitraumFehler(von, bis) {
+  if (!gueltig(von) || !gueltig(bis)) return "Bitte Beginn und Ende des Prüfzeitraums als Datum angeben.";
+  if (von > bis) return "Der Beginn des Prüfzeitraums liegt nach dem Ende.";
+  return null;
+}
+
+/**
+ * @param {any} s Schnittstelle (erzeugeImportSchnittstelle oder Testdouble)
+ * @param {{ heute?: () => string }} [opt]
+ */
+export function erzeugeSchichtAblauf(s, { heute = heuteLokal } = {}) {
+  const start = () => { const von = plusTage(heute(), 1); return { schritt: "wahl", laeuft: false, fehler: null, vorgang: null, analyse: null,
+    von, bis: plusTage(von, 27), modelle: {}, entscheidungen: {}, vorschau: null, bestaetigt: false, ergebnis: null }; };
+  let z = start();
+  const hoerer = new Set();
+  const setze = (neu) => { z = { ...z, ...neu }; for (const h of hoerer) h(z); };
+  const laufen = async (fn) => {
+    if (z.laeuft) return;
+    setze({ laeuft: true, fehler: null });
+    try { await fn(); } finally { setze({ laeuft: false }); }
+  };
+  const vorschauRechnen = async (modelle, entscheidungen) => {
+    const r = await s.schichtVorschau({ vorgang: z.vorgang, von: z.von, bis: z.bis, modelle, entscheidungen });
+    if (!r.ok) { setze({ fehler: r.fehler, bestaetigt: false, ...(r.status === 404 ? { schritt: "wahl", vorgang: null } : {}) }); return; }
+    setze({ schritt: "vorschau", vorschau: r.daten, modelle, entscheidungen, bestaetigt: false });
+  };
+  return {
+    zustand: () => z,
+    abonnieren: (h) => { hoerer.add(h); return () => hoerer.delete(h); },
+    hochladen: (datei) => laufen(async () => {
+      const up = await s.upload(datei, "schichtzyklus");
+      if (!up.ok) { setze({ fehler: up.fehler }); return; }
+      const an = await s.analyse({ vorgang: up.daten.vorgang });
+      if (!an.ok) { setze({ fehler: an.fehler, vorgang: up.daten.vorgang }); return; }
+      setze({ schritt: "zeitraum", vorgang: up.daten.vorgang, analyse: an.daten });
+    }),
+    zeitraumSetzen: (von, bis) => { if (!z.laeuft) setze({ von, bis, vorschau: null, bestaetigt: false, modelle: {}, entscheidungen: {}, schritt: z.schritt === "vorschau" ? "zeitraum" : z.schritt }); },
+    pruefen: () => laufen(async () => {
+      const f = zeitraumFehler(z.von, z.bis);
+      if (f) { setze({ fehler: f }); return; }
+      await vorschauRechnen({}, {});
+    }),
+    /** Wahl je Modell (Nummer) — nur aus `erlaubt` der letzten Vorschau; rechnet neu. */
+    modellWaehlen: (nr, aktion) => laufen(async () => {
+      const m = ((z.vorschau && z.vorschau.vorschau && z.vorschau.vorschau.pruefung && z.vorschau.vorschau.pruefung.modelle) || []).find((x) => x.nr === nr);
+      if (!m || !m.erlaubt.includes(aktion)) return;
+      await vorschauRechnen({ ...z.modelle, [String(nr)]: aktion }, z.entscheidungen);
+    }),
+    /** Wahl je Zeile der Zuordnungstabelle — nur aus `erlaubt`; rechnet neu. */
+    zeileWaehlen: (nr, aktion) => laufen(async () => {
+      const d = ((z.vorschau && z.vorschau.vorschau && z.vorschau.vorschau.pruefung && z.vorschau.vorschau.pruefung.zuordnungen) || []).find((x) => x.datensatz === nr);
+      if (!d || !d.erlaubt.includes(aktion)) return;
+      await vorschauRechnen(z.modelle, { ...z.entscheidungen, [String(nr)]: aktion });
+    }),
+    bestaetigtSetzen: (an) => { if (!z.laeuft && z.vorschau && z.vorschau.bereit) setze({ bestaetigt: an === true }); },
+    zurueck: () => { if (!z.laeuft) setze({ schritt: "zeitraum", vorschau: null, bestaetigt: false }); },
+    uebernehmen: () => laufen(async () => {
+      const v = z.vorschau;
+      if (!v || !v.bereit || !z.bestaetigt || typeof v.bestaetigung !== "string") return;
+      const r = await s.uebernahme({ vorgang: z.vorgang, bestaetigung: v.bestaetigung });
+      if (!r.ok) { setze({ fehler: r.fehler, bestaetigt: false }); return; }
+      setze({ schritt: "fertig", ergebnis: r.daten.zaehler || {}, vorschau: null, analyse: null });
+    }),
+    verwerfen: () => { const v = z.vorgang; if (v && z.schritt !== "fertig") void s.verwerfen({ vorgang: v }); z = start(); for (const h of hoerer) h(z); },
+  };
+}

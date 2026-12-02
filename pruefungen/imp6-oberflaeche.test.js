@@ -507,7 +507,10 @@ describe("E Verdrahtung", () => {
       e.isDirectory() ? alle(`${rel}/${e.name}`) : /\.(js|jsx|mjs)$/.test(e.name) ? [`${rel}/${e.name}`] : []);
     const inhalt = new Map(alle("src").map((r) => [r, quelle(`../${r}`)]));   // einmal lesen
     const nutzer = [...inhalt.keys()].filter((r) => r !== "src/lib/schichtmodelle-pflege.js" && inhalt.get(r).includes("schichtmodelle-pflege"));
-    expect(nutzer.sort()).toEqual(["src/ansichten/schichtmodelle.jsx", "src/app/aktionen/plan.js"]);
+    /* WP-19.12: Der Kontischicht-Assistent legt über die Pflegehilfe ein NEUES Modell an (entwurfPruefen, neueKennung) — Oberfläche,
+       kein Rechen- oder Planmodul; die Prüfungen unten (anzuwendendesModell, lageAm) gelten für ihn unverändert mit. */
+    expect(nutzer.sort()).toEqual(["src/ansichten/schichtmodelle.jsx", "src/app/aktionen/plan.js", "src/module/kontimodelle-uebernehmen.js"]);
+    expect(inhalt.get("src/module/kontimodelle-uebernehmen.js")).not.toMatch(/dienstAm|modellDienstAm|fachlogik|lageAm|anzuwendendesModell/);
     /* Delta-Review H-b: anzuwendendesModell/modellDienstAm nur als reine Anzeige — einzige Stelle der Oberfläche ist lageAm
        in der Pflegehilfe, und lageAm wird nur von der Ansicht als Text gezeigt (kein Rechen- oder Planmodul). */
     const pflege = quelle("../src/lib/schichtmodelle-pflege.js");

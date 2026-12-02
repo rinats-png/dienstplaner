@@ -16,6 +16,7 @@
    ========================================================================== */
 import { WACHBUCH_ZUGRIFF } from "../../server/lib/modul-wachbuch.mjs";
 import { qualGueltig } from "../../server/lib/fachpruefung.mjs";
+import { nachweiseVollstaendigFuer } from "../../server/lib/modul-maschinenqual.mjs";
 
 /** Serverrolle → Kürzel der Zugriffstabellen. */
 export const ROLLE_KUERZEL = Object.freeze({ leitung: "LT", planer: "PL", subplaner: "SV", mitarbeiter: "MA", betriebsrat: "BR" });
@@ -26,6 +27,16 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 export function wachbuchZugriffFuer(rolle) {
   const k = typeof rolle === "string" && Object.prototype.hasOwnProperty.call(ROLLE_KUERZEL, rolle) ? ROLLE_KUERZEL[rolle] : null;
   return (k && WACHBUCH_ZUGRIFF[k]) || "keiner";
+}
+
+/**
+ * Eintragen ins Wachbuch (WB-1, POST /api/wachbuch): wie am Server (server/lib/modul-wachbuchweg.mjs WACHBUCH_EINTRAG_ROLLEN) nur
+ * Leitung, Planung und Beschäftigte — nie in einer Demo-Sitzung. Die Posten-Einteilung am Tag prüft die Oberfläche zusätzlich
+ * (wachbuch-eintrag.js); maßgeblich bleibt der Server. Alles andere: nein (fail-closed).
+ * @param {any} rolle @param {{ demo?: boolean }} [o]
+ */
+export function wachbuchEintragenFuer(rolle, { demo = false } = {}) {
+  return demo !== true && (rolle === "leitung" || rolle === "planer" || rolle === "mitarbeiter");
 }
 
 /** Zugriff auf den Objektbericht: „voll“ nur für Planung und Leitung (O1, Plan: „nur Leitung/Planung“). @param {any} rolle */
@@ -50,19 +61,35 @@ export function protokollArchivFuer(rolle) {
 }
 
 /**
+ * Die Rolle der Sitzung, nach der der Server entscheidet: die des Zugangs (`sitz.zugangRolle` = sitzung.rolle), sonst `sitz.rolle`
+ * (Betreiber, Prüfungen) — nie die Rollenangabe der Person.
+ * Befund M-UI-2 (Browser-E2E E1, e2e/branchenmodule-ablauf.spec.mjs): In der App trägt `sitz.rolle` für jede Betriebssitzung „kunde“
+ * (App.jsx, RB-3); die Rolle des Zugangs steht in `sitz.zugangRolle` (wie sitzRolle in src/lib/planer-oberflaeche.js). Wer nur
+ * `sitz.rolle` las, gab auch der Leitung überall „keiner“ (Posten-Pflege, Wachbuch, Objektbericht, Bereichsplan).
+ * @param {any} sitz
+ * @returns {string | null}
+ */
+export function sitzungsRolle(sitz) {
+  if (!sitz) return null;
+  if (typeof sitz.zugangRolle === "string" && sitz.zugangRolle) return sitz.zugangRolle;
+  return typeof sitz.rolle === "string" ? sitz.rolle : null;
+}
+
+/**
  * Der Basiskontext für die Moduloberflächen.
  * @param {{ sitz?: any, kontext?: any }} o
  */
 export function modulKontext({ sitz, kontext } = {}) {
   const person = sitz && istObjekt(sitz.person) ? sitz.person : null;
   /* Die Rolle der Sitzung (wie der Server), nicht die Rollenangabe der Person: Betreiber und Unbekanntes ergeben „keiner“. */
-  const rolle = sitz && typeof sitz.rolle === "string" ? sitz.rolle : null;
+  const rolle = sitzungsRolle(sitz);
   const eigene = person && typeof person.bereich === "string" && person.bereich && person.bereich !== "ALLE" ? person.bereich : null;
   const m = sitz && istObjekt(sitz.mandant) ? sitz.mandant : null;
   const k = istObjekt(kontext) ? kontext : {};
   const berichtZugriff = berichtZugriffFuer(rolle);
   return {
     wachbuchZugriff: wachbuchZugriffFuer(rolle),
+    wachbuchEintragen: wachbuchEintragenFuer(rolle, { demo: !!(sitz && sitz.demo === true) }),
     berichtZugriff,
     postenSchreiben: postenSchreibenFuer(rolle),
     /* Postenwechsel (WP-19.1, W3): wie der Server nur Leitung und Planung und nie in einer Demo-Sitzung (Server 403 bleibt). */
@@ -73,6 +100,8 @@ export function modulKontext({ sitz, kontext } = {}) {
     eigeneEinheit: eigene,
     personen: m && Array.isArray(m.personen) ? m.personen.filter(istObjekt) : [],
     qualGueltig,
+    /* M-MQ-1: bekommt die Rolle die Kompetenznachweise aller Personen vollständig (Planung, Leitung, Betriebsrat)? Sonst false. */
+    nachweiseVollstaendig: nachweiseVollstaendigFuer(rolle),
     /* Bestätigte Ist-Zeiten (OB-2, src/module/dienstzeit.js): nur mit Berichtszugriff „voll“ (Planung, Leitung);
        ohne Quelle des Aufrufers oder ohne diesen Zugriff „ungeklärt“ (null), nie die Planzeit. */
     dienstzeit: berichtZugriff === "voll" && typeof k.dienstzeit === "function" ? k.dienstzeit : () => null,

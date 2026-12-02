@@ -54,6 +54,15 @@ const FARBE = { datei: "src/ansichten/import.jsx",
   vorher: 'background: z.ok ? "rgba(46,107,79,.14)" : "rgba(179,38,30,.12)",',
   nachher: 'background: z.ok ? C.okLight : "rgba(179,38,30,.12)",' };
 
+/** Dokumentierte Abweichung von der Basis (A2, Pin-Erweiterung vom Betreiber am 2026-11-30 16:33 genehmigt, 191 → 195 Zeilen):
+    die vier Zeilen des Einhängepunkts „Schichtmodelle aus Datei“. Sie berühren weder Radius noch Farbe; die Rückrechnung entfernt
+    sie ausdrücklich (jede Zeile muss genau einmal vorkommen) und prüft danach weiter byte-gleich zur Basis. */
+const EINHAENGUNG = { datei: "src/ansichten/import.jsx", zeilen: [
+  'import { ImportSchicht } from "./import-schicht.jsx";',
+  "  const [schicht, setSchicht] = useState(false);",
+  '  if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={() => window.location.reload()} />;',
+  '              {schnittstelle && (darf(sitz, "org.edit") || darf(sitz, "pattern.edit")) && <Btn kind="quiet" onClick={() => setSchicht(true)}>Schichtmodelle aus Datei</Btn>}'] };
+
 /** Begründete Ausnahmen (V4-3d): rote Tönungen ohne Token, das Kontrast UND Fehlertönung hält. */
 const AUSNAHMEN = [
   { datei: "src/ansichten/import.jsx", wo: "Prüfpunkt „nein“", literal: "rgba(179,38,30,.12)", rgb: [179, 38, 30], a: 0.12 },
@@ -77,6 +86,13 @@ function rueckgerechnet(datei) {
     return `borderRadius: ${s.alt}`;
   });
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
+  const NL = "\n";
+  if (datei === EINHAENGUNG.datei) {
+    for (const z of EINHAENGUNG.zeilen) {
+      if (t.split(z + NL).length !== 2) throw new Error("Einhängezeile nicht genau einmal: " + z);
+      t = t.replace(z + NL, () => "");
+    }
+  }
   return { text: t, ersetzt: i };
 }
 

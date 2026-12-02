@@ -368,10 +368,13 @@ describe("Teil B — Server (W2, W3, W7–W9)", () => {
     expect(br.postenPlan || {}).toEqual({});
     expect(br.objekte || []).toEqual([]);
   });
-  it("Ausnahmeweg Art. 16: Berichtigung nur auf eine Einzelkennung (Wertschema unverändert)", () => {
+  it("Ausnahmeweg Art. 16: Berichtigung auf eine Einzelkennung oder einen gültigen Wechsel bekannter Posten (R2, Option A 2026-11-30)", () => {
+    /* Bis R2 ließ das Wertschema nur eine Einzelkennung zu; Einzelheiten und Server-/Oberflächenwege: modul-posten-berichtigung.test.js. */
     const schema = /** @type {any} */ (modulVon("posten")).berichtigungsWerte.postenPlan;
     expect(schema("pf", { objekte: OBJEKTE })).toBe(true);
-    expect(schema(WECHSEL, { objekte: OBJEKTE })).toBe(false);
+    expect(schema(WECHSEL, { objekte: OBJEKTE })).toBe(true);
+    expect(schema(W("pf", ["10:00", "unbekannt"]), { objekte: OBJEKTE })).toBe(false);
+    expect(schema(W("pf", ["10:00", "pf"]), { objekte: OBJEKTE })).toBe(false);
   });
   it("Planer schreibt den Postenplan nie; Fachprüfung/Einsatz lesen ihn nur indirekt (branchenBefunde → postenBefunde) als Hinweis, der nie sperrt (W2, W7, W8)", async () => {
     const wurzel = fileURLToPath(new URL("../server/lib", import.meta.url));

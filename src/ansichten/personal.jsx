@@ -89,7 +89,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
             Beides lässt sich jederzeit ergänzen.
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 14 }}>
-            <div className="karte" {...klickbar(akt.oeffneImport, "Liste einlesen")}
+            <div className="karte" {...klickbar(akt.oeffneImport)}
               style={{ padding: 20, cursor: "pointer" }}>
               <div style={{ fontSize: 16, fontWeight: 650, marginBottom: 6 }}>Liste einlesen</div>
               <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.5, marginBottom: 14 }}>
@@ -97,7 +97,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
               </div>
               <span className="btn btn-sm btn-primary">Importieren</span>
             </div>
-            <div className="karte" {...klickbar(() => setNeu(true), "Person einzeln anlegen")}
+            <div className="karte" {...klickbar(() => setNeu(true))}
               style={{ padding: 20, cursor: "pointer" }}>
               <div style={{ fontSize: 16, fontWeight: 650, marginBottom: 6 }}>Einzeln anlegen</div>
               <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.5, marginBottom: 14 }}>

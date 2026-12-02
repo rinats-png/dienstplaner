@@ -34,6 +34,10 @@ const RUNDWEG = ["pruefungen/wp48-rundweg.test.js"];
 const TEILWEG = ["pruefungen/wp48-teilweg.test.js"];
 const ABSCHLUSS = ["pruefungen/wp48-7-abschluss-segmentweise.test.js"];
 const AKTIV = ["pruefungen/wp48-9-aktiver-weg.test.js"];
+const KONFLIKT_MODELL = ["pruefungen/wp48-konflikt-differenziert.test.js"];
+const KONFLIKT_ECHT = ["pruefungen/wp48-konflikt-differenziert-echt.test.js"];
+const ANZEIGE = ["pruefungen/anzeige-einstellungen-sicht.test.js"];
+const MATRIX_ZEILEN = ["pruefungen/rechtematrix-zeilen.test.js"];
 
 /** @type {Array<{id: string, was: string, datei: string, ersetzungen: Array<[string, string]>, pruefungen: string[]}>} */
 export const MUTANTEN = [
@@ -190,6 +194,56 @@ export const MUTANTEN = [
   /* W8 (rechte.mjs: nicht ausgelieferte Betriebe bleiben bestehen) lebt für Leitung/Planung/Kunde: zweite Schutzschicht (Ersetzen am Fundort, rechte.mjs ~1826) — äquivalent, kein Mutant. */
   { id: "W9", was: "Teilweg-Schalter immer an (Vorgabe aus verletzt)", datei: "server/lib/schalter.mjs",
     ersetzungen: [["export const teilwegAn = () => process.env.CENTRIC_TEILSPEICHERUNG === \"true\";", "export const teilwegAn = () => true;"]], pruefungen: AKTIV },
+  /* --- B-TW1: differenzierte Konfliktauflösung (docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 10.5) --- */
+  { id: "KD1", was: "keine Zusammenführung (MISCHBAR leer): Frage je Kernfeld, „meins“ überschreibt Fremdes (B-TW1)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["export const MISCHBAR = Object.freeze([\"personen\"]);", "export const MISCHBAR = Object.freeze([]);"]], pruefungen: KONFLIKT_ECHT },
+  { id: "KD2", was: "Eigenschaft: eigener unveränderter Wert gewinnt gegen fremde Änderung (stilles Überschreiben)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["    else if (gleich(mv, av) && !vp) nimmMeins = false;", "    else if (gleich(mv, av) && !vp) nimmMeins = true;"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD3", was: "Eigenschaft: echter Widerspruch ohne Frage (still entschieden)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["    else {\n      fragen.push({ eintrag: id, prop: p,", "    else if (false) {\n      fragen.push({ eintrag: id, prop: p,"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD4", was: "Eintrag: Löschung gegen Änderung ohne Frage (fremde Änderung bzw. Löschung still überschrieben)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["    if (gleich(f, a) && !v) { if (m !== undefined) ergebnis.set(id, m); continue; }", "    if (!v) { if (m !== undefined) ergebnis.set(id, m); continue; }"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD5", was: "vorsichtiges Mischen nach unklarer Sendung aus (ABA)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["vorsichtig: zustand.unklar.includes(kernId(f.feld)) ? { gesendet: delta.kern[f.feld].wert } : false });", "vorsichtig: false });"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD6", was: "neuAufsetzen: offene Eintragsfrage nicht vorsichtig (wird still „meins“)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [[": true) : offeneE.size ? offeneE : false;", ": true) : false;"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD7", was: "„Fremdes übernehmen“ für eine Eintragsfrage wirkungslos", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["      neu[f.feld] = eintragFremdSetzen(neu[f.feld], f, zustand.basis[f.feld]);", "      neu[f.feld] = neu[f.feld];"]], pruefungen: KONFLIKT_ECHT },
+  { id: "KD8", was: "Senden trotz vorgemerkter, nicht angewandter Zusammenführung", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["  if (Array.isArray(zustand.mischen) && zustand.mischen.length) return { gesperrt: \"mischen-offen\" };", "  if (false) return { gesperrt: \"mischen-offen\" };"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD9", was: "Zusammenführung auf dem gesendeten statt dem jüngsten lokalen Stand (Eingaben während des Sendens verloren)", datei: "src/app/teilweg-steuerung.js",
+    ersetzungen: [["      const jetzt = neuester();\n      const mm = T.mischungAnwenden", "      const jetzt = bestand;\n      const mm = T.mischungAnwenden"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD10", was: "eigene Umsortierung als zusammenführbar behandelt", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["  if (gemA.length !== gemM.length || gemA.some((k, i) => k !== gemM[i])) return { unmischbar: \"reihenfolge\" };", ""]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD11", was: "fremd angelegte Einträge fallen beim Mischen weg", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["      if (m === undefined || !v) { if (f !== undefined) ergebnis.set(id, f); continue; }", "      if (m === undefined || !v) { if (f !== undefined && m !== undefined) ergebnis.set(id, f); continue; }"]], pruefungen: KONFLIKT_ECHT },
+  /* Nachtrag nach dem unabhängigen Review (HOCH-1, MITTEL-3) */
+  { id: "KD12", was: "HOCH-1: Vorsicht nicht vor „nur fremd geändert“ (Rücknahme nach unklarer Sendung still verloren)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["    else if (gleich(mv, av) && !vp) nimmMeins = false;", "    else if (gleich(mv, av)) nimmMeins = false;"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD13", was: "vollVorbereiten mischt personen nicht (Frage je Kernfeld)", datei: "src/app/teilweg-steuerung.js",
+    ersetzungen: [["const r = T.MISCHBAR.includes(feld) ? T.eintraegeMischen(", "const r = false && T.MISCHBAR.includes(feld) ? T.eintraegeMischen("]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD14", was: "Mischen ohne Version im 409 (Basiswert und Basisversion passen nicht zusammen)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["if (MISCHBAR.includes(f.feld) && typeof f.version === \"string\"", "if (MISCHBAR.includes(f.feld)"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD15", was: "„Fremdes übernehmen“ setzt einen entfernten Eintrag an falscher Stelle ein", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["    if (k >= 0) { pos = k + 1; break; }", "    if (k >= 0) { pos = 0; break; }"]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD16", was: "unklar bleibt nach dem Mischen stehen (k:personen nicht erledigt)", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["    erledigt.add(kernId(x.feld));", ""]], pruefungen: KONFLIKT_MODELL },
+  { id: "KD17", was: "Anlage/Anlage mit gleicher Kennung still verschmolzen", datei: "src/app/teilkonflikt.js",
+    ersetzungen: [["      if (a === undefined) { frage(id, m, f); continue; }", ""]], pruefungen: KONFLIKT_MODELL },
+  /* Folgearbeit Review C (NIEDRIG-7): gezielte Prüfung N7 für die Sperre des Voll-PUT in src/speicher.js */
+  { id: "KD18", was: "NIEDRIG-7: Zusammenführung nach 409 (ohne ETag) hebt die Sperre des Voll-PUT auf", datei: "src/speicher.js",
+    ersetzungen: [["        if (e !== undefined) { vollSperre = false; if (e !== null) etag = e; }",
+      "        { vollSperre = false; if (e !== undefined && e !== null) etag = e; }"]], pruefungen: KONFLIKT_ECHT },
+  { id: "KD19", was: "Nebenbefund 12.1: startansicht/wenigerBewegung nicht in SELBST_FELDER (Beschäftigte verworfen, Schichtverantwortung 403)",
+    datei: "server/lib/rechte.mjs",
+    ersetzungen: [["\"handbuch\", \"startansicht\", \"wenigerBewegung\",\n", "\"handbuch\",\n"]], pruefungen: KONFLIKT_ECHT },
+  /* Betreiberentscheidung 2026-12-01: persönliche Einstellungen (ARCHITEKTUR 12.2 Option B, 12.4) */
+  { id: "KD20", was: "weckzeit/benachrichtigung nicht in SELBST_FELDER (eigene Erinnerung verworfen bzw. 403)", datei: "server/lib/rechte.mjs",
+    ersetzungen: [["  \"weckzeit\", \"benachrichtigung\",\n];", "];"]], pruefungen: ANZEIGE },
+  { id: "KD21", was: "Option B zurückgenommen: persönliche Einstellungen fremder Personen wieder bei Planung/Leitung (lesen, überschreiben, Export)",
+    datei: "server/lib/sicht.mjs", ersetzungen: [["  \"notfallkontakt\", \"notfall\",\n  ...EIGENE_EINSTELLUNGEN];", "  \"notfallkontakt\", \"notfall\"];"]], pruefungen: ANZEIGE },
+  { id: "KD22", was: "wie KD21, gemessen an der Rechtematrix (Zelle PL/LT/VA-LT und Rundreise)", datei: "server/lib/sicht.mjs",
+    ersetzungen: [["  \"notfallkontakt\", \"notfall\",\n  ...EIGENE_EINSTELLUNGEN];", "  \"notfallkontakt\", \"notfall\"];"]], pruefungen: MATRIX_ZEILEN },
 ];
 
 function argWert(name) {
@@ -234,7 +288,7 @@ async function main() {
       writeFileSync(datei, anwenden(original.get(datei), m.ersetzungen, m.id));
       const a = Date.now();
       const r = spawnSync(process.execPath, [path.join(WURZEL, "node_modules", "vitest", "vitest.mjs"), "run", ...m.pruefungen,
-        "--bail=1", "--testTimeout=120000", "--hookTimeout=120000"], { cwd: WURZEL, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+        "--bail=1", "--maxWorkers=1", "--testTimeout=180000", "--hookTimeout=120000"], { cwd: WURZEL, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
       writeFileSync(datei, original.get(datei));
       const rot = r.status !== 0;
       const zeile = (`${r.stdout || ""}\n${r.stderr || ""}`).split("\n").find((z) => /^\s*×/.test(z)) || "";

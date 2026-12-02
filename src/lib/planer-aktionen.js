@@ -12,6 +12,7 @@ import * as SP from "../speicher.js";
 import { kiAbsichtAnwenden, kiSteuerungBestaetigt } from "./ki-steuerung-aktionen.js";
 import { sitzRolle, sitzRolleText, einteilungZumAnheften, mitAnheftung, ohneAnheftung, anheftungBestaetigt, planerWegFehler, VORSCHLAG_FEHLER } from "./planer-oberflaeche.js";
 import { ANGEHEFTET_FELD } from "../../server/lib/engine/anheften.mjs";
+import { kiSteuerungUnlesbar } from "../../server/lib/ki-steuerung.mjs";
 
 /** Obergrenze für das Warten auf eine Rückmeldung des Speicherwegs (ms). */
 export const PLANER_WARTEZEIT = 45000;
@@ -70,11 +71,56 @@ function schreibenBestaetigt(a) {
 const mitSteuerung = (m, fn) => ({ ...m, einstellungen: { ...(m.einstellungen || {}), kiSteuerung: fn((m.einstellungen || {}).kiSteuerung || {}) } });
 const ersetzeMandant = (d, id, fn) => ({ ...d, mandanten: d.mandanten.map((m) => (m.id === id ? fn(m) : m)) });
 
+/** Teile der Steuerung, die `setzeKiGrundsteuerung` sendet (Voraussetzungen des Planers; src/komponenten/ki-grundlagen.jsx). Nie die
+    Pause des Betriebsrats, nie Funktionsschalter: deren Bedienweg ist offen (docs/acc45/KI-STEUERUNG-BEDIENWEG.md, E-1, E-4, E-5). */
+export const KI_GRUNDLAGEN_TEILE = Object.freeze(["betriebsratFrage", "betrieb", "leitungPause", "systemSperre"]);
+
+/**
+ * Schreibt eine Absicht der Steuerung und bestätigt sie am zurückgelesenen Serverstand. `felder`: Teile, die bei einem Fehlschlag auf den
+ * Stand davor zurückgehen; `gestempelt`: Teile, die lokal bis zur Bestätigung den Stempel „ausstehend“ tragen (der Server ignoriert
+ * mitgeschickte Stempel). Pausen werden NICHT gestempelt: ihr Aufheben braucht den gesehenen Stempel (`am`, `nr`) als Compare-and-set.
+ */
+function steuerungSchreiben(k, s, absicht, felder, gestempelt, textOk) {
+  const { melde, upd } = k;
+  const id = s.session.mandantId;
+  const rolle = sitzRolle(k.sitz) || "leitung";
+  /* Vorläufige Anzeige: lesbar (mit Stempel „ausstehend“), bis der Serverstand zurückgelesen ist. Der Server ignoriert den Stempel. */
+  const lokal = { ...absicht };
+  for (const f of gestempelt) if (lokal[f]) lokal[f] = { ...lokal[f], am: "ausstehend", vonRolle: rolle };
+  const vorher = (((s.mandanten.find((m) => m.id === id) || {}).einstellungen || {}).kiSteuerung) || {};
+  const neu = (d) => ersetzeMandant(d, id, (m) => mitSteuerung(m, (st) => kiAbsichtAnwenden(st, lokal)));
+  const stelleHer = (d) => ersetzeMandant(d, id, (m) => mitSteuerung(m, (st) => {
+    const aus = { ...st };
+    for (const f of felder) if (absicht[f]) { if (vorher[f] === undefined) delete aus[f]; else aus[f] = vorher[f]; }
+    return aus;
+  }));
+  const mitServer = (stand) => (d) => ersetzeMandant(d, id, (m) => mitSteuerung(m, () => stand));
+  upd(neu);
+  return schreibenBestaetigt({
+    neu: neu(s), id, durch: sitzRolleText(k.sitz), melde,
+    bestaetigt: (m) => kiSteuerungBestaetigt(absicht, m.einstellungen ? m.einstellungen.kiSteuerung : null),
+    textOk,
+    bei: {
+      bestaetigt: (m) => upd(mitServer(m.einstellungen.kiSteuerung)),
+      abgelehnt: (m) => upd(m && m.einstellungen && m.einstellungen.kiSteuerung ? mitServer(m.einstellungen.kiSteuerung) : stelleHer),
+      zurueck: () => upd(stelleHer),
+    },
+  });
+}
+
 /**
  * @param {{ melde: (t: string) => void, ref: { current: any }, upd: (fn: (d: any) => any) => void, sitz?: any }} k
  */
+/** Review C-1: Ein unlesbarer Stand der Steuerung gilt als Pause; die Aktionen schreiben dann nichts (der Server würde ihn sonst durch einen
+    frischen Stand ersetzen). Auch ohne Oberfläche, nicht nur dort. */
+const UNLESBAR = "Die Intelligence-Steuerung dieses Betriebs ist nicht lesbar. Es wird nichts geändert; bitte den Betreiber verständigen.";
+const steuerungUnlesbar = (s) => {
+  const m = s.mandanten.find((x) => x && x.id === s.session.mandantId);
+  try { return !!m && kiSteuerungUnlesbar(m.einstellungen); } catch { return true; }
+};
+
 export function planerAktionen(k) {
-  const { melde, ref, upd } = k;
+  const { melde, ref } = k;
   const jetzt = () => ref && ref.current;
   const abgewiesen = (text) => { melde(text); return Promise.resolve({ ok: false, text }); };
   return {
@@ -85,30 +131,25 @@ export function planerAktionen(k) {
     setzePlanerSteuerung: (absicht) => {
       const s = jetzt();
       if (!s || !s.session || !Array.isArray(s.mandanten) || !absicht || typeof absicht !== "object") return abgewiesen("Die Änderung konnte nicht gesendet werden.");
-      const id = s.session.mandantId;
-      const rolle = sitzRolle(k.sitz) || "leitung";
-      /* Vorläufige Anzeige: lesbar (mit Stempel „ausstehend“), bis der Serverstand zurückgelesen ist. Der Server ignoriert den Stempel. */
-      const lokal = { ...absicht };
-      for (const f of ["planerSchalter", "planerModus"]) if (lokal[f]) lokal[f] = { ...lokal[f], am: "ausstehend", vonRolle: rolle };
-      const vorher = (((s.mandanten.find((m) => m.id === id) || {}).einstellungen || {}).kiSteuerung) || {};
-      const neu = (d) => ersetzeMandant(d, id, (m) => mitSteuerung(m, (st) => kiAbsichtAnwenden(st, lokal)));
-      const stelleHer = (d) => ersetzeMandant(d, id, (m) => mitSteuerung(m, (st) => {
-        const aus = { ...st };
-        for (const f of ["planerSchalter", "planerModus"]) if (absicht[f]) { if (vorher[f] === undefined) delete aus[f]; else aus[f] = vorher[f]; }
-        return aus;
-      }));
-      const mitServer = (stand) => (d) => ersetzeMandant(d, id, (m) => mitSteuerung(m, () => stand));
-      upd(neu);
-      return schreibenBestaetigt({
-        neu: neu(s), id, durch: sitzRolleText(k.sitz), melde,
-        bestaetigt: (m) => kiSteuerungBestaetigt(absicht, m.einstellungen ? m.einstellungen.kiSteuerung : null),
-        textOk: "Planer-Einstellung geändert. Sie wirkt erst, wenn der Planer freigegeben ist und alle Voraussetzungen erfüllt sind.",
-        bei: {
-          bestaetigt: (m) => upd(mitServer(m.einstellungen.kiSteuerung)),
-          abgelehnt: (m) => upd(m && m.einstellungen && m.einstellungen.kiSteuerung ? mitServer(m.einstellungen.kiSteuerung) : stelleHer),
-          zurueck: () => upd(stelleHer),
-        },
-      });
+      if (steuerungUnlesbar(s)) return abgewiesen(UNLESBAR);
+      return steuerungSchreiben(k, s, absicht, ["planerSchalter", "planerModus"], ["planerSchalter", "planerModus"],
+        "Planer-Einstellung geändert. Sie wirkt erst, wenn der Planer freigegeben ist und alle Voraussetzungen erfüllt sind.");
+    },
+
+    /**
+     * Voraussetzungen des Planers im Betrieb (nur Leitung; der Server prüft Rolle und Inhalt): Frage nach der Vertretung, Hauptschalter,
+     * Pause der Leitung, Aufheben der Sperre durch das System (Betreiberentscheidung 01.12.; nur bei lesbarem Stand, Review C-1 bleibt).
+     * Genau EIN Teil je Aufruf aus KI_GRUNDLAGEN_TEILE; alles andere wird nicht gesendet.
+     * @param {{ betriebsratFrage?: { antwort: "ja" | "nein" }, betrieb?: { an: boolean }, leitungPause?: { aktiv: boolean, am?: string, nr?: number }, systemSperre?: { aktiv: false, am?: string, nr?: number } }} absicht
+     */
+    setzeKiGrundsteuerung: (absicht) => {
+      const s = jetzt();
+      if (!s || !s.session || !Array.isArray(s.mandanten) || !absicht || typeof absicht !== "object" || Array.isArray(absicht)) return abgewiesen("Die Änderung konnte nicht gesendet werden.");
+      const teile = Object.keys(absicht);
+      if (teile.length !== 1 || !KI_GRUNDLAGEN_TEILE.includes(teile[0]) || !absicht[teile[0]] || typeof absicht[teile[0]] !== "object" || Array.isArray(absicht[teile[0]]))
+        return abgewiesen("Diese Änderung ist hier nicht vorgesehen.");
+      if (steuerungUnlesbar(s)) return abgewiesen(UNLESBAR);
+      return steuerungSchreiben(k, s, absicht, KI_GRUNDLAGEN_TEILE, ["betriebsratFrage", "betrieb"], "Voraussetzung des Planers geändert.");
     },
 
     /** Eine Einteilung anheften: der Planer ändert sie nicht (Leitung, Planung; der Server prüft Rolle und Einteilung). */
@@ -128,7 +169,7 @@ export function planerAktionen(k) {
 
     /* Planvorschlag erzeugen, prüfen, übernehmen, zurücknehmen (WP-I7 Stufe 3): eigene Server-Wege, nie PUT /api/bestand. Jede Aktion liefert
        { ok, text, daten, code?, unklar?, verbraucht? }; die Texte stammen aus der Kennungstabelle (planerWegFehler), nie vom Server. */
-    /* B-4 Schritt 2: der Vorschlag rechnet im Hintergrund (die Verbessern-Oberfläche folgt mit WP-I9 PR-C und nutzt denselben Abfrageweg) (Antwort 202 { auftragId }); die Aktion fragt den Auftrag ab, bis er
+    /* B-4 Schritt 2: der Vorschlag rechnet im Hintergrund (das Verbessern nutzt denselben Abfrageweg, planerVerbessernErzeugen) (Antwort 202 { auftragId }); die Aktion fragt den Auftrag ab, bis er
        beendet ist. `o.fortschritt(stand)` meldet Warteschlange und Phase; planerBerechnungAbbrechen() bricht die laufende Berechnung ab. */
     planerVorschlagErzeugen: (ym, o = {}) => planerWeg(k, "planer-vorschlag", { ym }, { auftrag: true, fortschritt: o.fortschritt, gut: (d) => Array.isArray(d.eintraege) }),
     planerBerechnungAbbrechen: () => berechnungAbbrechen(),
@@ -137,6 +178,21 @@ export function planerAktionen(k) {
     planerRueckgaengigListe: (ym) => planerWeg(k, "planer-rueckgaengig-liste", { ym }, { lesen: true, gut: (d) => Array.isArray(d.eintraege) }),
     planerRueckgaengigPruefen: (uebernahme) => planerWeg(k, "planer-rueckgaengig", { uebernahme }, { gut: (d) => d.geprueft === true && d.geschrieben === false }),
     planerRueckgaengigAusfuehren: (uebernahme) => planerWeg(k, "planer-rueckgaengig", { uebernahme, bestaetigt: true }, { schreibend: true, gut: (d) => d.geschrieben === true }),
+
+    /* Verbessern (WP-I9 PR-C; Server: server/lib/planer-verbessern-aktion.mjs): Änderungsliste zu einem bestehenden Plan begutachten, die gewählte Teilmenge
+       prüfen, übernehmen, ablehnen und eine Übernahme zurücknehmen. Dieselben Regeln wie oben: eigene Server-Wege, nie PUT /api/bestand; Erfolg nur mit
+       ausdrücklicher Erfolgsantwort; die Texte stammen aus der Kennungstabelle (planerWegFehler). Die Liste rechnet im Hintergrund (Antwort 202): wie beim
+       Planvorschlag fragt die Aktion den Auftrag ab (`o.fortschritt`, planerBerechnungAbbrechen); eine Liste ohne Änderungen ist ein Erfolg (`aenderungen: []`).
+       `nichtBewertetBestaetigt` sendet die Aktion nur, wenn der Aufrufer es ausdrücklich meldet (die Oberfläche zeigt das nicht Bewertete vorher): ohne
+       antwortet der Server `bestaetigung-fehlt` und schreibt nichts. */
+    planerVerbessernErzeugen: (ym, o = {}) => planerWeg(k, "planer-verbessern", { ym }, { auftrag: true, fortschritt: o.fortschritt, gut: (d) => Array.isArray(d.aenderungen) }),
+    planerVerbessernPruefen: (vorschlag, auswahl) => planerWeg(k, "planer-verbessern-uebernahme", { vorschlag, auswahl }, { gut: (d) => d.geprueft === true && d.geschrieben === false }),
+    planerVerbessernUebernehmen: (vorschlag, auswahl, o = {}) => planerWeg(k, "planer-verbessern-uebernahme",
+      { vorschlag, auswahl, bestaetigt: true, ...(o && o.nichtBewertetBestaetigt === true ? { nichtBewertetBestaetigt: true } : {}) }, { schreibend: true, gut: (d) => d.geschrieben === true }),
+    planerVerbessernAblehnen: (vorschlag) => planerWeg(k, "planer-verbessern-ablehnen", { vorschlag }, { schreibend: true, gut: (d) => d.geschrieben === true }),
+    planerVerbessernRueckgaengigListe: (ym) => planerWeg(k, "planer-verbessern-rueckgaengig-liste", { ym }, { lesen: true, gut: (d) => Array.isArray(d.eintraege) }),
+    planerVerbessernRueckgaengigPruefen: (uebernahme) => planerWeg(k, "planer-verbessern-rueckgaengig", { uebernahme }, { gut: (d) => d.geprueft === true && d.geschrieben === false }),
+    planerVerbessernRueckgaengigAusfuehren: (uebernahme) => planerWeg(k, "planer-verbessern-rueckgaengig", { uebernahme, bestaetigt: true }, { schreibend: true, gut: (d) => d.geschrieben === true }),
 
     /** Die Anheftung einer Einteilung lösen; die Einteilung selbst bleibt. */
     loeseAnheftung: (schluessel) => {
@@ -252,9 +308,16 @@ async function planerWeg(k, weg, rumpf, o) {
     setzt sie neu. Dazu eine großzügige Gesamtobergrenze (Warteschlange 8 × 90 s und Spielraum). 429/503 beim Abfragen beendet das Warten nicht:
     längerer Abstand (`wartet` der Bremse, sonst verdoppelt, höchstens bremseMaxMs), die Fristen gelten weiter. */
 export const AUFTRAG_ABFRAGE = Object.freeze({ abstandMs: 1500, fristMs: 240000, hoechstMs: 20 * 60 * 1000, fehlversuche: 3, bremseMaxMs: 30000 });
-/** Die laufende Berechnung (höchstens eine zugleich, wie planerLauf). */
-const berechnung = { auftragId: /** @type {string | null} */ (null), abbrechen: false };
-const warte = (ms) => new Promise((res) => setTimeout(res, ms));
+/** Die laufende Berechnung (höchstens eine zugleich, wie planerLauf). `wecken` beendet das laufende Warten zwischen zwei Abfragen sofort. */
+const berechnung = { auftragId: /** @type {string | null} */ (null), abbrechen: false, wecken: /** @type {null | (() => void)} */ (null) };
+/** Warten zwischen zwei Abfragen; ein Abbruch (Monatswechsel, Verlassen, Knopf) weckt sofort. Sonst hielte der Rückzug nach 429/503 (bis
+    bremseMaxMs) die Sperre des Planers und die Knöpfe der Fläche im NEUEN Monat bis zum Ende des Abstands fest (Monatswechsel-Ablauf,
+    docs/acc45/WP-I7-monatswechsel-ablauf.md). */
+const warte = (ms) => new Promise((res) => {
+  const fertig = () => { clearTimeout(uhr); if (berechnung.wecken === fertig) berechnung.wecken = null; res(); };
+  const uhr = setTimeout(fertig, ms);
+  berechnung.wecken = fertig;
+});
 const ENDZUSTAND = new Set(["fertig", "fehlgeschlagen", "abgebrochen", "veraltet"]);
 
 /** Bricht die laufende Berechnung ab (der Server beendet sie und gibt den Platz frei). Ohne laufende Berechnung: nichts. */
@@ -262,6 +325,7 @@ async function berechnungAbbrechen() {
   const id = berechnung.auftragId;
   if (!id) return { ok: false, text: "" };
   berechnung.abbrechen = true;
+  if (berechnung.wecken) berechnung.wecken();
   try { await SP.planerAuftragSenden(id, { abbrechen: true }); } catch { /* die Abfrage meldet den Ausgang */ }
   return { ok: true, text: VORSCHLAG_FEHLER["planer-abgebrochen"] };
 }
@@ -324,6 +388,6 @@ async function auftragAbwarten(k, auftragId, o) {
       return { ok: false, text: f.text, daten: e, status: Number.isInteger(d.ergebnisStatus) ? d.ergebnisStatus : 500, code: f.code };
     }
   } finally {
-    berechnung.auftragId = null; berechnung.abbrechen = false;
+    berechnung.auftragId = null; berechnung.abbrechen = false; berechnung.wecken = null;
   }
 }

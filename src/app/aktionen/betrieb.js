@@ -2,23 +2,33 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { einheitLabel as brancheEinheit } from "../../../server/lib/branchen.mjs";
 import * as SP from "../../speicher.js";
+/* M-UI-1: Hilfsfunktion außerhalb der Aktionsfabriken (src/app/aktionen/* exportiert nur Fabriken, wp39-app-aufbau). */
+import { nachSpeichernNachladen } from "../../lib/nachspeichern.js";
 import { anwenden as tarifAnwenden, tarifwerk } from "../../tarifwerke.js";
 import { heute } from "../../lib/datum.js";
 import { fristen as loeschFristen, fristWert } from "../../aufbewahrung.js";
 import { uid } from "../../lib/format.js";
 import { PALETTE } from "../../lib/fachlogik.js";
 import { einheitAm, imDienst } from "../../../server/lib/fachpruefung.mjs";
+import { rotationVerweise } from "../../../server/lib/modul-rotation.mjs";
 import { MATRIX_STD, FESTE_RECHTE } from "../../lib/rollen.js";
 import { nameGueltig } from "../../../server/lib/rollenvergabe.mjs";
 
 export function aktionenBetrieb(k) {
-  const { mUpd, melde, ref, sitz } = k;
+  const { mUpd, melde, ref, sitz, serverstandNachladen } = k;
   return {
       /* --- Betrieb --- */
       setzeFeld: (k, v) => mUpd((m) => ({ ...m, [k]: v }), null),
       setzeBranche: (b) => mUpd((m) => ({ ...m, branche: b, einheitLabel: brancheEinheit(b) }),
         "Branche gewechselt"),
       setzeEinstellung: (k, v) => mUpd((m) => ({ ...m, einstellungen: { ...m.einstellungen, [k]: v } }), null),
+      /* M-UI-1 (Pin kern.jsx, Betreiberentscheidung 2026-11-30): Schalter der Branchenmodule wie setzeEinstellung, danach den Serverstand
+         übernehmen — Zeitpunkte setzt nur der Server (bestaetigtAm der Mitbestimmung, eingeschaltetAm, geaendertAm). Ohne das stand bis
+         zum Neuladen „ohne Bestätigung der Mitbestimmung — wirkt nicht“, obwohl der Server das Modul wirken ließ. */
+      branchenmoduleSetzen: (v) => {
+        mUpd((m) => ({ ...m, einstellungen: { ...m.einstellungen, branchenmodule: v } }), null);
+        if (typeof serverstandNachladen === "function") nachSpeichernNachladen(serverstandNachladen).catch(() => {});
+      },
       /* WP-19.0: Ausnahmeweg Art. 16/17/18 — Änderung lokal, die Angabe einmalig beim Speichern (speicher.js). */
       moduldatenAusnahme: (angabe, aendern, erkennt) => { if (!sitz || !sitz.mandant) return; SP.ausnahmeMitschicken(sitz.mandant.id, angabe, erkennt); mUpd(aendern, null); },
       /* Aufbewahrungsfristen liegen je Betrieb, nicht in den Einstellungen —
@@ -51,6 +61,9 @@ export function aktionenBetrieb(k) {
       loescheEinheit: (id) => mUpd((m) => {
         const n = m.personen.filter((p) => einheitAm(p, heute()) === id && imDienst(p, heute())).length;
         if (n) { melde(`Der Einheit sind noch ${n} Personen zugeordnet.`); return m; }
+        /* Löschschutz wie am Server (rotationEinheitenSchutz): keine Einheit, auf die noch Rotationen verweisen. Nur die Zahl. */
+        const r = rotationVerweise(m.rotationen, id);
+        if (r) { melde(`Auf die Einheit verweisen noch ${r === 1 ? "ein Rotationseintrag" : `${r} Rotationseinträge`}. Erst die Rotationen lösen.`); return m; }
         return { ...m, einheiten: m.einheiten.filter((e) => e.id !== id) };
       }, "Einheit gelöscht"),
       neueQual: () => mUpd((m) => ({ ...m, qualifikationen: [...m.qualifikationen,

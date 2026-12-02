@@ -64,6 +64,7 @@ export const INVENTAR = {
   "/api/korrektur-antrag": ["rollen-failclosed.test.js", "si-p5-sonden.test.js"],
   "/api/korrektur-entscheiden": ["rollen-failclosed.test.js"],
   "/api/krankmeldung": ["rb2-krankmeldung.test.js"],                // RB-2: melden, vorläufig (SV), endgültig (Planung/Leitung)
+  "/api/wachbuch": ["wachbuch-endpunkt.test.js", "wachbuch-endpunkt-registry.test.js"],   // WB-1: nur anhängen; LT/PL/MA mit Posten am Tag; Modul „geplant“ → 403
   "/api/selbstauskunft-entscheiden": ["rollen-failclosed.test.js", "selbstauskunft.test.js"],   // WP-15
   "/api/bereichsprotokoll-archivieren": ["modul-bereichsplan-archiv.test.js"],   // WP-19.4 E7: nur Leitung, frisch, nach Export (Prüfsumme)
   "/api/planer-vorschlag": ["intelligence-planer-uebernahme-aktion.test.js"],     // WP-I7 Stufe 2: nur Leitung/Planung; Notschalter PLANER_AN aus → planer-nicht-freigegeben
@@ -74,6 +75,7 @@ export const INVENTAR = {
   "/api/planer-verbessern-uebernahme": ["intelligence-planer-verbessern-aktion.test.js"],   // WP-I9 PR-B: Teilmenge am Server neu geprüft, ein Schreiben
   "/api/planer-verbessern-rueckgaengig": ["intelligence-planer-verbessern-aktion.test.js"], // WP-I9 PR-B: einmalig, beide Schlüssel unverändert
   "/api/planer-verbessern-ablehnen": ["intelligence-planer-verbessern-aktion.test.js"],     // WP-I9 PR-B: Ablehnung protokolliert, Liste entwertet
+  "/api/planer-verbessern-rueckgaengig-liste": ["intelligence-planer-verbessern-rueckliste.test.js"], // WP-I9 PR-C: nur lesen, nur Leitung/Planung, eigener Betrieb, Sichtbarkeitssperre je Eintrag
   "/api/planer-auftrag": ["intelligence-planer-auftrag.test.js"],                           // B-4 Schritt 2: Stand/Abbruch nur für den eigenen Auftrag, fremd 404
   "/api/monatsabschluss": ["rollen-failclosed.test.js"],   // WP-16: abschliessen staff.edit, wiederoeffnen/lohnexport org.edit; Matrixzeile §2
   "/api/zeit-bestaetigen": ["rollen-failclosed.test.js", "zeiterfassung.test.js"],   // stempel-datenschutz: nur Kommentar (S4)

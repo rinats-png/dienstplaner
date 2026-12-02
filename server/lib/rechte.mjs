@@ -39,8 +39,9 @@ import { schichtzuordnungZusammen, schichtmodellAbsageCode } from "./schichtzuor
 import { textimportOrgVerweigert } from "./import/org.mjs";
 import { anlagenZusammen } from "./modul-anlagen.mjs";
 import { maschinenqualZusammen } from "./modul-maschinenqual.mjs";
+import { rotationEinheitenSchutz } from "./modul-rotation.mjs";
 import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
-import { postenZusammen, postenWechselZusammen } from "./modul-posten.mjs";
+import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen } from "./modul-posten.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
 import { bereichsplanZusammen, bereichsPlanSchicht, bereichsprotokollEintrag, bereichsprotokollAnhaengen, bereichsprotokollVoll } from "./modul-bereichsplan.mjs";
 import { createHash } from "node:crypto";
@@ -522,8 +523,15 @@ const SELBST_FELDER = [
   "kalenderGeheim", "kalenderStand",
   /* Wann sie kann und was sie sich wünscht */
   "verfuegbarkeit", "wunschfrei",
-  /* Wie die Anwendung für sie aussieht */
-  "kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung", "handbuch",
+  /* Wie die Anwendung für sie aussieht. startansicht und wenigerBewegung (Einstellungen → Darstellung) fehlten bis
+     2026-11-30: Beschäftigte konnten sie umstellen, der Server verwarf sie still, die Schichtverantwortung bekam 403
+     (docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 12.1). Reine Darstellung der eigenen Person, kein Personaldatum. */
+  "kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung", "handbuch", "startansicht", "wenigerBewegung",
+  /* Wann und wie sie selbst erinnert werden möchte (Betreiberentscheidung 2026-12-01): Weckruf zur Schicht und
+     Hinweiseinstellungen der eigenen Person. Fehlten bis dahin wie startansicht/wenigerBewegung (Beschäftigte still
+     verworfen, Schichtverantwortung 403). Kein Versandweg: der Server liest beide Felder nicht (Mail/Push bleiben
+     aus); sicht.mjs EIGENE_EINSTELLUNGEN fasst die persönlichen Einstellungen zusammen (Gleichlauf geprüft). */
+  "weckzeit", "benachrichtigung",
 ];
 
 /* Felder des Gesamtbestands, die jede Rolle setzen darf: der Zählerstand
@@ -1707,7 +1715,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Posten (WP-19): Form von Objekten und Postenplan, nur Neues oder Geändertes streng. */
       /* Nur die Ausnahmeangabe des eigenen Moduls nimmt die Bekannt-Prüfung zurück (Review #575 B-2b), nicht die eines anderen Moduls. */
       const ausnahmeFuer = (id) => !!moduldatenAusnahme && typeof moduldatenAusnahme === "object" && moduldatenAusnahme.modul === id;
-      const posten = postenZusammen(geschickt, ort.betrieb, { bekannt: !ausnahmeFuer("posten"), dienstAm });
+      /* R2 posten: welche Prüfungen auf dem Ausnahmeweg gelten (Bekannt, Dienst PW-4, Waisenschutz), entscheidet das Modul selbst
+         (postenAusnahmePruefungen, modul-posten.mjs) — hier keine Modulabfrage (G10). */
+      const posten = postenZusammen(geschickt, ort.betrieb, { ...postenAusnahmePruefungen(geschickt, ort.betrieb,
+        ausnahmeFuer("posten") ? moduldatenAusnahme : undefined, Array.isArray(optionen.liste) ? optionen.liste : undefined), dienstAm });
       if (posten.grund) return { verweigert: posten.grund };
       /* Postenwechsel (WP-19.1, W3): neu anlegen oder ändern nur Leitung und Planung (nicht Kundenrolle, nicht Demo). */
       const wechsel = postenWechselZusammen(geschickt, ort.betrieb, sitzung);
@@ -1790,6 +1801,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
         ausnahme: moduldatenAusnahme });
       if (modulweg.grund) return { verweigert: modulweg.grund };
       geschickt = modulweg.mandant;
+      /* Löschschutz der Einheiten (2026-11-30): keine Einheit entfernen, auf die noch Rotationen verweisen — nach der Wache der Module. */
+      const rotationWaisen = rotationEinheitenSchutz(geschickt, ort.betrieb);
+      if (rotationWaisen.grund) return { verweigert: rotationWaisen.grund };
     }
     /* E1 (Betreiberentscheidung 2026-11-26): Zuordnungen im Bereichsplan durch Leitung, Planung (und Kundenrolle) — ein Eintrag im
        Änderungsprotokoll, nach allen Schreibwegen gegen den gespeicherten Stand (was wirklich gespeichert wird), im selben Betriebsobjekt.

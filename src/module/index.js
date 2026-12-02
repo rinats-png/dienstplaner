@@ -22,11 +22,12 @@
    Kein JSX in dieser Datei (createElement), damit sie überall lesbar ist.
    ========================================================================== */
 import { createElement as h, Fragment } from "react";
-import { BRANCHENMODULE, modulVon, modulAktiv, modulNurLesen, modulParameter } from "../../server/lib/branchenmodule.mjs";
+import { BRANCHENMODULE, modulVon, modulAktiv, modulNurLesen } from "../../server/lib/branchenmodule.mjs";
 import { kompetenzStand } from "../../server/lib/regelwerk.mjs";
 import { PostenUebersicht } from "./posten.jsx";
 import { PostenErgaenzung } from "./posten-pflege.js";
 import { WachbuchTages } from "./wachbuch.jsx";
+import { WachbuchEintrag } from "./wachbuch-eintrag.js";
 import { ObjektberichtVorschau } from "./objektbericht.jsx";
 import { BereitschaftsUebersicht } from "./bereitschaftsdienst.jsx";
 import { FunktionsUebersicht } from "./funktionsdienst.jsx";
@@ -37,7 +38,8 @@ import { BereichsErgaenzung } from "./bereichsplan-pflege.js";
 import { AbschnittsAnzeige } from "./geteilterdienst.jsx";
 import { AnlagenUebersicht } from "./anlagen.jsx";
 import { QualifikationsMatrix } from "./maschinenqual.jsx";
-import { KontiAssistent } from "./kontimodelle.jsx";
+import { mitVollstaendigenNachweisen } from "../../server/lib/modul-maschinenqual.mjs";
+import { KontiErgaenzung } from "./kontimodelle-uebernehmen.js";
 
 export const EINHAENGEORTE = Object.freeze(["betrieb", "tag", "dienstart"]);
 
@@ -55,8 +57,11 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
     ansicht: (k) => h(Fragment, null,
       h(PostenUebersicht, { m: k.m, datum: k.datum, dienstId: k.dienstId, personenImDienst: k.personenImDienst }),
       h(PostenErgaenzung, { k })) },
+  /* Darunter das Eintragen über den eigenen Schreibweg (WB-1, wachbuch-eintrag.js) — nur für berechtigte, eingeteilte Personen. */
   { modul: "wachbuch", ort: "tag", titel: "Wachbuch",
-    ansicht: (k) => h(WachbuchTages, { m: k.m, datum: k.datum, zugriff: k.wachbuchZugriff || "keiner", person: k.person || null, eigeneEinheit: k.eigeneEinheit || null }) },
+    ansicht: (k) => h(Fragment, null,
+      h(WachbuchTages, { m: k.m, datum: k.datum, zugriff: k.wachbuchZugriff || "keiner", person: k.person || null, eigeneEinheit: k.eigeneEinheit || null }),
+      h(WachbuchEintrag, { k })) },
   { modul: "objektbericht", ort: "betrieb", titel: "Objektbericht (Vorschau)",
     ansicht: (k) => h(ObjektberichtVorschau, { m: k.m, von: k.heute, bis: k.heute, zugriff: k.berichtZugriff || "keiner", dienstzeit: k.dienstzeit }) },
   { modul: "bereitschaftsdienst", ort: "tag", titel: "Bereitschaft",
@@ -76,12 +81,13 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
   { modul: "geteilterdienst", ort: "dienstart", titel: "Abschnitte des geteilten Dienstes",
     ansicht: (k) => h(AbschnittsAnzeige, { da: k.da }) },
   { modul: "maschinenqual", ort: "betrieb", titel: "Qualifikationen je Anlage",
-    ansicht: (k) => h(QualifikationsMatrix, { m: k.m, datum: k.heute, stand: kompetenzStand }) },
-  /* Ohne onUebernehmen: der Assistent rechnet nur. Übernehmen (pattern.edit) hängt WP-19.12 ein. */
+    /* M-MQ-1: bei vollständiger Sicht heißt ein fehlendes Feld „keine Nachweise“ (fehlt), sonst „nicht bewertbar“. */
+    ansicht: (k) => h(QualifikationsMatrix, { m: mitVollstaendigenNachweisen(k.m, k.nachweiseVollstaendig === true), datum: k.heute, stand: kompetenzStand }) },
+  /* Assistent; „Übernehmen“ nur bei Recht und angebotener Schichtmodell-Pflege (kontimodelle-uebernehmen.js). */
   { modul: "kontimodelle", ort: "betrieb", titel: "Kontischicht-Assistent",
     ansicht: (k) => {
-      const p = modulParameter(k.m, "kontimodelle");
-      return h(KontiAssistent, { dienstarten: dienstzeiten(k.m), sollWochenstunden: p.sollWochenstunden, stundenJeFreischicht: p.stundenJeFreischicht });
+      /* WP-19.12: „Übernehmen“ legt ein neues Schichtmodell an (kontimodelle-uebernehmen.js) — nie rückwirkend, keine Zuordnung. */
+      return h(KontiErgaenzung, { k, dienstarten: dienstzeiten(k.m) });
     } },
 ]);
 
