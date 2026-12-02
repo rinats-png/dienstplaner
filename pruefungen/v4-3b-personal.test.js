@@ -231,7 +231,8 @@ describe("A11Y-1: Arbeitstage und Nachtbalken der Personalakte", () => {
       werte[thema] = { haken: Math.round(haken * 100) / 100, balken: Math.round(balken * 100) / 100 };
     }
     /* Festgeschrieben (Stand A11Y-1); vorher Nachtbalken 2,25 hell / 2,07 dunkel (C.lineStark). */
-    expect(werte).toEqual({ hell: { haken: 10.61, balken: 4.14 }, dunkel: { haken: 10.79, balken: 4.41 } });
+    /* Designreferenz 2026-12-02: auf den Referenztönen neu gemessen; beide Werte bleiben >= 3:1. */
+    expect(werte).toEqual({ hell: { haken: 15.11, balken: 3.93 }, dunkel: { haken: 12.89, balken: 4.17 } });
   });
 });
 
@@ -344,8 +345,9 @@ describe("A11Y-2: Nachtbalken der Personalakte", () => {
     }
     /* aktuellGegenBalken bleibt unter 3:1 (1,78/2,50); deshalb das Merkmal ohne Farbe (Buchstabe fett, unterstrichen). */
     expect(werte).toEqual({
-      hell: { balken: 4.14, aktuell: 7.36, marker: 14.74, buchstabe: 7.55, aktuellGegenBalken: 1.78 },
-      dunkel: { balken: 4.41, aktuell: 11.03, marker: 12.98, buchstabe: 8.71, aktuellGegenBalken: 2.5 },
+      /* Designreferenz 2026-12-02: auf den Referenztönen neu gemessen. */
+      hell: { balken: 3.93, aktuell: 5.91, marker: 17.7, buchstabe: 8, aktuellGegenBalken: 1.5 },
+      dunkel: { balken: 4.17, aktuell: 7.62, marker: 14.82, buchstabe: 7.64, aktuellGegenBalken: 1.83 },
     });
   });
 

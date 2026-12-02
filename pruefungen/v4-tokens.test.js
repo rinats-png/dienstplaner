@@ -61,10 +61,12 @@ describe("Vollständigkeit der Tokens", () => {
   it("Radien, Abstände, Typografie, Breakpoints, Fokus sind vorhanden", () => {
     expect(Object.keys(V4_RADIEN)).toEqual(["klein", "mittel", "gross", "pille"]);
     expect(Object.keys(V4_ABSTAND).length).toBeGreaterThanOrEqual(6);
-    expect(V4_SCHRIFT.familie).toContain("Inter");
+    /* Designreferenz 2026-12-02: Grundschrift Instrument Sans (vorher Inter) */
+    expect(V4_SCHRIFT.familie).toContain("Instrument Sans");
+    expect(V4_SCHRIFT.familie).not.toContain("Inter");
     expect(Object.values(V4_BREAKPOINTS)).toEqual([...Object.values(V4_BREAKPOINTS)].sort((a, b) => a - b));
     expect(parseInt(V4_FOKUS.ziel, 10)).toBeGreaterThanOrEqual(44);
-    expect(V4_TOKENS_VERSION).toBe(1);
+    expect(V4_TOKENS_VERSION).toBe(2);   // Designreferenz 2026-12-02
   });
 
   it("die alte Palette ist in beiden Themes vollständig abgebildet (keine Reste beim Umschalten)", () => {
@@ -105,6 +107,17 @@ describe("Kontrast (WCAG 2.2 AA)", () => {
       expect(verh(f.aufAkzent, f.accent)).toBeGreaterThanOrEqual(4.5);
       expect(verh(f.aufAkzent, f.accentHi), "Hover").toBeGreaterThanOrEqual(4.5);
     });
+    /* Designreferenz 2026-12-02: Schichttöne (Früh/Spät/Nacht) und die Schrift der Heldenfläche (hero = sidebar) */
+    it(`${t}: Schichttöne als Text auf ihrer Tönung und auf der Fläche >= 4,5:1; Schrift auf der Heldenfläche >= 4,5:1`, () => {
+      for (const s of ["frueh", "spaet", "nacht"]) {
+        expect(verh(f[s], f[`${s}Light`]), `${s}/${s}Light`).toBeGreaterThanOrEqual(4.5);
+        expect(verh(f[s], f.flaeche), `${s}/flaeche`).toBeGreaterThanOrEqual(4.5);
+        expect(verh(f.text, f[`${s}Light`]), `text/${s}Light`).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(verh(f.heroText, f.sidebar), "heroText/sidebar").toBeGreaterThanOrEqual(4.5);
+      expect(verh(f.heroDim, f.sidebar), "heroDim/sidebar").toBeGreaterThanOrEqual(4.5);
+      expect(verh(f.akzentAufDunkel, f.sidebar), "akzentAufDunkel/sidebar").toBeGreaterThanOrEqual(4.5);
+    });
     it(`${t}: Statusfarben als Text auf Fläche und eigener Tönung >= 4,5:1`, () => {
       for (const [s, hell] of [["ok", "okLight"], ["warn", "warnLight"], ["danger", "dangerLight"], ["info", "infoLight"]]) {
         expect(verh(f[s], f.flaeche), `${s}/flaeche`).toBeGreaterThanOrEqual(4.5);
@@ -142,7 +155,12 @@ describe("Kontrast (WCAG 2.2 AA)", () => {
     const { hell, dunkel } = V4_FARBEN;
     expect(leucht(hell.accent)).toBeLessThan(0.2);          // dunkles Petrol trägt Hellschrift
     expect(leucht(hell.aufAkzent)).toBeGreaterThan(0.9);
-    expect(leucht(dunkel.accent)).toBeGreaterThan(0.5);     // Mint trägt dunkle Schrift
+    /* Designreferenz 2026-12-02: Das Türkis der Referenz (#3FBFBF, Leuchtdichte 0,42) liegt unter der alten Faustschwelle
+       0,5 für Mint. Die Regel selbst bleibt und wird am Kontrast geprüft: Weiß verfehlt darauf schon 3:1, die dunkle
+       Schrift erreicht mehr als 7:1. */
+    expect(leucht(dunkel.accent)).toBeGreaterThan(0.4);     // helles Türkis trägt dunkle Schrift
+    expect(verh("#ffffff", dunkel.accent)).toBeLessThan(3);
+    expect(verh(dunkel.aufAkzent, dunkel.accent)).toBeGreaterThanOrEqual(7);
     expect(leucht(dunkel.aufAkzent)).toBeLessThan(0.05);
   });
 });

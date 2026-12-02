@@ -1,5 +1,5 @@
 /* ==========================================================================
-   V4 GLASS — TOKENS, die eine Quelle (Version 1)
+   V4 GLASS — TOKENS, die eine Quelle (Version 2)
 
    Alles Gestalterische der V4-Oberfläche steht hier und nur hier: Farben
    (Dunkel und Hell vollständig), Glas, Rahmen, Schatten, Typografie,
@@ -12,57 +12,79 @@
    WCAG 2.2 AA nachgerechnet. Änderung eines Wertes: V4_TOKENS_VERSION
    erhöhen, sonst schlägt der Test an.
 
+   Version 2 (Designreferenz 2026-12-02, Betreiberentscheidung): Werte aus
+   design/referenz-2026-12-02 (start-hell-styles.css / start-dunkel-styles.css,
+   Instrument Sans). Zuordnung Referenz → Token: grund→bg, kachel→flaeche,
+   kachel2→flaecheStill, linie→line, ink→text, muted→dim, leise→aus,
+   akzent→accent, akzent-t→accentDeep, akzent-h→accentLight, auf-akzent→
+   aufAkzent, hero→sidebar, hero-ink/-muted→heroText/heroDim, f/s/n→
+   frueh/spaet/nacht, krit→danger, f→info. Abweichungen nur, wo ein Paar
+   WCAG 2.2 AA in v4-tokens.test.js verfehlt (jeweils am Wert vermerkt,
+   kleinstmöglicher Schritt zur Referenz hin).
+
    Regel: Auf hellem Türkis nie weiße Schrift. Auf dem Akzent steht
    `aufAkzent` — im Dunkeln dunkle Schrift auf Mint, im Hellen helle Schrift
    auf dunklem Petrol.
    ========================================================================== */
 
-export const V4_TOKENS_VERSION = 1;
+export const V4_TOKENS_VERSION = 2;
 
 /* Farbtöne je Erscheinungsbild. Schlüssel = semantischer Name. */
 export const V4_FARBEN = {
   hell: {
-    bg: "#f0f3ed", flaeche: "#fffefa", flaecheStill: "#e6ebe3",
-    text: "#112b30", dim: "#3e585c", aus: "#566e72",
-    akzentAufDunkel: "#5fc9b3",                /* Akzent auf der dunklen Seitenleiste, >= 4,5:1 dort */
-    line: "#c2cec9", lineSoft: "#d3dcd7", lineStark: "#9db0ab",
-    steuer: "#6a8083",                       /* Rand von Bedienelementen, >= 3:1 */
-    accent: "#0b6058", accentHi: "#0f7a6f", accentDeep: "#084a44",
-    accentLight: "#dcede6", aufAkzent: "#fffefa",
+    bg: "#d9e4e8", flaeche: "#ffffff", flaecheStill: "#f1f5f6",
+    /* dim: Referenz muted #55666D erreicht auf dem Verlauf der Titelzone (verlauf-a über grund) nur 3,4:1;
+       Schritt Richtung ink2 bis 4,5:1. aus: Referenz leise #80919A erreicht auf der Kachel nur 3,3:1 (kontrast.test.js
+       verlangt 4,5:1 für Kennzahl-Titel und Legenden); Schritt Richtung muted bis 4,5:1. */
+    text: "#0e1a1f", dim: "#43535a", aus: "#687981",
+    akzentAufDunkel: "#3fbfbf",                /* Akzent auf der dunklen Seitenleiste (hero), >= 4,5:1 dort */
+    line: "#dce4e7", lineSoft: "#e8eef0", lineStark: "#c3d0d5",
+    steuer: "#72838c",                       /* Rand von Bedienelementen, >= 3:1 (Referenz hat keinen; leise angehoben) */
+    /* accentHi: Hover der Primärfläche, heller als der Textakzent (Selbsttest), Weiß darauf >= 4,5:1 */
+    accent: "#017070", accentHi: "#0b7c7c", accentDeep: "#015757",
+    accentLight: "#dff0f0", aufAkzent: "#ffffff",
     marke: "#0b7c7c",
-    ok: "#1b6b3f", warn: "#9c5907", danger: "#a02c2c", info: "#2f6577",
-    okLight: "#dcefe3", warnLight: "#fbe8cc", dangerLight: "#f7dedb", infoLight: "#dde9ee",
-    focus: "#ac670e",
-    sidebar: "#0e3034", sidebarTief: "#071e22",
+    ok: "#0e6b45", warn: "#955410", danger: "#b1291d", info: "#1f4e99",
+    okLight: "#dfefe7", warnLight: "#ffebd6", dangerLight: "#fbe4e0", infoLight: "#dfeafb",
+    frueh: "#1f4e99", fruehLight: "#dfeafb", spaet: "#8a420c", spaetLight: "#fce7d4",
+    nacht: "#463696", nachtLight: "#e8e2fa",
+    focus: "#017070",                         /* Referenz: Fokusring im Akzent */
+    sidebar: "#06363d", sidebarTief: "#042a30",
+    heroText: "#e9f6f6", heroDim: "#9dc4c6",
   },
   dunkel: {
-    bg: "#071e22", flaeche: "#0e3034", flaecheStill: "#123b40",
-    text: "#eef8f3", dim: "#bad0cc", aus: "#7c9a96",
-    akzentAufDunkel: "#b9efdc",
-    line: "#27494d", lineSoft: "#1c3d41", lineStark: "#3a6166",
-    steuer: "#6f979b",
-    accent: "#b9efdc", accentHi: "#d2f6e9", accentDeep: "#8fe0c6",
-    accentLight: "#134042", aufAkzent: "#071e22",
+    bg: "#0b1418", flaeche: "#121e23", flaecheStill: "#18262c",
+    /* dim: Referenz muted #93A6AD erreicht auf dem Verlauf (verlauf-a + -b über grund) nur 4,0:1; Schritt Richtung ink2.
+       aus: Referenz leise #6D8189 erreicht auf der Kachel 4,2:1; Schritt Richtung muted bis 4,5:1. */
+    text: "#e8f1f3", dim: "#9fb1b7", aus: "#73878e",
+    akzentAufDunkel: "#3fbfbf",
+    line: "#22343b", lineSoft: "#1b2a30", lineStark: "#2e454d",
+    steuer: "#6d8189",                       /* Referenz leise; >= 3:1 auf grund und kachel */
+    accent: "#3fbfbf", accentHi: "#8fe3e3", accentDeep: "#8fe3e3",
+    accentLight: "#13292c", aufAkzent: "#04201f",
     marke: "#0b7c7c",
-    ok: "#6fe0a8", warn: "#ffc979", danger: "#ff9d94", info: "#8fcfe6",
-    okLight: "#10342a", warnLight: "#3a2c14", dangerLight: "#3d1f1d", infoLight: "#12394a",
-    focus: "#ffd77b",
-    sidebar: "#071e22", sidebarTief: "#04161a",
+    ok: "#4ade9b", warn: "#f0b060", danger: "#f5958a", info: "#a2c3f6",
+    okLight: "#0f2620", warnLight: "#2a2013", dangerLight: "#341613", infoLight: "#16243a",
+    frueh: "#a2c3f6", fruehLight: "#16243a", spaet: "#f2b784", spaetLight: "#33230f",
+    nacht: "#beb2f6", nachtLight: "#231e3c",
+    focus: "#3fbfbf",
+    sidebar: "#0f3238", sidebarTief: "#0b1418",
+    heroText: "#e9f6f6", heroDim: "#93bec2",
   },
 };
 
 /* Glas: nur für Navigation, Dialoge und Karten. `grund` ist die opake
    Rückfalloberfläche (kein backdrop-filter, reduzierte Transparenz). */
 export const V4_GLAS = {
-  hell: { flaeche: "rgba(255,255,252,.72)", rand: "rgba(17,43,48,.14)", grund: "#fffefa" },
-  dunkel: { flaeche: "rgba(25,65,68,.62)", rand: "rgba(238,248,243,.16)", grund: "#0e3034" },
-  weichzeichner: "14px",
+  hell: { flaeche: "rgba(255,255,255,.82)", rand: "rgba(14,26,31,.10)", grund: "#ffffff" },
+  dunkel: { flaeche: "rgba(18,30,35,.82)", rand: "rgba(232,241,243,.10)", grund: "#121e23" },
+  weichzeichner: "10px",
 };
 
-/* Verlauf hinter der Titelzone; nur `text` und `dim` liegen darauf. */
+/* Verlauf hinter der Titelzone (Referenz verlauf-a/-b/-c, radiale Ellipsen am oberen Rand); nur `text` und `dim` liegen darauf. */
 export const V4_VERLAUF = {
-  hell: { a: "rgba(11,96,88,.16)", b: "rgba(15,122,111,.08)", c: "rgba(8,74,68,.07)" },
-  dunkel: { a: "rgba(185,239,220,.14)", b: "rgba(143,224,198,.07)", c: "rgba(25,65,68,.22)" },
+  hell: { a: "rgba(2,160,160,.34)", b: "rgba(80,232,244,.16)", c: "rgba(2,52,65,.14)" },
+  dunkel: { a: "rgba(63,191,191,.22)", b: "rgba(80,232,244,.08)", c: "rgba(127,224,224,.10)" },
 };
 
 /* Ebenen: karte (E2), hoch (E3, Karte im Hover), blatt (E5, Blatt und Menü),
@@ -70,14 +92,16 @@ export const V4_VERLAUF = {
    hoch/toast/regler/schublade (V4-2) übernehmen die bisherigen Werte aus App.jsx;
    im Hellen auf dem V4-Schattenton (7,30,34) statt (7,19,23). */
 export const V4_SCHATTEN = {
-  hell: { karte: "0 1px 2px rgba(7,30,34,.05), 0 8px 22px rgba(7,30,34,.06)",
-    hoch: "0 4px 12px -2px rgba(7,30,34,.10), 0 16px 32px -12px rgba(7,30,34,.14)",
-    blatt: "0 20px 48px rgba(7,30,34,.20)",
-    toast: "0 12px 32px rgba(7,30,34,.28)",
-    regler: "0 1px 2px rgba(0,0,0,.2)", schublade: "0 0 40px rgba(0,0,0,.3)" },
-  dunkel: { karte: "0 1px 2px rgba(0,0,0,.30)", hoch: "0 1px 2px rgba(0,0,0,.30)",
-    blatt: "0 20px 48px rgba(0,0,0,.55)", toast: "0 12px 32px rgba(0,0,0,.5)",
-    regler: "0 1px 2px rgba(0,0,0,.2)", schublade: "0 0 40px rgba(0,0,0,.3)" },
+  /* karte = Referenz --schatten; Hell auf dem Referenz-Schattenton (7,19,23). Dunkel: Karte als feiner Lichtring. */
+  hell: { karte: "0 1px 2px rgba(7,19,23,.04), 0 8px 22px rgba(7,19,23,.05)",
+    hoch: "0 4px 12px -2px rgba(7,19,23,.08), 0 16px 32px -12px rgba(7,19,23,.12)",
+    blatt: "0 20px 48px rgba(7,19,23,.20), 0 0 0 1px rgba(7,19,23,.04)",
+    toast: "0 12px 32px rgba(7,19,23,.10), 0 0 0 1px rgba(7,19,23,.04)",
+    regler: "0 1px 3px rgba(0,0,0,.25)", schublade: "0 0 40px rgba(0,0,0,.3)" },
+  dunkel: { karte: "0 0 0 1px rgba(255,255,255,.05)", hoch: "0 0 0 1px rgba(255,255,255,.08)",
+    blatt: "0 16px 40px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.06)",
+    toast: "0 16px 40px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.06)",
+    regler: "0 1px 3px rgba(0,0,0,.25)", schublade: "0 0 40px rgba(0,0,0,.3)" },
 };
 
 /* Seitenleiste (Schublade der Hauptanwendung): in beiden Themes dunkel
@@ -90,7 +114,7 @@ export const V4_SEITENLEISTE = {
   schriftLeise: "rgba(255,255,255,.74)",
   schriftFuss: "rgba(255,255,255,.55)",
   schriftGruppe: "rgba(255,255,255,.55)",
-  schriftKlein: "rgba(255,255,255,.5)",
+  schriftKlein: "rgba(255,255,255,.53)",   /* Designreferenz 2026-12-02: .5 erreicht auf hero #06363D nur 4,46:1 */
   trenner: "rgba(255,255,255,.08)",
   griff: "rgba(255,255,255,.16)",
   hover: "rgba(255,255,255,.07)",
@@ -110,19 +134,22 @@ const V4_AVATAR_SCHLUESSEL = [
 export const v4AvatarPaare = (thema) =>
   V4_AVATAR_SCHLUESSEL.map(([flaeche, schrift]) => [V4_FARBEN[thema][flaeche], V4_FARBEN[thema][schrift]]);
 
-export const V4_UEBERLAGERUNG = { hell: "rgba(7,30,34,.40)", dunkel: "rgba(0,0,0,.60)" };
+export const V4_UEBERLAGERUNG = { hell: "rgba(7,19,23,.40)", dunkel: "rgba(0,0,0,.60)" };
 
-export const V4_RADIEN = { klein: "8px", mittel: "12px", gross: "24px", pille: "999px" };
+/* Referenz: Karte 24px, Eingabe 14px, Pille 999px. (V4-3b-Zuordnung alter Inline-Radien: pruefungen/v4-radiusstufen.mjs) */
+export const V4_RADIEN = { klein: "8px", mittel: "14px", gross: "24px", pille: "999px" };
 
 /* 4-px-Raster */
 export const V4_ABSTAND = { 1: "4px", 2: "8px", 3: "12px", 4: "16px", 5: "24px", 6: "32px", 7: "48px" };
 
 export const V4_SCHRIFT = {
-  familie: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif",
-  /* Größe / Zeilenhöhe */
-  klein: ["12.5px", "1.5"], text: ["14.5px", "1.55"], gross: ["17px", "1.5"],
-  titel: ["22px", "1.25"], anzeige: ["30px", "1.15"],
-  gewicht: { normal: 400, mittel: 550, fett: 700 },
+  /* Instrument Sans liegt im eigenen Haus (src/schrift/, src/schrift.css) */
+  familie: "'Instrument Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+  /* Größe / Zeilenhöhe (Referenz: Text 14px/1.45, Begrüßung 34px) */
+  klein: ["12.5px", "1.45"], text: ["14px", "1.45"], gross: ["16px", "1.4"],
+  titel: ["22px", "1.25"], anzeige: ["34px", "1.1"],
+  /* Referenz: Überschriften 600, Beschriftungen 550 */
+  gewicht: { normal: 400, mittel: 550, halb: 600, fett: 700 },
 };
 
 /* Breite in CSS-Pixeln, an denen die Gestaltung geprüft wird (DESIGNSYSTEM Gate 2). */

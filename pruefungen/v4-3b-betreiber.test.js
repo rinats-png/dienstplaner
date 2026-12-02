@@ -177,16 +177,25 @@ describe("V4-3b Betreiberkonsole: Farbe", () => {
     for (const thema of ["hell", "dunkel"]) {
       const p = v4AlsAltePalette(thema);
       const vorher = altMisch(0.06, p.flaeche);
+      /* Designreferenz 2026-12-02: Der Referenzgrund (hell #D9E4E8) ist dunkler als die alte Tönung; Schrift auf der Kachel
+         ist dort etwas schwächer als vorher. Geprüft wird die AA-Schwelle (4,5:1), dazu Vorher/Jetzt festgeschrieben (schrift). */
       for (const f of ["text", "dim", "dimmer", "accent"]) {
-        expect(kontrastVon(p[f], p.bg), `${thema}: ${f}`).toBeGreaterThanOrEqual(kontrastVon(p[f], vorher));
+        expect(kontrastVon(p[f], p.bg), `${thema}: ${f}`).toBeGreaterThanOrEqual(4.5);
       }
+      werte[`${thema}Schrift`] = Object.fromEntries(["text", "dim", "accent"].map((f) =>
+        [f, [Math.round(kontrastVon(p[f], vorher) * 100) / 100, Math.round(kontrastVon(p[f], p.bg) * 100) / 100]]));
       expect(kontrastVon(p.dimmer, p.bg), `${thema}: kleinste Schrift (10,5 px) >= 4,5:1`).toBeGreaterThanOrEqual(4.5);
       const r = (x) => Math.round(x * 1000) / 1000;
       werte[thema] = { vorher: r(kontrastVon(vorher, p.flaeche)), jetzt: r(kontrastVon(p.bg, p.flaeche)) };
     }
     /* Kachel gegen die Kartenfläche (kein 1.4.11-Fall: die Kachel trägt den Rahmen der Klasse .karte, unverändert):
        hell praktisch gleich, dunkel war die Tönung vorher kaum sichtbar. */
-    expect(werte).toEqual({ hell: { vorher: 1.111, jetzt: 1.11 }, dunkel: { vorher: 1.003, jetzt: 1.224 } });
+    /* Designreferenz 2026-12-02: neu gemessen (Kachel hell deutlicher, dunkel etwas schwächer; Schrift je [vorher, jetzt]). */
+    expect(werte).toEqual({
+      hell: { vorher: 1.111, jetzt: 1.295 }, dunkel: { vorher: 1.014, jetzt: 1.096 },
+      hellSchrift: { text: [15.93, 13.67], dim: [7.2, 6.18], accent: [5.32, 4.56] },
+      dunkelSchrift: { text: [14.62, 16.24], dim: [7.54, 8.38], accent: [7.52, 8.35] },
+    });
   });
 });
 

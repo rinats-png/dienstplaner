@@ -28,8 +28,8 @@ import { inventar, jeHauptansicht, hauptansicht, ohneKommentare, HAUPTANSICHT_DA
 import { NichtGespeichert, Offlineleiste, SPEICHERLAGE } from "../src/ansichten/speicherlage.jsx";
 import { TeilwegLeiste } from "../src/ansichten/teilkonflikt.jsx";
 import { V4_RADIEN } from "../src/v4/tokens.js";
-import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE }
-  from "./v4-radiusstufen.mjs";
+import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE,
+  STUFENWERTE_V4_3B } from "./v4-radiusstufen.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -149,7 +149,10 @@ describe("V4-3b Speicherlage: Messung", () => {
     expect(sha256(rueckgerechnet(TEIL, falsch).text)).not.toBe(fx.schnitte[SCHNITT].dateien[TEIL].sha256);
     /* Regel: 12 → mittel (gleicher Wert), 12 ist keine Kapsel (Leisten ab 40 px Höhe). */
     expect(regelStufe(12)).toBe("mittel");
-    expect(parseFloat(V4_RADIEN.mittel)).toBe(12);
+    /* Designreferenz 2026-12-02: mittel ist jetzt 14 px (Referenz); im V4-3b-Schnitt galt 12 px. 14 bleibt weit unter der
+       halben Leistenhöhe (ab 40 px), also keine Kapsel. */
+    expect(STUFENWERTE_V4_3B.mittel).toBe(12);
+    expect(parseFloat(V4_RADIEN.mittel)).toBe(14);
   });
 
   it("kein neuer Übergang (V4-2d) und kein Farbliteral: beide Dateien ohne „transition“ und ohne rgb/Hex", () => {

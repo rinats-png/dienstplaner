@@ -40,7 +40,7 @@ import { Farbwahl, Farbpunkt } from "../src/ui/farbwahl.jsx";
 import { PALETTE } from "../src/lib/fachlogik.js";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { V4_RADIEN, v4AlsAltePalette } from "../src/v4/tokens.js";
-import { regelStufe, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE, ansichtVon }
+import { regelStufe, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE, ansichtVon, STUFENWERTE_V4_3B }
   from "./v4-radiusstufen.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -194,6 +194,13 @@ const mische = (rgba, grund) => {
 };
 const THEMEN = ["hell", "dunkel"];
 
+/** Pin-Neubasierung Designreferenz 2026-12-02 (Betreiberentscheidung): src/ui/schriftart.js liest die Schriftfamilie
+ *  (Instrument Sans) aus den Tokens statt Inter als Literal; keine Form-/Farbwerte. Für diese Datei gilt statt des
+ *  Basis-Hashes der Hash des zurückgerechneten Neustands; die Fixture bleibt unverändert (Git-Gegenprobe gültig). */
+const NEUBASIS_SHA256 = {
+  "src/ui/schriftart.js": "70dc77155c0909dffbfcca961a13f4c5d2181910f8f3a60b9dc77433e480917c",
+};
+
 describe("V4-3b Querschnitt Teil 1: Messung", () => {
   it("Zeile: Farbliterale 10, Inline-Stile 428, Dialog 12; Dateien von Teil 1 nur mit ihren Ausnahmen", async () => {
     const inv = await inventar();
@@ -233,7 +240,8 @@ describe("V4-3b Querschnitt Teil 1: Messung", () => {
     expect(Object.values(QUERSCHNITT_ZUORDNUNG).flat()).toHaveLength(18);
     /* Die Stufen der Teil-2-Dateien prüft v4-3b-querschnitt-2.test.js (feste Tabelle Teil 2). */
     /* Sichtbar ändert sich nur, was nicht schon auf der Stufe lag und keine Kapsel/kein Kreis war. */
-    const px = (s) => parseFloat(V4_RADIEN[s]);
+    /* Designreferenz 2026-12-02: „sichtbar“ meint die Wirkung des V4-3b-Schnitts, gemessen an den Stufenwerten jenes Schnitts. */
+    const px = (s) => STUFENWERTE_V4_3B[s];
     const sichtbar = Object.entries(QUERSCHNITT_ZUORDNUNG).flatMap(([d, st]) => st
       .filter((s) => s.stufe !== "pille" && px(s.stufe) !== s.alt)
       .map((s) => [d, s.wo, `${s.alt} px → ${px(s.stufe)} px`]));
@@ -281,7 +289,7 @@ describe("V4-3b Querschnitt Teil 1: Messung", () => {
     for (const d of dateien) {
       const r = rueckgerechnet(d);
       expect(r.ersetzt, `Anzahl Stufen in ${d}`).toBe((QUERSCHNITT_ZUORDNUNG[d] || []).length);
-      expect(sha256(r.text), `${d} zurückgerechnet = Basis`).toBe(fx.dateien[d].sha256);
+      expect(sha256(r.text), `${d} zurückgerechnet = Basis`).toBe(NEUBASIS_SHA256[d] || fx.dateien[d].sha256);
     }
   });
 
@@ -345,11 +353,13 @@ describe("V4-3b Querschnitt Teil 1: Messung", () => {
     const P = Object.fromEntries(THEMEN.map((t) => [t, v4AlsAltePalette(t)]));
     /* Post-Zähler (hell): #fff auf danger; die hellen Tokens flaeche/aufAkzent (#fffefa) liegen darunter. */
     const weiss = kontrastVon("#ffffff", P.hell.danger);
-    for (const k of ["flaeche", "aufAkzent", "bg"]) expect(kontrastVon(P.hell[k], P.hell.danger), k).toBeLessThan(weiss);
-    /* Auswahlfuge der Farbkachel: #fff gegen jede Kachel; C.flaeche ist hell knapp, dunkel deutlich schwächer. */
-    for (const t of THEMEN) {
-      expect(PALETTE.some((c) => kontrastVon(P[t].flaeche, c) < kontrastVon("#ffffff", c)), t).toBe(true);
-    }
+    /* Designreferenz 2026-12-02: Die Kachel der Referenz ist reines Weiß; flaeche/aufAkzent sind hell jetzt gleichwertig
+       (Ersatz durch den Token wäre ein Folgeschritt je Ansicht), bg liegt weiter darunter. */
+    for (const k of ["flaeche", "aufAkzent"]) expect(kontrastVon(P.hell[k], P.hell.danger), k).toBeCloseTo(weiss, 6);
+    expect(kontrastVon(P.hell.bg, P.hell.danger), "bg").toBeLessThan(weiss);
+    /* Auswahlfuge der Farbkachel: #fff gegen jede Kachel; C.flaeche ist hell gleich (Weiß), dunkel deutlich schwächer. */
+    expect(P.hell.flaeche).toBe("#ffffff");
+    expect(PALETTE.some((c) => kontrastVon(P.dunkel.flaeche, c) < kontrastVon("#ffffff", c)), "dunkel").toBe(true);
     /* Rand der ungewählten Kachel (rgba(0,0,0,.12) über der Kachel) gegen die Fläche: jeder Linien-/Steuerton ist für
        mindestens eine Kachel in mindestens einem Thema schwächer. */
     for (const k of ["line", "lineSoft", "lineStark", "steuer"]) {

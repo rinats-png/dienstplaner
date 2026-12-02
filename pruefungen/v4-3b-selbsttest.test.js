@@ -44,8 +44,8 @@ import { heute } from "../src/lib/datum.js";
 import { pISO } from "../src/regelwerk.js";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { V4_RADIEN, v4AlsAltePalette } from "../src/v4/tokens.js";
-import { regelStufe, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE, ansichtVon }
-  from "./v4-radiusstufen.mjs";
+import { regelStufe, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE, ansichtVon,
+  STUFENWERTE_V4_3B } from "./v4-radiusstufen.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -72,7 +72,11 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
 const NACHTRAG_QS2 = { [PRUEF]: { sha256: "2787a3994bd681d075ee0530da3c48f408f70f3a7ade95855331de8f6c691a8d", zeilenMehr: -18 } };
-const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
+/** Pin-Neubasierung Designreferenz 2026-12-02 (Betreiberentscheidung): pruefung.jsx — Schriftname Instrument Sans (FONT,
+ *  Druckvorlage Handbuch) und zwei Prüfaussagen des Selbsttests auf die Referenzwerte (Grundfläche #d9e4e8, Trennlinie
+ *  gegen die Karte statt Kartenrand gegen den Grund); Zeilenzahl unverändert. Vorher 2787a399… (Basis + QS-2-Nachtrag). */
+const NEUBASIS_SHA256 = { [PRUEF]: "48b9d5ae2532ce1c29c44c51d1963258ba0a549350f3aca2c1f8a394728d0b7a" };
+const erwartetSha = (fx, d) => NEUBASIS_SHA256[d] || (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */
 const SELBSTTEST_ZUORDNUNG = {
@@ -193,8 +197,10 @@ describe("V4-3b Selbsttest: Messung", () => {
       expect(inlineStufen(lies(datei)), datei).toEqual(stellen.map((s) => s.stufe));
     }
     expect(inlineStufen(lies(PRUEF))).toEqual([]);
-    expect(parseFloat(V4_RADIEN.mittel)).toBe(12);
-    /* Die Leiste ist mindestens 2 × 14 px Innenabstand hoch: 12 bleibt unter der halben Höhe (keine Kapsel). */
+    /* Designreferenz 2026-12-02: im V4-3b-Schnitt 12 px (keine sichtbare Änderung), jetzt 14 px nach der Referenz. */
+    expect(STUFENWERTE_V4_3B.mittel).toBe(12);
+    expect(parseFloat(V4_RADIEN.mittel)).toBe(14);
+    /* Die Leiste ist mindestens 2 × 14 px Innenabstand plus Zeile hoch: 14 bleibt unter der halben Höhe (keine Kapsel). */
     expect(lies(ABLAUF)).toContain('padding: "14px 18px", borderRadius: "var(--v4-r-mittel)", marginBottom: 20,');
   });
 
@@ -332,7 +338,7 @@ describe("V4-3b Selbsttest: Farbliterale (Messgrenze/Referenzpalette, keine Umst
     /* Die Prüfaussagen nennen ausdrücklich Weiß, Schwarz und die Soll-Grundfläche: eben diese Werte werden geprüft. */
     const sel = deklaration(lies(PRUEF), "selbsttest");
     expect(sel).toContain('ok("Weisser Text auf Akzentflaeche", true, kon("#FFFFFF", C.accent) >= 4.5);');
-    expect(sel).toContain('ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#f0f3ed", C_HELL.bg);');
+    expect(sel).toContain('ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#d9e4e8", C_HELL.bg);');   // Designreferenz 2026-12-02
   });
 });
 

@@ -36,7 +36,7 @@ export function aushangHtml({ m, e, ym2, einheitId, fg }) {
 <meta http-equiv="Content-Security-Policy" content="${DRUCK_CSP}">
 <title>Dienstplan ${MON[mo - 1]} ${y}</title><style>
 @page{size:A4 landscape;margin:12mm}
-body{font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:#111827;margin:0}
+body{font-family:'Instrument Sans',-apple-system,'Segoe UI',Roboto,sans-serif;color:#111827;margin:0}
 h1{font-size:22pt;font-weight:300;letter-spacing:-.03em;margin:0}
 h1 b{font-weight:700}
 .kopf{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2.5px solid #2C4E5C;padding-bottom:9px;margin-bottom:14px}

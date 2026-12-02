@@ -18,7 +18,11 @@ import path from "node:path";
 import { V4_RADIEN } from "../src/v4/tokens.js";
 import { ohneKommentare } from "../werkzeug/v4-inventar.mjs";
 
-const FESTE_STUFEN = Object.entries(V4_RADIEN).filter(([s]) => s !== "pille").map(([s, px]) => [s, parseFloat(px)]);
+/* Designreferenz 2026-12-02: Die Stufenwerte in V4_RADIEN folgen jetzt der Referenz (mittel 14px, gross 24px). Die
+   Zuordnungsregel beschreibt aber, welche Stufe ein alter Inline-Radius in den V4-3b-Schnitten bekam; sie rechnet
+   deshalb mit den Stufenwerten jener Schnitte (klein 8, mittel 12, gross 18). Die Stufennamen bleiben die aus V4_RADIEN. */
+export const STUFENWERTE_V4_3B = Object.freeze({ klein: 8, mittel: 12, gross: 18 });
+const FESTE_STUFEN = Object.keys(V4_RADIEN).filter((s) => s !== "pille").map((s) => [s, STUFENWERTE_V4_3B[s]]);
 
 /** Stufe für einen alten Radius `alt` (px); `kante` = kleinere Kante des Elements (px), falls fest. */
 export function regelStufe(alt, kante) {

@@ -114,7 +114,7 @@ html[data-v4-aktiv] :focus-visible,
   background:var(--v4-glas-grund); color:var(--v4-text); border:1px solid var(--v4-line);
   border-radius:var(--v4-r-gross); box-shadow:var(--v4-schatten-blatt); padding:var(--v4-abstand-5);
   font-family:var(--v4-schrift);}
-.v4-dialog-titel{margin:0 0 var(--v4-abstand-3); font-size:var(--v4-schrift-gross); font-weight:${V4_SCHRIFT.gewicht.fett};}
+.v4-dialog-titel{margin:0 0 var(--v4-abstand-3); font-size:var(--v4-schrift-gross); font-weight:${V4_SCHRIFT.gewicht.halb};}
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
   .v4-dialog.v4-glas{background:var(--v4-glas); border-color:var(--v4-glas-rand);
     -webkit-backdrop-filter:blur(var(--v4-glas-blur)); backdrop-filter:blur(var(--v4-glas-blur));}
