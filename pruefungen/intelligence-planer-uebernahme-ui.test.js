@@ -518,7 +518,7 @@ describe("6b. Abfrage des Planer-Auftrags: Frist am Fortschritt, 429 ohne Abbruc
       const p = a.planerVorschlagErzeugen("2026-12");
       await vi.advanceTimersByTimeAsync(spulenMs);
       return { r: await p, abgebrochen, abrufe: SPM.planerAuftragSenden.mock.calls.filter((c) => !c[1]).length };
-    } finally { vi.useRealTimers(); }
+    } finally { vi.useRealTimers(); vi.useFakeTimers({ now: new Date(T0), toFake: ["Date"] }); }   // Uhr fest wiederherstellen: spätere Tests rechnen mit T0, nicht mit der echten Uhr (Kalenderbombe ab 2026-12-02)
   }
   it("Position sinkt langsam (8 → 1, je 80 s, zusammen > Frist ohne Fortschritt): kein Abbruch, das Ergebnis kommt", async () => {
     const { r, abgebrochen } = await lauf((t) => (t < 640000 ? antwort(200, { ok: true, zustand: "wartet", position: 8 - Math.floor(t / 80000), fortschritt: null })
