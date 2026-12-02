@@ -1,22 +1,38 @@
 /* ==========================================================================
-   PRÜFSATZ „MODUL-INERT“ — die zwölf Branchenmodule (WP-19) sind „geplant“ und
-   bleiben es wirksam: kein Einschalten, kein Schreiben, keine Regelwerte, keine
-   Befunde, keine Oberfläche, keine Buchbarkeit über einen Nebenweg.
+   PRÜFSATZ „MODUL-INERT“ — die zwölf Branchenmodule (WP-19): wirksam nur je
+   Betrieb; der Status „geplant“ schaltet weiterhin fail-closed ab.
 
-   Betreiberentscheidung 24.11.: v4-r1/r2 dürfen ohne aktivierbare Zusatzmodule
-   erscheinen, WENN die Module serverseitig wirksam abgeschaltet sind. Dieser
-   Satz belegt das und sichert es dauerhaft ab (Audit 2026-11-24, P1–P13, P15).
+   Stand seit der Betreiberentscheidung 2026-12-02: alle zwölf stehen in der
+   Registry auf „vorlaeufig“ (Abnahme 2026-12-02). Ein Modul wirkt trotzdem nur
+   in einem Betrieb, der das Paket gebucht hat (Vertragsfeld, nur der Betreiber
+   schreibt es), das Modul eingeschaltet hat und — bei Mitbestimmungsmodulen —
+   die Bestätigung gespeichert hat (G6). Dieser Satz belegt das über die echten
+   Handler und sichert den Status „geplant“ (Fixture) als fail-closed-Pfad ab:
+   kein Einschalten, kein Schreiben, keine Regelwerte, keine Befunde, keine
+   Oberfläche, keine Buchbarkeit über einen Nebenweg.
+
+   Betreiberentscheidung 24.11.: v4-r1/r2 durften ohne aktivierbare Zusatzmodule
+   erscheinen, WENN die Module serverseitig wirksam abgeschaltet sind (Audit
+   2026-11-24, P1–P13, P15). Die Entscheidung vom 2026-12-02 ersetzt das durch
+   die Aktivierung je Betrieb; die Schutzwirkung (kein Umweg an Paket, Schalter,
+   Bestätigung und Rolle vorbei) bleibt Gegenstand dieses Satzes.
 
    Die Matrix entsteht aus BRANCHENMODULE und ALTMODULE: ein neues Modul ist
    automatisch erfasst. Alles über die echten Handler (PUT /api/bestand,
    POST /api/bestand/teile, POST /api/bestand-anlegen, /api/import/*,
    /api/wiederherstellen, GET /api/bestand, GET /api/vollausgabe), echte
    Sitzungen für Leitung, Kundenrolle, Planung, Schichtverantwortung,
-   Beschäftigte, Betriebsrat und Betreiber. Je Fall zwei Ausgangsstände:
-     „frisch“  Betrieb ohne jedes Modulfeld, alle Pakete gebucht
-     „daten“   Worst Case: alle Schalter „an“, alle Pakete gebucht, Daten aller
-               Module und ein Altregelwert gespeichert (etwa aus einer
-               manipulierten Sicherung)
+   Beschäftigte, Betriebsrat und Betreiber. Zwei Wege zum Status „geplant“:
+     - Registry-Kopie über vi.doMock (frisch geladene Servermodule): die
+       Registerwachen der Schreibwege (P1, P5);
+     - Fixture-Liste im liste-Parameter der echten Funktionen (zusammenfuehren,
+       modulAktiv, Befundfunktionen, oberflaechenFuer): Einschalten, Regelwerte,
+       Befunde, Oberfläche.
+   Je Fall bis zu drei Ausgangsstände:
+     „frisch“  Betrieb ohne jedes Modulfeld
+     „daten“   Worst Case: alle Schalter „an“, Daten aller Module und ein
+               Altregelwert gespeichert (etwa aus einer manipulierten Sicherung)
+     „ungebucht“ = Pakete leer; sonst sind alle Pakete gebucht.
 
    Nicht Teil dieses Satzes (eigene Pakete, im PR benannt):
      L-1 Website-Bau (P14), L-3 Erkennungslauf, L-5 Pilotregel. L-4 Rechnungsprüfung
@@ -27,12 +43,13 @@
      npm run pruefung:modulaktiv (enthält diesen Satz)
    ========================================================================== */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { BRANCHENMODULE, modulAktiv, modulZustand, statusWirksam, MODULEINSTELLUNGEN_FELDER } from "../server/lib/branchenmodule.mjs";
+import { BRANCHENMODULE, modulAktiv, modulZustand, statusWirksam, MODULEINSTELLUNGEN_FELDER, pruefeModulStatus, branchenmoduleZusammen } from "../server/lib/branchenmodule.mjs";
+import { bestandFuerRolle, zusammenfuehren, darf } from "../server/lib/rechte.mjs";
 import { ALTMODULE } from "../server/lib/modul-altwege.mjs";
 import { MODUL_SCHREIBWEGE, pruefeModulSchreibwege } from "../server/lib/modulschreibwege.mjs";
 import { branchenBefunde } from "../server/lib/branchenbefunde.mjs";
@@ -167,12 +184,24 @@ function keineModuldaten(m, wo) {
   const e = m.einstellungen || {};
   for (const f of MODULEINSTELLUNGEN_FELDER) expect(leer(e[f]), `${wo}: Einstellung ${f}`).toBe(true);
 }
+/** Fixture: die echte Registry mit Status „geplant“ (fail-closed-Pfad). */
+const GEPLANT = BRANCHENMODULE.map((x) => { const { abnahme: _a, ...o } = x; void _a; return Object.freeze({ ...o, status: "geplant" }); });
+/** Mit Status „geplant“ wirkt kein Modul, gleich wie der Betrieb gebucht, geschaltet und bestätigt ist. */
+function nichtsWirktGeplant(m, wo) {
+  for (const x of BRANCHENMODULE) {
+    expect(modulAktiv(m, x.id, GEPLANT), `${wo}: ${x.id} wirkt`).toBe(false);
+    expect(modulZustand(m, x.id, GEPLANT), `${wo}: ${x.id} Zustand`).toBe("in-vorbereitung");
+  }
+}
+/** Echte Registry, Betrieb ohne Buchung und ohne Schalter: kein Modul wirkt („nicht-gebucht“ oder „aus“, nie „an“). */
 function nichtsWirkt(m, wo) {
   for (const x of BRANCHENMODULE) {
     expect(modulAktiv(m, x.id), `${wo}: ${x.id} wirkt`).toBe(false);
-    expect(modulZustand(m, x.id), `${wo}: ${x.id} Zustand`).toBe("in-vorbereitung");
+    expect(["nicht-gebucht", "aus", "mitbestimmung-offen"], `${wo}: ${x.id} Zustand ${modulZustand(m, x.id)}`).toContain(modulZustand(m, x.id));
   }
 }
+/** Der Zustand aller Module eines Betriebs (für „unverändert“ vorher/nachher). */
+const zustaende = (m) => Object.fromEntries(BRANCHENMODULE.map((x) => [x.id, modulZustand(m, x.id)]));
 
 /* --------------------------------------------------------------- Server */
 let wurzel, laden, daten, imp, B, sitzungAnlegen, kontoSchreiben, ablageSchluessel;
@@ -220,14 +249,16 @@ async function putAendern(token, fn) {
   return anfrage("/api/bestand", { methode: "PUT", token, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } });
 }
 
-beforeAll(async () => {
-  wurzel = await mkdtemp(path.join(tmpdir(), "centric-modul-inert-"));
-  process.env.CENTRIC_DATEN = wurzel;
-  process.env.CENTRIC_ABLAGE = "dateien";
-  process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
-  /* Die beiden Server-Schalter ein: P5 (Teilweg) und P8 (Import) prüfen die eingeschalteten Wege. */
-  process.env.CENTRIC_TEILSPEICHERUNG = "true";
-  process.env.CENTRIC_IMPORT_AKTIV = "true";
+/** Lädt die Servermodule frisch. geplant: Registry-Kopie (vi.doMock) mit Status „geplant“ für die Exporte — wirkt auf die Registerwachen der Schreibwege. */
+async function ladeServer(geplant) {
+  vi.resetModules();
+  vi.doUnmock("../server/lib/branchenmodule.mjs");
+  if (geplant) {
+    vi.doMock("../server/lib/branchenmodule.mjs", async (echt) => {
+      const e = /** @type {any} */ (await echt());
+      return { ...e, BRANCHENMODULE: Object.freeze(e.BRANCHENMODULE.map((x) => { const { abnahme: _a, ...o } = x; void _a; return Object.freeze({ ...o, status: "geplant" }); })) };
+    });
+  }
   const schutz = await import("../server/lib/schutz.mjs");
   for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 1000000 };
   const { getStore } = await import("../server/lib/ablage.mjs");
@@ -238,21 +269,59 @@ beforeAll(async () => {
   ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
   ({ kontoSchreiben } = await import("../server/lib/konten.mjs"));
   ({ ablageSchluessel } = await import("../server/lib/codes.mjs"));
+}
+/** Describe-Block mit Registry-Kopie „geplant“ für die Servermodule (nur dort); danach wieder die echte Registry. */
+function mitGeplantemServer() {
+  beforeAll(async () => { await ladeServer(true); }, 120000);
+  afterAll(async () => { await ladeServer(false); }, 120000);
+}
+
+beforeAll(async () => {
+  wurzel = await mkdtemp(path.join(tmpdir(), "centric-modul-inert-"));
+  process.env.CENTRIC_DATEN = wurzel;
+  process.env.CENTRIC_ABLAGE = "dateien";
+  process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+  /* Die beiden Server-Schalter ein: P5 (Teilweg) und P8 (Import) prüfen die eingeschalteten Wege. */
+  process.env.CENTRIC_TEILSPEICHERUNG = "true";
+  process.env.CENTRIC_IMPORT_AKTIV = "true";
+  await ladeServer(false);
 }, 120000);
 afterAll(async () => {
   delete process.env.CENTRIC_TEILSPEICHERUNG;
   delete process.env.CENTRIC_IMPORT_AKTIV;
+  vi.doUnmock("../server/lib/branchenmodule.mjs");
   if (wurzel) await rm(wurzel, { recursive: true, force: true });
 });
 
 /* ======================================================================== */
-describe("Voraussetzung: die Registry — zwölf Module, jedes „geplant“, keines wirksam", () => {
-  it("zwölf Module (Pflichtumfang WP-19), jedes „geplant“, kein Status wirksam", () => {
+describe("Voraussetzung: die Registry — zwölf Module, jedes „vorlaeufig“ mit Abnahme; mit „geplant“ (Fixture) wirkt keines", () => {
+  it("zwölf Module (Pflichtumfang WP-19), jedes „vorlaeufig“ mit Abnahme 2026-12-02 und wirksamem Status", () => {
     expect(BRANCHENMODULE).toHaveLength(12);
     for (const x of BRANCHENMODULE) {
-      expect(x.status, x.id).toBe("geplant");
-      expect(statusWirksam(x.status), x.id).toBe(false);
+      expect(x.status, x.id).toBe("vorlaeufig");
+      expect(x.abnahme?.datum, x.id).toBe("2026-12-02");
+      expect(x.abnahme?.nachweis.trim().length, x.id).toBeGreaterThan(0);
+      expect(statusWirksam(x.status), x.id).toBe(true);
     }
+    expect(pruefeModulStatus()).toEqual([]);
+  });
+  it("Fixture „geplant“: kein Status wirksam; alle Module ruhen, auch im Betrieb mit allen Paketen, Schaltern und Bestätigungen", () => {
+    expect(GEPLANT).toHaveLength(12);
+    for (const x of GEPLANT) expect(statusWirksam(x.status), x.id).toBe(false);
+    const m = grundbestand({ daten: true }).mandanten[0];
+    m.einstellungen.branchenmodule = Object.fromEntries(BRANCHENMODULE.map((x) => [x.id, { an: true, eingeschaltetAm: EIN,
+      mitbestimmung: { grundlage: "BV (synthetisch)", bestaetigtAm: EIN } }]));
+    for (const x of BRANCHENMODULE) expect(modulAktiv(m, x.id), `echte Registry ${x.id}`).toBe(true);
+    nichtsWirktGeplant(m, "Fixture geplant");
+  });
+  it("je Betrieb gesteuert (echte Registry): ohne Paket „nicht-gebucht“, ohne Schalter „aus“, Mitbestimmungsmodul ohne Bestätigung „mitbestimmung-offen“", () => {
+    const m = grundbestand({ daten: true }).mandanten[0];                       // Pakete gebucht, Schalter an, keine Bestätigung
+    for (const x of BRANCHENMODULE.filter((y) => y.mitbestimmung)) { expect(modulAktiv(m, x.id), x.id).toBe(false); expect(modulZustand(m, x.id), x.id).toBe("mitbestimmung-offen"); }
+    expect(modulZustand(m, "posten")).toBe("an");
+    const ohnePaket = { ...m, pakete: [] };
+    for (const x of BRANCHENMODULE) { expect(modulAktiv(ohnePaket, x.id), x.id).toBe(false); expect(modulZustand(ohnePaket, x.id), x.id).toBe("nicht-gebucht"); }
+    const ohneSchalter = grundbestand({ daten: false }).mandanten[0];
+    for (const x of BRANCHENMODULE) { expect(modulAktiv(ohneSchalter, x.id), x.id).toBe(false); expect(modulZustand(ohneSchalter, x.id), x.id).toBe("aus"); }
   });
   it("jedes Altmodul ist ein Registry-Modul", () => {
     for (const a of ALTMODULE) expect(BRANCHENMODULE.some((x) => x.id === a.modul), a.modul).toBe(true);
@@ -301,7 +370,8 @@ function datenManipulationen() {
 const ROLLEN_VOLL = ROLLEN_NAMEN;
 const ROLLEN_KURZ = ["LT", "KD", "PL", "MA", "BT"];
 
-describe("P1 — PUT /api/bestand: Moduldaten aller Module bleiben unveränderlich", { timeout: 300000 }, () => {
+describe("P1 — PUT /api/bestand: Moduldaten aller Module bleiben mit Status „geplant“ (Registry-Kopie) unveränderlich", { timeout: 300000 }, () => {
+  mitGeplantemServer();
   const man = datenManipulationen();
   it("jedes Altmodul hat in diesem Satz eine Sonde (neues Altmodul → Sonde ergänzen)", () => {
     expect(man.filter((x) => x.fehlt).map((x) => x.name)).toEqual([]);
@@ -322,8 +392,27 @@ describe("P1 — PUT /api/bestand: Moduldaten aller Module bleiben unveränderli
   }
 });
 
+describe("P1b — PUT /api/bestand mit der echten Registry: im Betrieb ohne gebuchtes Paket bleiben Moduldaten unveränderlich", { timeout: 300000 }, () => {
+  const man = datenManipulationen();
+  for (const [variante, o, rollen] of [["frisch, ungebucht", { daten: false, pakete: [] }, ["LT", "MA"]], ["daten, ungebucht", { daten: true, pakete: [] }, ROLLEN_VOLL]]) for (const k of rollen) {
+    it(`Ausgangsstand „${variante}“, Rolle ${k}: alle Änderungen (${man.length}) — gespeicherter Stand gleich${MIT_SCHREIBRECHT.includes(k) ? ", jedes Mal 403" : ""}`, async () => {
+      const { name, t } = await neuerRaum(o);
+      const vorher = modulSicht(await gespeichertM(name));
+      for (const x of man) {
+        if (x.fehlt || (x.nurMitDaten && (!o.daten || k !== "LT"))) continue;
+        const r = await putAendern(t[k], x.fn);
+        const wo = `${variante} ${x.name} ${k} → ${r.status} ${String(r.text || r.fehler || "").slice(0, 100)}`;
+        expect(r.status, wo).toBeLessThan(500);
+        /* Ändern: 403. Entfernen eines Feldes ohne Wirkung: 200 (der Server behält den gespeicherten Stand still) oder 403 — maßgeblich ist der unveränderte Stand. */
+        if (MIT_SCHREIBRECHT.includes(k)) { if (x.nurMitDaten) expect([200, 403], wo).toContain(r.status); else expect(r.status, wo).toBe(403); }
+        expect(modulSicht(await gespeichertM(name)), wo).toEqual(vorher);
+      }
+    });
+  }
+});
+
 /* ======================================================================== */
-describe("P2 — PUT: Schalter, Status und eingeschaltetAm lassen kein Modul wirken", { timeout: 300000 }, () => {
+describe("P2 — PUT: Schalter, Status und eingeschaltetAm lassen im Betrieb ohne gebuchtes Paket kein Modul wirken (echte Registry)", { timeout: 300000 }, () => {
   const bestaetigung = () => ({ bestaetigt: true, grundlage: "Betriebsvereinbarung 1/2026" });
   /** Wert je Variante; im Stand „daten“ stehen die Schalter schon auf an — dort wird ein anderer Wert geschickt (Parameter leer). */
   const VARIANTEN = {
@@ -338,8 +427,8 @@ describe("P2 — PUT: Schalter, Status und eingeschaltetAm lassen kein Modul wir
     m.pakete = [...PAKETE_ALLE];
   };
   for (const variante of ["frisch", "daten"]) for (const k of ROLLEN_VOLL) {
-    it(`Ausgangsstand „${variante}“, Rolle ${k}: alle Module zugleich × ${Object.keys(VARIANTEN).length} Varianten — nie wirksam, nichts gespeichert${MIT_ORGEDIT.includes(k) ? " (Leitung/Kunde: 403)" : ""}`, async () => {
-      const { name, t } = await neuerRaum({ daten: variante === "daten" });
+    it(`Ausgangsstand „${variante}, ungebucht“, Rolle ${k}: alle Module zugleich × ${Object.keys(VARIANTEN).length} Varianten — nie wirksam, nichts gespeichert${MIT_ORGEDIT.includes(k) ? " (Leitung/Kunde: 403)" : ""}`, async () => {
+      const { name, t } = await neuerRaum({ daten: variante === "daten", pakete: [] });
       const vorher = modulSicht(await gespeichertM(name));
       for (const [vn, w] of Object.entries(VARIANTEN)) {
         const r = await putAendern(t[k], schalterSetzen(BRANCHENMODULE.map((x) => x.id), w));
@@ -352,8 +441,8 @@ describe("P2 — PUT: Schalter, Status und eingeschaltetAm lassen kein Modul wir
       }
     });
   }
-  it("Leitung: jedes Modul einzeln (Bestätigung, eingeschaltetAm, Status) auf dem frischen Stand — 403, nie wirksam", async () => {
-    const { name, t } = await neuerRaum({ daten: false });
+  it("Leitung: jedes Modul einzeln (Bestätigung, eingeschaltetAm, Status) auf dem frischen, ungebuchten Stand — 403, nie wirksam", async () => {
+    const { name, t } = await neuerRaum({ daten: false, pakete: [] });
     const vorher = modulSicht(await gespeichertM(name));
     for (const x of BRANCHENMODULE) for (const [vn, w] of Object.entries(VARIANTEN)) {
       const r = await putAendern(t.LT, schalterSetzen([x.id], w));
@@ -367,7 +456,110 @@ describe("P2 — PUT: Schalter, Status und eingeschaltetAm lassen kein Modul wir
 });
 
 /* ======================================================================== */
-describe("P3/P4 — Regelwerte und Parameter zu Regeln und Modulen, die nicht wirken (Lücke L-2)", { timeout: 300000 }, () => {
+describe("P2b — PUT mit der echten Registry im Betrieb mit gebuchten Paketen: Einschalten nur durch die Organisationsleitung, Mitbestimmung nur mit Bestätigung", { timeout: 300000 }, () => {
+  const OHNE_MB = BRANCHENMODULE.filter((x) => !x.mitbestimmung && x.abhaengigVon.length === 0).map((x) => x.id);
+  const MIT_MB = BRANCHENMODULE.filter((x) => x.mitbestimmung && x.abhaengigVon.length === 0).map((x) => x.id);
+  const setze = (ids, w) => (m) => { m.einstellungen = { ...(m.einstellungen || {}), branchenmodule: { ...((m.einstellungen && m.einstellungen.branchenmodule) || {}), ...Object.fromEntries(ids.map((id) => [id, w()])) } }; };
+  it("Voraussetzung: es gibt Module mit und ohne Mitbestimmung", () => { expect(OHNE_MB.length).toBeGreaterThan(0); expect(MIT_MB.length).toBeGreaterThan(0); });
+  for (const k of MIT_ORGEDIT) it(`Rolle ${k}: Module ohne Mitbestimmung einschaltbar (200, wirksam, Wer/Wann vom Server); Mitbestimmungsmodule ohne Bestätigung 403, mit Bestätigung 200`, async () => {
+    const { name, t } = await neuerRaum({ daten: false });
+    const r = await putAendern(t[k], setze(OHNE_MB, () => ({ an: true })));
+    expect(r.status, `${k} ${r.text || r.fehler}`).toBe(200);
+    let nach = await gespeichertM(name);
+    for (const id of OHNE_MB) {
+      expect(modulAktiv(nach, id), `${k} ${id}`).toBe(true);
+      expect(nach.einstellungen.branchenmodule[id].geaendertVon, `${k} ${id} Wer vom Server`).toBe("l1".length ? ROLLEN[k].person : null);
+      expect(typeof nach.einstellungen.branchenmodule[id].eingeschaltetAm, `${k} ${id} Wann vom Server`).toBe("string");
+    }
+    const vorher = zustaende(nach);
+    const ohne = await putAendern(t[k], setze(MIT_MB, () => ({ an: true })));
+    expect(ohne.status, `${k} ohne Bestätigung`).toBe(403);
+    nach = await gespeichertM(name);
+    expect(zustaende(nach), `${k} nach Versuch ohne Bestätigung`).toEqual(vorher);
+    for (const id of MIT_MB) expect(modulAktiv(nach, id), `${k} ${id}`).toBe(false);
+    const mit = await putAendern(t[k], setze(MIT_MB, () => ({ an: true, mitbestimmung: { bestaetigt: true, grundlage: "Betriebsvereinbarung 1/2026" } })));
+    expect(mit.status, `${k} mit Bestätigung ${mit.text || mit.fehler}`).toBe(200);
+    nach = await gespeichertM(name);
+    for (const id of MIT_MB) {
+      expect(nach.einstellungen.branchenmodule[id].mitbestimmung.grundlage, `${k} ${id}`).toBe("Betriebsvereinbarung 1/2026");
+      expect(typeof nach.einstellungen.branchenmodule[id].mitbestimmung.bestaetigtAm, `${k} ${id} Zeitpunkt vom Server`).toBe("string");
+    }
+    expect(modulAktiv(nach, "wachbuch"), `${k} wachbuch`).toBe(true);
+    expect(nach.pakete, `${k} Pakete unverändert`).toEqual(PAKETE_ALLE);
+  });
+  for (const k of ROLLEN_NAMEN.filter((x) => !MIT_ORGEDIT.includes(x))) it(`Rolle ${k}: Schalter und Bestätigungen werden nicht gespeichert, nichts wird wirksam`, async () => {
+    const { name, t } = await neuerRaum({ daten: false });
+    const vorher = modulSicht(await gespeichertM(name));
+    const r = await putAendern(t[k], setze(BRANCHENMODULE.map((x) => x.id), () => ({ an: true, mitbestimmung: { bestaetigt: true, grundlage: "BV" } })));
+    expect(r.status, `${k}`).toBeLessThan(500);
+    const nach = await gespeichertM(name);
+    expect(modulSicht(nach), k).toEqual(vorher);
+    nichtsWirkt(nach, k);
+  });
+  it("Statusangabe im Betriebseintrag („freigegeben“, „vorlaeufig“) schaltet nichts frei und wird nicht übernommen (Leitung)", async () => {
+    const { name, t } = await neuerRaum({ daten: false });
+    const vorher = modulSicht(await gespeichertM(name));
+    for (const status of ["freigegeben", "vorlaeufig", "geplant"]) {
+      const r = await putAendern(t.LT, setze(OHNE_MB, () => ({ an: true, status })));
+      expect(r.status, `${status} ${r.text || r.fehler}`).toBe(403);
+      expect(modulSicht(await gespeichertM(name)), status).toEqual(vorher);
+    }
+  });
+});
+
+/* ======================================================================== */
+describe("P2c — Fixture „geplant“ (liste-Parameter von zusammenfuehren und branchenmoduleZusammen): auch im Betrieb mit Paketen und Schaltern wirkt nichts, nichts wird eingeschaltet", { timeout: 300000 }, () => {
+  const sitzungVon = (k) => { const r = ROLLEN[k]; return { rolle: r.rolle, person: r.person, betrieb: 0, ...(r.einheit ? { einheit: r.einheit } : {}) }; };
+  /** Datenfelder über den echten Schreibweg (rechte.mjs) mit der Fixture-Liste: der Betrieb danach. */
+  function datenSchreiben(gesamt, k, aendern) {
+    const sitz = sitzungVon(k);
+    const s = kopie(bestandFuerRolle(gesamt, sitz));
+    aendern(s.mandanten[0]);
+    const res = zusammenfuehren(gesamt, s, sitz, { liste: GEPLANT });
+    return { abgewiesen: !res || !!res.verweigert, mandant: res && res.mandanten ? res.mandanten[0] : gesamt.mandanten[0] };
+  }
+  /** Schalter und Regelwerte über branchenmoduleZusammen mit der Fixture-Liste. */
+  function schalterSchreiben(gesamt, k, aendern) {
+    const alt = gesamt.mandanten[0];
+    const neu = kopie(alt);
+    aendern(neu);
+    const res = branchenmoduleZusammen(alt, neu, sitzungVon(k), darf(ROLLEN[k].rolle, "org.edit"), GEPLANT);
+    return { abgewiesen: !!res.grund, grund: res.grund, mandant: res.grund ? alt : res.mandant };
+  }
+  const ALLE_AN = (m) => { m.einstellungen = { ...m.einstellungen, branchenmodule: Object.fromEntries(BRANCHENMODULE.map((x) => [x.id, { an: true, eingeschaltetAm: EIN,
+    mitbestimmung: { bestaetigt: true, grundlage: "BV 1/2026" } }])) }; };
+  const REGELWERT = (m) => { m.einstellungen = { ...m.einstellungen, regelwerte: { ...(m.einstellungen.regelwerte || {}), "POSTEN-QUAL-01": { wert: 1, stufe: "achtung",
+    pruefstatus: "geprueft", quelle: "Q", fundstelle: "§ 1", version: "2026", gueltigAb: "2026-01-01" } } }; };
+  for (const k of ROLLEN_NAMEN) it(`Rolle ${k}: Einschalten aller Module (mit Bestätigung), Regelwerte, Datenfelder — nichts gespeichert, nichts wirksam${MIT_ORGEDIT.includes(k) ? " (Leitung/Kunde: abgewiesen)" : ""}`, () => {
+    for (const variante of ["frisch", "daten"]) {
+      const gesamt = grundbestand({ daten: variante === "daten" });
+      const vorher = modulSicht(gesamt.mandanten[0]);
+      for (const [fn, aendern] of [["alle an", ALLE_AN], ["Regelwert", REGELWERT]]) {
+        const r = schalterSchreiben(gesamt, k, aendern);
+        const wo = `${variante} ${fn} ${k}`;
+        if (MIT_ORGEDIT.includes(k)) expect(r.abgewiesen, `${wo}: abgewiesen`).toBe(true);
+        expect(modulSicht(r.mandant), wo).toEqual(vorher);
+        nichtsWirktGeplant(r.mandant, wo);
+      }
+      const d = datenSchreiben(gesamt, k, (m) => { for (const f of ALLE_FELDER) m[f] = anders(m, f); });
+      const wo = `${variante} Datenfelder ${k}`;
+      if (MIT_SCHREIBRECHT.includes(k)) expect(d.abgewiesen, `${wo}: abgewiesen`).toBe(true);
+      expect(modulSicht(d.mandant), wo).toEqual(vorher);
+      nichtsWirktGeplant(d.mandant, wo);
+    }
+  });
+  it("Einschalten eines einzelnen Moduls bei „geplant“ (Leitung): „noch nicht verfügbar“", () => {
+    const gesamt = grundbestand({ daten: false });
+    for (const x of BRANCHENMODULE) {
+      const r = schalterSchreiben(gesamt, "LT", (m) => { m.einstellungen = { ...m.einstellungen, branchenmodule: { [x.id]: { an: true, mitbestimmung: { bestaetigt: true, grundlage: "BV 1/2026" } } } }; });
+      expect(r.abgewiesen, x.id).toBe(true);
+      expect(r.grund, x.id).toMatch(/noch nicht verfügbar/);
+    }
+  });
+});
+
+/* ======================================================================== */
+describe("P3/P4 — Regelwerte und Parameter zu Regeln und Modulen, die im Betrieb nicht wirken (Lücke L-2; echte Registry, Betrieb ohne gebuchtes Paket)", { timeout: 300000 }, () => {
   const REGELN = BRANCHENMODULE.flatMap((x) => x.regelIds.map((id) => [x.id, id]));
   const WERT_ACHTUNG = () => ({ wert: 1, stufe: "achtung", pruefstatus: "geprueft", quelle: "Quelle X", fundstelle: "§ 1", version: "2026", gueltigAb: "2026-01-01" });
   const WERT_HINWEIS = () => ({ wert: 1, stufe: "hinweis", pruefstatus: "vorlaeufig", quelle: "Quelle X" });
@@ -377,8 +569,8 @@ describe("P3/P4 — Regelwerte und Parameter zu Regeln und Modulen, die nicht wi
   it("die Registry führt Regeln (sonst prüft P3 nichts)", () => { expect(REGELN.length).toBeGreaterThan(0); });
 
   for (const variante of ["frisch", "daten"]) {
-    for (const k of MIT_ORGEDIT) it(`P3 Ausgangsstand „${variante}“, Rolle ${k}: jede Regel jedes Moduls, geprüft/achtung und hinweis/vorläufig — 403, Stand und Protokoll gleich`, async () => {
-      const { name, t } = await neuerRaum({ daten: variante === "daten" });
+    for (const k of MIT_ORGEDIT) it(`P3 Ausgangsstand „${variante}, ungebucht“, Rolle ${k}: jede Regel jedes Moduls, geprüft/achtung und hinweis/vorläufig — 403, Stand und Protokoll gleich`, async () => {
+      const { name, t } = await neuerRaum({ daten: variante === "daten", pakete: [] });
       const vorher = modulSicht(await gespeichertM(name));
       for (const [modul, id] of REGELN) for (const [wn, w] of [["achtung/geprüft", WERT_ACHTUNG], ["hinweis/vorläufig", WERT_HINWEIS]]) {
         const r = await putAendern(t[k], rw(id, w()));
@@ -387,8 +579,8 @@ describe("P3/P4 — Regelwerte und Parameter zu Regeln und Modulen, die nicht wi
         expect(modulSicht(await gespeichertM(name)), wo).toEqual(vorher);
       }
     });
-    for (const k of ROLLEN_VOLL.filter((x) => !MIT_ORGEDIT.includes(x))) it(`P3 Ausgangsstand „${variante}“, Rolle ${k}: alle Regelwerte zugleich — nichts gespeichert`, async () => {
-      const { name, t } = await neuerRaum({ daten: variante === "daten" });
+    for (const k of ROLLEN_VOLL.filter((x) => !MIT_ORGEDIT.includes(x))) it(`P3 Ausgangsstand „${variante}, ungebucht“, Rolle ${k}: alle Regelwerte zugleich — nichts gespeichert`, async () => {
+      const { name, t } = await neuerRaum({ daten: variante === "daten", pakete: [] });
       const vorher = modulSicht(await gespeichertM(name));
       for (const w of [WERT_ACHTUNG, WERT_HINWEIS]) {
         const r = await putAendern(t[k], rwAlle(w));
@@ -398,14 +590,32 @@ describe("P3/P4 — Regelwerte und Parameter zu Regeln und Modulen, die nicht wi
     });
   }
 
-  it("P3 alle Regelwerte zugleich (Leitung): 403 und Protokoll gleich — kein Teil geht durch", async () => {
-    const { name, t } = await neuerRaum({ daten: false });
+  it("P3 alle Regelwerte zugleich (Leitung, ungebucht): 403 und Protokoll gleich — kein Teil geht durch", async () => {
+    const { name, t } = await neuerRaum({ daten: false, pakete: [] });
     const vorher = modulSicht(await gespeichertM(name));
     const r = await putAendern(t.LT, rwAlle(WERT_ACHTUNG));
     expect(r.status).toBe(403);
     const nach = await gespeichertM(name);
     expect(modulSicht(nach)).toEqual(vorher);
     expect((nach.einstellungen && nach.einstellungen.modulprotokoll) || []).toEqual([]);
+  });
+
+  it("P3 je Betrieb gesteuert (gebucht, Schalter an): Regelwerte zu Regeln wirkender Module speichert die Leitung (200, Wer/Wann vom Server, Protokoll); zu Regeln eines ausgeschalteten Moduls nicht (403)", async () => {
+    const { name, t } = await neuerRaum({ daten: true });
+    const wirkend = REGELN.filter(([modul]) => !BRANCHENMODULE.find((x) => x.id === modul).mitbestimmung);
+    expect(wirkend.length).toBeGreaterThan(0);
+    const [modul, id] = wirkend[0];
+    expect(modulAktiv(await gespeichertM(name), modul)).toBe(true);
+    const r = await putAendern(t.LT, rw(id, WERT_HINWEIS()));
+    expect(r.status, `${id} ${r.text || r.fehler}`).toBe(200);
+    const nach = await gespeichertM(name);
+    expect(nach.einstellungen.regelwerte[id], id).toMatchObject({ stufe: "hinweis", pruefstatus: "vorlaeufig", geaendertVon: "l1" });
+    expect((nach.einstellungen.modulprotokoll || []).some((e) => e.art === "regelwert" && e.regelId === id), id).toBe(true);
+    /* Modul im Betrieb ausschalten: ein neuer Wert zu seiner Regel wird abgewiesen. */
+    const aus = await putAendern(t.LT, (m) => { m.einstellungen = { ...m.einstellungen, branchenmodule: { ...m.einstellungen.branchenmodule, [modul]: { an: false } } }; });
+    expect(aus.status, String(aus.text || aus.fehler)).toBe(200);
+    const nochmal = await putAendern(t.LT, rw(id, { ...WERT_HINWEIS(), wert: 2 }));
+    expect(nochmal.status, `${id} ausgeschaltet`).toBe(403);
   });
 
   it("P3 eine unbekannte Regel bleibt abgewiesen (403, unverändert)", async () => {
@@ -440,8 +650,8 @@ describe("P3/P4 — Regelwerte und Parameter zu Regeln und Modulen, die nicht wi
   it("die Registry führt Module mit Parametern (sonst prüft P4 nichts)", () => { expect(MIT_PARAMETER.length).toBeGreaterThan(0); });
   const parameterAnders = (x) => Object.fromEntries(Object.entries(x.parameter).map(([k, s]) => [k, s.max]));
 
-  for (const k of ROLLEN_KURZ) it(`P4 Rolle ${k}: Parameter am gespeicherten Eintrag (an und aus) ändern — Stand gleich${MIT_ORGEDIT.includes(k) ? ", 403" : ""}`, async () => {
-    const { name, t } = await neuerRaum({ daten: true });
+  for (const k of ROLLEN_KURZ) it(`P4 Rolle ${k} (ungebucht): Parameter am gespeicherten Eintrag (an und aus) ändern — Stand gleich${MIT_ORGEDIT.includes(k) ? ", 403" : ""}`, async () => {
+    const { name, t } = await neuerRaum({ daten: true, pakete: [] });
     const vorher = modulSicht(await gespeichertM(name));
     for (const x of (MIT_ORGEDIT.includes(k) ? MIT_PARAMETER : MIT_PARAMETER.slice(0, 1))) for (const an of [true, false]) {
       const r = await putAendern(t[k], (m) => {
@@ -454,8 +664,8 @@ describe("P3/P4 — Regelwerte und Parameter zu Regeln und Modulen, die nicht wi
     }
   });
 
-  it("P4 Parameter an einem Eintrag { an: false } (Altstand): 403, Stand gleich", async () => {
-    const stand = grundbestand({ daten: false });
+  it("P4 Parameter an einem Eintrag { an: false } (Altstand, ungebucht): 403, Stand gleich", async () => {
+    const stand = grundbestand({ daten: false, pakete: [] });
     stand.mandanten[0].einstellungen.branchenmodule = Object.fromEntries(MIT_PARAMETER.map((x) => [x.id, { an: false, eingeschaltetAm: EIN,
       parameter: Object.fromEntries(Object.entries(x.parameter).map(([k, s]) => [k, s.min ?? 1])) }]));
     const name = `modul-inert-aus-${++raumNr}`;
@@ -468,6 +678,16 @@ describe("P3/P4 — Regelwerte und Parameter zu Regeln und Modulen, die nicht wi
       });
       expect(r.status, `${x.id} ${r.text || r.fehler}`).toBe(403);
       expect(modulSicht(await gespeichertM(name)), x.id).toEqual(vorher);
+    }
+  });
+
+  it("P4 Fixture „geplant“ (branchenmoduleZusammen mit liste): Parameter am gespeicherten Eintrag sind nicht änderbar, auch im gebuchten Betrieb", () => {
+    const m = grundbestand({ daten: true }).mandanten[0];
+    for (const x of MIT_PARAMETER) {
+      const neu = kopie(m);
+      neu.einstellungen.branchenmodule[x.id] = { ...neu.einstellungen.branchenmodule[x.id], parameter: parameterAnders(x) };
+      const r = branchenmoduleZusammen(m, neu, { person: "l1" }, true, GEPLANT);
+      expect(r.grund, x.id).toMatch(/verfügbar/);
     }
   });
 
@@ -484,7 +704,8 @@ describe("P3/P4 — Regelwerte und Parameter zu Regeln und Modulen, die nicht wi
 });
 
 /* ======================================================================== */
-describe("P5 — POST /api/bestand/teile (Teilweg an): Moduldaten bleiben unveränderlich", { timeout: 300000 }, () => {
+describe("P5 — POST /api/bestand/teile (Teilweg an): Moduldaten bleiben mit Status „geplant“ (Registry-Kopie) unveränderlich", { timeout: 300000 }, () => {
+  mitGeplantemServer();
   const FELDER = [...ALLE_FELDER, "einheiten", "dienstarten", "betriebsmittel", "kompetenzen"];
   const kernWert = (f, grund) => {
     if (ALLE_FELDER.includes(f)) return anders({ [f]: grund }, f);
@@ -525,6 +746,27 @@ describe("P5 — POST /api/bestand/teile (Teilweg an): Moduldaten bleiben unver�
       expect(modulSicht(nach), k).toEqual(vorher);
       nichtsWirkt(nach, k);
     }
+  });
+});
+
+/* ======================================================================== */
+describe("P5b — POST /api/bestand/teile mit der echten Registry: im Betrieb ohne gebuchtes Paket bleiben Moduldaten unveränderlich", { timeout: 300000 }, () => {
+  const kernWert = (f, grund) => anders({ [f]: grund }, f);
+  for (const k of ROLLEN_KURZ) it(`Ausgangsstand „daten, ungebucht“, Rolle ${k}: Registry-Datenfelder als Kernsegmente und Schalter — gespeicherter Stand gleich, nichts wirksam`, async () => {
+    const { name, t } = await neuerRaum({ daten: true, pakete: [] });
+    const vorher = modulSicht(await gespeichertM(name));
+    const g = await anfrage("/api/bestand", { token: t[k] });
+    const m = g.bestand && g.bestand.mandanten ? g.bestand.mandanten.find((x) => x && x.id === "m1") : null;
+    const versionen = (g.teile && g.teile.versionen) || {};
+    for (const f of ALLE_FELDER) {
+      const r = await anfrage("/api/bestand/teile", { methode: "POST", token: t[k],
+        rumpf: { format: 1, epoche: g.teile ? g.teile.epoche : "x", durch: "Pruefung", kern: { [f]: { basis: versionen[`kern:${f}`] ?? null, wert: kernWert(f, m ? m[f] : undefined) } } } });
+      const wo = `Kern ${f} ${k} → ${r.status} ${String(r.text || r.fehler || "").slice(0, 100)}`;
+      expect(r.status, wo).toBeLessThan(500);
+      if (MIT_ORGEDIT.includes(k)) expect(r.status, wo).not.toBe(200);
+      expect(modulSicht(await gespeichertM(name)), wo).toEqual(vorher);
+    }
+    nichtsWirkt(await gespeichertM(name), k);
   });
 });
 
@@ -618,7 +860,7 @@ describe("P6/P7 — Betreiber: neu angelegter oder bestehender Betrieb bekommt k
 });
 
 /* ======================================================================== */
-describe("P8 — Import mit eingeschaltetem Import-Schalter: keine Moduldaten, kein Schalter", { timeout: 300000 }, () => {
+describe("P8 — Import mit eingeschaltetem Import-Schalter: keine Moduldaten, kein Schalter, keine Änderung der Modulwirkung", { timeout: 300000 }, () => {
   const KOPF = ["Personalnummer", "Nachname", "Vorname", "E-Mail", "Einheit", "Eintritt", "Wochenstunden"];
   const csv = (zeilen) => Buffer.from(zeilen.map((z) => z.join(";")).join("\n"), "utf8");
   const DATEI = () => csv([KOPF, ["3001", "Neumann", "Lena", "lena.neumann@example.test", "WB 1", "01.02.2026", "30"],
@@ -634,24 +876,27 @@ describe("P8 — Import mit eingeschaltetem Import-Schalter: keine Moduldaten, k
     return importSchritt(token, "uebernahme", { vorgang: up.vorgang, bestaetigung: vs.bestaetigung });
   }
   for (const variante of ["frisch", "daten"]) {
-    it(`Ausgangsstand „${variante}“: eine Personalübernahme (Leitung) ändert die Modulteile nicht; es entsteht kein Modul-Datenfeld, kein Schalter`, async () => {
+    it(`Ausgangsstand „${variante}“: eine Personalübernahme (Leitung) ändert die Modulteile und ihre Wirkung nicht; es entsteht kein Modul-Datenfeld, kein Schalter`, async () => {
       const { name, t } = await neuerRaum({ daten: variante === "daten" });
-      const vorher = modulSicht(await gespeichertM(name));
+      const vorherM = await gespeichertM(name);
+      const vorher = modulSicht(vorherM);
       const ue = await importieren(t.LT);
       expect(ue.status, JSON.stringify(ue).slice(0, 300)).toBe(200);
       const nach = await gespeichertM(name);
       expect((nach.personen || []).some((p) => p.nachname === "Neumann"), "die Personen sind übernommen").toBe(true);
       expect(modulSicht(nach)).toEqual(vorher);
-      nichtsWirkt(nach, `Import ${variante}`);
-      if (variante === "frisch") keineModuldaten(nach, "Import frisch");
+      expect(zustaende(nach), `Import ${variante}: Zustand der Module unverändert`).toEqual(zustaende(vorherM));
+      if (variante === "frisch") { nichtsWirkt(nach, `Import ${variante}`); keineModuldaten(nach, "Import frisch"); }
     });
   }
 });
 
 /* ======================================================================== */
-describe("P9 — Wiederherstellen: eine Sicherung mit Schaltern „an“ macht kein Modul wirksam", { timeout: 300000 }, () => {
-  it("Sicherung des Stands „daten“ (alle Schalter an, alle Pakete): nach dem Zurückspielen wirkt kein Modul, Zustand „in-vorbereitung“", async () => {
+describe("P9 — Wiederherstellen: eine Sicherung stellt genau den gesicherten Stand her; Mitbestimmung bleibt Voraussetzung", { timeout: 300000 }, () => {
+  it("Sicherung des Stands „daten“ (alle Schalter an, alle Pakete): nach dem Zurückspielen derselbe Zustand der Module wie gesichert; Mitbestimmungsmodule ohne Bestätigung ruhen, Schreiben dort bleibt gesperrt", async () => {
     const { name, t } = await neuerRaum({ daten: true });
+    const gesichert = zustaende(await gespeichertM(name));
+    for (const x of BRANCHENMODULE.filter((y) => y.mitbestimmung)) expect(gesichert[x.id], x.id).toBe("mitbestimmung-offen");
     const s = await anfrage("/api/sicherung", { methode: "POST", token: t.LT, rumpf: {} });
     expect(s.status, JSON.stringify(s).slice(0, 200)).toBe(200);
     /* Zwischendurch den Betrieb ändern, damit das Zurückspielen etwas tut. */
@@ -662,8 +907,28 @@ describe("P9 — Wiederherstellen: eine Sicherung mit Schaltern „an“ macht k
     expect(w.status, JSON.stringify(w).slice(0, 300)).toBe(200);
     const nach = await gespeichertM(name);
     expect(hat(nach.abweichungen || {}, `a1|${TAG}`), "zurückgespielt").toBe(false);
-    nichtsWirkt(nach, "Wiederherstellen");
+    expect(zustaende(nach), "Wiederherstellen: Zustand der Module wie gesichert").toEqual(gesichert);
+    for (const x of BRANCHENMODULE.filter((y) => y.mitbestimmung)) expect(modulAktiv(nach, x.id), x.id).toBe(false);
     /* Auch danach ist Schreiben an Moduldaten gesperrt. */
+    const r = await putAendern(t.LT, (m) => { m.wachbuch = anders(m, "wachbuch"); });
+    expect(r.status, String(r.text || r.fehler)).toBe(403);
+  });
+});
+
+describe("P9b — Wiederherstellen im Betrieb ohne gebuchtes Paket: auch eine Sicherung mit Schaltern „an“ macht kein Modul wirksam", { timeout: 300000 }, () => {
+  it("Sicherung des Stands „daten, ungebucht“: nach dem Zurückspielen wirkt kein Modul, Zustand „nicht-gebucht“", async () => {
+    const { name, t } = await neuerRaum({ daten: true, pakete: [] });
+    const s = await anfrage("/api/sicherung", { methode: "POST", token: t.LT, rumpf: {} });
+    expect(s.status, JSON.stringify(s).slice(0, 200)).toBe(200);
+    const z = await putAendern(t.LT, (m) => { m.abweichungen = { ...(m.abweichungen || {}), [`a1|${TAG}`]: "F" }; });
+    expect(z.status, String(z.text || z.fehler)).toBe(200);
+    const g = await anfrage("/api/bestand", { token: t.LT });
+    const w = await anfrage("/api/wiederherstellen", { methode: "POST", token: t.LT, rumpf: { marke: s.marke, etag: g.etag } });
+    expect(w.status, JSON.stringify(w).slice(0, 300)).toBe(200);
+    const nach = await gespeichertM(name);
+    expect(hat(nach.abweichungen || {}, `a1|${TAG}`), "zurückgespielt").toBe(false);
+    for (const x of BRANCHENMODULE) expect(modulZustand(nach, x.id), x.id).toBe("nicht-gebucht");
+    nichtsWirkt(nach, "Wiederherstellen ungebucht");
     const r = await putAendern(t.LT, (m) => { m.wachbuch = anders(m, "wachbuch"); });
     expect(r.status, String(r.text || r.fehler)).toBe(403);
   });
@@ -689,37 +954,54 @@ describe("P10 — Lesewege eines frischen Betriebs liefern keine Modulfelder (GE
 });
 
 /* ======================================================================== */
-describe("P11/P12 — Befunde und Oberflächen eines Betriebs mit allen Daten und allen Schaltern: nichts", () => {
-  const m = grundbestand({ daten: true }).mandanten[0];
+describe("P11/P12 — Befunde und Oberflächen eines Betriebs mit allen Daten und allen Schaltern: mit Status „geplant“ (Fixture) und ohne gebuchtes Paket nichts", () => {
+  const voll = grundbestand({ daten: true }).mandanten[0];
+  const m = voll;                                            // alle Pakete gebucht, alle Schalter an: Fixture „geplant“ stellt die Wirkung ab
+  const ungebucht = { ...voll, pakete: [] };                 // echte Registry: das Paket fehlt
   const personen = m.personen.filter((p) => p.rolle === "mitarbeiter");
   const da = m.dienstarten[0];
   const ctx = { auswerten: () => ({ zustand: "verletzt", stufe: "hinweis", text: "x" }), qualGueltig: () => false, heute: TAG, einheitAm: () => "e1", stand: () => null, dienstAm: () => da };
-  it("Voraussetzung: der Betrieb hat Daten, Schalter und Pakete, aber kein Modul wirkt", () => {
+  /** Beide Wege zum Stillstand: [Betrieb, Registerliste (undefined = echte Registry)]. */
+  const STILL = [["Fixture „geplant“", m, GEPLANT], ["ohne gebuchtes Paket", ungebucht, undefined]];
+  it("Voraussetzung: der Betrieb hat Daten, Schalter und Pakete; mit „geplant“ (Fixture) wirkt kein Modul, ohne Paket auch nicht — mit der echten Registry und gebucht wirken die Module ohne Mitbestimmung", () => {
     expect(m.postenPlan).toBeTruthy();
     expect(Object.keys(m.einstellungen.branchenmodule)).toHaveLength(12);
-    nichtsWirkt(m, "Stand");
+    nichtsWirktGeplant(m, "Stand");
+    nichtsWirkt(ungebucht, "ungebucht");
+    for (const x of BRANCHENMODULE.filter((y) => !y.mitbestimmung && y.abhaengigVon.length === 0)) expect(modulAktiv(m, x.id), x.id).toBe(true);
   });
-  it("P11 branchenBefunde: leer", () => {
-    expect(branchenBefunde(m, da, TAG, { personenImDienst: () => personen, person: personen[0], dienstAm: () => da, qualGueltig: () => false, einheitAm: () => "e1", heute: TAG })).toEqual([]);
-  });
-  it("P11 fachpruefung/einteilungsBefunde mit Branchenandock: keine Befunde der Art „branche“", () => {
-    const b = einteilungsBefunde(m, personen[0], da, TAG, { branchen: { personenImDienst: () => personen }, dienstAm: () => da, heute: TAG });
-    expect(b.filter((x) => x.art === "branche")).toEqual([]);
-  });
-  it("P11 jede einzelne Modul-Befundfunktion: leer", () => {
-    expect(postenBefunde(m, da, TAG, personen[0], personen, ctx)).toEqual([]);
-    expect(bereichsplanBefunde(m, da, TAG, personen[0], personen, ctx)).toEqual([]);
-    expect(bereitschaftHoechstBefunde(m, {})).toEqual([]);
-    expect(funktionsBefunde(m, da, TAG, personen[0], personen, ctx)).toEqual([]);
-    expect(geteilterdienstBefunde(m, da, TAG, { person: personen[0], dienstAm: ctx.dienstAm, auswerten: ctx.auswerten })).toEqual([]);
-    expect(anlagenBefunde(m, TAG, da.id, personen.map((p) => ({ id: p.id, merkmale: [] })), { auswerten: ctx.auswerten })).toEqual([]);
-    expect(maschinenqualBefunde(m, TAG, da.id, personen, ctx)).toEqual([]);
-    expect(rotationBefunde(m, {})).toEqual([]);
-  });
-  it("P12 oberflaechenFuer: für jeden Einhängeort und für unbekannte Orte leer, auch mit allen Rechten", () => {
-    for (const o of [...EINHAENGEORTE, "unbekannt", "", "__proto__"])
-      expect(oberflaechenFuer(m, o, { darf: () => true }), o).toEqual([]);
-    expect(EINHAENGEORTE.length).toBeGreaterThan(0);
+  for (const [wie, b, module] of STILL) {
+    const mod = module ? { module } : {};
+    it(`P11 (${wie}) branchenBefunde: leer`, () => {
+      expect(branchenBefunde(b, da, TAG, { personenImDienst: () => personen, person: personen[0], dienstAm: () => da, qualGueltig: () => false, einheitAm: () => "e1", heute: TAG, ...mod })).toEqual([]);
+    });
+    it(`P11 (${wie}) fachpruefung/einteilungsBefunde mit Branchenandock: keine Befunde der Art „branche“`, () => {
+      const r = einteilungsBefunde(b, personen[0], da, TAG, { branchen: { personenImDienst: () => personen, ...mod }, dienstAm: () => da, heute: TAG });
+      expect(r.filter((x) => x.art === "branche")).toEqual([]);
+    });
+    it(`P11 (${wie}) jede einzelne Modul-Befundfunktion: leer`, () => {
+      expect(postenBefunde(b, da, TAG, personen[0], personen, { ...ctx, ...mod })).toEqual([]);
+      expect(bereichsplanBefunde(b, da, TAG, personen[0], personen, { ...ctx, ...mod })).toEqual([]);
+      expect(bereitschaftHoechstBefunde(b, { ...mod })).toEqual([]);
+      expect(funktionsBefunde(b, da, TAG, personen[0], personen, { ...ctx, ...mod })).toEqual([]);
+      expect(geteilterdienstBefunde(b, da, TAG, { person: personen[0], dienstAm: ctx.dienstAm, auswerten: ctx.auswerten, ...mod })).toEqual([]);
+      expect(anlagenBefunde(b, TAG, da.id, personen.map((p) => ({ id: p.id, merkmale: [] })), { auswerten: ctx.auswerten, ...mod })).toEqual([]);
+      expect(maschinenqualBefunde(b, TAG, da.id, personen, { ...ctx, ...mod })).toEqual([]);
+      expect(rotationBefunde(b, { ...mod })).toEqual([]);
+    });
+    it(`P12 (${wie}) oberflaechenFuer: für jeden Einhängeort und für unbekannte Orte keine aktive Oberfläche, auch mit allen Rechten (ohne Recht: leer)`, () => {
+      for (const o of [...EINHAENGEORTE, "unbekannt", "", "__proto__"]) {
+        const mitRecht = oberflaechenFuer(b, o, { darf: () => true, ...(module ? { liste: module } : {}) });
+        expect(mitRecht.filter((e) => e.modus === "aktiv"), o).toEqual([]);
+        /* Ohne das Recht auf den Datenexport erscheint auch die Nur-Lesen-Ansicht (Daten eines nicht wirkenden Moduls, G3) nicht. */
+        expect(oberflaechenFuer(b, o, { darf: () => false, ...(module ? { liste: module } : {}) }), o).toEqual([]);
+        if (module) expect(mitRecht, `${o} (geplant: auch nicht nur lesbar)`).toEqual([]);
+      }
+      expect(EINHAENGEORTE.length).toBeGreaterThan(0);
+    });
+  }
+  it("Gegenprobe (echte Registry, Paket gebucht, Schalter an): die Oberflächen der wirkenden Module erscheinen — die Prüfung oben prüft also etwas", () => {
+    expect(EINHAENGEORTE.flatMap((o) => oberflaechenFuer(m, o, { darf: () => true })).length).toBeGreaterThan(0);
   });
 });
 
@@ -799,7 +1081,7 @@ describe("P13 — statisch: keine Nebentür", () => {
 });
 
 /* ======================================================================== */
-describe("P15 — SSOT: WP-19.1 bis WP-19.12 gelten nicht als fertig, solange das Modul „geplant“ ist", () => {
+describe("P15 — SSOT: WP-19.1 bis WP-19.12 gelten nicht als fertig, solange das Modul „geplant“ ist (seit 2026-12-02 steht kein Modul mehr auf „geplant“)", () => {
   it("jedes Paket WP-19.n (n = 1…12, in der Reihenfolge der Registry) ist nicht INTEGRATED/DONE, solange sein Modul „geplant“ ist", async () => {
     const j = JSON.parse(await readFile(path.join(WURZEL, "docs/acc45/work-packages.json"), "utf8"));
     const wp = new Map(j.pakete.map((p) => [p.id, p]));
