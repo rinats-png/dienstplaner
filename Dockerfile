@@ -62,6 +62,9 @@ ENV NODE_ENV=production \
     PORT=3000 \
     CENTRIC_DATEN=/data \
     CENTRIC_ABLAGE=dateien
+# Bild-Scan 2026-12-02: libcrypto3/libssl3 3.5.9-r0 mit HIGH CVE-2026-107494 (Fix 3.5.10-r0), das Basisbild
+# (node:22-alpine, Stand 2026-11-12) enthaelt ihn noch. Nur diese beiden Pakete anheben; entfaellt, sobald das Basisbild neu ist.
+RUN apk upgrade --no-cache libcrypto3 libssl3
 WORKDIR /app
 
 COPY --from=laufzeit /app/node_modules ./node_modules
