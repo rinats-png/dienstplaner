@@ -1,0 +1,5 @@
+# Modell C (Vorveroeffentlichung): genau EINE Regel. Eingespielt von einrichten.sh nach /etc/sudoers.d/centric-vorab
+# (Platzhalter werden dort ersetzt, visudo -cf, 0440). Keine Argument-Platzhalter noetig: das Skript prueft seine
+# Argumente selbst (64 Hex, optional --trocken). Entfernen = Website-Autonomie sofort aus.
+Defaults!@LIB_VERZ@/vorab-website.sh env_reset
+@BETRIEB_BENUTZER@ ALL=(root) NOPASSWD: @LIB_VERZ@/vorab-website.sh

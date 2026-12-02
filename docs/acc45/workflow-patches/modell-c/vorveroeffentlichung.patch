@@ -1,0 +1,466 @@
+diff --git a/.github/workflows/vorveroeffentlichung.yml b/.github/workflows/vorveroeffentlichung.yml
+new file mode 100644
+--- /dev/null
++++ b/.github/workflows/vorveroeffentlichung.yml
+@@ -0,0 +1,461 @@
++# Vorveröffentlichung (Modell C): autonome Auslieferung von App und Website auf den EINEN Server,
++# nur solange der Server in der Phase „vorveroeffentlichung“ steht (root-eigene Phasendatei, Forced Command).
++#
++# NUR ALS TEXT VORBEREITET (docs/acc45/workflow-patches/modell-c/). Der Betreiber übernimmt die Datei als
++# .github/workflows/vorveroeffentlichung.yml (Betreiberpaket P-1). Bis dahin wirkt nichts davon.
++#
++# Auslöser: Merge einer Änderung an docs/acc45/vorab/AUSLIEFERUNG.json nach integration/release-v4 (kein main nötig,
++# kein workflow_dispatch). Grenzen (per Prüfung festgenagelt, pruefungen/modell-c-workflow.test.js):
++#   - Quelle: Commit der ersten Elternkette von integration/release-v4 ODER exakter Eintrag in docs/acc45/releases/vorab-quellen.txt
++#     (CODEOWNERS); kein Rückschritt hinter den aktiven Stand (außer Allowlist); CI des Quell-Commits grün
++#     (benannte Gate-Jobs, alle abgeschlossen und erfolgreich).
++#   - Bau ohne Repository-Code-Schritte (kein npm), ohne Cache, einziges Schreibrecht packages; Prüfung des Bilds per
++#     Digest in einem eigenen Job nur mit Leserechten.
++#   - Website nur als im Lauf aus dem Quell-Commit gebautes Archiv (website/archiv-bauen.sh), Artefakt dieses Laufs.
++#   - Umgebung nur vorveroeffentlichung; nie die Umgebung der Kundenauslieferung, nie DEPLOY_*-Namen.
++#   - ausliefern-vorab: kein Checkout, kein npm, kein uses:; Eingaben nur über env:; kein Ausdruck in run:.
++#   - alle Actions mit SHA gepinnt, dieselben wie in deploy.yml.
++name: Vorveröffentlichung
++
++on:
++  push:
++    branches: ["integration/release-v4"]
++    paths: ["docs/acc45/vorab/AUSLIEFERUNG.json"]
++
++permissions:
++  contents: read
++
++concurrency:
++  group: vorveroeffentlichung
++  cancel-in-progress: false
++
++env:
++  BILD: ghcr.io/${{ github.repository }}
++  VITE_ANWENDUNG_URL: ${{ vars.VITE_ANWENDUNG_URL || 'https://app.centric-dienstplanung.de' }}
++  VITE_KONTAKT_MAIL: ${{ vars.VITE_KONTAKT_MAIL || 'info@centric-dienstplanung.de' }}
++
++jobs:
++  # Phase und aktiver Stand am Server (nur lesen: Befehl „phase“ des Forced Command).
++  stand-vorab:
++    if: ${{ github.ref == 'refs/heads/integration/release-v4' }}
++    permissions:
++      contents: read
++    runs-on: ubuntu-latest
++    timeout-minutes: 5
++    environment: vorveroeffentlichung
++    env:
++      VORAB_USER: ${{ vars.VORAB_USER }}
++    outputs:
++      aktiv: ${{ steps.lesen.outputs.aktiv }}
++    steps:
++      - name: SSH-Zugang (eigener Schlüssel und festgelegter Host-Schlüssel)
++        env:
++          SCHLUESSEL: ${{ secrets.VORAB_SSH_KEY }}
++          HOSTS: ${{ secrets.VORAB_KNOWN_HOSTS }}
++        run: |
++          set -euo pipefail
++          [[ -n "$SCHLUESSEL" && -n "$HOSTS" ]] || { echo "::error::VORAB_SSH_KEY oder VORAB_KNOWN_HOSTS fehlt"; exit 1; }
++          install -d -m 700 ~/.ssh
++          printf '%s\n' "$SCHLUESSEL" > ~/.ssh/vorab && chmod 600 ~/.ssh/vorab
++          printf '%s\n' "$HOSTS" > ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
++
++      - name: Phase und aktiven Stand lesen
++        id: lesen
++        env:
++          VORAB_HOST: ${{ secrets.VORAB_HOST }}
++        run: |
++          set -euo pipefail
++          [[ "$VORAB_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ && -n "$VORAB_HOST" ]] || { echo "::error::VORAB_USER/VORAB_HOST fehlt oder ungültig"; exit 1; }
++          aus="$(ssh -i ~/.ssh/vorab -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts -o BatchMode=yes "$VORAB_USER@$VORAB_HOST" phase)"
++          printf '%s\n' "$aus"
++          grep -qx "Phase: vorveroeffentlichung" <<<"$aus" || { echo "::error::Server nicht in der Phase vorveroeffentlichung"; exit 1; }
++          aktiv="$(sed -n 's/^Aktiv-Commit: \([0-9a-f]\{40\}\|keiner\)$/\1/p' <<<"$aus")"
++          [[ -n "$aktiv" ]] || { echo "::error::aktiver Stand nicht lesbar"; exit 1; }
++          echo "aktiv=$aktiv" >>"$GITHUB_OUTPUT"
++
++      - name: Schlüssel entfernen
++        if: always()
++        run: rm -f ~/.ssh/vorab
++
++  # Auftrag lesen, Quelle und CI des Quell-Commits prüfen.
++  quelle-vorab:
++    needs: [stand-vorab]
++    if: ${{ github.ref == 'refs/heads/integration/release-v4' }}
++    permissions:
++      contents: read
++      checks: read
++    runs-on: ubuntu-latest
++    timeout-minutes: 10
++    outputs:
++      commit: ${{ steps.quelle.outputs.commit }}
++      app: ${{ steps.auftrag.outputs.app }}
++      website: ${{ steps.auftrag.outputs.website }}
++      trocken: ${{ steps.auftrag.outputs.trocken }}
++    steps:
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
++        with:
++          persist-credentials: false
++          fetch-depth: 0
++
++      - name: Auftrag lesen (docs/acc45/vorab/AUSLIEFERUNG.json)
++        id: auftrag
++        run: |
++          set -euo pipefail
++          a="docs/acc45/vorab/AUSLIEFERUNG.json"
++          [[ -f "$a" ]] || { echo "::error::$a fehlt"; exit 1; }
++          q="$(jq -r '.quelle_commit // empty' "$a")"
++          for f in app website trocken; do
++            w="$(jq -r --arg f "$f" '.[$f] | if type == "boolean" then tostring else "ungueltig" end' "$a")"
++            [[ "$w" == "true" || "$w" == "false" ]] || { echo "::error::$f muss true oder false sein"; exit 1; }
++            echo "$f=$w" >>"$GITHUB_OUTPUT"
++          done
++          [[ "$q" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::quelle_commit ist kein voller Commit (40 hex)"; exit 1; }
++          echo "quelle=$q" >>"$GITHUB_OUTPUT"
++
++      - name: Quelle prüfen (Integration oder Allowlist, kein Rückschritt)
++        id: quelle
++        env:
++          QUELLE: ${{ steps.auftrag.outputs.quelle }}
++          AKTIV: ${{ needs.stand-vorab.outputs.aktiv }}
++        run: |
++          set -euo pipefail
++          [[ "$QUELLE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Quelle ungültig"; exit 1; }
++          [[ "$AKTIV" =~ ^([0-9a-f]{40}|keiner)$ ]] || { echo "::error::aktiver Stand ungültig"; exit 1; }
++          git cat-file -e "${QUELLE}^{commit}" || { echo "::error::Commit nicht im Repository"; exit 1; }
++          liste="docs/acc45/releases/vorab-quellen.txt"
++          # Ohne „grep -q“ in Pipelines: unter pipefail bekäme der Schreiber sonst SIGPIPE (legitime Quelle abgewiesen).
++          erlaubt() { [[ -f "$liste" ]] && grep -v '^[[:space:]]*#' "$liste" | grep -Fx -- "$1" >/dev/null; }
++          # Nur Commits der ersten Elternkette (Merge-Commits und direkte Commits der Integration), nie Zwischen-Commits
++          # eines per Merge eingebrachten PR-Zweigs. Erst vollständig in eine Datei, dann suchen.
++          kette="$(mktemp)"
++          git rev-list --first-parent refs/remotes/origin/integration/release-v4 >"$kette"
++          if grep -Fx -- "$QUELLE" "$kette" >/dev/null; then
++            echo "Quelle liegt auf der ersten Elternkette von integration/release-v4"
++          elif erlaubt "$QUELLE"; then
++            echo "Quelle steht in $liste"
++          else
++            echo "::error::Quelle liegt weder auf der ersten Elternkette von integration/release-v4 noch in $liste"; exit 1
++          fi
++          if [[ "$AKTIV" != "keiner" && "$AKTIV" != "$QUELLE" ]] && ! erlaubt "$QUELLE"; then
++            git cat-file -e "${AKTIV}^{commit}" || { echo "::error::aktiver Commit unbekannt — Rückschritt nicht prüfbar"; exit 1; }
++            untergrenze="$AKTIV"
++            # Aktiver Stand aus der Allowlist: Untergrenze ist sein gemeinsamer Stand mit der Integration.
++            if erlaubt "$AKTIV"; then untergrenze="$(git merge-base "$AKTIV" refs/remotes/origin/integration/release-v4)"; fi
++            git merge-base --is-ancestor "$untergrenze" "$QUELLE" || { echo "::error::Rückschritt: Quelle liegt hinter dem aktiven Stand"; exit 1; }
++          fi
++          echo "commit=$QUELLE" >>"$GITHUB_OUTPUT"
++
++      - name: CI des Quell-Commits grün (benannte Gate-Jobs)
++        env:
++          GH_TOKEN: ${{ github.token }}
++          QUELLE: ${{ steps.quelle.outputs.commit }}
++        run: |
++          set -euo pipefail
++          # Die Jobs dieses Workflows selbst zählen nicht (falls die Quelle der Auftrags-Commit ist).
++          laeufe="$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$QUELLE/check-runs?per_page=100" --jq '.check_runs[] | "\(.name)\t\(.status)\t\(.conclusion)"' \
++            | awk -F'\t' '$1 !~ /^(stand|quelle|bild|pruefen|website|ausliefern|smoke)-vorab$/')"
++          printf '%s\n' "$laeufe"
++          offen="$(awk -F'\t' '$2 != "completed"' <<<"$laeufe")"
++          [[ -z "$offen" ]] || { echo "::error::CI des Quell-Commits ist nicht abgeschlossen"; exit 1; }
++          for job in pruefen-a pruefen-b pruefen-c browser-abnahme abhaengigkeiten geheimnisse interne-pruefung muster; do
++            treffer="$(awk -F'\t' -v j="$job" '$1 == j || $1 ~ ("/ " j "$")' <<<"$laeufe")"
++            [[ -n "$treffer" ]] || { echo "::error::Gate-Job $job fehlt für den Quell-Commit"; exit 1; }
++            [[ -z "$(awk -F'\t' '$3 != "success"' <<<"$treffer")" ]] || { echo "::error::Gate-Job $job nicht erfolgreich"; exit 1; }
++          done
++
++  # Bau und Push: einmal, ohne Repository-Code-Schritte, ohne Cache; einziges Schreibrecht des Workflows.
++  bild-vorab:
++    needs: [quelle-vorab]
++    if: ${{ needs.quelle-vorab.outputs.app == 'true' && github.ref == 'refs/heads/integration/release-v4' }}
++    permissions:
++      contents: read
++      packages: write
++    runs-on: ubuntu-latest
++    timeout-minutes: 20
++    outputs:
++      digest: ${{ steps.push.outputs.digest }}
++    steps:
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
++        with:
++          persist-credentials: false
++          ref: ${{ needs.quelle-vorab.outputs.commit }}
++
++      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
++
++      - name: Kennzeichen (nur vorab-<Quell-Commit>, kein latest; Label revision = Quell-Commit)
++        id: meta
++        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
++        with:
++          images: ${{ env.BILD }}
++          tags: |
++            type=raw,value=vorab-${{ needs.quelle-vorab.outputs.commit }}
++          labels: |
++            org.opencontainers.image.revision=${{ needs.quelle-vorab.outputs.commit }}
++          flavor: |
++            latest=false
++
++      - name: GHCR anmelden
++        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
++        with:
++          registry: ghcr.io
++          username: ${{ github.actor }}
++          password: ${{ secrets.GITHUB_TOKEN }}
++
++      - name: Bild bauen und nach GHCR laden
++        id: push
++        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
++        with:
++          context: .
++          push: true
++          no-cache: true
++          tags: ${{ steps.meta.outputs.tags }}
++          labels: ${{ steps.meta.outputs.labels }}
++          build-args: |
++            VITE_ANWENDUNG_URL=${{ env.VITE_ANWENDUNG_URL }}
++            VITE_KONTAKT_MAIL=${{ env.VITE_KONTAKT_MAIL }}
++
++      - name: Digest und Commit in die Zusammenfassung
++        env:
++          DIGEST: ${{ steps.push.outputs.digest }}
++          QUELLE: ${{ needs.quelle-vorab.outputs.commit }}
++        run: |
++          set -euo pipefail
++          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::kein gültiger Digest vom Push"; exit 1; }
++          {
++            echo "### Vorab-Bild"
++            echo ""
++            echo "| Digest | Commit | Ref |"
++            echo "|---|---|---|"
++            echo "| \`$DIGEST\` | \`$QUELLE\` | \`$GITHUB_REF\` |"
++          } >>"$GITHUB_STEP_SUMMARY"
++
++  # Prüfung des gepushten Bilds per Digest, nur mit Leserechten.
++  pruefen-vorab:
++    needs: [quelle-vorab, bild-vorab]
++    if: ${{ needs.quelle-vorab.outputs.app == 'true' && github.ref == 'refs/heads/integration/release-v4' }}
++    permissions:
++      contents: read
++      packages: read
++    runs-on: ubuntu-latest
++    timeout-minutes: 20
++    steps:
++      - name: GHCR anmelden (nur lesen)
++        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
++        with:
++          registry: ghcr.io
++          username: ${{ github.actor }}
++          password: ${{ secrets.GITHUB_TOKEN }}
++
++      - name: Bild per Digest ziehen, Label revision = Quell-Commit
++        env:
++          DIGEST: ${{ needs.bild-vorab.outputs.digest }}
++          QUELLE: ${{ needs.quelle-vorab.outputs.commit }}
++        run: |
++          set -euo pipefail
++          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$QUELLE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Digest oder Commit ungültig"; exit 1; }
++          docker pull "${BILD}@${DIGEST}"
++          label="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "${BILD}@${DIGEST}")"
++          [[ "$label" == "$QUELLE" ]] || { echo "::error::Label revision ($label) ist nicht der Quell-Commit ($QUELLE)"; exit 1; }
++
++      - name: Container starten (gehärtet wie auf dem Server)
++        env:
++          DIGEST: ${{ needs.bild-vorab.outputs.digest }}
++        run: |
++          set -euo pipefail
++          docker run -d --name centric-pruefung -p 127.0.0.1:3000:3000 \
++            -e CENTRIC_ADMIN=ci-geheim -e CENTRIC_PFEFFER=ci-pfeffer-nur-zum-pruefen \
++            -e CENTRIC_SELBSTSTART=true \
++            -e CENTRIC_DEMO=true \
++            -e CENTRIC_BASIS=http://127.0.0.1:3000 \
++            -e CENTRIC_VERTRAUTE_PROXYS=127.0.0.1,::1,172.16.0.0/12 \
++            --user 1000:1000 --read-only --tmpfs /tmp --cap-drop ALL \
++            -e CENTRIC_ZUSTAND=/zustand --tmpfs /zustand:uid=1000,gid=1000,mode=0700 \
++            --security-opt no-new-privileges:true --memory 512m \
++            "${BILD}@${DIGEST}"
++          for i in $(seq 1 30); do
++            curl -sf http://127.0.0.1:3000/gesund >/dev/null && break
++            sleep 1
++          done
++          curl -sf http://127.0.0.1:3000/gesund
++
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
++        with:
++          persist-credentials: false
++          ref: ${{ needs.quelle-vorab.outputs.commit }}
++
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
++        with:
++          node-version: "22"
++          cache: npm
++      - run: npm ci
++
++      - name: Rechteprüfung gegen den Container
++        run: npm run pruefung:rechte
++        env:
++          CENTRIC_BASIS: http://127.0.0.1:3000
++          CENTRIC_ADMIN: ci-geheim
++          CENTRIC_HERKUNFT: 10.9.8.9
++
++      - name: Container-Logs (bei Fehler)
++        if: failure()
++        run: docker logs centric-pruefung
++
++  # Website: Archiv aus GENAU dem geprüften Quell-Commit bauen (website/archiv-bauen.sh dieses Commits: bricht bei
++  # Abweichung von website/DIST-SHA256 ab) und als Artefakt dieses Laufs weitergeben. Keine freie Summe, kein Zweig.
++  website-vorab:
++    needs: [quelle-vorab]
++    if: ${{ needs.quelle-vorab.outputs.website == 'true' && github.ref == 'refs/heads/integration/release-v4' }}
++    permissions:
++      contents: read
++    runs-on: ubuntu-latest
++    timeout-minutes: 10
++    outputs:
++      sha256: ${{ steps.bau.outputs.sha256 }}
++    steps:
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
++        with:
++          persist-credentials: false
++          ref: ${{ needs.quelle-vorab.outputs.commit }}
++
++      - name: Website-Archiv aus dem Quell-Commit bauen
++        id: bau
++        env:
++          QUELLE: ${{ needs.quelle-vorab.outputs.commit }}
++        run: |
++          set -euo pipefail
++          [[ -f website/archiv-bauen.sh ]] || { echo "::error::website/archiv-bauen.sh fehlt im Quell-Commit"; exit 1; }
++          aus="$(bash website/archiv-bauen.sh "$RUNNER_TEMP/website")"
++          printf '%s\n' "$aus"
++          archiv="$(sed -n 's/^ARCHIV=//p' <<<"$aus")"
++          summe="$(sed -n 's/^ARCHIV_SHA256=//p' <<<"$aus")"
++          commit="$(sed -n 's/^QUELL_COMMIT=//p' <<<"$aus")"
++          [[ "$summe" =~ ^[0-9a-f]{64}$ && -f "$archiv" ]] || { echo "::error::Archiv oder Summe fehlt"; exit 1; }
++          [[ "$commit" == "$QUELLE" ]] || { echo "::error::Archiv gehört nicht zum Quell-Commit"; exit 1; }
++          [[ "$(sha256sum "$archiv" | cut -d' ' -f1)" == "$summe" ]] || { echo "::error::Summe passt nicht zum Archiv"; exit 1; }
++          install -D -m 644 "$archiv" "$RUNNER_TEMP/artefakt/centric-website-dist.tgz"
++          echo "sha256=$summe" >>"$GITHUB_OUTPUT"
++
++      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
++        with:
++          name: vorab-website
++          path: ${{ runner.temp }}/artefakt/centric-website-dist.tgz
++          retention-days: 3
++          if-no-files-found: error
++
++  ausliefern-vorab:
++    needs: [stand-vorab, quelle-vorab, bild-vorab, pruefen-vorab, website-vorab]
++    # Nie nach Fehler oder Abbruch, nie außerhalb der Integration; App nur mit geprüftem Bild, Website nur mit Vergleich.
++    if: ${{ !cancelled() && github.ref == 'refs/heads/integration/release-v4' && needs.quelle-vorab.result == 'success' && (needs.quelle-vorab.outputs.app != 'true' || (needs.bild-vorab.result == 'success' && needs.pruefen-vorab.result == 'success')) && (needs.quelle-vorab.outputs.website != 'true' || needs.website-vorab.result == 'success') }}
++    permissions:
++      contents: read
++      actions: read   # nur zum Holen des Website-Artefakts dieses Laufs (gh run download)
++    runs-on: ubuntu-latest
++    timeout-minutes: 25
++    environment: vorveroeffentlichung
++    concurrency:
++      group: vorveroeffentlichung-ausliefern
++      cancel-in-progress: false
++    env:
++      APP: ${{ needs.quelle-vorab.outputs.app }}
++      WEBSITE: ${{ needs.quelle-vorab.outputs.website }}
++      TROCKEN: ${{ needs.quelle-vorab.outputs.trocken }}
++      GEBAUT_COMMIT: ${{ needs.quelle-vorab.outputs.commit }}
++      GEBAUT_DIGEST: ${{ needs.bild-vorab.outputs.digest }}
++      WEBSITE_SHA256: ${{ needs.website-vorab.outputs.sha256 }}
++      VORAB_USER: ${{ vars.VORAB_USER }}
++    steps:
++      - name: Eingaben prüfen (Digest, Commit, Website-Summe)
++        run: |
++          set -euo pipefail
++          [[ "$TROCKEN" == "true" || "$TROCKEN" == "false" ]] || { echo "::error::trocken unbekannt"; exit 1; }
++          [[ "$APP" == "true" || "$APP" == "false" ]] || { echo "::error::app unbekannt"; exit 1; }
++          [[ "$WEBSITE" == "true" || "$WEBSITE" == "false" ]] || { echo "::error::website unbekannt"; exit 1; }
++          [[ "$VORAB_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "::error::Variable VORAB_USER fehlt oder ist ungültig"; exit 1; }
++          if [[ "$APP" == "true" ]]; then
++            # Nur das in DIESEM Lauf gebaute und geprüfte Bild (Bindung Lauf ↔ Commit ↔ Digest).
++            [[ "$GEBAUT_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::kein in diesem Lauf gebautes Bild"; exit 1; }
++            [[ "$GEBAUT_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Quell-Commit fehlt"; exit 1; }
++          fi
++          if [[ "$WEBSITE" == "true" ]]; then
++            [[ "$WEBSITE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::keine verglichene Website-Summe"; exit 1; }
++          fi
++          [[ "$APP" == "true" || "$WEBSITE" == "true" ]] || { echo "::error::weder App noch Website angefordert"; exit 1; }
++          # Erst nach allen Prüfungen weitergeben.
++          if [[ "$APP" == "true" ]]; then
++            echo "APP_DIGEST=$GEBAUT_DIGEST" >>"$GITHUB_ENV"
++            echo "APP_COMMIT=$GEBAUT_COMMIT" >>"$GITHUB_ENV"
++          fi
++
++      # Website-Archiv dieses Laufs holen (gh, kein Repository-Code) und gegen die Summe des Bau-Jobs prüfen.
++      - name: Website-Archiv dieses Laufs holen
++        if: ${{ env.WEBSITE == 'true' }}
++        env:
++          GH_TOKEN: ${{ github.token }}
++        run: |
++          set -euo pipefail
++          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n vorab-website -D "$RUNNER_TEMP/website"
++          [[ "$(sha256sum "$RUNNER_TEMP/website/centric-website-dist.tgz" | cut -d' ' -f1)" == "$WEBSITE_SHA256" ]] || { echo "::error::Archiv ≠ Summe des Bau-Jobs"; exit 1; }
++
++      - name: SSH-Zugang (eigener Schlüssel und festgelegter Host-Schlüssel)
++        env:
++          SCHLUESSEL: ${{ secrets.VORAB_SSH_KEY }}
++          HOSTS: ${{ secrets.VORAB_KNOWN_HOSTS }}
++        run: |
++          set -euo pipefail
++          [[ -n "$SCHLUESSEL" && -n "$HOSTS" ]] || { echo "::error::VORAB_SSH_KEY oder VORAB_KNOWN_HOSTS fehlt"; exit 1; }
++          install -d -m 700 ~/.ssh
++          printf '%s\n' "$SCHLUESSEL" > ~/.ssh/vorab && chmod 600 ~/.ssh/vorab
++          printf '%s\n' "$HOSTS" > ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
++
++      - name: vorab-ausliefern.sh am Server (Forced Command, Phasen-Schloss)
++        env:
++          VORAB_HOST: ${{ secrets.VORAB_HOST }}
++        run: |
++          set -euo pipefail
++          [[ -n "$VORAB_HOST" ]] || { echo "::error::Secret VORAB_HOST fehlt"; exit 1; }
++          zusatz=""
++          [[ "$TROCKEN" == "true" ]] && zusatz=" --trocken"
++          senden() { # $1 Befehl, $2 Datei für die Standardeingabe (sonst leer)
++            echo "Befehl: $1"
++            ssh -i ~/.ssh/vorab -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
++              -o UserKnownHostsFile=~/.ssh/known_hosts -o BatchMode=yes \
++              "$VORAB_USER@$VORAB_HOST" "$1" <"${2:-/dev/null}"
++          }
++          senden "phase"
++          if [[ "$APP" == "true" ]]; then senden "app ${APP_DIGEST} ${APP_COMMIT}${zusatz}"; fi
++          if [[ "$WEBSITE" == "true" ]]; then senden "website ${WEBSITE_SHA256}${zusatz}" "$RUNNER_TEMP/website/centric-website-dist.tgz"; fi
++
++      - name: Schlüssel entfernen
++        if: always()
++        run: rm -f ~/.ssh/vorab
++
++  smoke-vorab:
++    needs: [quelle-vorab, ausliefern-vorab]
++    if: ${{ needs.quelle-vorab.outputs.trocken == 'false' && needs.quelle-vorab.outputs.app == 'true' && github.ref == 'refs/heads/integration/release-v4' }}
++    permissions:
++      contents: read
++    runs-on: ubuntu-latest
++    timeout-minutes: 10
++    environment: vorveroeffentlichung
++    steps:
++      # Nur die eine Datei, ohne gespeichertes Token; kein npm.
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
++        with:
++          persist-credentials: false
++          sparse-checkout: |
++            deploy/deploy-smoke.mjs
++          sparse-checkout-cone-mode: false
++
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
++        with:
++          node-version: "22"
++
++      - name: Außen-Smoke der App (mit Zugangswert der geschlossenen Phase)
++        env:
++          CENTRIC_SMOKE_BASIS: ${{ env.VITE_ANWENDUNG_URL }}
++          CENTRIC_APP_ZUGANG: ${{ secrets.VORAB_APP_ZUGANG }}
++        run: |
++          set -euo pipefail
++          [[ "$CENTRIC_SMOKE_BASIS" =~ ^https://[a-z0-9.-]+$ ]] || { echo "::error::App-Basis ist keine https-Basis"; exit 1; }
++          [[ "$CENTRIC_APP_ZUGANG" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Secret VORAB_APP_ZUGANG fehlt oder hat nicht 64 Hexzeichen"; exit 1; }
++          node deploy/deploy-smoke.mjs
