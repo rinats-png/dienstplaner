@@ -59,7 +59,8 @@ beforeAll(async () => {
     AUF: await import("../server/lib/planer-auftrag.mjs"), A: await import("../server/lib/planer-aktion.mjs"), POOL: await import("../server/lib/planer-rechenpool.mjs") };
 }, 180000);
 /* Uhr fest (nur Date): YM ist 2026-12; mit der echten Uhr werden die Vorschlagstage ab dem 02.12.2026 als „vergangen“ abgelehnt (Kalenderbombe, CI rot seit 2026-12-02). */
-beforeEach(() => { vi.useFakeTimers({ now: new Date("2026-11-27T10:00:00.000Z"), toFake: ["Date"], shouldAdvanceTime: true }); });
+const UHR_FEST = new Date("2026-11-27T10:00:00.000Z");
+beforeEach(() => { vi.useFakeTimers({ now: UHR_FEST, toFake: ["Date"], shouldAdvanceTime: true }); });
 afterEach(async () => {
   frei(false);
   globalThis.__fadenDatei = undefined;
@@ -462,10 +463,9 @@ describe("8b. Bytegrenzen im Hauptprozess (C1)", { timeout: 300000 }, () => {
     expect([a2.zustand, (await abrufen(a1.auftragId, r.t.l1)).code]).toEqual(["fertig", "auftrag-unbekannt"]);
     expect((await abrufen(a2.auftragId, r.t.l2)).zustand).toBe("fertig");
     /* Nach dem ersten Abruf im Endzustand noch nachAbrufMs, dann verworfen. */
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.now() + S.AUF.AUFTRAG_HOECHST.nachAbrufMs + 1000);
+    vi.setSystemTime(Date.now() + S.AUF.AUFTRAG_HOECHST.nachAbrufMs + 1000);   // Uhr ist schon fest (beforeEach), nur vorstellen
     expect((await abrufen(a2.auftragId, r.t.l2)).code).toBe("auftrag-unbekannt");
-    vi.useRealTimers();
+    vi.setSystemTime(UHR_FEST);   // zurück auf die feste Uhr, nicht auf die echte (Kalenderbombe)
     S.AUF._pruefhaken.ergebnisseByte = 1;
     const a3 = await bis((await starten("planer-vorschlag", r.t.pl1)).auftragId, r.t.pl1, ENDE);
     expect([a3.zustand, a3.code, a3.ergebnis]).toEqual(["fehlgeschlagen", "planer-ergebnis-zu-gross", null]);
