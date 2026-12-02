@@ -1,0 +1,217 @@
+diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+index 259b0618ea7d4b585a2ad96883a6f4cb7581ce00..d81df0a8e231052981211c885114675931aa288c 100644
+--- a/.github/workflows/deploy.yml
++++ b/.github/workflows/deploy.yml
+@@ -25,6 +25,16 @@
+ # Bis dahin gilt BEREITSTELLUNG.md Schritt 3 (von Hand, per Digest).
+ # Anleitung: docs/DEPLOY-AUTOMATISIERUNG.md. Nichts davon legt dieser
+ # Workflow an.
++#
++# REL-2 (docs/acc45/RELEASE-PROZESS.md Anhang A; Patch unter
++# docs/acc45/workflow-patches/rel-2/):
++#   A.1 eine Concurrency-Gruppe für den ganzen Workflow;
++#   A.4 `bild` nur aus main, Provenienz (mode=max) und SBOM, Digest und
++#       Commit in der Job-Zusammenfassung, kein Tag latest mehr;
++#   A.2 Job `release-gate` vor `vps`: Endprüfung (werkzeug/release-pruefung.mjs)
++#       im Runner, Bildangaben im Runner abgefragt, Eingabe-Digest und
++#       bei_fehler gleich der Freigabedatei in HEAD. Ohne GO kein `vps`.
++#   A.5 weiterhin keine Zeitpläne und kein push-Auslöser.
+ name: Auslieferung
+ 
+ on:
+@@ -51,6 +61,18 @@ on:
+         description: "Nur Trockenlauf auf dem VPS (prüft und zeigt den Plan, ändert nichts)"
+         type: boolean
+         default: false
++      kandidat:
++        description: "Bei ausliefern: Bild-Commit des Kandidaten (40 hex, Label revision des Bilds)"
++        type: string
++        default: ""
++      basis:
++        description: "Bei ausliefern: Commit des vorigen Releases (40 hex, = basisCommit der Freigabedatei)"
++        type: string
++        default: ""
++      release_id:
++        description: "Bei ausliefern: Release-ID (docs/acc45/releases/<id>.freigabe.json)"
++        type: string
++        default: ""
+   # Bewusst KEIN push-Auslöser: Ausgeliefert wird nur ein abgenommener
+   # Digest, nach menschlicher Freigabe.
+ 
+@@ -58,6 +80,11 @@ on:
+ permissions:
+   contents: read
+ 
++# A.1: Nie zwei Läufe desselben Zweigs gleichzeitig (Bau oder Auslieferung).
++concurrency:
++  group: auslieferung-${{ github.ref }}
++  cancel-in-progress: false
++
+ env:
+   BILD: ghcr.io/${{ github.repository }}
+   VITE_ANWENDUNG_URL: ${{ vars.VITE_ANWENDUNG_URL || 'https://app.centric-dienstplanung.de' }}
+@@ -82,7 +109,9 @@ jobs:
+   # -------------------------------------------------------------------
+   bild:
+     needs: [pruefung, sicherheit]
+-    if: ${{ inputs.bauen }}
++    # A.4: Release-Bilder nur aus main. Von jedem anderen Zweig wird der Job
++    # übersprungen (kein Bild, nichts nach GHCR).
++    if: ${{ inputs.bauen && github.ref == 'refs/heads/main' }}
+     permissions:
+       contents: read
+       packages: write
+@@ -90,19 +119,19 @@ jobs:
+     timeout-minutes: 20
+     outputs:
+       tag: ${{ steps.meta.outputs.version }}
++      digest: ${{ steps.push.outputs.digest }}
+     steps:
+       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+ 
+       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+ 
+-      - name: Kennzeichen (git-SHA und latest)
++      - name: Kennzeichen (git-SHA)
+         id: meta
+         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+         with:
+           images: ${{ env.BILD }}
+           tags: |
+             type=sha,format=long,prefix=
+-            type=raw,value=latest,enable={{is_default_branch}}
+ 
+       - name: Bild bauen (lokal, für die Prüfung)
+         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+@@ -165,6 +194,7 @@ jobs:
+           password: ${{ secrets.GITHUB_TOKEN }}
+ 
+       - name: Bild nach GHCR laden
++        id: push
+         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+         with:
+           context: .
+@@ -177,6 +207,113 @@ jobs:
+             VITE_ANWENDUNG_URL=${{ env.VITE_ANWENDUNG_URL }}
+             VITE_KONTAKT_MAIL=${{ env.VITE_KONTAKT_MAIL }}
+           cache-from: type=gha
++          # A.4: Provenienz und SBOM ausdrücklich (G4 liest sie aus den Bildangaben).
++          provenance: mode=max
++          sbom: true
++
++      # A.4: Digest und Commit maschinenlesbar aus dem Lauf (kein Abschreiben).
++      - name: Digest und Commit in die Zusammenfassung
++        env:
++          DIGEST: ${{ steps.push.outputs.digest }}
++        run: |
++          set -euo pipefail
++          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Der Bau lieferte keinen Digest (sha256:<64 hex>)."; exit 1; }
++          {
++            echo "### Bild"
++            echo ""
++            echo "- digest: \`$DIGEST\`"
++            echo "- commit: \`$GITHUB_SHA\`"
++            echo "- ref: \`$GITHUB_REF\`"
++          } >> "$GITHUB_STEP_SUMMARY"
++
++  # -------------------------------------------------------------------
++  # 1b. Release-Gate (REL-2, Anhang A.2) — Endprüfung im Runner, nicht auf
++  #     dem Rechner des Agenten. Nur lesende Rechte. Ergebnis ist ein
++  #     Check-Run dieses Laufs; ohne GO (Exit 0) startet `vps` nicht.
++  #     Eingaben gehen nur über env: in die Schritte, nie als Ausdruck in
++  #     run: (Schutz vor Einschleusung).
++  # -------------------------------------------------------------------
++  release-gate:
++    needs: [pruefung, sicherheit]
++    if: ${{ inputs.ausliefern && github.ref == 'refs/heads/main' }}
++    runs-on: ubuntu-latest
++    timeout-minutes: 45
++    permissions:
++      contents: read        # Checkout mit voller Geschichte (G10, Nachholprüfung)
++      checks: read          # G1: Check-Runs des Kandidaten
++      pull-requests: read   # G2/G10: PRs, Autoren und Reviews
++      packages: read        # Bildangaben aus GHCR (imagetools inspect)
++      actions: read         # E6/E7: Staging-Lauf und sein Artefakt
++    env:
++      KANDIDAT: ${{ inputs.kandidat }}
++      BASIS: ${{ inputs.basis }}
++      DIGEST: ${{ inputs.digest }}
++      RELEASE_ID: ${{ inputs.release_id }}
++      BEI_FEHLER: ${{ inputs.bei_fehler }}
++    steps:
++      - name: Eingaben prüfen (Format)
++        run: |
++          set -euo pipefail
++          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::digest ist kein Digest (sha256:<64 hex>)"; exit 1; }
++          [[ "$KANDIDAT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::kandidat ist kein voller Commit (40 hex)"; exit 1; }
++          [[ "$BASIS" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::basis ist kein voller Commit (40 hex)"; exit 1; }
++          [[ "$RELEASE_ID" =~ ^[a-z0-9][a-z0-9._-]{2,63}$ ]] || { echo "::error::release_id ungültig"; exit 1; }
++          [[ "$BEI_FEHLER" == "r0" || "$BEI_FEHLER" == "ruecksprung" ]] || { echo "::error::bei_fehler unbekannt"; exit 1; }
++
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
++        with:
++          fetch-depth: 0
++          persist-credentials: false
++
++      # Eingabe = Freigabedatei in HEAD (main). Das Werkzeug prüft digest,
++      # kandidatCommit und basisCommit in G10 selbst noch einmal; dieser
++      # Schritt hält zusätzlich bei_fehler an rueckweg.strategie fest.
++      - name: Eingaben gleich der Freigabedatei
++        run: |
++          set -euo pipefail
++          datei="docs/acc45/releases/${RELEASE_ID}.freigabe.json"
++          [[ -f "$datei" ]] || { echo "::error::Freigabedatei fehlt in HEAD: $datei"; exit 1; }
++          [[ "$(jq -r '.digest // empty' "$datei")" == "$DIGEST" ]] || { echo "::error::digest ≠ Freigabedatei"; exit 1; }
++          [[ "$(jq -r '.kandidatCommit // empty' "$datei")" == "$KANDIDAT" ]] || { echo "::error::kandidat ≠ kandidatCommit der Freigabedatei"; exit 1; }
++          [[ "$(jq -r '.basisCommit // empty' "$datei")" == "$BASIS" ]] || { echo "::error::basis ≠ basisCommit der Freigabedatei"; exit 1; }
++          [[ "$(jq -r '.rueckweg.strategie // empty' "$datei")" == "$BEI_FEHLER" ]] || { echo "::error::bei_fehler ≠ rueckweg.strategie der Freigabedatei"; exit 1; }
++
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
++        with:
++          node-version: "22"
++
++      - name: GHCR anmelden (nur lesen)
++        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
++        with:
++          registry: ghcr.io
++          username: ${{ github.actor }}
++          password: ${{ secrets.GITHUB_TOKEN }}
++
++      # Bildangaben im Runner abfragen statt einer hochgeladenen Datei.
++      - name: Bildangaben (nur lesend)
++        run: |
++          set -euo pipefail
++          roh="$(docker buildx imagetools inspect "${BILD}@${DIGEST}" --format '{{json .}}')"
++          jq -n --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson roh "$roh" \
++            '{abgefragtAm: $t, quelle: "docker buildx imagetools inspect", roh: $roh}' > "$RUNNER_TEMP/bild-info.json"
++
++      - name: Release-Prüfung (Endprüfung, Exit 0 Pflicht)
++        # Token nur in diesem Schritt (gh api GET im Werkzeug), nicht für den ganzen Job.
++        env:
++          GH_TOKEN: ${{ github.token }}
++        run: |
++          set -euo pipefail
++          node werkzeug/release-pruefung.mjs --kandidat "$KANDIDAT" --basis "$BASIS" --digest "$DIGEST" \
++            --release-id "$RELEASE_ID" --bild-info "$RUNNER_TEMP/bild-info.json" \
++            --nachweise "docs/acc45/releases/$RELEASE_ID/nachweise" > "$RUNNER_TEMP/release-pruefung.json"
++
++      - name: Ergebnis sichern
++        if: always()
++        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
++        with:
++          name: release-pruefung
++          path: ${{ runner.temp }}/release-pruefung.json
++          if-no-files-found: warn
+ 
+   # -------------------------------------------------------------------
+   # 2. Auf den VPS (WP-31) — nur mit Freigabe in der GitHub-Umgebung
+@@ -198,7 +335,8 @@ jobs:
+   #    Nichts davon legt dieser Workflow selbst an.
+   # -------------------------------------------------------------------
+   vps:
+-    needs: [pruefung, sicherheit]
++    # REL-2: zusätzlich nur nach GO des Release-Gates.
++    needs: [pruefung, sicherheit, release-gate]
+     # Nur von main (N2) — zusätzlich zur Einschränkung der Umgebung auf main.
+     if: ${{ inputs.ausliefern && github.ref == 'refs/heads/main' }}
+     permissions:

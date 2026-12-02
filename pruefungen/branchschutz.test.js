@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { schutzFuer, exitCode, ZWEIGE } from "../werkzeug/branchschutz-pruefen.mjs";
+import { readFileSync } from "node:fs";
+import { schutzFuer, exitCode, ZWEIGE, SOLL, regelSoll, umgebungSoll, sollPruefen } from "../werkzeug/branchschutz-pruefen.mjs";
 
 /* Austauschbares gh: klassischer Schutz und Rulesets getrennt steuerbar. */
 function fehler(text, stderr = "") { const e = new Error(text); e.stderr = stderr; return e; }
@@ -70,5 +71,136 @@ describe("Branchschutz-Prüfer (ohne Netz)", () => {
     const pfade = [];
     schutzFuer("koordination/lease", (args) => { pfade.push(args[1]); throw NICHT_GESCHUETZT; });
     expect(pfade.every((p) => p.includes("koordination%2Flease"))).toBe(true);
+  });
+});
+
+/* ---------- Soll-Prüfung (--soll): Rulesets main/integration und Umgebung produktion, nur lesend, ohne Netz ---------- */
+const FIXTURE = JSON.parse(readFileSync(new URL("./fixtures/branchschutz-soll.json", import.meta.url), "utf8"));
+const KOEDER = /KOEDER/;
+/** gh-Attrappe: antwortet aus der Fixture (Pfad ohne "repos/{owner}/{repo}/"), protokolliert jeden Aufruf. */
+const sollGh = (aenderung = {}, aufrufe = []) => (args) => {
+  aufrufe.push(args);
+  const pfad = String(args[1]).replace("repos/{owner}/{repo}/", "");
+  const daten = { ...FIXTURE, ...aenderung };
+  if (!(pfad in daten)) throw fehler("Command failed", `gh: Not Found (HTTP 404) ${pfad}`);
+  if (daten[pfad] instanceof Error) throw daten[pfad];
+  return JSON.stringify(daten[pfad]);
+};
+const klon = (x) => JSON.parse(JSON.stringify(x));
+
+describe("Branchschutz-Prüfer: Soll für den Release Manager (Modell B, ohne Netz)", () => {
+  it("Fixture im Soll: alle drei Gegenstände erfüllt, Exit 0", () => {
+    const r = sollPruefen(sollGh());
+    expect(r.map((x) => [x.gegenstand, x.status])).toEqual([
+      ["Regeln main", "erfuellt"], ["Regeln integration/release-v4", "erfuellt"], ["Umgebung produktion", "erfuellt"],
+    ]);
+    expect(exitCode(r)).toBe(0);
+  });
+
+  it("nur lesend: jeder Aufruf ist ein einfaches gh api <pfad> ohne Methode, Felder oder Eingabe", () => {
+    const aufrufe = [];
+    sollPruefen(sollGh({}, aufrufe));
+    expect(aufrufe.length).toBeGreaterThan(0);
+    for (const a of aufrufe) {
+      expect(a).toHaveLength(2);
+      expect(a[0]).toBe("api");
+      expect(a[1]).not.toMatch(/^-/);
+    }
+    const quelle = readFileSync(new URL("../werkzeug/branchschutz-pruefen.mjs", import.meta.url), "utf8");
+    expect(quelle).not.toMatch(/["'](-X|--method|-f|-F|--field|--raw-field|--input)["']/);
+    expect(quelle).not.toMatch(/\b(PUT|PATCH|POST|DELETE)\b/);
+  });
+
+  it("Werte von Variablen erscheinen nie im Ergebnis, nur Namen", () => {
+    const u = umgebungSoll(sollGh());
+    const text = JSON.stringify(u);
+    expect(text).not.toMatch(KOEDER);
+    expect(text).toContain("DEPLOY_HOST");
+    expect(text).toContain("DEPLOY_SSH_KEY");
+  });
+
+  it("integration/release-v4 ohne Regeln (Ist 2026-11-30): Abweichung mit allen drei fehlenden Regeln, Exit 1", () => {
+    const r = regelSoll("integration/release-v4", sollGh({ "rules/branches/integration%2Frelease-v4": [] }));
+    expect(r.status).toBe("abweichung");
+    expect(r.befunde).toEqual(["Regel deletion fehlt", "Regel non_fast_forward fehlt", "Regel pull_request fehlt"]);
+    expect(exitCode([r])).toBe(1);
+  });
+
+  it.each([
+    ["Code-Owner-Review aus", "require_code_owner_review", false, /require_code_owner_review/],
+    ["Freigabe am letzten Push aus", "require_last_push_approval", false, /require_last_push_approval/],
+    ["veraltete Freigaben bleiben", "dismiss_stale_reviews_on_push", false, /dismiss_stale_reviews_on_push/],
+    ["0 Freigaben", "required_approving_review_count", 0, /required_approving_review_count/],
+  ])("main: %s ⇒ Abweichung", (_n, feld, wert, muster) => {
+    const regeln = klon(FIXTURE["rules/branches/main"]);
+    regeln.find((x) => x.type === "pull_request").parameters[feld] = wert;
+    const r = regelSoll("main", sollGh({ "rules/branches/main": regeln }));
+    expect(r.status).toBe("abweichung");
+    expect(r.befunde.join(" ")).toMatch(muster);
+  });
+
+  it("main: Regel update ist kein Soll, nur Hinweis (Entscheidung E-6 offen)", () => {
+    const ohne = regelSoll("main", sollGh());
+    expect(ohne.status).toBe("erfuellt");
+    expect(ohne.hinweise.join(" ")).toMatch(/update: nicht gesetzt/);
+    const mit = regelSoll("main", sollGh({ "rules/branches/main": [...FIXTURE["rules/branches/main"], { type: "update" }] }));
+    expect(mit.status).toBe("erfuellt");
+    expect(mit.hinweise.join(" ")).toMatch(/update: gesetzt/);
+  });
+
+  it("mehr Schutz ist keine Abweichung (zusätzliche Regeln, mehr Freigaben)", () => {
+    const regeln = klon(FIXTURE["rules/branches/main"]);
+    regeln.find((x) => x.type === "pull_request").parameters.required_approving_review_count = 2;
+    regeln.push({ type: "required_status_checks", parameters: { required_status_checks: [{ context: "pruefen-a" }] } });
+    expect(regelSoll("main", sollGh({ "rules/branches/main": regeln })).status).toBe("erfuellt");
+  });
+
+  it("Rulesets nicht lesbar ⇒ unbekannt (fail-closed, nie erfüllt), Exit 2", () => {
+    const r = regelSoll("main", sollGh({ "rules/branches/main": KEIN_RECHT }));
+    expect(r.status).toBe("unbekannt");
+    expect(exitCode([r])).toBe(2);
+  });
+
+  const umgebung = (f) => { const u = klon(FIXTURE["environments/produktion"]); f(u); return { "environments/produktion": u }; };
+  it.each([
+    ["Admin-Bypass an", umgebung((u) => { u.can_admins_bypass = true; }), /Admin-Bypass/],
+    ["Admin-Bypass fehlt in der Antwort", umgebung((u) => { delete u.can_admins_bypass; }), /Admin-Bypass/],
+    ["keine Pflicht-Prüfer", umgebung((u) => { u.protection_rules = [{ type: "branch_policy" }]; }), /Pflicht-Prüfer/],
+    ["Prüferliste leer", umgebung((u) => { u.protection_rules[0].reviewers = []; }), /Pflicht-Prüfer/],
+    ["alle Zweige zulässig", umgebung((u) => { u.deployment_branch_policy = null; }), /Deployment-Zweige/],
+    ["geschützte Zweige statt Liste", umgebung((u) => { u.deployment_branch_policy = { protected_branches: true, custom_branch_policies: false }; }), /Deployment-Zweige/],
+    ["zusätzlicher Zweig", { "environments/produktion/deployment-branch-policies": { branch_policies: [{ name: "main", type: "branch" }, { name: "rc-*", type: "branch" }] } }, /Deployment-Zweige/],
+    ["Tag statt Zweig main", { "environments/produktion/deployment-branch-policies": { branch_policies: [{ name: "main", type: "tag" }] } }, /Deployment-Zweige/],
+    ["Variable fehlt", { "environments/produktion/variables?per_page=100": { variables: [{ name: "DEPLOY_USER", value: "KOEDER" }] } }, /Variable DEPLOY_HOST fehlt/],
+    ["Secret fehlt", { "environments/produktion/secrets?per_page=100": { secrets: [{ name: "DEPLOY_SSH_KEY" }] } }, /Secret DEPLOY_KNOWN_HOSTS fehlt/],
+  ])("Umgebung: %s ⇒ Abweichung", (_n, aenderung, muster) => {
+    const u = umgebungSoll(sollGh(aenderung));
+    expect(u.status).toBe("abweichung");
+    expect(u.befunde.join(" ")).toMatch(muster);
+    expect(JSON.stringify(u)).not.toMatch(KOEDER);
+  });
+
+  it("Umgebung fehlt (404) ⇒ Abweichung; Umgebung nicht lesbar (403) ⇒ unbekannt", () => {
+    const fehlt = umgebungSoll((args) => { throw fehler("Command failed", `gh: Not Found (HTTP 404) ${args[1]}`); });
+    expect(fehlt.status).toBe("abweichung");
+    expect(fehlt.befunde.join(" ")).toMatch(/fehlt \(404\)/);
+    const verboten = umgebungSoll(sollGh({ "environments/produktion": KEIN_RECHT }));
+    expect(verboten.status).toBe("unbekannt");
+  });
+
+  it("Secrets nicht lesbar ⇒ unbekannt statt erfüllt", () => {
+    const u = umgebungSoll(sollGh({ "environments/produktion/secrets?per_page=100": KEIN_RECHT }));
+    expect(u.status).toBe("unbekannt");
+  });
+
+  it("Soll ist an Workflow und Gate gebunden: Umgebungsname, Zweig main, Namen aus deploy.yml, Code-Owner-Review (E14)", () => {
+    expect(SOLL.umgebung.name).toBe("produktion");
+    expect(SOLL.umgebung.zweige).toEqual(["main"]);
+    const wf = readFileSync(new URL("../.github/workflows/deploy.yml", import.meta.url), "utf8");
+    expect(wf).toMatch(/environment: produktion/);
+    for (const n of SOLL.umgebung.variablen) expect(wf).toContain(`vars.${n}`);
+    for (const n of SOLL.umgebung.secrets) expect(wf).toContain(`secrets.${n}`);
+    expect(Object.keys(SOLL.zweige).sort()).toEqual(["integration/release-v4", "main"]);
+    for (const z of Object.values(SOLL.zweige)) expect(z.pullRequest.require_code_owner_review).toBe(true);
   });
 });
