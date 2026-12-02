@@ -13,3 +13,5 @@
 | `ci/` | nur CI-Nachweis (`.github/workflows/betrieb-sicherung.yml`) |
 
 Einrichtung, Schlüsselverwahrung, Ernstfall und Grenzen: [docs/BETRIEB-SICHERUNG.md](../../docs/BETRIEB-SICHERUNG.md).
+
+<!-- Schutztest 2026-12-02, wird nicht gemergt -->
