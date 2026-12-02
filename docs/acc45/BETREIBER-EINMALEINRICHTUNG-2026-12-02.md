@@ -264,3 +264,23 @@ restic ohne identifiziertes externes Netzziel.
 - **Bekannte Schwäche (dokumentiert, akzeptiert für den Erstwechsel):** keine Unveränderlichkeit (kein Object Lock), gleicher Anbieter und Konto; ein Image-Restore rollt `zustand/` zurück (§6.3) →
   nach jedem Image-Restore Anwendung gestoppt lassen und `data/` aus restic zurückholen. Spätere Stärkung ohne Vertrag: restic zusätzlich per sftp auf den Lenovo.
 - **Vor der Auslieferung:** frische Sicherung von Hand (`~/centric-sicherung/sicherung-ausser-haus.sh`); `deploy.sh` sichert zusätzlich selbst vor dem Wechsel.
+
+## 11. Aktuelle Aktionsliste (2026-12-02, nach Bestandsaufnahme; ersetzt 9.4)
+
+Erledigt/belegt, keine Aufgabe mehr: Produktion 274bfa0 healthy; `.env`, `zustand/`, `data/`; Skripte (7/7 Prüfsummen); restic + Cron; Sicherung 02.12. ok; Restore-Probe 22.11. ok;
+Acronis-Probe 22.11. 12:12:49 ok (192 gleich, 0 abweichend/fehlend/überzählig, healthy); `centric-staging-web` isoliert (`/opt/apps/centric-staging/data`, kein Produktionsmount);
+Forced-Command-Zeile `deploy.sh --ssh` existiert genau einmal; `centric-dev-bot` hat Schreibrecht. Kein neuer Schlüssel nötig (Block Z entfällt).
+
+Belegt von hier: die Rulesets sind noch unverändert; `deploy.yml` auf `main` enthält den Job `vps` (Umgebung `produktion`, nur `main`); der Job lief nie (alle Läufe `vps: skipped`).
+Ob Umgebung und Secrets existieren, ist über den Proxy nicht lesbar. Prüfweg ohne Schlüsselneuerstellung und ohne Änderung: **Trockenlauf** (Abschnitt unten).
+
+| # | Blocker | Wer | Aktion |
+|---|---|---|---|
+| 1 | GitHub-Freigabeblockade | Betreiber | A1 (Ruleset 28069917) + A3 (28416842): Freigaben 0, 13 Pflicht-Checks; 28417099 bleibt |
+| 2 | Umgebung `produktion` | Betreiber | prüfen/anlegen: Required reviewers du, Admin-Bypass aus, Branch `main`; Variablen `DEPLOY_HOST`, `DEPLOY_USER`; Secrets `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` (nur anlegen, was fehlt) |
+| 3 | Zugang verifizieren | Betreiber/Claude | Actions → Auslieferung → Run workflow, Branch `main`: bauen=aus, ausliefern=an, digest=<aktiver Digest aus der VPS-Liste, `tail FREIGEGEBENE-IMAGES.md`>, trocken=an, bei_fehler=r0. Erwartet: Plan, nichts geändert. Fehlertext nennt fehlende Variable/Secret |
+| 4 | `STAGING_GATE_AKTIV=true` | Betreiber | Repository-Variable |
+| 5 | Token `centric-dev-bot` + E1/E3/E4 | Betreiber | A4 Schritt 2 |
+| 6 | Acronis: aktueller Lauf | Betreiber | Konsole: Plan umfasst Server/Repo/data/zustand/.env, letzter Lauf erfolgreich und jünger als 48 h |
+| 7 | Nachweise | Betreiber | Inhalt von `letzte-erfolgreiche.json` und `probe-status.json` kurz vor der Endprüfung |
+Danach Claude: #739 ready + Merge (Kopf-Pin), Bild bauen, Digest, Scan, Staging-Gate, Release-Unterlagen-PR, Endprüfung, Auslieferung, `t0.json`, Smoke.
