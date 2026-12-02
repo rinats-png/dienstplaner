@@ -894,14 +894,14 @@ function Einstieg() {
                   Zurück zu den Testzugängen</button>)}
 
               {/* SI-P4: zweiter Faktor für den eigenen Zugangscode (Leitung, Planung, Kunde). */}
-              {!betreiber && (
+              {(
                 <button onClick={() => setZfVerwalten((v) => !v)} disabled={zfVerwalten && verlustSperre}
                   style={{ border: "none", background: "transparent", color: C.accent,
                     fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, cursor: zfVerwalten && verlustSperre ? "default" : "pointer",
                     opacity: zfVerwalten && verlustSperre ? 0.55 : 1, padding: "16px 0 0", display: "block", textAlign: "left" }}>
                   {zfVerwalten ? (verlustSperre ? "Schließen erst nach dem Sichern des angezeigten Werts" : "Zwei-Faktor-Einrichtung schließen")
                     : "Zweiten Faktor einrichten oder verwalten"}</button>)}
-              {!betreiber && zfVerwalten && <ZugangZweifaktor key={zfVerlust} F={C} verlustStart={zfVerlust > 0} />}
+              {zfVerwalten && <ZugangZweifaktor key={zfVerlust} F={C} verlustStart={zfVerlust > 0 && !betreiber} betreiber={betreiber} />}
             </div>
           </>)}
         </>)}

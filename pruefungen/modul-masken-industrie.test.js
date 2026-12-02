@@ -12,12 +12,13 @@
    C Server: Anlagen schreiben Leitung und Planung; Schichtverantwortung, Beschäftigte, Betriebsrat nicht; Modul aus → abgewiesen;
      Waisenschutz (Anlage mit Kompetenz nicht entfernbar), Grund ohne Personenbezug
    D Maschinenqualifikationen: Vorlage anlegen (Bedienung, befähigte Person, keine Doppelten), Server nimmt sie an, Matrix füllt sich
-   Status der Module bleibt „geplant“ (Registry unverändert); Prüfmodus nur über eine Registry-Kopie im Test.
+   Stand seit 2026-12-02: Die Registry steht auf „vorlaeufig“ mit abnahme (Live-Aktivierung); Wirkung bleibt je Betrieb (Paket, Schalter).
+   Den inerten Fall „geplant“ prüft eine Registry-Kopie (GEPLANT) im Test, dazu die Betriebsschalter mit der echten Registry.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
+import { BRANCHENMODULE, pruefeModulStatus } from "../server/lib/branchenmodule.mjs";
 import { anlagenWaisenschutz, anlageVerweise } from "../server/lib/modul-anlagen.mjs";
 import { qualifikationsMatrix } from "../server/lib/modul-maschinenqual.mjs";
 import { kompetenzStand } from "../server/lib/regelwerk.mjs";
@@ -29,6 +30,8 @@ import { MaschinenQualPflege, maschinenKompetenzAnlegen, maschinenqualSchreibeVo
 import { MODUL_OBERFLAECHEN } from "../src/module/index.js";
 
 const LISTE = vorlaeufigListe("anlagen", "maschinenqual");
+/** Inerter Fall: Registry-Kopie, in der alle Module „geplant“ stehen (die echte Registry ist seit 2026-12-02 „vorlaeufig“). */
+const GEPLANT = BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));
 const MODULE_AN = { pakete: ["industrie"], einstellungen: { branchenmodule: schalterAn("anlagen", "maschinenqual") } };
 const ANLAGE = { id: "a1", art: "anlage", name: "Presse 1", mindestBesetzung: { F: 2 }, laufzeit: { wochentage: [true, true, true, true, true, false, false] } };
 const gesamt = (extra = {}) => {
@@ -56,22 +59,25 @@ describe("A Pflegestufe und gemeinsamer Schreibweg", () => {
     expect(typeof w).toBe("function");
     w("betriebsmittel", [1]); w("personen", []); w("kompetenzen", []);
     expect(gesetzt).toEqual([["betriebsmittel", [1]]]);
-    /* Planung erreicht keine Leitungsstufe; ohne Rolle, ohne akt, Modul „geplant“ (echte Registry) oder aus: null. */
+    /* Planung erreicht keine Leitungsstufe; ohne Rolle, ohne akt, Modul „geplant“ (Registry-Kopie) oder aus: null. */
     expect(modulSchreibeVon(kontext("planer", m, akt), ["x"], { modul: "anlagen", stufe: "leitung", liste: LISTE })).toBeNull();
     expect(modulSchreibeVon(kontext("leitung", m, akt), ["x"], { modul: "anlagen", stufe: "leitung", liste: LISTE })).not.toBeNull();
     for (const r of ["subplaner", "mitarbeiter", "betriebsrat", "kunde"])
       expect(modulSchreibeVon(kontext(r, m, akt), ["x"], { modul: "anlagen", stufe: "planung", liste: LISTE }), r).toBeNull();
     expect(modulSchreibeVon(kontext("leitung", m, null), ["x"], { modul: "anlagen", stufe: "planung", liste: LISTE })).toBeNull();
-    expect(modulSchreibeVon(kontext("leitung", m, akt), ["x"], { modul: "anlagen", stufe: "planung" }), "Registry „geplant“").toBeNull();
+    expect(modulSchreibeVon(kontext("leitung", m, akt), ["x"], { modul: "anlagen", stufe: "planung", liste: GEPLANT }), "Registry „geplant“ (Kopie)").toBeNull();
+    expect(modulSchreibeVon(kontext("leitung", m, akt), ["x"], { modul: "anlagen", stufe: "planung" }), "echte Registry, Modul an, Paket gebucht").not.toBeNull();
+    expect(modulSchreibeVon(kontext("leitung", { ...m, pakete: [] }, akt), ["x"], { modul: "anlagen", stufe: "planung" }), "echte Registry, Paket nicht gebucht").toBeNull();
     const aus = { ...m, einstellungen: { branchenmodule: { anlagen: { an: false, eingeschaltetAm: "t" } } } };
     expect(modulSchreibeVon(kontext("leitung", aus, akt), ["x"], { modul: "anlagen", stufe: "planung", liste: LISTE }), "Modul aus: nur lesen").toBeNull();
     expect(modulSchreibeVon(kontext("leitung", m, akt), ["x"], { modul: "anlagen", stufe: "unbekannt", liste: LISTE })).toBeNull();
   });
-  it("Registry unverändert: beide Module „geplant“, ohne abnahme", () => {
+  it("Registry live: beide Module „vorlaeufig“ mit abnahme 2026-12-02, pruefeModulStatus ohne Meldung", () => {
     for (const id of ["anlagen", "maschinenqual"]) {
       const mod = BRANCHENMODULE.find((x) => x.id === id);
-      expect(mod.status, id).toBe("geplant");
-      expect(mod.abnahme, id).toBeUndefined();
+      expect(mod.status, id).toBe("vorlaeufig");
+      expect(mod.abnahme?.datum, id).toBe("2026-12-02");
+      expect(pruefeModulStatus([mod]), id).toEqual([]);
     }
   });
 });
@@ -113,7 +119,9 @@ describe("B Anlagen-Maske", () => {
       expect(html, r).toContain("Presse 1");                  // Übersicht bleibt
       expect(html, r).not.toContain("Anlagen übernehmen");
     }
-    expect(anlagenSchreibeVon(kontext("leitung", m, { setzeFeld: () => {} }))).toBeNull();   // echte Registry: „geplant“
+    expect(anlagenSchreibeVon(kontext("leitung", m, { setzeFeld: () => {} }), GEPLANT)).toBeNull();   // Registry-Kopie „geplant“
+    expect(anlagenSchreibeVon(kontext("leitung", m, { setzeFeld: () => {} }))).not.toBeNull();       // echte Registry: wirkt (Paket gebucht, Modul an)
+    expect(anlagenSchreibeVon(kontext("leitung", { ...m, pakete: [] }, { setzeFeld: () => {} })), "Paket nicht gebucht").toBeNull();
   });
 });
 
@@ -133,11 +141,15 @@ describe("C Server: Anlagen schreiben", () => {
       expect((m ? m.betriebsmittel || [] : []).some((x) => x.id === "a1"), r).toBe(false);
     }
   });
-  it("Modul aus oder „geplant“ (echte Registry): abgewiesen", () => {
+  it("Modul aus, „geplant“ (Registry-Kopie) oder Paket nicht gebucht: abgewiesen; echte Registry mit Paket und Schalter: wirkt", () => {
     const aus = gesamt();
     aus.mandanten[0].einstellungen.branchenmodule = { anlagen: { an: false } };
     expect(schreibeAls(aus, "LT", setze, { liste: LISTE }).verweigert).toBeTruthy();
-    expect(schreibeAls(gesamt(), "LT", setze).verweigert).toBeTruthy();
+    expect(schreibeAls(aus, "LT", setze).verweigert, "Modul aus, echte Registry").toBeTruthy();
+    expect(schreibeAls(gesamt(), "LT", setze, { liste: GEPLANT }).verweigert, "Registry „geplant“").toBeTruthy();
+    const ohnePaket = gesamt(); ohnePaket.mandanten[0].pakete = [];
+    expect(schreibeAls(ohnePaket, "LT", setze).verweigert, "Paket nicht gebucht, echte Registry").toBeTruthy();
+    expect(ergebnisM(schreibeAls(gesamt(), "LT", setze)), "echte Registry, Paket und Schalter").not.toBeNull();
   });
   it("falsche Form wird abgewiesen", () => {
     expect(schreibeAls(gesamt(), "LT", (mm) => { mm.betriebsmittel = [{ ...ANLAGE, mindestBesetzung: { F: -1 } }]; }, { liste: LISTE }).verweigert).toMatch(/Mindestbesetzung/);
@@ -182,14 +194,15 @@ describe("D Maschinenqualifikationen anlegen", () => {
     const m2 = { ...m, kompetenzen: maschinenKompetenzAnlegen(m, ANLAGE, false).kompetenzen };
     expect(qualifikationsMatrix(m2, "2026-11-14", kompetenzStand).zeilen[0].zellen.a1).toMatchObject({ stand: "fehlt" });
   });
-  it("Server: Leitung und Planung speichern die Vorlage; Schichtverantwortung nicht; Modul „geplant“ (echte Registry) nicht", () => {
+  it("Server: Leitung und Planung speichern die Vorlage; Schichtverantwortung nicht; Modul „geplant“ (Registry-Kopie) nicht; echte Registry wirkt", () => {
     const vorlage = maschinenKompetenzAnlegen(m, ANLAGE, true).kompetenzen;
     for (const r of ["LT", "PL"]) {
       const neu = ergebnisM(schreibeAls(gesamt({ betriebsmittel: [ANLAGE] }), r, (mm) => { mm.kompetenzen = vorlage; }, { liste: LISTE }));
       expect(neu && neu.kompetenzen, r).toEqual(vorlage);
     }
     expect(schreibeAls(gesamt({ betriebsmittel: [ANLAGE] }), "SV", (mm) => { mm.kompetenzen = vorlage; }, { liste: LISTE }).verweigert).toBeTruthy();
-    expect(schreibeAls(gesamt({ betriebsmittel: [ANLAGE] }), "LT", (mm) => { mm.kompetenzen = vorlage; }).verweigert).toBeTruthy();
+    expect(schreibeAls(gesamt({ betriebsmittel: [ANLAGE] }), "LT", (mm) => { mm.kompetenzen = vorlage; }, { liste: GEPLANT }).verweigert).toBeTruthy();
+    expect(ergebnisM(schreibeAls(gesamt({ betriebsmittel: [ANLAGE] }), "LT", (mm) => { mm.kompetenzen = vorlage; }))?.kompetenzen, "echte Registry").toEqual(vorlage);
   });
   it("Maske: ohne Schreibweg Hinweis; mit Schreibweg die zwei Knöpfe je Anlage; ohne Anlage der Verweis auf die Anlagen", () => {
     expect(renderToStaticMarkup(h(MaschinenQualPflege, { m, schreibe: null }))).not.toMatch(/<button/);

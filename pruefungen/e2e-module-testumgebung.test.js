@@ -34,7 +34,7 @@ describe("A: Registry im Code: live aktiviert, von der Testumgebung unverändert
     for (const x of BRANCHENMODULE) {
       expect(x.status, x.id).toBe("vorlaeufig");
       expect(x.abnahme?.datum, x.id).toBe("2026-12-02");
-      expect(pruefeModulStatus(x), x.id).toEqual([]);
+      expect(pruefeModulStatus([x]), x.id).toEqual([]);
     }
     expect(REGISTRY).not.toContain("e2e/module-freigabe");
   });

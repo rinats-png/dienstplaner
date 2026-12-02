@@ -50,7 +50,7 @@ async function betreiberRufen(aktion, zugangscode, code) {
       ...(code ? { zweifaktor: code } : {}) }) }));
 }
 
-function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText }) {
+function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText, erneuern = false }) {
   const [ausweis, setAusweis] = useState("");
   const [code, setCode] = useState("");
   const [stand, setStand] = useState(null);
@@ -73,6 +73,9 @@ function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText }) {
     setEinrichtung(null); setWiederherstellung(a.wiederherstellung || []);
     setStand((s) => ({ ...(s || {}), aktiv: true, ausstehend: false }));
   });
+  const neueCodes = schritt("wiederherstellung-neu", (a) => {
+    setWiederherstellung(a.wiederherstellung || []); setMeldung("Neue Wiederherstellungscodes erzeugt; die alten gelten nicht mehr.");
+  });
   const abschalten = schritt("abschalten", () => {
     setStand((s) => ({ ...(s || {}), aktiv: false })); setWiederherstellung(null); setMeldung("Zweiter Faktor abgeschaltet.");
   });
@@ -92,6 +95,8 @@ function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText }) {
             <ui.Btn kind="primary" onClick={beginnen} disabled={laeuft || !ausweis}>Einrichten</ui.Btn>}
           {einrichtung &&
             <ui.Btn kind="primary" onClick={bestaetigen} disabled={laeuft || !code}>Mit Code bestätigen</ui.Btn>}
+          {stand && stand.aktiv && erneuern &&
+            <ui.Btn onClick={neueCodes} disabled={laeuft || !ausweis || !code}>Neue Wiederherstellungscodes</ui.Btn>}
           {stand && stand.aktiv &&
             <ui.Btn onClick={abschalten} disabled={laeuft || !code}>Abschalten</ui.Btn>}
         </div>
@@ -100,6 +105,11 @@ function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText }) {
           Stand: {stand.aktiv ? "eingerichtet" : stand.ausstehend ? "begonnen, nicht bestätigt" : "nicht eingerichtet"}
           {stand.aktiv && typeof stand.wiederherstellungUebrig === "number" && ` · ${stand.wiederherstellungUebrig} Wiederherstellungscodes übrig`}
           {stand.pflicht && pflichtText}
+        </div>}
+        {stand && stand.aktiv && erneuern && <div style={{ fontSize: 13, lineHeight: 1.5 }}>
+          Gerätewechsel oder Verlust des Authenticators: Unter Pflicht lässt sich der zweite Faktor nicht über das Netz abschalten.
+          Der Serverbetreiber setzt ihn offline zurück (Werkzeug betreiber-2fa-zuruecksetzen, Ablauf in der Betreiberanleitung); danach richtest du
+          ihn hier oder an der Anmeldemaske neu ein. Mit dem aktuellen Code kannst du hier neue Wiederherstellungscodes erzeugen.
         </div>}
         {einrichtung && <div style={{ display: "grid", gap: 8 }}>
           <div>In der App erfassen (erscheint nur dieses eine Mal):</div>
@@ -126,7 +136,7 @@ export default function BetreiberZweifaktor({ ui }) {
       <div style={{ display: "grid", gap: 18 }}>
         <Abschnitt ui={ui} titel="Betreibercode (Anmeldung an der Konsole)" feld="Betreibercode"
           feldHinweis="Der Zugangscode, mit dem du dich hier angemeldet hast. Wird nirgends gespeichert."
-          rufen={betreiberRufen} pflichtText="" />
+          rufen={betreiberRufen} pflichtText="" erneuern />
         <Abschnitt ui={ui} titel="Verwalterschlüssel (/einrichten)" feld="Schlüssel"
           feldHinweis="Bleibt nur in dieser Ansicht und wird nirgends gespeichert."
           rufen={verwalterRufen} pflichtText=" · Pflicht für alle Verwalterschlüssel" />
@@ -174,17 +184,20 @@ const ZUI = { Card: ZCard, CardHead: ZCardHead, Field: ZField, Inp: ZInp, Btn: Z
 
 /** Zweiter Faktor für den eigenen Zugangscode (Anmeldemaske, SI-P4). `F`: Farben der Maske.
  *  `verlustStart` (WR-6): den Weg „Zugang verloren" gleich aufgeklappt zeigen (Verweis aus dem Feld für den Code aus der App). */
-export function ZugangZweifaktor({ F, verlustStart = false }) {
+export function ZugangZweifaktor({ F, verlustStart = false, betreiber = false }) {
   return (
     <FarbenKontext.Provider value={F}>
-      <Abschnitt ui={ZUI} titel="Zweiter Faktor für deinen Zugangscode" feld="Zugangscode"
-        feldHinweis="Für Leitung, Planung und Kunde. Der Code wird nirgends gespeichert; es entsteht keine Anmeldung."
+      <Abschnitt ui={ZUI} titel={betreiber ? "Zweiter Faktor für deinen Betreibercode" : "Zweiter Faktor für deinen Zugangscode"}
+        feld={betreiber ? "Betreibercode" : "Zugangscode"}
+        feldHinweis={betreiber
+          ? "Erstmalige Einrichtung des Authenticators für die Betreiberkonsole: Code eingeben, „Einrichten“, Geheimnis in die App übernehmen, mit dem ersten Code bestätigen. Der Code wird nirgends gespeichert; es entsteht keine Anmeldung."
+          : "Für Leitung, Planung und Kunde. Der Code wird nirgends gespeichert; es entsteht keine Anmeldung."}
         rufen={betreiberRufen} pflichtText=" · Pflicht für diesen Zugang" />
-      <ZCard>
+      {!betreiber && <ZCard>
         <div style={{ padding: 22, display: "grid", gap: 13, maxWidth: 560 }}>
           <VerlustWeg ui={ZUI} start={verlustStart ? "traeger" : null} />
         </div>
-      </ZCard>
+      </ZCard>}
     </FarbenKontext.Provider>);
 }
 
