@@ -1,4 +1,7 @@
-# Übergabe Cloud → Lenovo (Stand 2026-12-02, ca. 10:00 UTC)
+# Übergabe Cloud → Lenovo (Stand 2026-12-02, aktualisiert nach #738/Schnitt v4-r1f)
+
+> **Aktualisierung:** #738 ist gemergt (Integration `429a69a1`). Aktueller Kandidat: `release/rc-v4-r1f`, S = `429a69a140c176147940f85934a90ccdda5836a2`, Entwurfs-PR #739; #737 geschlossen. Reihenfolge der Betreiberhandlungen: `BETREIBER-AKTIONSLISTE.md`. Cloud-Sitzung arbeitet vorübergehend weiter (Betreiberauftrag Übergangsphase). Die Tabellen unten zeigen den Stand vom Vormittag (r1e/#738 offen) und sind insoweit überholt.
+
 
 Quelle: Cloud-Sitzung `session_01CYuuHiz7iXzfcRLcuPAuhv` („Centric Neuentwicklung“, Gesprächsverlauf bleibt dort lesbar). Diese Sitzung arbeitet nach dieser Übergabe
 nicht mehr schreibend. Wiederaufnahme lokal: `claude --teleport session_01CYuuHiz7iXzfcRLcuPAuhv` (bzw. `/teleport`), danach diese Datei lesen.
