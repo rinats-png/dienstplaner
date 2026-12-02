@@ -233,6 +233,7 @@ import { leererMandant, zugangsPerson } from "./lib/mandant-anlage.js";
 import { tourStartet } from "./lib/tour.js";
 import { selbsttestLaden } from "./lib/selbsttest.js";
 import { BEREICHE, NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt, urlaubshinweiseAnlegen } from "./app/navigation.js";
+import { usePersoenlicheWirkung } from "./app/persoenliche-wirkung.js";
 import { FONT } from "./ui/schriftart.js";
 import { Logo } from "./ui/logo.jsx";
 import { Farbpunkt } from "./ui/farbwahl.jsx";
@@ -1620,6 +1621,7 @@ function AppInnen() {
   const [, setPufferStand] = useState(0);
   useEffect(() => SP.stempelBeobachten(() => setPufferStand((n) => n + 1)), []);
   useEffect(() => SP.stempelSyncEinrichten((ev, d) => { if (aktRef.current) aktRef.current.stempelQuittung(ev, d); }), []);
+  usePersoenlicheWirkung(sitz, setView);
 
   /* WP-37: Verknüpfungen des Manifests (/?ansicht=meine, /?ansicht=krank).
      Einmal je Seitenaufruf, sobald die Person angemeldet ist; die Angabe

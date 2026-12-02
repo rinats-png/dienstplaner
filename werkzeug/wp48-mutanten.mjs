@@ -38,6 +38,7 @@ const KONFLIKT_MODELL = ["pruefungen/wp48-konflikt-differenziert.test.js"];
 const KONFLIKT_ECHT = ["pruefungen/wp48-konflikt-differenziert-echt.test.js"];
 const ANZEIGE = ["pruefungen/anzeige-einstellungen-sicht.test.js"];
 const MATRIX_ZEILEN = ["pruefungen/rechtematrix-zeilen.test.js"];
+const WIRKUNG = ["pruefungen/persoenliche-wirkung.test.js"];
 
 /** @type {Array<{id: string, was: string, datei: string, ersetzungen: Array<[string, string]>, pruefungen: string[]}>} */
 export const MUTANTEN = [
@@ -244,6 +245,13 @@ export const MUTANTEN = [
     datei: "server/lib/sicht.mjs", ersetzungen: [["  \"notfallkontakt\", \"notfall\",\n  ...EIGENE_EINSTELLUNGEN];", "  \"notfallkontakt\", \"notfall\"];"]], pruefungen: ANZEIGE },
   { id: "KD22", was: "wie KD21, gemessen an der Rechtematrix (Zelle PL/LT/VA-LT und Rundreise)", datei: "server/lib/sicht.mjs",
     ersetzungen: [["  \"notfallkontakt\", \"notfall\",\n  ...EIGENE_EINSTELLUNGEN];", "  \"notfallkontakt\", \"notfall\"];"]], pruefungen: MATRIX_ZEILEN },
+  /* Pin App.jsx (2026-12-01, ARCHITEKTUR 12.5): Wirkung von Startansicht und „Bewegung reduzieren“ */
+  { id: "KD23", was: "Startansicht ohne Erlaubnisprüfung (gesperrte oder veraltete Ansicht öffnet)", datei: "src/app/persoenliche-wirkung.js",
+    ersetzungen: [["  try { return ansichtErlaubt(sitz, eintrag[2]) ? eintrag[0] : null; } catch { return null; }",
+      "  return eintrag[0];"]], pruefungen: WIRKUNG },
+  { id: "KD24", was: "Startansicht bei jedem Neuzeichnen statt einmal je Anmeldung", datei: "src/app/persoenliche-wirkung.js",
+    ersetzungen: [["    if (pid === null || pid === undefined || erledigtFuer.current === pid) return;",
+      "    if (pid === null || pid === undefined) return;"], ["  }, [pid, setView]);", "  });"]], pruefungen: WIRKUNG },
 ];
 
 function argWert(name) {
