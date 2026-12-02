@@ -190,3 +190,19 @@ Alten Schreib-Deploy-Key prüfen und löschen/ersetzen: https://github.com/rinat
 2. B1, Block R (Ausgabe an mich), Block K, Block Z, Block S.
 3. A4 (Konto + Token), A2 (nach A4).
 4. Freigabe-Tippen für Listen-/Freigabedatei-PR (von `centric-dev-bot`) und in `produktion` für den Deploy-Lauf.
+
+## 8. Abgleich mit der VPS-Bestandsaufnahme (2026-12-02, vom Betreiber gemeldet)
+
+Vorhanden und damit **keine** offene Aufgabe mehr: Produktion auf 274bfa0 (healthy), Caddy healthy, `IMAGE_DIGEST` und `CENTRIC_VERTRAUTE_PROXYS` in `.env`,
+`zustand/` und `data/` (700, uid 1000), `deploy.sh`/`digest-pruefen.sh`/`abschalten.sh`/`ruecksprung.sh`, restic, `~/centric-sicherung`, `~/sicherung`
+(Änderung um 02:30 = passt zum täglichen Cron-Lauf), 219 GiB frei, 6,3 GiB RAM verfügbar. Entfällt damit: Block K (außer Wert-Kontrolle), restic-Installation aus Block S.
+
+Offene Abweichungen (nur diese Prüfungen, alle lesend):
+1. Sicherung: `cat ~/sicherung/status.json ~/sicherung/letzte-erfolgreiche.json ~/sicherung/probe-status.json` und
+   `grep -E '^RESTIC_REPOSITORY=' ~/.config/centric-sicherung/*.env | sed -E 's#(://)[^/@]*@#\1***@#'` (nur Zielart/Host, keine Schlüssel) – zeigt Ziel, Alter ≤ 26 h, Restore-Probe ≤ 35 Tage.
+2. `centric-staging-web` (Compose aus `deploy/staging-o2`) läuft bereits auf diesem VPS: `docker inspect centric-staging-web --format '{{.Config.Image}} {{range .Mounts}}{{.Source}} {{end}}'` –
+   es darf **nicht** `/opt/apps/centric-dienstplanung/data` oder `zustand` einhängen. Als Voraussetzung des Live-Deployments ist es nicht nötig; Migrationsnachweis bleibt der Runner-Lauf.
+3. `authorized_keys`: gibt es schon eine Zeile mit `deploy.sh --ssh`? (`grep -c 'deploy.sh --ssh' ~/.ssh/authorized_keys`) – dann Block Z überspringen und nur Secrets prüfen.
+4. GitHub: Umgebung `produktion` und ihre Variablen/Secrets existieren? Von hier nicht lesbar (Proxy).
+
+Stand GitHub (live gelesen): Rulesets noch unverändert (A1–A3 offen); `centric-dev-bot` hat bereits Schreibrecht (A4 Schritt 1 erledigt, es bleibt der Token).
