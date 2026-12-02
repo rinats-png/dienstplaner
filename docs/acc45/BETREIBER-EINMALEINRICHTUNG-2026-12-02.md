@@ -253,3 +253,14 @@ Ein Abbruch vor dem Start verbraucht die Ausnahme nicht (A-VOR); ein unklarer St
 | 12 | Trockenlauf, dann Auslieferung, Freigabe in `produktion` (E4) | Claude + 1 Tippen | nach 11 |
 | 13 | `t0.json`, Smoke, Live-Abnahme, Nachholpflichten 9.3 | Claude/Betreiber | nach 12 |
 Entfallen gegenüber den 16 Schritten: Sicherungs-Einrichtung, restic, Sicherungsskripte, Cron, Block K, K0–K11-Probe auf Kopie (sofern das Gate sie nicht verlangt), Staging-VM, Autor-Workaround.
+
+## 10. Bewertung restic lokal + Acronis (2026-12-02)
+
+Gemeldet: Sicherung 02.12. 02:30:02 ok (200 Dateien, snapshot_id), Restore-Probe 22.11. ok (0 abweichend, 0 fehlend), Skript-Integrität 7/7, Acronis-Probe 22.11. 12:12:49 ok,
+restic ohne identifiziertes externes Netzziel.
+- **G6 (formal): erfüllt** (Felder und Fristen), Speicherort wird nicht geprüft.
+- **Datenerhalt (sachlich): für den Erstwechsel tragfähig, wenn drei Dinge bestätigt sind:** (1) Der Acronis-Plan umfasst den ganzen Server (oder mindestens `data/`, `zustand/`, `.env`, restic-Repository, restic-Passwortdatei)
+  und der **letzte Lauf** ist erfolgreich und jünger als 24–48 h; (2) Verschlüsselung an, Europa, Aufbewahrung 7–14 Tage (IONOS-BESTANDSPRUEFUNG §6.2); (3) restic-Passwort und `.env` (Pfeffer) liegen zusätzlich im Passwortmanager.
+- **Bekannte Schwäche (dokumentiert, akzeptiert für den Erstwechsel):** keine Unveränderlichkeit (kein Object Lock), gleicher Anbieter und Konto; ein Image-Restore rollt `zustand/` zurück (§6.3) →
+  nach jedem Image-Restore Anwendung gestoppt lassen und `data/` aus restic zurückholen. Spätere Stärkung ohne Vertrag: restic zusätzlich per sftp auf den Lenovo.
+- **Vor der Auslieferung:** frische Sicherung von Hand (`~/centric-sicherung/sicherung-ausser-haus.sh`); `deploy.sh` sichert zusätzlich selbst vor dem Wechsel.
