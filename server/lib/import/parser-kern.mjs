@@ -1221,9 +1221,10 @@ export function parseKern({ buffer, name, grenzen }) {
     }
     if (aus.every((b) => b.zeilen.length === 0)) return fehler("LEER", "Die Datei enthält keine Daten.");
 
+    /* E-4 (IMPORT-RESTLISTE-2026-12): Der Hinweis nennt nur das erkannte Format, keinen Teil des Dateinamens. Die „Endung“
+       ist alles nach dem letzten Punkt und kann ein Namensteil sein („Liste.Mueller“); Datenschutz D4: kein Dateiname in Meldungen. */
     if (ext && !ENDUNGEN[format].includes(ext)) {
-      const zeige = ext.length > 10 ? `${ext.slice(0, 10)}…` : ext;
-      hinweise.unshift(hinweis("ENDUNG_ABWEICHEND", `Die Dateiendung „.${zeige}“ passt nicht zum Inhalt; die Datei wurde als ${format.toUpperCase()} gelesen.`));
+      hinweise.unshift(hinweis("ENDUNG_ABWEICHEND", `Die Dateiendung passt nicht zum Inhalt; die Datei wurde als ${format.toUpperCase()} gelesen.`));
     }
     /* Review 1da3ceb H2 / 8725dc5 E5: Textmenge einschließlich aller Hinweise, als letzter Schritt. */
     pruefeTextmenge(aus, hinweise, g);

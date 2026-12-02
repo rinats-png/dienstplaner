@@ -53,7 +53,8 @@ function matrixHtml(m, sitz) {
 }
 /** Zelle der Person in der gerenderten Tabelle (Zeilenkopf = Name). */
 const zelle = (html, name) => {
-  const z = html.split("<tr>").find((r) => r.includes(`>${name}</th>`));
+  /* Nur bis zum Zeilenende: Seit der Maske (M-UI-4) steht unter der Tabelle weiterer Text derselben Oberfläche. */
+  const z = html.split("<tr>").map((r) => r.split("</tr>")[0]).find((r) => r.includes(`>${name}</th>`));
   return z ? z.replace(/<[^>]+>/g, "|").split("|").filter(Boolean).slice(1).join(" ") : null;
 };
 

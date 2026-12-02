@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { teilwegServerUmgebung, teilwegServerArgumente, teilwegUmgebung, TEILWEG_SCHALTER, TEILWEG_UMGEBUNG_VAR, TEILWEG_PROJEKT,
   TEILWEG_PORT, TEILWEG_BASIS } from "../e2e/teilweg-testumgebung.mjs";
 import { planerServerUmgebung, PLANER_PORT } from "../e2e/planer-testumgebung.mjs";
+import { MODULE_PORT } from "../e2e/module-testumgebung.mjs";
 import { PORT, VIEWPORTS } from "../e2e/umgebung.mjs";
 import { teilwegAn, abschlussSegmentweiseAn } from "../server/lib/schalter.mjs";
 
@@ -43,7 +44,8 @@ describe("1. Schalter nur im dritten Testserver", () => {
     const { PORT: pp, ...restP } = p;
     expect(rest, "bis auf Schalter und Port gleich dem Planer-Testserver").toEqual(restP);
     expect(tp).toBe(String(TEILWEG_PORT));
-    expect(new Set([PORT, PLANER_PORT, TEILWEG_PORT]).size, "drei verschiedene Ports").toBe(3);
+    /* Vier Testserver (regulär, Planer, Teilweg, Branchenmodule e2e/module-testumgebung.mjs): vier verschiedene Ports. */
+    expect(new Set([PORT, PLANER_PORT, TEILWEG_PORT, MODULE_PORT]).size, "vier verschiedene Ports").toBe(4);
     expect(TEILWEG_BASIS).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
   });
   it("nichts aus dem Aufrufer öffnet weitere Schalter", () => {

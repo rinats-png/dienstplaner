@@ -107,6 +107,15 @@ html[data-v4-app] h1.titel{overflow-wrap:break-word; hyphens:auto;}
 @media (prefers-reduced-motion: reduce){
   html[data-v4-app] .btn, html[data-v4-app] .slink{transition:none;}
 }
+/* Persönliche Einstellung „Bewegung reduzieren“ (src/app/persoenliche-wirkung.js, Wurzelklasse an <html>): dieselben
+   Regeln wie die beiden prefers-reduced-motion-Blöcke (App.jsx und oben); die Systemeinstellung wirkt unabhängig davon. */
+html.weniger-bewegung *{animation-duration:.01ms !important; animation-iteration-count:1 !important;
+  transition-duration:.01ms !important;}
+html.weniger-bewegung .toast-uhr i{animation:none; opacity:.5;}
+html.weniger-bewegung .toast{animation:none;}
+html.weniger-bewegung .sheet-back{animation:none;}
+html.weniger-bewegung *{scroll-behavior:auto !important;}
+html.weniger-bewegung[data-v4-app] .btn, html.weniger-bewegung[data-v4-app] .slink{transition:none;}
 @media (prefers-reduced-transparency: reduce){
   html[data-v4-app] .seitenleiste, html[data-v4-app] .slink.on, html[data-v4-app] .slink:hover{backdrop-filter:none;}
 }

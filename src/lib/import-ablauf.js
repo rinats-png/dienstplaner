@@ -88,6 +88,33 @@ export function vorschauAnfrage({ vorgang, entscheidungen, bestaetigungen, einhe
 export const unbestaetigteAktualisierungen = (entscheidungen, bestaetigungen) =>
   Object.entries(entscheidungen || {}).filter(([nr, a]) => a === "aktualisieren" && !(bestaetigungen && bestaetigungen[nr] === true)).map(([nr]) => Number(nr));
 
+/* P-1 (IMPORT-RESTLISTE-2026-12): Hinweise des Parsers zur Datei (Vertrag §8) als feste Sätze der Oberfläche. Es wird kein Text
+   des Servers übernommen: weder Dateiname noch Endung noch Blattname noch Zellinhalt (Datenschutz D4, E-4). Die Bereinigung
+   leerer Zeilen/Spalten/Blätter braucht keine Aufmerksamkeit und wird nicht gezeigt; unbekannte Codes ebenfalls nicht. */
+const DATEI_HINWEIS_TEXT = {
+  ZEICHENSATZ_ERSATZ: "Die Datei ist nicht als UTF-8 gespeichert und wurde als Windows-1252 gelesen. Bitte Umlaute und Sonderzeichen in der Liste prüfen.",
+  DATUMSSYSTEM_1904: "Die Datei verwendet das Datumssystem 1904 (ältere Mac-Excel-Dateien). Datumswerte wurden umgerechnet; bitte stichprobenartig prüfen.",
+  ENDUNG_ABWEICHEND: "Die Dateiendung passt nicht zum Inhalt; die Datei wurde nach ihrem Inhalt gelesen",
+  MAKROS_VERWORFEN: "Die Datei enthält Makros. Sie wurden nicht ausgeführt; nur die Tabellendaten wurden gelesen.",
+  EXTERNE_VERWEISE_IGNORIERT: "Verweise auf andere Dateien wurden nicht aufgelöst; es gelten die in der Datei gespeicherten Werte.",
+  EINGEBETTETE_OBJEKTE_IGNORIERT: "Eingebettete Objekte in der Datei wurden nicht geöffnet.",
+  AUSGEBLENDETES_BLATT: "Die Datei enthält ausgeblendete Tabellenblätter; sie stehen trotzdem zur Auswahl.",
+};
+const FORMAT_NAME = { csv: "CSV", tsv: "TSV", xlsx: "XLSX", xls: "XLS" };
+
+/** Sätze zu den Datei-Hinweisen (`z.dateiHinweise`), je Code höchstens einmal, in der Reihenfolge des Servers. */
+export function dateiHinweiseText(hinweise, format) {
+  const aus = [];
+  for (const h of Array.isArray(hinweise) ? hinweise : []) {
+    const code = h && typeof h === "object" ? h.code : null;
+    if (!Object.prototype.hasOwnProperty.call(DATEI_HINWEIS_TEXT, code)) continue;
+    let t = DATEI_HINWEIS_TEXT[code];
+    if (code === "ENDUNG_ABWEICHEND") t += FORMAT_NAME[format] ? ` (als ${FORMAT_NAME[format]}).` : ".";
+    if (!aus.includes(t)) aus.push(t);
+  }
+  return aus;
+}
+
 const FEHLER_TEXT = {
   NETZ: "Keine Verbindung zum Server. Es wurde nichts übernommen.",
   DATEI_ZU_GROSS: "Die Datei ist zu groß (höchstens 10 MB).",

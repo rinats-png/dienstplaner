@@ -154,11 +154,29 @@ const SCHATTEN = { [APP]: 2, [DIAGRAMME]: 0, [GESTALT]: 1, [FARBWAHL]: 2 };
 /** Inline-Stufen (borderRadius: "var(--v4-r-…)") im Quelltext ohne Kommentare; der CSS-Text (border-radius:) zählt nicht. */
 const inlineStufen = (text) => [...ohneKommentare(text).matchAll(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g)].map((m) => m[1]);
 
+/** Dokumentierte Abweichung von der Basis (Pin src/App.jsx, genehmigt 2026-12-01 als begrenzter, nicht sicherheitsrelevanter
+    Pin; docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 12.5): zwei Zeilen für die Wirkung der persönlichen Einstellungen
+    „Startansicht“ und „Bewegung reduzieren“ (src/app/persoenliche-wirkung.js). Sie berühren weder Radius noch Farbe noch
+    Inline-Stil; die Rückrechnung entfernt sie ausdrücklich (jede genau einmal, sonst Fehler) und prüft danach weiter
+    byte-gleich zur Basis. Gleiche Liste in v4-3b-querschnitt-2.test.js. */
+const APP_PIN_ZEILEN = Object.freeze([
+  'import { usePersoenlicheWirkung } from "./app/persoenliche-wirkung.js";',
+  "  usePersoenlicheWirkung(sitz, setView);"]);
+function ohneAppPin(datei, text) {
+  if (datei !== APP) return text;
+  let t = text;
+  for (const z of APP_PIN_ZEILEN) {
+    if (t.split(z + "\n").length !== 2) throw new Error("Pin-Zeile in App.jsx nicht genau einmal: " + z);
+    t = t.replace(z + "\n", () => "");
+  }
+  return t;
+}
+
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabelle zurückgesetzt. */
 function rueckgerechnet(datei, tabelle = QUERSCHNITT_ZUORDNUNG, text = lies(datei)) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  const aus = text.replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const aus = ohneAppPin(datei, text).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const st = stellen[i++];
     return st && st.stufe === stufe ? `borderRadius: ${st.quelle || st.alt}` : m;   // Fehler fällt über die Prüfsumme auf
   });
@@ -184,7 +202,7 @@ describe("V4-3b Querschnitt Teil 1: Messung", () => {
        erzeugt mit werkzeug/v4-radiusstufen-basis.mjs). Vorher 33 / 24 / 6408. */
     expect(e.dateien).toBe(38); /* A2 Import-Schichtzyklus: +import-schicht.jsx (vorher 37; 161 Zeilen, keine Form-/Farbliterale, keine Inline-Stile, noch ohne Einhängepunkt);  WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 36); WP-I7 Teil 6: +anheftungen.jsx (vorher 34); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 35) */
     expect(e.sichtbar).toBe(29); /* A2: +import-schicht.jsx (vorher 28);  WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 27); vorher 25; Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 26) */
-    expect(e.zeilen).toBe(7431); /* Betreiberentscheidung 2026-12-02: +1 Zeile src/ansichten/ki-steuerung.jsx (Kommentar zur sichtbaren Intelligence-Steuerung, KI_STEUERUNG_PROZESS "an"; keine Form-/Farbliterale, keine Inline-Stile; 7430 → 7431); KI-Steuerung Bedienweg (docs/acc45/KI-STEUERUNG-BEDIENWEG.md): +3 Zeilen planer-steuerung.jsx (Einhängepunkt der Voraussetzungen, src/komponenten/ki-grundlagen.jsx; 156 → 159, 7427 → 7430; keine Form-/Farbliterale, keine Inline-Stile); A2: +161 Zeilen import-schicht.jsx (7266 → 7427);  B-4 Schritt 2 (bewusste Abweichung, Betreiberfreigabe 2026-11-29): +8 Zeilen planer-vorschlag.jsx (Fortschrittsanzeige, Berechnung abbrechen, Aufräumen beim Verlassen der Ansicht; 411 → 419, 7258 → 7266); WP-I8 Verdrahtung: +42 Zeilen planer-vorschlag.jsx (Abschnitt Erfüllungsbericht, Bericht beim Vorschlag; 369 → 411, 7216 → 7258); WP-I7 Review #616: +5 Zeilen planer-vorschlag.jsx (Generationszähler, Rückkehr in denselben Monat; 364 → 369, 7211 → 7216); WP-I7 Vor-Freigabe-Härtung: +47 Zeilen planer-vorschlag.jsx (Monatsbindung, Fokus, Ansage-Region; 317 → 364, 7164 → 7211); WP-I7 Stufe 3: +317 Zeilen planer-vorschlag.jsx (Planvorschlag übernehmen und zurücknehmen; 6847 → 7164); Planer-Oberfläche Stufe 2: +64 Zeilen planer-steuerung.jsx (Verteilung, nur lesen; 6783 → 6847); V4-3d-B1: +17 Zeilen in src/ui/bausteine.jsx (vorher 6391); WP-I7 Teil 6: +46 anheftungen.jsx (vorher 6562); Planer-Oberfläche Stufe 1: +73 anheftungen.jsx (Bedienung, 46 → 119) und +92 planer-steuerung.jsx (vorher 6608); WP-I7 Teil 7: +5 anheftungen.jsx („Fest eingeplant“, 6773 → 6778) */
+    expect(e.zeilen).toBe(7433); /* Pin App.jsx (genehmigt 2026-12-01, persönliche Einstellungen wirken): +2 Zeilen App.jsx (Import, Aufruf des Hakens; 7430 → 7432; keine Form-/Farbliterale, keine Inline-Stile); KI-Steuerung Bedienweg (docs/acc45/KI-STEUERUNG-BEDIENWEG.md): +3 Zeilen planer-steuerung.jsx (Einhängepunkt der Voraussetzungen, src/komponenten/ki-grundlagen.jsx; 156 → 159, 7427 → 7430; keine Form-/Farbliterale, keine Inline-Stile); A2: +161 Zeilen import-schicht.jsx (7266 → 7427);  B-4 Schritt 2 (bewusste Abweichung, Betreiberfreigabe 2026-11-29): +8 Zeilen planer-vorschlag.jsx (Fortschrittsanzeige, Berechnung abbrechen, Aufräumen beim Verlassen der Ansicht; 411 → 419, 7258 → 7266); WP-I8 Verdrahtung: +42 Zeilen planer-vorschlag.jsx (Abschnitt Erfüllungsbericht, Bericht beim Vorschlag; 369 → 411, 7216 → 7258); WP-I7 Review #616: +5 Zeilen planer-vorschlag.jsx (Generationszähler, Rückkehr in denselben Monat; 364 → 369, 7211 → 7216); WP-I7 Vor-Freigabe-Härtung: +47 Zeilen planer-vorschlag.jsx (Monatsbindung, Fokus, Ansage-Region; 317 → 364, 7164 → 7211); WP-I7 Stufe 3: +317 Zeilen planer-vorschlag.jsx (Planvorschlag übernehmen und zurücknehmen; 6847 → 7164); Planer-Oberfläche Stufe 2: +64 Zeilen planer-steuerung.jsx (Verteilung, nur lesen; 6783 → 6847); V4-3d-B1: +17 Zeilen in src/ui/bausteine.jsx (vorher 6391); WP-I7 Teil 6: +46 anheftungen.jsx (vorher 6562); Planer-Oberfläche Stufe 1: +73 anheftungen.jsx (Bedienung, 46 → 119) und +92 planer-steuerung.jsx (vorher 6608); WP-I7 Teil 7: +5 anheftungen.jsx („Fest eingeplant“, 6773 → 6778) ; plus 2026-12-02: +1 Zeile ki-steuerung.jsx (Kommentar, KI_STEUERUNG_PROZESS an) */
     expect(e.farbLiterale).toBe(10);
     expect(e.farbrein).toBe(24); /* A2: +import-schicht.jsx (vorher 23);  WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 22); WP-I16: +ki-steuerung.jsx (vorher 19); WP-I7 Teil 6: +anheftungen.jsx (vorher 20); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 21) */
     expect(e.inlineStil).toBe(452); /* WP-I16: +24 Inline-Stile in ki-steuerung.jsx (vorher 428; vorgaben.jsx hat 30) */

@@ -8,6 +8,7 @@ import { Card, Lab, Btn, Sel, Kpi, KpiRow, Pill } from "../ui/bausteine.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { IMPORT_ENDUNGEN_ANGEBOT } from "../../server/lib/import/formate.mjs";
 import { erzeugeAblauf, aktionenFuer, AKTION_TEXT, dublettenText, istNamensVorschlag, unbestaetigteAktualisierungen, qualifikationenText } from "../lib/import-ablauf.js";
+import { dateiHinweiseText } from "../lib/import-ablauf.js";
 
 /** Dateidialog: genau die Formate, die der Parser liest (server/lib/import/formate.mjs). */
 export const IMPORT_ACCEPT = IMPORT_ENDUNGEN_ANGEBOT.map((e) => "." + e).join(",");
@@ -125,8 +126,11 @@ function Pruefen({ z, a }) {
   const klaeren = Object.values(z.entscheidungen).filter((x) => x === "klaeren").length;
   const mehrEinheiten = z.datensaetze.some((d) => (d.konflikte || []).some((k) => k.art === "einheit-unbekannt" || k.art === "standort-unbekannt" || k.art === "qualifikation-unbekannt"));
   const pflichtFehlt = z.fehlendePflicht.length > 0;
+  const dateiHinweise = dateiHinweiseText(z.dateiHinweise, z.format);
   return (<>
     <Meldung z={z} />
+    {dateiHinweise.length > 0 && <ul aria-label="Hinweise zur Datei" style={{ margin: "0 0 14px", paddingLeft: 18, fontSize: 13, color: C.warn, lineHeight: 1.55 }}>
+      {dateiHinweise.map((t) => <li key={t}>{t}</li>)}</ul>}
     <Spalten z={z} a={a} />
     {pflichtFehlt && <div role="alert" style={{ color: C.danger, fontSize: 13.5, marginBottom: 12 }}>
       Es fehlt eine Zuordnung: {z.fehlendePflicht.map((f) => FELD_NAME[f] || f).join(", ")}.</div>}
