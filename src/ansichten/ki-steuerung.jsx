@@ -24,8 +24,9 @@ import { fDatum } from "../lib/datum.js";
 import { kiSteuerungLesen } from "../../server/lib/ki-steuerung.mjs";
 import { transparenz, TRANSPARENZ_ROLLEN } from "../../server/lib/intelligence/transparenz.mjs";
 
-/** Nur Anzeige: Der Server entscheidet. Bleibt aus, bis der Betreiber den Prozessschalter verdrahtet und freigibt. */
-export const KI_STEUERUNG_PROZESS = "aus";
+/** Nur Anzeige: Der Server entscheidet (Absicht, Betriebsratsfrage und Pause je Betrieb; ohne Antwort lässt sich nichts einschalten).
+ *  Betreiberentscheidung 2026-12-02: Die Steuerung ist sichtbar; die Wirkung bleibt je Betrieb an dessen Absicht gebunden. */
+export const KI_STEUERUNG_PROZESS = "an";
 
 export const KI_STEUERUNG_TEXTE = Object.freeze({
   titel: "Intelligence: Steuerung und Transparenz",

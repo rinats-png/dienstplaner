@@ -34,17 +34,28 @@ const zust = (ids, datum = "2026-12-20") => ({ paketZustimmungen: ids.map((paket
 const FG = (stufe) => ({ stufe, datum: "2026-12-15", von: "Betreiber", nachweis: "docs/acc45/freigabe-test.md" });
 const lage = (abgenommen = []) => BRANCHENMODULE.map((m) =>
   (m.pakete.some((p) => abgenommen.includes(p)) ? { ...m, status: "vorlaeufig", abnahme: ABNAHME, ausnahmeUi: true } : m));
+/** Fixture: alle Registry-Module „geplant“ (Stand vor der Betreiberentscheidung 2026-12-02, alle Pakete Zustand 1). */
+const GEPLANT = BRANCHENMODULE.map((m) => { const { abnahme, ...rest } = m; return { ...rest, status: "geplant" }; });
 const z5 = (id) => ({ liste: lage([id]), freigaben: { [id]: FG("buchbar") } });
 
 /* ------------------------------ F1 ------------------------------------- */
 describe("F1: heute nutzbare Merkmale (G10) — genaue Liste", () => {
-  it("nutzbar sind genau diese Merkmale; alle zwölf Registry-Merkmale sind noch geplant", () => {
+  it("Stand 2026-12-02 (alle zwölf Module vorläufig aktiviert): alle Registry-Merkmale und alle Paketmerkmale sind nutzbar", () => {
     const alle = [...new Set(Object.values(PAKET_MERKMALE).flat())];
-    const nutzbar = alle.filter((m) => merkmalNutzbar(m));
+    expect(BRANCHENMODULE.length).toBe(12);
+    expect(BRANCHENMODULE.every((m) => m.status === "vorlaeufig" && m.abnahme)).toBe(true);
+    expect(alle.filter((m) => !merkmalNutzbar(m))).toEqual([]);
+    expect(PAKET_MERKMALE.kern.every((m) => merkmalNutzbar(m))).toBe(true);
+    for (const m of BRANCHENMODULE) expect(merkmalNutzbar(m.merkmal), m.merkmal).toBe(true);
+  });
+
+  it("Fixture (alle Registry-Module „geplant“): nutzbar sind genau diese Merkmale, die zwölf Registry-Merkmale nicht", () => {
+    const alle = [...new Set(Object.values(PAKET_MERKMALE).flat())];
+    const nutzbar = alle.filter((m) => merkmalNutzbar(m, GEPLANT));
     expect(nutzbar.filter((m) => !PAKET_MERKMALE.kern.includes(m)).sort())
       .toEqual(["fachkraftquote", "geofence", "sperreEigen", "uebergabe"]);
-    expect(PAKET_MERKMALE.kern.every((m) => merkmalNutzbar(m))).toBe(true);
-    const geplant = alle.filter((m) => !merkmalNutzbar(m)).sort();
+    expect(PAKET_MERKMALE.kern.every((m) => merkmalNutzbar(m, GEPLANT))).toBe(true);
+    const geplant = alle.filter((m) => !merkmalNutzbar(m, GEPLANT)).sort();
     expect(geplant).toEqual(BRANCHENMODULE.map((m) => m.merkmal).sort());
     expect(geplant.length).toBe(12);
   });
@@ -82,20 +93,30 @@ describe("F1: Neukunde ohne Pilot — keine Buchung, keine Berechnung", () => {
 });
 
 describe("F1: kann() — nutzbar bei gebuchtem Paket, geplant nie", () => {
-  it("gebuchtes Paket schaltet seine NUTZBAREN Merkmale frei, geplante nie", () => {
+  it("Stand 2026-12-02: gebuchtes Paket schaltet alle seine Merkmale frei (alle Module vorläufig aktiviert)", () => {
+    for (const id of PAKET_IDS) {
+      for (const x of PAKET_MERKMALE[id]) expect(kannMerkmal({ pakete: [id] }, x), `${id} ${x}`).toBe(true);
+      for (const x of PAKET_MERKMALE[id]) expect(kannMerkmal({ pakete: [] }, x), `ohne Buchung ${id} ${x}`).toBe(
+        PAKET_MERKMALE.kern.includes(x));
+    }
+  });
+
+  it("Fixture (alle Module „geplant“): gebuchtes Paket schaltet seine NUTZBAREN Merkmale frei, geplante nie", () => {
+    const L = GEPLANT;
+    const k = (m, x) => kannMerkmal(m, x, L);
     const pflege = { pakete: ["pflege"] };
-    expect(kannMerkmal(pflege, "fachkraftquote")).toBe(true);
-    expect(kannMerkmal(pflege, "uebergabe")).toBe(true);
-    expect(kannMerkmal(pflege, "bereichsplan")).toBe(false);
-    expect(kannMerkmal(pflege, "pflegequal")).toBe(false);
+    expect(k(pflege, "fachkraftquote")).toBe(true);
+    expect(k(pflege, "uebergabe")).toBe(true);
+    expect(k(pflege, "bereichsplan")).toBe(false);
+    expect(k(pflege, "pflegequal")).toBe(false);
     const klinik = { pakete: ["klinik"] };
-    expect(kannMerkmal(klinik, "uebergabe")).toBe(true);
-    for (const x of ["bereitschaftsdienst", "geteilterdienst", "funktionsdienst", "rotation"]) expect(kannMerkmal(klinik, x), x).toBe(false);
+    expect(k(klinik, "uebergabe")).toBe(true);
+    for (const x of ["bereitschaftsdienst", "geteilterdienst", "funktionsdienst", "rotation"]) expect(k(klinik, x), x).toBe(false);
     const sich = { pakete: ["sicherheit"] };
-    expect(kannMerkmal(sich, "geofence")).toBe(true);
-    expect(kannMerkmal(sich, "sperreEigen")).toBe(true);
-    for (const x of ["posten", "wachbuch", "objektbericht"]) expect(kannMerkmal(sich, x), x).toBe(false);
-    for (const x of PAKET_MERKMALE.industrie) expect(kannMerkmal({ pakete: ["industrie"] }, x), x).toBe(false);
+    expect(k(sich, "geofence")).toBe(true);
+    expect(k(sich, "sperreEigen")).toBe(true);
+    for (const x of ["posten", "wachbuch", "objektbericht"]) expect(k(sich, x), x).toBe(false);
+    for (const x of PAKET_MERKMALE.industrie) expect(k({ pakete: ["industrie"] }, x), x).toBe(false);
   });
 
   it("ein Merkmal eines anderen Pakets wird nicht frei (Sicherheit hat keine Fachkraftquote)", () => {
@@ -331,8 +352,12 @@ describe("F1: serverseitige Paketregel im Betreiber-PUT", () => {
 
 /* ------------------------------ F2 ------------------------------------- */
 describe("F2: Werbung folgt dem Zustand — kein „enthalten“ unter Zustand 5", () => {
-  it("heute (alle Pakete Zustand 1): Leistungszeile und Hinweis sagen „sobald verfügbar“, nicht „enthalten“", () => {
-    for (const id of PAKET_IDS) expect(paketZustand(id)).toBe(1);
+  it("Fixture (alle Module „geplant“): jedes Paket steht auf Zustand 1", () => {
+    for (const id of PAKET_IDS) expect(paketZustand(id, GEPLANT)).toBe(1);
+  });
+
+  it("heute (Stand 2026-12-02: alle Pakete Zustand 3, keines buchbar): Leistungszeile und Hinweis sagen „sobald verfügbar“, nicht „enthalten“", () => {
+    for (const id of PAKET_IDS) expect(paketZustand(id)).toBe(3);
     const ent = STUFEN.find((s) => s.id === "enterprise");
     expect(ent.leistungen.join(" | ")).not.toMatch(/enthalten/);
     expect(ent.leistungen).toContain("Zwei Branchenpakete – sobald verfügbar");
@@ -422,7 +447,8 @@ describe("F7: die echten PAKET_FREIGABEN sind gültig", () => {
   });
 
   it("die Prüfung schlägt bei einer ungültigen Freigabe an (die Prüfung prüft wirklich)", () => {
-    expect(pruefePaketFreigaben({ pflege: FG("buchbar") }, BRANCHENMODULE)).toHaveLength(1);
+    expect(pruefePaketFreigaben({ pflege: FG("buchbar") }, GEPLANT)).toHaveLength(1);
+    expect(pruefePaketFreigaben({ pflege: FG("buchbar") }, BRANCHENMODULE)).toEqual([]);   // Registry-Zustand 3: Freigabe zulässig
     expect(pruefePaketFreigaben({ kern: FG("buchbar") }, BRANCHENMODULE)).toHaveLength(1);
     expect(pruefePaketFreigaben({ pflege: { stufe: "buchbar" } }, lage(["pflege"]))).toHaveLength(1);
   });

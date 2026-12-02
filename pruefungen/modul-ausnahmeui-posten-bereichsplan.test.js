@@ -5,7 +5,7 @@
    entscheidung 2026-11-30, Option A) — für `posten`: ein `postenPlan`-Wert kann eine Liste von Abschnitten
    sein (Postenwechsel); Karte und Server berichtigen ihn jetzt fachgerecht (Textform, Wertschema
    bekannterPostenOderWechsel, Dienstprüfung, Waisenschutz). Einzelheiten: modul-posten-berichtigung.test.js.
-   Der Status aller zwölf Module bleibt `geplant`, ohne `abnahme` (das setzt allein der Betreiber).
+   Der Status aller zwölf Module ist seit der Betreiberentscheidung 2026-12-02 `vorlaeufig` mit `abnahme` (ABNAHME_LIVE).
 
      A  Registry: beide tragen das Merkmal; Status unverändert; im Prüfmodus (alle zwölf `vorlaeufig`,
         nur im Test) meldet pruefeModulStatus keinen Blocker; ohne das Merkmal bei bereichsplan oder posten
@@ -68,11 +68,11 @@ const loeschForm = (feld, ...schl) => ({ ...leeresFormular(), aktenzeichen: "DS-
 const berichtForm = (feld, schl, neu) => ({ ...leeresFormular(), art: "berichtigung", grund: "art16", auswahl: { [feld]: { [schl]: true } }, neu: { [feld]: { [schl]: neu } } });
 
 /* ======================================================================== */
-describe("A — Registry: bereichsplan und posten tragen das Merkmal; Status unverändert", () => {
-  it("bereichsplan und posten tragen ausnahmeUi; alle zwölf bleiben geplant, ohne abnahme, eingefroren", () => {
+describe("A — Registry: bereichsplan und posten tragen das Merkmal; alle zwölf vorlaeufig (Live-Aktivierung 2026-12-02)", () => {
+  it("bereichsplan und posten tragen ausnahmeUi; alle zwölf vorlaeufig mit Abnahme 2026-12-02, eingefroren", () => {
     expect(BM.modulVon("bereichsplan").ausnahmeUi).toBe(true);
     expect(BM.modulVon("posten").ausnahmeUi).toBe(true);
-    for (const x of BM.BRANCHENMODULE) { expect(x.status, x.id).toBe("geplant"); expect(x.abnahme, x.id).toBeUndefined(); expect(Object.isFrozen(x), x.id).toBe(true); }
+    for (const x of BM.BRANCHENMODULE) { expect(x.status, x.id).toBe("vorlaeufig"); expect(x.abnahme, x.id).toMatchObject({ datum: "2026-12-02" }); expect(Object.isFrozen(x), x.id).toBe(true); }
     expect(BM.BRANCHENMODULE).toHaveLength(12);
   });
   it("Prüfmodus (nur Testkopie): alle zwölf vorlaeufig + Abnahme → kein Blocker; ohne das Merkmal bei bereichsplan oder posten je dieses", () => {
@@ -297,9 +297,10 @@ describe("E — posten: Abschnittslisten (Postenwechsel) sind berichtigbar (R2, 
     expect(v.mandanten[0].postenPlan[T2]).toBe("po1");
     expect(v.mandanten[0].einstellungen.modulprotokoll.at(-1)).toMatchObject({ art: "moduldaten-loeschung", modul: "posten", feld: "postenPlan", anzahl: 1 });
   });
-  it("Folge: pruefeModulStatus meldet im Prüfmodus keinen Blocker mehr; der Status bleibt trotzdem geplant (nur der Betreiber hebt ihn)", () => {
+  it("Folge: pruefeModulStatus meldet keinen Blocker mehr; der Status ist vorlaeufig (Betreiberentscheidung 2026-12-02); als Fixture bleibt „geplant“ blockerfrei", () => {
     expect(BM.pruefeModulStatus(BM.BRANCHENMODULE.map((x) => ({ ...x, status: "vorlaeufig", abnahme: { datum: "2026-12-01", nachweis: "x" } })))).toEqual([]);
-    expect(BM.modulVon("posten").status).toBe("geplant");
+    expect(BM.modulVon("posten").status).toBe("vorlaeufig");
+    expect(BM.pruefeModulStatus(BM.BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" })))).toEqual([]);
     expect(BM.pruefeModulStatus()).toEqual([]);
   });
 });

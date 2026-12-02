@@ -1,10 +1,11 @@
 /* ==========================================================================
    WB-1 — POST /api/wachbuch mit der ECHTEN Registry
 
-   Die Registry (server/lib/branchenmodule.mjs) führt das Wachbuch „geplant“ und ohne
-   Abnahme (G8, WP-19.13). Damit ist der neue Weg für JEDE Rolle geschlossen, auch mit
-   eingeschaltetem Modul, bestätigter Mitbestimmung und Posten-Einteilung — nichts wird
-   gespeichert. Diese Datei mockt nichts (Gegenstück zu wachbuch-endpunkt.test.js).
+   Die Registry (server/lib/branchenmodule.mjs) führt das Wachbuch seit der Betreiber-
+   entscheidung 2026-12-02 „vorlaeufig“ mit Abnahme (G8, WP-19.13). Der Weg wirkt damit je
+   Betrieb: Rollenprüfung, eingeschaltetes Modul, bestätigte Mitbestimmung und Posten-
+   Einteilung gelten weiter; nicht eintragende Rollen bleiben 403. Diese Datei mockt
+   nichts (Gegenstück zu wachbuch-endpunkt.test.js).
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -32,7 +33,7 @@ const betrieb = () => ({
   abweichungen: {}, abwesenheiten: [], anfragen: [], nachrichten: [], erfassung: {}, einstempeln: {},
 });
 
-describe("POST /api/wachbuch mit der echten Registry (Wachbuch „geplant“)", () => {
+describe("POST /api/wachbuch mit der echten Registry (Wachbuch „vorlaeufig“)", () => {
   const WIRT = "127.0.0.1:3000", R = "wb1-registry";
   let wurzel, laden, daten, sitzungAnlegen, B, nr = 0;
   const post = async (token, rumpf) => {
@@ -60,26 +61,54 @@ describe("POST /api/wachbuch mit der echten Registry (Wachbuch „geplant“)", 
   }, 60000);
   afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); vi.useRealTimers(); });
 
-  it("die Registry führt das Wachbuch „geplant“ ohne Abnahme (dieser Weg ändert keinen Modulstatus)", () => {
+  it("die Registry führt das Wachbuch „vorlaeufig“ mit Abnahme 2026-12-02 (Betreiberentscheidung); Mitbestimmung bleibt Pflicht", () => {
     const w = modulVon("wachbuch", BRANCHENMODULE);
-    expect(w.status).toBe("geplant");
-    expect(w.abnahme).toBeUndefined();
+    expect(w.status).toBe("vorlaeufig");
+    expect(w.abnahme.datum).toBe("2026-12-02");
+    expect(w.abnahme.nachweis.trim().length).toBeGreaterThan(0);
     expect(w.mitbestimmung).toBe(true);
   });
-  it("jede Rolle: 403 (eintragende Rollen: Modul wirkt nicht; übrige: Rolle) — nichts gespeichert", async () => {
-    const e = { datum: HEUTE, uhrzeit: "08:00", objektId: "o1", art: "hinweis", text: "synthetisch" };
-    for (const [pid, rolle] of [["a1", "mitarbeiter"], ["l1", "leitung"], ["p1", "planer"]]) {
-      const r = await post(await tok(pid, rolle), e);
-      expect([r.status, r.code], rolle).toEqual([403, WB.MODUL]);
+  const e = () => ({ datum: HEUTE, uhrzeit: "08:00", objektId: "o1", art: "hinweis", text: "synthetisch" });
+  const speichern = (b) => B.bestandSchreiben(laden(), R, { version: 9, stand: 1, mandanten: [b] }, { durch: "Pruefung" });
+  const wachbuchLesen = async () => (await B.bestandLesen(laden(), R)).bestand.mandanten[0].wachbuch;
+  it("eintragende Rollen mit Posten-Einteilung am Tag: 200, genau ein Eintrag je Rolle (Modul wirkt, Mitbestimmung bestätigt)", async () => {
+    await speichern(betrieb());
+    for (const [pid, rolle, id] of [["a1", "mitarbeiter", "wb-mitarbeiter1"], ["l1", "leitung", "wb-leitung01"], ["p1", "planer", "wb-planer0001"]]) {
+      const r = await post(await tok(pid, rolle), { ...e(), id });
+      expect([r.status, r.code], rolle).toEqual([200, undefined]);
     }
+    expect(Object.keys(await wachbuchLesen())).toHaveLength(3);
+  });
+  it("nicht eintragende Rollen bleiben 403 (Rolle); Demo und Betreiber geschlossen, ohne Sitzung 401 — nichts gespeichert", async () => {
+    await speichern(betrieb());
     for (const [pid, rolle] of [["s1", "subplaner"], ["r1", "betriebsrat"], [null, "kunde"]]) {
-      const r = await post(await tok(pid, rolle), e);
+      const r = await post(await tok(pid, rolle), e());
       expect([r.status, r.code], rolle).toEqual([403, WB.ROLLE]);
     }
-    expect((await post(await tok("l1", "leitung", { demo: true }), e)).status).toBe(403);
+    expect((await post(await tok("l1", "leitung", { demo: true }), e())).status).toBe(403);
     const bt = (await sitzungAnlegen({ bestand: R, name: "bt", rolle: "betreiber", person: null, betrieb: 0 }, 60 * 60 * 1000)).token;
-    expect([401, 403]).toContain((await post(bt, e)).status);
-    expect((await post(null, e)).status).toBe(401);
-    expect((await B.bestandLesen(laden(), R)).bestand.mandanten[0].wachbuch).toEqual({});
+    expect([401, 403]).toContain((await post(bt, e())).status);
+    expect((await post(null, e())).status).toBe(401);
+    expect(await wachbuchLesen()).toEqual({});
+  });
+  it("je Betrieb gesteuert: Paket nicht gebucht, Modul nicht eingeschaltet oder Mitbestimmung unbestätigt — 403 „Modul wirkt nicht“, nichts gespeichert", async () => {
+    const aus = betrieb(); aus.einstellungen.branchenmodule.wachbuch.an = false;
+    const ohneBest = betrieb(); delete ohneBest.einstellungen.branchenmodule.wachbuch.mitbestimmung;
+    const ohneEinst = betrieb(); ohneEinst.einstellungen = {};
+    const ungebucht = { ...betrieb(), pakete: [] };
+    for (const [name, b] of [["nicht eingeschaltet", aus], ["ohne Mitbestimmungsbestätigung", ohneBest], ["ohne Einstellung", ohneEinst], ["Paket nicht gebucht", ungebucht]]) {
+      await speichern(b);
+      for (const [pid, rolle] of [["a1", "mitarbeiter"], ["l1", "leitung"], ["p1", "planer"]]) {
+        const r = await post(await tok(pid, rolle), e());
+        expect([r.status, r.code], `${name} ${rolle}`).toEqual([403, WB.MODUL]);
+      }
+      expect(await wachbuchLesen(), name).toEqual({});
+    }
+  });
+  it("fail-closed „geplant“ bleibt der Zustand ohne wirksamen Status: mit „geplant“ in der Registry wirkt kein Betrieb (Kern-Entscheidung modulAktiv)", async () => {
+    const { modulAktiv } = await import("../server/lib/branchenmodule.mjs");
+    const geplant = BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));
+    expect(modulAktiv(betrieb(), "wachbuch", geplant)).toBe(false);
+    expect(modulAktiv(betrieb(), "wachbuch")).toBe(true);
   });
 });
