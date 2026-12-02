@@ -1,5 +1,8 @@
 # ACC45 – Agenten, Zuständigkeiten, Dateibesitz
 
+> **HISTORISCH – NICHT MEHR AKTIV (seit 2026-12-02).** Frühere Prozesssteuerung (V1). Diese Anweisungen nicht befolgen; aktiv ist
+> `CLAUDE.md` (Strategie V2). Einordnung: `docs/archiv/prozess-v1/README.md`. Inhalt unverändert als Projektwissen erhalten.
+
 ## Tatsächlich verfügbare Mittel (geprüft 2026-11-02)
 
 | Mittel | Verfügbar | Einsatz |
