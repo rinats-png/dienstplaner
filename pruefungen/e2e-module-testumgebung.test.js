@@ -1,9 +1,9 @@
 /* ==========================================================================
    E1 (WP-19): Testumgebung der Branchenmodule für die Browser-E2E (e2e/module-*.mjs) und Befund M-UI-2 (Rolle der Sitzung).
    Ohne Browser. Geprüft:
-     A  Die Registry im Code bleibt „geplant“ ohne `abnahme` (die Testumgebung ändert sie nicht).
-     B  registryQuelleAnheben hebt genau die zwölf Module in einer Kopie der Quelle, alles andere bleibt; fail closed bei
-        veränderter Quelle (Vorgabe fehlt, Eintrag doppelt/fehlend, unsinnige Kennung).
+     A  Die Registry im Code ist seit der Live-Aktivierung (2026-12-02) „vorlaeufig“ mit `abnahme` (die Testumgebung ändert sie nicht).
+     B  registryQuelleAnheben ist ein No-op-Nachweis: Quelle bleibt UNVERÄNDERT, fail closed bei veränderter Quelle
+        (Vorgabe fehlt/doppelt, Eintrag doppelt/fehlend, unsinnige Kennung).
      C  Voraussetzungen des Test-Einstiegs: jede einzeln fail closed (production, Marker, Ablage, Ordner, Markerdatei).
      D  Kein Produktionsweg kennt die Testumgebung (server/, src/, server.mjs, Dockerfile, vite.config.js); e2e/ bleibt aus dem Bild.
      E  Seed: synthetisch, alle vier Pakete, kein Modul eingeschaltet, Personen im Dienst am Abnahmetag.
@@ -16,7 +16,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
+import { BRANCHENMODULE, pruefeModulStatus } from "../server/lib/branchenmodule.mjs";
 import { MODULE_TEST, registryQuelleAnheben, testfreigabeVoraussetzungen, seedZielPruefen, istRegistryModul, MARKER_VAR, MARKER_WERT,
   DATEN_PRAEFIX, MARKER_DATEI, MARKER_INHALT, REGISTRY_VORGABE } from "../e2e/module-freigabe.mjs";
 import { moduleBestand, MODULE_PAKETE, MODULE_TAG, IM_DIENST } from "../e2e/module-seed.mjs";
@@ -28,23 +28,31 @@ const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (p) => readFileSync(path.join(WURZEL, p), "utf8");
 const REGISTRY = lies("server/lib/branchenmodule.mjs");
 
-describe("A: Registry im Code unverändert", () => {
-  it("alle zwölf Module „geplant“, ohne abnahme; dieselben zwölf Kennungen wie die Testumgebung", () => {
+describe("A: Registry im Code: live aktiviert, von der Testumgebung unverändert", () => {
+  it("alle zwölf Module „vorlaeufig“ mit abnahme (2026-12-02), pruefeModulStatus ohne Meldung; dieselben zwölf Kennungen wie die Testumgebung", () => {
     expect(BRANCHENMODULE.map((x) => x.id)).toEqual([...MODULE_TEST]);
-    for (const x of BRANCHENMODULE) { expect(x.status, x.id).toBe("geplant"); expect(x.abnahme, x.id).toBeUndefined(); }
+    for (const x of BRANCHENMODULE) {
+      expect(x.status, x.id).toBe("vorlaeufig");
+      expect(x.abnahme?.datum, x.id).toBe("2026-12-02");
+      expect(pruefeModulStatus(x), x.id).toEqual([]);
+    }
     expect(REGISTRY).not.toContain("e2e/module-freigabe");
   });
 });
 
-describe("B: Austausch nur in der Kopie", () => {
-  it("hebt genau die zwölf Module, die Vorgabe bleibt „geplant“", async () => {
+describe("B: Prüfung der Registry-Quelle (No-op)", () => {
+  it("gibt die Quelle unverändert zurück: die Vorgabe steht genau einmal, nichts ersetzt, nichts eingefügt", async () => {
+    expect(REGISTRY_VORGABE).toBe('const modul = (e) => Object.freeze({ status: "vorlaeufig", abnahme: ABNAHME_LIVE,');
+    expect(REGISTRY.split(REGISTRY_VORGABE).length - 1).toBe(1);
     const neu = registryQuelleAnheben(REGISTRY);
-    expect(neu).toContain(REGISTRY_VORGABE);
-    expect(neu.split('status: "vorlaeufig" /* e2e/module-freigabe.mjs').length - 1).toBe(12);
-    expect(neu.replace(/status: "vorlaeufig" \/\* e2e\/module-freigabe\.mjs: nur isolierte synthetische Testumgebung \*\/, /g, "")).toBe(REGISTRY);
+    expect(neu).toBe(REGISTRY);
+    expect(neu).not.toContain("e2e/module-freigabe");
+    expect(neu).not.toContain('status: "geplant"');
   });
   it("fail closed bei veränderter Quelle", () => {
     expect(() => registryQuelleAnheben(REGISTRY.replace(REGISTRY_VORGABE, "const modul = (e) => Object.freeze({"))).toThrow(/Vorgabe/);
+    expect(() => registryQuelleAnheben(REGISTRY.replace(REGISTRY_VORGABE, 'const modul = (e) => Object.freeze({ status: "geplant",'))).toThrow(/Vorgabe.*0-mal/);
+    expect(() => registryQuelleAnheben(REGISTRY + `\n${REGISTRY_VORGABE}`)).toThrow(/Vorgabe.*2-mal/);
     expect(() => registryQuelleAnheben(REGISTRY + `\nmodul({ id: "posten", x: 1 });`)).toThrow(/posten.*2-mal/);
     expect(() => registryQuelleAnheben(REGISTRY.replace('modul({ id: "anlagen",', 'modul({ id:"anlagen",'))).toThrow(/anlagen.*0-mal/);
     expect(() => registryQuelleAnheben(REGISTRY, ["Posten"])).toThrow(/ungültig/);

@@ -1,30 +1,28 @@
-/* E1 (WP-19, Browser-E2E der Branchenmodule): testbezogene Statusanhebung der Branchenmodule NUR in der isolierten synthetischen
-   Testumgebung der Playwright-Suite (e2e/module-testumgebung.mjs). Reine Hilfen ohne Seiteneffekt (geprüft in
-   pruefungen/e2e-module-testumgebung.test.js). Muster: die frühere Testfreigabe des Planers (bis 3fbecea8: Lade-Haken, Test-Einstieg,
-   Testbau), hier für die Registry server/lib/branchenmodule.mjs.
+/* E1 (WP-19, Browser-E2E der Branchenmodule): Prüfhilfen der isolierten synthetischen Testumgebung der Playwright-Suite
+   (e2e/module-testumgebung.mjs). Reine Hilfen ohne Seiteneffekt (geprüft in pruefungen/e2e-module-testumgebung.test.js). Muster: die
+   frühere Testfreigabe des Planers (bis 3fbecea8: Lade-Haken, Test-Einstieg, Testbau), hier für die Registry server/lib/branchenmodule.mjs.
 
-   Grundsatz: Der Produktionscode enthält KEINEN Prüfmodus (docs/acc45/WP-19-MODULABNAHME.md Abschn. 1). Die Registry bleibt unverändert:
-   alle zwölf Module `geplant`, keine `abnahme`; kein Setter, keine Umgebungsvariable, kein Feld in Anfrage, Bestand oder Datenordner wird
-   dort gelesen. Angehoben wird ausschließlich in einem Prozess, der ausdrücklich mit dem Test-Einstieg gestartet wurde:
+   Stand seit der Live-Aktivierung (Betreiberentscheidung 2026-12-02): Die Registry ist in Produktion aktiv. Alle zwölf Module stehen
+   in der Registry selbst auf `vorlaeufig` mit `abnahme` (Datum 2026-12-02); der Produktionscode enthält weiterhin KEINEN Prüfmodus
+   (docs/acc45/WP-19-MODULABNAHME.md Abschn. 1). Die frühere testbezogene Statusanhebung ist deshalb ein No-op: registryQuelleAnheben
+   verifiziert nur noch fail closed, dass die Registry-Quelle die erwartete Gestalt hat (die Vorgabe `status: "vorlaeufig", abnahme:
+   ABNAHME_LIVE` genau einmal, jeder der zwölf Moduleinträge genau einmal), und gibt die Quelle UNVERÄNDERT zurück. Es wird nichts ersetzt
+   und nichts eingefügt. Der Test-Einstieg bleibt bestehen und unverändert streng:
    - Server: `node --import e2e/uhr-vorlauf.mjs --import e2e/module-testfreigabe.mjs server.mjs` — ein Lade-Haken
-     (e2e/module-testfreigabe-haken.mjs) setzt beim Laden der Registry je Modul `status: "vorlaeufig"` vor die Kennung
-     (`modul({ id: "posten",` → `modul({ status: "vorlaeufig", id: "posten",`). Der Haken wird erst registriert, wenn
-     testfreigabeVoraussetzungen() erfüllt ist; sonst bricht der Start ab (fail closed, nie ein still angehobener Server).
-   - Oberfläche: ein eigener Bau mit e2e/module-vite.config.mjs (Vite-Plugin moduleTestfreigabeVite, derselbe Austausch). Die
+     (e2e/module-testfreigabe-haken.mjs) prüft beim Laden der Registry deren Gestalt. Er wird erst registriert, wenn
+     testfreigabeVoraussetzungen() erfüllt ist (Marker, synthetischer Datenordner, NODE_ENV); sonst bricht der Start ab (fail closed).
+   - Oberfläche: ein eigener Bau mit e2e/module-vite.config.mjs (Vite-Plugin moduleTestfreigabeVite, dieselbe Prüfung). Die
      Produktions-Konfiguration vite.config.js kennt das Plugin nicht.
-   Eine `abnahme` setzt der Austausch NICHT: Sie ist Betreiberentscheidung (G8, WP-19.13). `modulAktiv` fragt nur den Status; der
-   Paketstand (server/lib/paketstand.mjs) bleibt deshalb auch im Testserver ohne Abnahme (Zustand 2) — gebucht wird im Seed direkt.
+   Wirkung bleibt je Betrieb: Paket gebucht (im Seed direkt), Modul vom Betrieb eingeschaltet, Mitbestimmungsgrundlage bestätigt.
    Das Produktions-Image enthält e2e/ nicht (Dockerfile kopiert nur dist, server, vendor, server.mjs, package.json und einzelne Werkzeuge;
    .dockerignore schließt e2e/ aus dem Bau-Kontext aus), sein CMD ist `node server.mjs` ohne --import. */
 import path from "node:path";
 
-/** Die zwölf Module, die der Testserver auf „vorlaeufig“ hebt (Reihenfolge der Registry). */
+/** Die zwölf Module der Registry (Reihenfolge der Registry), deren Eintrag der Testserver prüft. */
 export const MODULE_TEST = Object.freeze(["posten", "wachbuch", "objektbericht", "bereichsplan", "pflegequal", "bereitschaftsdienst",
   "geteilterdienst", "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle"]);
-/** Die Vorgabe der Registry, die der Austausch voraussetzt (genau einmal): ohne sie stimmt der Ausgangszustand nicht. */
-export const REGISTRY_VORGABE = 'const modul = (e) => Object.freeze({ status: "geplant",';
-/** Kennzeichen im geladenen Quelltext (Herkunft sichtbar). */
-export const STATUS_TEST = 'status: "vorlaeufig" /* e2e/module-freigabe.mjs: nur isolierte synthetische Testumgebung */,';
+/** Die Vorgabe der Registry, die die Prüfung voraussetzt (genau einmal): ohne sie stimmt der Ausgangszustand nicht. */
+export const REGISTRY_VORGABE = 'const modul = (e) => Object.freeze({ status: "vorlaeufig", abnahme: ABNAHME_LIVE,';
 
 /** Ausdrücklicher Marker des Testprozesses (Umgebung). Kein Produktionswert: in keinem Deploy-, Compose- oder Workflow-Text gesetzt (Test). */
 export const MARKER_VAR = "CENTRIC_E2E_MODULE_TESTFREIGABE";
@@ -102,21 +100,21 @@ export function testfreigabeVoraussetzungen(env, fs) {
 }
 
 /**
- * Die Quelle der Registry mit den Modulen auf „vorlaeufig“. Wirft, wenn die Vorgabe `status: "geplant"` oder ein Moduleintrag nicht
- * GENAU einmal vorkommt (die Quelle hat sich geändert: dann lieber kein Testserver als ein falsch ersetzter).
+ * Prüft die Quelle der Registry und gibt sie UNVERÄNDERT zurück (die Module stehen seit 2026-12-02 selbst auf „vorlaeufig“; kein
+ * Austausch, keine Einfügung). Wirft, wenn die Vorgabe `status: "vorlaeufig", abnahme: ABNAHME_LIVE` oder ein Moduleintrag nicht
+ * GENAU einmal vorkommt (die Quelle hat sich geändert: dann lieber kein Testserver als ein falsch geladener).
  * @param {string} quelle
  * @param {readonly string[]} [ids]
  */
 export function registryQuelleAnheben(quelle, ids = MODULE_TEST) {
-  let text = String(quelle);
+  const text = String(quelle);
   const vorgabe = text.split(REGISTRY_VORGABE).length - 1;
-  if (vorgabe !== 1) throw new Error(`e2e/module-freigabe.mjs: Vorgabe „status: geplant“ steht ${vorgabe}-mal in der Registry (erwartet: genau einmal).`);
+  if (vorgabe !== 1) throw new Error(`e2e/module-freigabe.mjs: Vorgabe „status: vorlaeufig, abnahme: ABNAHME_LIVE“ steht ${vorgabe}-mal in der Registry (erwartet: genau einmal).`);
   for (const id of ids) {
     if (!/^[a-z][a-z0-9]*$/.test(id)) throw new Error(`e2e/module-freigabe.mjs: Kennung „${String(id).slice(0, 40)}“ ungültig.`);
     const alt = `modul({ id: "${id}",`;
-    const teile = text.split(alt);
-    if (teile.length !== 2) throw new Error(`e2e/module-freigabe.mjs: „${alt}“ steht ${teile.length - 1}-mal in der Registry (erwartet: genau einmal).`);
-    text = teile.join(`modul({ ${STATUS_TEST} id: "${id}",`);
+    const n = text.split(alt).length - 1;
+    if (n !== 1) throw new Error(`e2e/module-freigabe.mjs: „${alt}“ steht ${n}-mal in der Registry (erwartet: genau einmal).`);
   }
   return text;
 }
@@ -133,24 +131,24 @@ export function istRegistryModul(datei, wurzel) {
 }
 
 /**
- * Vite-Plugin für den Testbau der Oberfläche (nur e2e/module-vite.config.mjs): derselbe Austausch in der Registry, damit die Oberfläche
- * (src/module/kern.jsx, index.js lesen BRANCHENMODULE) die Module als „vorlaeufig“ sieht. Ein Bau, der die Registry nicht genau einmal
- * berührt hat, gilt als gescheitert (buildEnd).
+ * Vite-Plugin für den Testbau der Oberfläche (nur e2e/module-vite.config.mjs): dieselbe Prüfung der Registry-Quelle (No-op, die Quelle
+ * bleibt unverändert; die Oberfläche sieht die Module wie in Produktion als „vorlaeufig“). Ein Bau, der die Registry nicht genau einmal
+ * geprüft hat, gilt als gescheitert (buildEnd).
  * @param {string} wurzel
  */
 export function moduleTestfreigabeVite(wurzel) {
-  let ersetzt = 0;
+  let geprueft = 0;
   return {
     name: "module-testfreigabe-e2e",
     enforce: /** @type {"pre"} */ ("pre"),
     apply: /** @type {"build"} */ ("build"),
     transform(code, id) {
       if (!istRegistryModul(id, wurzel)) return null;
-      ersetzt += 1;
-      return { code: registryQuelleAnheben(code), map: null };
+      geprueft += 1;
+      return { code: registryQuelleAnheben(code), map: null }; // No-op: Quelle unverändert
     },
     buildEnd(fehler) {
-      if (!fehler && ersetzt !== 1) throw new Error(`module-testfreigabe-e2e: Registry ${ersetzt}-mal ersetzt (erwartet: genau einmal).`);
+      if (!fehler && geprueft !== 1) throw new Error(`module-testfreigabe-e2e: Registry ${geprueft}-mal geprüft (erwartet: genau einmal).`);
     },
   };
 }
