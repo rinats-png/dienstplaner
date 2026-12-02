@@ -428,3 +428,96 @@ describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
     }
   });
 });
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   Betreiberentscheidung CP-717-C2 (2026-12-01): Vor der Markteinführung nennt die Website keine unbelegten kommerziellen
+   Zusagen — keine zugesicherte Verfügbarkeit, keine Supportzeiten oder Rückrufzusagen, keine kostenlose Einrichtung,
+   Datenübernahme oder Schulung, keine Testzeit oder Kündigungsfrist, keinen „unabhängigen“ Kalender-Feed, keine Gratis-
+   Zusage für Datenmitnahme oder den Betriebsrats-Zugang. Statt dessen der neutrale Satz. Muster sind lang und eindeutig
+   (QS-5); die Mutationsprobe zeigt, dass jede Zusage wieder auffällt.
+   --------------------------------------------------------------------------------------------------------------------- */
+const NEUTRAL_SATZ = "Konditionen, Supportzeiten und Leistungsumfang werden individuell vereinbart; für die Vorveröffentlichung gelten keine Zusagen.";
+const ZUSAGE_MUSTER = [
+  ["Verfügbarkeit in Prozent", /\d+(?:,\d+)?\s?%\s+im\s+Monatsmittel|Verfügbarkeit\s+von\s+\d+(?:,\d+)?\s?%/],
+  ["Supportzeiten", /[Ww]erktags?\s+(?:zwischen\s+)?\d{1,2}(?:[.:]\d{2})?\s*(?:und|–|-|bis)\s*\d{1,2}(?:[.:]\d{2})?\s*Uhr/],
+  ["Rückrufzusage", /[Bb]evorzugte[rn]?\s+Rückruf/],
+  ["Testzeit", /\d+\s+Tage\s+testen|Testphase\s+läuft\s+\d+\s+Tage/],
+  ["Kündigungsfrist", /monatlich\s+kündbar|keine\s+Mindestlaufzeit/],
+  ["kostenlose Einrichtung", /gehören\s+zum\s+Einstieg|sind\s+Teil\s+des\s+Einstiegs|Was\s+kostet\s+die\s+Einrichtung\?\s+Nichts/],
+  ["Datenmitnahme gratis", /ohne\s+Zusatzkosten|in\s+jeder\s+Stufe\s+enthalten/],
+  ["Betriebsrats-Zugang gratis", /Prüfzugang[^.]{0,80}kostenfrei|[Kk]ostenfreie[rn]?,?\s+rein\s+lesende[rn]?\s+Zugang|Zugänge\s+für\s+den\s+Betriebsrat\s+sind\s+kostenfrei|Kostenfrei,\s+in\s+jedem\s+Tarif/],
+  ["unabhängiger Kalender-Feed", /Kalender-Feed[^.]{0,60}unabhängig\s+von\s+der\s+Anwendung/],
+  ["Jahresrechnung", /Jahresrechnung\s+ist\s+möglich/],
+  /* Review #729 A1/A2: Gratis- und Export-Zusagen auch im Preismodell und in den Seitenbeschreibungen. */
+  ["Gratis-Zugänge", /unbegrenzt\s+und\s+kostenfrei|kostet\s+Einstellen\s+nichts|[Ww]er\s+geplant\s+wird,\s+kostet\s+nichts|Betriebsrat\s+kosten\s+nichts/],
+  ["Export-Zusage", /[Dd]atenmitnahme\s+jederzeit|[Vv]ollständige[rn]?\s+Export|Teil\s+jedes\s+Tarifs|Funktionsumfang\s+aller\s+Tarife|exportieren\s+vollständig/],
+  /* A3: in den AGB (Rechtstext, Klauseln unverändert) nur unter dem Entwurfshinweis erlaubt, sonst nirgends. */
+  ["Testphase gratis", /Testphase\s+beträgt\s+\d+\s+Tage|ist\s+unentgeltlich/, "agb-entwurf"],
+  ["Zugänge unentgeltlich", /sind\s+unentgeltlich\s+und\s+in\s+der\s+Zahl\s+nicht\s+begrenzt/, "agb-entwurf"],
+  ["Export jederzeit vollständig", /jederzeit\s+vollständig/, "agb-entwurf"],
+];
+const ENTWURF_HINWEIS = "Vertragsentwurf. In der Vorveröffentlichung gelten keine Zusagen; Konditionen, Testphase, Laufzeit, Abrechnung und Datenmitnahme werden im Einzelvertrag vereinbart.";
+function zusagen(seiten) {
+  const aus = [];
+  for (const [f, html] of Object.entries(seiten)) {
+    const t = klartext(html);
+    const entwurf = f === "agb.html" && t.includes(ENTWURF_HINWEIS);
+    for (const [was, re, ausnahme] of ZUSAGE_MUSTER) {
+      if (ausnahme === "agb-entwurf" && entwurf) continue;
+      const m = re.exec(t);
+      if (m) aus.push(`${f}: ${was}: „${m[0]}“`);
+    }
+  }
+  return aus;
+}
+/** Alle Texte, die Besucher sehen: die HTML-Seiten und das Skript des Preisrechners (assets/site.js schreibt Sätze in die Seite). */
+function sichtbareTexte(wurzel) {
+  return { ...htmlSeiten(wurzel), "assets/site.js": readFileSync(join(wurzel, "assets", "site.js"), "utf8") };
+}
+
+describe("website-quelle CP-717-C2: keine unbelegten kommerziellen Zusagen", () => {
+  bauprobe("gebauter Text ohne Verfügbarkeits-, Support-, Test-, Kündigungs- und Gratis-Zusagen; neutraler Satz auf Kontakt und Preise", () => {
+    const a = tmp("web-c2-");
+    try {
+      bauen(WEB, a);
+      const seiten = htmlSeiten(a);
+      expect(zusagen(sichtbareTexte(a))).toEqual([]);
+      for (const f of ["kontakt.html", "preise.html"]) expect(klartext(seiten[f]), f).toContain(NEUTRAL_SATZ);
+      expect(klartext(seiten["agb.html"]), "AGB § 7 ohne zugesicherte Verfügbarkeit").toContain("Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet.");
+      expect(klartext(seiten["agb.html"]), "AGB: Entwurfshinweis am Kopf").toContain(ENTWURF_HINWEIS);
+      const agb = klartext(seiten["agb.html"]);
+      expect(agb.indexOf(ENTWURF_HINWEIS), "Entwurfshinweis vor § 1").toBeLessThan(agb.indexOf("§ 1 Geltungsbereich"));
+    } finally {
+      rmSync(a, { recursive: true, force: true });
+    }
+  });
+
+  bauprobe("Mutation: jede frühere Zusage, wieder eingesetzt, macht die Prüfung rot", () => {
+    const faelle = [
+      ["Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet.", "Wir schulden eine Verfügbarkeit von 99 % im Monatsmittel."],
+      ["Supportzeiten und Supportleistungen werden individuell vereinbart.", "Werktags 7 – 18 Uhr. Für Enterprise ein bevorzugter Rückruf."],
+      ["Umfang nach individueller\n        Vereinbarung.", "Ersteinrichtung und eine Planerschulung sind Teil des Einstiegs."],
+      ["Die Anwendung exportiert in offenen Formaten.", "Jederzeit, vollständig, in offenen Formaten — in jeder Stufe enthalten. Monatlich kündbar, 30 Tage testen."],
+      ["Rein lesender Prüfzugang auf\n        Pläne und Protokoll.", "Rein lesender Prüfzugang auf Pläne und Protokoll. Kostenfrei, in jedem Tarif."],
+      ["Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar.", "Der Kalender-Feed und exportierte Pläne funktionieren unabhängig von der Anwendung."],
+      ["Im vorläufigen Preismodell bestimmen zwei Entscheidungen den Preis:", "Beschäftigte, Sub-Planer und Betriebsrat sind unbegrenzt und kostenfrei. Den Preis bestimmen:"],
+      ["Bezahlt wird, wer plant — im vorläufigen Preismodell zählen Planer-Zugänge und Standorte. ", "Der vollständige Export ist Teil jedes Tarifs. "],
+      /* Ohne Entwurfshinweis fallen die unveränderten AGB-Klauseln (§ 3, § 4, § 9) wieder auf. */
+      ['<p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong>', '<p class="muster" id="entwurf"><strong>Fassung.</strong>'],
+      /* Review #729 B-1: der Satz im Preisrechner (assets/site.js) wird ebenso geprüft. */
+      ['"zehn weitere einstellen. Im vorl', '"zehn weitere einstellen. Wer geplant wird, kostet nichts. Im vorl'],
+    ];
+    for (const [alt, neu] of faelle) {
+      const r = bauenMitQuelle((roh) => {
+        const q = roh.replace(alt, neu);
+        expect(q, `Mutationsstelle fehlt: ${alt.slice(0, 40)}`).not.toBe(roh);
+        return q;
+      });
+      try {
+        expect(zusagen(sichtbareTexte(r.wurzel)).length, neu).toBeGreaterThan(0);
+      } finally {
+        r.aufraeumen();
+      }
+    }
+  });
+});

@@ -101,11 +101,52 @@ CENTRIC_OUT=/tmp/web python website/build.py
 
 ## Auslieferung
 
-Nicht Teil dieses Pakets. Der Weg liegt auf den Zweigen
-`origin/deploy/hauptwebsite-auflagen` und `origin/deploy/hauptwebsite-docker`
-(`deploy/website/*`, `docs/DEPLOY-HAUPTWEBSITE.md`), noch nicht in
-`integration/release-v4` und nicht in `main`. Auslieferung nach Produktion ist
-eine Freigabe-Kategorie und braucht den Betreiber.
+Die Auslieferung selbst ist eine Freigabe-Kategorie und braucht den Betreiber
+(P2-44). Die Skripte dafuer liegen unter `deploy/website/` (Ablauf:
+`deploy/website/dist-bauen.md`, `docs/DEPLOY-HAUPTWEBSITE.md`).
+
+Vorbereitung in diesem Ordner (Paket W6, liefert nichts aus): `archiv-bauen.sh`
+baut das Archiv `centric-website-dist.tgz` nur aus einem eingecheckten Stand, dessen
+Bau Datei fuer Datei `DIST-SHA256` entspricht, und zwar reproduzierbar (fester
+Zeitstempel in UTC, sortierte Namen, normierte Rechte, gzip ohne Name/Zeit):
+
+```bash
+bash website/archiv-bauen.sh /pfad/ziel     # WEBSITE_PYTHON setzt den Interpreter
+# ARCHIV=/pfad/ziel/centric-website-dist.tgz
+# ARCHIV_SHA256=<64 hex>        Summe des Archivs (verbindlich nur aus dem Linux-CI/Workflow)
+# QUELL_COMMIT=<commit>         gepruefter Quellstand (website/ unveraendert zum Commit, sonst Abbruch)
+# DIST_LISTE_SHA256=<64 hex>    Summe von website/DIST-SHA256
+# DATEIEN=26
+```
+
+Pruefung: `pruefungen/website-archiv.test.js` (zwei Laeufe = byte-gleiche Summe, Abbruch bei
+geaenderter Quelle oder zusaetzlicher Datei; in der CI ist fehlendes Python oder GNU tar ein
+Fehler, kein Ueberspringen).
+
+**Verbindlich ist die Summe aus dem Linux-CI/Workflow.** Eine lokal gebaute Summe (z. B.
+Windows/Git Bash) ist nicht massgeblich; andere tar-/gzip-Fassungen koennen andere Bytes
+erzeugen.
+
+Schnittstelle zum vorbereiteten autonomen Weg (Modell C, Sicherheitsreview #725 B-3): Der
+Workflow baut das Archiv **selbst** aus dem geprueften Quell-Commit (Linux-Runner, dieses
+`archiv-bauen.sh` aus genau diesem Commit), die Bindung an `website/DIST-SHA256` prueft das
+Skript, und weitergegeben wird die dabei ermittelte `ARCHIV_SHA256`. Es gibt keine freie
+Summen-Eingabe und kein Archiv, das von einem beschreibbaren Zweig uebernommen wird; der
+Zweig `website/dist` ist hoechstens Transportweg fuer genau dieses Archiv oder entfaellt
+(Workflow-Artefakt). Das Einspielen ruft `deploy/website/website-ausliefern.sh` unveraendert
+auf. `deploy/website/DIST-SHA256.txt` (Weg ueber `website-konsole.sh`) wird erst mit der
+Auslieferungsfreigabe geaendert.
+
+Hinweise fuer den Workflow-PR (Modell C), damit die Bindung an den geprueften Stand nicht
+verloren geht:
+
+- `QUELL_COMMIT=keiner` ablehnen (dann lief das Skript ausserhalb eines Git-Arbeitsbaums);
+  `QUELL_COMMIT` muss gleich dem ausgecheckten, freigegebenen Commit sein.
+- Exit-Code ungleich 0 oder eine fehlende Zeile (`ARCHIV`, `ARCHIV_SHA256`, `QUELL_COMMIT`,
+  `DIST_LISTE_SHA256`, `DATEIEN`) ist ein Abbruch; `ARCHIV_SHA256` muss 64 Hexzeichen haben.
+- `DIST_LISTE_SHA256` gegen die Summe von `website/DIST-SHA256` im selben Commit pruefen,
+  `DATEIEN` gegen deren Zeilenzahl.
+- Das Skript aus dem ausgecheckten Commit ausfuehren, nicht aus einem anderen Stand.
 
 ## Branchenpakete: "In Vorbereitung" (Paket W4)
 

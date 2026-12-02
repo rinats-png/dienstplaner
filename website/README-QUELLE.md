@@ -1,3 +1,8 @@
+> **Historisch (V3-Gestaltung, Stand 2026-09-24).** Dieses Dokument ist das unveränderte README der früheren
+> lokalen Quelle `centric-website`. Gestaltung, Dateien und Bauaufrufe darin gelten **nicht mehr**: Seit Paket W5
+> (2026-12-01) trägt die Website die V4-Gestaltung (C-Marke, Inter, Hell/Dunkel); WebGL-Halle, Drei.js, Jura,
+> Instrument Sans, Geist Mono und `--hell` gibt es nicht mehr. Maßgeblich ist `website/README.md`.
+
 # CENTRIC — Website
 
 Die Marketing-Website zur Anwendung CENTRIC (Dienstplanung für rotierende
@@ -114,7 +119,8 @@ Preis, deshalb: wer eine Zahl ändert, ändert sie an beiden Orten.
 Das Modell in drei Sätzen: Die Grundgebühr der Stufe deckt ein Kontingent an
 Planer-Zugängen und ein Kontingent an Standorten beliebiger Größe. Jeder Planer-Zugang
 darüber kostet eine feste Pauschale. Jeder Standort darüber kostet nach *seiner eigenen*
-Größe, nicht nach der des Betriebs. Wer geplant wird, kostet nichts.
+Größe, nicht nach der des Betriebs. Die Zahl der Beschäftigten geht in dieses (vorläufige)
+Preismodell nicht ein.
 
 ## Seiten
 

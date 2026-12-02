@@ -8,17 +8,18 @@ Aufruf:  python3 build.py
 import datetime, math, os, re, shutil, sys
 
 # Quelle und Ergebnis liegen getrennt: Hier neben build.py stehen nur die
-# Eingaben (Schriften, Drei.js), unter dist/ entsteht alles, was
+# Eingaben (Schrift Inter, Marken-SVGs), unter dist/ entsteht alles, was
 # ausgeliefert wird — ein für sich vollständiger Ordner, der ohne dieses
 # Skript auskommt. CENTRIC_OUT setzt ein anderes Ziel.
 QUELLE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.environ.get("CENTRIC_OUT", os.path.join(QUELLE, "dist"))
 
-# Die Anwendung selbst. Alle „Testen"-Aufrufe führen direkt dorthin — der
-# Betrieb entsteht in Selbstbedienung, mit E-Mail, Passwort und AVV; die
-# Website sammelt dafür nichts mehr ein. „Vorführung buchen" bleibt der
-# zweite Weg über das Kontaktformular.
-# Wohin die Knöpfe „Anmelden" und „Testen" führen — die Anwendung liegt
+# Die Anwendung selbst. Der Knopf „Anmelden" führt auf ihre Startadresse
+# (APP_EINSTIEG, siehe dort: die Anwendung wertet keinen Anker aus, ihre
+# Anmeldung läuft über den Zugangscode). Einen Knopf „Testen" gibt es nicht,
+# solange Selbststart und Demozugang der Anwendung aus sind; „Vorführung
+# anfragen" und „Angebot anfragen" gehen über das Kontaktformular.
+# Die Anwendung liegt
 # als eigene Auslieferung unter eigener Adresse (app.), die Website unter
 # der Hauptadresse. Getrennt, weil die Anwendung alles, was keine
 # Funktion ist, auf ihre index.html lenkt: Eine statische Website davor
@@ -33,8 +34,8 @@ APP = os.environ.get("CENTRIC_APP", "https://app.centric-dienstplanung.de").rstr
 # CENTRIC_WEBSITE übersteuert die Vorgabe, ohne den Quelltext anzufassen.
 WEBSITE = os.environ.get("CENTRIC_WEBSITE", "https://centric-dienstplanung.de").rstrip("/")
 
-# Gelesen wird aus der Quelle, geschrieben ins Ergebnis. Schriften und
-# Drei.js werden beim Bau nach dist/assets/ kopiert.
+# Gelesen wird aus der Quelle, geschrieben ins Ergebnis. Schrift und
+# Marken-SVGs werden beim Bau nach dist/assets/ kopiert.
 ASSETS_QUELLE = os.path.join(QUELLE, "assets")
 ASSETS = os.path.join(OUT, "assets")
 
@@ -66,7 +67,7 @@ def schreibe(pfad, text):
 # Kontingent an Planer-Zugängen und ein Kontingent an Standorten
 # beliebiger Größe. Jeder Planer-Zugang darüber kostet eine feste
 # Pauschale. Jeder Standort darüber kostet nach SEINER eigenen Größe.
-# Wer geplant wird, kostet nichts.
+# Die Zahl der Beschäftigten geht in dieses vorläufige Preismodell nicht ein.
 # ════════════════════════════════════════════════════════════════════════════
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -129,7 +130,7 @@ STUFEN = [
          claim="Eine Planung, ein Standort. Für den Betrieb, der an einem Ort arbeitet.",
          leistungen=["Dienstplanung mit Rotationsmodellen", "Anträge und Tauschbörse",
                      "Kalender-Feed und Weckzeiten", "Mobile Ansicht",
-                     "Datenmitnahme jederzeit"]),
+                     "Export in offenen Formaten"]),
     dict(id="pro", name="Business", grund=159, planer_inkl=3, standorte_inkl=2, pakete_frei=0,
          claim="Der Regelfall: mehrere Planende, geprüfte Arbeitszeit, Lohnübergabe.",
          leistungen=["Alles aus Basis", "Qualifikationen mit Ablauf", "Arbeitszeitprüfung",
@@ -138,7 +139,7 @@ STUFEN = [
          claim="Verteilte Betriebe, Auftraggeber-Nachweise, Auftragsverarbeitung.",
          leistungen=["Alles aus Business", PAKET_ENTERPRISE_ZEILE,
                      "Leistungsnachweis für Auftraggeber",
-                     "Auftragsverarbeitung nach Artikel 28", "Bevorzugter Rückruf"]),
+                     "Auftragsverarbeitung nach Artikel 28", "Supportleistungen nach Vereinbarung"]),
 ]
 
 # Was ein zusätzlicher Standort kostet — gestaffelt nach seiner eigenen
@@ -207,7 +208,7 @@ ROLLEN = [
     ("Planer", "PL", "Plant, ändert Schichtfolgen und Dienstarten, genehmigt Anträge."),
     ("Sub-Planer", "SP", "Ändert Einsätze nur in der eigenen Einheit und genehmigt dort Anträge."),
     ("Mitarbeiter", "MA", "Sieht den eigenen Plan, stellt Urlaubsanträge und Tauschanfragen."),
-    ("Betriebsrat", "BR", "Rein lesender Prüfzugang auf Pläne und Protokoll. Kostenfrei."),
+    ("Betriebsrat", "BR", "Rein lesender Prüfzugang auf Pläne und Protokoll."),
 ]
 
 # Rotationsmuster für die Grafiken — 24 Tage, sechs Gruppen, Versatz vier
@@ -753,9 +754,8 @@ seiten["index.html"] = dict(
           dict(icon="handy", h="Mobil ohne App-Zwang",
                t="Der eigene Plan, Kalender-Feed, Weckzeiten und Stempeln im Browser — "
                  "auf jedem Gerät, ohne Installationszwang."),
-          dict(icon="export", h="Datenmitnahme jederzeit",
-               t="Vollständiger Export in offenen Formaten. Ihre Daten gehören Ihnen, auch "
-                 "wenn Sie gehen."),
+          dict(icon="export", h="Datenmitnahme",
+               t="Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
           dict(icon="auge", h="Gestaffelte Zugriffstiefe",
                t="Sechs Rollen vom Betreiber bis zum Betriebsrat. Jeder sieht genau so viel, "
                  "wie er zu verantworten hat."),
@@ -793,14 +793,13 @@ seiten["index.html"] = dict(
   <div>
     <p class="eyebrow tint">Preise</p>
     <h2>Bezahlt wird, wer plant.</h2>
-    <p class="lead">Wer geplant wird, kostet nichts. Beschäftigte, Sub-Planer und
-      Betriebsrat sind unbegrenzt und kostenfrei — ob fünf oder fünfhundert ändert am
-      Preis nichts. Den bestimmen zwei Entscheidungen: wie viele Personen zentral
-      mitplanen, und wie viele eigenständige Standorte Sie führen.</p>
+    <p class="lead">Im vorläufigen Preismodell bestimmen zwei Entscheidungen den Preis:
+      wie viele Personen zentral mitplanen, und wie viele eigenständige Standorte Sie
+      führen — nicht die Zahl der Beschäftigten. Die Konditionen werden individuell
+      vereinbart.</p>
     <ul class="tick gross">
       <li>Basis 89 € · Business 159 € · Enterprise 279 € je Monat für den Betrieb</li>
-      <li>Standorte im Kontingent sind kostenfrei, unabhängig von ihrer Größe</li>
-      <li>Zugänge für den Betriebsrat sind kostenfrei</li>
+      <li>Standorte im Kontingent sind im Grundpreis der Stufe enthalten, unabhängig von ihrer Größe</li>
       <li>Vorläufige Preise — CENTRIC ist noch nicht allgemein buchbar</li>
     </ul>
     <a class="btn btn-primary" href="preise.html">Preise und Rechner</a>
@@ -827,8 +826,7 @@ seiten["index.html"] = dict(
            "Vorher. Vor dem Eintragen zeigt CENTRIC die Folgen: Ruhezeit, Wochenstunden, "
            "nächste Dienste. Wer nicht darf, steht mit Begründung unten in der Liste."),
           ("Kommen wir wieder heraus?",
-           "Jederzeit. Der vollständige Export in offenen Formaten gehört zum Funktionsumfang "
-           "aller Tarife, nicht zu einem Zusatzpaket."),
+           "Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
       ]) +
       '<p class="mehr"><a class="btn btn-ghost" href="faq.html">Alle Fragen</a></p>')}
 
@@ -931,8 +929,8 @@ seiten["funktionen.html"] = dict(
 <tbody>{"".join(f"<tr><td><strong>{n}</strong></td><td><span class='kurz'>{k}</span></td>"
                 f"<td>{t}</td></tr>" for n, k, t in ROLLEN)}</tbody>
 </table></div>
-<p class="klein">Der Zugang für den Betriebsrat ist in allen Tarifen kostenfrei und rein
-lesend — Pläne und Protokoll, keine Bearbeitung.</p>''', "", "rollen")}
+<p class="klein">Der Zugang für den Betriebsrat ist rein lesend — Pläne und Protokoll,
+keine Bearbeitung.</p>''', "", "rollen")}
 
 {sect(kopfzeile("Einrichtung", "Was Sie brauchen, bevor es losgeht") +
       '''<div class="grid-2">
@@ -942,12 +940,10 @@ lesend — Pläne und Protokoll, keine Bearbeitung.</p>''', "", "rollen")}
         <li>Personalliste mit Wochenstunden und Eintrittsdatum</li>
         <li>Ihre Dienstarten mit Start, Ende und Pause</li>
         <li>Das Rotationsmodell, das Sie heute fahren</li></ul></div>
-      <div class="karte"><h3>Was wir übernehmen</h3><ul class="tick">
-        <li>Übernahme der Personalliste (der Dateiimport ist in Vorbereitung)</li>
-        <li>Aufsetzen des Rotationsmodells samt Startpunkten</li>
-        <li>Ersteinstellung der Arbeitszeitregeln für Ihre Branche</li>
-        <li>Schulung für Planer</li>
-        <li>Begleitung durch den ersten freigegebenen Monat</li></ul></div>
+      <div class="karte"><h3>Einrichtung und Schulung</h3>
+        <p>Ob und in welchem Umfang wir bei Einrichtung, Datenübernahme und Schulung
+           unterstützen, wird individuell vereinbart. Für die Vorveröffentlichung gelten
+           keine Zusagen.</p></div>
       </div>''', "sect-hell", "einrichtung")}
 
 {cta("Am schnellsten sehen Sie es an Ihrem eigenen Modell",
@@ -981,7 +977,7 @@ for i, p in enumerate(PAKETE):
   </div>
 </div>''', "sect-hell" if i % 2 else "", p["id"]))
 branchen_body.append(sect(kopfzeile(
-    "Kernplattform", "In jedem Tarif enthalten",
+    "Kernplattform", "Der gemeinsame Kern",
     "Schichtplanung, Anträge, Zeiten, Stundenkonten, Qualifikationen und Export. Die "
     "Branchenpakete (in Vorbereitung) sollen darauf aufsetzen — sie ersetzen nichts.") +
     '<div class="band band-mitte"><span>Plan</span><span>Anträge</span><span>Zeiten</span>'
@@ -1016,12 +1012,12 @@ def tarif_tafel():
 seiten["preise.html"] = dict(
     title="Preise — CENTRIC",
     desc="Bezahlt wird, wer plant: Basis 89 €, Business 159 €, Enterprise 279 € je Monat "
-         "für den Betrieb. Beschäftigte, Sub-Planer und Betriebsrat kosten nichts. "
+         "für den Betrieb, vorläufig; Konditionen werden individuell vereinbart. "
          "Branchenpakete sind in Vorbereitung und noch nicht buchbar.",
     body=f"""
 {sect(kopfzeile("Preise", "Bezahlt wird, wer plant.",
-                "Wer geplant wird, kostet nichts — Beschäftigte, Sub-Planer und Betriebsrat "
-                "sind in jeder Stufe unbegrenzt und kostenfrei. Den Preis bestimmen zwei "
+                "Im vorläufigen Preismodell geht die Zahl der Beschäftigten nicht in den Preis "
+                "ein; die Konditionen werden individuell vereinbart. Den Preis bestimmen zwei "
                 "Organisationsentscheidungen: wie viele Personen zentral mitplanen, und wie "
                 "viele eigenständige Standorte der Betrieb führt. Alle Preise zuzüglich "
                 "Umsatzsteuer.", tag="h1"), "sect-titel")}
@@ -1086,15 +1082,16 @@ Planer-Zugang kostet {ZUSATZ_PLANER} € im Monat, unabhängig von der Betriebsg
     f'<a href="branchen.html#{p["id"]}">Zum Paket</a></article>' for p in PAKETE)}</div>
 <p class="klein">{PAKET_HINWEIS_ENTERPRISE}</p>''', "sect-hell")}
 
-{sect(kopfzeile("Enthalten", "In jedem Tarif, ohne Aufpreis") +
+{sect(kopfzeile("Leistungsumfang", "Was die Anwendung mitbringt") +
       '''<div class="grid-3">
-      <div class="karte"><h3>Zugänge für den Betriebsrat</h3><p>Rein lesender Prüfzugang auf
-        Pläne und Protokoll. Kostenfrei, in jedem Tarif, ohne Begrenzung der Zahl.</p></div>
-      <div class="karte"><h3>Datenmitnahme</h3><p>Vollständiger Export in offenen Formaten,
-        jederzeit und ohne Zusatzkosten. Auch bei Kündigung.</p></div>
-      <div class="karte"><h3>Einrichtung und Schulung</h3><p>Ersteinrichtung, Einlesen der
-        Personalliste und eine Planerschulung sind Teil des Einstiegs.</p></div>
-      </div>''')}
+      <div class="karte"><h3>Zugang für den Betriebsrat</h3><p>Rein lesender Prüfzugang auf
+        Pläne und Protokoll.</p></div>
+      <div class="karte"><h3>Datenmitnahme</h3><p>Export in offenen Formaten aus der
+        Anwendung.</p></div>
+      <div class="karte"><h3>Einrichtung und Schulung</h3><p>Umfang nach individueller
+        Vereinbarung.</p></div>
+      </div>
+      <p class="klein">Konditionen, Supportzeiten und Leistungsumfang werden individuell vereinbart; für die Vorveröffentlichung gelten keine Zusagen.</p>''')}
 
 {sect(kopfzeile("Fragen", "Was Betriebe zum Preis fragen") +
       faq_liste([
@@ -1102,12 +1099,12 @@ Planer-Zugang kostet {ZUSATZ_PLANER} € im Monat, unabhängig von der Betriebsg
            "Weil Kopfpauschalen genau die Betriebe bestrafen, die viele Menschen "
            "beschäftigen — und das sind in der Schichtarbeit alle. Ein Pflegedienst mit "
            "fünf Touren oder ein Wachdienst mit acht Objekten zahlt bei Kopfpreisen "
-           "schnell das Drei- bis Vierfache. Bei uns kostet Einstellen nichts, und zwar "
-           "gar nichts: Beschäftigte, Sub-Planer und Betriebsrat sind in jeder Stufe "
-           "unbegrenzt."),
+           "schnell das Drei- bis Vierfache. Im vorläufigen Preismodell richtet sich der "
+           "Preis deshalb nach Planer-Zugängen und Standorten. Die Konditionen werden "
+           "individuell vereinbart."),
           ("Was passiert, wenn ein Standort wächst?",
-           "Nichts. Ein Standort im Kontingent kostet nichts, unabhängig von seiner "
-           "Größe — vier Personen wie vierhundert. Der Preis ändert sich erst, wenn ein "
+           "Ein Standort im Kontingent ist im Grundpreis der Stufe enthalten, unabhängig "
+           "von seiner Größe — vier Personen wie vierhundert. Der Preis ändert sich erst, wenn ein "
            "weiterer, eigenständiger Standort dazukommt und das Kontingent der Stufe "
            "voll ist."),
           ("Was kostet ein zusätzlicher Standort?",
@@ -1116,19 +1113,20 @@ Planer-Zugang kostet {ZUSATZ_PLANER} € im Monat, unabhängig von der Betriebsg
            "größten Standorte zählen dabei automatisch ins Kontingent — auswählen "
            "müssen Sie nichts."),
           ("Gibt es eine Mindestlaufzeit?",
-           "Vorgesehen ist: keine Mindestlaufzeit, monatlich kündbar, vorher 30 Tage testen "
-           "ohne Zahlungsdaten. CENTRIC ist vor der Markteinführung und noch nicht allgemein "
-           "buchbar; einen Testzugang fragen Sie über das Kontaktformular an."),
+           "Laufzeit, Kündigung und eine mögliche Testphase werden individuell vereinbart. "
+           "CENTRIC ist vor der Markteinführung und noch nicht allgemein buchbar; für die "
+           "Vorveröffentlichung gelten keine Zusagen. Einen Testzugang fragen Sie über das "
+           "Kontaktformular an."),
           ("Wie wird abgerechnet?",
            "Monatlich per Rechnung an den Betrieb, mit getrennt ausgewiesenen Posten für "
            "Grundgebühr, zusätzliche Planer-Zugänge, Standortzuschläge und Branchenpakete (noch nicht buchbar). "
-           "Jahresrechnung ist möglich."),
-          ("Zahlen wir für Zugänge des Betriebsrats?",
-           "Nein. Der lesende Prüfzugang ist in allen Stufen kostenfrei und in der Zahl "
-           "nicht begrenzt."),
+           "Abrechnungszeiträume werden individuell vereinbart."),
+          ("Gibt es einen Zugang für den Betriebsrat?",
+           "Ja, einen rein lesenden Prüfzugang auf Pläne und Protokoll. Die Konditionen "
+           "werden individuell vereinbart."),
           ("Was kostet die Einrichtung?",
-           "Nichts. Ersteinrichtung, Datenübernahme und eine Planerschulung gehören zum "
-           "Einstieg. Weitergehende Anpassungen stimmen wir vorher schriftlich ab."),
+           "Umfang und Konditionen von Einrichtung, Datenübernahme und Schulung werden "
+           "individuell vereinbart. Für die Vorveröffentlichung gelten keine Zusagen."),
       ]), "sect-hell")}
 
 {cta("Rechnen Sie mit Ihren eigenen Zahlen",
@@ -1140,7 +1138,7 @@ Planer-Zugang kostet {ZUSATZ_PLANER} € im Monat, unabhängig von der Betriebsg
 seiten["sicherheit.html"] = dict(
     title="Sicherheit und Datenschutz — CENTRIC",
     desc="Server in der EU, gestaffelte Zugriffstiefe, Protokoll, Auskunft nach "
-         "Artikel 15, Auftragsverarbeitung nach Artikel 28 und Datenmitnahme jederzeit.",
+         "Artikel 15, Auftragsverarbeitung nach Artikel 28 und Export in offenen Formaten.",
     body=f"""
 {sect(kopfzeile("Sicherheit und Datenschutz",
                 "Dienstpläne sind Personaldaten",
@@ -1191,7 +1189,7 @@ seiten["sicherheit.html"] = dict(
     <p>Die Einführung eines Dienstplansystems ist mitbestimmungspflichtig. Wir liefern
       dafür, was der Betriebsrat braucht:</p>
     <ul class="tick">
-      <li>Kostenfreier, rein lesender Zugang für Betriebsratsmitglieder</li>
+      <li>Rein lesender Zugang für Betriebsratsmitglieder</li>
       <li>Einsicht in Pläne und das vollständige Protokoll</li>
       <li>Beschreibung aller ausgewerteten Kennzahlen</li>
       <li>Keine verdeckte Leistungs- oder Verhaltenskontrolle</li>
@@ -1204,11 +1202,12 @@ seiten["sicherheit.html"] = dict(
       '''<div class="grid-3">
       <div class="karte"><h3>Sicherungen</h3><p>Sicherungen entstehen automatisch vor
         eingreifenden Vorgängen und lassen sich aus der Anwendung wiederherstellen. Eine
-        Vollausgabe ermöglicht jederzeit eine eigene Sicherung außer Haus.</p></div>
+        Vollausgabe ermöglicht eine eigene Sicherung außer Haus.</p></div>
       <div class="karte"><h3>Wartung</h3><p>Wartungsarbeiten werden so geplant, dass
         Beeinträchtigungen des laufenden Betriebs möglichst gering bleiben.</p></div>
-      <div class="karte"><h3>Ausfall</h3><p>Der Plan bleibt lesbar: Kalender-Feed und
-        exportierte Pläne funktionieren unabhängig von der Anwendung.</p></div>
+      <div class="karte"><h3>Ausfall</h3><p>Exportierte Pläne liegen als Datei vor und
+        bleiben ohne die Anwendung lesbar. Der Kalender-Feed wird von der Anwendung
+        bereitgestellt.</p></div>
       </div>''', "sect-hell")}
 
 {sect(kopfzeile("Häufige Fragen", "Datenschutz in der Praxis") +
@@ -1222,11 +1221,11 @@ seiten["sicherheit.html"] = dict(
            "keine Cookies; die Anmeldung nutzt ein Sitzungsmerkmal, das der Browser nur auf "
            "Wunsch über das Schließen hinaus behält."),
           ("Kann der Betriebsrat mitlesen?",
-           "Ja, das ist vorgesehen. Der Zugang ist kostenfrei, rein lesend und umfasst "
-           "Pläne sowie das Protokoll."),
+           "Ja, das ist vorgesehen. Der Zugang ist rein lesend und umfasst Pläne sowie "
+           "das Protokoll."),
           ("Was passiert bei Kündigung mit unseren Daten?",
-           "Sie exportieren vollständig in offenen Formaten. Danach werden die Daten nach "
-           "vereinbarter Frist gelöscht; die Löschung wird bestätigt."),
+           "Die Anwendung exportiert in offenen Formaten. Umfang, Fristen und Löschung nach "
+           "Vertragsende werden individuell vereinbart."),
           ("Werden Beschäftigte überwacht?",
            "Nein. CENTRIC wertet aus, was für die Planung nötig ist — Belastung, Stunden, "
            "Qualifikationen. Es gibt keine verdeckte Auswertung und keine Kennzahl, die "
@@ -1275,10 +1274,9 @@ seiten["ueber-uns.html"] = dict(
                  "statt es kommentarlos zu übernehmen. Nichts wird überschrieben, ohne "
                  "es zu zeigen."),
           dict(h="Ihre Daten gehören Ihnen",
-               t="Der vollständige Export ist Teil jedes Tarifs. Wir binden niemanden "
-                 "über die Schwierigkeit, wieder herauszukommen."),
+               t="Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
           dict(h="Preis ohne Strafe fürs Wachsen",
-               t="Bezahlt wird, wer plant — wer geplant wird, kostet nichts. "
+               t="Bezahlt wird, wer plant — im vorläufigen Preismodell zählen Planer-Zugänge und Standorte. "
                  "Kopfpauschalen bestrafen genau die Betriebe, die viele Menschen "
                  "beschäftigen."),
           dict(h="Der Betreiber sieht keine Namen",
@@ -1492,27 +1490,28 @@ seiten["faq.html"] = dict(
      "Planung."),
 ]) + '<h2>Preise und Vertrag</h2>' + faq_liste([
     ("Warum zahlt nur, wer plant?",
-     "Weil Kopfpauschalen Betriebe mit vielen Beschäftigten strukturell bestrafen. Bei "
-     "uns kostet Einstellen nichts: Beschäftigte, Sub-Planer und Betriebsrat sind in "
-     "jeder Stufe unbegrenzt und kostenfrei."),
+     "Weil Kopfpauschalen Betriebe mit vielen Beschäftigten strukturell bestrafen. Im "
+     "vorläufigen Preismodell richtet sich der Preis nach Planer-Zugängen und Standorten; "
+     "die Konditionen werden individuell vereinbart."),
     ("Was bestimmt dann den Preis?",
      "Zwei Entscheidungen, die der Betrieb selbst trifft: wie viele Personen zentral "
      "mitplanen, und wie viele eigenständige Standorte er führt. Beides ist im "
      "Kontingent der Stufe enthalten; nur was darüber liegt, kostet extra."),
     ("Gibt es eine Mindestlaufzeit?",
-     "Vorgesehen: monatlich kündbar, vorher 30 Tage testen ohne Zahlungsdaten. Noch ist "
-     "CENTRIC nicht allgemein buchbar."),
-    ("Was kostet ein Zugang für den Betriebsrat?",
-     "Nichts. Der rein lesende Prüfzugang ist in allen Stufen kostenfrei."),
+     "Laufzeit, Kündigung und eine mögliche Testphase werden individuell vereinbart. "
+     "Noch ist CENTRIC nicht allgemein buchbar; für die Vorveröffentlichung gelten keine "
+     "Zusagen."),
+    ("Gibt es einen Zugang für den Betriebsrat?",
+     "Ja, einen rein lesenden Prüfzugang. Die Konditionen werden individuell vereinbart."),
     ("Kommen wir mit unseren Daten wieder heraus?",
-     "Jederzeit, vollständig, in offenen Formaten — in jeder Stufe enthalten."),
+     "Die Anwendung exportiert in offenen Formaten."),
 ]) + '<h2>Betrieb und Technik</h2>' + faq_liste([
     ("Brauchen unsere Mitarbeiter eine App?",
      "Nein. Der eigene Plan, Anträge, Kalender-Feed und Stempeln laufen im Browser auf "
      "jedem Gerät."),
     ("Funktioniert der Plan ohne Netz?",
-     "Der Kalender-Feed und exportierte Pläne funktionieren unabhängig von der Anwendung. "
-     "Änderungen brauchen eine Verbindung."),
+     "Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar. Der "
+     "Kalender-Feed und alle Änderungen brauchen die Anwendung."),
     ("Wo liegen die Daten?",
      "Auf einem virtuellen Server der IONOS SE in Spanien, einem Mitgliedstaat der EU. "
      "Details stehen in den AV-Unterlagen."),
@@ -1531,8 +1530,7 @@ seiten["kontakt.html"] = dict(
     desc="Vorführung oder Testzugang anfragen, AV-Unterlagen anfordern oder Support erreichen.",
     body=f"""
 {sect(kopfzeile("Kontakt", "Sprechen Sie mit jemandem, der plant",
-                "Keine Warteschleife, keine Ticketnummer für die erste Frage. Werktags "
-                "zwischen 7 und 18 Uhr erreichen Sie direkt jemanden aus dem Team.",
+                "Schreiben Sie uns oder rufen Sie an. Konditionen, Supportzeiten und Leistungsumfang werden individuell vereinbart; für die Vorveröffentlichung gelten keine Zusagen.",
                 tag="h1"), "sect-titel")}
 
 {sect(f'''<div class="kontakt" id="demo">
@@ -1579,8 +1577,7 @@ seiten["kontakt.html"] = dict(
     </div>
     <div class="karte" id="support">
       <h3>Support</h3>
-      <p>Werktags 7 – 18 Uhr. Für laufende Betriebe mit Enterprise-Tarif zusätzlich ein
-         bevorzugter Rückruf.</p>
+      <p>Supportzeiten und Supportleistungen werden individuell vereinbart.</p>
       <p><a href="tel:+4917663872955">0176 63872955</a><br>
          <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
     </div>
@@ -1716,6 +1713,8 @@ seiten["agb.html"] = dict(
     desc="Vertragsbedingungen für die Überlassung der Software CENTRIC im Abonnement.",
     body=sect('''<h1>Allgemeine Geschäftsbedingungen</h1>
 <div class="recht">
+<p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong> In der Vorveröffentlichung gelten keine Zusagen;
+Konditionen, Testphase, Laufzeit, Abrechnung und Datenmitnahme werden im Einzelvertrag vereinbart.</p>
 <h2>§ 1 Geltungsbereich</h2>
 <p>Diese Bedingungen gelten für die Überlassung der Software CENTRIC zur Nutzung über das
 Internet gegenüber Unternehmern im Sinne des § 14 BGB. Abweichende Bedingungen des Kunden
@@ -1753,9 +1752,8 @@ Prüffunktionen der Software unterstützen ihn dabei, ersetzen aber weder rechtl
 noch seine eigene Prüfung.</p>
 
 <h2>§ 7 Verfügbarkeit</h2>
-<p>Wir schulden eine Verfügbarkeit von 99 % im Monatsmittel, gemessen am Monatsende und
-ohne angekündigte Wartungsfenster. Wartungsarbeiten kündigen wir vorher an und legen sie
-außerhalb üblicher Übergabezeiten.</p>
+<p>Verfügbarkeit, Wartungsfenster und deren Ankündigung werden im Einzelvertrag vereinbart.
+Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet.</p>
 
 <h2>§ 8 Datenschutz</h2>
 <p>Soweit wir personenbezogene Daten im Auftrag des Kunden verarbeiten, schließen die
@@ -2934,7 +2932,8 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
       elKopf.textContent = "Das sind " + eur(r.gesamt / koepfe) +
         " \\u20ac je Person und Monat bei " + koepfe.toLocaleString("de-DE") +
         " Personen \\u2014 und diese Zahl f\\u00e4llt weiter, wenn Sie morgen " +
-        "zehn weitere einstellen. Wer geplant wird, kostet nichts.";
+        "zehn weitere einstellen. Im vorl\\u00e4ufigen Preismodell geht die Zahl der " +
+        "Besch\\u00e4ftigten nicht in den Preis ein.";
     };
 
     form.addEventListener("input", rechne);
