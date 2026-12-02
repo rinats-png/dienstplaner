@@ -6,7 +6,7 @@
    K1 a — arbeitswissenschaftliche Empfehlungen nur als Kennzahlen, keine
    Registerregel; K2 c — Abweichung ausweisen UND Freischichten vorschlagen,
    nie automatisch eintragen; K3 a — Hinweis auf die Ausnahmegrundlage für
-   Sonn- und Feiertagsarbeit. Das Modul bleibt „geplant".
+   Sonn- und Feiertagsarbeit. Das Modul ist seit 2026-12-02 „vorlaeufig" (Betreiberentscheidung, Live-Aktivierung).
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
@@ -32,10 +32,11 @@ const ZWEI_WOCHE = { gruppen: 2, versatzTage: 7, vollkonti: false, dienste: ["F"
   tage: ["F", "F", "F", "F", "F", "-", "-", "S", "S", "S", "S", "S", "-", "-"] };
 
 describe("Registry", () => {
-  it("das Modul ist registriert, gehört zur Industrie und bleibt bis zur Nutzerentscheidung „geplant“", () => {
+  it("das Modul ist registriert, gehört zur Industrie und ist „vorlaeufig“ (Live-Aktivierung 2026-12-02)", () => {
     const mod = modulVon("kontimodelle");
     expect(mod.pakete).toEqual(["industrie"]);
-    expect(mod.status).toBe("geplant");
+    expect(mod.status).toBe("vorlaeufig");
+    expect(mod.abnahme).toMatchObject({ datum: "2026-12-02" });
     expect(mod.regelIds).toEqual([]);        // K1 a: keine Registerregel
     expect(mod.parameter.sollWochenstunden).toMatchObject({ typ: "zahl", vorlaeufig: true });
     expect(pruefeModulRegistry()).toEqual([]);
