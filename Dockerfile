@@ -62,9 +62,11 @@ ENV NODE_ENV=production \
     PORT=3000 \
     CENTRIC_DATEN=/data \
     CENTRIC_ABLAGE=dateien
-# Bild-Scan 2026-12-02: libcrypto3/libssl3 3.5.9-r0 mit HIGH CVE-2026-107494 (Fix 3.5.10-r0), das Basisbild
-# (node:22-alpine, Stand 2026-11-12) enthaelt ihn noch. Nur diese beiden Pakete anheben; entfaellt, sobald das Basisbild neu ist.
-RUN apk upgrade --no-cache libcrypto3 libssl3
+# Bild-Scan 2026-12-02: Das Basisbild (node:22-alpine, Digest oben, Stand 2026-11-12) hinkt den Alpine-Fixes hinterher
+# (libcrypto3/libssl3 HIGH CVE-2026-107494, busybox HIGH CVE-2026-140044; weitere folgen laufend). Alle Alpine-Pakete auf den
+# Stand der Paketquelle heben, statt je Befund einzelne Pakete zu nennen. Entfaellt, sobald das Basisbild neu gebaut ist.
+# Reproduzierbar bleibt der Digest des fertigen Bildes (Freigabeliste), nicht der Bauzeitpunkt.
+RUN apk upgrade --no-cache
 WORKDIR /app
 
 COPY --from=laufzeit /app/node_modules ./node_modules
