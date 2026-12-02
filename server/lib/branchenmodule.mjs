@@ -165,7 +165,11 @@ const bekannterFunktionsbereich = (w, m) => typeof w === "string" && Array.isArr
 
 /** @param {Omit<BranchenModul, "status" | "abhaengigVon" | "mitbestimmung" | "parameter" | "regelIds" | "datenfelder"> & Partial<BranchenModul>} e
     @returns {BranchenModul} */
-const modul = (e) => Object.freeze({ status: "geplant", abhaengigVon: [], mitbestimmung: false, parameter: {},
+/** Betreiberentscheidung 2026-12-02 (Live-Aktivierung aller implementierten Module): Alle zwölf Module wirken mit Status „vorlaeufig“.
+ *  Technische Grundlage: pruefeModulStatus meldet für alle zwölf nichts (Datenfelder eingeordnet, Ausnahmeweg-Oberfläche, Wertschemata).
+ *  Wirkung bleibt je Betrieb: Paket gebucht, Modul vom Betrieb eingeschaltet, Mitbestimmungsgrundlage bestätigt (mitbestimmung). */
+const ABNAHME_LIVE = Object.freeze({ datum: "2026-12-02", nachweis: "Betreiberentscheidung 2026-12-02 (Live-Aktivierung); pruefeModulStatus ohne Meldung" });
+const modul = (e) => Object.freeze({ status: "vorlaeufig", abnahme: ABNAHME_LIVE, abhaengigVon: [], mitbestimmung: false, parameter: {},
   regelIds: [], datenfelder: [], personenfelder: [], sachfelder: [], ...e });
 
 /* Die zwölf Module. Alle „geplant" — fachliche Fragen stehen in der
