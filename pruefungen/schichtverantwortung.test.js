@@ -429,7 +429,8 @@ describe("19./20./23. — zweite Einheit, zweiter Betrieb, Leitung und Planung",
     for (const s of [LEITUNG, PLANER]) {
       const m = ok(schreibe(bestand(), s, (m) => {
         m.abweichungen["b1|2026-11-02"] = "F";
-        m.dienstbuch.unshift({ id: "db9", datum: "2026-10-03", text: "x" });
+        /* M-8: ein neuer Dienstbucheintrag braucht Art und ein Datum von heute bis 7 Tage zurück. */
+        m.dienstbuch.unshift({ id: "db9", datum: new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }), art: "hinweis", text: "x" });
         m.erfassung["b1|2026-10-01"].bestaetigt = true;
         m.anfragen.find((x) => x.id === "an-b").status = "genehmigt";
       }));

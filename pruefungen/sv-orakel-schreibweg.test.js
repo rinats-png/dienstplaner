@@ -357,12 +357,16 @@ describe("Legitime Wege bleiben", () => {
       await frisch(wer);
       const w = await schreiben(wer, (m) => {
         const a = m.anfragen.find((x) => x.id === "an-x1"); a.status = "genehmigt"; a.antwort = "Leitung";
-        m.dienstbuch.find((x) => x.id === "db-eB").text = "korrigiert";
+        /* M-8 (Entscheidung Koordinator 2026-12-03): Dienstbucheinträge sind unveränderlich; die Korrektur eines
+           Eintrags, den die Schichtverantwortung nicht sieht, ist eine angehängte Berichtigung mit Bezug. */
+        m.dienstbuch.unshift({ id: "db-ber", art: "berichtigung", bezug: "db-eB", text: "korrigiert", einheitId: "eB",
+          datum: new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }) });
       });
       expect(w.status, JSON.stringify(w)).toBe(200);
       const m = (await roh()).mandanten[0];
       expect(m.anfragen.find((x) => x.id === "an-x1")).toMatchObject({ status: "genehmigt", antwort: "Leitung" });
-      expect(m.dienstbuch.find((x) => x.id === "db-eB").text).toBe("korrigiert");
+      expect(m.dienstbuch.find((x) => x.id === "db-ber")).toMatchObject({ art: "berichtigung", bezug: "db-eB", text: "korrigiert" });
+      expect(m.dienstbuch.find((x) => x.id === "db-eB").text).not.toBe("korrigiert");
     });
   }
 });

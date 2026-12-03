@@ -2260,6 +2260,42 @@ function uebergabenVoll(altM, neu, sitzung) {
   return r.grund ? { grund: unveraenderlichGrund(r.grund) } : r;
 }
 
+/* M-8 (Review W10, Entscheidung Koordinator 2026-12-03): Das Dienstbuch ist auf dem Vollweg append-only, nach dem
+   Muster uebergabenVoll. Bestehende Einträge bleiben byte-gleich (auch Einheit, Datum, Autor); eine Korrektur ist ein
+   angehängter Eintrag der Art „berichtigung“ mit `bezug` auf einen bestehenden Eintrag. durch, vonId und zeit setzt der
+   Server (ohne Person in der Sitzung neutral die Rolle, wie L-15); das Datum liegt zwischen heute und 7 Tagen zurück
+   (Europe/Berlin). Entfernen nur im Löschlauf (optionen.loeschlauf) und im Datenschutzlauf (eigener Weg). */
+export const DIENSTBUCH_UNVERAENDERLICH = "Dienstbucheinträge sind unveränderlich. Eine Korrektur geht nur als angehängte Berichtigung.";
+export const DIENSTBUCH_ARTEN = Object.freeze(["uebergabe", "vorkommnis", "hinweis", "berichtigung"]);
+export const DIENSTBUCH_RUECKTAGE = 7;
+const DIENSTBUCH_NEU_UNGUELTIG = `Dienstbuch: Ein neuer Eintrag braucht Art, Text und ein Datum von heute bis ${DIENSTBUCH_RUECKTAGE} Tage zurück; eine Berichtigung den Bezug auf einen bestehenden Eintrag.`;
+const tageZurueck = (heute, tag) => Math.round((Date.parse(`${heute}T00:00:00Z`) - Date.parse(`${tag}T00:00:00Z`)) / 864e5);
+const uhrzeitBerlin = () => new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
+function dienstbuchVoll(altM, neu, sitzung) {
+  const altL = (Array.isArray(altM.dienstbuch) ? altM.dienstbuch : []).filter((e) => e && typeof e === "object");
+  if (!Array.isArray(neu)) return altL.length ? { grund: DIENSTBUCH_UNVERAENDERLICH } : { liste: neu };
+  const ich = sitzung.person === null || sitzung.person === undefined ? null
+    : (Array.isArray(altM.personen) ? altM.personen : []).find((p) => p && String(p.id) === String(sitzung.person));
+  const name = (ich ? `${ich.vorname || ""} ${ich.nachname || ""}`.trim() || String(ich.id) : null)
+    || ROLLE_ZEICHEN[sitzung.rolle] || "Vollschreibrecht";
+  const bekannt = new Set(altL.filter((e) => kennungGueltig(e.id)).map((e) => String(e.id)));
+  const heute = heuteBerlin();
+  const r = anhaengen("dienstbuch", altL, neu, { kuerzen: false, neuerEintrag: (e) => {
+    if (typeof e.datum !== "string" || !TAG.test(e.datum) || Number.isNaN(Date.parse(e.datum))) return null;
+    const zurueck = tageZurueck(heute, e.datum);
+    if (!(zurueck >= 0 && zurueck <= DIENSTBUCH_RUECKTAGE)) return null;
+    if (!DIENSTBUCH_ARTEN.includes(e.art)) return null;
+    if (typeof e.text !== "string" || !e.text.trim() || e.text.length > ANMERKUNG_MAX) return null;
+    const berichtigung = e.art === "berichtigung";
+    if (berichtigung && !(kennungGueltig(e.bezug) && bekannt.has(String(e.bezug)))) return null;
+    return { id: e.id, datum: e.datum, art: e.art, text: e.text, zeit: uhrzeitBerlin(), durch: name, vonId: ich ? ich.id : null,
+      einheitId: e.einheitId === undefined ? null : e.einheitId, ...(berichtigung ? { bezug: String(e.bezug) } : {}) };
+  } });
+  if (!r.grund) return r;
+  return { grund: /Bestehende Einträge/.test(r.grund) ? DIENSTBUCH_UNVERAENDERLICH
+    : /nicht möglich/.test(r.grund) ? DIENSTBUCH_NEU_UNGUELTIG : r.grund.replace(/^dienstbuch:/, "Dienstbuch:") };
+}
+
 /** Planung und Leitung: neue oder umgehängte Einträge nur mit bekannter
     einheitId oder null; neue Dienstbucheinträge und Tagesnotizen bekommen
     vonId; keine zwei Übergaben mit gleichem Tag, Dienst und Einheit. */
@@ -2271,6 +2307,11 @@ function einheitsbezugVoll(altM, neuM, sitzung, { loeschlauf = false } = {}) {
     /* E-11: Ein anderes Gebilde als eine Liste (etwa `{}`, das die Gestalt zu [] angleicht) leert keine Übergaben. */
     if (feld === "uebergaben" && !loeschlauf && neuM[feld] !== undefined && !Array.isArray(neuM[feld])) {
       const r = uebergabenVoll(altM, neuM[feld], sitzung);
+      if (r.grund) return { grund: r.grund };
+    }
+    /* M-8: dasselbe für das Dienstbuch. */
+    if (feld === "dienstbuch" && !loeschlauf && neuM[feld] !== undefined && !Array.isArray(neuM[feld])) {
+      const r = dienstbuchVoll(altM, neuM[feld], sitzung);
       if (r.grund) return { grund: r.grund };
     }
     if (!Array.isArray(neuM[feld])) continue;
@@ -2307,6 +2348,13 @@ function einheitsbezugVoll(altM, neuM, sitzung, { loeschlauf = false } = {}) {
         aus = { ...aus, uebergaben: r.liste };
         continue;
       }
+    }
+    /* M-8: auf dem Vollweg nur anhängen (ausgenommen der Löschlauf). */
+    if (feld === "dienstbuch" && !loeschlauf) {
+      const r = dienstbuchVoll(altM, liste, sitzung);
+      if (r.grund) return { grund: r.grund };
+      aus = { ...aus, dienstbuch: r.liste };
+      continue;
     }
     if (geaendert) aus = { ...aus, [feld]: liste };
   }
@@ -2703,11 +2751,15 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
         if (!eigeneNutzbar) return nein("Ohne eigenen Bereich (oder im Pool) kein Dienstbucheintrag.");
         const r = anhaengen(feld, a, n, { neuerEintrag: (e) => {
           if (typeof e.datum !== "string" || !TAG.test(e.datum)) return null;
-          if (!["uebergabe", "vorkommnis", "hinweis"].includes(e.art)) return null;
+          if (!DIENSTBUCH_ARTEN.includes(e.art)) return null;
           if (typeof e.text !== "string" || !e.text.trim() || e.text.length > ANMERKUNG_MAX) return null;
+          /* M-8: eine Berichtigung nur mit Bezug auf einen Eintrag der eigenen Einheit. */
+          const berichtigung = e.art === "berichtigung";
+          if (berichtigung && !(kennungGueltig(e.bezug) && (Array.isArray(a) ? a : [])
+            .some((x) => x && String(x.id) === String(e.bezug) && String(x.einheitId) === String(eigene)))) return null;
           return { id: e.id, datum: e.datum, art: e.art, text: e.text,
             zeit: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }),
-            durch: meinName, vonId: ich.id, einheitId: eigene };
+            durch: meinName, vonId: ich.id, einheitId: eigene, ...(berichtigung ? { bezug: String(e.bezug) } : {}) };
         } });
         if (r.grund) return nein(r.grund);
         aus.dienstbuch = r.liste;
