@@ -208,6 +208,12 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     Tage des Monats (auch vergangene) bis P18-8 den Sofortweg bringt. Andere Serverwege, die `abweichungen` ändern
     (Tausch, Krankmeldung, Planer-Übernahme), sind nicht gesperrt: P18-8. Als Zwischenstand vom Koordinator bestätigt
     (2026-12-03), ebenso der Verfall ohne eigenen Lauf und das Neusetzen mit nachgeführter `basis`.
+  - Review W6b L-3 (behoben): Der Löschlauf der Leitung (`loeschweg`) ist von der PUT-Sperre ausgenommen, und
+    `direkteAenderungGesperrt` lässt das Löschen einer Abweichung vor dem Stichtag der Plandatenfrist durch (auch über den
+    gewöhnlichen PUT); Ändern bleibt gesperrt.
+  - Review W6b I-12 (zur Kenntnis, offen): Die Hinweiszahlen rechnen über alle künftigen Entwurfszellen des Monats, für eine
+    Schichtverantwortung also auch fremde Einheiten (nur Zahlen). Sauberer: Kandidat nur aus den Zellen der Anfrage oder
+    dem Bereich — mit P18-10 (Sicht) zu entscheiden.
   - **Harte Einschaltbedingung (Koordinator 2026-12-03):** Vor dem Einschalten muss P18-8 den Sofortweg bringen und klären,
     wie Korrekturen an vergangenen und heutigen Tagen laufen (Ist-Erfassung, nachträgliche Korrektur), und ebenso Tausch,
     Krankmeldung und Planer-Übernahme in Monaten mit Version. Bis dahin sperrt die PUT-Sperre alle Tage des Monats.

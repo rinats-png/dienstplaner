@@ -226,6 +226,17 @@ describe("P18-7 Sperre direkter Änderungen im PUT", () => {
     expect(direkteAenderungGesperrt(mit({ "a1|2099-05-12": "S" }), { ...an, abweichungen: undefined }, true)).toEqual({ code: "entwurf-noetig" });
   });
 
+  it("L-3 (Review W6b): Löschen nach Ablauf der Plandatenfrist ist frei, alles andere in demselben Monat bleibt gesperrt", () => {
+    const alt = { ...an, veroeffentlichung: { ...an.veroeffentlichung, "2015-03": { ...an.veroeffentlichung[YM] } },
+      abweichungen: { "a1|2015-03-10": "S", "a1|2099-05-12": "S" } };
+    const ohneAlt = { ...alt, abweichungen: { "a1|2099-05-12": "S" } };
+    expect(direkteAenderungGesperrt(alt, ohneAlt, true, "2026-12-03")).toBeNull();                  // fristgerecht gelöscht
+    expect(direkteAenderungGesperrt(alt, { ...alt, abweichungen: { "a1|2015-03-10": "F", "a1|2099-05-12": "S" } }, true, "2026-12-03"))
+      .toEqual({ code: "entwurf-noetig" });                                                          // geändert, nicht gelöscht
+    expect(direkteAenderungGesperrt(alt, { ...alt, abweichungen: { "a1|2015-03-10": "S" } }, true, "2026-12-03"))
+      .toEqual({ code: "entwurf-noetig" });                                                          // innerhalb der Frist gelöscht
+  });
+
   it("frei: Monat ohne Version, unverändert, Schalter aus, Betrieb nicht aktiviert", () => {
     expect(direkteAenderungGesperrt(an, mit({ "a1|2099-06-12": "S" }), true)).toBeNull();
     expect(direkteAenderungGesperrt(an, { ...an, name: "neu" }, true)).toBeNull();
@@ -252,9 +263,16 @@ describe("P18-7 Quelltext", () => {
   it("PUT-Sperre nur mit der Konstante, vor der Fachprüfung, auf dem gespeicherten Betrieb", () => {
     const i = d.indexOf("direkteAenderungGesperrt(");
     expect(i).toBeGreaterThan(0);
-    expect(d.slice(i - 400, i)).toMatch(/if \(ENTWURFSMODELL_AN === true\)/);
+    expect(d.slice(i - 400, i)).toMatch(/if \(ENTWURFSMODELL_AN === true && !loeschweg\)/);
     expect(d.slice(i, i + 120)).toMatch(/direkteAenderungGesperrt\(altNachId\.get\(x\.id\) \|\| null, x, ENTWURFSMODELL_AN\)/);
     expect(i).toBeLessThan(d.indexOf("const fach = await fachpruefungUebermittlungAsync(offen.alt"));
+  });
+
+  it("L-3 (Review W6b): der manuelle Löschlauf (loeschweg, serverberechneter Rumpf) ist von der Sperre ausgenommen", () => {
+    const i = d.indexOf("direkteAenderungGesperrt(");
+    expect(d.slice(i - 400, i)).toMatch(/if \(ENTWURFSMODELL_AN === true && !loeschweg\)/);
+    /* loeschweg ist im selben Block gesetzt (POST /api/loeschlauf) und wird nur vom Server berechnet. */
+    expect(d).toMatch(/const loeschweg = /);
   });
 
   it("Schreiben unter der Raumsperre mit erwartetem Stand", () => {

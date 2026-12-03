@@ -1992,8 +1992,10 @@ async function behandeln(req, context, ctx) {
         }
 
         /* Entwurfsmodell (P18-7): Im aktivierten Betrieb gehen Änderungen an `abweichungen` in Monaten mit Version nur über
-           Entwurf und Veröffentlichung (Sofortweg: P18-8). Maßgeblich ist der gespeicherte Betrieb. Dunkel ohne die Konstante. */
-        if (ENTWURFSMODELL_AN === true) {
+           Entwurf und Veröffentlichung (Sofortweg: P18-8). Maßgeblich ist der gespeicherte Betrieb. Dunkel ohne die Konstante.
+           Der Löschlauf der Leitung (loeschweg, Rumpf vom Server berechnet) ist ausgenommen (Review W6b L-3); fristgerechtes
+           Löschen über den PUT lässt direkteAenderungGesperrt selbst durch. */
+        if (ENTWURFSMODELL_AN === true && !loeschweg) {
           for (const x of Array.isArray(zuSchreiben.mandanten) ? zuSchreiben.mandanten : []) {
             const gE = x && typeof x === "object" ? direkteAenderungGesperrt(altNachId.get(x.id) || null, x, ENTWURFSMODELL_AN) : null;
             if (gE) {

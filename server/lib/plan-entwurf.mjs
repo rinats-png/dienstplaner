@@ -31,6 +31,7 @@ import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import { stichtage } from "./aufbewahrung.mjs";
 
 /** Codes und ihr Status. */
 export const ENTWURF_SCHREIBEN_STATUS = Object.freeze({
@@ -117,19 +118,23 @@ export function verfalleneEntfernen(m, heute) {
 
 /**
  * Sperre im PUT (rein): Im aktivierten Betrieb ist jede Änderung an `abweichungen` in einem Monat mit Version
- * abzuweisen. Maßgeblich sind Marke und Versionen des GESPEICHERTEN Betriebs.
+ * abzuweisen. Maßgeblich sind Marke und Versionen des GESPEICHERTEN Betriebs. Ausgenommen (Review W6b L-3): das Löschen
+ * einer Abweichung, deren Tag vor dem Stichtag der Plandatenfrist liegt (Löschlauf der Leitung, Art. 5 Abs. 1 lit. e DSGVO).
  * @param {any} altM gespeicherter Betrieb @param {any} neuM zu schreibender Betrieb @param {any} an Schalter
+ * @param {string} [heute] JJJJ-MM-TT, Bezug der Plandatenfrist
  * @returns {{ code: string } | null}
  */
-export function direkteAenderungGesperrt(altM, neuM, an) {
+export function direkteAenderungGesperrt(altM, neuM, an, heute = betriebstag(new Date())) {
   if (an !== true || !istObjekt(altM) || !betriebMarkiert(altM)) return null;
   const v = istObjekt(altM.veroeffentlichung) ? altM.veroeffentlichung : {};
   const monate = new Set(Object.keys(v).filter((ym) => istObjekt(v[ym])));
   if (!monate.size) return null;
   const a = istObjekt(altM.abweichungen) ? altM.abweichungen : {};
   const n = istObjekt(neuM) && istObjekt(neuM.abweichungen) ? neuM.abweichungen : {};
+  const frist = stichtage(altM, heute).plan;
   for (const k of new Set([...Object.keys(a), ...Object.keys(n)])) {
     if (JSON.stringify(a[k]) === JSON.stringify(n[k])) continue;
+    if (n[k] === undefined && tagDes(k) < frist) continue;   // fristgerecht gelöscht (L-3)
     if (monate.has(tagDes(k).slice(0, 7))) return { code: "entwurf-noetig" };
   }
   return null;
