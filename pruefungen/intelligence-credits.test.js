@@ -28,6 +28,7 @@ import * as LIMITS from "../server/lib/intelligence/gateway/limits.mjs";
 import { erzeugeZaehlerSpeicher, ROLLUP_SCHLUESSEL } from "../server/lib/intelligence/gateway/zaehlerspeicher.mjs";
 import { alarmeBerechnen } from "../server/lib/intelligence/gateway/alarme.mjs";
 import { erzeugeGateway } from "../server/lib/intelligence/gateway/gateway.mjs";
+import { AnbieterFehler } from "../server/lib/intelligence/gateway/anbieter.mjs";
 import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs";
 import { erzeugeAudit, ereignisBereinigen } from "../server/lib/intelligence/gateway/audit.mjs";
 import { pruefeAnfrage } from "../server/lib/intelligence/schemas.mjs";
@@ -307,12 +308,13 @@ describe("Gateway mit Credits (gegen die Attrappe)", () => {
     const alarme = [];
     const gw = erzeugeGateway({
       anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,
-      audit: erzeugeAudit({ senke: (e) => ereignisse.push(e), jetzt: () => uhr.t }), schalter: AN, betriebAktiv: () => true,
+      audit: erzeugeAudit({ senke: (e) => ereignisse.push(e), jetzt: () => uhr.t }), schalter: AN, betriebAktiv: o.betriebAktiv || (() => true),
       funktionenFreigegeben: ["F1", "F2", "F3"], faktenquelle: vollQuelle, namenspolitik: NAMENSPOLITIK_TEST,
-      zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0 }, schlafen: () => Promise.resolve(),
+      zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0, ...(o.zeiten || {}) }, schlafen: () => Promise.resolve(),
       zufallId: () => `Credittest${String(++auftrag).padStart(6, "0")}`, alarmHaken: (a) => alarme.push(...a),
+      ...(o.mitUhr ? { jetzt: () => uhr.t } : {}),
     });
-    return { gw, anbieter, limits, ereignisse, alarme };
+    return { gw, anbieter, limits, ereignisse, alarme, uhr };
   }
   const anfrage = (funktion, extra = {}) => ({ funktion, eingabe: { zeitraum: ZR }, ...extra });
   const code = async (p) => { try { await p; return "ok"; } catch (e) { return e.code || String(e); } };
@@ -377,6 +379,37 @@ describe("Gateway mit Credits (gegen die Attrappe)", () => {
     expect(await code(t.gw.vorab(S.betriebsrat, { funktion: "F2" }))).toBe("KI_ROLLE");
     expect(t.anbieter.aufrufe.length).toBe(0);
     expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+  });
+  /* L-26 (Review W10 zu 7fc13839): die Anhebung auf eine höhere Stufe wird erst im vorVersuch des Aufrufs dieser Stufe
+     gebucht. Endet der Vorgang vorher (Pause, Frist, Notschalter), bleibt es bei der höchsten tatsächlich gerufenen Stufe. */
+  describe("L-26: Anhebung erst beim tatsächlichen Aufruf der neuen Stufe", () => {
+    const schlecht = { text: "Es fehlen 99 Personen." };
+    it("Pause nach Stufe 1: KI_PAUSIERT, gebucht bleibt Stufe 1 (1 Credit), kein Stufe-2-Aufruf", async () => {
+      let aktiv = true;
+      const t = bauen({ skript: () => { aktiv = false; return schlecht; }, betriebAktiv: () => aktiv });
+      expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F2", { creditsFreigabe: 40 })))).toBe("KI_PAUSIERT");
+      expect(t.anbieter.aufrufe.map((x) => x.stufe)).toEqual([1]);
+      expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(1);
+    });
+    it("Frist nach Stufe 1 abgelaufen: Rückfall KI_ZEIT, gebucht bleibt Stufe 1", async () => {
+      const t = bauen({ mitUhr: true, skript: () => { t.uhr.t += 5000; return schlecht; } });
+      const r = await t.gw.ausfuehren(S.leitung, anfrage("F2", { creditsFreigabe: 40 }));
+      expect([r.status, r.rueckfall.code]).toEqual(["rueckfall", "KI_ZEIT"]);
+      expect(t.anbieter.aufrufe.map((x) => x.stufe)).toEqual([1]);
+      expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(1);
+      expect(t.ereignisse.find((e) => e.art === "ki.ende")).toMatchObject({ credits: 1, stufe: 1 });
+    });
+    it("Wiederholung innerhalb einer Stufe hebt nur einmal an (8, nicht 15)", async () => {
+      const t = bauen({ zeiten: { maxWiederholungen: 1 }, skript: (nr, e) => {
+        if (nr === 1) return schlecht;
+        if (nr === 2) throw new AnbieterFehler("begrenzt", "429");
+        return gut(nr, e);
+      } });
+      const r = await t.gw.ausfuehren(S.leitung, anfrage("F2", { creditsFreigabe: 40 }));
+      expect(r.status).toBe("fertig");
+      expect(t.anbieter.aufrufe.map((x) => x.stufe)).toEqual([1, 2, 2]);
+      expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(8);
+    });
   });
   it("Warnungen gehen einmal an den Alarmhaken", async () => {
     const t = bauen({ skript: gut });

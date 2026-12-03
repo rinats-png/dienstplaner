@@ -101,6 +101,11 @@ const schlafenVorgabe = (ms) => new Promise((r) => { const t = setTimeout(r, ms)
 const zufallIdVorgabe = () => randomBytes(12).toString("base64url");
 
 /** Kanonische Anfrage-Prüfsumme (nur für die Wiederholungssperre; nie protokolliert). */
+/** L-26: die Anhebung auf eine höhere Stufe wurde im vorVersuch abgelehnt — kein Aufruf dieser Stufe, fester Rückfall. */
+class AnhebungAbgelehnt extends Error {
+  /** @param {string} code */
+  constructor(code) { super("Anhebung abgelehnt."); this.code = code; }
+}
 const fingerprint = (a) => createHash("sha256").update(kanonisch([a.funktion, a.eingabe, a.bezug ?? null])).digest("hex");
 
 /**
@@ -381,17 +386,19 @@ export function erzeugeGateway(o) {
       let versucheGesamt = 0;
       let tokensAus = null;
       for (const stufe of treffer ? [] : kette) {
-        /* G23: eine höhere Stufe erst nach strenger Anhebung der Buchung (Credits und Kostenhöchstwert) — dauerhaft. */
-        if (stufe !== kette[0]) {
+        /* G23 / L-26: eine höhere Stufe wird erst im vorVersuch ihres ersten tatsächlichen Aufrufs gebucht (strenge Anhebung
+           von Credits und Kostenhöchstwert, dauerhaft). Endet der Vorgang vorher (Pause, Frist, Notschalter, keine Kennung),
+           bleibt die Buchung bei der höchsten tatsächlich gerufenen Stufe. */
+        let angehoben = stufe === kette[0];
+        const anheben = async () => {
+          if (angehoben) return;
           const kS = kostenMax(stufe);
           const an = kS === null ? { ok: false, code: "KI_KONTINGENT" } : limits.anheben(beleg, { credits: creditsFuerStufe(stufe), kostenMaxMikroEuro: kS });
           if (!an.ok || !(await limits.dauerhaft(beleg, zeiten.zaehlerMs))) {
-            letzterCode = an.ok ? "KI_LIMIT" : (an.code === "KI_KONTINGENT" ? "KI_KONTINGENT" : "KI_LIMIT");
-            audit.melden({ art: "ki.stufe", funktion: anfrage.funktion, auftrag: auftragId, stufe, ergebnis: letzterCode, dauerMs: 0 });
-            break;
+            throw new AnhebungAbgelehnt(an.ok ? "KI_LIMIT" : (an.code === "KI_KONTINGENT" ? "KI_KONTINGENT" : "KI_LIMIT"));
           }
-        }
-        stufeErreicht = stufe;
+          angehoben = true;
+        };
         await weiterDarf();
         const rest = deadline - jetzt();
         if (rest <= 0) { letzterCode = "KI_ZEIT"; break; }
@@ -411,8 +418,13 @@ export function erzeugeGateway(o) {
             maxWiederholungen: zeiten.maxWiederholungen, deadline: Math.min(deadline, sStart + zeiten.stufeMs),
             minRestMs: zeiten.minRestMs, jetzt, schlafen, ausstehend, signal: stopp.signal,
             /* Vor JEDEM Versuch neu prüfen; ab dem ersten tatsächlichen Versuch gilt die Aktion als verbraucht (B2/B7). */
-            vorVersuch: async () => { await weiterDarf(); verbraucht = true; } });
+            vorVersuch: async () => { await weiterDarf(); await anheben(); stufeErreicht = stufe; verbraucht = true; } });
         } catch (e) {
+          if (e instanceof AnhebungAbgelehnt) {
+            letzterCode = e.code;
+            audit.melden({ art: "ki.stufe", funktion: anfrage.funktion, auftrag: auftragId, stufe, ergebnis: letzterCode, dauerMs: 0 });
+            break;
+          }
           if (e instanceof GatewayFehler) throw e;
           const f = e instanceof AnbieterFehler ? e : alsAnbieterFehler(e);
           /* I15 (#158): Ausgabe über der Grenze (zu_gross, auch aus der Nachprüfung im Adapter-Rahmen) → KI_GROESSE. */
