@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useMemo } from "react";
+import { useState, useMemo, Fragment } from "react";
 import { einheitAm, einheitenImZeitraum, einheitDienst, abweichendVomBetriebsmodell } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
 import { pad, pISO, dow, dim_, dauer } from "../regelwerk.js";
@@ -19,6 +19,7 @@ import { Anheftungen } from "./anheftungen.jsx";
 import { PlanerVerteilung } from "./planer-steuerung.jsx";
 import { PlanerVorschlag } from "./planer-vorschlag.jsx";
 import { PlanerVerbessern } from "../komponenten/planer-verbessern.jsx";
+import { Personenzeilen, personenDerEinheit, stundenSichtbar } from "./monatsplan-personen.jsx";
 import { PLANER_AN } from "../../server/lib/engine/planer.mjs";
 import { Standortwahl, Standortleiste, Zelle } from "../ui/leisten.jsx";
 import { aktive, aktiveImZeitraum, abwesenheitAm, besetzung, teamAuslastung, ALLE_STANDORTE, einheitenAmStandort, sollAnzeige, besetztText, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
@@ -42,6 +43,8 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
   const [filterDienst, setFilterDienst] = useState("");
   const [nurKnapp, setNurKnapp] = useState(false);
   const [woche, setWoche] = useState(false);   // Referenz 08: Woche (Wochenliste) oder Monat (Raster)
+  /* Design-Abgleich 08 (W3): Personenzeilen unter den Gruppenzeilen, ab 1440 px an (monatsplan-personen.jsx). */
+  const [personen, setPersonen] = useState(() => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(min-width: 1440px)").matches);
   const m = sitz.mandant;
   const [y, mo] = ym.split("-").map(Number);
   const n = dim_(y, mo - 1);
@@ -81,7 +84,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
       {schmal || woche ? <Wochenliste sitz={sitz} ym={ym} oeffneTag={oeffneTag} bes={bes} lage={lage} /> : <>
       <Card className="mk-raster">
       {/* Filterleiste in der Karte über dem Raster, wie die Kopfzeile der Planfläche der Referenz. */}
-      <Filterleiste suche={suche} setSuche={setSuche} platzhalter={`${m.einheitLabel} oder Dienstart …`}
+      <Filterleiste suche={suche} setSuche={setSuche} platzhalter={personen ? `${m.einheitLabel}, Person oder Dienstart …` : `${m.einheitLabel} oder Dienstart …`}
         rechts={<>
           <Sel value={filterDienst} aria-label="Nach Dienstart filtern"
             onChange={(ev) => setFilterDienst(ev.target.value)} style={{ minWidth: 150 }}>
@@ -90,6 +93,9 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           <label style={{ display: "flex", alignItems: "center", gap: 9, cursor: "pointer" }}>
             <Schalter an={nurKnapp} onChange={() => setNurKnapp(!nurKnapp)} />
             <span style={{ fontSize: 13, color: C.dim }}>nur knappe Tage</span></label>
+          <label style={{ display: "flex", alignItems: "center", gap: 9, cursor: "pointer" }}>
+            <Schalter an={personen} onChange={() => setPersonen(!personen)} />
+            <span style={{ fontSize: 13, color: C.dim }}>Personen zeigen</span></label>
           <Btn size="sm" kind="quiet" onClick={() => { setSuche(""); setFilterDienst(""); setNurKnapp(false); }}>
             Zurücksetzen</Btn>
         </>} />
@@ -133,11 +139,13 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                 {/* WP-40: unsichtbares Leerzeichen, damit der Kopf „So 01“ liest und nicht „So01“ (WCAG 2.5.3). */}
                 {" "}<div style={{ fontSize: 13, color: d === d0 ? C.accent : C.text, fontWeight: d === d0 ? 700 : 500, ...NUM }}>{pad(pISO(d).getDate())}</div>
               </th>); })}
+            {personen && stundenSichtbar(sitz) && <th scope="col" style={{ padding: "9px 14px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}><Lab>Std.</Lab></th>}
           </tr></thead>
           <tbody>
-            {einheiten.filter((e) => !suche.trim()
-              || e.name.toLowerCase().includes(suche.trim().toLowerCase())).map((e) => (
-              <tr key={e.id} className="row">
+            {einheiten.map((e) => ({ e, gruppeTrifft: e.name.toLowerCase().includes(suche.trim().toLowerCase()) }))
+              .map(({ e, gruppeTrifft }) => ({ e, gruppeTrifft, leute: personen ? personenDerEinheit(m, sitz, e, tage, gruppeTrifft ? "" : suche) : [] }))
+              .filter(({ gruppeTrifft, leute }) => !suche.trim() || gruppeTrifft || leute.length).map(({ e, leute }) => (<Fragment key={e.id}>
+              <tr className="row">
                 <td style={{ position: "sticky", left: 0, zIndex: 1, background: C.flaeche, padding: "11px 20px",
                   borderBottom: `1px solid ${C.lineSoft}` }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -166,7 +174,9 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                         Besetzungszeilen weiter unten. */}
                     <Planzelle da={da} unten={fehlt > 0 ? `${fehlt} ab` : null} aktiv={d === d0} />
                   </td>); })}
-              </tr>))}
+              </tr>
+              <Personenzeilen m={m} e={e} personen={leute} tage={tage} map={map} d0={d0} oeffneTag={oeffneTag} ym={ym}
+                stunden={personen && stundenSichtbar(sitz)} /></Fragment>))}
             {m.dienstarten.filter((da) => (!filterDienst || da.id === filterDienst)
               && (!suche.trim() || da.name.toLowerCase().includes(suche.trim().toLowerCase())
                 || da.kurz.toLowerCase().includes(suche.trim().toLowerCase()))).map((da, i) => (

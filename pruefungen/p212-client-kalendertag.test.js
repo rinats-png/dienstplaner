@@ -132,7 +132,8 @@ describe("Leiste „nicht gespeichert“", () => {
        (W2, Befund 5: 403 REGEL_SPERRE, derselbe Stand scheitert wieder); geprüft in pruefungen/w2-regelsperre-meldung.test.js. */
     /* W3 (W1-Livelauf): „eintragFest“ (403 UEBERGABE_/DIENSTBUCH_…) ebenso — derselbe Stand scheitert wieder; geprüft in
        pruefungen/bereich-dienstbuch-uebergaben.test.js. */
-    for (const art of Object.keys(SPEICHERLAGE).filter((a) => !["kalendertag", "schichtmodell", "regel", "eintragFest"].includes(a))) {
+    /* W3 (W1-Livelauf): „modulAus“ (403 MODUL_WIRKT_NICHT) ebenso — Prüfung in bereich-dienstbuch-uebergaben.test.js. */
+    for (const art of Object.keys(SPEICHERLAGE).filter((a) => !["kalendertag", "schichtmodell", "regel", "eintragFest", "modulAus"].includes(a))) {
       const { html } = await rendern({ art, text: "XQZ-Lagetext", status: 500, zeit: "2026-03-01T08:00:00.000Z" });
       expect(html, art).not.toContain("Änderungen verwerfen und neu laden");
       expect(html, art).not.toContain("Bereich:");

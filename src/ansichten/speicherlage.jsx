@@ -145,6 +145,16 @@ export const SPEICHERLAGE = {
       + "unten. Die nicht gespeicherten Änderungen verwerfen und neu laden; vorher bei Bedarf als Datei sichern.",
     verwerfen: true,
   },
+  /* W1-Livelauf 2026-12-03: 403 MODUL_WIRKT_NICHT — das Branchenmodul ist im Betrieb nicht aktiv, nicht die Rolle. */
+  modulAus: {
+    titel: "Modul in diesem Betrieb nicht aktiv — die Änderung ist nicht gespeichert",
+    text: "Die Änderung betrifft Daten eines Branchenmoduls, das in diesem Betrieb nicht wirkt (nicht gebucht, ausgeschaltet, "
+      + "in Vorbereitung oder ohne Bestätigung der Mitbestimmung). Das liegt nicht an deiner Rolle. Gespeichert wurde nichts, "
+      + "auch keine andere Änderung seit dem letzten Speichern. Der Grund steht unten. Die Leitung kann das Modul unter "
+      + "Branchenmodule einschalten. Sonst: die nicht gespeicherten Änderungen verwerfen und neu laden; vorher bei Bedarf als "
+      + "Datei sichern.",
+    verwerfen: true,
+  },
   unbekannt: {
     titel: "Die letzten Änderungen sind nicht gespeichert",
     text: "Woran es lag, ist von hier aus nicht zu erkennen. Ein zweiter Versuch ist "
