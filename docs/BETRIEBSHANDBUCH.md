@@ -308,10 +308,18 @@ keine Sitzung, nur den Gerätewechsel. Erst der Wechsel erzeugt ein Geheimnis, d
          werkzeug/kontofaktor-uebergeben.mjs --email adresse@example.org --ja
        docker compose -f deploy/compose.yml start centric-dp-web
 
-   Den Pfeffer nie in die Befehlszeile schreiben (Shell-History, Prozessliste): `--env-file` liest ihn aus der `.env`;
-   die vorangestellten Pfade gelten vorrangig. Ohne `--env-file`: `set -a; . ./.env; set +a` in einer Subshell. Das
-   gilt für alle Werkzeuge, die den Pfeffer brauchen (`ersteinrichtungscode-neu`, `testbetrieb-anlegen`,
-   `betreiber-2fa-zuruecksetzen`).
+   Den Pfeffer nie in die Befehlszeile schreiben (Shell-History, Prozessliste): `--env-file` liest ihn aus der `.env`,
+   ohne sie als Shellcode auszuführen (die `.env` nie mit `source` bzw. `.` laden). Voraussetzungen:
+   - Node ≥ 20.6 (`--env-file`; das Bild bringt Node 22 mit).
+   - Das Präfix `CENTRIC_DATEN=…` ist Pflicht (bei `kontofaktor-uebergeben` auch `CENTRIC_ZUSTAND=…`): Vorangestellte
+     Werte gelten vor denen der `.env`, und die `.env` nennt die Pfade im Container, nicht die auf dem Host.
+   - Der Pfeffer steht in der `.env` ohne `$` und ohne Leerzeichen und ist einheitlich gequotet (alle Werte gleich, z. B.
+     ohne Anführungszeichen): Docker Compose und `--env-file` lesen Anführungszeichen und `$` sonst verschieden.
+
+   Das gilt für alle Werkzeuge, die den Pfeffer brauchen (`kontofaktor-uebergeben`, `ersteinrichtungscode-neu`,
+   `testbetrieb-anlegen`, `betreiber-2fa-zuruecksetzen`). Jedes prüft den Pfeffer vor dem ersten Schreiben gegen die
+   vorhandenen zweiten Faktoren; passt er nicht, bricht es mit „Pfeffer passt nicht zum Betrieb“ ab und schreibt nichts.
+   Gibt es noch keinen Faktor, sagt das Werkzeug, dass es den Pfeffer nicht gegenprüfen konnte.
 
    Wirkung: alle Sitzungen des Kontos enden, die Epoche steigt, der alte Faktor samt Codes gilt nicht mehr. Geheimnis
    und zehn Wiederherstellungscodes stehen **einmal** auf dem Terminal, nicht in einer Datei und nicht im Protokoll.

@@ -38,8 +38,9 @@
        werkzeug/kontofaktor-uebergeben.mjs --email adresse@example.org --ja
      docker compose -f deploy/compose.yml start centric-dp-web
 
-   (Ohne --env-file: `set -a; . ./.env; set +a` in einer Subshell, danach
-   die Pfade setzen.)
+   (Node ≥ 20.6; die .env nie mit `source` laden. Vor dem ersten Schreiben
+   prüft das Werkzeug den Pfeffer gegen die vorhandenen Faktoren — passt er
+   nicht: „Pfeffer passt nicht zum Betrieb“, nichts geschrieben.)
 
    Ausgang: 0 = übergeben, 1 = Fehler/abgelehnt (nichts geändert, außer die
    Meldung sagt es).
@@ -84,6 +85,10 @@ export async function ausfuehren(argv, env = process.env, o = {}) {
     const { ueberallAbmelden } = await imp("server/lib/accountanmeldung.mjs");
     const protokoll = typeof o.protokoll === "function" ? o.protokoll : (await imp("server/lib/schutz.mjs")).protokoll;
     const store = getStore({ name: "centric", consistency: "strong" });
+    /* Review W13 L-1: Pfeffer gegen die vorhandenen Faktor-Kapseln prüfen, bevor irgendetwas geschrieben wird. */
+    const { pfefferGegenpruefen, NICHT_PRUEFBAR } = await imp("werkzeug/pfeffer-pruefen.mjs");
+    const pp = await pfefferGegenpruefen(store, env.CENTRIC_PFEFFER);
+    if (!pp.ok) return nein(pp.text);
 
     const konto = await accountLesenPerMail(store, email);
     if (!konto || typeof konto.id !== "string") return nein("Zu dieser Adresse gibt es kein Konto. Nichts geändert.");
@@ -111,10 +116,12 @@ export async function ausfuehren(argv, env = process.env, o = {}) {
       nachgetragen = true;
     }
 
+    /* Review W13 I-1: Ein Abbruch ab hier nennt den schon geschriebenen Pflichtnachtrag (er bleibt, monoton). */
+    const zuvor = nachgetragen ? " Die Faktorpflicht ist im Konto-Widerrufbuch bereits nachgetragen (bleibt bestehen)." : "";
     const vorher = await ueberallAbmelden(konto.id).catch(() => ({ beendet: 0, fehler: 1 }));
-    if (vorher.fehler) return nein("Die Sitzungen des Kontos ließen sich nicht beenden. Nichts am Faktor geändert.");
+    if (vorher.fehler) return nein(`Die Sitzungen des Kontos ließen sich nicht beenden. Nichts am Faktor geändert.${zuvor}`);
     const r = await kontoFaktorUebergeben(store, konto.id, "Konto");
-    if (!r.ok) return nein(`Kein neuer Faktor: ${"grund" in r ? r.grund : "abgelehnt"}. Sitzungen sind beendet, sonst nichts geändert.`);
+    if (!r.ok) return nein(`Kein neuer Faktor: ${"grund" in r ? r.grund : "abgelehnt"}. Sitzungen sind beendet, sonst nichts geändert.${zuvor}`);
     const k = await accountLesenPerId(store, konto.id);
     const epoche = k ? await accountAendern(store, konto.id, { epoche: (Number(k.epoche) || 1) + 1 }) : null;
     const danach = await ueberallAbmelden(konto.id).catch(() => ({ beendet: 0, fehler: 1 }));
@@ -130,6 +137,7 @@ export async function ausfuehren(argv, env = process.env, o = {}) {
     return { ok: true, text: [
       "Neuer zweiter Faktor für das Konto geschrieben (aktiv, „übergeben“).",
       ...(nachgetragen ? ["Faktorpflicht im Konto-Widerrufbuch nachgetragen (sie fehlte)."] : []),
+      ...(pp.pruefbar ? [] : [NICHT_PRUEFBAR]),
       ...(protokolliert ? [] : ["WARNUNG: Protokollzeile nicht geschrieben — Vorgang außerhalb der Anwendung festhalten "
         + "(Datum, Prüfweg, Prüfender); der Faktor gilt trotzdem."]),
       `Sitzungen beendet: ${vorher.beendet + danach.beendet}${epoche && epoche.ok ? "" : " — WARNUNG: Epoche nicht erhöht"}`

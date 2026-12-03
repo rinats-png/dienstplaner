@@ -774,3 +774,117 @@ describe("Review W14 zu 06d9d44d: M-1, L-5, L-6, L-7", () => {
     }
   });
 });
+
+/* --------------------------------------------------------------------------
+   Review W13 zu 4fbf9fb2 (Koordination 2026-12-03), Notfallweg:
+     L-1  Die vier Betreiberwerkzeuge prüfen den Pfeffer VOR dem ersten Schreiben gegen die vorhandenen gepfefferten
+          Faktor-Kapseln (GCM-Merkmal, werkzeug/pfeffer-pruefen.mjs); passt er nicht: „Pfeffer passt nicht zum Betrieb“,
+          nichts geschrieben. Doku: kein `set -a; . ./.env` (führt die .env als Shellcode aus); Pfeffer ohne $ und
+          Leerzeichen, einheitlich gequotet; Node ≥ 20.6; das CENTRIC_DATEN-Präfix ist Pflicht.
+     L-2  ENTWICKLUNG.md: begründet ausgenommen — dort steht nur der feste, öffentliche Entwicklungswert „dev“.
+     I-1  Bricht die Übergabe nach dem Pflichtnachtrag ab, nennt die Meldung den schon geschriebenen Nachtrag.
+   -------------------------------------------------------------------------- */
+describe("Review W13 zu 4fbf9fb2: L-1, L-2, I-1", () => {
+  const FALSCH = "pfeffer-der-nicht-passt-9876543210";
+  const fKey = async (accountId) => `zweifaktor:${(await import("../server/lib/kontofaktor.mjs")).kontoFaktorId(accountId)}`;
+  /** Alle Schlüssel und Werte der Ablage „centric“ (für „nichts geschrieben“). */
+  const abbild = async () => {
+    const s = laden();
+    const { blobs } = await s.list({ prefix: "" });
+    const aus = {};
+    for (const b of blobs) aus[b.key] = await s.get(b.key, { type: "json" }).catch(() => "unlesbar");
+    return JSON.stringify(aus);
+  };
+
+  it("L-1: Prüfhilfe — passender Pfeffer öffnet eine Kapsel, falscher keine; ohne Kapseln „nicht prüfbar“", async () => {
+    const K = await mitErsteinrichtung("l1-hilfe");
+    await faktorEinrichten(K);
+    const { pfefferGegenpruefen } = await import("../werkzeug/pfeffer-pruefen.mjs");
+    expect(await pfefferGegenpruefen(laden(), process.env.CENTRIC_PFEFFER)).toEqual({ ok: true, pruefbar: true });
+    const f = await pfefferGegenpruefen(laden(), FALSCH);
+    expect(f.ok).toBe(false);
+    expect(f.text).toMatch(/Pfeffer passt nicht zum Betrieb/);
+    expect(f.text).not.toContain(FALSCH);
+    const leer = { list: async () => ({ blobs: [] }), get: async () => null };
+    expect(await pfefferGegenpruefen(leer, FALSCH)).toEqual({ ok: true, pruefbar: false });
+  });
+
+  it("L-1: kontofaktor-uebergeben, ersteinrichtungscode-neu, testbetrieb-anlegen mit falschem Pfeffer → Abbruch, nichts geschrieben", async () => {
+    const K = await mitErsteinrichtung("l1-werk");
+    await faktorEinrichten(K);
+    const L = await mitErsteinrichtung("l1-ohne");      // Leitung ohne Faktor (Ziel für einen neuen Ersteinrichtungscode)
+    const env = { ...process.env, CENTRIC_PFEFFER: FALSCH };
+    const vorher = await abbild();
+    const laeufe = [
+      [await import("../werkzeug/kontofaktor-uebergeben.mjs"), ["--email", K.email, "--ja"]],
+      [await import("../werkzeug/ersteinrichtungscode-neu.mjs"), ["--email", L.email, "--ja"]],
+      [await import("../werkzeug/testbetrieb-anlegen.mjs"), ["--email", "niemand-l1@example.org", "--ersteinrichtung", "--ja"]],
+    ];
+    for (const [W, argv] of laeufe) {
+      const r = await W.ausfuehren(argv, env);
+      expect(r.ok, r.text).toBe(false);
+      expect(r.text).toMatch(/Pfeffer passt nicht zum Betrieb/);
+      expect(r.text).toMatch(/Nichts geändert/);
+    }
+    expect(await abbild(), "Ablage unverändert").toBe(vorher);
+    /* Mit dem richtigen Pfeffer läuft derselbe Weg (Gegenprobe). */
+    const r = await (await import("../werkzeug/ersteinrichtungscode-neu.mjs")).ausfuehren(["--email", L.email, "--ja"], { ...process.env });
+    expect(r.ok, r.text).toBe(true);
+  });
+
+  it("L-1: betreiber-2fa-zuruecksetzen mit falschem Pfeffer → Ausgang 1, „Pfeffer passt nicht“, nichts geschrieben", async () => {
+    const K = await mitErsteinrichtung("l1-betreiber");
+    await faktorEinrichten(K);
+    const vorher = await abbild();
+    const { spawnSync } = await import("node:child_process");
+    const r = spawnSync(process.execPath, [new URL("../werkzeug/betreiber-2fa-zuruecksetzen.mjs", import.meta.url).pathname, "--ja"],
+      { input: "BETREIBER-CODE-L1\n", env: { ...process.env, CENTRIC_PFEFFER: FALSCH }, encoding: "utf8", timeout: 60000 });
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toMatch(/Pfeffer passt nicht zum Betrieb/);
+    expect(r.stderr).not.toContain(FALSCH);
+    expect(await abbild(), "Ablage unverändert").toBe(vorher);
+  });
+
+  it("I-1: Abbruch nach dem Pflichtnachtrag nennt den schon geschriebenen Nachtrag", async () => {
+    const Q = await mitErsteinrichtung("i1-quelle");
+    await faktorEinrichten(Q);
+    const K = await mitErsteinrichtung("i1-ziel");
+    const B = await import("../server/lib/kontowiderrufbuch.mjs");
+    await laden().setJSON(await fKey(K.accountId), await laden().get(await fKey(Q.accountId), { type: "json" }));
+    const { rename, writeFile, rm: entfernen } = await import("node:fs/promises");
+    const ordner = path.join(wurzel, "centric-accountsitzungen");
+    await rename(ordner, `${ordner}.weg`).catch(() => {});
+    await writeFile(ordner, "kein Ordner");   // ueberallAbmelden scheitert NACH dem Nachtrag
+    let r;
+    try {
+      r = await (await import("../werkzeug/kontofaktor-uebergeben.mjs")).ausfuehren(["--email", K.email, "--ja"], { ...process.env });
+    } finally {
+      await entfernen(ordner, { force: true });
+      await rename(`${ordner}.weg`, ordner).catch(() => {});
+    }
+    expect(r.ok).toBe(false);
+    expect(r.text).toMatch(/Nichts am Faktor geändert/);
+    expect(r.text).toMatch(/Faktorpflicht .*bereits nachgetragen/);
+    expect(await B.kontoFaktorPflichtImBuch(laden(), K.accountId)).toBe(true);
+  });
+
+  it("L-1/L-2 Doku: kein `set -a`, Quoting, Node ≥ 20.6, CENTRIC_DATEN Pflicht; ENTWICKLUNG.md nur mit dem Entwicklungswert", () => {
+    const lies = (d) => readFileSync(new URL(`../${d}`, import.meta.url), "utf8");
+    for (const d of ["docs/BETRIEBSHANDBUCH.md", "werkzeug/kontofaktor-uebergeben.mjs", "werkzeug/testbetrieb-anlegen.mjs",
+      "werkzeug/ersteinrichtungscode-neu.mjs", "werkzeug/betreiber-2fa-zuruecksetzen.mjs", "docs/acc45/wp32d-nachweis.md",
+      "deploy/migrationsprobe-lokal.mjs"])
+      expect(lies(d), d).not.toMatch(/set -a/);
+    const h = lies("docs/BETRIEBSHANDBUCH.md");
+    expect(h).toMatch(/Node ≥ 20\.6/);
+    expect(h).toMatch(/ohne `\$` und ohne Leerzeichen/);
+    expect(h).toMatch(/einheitlich gequotet/);
+    expect(h).toMatch(/CENTRIC_DATEN.{0,40}Pflicht/);
+    expect(h).toMatch(/Pfeffer passt nicht zum Betrieb/);
+    /* L-2: ENTWICKLUNG.md zeigt den Pfeffer inline, aber nur den festen, öffentlichen Entwicklungswert „dev“ für
+       ./daten-dev — kein Betriebsgeheimnis, nichts für die Shell-History zu schützen. Jeder andere Wert dort fällt auf. */
+    const e = lies("ENTWICKLUNG.md");
+    const werte = [...e.matchAll(/CENTRIC_PFEFFER=(\S+)/g)].map((m) => m[1]);
+    expect(werte.length).toBeGreaterThan(0);
+    expect(werte.every((w) => w === "dev")).toBe(true);
+  });
+});
