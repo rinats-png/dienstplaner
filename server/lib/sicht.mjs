@@ -30,6 +30,8 @@ import { planFreigabeAktiv, istEntwurfstag, laufenderTag } from "./planfreigabe.
 import { moduleinstellungenSicht } from "./branchenmodule.mjs";
 import { vorgabenBetriebsratSicht, VORGABEN_BETRIEBSRAT_LESEN } from "./vorgaben.mjs";
 import { kiSteuerungSicht, kiSteuerungSichtVoll } from "./ki-steuerung.mjs";
+/* A-6, Koordinator 03.12.: nur der Wahrheitswert „wirkt die Pause des Betriebsrats“ geht in dessen Sicht (kiSteuerungSicht). */
+import { kiBetriebsratPauseAn } from "./schalter.mjs";
 import { abschlussStatus } from "./monatsabschluss.mjs";
 import { istBetriebsSchluessel, istMonatsSchluessel } from "./isteinfrieren.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
@@ -675,7 +677,8 @@ export const BETRIEB = {
   /* Einstellungen: alles wie bisher; nur die Branchenmodule (WP-19.0) gekürzt — Beschäftigte und
      Schichtverantwortung ohne Wer, Mitbestimmungsgrundlage und Modulprotokoll, der Betriebsrat ganz
      (moduleinstellungenSicht, server/lib/branchenmodule.mjs; RECHTEMATRIX ²⁹). */
-  einstellungen: [R((w, ctx) => kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle)), R((w, ctx) => kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle))],
+  einstellungen: [R((w, ctx) => kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle, { brPauseWirkt: kiBetriebsratPauseAn() })),
+    R((w, ctx) => kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle, { brPauseWirkt: kiBetriebsratPauseAn() }))],
   /* Die Oberfläche richtet Navigation und Knöpfe danach (darf → m.matrix). */
   matrix: [VOLL, VOLL],
   briefing: [VOLL, VOLL], aufgaben: [VOLL, VOLL], qualifikationen: [VOLL, VOLL],

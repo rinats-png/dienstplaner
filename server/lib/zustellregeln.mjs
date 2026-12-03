@@ -56,6 +56,8 @@ export const HINWEIS_TITEL = {
   aushang: "Neuer Aushang",
   /* RB-4: ohne „krank“, ohne Namen, Tag oder Grund — Sperrbildschirm und fremde Postfächer. */
   krankmeldungEingegangen: "Neue Meldung zur Abwesenheit",
+  /* A-6: ohne Namen; die Entscheidung trifft die Leitung in der Anwendung. */
+  kiPauseVerlangt: "Anliegen der Arbeitnehmervertretung",
 };
 const ALLGEMEIN = "Neue Mitteilung";
 const HINWEIS_TEXT = "Bitte in CENTRIC öffnen.";

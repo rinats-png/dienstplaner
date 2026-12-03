@@ -63,6 +63,9 @@ export const ZUSTELLARTEN = {
   /* Review W10 L-27: nur vom Server, an die Planung, die das Einsatzangebot gemacht hat. */
   einsatzZugesagt: { titel: "Einsatz zugesagt", mail: true, push: true, dringend: false,
     text: "Jemand hat ein Einsatzangebot der Planung angenommen." },
+  /* A-6: nur vom Server, an die Leitung; die Arbeitnehmervertretung verlangt die Pausierung der Intelligence-Funktionen. */
+  kiPauseVerlangt: { titel: "Anliegen der Arbeitnehmervertretung", mail: true, push: true, dringend: false,
+    text: "Die Vertretung verlangt, die Intelligence-Funktionen zu pausieren; die Leitung entscheidet." },
 };
 
 /** Voreinstellung je Person: alles an, was die Art vorsieht. */
