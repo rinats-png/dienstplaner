@@ -188,6 +188,7 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 :root[data-v4-app] .auswahlkarte{font:inherit; color:var(--v4-text); text-align:left; cursor:pointer; gap:8px; padding:18px; width:100%;
   border:2px solid transparent;}
 :root[data-v4-app] .auswahlkarte.an{border-color:var(--v4-accent);}
+:root[data-v4-app] .punktreihe > span + span::before{content:"·"; margin-right:8px;}
 :root[data-v4-app] .meldungkarte{display:flex; flex-direction:column; gap:12px; padding:20px; border-radius:var(--v4-r-kachel);
   background:var(--v4-flaeche-still); border:2px solid transparent; min-width:0;}
 :root[data-v4-app] .meldungkarte.vorschlag{background:var(--v4-flaeche); border-color:var(--v4-accent);}
