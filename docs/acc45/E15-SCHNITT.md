@@ -88,3 +88,13 @@ Festlegungen aus der Umsetzung:
   betriebsweite Werte (Belastbarkeit/Puffer); ohne Bedarf steht „Für diesen Bereich ist kein Bedarf hinterlegt.“ ohne Ring.
   „Heute zu erledigen“ bleibt eine Aufgabenliste der Rolle und ist kein Bereichswert. Das fehlende Bedarf je Einheit ist kein
   Befund (`data-bedarf="offen"`, nicht `data-befund`): Betriebe ohne Bedarf bleiben ohne Hinweis.
+- Nachprüfung W13 zu 1d0a0d51, behoben test-first:
+  - L-1 (Rest): Der Marker gilt beim Speichern nur, wo die Sicht ihn zeigt (Person im eigenen Bereich am Tag und
+    gespeicherter Wert einer anderen Einheit). Sonst lautet die Antwort wie bei jeder unbekannten Einheit („die Einheit ist
+    unbekannt“, 403), egal ob es einen verborgenen Eintrag gibt; die Einheit wird vor Person und Tag geprüft.
+  - L-2: `pruefenEinheit` rechnet über `einsatzZurechnungAm`: Springerpool und „anderswo“ zählen in keiner Einheit, ein
+    Rückfall auf die Zugehörigkeit nur ohne jede Zurechnung. SV-Sicht und volle Sicht ergeben dieselben Personenbefunde.
+  - L-5: Neue Einheiten-Kennungen mit führendem „~“ weist `pruefeGestalt` ab (`einsatzbereicheBestandFehler`); ein
+    Wert mit „~“ in `einsatzbereiche` ist immer unbekannt.
+  - Wiederherstellen: `einsatzbereicheAngleichen(…, { nurBekannte: true })` übernimmt nur Einträge, deren Person und
+    Einheit es im wiederhergestellten Bestand gibt.
