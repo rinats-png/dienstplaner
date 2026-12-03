@@ -256,8 +256,10 @@ describe("V4-3b Branchenmodule: Darstellung (echte Komponente BranchenModule)", 
   it("Leitung mit Prüfliste: alle Radien im Markup sind var(--v4-r-klein), keiner ist 8px; Farbe currentColor bleibt", () => {
     const s = rendere();
     const r = radien(s);
-    /* 12 Modulzeilen + 12 Rahmen der Oberflächen + 8 Karten in den Oberflächen des Prüfbetriebs. */
-    expect(r.length).toBe(BRANCHENMODULE.length + MODUL_OBERFLAECHEN.length + 8);
+    /* 12 Modulzeilen + 12 Rahmen der Oberflächen + 8 Karten in den Oberflächen des Prüfbetriebs.
+       Nachtrag E6-3 (2026-12-03, W15): + 1 Rahmen der Moduleinstellungen in der Oberfläche der Kontimodelle
+       (src/module/parameter-pflege.js, RAHMEN aus modul-pflege.js, ebenfalls var(--v4-r-klein); keine der 13 Basisdateien geändert). */
+    expect(r.length).toBe(BRANCHENMODULE.length + MODUL_OBERFLAECHEN.length + 8 + 1);
     expect([...new Set(r)]).toEqual(["var(--v4-r-klein)"]);
     expect(s).not.toMatch(/border-radius:\d/);
     expect(s).toContain("border:1px solid currentColor;border-radius:var(--v4-r-klein);padding:12px");

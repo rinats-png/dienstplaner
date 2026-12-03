@@ -39,6 +39,7 @@ import { GeteilterDienstErgaenzung } from "./geteilterdienst-pflege.js";
 import { AnlagenErgaenzung } from "./anlagen-pflege.js";
 import { MaschinenQualErgaenzung } from "./maschinenqual-pflege.js";
 import { KontiErgaenzung } from "./kontimodelle-uebernehmen.js";
+import { ModulParameterPflege } from "./parameter-pflege.js";
 import { modulStilEinhaengen } from "./stil.js";
 
 /* W7-2: V4-Gestalt der Moduloberflächen (nur Region „Branchenmodule“, nur Tokens), einmal beim Laden. */
@@ -98,8 +99,11 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
   /* Assistent; „Übernehmen“ nur bei Recht und angebotener Schichtmodell-Pflege (kontimodelle-uebernehmen.js). */
   { modul: "kontimodelle", ort: "betrieb", titel: "Kontischicht-Assistent",
     ansicht: (k) => {
-      /* WP-19.12: „Übernehmen“ legt ein neues Schichtmodell an (kontimodelle-uebernehmen.js) — nie rückwirkend, keine Zuordnung. */
-      return h(KontiErgaenzung, { k, dienstarten: dienstzeiten(k.m) });
+      /* WP-19.12: „Übernehmen“ legt ein neues Schichtmodell an (kontimodelle-uebernehmen.js) — nie rückwirkend, keine Zuordnung.
+         E6-3: darüber die Moduleinstellungen (parameter-pflege.js; ändern nur org.edit, Schreibweg branchenmoduleZusammen). */
+      return h(Fragment, null,
+        h(ModulParameterPflege, { k, modul: "kontimodelle" }),
+        h(KontiErgaenzung, { k, dienstarten: dienstzeiten(k.m) }));
     } },
 ]);
 

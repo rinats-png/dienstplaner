@@ -454,7 +454,10 @@ Geprüft in `pruefungen/branchenmodule.test.js`.
 - *Kontimodelle* (`server/lib/modul-kontimodelle.mjs`): keine neuen Daten. Der Assistent rechnet nur; was er
   übernimmt, schreibt die Oberfläche in die bestehenden Felder `zyklus`, `anker`, `einheiten` (wie bisher
   `pattern.edit`). Parameter `sollWochenstunden`, `stundenJeFreischicht` in `einstellungen.branchenmodule`.
-  Geprüft in `pruefungen/modul-kontimodelle.test.js`.
+  Geprüft in `pruefungen/modul-kontimodelle.test.js`. **Moduleinstellungen (E6-3):** Die Parameter setzt die
+  Maske `src/module/parameter-pflege.js` (zunächst nur Kontimodelle) über denselben Schreibweg und dieselbe Zeile
+  „Branchenmodule: Schalter, Parameter, Zeitpunkte“: ändern nur `org.edit`; Typ und Bereich prüft der Server
+  (ungültig → 403 mit Grund); was andere Rollen schicken, wird verworfen. Geprüft in `pruefungen/modul-e6-parameter.test.js`.
 - *Anlagen* (`server/lib/modul-anlagen.mjs`): keine neuen Betriebsfelder. Eine Anlage ist ein Eintrag in
   `betriebsmittel` mit `art: "anlage"` und den Feldern `mindestBesetzung`, `laufzeit`; Lesen und Schreiben wie
   Betriebsmittel (Positivkatalog `betriebsmittel` in `server/lib/sicht.mjs`: Beschäftigte und
