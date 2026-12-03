@@ -5,7 +5,7 @@ import { heute, fLang } from "../../lib/datum.js";
 import { uid } from "../../lib/format.js";
 import { waehltEinheit, eigeneEinheitVon, vorlauf, abwArt, briefingText, tagesaufgaben } from "../../lib/fachlogik.js";
 import { addDays, REGELSTAND } from "../../regelwerk.js";
-import { einheitAm, einheitDienst, schichtfolgeAm, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
+import { einheitAm, planDienst, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
 import { zellenSetzen, FOLGE_MEHRFACH } from "../../lib/entwurfsweg.js";
 
@@ -95,7 +95,7 @@ export function aktionenBegleitung(k) {
           for (let d = von; d <= bis; d = addDays(d, 1)) {
             if (nur && !nur.has(`${pid}|${d}`)) continue;   // P18-9b-3: nur die Zellen dieses Wegs
             const eid = einheitAm(p, d);
-            const plan = schichtfolgeAm(m, p, d, () => (eid && p.imSchichtdienst !== false ? einheitDienst(m, eid, d) : null));   // IMP-6: AUS wie bisher
+            const plan = planDienst(m, p, d, eid);   // L-22 (Koordinator): der Plan der Person — Springer, Schichtdienst, Teilzeit
             const k = `${pid}|${d}`;
             const vorher = ab[k] !== undefined ? ab[k] : plan;
             if (!schichtfolgeOffen(p, d) && ((dienstId === "-" && !plan) || dienstId === plan)) delete ab[k]; else ab[k] = dienstId;   // offen: Server entscheidet

@@ -687,9 +687,6 @@ describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunde
       "server/lib/schutzdurchsetzung.mjs": 1,           // AUS-Zweig folgeAm (Zwischenspeicher je Einheit)
       "server/lib/schichtzuordnung.mjs": 2,             // modellDienstAm (Betriebsmodell), wirkungsVorpruefung (bisherige Folge)
       "server/lib/schichtfolge-teilrollen.mjs": 1,      // Schreibweg der Teilrollen: Plan, den ein Client ohne Server-Dienst sah (nur bei AN, nur Tage mit eigenem Modell)
-      "src/app/aktionen/plan.js": 1,                    // setzeAbweichung: alter Ausdruck in schichtfolgeAm
-      "src/app/aktionen/begleitung.js": 1,              // mehrfachDienst: alter Ausdruck in schichtfolgeAm
-      "src/lib/entwurfsweg.js": 1,                      // P18-9b-2 loescheAbweichung im Entwurf: wie setzeAbweichung in schichtfolgeAm
       "src/lib/fachlogik.js": 2,                        // urlaubskonto, planVergleich: alter Ausdruck in schichtfolgeAm
       "src/lib/aushang.js": 1,                          // Folge der Einheit (Betriebsmodell), Hinweis bei AN
       "src/ansichten/monatsplan.jsx": 1,                // Zeile je Einheit (Betriebsmodell), Hinweis bei AN

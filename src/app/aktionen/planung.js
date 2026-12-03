@@ -147,6 +147,8 @@ export function aktionenPlanung(k) {
         const nichtEintrag = (e, grund) => ({ personId: e.personId, datum: e.datum, dienstId: e.dienstId, grund });
         /* WP-I5: ein Budget für die ganze Übernahme; ohne ausdrückliche Auswahl gilt fail-closed (ungeprüfte Muss-Vorgabe: nicht übernommen). */
         const vorgabenBudget = neuesVorgabenBudget();
+        /* Entscheidung 3 (Koordinator): Bestätigungen der Sofortweg-Zellen gehen nur mit dem Sofortweg (eine je Befund und Zelle). */
+        const imSofortweg = new Set();
         (r.eintraege || []).forEach((e, i) => {
           const p = m.personen.find((x) => x.id === e.personId);
           const da = m.dienstarten.find((x) => x.id === e.dienstId);
@@ -161,17 +163,19 @@ export function aktionenPlanung(k) {
             m = { ...m, abwesenheiten: abwesenheitTagAufheben(m, e.personId, e.datum).abwesenheiten };
           /* P18-9b-4: im aktivierten Betrieb gehen Einträge ab gestern in Monaten mit Version nach dem Speichern in Entwurf
              oder Sofortweg (entwurfsweg.js rundeUmleiten) — übernommen sind sie trotzdem. */
-          if (umleiten && umleiten(e.personId, e.datum, e.dienstId)) { uebernommen++; return; }
+          const weg = umleiten ? umleiten(e.personId, e.datum, e.dienstId) : false;
+          if (weg) { if (weg === "sofort") imSofortweg.add(`${e.personId}|${e.datum}`); uebernommen++; return; }
           neu[`${e.personId}|${e.datum}`] = e.dienstId;
           uebernommen++;
         });
-        m = bestaetigungVermerken(m, best, wer(), "selbstplanung");
+        m = bestaetigungVermerken(m, best && imSofortweg.size && Array.isArray(best.eintraege)
+          ? { ...best, eintraege: best.eintraege.filter((e) => !(e && imSofortweg.has(`${e.personId}|${e.datum}`))) } : best, wer(), "selbstplanung");
         melde(`${uebernommen} übernommen${nicht.length ? `, ${nicht.length} nicht übernommen` : ""}.`);
         return { ...m, abweichungen: neu,
           selbstplanung: m.selbstplanung.map((x) => x.id === id
             ? { ...x, status: "uebernommen", uebernommenAm: new Date().toISOString(),
                 uebernommen, verworfen: nicht.length, nichtUebernommen: nicht } : x) };
-      }, "Selbstplanung übernommen")),
+      }, "Selbstplanung übernommen"), best),
 
       /* --- Notruf --- */
       notrufSenden: (art, notiz) => mUpd((m) => {

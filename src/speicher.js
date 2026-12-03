@@ -616,6 +616,18 @@ export async function planMitteilungEntscheiden(id, entscheidung) {
  * P18-9b-2: Entwurfszellen schreiben (POST /api/plan-entwurf, P18-7) — Rumpf { ym, basisVersion, marke, zellen }.
  * @param {any} rumpf @returns {Promise<{ status: number, daten: any }>}
  */
+/** POST /api/einsatz-zusagen (Review W10 M-12 (a)): Zusage auf ein Einsatzangebot der Planung. */
+export async function einsatzZusagen(rumpf) {
+  const { status, daten } = await ruf("einsatz-zusagen", { method: "POST", body: JSON.stringify(rumpf) });
+  return { status, daten: daten || {} };
+}
+
+/** POST /api/einsatz-absagen (Review W10 M-12 (a)): Absage auf ein Einsatzangebot der Planung. */
+export async function einsatzAbsagen(rumpf) {
+  const { status, daten } = await ruf("einsatz-absagen", { method: "POST", body: JSON.stringify(rumpf) });
+  return { status, daten: daten || {} };
+}
+
 export async function planEntwurfSenden(rumpf) {
   const { status, daten } = await ruf("plan-entwurf", { method: "POST", body: JSON.stringify(rumpf) });
   return { status, daten: daten || {} };

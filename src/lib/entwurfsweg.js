@@ -33,8 +33,8 @@
    ========================================================================== */
 import { ENTWURFSMODELL_AN, betriebMarkiert } from "../../server/lib/entwurfsmodell.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
-import { einheitAm, einheitDienst, schichtfolgeAm, schichtfolgeOffen, planDienst } from "../../server/lib/fachpruefung.mjs";
-import { darfEinheit, personTag, vorlauf } from "./fachlogik.js";
+import { einheitAm, schichtfolgeOffen, planDienst } from "../../server/lib/fachpruefung.mjs";
+import { bestaetigungVermerken, darfEinheit, personTag, vorlauf } from "./fachlogik.js";
 import { uid } from "./format.js";
 import { REGELSTAND } from "../regelwerk.js";
 import { sofortOderKlassisch, betriebDer } from "./sofortweg.js";
@@ -63,16 +63,16 @@ export function entwurfswegFuer(m, zellen, jetzt, an = ENTWURFSMODELL_AN) {
 export const ENTWURF_ZELLEN_JE = 5000;
 export const SOFORT_ZELLEN_JE = 1000;
 
-/* L-17: Entfernt der bisherige Rumpf hier die Abweichung? Genau seine Regel: der Wert ist der der rohen Schichtfolge
-   (frei, wenn keine), außer die Folge ist der Oberfläche unbekannt. `schichtdienst`: Ausdruck von mehrfachDienst. */
-function wieFolge(m, p, d, wert, schichtdienst) {
+/* L-17: Entfernt der bisherige Rumpf hier die Abweichung? Genau seine Regel, außer die Folge ist der Oberfläche
+   unbekannt: setzeAbweichung und mehrfachDienst vergleichen mit dem Plan der Person (planDienst, Review W10 L-22 und
+   Entscheidung des Koordinators). */
+function wieFolge(m, p, d, wert) {
   if (schichtfolgeOffen(p, d)) return false;
-  const eid = einheitAm(p, d);
-  const plan = schichtfolgeAm(m, p, d, () => (eid && (!schichtdienst || p.imSchichtdienst !== false) ? einheitDienst(m, eid, d) : null));
+  const plan = planDienst(m, p, d, einheitAm(p, d));
   return (wert === "-" && !plan) || wert === plan;
 }
 /** Regel von mehrfachDienst (begleitung.js) für zellenSetzen. */
-export const FOLGE_MEHRFACH = Object.freeze({ folge: (m, p, d, wert) => wieFolge(m, p, d, wert, true) });
+export const FOLGE_MEHRFACH = Object.freeze({ folge: (m, p, d, wert) => wieFolge(m, p, d, wert) });
 const hatAbweichung = (m, key) => istObjekt(m.abweichungen) && typeof m.abweichungen[key] === "string";
 /* Zelle für die Anfrage: Entwurf `folge: true`, Sofortweg `wert: null`. */
 const fuerEntwurf = (z) => (z.folge ? { person: z.person, tag: z.tag, folge: true } : { person: z.person, tag: z.tag, wert: z.wert });
@@ -113,7 +113,7 @@ export function zelleSetzen(k, args, klassisch, an = ENTWURFSMODELL_AN) {
   if (!darfEinheit({ db: k.ref.current, mandant: m, person: k.sitz.person, rolle: "kunde" }, einheitAm(p, args.d))) return klassisch();
   if (!args.zurueck && typeof args.wert !== "string") return klassisch();
   /* M-9/L-17: Abweichung entfernen ausdrücklich, nie ein geratener Wert. */
-  const folge = args.zurueck === true || wieFolge(m, p, args.d, args.wert, false);
+  const folge = args.zurueck === true || wieFolge(m, p, args.d, args.wert);
   const einzel = { pid: args.pid, d: args.d, wert: folge ? null : args.wert, nach: folge ? planDienst(m, p, args.d) || "-" : args.wert };
   const zellen = [fuerEntwurf({ person: args.pid, tag: args.d, wert: args.wert, folge })];
   const weg = entwurfswegFuer(m, zellen, new Date(), an);
@@ -188,15 +188,46 @@ function rundeNachtragen(k, id, zellen) {
   }) }), null);
 }
 
+const ZUSAGE_TEXTE = {
+  "luecke-geschlossen": () => "Die Lücke ist inzwischen besetzt — danke für die Bereitschaft.",
+  /* M-12: auch Altangebote ohne Marke. */
+  "angebot-unbekannt": () => "Dieses Angebot gilt nicht mehr. Bitte die Planung um ein neues Angebot.",
+};
+
+/**
+ * Antwort auf ein Einsatzangebot der Planung (Review W10 M-12, Variante (a)): Zusage über POST /api/einsatz-zusagen,
+ * Absage über POST /api/einsatz-absagen — unabhängig vom Schalter, nie über den PUT (der war für Beschäftigte
+ * wirkungslos). Erfolg meldet die Oberfläche nur auf eine Serverantwort mit Wirkung (200, ok, geschrieben); danach und
+ * bei jeder Absage des Servers wird der Stand nachgeladen. „planung-entscheidet“ ist ein Hinweis mit dem Text des Servers.
+ * @param {any} k @param {string} id Kennung des Angebots @param {boolean} ja Zusage (sonst Absage)
+ */
+export async function einsatzBeantworten(k, id, ja) {
+  let r;
+  try { r = await (ja ? SP.einsatzZusagen : SP.einsatzAbsagen)({ anfrage: id }); }
+  catch { await k.serverstandNachladen((s) => s); k.melde(UNKLAR); return; }
+  const d = r && istObjekt(r.daten) ? r.daten : {};
+  if (d.neuAnmelden === true) { k.melde(String(d.text || d.fehler || "Bitte neu anmelden.")); return; }
+  await k.serverstandNachladen((s) => s);
+  if (r.status === 200 && d.ok === true && d.geschrieben === true) {
+    k.melde(ja ? "Zusage erfasst, du bist eingeteilt." : "Absage erfasst.");
+    return;
+  }
+  /* planung-entscheidet: der Hinweistext des Servers (grundText nimmt d.text). */
+  const t = ZUSAGE_TEXTE[d.code];
+  k.melde(t ? t() : grundText(d));
+}
+
 /**
  * Übernahme einer Selbstplanungsrunde: `klassisch(umleiten)` ist der bisherige Rumpf; `umleiten(pid, tag, wert)` sagt, ob
- * ein übernommener Eintrag umgeleitet (nicht in `abweichungen` geschrieben) wird, und merkt ihn vor. Ohne Schalter oder
- * im nicht aktivierten Betrieb `klassisch(null)`, synchron.
+ * ein übernommener Eintrag umgeleitet (nicht in `abweichungen` geschrieben) wird — false, "entwurf" oder "sofort" — und
+ * merkt ihn vor. Die Bestätigungen der Sofortweg-Zellen gehen nur mit dem Sofortweg (eine je Befund und Zelle). Ohne
+ * Schalter oder im nicht aktivierten Betrieb `klassisch(null)`, synchron.
  * @param {any} k @param {string} id Runde
  * @param {(umleiten: ((pid: string, tag: string, wert: string) => boolean) | null) => any} klassisch
+ * @param {any} [best] Auswahl und Bestätigung aus dem Warndialog (L-23: gehen mit dem Sofortweg)
  * @param {any} [an] Schalter — nur für Prüfungen
  */
-export function rundeUmleiten(k, id, klassisch, an = ENTWURFSMODELL_AN) {
+export function rundeUmleiten(k, id, klassisch, best = null, an = ENTWURFSMODELL_AN) {
   if (an !== true) return klassisch(null);
   const m = betriebDer(k);
   if (!m || !betriebMarkiert(m)) return klassisch(null);
@@ -210,7 +241,8 @@ export function rundeUmleiten(k, id, klassisch, an = ENTWURFSMODELL_AN) {
   klassisch((pid, tag, wert) => {
     if (typeof tag !== "string" || !umzuleiten(m, tag, heute)) return false;
     vorgemerkt.set(`${pid}|${tag}`, { person: pid, tag, wert });
-    return true;
+    /* Entscheidung 3 (Koordinator): der Weg, damit der Rumpf die Bestätigungen des Sofortwegs nicht auch im PUT vermerkt. */
+    return tag > heute ? "entwurf" : "sofort";
   });
   if (!kandidaten) return;
   return (async () => {
@@ -218,9 +250,18 @@ export function rundeUmleiten(k, id, klassisch, an = ENTWURFSMODELL_AN) {
     const zellen = [...vorgemerkt.values()];
     if (!zellen.length) return;
     if (!ok) { rundeNachtragen(k, id, zellen); k.melde(RUNDE_NICHT); return; }
-    const aus = await zellenSetzen(k, zellen, (nur) => k.mUpd((x) => ({ ...x, abweichungen: { ...(x.abweichungen || {}),
-      ...Object.fromEntries(zellen.filter((z) => !nur || nur.has(schluessel(z))).map((z) => [schluessel(z), z.wert])) } }), null),
-    { titel: "Runde" }, true);
+    /* L-23: die Bestätigungen des Dialogs für genau diese Zellen. */
+    const bestFuer = (teil) => {
+      const keys = new Set(teil.map(schluessel));
+      return best && Array.isArray(best.eintraege) ? { ...best, eintraege: best.eintraege.filter((e) => e && keys.has(`${e.personId}|${e.datum}`)) } : null;
+    };
+    const aus = await zellenSetzen(k, zellen, (nur) => k.mUpd((x) => {
+      const diese = zellen.filter((z) => !nur || nur.has(schluessel(z)));
+      /* W10 L-25: fällt der Sofortweg (vergangen) auf den PUT zurück, gehen die Bestätigungen dieser Zellen mit ihm. */
+      return bestaetigungVermerken({ ...x, abweichungen: { ...(x.abweichungen || {}), ...Object.fromEntries(diese.map((z) => [schluessel(z), z.wert])) } },
+        bestFuer(diese), k.wer(), "selbstplanung");
+    }, null),
+    { titel: "Runde", bestaetigungen: (teil) => bestaetigungVermerken({ bestaetigungen: [] }, bestFuer(teil), k.wer(), "selbstplanung").bestaetigungen || [] }, true);
     const nicht = aus && aus.nicht instanceof Set ? aus.nicht : new Set();
     rundeNachtragen(k, id, zellen.filter((z) => nicht.has(schluessel(z))));
   })();
@@ -231,9 +272,11 @@ export function rundeUmleiten(k, id, klassisch, an = ENTWURFSMODELL_AN) {
  * `klassisch(null)` (alle Zellen, bisheriger Weg). `klassisch(nur)` schreibt nur die Zellen mit Schlüssel in `nur`.
  * @param {any} k @param {Array<{ person: string, tag: string, wert: string }>} zellen
  * @param {(nur: Set<string> | null) => any} klassisch
- * @param {{ folge?: (m: any, p: any, d: string, wert: string) => boolean, titel?: string }} [opt] folge: Regel, nach der
- *   der bisherige Rumpf die Abweichung entfernt (L-17); ohne sie wird jeder Wert ausdrücklich gesetzt (Selbstplanung).
- *   titel: Anfang der Meldung („Mehrere Tage“, „Runde“). Ergebnis: `{ nicht }` — Schlüssel der nicht gespeicherten Zellen.
+ * @param {{ folge?: (m: any, p: any, d: string, wert: string) => boolean, titel?: string,
+ *   bestaetigungen?: (zellen: any[]) => any[] }} [opt] folge: Regel, nach der der bisherige Rumpf die Abweichung entfernt
+ *   (L-17); ohne sie wird jeder Wert ausdrücklich gesetzt (Selbstplanung). titel: Anfang der Meldung („Mehrere Tage“,
+ *   „Runde“). bestaetigungen: Bestätigungen für die Zellen eines Sofortweg-Stücks (L-23).
+ *   Ergebnis: `{ nicht }` — Schlüssel der nicht gespeicherten Zellen.
  * @param {any} [an] Schalter — nur für Prüfungen
  */
 export function zellenSetzen(k, zellen, klassisch, opt = {}, an = ENTWURFSMODELL_AN) {
@@ -256,10 +299,11 @@ export function zellenSetzen(k, zellen, klassisch, opt = {}, an = ENTWURFSMODELL
     else dazu(sofort, ym, z);
   }
   if (!entwurf.size && !sofort.size) return klassisch(null);
-  return zellenSenden(k, m, { entwurf, sofort, rest, heute, titel: (opt && opt.titel) || "Mehrere Tage" }, klassisch);
+  return zellenSenden(k, m, { entwurf, sofort, rest, heute, titel: (opt && opt.titel) || "Mehrere Tage",
+    bestaetigungen: opt && typeof opt.bestaetigungen === "function" ? opt.bestaetigungen : null }, klassisch);
 }
 
-async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel }, klassisch) {
+async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel, bestaetigungen }, klassisch) {
   const zahl = { entwurf: 0, sofort: 0, direkt: 0, nicht: 0 };
   const hinweise = { sperrend: 0, warnend: 0 };
   const gruende = [];
@@ -274,18 +318,22 @@ async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel }, klass
   const nichtMerken = (zs) => { for (const z of zs) nichtGespeichert.add(schluessel(z)); };
   let unklar = false;
   const personen = new Map((m.personen || []).map((p) => [p.id, p]));
-  const scheitern = (ym, n, d) => {
-    if (zahl.entwurf + zahl.sofort > 0 && (version.has(ym) || marken.has(ym))) teilweise.add(ym);
-    angehalten.add(ym); zahl.nicht += n; gruende.push(grundText(d));
+  /* L-23: Sofortweg und Entwurf halten je für sich an — eine Absage des Sofortwegs stoppt nicht den Entwurf. Teilweise
+     heißt: derselbe Weg hatte im Monat schon ein gelungenes Stück. */
+  const scheitern = (weg, ym, n, d) => {
+    if (weg === "sofort" ? version.has(ym) : marken.has(ym)) teilweise.add(ym);
+    angehalten.add(`${weg}|${ym}`); zahl.nicht += n; gruende.push(grundText(d));
   };
   const nichtZaehlen = (zs) => { zahl.nicht += zs.length; nichtMerken(zs); };
 
   /* Sofortweg: je Monat gestern und heute in einem Stück; nur Zellen, die etwas ändern. */
   const sofortSenden = async (ym, liste) => {
     for (const teil of stuecke(liste, SOFORT_ZELLEN_JE)) {
-      if (unklar || angehalten.has(ym)) { nichtZaehlen(teil.map((x) => x.z)); continue; }
+      if (unklar || angehalten.has(`sofort|${ym}`)) { nichtZaehlen(teil.map((x) => x.z)); continue; }
+      const best = bestaetigungen ? bestaetigungen(teil.map((x) => x.z)) : [];
       let r;
-      try { r = await SP.planSofortSenden({ ym, basisVersion: version.get(ym) || versionIm(m, ym), zellen: teil.map((x) => fuerSofort(x.z)) }); }
+      try { r = await SP.planSofortSenden({ ym, basisVersion: version.get(ym) || versionIm(m, ym), zellen: teil.map((x) => fuerSofort(x.z)),
+        ...(best.length ? { bestaetigungen: best } : {}) }); }
       catch { unklar = true; nichtMerken(teil.map((x) => x.z)); continue; }
       const d = r && istObjekt(r.daten) ? r.daten : {};
       if (r.status === 200 && d.ok === true) {
@@ -297,7 +345,7 @@ async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel }, klass
         spaeterDirekt.push(...teil.filter((x) => x.z.tag < heute).map((x) => x.z));
         const heuteTeil = teil.filter((x) => x.z.tag >= heute);
         if (heuteTeil.length) await sofortSenden(ym, heuteTeil);
-      } else { scheitern(ym, teil.length, d); nichtMerken(teil.map((x) => x.z)); }
+      } else { scheitern("sofort", ym, teil.length, d); nichtMerken(teil.map((x) => x.z)); }
     }
   };
   for (const [ym, liste] of sofort) {
@@ -315,7 +363,7 @@ async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel }, klass
     const basis = version.get(ym) || versionIm(m, ym);
     let marke = markeIm(m, ym);
     for (const teil of stuecke(liste, ENTWURF_ZELLEN_JE)) {
-      if (unklar || angehalten.has(ym)) { nichtZaehlen(teil); continue; }
+      if (unklar || angehalten.has(`entwurf|${ym}`)) { nichtZaehlen(teil); continue; }
       let r;
       try { r = await SP.planEntwurfSenden({ ym, basisVersion: basis, marke, zellen: teil.map(fuerEntwurf) }); }
       catch { unklar = true; nichtMerken(teil); continue; }
@@ -325,7 +373,7 @@ async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel }, klass
         marken.set(ym, { marke, basis });
         zahl.entwurf += teil.length;
         if (istObjekt(d.hinweise)) { hinweise.sperrend += Number(d.hinweise.sperrend) || 0; hinweise.warnend += Number(d.hinweise.warnend) || 0; }
-      } else { scheitern(ym, teil.length, d); nichtMerken(teil); }
+      } else { scheitern("entwurf", ym, teil.length, d); nichtMerken(teil); }
     }
   }
   await k.serverstandNachladen((s) => ({ ...s, mandanten: s.mandanten.map((x) => {

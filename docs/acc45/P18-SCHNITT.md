@@ -406,6 +406,13 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     vorgemerkten Zellen erst nach dem Speichern (der Updater kann aufgeschoben laufen). Test mit aufgeschobenem `mUpd`.
   - **Info:** Die Meldung der Runde lautet „Runde: n im Entwurf, n sofort wirksam …“.
   - Pins: warnen.test.js, review-wp10.test.js (neue Kopfzeile `rundeUmleiten(k, id, …)`). 23 Mutationen rot.
+  - **L-22 (vorbestehend):** Der bisherige `setzeAbweichung` und „wie Folge“ im Entwurfsweg vergleichen mit `planDienst`
+    (Springer, nicht im Schichtdienst, Teilzeit), nicht mehr mit der rohen Gruppenfolge — „F“ für einen Springer löschte
+    die Abweichung, die Person hatte frei. mehrfachDienst bleibt bei seinem bisherigen Ausdruck (offen: dort dieselbe
+    Frage für Springer und Teilzeit). Positivliste `einheitDienst(` (imp6) nachgezogen: plan.js ohne.
+  - **L-23:** Die im Warndialog der Runde erteilten Bestätigungen gehen mit dem Sofortweg (je Stück nur für dessen Zellen,
+    frisch erzeugt wie sendenFuer; `rundeUmleiten(k, id, klassisch, best)`). Sofortweg und Entwurf halten je für sich an:
+    eine Absage des Sofortwegs stoppt die Entwurfszellen des Monats nicht. Sieben Mutationen rot.
 - **Nacharbeit L-7 (Review W10, Koordinator 2026-12-03):** Ein Umweg in drei Schritten (Dienstart per PUT kürzen, dann eine
   Sofortänderung, dann ein PUT auf die laufende Nacht) übernahm die gekürzte Dienstzeit in die neue Version, und die
   PUT-Sperre fiel. `dienstzeitenFuerVersion(m, vorVersion)` (entwurfsmodell.mjs) führt beim Anlegen einer Version je Kennung
@@ -416,6 +423,75 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
 - **Nacharbeit L-5 (optional, umgesetzt):** `verlaufBegrenzen` zählt die verdrängten Nachträge in `verdraengt` am ältesten
   verbliebenen Nachtrag (die Zähler der weggefallenen werden mitgenommen). Formprüfung: nur am Nachtrag, ganze Zahl ≥ 1.
   Vierzehn Mutationen (L-7, 9a-1, L-5) rot.
+
+- **Gebaut (2026-12-03): POST /api/einsatz-zusagen (Entscheidung 4), dunkel.** `server/lib/einsatz-zusagen.mjs`, Route in
+  `daten.mjs` nur mit `ENTWURFSMODELL_AN === true` (sonst 404 wie ein unbekannter Weg).
+  - Rumpf `{ anfrage }` (Kennung). Berechtigung ist das Angebot: eine offene Einsatzanfrage (`typ "einsatz"`, von = bis,
+    Dienstart des Betriebs) an genau die aktive Person der Sitzung; kein `plan.edit`. Jede Rolle mit Person; nie
+    Sicherungsschlüssel, Demo, Intelligence (vor jedem Lesen). Fremdes, beantwortetes, unbekanntes Angebot und Sitzung ohne
+    aktive Person: dieselbe Antwort `angebot-unbekannt` (404), kein Existenzorakel.
+  - Am Weg frische Sitzung (wie plan-sofort, wirkt sofort und teilt mit), Bremse „schreiben“, Spur nur Zahlen, Zustellung.
+  - Derselbe Kern wie die Sofortänderung (`sofortKern`, `sofortSchreiben` aus plan-sofort.mjs, ausgelagert ohne
+    Verhaltensänderung): Raumsperre, voller Stand, neue Version `sofortaenderung`, Verlauf, Spiegel, Mitteilung, Abbild,
+    erwarteter Stand. Im selben Schreiben wie bisher beantworteEinsatz: Angebot „genehmigt“, Einspringer-Eintrag, übrige
+    offene Angebote der Lücke „abgelehnt“ („anderweitig besetzt“).
+  - Nur heute und künftig, Monat mit Version, aktivierter Betrieb, nicht abgeschlossen. Fachprüfung nur über die eigene
+    Zelle: sperrend `befund-sperrt`, warnend `bestaetigung-noetig` (Beschäftigte bestätigen nicht; offen für den
+    Koordinator, ob die Planung die Bestätigung beim Angebot mitgibt). Hat die Person den Dienst schon: Zusage ohne neue
+    Version.
+  - Routeninventar, RECHTEMATRIX und INVENTAR macht W8; der Client (beantworteEinsatz für Beschäftigte) folgt.
+  - Tests `pruefungen/entwuerfe-p18-11-einsatz-zusagen.test.js` (auch dunkel über den echten Handler); 17 Mutationen rot.
+  - **Nacharbeit Review W10 H-3 (High) und L-24 (Koordinator 2026-12-03):** Beschäftigte konnten per PUT selbst eine
+    offene Einsatzanfrage an sich anlegen und sie dann zusagen. Jetzt:
+    - Anlegen: anfragenZusammen (Beschäftigte) übergeht neue eigene Einsatzanfragen, Typwechsel zu „einsatz“ und jede
+      Änderung an einem Angebot still; einheitZusammen weist eine neue Einsatzanfrage ohne plan.edit ab.
+    - Herkunftsmarke `angebotVon`/`angebotAm` (server/lib/einsatzangebot.mjs): setzt zusammenfuehren für jede Rolle nach
+      dem Zusammenführen — nur für neue (oder im Kern geänderte) Einsatzanfragen einer Sitzung mit plan.edit.all oder
+      plan.edit.unit; ein Client-Wert zählt nie, eine gespeicherte Marke bleibt bei gleichem Kern (Art, Person, Tag, Dienst).
+    - Endpunkt: nur Angebote mit Marke, sonst `angebot-unbekannt` (404).
+    - L-24: Die Lücke muss noch bestehen (`besetzung` des Tages, Dienst unterbesetzt), sonst 409 `luecke-geschlossen`;
+      ohne festgelegten Bedarf entscheidet das Angebot. Offene Angebote, deren Zelle sich ändert, verfallen („abgelehnt“,
+      Antwort „Plan geändert“) — im PUT, in der Sofortänderung und beim Veröffentlichen.
+    - Warnung (Entscheidung): `planung-entscheidet` (409) mit Hinweistext „Die Planung muss entscheiden …“, ohne
+      Befunde; die Oberfläche zeigt das als Hinweis, nicht als Fehler (Client folgt).
+    - Differenztest antrag-kapern-orakel: Referenzkopie um die bewusste H-3-Regel ergänzt. Offen bei W8:
+      routen-inventar (neuer Weg), RECHTEMATRIX-Wortlaut. 15 Mutationen rot.
+  - **Entscheidungen des Koordinators (2026-12-03):** Ohne festgelegten Bedarf bleibt die Zusage erlaubt (das markierte
+    Angebot ist die Entscheidung der Planung). mehrfachDienst vergleicht ebenfalls mit `planDienst` (bisheriger Rumpf und
+    „wie Folge“ im Entwurfsweg; Positivliste `einheitDienst(` ohne begleitung.js und entwurfsweg.js). Bestätigungen einer
+    Runde: eine je Befund und Zelle — `umleiten` sagt den Weg („entwurf“/„sofort“), und der Rumpf vermerkt die Bestätigungen
+    der Sofortweg-Zellen nicht auch im PUT (Schlüssel Person|Tag|Regel eindeutig, Test p18-9b4).
+  - **Oberfläche (dunkel):** `beantworteEinsatz` (plan.js) sagt ein markiertes Angebot im aktivierten Betrieb über
+    `entwurfsweg.js einsatzZusagen` → `speicher.js einsatzZusagen` (POST /api/einsatz-zusagen) zu, kein PUT; danach
+    nachladen und Meldung. `planung-entscheidet` erscheint als Hinweis mit dem Text des Servers; luecke-geschlossen und
+    angebot-unbekannt mit eigenem Text; keine-version → bisheriger Weg; Netzfehler → „Ausgang unklar“. Absage, Angebot
+    ohne Marke, nicht aktivierter Betrieb und ohne Schalter: der bisherige Weg, synchron (Test p18-9a). Offen: Die Absage
+    einer beschäftigten Person über den PUT bleibt wirkungslos (Status „abgelehnt“ setzen Beschäftigte nicht; seit H-3
+    bleibt ein Angebot unverändert) — eine Absage über den Server wäre ein eigener kleiner Weg.
+    Tests `pruefungen/entwuerfe-p18-11c-zusage-client.test.js`; zwölf Mutationen rot.
+  - **Review W10 Nachträge (ec4e5305):** Low 2 — ein abgelehntes oder verfallenes Angebot, das wieder „offen“ wird, bekommt
+    die Marke neu (Person der Sitzung, Zeit). Info 3 — eigene Einsatzanfragen löschen Beschäftigte nicht durch Weglassen im
+    PUT. Info 1 — kein Angebot an sich selbst (`angebotVon === personId` gilt nicht; vier Augen). Ablehnen: POST
+    /api/einsatz-absagen (`absagenAktion`), Status „abgelehnt“ mit Vermerk für die Planung (`antwort`, `abgesagtAm`), kein
+    Plan, kein Orakel, frische Sitzung vor der Bremse.
+  - **Review W10 M-12 (Medium, live auf dem bisherigen Weg), Variante (a):** Die Zusage über den PUT war für Beschäftigte
+    wirkungslos (Status und Abweichung verworfen, ein verwaister Einspringer-Eintrag blieb), die Oberfläche meldete
+    „eingeteilt“. Jetzt:
+    - POST /api/einsatz-zusagen und /api/einsatz-absagen sind **ohne Schalter** erreichbar. Dunkel bleibt nur der
+      versionsbezogene Teil (neue Version über den Sofortweg: Schalter an, Betrieb aktiviert, Monat mit Version).
+    - Sonst `direktZusagen`: dieselben Prüfungen (Angebot mit Marke, nicht an sich selbst, nicht abgeschlossen, nicht
+      vergangen, Lücke besteht, Fachprüfung über die eigene Zelle; Warnung → planung-entscheidet), die Zelle direkt in
+      `abweichungen`, Angebot „genehmigt“, Einspringer-Eintrag und übrige Angebote der Lücke vom Server, ohne Version.
+    - `rechte.mjs ohneEinsatzEinspruenge`: einen neuen eigenen Einspringer-Eintrag zu Tag und Dienst einer eigenen
+      Einsatzanfrage übergeht der Server (Test über den Serverbefund des Beschäftigten-PUT in p18-11d).
+    - Oberfläche: `beantworteEinsatz` geht immer über `entwurfsweg.js einsatzBeantworten` (Zusage oder Absage), nie über den
+      PUT; Erfolg nur bei 200 mit `ok` und `geschrieben`. `angebot-unbekannt` (auch Altangebote ohne Marke): „Bitte die
+      Planung um ein neues Angebot“.
+    - Tests `entwuerfe-p18-11d-einsatz-live.test.js`, `entwuerfe-p18-11c`; Hinweis an W8: beide Wege sind nicht mehr dunkel.
+  - **Review W10 L-25:** Fällt der Sofortweg einer Runde (`vergangen`) auf den PUT zurück, vermerkt dieser die Bestätigungen
+    dieser Zellen mit demselben Filter (`rundeUmleiten`, Test p18-9b4).
+  - **Entscheidung 1 (Koordinator):** Ohne festgelegten Bedarf bleibt die Zusage erlaubt — das markierte Angebot ist die
+    Entscheidung der Planung (`bedarfOffen` sperrt nicht).
 
 ### P18-10 Oberfläche (T8) — 4–7 PT, in drei Lieferungen
 

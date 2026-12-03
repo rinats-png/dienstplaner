@@ -1,6 +1,6 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
-import { einheitAm, einheitDienst, imDienst, schichtfolgeAm, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
+import { einheitAm, imDienst, planDienst, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
 import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, EXPORT_STAND, lohnexportRueckfrage, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen } from "../../lib/fachlogik.js";
 import { uid } from "../../lib/format.js";
 import { REGELSTAND, addDays } from "../../regelwerk.js";
@@ -8,7 +8,7 @@ import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz, heute, MON } from "../../lib/datum.js";
 import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
-import { zelleSetzen } from "../../lib/entwurfsweg.js";
+import { einsatzBeantworten, zelleSetzen } from "../../lib/entwurfsweg.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
 import { monatText } from "../../../server/lib/monatsabschluss.mjs";
 
@@ -51,8 +51,9 @@ export function aktionenPlan(k) {
         const p = m.personen.find((x) => x.id === pid); if (!p) return m;
         const eid = einheitAm(p, d);
         if (!darfEinheit({ db: ref.current, mandant: m, person: sitz.person, rolle: "kunde" }, eid)) { melde("Keine Berechtigung für diesen Bereich."); return m; }
-        /* IMP-6 Planwirkung (Vorgabe aus): bei AN der Plan nach dem Modell der Person; aus wörtlich wie bisher. */
-        const plan = schichtfolgeAm(m, p, d, () => (eid ? einheitDienst(m, eid, d) : null));
+        /* Review W10 L-22: der Plan der Person (planDienst: Planwirkung, Springer, nicht im Schichtdienst, Teilzeit) — vorher
+           die rohe Gruppenfolge, sodass „F“ für einen Springer die Abweichung löschte und die Person frei hatte. */
+        const plan = planDienst(m, p, d, eid);
         const ab = { ...m.abweichungen }, key = `${pid}|${d}`;
         const vorher = ab[key] !== undefined ? ab[key] : plan;
         /* Teilrollen: außerhalb des Fensters des Servers ist der Plan unbekannt — ausdrücklich speichern, der Server entscheidet. */
@@ -464,20 +465,9 @@ export function aktionenPlan(k) {
           erstellt: jetzt(), antwort: "", ...a }, ...m.anfragen] }), "Antrag gestellt");
         melde("Antrag abgesendet."); },
       zieheAntragZurueck: (id) => mUpd((m) => ({ ...m, anfragen: m.anfragen.filter((a) => a.id !== id) }), "Antrag zurückgezogen"),
-      beantworteEinsatz: (id, ja) => mUpd((m) => {
-        const a = m.anfragen.find((x) => x.id === id); if (!a) return m;
-        let next = { ...m, anfragen: m.anfragen.map((x) => x.id === id ? { ...x, status: ja ? "genehmigt" : "abgelehnt" } : x) };
-        if (ja) {
-          next = { ...next, abweichungen: { ...next.abweichungen, [`${a.personId}|${a.von}`]: a.dienstId },
-            einspruenge: [{ id: uid("s"), personId: a.personId, datum: a.von, dienstId: a.dienstId,
-              zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) }, ...(next.einspruenge || [])] };
-          // Übrige Anfragen für dieselbe Lücke verfallen
-          next = { ...next, anfragen: next.anfragen.map((x) => (x.typ === "einsatz" && x.von === a.von
-            && x.dienstId === a.dienstId && x.id !== id && x.status === "offen") ? { ...x, status: "abgelehnt", antwort: "anderweitig besetzt" } : x) };
-        }
-        melde(ja ? "Zusage erfasst, du bist eingeteilt." : "Absage erfasst.");
-        return next;
-      }, "Einsatzanfrage beantwortet"),
+      /* Review W10 M-12 (a): Zusage und Absage über den Server (POST /api/einsatz-zusagen bzw. -absagen), nie über den
+         PUT — der verwarf sie für Beschäftigte still. Status, Abweichung und Einspringer-Eintrag setzt der Server. */
+      beantworteEinsatz: (id, ja) => einsatzBeantworten(k, id, ja === true),
       entscheideAntrag: (id, ja, text) => mUpd((m) => {
         const a = m.anfragen.find((x) => x.id === id); if (!a) return m;
         const wer = `${sitz.person.vorname} ${sitz.person.nachname}`;

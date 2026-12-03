@@ -91,6 +91,40 @@ describe("P18-9b-4 rundeUebernehmen", () => {
     /* Info W10: die Meldung spricht von der Runde. */
     expect(k.melde.mock.calls.map((c) => c[0])).toContain("Runde: 1 im Entwurf, 1 sofort wirksam.");   // (Zeile 79 ruft den Rumpf erneut)
   });
+  it("W10 L-23: die im Dialog erteilten Bestätigungen gehen mit dem Sofortweg (nur die Zellen dieses Stücks)", async () => {
+    const k = kontext(betrieb());
+    SPM.planSofortSenden.mockResolvedValue(sofortOk(4));
+    SPM.planEntwurfSenden.mockResolvedValue(entwurfOk(M2));
+    const best = { indizes: [0, 1, 2, 3], grundArt: "betrieb", grundText: "Engpass", gelesen: true, eintraege: [
+      { personId: "a2", datum: "2099-05-10", dienstId: "S", befunde: [{ regel: "ruhezeit", stufe: "achtung" }] },
+      { personId: "a0", datum: "2099-05-12", dienstId: "F", befunde: [{ regel: "ruhezeit", stufe: "achtung" }] }] };
+    await P(k).rundeUebernehmen("r1", best);
+    const rumpf = SPM.planSofortSenden.mock.calls[0][0];
+    expect(rumpf.bestaetigungen).toHaveLength(1);
+    expect(rumpf.bestaetigungen[0]).toMatchObject({ personId: "a2", datum: "2099-05-10", dienstId: "S", aktion: "selbstplanung", grundArt: "betrieb" });
+    expect(SPM.planEntwurfSenden.mock.calls[0][0].bestaetigungen).toBeUndefined();
+    /* Koordinator (Entscheidung 3): eine Bestätigung je Befund und Zelle — die Zelle des Sofortwegs steht nicht auch im
+       PUT der Runde (Schlüssel Person|Tag|Regel). */
+    const imPut = mand(k).bestaetigungen;
+    const schluessel = (e) => e.befunde.map((b) => `${e.personId}|${e.datum}|${b.regel}`);
+    const alle = [...imPut.flatMap(schluessel), ...rumpf.bestaetigungen.flatMap(schluessel)];
+    expect(new Set(alle).size).toBe(alle.length);
+    expect(imPut.map((e) => e.personId)).toEqual(["a0"]);
+  });
+  it("W10 L-25: fällt der Sofortweg (vergangen) auf den PUT zurück, gehen die Bestätigungen dieser Zelle mit ihm — einmal", async () => {
+    const eintraege = [{ personId: "a1", datum: "2099-05-09", dienstId: "S" }];   // gestern (Folge F) → Sofortweg; am 10. frei (Ruhezeit)
+    const k = kontext(betrieb({ extra: { abweichungen: { "a1|2099-05-10": "-" }, selbstplanung: [{ id: "r1", status: "geschlossen", von: "2099-05-01", bis: "2099-06-30", eintraege }] } }));
+    SPM.planSofortSenden.mockResolvedValue({ status: 409, daten: { ok: false, code: "vergangen" } });
+    const best = { indizes: [0], grundArt: "betrieb", grundText: "Engpass", gelesen: true, eintraege: [
+      { personId: "a1", datum: "2099-05-09", dienstId: "S", befunde: [{ regel: "ruhezeit", stufe: "achtung" }] }] };
+    await P(k).rundeUebernehmen("r1", best);
+    expect(SPM.planSofortSenden, JSON.stringify(k.melde.mock.calls)).toHaveBeenCalledTimes(1);
+    expect(SPM.planSofortSenden.mock.calls[0][0].bestaetigungen).toHaveLength(1);
+    expect(mand(k).abweichungen["a1|2099-05-09"]).toBe("S");
+    const imPut = mand(k).bestaetigungen;
+    expect(imPut).toHaveLength(1);
+    expect(imPut[0]).toMatchObject({ personId: "a1", datum: "2099-05-09", dienstId: "S", aktion: "selbstplanung", grundArt: "betrieb" });
+  });
   it("W10 M-11: Updater aufgeschoben (wie React) — trotzdem gesendet", async () => {
     const k = kontext(betrieb());
     SPM.aufschieben = true;
@@ -156,7 +190,7 @@ describe("P18-9b-4 Quelltext", () => {
   it("planung.js: rundeUebernehmen geht über rundeUmleiten, der Rumpf leitet nur übernommene Einträge um", () => {
     const s = readFileSync(path.join(WURZEL, "src/app/aktionen/planung.js"), "utf8");
     expect(s).toContain("rundeUebernehmen: (id, best) => rundeUmleiten(k, id, (umleiten) => mUpd((m0) => {");
-    const i = s.indexOf("if (umleiten && umleiten(e.personId, e.datum, e.dienstId)) { uebernommen++; return; }");
+    const i = s.indexOf("const weg = umleiten ? umleiten(e.personId, e.datum, e.dienstId) : false;");
     expect(i).toBeGreaterThan(s.indexOf("if (!nehmen)"));
     expect(i).toBeGreaterThan(s.indexOf("abwesenheitTagAufheben(m, e.personId, e.datum)"));
     expect(i).toBeLessThan(s.indexOf("neu[`${e.personId}|${e.datum}`] = e.dienstId;"));

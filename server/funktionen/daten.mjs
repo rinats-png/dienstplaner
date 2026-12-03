@@ -81,6 +81,7 @@ import { entwurfSchreibenAktion, direkteAenderungGesperrt, nachtragVermerken } f
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { aufgabeEntscheidenAktion } from "../lib/plan-vorlaeufig-aktion.mjs";
+import { zusagenAktion, absagenAktion } from "../lib/einsatz-zusagen.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen } from "../lib/schichtzuordnung.mjs";
@@ -3483,6 +3484,43 @@ async function behandeln(req, context, ctx) {
         }
       }
       return antwort(eM.daten, eM.status);
+    }
+
+    /* ------ Einsatz zusagen (WP-23 Option C, Entscheidung 4; Review W10 M-12 (a)) ------
+       Ohne Schalter erreichbar (der bisherige PUT war für Beschäftigte wirkungslos); dunkel bleibt nur der
+       versionsbezogene Teil in der Aktion. Die Berechtigung ist das offene Angebot der Planung an
+       genau die Person der Sitzung (server/lib/einsatz-zusagen.mjs); derselbe Kern wie die Sofortänderung, deshalb wie dort
+       eine frische Sitzung, erst die Bremse, dann die Spur (nur Zahlen), danach die Zustellung. */
+    if (pfad === "einsatz-zusagen" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();
+      const kZ = kennung(req, s);
+      const bZ = await bremse("schreiben", kZ);
+      if (!bZ.frei) return zuVielAntwort(bZ.wartet);
+      const eZ = await zusagenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kZ, eZ.ausgang, eZ.spur, wer);
+      if (Array.isArray(eZ.zustellen) && eZ.zustellen.length) {
+        try {
+          const danach = await bestandLesen(store, s.bestand);
+          const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
+          if (mD) await zustellen(store, { raum: s.bestand, bestand: danach.bestand, m: mD, ids: eZ.zustellen });
+        } catch (e) {
+          await protokoll("fehler", kZ, "zustellung", String(e && e.message || e).slice(0, 200)).catch(() => {});
+        }
+      }
+      return antwort(eZ.daten, eZ.status);
+    }
+
+    /* ------ Einsatz absagen (Koordinator, 2026-12-03) ------
+       Ohne Schalter erreichbar wie die Zusage (M-12 (a)): Die angebotene Person lehnt ein markiertes Angebot ab (server/lib/einsatz-zusagen.mjs
+       absagenAktion) — frische Sitzung, erst die Bremse, dann die Spur (nur Rolle und Ausgang). Kein Plan, keine Zustellung. */
+    if (pfad === "einsatz-absagen" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();
+      const kA = kennung(req, s);
+      const bA = await bremse("schreiben", kA);
+      if (!bA.frei) return zuVielAntwort(bA.wartet);
+      const eA = await absagenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kA, eA.ausgang, eA.spur, wer);
+      return antwort(eA.daten, eA.status);
     }
 
     /* ------ Plan veröffentlichen (WP-23 Option C, P18-3 Prüfmodus, P18-4 Schreiben) ------

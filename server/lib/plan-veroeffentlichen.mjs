@@ -41,6 +41,7 @@ import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand
 import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { veroeffentlichungsMitteilungen, mitteilungenAnhaengen } from "./plan-mitteilungen.mjs";
+import { angeboteVerfallen } from "./einsatzangebot.mjs";
 
 /** Codes und ihr Status. */
 export const VEROEFFENTLICHEN_STATUS = Object.freeze({
@@ -182,7 +183,8 @@ function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute }) {
         ...(Number.isInteger(basisStand) && basisStand >= 0 ? { basisStand } : {}), dienstzeiten: dienstzeitenFuerVersion(m, b.v), verlauf } },
     freigaben: { ...(istObjekt(m.freigaben) ? m.freigaben : {}), [ym]: { stand: neu, zeit: am, durch: null } },
   };
-  return { mandant, neue: mitteilungen.map((n) => n.id) };
+  /* L-24: offene Einsatzangebote zu geänderten Zellen verfallen mit der Veröffentlichung. */
+  return { mandant: angeboteVerfallen(m, mandant), neue: mitteilungen.map((n) => n.id) };
 }
 
 /** Den eigenen Betrieb aus dem Rohstand; trägt die Sitzung eine Mandantenkennung, muss sie passen. */

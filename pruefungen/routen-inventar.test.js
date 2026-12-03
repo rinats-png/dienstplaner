@@ -82,6 +82,8 @@ export const INVENTAR = {
   "/api/plan-veroeffentlichen": ["entwuerfe-p18-routen-sonde.test.js"], // P18-3/4, dunkel: wie plan-entwurf; an: nur darfPlanFreigeben (Leitung, Planung)
   "/api/plan-sofort": ["entwuerfe-p18-routen-sonde.test.js"],          // P18-8, dunkel wie plan-entwurf; an: Rechte wie plan-entwurf, Bereichsregel SV und Frische (fachlich entwuerfe-p18-8a-sofort.test.js)
   "/api/plan-mitteilung-bestaetigen": ["w8-e13-bestaetigung.test.js"],  // E-13: nicht dunkel; nur darfPlanFreigeben, eigene Aufgabe, frische Sitzung; Monat ohne Freigabe 409
+  "/api/einsatz-zusagen": ["entwuerfe-p18-11d-einsatz-live.test.js"], // P18 Entscheidung 4, ohne Schalter erreichbar (M-12 (a)), versionsbezogen dunkel; Berechtigung: markiertes Angebot der Planung an genau die Person der Sitzung (Herkunftsmarke nur durch den Server, H-3), kein plan.edit; fremd/unmarkiert = unbekannt (404)
+  "/api/einsatz-absagen": ["entwuerfe-p18-11d-einsatz-live.test.js", "entwuerfe-p18-11-einsatz-zusagen.test.js"], // Koordinator 03.12., ohne Schalter erreichbar: angebotene Person lehnt ein markiertes Angebot ab; kein Plan, keine Version, kein Orakel (404)
   "/api/planer-auftrag": ["intelligence-planer-auftrag.test.js"],                           // B-4 Schritt 2: Stand/Abbruch nur für den eigenen Auftrag, fremd 404
   "/api/monatsabschluss": ["rollen-failclosed.test.js"],   // WP-16: abschliessen staff.edit, wiederoeffnen/lohnexport org.edit; Matrixzeile §2
   "/api/zeit-bestaetigen": ["rollen-failclosed.test.js", "zeiterfassung.test.js"],   // stempel-datenschutz: nur Kommentar (S4)
