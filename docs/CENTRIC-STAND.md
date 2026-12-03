@@ -1,14 +1,14 @@
 # CENTRIC – Arbeitsstand
 
-Stand: 2026-12-03 08:35 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
+Stand: 2026-12-03 08:40 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Versionen
-- Entwicklung: `acc45/steuerung-archiv` @ `a580994`
-- App live: `centric-dp:a580994` (Image-ID `sha256:172d04c28cc9…`), healthy, umgestellt 2026-12-03 07:29 UTC. Neu ggü. cab6404: Seitenkopf/Umschalter/Knöpfe nach Referenz 15–36 (W4), Prüfwerkzeug v4-visuell nurLeser (W2).
+- Entwicklung: `acc45/steuerung-archiv` @ `1688493`
+- App live: `centric-dp:1688493` (Image-ID `sha256:51704ace2eb9…`), healthy, umgestellt 2026-12-03 07:31 UTC. Neu ggü. a580994: Werkzeug `registrierung-bereit.mjs` und Registrierungs-Lage in `/lage` (W6b). Bereitschaft live: NICHT bereit, einziger NEIN-Punkt Verwalterschlüssel ohne zweiten Faktor (wird mit `~/zugaenge-erneuern.py` behoben, Skript-Fassung eebfab73 auf dem VPS, Raum demo-schau = Demoraum geprüft). Hinweis: „Mailweg konfiguriert“ prüft nur die Konfiguration; die IONOS-Anmeldung (535) bleibt offen.
 - Website live: Fassung aus `cb6700b` (Schichtfarben der Referenz in den Grafiken, aktive Navigation als Pille), `/opt/proxy/sites/centric-website-a/releases/20261203T071640980677226Z-3259029`; 26/26 Dateien öffentlich byte-gleich geprüft
-- Rückweg App: `centric-dp:cab6404` (davor `cb6700b`, `609780b`), Anker `*.vor-<ST>` im App-Verzeichnis
+- Rückweg App: `centric-dp:a580994` (davor `cab6404`, `cb6700b`), Anker `*.vor-<ST>` im App-Verzeichnis
 - Rückweg Website: `website-zurueck.sh 20261203T071640980677226Z-3259029` mit `WEB_DIR_HOST=/opt/proxy/sites/centric-website-a`
-- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 07:29 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
+- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 07:31 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
 - Bau: Docker auf dem Lenovo für `p15` gesperrt (keine Gruppe `docker`); Images werden auf dem VPS aus dem gepushten Commit gebaut.
 
 ## Schalter live
@@ -27,7 +27,7 @@ Zurückgenommen (Befund Worker 2, 2026-12-03 06:05):
 | 3 | sonnet | Rahmenabweichungen aller Ansichten (Rubrik, H1-Größe, Kopfknöpfe, Telefon-Kopf), Start Intelligence/Halbkreis, Monatsplan Filter/Besetzung | läuft |
 | 4 | sonnet | (Kontrast, Radius-Spec, Website fertig) – Folgeauftrag | läuft |
 | 5 | sonnet | Exportwege Ende zu Ende (Mail-Ablaufprüfung fertig) | läuft |
-| 6b | opus | Skript-Check Raum demo-schau, dann Registrierungs-Freischaltprüfung (Skript + Anleitung beim Betreiber) | läuft |
+| 6b | opus | Laufendes Sicherheitsreview der Design-Integrationen (W3/W4/W8) | läuft |
 | 7 | sonnet | Branchenmodule Ende zu Ende, Fehler beheben | läuft |
 | 8 | sonnet | Offene Referenzansichten 29/30/11/12 + Diagramme (Inventur fertig: 127 Funktionen, 13/47 Ansichten) | läuft |
 Produktionsänderungen: nur der Koordinator.
