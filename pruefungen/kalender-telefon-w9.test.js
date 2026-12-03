@@ -125,6 +125,21 @@ describe("W9-B2: Telefon „Mehr → Kalender abonnieren“", () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  /* W9-Sichtprüfung 03.12.2026 (dunkel, 390 px): Die Erklärtexte hatten Kontrast 1,63 — die Stile standen auf
+     Modulebene und hielten C.dim des hellen Themas fest (themaSetzen tauscht die Werte in C erst später). */
+  it("Farben folgen dem Thema: nach dem Umschalten auf Dunkel stehen die dunklen Werte im Blatt", async () => {
+    const { C, C_DUNKEL, C_HELL } = await import("../src/farben.js");
+    const m = lindenhof(); const p = person(m, { kalenderVerweis: "https://beispiel.invalid/k.ics" });
+    const { akt } = aktionen();
+    try {
+      Object.assign(C, C_DUNKEL);
+      const html = renderToStaticMarkup(h(KA.KalenderAbo, { p, akt, melde: () => {} }));
+      expect(C_DUNKEL.dim).not.toBe(C_HELL.dim);
+      expect(html).toContain(`color:${C_DUNKEL.dim}`);
+      expect(html).not.toContain(`color:${C_HELL.dim}`);
+    } finally { Object.assign(C, C_HELL); }
+  });
+
   it("die Telefonschale zeigt das Blatt nur mit Recht und mit dem Baustein KalenderAbo", () => {
     const q = lies("src/ansichten/mobil.jsx");
     expect(q).toContain('<MBlatt offen={blatt === "kalender" && kalenderAboErlaubt(sitz)} onClose={() => setBlatt(null)} titel="Kalender abonnieren">');

@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useMemo } from "react";
-import { einheitAm, einheitDienst, abweichendVomBetriebsmodell } from "../../server/lib/fachpruefung.mjs";
+import { einheitAm, einheitenImZeitraum, einheitDienst, abweichendVomBetriebsmodell } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
 import { pad, pISO, dow, dim_, dauer } from "../regelwerk.js";
 import { C } from "../farben.js";
@@ -21,7 +21,7 @@ import { PlanerVorschlag } from "./planer-vorschlag.jsx";
 import { PlanerVerbessern } from "../komponenten/planer-verbessern.jsx";
 import { PLANER_AN } from "../../server/lib/engine/planer.mjs";
 import { Standortwahl, Standortleiste, Zelle } from "../ui/leisten.jsx";
-import { aktive, abwesenheitAm, besetzung, teamAuslastung, ALLE_STANDORTE, einheitenAmStandort, sollAnzeige, besetztText, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
+import { aktive, aktiveImZeitraum, abwesenheitAm, besetzung, teamAuslastung, ALLE_STANDORTE, einheitenAmStandort, sollAnzeige, besetztText, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 import { anzahlWort } from "../lib/rollen.js";
 import { zelleBedienbar } from "../ui/raster.js";
@@ -144,7 +144,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                     <span style={{ width: 8, height: 8, borderRadius: "var(--v4-r-pille)", background: lesbar(e.farbe, 3), flexShrink: 0 }} />
                     <div><div style={{ fontSize: 14, fontWeight: 500 }}>{e.name}</div>
                       <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>
-                        {aktive(m, tage[0]).filter((p) => einheitAm(p, tage[0]) === e.id).length} Pers. · Versatz {e.versatz}</div>
+                        {aktiveImZeitraum(m, tage[0], tage[tage.length - 1]).filter((p) => einheitenImZeitraum(p, tage[0], tage[tage.length - 1]).includes(e.id)).length} Pers. · Versatz {e.versatz}</div>
                       {/* IMP-6 Planwirkung (Vorgabe aus): die Zeile ist die Folge der Einheit (Betriebsmodell); bei AN nennt ein
                           Hinweis die Zahl der Personen mit eigenem Modell. AUS: nichts (Markup wie bisher). */}
                       {(() => { const t = schichtmodellHinweis(abweichendVomBetriebsmodell(m, e.id, tage));

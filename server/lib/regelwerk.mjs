@@ -333,6 +333,11 @@ export const ruhezeitWirksam = (einstellung) => ruhezeitLage(einstellung).stunde
 /** Stabile Kennung der Absage (422) am Schreibweg; die Oberfläche erkennt sie nur am Code, nie am Text. */
 export const RUHEZEIT_UNGUELTIG_CODE = "RUHEZEIT_EINSTELLUNG_UNGUELTIG";
 
+/** Stabile Kennung einer Absage (403) wegen einer sperrenden Regel (Ruhezeit, Schutz, Qualifikation …) — nicht wegen
+    der Rolle (W1-Livelauf 2026-12-03, Befund 5). Die Oberfläche erkennt sie nur am Code; der Grund steht in `text`. */
+export const REGEL_SPERRE_CODE = "REGEL_SPERRE";
+export const REGEL_SPERRE_FEHLER = "Eine Regel lässt diese Änderung nicht zu.";
+
 /**
  * Grund, warum ein zu schreibender Wert der Einstellung Ruhezeit unzulässig ist, sonst null.
  * Zulässig: Typ number, endlich, 11 ≤ Wert ≤ 24. `undefined` (Feld entfernt) ist zulässig (wirksam 11 h).

@@ -13,7 +13,7 @@ import { Icon } from "../gestalt/icons.jsx";
 import { Btn } from "../ui/bausteine.jsx";
 import { addDays, dow } from "../regelwerk.js";
 import { DOW, fLang, fKurz } from "../lib/datum.js";
-import { besetzung, pruefen, abwesenheitAm, belastbarkeit, aktive, ausgleichPruefen, ersatzVorschlaege, eigeneEinheitVon } from "../lib/fachlogik.js";
+import { besetzung, pruefen, abwesenheitAm, belastbarkeit, aktiveImAusgleich, ausgleichPruefen, ersatzVorschlaege, eigeneEinheitVon } from "../lib/fachlogik.js";
 import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { darf } from "../lib/berechtigung.js";
 import { ansichtErlaubt } from "../app/navigation.js";
@@ -245,7 +245,7 @@ export function ausgleichSpitze(m, d0) {
   /* Ohne alle Ist-Daten (sichtIstDaten, wie bei den Stempeln oben) wäre „höchster Wert in deiner Sicht“ nur der eigene. Gerechnet wird über die Sitzungssicht (I-2). */
   if (m.sichtIstDaten) return null;
   let spitze = null;
-  for (const p of aktive(m, d0)) {
+  for (const p of aktiveImAusgleich(m, d0)) {   // auch wer im Zeitraum ausgetreten ist (Folgeauftrag zu Befund 3/4)
     if (p.imSchichtdienst === false) continue;
     const e = ausgleichPruefen(m, p, d0);
     if (!e || e.nichtVerfuegbar || typeof e.durchschnitt !== "number") continue;

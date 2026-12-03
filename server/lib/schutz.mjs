@@ -424,6 +424,10 @@ export const GRENZEN = {
      Sperre verdoppelt sich wie beim Anmelden. */
   registrierung: { versuche: 5, fenster: 3600, sperre: 3600, steigend: true, max: 86400,
     failClosed: true },
+  /* E-10 Kontaktformular der Website (server/funktionen/kontakt.mjs): Jede Anfrage ist eine Mail an das Postfach
+     des Betreibers. Fünf je Stunde und Herkunft reichen für Korrekturen; die Sperre verdoppelt sich. Fail closed:
+     Ein Plattenfehler am Sperreintrag lässt niemanden ungezählt Post verschicken. Gesamtgrenze in WEITERE. */
+  kontakt: { versuche: 5, fenster: 3600, sperre: 3600, steigend: true, max: 86400, failClosed: true },
   /* Ein Bestätigungslink wird auch von Mailprogrammen vorab geladen und von
      Menschen mehrfach angeklickt. Deshalb großzügiger: Das Raten eines
      256-Bit-Tokens verhindert seine Länge, nicht diese Bremse. Sie hält nur
@@ -530,6 +534,9 @@ export const WEITERE = {
      Adresse, nie die Adresse selbst. */
   registrierung: { ziel: { versuche: 5, fenster: 3600 },
     gesamt: { versuche: 60, fenster: 3600 } },
+  /* E-10: Ein verteilter Ansturm auf das Kontaktformular füllt höchstens 60 Mails je Stunde ins Postfach. Gezählt
+     werden nur Anfragen, die wirklich versenden würden (gesamtGrenze, nach Marke, Honigtopf und Eingabeprüfung). */
+  kontakt: { gesamt: { versuche: 60, fenster: 3600 } },
   /* Passwort vergessen: dieselbe Adresse aus vielen Herkünften ist ein Angriff auf ein Postfach (3 Mails je Stunde
      und Adresse); die Gesamtgrenze deckelt den verteilten Versuch. */
   "passwort-vergessen": { ziel: { versuche: 3, fenster: 3600 }, gesamt: { versuche: 60, fenster: 3600 } },
@@ -962,9 +969,39 @@ export function herkunftStreng(req) {
  * meldet den Ausfall an den Aufrufer.
  *
  * `optionen.nurHerkunft` (ABN-S2-a): nur die Herkunft zählen und prüfen — Ziel- und Gesamtgrenze (WEITERE) werden
- * weder geprüft noch vermerkt. Allein für einen bereits als GÜLTIG erkannten Betreibercode (daten.mjs, anmelden);
+ * weder geprüft noch vermerkt. Für einen bereits als GÜLTIG erkannten Betreibercode (daten.mjs, anmelden) und für das
+ * Kontaktformular (E-10, Review W13 M-1: dessen Gesamtgrenze zählt erst nach der Prüfung, siehe gesamtGrenze);
  * Sperre, Stufe und Zähler der Herkunft gelten unverändert.
  */
+/**
+ * Nur die Gesamtgrenze einer Art (WEITERE[art].gesamt) prüfen und, wenn frei, einen Versuch vermerken — ohne
+ * Herkunft, Sperre oder Stufe. Für Wege, deren Gesamtgrenze erst NACH der eigenen Prüfung zählen soll (E-10
+ * Kontaktformular, Review W13 M-1: sonst sperren Müllanfragen das Formular für alle). Der Aufrufer bremst die
+ * Herkunft vorher mit bremse(art, …, { nurHerkunft: true }). Fehler der Ablage: bei failClosed gesperrt.
+ * @returns {Promise<{frei: boolean, wartet?: number, grund?: string, dimension?: string, fehler?: string}>}
+ */
+export async function gesamtGrenze(art) {
+  const w = WEITERE[art]?.gesamt;
+  if (!w) return { frei: true };
+  const jetztMs = Date.now();
+  const jetzt = Math.floor(jetztMs / 1000);
+  const gl = fensterLage(jetztMs, w.fenster);
+  const gb = `${art}:gesamt`;
+  try {
+    const s = takt();
+    const z = await versucheZaehlen(s, gb, gl.index);
+    if (gewichtet(z.laufend, z.vorig, gl.anteil) >= w.versuche)
+      return { frei: false, wartet: w.fenster - (jetzt % w.fenster), grund: "ungewöhnlich hohes Aufkommen", dimension: "gesamt" };
+    await versuchVermerken(s, `${gb}:${gl.index}`);
+    return { frei: true };
+  } catch (e) {
+    const fehler = String((e && /** @type {any} */ (e).message) || e).slice(0, 120);
+    if (!GRENZEN[art]?.failClosed) return { frei: true, fehler };
+    ausfallMelden(art, fehler);
+    return { frei: false, wartet: w.fenster, grund: "ausfall", dimension: "gesamt", fehler };
+  }
+}
+
 export async function bremse(art, kennung, ziel, optionen = {}) {
   const basisG = GRENZEN[art];
   if (!basisG) return { frei: true };
@@ -1292,7 +1329,7 @@ export async function spurLesen(tage) {
   for (let i = 0; i < (tage || 7); i++) {
     const d = new Date(heute.getTime() - i * 86400000).toISOString().slice(0, 10);
     for (const art of ["anmelden", "demo", "einrichten", "schreiben", "zustellen", "sicherung",
-      "zugaenge", "starten", "fehler", "registrierung", "verifizieren"]) {
+      "zugaenge", "starten", "fehler", "registrierung", "verifizieren", "kontakt"]) {
       try {
         /* Altbestand: ein Array je Tag und Art. */
         const z = await spur().get(`${d}/${art}`, { type: "json" });

@@ -720,7 +720,7 @@ function bestandAbgleich(m, ym, liste, heute, anh, vorgabenAufwand, nachrechnen)
     schl.add(kv); schl.add(kn);
     if (!hat(basis, kv) || basis[kv] !== x.dienstId) return passtNicht("vorwert");
     if (hat(basis, kn) && basis[kn] !== "-") return passtNicht("nachwert");
-    if (personTag(m, q, x.datum).dienstId || !imDienst(q, x.datum)) return passtNicht("nachwert");
+    if (personTag(m, q, x.datum).dienstId || !imDienst(q, x.datum) || q.imSchichtdienst === false) return passtNicht("nachwert");   // Befund 8
     if (anheftungSperrt(anh, p.id, x.datum) || anheftungSperrt(anh, q.id, x.datum)) return passtNicht("angeheftet");
     if (entfernenVorgaben(m, p, x.datum).muss) return passtNicht("vorgabe");
     neu[kv] = "-"; neu[kn] = x.dienstId; ohneAlle[kv] = "-";

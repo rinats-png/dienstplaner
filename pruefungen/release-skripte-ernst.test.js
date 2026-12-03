@@ -48,7 +48,7 @@ const MINDEST = {
   "pruefung:import-parser": 2,
   "pruefung:intelligence": 2,
   "pruefung:kalender": 3,   // 2026-12-03 W5: Exportwege (ICS RFC 5545, CSV-Zeichensatz/Dateinamen, Auskunft vom Server, Mandantengrenze)
-  "pruefung:konto-faktor-pflicht": 2,   // 2026-12-03 W6b: E-16 (e16-zweifaktor-pflicht)
+  "pruefung:konto-faktor-pflicht": 3,   // 2026-12-03 W6b: E-16 (e16-zweifaktor-pflicht, e16-zweifaktor-oberflaeche)
   "pruefung:kontowiederherstellung-verlust": 6,   // 2026-12-03 W6b: Verlustbuch (O1); W6c: Benachrichtigung I.11, Faktoralter H1; E-7-Prüfung
   "pruefung:branchschutz": 1,
   "pruefung:mail-push-anbieter": 3,   // 2026-12-03 W5: jede Mail-Art einmal echt über einen lokalen TLS-SMTP-Empfänger (Live-Vorbereitung)
