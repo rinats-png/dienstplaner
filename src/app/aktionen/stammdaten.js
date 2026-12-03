@@ -9,6 +9,12 @@ import { dateiTeil } from "../../lib/dateiname.js";
 import { darf } from "../../lib/berechtigung.js";
 import { exportWarnung } from "../../istdaten.js";
 import { ZUSCHLAGSBASIS_HINWEIS } from "../../../server/lib/monatsabschluss.mjs";
+import { folgeDienst } from "../../komponenten/uebersichten-daten.js";
+
+/** E-11 (Betreiber 2026-12-03): Hat dieser Schritt Übergaben abgeschlossen oder ergänzt? Dann endet der Verlauf für
+    „Rückgängig“ (App.jsx, upd): Eine abgeschlossene Übergabe ist unveränderlich, der Server weist das Zurückdrehen ab. */
+export const uebergabenGeaendert = (s, n) => !!s && !!n && Array.isArray(s.mandanten) && Array.isArray(n.mandanten)
+  && n.mandanten.some((m, i) => !!m && !!s.mandanten[i] && m.uebergaben !== s.mandanten[i].uebergaben);
 
 export function aktionenStammdaten(k) {
   const { mUpd, melde, setAusgabe, setImp, sitz } = k;
@@ -126,7 +132,7 @@ export function aktionenStammdaten(k) {
         if (uebergabeAm(m, datum, dienstId, einheitId)) { melde("Für diese Schicht und Einheit gibt es schon eine Übergabe."); return m; }
         const b = besetzung(m, datum)[dienstId];
         const beteiligt = einheitId ? b.personen.filter((p) => einheitAm(p, datum) === einheitId) : b.personen;
-        const folge = m.dienstarten.find((d) => !d.posten && d.id !== dienstId);
+        const folge = folgeDienst(m, dienstId);   // E-11: die tatsächlich folgende Schicht (der Server setzt sie ebenso)
         melde("Übergabe abgeschlossen. Sie ist ab jetzt unveränderlich.");
         return { ...m, uebergaben: [{ id: uid("u"), datum, dienstId, einheitId,
           lage: f.lage, offen: f.offen, vorkommnis: f.vorkommnis, material: f.material,

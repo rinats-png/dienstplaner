@@ -192,6 +192,11 @@ export const bandText = (s) => (s.bedarfOffen ? besetztText(s) : !s.soll && !s.a
 
 /** Zeilen der Woche: spuren [{d, b: tagesband}] und das Band des Vortags (für Nachtdienste über Mitternacht).
  *  Je Tag Teile innerhalb 0–1440 Minuten mit Lage (überlappende Dienste untereinander). */
+/** E-5, Tag senkrecht: der Tag mit den Nachtdiensten des Vortags oben (0 Uhr bis Ende, `fortsetzung`), nach Beginn sortiert. */
+export function tagMitVortag(b, vortag) {
+  const weiter = (vortag || []).filter((s) => s.ueberNacht && s.bis - 1440 > 0).map((s) => ({ ...s, von: 0, bis: s.bis - 1440, fortsetzung: true }));
+  return weiter.length ? [...weiter, ...b].sort((a, c) => a.von - c.von) : b;
+}
 export function wochenBand(spuren, vorher) {
   return spuren.map(({ d, b }, i) => {
     const vortag = i === 0 ? (vorher || []) : spuren[i - 1].b;

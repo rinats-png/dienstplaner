@@ -1779,7 +1779,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Empfehlung 948a4ba: Schutzangaben entfernt — die Leitung erfährt es ohne Inhalt. */
       geschickt = schutzEntferntMitteilungen(ort.betrieb, geschickt, sitzung.person);
       /* Dienstbuch und Übergaben (Commit C2): einheitId nur bekannt oder null. */
-      const bezug = einheitsbezugVoll(ort.betrieb, geschickt, sitzung);
+      const bezug = einheitsbezugVoll(ort.betrieb, geschickt, sitzung, { loeschlauf: optionen.loeschlauf === true });
       if (bezug.grund) return { verweigert: bezug.grund };
       geschickt = bezug.mandant;
       /* Bestätigungsprotokoll (WP-10 d.1): nur anhängen, Wer und Zeit vom Server. */
@@ -2083,14 +2083,60 @@ export function eigeneEinheit(altM, ich) {
 const einheitDerUebergabe = (u) => (u && u.einheitId !== undefined && u.einheitId !== null ? String(u.einheitId) : null);
 const uebergabeSchluessel = (u) => `${u && u.datum}|${u && u.dienstId}|${einheitDerUebergabe(u)}`;
 
+/* E-11 (Betreiberentscheidung 2026-12-03): Eine abgeschlossene Übergabe ist unveränderlich — auf jedem Schreibweg, der
+   hier durchläuft (PUT voll und Einheit, Teilweg, Import, ein zurückgeschickter früherer Stand nach „Rückgängig").
+   Erlaubt ist nur, Ergänzungen anzuhängen (Wer und Wann vom Server, frühere byte-gleich). Löschen nur im Löschlauf
+   (optionen.loeschlauf). Wiederherstellen behält die heutigen Übergaben (sicherungen.mjs). Die empfangende Dienstart
+   („an") setzt der Server: die tatsächlich folgende Schicht (Beginn, ohne Posten und Rufdienst, wie folgeDienst in
+   src/komponenten/uebersichten-daten.js). */
+export const UEBERGABE_UNVERAENDERLICH = "Abgeschlossene Übergaben sind unveränderlich. Ergänzungen lassen sich nur anhängen.";
+function folgeDienstName(altM, dienstId) {
+  const reihe = (Array.isArray(altM.dienstarten) ? altM.dienstarten : []).filter((d) => d && typeof d === "object" && !d.posten && d.form !== "ruf")
+    .slice().sort((a, b) => String(a.start || "").localeCompare(String(b.start || "")));
+  const i = reihe.findIndex((d) => String(d.id) === String(dienstId));
+  return i < 0 || reihe.length < 2 ? null : (typeof reihe[(i + 1) % reihe.length].name === "string" ? reihe[(i + 1) % reihe.length].name : null);
+}
+/** Nur angehängte Ergänzungen an einer sonst gleichen Übergabe; Wer und Wann vom Server. Sonst null. */
+function ergaenzungenAnhaengen(vorher, e, von) {
+  if (!gleich(ohne(vorher, ["ergaenzungen"]), ohne(e, ["ergaenzungen"]))) return null;
+  const alt = Array.isArray(vorher.ergaenzungen) ? vorher.ergaenzungen : [];
+  const neu = Array.isArray(e.ergaenzungen) ? e.ergaenzungen : [];
+  if (neu.length <= alt.length || !gleich(neu.slice(0, alt.length), alt)) return null;
+  const dazu = [];
+  for (const x of neu.slice(alt.length)) {
+    if (!x || typeof x.text !== "string" || !x.text.trim() || x.text.length > ANMERKUNG_MAX) return null;
+    dazu.push({ zeit: jetztText(), von, text: x.text });
+  }
+  return { ...vorher, ergaenzungen: [...alt, ...dazu] };
+}
+const unveraenderlichGrund = (grund) => (/Bestehende Einträge/.test(String(grund)) ? UEBERGABE_UNVERAENDERLICH : grund);
+/** Planung und Leitung (Vollschreibrecht): bestehende Übergaben nur ergänzen, neue mit „an" und Zeit vom Server. */
+function uebergabenVoll(altM, neu, sitzung) {
+  const altL = (Array.isArray(altM.uebergaben) ? altM.uebergaben : []).filter((e) => e && typeof e === "object");
+  if (!Array.isArray(neu)) return altL.length ? { grund: UEBERGABE_UNVERAENDERLICH } : { liste: neu };
+  const ich = sitzung.person === null || sitzung.person === undefined ? null
+    : (Array.isArray(altM.personen) ? altM.personen : []).find((p) => p && String(p.id) === String(sitzung.person));
+  const name = ich ? `${ich.vorname || ""} ${ich.nachname || ""}`.trim() || String(ich.id) : null;
+  const r = anhaengen("uebergaben", altL, neu, { kuerzen: false,
+    neuerEintrag: (e) => ({ ...e, an: folgeDienstName(altM, e.dienstId), zeit: jetztText(), ergaenzungen: [],
+      ...(name ? { von: name } : {}) }),
+    aenderung: (vorher, e) => ergaenzungenAnhaengen(vorher, e, name || (typeof e.von === "string" ? e.von.slice(0, 200) : null)) });
+  return r.grund ? { grund: unveraenderlichGrund(r.grund) } : r;
+}
+
 /** Planung und Leitung: neue oder umgehängte Einträge nur mit bekannter
     einheitId oder null; neue Dienstbucheinträge und Tagesnotizen bekommen
     vonId; keine zwei Übergaben mit gleichem Tag, Dienst und Einheit. */
-function einheitsbezugVoll(altM, neuM, sitzung) {
+function einheitsbezugVoll(altM, neuM, sitzung, { loeschlauf = false } = {}) {
   const einheiten = new Set((altM.einheiten || []).filter(Boolean).map((e) => String(e.id)));
   const gueltig = (e) => e.einheitId === undefined || e.einheitId === null || einheiten.has(String(e.einheitId));
   let aus = neuM;
   for (const feld of ["dienstbuch", "uebergaben"]) {
+    /* E-11: Ein anderes Gebilde als eine Liste (etwa `{}`, das die Gestalt zu [] angleicht) leert keine Übergaben. */
+    if (feld === "uebergaben" && !loeschlauf && neuM[feld] !== undefined && !Array.isArray(neuM[feld])) {
+      const r = uebergabenVoll(altM, neuM[feld], sitzung);
+      if (r.grund) return { grund: r.grund };
+    }
     if (!Array.isArray(neuM[feld])) continue;
     const alt = new Map((Array.isArray(altM[feld]) ? altM[feld] : []).filter((e) => e && typeof e === "object" && kennungGueltig(e.id))
       .map((e) => [String(e.id), e]));
@@ -2118,6 +2164,12 @@ function einheitsbezugVoll(altM, neuM, sitzung) {
         if (neu && (altSchluessel.has(k) || gesehen.has(k)))
           return { grund: "Für diesen Tag, Dienst und diese Einheit gibt es schon eine Übergabe." };
         if (neu) gesehen.add(k);
+      }
+      if (!loeschlauf) {
+        const r = uebergabenVoll(altM, liste, sitzung);
+        if (r.grund) return { grund: r.grund };
+        aus = { ...aus, uebergaben: r.liste };
+        continue;
       }
     }
     if (geaendert) aus = { ...aus, [feld]: liste };
@@ -2515,14 +2567,15 @@ export function einheitZusammen(altM, neuM, sitzung) {
         const dienste = new Set((altM.dienstarten || []).filter(Boolean).map((d) => String(d.id)));
         const vorhanden = new Set((Array.isArray(a) ? a : []).filter((u) => u && typeof u === "object").map(uebergabeSchluessel));
         const textFeld = (t) => t === undefined || t === null || (typeof t === "string" && t.length <= ANMERKUNG_MAX);
-        const r = anhaengen(feld, a, n, {
+        /* E-11: keine Kürzung — eine abgeschlossene Übergabe verschwindet auch nicht vom Listenende. */
+        const r = anhaengen(feld, a, n, { kuerzen: false,
           neuerEintrag: (e) => {
             if (typeof e.datum !== "string" || !TAG.test(e.datum) || !dienste.has(String(e.dienstId))) return null;
             if (typeof e.lage !== "string" || !e.lage.trim()) return null;
             if (![e.lage, e.offen, e.vorkommnis, e.material].every(textFeld)) return null;
             const s = { id: e.id, datum: e.datum, dienstId: e.dienstId, einheitId: eigene,
               lage: e.lage, offen: e.offen || "", vorkommnis: e.vorkommnis || "", material: e.material || "",
-              von: meinName, an: typeof e.an === "string" && e.an.length <= 200 ? e.an : null, zeit: jetztText(),
+              von: meinName, an: folgeDienstName(altM, e.dienstId), zeit: jetztText(),
               personen: (Array.isArray(e.personen) ? e.personen : []).filter((x) => personen.has(String(x))).slice(0, 500),
               ergaenzungen: [] };
             const k = uebergabeSchluessel(s);
@@ -2530,21 +2583,9 @@ export function einheitZusammen(altM, neuM, sitzung) {
             vorhanden.add(k);
             return s;
           },
-          aenderung: (vorher, e) => {
-            if (!eintragDerEinheit(vorher, eigene)) return null;
-            if (!gleich(ohne(vorher, ["ergaenzungen"]), ohne(e, ["ergaenzungen"]))) return null;
-            const alt = Array.isArray(vorher.ergaenzungen) ? vorher.ergaenzungen : [];
-            const neu = Array.isArray(e.ergaenzungen) ? e.ergaenzungen : [];
-            if (neu.length <= alt.length || !gleich(neu.slice(0, alt.length), alt)) return null;
-            const dazu = [];
-            for (const x of neu.slice(alt.length)) {
-              if (!x || typeof x.text !== "string" || !x.text.trim() || x.text.length > ANMERKUNG_MAX) return null;
-              dazu.push({ zeit: jetztText(), von: meinName, text: x.text });
-            }
-            return { ...vorher, ergaenzungen: [...alt, ...dazu] };
-          },
+          aenderung: (vorher, e) => (eintragDerEinheit(vorher, eigene) ? ergaenzungenAnhaengen(vorher, e, meinName) : null),
         });
-        if (r.grund) return nein(r.grund);
+        if (r.grund) return nein(unveraenderlichGrund(r.grund));
         aus.uebergaben = r.liste;
         break;
       }
