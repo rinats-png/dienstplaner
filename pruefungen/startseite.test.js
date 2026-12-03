@@ -127,13 +127,22 @@ describe("Telefon „Heute“ (Referenz 43)", () => {
     expect(html).toContain('aria-current="date"');
     const ist = istStunden(s.mandant, s.person, "2026-11"), soll = sollStunden(s.mandant, s.person, "2026-11");
     expect(ist.nichtVerfuegbar).toBeFalsy();
-    expect(html).toContain(`Stunden im Monat: ${n1(ist.gesamt)} von ${n1(soll)}`);
+    /* WCAG 2.5.3 (axe label-content-name-mismatch, abnahme-b): Namen aus dem sichtbaren Inhalt, kein abweichendes aria-label. */
+    const ohneTags = html.replace(/<[^>]+>/g, "");
+    expect(ohneTags).toContain(`${n1(ist.gesamt)} von ${n1(soll)} Stunden im Monat`);
+    expect(html).not.toMatch(/class="th-k mitte"[^>]*aria-label/);
+    const tage = html.match(/<button[^>]*class="th-tag[^"]*"[^>]*>[\s\S]*?<\/button>/g);
+    expect(tage).toHaveLength(7);
+    for (const t of tage) {
+      expect(t).not.toContain("aria-label");
+      expect(t.replace(/<[^>]+>/g, "")).toMatch(/^(Mo|Di|Mi|Do|Fr|Sa|So) \d{1,2}\. – .+$/);
+    }
   });
   it("Ohne Ist-Daten (Betriebsrat) nur das Soll, keine 0", () => {
     const s = sitzFuer(betrieb(), "betriebsrat");
     const html = telefonHtml(s);
     expect(html).toContain("Soll-Stunden im Monat");
-    expect(html).toMatch(/aria-label="Stunden im Monat: Soll [\d,]+"/);
+    expect(html.replace(/<[^>]+>/g, "")).toMatch(/[\d,]+ Soll-Stunden im Monat/);
     expect(html).not.toContain('class="th-ring"');
   });
   it("Tauschkachel zählt offene Anfragen anderer ohne Partner", () => {

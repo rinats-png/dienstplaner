@@ -66,9 +66,9 @@ export const startStil = () => `
   color:var(--st-hero-leise);}
 .st-status b{display:block; font-size:22px; font-weight:600; letter-spacing:-.02em; line-height:1.2; margin-top:6px;}
 .st-zeilen{display:grid; gap:8px;}
-.st-zeile{display:flex; align-items:center; gap:12px; padding:12px 16px; border-radius:var(--v4-r-gross); background:var(--st-hero-fl);
+.st-zeile{display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:12px 16px; border-radius:var(--v4-r-gross); background:var(--st-hero-fl);
   min-width:0;}
-.st-zeile .name{font-weight:600;} .st-zeile .zeit{color:var(--st-hero-leise); font-variant-numeric:tabular-nums;}
+.st-zeile .name{font-weight:600; min-width:0; overflow-wrap:anywhere;} .st-zeile .zeit{color:var(--st-hero-leise); font-variant-numeric:tabular-nums;}
 .st-punkt{width:8px; height:8px; border-radius:50%; flex:none;}
 .st-leute{margin-left:auto; display:flex; padding-left:6px;}
 .st-ava{width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font-size:11px; font-weight:600;
