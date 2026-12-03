@@ -202,14 +202,14 @@ const betriebDer = (k) => {
 const planFuer = (art, m, args) => (art === "tausch" ? tauschPlan(m, args) : art === "vergabe" ? vergabePlan(m, args)
   : art === "einsprung" ? einsprungPlan(m, args) : art === "einzel" ? einzelPlan(m, args) : null);
 
-function sendenFuer(k, m, art, args, plan, weg, klassisch, vorsatz) {
+function sendenFuer(k, m, art, args, plan, weg, klassisch, vorsatz, abgeschlossen = false) {
   const vermerkt = bestaetigungVermerken(m, args.best, k.wer(), plan.aktion);
   const bekannt = new Set((m.bestaetigungen || []).map((e) => e && e.id));
   const neue = (vermerkt.bestaetigungen || []).filter((e) => e && !bekannt.has(e.id));
   return senden(k, m.id, { ...weg, zellen: plan.zellen, ...(neue.length ? { bestaetigungen: neue } : {}) },
     () => (art === "tausch" ? tauschDanach(k, args) : art === "vergabe" ? vergabeDanach(k, args)
       : art === "einzel" ? einzelDanach(k, args, plan) : einsprungDanach(k, args, plan)),
-    klassisch, vorsatz);
+    klassisch, vorsatz, abgeschlossen);
 }
 
 /* L-8 (Review W10): „Abwesenheit aufheben“ bestätigt — 1. die Abwesenheit samt antragEntschieden über den PUT aufheben und
@@ -225,10 +225,23 @@ async function erstAufheben(k, art, args, plan, klassisch, an) {
   const plan2 = m2 ? planFuer(art, m2, args) : null;
   const weg2 = plan2 && !plan2.aufheben ? sofortwegFuer(m2, plan2.zellen, new Date(), an) : null;
   if (!weg2) { klassisch(); return; }
-  await sendenFuer(k, m2, art, args, plan2, weg2, klassisch, AUFGEHOBEN);
+  /* Die Warteschlange ist eben abgeschlossen (oben geprüft): senden schließt sie nicht noch einmal ab. */
+  await sendenFuer(k, m2, art, args, plan2, weg2, klassisch, AUFGEHOBEN, true);
 }
 
-async function senden(k, mandantId, rumpf, danach, klassisch, vorsatz = "") {
+/* P18-13 F-1 (Koordinator 2026-12-03): Vor dem POST die eigene Speicherwarteschlange abschließen. Der POST schreibt eine
+   neue Version (Kern) und die Abweichungen; ein danach gesendeter eigener PUT mit dem ETag von vorher endete sonst in 409
+   („Gleichzeitig bearbeitet“) gegen die eigene Änderung. Steht danach noch etwas aus (Konflikt mit einer anderen Person,
+   Netz), geht nichts über den Sofortweg. Bekanntes Restrisiko (nicht behoben, Koordinator): entsteht WÄHREND des POST
+   eine neue Eingabe, wird die Antwort nur gespiegelt, und deren PUT kann weiter auf 409 laufen. */
+export async function eigenesSpeichernAbschliessen() {
+  await SP.schreibenAbschliessen();
+  return !(SP.schreibenAusstehend() || SP.ausstehend());
+}
+export const SOFORT_EIGENES_OFFEN = "Eine eigene Änderung ist noch nicht gespeichert — die Planänderung wurde nicht übernommen. Bitte zuerst die Speicherlage klären, dann erneut versuchen.";
+
+async function senden(k, mandantId, rumpf, danach, klassisch, vorsatz = "", abgeschlossen = false) {
+  if (!abgeschlossen && !(await eigenesSpeichernAbschliessen())) { k.melde(vorsatz + SOFORT_EIGENES_OFFEN); return; }
   let r;
   try { r = await SP.planSofortSenden(rumpf); }
   catch {

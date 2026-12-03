@@ -1,6 +1,7 @@
 /* P18-13 (WP-23 Option C, T9): Ende-zu-Ende-Ablauf des Entwurfsmodells in der isolierten synthetischen Testumgebung
-   (e2e/entwurf-testumgebung.mjs). NUR in diesem Wegwerf-Testserver und seinem Testbau ist ENTWURFSMODELL_AN true (Lade-Haken und
-   Vite-Plugin, e2e/entwurf-freigabe.mjs); im Code bleibt false (Gate G3), einschalten darf nur der Betreiber (H-33).
+   (e2e/entwurf-testumgebung.mjs, seit W28 zurückgenommen, siehe unten: die Datei ist ÜBERSPRUNGEN). NUR in diesem Wegwerf-Testserver
+   und seinem Testbau war ENTWURFSMODELL_AN true (Lade-Haken und Vite-Plugin); im Code bleibt false (Gate G3), einschalten darf nur
+   der Betreiber (H-33).
 
    Ein Raum je Projekt (1024x768): ein für das Entwurfsmodell markierter Betrieb mit veröffentlichter Version 1 des Abnahmemonats;
    Testkraft Ahorn (a1) hat am 20. und 21.11. Frühdienst. Die Tests bauen aufeinander auf (serial):
@@ -13,19 +14,33 @@
       genau eine Mitteilung „Dienstplan geändert“ — axe
    5. Planung: Änderung nach der Freigabe (21.11.) → nur Entwurf
    6. Beschäftigte: 21.11. unverändert Frühdienst (Oberfläche, API, ICS), weiter Version 2, keine neue Mitteilung
+   Ergänzt (W25): 2b Betriebsrat sieht keine Entwürfe (API, Oberfläche) und darf weder Entwurf schreiben noch veröffentlichen;
+   4b Offline-Anzeige der Beschäftigten mit „Veröffentlichter Plan: Stand vom … (Version 2)“; 7 der zweite Betrieb im selben Raum
+   bleibt getrennt (eigene Sicht, eigene Version, kein Schreiben in den ersten).
+   Der Seed belegt keine erledigte Tour vor: das Schließen der Tour kreuzt sich mit dem ersten Entwurfsweg (Befund F-1, behoben).
    Gate wie die übrige Suite (e2e/hilfen.mjs axePruefen: WCAG 2.2 AA, serious/critical rot, keine Ausnahmen).
    Gegen einen fremden Container (Staging-Gate, E2E_EXTERN_ADMIN) gibt es die Testumgebung nicht: dann übersprungen. */
 import { test, expect, anmeldenMitCode, geheZu, axePruefen } from "./hilfen.mjs";
-import { entwurfUmgebung, ENTWURF_PROJEKTE } from "./entwurf-testumgebung.mjs";
-import { ENTWURF_YM, TAG_ENTWURF, TAG_DANACH } from "./entwurf-seed.mjs";
+import { ENTWURF_YM, TAG_ENTWURF, TAG_DANACH, ZWEITER_BETRIEB } from "./entwurf-seed.mjs";
 
-const U = entwurfUmgebung();
+/* W28 (2026-12-03): Die ganze Datei ist übersprungen. Die isolierte Testumgebung, die ENTWURFSMODELL_AN nur im Testprozess
+   einschaltete (zweiter Lade-Haken in e2e/), ist zurückgenommen: Wächter W-1 (pruefungen/intelligence-planer-testumgebung.test.js,
+   docs/acc45/wp19-modul-aktivierung.md) erlaubt genau einen Haken, den der Branchenmodule. Der Ablauf bleibt hier stehen; zum
+   Wiedereinschalten braucht es die Betreiberentscheidung und die Testumgebung aus 21359020. */
+export const UEBERSPRUNGEN_GRUND = "wartet auf Betreiberentscheidung zur Erweiterung von W-1 (zweiter Lade-Haken für ENTWURFSMODELL_AN); "
+  + "Ergebnis vom 03.12. abends: 9/9 grün, axe 0";
+test.skip(true, UEBERSPRUNGEN_GRUND);
+
+/** Ohne Testumgebung gibt es keinen Server mit eingeschaltetem Entwurfsmodell. */
+const U = /** @type {any} */ (null);
+/** Die Projekte, in denen der Ablauf lief (Tablet quer; die Telefonansicht prüft die Spec im selben Raum). */
+const ENTWURF_PROJEKTE = Object.freeze(["1024x768"]);
 test.use({ baseURL: U ? U.basis : undefined });
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
-/** Die axe-Flächen dieser Datei (pruefungen/e2e-entwurf-testumgebung.test.js hält sie eindeutig). */
+/** Die axe-Flächen dieser Datei (pruefungen/entwuerfe-p18-13-seed.test.js hält sie eindeutig). */
 export const ENTWURF_FLAECHEN = Object.freeze(["entwurf-monatsplan", "entwurf-beschaeftigte-vorher", "entwurf-pruefdialog",
-  "entwurf-beschaeftigte-stand", "entwurf-mein-plan-telefon"]);
+  "entwurf-beschaeftigte-stand", "entwurf-mein-plan-telefon", "entwurf-betriebsrat", "entwurf-offline"]);
 
 const DOW = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const MON = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -111,6 +126,7 @@ const fruehdienste = (page) => page.getByText("Frühdienst", { exact: true });
 
 test.describe("P18-13: Entwurfsmodell Ende zu Ende (Testserver mit ENTWURFSMODELL_AN nur im Testprozess)", () => {
   test.beforeEach(async ({}, testInfo) => {
+    test.skip(true, UEBERSPRUNGEN_GRUND);
     test.skip(!U, "Testumgebung des Entwurfsmodells nicht gestartet (fremder Container)");
     test.skip(!ENTWURF_PROJEKTE.includes(testInfo.project.name), "nur 1024x768 (eigener Raum der Testumgebung)");
   });
@@ -156,6 +172,31 @@ test.describe("P18-13: Entwurfsmodell Ende zu Ende (Testserver mit ENTWURFSMODEL
     await expect(page.getByText(/Entwurf · \d+ Änderung/)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Veröffentlichen …" })).toHaveCount(0);
     await axePruefen(page, testInfo, "entwurf-beschaeftigte-vorher");
+  });
+
+  test("2b Betriebsrat sieht keine Entwürfe und darf weder Entwurf schreiben noch veröffentlichen", async ({ page }, testInfo) => {
+    const tokenBr = await apiAnmelden(testInfo, "betriebsrat");
+    const m = await betriebAus(tokenBr);
+    expect(m.entwurfAbweichungen, "keine Entwurfszellen in der Sicht des Betriebsrats").toBeUndefined();
+    expect(m.entwuerfe, "kein Entwurfskopf in der Sicht des Betriebsrats").toBeUndefined();
+    expect(plan(m, TAG_ENTWURF), "veröffentlichter Wert").toBe("F");
+    const mp = await betriebAus(await apiAnmelden(testInfo, "planer"));
+    const vor = mp.entwurfAbweichungen;
+    const schreiben = await api("/api/plan-entwurf", { token: tokenBr, rumpf: { ym: ENTWURF_YM, basisVersion: 1,
+      marke: mp.entwuerfe[ENTWURF_YM].marke, zellen: [{ person: "a1", tag: TAG_DANACH, wert: "-" }] } });
+    expect(schreiben.status, "Entwurf schreiben als Betriebsrat").toBe(403);
+    const frei = await api("/api/plan-veroeffentlichen", { token: tokenBr,
+      rumpf: { ym: ENTWURF_YM, basisVersion: 1, entwurf: mp.entwuerfe[ENTWURF_YM].entwurf, bestaetigt: true } });
+    expect(frei.status, "Veröffentlichen als Betriebsrat").toBe(403);
+    const nach = await betriebAus(await apiAnmelden(testInfo, "planer"));
+    expect(nach.entwurfAbweichungen, "nichts geschrieben").toEqual(vor);
+    expect(nach.freigaben[ENTWURF_YM].stand).toBe(1);
+    await anmeldenMitCode(page, zugang(testInfo, "betriebsrat"));
+    await geheZu(page, "Monatsplan");
+    await expect(page.locator(`[role=gridcell][aria-label*="${fLang(TAG_ENTWURF)} · ${EINHEIT} · "]`).first()).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(/Entwurf · \d+ Änderung/)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Veröffentlichen …" })).toHaveCount(0);
+    await axePruefen(page, testInfo, "entwurf-betriebsrat");
   });
 
   test("3 Leitung gibt frei: Prüfung, Jetzt veröffentlichen → Version 2", async ({ page }, testInfo) => {
@@ -206,6 +247,23 @@ test.describe("P18-13: Entwurfsmodell Ende zu Ende (Testserver mit ENTWURFSMODEL
     await axePruefen(page, testInfo, "entwurf-mein-plan-telefon");
   });
 
+  test("4b Offline-Anzeige: Beschäftigte sehen den veröffentlichten Stand (Version 2)", async ({ page }, testInfo) => {
+    await anmeldenMitCode(page, zugang(testInfo, "mitarbeiter"));
+    await meinPlanListe(page);
+    await expect(page.getByText(STAND_2).first()).toBeVisible();
+    await page.context().setOffline(true);
+    try {
+      const leiste = page.getByRole("status").filter({ hasText: "Keine Verbindung" });
+      await expect(leiste).toBeVisible({ timeout: 10000 });
+      await expect(leiste).toContainText(/Veröffentlichter Plan: Stand vom \d\d\.\d\d\.\d{4}, \d\d:\d\d \(Version 2\)\./);
+      await expect(fruehdienste(page), "der Plan bleibt lesbar").toHaveCount(1);
+      await axePruefen(page, testInfo, "entwurf-offline");
+    } finally {
+      await page.context().setOffline(false);
+    }
+    await expect(page.getByRole("status").filter({ hasText: "Keine Verbindung" })).toHaveCount(0, { timeout: 10000 });
+  });
+
   test("5 Planung ändert nach der Freigabe: 21.11. nur im Entwurf", async ({ page }, testInfo) => {
     await anmeldenMitCode(page, zugang(testInfo, "planer"));
     await rausAmTag(page, TAG_DANACH);
@@ -228,5 +286,32 @@ test.describe("P18-13: Entwurfsmodell Ende zu Ende (Testserver mit ENTWURFSMODEL
     await expect(page.getByText(STAND_2).first()).toBeVisible();
     await expect(fruehdienste(page), "der Frühdienst am 21.11. steht noch").toHaveCount(1);
     await expect(page.getByText("noch nicht veröffentlicht")).toHaveCount(0);
+  });
+
+  test("7 Zweiter Betrieb bleibt getrennt: eigene Sicht und Version, kein Schreiben in den ersten Betrieb", async ({}, testInfo) => {
+    const token2 = await apiAnmelden(testInfo, "planerZwei");
+    const r = await api("/api/bestand", { token: token2 });
+    expect(r.status).toBe(200);
+    const ms = (r.d.bestand || {}).mandanten || [];
+    expect(ms.map((x) => x.id), "nur der eigene Betrieb").toEqual([ZWEITER_BETRIEB]);
+    const m2 = ms[0];
+    expect(m2.personen.map((p) => p.id).sort()).toEqual(["b1", "pl2"]);
+    expect(m2.entwurfAbweichungen || {}, "kein Entwurf des ersten Betriebs").toEqual({});
+    expect(m2.freigaben[ENTWURF_YM].stand, "die Freigabe des ersten Betriebs berührt den zweiten nicht").toBe(1);
+    expect(m2.abweichungen[`b1|${TAG_ENTWURF}`]).toBe("F");
+    /* Die Planung des ersten Betriebs sieht den zweiten nicht. */
+    const t1 = await apiAnmelden(testInfo, "planer");
+    const r1 = await api("/api/bestand", { token: t1 });
+    expect(((r1.d.bestand || {}).mandanten || []).map((x) => x.id)).toEqual(["m-entwurf"]);
+    const vor = r1.d.bestand.mandanten[0].entwurfAbweichungen;
+    /* Schreibprobe: Zellen einer Person des ersten Betriebs über die Sitzung des zweiten — nichts landet im ersten. */
+    const w = await api("/api/plan-entwurf", { token: token2, rumpf: { ym: ENTWURF_YM, basisVersion: 1, marke: null,
+      zellen: [{ person: "a1", tag: TAG_DANACH, wert: "-" }] } });
+    expect(w.status, `Schreibprobe: ${w.text.slice(0, 120)}`).not.toBe(200);
+    const nach = await betriebAus(await apiAnmelden(testInfo, "planer"));
+    expect(nach.entwurfAbweichungen, "Entwurf des ersten Betriebs unverändert").toEqual(vor);
+    expect(nach.freigaben[ENTWURF_YM].stand).toBe(2);
+    const m2n = (await betriebAus(token2));
+    expect(m2n.entwurfAbweichungen || {}).toEqual({});
   });
 });

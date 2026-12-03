@@ -716,8 +716,50 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     Schließen der Tour, dann spiegelt `serverstandNachladen` nur lokal (`App.jsx`). Der verzögerte PUT läuft dann mit dem alten
     Stand und erhält 409 `kernBetroffen`; es erscheint „Gleichzeitig bearbeitet“. Im ersten Lauf gemessen; der Seed setzt deshalb
     `tour: { fertig: true }`.
+  - **F-1 behoben (W25, 2026-12-03).** Ursache: Der POST des Entwurfswegs schreibt den Kern (`entwuerfe`,
+    `entwurfAbweichungen`) und hebt den Stand an. Ein danach gesendeter eigener PUT (ETag von vorher, Kern ebenfalls geändert,
+    z. B. `personen[].tour`) trifft im Drei-Wege-Abgleich (`server/lib/bestand.mjs`) auf Kern gegen Kern. Die Entwurfsmarke ist
+    nicht beteiligt. Behebung im Client: `src/lib/entwurfsweg.js eigenesSpeichernAbschliessen` (SP.schreibenAbschliessen) vor
+    jedem POST in `entwurfSenden`, `zellenSenden` und `entwurfsansicht.js rufen` (Entwurf, Verwerfen, Konflikt lösen, Prüfen,
+    Veröffentlichen). Steht danach noch etwas aus (Konflikt mit einer anderen Person, Netz), geht nichts in den Entwurf
+    (Meldung). Der Server ist unverändert; echte gleichzeitige Bearbeitung ergibt weiter 409.
+    Test: `pruefungen/entwuerfe-p18-13-f1-speicherwarteschlange.test.js` (echter Client gegen echten Handler; vorher 3 von 4 rot).
+    Der Seed setzt keine erledigte Tour mehr; die E2E ist ohne den Umweg grün (ohne Behebung rot mit „Gleichzeitig bearbeitet“).
+    Sofortweg (Entscheidung Koordinator): `sofortweg.js senden` hat dieselbe Vorstufe (`eigenesSpeichernAbschliessen` steht
+    jetzt dort, `entwurfsweg.js` reicht sie weiter); nach „Abwesenheit aufheben“ nur einmal. Test im selben F-1-Testfile
+    (`/api/plan-sofort`, vorher 2 von 2 rot; zwei Personen weiter 409 `kernBetroffen`).
+    **Bekanntes Restrisiko (nicht behoben, Entscheidung Koordinator):** Entsteht WÄHREND des POST (Entwurf oder Sofortweg) eine
+    neue eigene Eingabe, wird die Antwort nur lokal gespiegelt; deren PUT geht mit dem ETag von vor dem POST hinaus und kann
+    weiter mit 409 enden.
+  - **E2E ergänzt (W25), grün 9/9:** 2b Betriebsrat (Zugang `br1`): API ohne Entwurfsfelder, Entwurf schreiben und Veröffentlichen
+    403, Monatsplan ohne Entwurfsleiste, axe `entwurf-betriebsrat`. 4b Offline-Anzeige der Beschäftigten („Keine Verbindung“ mit
+    „Veröffentlichter Plan: Stand vom … (Version 2)“), axe `entwurf-offline`. 7 zweiter Betrieb `m-entwurf-2` im selben Raum
+    (Planung `pl2`): nur eigene Sicht, eigene Version 1 nach der Freigabe des ersten, Schreibprobe auf Personen des ersten ≠ 200.
+    „Konflikt mit einer Sofortänderung“ nur in Einzeltests (Entscheidung Koordinator, keine verstellte Serveruhr in der E2E):
+    `entwuerfe-p18-8a-sofort.test.js` „Entwürfe bleiben; dieselbe Zelle im Entwurf wird beim Veröffentlichen zum Konflikt
+    (2.5)“ (derselbe Tag) und, neu (W25), „Sofortänderung am Vortag einer Entwurfszelle: kein Konflikt, Veröffentlichen auf der
+    neuen Version“ (Folgetag).
   - Der Dateikopf von `src/komponenten/entwurfsansicht.jsx` ist korrigiert („eingehängt“, Zeilenzahl gleich). Kein
     `v4-3b`-Pin erfasst die Datei; alle `v4-3b`-Tests sind grün.
+  - **Stand W28 (2026-12-03 spät): E2E abgeschaltet bis zur Betreiberentscheidung.** Die Testumgebung legte in `e2e/` einen
+    zweiten Lade-Haken an (`entwurf-testfreigabe.mjs` → `./entwurf-testfreigabe-haken.mjs`). Wächter W-1
+    (`pruefungen/intelligence-planer-testumgebung.test.js`, `docs/acc45/wp19-modul-aktivierung.md`) erlaubt genau einen, den der
+    Branchenmodule; der Wächter war damit rot. Zurückgenommen: `e2e/entwurf-testfreigabe(-haken).mjs`, `entwurf-vite.config.mjs`,
+    `entwurf-testumgebung.mjs`, `entwurf-freigabe.mjs`, der fünfte Testserver in `e2e/global-setup.mjs`, der Kindprozess-Teil von
+    `e2e/entwurf-seed.mjs` und `pruefungen/e2e-entwurf-testumgebung.test.js` samt Eintrag in `pruefung:e2e-flaechen`. Die Prüfungen
+    ohne Haken (Schalter im Code aus, Seed, axe-Flächen) stehen jetzt in `pruefungen/entwuerfe-p18-13-seed.test.js`.
+    `e2e/entwurfsmodell-ablauf.spec.mjs` bleibt im Repository und ist ganz mit `test.skip` übersprungen („wartet auf
+    Betreiberentscheidung zur Erweiterung von W-1 (zweiter Lade-Haken für ENTWURFSMODELL_AN); Ergebnis vom 03.12. abends: 9/9 grün,
+    axe 0“). Zum Wiedereinschalten: Betreiberentscheidung zu W-1, dann die Testumgebung aus 21359020 zurückholen.
+    Unverändert bleiben die F-1-Behebung (`entwurfsweg.js`, `entwurfsansicht.js`, `sofortweg.js`) mit ihren Tests und der
+    deterministische Passwort-Test.
+  - **Mutationsbefunde ohne E2E:** M1–M4 bleiben wie in der Tabelle oben dokumentiert. M1, M2a, M3 und M4 fangen Einzeltests.
+    M2b fing nur die E2E und wäre ohne sie ungedeckt. Neu deshalb `pruefungen/entwuerfe-p18-13-m2b-kalenderfeed.test.js`:
+    `feedTermine` auf dem Seed mit Entwurfszellen (je Rolle Beschäftigte, Planung, Leitung, Betriebsrat) und der echte Handler
+    `GET /kalender/feed/<geheim>.ics` mit `entwurfAbweichungen` im Bestand liefern den veröffentlichten Stand: Der Dienst am
+    Entwurfstag bleibt, die Dienstart des Entwurfs erscheint nicht, und an einem veröffentlicht freien Tag kommt kein Dienst hinzu.
+    Mutationsprobe (nicht committet): Liest `kalenderfeed.mjs` die Entwurfszelle vor `dienstAm`, sind 5 von 5 Tests rot. Überlagert
+    `funktionen/kalender.mjs` die Entwurfszellen vor `feedTermine`, ist der Handler-Test rot (1 von 5). Zurückgesetzt sind alle grün.
 
 ### Daneben: B-3 personengebundene Zugänge (WP-18/WP-44) — 4–8 PT
 
