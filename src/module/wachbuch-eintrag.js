@@ -115,14 +115,17 @@ export function WachbuchEintrag({ k }) {
   const modus = tagModus(k.datum, k.heute, { spaet: k.wachbuchNachtragSpaet === true });
   if (!modus) return h("p", null, WACHBUCH_FRIST_HINWEIS);
   const spaet = modus === "nachtrag-spaet";
-  const nurNachtrag = modus === "nachtrag" || spaet;
+  const leitung = k.wachbuchNachtragSpaet === true;
+  /* Leitung ohne Posten am Tag (heute/gestern): nur Nachtragsmodus — wie der Server (wachbuchOhnePostenbindung). */
+  const nurNachtrag = modus === "nachtrag" || spaet || (leitung && !postenObjekte.length);
   const zieleFuer = (objektIdX) => nachtragZiele(k.m, { objektId: objektIdX, datum: k.datum, zugriff: k.wachbuchZugriff || "keiner",
     person: k.person, eigeneEinheit: k.eigeneEinheit || null });
   /* Nachtrag der Leitung (Merker wachbuchNachtragSpaet: Leitung, nicht Demo): ohne Posten-Bindung (wachbuchOhnePostenbindung) — jedes
      Objekt ihrer Sicht mit einem Ursprung am Tag; gewöhnliche Einträge bleiben postengebunden. */
-  const objekte = nurNachtrag && k.wachbuchNachtragSpaet === true ? (Array.isArray(k.m && k.m.objekte) ? k.m.objekte : []).filter((o) => istObjekt(o) && zieleFuer(o.id).length)
+  const objekte = nurNachtrag && leitung ? (Array.isArray(k.m && k.m.objekte) ? k.m.objekte : []).filter((o) => istObjekt(o) && zieleFuer(o.id).length)
     : postenObjekte;
-  if (nurNachtrag && k.wachbuchNachtragSpaet === true && !objekte.length) return h("p", null, "An diesem Tag gibt es keinen Eintrag, zu dem du einen Nachtrag schreiben kannst.");
+  if (nurNachtrag && leitung && !objekte.length && modus !== "eintrag")
+    return h("p", null, "An diesem Tag gibt es keinen Eintrag, zu dem du einen Nachtrag schreiben kannst.");
   if (!objekte.length) return h("p", null, "Eintragen kann, wer an diesem Tag auf einem Posten eines Objekts eingeteilt ist.");
   const ziel = objektId && objekte.some((o) => o.id === objektId) ? objektId : objekte[0].id;
   const ziele = zieleFuer(ziel);
