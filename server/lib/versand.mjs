@@ -81,7 +81,7 @@ import { istProduktion } from "./umgebung.mjs";
 import { sendeMail, anwendungsAdresse } from "./post.mjs";
 import { smtpStatus } from "./post-smtp.mjs";
 import { sendePush } from "./webpush.mjs";
-import { ZUSTELLARTEN, istNotruf } from "./mitteilungen.mjs";
+import { ZUSTELLARTEN, istNotruf, dringendeArt, mailAusgeschlossen } from "./mitteilungen.mjs";
 import { bestandLesenStreng as bestandLesen } from "./bestand.mjs";
 import { hinweis, pushZiel, betrifftEntwurf, backoffPlan, versucheMax, naechsterVersuch,
   kontingente, kontingentTag, naechsterKontingentTag, kanalAus, einzeilig } from "./zustellregeln.mjs";
@@ -202,12 +202,14 @@ export async function pushAbmelden(store, raum, bestand, mandantId, personId, ge
     await store.delete(altPushSchluessel(raum, personId)).catch(() => {});
 }
 
-/** Was die Person für diese Art bekommen möchte (ohne Prüfung der Wege). */
-export function gewuenscht(person, art) {
+/** Was die Person für diese Art bekommen möchte (ohne Prüfung der Wege). P18 I-10: für eine vorläufige
+    Planänderung (`n`) nie Mail, auch wenn die Person Mail für die Art gewählt hat. */
+export function gewuenscht(person, art, n = undefined) {
   const v = ZUSTELLARTEN[art];
   if (!v) return { mail: false, push: false };
   const z = istObjekt(person.zustellung) && istObjekt(person.zustellung[art]) ? person.zustellung[art] : {};
-  return { mail: typeof z.mail === "boolean" ? z.mail : v.mail, push: typeof z.push === "boolean" ? z.push : v.push };
+  const mail = typeof z.mail === "boolean" ? z.mail : v.mail;
+  return { mail: mail && !mailAusgeschlossen(n), push: typeof z.push === "boolean" ? z.push : v.push };
 }
 
 const mailAdresse = (p) => {
@@ -359,7 +361,7 @@ async function kontingentPruefen(store, { raum, m, n, p, kanal, jetzt }) {
       belegt.push({ schluessel: qMarke });
     }
     if (!(await nimm("b", betrieb - reserve)) && !(await nimm("r", reserve))) return nein("zurueck");
-  } else if ((ZUSTELLARTEN[n.art] || {}).dringend) {
+  } else if (dringendeArt(n)) {
     if (!(await nimm(`p-${h(p.id)}:d-${h("ohne")}`, paar))) return nein("person");
     if (!(await nimm("b", betrieb - reserve))) return nein("zurueck");
   } else {
@@ -465,7 +467,7 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
   if (vorher === "gesendet" || vorher === "trocken") return status("uebersprungen", { grund: "altbestand" });
   const erstellt = Date.parse(n.erstellt || "");
   if (!Number.isFinite(erstellt) || jetzt - erstellt > ALTER_MAX_MS) return status("uebersprungen", { grund: "alt" });
-  if (!gewuenscht(p, n.art)[kanal] || kanalAus(p, kanal)) return status("uebersprungen", { grund: "aus" });
+  if (!gewuenscht(p, n.art, n)[kanal] || kanalAus(p, kanal)) return status("uebersprungen", { grund: "aus" });
   if (p.anonym === true) return status("uebersprungen", { grund: "keinWeg" });
   if (betrifftEntwurf(m, n, p)) return status("uebersprungen", { grund: "entwurf" });
 
@@ -518,7 +520,7 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
   const opt = `${h(n.id)}-${kanal}-${idemVersuch}`;
   if (kanal === "mail") {
     const { betreff, text } = mailInhalt(m, n);
-    const r = /** @type {any} */ (await sendeMail(an, betreff, text, { idempotenz: opt, dringend: istNotruf(n) || !!(ZUSTELLARTEN[n.art] || {}).dringend })
+    const r = /** @type {any} */ (await sendeMail(an, betreff, text, { idempotenz: opt, dringend: istNotruf(n) || dringendeArt(n) })
       .catch((e) => ({ ok: false, fehler: String(e), klasse: "temporaer" })));
     if (r.ok) {
       if (!r.trocken) zustellEreignis("mail", "zugestellt");
@@ -535,7 +537,7 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
   const t = hinweis(n);
   /* Nachtrag 2 (F4): Notrufe und dringende Arten mit hoher Dringlichkeit
      (Web Push „Urgency: high“ — das Gerät stellt sie auch im Ruhezustand zu). */
-  const dringend = istNotruf(n) || !!(ZUSTELLARTEN[n.art] || {}).dringend;
+  const dringend = istNotruf(n) || dringendeArt(n);
   const r = /** @type {any} */ (await sendePush(anmeldung, t.titel, t.text, pushZiel(n), { topic: h(n.id), dringend })
     .catch((e) => ({ ok: false, fehler: String(e), klasse: "temporaer" })));
   if (r.ok) {

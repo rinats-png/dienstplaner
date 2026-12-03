@@ -50,7 +50,7 @@ import { fallAusAbwesenheit, svZustaendig, krankSchrittErlaubt, krankmeldungMitt
 import { klaerungFuerRolle, KLAERUNG_ROLLEN } from "./klaerung.mjs";
 import { ausschreibungDerEinheit, eintragDerEinheit, bestandSichtBetreiber, bestandSicht, SICHT_ROLLEN, schichtKontext, schichtPersonSicht, betriebSichtSchicht, OBEN_FELDER,
   betriebSichtVoll, VOLL_BETRIEB, PERSONENFELDER, VOLL_PERSON, zugehoerigkeitsAbschnitte, entwurfLesesicht } from "./sicht.mjs";
-import { ENTWURFSMODELL_AN } from "./entwurfsmodell.mjs";
+import { ENTWURFSMODELL_AN, entwurfsmodellAktiv } from "./entwurfsmodell.mjs";
 
 /* Die Rechtetabelle. Wortgleich zu MATRIX_STD in src/App.jsx — Änderungen
    dort müssen hier nachgezogen werden. */
@@ -1751,7 +1751,11 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
        und nur dem Modulschreibweg übergeben, gespeichert wird sie nie. */
     const moduldatenAusnahme = geschickt && typeof geschickt === "object" && hat(geschickt, "moduldatenAusnahme")
       ? geschickt.moduldatenAusnahme : undefined;
-    const vorgefiltert = mitteilungenVorfiltern(ort.betrieb, geschickt, { planFreigegebenErlaubt: darfPlanFreigeben(rolle) });
+    /* P18 I-10 (E-13): im aktivierten Betrieb `planGeaendert` ohne Planfreigaberecht nur vorläufig. Die Option
+       entwurfsmodellAn ist für Prüfungen; kein HTTP-Weg übergibt sie. */
+    const vorgefiltert = mitteilungenVorfiltern(ort.betrieb, geschickt, { planFreigegebenErlaubt: darfPlanFreigeben(rolle),
+      planGeaendertVorlaeufig: !darfPlanFreigeben(rolle)
+        && entwurfsmodellAktiv(ort.betrieb, hat(optionen, "entwurfsmodellAn") ? optionen.entwurfsmodellAn : ENTWURFSMODELL_AN) });
     if (vorgefiltert.grund) return { verweigert: vorgefiltert.grund };
     geschickt = vorgefiltert.mandant;
 

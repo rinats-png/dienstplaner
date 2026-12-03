@@ -70,13 +70,32 @@ export const notrufJeStunde = () => {
   return Number.isInteger(w) && w >= 1 && w <= 100 ? w : 3;
 };
 
-/* Felder, die nur der Server setzt. */
-const NUR_SERVER = ["wege", "zugestellt", "quelle"];
+/* Felder, die nur der Server setzt. P18 I-10: auch `vorlaeufig` (vorläufige Planänderung, mitteilungenVorfiltern). */
+const NUR_SERVER = ["wege", "zugestellt", "quelle", "vorlaeufig"];
 
 const gleichId = (a, b) => String(a) === String(b);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const ohne = (o, felder) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !felder.includes(k)));
 const kuerzen = (t, n) => String(t ?? "").slice(0, n);
+
+/* P18 I-10 (Betreiberentscheidung E-13): Eine vorläufige Planänderung — `planGeaendert` einer Rolle ohne Planfreigabe
+   im aktivierten Entwurfsmodell — ist nicht dringend und geht ohne Mail; verbindlich mitgeteilt wird mit der
+   Veröffentlichung (plan-mitteilungen.mjs). Das Kennzeichen setzt nur der Server (NUR_SERVER). */
+const istVorlaeufig = (n) => istObjekt(n) && n.art === "planGeaendert" && n.vorlaeufig === true;
+const VORLAEUFIG_TITEL = "Vorläufig: ";
+
+/** Die wirksamen Vorgaben (mail, push, dringend) einer Mitteilung; undefined bei unbekannter Art. */
+export function zustellvorgabe(n) {
+  const v = istObjekt(n) ? ZUSTELLARTEN[n.art] : undefined;
+  if (!v) return undefined;
+  return istVorlaeufig(n) ? { ...v, mail: false, dringend: false } : v;
+}
+
+/** Ist die Mitteilung dringend (nach ihrer Art und dem Vorläufig-Kennzeichen)? */
+export const dringendeArt = (n) => !!(zustellvorgabe(n) || {}).dringend;
+
+/** Wählt die Person Mail für diese Mitteilung, gilt das für eine vorläufige Planänderung nicht. */
+export const mailAusgeschlossen = (n) => istVorlaeufig(n);
 
 /** Ein echter Notruf: eine Mitteilung, die der Server aus einem Notruf
     erzeugt hat (`quelle.art === "notruf"` — `quelle` setzt nie ein Client,
@@ -105,6 +124,7 @@ export function nurVomServer(n) {
  * - neue Notruf-/Tauschmitteilungen: verworfen (der Server erzeugt sie);
  * - neue Mitteilungen der Art `planFreigegeben` ("Der Plan ist verbindlich"): nur von Rollen, die den Plan
  *   verbindlich freigeben dürfen (`planFreigegebenErlaubt`, RB-1), sonst verworfen; ohne die Angabe gilt: nicht erlaubt;
+ * - neue Mitteilungen der Art `planGeaendert` mit `planGeaendertVorlaeufig` (P18 I-10): vorläufig gekennzeichnet;
  * - neue andere: ohne wege/zugestellt/quelle, Titel und Text in den Grenzen
  *   (sonst Absage, wenn `grenzenPruefen`);
  * - bestehende: wege/zugestellt/quelle aus dem gespeicherten Stand; eine
@@ -112,7 +132,8 @@ export function nurVomServer(n) {
  * Fehlt `nachrichten` in der Übermittlung, bleibt sie unangetastet.
  * @returns {{mandant?: any, grund?: string}}
  */
-export function mitteilungenVorfiltern(altM, neuM, { grenzenPruefen = true, planFreigegebenErlaubt = false } = {}) {
+export function mitteilungenVorfiltern(altM, neuM, { grenzenPruefen = true, planFreigegebenErlaubt = false,
+  planGeaendertVorlaeufig = false } = {}) {
   if (!istObjekt(neuM) || !Array.isArray(neuM.nachrichten)) return { mandant: neuM };
   const alt = new Map((Array.isArray(altM && altM.nachrichten) ? altM.nachrichten : [])
     .filter(istObjekt).map((n) => [String(n.id), n]));
@@ -140,6 +161,12 @@ export function mitteilungenVorfiltern(altM, neuM, { grenzenPruefen = true, plan
         return { grund: `Eine Mitteilung braucht einen Titel mit höchstens ${TITEL_MAX} Zeichen.` };
       if (n.text !== undefined && n.text !== null && (typeof n.text !== "string" || n.text.length > TEXT_MAX))
         return { grund: `Der Text einer Mitteilung hat höchstens ${TEXT_MAX} Zeichen.` };
+    }
+    /* P18 I-10 (E-13): im aktivierten Betrieb legt `planGeaendert` verbindlich nur an, wer den Plan freigeben darf;
+       für alle anderen bleibt die Mitteilung erhalten, aber vorläufig (gekennzeichnet, nicht dringend, ohne Mail). */
+    if (n.art === "planGeaendert" && planGeaendertVorlaeufig) {
+      liste.push({ ...ohne(n, NUR_SERVER), titel: kuerzen(VORLAEUFIG_TITEL + n.titel, TITEL_MAX), vorlaeufig: true });
+      continue;
     }
     liste.push(ohne(n, NUR_SERVER));
   }

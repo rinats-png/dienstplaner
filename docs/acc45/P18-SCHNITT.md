@@ -137,8 +137,11 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     Veröffentlichen bleibt als zweite Schicht. Wirkung auch bei aus: Clients legen keine `n-pub-`-Kennung an (kein Treffer in `src/`).
   - **Offene Entscheidung I-10 (Review W6b):** Die Art `planGeaendert` (dringend, Mail und Push) darf heute jede Rolle mit
     Mitteilungsrecht anlegen; nur `planFreigegeben` ist nach RB-1 auf `darfPlanFreigeben` beschränkt. Mit eingeschaltetem
-    Modell bekommt `planGeaendert` eine amtliche Bedeutung. Zu entscheiden: bei an wie `planFreigegeben` nur
-    `darfPlanFreigeben`? Nicht vorweggenommen.
+    Modell bekommt `planGeaendert` eine amtliche Bedeutung. **Entschieden (E-13) und umgesetzt (dunkel):** Im aktivierten
+    Betrieb legt `planGeaendert` verbindlich nur an, wer `darfPlanFreigeben` hat. Alle anderen Rollen nur vorläufig
+    (wie die vorläufige Bestätigung der Schichtverantwortung): Die Mitteilung bleibt erhalten, Titel „Vorläufig: …",
+    Kennzeichen `vorlaeufig` (nur Server), nicht dringend, ohne Mail (`mitteilungen.mjs` zustellvorgabe/dringendeArt,
+    `versand.mjs`, `rechte.mjs`). Test `pruefungen/entwuerfe-p18-i10-plangeaendert.test.js`.
   - **I-11 (Review W6b, für P18-8; gelöst durch P18-5 b unten):** Der Zweig „erste Version“ vergleicht gegen Version 0; wer im Monat
     nur unveränderte Dienste hat, stünde nicht in der Differenz. Mit der Migration (P18-8) fachlich zu klären, ob und an wen
     eine erste Version mitgeteilt wird (heute: Migration ohne Mitteilung).
