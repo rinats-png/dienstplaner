@@ -2345,7 +2345,7 @@ function einheitsbezugVoll(altM, neuM, sitzung, { loeschlauf = false } = {}) {
     /* M-8: dasselbe für das Dienstbuch. */
     if (feld === "dienstbuch" && !loeschlauf && neuM[feld] !== undefined && !Array.isArray(neuM[feld])) {
       const r = dienstbuchVoll(altM, neuM[feld], sitzung);
-      if (r.grund) return { grund: r.grund };
+      if ("grund" in r && r.grund) return { grund: r.grund };
     }
     if (!Array.isArray(neuM[feld])) continue;
     const alt = new Map((Array.isArray(altM[feld]) ? altM[feld] : []).filter((e) => e && typeof e === "object" && kennungGueltig(e.id))
@@ -2385,7 +2385,7 @@ function einheitsbezugVoll(altM, neuM, sitzung, { loeschlauf = false } = {}) {
     /* M-8: auf dem Vollweg nur anhängen (ausgenommen der Löschlauf). */
     if (feld === "dienstbuch" && !loeschlauf) {
       const r = dienstbuchVoll(altM, liste, sitzung);
-      if (r.grund) return { grund: r.grund };
+      if ("grund" in r && r.grund) return { grund: r.grund };
       aus = { ...aus, dienstbuch: r.liste };
       continue;
     }
