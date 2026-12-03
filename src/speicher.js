@@ -2017,7 +2017,7 @@ export async function korrekturAntrag(datum, start, ende, pause, grund) {
  * trotzVormonat: { kategorie, grund } — die ausdrückliche Überstimmung offener oder geänderter Vormonate.
  */
 export async function monatsabschluss(aktion, monat, { grund = "", trotzPrueffaellen = false, exportStand = null, trotzVormonat = null,
-  anlass = "", differenz = null } = {}) {
+  anlass = "", differenz = null, ohneZweiteFreigabe = null } = {}) {
   /* Lohnexport bestätigen (WP-16, Nachtrag dritter Review H-2): der Stand der ausgegebenen Datei. */
   const stand = exportStand && typeof exportStand === "object"
     ? { abdruck: exportStand.abdruck, stand: exportStand.stand, revision: exportStand.revision, zeilen: exportStand.zeilen } : {};
@@ -2026,7 +2026,10 @@ export async function monatsabschluss(aktion, monat, { grund = "", trotzPrueffae
   const a = await fetch("/api/monatsabschluss", { method: "POST", headers: kopf(),
     body: JSON.stringify({ aktion, monat, grund: grund || "", ...(trotzPrueffaellen ? { trotzPrueffaellen: true } : {}), ...stand, ...trotz,
       /* Korrekturrevision (WP-16c): Anlass und die gesehene Differenz (Prüfsumme). */
-      ...(anlass ? { anlass } : {}), ...(differenz ? { differenz } : {}) }) });
+      ...(anlass ? { anlass } : {}), ...(differenz ? { differenz } : {}),
+      /* W9-Lohn 5 Nachtrag: Ausnahmeweg der einzigen freigabeberechtigten Person (der Server zählt selbst). */
+      ...(ohneZweiteFreigabe && typeof ohneZweiteFreigabe.grund === "string"
+        ? { ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: ohneZweiteFreigabe.grund } : {}) }) });
   let d = {};
   try { d = await a.json(); } catch { /* keine Antwort */ }
   if (!a.ok) {

@@ -559,6 +559,10 @@ export function wiederoeffnen(m, r, wer, jetzt, id) {
 /** W9-Lohn 5: Codes der zweiten Freigabe beim ersten Lohnexport (Schalter CENTRIC_LOHN_ZWEITE_FREIGABE). */
 export const ZWEITE_FREIGABE_FEHLT = "ZWEITE_FREIGABE_FEHLT";
 export const ZWEITE_FREIGABE_SELBST = "ZWEITE_FREIGABE_SELBST";
+/** Ausnahmeweg verlangt, aber im Betrieb gibt es mehr als eine freigabeberechtigte Person (oder die bestätigende ist es nicht). */
+export const ZWEITE_FREIGABE_MOEGLICH = "ZWEITE_FREIGABE_MOEGLICH";
+/** Pflichtbegründung des Ausnahmewegs „ohne zweite Freigabe“ (Zeichen). */
+export const OHNE_ZWEITE_FREIGABE_GRUND = Object.freeze({ min: 20, max: 500 });
 
 /**
  * Die Prüfungen vor Freigabe und Bestätigung des Lohnexports: Monat abgeschlossen, noch nicht exportiert, reproduzierbar,
@@ -630,15 +634,28 @@ export function lohnexportFreigeben(m, r, wer, jetzt, id) {
 /**
  * Den Lohnexport eines abgeschlossenen Monats bestätigen — siehe oben. W9-Lohn 5: mit `opt.zweiteFreigabe` braucht der
  * erste Export (Revision 1) die passende Freigabe einer ANDEREN Person (lohnexportFreigeben).
- * @param {{zweiteFreigabe?: boolean}} [opt]
+ * Ausnahmeweg (§5, Koordination): Ist `wer` laut `opt.freigabeBerechtigte` (vom Server gezählt: org.edit, nicht
+ * ausgetreten, nicht anonymisiert) die EINZIGE freigabeberechtigte Person, bestätigt sie selbst — nur mit
+ * `ohneZweiteFreigabe: true` und einer Begründung (OHNE_ZWEITE_FREIGABE_GRUND); Vermerk am Export und im Verlauf.
+ * @param {{zweiteFreigabe?: boolean, freigabeBerechtigte?: string[]}} [opt]
  */
 export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
   const g = exportStandGeprueft(m, r);
   if ("status" in g) return g;
   const { monat, alt, verlauf, abdruck, revision, ex, zeilen, zeilenAbdruck } = g;
   const x = r || {};
-  let freigabe = null;
-  if (opt.zweiteFreigabe === true && revision === 1) {
+  let freigabe = null, ohneZweite = null;
+  if (opt.zweiteFreigabe === true && revision === 1 && x.ohneZweiteFreigabe === true) {
+    const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
+    const liste = Array.isArray(opt.freigabeBerechtigte) ? opt.freigabeBerechtigte.map(String) : [];
+    if (ich === null || liste.length !== 1 || liste[0] !== ich)
+      return { status: 409, code: ZWEITE_FREIGABE_MOEGLICH,
+        grund: "Ohne zweite Freigabe bestätigt nur die einzige freigabeberechtigte Person des Betriebs. Hier gibt es eine weitere — bitte von ihr freigeben lassen." };
+    const g = typeof x.ohneZweiteFreigabeGrund === "string" ? x.ohneZweiteFreigabeGrund.trim() : "";
+    if (g.length < OHNE_ZWEITE_FREIGABE_GRUND.min || g.length > OHNE_ZWEITE_FREIGABE_GRUND.max)
+      return { status: 422, grund: `Ohne zweite Freigabe braucht die Bestätigung eine Begründung (${OHNE_ZWEITE_FREIGABE_GRUND.min}–${OHNE_ZWEITE_FREIGABE_GRUND.max} Zeichen).` };
+    ohneZweite = { grund: g };
+  } else if (opt.zweiteFreigabe === true && revision === 1) {
     const fg = objekt(alt.exportFreigabe) ? alt.exportFreigabe : null;
     if (!fg || fg.abdruck !== abdruck || String(fg.stand) !== String(alt.stand) || fg.zeilen !== zeilenAbdruck)
       return { status: 409, code: ZWEITE_FREIGABE_FEHLT,
@@ -673,11 +690,12 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
       return { status: 422, grund: `Die Begründung braucht ${WIEDEROEFFNEN_GRUND_MIN}–${ABSCHLUSS_GRUND_MAX} Zeichen.` };
     trotzVormonat = { kategorie, offen: vormonate.offen, geaendert: vormonate.geaendert };
   }
-  const ereignis = { id, art: "lohnexport", ...(freigabe ? { freigabe } : {}), am: jetzt.toISOString(), wer: werForm(wer), abdruck, revision, stand: alt.stand,
+  const ereignis = { id, art: "lohnexport", ...(freigabe ? { freigabe } : {}), ...(ohneZweite ? { ohneZweiteFreigabe: ohneZweite } : {}), am: jetzt.toISOString(), wer: werForm(wer), abdruck, revision, stand: alt.stand,
     zeilen: zeilenAbdruck, n: zeilen.length, ...(ex.korrekturZu !== null ? { korrekturZu: ex.korrekturZu } : {}),
     ...(trotzVormonat ? { grund: vormonatGrund, trotzVormonat } : {}) };
   const { exportFreigabe: _fg, ...altOhne } = alt; // eslint-disable-line no-unused-vars
-  const eintrag = { ...(freigabe ? altOhne : alt), revision, lohnexport: { am: ereignis.am, wer: ereignis.wer, ...(freigabe ? { freigabe } : {}), abdruck, revision, stand: alt.stand,
+  const eintrag = { ...(freigabe ? altOhne : alt), revision, lohnexport: { am: ereignis.am, wer: ereignis.wer, ...(freigabe ? { freigabe } : {}),
+    ...(ohneZweite ? { ohneZweiteFreigabe: true } : {}), abdruck, revision, stand: alt.stand,
     zeilen: zeilenAbdruck, n: zeilen.length, ...(ex.korrekturZu !== null ? { korrekturZu: ex.korrekturZu } : {}),
     ...(trotzVormonat ? { trotzVormonat } : {}) }, verlauf: [...verlauf, ereignis] };
   return { ereignis, eintrag, mandant: { ...m, [ABSCHLUSS_FELD]: { ...m[ABSCHLUSS_FELD], [monat]: eintrag } } };

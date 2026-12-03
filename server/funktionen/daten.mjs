@@ -7,7 +7,7 @@ import { ereignis } from "../lib/gesund-zaehler.mjs";
 import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT } from "../lib/bestandgroesse.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
-  wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht,
+  wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht, freigabeBerechtigte,
   entwurfsmodellVerwerfen, darfPlanFreigeben } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
@@ -151,7 +151,7 @@ const STEMPEL_WIEDERHOLUNGEN = 3;
    seiner Kennung (mandantId), nicht mit seiner Position (Review L5). */
 /** Die Felder des Rumpfs von POST /api/monatsabschluss, die die Funktionen in lib/monatsabschluss.mjs lesen dürfen. */
 const MONATSABSCHLUSS_RUMPF = Object.freeze(["monat", "grund", "anlass", "trotzPrueffaellen", "abdruck", "zeilen", "stand", "revision",
-  "trotzVormonat", "vormonatKategorie", "vormonatGrund", "differenz"]);
+  "trotzVormonat", "vormonatKategorie", "vormonatGrund", "differenz", "ohneZweiteFreigabe", "ohneZweiteFreigabeGrund"]);
 /* Auflage A3 (Sicherheitsreview 181b4fe): Der Betriebsteil war `mandantId ?? betrieb` — eine Kennung „1" und die
    Position 1 einer Sitzung ohne Kennung ergaben denselben Text (betriebIdGueltig erlaubt Ziffern). Jetzt eindeutig:
    eine Position ist immer eine Ziffernfolge (sonst „z:"), eine Kennung, die selbst nur aus Ziffern besteht oder ein
@@ -3197,7 +3197,8 @@ async function behandeln(req, context, ctx) {
       };
       const rechnenRoh = (m) => (aktionM === "abschliessen"
         ? abschliessen(m, rumpfM, werM, new Date(), idM, heuteBerlin())
-        : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM, { zweiteFreigabe: zweiteFreigabeAn() })
+        : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM,
+          { zweiteFreigabe: zweiteFreigabeAn(), freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) })
           : aktionM === "lohnexport-freigeben" ? lohnexportFreigeben(m, rumpfM, werM, new Date(), idM)
           : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM)
             : aktionM === "korrektur-freigeben" ? korrekturFreigeben(m, rumpfM, werM, new Date(), idM, heuteBerlin())

@@ -272,6 +272,19 @@ export function abschlussRecht(rolle, aktion) {
   return false;
 }
 
+/**
+ * W9-Lohn 5 Nachtrag: Wer im Betrieb den Lohnexport freigeben darf — Personen mit dem Recht der Bestätigung (org.edit),
+ * nicht ausgetreten (Austritt vor heute), nicht anonymisiert. Grundlage des Ausnahmewegs „ohne zweite Freigabe“.
+ * @param {any} m  @param {string} heute "JJJJ-MM-TT"  @returns {string[]}
+ */
+export function freigabeBerechtigte(m, heute) {
+  return (Array.isArray(m && m.personen) ? m.personen : [])
+    .filter((p) => p && typeof p === "object" && p.id !== undefined && p.id !== null && !p.anonym
+      && !(typeof p.austritt === "string" && p.austritt && p.austritt.slice(0, 10) < heute)
+      && abschlussRecht(p.rolle, "lohnexport"))
+    .map((p) => String(p.id));
+}
+
 /* Was eine beschäftigte Person am Betrieb ändern darf: ihre eigenen
    Anliegen in den Feldern anfragen, erfassung, nachrichten, wuensche,
    einspruenge, urlaubsrunde und ausschreibungen, dazu neue eigene

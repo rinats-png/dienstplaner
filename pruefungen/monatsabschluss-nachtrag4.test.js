@@ -204,7 +204,7 @@ describe("A-2: Rückfrage nennt die Vormonate, Oberfläche überträgt die Über
   });
   it("Oberfläche: Bestätigen schickt die Überstimmung; speicher.js überträgt sie; Fehler tragen die Vormonate", async () => {
     const app = appQuelle();
-    expect(app).toMatch(/SP\.monatsabschluss\("lohnexport", monat, \{ exportStand, trotzVormonat \}\)/);
+    expect(app).toMatch(/SP\.monatsabschluss\("lohnexport", monat, \{ exportStand, trotzVormonat, ohneZweiteFreigabe \}\)/);
     const sp = await readFile(path.join(process.cwd(), "src/speicher.js"), "utf8");
     expect(sp).toMatch(/trotzVormonat: true, vormonatKategorie: trotzVormonat\.kategorie, vormonatGrund: trotzVormonat\.grund/);
     expect(sp).toMatch(/f\.vormonate = d\.vormonate \|\| null/);

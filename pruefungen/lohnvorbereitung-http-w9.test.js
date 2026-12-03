@@ -473,3 +473,79 @@ describe("W9-Lohn 5: zweite Freigabe beim ersten Lohnexport", { timeout: 180000 
     expect([ex.status, ex.code]).toEqual([409, "ZWEITE_FREIGABE_FEHLT"]);
   });
 });
+
+/* W9-Lohn 5 Nachtrag (Koordination, §5 Ausnahmeweg): Gibt es im Betrieb nur EINE freigabeberechtigte Person (org.edit, nicht
+   ausgetreten, nicht anonymisiert), bestätigt sie selbst — nur ausdrücklich, mit Begründung (20–500 Zeichen) und Vermerk
+   „ohne zweite Freigabe“. Der Server zählt selbst; kein stilles Durchwinken. */
+describe("W9-Lohn 5 Nachtrag: einzige freigabeberechtigte Person", { timeout: 180000 }, () => {
+  const OKT = "2026-10";
+  const TROTZ = { trotzVormonat: true, vormonatKategorie: "vor_inbetriebnahme", vormonatGrund: "Vormonate ohne Zeitdaten vor dem Start" };
+  const GRUND = "Kleinbetrieb, nur eine Leitung mit Freigaberecht vorhanden";
+  const post = (t, rumpf) => anfrage("monatsabschluss", { token: t, rumpf: { monat: OKT, ...rumpf } });
+  const stand = async (t) => {
+    const FL = await import("../src/lib/fachlogik.js");
+    return FL.lohnexportStand((await anfrage("bestand", { methode: "GET", token: t })).bestand.mandanten[0], OKT);
+  };
+  const mitL2 = (f) => { const m = betrieb(); m.personen = m.personen.map((p) => p.id === "l2" ? f(p) : p); return m; };
+  const allein = async (raum, m) => {
+    await raumMit(raum, m);
+    const tL1 = await token("l1", raum);
+    expect((await post(tL1, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
+    return { tL1, s: await stand(tL1) };
+  };
+
+  it("zwei Leitungen: der Ausnahmeweg gilt nicht (409), nichts bestätigt", async () => {
+    process.env.CENTRIC_LOHN_ZWEITE_FREIGABE = "true";
+    const raum = "w9-allein-zwei";
+    const { tL1, s } = await allein(raum, betrieb());
+    const r = await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: GRUND });
+    expect([r.status, r.code]).toEqual([409, "ZWEITE_FREIGABE_MOEGLICH"]);
+    expect((await mandant(raum)).monatsabschluss[OKT].lohnexport).toBeUndefined();
+  });
+
+  it("nur eine Leitung: ohne ausdrückliche Angabe weiter 409; Begründung zu kurz 422; mit Begründung 200 und Vermerk", async () => {
+    process.env.CENTRIC_LOHN_ZWEITE_FREIGABE = "true";
+    const raum = "w9-allein-eine";
+    const { tL1, s } = await allein(raum, mitL2((p) => ({ ...p, rolle: "planer" })));
+    expect((await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ })).code).toBe("ZWEITE_FREIGABE_FEHLT");
+    expect((await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: "true", ohneZweiteFreigabeGrund: GRUND })).code)
+      .toBe("ZWEITE_FREIGABE_FEHLT");
+    expect((await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: "zu kurz" })).status).toBe(422);
+    expect((await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: "x".repeat(501) })).status).toBe(422);
+    const ok = await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: `  ${GRUND}  ` });
+    expect(ok.status, ok.roh).toBe(200);
+    const e = (await mandant(raum)).monatsabschluss[OKT];
+    expect(e.lohnexport.ohneZweiteFreigabe).toBe(true);
+    expect(e.lohnexport.freigabe).toBeUndefined();
+    expect(e.verlauf.at(-1)).toMatchObject({ art: "lohnexport", ohneZweiteFreigabe: { grund: GRUND } });
+    const FL = await import("../src/lib/fachlogik.js");
+    expect(FL.OHNE_ZWEITE_FREIGABE_TEXT).toBe("ohne zweite Freigabe");
+  });
+
+  it("die zweite Leitung ist ausgetreten oder anonymisiert: zählt nicht — der Ausnahmeweg gilt", async () => {
+    process.env.CENTRIC_LOHN_ZWEITE_FREIGABE = "true";
+    for (const [raum, f] of [["w9-allein-aus", (p) => ({ ...p, austritt: "2025-12-31" })], ["w9-allein-anon", (p) => ({ ...p, anonym: true })]]) {
+      const { tL1, s } = await allein(raum, mitL2(f));
+      const ok = await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: GRUND });
+      expect(ok.status, `${raum} ${ok.roh}`).toBe(200);
+    }
+  });
+
+  it("die einzige Person ist nicht die, die bestätigt (Planung mit org.edit gibt es nicht): 403 vor allem", async () => {
+    process.env.CENTRIC_LOHN_ZWEITE_FREIGABE = "true";
+    const raum = "w9-allein-planer";
+    await allein(raum, mitL2((p) => ({ ...p, rolle: "planer" })));
+    const tP = await token("p1", raum);
+    expect((await post(tP, { aktion: "lohnexport", ...(await stand(tP)), ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: GRUND })).status).toBe(403);
+  });
+
+  it("Schalter aus: die Angabe ändert nichts — kein Vermerk", async () => {
+    const raum = "w9-allein-dunkel";
+    const { tL1, s } = await allein(raum, mitL2((p) => ({ ...p, rolle: "planer" })));
+    const ok = await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: GRUND });
+    expect(ok.status, ok.roh).toBe(200);
+    const e = (await mandant(raum)).monatsabschluss[OKT];
+    expect(e.lohnexport.ohneZweiteFreigabe).toBeUndefined();
+    expect(e.verlauf.at(-1).ohneZweiteFreigabe).toBeUndefined();
+  });
+});
