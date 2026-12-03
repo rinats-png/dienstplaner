@@ -1,5 +1,5 @@
 {
-  "_hinweis": "Erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs (websitePreise, FREIGABE_STAND, Paketzustand, Leistungszeilen). Nicht von Hand ändern.",
+  "_hinweis": "Erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs (websitePreise, FREIGABE_STAND, Paketzustand, Leistungszeilen) und dem Paketumfang der Registry. Nicht von Hand ändern.",
   "version": "2026-12-03",
   "gueltigAb": "2026-12-03",
   "tarife": {
@@ -109,7 +109,30 @@
         "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
         "id": "sicherheit",
         "preis": 79,
-        "enthaelt": []
+        "enthaelt": [],
+        "umfang": {
+          "verfuegbar": "Standortprüfung beim Stempeln und branchentypische Vorlagen für interne Vorgaben.",
+          "module": [
+            {
+              "id": "posten",
+              "name": "Objektbezogene Posten",
+              "beschreibung": "Objekte mit Posten, Sollbesetzung und Anforderungen je Posten; Einteilung auf Posten.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "wachbuch",
+              "name": "Wachbuch",
+              "beschreibung": "Fortlaufende Einträge je Objekt mit Datum und Uhrzeit (Vorkommnisse, Kontrollgänge, Übergaben, Hinweise); gespeicherte Einträge bleiben unverändert.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "objektbericht",
+              "name": "Objektbericht",
+              "beschreibung": "Bericht je Objekt und Zeitraum für den Auftraggeber: Soll- und Ist-Besetzung der Posten und die Wachbuchereignisse mit Datum, Uhrzeit und Art (ohne Text, ohne Namen).",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
       },
       {
         "stufe": "technisch verfügbar",
@@ -117,7 +140,24 @@
         "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
         "id": "pflege",
         "preis": 39,
-        "enthaelt": []
+        "enthaelt": [],
+        "umfang": {
+          "verfuegbar": "Fachkraftquote je Dienst und Übergabeprotokoll.",
+          "module": [
+            {
+              "id": "bereichsplan",
+              "name": "Bereichs- und Wachabteilungsplanung",
+              "beschreibung": "Zuordnung der Personen eines Dienstes zu Bereichen (Tageseinsatzplan) mit Besetzung je Bereich.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "pflegequal",
+              "name": "Pflegequalifikationen",
+              "beschreibung": "Qualifikationsniveaus und Betreuungskräfte nach § 43b SGB XI in der Besetzung je Dienst.",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
       },
       {
         "stufe": "technisch verfügbar",
@@ -127,7 +167,36 @@
         "preis": 129,
         "enthaelt": [
           "pflege"
-        ]
+        ],
+        "umfang": {
+          "verfuegbar": "Übergabeprotokoll und Fachkraftquote je Dienst.",
+          "module": [
+            {
+              "id": "bereitschaftsdienst",
+              "name": "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
+              "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Die Prüfung einer wöchentlichen Höchstarbeitszeit ist vorbereitet; ihre Grenze ist in der Oberfläche noch nicht einstellbar.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "geteilterdienst",
+              "name": "Geteilte Dienste",
+              "beschreibung": "Dienste mit zwei Abschnitten: zweiter Abschnitt je Dienstart, Ruhezeit ab Ende des zweiten Abschnitts (Hinweis). Die Prüfung einer Höchstspanne ist vorbereitet; ihre Grenze ist in der Oberfläche noch nicht einstellbar.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "funktionsdienst",
+              "name": "Funktionsdienste",
+              "beschreibung": "Funktionsbereiche (etwa OP, Anästhesie, Endoskopie) mit eigener Besetzung und Qualifikation.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "rotation",
+              "name": "Rotationen",
+              "beschreibung": "Geplante Wechsel von Personen zwischen Einheiten über Zeiträume (Einsatzrotation).",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
       },
       {
         "stufe": "technisch verfügbar",
@@ -135,7 +204,30 @@
         "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
         "id": "industrie",
         "preis": 59,
-        "enthaelt": []
+        "enthaelt": [],
+        "umfang": {
+          "verfuegbar": "",
+          "module": [
+            {
+              "id": "anlagen",
+              "name": "Anlagenbindung",
+              "beschreibung": "Anlagen als Einsatzort mit Mindestbesetzung und Laufzeitkalender.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "maschinenqual",
+              "name": "Maschinenqualifikationen",
+              "beschreibung": "Qualifikationsmatrix Person × Anlage mit Ablauf und Unterweisung.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "kontimodelle",
+              "name": "Kontischichtmodelle mit Stufenversatz",
+              "beschreibung": "Assistent für Schichtgruppen, Versatz und Jahresarbeitszeit im kontinuierlichen Betrieb.",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
       }
     ]
   },
