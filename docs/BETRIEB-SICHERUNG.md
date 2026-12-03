@@ -147,11 +147,31 @@ nur als Datei, nie als Argument; eigenes kurzlebiges GNUPGHOME, kein Zwischenspe
    `data/`). Wird er ersetzt, bleiben die alten Kopien nur mit dem alten Schlüssel lesbar — alten Eintrag erst löschen, wenn
    keine Kopie mit ihm mehr existiert.
 3. Täglicher Lauf: in der Konfiguration `LOKAL_VERSCHLUESSELN=ja` (Vorgabe `nein`). Ab dann liegt jede neue lokale Kopie nur
-   noch verschlüsselt; restic sichert vorher unverändert den Klartext-Pfad (die Probe hängt daran).
-4. Rückwegkopien vor Deployments: statt `cp -a data data.vor-<anlass>-<UTC>` →
-   `kopien-verschluesseln.sh verschluesseln data data.vor-<anlass>-<UTC>.tar.gpg` (ebenso `zustand`, `.env`,
-   `compose.override.yml`). Zurück: `kopien-verschluesseln.sh entschluesseln <kopie>.tar.gpg <neues-verzeichnis>`, dann wie
-   bisher an die Stelle legen. Rotation (Vorschlag, Konzept S-1): die jüngsten 3 je Art, höchstens 14 Tage —
+   noch verschlüsselt; restic sichert vorher unverändert den Klartext-Pfad (die Probe hängt daran). Scheitert das
+   Verschlüsseln (Schritt 6a), bleibt die Sicherung außer Haus gültig: Warnung im Log und im Erfolgs-Ping, `status.json`
+   `"lokal":"fehler-verschluesselung"` (sonst `verschluesselt` bzw. `klartext`), der Klartext dieser Kopie bleibt, Schritt 7
+   dünnt trotzdem aus (Klartext-Verzeichnisse und `.tar.gpg` je auf `LOKAL_BEHALTEN`). Nach einer solchen Warnung den
+   Schlüssel prüfen (Modus 600, Länge) und die Klartextkopie nach dem nächsten guten Lauf von Hand entfernen.
+4. Rückwegkopien vor Deployments: der Rückwegsatz (`data`, `zustand`, `.env`, `compose.override.yml` falls vorhanden) bei
+   gestopptem Dienst mit `deploy/rueckweg-sichern.sh` statt `cp -a`:
+
+       <deploy>/rueckweg-sichern.sh sichern            # gibt den Stempel aus, z. B. 20261203T140000Z
+       # → data.vor-<ST>.tar.gpg, zustand.vor-<ST>.tar.gpg, .env.vor-<ST>.tar.gpg, compose.override.yml.vor-<ST>.tar.gpg
+
+   `<deploy>` ist das Verzeichnis mit den Deploy-Skripten. Das Werkzeug wird neben dem Skript unter
+   `sicherung/kopien-verschluesseln.sh` erwartet; liegt es woanders (z. B. `~/centric-sicherung/`), setzt man
+   `CENTRIC_KOPIEN_WERKZEUG` auf seinen Pfad (gilt auch für `deploy.sh`). Jeder Teil hat seine Gegenprobe; scheitert einer, entfernt der Lauf alle Teile dieses Stempels (Originale unberührt, nie
+   überschrieben). `deploy.sh` legt seine `.env.vor-deploy-<UTC>` verschlüsselt als `.tar.gpg` an, sobald
+   `CENTRIC_KOPIEN_SCHLUESSEL` gesetzt ist (leer: Klartext wie bisher).
+   **Rückweg** — entpacken in ein NEUES Verzeichnis, dann tauschen (Dienst gestoppt):
+
+       <deploy>/rueckweg-sichern.sh entpacken --stempel <ST> --nach /opt/apps/centric-dienstplanung/rueckweg-<ST>
+       cd /opt/apps/centric-dienstplanung
+       mv data data.defekt-<UTC> && mv rueckweg-<ST>/data data          # ebenso zustand, .env, compose.override.yml
+       docker compose up -d && rmdir rueckweg-<ST>                       # .defekt-* erst nach Prüfung entfernen
+
+   Einzelne Datei (z. B. die `.env` aus `deploy.sh`): `kopien-verschluesseln.sh entschluesseln <kopie>.tar.gpg <neues-verz>`.
+   Rotation (Vorschlag, Konzept S-1): die jüngsten 3 je Art, höchstens 14 Tage —
    `kopien-verschluesseln.sh aufraeumen --verzeichnis /opt/apps/centric-dienstplanung --muster 'data.vor-*.tar.gpg'
    --behalten 3 --hoechstalter-tage 14` (Vorschau; löschen nur mit `--ausfuehren`, erst nach Freigabe).
 5. Probe-Restore auf einer Kopie: `kopien-verschluesseln.sh pruefen <kopie>.tar.gpg`, dann `entschluesseln` in ein leeres
@@ -159,8 +179,12 @@ nur als Datei, nie als Argument; eigenes kurzlebiges GNUPGHOME, kein Zwischenspe
 6. **Unverschlüsselte Altkopien** (`~/sicherung/lokal/centric-sicherung-*`, `~/sicherungen-h8`, `*.vor-*`) bleiben, bis ihr
    verschlüsselter Ersatz geprüft ist und der Betreiber die erste Entfernung freigibt (S-6, S-10).
 
-Nachweis: `pruefungen/sicherung-kopien-verschluesseln.test.js` (Schlüsselmodus, kein Klartext, Probe-Restore byte-gleich,
-falscher Schlüssel und veränderte Datei abgewiesen ohne Teilinhalt, keine Restdateien, Rotation nur mit `--ausfuehren`).
+Nachweis: `pruefungen/sicherung-kopien-verschluesseln.test.js` (Schlüsselmodus und -lage, kein Klartext, Probe-Restore
+byte-gleich, falscher Schlüssel und veränderte Datei abgewiesen ohne Teilinhalt, TMPDIR danach leer und kein gpg-agent mehr,
+Rotation nur mit `--ausfuehren`, NUL-getrennt), `pruefungen/sicherung-lokal-verschluesselt.test.js` (Schritt 6a Ende zu Ende
+gegen Stubs, auch der Fehlerpfad), `pruefungen/rueckweg-sichern.test.js` (Rückwegsatz sichern/entpacken),
+`pruefungen/deploy-automatik.test.js` (verschlüsselte `.env`-Kopie), CI `deploy/sicherung/ci/ende-zu-ende.sh` T19 (echtes
+Bild und restic).
 
 ## 3. Alarm erhalten — was tun
 

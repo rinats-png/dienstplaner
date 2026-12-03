@@ -59,6 +59,9 @@
 #    CENTRIC_ZUSTAND_PFAD  ($CENTRIC_VERZ/zustand) Schlüsselepoche, nie sichern
 #    CENTRIC_WARTEZEIT     (150, mindestens 90)   CENTRIC_TAKT (2)
 #    CENTRIC_DEPLOY_BEHALTEN  (5) vollständige Sicherungen, die bleiben
+#    CENTRIC_KOPIEN_SCHLUESSEL  (leer) gesetzt: die vorige .env nur verschlüsselt als
+#                          .env.vor-deploy-<UTC>.tar.gpg (S-6, sicherung/kopien-verschluesseln.sh,
+#                          Werkzeug abweichend: CENTRIC_KOPIEN_WERKZEUG); leer: Klartext-Kopie wie bisher
 #
 #  Rückgabe: 0 ausgeliefert (oder Trockenlauf in Ordnung) · 1 fehlgeschlagen,
 #  R0 bzw. Rücksprung erfolgt · 2 Aufruf · 3 gesperrt · 4 nicht freigegeben,
@@ -216,7 +219,14 @@ fi
 
 bisher="$(env_wert "$envdatei" IMAGE_DIGEST)"
 stempel="$(date -u +%Y%m%dT%H%M%SZ)"
-env_kopie="$envdatei.vor-deploy-$stempel"
+KOPIEN_SCHLUESSEL="${CENTRIC_KOPIEN_SCHLUESSEL:-}"
+KOPIEN_WERKZEUG="${CENTRIC_KOPIEN_WERKZEUG:-$FREIGABE_SKRIPT_VERZ/sicherung/kopien-verschluesseln.sh}"
+if [[ -n "$KOPIEN_SCHLUESSEL" ]]; then
+  env_kopie="$envdatei.vor-deploy-$stempel.tar.gpg"
+  [[ -f "$KOPIEN_WERKZEUG" ]] || abbruch 4 "CENTRIC_KOPIEN_SCHLUESSEL gesetzt, aber Werkzeug fehlt: $KOPIEN_WERKZEUG"
+else
+  env_kopie="$envdatei.vor-deploy-$stempel"
+fi
 BEHALTEN="${CENTRIC_DEPLOY_BEHALTEN:-5}"
 if [[ ! "$BEHALTEN" =~ ^[0-9]+$ ]] || ((BEHALTEN < 1)); then
   abbruch 2 "CENTRIC_DEPLOY_BEHALTEN=$BEHALTEN — mindestens 1"
@@ -445,7 +455,13 @@ if awk -v f="$platz_frei" -v g="$platz_gesamt" -v p="$krit_pz" -v m="$krit_mb" \
 fi
 
 # --- 5. .env: nur IMAGE_DIGEST ------------------------------------------
-cp -p "$envdatei" "$env_kopie" || alt_wieder_starten ".env-Kopie scheiterte"
+if [[ -n "$KOPIEN_SCHLUESSEL" ]]; then
+  # S-6: verschlüsselt, mit Gegenprobe; zurück: kopien-verschluesseln.sh entschluesseln <kopie> <neues-verz>
+  bash "$KOPIEN_WERKZEUG" verschluesseln --schluessel "$KOPIEN_SCHLUESSEL" "$envdatei" "$env_kopie" ||
+    alt_wieder_starten ".env-Kopie (verschlüsselt) scheiterte"
+else
+  cp -p "$envdatei" "$env_kopie" || alt_wieder_starten ".env-Kopie scheiterte"
+fi
 neu="$(mktemp "$CENTRIC_VERZ/.env.neu.XXXXXX")" || alt_wieder_starten "mktemp scheiterte"
 trap 'rm -f "$neu"' EXIT
 chmod 600 "$neu" || alt_wieder_starten "chmod scheiterte"

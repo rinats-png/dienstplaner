@@ -47,6 +47,7 @@ STATUS_DATEI=""
 LETZTE_DATEI=""
 WERKZEUG_FEHLER=""
 BACKUP_JSON=""
+LOKAL_STAND="klartext"   # S-6: klartext | verschluesselt | fehler-verschluesselung (status.json „lokal“)
 
 # beenden wird über trap aufgerufen
 # shellcheck disable=SC2317,SC2329
@@ -70,8 +71,8 @@ trap beenden EXIT
 
 status_schreiben() {
   local dauer=$(($(date +%s) - START_S))
-  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"sicherung","zeit":"%s","ergebnis":"%s","schritt":"%s","sicherung":"%s","dateien":%d,"bytes":%d,"snapshot_id":"%s","daten_hinzugefuegt":%d,"dauer_s":%d,"bild":"%s"}' \
-    "$START_ISO" "$1" "$SCHRITT" "$SICHERUNG_NAME" "$DATEIEN" "$BYTES" "$SNAPSHOT_ID" "$DATEN_HINZU" "$dauer" "${CENTRIC_PROD_IMAGE##*@}")"
+  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"sicherung","zeit":"%s","ergebnis":"%s","schritt":"%s","sicherung":"%s","dateien":%d,"bytes":%d,"snapshot_id":"%s","daten_hinzugefuegt":%d,"dauer_s":%d,"bild":"%s","lokal":"%s"}' \
+    "$START_ISO" "$1" "$SCHRITT" "$SICHERUNG_NAME" "$DATEIEN" "$BYTES" "$SNAPSHOT_ID" "$DATEN_HINZU" "$dauer" "${CENTRIC_PROD_IMAGE##*@}" "$LOKAL_STAND")"
 }
 
 konfig_pruefen
@@ -180,12 +181,19 @@ restic_lauf check --read-data-subset "$CHECK_ANTEIL"
 # Erst nach restic (das den Klartext-Pfad …/lokal/centric-sicherung-<UTC> sichert, die Probe hängt daran).
 # Die Gegenprobe macht kopien-verschluesseln.sh; nur wenn sie besteht, fällt der Klartext dieser Kopie.
 # Ältere Klartext-Kopien bleiben bis zur Freigabe (S-6/S-10) und unterliegen weiter LOKAL_BEHALTEN.
+# Scheitert das Verschlüsseln (W14 L-4), ist die Sicherung außer Haus trotzdem gültig: Warnung, status.json „lokal“:
+# „fehler-verschluesselung“, der Klartext dieser Kopie bleibt, Schritt 7 läuft weiter.
 if [[ "$LOKAL_VERSCHLUESSELN" == "ja" ]]; then
   SCHRITT="lokal-verschluesseln"
-  "$SICHERUNG_VERZ/kopien-verschluesseln.sh" verschluesseln --schluessel "$KOPIEN_SCHLUESSEL" \
-    "$LOKAL_ZIEL/$SICHERUNG_NAME" "$LOKAL_ZIEL/$SICHERUNG_NAME.tar.gpg"
-  rm -rf -- "${LOKAL_ZIEL:?}/$SICHERUNG_NAME"
-  log "lokale Kopie verschlüsselt: $SICHERUNG_NAME.tar.gpg (Klartext entfernt)"
+  if bash "$SICHERUNG_VERZ/kopien-verschluesseln.sh" verschluesseln --schluessel "$KOPIEN_SCHLUESSEL" \
+    "$LOKAL_ZIEL/$SICHERUNG_NAME" "$LOKAL_ZIEL/$SICHERUNG_NAME.tar.gpg"; then
+    rm -rf -- "${LOKAL_ZIEL:?}/$SICHERUNG_NAME"
+    LOKAL_STAND="verschluesselt"
+    log "lokale Kopie verschlüsselt: $SICHERUNG_NAME.tar.gpg (Klartext entfernt)"
+  else
+    LOKAL_STAND="fehler-verschluesselung"
+    log "WARNUNG: lokale Kopie nicht verschlüsselt — Klartext $SICHERUNG_NAME bleibt; Sicherung außer Haus gültig"
+  fi
 fi
 
 # --- 7. lokale Kopien ausdünnen ------------------------------------------
@@ -214,6 +222,6 @@ status_schreiben "ok"
 status_ablegen "$LETZTE_DATEI" "$(printf '{"zeit":"%s","dateien":%d,"bytes":%d,"snapshot_id":"%s"}' \
   "$START_ISO" "$DATEIEN" "$BYTES" "$SNAPSHOT_ID")"
 log "Sicherung außer Haus vollständig: $SICHERUNG_NAME, $DATEIEN Dateien, $BYTES Bytes, Snapshot $SNAPSHOT_ID, $(($(date +%s) - START_S)) s"
-ping_senden "$ALARM_PING_URL" "" "centric-sicherung ok: $DATEIEN dateien, $BYTES bytes, snapshot $SNAPSHOT_ID" ||
+ping_senden "$ALARM_PING_URL" "" "centric-sicherung ok: $DATEIEN dateien, $BYTES bytes, snapshot $SNAPSHOT_ID, lokal $LOKAL_STAND" ||
   log "WARNUNG: Erfolgs-Ping fehlgeschlagen — der Totmannschalter wird Alarm geben"
 exit 0

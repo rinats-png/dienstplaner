@@ -13,7 +13,7 @@
      K7  sicherung-ausser-haus.sh: LOKAL_VERSCHLUESSELN=ja verschlüsselt die neue lokale Kopie nach dem restic-Lauf und
          entfernt dann ihren Klartext; Vorgabe nein (heutiges Verhalten); Altkopien bleiben bis zur Freigabe.
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { mkdtemp, rm, mkdir, writeFile, readFile, readdir, stat, chmod } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -21,9 +21,10 @@ import path from "node:path";
 
 const SKRIPT = path.resolve("deploy/sicherung/kopien-verschluesseln.sh");
 const GEHEIM = "Klartext-Marke-Personalnummer-4711";
-let wurzel, schluessel;
+let wurzel, konfig, temp, schluessel;
+/* W14 L-1/I-2: jeder Lauf mit eigenem TMPDIR — danach leer, kein gpg-agent mehr. */
 const lauf = (...args) => {
-  const r = spawnSync("bash", [SKRIPT, ...args], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+  const r = spawnSync("bash", [SKRIPT, ...args], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TMPDIR: temp } });
   return { code: r.status, aus: `${r.stdout}${r.stderr}` };
 };
 const quelle = async (name) => {
@@ -46,10 +47,17 @@ const baum = async (d, pre = "") => {
 
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-kopien-"));
-  await mkdir(path.join(wurzel, "config"), { mode: 0o700 });
-  schluessel = path.join(wurzel, "config", "kopien.schluessel");
+  konfig = await mkdtemp(path.join(tmpdir(), "centric-kopien-konfig-"));     // I-1: Schlüssel außerhalb jedes Zielverzeichnisses
+  temp = await mkdtemp(path.join(tmpdir(), "centric-kopien-tmp-"));
+  await mkdir(path.join(konfig, "config"), { mode: 0o700 });
+  schluessel = path.join(konfig, "config", "kopien.schluessel");
 });
-afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
+afterEach(async () => {
+  expect(await readdir(temp), "TMPDIR nach dem Lauf leer (L-1)").toEqual([]);
+  const agent = spawnSync("pgrep", ["-f", temp], { encoding: "utf8" });
+  expect(agent.stdout.trim(), "kein gpg-agent mehr (L-1)").toBe("");
+});
+afterAll(async () => { for (const d of [wurzel, konfig, temp]) await rm(d, { recursive: true, force: true }); });
 
 describe("K1 — Schlüssel", () => {
   it("anlegen mit 600, nie überschreiben; falscher Modus → 78", async () => {
@@ -59,7 +67,7 @@ describe("K1 — Schlüssel", () => {
     const vorher = await readFile(schluessel, "utf8");
     expect(lauf("schluessel-anlegen", schluessel).code).not.toBe(0);
     expect(await readFile(schluessel, "utf8")).toBe(vorher);
-    const offen = path.join(wurzel, "config", "offen.schluessel");
+    const offen = path.join(konfig, "config", "offen.schluessel");
     await writeFile(offen, "x".repeat(64), { mode: 0o644 });
     const q = await quelle("q-modus");
     expect(lauf("verschluesseln", "--schluessel", offen, q, path.join(wurzel, "m.tar.gpg")).code).toBe(78);
@@ -102,7 +110,7 @@ describe("K2–K5 — verschlüsseln, Probe-Restore, Manipulation", () => {
     const q = await quelle("q-manip");
     const ziel = path.join(wurzel, "manip.tar.gpg");
     expect(lauf("verschluesseln", "--schluessel", schluessel, q, ziel).code).toBe(0);
-    const anders = path.join(wurzel, "config", "anders.schluessel");
+    const anders = path.join(konfig, "config", "anders.schluessel");
     expect(lauf("schluessel-anlegen", anders).code).toBe(0);
     const z1 = path.join(wurzel, "probe-falsch");
     expect(lauf("entschluesseln", "--schluessel", anders, ziel, z1).code).not.toBe(0);
@@ -129,6 +137,11 @@ describe("K2–K5 — verschlüsseln, Probe-Restore, Manipulation", () => {
     const k2 = path.join(zielVerz, "k.schluessel");
     expect(lauf("schluessel-anlegen", k2).code).toBe(0);
     expect(lauf("verschluesseln", "--schluessel", k2, await quelle("q-schl2"), path.join(zielVerz, "s.tar.gpg")).code).toBe(78);
+    /* I-1: auch in einem Unterverzeichnis des Zielverzeichnisses nicht. */
+    await mkdir(path.join(zielVerz, "tief"), { mode: 0o700 });
+    const k3 = path.join(zielVerz, "tief", "k.schluessel");
+    expect(lauf("schluessel-anlegen", k3).code).toBe(0);
+    expect(lauf("verschluesseln", "--schluessel", k3, await quelle("q-schl3"), path.join(zielVerz, "s3.tar.gpg")).code).toBe(78);
     const text = await readFile(SKRIPT, "utf8");
     expect(text).toMatch(/--passphrase-file/);
     expect(text).not.toMatch(/--passphrase[ =]"?\$/);
@@ -136,6 +149,10 @@ describe("K2–K5 — verschlüsseln, Probe-Restore, Manipulation", () => {
     expect(text).toMatch(/--no-symkey-cache/);                         // kein Zwischenspeichern im Agenten
     expect(text).toMatch(/--cipher-algo AES256 --s2k-mode 3 --s2k-digest-algo SHA512 --s2k-count 65011712/);
     expect(text).toMatch(/mktemp -d "\$zielverz\/\.unfertig-XXXXXX"/);   // Zwischendateien nur in 0700-Verzeichnissen
+    expect(text).toMatch(/mv -nT -- "\$zwischen" "\$ziel"/);              // L-2
+    expect(text).toMatch(/\[\[ -f "\$ziel" && ! -L "\$ziel" \]\]/);
+    /* I-2: der Klartext beim Entschlüsseln liegt neben dem Ziel (Sicherungsvolumen), nicht in TMPDIR. */
+    expect(text).toMatch(/mktemp -d "\$\(dirname "\$ziel"\)\/\.unfertig-XXXXXX"/);
   });
 });
 
@@ -177,6 +194,17 @@ describe("K6 — Aufräumen der Rückwegkopien", () => {
     lauf("aufraeumen", "--verzeichnis", v2, "--muster", "env.vor-*.tar.gpg", "--behalten", "2", "--hoechstalter-tage", "14", "--ausfuehren");
     expect((await readdir(v2)).sort()).toEqual(["env.vor-deploy-1.tar.gpg", "env.vor-deploy-2.tar.gpg"]);
     expect(lauf("aufraeumen", "--verzeichnis", v2, "--muster", "*", "--behalten", "0", "--hoechstalter-tage", "14").code).toBe(78);
+    /* L-3: Namen mit Zeilenumbruch → Abbruch, nichts entfernt. */
+    const v3 = path.join(wurzel, "rueckwege3");
+    await mkdir(v3);
+    for (const n of ["data.vor-a.tar.gpg", "data.vor-b.tar.gpg", "data.vor-c\nx.tar.gpg", "data.vor-d.tar.gpg"]) {
+      await writeFile(path.join(v3, n), "x");
+      spawnSync("touch", ["-d", new Date(jetzt - 100 * 86400000).toISOString(), path.join(v3, n)]);
+    }
+    const nl = lauf("aufraeumen", "--verzeichnis", v3, "--muster", "data.vor-*.tar.gpg", "--behalten", "1", "--hoechstalter-tage", "14", "--ausfuehren");
+    expect(nl.code).not.toBe(0);
+    expect(nl.aus).toMatch(/Zeilenumbruch/);
+    expect((await readdir(v3)).length).toBe(4);
   });
 });
 

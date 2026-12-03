@@ -20,7 +20,7 @@ hatte keinen Zugriff auf VPS, Repository-Einstellungen oder Secrets.
 | 2 | `docker pull` **nur** `ghcr.io/rinats-png/dienstplaner@<digest>`, falls nicht lokal; dann `digest-pruefen.sh` (Bild-ID, Revision-Label) | Abbruch, nichts verändert |
 | 3 | lesende Probe: kennt das Bild `CENTRIC_VERTRAUTE_PROXYS`? (nur Vermerk; die Liste ist nach 1 ohnehin Pflicht) | — |
 | 4 | `compose stop`, Ablage sichern (`werkzeug/ablage-sicherung.mjs` im neuen Bild, Daten read-only, ohne Netz) nach `deploy-sicherungen/`, Sicherung prüfen | alter Stand wird wieder gestartet, nichts gewechselt |
-| 5 | `.env` kopieren (`.env.vor-deploy-<UTC>`), **nur** `IMAGE_DIGEST` ersetzen | R0 bzw. Rücksprung |
+| 5 | `.env` kopieren (`.env.vor-deploy-<UTC>`; mit `CENTRIC_KOPIEN_SCHLUESSEL` verschlüsselt als `….tar.gpg`, S-6, BETRIEB-SICHERUNG.md 2.10), **nur** `IMAGE_DIGEST` ersetzen | R0 bzw. Rücksprung |
 | 6 | `docker compose up -d --pull never centric-dp-web` | R0 bzw. Rücksprung |
 | 7 | warten auf healthy, höchstens `CENTRIC_WARTEZEIT` (Vorgabe 150 s, **mindestens 90 s** — nach einem harten Ende des Vorgängers übernimmt die Prozesssperre erst nach bis zu ~50 s, docs/acc45/wp45-nachweis.md); laufende Bild-ID = Ziel | R0 bzw. Rücksprung |
 | 8 | Smoke im Container (`deploy-smoke.mjs` per `docker exec`): `/gesund` 200; `GET`/`PUT /api/bestand` und `POST /api/stempeln` ohne Sitzung 401; Sicherheitsköpfe; Bundle lädt | R0 bzw. Rücksprung |

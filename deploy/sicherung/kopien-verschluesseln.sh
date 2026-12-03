@@ -75,12 +75,12 @@ innerhalb() {
   [[ "$pfad" == "$verz" || "$pfad" == "$verz/"* ]]
 }
 
+# Setzt GPG_HEIM (global, NICHT in einer Subshell aufrufen — sonst ginge aufraeumen_merken verloren; W14 L-1).
+GPG_HEIM=""
 gpg_heim() {
-  local h
-  h="$(mktemp -d "${TMPDIR:-/tmp}/centric-gpg-XXXXXX")"
-  chmod 700 "$h"
-  aufraeumen_merken "$h"
-  printf '%s\n' "$h"
+  GPG_HEIM="$(mktemp -d "${TMPDIR:-/tmp}/centric-gpg-XXXXXX")"
+  aufraeumen_merken "$GPG_HEIM"
+  chmod 700 "$GPG_HEIM"
 }
 
 gpg_lauf() {
@@ -125,10 +125,11 @@ verschluesseln() {
   if [[ -d "$quelle" ]] && innerhalb "$SCHLUESSEL" "$quelle"; then
     abbruch "$CODE_KONFIG" "Der Schlüssel liegt in der Quelle — getrennt halten: $SCHLUESSEL"
   fi
-  [[ "$(absolut "$(dirname "$SCHLUESSEL")")" == "$(absolut "$zielverz")" ]] &&
+  if innerhalb "$SCHLUESSEL" "$zielverz"; then
     abbruch "$CODE_KONFIG" "Der Schlüssel liegt im Zielverzeichnis — getrennt halten: $SCHLUESSEL"
+  fi
 
-  heim="$(gpg_heim)"
+  gpg_heim; heim="$GPG_HEIM"
   # Zwischendatei nur in einem eigenen 0700-Verzeichnis neben dem Ziel (gleiches Dateisystem, mv atomar), danach entfernt.
   local zwverz
   zwverz="$(mktemp -d "$zielverz/.unfertig-XXXXXX")"
@@ -145,8 +146,9 @@ verschluesseln() {
     abbruch 1 "Gegenprobe gescheitert — keine Kopie angelegt"
   [[ "$liste_vorher" == "$liste_nachher" ]] || abbruch 1 "Gegenprobe: Inhalt weicht ab — keine Kopie angelegt"
   [[ -e "$ziel" ]] && abbruch 1 "Ziel ist inzwischen entstanden, nichts überschrieben: $ziel"
-  mv -n -- "$zwischen" "$ziel"
+  mv -nT -- "$zwischen" "$ziel"
   [[ -e "$zwischen" ]] && abbruch 1 "Ziel ist inzwischen entstanden, nichts überschrieben: $ziel"
+  [[ -f "$ziel" && ! -L "$ziel" ]] || abbruch 1 "Ziel ist keine gewöhnliche Datei: $ziel"
   log "verschlüsselt: $ziel ($(printf '%s\n' "$liste_nachher" | wc -l) Einträge, Gegenprobe bestanden)"
 }
 
@@ -157,10 +159,11 @@ entschluesseln() {
   [[ -f "$kopie" ]] || abbruch 1 "Kopie fehlt: $kopie"
   [[ -e "$ziel" ]] && abbruch 1 "Ziel existiert schon — entschlüsselt wird nur in ein neues Verzeichnis: $ziel"
   schluessel_pruefen "$SCHLUESSEL"
-  heim="$(gpg_heim)"
+  gpg_heim; heim="$GPG_HEIM"
   # Erst vollständig entschlüsseln und prüfen (gpg weist Manipulation ab), dann entpacken — nie Teilinhalte.
   local zwverz
-  zwverz="$(mktemp -d "${TMPDIR:-/tmp}/centric-entschl-XXXXXX")"
+  # Der entschlüsselte Klartext liegt neben dem Ziel (Sicherungsvolumen, W14 I-2), nicht in TMPDIR; 0700, danach entfernt.
+  zwverz="$(mktemp -d "$(dirname "$ziel")/.unfertig-XXXXXX")"
   aufraeumen_merken "$zwverz"
   chmod 700 "$zwverz"
   zwischen="$zwverz/kopie.tar"
@@ -178,7 +181,7 @@ pruefen() {
   local kopie="${ARGS[0]}" heim n
   [[ -f "$kopie" ]] || abbruch 1 "Kopie fehlt: $kopie"
   schluessel_pruefen "$SCHLUESSEL"
-  heim="$(gpg_heim)"
+  gpg_heim; heim="$GPG_HEIM"
   n="$(gpg_lauf "$heim" "$SCHLUESSEL" --decrypt "$kopie" | tar -tf - | wc -l)" ||
     abbruch 1 "Prüfung gescheitert: $kopie"
   [[ "$n" -gt 0 ]] || abbruch 1 "Prüfung: leeres Archiv: $kopie"
@@ -204,12 +207,18 @@ aufraeumen() {
   local grenze jetzt zeile name zeit i=0 weg=()
   jetzt="$(date +%s)"; grenze=$((jetzt - tage * 86400))
   # Neueste zuerst (Änderungszeit).
-  while IFS= read -r zeile; do
+  # NUL-getrennt (W14 L-3); Namen mit Zeilenumbruch: Abbruch, nichts entfernt.
+  local -a eintraege=()
+  while IFS= read -r -d '' zeile; do
+    [[ "$zeile" == *$'\n'* ]] && abbruch 1 "Name mit Zeilenumbruch in $verz — nichts entfernt"
+    eintraege+=("$zeile")
+  done < <(find "$verz" -mindepth 1 -maxdepth 1 -type f -name "$muster" -printf '%T@ %f\0' | LC_ALL=C sort -z -rn)
+  for zeile in "${eintraege[@]+"${eintraege[@]}"}"; do
     zeit="${zeile%% *}"; name="${zeile#* }"
     i=$((i + 1))
     if ((i <= behalten)); then continue; fi
     if ((${zeit%.*} < grenze)); then weg+=("$name"); fi
-  done < <(find "$verz" -mindepth 1 -maxdepth 1 -type f -name "$muster" -printf '%T@ %f\n' | LC_ALL=C sort -rn)
+  done
   if ((${#weg[@]} == 0)); then log "aufraeumen: nichts fällig ($verz, $muster, behalten $behalten, höchstens $tage Tage)"; return 0; fi
   for name in "${weg[@]}"; do
     if ((ausfuehren)); then rm -f -- "${verz:?}/$name"; log "entfernt: $name"

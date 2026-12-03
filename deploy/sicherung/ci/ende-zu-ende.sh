@@ -26,6 +26,9 @@
 #    T16 hängendes restic → Zeitgrenze, Exit 124, Fail-Ping
 #    T17 hängender Container → Zeitgrenze, Fail-Ping
 #    T18 keine Geheimnisse in Kommandozeilen und docker inspect
+#    T19 S-6: LOKAL_VERSCHLUESSELN=ja — zwei Läufe: nur .tar.gpg, Klartext weg,
+#        entschlüsselbar mit FERTIG; Schlüssel unbrauchbar → Lauf ok, Warnung,
+#        lokal=fehler-verschluesselung, Klartext bleibt
 #    T10 keine Geheimnisse in Logs und Ausgaben, Pfeffer-Temp-Datei gelöscht
 #  Die Haupt-Konfiguration nutzt eine .env mit Pfeffer in Anführungszeichen.
 # =====================================================================
@@ -357,6 +360,32 @@ for g in "$ADMIN" "$RESTIC_PW" "$PING_ID" "$PROBE_ID"; do
   if grep -qF -- "$g" "$T/inspect.txt"; then fehl "T18: Geheimnis in docker inspect"; fi
 done
 ok "T18 $(sort -u "$T/argv.txt" | wc -l) Kommandozeilen und $INSPIZIERT Container-Inspektionen ohne Passwort, Admin-Schlüssel, Ping-IDs; Pfeffer in keiner Kommandozeile (im Container-Env zwangsläufig, nur er)"
+
+# === T19 S-6: lokale Kopie verschlüsselt =====================================
+mkdir -m 700 "$T/status-gpg" "$T/gpg-schluessel"
+"$SICH/kopien-verschluesseln.sh" schluessel-anlegen "$T/gpg-schluessel/kopien.schluessel" >/dev/null
+konfig "$T/konfig-gpg.env" "$T/restic-pw" "$T/prod.env" "STATUS_VERZEICHNIS=$T/status-gpg" \
+  "LOKAL_VERSCHLUESSELN=ja" "KOPIEN_SCHLUESSEL=$T/gpg-schluessel/kopien.schluessel"
+lauf t19-gpg-1 0 "$SICH/sicherung-ausser-haus.sh" "$T/konfig-gpg.env"
+lauf t19-gpg-2 0 "$SICH/sicherung-ausser-haus.sh" "$T/konfig-gpg.env"
+[[ "$(status_feld "$T/status-gpg/status.json" lokal)" == "verschluesselt" ]] || fehl "T19: status.json lokal nicht verschluesselt"
+[[ -z "$(find "$T/status-gpg/lokal" -mindepth 1 -maxdepth 1 -type d -print -quit)" ]] || fehl "T19: Klartext-Kopie geblieben"
+mapfile -t GPG_KOPIEN < <(find "$T/status-gpg/lokal" -mindepth 1 -maxdepth 1 -type f -name 'centric-sicherung-*.tar.gpg' -printf '%f\n' | sort)
+[[ ${#GPG_KOPIEN[@]} -eq 2 ]] || fehl "T19: ${#GPG_KOPIEN[@]} verschlüsselte Kopien, erwartet 2"
+"$SICH/kopien-verschluesseln.sh" entschluesseln --schluessel "$T/gpg-schluessel/kopien.schluessel" \
+  "$T/status-gpg/lokal/${GPG_KOPIEN[1]}" "$T/gpg-zurueck" >"$AUS/t19-entschluesseln.txt" 2>&1 || fehl "T19: nicht entschlüsselbar"
+[[ -f "$T/gpg-zurueck/${GPG_KOPIEN[1]%.tar.gpg}/FERTIG" ]] || fehl "T19: entschlüsselte Kopie ohne FERTIG"
+printf 'kurz\n' >"$T/gpg-schluessel/kurz.schluessel"
+chmod 600 "$T/gpg-schluessel/kurz.schluessel"
+konfig "$T/konfig-gpg-kaputt.env" "$T/restic-pw" "$T/prod.env" "STATUS_VERZEICHNIS=$T/status-gpg" \
+  "LOKAL_VERSCHLUESSELN=ja" "KOPIEN_SCHLUESSEL=$T/gpg-schluessel/kurz.schluessel"
+lauf t19-gpg-kaputt 0 "$SICH/sicherung-ausser-haus.sh" "$T/konfig-gpg-kaputt.env"
+grep -q "WARNUNG: lokale Kopie nicht verschlüsselt" "$AUS/t19-gpg-kaputt.txt" || fehl "T19: Warnung fehlt"
+[[ "$(status_feld "$T/status-gpg/status.json" lokal)" == "fehler-verschluesselung" ]] || fehl "T19: Fehler nicht in status.json"
+[[ -n "$(find "$T/status-gpg/lokal" -mindepth 1 -maxdepth 1 -type d -name 'centric-sicherung-*' -print -quit)" ]] ||
+  fehl "T19: Klartext nach gescheiterter Verschlüsselung fehlt"
+rm -rf -- "$T/gpg-zurueck"
+ok "T19 LOKAL_VERSCHLUESSELN=ja: nur .tar.gpg (2), entschlüsselbar mit FERTIG; Schlüssel unbrauchbar → Lauf ok, Warnung, Klartext bleibt"
 
 # === T10 keine Geheimnisse in Logs/Ausgaben ==================================
 [[ -z "$(find "$T"/status* -name '.pfeffer-*' -print -quit)" ]] || fehl "T10: gefilterte Pfeffer-Datei nicht gelöscht"
