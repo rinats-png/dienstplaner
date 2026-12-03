@@ -3946,7 +3946,7 @@ async function behandeln(req, context, ctx) {
               ...(grW.ueberGrenze ? { text: UEBER_GRENZE_TEXT } : {}) } } : {};
         return antwort({ ok: true, etag: ergW.stand, marke, fristen: w.fristen || null, fachpruefung: berichtW,
           /* P2-26: nur, wenn geschützte Tage betroffen sind — sonst bleibt die Antwort wie bisher. */
-          ...(zuordW.personenGeschuetzt ? { schichtmodelle: zuordW } : {}), ...hinweisW });
+          ...(zuordW.personenGeschuetzt ? { schichtmodellSchutz: zuordW } : {}), ...hinweisW });
       });
       } finally { platzFreigeben(); }
     }

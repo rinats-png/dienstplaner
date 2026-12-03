@@ -99,7 +99,7 @@ Einschalten der Wirkung muss das Wiederherstellen die Zuordnungen wie die Ist-Da
 
 **Stand 2026-12-03 (Branch `w2/server`): P2-26 Variante A gebaut** (Betreiberentscheidung 2026-11-25, „P2-21/26 B′/A“):
 keine Sperre, aber `wiederherstellungZuordnungen` (`server/lib/schichtzuordnung.mjs`) zählt die Personen, deren anzuwendendes
-Modell sich an geschützten Tagen ändert (Regeln wie `historischeSperre`), Anzahl in der Antwort (`schichtmodelle.personenGeschuetzt`, nur wenn > 0)
+Modell sich an geschützten Tagen ändert (Regeln wie `historischeSperre`), Anzahl in der Antwort (`schichtmodellSchutz.personenGeschuetzt`, nur wenn > 0)
 und im Eintrag „wiederhergestellt“ des Betriebsprotokolls; je Modell-/Zuordnungsänderung eine Zeile im Serverprotokoll (Ausgang
 `schichtmodell`, nur Kennungen). Prüfung: `pruefungen/p2-26-wiederherstellen-zuordnungen.test.js`. Variante B (geschützte
 Abschnitte aus dem jetzigen Stand behalten) bleibt Ziel, nicht gebaut.

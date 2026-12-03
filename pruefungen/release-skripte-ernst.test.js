@@ -41,7 +41,7 @@ const MINDEST = {
   "pruefung:g9": 6,
   "pruefung:geo": 6,
   "pruefung:hilfe-assistent": 3,
-  "pruefung:imp6-mehrfachmodelle": 7,
+  "pruefung:imp6-mehrfachmodelle": 8,
   "pruefung:import-endpunkt": 3,
   "pruefung:import-oberflaeche": 2,
   "pruefung:import-parser": 2,

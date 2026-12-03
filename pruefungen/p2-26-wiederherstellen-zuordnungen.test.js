@@ -10,7 +10,7 @@
 
    Z1  reine Rechnung (wiederherstellungZuordnungen): Zukunft zählt nicht, vergangene Tage zählen, geänderte
        Modelltage zählen mittelbar, entfernte Person mit eigener Zuordnung zählt, unverändert = 0.
-   Z2  echter Handler: Antwort `schichtmodelle.personenGeschuetzt`, Betriebsprotokoll, Serverprotokoll je Änderung,
+   Z2  echter Handler: Antwort `schichtmodellSchutz.personenGeschuetzt`, Betriebsprotokoll, Serverprotokoll je Änderung,
        ohne Namen und ohne Tage; ohne Zuordnungsänderung kein Zusatz.
    Aufruf: npx vitest run pruefungen/p2-26-wiederherstellen-zuordnungen.test.js --maxWorkers=1
    ========================================================================== */
@@ -137,7 +137,7 @@ describe("Z2 echter Handler: Bericht und Protokoll, keine Sperre", () => {
     const marke = await sicherungAblegen(betrieb({ zuordnungen: [zuordnung(tagePlus(HEUTE, -20))] }));
     const w = await wiederherstellen(marke);
     expect(w.status, w.roh).toBe(200);
-    expect(w.schichtmodelle).toEqual({ personenGeschuetzt: 1 });
+    expect(w.schichtmodellSchutz).toEqual({ personenGeschuetzt: 1 });
     const m = await gespeichert();
     expect(m.personen.find((p) => p.id === "a1").schichtmodellZuordnungen).toHaveLength(1);   // Datenrettung: zurückgespielt
     expect(m.protokoll[0].id).toBe(`w-${marke}`);
@@ -155,7 +155,7 @@ describe("Z2 echter Handler: Bericht und Protokoll, keine Sperre", () => {
     const marke = await sicherungAblegen({ ...betrieb({ zuordnungen: jetzt.personen.find((p) => p.id === "a1").schichtmodellZuordnungen }) });
     const w = await wiederherstellen(marke);
     expect(w.status, w.roh).toBe(200);
-    expect(w.schichtmodelle).toBeUndefined();
+    expect(w.schichtmodellSchutz).toBeUndefined();
     const m = await gespeichert();
     expect(m.protokoll[0].text).not.toMatch(/Schichtmodell/);
     const spur = await S.spurLesen(1);
