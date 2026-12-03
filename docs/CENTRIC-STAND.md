@@ -1,14 +1,14 @@
 # CENTRIC – Arbeitsstand
 
-Stand: 2026-12-03 08:30 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
+Stand: 2026-12-03 08:35 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Versionen
-- Entwicklung: `acc45/steuerung-archiv` @ `cab6404`
-- App live: `centric-dp:cab6404` (Image-ID `sha256:5787f467f432…`), healthy, umgestellt 2026-12-03 07:23 UTC. Neu ggü. cb6700b: Monatsplan nach Referenz 08 (Kennzahlkacheln, Woche/Monat, Freigabe rechts), OK-Knopf-Hover-Kontrast (1,29:1) behoben, Telefon-Reiter mit aria-label (W3); Kennzahlen-Werkzeug (W8); Skript zugaenge-erneuern.py (W6b, nur Repo/VPS-Home).
+- Entwicklung: `acc45/steuerung-archiv` @ `a580994`
+- App live: `centric-dp:a580994` (Image-ID `sha256:172d04c28cc9…`), healthy, umgestellt 2026-12-03 07:29 UTC. Neu ggü. cab6404: Seitenkopf/Umschalter/Knöpfe nach Referenz 15–36 (W4), Prüfwerkzeug v4-visuell nurLeser (W2).
 - Website live: Fassung aus `cb6700b` (Schichtfarben der Referenz in den Grafiken, aktive Navigation als Pille), `/opt/proxy/sites/centric-website-a/releases/20261203T071640980677226Z-3259029`; 26/26 Dateien öffentlich byte-gleich geprüft
-- Rückweg App: `centric-dp:cb6700b` (davor `609780b`, `3f96696`, `ccdf15e`, `0db7ee1`), Anker `*.vor-<ST>` im App-Verzeichnis
+- Rückweg App: `centric-dp:cab6404` (davor `cb6700b`, `609780b`), Anker `*.vor-<ST>` im App-Verzeichnis
 - Rückweg Website: `website-zurueck.sh 20261203T071640980677226Z-3259029` mit `WEB_DIR_HOST=/opt/proxy/sites/centric-website-a`
-- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 07:23 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
+- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 07:29 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
 - Bau: Docker auf dem Lenovo für `p15` gesperrt (keine Gruppe `docker`); Images werden auf dem VPS aus dem gepushten Commit gebaut.
 
 ## Schalter live
