@@ -63,7 +63,8 @@ const marke = (vorMs = 10_000) => K.markeAusstellen(Date.now() - vorMs);
 const KONTAKT = { anliegen: "kontakt", name: "Rina Probe", mail: "rina@example.org",
   nachricht: "Wir planen 40 Personen im Wechseldienst und hätten Fragen.", einwilligung: true };
 const VORFUEHRUNG = { anliegen: "vorfuehrung", name: "Rina Probe", betrieb: "Wachdienst Probe", mail: "rina@example.org",
-  tel: "+49 170 0000000", branche: "Sicherheitsdienst", standorte: 3, termin: "Dienstags vormittags", einwilligung: true };
+  tel: "+49 170 0000000", branche: "Sicherheitsdienst", standorte: 3, termin: "Dienstags vormittags",
+  nachricht: "Wir möchten die Planung mit sechs Gruppen sehen.", einwilligung: true };
 
 async function anfrage(rumpf, { methode = "POST", pfad = "/api/kontakt", origin = WEBSITE, herkunft = null, roh = null } = {}) {
   const kopf = { "content-type": "application/json", "x-forwarded-for": herkunft || eigeneHerkunft() };
@@ -149,13 +150,29 @@ describe("E-10 Kontakt: Prüfung der Eingaben", () => {
     expect(gesendet[0].text).toContain("Antwort an: rina@example.org");
   });
 
+  it("§9 Pflichtfelder: Name, E-Mail und Anliegen genügen für beide Arten; alles Weitere ist freiwillig", async () => {
+    const knapp = { name: "Rina Probe", mail: "rina@example.org", nachricht: "Bitte um eine kurze Vorführung.", einwilligung: true };
+    const v = K.pruefen({ ...knapp, anliegen: "vorfuehrung" });
+    expect(v.ok).toBe(true);
+    expect(K.nachrichtBauen(v.daten).betreff).toBe("Website: Produktvorführung für Rina Probe");
+    expect(K.pruefen({ ...knapp, anliegen: "kontakt" }).ok).toBe(true);
+    /* je ein Pflichtfeld weg: genau dieses Feld wird gemeldet */
+    for (const feld of ["name", "mail", "nachricht", "anliegen"]) {
+      const roh = { ...knapp, anliegen: "kontakt" };
+      delete roh[feld];
+      expect(Object.keys(K.pruefen(roh).felder), feld).toEqual([feld]);
+    }
+  });
+
   it("fehlende oder falsche Felder: 400 mit Feldhinweisen, keine Mail", async () => {
     const r = await senden({ anliegen: "kontakt", name: "R", mail: "kein-at", nachricht: "kurz", einwilligung: false });
     expect(r.status).toBe(400);
     expect(Object.keys(r.daten.felder).sort()).toEqual(["einwilligung", "mail", "nachricht", "name"]);
     for (const t of Object.values(r.daten.felder)) expect(typeof t).toBe("string");
-    const v = await senden({ ...VORFUEHRUNG, betrieb: "", standorte: 0 });
-    expect(Object.keys(v.daten.felder).sort()).toEqual(["betrieb", "standorte"]);
+    /* Betreiberentscheidung 03.12. §9: Pflicht sind nur Name, E-Mail und Anliegen (Art und Beschreibung), auch bei der
+       Vorführung. Der Betrieb ist freiwillig; ohne Beschreibung des Anliegens geht auch eine Vorführungsanfrage nicht. */
+    const v = await senden({ ...VORFUEHRUNG, betrieb: "", nachricht: "", standorte: 0 });
+    expect(Object.keys(v.daten.felder).sort()).toEqual(["nachricht", "standorte"]);
     const a = await senden({ ...KONTAKT, anliegen: "werbung" });
     expect(Object.keys(a.daten.felder)).toEqual(["anliegen"]);
     expect(gesendet).toHaveLength(0);

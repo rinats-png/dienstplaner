@@ -13,8 +13,10 @@ Betreiberentscheidung E-10 (docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md). Um
 | Datenschutz-Entwurf, Speicher- und Löschregel | `docs/legal/KONTAKTFORMULAR-DATENSCHUTZ-ENTWURF.md` | Rechtsfreigabe offen |
 | Prüfungen | `pruefungen/kontakt-formular.test.js` (Server, Prüfversand statt Mail), `e2e/website-pruefsatz.spec.mjs` „E-10“ (Browser, 390/1280, axe hell/dunkel, `/api/kontakt` per `page.route`) | – |
 
-Zwei Anfragearten: Kontaktanfrage (Name, E-Mail, Nachricht ≥ 10 Zeichen) und Produktvorführung (Name, Betrieb, E-Mail;
-Nachricht und Terminwunsch frei). Optional: Telefon, Branche, Standorte. Browser und Server prüfen mit denselben Regeln und
+Zwei Anfragearten: Kontaktanfrage und Produktvorführung. Pflicht sind für beide nur Name, E-Mail und Anliegen (Art der
+Anfrage und Beschreibung „Ihr Anliegen“, mindestens 10 Zeichen), dazu die Bestätigung der Datenschutzhinweise
+(Betreiberentscheidung 03.12., ENTSCHEIDUNG-ABSCHLUSS-2026-12-03.md §9). Freiwillig: Betrieb, Telefon, Branche,
+Standorte, bei der Vorführung der Terminwunsch. Browser und Server prüfen mit denselben Regeln und
 Texten; der Server entscheidet. Missbrauchsschutz ohne Drittdienst: Honigtopf `website`, HMAC-Zeitmarke (3 s bis 2 h,
 Schlüssel aus `CENTRIC_PFEFFER` abgeleitet, der Pfeffer bleibt unverändert), Bremse. Honigtopf und Zeitmarke verwerfen
 still, mit derselben Antwort wie ein Erfolg; eine Marke trägt höchstens eine Mail (Einmalvermerk im Prozessspeicher).

@@ -362,7 +362,9 @@ test.describe("E-10 Kontaktformular (Serverweg)", () => {
     });
   }
 
-  test("leer senden: Hinweise am Feld, Fokus auf das erste, nichts gesendet; Vorführung verlangt den Betrieb", async ({ page }) => {
+  /* Betreiberentscheidung 03.12. §9: Pflicht sind Name, E-Mail und Anliegen, auch bei der Vorführung; der Betrieb ist
+     freiwillig, die Beschreibung des Anliegens für beide Arten nötig. */
+  test("leer senden: Hinweise am Feld, Fokus auf das erste, nichts gesendet; Vorführung ohne Betrieb geht", async ({ page }) => {
     const gesendet = await oeffnen(page, 390);
     await page.getByRole("button", { name: "Anfrage senden" }).click();
     await expect(page.locator("#k-hinweis")).toHaveText("Bitte prüfen Sie die markierten Felder.");
@@ -371,11 +373,18 @@ test.describe("E-10 Kontaktformular (Serverweg)", () => {
     await expect(page.locator("#k-name-fehler")).toHaveText(/Namen/);
     await page.locator("#k-art-vorfuehrung").check();
     await expect(page.locator("#k-termin")).toBeVisible();
+    await expect(page.locator("#k-text")).toHaveAttribute("required", "");
+    await expect(page.locator("#k-betrieb")).not.toHaveAttribute("required", /.*/);
+    await page.locator("#k-text").fill("kurz");
+    await page.getByRole("button", { name: "Anfrage senden" }).click();
+    await expect(page.locator("#k-text")).toHaveAttribute("aria-invalid", "true");
+    expect(gesendet).toEqual([]);
     await ausfuellen(page);
     await page.getByRole("button", { name: "Anfrage senden" }).click();
-    await expect(page.locator("#k-betrieb")).toHaveAttribute("aria-invalid", "true");
-    await expect(page.locator("#k-text")).not.toHaveAttribute("aria-invalid", "true");
-    expect(gesendet).toEqual([]);
+    await expect(page.locator("#k-hinweis")).toHaveText(/Vielen Dank/, { timeout: 15000 });
+    await expect(page.locator("#k-betrieb")).not.toHaveAttribute("aria-invalid", "true");
+    expect(gesendet).toHaveLength(1);
+    expect(gesendet[0]).toMatchObject({ anliegen: "vorfuehrung", betrieb: "", name: "Rina Probe" });
   });
 
   test("Erfolg: sendet Marke, leeren Honigtopf und die Angaben; Meldung, Formular geleert", async ({ page }) => {
