@@ -90,6 +90,11 @@ html[data-v4-app] .inp,
 html[data-v4-app] .sel,
 html[data-v4-app] textarea.inp{background:var(--v4-flaeche); border:1px solid var(--v4-steuer);
   border-radius:var(--v4-r-mittel); color:var(--v4-text);}
+/* Aufklapppfeil für Sel (W9-Befund 41): Die Kurzschreibweise background oben löschte das Pfeilbild aus App.jsx in
+   jeder V4-Auswahl. Der Pfeil kommt aus zwei Verläufen in --v4-dim (passt in hell und dunkel, ohne Bilddatei). */
+html[data-v4-app] .sel{padding-right:34px; background-repeat:no-repeat;
+  background-image:linear-gradient(45deg, transparent 50%, var(--v4-dim) 50%), linear-gradient(135deg, var(--v4-dim) 50%, transparent 50%);
+  background-position:right 18px center, right 13px center; background-size:5px 5px, 5px 5px;}
 html[data-v4-app] .inp:focus,
 html[data-v4-app] .sel:focus,
 html[data-v4-app] textarea.inp:focus{outline:var(--v4-fokus-breite) solid var(--v4-focus);
@@ -223,6 +228,8 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 :root[data-v4-app] .ds-raster{display:grid; gap:18px; min-width:0;}
 :root[data-v4-app] .ds-zwei{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:18px; align-items:start;}
 :root[data-v4-app] .ds-notiz{margin:-6px 2px 0; font-size:12.5px; line-height:1.5; color:var(--v4-dim); max-width:90ch;}
+/* 41 (W9-Befund): Personenauswahl als graues Feld wie die Referenz; nur die Grundfarbe, der Pfeil bleibt. */
+:root[data-v4-app] .ds-zwei .sel{background-color:var(--v4-flaeche-still);}
 @media (max-width: 1100px){ :root[data-v4-app] .ds-zwei{grid-template-columns:minmax(0, 1fr);} }
 :root[data-v4-app] .zuschlag-pille{display:inline-flex; align-items:center; padding:3px 11px; border-radius:var(--v4-r-pille);
   background:var(--v4-flaeche); border:1px solid var(--v4-line); font-size:13px; font-weight:620; color:var(--v4-text);

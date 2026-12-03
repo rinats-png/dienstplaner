@@ -49,6 +49,18 @@ describe("W4 Abnahme 24–46", () => {
     const stil = lies("src/v4/app-stil.js");
     expect(stil).toContain(":root[data-v4-app] .tarif-zeile.an{border-color:var(--v4-accent);}");
   });
+  /* W9-Befund zu 41 (2026-12-03): In V4 löschte die Kurzschreibweise `background:` der Feldregel das Pfeilbild aus
+     App.jsx, also hatte jede Sel-Auswahl keinen Aufklapppfeil. Der Pfeil muss nach dieser Regel wieder gesetzt sein. */
+  it("Sel: Aufklapppfeil auch in V4 (nach der Feldregel gesetzt, themenfähig)", () => {
+    const stil = lies("src/v4/app-stil.js");
+    const feld = stil.indexOf("html[data-v4-app] textarea.inp{background:var(--v4-flaeche);");
+    const pfeil = stil.indexOf("html[data-v4-app] .sel{padding-right:34px;");
+    expect(feld).toBeGreaterThan(0);
+    expect(pfeil).toBeGreaterThan(feld);
+    expect(stil.slice(pfeil, pfeil + 400)).toContain("linear-gradient(45deg, transparent 50%, var(--v4-dim) 50%)");
+    expect(stil).toContain(":root[data-v4-app] .ds-zwei .sel{background-color:var(--v4-flaeche-still);}");
+    expect(lies("src/ui/bausteine.jsx")).toContain("className={`sel ${p.className || \"\"}`}");
+  });
   it("35 Leistungsnachweis: Aktionen im Kopf, Vorschau als Blatt aus demselben Text", () => {
     const q = lies("src/ansichten/auftraggeberbericht.jsx");
     const h1 = q.slice(q.indexOf("<H1"), q.indexOf("</H1>"));
