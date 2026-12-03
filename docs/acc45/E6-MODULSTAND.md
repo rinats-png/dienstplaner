@@ -136,7 +136,11 @@ Summe W12 ohne E6-8: **4,5–6,5 PT**; mit E6-8: 6,5–9,5 PT.
 | Q-A Zustand 3 heißt „technisch fertig, im Testbetrieb freischaltbar – fachliche Abnahme offen“; ab Zustand 3 kein „In Vorbereitung“ mehr; „eingeschränkter Umfang“ in der Pilotanzeige nur, wenn etwas in Vorbereitung ist | fertig (E6-2) | `pruefungen/modul-e6-paketstand.test.js`; nachgeführt: `g9-verkauf`, `g9-nachtrag`, `g9-nachtrag2`, `pilot-anzeige`; Doku `wp19-0b-nachweis.md` |
 | Q-B App-Paketbeschreibung aus der Registry (`paketBeschreibung`: Bestandsmerkmale, Module „technisch fertig und im Testbetrieb freischaltbar (fachliche Abnahme offen)“, Geplantes „In Vorbereitung“); Selbststart-Texte nennen die Module „im Pilot nach Freischaltung durch den Betreiber“ | fertig (E6-2) | wie oben; Pin `v4-3b-einstieg` (main.jsx, nur Text) begründet neu gemessen |
 | Q-C „Preis nicht festgelegt“: Rechner (`paketeAngebot().preisText`), Betreiberansicht (über `paketZustandText`, `pakete.jsx` unverändert), Paketanzeige | fertig (E6-2) | wie oben |
-| Website (`website/build.py`: `PAKET_ZUSTAND`, Texte „Geplanter Umfang. Noch nicht verfügbar“) | offen, wartet auf W4 | — |
+| Website (`website/build.py`: Texte „Geplanter Umfang. Noch nicht verfügbar“, Q-D) | offen; Koordinator 03.12.: kommt mit der Website-Überarbeitung (Hallmark), nicht in E6-4 durch W15 | — |
+| E6-3 Moduleinstellungen (Q-E): generische Parametermaske `src/module/parameter-pflege.js`, zunächst nur `kontimodelle` (`sollWochenstunden`, `stundenJeFreischicht`); ändern nur `org.edit` über `branchenmoduleZusammen`, Typ und Bereich am Server (ungültig 403), andere Rollen verworfen; RECHTEMATRIX: bestehende Zeile „Branchenmodule: Schalter, Parameter“, Absatz Kontimodelle ergänzt. Geteilter Dienst und Bereitschaft folgen mit W2 (E-3), Wachbuch mit W5 | fertig (`f20be54c`) | `pruefungen/modul-e6-parameter.test.js` |
+| E6-6 Anlagen-Übersichtstext („Anlagen pflegen“ statt Betriebsmittel der Art Anlage) und Artenschild „Anlage“ in der Betriebsmittelansicht | fertig (`453b7dfb`) | `pruefungen/modul-e6-anlagen-text.test.js`; Pin `v4-3b-branchenmodule` begründet nachgeführt |
+| E6-7 `funktionen.json` M1–M12/K1–K4: Blocker nennen, was technisch und fachlich offen ist, und dass die Live-Prüfung ohne gebuchtes Paket im Prüfbetrieb offen ist; Belege um die lokalen Prüfungen ergänzt (zählen nicht als geprüft). Status (entwickelt/live/geprüft) und Blockerart unverändert | fertig | `node werkzeug/kennzahlen.mjs pruefen` |
+| E6-8 Stempeln je Abschnitt (D-2) | eigener Auftrag (Koordinator 03.12.) | — |
 
 ## 5 Fragen an den Koordinator
 
