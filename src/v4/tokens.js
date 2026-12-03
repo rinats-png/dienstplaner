@@ -30,12 +30,20 @@
    Regel aus --leise abgeleitet (hell #71848e; dunkel #74888f, eine Stufe über dem Referenzton,
    damit der Bedienrand kräftiger bleibt als die Trennlinie lineStark).
 
+   Version 3 (2026-12-03): Schichtfarben und Kachelakzente der Referenz als
+   eigene Schlüssel: --f/--s/--n (je mit -bg) -> frueh/spaet/nacht
+   (…Flaeche), --a1…--a5 -> akzent1…akzent5 (Flächen der Namenszeichen, Schrift
+   dort ink2 = dim). Jede Schichtschrift erreicht auf ihrer Fläche, auf kachel
+   und auf grund >= 4,5:1 (v4-tokens.test.js). Die Standard-Dienstfarben der
+   Vorlagen (lib/fachlogik.js) sind diese Töne; ältere Standardwerte zeigt
+   `schichtTon` (lib/abdunkeln.js) in ihnen an.
+
    Regel: Auf hellem Türkis nie weiße Schrift. Auf dem Akzent steht
    `aufAkzent` — im Dunkeln dunkle Schrift auf Türkis, im Hellen weiße Schrift
    auf dunklem Petrol.
    ========================================================================== */
 
-export const V4_TOKENS_VERSION = 2;
+export const V4_TOKENS_VERSION = 3;
 
 /* Farbtöne je Erscheinungsbild. Schlüssel = semantischer Name. */
 export const V4_FARBEN = {
@@ -52,6 +60,9 @@ export const V4_FARBEN = {
     okLight: "#dfefe7", warnLight: "#ffebd6", dangerLight: "#fbe4e0", infoLight: "#dfeafb",
     focus: "#ac670e",
     sidebar: "#06363d", sidebarTief: "#042a30",
+    frueh: "#1f4e99", fruehFlaeche: "#dfeafb", spaet: "#8a420c", spaetFlaeche: "#fce7d4",
+    nacht: "#463696", nachtFlaeche: "#e8e2fa",
+    akzent1: "#dff0f0", akzent2: "#e4edf1", akzent3: "#ffe0c0", akzent4: "#eceaf3", akzent5: "#dfefe7",
   },
   dunkel: {
     bg: "#0b1418", flaeche: "#121e23", flaecheStill: "#18262c",
@@ -66,6 +77,9 @@ export const V4_FARBEN = {
     okLight: "#0f2620", warnLight: "#2a2013", dangerLight: "#341613", infoLight: "#16243a",
     focus: "#ffd77b",
     sidebar: "#0f3238", sidebarTief: "#070f12",
+    frueh: "#a2c3f6", fruehFlaeche: "#16243a", spaet: "#f2b784", spaetFlaeche: "#33230f",
+    nacht: "#beb2f6", nachtFlaeche: "#231e3c",
+    akzent1: "#13292c", akzent2: "#152a33", akzent3: "#2a2013", akzent4: "#1e1b2c", akzent5: "#0f2620",
   },
 };
 
@@ -118,14 +132,14 @@ export const V4_SEITENLEISTE = {
   kuerzel: "rgba(255,255,255,.12)",
 };
 
-/* Namenszeichen (Avatar): acht Paare [Fläche, Schrift] als Farbschlüssel aus
+/* Namenszeichen (Avatar): Paare [Fläche, Schrift] als Farbschlüssel aus
    V4_FARBEN, je Erscheinungsbild dieselben Schlüssel. Jedes Paar >= 4,5:1
-   (kontrast.test.js, v4-markenrest.test.js). Ersetzt die V3-Töne in farben.js. */
+   (kontrast.test.js, v4-markenrest.test.js). Version 3: wie die Referenz
+   (.ava.a1…a5) die fünf Kachelakzente als Fläche, Schrift ink2 (dim). */
 const V4_AVATAR_SCHLUESSEL = [
-  ["accentLight", "accent"], ["infoLight", "info"], ["accentLight", "accentDeep"], ["warnLight", "warn"],
-  ["okLight", "ok"], ["flaecheStill", "dim"], ["infoLight", "text"], ["okLight", "text"],
+  ["akzent1", "dim"], ["akzent2", "dim"], ["akzent3", "dim"], ["akzent4", "dim"], ["akzent5", "dim"],
 ];
-/** Die acht Namenszeichen-Paare eines Erscheinungsbildes als Farbwerte. */
+/** Die Namenszeichen-Paare eines Erscheinungsbildes als Farbwerte. */
 export const v4AvatarPaare = (thema) =>
   V4_AVATAR_SCHLUESSEL.map(([flaeche, schrift]) => [V4_FARBEN[thema][flaeche], V4_FARBEN[thema][schrift]]);
 

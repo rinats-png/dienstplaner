@@ -3,6 +3,8 @@
    dort unter 4,5:1 (WCAG 1.4.3). Gegenstück zu `aufhellenBis` in lesbar.js: die Farbe wird zum Schwarz hin abgedunkelt,
    bis sie auf `grund` `mindest` erreicht. Reicht sie schon, bleibt sie unverändert. Nur Darstellung. */
 import { kontrastVon } from "../gestalt/lesbar.js";
+import { V4_FARBEN } from "../v4/tokens.js";
+import { dunkelAktiv } from "../farben.js";
 
 const HEX6 = /^#[0-9a-f]{6}$/i;
 
@@ -13,3 +15,24 @@ export function abdunkelnBis(farbe, grund, mindest = 4.5) {
   for (let t = 0.02; t < 1; t += 0.02) { const c = hex(t); if (kontrastVon(c, grund) >= mindest) return c; }
   return hex(1);
 }
+
+/* V4-Tokens Version 3 (Designreferenz 2026-12-03): Schichtfarben Früh/Spät/Nacht der Referenz (--f/--s/--n, je mit -bg).
+   Dienstfarben sind Daten des Betriebs. Nur die Standardfarben der Vorlagen (lib/fachlogik.js: Früh #1D4ED8, Spät
+   #B03A0A, Nacht #7C3AED; dazu die hellen Referenztöne selbst) zeigt die Oberfläche in den Schichttönen des aktiven
+   Erscheinungsbildes; jede vom Betrieb gewählte Farbe bleibt, wie sie ist. Gespeicherte Daten ändern sich nicht
+   (Planrechnung und ihre Golden-Messungen bleiben unberührt). */
+const SCHICHT_STANDARD = Object.freeze({
+  "#1d4ed8": "frueh", "#1f4e99": "frueh",
+  "#b03a0a": "spaet", "#8a420c": "spaet",
+  "#7c3aed": "nacht", "#463696": "nacht",
+});
+const schichtSchluessel = (farbe) => (typeof farbe === "string" ? SCHICHT_STANDARD[farbe.toLowerCase()] : undefined);
+const thema = () => (dunkelAktiv() ? "dunkel" : "hell");
+
+/** Schrift-/Kantenton einer Dienstfarbe: Standardfarbe -> Schichtton der Referenz, sonst unverändert. */
+export const schichtTon = (farbe) => { const s = schichtSchluessel(farbe); return s ? V4_FARBEN[thema()][s] : farbe; };
+
+/** Fläche einer Planzelle: Standardfarbe -> Schichtfläche der Referenz, sonst die Tönung `${farbe}${deckkraft}`. */
+export const schichtFlaeche = (farbe, deckkraft = "1C") => {
+  const s = schichtSchluessel(farbe); return s ? V4_FARBEN[thema()][`${s}Flaeche`] : `${farbe}${deckkraft}`;
+};

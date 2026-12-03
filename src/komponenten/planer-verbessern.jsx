@@ -153,7 +153,7 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
     rueckErgebnis: `Beschäftigte wurden dabei nicht benachrichtigt. ${rueckErgebnis ? besetzungSatz(rueckErgebnis.warnung.unterbesetzt) : ""}` })[ansageArt] || "";
   const bestaetigenFrei = !!geprueft && nbBestaetigt && !beschaeftigt;
   return (
-    <Card still data-testid="planer-verbessern" role="region" aria-label={`${T.titel}, ${monat}`}>
+    <Card still className="planer-panel" data-testid="planer-verbessern" role="region" aria-label={`${T.titel}, ${monat}`}>
       <h2 className="abschnitt-titel" id="planer-verbessern-titel">{T.titel}</h2>
       <div className="nurLeser" role="status" aria-live="polite" aria-atomic="true" data-testid="planer-verbessern-ansage">{ansage.replace(/\s+/g, " ").trim()}</div>
       <p>{T.hinweis}</p>

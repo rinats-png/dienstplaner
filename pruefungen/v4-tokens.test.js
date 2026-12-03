@@ -68,7 +68,7 @@ describe("Vollständigkeit der Tokens", () => {
     expect(V4_SCHRIFT.familie).toMatch(/^'Instrument Sans',/);
     expect(Object.values(V4_BREAKPOINTS)).toEqual([...Object.values(V4_BREAKPOINTS)].sort((a, b) => a - b));
     expect(parseInt(V4_FOKUS.ziel, 10)).toBeGreaterThanOrEqual(44);
-    expect(V4_TOKENS_VERSION).toBe(2);   // Version 2: Werte der Designreferenz (2026-12-03)
+    expect(V4_TOKENS_VERSION).toBe(3);   // Version 2: Werte der Designreferenz (2026-12-03); Version 3: Schichtfarben und Kachelakzente der Referenz
   });
 
   it("die alte Palette ist in beiden Themes vollständig abgebildet (keine Reste beim Umschalten)", () => {
@@ -95,6 +95,16 @@ describe("Vollständigkeit der Tokens", () => {
 describe("Kontrast (WCAG 2.2 AA)", () => {
   for (const t of ["hell", "dunkel"]) {
     const f = V4_FARBEN[t];
+    /* Version 3 (Designreferenz 2026-12-03): Schichtfarben Früh/Spät/Nacht (--f/--s/--n) als Schrift auf der eigenen
+       Fläche (--f-bg …), auf der Kachel und auf dem Grund; Kachelakzente a1…a5 tragen dim (ink2) als Schrift. */
+    it(`${t}: Schichtschrift >= 4,5:1 auf Schichtfläche, Kachel und Grund; Akzentflächen mit dim`, () => {
+      for (const s of ["frueh", "spaet", "nacht"]) {
+        for (const grund of [`${s}Flaeche`, "flaeche", "bg", "flaecheStill"]) {
+          expect(verh(f[s], f[grund]), `${s}/${grund}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+      for (let i = 1; i <= 5; i++) expect(verh(f.dim, f[`akzent${i}`]), `dim/akzent${i}`).toBeGreaterThanOrEqual(4.5);
+    });
     it(`${t}: Text >= 4,5:1 auf allen Flächen`, () => {
       for (const grund of ["bg", "flaeche", "flaecheStill"]) {
         expect(verh(f.text, f[grund]), `text/${grund}`).toBeGreaterThanOrEqual(4.5);

@@ -73,9 +73,12 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  „pruef“ statt „pruefung“ (ein Wort); (b) V4-Tokens Version 2 (Designreferenz 2026-12-03): drei Farbzusicherungen folgen der
  *  neuen Palette (Grundfläche #d9e4e8; Kartenrand gegen die Kartenfläche; Hover-Akzent dunkler, geprüft Unterscheidbarkeit und
  *  Schrift >= 4,5:1). Zeilenzahl unverändert, zeilenMehr -18 bleibt; Prüfsumme 2787a399… → 43f3bde6… (beide Teile zusammen).
+ *  Sechste bewusste Abweichung (V4-Tokens Version 3, Auftrag Koordinator 2026-12-03, Inter-Reste): die Schriftfamilie der
+ *  Selbsttest-Oberfläche (FONT) und der Druckstil der Handbuch-Kopie nennen 'Instrument Sans' statt Inter (zwei Zeilen
+ *  ersetzt, Zeilenzahl unverändert, zeilenMehr -18 bleibt); Prüfsumme 43f3bde6… → 8016ad1a….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "43f3bde6c2e5dcd45eae9efcf97584bbb84fbb2981305a074f1a810f7a466c48", zeilenMehr: -18 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "8016ad1ae2a20c1e049250c58fd51925da2ddbe7d63ceb834f73dd6b7619c565", zeilenMehr: -18 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */
