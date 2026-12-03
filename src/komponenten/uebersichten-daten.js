@@ -1,0 +1,149 @@
+/* ==========================================================================
+   ÜBERSICHTEN NACH DER DESIGNREFERENZ — die Zahlen (W8, design/referenz/ansichten 11, 12, 29, 30, 31, 33)
+
+   Reine Rechnung über die bestehende Fachlogik, keine eigene Regel: pruefen/befundeFuer (Befunde), ausgleichPruefen
+   (§ 3 ArbZG), besetzung (Mindestbesetzung), wochenStundenGeplant, ppugvZeilen (PpUGV), bereitschaftsplan,
+   selbstplanLage, pruefeWoche (Lenkzeiten), belastbarkeit. Fehlt die Grundlage, steht null
+   („nicht bewertbar“, „nicht erfasst“) — nie 0 und nie „eingehalten“.
+   Oberfläche: src/komponenten/uebersichten.jsx. Test: pruefungen/w8-uebersichten.test.js.
+   ========================================================================== */
+import { addDays, dow, montag, DURCHSCHNITT_TAG, AUSGLEICH_WOCHEN } from "../regelwerk.js";
+import { aktive, personTag, besetzung, wochenStundenGeplant, ausgleichPruefen } from "../lib/fachlogik.js";
+import { selbstplanLage } from "../lib/selbstplanung.js";
+
+/** ISO-Kalenderwoche eines Datums (JJJJ-MM-TT). */
+export function isoKw(datum) {
+  const [j, mo, t] = datum.split("-").map(Number);
+  const d = new Date(Date.UTC(j, mo - 1, t));
+  const wt = (d.getUTCDay() + 6) % 7;            // Montag = 0
+  d.setUTCDate(d.getUTCDate() - wt + 3);          // Donnerstag derselben Woche
+  const erster = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+  return 1 + Math.round(((d - erster) / 86400000 - 3 + ((erster.getUTCDay() + 6) % 7)) / 7);
+}
+
+/** Kürzel aus Vor- und Nachname. */
+export const kuerzelVon = (p) => (`${((p && p.vorname) || "").slice(0, 1)}${((p && p.nachname) || "").slice(0, 1)}`.toUpperCase() || "?");
+
+const tageVon = (von, bis) => { const l = []; for (let d = von; d <= bis; d = addDays(d, 1)) l.push(d); return l; };
+const woche = (mo) => Array.from({ length: 7 }, (_, i) => addDays(mo, i));
+
+/* ------------------------------ 29 Prüfung ------------------------------ */
+/**
+ * Gesamtbild des Zeitraums: Dienste im Plan und wie viele davon ohne personenbezogenen Befund sind.
+ * Befunde ohne Person (Besetzung, Qualifikation einer Schicht) zählen als Verstoß/Hinweis, nicht gegen einen Dienst.
+ */
+export function pruefGesamtbild(m, befunde, von, bis) {
+  const mitBefund = new Set((befunde || []).filter((b) => b.personId).map((b) => `${b.personId}|${b.datum}`));
+  let dienste = 0, betroffen = 0;
+  for (const d of tageVon(von, bis))
+    for (const p of aktive(m, d)) {
+      if (!personTag(m, p, d).dienstId) continue;
+      dienste++;
+      if (mitBefund.has(`${p.id}|${d}`)) betroffen++;
+    }
+  const verstoesse = (befunde || []).filter((b) => b.schwere === "danger").length;
+  return { dienste, ohneBefund: dienste - betroffen, quote: dienste ? Math.floor(((dienste - betroffen) / dienste) * 100) : null,
+    verstoesse, hinweise: (befunde || []).length - verstoesse };
+}
+
+/** § 3 ArbZG im Team: Durchschnitt je Werktag über den Ausgleichszeitraum. Ohne Ist-Daten null (nicht bewertbar). */
+export function ausgleichTeam(m, bis) {
+  if (m.sichtIstDaten && m.sichtIstDaten.umfang === "keine") return null;
+  const werte = [];
+  for (const p of aktive(m, bis)) {
+    const e = ausgleichPruefen(m, p, bis);
+    if (!e.nichtVerfuegbar && Number.isFinite(e.durchschnitt)) werte.push(e.durchschnitt);
+  }
+  if (!werte.length) return null;
+  const hoechst = Math.max(...werte);
+  return { anzahl: werte.length, mittel: werte.reduce((a, b) => a + b, 0) / werte.length, hoechst, niedrigst: Math.min(...werte),
+    grenze: DURCHSCHNITT_TAG, spielraum: DURCHSCHNITT_TAG - hoechst,
+    wochen: (m.einstellungen || {}).ausgleichWochen || AUSGLEICH_WOCHEN };
+}
+
+/** Mindestbesetzung je Dienst (ohne Rufbereitschaft und Posten) und Tag einer Woche. */
+export function besetzungRaster(m, mo) {
+  const tage = woche(montag(mo));
+  const dienste = (m.dienstarten || []).filter((d) => !d.posten && d.form !== "ruf");
+  const zeilen = dienste.map((da) => ({ da, zellen: tage.map((d) => {
+    const b = besetzung(m, d)[da.id] || { soll: 0, anzahl: 0 };
+    return { datum: d, soll: b.soll, anzahl: b.anzahl, urteil: b.soll === 0 ? "frei" : b.anzahl >= b.soll ? "ok" : "fehlt" };
+  }) })).filter((z) => z.zellen.some((c) => c.soll > 0));
+  return { kw: isoKw(tage[0]), tage, zeilen };
+}
+
+/** Ø geplante Wochenstunden je Person über die Wochen des Zeitraums; die höchsten zuerst. */
+export function belastungJePerson(m, von, bis, anzahl = 7) {
+  const montage = [];
+  for (let d = montag(von); d <= bis; d = addDays(d, 7)) montage.push(d);
+  const leute = aktive(m, bis).filter((p) => p.sichtbereich !== "fremd" && p.imSchichtdienst !== false);
+  return leute.map((p) => ({ person: p, kuerzel: kuerzelVon(p),
+    schnitt: montage.reduce((a, mo) => a + wochenStundenGeplant(m, p, mo), 0) / montage.length }))
+    .filter((x) => x.schnitt > 0)
+    .sort((a, b) => b.schnitt - a.schnitt || String(a.person.nachname).localeCompare(String(b.person.nachname)))
+    .slice(0, anzahl);
+}
+
+/* ---------------------------- 30 Untergrenzen --------------------------- */
+const bewertet = (z) => z.urteil === "gruen" || z.urteil === "rot";
+
+/** Je Schicht der schlechteste Wert „Patienten je angerechnete Pflegekraft“ im Zeitraum. */
+export function untergrenzenSchichten(zeilen) {
+  return ["tag", "nacht"].map((schicht) => {
+    const b = (zeilen || []).filter((z) => z.schicht === schicht && bewertet(z));
+    if (!b.length) return { schicht, ratio: null, datum: null, urteil: "grau", erlaubt: null };
+    let ratio = -1, datum = null;
+    for (const z of b) {
+      const r = z.angerechnet > 0 ? z.patienten / z.angerechnet : Infinity;
+      if (r > ratio) { ratio = r; datum = z.datum; }
+    }
+    return { schicht, ratio, datum, urteil: b.some((z) => z.urteil === "rot") ? "rot" : "gruen",
+      erlaubt: (b[0].grenze || {}).patientenJeKraft ?? null };
+  });
+}
+
+/** Urteil je Tag und Schicht einer Woche; ohne Zeile grau. */
+export function untergrenzenWoche(zeilen, mo) {
+  const tage = woche(montag(mo));
+  const von = (d, s) => ((zeilen || []).find((z) => z.datum === d && z.schicht === s) || {}).urteil || "grau";
+  return { kw: isoKw(tage[0]), tage: tage.map((d) => ({ datum: d, tag: von(d, "tag"), nacht: von(d, "nacht") })) };
+}
+
+/* ---------------------------- 11 Bereitschaft --------------------------- */
+/** Woche ab Montag, offene Tage im Planfenster und die Anrechnung (Faktor der Dienstart, sonst null). */
+export function bereitschaftUebersicht(m, plan, ab) {
+  const tage = (plan && plan.tage) || [];
+  const mo = montag(ab);
+  const wo = tage.filter((t) => t.datum >= mo && t.datum < addDays(mo, 7));
+  const rb = ((plan && plan.dienstarten) || []).find((d) => Number.isFinite(d.faktor));
+  return { woche: wo, besetztWoche: wo.filter((t) => t.besetzt).length, offen: tage.filter((t) => !t.besetzt).length,
+    ersterOffen: (tage.find((t) => !t.besetzt) || {}).datum || null, tageGesamt: tage.length,
+    anrechnung: rb ? Math.round(rb.faktor * 100) : null };
+}
+
+/* ---------------------------- 12 Selbstplanung -------------------------- */
+/** Offene Wochenenddienste der Runde (Sa/So mit Bedarf, nicht gedeckt) und wer sich wie oft eingetragen hat. */
+export function selbstplanUebersicht(m, runde, max = 6) {
+  const offen = [];
+  for (const t of selbstplanLage(m, runde))
+    if ([5, 6].includes(dow(t.datum)))
+      for (const x of t.dienste) if (x.soll > 0 && !x.gedeckt) offen.push({ datum: t.datum, dienst: x.dienst, drin: x.drin, soll: x.soll });
+  const zahl = new Map();
+  for (const e of (runde && runde.eintraege) || []) zahl.set(e.personId, (zahl.get(e.personId) || 0) + 1);
+  const rangliste = [...zahl.entries()].map(([id, anzahl]) => ({ person: (m.personen || []).find((p) => p.id === id), anzahl }))
+    .filter((x) => x.person)
+    .sort((a, b) => b.anzahl - a.anzahl || String(a.person.nachname).localeCompare(String(b.person.nachname)));
+  return { wochenende: offen.slice(0, max), wochenendeOffen: offen.length, rangliste };
+}
+
+/* ------------------------------- Diagramme ------------------------------ */
+/** Lenkzeit je Tag in Stunden (pruefeWoche); nicht erfasst = null. */
+export const lenkzeitTage = (lage, tage) => tage.map((d, i) => {
+  const r = ((lage && lage.tage) || [])[i] || {};
+  const erfasst = r.urteil && r.urteil !== "grau" && Number.isFinite(r.lenkzeit);
+  return { datum: d, stunden: erfasst ? r.lenkzeit / 60 : null, urteil: r.urteil || "grau", verlaengert: !!r.verlaengerung };
+});
+
+/** Ausfälle, die jede Woche verkraftet: der schwächste Dienst der Woche (belastbarkeit). */
+export const reserveJeWoche = (bl) => (bl || []).map((w) => ({ kw: isoKw(w.von), von: w.von,
+  min: w.schwaechste ? w.schwaechste.min : null, stufe: w.stufe, dienst: w.schwaechste ? w.schwaechste.da : null }));

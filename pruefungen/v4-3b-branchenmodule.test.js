@@ -88,6 +88,23 @@ const WP191_RUECK = {
        setzeEinstellung. Eine Zeile, Zeilenzahl unverändert; Basis-Fixture unverändert. */
     ["  const setze = (id, wert) => (akt.branchenmoduleSetzen || ((v) => akt.setzeEinstellung(\"branchenmodule\", v)))({ ...(e.branchenmodule || {}), [id]: wert });",
       "  const setze = (id, wert) => akt.setzeEinstellung(\"branchenmodule\", { ...(e.branchenmodule || {}), [id]: wert });"],
+    /* Bewusste Abweichung W7-1 (2026-12-03, Modulprüfung, pruefungen/ausnahmeweg-beschriftung.test.js): Der Ausnahmeweg Art. 17 zeigte
+       bei Objektwerten (Wachbuch, Bereitschaft, Rotation) nur die interne Kennung; die Leitung konnte den Datensatz der antragstellenden
+       Person nicht erkennen. Die Beschriftung kommt jetzt aus ausnahmeweg.js (datensatzObjektText). Zwei Zeilen (Import und Aufruf),
+       Zeilenzahl unverändert; Fachlogik, Rollen, Namen und Attribute unverändert; Basis-Fixture unverändert. */
+    ["import { AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, ausnahmeAngabe, eintraegeListe, leeresFormular, datensatzObjektText } from \"./ausnahmeweg.js\";",
+      "import { AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, ausnahmeAngabe, eintraegeListe, leeresFormular } from \"./ausnahmeweg.js\";"],
+    ["  if (x.wert && typeof x.wert === \"object\") return datensatzObjektText(m, x, nameVon, datum);",
+      "  if (x.wert && typeof x.wert === \"object\") return String(x.wert.name || x.wert.titel || x.schluessel);"],
+    /* Bewusste Abweichung W7-4 (2026-12-03, Textprüfung, pruefungen/modul-doku-drift.test.js): Zwei Erklärtexte stimmten nicht mit
+       dem Verhalten überein. (1) Nach dem Ausschalten hieß es, der Löschlauf entferne Einträge hinter der Plandatenfrist; tatsächlich
+       löscht er Moduldaten nur nach einer geprüften Aufbewahrungsregel und Wachbuch/Objektbericht vorerst gar nicht (aufbewahrung.mjs,
+       T-08); Art. 18 fehlte. (2) Der Aktenzeichen-Hinweis verlangte Großbuchstaben, das Muster lässt sie weg (AKTENZEICHEN_MUSTER).
+       Nur Text, Zeilenzahl unverändert; Fachlogik, Rollen, Namen und Attribute unverändert; Basis-Fixture unverändert. */
+    ["          auf Planung und Prüfungen. Einträge mit Personenbezug löscht der Löschlauf erst nach einer geprüften Aufbewahrungsregel (Wachbuch\n          und Objektbericht vorerst gar nicht); Anträge nach Art. 16, 17 oder 18 DSGVO bearbeitet die Leitung über den Ausnahmeweg.</p>)}",
+      "          auf Planung und Prüfungen. Der Löschlauf entfernt Zuordnungen ausgeschiedener Personen und Einträge hinter der\n          Plandatenfrist; Berichtigung und Löschung nach Art. 16/17 DSGVO veranlasst die Leitung über den Ausnahmeweg.</p>)}"],
+    ["Aktenzeichen (optional — keine Namen; Ziffern, wahlweise mit 2 bis 5 Großbuchstaben davor, z. B. DS-2026-014)",
+      "Aktenzeichen (optional — keine Namen; 2 bis 5 Großbuchstaben, dann Ziffern, z. B. DS-2026-014)"],
   ],
 };
 /** Setzt die WP-19.1-Stellen zurück; jede muss genau einmal vorkommen (sonst bleibt der Text, die Prüfsumme fällt auf). */

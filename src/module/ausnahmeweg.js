@@ -42,6 +42,41 @@ const TEXTFORMEN = Object.freeze({
 /** Die Textform eines Felds oder null. @param {any} mod @param {string} feld */
 const textformVon = (mod, feld) => (mod && typeof mod.id === "string" && hat(TEXTFORMEN, `${mod.id}.${feld}`) ? TEXTFORMEN[`${mod.id}.${feld}`] : null);
 
+const WACHBUCH_ART_TEXT = Object.freeze({ vorkommnis: "Vorkommnis", kontrollgang: "Kontrollgang", uebergabe: "Übergabe", hinweis: "Hinweis" });
+const ROTATION_ART_TEXT = Object.freeze({ einsatz: "Einsatz", zugehoerigkeit: "Zugehörigkeit", ziel: "Ziel" });
+const TEXT_KURZ = 60;
+const kurz = (t) => (t.length > TEXT_KURZ ? `${t.slice(0, TEXT_KURZ - 1)}…` : t);
+const nameIn = (liste, id) => { const x = (Array.isArray(liste) ? liste : []).find((e) => istObjekt(e) && String(e.id) === String(id)); return x && x.name ? String(x.name) : ""; };
+
+/**
+ * W7-1 (2026-12-03): Beschriftung eines Datensatzes mit Objektwert im Ausnahmeweg — Person, Tag und Inhalt statt der internen
+ * Kennung (Wachbuch „wb-…|Tag“, Bereitschaft „Person|Tag“, Rotation „rot-…“), damit die Leitung den Datensatz der antragstellenden
+ * Person erkennt. Sachdaten mit Namen wie bisher; ohne Lesbares die Kennung. Nur Anzeige: ausgewählt wird weiter nach Kennung.
+ * @param {any} m @param {{ feld: string, schluessel: string, wert: any }} x
+ * @param {(m: any, id: any) => string} nameVon @param {(iso: string) => string} datum
+ */
+export function datensatzObjektText(m, x, nameVon, datum) {
+  const w = x && istObjekt(x.wert) ? x.wert : {};
+  if (w.name || w.titel) return String(w.name || w.titel);
+  const tag = (iso) => (typeof iso === "string" && iso ? datum(iso) || iso : "");
+  if (x.feld === "wachbuch" && typeof w.datum === "string") {
+    const wer = nameVon(m, w.vonId) || "unbekannt";
+    const was = [WACHBUCH_ART_TEXT[w.art] || "Eintrag", nameIn(m && m.objekte, w.objektId)].filter(Boolean).join(" ");
+    return `${wer}, ${tag(w.datum)}${w.uhrzeit ? `, ${w.uhrzeit}` : ""}: ${was}${typeof w.text === "string" && w.text ? ` – ${kurz(w.text)}` : ""}`;
+  }
+  if (x.feld === "bereitschaft") {
+    const [pid, t] = String(x.schluessel).split("|");
+    const stufe = nameIn(m && m.bereitschaftStufen, w.stufe) || "Bereitschaft";
+    return `${nameVon(m, pid) || pid}${t ? `, ${tag(t)}` : ""}: ${stufe}${w.beginn && w.ende ? ` ${w.beginn}–${w.ende}` : ""}`;
+  }
+  if (x.feld === "rotationen" && w.personId !== undefined) {
+    const einheit = nameIn(m && m.einheiten, w.einheitId);
+    return `${nameVon(m, w.personId) || String(w.personId)}: ${ROTATION_ART_TEXT[w.art] || "Rotation"}${einheit ? ` ${einheit}` : ""}`
+      + `${w.von ? `, ${tag(w.von)}${w.bis ? `–${tag(w.bis)}` : ""}` : ""}`;
+  }
+  return String(x.schluessel);
+}
+
 /** Der Anfangsstand des Formulars. */
 export const leeresFormular = () => ({ art: "loeschung", grund: "art17", aktenzeichen: "", auswahl: {}, neu: {} });
 

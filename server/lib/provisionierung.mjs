@@ -429,7 +429,9 @@ export function anspruchsAdresse(email) {
 }
 
 const anspruchSchluessel = (adresse) => `testanspruch:${accountSchluessel(adresse).slice("account:".length)}`;
-const tagSchluessel = (ms) => `testbetriebe-tag:${new Date(ms).toISOString().slice(0, 10)}`;
+/** Schlüssel des Tageszählers der Konto-Testbetriebe für einen UTC-Tag (JJJJ-MM-TT); auch für die Überwachung. */
+export const testbetriebeTagSchluessel = (tag) => `testbetriebe-tag:${tag}`;
+const tagSchluessel = (ms) => testbetriebeTagSchluessel(new Date(ms).toISOString().slice(0, 10));
 
 /**
  * Anspruch je Anspruchsadresse prüfen und die Tagesgrenze zählen — beides, bevor irgendetwas angelegt wird.

@@ -1,18 +1,23 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useMemo } from "react";
-import { H1, Card, Leer, klickbar, Pill } from "../ui/bausteine.jsx";
+import { H1, Card, CardHead, Lab, Leer, klickbar, Pill } from "../ui/bausteine.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { fKurz, heute, DOW } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
-import { dow } from "../regelwerk.js";
+import { dow, montag } from "../regelwerk.js";
 import { Zelle } from "../ui/leisten.jsx";
 import { bereitschaftsplan } from "../lib/fachlogik.js";
+import { darf } from "../lib/berechtigung.js";
+import { BereitschaftUebersicht } from "../komponenten/uebersichten.jsx";
 
 /* ============================== BEREITSCHAFT ========================== */
 export function Bereitschaft({ sitz, akt, oeffneTag }) {
   const m = sitz.mandant;
-  const plan = useMemo(() => bereitschaftsplan(m, heute(), 21), [m]);
+  /* Ab Montag dieser Woche: die Tageskarten zeigen die ganze Woche (Referenz 11), die Liste drei Wochen. */
+  const ab = montag(heute());
+  const plan = useMemo(() => bereitschaftsplan(m, ab, 21), [m, ab]);
+  const darfEinteilen = darf(sitz, "plan.edit.all") || darf(sitz, "plan.edit.unit");
   if (!plan) return (
     <div>
       <H1 rubrik="Planung" sub="Wer ist erreichbar und wer ist Rückfallebene. Rufbereitschaft zählt anteilig auf die Arbeitszeit und unterbricht die Ruhezeit nicht.">
@@ -27,7 +32,9 @@ export function Bereitschaft({ sitz, akt, oeffneTag }) {
     <div>
       <H1 rubrik="Planung" sub="Wer ist erreichbar und wer ist Rückfallebene. Rufbereitschaft zählt anteilig auf die Arbeitszeit und unterbricht die Ruhezeit nicht.">
         Bereitschaft</H1>
+      <BereitschaftUebersicht m={m} plan={plan} ab={ab} darfEinteilen={darfEinteilen} oeffneTag={oeffneTag} />
       <Card>
+        <CardHead right={<Lab>Erreichbar und Rückfallebene</Lab>}>Die nächsten drei Wochen</CardHead>
         {plan.tage.map((t, i) => {
           const fei = feiertag(t.datum, m.bundesland);
           return (

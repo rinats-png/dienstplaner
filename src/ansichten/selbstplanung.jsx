@@ -8,9 +8,9 @@ import { NUM } from "../ui/thema.js";
 import { MON, heute, fKurz } from "../lib/datum.js";
 import { zahl } from "../lib/format.js";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
-import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { darf } from "../lib/berechtigung.js";
+import { SelbstplanRunde } from "../komponenten/uebersichten.jsx";
 import { SELBSTPLAN_STATUS, laufendeRunde, selbstplanFortschritt, selbstplanLage } from "../lib/selbstplanung.js";
 
 
@@ -48,15 +48,9 @@ export function Selbstplanung({ sitz, akt, gehZu }) {
         </Card>
       ) : (<>
         {/* ---------------------- Der Stand ------------------------- */}
-        {r && f && (
-          <Kennzahlen min={180} kacheln={[
-            { label: "Belegt", wert: `${f.belegt} von ${f.gesamt}`, sub: `${f.anteil} %`,
-              ton: f.anteil >= 80 ? "ok" : f.anteil >= 50 ? "warn" : "danger" },
-            { label: "Beteiligung", wert: `${f.beteiligt} von ${f.moeglich}`, sub: `${f.beteiligung} %`,
-              ton: f.beteiligung >= 60 ? "ok" : "warn" },
-            { label: "Eintragungen", wert: zahl(f.eintraege), sub: "insgesamt" },
-            { label: "Noch offen", wert: zahl(f.offen), sub: f.offen ? "Dienste" : "nichts",
-              ton: f.offen ? "warn" : "ok" }]} />)}
+        {/* Übersicht nach der Designreferenz (Ansicht 12): Runde mit Ring, offene Wochenenddienste, Eingetragen —
+            aus selbstplanFortschritt/selbstplanLage, keine eigene Rechnung. */}
+        {r && f && <SelbstplanRunde m={m} r={r} f={f} darfFuehren={darfFuehren} akt={akt} />}
 
         <div style={{ display: "grid", gridTemplateColumns: "minmax(240px,300px) minmax(0,1fr)",
           gap: 24, alignItems: "start" }}>

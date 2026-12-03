@@ -37,7 +37,7 @@ const PORT = 4100 + Math.floor(Math.random() * 80);
 const BASIS = `http://127.0.0.1:${PORT}`;
 const PFEFFER = "pfeffer-zugaenge-erneuern-0123456789abcdef";
 const ALT_BETREIBER = "ALTB-ETRE-IBER";
-let daten, statik, server, log = "", store, altVerwalter, altBetreiberGeheimnis;
+let daten, statik, server, log = "", store, altVerwalter, altBetreiberGeheimnis, K, C;
 
 const GERUEST = String.raw`
 import importlib.util, json, os, sys, time, hmac, hashlib, base64, struct
@@ -69,7 +69,7 @@ def frage(text):
     if "beginnen?" in text: return os.environ["START"]
     if "„ja“" in text: return "ja"
     if "„sperren“" in text: return "sperren"
-    if "Raum" in text: return ""
+    if "Raum" in text: return os.environ.get("RAUM", "")
     if "ja/nein" in text: return "ja"
     raise RuntimeError("unerwartete Frage: " + text)
 
@@ -128,8 +128,8 @@ beforeAll(async () => {
   const { getStore } = await import("../server/lib/ablage.mjs");
   store = getStore({ name: "centric", consistency: "strong" });
   const V = await import("../server/lib/verwalter.mjs");
-  const K = await import("../server/lib/konten.mjs");
-  const C = await import("../server/lib/codes.mjs");
+  K = await import("../server/lib/konten.mjs");
+  C = await import("../server/lib/codes.mjs");
   const Z = await import("../server/lib/zweifaktor.mjs");
   const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
   /* Bestand wie in der Auslieferung: ein gesperrter und ein aktiver Verwalterschlüssel ohne Faktor. */
@@ -137,7 +137,12 @@ beforeAll(async () => {
   await V.verwalterSperren(store, gesperrt.kennung);
   altVerwalter = (await V.verwalterAnlegen(store, { name: "CENTRIC Hauptverwalter 2", durch: "Prüfung" })).schluessel;
   /* Aktiver Betreibercode mit eingerichtetem Faktor (Geheimnis gilt als offengelegt). */
-  await K.kontoSchreiben(store, C.ablageSchluessel(ALT_BETREIBER), { name: "Betreiberkonsole", bestand: "betreiber",
+  /* Raum wie in der Auslieferung (Nachtrag Koordinator): der bisherige Betreibercode liegt im Demoraum demo-schau, neben
+     Demozugängen — auch einem Demozugang der Rolle betreiber. Keiner davon darf zum Sperren angeboten oder gezählt werden. */
+  for (const [code, rolle] of [["DEMO-LEIT-UNG1", "leitung"], ["DEMO-PLAN-ER01", "planer"], ["DEMO-BETR-EIB1", "betreiber"]])
+    await K.kontoSchreiben(store, C.ablageSchluessel(code), { name: `Demo ${rolle}`, bestand: "demo-schau", rolle, person: null,
+      betrieb: 0, mandantId: null, demo: true, id: `d${rolle}`, angelegt: "2026-10-01T00:00:00.000Z" });
+  await K.kontoSchreiben(store, C.ablageSchluessel(ALT_BETREIBER), { name: "Betreiberkonsole", bestand: "demo-schau",
     rolle: "betreiber", person: null, betrieb: 0, mandantId: null, angelegt: "2026-09-14T20:48:55.000Z" });
   const id = BZ.betreiberZweifaktorId(C.ablageSchluessel(ALT_BETREIBER));
   const b = await Z.zweifaktorBeginnen(store, id, "Betreiberkonsole");
@@ -191,18 +196,23 @@ describe.skipIf(!python && !ci)("zugaenge-erneuern.py", () => {
 
     /* Lauf 2: Fortsetzung mit Schritt 3 – der neue Schlüssel wird verdeckt erneut eingegeben. Abbruch, nachdem das
        Geheimnis des neuen Betreibercodes angezeigt (und in der App erfasst) wurde, vor der Bestätigung. */
-    const r2a = await lauf({ START: "3", VA: "", VN: r1.erg.vn, BA: ALT_BETREIBER, ABBRUCH_GEHEIMNIS: "CENTRIC Betreiber neu" });
+    const r2a = await lauf({ START: "3", VA: "", VN: r1.erg.vn, BA: ALT_BETREIBER, RAUM: "demo-schau", ABBRUCH_GEHEIMNIS: "CENTRIC Betreiber neu" });
     expect(r2a.erg, r2a.stdout + r2a.stderr + log.slice(-800)).toBeTruthy();
     expect(r2a.erg.status, r2a.stdout).toBe(130);
     expect(r2a.stdout).toMatch(/Unterbrochen in Schritt 6/);
     /* Lauf 3: Fortsetzung mit Schritt 6 – Einrichtung begonnen, Eintrag in der App vorhanden: nur bestätigen. */
-    const r2 = await lauf({ START: "6", VA: "", VN: r1.erg.vn, BN: r2a.erg.bn, BA: ALT_BETREIBER,
+    const r2 = await lauf({ START: "6", VA: "", VN: r1.erg.vn, BN: r2a.erg.bn, BA: ALT_BETREIBER, RAUM: "demo-schau",
       GEHEIM: JSON.stringify(r2a.erg.geheim), LETZTER: JSON.stringify(r2a.erg.letzter) });
     expect(r2.stdout).toMatch(/Einrichtung wurde schon begonnen/);
     expect(r2.erg, r2.stdout + r2.stderr + log.slice(-800)).toBeTruthy();
     expect(r2.erg.status, r2.stdout + log.slice(-800)).toBe(0);
     expect(r2.stdout).toMatch(/JA +Verwalter: 1 aktiv, mit Faktor/);
-    expect(r2.stdout).toMatch(/JA +Betreiber \(betreiber\): 1 aktiv/);
+    expect(r2.stdout).toMatch(/JA +Betreiber \(demo-schau\): 1 aktiv/);
+    /* Demozugänge im selben Raum: nicht angeboten, nicht gesperrt. */
+    expect(r2.stdout).not.toMatch(/Weitere aktive Betreibercodes/);
+    for (const code of ["DEMO-LEIT-UNG1", "DEMO-PLAN-ER01", "DEMO-BETR-EIB1"])
+      expect((await K.kontoLesen(store, C.ablageSchluessel(code))).gesperrt, code).toBeFalsy();
+    expect((await K.kontoLesen(store, C.ablageSchluessel(r2.erg.bn))).bestand).toBe("demo-schau");
     expect(r2.stdout).toMatch(/Alter Betreibercode gesperrt/);
     expect(r2.erg.bn).toBeTruthy();
 
