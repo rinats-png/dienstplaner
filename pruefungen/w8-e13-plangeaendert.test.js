@@ -16,8 +16,8 @@ const vorfiltern = (n, opt, alt = []) => mitteilungenVorfiltern({ nachrichten: a
 
 describe("Art planVorlaeufig", () => {
   it("nicht dringend, ohne Mail, mit Push; Server und Oberfläche gleich", () => {
-    expect(ZUSTELLARTEN.planVorlaeufig).toEqual({ mail: false, push: true, dringend: false });
-    expect(CLIENT_ARTEN.planVorlaeufig).toMatchObject({ mail: false, push: true, dringend: false });
+    expect(ZUSTELLARTEN.planVorlaeufig).toEqual({ mail: true, push: true, dringend: false });   // Review W10 M-4: kein Verlust ohne PWA
+    expect(CLIENT_ARTEN.planVorlaeufig).toMatchObject({ mail: true, push: true, dringend: false });
     expect(CLIENT_ARTEN.planVorlaeufig.titel).toMatch(/vorläufig/i);
     expect(ZUSTELLARTEN.planGeaendert.dringend).toBe(true);
   });
@@ -30,7 +30,8 @@ describe("Art planVorlaeufig", () => {
       titel: VORLAEUFIG_TITEL, text: VORLAEUFIG_TEXT });
     expect(JSON.stringify(v)).not.toMatch(/Nacht|22:00|12\.12\./);
     expect(VORLAEUFIG_TITEL).toMatch(/vorläufig/i);
-    expect(VORLAEUFIG_TEXT).toMatch(/vorläufig – Bestätigung durch die Planung ausstehend/i);
+    expect(VORLAEUFIG_TITEL).toBe("Dienstplan geändert (vorläufig)");
+    expect(VORLAEUFIG_TEXT).toBe("Die Schichtverantwortung hat deinen Dienst geändert. Die Änderung gilt bereits; die Planung bestätigt sie noch.");
   });
 });
 
@@ -81,6 +82,8 @@ describe("planMitteilungStufe(m, sitzung, kontext): die eine Quelle für Server-
     expect(planMitteilungStufe(M, { rolle: "planer" })).toBe("verbindlich");
     expect(planMitteilungStufe(M, { rolle: "subplaner" })).toBe("vorlaeufig");
     expect(planMitteilungStufe(M, { rolle: "mitarbeiter" })).toBe("vorlaeufig");
+    /* Altrolle „kunde“: Vollschreibrecht ohne plan.publish → vorläufig (Folge von RB-1/RB-3, Koordinator 03.12.2026). */
+    expect(planMitteilungStufe(M, { rolle: "kunde" })).toBe("vorlaeufig");
     expect(planMitteilungStufe(M, { rolle: "gibtsnicht" })).toBe(null);
     expect(planMitteilungStufe(M, undefined)).toBe(null);
   });
@@ -121,11 +124,11 @@ describe("über PUT /api/bestand (zusammenfuehren)", () => {
     ["Tausch (assistenz.js Z. 66)", "Tausch am 12.12. bestätigt", "Du übernimmst den Dienst von V a2."],
     ["Vergabe (ausschreibung.js Z. 87)", "Schicht am 12.12. vergeben", "Du hast den Dienst Früh am 12.12. bekommen."],
   ]) {
-    it(`Schichtverantwortung, ${fall}: Mitteilung bleibt, als vorläufig, nicht dringend, ohne Mail`, () => {
+    it(`Schichtverantwortung, ${fall}: Mitteilung bleibt, als vorläufig, nicht dringend, mit Mail und Push`, () => {
       const n = schreibe({ rolle: "subplaner", person: "s1", betrieb: 0 }, neu({ titel, text, dringend: true }));
       expect(n).toMatchObject({ art: "planVorlaeufig", personId: "a1", titel: VORLAEUFIG_TITEL, text: VORLAEUFIG_TEXT });
       expect(n.dringend).not.toBe(true);
-      expect(ZUSTELLARTEN[n.art].mail).toBe(false);
+      expect(ZUSTELLARTEN[n.art]).toMatchObject({ mail: true, push: true, dringend: false });
     });
   }
 });

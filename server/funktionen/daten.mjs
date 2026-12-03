@@ -8,7 +8,7 @@ import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht,
-  entwurfsmodellVerwerfen } from "../lib/rechte.mjs";
+  entwurfsmodellVerwerfen, darfPlanFreigeben } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
 import { fachpruefungUebermittlungAsync, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
@@ -74,6 +74,7 @@ import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
 import { entwurfSchreibenAktion, direkteAenderungGesperrt, nachtragVermerken } from "../lib/plan-entwurf.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
+import { aufgabeEntscheidenAktion } from "../lib/plan-vorlaeufig-aktion.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen } from "../lib/schichtzuordnung.mjs";
@@ -3363,6 +3364,29 @@ async function behandeln(req, context, ctx) {
         }
       }
       return antwort(eS.daten, eS.status);
+    }
+
+    /* ------ E-13: vorläufige Planänderung bestätigen oder die Mitteilung verwerfen ------
+       Nicht dunkel (gilt im heutigen Modell). Nur Rollen mit Planfreigaberecht (darfPlanFreigeben), nur die eigene Aufgabe,
+       immer frische Sitzung (verschickt eine verbindliche Mitteilung). server/lib/plan-vorlaeufig.mjs; erst die Bremse, dann die
+       Spur (ohne Person, Tag oder Text), danach die Zustellung aus dem gespeicherten Stand wie beim Veröffentlichen. */
+    if (pfad === "plan-mitteilung-bestaetigen" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();
+      const kM = kennung(req, s);
+      const bM = await bremse("schreiben", kM);
+      if (!bM.frei) return zuVielAntwort(bM.wartet);
+      const eM = await aufgabeEntscheidenAktion({ store, sitzung: s, rumpf, jetzt: new Date(), darfFreigeben: darfPlanFreigeben });
+      await protokoll("schreiben", kM, eM.ausgang, eM.spur, wer);
+      if (Array.isArray(eM.zustellen) && eM.zustellen.length) {
+        try {
+          const danach = await bestandLesen(store, s.bestand);
+          const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
+          if (mD) await zustellen(store, { raum: s.bestand, bestand: danach.bestand, m: mD, ids: eM.zustellen });
+        } catch (e) {
+          await protokoll("fehler", kM, "zustellung", String(e && e.message || e).slice(0, 200)).catch(() => {});
+        }
+      }
+      return antwort(eM.daten, eM.status);
     }
 
     /* ------ Plan veröffentlichen (WP-23 Option C, P18-3 Prüfmodus, P18-4 Schreiben) ------

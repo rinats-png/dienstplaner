@@ -51,7 +51,7 @@ Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live
 | E-10 | in Umsetzung | W4 | |
 | E-11 | in Umsetzung | W3 | |
 | E-12 | in Umsetzung | W3 | |
-| E-13 | teilweise implementiert (Antragsablehnung, b70fd2f9) | W8 | Serverschranke offen |
+| E-13 | in Umsetzung: Antragsablehnung (b70fd2f9), Serverschranke (4165a850, Review W10 M-4 behoben), Bestätigungsaufgabe | W8, Review W10 | `planGeaendert` nur mit Planfreigaberecht, sonst `planVorlaeufig` (Mail und Push, nicht dringend) plus Aufgabe für Leitung/Planung; die Altrolle `kunde` (ohne `plan.publish`) wird ebenfalls herabgestuft — Folge von RB-1/RB-3, Koordinator 03.12.2026 |
 | E-14 | in Umsetzung | W8 (nach E-13) | |
 | E-15 | in Umsetzung | W11 (neu) | größter Restaufwand, kritischer Weg |
 | E-16 | in Umsetzung | W6b → Review W10 | |

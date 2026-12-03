@@ -334,6 +334,23 @@ export function aktionenPlan(k) {
       },
       setzeEinschraenkung: (pid, k, v) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid
         ? { ...p, einschraenkungen: { ...(p.einschraenkungen || {}), [k]: v } } : p) }), "Einsatzeinschränkung geändert"),
+      /* E-13: Bestätigungsaufgabe zu einer vorläufigen Planänderung (Server: plan-vorlaeufig.mjs). „verwerfen“ verwirft nur
+         die Mitteilung, nie die Planänderung. Danach den gespeicherten Stand nachladen (eigener Serverweg). */
+      planMitteilungEntscheiden: async (id, entscheidung) => {
+        try {
+          const { status, daten } = await SP.planMitteilungEntscheiden(id, entscheidung);
+          if (status === 200) {
+            melde(entscheidung === "bestaetigen" ? "Bestätigt – die verbindliche Mitteilung ist verschickt."
+              : "Mitteilung verworfen. Die Planänderung selbst bleibt; bitte ggf. im Plan korrigieren.");
+            if (typeof serverstandNachladen === "function") await serverstandNachladen((s2) => s2);
+          } else {
+            melde(daten.meldung || (status === 409 ? "Diese Aufgabe ist schon erledigt." : status === 403 ? "Nur Leitung und Planung bestätigen Planänderungen."
+              : "Die Aufgabe ließ sich nicht erledigen."));
+          }
+        } catch (e) {
+          melde((e && e.message) || "Die Aufgabe ließ sich nicht erledigen.");
+        }
+      },
       alleGelesen: () => mUpd((m) => ({ ...m, nachrichten: (m.nachrichten || []).map((n) =>
         n.personId === sitz.person.id ? { ...n, gelesen: true } : n) }), null),
       loescheAbweichung: (pid, d) => mUpd((m) => { const ab = { ...m.abweichungen }; delete ab[`${pid}|${d}`]; return { ...m, abweichungen: ab }; }, null),

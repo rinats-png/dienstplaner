@@ -79,6 +79,7 @@ export const INVENTAR = {
   "/api/plan-entwurf": ["entwuerfe-p18-routen-sonde.test.js"],          // P18-7, dunkel: ENTWURFSMODELL_AN false → wie unbekannter Weg (404); an: plan.edit.all voll / plan.edit.unit Einheit
   "/api/plan-veroeffentlichen": ["entwuerfe-p18-routen-sonde.test.js"], // P18-3/4, dunkel: wie plan-entwurf; an: nur darfPlanFreigeben (Leitung, Planung)
   "/api/plan-sofort": ["entwuerfe-p18-routen-sonde.test.js"],          // P18-8, dunkel wie plan-entwurf; an: Rechte wie plan-entwurf, Bereichsregel SV und Frische (fachlich entwuerfe-p18-8a-sofort.test.js)
+  "/api/plan-mitteilung-bestaetigen": ["w8-e13-bestaetigung.test.js"],  // E-13: nicht dunkel; nur darfPlanFreigeben, eigene Aufgabe, frische Sitzung; Monat ohne Freigabe 409
   "/api/planer-auftrag": ["intelligence-planer-auftrag.test.js"],                           // B-4 Schritt 2: Stand/Abbruch nur für den eigenen Auftrag, fremd 404
   "/api/monatsabschluss": ["rollen-failclosed.test.js"],   // WP-16: abschliessen staff.edit, wiederoeffnen/lohnexport org.edit; Matrixzeile §2
   "/api/zeit-bestaetigen": ["rollen-failclosed.test.js", "zeiterfassung.test.js"],   // stempel-datenschutz: nur Kommentar (S4)
