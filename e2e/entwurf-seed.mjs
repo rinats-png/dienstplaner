@@ -44,9 +44,9 @@ export function entwurfBetrieb(k) {
       vorname: "Stab", nachname: `Ahornstab-${pid}`, rolle, status: "aktiv", wochenstunden: 40, eintritt: "2020-01-01",
       bereich: rolle === "subplaner" ? e1 : "ALLE", zugehoerigkeit: [{ einheitId: e1, ab: "2020-01-01" }], qualifikationen: [] })),
   ];
-  /* Tour für alle erledigt: Das Schließen der Tour schreibt sonst einen PUT, der sich mit dem ersten Serverweg des Tests kreuzt
-     (Befund P18-13 F-1 in docs/acc45/P18-SCHNITT.md). */
-  for (const p of m.personen) p.tour = { fertig: true };
+  /* Keine erledigte Tour vorbelegt (W25): Das Schließen der Tour schreibt einen PUT, der sich mit dem ersten Serverweg des Tests
+     kreuzt — genau der Fall von Befund P18-13 F-1 (docs/acc45/P18-SCHNITT.md); der Entwurfsweg schließt die eigene
+     Speicherwarteschlange vorher ab (src/lib/entwurfsweg.js). */
   m.abweichungen = Object.fromEntries(BESCHAEFTIGTE.flatMap((p) => [TAG_ENTWURF, TAG_DANACH].map((t) => [`${p.id}|${t}`, "F"])));
   m.einstellungen = { ...m.einstellungen, entwurfsmodell: { aktiv: true, am: "2026-10-01T08:00:00.000Z", von: "l1" } };
   const inhalt = k.planInhaltHash(k.aufgeloesterMonat(m, ENTWURF_YM));

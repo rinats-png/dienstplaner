@@ -121,7 +121,19 @@ export function zelleSetzen(k, args, klassisch, an = ENTWURFSMODELL_AN) {
   return entwurfSenden(k, m.id, { ...weg, zellen }, () => sofortOderKlassisch(k, "einzel", einzel, klassisch, an), klassisch);
 }
 
+/* P18-13 F-1: Vor jedem POST des Entwurfswegs die eigene Speicherwarteschlange abschließen. Der POST schreibt den Kern
+   (`entwuerfe`, `entwurfAbweichungen`) und hebt den Stand an; ein danach gesendeter eigener PUT mit dem ETag von vorher
+   träfe im Drei-Wege-Abgleich auf den geänderten Kern (409 `kernBetroffen`, „Gleichzeitig bearbeitet“ gegen die eigene
+   Änderung). Steht danach noch etwas aus (Konflikt mit einer anderen Person, Netz), geht nichts in den Entwurf — die
+   Konflikterkennung bleibt unberührt. */
+export const EIGENES_OFFEN = "Eine eigene Änderung ist noch nicht gespeichert — nicht in den Entwurf übernommen. Bitte zuerst die Speicherlage klären, dann erneut versuchen.";
+export async function eigenesSpeichernAbschliessen() {
+  await SP.schreibenAbschliessen();
+  return !(SP.schreibenAusstehend() || SP.ausstehend());
+}
+
 async function entwurfSenden(k, mandantId, rumpf, sofort, klassisch) {
+  if (!(await eigenesSpeichernAbschliessen())) { k.melde(EIGENES_OFFEN); return; }
   let r;
   try { r = await SP.planEntwurfSenden(rumpf); }
   catch {
@@ -304,6 +316,11 @@ export function zellenSetzen(k, zellen, klassisch, opt = {}, an = ENTWURFSMODELL
 }
 
 async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel, bestaetigungen }, klassisch) {
+  /* F-1: wie entwurfSenden — erst die eigene Warteschlange, dann die POSTs; sonst nichts gespeichert. */
+  if (!(await eigenesSpeichernAbschliessen())) {
+    k.melde(`${titel}: ${EIGENES_OFFEN}`);
+    return { nicht: new Set([...[...sofort.values(), ...entwurf.values()].flat(), ...rest].map(schluessel)) };
+  }
   const zahl = { entwurf: 0, sofort: 0, direkt: 0, nicht: 0 };
   const hinweise = { sperrend: 0, warnend: 0 };
   const gruende = [];

@@ -15,6 +15,7 @@ import { planDienst } from "../../server/lib/fachpruefung.mjs";
 import { uid } from "./format.js";
 import { bestaetigungVermerken } from "./fachlogik.js";
 import * as SP from "../speicher.js";
+import { eigenesSpeichernAbschliessen, EIGENES_OFFEN } from "./entwurfsweg.js";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const tagDes = (k) => String(k).slice(String(k).lastIndexOf("|") + 1);
@@ -205,6 +206,8 @@ const betriebDer = (k) => {
 /* Review W10 L-41: Status ab 500 oder leere Daten heißt „Ausgang unklar“ (etwa 504 vom Proxy: geschrieben oder nicht) — neu laden.
    I-w: „nicht-angemeldet“ (401) eigens melden; die Anfrage wurde nicht ausgeführt. */
 async function rufen(k, senden, rumpf) {
+  /* P18-13 F-1: erst die eigene Speicherwarteschlange (entwurfsweg.js eigenesSpeichernAbschliessen). */
+  if (!(await eigenesSpeichernAbschliessen())) { k.melde(EIGENES_OFFEN); return null; }
   let r;
   try { r = await senden(rumpf); }
   catch (e) {

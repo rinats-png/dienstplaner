@@ -716,6 +716,17 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     Schließen der Tour, dann spiegelt `serverstandNachladen` nur lokal (`App.jsx`). Der verzögerte PUT läuft dann mit dem alten
     Stand und erhält 409 `kernBetroffen`; es erscheint „Gleichzeitig bearbeitet“. Im ersten Lauf gemessen; der Seed setzt deshalb
     `tour: { fertig: true }`.
+  - **F-1 behoben (W25, 2026-12-03).** Ursache: Der POST des Entwurfswegs schreibt den Kern (`entwuerfe`,
+    `entwurfAbweichungen`) und hebt den Stand an. Ein danach gesendeter eigener PUT (ETag von vorher, Kern ebenfalls geändert,
+    z. B. `personen[].tour`) trifft im Drei-Wege-Abgleich (`server/lib/bestand.mjs`) auf Kern gegen Kern. Die Entwurfsmarke ist
+    nicht beteiligt. Behebung im Client: `src/lib/entwurfsweg.js eigenesSpeichernAbschliessen` (SP.schreibenAbschliessen) vor
+    jedem POST in `entwurfSenden`, `zellenSenden` und `entwurfsansicht.js rufen` (Entwurf, Verwerfen, Konflikt lösen, Prüfen,
+    Veröffentlichen). Steht danach noch etwas aus (Konflikt mit einer anderen Person, Netz), geht nichts in den Entwurf
+    (Meldung). Der Server ist unverändert; echte gleichzeitige Bearbeitung ergibt weiter 409.
+    Test: `pruefungen/entwuerfe-p18-13-f1-speicherwarteschlange.test.js` (echter Client gegen echten Handler; vorher 3 von 4 rot).
+    Der Seed setzt keine erledigte Tour mehr; die E2E ist ohne den Umweg grün (ohne Behebung rot mit „Gleichzeitig bearbeitet“).
+    Offen: Der Sofortweg (`sofortweg.js senden`, Einzelaktionen) schließt die Warteschlange nur nach „Abwesenheit aufheben“ ab;
+    derselbe Fall ist dort möglich. Ein Rest bleibt, wenn während des POST eine neue Eingabe entsteht (dann wird gespiegelt).
   - Der Dateikopf von `src/komponenten/entwurfsansicht.jsx` ist korrigiert („eingehängt“, Zeilenzahl gleich). Kein
     `v4-3b`-Pin erfasst die Datei; alle `v4-3b`-Tests sind grün.
 
