@@ -25,17 +25,17 @@ export const VISUELL_THEMEN = Object.freeze([
  *  Wochen steht im Monatsplan (Wochenspalten); Abwesenheiten stehen in den Anträgen (Urlaub, Krank, Tausch). */
 export const VISUELL_ANSICHTEN = Object.freeze([
   Object.freeze(["dienstplan", "leitung", "Monatsplan", "Planen"]),
-  Object.freeze(["mitarbeiter", "leitung", "Personal", "Wer mitfährt"]),
-  Object.freeze(["abwesenheiten", "leitung", "Anträge", "Zu entscheiden"]),
+  Object.freeze(["mitarbeiter", "leitung", "Personal", "Team"]),
+  Object.freeze(["abwesenheiten", "leitung", "Anträge", "Entscheiden"]),
   Object.freeze(["einstellungen", "leitung", "Einstellungen", "Verwaltung"]),
 ]);
 
 /** Beschäftigte im Schichtdienst sehen am Telefon wie am Rechner die Telefonschale (App.jsx zeigeMobil): vier Reiter statt
- *  Navigation in Bereichen. [Fläche, Reiter] — Reiter = Beschriftung in M_TABS (src/ansichten/mobil.jsx): Dienstplan (Mein Plan),
+ *  Navigation in Bereichen. [Fläche, Reiter] — Reiter = Beschriftung in M_TABS (src/ansichten/mobil.jsx): Dienstplan (Plan, für Bildschirmleser „Mein Plan“),
  *  Abwesenheiten und Anträge (Anliegen), Profil und Einstellungen (Mehr). 1024 px = Umbruch der Seitenleiste (UMBRUCH.seitenleiste). */
 export const VISUELL_BESCHAEFTIGTE_ANSICHTEN = Object.freeze([
   Object.freeze(["beschaeftigte-heute", "Heute"]),
-  Object.freeze(["beschaeftigte-plan", "Mein Plan"]),
+  Object.freeze(["beschaeftigte-plan", "Plan"]),
   Object.freeze(["beschaeftigte-anliegen", "Anliegen"]),
   Object.freeze(["beschaeftigte-mehr", "Mehr"]),
 ]);

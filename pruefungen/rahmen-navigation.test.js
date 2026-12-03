@@ -1,0 +1,176 @@
+/* ==========================================================================
+   W3 (2026-12-03): App-Rahmen und Navigation nach der verbindlichen Designreferenz (design/referenz/README.md)
+
+   - Obere Pillen-Navigation mit sechs Bereichen: Heute, Planen, Entscheiden, Team, Prüfung, Verwaltung. Die Zuordnung der
+     Ansichten liest dieser Test direkt aus den Referenzbildern (ansichten/hell/NN_Name_BxH.png, README: 00–07 Heute, 08–14
+     Planen, 15–21 Entscheiden, 22–28 Team, 29–36 Prüfung, 37–42 Verwaltung, 43–46 Telefon).
+   - Telefon-Reiter Heute, Plan, Anliegen, Mehr (43–46).
+   - Rechte je Rolle exakt wie vorher: Stand vor dem Umbau (35e335f1) an der echten Serversicht festgehalten.
+   - Farben, Schrift und Radien legt W4 fest: die Rahmenschicht (src/app/rahmen-stil.js) nutzt nur vorhandene Tokens und
+     benannte Platzhalter (--rahmen-…), keine Literale.
+   - Doppelung im Telefonblatt behoben: Blatt „Wachbuch“ ohne zweite Überschrift „Branchenmodule“.
+   ========================================================================== */
+import { describe, it, expect } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { bestandFuerRolle } from "../server/lib/rechte.mjs";
+import { branchenbestand, SITZUNGEN } from "./hilfen/branchenbetrieb.mjs";
+import { BEREICHE, NAV_KUNDE, ansichtErlaubt } from "../src/app/navigation.js";
+import { ICON_NAMEN } from "../src/gestalt/icons.jsx";
+import { M_TABS } from "../src/ansichten/mobil.jsx";
+import { ModulArbeitsplatz } from "../src/module/arbeitsplatz.js";
+import { rahmenStil, RAHMEN_PLATZHALTER } from "../src/app/rahmen-stil.js";
+
+const lies = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+
+/** Referenzbilder → { nr, name } (Name mit Leerzeichen, wie die Beschriftung in der App). */
+const REFERENZ = readdirSync(new URL("../design/referenz/ansichten/hell", import.meta.url))
+  .map((f) => /^(\d\d)_(.+)_\d+x\d+\.png$/.exec(f)).filter(Boolean)
+  .map((m) => ({ nr: Number(m[1]), name: m[2].replace(/_/g, " ") }))
+  .sort((a, b) => a.nr - b.nr);
+/** README: Bereich je Nummernband. */
+const BAENDER = [["heute", "Heute", 0, 7], ["planung", "Planen", 8, 14], ["anliegen", "Entscheiden", 15, 21],
+  ["team", "Team", 22, 28], ["auswertung", "Prüfung", 29, 36], ["verwaltung", "Verwaltung", 37, 42]];
+
+describe("Obere Navigation: sechs Bereiche nach der Designreferenz", () => {
+  it("die README nennt die Bänder, die der Test benutzt", () => {
+    const readme = lies("design/referenz/README.md");
+    expect(readme).toContain("00–07 Heute, 08–14 Planen, 15–21 Entscheiden, 22–28 Team, 29–36 Prüfung, 37–42 Verwaltung, 43–46 Telefon");
+    expect(REFERENZ.map((r) => r.nr)).toEqual([...Array(47).keys()]);
+  });
+  it("Beschriftung und Reihenfolge: Heute, Planen, Entscheiden, Team, Prüfung, Verwaltung (Kennungen unverändert)", () => {
+    expect(BEREICHE.map((b) => b.label)).toEqual(BAENDER.map((b) => b[1]));
+    expect(BEREICHE.map((b) => b.id)).toEqual(BAENDER.map((b) => b[0]));
+  });
+  it("jede Referenzansicht 00–42 steht in ihrem Bereich, in der Reihenfolge der Referenz", () => {
+    for (const [id, label, von, bis] of BAENDER) {
+      const soll = REFERENZ.filter((r) => r.nr >= von && r.nr <= bis).map((r) => r.name);
+      const ist = BEREICHE.find((b) => b.id === id).views.map((v) => v[1]);
+      expect(ist.filter((n) => soll.includes(n)), label).toEqual(soll);
+    }
+  });
+  it("über die Referenz hinaus nur die zwei rollengebundenen Ansichten (Branchenmodule, Auswertung Betriebsrat)", () => {
+    const referenz = new Set(REFERENZ.filter((r) => r.nr <= 42).map((r) => r.name));
+    expect(NAV_KUNDE.filter((v) => !referenz.has(v[1])).map((v) => v[0])).toEqual(["module", "brauswertung"]);
+  });
+  it("Symbole der Pillen wie in der Referenz: Haus, Kalender, Haken, Personen, Schild, Regler", () => {
+    for (const n of ["haus", "regler"]) expect(ICON_NAMEN).toContain(n);
+    expect(lies("src/gestalt/rahmen.jsx")).toContain(
+      'const BEREICH_ICON = { heute: "haus", planung: "kalender", anliegen: "haken", team: "personen",\n'
+      + '  auswertung: "schild", verwaltung: "regler", betreiber: "zahnrad" };');
+  });
+});
+
+/* Stand vor dem Umbau (35e335f1), an der echten Serversicht (bestandFuerRolle) erhoben: welche Ansichten jede Rolle
+   öffnen darf — mit gebuchten und eingeschalteten Branchenmodulen („mit“) und ohne Pakete („ohne“). Der Umbau ändert
+   nur Beschriftungen und Gestalt; diese Listen dürfen sich nicht bewegen. */
+const VORHER = {
+  mit: {
+    LT: "start ablauf handbuch hilfe uebergabe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb dienste einstellungen mitnahme datenschutz rechtliches",
+    KD: "start ablauf handbuch hilfe meine offene wuensche aushang einstellungen rechtliches",
+    PL: "start ablauf handbuch hilfe uebergabe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb einstellungen rechtliches",
+    SV: "start ablauf handbuch hilfe uebergabe meine lage zeitachse module einsatz jahr bereitschaft selbstplan sonder notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung einstellungen rechtliches",
+    MA: "start ablauf handbuch hilfe meine lage zeitachse module einsatz jahr bereitschaft sonder notrufe offene boerse wuensche aushang mittel untergrenzen lenkzeiten belastung planstand nachweis einstellungen rechtliches",
+    BR: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft notrufe offene wuensche aushang personal quals nachweise kompetenzen einarbeitung pruef brauswertung untergrenzen belastung planstand einstellungen rechtliches",
+  },
+  ohne: {
+    LT: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb dienste einstellungen mitnahme datenschutz rechtliches",
+    KD: "start ablauf handbuch hilfe meine offene wuensche aushang einstellungen rechtliches",
+    PL: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb einstellungen rechtliches",
+    SV: "start ablauf handbuch hilfe meine lage zeitachse einsatz jahr bereitschaft selbstplan sonder notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung einstellungen rechtliches",
+    MA: "start ablauf handbuch hilfe meine lage zeitachse einsatz jahr bereitschaft sonder notrufe offene boerse wuensche aushang mittel untergrenzen lenkzeiten belastung planstand nachweis einstellungen rechtliches",
+    BR: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft notrufe offene wuensche aushang personal quals nachweise kompetenzen einarbeitung pruef brauswertung untergrenzen belastung planstand einstellungen rechtliches",
+  },
+};
+function erlaubt(fall) {
+  const g = branchenbestand({ pakete: fall === "mit" ? ["sicherheit", "pflege"] : [] });
+  if (fall === "mit") g.mandanten[0].einstellungen.branchenmodule = { posten: { an: true }, bereichsplan: { an: true },
+    wachbuch: { an: true, mitbestimmung: { grundlage: "BV", bestaetigtAm: "2026-12-01T08:00:00.000Z", bestaetigtVon: "l1" } } };
+  const aus = {};
+  for (const r of Object.keys(SITZUNGEN)) {
+    const m = bestandFuerRolle(g, SITZUNGEN[r]).mandanten[0];
+    const sitz = { rolle: "kunde", zugangRolle: SITZUNGEN[r].rolle, person: m.personen.find((p) => p.id === SITZUNGEN[r].person), mandant: m };
+    aus[r] = NAV_KUNDE.filter(([, , recht]) => ansichtErlaubt(sitz, recht)).map(([id]) => id).join(" ");
+  }
+  return aus;
+}
+
+describe("Rechte je Rolle unverändert", () => {
+  it("mit Branchenmodulen: dieselben Ansichten je Rolle wie vor dem Umbau", () => expect(erlaubt("mit")).toEqual(VORHER.mit));
+  it("ohne Pakete: dieselben Ansichten je Rolle wie vor dem Umbau", () => expect(erlaubt("ohne")).toEqual(VORHER.ohne));
+  it("die dritte Spalte (Recht) jeder Ansicht ist unverändert", () => {
+    expect(NAV_KUNDE.map((v) => `${v[0]}=${v[2]}`).join(" ")).toBe(
+      "start=null ablauf=null handbuch=null hilfe=null uebergabe=PAKET:uebergabe|plan.edit.unit meine=SCHICHT lage=plan.view.unit"
+      + " zeitachse=plan.view.unit module=MODULARBEIT plan=plan.view.all einsatz=plan.view.unit jahr=plan.view.unit"
+      + " bereitschaft=plan.view.unit selbstplan=plan.edit.unit sonder=OHNE_BR:plan.view.unit folge=pattern.edit"
+      + " notrufe=plan.view.unit offene=null antraege=req.approve.unit boerse=req.create wuensche=SCHICHT aushang=null"
+      + " buch=plan.edit.unit personal=staff.view quals=staff.view nachweise=staff.view kompetenzen=staff.view"
+      + " einarbeitung=staff.view verteilung=OHNE_BR_KUNDE:staff.view mittel=OHNE_BR:plan.view.unit pruef=plan.view.all"
+      + " brauswertung=BR:audit.view untergrenzen=plan.view.unit lenkzeiten=OHNE_BR:plan.view.unit belastung=plan.view.unit"
+      + " belastbarkeit=plan.edit.unit planstand=plan.view.unit nachweis=OHNE_BR:plan.view.unit abrechnung=account.view.all"
+      + " betrieb=BETRIEB dienste=org.edit einstellungen=null mitnahme=org.edit datenschutz=org.edit rechtliches=null");
+  });
+});
+
+describe("Telefon-Reiter nach der Referenz (43–46)", () => {
+  it("sichtbar Heute, Plan, Anliegen, Mehr; Symbole Haus, Kalender, Tausch, Punkte", () => {
+    const namen = REFERENZ.filter((r) => r.nr >= 43).map((r) => r.name);
+    expect(namen).toEqual(["Telefon Heute", "Telefon Mein Plan", "Telefon Anliegen", "Telefon Mehr"]);
+    expect(M_TABS.map((t) => t.label)).toEqual(["Heute", "Plan", "Anliegen", "Mehr"]);
+    expect(M_TABS.map((t) => t.icon)).toEqual(["haus", "kalender", "tausch", "mehr"]);
+  });
+  it("„Plan“ heißt für Bildschirmleser weiter „Mein Plan“ (sichtbarer Text steckt im Namen, WCAG 2.5.3)", () => {
+    expect(M_TABS.find((t) => t.id === "plan").vor).toBe("Mein ");
+    expect(lies("src/ansichten/mobil.jsx")).toContain('{t.vor && <span className="nurLeser">{t.vor}</span>}{t.label}');
+  });
+});
+
+describe("Telefonblatt „Wachbuch“ ohne doppelte Überschrift", () => {
+  /* Beschäftigte mit wirkendem Wachbuch, an der echten Serversicht (wie erlaubt("mit")). */
+  const g = branchenbestand({ pakete: ["sicherheit", "pflege"] });
+  g.mandanten[0].einstellungen.branchenmodule = { posten: { an: true },
+    wachbuch: { an: true, mitbestimmung: { grundlage: "BV", bestaetigtAm: "2026-12-01T08:00:00.000Z", bestaetigtVon: "l1" } } };
+  const m = bestandFuerRolle(g, SITZUNGEN.MA).mandanten[0];
+  const sitz = { rolle: "kunde", zugangRolle: "mitarbeiter", person: m.personen.find((p) => p.id === SITZUNGEN.MA.person), mandant: m };
+  it("eingebettet (ohneTitel): weder „Branchenmodule“ noch ein zweites „Wachbuch“ als Überschrift; eigenständig beide", () => {
+    const mit = renderToStaticMarkup(h(ModulArbeitsplatz, { sitz, akt: {} }));
+    const ohne = renderToStaticMarkup(h(ModulArbeitsplatz, { sitz, akt: {}, ohneTitel: true }));
+    expect(mit).toMatch(/<h2[^>]*>Branchenmodule<\/h2>/);
+    expect(mit).toMatch(/<h3[^>]*>Wachbuch<\/h3>/);
+    expect(ohne).not.toMatch(/<h[23]/);
+    expect(ohne).toContain('aria-label="Branchenmodule"');
+    expect(ohne).toContain('aria-label="Wachbuch"');
+  });
+  it("das Blatt bettet ohne Titel ein", () => {
+    expect(lies("src/ansichten/mobil.jsx")).toContain('titel="Wachbuch"><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>');
+  });
+});
+
+describe("Rahmenschicht: nur Tokens und Platzhalter, keine eigenen Farben, Schriften, Radien", () => {
+  const css = rahmenStil();
+  it("keine Farb-, Radius- oder Schriftliterale", () => {
+    const ohne = css.replace(/\/\*[\s\S]*?\*\//g, " ");
+    expect(ohne).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
+    expect(ohne).not.toMatch(/font-family/);
+    for (const m of ohne.matchAll(/border-radius:([^;]+);/g)) expect(m[1].trim()).toMatch(/^var\(--(v4-r-(klein|mittel|gross|pille)|r|r-gross|r-pille|rahmen-r-kachel)\)$/);
+  });
+  it("Platzhalter für W4 sind benannt und zeigen auf vorhandene Variablen", () => {
+    expect(Object.keys(RAHMEN_PLATZHALTER).length).toBeGreaterThan(0);
+    for (const [k, v] of Object.entries(RAHMEN_PLATZHALTER)) {
+      expect(k).toMatch(/^--rahmen-/);
+      expect(v).toMatch(/^var\(--(c|v4)-[a-z-]+\)$/);
+      expect(css).toContain(`${k}:${v};`);
+    }
+  });
+  it("keine Radius- oder Übergangsregel an Querschnittsklassen (.bpille, .bzahl, .uzahl)", () => {
+    const ohne = css.replace(/\/\*[\s\S]*?\*\//g, " ");
+    for (const m of ohne.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/\.(bpille|bzahl|uzahl)\b/.test(m[1])) continue;
+      expect(m[2], m[1]).not.toMatch(/border-radius|transition/);
+    }
+  });
+  it("App.jsx setzt die Rahmenschicht zuletzt (nach geraeteStil), damit sie gilt", () => {
+    expect(lies("src/App.jsx")).toContain("${geraeteStil()}\n${rahmenStil()}\n`;");
+  });
+});

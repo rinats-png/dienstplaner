@@ -37,9 +37,12 @@ export function personenDerEinheit(personen, eigene, tag) {
 }
 
 /**
- * @param {{ sitz: any, akt: any, liste?: readonly any[] }} props
+ * ohneTitel: eingebettet in ein Blatt mit eigenem Titel (Telefon „Wachbuch“) — dann ohne die Überschrift „Branchenmodule“
+ * und, bei nur einer Moduloberfläche, ohne deren Überschrift (sie wiederholte den Blatttitel). Die Abschnitte behalten
+ * ihren zugänglichen Namen.
+ * @param {{ sitz: any, akt: any, liste?: readonly any[], ohneTitel?: boolean }} props
  */
-export function ModulArbeitsplatz({ sitz, akt, liste = BRANCHENMODULE }) {
+export function ModulArbeitsplatz({ sitz, akt, liste = BRANCHENMODULE, ohneTitel = false }) {
   const m = sitz && sitz.mandant;
   const dienstarten = (m && Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => d && d.id);
   const [tag, setTag] = useState(betriebstag());
@@ -56,7 +59,7 @@ export function ModulArbeitsplatz({ sitz, akt, liste = BRANCHENMODULE }) {
   const einheit = (Array.isArray(m.einheiten) ? m.einheiten : []).find((e) => e && String(e.id) === String(k.eigeneEinheit));
   const mitBereichen = ids.includes("bereichsplan");
   return h("section", { "aria-label": "Branchenmodule", style: { display: "grid", gap: 12, maxWidth: "100%" } },
-    h("h2", { style: { margin: 0, fontSize: 18 } }, "Branchenmodule"),
+    !ohneTitel && h("h2", { style: { margin: 0, fontSize: 18 } }, "Branchenmodule"),
     h("p", { style: { margin: 0 } }, mitBereichen
       ? `Wachbuch und Bereiche deiner Einheit${einheit ? ` (${einheit.name || einheit.id})` : ""}. Bereiche pflegt die Leitung.`
       : "Deine Einträge im Wachbuch. Eintragen kannst du, wenn du an diesem Tag auf einem Posten eingeteilt bist."),
@@ -66,6 +69,6 @@ export function ModulArbeitsplatz({ sitz, akt, liste = BRANCHENMODULE }) {
         h("select", { value: dienstId, onChange: (e) => setDienstId(e.target.value) },
           dienstarten.map((d) => h("option", { key: d.id, value: d.id }, d.name || d.id))))),
     oberflaechen.map((x) => h("section", { key: x.modul, style: RAHMEN, "aria-label": x.titel },
-      h("h3", { style: { margin: 0, fontSize: 15 } }, x.titel),
+      !(ohneTitel && oberflaechen.length === 1) && h("h3", { style: { margin: 0, fontSize: 15 } }, x.titel),
       x.ansicht(basis))));
 }

@@ -21,8 +21,8 @@ import { SEITENLEISTE_ID } from "../ui/geraete.js";
    Rechten gefilterte Liste der Bereiche herein, samt Zählern.
    ========================================================================== */
 
-const BEREICH_ICON = { heute: "raster", planung: "kalender", anliegen: "pruefliste", team: "personen",
-  auswertung: "saeulen", verwaltung: "zahnrad", betreiber: "zahnrad" };
+const BEREICH_ICON = { heute: "haus", planung: "kalender", anliegen: "haken", team: "personen",
+  auswertung: "schild", verwaltung: "regler", betreiber: "zahnrad" };
 
 /** Die Bildmarke in der Kopfzeile: das C-Zeichen aus marke.jsx. */
 export function Bildmarke({ size = 26 }) {
@@ -143,7 +143,7 @@ export function Kopfblock({
         {!istBetreiber && (
           <button type="button" className="ikn" onClick={onPostfach} title="Mitteilungen" style={{ position: "relative" }}
             aria-label={`Mitteilungen${ungelesen ? `, ${ungelesen} ungelesen` : ""}`}>
-            <Icon n="brief" size={18} />
+            <Icon n="glocke" size={18} />
             {ungelesen > 0 && <span className="ikn-zahl" aria-hidden="true">{ungelesen}</span>}
           </button>)}
 

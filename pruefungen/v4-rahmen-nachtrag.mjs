@@ -1,0 +1,52 @@
+/* ==========================================================================
+   Bewusste Abweichung von der Basis der Querschnittszeile (V4-3b Teil 1 und 2): App-Rahmen nach der verbindlichen
+   Designreferenz (design/referenz/, Betreiber 2026-12-03; Auftrag des Koordinators an Worker 3).
+
+   Die Rückrechnung in v4-3b-querschnitt-1.test.js und v4-3b-querschnitt-2.test.js nimmt genau diese Stellen wörtlich
+   zurück (jede genau einmal, sonst Fehler) und prüft danach weiter byte-gleich zur Basis. Keine der Stellen enthält einen
+   Radius, eine Farbe oder einen Inline-Stil:
+     - src/App.jsx: Import und Einhängen der Rahmenschicht (src/app/rahmen-stil.js) als letzter Teil von bauStyles();
+     - src/gestalt/rahmen.jsx: Symbole der sechs Bereichspillen wie in der Referenz (Haus, Kalender, Haken, Personen,
+       Schild, Regler) und die Glocke statt des Briefs am Knopf „Mitteilungen“;
+     - src/gestalt/icons.jsx: die zwei dafür neuen Symbole „haus“ und „regler“ (gleiche Machart wie der Satz).
+   Prüfung des Inhalts: pruefungen/rahmen-navigation.test.js.
+   ========================================================================== */
+
+/** Ganze Zeilen in src/App.jsx (wie APP_PIN_ZEILEN). */
+export const RAHMEN_APP_ZEILEN = Object.freeze([
+  'import { rahmenStil } from "./app/rahmen-stil.js";',
+  "${rahmenStil()}",
+]);
+
+/** [neu, alt] je Datei. */
+export const RAHMEN_NACHTRAG = Object.freeze({
+  "src/gestalt/rahmen.jsx": Object.freeze([
+    ['const BEREICH_ICON = { heute: "haus", planung: "kalender", anliegen: "haken", team: "personen",\n'
+      + '  auswertung: "schild", verwaltung: "regler", betreiber: "zahnrad" };',
+    'const BEREICH_ICON = { heute: "raster", planung: "kalender", anliegen: "pruefliste", team: "personen",\n'
+      + '  auswertung: "saeulen", verwaltung: "zahnrad", betreiber: "zahnrad" };'],
+    ['            <Icon n="glocke" size={18} />\n            {ungelesen > 0 && <span className="ikn-zahl"',
+      '            <Icon n="brief" size={18} />\n            {ungelesen > 0 && <span className="ikn-zahl"'],
+  ]),
+  "src/gestalt/icons.jsx": Object.freeze([
+    ['  /* Designreferenz 2026-12-03 (Bereich „Heute“, Bereich „Verwaltung“, Telefon-Reiter „Heute“) */\n'
+      + '  haus: <>{P("M3.8 10.6 12 3.8l8.2 6.8V19a1.5 1.5 0 0 1-1.5 1.5H5.3A1.5 1.5 0 0 1 3.8 19z")}{P("M9.6 20.5v-5.6h4.8v5.6")}</>,\n'
+      + '  regler: <>{P("M4 7h9M17 7h3M4 17h3M11 17h9")}<circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,\n', ""],
+  ]),
+});
+
+/** Nimmt die Rahmenstellen einer Datei zurück; jede Stelle muss genau einmal vorkommen. */
+export function ohneRahmenNachtrag(datei, text) {
+  let t = text;
+  if (datei === "src/App.jsx") {
+    for (const z of RAHMEN_APP_ZEILEN) {
+      if (t.split(z + "\n").length !== 2) throw new Error("Rahmen-Zeile in App.jsx nicht genau einmal: " + z);
+      t = t.replace(z + "\n", () => "");
+    }
+  }
+  for (const [neu, alt] of RAHMEN_NACHTRAG[datei] || []) {
+    if (t.split(neu).length !== 2) throw new Error(`Rahmen-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
+    t = t.replace(neu, () => alt);
+  }
+  return t;
+}

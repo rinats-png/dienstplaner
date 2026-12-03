@@ -117,6 +117,7 @@ import { Icon } from "./gestalt/icons.jsx";
 import { Erklaerkasten } from "./gestalt/bausteine.jsx";
 import { Kopfblock } from "./gestalt/rahmen.jsx";
 import { gestaltStil } from "./gestalt/stil.js";
+import { rahmenStil } from "./app/rahmen-stil.js";
 import { geraeteStil, SEITENLEISTE_SCHLIESSEN, SEITENLEISTE_ID, seitenleisteFokus, telefonTauglich } from "./ui/geraete.js";
 import { Scrollbereich } from "./ui/scrollbereich.jsx";
 import { Rechtliches } from "./rechtstexte.jsx";
@@ -679,6 +680,7 @@ ${gestaltStil()}
 ${v4AppVariablen()}
 ${v4AppStil()}
 ${geraeteStil()}
+${rahmenStil()}
 `;
 
 function Betrieb({ sitz, akt }) {
