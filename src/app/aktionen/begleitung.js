@@ -8,6 +8,11 @@ import { addDays, REGELSTAND, fenster, dauer, pISO } from "../../regelwerk.js";
 import { einheitAm, einheitDienst, schichtfolgeAm, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
 
+/* W5: TEXT-Werte der Kalenderdatei nach RFC 5545 §3.3.11 maskieren — wie der Serverfeed (server/funktionen/kalender.mjs, esc).
+   Ohne das zerlegte ein Umbruch im Ort die Datei, Komma und Semikolon galten als Trennzeichen. */
+const icsText = (s) => String(s == null ? "" : s)
+  .replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r\n|\r|\n/g, "\\n");
+
 export function aktionenBegleitung(k) {
   const { mUpd, melde, ref, setAntragVon, setAusgabe, setEinf, setKmd, setMehrfach, setNotizDlg, setWunschDlg, sitz } = k;
   return {
@@ -106,7 +111,7 @@ export function aktionenBegleitung(k) {
         const s2 = ref.current; const m = s2.mandanten.find((x) => x.id === s2.session.mandantId);
         const p = m.personen.find((x) => x.id === pid); if (!p) return;
         const z = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//CENTRIC//DE", "CALSCALE:GREGORIAN",
-          "METHOD:PUBLISH", `X-WR-CALNAME:Dienstplan ${p.vorname} ${p.nachname}`,
+          "METHOD:PUBLISH", `X-WR-CALNAME:${icsText(`Dienstplan ${p.vorname} ${p.nachname}`)}`,
           "X-PUBLISHED-TTL:PT6H", "REFRESH-INTERVAL;VALUE=DURATION:PT6H"];
         for (let i = -30; i < 365; i++) {
           const d = addDays(heute(), i);
@@ -117,8 +122,8 @@ export function aktionenBegleitung(k) {
           const stamp = (min) => { const dt = new Date(pISO(d).getTime() + min * 60000);
             return dt.toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z"; };
           z.push("BEGIN:VEVENT", `UID:${p.id}-${d}@centric`, `DTSTAMP:${stamp(0)}`,
-            `DTSTART:${stamp(ms)}`, `DTEND:${stamp(me)}`, `SUMMARY:${da.name}`,
-            da.ort ? `LOCATION:${da.ort}` : "", `DESCRIPTION:${m.name} · ${n1(dauer(da))} h`, "END:VEVENT");
+            `DTSTART:${stamp(ms)}`, `DTEND:${stamp(me)}`, `SUMMARY:${icsText(da.name)}`,
+            da.ort ? `LOCATION:${icsText(da.ort)}` : "", `DESCRIPTION:${icsText(`${m.name} · ${n1(dauer(da))} h`)}`, "END:VEVENT");
         }
         z.push("END:VCALENDAR");
         const inhalt = z.filter(Boolean).join("\r\n");
