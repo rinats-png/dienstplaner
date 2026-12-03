@@ -39,15 +39,15 @@ Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live
 
 | Nr. | Stand | Zuständig | Bemerkung |
 |---|---|---|---|
-| E-1 | in Umsetzung | W5 | |
-| E-2 | live (centric-dp:4f73ac9, 03.12.2026 11:50 MEZ), Live-Prüfung offen | W5, Review W10 | Serversperre 423 nur für den manuellen Entfernungsweg; der kontrollierte Löschlauf löscht fristfällige Zuordnungen nach geprüfter Regel wieder (Bericht nur mit Zahl), Verdrängung nie; Vermerke dauerhaft (A4); Archivvermerke unter eigener Grenze (L-6). Offen: Art.-17-Weg pseudonymisiert Protokollzeilen (W5, in Arbeit); Frist FN-32 (Betreiber); Vorbereitung der späteren Funktion |
+| E-1 | implementiert (acc45, Review W13 ohne Befund über Low), noch nicht live | W5, Review W13 | Einheit nur vom Server aus Posten/Objekt (POST und PUT/Teilweg); `einheitId` an Objekt/Posten (Pflege Leitung/Planung), Verweis nur auf Einheiten des Betriebs, Löschschutz; Restore spielt gespeicherte Einträge byte-gleich zurück, Importe berühren Wachbuch/Objekte nicht; Alteinträge „ohne Einheit“. Tests `wachbuch-einheit` G1–G6, G5b |
+| E-2 | live (centric-dp:4f73ac9, 03.12.2026 11:50 MEZ), Live-Prüfung offen | W5, Review W10 | Serversperre 423 nur für den manuellen Entfernungsweg; der kontrollierte Löschlauf löscht fristfällige Zuordnungen nach geprüfter Regel wieder (Bericht nur mit Zahl), Verdrängung nie; Vermerke dauerhaft (A4); Archivvermerke unter eigener Grenze (L-6). Art.-17-Weg pseudonymisiert Protokollzeilen (acc45, H-1/L-12 behoben, Review W10). Offen; Frist FN-32 (Betreiber); Vorbereitung der späteren Funktion |
 | E-3 | in Umsetzung | W2 (nach Befunden 3–8) | |
-| E-4 | in Umsetzung | W5 (mit E-1) | |
+| E-4 | implementiert (acc45, Review W13), noch nicht live | W5 (mit E-1) | Maske: Feld „Bezug“ (sichtbare Ursprungseinträge desselben Objekts/Tages); Ansicht `wachbuch-ansicht.js` mit Verfasser, Zeit, Bezug, Einheit. Server unverändert streng (Original byte-gleich, kein Nachtrag zum Nachtrag, Ziel sichtbar). Offen: Nachtrag zu Einträgen älter als gestern (Frist gilt für das Datum des Ursprungs) |
 | E-5 | implementiert (Referenzdarstellung), Prüfung offen | W3 | mobil/Bedienbarkeit prüfen |
 | E-6 | in Umsetzung | W12 (neu) | |
 | E-7 | in Umsetzung (Sicherheitsprüfung, Grenzwertvorlage) | W6b | |
 | E-8 | in Umsetzung | Koordinator | Server vorbereitet (vorübergehender Ursprungsschlüssel in der .env, nicht ausgegeben). Ein verwaistes Erneuerungsskript aus einer alten Sitzung (wartete nur auf Eingabe, keine Zugangsänderung erfolgt) am 03.12. beendet. Durchführung mit Mitwirkung des Betreibers offen; Doku folgt nach Abschluss |
-| E-9 | in Umsetzung (Vorprüfung auf Datenkopie) | W1 | |
+| E-9 | implementiert (acc45, Review W10 ohne Befund über Low, M-6 Laufzeitsperre je Betrieb), noch nicht live; Vorprüfung auf Sicherungskopie erledigt (03.12. 12:05 MEZ: frühester zulässiger Stichtag 2027-02-01, 0 Personen mit Änderungen an geschützten Tagen) | W1, Review W10 | Stichtag nur Monatserster ≥ 2027-01-01 (sonst AUS); Wirkungsbeginn je Betrieb festgeschrieben bei erster Beobachtung, fail-closed; P2-28 B gebaut; L-16 offen (W1) |
 | E-10 | in Umsetzung | W4 | |
 | E-11 | in Umsetzung | W3 | |
 | E-12 | live (4f73ac9), Live-Sichtprüfung offen | W3 | |

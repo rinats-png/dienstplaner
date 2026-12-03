@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState } from "react";
-import { aktive, istStunden, sollStunden, teilzeitProfil, personTag } from "../lib/fachlogik.js";
-import { einheitAm } from "../../server/lib/fachpruefung.mjs";
+import { aktiveImZeitraum, istStunden, sollStunden, teilzeitProfil, personTag } from "../lib/fachlogik.js";
+import { einheitenImZeitraum } from "../../server/lib/fachpruefung.mjs";
 import { H1, Seg, Card, klickbar, Pill } from "../ui/bausteine.jsx";
 import { Zeitwahl, Legende } from "../gestalt/ansichten.jsx";
 import { istVerfuegbar, zeitraumJahr, ISTDATEN_TEXT } from "../istdaten.js";
@@ -20,7 +20,10 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
   const [jahr, setJahr] = useState(Number(ym.slice(0, 4)));
   const [eid, setEid] = useState(sitz.person.bereich !== "ALLE" ? sitz.person.bereich : m.einheiten[0].id);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
-  const leute = aktive(m, `${jahr}-06-15`).filter((p) => einheitAm(p, `${jahr}-06-15`) === eid);
+  /* Wer an irgendeinem Tag des Jahres beschäftigt ist und dabei der Einheit angehört (W1-Livelauf 2026-12-03: vorher
+     Stichtag 15.06., ein Eintritt danach fehlte im ganzen laufenden Jahr). */
+  const leute = aktiveImZeitraum(m, `${jahr}-01-01`, `${jahr}-12-31`)
+    .filter((p) => einheitenImZeitraum(p, `${jahr}-01-01`, `${jahr}-12-31`).includes(eid));
   const monate = Array.from({ length: 12 }, (_, i) => i);
   /* Designreferenz 10: Karten mit Säulen (Stunden je Monat). Die bisherige Abweichung vom Soll bleibt wählbar. */
   const [form, setForm] = useState("saeulen");

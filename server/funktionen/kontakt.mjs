@@ -1,0 +1,163 @@
+import { bremse, gesamtGrenze, kennung, protokoll } from "../lib/schutz.mjs";
+import { sendeMail } from "../lib/post.mjs";
+import { mailBrauchbar } from "../lib/adressen.mjs";
+import { istProduktion } from "../lib/umgebung.mjs";
+import { zuTief } from "../lib/rumpftiefe.mjs";
+import { pruefen, nachrichtBauen, markeAusstellen, markePruefen, markeEinloesen, markeFreigeben,
+  HINWEIS_ERFOLG, HINWEIS_VERSAND, HINWEIS_AUS, HINWEIS_AUSGELASTET } from "../lib/kontakt.mjs";
+
+/* ==========================================================================
+   KONTAKT — öffentlicher Weg für das Formular der Website (E-10)
+
+     GET  /api/kontakt/marke   Zeitmarke ausgeben (lib/kontakt.mjs)
+     POST /api/kontakt         Anfrage prüfen und an das Postfach schicken
+     OPTIONS                   Vorabanfrage (CORS) der Website
+
+   Schalter: CENTRIC_KONTAKTFORMULAR, an nur bei genau `true`; sonst 404 vor allem anderen (kein Rumpf, keine
+   Bremse, kein Protokoll). Postfach: CENTRIC_KONTAKT_POSTFACH (Pflicht, sonst 503). Herkunft:
+   CENTRIC_KONTAKT_HERKUNFT, kommagetrennt, Vorgabe https://centric-dienstplanung.de. Nur von dort nimmt der Weg
+   Anfragen an, und nur dorthin gibt er CORS frei (ohne Cookies, ohne Anmeldedaten). Eine Anfrage ohne Origin
+   (kein Browser) wird abgewiesen.
+
+   Missbrauchsschutz ohne Drittdienst: Honigtopf (Feld `website` muss leer sein), Zeitmarke (mindestens drei
+   Sekunden, höchstens zwei Stunden alt, HMAC, einmalig), Bremse je Herkunft und insgesamt (schutz.mjs, Art
+   `kontakt`). Honigtopf und Zeitmarke verwerfen STILL: Die Antwort gleicht dem Erfolg, damit ein Automat nicht
+   lernt, was ihn verraten hat. Je Herkunft gezählt wird jede Anfrage, auch eine verworfene; die Gesamtgrenze zählt
+   nur Anfragen, die wirklich versenden würden (Review W13, M-1), damit Müll das Formular nicht für alle sperrt.
+
+   Datensparsam: Gespeichert wird nichts außer einer Protokollzeile (Art, Herkunftskürzel, Ausgang) in der Spur,
+   die der Datenschutzlauf nach 30 Tagen löscht. Kein Name, keine Adresse, kein Text auf der Platte.
+   ========================================================================== */
+
+export const kontaktFormularAn = () => process.env.CENTRIC_KONTAKTFORMULAR === "true";
+
+const VORGABE_HERKUNFT = "https://centric-dienstplanung.de";
+const RUMPF_MAX = 16 * 1024;
+
+/** Die erlaubten Herkünfte (Origin), normalisiert ohne Schrägstrich am Ende. */
+export function erlaubteHerkuenfte(env = process.env) {
+  const roh = String(env.CENTRIC_KONTAKT_HERKUNFT || VORGABE_HERKUNFT);
+  return roh.split(",").map((s) => s.trim().replace(/\/+$/, "")).filter((s) => /^https?:\/\/[^/\s]+$/.test(s));
+}
+
+function corsKopf(origin) {
+  return origin ? { "access-control-allow-origin": origin, vary: "Origin" } : { vary: "Origin" };
+}
+
+const antwort = (daten, status, origin, kopf = {}) => new Response(daten === null ? null : JSON.stringify(daten), {
+  status,
+  headers: { ...(daten === null ? {} : { "content-type": "application/json; charset=utf-8" }),
+    "cache-control": "no-store", "x-content-type-options": "nosniff", ...corsKopf(origin), ...kopf },
+});
+
+async function rumpfLesen(req) {
+  if (Number(req.headers.get("content-length") || 0) > RUMPF_MAX) return { fehler: 413 };
+  let text = "";
+  try { text = await req.text(); } catch { text = ""; }
+  if (text.length > RUMPF_MAX) return { fehler: 413 };
+  try {
+    const d = JSON.parse(text);
+    if (!d || typeof d !== "object" || Array.isArray(d) || zuTief(d)) return { fehler: 400 };
+    return { daten: d };
+  } catch { return { fehler: 400 }; }
+}
+
+/**
+ * Der Handler mit austauschbarem Versand: Die Prüfungen geben einen Versand mit, der nur mitschreibt (keine
+ * echte Mail). Im Server gilt der vorhandene Mailweg (post.mjs, SMTP/IONOS oder Trockenlauf).
+ * @param {{ senden?: typeof sendeMail }} [o]
+ */
+export function kontaktHandler({ senden = sendeMail } = {}) {
+  return async (req) => {
+    if (!kontaktFormularAn()) return antwort({ ok: false, fehler: "nicht-verfuegbar" }, 404, null);
+
+    const pfad = new URL(req.url).pathname.replace(/\/+$/, "");
+    if (pfad !== "/api/kontakt" && pfad !== "/api/kontakt/marke") return antwort({ ok: false, fehler: "unbekannter-pfad" }, 404, null);
+
+    /* Herkunft: genau eine der erlaubten. Ohne Origin (kein Browser) oder mit fremder: 403 ohne CORS-Kopf. */
+    const roh = req.headers.get("origin");
+    const origin = roh && erlaubteHerkuenfte().includes(roh.replace(/\/+$/, "")) ? roh.replace(/\/+$/, "") : null;
+    const methode = (req.method || "GET").toUpperCase();
+
+    if (methode === "OPTIONS") {
+      return antwort(null, 204, origin, origin ? { "access-control-allow-methods": "GET, POST",
+        "access-control-allow-headers": "content-type", "access-control-max-age": "600" } : {});
+    }
+    if (!origin) return antwort({ ok: false, fehler: "fremde-herkunft" }, 403, null);
+
+    const erwartet = pfad === "/api/kontakt/marke" ? "GET" : "POST";
+    if (methode !== erwartet) return antwort({ ok: false, fehler: "methode" }, 405, origin, { allow: erwartet });
+
+    const postfach = String(process.env.CENTRIC_KONTAKT_POSTFACH || "").trim();
+    if (!mailBrauchbar(postfach)) return antwort({ ok: false, fehler: "nicht-eingerichtet", hinweis: HINWEIS_AUS }, 503, origin);
+
+    if (methode === "GET") {
+      const marke = markeAusstellen();
+      if (!marke) return antwort({ ok: false, fehler: "nicht-eingerichtet", hinweis: HINWEIS_AUS }, 503, origin);
+      return antwort({ ok: true, marke }, 200, origin);
+    }
+
+    const k = kennung(req, null);
+    const gelesen = await rumpfLesen(req);
+    if (gelesen.fehler) return antwort({ ok: false, fehler: gelesen.fehler === 413 ? "zu-gross" : "kaputt",
+      hinweis: "Die Anfrage war unvollständig. Bitte laden Sie die Seite neu und versuchen Sie es erneut." }, gelesen.fehler, origin);
+
+    /* Je Herkunft zählt jede Anfrage, auch eine verworfene. Die Gesamtgrenze (WEITERE.kontakt) zählt erst unten,
+       nach Marke, Honigtopf und Eingabeprüfung (Review W13, M-1). */
+    const b = await bremse("kontakt", k, null, { nurHerkunft: true });
+    if (!b.frei) {
+      await protokoll("kontakt", k, "gebremst", b.grund);
+      const wartet = Number(b.wartet) || 60;
+      return antwort({ ok: false, fehler: "zu-viele", wartet,
+        hinweis: `Sie haben in kurzer Zeit mehrere Anfragen gesendet. Bitte versuchen Sie es in ${wartet > 60 ? `${Math.ceil(wartet / 60)} Minuten` : `${wartet} Sekunden`} erneut.` },
+      429, origin, { "retry-after": String(wartet) });
+    }
+
+    const d = gelesen.daten;
+    /* Honigtopf und Zeitmarke: still verwerfen, Antwort wie beim Erfolg. */
+    const honig = d.website !== undefined && d.website !== null && d.website !== "";
+    const zeit = markePruefen(d.marke);
+    if (honig || zeit !== "gut") {
+      await protokoll("kontakt", k, "verworfen", honig ? "honigtopf" : zeit);
+      return antwort({ ok: true, hinweis: HINWEIS_ERFOLG }, 200, origin);
+    }
+
+    const p = pruefen(d);
+    if (!p.ok) {
+      await protokoll("kontakt", k, "eingabe", Object.keys(p.felder).join(",").slice(0, 80));
+      return antwort({ ok: false, fehler: "eingabe", felder: p.felder,
+        hinweis: "Bitte prüfen Sie die markierten Felder." }, 400, origin);
+    }
+
+    /* Gesamtgrenze nur für Anfragen, die wirklich versenden würden; erschöpft: neutraler Hinweis mit dem Postfach. */
+    const g = await gesamtGrenze("kontakt");
+    if (!g.frei) {
+      await protokoll("kontakt", k, "gebremst", g.grund);
+      const wartet = Number(g.wartet) || 600;
+      return antwort({ ok: false, fehler: "ausgelastet", hinweis: HINWEIS_AUSGELASTET }, 503, origin, { "retry-after": String(wartet) });
+    }
+
+    /* Einmalvermerk (Review W13, L-1): Synchron einlösen; wer dieselbe Marke parallel schickt, wird still verworfen. */
+    if (!markeEinloesen(d.marke)) {
+      await protokoll("kontakt", k, "verworfen", "verbraucht");
+      return antwort({ ok: true, hinweis: HINWEIS_ERFOLG }, 200, origin);
+    }
+
+    const { betreff, text } = nachrichtBauen(p.daten);
+    let r;
+    try { r = await senden(postfach, betreff, text); } catch { r = { ok: false, klasse: "temporaer" }; }
+    /* Ein Trockenlauf (keine Mailkonfiguration) wäre in der Produktion eine verlorene Anfrage: dort ein Fehler. */
+    if (!r || !r.ok || (r.trocken && istProduktion())) {
+      markeFreigeben(d.marke);
+      await protokoll("kontakt", k, "fehler", `Versand: ${String((r && (r.klasse || (r.trocken ? "trocken" : ""))) || "unbekannt").slice(0, 40)}`);
+      return antwort({ ok: false, fehler: "versand", hinweis: HINWEIS_VERSAND }, 502, origin);
+    }
+    await protokoll("kontakt", k, "zugestellt", p.daten.anliegen);
+    return antwort({ ok: true, hinweis: HINWEIS_ERFOLG }, 200, origin);
+  };
+}
+
+export default kontaktHandler();
+
+/* aktiv (Review W13, L-2): Ohne Schalter antwortet der Server 404, bevor er den Rumpf liest (server.mjs). */
+export const config = { path: ["/api/kontakt", "/api/kontakt/marke"], rumpfMax: RUMPF_MAX, aktiv: kontaktFormularAn };

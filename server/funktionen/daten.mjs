@@ -10,7 +10,7 @@ import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, a
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht,
   entwurfsmodellVerwerfen, darfPlanFreigeben } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
-import { fachpruefungUebermittlungAsync, strukturAenderung, strukturBremse, letzteLaufzeit,
+import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
 import { pruefeGestalt, schrumpfung, SICHERUNGSSCHWELLE, mandantenKennungenGeprueft, uebergabenAngleichen,
   personenAngleichen, personenFehler, dienstartenFehler, dienstartenAngleichen, kalendertagFehler, erfassungPauseFehler } from "../lib/gestalt.mjs";
@@ -27,7 +27,8 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
-import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam, schichtmodellWirkungAb } from "../lib/schalter.mjs";
+import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam } from "../lib/schalter.mjs";
+import { wirkungsbeginnServer } from "../lib/schichtmodell-sperre.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
 import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen } from "../lib/schichtfolge-teilrollen.mjs";
@@ -35,10 +36,10 @@ import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, absch
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionen, sichtBetrieb, beruehrteVersionen, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
-  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR } from "../lib/bestand.mjs";
+  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
 import { personalnummerKonflikt, personalnummerText } from "../lib/personalnummer.mjs";
-import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE } from "../lib/regelwerk.mjs";
+import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER } from "../lib/regelwerk.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
 import { stempelZiel, geplanterDienst, heuteBerlin, uhrzeitBerlin, startZuordenbar, tagePlus,
   offenSeitMinuten, langerDienstGrenze, stempelEreignis, ereignisFinden, OFFLINE_PRUEF_MARKIERUNGEN,
@@ -363,6 +364,21 @@ export default async (req, context) => {
   }
   return a;
 };
+
+/* M-6 (E-9, schichtmodell-sperre.mjs): Die erste Anfrage GET /api/bestand eines Raums unter Planwirkung ist die erste
+   Beobachtung — vor dem Lesen schreibt der Server den Wirkungsbeginn je Betrieb fest. Räume, in denen jeder Betrieb
+   seinen Wert hat, merkt sich der Prozess (nur eine Abkürzung: Neue Betriebe und Rücksicherungen schreiben ihn im
+   Schreibweg fest). Scheitert das Festschreiben, bleibt der Betrieb gesperrt (keine Wirkung) und der nächste Abruf
+   versucht es erneut. @returns {Promise<boolean>} ob geschrieben wurde */
+const wirkungBeobachtet = new Set();
+async function wirkungsbeginnBeobachtenEinmal(store, raum) {
+  if (wirkungBeobachtet.has(raum)) return false;
+  try {
+    const r = await wirkungsbeginnBeobachten(store, raum);
+    if (!r.offen) wirkungBeobachtet.add(raum);
+    return r.geschrieben === true;
+  } catch { return false; }
+}
 
 async function behandeln(req, context, ctx) {
   const url = new URL(req.url);
@@ -913,9 +929,10 @@ async function behandeln(req, context, ctx) {
       let neuerBestand = angeglichen && Array.isArray(angeglichen.mandanten)
         ? { ...angeglichen, mandanten: angeglichen.mandanten.map((x) => {
           if (!x || typeof x !== "object") return x;
-          /* Ebenso die Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2, nur die Server-Aktion planer-aktion.mjs). */
-          const { monatsabschluss: _ma, istEingefroren: _ie, planerRueckgaengig: _pr, ...rest } = x;
-          void _ma; void _ie; void _pr;
+          /* Ebenso die Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2, nur die Server-Aktion planer-aktion.mjs)
+             und der Wirkungsbeginn der Schichtmodelle (E-9, nur der Server schreibt ihn fest: schichtmodell-sperre.mjs). */
+          const { monatsabschluss: _ma, istEingefroren: _ie, planerRueckgaengig: _pr, schichtmodellWirkungAb: _wa, ...rest } = x;
+          void _ma; void _ie; void _pr; void _wa;
           return rest;
         }) }
         : angeglichen;
@@ -1561,6 +1578,8 @@ async function behandeln(req, context, ctx) {
       const bg = await bremse("lesen-raum", kennungRaum(s.bestand), undefined,
         { versuche: lesenGrenze(raumBytes.get(String(s.bestand))?.bytes) });
       if (!bg.frei) return zuVielAntwort(bg.wartet);
+      if (schichtmodellWirkungWirksam() && s.rolle !== "betreiber" && !s.nurSicherung
+        && await wirkungsbeginnBeobachtenEinmal(store, s.bestand)) bestandGelesen = undefined;   // M-6: frisch lesen
       const mit = await bestandJetzt();
       if (mit) groesseMerken(s.bestand, mit.bestand);
       const bytesG = mit ? bytesMerken(s.bestand, mit) : null;
@@ -1598,7 +1617,9 @@ async function behandeln(req, context, ctx) {
            rechte.mjs). Teilsichten (Beschäftigte, Schichtverantwortung, Betriebsrat) rechneten sonst für andere still das
            Betriebsmodell (Q4/Q5); sie bekommen stattdessen den vom Server gerechneten Dienst (unten). */
         ...(schichtmodellWirkungWirksam() && vollsichtSchichtmodelle(s.rolle)
-          ? { schichtmodellWirkung: true, schichtmodellWirkungAb: schichtmodellWirkungAb() } : {}),   // P2-27: Stichtag mit
+          /* P2-27/E-9/M-6: der festgeschriebene Wirkungsbeginn des eigenen Betriebs; ohne ihn null — die Oberfläche
+             schaltet die Wirkung dann nicht ein (je Betrieb fail-closed, schichtmodell-sperre.mjs). */
+          ? { schichtmodellWirkung: true, schichtmodellWirkungAb: wirkungsbeginnServer(eigenerMandant(angeglichenG, s)) || null } : {}),
         /* Teilrollen (Vorbedingung 1 vor AN): der vom Server gerechnete Dienst der Personen ihrer Sicht, nie Modelle oder
            Zuordnungen anderer (lib/schichtfolge-teilrollen.mjs). AUS: keine Angabe. */
         ...(() => {
@@ -1932,7 +1953,7 @@ async function behandeln(req, context, ctx) {
         if (zuSchreiben.verweigert) {
           await protokoll("schreiben", ks, "abgewiesen", zuSchreiben.verweigert, wer);
           /* Stabiler Code, wo die Rechtekette einen setzt (Schichtmodelle: SCHICHTMODELL_…); sonst wie bisher ohne. */
-          return antwort({ fehler: "Keine Schreibberechtigung.",
+          return antwort({ fehler: zuSchreiben.code === REGEL_SPERRE_CODE ? REGEL_SPERRE_FEHLER : "Keine Schreibberechtigung.",
             text: zuSchreiben.verweigert, ...(typeof zuSchreiben.code === "string" ? { code: zuSchreiben.code } : {}) }, 403);
         }
         /* MODINERT-L4 (Audit Modul-inert 2026-11-24, G9): `rechnungen` übernimmt die Rechtezusammenführung für den
@@ -2086,7 +2107,7 @@ async function behandeln(req, context, ctx) {
           }
           if (fach && fach.sperre) {
             await protokoll("schreiben", ks, "abgewiesen", fach.sperre, wer);
-            return antwort({ fehler: "Keine Schreibberechtigung.", text: fach.sperre }, 403);
+            return antwort(sperreAntwort(fach), 403);   // Regel (REGEL_SPERRE) oder Berechtigung — Befund 5
           }
           if (fach && fach.warnungen) {
             await protokoll("schreiben", ks, "bestaetigung-noetig", `${fach.warnungen.length} Einteilungen`, wer);

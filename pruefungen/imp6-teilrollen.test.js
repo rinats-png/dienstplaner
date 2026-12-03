@@ -119,10 +119,17 @@ async function neuerRaum(rollen, opt) {
   return { raum, token };
 }
 const gespeichertAb = async (raum) => (await B.bestandLesenStreng(laden(), raum)).bestand.mandanten[0].abweichungen;
-/* P2-27: Stichtag weit in der Vergangenheit = Wirkung für alle Tage dieser Prüfung (wie vor dem Stichtag gebaut). */
+/* P2-27/E-9: Die Umgebung trägt den frühesten zulässigen Stichtag (2027-01-01; der Server schaltet nur damit ein). Die Tage
+   dieser Datei hängen am echten heutigen Tag (Sichtfenster -60 … +90) und liegen teils vor 2027: Für die Planrechnung
+   setzt die Prüfung den Stichtag der Bibliothek deshalb weit in die Vergangenheit (Wirkung an allen Prüftagen) — geprüft
+   wird hier die Teilrollen-Mechanik, nicht der Stichtag (der: imp6-planwirkung ST, e9-schichtmodell-wirkungsbeginn).
+   afterEach verbindet die Quelle wieder mit der Umgebung. */
 const umgebung = (w) => {
   if (w === undefined) { delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; }
-  else { process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = w; process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2000-01-01"; }
+  else {
+    process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = w; process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-01-01";
+    if (FP) FP.schichtmodellStichtagSetzen("2000-01-01");
+  }
 };
 
 beforeAll(async () => {
@@ -181,11 +188,12 @@ describe("G. Sicht: GET /api/bestand liefert den Teilrollen den gerechneten Dien
       expect(f.personen.a1, k).toHaveLength(FENSTER);
       /* Jeder Tag im Fenster liegt nach dem 01.07.2026: Modell F F - (gleich roh und Plan, ohne Teilzeit) */
       for (let i = 0; i < FENSTER; i++) expect(f.personen.a1[i], `${k} ${plus(VON, i)}`).toBe(modellFolge(plus(VON, i)));
-      /* Teilzeit: an Tagen, an denen die Quote den Dienst wegnimmt, [roh, plan] */
+      /* Teilzeit mit Quote im eigenen Modell (P2-28 Variante B, E-9): das Modell IST die Teilzeit — keine Ausdünnung,
+         also nie [roh, plan], jeder Tag gleich dem Modell. */
       const t = f.personen.t1;
       expect(t, k).toHaveLength(FENSTER);
-      expect(t.some((v) => Array.isArray(v) && v[0] === "F" && v[1] === "-"), k).toBe(true);
-      expect(t.every((v, i) => (Array.isArray(v) ? v[0] === modellFolge(plus(VON, i)) : v === modellFolge(plus(VON, i)))), k).toBe(true);
+      expect(t.some((v) => Array.isArray(v)), k).toBe(false);
+      for (let i = 0; i < FENSTER; i++) expect(t[i], `${k} t1 ${plus(VON, i)}`).toBe(modellFolge(plus(VON, i)));
     }
   });
 
@@ -220,6 +228,10 @@ describe("G. Sicht: GET /api/bestand liefert den Teilrollen den gerechneten Dien
       umgebung(w);
       for (const k of [...VOLLE, ...TEIL]) expect((await anfrage("/api/bestand", { token: token[k] })).schichtfolgeServer, `${w} ${k}`).toBeUndefined();
     }
+    /* M-6 (E-9): Die erste Anfrage unter Wirkung schreibt den Wirkungsbeginn je Betrieb fest (neuer Stand, neuer ETag).
+       Diese erste Beobachtung geschieht vorab; der Vergleich unten bleibt vollständig (auch ETag). */
+    umgebung("true");
+    expect((await anfrage("/api/bestand", { token: token[TEIL[0]] })).status).toBe(200);
     for (const k of TEIL) {
       umgebung(undefined);
       const aus = await anfrage("/api/bestand", { token: token[k] });

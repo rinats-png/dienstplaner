@@ -19,7 +19,6 @@ export const kalenderAboErlaubt = (sitz) => !!(sitz && sitz.mandant && sitz.pers
 /** webcal://-Form des Verweises: Apple-Geräte bieten damit direkt das Abonnieren an. */
 export const webcal = (verweis) => String(verweis || "").replace(/^https?:\/\//i, "webcal://");
 
-const absatz = { fontSize: 14, color: C.dim, lineHeight: 1.55, margin: "0 0 14px" };
 const knopf = { width: "100%", minHeight: 48, marginTop: 10 };
 
 /**
@@ -28,6 +27,9 @@ const knopf = { width: "100%", minHeight: 48, marginTop: 10 };
 export function KalenderAbo({ p, akt, melde }) {
   if (!p || p.imSchichtdienst === false) return null;
   const v = p.kalenderVerweis;
+  /* Farben erst beim Zeichnen lesen: themaSetzen tauscht die Werte in C (Dunkel); auf Modulebene bliebe der helle Wert
+     stehen (W9-Sichtprüfung 03.12.2026: Kontrast 1,63 im dunklen Thema). */
+  const absatz = { fontSize: 14, color: C.dim, lineHeight: 1.55, margin: "0 0 14px" };
   return (
     <div>
       <p style={absatz}>

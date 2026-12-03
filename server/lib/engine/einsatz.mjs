@@ -395,6 +395,10 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
     const bef = hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch });
     const g = bef.filter((b) => stufeRang(b.stufe) >= 2).map((b) => b.text);
     if (anheftungSperrt(anh, p.id, d)) g.push(anh.ok ? "Einteilung an diesem Tag angeheftet" : "Anheftungen nicht lesbar");
+    /* Befund 8 (W1-Livelauf, 2026-12-03): Wer nicht im Schichtdienst ist (Organisationsleitung, Planung, Betriebsrat …), wird nicht
+       vorgeschlagen — wie in offene-schichten, planhilfen, Mehrfachplanung. Damit setzen planeMonat, Planer und Verbessern ihn nicht;
+       von Hand eintragen bleibt möglich. Ohne Angabe (Altbestand) gilt wie überall: im Schichtdienst. */
+    if (p.imSchichtdienst === false) g.push("nicht im Schichtdienst");
     const kto = ctx ? (ctx.konten.has(p.id) ? ctx.konten.get(p.id) : 0) : stundenkonto(m, p, ym);
     const eigene = ctx ? (ctx.einspruenge[p.id] || 0) : (einspruengeJe[p.id] || 0);
     const passendeQuals = fehlendeQuals.filter((q) => qualGueltig(m, p, q));
@@ -421,7 +425,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
          Review #429 Hinweis 3: An Tagen ohne eindeutiges Modell (Lücke nach Q5, Überschneidung, ungültige Zuordnung)
          gilt weder „hätte regulär frei“ noch „in der Dienstphase“ — beides wäre eine Aussage über eine Folge, die es an
          diesem Tag nicht gibt. Neutral: keine Punkte, der Grund wird genannt (die Planung entscheidet). */
-      const lage = schichtmodellWirkungAm(d) ? schichtmodellLageAm(m, p, d) : null;   // vor dem Stichtag (P2-27): wie AUS
+      const lage = schichtmodellWirkungAm(d, m) ? schichtmodellLageAm(m, p, d) : null;   // vor dem Stichtag (P2-27): wie AUS
       if (lage && (lage.art === "keine" || lage.art === "uneindeutig" || lage.art === "ungueltig"))
         gruende.push(lage.art === "keine" ? "kein Schichtmodell an diesem Tag" : "Schichtmodell unklar (Klärung)");
       else if (schichtfolgeAm(m, p, d, () => eid && einheitDienst(m, eid, d))) { punkte -= 10; gruende.push("hätte regulär frei"); }

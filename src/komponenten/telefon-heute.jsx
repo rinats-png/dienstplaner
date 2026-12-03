@@ -8,7 +8,9 @@
    (ohne Ist-Daten steht nur das Soll, wie in „Meine Schichten“), Tauschanfragen aus m.anfragen. Aussehen:
    src/app/start-stil.js (nur Tokens).
    ========================================================================== */
-import { addDays, dow } from "../regelwerk.js";
+import { addDays, dow, toMin, dauer } from "../regelwerk.js";
+import { einheitAm } from "../../server/lib/fachpruefung.mjs";
+import { Icon } from "../gestalt/icons.jsx";
 import { DOW, fLang } from "../lib/datum.js";
 import { n1 } from "../lib/format.js";
 import { personTag, istStunden, sollStunden } from "../lib/fachlogik.js";
@@ -25,6 +27,16 @@ export function TelefonKopf({ p, d0 }) {
       </div>
       <span className="th-ava" aria-hidden="true">{kuerzel(p)}</span>
     </div>);
+}
+
+/** Zeile unter der Uhrzeit der Dienstkarte (Referenz 43: „Wohnbereich 2 · in 2 Std. 40 Min.“): Bereich der Person an dem Tag,
+ *  Ort der Dienstart, dann die Zeit bis Dienstbeginn — ab Beginn die Dauer des Dienstes. */
+export function heldOrt(m, p, d, da, jetzt = new Date()) {
+  const e = (m.einheiten || []).find((x) => x.id === einheitAm(p, d));
+  const rest = toMin(da.start) - (jetzt.getHours() * 60 + jetzt.getMinutes());
+  const std = Math.floor(rest / 60), min = rest % 60;
+  const zeit = rest > 0 ? `in ${[std ? `${std} Std.` : "", min ? `${min} Min.` : ""].filter(Boolean).join(" ")}` : `${n1(dauer(da))} h`;
+  return [e ? e.name : null, da.ort || null, zeit].filter(Boolean).join(" · ");
 }
 
 /** Nächster eigener, veröffentlichter Dienst nach heute (bis 14 Tage), für die dunkle Karte ohne Dienst heute (Referenz 43).
@@ -56,7 +68,7 @@ export function TelefonWoche({ m, p, d0, onPlan }) {
           {/* WCAG 2.5.3: Name aus dem Inhalt („Mo 9. – Frühdienst“), nicht aus einem aria-label, das vom sichtbaren „Mo“ „9“
               abwich (axe label-content-name-mismatch). Das Leerzeichen trennt die Wörter; im Flex-Stapel bleibt es unsichtbar. */}
           <small>{DOW[i]}</small>{" "}<b>{Number(d.slice(8))}</b><span className="nurLeser">. – {da ? da.name : "kein Dienst"}</span>
-          <i className="th-punkt" style={da ? { background: da.farbe } : { visibility: "hidden" }} aria-hidden="true" />
+          <i className="th-punkt" style={da ? { background: da.farbe } : undefined} aria-hidden="true" />
         </button>))}
     </nav>);
 }
@@ -91,7 +103,7 @@ export function TelefonKacheln({ m, p, d0, setTab }) {
         {" "}<small>{mitIst ? "Stunden im Monat" : "Soll-Stunden im Monat"}</small>
       </button>
       <button type="button" className="th-k" onClick={() => setTab("anliegen")}>
-        <small>Tausch</small>
+        <span className="th-chip" aria-hidden="true"><Icon n="tausch" size={18} /></span>
         <b>{tausch === 0 ? "Keine offenen Anfragen" : tausch === 1 ? "1 Kollegin oder Kollege sucht Tausch" : `${tausch} suchen Tausch`}</b>
         <small>Anliegen öffnen</small>
       </button>

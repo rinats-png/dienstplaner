@@ -1,5 +1,13 @@
 [
  [
+  "import { aktionenStammdaten, uebergabenGeaendert } from \"./app/aktionen/stammdaten.js\";\n",
+  "import { aktionenStammdaten } from \"./app/aktionen/stammdaten.js\";\n"
+ ],
+ [
+  "      const next = fn(s); if (uebergabenGeaendert(s, next)) verlauf.current = []; return next === s ? s : { ...next, stand: (s.stand || 0) + 1 }; });\n",
+  "      const next = fn(s); return next === s ? s : { ...next, stand: (s.stand || 0) + 1 }; });\n"
+ ],
+ [
   "import { Tarifwerk } from \"./ansichten/tarifwerk.jsx\";\nimport { BetriebUeberblick } from \"./komponenten/betrieb-ueberblick.jsx\";\nimport { MonatsKnopf } from \"./komponenten/monatsknopf.jsx\";\nimport { Demozugaenge } from \"./ansichten/demozugaenge.jsx\";\n",
   "import { Tarifwerk } from \"./ansichten/tarifwerk.jsx\";\nimport { Demozugaenge } from \"./ansichten/demozugaenge.jsx\";\n"
  ],

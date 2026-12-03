@@ -2,7 +2,7 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { anonymisiere as anonymPerson, vorschau as loeschVorschau, berichtstext as loeschBericht, raeumen as loeschlaufAusfuehren } from "../../aufbewahrung.js";
 import { heute, fKurz } from "../../lib/datum.js";
-import { datenauskunft, lohnWarnung, zuschlagWert, aktive, personTag, abwArt } from "../../lib/fachlogik.js";
+import { datenauskunft, lohnWarnung, zuschlagWert, aktiveImZeitraum, personTag, abwArt } from "../../lib/fachlogik.js";
 import { lade } from "../../lib/download.js";
 import { dateiTeil } from "../../lib/dateiname.js";
 import { kalenderDatei } from "../../lib/kalenderdatei.js";
@@ -155,8 +155,10 @@ export function aktionenAusgaben(k) {
         const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1);
         const tage = Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`);
         const z = [["Nachname", "Vorname", m.einheitLabel, ...tage.map(fKurz)].map(csvText).join(";")];
-        for (const p of aktive(m, tage[0])) {
-          const e = m.einheiten.find((x) => x.id === einheitAm(p, tage[0]));
+        /* Wer an irgendeinem Tag des Monats beschäftigt ist (Eintritt/Austritt mitten im Monat); Einheit am ersten
+           Beschäftigungstag des Monats. */
+        for (const p of aktiveImZeitraum(m, tage[0], tage[tage.length - 1])) {
+          const e = m.einheiten.find((x) => x.id === einheitAm(p, p.eintritt && p.eintritt > tage[0] ? p.eintritt : tage[0]));
           /* Freitext gegen Formel-Injection und Trennzeichen (SI-02) */
           z.push([csvText(p.nachname), csvText(p.vorname), csvText(e ? e.name : ""), ...tage.map((d) => {
             const t = personTag(m, p, d); return csvText(t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.dienstId || ""); })].join(";"));
