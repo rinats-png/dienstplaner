@@ -264,6 +264,29 @@ describe("E-10 Kontakt: Befunde W13", () => {
     expect(gesendet).toHaveLength(1);
   });
 
+  it("M-1 (Nachprüfung): parallele Wiederholung EINER Marke zählt global höchstens einmal", async () => {
+    const S = await import("../server/lib/schutz.mjs");
+    const gesamt = S.WEITERE.kontakt.gesamt.versuche;
+    const m = marke();
+    const antworten = await Promise.all(Array.from({ length: gesamt + 10 }, () => anfrage({ ...KONTAKT, marke: m, website: "" })));
+    for (const r of antworten) expect(r.status).toBe(200);
+    expect(gesendet).toHaveLength(1);
+    const s = getStore({ name: "centric-takt", consistency: "strong" });
+    const { blobs } = await s.list({ prefix: "v:kontakt:gesamt:" });
+    expect(blobs.length).toBe(1);
+    expect((await senden(KONTAKT)).status).toBe(200);
+    expect(gesendet).toHaveLength(2);
+  });
+
+  it("M-1 (Nachprüfung): erschöpfte Gesamtgrenze gibt die Marke wieder frei", async () => {
+    const S = await import("../server/lib/schutz.mjs");
+    const gesamt = S.WEITERE.kontakt.gesamt.versuche;
+    for (let i = 0; i < gesamt; i++) await senden(KONTAKT);
+    const m = marke();
+    expect((await anfrage({ ...KONTAKT, marke: m, website: "" })).status).toBe(503);
+    expect(K.markePruefen(m)).toBe("gut");
+  });
+
   it("L-1: zwei Marken aus derselben Millisekunde sind verschieden", () => {
     const t = Date.now() - 10_000;
     expect(K.markeAusstellen(t)).not.toBe(K.markeAusstellen(t));
