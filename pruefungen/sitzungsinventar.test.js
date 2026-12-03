@@ -80,6 +80,7 @@ describe("Wer spricht die Sitzungsspeicher an?", () => {
   it("centric-sitzungen: nur Primitive, Prüfpunkt, Aufräumen, Raumlöschung, daten.mjs (sk:)", () => {
     expect(ohneZusatz(dateienMit(/centric-sitzungen|sitzungsSpeicher/))).toEqual([
       "server.mjs",                              // Verdrahtung des Löschlaufs
+      "server/funktionen/anmeldung.mjs",         // W5 (Konto-Testbetrieb): nur weitergereicht an testbetriebFuerAccountAnlegen — dort allein für das Rollback (raumLoeschen eines halb angelegten Raums); kein eigener Zugriff
       "server/funktionen/daten.mjs",             // sk:-Schlüssel und das Beenden gesperrter Sitzungen
       "server/lib/kundenraumschutz.mjs",         // SI-P6: nur LESEN — Kundensitzung im offenen Fenster der Ersteinrichtung schließt das Fenster
       "server/lib/schluesselepoche.mjs",         // Bindung skbindung (Wiederherstellungsschutz der sk:)

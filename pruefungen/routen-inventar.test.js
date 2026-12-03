@@ -90,6 +90,7 @@ export const INVENTAR = {
   "/api/account/abmelden": ["anmeldung-http.test.js"],
   "/api/account/mitgliedschaften": ["betriebsauswahl.test.js"],
   "/api/account/betrieb": ["betriebsauswahl.test.js"],
+  "/api/account/testbetrieb": ["konto-testbetrieb-http.test.js"],   // W5: Konto ohne Betrieb legt seinen einen Testbetrieb an; Matrixzeile /api/account/*
   "/api/registrierung": ["registrierung-http.test.js", "si-p5-sonden.test.js"],
   "/api/registrierung/verifizieren": ["registrierung-http.test.js", "si-p5-sonden.test.js"],
   "/api/registrierung/passwort": ["passwort-http.test.js", "si-p5-sonden.test.js"],

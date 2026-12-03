@@ -119,7 +119,8 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
       {stand.liste.length === 0 ? (
         <div style={{ marginTop: 10, fontSize: 13.5, color: F.dim, lineHeight: 1.6 }} data-konto-leer="">
           Dein Konto ist eingerichtet, gehört aber noch zu keinem Betrieb. Den Zugang zu einem Betrieb bekommst du
-          über eine Einladung der Organisationsleitung.</div>
+          über eine Einladung der Organisationsleitung.
+          <TestbetriebAnlegen F={F} api={api} gesperrt={laeuft} onAngelegt={() => bereiche(stand.email)} /></div>
       ) : (<>
         <div style={labelStil(F)}>Arbeitsbereich wählen</div>
         <div style={{ display: "grid", gap: 8 }}>
@@ -148,6 +149,32 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
         Passwort vergessen? Ein Zurücksetzen per E-Mail gibt es noch nicht — bitte wende dich an deine Organisationsleitung
         oder melde dich mit deinem Zugangscode an.</div>
     </form>);
+}
+
+/* ------------------------- Testbetrieb anlegen (W5) -------------------------
+   Für ein Konto ohne Betrieb: den einen kostenlosen Testbetrieb anlegen
+   (POST /api/account/testbetrieb). Ob das Konto darf, entscheidet der Server
+   und sagt es verständlich; danach lädt die Liste neu und der Betrieb wird
+   wie jeder andere unter „Arbeitsbereich wählen“ geöffnet. */
+export function TestbetriebAnlegen({ F = C, api = K, gesperrt = false, onAngelegt }) {
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState(null);
+  const anlegen = async () => {
+    if (laeuft || gesperrt) return;
+    setLaeuft(true); setFehler(null);
+    try { await api.testbetriebAnlegen(); await onAngelegt(); }
+    catch (x) { setFehler(x.message); }
+    finally { setLaeuft(false); }
+  };
+  const aktiv = !laeuft && !gesperrt;
+  return (
+    <div data-konto-testbetrieb="" style={{ marginTop: 12 }}>
+      Du hast dich selbst registriert? Dann kannst du einen kostenlosen Testbetrieb anlegen — 30 Tage, du bist darin
+      Leitung. Es wird nichts gebucht und nichts berechnet.
+      <button type="button" disabled={!aktiv} onClick={anlegen} style={knopfStil(F, aktiv)}>
+        {laeuft ? "Wird angelegt …" : "Testbetrieb anlegen"}</button>
+      <Fehler text={fehler} F={F} />
+    </div>);
 }
 
 /* ------------------------------- Anmeldeseite ------------------------------- */
