@@ -14,7 +14,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { aufgeloesterMonat, planInhaltHash } from "../server/lib/entwurfsmodell.mjs";
 import { zusagenAktion } from "../server/lib/einsatz-zusagen.mjs";
-import { nurVomServer } from "../server/lib/mitteilungen.mjs";
+import { nurVomServer, ZUSTELLARTEN } from "../server/lib/mitteilungen.mjs";
+import { HINWEIS_TITEL } from "../server/lib/zustellregeln.mjs";
+import { ZUSTELLARTEN as ZUSTELLARTEN_OBERFLAECHE } from "../src/lib/zustellung.js";
 
 const YM = "2099-05";
 const JETZT = new Date("2099-05-10T10:00:00Z");
@@ -98,7 +100,8 @@ describe("I-e: Mitteilung an die Planung", () => {
     const m = await lesen(r);
     const n = m.nachrichten.filter((x) => x.personId === "p1");
     expect(n).toHaveLength(1);
-    expect(n[0]).toMatchObject({ art: "einspringen", ziel: "plan", quelle: { art: "einsatzzusage", anfrage: "r1" } });
+    /* Review W10 L-27: eigene Art, nicht dringend, neutraler Titel. */
+    expect(n[0]).toMatchObject({ art: "einsatzZugesagt", dringend: false, titel: "Einsatz zugesagt", ziel: "plan", quelle: { art: "einsatzzusage", anfrage: "r1" } });
     expect(n[0].text).toMatch(/Va1 Na1/);
     expect(n[0].text).toMatch(/12\.05\./);
     expect(n[0].text).toMatch(/Mitte/);
@@ -113,6 +116,27 @@ describe("I-e: Mitteilung an die Planung", () => {
     const an = m.nachrichten.map((x) => x.personId).sort();
     expect(an).toEqual(["a1", "p1"]);
     expect(e.zustellen).toHaveLength(2);
+  });
+  it("L-27: Art einsatzZugesagt — nicht dringend, normales Versandlimit, neutraler Hinweistitel, Oberfläche gleich", () => {
+    expect(ZUSTELLARTEN.einsatzZugesagt).toEqual({ mail: true, push: true, dringend: false });
+    expect(ZUSTELLARTEN_OBERFLAECHE.einsatzZugesagt).toMatchObject({ mail: true, push: true, dringend: false });
+    expect(HINWEIS_TITEL.einsatzZugesagt).toBe("Einsatz zugesagt");
+    expect(HINWEIS_TITEL.einsatzZugesagt).not.toMatch(/ringend/);
+  });
+  it("Pflicht-Mutation I-g: nur an eine anbietende Person, die heute plan.edit.* hat", async () => {
+    for (const rolle of ["mitarbeiter", "betriebsrat"]) {
+      const m0 = betrieb({ bedarf: 1 });
+      m0.personen = m0.personen.map((p) => (p.id === "p1" ? { ...p, rolle } : p));
+      const r = await raum(m0);
+      const e = await zusagen(r, "r1", "a1");
+      expect(e.status).toBe(200);
+      expect((await lesen(r)).nachrichten, rolle).toEqual([]);
+    }
+    const m1 = betrieb({ bedarf: 1 });
+    m1.personen = m1.personen.map((p) => (p.id === "p1" ? { ...p, rolle: "subplaner" } : p));
+    const r1 = await raum(m1);
+    await zusagen(r1, "r1", "a1");
+    expect((await lesen(r1)).nachrichten.map((x) => x.personId)).toEqual(["p1"]);
   });
   it("ist die anbietende Person nicht mehr aktiv, keine Mitteilung", async () => {
     const m0 = betrieb({ bedarf: 1 });

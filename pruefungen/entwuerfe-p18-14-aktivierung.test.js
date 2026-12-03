@@ -11,7 +11,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { nachweisAktion, aktivierungAktion, nachweisFehler, NACHWEIS_HINWEIS, RUECKWEG_TAGE } from "../server/lib/entwurfsmodell-aktivierung.mjs";
+import { nachweisAktion, aktivierungAktion, nachweisFehler, NACHWEIS_HINWEIS, RUECKWEG_TAGE, vereinbarungenHash } from "../server/lib/entwurfsmodell-aktivierung.mjs";
+import { createHash } from "node:crypto";
 import { betriebMarkiert } from "../server/lib/entwurfsmodell.mjs";
 import { zusammenfuehren } from "../server/lib/rechte.mjs";
 import { betriebWiederherstellen } from "../server/lib/sicherungen.mjs";
@@ -59,7 +60,10 @@ describe("Mitbestimmungsnachweis je Betrieb", () => {
       { ...BR, vereinbarungen: [{ ...BR.vereinbarungen[0], bezeichnung: "" }] }, { ...BR, vereinbarungen: [{ ...BR.vereinbarungen[0], abgeschlossenAm: "2099-06-01" }] },
       { ...BR, vereinbarungen: [{ ...BR.vereinbarungen[0], art: "handschlag" }] }, { ...BR, vereinbarungen: [{ ...BR.vereinbarungen[0], gegenstand: "x" }] },
       { ...BR, vereinbarungen: [{ ...BR.vereinbarungen[0], fundstelle: "" }] }, { ...BR, vereinbarungen: [(({ fundstelle, ...v }) => v)(BR.vereinbarungen[0])] }, { ...BR, vereinbarungen: [{ ...BR.vereinbarungen[0], extra: 1 }] },
-      { ...KEINE, keineVertretungGrund: "" }, { ...KEINE, vereinbarungen: BR.vereinbarungen }, { ...BR, extra: 1 }, null, "ja"];
+      { ...KEINE, keineVertretungGrund: "" },
+      /* Review W10 I-k: Kalenderechtheit. */
+      { ...BR, vereinbarungen: [{ ...BR.vereinbarungen[0], abgeschlossenAm: "2099-02-30" }] }, { ...BR, vereinbarungen: [{ ...BR.vereinbarungen[0], abgeschlossenAm: "2099-13-01" }] },
+      { ...BR, vereinbarungen: [{ ...BR.vereinbarungen[0], abgeschlossenAm: "2098-02-29" }] }, { ...KEINE, vereinbarungen: BR.vereinbarungen }, { ...BR, extra: 1 }, null, "ja"];
     for (const f of falsch) expect(nachweisFehler(f, "2099-05-10"), JSON.stringify(f)).toEqual(expect.any(String));
     expect(NACHWEIS_HINWEIS).toMatch(/ersetzt keine Rechtsgrundlage/);
   });
@@ -75,7 +79,14 @@ describe("Mitbestimmungsnachweis je Betrieb", () => {
     n = (await lesen(r)).einstellungen.mitbestimmungsnachweis;
     expect(n).toMatchObject({ stand: 2, vertretung: "keine" });
     expect(n.verlauf.map((x) => [x.stand, x.vertretung])).toEqual([[1, "betriebsrat"], [2, "keine"]]);
-    expect(n.verlauf[0].vereinbarungen).toEqual(BR.vereinbarungen);
+    /* Review W10 I-i/I-j: im Verlauf nur Stand, Zeit, Person, Vertretung und Hash der Vereinbarungen; die volle Fassung
+       nur im aktuellen Stand. */
+    expect(Object.keys(n.verlauf[0]).sort()).toEqual(["am", "stand", "vereinbarungenHash", "vertretung", "von"]);
+    expect(n.verlauf[0].vereinbarungenHash).toBe(vereinbarungenHash(BR.vereinbarungen));
+    expect(vereinbarungenHash(BR.vereinbarungen)).toBe(createHash("sha256").update(JSON.stringify(BR.vereinbarungen.map((v) =>
+      ({ art: v.art, bezeichnung: v.bezeichnung, abgeschlossenAm: v.abgeschlossenAm, gegenstand: v.gegenstand, fundstelle: v.fundstelle })))).digest("hex"));
+    expect(n.vereinbarungen).toEqual([]);
+    expect(n.keineVertretungGrund).toBe(KEINE.keineVertretungGrund);
     expect(e.spur).not.toMatch(/BV Dienstplanung|l1/);
   });
   it("nur Leitung (org.edit und plan.publish) mit Person und zweitem Faktor; Planung, Beschäftigte, Demo, Sicherung nicht; dunkel ohne Schalter", async () => {
@@ -102,6 +113,17 @@ describe("Mitbestimmungsnachweis je Betrieb", () => {
     const neu = JSON.parse(JSON.stringify(ohne));
     neu.mandanten[0].einstellungen.mitbestimmungsnachweis = n;
     expect(zusammenfuehren(ohne, neu, { rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1" }).mandanten[0].einstellungen.mitbestimmungsnachweis).toBeUndefined();
+  });
+});
+
+describe("Review W10 I-i/I-j: kein stilles Kürzen", () => {
+  it("Pflicht-Mutation: 55 Nachweise — der Verlauf behält alle Einträge", async () => {
+    const r = await raum(betrieb());
+    for (let i = 0; i < 55; i++) await nachweis(r, i % 2 ? KEINE : BR);
+    const n = (await lesen(r)).einstellungen.mitbestimmungsnachweis;
+    expect(n.stand).toBe(55);
+    expect(n.verlauf.map((x) => x.stand)).toEqual(Array.from({ length: 55 }, (_, i) => i + 1));
+    expect(readFileSync(path.join(WURZEL, "server/lib/entwurfsmodell-aktivierung.mjs"), "utf8")).not.toMatch(/\.slice\(-/);
   });
 });
 
@@ -137,6 +159,9 @@ describe("Aktivierung je Betrieb", () => {
     expect(betriebMarkiert(m)).toBe(true);
     expect(m.einstellungen.entwurfsmodell).toMatchObject({ aktiv: true, am: JETZT.toISOString(), von: "l1", nachweisStand: 1, rechtsgrundlage: AN().rechtsgrundlage });
     expect(m.einstellungen.entwurfsmodell.verlauf.map((x) => x.aktion)).toEqual(["aktiviert"]);
+    /* Review W10 L-28: die Rechtsgrundlage steht in jedem Aktivierungseintrag. */
+    expect(m.einstellungen.entwurfsmodell.verlauf[0]).toEqual({ aktion: "aktiviert", am: JETZT.toISOString(), von: "l1", nachweisStand: 1,
+      rechtsgrundlage: AN().rechtsgrundlage });
     expect((await aktivieren(r, AN())).daten.code).toBe("schon-aktiv");
   });
   it("Rückweg: binnen 14 Tagen und ohne Version > 1; die Historie bleibt", async () => {

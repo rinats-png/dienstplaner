@@ -24,6 +24,7 @@
      Lücke nach der Zusage wirklich geschlossen ist (ohne festgelegten Bedarf wie bisher: sie verfallen).
    - Review W10 I-e: Jede Zusage erzeugt eine kurze Mitteilung an die anbietende Person der Planung (reservierte Kennung
      „n-einsatz-<Anfrage>“, nur vom Server; nur an eine aktive Person), zugestellt über den Aufrufer wie beim Sofortweg.
+     L-27: eigene Art `einsatzZugesagt` (nicht dringend, neutraler Titel). I-g: nur an eine Person mit plan.edit.*.
 
    Review W10 M-12, Entscheidung Variante (a): Der bisherige Weg (PUT) war für Beschäftigte wirkungslos — der Server
    verwarf Status und Abweichung. Deshalb sind Zusage und Absage unabhängig von ENTWURFSMODELL_AN erreichbar; nur der
@@ -33,6 +34,7 @@
    ========================================================================== */
 import { ENTWURFSMODELL_AN, betriebMarkiert, pruefeEntwurfsmodell } from "./entwurfsmodell.mjs";
 import { aktivePerson } from "./plan-entwurf.mjs";
+import { darf } from "./rechte.mjs";
 import { sofortKern, sofortSchreiben } from "./plan-sofort.mjs";
 import { fachlich, eigenerBetrieb } from "./plan-veroeffentlichen.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
@@ -108,10 +110,12 @@ function planungMitteilen(m, a, ich, heute) {
   const an = aktivePerson(m, String(a.angebotVon), heute);
   const id = `n-einsatz-${a.id}`;
   const alt = Array.isArray(m.nachrichten) ? m.nachrichten : [];
-  if (!an || String(an.id) === String(ich.id) || alt.some((n) => istObjekt(n) && n.id === id)) return { mandant: m, ids: [] };
+  /* I-g: nur an eine Person, die heute Pläne bearbeiten darf (plan.edit.*). */
+  const planung = !!an && typeof an.rolle === "string" && (darf(an.rolle, "plan.edit.all") || darf(an.rolle, "plan.edit.unit"));
+  if (!planung || String(an.id) === String(ich.id) || alt.some((n) => istObjekt(n) && n.id === id)) return { mandant: m, ids: [] };
   const d = m.dienstarten.find((x) => istObjekt(x) && x.id === a.dienstId);
   const name = [ich.vorname, ich.nachname].filter((x) => typeof x === "string" && x).join(" ") || "Eine Person";
-  const n = servermitteilung({ id, personId: String(an.id), art: "einspringen", titel: "Einsatz zugesagt",
+  const n = servermitteilung({ id, personId: String(an.id), art: "einsatzZugesagt", titel: "Einsatz zugesagt",
     text: `${name} hat den Einsatz am ${a.von.slice(8, 10)}.${a.von.slice(5, 7)}. (${d && typeof d.name === "string" ? d.name : a.dienstId}) zugesagt.`,
     ziel: "plan", quelle: { art: "einsatzzusage", anfrage: a.id } });
   return { mandant: { ...m, nachrichten: [n, ...alt] }, ids: [id] };

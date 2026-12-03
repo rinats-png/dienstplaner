@@ -17,6 +17,9 @@
    - Beide Wege: nur die Leitung (org.edit und plan.publish) mit aktiver Person und zweitem Faktor in der Sitzung
      (`zweifaktor: true`); die Route verlangt zusätzlich eine frische Sitzung vor der Bremse. Nie Demo, Sicherung,
      Intelligence. Spur ohne Inhalte.
+   - Review W10 (L-28, I-i/I-j, I-k): Jeder Aktivierungseintrag trägt die Rechtsgrundlage. Kein Verlauf wird gekürzt.
+     Der Nachweisverlauf hält je Stand nur stand, am, von, vertretung und den Hash der Vereinbarungen
+     (vereinbarungenHash); die volle Fassung steht nur im aktuellen Stand. Das Datum muss ein echter Kalendertag sein.
    - Beide Felder sind Serverfelder: Über PUT /api/bestand kommen sie aus dem gespeicherten Stand (rechte.mjs
      entwurfsmodellAusGespeichert), aus einer Sicherung ebenso (sicherungen.mjs).
    ========================================================================== */
@@ -27,6 +30,7 @@ import { aktivePerson } from "./plan-entwurf.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import { createHash } from "node:crypto";
 
 export const NACHWEIS_FELD = "mitbestimmungsnachweis";
 export const VERTRETUNGEN = Object.freeze(["betriebsrat", "personalrat", "mav", "keine"]);
@@ -34,7 +38,6 @@ export const VEREINBARUNG_ARTEN = Object.freeze(["betriebsvereinbarung", "dienst
 export const RUECKWEG_TAGE = 14;
 export const NACHWEIS_HINWEIS = "Dieser Nachweis dokumentiert, welche Arbeitnehmervertretung besteht und welche Vereinbarungen "
   + "die Dienstplanung regeln. Er ersetzt keine Rechtsgrundlage, keine Beteiligung der Vertretung und keine Vereinbarung.";
-const VERLAUF_HOECHSTENS = 50;
 const STATUS = Object.freeze({ "keine-berechtigung": 403, "zweiter-faktor-noetig": 403, "entwurfsmodell-aus": 409, "betrieb-unbekannt": 404,
   "nachweis-ungueltig": 422, "anfrage-ungueltig": 400, "nachweis-fehlt": 409, "nachweis-geaendert": 409, "schon-aktiv": 409,
   "nicht-aktiv": 409, "rueckweg-zu": 409, "konflikt": 409, "bestand-grenze": 422, "schreiben-unklar": 500 });
@@ -44,6 +47,20 @@ const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const nein = (code) => ({ status: STATUS[code] || 409, daten: { ok: false, code } });
 const text = (x, min, max) => typeof x === "string" && x.trim().length >= min && x.length <= max;
 const nurFelder = (o, erlaubt) => Object.keys(o).every((k) => erlaubt.includes(k));
+
+/* I-k: ein echter Kalendertag (kein 30. Februar). */
+const kalendertag = (x) => {
+  if (typeof x !== "string" || !TAG.test(x)) return false;
+  const d = new Date(`${x}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === x;
+};
+
+/** Hash der Vereinbarungen für den Verlauf (I-i/I-j): sha256 über die Felder in fester Reihenfolge. */
+export function vereinbarungenHash(liste) {
+  const fest = (Array.isArray(liste) ? liste : []).map((v) => ({ art: v.art, bezeichnung: v.bezeichnung, abgeschlossenAm: v.abgeschlossenAm,
+    gegenstand: v.gegenstand, fundstelle: v.fundstelle }));
+  return createHash("sha256").update(JSON.stringify(fest)).digest("hex");
+}
 
 /** Form eines übermittelten Nachweises: Grund oder null (rein). */
 export function nachweisFehler(r, heute) {
@@ -63,7 +80,7 @@ export function nachweisFehler(r, heute) {
     if (!istObjekt(v) || !nurFelder(v, ["art", "bezeichnung", "abgeschlossenAm", "gegenstand", "fundstelle"])) return "Vereinbarung: unerwartete Felder.";
     if (!VEREINBARUNG_ARTEN.includes(v.art)) return "Vereinbarung: unbekannte Art.";
     if (!text(v.bezeichnung, 3, 200)) return "Vereinbarung: Bezeichnung (3 bis 200 Zeichen).";
-    if (typeof v.abgeschlossenAm !== "string" || !TAG.test(v.abgeschlossenAm) || v.abgeschlossenAm > heute) return "Vereinbarung: Datum (nicht in der Zukunft).";
+    if (!kalendertag(v.abgeschlossenAm) || v.abgeschlossenAm > heute) return "Vereinbarung: Datum (nicht in der Zukunft).";
     if (!text(v.gegenstand, 3, 500)) return "Vereinbarung: Gegenstand (3 bis 500 Zeichen).";
     if (!text(v.fundstelle, 3, 300)) return "Vereinbarung: Fundstelle (3 bis 300 Zeichen).";
   }
@@ -125,7 +142,8 @@ export async function nachweisAktion({ store, sitzung, rumpf, jetzt }, an = ENTW
     const stand = alt ? alt.stand + 1 : 1;
     const eintrag = { stand, vertretung: rumpf.vertretung, vereinbarungen: rumpf.vereinbarungen.map((v) => ({ ...v })),
       ...(rumpf.vertretung === "keine" ? { keineVertretungGrund: rumpf.keineVertretungGrund } : {}), am, von: String(sitzung.person) };
-    const verlauf = [...(alt && Array.isArray(alt.verlauf) ? alt.verlauf : []), eintrag].slice(-VERLAUF_HOECHSTENS);
+    const verlauf = [...(alt && Array.isArray(alt.verlauf) ? alt.verlauf : []),
+      { stand, am, von: eintrag.von, vertretung: eintrag.vertretung, vereinbarungenHash: vereinbarungenHash(eintrag.vereinbarungen) }];
     const einstellungen = { ...(istObjekt(m.einstellungen) ? m.einstellungen : {}), [NACHWEIS_FELD]: { ...eintrag, verlauf } };
     return { mandant: { ...m, einstellungen }, daten: { stand } };
   });
@@ -158,7 +176,7 @@ export async function aktivierungAktion({ store, sitzung, rumpf, jetzt }, an = E
       if (!n) return { absage: nein("nachweis-fehlt") };
       if (n.stand !== rumpf.nachweisStand) return { absage: nein("nachweis-geaendert") };
       const neu = { ...e, aktiv: true, am, von, nachweisStand: n.stand, rechtsgrundlage: rumpf.rechtsgrundlage,
-        verlauf: [...verlauf, { aktion: "aktiviert", am, von, nachweisStand: n.stand }].slice(-VERLAUF_HOECHSTENS) };
+        verlauf: [...verlauf, { aktion: "aktiviert", am, von, nachweisStand: n.stand, rechtsgrundlage: rumpf.rechtsgrundlage }] };
       return { mandant: { ...m, einstellungen: { ...ein, entwurfsmodell: neu } }, daten: { aktiv: true } };
     }
     if (e.aktiv !== true) return { absage: nein("nicht-aktiv") };
@@ -167,7 +185,7 @@ export async function aktivierungAktion({ store, sitzung, rumpf, jetzt }, an = E
     if (!Number.isFinite(seit) || jetzt.getTime() - seit > RUECKWEG_TAGE * 86400000
       || versionen.some((v) => istObjekt(v) && Number.isInteger(v.version) && v.version > 1)) return { absage: nein("rueckweg-zu") };
     /* Nichts überschrieben: die Angaben der Aktivierung bleiben, dazu der Verlaufseintrag. */
-    const neu = { ...e, aktiv: false, verlauf: [...verlauf, { aktion: "zurueckgenommen", am, von }].slice(-VERLAUF_HOECHSTENS) };
+    const neu = { ...e, aktiv: false, verlauf: [...verlauf, { aktion: "zurueckgenommen", am, von }] };
     return { mandant: { ...m, einstellungen: { ...ein, entwurfsmodell: neu } }, daten: { aktiv: false } };
   });
 }
