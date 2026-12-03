@@ -269,6 +269,8 @@ export function abschlussRecht(rolle, aktion) {
   /* Korrekturrevision nach bestätigtem Lohnexport (WP-16c): beginnen und (als zweite Person) freigeben nur Leitung und
      Probierraum (org.edit); den Abschluss der Revision macht wie bisher staff.edit. */
   if (aktion === "korrektur-beginnen" || aktion === "korrektur-freigeben" || aktion === "korrektur-verwerfen") return darf(rolle, "org.edit");
+  /* W9-Lohn 8: Klärungsvorgang für nicht reproduzierbare Zeilen — wie die Korrektur nur org.edit. */
+  if (aktion === "klaerung-oeffnen" || aktion === "klaerung-vermerken" || aktion === "klaerung-schliessen") return darf(rolle, "org.edit");
   return false;
 }
 

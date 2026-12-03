@@ -211,6 +211,8 @@ export const zweiteFreigabeAn = () => process.env.CENTRIC_LOHN_ZWEITE_FREIGABE =
 export const stornoAn = () => process.env.CENTRIC_LOHN_STORNO === "true";
 /** W9-Lohn 7: Folgemonate mit veraltetem Kontostand nach einer Korrektur kennzeichnen. Nur genau "true". */
 export const folgemonateAn = () => process.env.CENTRIC_LOHN_FOLGEMONATE === "true";
+/** W9-Lohn 8: Klärungsvorgang für nicht reproduzierbare Zeilen. Nur genau "true". */
+export const klaerungAn = () => process.env.CENTRIC_LOHN_KLAERUNG === "true";
 
 /**
  * Was GET /api/bestand der Oberfläche über die Lohnschalter sagt — nur die eingeschalteten, sonst null (keine Angabe).

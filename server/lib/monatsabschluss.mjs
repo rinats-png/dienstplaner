@@ -69,7 +69,7 @@
 
 import { loeschStichtag } from "./stempelintegritaet.mjs";
 import { IST_EINGEFROREN, istEinfrieren, istAbweichungen, zuschlagAbweichungen, FREEZE_SCHEMA, freezeStatus, datevAusFreeze, datevHinweise,
-  ohneEintrittPrueffaelle, OHNE_EINTRITT_TEXT } from "./isteinfrieren.mjs";
+  ohneEintrittPrueffaelle, OHNE_EINTRITT_TEXT, abschlussLuecken } from "./isteinfrieren.mjs";
 import { abschlussPersonenRaeumen } from "./aufbewahrung.mjs";
 import { ketteAn } from "./kette.mjs";
 
@@ -432,7 +432,7 @@ const werForm = (w) => ({ personId: w && w.personId !== undefined ? w.personId :
  * @param {Date} jetzt
  * @param {string} id Kennung des Verlaufseintrags
  * @param {string} heute "JJJJ-MM-TT" (Berlin)
- * @returns {{status: number, grund: string, code?: string, offen?: object, differenz?: object} | {mandant: object, eintrag: object, ereignis: object, differenz?: {abdruck: string, n: number, summe: number}, differenzZeilen?: any[]}}
+ * @returns {{status: number, grund: string, code?: string, offen?: object, differenz?: object} | {mandant: object, eintrag: object, ereignis: object, differenz?: {abdruck: string, n: number, summe: number}, differenzZeilen?: any[], hinweise?: string[]}}
  */
 export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
   const monat = r && r.monat;
@@ -513,8 +513,12 @@ export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
         revision: eintrag.revision, durch: eintrag.kontoVeraltet.map((x) => x.durch) }];
       delete eintrag.kontoVeraltet;
     }
+    /* W9-Lohn 7 Nachtrag: Korrektur eines Dezembers mit Kontodifferenz — das Konto läuft nicht über den Jahreswechsel
+       (Übertrag wird gepflegt), deshalb nur ein nicht sperrender Hinweis je Person, kein Vermerk am Januar. */
+    const uebertrag = opt.folgemonate === true ? uebertragFolgejahr(mandantNeu, monat, alt) : [];
+    if (uebertrag.length) ereignis.uebertragFolgejahr = { n: uebertrag.length, summe: rund2(uebertrag.reduce((a, x) => a + x.delta, 0)) };
     const mitFolge = opt.folgemonate === true && differenz.n > 0 ? folgemonateKennzeichnen(mandantNeu, monat, eintrag.revision, ereignis) : mandantNeu;
-    return { ereignis, eintrag, differenz, mandant: mitFolge };
+    return { ereignis, eintrag, differenz, mandant: mitFolge, ...(uebertrag.length ? { hinweise: uebertrag.map((x) => x.text) } : {}) };
   }
   return { ereignis, eintrag, mandant: mandantNeu };
 }
@@ -541,6 +545,38 @@ function folgemonateKennzeichnen(m, monat, revision, ereignis) {
       verlauf: [...verlauf, { id: `${ereignis.id}-${k}`, art: "konto-veraltet", am: ereignis.am, wer: ereignis.wer, durch: monat, revision }] };
   }
   return { ...m, [ABSCHLUSS_FELD]: neu };
+}
+
+/** Kontostände (k) je Person aus dem Freeze eines Monats; nur rechenbare. */
+function kontenDesMonats(m, monat) {
+  const w = objekt(m && m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {};
+  const aus = {};
+  for (const [k, e] of Object.entries(w)) {
+    const [pid, mon] = String(k).split("|");
+    if (mon === monat && pid !== "*" && objekt(e) && Number.isFinite(e.k)) aus[pid] = e.k;
+  }
+  return aus;
+}
+export const UEBERTRAG_FOLGEJAHR_TEXT = "Übertrag ins Folgejahr prüfen";
+/** Personen, deren Kontostand zum Dezemberende sich mit der Korrektur geändert hat: Δ in Stunden und Hinweistext. */
+function uebertragFolgejahr(m, monat, alt) {
+  if (String(monat).slice(5, 7) !== "12") return [];
+  const rev = alt && Array.isArray(alt.revisionen) && alt.revisionen.length ? alt.revisionen[alt.revisionen.length - 1] : null;
+  if (!rev || !objekt(rev.konten)) return [];
+  const neu = kontenDesMonats(m, monat);
+  const w = objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {};
+  const aus = [];
+  for (const [pid, vorher] of Object.entries(rev.konten)) {
+    if (!Number.isFinite(neu[pid])) continue;
+    const delta = rund2(neu[pid] - Number(vorher));
+    if (Math.abs(delta) < 0.01) continue;
+    const e = w[`${pid}|${monat}`];
+    const nm = objekt(e) && Array.isArray(e.nm) ? e.nm : [pid, null, null];
+    const name = [nm[2], nm[1]].filter(Boolean).join(" ") || String(nm[0]);
+    const d = `${delta > 0 ? "+" : ""}${String(delta).replace(".", ",")}`;
+    aus.push({ pid, delta, text: `${name} (${nm[0]}): ${UEBERTRAG_FOLGEJAHR_TEXT} (Δ ${d} h)` });
+  }
+  return aus;
 }
 
 /** W9-Lohn 7: die gekennzeichneten Folgemonate, aufsteigend. */
@@ -867,7 +903,8 @@ const differenzKurz = (zeilen) => ({ abdruck: datevZeilenAbdruck(zeilen), n: zei
  * Korrekturen. Es gibt keine Frist: maßgeblich ist der Exportstatus.
  * @param {any} m
  * @param {{monat?: string, grund?: string, anlass?: string, exportform?: unknown}} r
- * @param {{storno?: boolean}} [opt]  W9-Lohn 6: Storno und Neubuchung erlaubt (Schalter)
+ * @param {{storno?: boolean, konten?: boolean}} [opt]  W9-Lohn 6: Storno und Neubuchung erlaubt (Schalter); W9-Lohn 7: Kontostände
+ *   des Dezembers festhalten (Schalter CENTRIC_LOHN_FOLGEMONATE)
  * @returns {{status: number, grund: string, code?: string} | {mandant: object, eintrag: object, ereignis: object}}
  */
 export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
@@ -919,7 +956,10 @@ export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
   const voll = datevAusFreeze(m, monat) || [];
   const snap = { revision, stand: alt.stand ?? null, abdruck: alt.abdruck, am: alt.am ?? null, wer: alt.wer ?? null,
     lohnexport: alt.lohnexport, schema: alt.schema ?? null, ...zeilenKompakt(voll), zeilenN: voll.length,
-    ...(ex.korrekturZu !== null ? { korrekturZu: ex.korrekturZu } : {}) };
+    ...(ex.korrekturZu !== null ? { korrekturZu: ex.korrekturZu } : {}),
+    /* W9-Lohn 7 Nachtrag: im Dezember (nur mit Schalter) die Kontostände der exportierten Revision — für den Hinweis
+       „Übertrag ins Folgejahr prüfen“ beim Abschluss der Korrektur. */
+    ...(opt.konten === true && String(monat).slice(5, 7) === "12" ? { konten: kontenDesMonats(m, monat) } : {}) };
   /* istNeu: so viele Personentage rechnen nach dem Verwerfen des Freeze anders (Plan, Vertrags-/Tarifparameter seit
      dem Abschluss geändert) — ohne Personen; die Differenz der Lohnzeilen zeigt es beim Abschluss. */
   const istNeu = istAbweichungen(m, monat);
@@ -1272,6 +1312,101 @@ export function abschlussStatus(w) {
     .filter(([mon, e]) => MONAT.test(mon) && objekt(e) && e.abgeschlossen === true)
     .map(([mon, e]) => [mon, { abgeschlossen: true, ...(objekt(e.lohnexport) ? { lohnexportiert: true } : {}),
       /* W9-Lohn 7: nur Monat und Revision der Korrektur, keine Personen */
+      /* W9-Lohn 8: Status, Anlass-Codes und Ergebnis des Klärungsvorgangs — keine Texte, keine Personen */
+      ...(objekt(e.klaerung) ? { klaerung: { status: String(e.klaerung.status),
+        anlaesse: (Array.isArray(e.klaerung.anlaesse) ? e.klaerung.anlaesse : []).filter(objekt).map((x) => String(x.code)),
+        ...(typeof e.klaerung.ergebnis === "string" ? { ergebnis: e.klaerung.ergebnis } : {}) } } : {}),
       ...(Array.isArray(e.kontoVeraltet) && e.kontoVeraltet.length
         ? { kontoVeraltet: e.kontoVeraltet.filter(objekt).map((x) => ({ durch: String(x.durch), revision: Number(x.revision) })) } : {}) }]));
+}
+
+/* --------------------------------------------------------------------------
+   W9-Lohn 8: Klärungsvorgang für nicht reproduzierbare Zeilen (CENTRIC_LOHN_KLAERUNG)
+   Der Server stellt die Anlässe selbst fest; die Leitung dokumentiert mit Text. Keine Funktion hier erzeugt, ergänzt oder
+   ändert Stunden, Zeilen, Freeze oder Export — maßgeblich bleibt der bestätigte Export.
+   -------------------------------------------------------------------------- */
+export const KLAERUNG_AKTIONEN = Object.freeze(["klaerung-oeffnen", "klaerung-vermerken", "klaerung-schliessen"]);
+export const KLAERUNG_TEXT = Object.freeze({ min: 20, max: 500 });
+export const KLAERUNG_ERGEBNISSE = Object.freeze({ "geklaert": "geklärt", "nicht-klaerbar": "nicht klärbar" });
+export const KLAERUNG_VERLAUF_MAX = 50;
+export const KEIN_KLAERUNGSANLASS = "KEIN_KLAERUNGSANLASS";
+
+/**
+ * Die Anlässe eines abgeschlossenen Monats — nur Codes und Zahlen, keine Personen:
+ *   FREEZE_NICHT_REPRODUZIERBAR  Freeze unbekannt, gelöscht oder älteres Schema (Zeilen teils mit heutigen Stammdaten);
+ *   EXPORT_ABWEICHEND            die heute erzeugten Zeilen weichen vom bestätigten Export ab (oder Freeze gelöscht);
+ *   ZEILEN_FEHLEN                Personen ohne Freeze (Lücke) oder ohne rechenbares Konto/Zuwachs.
+ * @returns {Array<{code: string} & Record<string, any>>}
+ */
+export function klaerungsAnlaesse(m, mon) {
+  const e = abschlussEintrag(m, mon);
+  if (!e || e.abgeschlossen !== true) return [];
+  const aus = [];
+  const st = freezeStatus(m, mon);
+  if (!st || st.unbekannt || st.reproduzierbar !== true)
+    aus.push({ code: "FREEZE_NICHT_REPRODUZIERBAR", grund: st && st.grund ? st.grund : `schema ${st ? st.schema : "?"}` });
+  const v = lohnexportVergleich(m, mon);
+  if (v && v.status !== "gleich") aus.push({ code: "EXPORT_ABWEICHEND", status: v.status });
+  const luecken = abschlussLuecken(m, mon).length;
+  /** @type {any} */
+  const h = datevHinweise(m, mon) || {};
+  const kontoFehlt = Array.isArray(h.kontoFehlt) ? h.kontoFehlt.length : 0;
+  const zuwachsFehlt = Array.isArray(h.zuwachsFehlt) ? h.zuwachsFehlt.length : 0;
+  if (luecken || kontoFehlt || zuwachsFehlt) aus.push({ code: "ZEILEN_FEHLEN", luecken, kontoFehlt, zuwachsFehlt });
+  return aus;
+}
+
+/**
+ * Klärungsvorgang eröffnen, vermerken oder schließen (nur Leitung, org.edit). Text 20–500 Zeichen in `grund`; beim
+ * Schließen zusätzlich `ergebnis` (geklaert | nicht-klaerbar). Je Monat höchstens ein offener Vorgang; ein geschlossener
+ * wird durch einen neuen ersetzt (Eröffnen und Schließen stehen im Verlauf des Monats).
+ * @param {any} m
+ * @param {{monat?: string, grund?: unknown, ergebnis?: unknown}} r
+ * @param {string} aktion
+ * @param {any} wer
+ * @param {Date} jetzt
+ * @param {string} id
+ * @returns {{status: number, grund: string, code?: string} | {mandant: object, eintrag: object, ereignis: object}}
+ */
+export function klaerung(m, r, aktion, wer, jetzt, id) {
+  const monat = r && r.monat;
+  { const mf = monatEingangFehler(monat, "oeffnen"); if (mf) return mf; }
+  if (!KLAERUNG_AKTIONEN.includes(aktion)) return { status: 400, grund: "Unbekannte Klärungsaktion." };
+  const text = r && typeof r.grund === "string" ? r.grund.trim() : "";
+  if (text.length < KLAERUNG_TEXT.min || text.length > KLAERUNG_TEXT.max)
+    return { status: 422, grund: `Bitte beschreiben (${KLAERUNG_TEXT.min}–${KLAERUNG_TEXT.max} Zeichen).` };
+  const alt = abschlussEintrag(m, monat);
+  if (!alt || alt.abgeschlossen !== true) return { status: 409, grund: `Der Monat ${monatText(monat)} ist nicht abgeschlossen.` };
+  const k = objekt(alt.klaerung) ? alt.klaerung : null;
+  const offen = !!k && k.status === "offen";
+  const am = jetzt.toISOString();
+  const w = werForm(wer);
+  const verlauf = Array.isArray(alt.verlauf) ? alt.verlauf : [];
+  let neu, ereignis = null;
+  if (aktion === "klaerung-oeffnen") {
+    if (offen) return { status: 409, grund: `Für ${monatText(monat)} ist schon ein Klärungsvorgang offen.` };
+    const anlaesse = klaerungsAnlaesse(m, monat);
+    if (!anlaesse.length) return { status: 409, code: KEIN_KLAERUNGSANLASS,
+      grund: `Für ${monatText(monat)} stellt der Server keinen Anlass fest: Die Zeilen lassen sich reproduzieren und stimmen mit dem bestätigten Export überein.` };
+    neu = { id, status: "offen", anlaesse, eroeffnetAm: am, verlauf: [{ art: "eroeffnet", am, wer: w, text }] };
+    ereignis = { id, art: "klaerung", schritt: "eroeffnet", am, wer: w, anlaesse: anlaesse.map((x) => x.code) };
+  } else {
+    if (!offen || !k) return { status: 409, grund: `Für ${monatText(monat)} ist kein Klärungsvorgang offen.` };
+    const kv = Array.isArray(k.verlauf) ? k.verlauf : [];
+    if (kv.length >= KLAERUNG_VERLAUF_MAX) return { status: 409, grund: "Dieser Klärungsvorgang hat die Höchstzahl an Vermerken erreicht. Bitte schließen." };
+    if (aktion === "klaerung-vermerken") {
+      neu = { ...k, verlauf: [...kv, { art: "vermerk", am, wer: w, text }] };
+    } else {
+      const ergebnis = r && r.ergebnis;
+      if (typeof ergebnis !== "string" || !Object.prototype.hasOwnProperty.call(KLAERUNG_ERGEBNISSE, ergebnis))
+        return { status: 422, grund: `Ergebnis: ${Object.keys(KLAERUNG_ERGEBNISSE).join(" oder ")}.` };
+      neu = { ...k, status: "geschlossen", ergebnis, geschlossenAm: am, verlauf: [...kv, { art: "geschlossen", am, wer: w, text }] };
+      ereignis = { id, art: "klaerung", schritt: "geschlossen", am, wer: w, ergebnis };
+    }
+  }
+  if (ereignis && verlauf.length >= ABSCHLUSS_VERLAUF_MAX)
+    return { status: 409, grund: "Der Verlauf dieses Monats ist voll. Bitte mit der Betriebsleitung klären." };
+  const eintrag = { ...alt, klaerung: neu, ...(ereignis ? { verlauf: [...verlauf, ereignis] } : {}) };
+  return { ereignis: ereignis || { id, art: "klaerung", schritt: "vermerk", am, wer: w }, eintrag,
+    mandant: { ...m, [ABSCHLUSS_FELD]: { ...m[ABSCHLUSS_FELD], [monat]: eintrag } } };
 }

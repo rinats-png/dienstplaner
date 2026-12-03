@@ -3753,6 +3753,20 @@ export function kontoVeraltetZeilen(m, ym) {
   });
 }
 
+/** W9-Lohn 8: Klärungsvorgang (vom Server; Status, Anlass-Codes, Ergebnis). Keine Werte ergänzt. */
+const KLAERUNG_ANLASS_TEXT = { FREEZE_NICHT_REPRODUZIERBAR: "eingefrorenes Ist nicht reproduzierbar",
+  EXPORT_ABWEICHEND: "Zeilen weichen vom bestätigten Export ab", ZEILEN_FEHLEN: "Zeilen fehlen" };
+export function klaerungZeilen(m, ym) {
+  const e = m && m.monatsabschluss && m.monatsabschluss[ym];
+  const k = e && e.klaerung && typeof e.klaerung === "object" ? e.klaerung : null;
+  if (!k) return [];
+  const an = (Array.isArray(k.anlaesse) ? k.anlaesse : []).map((c) => KLAERUNG_ANLASS_TEXT[c] || c).join(", ");
+  const ergebnis = k.ergebnis === "geklaert" ? "geklärt" : k.ergebnis === "nicht-klaerbar" ? "nicht klärbar" : k.ergebnis;
+  return [k.status === "offen"
+    ? `HINWEIS: Klärungsvorgang offen (${an}) — keine Werte ergänzt; maßgeblich bleibt der bestätigte Export.`
+    : `HINWEIS: Klärungsvorgang geschlossen (${ergebnis}) — Anlass: ${an}; keine Werte ergänzt.`];
+}
+
 export function lohnausgabeText(m, ym) {
   const z = datevSaetze(m, ym);
   const [jahr, monat] = ym.split("-");
@@ -3782,6 +3796,7 @@ export function lohnausgabeText(m, ym) {
     /* W9-Lohn 4: abweichende Zuschlagsbasis je Art (eingefroren oder, offen, mit Lohnschalter); sonst nichts. */
     ...zuschlagsbasisZeilen(zuschlagsbasisFuer(m, ym)).map((z) => `Zuschlagsbasis ${z}`),
     ...kontoVeraltetZeilen(m, ym),
+    ...klaerungZeilen(m, ym),
     "",
     ...lohnPruefZeilen(m, ym),
     "Summen je Lohnart",

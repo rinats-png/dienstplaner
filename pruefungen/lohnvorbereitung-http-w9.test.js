@@ -9,7 +9,7 @@ import { LOHNARTEN_STD } from "../server/lib/lohnrechnung.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-11-05T09:00:00Z";
-const SCHALTER = ["CENTRIC_LOHNARTEN_EDITOR", "CENTRIC_LOHN_MEHRARBEIT_WAHL", "CENTRIC_LOHN_ZUSCHLAGSBASIS", "CENTRIC_LOHN_ZWEITE_FREIGABE", "CENTRIC_LOHN_STORNO", "CENTRIC_LOHN_FOLGEMONATE"];
+const SCHALTER = ["CENTRIC_LOHNARTEN_EDITOR", "CENTRIC_LOHN_MEHRARBEIT_WAHL", "CENTRIC_LOHN_ZUSCHLAGSBASIS", "CENTRIC_LOHN_ZWEITE_FREIGABE", "CENTRIC_LOHN_STORNO", "CENTRIC_LOHN_FOLGEMONATE", "CENTRIC_LOHN_KLAERUNG"];
 let wurzel, laden, daten, B, sitzungAnlegen, A, F;
 
 beforeAll(async () => {
@@ -1016,6 +1016,47 @@ describe("W9-Lohn 7: veraltete Folgemonate", { timeout: 300000 }, () => {
     expect(q).toMatch(/KONTO_VERALTET_TEXT/);
   });
 
+  it("Dezember-Korrektur mit Kontodifferenz: Hinweis „Übertrag ins Folgejahr prüfen (Δ … h)“, nicht sperrend; ohne Schalter keiner", async () => {
+    const DEZ = "2026-12";
+    vi.setSystemTime(new Date("2027-01-10T09:00:00Z"));
+    const dezember = () => {
+      const m = mitKonto();
+      /* Übertrag so hoch, dass das Konto zum Dezemberende trotz offener Vormonate (nur Soll) positiv ist — Zeile 1200 */
+      m.personen = m.personen.map((p) => (p.id === "a1" ? { ...p, stundenuebertrag: 200 } : p));
+      m.abweichungen = {}; m.erfassung = {};
+      for (const id of ["a1", "a2"]) for (const t of ["07", "08", "09", "10", "12"]) {
+        m.abweichungen[`${id}|${DEZ}-${t}`] = "F";
+        m.erfassung[`${id}|${DEZ}-${t}`] = { start: null, ende: null, bestaetigt: true, grund: "" };
+      }
+      return m;
+    };
+    const lauf = async (raum) => {
+      await raumMit(raum, dezember());
+      const [tL1, tL2] = [await token("l1", raum), await token("l2", raum)];
+      await zuUndExport(tL1, DEZ);
+      expect((await post(tL1, DEZ, { aktion: "korrektur-beginnen", anlass: "fehler", grund: "Samstagsdienst am 12.12. war nicht geleistet" })).status).toBe(200);
+      const g = await anfrage("bestand", { methode: "GET", token: tL1 });
+      const b = JSON.parse(JSON.stringify(g.bestand));
+      delete b.mandanten[0].abweichungen[`a1|${DEZ}-12`];
+      delete b.mandanten[0].erfassung[`a1|${DEZ}-12`];
+      expect((await anfrage("bestand", { methode: "PUT", token: tL1, rumpf: { bestand: b, etag: g.etag } })).status).toBe(200);
+      const v = await post(tL2, DEZ, { aktion: "korrektur-freigeben" });
+      expect(v.code, v.roh).toBe("KORREKTUR_DIFFERENZ_FEHLT");
+      expect((await post(tL2, DEZ, { aktion: "korrektur-freigeben", differenz: v.differenz.abdruck })).status).toBe(200);
+      const z = await post(tL1, DEZ, { aktion: "abschliessen", trotzPrueffaellen: true });
+      expect(z.status, z.roh).toBe(200);
+      return z;
+    };
+    const aus = await lauf("w9-folge-dez-aus");
+    expect(aus.hinweise).toBeUndefined();
+    expect(aus.ereignis.uebertragFolgejahr).toBeUndefined();
+    process.env.CENTRIC_LOHN_FOLGEMONATE = "true";
+    const an = await lauf("w9-folge-dez-an");
+    expect(an.hinweise).toEqual([expect.stringMatching(/\(P4\): Übertrag ins Folgejahr prüfen \(Δ -7,5 h\)$/)]);
+    expect(an.ereignis.uebertragFolgejahr).toEqual({ n: 1, summe: -7.5 });
+    expect((await mandant("w9-folge-dez-an")).monatsabschluss[DEZ].abgeschlossen).toBe(true);
+  });
+
   it("Schalter an, November mit Mehrarbeit als Zuwachs: kein Vermerk (Ist − Soll hängt nicht am Oktober)", async () => {
     process.env.CENTRIC_LOHN_FOLGEMONATE = "true";
     process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL = "true";
@@ -1024,5 +1065,108 @@ describe("W9-Lohn 7: veraltete Folgemonate", { timeout: 300000 }, () => {
     const raum = "w9-folge-zuwachs";
     await ablauf(raum, m);
     expect((await mandant(raum)).monatsabschluss[NOV].kontoVeraltet).toBeUndefined();
+  });
+});
+
+/* W9-Lohn 8: Nicht reproduzierbare Zeilen → dokumentierter Klärungsvorgang, keine erfundenen Werte — dunkel hinter
+   CENTRIC_LOHN_KLAERUNG. Der Server stellt die Anlässe selbst fest (Freeze nicht reproduzierbar, bestätigter Export weicht
+   ab, Zeilen fehlen); die Leitung eröffnet, vermerkt und schließt den Vorgang mit Text. Freeze, Zeilen und Export bleiben
+   unberührt. */
+describe("W9-Lohn 8: Klärungsvorgang", { timeout: 240000 }, () => {
+  const OKT = "2026-10";
+  const TROTZ = { trotzVormonat: true, vormonatKategorie: "vor_inbetriebnahme", vormonatGrund: "Vormonate ohne Zeitdaten vor dem Start" };
+  const post = (t, rumpf) => anfrage("monatsabschluss", { token: t, rumpf: { monat: OKT, ...rumpf } });
+  const GRUND = "Bestätigte Lohnzeilen lassen sich heute nicht mehr erzeugen";
+  const exportiert = async (raum) => {
+    const m = betrieb();
+    m.personen = m.personen.map((p) => (p.id === "a1" || p.id === "a2" ? { ...p, stundenuebertrag: 0 } : p));
+    await raumMit(raum, m);
+    const tL1 = await token("l1", raum);
+    expect((await post(tL1, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
+    const FL = await import("../src/lib/fachlogik.js");
+    const s = (await anfrage("bestand", { methode: "GET", token: tL1 })).bestand.mandanten[0];
+    const ex = await post(tL1, { aktion: "lohnexport", ...FL.lohnexportStand(s, OKT), ...TROTZ });
+    expect(ex.status, ex.roh).toBe(200);
+    return { tL1, FL, MA: await import("../server/lib/monatsabschluss.mjs") };
+  };
+  /** Gespeicherten Stand verändern, wie es ein Löschlauf oder ein alter Softwarestand täte (am Serverweg vorbei). */
+  const stoeren = async (raum, f) => { const m = await mandant(raum); f(m); await raumMit(raum, m); };
+
+  it("Schalter: nur genau „true“; RELEASE-SCHALTER, Betriebshandbuch, .env.example", async () => {
+    const { klaerungAn } = await import("../server/lib/schalter.mjs");
+    for (const w of [undefined, "", "1", "TRUE"]) {
+      if (w === undefined) delete process.env.CENTRIC_LOHN_KLAERUNG; else process.env.CENTRIC_LOHN_KLAERUNG = w;
+      expect(klaerungAn(), String(w)).toBe(false);
+    }
+    const { readFileSync } = await import("node:fs");
+    const j = JSON.parse(readFileSync(new URL("../docs/acc45/RELEASE-SCHALTER.json", import.meta.url), "utf8"));
+    expect(j.variablen.CENTRIC_LOHN_KLAERUNG.klasse).toBe("schalter-aus");
+    expect(readFileSync(new URL("../docs/BETRIEBSHANDBUCH.md", import.meta.url), "utf8")).toContain("`CENTRIC_LOHN_KLAERUNG`");
+    expect(readFileSync(new URL("../.env.example", import.meta.url), "utf8")).toContain("# CENTRIC_LOHN_KLAERUNG=true");
+  });
+
+  it("Schalter aus: die Aktionen gibt es nicht (400), nichts gespeichert", async () => {
+    const raum = "w9-klaer-aus";
+    const { tL1 } = await exportiert(raum);
+    await stoeren(raum, (m) => { m.monatsabschluss[OKT].lohnexport.zeilen = "0000"; });
+    for (const aktion of ["klaerung-oeffnen", "klaerung-vermerken", "klaerung-schliessen"])
+      expect((await post(tL1, { aktion, grund: GRUND })).status).toBe(400);
+    expect((await mandant(raum)).monatsabschluss[OKT].klaerung).toBeUndefined();
+  });
+
+  it("ohne Anlass kein Vorgang (409 KEIN_KLAERUNGSANLASS)", async () => {
+    process.env.CENTRIC_LOHN_KLAERUNG = "true";
+    const raum = "w9-klaer-ohne";
+    const { tL1, MA } = await exportiert(raum);
+    expect(MA.klaerungsAnlaesse(await mandant(raum), OKT)).toEqual([]);
+    const r = await post(tL1, { aktion: "klaerung-oeffnen", grund: GRUND });
+    expect([r.status, r.code]).toEqual([409, "KEIN_KLAERUNGSANLASS"]);
+  });
+
+  it("Anlässe vom Server: Export weicht ab, Zeilen fehlen, Freeze nicht reproduzierbar — ohne Personen", async () => {
+    process.env.CENTRIC_LOHN_KLAERUNG = "true";
+    const raum = "w9-klaer-anlass";
+    const { MA } = await exportiert(raum);
+    await stoeren(raum, (m) => { m.monatsabschluss[OKT].lohnexport.zeilen = "0000"; delete m.istEingefroren[`a2|${OKT}`]; });
+    const a = MA.klaerungsAnlaesse(await mandant(raum), OKT);
+    expect(a.map((x) => x.code).sort()).toEqual(["EXPORT_ABWEICHEND", "ZEILEN_FEHLEN"]);
+    expect(a.find((x) => x.code === "ZEILEN_FEHLEN").luecken).toBe(1);
+    expect(JSON.stringify(a)).not.toMatch(/a2|P5|A2/);
+    await stoeren(raum, (m) => { m.istEingefroren[`*|${OKT}`].v = 2; });
+    expect(MA.klaerungsAnlaesse(await mandant(raum), OKT).map((x) => x.code)).toContain("FREEZE_NICHT_REPRODUZIERBAR");
+  });
+
+  it("Vorgang: eröffnen, vermerken, schließen — Texte Pflicht, nur org.edit, Zeilen und Export unberührt, Lohnausgabe nennt ihn", async () => {
+    process.env.CENTRIC_LOHN_KLAERUNG = "true";
+    const raum = "w9-klaer-gang";
+    const { tL1, FL } = await exportiert(raum);
+    await stoeren(raum, (m) => { m.monatsabschluss[OKT].lohnexport.zeilen = "0000"; });
+    const vorher = await mandant(raum);
+    const tP = await token("p1", raum);
+    expect((await post(tP, { aktion: "klaerung-oeffnen", grund: GRUND })).status).toBe(403);
+    expect((await post(tL1, { aktion: "klaerung-oeffnen", grund: "zu kurz" })).status).toBe(422);
+    expect((await post(tL1, { aktion: "klaerung-vermerken", grund: GRUND })).status).toBe(409);   // noch kein Vorgang
+    const o = await post(tL1, { aktion: "klaerung-oeffnen", grund: GRUND });
+    expect(o.status, o.roh).toBe(200);
+    expect((await post(tL1, { aktion: "klaerung-oeffnen", grund: GRUND })).status).toBe(409);   // schon offen
+    expect((await post(tL1, { aktion: "klaerung-vermerken", grund: "Lohnbüro angefragt, Rückmeldung steht aus" })).status).toBe(200);
+    expect((await post(tL1, { aktion: "klaerung-schliessen", ergebnis: "unbekannt", grund: "Lohnbüro hat die bestätigte Datei als maßgeblich bestätigt" })).status).toBe(422);
+    const s = (await anfrage("bestand", { methode: "GET", token: tL1 })).bestand.mandanten[0];
+    expect(FL.lohnausgabeText(s, OKT)).toContain("Klärungsvorgang offen");
+    const z = await post(tL1, { aktion: "klaerung-schliessen", ergebnis: "nicht-klaerbar", grund: "Lohnbüro hat die bestätigte Datei als maßgeblich bestätigt" });
+    expect(z.status, z.roh).toBe(200);
+    const n = await mandant(raum);
+    const k = n.monatsabschluss[OKT].klaerung;
+    expect(k).toMatchObject({ status: "geschlossen", ergebnis: "nicht-klaerbar", anlaesse: [expect.objectContaining({ code: "EXPORT_ABWEICHEND" })] });
+    expect(k.verlauf.map((x) => x.art)).toEqual(["eroeffnet", "vermerk", "geschlossen"]);
+    expect(k.verlauf.every((x) => x.wer && x.am && x.text)).toBe(true);
+    /* keine erfundenen Werte: Freeze, Export und Abschluss wie vorher */
+    expect(n.istEingefroren).toEqual(vorher.istEingefroren);
+    expect(n.monatsabschluss[OKT].lohnexport).toEqual(vorher.monatsabschluss[OKT].lohnexport);
+    expect(n.monatsabschluss[OKT].abdruck).toBe(vorher.monatsabschluss[OKT].abdruck);
+    const s2 = (await anfrage("bestand", { methode: "GET", token: tL1 })).bestand.mandanten[0];
+    expect(FL.lohnausgabeText(s2, OKT)).toContain("Klärungsvorgang geschlossen (nicht klärbar)");
+    /* Eröffnen und Schließen stehen auch im Verlauf des Monats */
+    expect(n.monatsabschluss[OKT].verlauf.filter((x) => x.art === "klaerung").length).toBe(2);
   });
 });

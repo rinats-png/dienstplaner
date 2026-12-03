@@ -28,7 +28,7 @@ import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
 import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
-  wachbuchNachtragAltAn, wachbuchNachtragRuecktage, lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, zweiteFreigabeAn, stornoAn, folgemonateAn } from "../lib/schalter.mjs";
+  wachbuchNachtragAltAn, wachbuchNachtragRuecktage, lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, zweiteFreigabeAn, stornoAn, folgemonateAn, klaerungAn } from "../lib/schalter.mjs";
 import { lohnartenSetzen, mehrarbeitFormDunkel, lohnartenEinlass } from "../lib/lohnarten.mjs";
 import { zuschlagsbasisSetzen, zuschlagsbasisDunkel } from "../lib/zuschlagsbasis.mjs";
 import { wirkungsbeginnServer } from "../lib/schichtmodell-sperre.mjs";
@@ -65,7 +65,7 @@ import { selbstauskunftStellen, selbstauskunftEntscheiden } from "../lib/selbsta
 import { schreibKontext } from "../lib/schreibkontext.mjs";
 import { abschlussSperre, abschlussWiderspruch, abschliessen, wiederoeffnen, lohnexportBestaetigen, lohnexportFreigeben, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
   monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur,
-  LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN } from "../lib/monatsabschluss.mjs";
+  LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
@@ -151,7 +151,7 @@ const STEMPEL_WIEDERHOLUNGEN = 3;
    seiner Kennung (mandantId), nicht mit seiner Position (Review L5). */
 /** Die Felder des Rumpfs von POST /api/monatsabschluss, die die Funktionen in lib/monatsabschluss.mjs lesen dürfen. */
 const MONATSABSCHLUSS_RUMPF = Object.freeze(["monat", "grund", "anlass", "trotzPrueffaellen", "abdruck", "zeilen", "stand", "revision",
-  "trotzVormonat", "vormonatKategorie", "vormonatGrund", "differenz", "ohneZweiteFreigabe", "ohneZweiteFreigabeGrund", "exportform"]);
+  "trotzVormonat", "vormonatKategorie", "vormonatGrund", "differenz", "ohneZweiteFreigabe", "ohneZweiteFreigabeGrund", "exportform", "ergebnis"]);
 /* Auflage A3 (Sicherheitsreview 181b4fe): Der Betriebsteil war `mandantId ?? betrieb` — eine Kennung „1" und die
    Position 1 einer Sitzung ohne Kennung ergaben denselben Text (betriebIdGueltig erlaubt Ziffern). Jetzt eindeutig:
    eine Position ist immer eine Ziffernfolge (sonst „z:"), eine Kennung, die selbst nur aus Ziffern besteht oder ein
@@ -3154,7 +3154,8 @@ async function behandeln(req, context, ctx) {
       const aktionM = rumpf && rumpf.aktion;
       /* W9-Lohn 5: "lohnexport-freigeben" gibt es nur mit CENTRIC_LOHN_ZWEITE_FREIGABE — sonst wie jede unbekannte Aktion 400. */
       if (!["abschliessen", "wiederoeffnen", "lohnexport", "korrektur-beginnen", "korrektur-freigeben", "korrektur-verwerfen"].includes(aktionM)
-        && !(aktionM === "lohnexport-freigeben" && zweiteFreigabeAn()))
+        && !(aktionM === "lohnexport-freigeben" && zweiteFreigabeAn())
+        && !(KLAERUNG_AKTIONEN.includes(aktionM) && klaerungAn()))
         return antwort({ fehler: "aktion: abschliessen, wiederoeffnen, lohnexport, korrektur-beginnen, korrektur-freigeben oder korrektur-verwerfen." }, 400);
       /* Nur ein gültiger Monat JJJJ-MM kommt in die Spur (WP-16, Nachtrag N2) — nie Freitext aus dem Rumpf. */
       const monatM = (rumpf && typeof rumpf.monat === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(rumpf.monat)) ? rumpf.monat : "ungültig";
@@ -3200,7 +3201,8 @@ async function behandeln(req, context, ctx) {
           { ...(zweiteFreigabeAn() ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {}), ...(folgemonateAn() ? { folgemonate: true } : {}) })
         : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM, { zweiteFreigabe: zweiteFreigabeAn() })
           : aktionM === "lohnexport-freigeben" ? lohnexportFreigeben(m, rumpfM, werM, new Date(), idM)
-          : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM, { storno: stornoAn() })
+          : KLAERUNG_AKTIONEN.includes(aktionM) ? klaerung(m, rumpfM, aktionM, werM, new Date(), idM)
+          : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM, { storno: stornoAn(), ...(folgemonateAn() ? { konten: true } : {}) })
             : aktionM === "korrektur-freigeben" ? korrekturFreigeben(m, rumpfM, werM, new Date(), idM, heuteBerlin())
               : aktionM === "korrektur-verwerfen" ? korrekturVerwerfen(m, rumpfM, werM, new Date(), idM)
               : wiederoeffnen(m, rumpfM, werM, new Date(), idM));
@@ -3223,7 +3225,7 @@ async function behandeln(req, context, ctx) {
                 : aktionM === "korrektur-verwerfen" ? `Monatsabschluss ${monatM} Korrektur verworfen ${r.ereignis.id} · Grund im Verlauf`
                 : `Monatsabschluss ${monatM} wiedergeöffnet ${r.ereignis.id} · Grund im Verlauf`, wer);
         return antwort({ ok: true, monat: monatM, eintrag: r.eintrag, ereignis: r.ereignis, etag: ergM.stand || null,
-          ...(r.differenz ? { differenz: r.differenz } : {}) });
+          ...(r.differenz ? { differenz: r.differenz } : {}), ...(Array.isArray(r.hinweise) && r.hinweise.length ? { hinweise: r.hinweise } : {}) });
       };
       /* WP-48.7 Stufe b (Schalter CENTRIC_ABSCHLUSS_OHNE_SPERRE, nur mit Stufe a): Schnappschuss (Kern + Jahr bis zum Monat,
          Stand, Epoche) OHNE Raumsperre lesen und dort rechnen. Unter der Sperre nur noch: Absage — gilt, wenn der Raum
