@@ -327,6 +327,24 @@ describe("P18-9a dunkel: bei ENTWURFSMODELL_AN = false unverändert", () => {
     expect(m.abweichungen).toEqual({ "b1|2099-05-14": "S", "c1|2099-05-16": "F" });
     expect(m.nachrichten.map((n) => [n.personId, n.art])).toEqual([["c1", "planGeaendert"]]);
   });
+  it("9b-2: setzeAbweichung und loescheAbweichung schreiben synchron über mUpd wie bisher, nichts gesendet", async () => {
+    const { aktionenPlan } = await import("../src/app/aktionen/plan.js");
+    const k = kontext(betrieb());
+    const akt = aktionenPlan(k);
+    akt.setzeAbweichung("a1", "2099-05-13", "S");
+    expect(k.mUpd).toHaveBeenCalledTimes(1);                         // synchron
+    akt.loescheAbweichung("b1", "2099-05-14");
+    expect(k.mUpd).toHaveBeenCalledTimes(2);
+    expect(SPM.planSofortSenden).not.toHaveBeenCalled();
+    const m = mand(k);
+    expect(m.abweichungen).toEqual({ "a1|2099-05-13": "S" });
+    expect(m.nachrichten.map((n) => [n.personId, n.art])).toEqual([["a1", "planGeaendert"]]);
+  });
+  it("9b-2: zelleSetzen ruft ohne Schalter den bisherigen Weg synchron, ohne den Stand zu lesen", async () => {
+    const { zelleSetzen } = await import("../src/lib/entwurfsweg.js");
+    const unberuehrt = { get ref() { throw new Error("gelesen"); }, get sitz() { throw new Error("gelesen"); } };
+    expect(zelleSetzen(unberuehrt, { pid: "a1", d: "2099-05-13", wert: "S" }, () => "klassisch")).toBe("klassisch");
+  });
   it("Tausch und Vergabe laufen über mUpd wie bisher, nichts an plan-sofort", () => {
     const k = kontext(betrieb());
     A(k).tauschZuteilen("t1", "b1", null);

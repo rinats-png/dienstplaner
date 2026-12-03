@@ -71,6 +71,15 @@ function vergabePlan(m, { asId, personId, best }) {
   return { zellen: [{ person: personId, tag: a.datum, wert: a.dienstId }], aktion: "ausschreibung", text: "Offene Schicht vergeben" };
 }
 
+/* P18-9b-2: Einzeländerung der Planbearbeitung (setzeAbweichung/loescheAbweichung) für heute und gestern. */
+function einzelPlan(m, { pid, d, wert }) {
+  const p = m.personen.find((x) => x.id === pid);
+  if (!p || typeof d !== "string" || typeof wert !== "string") return null;
+  const vorher = personTag(m, p, d).dienstId || "-";
+  if (vorher === wert) return null;
+  return { zellen: [{ person: pid, tag: d, wert }], aktion: "plan", vorher };
+}
+
 function einsprungPlan(m, { pid, d, dienstId, best }) {
   const p = m.personen.find((x) => x.id === pid);
   const da = m.dienstarten.find((x) => x.id === dienstId);
@@ -131,6 +140,13 @@ function einsprungDanach(k, { pid, d, dienstId }, { vorher }) {
   }, "Ersatz eingeteilt");
 }
 
+function einzelDanach(k, { pid, d, wert }, { vorher }) {
+  k.mUpd((m) => ({ ...m,
+    aenderungen: [{ id: uid("c"), personId: pid, datum: d, von: vorher, nach: wert,
+      zeit: jetztText(), regelstand: REGELSTAND.version, vorlauf: vorlauf(d) }, ...(m.aenderungen || [])].slice(0, 800) }), null);
+  k.melde("Sofort wirksam gespeichert — die betroffene Person wird benachrichtigt.");
+}
+
 const TEXTE = {
   "befund-sperrt": (d) => `Nicht möglich: ${String(d.text || "Eine Regel sperrt diese Einteilung.").replace(/\.$/, "")}.`,
   "bestaetigung-noetig": () => "Die Prüfung verlangt eine Bestätigung. Bitte den Vorgang erneut auslösen und bestätigen.",
@@ -155,11 +171,13 @@ const NICHT_AUFGEHOBEN = "Die Aufhebung der Abwesenheit ist nicht gespeichert �
 const UNKLAR = "Ausgang unklar: Möglicherweise wurde gespeichert. Der Stand ist neu geladen — bitte prüfen, bevor du es erneut versuchst.";
 
 /**
- * Tausch („tausch“), Vergabe („vergabe“) oder Einsprung („einsprung“, 9b-1): im aktivierten Betrieb über den Sofortweg, sonst `klassisch()` (bisheriger
- * Weg). Ohne Schalter synchron `klassisch()` mit dessen Ergebnis.
+ * Tausch („tausch“), Vergabe („vergabe“), Einsprung („einsprung“, 9b-1) oder Einzeländerung („einzel“, 9b-2: heute und
+ * gestern aus der Planbearbeitung): im aktivierten Betrieb über den Sofortweg, sonst `klassisch()` (bisheriger Weg). Ohne
+ * Schalter synchron `klassisch()` mit dessen Ergebnis.
  * @param {any} k Kontext der Aktionen (ref, mUpd, melde, wer, sitz, serverstandNachladen)
- * @param {"tausch"|"vergabe"|"einsprung"} art @param {any} args @param {() => any} klassisch @param {any} [an] Schalter — nur für Prüfungen
+ * @param {"tausch"|"vergabe"|"einsprung"|"einzel"} art @param {any} args @param {() => any} klassisch @param {any} [an] Schalter — nur für Prüfungen
  */
+export { betriebDer };
 export function sofortOderKlassisch(k, art, args, klassisch, an = ENTWURFSMODELL_AN) {
   if (an !== true) return klassisch();
   const m = betriebDer(k);
@@ -177,14 +195,15 @@ const betriebDer = (k) => {
   return s && Array.isArray(s.mandanten) ? s.mandanten.find((x) => x.id === s.session.mandantId) || null : null;
 };
 const planFuer = (art, m, args) => (art === "tausch" ? tauschPlan(m, args) : art === "vergabe" ? vergabePlan(m, args)
-  : art === "einsprung" ? einsprungPlan(m, args) : null);
+  : art === "einsprung" ? einsprungPlan(m, args) : art === "einzel" ? einzelPlan(m, args) : null);
 
 function sendenFuer(k, m, art, args, plan, weg, klassisch, vorsatz) {
   const vermerkt = bestaetigungVermerken(m, args.best, k.wer(), plan.aktion);
   const bekannt = new Set((m.bestaetigungen || []).map((e) => e && e.id));
   const neue = (vermerkt.bestaetigungen || []).filter((e) => e && !bekannt.has(e.id));
   return senden(k, m.id, { ...weg, zellen: plan.zellen, ...(neue.length ? { bestaetigungen: neue } : {}) },
-    () => (art === "tausch" ? tauschDanach(k, args) : art === "vergabe" ? vergabeDanach(k, args) : einsprungDanach(k, args, plan)),
+    () => (art === "tausch" ? tauschDanach(k, args) : art === "vergabe" ? vergabeDanach(k, args)
+      : art === "einzel" ? einzelDanach(k, args, plan) : einsprungDanach(k, args, plan)),
     klassisch, vorsatz);
 }
 

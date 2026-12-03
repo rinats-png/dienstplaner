@@ -344,6 +344,24 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   warten (Muster nachSpeichernNachladen); scheitert das Speichern: Hinweis, nichts gesendet. 2. Sofortweg auf dem neuen Stand
   (kein Sofortweg mehr nötig/möglich: bisheriger Weg). 3. Scheitert er: „Abwesenheit aufgehoben, Einteilung nicht
   gespeichert: <Grund>“. Gilt für einsprungPlan und vergabePlan; acht Mutationen rot.
+- **Gebaut 9b-2 (2026-12-03): Planbearbeitung auf den Entwurf.** `setzeAbweichung` und `loescheAbweichung` (plan.js) gehen
+  über `src/lib/entwurfsweg.js zelleSetzen`; der bisherige Rumpf bleibt als `klassisch()`. Im aktivierten Betrieb mit
+  Version (`freigaben[ym].stand`):
+  - Tage nach heute: POST /api/plan-entwurf (`speicher.js planEntwurfSenden`) mit der Entwurfsmarke `entwuerfe[ym].marke`
+    (kein Entwurf: `null`). Kein PUT, kein Änderungsprotokoll, keine Mitteilung — wirksam erst mit der Veröffentlichung.
+    Danach Stand nachladen; steht lokal etwas aus, nur die neue Marke spiegeln (die Zellen kommen mit dem nächsten Lesen).
+    Meldung „Im Entwurf gespeichert …“ mit den Hinweiszahlen der Prüfung.
+  - Heute und gestern: der Sofortweg, neue Art `einzel` (sofortweg.js), danach nur das Änderungsprotokoll (die Mitteilung
+    schickt der Server); gestern bei `vergangen` der PUT (9a-1). Vorgestern, Monat ohne Version, nicht aktiviert: der PUT.
+  - `loescheAbweichung` setzt im Entwurf den Wert der Schichtfolge ohne Abweichung (wie setzeAbweichung rechnet); ist er
+    unbekannt (Teilrolle außerhalb des Fensters), der bisherige Weg.
+  - Antworten: `keine-version` → PUT; `vergangen` → Sofortweg; `entwurf-geaendert`/`veroeffentlichung-geaendert` →
+    nachladen und Hinweis; `einrichtung-fehlt` → Hinweis an den Betreiber; Netzfehler → nachladen, „Ausgang unklar“.
+  - Bereich: fremde Einheit → der bisherige Weg mit „Keine Berechtigung“, nichts gesendet; der Server prüft ohnehin.
+  - Offen für P18-10 b: Die Planansicht zeigt die Entwurfszellen (`entwurfAbweichungen`) noch nicht an.
+  - Dunkel: ohne `ENTWURFSMODELL_AN` ruft `zelleSetzen` den bisherigen Weg synchron, ohne den Stand zu lesen (Test
+    p18-9a). Positivlisten nachgezogen (entwurfsmodell-Leser, `einheitDienst(`). Tests
+    `pruefungen/entwuerfe-p18-9b2-entwurf-client.test.js` (Schalter per Modul-Attrappe); 15 Mutationen rot.
 - **Nacharbeit L-7 (Review W10, Koordinator 2026-12-03):** Ein Umweg in drei Schritten (Dienstart per PUT kürzen, dann eine
   Sofortänderung, dann ein PUT auf die laufende Nacht) übernahm die gekürzte Dienstzeit in die neue Version, und die
   PUT-Sperre fiel. `dienstzeitenFuerVersion(m, vorVersion)` (entwurfsmodell.mjs) führt beim Anlegen einer Version je Kennung
