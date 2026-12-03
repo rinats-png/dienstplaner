@@ -21,6 +21,8 @@ const DATUM = "2026-11-02";
 const OBJEKTE = [{ id: "o1", name: "Objekt Nord", standortId: null, posten: [] }, { id: "o2", name: "Objekt Süd", standortId: null, posten: [] }];
 const EINTRAG = (extra = {}) => ({ id: "w1", datum: DATUM, uhrzeit: "08:15", objektId: "o1", art: "vorkommnis", text: "Tor klemmt",
   einheitId: "e1", vonId: "p1", erfasst: "2026-11-02T08:20:00.000Z", ...extra });
+/** Ein NEUER Eintrag, wie ihn der Client schickt: ohne Einheit (E-1, 2026-12-03: die setzt nur der Server). */
+const NEU = (extra = {}) => { const { einheitId: _e, ...rest } = EINTRAG(extra); return rest; };
 /** Die gespeicherte Form { "Kennung|Tag": Eintrag } (Löschlauf- und Ausnahmeweg-Form). */
 const K = (liste) => Object.fromEntries(liste.map((e) => [`${e.id}|${e.datum}`, e]));
 const JETZT = "2026-11-02T09:00:00.000Z";
@@ -88,19 +90,19 @@ describe("Schreibweg: anhängen, nie ändern oder löschen (W2 a)", () => {
     expect(wachbuchZusammen(alt, null)).toEqual({ mandant: null });
   });
   it("Verfasser und Erfassungszeit setzt der Server, auch gegen die Übermittlung", () => {
-    const neu = K([EINTRAG(), EINTRAG({ id: "w5", vonId: "fremd", erfasst: "2000-01-01T00:00:00Z", uhrzeit: "10:00" })]);
+    const neu = K([EINTRAG(), NEU({ id: "w5", vonId: "fremd", erfasst: "2000-01-01T00:00:00Z", uhrzeit: "10:00" })]);
     const r = wachbuchZusammen(alt, { objekte: OBJEKTE, wachbuch: neu }, ktx());
     expect(r.grund).toBeUndefined();
     expect(r.mandant.wachbuch["w5|2026-11-02"]).toMatchObject({ id: "w5", vonId: "p1", erfasst: JETZT, uhrzeit: "10:00" });
   });
   it("Eintragen nur für, wer an diesem Tag im Dienst für das Objekt steht", () => {
-    const r = wachbuchZusammen(alt, { objekte: OBJEKTE, wachbuch: K([EINTRAG(), EINTRAG({ id: "w6" })]) },
+    const r = wachbuchZusammen(alt, { objekte: OBJEKTE, wachbuch: K([EINTRAG(), NEU({ id: "w6" })]) },
       ktx({ darfEintragen: () => false }));
     expect(r.grund).toMatch(/im Dienst/);
     expect(r.mandant).toBeUndefined();
   });
   it("der Schlüssel muss zu Kennung und Datum passen", () => {
-    const r = wachbuchZusammen(alt, { objekte: OBJEKTE, wachbuch: { ...K([EINTRAG()]), "w9|2026-11-02": EINTRAG({ id: "w7" }) } }, ktx());
+    const r = wachbuchZusammen(alt, { objekte: OBJEKTE, wachbuch: { ...K([EINTRAG()]), "w9|2026-11-02": NEU({ id: "w7" }) } }, ktx());
     expect(r.grund).toMatch(/Schlüssel/);
   });
   it("ein gespeicherter Eintrag darf nicht geändert werden", () => {
@@ -111,7 +113,7 @@ describe("Schreibweg: anhängen, nie ändern oder löschen (W2 a)", () => {
     expect(wachbuchZusammen(alt, { objekte: OBJEKTE, wachbuch: {} }, ktx()).grund).toMatch(/Nachtrag/);
   });
   it("ein Nachtrag wird angehängt, der Eintrag bleibt wörtlich gleich", () => {
-    const nach = EINTRAG({ id: "w2", nachtragZu: "w1", text: "repariert", uhrzeit: "08:40" });
+    const nach = NEU({ id: "w2", nachtragZu: "w1", text: "repariert", uhrzeit: "08:40" });
     const r = wachbuchZusammen(alt, { objekte: OBJEKTE, wachbuch: { ...K([EINTRAG()]), "w2|2026-11-02": nach } }, ktx());
     expect(r.grund).toBeUndefined();
     expect(Object.keys(r.mandant.wachbuch)).toHaveLength(2);

@@ -19,12 +19,12 @@ Eine getroffene Entscheidung ist noch keine fertige Funktion; der Umsetzungsstan
 | E-7 | Kontowiederherstellung | Vier-Augen-Verfahren aktivieren, sobald Sicherheitsprüfung, Grenzwerte (I.12) und Missbrauchsschutz stehen; Trennung Kunden/Betreiber; SMTP nutzen; Ablauf inkl. Negativfälle prüfen. Nur echte Grenzwert-Entscheidungen mit Empfehlung vorlegen. |
 | E-8 | Betreiber-Wiederherstellung | Ein personengebundener Betreiberzugang, sicheres servernahes Notfallverfahren, keine 2FA-Umgehung, keine Geheimnisse in Chat/Logs/Git; Verfahren in Betriebshandbuch/Incident-Runbook dokumentieren. |
 | E-9 | Schichtmodellwirkung | Nur zukünftig, frühestens 01.01.2027, erster geeigneter nicht abgeschlossener und nicht freigegebener Monat; keine rückwirkenden Änderungen an Plänen/Konten; P2-28 Variante B; Vorprüfung auf Datenkopie; Abhängigkeiten zu P18/Freigaben beachten. |
-| E-10 | Kontaktformular | Vollständig auf der Website (Kontakt, Vorführung), Validierung, Serverprüfung, Spam-/Missbrauchsschutz, Rate-Limit, Datensparsamkeit, Speicher-/Löschregeln, Zustellung über IONOS-Postfach; CENTRIC-Design, Desktop und Telefon; keine neuen kostenpflichtigen Dienste. |
+| E-10 | live, Schalter aus (d0c5345); M-1-Rest behoben (914f6483, Review W14 ok, acc45); Rechtsfreigabe Datenschutz offen | W4 | |
 | E-11 | Übergaben | Abgeschlossene Übergaben unveränderlich (Rückgängig entfernen, serverseitig erzwingen, keine Änderung über allgemeine Speicher-/Restore-/Rückgängig-Wege); nachvollziehbare Ergänzungen ohne Überschreiben; empfangende Dienstart = tatsächlich folgende Schicht; gesetzliche Löschung nur über kontrolliertes Verfahren. |
 | E-12 | Bildmarke dunkel | Helles Markenquadrat, dunkles C, Akzentpunkt in Markenfarbe im dunklen Seitenkopf; Favicon, App-Symbol, Startsequenz unverändert. |
 | E-13 | Planänderungsmitteilungen | Verbindliche/dringende Planänderungsmitteilungen nur Rollen mit Planfreigaberecht, serverseitig; vorläufige Änderungen eindeutig als vorläufig, ohne unzulässige Sichtbarkeit; verbindliche Mitteilung mit Freigabe/Veröffentlichung; Antragsablehnung als Antragsentscheidung; aktuelles Modell und P18 berücksichtigen; kein Verlust notwendiger Benachrichtigungen. (Deckt P18 I-10.) |
-| E-14 | Resturlaub-Hinweise | Drei Betriebsmodi: nach Bestätigung (Vorgabe), automatisch, deaktiviert (mit Hinweis auf eigene Pflicht). Mehrfachversand verhindern; keine Nachrichten aus Demo-/Prüfbetrieben an echte Personen. |
-| E-15 | Bereichsumschalter | Vollständig: Bedarf und Ist je Einheit, Verlauf, bereichsbezogene Auswertungen/Prüfungen, Kacheln, Umschaltung Gesamt/berechtigte Bereiche, Springer, Rollengrenzen; keine betriebsweiten Werte als Bereichswerte; fehlende Bedarfswerte transparent statt erfunden. |
+| E-14 | implementiert (acc45; Review W13 nach Fix ohne Medium); Low „vordatiertes erstellt“ bei W8; nicht live | W8 | Modus nur org.edit, Marke als Server-Feld, keine Mails aus Test-/Demoräumen |
+| E-15 | Schritt 1–3 live (d0c5345); Schritte 4–5 in acc45 (Review W13/W14 ohne Medium; L-2/L-3 bei W11) | W11 | Marker „anderswo eingesetzt“ auch für Springer/Pool (Koordinator) |
 | E-16 | 2FA-Pflicht | Pflicht für Betreiber/Verwalter, Leitung, Planung; optional sonst. Semantik von `CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT` prüfen; sichere Einrichtung ohne dauerhafte Aussperrung, keine uneingeschränkte privilegierte Sitzung vor Einrichtung, Wiederherstellungscodes, Gerätewechsel, serverseitig. Danach öffentliche Registrierung und Mailbestätigung aktivieren und live prüfen (nach Zugangserneuerung und Bereitschaftsprüfung). |
 
 ## Weiterhin offen (Betreiber)
@@ -35,23 +35,23 @@ rechtliche Freigabe der Rechtstexte; ggf. externer Alarmierungsdienst. Zu jedem 
 
 ## Umsetzungsstand (Koordinator, fortgeschrieben)
 
-Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live geprüft. Stand 03.12.2026 11:55 MEZ.
+Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live geprüft. Stand 03.12.2026 12:20 MEZ.
 
 | Nr. | Stand | Zuständig | Bemerkung |
 |---|---|---|---|
-| E-1 | in Umsetzung | W5 | |
-| E-2 | live (centric-dp:4f73ac9, 03.12.2026 11:50 MEZ), Live-Prüfung offen | W5, Review W10 | Serversperre 423 nur für den manuellen Entfernungsweg; der kontrollierte Löschlauf löscht fristfällige Zuordnungen nach geprüfter Regel wieder (Bericht nur mit Zahl), Verdrängung nie; Vermerke dauerhaft (A4); Archivvermerke unter eigener Grenze (L-6). Offen: Art.-17-Weg pseudonymisiert Protokollzeilen (W5, in Arbeit); Frist FN-32 (Betreiber); Vorbereitung der späteren Funktion |
+| E-1 | live (d0c5345, 03.12. 12:12 MEZ), Live-Prüfung W1 läuft | W5, Review W13 | Einheit nur vom Server aus Posten/Objekt (POST und PUT/Teilweg); `einheitId` an Objekt/Posten (Pflege Leitung/Planung), Verweis nur auf Einheiten des Betriebs, Löschschutz; Restore spielt gespeicherte Einträge byte-gleich zurück, Importe berühren Wachbuch/Objekte nicht; Alteinträge „ohne Einheit“. Tests `wachbuch-einheit` G1–G6, G5b |
+| E-2 | live (centric-dp:4f73ac9, 03.12.2026 11:50 MEZ), Live-Prüfung offen | W5, Review W10 | Serversperre 423 nur für den manuellen Entfernungsweg; der kontrollierte Löschlauf löscht fristfällige Zuordnungen nach geprüfter Regel wieder (Bericht nur mit Zahl), Verdrängung nie; Vermerke dauerhaft (A4); Archivvermerke unter eigener Grenze (L-6). Art.-17-Weg pseudonymisiert Protokollzeilen (acc45, H-1/L-12 behoben, Review W10). Offen; Frist FN-32 (Betreiber); Vorbereitung der späteren Funktion |
 | E-3 | in Umsetzung | W2 (nach Befunden 3–8) | |
-| E-4 | in Umsetzung | W5 (mit E-1) | |
-| E-5 | implementiert (Referenzdarstellung), Prüfung offen | W3 | mobil/Bedienbarkeit prüfen |
-| E-6 | in Umsetzung | W12 (neu) | |
+| E-4 | live (d0c5345), Live-Prüfung W1 läuft | W5 (mit E-1) | Maske: Feld „Bezug“ (sichtbare Ursprungseinträge desselben Objekts/Tages); Ansicht `wachbuch-ansicht.js` mit Verfasser, Zeit, Bezug, Einheit. Server unverändert streng (Original byte-gleich, kein Nachtrag zum Nachtrag, Ziel sichtbar). Offen: Nachtrag zu Einträgen älter als gestern (Frist gilt für das Datum des Ursprungs) |
+| E-5 | live (d0c5345); lokale Sichtprüfung W9: B8 Legende, B9 Umschalter, B10 Telefon offen (W3) | W3 | mobil/Bedienbarkeit prüfen |
+| E-6 | E6-1/E6-2 in acc45 (Review W14 ok); Website-Texte, E6-3 Parametermaske offen | W12 (neu) | |
 | E-7 | in Umsetzung (Sicherheitsprüfung, Grenzwertvorlage) | W6b | |
 | E-8 | in Umsetzung | Koordinator | Server vorbereitet (vorübergehender Ursprungsschlüssel in der .env, nicht ausgegeben). Ein verwaistes Erneuerungsskript aus einer alten Sitzung (wartete nur auf Eingabe, keine Zugangsänderung erfolgt) am 03.12. beendet. Durchführung mit Mitwirkung des Betreibers offen; Doku folgt nach Abschluss |
-| E-9 | in Umsetzung (Vorprüfung auf Datenkopie) | W1 | |
-| E-10 | in Umsetzung | W4 | |
-| E-11 | in Umsetzung | W3 | |
-| E-12 | live (4f73ac9), Live-Sichtprüfung offen | W3 | |
-| E-13 | implementiert (acc45, nach Review W10 ohne Befund), noch nicht live; Anbindung an Sofortweg/Veröffentlichen (W7) offen | W8, W7, Review W10 | `planGeaendert` nur mit Planfreigaberecht, sonst `planVorlaeufig` (Mail und Push, nicht dringend) plus Aufgabe für Leitung/Planung (POST /api/plan-mitteilung-bestaetigen); die Altrolle `kunde` (ohne `plan.publish`) wird ebenfalls herabgestuft — Folge von RB-1/RB-3, Koordinator 03.12.2026 |
-| E-14 | in Umsetzung | W8 (nach E-13) | |
-| E-15 | in Umsetzung | W11 (neu) | größter Restaufwand, kritischer Weg |
-| E-16 | in Umsetzung | W6b → Review W10 | |
+| E-9 | live (d0c5345; Review W10 ohne Befund über Low, M-6 Laufzeitsperre je Betrieb); Vorprüfung auf Sicherungskopie erledigt (03.12. 12:05 MEZ: frühester zulässiger Stichtag 2027-02-01, 0 Personen mit Änderungen an geschützten Tagen) | W1, Review W10 | Stichtag nur Monatserster ≥ 2027-01-01 (sonst AUS); Wirkungsbeginn je Betrieb festgeschrieben bei erster Beobachtung, fail-closed; P2-28 B gebaut; L-16 offen (W1) |
+| E-10 | live, Schalter aus (d0c5345); W13-Nachprüfung: M-1-Rest (Marke vor Gesamtgrenze) offen bei W4; Rechtsfreigabe Datenschutz offen | W4 | |
+| E-11 | live (d0c5345, Review W10), Live-Prüfung W1 läuft | W3 | |
+| E-12 | live geprüft (W1 live, W9 lokal: helles Quadrat, dunkles C, Punkt in Markenfarbe; Symbole unverändert) | W3 | |
+| E-13 | live (d0c5345), Live-Prüfung W1 läuft; Anbindung an Sofortweg/Veröffentlichen (W7) offen | W8, W7, Review W10 | `planGeaendert` nur mit Planfreigaberecht, sonst `planVorlaeufig` (Mail und Push, nicht dringend) plus Aufgabe für Leitung/Planung (POST /api/plan-mitteilung-bestaetigen); die Altrolle `kunde` (ohne `plan.publish`) wird ebenfalls herabgestuft — Folge von RB-1/RB-3, Koordinator 03.12.2026 |
+| E-14 | implementiert (W8), Review W13: M-1 Mehrfachversand über Client-Marke, L-1, L-2 – Fix bei W8, nicht integriert | W8 (nach E-13) | |
+| E-15 | Schritt 1–3 live (d0c5345); Schritt 4 Review W14 ok (L-1); Fixes 0935dafa bei W13; Schritt 5 läuft | W11 (neu) | größter Restaufwand, kritischer Weg |
+| E-16 | Oberfläche live (d0c5345); Pflicht-Aktivierung erst nach Zugangserneuerung | W6b → Review W10 | |

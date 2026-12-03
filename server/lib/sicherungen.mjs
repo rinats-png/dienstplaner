@@ -266,6 +266,12 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      Sie gehören zu genau dem Plan, auf dem die Übernahme lief. Nach dem Rückspielen ist das nicht mehr dieser Plan — weder der
      heutige Datensatz (er stammt aus der Zeit VOR dem Rückspiel) noch einer aus der Sicherung darf greifen. Sie entfallen. */
   delete zurueck[RUECKGAENGIG_FELD];
+  /* Übergaben (E-11, Betreiberentscheidung 2026-12-03): abgeschlossen sind sie unveränderlich — eine Sicherung ändert keine,
+     holt keine im Löschlauf entfernte zurück und nimmt keine seither abgeschlossene oder ergänzte weg. Sie bleiben, wie sie heute sind. */
+  if ("uebergaben" in alt) zurueck.uebergaben = alt.uebergaben; else delete zurueck.uebergaben;
+  /* Dienstbuch (M-8b, Koordinator 2026-12-03): append-only wie die Übergaben — eine Sicherung entfernt keinen neueren
+     Eintrag und keine Berichtigung, ändert keinen und holt keinen im Löschlauf entfernten zurück (Datenschutz). */
+  if ("dienstbuch" in alt) zurueck.dienstbuch = alt.dienstbuch; else delete zurueck.dienstbuch;
 
   /* Planfreigabe (WP-23): Die Pflicht samt Wann/Wer gilt weiter, wie sie heute ist — eine alte
      Sicherung (vor WP-23 oder vor der Aktivierung) schaltet den Entwurfsschutz nicht still ab.

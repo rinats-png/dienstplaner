@@ -1,0 +1,6 @@
+[
+ [
+  "  /* W1-Livelauf 2026-12-03: 403 UEBERGABE_UNVERAENDERLICH / DIENSTBUCH_… — der Eintrag ist fest (E-11, M-8), nicht die Rolle. */\n  eintragFest: {\n    titel: \"Ein abgeschlossener Eintrag lässt sich nicht ändern — die Änderung ist nicht gespeichert\",\n    text: \"Abgeschlossene Übergaben und Dienstbucheinträge bleiben, wie sie sind; das liegt nicht an deiner Rolle. Eine \"\n      + \"Übergabe lässt sich ergänzen, ein Dienstbucheintrag berichtigen, und neue Dienstbucheinträge gehen für heute und die \"\n      + \"letzten 7 Tage. Gespeichert wurde nichts, auch keine andere Änderung seit dem letzten Speichern. Der Grund steht \"\n      + \"unten. Die nicht gespeicherten Änderungen verwerfen und neu laden; vorher bei Bedarf als Datei sichern.\",\n    verwerfen: true,\n  },\n",
+  ""
+ ]
+]

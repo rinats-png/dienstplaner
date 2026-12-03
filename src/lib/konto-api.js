@@ -71,6 +71,7 @@ function erfolg({ status, d }, vorgabe) {
   /** @type {any} */ (e).status = status;
   /** @type {any} */ (e).fehler = d && d.fehler;
   /** @type {any} */ (e).zweifaktor = d && d.zweifaktor;
+  /** @type {any} */ (e).gewechselt = !!(d && d.gewechselt === true);
   throw e;
 }
 
@@ -182,6 +183,22 @@ export async function faktorBeginnen(email, passwort, ersteinrichtungscode, f) {
 export async function faktorBestaetigen(email, passwort, ersteinrichtungscode, zweifaktor, f) {
   return erfolg(await rufe("/api/account/anmelden",
     { rumpf: { email, passwort, zweifaktorAktion: "bestaetigen", ersteinrichtungscode, zweifaktor }, f }));
+}
+
+/** E-16 Gerätewechsel, Schritt 1: Adresse, Passwort und aktueller Code aus der App (kein Wiederherstellungscode).
+ *  Liefert das Geheimnis des neuen Geräts einmal; das alte gilt noch, bis Schritt 2 bestätigt (15 Minuten).
+ * @returns {Promise<{ok: true, geheimnis: string, otpauth: string}>} */
+export async function faktorWechselBeginnen(email, passwort, zweifaktor, f) {
+  return erfolg(await rufe("/api/account/anmelden",
+    { rumpf: { email, passwort, zweifaktorAktion: "wechsel-beginnen", zweifaktor }, f }));
+}
+
+/** E-16 Gerätewechsel, Schritt 2: erster Code aus der NEUEN App. Danach gelten nur noch das neue Gerät und die neuen
+ *  Wiederherstellungscodes (einmal in der Antwort); alle Sitzungen des Kontos sind beendet.
+ * @returns {Promise<{ok: true, wiederherstellung: string[]}>} */
+export async function faktorWechselBestaetigen(email, passwort, zweifaktor, f) {
+  return erfolg(await rufe("/api/account/anmelden",
+    { rumpf: { email, passwort, zweifaktorAktion: "wechsel-bestaetigen", zweifaktor }, f }));
 }
 
 /** WR-2: neue Wiederherstellungscodes — Adresse, Passwort und ein frischer Code aus der App (kein

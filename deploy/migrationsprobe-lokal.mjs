@@ -1,8 +1,10 @@
 /* Migrationsprobe (G5, Produktionsweg §4 K4): Kandidaten-Code gegen eine WEGWERFKOPIE einer Ablage, nur 127.0.0.1.
    Daten: Kopie einer Produktionssicherung nur mit Freigabe, sonst synthetisch mit 274bfa0 erzeugt.
 
-     CENTRIC_APP=<Kandidat> CENTRIC_DATEN=<…/scratchpad/daten-mig…> CENTRIC_PFEFFER=<wie der Server> \
-       node deploy/migrationsprobe-lokal.mjs
+     CENTRIC_APP=<Kandidat> CENTRIC_DATEN=<…/scratchpad/daten-mig…> \
+       node --env-file=<.env mit dem Pfeffer des Servers> deploy/migrationsprobe-lokal.mjs
+
+   Der Pfeffer kommt aus der .env, nie aus der Befehlszeile (Shell-History, Prozessliste).
 
    Voraussetzung: der Kandidat läuft auf genau dieser Ablage unter http://127.0.0.1:3012. CENTRIC_BASIS darf nicht
    gesetzt sein. Je Raum: Lesen über die API, dann unverändert zurückschreiben; der Inhalt muss danach gleich sein

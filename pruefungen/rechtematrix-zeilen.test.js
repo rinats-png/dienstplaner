@@ -34,6 +34,7 @@ import { vollausgabeBetrieb } from "../server/lib/sicherungen.mjs";
 import { PERSONENFELDER } from "../server/lib/sicht.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "../server/lib/planungsregeln.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
+import { EINSATZ_ANDERE } from "../server/lib/einsatzbereiche.mjs";
 
 const HEUTE = heuteBerlin();
 const tag = (n) => tagePlus(HEUTE, n);
@@ -136,7 +137,7 @@ const bestand = () => ({
     postenPlan: { [`m0|${tag(1)}`]: "po1", [`b1|${tag(1)}`]: "po2", [`a1|${tag(1)}`]: "po3" },
     bereichsPlan: { [`m0|${tag(1)}`]: "be1", [`b1|${tag(1)}`]: "be9", [`a1|${tag(1)}`]: "be1" },
     /* E-15: Tageszuordnung zum Einsatzbereich — m0 in die Einheit der Schichtverantwortung (e1), a1 (e1) und b1 nach e2. */
-    einsatzbereiche: { [`m0|${tag(1)}`]: "e1", [`a1|${tag(1)}`]: "e2", [`b1|${tag(1)}`]: "e2" },
+    einsatzbereiche: { [`m0|${tag(1)}`]: "e1", [`a1|${tag(1)}`]: "e2", [`b1|${tag(1)}`]: "e2", [`sp1|${tag(1)}`]: "e2" },
     /* Branchenmodule (WP-19, Rechte): Wachbuch, Bereitschaft, Funktionsdienst, Rotation, Pflegeniveaus. s1 ist die Schichtverantwortung (e1). */
     wachbuch: {
       [`w-m0|${tag(1)}`]: { id: "w-m0", vonId: "m0", einheitId: "e1", text: M("WACHBUCH-EIGEN-M0") },
@@ -382,7 +383,7 @@ const ZEILEN = {
   "Beschäftigungsmodell und Monatsstundengrenze (`beschaeftigungsmodell`, `stundenGrenzeMonat`)": {
     sonden: [mk("MODELL-B1"), mk("MONATSGRENZE-B1")] },
   "Personalnummer (`personalnummer`, Lohnexport)": { sonden: [mk("PERSONALNUMMER-B1")] },
-  "Zuschläge an der Person (`zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?)": { sonden: [mk("ZUSCHLAG-B1")] },
+  "Zuschläge an der Person (`personen[].zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?); nicht die Zuschlagsregeln des Betriebs (`zuschlaege` am Betrieb; schreiben nur mit `org.edit`, sonst 403 — `pruefungen/client-sperren-server.test.js`)": { sonden: [mk("ZUSCHLAG-B1")] },
   "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`)": {
     sonden: [mk("NACHWEISE-B1"), mk("URLAUBSHINWEIS-B1"), mk("NEUERZUGANG-B1"), mk("ANONYMSEIT-B1")] },
   "Einstellungen der Anwendung an der Person (`weckzeit`, `benachrichtigung`, `thema`, `dichte`, `kontrastmodus`, `feldmodus`, `tour`, `einfuehrung`, `handbuch`, `startansicht`, `wenigerBewegung`)": {
@@ -474,10 +475,18 @@ const ZEILEN = {
   "Zuordnung zu Bereichen (`bereichsPlan`; Branchenmodul Bereichsplan)": planZeile("bereichsPlan"),
   "Tageszuordnung zum Einsatzbereich (`einsatzbereiche`: Person und Tag → Einheit; E-15, außerhalb des Entwurfsmodells)": (() => {
     const z = planZeile("einsatzbereiche");
-    const [m0, a1, b1] = z.sonden;
+    const b1 = z.sonden[2];
+    const wert = (s, k) => (s.betrieb.einsatzbereiche || {})[`${k}|${tag(1)}`];
     return { sonden: z.sonden, bedingt: { "nur eigene": z.bedingt["nur eigene"],
-      "nur eigene Einheit": (s) => { expect(m0(s), "in die eigene Einheit").toBe(true); expect(a1(s), "Kollegin, anderswo eingesetzt").toBe(false);
-        expect(b1(s), "fremd").toBe(false); } } };
+      /* W13 M-1, Fall B: Kollegin aus dem eigenen Bereich (und Springer), anderswo eingesetzt, nur als Marker — nie die fremde Einheit. */
+      "eigene Einheit; eigener Bereich und Springer anderswo ohne Einheit": (s) => {
+        expect(wert(s, "m0"), "in die eigene Einheit").toBe("e1");
+        expect(wert(s, "a1"), "Kollegin, anderswo eingesetzt").toBe(EINSATZ_ANDERE);
+        /* W14 L-2: Fall B — der Springer aus dem Pool, anderswo eingesetzt, ebenfalls nur als Marker. */
+        expect(wert(s, "sp1"), "Springer, anderswo eingesetzt").toBe(EINSATZ_ANDERE);
+        expect(b1(s), "fremd").toBe(false);
+        expect(JSON.stringify(s.betrieb.einsatzbereiche || {}), "fremde Einheit").not.toContain('"e2"');
+      } } };
   })(),
   /* WP-19 Rechte: Wachbuch, Bereitschaft, Funktionsdienst, Rotation, Pflegeniveaus. */
   "Wachbuch (`wachbuch`: Einträge mit Objekt, Uhrzeit, Art, Text; Branchenmodul Wachbuch) — Sicht fachlich offen (WB-2)": {
@@ -703,7 +712,7 @@ const FELD_ZEILE = {
   "Beschäftigungsmodell und Monatsstundengrenze (`beschaeftigungsmodell`, `stundenGrenzeMonat`)":
     ["beschaeftigungsmodell", "stundenGrenzeMonat"],
   "Personalnummer (`personalnummer`, Lohnexport)": ["personalnummer"],
-  "Zuschläge an der Person (`zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?)": ["zuschlaege"],
+  "Zuschläge an der Person (`personen[].zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?); nicht die Zuschlagsregeln des Betriebs (`zuschlaege` am Betrieb; schreiben nur mit `org.edit`, sonst 403 — `pruefungen/client-sperren-server.test.js`)": ["zuschlaege"],
   "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`)":
     ["nachweise", "urlaubshinweis", "neuerZugang", "anonymSeit"],
   "Einstellungen der Anwendung an der Person (`weckzeit`, `benachrichtigung`, `thema`, `dichte`, `kontrastmodus`, `feldmodus`, `tour`, `einfuehrung`, `handbuch`, `startansicht`, `wenigerBewegung`)":

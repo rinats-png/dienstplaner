@@ -209,7 +209,7 @@ function* planrechner(m, personen, zeitUm = () => false, weiter = () => {}) {
       else {
         const eid = einheitAm(p, d);
         /* IMP-6 Planwirkung (Vorgabe aus): je Person das zugeordnete Modell (planDienst); aus wörtlich wie bisher. */
-        basis = wirkung && schichtmodellWirkungAm(d) ? planDienst(m, p, d, eid)   // vor dem Stichtag (P2-27): wie AUS
+        basis = wirkung && schichtmodellWirkungAm(d, m) ? planDienst(m, p, d, eid)   // vor dem Stichtag (P2-27): wie AUS
           : eid && !p.springer && p.imSchichtdienst !== false ? teilzeitDienst(m, p, d, folgeAm(eid, d)) : null;
       }
       const ab2 = basis ? fehlt.get(pid) : undefined;
@@ -288,11 +288,12 @@ export function strukturAenderung(altM, neuM) {
 /**
  * Antwortrumpf (403) zu einer Sperre der Fachprüfung: Mit REGEL_SPERRE nennt `fehler` die Regel, sonst (etwa die
  * Bereichsgrenze der Schichtverantwortung) bleibt es eine Berechtigungsfrage wie bisher. Der Grund steht in `text`.
- * @param {{sperre: string, code?: string}} fach
+ * W9-B7: mit REGEL_SPERRE auch `ziel` (Person und Tag des betroffenen Eintrags), sonst nie.
+ * @param {{sperre: string, code?: string, ziel?: {personId: any, datum: string}}} fach
  */
 export function sperreAntwort(fach) {
   return fach.code === REGEL_SPERRE_CODE
-    ? { fehler: REGEL_SPERRE_FEHLER, code: REGEL_SPERRE_CODE, text: fach.sperre }
+    ? { fehler: REGEL_SPERRE_FEHLER, code: REGEL_SPERRE_CODE, text: fach.sperre, ...(fach.ziel ? { ziel: fach.ziel } : {}) }
     : { fehler: "Keine Schreibberechtigung.", text: fach.sperre };
 }
 
@@ -349,7 +350,7 @@ export async function fachpruefungUebermittlungAsync(altM, neuM, heute = heuteBe
 }
 
 /**
- * @typedef {{ sperre?: string, code?: string, zeitbudget?: boolean, bericht?: any,
+ * @typedef {{ sperre?: string, code?: string, ziel?: { personId: any, datum: string }, zeitbudget?: boolean, bericht?: any,
  *   warnungen?: { personId: any, datum: string, dienstId: any, befunde: { regel: string, stufe: string, text: string }[] }[],
  *   sammelVorschlag?: { regel: string, stufe: string, text: string, einheitId: any, von: string, bis: string, anzahl: number }[],
  *   sammel?: Record<string, { anzahl: number, von: string, bis: string }>, konflikte?: { personId: any, datum: string, dienstId: any }[] }} Fachergebnis
@@ -733,8 +734,9 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     if (s) return { sperre: f.bestehend
       ? `Bestehende Einteilung am ${f.datum} widerspricht der Änderung an der Person: ${s.text}. Bitte erst umplanen, dann ändern.`
       : `Einteilung am ${f.datum} nicht möglich: ${s.text}. Sperrende Regeln lassen sich nicht bestätigen.`,
-    /* Befund 5 (W1-Livelauf 2026-12-03): eine Regel, keine Rolle — eigener Code für Antwort und Oberfläche. */
-    code: REGEL_SPERRE_CODE };
+    /* Befund 5 (W1-Livelauf 2026-12-03): eine Regel, keine Rolle — eigener Code für Antwort und Oberfläche.
+       W9-B7: dazu der betroffene Eintrag (Person der eigenen Änderung, Tag), damit die Oberfläche ihn markiert. */
+    code: REGEL_SPERRE_CODE, ziel: { personId: f.personId, datum: f.datum } };
   }
   /* Warnend: nur mit Bestätigung im selben Speichervorgang — je Einteilung
      oder als Sammelbestätigung je Regel, Einheit und Zeitraum (Review B1). */

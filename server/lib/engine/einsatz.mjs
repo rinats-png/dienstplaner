@@ -425,7 +425,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
          Review #429 Hinweis 3: An Tagen ohne eindeutiges Modell (Lücke nach Q5, Überschneidung, ungültige Zuordnung)
          gilt weder „hätte regulär frei“ noch „in der Dienstphase“ — beides wäre eine Aussage über eine Folge, die es an
          diesem Tag nicht gibt. Neutral: keine Punkte, der Grund wird genannt (die Planung entscheidet). */
-      const lage = schichtmodellWirkungAm(d) ? schichtmodellLageAm(m, p, d) : null;   // vor dem Stichtag (P2-27): wie AUS
+      const lage = schichtmodellWirkungAm(d, m) ? schichtmodellLageAm(m, p, d) : null;   // vor dem Stichtag (P2-27): wie AUS
       if (lage && (lage.art === "keine" || lage.art === "uneindeutig" || lage.art === "ungueltig"))
         gruende.push(lage.art === "keine" ? "kein Schichtmodell an diesem Tag" : "Schichtmodell unklar (Klärung)");
       else if (schichtfolgeAm(m, p, d, () => eid && einheitDienst(m, eid, d))) { punkte -= 10; gruende.push("hätte regulär frei"); }

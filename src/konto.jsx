@@ -109,6 +109,8 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
   const [faktor, setFaktor] = useState(null);
   const [faktorFehlt, setFaktorFehlt] = useState(false);
   const [meldung, setMeldung] = useState(null);
+  /* Entscheidung (4): Der Betreiber hat den Faktor übergeben — vor jeder Sitzung das Gerät wechseln. */
+  const [wechselPflicht, setWechselPflicht] = useState(false);
 
   /* `zweifaktor`: die Kontositzung entstand mit bestandenem Faktor (W5: dann gibt es „Neue Wiederherstellungscodes“). */
   const bereiche = async (adresse, zweifaktor = false) => {
@@ -135,6 +137,7 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
     } catch (x) {
       setFehler(x.message);
       if (x.zweifaktor === "erforderlich" || x.zweifaktor === "falsch") setZf((v) => (v === null ? "" : v));
+      if (x.zweifaktor === "wechseln") setWechselPflicht(true);
     } finally { setLaeuft(false); }
   };
   const oeffnen = async (raum) => {
@@ -143,14 +146,19 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
       const d = await api.betriebOeffnen(raum);
       api.arbeitssitzungAblegen(d.token);
       nachLaden();
-    } catch (x) { setFehler(x.message); setFaktorFehlt(x.fehler === "zweifaktor-pflicht"); setLaeuft(false); }
+    } catch (x) { setFehler(x.message); setFaktorFehlt(x.zweifaktor === "einrichten" || x.fehler === "zweifaktor-pflicht"); setLaeuft(false); }
+  };
+  /* E-16: „Schon eingerichtet“ — zurück zur Maske, Adresse bleibt, Codefeld offen. */
+  const neuMitCode = () => {
+    setFaktorFehlt(false); setFehler(null); setEmail(stand.email || ""); setPasswort(""); setZf("");
+    setStand({ art: "maske" });
   };
   /* Nach der Bestätigung sind alle Sitzungen des Kontos beendet: zurück zur Maske, Adresse bleibt, Codefeld offen. */
-  const faktorFertig = () => {
+  const faktorFertig = (text = "Der zweite Faktor ist eingerichtet. Bitte melde dich jetzt mit Passwort und dem Code aus der App an.") => {
     const adresse = stand.email || "";
     setFaktor(null); setFaktorFehlt(false); setFehler(null);
     setEmail(adresse); setPasswort(""); setZf("");
-    setMeldung("Der zweite Faktor ist eingerichtet. Bitte melde dich jetzt mit Passwort und dem Code aus der App an.");
+    setMeldung(text);
     setStand({ art: "maske" });
   };
   const abmelden = async () => {
@@ -166,7 +174,7 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
   if (stand.art === "angemeldet" && faktor) return (
     <div data-konto-angemeldet="">
       <Hinweis F={F}>Angemeldet als <strong>{stand.email}</strong>.</Hinweis>
-      <FaktorEinrichten F={F} api={api} email={stand.email} code={faktor.code} bis={faktor.bis} onFertig={faktorFertig} />
+      <FaktorEinrichten F={F} api={api} email={stand.email} code={faktor.code} bis={faktor.bis} onFertig={() => faktorFertig()} />
     </div>);
   if (stand.art === "angemeldet") return (
     <div data-konto-angemeldet="">
@@ -187,14 +195,18 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
         </div>
       </>)}
       <Fehler text={fehler} F={F} />
-      {faktorFehlt && <button type="button" style={verweisStil(F)} onClick={() => setFaktor({})} data-konto-faktor-start="">
-        Zweiten Faktor einrichten</button>}
+      {faktorFehlt && <EinrichtungsWeg F={F} onEinrichten={() => setFaktor({})} onAnmelden={neuMitCode} />}
       {stand.zweifaktor && <WiederherstellungNeu F={F} api={api} email={stand.email} />}
+      {stand.zweifaktor && <GeraetWechseln F={F} api={api} email={stand.email}
+        onFertig={(t) => faktorFertig(t || "Das Gerät ist gewechselt. Bitte melde dich jetzt mit Passwort und dem Code aus der neuen App an.")} />}
       <button type="button" style={verweisStil(F)} onClick={abmelden} disabled={laeuft}>Vom Konto abmelden</button>
     </div>);
   return (
     <form onSubmit={anmelden} noValidate>
       {meldung && <Hinweis F={F}><span data-konto-faktor-fertig="">{meldung}</span></Hinweis>}
+      {wechselPflicht && <GeraetWechseln F={F} api={api} email={email.trim()} offenVorgabe
+        onFertig={(t) => { setWechselPflicht(false); setFehler(null); setPasswort(""); setZf("");
+          setMeldung(t || "Das Gerät ist gewechselt. Bitte melde dich jetzt mit Passwort und dem Code aus der neuen App an."); }} />}
       <Feld id="konto-email" label="E-Mail-Adresse" F={F} type="email" autoComplete="username" value={email}
         onChange={(e) => setEmail(e.target.value)} />
       <Feld id="konto-passwort" label="Passwort" F={F} type="password" autoComplete="current-password" value={passwort}
@@ -333,6 +345,107 @@ function OhneErsteinrichtungscode({ F = C }) {
       Kein Code (mehr)? Er erscheint aus Sicherheitsgründen nur einmal und lässt sich hier nicht neu anfordern. Schreib
       an <a href={`mailto:${HILFE_MAIL}`} style={{ color: F.accent }}>{HILFE_MAIL}</a> — der Betreiber prüft, dass du es bist,
       und stellt dir einen neuen aus; ein alter gilt dann nicht mehr.</div>);
+}
+
+/* ---------------- Einrichtungsweg bei zweifaktor: "einrichten" (E-16) ----------------
+   Der Server verlangt den zweiten Faktor. Zwei Wege, klar benannt: einrichten
+   (mit dem Ersteinrichtungscode von der Organisationsleitung bzw. dem Betreiber)
+   oder — schon eingerichtet — mit Passwort und Code aus der App neu anmelden. */
+export function EinrichtungsWeg({ F = C, onEinrichten, onAnmelden }) {
+  return (
+    <div data-konto-einrichtungsweg="" style={{ marginTop: 12, fontSize: 13.5, color: F.text, lineHeight: 1.6 }}>
+      <div style={{ fontWeight: 600 }}>Für diesen Arbeitsbereich brauchst du einen zweiten Faktor</div>
+      <div style={{ color: F.dim, marginTop: 4 }}>Noch nicht eingerichtet? Du brauchst dafür einen Ersteinrichtungscode: Ihn
+        stellt dir deine Organisationsleitung aus (für die Leitung selbst der Betreiber).</div>
+      <button type="button" style={verweisStil(F)} onClick={onEinrichten} data-konto-faktor-start="">
+        Zweiten Faktor einrichten</button>
+      <button type="button" style={verweisStil(F)} onClick={onAnmelden} data-konto-faktor-neu-anmelden="">
+        Schon eingerichtet? Mit Passwort und Code aus der App neu anmelden</button>
+    </div>);
+}
+
+/* ---------------------- Gerätewechsel am Konto (E-16) ----------------------
+   Für eine Kontositzung mit bestandenem Faktor (zweifaktorAktion
+   wechsel-beginnen / wechsel-bestaetigen): Passwort und aktueller Code aus der
+   bisherigen App, dann das neue Geheimnis einmal, dann der erste Code aus der
+   neuen App (höchstens 15 Minuten). Danach gelten nur das neue Gerät und die
+   neuen Wiederherstellungscodes (einmal gezeigt); alle Sitzungen sind beendet. */
+/** Review W14 L-4: Der Wechsel gilt, aber Sitzungen/Epoche danach scheiterten — keine Codes angezeigt. */
+const WECHSEL_OHNE_CODES = "Gerät gewechselt; bitte neu anmelden und danach neue Wiederherstellungscodes erzeugen.";
+export function GeraetWechseln({ F = C, api = K, email, offenVorgabe = false, onFertig }) {
+  const [offen, setOffen] = useState(offenVorgabe);
+  const [schritt, setSchritt] = useState("ausweis");   // ausweis | app | codes
+  const [passwort, setPasswort] = useState("");
+  const [appCode, setAppCode] = useState("");
+  const [neu, setNeu] = useState(null);
+  const [neuCode, setNeuCode] = useState("");
+  const [codes, setCodes] = useState([]);
+  const [abgelegt, setAbgelegt] = useState(false);
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState(null);
+  const lauf = async (arbeit) => {
+    if (laeuft) return;
+    setLaeuft(true); setFehler(null);
+    try { await arbeit(); } catch (x) { setFehler(x.message); } finally { setLaeuft(false); }
+  };
+  const zu = () => { setOffen(false); setSchritt("ausweis"); setPasswort(""); setAppCode(""); setNeu(null); setNeuCode(""); setFehler(null); };
+  const beginnen = (e) => { if (e) e.preventDefault(); return lauf(async () => {
+    const d = await api.faktorWechselBeginnen(email, passwort, appCode.trim());
+    setNeu({ geheimnis: d.geheimnis, otpauth: d.otpauth }); setAppCode(""); setSchritt("app");
+  }); };
+  const bestaetigen = (e) => { if (e) e.preventDefault(); return lauf(async () => {
+    let d;
+    try { d = await api.faktorWechselBestaetigen(email, passwort, neuCode.trim()); }
+    catch (x) {
+      if (x && x.gewechselt === true) { onFertig(WECHSEL_OHNE_CODES); return; }
+      throw x;
+    }
+    setCodes(Array.isArray(d.wiederherstellung) ? d.wiederherstellung : []);
+    setNeu(null); setPasswort(""); setNeuCode(""); setSchritt("codes");
+  }); };
+  if (!offen) return (
+    <button type="button" style={verweisStil(F)} onClick={() => setOffen(true)} data-konto-wechsel-start="">
+      Gerät für den zweiten Faktor wechseln</button>);
+  return (
+    <div data-konto-wechsel="" style={{ marginTop: 12, fontSize: 13.5, color: F.text, lineHeight: 1.6 }}>
+      <div style={{ fontWeight: 600, fontSize: 14.5 }}>Gerät für den zweiten Faktor wechseln</div>
+      {schritt === "ausweis" && (<form onSubmit={beginnen} noValidate>
+        <div style={{ color: F.dim, marginTop: 6 }}>Du brauchst dein bisheriges Gerät noch einmal: Bestätige mit Passwort und
+          dem aktuellen Code aus der bisherigen App (eben schon benutzt? dann den nächsten Code abwarten). Bis der Wechsel
+          bestätigt ist, gilt das bisherige Gerät weiter.</div>
+        <Feld id="konto-wechsel-passwort" label="Dein Passwort" F={F} {...AUSWEISFELD}
+          value={passwort} onChange={(e) => setPasswort(e.target.value)} />
+        <Feld id="konto-wechsel-code" label="Aktueller Code aus der bisherigen App (sechs Ziffern)" F={F} {...CODEFELD}
+          value={appCode} onChange={(e) => setAppCode(e.target.value)} />
+        <Fehler text={fehler} F={F} />
+        <button type="submit" disabled={laeuft || !passwort || !appCode.trim()} style={knopfStil(F, !laeuft && passwort && appCode.trim())}>
+          {laeuft ? "Wird geprüft …" : "Wechsel beginnen"}</button>
+        <button type="button" style={verweisStil(F)} onClick={zu}>Abbrechen</button>
+      </form>)}
+      {schritt === "app" && neu && (<form onSubmit={bestaetigen} noValidate>
+        <div style={{ marginTop: 6 }}>In der neuen App ein Konto hinzufügen und diesen Schlüssel eingeben (erscheint nur dieses
+          eine Mal; innerhalb von 15 Minuten bestätigen):</div>
+        <div data-konto-wechsel-geheimnis="" style={{ ...MONO, fontSize: 15, fontWeight: 600, marginTop: 4 }}>{vierer(neu.geheimnis)}</div>
+        <div style={{ color: F.dim, marginTop: 6 }}>Auf dem Smartphone geht es auch über diese Adresse:{" "}
+          <a href={neu.otpauth} style={{ color: F.accent }}>in der App öffnen</a></div>
+        <Feld id="konto-wechsel-neu" label="Erster Code aus der neuen App (sechs Ziffern)" F={F} {...CODEFELD}
+          value={neuCode} onChange={(e) => setNeuCode(e.target.value)} />
+        <Fehler text={fehler} F={F} />
+        <button type="submit" disabled={laeuft || !neuCode.trim()} style={knopfStil(F, !laeuft && neuCode.trim())}>
+          {laeuft ? "Wird geprüft …" : "Wechsel bestätigen"}</button>
+      </form>)}
+      {schritt === "codes" && (<div>
+        <Hinweis F={F}>Gewechselt. Das bisherige Gerät und die bisherigen Wiederherstellungscodes gelten nicht mehr. Deine neuen
+          Wiederherstellungscodes — jetzt sicher ablegen, sie erscheinen nur dieses eine Mal:</Hinweis>
+        <div data-konto-wechsel-codes="" style={{ ...MONO, display: "grid", gridTemplateColumns: "repeat(2, max-content)",
+          gap: "4px 24px", marginTop: 8 }}>
+          {codes.map((w) => <span key={w}>{w}</span>)}</div>
+        <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
+          <input type="checkbox" checked={abgelegt} onChange={(e) => setAbgelegt(e.target.checked)} />
+          Ich habe die neuen Wiederherstellungscodes sicher abgelegt.</label>
+        <button type="button" disabled={!abgelegt} onClick={() => onFertig()} style={knopfStil(F, abgelegt)}>Weiter zur Anmeldung</button>
+      </div>)}
+    </div>);
 }
 
 /* ------------------ Neue Wiederherstellungscodes (W5, WR-2) ------------------

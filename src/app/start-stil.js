@@ -24,6 +24,10 @@ export const startStil = () => `
 .st-gruss{display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap; margin:0 0 20px;}
 .st-gruss h1{margin:0; font-size:34px; font-weight:600; letter-spacing:-.025em; line-height:1.1; color:var(--st-text);}
 .st-gruss p{margin:6px 0 0; color:var(--st-dim); font-size:15px;}
+.st-bereich{display:flex; flex-wrap:wrap; gap:8px; margin:-8px 0 16px;}
+.st-bereich-knopf{border:0; background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten); border-radius:var(--st-r);
+  padding:8px 14px; font:inherit; font-size:14px; cursor:pointer;}
+.st-bereich-knopf[aria-pressed="true"]{background:var(--st-text); color:var(--st-kachel);}
 .st-aktionen{display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px; margin:0 0 16px;}
 .st-aktion{display:flex; align-items:center; gap:14px; min-height:68px; padding:14px 16px 14px 18px; border:0;
   background:var(--st-kachel); border-radius:var(--st-r); box-shadow:var(--schatten); color:var(--st-text);
@@ -184,6 +188,7 @@ export const startStil = () => `
 /* Stempelfläche: eigene Kachelfläche in der Heldenkachel — die Bausteine darin (MStempel, Pausenfeld, Puffer) setzen
    ihre Schriftfarben für die Kachel, nicht für die dunkle Fläche. */
 .th-stempel{margin-top:16px; padding:12px; border-radius:var(--v4-r-gross); background:var(--st-kachel); color:var(--st-text);}
+.th-stempel:has(> .btn-primary:only-child){padding:0; background:none;}
 .th-woche{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:6px; margin:0 0 12px;}
 .th-tag{display:flex; flex-direction:column; align-items:center; gap:2px; padding:8px 0 9px; border:0; border-radius:var(--v4-r-gross);
   background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten); font-family:inherit; cursor:pointer; min-width:0;}
@@ -195,6 +200,7 @@ export const startStil = () => `
   background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten); font-family:inherit; font-size:14px; text-align:left;
   min-width:0;}
 button.th-k{cursor:pointer;}
+.th-chip{display:flex; align-items:center; justify-content:center; width:40px; height:40px; border-radius:var(--v4-r-mittel); background:var(--st-akzent-h); color:var(--st-akzent);}
 .th-k.mitte{align-items:center; text-align:center;}
 .th-k b{font-size:16px; font-weight:600; line-height:1.25;} .th-k small{color:var(--st-dim); font-size:13px;}
 .th-ring{position:relative; width:96px; height:96px;}
@@ -217,6 +223,11 @@ button.th-k{cursor:pointer;}
 /* Woche/Monat: der Umschalter (.seg) trägt W4s globale Form nach der Referenz (src/v4/app-stil.js); hier nichts Eigenes. */
 /* Planfläche: Filterleiste in der Karte über dem Raster (Referenz 08), Abstand wie die Kopfzeile der Planfläche. */
 .mk-raster > .filterleiste{padding:16px 20px 6px; margin:0;}
+/* Design-Abgleich 08 (W3): die Kopfzeile der Planfläche kompakt in einer Zeile wie die Referenz — Suche und Dienstart als
+   Pillen in Kopfzeilenhöhe, die Dienstartwahl nur so breit wie ihr Text (vorher volle Breite, Schalter darunter). */
+.mk-raster > .filterleiste .suchfeld{flex:0 1 280px;}
+.mk-raster > .filterleiste .suchfeld .inp, .mk-raster > .filterleiste .sel{height:36px; min-height:36px; font-size:13px;}
+.mk-raster > .filterleiste .sel{width:auto; flex:none; border-radius:var(--v4-r-pille); padding-top:0; padding-bottom:0;}
 .mk-raster{margin:0 0 16px;}
 .mk-besetzung{font-weight:600;}
 

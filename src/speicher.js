@@ -22,7 +22,8 @@ import * as PUF from "./stempelpuffer.js";
 import { mitEinmaligerAngabe } from "./module/ausnahmeweg.js";
 import { teilwegStart } from "./app/teilkonflikt.js";
 import { schichtmodellPflegeSetzen } from "./lib/schichtmodell-schalter.js";
-import { RUHEZEIT_UNGUELTIG_CODE, REGEL_SPERRE_CODE } from "./regelwerk.js";
+import { wachbuchNachtragFristSetzen } from "./lib/wachbuch-nachtrag-frist.js";
+import { RUHEZEIT_UNGUELTIG_CODE, REGEL_SPERRE_CODE, eintragFestFehler } from "./regelwerk.js";
 import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen, stichtagGueltig, schichtfolgeServerSetzen, schichtfolgeServerAktiv } from "../server/lib/fachpruefung.mjs";
 import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig as teilRuhig } from "./app/teilweg-steuerung.js";
 
@@ -386,6 +387,8 @@ export async function lies() {
   etag = daten.etag;
   /* IMP-6/P2-24 B: Pflege der Schichtmodelle nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
   schichtmodellPflegeSetzen(daten.schichtmodellPflege === true);
+  /* Wachbuch: Nachtrag zu älteren Einträgen nur, wenn der Server die Frist meldet (CENTRIC_WACHBUCH_NACHTRAG_ALT; fehlt sie: 0). */
+  wachbuchNachtragFristSetzen(daten.wachbuchNachtragTage);
   /* IMP-6 Planwirkung (Vorgabe aus): Die Planrechnung der Oberfläche folgt den Schichtmodellen nur, wenn der Server es
      meldet — er meldet es nur Rollen, die alle Zuordnungen sehen. Fehlt die Angabe: aus (bisheriger Stand).
      Teilrollen (Vorbedingung 1 vor AN): der vom Server gerechnete Dienst (fehlt die Angabe: keiner, bisheriger Stand).
@@ -517,6 +520,14 @@ export async function bereichsprotokollArchivierenSenden(angabe) {
   return daten;
 }
 
+/** E-2 (vorbereitet, dunkel): ein Schritt des Vier-Augen-Ablaufs (antrag | bestaetigung | zurueckziehen) — derselbe Weg; der Server
+ *  antwortet ohne Freigabe 423. Wirft bei jeder Antwort außer 200 mit ok. */
+export async function bereichsArchivSchrittSenden(angabe) {
+  const { status, daten } = await ruf("bereichsprotokoll-archivieren", { method: "POST", body: JSON.stringify(angabe) });
+  if (status !== 200 || !daten || daten.ok !== true) throw new Error((daten && (daten.text || daten.fehler)) || "Der Schritt wurde nicht ausgeführt.");
+  return daten;
+}
+
 /**
  * WB-1: genau einen Wachbucheintrag anhängen — POST /api/wachbuch ({ id?, datum, uhrzeit, objektId, art, text, nachtragZu? }).
  * Verfasser und Erfassungszeit setzt der Server; die Antwort trägt den gespeicherten Eintrag und seinen Schlüssel. Die Oberfläche
@@ -602,6 +613,14 @@ export async function planSofortSenden(rumpf) {
  */
 export async function planMitteilungEntscheiden(id, entscheidung) {
   const { status, daten } = await ruf("plan-mitteilung-bestaetigen", { method: "POST", body: JSON.stringify({ id, entscheidung }) });
+  return { status, daten: daten || {} };
+}
+/**
+ * P18-9b-2: Entwurfszellen schreiben (POST /api/plan-entwurf, P18-7) — Rumpf { ym, basisVersion, marke, zellen }.
+ * @param {any} rumpf @returns {Promise<{ status: number, daten: any }>}
+ */
+export async function planEntwurfSenden(rumpf) {
+  const { status, daten } = await ruf("plan-entwurf", { method: "POST", body: JSON.stringify(rumpf) });
   return { status, daten: daten || {} };
 }
 /**
@@ -949,7 +968,7 @@ export const ausstehenderBestand = () => {
 };
 
 /** Verwirft ihn — nur auf ausdrückliche Ansage. */
-export const ausstehendVerwerfen = () => { gescheitert = null; };
+export const ausstehendVerwerfen = () => { gescheitert = null; regelMelden(); };
 /** Review #354 (Auflage 3): Verwerfen vor dem Neuladen — den gescheiterten UND den wartenden Auftrag. Sonst schickte
     beforeunload eine Eingabe aus der Wartezeit noch per keepalive hinaus und der Browser fragte „Seite verlassen?",
     obwohl verworfen wurde. Ein schon laufender Vorgang bleibt unberührt. Nur auf ausdrückliche Ansage. */
@@ -957,6 +976,7 @@ export function allesAusstehendeVerwerfen() {
   gescheitert = null;
   offen = null;
   if (uhr) { clearTimeout(uhr); uhr = null; }
+  regelMelden();
 }
 
 /* Konfliktsperre (Folgepaket aus dem Review von #365, docs/acc45/WP-48-GB-ANALYSE.md §6 Restrisiko 2). Vorher übernahm
@@ -1038,6 +1058,8 @@ function fehlerart(e, status) {
   /* Befund 5 (W1-Livelauf 2026-12-03): Eine sperrende Regel (Ruhezeit, Schutz …) ist kein Rollenproblem. Erkannt nur am
      Code; ohne ihn (älterer Server) bleibt es „keinRecht“ mit Begründung. */
   if (status === 403 && e && e.code === REGEL_SPERRE_CODE) return "regel";
+  /* W1-Livelauf: abgeschlossene Übergabe (E-11) oder Dienstbuch (M-8) — der Eintrag ist fest, nicht die Rolle fehlt. */
+  if (status === 403 && e && eintragFestFehler(e.code)) return "eintragFest";
   if (status === 403) return "keinRecht";
   if (status === 413) return "zuGross";
   /* P2-12 (Folgepunkt (1) Review #344): Ein Eintrag mit einem Kalendertag, den es nicht gibt (2026-02-30) — keine
@@ -1060,6 +1082,44 @@ function fehlerart(e, status) {
 function grund403(status, daten) {
   if (status !== 403 || !daten || typeof daten.text !== "string" || !daten.text.trim()) return null;
   return daten.text.trim().slice(0, 500);
+}
+
+/* W9-B7: Eine Regelsperre (403 REGEL_SPERRE) nennt den betroffenen Eintrag (`ziel`: Person der eigenen Änderung und
+   Tag). Nur in gültiger Form übernommen (Tag JJJJ-MM-TT, Personenkennung kurz), sonst null — die Leiste zeigt den
+   Grund dann ohne Markierung. Erkannt nur am Code, nie am Text: eine 403 ohne Code bleibt „keinRecht“. */
+const TAG_FORM = /^\d{4}-\d{2}-\d{2}$/;
+/** @param {any} daten @returns {{ personId: string, datum: string } | null} */
+export function regelZiel(daten) {
+  const z = daten && daten.ziel;
+  if (!z || typeof z !== "object" || typeof z.datum !== "string" || !TAG_FORM.test(z.datum)) return null;
+  if (!(typeof z.personId === "string" || typeof z.personId === "number")) return null;
+  const pid = String(z.personId);
+  return pid && pid.length <= 80 ? { personId: pid, datum: z.datum } : null;
+}
+
+/* W9-B7: Die gerade offene Regelsperre (Grund und betroffener Eintrag) für die Ansichten, die den Eintrag zeigen
+   (Personaleinsatz). Sie gilt, solange der abgewiesene Auftrag aussteht: Nach dem nächsten gelungenen Speichern oder dem
+   Verwerfen ist sie weg. Speichermodell Variante 2 (PUT und Teilweg atomar): nichts gespeichert, die Eingaben bleiben
+   erhalten und lassen sich korrigieren — das nächste Speichern nimmt alle mit. */
+const regelBeobachter = new Set();
+let regelAbbild = { lage: null, wert: null };
+let regelGemeldet = null;
+/** @returns {{ text: string, ziel: { personId: string, datum: string } | null } | null} */
+export function regelSperre() {
+  const l = gescheitert && gescheitert.lage && gescheitert.lage.art === "regel" ? gescheitert.lage : null;
+  if (regelAbbild.lage !== l) regelAbbild = { lage: l, wert: l ? { text: l.text, ziel: l.ziel || null } : null };
+  return regelAbbild.wert;
+}
+/** @param {() => void} fn @returns {() => void} Abmelden */
+export function regelSperreBeobachten(fn) {
+  regelBeobachter.add(fn);
+  return () => { regelBeobachter.delete(fn); };
+}
+function regelMelden() {
+  const jetzt = regelSperre();
+  if (jetzt === regelGemeldet) return;
+  regelGemeldet = jetzt;
+  for (const fn of [...regelBeobachter]) { try { fn(); } catch { /* Anzeige */ } }
 }
 
 /* Der laufende Schreibvorgang, damit man auf ihn warten kann (schreibenAbschliessen). */
@@ -1247,6 +1307,7 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
   if (typeof d.code === "string") /** @type {any} */ (f).code = d.code;
   if (a.status === 422 && (d.code === KALENDERTAG_CODE || d.code === SCHICHTMODELL_CODE || d.code === RUHEZEIT_UNGUELTIG_CODE)) kalendertagAngaben(f, d);
   /* E1/B-P3: Begründung einer 403 auch auf dem Teilweg (wie beim Voll-PUT). */
+  if (a.status === 403 && d.code === REGEL_SPERRE_CODE) /** @type {any} */ (f).ziel = regelZiel(d);   // W9-B7
   const g = grund403(a.status, d);
   if (g) /** @type {any} */ (f).grund = g;
   return { weiter: false, status: a.status, fehler: f };
@@ -1450,6 +1511,7 @@ async function schreibenAusfuehren(beimSchliessen) {
          in die Lage (grund403). */
       const g = grund403(status, daten);
       if (g) f.grund = g;
+      if (status === 403 && f.code === REGEL_SPERRE_CODE) f.ziel = regelZiel(daten);   // W9-B7: betroffener Eintrag
       throw f;
     }
     etag = daten.etag;
@@ -1476,8 +1538,8 @@ async function schreibenAusfuehren(beimSchliessen) {
         ? { art, text: String(e.text || e.grund || e.message), status, zeit: new Date().toISOString(),
           feld: typeof e.feld === "string" ? e.feld : null, bereich: "Schichtmodelle" }
       /* Befund 5: Regelsperre — der Grund des Servers ist der Text der Leiste (speicherlage.jsx „regel“). */
-      : art === "regel"
-        ? { art, text: String(e.grund || e.message), status, zeit: new Date().toISOString() }
+      : art === "regel" || art === "eintragFest"
+        ? { art, text: String(e.grund || e.message), status, zeit: new Date().toISOString(), ziel: e.ziel || null }
       /* WP-22 (Review B zu #631): Einstellung Ruhezeit abgewiesen (422 RUHEZEIT_EINSTELLUNG_UNGUELTIG). Die Leiste
          (speicherlage.jsx, V4-3b-Schnitt eingefroren) kennt die Lage noch nicht und zeigt die allgemeine; der
          verständliche Grund des Servers steht als „Begründung“ darunter (nie der Code). Eigene Leiste: offener Punkt. */
@@ -1498,6 +1560,7 @@ async function schreibenAusfuehren(beimSchliessen) {
     if (auftrag.ausnahme) angabenUnterwegs.delete(auftrag.ausnahme);
     if (zeitgeber) clearTimeout(zeitgeber);
     unterwegs -= 1;
+    regelMelden();   // W9-B7: Regelsperre neu oder erledigt
   }
 }
 
@@ -2089,6 +2152,17 @@ export async function einladungAusstellen(personId, bestaetigung) {
   const d = await a.json().catch(() => ({}));
   /* B1: 403 mit `bestaetigung` heißt „frische Bestätigung nötig" — die Ansicht fragt danach. */
   if (!a.ok) throw Object.assign(new Error(d.fehler || "Die Einladung konnte nicht ausgestellt werden."),
+    { status: a.status, bestaetigung: d.bestaetigung || null });
+  return d;
+}
+
+/* E-16: Ersteinrichtungscode für den zweiten Faktor am Konto einer Person des Betriebs (nie für sich selbst; der
+   Server entscheidet). Frische Bestätigung wie beim Einladen (B1). Der Code erscheint nur in dieser Antwort. */
+export async function faktorcodeAusstellen(personId, bestaetigung) {
+  const a = await fetch("/api/einladung/faktorcode", { method: "POST", headers: kopf(), body: JSON.stringify({ personId,
+    ...(bestaetigung ? { bestaetigung } : {}) }) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) throw Object.assign(new Error(d.fehler || "Der Code konnte nicht ausgestellt werden."),
     { status: a.status, bestaetigung: d.bestaetigung || null });
   return d;
 }

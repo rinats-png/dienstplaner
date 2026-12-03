@@ -20,6 +20,8 @@ import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
+import { urlaubshinweiseSchuetzen, resturlaubEinstellungZusammen } from "./resturlaub-hinweise.mjs";
+import { betriebstag as betriebstagHeute } from "./betriebszeit.mjs";
 import { mitteilungenVorfiltern, mitteilungenErzeugen, NOTRUF_ARTEN as NOTRUF_NAMEN, TITEL_MAX,
   TEXT_MAX as MITTEILUNG_TEXT_MAX } from "./mitteilungen.mjs";
 import { ABWEICHUNG_GRUENDE, bestaetigungMitteilungen, BEFUND_KATALOG, sperrtBefund,
@@ -42,17 +44,18 @@ import { anlagenZusammen, anlagenWaisenschutz } from "./modul-anlagen.mjs";
 import { maschinenqualZusammen } from "./modul-maschinenqual.mjs";
 import { rotationEinheitenSchutz } from "./modul-rotation.mjs";
 import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
-import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen } from "./modul-posten.mjs";
+import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen, objektEinheitenSchutz } from "./modul-posten.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
 import { REGEL_SPERRE_CODE } from "./regelwerk.mjs";
 import { bedarfGeaendert } from "./einheitsbedarf.mjs";
-import { einsatzbereicheSchicht } from "./einsatzbereiche.mjs";
+import { einsatzbereicheSchicht, einsatzbereicheVerborgenGeschickt } from "./einsatzbereiche.mjs";
 import { bereichsplanZusammen, bereichsPlanSchicht, bereichsprotokollEintrag, bereichsprotokollAnhaengen, bereichsprotokollVoll } from "./modul-bereichsplan.mjs";
 import { createHash } from "node:crypto";
 import { fallAusAbwesenheit, svZustaendig, krankSchrittErlaubt, krankmeldungMitteilungen } from "./krankmeldung.mjs";
 import { klaerungFuerRolle, KLAERUNG_ROLLEN } from "./klaerung.mjs";
 import { ausschreibungDerEinheit, eintragDerEinheit, bestandSichtBetreiber, bestandSicht, SICHT_ROLLEN, schichtKontext, schichtPersonSicht, betriebSichtSchicht, OBEN_FELDER,
-  betriebSichtVoll, VOLL_BETRIEB, PERSONENFELDER, VOLL_PERSON, zugehoerigkeitsAbschnitte } from "./sicht.mjs";
+  betriebSichtVoll, VOLL_BETRIEB, PERSONENFELDER, VOLL_PERSON, zugehoerigkeitsAbschnitte, entwurfLesesicht } from "./sicht.mjs";
+import { ENTWURFSMODELL_AN } from "./entwurfsmodell.mjs";
 
 /* Die Rechtetabelle. Wortgleich zu MATRIX_STD in src/App.jsx — Änderungen
    dort müssen hier nachgezogen werden. */
@@ -91,8 +94,11 @@ export const MATRIX = {
 
 /**
  * H-1 (W10, 2026-12-03): `anonym` an Personen. Eine gespeichert anonymisierte Person bleibt anonymisiert (true → false/fehlend:
- * abgewiesen, jede Rolle). Neu setzen darf es nur, wer das Datenschutzrecht hat (org.edit). Personen, die im Rumpf fehlen, prüft
- * dieser Schritt nicht. Rein.
+ * abgewiesen, jede Rolle). Neu setzen darf es nur, wer das Datenschutzrecht hat (org.edit): die Leitung und die Altrolle
+ * Kundenrolle — über PUT /api/bestand (Löschlauf und Einzelanonymisierung der Oberfläche). Der eigene Weg POST /api/loeschlauf
+ * bleibt der Leitung vorbehalten (Review PR #346 M2); die Asymmetrie ist offene Betreiberfrage (ENTSCHEIDUNGEN-OFFEN §3,
+ * Koordinatorentscheidung 2026-12-03: nicht ohne Betreiber einschränken; Pin: pruefungen/anonym-kundenrolle-pin.test.js).
+ * Personen, die im Rumpf fehlen, prüft dieser Schritt nicht. Rein.
  * @param {any} altM gespeicherter Betrieb @param {any} neuM übermittelter Betrieb @param {string} rolle
  * @returns {string | null}
  */
@@ -104,7 +110,7 @@ export function anonymWechselFehler(altM, neuM, rolle) {
     const vorher = alt.get(String(p.id));
     const warAnonym = !!vorher && vorher.anonym === true;
     if (warAnonym && p.anonym !== true) return "Eine anonymisierte Person bleibt anonymisiert — die Anonymisierung lässt sich nicht zurücknehmen.";
-    if (!warAnonym && p.anonym === true && !darf(rolle, "org.edit")) return "Anonymisieren darf nur die Leitung (Datenschutz).";
+    if (!warAnonym && p.anonym === true && !darf(rolle, "org.edit")) return "Anonymisieren darf nur die Leitung (Datenschutzrecht; auch die Altrolle Kundenrolle).";
   }
   return null;
 }
@@ -692,14 +698,17 @@ export function bestandFuerRolle(bestand, sitzung) {
     Planung, Leitung und die Schichtverantwortung (ihr Bereich; nicht die Kundenrolle) — die abgeleitete Markierung
     „Besetzung klärungsbedürftig“ (RB-5, klaerung.mjs) als `klaerung` am eigenen Betrieb. Nie gespeichert
     (abgeleiteteEntfernen), nicht in Auskunft, Import oder Faktenpaket (die lesen bestandFuerRolle). */
-export function bestandFuerAntwort(bestand, sitzung) {
+export function bestandFuerAntwort(bestand, sitzung, entwurfsmodellAn = ENTWURFSMODELL_AN) {
   const aus = bestandFuerRolle(bestand, sitzung);
   if (!sitzung || !KLAERUNG_ROLLEN.includes(sitzung.rolle) || !aus || !Array.isArray(aus.mandanten) || aus.mandanten.length !== 1) return aus;
   const sicht = aus.mandanten[0];
   const roh = eigenerMandant(ohneBetriebsSession(bestand), sitzung);
   if (!sicht || typeof sicht !== "object" || !roh || String(roh.id) !== String(sicht.id)) return aus;
   const klaerung = klaerungFuerRolle(roh, sitzung, sicht.krankmeldungen);
-  return klaerung ? { ...aus, mandanten: [{ ...sicht, klaerung }] } : aus;
+  /* P18-10a (Leseteil): der Entwurf, gestuft und dunkel (sicht.mjs entwurfLesesicht) — nur in der Antwort. */
+  const entwurf = entwurfLesesicht(roh, sitzung, entwurfsmodellAn,
+    sitzung.rolle === "subplaner" ? schichtSichtKontext(roh, sitzung) : null);
+  return klaerung || Object.keys(entwurf).length ? { ...aus, mandanten: [{ ...sicht, ...entwurf, ...(klaerung ? { klaerung } : {}) }] } : aus;
 }
 
 function bestandFuerRolleKern(bestand, sitzung) {
@@ -822,6 +831,47 @@ const gleichJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
+/* Reine Client-Sperren geschlossen (E-2 Nachtrag, 2026-12-03; pruefungen/client-sperren-server.test.js): Die Oberfläche gibt
+   Zuschlagsregeln (abrechnungsdaten.jsx) und die Einstufung der Einheiten für PpUG/PPP-RL (untergrenzen.jsx, therapieminuten.jsx)
+   nur mit org.edit frei. Ohne org.edit (W14 L-3): eine echte Änderung → 403 wie bei den Dienstarten (orgFelderGeaendert; die
+   Oberfläche folgt einer Betriebsmatrix, der Server der statischen — still zurückstellen hieße „gespeichert“ ohne Wirkung);
+   fehlt das Feld, bleibt der gespeicherte Stand (orgFelderAusGespeichert). */
+const EINHEIT_ORGFELDER = Object.freeze(["ppugvBereich", "pppBereich", "pppArt"]);
+/** Grund der Absage, wenn die Übermittlung Zuschlagsregeln oder die Einstufung einer Einheit ändert; sonst null.
+ *  @param {any} altM @param {any} neuM @returns {string | null} */
+export function orgFelderGeaendert(altM, neuM) {
+  if (!neuM || typeof neuM !== "object") return null;
+  if (hat(neuM, "zuschlaege") && !gleichJson(neuM.zuschlaege, altM && hat(altM, "zuschlaege") ? altM.zuschlaege : undefined))
+    return "Zuschlagsregeln ändert nur die Leitung (org.edit).";
+  if (Array.isArray(neuM.einheiten)) {
+    const alt = new Map((altM && Array.isArray(altM.einheiten) ? altM.einheiten : []).filter(istObjekt).map((e) => [String(e.id), e]));
+    for (const e of neuM.einheiten) {
+      if (!istObjekt(e)) continue;
+      const vorher = alt.get(String(e.id));
+      if (EINHEIT_ORGFELDER.some((f) => hat(e, f) && !gleichJson(e[f], vorher && hat(vorher, f) ? vorher[f] : undefined)))
+        return "Die Einstufung einer Einheit (PpUG/PPP-RL) ändert nur die Leitung (org.edit).";
+    }
+  }
+  return null;
+}
+/** @param {any} altM @param {any} neuM @returns {any} */
+export function orgFelderAusGespeichert(altM, neuM) {
+  if (!neuM || typeof neuM !== "object") return neuM;
+  const aus = { ...neuM };
+  if (altM && hat(altM, "zuschlaege")) aus.zuschlaege = altM.zuschlaege; else delete aus.zuschlaege;
+  if (Array.isArray(neuM.einheiten)) {
+    const alt = new Map((altM && Array.isArray(altM.einheiten) ? altM.einheiten : []).filter((e) => e && typeof e === "object").map((e) => [String(e.id), e]));
+    aus.einheiten = neuM.einheiten.map((e) => {
+      if (!e || typeof e !== "object") return e;
+      const vorher = alt.get(String(e.id));
+      const neu = { ...e };
+      for (const f of EINHEIT_ORGFELDER) { if (vorher && hat(vorher, f)) neu[f] = vorher[f]; else delete neu[f]; }
+      return neu;
+    });
+  }
+  return aus;
+}
+
 /* Entwurfsmodell (WP-23 Option C, P18; Review W6b M-1 zu P18-1): Die Marke einstellungen.entwurfsmodell setzt nur der
    Migrationsweg (P18-11) — nie ein Client. Bei jedem Client-Schreiben kommt sie aus dem gespeicherten Stand (gesetzt,
    verändert oder gelöscht: wirkungslos); ein neuer Betrieb oder Raum bringt sie nicht mit, ebenso wenig die Serverfelder
@@ -836,6 +886,20 @@ export function entwurfsmodellAusGespeichert(altM, neuM) {
   if (hat(altE, ENTWURFSMODELL_MARKE)) e[ENTWURFSMODELL_MARKE] = altE[ENTWURFSMODELL_MARKE];
   else delete e[ENTWURFSMODELL_MARKE];
   return { ...neuM, einstellungen: e };
+}
+/**
+ * Schreibsperre im Vollpfad (P18-10a, mit der Lesesicht): Über PUT /api/bestand kommen die Serverfelder des
+ * Entwurfsmodells für jede schreibende Rolle aus dem gespeicherten Stand — mitgeschickt (auch die gekürzte Kopie aus der
+ * Sicht der Schichtverantwortung), verändert oder weggelassen: wirkungslos. Muster `krankmeldungen`.
+ * @param {any} altM gespeicherter Betrieb @param {any} neuM übermittelter Betrieb
+ */
+export function entwurfsfelderAusGespeichert(altM, neuM) {
+  if (!istObjekt(neuM)) return neuM;
+  const aus = { ...neuM };
+  for (const f of ENTWURFSMODELL_SERVERFELDER) {
+    if (istObjekt(altM) && hat(altM, f) && altM[f] !== undefined) aus[f] = altM[f]; else delete aus[f];
+  }
+  return aus;
 }
 /** Neuer Betrieb, neuer Raum: ohne Marke und ohne Serverfelder des Entwurfsmodells. @param {any} m */
 export function entwurfsmodellVerwerfen(m) {
@@ -1042,6 +1106,42 @@ export function platzhalterEntfernen(mandant, platzhalter) {
     if (k === undefined) { if (hat(aus, feld)) aus = { ...aus, [feld]: weg(aus[feld], ids) }; continue; }
     if (istObjekt(aus[feld]) && hat(aus[feld], k)) aus = { ...aus, [feld]: { ...aus[feld], [k]: weg(aus[feld][k], ids) } };
   }
+  return aus;
+}
+
+/* --------------------------------------------------------------------------
+   FEHLEND HEISST NICHT LEER (H-2, Review W10 zu E-11; W13: generisch für den Vollweg)
+
+   Bis hierher übernahm der volle PUT (Planung, Leitung, Kundenrolle; ebenso Teilweg und Import, dieselbe Kette) den
+   Betrieb im Ganzen: Ein sichtbares Feld, das in der Übermittlung ganz fehlte, war danach gelöscht — `abweichungen`,
+   `uebergaben`, `dienstbuch`, `bestaetigungen` und jedes andere. Jetzt gilt für JEDES gespeicherte Feld des Betriebs:
+   fehlt es, bleibt der gespeicherte Stand. Löschen geht nur ausdrücklich (leerer Wert, wo das Feld ihn erlaubt) oder
+   über die eigenen Wege. Kein Client lässt heute ein Feld weg, um es zu löschen (geprüft: src/, auch teilkonflikt.js
+   aufloesen — dort fehlt ein Kernfeld nur, wenn es auch im gespeicherten Stand fehlt).
+
+   Ausnahmen (begründet):
+   - Löschlauf (optionen.loeschlauf, POST /api/loeschlauf): entfernt nach Frist, die Regel greift dort nicht.
+   - Anonymisierung und Datenschutzlauf: eigene Serverwege (datenschutzlauf.mjs, aufbewahrung.mjs), nicht über diese Kette.
+   - Wiederherstellen: eigener Weg (sicherungen.mjs betriebWiederherstellen), nicht über diese Kette.
+
+   Die Felder, die nur wachsen, behalten zusätzlich ihre strengere Regel (WACHSENDE_FELDER): Übergaben (E-11,
+   uebergabenVoll), Bestätigungsprotokoll (bestaetigungenZusammen), Planänderungen und Protokoll (nur vom Server).
+   -------------------------------------------------------------------------- */
+export const WACHSENDE_FELDER = Object.freeze(["uebergaben", "dienstbuch", "bestaetigungen", "aenderungen", "protokoll"]);
+/** Nie aus dem gespeicherten Stand ergänzt: Angaben, die nur als Teil der Anfrage gelten (W13 zu aebd42e8) — ein
+    gespeicherter Altstand von `moduldatenAusnahme` würde sonst bei jedem vollen Speichern wieder als Angabe gelten. */
+export const NIE_AUS_GESPEICHERT = Object.freeze(["moduldatenAusnahme"]);
+/** Jedes gespeicherte Feld, das in der Übermittlung ganz fehlt, kommt aus dem gespeicherten Stand — in der gespeicherten
+    Reihenfolge der Felder (wie vollRueckfuellen: eine bloß andere Reihenfolge wäre für die Monatsscherben eine Änderung). */
+export function fehlendeFelderAusGespeichert(altM, neuM) {
+  if (!altM || typeof altM !== "object" || !neuM || typeof neuM !== "object" || Array.isArray(neuM)) return neuM;
+  if (Object.keys(altM).every((f) => hat(neuM, f) || NIE_AUS_GESPEICHERT.includes(f))) return neuM;
+  const aus = {};
+  for (const [f, v] of Object.entries(altM)) {
+    if (hat(neuM, f)) aus[f] = neuM[f];
+    else if (!NIE_AUS_GESPEICHERT.includes(f)) aus[f] = v;
+  }
+  for (const [f, v] of Object.entries(neuM)) if (!hat(aus, f)) aus[f] = v;
   return aus;
 }
 
@@ -1687,6 +1787,12 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     const abweichung = einzigerEigenerBetrieb(uebermittelt, ort.betrieb.id);
     if (abweichung) return { verweigert: abweichung };
     let geschickt = uebermittelt.mandanten[0];
+    /* Ausnahmeweg Art. 16/17 DSGVO für Daten ausgeschalteter Branchenmodule (modulschreibwege.mjs): Die Angabe ist kein
+       Betriebsfeld (die Rückfüllung unten verwirft sie) — sie gilt nur aus der rohen Übermittlung, gelesen vor H-2
+       (fehlendeFelderAusGespeichert), damit ein gespeicherter Altstand nie als Angabe der Anfrage zählt (W13 zu aebd42e8).
+       Gemerkt und nur dem Modulschreibweg übergeben, gespeichert wird sie nie. */
+    const moduldatenAusnahme = geschickt && typeof geschickt === "object" && hat(geschickt, "moduldatenAusnahme")
+      ? geschickt.moduldatenAusnahme : undefined;
     /* RB-2: Die Fälle der zweistufigen Krankmeldung (`krankmeldungen`) gehören dem Server. Ihren Status ändert
        nur POST /api/krankmeldung; mitgeschickt ist das Feld für jede Rolle wirkungslos (auch eine veraltete
        oder gekürzte Kopie aus der Sicht). Neue Fälle entstehen hier nur aus einer Krankmeldung der
@@ -1695,15 +1801,23 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const { krankmeldungen: _weg, ...ohneFaelle } = geschickt; // eslint-disable-line no-unused-vars
       geschickt = Object.prototype.hasOwnProperty.call(ort.betrieb, "krankmeldungen")
         ? { ...ohneFaelle, krankmeldungen: ort.betrieb.krankmeldungen } : ohneFaelle;
+      /* P18-10a: Entwurf, Entwurfszellen und Version gehören dem Server (entwurfsfelderAusGespeichert). */
+      geschickt = entwurfsfelderAusGespeichert(ort.betrieb, geschickt);
     }
+    /* H-2 (Review W10 zu E-11, W13): Im vollen Schreibumfang heißt ein ganz fehlendes Feld des Betriebs „unverändert“, nicht
+       „leer“ — vor jeder Prüfung, damit alle Prüfungen den gespeicherten Wert sehen. Ausnahmen bei fehlendeFelderAusGespeichert. */
+    if (umfang === SCHREIBEN_VOLL && optionen.loeschlauf !== true) geschickt = fehlendeFelderAusGespeichert(ort.betrieb, geschickt);
     /* Schichtverantwortung: Kennungen von Einträgen, die ihre Sicht nicht zeigt, gelten als unbekannt — vor jedem
        kennungsabhängigen Schritt (auch mitteilungenVorfiltern). Siehe schichtVerborgenAlsUnbekannt. */
-    let svPlatzhalter = null, svSicht = null;
+    let svPlatzhalter = null, svSicht = null, svEinsatzVerborgen = null;
     if (umfang === SCHREIBEN_EINHEIT) {
       const v = schichtVerborgenAlsUnbekannt(ort.betrieb, geschickt, sitzung);
       geschickt = v.mandant;
       svPlatzhalter = v.platzhalter;
       svSicht = v.sicht || null;
+      /* W13 L-1-Rest D/E: mitgeschickte, aber verborgene Tageszuordnungen — vor der Rückfüllung (einsatzbereiche.mjs). */
+      svEinsatzVerborgen = einsatzbereicheVerborgenGeschickt(ort.betrieb.einsatzbereiche, geschickt && geschickt.einsatzbereiche,
+        svSicht ? svSicht.einsatzbereiche : betriebSichtSchicht(ort.betrieb, schichtSichtKontext(ort.betrieb, sitzung)).einsatzbereiche);
     }
 
     /* Dienstarten (WP-22, Nutzerentscheidung): anlegen, ändern und löschen,
@@ -1713,6 +1827,13 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     if (!darf(rolle, "org.edit") && !darf(rolle, "pattern.edit") && geschickt && typeof geschickt === "object"
       && hat(geschickt, "dienstarten") && !gleichJson(geschickt.dienstarten, ort.betrieb.dienstarten))
       return { verweigert: "Dienstarten legen Leitung und Planung an und ändern sie (org.edit oder pattern.edit)." };
+
+    /* Zuschlagsregeln und Einstufung der Einheiten (PpUG/PPP-RL): nur org.edit, sonst der gespeicherte Stand (orgFelderAusGespeichert). */
+    if (!darf(rolle, "org.edit")) {
+      const orgGrund = orgFelderGeaendert(ort.betrieb, geschickt);
+      if (orgGrund) return { verweigert: orgGrund };
+      geschickt = orgFelderAusGespeichert(ort.betrieb, geschickt);
+    }
 
     /* Bedarf je Einheit (E-15): wie die Mindestbesetzung nur mit org.edit oder pattern.edit. Fehlt das Feld oder ist es
        null, bleibt der gespeicherte Stand (einheitsbedarf.mjs) — eine Kopie ohne Bedarf ändert nichts. */
@@ -1729,16 +1850,14 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     /* Mitteilungen: Notruf- und Tauschmitteilungen des Clients verworfen,
        Zustellwege und -status aus dem gespeicherten Stand, Grenzen für
        Titel und Text (Commit 4, mitteilungen.mjs). */
-    /* Ausnahmeweg Art. 16/17 DSGVO für Daten ausgeschalteter Branchenmodule (modulschreibwege.mjs):
-       Die Angabe ist kein Betriebsfeld (die Rückfüllung unten verwirft sie) — sie wird hier gemerkt
-       und nur dem Modulschreibweg übergeben, gespeichert wird sie nie. */
-    const moduldatenAusnahme = geschickt && typeof geschickt === "object" && hat(geschickt, "moduldatenAusnahme")
-      ? geschickt.moduldatenAusnahme : undefined;
+    /* moduldatenAusnahme: oben aus der rohen Übermittlung gelesen (vor H-2). */
     const vorgefiltert = mitteilungenVorfiltern(ort.betrieb, geschickt, { planFreigegebenErlaubt: darfPlanFreigeben(rolle),
       planGeaendertVerbindlich: darfPlanFreigeben(rolle) }); /* E-13 */
     if (vorgefiltert.grund) return { verweigert: vorgefiltert.grund };
     const vorlaeufigeMitteilungen = vorgefiltert.vorlaeufig || [];
     geschickt = vorgefiltert.mandant;
+    /* E-14: Resturlaub-Hinweise — bei „aus“ keine, kein Mehrfachversand (resturlaub-hinweise.mjs). */
+    geschickt = urlaubshinweiseSchuetzen(ort.betrieb, geschickt, betriebstagHeute(), { voll: umfang === SCHREIBEN_VOLL }); /* Review W13 M-1, L-1, L-2 */
 
     /* Planung und Leitung: verborgene Felder aus dem gespeicherten Stand. */
     if (umfang === SCHREIBEN_VOLL) {
@@ -1755,6 +1874,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = schalter.mandant;
       /* Offline-Stempel vertrauen (WP-07): nur org.edit, Wann/Wer vom Server. */
       geschickt = offlineSchalterZusammen(ort.betrieb, geschickt, sitzung, rolle);
+      /* E-14: Modus der Resturlaub-Hinweise — nur org.edit, Wann/Wer vom Server. */
+      geschickt = resturlaubEinstellungZusammen(ort.betrieb, geschickt, sitzung, darf(rolle, "org.edit"));
       /* Ortsangaben der Dienstarten und Einsatzorte: Wann/Wer vom Server (WP-20, M1). */
       geschickt = ortAngabenZusammen(ort.betrieb, geschickt, sitzung);
       /* Jugendarbeitsschutz „mehrschichtig" (Nachprüfung WP-11): nur org.edit. */
@@ -1834,8 +1955,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Empfehlung 948a4ba: Schutzangaben entfernt — die Leitung erfährt es ohne Inhalt. */
       geschickt = schutzEntferntMitteilungen(ort.betrieb, geschickt, sitzung.person);
       /* Dienstbuch und Übergaben (Commit C2): einheitId nur bekannt oder null. */
-      const bezug = einheitsbezugVoll(ort.betrieb, geschickt, sitzung);
-      if (bezug.grund) return { verweigert: bezug.grund };
+      const bezug = einheitsbezugVoll(ort.betrieb, geschickt, sitzung, { loeschlauf: optionen.loeschlauf === true });
+      if (bezug.grund) return { verweigert: bezug.grund, ...(eintragFestCode(bezug.grund) ? { code: eintragFestCode(bezug.grund) } : {}) };
       geschickt = bezug.mandant;
       /* Bestätigungsprotokoll (WP-10 d.1): nur anhängen, Wer und Zeit vom Server. */
       if (hat(geschickt, "bestaetigungen")) {
@@ -1867,8 +1988,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = schichtRueckfuellen(ort.betrieb, geschickt, sitzung, svSicht);
       /* Monatsabschluss (WP-16): immer der gespeicherte Stand — die verkürzte Form der Sicht ist keine Änderung. */
       geschickt = abschlussAusGespeichert(ort.betrieb, geschickt);
-      const urteil = einheitZusammen(ort.betrieb, geschickt, sitzung);
-      if (!urteil.ok) return { verweigert: urteil.grund, ...(urteil.code ? { code: urteil.code } : {}) };
+      const urteil = einheitZusammen(ort.betrieb, geschickt, sitzung, { einsatzVerborgen: svEinsatzVerborgen });
+      if (!urteil.ok) return { verweigert: urteil.grund, ...(urteil.code || eintragFestCode(urteil.grund) ? { code: urteil.code || eintragFestCode(urteil.grund) } : {}) };
       /* Bestanden: Einträge unter Platzhalter-Kennung still übergangen, der verborgene Eintrag bleibt byte-gleich. */
       geschickt = platzhalterEntfernen(urteil.mandant, svPlatzhalter);
     }
@@ -1891,6 +2012,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Löschschutz der Einheiten (2026-11-30): keine Einheit entfernen, auf die noch Rotationen verweisen — nach der Wache der Module. */
       const rotationWaisen = rotationEinheitenSchutz(geschickt, ort.betrieb);
       if (rotationWaisen.grund) return { verweigert: rotationWaisen.grund };
+      /* E-1 Wachbuch (2026-12-03): auch keine Einheit entfernen, der ein Objekt oder Posten zugeordnet ist. */
+      const objektWaisen = objektEinheitenSchutz(geschickt, ort.betrieb);
+      if (objektWaisen.grund) return { verweigert: objektWaisen.grund };
     }
     /* E1 (Betreiberentscheidung 2026-11-26): Zuordnungen im Bereichsplan durch Leitung, Planung (und Kundenrolle) — ein Eintrag im
        Änderungsprotokoll, nach allen Schreibwegen gegen den gespeicherten Stand (was wirklich gespeichert wird), im selben Betriebsobjekt.
@@ -1938,7 +2062,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     geschickt = bestaetigungMitteilungen(ort.betrieb, geschickt, sitzung.person);
     /* E-13: zu jeder herabgestuften Planänderung eine Bestätigungsaufgabe für die Rollen mit Planfreigaberecht. */
     geschickt = vorlaeufigAufgaben(ort.betrieb, geschickt, vorlaeufigeMitteilungen, sitzung.person, { darfFreigeben: darfPlanFreigeben });
-    const rw = rollenwechselErlaubt(gespeichert, uebermittelt, sitzung);
+    /* H-2: dieselbe Regel für die Rollenprüfung — fehlen die Personen ganz, gelten die gespeicherten (kein Wechsel). */
+    const rw = rollenwechselErlaubt(gespeichert, umfang === SCHREIBEN_VOLL && optionen.loeschlauf !== true
+      ? { ...uebermittelt, mandanten: uebermittelt.mandanten.map((x) => (x && x.id === ort.betrieb.id ? fehlendeFelderAusGespeichert(ort.betrieb, x) : x)) }
+      : uebermittelt, sitzung);
     if (!rw.ok) return { verweigert: rw.grund };
 
     /* Verlorenes ergänzen wie bisher — dann den einen Betrieb an seine
@@ -1995,6 +2122,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
           delete neuerBetrieb.angeheftet;
           /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2) entstehen nur in der eigenen Server-Aktion (planer-aktion.mjs). */
           delete neuerBetrieb.planerRueckgaengig;
+          /* Wirkungsbeginn der Schichtmodelle (E-9): nur der Server schreibt ihn fest (schichtmodell-sperre.mjs). */
+          delete neuerBetrieb.schichtmodellWirkungAb;
           /* Monatsabschluss und eingefrorenes Ist (Lohnexport-Marke, WP-16/16c) entstehen nur auf dem Server (POST /api/monatsabschluss):
              eine erfundene Exportmarke dürfte sonst eine Korrekturrevision auf erfundener Grundlage freischalten (wie funktionen/daten.mjs, Raum anlegen). */
           delete neuerBetrieb.monatsabschluss;
@@ -2147,14 +2276,113 @@ export function eigeneEinheit(altM, ich) {
 const einheitDerUebergabe = (u) => (u && u.einheitId !== undefined && u.einheitId !== null ? String(u.einheitId) : null);
 const uebergabeSchluessel = (u) => `${u && u.datum}|${u && u.dienstId}|${einheitDerUebergabe(u)}`;
 
+/* E-11 (Betreiberentscheidung 2026-12-03): Eine abgeschlossene Übergabe ist unveränderlich — auf jedem Schreibweg, der
+   hier durchläuft (PUT voll und Einheit, Teilweg, Import, ein zurückgeschickter früherer Stand nach „Rückgängig").
+   Erlaubt ist nur, Ergänzungen anzuhängen (Wer und Wann vom Server, frühere byte-gleich). Löschen nur im Löschlauf
+   (optionen.loeschlauf). Wiederherstellen behält die heutigen Übergaben (sicherungen.mjs). Die empfangende Dienstart
+   („an") setzt der Server: die tatsächlich folgende Schicht (Beginn, ohne Posten und Rufdienst, wie folgeDienst in
+   src/komponenten/uebersichten-daten.js). */
+export const UEBERGABE_UNVERAENDERLICH = "Abgeschlossene Übergaben sind unveränderlich. Ergänzungen lassen sich nur anhängen.";
+function folgeDienstName(altM, dienstId) {
+  const reihe = (Array.isArray(altM.dienstarten) ? altM.dienstarten : []).filter((d) => d && typeof d === "object" && !d.posten && d.form !== "ruf")
+    .slice().sort((a, b) => String(a.start || "").localeCompare(String(b.start || "")));
+  const i = reihe.findIndex((d) => String(d.id) === String(dienstId));
+  return i < 0 || reihe.length < 2 ? null : (typeof reihe[(i + 1) % reihe.length].name === "string" ? reihe[(i + 1) % reihe.length].name : null);
+}
+/** Nur angehängte Ergänzungen an einer sonst gleichen Übergabe; Wer und Wann vom Server. Sonst null. */
+function ergaenzungenAnhaengen(vorher, e, von) {
+  if (!gleich(ohne(vorher, ["ergaenzungen"]), ohne(e, ["ergaenzungen"]))) return null;
+  const alt = Array.isArray(vorher.ergaenzungen) ? vorher.ergaenzungen : [];
+  const neu = Array.isArray(e.ergaenzungen) ? e.ergaenzungen : [];
+  if (neu.length <= alt.length || !gleich(neu.slice(0, alt.length), alt)) return null;
+  const dazu = [];
+  for (const x of neu.slice(alt.length)) {
+    if (!x || typeof x.text !== "string" || !x.text.trim() || x.text.length > ANMERKUNG_MAX) return null;
+    dazu.push({ zeit: jetztText(), von, text: x.text });
+  }
+  return { ...vorher, ergaenzungen: [...alt, ...dazu] };
+}
+const ROLLE_ZEICHEN = Object.freeze({ kunde: "Kundenrolle", leitung: "Leitung", planer: "Planung" });
+const unveraenderlichGrund = (grund) => (/Bestehende Einträge/.test(String(grund)) ? UEBERGABE_UNVERAENDERLICH : grund);
+/** Planung und Leitung (Vollschreibrecht): bestehende Übergaben nur ergänzen, neue mit „an" und Zeit vom Server. */
+function uebergabenVoll(altM, neu, sitzung) {
+  const altL = (Array.isArray(altM.uebergaben) ? altM.uebergaben : []).filter((e) => e && typeof e === "object");
+  if (!Array.isArray(neu)) return altL.length ? { grund: UEBERGABE_UNVERAENDERLICH } : { liste: neu };
+  const ich = sitzung.person === null || sitzung.person === undefined ? null
+    : (Array.isArray(altM.personen) ? altM.personen : []).find((p) => p && String(p.id) === String(sitzung.person));
+  /* L-15 (Review W10): ohne Person in der Sitzung zeichnet neutral die Rolle — nie `von` des Absenders oder der Autorin. */
+  const name = (ich ? `${ich.vorname || ""} ${ich.nachname || ""}`.trim() || String(ich.id) : null)
+    || ROLLE_ZEICHEN[sitzung.rolle] || "Vollschreibrecht";
+  const r = anhaengen("uebergaben", altL, neu, { kuerzen: false,
+    neuerEintrag: (e) => ({ ...e, an: folgeDienstName(altM, e.dienstId), zeit: jetztText(), ergaenzungen: [], von: name }),
+    aenderung: (vorher, e) => ergaenzungenAnhaengen(vorher, e, name) });
+  return r.grund ? { grund: unveraenderlichGrund(r.grund) } : r;
+}
+
+/* M-8 (Review W10, Entscheidung Koordinator 2026-12-03): Das Dienstbuch ist auf dem Vollweg append-only, nach dem
+   Muster uebergabenVoll. Bestehende Einträge bleiben byte-gleich (auch Einheit, Datum, Autor); eine Korrektur ist ein
+   angehängter Eintrag der Art „berichtigung“ mit `bezug` auf einen bestehenden Eintrag. durch, vonId und zeit setzt der
+   Server (ohne Person in der Sitzung neutral die Rolle, wie L-15); das Datum liegt zwischen heute und 7 Tagen zurück
+   (Europe/Berlin). Entfernen nur im Löschlauf (optionen.loeschlauf) und im Datenschutzlauf (eigener Weg). */
+export const DIENSTBUCH_UNVERAENDERLICH = "Dienstbucheinträge sind unveränderlich. Eine Korrektur geht nur als angehängte Berichtigung.";
+export const DIENSTBUCH_ARTEN = Object.freeze(["uebergabe", "vorkommnis", "hinweis", "berichtigung"]);
+export const DIENSTBUCH_RUECKTAGE = 7;
+const DIENSTBUCH_NEU_UNGUELTIG = `Dienstbuch: Ein neuer Eintrag braucht Art, Text und ein Datum von heute bis ${DIENSTBUCH_RUECKTAGE} Tage zurück; eine Berichtigung den Bezug auf einen bestehenden Eintrag.`;
+/** Stabiler Code der Absage, wenn ein Eintrag fest ist (EINTRAG_FEST_CODES in regelwerk.mjs) — sonst null. */
+function eintragFestCode(grund) {
+  if (grund === UEBERGABE_UNVERAENDERLICH) return "UEBERGABE_UNVERAENDERLICH";
+  if (grund === DIENSTBUCH_UNVERAENDERLICH) return "DIENSTBUCH_UNVERAENDERLICH";
+  if (grund === DIENSTBUCH_NEU_UNGUELTIG) return "DIENSTBUCH_EINTRAG_UNGUELTIG";
+  return null;
+}
+const tageZurueck = (heute, tag) => Math.round((Date.parse(`${heute}T00:00:00Z`) - Date.parse(`${tag}T00:00:00Z`)) / 864e5);
+const uhrzeitBerlin = () => new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
+function dienstbuchVoll(altM, neu, sitzung) {
+  const altL = (Array.isArray(altM.dienstbuch) ? altM.dienstbuch : []).filter((e) => e && typeof e === "object");
+  if (!Array.isArray(neu)) return altL.length ? { grund: DIENSTBUCH_UNVERAENDERLICH } : { liste: neu };
+  const ich = sitzung.person === null || sitzung.person === undefined ? null
+    : (Array.isArray(altM.personen) ? altM.personen : []).find((p) => p && String(p.id) === String(sitzung.person));
+  const name = (ich ? `${ich.vorname || ""} ${ich.nachname || ""}`.trim() || String(ich.id) : null)
+    || ROLLE_ZEICHEN[sitzung.rolle] || "Vollschreibrecht";
+  const bekannt = new Set(altL.filter((e) => kennungGueltig(e.id)).map((e) => String(e.id)));
+  const heute = heuteBerlin();
+  const r = anhaengen("dienstbuch", altL, neu, { kuerzen: false, neuerEintrag: (e) => {
+    if (typeof e.datum !== "string" || !TAG.test(e.datum) || Number.isNaN(Date.parse(e.datum))) return null;
+    const zurueck = tageZurueck(heute, e.datum);
+    if (!(zurueck >= 0 && zurueck <= DIENSTBUCH_RUECKTAGE)) return null;
+    if (!DIENSTBUCH_ARTEN.includes(e.art)) return null;
+    if (typeof e.text !== "string" || !e.text.trim() || e.text.length > ANMERKUNG_MAX) return null;
+    const berichtigung = e.art === "berichtigung";
+    if (berichtigung && !(kennungGueltig(e.bezug) && bekannt.has(String(e.bezug)))) return null;
+    return { id: e.id, datum: e.datum, art: e.art, text: e.text, zeit: uhrzeitBerlin(), durch: name, vonId: ich ? ich.id : null,
+      einheitId: e.einheitId === undefined ? null : e.einheitId, ...(berichtigung ? { bezug: String(e.bezug) } : {}) };
+  } });
+  if (!r.grund) return r;
+  return { grund: dienstbuchGrund(r.grund) };
+}
+/** Grund aus `anhaengen` für das Dienstbuch auf die festen Texte (und damit die festen Codes) abbilden — Vollweg und
+    Schichtverantwortung gleich (I-1, W14). */
+const dienstbuchGrund = (grund) => (/Bestehende Einträge/.test(grund) ? DIENSTBUCH_UNVERAENDERLICH
+  : /nicht möglich/.test(grund) ? DIENSTBUCH_NEU_UNGUELTIG : grund.replace(/^dienstbuch:/, "Dienstbuch:"));
+
 /** Planung und Leitung: neue oder umgehängte Einträge nur mit bekannter
     einheitId oder null; neue Dienstbucheinträge und Tagesnotizen bekommen
     vonId; keine zwei Übergaben mit gleichem Tag, Dienst und Einheit. */
-function einheitsbezugVoll(altM, neuM, sitzung) {
+function einheitsbezugVoll(altM, neuM, sitzung, { loeschlauf = false } = {}) {
   const einheiten = new Set((altM.einheiten || []).filter(Boolean).map((e) => String(e.id)));
   const gueltig = (e) => e.einheitId === undefined || e.einheitId === null || einheiten.has(String(e.einheitId));
   let aus = neuM;
   for (const feld of ["dienstbuch", "uebergaben"]) {
+    /* E-11: Ein anderes Gebilde als eine Liste (etwa `{}`, das die Gestalt zu [] angleicht) leert keine Übergaben. */
+    if (feld === "uebergaben" && !loeschlauf && neuM[feld] !== undefined && !Array.isArray(neuM[feld])) {
+      const r = uebergabenVoll(altM, neuM[feld], sitzung);
+      if (r.grund) return { grund: r.grund };
+    }
+    /* M-8: dasselbe für das Dienstbuch. */
+    if (feld === "dienstbuch" && !loeschlauf && neuM[feld] !== undefined && !Array.isArray(neuM[feld])) {
+      const r = dienstbuchVoll(altM, neuM[feld], sitzung);
+      if ("grund" in r && r.grund) return { grund: r.grund };
+    }
     if (!Array.isArray(neuM[feld])) continue;
     const alt = new Map((Array.isArray(altM[feld]) ? altM[feld] : []).filter((e) => e && typeof e === "object" && kennungGueltig(e.id))
       .map((e) => [String(e.id), e]));
@@ -2183,6 +2411,19 @@ function einheitsbezugVoll(altM, neuM, sitzung) {
           return { grund: "Für diesen Tag, Dienst und diese Einheit gibt es schon eine Übergabe." };
         if (neu) gesehen.add(k);
       }
+      if (!loeschlauf) {
+        const r = uebergabenVoll(altM, liste, sitzung);
+        if (r.grund) return { grund: r.grund };
+        aus = { ...aus, uebergaben: r.liste };
+        continue;
+      }
+    }
+    /* M-8: auf dem Vollweg nur anhängen (ausgenommen der Löschlauf). */
+    if (feld === "dienstbuch" && !loeschlauf) {
+      const r = dienstbuchVoll(altM, liste, sitzung);
+      if ("grund" in r && r.grund) return { grund: r.grund };
+      aus = { ...aus, dienstbuch: r.liste };
+      continue;
     }
     if (geaendert) aus = { ...aus, [feld]: liste };
   }
@@ -2444,7 +2685,7 @@ const ANTRAG_STATUS = ["offen", "genehmigt", "abgelehnt", "zurueckgezogen"];
  * Führt den Betrieb einer einheitsgebundenen Rolle zusammen.
  * @returns {{ok: boolean, mandant?: any, grund?: string, code?: string}}
  */
-export function einheitZusammen(altM, neuM, sitzung) {
+export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null } = {}) {
   const nein = (grund) => ({ ok: false, grund });
   if (!altM || !neuM || typeof neuM !== "object") return nein("Unvollständig.");
   const personen = new Map((altM.personen || []).filter(Boolean).map((p) => [String(p.id), p]));
@@ -2485,7 +2726,8 @@ export function einheitZusammen(altM, neuM, sitzung) {
   for (const feld of reihenfolge) {
     if (!felder.has(feld)) continue;
     const a = altM[feld], n = neuM[feld];
-    if (gleich(a, n)) continue;
+    /* W13 L-1-Rest D/E: Mitgeschickte verborgene Tageszuordnungen werden beurteilt, auch wenn das Feld gleich aussieht. */
+    if (gleich(a, n) && !(feld === "einsatzbereiche" && einsatzVerborgen && einsatzVerborgen.size)) continue;
 
     switch (feld) {
       /* --- Der Plan: Tag für Tag, Person für Person --- */
@@ -2533,11 +2775,15 @@ export function einheitZusammen(altM, neuM, sitzung) {
              Bereichs am Tag oder aus dem Springerpool. Fremde Einträge hat die Rückfüllung schon wieder eingesetzt. --- */
       case "einsatzbereiche": {
         const pool = new Set((altM.einheiten || []).filter((x) => x && x.pool).map((x) => String(x.id)));
-        const urteil = einsatzbereicheSchicht(a, n, { eigene: String(eigene), personErlaubt: (pid, tag) => {
+        const bekannteEinheiten = new Set((altM.einheiten || []).filter(Boolean).map((x) => String(x.id)));
+        /* Wie die Sicht (Fall B): eigener Bereich, Springer und Pool am Tag. */
+        const zeigeAnders = (pid, tag) => {
           const p = personen.get(String(pid));
-          if (!p || !eigeneNutzbar) return false;
-          return imBereich(pid, tag) || p.springer === true || pool.has(String(einheitAm(p, tag)));
-        } });
+          return !!p && (imBereich(pid, tag) || p.springer === true || pool.has(String(einheitAm(p, tag))));
+        };
+        const urteil = einsatzbereicheSchicht(a, n, { eigene: String(eigene), ab: heuteBerlin(), zeigeAnders,
+          verborgen: einsatzVerborgen, bekannt: (eid) => bekannteEinheiten.has(String(eid)),
+          personErlaubt: (pid, tag) => eigeneNutzbar && zeigeAnders(pid, tag) });
         if (urteil.ok === false) return nein(urteil.grund);
         aus.einsatzbereiche = urteil.plan;
         break;
@@ -2574,13 +2820,20 @@ export function einheitZusammen(altM, neuM, sitzung) {
         if (!eigeneNutzbar) return nein("Ohne eigenen Bereich (oder im Pool) kein Dienstbucheintrag.");
         const r = anhaengen(feld, a, n, { neuerEintrag: (e) => {
           if (typeof e.datum !== "string" || !TAG.test(e.datum)) return null;
-          if (!["uebergabe", "vorkommnis", "hinweis"].includes(e.art)) return null;
+          /* L-21 (W10): dasselbe Datumsfenster wie im Vollweg (dienstbuchVoll). */
+          const zurueck = tageZurueck(heuteBerlin(), e.datum);
+          if (!(zurueck >= 0 && zurueck <= DIENSTBUCH_RUECKTAGE)) return null;
+          if (!DIENSTBUCH_ARTEN.includes(e.art)) return null;
           if (typeof e.text !== "string" || !e.text.trim() || e.text.length > ANMERKUNG_MAX) return null;
+          /* M-8: eine Berichtigung nur mit Bezug auf einen Eintrag der eigenen Einheit. */
+          const berichtigung = e.art === "berichtigung";
+          if (berichtigung && !(kennungGueltig(e.bezug) && (Array.isArray(a) ? a : [])
+            .some((x) => x && String(x.id) === String(e.bezug) && String(x.einheitId) === String(eigene)))) return null;
           return { id: e.id, datum: e.datum, art: e.art, text: e.text,
             zeit: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }),
-            durch: meinName, vonId: ich.id, einheitId: eigene };
+            durch: meinName, vonId: ich.id, einheitId: eigene, ...(berichtigung ? { bezug: String(e.bezug) } : {}) };
         } });
-        if (r.grund) return nein(r.grund);
+        if (r.grund) return nein(dienstbuchGrund(r.grund));   // I-1: feste Codes auch auf dem SV-Weg
         aus.dienstbuch = r.liste;
         break;
       }
@@ -2593,14 +2846,15 @@ export function einheitZusammen(altM, neuM, sitzung) {
         const dienste = new Set((altM.dienstarten || []).filter(Boolean).map((d) => String(d.id)));
         const vorhanden = new Set((Array.isArray(a) ? a : []).filter((u) => u && typeof u === "object").map(uebergabeSchluessel));
         const textFeld = (t) => t === undefined || t === null || (typeof t === "string" && t.length <= ANMERKUNG_MAX);
-        const r = anhaengen(feld, a, n, {
+        /* E-11: keine Kürzung — eine abgeschlossene Übergabe verschwindet auch nicht vom Listenende. */
+        const r = anhaengen(feld, a, n, { kuerzen: false,
           neuerEintrag: (e) => {
             if (typeof e.datum !== "string" || !TAG.test(e.datum) || !dienste.has(String(e.dienstId))) return null;
             if (typeof e.lage !== "string" || !e.lage.trim()) return null;
             if (![e.lage, e.offen, e.vorkommnis, e.material].every(textFeld)) return null;
             const s = { id: e.id, datum: e.datum, dienstId: e.dienstId, einheitId: eigene,
               lage: e.lage, offen: e.offen || "", vorkommnis: e.vorkommnis || "", material: e.material || "",
-              von: meinName, an: typeof e.an === "string" && e.an.length <= 200 ? e.an : null, zeit: jetztText(),
+              von: meinName, an: folgeDienstName(altM, e.dienstId), zeit: jetztText(),
               personen: (Array.isArray(e.personen) ? e.personen : []).filter((x) => personen.has(String(x))).slice(0, 500),
               ergaenzungen: [] };
             const k = uebergabeSchluessel(s);
@@ -2608,21 +2862,9 @@ export function einheitZusammen(altM, neuM, sitzung) {
             vorhanden.add(k);
             return s;
           },
-          aenderung: (vorher, e) => {
-            if (!eintragDerEinheit(vorher, eigene)) return null;
-            if (!gleich(ohne(vorher, ["ergaenzungen"]), ohne(e, ["ergaenzungen"]))) return null;
-            const alt = Array.isArray(vorher.ergaenzungen) ? vorher.ergaenzungen : [];
-            const neu = Array.isArray(e.ergaenzungen) ? e.ergaenzungen : [];
-            if (neu.length <= alt.length || !gleich(neu.slice(0, alt.length), alt)) return null;
-            const dazu = [];
-            for (const x of neu.slice(alt.length)) {
-              if (!x || typeof x.text !== "string" || !x.text.trim() || x.text.length > ANMERKUNG_MAX) return null;
-              dazu.push({ zeit: jetztText(), von: meinName, text: x.text });
-            }
-            return { ...vorher, ergaenzungen: [...alt, ...dazu] };
-          },
+          aenderung: (vorher, e) => (eintragDerEinheit(vorher, eigene) ? ergaenzungenAnhaengen(vorher, e, meinName) : null),
         });
-        if (r.grund) return nein(r.grund);
+        if (r.grund) return nein(unveraenderlichGrund(r.grund));
         aus.uebergaben = r.liste;
         break;
       }

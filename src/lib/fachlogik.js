@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { branchenListe } from "../../server/lib/branchen.mjs";
 import { uid, n1, eur, zahl, n2, sgn } from "./format.js";
-import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm } from "../../server/lib/fachpruefung.mjs";
+import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell } from "../../server/lib/fachpruefung.mjs";
 import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
@@ -1874,12 +1874,19 @@ export const laenderImBetrieb = (m) => [...new Set([m.bundesland, ...((m.standor
    Wochentage) — steht seit WP-22 in server/lib/fachpruefung.mjs, damit der
    Server dieselben Tage rechnet. */
 
-/** Wie viele Dienste je Zyklus leistet die Person tatsächlich? */
-export function teilzeitProfil(m, p) {
-  const gesamt = m.zyklus.tage.filter((t) => t && t !== "-").length;
+/**
+ * Wie viele Dienste je Zyklus leistet die Person tatsächlich (am Tag `tag`, Vorgabe heute)?
+ * Mit eigenem Schichtmodell unter der Planwirkung (ab dem Stichtag) zählt der Modellzyklus; eine Quote dünnt ihn nicht
+ * aus (P2-28 Variante B: das Modell ist die Teilzeit) — `modell` nennt dann das Modell. Sonst wie bisher über m.zyklus.
+ */
+export function teilzeitProfil(m, p, tag = heute()) {
   const soll = m.einstellungen.sollWochenstunden || 40;
   const quote = Math.max(0.05, Math.min(1, (p.wochenstunden || soll) / soll));
   const tz = p.teilzeit;
+  const im = teilzeitImModell(m, p, tag);
+  if (im) return { teilzeit: !!(tz && tz.aktiv), ...(tz && tz.aktiv ? { modus: tz.modus === "wochentage" ? "wochentage" : "quote" } : {}),
+    quote: tz && tz.aktiv ? quote : 1, modell: im.modell, gesamt: im.gesamt, dienste: im.dienste };
+  const gesamt = m.zyklus.tage.filter((t) => t && t !== "-").length;
   if (!tz || !tz.aktiv) return { teilzeit: false, quote: 1, dienste: gesamt, gesamt };
   if (tz.modus === "wochentage")
     return { teilzeit: true, modus: "wochentage", quote, gesamt,
@@ -3344,15 +3351,6 @@ export function bereitschaftHinweise(da) {
         + "arbeitszeitrechtliche Bewertung hängt — ohne sie lässt sich die Form nicht belegen." });
 
   return aus;
-}
-
-/** Dauer eines geteilten Dienstes: beide Abschnitte ohne die Lücke dazwischen. */
-export function geteilteDauer(da) {
-  if (!da.zweiterAbschnitt) return dauer(da);
-  const a = dauer(da);
-  const zw = da.zweiterAbschnitt;
-  let b = toMin(zw.ende) - toMin(zw.start); if (b <= 0) b += 1440;
-  return Math.round((a + b / 60) * 100) / 100;
 }
 
 /* --------------------- Mehrstufige Genehmigung --------------------------- */

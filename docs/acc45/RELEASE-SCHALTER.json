@@ -14,6 +14,18 @@
       "klasse": "schalter-aus",
       "quelle": "BEREITSTELLUNG.md 5.8"
     },
+    "CENTRIC_KONTAKTFORMULAR": {
+      "klasse": "schalter-aus",
+      "quelle": "server/funktionen/kontakt.mjs (E-10; Rechtsfreigabe der Datenschutzerklärung offen, docs/acc45/E10-KONTAKTFORMULAR.md)"
+    },
+    "CENTRIC_KONTAKT_POSTFACH": {
+      "klasse": "konfiguration",
+      "quelle": "server/funktionen/kontakt.mjs (Empfangspostfach des Kontaktformulars; ohne gültigen Wert 503)"
+    },
+    "CENTRIC_KONTAKT_HERKUNFT": {
+      "klasse": "konfiguration",
+      "quelle": "server/funktionen/kontakt.mjs (erlaubte Origin des Kontaktformulars; Vorgabe https://centric-dienstplanung.de)"
+    },
     "CENTRIC_TEILSPEICHERUNG": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
@@ -42,6 +54,14 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (IMP-6-Planwirkung, #429; nur genau true)"
     },
+    "CENTRIC_WACHBUCH_NACHTRAG_ALT": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (Wachbuch-Nachtrag zu Einträgen älter als gestern; nur genau true; bis zur Betreiberbestätigung AUS)"
+    },
+    "CENTRIC_WACHBUCH_NACHTRAG_TAGE": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/schalter.mjs (Tage zurück, ganze Zahl 2–31, sonst Vorgabe 7; wirkt nur mit CENTRIC_WACHBUCH_NACHTRAG_ALT)"
+    },
     "CENTRIC_SCHICHTMODELL_WIRKUNG_AB": {
       "klasse": "konfiguration",
       "quelle": "server/lib/schalter.mjs (Stichtag der Planwirkung, P2-27 B; JJJJ-MM-TT; ohne gültigen Wert wirkt CENTRIC_SCHICHTMODELL_WIRKUNG nicht)"
@@ -61,6 +81,10 @@
     "CENTRIC_TESTRAUM_MAIL": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/testraum.mjs (ja)"
+    },
+    "CENTRIC_PROBECONTAINER": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/gesund.mjs (ja; nur Kennung für werkzeug/mailprobe-funktionen.py, nie in der Produktion)"
     },
     "CENTRIC_ZUSTELL_SPERREN_AUFHEBEN": {
       "klasse": "schalter-aus",

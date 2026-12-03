@@ -303,3 +303,125 @@ test("Telefon-Navigation: Menü öffnet, Escape schließt und fokussiert den Kno
   await expect(ersterLink).toBeHidden();
   await expect(burger).toBeFocused();
 });
+
+/* ---------- E-10: Kontaktformular im Serverweg (CENTRIC_WEBSITE_KONTAKT=server) ----------
+   Eigener Bau in einen eigenen Temp-Ordner; /api/kontakt und /api/kontakt/marke beantwortet page.route (kein Server,
+   keine Mail). Geprüft bei 390 und 1280 px: Gestalt ohne Seitenscroll, axe hell und dunkel, Prüfung im Browser mit
+   Fokus auf das erste fehlerhafte Feld, Erfolg, Feldfehler des Servers, Versandfehler mit Ausweichadresse, Honigtopf
+   außerhalb der Tastaturfolge, Datenschutzerklärung Abschnitt 4 in der neuen Fassung (Entwurf). */
+test.describe("E-10 Kontaktformular (Serverweg)", () => {
+  let kWurzel = null;
+  let kServer = null;
+  test.beforeAll(async () => {
+    if (MODUS !== "lauf") return;
+    kWurzel = websiteBauen(PY, undefined, { CENTRIC_WEBSITE_KONTAKT: "server" });
+    kServer = await websiteServer(kWurzel);
+  });
+  test.afterAll(async () => {
+    if (kServer) await kServer.schliessen();
+    if (kWurzel) rmSync(kWurzel, { recursive: true, force: true });
+  });
+
+  async function oeffnen(page, breite, antwort = { status: 200, body: { ok: true, hinweis: "Vielen Dank. Ihre Anfrage ist bei uns angekommen." } }) {
+    const gesendet = [];
+    await page.route("**/api/kontakt/marke", (r) => r.fulfill({ status: 200, contentType: "application/json",
+      body: JSON.stringify({ ok: true, marke: "1764750000000.0123456789abcdef." + "a".repeat(64) }) }));
+    await page.route("**/api/kontakt", (r) => { gesendet.push(JSON.parse(r.request().postData() || "{}"));
+      /* antwort.roh: keine JSON-Antwort, wie sie Caddy aus handle_errors liefert (413, 502 als HTML). */
+      return r.fulfill(antwort.roh !== undefined ? { status: antwort.status, contentType: "text/html", body: antwort.roh }
+        : { status: antwort.status, contentType: "application/json", body: JSON.stringify(antwort.body) }); });
+    await page.setViewportSize({ width: breite, height: WEB_HOEHE });
+    await page.goto(`${kServer.url}/kontakt.html`, { waitUntil: "load" });
+    return gesendet;
+  }
+  const ausfuellen = async (page) => {
+    await page.locator("#k-name").fill("Rina Probe");
+    await page.locator("#k-mail").fill("rina@example.org");
+    await page.locator("#k-text").fill("Wir planen vierzig Personen im Wechseldienst.");
+    await page.locator("#k-ds").check();
+  };
+
+  for (const breite of [390, 1280]) {
+    test(`${breite} px: Gestalt, axe hell/dunkel, Honigtopf außerhalb der Tastaturfolge`, async ({ page }) => {
+      await oeffnen(page, breite);
+      await expect(page.locator("#kform")).toHaveAttribute("data-kontakt-ziel", "/api/kontakt");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), "Seitenscroll").toBe(false);
+      await expect(page.locator(".k-honig")).toHaveAttribute("aria-hidden", "true");
+      await expect(page.locator("#k-website")).toHaveAttribute("tabindex", "-1");
+      for (const schema of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme: schema });
+        await page.addScriptTag({ content: AXE_QUELLE });
+        const erg = await axeLaufen(page);
+        expect(axeBefunde(erg), `axe ${schema}`).toEqual([]);
+      }
+      for (const id of ["#k-name", "#k-mail", "#k-text"]) {
+        expect((await page.locator(id).boundingBox()).height, `${id} Zielhöhe`).toBeGreaterThanOrEqual(24);
+      }
+      const wahl = page.locator(".k-wahl .check").first();
+      expect((await wahl.boundingBox()).height, "Auswahl der Anfrageart: Trefferfläche").toBeGreaterThanOrEqual(24);
+    });
+  }
+
+  test("leer senden: Hinweise am Feld, Fokus auf das erste, nichts gesendet; Vorführung verlangt den Betrieb", async ({ page }) => {
+    const gesendet = await oeffnen(page, 390);
+    await page.getByRole("button", { name: "Anfrage senden" }).click();
+    await expect(page.locator("#k-hinweis")).toHaveText("Bitte prüfen Sie die markierten Felder.");
+    for (const id of ["#k-name", "#k-mail", "#k-text", "#k-ds"]) await expect(page.locator(id), id).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("#k-name")).toBeFocused();
+    await expect(page.locator("#k-name-fehler")).toHaveText(/Namen/);
+    await page.locator("#k-art-vorfuehrung").check();
+    await expect(page.locator("#k-termin")).toBeVisible();
+    await ausfuellen(page);
+    await page.getByRole("button", { name: "Anfrage senden" }).click();
+    await expect(page.locator("#k-betrieb")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("#k-text")).not.toHaveAttribute("aria-invalid", "true");
+    expect(gesendet).toEqual([]);
+  });
+
+  test("Erfolg: sendet Marke, leeren Honigtopf und die Angaben; Meldung, Formular geleert", async ({ page }) => {
+    const gesendet = await oeffnen(page, 1280);
+    await ausfuellen(page);
+    await page.getByRole("button", { name: "Anfrage senden" }).click();
+    await expect(page.locator("#k-hinweis")).toHaveText(/Vielen Dank/, { timeout: 15000 });
+    await expect(page.locator("#k-hinweis")).toBeFocused();
+    expect(gesendet).toHaveLength(1);
+    expect(gesendet[0]).toMatchObject({ anliegen: "kontakt", name: "Rina Probe", mail: "rina@example.org", website: "", einwilligung: true });
+    expect(gesendet[0].marke).toMatch(/^\d+\.[0-9a-f]{16}\.[0-9a-f]{64}$/);
+    await expect(page.locator("#k-name")).toHaveValue("");
+  });
+
+  test("Feldfehler des Servers erscheinen am Feld; Versandfehler nennt die Adresse", async ({ page }) => {
+    await oeffnen(page, 390, { status: 400, body: { ok: false, fehler: "eingabe", hinweis: "Bitte prüfen Sie die markierten Felder.",
+      felder: { mail: "Bitte geben Sie eine gültige E-Mail-Adresse an." } } });
+    await ausfuellen(page);
+    await page.getByRole("button", { name: "Anfrage senden" }).click();
+    await expect(page.locator("#k-mail")).toHaveAttribute("aria-invalid", "true", { timeout: 15000 });
+    await expect(page.locator("#k-mail-fehler")).toHaveText(/gültige E-Mail/);
+    await page.unrouteAll();
+    await oeffnen(page, 390, { status: 502, body: { ok: false, fehler: "versand", hinweis: "Ihre Anfrage konnte gerade nicht zugestellt werden." } });
+    await ausfuellen(page);
+    await page.getByRole("button", { name: "Anfrage senden" }).click();
+    await expect(page.locator("#k-hinweis")).toHaveText(/nicht zugestellt.*info@centric-dienstplanung\.de/, { timeout: 15000 });
+    await expect(page.getByRole("button", { name: "Anfrage senden" })).toBeEnabled();
+  });
+
+  /* Review W13, I-2: Antworten ohne JSON (413 bzw. 502 aus Caddys handle_errors) gelten als Versandfehler mit Adresse. */
+  for (const status of [413, 502]) {
+    test(`Antwort ${status} ohne JSON (Fehlerseite des Proxys): Hinweis mit der Adresse, Knopf wieder frei`, async ({ page }) => {
+      await oeffnen(page, 390, { status, roh: "<!doctype html><title>Fehler</title><h1>Fehler</h1>" });
+      await ausfuellen(page);
+      await page.getByRole("button", { name: "Anfrage senden" }).click();
+      await expect(page.locator("#k-hinweis")).toHaveText(/nicht gesendet werden.*info@centric-dienstplanung\.de/, { timeout: 15000 });
+      await expect(page.locator("#k-hinweis")).toHaveClass(/fehler/);
+      await expect(page.getByRole("button", { name: "Anfrage senden" })).toBeEnabled();
+      await expect(page.locator("#k-name")).toHaveValue("Rina Probe");
+    });
+  }
+
+  test("Datenschutzerklärung: Abschnitt 4 in der neuen Fassung (Entwurf), Anker #kontakt", async ({ page }) => {
+    await page.goto(`${kServer.url}/datenschutz.html`, { waitUntil: "load" });
+    await expect(page.locator("#kontakt")).toHaveText("4. Kontaktaufnahme und Kontaktformular");
+    await expect(page.locator(".recht")).toContainText("nach 30 Tagen gelöscht");
+    await expect(page.locator(".recht")).not.toContainText("überträgt keine Daten an uns");
+  });
+});

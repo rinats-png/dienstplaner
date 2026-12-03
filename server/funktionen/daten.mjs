@@ -15,6 +15,7 @@ import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, struk
 import { pruefeGestalt, schrumpfung, SICHERUNGSSCHWELLE, mandantenKennungenGeprueft, uebergabenAngleichen,
   personenAngleichen, personenFehler, dienstartenFehler, dienstartenAngleichen, kalendertagFehler, erfassungPauseFehler } from "../lib/gestalt.mjs";
 import { einheitenBedarfAngleichen, einheitenBedarfFehler } from "../lib/einheitsbedarf.mjs";
+import { einsatzbereicheAngleichen } from "../lib/einsatzbereiche.mjs";
 import { ablageSchluessel, altHash } from "../lib/codes.mjs";
 import { betreiberZweifaktor, betreiberFaktorFrisch, rollenZweifaktor, zweifaktorRolle, merkenErlaubt,
   rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
@@ -26,7 +27,9 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
-import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam, schichtmodellWirkungAb } from "../lib/schalter.mjs";
+import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
+  wachbuchNachtragAltAn, wachbuchNachtragRuecktage } from "../lib/schalter.mjs";
+import { wirkungsbeginnServer } from "../lib/schichtmodell-sperre.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
 import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen } from "../lib/schichtfolge-teilrollen.mjs";
@@ -34,10 +37,10 @@ import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, absch
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionen, sichtBetrieb, beruehrteVersionen, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
-  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR } from "../lib/bestand.mjs";
+  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
 import { personalnummerKonflikt, personalnummerText } from "../lib/personalnummer.mjs";
-import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER } from "../lib/regelwerk.mjs";
+import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER, eintragFestFehler } from "../lib/regelwerk.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
 import { stempelZiel, geplanterDienst, heuteBerlin, uhrzeitBerlin, startZuordenbar, tagePlus,
   offenSeitMinuten, langerDienstGrenze, stempelEreignis, ereignisFinden, OFFLINE_PRUEF_MARKIERUNGEN,
@@ -68,7 +71,8 @@ import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBerein
 import { auskunftBauen, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE } from "../lib/branchenmodule.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
-import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT } from "../lib/modul-bereichsplan.mjs";
+import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
+  bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
 import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
 import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
@@ -361,6 +365,21 @@ export default async (req, context) => {
   }
   return a;
 };
+
+/* M-6 (E-9, schichtmodell-sperre.mjs): Die erste Anfrage GET /api/bestand eines Raums unter Planwirkung ist die erste
+   Beobachtung — vor dem Lesen schreibt der Server den Wirkungsbeginn je Betrieb fest. Räume, in denen jeder Betrieb
+   seinen Wert hat, merkt sich der Prozess (nur eine Abkürzung: Neue Betriebe und Rücksicherungen schreiben ihn im
+   Schreibweg fest). Scheitert das Festschreiben, bleibt der Betrieb gesperrt (keine Wirkung) und der nächste Abruf
+   versucht es erneut. @returns {Promise<boolean>} ob geschrieben wurde */
+const wirkungBeobachtet = new Set();
+async function wirkungsbeginnBeobachtenEinmal(store, raum) {
+  if (wirkungBeobachtet.has(raum)) return false;
+  try {
+    const r = await wirkungsbeginnBeobachten(store, raum);
+    if (!r.offen) wirkungBeobachtet.add(raum);
+    return r.geschrieben === true;
+  } catch { return false; }
+}
 
 async function behandeln(req, context, ctx) {
   const url = new URL(req.url);
@@ -911,9 +930,10 @@ async function behandeln(req, context, ctx) {
       let neuerBestand = angeglichen && Array.isArray(angeglichen.mandanten)
         ? { ...angeglichen, mandanten: angeglichen.mandanten.map((x) => {
           if (!x || typeof x !== "object") return x;
-          /* Ebenso die Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2, nur die Server-Aktion planer-aktion.mjs). */
-          const { monatsabschluss: _ma, istEingefroren: _ie, planerRueckgaengig: _pr, ...rest } = x;
-          void _ma; void _ie; void _pr;
+          /* Ebenso die Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2, nur die Server-Aktion planer-aktion.mjs)
+             und der Wirkungsbeginn der Schichtmodelle (E-9, nur der Server schreibt ihn fest: schichtmodell-sperre.mjs). */
+          const { monatsabschluss: _ma, istEingefroren: _ie, planerRueckgaengig: _pr, schichtmodellWirkungAb: _wa, ...rest } = x;
+          void _ma; void _ie; void _pr; void _wa;
           return rest;
         }) }
         : angeglichen;
@@ -1559,6 +1579,8 @@ async function behandeln(req, context, ctx) {
       const bg = await bremse("lesen-raum", kennungRaum(s.bestand), undefined,
         { versuche: lesenGrenze(raumBytes.get(String(s.bestand))?.bytes) });
       if (!bg.frei) return zuVielAntwort(bg.wartet);
+      if (schichtmodellWirkungWirksam() && s.rolle !== "betreiber" && !s.nurSicherung
+        && await wirkungsbeginnBeobachtenEinmal(store, s.bestand)) bestandGelesen = undefined;   // M-6: frisch lesen
       const mit = await bestandJetzt();
       if (mit) groesseMerken(s.bestand, mit.bestand);
       const bytesG = mit ? bytesMerken(s.bestand, mit) : null;
@@ -1583,6 +1605,8 @@ async function behandeln(req, context, ctx) {
           ? { format: TEILWEG_FORMAT, epoche: mit.epoche, versionen: teileVersionen(sichtG, roh.id) } : undefined;
       })() : undefined;
       return antwort({ bestand: sichtG, etag: mit.stand, ...(teileG ? { teile: teileG } : {}),
+        /* Wachbuch: Nachträge zu älteren Einträgen — nur bei an (Schalter, Vorgabe AUS), damit die Oberfläche das Fenster kennt. */
+        ...(wachbuchNachtragAltAn() ? { wachbuchNachtragTage: wachbuchNachtragRuecktage() } : {}),
         rolle: s.rolle, person: s.person, betrieb: s.betrieb, name: s.name,
         einheit: s.einheit ?? null, demo: s.demo === true, schreiben: schreibumfang(s.rolle), inhaber: stempelInhaber(s),
         /* WP-48 Frühwarnung: nur Leitung/Planer/Betreiber, nur der eigene Raum, nur Prozent und Ja/Nein. */
@@ -1596,7 +1620,9 @@ async function behandeln(req, context, ctx) {
            rechte.mjs). Teilsichten (Beschäftigte, Schichtverantwortung, Betriebsrat) rechneten sonst für andere still das
            Betriebsmodell (Q4/Q5); sie bekommen stattdessen den vom Server gerechneten Dienst (unten). */
         ...(schichtmodellWirkungWirksam() && vollsichtSchichtmodelle(s.rolle)
-          ? { schichtmodellWirkung: true, schichtmodellWirkungAb: schichtmodellWirkungAb() } : {}),   // P2-27: Stichtag mit
+          /* P2-27/E-9/M-6: der festgeschriebene Wirkungsbeginn des eigenen Betriebs; ohne ihn null — die Oberfläche
+             schaltet die Wirkung dann nicht ein (je Betrieb fail-closed, schichtmodell-sperre.mjs). */
+          ? { schichtmodellWirkung: true, schichtmodellWirkungAb: wirkungsbeginnServer(eigenerMandant(angeglichenG, s)) || null } : {}),
         /* Teilrollen (Vorbedingung 1 vor AN): der vom Server gerechnete Dienst der Personen ihrer Sicht, nie Modelle oder
            Zuordnungen anderer (lib/schichtfolge-teilrollen.mjs). AUS: keine Angabe. */
         ...(() => {
@@ -1930,7 +1956,9 @@ async function behandeln(req, context, ctx) {
         if (zuSchreiben.verweigert) {
           await protokoll("schreiben", ks, "abgewiesen", zuSchreiben.verweigert, wer);
           /* Stabiler Code, wo die Rechtekette einen setzt (Schichtmodelle: SCHICHTMODELL_…); sonst wie bisher ohne. */
-          return antwort({ fehler: zuSchreiben.code === REGEL_SPERRE_CODE ? REGEL_SPERRE_FEHLER : "Keine Schreibberechtigung.",
+          /* W1-Livelauf: ein fester Eintrag (Übergabe, Dienstbuch) ist kein Rechtefehler — eigener `fehler`, Code bleibt. */
+          return antwort({ fehler: zuSchreiben.code === REGEL_SPERRE_CODE ? REGEL_SPERRE_FEHLER
+            : eintragFestFehler(zuSchreiben.code) || "Keine Schreibberechtigung.",
             text: zuSchreiben.verweigert, ...(typeof zuSchreiben.code === "string" ? { code: zuSchreiben.code } : {}) }, 403);
         }
         /* MODINERT-L4 (Audit Modul-inert 2026-11-24, G9): `rechnungen` übernimmt die Rechtezusammenführung für den
@@ -1967,6 +1995,8 @@ async function behandeln(req, context, ctx) {
         /* Bedarf je Einheit (E-15): fehlt er an einer gespeicherten Einheit (oder null), bleibt der gespeicherte Stand;
            neu oder geändert muss er gültig sein (einheitsbedarf.mjs). Voll- und Teilweg, nach der Rechteprüfung. */
         einheitenBedarfAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null);
+        /* Tageszuordnung (E-15, W10 H-2): fehlt das Feld ganz oder ist es null, bleibt der gespeicherte Stand. */
+        einsatzbereicheAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null);
         const ebS = einheitenBedarfFehler(zuSchreiben, jetzt ? jetzt.bestand : null);
         if (ebS) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${ebS.grund}`, wer);
@@ -3010,7 +3040,8 @@ async function behandeln(req, context, ctx) {
         const mW = eigenerMandant(mitW.bestand, s);
         if (!mW) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
         const r = wachbuchAnhaengen(mW, { personId: s.person, rolle: s.rolle, demo: demoW }, rumpf,
-          { jetzt: new Date().toISOString(), id: `wb-${randomBytes(9).toString("base64url")}`, heute: heuteBerlin(), liste: BRANCHENMODULE });
+          { jetzt: new Date().toISOString(), id: `wb-${randomBytes(9).toString("base64url")}`, heute: heuteBerlin(), liste: BRANCHENMODULE,
+            nachtragRuecktage: wachbuchNachtragRuecktage() });
         if ("status" in r) {
           await protokoll("schreiben", kW, "abgewiesen", `Wachbuch: ${r.code}`, wer);
           return antwort({ fehler: r.grund, code: r.code }, r.status);
@@ -3303,10 +3334,25 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kA, "abgewiesen", "Bereichsprotokoll archivieren: Modul wirkt nicht", wer);
           return antwort({ fehler: "Archivieren geht nur, solange der Bereichsplan im Betrieb wirkt (gebucht, verfügbar, eingeschaltet)." }, 403);
         }
-        const rA = await bereichsprotokollArchivieren(mA.einstellungen, rumpf, { am: new Date().toISOString(), von: s.person ?? null,
-          freigegeben: ARCHIV_ENTFERNEN_FREIGEGEBEN });
+        /* E-2 (2026-12-03, vorbereitet): Vier-Augen-Ablauf über `schritt` — antrag (Leitung), bestaetigung (eine ZWEITE Leitung),
+           zurueckziehen. Erreichbar nur nach der Sperre oben (ausgeliefert 423). Ohne `schritt` nach einer Freigabe: Vier-Augen-Pflicht. */
+        const schritt = rumpf && typeof rumpf === "object" ? rumpf.schritt : undefined;
+        const amA = new Date().toISOString();
+        const rumpfOhne = rumpf && typeof rumpf === "object" ? Object.fromEntries(Object.entries(rumpf).filter(([k]) => k !== "schritt")) : rumpf;
+        const rA = schritt === "antrag"
+          ? await bereichsArchivBeantragen(mA.einstellungen, rumpfOhne, { am: amA, von: s.person ?? null, id: `aa-${randomBytes(9).toString("base64url")}`,
+            freigegeben: ARCHIV_ENTFERNEN_FREIGEGEBEN })
+          : schritt === "bestaetigung"
+            ? await bereichsArchivBestaetigen(mA.einstellungen, rumpfOhne, { am: amA, von: s.person ?? null, freigegeben: ARCHIV_ENTFERNEN_FREIGEGEBEN })
+            : schritt === "zurueckziehen"
+              ? bereichsArchivZurueckziehen(mA.einstellungen, rumpfOhne)
+              : schritt !== undefined
+                ? { status: 400, grund: "Unbekannter Schritt." }
+                : ARCHIV_VIER_AUGEN_PFLICHT === true
+                  ? { status: 409, code: "archiv-vier-augen-pflicht", grund: "Das Entfernen braucht einen Antrag und die Bestätigung durch eine zweite Person. Nichts entfernt." }
+                  : await bereichsprotokollArchivieren(mA.einstellungen, rumpf, { am: amA, von: s.person ?? null, freigegeben: ARCHIV_ENTFERNEN_FREIGEGEBEN });
         if ("status" in rA) {
-          await protokoll("schreiben", kA, "abgewiesen", `Bereichsprotokoll archivieren: ${rA.status}`, wer);
+          await protokoll("schreiben", kA, "abgewiesen", `Bereichsprotokoll archivieren${schritt ? ` (${String(schritt).slice(0, 20)})` : ""}: ${rA.status}`, wer);
           return antwort({ ...(rA.code ? { ok: false, code: rA.code } : {}), fehler: rA.grund }, rA.status);   // 423 gleich geformt wie oben
         }
         const ergA = await bestandSchreiben(store, s.bestand,
@@ -3317,7 +3363,11 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts archiviert — bitte neu exportieren." }, 409);
         }
         /* Spur nur mit der Zahl (WP-14b M1): keine Person, kein Tag, kein Bereich. */
-        await protokoll("schreiben", kA, "erfolg", `Branchenmodul bereichsplan: ${rA.vermerk.anzahl} Einträge des Änderungsprotokolls nach Export archiviert`, wer);
+        if (!("vermerk" in rA)) {
+          await protokoll("schreiben", kA, "erfolg", `Branchenmodul bereichsplan: Archivantrag ${schritt === "antrag" ? "gestellt" : "zurückgezogen"}`, wer);
+          return antwort({ ok: true, ...("antrag" in rA ? { antrag: rA.antrag } : {}), etag: ergA.stand || null });
+        }
+        await protokoll("schreiben", kA, "erfolg", `Branchenmodul bereichsplan: ${rA.vermerk.anzahl} Einträge des Änderungsprotokolls nach Export archiviert${rA.vermerk.vierAugen ? " (vier Augen)" : ""}`, wer);
         return antwort({ ok: true, archiviert: rA.vermerk.anzahl, vermerk: rA.vermerk, etag: ergA.stand || null });
       });
     }
@@ -3953,6 +4003,10 @@ async function behandeln(req, context, ctx) {
           return { ende: antwort({ fehler: "Wiederherstellung nicht möglich.", text: w.verweigert }, w.status) };
         }
         w.bestand = personenAngleichen(uebergabenAngleichen(w.bestand));
+        /* E-15, W10 H-2: Eine Sicherung ohne Bedarf je Einheit oder ohne Tageszuordnung (älter als E-15) löscht den
+           heutigen Stand nicht still; ausdrücklich Geleertes steht in der Sicherung als {} und kommt so zurück. */
+        einheitenBedarfAngleichen(w.bestand, jetztGelesen.bestand);
+        einsatzbereicheAngleichen(w.bestand, jetztGelesen.bestand, { nurBekannte: true });
         const form = pruefeGestalt(w.bestand, { vorher: jetztGelesen.bestand });
         if (!form.ok)
           return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: form.grund }, 422) };

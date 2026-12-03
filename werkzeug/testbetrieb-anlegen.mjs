@@ -28,8 +28,12 @@
    einem Prozess; läuft er noch, bricht das Werkzeug ab):
 
      docker compose -f deploy/compose.yml stop centric-dp-web
-     CENTRIC_DATEN=/pfad/zu/data CENTRIC_PFEFFER=... \
-       node werkzeug/testbetrieb-anlegen.mjs --email adresse@example.org --ersteinrichtung --ja
+     CENTRIC_DATEN=/pfad/zu/data \
+       node --env-file=/opt/apps/centric-dienstplanung/.env \
+       werkzeug/testbetrieb-anlegen.mjs --email adresse@example.org --ersteinrichtung --ja
+
+   Der Pfeffer kommt aus der .env, nie aus der Befehlszeile (Shell-History,
+   Prozessliste); der Pfad davor gilt vorrangig.
      docker compose -f deploy/compose.yml start centric-dp-web
 
    Ausgang: 0 = angelegt, 1 = Fehler/abgelehnt.
@@ -73,6 +77,15 @@ export async function ausfuehren(argv, env = process.env) {
     const { testbetriebFuerAccountAnlegen } = await imp("server/lib/provisionierung.mjs");
     const store = getStore({ name: "centric", consistency: "strong" });
     const sitzungen = getStore({ name: "centric-sitzungen", consistency: "strong" });
+    /* Review W13 L-1: Ist ein Pfeffer gesetzt (Pflicht mit --ersteinrichtung), muss er zum Betrieb passen — geprüft gegen
+       die vorhandenen Faktor-Kapseln, bevor irgendetwas geschrieben wird. */
+    let hinweis = null;
+    if (env.CENTRIC_PFEFFER) {
+      const { pfefferGegenpruefen, NICHT_PRUEFBAR } = await imp("werkzeug/pfeffer-pruefen.mjs");
+      const pp = await pfefferGegenpruefen(store, env.CENTRIC_PFEFFER);
+      if (!pp.ok) return nein(pp.text);
+      if (!pp.pruefbar) hinweis = NICHT_PRUEFBAR;
+    }
     const konto = await accountLesenPerMail(store, email);
     if (!konto || typeof konto.id !== "string") return nein("Zu dieser Adresse gibt es kein Konto. Nichts angelegt.");
     /* Ohne Schalter genau der bisherige Aufruf; mit Schalter ausdrücklich ersteinrichtung: true. */
@@ -80,6 +93,7 @@ export async function ausfuehren(argv, env = process.env) {
       { accountId: konto.id, ...(ersteinrichtung ? { ersteinrichtung: true } : {}) });
     if (!e.ok) return nein(`${e.grund || "abgelehnt"}${e.rollback ? ` (Rückbau: ${e.rollback})` : ""}.`);
     const zeilen = [`Testbetrieb angelegt: Raum ${e.raum}${e.wiederaufgenommen ? " (Vorgang zu Ende gebracht)" : ""}.`];
+    if (hinweis) zeilen.push(hinweis);
     if (e.ersteinrichtung && e.ersteinrichtung.code) {
       zeilen.push("", "Ersteinrichtungscode der Leitung (erscheint nur hier, einmal; nicht per E-Mail schicken):",
         `  ${e.ersteinrichtung.code}`, `  gültig bis ${e.ersteinrichtung.bis}`, "",

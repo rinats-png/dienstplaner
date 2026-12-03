@@ -1,0 +1,194 @@
+/* ==========================================================================
+   KONTAKT — Anfragen aus dem Formular der Website (E-10)
+
+   Betreiberentscheidung E-10 (docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md): Kontaktanfrage und Anfrage einer
+   Produktvorführung, Prüfung am Server, Missbrauchsschutz ohne Drittdienst, datensparsam, Zustellung über den
+   vorhandenen Mailweg an das Postfach des Betreibers. Diese Datei entscheidet über die Eingabe und baut die
+   Nachricht; den HTTP-Weg, die Herkunft und die Bremse regelt server/funktionen/kontakt.mjs.
+
+   Datensparsamkeit: Hier wird nichts gespeichert. Der Inhalt geht genau einmal als Mail an das Postfach und
+   bleibt sonst nur im Arbeitsspeicher dieser Anfrage. Das Protokoll (schutz.mjs, 30 Tage) bekommt nur Art,
+   Herkunftskürzel und Ausgang, nie Name, Adresse oder Text.
+
+   Zeitmarke statt Captcha: GET /api/kontakt/marke gibt eine Marke aus (Zeitpunkt, Zufall und HMAC darüber; sie
+   trägt höchstens eine Mail, siehe Einmalvermerk). Wer sendet,
+   muss sie mitbringen; gilt sie noch nicht (unter MARKE_MINDEST_MS) oder nicht mehr (über MARKE_HOECHST_MS), wird
+   die Anfrage still verworfen. Der Schlüssel ist aus CENTRIC_PFEFFER abgeleitet (eigener Zweck „kontakt-marke“),
+   der Pfeffer selbst wird nicht verwendet und nicht geändert.
+   ========================================================================== */
+
+import { createHmac, timingSafeEqual, createHash, randomBytes } from "node:crypto";
+import { mailBrauchbar } from "./adressen.mjs";
+
+export const ANLIEGEN = Object.freeze({ kontakt: "Kontaktanfrage", vorfuehrung: "Produktvorführung" });
+export const BRANCHEN = Object.freeze(["Sicherheitsdienst", "Pflege", "Klinik", "Industrie und Anlagen", "Andere"]);
+export const GRENZEN = Object.freeze({ name: 100, betrieb: 120, mail: 200, tel: 40, termin: 200, nachricht: 4000 });
+export const NACHRICHT_MIN = 10;
+export const MARKE_MINDEST_MS = 3_000;
+export const MARKE_HOECHST_MS = 2 * 60 * 60 * 1000;
+
+export const HINWEIS_ERFOLG = "Vielen Dank. Ihre Anfrage ist bei uns angekommen; wir melden uns in der Regel innerhalb von zwei Werktagen.";
+export const HINWEIS_VERSAND = "Ihre Anfrage konnte gerade nicht zugestellt werden. Bitte versuchen Sie es in einigen Minuten erneut "
+  + "oder schreiben Sie direkt an info@centric-dienstplanung.de.";
+export const HINWEIS_AUSGELASTET = "Das Kontaktformular nimmt gerade keine weiteren Anfragen an. Bitte versuchen Sie es später "
+  + "erneut oder schreiben Sie direkt an info@centric-dienstplanung.de.";
+export const HINWEIS_AUS ="Das Kontaktformular ist derzeit nicht verfügbar. Bitte schreiben Sie an info@centric-dienstplanung.de.";
+
+const STEUER = new RegExp("[\\u0000-\\u001f\\u007f" + String.fromCharCode(0x2028, 0x2029) + "]");
+const STEUER_AUSSER_ZEILE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/; // eslint-disable-line no-control-regex
+
+/** Einzeilige Angabe: Zeichenkette, getrimmt, ohne Steuerzeichen, höchstens `max` Zeichen. */
+function zeile(wert, max, { pflicht = false, min = 0 } = {}) {
+  if (wert === undefined || wert === null || wert === "") return pflicht ? { fehler: true } : { wert: "" };
+  if (typeof wert !== "string") return { fehler: true };
+  const w = wert.trim();
+  if (STEUER.test(w) || w.length > max || (pflicht && w.length < Math.max(1, min))) return { fehler: true };
+  return { wert: w };
+}
+
+/**
+ * Prüft die Angaben. Gibt entweder `{ ok: true, daten }` mit bereinigten Werten zurück oder `{ ok: false, felder }`
+ * mit je Feld einem Satz, den ein Mensch versteht (dieselben Texte zeigt die Website).
+ * @param {Record<string, unknown>} roh
+ */
+export function pruefen(roh) {
+  const r = roh && typeof roh === "object" ? roh : {};
+  const felder = {};
+  const daten = {};
+  const anliegen = typeof r.anliegen === "string" && Object.hasOwn(ANLIEGEN, r.anliegen) ? r.anliegen : null;
+  if (!anliegen) felder.anliegen = "Bitte wählen Sie, worum es geht.";
+  daten.anliegen = anliegen || "kontakt";
+  const vorf = daten.anliegen === "vorfuehrung";
+
+  const name = zeile(r.name, GRENZEN.name, { pflicht: true, min: 2 });
+  if (name.fehler) felder.name = "Bitte geben Sie Ihren Namen an (2 bis 100 Zeichen).";
+  else daten.name = name.wert;
+
+  const betrieb = zeile(r.betrieb, GRENZEN.betrieb, { pflicht: vorf, min: 2 });
+  if (betrieb.fehler) felder.betrieb = vorf ? "Für eine Vorführung brauchen wir den Namen Ihres Betriebs." : "Der Betriebsname ist zu lang.";
+  else daten.betrieb = betrieb.wert;
+
+  const mail = zeile(r.mail, GRENZEN.mail, { pflicht: true });
+  if (mail.fehler || !mailBrauchbar(mail.wert)) felder.mail = "Bitte geben Sie eine gültige E-Mail-Adresse an.";
+  else daten.mail = mail.wert;
+
+  const tel = zeile(r.tel, GRENZEN.tel);
+  if (tel.fehler || (tel.wert && !/^[+0-9 ()/.-]{5,40}$/.test(tel.wert))) felder.tel = "Bitte nur Ziffern, Leerzeichen und + ( ) / - . verwenden.";
+  else daten.tel = tel.wert;
+
+  if (r.branche === undefined || r.branche === null || r.branche === "") daten.branche = "";
+  else if (typeof r.branche === "string" && BRANCHEN.includes(r.branche)) daten.branche = r.branche;
+  else felder.branche = "Bitte wählen Sie eine Branche aus der Liste.";
+
+  if (r.standorte === undefined || r.standorte === null || r.standorte === "") daten.standorte = null;
+  else {
+    const n = typeof r.standorte === "number" ? r.standorte : (typeof r.standorte === "string" && /^\d{1,4}$/.test(r.standorte.trim()) ? Number(r.standorte) : NaN);
+    if (!Number.isInteger(n) || n < 1 || n > 9999) felder.standorte = "Bitte eine Zahl von 1 bis 9999 angeben.";
+    else daten.standorte = n;
+  }
+
+  const termin = zeile(r.termin, GRENZEN.termin);
+  if (termin.fehler) felder.termin = "Der Terminwunsch ist zu lang (höchstens 200 Zeichen).";
+  else daten.termin = vorf ? termin.wert : "";
+
+  /* Die Nachricht ist mehrzeilig; erlaubt sind Zeilenumbrüche und Tabulatoren, keine anderen Steuerzeichen. */
+  const n = r.nachricht;
+  if (n !== undefined && n !== null && typeof n !== "string") felder.nachricht = "Bitte schreiben Sie Ihr Anliegen in das Textfeld.";
+  else {
+    const t = String(n || "").replace(/\r\n?/g, "\n").trim();
+    if (STEUER_AUSSER_ZEILE.test(t) || t.length > GRENZEN.nachricht) felder.nachricht = `Die Nachricht ist zu lang (höchstens ${GRENZEN.nachricht} Zeichen).`;
+    else if (!vorf && t.length < NACHRICHT_MIN) felder.nachricht = "Bitte beschreiben Sie Ihr Anliegen in mindestens einem kurzen Satz.";
+    else daten.nachricht = t;
+  }
+
+  if (r.einwilligung !== true) felder.einwilligung = "Bitte bestätigen Sie, dass Sie die Datenschutzhinweise gelesen haben.";
+
+  return Object.keys(felder).length ? { ok: false, felder } : { ok: true, daten };
+}
+
+/** Betreff und Text der Mail an das Postfach. Nur aus geprüften Daten (pruefen), daher ohne Steuerzeichen. */
+export function nachrichtBauen(d) {
+  const vorf = d.anliegen === "vorfuehrung";
+  const betreff = vorf ? `Website: Produktvorführung für ${d.betrieb}` : `Website: Kontaktanfrage von ${d.name}`;
+  const zeilen = [
+    `Anliegen: ${ANLIEGEN[d.anliegen]}`,
+    `Name: ${d.name}`,
+    `Betrieb: ${d.betrieb || "—"}`,
+    `Antwort an: ${d.mail}`,
+    `Telefon: ${d.tel || "—"}`,
+    ...(d.branche ? [`Branche: ${d.branche}`] : []),
+    ...(d.standorte ? [`Standorte: ${d.standorte}`] : []),
+    ...(vorf ? [`Terminwunsch: ${d.termin || "—"}`] : []),
+    "",
+    d.nachricht || "—",
+    "",
+    "—",
+    "Gesendet über das Kontaktformular der Website. Die Person hat die Datenschutzhinweise bestätigt.",
+    "CENTRIC speichert diese Anfrage nicht; sie liegt nur in diesem Postfach. Bitte nach Abschluss des Vorgangs löschen,",
+    "soweit keine Aufbewahrungspflicht besteht (Speicher- und Löschregel: docs/legal/KONTAKTFORMULAR-DATENSCHUTZ-ENTWURF.md).",
+  ];
+  return { betreff, text: zeilen.join("\n") };
+}
+
+/* --------------------------------------------------------------------------
+   ZEITMARKE
+   -------------------------------------------------------------------------- */
+
+function markenSchluessel() {
+  const pfeffer = process.env.CENTRIC_PFEFFER;
+  if (!pfeffer) return null;
+  return createHash("sha256").update(`kontakt-marke|${pfeffer}`).digest();
+}
+
+const signatur = (schluessel, zeit, zufall) => createHmac("sha256", schluessel).update(`kontakt|${zeit}|${zufall}`).digest("hex");
+const MARKE_MUSTER = /^(\d{10,16})\.([0-9a-f]{16})\.([0-9a-f]{64})$/;
+
+/** Eine Marke für den Zeitpunkt `zeitMs` (Vorgabe: jetzt): Zeit, Zufall (64 bit, damit zwei Marken derselben
+    Millisekunde verschieden sind) und HMAC über beides. Ohne Pfeffer: null (der Weg antwortet dann 503). */
+export function markeAusstellen(zeitMs = Date.now()) {
+  const k = markenSchluessel();
+  if (!k) return null;
+  const t = Math.floor(zeitMs);
+  const z = randomBytes(8).toString("hex");
+  return `${t}.${z}.${signatur(k, t, z)}`;
+}
+
+/**
+ * @returns {"gut"|"fehlt"|"falsch"|"zu-schnell"|"abgelaufen"|"verbraucht"}
+ */
+export function markePruefen(marke, jetztMs = Date.now()) {
+  if (typeof marke !== "string" || !marke) return "fehlt";
+  const m = MARKE_MUSTER.exec(marke);
+  const k = markenSchluessel();
+  if (!m || !k) return "falsch";
+  const soll = Buffer.from(signatur(k, Number(m[1]), m[2]), "hex");
+  const ist = Buffer.from(m[3], "hex");
+  if (soll.length !== ist.length || !timingSafeEqual(soll, ist)) return "falsch";
+  const alter = jetztMs - Number(m[1]);
+  if (alter < MARKE_MINDEST_MS) return "zu-schnell";
+  if (alter > MARKE_HOECHST_MS) return "abgelaufen";
+  if (eingeloest.has(marke)) return "verbraucht";
+  return "gut";
+}
+
+/* Einmalvermerk (Review W13, L-1): Eine Marke trägt höchstens eine Mail. Vermerkt wird im Prozessspeicher, bis die
+   Marke ohnehin abläuft (MARKE_HOECHST_MS); abgelaufene Vermerke räumt jedes Einlösen. Die Menge bleibt klein, weil
+   nur Anfragen einlösen, die wirklich versenden (Gesamtgrenze 60 je Stunde). Ein Neustart vergisst die Vermerke;
+   dann bliebe eine Marke höchstens bis zu ihrem Ablauf ein zweites Mal nutzbar, weiter begrenzt durch die Bremse. */
+const eingeloest = new Map();
+
+/** Löst eine Marke ein: true, wenn sie noch frei war (und jetzt vermerkt ist), sonst false. Synchron, also ohne
+    Lücke zwischen Prüfen und Vermerken. */
+export function markeEinloesen(marke, jetztMs = Date.now()) {
+  for (const [m, bis] of eingeloest) if (bis < jetztMs) eingeloest.delete(m);
+  if (typeof marke !== "string" || eingeloest.has(marke)) return false;
+  const t = Number(String(marke).split(".")[0]);
+  eingeloest.set(marke, (Number.isFinite(t) ? t : jetztMs) + MARKE_HOECHST_MS);
+  return true;
+}
+
+/** Gibt eine eingelöste Marke wieder frei (Versand gescheitert: die Person darf erneut senden). */
+export function markeFreigeben(marke) { eingeloest.delete(marke); }
+
+/** Zahl der Einmalvermerke (für die Prüfungen). */
+export const markenVermerke = () => eingeloest.size;

@@ -131,7 +131,8 @@ export const schichtmodellPflegeAn = () => process.env.CENTRIC_SCHICHTMODELL_PFL
                  Dienst (`schichtfolgeServer`, lib/schichtfolge-teilrollen.mjs; gebaut, #436).
                  Offline-Merker (Vorbedingung 5) und Wiederherstellen-Bericht (P2-26 A) gebaut.
                  Auskunft P2-25 C gebaut. Stichtag P2-27 B gebaut: CENTRIC_SCHICHTMODELL_WIRKUNG_AB
-                 (unten). OFFEN vor AN: Teilzeitprofil (P2-28), Entscheidungen P2-24 b, P2-29 bis P2-31;
+                 (unten; E-9: Monatserster ab 2027-01-01). P2-28 B gebaut (keine Quote auf das eigene
+                 Modell, Teilzeitprofil nach Modell). OFFEN vor AN: Entscheidungen P2-24 b, P2-29 bis P2-31;
                  Liste: docs/acc45/RELEASE-UNFERTIG.json, Eintrag schichtmodell-wirkung.
                  Einschalten nur mit Betreiberfreigabe; Deploy-Hinweis „Clients neu laden“.
    Nur genau `true` schaltet ein.
@@ -147,8 +148,20 @@ export const schichtmodellWirkungAn = () => process.env.CENTRIC_SCHICHTMODELL_WI
                  nicht mehr verschieben (ein späteres Vorziehen rechnete Tage zwischen altem und neuem Stichtag um).
                  Fehlt der Wert oder ist er ungültig, wirkt CENTRIC_SCHICHTMODELL_WIRKUNG=true NICHT (fail-closed):
                  schichtmodellWirkungWirksam ist dann falsch, und /einrichten warnt.
+                 Betreiberentscheidung E-9 (2026-12-03): nur zukünftig, frühestens 2027-01-01, ab dem ersten
+                 geeigneten Monat — der Stichtag ist deshalb immer der Erste eines Monats und nie vor
+                 SCHICHTMODELL_WIRKUNG_FRUEHESTENS; jeder andere Wert gilt als ungültig (fail-closed). Welcher Monat
+                 geeignet ist (weder abgeschlossen noch freigegeben noch veröffentlicht), ermittelt vor dem Setzen
+                 werkzeug/schichtmodell-wirkungsbeginn.mjs auf einer Datenkopie.
    -------------------------------------------------------------------------- */
+export const SCHICHTMODELL_WIRKUNG_FRUEHESTENS = "2027-01-01";
+/** Der Stichtag aus der Umgebung, wenn er zulässig ist (Kalendertag, Erster eines Monats, ≥ 2027-01-01), sonst null. */
 export const schichtmodellWirkungAb = () => {
+  const v = schichtmodellWirkungAbRoh();
+  return v !== null && v.endsWith("-01") && v >= SCHICHTMODELL_WIRKUNG_FRUEHESTENS ? v : null;
+};
+/** Der gesetzte Stichtag als Kalendertag ohne die E-9-Regeln (nur für die Warnung in /einrichten), sonst null. */
+export const schichtmodellWirkungAbRoh = () => {
   const v = String(process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB ?? "").trim();
   if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v)) return null;
   const [y, m, d] = v.split("-").map(Number);
@@ -157,3 +170,22 @@ export const schichtmodellWirkungAb = () => {
 };
 /** Wirkt die Planwirkung am Server? Schalter genau `true` UND gültiger Stichtag. */
 export const schichtmodellWirkungWirksam = () => schichtmodellWirkungAn() && schichtmodellWirkungAb() !== null;
+
+/* --------------------------------------------------------------------------
+   WACHBUCH: NACHTRAG ZU ÄLTEREN EINTRÄGEN (2026-12-03) — Vorgabe AUS
+
+   CENTRIC_WACHBUCH_NACHTRAG_ALT  Nachträge (nur mit `nachtragZu`) auch zu Einträgen, die älter als gestern sind.
+                 Neue Einträge bleiben auf heute/gestern beschränkt. Dem Betreiber sind 7 Tage vorgeschlagen; die
+                 Bestätigung steht aus — bis dahin bleibt der Schalter AUS. Nur genau `true` schaltet ein.
+   CENTRIC_WACHBUCH_NACHTRAG_TAGE  Wie viele Tage zurück (ganze Zahl 2–31); sonst die Vorgabe 7
+                 (WACHBUCH_NACHTRAG_TAGE_VORGABE in modul-wachbuchweg.mjs).
+   Aus: 1 (heute oder gestern), wie bisher.
+   -------------------------------------------------------------------------- */
+export const wachbuchNachtragAltAn = (env = process.env) => env.CENTRIC_WACHBUCH_NACHTRAG_ALT === "true";
+/** Wie viele Tage ein Nachtrag zurückliegen darf. @param {Record<string, string | undefined>} [env] @returns {number} */
+export const wachbuchNachtragRuecktage = (env = process.env) => {
+  if (!wachbuchNachtragAltAn(env)) return 1;
+  const roh = env.CENTRIC_WACHBUCH_NACHTRAG_TAGE;
+  const n = typeof roh === "string" && /^\d{1,2}$/.test(roh) ? Number(roh) : NaN;
+  return n >= 2 && n <= 31 ? n : 7;
+};

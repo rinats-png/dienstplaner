@@ -57,6 +57,9 @@ steht in [.env.example](../.env.example). Werte mit Geheimnischarakter stehen ni
 | `CENTRIC_ZUSTAND` | Schlüsselepoche der Sicherungsschlüssel (Wiederherstellungsschutz), AUSSERHALB von `CENTRIC_DATEN`, nie sichern oder zurückspielen; nicht nutzbar (nicht schreibbar, fehlt und nicht anlegbar, in der Ablage) → `/gesund` 503 (`zustand`), kein Zugang, keine Registrierung, keine Sicherungsschlüssel (BEREITSTELLUNG 5.4, BETRIEB-UEBERWACHUNG) | `<CENTRIC_DATEN>-zustand` (compose: `/zustand`) | ja |
 | `CENTRIC_SCHREIBHALT_MAX_MS` | längster Schreib-Halt für die Sicherung unter Last (WP-28c, `server/lib/schreibhalt.mjs`): Die nächtliche Sicherung bittet über `<CENTRIC_ZUSTAND>/schreibhalt` (Dateikanal, kein Netz) um einen kurzen Halt neuer Schreibvorgänge; danach läuft immer alles weiter. Ganze Millisekunden, höchstens `10000`; `0` schaltet den Kanal ab (Sicherung dann nur mit Ruhezeit); Unlesbares → Vorgabe. Nie gehalten: Lesen, Sitzungs- und Bremsdaten, Einmal-Token-Einträge selbst, Schlüsselepoche/`skbindung`. Kurz verzögert (bis zur Freigabe, höchstens bis zur Frist), nie abgewiesen: alles, was gesicherte Daten schreibt oder eine der Reihen betritt — u. a. Stempel, Speichern, Einlösen von Einladungs-/Rücksetz-Token (token.mjs), Zwei-Faktor-Einrichtung und -Anmeldung auch der Betreiber (zweifaktor.mjs), Protokolleinträge (`centric-spur`). **Release-Hinweis (Betreiberfreigabe):** nach der Auslieferung sofort aktiv; während eines Halts (typisch 0,1–0,5 s, höchstens die Frist) dauern Stempel und Speichern entsprechend länger (BETRIEB-SICHERUNG §5) | `3000` | ja |
 | `CENTRIC_BASIS` | öffentliche Adresse; Herkunftsprüfung, Links in Mails, Cookie | Adresse der Anwendung | ja |
+| `CENTRIC_KONTAKTFORMULAR` | Kontaktformular der Website `POST /api/kontakt` (E-10, `server/funktionen/kontakt.mjs`); an nur bei genau `true`, sonst 404 vor allem anderen (kein Rumpf, keine Bremse, kein Protokoll) | aus | nein |
+| `CENTRIC_KONTAKT_POSTFACH` | Zieladresse der Kontaktanfragen; Pflicht, wenn das Formular an ist (sonst 503) | – | nur mit Formular |
+| `CENTRIC_KONTAKT_HERKUNFT` | zulässige Herkunft(en) des Formulars, kommagetrennt; nur von dort nimmt der Weg Anfragen an | `https://centric-dienstplanung.de` | nein |
 | `CENTRIC_PFEFFER` | Pfeffer für Code- und Konten-Prüfsummen, Schlüssel für Zwei-Faktor-Geheimnisse; **nie ändern** | — (Pflicht) | ja |
 | `CENTRIC_VERTRAUTE_PROXYS` | wem X-Forwarded-For geglaubt wird: **nur Caddys feste Adresse** (das Subnetz ist nicht empfohlen); leer = niemandem, und `deploy.sh` liefert nicht aus; ungültig = kein Start | leer | ja |
 | `CENTRIC_ADMIN` | Ursprungsschlüssel für das erste Verwalterkonto. **Produktion:** nach dem ersten benannten Verwalterkonto entfernen. **Staging:** die Gate-Proben brauchen ihn — nur für deren Dauer setzen | — | ja |
@@ -90,8 +93,10 @@ steht in [.env.example](../.env.example). Werte mit Geheimnischarakter stehen ni
 | `CENTRIC_HILFE_ASSISTENT` | Hilfe-Assistent (WP-I23): `aus` (Vorgabe), `suche` (Hilfe-Suche über feste Hilfetexte, kein Modell) oder `an` (zusätzlich eine vom Gateway formulierte Antwort, nur wenn ein Gateway eingehängt ist; heute keines). Jeder andere Wert bedeutet aus. Datenschutz: die Frage wird weder gespeichert noch protokolliert; E-Mail, Telefon und IBAN werden vor dem Gateway entfernt | aus | ja (auskommentiert) |
 | `CENTRIC_IMPORT_AKTIV` | Personalimport (IMP-1…IMP-4): alle Wege `/api/import/*` (`upload`, `analyse`, `vorschau`, `uebernahme`, `verwerfen`). Nur genau `true` schaltet ein; alles andere (`TRUE`, `1`, `yes`, `true ` mit Leerzeichen, leer) bleibt aus (fail-closed): jeder Weg antwortet 404, bevor `server.mjs` einen Rumpf liest — kein Parser-Kindprozess, kein Importvorgang, keine Änderung am Bestand, auch nicht für einen vorher offenen Vorgang. Der Schalter der Oberfläche (`IMPORT_DATEI_AKTIV` in `src/lib/import-schnittstelle.js`) ist nur Anzeige und schützt den Server **nicht**. Einschalten erst nach der Prüfung IMP-9 §13 und Betreiberfreigabe (`docs/acc45/IMPORT-VERTRAG.md`); Nachweis `pruefungen/import-schalter.test.js` | aus | ja (auskommentiert) |
 | `CENTRIC_SCHICHTMODELL_PFLEGE` | Pflege der Schichtmodelle je Person (IMP-6, P2-24 B, Betreiberentscheidung 2026-11-20): nur die **Anzeige** des Abschnitts „Schichtmodelle je Person“ unter „Schichtfolge“ (`schichtmodellPflege: true` im `GET /api/bestand`). Nur genau `true` schaltet ein. Aus: kein Abschnitt; gespeicherte Modelle und Zuordnungen bleiben im Bestand und gehen beim Speichern unverändert mit. Der Schreibweg des Servers (Rechte, Prüfungen, historischer Schutz, Protokoll) ist unabhängig vom Schalter. Die Modelle wirken noch nicht auf den Dienstplan. Einschalten erst mit Betreiberfreigabe (`docs/acc45/IMP-6-MEHRFACHMODELLE.md`, Abschnitt „Schalter“). **Hinweis vor dem Pilot:** Bei AUS lässt sich eine Dienstart, die ein gespeichertes Schichtmodell noch nennt, nicht löschen (Server 403 `SCHICHTMODELL_DIENSTART_VERWENDET`, die Oberfläche meldet es vorab) — und das Modell lässt sich in der Oberfläche nicht ändern, weil die Pflege verborgen ist. Auflösen nur durch vorübergehendes Einschalten (Leitung/Planung ändert das Modell) oder über die Schnittstelle | aus | ja (auskommentiert) |
+| `CENTRIC_WACHBUCH_NACHTRAG_ALT` | Wachbuch: Nachtrag (`nachtragZu`) auch zu Einträgen, die älter als gestern sind (2026-12-03). Nur genau `true` schaltet ein; **Vorgabe AUS**, bis der Betreiber den Vorschlag „7 Tage“ bestätigt. Neue Einträge bleiben auf heute/gestern beschränkt; Posten-Bindung, Sichtbarkeit des Bezugs und Serverfelder gelten unverändert. An: `GET /api/bestand` meldet `wachbuchNachtragTage`, die Eintragsmaske bietet an älteren Tagen nur den Nachtrag an. |
+| `CENTRIC_WACHBUCH_NACHTRAG_TAGE` | Wie viele Tage ein Wachbuch-Nachtrag zurückreichen darf (ganze Zahl 2–31; sonst Vorgabe 7). Wirkt nur mit `CENTRIC_WACHBUCH_NACHTRAG_ALT=true`. |
 | `CENTRIC_SCHICHTMODELL_WIRKUNG` | Planwirkung der Schichtmodelle je Person (IMP-6, ENTSCHEIDUNGSLISTE P2-4 Punkt 6): An, rechnet die Planrechnung je Person und Tag mit dem zugeordneten Modell (Wechsel am Folgetag, eigene Zykluslänge und eigener Versatz, Lücke ohne Dienst, Überschneidung „uneindeutig“). Nur genau `true` schaltet ein. Aus: Planrechnung byte-gleich wie ohne Modelle. **Stand PR 2 (Verdrahtung): verbunden — `true` wirkt** auf die Planrechnung des Servers (Stempel, Selbstauskunft, Fachprüfung, Schutzrechnung samt Auslöser bei geänderten Modellen/Zuordnungen, Ersatzvorschlag) und, über `schichtmodellWirkung: true` im `GET /api/bestand`, auf die Oberfläche der Rollen mit vollständiger Sicht (Planung, Leitung, Kundenrolle: Plan, Aktionen, Urlaubskonto, Änderungen gegenüber der Freigabe, Hinweis in Aushang/Monatsplan/Lagebild). **Nur zusammen mit `CENTRIC_SCHICHTMODELL_WIRKUNG_AB=JJJJ-MM-TT`** (Stichtag, P2-27 Variante B): Die Wirkung gilt nur für Tage ab diesem Tag, davor rechnet alles wie bei AUS; fehlt der Stichtag oder ist er kein Kalendertag, wirkt `true` nicht (fail-closed, Warnung unter `/einrichten/umgebung`). Stichtag frühestens auf den Tag nach dem Einschalten setzen und danach nicht vorziehen. Gebaut: Sicht der Teilrollen (#436), P2-26 A (Wiederherstellen mit Bericht), P2-25 C (Auskunft), P2-27 B (Stichtag). Offen: P2-28 (Teilzeit im eigenen Modell, `teilzeitProfil`), P2-24 (b), P2-29 bis P2-31. Einschalten nur mit Betreiberfreigabe, danach „Clients neu laden“; vorher die Vorprüfung `wirkungsVorpruefung` (abweichende vergangene, freigegebene oder abgeschlossene Tage) ansehen (`docs/acc45/IMP-6-MEHRFACHMODELLE.md`, Abschnitt „Planwirkung“) | aus | ja (auskommentiert) |
-| `CENTRIC_SCHICHTMODELL_WIRKUNG_AB` | Stichtag der Planwirkung (IMP-6, P2-27 Variante B), Format `JJJJ-MM-TT`: `CENTRIC_SCHICHTMODELL_WIRKUNG=true` wirkt nur mit einem gültigen Kalendertag hier, und nur für Tage ab diesem Tag; davor rechnet alles wie bei AUS. Auch die Vorprüfung `wirkungsVorpruefung` und die Klärungsliste zählen nur Tage ab dem Stichtag. Fehlt der Wert oder ist er kein Kalendertag, wirkt der Schalter nicht (fail-closed, Warnung unter `/einrichten/umgebung`). Frühestens den Tag nach dem Einschalten wählen, danach nicht vorziehen. `GET /api/bestand` meldet ihn als `schichtmodellWirkungAb` | leer (keine Wirkung) | ja (auskommentiert) |
+| `CENTRIC_SCHICHTMODELL_WIRKUNG_AB` | Stichtag der Planwirkung (IMP-6, P2-27 Variante B), Format `JJJJ-MM-01` (E-9, 2026-12-03): nur der **Erste eines Monats, frühestens 2027-01-01**; jeder andere Wert gilt als ungültig. `CENTRIC_SCHICHTMODELL_WIRKUNG=true` wirkt nur mit einem zulässigen Wert hier. Je Betrieb gilt dessen **Wirkungsbeginn** = max(Stichtag, Erster des Monats nach seinem letzten abgeschlossenen, freigegebenen oder veröffentlichten Monat), beim ersten Schreiben unter Wirkung vom Server festgeschrieben und danach unveränderlich (Abschnitt 8); davor rechnet alles wie bei AUS. Auch die Vorprüfung `wirkungsVorpruefung` und die Klärungsliste zählen nur Tage ab dem Wirkungsbeginn. Fehlt der Wert oder ist er unzulässig, wirkt der Schalter nicht (fail-closed, Warnung unter `/einrichten/umgebung` mit Grund). Nach dem Einschalten nicht mehr ändern. `GET /api/bestand` meldet den Wirkungsbeginn des eigenen Betriebs als `schichtmodellWirkungAb` | leer (keine Wirkung) | ja (auskommentiert) |
 | `CENTRIC_KI_BR_PAUSE` | Betriebsrat darf die Intelligence-Funktionen seines Betriebs pausieren (WP-I16, Betreiberentscheidung P2-8 Variante A): An, kann der Betriebsrat über `PUT /api/bestand` genau die Pause **setzen** (`einstellungen.kiSteuerung.pause`), nie aufheben; Aufheben kann nur die Leitung (mit dem Stempel der gesehenen Pause). Die Leitung kann außerdem unabhängig von diesem Schalter eine eigene, getrennte Pause (`leitungPause`) setzen und aufheben; sie überschreibt die Pause des Betriebsrats nie, und ihr Aufheben beseitigt sie nicht. Die Konten-Sperre unten löst nur die Betriebsrat-Pause aus. Nur genau `true` schaltet ein. Aus (Vorgabe): der Betriebsrat schreibt nirgends (403 wie bisher). Bei aktiver Betriebsrat-Pause lassen sich Betriebsrat-Zugänge nicht anlegen, ändern, entfernen oder zurückziehen (`zugang-sperren`, auch „alle des Betriebs“; Ausnahme: der Betreiber darf kompromittierte Betriebsrat-Zugänge als Sicherheitssperre auch bei aktiver Pause sperren, protokolliert) und nicht über Einladungen oder `POST /api/zugaenge` neu anlegen; das gilt auch ohne diesen Schalter. **Die Antwort „ja“ auf die Frage nach Betriebsrat/Personalrat/MAV setzt auch bei Schalter AUS eine Leitung-Pause (`leitungPause`), keine Betriebsrat-Pause — sie pausiert Intelligence, löst diese Konten-Sperre aber nicht aus** (Betreiberentscheidung 2026-11-26); die Leitung hebt sie auf. **Bei Schalter AUS gibt es damit für neue Bestände keinen Auslöser der Konten-Sperre mehr** (nur Altbestand und unlesbarer Pausenstand sperren weiter); das gehört in die rechtliche Prüfung. Eine früher durch „ja“ gesetzte Pause (Altbestand in `pause`) wirkt unverändert als Betriebsrat-Pause weiter, bis die Leitung sie aufhebt. Die normale Dienstplanung läuft weiter. **Stand: gebaut und getestet, nicht freigegeben** — produktive Rechte und Wiederaktivierungsregeln erst nach rechtlicher Prüfung. |
 | `CENTRIC_IMPORT_ADRESSRAUM_KB` | Import-Parser (IMP-2): Adressraum-Limit (`ulimit -v`, in KB) für den Kindprozess, der hochgeladene Tabellendateien liest; begrenzt auch Speicher außerhalb des JS-Heaps (Heap selbst: 256 MB). **Wirkt nur unter Linux** (Docker-Image); unter Windows/macOS (Entwicklung) gibt es kein Adressraum-Limit. Werte über 4194304 (4 GB) werden auf 4 GB geklemmt, ungültige Werte führen zur Vorgabe, beides mit Warnung im Protokoll. `0` schaltet das Limit aus, ebenfalls mit Warnung bei jedem Parser-Lauf — nur für Ausnahmefälle (z. B. wenn Node unter dem Limit nicht startet). Lässt sich das Limit nicht setzen, wird die Datei nicht verarbeitet (fail closed). Dass Node im Zielbild (`node:22-alpine`) unter der Vorgabe startet und das Limit greift, ist erst mit dem Linux-Test `H1 (nur Linux) …` in `pruefungen/import-parser.test.js` nachgewiesen; dieser Test ist noch nicht auf Linux gelaufen (docs/acc45/IMPORT-VERTRAG.md §4, docs/acc45/IMP-2-NACHWEIS.md §11) | 1500000 | ja (auskommentiert) |
 | `CENTRIC_AUFRAEUMEN` | täglicher Löschlauf abgelaufener Testbetriebe; `aus` schaltet ab — **und mit ihm den Datenschutzlauf** (gleicher Block) | an | ja (auskommentiert) |
@@ -122,10 +127,19 @@ steht in [.env.example](../.env.example). Werte mit Geheimnischarakter stehen ni
 | `CENTRIC_TESTRAUM_MAIL` | `ja`: Mail auch aus Test- und Demoräumen (Raum `t-…`/`demo-…` oder selbst angelegter Betrieb) — nur mit Freigabe des Betreibers; sonst gehen von dort keine Mails hinaus (Grund „testraum“), Push bleibt (SI-P3) | aus | ja (auskommentiert) |
 | `CENTRIC_TESTRAUM_MAIL_TAG_MAX` | bei Freigabe: höchstens so viele Mails je Test-/Demoraum und Tag (1–1000; darüber „testraum-grenze“) | 20 | ja (auskommentiert) |
 | `CENTRIC_TESTRAUM_MAIL_GESAMT_MAX` | bei Freigabe: höchstens so viele Mails je Tag über alle Test-/Demoräume zusammen (1–100000) | 200 | ja (auskommentiert) |
+| `CENTRIC_PROBECONTAINER` | `ja`: `/gesund` meldet zusätzlich `"probecontainer": true`. Nur im isolierten Probecontainer der Mailprobe setzen, **nie in der Produktion** — die Probe läuft nur gegen einen Server, der das meldet | aus | nein |
 | `CENTRIC_ZUSTELL_TAKT` | `aus` stellt den Takt der Zustell-Warteschlange ab (nur Wartung) | an | ja (auskommentiert) |
 | `CENTRIC_GESUND_ZUSTELLUNG_WARNUNG` | Warnung, wenn so viele Zustellungen je Kanal in einer Stunde endgültig fehlschlagen und mehr als gelingen | 3 | ja (auskommentiert) |
 
 Einrichtung Schritt für Schritt (DNS, Anbieter, VAPID, Zustelltest, Fehlersuche): [MAIL-PUSH-EINRICHTUNG.md](MAIL-PUSH-EINRICHTUNG.md).
+
+**Mailprobe** (`werkzeug/mailprobe-funktionen.py`, Ende-zu-Ende-Probe von Registrierung, Mailbestätigung und Benachrichtigung):
+nur gegen einen frisch angelegten, isolierten Probecontainer mit `CENTRIC_PROBECONTAINER=ja` (die Probe prüft das über
+`/gesund` und bricht sonst ab), nie gegen den Produktionsport 3000, nie mit der Produktions-`.env` (`--env` ist Pflicht und
+darf nicht `/opt/apps/centric-dienstplanung/.env` sein). **Achtung:** Die Probe meldet sich per IMAP am Postfach
+`info@centric-dienstplanung.de` an — mit demselben Passwort (`CENTRIC_SMTP_PASSWORT`), mit dem die Produktion Mail versendet.
+Das Passwort wird nur zur Laufzeit gelesen und nie ausgegeben; die `.env` des Probecontainers ist deshalb wie die der
+Produktion zu schützen (Rechte 600, nach der Probe löschen). Ein Wechsel des Passworts betrifft Produktion und Probe.
 | `REDIS_REST_URL`, `REDIS_REST_TOKEN` | atomare Bremse über Instanzen | aus (Ablage + Prozess) | ja |
 
 ### Überwachung (WP-05, [BETRIEB-UEBERWACHUNG.md](BETRIEB-UEBERWACHUNG.md))
@@ -283,6 +297,59 @@ Alle Variablen stehen in `.env.example` (die optionalen auskommentiert, Prüf-Va
 
 Der Verlust eines Codes ist kein Notfall: zurückziehen, neu anlegen. Der Verlust des Pfeffers ist einer:
 ohne ihn ist keine Sicherung mehr gegenprüfbar und kein Code mehr gültig.
+
+### 5.1 Konto-Faktor: Gerät und Wiederherstellungscodes verloren (Entscheidung 4, Option A)
+
+Wann: Ein **Konto** (Anmeldung mit Adresse und Passwort) hat den zweiten Faktor eingerichtet, die Person hat aber das
+Gerät **und** alle Wiederherstellungscodes verloren. Gilt auch, wenn der Faktor nach einer Wiederherstellung fehlt und
+die Anmeldung „ruecksprung“ meldet (gesperrter Platzhalter, BE-2 A1). Zugangscodes haben den Verlustweg in der
+Anwendung (WR-3); für ein Konto ohne eingerichteten Faktor gilt der Ersteinrichtungscode (Leitung bzw.
+`werkzeug/ersteinrichtungscode-neu.mjs`).
+
+Das Werkzeug setzt **nicht** auf „kein Faktor“ zurück: Ein einmal aktiver Kontofaktor bleibt Pflicht
+(Konto-Widerrufbuch, unverändert). Es schreibt einen **neuen aktiven Faktor**, markiert „übergeben“: Mit ihm gibt es
+keine Sitzung, nur den Gerätewechsel. Erst der Wechsel erzeugt ein Geheimnis, das nur die Person kennt.
+
+1. **Identität prüfen** — persönlich mit amtlichem Lichtbildausweis oder per Rückruf über die beim Betrieb
+   hinterlegte Telefonnummer, nie allein per Mail. Bei einer Person mit Leitungsrolle zusätzlich Rücksprache mit einer
+   zweiten Leitung oder dem Vertragspartner des Betriebs. Bei Zweifel: abbrechen. Vorgang mit Datum, Prüfweg und
+   Prüfendem außerhalb der Anwendung festhalten (keine Codes).
+2. **Server stoppen** und das Werkzeug aufrufen (nur mit Serverzugang; ohne `--ja` geschieht nichts):
+
+       docker compose -f deploy/compose.yml stop centric-dp-web
+       CENTRIC_DATEN=/pfad/zu/data CENTRIC_ZUSTAND=/pfad/zu/zustand \
+         node --env-file=/opt/apps/centric-dienstplanung/.env \
+         werkzeug/kontofaktor-uebergeben.mjs --email adresse@example.org --ja
+       docker compose -f deploy/compose.yml start centric-dp-web
+
+   Den Pfeffer nie in die Befehlszeile schreiben (Shell-History, Prozessliste): `--env-file` liest ihn aus der `.env`,
+   ohne sie als Shellcode auszuführen (die `.env` nie mit `source` bzw. `.` laden). Voraussetzungen:
+   - Node ≥ 20.6 (`--env-file`; das Bild bringt Node 22 mit).
+   - Das Präfix `CENTRIC_DATEN=…` ist Pflicht (bei `kontofaktor-uebergeben` auch `CENTRIC_ZUSTAND=…`): Vorangestellte
+     Werte gelten vor denen der `.env`, und die `.env` nennt die Pfade im Container, nicht die auf dem Host.
+   - Der Pfeffer steht in der `.env` ohne `$` und ohne Leerzeichen und ist einheitlich gequotet (alle Werte gleich, z. B.
+     ohne Anführungszeichen): Docker Compose und `--env-file` lesen Anführungszeichen und `$` sonst verschieden.
+
+   Das gilt für alle Werkzeuge, die den Pfeffer brauchen (`kontofaktor-uebergeben`, `ersteinrichtungscode-neu`,
+   `testbetrieb-anlegen`, `betreiber-2fa-zuruecksetzen`). Jedes prüft den Pfeffer vor dem ersten Schreiben gegen die
+   vorhandenen zweiten Faktoren; passt er nicht, bricht es mit „Pfeffer passt nicht zum Betrieb“ ab und schreibt nichts.
+   Gibt es noch keinen Faktor, sagt das Werkzeug, dass es den Pfeffer nicht gegenprüfen konnte.
+
+   Wirkung: alle Sitzungen des Kontos enden, die Epoche steigt, der alte Faktor samt Codes gilt nicht mehr. Geheimnis
+   und zehn Wiederherstellungscodes stehen **einmal** auf dem Terminal, nicht in einer Datei und nicht im Protokoll.
+   Im Protokoll steht eine Zeile `Konto-Faktor · offline übergeben (Werkzeug)` (Art `anmelden-konto`) ohne Geheimnis
+   und ohne Adresse.
+3. **Persönlich übergeben:** Geheimnis (bzw. die `otpauth`-Adresse als QR-Code auf einem Gerät des Betreibers, nicht
+   gespeichert) direkt in die App der Person eintragen lassen. Nichts mailen, nichts fotografieren, das Terminal danach
+   leeren. Die Codes von hier verlieren mit dem Wechsel ihre Gültigkeit.
+4. **Gerätewechsel erzwingen:** Die Person meldet sich an; der Server antwortet `zweifaktor: "wechseln"`, die
+   Anmeldeseite öffnet „Gerät für den zweiten Faktor wechseln“. Mit dem nächsten Code aus der App beginnen, in der App
+   einen neuen Eintrag anlegen, mit dessen erstem Code bestätigen. Danach gelten nur das neue Geheimnis und die neuen
+   Wiederherstellungscodes; die Person meldet sich normal an.
+5. Hat die Person den Wechsel nicht innerhalb eines Tages abgeschlossen, nachfragen. Bis dahin gibt es keine Sitzung.
+
+Restrisiko nach einer Wiederherstellung: siehe [RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md) §3 (Gerätewechsel seit der
+Sicherung werden zurückgenommen; eine Übergabe seit der Sicherung ebenso — dann wiederholen).
 
 ## 6. Import von Personal- und Schichtdaten aus Dateien (Funktion bleibt aus)
 
@@ -542,3 +609,71 @@ sichtbar. Es gibt keinen externen Dienst.
 3. Mit dem Werkzeug prüfen. Die erste Zeile meldet „aus“.
 
 Registrierungen, die schon bestehen, bleiben erhalten. Unbestätigte Konten löscht der tägliche Lauf nach Ablauf der Frist.
+
+## 8. Planwirkung der Schichtmodelle einschalten (E-9, P2-27 B, P2-28 B)
+
+Betreiberentscheidung E-9 (2026-12-03): Die Schichtmodelle je Person wirken nur zukünftig, frühestens ab 01.01.2027, ab dem
+ersten geeigneten Monat. Geeignet ist ein Monat, wenn er und alle späteren Monate weder abgeschlossen noch freigegeben noch
+veröffentlicht (P18) sind. Pläne, Abrechnung und Urlaubskonten vor dem Wirkungsbeginn ändern sich nicht. Teilzeit: Mit eigenem
+Modell wird keine Quote zusätzlich angewendet, das Modell ist die Teilzeit (P2-28 B); feste Wochentage gelten weiter.
+
+**Stichtagsregel.** `CENTRIC_SCHICHTMODELL_WIRKUNG_AB` ist der Erste eines Monats, nicht vor 2027-01-01 und nach dem Tag des
+Einschaltens. Jeder Betrieb bekommt seinen eigenen Wirkungsbeginn (M-6). Er ist der späteste von drei Werten:
+
+- der Stichtag,
+- der Erste des Monats nach dem letzten abgeschlossenen, freigegebenen oder veröffentlichten Monat des Betriebs,
+- der Erste des Monats nach dem Tag, an dem die Wirkung für den Betrieb zum ersten Mal beobachtet wird.
+
+Beobachtet wird die Wirkung bei der ersten Anfrage `GET /api/bestand` des Raums unter Wirkung oder beim ersten Schreibvorgang
+unter Wirkung, je nachdem, was zuerst kommt. Dann schreibt der Server den Wert aus dem gespeicherten Stand fest (Feld
+`schichtmodellWirkungAb` am Betrieb). Die erste Beobachtung erzeugt dafür einen neuen Stand ohne sonstige Änderung. Geräte, die
+den Raum schon offen hatten, bekommen beim nächsten Speichern einmal den Konflikthinweis.
+
+Danach ändert ihn kein Schreibweg mehr: weder PUT noch Teilweg, Rücksicherung oder Import, auch nicht bei abgeschalteter
+Wirkung. Er wird beim ersten Einschalten festgeschrieben; Ab- und Wiedereinschalten ändern ihn nicht. Das Feld geht nie an die
+Oberfläche, Raum anlegen und Betrieb anlegen verwerfen einen mitgebrachten Wert. Eine Freigabe zwischen Vorprüfung und
+Einschalten führt deshalb nie zu einer Neuberechnung.
+
+Je Betrieb fail-closed: Solange ein Betrieb keinen festgeschriebenen Wert hat oder der gespeicherte Wert ungültig ist, wirken die
+Modelle in diesem Betrieb nicht. Die Planung rechnet dann wie bei abgeschalteter Wirkung. Einen Ersatzwert berechnet der Server
+nie still. Ein ungültiger Wert bleibt so stehen, bis er auf dem Rückweg (Sicherung) bereinigt wird. Räume mit einem noch
+unzerlegten Altbestand (`bestand:<Raum>`, ohne Kern) kann die erste Beobachtung nicht festschreiben (I-1). Sie bleiben deshalb
+fail-closed gesperrt, bis zum ersten Schreibvorgang im Raum. Dieser zerlegt den Bestand und schreibt den Wirkungsbeginn aus dem
+Altbestand fest; ein mitgeschickter Wert zählt dabei nicht (L-16). `/einrichten/wirkungsbeginn` zeigt solche Betriebe als
+`offen`.
+
+**Anzeige je Betrieb.** `GET /einrichten/wirkungsbeginn?bestand=<Raum>` (mit Verwalterschlüssel) nennt je Betrieb Kennung, Name
+und Stand:
+
+- `festgeschrieben` mit dem Datum,
+- `offen`: noch nicht beobachtet; bei eingeschalteter Wirkung mit der Vorschau des Werts, der heute festgeschrieben würde,
+- `ungueltig`: gesperrt.
+
+Die Abfrage liest nur und schreibt nichts fest.
+
+**Vorprüfung auf einer Datenkopie** (nur lesend, nie gegen Livedaten):
+
+1. Die letzte Sicherung in ein Wegwerfverzeichnis zurückspielen (restic, nur lesend aus dem Repository; siehe
+   [RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md)). Nicht in `data/` und nicht ins Repository.
+2. `node werkzeug/schichtmodell-wirkungsbeginn.mjs <Kopie>` meldet den frühesten zulässigen Stichtag für den ganzen Bestand.
+3. `node werkzeug/schichtmodell-wirkungsbeginn.mjs <Kopie> --ab JJJJ-MM-01` prüft den gewählten Stichtag. Ausgang 0 heißt passt,
+   2 heißt Konflikt oder unzulässig, 1 heißt Fehler. Ausgegeben werden nur Zählungen, Monate und Raum-Pseudonyme. Dazu meldet das
+   Werkzeug die Zeile „D-1 geteilte Dienste“: abgeschlossene Monate mit geteilten Diensten vor Schema 3 oder ohne `std`.
+4. Die Kopie danach löschen. Nur die Zahlen weitergeben.
+
+Meldet Schritt 3 einen Konflikt, entweder einen späteren Stichtag wählen oder dennoch einschalten. Im zweiten Fall beginnt die
+Wirkung in den betroffenen Betrieben automatisch später (Laufzeitsperre).
+
+**Einschalten.**
+
+1. Sicherung ziehen (Rückweg).
+2. In der `.env` `CENTRIC_SCHICHTMODELL_WIRKUNG_AB=<Stichtag>` und `CENTRIC_SCHICHTMODELL_WIRKUNG=true` setzen. Dann den Container
+   neu erzeugen (`docker compose up -d --force-recreate`).
+3. `/einrichten/umgebung` darf keine Warnung zum Stichtag zeigen.
+4. Deploy-Hinweis „Clients neu laden“ geben.
+5. Für jeden Raum mit `/einrichten/wirkungsbeginn` prüfen, dass jeder Betrieb nach der ersten Nutzung `festgeschrieben` ist.
+   Ein Betrieb bleibt `offen`, bis er in der Anwendung geöffnet oder beschrieben wird.
+6. Den Stichtag danach nicht mehr ändern.
+
+Abschalten: `CENTRIC_SCHICHTMODELL_WIRKUNG` entfernen und den Container neu erzeugen. Festgeschriebene Wirkungsbeginne bleiben
+gespeichert und gelten beim Wiedereinschalten unverändert.

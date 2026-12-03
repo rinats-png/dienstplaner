@@ -49,11 +49,15 @@ export const PYTHON_FEHLT_TEXT = "Python 3 nicht gefunden: Der Bau der Website k
   + "(kein stilles Überspringen). Lokal die Umgebungsvariable WEBSITE_PYTHON auf den Interpreter setzen.";
 
 /** Baut website/ in einen frischen Temp-Ordner und gibt ihn zurück. Wirft mit der Ausgabe, wenn der Bau scheitert. */
-export function websiteBauen(python, quelle = WEBSITE_QUELLE) {
+export function websiteBauen(python, quelle = WEBSITE_QUELLE, zusatz = {}) {
   const ziel = mkdtempSync(path.join(tmpdir(), "centric-web-pruefsatz-"));
   const env = { ...process.env, CENTRIC_OUT: ziel, PYTHONDONTWRITEBYTECODE: "1" };
   delete env.CENTRIC_APP;
   delete env.CENTRIC_WEBSITE;
+  /* E-10: Der Prüfsatz baut die Vorgabe (mailto); den Serverweg nur, wenn `zusatz` ihn ausdrücklich setzt. */
+  delete env.CENTRIC_WEBSITE_KONTAKT;
+  delete env.CENTRIC_WEBSITE_KONTAKT_ZIEL;
+  Object.assign(env, zusatz);
   const r = spawnSync(python, ["-B", "-I", path.join(quelle, "build.py")], { env, cwd: tmpdir(), encoding: "utf8" });
   if (r.status !== 0) throw new Error(`Bau der Website schlug fehl:\n${r.stdout}\n${r.stderr}`);
   return ziel;

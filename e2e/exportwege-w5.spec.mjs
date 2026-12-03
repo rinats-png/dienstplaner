@@ -4,7 +4,7 @@
      X2  Leitung @1440: Datenschutz → Auskunft erzeugen — die Datei ist die Antwort von GET /api/auskunft?person=…
          (format centric-auskunft), nicht ein Text aus dem Browser.
      X3  Leitung @1440: Datenmitnahme → alles — Dateien mit BOM, Dateiname mit dem Betriebsnamen.
-     X4  Beschäftigte @390: Mehr → Kalender abonnieren — RFC 5545 (DTSTAMP, ≤ 75 Oktette je Zeile, kein „undefined“).
+     X4  Beschäftigte @390: Mehr → Kalender abonnieren → Monatsdatei — RFC 5545 (DTSTAMP, ≤ 75 Oktette je Zeile, kein „undefined“).
      X5  Beschäftigte (API): eigene Auskunft 200, über eine andere Person 403; Planung @1440: Einstellungen → Deine Daten
          holt die eigene Auskunft vom Server (GET /api/auskunft).
    Nur Projekt 1024x768 (die Spec setzt die Breite selbst), keine Bildschirmfotos. zeit-ok: kein eigener Uhrbezug. */
@@ -90,7 +90,10 @@ test.describe("Exportwege", () => {
     await page.setViewportSize(SCHMAL);
     await anmelden(page, "mitarbeiter");
     await page.locator(".m-tabs button", { hasText: "Mehr" }).first().click();
-    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByText("Kalender abonnieren").click()]);
+    /* W9-B2: „Kalender abonnieren“ öffnet das Abo-Blatt (Feed); die Datei des Monats ist dort ein eigener Knopf. */
+    await page.getByText("Kalender abonnieren").click();
+    const [dl] = await Promise.all([page.waitForEvent("download"),
+      page.getByRole("button", { name: "Nur diesen Monat als Datei herunterladen" }).click()]);
     expect(dl.suggestedFilename()).toMatch(/\.ics$/);
     const ics = await lies(dl);
     expect(ics.startsWith("BEGIN:VCALENDAR\r\n")).toBe(true);

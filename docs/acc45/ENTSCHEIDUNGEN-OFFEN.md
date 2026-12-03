@@ -44,7 +44,7 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
 ## 2. Entscheidungen mit Empfehlung
 
 **E-1 Wachbuch: Einheit eines Eintrags (WP-19.2, M-WB1, R-10).** Stand des Codes (geprüft W7, 2026-12-03):
-- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Variante A: Einheit serverseitig aus Objekt/Posten, Zuordnung an Objekten/Posten nach Rechten pflegbar, Springer und Fremdeinsatz berücksichtigt, Alteinträge bleiben, alle Speicherwege mit derselben Regel. Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Variante A: Einheit serverseitig aus Objekt/Posten, Zuordnung an Objekten/Posten nach Rechten pflegbar, Springer und Fremdeinsatz berücksichtigt, Alteinträge bleiben, alle Speicherwege mit derselben Regel. **Umgesetzt 2026-12-03 (W5, w5/wachbuch):** `wachbuchEinheit` in `modul-wachbuch.mjs`, `objektEinheitenSchutz` in `modul-posten.mjs`, Pflege in `posten-pflege.js`. Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - Die Maske schreibt über `POST /api/wachbuch` (`modul-wachbuchweg.mjs`). Dieser Weg nimmt **keine** Einheit an (`einheitId` im Rumpf
   → 400). Alle Einträge aus der Oberfläche sind ohne Einheit.
 - Die Schichtverantwortung sieht nur Einträge mit ihrer Einheit (`WACHBUCH_ZUGRIFF` SV = „einheit“; der Server filtert in `sicht.mjs` nach `eigeneEinheit` aus `rechte.mjs`, nie Pool, nie ohne Einheit).
@@ -92,7 +92,7 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
   etwa 1 PT. Nur die Maske ohne Quelle wäre etwa 0,5 PT.
 
 **E-4 Wachbuch: Nachtrag zu einem Eintrag (WP-19.2, M-WB2, PS-S-07).**
-- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Nachträge vollständig: Original unverändert, Nachtrag zu sichtbarem Ursprungseintrag mit Autor, Zeit und Bezug, Auswahl und Darstellung in der Oberfläche. Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Nachträge vollständig: Original unverändert, Nachtrag zu sichtbarem Ursprungseintrag mit Autor, Zeit und Bezug, Auswahl und Darstellung in der Oberfläche. **Umgesetzt 2026-12-03 (W5, w5/wachbuch):** Feld „Bezug“ in `wachbuch-eintrag.js`, Ansicht `wachbuch-ansicht.js`. Die Frist (heute/gestern) gilt weiter für das Datum des Ursprungs; ältere Einträge bekommen keinen Nachtrag (Frage an den Betreiber). Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - Der Server kennt `nachtragZu`, auch über `POST /api/wachbuch`. Er prüft: Ziel muss für die Rolle sichtbar sein (Beschäftigte nur
   eigene), kein Nachtrag zu einem Nachtrag. Die Leseansicht zeigt Nachträge schon unter dem Ursprungseintrag (`wachbuch.jsx`).
 - Die Maske (`wachbuch-eintrag.js`) hat keinen Nachtragsbezug. Korrekturen sind heute neue Einträge, der Hinweis in der Maske sagt das.
@@ -274,3 +274,4 @@ Vorlage mit Optionen und Empfehlung.
 - Betriebsratsrechte und Mitbestimmung (M2, R10, R15)
 - rechtliche Freigabe der Rechtstexte (W4, D13)
 - externer Alarmierungsdienst, falls gewünscht (B8)
+- BF Anonymisieren durch die Altrolle Kundenrolle: Über `PUT /api/bestand` darf sie anonymisieren (Löschlauf, Einzelanonymisierung; unumkehrbar, Art. 17), über `POST /api/loeschlauf` nicht (RECHTEMATRIX). Optionen: (a) so lassen, bis die Altrolle abgelöst ist; (b) auch über PUT nur die Leitung (`anonymWechselFehler`, Kundenrolle verliert den Löschlauf); (c) Kundenrolle auch für `/api/loeschlauf` zulassen. Empfehlung: (b) mit der Ablösung der Altrolle. Bis zur Entscheidung gepinnt (`pruefungen/anonym-kundenrolle-pin.test.js`; Koordinator 2026-12-03)
