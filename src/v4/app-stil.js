@@ -257,6 +257,11 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
   :root[data-v4-app] .dm-raster > .uv-daten > .uv-innen{grid-column:2; grid-row:1 / span 2;}
   :root[data-v4-app] .dm-raster > .dm-sicherung{grid-column:1; grid-row:2; margin:0;}
 }
+/* 37 Tarifwerk (W4, mit W3 abgestimmt): Vorlagen als getönte Zeilen ohne Schatten; die aktive mit Akzentrand. Die
+   gewählte Vorlage (Vorschau offen) setzt ihren Rand weiter inline (borderColor). */
+:root[data-v4-app] .tarif-zeile{background:var(--v4-flaeche-still); border:2px solid transparent;}
+:root[data-v4-app] .tarif-zeile.an{border-color:var(--v4-accent);}
+:root[data-v4-app] .tarif-zeile .btn-plain{background:var(--v4-flaeche); border-color:var(--v4-flaeche);}
 :root[data-v4-app] .dienstart-neu .symbolfeld{width:56px; height:56px; background:var(--v4-accent-light); color:var(--v4-accent-deep);}
 :root[data-v4-app] .rechtsraster-karten{display:grid; grid-template-columns:minmax(280px, 400px) 1fr; gap:16px; align-items:start;}
 :root[data-v4-app] .rechtsinhalt{min-width:0; padding:28px 32px 34px;}

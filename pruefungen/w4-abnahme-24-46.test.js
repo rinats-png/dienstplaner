@@ -38,6 +38,17 @@ describe("W4 Abnahme 24–46", () => {
     expect(stil).toContain(":root[data-v4-app] .dm-raster > .uv-daten{display:contents;}");
     expect(stil).toContain(":root[data-v4-app] .dm-raster .uv-k.dunkel .uv-knopf.voll{background:var(--v4-accent); color:var(--v4-auf-akzent);}");
   });
+  /* Design-Abgleich 37 (W4, 2026-12-03, mit W3 abgestimmt: nur die Tarifwerk-Karte, Betriebskarte und Einheiten
+     unverändert): Kopf mit Symbolfeld und Unterzeile, Vorlagen als getönte Zeilen, aktive mit Akzentrand. */
+  it("37 Betrieb: Tarifwerk-Karte wie Referenz, Anwenden-Weg unverändert", () => {
+    const q = lies("src/ansichten/tarifwerk.jsx");
+    expect(q).toContain('<span className="symbolfeld klein a3"><Icon n="tarif" size={17} /></span>');
+    expect(q).toContain('className={`tarif-zeile${aktuell && aktuell.id === v.id ? " an" : ""}`}');
+    expect(q).toContain("akt.tarifwerkAnwenden(t.id)");
+    expect(q).not.toContain('className="karte"');
+    const stil = lies("src/v4/app-stil.js");
+    expect(stil).toContain(":root[data-v4-app] .tarif-zeile.an{border-color:var(--v4-accent);}");
+  });
   it("35 Leistungsnachweis: Aktionen im Kopf, Vorschau als Blatt aus demselben Text", () => {
     const q = lies("src/ansichten/auftraggeberbericht.jsx");
     const h1 = q.slice(q.indexOf("<H1"), q.indexOf("</H1>"));
