@@ -12,7 +12,7 @@
                  `teile`, die Oberfläche bleibt beim Voll-PUT. Kein öffentlicher Weg, aber
                  ein neuer Schreibweg — deshalb dieselbe strenge Regel. Die Oberfläche (WP-48.5)
                  ist gebaut und angebunden (src/speicher.js, teilwegUebernehmen in App.jsx; Browser-
-                 Abnahme gegen den echten Server: e2e/teilweg-echtserver.spec.mjs). Einschalten erst
+                 Abnahme gegen den echten Server unter e2e/). Einschalten erst
                  nach Staging-Messung (WP-48.9), ablage-pruefen auf einer Sicherungskopie,
                  festgelegtem Betriebsumfang und Betreiberfreigabe (docs/acc45/WP48-TEILSPEICHERUNG.md 7.11/7.12).
                  Derselbe Schalter gibt POST /api/loeschlauf frei (WP-48.4, Löschlauf der

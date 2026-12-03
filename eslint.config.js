@@ -18,7 +18,7 @@ import globals from "globals";
 export default [
   /* design/canvas: exportierte Artboards samt fremder Laufzeit (support.js) —
      Vorlage für die Umsetzung, kein Quelltext der Anwendung. */
-  { ignores: ["dist/**", "node_modules/**", "design/canvas/**"] },
+  { ignores: ["dist/**", "node_modules/**", "design/canvas/**", ".claude/**"] },
 
   /* --- Oberfläche --- */
   {

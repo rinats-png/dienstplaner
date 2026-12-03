@@ -15,3 +15,6 @@ __pycache__
 
 # REL-0: Rohausgabe der Produktionsinventur nie ins (öffentliche) Repository
 inventur-roh*
+
+# Agent-Worktrees (Claude Code)
+.claude/worktrees/

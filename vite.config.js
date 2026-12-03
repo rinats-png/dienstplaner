@@ -60,7 +60,7 @@ export default defineConfig({
      Die Prüfungen sind unter der alten Vorgabe geschrieben (Aufrufe aus
      beforeAll und Modul-Mocks gelten über mehrere Tests). Der Wert bleibt
      darum ausdrücklich aus — keine stille Verhaltensänderung beim Update. */
-  test: { exclude: ["**/node_modules/**", "**/.git/**", "e2e/**"], clearMocks: false },
+  test: { exclude: ["**/node_modules/**", "**/.git/**", "e2e/**", ".claude/**"], clearMocks: false },
   build: {
     outDir: "dist",
     sourcemap: false,
