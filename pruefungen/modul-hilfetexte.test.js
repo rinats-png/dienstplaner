@@ -73,14 +73,14 @@ describe("Hilfe-Korpus: Branchenmodule", () => {
     expect(t).toMatch(/Bereitschaftsstufen, Funktionsbereiche, Pflegeniveaus und Rotationen/);
     expect(t).toMatch(/nur die Leitung/i);
   });
-  it("Wachbuch: heute oder gestern, nur mit Posteneinteilung, Korrektur als neuer Eintrag, Schichtverantwortung liest", () => {
+  it("Wachbuch: heute oder gestern, nur mit Posteneinteilung, Korrektur als Nachtrag mit Bezug (E-4), Schichtverantwortung liest", () => {
     expect(WACHBUCH_RUECKTAGE).toBe(1);
     expect(WACHBUCH_EINTRAG_ROLLEN).not.toContain("subplaner");
     const t = text("h-wachbuch");
     expect(t).toMatch(/heute oder gestern/);
     expect(t).toMatch(/auf einem Posten eingeteilt/);
-    expect(t).toMatch(/als neuen Eintrag/);
-    expect(t).not.toMatch(/Nachtrag/);
+    expect(t).toMatch(/als Nachtrag zu diesem Eintrag/);
+    expect(t).not.toMatch(/als neuen Eintrag/);
     expect(t).toMatch(/Schichtverantwortung liest/);
   });
   it("Bereiche: Schichtverantwortung nur eigene Einheit, Bereiche pflegen Leitung und Planung (bereichSchreibenFuer)", () => {
@@ -115,10 +115,10 @@ describe("In-App-Handbuch: Kapitel Branchenmodule", () => {
   });
   it("dieselben geprüften Aussagen wie im Korpus", () => {
     for (const muster of [/§ 87 Abs\. 1 Nr\. 6 BetrVG/, /ersetzt keine Mitbestimmung/, /geprüften Aufbewahrungsregel/, /Art\. 16, 17 oder 18 DSGVO/,
-      /heute oder gestern/, /als neuen Eintrag/, /Bereiche selbst pflegen Leitung und Planung/, /„Prüfung“ → „Branchenmodule“/,
+      /heute oder gestern/, /als Nachtrag zu diesem Eintrag/, /Bereiche selbst pflegen Leitung und Planung/, /„Prüfung“ → „Branchenmodule“/,
       /Grund und Aktenzeichen eines Datenschutz-Ausnahmewegs stehen dort nicht/])
       expect(alles).toMatch(muster);
-    expect(alles).not.toMatch(/Nachtrag/);
+    expect(alles).not.toMatch(/als neuen Eintrag/);
     expect(alles).not.toMatch(SIE);
   });
 });

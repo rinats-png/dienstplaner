@@ -81,11 +81,11 @@ describe("Registry-Beschreibungen", () => {
 });
 
 describe("Texte in der Oberfläche", () => {
-  it("Wachbuch-Eintrag: Korrektur als neuer Eintrag (die Maske kennt keinen Nachtragsbezug)", () => {
+  it("Wachbuch-Eintrag: Korrektur als Nachtrag mit Bezug (E-4, 2026-12-03 — die Maske kennt den Nachtragsbezug)", () => {
     const q = lies("src/module/wachbuch-eintrag.js");
-    expect(q).not.toMatch(/nachtragZu/);
-    expect(q).not.toMatch(/Korrekturen als Nachtrag/);
-    expect(q).toMatch(/Korrektur trägst du als neuen Eintrag ein/);
+    expect(q).toMatch(/nachtragZu/);
+    expect(q).toMatch(/Korrektur oder Ergänzung trägst du als Nachtrag zum Eintrag ein \(Bezug\)/);
+    expect(q).not.toMatch(/Korrektur trägst du als neuen Eintrag ein/);
   });
   it("Aktenzeichen-Hinweis passt zum Muster (Großbuchstaben davor sind wahlweise)", () => {
     expect(AKTENZEICHEN_MUSTER.test("2026-014")).toBe(true);

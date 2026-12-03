@@ -91,7 +91,7 @@ steht in [.env.example](../.env.example). Werte mit Geheimnischarakter stehen ni
 | `CENTRIC_IMPORT_AKTIV` | Personalimport (IMP-1…IMP-4): alle Wege `/api/import/*` (`upload`, `analyse`, `vorschau`, `uebernahme`, `verwerfen`). Nur genau `true` schaltet ein; alles andere (`TRUE`, `1`, `yes`, `true ` mit Leerzeichen, leer) bleibt aus (fail-closed): jeder Weg antwortet 404, bevor `server.mjs` einen Rumpf liest — kein Parser-Kindprozess, kein Importvorgang, keine Änderung am Bestand, auch nicht für einen vorher offenen Vorgang. Der Schalter der Oberfläche (`IMPORT_DATEI_AKTIV` in `src/lib/import-schnittstelle.js`) ist nur Anzeige und schützt den Server **nicht**. Einschalten erst nach der Prüfung IMP-9 §13 und Betreiberfreigabe (`docs/acc45/IMPORT-VERTRAG.md`); Nachweis `pruefungen/import-schalter.test.js` | aus | ja (auskommentiert) |
 | `CENTRIC_SCHICHTMODELL_PFLEGE` | Pflege der Schichtmodelle je Person (IMP-6, P2-24 B, Betreiberentscheidung 2026-11-20): nur die **Anzeige** des Abschnitts „Schichtmodelle je Person“ unter „Schichtfolge“ (`schichtmodellPflege: true` im `GET /api/bestand`). Nur genau `true` schaltet ein. Aus: kein Abschnitt; gespeicherte Modelle und Zuordnungen bleiben im Bestand und gehen beim Speichern unverändert mit. Der Schreibweg des Servers (Rechte, Prüfungen, historischer Schutz, Protokoll) ist unabhängig vom Schalter. Die Modelle wirken noch nicht auf den Dienstplan. Einschalten erst mit Betreiberfreigabe (`docs/acc45/IMP-6-MEHRFACHMODELLE.md`, Abschnitt „Schalter“). **Hinweis vor dem Pilot:** Bei AUS lässt sich eine Dienstart, die ein gespeichertes Schichtmodell noch nennt, nicht löschen (Server 403 `SCHICHTMODELL_DIENSTART_VERWENDET`, die Oberfläche meldet es vorab) — und das Modell lässt sich in der Oberfläche nicht ändern, weil die Pflege verborgen ist. Auflösen nur durch vorübergehendes Einschalten (Leitung/Planung ändert das Modell) oder über die Schnittstelle | aus | ja (auskommentiert) |
 | `CENTRIC_SCHICHTMODELL_WIRKUNG` | Planwirkung der Schichtmodelle je Person (IMP-6, ENTSCHEIDUNGSLISTE P2-4 Punkt 6): An, rechnet die Planrechnung je Person und Tag mit dem zugeordneten Modell (Wechsel am Folgetag, eigene Zykluslänge und eigener Versatz, Lücke ohne Dienst, Überschneidung „uneindeutig“). Nur genau `true` schaltet ein. Aus: Planrechnung byte-gleich wie ohne Modelle. **Stand PR 2 (Verdrahtung): verbunden — `true` wirkt** auf die Planrechnung des Servers (Stempel, Selbstauskunft, Fachprüfung, Schutzrechnung samt Auslöser bei geänderten Modellen/Zuordnungen, Ersatzvorschlag) und, über `schichtmodellWirkung: true` im `GET /api/bestand`, auf die Oberfläche der Rollen mit vollständiger Sicht (Planung, Leitung, Kundenrolle: Plan, Aktionen, Urlaubskonto, Änderungen gegenüber der Freigabe, Hinweis in Aushang/Monatsplan/Lagebild). **Nur zusammen mit `CENTRIC_SCHICHTMODELL_WIRKUNG_AB=JJJJ-MM-TT`** (Stichtag, P2-27 Variante B): Die Wirkung gilt nur für Tage ab diesem Tag, davor rechnet alles wie bei AUS; fehlt der Stichtag oder ist er kein Kalendertag, wirkt `true` nicht (fail-closed, Warnung unter `/einrichten/umgebung`). Stichtag frühestens auf den Tag nach dem Einschalten setzen und danach nicht vorziehen. Gebaut: Sicht der Teilrollen (#436), P2-26 A (Wiederherstellen mit Bericht), P2-25 C (Auskunft), P2-27 B (Stichtag). Offen: P2-28 (Teilzeit im eigenen Modell, `teilzeitProfil`), P2-24 (b), P2-29 bis P2-31. Einschalten nur mit Betreiberfreigabe, danach „Clients neu laden“; vorher die Vorprüfung `wirkungsVorpruefung` (abweichende vergangene, freigegebene oder abgeschlossene Tage) ansehen (`docs/acc45/IMP-6-MEHRFACHMODELLE.md`, Abschnitt „Planwirkung“) | aus | ja (auskommentiert) |
-| `CENTRIC_SCHICHTMODELL_WIRKUNG_AB` | Stichtag der Planwirkung (IMP-6, P2-27 Variante B), Format `JJJJ-MM-TT`: `CENTRIC_SCHICHTMODELL_WIRKUNG=true` wirkt nur mit einem gültigen Kalendertag hier, und nur für Tage ab diesem Tag; davor rechnet alles wie bei AUS. Auch die Vorprüfung `wirkungsVorpruefung` und die Klärungsliste zählen nur Tage ab dem Stichtag. Fehlt der Wert oder ist er kein Kalendertag, wirkt der Schalter nicht (fail-closed, Warnung unter `/einrichten/umgebung`). Frühestens den Tag nach dem Einschalten wählen, danach nicht vorziehen. `GET /api/bestand` meldet ihn als `schichtmodellWirkungAb` | leer (keine Wirkung) | ja (auskommentiert) |
+| `CENTRIC_SCHICHTMODELL_WIRKUNG_AB` | Stichtag der Planwirkung (IMP-6, P2-27 Variante B), Format `JJJJ-MM-01` (E-9, 2026-12-03): nur der **Erste eines Monats, frühestens 2027-01-01**; jeder andere Wert gilt als ungültig. `CENTRIC_SCHICHTMODELL_WIRKUNG=true` wirkt nur mit einem zulässigen Wert hier. Je Betrieb gilt dessen **Wirkungsbeginn** = max(Stichtag, Erster des Monats nach seinem letzten abgeschlossenen, freigegebenen oder veröffentlichten Monat), beim ersten Schreiben unter Wirkung vom Server festgeschrieben und danach unveränderlich (Abschnitt 8); davor rechnet alles wie bei AUS. Auch die Vorprüfung `wirkungsVorpruefung` und die Klärungsliste zählen nur Tage ab dem Wirkungsbeginn. Fehlt der Wert oder ist er unzulässig, wirkt der Schalter nicht (fail-closed, Warnung unter `/einrichten/umgebung` mit Grund). Nach dem Einschalten nicht mehr ändern. `GET /api/bestand` meldet den Wirkungsbeginn des eigenen Betriebs als `schichtmodellWirkungAb` | leer (keine Wirkung) | ja (auskommentiert) |
 | `CENTRIC_KI_BR_PAUSE` | Betriebsrat darf die Intelligence-Funktionen seines Betriebs pausieren (WP-I16, Betreiberentscheidung P2-8 Variante A): An, kann der Betriebsrat über `PUT /api/bestand` genau die Pause **setzen** (`einstellungen.kiSteuerung.pause`), nie aufheben; Aufheben kann nur die Leitung (mit dem Stempel der gesehenen Pause). Die Leitung kann außerdem unabhängig von diesem Schalter eine eigene, getrennte Pause (`leitungPause`) setzen und aufheben; sie überschreibt die Pause des Betriebsrats nie, und ihr Aufheben beseitigt sie nicht. Die Konten-Sperre unten löst nur die Betriebsrat-Pause aus. Nur genau `true` schaltet ein. Aus (Vorgabe): der Betriebsrat schreibt nirgends (403 wie bisher). Bei aktiver Betriebsrat-Pause lassen sich Betriebsrat-Zugänge nicht anlegen, ändern, entfernen oder zurückziehen (`zugang-sperren`, auch „alle des Betriebs“; Ausnahme: der Betreiber darf kompromittierte Betriebsrat-Zugänge als Sicherheitssperre auch bei aktiver Pause sperren, protokolliert) und nicht über Einladungen oder `POST /api/zugaenge` neu anlegen; das gilt auch ohne diesen Schalter. **Die Antwort „ja“ auf die Frage nach Betriebsrat/Personalrat/MAV setzt auch bei Schalter AUS eine Leitung-Pause (`leitungPause`), keine Betriebsrat-Pause — sie pausiert Intelligence, löst diese Konten-Sperre aber nicht aus** (Betreiberentscheidung 2026-11-26); die Leitung hebt sie auf. **Bei Schalter AUS gibt es damit für neue Bestände keinen Auslöser der Konten-Sperre mehr** (nur Altbestand und unlesbarer Pausenstand sperren weiter); das gehört in die rechtliche Prüfung. Eine früher durch „ja“ gesetzte Pause (Altbestand in `pause`) wirkt unverändert als Betriebsrat-Pause weiter, bis die Leitung sie aufhebt. Die normale Dienstplanung läuft weiter. **Stand: gebaut und getestet, nicht freigegeben** — produktive Rechte und Wiederaktivierungsregeln erst nach rechtlicher Prüfung. |
 | `CENTRIC_IMPORT_ADRESSRAUM_KB` | Import-Parser (IMP-2): Adressraum-Limit (`ulimit -v`, in KB) für den Kindprozess, der hochgeladene Tabellendateien liest; begrenzt auch Speicher außerhalb des JS-Heaps (Heap selbst: 256 MB). **Wirkt nur unter Linux** (Docker-Image); unter Windows/macOS (Entwicklung) gibt es kein Adressraum-Limit. Werte über 4194304 (4 GB) werden auf 4 GB geklemmt, ungültige Werte führen zur Vorgabe, beides mit Warnung im Protokoll. `0` schaltet das Limit aus, ebenfalls mit Warnung bei jedem Parser-Lauf — nur für Ausnahmefälle (z. B. wenn Node unter dem Limit nicht startet). Lässt sich das Limit nicht setzen, wird die Datei nicht verarbeitet (fail closed). Dass Node im Zielbild (`node:22-alpine`) unter der Vorgabe startet und das Limit greift, ist erst mit dem Linux-Test `H1 (nur Linux) …` in `pruefungen/import-parser.test.js` nachgewiesen; dieser Test ist noch nicht auf Linux gelaufen (docs/acc45/IMPORT-VERTRAG.md §4, docs/acc45/IMP-2-NACHWEIS.md §11) | 1500000 | ja (auskommentiert) |
 | `CENTRIC_AUFRAEUMEN` | täglicher Löschlauf abgelaufener Testbetriebe; `aus` schaltet ab — **und mit ihm den Datenschutzlauf** (gleicher Block) | an | ja (auskommentiert) |
@@ -542,3 +542,67 @@ sichtbar. Es gibt keinen externen Dienst.
 3. Mit dem Werkzeug prüfen. Die erste Zeile meldet „aus“.
 
 Registrierungen, die schon bestehen, bleiben erhalten. Unbestätigte Konten löscht der tägliche Lauf nach Ablauf der Frist.
+
+## 8. Planwirkung der Schichtmodelle einschalten (E-9, P2-27 B, P2-28 B)
+
+Betreiberentscheidung E-9 (2026-12-03): Die Schichtmodelle je Person wirken nur zukünftig, frühestens ab 01.01.2027, ab dem
+ersten geeigneten Monat. Geeignet ist ein Monat, wenn er und alle späteren Monate weder abgeschlossen noch freigegeben noch
+veröffentlicht (P18) sind. Pläne, Abrechnung und Urlaubskonten vor dem Wirkungsbeginn ändern sich nicht. Teilzeit: Mit eigenem
+Modell wird keine Quote zusätzlich angewendet, das Modell ist die Teilzeit (P2-28 B); feste Wochentage gelten weiter.
+
+**Stichtagsregel.** `CENTRIC_SCHICHTMODELL_WIRKUNG_AB` ist der Erste eines Monats, nicht vor 2027-01-01 und nach dem Tag des
+Einschaltens. Jeder Betrieb bekommt seinen eigenen Wirkungsbeginn (M-6). Er ist der späteste von drei Werten:
+
+- der Stichtag,
+- der Erste des Monats nach dem letzten abgeschlossenen, freigegebenen oder veröffentlichten Monat des Betriebs,
+- der Erste des Monats nach dem Tag, an dem die Wirkung für den Betrieb zum ersten Mal beobachtet wird.
+
+Beobachtet wird die Wirkung bei der ersten Anfrage `GET /api/bestand` des Raums unter Wirkung oder beim ersten Schreibvorgang
+unter Wirkung, je nachdem, was zuerst kommt. Dann schreibt der Server den Wert aus dem gespeicherten Stand fest (Feld
+`schichtmodellWirkungAb` am Betrieb). Die erste Beobachtung erzeugt dafür einen neuen Stand ohne sonstige Änderung. Geräte, die
+den Raum schon offen hatten, bekommen beim nächsten Speichern einmal den Konflikthinweis.
+
+Danach ändert ihn kein Schreibweg mehr: weder PUT noch Teilweg, Rücksicherung oder Import, auch nicht bei abgeschalteter
+Wirkung. Er wird beim ersten Einschalten festgeschrieben; Ab- und Wiedereinschalten ändern ihn nicht. Das Feld geht nie an die
+Oberfläche, Raum anlegen und Betrieb anlegen verwerfen einen mitgebrachten Wert. Eine Freigabe zwischen Vorprüfung und
+Einschalten führt deshalb nie zu einer Neuberechnung.
+
+Je Betrieb fail-closed: Solange ein Betrieb keinen festgeschriebenen Wert hat oder der gespeicherte Wert ungültig ist, wirken die
+Modelle in diesem Betrieb nicht. Die Planung rechnet dann wie bei abgeschalteter Wirkung. Einen Ersatzwert berechnet der Server
+nie still. Ein ungültiger Wert bleibt so stehen, bis er auf dem Rückweg (Sicherung) bereinigt wird.
+
+**Anzeige je Betrieb.** `GET /einrichten/wirkungsbeginn?bestand=<Raum>` (mit Verwalterschlüssel) nennt je Betrieb Kennung, Name
+und Stand:
+
+- `festgeschrieben` mit dem Datum,
+- `offen`: noch nicht beobachtet; bei eingeschalteter Wirkung mit der Vorschau des Werts, der heute festgeschrieben würde,
+- `ungueltig`: gesperrt.
+
+Die Abfrage liest nur und schreibt nichts fest.
+
+**Vorprüfung auf einer Datenkopie** (nur lesend, nie gegen Livedaten):
+
+1. Die letzte Sicherung in ein Wegwerfverzeichnis zurückspielen (restic, nur lesend aus dem Repository; siehe
+   [RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md)). Nicht in `data/` und nicht ins Repository.
+2. `node werkzeug/schichtmodell-wirkungsbeginn.mjs <Kopie>` meldet den frühesten zulässigen Stichtag für den ganzen Bestand.
+3. `node werkzeug/schichtmodell-wirkungsbeginn.mjs <Kopie> --ab JJJJ-MM-01` prüft den gewählten Stichtag. Ausgang 0 heißt passt,
+   2 heißt Konflikt oder unzulässig, 1 heißt Fehler. Ausgegeben werden nur Zählungen, Monate und Raum-Pseudonyme. Dazu meldet das
+   Werkzeug die Zeile „D-1 geteilte Dienste“: abgeschlossene Monate mit geteilten Diensten vor Schema 3 oder ohne `std`.
+4. Die Kopie danach löschen. Nur die Zahlen weitergeben.
+
+Meldet Schritt 3 einen Konflikt, entweder einen späteren Stichtag wählen oder dennoch einschalten. Im zweiten Fall beginnt die
+Wirkung in den betroffenen Betrieben automatisch später (Laufzeitsperre).
+
+**Einschalten.**
+
+1. Sicherung ziehen (Rückweg).
+2. In der `.env` `CENTRIC_SCHICHTMODELL_WIRKUNG_AB=<Stichtag>` und `CENTRIC_SCHICHTMODELL_WIRKUNG=true` setzen. Dann den Container
+   neu erzeugen (`docker compose up -d --force-recreate`).
+3. `/einrichten/umgebung` darf keine Warnung zum Stichtag zeigen.
+4. Deploy-Hinweis „Clients neu laden“ geben.
+5. Für jeden Raum mit `/einrichten/wirkungsbeginn` prüfen, dass jeder Betrieb nach der ersten Nutzung `festgeschrieben` ist.
+   Ein Betrieb bleibt `offen`, bis er in der Anwendung geöffnet oder beschrieben wird.
+6. Den Stichtag danach nicht mehr ändern.
+
+Abschalten: `CENTRIC_SCHICHTMODELL_WIRKUNG` entfernen und den Container neu erzeugen. Festgeschriebene Wirkungsbeginne bleiben
+gespeichert und gelten beim Wiedereinschalten unverändert.
