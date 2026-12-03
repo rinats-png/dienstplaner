@@ -699,8 +699,12 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
       return { status: 422, grund: `Die Begründung braucht ${WIEDEROEFFNEN_GRUND_MIN}–${ABSCHLUSS_GRUND_MAX} Zeichen.` };
     trotzVormonat = { kategorie, offen: vormonate.offen, geaendert: vormonate.geaendert };
   }
+  /* W10 I-s: die bei korrektur-beginnen festgehaltene Form dieser Revision (nur wenn festgehalten). */
+  const formDerRevision = ex.korrekturZu !== null && objekt(alt.korrektur) && alt.korrektur.vonRevision === ex.korrekturZu
+    && typeof alt.korrektur.exportform === "string" ? alt.korrektur.exportform : null;
   const ereignis = { id, art: "lohnexport", ...(freigabe ? { freigabe } : {}), ...(ohneZweite ? { ohneZweiteFreigabe: ohneZweite } : {}), am: jetzt.toISOString(), wer: werForm(wer), abdruck, revision, stand: alt.stand,
     zeilen: zeilenAbdruck, n: zeilen.length, ...(ex.korrekturZu !== null ? { korrekturZu: ex.korrekturZu } : {}),
+    ...(formDerRevision ? { exportform: formDerRevision } : {}),
     ...(trotzVormonat ? { grund: vormonatGrund, trotzVormonat } : {}) };
   const { exportFreigabe: _fg, ...altOhne } = alt; // eslint-disable-line no-unused-vars
   const eintrag = { ...(freigabe ? altOhne : alt), revision, lohnexport: { am: ereignis.am, wer: ereignis.wer, ...(freigabe ? { freigabe } : {}),
@@ -877,14 +881,15 @@ export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
   /* istNeu: so viele Personentage rechnen nach dem Verwerfen des Freeze anders (Plan, Vertrags-/Tarifparameter seit
      dem Abschluss geändert) — ohne Personen; die Differenz der Lohnzeilen zeigt es beim Abschluss. */
   const istNeu = istAbweichungen(m, monat);
+  /* W10 I-s: mit Schalter trägt die Revision ihre Form immer (auch „differenz“), in der Korrektur und im Ereignis. */
+  const formFeld = exportform === "storno" || opt.storno === true ? { exportform } : {};
   const ereignis = { id, art: "korrektur-beginn", am: jetzt.toISOString(), wer: werForm(wer), grund, anlass, revision: revision + 1,
-    vonRevision: revision, abdruck: alt.abdruck, istNeu };
+    vonRevision: revision, abdruck: alt.abdruck, istNeu, ...formFeld };
   const { abdruck: _a, stand: _s, lohnexport: _l, ...rest } = alt;
   void _a; void _s; void _l;
   const eintrag = { ...rest, abgeschlossen: false, am: ereignis.am, wer: ereignis.wer, revision: revision + 1,
     revisionen: [...revisionen, snap],
-    korrektur: { offen: true, id, am: ereignis.am, wer: ereignis.wer, anlass, vonRevision: revision, freigabe: null,
-      ...(exportform === "storno" ? { exportform } : {}) },
+    korrektur: { offen: true, id, am: ereignis.am, wer: ereignis.wer, anlass, vonRevision: revision, freigabe: null, ...formFeld },
     verlauf: [...verlauf, ereignis] };
   return { ereignis, eintrag, mandant: { ...m, [IST_EINGEFROREN]: ohneMonat(m[IST_EINGEFROREN], monat),
     [ABSCHLUSS_FELD]: { ...m[ABSCHLUSS_FELD], [monat]: eintrag } } };

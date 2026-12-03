@@ -610,8 +610,9 @@ describe("W9-Lohn 5 Nachtrag: einzige freigabeberechtigte Person", { timeout: 18
     expect([r.status, r.code]).toEqual([409, "ZWEITE_FREIGABE_MOEGLICH"]);
   });
 
-  it("W10 M-15: Rang — Austritt und Anonymisierung gleich- oder höherrangiger Personen nur von oben", async () => {
-    const { pruefeRollenwechsel } = await import("../server/lib/rollenvergabe.mjs");
+  it("W10 M-15: Rang (mit Schalter) — Austritt und Anonymisierung gleich- oder höherrangiger Personen nur von oben", async () => {
+    const { pruefeRollenwechsel: roh } = await import("../server/lib/rollenvergabe.mjs");
+    const pruefeRollenwechsel = (a, n, v) => roh(a, n, v, { rangStatus: true });
     const alt = [{ id: "l1", rolle: "leitung" }, { id: "l2", rolle: "leitung" }, { id: "p1", rolle: "planer" }, { id: "a1", rolle: "mitarbeiter" }];
     const mit = (id, f) => alt.map((p) => (p.id === id ? { ...p, ...f } : p));
     expect(pruefeRollenwechsel(alt, mit("l2", { austritt: "2026-10-01" }), "leitung").ok).toBe(false);
@@ -623,6 +624,30 @@ describe("W9-Lohn 5 Nachtrag: einzige freigabeberechtigte Person", { timeout: 18
     expect(pruefeRollenwechsel(alt, mit("a1", { anonym: true }), "leitung").ok).toBe(true);
     expect(pruefeRollenwechsel(alt, mit("l2", { austritt: "2026-10-01" }), "betreiber").ok).toBe(true);
     expect(pruefeRollenwechsel(alt, mit("l2", { telefon: "0" }), "leitung").ok).toBe(true);
+  });
+
+  it("W10 M-15: Rang ohne Schalter — Personenpflege unverändert (Leitung trägt Co-Leitung aus, Antwort wie vorher)", async () => {
+    const { pruefeRollenwechsel } = await import("../server/lib/rollenvergabe.mjs");
+    const alt = [{ id: "l1", rolle: "leitung" }, { id: "l2", rolle: "leitung" }, { id: "p1", rolle: "planer" }];
+    const mit = (id, f) => alt.map((p) => (p.id === id ? { ...p, ...f } : p));
+    const ok = { ok: true, grund: null, person: null };
+    for (const [id, f, v] of [["l2", { austritt: "2026-10-01" }, "leitung"], ["l2", { anonym: true }, "leitung"], ["l1", { austritt: "2026-10-01" }, "leitung"], ["p1", { austritt: "2026-10-01" }, "planer"]]) {
+      expect(pruefeRollenwechsel(alt, mit(id, f), v)).toEqual(ok);
+      expect(pruefeRollenwechsel(alt, mit(id, f), v, { rangStatus: false })).toEqual(ok);
+    }
+    /* Rollenänderungen prüft die Funktion ohne Schalter genau wie bisher */
+    expect(pruefeRollenwechsel(alt, mit("l2", { rolle: "planer" }), "leitung").ok).toBe(false);
+    expect(pruefeRollenwechsel(alt, mit("l2", { rolle: "planer" }), "leitung")).toEqual(pruefeRollenwechsel(alt, mit("l2", { rolle: "planer" }), "leitung", { rangStatus: true }));
+    /* über HTTP: derselbe PUT wie in der Probe geht ohne Schalter durch */
+    delete process.env.CENTRIC_LOHN_ZWEITE_FREIGABE;
+    const raum = "w9-rang-dunkel";
+    const { tL1 } = await allein(raum, betrieb());
+    const g = await anfrage("bestand", { methode: "GET", token: tL1 });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === "l2" ? { ...p, austritt: "2026-10-01" } : p));
+    const put = await anfrage("bestand", { methode: "PUT", token: tL1, rumpf: { bestand: b, etag: g.etag } });
+    expect(put.status, put.roh).toBe(200);
+    expect((await mandant(raum)).personen.find((p) => p.id === "l2").austritt).toBe("2026-10-01");
   });
 
   it("Schalter aus: die Angabe ändert nichts — kein Vermerk", async () => {
@@ -777,5 +802,121 @@ describe("W9-Lohn 6: Storno und Neubuchung", { timeout: 240000 }, () => {
     const z = await post(tL1, { aktion: "abschliessen", trotzPrueffaellen: true });
     expect(z.status, z.roh).toBe(200);
     expect(MA.exportZeilenFuer(await mandant(raum), OKT).zeilen).toEqual([]);
+  });
+
+  /* W10 L-39 / I-s / I-t */
+  const aendern = async (t, f) => {
+    const g = await anfrage("bestand", { methode: "GET", token: t });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    f(b.mandanten[0]);
+    const put = await anfrage("bestand", { methode: "PUT", token: t, rumpf: { bestand: b, etag: g.etag } });
+    expect(put.status, put.roh).toBe(200);
+  };
+  const nettoJe = (xs) => { const n = {}; for (const z of xs) { const k = `${z.personalnummer}|${z.lohnart}`; n[k] = r2((n[k] || 0) + z.stunden); }
+    return Object.fromEntries(Object.entries(n).filter(([, v]) => Math.abs(v) >= 0.01)); };
+  const bestaetigen = async (t, FL) => {
+    const s = await sicht(t);
+    const ex = await post(t, { aktion: "lohnexport", ...FL.lohnexportStand(s, OKT), ...TROTZ });
+    expect(ex.status, ex.roh).toBe(200);
+  };
+
+  it("L-39: Person nur in einer Revision (P5 → P5X) — netto beider Formen gleich; Storno trägt P5, Neubuchung P5X", async () => {
+    process.env.CENTRIC_LOHN_STORNO = "true";
+    const je = {};
+    for (const form of ["differenz", "storno"]) {
+      const raum = `w9-storno-p5x-${form}`;
+      const { tL1, tL2, MA, r1 } = await exportiert(raum);
+      expect((await post(tL1, { ...BEGINN, exportform: form })).status).toBe(200);
+      await aendern(tL1, (m) => { m.personen = m.personen.map((p) => (p.id === "a2" ? { ...p, personalnummer: "P5X" } : p)); });
+      await freigebenUndSchliessen(tL1, tL2);
+      const zeilen = MA.exportZeilenFuer(await mandant(raum), OKT).zeilen;
+      je[form] = { zeilen, r1 };
+    }
+    const { zeilen: st, r1 } = je.storno;
+    expect(nettoJe(st)).toEqual(nettoJe(je.differenz.zeilen));
+    const r1p5 = r1.filter((z) => z.personalnummer === "P5");
+    expect(r1p5.length).toBeGreaterThan(0);
+    expect(st.filter((z) => z.personalnummer === "P5").every((z) => /^Storno R2 zu R1: /.test(z.bezeichnung))).toBe(true);
+    expect(st.filter((z) => z.personalnummer === "P5").map((z) => [z.lohnart, z.stunden]).sort()).toEqual(r1p5.map((z) => [z.lohnart, r2(-z.stunden)]).sort());
+    const p5x = st.filter((z) => z.personalnummer === "P5X");
+    expect(p5x.length).toBe(r1p5.length);
+    expect(p5x.every((z) => /^Neubuchung R2: /.test(z.bezeichnung))).toBe(true);
+    expect(st.some((z) => z.personalnummer === "P4")).toBe(false);
+  });
+
+  it("L-39: Formwechsel R2 Storno → R3 Differenz; I-s: exportform in korrektur-beginn und lohnexport", async () => {
+    process.env.CENTRIC_LOHN_STORNO = "true";
+    const raum = "w9-storno-formwechsel";
+    const { tL1, tL2, FL, MA } = await exportiert(raum);
+    expect((await post(tL1, { ...BEGINN, exportform: "storno" })).status).toBe(200);
+    await istAendern(tL1);
+    await freigebenUndSchliessen(tL1, tL2);
+    await bestaetigen(tL1, FL);
+    const nachR2 = await mandant(raum);
+    const r2voll = F.datevAusFreeze(nachR2, OKT).filter((z) => z.personalnummer === "P4");
+    let v = nachR2.monatsabschluss[OKT].verlauf;
+    expect(v.filter((x) => x.art === "korrektur-beginn").at(-1).exportform).toBe("storno");
+    expect(v.filter((x) => x.art === "lohnexport").at(-1)).toMatchObject({ revision: 2, exportform: "storno" });
+    expect(v.filter((x) => x.art === "lohnexport")[0].exportform).toBeUndefined();
+    /* R3 als Differenz: Basis ist der volle Stand von R2, nicht die Storno-Zeilen */
+    expect((await post(tL1, { ...BEGINN, exportform: "differenz" })).status).toBe(200);
+    await aendern(tL1, (m) => { delete m.abweichungen["a1|2026-10-18"]; delete m.erfassung["a1|2026-10-18"]; });
+    await freigebenUndSchliessen(tL1, tL2);
+    const m = await mandant(raum);
+    const ex = MA.exportZeilenFuer(m, OKT);
+    expect(ex).toMatchObject({ revision: 3, korrekturZu: 2 });
+    expect(ex.exportform).toBeUndefined();
+    expect(ex.zeilen.length).toBeGreaterThan(0);
+    expect(ex.zeilen.every((z) => /^Korrektur R3 zu R2: /.test(z.bezeichnung))).toBe(true);
+    const r3voll = F.datevAusFreeze(m, OKT).filter((z) => z.personalnummer === "P4");
+    expect(nettoJe(ex.zeilen)).toEqual(nettoJe(r3voll.concat(r2voll.map((z) => ({ ...z, stunden: -z.stunden })))));
+    await bestaetigen(tL1, FL);
+    v = (await mandant(raum)).monatsabschluss[OKT].verlauf;
+    expect(v.filter((x) => x.art === "korrektur-beginn").at(-1).exportform).toBe("differenz");
+    expect(v.filter((x) => x.art === "lohnexport").at(-1)).toMatchObject({ revision: 3, exportform: "differenz" });
+    expect((await mandant(raum)).monatsabschluss[OKT].lohnexport.exportform).toBeUndefined();
+  });
+
+  it("L-39: Wiederöffnen innerhalb einer Storno-Revision — Form bleibt, Freigabe neu, gleiche Zeilen", async () => {
+    process.env.CENTRIC_LOHN_STORNO = "true";
+    const raum = "w9-storno-wieder";
+    const { tL1, tL2, MA } = await exportiert(raum);
+    expect((await post(tL1, { ...BEGINN, exportform: "storno" })).status).toBe(200);
+    await istAendern(tL1);
+    await freigebenUndSchliessen(tL1, tL2);
+    const vorher = MA.exportZeilenFuer(await mandant(raum), OKT);
+    expect(vorher.exportform).toBe("storno");
+    expect((await post(tL1, { aktion: "wiederoeffnen", grund: "Nachtrag eines vergessenen Dienstes" })).status).toBe(200);
+    const offen = (await mandant(raum)).monatsabschluss[OKT];
+    expect(offen.korrektur).toMatchObject({ offen: true, exportform: "storno", freigabe: null });
+    /* ohne neue Freigabe kein Abschluss */
+    expect((await post(tL1, { aktion: "abschliessen", trotzPrueffaellen: true })).status).not.toBe(200);
+    await freigebenUndSchliessen(tL1, tL2);
+    const nachher = MA.exportZeilenFuer(await mandant(raum), OKT);
+    expect(nachher).toEqual(vorher);
+  });
+
+  it("L-39: Schalter geht während der Storno-Revision aus — die begonnene Revision behält ihre Form", async () => {
+    process.env.CENTRIC_LOHN_STORNO = "true";
+    const raum = "w9-storno-aus-mitten";
+    const { tL1, tL2, FL, MA } = await exportiert(raum);
+    expect((await post(tL1, { ...BEGINN, exportform: "storno" })).status).toBe(200);
+    delete process.env.CENTRIC_LOHN_STORNO;
+    await istAendern(tL1);
+    await freigebenUndSchliessen(tL1, tL2);
+    const ex = MA.exportZeilenFuer(await mandant(raum), OKT);
+    expect(ex.exportform).toBe("storno");
+    expect(ex.zeilen.some((z) => /^Storno R2 zu R1: /.test(z.bezeichnung))).toBe(true);
+    await bestaetigen(tL1, FL);
+    const e = (await mandant(raum)).monatsabschluss[OKT];
+    expect(e.lohnexport).toMatchObject({ revision: 2, exportform: "storno" });
+    /* eine neue Revision kann ohne Schalter nur die Differenz sein */
+    expect((await post(tL1, { ...BEGINN, exportform: "storno" })).status).toBe(422);
+  });
+
+  it("I-t: Betriebshandbuch nennt die heutigen Namen auf Storno-Zeilen", async () => {
+    const { readFileSync } = await import("node:fs");
+    const z = readFileSync(new URL("../docs/BETRIEBSHANDBUCH.md", import.meta.url), "utf8").split("\n").find((x) => x.includes("`CENTRIC_LOHN_STORNO`"));
+    expect(z).toMatch(/Storno-Zeilen tragen die heutigen Namen/);
   });
 });
