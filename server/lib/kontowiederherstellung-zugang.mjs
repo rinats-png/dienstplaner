@@ -171,11 +171,11 @@ const entlastenAlle = async (art, kennungen) => { for (const kk of kennungen) aw
  * Eine Verlust-Aktion für einen bereits als gültig erkannten Zugangscode ausführen. Immer mit Antwort; nie eine Sitzung.
  * @param {{store: any, k: string, rumpf: any, aktion: string, id: string, vermerk: boolean, stand: any,
  *   kontext: any, name: string, sitzungenBeenden: () => Promise<{beendet: number, fehler: number}>,
- *   codeRichtig: () => Promise<void>, faktorIdFuer: (s: string) => string, ms?: number}} a
+ *   codeRichtig: () => Promise<void>, faktorIdFuer: (s: string) => string, zfKennungen?: string[], ms?: number}} a
  * @returns {Promise<Response>}
  */
 export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stand, kontext, name, sitzungenBeenden,
-  codeRichtig, faktorIdFuer, ms = Date.now() }) {
+  codeRichtig, faktorIdFuer, zfKennungen, ms = Date.now() }) {
   /* Betreibercodes und Verwalterschlüssel: nicht über diesen Weg (J.1, F.1; Betreiberprozess D8 gesperrt). */
   if (!vermerk || !kontext) {
     await protokoll("zweifaktor", k, "abgewiesen", "Verlust · Betreiber gesperrt");
@@ -271,7 +271,10 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     if (ablehnen && !ABLEHNUNGSGRUENDE.includes(grund))
       return json({ fehler: `Bitte einen Grund angeben: ${ABLEHNUNGSGRUENDE.join(", ")}.`, verlust: "ungueltig" }, 400);
     const code = rumpf && rumpf.zweifaktor ? String(rumpf.zweifaktor).replace(/\s/g, "") : "";
-    const kennungenF = [`vf:${id16}`, k];
+    /* W6-S1: derselbe Zähler je Faktor und je Herkunft wie bei der Anmeldung (betreiber-zweifaktor.mjs, `kennungen`) —
+       ein eigener Zähler hier verdoppelte das Ratebudget für den Code aus der App, und die Freigabe ist ein Orakel
+       (falsch 401, richtig 403). Ohne übergebene Kennungen: die der Anmeldung für Rollencodes (fail-closed gleich). */
+    const kennungenF = Array.isArray(zfKennungen) && zfKennungen.length ? zfKennungen : [`r:${id16}`, k];
     /* Frischer Code aus der eigenen App — sechs Ziffern, nie ein Wiederherstellungscode oder Nachweis. */
     if (!/^\d{6}$/.test(code)) {
       await warten();

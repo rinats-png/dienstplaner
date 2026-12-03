@@ -356,7 +356,7 @@ async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel
   if (VERLUST_AKTIONEN.includes(aktion)) {
     return { antwort: await verlustAktion({ store, k, rumpf, aktion, id, vermerk: art.vermerk === true, stand,
       kontext: verlustKontext ? { ...verlustKontext, codeSchluessel, kontoSchluessel } : null, name,
-      sitzungenBeenden, codeRichtig, faktorIdFuer: art.id }) };
+      sitzungenBeenden, codeRichtig, faktorIdFuer: art.id, zfKennungen: kennungen }) };
   }
 
   if (aktion === "beginnen") {
@@ -553,8 +553,22 @@ async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel
     }
     const r = await pruefen(); if (r) return { antwort: r };
     if (verlustLaufend) {
-      try { await fallZurueckziehen(store, { traegerId: id }); } catch { return { antwort: nichtPruefbar() }; }
-      await protokoll("zweifaktor", k, "warnung", `${E} · Verlustfall ${verlustLaufend.fall} durch Anmeldung mit Code aus der App zurückgezogen`);
+      let zurueck;
+      try { zurueck = await fallZurueckziehen(store, { traegerId: id }); } catch { return { antwort: nichtPruefbar() }; }
+      /* W6-S2: Fand der Rückzug keinen laufenden Fall mehr, kann er zwischen Codeprüfung und Rückzug eingelöst worden
+         sein — dann ist der eben geprüfte Faktor schon ersetzt (und die Sitzungen sind beendet). Nur mit unverändertem,
+         aktivem Faktor gibt es eine Sitzung; sonst keine (fail-closed). */
+      if (!zurueck || !zurueck.fall) {
+        let jetzt;
+        try { jetzt = await zweifaktorStand(store, id); } catch { return { antwort: nichtPruefbar() }; }
+        if (!jetzt.aktiv || jetzt.faktorKennung !== stand.faktorKennung) {
+          await protokoll("zweifaktor", k, "abgewiesen", `${E} · Faktor während der Anmeldung durch Verlustfall ersetzt`);
+          return { antwort: json({ fehler: "Der zweite Faktor wurde eben ersetzt. Bitte mit dem neuen Code aus der App "
+            + "anmelden.", zweifaktor: "falsch" }, 401) };
+        }
+      } else {
+        await protokoll("zweifaktor", k, "warnung", `${E} · Verlustfall ${verlustLaufend.fall} durch Anmeldung mit Code aus der App zurückgezogen`);
+      }
     }
   }
   else if (pflicht) {

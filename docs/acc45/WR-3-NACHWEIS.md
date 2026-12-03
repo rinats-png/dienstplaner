@@ -135,3 +135,18 @@ es nicht (`werkzeug/betreiber-2fa-zuruecksetzen.mjs` gilt nur für Betreibercode
 Neue und geänderte Prüfungen gegen `server/` auf 0e8b26de (git stash): 11 rot, 34 grün — Kern: H1, M2, L1, L2;
 HTTP: Ablauf (Anzeige des Trägers), Protokoll, TB-Selbstfreigabe (Grund), M1, H1, Ablehnen/M2, L1. Mit den
 Änderungen: Kern 28/28, HTTP 17/17.
+
+## 9. Unabhängige Sicherheitsprüfung W6 (2026-12-03)
+
+Angriffsprüfungen: `pruefungen/kontowiederherstellung-angriffe.test.js` (rot vor der Reparatur 3/3, danach grün).
+
+- **S1 (Mittel, behoben):** `verlust-freigeben` zählte Fehlversuche mit dem Code aus der App an einem eigenen Zähler je
+  Code (`vf:`), getrennt von der Anmeldung (`r:`) — doppeltes Ratebudget je Faktor, und die Freigabe ist ein Orakel
+  (falsch 401, richtig 403). Jetzt derselbe Zähler je Faktor und Herkunft wie bei der Anmeldung (`zfKennungen`).
+- **S2 (Niedrig, behoben):** Anmeldung mit dem alten Code aus der App rennt gegen `verlust-einloesen`: Fand der Rückzug
+  keinen laufenden Fall mehr (eben eingelöst), entstand trotzdem eine Sitzung mit dem ersetzten Faktor. Jetzt nur mit
+  unverändertem, aktivem Faktor (`faktorKennung`), sonst 401.
+- **Offen (Mittel, nicht behoben, Entwurfsfrage):** Ein Rücksprung der Ablage nach einem eingelösten Fall belebt den
+  ersetzten Faktor (Geheimnis des verlorenen Geräts) wieder — TOTP hängt nicht an der Schlüsselepoche, und das
+  Konto-Widerrufbuch (BE-2) deckt nur Konto-Faktoren, keine Faktoren von Zugangscodes. Gegenmittel braucht einen
+  Eintrag außerhalb der Ablage (WR-4/BE-2-Erweiterung).
