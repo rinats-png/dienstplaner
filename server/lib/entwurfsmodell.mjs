@@ -1,0 +1,237 @@
+/* ==========================================================================
+   ENTWURFSMODELL — SCHALTER UND REINER KERN (WP-23 Option C, P18-1)
+
+   Betreiberentscheidung 2026-11-29 (docs/acc45/ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md,
+   ENTSCHIEDEN Nr. 1): veröffentlichter Dienstplan und interner Bearbeitungsentwurf getrennt.
+   Schnitt: docs/acc45/P18-SCHNITT.md. Dieses Paket baut nur den Schalter und reine
+   Funktionen; keine Route, keine Ablage, kein Leser. Mit dem Schalter aus
+   ändert sich nichts (pruefungen/entwuerfe-p18-1-kern.test.js belegt, dass kein Modul
+   diese Datei liest).
+
+   Schalter     ENTWURFSMODELL_AN — ausschließlich die Konstante im Code (Muster PLANER_AN).
+                Keine Umgebungsvariable, kein Kopf, keine Betriebseinstellung allein.
+                Je Betrieb zusätzlich einstellungen.entwurfsmodell.aktiv === true, gesetzt
+                künftig nur über den Migrationsweg (P18-11). Eintrag in RELEASE-UNFERTIG.json.
+   Strukturen   (Vorlage 2.2) Kern: veroeffentlichung[JJJJ-MM], entwuerfe[JJJJ-MM];
+                Monatsscherbe: entwurfAbweichungen["Person|JJJJ-MM-TT"]. Personen nur als
+                Kennung (`von`), nie Klarnamen; keine Gründe.
+   Inhalt       Der veröffentlichte Inhalt ist der aufgelöste Plan je Person und Tag im
+                Dienst: Dienstkennung oder "-" (frei). Abwesenheiten gehören NICHT dazu:
+                Sie wirken wie heute über Sicht und Planrechnung; eine Krankmeldung ändert
+                weder Inhalt noch Hash, und das Abbild verrät keine Abwesenheit.
+   ========================================================================== */
+import { personTag } from "./engine/plan.mjs";
+import { imDienst } from "./fachpruefung.mjs";
+import { sha256Hex } from "./monatsabschluss.mjs";
+
+/** Schalter des Entwurfsmodells. Nur hier; Gate G3 (werkzeug/release-pruefung.mjs) prüft den Sollwert false. */
+export const ENTWURFSMODELL_AN = false;
+
+/** Arten einer Version (Vorlage 2.2). */
+export const VEROEFFENTLICHUNG_ARTEN = Object.freeze(["migration", "veroeffentlichung", "sofortaenderung", "wiederherstellung"]);
+/** Herkunft einer Entwurfszelle. */
+export const ENTWURF_HERKUNFT = Object.freeze(["mensch", "centric-vorschlag", "centric-verbessern"]);
+/** Zustände eines Entwurfs (Vorlage 2.3). */
+export const ENTWURF_STATUS = Object.freeze(["offen", "zur-pruefung"]);
+/** Monate, die ein Betrieb höchstens mit Entwurfszellen führt (Mengengrenze je Person × 31 Tage). */
+export const ENTWURF_MONATE_HOECHSTENS = 13;
+/** Einträge im Verlauf je Monat. */
+export const VERLAUF_HOECHSTENS = 1000;
+
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const ganz = (x, min) => Number.isInteger(x) && x >= min;
+const MONAT = /^(\d{4})-(0[1-9]|1[0-2])$/;
+const TAG = /^(\d{4})-(0[1-9]|1[0-2])-(\d{2})$/;
+const ZEIT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
+const HASH = /^sha256:[0-9a-f]{64}$/;
+/** Kennung einer Person: kein Leerzeichen, also nie ein Klarname „Vorname Nachname“. */
+const KENNUNG = /^[A-Za-z0-9_.-]{1,64}$/;
+/** Wert einer Zelle: Dienstkennung oder "-" (frei). */
+const DIENST = /^(-|[A-Za-z0-9_.-]{1,40})$/;
+const ROLLE = /^[a-z]{1,20}$/;
+
+const tageImMonat = (y, mo) => new Date(Date.UTC(y, mo, 0)).getUTCDate();
+const gueltigerTag = (d) => {
+  const t = typeof d === "string" ? TAG.exec(d) : null;
+  return !!t && Number(t[3]) >= 1 && Number(t[3]) <= tageImMonat(Number(t[1]), Number(t[2]));
+};
+const vonOk = (v) => v === null || (typeof v === "string" && KENNUNG.test(v));
+const nurFelder = (o, erlaubt) => Object.keys(o).every((k) => erlaubt.includes(k));
+
+/**
+ * Wirkt das Entwurfsmodell im Betrieb? Nur mit Schalter genau `true` UND einstellungen.entwurfsmodell.aktiv === true.
+ * Der zweite Parameter ist für Prüfungen; Aufrufer im Server übergeben ihn nicht.
+ * @param {any} m Betrieb (Mandant)
+ * @param {any} [an]
+ */
+export function entwurfsmodellAktiv(m, an = ENTWURFSMODELL_AN) {
+  if (an !== true || !istObjekt(m) || !istObjekt(m.einstellungen)) return false;
+  const e = m.einstellungen.entwurfsmodell;
+  return istObjekt(e) && e.aktiv === true;
+}
+
+const VERSION_FELDER = ["version", "inhalt", "am", "von", "rolle", "art", "basisStand", "verlauf"];
+const VERLAUF_FELDER = ["version", "art", "am", "von", "inhalt", "geaendert", "empfaenger"];
+const ENTWURF_FELDER = ["status", "basisVersion", "entwurf", "geaendertAm", "zurPruefung"];
+const ZELLE_FELDER = ["wert", "basis", "herkunft", "am", "von"];
+
+function pruefeVersion(ym, v) {
+  const wo = `Veröffentlichung ${ym}`;
+  if (!istObjekt(v) || !nurFelder(v, VERSION_FELDER)) return `${wo}: unbekannte Felder oder keine Angabe.`;
+  if (!ganz(v.version, 1)) return `${wo}: Version ab 1.`;
+  if (typeof v.inhalt !== "string" || !HASH.test(v.inhalt)) return `${wo}: Inhalt als sha256.`;
+  if (typeof v.am !== "string" || !ZEIT.test(v.am)) return `${wo}: Zeitpunkt ungültig.`;
+  if (!vonOk(v.von)) return `${wo}: nur eine Personenkennung, kein Name.`;
+  if (v.rolle !== undefined && v.rolle !== null && !(typeof v.rolle === "string" && ROLLE.test(v.rolle))) return `${wo}: Rolle ungültig.`;
+  if (!VEROEFFENTLICHUNG_ARTEN.includes(v.art)) return `${wo}: Art unbekannt.`;
+  if (v.basisStand !== undefined && v.basisStand !== null && !ganz(v.basisStand, 0)) return `${wo}: Basisstand ungültig.`;
+  if (!Array.isArray(v.verlauf) || v.verlauf.length < 1 || v.verlauf.length > VERLAUF_HOECHSTENS)
+    return `${wo}: Verlauf mit 1 bis ${VERLAUF_HOECHSTENS} Einträgen.`;
+  let vorher = 0;
+  for (const z of v.verlauf) {
+    if (!istObjekt(z) || !nurFelder(z, VERLAUF_FELDER)) return `${wo}: Verlaufseintrag mit unbekannten Feldern.`;
+    if (!ganz(z.version, 1) || z.version <= vorher) return `${wo}: Verlauf nicht aufsteigend.`;
+    if (!VEROEFFENTLICHUNG_ARTEN.includes(z.art)) return `${wo}: Verlauf mit unbekannter Art.`;
+    if (typeof z.am !== "string" || !ZEIT.test(z.am)) return `${wo}: Verlauf mit ungültigem Zeitpunkt.`;
+    if (!vonOk(z.von)) return `${wo}: Verlauf nur mit Personenkennung, kein Name.`;
+    if (typeof z.inhalt !== "string" || !HASH.test(z.inhalt)) return `${wo}: Verlauf mit ungültigem Inhalt.`;
+    if (!ganz(z.geaendert, 0)) return `${wo}: Verlauf mit ungültiger Zahl der Änderungen.`;
+    if (z.empfaenger !== undefined && !ganz(z.empfaenger, 0)) return `${wo}: Verlauf mit ungültiger Zahl der Empfänger.`;
+    vorher = z.version;
+  }
+  if (vorher !== v.version) return `${wo}: Verlauf endet nicht bei Version ${v.version}.`;
+  return null;
+}
+
+function pruefeEntwurf(ym, e) {
+  const wo = `Entwurf ${ym}`;
+  if (!istObjekt(e) || !nurFelder(e, ENTWURF_FELDER)) return `${wo}: unbekannte Felder oder keine Angabe.`;
+  if (!ENTWURF_STATUS.includes(e.status)) return `${wo}: Status unbekannt.`;
+  if (!ganz(e.basisVersion, 1)) return `${wo}: Basisversion ab 1.`;
+  if (typeof e.entwurf !== "string" || !HASH.test(e.entwurf)) return `${wo}: Entwurf als sha256.`;
+  if (typeof e.geaendertAm !== "string" || !ZEIT.test(e.geaendertAm)) return `${wo}: Zeitpunkt ungültig.`;
+  if (e.zurPruefung !== null && e.zurPruefung !== undefined) {
+    const z = e.zurPruefung;
+    if (!istObjekt(z) || !nurFelder(z, ["am", "von"]) || typeof z.am !== "string" || !ZEIT.test(z.am) || !vonOk(z.von))
+      return `${wo}: Prüfvermerk ungültig.`;
+  }
+  return null;
+}
+
+function pruefeZelle(k, z) {
+  const wo = `Entwurfszelle ${String(k).slice(0, 40)}`;
+  const teile = String(k).split("|");
+  if (teile.length !== 2 || !KENNUNG.test(teile[0]) || !gueltigerTag(teile[1])) return `${wo}: Schlüssel „Person|JJJJ-MM-TT“.`;
+  if (!istObjekt(z) || !nurFelder(z, ZELLE_FELDER) || !hat(z, "wert") || !hat(z, "basis")) return `${wo}: Felder wert, basis, herkunft, am, von.`;
+  for (const f of ["wert", "basis"]) if (z[f] !== null && !(typeof z[f] === "string" && DIENST.test(z[f]))) return `${wo}: ${f} ungültig.`;
+  if (!ENTWURF_HERKUNFT.includes(z.herkunft)) return `${wo}: Herkunft unbekannt.`;
+  if (typeof z.am !== "string" || !ZEIT.test(z.am)) return `${wo}: Zeitpunkt ungültig.`;
+  if (!vonOk(z.von)) return `${wo}: nur eine Personenkennung, kein Name.`;
+  return null;
+}
+
+/**
+ * Formprüfung der drei Strukturen des Entwurfsmodells. Fehlende Strukturen sind in Ordnung.
+ * @param {any} m Betrieb
+ * @returns {string | null} Grund oder null
+ */
+export function pruefeEntwurfsmodell(m) {
+  if (!istObjekt(m)) return "Entwurfsmodell: kein Betrieb.";
+  for (const [feld, pruef] of /** @type {const} */ ([["veroeffentlichung", pruefeVersion], ["entwuerfe", pruefeEntwurf]])) {
+    if (m[feld] === undefined) continue;
+    if (!istObjekt(m[feld])) return `Entwurfsmodell: ${feld} ist kein Objekt.`;
+    for (const [ym, v] of Object.entries(m[feld])) {
+      if (!MONAT.test(ym)) return `Entwurfsmodell: ${feld} mit Monat „${String(ym).slice(0, 12)}“ (JJJJ-MM).`;
+      const g = pruef(ym, v);
+      if (g) return g;
+    }
+  }
+  if (m.entwurfAbweichungen !== undefined) {
+    if (!istObjekt(m.entwurfAbweichungen)) return "Entwurfsmodell: entwurfAbweichungen ist kein Objekt.";
+    const eintraege = Object.entries(m.entwurfAbweichungen);
+    const grenze = Math.max(1, Array.isArray(m.personen) ? m.personen.length : 0) * 31 * ENTWURF_MONATE_HOECHSTENS;
+    if (eintraege.length > grenze) return `Entwurfsmodell: höchstens ${grenze} Entwurfszellen.`;
+    for (const [k, z] of eintraege) { const g = pruefeZelle(k, z); if (g) return g; }
+  }
+  return null;
+}
+
+/**
+ * Der aufgelöste Monatsplan: je Person und Tag im Dienst die Dienstkennung oder "-" (frei).
+ * Gerechnet auf dem vollen Stand (ohne sichtEntwuerfe) und ohne Abwesenheiten. Die Eingabe bleibt unverändert.
+ * @param {any} m Betrieb
+ * @param {string} ym JJJJ-MM
+ * @returns {Record<string, string>}
+ */
+export function aufgeloesterMonat(m, ym) {
+  const t = typeof ym === "string" ? MONAT.exec(ym) : null;
+  if (!t || !istObjekt(m)) return {};
+  const basis = { ...m, sichtEntwuerfe: undefined, abwesenheiten: [],
+    abweichungen: istObjekt(m.abweichungen) ? m.abweichungen : {},
+    personen: Array.isArray(m.personen) ? m.personen.filter(istObjekt) : [],
+    dienstarten: Array.isArray(m.dienstarten) ? m.dienstarten : [],
+    einheiten: Array.isArray(m.einheiten) ? m.einheiten : [] };
+  /** @type {Record<string, string>} */
+  const out = {};
+  const n = tageImMonat(Number(t[1]), Number(t[2]));
+  for (const p of basis.personen) {
+    for (let i = 1; i <= n; i++) {
+      const d = `${ym}-${String(i).padStart(2, "0")}`;
+      if (!imDienst(p, d)) continue;
+      const pt = personTag(basis, p, d);
+      out[`${p.id}|${d}`] = typeof pt.dienstId === "string" && pt.dienstId ? pt.dienstId : "-";
+    }
+  }
+  return out;
+}
+
+/**
+ * Inhalts-Hash eines aufgelösten Plans: SHA-256 über die kanonisch sortierten Paare.
+ * @param {Record<string, any>} aufgeloest
+ */
+export function planInhaltHash(aufgeloest) {
+  const paare = Object.keys(istObjekt(aufgeloest) ? aufgeloest : {}).sort()
+    .map((k) => [k, typeof aufgeloest[k] === "string" ? aufgeloest[k] : null]);
+  return `sha256:${sha256Hex(JSON.stringify(paare))}`;
+}
+
+/**
+ * Veröffentlicht ⊕ Entwurf: ein neuer Betrieb, dessen `abweichungen` die Entwurfszellen des Monats tragen
+ * (wert null → Abweichung entfernt, die Schichtfolge greift). Andere Monate bleiben unberührt; die Eingabe bleibt unverändert.
+ * @param {any} m
+ * @param {string} ym
+ */
+export function entwurfUeberlagert(m, ym) {
+  const abw = { ...(istObjekt(m) && istObjekt(m.abweichungen) ? m.abweichungen : {}) };
+  const zellen = istObjekt(m) && istObjekt(m.entwurfAbweichungen) ? m.entwurfAbweichungen : {};
+  if (typeof ym === "string" && MONAT.test(ym)) {
+    for (const [k, z] of Object.entries(zellen)) {
+      const tag = String(k).split("|")[1] || "";
+      if (!tag.startsWith(`${ym}-`) || !istObjekt(z)) continue;
+      if (z.wert === null) delete abw[k];
+      else if (typeof z.wert === "string" && DIENST.test(z.wert)) abw[k] = z.wert;
+    }
+  }
+  return { ...(istObjekt(m) ? m : {}), abweichungen: abw };
+}
+
+/**
+ * Differenz zweier aufgelöster Pläne: nur Person, Tag, vorher, nachher (null = nicht im Plan). Keine Gründe, keine Herkunft.
+ * Werte, die keine Zeichenkette sind, gelten als null. Sortiert nach Person, dann Tag.
+ * @param {Record<string, any>} vorher
+ * @param {Record<string, any>} nachher
+ * @param {{ nachTag?: string }} [o] nur Tage nach diesem Tag
+ */
+export function planDifferenz(vorher, nachher, { nachTag } = {}) {
+  const a = istObjekt(vorher) ? vorher : {}, b = istObjekt(nachher) ? nachher : {};
+  const wert = (o, k) => (typeof o[k] === "string" ? o[k] : null);
+  const out = [];
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const [person, tag] = String(k).split("|");
+    if (!person || !gueltigerTag(tag) || (typeof nachTag === "string" && tag <= nachTag)) continue;
+    const v = wert(a, k), n = wert(b, k);
+    if (v !== n) out.push({ person, tag, vorher: v, nachher: n });
+  }
+  return out.sort((x, y) => (x.person < y.person ? -1 : x.person > y.person ? 1 : x.tag < y.tag ? -1 : x.tag > y.tag ? 1 : 0));
+}
