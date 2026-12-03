@@ -1142,6 +1142,15 @@ branchen_body = [sect(kopfzeile(
     + hinweis_satz(*[paket_info(p["id"]) for p in PAKETE], vorne="Stand der Paketpreise:"), "sect-titel")]
 
 
+def paket_preis_html(p):
+    """Zeile aus paket_status(): Betrag hervorgehoben, Kennzeichnung klein darunter (ein Absatz, ein Satz)."""
+    betrag, _, kz = paket_status(p).partition(" · ")
+    zahl, _, rest = betrag.partition(" je ")
+    rest = f"je {rest}" if rest else ""
+    return (f'<p class="paket-preis"><span class="pp-zeile"><span class="pp-betrag">Paketpreis {zahl}</span>'
+            f'<span class="pp-einheit"> {rest}</span></span><span class="pp-rest">{kz}</span></p>')
+
+
 def paket_abschnitt(i, p):
     """Ein Paket: Name, Preis mit Kennzeichnung, Stand, Umfang aus der Registry, Auszug eines Plans."""
     mods = paket_module(p)
@@ -1154,7 +1163,7 @@ def paket_abschnitt(i, p):
     return sect(f'''<div class="paket">
   <div class="paket-kopf">
     <h2>{p["name"]}</h2>
-    <p class="paket-preis">Paketpreis: {paket_status(p)}</p>
+    {paket_preis_html(p)}
     <p class="paket-stand">{stand}.</p>
   </div>
   <div class="paket-umfang">
@@ -1287,7 +1296,6 @@ seiten["preise.html"] = dict(
     + f"</strong></td><td>{kennzeichnung(STAFFEL) or 'buchbar'}</td></tr>"
     for _, zu, lab in STANDORT_BAENDER)}</tbody>
 </table></div>
-{kennz_html(STAFFEL)}
 <p class="klein">Unter fünfzehn Personen ist ein Ort eine Postanschrift und keine
 Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquartier.
 {"Solche Orte kosten nichts, auch außerhalb des Kontingents." if STANDORT_BAENDER and STANDORT_BAENDER[0][1] == 0 else ""}
@@ -1297,7 +1305,7 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
 {kennz_html(PLANER_BLOCK)}''')}
 
 {sect(f'''{kopfzeile("Konditionen", "Nachlässe, Einrichtung und Testbetrieb")}
-<div class="tabelle-w" tabindex="0" role="region" aria-label="Tabelle, seitlich verschiebbar"><table class="tab">
+<div class="tabelle-w" tabindex="0" role="region" aria-label="Tabelle, seitlich verschiebbar"><table class="tab tab-werte">
 <thead><tr><th>Posten</th><th>Kondition</th><th>Stufe</th></tr></thead>
 <tbody>{"".join(f"<tr><td>{was}</td><td><strong>{wert}</strong></td><td>{kennzeichnung(b) or 'buchbar'}</td></tr>"
                for b, was, wert in konditionen_zeilen())}</tbody>
@@ -2248,7 +2256,7 @@ __TOKENS_BAND__
 .sect-titel .lead{margin-top:16px}
 
 /* ══ Kopf der Startseite ═══════════════════════════════════════════════ */
-.hero{padding-block:var(--abschnitt)}
+.hero{padding-block:var(--abschnitt) 0}
 .hero>.wrap{display:grid; grid-template-columns:minmax(0,1fr); column-gap:var(--spalt)}
 .hero-text{max-width:44rem}
 .hero-branchen{display:none}
@@ -2273,8 +2281,8 @@ main .hero-branchen a{font-weight:600; color:var(--text); text-decoration:none; 
 .vier .hero-akt{margin-top:28px}
 
 /* Der Plan als Instrument: eine gerahmte Probe der Anwendung */
-.instrument{margin-top:clamp(40px,5vw,72px); background:var(--flaeche); border:1px solid var(--linie);
-  border-radius:var(--r-gross); overflow:hidden}
+.instrument{margin-top:clamp(40px,5vw,72px); border-block:1px solid var(--linie-stark); overflow:hidden}
+.instrument .plan-buehne,.instrument .p-marken{background:var(--flaeche)}
 .instrument-leiste{display:flex; flex-wrap:wrap; justify-content:space-between; align-items:end; gap:16px 24px;
   padding:20px 20px 16px; border-bottom:1px solid var(--linie)}
 .i-lab{font-size:.875rem; color:var(--text-schwach); margin:0 0 4px}
@@ -2293,6 +2301,8 @@ main .hero-branchen a{font-weight:600; color:var(--text); text-decoration:none; 
 .p-marken{position:relative; z-index:1; background:var(--flaeche)}
 .p-lauf{overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin;
   scrollbar-color:var(--linie-stark) transparent; padding-bottom:8px; border-radius:var(--r-klein)}
+.p-lauf{-webkit-mask-image:linear-gradient(to right,var(--text) calc(100% - 40px),transparent);
+  mask-image:linear-gradient(to right,var(--text) calc(100% - 40px),transparent)}
 .p-lauf:focus-visible{outline:3px solid var(--fokus); outline-offset:-3px}
 .p-gitter{grid-template-columns:repeat(var(--spalten),var(--pitch)); width:max-content}
 @keyframes laufen{from{transform:translateX(0)} to{transform:translateX(calc(-1 * var(--pitch)))}}
@@ -2386,7 +2396,10 @@ main .pakete-liste h3 a:hover{color:var(--akzent)}
 /* ══ Branchenseite: ein Paket je Abschnitt ═══════════════════════════ */
 .paket{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:32px var(--spalt)}
 .paket-kopf h2{margin-bottom:12px}
-.paket-preis{font-size:1.0625rem; font-weight:600; color:var(--text); margin:0 0 8px}
+.paket-preis{display:grid; gap:4px; margin:0 0 12px}
+.pp-betrag{font-size:1.125rem; font-weight:600; color:var(--text); white-space:nowrap}
+.pp-einheit{font-size:.875rem; color:var(--text-dim)}
+.pp-rest{font-size:.8125rem; line-height:1.4; color:var(--text-dim)}
 .paket-stand{font-size:.875rem; color:var(--text-schwach); margin:0}
 .paket-umfang .lead{margin-bottom:20px}
 .module{margin:20px 0 0; border-top:1px solid var(--linie-stark)}
@@ -2433,6 +2446,7 @@ h2.tf-name{margin:0 0 12px; font-size:1.375rem}
 .ra-kennz{color:inherit; margin-top:12px}
 .tf-claim{color:var(--text); font-size:1rem; margin-bottom:12px}
 .tf-grenze{font-size:.875rem; color:var(--text-schwach); border-top:1px solid var(--linie); padding-top:12px; margin:16px 0 0}
+.tabelle-w+.klein,.klein+.stufen-kennz{margin-top:12px}
 .tf-sp .tick{flex:1; align-content:start; margin-top:8px}
 
 .preis-teaser{border-top:1px solid var(--linie-stark)}
@@ -2653,7 +2667,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   .cta{grid-template-columns:minmax(0,1fr); align-items:start}
 }
 @media (max-width:600px){
-  .instrument{margin-inline:calc(-1 * var(--pad)); border-radius:0; border-inline:0}
+  .instrument{margin-inline:calc(-1 * var(--pad))}
   .instrument-leiste{display:grid; grid-template-columns:minmax(0,1fr); padding:16px}
   .i-steuer{grid-template-columns:repeat(4,minmax(0,1fr))}
   .i-steuer button{padding:0 4px; font-size:.8125rem}
@@ -2661,8 +2675,6 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   .plan-buehne{--pitch:28px; grid-template-columns:40px minmax(0,1fr); padding-left:12px}
   .i-fuss{padding:16px}
   .hero-akt .btn{width:100%}
-  .p-lauf{-webkit-mask-image:linear-gradient(to right,var(--text) calc(100% - 40px),transparent);
-    mask-image:linear-gradient(to right,var(--text) calc(100% - 40px),transparent)}
   .plan-buehne{--pitch:30px}
   /* Rechner: je Wert eine Zeile, Bezeichnung links, Stepper rechts */
   .rechner-ein{padding:8px 0 24px; gap:0}
@@ -2689,6 +2701,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   .tab tr{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 16px; padding:12px 0; border-bottom:1px solid var(--linie)}
   .tab td{border:0; padding:0}
   .tab td:nth-child(2){text-align:right; max-width:60vw}
+  .tab-werte tr{grid-template-columns:minmax(0,1fr)}
+  .tab-werte td:nth-child(2){text-align:left; max-width:none; margin-top:4px}
   .tab td:nth-child(3){grid-column:1/-1; font-size:.8125rem; color:var(--text-dim); margin-top:4px}
   /* Fuß: zwei Spalten, Zeilen 44 px */
   .fuss-spalten{grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px 16px}
