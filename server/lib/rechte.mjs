@@ -904,8 +904,11 @@ export function entwurfsmodellAusGespeichert(altM, neuM) {
   if (!istObjekt(neuM) || !istObjekt(neuM.einstellungen)) return neuM;
   const altE = istObjekt(altM) && istObjekt(altM.einstellungen) ? altM.einstellungen : {};
   const e = { ...neuM.einstellungen };
-  if (hat(altE, ENTWURFSMODELL_MARKE)) e[ENTWURFSMODELL_MARKE] = altE[ENTWURFSMODELL_MARKE];
-  else delete e[ENTWURFSMODELL_MARKE];
+  /* A-4: der Mitbestimmungsnachweis ebenso — nur über POST /api/mitbestimmungsnachweis (entwurfsmodell-aktivierung.mjs). */
+  for (const f of [ENTWURFSMODELL_MARKE, "mitbestimmungsnachweis"]) {
+    if (hat(altE, f)) e[f] = altE[f];
+    else delete e[f];
+  }
   return { ...neuM, einstellungen: e };
 }
 /**

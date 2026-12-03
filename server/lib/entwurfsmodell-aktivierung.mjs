@@ -1,0 +1,173 @@
+/* ==========================================================================
+   ENTWURFSMODELL — AKTIVIERUNG JE BETRIEB MIT MITBESTIMMUNGSNACHWEIS
+   (W8 Abgleich A-4; docs/acc45/ENTSCHEIDUNG-ABSCHLUSS-2026-12-03.md §4; Koordinator 2026-12-03)
+
+   - ENTWURFSMODELL_AN bleibt der globale Notaus: ohne ihn antworten beide Wege entwurfsmodell-aus, ohne zu lesen, und
+     daten.mjs leitet sie gar nicht hierher.
+   - Mitbestimmungsnachweis (POST /api/mitbestimmungsnachweis), einheitlich je Betrieb, als strukturierter Datensatz:
+     Art der Vertretung (Betriebsrat, Personalrat, MAV oder keine), die Vereinbarungen (Art, Bezeichnung, Datum,
+     Gegenstand, Fundstelle) bzw. ohne Vertretung eine Begründung, dazu die Kenntnisnahme des Hinweises. Wer erfasst hat
+     und wann, setzt der Server. Keine bloße Checkbox; der Nachweis ersetzt keine Rechtsgrundlage. Jeder neue Nachweis ist
+     ein neuer Stand; der Verlauf wird nie überschrieben.
+   - Aktivierung (POST /api/entwurfsmodell-aktivierung { aktion: "aktivieren", nachweisStand, rechtsgrundlage }): nur mit
+     gültigem Nachweis im genannten Stand (gebunden an das, was die Leitung gesehen hat) und einer eigens dokumentierten
+     Rechtsgrundlage. Setzt einstellungen.entwurfsmodell { aktiv: true, am, von, nachweisStand, rechtsgrundlage, verlauf }.
+   - Rückweg ({ aktion: "zuruecknehmen" }): binnen RUECKWEG_TAGE nach der Aktivierung und nur, solange kein Monat eine
+     Version > 1 hat. `aktiv: false`; Verlauf, Versionen und Entwürfe bleiben (nichts wird überschrieben oder gelöscht).
+   - Beide Wege: nur die Leitung (org.edit und plan.publish) mit aktiver Person und zweitem Faktor in der Sitzung
+     (`zweifaktor: true`); die Route verlangt zusätzlich eine frische Sitzung vor der Bremse. Nie Demo, Sicherung,
+     Intelligence. Spur ohne Inhalte.
+   - Beide Felder sind Serverfelder: Über PUT /api/bestand kommen sie aus dem gespeicherten Stand (rechte.mjs
+     entwurfsmodellAusGespeichert), aus einer Sicherung ebenso (sicherungen.mjs).
+   ========================================================================== */
+import { ENTWURFSMODELL_AN } from "./entwurfsmodell.mjs";
+import { darf, darfPlanFreigeben } from "./rechte.mjs";
+import { eigenerBetrieb } from "./plan-veroeffentlichen.mjs";
+import { aktivePerson } from "./plan-entwurf.mjs";
+import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
+import { pruefeGestalt } from "./gestalt.mjs";
+import { betriebstag } from "./betriebszeit.mjs";
+
+export const NACHWEIS_FELD = "mitbestimmungsnachweis";
+export const VERTRETUNGEN = Object.freeze(["betriebsrat", "personalrat", "mav", "keine"]);
+export const VEREINBARUNG_ARTEN = Object.freeze(["betriebsvereinbarung", "dienstvereinbarung", "regelungsabrede", "sonstige"]);
+export const RUECKWEG_TAGE = 14;
+export const NACHWEIS_HINWEIS = "Dieser Nachweis dokumentiert, welche Arbeitnehmervertretung besteht und welche Vereinbarungen "
+  + "die Dienstplanung regeln. Er ersetzt keine Rechtsgrundlage, keine Beteiligung der Vertretung und keine Vereinbarung.";
+const VERLAUF_HOECHSTENS = 50;
+const STATUS = Object.freeze({ "keine-berechtigung": 403, "zweiter-faktor-noetig": 403, "entwurfsmodell-aus": 409, "betrieb-unbekannt": 404,
+  "nachweis-ungueltig": 422, "anfrage-ungueltig": 400, "nachweis-fehlt": 409, "nachweis-geaendert": 409, "schon-aktiv": 409,
+  "nicht-aktiv": 409, "rueckweg-zu": 409, "konflikt": 409, "bestand-grenze": 422, "schreiben-unklar": 500 });
+
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const nein = (code) => ({ status: STATUS[code] || 409, daten: { ok: false, code } });
+const text = (x, min, max) => typeof x === "string" && x.trim().length >= min && x.length <= max;
+const nurFelder = (o, erlaubt) => Object.keys(o).every((k) => erlaubt.includes(k));
+
+/** Form eines übermittelten Nachweises: Grund oder null (rein). */
+export function nachweisFehler(r, heute) {
+  if (!istObjekt(r) || !nurFelder(r, ["vertretung", "vereinbarungen", "keineVertretungGrund", "hinweisGelesen"]))
+    return "Erwartet: { vertretung, vereinbarungen, keineVertretungGrund?, hinweisGelesen }.";
+  if (r.hinweisGelesen !== true) return "Der Hinweis zum Nachweis muss gelesen sein.";
+  if (!VERTRETUNGEN.includes(r.vertretung)) return "Unbekannte Art der Vertretung.";
+  if (!Array.isArray(r.vereinbarungen) || r.vereinbarungen.length > 20) return "Vereinbarungen: Liste mit höchstens 20 Einträgen.";
+  if (r.vertretung === "keine") {
+    if (r.vereinbarungen.length) return "Ohne Vertretung keine Vereinbarung.";
+    if (!text(r.keineVertretungGrund, 10, 500)) return "Ohne Vertretung: Begründung (10 bis 500 Zeichen).";
+    return null;
+  }
+  if (r.keineVertretungGrund !== undefined) return "Begründung nur ohne Vertretung.";
+  if (!r.vereinbarungen.length) return "Mit Vertretung: mindestens eine Vereinbarung.";
+  for (const v of r.vereinbarungen) {
+    if (!istObjekt(v) || !nurFelder(v, ["art", "bezeichnung", "abgeschlossenAm", "gegenstand", "fundstelle"])) return "Vereinbarung: unerwartete Felder.";
+    if (!VEREINBARUNG_ARTEN.includes(v.art)) return "Vereinbarung: unbekannte Art.";
+    if (!text(v.bezeichnung, 3, 200)) return "Vereinbarung: Bezeichnung (3 bis 200 Zeichen).";
+    if (typeof v.abgeschlossenAm !== "string" || !TAG.test(v.abgeschlossenAm) || v.abgeschlossenAm > heute) return "Vereinbarung: Datum (nicht in der Zukunft).";
+    if (!text(v.gegenstand, 3, 500)) return "Vereinbarung: Gegenstand (3 bis 500 Zeichen).";
+    if (!text(v.fundstelle, 3, 300)) return "Vereinbarung: Fundstelle (3 bis 300 Zeichen).";
+  }
+  return null;
+}
+
+/** Der gespeicherte Nachweis, wenn vollständig (vom Server gesetzt), sonst null. */
+export function gespeicherterNachweis(m) {
+  const n = istObjekt(m) && istObjekt(m.einstellungen) ? m.einstellungen[NACHWEIS_FELD] : null;
+  return istObjekt(n) && Number.isInteger(n.stand) && n.stand >= 1 && typeof n.am === "string" && typeof n.von === "string"
+    && VERTRETUNGEN.includes(n.vertretung) ? n : null;
+}
+
+/** Sitzung prüfen: Grundcode oder null. */
+function sitzungFehler(s) {
+  if (!istObjekt(s) || s.nurSicherung === true || s.demo === true || s.intelligence === true || typeof s.rolle !== "string"
+    || typeof s.person !== "string" || !s.person || !darf(s.rolle, "org.edit") || !darfPlanFreigeben(s.rolle)) return "keine-berechtigung";
+  if (s.zweifaktor !== true) return "zweiter-faktor-noetig";
+  return null;
+}
+
+/* Lesen, Betrieb und Person, ändern, prüfen, schreiben — unter der Raumsperre. */
+async function schreibenMit({ store, sitzung, heute, ab, durch }, aendern) {
+  const raum = String(sitzung.bestand);
+  return await unterRaumsperre(raum, async () => {
+    const mit = await bestandLesenStreng(store, sitzung.bestand);
+    const m = eigenerBetrieb(mit, sitzung);
+    if (!istObjekt(m)) return ab(nein("betrieb-unbekannt"));
+    if (!aktivePerson(m, sitzung.person, heute)) return ab(nein("keine-berechtigung"));
+    const e = aendern(m);
+    if (e.absage) return ab(e.absage);
+    const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? e.mandant : x)) };
+    if (!pruefeGestalt(neu, { vorher: mit.bestand }).ok) return ab(nein("bestand-grenze"));
+    try {
+      const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch });
+      if (!erg.ok) return ab(nein("konflikt"));
+    } catch {
+      return ab(nein("schreiben-unklar"));
+    }
+    return { status: 200, ausgang: "erfolg", spur: `${durch} · erfolg`, daten: { ok: true, ...e.daten } };
+  });
+}
+
+/**
+ * POST /api/mitbestimmungsnachweis.
+ * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} a @param {any} [an] Schalter — nur für Prüfungen
+ */
+export async function nachweisAktion({ store, sitzung, rumpf, jetzt }, an = ENTWURFSMODELL_AN) {
+  const durch = "Mitbestimmungsnachweis";
+  const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `${durch} · ${e.daten.code}` });
+  if (an !== true) return ab(nein("entwurfsmodell-aus"));
+  const sf = sitzungFehler(sitzung);
+  if (sf) return ab(nein(sf));
+  const heute = betriebstag(jetzt);
+  if (nachweisFehler(rumpf, heute)) return { ...ab(nein("nachweis-ungueltig")), daten: { ok: false, code: "nachweis-ungueltig", text: nachweisFehler(rumpf, heute) } };
+  const am = jetzt.toISOString();
+  return schreibenMit({ store, sitzung, heute, ab, durch }, (m) => {
+    const alt = gespeicherterNachweis(m);
+    const stand = alt ? alt.stand + 1 : 1;
+    const eintrag = { stand, vertretung: rumpf.vertretung, vereinbarungen: rumpf.vereinbarungen.map((v) => ({ ...v })),
+      ...(rumpf.vertretung === "keine" ? { keineVertretungGrund: rumpf.keineVertretungGrund } : {}), am, von: String(sitzung.person) };
+    const verlauf = [...(alt && Array.isArray(alt.verlauf) ? alt.verlauf : []), eintrag].slice(-VERLAUF_HOECHSTENS);
+    const einstellungen = { ...(istObjekt(m.einstellungen) ? m.einstellungen : {}), [NACHWEIS_FELD]: { ...eintrag, verlauf } };
+    return { mandant: { ...m, einstellungen }, daten: { stand } };
+  });
+}
+
+/**
+ * POST /api/entwurfsmodell-aktivierung.
+ * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} a @param {any} [an] Schalter — nur für Prüfungen
+ */
+export async function aktivierungAktion({ store, sitzung, rumpf, jetzt }, an = ENTWURFSMODELL_AN) {
+  const durch = "Entwurfsmodell Aktivierung";
+  const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `${durch} · ${e.daten.code}` });
+  if (an !== true) return ab(nein("entwurfsmodell-aus"));
+  const sf = sitzungFehler(sitzung);
+  if (sf) return ab(nein(sf));
+  const aktivieren = istObjekt(rumpf) && rumpf.aktion === "aktivieren" && nurFelder(rumpf, ["aktion", "nachweisStand", "rechtsgrundlage"])
+    && Number.isInteger(rumpf.nachweisStand) && text(rumpf.rechtsgrundlage, 10, 1000);
+  const zuruecknehmen = istObjekt(rumpf) && rumpf.aktion === "zuruecknehmen" && nurFelder(rumpf, ["aktion"]);
+  if (!aktivieren && !zuruecknehmen) return ab(nein("anfrage-ungueltig"));
+  const heute = betriebstag(jetzt);
+  const am = jetzt.toISOString();
+  const von = String(sitzung.person);
+  return schreibenMit({ store, sitzung, heute, ab, durch }, (m) => {
+    const ein = istObjekt(m.einstellungen) ? m.einstellungen : {};
+    const e = istObjekt(ein.entwurfsmodell) ? ein.entwurfsmodell : {};
+    const verlauf = Array.isArray(e.verlauf) ? e.verlauf : [];
+    if (aktivieren) {
+      if (e.aktiv === true) return { absage: nein("schon-aktiv") };
+      const n = gespeicherterNachweis(m);
+      if (!n) return { absage: nein("nachweis-fehlt") };
+      if (n.stand !== rumpf.nachweisStand) return { absage: nein("nachweis-geaendert") };
+      const neu = { ...e, aktiv: true, am, von, nachweisStand: n.stand, rechtsgrundlage: rumpf.rechtsgrundlage,
+        verlauf: [...verlauf, { aktion: "aktiviert", am, von, nachweisStand: n.stand }].slice(-VERLAUF_HOECHSTENS) };
+      return { mandant: { ...m, einstellungen: { ...ein, entwurfsmodell: neu } }, daten: { aktiv: true } };
+    }
+    if (e.aktiv !== true) return { absage: nein("nicht-aktiv") };
+    const seit = Date.parse(typeof e.am === "string" ? e.am : "");
+    const versionen = istObjekt(m.veroeffentlichung) ? Object.values(m.veroeffentlichung) : [];
+    if (!Number.isFinite(seit) || jetzt.getTime() - seit > RUECKWEG_TAGE * 86400000
+      || versionen.some((v) => istObjekt(v) && Number.isInteger(v.version) && v.version > 1)) return { absage: nein("rueckweg-zu") };
+    /* Nichts überschrieben: die Angaben der Aktivierung bleiben, dazu der Verlaufseintrag. */
+    const neu = { ...e, aktiv: false, verlauf: [...verlauf, { aktion: "zurueckgenommen", am, von }].slice(-VERLAUF_HOECHSTENS) };
+    return { mandant: { ...m, einstellungen: { ...ein, entwurfsmodell: neu } }, daten: { aktiv: false } };
+  });
+}

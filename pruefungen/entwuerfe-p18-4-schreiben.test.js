@@ -281,7 +281,10 @@ describe("P18-4 Quelltext", () => {
     const importe = alle.filter((p) => /(from\s*|import\s*\(\s*)["'][^"']*plan-veroeffentlichen\.mjs["']/.test(readFileSync(p, "utf8")));
     /* P18-8a: plan-sofort.mjs nutzt Hilfen (Fachprüfung, Betrieb, Abbildschlüssel), nie die Aktion. */
     /* Entscheidung 4: einsatz-zusagen.mjs ebenso (Fachprüfung, Betrieb), nie die Aktion. */
-    expect(importe.map((p) => path.relative(WURZEL, p))).toEqual(["server/funktionen/daten.mjs", "server/lib/einsatz-zusagen.mjs", "server/lib/plan-sofort.mjs"]);
+    /* A-4: entwurfsmodell-aktivierung.mjs nur eigenerBetrieb. */
+    expect(importe.map((p) => path.relative(WURZEL, p))).toEqual(["server/funktionen/daten.mjs", "server/lib/einsatz-zusagen.mjs",
+      "server/lib/entwurfsmodell-aktivierung.mjs", "server/lib/plan-sofort.mjs"]);
+    expect(readFileSync(path.join(WURZEL, "server/lib/entwurfsmodell-aktivierung.mjs"), "utf8")).not.toMatch(/veroeffentlichenAktion/);
     expect(readFileSync(path.join(WURZEL, "server/lib/einsatz-zusagen.mjs"), "utf8")).not.toMatch(/veroeffentlichenAktion/);
     expect(readFileSync(path.join(WURZEL, "server/lib/plan-sofort.mjs"), "utf8")).not.toMatch(/veroeffentlichenAktion/);
     const nennen = alle.filter((p) => /intelligence|planer-/.test(path.basename(p))

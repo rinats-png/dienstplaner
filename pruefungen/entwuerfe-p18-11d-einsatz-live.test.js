@@ -125,7 +125,7 @@ describe("M-12 (a): Zusage ohne Version — die Zelle direkt, Status und Einspri
   it("Pflicht-Mutation: Monat ohne Version im aktivierten Betrieb (Schalter an)", async () => {
     const r = await raum([betrieb()]);
     const { e, m, vor } = await direkt(r, "r6", true);
-    expect(e.daten).toEqual({ ok: true, geschrieben: true, ym: "2099-06", version: 0, aenderungen: 1, mitteilungen: 0 });
+    expect(e.daten).toEqual({ ok: true, geschrieben: true, ym: "2099-06", version: 0, aenderungen: 1, mitteilungen: 1 });   // I-e: an die Planung
     expect(m.abweichungen).toEqual({ "a1|2099-06-02": "M" });
     expect(m.anfragen.find((a) => a.id === "r6").status).toBe("genehmigt");
     expect(m.einspruenge).toHaveLength(1);
@@ -137,7 +137,7 @@ describe("M-12 (a): Zusage ohne Version — die Zelle direkt, Status und Einspri
     for (const an of [false, undefined]) {
       const r = await raum([betrieb()]);
       const { e, m, vor } = await direkt(r, "r1", an);
-      expect(e.daten).toMatchObject({ ok: true, version: 0, aenderungen: 1, mitteilungen: 0 });
+      expect(e.daten).toMatchObject({ ok: true, version: 0, aenderungen: 1, mitteilungen: 1 });
       expect(m.abweichungen).toEqual({ "a1|2099-05-12": "M" });
       expect(m.veroeffentlichung).toEqual(vor.veroeffentlichung);
       expect(m.anfragen.map((a) => a.status)).toEqual(["genehmigt", "abgelehnt", "offen", "offen", "offen"]);
