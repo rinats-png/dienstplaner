@@ -16,7 +16,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { branchenbestand, SITZUNGEN } from "./hilfen/branchenbetrieb.mjs";
-import { BEREICHE, NAV_KUNDE, ansichtErlaubt } from "../src/app/navigation.js";
+import { BEREICHE, NAV_KUNDE, ansichtErlaubt, modulArbeitBeschriftung } from "../src/app/navigation.js";
 import { ICON_NAMEN } from "../src/gestalt/icons.jsx";
 import { M_TABS } from "../src/ansichten/mobil.jsx";
 import { ModulArbeitsplatz } from "../src/module/arbeitsplatz.js";
@@ -50,9 +50,10 @@ describe("Obere Navigation: sechs Bereiche nach der Designreferenz", () => {
       expect(ist.filter((n) => soll.includes(n)), label).toEqual(soll);
     }
   });
-  it("über die Referenz hinaus nur die zwei rollengebundenen Ansichten (Branchenmodule, Auswertung Betriebsrat)", () => {
+  /* W7 (Koordinator 2026-12-03): dazu die Betriebsrat-Modulsicht „brmodule“ (nur lesen, src/module/betriebsrat-sicht.js). */
+  it("über die Referenz hinaus nur die drei rollengebundenen Ansichten (Branchenmodule, Auswertung Betriebsrat, Branchenmodule Betriebsrat)", () => {
     const referenz = new Set(REFERENZ.filter((r) => r.nr <= 42).map((r) => r.name));
-    expect(NAV_KUNDE.filter((v) => !referenz.has(v[1])).map((v) => v[0])).toEqual(["module", "brauswertung"]);
+    expect(NAV_KUNDE.filter((v) => !referenz.has(v[1])).map((v) => v[0])).toEqual(["module", "brauswertung", "brmodule"]);
   });
   it("Symbole der Pillen wie in der Referenz: Haus, Kalender, Haken, Personen, Schild, Regler", () => {
     for (const n of ["haus", "regler"]) expect(ICON_NAMEN).toContain(n);
@@ -64,7 +65,8 @@ describe("Obere Navigation: sechs Bereiche nach der Designreferenz", () => {
 
 /* Stand vor dem Umbau (35e335f1), an der echten Serversicht (bestandFuerRolle) erhoben: welche Ansichten jede Rolle
    öffnen darf — mit gebuchten und eingeschalteten Branchenmodulen („mit“) und ohne Pakete („ohne“). Der Umbau ändert
-   nur Beschriftungen und Gestalt; diese Listen dürfen sich nicht bewegen. */
+   nur Beschriftungen und Gestalt; diese Listen dürfen sich nicht bewegen. Einzige Ergänzung: „brmodule“ für den
+   Betriebsrat mit wirksamen Branchenmodulen (W7-Sicht, nur lesen; ohne Pakete unsichtbar). */
 const VORHER = {
   mit: {
     LT: "start ablauf handbuch hilfe uebergabe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb dienste einstellungen mitnahme datenschutz rechtliches",
@@ -72,7 +74,7 @@ const VORHER = {
     PL: "start ablauf handbuch hilfe uebergabe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb einstellungen rechtliches",
     SV: "start ablauf handbuch hilfe uebergabe meine lage zeitachse module einsatz jahr bereitschaft selbstplan sonder notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung einstellungen rechtliches",
     MA: "start ablauf handbuch hilfe meine lage zeitachse module einsatz jahr bereitschaft sonder notrufe offene boerse wuensche aushang mittel untergrenzen lenkzeiten belastung planstand nachweis einstellungen rechtliches",
-    BR: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft notrufe offene wuensche aushang personal quals nachweise kompetenzen einarbeitung pruef brauswertung untergrenzen belastung planstand einstellungen rechtliches",
+    BR: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft notrufe offene wuensche aushang personal quals nachweise kompetenzen einarbeitung pruef brauswertung brmodule untergrenzen belastung planstand einstellungen rechtliches",
   },
   ohne: {
     LT: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb dienste einstellungen mitnahme datenschutz rechtliches",
@@ -107,7 +109,7 @@ describe("Rechte je Rolle unverändert", () => {
       + " notrufe=plan.view.unit offene=null antraege=req.approve.unit boerse=req.create wuensche=SCHICHT aushang=null"
       + " buch=plan.edit.unit personal=staff.view quals=staff.view nachweise=staff.view kompetenzen=staff.view"
       + " einarbeitung=staff.view verteilung=OHNE_BR_KUNDE:staff.view mittel=OHNE_BR:plan.view.unit pruef=plan.view.all"
-      + " brauswertung=BR:audit.view untergrenzen=plan.view.unit lenkzeiten=OHNE_BR:plan.view.unit belastung=plan.view.unit"
+      + " brauswertung=BR:audit.view brmodule=BR_MODULE untergrenzen=plan.view.unit lenkzeiten=OHNE_BR:plan.view.unit belastung=plan.view.unit"
       + " belastbarkeit=plan.edit.unit planstand=plan.view.unit nachweis=OHNE_BR:plan.view.unit abrechnung=account.view.all"
       + " betrieb=BETRIEB dienste=org.edit einstellungen=null mitnahme=org.edit datenschutz=org.edit rechtliches=null");
   });
@@ -147,7 +149,21 @@ describe("Telefonblatt „Wachbuch“ ohne doppelte Überschrift", () => {
     expect(ohne).toContain('aria-label="Wachbuch"');
   });
   it("das Blatt bettet ohne Titel ein", () => {
-    expect(lies("src/ansichten/mobil.jsx")).toContain('titel="Wachbuch"><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>');
+    expect(lies("src/ansichten/mobil.jsx")).toContain('titel={modulArbeitBeschriftung(sitz).titel}><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>');
+  });
+  it("Beschriftung aus arbeitsplatzModule: Wachbuch, Bereiche oder beides; Zeile und Blatt gleich (W7)", () => {
+    expect(modulArbeitBeschriftung(sitz)).toEqual({ titel: "Wachbuch", unten: "Deine Einträge, Eintragen am eingeteilten Posten" });
+    const sv = (module) => {
+      const g2 = branchenbestand({ pakete: ["sicherheit", "pflege"] });
+      g2.mandanten[0].einstellungen.branchenmodule = module;
+      const m2 = bestandFuerRolle(g2, SITZUNGEN.SV).mandanten[0];
+      return modulArbeitBeschriftung({ rolle: "kunde", zugangRolle: "subplaner", person: m2.personen.find((p) => p.id === SITZUNGEN.SV.person), mandant: m2 });
+    };
+    const wb = { an: true, mitbestimmung: { grundlage: "BV", bestaetigtAm: "2026-12-01T08:00:00.000Z", bestaetigtVon: "l1" } };
+    expect(sv({ posten: { an: true }, bereichsplan: { an: true }, wachbuch: wb }).titel).toBe("Wachbuch und Bereiche");
+    expect(sv({ posten: { an: true }, bereichsplan: { an: true } })).toEqual({ titel: "Bereiche", unten: "Zuordnung deiner Einheit" });
+    expect(sv({ posten: { an: true }, wachbuch: wb })).toEqual({ titel: "Wachbuch", unten: "Einträge deiner Einheit (nur lesen)" });
+    expect(lies("src/ansichten/mobil.jsx")).toContain("<MZeile links={modulArbeitBeschriftung(sitz).titel} unten={modulArbeitBeschriftung(sitz).unten}");
   });
 });
 

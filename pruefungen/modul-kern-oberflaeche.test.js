@@ -116,7 +116,10 @@ describe("G10 — bestehende Funktionen hängen an keinem Modul", () => {
     const importe = [...APP.matchAll(/from "\.\/module\/([^"]+)"/g)].map((x) => x[1]);
     /* W3 (2026-12-03, offener Punkt 1): zweiter Einhängeort für Beschäftigte und Schichtverantwortung (arbeitsplatz.js) —
        liest dieselbe eine Liste (index.js MODUL_OBERFLAECHEN) und bindet selbst kein Modul direkt ein. */
-    expect(importe).toEqual(["kern.jsx", "arbeitsplatz.js"]);
+    /* W7-Einhängung (Koordinator 2026-12-03): dritter Ort, die Betriebsrat-Sicht (nur lesen) — bindet ebenfalls kein Modul ein. */
+    expect(importe).toEqual(["kern.jsx", "arbeitsplatz.js", "betriebsrat-sicht.js"]);
+    const br = readFileSync(new URL("../src/module/betriebsrat-sicht.js", import.meta.url), "utf8");
+    expect([...br.matchAll(/from "\.\/([^"]+)"/g)].map((x) => x[1])).toEqual(["zugriff.js"]);
     const ap = readFileSync(new URL("../src/module/arbeitsplatz.js", import.meta.url), "utf8");
     expect([...ap.matchAll(/from "\.\/([^"]+)"/g)].map((x) => x[1]).sort()).toEqual(["index.js", "zugriff.js"]);
     expect((APP.match(/<BranchenModule\b/g) || []).length).toBe(2);         // Planung und Leitung, eine Komponente

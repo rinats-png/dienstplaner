@@ -21,6 +21,9 @@ import { readFileSync } from "node:fs";
 export const RAHMEN_APP_ZEILEN = Object.freeze([
   'import { rahmenStil } from "./app/rahmen-stil.js";',
   "${rahmenStil()}",
+  /* W7 (Koordinator 2026-12-03): Betriebsrat-Modulsicht einhängen — Import und eine Ansichtszeile, ohne Stil (+2 Zeilen). */
+  'import { BetriebsratModule } from "./module/betriebsrat-sicht.js";',
+  '            {aktiveView === "brmodule" && <BetriebsratModule sitz={sitz} />}',
 ]);
 
 /** [neu, alt] je Datei. */

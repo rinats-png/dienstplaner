@@ -146,6 +146,7 @@ import BetreiberZweifaktor from "./betreiber-2fa.jsx";
 /* WP-19.0: Branchenmodule — Aktivierung, Regelwerte und alle Moduloberflächen über einen Einhängepunkt (src/module/index.js). */
 import { BranchenModule } from "./module/kern.jsx";
 import { ModulArbeitsplatz } from "./module/arbeitsplatz.js";
+import { BetriebsratModule } from "./module/betriebsrat-sicht.js";
 import { Notizen } from "./ansichten/notizen.jsx";
 import { lade } from "./lib/download.js";
 
@@ -2000,6 +2001,7 @@ function AppInnen() {
             {aktiveView === "abrechnung" && <Abrechnungsdaten sitz={sitz} ym={ym} akt={akt} />}
             {aktiveView === "pruef" && <Pruefung sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} />}
             {aktiveView === "brauswertung" && <BetriebsratAuswertung sitz={sitz} melde={melde} />}
+            {aktiveView === "brmodule" && <BetriebsratModule sitz={sitz} />}
             {aktiveView === "betrieb" && <Betrieb sitz={sitz} akt={akt} />}
             {aktiveView === "module" && <ModulArbeitsplatz sitz={sitz} akt={akt} />}
           </>)}

@@ -110,8 +110,12 @@ const NACHTRAG_FEST = [
  *  wörtlich zurück (jede genau einmal). Prüfung des Inhalts: pruefungen/modul-arbeitsplatz.test.js. */
 const NACHTRAG_WACHBUCH = [
   ['import { ModulArbeitsplatz } from "../module/arbeitsplatz.js";\n', ""],
-  ['        {ansichtErlaubt(sitz, "MODULARBEIT") && <MZeile links="Wachbuch" unten="Deine Einträge, Eintragen am eingeteilten Posten" onClick={() => oeffnen("module")} />}\n', ""],
-  ['      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel="Wachbuch"><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>\n\n', ""],
+  /* W7-Bitte (Koordinator 2026-12-03): Beschriftung aus arbeitsplatzModule (modulArbeitBeschriftung, app/navigation.js):
+     „Wachbuch“, „Bereiche“ oder „Wachbuch und Bereiche“; dafür ein Name mehr im Import der Navigation. */
+  ['import { NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt, modulArbeitBeschriftung } from "../app/navigation.js";\n',
+    'import { NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt } from "../app/navigation.js";\n'],
+  ['        {ansichtErlaubt(sitz, "MODULARBEIT") && <MZeile links={modulArbeitBeschriftung(sitz).titel} unten={modulArbeitBeschriftung(sitz).unten} onClick={() => oeffnen("module")} />}\n', ""],
+  ['      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel={modulArbeitBeschriftung(sitz).titel}><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>\n\n', ""],
 ];
 
 /** Bewusste Abweichung (W3, 2026-12-03, Auftrag des Koordinators: Telefon-Reiter nach der Designreferenz design/referenz/,

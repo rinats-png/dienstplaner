@@ -28,7 +28,7 @@ import { darfSichBewerben, meineOffenenSchichten } from "../lib/offene-schichten
 import { CHECK_ZEITPUNKTE, checkStand } from "../lib/checklisten.js";
 import { darfSelbstEintragen, laufendeRunde, selbstplanStand } from "../lib/selbstplanung.js";
 import { NOTRUF_ARTEN } from "../lib/notrufe.js";
-import { NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt } from "../app/navigation.js";
+import { NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt, modulArbeitBeschriftung } from "../app/navigation.js";
 import { ModulArbeitsplatz } from "../module/arbeitsplatz.js";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
 import { Fehlerband } from "../gestalt/ansichten.jsx";
@@ -565,7 +565,7 @@ export function MMehr({ sitz, akt, oeffnen, aufRechner }) {
         <MZeile links="Meine Nachweise" ton={nachweise.some((x) => x.stand === "abgelaufen") ? "danger" : undefined}
           unten={nachweise.length ? nachweise.map((x) => x.qual.name).join(", ") : "alle gültig"}
           onClick={() => oeffnen("nachweise")} />
-        {ansichtErlaubt(sitz, "MODULARBEIT") && <MZeile links="Wachbuch" unten="Deine Einträge, Eintragen am eingeteilten Posten" onClick={() => oeffnen("module")} />}
+        {ansichtErlaubt(sitz, "MODULARBEIT") && <MZeile links={modulArbeitBeschriftung(sitz).titel} unten={modulArbeitBeschriftung(sitz).unten} onClick={() => oeffnen("module")} />}
         <MZeile links="Schwarzes Brett" unten={`${(m.aushang || []).length} Aushänge`}
           onClick={() => oeffnen("aushang")} />
         <MZeile links="Kalender abonnieren" unten="Dienste im Telefonkalender"
@@ -659,7 +659,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
             </MKarte>))}
       </MBlatt>
 
-      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel="Wachbuch"><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>
+      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel={modulArbeitBeschriftung(sitz).titel}><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>
 
       <MBlatt offen={blatt === "checkliste"} onClose={() => setBlatt(null)} titel="Checkliste">
         {(() => {
