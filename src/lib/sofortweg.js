@@ -11,9 +11,9 @@
    I-2), läuft der bisherige Weg (PUT).
    Bei ENTWURFSMODELL_AN = false ruft sofortOderKlassisch nur den bisherigen Weg, synchron und unverändert.
    ========================================================================== */
-import { ENTWURFSMODELL_AN, betriebMarkiert, aufgeloesterMonat, laeuftNochVomVortag } from "../../server/lib/entwurfsmodell.mjs";
+import { ENTWURFSMODELL_AN, betriebMarkiert } from "../../server/lib/entwurfsmodell.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
-import { schutzSperre, personTag, abwesenheitAm, bestaetigungVermerken, anBereichErlaubt, vorlauf } from "./fachlogik.js";
+import { schutzSperre, personTag, abwesenheitAm, abwesenheitTagAufheben, abwArt, bestaetigungVermerken, anBereichErlaubt, vorlauf } from "./fachlogik.js";
 import { baueMitteilung } from "./zustellung.js";
 import { fKurz } from "./datum.js";
 import { uid } from "./format.js";
@@ -32,13 +32,11 @@ export function sofortwegFuer(m, zellen, jetzt, an = ENTWURFSMODELL_AN) {
   const heute = betriebstag(jetzt);
   const ym = String(zellen[0].tag).slice(0, 7);
   if (!zellen.every((z) => istObjekt(z) && typeof z.tag === "string" && z.tag.startsWith(`${ym}-`))) return null;
-  let plan = null;
-  for (const z of zellen) {
-    if (z.tag >= heute) continue;
-    plan = plan || aufgeloesterMonat(m, ym);
-    const k = `${z.person}|${z.tag}`;
-    if (!laeuftNochVomVortag(m, plan[k], z.tag, jetzt) && !laeuftNochVomVortag(m, z.wert, z.tag, jetzt)) return null;
-  }
+  /* Review 9a-1: Für gestern immer zuerst der Sofortweg — die Dienstzeit der Version kennt nur der Server (P18-2); er
+     antwortet „vergangen“, wenn der Dienst vorbei ist, dann der PUT. Sonst bliebe ein Dienst wie 20–14 nach 12:00 auf
+     beiden Wegen gesperrt. Vorgestern und früher: der PUT. */
+  const gestern = new Date(Date.parse(`${heute}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  if (!zellen.every((z) => z.tag >= gestern)) return null;
   const f = istObjekt(m.freigaben) ? m.freigaben[ym] : null;
   const basisVersion = istObjekt(f) && Number.isInteger(f.stand) && f.stand >= 1 ? f.stand : null;
   return basisVersion ? { ym, basisVersion } : null;
@@ -67,11 +65,26 @@ function vergabePlan(m, { asId, personId, best }) {
   if (abwesenheitAm(m, personId, a.datum)) {
     if (!(best && best.abwesenheitAufheben)) return null;
     /* Die Abwesenheit geht über den PUT, die Einteilung über den Sofortweg — nicht in einem Zug (die Fachprüfung des
-       Sofortwegs sähe die Abwesenheit noch). Erst aufheben und speichern, dann vergeben. */
-    return { zellen: [{ person: personId, tag: a.datum, wert: a.dienstId }], abwesend: `${p.vorname} ${p.nachname} ist am ${fKurz(a.datum)} abwesend. Erst die Abwesenheit für diesen Tag aufheben `
-      + "und speichern, dann vergeben." };
+       Sofortwegs sähe die Abwesenheit noch). L-8: erst aufheben und speichern, dann vergeben (erstAufheben). */
+    return { zellen: [{ person: personId, tag: a.datum, wert: a.dienstId }], aufheben: { personId, tag: a.datum, dienst: da ? da.name : a.dienstId } };
   }
   return { zellen: [{ person: personId, tag: a.datum, wert: a.dienstId }], aktion: "ausschreibung", text: "Offene Schicht vergeben" };
+}
+
+function einsprungPlan(m, { pid, d, dienstId, best }) {
+  const p = m.personen.find((x) => x.id === pid);
+  const da = m.dienstarten.find((x) => x.id === dienstId);
+  if (!p || typeof d !== "string") return null;
+  if (schutzSperre(m, p, d, da)) return null;
+  const abw = abwesenheitAm(m, pid, d);
+  if (abw) {
+    if (!(best && best.abwesenheitAufheben)) return null;
+    /* Wie bei der Vergabe: erst die Abwesenheit aufheben und speichern (PUT), dann einteilen (Sofortweg, L-8). */
+    return { zellen: [{ person: pid, tag: d, wert: dienstId }], aufheben: { personId: pid, tag: d, dienst: da ? da.name : dienstId } };
+  }
+  const vorher = personTag(m, p, d).dienstId;
+  if (vorher === dienstId) return null;
+  return { zellen: [{ person: pid, tag: d, wert: dienstId }], aktion: "einsprung", text: "Ersatz eingeteilt", vorher };
 }
 
 /* Danach: der Rest wie bisher, ohne Planänderung und ohne `planGeaendert` (Server). */
@@ -105,6 +118,19 @@ function vergabeDanach(k, { asId, personId }) {
   }, "Offene Schicht vergeben");
 }
 
+function einsprungDanach(k, { pid, d, dienstId }, { vorher }) {
+  k.mUpd((m) => {
+    const p = m.personen.find((x) => x.id === pid); if (!p) return m;
+    const jetzt = jetztText();
+    /* Der Text nennt den Stand vor dem Senden (nach dem Nachladen ist die Person schon eingeteilt). */
+    k.melde(vorher ? `${p.vorname} ${p.nachname} für ${fKurz(d)} umgeteilt.` : `${p.vorname} ${p.nachname} für ${fKurz(d)} eingeteilt.`);
+    return { ...m,
+      einspruenge: [{ id: uid("s"), personId: pid, datum: d, dienstId, zeit: jetzt }, ...(m.einspruenge || [])].slice(0, 500),
+      aenderungen: [{ id: uid("c"), personId: pid, datum: d, von: "-", nach: dienstId,
+        zeit: jetzt, regelstand: REGELSTAND.version, vorlauf: vorlauf(d) }, ...(m.aenderungen || [])].slice(0, 800) };
+  }, "Ersatz eingeteilt");
+}
+
 const TEXTE = {
   "befund-sperrt": (d) => `Nicht möglich: ${String(d.text || "Eine Regel sperrt diese Einteilung.").replace(/\.$/, "")}.`,
   "bestaetigung-noetig": () => "Die Prüfung verlangt eine Bestätigung. Bitte den Vorgang erneut auslösen und bestätigen.",
@@ -115,37 +141,75 @@ const TEXTE = {
   "keine-aenderung": () => "Am Plan ändert sich dadurch nichts.",
   "pruefung-zu-lang": () => "Die Prüfung dauert gerade zu lange. Bitte gleich noch einmal.",
 };
+/* L-8 (Review W10): Die Abwesenheit für den Tag aufheben, mit der Nachricht an die Person wie im bisherigen Weg. */
+function abwesenheitAufgehoben(m, { personId, tag, dienst }) {
+  const abw = abwesenheitAm(m, personId, tag);
+  if (!abw) return m;
+  const r = abwesenheitTagAufheben(m, personId, tag);
+  const n = baueMitteilung(m, personId, "antragEntschieden", `${abwArt(abw.art).label} am ${fKurz(tag)} aufgehoben`,
+    `Die Planung teilt dich für ${dienst} ein. Der übrige Zeitraum bleibt bestehen.`, "meine");
+  return { ...m, abwesenheiten: r.abwesenheiten, nachrichten: [n, ...(m.nachrichten || [])].filter(Boolean).slice(0, 400) };
+}
+const AUFGEHOBEN = "Abwesenheit aufgehoben, Einteilung nicht gespeichert: ";
+const NICHT_AUFGEHOBEN = "Die Aufhebung der Abwesenheit ist nicht gespeichert — eingeteilt wurde nicht. Bitte nach dem Speichern erneut versuchen.";
 const UNKLAR = "Ausgang unklar: Möglicherweise wurde gespeichert. Der Stand ist neu geladen — bitte prüfen, bevor du es erneut versuchst.";
 
 /**
- * Tausch („tausch“) oder Vergabe („vergabe“): im aktivierten Betrieb über den Sofortweg, sonst `klassisch()` (bisheriger
+ * Tausch („tausch“), Vergabe („vergabe“) oder Einsprung („einsprung“, 9b-1): im aktivierten Betrieb über den Sofortweg, sonst `klassisch()` (bisheriger
  * Weg). Ohne Schalter synchron `klassisch()` mit dessen Ergebnis.
  * @param {any} k Kontext der Aktionen (ref, mUpd, melde, wer, sitz, serverstandNachladen)
- * @param {"tausch"|"vergabe"} art @param {any} args @param {() => any} klassisch @param {any} [an] Schalter — nur für Prüfungen
+ * @param {"tausch"|"vergabe"|"einsprung"} art @param {any} args @param {() => any} klassisch @param {any} [an] Schalter — nur für Prüfungen
  */
 export function sofortOderKlassisch(k, art, args, klassisch, an = ENTWURFSMODELL_AN) {
   if (an !== true) return klassisch();
-  const s = k.ref.current;
-  const m = s && Array.isArray(s.mandanten) ? s.mandanten.find((x) => x.id === s.session.mandantId) : null;
+  const m = betriebDer(k);
   if (!m) return klassisch();
-  const plan = art === "tausch" ? tauschPlan(m, args) : art === "vergabe" ? vergabePlan(m, args) : null;
+  const plan = planFuer(art, m, args);
   if (!plan) return klassisch();
   const weg = sofortwegFuer(m, plan.zellen, new Date(), an);
   if (!weg) return klassisch();
-  if (plan.abwesend) { k.melde(plan.abwesend); return Promise.resolve(); }
+  if (plan.aufheben) return erstAufheben(k, art, args, plan, klassisch, an);
+  return sendenFuer(k, m, art, args, plan, weg, klassisch, "");
+}
+
+const betriebDer = (k) => {
+  const s = k.ref.current;
+  return s && Array.isArray(s.mandanten) ? s.mandanten.find((x) => x.id === s.session.mandantId) || null : null;
+};
+const planFuer = (art, m, args) => (art === "tausch" ? tauschPlan(m, args) : art === "vergabe" ? vergabePlan(m, args)
+  : art === "einsprung" ? einsprungPlan(m, args) : null);
+
+function sendenFuer(k, m, art, args, plan, weg, klassisch, vorsatz) {
   const vermerkt = bestaetigungVermerken(m, args.best, k.wer(), plan.aktion);
   const bekannt = new Set((m.bestaetigungen || []).map((e) => e && e.id));
   const neue = (vermerkt.bestaetigungen || []).filter((e) => e && !bekannt.has(e.id));
   return senden(k, m.id, { ...weg, zellen: plan.zellen, ...(neue.length ? { bestaetigungen: neue } : {}) },
-    () => (art === "tausch" ? tauschDanach(k, args) : vergabeDanach(k, args)), klassisch);
+    () => (art === "tausch" ? tauschDanach(k, args) : art === "vergabe" ? vergabeDanach(k, args) : einsprungDanach(k, args, plan)),
+    klassisch, vorsatz);
 }
 
-async function senden(k, mandantId, rumpf, danach, klassisch) {
+/* L-8 (Review W10): „Abwesenheit aufheben“ bestätigt — 1. die Abwesenheit samt antragEntschieden über den PUT aufheben und
+   auf das Speichern warten (wie nachSpeichernNachladen: bis der Speicher-Effekt den Auftrag übergeben hat, höchstens ~2 s),
+   2. dann der Sofortweg auf dem neuen Stand, 3. scheitert er: ausdrücklich „Abwesenheit aufgehoben, Einteilung nicht
+   gespeichert: <Grund>“. Ist danach kein Sofortweg mehr nötig oder möglich, der bisherige Weg. */
+async function erstAufheben(k, art, args, plan, klassisch, an) {
+  k.mUpd((m) => abwesenheitAufgehoben(m, plan.aufheben), "Abwesenheit aufgehoben");
+  for (let i = 0; i < 40 && !SP.schreibenAusstehend(); i++) await new Promise((ok) => setTimeout(ok, 50));
+  await SP.schreibenAbschliessen();
+  if (SP.schreibenAusstehend() || SP.ausstehend()) { k.melde(NICHT_AUFGEHOBEN); return; }
+  const m2 = betriebDer(k);
+  const plan2 = m2 ? planFuer(art, m2, args) : null;
+  const weg2 = plan2 && !plan2.aufheben ? sofortwegFuer(m2, plan2.zellen, new Date(), an) : null;
+  if (!weg2) { klassisch(); return; }
+  await sendenFuer(k, m2, art, args, plan2, weg2, klassisch, AUFGEHOBEN);
+}
+
+async function senden(k, mandantId, rumpf, danach, klassisch, vorsatz = "") {
   let r;
   try { r = await SP.planSofortSenden(rumpf); }
   catch {
     await k.serverstandNachladen((s) => s);
-    k.melde(UNKLAR);
+    k.melde(vorsatz + UNKLAR);
     return;
   }
   const d = r && istObjekt(r.daten) ? r.daten : {};
@@ -163,8 +227,8 @@ async function senden(k, mandantId, rumpf, danach, klassisch) {
     return;
   }
   if (r.status === 409 && (d.code === "keine-version" || d.code === "vergangen")) { klassisch(); return; }
-  if (d.neuAnmelden === true) { k.melde(String(d.text || d.fehler || "Bitte neu anmelden.")); return; }
+  if (d.neuAnmelden === true) { k.melde(vorsatz + String(d.text || d.fehler || "Bitte neu anmelden.")); return; }
   if (d.code === "veroeffentlichung-geaendert") await k.serverstandNachladen((s) => s);
   const t = TEXTE[d.code];
-  k.melde(t ? t(d) : String(d.text || d.fehler || "Die Änderung wurde nicht gespeichert."));
+  k.melde(vorsatz + (t ? t(d) : String(d.text || d.fehler || "Die Änderung wurde nicht gespeichert.")));
 }

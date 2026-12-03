@@ -13,7 +13,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { aufgeloesterMonat, planInhaltHash, pruefeEntwurfsmodell, laeuftNochVomVortag, dienstzeitenVon, NACHTRAG_HOECHSTENS } from "../server/lib/entwurfsmodell.mjs";
+import { aufgeloesterMonat, planInhaltHash, pruefeEntwurfsmodell, laeuftNochVomVortag, dienstzeitenVon, dienstzeitenFuerVersion, verlaufBegrenzen,
+  versionNachWiederherstellung, NACHTRAG_HOECHSTENS } from "../server/lib/entwurfsmodell.mjs";
 import { direkteAenderungGesperrt, nachtragVermerken } from "../server/lib/plan-entwurf.mjs";
 import { sofortAktion } from "../server/lib/plan-sofort.mjs";
 
@@ -232,12 +233,17 @@ describe("Nachweis „nachtrag“ (Low): rückwirkende PUT-Änderungen an veröf
     expect(verlauf.filter((z) => z.art === "nachtrag")).toHaveLength(100);
     expect(verlauf[0]).toEqual(m.veroeffentlichung[YM].verlauf[0]);                 // die Version bleibt
     expect(verlauf.at(-1).von).toBe("l1");                                          // der jüngste Nachtrag ist da
+    /* L-5 (optional): der älteste verbliebene Nachtrag zählt, wie viele vor ihm verdrängt wurden. */
+    const nt = verlauf.filter((z) => z.art === "nachtrag");
+    expect(nt[0].verdraengt).toBeGreaterThan(0);
+    expect(nt.slice(1).every((z) => z.verdraengt === undefined)).toBe(true);
+    expect(nt[0].verdraengt + nt.length).toBeLessThanOrEqual(1000);              // höchstens so viele, wie entstanden
     expect(pruefeEntwurfsmodell(alt)).toBeNull();
   });
 
   it("Versionen haben die Dienstzeiten ihres Stands (Quelle für die laufende Nacht, L-4)", () => {
     for (const f of ["server/lib/plan-veroeffentlichen.mjs", "server/lib/plan-sofort.mjs", "server/lib/entwurfsmodell.mjs"])
-      expect(readFileSync(path.join(WURZEL, f), "utf8"), f).toMatch(/dienstzeiten: dienstzeitenVon\(/);
+      expect(readFileSync(path.join(WURZEL, f), "utf8"), f).toMatch(/dienstzeiten: dienstzeitenFuerVersion\(/);
   });
 
   it("daten.mjs: der PUT vermerkt den Nachtrag nach der offenen Fachprüfung (WeakMap) und nur mit der Konstante", () => {
@@ -246,5 +252,88 @@ describe("Nachweis „nachtrag“ (Low): rückwirkende PUT-Änderungen an veröf
     expect(i).toBeGreaterThan(d.indexOf("const offen = fachpruefungOffen(zuSchreiben);"));
     expect(d.slice(i - 600, i)).toMatch(/if \(ENTWURFSMODELL_AN === true\) \{/);
     expect(d).toMatch(/direkteAenderungGesperrt\(altNachId\.get\(x\.id\) \|\| null, x, ENTWURFSMODELL_AN, betriebstag\(jetztE\), jetztE\)/);
+  });
+});
+
+describe("Review W10 L-5 (optional): Zähler „verdrängt“", () => {
+  const n = (i) => ({ version: 3, art: "nachtrag", am: `2099-05-10T08:00:${String(i % 60).padStart(2, "0")}.000Z`, von: "p1", inhalt: "x", geaendert: 1, tage: ["2099-05-01"] });
+  it("die verdrängten Nachträge werden am ältesten verbliebenen gezählt, auch über mehrere Läufe", () => {
+    const v0 = { version: 3, art: "veroeffentlichung", am: "2099-05-01T08:00:00Z", von: "p1", inhalt: "x", geaendert: 0 };
+    let v = verlaufBegrenzen([v0, ...Array.from({ length: NACHTRAG_HOECHSTENS + 5 }, (_, i) => n(i))]);
+    expect(v[0]).toEqual(v0);
+    expect(v.filter((z) => z.art === "nachtrag")).toHaveLength(NACHTRAG_HOECHSTENS);
+    expect(v[1].verdraengt).toBe(5);
+    v = verlaufBegrenzen([...v, n(1), n(2)]);
+    expect(v[1].verdraengt).toBe(7);                                   // 5 mitgenommen + 2 neue
+    expect(v.filter((z) => z.verdraengt !== undefined)).toHaveLength(1);
+    expect(verlaufBegrenzen([v0, n(0)])[1].verdraengt).toBeUndefined();  // nichts verdrängt: kein Feld
+  });
+  it("Formprüfung: verdraengt nur am Nachtrag, ganze Zahl ≥ 1", () => {
+    const m = betrieb();
+    const v = m.veroeffentlichung[YM];
+    const mitV = (z) => ({ ...m, veroeffentlichung: { [YM]: { ...v, verlauf: [...v.verlauf, { ...z, inhalt: v.inhalt }] } } });
+    expect(pruefeEntwurfsmodell(mitV({ ...n(0), verdraengt: 3 }))).toBeNull();
+    expect(pruefeEntwurfsmodell(mitV({ ...n(0), verdraengt: 0 }))).not.toBeNull();
+    expect(pruefeEntwurfsmodell(mitV({ ...n(0), verdraengt: "3" }))).not.toBeNull();
+    expect(pruefeEntwurfsmodell({ ...m, veroeffentlichung: { [YM]: { ...v, verlauf: [{ ...v.verlauf[0], verdraengt: 1 }] } } })).not.toBeNull();
+  });
+});
+
+describe("Review W10 L-7: Dienstzeiten einer neuen Version — die länger laufende Fassung je Kennung", () => {
+  const z = (start, ende) => ({ start, ende });
+  it("dienstzeitenFuerVersion (rein): über Mitternacht schlägt gleichtägig, sonst das spätere Ende; Vorversion zählt mit", () => {
+    const m = betrieb({ dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00" }, { id: "N", name: "Nacht", start: "22:00", ende: "23:00" },
+      { id: "S", name: "Spät", start: "14:00", ende: "22:00" }, { id: "M", name: "Mitte", start: "20:00", ende: "24:00" }] });
+    const vor = { dienstzeiten: { N: z("22:00", "06:00"), F: z("06:00", "12:00"), S: z("14:00", "23:30"), M: z("20:00", "02:00"), X: z("21:00", "07:00") } };
+    expect(dienstzeitenFuerVersion(m, vor)).toEqual({
+      N: z("22:00", "06:00"),     // Vorversion über Mitternacht, jetzt gekürzt auf 23:00
+      F: z("06:00", "14:00"),     // jetzt länger
+      S: z("14:00", "23:30"),     // Vorversion endet später
+      M: z("20:00", "02:00"),     // 02:00 (Folgetag) schlägt 24:00
+      X: z("21:00", "07:00"),     // nur noch in der Vorversion: bleibt
+    });
+    expect(dienstzeitenFuerVersion(m, null)).toEqual(dienstzeitenVon(m));
+    expect(dienstzeitenFuerVersion(m, { dienstzeiten: { N: z("22:00", "07:00"), Q: z("xx", "07:00") } }).N).toEqual(z("22:00", "07:00"));
+    expect(dienstzeitenFuerVersion(m, { dienstzeiten: { Q: z("xx", "07:00") } }).Q).toBeUndefined();   // Ungültiges nie übernommen
+    /* Beide über Mitternacht: das spätere Ende. */
+    const n2 = betrieb({ dienstarten: [{ id: "N", name: "Nacht", start: "22:00", ende: "05:00" }] });
+    expect(dienstzeitenFuerVersion(n2, { dienstzeiten: { N: z("23:00", "06:00") } }).N).toEqual(z("23:00", "06:00"));
+    expect(dienstzeitenFuerVersion(n2, { dienstzeiten: { N: z("23:00", "04:00") } }).N).toEqual(z("22:00", "05:00"));
+  });
+
+  async function raum(mandanten) {
+    const r = `p18-8b2-l7-${++raumNr}`;
+    await B.bestandSchreiben(laden(), r, { version: 9, mandanten }, { durch: "Pruefung" });
+    return r;
+  }
+  it("Pflicht-Mutation: drei Schritte (Dienstart kürzen, Sofortänderung, PUT auf die laufende Nacht) — die Sperre hält", async () => {
+    /* 1. PUT: die Nacht auf 22:00–23:00 kürzen (Stammdaten, keine Zelle — die Sperre lässt das zu). */
+    const m0 = betrieb();
+    const gekuerzt = { ...m0, dienstarten: m0.dienstarten.map((d) => (d.id === "N" ? { ...d, ende: "23:00" } : d)) };
+    expect(direkteAenderungGesperrt(m0, gekuerzt, true, "2099-05-10", UM_0130)).toBeNull();
+    /* 2. Sofortänderung an einem künftigen Tag: neue Version 4. */
+    const r = await raum([gekuerzt]);
+    const e = await sofortAktion({ store: laden(), sitzung: { rolle: "planer", person: "p1", bestand: r, betrieb: 0, mandantId: "m1" },
+      rumpf: { ym: YM, basisVersion: 3, zellen: [{ person: "b1", tag: "2099-05-12", wert: "F" }] }, jetzt: UM_0130 }, true);
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    const m2 = (await B.bestandLesen(laden(), r)).bestand.mandanten[0];
+    expect(m2.veroeffentlichung[YM].version).toBe(4);
+    expect(m2.veroeffentlichung[YM].dienstzeiten.N).toEqual({ start: "22:00", ende: "06:00" });
+    /* 3. PUT auf die laufende Nacht: gesperrt. */
+    expect(direkteAenderungGesperrt(m2, mit(m2, { ...m2.abweichungen, ...ERSATZ }), true, "2099-05-10", UM_0130)).toEqual({ code: "entwurf-noetig" });
+  });
+  it("Wiederherstellung: die neue Version nimmt die länger laufende Fassung aus der jetzigen Version", () => {
+    const alt = betrieb();
+    const neu = { ...alt, dienstarten: alt.dienstarten.map((d) => (d.id === "N" ? { ...d, ende: "23:00" } : d)),
+      abweichungen: { ...alt.abweichungen, "b1|2099-05-20": "F" } };
+    const x = versionNachWiederherstellung(alt, neu, { am: "2099-05-10T08:00:00.000Z", heute: "2099-05-10", sitzung: { person: "l1", rolle: "leitung" } });
+    expect(x.veroeffentlichung[YM].version).toBe(4);
+    expect(x.veroeffentlichung[YM].dienstzeiten.N).toEqual({ start: "22:00", ende: "06:00" });
+  });
+  it("Veröffentlichen: dieselbe Zusammenführung mit der Vorversion des Monats (Quelltext)", () => {
+    const q = readFileSync(path.join(WURZEL, "server/lib/plan-veroeffentlichen.mjs"), "utf8");
+    expect(q).toMatch(/dienstzeiten: dienstzeitenFuerVersion\(m, b\.v\)/);
+    expect(readFileSync(path.join(WURZEL, "server/lib/plan-sofort.mjs"), "utf8")).toMatch(/dienstzeiten: dienstzeitenFuerVersion\(m, v\)/);
+    expect(readFileSync(path.join(WURZEL, "server/lib/entwurfsmodell.mjs"), "utf8")).toMatch(/dienstzeiten: dienstzeitenFuerVersion\(out, v\)/);
   });
 });
