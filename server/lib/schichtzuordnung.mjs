@@ -29,7 +29,7 @@
    Rein: keine Ablage, keine Uhr (heute wird übergeben). Kein node:-Modul —
    die Datei erreicht über rechte.mjs auch das Oberflächenbündel.
    ========================================================================== */
-import { einheitAm, einheitDienst, imDienst, schichtmodellLageAm } from "./fachpruefung.mjs";
+import { einheitAm, einheitDienst, imDienst, schichtmodellLageAm, schichtmodellStichtag } from "./fachpruefung.mjs";
 import { abgeschlosseneMonate, monatText } from "./monatsabschluss.mjs";
 import { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, gueltigesDatum, plusTage, modellVerzeichnis, IMPLIZIT, zuordnungenVon,
   anzuwendendesModell, modellLage } from "./schichtmodell-kern.mjs";
@@ -406,10 +406,12 @@ export function modellKuerzungFehlerBestand(neuB, altB) {
  * Eingefrorenen; gemeldet werden sie trotzdem (Plananzeige, Nachvollziehbarkeit).
  * @param {any} m Betrieb
  * @param {string} heute JJJJ-MM-TT (Europe/Berlin)
- * @param {{ maxTage?: number }} [o] höchstens so viele Tage je Person (Vorgabe 3700), danach `begrenzt`
+ * P2-27 (Stichtag, Variante B): Die Wirkung gilt erst ab dem Stichtag; davor rechnet die Planrechnung wie bisher. Geprüft
+ * werden deshalb nur Tage ab `ab` (Vorgabe: der gesetzte Stichtag; null = alle Tage, wie vor P2-27).
+ * @param {{ maxTage?: number, ab?: string | null }} [o] höchstens so viele Tage je Person (Vorgabe 3700), danach `begrenzt`
  * @returns {{ personen: { personId: string, tage: number, vergangen: number, freigegeben: string[], abgeschlossen: string[], von: string, bis: string }[], begrenzt: boolean }}
  */
-export function wirkungsVorpruefung(m, heute, { maxTage = 3700 } = {}) {
+export function wirkungsVorpruefung(m, heute, { maxTage = 3700, ab = schichtmodellStichtag() } = {}) {
   const aus = []; let begrenzt = false;
   if (!istObjekt(m) || !gueltigesDatum(heute)) return { personen: aus, begrenzt };
   const geschlossen = new Set(abgeschlosseneMonate(m)), frei = new Set(freigegebeneMonate(m));
@@ -424,6 +426,7 @@ export function wirkungsVorpruefung(m, heute, { maxTage = 3700 } = {}) {
     }
     if (!grenzen.length) continue;
     let d = grenzen.sort()[0], n = 0;
+    if (gueltigesDatum(ab) && d < ab) d = ab;                                // vor dem Stichtag: keine Wirkung (P2-27)
     const treffer = { tage: 0, vergangen: 0, freigegeben: new Set(), abgeschlossen: new Set(), von: null, bis: null };
     for (; d <= ende; d = plusTage(d, 1)) {
       if (++n > maxTage) { begrenzt = true; break; }

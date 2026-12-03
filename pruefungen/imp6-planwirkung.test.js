@@ -206,6 +206,18 @@ describe("L. Lücke, Überschneidung, ungültige Zuordnung: nie still ein Modell
     const m = betrieb([person("a1", [zu("a", "len7", "2027-11-01", "2027-11-03", 0)]), person("a2", null)]);
     expect(FP.schichtmodellKlaerungen(m, "2027-10-01", "2027-12-31")).toEqual({ faelle: [], begrenzt: false });
   });
+  it("P2-27 Stichtag: die Klärungsliste beginnt frühestens am Stichtag (Option ab oder gesetzter Stichtag)", () => {
+    const m = betrieb([person("a1", [zu("x", "len5", "2027-11-01", "2027-11-30", 0), zu("y", "frueh1", "2027-11-15", null, 0)])]);
+    expect(FP.schichtmodellKlaerungen(m, "2027-11-01", "2027-12-05").faelle.length).toBe(16);
+    const k = FP.schichtmodellKlaerungen(m, "2027-11-01", "2027-12-05", 500, "2027-11-25");
+    expect(k.faelle.map((f) => f.datum)).toEqual(tageVon("2027-11-25", "2027-11-30"));
+    expect(FP.schichtmodellKlaerungen(m, "2027-11-01", "2027-12-05", 500, "2027-12-01")).toEqual({ faelle: [], begrenzt: false });
+    FP.schichtmodellStichtagSetzen("2027-11-29");
+    try { expect(FP.schichtmodellKlaerungen(m, "2027-11-01", "2027-12-05").faelle.length).toBe(2); }
+    finally { FP.schichtmodellStichtagSetzen(null); }
+    /* ungültiger Stichtag: keine Grenze */
+    expect(FP.schichtmodellKlaerungen(m, "2027-11-01", "2027-12-05", 500, "2027-11-31").faelle.length).toBe(16);
+  });
   it("Klärungsliste mit unbegrenztem Zeitraum rechnet nicht endlos (Tagesgrenze je Person)", () => {
     const m = betrieb([person("a1", [zu("a", "len7", "2027-11-01", null, 0)])]);
     expect(FP.schichtmodellKlaerungen(m, "2000-01-01", "2099-12-31")).toEqual({ faelle: [], begrenzt: true });
@@ -514,6 +526,25 @@ describe("V. Vorprüfung vor dem Einschalten", () => {
     const v = SZ.wirkungsVorpruefung(m, "2027-11-20");
     expect(v.personen).toHaveLength(1);
     expect(v.personen[0].von).toBe("2027-11-06");
+  });
+  it("P2-27 Stichtag: nur Tage ab dem Stichtag zählen (Option ab oder gesetzter Stichtag); vergangene Tage davor nie", () => {
+    const m = betrieb([
+      person("vergangen", [zu("a", "betrieb", null, "2027-11-09"), zu("b", "frueh1", "2027-11-10", null, 0)]),
+      person("freigabe", [zu("a", "betrieb", null, "2027-12-14"), zu("b", "nacht1", "2027-12-15", null, 0)]),
+    ], { freigaben: { "2027-12": true } });
+    /* Stichtag nach dem freigegebenen Monat: nichts Geschütztes ab dem Stichtag → leer. */
+    expect(SZ.wirkungsVorpruefung(m, "2027-11-20", { ab: "2028-01-01" })).toEqual({ personen: [], begrenzt: false });
+    /* Stichtag am Tag nach heute: Vergangenheit fällt weg, der freigegebene Dezember bleibt gemeldet. */
+    const v = SZ.wirkungsVorpruefung(m, "2027-11-20", { ab: "2027-11-21" });
+    const nach = Object.fromEntries(v.personen.map((x) => [x.personId, x]));
+    expect(Object.keys(nach).sort()).toEqual(["freigabe", "vergangen"]);
+    expect(nach.vergangen).toMatchObject({ vergangen: 0, freigegeben: ["2027-12"] });
+    expect(nach.vergangen.von >= "2027-12-01").toBe(true);
+    /* Vorgabe: der gesetzte Stichtag der Planrechnung (ohne: alle Tage wie bisher). */
+    FP.schichtmodellStichtagSetzen("2028-01-01");
+    try { expect(SZ.wirkungsVorpruefung(m, "2027-11-20").personen).toEqual([]); }
+    finally { FP.schichtmodellStichtagSetzen(null); }
+    expect(SZ.wirkungsVorpruefung(m, "2027-11-20").personen.length).toBe(2);
   });
 });
 
