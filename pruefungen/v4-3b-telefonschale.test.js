@@ -190,6 +190,22 @@ const NACHTRAG_W5_KLICK = [
   ["const w = zustellwege(p, id, SP.pushAktiv());", "const w = zustellwege(p, id);"],
 ];
 
+/** Bewusste Abweichung (W8, 2026-12-03, dritter Auftrag: Telefon „Mein Plan“ nach der Designreferenz, Ansicht 44):
+ *  dritte Ansicht „Woche“ mit Blättern nach Kalenderwoche (PlanWoche, src/komponenten/uebersichten-3.jsx); „Liste“ bleibt
+ *  Vorgabe, damit Liste, Monat und Tagblatt (pruefungen/fest-eingeplant.test.js) unverändert bleiben. Ein Zustand nach
+ *  „gewaehlt“ (Reihenfolge der Hooks bleibt), kein Radius, keine Farbe, kein Inline-Stil. Jede Stelle wird genau einmal
+ *  wörtlich zurückgenommen, vor NACHTRAG_W8_MEHR. Prüfung des Inhalts: pruefungen/w8-uebersichten-3.test.js. */
+const NACHTRAG_W8_PLAN = [
+  ["import { MehrListe } from \"../komponenten/uebersichten-2.jsx\";\nimport { PlanWoche } from \"../komponenten/uebersichten-3.jsx\";\nimport { planWoche, wocheAb } from \"../komponenten/uebersichten-daten.js\";\n",
+   "import { MehrListe } from \"../komponenten/uebersichten-2.jsx\";\n"],
+  ["  const [gewaehlt, setGewaehlt] = useState(null);\n  const [woche, setWoche] = useState(() => wocheAb(heute()));   // W8: Ansicht „Woche“, Blättern nach KW (Referenz 44)\n",
+   "  const [gewaehlt, setGewaehlt] = useState(null);\n"],
+  ["          options={[{ id: \"liste\", label: \"Liste\" }, { id: \"woche\", label: \"Woche\" }, { id: \"monat\", label: \"Monat\" }]} />}>",
+   "          options={[{ id: \"liste\", label: \"Liste\" }, { id: \"monat\", label: \"Monat\" }]} />}>"],
+  ["      {ansicht === \"woche\" ? (\n        <PlanWoche m={m} woche={planWoche(m, ich, woche)} heuteD={heute()} blaettern={(k) => setWoche(wocheAb(woche, k))}\n          waehle={(datum, t) => setGewaehlt({ datum, t })} fest={(d) => festEingeplant(m, ich.id, d)} />\n      ) : ansicht === \"liste\" ? (",
+   "      {ansicht === \"liste\" ? ("],
+];
+
 /** Bewusste Abweichung (W8, 2026-12-03, Auftrag des Koordinators: Telefon „Mehr“ nach der Designreferenz, Ansicht 46;
  *  mit W3 abgestimmt, Kopf und Reiterleiste unberührt): Die Einträge unter „Mehr“ stehen je als eigene Karte mit Symbol
  *  (MehrListe, src/komponenten/uebersichten-2.jsx; Aussehen nur Tokens in uebersichten-stil.js). Dieselben Ziele, Texte
@@ -211,6 +227,10 @@ function rueckgerechnetMobil() {
     return `borderRadius: ${s.alt}`;
   });
   let nachtrag = 0;
+  for (const [neu, alt] of NACHTRAG_W8_PLAN) {
+    if (text.split(neu).length !== 2) throw new Error("Nachtrag W8 Plan nicht genau einmal: " + neu.slice(0, 60));
+    text = text.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_W8_MEHR) {
     if (text.split(neu).length !== 2) throw new Error("Nachtrag W8 Mehr nicht genau einmal: " + neu.slice(0, 60));
     text = text.replace(neu, () => alt);

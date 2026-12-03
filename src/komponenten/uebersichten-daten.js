@@ -8,7 +8,7 @@
    Oberfläche: src/komponenten/uebersichten.jsx. Test: pruefungen/w8-uebersichten.test.js.
    ========================================================================== */
 import { addDays, dow, montag, pad, dim_, DURCHSCHNITT_TAG, AUSGLEICH_WOCHEN } from "../regelwerk.js";
-import { aktive, personTag, besetzung, wochenStundenGeplant, ausgleichPruefen, istStunden } from "../lib/fachlogik.js";
+import { aktive, personTag, besetzung, wochenStundenGeplant, ausgleichPruefen, istStunden, besetztText } from "../lib/fachlogik.js";
 import { istVerfuegbar, zeitraumJahr } from "../istdaten.js";
 import { selbstplanLage } from "../lib/selbstplanung.js";
 
@@ -177,3 +177,50 @@ export function jahresSaeulen(m, p, jahr, ymHeute) {
     return { mo: i, ym, stunden: g === null || g === undefined ? null : g, urlaub, geplant: ym > ymHeute };
   });
 }
+
+/* ------------------------------ 02 Handbuch ----------------------------- */
+/** Stand je Kapitel (handbuchKapitel): Nummer, erledigte Abschnitte (Haken der Person), fertig = alle erledigt. */
+export const handbuchStand = (kapitel, gelesen) => (kapitel || []).map((k, i) => {
+  const erledigt = k.abschnitte.filter((a) => (gelesen || []).includes(`${k.id}:${a.titel}`)).length;
+  return { ...k, nr: i + 1, erledigt, gesamt: k.abschnitte.length, fertig: erledigt === k.abschnitte.length };
+});
+
+/* ------------------------- 07 Zeitachse (Woche) ------------------------- */
+/** Beschriftung eines Bandes: volle Besetzung „n Pers.“, Lücke „offen“ bzw. „n/soll offen“, ohne festen Bedarf besetztText. */
+export const bandText = (s) => (s.bedarfOffen ? besetztText(s) : !s.soll && !s.anzahl ? "kein Bedarf" : s.anzahl >= s.soll ? `${s.anzahl} Pers.`
+  : s.anzahl === 0 ? "offen" : `${s.anzahl}/${s.soll} offen`);
+
+/** Zeilen der Woche: spuren [{d, b: tagesband}] und das Band des Vortags (für Nachtdienste über Mitternacht).
+ *  Je Tag Teile innerhalb 0–1440 Minuten mit Lage (überlappende Dienste untereinander). */
+export function wochenBand(spuren, vorher) {
+  return spuren.map(({ d, b }, i) => {
+    const vortag = i === 0 ? (vorher || []) : spuren[i - 1].b;
+    const roh = [
+      ...vortag.filter((s) => s.ueberNacht).map((s) => ({ s, von: 0, bis: s.bis - 1440, fortsetzung: true })),
+      ...b.map((s) => ({ s, von: s.von, bis: Math.min(1440, s.bis), fortsetzung: false })),
+    ].filter((t) => t.bis > t.von).sort((a, c) => a.von - c.von);
+    const lagen = [];
+    const teile = roh.map((t) => {
+      let l = 0;
+      while ((lagen[l] || []).some((o) => t.von < o.bis && o.von < t.bis)) l++;
+      (lagen[l] = lagen[l] || []).push(t);
+      return { key: `${t.s.da.id}${t.fortsetzung ? "-v" : ""}`, da: t.s.da, von: t.von, bis: t.bis, lage: l,
+        fortsetzung: t.fortsetzung, text: t.fortsetzung ? "" : bandText(t.s),
+        ton: t.s.status === "danger" ? "rot" : t.s.status === "warn" ? "warn" : "", status: t.s.status };
+    });
+    return { datum: d, teile, lagen: Math.max(1, lagen.length) };
+  });
+}
+
+/* ------------------------- 44 Telefon Mein Plan ------------------------- */
+/** Eine Kalenderwoche einer Person ab Montag: Dienst, Abwesenheit oder frei je Tag (personTag). */
+export function planWoche(m, p, ab) {
+  const tage = Array.from({ length: 7 }, (_, i) => {
+    const datum = addDays(ab, i);
+    const t = personTag(m, p, datum);
+    return { datum, dienstId: t.dienstId || null, abwesenheit: t.abwesenheit || null, t };
+  });
+  return { ab, kw: isoKw(ab), tage };
+}
+/** Montag der Woche von datum, um k Wochen verschoben. */
+export const wocheAb = (datum, k = 0) => addDays(montag(datum), 7 * k);

@@ -38,6 +38,8 @@ import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx";
 import { TelefonKopf, TelefonWoche, TelefonKacheln } from "../komponenten/telefon-heute.jsx";
 import { MehrListe } from "../komponenten/uebersichten-2.jsx";
+import { PlanWoche } from "../komponenten/uebersichten-3.jsx";
+import { planWoche, wocheAb } from "../komponenten/uebersichten-daten.js";
 
 /* „Fest eingeplant“ (WP-I7 Teil 7): sichtbarer Text, keine Aktion; nur an eigenen Einteilungen (Kennzeichen des Servers, anheftungen.jsx). */
 const MFest = () => (
@@ -260,6 +262,7 @@ export function MPlan({ sitz, akt, oeffnen }) {
   const [ym, setYm] = useState(heute().slice(0, 7));
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const [gewaehlt, setGewaehlt] = useState(null);
+  const [woche, setWoche] = useState(() => wocheAb(heute()));   // W8: Ansicht „Woche“, Blättern nach KW (Referenz 44)
   const offen = offeneErfassung(m, ich, addDays(heute(), -1));
   const frei = freigabeStand(m, ym);
 
@@ -286,7 +289,7 @@ export function MPlan({ sitz, akt, oeffnen }) {
     <div>
       <MTitel rubrik={frei ? `Freigegeben · Stand ${frei.stand}` : "Entwurf"}
         rechts={<Seg value={ansicht} onChange={setAnsicht}
-          options={[{ id: "liste", label: "Liste" }, { id: "monat", label: "Monat" }]} />}>
+          options={[{ id: "liste", label: "Liste" }, { id: "woche", label: "Woche" }, { id: "monat", label: "Monat" }]} />}>
         Mein Plan</MTitel>
 
       {/* Swipebare Schnellfilter — auf dem Telefon schneller als jedes Auswahlfeld */}
@@ -311,7 +314,10 @@ export function MPlan({ sitz, akt, oeffnen }) {
             unten="Solange offen, bleibt dein Stundenkonto eine Hochrechnung" />
         </MKarte>)}
 
-      {ansicht === "liste" ? (
+      {ansicht === "woche" ? (
+        <PlanWoche m={m} woche={planWoche(m, ich, woche)} heuteD={heute()} blaettern={(k) => setWoche(wocheAb(woche, k))}
+          waehle={(datum, t) => setGewaehlt({ datum, t })} fest={(d) => festEingeplant(m, ich.id, d)} />
+      ) : ansicht === "liste" ? (
         tage.length === 0
           ? <MKarte style={{ textAlign: "center", padding: 30 }}>
               <div style={{ fontSize: 15.5, fontWeight: 600 }}>Keine Dienste in den nächsten sechs Wochen</div>
