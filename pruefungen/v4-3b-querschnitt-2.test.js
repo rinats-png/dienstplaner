@@ -50,6 +50,15 @@ import { regelStufe, ladeBasisFixture, abgleichMitFixture, abgleichMitLiteralen,
 /* W3 (2026-12-03): App-Rahmen nach der Designreferenz — Stellen in App.jsx, gestalt/rahmen.jsx, gestalt/icons.jsx. */
 import { ohneRahmenNachtrag } from "./v4-rahmen-nachtrag.mjs";
 import { ohneW8Nachtrag } from "./w8-nachtrag.mjs";   // W8 Designumsetzung (02 Handbuch), getrennt von W3
+/** Bewusste Abweichung (W3, Design-Abgleich nach Kennzahl 02 Handbuch, 2026-12-03): Kopf des Kapitels wie die Referenz —
+ *  Zeile „Kapitel n · Dauer“ mit Pille „x von y erledigt“ (Kachelform) und halbfetter Titel. Zwei Zeilen ersetzt, keine
+ *  Radien, keine Farben; Gestalt in uebersichten-stil.js (Tokens). Das Paar [neu, alt] (fixtures/handbuch-w3-abgleich.json)
+ *  wird als Erstes wörtlich zurückgenommen (genau einmal). Inhalt: pruefungen/w3-abgleich.test.js. */
+const NACHTRAG_W3_HB = JSON.parse(readFileSync(new URL("./fixtures/handbuch-w3-abgleich.json", import.meta.url), "utf8"));
+const ohneW3Handbuch = (datei, t) => (datei !== "src/ansichten/handbuch.jsx" ? t : NACHTRAG_W3_HB.reduce((x, [neu, alt]) => {
+  if (x.split(neu).length !== 2) throw new Error(`W3-Nachtrag in ${datei} nicht genau einmal`);
+  return x.replace(neu, () => alt);
+}, t));
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 /** V4-3d-B1 (bewusste, begründete Ausnahme vom Byte-Pin): src/ui/bausteine.jsx trägt seit B1 zusätzlich die Planzellen-Schrift
@@ -211,7 +220,7 @@ function ohneAppPin(datei, text) {
 function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = lies(datei)) {
   const stellen = tabelle[datei] || [];
   let i = 0, ersetzt = 0;
-  const aus = ohneSchriftNachtrag(ohneW8Nachtrag(datei, ohneRahmenNachtrag(datei, ohneAppPin(datei, text)))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const aus = ohneSchriftNachtrag(ohneW8Nachtrag(datei, ohneRahmenNachtrag(datei, ohneAppPin(datei, ohneW3Handbuch(datei, text))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     if (!stellen.length) return m;
     const st = stellen[i++];
     if (!(st && st.stufe === stufe)) return m;   // Fehler fällt über die Prüfsumme auf

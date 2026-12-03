@@ -349,3 +349,28 @@ describe("W9-B8 bis B10 und Hinweise zur Zeitachse (E-5, Befunde W9 Abschnitt 5)
   });
 });
 
+describe("Design-Abgleich nach Kennzahl, 02 Handbuch (Referenz 1440, hell und dunkel)", () => {
+  it("Kachelform: zwei Spalten (Kacheln, Kapitel), Stand als Pille im Kopf, „Kapitel n · Dauer“, Titel halbfett", async () => {
+    const { Handbuch } = await import("../src/ansichten/handbuch.jsx");
+    await (await import("../src/lib/handbuch.js")).handbuchLaden();   // _handbuch gesetzt: die Ansicht rendert sofort
+    const m = lindenhof(), sitz = sitzVon(m, "leitung");
+    sitz.person = { ...sitz.person, handbuch: [] };
+    const html = renderToStaticMarkup(h(Handbuch, { sitz, akt: new Proxy({}, { get: () => () => undefined }), gehZu() {} }));
+    expect(html).not.toContain("Wird geholt");
+    expect(html).toMatch(/Kapitel 1 · /);
+    expect(html).toMatch(/class="uv-hb-stand">0 von \d+ erledigt/);
+  });
+  it("Quelltext und Stil: Pille nur in der Kachelform, dritte Spalte dort ausgeblendet, Kacheln höher", async () => {
+    const q = lies("src/ansichten/handbuch.jsx");
+    expect(q).toContain('{form === "kacheln" && <span className="uv-hb-stand">');
+    expect(q).toContain("<Rubrik>{`Kapitel ${kapitel.indexOf(k) + 1} · ${k.dauer}`}</Rubrik>");
+    expect(q).toMatch(/fontSize: 27, fontWeight: 640/);
+    const { uebersichtStil } = await import("../src/komponenten/uebersichten-stil.js");
+    const css = uebersichtStil();
+    expect(css).toContain(".handbuchraster.uv-hbraster{grid-template-columns:minmax(0, .77fr) minmax(0, 1fr);}");
+    expect(css).toContain(".handbuchraster.uv-hbraster > .rechts{display:none;}");
+    expect(css).toMatch(/\.uv-hb-kachel\{[^}]*min-height:170px/);
+    expect(css).toMatch(/\.uv-hb-stand\{[^}]*border-radius:var\(--v4-r-pille\)/);
+  });
+});
+
