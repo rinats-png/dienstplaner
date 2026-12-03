@@ -683,6 +683,41 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
 - Isoliert wie #622: zwei synthetische Betriebe, Rollen Leitung/Planung/SV/BR/Beschäftigte. Abläufe: Wiederöffnen ohne
   Sichtverlust, Konflikt mit Sofortänderung, Offline-Anzeige, axe. Die Konstante wird nur im Testprozess umgestellt, nie in `e2e/` des Bildes.
 - Gesamter Mutationslauf aus Vorlage 5.4.
+- **Stand W24 (2026-12-03): E2E gebaut, grün 6/6.**
+  - Testumgebung (fünfter Testserver aus `e2e/global-setup.mjs`, Muster der Modul-Testumgebung):
+    `e2e/entwurf-testumgebung.mjs`, `entwurf-freigabe.mjs`, `entwurf-testfreigabe(-haken).mjs`, `entwurf-vite.config.mjs`, `entwurf-seed.mjs`.
+    `ENTWURFSMODELL_AN` wird nur im Testprozess beim Laden auf `true` gesetzt: Lade-Haken am Server, Vite-Plugin im Testbau,
+    jeweils genau eine Zeile, fail-closed (Marker, Wegwerfordner, nicht production). Die Quelle bleibt `false` (G3).
+    Prüfung ohne Browser: `pruefungen/e2e-entwurf-testumgebung.test.js` (u. a. kein Produktionsweg nennt die Umgebung),
+    verdrahtet in `pruefung:e2e-flaechen` (CI-Schritt besteht schon, kein neues `pruefung:*`-Skript).
+  - Seed: ein markierter Betrieb mit veröffentlichter Version 1 (2026-11), Zugänge Leitung, Planung, Schichtverantwortung und
+    Beschäftigte. Nur erfundene Daten.
+  - `e2e/entwurfsmodell-ablauf.spec.mjs` (Projekt 1024x768, seriell):
+    1. Planung „Raus“ am 20.11. → Entwurf.
+    2. Beschäftigte: Mein Plan (zwei Frühdienste, Version 1), eigene API-Sicht ohne Entwurfsfelder, ICS-Termin bleibt, keine
+       Mitteilung. Rechteprobe: Beschäftigte und Schichtverantwortung veröffentlichen mit gültigem Rumpf → 403.
+    3. Leitung: Prüfung, „Jetzt veröffentlichen“ → Version 2.
+    4. Beschäftigte: „Stand vom … (Version 2)“ bei 1024 und 390 px, ICS ohne Termin, genau eine Mitteilung „Dienstplan geändert“.
+    5. Planung ändert den 21.11. nach der Freigabe.
+    6. Beschäftigte sehen davon nichts (Oberfläche, API, ICS, keine neue Mitteilung).
+    axe (WCAG 2.2 A/AA, serious/critical) auf fünf Flächen `entwurf-*`: 0 Verstöße.
+  - **Mutationsprobe** (je Mutation einzeln, danach zurückgesetzt, nichts committet):
+
+    | Mutation | E2E | Einzeltests |
+    |---|---|---|
+    | M1 `zustellregeln.mjs betrifftEntwurf` → immer false | grün (im Entwurfsmodell entstehen keine Entwurfsmitteilungen) | rot: `mail-push-produktion` (2) |
+    | M2a `kalenderfeed.mjs entwurfVerbergen` → false | grün (der Monat hat eine Version, kein Entwurfstag im alten Sinn) | rot: `kalender-feed-live` (10) |
+    | M2b Feed liest `entwurfAbweichungen` | **rot** (Test 2: „ICS: Termin am Entwurfstag bleibt“) | alle grün, nur die E2E fängt das |
+    | M3 `plan-veroeffentlichen.mjs sitzungDarf` ohne `darfPlanFreigeben` | **rot** (Test 2: Veröffentlichen als Beschäftigte) | rot: `p18-3`, `p18-4`, `p18-routen-sonde` (6) |
+    | M4 `sicht.mjs entwurfLesesicht` auch für Beschäftigte | grün: `rechte.mjs bestandFuerAntwort` ruft die Lesesicht nur für die Klärungsrollen auf (zweite Sperre) | rot: `p18-10a-lesesicht`, `p18-6d` (2) |
+
+    Jede Kernprüfung wird von mindestens einem Test erkannt.
+  - **Befund F-1 (offen, W3/P18-9):** Liegt beim Entwurfsweg noch ein ungespeicherter lokaler Stand vor, zum Beispiel das
+    Schließen der Tour, dann spiegelt `serverstandNachladen` nur lokal (`App.jsx`). Der verzögerte PUT läuft dann mit dem alten
+    Stand und erhält 409 `kernBetroffen`; es erscheint „Gleichzeitig bearbeitet“. Im ersten Lauf gemessen; der Seed setzt deshalb
+    `tour: { fertig: true }`.
+  - Der Dateikopf von `src/komponenten/entwurfsansicht.jsx` ist korrigiert („eingehängt“, Zeilenzahl gleich). Kein
+    `v4-3b`-Pin erfasst die Datei; alle `v4-3b`-Tests sind grün.
 
 ### Daneben: B-3 personengebundene Zugänge (WP-18/WP-44) — 4–8 PT
 

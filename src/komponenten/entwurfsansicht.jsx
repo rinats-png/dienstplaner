@@ -1,5 +1,5 @@
 /* ==========================================================================
-   P18-10 b — Entwurfsansicht des Monats (WP-23 Option C), noch NICHT eingehängt.
+   P18-10 b — Entwurfsansicht des Monats (WP-23 Option C), eingehängt im Monatsplan (App.jsx, 17399e55, W3).
 
    Differenzliste (veröffentlicht → Entwurf, Herkunft), Verwerfen je Zelle oder ganz, Konflikt je Zelle lösen
    („Meinen Entwurf behalten“ / „Veröffentlichten Wert übernehmen“) und der Veröffentlichungsdialog in zwei Schritten:
