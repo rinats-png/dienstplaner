@@ -179,6 +179,10 @@ const APP_PIN_ZEILEN = Object.freeze([
     kein Radius, keine Farbe, kein Inline-Stil, Zeilenzahl gleich. Die Rückrechnung setzt sie wörtlich zurück (jede genau
     einmal). Gleiche Liste in v4-3b-querschnitt-2.test.js. */
 const APP_PIN_ERSETZT = Object.freeze([
+  /* W9-B7 (2026-12-03, Auftrag des Koordinators): nach dem gelungenen Speichern die Leiste einer Regelsperre räumen
+     (der abgewiesene Eintrag wurde korrigiert). Gleiche Zeilenzahl, kein Radius, keine Farbe, kein Inline-Stil. */
+  ["      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert((l) => (l && l.art === \"regel\" ? null : l)); },   // W9-B7: Regelsperre korrigiert und gespeichert",
+   "      onGespeichert: (b) => { zustellungAnstossen(b); },"],
   ["          {(m.protokoll || []).length === 0 && <div", "          {m.protokoll.length === 0 && <div"],
   ["          {(m.protokoll || []).map((l) => (", "          {m.protokoll.map((l) => ("]]);
 function ohneAppPin(datei, text) {
