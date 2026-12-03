@@ -2552,7 +2552,7 @@ export function einheitZusammen(altM, neuM, sitzung) {
              Bereichs am Tag oder aus dem Springerpool. Fremde Einträge hat die Rückfüllung schon wieder eingesetzt. --- */
       case "einsatzbereiche": {
         const pool = new Set((altM.einheiten || []).filter((x) => x && x.pool).map((x) => String(x.id)));
-        const urteil = einsatzbereicheSchicht(a, n, { eigene: String(eigene), personErlaubt: (pid, tag) => {
+        const urteil = einsatzbereicheSchicht(a, n, { eigene: String(eigene), ab: heuteBerlin(), personErlaubt: (pid, tag) => {
           const p = personen.get(String(pid));
           if (!p || !eigeneNutzbar) return false;
           return imBereich(pid, tag) || p.springer === true || pool.has(String(einheitAm(p, tag)));

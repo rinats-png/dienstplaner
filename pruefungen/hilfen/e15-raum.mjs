@@ -78,9 +78,20 @@ export async function umgebung(name) {
     aendern(b.mandanten[0]);
     return anfrage("/api/bestand", { methode: "PUT", token, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } });
   }
+  /** Teilweg (WP-48): POST /api/bestand/teile. */
+  const teile = (token, rumpf) => anfrage("/api/bestand/teile", { methode: "POST", token, rumpf });
+  /** Sicherung des heutigen Stands (optional verändert) ablegen; gibt die Marke zurück. */
+  async function sicherungAblegen(raum, aendern = () => {}) {
+    const { markeNeu } = await import("../../server/lib/sicherungen.mjs");
+    const marke = markeNeu(new Date());
+    const b = kopie(await roh(raum));
+    aendern(b.mandanten[0]);
+    await laden().setJSON(`sicherung:${raum}:${marke}`, b, { metadata: { zeit: new Date().toISOString(), durch: "Leitung" } });
+    return marke;
+  }
   async function ende() {
     delete process.env.CENTRIC_TEILSPEICHERUNG;
     await rm(wurzel, { recursive: true, force: true });
   }
-  return { anfrage, neuerRaum, roh, putMit, laden, sitzungAnlegen, ende };
+  return { anfrage, neuerRaum, roh, putMit, teile, sicherungAblegen, laden, sitzungAnlegen, ende };
 }
