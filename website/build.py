@@ -235,13 +235,63 @@ def paket_status(p):
     return f"+ {euro(pr)} je Monat und Betrieb" + (f" · {k}" if k else "")
 
 
+# E6-4 (Q-D): Umfang und Status eines Pakets aus der Registry (preise.json, je Paket `umfang`). Ein Modul mit Status
+# „vorlaeufig“ ist technisch fertig und im Testbetrieb freischaltbar, die fachliche Abnahme ist offen; „freigegeben“
+# ist freigegeben; „geplant“ ist in Vorbereitung. Fail-closed: ein unbekannter Modulstatus bricht den Bau ab; ein Paket
+# ohne Umfang, ohne Module, mit einem geplanten Modul oder mit Stufe „geplant“ bleibt „In Vorbereitung“.
+MODUL_STATUS = ("geplant", "vorlaeufig", "freigegeben")
+PAKET_TESTBETRIEB = "Technisch fertig, im Testbetrieb freischaltbar – noch nicht buchbar, fachliche Abnahme offen"
+# Hinweis je Modul, wo der Umfang hinter dem Namen zurückbleibt (WP-22): keine Kontowirkung bewerben.
+MODUL_ZUSATZ = {
+    "bereitschaftsdienst": "Die Anrechnung wird berechnet, fließt aber noch nicht ins Stundenkonto.",
+}
+for _p in PAKET_DATEN.values():
+    for _m in ((_p.get("umfang") or {}).get("module") or []):
+        if not isinstance(_m, dict) or _m.get("status") not in MODUL_STATUS:
+            raise SystemExit(f"preise.json: unbekannter Modulstatus '{(_m or {}).get('status')}' "
+                             f"im Paket {_p['id']} — node werkzeug/website-preise.mjs")
+
+
+def paket_module(p):
+    """Die Registry-Module eines Pakets (leer, wenn die Quelle keinen Umfang nennt)."""
+    u = paket_info(p["id"]).get("umfang")
+    return [m for m in (u.get("module") or []) if isinstance(m, dict)] if isinstance(u, dict) else []
+
+
+def paket_verfuegbar(p):
+    u = paket_info(p["id"]).get("umfang")
+    v = u.get("verfuegbar") if isinstance(u, dict) else ""
+    return v if isinstance(v, str) else ""
+
+
+def paket_im_testbetrieb(p):
+    """Technisch fertig und im Testbetrieb freischaltbar: Stufe über „geplant“, Module vorhanden, keines geplant."""
+    mods = paket_module(p)
+    return (stufe_von(paket_info(p["id"]), "Paket") != "geplant" and bool(mods)
+            and all(m.get("status") in ("vorlaeufig", "freigegeben") for m in mods))
+
+
+def paket_stand(p):
+    """Der sachliche Stand eines Pakets in einem Satz (ohne Preis)."""
+    if paket_buchbar(p):
+        return "Buchbar"
+    return PAKET_TESTBETRIEB if paket_im_testbetrieb(p) else PAKET_VORB
+
+
+def _paket_stand_satz():
+    """Stand aller Pakete in einem Satz für Übersichten; uneinheitlich = vorsichtig „In Vorbereitung“."""
+    staende = {paket_stand(dict(id=i)) for i in PAKET_DATEN} or {PAKET_VORB}
+    return staende.pop() if len(staende) == 1 else PAKET_VORB
+
+
 _PAKET_FREI = any(paket_buchbar(dict(id=i)) for i in PAKET_DATEN)
+PAKET_STAND_SATZ = _paket_stand_satz()
 _ENTERPRISE = next((x for x in STUFEN if x["id"] == "enterprise"), None)
 _N_INKL = _ENTERPRISE["pakete_frei"] if _ENTERPRISE else 0
 PAKET_HINWEIS_ENTERPRISE = (
     (f"Im Tarif Enterprise {'ist ein Branchenpaket' if _N_INKL == 1 else f'sind {_N_INKL} Branchenpakete'} "
      "nach Wahl enthalten.") if _PAKET_FREI and _N_INKL
-    else "Die Branchenpakete sind in Vorbereitung und noch nicht buchbar. "
+    else "Die Branchenpakete sind noch nicht buchbar. "
          "Ein genannter Betrag ist der Preis der Anwendung mit seiner Stufe, kein Angebot; "
          "gebucht werden kann ein Paket erst, wenn es freigegeben und buchbar ist.")
 
@@ -292,36 +342,16 @@ def mehrzahl(n, eins, viele):
     return f"{n} {eins if n == 1 else viele}"
 
 PAKETE = [
-    dict(id="sicherheit", name="Sicherheitsdienst", band="Posten, § 34a, Wachbuch",
-         kurz="Objektbezogene Posten, Sachkundenachweis mit Warnung vor und nach Ablauf, Wachbuch, "
-              "Standortprüfung beim Stempeln.",
-         punkte=["Posten je Objekt statt Dienste je Einheit",
-                 "§ 34a-Sachkunde: Warnung vor und nach Ablauf, mit Bestätigungsprotokoll",
-                 "Wachbuch mit Übergabe und Vorkommnissen",
-                 "Standortprüfung beim Stempeln (Geofence)",
-                 "Objektbericht für den Auftraggeber"]),
-    dict(id="pflege", name="Pflege", band="Fachkraftquote je Dienst",
-         kurz="Fachkraftquote je Dienst, Übergabeprotokoll, Wohnbereichsplanung, "
-              "Betreuungskräfte nach § 43b.",
-         punkte=["Fachkraftquote wird je einzelnem Dienst geprüft, nicht je Schicht",
-                 "Wohnbereiche als eigene Planungsebene",
-                 "Betreuungskräfte nach § 43b SGB XI",
-                 "Übergabeprotokoll zwischen den Diensten",
-                 "Pflegequalifikationen mit Ablaufdatum"]),
-    dict(id="klinik", name="Klinik", band="Bereitschaft, geteilte Dienste",
-         kurz="Bereitschaftsdienst und Rufbereitschaft mit eigener Anrechnung, "
-              "geteilte Dienste, Funktionsdienste, Rotationen.",
-         punkte=["Bereitschaftsdienst und Rufbereitschaft mit eigener Anrechnung",
-                 "Geteilte Dienste über den Tag",
-                 "Funktionsdienste getrennt vom Stationsdienst",
-                 "Rotationen über Abteilungen hinweg",
-                 "Übergabe und Fachkraftquote inbegriffen"]),
-    dict(id="industrie", name="Industrie und Anlagen", band="Anlagen, Kontimodelle",
-         kurz="Anlagenbindung, Maschinenqualifikationen, Kontischichtmodelle mit Stufenversatz.",
-         punkte=["Personen an Anlagen statt an Räume binden",
-                 "Maschinenqualifikationen als Einsatzvoraussetzung",
-                 "Kontischichtmodelle mit Stufenversatz",
-                 "Anlagenbezogene Mindestbesetzung"]),
+    # Kurztext je Paket für Übersichten; der vollständige Umfang kommt aus der Registry (paket_module).
+    dict(id="sicherheit", name="Sicherheitsdienst",
+         kurz="Objektbezogene Posten, Wachbuch und Objektbericht für den Auftraggeber; "
+              "Standortprüfung beim Stempeln."),
+    dict(id="pflege", name="Pflege",
+         kurz="Bereichsplanung und Pflegequalifikationen; Fachkraftquote je Dienst und Übergabeprotokoll."),
+    dict(id="klinik", name="Klinik",
+         kurz="Bereitschaftsdienst und Rufbereitschaft, geteilte Dienste, Funktionsdienste, Rotationen."),
+    dict(id="industrie", name="Industrie und Anlagen",
+         kurz="Anlagenbindung, Maschinenqualifikationen, Kontischichtmodelle mit Stufenversatz."),
 ]
 
 ROLLEN = [
@@ -392,7 +422,9 @@ def hero_plan(start=datetime.date(2026, 8, 1), spalten=46):
     return (f'<div class="plan-buehne frisch" id="p-buehne">'
             f'<div class="p-marken" aria-hidden="true">'
             f'<span class="p-ecke"></span>{marken}</div>'
-            f'<div class="p-lauf"><div class="p-gitter" id="p-gitter" '
+            f'<div class="p-lauf" tabindex="0" role="group" '
+            f'aria-label="Gerechneter Dienstplan, sechs Gruppen; seitlich scrollbar">'
+            f'<div class="p-gitter" id="p-gitter" '
             f'style="--spalten:{spalten}">{plan_zellen(start, spalten)}'
             f'</div></div></div>')
 
@@ -565,9 +597,18 @@ HINWEIS_VORABFASSUNG = ("<strong>Vor der Markteinführung:</strong> CENTRIC ist 
 
 THEMA_KNOPF = ('<button class="thema-knopf" id="thema-knopf" type="button" hidden '
                'aria-label="Darstellung: wie System">'
-               '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
-               '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/>'
-               '<path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg></button>')
+               # Drei Zeichen, eines sichtbar (style.css): Halbkreis = wie System, Sonne = hell, Mond = dunkel.
+               '<svg class="tk-system" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+               '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/>'
+               '<path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>'
+               '<svg class="tk-hell" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+               '<circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/>'
+               '<path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8'
+               'M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="1.8" '
+               'stroke-linecap="round"/></svg>'
+               '<svg class="tk-dunkel" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+               '<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" fill="none" stroke="currentColor" '
+               'stroke-width="1.8" stroke-linejoin="round"/></svg></button>')
 
 
 def kopf_markup(nav):
@@ -577,9 +618,9 @@ def kopf_markup(nav):
     <nav class="nav" id="nav" aria-label="Hauptnavigation">{nav}</nav>
     <div class="kopf-akt">
       {THEMA_KNOPF}
-      <a class="btn btn-primary" href="{APP_EINSTIEG}">Anmelden</a>
+      <a class="btn btn-primary btn-kopf" href="{APP_EINSTIEG}">Anmelden</a>
       <button class="burger" id="burger" type="button" aria-expanded="false" aria-controls="nav"
-              aria-label="Navigation öffnen"><span></span><span></span><span></span></button>
+              aria-label="Navigation öffnen"><span></span><span></span></button>
     </div>
   </div>
 </header>
@@ -593,15 +634,15 @@ def fuss_markup(cols):
       <div class="fuss-marke">
         {marke(32)}
         <p>Dienstplanung für rotierende Schichtbetriebe. Der Plan wird gerechnet,
-           nicht ausgerollt — vorwärts wie rückwärts, ohne Jahresgrenze.</p>
-        <p class="fuss-adr">Centric UG (haftungsbeschränkt) · Berliner Straße 49 · 64839 Münster<br>
-           <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
+           nicht ausgerollt: vorwärts wie rückwärts, ohne Jahresgrenze.</p>
+        <address class="fuss-adr">Centric UG (haftungsbeschränkt)<br>Berliner Straße 49<br>64839 Münster<br>
+           <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></address>
       </div>
       <div class="fuss-spalten">{cols}</div>
     </div>
     <div class="fuss-unten">
       <p>© 2026 Centric UG (haftungsbeschränkt)</p>
-      <p>Ohne Tracker · ohne Werbe-Cookies · Server in der EU</p>
+      <p>Ohne Tracker, ohne Werbe-Cookies, Server in der EU.</p>
     </div>
   </div>
 </footer>"""
@@ -674,10 +715,10 @@ def sect(inner, cls="", ident=""):
 
 
 def kopfzeile(eyebrow, h, lead="", tag="h2"):
-    e = eyebrow or "&nbsp;"
+    """Kopf eines Abschnitts: Überschrift und Vorspann. `eyebrow` ist der frühere Kleintitel über der Überschrift;
+    er wird nicht mehr gedruckt (doppelte Überschrift, Hallmark 54), die Aufrufe bleiben unverändert."""
     l = f'<p class="lead">{lead}</p>' if lead else ""
-    return (f'<div class="sect-kopf"><p class="rail-lab">{e}</p>'
-            f'<div class="titel"><{tag}>{h}</{tag}>{l}</div></div>')
+    return f'<div class="sect-kopf"><{tag}>{h}</{tag}>{l}</div>'
 
 
 def karten(items, cls="feld-3", tag="h3"):
@@ -703,7 +744,7 @@ def cta(titel="Sehen Sie Ihren eigenen Plan gerechnet",
     return f"""<section class="sect sect-cta dunkel">
   <div class="wrap">
     <div class="cta">
-      <div class="cta-text"><p class="rail-lab">Nächster Schritt</p><h2>{titel}</h2><p>{text}</p></div>
+      <div class="cta-text"><h2>{titel}</h2><p>{text}</p></div>
       <div class="cta-akt">
         <a class="btn btn-primary btn-gross" href="kontakt.html#demo">Vorführung anfragen</a>
       </div>
@@ -759,7 +800,7 @@ def paket_schalter():
             f'<span class="check-feld"><b>{p["name"]}</b>'
             f'<em>+{euro(paket_preis(p))}</em></span></label>')
     if not o:
-        return (f'<p class="klein">Branchenpakete: {PAKET_VORB}. '
+        return ('<p class="klein">Branchenpakete: noch nicht buchbar. '
                 'Sie sind im Preisrechner nicht w\u00e4hlbar und nicht Teil der Rechnung.</p>')
     return f'<div class="checks">{"".join(o)}</div>'
 
@@ -778,47 +819,42 @@ seiten["index.html"] = dict(
     body=f"""
 <section class="hero">
   <div class="wrap">
-    <p class="eyebrow tint">CENTRIC · Dienstplanung</p>
-    <h1>Ihr Dienstplan endet nicht im Dezember.</h1>
-    <p class="lead">Andere Systeme rollen Dienstpläne aus und stoßen am Jahresende an
-      eine Grenze. CENTRIC speichert den Zyklus und den Startpunkt jeder Gruppe — und
-      rechnet daraus jeden Tag, vorwärts wie rückwärts, ohne Ende.</p>
-    <div class="hero-akt">
-      <a class="btn btn-primary btn-gross" href="kontakt.html#demo">Vorführung anfragen</a>
-      <a class="btn btn-gross" href="funktionen.html">Funktionen ansehen</a>
+    <div class="hero-text">
+      <h1>Ihr Dienstplan endet nicht im Dezember.</h1>
+      <p class="lead">CENTRIC speichert Zyklus und Startpunkt jeder Gruppe und rechnet daraus
+        jeden Tag, vorwärts wie rückwärts.</p>
+      <div class="hero-akt">
+        <a class="btn btn-primary btn-gross" href="kontakt.html#demo">Vorführung anfragen</a>
+        <a class="link-pfeil" href="funktionen.html">Funktionen ansehen</a>
+      </div>
+    </div>
+    <div class="instrument" data-loop>
+      <div class="instrument-leiste">
+        <div class="i-stand">
+          <p class="i-lab" id="p-datum-lab">Gerechnet für</p>
+          <p class="i-datum" id="p-datum" aria-live="polite">August 2026</p>
+        </div>
+        <div class="i-steuer" role="group" aria-label="Zeitraum wählen">
+          <button type="button" data-spring="-3650">−10 Jahre</button>
+          <button type="button" data-spring="-28">−28 Tage</button>
+          <button type="button" data-spring="heute">Heute</button>
+          <button type="button" data-spring="28">+28 Tage</button>
+          <button type="button" data-spring="3650">+10 Jahre</button>
+        </div>
+      </div>
+      {hero_plan()}
+      <div class="i-fuss">
+        <ul class="i-legende" aria-label="Legende">
+          <li><i class="m f"></i> Früh</li><li><i class="m s"></i> Spät</li>
+          <li><i class="m n"></i> Nacht</li><li><i class="m o"></i> frei</li>
+        </ul>
+        <p class="i-regel">Zyklus 24 Tage, sechs Gruppen, Versatz vier Tage.<span class="i-wisch">
+          Seitlich wischen für weitere Tage.</span></p>
+        <button class="i-pause" type="button" data-loop-toggle aria-pressed="false">Anhalten</button>
+      </div>
     </div>
   </div>
 </section>
-
-<div class="instrument-w">
-  <div class="instrument">
-    <div class="instrument-leiste">
-      <div class="i-stand">
-        <span class="rail-lab">Gerechnet für</span>
-        <p class="i-datum" id="p-datum" aria-live="polite">August 2026</p>
-      </div>
-      <div class="i-steuer" role="group" aria-label="Zeitraum wählen">
-        <button type="button" data-spring="-3650">−10 J</button>
-        <button type="button" data-spring="-28">−28 T</button>
-        <button type="button" data-spring="heute">Heute</button>
-        <button type="button" data-spring="28">+28 T</button>
-        <button type="button" data-spring="3650">+10 J</button>
-      </div>
-      <p class="i-notiz">Kein Rollout, kein Horizont —<br>jedes Datum wird gerechnet.</p>
-    </div>
-    {hero_plan()}
-    <div class="i-legende">
-      <span><i class="m f"></i> Früh</span><span><i class="m s"></i> Spät</span>
-      <span><i class="m n"></i> Nacht</span><span><i class="m o"></i> frei</span>
-      <span class="i-regel">Zyklus 24 Tage · sechs Gruppen · Versatz +4</span>
-    </div>
-  </div>
-</div>
-
-{sect('<p class="rail-lab">Fachwelten \u00b7 in Vorbereitung</p><ul class="branchen-band">' + "".join(
-      f'<li><b>{p["name"].split(" und ")[0]}</b><span>{p["band"]}</span>'
-      f'<em>{f"+{euro(paket_preis(p))} · {paket_kennz(p)}" if paket_preis(p) is not None else "In Vorbereitung"}</em></li>'
-      for p in PAKETE) + '</ul>', "sect-band")}
 
 {sect(kopfzeile("Das Problem", "Schichtplanung scheitert selten am Planen",
                 "Sie scheitert an dem, was danach kommt: an der Krankmeldung um sechs Uhr "
@@ -838,9 +874,9 @@ seiten["index.html"] = dict(
 
 {sect(f'''<div class="split">
   <div>
-    <p class="eyebrow tint">Die Rechnung dahinter</p>
     <h2>Ein Zyklus, sechs Gruppen, ein Versatz</h2>
-    <p class="lead">CENTRIC speichert je Gruppe genau zwei Dinge: den Zyklus und den Tag,
+    <p class="lead">Andere Systeme rollen Dienstpläne aus und stoßen am Jahresende an eine Grenze.
+      CENTRIC speichert je Gruppe genau zwei Dinge: den Zyklus und den Tag,
       an dem sie ihn begonnen hat. Alles andere ist Arithmetik. Deshalb gibt es keinen
       Rollout, keine Jahresgrenze und keinen Zustand, der nachgepflegt werden muss.</p>
     <ul class="tick gross">
@@ -852,7 +888,7 @@ seiten["index.html"] = dict(
     <a class="btn btn-ghost" href="wissen-rotation.html">Wie das genau funktioniert</a>
   </div>
   <div class="ring">{rotation_ring(420)}
-    <p class="bild-lab">Sechs Gruppen, ein Zyklus von 24 Tagen —
+    <p class="bild-lab">Sechs Gruppen, ein Zyklus von 24 Tagen;
        jede Gruppe an ihrem eigenen Punkt darin.</p>
   </div>
 </div>''', "sect-dunkel")}
@@ -868,7 +904,7 @@ seiten["index.html"] = dict(
           dict(icon="haken", h="Qualifikationen mit Ablauf",
                t="Nachweise laufen ab. CENTRIC warnt vor und nach Ablauf, mit "
                  "Bestätigungsprotokoll. Branchenspezifische Prüfungen gehören zu den "
-                 "Branchenpaketen (in Vorbereitung, noch nicht buchbar)."),
+                 "Branchenpaketen (noch nicht buchbar)."),
           dict(icon="tausch", h="Anträge und Tauschbörse",
                t="Urlaub, Freiwünsche und Tausch laufen über einen Weg. Vor der Entscheidung "
                  "zeigt CENTRIC, welche Lücke entsteht."),
@@ -906,41 +942,38 @@ seiten["index.html"] = dict(
          damaligen Stand fest — jede spätere Änderung bleibt nachvollziehbar.</p></li>
 </ol>''', "sect-hell")}
 
-{sect(kopfzeile("Branchen", "Ein Rechenkern, mehrere Fachwelten",
-                "Was eine Branche zusätzlich braucht, soll als Paket kommen. Die Branchenpakete "
-                "sind in Vorbereitung und noch nicht buchbar. Bewusst grob geschnitten: "
+{sect(kopfzeile("Branchen", "Ein Rechenkern, vier Fachpakete",
+                "Was eine Branche zusätzlich braucht, kommt als Paket. Die Branchenpakete "
+                "sind noch nicht buchbar. Bewusst grob geschnitten: "
                 f"{len(PAKETE)} Pakete statt fünfzig einzelner Schalter.") +
-      '<div class="grid-4">' + "".join(
-          f'<article class="karte karte-link"><h3>{p["name"]}</h3><p>{p["kurz"]}</p>'
-          f'<p class="preis-mini">{paket_status(p)}</p>'
-          f'<a href="branchen.html#{p["id"]}">Ansehen</a></article>'
-          for p in PAKETE) + "</div>")}
+      '<ul class="pakete-liste">' + "".join(
+          f'<li><h3><a href="branchen.html#{p["id"]}">{p["name"]}</a></h3><p>{p["kurz"]}</p>'
+          f'<p class="pl-preis">Paketpreis: {paket_status(p)}</p></li>'
+          for p in PAKETE) + "</ul>" + f'<p class="pl-stand">Stand der Pakete: {PAKET_STAND_SATZ}.</p>',
+      "", "branchen-start")}
 
-{sect(f'''<div class="split split-eng">
+{sect(f'''<div class="split split-preis">
   <div>
-    <p class="eyebrow tint">Preise</p>
     <h2>Bezahlt wird, wer plant.</h2>
     <p class="lead">Im vorläufigen Preismodell bestimmen zwei Entscheidungen den Preis:
       wie viele Personen zentral mitplanen, und wie viele eigenständige Standorte Sie
-      führen — nicht die Zahl der Beschäftigten. Die Konditionen werden individuell
+      führen, nicht die Zahl der Beschäftigten. Die Konditionen werden individuell
       vereinbart.</p>
-    <ul class="tick gross">
-      <li>{TEASER_STUFEN}</li>
+    <ul class="tick">
       <li>Standorte im Kontingent sind im Grundpreis der Stufe enthalten, unabhängig von ihrer Größe</li>
-      <li>Vorläufige Preise — CENTRIC ist noch nicht allgemein buchbar</li>
+      <li>Vorläufige Preise: CENTRIC ist noch nicht allgemein buchbar</li>
     </ul>
-    <a class="btn btn-primary" href="preise.html">Preise und Rechner</a>
+    <a class="link-pfeil" href="preise.html">Preise und Rechner</a>
   </div>
   <div class="preis-teaser">
-    {"".join(f'<div class="pt-zeile"><span>{s["name"]}</span><span class="pt-preis">'
+    {"".join(f'<div class="pt-zeile"><span class="pt-name">{s["name"]}</span><span class="pt-preis">'
              f'{euro(s["grund"]) if s["grund"] is not None else ""}'
              f'{f" <small class=\"pt-kennz\">{TARIF_KENNZ}</small>" if TARIF_KENNZ and s["grund"] is not None else ""}'
              f'</span><span class="pt-bis">'
-             f'{mehrzahl(s["planer_inkl"], "Planer", "Planer")} · '
+             f'{mehrzahl(s["planer_inkl"], "Planer", "Planer")}, '
              f'{mehrzahl(s["standorte_inkl"], "Standort", "Standorte")}'
              f'</span></div>' for s in STUFEN)}
-    {kennz_html(TARIFE)}
-    <p class="klein">Alle Preise je Monat und Betrieb, zuzüglich Umsatzsteuer.</p>
+    <p class="klein">Je Monat und Betrieb, zuzüglich Umsatzsteuer. {hinweis(TARIFE)}</p>
   </div>
 </div>''')}
 
@@ -970,7 +1003,7 @@ seiten["funktionen.html"] = dict(
          "Stundenkonten, Auswertungen und Rollen — alle Funktionen von CENTRIC im Detail.",
     body=f"""
 {sect(kopfzeile("Funktionen", "Was CENTRIC kann — und warum es so gebaut ist",
-                "Ein Kern für alle Betriebe; Branchenpakete darüber sind in Vorbereitung. Diese Seite geht "
+                "Ein Kern für alle Betriebe; Branchenpakete darüber sind noch nicht buchbar. Diese Seite geht "
                 "die Bereiche der Anwendung der Reihe nach durch.", tag="h1"), "sect-titel")}
 
 {sect(kopfzeile("Planung", "Der Plan wird gerechnet") +
@@ -1085,64 +1118,83 @@ Aktivierungsstand, Mitbestimmungsbestätigung und Modulprotokoll, keine Bearbeit
 
 # ── Branchen ────────────────────────────────────────────────────────────────
 branchen_body = [sect(kopfzeile(
-    "Branchen", "Ein Rechenkern, mehrere Fachwelten",
+    "Branchen", "Ein Rechenkern, vier Fachpakete",
     "Der Kern ist für alle Betriebe derselbe: Schichtplanung, Anträge, Zeiten, "
     "Stundenkonten, Qualifikationen, Auswertungen. Was darüber hinaus fachlich nötig ist, "
-    "soll als Paket kommen. Die Branchenpakete sind in Vorbereitung und noch nicht buchbar: "
+    "kommt als Paket. Die Branchenpakete sind noch nicht buchbar: "
     "Ein genannter Betrag ist der Preis der Anwendung mit seiner Stufe, kein Angebot; gebucht "
     "werden kann ein Paket erst, wenn es freigegeben und buchbar ist.", tag="h1"), "sect-titel")]
-for i, p in enumerate(PAKETE):
-    bild = plan_strip(24, 480, dark=False)
-    branchen_body.append(sect(f'''<div class="split split-eng{" umgekehrt" if i % 2 else ""}">
-  <div>
-    <p class="eyebrow tint">Branchenpaket · {paket_status(p)}</p>
+
+
+def paket_abschnitt(i, p):
+    """Ein Paket: Name, Preis mit Kennzeichnung, Stand, Umfang aus der Registry, Auszug eines Plans."""
+    mods = paket_module(p)
+    umfang = ("".join(
+        f'<div><dt>{m.get("name", "")}</dt><dd>{m.get("beschreibung", "")}'
+        + (f' {MODUL_ZUSATZ[m["id"]]}' if m.get("id") in MODUL_ZUSATZ else "") + '</dd></div>'
+        for m in mods))
+    v = paket_verfuegbar(p)
+    stand = paket_stand(p)
+    return sect(f'''<div class="paket">
+  <div class="paket-kopf">
     <h2>{p["name"]}</h2>
+    <p class="paket-preis">Paketpreis: {paket_status(p)}</p>
+    <p class="paket-stand">{stand}. {paket_hinweis(p) if not paket_buchbar(p) else ""}</p>
+  </div>
+  <div class="paket-umfang">
     <p class="lead">{p["kurz"]}</p>
-    {"" if paket_buchbar(p) else f'<p class="klein">Geplanter Umfang. {paket_hinweis(p)}</p>'}
-    <ul class="tick gross">{"".join(f"<li>{x}</li>" for x in p["punkte"])}</ul>
+    {f'<p>Dazu im Paket: {v}</p>' if v else ""}
+    {f'<dl class="module">{umfang}</dl>' if umfang else ""}
   </div>
-  <div class="karte karte-bild">
-    <div class="plan-kopf"><span>{p["name"]}</span><span class="lab">Auszug · 24 Tage</span></div>
-    {bild}
-    <div class="plan-fuss"><span><i class="pt f"></i> Früh</span>
-      <span><i class="pt s"></i> Spät</span><span><i class="pt n"></i> Nacht</span>
-      <span><i class="pt o"></i> frei</span></div>
-  </div>
-</div>''', "sect-hell" if i % 2 else "", p["id"]))
+  <figure class="paket-bild">
+    <figcaption><span>Auszug, 24 Tage</span></figcaption>
+    {plan_strip(24, 480, dark=False)}
+    <ul class="plan-fuss" aria-label="Legende"><li><i class="pt f"></i> Früh</li><li><i class="pt s"></i> Spät</li>
+      <li><i class="pt n"></i> Nacht</li><li><i class="pt o"></i> frei</li></ul>
+  </figure>
+</div>''', "sect-hell" if i % 2 else "", p["id"])
+
+
+for i, p in enumerate(PAKETE):
+    branchen_body.append(paket_abschnitt(i, p))
 branchen_body.append(sect(kopfzeile(
     "Kernplattform", "Der gemeinsame Kern",
     "Schichtplanung, Anträge, Zeiten, Stundenkonten, Qualifikationen und Export. Die "
-    "Branchenpakete (in Vorbereitung) sollen darauf aufsetzen — sie ersetzen nichts.") +
-    '<div class="band band-mitte"><span>Plan</span><span>Anträge</span><span>Zeiten</span>'
-    '<span>Konten</span><span>Qualifikationen</span><span>Export</span></div>'))
+    "Branchenpakete setzen darauf auf; sie ersetzen nichts.") +
+    '<ul class="band"><li>Plan</li><li>Anträge</li><li>Zeiten</li>'
+    '<li>Konten</li><li>Qualifikationen</li><li>Export</li></ul>'))
 branchen_body.append(cta("Nicht sicher, was Ihr Betrieb braucht?",
                          "Beschreiben Sie uns Ihren Betrieb in drei Sätzen. Wenn der Kern "
-                         "reicht, sagen wir das. Branchenpakete sind in Vorbereitung und "
-                         "noch nicht buchbar."))
+                         "reicht, sagen wir das. Branchenpakete sind noch nicht buchbar."))
 seiten["branchen.html"] = dict(
     title="Branchen — CENTRIC",
     desc="Branchenpakete für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen "
-         "sind in Vorbereitung und noch nicht buchbar. Ein Rechenkern, fachliche Erweiterungen darüber.",
+         "sind noch nicht buchbar. Ein Rechenkern, fachliche Erweiterungen darüber.",
     body="\n".join(branchen_body))
 
 # ── Preise ──────────────────────────────────────────────────────────────────
 # Die Preisliste ist eine Liste — also wird sie als Tafel gesetzt, Spalte je
 # Stufe, Haarlinien dazwischen, Ziffern in der Festbreitenschrift.
 def tarif_tafel():
+    """Je Stufe: Name, Monatspreis, enthaltene Planer und Standorte, die Kennzeichnung des Betrags (klein),
+    Leistungen, Weiterleitung. Der Hinweistext der Quelle steht einmal unter der Tafel statt dreimal."""
+    kz = kennzeichnung(TARIFE)
     sp = "".join(
         f'<div class="tf-sp{" tf-sp-mitte" if s["id"] == "pro" else ""}">'
         f'<h2 class="tf-name">{s["name"]}</h2>'
         + (f'<p class="tf-preis"><b>{s["grund"]:g}</b><span>€ je Monat<br>für den Betrieb</span></p>'
            if s["grund"] is not None else "")
-        + kennz_html(TARIFE, "tf-hinweis")
-        + f'<p class="tf-claim">{s["claim"]}</p>'
-        f'<p class="tf-grenze">{mehrzahl(s["planer_inkl"], "Planer-Zugang", "Planer-Zugänge")}'
-        f' · {mehrzahl(s["standorte_inkl"], "Standort", "Standorte")} beliebiger Größe</p>'
+        + (f'<p class="tf-hinweis"><strong>{kz}</strong></p>' if kz else "")
+        + f'<p class="tf-umfang">{mehrzahl(s["planer_inkl"], "Planer-Zugang", "Planer-Zugänge")}'
+        f' und {mehrzahl(s["standorte_inkl"], "Standort", "Standorte")} beliebiger Größe inklusive</p>'
+        f'<p class="tf-claim">{s["claim"]}</p>'
         f'<ul class="tick">{"".join(f"<li>{x}</li>" for x in s["leistungen"])}</ul>'
-        f'<a class="btn {"btn-voll-akzent" if s["id"] == "pro" else ""} btn-voll" '
+        f'<a class="btn {"btn-primary" if s["id"] == "pro" else ""} btn-voll" '
         f'href="kontakt.html#demo">Angebot anfragen</a></div>'
         for s in STUFEN)
-    return f'<div class="tarif-tafel">{sp}</div>'
+    unten = (f'<p class="klein tf-fuss">Alle Beträge je Monat und Betrieb, zuzüglich Umsatzsteuer. '
+             f'{hinweis(TARIFE)}</p>' if kz else "")
+    return f'<div class="tarif-tafel">{sp}</div>{unten}'
 
 def rechner_abschnitt():
     """Der Preisrechner mit den Zahlen der Quelle. Solange Tarife, Planer-Pauschale oder Staffel nicht
@@ -1155,8 +1207,8 @@ def rechner_abschnitt():
                     "sect-hell", "rechner")
     return sect(f'''{kopfzeile("Rechner", "Was kostet CENTRIC für Ihren Betrieb?",
       "Dieselbe Rechnung wie in der Anwendung: Grundgebühr der Stufe, Pauschale je "
-      "Planer-Zugang über dem Kontingent, Zuschlag je Standort über dem Kontingent, "
-      "Branchenpakete sind in Vorbereitung und noch nicht Teil der Rechnung.")}
+      "Planer-Zugang über dem Kontingent, Zuschlag je Standort über dem Kontingent. "
+      "Branchenpakete sind noch nicht buchbar und nicht Teil der Rechnung.")}
 <div class="rechner">
   <form class="rechner-ein" id="preisrechner">
     {ring_felder()}
@@ -1165,14 +1217,15 @@ def rechner_abschnitt():
       {paket_schalter()}
     </fieldset>
   </form>
-  <aside class="rechner-aus dunkel" aria-live="polite">
-    <p class="ra-lab">{"Monatsbetrag" if RECHNER_BUCHBAR else "Geplanter Monatsbetrag"} · Stufe <span id="stufe">Basis</span> · zuzüglich Umsatzsteuer</p>
+  <aside class="rechner-aus dunkel" aria-live="polite"><div class="ra-innen">
+    <p class="ra-lab">{"Monatsbetrag" if RECHNER_BUCHBAR else "Geplanter Monatsbetrag"}</p>
+    <p class="ra-stufe">Stufe <span id="stufe">Basis</span>, zuzüglich Umsatzsteuer</p>
     <p class="ra-summe"><span id="summe">—</span> <em>€</em></p>
     <dl class="ra-zeilen" id="zeilen"></dl>
     <p class="ra-kopf" id="jekopf"></p>
     {kennz_html(RECHNER_BLOCK, "ra-kennz")}
     <a class="btn btn-primary btn-voll" href="kontakt.html#demo">Angebot anfragen</a>
-  </aside>
+  </div></aside>
 </div>
 <p class="klein">Vorgeschlagen wird die kleinste Stufe, die Ihre Planer-Zugänge ohne
 Aufpreis trägt — die Stufen unterscheiden sich aber auch im Funktionsumfang, nicht nur
@@ -1185,7 +1238,7 @@ seiten["preise.html"] = dict(
     title="Preise — CENTRIC",
     desc=f"Bezahlt wird, wer plant: {TEASER_STUFEN}. "
          + "Konditionen werden individuell vereinbart. "
-         "Branchenpakete sind in Vorbereitung und noch nicht buchbar.",
+         "Branchenpakete sind noch nicht buchbar.",
     body=f"""
 {sect(kopfzeile("Preise", "Bezahlt wird, wer plant.",
                 "Im vorläufigen Preismodell geht die Zahl der Beschäftigten nicht in den Preis "
@@ -1234,11 +1287,12 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
 <p class="klein">{" ".join(dict.fromkeys(hinweis(b) for b, _w, _x in konditionen_zeilen() if hinweis(b)))}
 Was im Einzelfall gilt, steht im Vertrag.</p>''')}
 
-{sect(f'''{kopfzeile("Pakete", "Branchenpakete: in Vorbereitung")}
+{sect(f'''{kopfzeile("Pakete", "Branchenpakete: Preis je Paket",
+      f"Stand der Pakete: {PAKET_STAND_SATZ}.")}
 <div class="grid-4">{"".join(
     f'<article class="karte"><h3>{p["name"]}</h3>'
     + (f'<p class="tarif-preis klein-preis"><strong>+ {euro(paket_preis(p))}</strong>'
-       f'<span>je Monat und Betrieb</span></p>' if paket_preis(p) is not None
+       f' <span>je Monat und Betrieb</span></p>' if paket_preis(p) is not None
        else f'<p class="preis-mini">{PAKET_VORB}</p>')
     + (kennz_html(paket_info(p["id"])) if not paket_buchbar(p) else "")
     + f'<p>{p["kurz"]}</p>'
@@ -1336,8 +1390,7 @@ seiten["sicherheit.html"] = dict(
 
 {sect(f'''<div class="split split-eng">
   <div>
-    <p class="eyebrow tint">Auftragsverarbeitung</p>
-    <h2>Artikel 28 — schriftlich, vor dem ersten Datensatz</h2>
+    <h2>Auftragsverarbeitung nach Artikel 28, schriftlich vor dem ersten Datensatz</h2>
     <p class="lead">CENTRIC verarbeitet Personaldaten in Ihrem Auftrag. Den Vertrag zur
       Auftragsverarbeitung samt technischen und organisatorischen Maßnahmen bekommen Sie
       vor der Einrichtung — nicht auf Nachfrage.</p>
@@ -1463,7 +1516,7 @@ seiten["ueber-uns.html"] = dict(
 <div class="zahlen">
   <div><strong>24</strong><span>Tage im Beispielzyklus — beliebig viele sind möglich</span></div>
   <div><strong>6</strong><span>Rollen vom Betreiber bis zum Betriebsrat</span></div>
-  <div><strong>{len(PAKETE)}</strong><span>Branchenpakete in Vorbereitung auf einem gemeinsamen Rechenkern</span></div>
+  <div><strong>{len(PAKETE)}</strong><span>Branchenpakete auf einem gemeinsamen Rechenkern, noch nicht buchbar</span></div>
 </div>''')}
 
 {sect(kopfzeile("Arbeiten bei CENTRIC", "Kleines Team, lange Entscheidungen",
@@ -1498,11 +1551,11 @@ ARTIKEL = [
     ("branchen.html#pflege", "Pflege",
      "Fachkraftquote je Dienst statt je Schicht",
      "Der Unterschied klingt nach einer Feinheit und entscheidet über das Ergebnis der "
-     "Heimaufsicht. Wie die Quote richtig geprüft wird (Branchenpaket in Vorbereitung).", "6 Minuten"),
+     "Heimaufsicht. Wie die Quote richtig geprüft wird (Branchenpaket, noch nicht buchbar).", "6 Minuten"),
     ("branchen.html#sicherheit", "Sicherheitsdienst",
      "§ 34a: Nachweise vor und nach Ablauf im Blick",
      "CENTRIC warnt vor und nach Ablauf eines Sachkundenachweises und hält die "
-     "Bestätigung im Protokoll fest. Wie das in der Planung aussieht (Branchenpaket in Vorbereitung).", "5 Minuten"),
+     "Bestätigung im Protokoll fest. Wie das in der Planung aussieht (Branchenpaket, noch nicht buchbar).", "5 Minuten"),
     ("preise.html", "Betriebswirtschaft",
      "Kopfpauschale oder Planer-Preis?",
      "Warum Betriebe mit vielen Beschäftigten bei Kopfpreisen strukturell verlieren — "
@@ -1520,12 +1573,12 @@ seiten["wissen.html"] = dict(
 {sect(kopfzeile("Wissen", "Leitfäden aus der Planungspraxis",
                 "Kein Blog über uns, sondern Material, das eine Planungsentscheidung "
                 "tatsächlich leichter macht.", tag="h1"), "sect-titel")}
-{sect('<div class="grid-3 artikel">' + "".join(
-    f'<article class="karte karte-link"><p class="kat">{k}</p><h2>'
-    f'<a href="{h}">{t}</a></h2><p>{txt}</p><p class="klein">{dauer} Lesezeit</p></article>'
+{sect('<div class="artikel-liste">' + "".join(
+    f'<article class="artikel-eintrag"><h2>'
+    f'<a href="{h}">{t}</a></h2><p>{txt}</p><p class="klein">{k}, {dauer} Lesezeit</p></article>'
     for h, k, t, txt, dauer in ARTIKEL) + "</div>")}
 {sect('''<div class="cta">
-  <div class="cta-text"><p class="rail-lab">Nächster Schritt</p><h2>Handbuch statt Hotline</h2>
+  <div class="cta-text"><h2>Handbuch statt Hotline</h2>
     <p>Zu jedem Betrieb gehört ein Handbuch, das aus den eigenen Einstellungen erzeugt wird —
        mit den Dienstarten, Modellen und Regeln, die tatsächlich bei Ihnen gelten.</p></div>
   <div class="cta-akt"><a class="btn btn-primary btn-gross" href="kontakt.html#demo">
@@ -1539,11 +1592,11 @@ seiten["wissen-rotation.html"] = dict(
     desc="Rollouts erzeugen Jahresgrenzen und Nachpflege. Was sich ändert, wenn man statt "
          "der einzelnen Tage die Regel speichert: Zyklus und Startpunkt je Gruppe.",
     body=f"""
-{sect('''<p class="eyebrow">Grundlagen · 9 Minuten Lesezeit</p>
-<h1>Warum ein Dienstplan keine Liste sein sollte</h1>
+{sect('''<h1>Warum ein Dienstplan keine Liste sein sollte</h1>
 <p class="lead">Fast jede Dienstplansoftware speichert Tage. Das ist bequem, solange man
 nach vorne schaut, und es ist der Grund für die meisten Probleme, die im November
-auftauchen.</p>''', "sect-titel")}
+auftauchen.</p>
+<p class="klein">Grundlagen, 9 Minuten Lesezeit.</p>''', "sect-titel")}
 
 {sect(f'''<div class="artikel-text">
 <p>Ein Dienstplan im durchgehenden Schichtbetrieb ist selten willkürlich. Er folgt einem
@@ -1608,7 +1661,7 @@ geschieht.</p>
 </div>''')}
 
 {sect('''<div class="cta">
-  <div class="cta-text"><p class="rail-lab">Nächster Schritt</p><h2>Rechnen Sie es an Ihrem Modell nach</h2>
+  <div class="cta-text"><h2>Rechnen Sie es an Ihrem Modell nach</h2>
     <p>Nennen Sie uns Zykluslänge, Gruppenzahl und Versatz. In der Vorführung sehen Sie
        Ihren eigenen Plan — für jedes Datum, das Sie nennen.</p></div>
   <div class="cta-akt"><a class="btn btn-primary btn-gross" href="kontakt.html#demo">
@@ -1651,7 +1704,7 @@ seiten["faq.html"] = dict(
     ("Was passiert bei einem abgelaufenen Nachweis?",
      "Vor und nach Ablauf wird gewarnt; die Bestätigung steht im Protokoll. Branchenspezifische "
      "Prüfungen, etwa beim Sachkundenachweis im Sicherheitsdienst, gehören zu den "
-     "Branchenpaketen. Diese sind in Vorbereitung und noch nicht buchbar."),
+     "Branchenpaketen. Diese sind noch nicht buchbar."),
     ("Wie findet CENTRIC Ersatz?",
      "Es schlägt Personen vor, geordnet nach Eignung. Wer nicht kann, steht unten mit "
      "Begründung. Vor dem Eintragen werden die Folgen gezeigt: Ruhezeit, Wochenstunden, "
@@ -1776,8 +1829,7 @@ seiten["kontakt.html"] = dict(
 seiten["impressum.html"] = dict(
     title="Impressum — CENTRIC",
     desc="Anbieterkennzeichnung nach § 5 DDG.",
-    body=sect('''<h1>Impressum</h1>
-<div class="recht">
+    body=sect('<div class="sect-kopf"><h1>Impressum</h1></div>', "sect-titel") + sect('''<div class="recht">
 <h2>Angaben nach § 5 DDG</h2>
 <p>Centric UG (haftungsbeschränkt)<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
 <h2>Vertreten durch</h2><p>Rinat Schmidt</p>
@@ -1802,8 +1854,7 @@ verantwortlich; zum Zeitpunkt der Verlinkung waren keine Rechtsverstöße erkenn
 seiten["datenschutz.html"] = dict(
     title="Datenschutzerklärung — CENTRIC",
     desc="Wie wir mit personenbezogenen Daten auf dieser Website und in der Anwendung umgehen.",
-    body=sect('''<h1>Datenschutzerklärung</h1>
-<div class="recht">
+    body=sect('<div class="sect-kopf"><h1>Datenschutzerklärung</h1></div>', "sect-titel") + sect('''<div class="recht">
 <h2>1. Verantwortlicher</h2>
 <p>Centric UG (haftungsbeschränkt), Berliner Straße 49, 64839 Münster, Deutschland,
 vertreten durch Rinat Schmidt,
@@ -1848,7 +1899,7 @@ Betroffene Personen wenden sich mit ihren Rechten an ihren Arbeitgeber.</p>
 Benutzernamen; gespeichert wird eine Prüfsumme des Codes, nie der Code selbst, sowie eine
 gekürzte Prüfsumme der IP-Adresse zur Abwehr automatisierter Versuche, die nach dreißig
 Tagen gelöscht wird. Das Sitzungsmerkmal behält der Browser nur auf ausdrücklichen Wunsch
-(„Zugang auf diesem Gerät merken") über das Schließen hinaus; Sitzungen enden nach dreißig
+(„Zugang auf diesem Gerät merken“) über das Schließen hinaus; Sitzungen enden nach dreißig
 Minuten ohne Eingabe von selbst. Die Betreibersicht enthält ausschließlich Kennzahlen und
 keine personenbezogenen Daten.</p>
 <p>Der serverseitige E-Mail-Versand ist derzeit nicht aktiviert; es werden keine
@@ -1886,8 +1937,7 @@ rechtlich zu prüfen und an die tatsächlichen Verhältnisse anzupassen.</p>
 seiten["agb.html"] = dict(
     title="Allgemeine Geschäftsbedingungen — CENTRIC",
     desc="Vertragsbedingungen für die Überlassung der Software CENTRIC im Abonnement.",
-    body=sect('''<h1>Allgemeine Geschäftsbedingungen</h1>
-<div class="recht">
+    body=sect('<div class="sect-kopf"><h1>Allgemeine Geschäftsbedingungen</h1></div>', "sect-titel") + sect('''<div class="recht">
 <p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong> In der Vorveröffentlichung gelten keine Zusagen;
 Konditionen, Testphase, Laufzeit, Abrechnung und Datenmitnahme werden im Einzelvertrag vereinbart.</p>
 <h2>§ 1 Geltungsbereich</h2>
@@ -1956,8 +2006,7 @@ anwaltlich zu prüfen.</p>
 seiten["barrierefreiheit.html"] = dict(
     title="Barrierefreiheit — CENTRIC",
     desc="Erklärung zur Barrierefreiheit dieser Website.",
-    body=sect('''<h1>Erklärung zur Barrierefreiheit</h1>
-<div class="recht">
+    body=sect('<div class="sect-kopf"><h1>Erklärung zur Barrierefreiheit</h1></div>', "sect-titel") + sect('''<div class="recht">
 <p class="lead">Ein Schichtbetrieb kennt keine Ausnahme. Wer nachts um drei den eigenen Plan
 aufruft, muss ihn lesen können — mit müden Augen, auf einem kleinen Bildschirm, notfalls
 mit einem Screenreader.</p>
@@ -1998,13 +2047,12 @@ seiten["404.html"] = dict(
     title="Seite nicht gefunden — CENTRIC",
     desc="Diese Seite existiert nicht.",
     body=sect('''<div class="vier">
-<p class="eyebrow">Fehler 404</p>
 <h1>Diese Seite gibt es nicht</h1>
-<p class="lead">Anders als ein Dienstplan lässt sich eine fehlende Seite nicht ausrechnen.
+<p class="lead">Fehler 404. Anders als ein Dienstplan lässt sich eine fehlende Seite nicht ausrechnen.
 Vielleicht hilft einer dieser Wege weiter.</p>
 <div class="hero-akt">
   <a class="btn btn-primary btn-gross" href="index.html">Zur Startseite</a>
-  <a class="btn btn-ghost btn-gross" href="funktionen.html">Funktionen</a>
+  <a class="link-pfeil" href="funktionen.html">Funktionen</a>
   <a class="btn btn-ghost btn-gross" href="kontakt.html">Kontakt</a>
 </div>
 </div>''', "sect-titel"))
@@ -2014,36 +2062,45 @@ Vielleicht hilft einer dieser Wege weiter.</p>
 # CSS
 # ════════════════════════════════════════════════════════════════════════════
 
-CSS = """
+CSS = """/* Hallmark · v2.0.0 · theme: custom · posture: restrained · copy: verbatim · job: enquire, eine Vorführung anfragen */
+/* Hallmark · reworded "Ein Rechenkern, mehrere Fachwelten" to "Ein Rechenkern, vier Fachpakete" · E6-4, die Pakete sind technisch fertig */
+/* Hallmark · reworded "Branchenpakete: in Vorbereitung" to "Branchenpakete: Preis je Paket" · E6-4, Stand steht im Vorspann */
+/* Hallmark · reworded "Artikel 28 — schriftlich, vor dem ersten Datensatz" to "Auftragsverarbeitung nach Artikel 28, schriftlich vor dem ersten Datensatz" · 54, der Kleintitel ist in die Überschrift gewandert */
+/* Hallmark · waive 72 · div.instrument · der Dienstplan läuft bewusst über den Rahmen hinaus, denn ein gerechneter Plan hat kein Ende */
+/* Hallmark · waive 79 · hero · unter der Handlung folgt der gerechnete Dienstplan als Instrument und füllt den ersten Bildschirm */
+/* Hallmark · waive 77 · artikel-text und Kernplattform · Lesetext und die kurze Liste des gemeinsamen Kerns bleiben schmal, damit Zeilen lesbar bleiben */
+/* Hallmark · waive 49b · Titel der Leitfäden · die Titel der Leitfäden sind Überschriften und brechen auf schmalen Telefonen um wie jede Überschrift */
+/* Hallmark · waive 78 · Leitfäden und Artikel · Überschriften der Leitfäden sind Einträge einer Liste und keine Abschnittsköpfe */
 /* ══════════════════════════════════════════════════════════════════════════
-   CENTRIC — Website, Gestaltung V4
+   CENTRIC — Website, Gestaltung V5 (Hallmark-Überarbeitung 2026-12-03)
 
-   Dieselbe Marke und dieselben Tokens wie die Anwendung (src/v4/tokens.js,
-   design/v4-glass/DESIGNSYSTEM.md): Grund, Fläche, Text, Akzent und Fokus
-   in Hell und Dunkel. Die Werte stehen in build.py (V4_FARBEN) und werden
-   hier als Variablen eingesetzt; pruefungen/website-quelle.test.js gleicht
-   sie mit der Anwendung ab.
+   Idee: der Plan als Bogen. Ein ruhiges Raster aus Linien
+   und Weißraum; Flächen tragen keine Schatten, keine Verläufe, kein Glas. Petrol ist
+   die eine Akzentfarbe, Früh/Spät/Nacht sind die einzigen weiteren Töne.
+   Hallmark · posture: sachlich, skandinavisch reduziert, B2B · job: Schichtbetriebe
+   verstehen in Sekunden, was CENTRIC rechnet, und fragen eine Vorführung an.
+   Hallmark · nav: Kopf opak, Marke links, Anmelden und Menü rechts, alle Ziele ≥ 44 px.
+   Hallmark · hero: Überschrift, ein Satz, eine Handlung; darunter das Instrument.
+   Hallmark · footer: Adresse, vier Spalten Verweise, eine Zeile Grundsätze.
+   Hallmark · copy: verbatim · Preis-, Status- und Rechtswortlaute sind durch
+   pruefungen/website-quelle.test.js gepinnt; Gedankenstriche darin bleiben.
 
-   Erscheinungsbild: ohne Wahl folgt die Seite dem System; eine feste Wahl
-   (Knopf im Kopf, gemerkt je Gerät) hat Vorrang. Ohne Skript gilt das
-   System. Weniger Glas als die Anwendung: opake Flächen, nur der Kopf
-   ist leicht durchscheinend.
-
-   Schrift: Instrument Sans (OFL), lokal, eine variable Datei je Zeichensatz.
-   Kachelradius 24 px (--r-gross) nach der Designreferenz wie in der Anwendung (--v4-r-kachel).
+   Dieselbe Marke und dieselben Tokens wie die Anwendung (src/v4/tokens.js). Die
+   Rohwerte stehen nur im Token-Block :root; die Erscheinungsbilder setzen Verweise.
+   Ohne Wahl folgt die Seite dem System; eine feste Wahl (Knopf im Kopf) hat Vorrang.
+   Schrift: Instrument Sans (OFL), lokal. Abstände auf der 4-px-Skala, eine Spaltenlücke.
    ══════════════════════════════════════════════════════════════════════════ */
 
 :root{
+__TOKENS_ROH__
 __TOKENS_HELL__
-  --wrap:1240px;
-  --pad:clamp(16px,4vw,44px);
-  --rail:150px;
-  --spalt:40px;
-  --rand:max(var(--pad), calc((100vw - var(--wrap)) / 2 + var(--pad)));
-  --r-klein:8px; --r-mittel:12px; --r-gross:24px; --r-pille:999px;
+  --wrap:1200px;
+  --pad:clamp(16px,4vw,40px);
+  --spalt:clamp(24px,4vw,56px);
+  --mass:62ch;
+  --r-klein:4px; --r-mittel:8px; --r-gross:12px;
   --ziel:44px;
   --schrift:"Instrument Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
-  --sig:var(--schrift); --lauf:var(--schrift); --zaehl:var(--schrift);
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){
@@ -2058,526 +2115,464 @@ __TOKENS_DUNKEL__
 }
 
 *,*::before,*::after{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%; scroll-behavior:smooth; scroll-padding-top:96px}
+html{-webkit-text-size-adjust:100%; scroll-behavior:smooth; scroll-padding-top:80px; overflow-x:clip}
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
   *,*::before,*::after{animation:none!important; transition:none!important}
   .p-gitter{transform:none!important}
-  .p-gitter .m{opacity:1!important}
 }
 
-body{
-  margin:0;
-  background:var(--grund);
-  color:var(--text);
-  font-family:var(--schrift);
-  font-size:17px;
-  line-height:1.6;
-  -webkit-font-smoothing:antialiased;
-  font-variant-numeric:tabular-nums;
-}
+body{margin:0; overflow-x:clip; background:var(--grund); color:var(--text); font-family:var(--schrift);
+  font-size:1.0625rem; font-weight:400; line-height:1.6; -webkit-font-smoothing:antialiased;
+  font-variant-numeric:tabular-nums}
 
 img,svg{max-width:100%}
 p{margin:0 0 1em}
+strong,b{font-weight:600}
 ul{margin:0 0 1em; padding-left:1.1em}
 
-h1,h2,h3{
-  font-family:var(--schrift);
-  font-weight:650;
-  line-height:1.12;
-  letter-spacing:-.022em;
-  text-wrap:balance;
-  margin:0 0 .4em;
-  overflow-wrap:break-word;
-  hyphens:auto;
-}
-h1{font-size:clamp(2rem,1.4rem + 2.8vw,3.6rem)}
-h2{font-size:clamp(1.6rem,1.2rem + 1.7vw,2.5rem)}
-h3,.zelle h2,.artikel h2,h2.tf-name{font-size:clamp(1.1rem,1.02rem + .4vw,1.3rem);
-  font-weight:650; line-height:1.25; letter-spacing:-.01em; margin-bottom:.5em}
-/* Rechtstexte: lange Komposita brechen notfalls im Wort, statt über den Rand zu ragen */
+h1,h2,h3{font-family:var(--schrift); font-weight:600; line-height:1.15; letter-spacing:-.02em;
+  text-wrap:balance; margin:0 0 .4em; overflow-wrap:break-word; hyphens:auto; color:var(--text)}
+h1{font-size:clamp(2.25rem,1.5rem + 3.2vw,4rem); letter-spacing:-.03em; line-height:1.05}
+h2{font-size:clamp(1.625rem,1.3rem + 1.4vw,2.5rem)}
+h3,.artikel-eintrag h2,h2.tf-name{font-size:1.1875rem; line-height:1.3; letter-spacing:-.01em; margin-bottom:.4em}
 .recht-kopf h1,.sect-titel h1{overflow-wrap:anywhere}
 
 a{color:var(--akzent); text-decoration:none}
 a:hover{text-decoration:underline; text-underline-offset:.2em; text-decoration-thickness:1px}
-/* Verweise im Fließtext sind unterstrichen: Farbe allein unterscheidet nicht (WCAG 1.4.1) */
 main p a:not(.btn),main li a:not(.btn),main dd a:not(.btn),main label a,.fuss-adr a{text-decoration:underline;
   text-underline-offset:.2em; text-decoration-thickness:1px}
 :focus-visible{outline:3px solid var(--fokus); outline-offset:2px}
 
 .skip{position:absolute; left:8px; top:-200px; background:var(--flaeche); color:var(--text);
-  padding:12px 18px; z-index:100; font-weight:600; border:2px solid var(--fokus);
-  border-radius:var(--r-mittel)}
+  padding:12px 16px; z-index:100; font-weight:600; border:2px solid var(--fokus); border-radius:var(--r-mittel)}
 .skip:focus{top:8px}
 
 .wrap{max-width:var(--wrap); margin-inline:auto; padding-inline:var(--pad)}
 
-/* ── Hinweis vor der Markteinführung ── */
-.hinweis-band{margin:0; background:var(--warn-flaeche); color:var(--text);
-  border-bottom:1px solid var(--linie); font-size:.88rem; line-height:1.5}
-.hinweis-band .wrap{padding-block:9px}
-.hinweis-band strong{font-weight:650}
-
-/* ── Beschriftungen ── */
-.rail-lab,.eyebrow,.kat,.band-lab{
-  font-size:.74rem;
-  font-weight:600;
-  line-height:1.5;
-  letter-spacing:.1em;
-  text-transform:uppercase;
-  color:var(--text-schwach);
-  margin:0 0 1em;
-}
-.eyebrow.tint,.kat{color:var(--akzent)}
-.lead{font-size:clamp(1.06rem,1rem + .35vw,1.24rem); line-height:1.55;
-  color:var(--text-dim); max-width:62ch; margin-bottom:0}
-.klein{font-size:.88rem; line-height:1.6; color:var(--text-schwach); max-width:74ch}
+.lead{font-size:clamp(1.125rem,1.05rem + .35vw,1.3125rem); line-height:1.5; color:var(--text-dim);
+  max-width:60ch; margin-bottom:0}
+.klein{font-size:.875rem; line-height:1.6; color:var(--text-schwach); max-width:var(--mass)}
 .klein.mitte{text-align:center; margin-inline:auto}
-.mehr{margin:40px 0 0}
+.mehr{margin:32px 0 0}
+
+/* ── Hinweis vor der Markteinführung: eine ruhige Zeile über dem Kopf ── */
+.hinweis-band{margin:0; background:var(--warn-flaeche); color:var(--text); font-size:.875rem; line-height:1.5}
+.hinweis-band .wrap{padding-block:8px}
+.hinweis-band strong{font-weight:600}
 
 /* ══ Kopf ══════════════════════════════════════════════════════════════ */
-.kopf{position:sticky; top:0; z-index:60; background:var(--glas);
-  border-bottom:1px solid var(--linie)}
-@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  .kopf{-webkit-backdrop-filter:blur(14px) saturate(1.4); backdrop-filter:blur(14px) saturate(1.4)}
-}
-@media (prefers-reduced-transparency:reduce){ .kopf{background:var(--grund); backdrop-filter:none} }
-.kopf-in{display:flex; align-items:center; gap:clamp(12px,2.6vw,36px); min-height:68px}
-.marke{display:inline-flex; color:var(--text); border-radius:var(--r-klein)}
+.kopf{position:sticky; top:0; z-index:60; background:var(--grund); border-bottom:1px solid var(--linie)}
+.kopf-in{display:flex; align-items:center; gap:16px; min-height:64px}
+.marke{display:inline-flex; align-items:center; min-height:var(--ziel); color:var(--text); border-radius:var(--r-klein)}
 .marke:hover{text-decoration:none}
-.wortmarke{display:inline-flex; align-items:center; gap:10px}
+.wortmarke{display:inline-flex; align-items:center; gap:12px}
 .wortmarke .bildmarke{display:block; flex-shrink:0}
 .wortmarke .wm{height:13px; width:auto}
 .fuss-marke .wortmarke .wm{height:15px}
-/* Genau eine Wortmarke ist sichtbar: die dunkle auf hellen, die helle auf dunklen Flächen */
 .wortmarke .wm-dunkel{display:var(--wm-dunkel)}
 .wortmarke .wm-hell{display:var(--wm-hell)}
-.nav{display:flex; gap:clamp(4px,1vw,10px); margin-left:auto}
-.nav a{font-size:.94rem; font-weight:500; color:var(--text-dim); padding:9px 12px;
-  border-radius:var(--r-pille); min-height:var(--ziel); display:inline-flex; align-items:center}
+.nav{display:flex; gap:4px; margin-inline:auto}
+.nav a{font-size:.9375rem; font-weight:400; color:var(--text-dim); padding:0 12px; min-height:var(--ziel);
+  display:inline-flex; align-items:center; border-radius:var(--r-mittel)}
 .nav a:hover{color:var(--text); background:var(--still); text-decoration:none}
-/* Aktiver Eintrag wie die Pillen-Navigation der Anwendung (Referenz: dunkle Pille hell, helle Pille dunkel) */
-.nav a[aria-current]{color:var(--flaeche); background:var(--text); font-weight:600}
-.nav a[aria-current]:hover{color:var(--flaeche); background:var(--text)}
-.kopf-akt{display:flex; align-items:center; gap:8px}
-/* Referenz (App-Kopf der Designreferenz 2026-12-03, Website-Entwurf W-start): Navigation als mittige Pille auf der
-   Fläche, Anmelden als dunkle Pille. Nur Tokens; unter 900 px gilt das Klappmenü unten. */
-@media (min-width:901px){
-  .nav{margin-inline:auto; padding:5px; gap:2px; background:var(--flaeche); border-radius:var(--r-pille);
-    box-shadow:var(--schatten)}
-  .kopf-akt .btn-primary{background:var(--text); border-color:var(--text); color:var(--flaeche)}
-  .kopf-akt .btn-primary:hover{background:var(--akzent); border-color:var(--akzent); color:var(--auf-akzent)}
-}
+.nav a[aria-current]{color:var(--text); font-weight:600; box-shadow:inset 0 -2px 0 var(--akzent);
+  border-radius:0}
+.kopf-akt{display:flex; align-items:center; gap:4px}
 
-/* ── Knöpfe: Pille, mindestens 44 px hoch ── */
-.btn{
-  display:inline-flex; align-items:center; justify-content:center; gap:8px;
-  min-height:var(--ziel); padding:0 20px;
-  font-family:var(--schrift); font-size:.95rem; font-weight:600; letter-spacing:0;
-  border:1px solid var(--steuer); color:var(--text);
-  background:transparent; cursor:pointer; border-radius:var(--r-pille);
-  text-align:center; line-height:1.25;
-  transition:background .14s, color .14s, border-color .14s;
-}
+/* ── Knöpfe ── */
+.btn{display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:var(--ziel);
+  padding:0 20px; font-family:var(--schrift); font-size:.9375rem; font-weight:600; border:1px solid var(--steuer);
+  color:var(--text); background:transparent; cursor:pointer; border-radius:var(--r-mittel); text-align:center;
+  line-height:1.25; white-space:nowrap; transition:background-color .14s, color .14s, border-color .14s}
 .btn:hover{background:var(--still); text-decoration:none}
+.btn:active{transform:translateY(1px)}
 .btn-voll-akzent,.btn-primary{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
 .btn-voll-akzent:hover,.btn-primary:hover{background:var(--akzent-hell); border-color:var(--akzent-hell)}
-.btn-ghost{border-color:var(--steuer)}
-.btn-gross{min-height:50px; padding:0 26px; font-size:1rem}
+.btn-gross{min-height:52px; padding:0 28px; font-size:1rem}
 .btn-voll{width:100%; margin-top:20px}
+.btn-kopf{padding:0 16px}
+.link-pfeil{display:inline-flex; align-items:center; min-height:var(--ziel); font-weight:600; color:var(--text);
+  text-decoration:underline; text-underline-offset:.25em; text-decoration-thickness:1px}
+.link-pfeil::after{content:"\\2192"; margin-left:8px; color:var(--akzent)}
+.link-pfeil:hover{color:var(--akzent)}
 
-.thema-knopf{display:inline-flex; align-items:center; justify-content:center;
-  width:var(--ziel); height:var(--ziel); border:1px solid var(--steuer); border-radius:var(--r-pille);
-  background:transparent; color:var(--text); cursor:pointer; padding:0}
-.thema-knopf:hover{background:var(--still)}
+/* Darstellung: ein Zeichen je Zustand (Halbkreis = wie System, Sonne = hell, Mond = dunkel) */
+.thema-knopf,.burger{display:inline-flex; align-items:center; justify-content:center; width:var(--ziel);
+  height:var(--ziel); border:0; border-radius:var(--r-mittel); background:transparent; color:var(--text);
+  cursor:pointer; padding:0}
+.thema-knopf:hover,.burger:hover{background:var(--still)}
 .thema-knopf[hidden]{display:none}
 .thema-knopf svg{width:20px; height:20px}
-
-.burger{display:none; width:var(--ziel); height:var(--ziel); border:1px solid var(--steuer);
-  background:transparent; padding:13px 12px; cursor:pointer; border-radius:var(--r-pille)}
-.burger span{display:block; height:2px; border-radius:2px; background:var(--text)}
-.burger span+span{margin-top:6px}
+.tk-hell,.tk-dunkel{display:none}
+:root[data-thema="hell"] .tk-system,:root[data-thema="dunkel"] .tk-system{display:none}
+:root[data-thema="hell"] .tk-hell,:root[data-thema="dunkel"] .tk-dunkel{display:block}
+.burger{display:none; flex-direction:column; gap:4px}
+.burger span{display:block; width:20px; height:2px; border-radius:2px; background:var(--text)}
+.burger[aria-expanded="true"] span:first-child{transform:translateY(3px) rotate(45deg)}
+.burger[aria-expanded="true"] span:last-child{transform:translateY(-3px) rotate(-45deg)}
 
 /* ══ Abschnitte ═══════════════════════════════════════════════════════ */
-.sect{padding:clamp(56px,6.5vw,104px) 0; background:var(--grund); color:var(--text);
-  position:relative}
-.sect>.wrap{position:relative; display:grid;
-  grid-template-columns:var(--rail) minmax(0,1fr); column-gap:var(--spalt)}
-.sect>.wrap>*{grid-column:2; min-width:0}
-.sect-kopf{display:contents}
-.sect-kopf>.rail-lab,.sect>.wrap>.rail-lab{grid-column:1; align-self:start;
-  position:sticky; top:100px; margin:0; padding-top:.35em}
-.sect-kopf>.titel{grid-column:2; margin-bottom:clamp(32px,3.6vw,52px)}
-.sect-kopf>.titel>h1,.sect-kopf>.titel>h2{margin-bottom:.3em}
-
-/* Auf der stillen Fläche reicht der schwächste Schriftton nicht für 4,5:1; dort trägt der zweite */
+.sect{padding:clamp(56px,7vw,112px) 0; background:var(--grund); color:var(--text); position:relative}
+.sect+.sect:not(.sect-hell):not(.dunkel):not(.sect-cta){border-top:1px solid var(--linie)}
+.sect-kopf{max-width:64ch; margin-bottom:clamp(32px,4vw,56px)}
+.sect-kopf>h1,.sect-kopf>h2{margin-bottom:.3em}
+.sect-kopf>.lead{margin-top:.6em}
 .sect-hell{background:var(--still); --text-schwach:var(--text-dim)}
-
-/* Dunkle Bänder: die Rolle der Seitenleiste der Anwendung, in beiden Erscheinungsbildern dunkel */
 .dunkel{
 __TOKENS_BAND__
 }
-.sect-titel{padding:clamp(48px,5.5vw,84px) 0 clamp(24px,3vw,40px)}
-.sect-titel+.sect{padding-top:clamp(28px,3vw,48px)}
-.sect-titel .lead{margin-top:1.1em}
-.sect-dunkel,.sect-nacht{border-block:1px solid var(--linie)}
-.sect-band{padding:clamp(28px,3.2vw,40px) 0; background:var(--grund)}
+.sect-titel{padding:clamp(48px,6vw,96px) 0 clamp(40px,4vw,64px)}
+.sect-titel h1{font-size:clamp(2.25rem,1.6rem + 2.4vw,3.25rem)}
+.sect-titel .sect-kopf{margin-bottom:0}
+.sect-titel+.sect{padding-top:clamp(40px,4vw,64px); border-top:0!important}
+.sect-titel .lead{margin-top:16px}
+.sect-band{padding:clamp(32px,3vw,40px) 0}
 
 /* ══ Kopf der Startseite ═══════════════════════════════════════════════ */
-.hero{position:relative; isolation:isolate; overflow:hidden;
-  padding:clamp(56px,8vw,120px) 0 clamp(40px,5vw,72px)}
-.hero::before{content:""; position:absolute; inset:0 0 auto 0; height:520px; z-index:-1;
-  pointer-events:none;
-  background:radial-gradient(ellipse 46% 60% at 30% 0%, var(--verlauf-a), var(--verlauf-b) 48%, transparent 76%),
-    radial-gradient(ellipse 28% 44% at 82% 14%, var(--verlauf-c), transparent 74%)}
-.hero h1{max-width:18ch; margin-bottom:.35em}
-.hero .lead{max-width:58ch}
-.hero-akt{display:flex; gap:10px; flex-wrap:wrap; margin-top:clamp(24px,3vw,36px)}
+.hero{padding:clamp(48px,8vw,120px) 0 clamp(48px,6vw,96px)}
+.hero-text{max-width:44rem}
+.hero h1{max-width:14ch; margin-bottom:.3em}
+.hero .lead{max-width:40ch; color:var(--text-dim)}
+.hero-akt{display:flex; gap:16px 24px; flex-wrap:wrap; align-items:center; margin-top:32px}
+.vier .hero-akt{margin-top:28px}
 
-/* Der Plan als Instrument. Er läuft rechts aus dem Bild — er hört nicht auf. */
-.instrument-w{padding:0 0 clamp(40px,5vw,72px)}
-.instrument{position:relative; z-index:1; overflow:hidden; background:var(--flaeche);
-  border:1px solid var(--linie); border-radius:var(--r-gross); box-shadow:var(--schatten);
-  margin-inline:var(--pad); max-width:calc(var(--wrap) - 2 * var(--pad));}
-@media (min-width:1240px){ .instrument{margin-inline:auto} }
-.instrument-leiste{display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:24px;
-  align-items:end; padding:20px 20px 18px; max-width:none}
-.i-stand .rail-lab{margin-bottom:.4em}
-.i-datum{font-weight:650; font-size:clamp(1.4rem,1.1rem + 1.3vw,2.1rem); letter-spacing:-.02em;
-  line-height:1.1; margin:0}
-.i-steuer{display:flex; gap:6px; flex-wrap:wrap}
-.i-steuer button{font-family:var(--schrift); font-size:.86rem; font-weight:600;
-  min-height:var(--ziel); padding:0 14px; background:transparent;
-  color:var(--text); border:1px solid var(--steuer); border-radius:var(--r-pille);
-  cursor:pointer; transition:background .14s}
+/* Der Plan als Instrument: eine gerahmte Probe der Anwendung */
+.instrument{margin-top:clamp(40px,5vw,72px); background:var(--flaeche); border:1px solid var(--linie);
+  border-radius:var(--r-gross); overflow:hidden}
+.instrument-leiste{display:flex; flex-wrap:wrap; justify-content:space-between; align-items:end; gap:16px 24px;
+  padding:20px 20px 16px; border-bottom:1px solid var(--linie)}
+.i-lab{font-size:.875rem; color:var(--text-schwach); margin:0 0 4px}
+.i-datum{font-weight:600; font-size:clamp(1.5rem,1.2rem + 1.2vw,2rem); letter-spacing:-.02em; line-height:1.1; margin:0}
+.i-steuer{display:grid; grid-template-columns:repeat(5,minmax(0,auto)); gap:4px}
+.i-steuer button{font-family:var(--schrift); font-size:.875rem; font-weight:600; min-height:var(--ziel);
+  min-width:var(--ziel); padding:0 12px; background:transparent; color:var(--text); border:1px solid var(--steuer);
+  border-radius:var(--r-mittel); cursor:pointer; white-space:nowrap}
 .i-steuer button:hover{background:var(--akzent-flaeche)}
-.i-notiz{display:none}
+.i-steuer button[data-spring="heute"]{border-color:var(--akzent); color:var(--akzent)}
 
-.plan-buehne{
-  --pitch:26px; --zh:21px; --kh:32px; --luecke:5px; --takt:2.4s;
-  display:grid; grid-template-columns:56px minmax(0,1fr);
-  padding:6px 0 16px 20px; contain:paint;
-}
-.p-marken,.p-gitter{display:grid;
-  grid-template-rows:var(--kh) repeat(6,var(--zh)); row-gap:var(--luecke);
+.plan-buehne{--pitch:28px; --zh:20px; --kh:36px; --luecke:4px; --takt:2.4s;
+  display:grid; grid-template-columns:48px minmax(0,1fr); padding:12px 0 12px 16px}
+.p-marken,.p-gitter{display:grid; grid-template-rows:var(--kh) repeat(6,var(--zh)); row-gap:var(--luecke);
   align-items:center}
-.p-lauf{overflow:hidden}
-.p-gitter{grid-template-columns:repeat(var(--spalten),var(--pitch));
-  column-gap:0; will-change:transform;
-  animation:laufen var(--takt) linear infinite}
-@keyframes laufen{from{transform:translateX(0)}
-  to{transform:translateX(calc(-1 * var(--pitch)))}}
-.p-tag{display:flex; flex-direction:column; align-items:center; gap:1px;
-  font-size:.66rem; color:var(--text-schwach)}
+.p-marken{position:relative; z-index:1; background:var(--flaeche)}
+.p-lauf{overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:thin;
+  scrollbar-color:var(--linie-stark) transparent; padding-bottom:8px; border-radius:var(--r-klein)}
+.p-lauf:focus-visible{outline:3px solid var(--fokus); outline-offset:-3px}
+.p-gitter{grid-template-columns:repeat(var(--spalten),var(--pitch)); width:max-content}
+@keyframes laufen{from{transform:translateX(0)} to{transform:translateX(calc(-1 * var(--pitch)))}}
+.p-tag{display:flex; flex-direction:column; align-items:center; gap:0; font-size:.6875rem; line-height:1.2;
+  color:var(--text-schwach)}
 .p-tag i{font-style:normal}
-.p-tag b{font-weight:600; font-size:.74rem; color:var(--text-dim)}
+.p-tag b{font-weight:600; font-size:.8125rem; color:var(--text-dim)}
 .p-tag.we b,.p-tag.we i{color:var(--akzent)}
-.p-lab{font-size:.74rem; font-weight:600; letter-spacing:.06em; color:var(--text-schwach)}
+.p-lab{font-size:.8125rem; font-weight:600; color:var(--text-dim)}
 .p-z{display:flex; justify-content:center}
-
-.m{display:block; width:13px; height:21px; border-radius:7px; background:var(--frei)}
+.m{display:block; width:14px; height:20px; border-radius:4px; background:var(--frei)}
 .m.f{background:var(--fruh)}
 .m.s{background:var(--spat)}
 .m.n{background:var(--nachtm)}
 .m.o{background:none; box-shadow:inset 0 0 0 1px var(--frei)}
+@keyframes rechnen{from{opacity:0; transform:translateY(8px)} to{opacity:1; transform:none}}
+.frisch .p-gitter>*{animation:rechnen .4s cubic-bezier(.2,.75,.3,1) both; animation-delay:calc(var(--i,0) * 12ms)}
 
-@keyframes rechnen{from{opacity:0; transform:translateY(7px) scaleY(.55)}
-  to{opacity:1; transform:none}}
-.frisch .p-gitter>*{animation:rechnen .46s cubic-bezier(.2,.75,.3,1) both;
-  animation-delay:calc(var(--i,0) * 13ms)}
+.i-fuss{display:flex; flex-wrap:wrap; align-items:center; gap:12px 24px; padding:16px 20px;
+  border-top:1px solid var(--linie); font-size:.875rem; color:var(--text-dim)}
+.i-legende{list-style:none; display:flex; flex-wrap:wrap; gap:8px 20px; margin:0; padding:0}
+.i-legende li{display:inline-flex; align-items:center; gap:8px}
+.i-legende .m{width:10px; height:16px}
+.i-regel{margin:0; color:var(--text-schwach)}
+.i-wisch{display:block}
+.i-pause{display:none; margin-left:auto; font-family:var(--schrift); font-size:.875rem; font-weight:600;
+  min-height:var(--ziel); padding:0 16px; border:1px solid var(--steuer); border-radius:var(--r-mittel);
+  background:transparent; color:var(--text); cursor:pointer}
+.i-pause:hover{background:var(--still)}
 
-@keyframes atmen{0%,100%{opacity:.6} 50%{opacity:1}}
-.p-gitter .m.f,.p-gitter .m.s,.p-gitter .m.n{
-  animation:atmen 9s ease-in-out infinite;
-  animation-delay:calc(var(--ph,0) * -1ms)}
+/* Ab 60rem läuft der Plan, solange er sichtbar ist und niemand zeigt oder anhält (WCAG 2.2.2). */
+@media (min-width:60rem){
+  .p-lauf{overflow:hidden; padding-bottom:0}
+  .p-gitter{will-change:transform; animation:laufen var(--takt) linear infinite; animation-play-state:paused}
+  [data-loop].is-running .p-gitter{animation-play-state:running}
+  .i-wisch{display:none}
+  .i-pause{display:inline-flex; align-items:center}
+}
+@media (prefers-reduced-motion:reduce){ .i-pause{display:none!important} }
 
-.i-legende{display:flex; gap:10px 24px; flex-wrap:wrap; align-items:center;
-  padding:14px 20px; border-top:1px solid var(--linie); max-width:none;
-  font-size:.84rem; color:var(--text-dim)}
-.i-legende span{display:inline-flex; align-items:center; gap:8px}
-.i-legende .m{width:9px; height:15px; border-radius:5px}
-.i-regel{margin-left:auto; color:var(--text-schwach)}
-
-/* ══ Fachwelten-Band ═══════════════════════════════════════════════════ */
-.branchen-band{list-style:none; margin:0; padding:0; display:grid;
-  grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px}
-.branchen-band li{background:var(--flaeche); padding:16px 18px; display:grid; gap:2px;
-  border:1px solid var(--linie); border-radius:var(--r-mittel)}
-.branchen-band b{font-size:1.02rem; font-weight:650}
-.branchen-band span{font-size:.88rem; color:var(--text-schwach)}
-.branchen-band em{font-style:normal; font-size:.84rem; font-weight:600; color:var(--warn)}
-
-/* ══ Karten ════════════════════════════════════════════════════════════ */
-.feld-3,.grid-3{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px}
-.grid-4{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px}
-.grid-2{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px}
-.feld-3>*,.grid-3>*,.grid-4>*,.grid-2>*{background:var(--flaeche); padding:24px 22px 26px;
-  border:1px solid var(--linie); border-radius:var(--r-gross); box-shadow:var(--schatten)}
+/* ══ Listen mit Linien statt Karten ═══════════════════════════════════ */
+.feld-3,.grid-3,.grid-4,.grid-2,.zahlen,.pruef-liste,.artikel-liste{display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:32px var(--spalt)}
+.grid-4{grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))}
+.grid-2{grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr))}
+.feld-3>*,.grid-3>*,.grid-4>*,.grid-2>*,.zahlen>*,.artikel-liste>*{border-top:1px solid var(--linie-stark);
+  padding-top:20px; min-width:0}
 .zelle,.karte{position:relative}
-.zelle p,.karte p{color:var(--text-dim); font-size:.97rem; margin-bottom:0}
-.zelle p+p,.karte p+p{margin-top:.8em}
-.karte-still{background:var(--still)!important}
-.karte-link a{display:inline-flex; align-items:center; min-height:var(--ziel); margin-top:8px;
-  font-weight:600; text-decoration:underline; text-underline-offset:.2em}
-.preis-mini{font-size:.86rem; font-weight:600; color:var(--warn)!important; margin-top:12px!important}
+.zelle p,.karte p,.artikel-eintrag p{color:var(--text-dim); font-size:1rem; margin-bottom:0}
+.zelle p+p,.karte p+p,.artikel-eintrag p+p{margin-top:.8em}
+.artikel-eintrag .klein{font-size:.875rem; color:var(--text-schwach)}
+.karte-link a{display:inline-flex; align-items:center; min-height:var(--ziel); margin-top:8px; font-weight:600;
+  text-decoration:underline; text-underline-offset:.2em}
+.artikel-eintrag h2 a{color:var(--text); text-decoration:none}
+.artikel-eintrag h2 a:hover{color:var(--akzent); text-decoration:underline}
+.preis-mini{font-size:.875rem; font-weight:600; color:var(--text)!important; margin-top:12px!important}
 
-.tick{list-style:none; padding:0; margin:18px 0 0; display:grid; gap:9px}
-.tick li{position:relative; padding-left:22px; color:var(--text-dim); font-size:.96rem;
-  line-height:1.5}
-.tick li::before{content:""; position:absolute; left:0; top:.36em; width:9px; height:14px;
-  border-radius:5px; background:var(--akzent)}
-.tick.gross li{font-size:1.02rem}
+.tick{list-style:none; padding:0; margin:20px 0 0; display:grid; gap:8px}
+.tick li{position:relative; padding-left:24px; color:var(--text-dim); font-size:1rem; line-height:1.5}
+.tick li::before{content:""; position:absolute; left:0; top:.4em; width:8px; height:12px; border-radius:2px;
+  background:var(--akzent)}
+.tick.gross li{font-size:1.0625rem}
 
 /* ══ Zweispalter ═══════════════════════════════════════════════════════ */
-.split{display:grid; grid-template-columns:1fr .92fr; gap:clamp(32px,5vw,72px);
-  align-items:center}
-.split-eng{grid-template-columns:1fr .86fr}
+.split{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.9fr); gap:40px var(--spalt); align-items:center}
 .split.umgekehrt>div:first-child{order:2}
-.split h2{margin-bottom:.34em}
-.split .lead{margin-bottom:1.4em}
-.split .btn{margin-top:24px}
-.ring{display:flex; flex-direction:column; gap:18px; align-items:center}
-.bild-lab{font-size:.84rem; line-height:1.6; color:var(--text-schwach); text-align:center;
-  max-width:44ch; margin:0}
+.split h2{margin-bottom:.3em}
+.split .lead{margin-bottom:1.2em}
+.split .btn,.split .link-pfeil{margin-top:24px}
+.ring{display:flex; flex-direction:column; gap:16px; align-items:center}
+.bild-lab{font-size:.875rem; line-height:1.6; color:var(--text-schwach); text-align:center; max-width:44ch; margin:0}
+
+/* ══ Branchen auf der Startseite ═════════════════════════════════════ */
+.pakete-liste{list-style:none; margin:0; padding:0; border-top:1px solid var(--linie-stark)}
+.pakete-liste li{display:grid; grid-template-columns:minmax(0,14rem) minmax(0,1fr) auto; gap:4px var(--spalt);
+  align-items:baseline; padding:20px 0; border-bottom:1px solid var(--linie)}
+.pakete-liste h3{margin:0; font-size:1.1875rem}
+.pakete-liste h3 a{color:var(--text)}
+.pakete-liste p{margin:0; color:var(--text-dim)}
+.pakete-liste .pl-preis{font-size:.875rem; color:var(--text); text-align:right; max-width:22rem}
+.pl-stand{margin:20px 0 0; font-size:.875rem; color:var(--text-schwach); max-width:var(--mass)}
+
+/* ══ Branchenseite: ein Paket je Abschnitt ═══════════════════════════ */
+.paket{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:32px var(--spalt)}
+.paket-kopf h2{margin-bottom:12px}
+.paket-preis{font-size:1.0625rem; font-weight:600; color:var(--text); margin:0 0 8px}
+.paket-stand{font-size:.875rem; color:var(--text-schwach); margin:0}
+.paket-umfang .lead{margin-bottom:20px}
+.module{margin:20px 0 0; border-top:1px solid var(--linie-stark)}
+.module>div{padding:16px 0; border-bottom:1px solid var(--linie)}
+.module dt{font-weight:600}
+.module dd{margin:4px 0 0; color:var(--text-dim)}
+.paket-bild{grid-column:1/-1; margin:0}
+.paket-bild figcaption{font-size:.875rem; color:var(--text-schwach); margin-bottom:12px}
 
 /* ══ Schritte ══════════════════════════════════════════════════════════ */
 .schritte{list-style:none; margin:0; padding:0; display:grid;
-  grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px}
-.schritte li{background:var(--flaeche); padding:22px 20px 26px; border:1px solid var(--linie);
-  border-radius:var(--r-gross)}
-.schritte .nr{display:inline-flex; align-items:center; justify-content:center; width:34px; height:34px;
-  border-radius:50%; background:var(--akzent-flaeche); color:var(--akzent); font-weight:700;
-  font-size:.82rem; margin-bottom:16px}
-.schritte h3{margin-bottom:.5em}
-.schritte p{margin:0; font-size:.95rem; color:var(--text-dim)}
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:32px var(--spalt); counter-reset:s}
+.schritte li{border-top:1px solid var(--linie-stark); padding-top:20px}
+.schritte .nr{display:block; font-weight:600; font-size:.875rem; color:var(--akzent); margin-bottom:12px}
+.schritte h3{margin-bottom:.4em}
+.schritte p{margin:0; font-size:1rem; color:var(--text-dim)}
 
 /* ══ Prüfliste ═════════════════════════════════════════════════════════ */
-.pruef-liste{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px}
-.pruef-liste>div{background:var(--flaeche); padding:16px 20px; display:grid; gap:3px;
-  border:1px solid var(--linie); border-radius:var(--r-mittel)}
-.pruef-liste strong{font-weight:650; font-size:1.02rem; line-height:1.3}
-.pruef-liste span{font-size:.92rem; color:var(--text-dim)}
+.pruef-liste{gap:0 var(--spalt)}
+.pruef-liste>div{padding:16px 0; display:grid; gap:4px; border-bottom:1px solid var(--linie)}
+.pruef-liste strong{font-weight:600; font-size:1.0625rem; line-height:1.3}
+.pruef-liste span{font-size:.9375rem; color:var(--text-dim)}
 
 /* ══ Tafeln ════════════════════════════════════════════════════════════ */
-.tabelle-w{overflow-x:auto; border:1px solid var(--linie); border-radius:var(--r-mittel);
-  background:var(--flaeche)}
+.tabelle-w{overflow-x:auto; border-top:1px solid var(--linie-stark)}
 .tabelle-w:focus-visible{outline:3px solid var(--fokus); outline-offset:2px}
-.tab{width:100%; border-collapse:collapse; min-width:560px}
-.tab th,.tab td{text-align:left; padding:14px 18px; border-bottom:1px solid var(--linie);
-  font-size:.95rem}
-.tab th{font-size:.76rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase;
-  color:var(--text-schwach)}
-.tab tbody tr:last-child td{border-bottom:0}
-.tab strong{font-weight:650}
-.kurz{display:inline-block; font-size:.78rem; font-weight:700; letter-spacing:.06em;
-  color:var(--akzent); background:var(--akzent-flaeche); border-radius:var(--r-klein); padding:2px 8px}
+.tab{width:100%; border-collapse:collapse; min-width:520px}
+.tab th,.tab td{text-align:left; padding:12px 16px 12px 0; border-bottom:1px solid var(--linie); font-size:.9375rem;
+  vertical-align:top}
+.tab th{font-size:.875rem; font-weight:600; color:var(--text-dim)}
+.tab strong{font-weight:600}
+.kurz{display:inline-block; font-size:.8125rem; font-weight:600; color:var(--akzent)}
 
 /* ══ Preise ════════════════════════════════════════════════════════════ */
-.tarif-tafel{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px}
-.tf-sp{background:var(--flaeche); padding:26px 24px 28px; display:flex; flex-direction:column;
-  border:1px solid var(--linie); border-radius:var(--r-gross); box-shadow:var(--schatten)}
-.tf-sp-mitte{border:2px solid var(--akzent)}
-.tf-name{font-size:.8rem!important; letter-spacing:.1em; font-weight:700!important;
-  text-transform:uppercase; color:var(--akzent); margin:0 0 16px!important}
-.tf-preis{display:flex; align-items:baseline; gap:10px; margin:0 0 14px}
-.tf-preis b{font-weight:700; font-size:clamp(2.6rem,2rem + 2.4vw,3.6rem); line-height:1;
-  letter-spacing:-.03em; color:var(--text)}
-.tf-preis span{font-size:.82rem; line-height:1.45; color:var(--text-schwach)}
-.tf-hinweis,.stufen-kennz,.ra-kennz{font-size:.86rem; line-height:1.45; margin:0 0 14px}
-.tf-hinweis strong,.stufen-kennz strong,.ra-kennz strong{display:inline-block; font-weight:700;
-  border:1px solid currentColor; border-radius:4px; padding:1px 6px; margin-right:4px}
-.tf-hinweis,.stufen-kennz{color:var(--text)}
+.tarif-tafel{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:40px var(--spalt)}
+.tf-sp{display:flex; flex-direction:column; border-top:2px solid var(--linie-stark); padding-top:24px}
+.tf-sp-mitte{border-top-color:var(--akzent)}
+h2.tf-name{margin:0 0 12px; font-size:1.375rem}
+.tf-preis{display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; margin:0 0 8px}
+.tf-preis b{font-weight:600; font-size:clamp(2.5rem,2rem + 2vw,3.25rem); line-height:1; letter-spacing:-.03em; color:var(--text)}
+.tf-preis span{font-size:.875rem; line-height:1.45; color:var(--text-schwach)}
+.tf-hinweis,.stufen-kennz,.ra-kennz{font-size:.8125rem; line-height:1.5; margin:0 0 16px; color:var(--text-schwach)}
+.tf-hinweis strong,.stufen-kennz strong,.ra-kennz strong{font-weight:600; color:var(--text)}
 .ra-kennz{color:inherit; margin-top:12px}
-.tf-claim{color:var(--text-dim); font-size:.96rem; margin-bottom:12px}
-.tf-grenze{font-size:.86rem; color:var(--text-schwach); border-top:1px solid var(--linie);
-  padding-top:12px; margin:0}
-.tf-sp .tick{flex:1}
+.tf-claim{color:var(--text); font-size:1rem; margin-bottom:12px}
+.tf-grenze{font-size:.875rem; color:var(--text-schwach); border-top:1px solid var(--linie); padding-top:12px; margin:16px 0 0}
+.tf-sp .tick{flex:1; margin-top:8px}
 
-.preis-teaser{background:var(--flaeche); border:1px solid var(--linie); border-radius:var(--r-gross);
-  padding:8px 22px 20px; box-shadow:var(--schatten)}
-.pt-zeile{display:grid; grid-template-columns:1fr auto; gap:2px 20px;
-  padding:16px 0; border-bottom:1px solid var(--linie); align-items:baseline}
-.pt-zeile:last-of-type{border-bottom:0}
-.pt-zeile>span:first-child{font-size:1.2rem; font-weight:650}
-.pt-preis{font-weight:700; font-size:1.6rem; line-height:1; letter-spacing:-.02em; color:var(--text)}
-.pt-bis{grid-column:1/-1; font-size:.86rem; color:var(--text-schwach)}
+.preis-teaser{border-top:1px solid var(--linie-stark)}
+.pt-zeile{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 20px; padding:16px 0;
+  border-bottom:1px solid var(--linie); align-items:baseline}
+.pt-name{font-size:1.1875rem; font-weight:600}
+.pt-preis{font-weight:600; font-size:1.5rem; line-height:1.1; letter-spacing:-.02em; color:var(--text); text-align:right}
+.pt-bis{grid-column:1/-1; font-size:.875rem; color:var(--text-schwach)}
 .preis-teaser .klein{margin:12px 0 0}
-.pt-kennz{display:block; font-size:.78rem; font-weight:600; line-height:1.3}
+.pt-kennz{display:block; font-size:.75rem; font-weight:400; line-height:1.3; color:var(--text-schwach); letter-spacing:0}
 
 /* ══ Rechner ═══════════════════════════════════════════════════════════ */
-.rechner{display:grid; grid-template-columns:1.1fr .9fr; overflow:hidden;
-  border:1px solid var(--linie); border-radius:var(--r-gross); box-shadow:var(--schatten)}
-.rechner-ein{background:var(--flaeche); padding:28px 26px; display:grid;
-  grid-template-columns:repeat(auto-fit,minmax(146px,1fr)); gap:22px 16px;
-  align-content:start; align-items:end}
+.rechner{display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr); align-items:start;
+  border:1px solid var(--linie); border-radius:var(--r-gross)}
+.rechner-ein{background:var(--flaeche); padding:28px 24px; display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:32px var(--spalt); align-content:start;
+  border-radius:var(--r-gross) 0 0 var(--r-gross)}
 .feld{display:grid; gap:8px}
 .feld-voll{grid-column:1/-1}
-.feld label,.feld legend{font-size:.86rem; font-weight:600; color:var(--text-dim); padding:0}
+.feld label,.feld legend{font-size:.9375rem; font-weight:600; color:var(--text); padding:0}
 fieldset.feld{border:0; margin:0; padding:0}
-input:not([type=checkbox]):not([type=radio]),select,textarea{
-  font-family:var(--schrift); font-size:1rem; min-height:var(--ziel); padding:10px 14px;
-  border:1px solid var(--steuer); border-radius:var(--r-mittel); background:var(--flaeche);
-  color:var(--text); width:100%}
-textarea{min-height:110px}
-input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--fokus);
-  outline-offset:2px; border-color:var(--akzent)}
-.ringfeld{justify-items:center; gap:14px; align-content:start}
-.ring-lab{font-size:.86rem; font-weight:600; color:var(--text-dim); justify-self:start;
-  display:flex; align-items:flex-end; min-height:2.6em; line-height:1.3}
-.ring{display:grid; justify-items:center; gap:14px; width:100%}
-.rr-scheibe{width:min(200px,100%); aspect-ratio:1; border-radius:50%;
-  cursor:pointer; touch-action:none}
+input:not([type=checkbox]):not([type=radio]),select,textarea{font-family:var(--schrift); font-size:1rem;
+  min-height:var(--ziel); padding:8px 12px; border:1px solid var(--steuer); border-radius:var(--r-mittel);
+  background:var(--flaeche); color:var(--text); width:100%}
+textarea{min-height:112px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--fokus); outline-offset:2px;
+  border-color:var(--akzent)}
+.ringfeld{gap:12px; align-content:start}
+.ring-lab{font-size:.9375rem; font-weight:600; color:var(--text); line-height:1.3; min-height:2.6em}
+.ringfeld .ring{display:grid; grid-template-columns:var(--ziel) minmax(0,176px) var(--ziel); justify-content:center;
+  align-items:center; gap:8px 8px; width:100%}
+.rr-scheibe{grid-column:2; grid-row:1; width:100%; aspect-ratio:1; border-radius:50%; cursor:pointer; touch-action:none}
 .rr-scheibe:focus-visible{outline:3px solid var(--fokus); outline-offset:0}
 .rr-scheibe:active{cursor:grabbing}
 .ring-svg-regler{display:block; width:100%; height:100%; overflow:visible}
 .rr-spur{fill:none; stroke:var(--linie); stroke-width:1}
-.rr-stufe{fill:none; stroke-linecap:round; stroke:var(--linie-stark);
-  transition:stroke .18s ease, stroke-width .18s ease}
+.rr-stufe{fill:none; stroke-linecap:round; stroke:var(--linie-stark); transition:stroke .18s ease}
 .rr-stufe.-belegt{stroke:var(--akzent)}
 .rr-stufe.-griff{stroke:var(--akzent-hell)}
-.rr-zahl{fill:var(--text); font-family:var(--schrift); font-weight:650; font-size:40px;
-  letter-spacing:-.02em}
-.rr-einheit{fill:var(--text-schwach); font-family:var(--schrift); font-size:10px; font-weight:600;
-  letter-spacing:.12em}
-.rr-tasten{display:flex; align-items:center; gap:8px; font-size:.84rem; color:var(--text-schwach)}
-.rr-tasten button{width:var(--ziel); height:var(--ziel); border:1px solid var(--steuer);
-  background:var(--flaeche); color:var(--text); font-size:18px; line-height:1;
+.rr-zahl{fill:var(--text); font-family:var(--schrift); font-weight:600; font-size:40px; letter-spacing:-.02em}
+.rr-einheit{fill:var(--text-schwach); font-family:var(--schrift); font-size:12px; font-weight:400}
+.rr-tasten{display:contents; font-size:.8125rem; color:var(--text-schwach)}
+.rr-tasten button{grid-row:1; width:var(--ziel); height:var(--ziel); border:1px solid var(--steuer);
+  background:var(--flaeche); color:var(--text); font-family:var(--schrift); font-size:1.25rem; line-height:1;
   border-radius:50%; cursor:pointer}
+.rr-tasten button:first-child{grid-column:1}
+.rr-tasten button:last-child{grid-column:3}
 .rr-tasten button:hover:not(:disabled){background:var(--akzent-flaeche)}
-.rr-tasten button:disabled{opacity:.45; cursor:default}
-.rr-tasten span{min-width:72px; text-align:center}
+/* Gesperrt in drei Kanälen: gestrichelter Rand, schwache Schrift, kein Zeiger */
+.rr-tasten button:disabled{border-style:dashed; color:var(--text-schwach); background:transparent; cursor:not-allowed}
+.rr-tasten span{grid-column:1/-1; grid-row:2; text-align:center; font-size:.8125rem; color:var(--text-schwach)}
 
-.checks{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
+.checks{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:8px}
 .checks .check{position:relative; cursor:pointer}
 .checks .check input{position:absolute; opacity:0; width:1px; height:1px}
-.check-feld{display:flex; align-items:baseline; justify-content:space-between;
-  gap:10px; width:100%; padding:12px 14px; border:1px solid var(--steuer);
-  border-radius:var(--r-mittel); background:var(--flaeche); transition:border-color .14s, background .14s}
-.check-feld b{font-weight:500; font-size:.94rem}
-.check-feld em{font-style:normal; font-size:.84rem; color:var(--text-schwach)}
+.check-feld{display:flex; align-items:baseline; justify-content:space-between; gap:12px; width:100%; padding:12px;
+  border:1px solid var(--steuer); border-radius:var(--r-mittel); background:var(--flaeche)}
+.check-feld b{font-weight:400; font-size:.9375rem}
+.check-feld em{font-style:normal; font-size:.875rem; color:var(--text-schwach)}
 .checks .check input:focus-visible + .check-feld{outline:3px solid var(--fokus); outline-offset:2px}
 .checks .check input:checked + .check-feld{border-color:var(--akzent); background:var(--akzent-flaeche)}
-.feld .check,.check{display:flex; align-items:flex-start; gap:11px;
-  font-size:.94rem; line-height:1.45; color:var(--text); cursor:pointer}
+.feld .check,.check{display:flex; align-items:flex-start; gap:12px; font-size:.9375rem; line-height:1.45;
+  color:var(--text); cursor:pointer}
 .check input{margin-top:.25em; accent-color:var(--akzent); width:18px; height:18px; flex-shrink:0}
 
-.rechner-aus{background:var(--grund); color:var(--text); padding:28px 26px}
-.ra-lab{font-size:.84rem; font-weight:600; color:var(--text-dim); margin:0 0 10px}
-.ra-summe{font-weight:700; font-size:clamp(2.8rem,2rem + 3.4vw,4.4rem); line-height:1;
-  letter-spacing:-.03em; color:var(--text); margin:0 0 22px}
-.ra-summe em{font-style:normal; font-size:.4em; color:var(--text-dim)}
-.ra-zeilen{margin:0 0 18px; padding-top:16px; border-top:1px solid var(--linie);
-  display:grid; grid-template-columns:1fr auto; gap:8px 18px; font-size:.9rem}
+.rechner-aus{background:var(--grund); color:var(--text); padding:28px 24px; border-radius:0 var(--r-gross) var(--r-gross) 0;
+  align-self:stretch}
+.ra-lab{font-size:.9375rem; font-weight:600; color:var(--text); margin:0}
+.ra-stufe{font-size:.875rem; color:var(--text-dim); margin:4px 0 16px}
+.ra-summe{font-weight:600; font-size:clamp(2.75rem,2rem + 3vw,4rem); line-height:1; letter-spacing:-.03em;
+  color:var(--text); margin:0 0 24px}
+.ra-summe em{font-style:normal; font-size:.4em; font-weight:400; color:var(--text-dim)}
+.ra-zeilen{margin:0 0 16px; padding-top:16px; border-top:1px solid var(--linie); display:grid;
+  grid-template-columns:minmax(0,1fr) auto; gap:8px 16px; font-size:.9375rem}
 .ra-zeilen dt{color:var(--text-dim)}
-.ra-zeilen dd{margin:0; text-align:right; color:var(--text)}
-.ra-kopf{font-size:.9rem; line-height:1.55; color:var(--text-dim); margin:0 0 20px}
+.ra-zeilen dd{margin:0; text-align:right; color:var(--text); font-weight:600}
+.ra-kopf{font-size:.875rem; line-height:1.55; color:var(--text-dim); margin:0 0 20px}
 .rechner-aus .btn-voll{margin-top:0}
+.rechner+p,.rechner+.klein,.tarif-tafel+.klein{margin-top:24px}
+@media (min-width:60rem){ .rechner-aus>.ra-innen{position:sticky; top:96px} }
 
 /* ══ Fragen ════════════════════════════════════════════════════════════ */
-.faq{border-top:1px solid var(--linie)}
+.faq{border-top:1px solid var(--linie-stark)}
+/* Fragen: Kopf links, Antworten rechts; so steht jede Zwischenüberschrift bei ihren Fragen */
+@media (min-width:60rem){
+  .sect>.wrap:has(>.faq){display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:56px var(--spalt); align-items:start}
+  .sect>.wrap:has(>.faq)>h2{margin:0; padding-top:16px; font-size:1.5rem}
+  .sect>.wrap:has(>.faq)>*{grid-column:2}
+  .sect>.wrap:has(>.faq)>.sect-kopf,.sect>.wrap:has(>.faq)>h2{grid-column:1}
+  .sect>.wrap:has(>.faq)>h2+.faq{margin-top:0}
+  .sect>.wrap:has(>.faq)>.faq{margin-bottom:0}
+}
 .faq details{border-bottom:1px solid var(--linie)}
-.faq summary{cursor:pointer; padding:18px 48px 18px 4px; position:relative;
-  list-style:none; display:block; border-radius:var(--r-klein)}
+.faq summary{cursor:pointer; padding:16px 48px 16px 0; min-height:var(--ziel); position:relative; list-style:none;
+  display:block; border-radius:var(--r-klein)}
 .faq summary::-webkit-details-marker{display:none}
-.faq summary span{font-weight:600; font-size:clamp(1.02rem,.96rem + .3vw,1.16rem); line-height:1.35}
+.faq summary span{font-weight:600; font-size:clamp(1.0625rem,1rem + .25vw,1.1875rem); line-height:1.35}
 .faq summary:hover span{color:var(--akzent)}
-.faq summary::after{content:""; position:absolute; right:10px; top:calc(50% - 1px);
-  width:14px; height:2px; border-radius:2px; background:var(--akzent)}
-.faq summary::before{content:""; position:absolute; right:16px; top:calc(50% - 7px);
-  width:2px; height:14px; border-radius:2px; background:var(--akzent); transition:transform .2s,opacity .2s}
+.faq summary::after{content:""; position:absolute; right:8px; top:calc(50% - 1px); width:14px; height:2px;
+  border-radius:2px; background:var(--akzent)}
+.faq summary::before{content:""; position:absolute; right:14px; top:calc(50% - 7px); width:2px; height:14px;
+  border-radius:2px; background:var(--akzent); transition:transform .2s,opacity .2s}
 .faq details[open] summary::before{transform:scaleY(0); opacity:0}
-.faq-a{padding:0 10% 22px 4px; color:var(--text-dim); max-width:76ch}
+.faq-a{padding:0 0 20px; color:var(--text-dim); max-width:68ch}
 .sect h2+.faq{margin-bottom:48px}
 
 /* ══ Zahlen ════════════════════════════════════════════════════════════ */
-.zahlen{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px}
-.zahlen>div{background:var(--flaeche); padding:24px 22px 26px; border:1px solid var(--linie);
-  border-radius:var(--r-gross)}
-.zahlen strong{display:block; font-weight:700; font-size:clamp(2.4rem,1.8rem + 2.4vw,3.4rem);
-  line-height:1; letter-spacing:-.03em; color:var(--akzent)}
-.zahlen span{display:block; margin-top:12px; font-size:.94rem; color:var(--text-dim)}
+.zahlen strong{display:block; font-weight:600; font-size:clamp(2.5rem,1.8rem + 2.4vw,3.25rem); line-height:1;
+  letter-spacing:-.03em; color:var(--text)}
+.zahlen span{display:block; margin-top:12px; font-size:1rem; color:var(--text-dim)}
 
 /* ══ Artikel ═══════════════════════════════════════════════════════════ */
-.artikel h2 a{color:var(--text); text-decoration:none}
-.artikel h2 a:hover{color:var(--akzent); text-decoration:underline}
-.artikel-text{max-width:70ch; font-size:1.06rem}
-.artikel-text h2{margin-top:1.8em; font-size:clamp(1.5rem,1.2rem + 1.2vw,2.1rem)}
+.artikel-text{max-width:var(--mass); font-size:1.0625rem}
+.artikel-text h2{margin-top:1.8em; font-size:clamp(1.5rem,1.2rem + 1.2vw,2rem)}
 .artikel-text p{color:var(--text-dim)}
 .artikel-text strong{color:var(--text)}
-.art-bild{margin:44px 0; text-align:center}
+.art-bild{margin:48px 0; text-align:center}
 .art-bild .ring-svg{max-width:420px}
-.art-bild figcaption{font-size:.86rem; line-height:1.6; color:var(--text-schwach); margin-top:14px}
-.art-schluss{margin-top:2em; padding-top:1.4em; border-top:1px solid var(--linie);
-  font-weight:650; font-size:clamp(1.3rem,1.1rem + .8vw,1.7rem); line-height:1.3;
-  color:var(--akzent)!important}
+.art-bild figcaption{font-size:.875rem; line-height:1.6; color:var(--text-schwach); margin-top:16px}
+.art-schluss{margin-top:2em; padding-top:1.2em; border-top:1px solid var(--linie); font-weight:600;
+  font-size:clamp(1.3rem,1.1rem + .8vw,1.7rem); line-height:1.3; color:var(--text)!important}
 
 /* ══ Kontakt ═══════════════════════════════════════════════════════════ */
-.kontakt{display:grid; grid-template-columns:1.08fr .92fr; gap:clamp(24px,3vw,40px);
-  align-items:start}
-.k-form{background:var(--flaeche); border:1px solid var(--linie); border-radius:var(--r-gross);
-  box-shadow:var(--schatten); padding:28px 26px; display:grid;
-  grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px}
+.kontakt{display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr); gap:40px var(--spalt); align-items:start}
+.k-form{border-top:1px solid var(--linie-stark); padding-top:24px; display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:20px var(--spalt)}
 .k-form h2,.k-form>.klein,.k-form>button,.k-hinweis{grid-column:1/-1}
 .k-form h2{margin-bottom:0}
-.k-hinweis{margin:0; font-size:.9rem; font-weight:600; color:var(--akzent); min-height:1.5em}
-.k-seite{display:grid; gap:16px}
-.k-seite .karte{background:var(--flaeche); padding:22px 22px 24px; border:1px solid var(--linie);
-  border-radius:var(--r-gross)}
-.k-seite p{font-size:.95rem; color:var(--text-dim)}
+.k-hinweis{margin:0; font-size:.9375rem; font-weight:600; color:var(--akzent); min-height:1.5em}
+.k-seite{display:grid; gap:0}
+.k-seite .karte{border-top:1px solid var(--linie-stark); padding:20px 0 24px}
+.k-seite p{font-size:1rem; color:var(--text-dim)}
 .k-seite p:last-child{margin-bottom:0}
 
 /* ══ Rechtstexte ═══════════════════════════════════════════════════════ */
-.recht{max-width:72ch}
-.recht h2{font-size:clamp(1.25rem,1.1rem + .6vw,1.55rem); margin-top:1.9em}
+.recht{max-width:54ch}
+.recht h2{font-size:clamp(1.25rem,1.1rem + .6vw,1.5rem); margin-top:1.9em}
 .recht p,.recht li{color:var(--text-dim)}
-.muster{margin-top:2.4em; padding:16px 18px; background:var(--warn-flaeche);
-  border-left:3px solid var(--warn); border-radius:var(--r-klein); color:var(--text)!important}
+.muster{margin-top:2.4em; padding:16px; background:var(--warn-flaeche); border:1px solid var(--warn);
+  color:var(--text)!important}
 .vier{max-width:60ch}
-.vier .hero-akt{display:flex; gap:10px; flex-wrap:wrap; margin-top:28px}
 
 /* ══ Band, Aufruf, Fuß ═════════════════════════════════════════════════ */
-.band{display:flex; gap:10px; flex-wrap:wrap; font-size:.9rem; font-weight:600; color:var(--text-dim)}
-.band span{border:1px solid var(--linie); border-radius:var(--r-pille); padding:6px 14px;
-  background:var(--flaeche)}
+.band{list-style:none; margin:0; padding:0; display:flex; gap:8px 24px; flex-wrap:wrap; font-size:1rem; font-weight:600;
+  color:var(--text-dim)}
+.band li,.band span{display:inline-flex; align-items:center; gap:8px}
+.band li::before{content:""; width:8px; height:12px; border-radius:2px; background:var(--akzent)}
 .band-mitte{justify-content:center}
 
-.sect-cta{padding:clamp(48px,5vw,80px) 0}
-.sect-cta>.wrap{display:block}
-.cta{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:clamp(24px,4vw,56px);
-  align-items:end; border:1px solid var(--linie-stark); border-radius:var(--r-gross);
-  padding:clamp(24px,3.4vw,44px); background:var(--flaeche)}
-.cta h2{margin-bottom:.24em}
+.sect-cta{padding:clamp(56px,6vw,96px) 0; background:var(--still); color:var(--text); --text-schwach:var(--text-dim)}
+.cta{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:24px var(--spalt); align-items:end}
+.cta h2{margin-bottom:.25em}
 .cta p{color:var(--text-dim); max-width:56ch; margin:0}
-.cta .rail-lab{color:var(--text-dim)}
-.cta-akt{display:flex; gap:10px; flex-wrap:wrap}
+.cta-akt{display:flex; gap:12px; flex-wrap:wrap}
 
-.fuss{background:var(--still); color:var(--text-dim); border-top:1px solid var(--linie); --text-schwach:var(--text-dim);
-  padding:clamp(48px,5vw,72px) 0 24px; font-size:.94rem}
-.fuss-oben{display:grid; grid-template-columns:minmax(0,.85fr) minmax(0,2fr);
-  gap:clamp(28px,4vw,64px); padding-bottom:36px; border-bottom:1px solid var(--linie)}
-.fuss-marke p{max-width:38ch; margin:18px 0 0; color:var(--text-dim)}
-.fuss-adr{font-size:.88rem; line-height:1.7; color:var(--text-schwach)!important}
+.fuss{background:var(--grund); color:var(--text-dim); border-top:1px solid var(--linie); --text-schwach:var(--text-dim);
+  padding:clamp(48px,5vw,72px) 0 24px; font-size:.9375rem}
+.fuss-oben{display:grid; grid-template-columns:minmax(0,.85fr) minmax(0,2fr); gap:40px var(--spalt);
+  padding-bottom:32px; border-bottom:1px solid var(--linie)}
+.fuss-marke p{max-width:48ch; margin:16px 0 0; color:var(--text-dim)}
+.fuss-adr{display:block; margin-top:16px; font-style:normal; font-size:.875rem; line-height:1.7; color:var(--text-dim)}
 .fuss a{color:var(--text-dim)}
 .fuss a:hover{color:var(--akzent)}
-.fuss-spalten{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:24px}
-.fuss-spalten h2{font-size:.78rem; font-weight:700; letter-spacing:.1em; text-transform:uppercase;
-  color:var(--text-schwach); margin-bottom:12px}
-.fuss-spalten ul{list-style:none; padding:0; margin:0; display:grid; gap:2px}
-.fuss-spalten a{display:inline-flex; align-items:center; min-height:36px}
-.fuss-unten{display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap;
-  padding-top:20px; font-size:.84rem; color:var(--text-schwach)}
+.fuss-spalten{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap:24px var(--spalt)}
+.fuss-spalten h2{font-size:.9375rem; font-weight:600; color:var(--text); margin-bottom:8px}
+.fuss-spalten ul{list-style:none; padding:0; margin:0; display:grid; gap:0}
+.fuss-spalten a{display:inline-flex; align-items:center; min-height:var(--ziel); white-space:nowrap}
+@media (min-width:72rem){
+  .fuss-oben{grid-template-columns:minmax(0,1fr) minmax(0,3fr)}
+  .fuss-spalten{grid-template-columns:repeat(5,auto); justify-content:space-between; column-gap:16px}
+}
+.fuss-unten{display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; padding-top:20px; font-size:.875rem}
 .fuss-unten p{margin:0}
 
-/* ══ Beispielbögen auf der Branchenseite ═══════════════════════════════ */
-.karte-bild{background:var(--flaeche); padding:22px!important; border:1px solid var(--linie);
-  border-radius:var(--r-gross); box-shadow:var(--schatten)}
-.plan-kopf{display:flex; justify-content:space-between; align-items:baseline; gap:14px; flex-wrap:wrap;
-  font-size:.84rem; font-weight:600; color:var(--text-dim); margin-bottom:16px}
-.lab{color:var(--text-schwach); font-weight:500}
-.plan-fuss{display:flex; gap:14px; flex-wrap:wrap; margin-top:16px; font-size:.84rem;
+/* ══ Beispielbögen ═════════════════════════════════════════════════════ */
+.karte-bild{border-top:1px solid var(--linie-stark); padding-top:20px}
+.plan-kopf{display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; font-size:.875rem;
+  font-weight:600; color:var(--text-dim); margin-bottom:16px}
+.lab{color:var(--text-schwach); font-weight:400}
+.plan-fuss{list-style:none; padding:0; display:flex; gap:8px 16px; flex-wrap:wrap; margin:16px 0 0; font-size:.875rem;
   color:var(--text-dim)}
-.plan-fuss span{display:inline-flex; align-items:center; gap:7px}
-.pt{width:8px; height:13px; border-radius:4px; display:inline-block; background:var(--frei)}
+.plan-fuss li,.plan-fuss span{display:inline-flex; align-items:center; gap:8px}
+.pt{width:8px; height:12px; border-radius:2px; display:inline-block; background:var(--frei)}
 .pt.f{background:var(--fruh)} .pt.s{background:var(--spat)}
 .pt.n{background:var(--nachtm)}
 .pt.o{background:none; box-shadow:inset 0 0 0 1px var(--frei)}
@@ -2591,54 +2586,49 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
 .ring-svg .b.s{stroke:var(--spat)}
 .ring-svg .b.n{stroke:var(--nachtm)}
 .ring-svg .b.o{stroke:var(--frei); stroke-width:.9}
-.ring-svg{transform-box:view-box}
-.ring-svg .rg{transform-box:view-box; will-change:transform;
-  animation:ringgang var(--dauer,60s) linear infinite}
-@keyframes ringgang{to{transform:rotate(calc(var(--richtung,1) * 360deg))}}
 .ring-svg .mitte-ring{fill:none; stroke:var(--linie-stark); stroke-width:1.2}
-.ring-svg .mitte{fill:var(--text); font-family:var(--schrift); font-weight:650}
-.ring-svg .mitte-lab{fill:var(--text-schwach); font-family:var(--schrift); font-weight:600;
-  letter-spacing:2px}
+.ring-svg .mitte{fill:var(--text); font-family:var(--schrift); font-weight:600}
+.ring-svg .mitte-lab{fill:var(--text-schwach); font-family:var(--schrift); font-weight:400}
 
 /* ══ Schmale Bildschirme ═══════════════════════════════════════════════ */
-@media (max-width:1100px){
-  .nav a{padding:9px 8px; font-size:.9rem}
-}
+@media (max-width:1100px){ .nav a{padding:0 8px; font-size:.875rem} }
 @media (max-width:1040px){
-  :root{--rail:120px; --spalt:28px}
-  .split,.split-eng,.rechner,.kontakt{grid-template-columns:1fr}
+  .split,.rechner,.kontakt,.paket{grid-template-columns:minmax(0,1fr)}
   .split.umgekehrt>div:first-child{order:0}
-  .grid-4,.schritte,.branchen-band{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .feld-3,.grid-3,.tarif-tafel,.zahlen{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .fuss-oben{grid-template-columns:1fr}
-  .fuss-spalten{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rechner-ein{border-radius:var(--r-gross) var(--r-gross) 0 0}
+  .rechner-aus{border-radius:0 0 var(--r-gross) var(--r-gross)}
+  .fuss-oben{grid-template-columns:minmax(0,1fr)}
   .ring{max-width:400px; margin-inline:auto}
 }
 @media (max-width:900px){
-  body{font-size:16px}
-  :root{--rail:0px; --spalt:0px}
-  .sect>.wrap{grid-template-columns:1fr}
-  .sect>.wrap>*,.sect-kopf>.rail-lab,.sect-kopf>.titel{grid-column:1}
-  .sect-kopf>.rail-lab,.sect>.wrap>.rail-lab{position:static; padding-top:0; margin-bottom:.8em}
-  .nav{position:absolute; top:100%; left:0; right:0; background:var(--grund);
-    border-bottom:1px solid var(--linie); flex-direction:column; gap:2px;
-    padding:8px var(--pad) 16px; display:none}
+  body{font-size:1rem}
+  .nav{position:absolute; top:100%; left:0; right:0; background:var(--grund); border-bottom:1px solid var(--linie);
+    flex-direction:column; gap:0; padding:8px var(--pad) 16px; display:none}
   .nav.offen{display:flex}
-  .nav a{width:100%; border-radius:var(--r-mittel)}
-  .burger{display:block}
+  .nav a{width:100%; border-bottom:1px solid var(--linie); border-radius:0}
+  .nav a[aria-current]{box-shadow:inset 2px 0 0 var(--akzent); padding-left:12px}
+  .burger{display:inline-flex}
   .kopf-akt{margin-left:auto}
-  .feld-3,.grid-2,.grid-3,.grid-4,.schritte,.zahlen,.pruef-liste,
-  .checks,.rechner-ein,.k-form,.tarif-tafel,.branchen-band,.fuss-spalten,
-  .cta{grid-template-columns:1fr}
-  .cta{align-items:start}
-  .instrument-leiste{grid-template-columns:1fr; row-gap:14px}
-  .i-regel{margin-left:0}
-  .plan-buehne{--pitch:22px; grid-template-columns:40px minmax(0,1fr); padding-left:14px}
-  .faq-a{padding-right:0}
+  .pakete-liste li{grid-template-columns:minmax(0,1fr)}
+  .pakete-liste .pl-preis{text-align:left; max-width:none}
+  .cta{grid-template-columns:minmax(0,1fr); align-items:start}
 }
-@media (max-width:420px){
-  .kopf-akt .btn{padding:0 14px}
+@media (max-width:600px){
+  .instrument{margin-inline:calc(-1 * var(--pad)); border-radius:0; border-inline:0}
+  .instrument-leiste{display:grid; grid-template-columns:minmax(0,1fr); padding:16px}
+  .i-steuer{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .i-steuer button{padding:0 4px; font-size:.8125rem}
+  .i-steuer button[data-spring="heute"]{grid-column:1/-1; grid-row:2}
+  .plan-buehne{--pitch:28px; grid-template-columns:40px minmax(0,1fr); padding-left:12px}
+  .i-fuss{padding:16px}
+  .hero-akt .btn{width:100%}
+  .rechner-ein,.rechner-aus{padding:24px 16px}
+  .ra-zeilen{grid-template-columns:minmax(0,1fr)}
+  .ra-zeilen dd{text-align:left; margin-bottom:8px}
+}
+@media (max-width:359px){
   .wortmarke .wm{display:none!important}
+  .btn-kopf{padding:0 12px}
 }
 """
 
@@ -2701,44 +2691,58 @@ SCHICHT_TOENE = {
 }
 
 
-def token_css(thema, grund=None, einzug="  "):
-    """Die CSS-Variablen der Website für ein Erscheinungsbild.
+def _token_werte(thema, grund=None):
+    """Die Rohwerte der Website-Variablen für ein Erscheinungsbild (Liste aus Name und Wert).
 
-    `grund` ersetzt die Grundfläche — die dunklen Bänder tragen die Fläche
-    der Seitenleiste statt des Seitengrunds."""
+    `grund` ersetzt die Grundfläche — die dunklen Bänder tragen die Fläche der Seitenleiste."""
     f = V4_FARBEN[thema]
-    v = V4_VERLAUF[thema]
     werte = [
         ("grund", grund or f["bg"]), ("flaeche", f["flaeche"]), ("still", f["flaecheStill"]),
-        # Auf den dunklen Bändern (grund = Seitenleiste/Hero) trägt `aus` nicht 4,5:1 (3,99:1 auf #0f3238, Tokens
-        # Version 2); dort steht die leise Schrift deshalb in `dim`.
+        # Auf den dunklen Bändern trägt `aus` nicht 4,5:1; dort steht die leise Schrift in `dim`.
         ("text", f["text"]), ("text-dim", f["dim"]), ("text-schwach", f["dim"] if grund else f["aus"]),
         ("linie", f["line"]), ("linie-weich", f["lineSoft"]), ("linie-stark", f["lineStark"]),
         ("steuer", f["steuer"]),
         ("akzent", f["accent"]), ("akzent-hell", f["accentHi"]), ("akzent-tief", f["accentDeep"]),
         ("akzent-flaeche", f["accentLight"]), ("auf-akzent", f["aufAkzent"]),
         ("warn", f["warn"]), ("warn-flaeche", f["warnLight"]), ("fokus", f["focus"]),
-        ("glas", V4_GLAS[thema]),
-        ("verlauf-a", v["a"]), ("verlauf-b", v["b"]), ("verlauf-c", v["c"]),
-        ("schatten", V4_SCHATTEN_KARTE[thema]),
     ]
     werte += [(k, f[s]) for k, s in SCHICHT_TOENE[thema].items()]
     # Wortmarke: dunkle Schrift auf hellen Flächen, helle Schrift auf dunklen
     werte += [("wm-dunkel", "block" if thema == "hell" else "none"),
               ("wm-hell", "none" if thema == "hell" else "block")]
-    return "\n".join(f"{einzug}--{k}:{w};" for k, w in werte)
+    return werte
+
+
+# Präfixe der Rohwerte im Token-Block :root (h = hell, d = dunkel, b = dunkles Band).
+_ROH = (("h", dict(thema="hell")), ("d", dict(thema="dunkel")),
+        ("b", dict(thema="dunkel", grund=V4_FARBEN["dunkel"]["sidebar"])))
+
+
+def token_roh(einzug="  "):
+    """Alle Rohwerte genau einmal, im Token-Block :root. Die Erscheinungsbilder verweisen nur darauf."""
+    z = []
+    for p, kw in _ROH:
+        z += [f"{einzug}--{p}-{k}:{w};" for k, w in _token_werte(**kw)]
+    z.append(f"{einzug}--b-tief:{V4_FARBEN['dunkel']['sidebarTief']};")
+    return "\n".join(z)
+
+
+def token_css(praefix, thema="hell", einzug="  "):
+    """Die Website-Variablen eines Erscheinungsbilds als Verweise auf die Rohwerte (`praefix` h, d oder b)."""
+    kw = dict(_ROH)[praefix]
+    return "\n".join(f"{einzug}--{k}:var(--{praefix}-{k});" for k, _ in _token_werte(**kw))
 
 
 def css_bauen():
     """Das Stylesheet mit eingesetzten Tokens."""
-    band_tief = V4_FARBEN["dunkel"]["sidebarTief"]
-    css = (CSS.replace("__TOKENS_HELL__", token_css("hell"))
-              .replace("__TOKENS_DUNKEL__", token_css("dunkel", einzug="    "))
-              .replace("__TOKENS_BAND__", token_css("dunkel", grund=V4_FARBEN["dunkel"]["sidebar"])))
+    css = (CSS.replace("__TOKENS_ROH__", token_roh())
+              .replace("__TOKENS_HELL__", token_css("h"))
+              .replace("__TOKENS_DUNKEL__", token_css("d", einzug="    "))
+              .replace("__TOKENS_BAND__", token_css("b")))
     # Im dunklen Erscheinungsbild liegen die Bänder eine Stufe tiefer als der Seitengrund
     css += ("\n@media (prefers-color-scheme:dark){\n"
-            f"  :root:not([data-thema=\"hell\"]) .dunkel{{--grund:{band_tief}}}\n}}\n"
-            f":root[data-thema=\"dunkel\"] .dunkel{{--grund:{band_tief}}}\n")
+            "  :root:not([data-thema=\"hell\"]) .dunkel{--grund:var(--b-tief)}\n}\n"
+            ":root[data-thema=\"dunkel\"] .dunkel{--grund:var(--b-tief)}\n")
     return kontakt_css(css)
 
 
@@ -2791,7 +2795,9 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
       var breit = buehne.getBoundingClientRect().width;
       var pitch = parseFloat(getComputedStyle(buehne).getPropertyValue("--pitch")) || 26;
       var lab = window.innerWidth <= 820 ? 44 : 56;
-      return Math.max(12, Math.ceil((breit - lab) / pitch) + 2);
+      /* Unter 60rem läuft nichts; dort scrollt der Plan seitlich über 28 Tage (mehr als ein Zyklus). */
+      var mindest = window.innerWidth < 960 ? 28 : 12;
+      return Math.max(mindest, Math.ceil((breit - lab) / pitch) + 2);
     }
 
     function zellen() {
@@ -2862,6 +2868,33 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
     window.addEventListener("resize", function () {
       clearTimeout(t); t = setTimeout(rechne, 180);
     });
+
+    /* Der Lauf ist eine Schleife: er wartet, bis der Plan sichtbar ist, hält bei Zeiger und Fokus, unter
+       „Bewegung reduzieren“ und auf Knopfdruck (WCAG 2.2.2). Ohne Skript steht der Plan still. */
+    var schleife = buehne.closest("[data-loop]");
+    var halt = schleife && schleife.querySelector("[data-loop-toggle]");
+    if (schleife && halt) {
+      var z = { sichtbar: false, zeiger: false, fokus: false,
+        gehalten: !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) };
+      var abgleich = function () {
+        var lauf = z.sichtbar && !z.zeiger && !z.fokus && !z.gehalten;
+        schleife.classList.toggle("is-running", lauf);
+        halt.textContent = z.gehalten ? "Weiterlaufen" : "Anhalten";
+        halt.setAttribute("aria-pressed", z.gehalten ? "true" : "false");
+      };
+      halt.addEventListener("click", function () { z.gehalten = !z.gehalten; abgleich(); });
+      [["pointerenter", "zeiger", true], ["pointerleave", "zeiger", false],
+       ["focusin", "fokus", true], ["focusout", "fokus", false]].forEach(function (a) {
+        schleife.addEventListener(a[0], function (e) {
+          if (a[1] === "fokus" && e.target === halt) return;
+          z[a[1]] = a[2]; abgleich();
+        });
+      });
+      if ("IntersectionObserver" in window) {
+        new IntersectionObserver(function (es) { z.sichtbar = es[0].isIntersecting; abgleich(); }).observe(schleife);
+      } else { z.sichtbar = true; }
+      abgleich();
+    }
     var heute = new Date();
     start = Date.UTC(heute.getFullYear(), heute.getMonth(), 1);
     rechne();
@@ -2929,7 +2962,7 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
       var eh = document.createElementNS(NS, "text");
       eh.setAttribute("x", "100"); eh.setAttribute("y", "128");
       eh.setAttribute("text-anchor", "middle"); eh.setAttribute("class", "rr-einheit");
-      eh.textContent = einheit.toUpperCase();
+      eh.textContent = einheit;
       svg.appendChild(eh);
     }
 
@@ -3729,8 +3762,10 @@ def main():
         shutil.copytree(os.path.join(ASSETS_QUELLE, ordner),
                         os.path.join(ASSETS, ordner), dirs_exist_ok=True)
 
+    # Der Hallmark-Stempel ist die erste Zeile der Datei, vor den Schriftschnitten.
+    stempel, _, rest = css_bauen().strip().partition("\n")
     schreibe(os.path.join(ASSETS, "style.css"),
-             schrift_css(False) + "\n\n" + css_bauen().strip() + "\n")
+             stempel + "\n" + schrift_css(False) + "\n\n" + rest + "\n")
     schreibe(os.path.join(ASSETS, "site.js"), js_daten())
     schreibe(os.path.join(ASSETS, "thema.js"), THEMA_JS)
 

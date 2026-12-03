@@ -316,8 +316,10 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
         expect(/Branchenpakete? (nach Wahl )?(enthalten|inklusive)(?! – sobald buchbar)/.test(klartext(html)), `${f}: „enthalten“`).toBe(false);
         expect(/Branchenpakete ab \d+ €/.test(html), `${f}: „Branchenpakete ab N €“`).toBe(false);
       }
-      for (const f of ["index.html", "branchen.html", "preise.html"]) expect(VORB.test(klartext(seiten[f])), `${f}: In Vorbereitung`).toBe(true);
-      expect(klartext(seiten["preise.html"])).toContain("Branchenpakete: In Vorbereitung – noch nicht buchbar");
+      /* E6-4: Die Pakete sind technisch fertig und im Testbetrieb freischaltbar; „In Vorbereitung“ wäre sachlich falsch.
+         Geprüft wird weiter, dass sie nicht buchbar und nicht im Rechner wählbar sind. */
+      for (const f of ["index.html", "branchen.html", "preise.html"]) expect(klartext(seiten[f]), `${f}: noch nicht buchbar`).toMatch(/noch nicht buchbar/);
+      expect(klartext(seiten["preise.html"])).toContain("Branchenpakete: noch nicht buchbar. Sie sind im Preisrechner nicht wählbar");
       expect(paketPreisSaetze(a), "kein Satz mit „Paket“ und „€“ ohne Stufenkennzeichnung").toEqual([]);
       expect(klartext(seiten["preise.html"]), "Leistungszeilen in Vorbereitung gekennzeichnet").toMatch(/Kalender-Feed und Weckzeiten – in Vorbereitung/);
     } finally {
@@ -328,7 +330,8 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
   /* Mutanten der INHALTLICHEN Prüfung (nicht nur des Byte-Pins): ein frei getippter, ungekennzeichneter Paketpreis wird gefunden. */
   bauprobe("Mutation: frei getippte Paketpreise in Fließtext oder Meta-Beschreibung machen die inhaltliche Prüfung rot", () => {
     const faelle = [
-      ["sind in Vorbereitung und noch nicht buchbar. Bewusst grob geschnitten: ", "kosten 59 bis 129 Euro im Monat. Bewusst grob geschnitten: "],
+      /* E6-4: Der Satz nennt den Stand nicht mehr als „in Vorbereitung“ (die Module sind technisch fertig); die Mutation bleibt gleich. */
+      ["sind noch nicht buchbar. Bewusst grob geschnitten: ", "kosten 59 bis 129 Euro im Monat. Bewusst grob geschnitten: "],
       ['desc="Branchenpakete für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen "', 'desc="Branchenpakete ab 59 € für Sicherheitsdienst, Pflege, Klinik sowie Industrie und Anlagen "'],
       ['return f"+ {euro(pr)} je Monat und Betrieb" + (f" · {k}" if k else "")', 'return f"+ {euro(pr)} je Monat und Betrieb"'],
     ];
@@ -369,6 +372,96 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
       expect(klartext(r.seiten["preise.html"]), "buchbar ohne echtes alsPreis = geplant").toMatch(/Geplant – noch nicht buchbar/);
       expect(r.seiten["preise.html"].includes('id="preisrechner"'), "ohne Planerpauschale kein Rechner").toBe(false);
       expect(r.seiten["preise.html"].includes("data-preis")).toBe(false);
+    } finally {
+      r.aufraeumen();
+    }
+  });
+});
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   E6-4 (Q-D, docs/acc45/E6-MODULSTAND.md): Die Paketabschnitte der Branchen-Seite nennen den tatsächlichen Umfang aus der
+   Registry (server/lib/branchenmodule.mjs, paketliste.mjs), nicht mehr einen „Geplanten Umfang“. Der Umfang steht mit in
+   website/preise.json (werkzeug/website-preise.mjs, je Paket `umfang`). Status eines Pakets mit Stufe „technisch verfügbar“
+   und nur vorläufigen Modulen: „Technisch fertig, im Testbetrieb freischaltbar – noch nicht buchbar, fachliche Abnahme
+   offen“. Die Preis-Stufenkennzeichnung bleibt; fail-closed: unbekannter Modulstatus bricht den Bau ab, ein Paket ohne
+   Umfang oder mit Stufe „geplant“ bleibt „In Vorbereitung“. Keine Werbeaussage über Abnahme oder Kompatibilität.
+   --------------------------------------------------------------------------------------------------------------------- */
+const TESTBETRIEB = "Technisch fertig, im Testbetrieb freischaltbar – noch nicht buchbar, fachliche Abnahme offen";
+/** Klartext des Paketabschnitts `id` einer Seite. */
+function abschnitt(html, id) {
+  const m = new RegExp(`<section[^>]*\\bid="${id}"[^>]*>([\\s\\S]*?)</section>`).exec(html);
+  return m ? klartext(m[1]) : "";
+}
+
+describe("website-quelle E6-4: Paketumfang aus der Registry", () => {
+  it("preise.json trägt je Paket den Umfang der Registry (Module mit Name, Beschreibung, Status; verfuegbar)", async () => {
+    const { BRANCHENMODULE } = await import("../server/lib/branchenmodule.mjs");
+    const { PAKETE } = await import("../server/lib/paketliste.mjs");
+    const d = JSON.parse(readFileSync(join(WEB, "preise.json"), "utf8"));
+    for (const p of d.pakete.liste) {
+      const app = PAKETE.find((x) => x.id === p.id);
+      const soll = BRANCHENMODULE.filter((m) => m.pakete.includes(p.id) && app.merkmale.includes(m.merkmal))
+        .map((m) => ({ id: m.id, name: m.name, beschreibung: m.beschreibung, status: m.status }));
+      expect(p.umfang, p.id).toEqual({ verfuegbar: app.verfuegbar, module: soll });
+      expect(soll.length, p.id).toBeGreaterThan(0);
+    }
+  });
+
+  bauprobe("Branchen-Seite: je Paket Status Testbetrieb, Registry-Module, Preiskennzeichnung; kein „Geplanter Umfang“, keine falschen Punkte", async () => {
+    const { BRANCHENMODULE } = await import("../server/lib/branchenmodule.mjs");
+    const a = tmp("web-e64-");
+    try {
+      bauen(WEB, a);
+      const seiten = htmlSeiten(a);
+      const br = seiten["branchen.html"];
+      expect(klartext(br)).not.toContain("Geplanter Umfang");
+      for (const id of ["sicherheit", "pflege", "klinik", "industrie"]) {
+        const t = abschnitt(br, id);
+        expect(t, `${id}: Abschnitt`).not.toBe("");
+        expect(t, `${id}: Status`).toContain(TESTBETRIEB);
+        expect(t, `${id}: Preiskennzeichnung bleibt`).toMatch(KENNZ);
+        expect(t, `${id}: nicht „In Vorbereitung“`).not.toMatch(VORB);
+        for (const m of BRANCHENMODULE.filter((x) => x.pakete.includes(id))) {
+          expect(t, `${id}: Modul ${m.name}`).toContain(m.name);
+          expect(t, `${id}: Beschreibung ${m.id}`).toContain(m.beschreibung);
+        }
+      }
+      for (const falsch of ["Pflegequalifikationen mit Ablaufdatum", "mit eigener Anrechnung", "Wachbuch mit Übergabe und Vorkommnissen",
+        "§ 34a-Sachkunde: Warnung"]) {
+        for (const [f, html] of Object.entries(seiten)) expect(klartext(html), `${f}: ${falsch}`).not.toContain(falsch);
+      }
+      for (const f of ["index.html", "branchen.html", "preise.html"]) {
+        expect(klartext(seiten[f]), `${f}: Status`).toContain(TESTBETRIEB);
+        expect(klartext(seiten[f]), `${f}: keine Werbeaussage`).not.toMatch(/abgenommen|kompatib|zertifiziert|einsatzbereit/i);
+        expect(klartext(seiten[f]), `${f}: Pakete nicht mehr „in Vorbereitung“`).not.toMatch(/Branchenpakete (sind )?in Vorbereitung|Fachwelten · in Vorbereitung|Branchenpakete: in Vorbereitung/i);
+      }
+      expect(paketPreisSaetze(a), "kein Satz mit „Paket“ und „€“ ohne Stufenkennzeichnung").toEqual([]);
+    } finally {
+      rmSync(a, { recursive: true, force: true });
+    }
+  });
+
+  bauprobe("fail-closed: unbekannter Modulstatus bricht den Bau ab", () => {
+    expect(() => bauenMitQuelle(null, (d) => { d.pakete.liste[0].umfang.module[0].status = "Freigegeben"; return d; }))
+      .toThrow(/unbekannter Modulstatus 'Freigegeben'/);
+  });
+
+  bauprobe("fail-closed: Paket ohne Umfang oder mit Stufe „geplant“ bleibt „In Vorbereitung“, ohne Testbetrieb-Status", () => {
+    const r = bauenMitQuelle(null, (d) => {
+      const p = (id) => d.pakete.liste.find((x) => x.id === id);
+      delete p("pflege").umfang;
+      p("klinik").stufe = "geplant";
+      p("industrie").umfang.module = [];
+      return d;
+    });
+    try {
+      const br = r.seiten["branchen.html"];
+      for (const id of ["pflege", "klinik", "industrie"]) {
+        const t = abschnitt(br, id);
+        expect(t, id).toMatch(VORB);
+        expect(t, id).not.toContain(TESTBETRIEB);
+      }
+      expect(abschnitt(br, "sicherheit")).toContain(TESTBETRIEB);
     } finally {
       r.aufraeumen();
     }
