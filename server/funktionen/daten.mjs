@@ -27,7 +27,8 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
-import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam } from "../lib/schalter.mjs";
+import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
+  wachbuchNachtragAltAn, wachbuchNachtragRuecktage } from "../lib/schalter.mjs";
 import { wirkungsbeginnServer } from "../lib/schichtmodell-sperre.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
@@ -1604,6 +1605,8 @@ async function behandeln(req, context, ctx) {
           ? { format: TEILWEG_FORMAT, epoche: mit.epoche, versionen: teileVersionen(sichtG, roh.id) } : undefined;
       })() : undefined;
       return antwort({ bestand: sichtG, etag: mit.stand, ...(teileG ? { teile: teileG } : {}),
+        /* Wachbuch: Nachträge zu älteren Einträgen — nur bei an (Schalter, Vorgabe AUS), damit die Oberfläche das Fenster kennt. */
+        ...(wachbuchNachtragAltAn() ? { wachbuchNachtragTage: wachbuchNachtragRuecktage() } : {}),
         rolle: s.rolle, person: s.person, betrieb: s.betrieb, name: s.name,
         einheit: s.einheit ?? null, demo: s.demo === true, schreiben: schreibumfang(s.rolle), inhaber: stempelInhaber(s),
         /* WP-48 Frühwarnung: nur Leitung/Planer/Betreiber, nur der eigene Raum, nur Prozent und Ja/Nein. */
@@ -3037,7 +3040,8 @@ async function behandeln(req, context, ctx) {
         const mW = eigenerMandant(mitW.bestand, s);
         if (!mW) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
         const r = wachbuchAnhaengen(mW, { personId: s.person, rolle: s.rolle, demo: demoW }, rumpf,
-          { jetzt: new Date().toISOString(), id: `wb-${randomBytes(9).toString("base64url")}`, heute: heuteBerlin(), liste: BRANCHENMODULE });
+          { jetzt: new Date().toISOString(), id: `wb-${randomBytes(9).toString("base64url")}`, heute: heuteBerlin(), liste: BRANCHENMODULE,
+            nachtragRuecktage: wachbuchNachtragRuecktage() });
         if ("status" in r) {
           await protokoll("schreiben", kW, "abgewiesen", `Wachbuch: ${r.code}`, wer);
           return antwort({ fehler: r.grund, code: r.code }, r.status);

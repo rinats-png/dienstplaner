@@ -23,14 +23,18 @@ const betrieb = (r) => {
 };
 
 describe("Reine Client-Sperren: Server hält org.edit", () => {
-  it("K1: Planung ändert, ergänzt oder löscht Zuschlagsregeln → gespeicherter Stand bleibt", () => {
+  /* W14 L-3: Eine echte Änderung ohne org.edit → 403 (wie Dienstarten), nicht still zurückgestellt — die Oberfläche folgt einer
+     Betriebsmatrix (mandant.matrix), der Server der statischen; sonst sähe die Planung „gespeichert“, ohne dass etwas wirkt.
+     Fehlt das Feld, bleibt der gespeicherte Stand (eine Kopie ohne das Feld ist keine Änderung). */
+  it("K1: Planung ändert, ergänzt oder leert Zuschlagsregeln → 403; fehlt das Feld → gespeicherter Stand", () => {
     for (const aendern of [
       (m) => { m.zuschlaege[0].prozent = 99; },
       (m) => { m.zuschlaege[0].aktiv = false; },
       (m) => { m.zuschlaege.push({ id: "z2", name: "Extra", art: "sonntag", prozent: 50, aktiv: true }); },
       (m) => { m.zuschlaege = []; },
-      (m) => { delete m.zuschlaege; },
-    ]) expect(betrieb(schreibeAls(bestand(), "PL", aendern)).zuschlaege).toEqual([ZUSCHLAG]);
+    ]) expect(schreibeAls(bestand(), "PL", aendern).verweigert).toMatch(/Zuschlagsregeln/);
+    expect(betrieb(schreibeAls(bestand(), "PL", (m) => { delete m.zuschlaege; })).zuschlaege).toEqual([ZUSCHLAG]);
+    expect(betrieb(schreibeAls(bestand(), "PL", () => {})).zuschlaege).toEqual([ZUSCHLAG]);
   });
 
   it("K1: Leitung und Kundenrolle ändern Zuschlagsregeln", () => {
@@ -38,13 +42,16 @@ describe("Reine Client-Sperren: Server hält org.edit", () => {
       expect(betrieb(schreibeAls(bestand(), r, (m) => { m.zuschlaege[0].prozent = 30; })).zuschlaege[0].prozent).toBe(30);
   });
 
-  it("K2: Planung stuft Einheiten nicht um (PpUG/PPP-RL) → gespeicherter Stand bleibt; andere Einheitsfelder weiter", () => {
-    const r = betrieb(schreibeAls(bestand(), "PL", (m) => {
-      m.einheiten[0].ppugvBereich = ""; m.einheiten[0].pppBereich = "kinder"; delete m.einheiten[0].pppArt; m.einheiten[0].versatzTage = 1;
-    }));
+  it("K2: Planung stuft Einheiten um (PpUG/PPP-RL) → 403; fehlt das Feld → gespeicherter Stand; andere Einheitsfelder weiter", () => {
+    for (const aendern of [
+      (m) => { m.einheiten[0].ppugvBereich = ""; },
+      (m) => { m.einheiten[0].pppBereich = "kinder"; },
+      (m) => { m.einheiten.push({ id: "e2", versatzTage: 0, ppugvBereich: "intensiv" }); },
+    ]) expect(schreibeAls(bestand(), "PL", aendern).verweigert).toMatch(/Einstufung/);
+    const r = betrieb(schreibeAls(bestand(), "PL", (m) => { delete m.einheiten[0].pppArt; m.einheiten[0].versatzTage = 1; }));
     expect(r.einheiten[0]).toMatchObject({ ppugvBereich: "intensiv", pppBereich: "erwachsene", pppArt: "vollstationaer", versatzTage: 1 });
-    const neu = betrieb(schreibeAls(bestand(), "PL", (m) => { m.einheiten.push({ id: "e2", versatzTage: 0, ppugvBereich: "intensiv" }); }));
-    expect(neu.einheiten.find((e) => e.id === "e2").ppugvBereich).toBeUndefined();
+    const neu = betrieb(schreibeAls(bestand(), "PL", (m) => { m.einheiten.push({ id: "e2", versatzTage: 0 }); }));
+    expect(neu.einheiten.find((e) => e.id === "e2")).toBeTruthy();
   });
 
   it("K3 (hält schon): die letzte aktive Leitung kann ihre Zugangsart nicht umstellen (Oberfläche: plan.js setzeRolle)", () => {
