@@ -247,14 +247,27 @@ describe("Benachrichtigung „Passwort geändert“ (Restrisiko 3)", () => {
 });
 
 describe("Hintergrund mit Obergrenze (Restrisiko 1)", () => {
+  /* Zeitabhängigkeit gehärtet (W24, 2026-12-03): Früher maß der Test die Frist an der echten Uhr (`Date.now() - t0 < 1500`).
+     Unter Last (Volllauf mit 4 Arbeitern) dauerte der 200-ms-Wecker länger, die Prüfung schlug fehl, und `frei()` lief nie:
+     Die Arbeit blieb für immer in der Liste des Moduls. Jedes spätere `hintergrundAbwarten()` ohne Frist (afterEach, `vergessen`)
+     wartete dann endlos — Hook-Timeout hier, Test-Timeout in den neun folgenden Fällen (Replay, Ablauf, Bremse, Geheimnisse).
+     Jetzt: künstliche Uhr für Wecker und Date (die Frist läuft genau 200 ms, nicht früher), und `frei()` im finally. */
   it("hintergrundAbwarten({ frist }) kehrt nach der Frist zurück und nennt, was offen ist", async () => {
-    let frei;
+    let frei = () => {};
     ZR.imHintergrund(new Promise((r) => { frei = r; }));
-    const t0 = Date.now();
-    const e = await ZR.hintergrundAbwarten({ frist: 200 });
-    expect(e).toEqual({ fertig: false, offen: 1 });
-    expect(Date.now() - t0).toBeLessThan(1500);
-    frei();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      let e = null;
+      const warten = ZR.hintergrundAbwarten({ frist: 200 }).then((x) => { e = x; });
+      await vi.advanceTimersByTimeAsync(199);
+      expect(e, "vor Ablauf der Frist noch nicht zurück").toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      await warten;
+      expect(e).toEqual({ fertig: false, offen: 1 });
+    } finally {
+      vi.useRealTimers();
+      frei();
+    }
     expect(await ZR.hintergrundAbwarten({ frist: 1000 })).toEqual({ fertig: true, offen: 0 });
   }, LIMIT);
 });
