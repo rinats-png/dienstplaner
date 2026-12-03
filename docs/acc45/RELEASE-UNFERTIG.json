@@ -194,6 +194,28 @@
         "Fachliche Abnahme des Planers (Rangfolge, Erfüllungsbericht, Aggregate) und Rechtsbewertung (Mitbestimmung, Ruhezeit) vor einem Einsatz mit echten Betrieben: offen; der Testrelease nutzt nur synthetische Testbetriebe."
       ],
       "quelle": "server/lib/engine/planer.mjs; server/lib/engine/planeraggregate.mjs; docs/acc45/WP-I7-nachweis.md"
+    },
+    {
+      "id": "entwurfsmodell",
+      "name": "Entwurfsmodell: veröffentlichter Plan getrennt vom Bearbeitungsentwurf (WP-23 Option C, P18)",
+      "variablen": [],
+      "quelltextKonstanten": [
+        {
+          "datei": "server/lib/entwurfsmodell.mjs",
+          "name": "ENTWURFSMODELL_AN",
+          "sollWert": "false"
+        }
+      ],
+      "stand": "Im Bau (docs/acc45/P18-SCHNITT.md, ab P18-1): harte Konstante im Code, nicht über die Umgebung schaltbar, Sollwert false. Mit false wirkt das heutige Freigabemodell unverändert.",
+      "gruende": [
+        "Betreiberentscheidung 2026-11-29 (Option C) ist keine Produktionsfreigabe; die Pakete P18-1 bis P18-13 werden dunkel ausgeliefert."
+      ],
+      "vorbedingungen": [
+        "Alle Pakete P18-1 bis P18-13 fertig, reviewt und integriert; B-3 (persönliche Zugänge) vor der Migration.",
+        "H-32 Rechtsprüfung (BetrVG § 87 Abs. 1 Nr. 2 und 6, KI-VO, DSFA) und MITTEILUNG-E-2 8a (Hinweis auf CENTRIC-Mitwirkung) beim Betreiber.",
+        "H-33: ausdrückliche Produktionsfreigabe; Migration je Betrieb nur nach Bestätigung der Leitung, mit Trockenlauf, Wiederherstellung und Rückwärtskompatibilität."
+      ],
+      "quelle": "server/lib/entwurfsmodell.mjs; docs/acc45/ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md; docs/acc45/P18-SCHNITT.md"
     }
   ]
 }

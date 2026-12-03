@@ -34,10 +34,12 @@ const UNFERTIG = JSON.parse(readFileSync(join(WURZEL, "docs/acc45/RELEASE-UNFERT
 /* Quelltext-Konstanten aus RELEASE-UNFERTIG.json im Sollzustand: PLANER_AN und PLANER_AGGREGATE_AN seit dem Betreiberauftrag 29./30.11.2026
    AN (true; Rückfall auf false ist eine Abweichung);
    IMPORT_DATEI_AKTIV seit 2026-11-29 absichtlich true (Betreiberauftrag Vollaktivierung; der Server bleibt hinter CENTRIC_IMPORT_AKTIV);
-   LOHNEXPORT_AN = true seit der Betreiberanweisung 2026-11-29 (Lohnexport aktiviert; der Eintrag schützt vor dem Zurückschalten). */
+   LOHNEXPORT_AN = true seit der Betreiberanweisung 2026-11-29 (Lohnexport aktiviert; der Eintrag schützt vor dem Zurückschalten);
+   ENTWURFSMODELL_AN = false seit P18-1 (2026-12-03, WP-23 Option C im Bau, dunkel; docs/acc45/P18-SCHNITT.md). */
 const QT_AUS = Object.freeze({ "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = true;",
   "server/lib/monatsabschluss.mjs": "export const LOHNEXPORT_AN = true;", "server/lib/engine/planer.mjs": "export const PLANER_AN = true;",
-  "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = true;" });
+  "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = true;",
+  "server/lib/entwurfsmodell.mjs": "export const ENTWURFSMODELL_AN = false;" });
 
 const liste = (zeilen) => [
   "# Freigegebene Images", "",
@@ -102,6 +104,7 @@ beforeEach(() => {
   repoKopie("server/lib/monatsabschluss.mjs");
   repoKopie("server/lib/engine/planer.mjs");
   repoKopie("server/lib/engine/planeraggregate.mjs");
+  repoKopie("server/lib/entwurfsmodell.mjs"); // P18-1: Quelltext-Konstante ENTWURFSMODELL_AN (Sollwert false)
   datei("docs/acc45/work-packages.json", SSOT);
   datei("docs/acc45/REVIEW-NACHWEIS-2026-11-20.md", "| PR | Modell | Urteil | Stand |\n|---|---|---|---|\n| #10 | Opus | 2 Runden → MERGEBAR | gemergt |\n");
   // Delta-Review 7: die Freigabe bindet die ausgelieferten Vorlagen per SHA-256 (vorlagenHashes)
