@@ -79,7 +79,7 @@ try {
   const L = await neu(1280); L.pg.on("pageerror", (x) => fehler.push("L " + String(x).slice(0, 100)));
   await login(L.pg, codeL);
   const schliessen = L.pg.locator('[aria-label="Tour schließen"]'); if (await schliessen.count()) await schliessen.first().click().catch(() => {});
-  await L.pg.locator(".bpille:visible", { hasText: /Zu entscheiden/ }).first().click();
+  await L.pg.locator(".bpille:visible", { hasText: /Entscheiden/ }).first().click();
   await L.pg.locator(".utab:visible", { hasText: /^Anträge/ }).first().click();
   await L.pg.getByRole("button", { name: /Genehmigen|Mitzeichnen/ }).first().waitFor({ timeout: 10000 }).catch(() => {});
   await L.pg.waitForTimeout(500);
@@ -99,7 +99,7 @@ try {
   ok("Beschäftigte sieht Entscheid (genehmigt)", /genehmigt/i.test(txtM));
 
   /* 4. Tagesdetail im Monatsplan */
-  await L.pg.locator(".bpille:visible", { hasText: /Im Dienst/ }).first().click();
+  await L.pg.locator(".bpille:visible", { hasText: /Heute/ }).first().click();
   await L.pg.locator(".utab:visible", { hasText: /^Lagebild/ }).first().click();
   await L.pg.waitForTimeout(1500);
   const tagBtn = L.pg.getByRole("button", { name: /^Tag öffnen$/ }).locator("visible=true").first();

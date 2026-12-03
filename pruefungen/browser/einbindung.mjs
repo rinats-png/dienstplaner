@@ -82,7 +82,7 @@ try {
   const L = await neu(1280); L.pg.on("pageerror", (x) => fehler.push("L " + String(x).slice(0, 100)));
   L.pg.on("dialog", (dl) => dl.accept("Grund für das Verwerfen der Korrektur"));
   await login(L.pg, codeL);
-  await L.pg.getByRole("button", { name: /^Nachsehen/ }).first().click().catch(() => {});
+  await L.pg.locator(".bpille:visible", { hasText: /^\s*Prüfung/ }).first().click().catch(() => {});
   await L.pg.getByRole("button", { name: /Abrechnungsdaten/ }).locator("visible=true").first().click().catch(() => {});
   await L.pg.waitForTimeout(800);
   const reiter = async (name) => { await L.pg.getByRole("tab", { name }).locator("visible=true").first().click().catch(() => {}); await L.pg.waitForTimeout(700); };
@@ -110,7 +110,7 @@ try {
   await L.pg.waitForTimeout(600);
   await L.pg.locator('[aria-label="Zeitraum wechseln"] button').first().click().catch(() => {});
   await L.pg.waitForTimeout(600);
-  await L.pg.getByRole("button", { name: /^Nachsehen/ }).first().click().catch(() => {});
+  await L.pg.locator(".bpille:visible", { hasText: /^\s*Prüfung/ }).first().click().catch(() => {});
   await L.pg.getByRole("button", { name: /Abrechnungsdaten/ }).locator("visible=true").first().click().catch(() => {});
   await L.pg.waitForTimeout(800);
   await reiter("Stempelbefunde");

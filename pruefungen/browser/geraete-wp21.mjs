@@ -148,7 +148,7 @@ try {
     await pg.getByRole("button", { name: /anmelden/i }).first().click(); await pg.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 }).catch(async () => { console.log("WARNUNG Anmeldung ohne Oberfläche:", ((await pg.evaluate(() => document.body.innerText)) || "").replace(/\s+/g, " ").slice(0, 160)); }); await pg.waitForTimeout(800);
     const t = pg.locator('[aria-label="Tour schließen"], button:has-text("Später")').first(); if (await t.count()) await t.click().catch(() => {});
     /* Rechneransicht: Navigation ueber die Bereichsleiste oben (.bpille) und die Reiter darunter (.utab); die Seitenleiste ist dort nicht im Spiel. */
-    for (const [gruppe, ansicht] of [["Planen", "Monatsplan"], ["Planen", "Personaleinsatz"], ["Wer mitfährt", "Personal"], ["Zu entscheiden", "Anträge"]]) {
+    for (const [gruppe, ansicht] of [["Planen", "Monatsplan"], ["Planen", "Personaleinsatz"], ["Team", "Personal"], ["Entscheiden", "Anträge"]]) {
       try { await pg.locator(".bpille:visible", { hasText: gruppe }).first().click({ timeout: 6000 });
         await pg.locator(".utab:visible", { hasText: new RegExp("^" + ansicht) }).first().click({ timeout: 6000 }); } catch (x) { if (process.env.WP21_SHOT) await pg.screenshot({ path: process.env.WP21_SHOT + "/regress-" + r + ".png" }).catch(() => {}); zeilen.push({ rolle: r, aufgabe: "Rechner-Regression " + ansicht, vp: "1280x800", status: "FEHLER " + String(x.message).replace(/\s+/g, " ").slice(0, 220) }); continue; } await pg.waitForTimeout(800);
       const d = await pg.evaluate(() => ({ pillen: [...document.querySelectorAll(".bpille")].filter((e) => e.getBoundingClientRect().width > 0).length,

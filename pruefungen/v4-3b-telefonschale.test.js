@@ -111,7 +111,24 @@ const NACHTRAG_FEST = [
 const NACHTRAG_WACHBUCH = [
   ['import { ModulArbeitsplatz } from "../module/arbeitsplatz.js";\n', ""],
   ['        {ansichtErlaubt(sitz, "MODULARBEIT") && <MZeile links="Wachbuch" unten="Deine Einträge, Eintragen am eingeteilten Posten" onClick={() => oeffnen("module")} />}\n', ""],
-  ['      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel="Wachbuch"><ModulArbeitsplatz sitz={sitz} akt={akt} /></MBlatt>\n\n', ""],
+  ['      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel="Wachbuch"><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>\n\n', ""],
+];
+
+/** Bewusste Abweichung (W3, 2026-12-03, Auftrag des Koordinators: Telefon-Reiter nach der Designreferenz design/referenz/,
+ *  Ansichten 43–46): Reiter „Plan“ statt „Mein Plan“ (für Bildschirmleser weiter „Mein Plan“, versteckter Vorsatz, WCAG
+ *  2.5.3) und Symbole Haus, Kalender, Tausch, Punkte. Kein Radius, keine Farbe, kein Inline-Stil; die Gestalt der Leiste
+ *  steht in der Rahmenschicht (src/app/rahmen-stil.js). Die Rückrechnung nimmt genau diese Stellen wörtlich zurück (jede
+ *  genau einmal, sonst rot). Prüfung des Inhalts: pruefungen/rahmen-navigation.test.js. */
+const NACHTRAG_REITER = [
+  ['  { id: "heute", label: "Heute", icon: "haus" },\n'
+    + '  { id: "plan", label: "Plan", vor: "Mein ", icon: "kalender" },\n'
+    + '  { id: "anliegen", label: "Anliegen", icon: "tausch" },\n'
+    + '  { id: "mehr", label: "Mehr", icon: "mehr" },\n',
+  '  { id: "heute", label: "Heute", icon: "heute" },\n'
+    + '  { id: "plan", label: "Mein Plan", icon: "kalender" },\n'
+    + '  { id: "anliegen", label: "Anliegen", icon: "stift" },\n'
+    + '  { id: "mehr", label: "Mehr", icon: "menue" },\n'],
+  ['<Icon n={t.icon} size={22} />{t.vor && <span className="nurLeser">{t.vor}</span>}{t.label}', "<Icon n={t.icon} size={22} />{t.label}"],
 ];
 
 /** Heutiger mobil.jsx-Quelltext mit den alten Werten der Tabelle zurückgesetzt (und dem Nachtrag zurückgenommen). */
@@ -126,6 +143,10 @@ function rueckgerechnetMobil() {
   let nachtrag = 0;
   for (const [neu, alt] of NACHTRAG_FEST) if (text.split(neu).length === 2) { text = text.replace(neu, () => alt); nachtrag++; }
   for (const [neu, alt] of NACHTRAG_WACHBUCH) if (text.split(neu).length === 2) text = text.replace(neu, () => alt);
+  for (const [neu, alt] of NACHTRAG_REITER) {
+    if (text.split(neu).length !== 2) throw new Error("Nachtrag Reiter nicht genau einmal: " + neu.slice(0, 60));
+    text = text.replace(neu, () => alt);
+  }
   return { text, ersetzt: i, nachtrag };
 }
 
@@ -280,7 +301,9 @@ describe("V4-3b Telefonschale: Darstellung", () => {
       for (const u of M_TABS) expect(x, `${t.id}: ${u.label}`).toContain(u.label);
       expect(x, t.id).toContain("var(--v4-r-");
     }
-    expect(M_TABS.map((t) => t.label)).toEqual(["Heute", "Mein Plan", "Anliegen", "Mehr"]);
+    /* W3 (2026-12-03, Designreferenz 43–46): sichtbar „Plan“, für Bildschirmleser „Mein Plan“ (NACHTRAG_REITER). */
+    expect(M_TABS.map((t) => t.label)).toEqual(["Heute", "Plan", "Anliegen", "Mehr"]);
+    expect(M_TABS.map((t) => (t.vor || "") + t.label)).toEqual(["Heute", "Mein Plan", "Anliegen", "Mehr"]);
   });
 
   it("Quelltext: Kreise und Knöpfe tragen die Stufe im selben Stilobjekt wie vorher", () => {

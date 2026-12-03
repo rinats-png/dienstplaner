@@ -42,10 +42,10 @@ const MFest = () => (
   <div className="ssub" data-fest-eingeplant=""><Pill size="sm">{FEST_EINGEPLANT_TEXT}</Pill></div>);
 
 export const M_TABS = [
-  { id: "heute", label: "Heute", icon: "heute" },
-  { id: "plan", label: "Mein Plan", icon: "kalender" },
-  { id: "anliegen", label: "Anliegen", icon: "stift" },
-  { id: "mehr", label: "Mehr", icon: "menue" },
+  { id: "heute", label: "Heute", icon: "haus" },
+  { id: "plan", label: "Plan", vor: "Mein ", icon: "kalender" },
+  { id: "anliegen", label: "Anliegen", icon: "tausch" },
+  { id: "mehr", label: "Mehr", icon: "mehr" },
 ];
 
 /* ------------------------------- Bausteine ------------------------------- */
@@ -660,7 +660,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
         {M_TABS.map((t) => (
           <button key={t.id} onClick={() => setTab(t.id)} className={tab === t.id ? "on" : ""}
             aria-current={tab === t.id ? "page" : undefined}>
-            <Icon n={t.icon} size={22} />{t.label}
+            <Icon n={t.icon} size={22} />{t.vor && <span className="nurLeser">{t.vor}</span>}{t.label}
           </button>))}
       </nav>
 
@@ -678,7 +678,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
             </MKarte>))}
       </MBlatt>
 
-      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel="Wachbuch"><ModulArbeitsplatz sitz={sitz} akt={akt} /></MBlatt>
+      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel="Wachbuch"><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>
 
       <MBlatt offen={blatt === "checkliste"} onClose={() => setBlatt(null)} titel="Checkliste">
         {(() => {

@@ -13,9 +13,11 @@ export const NAV_BETREIBER = [
 /**
  * Navigation in sechs Bereichen statt neunzehn Einzelpunkten.
  * Jeder Bereich hat Unterreiter — die Kopfzeile bleibt lesbar, nichts ist versteckt.
+ * Beschriftung und Zuordnung nach der verbindlichen Designreferenz (design/referenz/README.md, 2026-12-03): Heute,
+ * Planen, Entscheiden, Team, Prüfung, Verwaltung. Die Kennungen (heute, planung, …) und die Rechte blieben dabei gleich.
  */
 export const BEREICHE = [
-  { id: "heute", label: "Im Dienst", views: [
+  { id: "heute", label: "Heute", views: [
     ["start", "Start", null],
     ["ablauf", "Ablauf", null],
     ["handbuch", "Handbuch", null],
@@ -40,7 +42,7 @@ export const BEREICHE = [
     ["sonder", "Sondereinsätze", "OHNE_BR:plan.view.unit"],   // WP-27: Daten bekommt der Betriebsrat nicht — leer statt irreführend,
     ["folge", "Schichtfolge", "pattern.edit"],
   ]},
-  { id: "anliegen", label: "Zu entscheiden", views: [
+  { id: "anliegen", label: "Entscheiden", views: [
     ["notrufe", "Notrufe", "plan.view.unit"],
     ["offene", "Offene Schichten", null],
     ["antraege", "Anträge", "req.approve.unit"],
@@ -49,7 +51,7 @@ export const BEREICHE = [
     ["aushang", "Schwarzes Brett", null],
     ["buch", "Dienstbuch", "plan.edit.unit"],
   ]},
-  { id: "team", label: "Wer mitfährt", views: [
+  { id: "team", label: "Team", views: [
     ["personal", "Personal", "staff.view"],
     ["quals", "Qualifikationen", "staff.view"],
     ["nachweise", "Nachweise", "staff.view"],
@@ -64,7 +66,7 @@ export const BEREICHE = [
     ["verteilung", "Verteilung", "OHNE_BR_KUNDE:staff.view"],
     ["mittel", "Betriebsmittel", "OHNE_BR:plan.view.unit"],
   ]},
-  { id: "auswertung", label: "Nachsehen", views: [
+  { id: "auswertung", label: "Prüfung", views: [
     ["pruef", "Prüfung", "plan.view.all"],
     /* WP-27: Auswertung für den Betriebsrat — nur Aggregate (audit.view). */
     ["brauswertung", "Auswertung (Betriebsrat)", "BR:audit.view"],
