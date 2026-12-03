@@ -66,6 +66,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (W9-Lohn 4: Zuschlagsbasis je Zuschlagsart, POST /api/zuschlagsbasis; nur genau true)"
     },
+    "CENTRIC_LOHN_ZWEITE_FREIGABE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 5: zweite Freigabe beim ersten Lohnexport, Aktion lohnexport-freigeben; nur genau true)"
+    },
     "CENTRIC_WACHBUCH_NACHTRAG_ALT": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (Wachbuch-Nachtrag zu Einträgen älter als gestern; nur genau true; bis zur Betreiberbestätigung AUS)"

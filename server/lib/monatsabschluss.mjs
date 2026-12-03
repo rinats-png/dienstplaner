@@ -537,8 +537,9 @@ export function wiederoeffnen(m, r, wer, jetzt, id) {
      hätten andere Zuschläge (W10 L-11; etwa gestempelte geteilte Dienste ab Rechenstand 4) — ohne Namen. */
   const ereignis = { id, art: "wiederoeffnung", am: jetzt.toISOString(), wer: werForm(wer), grund, abdruck,
     abdruckGleich: abdruck === alt.abdruck, istNeu: istAbweichungen(m, monat), zuschlagNeu: zuschlagAbweichungen(m, monat) };
-  const { abdruck: _weg, stand: _stand, ...rest } = alt;
-  void _weg; void _stand;
+  /* W9-Lohn 5: eine Freigabe des ersten Lohnexports gilt nach dem Wiederöffnen nicht mehr. */
+  const { abdruck: _weg, stand: _stand, exportFreigabe: _fg, ...rest } = alt;
+  void _weg; void _stand; void _fg;
   /* Eine geschlossene, noch nicht exportierte Korrekturrevision (WP-16c) wird wieder offen — die Freigabe gilt nicht mehr. */
   const korrektur = objekt(alt.korrektur) ? { korrektur: { ...alt.korrektur, offen: true, freigabe: null, differenz: null } } : {};
   const eintrag = { ...rest, ...korrektur, abgeschlossen: false, am: ereignis.am, wer: ereignis.wer, verlauf: [...verlauf, ereignis] };
@@ -555,7 +556,16 @@ export function wiederoeffnen(m, r, wer, jetzt, id) {
  * mit trotzVormonat: true, vormonatKategorie (VORMONAT_KATEGORIEN) und vormonatGrund (Nachtrag vierter Review A-1).
  * @returns {{status: number, grund: string, code?: string, vormonate?: {offen: string[], geaendert: string[]}} | {mandant: object, eintrag: object, ereignis: object}}
  */
-export function lohnexportBestaetigen(m, r, wer, jetzt, id) {
+/** W9-Lohn 5: Codes der zweiten Freigabe beim ersten Lohnexport (Schalter CENTRIC_LOHN_ZWEITE_FREIGABE). */
+export const ZWEITE_FREIGABE_FEHLT = "ZWEITE_FREIGABE_FEHLT";
+export const ZWEITE_FREIGABE_SELBST = "ZWEITE_FREIGABE_SELBST";
+
+/**
+ * Die Prüfungen vor Freigabe und Bestätigung des Lohnexports: Monat abgeschlossen, noch nicht exportiert, reproduzierbar,
+ * Prüfsumme unverändert, und der übermittelte Stand ist genau der heutige (Abdruck, Abschluss, Revision, Zeilen).
+ * Rückgabe: Absage oder { monat, alt, verlauf, abdruck, revision, ex, zeilen, zeilenAbdruck }.
+ */
+function exportStandGeprueft(m, r) {
   const monat = r && r.monat;
   { const mf = monatEingangFehler(monat, "anlegen"); if (mf) return mf; }
   const alt = abschlussEintrag(m, monat);
@@ -590,6 +600,55 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id) {
   if (x.abdruck !== alt.abdruck || String(x.stand) !== String(alt.stand) || Number(x.revision ?? 1) !== revision || x.zeilen !== zeilenAbdruck)
     return { status: 409, code: EXPORTSTAND_ABWEICHEND,
       grund: `Die ausgegebene Datei gehört nicht zum heutigen Abschluss von ${monatText(monat)} (Prüfsumme, Abschluss, Revision oder Zeilen weichen ab). Nichts bestätigt — bitte die Lohnausgabe neu erzeugen und prüfen.` };
+  return { monat, alt, verlauf, abdruck, revision, ex, zeilen, zeilenAbdruck };
+}
+
+/**
+ * W9-Lohn 5: Den ausgegebenen Stand des ersten Lohnexports (Revision 1) freigeben — erste Person. Bestätigen muss dann
+ * eine andere Person (lohnexportBestaetigen mit zweiteFreigabe). Gebunden an Abdruck, Abschluss, Revision und Zeilen;
+ * Wiederöffnen verwirft die Freigabe. Ab Revision 2 gilt die Freigabe der Korrektur (korrekturFreigeben).
+ */
+export function lohnexportFreigeben(m, r, wer, jetzt, id) {
+  const g = exportStandGeprueft(m, r);
+  if ("status" in g) return g;
+  const { monat, alt, verlauf, abdruck, revision, zeilen, zeilenAbdruck } = g;
+  if (revision !== 1)
+    return { status: 409, grund: `Für ${monatText(monat)} läuft ein Korrekturexport — ihn gibt die zweite Person in der Korrektur frei.` };
+  const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
+  if (ich === null)
+    return { status: 403, code: ZWEITE_FREIGABE_SELBST, grund: "Die Freigabe gibt eine erkennbare Person — dieser Zugang hat keine Personenkennung." };
+  const fg = objekt(alt.exportFreigabe) ? alt.exportFreigabe : null;
+  if (fg && fg.abdruck === abdruck && String(fg.stand) === String(alt.stand) && fg.zeilen === zeilenAbdruck)
+    return { status: 409, grund: `Der Lohnexport für ${monatText(monat)} ist schon freigegeben — bestätigen muss eine andere Person.` };
+  const ereignis = { id, art: "lohnexport-freigabe", am: jetzt.toISOString(), wer: werForm(wer), abdruck, revision, stand: alt.stand,
+    zeilen: zeilenAbdruck, n: zeilen.length };
+  const eintrag = { ...alt, exportFreigabe: { am: ereignis.am, wer: ereignis.wer, abdruck, revision, stand: alt.stand, zeilen: zeilenAbdruck },
+    verlauf: [...verlauf, ereignis] };
+  return { ereignis, eintrag, mandant: { ...m, [ABSCHLUSS_FELD]: { ...m[ABSCHLUSS_FELD], [monat]: eintrag } } };
+}
+
+/**
+ * Den Lohnexport eines abgeschlossenen Monats bestätigen — siehe oben. W9-Lohn 5: mit `opt.zweiteFreigabe` braucht der
+ * erste Export (Revision 1) die passende Freigabe einer ANDEREN Person (lohnexportFreigeben).
+ * @param {{zweiteFreigabe?: boolean}} [opt]
+ */
+export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
+  const g = exportStandGeprueft(m, r);
+  if ("status" in g) return g;
+  const { monat, alt, verlauf, abdruck, revision, ex, zeilen, zeilenAbdruck } = g;
+  const x = r || {};
+  let freigabe = null;
+  if (opt.zweiteFreigabe === true && revision === 1) {
+    const fg = objekt(alt.exportFreigabe) ? alt.exportFreigabe : null;
+    if (!fg || fg.abdruck !== abdruck || String(fg.stand) !== String(alt.stand) || fg.zeilen !== zeilenAbdruck)
+      return { status: 409, code: ZWEITE_FREIGABE_FEHLT,
+        grund: `Den ersten Lohnexport für ${monatText(monat)} gibt zuerst eine Person frei, bestätigt wird er von einer zweiten (genau dieser Stand).` };
+    const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
+    const erste = fg.wer && fg.wer.personId !== undefined && fg.wer.personId !== null ? String(fg.wer.personId) : null;
+    if (ich === null || erste === null || ich === erste)
+      return { status: 409, code: ZWEITE_FREIGABE_SELBST, grund: "Bestätigen muss eine andere Person als die, die freigegeben hat." };
+    freigabe = { am: fg.am, wer: fg.wer };
+  }
   /* Vormonate (WP-16, Nachtrag vierter Review A-1/A-2): Das Konto im Freeze rechnet mit den Vormonaten des Jahres, wie
      sie beim Abschluss waren. Ist einer offen (oder war es beim Abschluss) oder seitdem wiederöffnet und neu
      abgeschlossen, ist die Mehrarbeit vorläufig oder veraltet — bestätigt wird dann nur ausdrücklich: trotzVormonat
@@ -614,10 +673,11 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id) {
       return { status: 422, grund: `Die Begründung braucht ${WIEDEROEFFNEN_GRUND_MIN}–${ABSCHLUSS_GRUND_MAX} Zeichen.` };
     trotzVormonat = { kategorie, offen: vormonate.offen, geaendert: vormonate.geaendert };
   }
-  const ereignis = { id, art: "lohnexport", am: jetzt.toISOString(), wer: werForm(wer), abdruck, revision, stand: alt.stand,
+  const ereignis = { id, art: "lohnexport", ...(freigabe ? { freigabe } : {}), am: jetzt.toISOString(), wer: werForm(wer), abdruck, revision, stand: alt.stand,
     zeilen: zeilenAbdruck, n: zeilen.length, ...(ex.korrekturZu !== null ? { korrekturZu: ex.korrekturZu } : {}),
     ...(trotzVormonat ? { grund: vormonatGrund, trotzVormonat } : {}) };
-  const eintrag = { ...alt, revision, lohnexport: { am: ereignis.am, wer: ereignis.wer, abdruck, revision, stand: alt.stand,
+  const { exportFreigabe: _fg, ...altOhne } = alt; // eslint-disable-line no-unused-vars
+  const eintrag = { ...(freigabe ? altOhne : alt), revision, lohnexport: { am: ereignis.am, wer: ereignis.wer, ...(freigabe ? { freigabe } : {}), abdruck, revision, stand: alt.stand,
     zeilen: zeilenAbdruck, n: zeilen.length, ...(ex.korrekturZu !== null ? { korrekturZu: ex.korrekturZu } : {}),
     ...(trotzVormonat ? { trotzVormonat } : {}) }, verlauf: [...verlauf, ereignis] };
   return { ereignis, eintrag, mandant: { ...m, [ABSCHLUSS_FELD]: { ...m[ABSCHLUSS_FELD], [monat]: eintrag } } };

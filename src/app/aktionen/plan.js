@@ -260,6 +260,23 @@ export function aktionenPlan(k) {
           return false;
         }
       },
+      /* W9-Lohn 5 (CENTRIC_LOHN_ZWEITE_FREIGABE): den ausgegebenen Stand des ersten Lohnexports freigeben — bestätigen muss
+         danach eine andere Person. Der Stand bleibt in der Sitzung, die Freigabe bindet der Server an Prüfsumme und Zeilen. */
+      lohnexportFreigeben: async (monat) => {
+        const exportStand = EXPORT_STAND.get(`${sitz.mandant.id}|${monat}`);
+        if (!exportStand) { melde(`Bitte zuerst die Lohnausgabe für ${monatText(monat)} erzeugen — freigegeben wird genau die ausgegebene Datei.`); return false; }
+        if (!window.confirm(`Lohnexport für ${monatText(monat)} freigeben (Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?\n\nBestätigen muss danach eine andere Person.`)) return false;
+        try {
+          const erg = await SP.monatsabschluss("lohnexport-freigeben", monat, { exportStand });
+          await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+            : { ...m, monatsabschluss: { ...(m.monatsabschluss || {}), [monat]: erg.eintrag } }) }));
+          melde("Lohnexport freigegeben — bestätigen muss eine andere Person.");
+          return true;
+        } catch (e) {
+          melde((e && e.message) || "Der Lohnexport ließ sich nicht freigeben.");
+          return false;
+        }
+      },
       /* WP-16c: Korrekturrevision nach bestätigtem Lohnexport (der Server entscheidet; die Differenz kommt mit dem Fehler). */
       monatKorrektur: async (aktion, monat, extra = {}) => {
         try {

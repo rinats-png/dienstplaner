@@ -9,7 +9,7 @@ import { LOHNARTEN_STD } from "../server/lib/lohnrechnung.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-11-05T09:00:00Z";
-const SCHALTER = ["CENTRIC_LOHNARTEN_EDITOR", "CENTRIC_LOHN_MEHRARBEIT_WAHL", "CENTRIC_LOHN_ZUSCHLAGSBASIS"];
+const SCHALTER = ["CENTRIC_LOHNARTEN_EDITOR", "CENTRIC_LOHN_MEHRARBEIT_WAHL", "CENTRIC_LOHN_ZUSCHLAGSBASIS", "CENTRIC_LOHN_ZWEITE_FREIGABE"];
 let wurzel, laden, daten, B, sitzungAnlegen, A, F;
 
 beforeAll(async () => {
@@ -392,5 +392,84 @@ describe("W9-Lohn 4: POST /api/zuschlagsbasis und Abschluss", { timeout: 180000 
     expect(m.zuschlagsbasis.sonntag.basis).toBe("arbeitszeit");
     expect(m.istEingefroren[`*|${OKT}`].zb).toBeUndefined();
     expect(m.istEingefroren[`a1|${OKT}`].z).toEqual([0, 8, 0, 8]);
+  });
+});
+
+/* W9-Lohn 5: Zweite Freigabe auch beim ersten Lohnexport (Revision 1), dunkel hinter CENTRIC_LOHN_ZWEITE_FREIGABE.
+   Eine Person (org.edit) gibt genau den ausgegebenen Stand frei, eine ANDERE bestätigt den Export. */
+describe("W9-Lohn 5: zweite Freigabe beim ersten Lohnexport", { timeout: 180000 }, () => {
+  const OKT = "2026-10";
+  const TROTZ = { trotzVormonat: true, vormonatKategorie: "vor_inbetriebnahme", vormonatGrund: "Vormonate ohne Zeitdaten vor dem Start" };
+  const post = (t, rumpf) => anfrage("monatsabschluss", { token: t, rumpf: { monat: OKT, ...rumpf } });
+  const stand = async (t) => {
+    const FL = await import("../src/lib/fachlogik.js");
+    return FL.lohnexportStand((await anfrage("bestand", { methode: "GET", token: t })).bestand.mandanten[0], OKT);
+  };
+
+  it("Schalter: nur genau „true“; RELEASE-SCHALTER, Betriebshandbuch, .env.example; GET meldet ihn", async () => {
+    const { zweiteFreigabeAn, lohnSchalterFuer } = await import("../server/lib/schalter.mjs");
+    for (const w of [undefined, "", "1", "TRUE", "yes"]) {
+      if (w === undefined) delete process.env.CENTRIC_LOHN_ZWEITE_FREIGABE; else process.env.CENTRIC_LOHN_ZWEITE_FREIGABE = w;
+      expect(zweiteFreigabeAn(), String(w)).toBe(false);
+    }
+    process.env.CENTRIC_LOHN_ZWEITE_FREIGABE = "true";
+    expect(zweiteFreigabeAn()).toBe(true);
+    expect(lohnSchalterFuer("leitung")).toMatchObject({ zweiteFreigabe: true });
+    const { readFileSync } = await import("node:fs");
+    const j = JSON.parse(readFileSync(new URL("../docs/acc45/RELEASE-SCHALTER.json", import.meta.url), "utf8"));
+    expect(j.variablen.CENTRIC_LOHN_ZWEITE_FREIGABE.klasse).toBe("schalter-aus");
+    expect(readFileSync(new URL("../docs/BETRIEBSHANDBUCH.md", import.meta.url), "utf8")).toContain("`CENTRIC_LOHN_ZWEITE_FREIGABE`");
+    expect(readFileSync(new URL("../.env.example", import.meta.url), "utf8")).toContain("# CENTRIC_LOHN_ZWEITE_FREIGABE=true");
+  });
+
+  it("Schalter aus: die Aktion gibt es nicht (400); eine Person bestätigt wie bisher", async () => {
+    const raum = "w9-freigabe-aus";
+    await raumMit(raum);
+    const tL = await token("l1", raum);
+    expect((await post(tL, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
+    expect((await post(tL, { aktion: "lohnexport-freigeben", ...(await stand(tL)) })).status).toBe(400);
+    const ex = await post(tL, { aktion: "lohnexport", ...(await stand(tL)), ...TROTZ });
+    expect(ex.status, ex.roh).toBe(200);
+    expect((await mandant(raum)).monatsabschluss[OKT].lohnexport.freigabe).toBeUndefined();
+  });
+
+  it("Schalter an: ohne Freigabe 409; Planung 403; dieselbe Person 409; eine zweite Leitung bestätigt", async () => {
+    process.env.CENTRIC_LOHN_ZWEITE_FREIGABE = "true";
+    const raum = "w9-freigabe-an";
+    await raumMit(raum);
+    const [tL1, tL2, tP] = [await token("l1", raum), await token("l2", raum), await token("p1", raum)];
+    expect((await post(tL1, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
+    const s = await stand(tL1);
+    const ohne = await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ });
+    expect([ohne.status, ohne.code]).toEqual([409, "ZWEITE_FREIGABE_FEHLT"]);
+    expect((await post(tP, { aktion: "lohnexport-freigeben", ...s })).status).toBe(403);
+    expect((await post(tL1, { aktion: "lohnexport-freigeben", ...s, zeilen: "falsch" })).code).toBe("EXPORTSTAND_ABWEICHEND");
+    const fg = await post(tL1, { aktion: "lohnexport-freigeben", ...s });
+    expect(fg.status, fg.roh).toBe(200);
+    const e1 = (await mandant(raum)).monatsabschluss[OKT];
+    expect(e1.exportFreigabe).toMatchObject({ abdruck: s.abdruck, zeilen: s.zeilen, revision: 1, wer: { personId: "l1" } });
+    expect(e1.verlauf.at(-1).art).toBe("lohnexport-freigabe");
+    expect((await post(tL1, { aktion: "lohnexport-freigeben", ...s })).status).toBe(409);
+    const selbst = await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ });
+    expect([selbst.status, selbst.code]).toEqual([409, "ZWEITE_FREIGABE_SELBST"]);
+    const ex = await post(tL2, { aktion: "lohnexport", ...s, ...TROTZ });
+    expect(ex.status, ex.roh).toBe(200);
+    const e2 = (await mandant(raum)).monatsabschluss[OKT];
+    expect(e2.lohnexport.freigabe).toMatchObject({ wer: { personId: "l1" } });
+    expect(e2.lohnexport.wer.personId).toBe("l2");
+  });
+
+  it("Schalter an: Wiederöffnen verwirft die Freigabe — nach neuem Abschluss wieder 409", async () => {
+    process.env.CENTRIC_LOHN_ZWEITE_FREIGABE = "true";
+    const raum = "w9-freigabe-wieder";
+    await raumMit(raum);
+    const [tL1, tL2] = [await token("l1", raum), await token("l2", raum)];
+    expect((await post(tL1, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
+    expect((await post(tL1, { aktion: "lohnexport-freigeben", ...(await stand(tL1)) })).status).toBe(200);
+    expect((await post(tL1, { aktion: "wiederoeffnen", grund: "Nachtrag eines vergessenen Dienstes" })).status).toBe(200);
+    expect((await mandant(raum)).monatsabschluss[OKT].exportFreigabe).toBeUndefined();
+    expect((await post(tL1, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
+    const ex = await post(tL2, { aktion: "lohnexport", ...(await stand(tL2)), ...TROTZ });
+    expect([ex.status, ex.code]).toEqual([409, "ZWEITE_FREIGABE_FEHLT"]);
   });
 });

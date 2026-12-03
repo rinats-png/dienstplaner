@@ -8,6 +8,7 @@ import { C } from "../farben.js";
 import { monatText } from "../../server/lib/monatsabschluss.mjs";
 import { NUM } from "../ui/thema.js";
 import { Btn, Sel, Inp } from "../ui/bausteine.jsx";
+import { lohnSchalter } from "../lib/lohn-schalter.js";
 
 /**
  * Stand des Monats in den Stempelbefunden — nur für Leitung und Planung (staff.edit). Abgeschlossen:
@@ -50,6 +51,12 @@ export function Monatsabschluss({ sitz, ym, akt }) {
         {/* Lohnexport bestätigen (Betreiberentscheidung 2026-11-03): danach kein einfaches Wiederöffnen mehr. */}
         {zu && akt && akt.lohnexportBestaetigen && darf(sitz, "org.edit") && !exportiert && !oeffnen && !trotz
           && <Btn size="sm" onClick={bestaetigen}>Lohnexport bestätigen</Btn>}
+        {/* W9-Lohn 5: zweite Freigabe beim ersten Lohnexport (nur mit Schalter; prüfen tut der Server). */}
+        {zu && akt && akt.lohnexportFreigeben && lohnSchalter("zweiteFreigabe") && darf(sitz, "org.edit") && !exportiert && !oeffnen && !trotz
+          && !(e.exportFreigabe && e.exportFreigabe.abdruck === e.abdruck)
+          && <Btn size="sm" onClick={() => akt.lohnexportFreigeben(ym)}>Lohnexport freigeben</Btn>}
+        {zu && !exportiert && e.exportFreigabe && e.exportFreigabe.abdruck === e.abdruck
+          && <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>freigegeben am {zeitpunktText(e.exportFreigabe.am)}{e.exportFreigabe.wer && e.exportFreigabe.wer.name ? ` von ${e.exportFreigabe.wer.name}` : ""} — bestätigen muss eine andere Person</span>}
         {exportiert && <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>Lohnexport bestätigt am {zeitpunktText(e.lohnexport.am)}{e.lohnexport.wer && e.lohnexport.wer.name ? ` von ${e.lohnexport.wer.name}` : ""}</span>}
       </div>
       {exportiert && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>

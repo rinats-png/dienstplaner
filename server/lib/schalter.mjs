@@ -205,6 +205,8 @@ export const lohnartenEditorAn = () => process.env.CENTRIC_LOHNARTEN_EDITOR === 
 export const mehrarbeitWahlAn = () => process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL === "true";
 /** W9-Lohn 4: Zuschlagsbasis je Zuschlagsart (Anwesenheit, Arbeitszeit, belegter Tarif). Aus: Anwesenheit wie bisher. */
 export const zuschlagsbasisAn = () => process.env.CENTRIC_LOHN_ZUSCHLAGSBASIS === "true";
+/** W9-Lohn 5: Zweite Freigabe auch beim ersten Lohnexport (Revision 1). Aus: eine Leitung bestätigt wie bisher. */
+export const zweiteFreigabeAn = () => process.env.CENTRIC_LOHN_ZWEITE_FREIGABE === "true";
 
 /**
  * Was GET /api/bestand der Oberfläche über die Lohnschalter sagt — nur die eingeschalteten, sonst null (keine Angabe).
@@ -219,5 +221,6 @@ export function lohnSchalterFuer(rolle) {
   if (lohnartenEditorAn()) aus.lohnartenEditor = true;
   if (mehrarbeitWahlAn()) aus.mehrarbeitWahl = true;
   if (zuschlagsbasisAn()) aus.zuschlagsbasis = true;
+  if (zweiteFreigabeAn()) aus.zweiteFreigabe = true;
   return Object.keys(aus).length ? aus : null;
 }
