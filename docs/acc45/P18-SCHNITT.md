@@ -128,6 +128,16 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     erreichbar, weil ein Entwurf Basisversion ab 1 braucht — die erste Version kommt mit der Migration (P18-8, ohne Mitteilung).
   - `HINWEIS_MITWIRKUNG` (Wortlaut vorläufig) ist exportiert und wird nicht ausgegeben (8a offen).
   - Wiederherstellung, Prüfmodus und Absagen erzeugen keine Mitteilung.
+  - Review W6b zu P18-5, L-2 (umgesetzt): `n-pub-` steht im reservierten Präfix-Muster von `nurVomServer`
+    (`mitteilungen.mjs`); eine neue Mitteilung mit dieser Kennung vom Client wird verworfen. Die Ersetzung beim
+    Veröffentlichen bleibt als zweite Schicht. Wirkung auch bei aus: Clients legen keine `n-pub-`-Kennung an (kein Treffer in `src/`).
+  - **Offene Entscheidung I-10 (Review W6b):** Die Art `planGeaendert` (dringend, Mail und Push) darf heute jede Rolle mit
+    Mitteilungsrecht anlegen; nur `planFreigegeben` ist nach RB-1 auf `darfPlanFreigeben` beschränkt. Mit eingeschaltetem
+    Modell bekommt `planGeaendert` eine amtliche Bedeutung. Zu entscheiden: bei an wie `planFreigegeben` nur
+    `darfPlanFreigeben`? Nicht vorweggenommen.
+  - **Offene Entscheidung I-11 (Review W6b, für P18-8):** Der Zweig „erste Version“ vergleicht gegen Version 0; wer im Monat
+    nur unveränderte Dienste hat, stünde nicht in der Differenz. Mit der Migration (P18-8) fachlich zu klären, ob und an wen
+    eine erste Version mitgeteilt wird (heute: Migration ohne Mitteilung).
   - Review W6b zu P18-6, I-8 (zur Kenntnis): Nach einer Wiederherstellung passt der gespeicherte `inhalt` eines ganz
     vergangenen Monats nicht mehr zu dessen Inhalt. Kein Vergleich baut darauf: `berechnen` weist vergangene Monate vorher ab.
 

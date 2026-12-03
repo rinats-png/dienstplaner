@@ -22,7 +22,7 @@ import path from "node:path";
 import { entwurfZellenHash, aufgeloesterMonat, planInhaltHash, versionNachWiederherstellung } from "../server/lib/entwurfsmodell.mjs";
 import { veroeffentlichenAktion } from "../server/lib/plan-veroeffentlichen.mjs";
 import { veroeffentlichungsMitteilungen, mitteilungKennung, HINWEIS_MITWIRKUNG } from "../server/lib/plan-mitteilungen.mjs";
-import { mitteilungenVorfiltern, neueServermitteilungen } from "../server/lib/mitteilungen.mjs";
+import { mitteilungenVorfiltern, neueServermitteilungen, nurVomServer } from "../server/lib/mitteilungen.mjs";
 import { betrifftEntwurf } from "../server/lib/zustellregeln.mjs";
 
 const WURZEL = path.resolve(import.meta.dirname, "..");
@@ -161,6 +161,16 @@ describe("P18-5 Mitteilungen im selben Schreiben", () => {
     expect(n).toEqual([]);
   });
 
+  it("L-2 (Review W6b): eine neue n-pub-Kennung vom Client (ohne quelle) wird im PUT verworfen — die Kennung ist reserviert", () => {
+    const m0 = betrieb();
+    const id = mitteilungKennung("m1", YM, 4, "a1");
+    const client = { ...m0, nachrichten: [{ id, personId: "a1", art: "planGeaendert", titel: "Dienstplan geändert", text: "x", gelesen: false },
+      { id: "n-eigen-1", personId: "a1", art: "aushang", titel: "Aushang", text: "x", gelesen: false }] };
+    const v = mitteilungenVorfiltern(m0, client).mandant;
+    expect(v.nachrichten.map((n) => n.id)).toEqual(["n-eigen-1"]);
+    expect(nurVomServer({ id, art: "aushang" })).toBe(true);
+  });
+
   it("die Kennung hängt an Mandant, Monat, Version und Person", () => {
     const k = mitteilungKennung("m1", YM, 4, "a1");
     expect(k).toMatch(/^n-pub-[0-9a-f]{24}$/);
@@ -253,7 +263,7 @@ describe("P18-5 Abwesenheiten (Review W6b zu P18-4b)", () => {
       .map(([k, w]) => ({ person: k.split("|")[0], tag: k.split("|")[1], vorher: null, nachher: w }));
     const n = veroeffentlichungsMitteilungen(m0, { ym: YM, version: 1, diff, nachher, heute: "2099-05-10", am: JETZT.toISOString(), von: "p1", erste: true });
     expect(n.map((x) => x.personId)).toContain("a1");
-    expect(n.map((x) => x.personId)).not.toContain("b1");
+    expect(n.map((x) => x.personId)).not.toContain("b1");   // kollision-ok: feste Personenkennung der Fixture, keine Zufalls-ID
   });
 });
 
@@ -308,7 +318,9 @@ describe("P18-5 Quelltext und Hinweis zur CENTRIC-Mitwirkung (8a offen)", () => 
   });
 
   it("nur plan-veroeffentlichen.mjs importiert die Mitteilungen", () => {
-    const treffer = execSync("git grep -l plan-mitteilungen -- server src", { cwd: WURZEL, encoding: "utf8" }).trim().split("\n").sort();
+    /* Nur echte Importe zählen; ein Verweis im Kommentar (mitteilungen.mjs seit L-2) liest nichts. */
+    const treffer = execSync("git grep -l plan-mitteilungen -- server src", { cwd: WURZEL, encoding: "utf8" }).trim().split("\n")
+      .filter((f) => /from\s*["'][^"']*plan-mitteilungen\.mjs["']/.test(readFileSync(path.join(WURZEL, f), "utf8"))).sort();
     expect(treffer).toEqual(["server/lib/plan-veroeffentlichen.mjs"]);
   });
 });
