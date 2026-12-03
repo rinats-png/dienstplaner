@@ -1,0 +1,46 @@
+# Externe Werkzeuge – Erprobung und Arbeitsweise im Sparbetrieb (Stand 03.12.2026)
+
+Grundlage sind die Betreibervorgabe „Verbindliche Nutzung des vollständigen externen Werkzeugkatalogs“ vom 03.12.2026 und Auftrag §9.
+Alles ist lokal im Projekt unter `.werkzeuge/` installiert (über `.git/info/exclude` von Git ausgenommen). Globale Einstellungen sind unverändert. Es gibt keine zusätzlichen Modellaufrufe und keine Telemetrie.
+
+## Arbeitsweise für alle Worker (Ponytail-, ECC- und Elephant-Goldfish-Prinzipien)
+
+1. **Erst suchen, dann schreiben.** Vor jeder neuen Funktion prüfen, ob es sie schon gibt:
+   `/home/p15/development/projects/dienstplaner/.werkzeuge/venv/bin/graphify query "<Frage>"` bzw. `affected "<Symbol>"`. Beide laufen im Ordner `server/`, der Graph liegt in `server/graphify-out/`.
+2. **Kleine, fachlich vollständige Änderungen.** Vorhandenes wiederverwenden, keine neue Abstraktion für einen einzigen Aufruf.
+3. **Testauswahl nach Wirkung.** Betroffene Tests über `graphify affected` bzw. `grep` auf die geänderten Exporte finden und nur diese laufen lassen. Den Volllauf macht nur der Koordinator vor dem Push.
+4. **Web-Plattform:** Bei UI-, CSS-, PWA-, Performance-, Kompatibilitäts- und a11y-Fragen zuerst `/home/p15/development/projects/dienstplaner/.werkzeuge/bin/mwg search "<thema>"`, dann `retrieve <id>`. design/referenz hat Vorrang.
+5. **Kontext sparen.**
+   - Große Dateien nicht ganz lesen, sondern gezielte Abschnitte (Read mit offset/limit) oder die Signaturansicht:
+     `npx -y repomix@latest --include "<pfade>" --compress -o <scratch>/pack.xml`.
+   - Kurze Git-Ausgaben über `/home/p15/development/projects/dienstplaner/.werkzeuge/bin/rtk git log|status`.
+   - Vollständige Fehlerausgaben bleiben erlaubt.
+6. **Meldungen:** je Punkt eine Meldung mit Hash und höchstens 8 Zeilen. Keine Wiederholung, kein Schlussbericht.
+7. **Reviews (Elephant-Goldfish):** Ein frischer Reviewer mit begrenztem Kontext bekommt nur Diff, Maßstab und Prüffragen, nicht den Verlauf. Kein Dauer-Reviewer mit wachsendem Kontext.
+8. **Frischer Kontext:** Ist der Kontext lang, beendet der Worker seinen Abschnitt mit einem Commit. Der nächste Abschnitt startet in einer frischen Sitzung mit kurzem Brief.
+
+Sicherheitsprüfungen, Mutationstests und Pflichtbefunde werden dadurch nicht verkürzt.
+
+## Werkzeugübersicht
+
+| Werkzeug | Status | Tatsächlicher Einsatz | Gemessener Nutzen | Weiteres Vorgehen |
+|---|---|---|---|---|
+| Graphify (graphifyy 0.9.125, Apache-2.0) | dauerhaft übernommen | Codegraph `server/` nur aus dem Code, ohne LLM: 5 277 Knoten, 16 657 Kanten, Bau in 10 s. `affected paketFehler` fand alle 3 Aufrufer für W14 M-1. `cycles` fand 6 Importzyklen im Server. | Ein Wirkungsnachweis braucht 1 Aufruf statt mehrerer grep- und Lesedurchgänge. Eine Tokenersparnis ist noch nicht gemessen. | Arbeitsweise Nr. 1 und 3. Aktualisierung mit `graphify update server`, inkrementell, nach jedem Merge-Block. |
+| Ponytail-Graphify | geprüft, verworfen | – | – | Ohne Lizenz und seit 07/2026 unverändert. Graphify wird direkt genutzt, die Prinzipien stehen oben. |
+| RTK 1.3.0 oss (Apache-2.0) | eingesetzt | Lokale Binärdatei mit geprüfter Prüfsumme, Telemetrie aus (Opt-in, nie zugestimmt), kein Hook. | Gemessene Bytes: `git log -20` 15 881 → 4 668 (−71 %), `git status` 322 → 73 (−77 %). `git diff --stat`, `show --stat` und `vitest` unverändert; der vitest-Parser lässt durch. | Für git-Abfragen in der Arbeitsweise. Kein globaler Hook (Vorgabe). |
+| Repomix (MIT) | eingesetzt | `--compress` für die E7-W-Dateien (rechte.mjs, kontowiederherstellung*, kontowiderrufbuch*). | 327 783 → 146 479 Bytes (−55 %) als Signaturansicht. | Für frische Worker-Briefs (Nr. 4). Kein vollständiger Repo-Export, keine Übertragung nach außen. |
+| dependency-cruiser (MIT) | eingesetzt | `src/` geprüft: 421 Module, 2 321 Kanten, keine Verstöße gegen die Standardregeln, 9 zirkuläre Kanten. 453 Importe von `src` nach `server/lib` sind gewollt (geteilte Fachlogik). | Architekturbefund ohne Modellaufruf. | Bei Grenzänderungen erneut. Die Zyklen erst nach Dienstag angehen. |
+| ccusage | ersetzt | Eigene Auswertung derselben `~/.claude/projects/*.jsonl`, dedupliziert nach Nachrichten- und Request-ID. | Liefert Stundenwerte je Modell (Cache lesen/schreiben, Ausgabe). | Bleibt; keine zweite Installation. |
+| Context Mode (Lizenz: source-available, kostenlos auch geschäftlich) | geprüft | Läuft als Plugin mit Hooks. Node ≥ 24.15 ist lokal vorhanden (24.23). | – | Hooks und Plugins werden beim **Sitzungsstart** geladen; die laufende Koordinatorsitzung übernimmt sie nicht. Die Aktivierung auf Projektebene (`.claude/settings.json`) ist für den nächsten Sitzungsstart vorgesehen, mit Prüfung, dass vollständige Fehlerlogs erreichbar bleiben. |
+| Serena (GPL-3.0, nur als Werkzeug, nicht im Produkt) | geprüft | MCP-Server. | – | Wie Context Mode: wirkt erst ab Sitzungsstart. Graphify deckt Symbolsuche und Wirkung heute schon ab. Nach dem Neustart vergleichen. |
+| Context7 (MIT) | geprüft | CLI `ctx7` ohne MCP möglich. Übermittelt werden nur Bibliotheksnamen und Fragen, keine Projektinhalte. | – | Nur bei konkreten versionsabhängigen Bibliotheksfragen; bisher kein solcher Fall. |
+| Claude-Mem (Apache-2.0) | geprüft, vorerst verworfen | Braucht Hooks und einen eigenen Beobachterdienst. | – | Zusätzlicher Verbrauch durch den Beobachter, während das Kontingent knapp ist. Die Übergabe läuft über `CENTRIC-STAND.md` und kurze Briefs. Neu prüfen nach Dienstag. |
+| Elephant-Goldfish (Apache-2.0) | Methode übernommen | Frische, begrenzte Reviewer-Kontexte (Nr. 6). | Wird über die Reviewdauer gemessen (Bericht). | Das Plugin selbst ist nicht nötig. |
+| ECC, Ponytail (MIT) | Prinzipien übernommen | Arbeitsweise oben. Keine Installation der Plugins: Hooks und Sitzungsstart wie bei Context Mode, keine zweite Entwicklungsordnung. | – | – |
+| fast-check (MIT) | wird eingesetzt | Eigenschaftstests für Preisberechnung (W12) und Lohnnetto (W9), wenn die Arbeit dort ohnehin ansteht. | – | – |
+| Playwright, axe-core | dauerhaft (bestand) | P18-10 Browserprobe: 8/8, axe 0 Verstöße. App-a11y: 73/73. | – | – |
+| MSW, Promptfoo, Agent Browser, Playwright MCP | noch nicht geprüft | – | – | Ohne laufenden Intelligence- oder Netzfehler-Auftrag im Sparbetrieb. Ab Dienstag mit W6b (Promptfoo mit Attrappen). |
+| Modern Web Guidance 1.0.3 (Apache-2.0, feste Version) | eingesetzt | Lokal in `.werkzeuge/mwg`, Start über `.werkzeuge/bin/mwg`. Datenfluss geprüft: Die Leitfäden liegen lokal, die Suche läuft ohne Netz (Probe über einen gesperrten Proxy). Die Telemetrie (Google Clearcut) ist im Paket ab Werk **an**; der Startbefehl setzt immer `DISABLE_TELEMETRY=1`. Legacy-Scan: `src` 37 Treffer in 5 s, `website` 0, `server/lib` 31. | Ein echter Befund: Enter-Handler ohne IME-Prüfung (`ansichtleiste.jsx:32`, `speicherlage.jsx:267`) lösen bei japanischer, chinesischer oder koreanischer Eingabe vorzeitig aus. Behebung an W3 übergeben. Die übrigen js-Treffer (toSorted, structuredClone, groupBy) sind nur Stil; structuredClone würde Date-Werte anders behandeln, deshalb nicht pauschal ändern. | `search`/`retrieve` bei UI-, CSS-, PWA-, Performance- und a11y-Aufgaben (Arbeitsweise). Scan nach größeren UI-Blöcken. |
+| Apple Design, Hallmark, Taste, Storybook | noch nicht geprüft | – | – | Kein Designauftrag bis Dienstag. Danach gezielt für die 4 Ansichten mit Abweichung. |
+| Harness², Superpowers, Ralph ×2, Beads, Graphiti, Cloudflare Skills, T3 Code, Hobstack | geprüft | – | – | Keine zweite Steuerung, Schleife oder Memory (Vorgabe). Kein Cloudflare-Bezug. |
+| GitNexus | verworfen | – | – | Die Lizenz schließt kommerzielle Nutzung aus. |
