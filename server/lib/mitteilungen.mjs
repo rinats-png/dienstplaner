@@ -88,10 +88,12 @@ export const istNotruf = (n) => istObjekt(n) && istObjekt(n.quelle) && n.quelle.
     „n-schutzentfernt-…", „n-schutzkonflikt-…", „n-bestaetigung-…"). Vorher konnte ein Client eine Mitteilung mit
     einer solchen Kennung vorab anlegen und damit die Mitteilung an die Leitung unterdrücken (die Erzeuger überspringen
     vorhandene Kennungen) — etwa die zu einem bewusst bestätigten Rechtsverstoß — und am nächsten Abruf ablesen, ob es
-    sie schon gibt. Der Server erzeugt sie erst nach dieser Vorfilterung. */
+    sie schon gibt. Der Server erzeugt sie erst nach dieser Vorfilterung.
+    P18-5 (Review W6b L-2): ebenso „n-pub-…" (Mitteilungen der Veröffentlichung, plan-mitteilungen.mjs) — die Kennung ist
+    reserviert; die Ersetzung einer gleichnamigen gespeicherten Mitteilung beim Veröffentlichen bleibt als zweite Schicht. */
 export function nurVomServer(n) {
   return istObjekt(n) && (n.ziel === "notruf" || n.art === "tauschAngebot" || n.art === "krankmeldungEingegangen"
-    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung)-/.test(String(n.id)));
+    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung|pub)-/.test(String(n.id)));
 }
 
 /**

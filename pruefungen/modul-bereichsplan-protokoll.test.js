@@ -545,7 +545,7 @@ describe("Teil E1 — Leitung und Planung (Betreiberentscheidung 2026-11-26; Inv
     const ex = bereichsprotokollExport(e);
     expect(ex.eintraege.map((x) => x.rolle ?? "sv")).toEqual(["sv", "leitung", "planung"]);
     const r = await bereichsprotokollArchivieren(e, { anzahl: 3, bytes: ex.bytes, pruefsumme: await bereichsprotokollPruefsumme(ex.text), exportGespeichert: true },
-      { am: "2026-11-26T10:00:00.000Z", von: "l1" });
+      { am: "2026-11-26T10:00:00.000Z", von: "l1", freigegeben: true });
     expect(r).not.toHaveProperty("status");
     expect(r.einstellungen.modulprotokoll.filter((x) => x.art === BEREICH_PROTOKOLL_ART)).toEqual([]);
     expect(r.einstellungen.modulprotokoll[0]).toEqual(ALTEINTRAG);
@@ -638,7 +638,7 @@ describe("Review #590 B-2 — Lückenvermerk bei erschöpftem Kontingent", () =>
     expect(bereichsprotokollExport(e).eintraege.some((x) => x.art === BEREICH_LUECKE_ART)).toBe(false);
     const ex = bereichsprotokollExport(e, { anzahl: 1 });
     const a = await bereichsprotokollArchivieren(e, { anzahl: 1, bytes: ex.bytes, pruefsumme: await bereichsprotokollPruefsumme(ex.text), exportGespeichert: true },
-      { am: "2026-11-26T11:00:00.000Z", von: "l1" });
+      { am: "2026-11-26T11:00:00.000Z", von: "l1", freigegeben: true });
     expect(a).not.toHaveProperty("status");
     const g2 = kopie(w1); g2.mandanten[0].einstellungen = a.einstellungen;
     expect(luecken(g2)).toEqual(luecken(w1));                                          // Vermerk bleibt als Nachweis

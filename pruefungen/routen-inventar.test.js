@@ -66,7 +66,7 @@ export const INVENTAR = {
   "/api/krankmeldung": ["rb2-krankmeldung.test.js"],                // RB-2: melden, vorläufig (SV), endgültig (Planung/Leitung)
   "/api/wachbuch": ["wachbuch-endpunkt.test.js", "wachbuch-endpunkt-registry.test.js"],   // WB-1: nur anhängen; LT/PL/MA mit Posten am Tag; Modul „geplant“ → 403
   "/api/selbstauskunft-entscheiden": ["rollen-failclosed.test.js", "selbstauskunft.test.js"],   // WP-15
-  "/api/bereichsprotokoll-archivieren": ["modul-bereichsplan-archiv.test.js"],   // WP-19.4 E7: nur Leitung, frisch, nach Export (Prüfsumme)
+  "/api/bereichsprotokoll-archivieren": ["modul-bereichsplan-archiv.test.js", "modul-bereichsplan-archiv-sperre.test.js"],   // WP-19.4 E7: nur Leitung, frisch, nach Export (Prüfsumme); Entfernen gesperrt (423), solange ARCHIV_ENTFERNEN_FREIGEGEBEN nicht true
   "/api/planer-vorschlag": ["intelligence-planer-uebernahme-aktion.test.js"],     // WP-I7 Stufe 2: nur Leitung/Planung; Notschalter PLANER_AN aus → planer-nicht-freigegeben
   "/api/planer-uebernahme": ["intelligence-planer-uebernahme-aktion.test.js"],    // WP-I7 Stufe 2: Patch nur abweichungen, ein Schreiben, 409 bei Konflikt
   "/api/planer-rueckgaengig": ["intelligence-planer-uebernahme-aktion.test.js"],  // WP-I7 Stufe 2: einmalig, nur Rechte (C-4)

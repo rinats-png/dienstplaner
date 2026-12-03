@@ -21,7 +21,7 @@ export function SchwarzesBrett({ sitz, akt }) {
   return (
     <div>
       <H1 rubrik="Betrieb" sub="Aushänge für alle im Betrieb. Für Nachrichten an einzelne Personen gibt es die Mitteilungen."
-        right={darfSchreiben && <Btn kind="primary" onClick={() => setNeu(true)}>Aushang verfassen</Btn>}>
+        right={darfSchreiben && <Btn kind="primary" className="mit-plus" onClick={() => setNeu(true)}>Aushang verfassen</Btn>}>
         Schwarzes Brett</H1>
 
       {eintraege.length === 0

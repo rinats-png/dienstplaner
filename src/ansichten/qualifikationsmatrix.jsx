@@ -1,7 +1,8 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useMemo } from "react";
 import { qualMatrix, nachweisVerlauf } from "../lib/fachlogik.js";
-import { H1, Card, CardHead, Lab, Pill } from "../ui/bausteine.jsx";
+import { H1, Card, CardHead, Pill } from "../ui/bausteine.jsx";
+import { Icon } from "../gestalt/icons.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 
 import { lesbar, NUM } from "../ui/thema.js";
@@ -28,22 +29,27 @@ export function Qualifikationsmatrix({ sitz, akt }) {
           hervor: qm.kritische ? "danger" : undefined, sub: "unter dem Bedarf in einer Einheit" },
         { label: "Im Schichtdienst", wert: qm.personen.length }]} />
 
-      <Card>
-        <CardHead right={<Lab>gültige Nachweise je {m.einheitLabel}</Lab>}>Abdeckung</CardHead>
-        <div style={{ padding: 22 }}>
+      {/* W3-Abgleich (Referenz 23): Abdeckung je Qualifikation als eigene Karte im Zweierraster (schmal einspaltig);
+          Kopf mit Symbol, Zahl der Personen, Bedarf und Stand (gedeckt / Engpass / kritisch), darunter die Einheiten. */}
+      <div className="qa-kopf"><b>Abdeckung</b><small>gültige Nachweise je {m.einheitLabel}</small></div>
+      <div className="qa-raster">
           {qm.spalten.map((s) => (
-            <div key={s.qual.id} style={{ marginBottom: 22 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 9, flexWrap: "wrap" }}>
-                <span style={{ width: 9, height: 9, borderRadius: "var(--v4-r-pille)", background: lesbar(s.qual.farbe, 3) }} />
-                <span style={{ fontSize: 14.5, fontWeight: 620 }}>{s.qual.name}</span>
-                <span style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{s.anzahl} Personen</span>
-                {s.bedarf > 0 && <Pill size="sm">Bedarf {s.bedarf} je Dienst</Pill>}
-                {s.kritisch && <Pill size="sm" tone="danger">
-                  {s.schwaechsteEinheit ? s.schwaechsteEinheit.name : ""} hat nur {s.schwaechsteAnzahl}</Pill>}
-                {!s.kritisch && s.engpass && <Pill size="sm" tone="warn">
-                  knapp in {s.schwaechsteEinheit ? s.schwaechsteEinheit.name : ""}</Pill>}
+            <section key={s.qual.id} className="karte qa-karte" aria-label={s.qual.name}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <span className="qa-chip" aria-hidden="true"><Icon n="stern" size={16} /></span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 14.5, fontWeight: 620, display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ width: 9, height: 9, borderRadius: "var(--v4-r-pille)", background: lesbar(s.qual.farbe, 3), flex: "none" }} />
+                    {s.qual.name}</div>
+                  <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>
+                    {s.anzahl} Personen{s.bedarf > 0 ? ` · Bedarf je Dienst ${s.bedarf}` : ""}</div>
+                </div>
+                {s.kritisch ? <Pill size="sm" tone="danger">
+                  {s.schwaechsteEinheit ? `${s.schwaechsteEinheit.name} hat nur ${s.schwaechsteAnzahl}` : "kritisch"}</Pill>
+                  : s.engpass ? <Pill size="sm" tone="warn">Engpass{s.schwaechsteEinheit ? ` ${s.schwaechsteEinheit.name}` : ""}</Pill>
+                    : s.bedarf > 0 ? <Pill size="sm" tone="ok">gedeckt</Pill> : null}
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,108px),1fr))", gap: 9 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,96px),1fr))", gap: 9 }}>
                 {einheiten.map((e) => {
                   const n = s.jeEinheit[e.id] || 0;
                   const kritisch = s.bedarf > 0 && n < s.bedarf;
@@ -61,9 +67,8 @@ export function Qualifikationsmatrix({ sitz, akt }) {
                     </div>);
                 })}
               </div>
-            </div>))}
-        </div>
-      </Card>
+            </section>))}
+      </div>
 
       <Card style={{ marginTop: 16 }}>
         <CardHead>Wann laufen Nachweise ab</CardHead>

@@ -251,9 +251,10 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 1: Personal, Dienstart,
     await expect.poll(zxWerte, { timeout: 20000 })
       .toEqual([["ZX", "08:00", "16:00", 30, { mo_do: 1, fr: 1, sa: 1, so: 1 }]]);
     C.zx = (await zxAufServer())[0].id;
-    /* bearbeiten: neue Zeiten */
-    await page.getByText(ZX, { exact: true }).locator("xpath=ancestor::*[.//button[normalize-space()='Bearbeiten']][1]")
-      .getByRole("button", { name: "Bearbeiten" }).click();
+    /* bearbeiten: neue Zeiten. Seit der Designabnahme 38 (W4, 2026-12-03) ist „Bearbeiten“ ein Stift je Karte; sein
+       zugänglicher Name nennt die Dienstart („<Name> bearbeiten“). Derselbe Dialog, dieselbe Prüfung — der Name trifft
+       genau die Karte von ZX, wie vorher der Vorfahr mit dem Wort. */
+    await page.getByRole("button", { name: `${ZX} bearbeiten`, exact: true }).click();
     const bearb = page.getByRole("dialog", { name: "Dienstart bearbeiten" });
     await expect(bearb).toBeVisible();
     await bearb.getByLabel("Beginn").fill("07:00");

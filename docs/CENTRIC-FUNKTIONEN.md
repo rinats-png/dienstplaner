@@ -29,9 +29,9 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@a10bdb9f` · Produktion 
 |---|---|---|---|
 | entwickelt | 104 | 23 | 0 |
 | live (Image und produktiv konfiguriert) | 92 | 25 | 10 |
-| live geprüft | 35 | 23 | 69 |
+| live geprüft | 40 | 25 | 62 |
 
-127 Funktionen · blockiert 66 · fehlerhaft 0 · Funktionsfortschritt 72,0 % · Design 47/47 umgesetzt, abgenommen deckungsgleich 12 · gering 8 · Abweichung 19 · nicht vergleichbar 8 · nicht abgenommen 0 (Designfortschritt 74,2 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 72,6 %
+127 Funktionen · blockiert 66 · fehlerhaft 0 · Funktionsfortschritt 73,5 % · Design 47/47 umgesetzt, abgenommen deckungsgleich 12 · gering 21 · Abweichung 8 · nicht vergleichbar 6 · nicht abgenommen 0 (Designfortschritt 81,6 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 75,7 %
 
 - Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.
 - Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.
@@ -52,7 +52,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@a10bdb9f` · Produktion 
 | Z4 | Zugang | Öffentliche Registrierung | ja | nein | nein | CENTRIC_PUBLIC_REGISTRATION aus (bleibt aus, Koordinator 2026-12-03); Mailweg erledigt | Oberfläche 0f561751, Härtung ea3c52e7/a6b4cf02 |
 | Z5 | Zugang | Selbststart (Testbetrieb anlegen) | ja | ja | ja |  | Live-Suite L1 (Oberfläche), L2 (POST /starten) |
 | Z6 | Zugang | Öffentlicher Demozugang | ja | ja | ja |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L9: Demo „Steinbach Fertigung“, Rollenwähler, Organisationsleitung öffnet; Demo-Betreiberkonsole ohne echte Daten |
-| Z7 | Zugang | Einladungen (einladen, Liste, Widerruf, Einlösen) | ja | ja | teilweise | ABN-S2-b | L3b: Einladen und Einlösen je Rolle für die Rollenanmeldung; Liste/Widerruf nicht |
+| Z7 | Zugang | Einladungen (einladen, Liste, Widerruf, Einlösen) | ja | ja | ja | ABN-S2-b | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 2 anlegen und zurücknehmen, B5: Einladung (nur Link) für „LIVEPRUEF-Einladung-…“, in der Liste offen, widerrufen (Status widerrufen), kein Mailversand |
 | Z8 | Zugang | Zweiter Faktor für Leitung/Planung (TOTP, Wiederherstellungscodes) | ja | teilweise | nein | Pflicht-Schalter nicht gesetzt (OPT-2) |  |
 | Z9 | Zugang | Betreiber-Anmeldung mit 2FA und Ersteinrichtung | ja | teilweise | nein | Betreiber hat noch keinen Faktor eingerichtet; Verwalterschlüssel erneuern | 77c15042 |
 | Z10 | Zugang | Kontowiederherstellung Zugangscode (Vier-Augen) | teilweise | nein | nein | CENTRIC_KONTOWIEDERHERSTELLUNG aus; WR-4 offen (Mailweg erledigt); Entscheidung E-7 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md | I.11 und H1 gebaut (375101db) |
@@ -76,7 +76,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@a10bdb9f` · Produktion 
 | P6 | Planung | Planwirkung der Schichtmodelle je Person | teilweise | nein | nein | CENTRIC_SCHICHTMODELL_WIRKUNG aus: Vorprüfung ab Stichtag, P2-28, Betreiberfreigabe Stichtag; Entscheidung E-9 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md | Stichtag gebaut (8cdae4b4) |
 | P8 | Planung | Bereitschaft (Ansicht) | ja | ja | teilweise |  | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 1 nur lesen, A1: Bereitschaft lädt ohne Fehler; Anlegen nicht geprüft |
 | P9 | Planung | Selbstplanung | ja | ja | nein |  |  |
-| P10 | Planung | Sondereinsätze | ja | ja | nein |  |  |
+| P10 | Planung | Sondereinsätze | ja | ja | teilweise |  | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 2 anlegen und zurücknehmen, B3: Sondereinsatz angelegt, auf dem Server und in der Liste; in der Oberfläche nicht löschbar oder absagbar (Befund), Prüfeintrag per PUT mit ETag zurückgenommen |
 | P11 | Planung | Offene Schichten | ja | ja | nein |  |  |
 | P12 | Planung | Tauschbörse | ja | ja | teilweise |  | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), F7: Tauschgesuch aus Mein Plan, offen in der Tauschbörse der Leitung; Annahme durch eine zweite Person nicht geprüft |
 | P13 | Planung | Wunschdienste | ja | ja | ja |  | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), F6: „möchte“ und „lieber nicht“ eingetragen (Server), danach beide Tage geleert |
@@ -84,16 +84,16 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@a10bdb9f` · Produktion 
 | P15 | Planung | Abwesenheiten, Krankmeldung mit Lücke und Ersatzvorschlag | ja | ja | teilweise | Mailbenachrichtigung live nicht geprüft (Mailweg seit 0ed91cc live) | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), F4: Krankmeldung am Telefon, Lücke und Ersatzvorschlag im Lagebild, Rückzug durch die Person (Plan unverändert); endgültige Bestätigung nur lokal belegt; Mail fehlt |
 | P16 | Planung | Notrufe | ja | ja | ja |  | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), F8: Hilfe anfordern (Technischer Ausfall) an die drei Empfänger des Prüfbetriebs (ohne Mail/Push-Abo), „Übernehme ich“, Quittung für die meldende Person sichtbar |
 | P17 | Planung | Meine Schichten | ja | ja | nein |  |  |
-| P18 | Planung | Planfreigabe, Entwürfe nicht an Beschäftigte | teilweise | ja | ja | WP-23 IN_PROGRESS | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), F1: Entwurf für Beschäftigte unsichtbar, Monat im Prüfbetrieb freigegeben, danach sichtbar (API und Mein Plan am Telefon) |
-| P19 | Planung | Dienstarten | ja | ja | nein |  |  |
-| P20 | Planung | Kalender-Feed (ICS) | ja | ja | nein | WP-24b (Altfeeds) |  |
+| P18 | Planung | Planfreigabe, Entwürfe nicht an Beschäftigte | teilweise | ja | ja | WP-23 IN_PROGRESS | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), F1: Entwurf für Beschäftigte unsichtbar, Monat im Prüfbetrieb freigegeben, danach sichtbar (API und Mein Plan am Telefon). Entwurfsmodell (WP-23 Option C), dunkel hinter Schalter: P18-1 bis P18-4 und P18-6 auf acc45 (a99f9cd3, 053d33eb/71c3ef51, 0de85435, 72f90dde/e9d5bb1f, 0f48345e/01e07d25, 2f2b511f), P18-5 Mitteilungen auf w7/module (2f19a096, P18-5b ca0b7f8d mit L-2 behoben, noch nicht auf acc45); Reviews W6b ohne offenen Befund außer L-2 (in P18-5b behoben); offen P18-7 bis P18-13 (Schreibweg Entwurf, Sofortänderung, Oberfläche, Migration, E2E) sowie Entscheidungen I-10/I-11 (E-13) |
+| P19 | Planung | Dienstarten | ja | ja | ja |  | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 2 anlegen und zurücknehmen, B1: Dienstart „LIVEPRUEF-Dienst-…“ angelegt (Mindestbesetzung 0), auf dem Server und nach Neuladen, gelöscht |
+| P20 | Planung | Kalender-Feed (ICS) | ja | ja | teilweise | WP-24b (Altfeeds) | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 2 anlegen und zurücknehmen, B6: „Kalender abonnieren“ am Telefon liefert eine gültige .ics (VCALENDAR) des laufenden Monats; kein Abo/Feed mit laufender Aktualisierung |
 | P21 | Planung | Ausgleich planen | ja | ja | nein |  |  |
 | T1 | Team | Personal, Personalakte, Einwilligungen | ja | ja | ja |  | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), F10 und L5: Person angelegt, Personalakte, Mutterschutz-Einwilligung mit Zeitraum und Genehmigung gespeichert und nach Neuladen angezeigt |
-| T2 | Team | Qualifikationen (Matrix) | ja | ja | nein |  |  |
-| T3 | Team | Nachweise und Nachweispflege | ja | ja | nein |  |  |
+| T2 | Team | Qualifikationen (Matrix) | ja | ja | ja |  | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 2 anlegen und zurücknehmen, B4: Qualifikation „Erste Hilfe“ in der Personalakte an und wieder ab (Server) |
+| T3 | Team | Nachweise und Nachweispflege | ja | ja | ja |  | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 2 anlegen und zurücknehmen, B4: Nachweis mit Ablauf in 30 Tagen hinterlegt, Reiter „Bald“ zählt ihn; danach auf den Vorstand zurückgesetzt |
 | T4 | Team | Kompetenzen | ja | ja | ja |  | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 1 nur lesen, A1: Kompetenzen mit Arten (Gerät, Anlage), ohne Fehler |
 | T5 | Team | Einarbeitung | ja | ja | nein |  |  |
-| T6 | Team | Betriebsmittel | ja | ja | nein |  |  |
+| T6 | Team | Betriebsmittel | ja | ja | ja |  | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 2 anlegen und zurücknehmen, B2: Gerät „LIVEPRUEF-Mittel-…“ angelegt und an die Beschäftigte ausgegeben, zurück in den Bestand, entfernt (je Server) |
 | T7 | Team | Verteilung der Belastung je Person | ja | ja | ja |  | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 1 nur lesen, A1: Verteilung nennt die Person; Diagramm/Tabelle, 90 Tage/6 Monate umschaltbar |
 | T8 | Team | Betrieb: Einheiten, Standorte, Einsatzorte, Jugendschutz, Geo-Schalter | ja | ja | ja |  | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 1 nur lesen, A1: Betrieb mit Einheiten/Standorten lesbar (Geo-Schalter nicht berührt) |
 | T10 | Team | Personalimport aus Datei | ja | ja | ja |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L6: CSV hochgeladen, Vorschau, Übernahme, Person auf dem Server |
@@ -125,7 +125,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@a10bdb9f` · Produktion 
 | R9 | Prüfung und Planer | Selbstauskunft mit Freigabe | ja | ja | nein | WP-15 REVIEW |  |
 | R10 | Prüfung und Planer | Regelwerk, interne Vorgaben, Tarifwerk | teilweise | ja | teilweise | WP-I4 | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 1 nur lesen, A1: Einstellungen mit Vorgaben/Regelwerk lesbar; Inhalte nicht einzeln geprüft |
 | R11 | Prüfung und Planer | Planungsassistent (regelbasiert) | ja | ja | nein |  |  |
-| R12 | Prüfung und Planer | Planer: Planvorschlag, Übernahme, Rücknahme | ja | ja | nein | RECHENPOOL_FREIGABE vorläufig; WP-I7 | KI_STEUERUNG_PROZESS = "an" im Image (Bedienweg vorhanden) |
+| R12 | Prüfung und Planer | Planer: Planvorschlag, Übernahme, Rücknahme | ja | ja | teilweise | RECHENPOOL_FREIGABE vorläufig; WP-I7 | KI_STEUERUNG_PROZESS = "an" im Image (Bedienweg vorhanden). Live-Suite C3 (zusammenspiel.live.mjs, bisher lokal gegen Wegwerfserver, Prüfbetrieb): Planvorschlag-Fläche mit „Planer im Betrieb aus“ und Rücknahmebereich. Vorschlag, Übernahme und Rücknahme nicht geprüft, weil der Planer erst nach formalen Erklärungen der Leitung (Frage nach der Arbeitnehmervertretung, Hauptschalter Intelligence) rechnet; diese Erklärungen werden für Tests nicht abgegeben (Entscheidung der Koordination 2026-12-03) |
 | R13 | Prüfung und Planer | Planer: Verbessern | teilweise | ja | nein | WP-I9 |  |
 | R14 | Prüfung und Planer | Planer-Aggregate (Vorgabenbudgets) | ja | ja | nein | fachliche Abnahme offen |  |
 | R15 | Prüfung und Planer | Intelligence-Steuerung (Hauptschalter, Frage zur Vertretung, Pause, Transparenz) | teilweise | ja | teilweise | WP-I16; CENTRIC_KI_BR_PAUSE rechtlich nicht freigegeben | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 1 nur lesen, A1: Abschnitt CENTRIC Intelligence in den Einstellungen sichtbar; nichts umgeschaltet |

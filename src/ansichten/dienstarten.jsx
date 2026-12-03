@@ -12,6 +12,7 @@ import { Zelle, Sheet } from "../ui/leisten.jsx";
 import { PALETTE, AUFENTHALT, aufenthaltVon, bereitschaftHinweise, mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 import { Farbwahl } from "../ui/farbwahl.jsx";
+import { Icon } from "../gestalt/icons.jsx";
 
 
 /* ========================= DIENSTARTEN — frei gestaltbar ================== */
@@ -121,7 +122,7 @@ export function Dienstarten({ sitz, akt }) {
   return (
     <div>
       <H1 sub="Dienstarten sind vollständig frei gestaltbar: Zeiten, Pause, Farbe, Ort, Mindestbesetzung je Wochentag und geforderte Qualifikationen. Ein Außenposten wird automatisch aus der Einheit besetzt, die den Quelldienst fährt."
-        right={editierbar && <Btn kind="primary" onClick={() => oeffnen(null)}>Dienstart anlegen</Btn>}>Dienstarten</H1>
+        right={editierbar && <Btn kind="primary" className="mit-plus" onClick={() => oeffnen(null)}>Dienstart anlegen</Btn>}>Dienstarten</H1>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,320px),1fr))", gap: 16 }}>
         {m.dienstarten.map((d) => {
@@ -139,6 +140,9 @@ export function Dienstarten({ sitz, akt }) {
                     {n1(nachtAnteil(d, m.einstellungen))} h Nachtanteil · {d.ort || "ohne Ort"}</div>
                 </div>
                 {d.posten && <Pill size="sm" tone="ok">Posten</Pill>}
+                {/* Designreferenz 38: Stift statt „Bearbeiten“; derselbe Dialog. */}
+                {editierbar && <button type="button" className="stiftknopf" aria-label={`${d.name} bearbeiten`}
+                  title="Bearbeiten" onClick={() => oeffnen(d)}><Icon n="stift" size={15} strokeWidth={2} /></button>}
               </div>
               <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 16 }}>
                 {mindestVorhanden(d) ? (() => {
@@ -157,13 +161,20 @@ export function Dienstarten({ sitz, akt }) {
                     const q = m.qualifikationen.find((x) => x.id === qid);
                     return <Pill key={qid} size="sm" tone="accent">davon {n} × {q ? q.kurz : qid}</Pill>; })}</div>)}
               <div style={{ display: "flex", gap: 9, marginTop: 18, alignItems: "center" }}>
-                {editierbar && <Btn size="sm" onClick={() => oeffnen(d)}>Bearbeiten</Btn>}
-                {editierbar && <Btn size="sm" kind="danger" onClick={() => akt.loescheDienstart(d.id)}>Löschen</Btn>}
-                <span style={{ fontSize: 11.5, color: C.dimmer, marginLeft: "auto", ...NUM }}>
+                <span style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>
                   {verwendet > 0 ? `${verwendet}× verwendet` : "nicht verwendet"}</span>
+                {/* Löschen bleibt (in der Referenz nicht gezeigt, Abweichung in design.json). */}
+                {editierbar && <Btn size="sm" kind="danger" style={{ marginLeft: "auto" }}
+                  aria-label={`${d.name} löschen`} onClick={() => akt.loescheDienstart(d.id)}>Löschen</Btn>}
               </div>
             </Card>);
         })}
+        {editierbar && (
+          <button type="button" className="dienstart-neu" onClick={() => oeffnen(null)}>
+            <span className="symbolfeld" aria-hidden="true"><Icon n="plus" size={22} strokeWidth={2} /></span>
+            <b style={{ fontSize: 14.5, fontWeight: 640 }}>Neue Dienstart</b>
+            <small style={{ fontSize: 12.5, color: C.dim }}>z. B. Zwischendienst 10–18 Uhr</small>
+          </button>)}
       </div>
 
       <Sheet open={!!bearbeitet} onClose={() => setBearbeitet(null)}

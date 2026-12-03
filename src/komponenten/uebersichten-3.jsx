@@ -42,6 +42,29 @@ export function HilfeWege({ gehZu }) {
     </div>);
 }
 
+/* W3-Abgleich (Referenz 03): dunkle Karte „Häufig gefragt“ rechts neben „Uns fragen“. Keine neue Funktion: jede Frage
+   nennt, wo die Antwort steht, und öffnet das Handbuch (für jede Rolle erreichbar, durchsuchbar). */
+const HILFE_HAEUFIG = [
+  { frage: "Wer sieht meinen Plan?", wo: "Rollen und Rechte · Handbuch" },
+  { frage: "Was prüft CENTRIC?", wo: "Ruhezeit, Höchstarbeitszeit, Besetzung · Prüfung" },
+  { frage: "Wie melde ich mich krank?", wo: "Meine Schichten → Krank melden" },
+  { frage: "Wie tausche ich einen Dienst?", wo: "Tauschbörse · Handbuch" },
+];
+export function HilfeHaeufig({ gehZu }) {
+  return (
+    <div className="uv-k dunkel uv-liste">
+      <UebersichtStil />
+      <div className="uv-kopf">
+        <span className="uv-chip" aria-hidden="true"><Icon n="info" size={18} /></span>
+        <h2>Häufig gefragt</h2>
+      </div>
+      {HILFE_HAEUFIG.map((f) => (
+        <button key={f.frage} type="button" className="uv-eintrag dunkel" onClick={() => gehZu("handbuch")}>
+          <span><b>{f.frage}</b><small>{f.wo}</small></span>
+        </button>))}
+    </div>);
+}
+
 /* ------------------------------ 02 Handbuch ----------------------------- */
 export function HandbuchKacheln({ kapitel, offenId, gelesen, waehle }) {
   return (
