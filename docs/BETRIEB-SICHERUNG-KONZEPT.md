@@ -215,3 +215,40 @@ ein kurzer Acronis-Plan, falls IONOS keine Pfade ausnehmen lässt.
 6. **Datenschutzlauf** (S-8): Zählvorschau auf einer Kopie, dann Modus „an“ — erst damit greifen Ziel Nr. 4 (In-App) und die
    Wiederanwendung beim In-App-Zurückspielen.
 7. **Restore-Wiederanwendung** für den Server-Restore (S-4, S-5, W11).
+
+---
+
+## 6. Datenschutzlauf „an“ vorbereiten (S-8)
+
+**Bestätigt und vorläufig.** Jede Datenart, die der Datenschutzlauf oder das Zurückspielen einer Sicherung löschen kann,
+hängt an genau einer Regel der Tafel `server/lib/loeschregeln.mjs` (Kennung, Status, Frist, gesetzliche
+Aufbewahrung, Wirkung nach dem Zurückspielen). **Vorläufige Regeln löschen nichts**, auch im Modus „an“: Der Lauf
+zählt das Fällige und vermerkt es als zurückgehalten (`datenschutzlauf:letzter`: `regelnVorlaeufig`, `zurueckgehalten`,
+`sicherungenZurueckgehalten`, `feeddatenZurueckgehalten`, `abbilderZurueckgehalten`). Das Zurückspielen einer Sicherung
+wendet ebenfalls nur bestätigte Regeln an (Wiederherstellungsschutz). Der Löschlauf der Leitung in der Oberfläche
+bleibt unverändert.
+
+| Regel | Datenarten | Status (Vorschlag W5) | Grund |
+|---|---|---|---|
+| AUFB-PLAN-01 | Plan-, Zeit-, Stempeldaten, Änderungsvermerke, eingefrorenes Ist, Abbilder | bestätigt | Frist stellt der Betrieb ein; Untergrenze 24 Monate (§ 16 Abs. 2 ArbZG, § 17 Abs. 1 MiLoG) im Code |
+| AUFB-STAMM-01 | ausgeschiedene Personen (anonymisiert) | bestätigt | Frist stellt der Betrieb ein |
+| AUFB-GRUND-01 | Abwesenheitsgründe, Standort-Ergebnisse, Krankmeldungsfälle, abgewiesene Stempel | bestätigt | Frist stellt der Betrieb ein |
+| AUFB-VORLAUF-01 | Sicherungen vor dem Datenschutzlauf | bestätigt | S-3 entschieden |
+| AUFB-FEEDDATEN-01 | alte Kalender-Termine vom Gerät | bestätigt | ohne Zweck seit WP-24 |
+| AUFB-MODULDATEN-01, AUFB-MODULPROTOKOLL-01 | Branchenmodule | vorläufig | Regelstatus (FN-32) |
+| AUFB-PLANER-RUECK-01 | Rückgängig-Daten des Planers | vorläufig | Annahme, Betreiberentscheidung offen |
+| AUFB-INAPP-01 | In-App-Sicherungen | vorläufig | Höchstalter nach Variante (Abschnitt 1) offen |
+| AUFB-SPUR-01 | Spur | vorläufig | Frist nach Variante offen |
+
+Die Einstufung ist ein Vorschlag; der Betreiber bestätigt oder ändert sie (eine Zeile je Regel in der Tafel, mit
+Review). Eine Regel ohne Eintrag gilt als vorläufig.
+
+**Zählvorschau auf einer Kopie:** `node werkzeug/datenschutzlauf-zaehlvorschau.mjs <Sicherung oder Kopie> [--stichtag
+JJJJ-MM-TT]` — nur lesend, nie auf der Ablage aus `CENTRIC_DATEN` oder einer Ablage in Benutzung; je Regel: fällig,
+würde löschen, zurückgehalten, mit Status, gesetzlicher Aufbewahrung und Wirkung nach dem Zurückspielen; nur Zahlen,
+keine Namen oder Kennungen.
+
+**Reihenfolge bis „an“:** Sicherung ziehen und Restore-Probe (`docs/RESTORE-ANLEITUNG.md`); Zählvorschau auf dieser
+Sicherung; erste produktive Löschvorschau mit Empfehlung an den Betreiber; nach seiner Freigabe
+`CENTRIC_DATENSCHUTZLAUF=an` — danach läuft der Lauf regelmäßig ohne Einzelfreigabe. Bis dahin bleibt der Lauf auf
+„vorschau“.

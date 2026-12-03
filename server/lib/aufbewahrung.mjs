@@ -349,6 +349,20 @@ export function abschlussPersonenRaeumen(w, { personen, grundStichtag = null, pl
    Vorschau
    -------------------------------------------------------------------------- */
 
+/* S-8 (Betreiberentscheidung Datensicherung 2026-12-03): „Vorläufige Fristen löschen nichts.“ Der Datenschutzlauf und das
+   Zurückspielen geben die Arten mit vorläufiger Regel als `gesperrt` mit (loeschregeln.mjs, gesperrteArten): Ihr Stichtag
+   wird so früh gesetzt, dass nichts davor liegt — nichts fällig, nichts gelöscht. Ohne Angabe (Oberfläche, Löschlauf der
+   Leitung) wie bisher. Moduldaten und Modulprotokoll sperren sich weiter selbst nach ihrem Regelstatus. */
+const KEINE_SPERRE = new Set();
+const NIE = "0000-01-01";
+function gesperrteStichtage(st, gesperrt) {
+  if (!gesperrt || !gesperrt.size) return st;
+  return { ...st,
+    ...(gesperrt.has("plan") ? { plan: NIE } : {}),
+    ...(gesperrt.has("stamm") ? { stamm: NIE } : {}),
+    ...(gesperrt.has("grund") ? { grund: NIE, standort: NIE } : {}) };
+}
+
 /**
  * Was wäre heute fällig? Verändert nichts.
  *
@@ -366,15 +380,15 @@ export function abschlussPersonenRaeumen(w, { personen, grundStichtag = null, pl
  *
  * @param {any} m
  * @param {string} heuteIso
- * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any } }} [o]
+ * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any }, gesperrt?: Set<string> }} [o]
  * @returns {{stichtage: object, personen: Array<object>, plandaten: object,
  *   planSumme: number, aenderungen: number, gruende: number, standort: number, abgewiesen: number, krankmeldungen: number, planerRueckgaengig: number,
  *   moduldaten: number, modulprotokoll: number, moduldatenZurueckgehalten: number,
  *   modulprotokollZurueckgehalten: number, bereichsprotokoll: number, bewachvZurueckgehalten: number, pruefhinweis: (string|null), gesamt: number,
  *   warnung: (string|null)}}
  */
-export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {} } = {}) {
-  const st = stichtage(m, heuteIso);
+export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesperrt = KEINE_SPERRE } = {}) {
+  const st = gesperrteStichtage(stichtage(m, heuteIso), gesperrt);
   const personen = (m.personen || []).filter((p) => {
     if (!p || p.anonym || !p.austritt) return false;
     return String(p.austritt).slice(0, 10) <= st.stamm;
@@ -439,7 +453,7 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {} } =
   /* Abgewiesene Stempel am Monatsabschluss (WP-16, Review M2): Person, Tag, Uhrzeit — mit der Frist der Gründe. */
   const abgewiesen = abschlussPersonenRaeumen(m.monatsabschluss, { grundStichtag: st.grund, planStichtag: st.plan }).entfernt;
   /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2): fällig nach Datum (Monatsende + Nachfrist, planer-rueckgaengig.mjs). */
-  const planerRueckgaengig = rueckgaengigFaellig(m, heuteIso).faellig;
+  const planerRueckgaengig = gesperrt.has("planerRueckgaengig") ? 0 : rueckgaengigFaellig(m, heuteIso).faellig;
 
   const warnung = st.fristen.plandatenMonate < PLANDATEN_MINDEST
     ? `Die Frist für Plandaten steht auf ${st.fristen.plandatenMonate} Monaten. `
@@ -514,15 +528,17 @@ export function anonymisiere(p) {
  *
  * @param {any} m
  * @param {string} heuteIso
- * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any } }} [o]
+ * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any }, gesperrt?: Set<string> }} [o]
  * @returns {{mandant: object, bericht: object}}
  */
-export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {} } = {}) {
-  const plan = vorschau(m, heuteIso, { module, regeln });
+export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesperrt = KEINE_SPERRE } = {}) {
+  const plan = vorschau(m, heuteIso, { module, regeln, gesperrt });
+  /* S-8: Rückgängig-Daten nur, wenn ihre Regel bestätigt ist (loeschregeln.mjs). */
+  const rueck = (/** @type {any} */ x) => (gesperrt.has("planerRueckgaengig") ? x : rueckgaengigRaeumen(x, heuteIso));
   /* Eine Frist des Modulprotokolls je Betrieb (modulprotokollMonate) gibt es nicht mehr (M1): Sie fällt hier weg. */
   if (plan.gesamt === 0) {
     return {
-      mandant: { ...rueckgaengigRaeumen(m, heuteIso), aufbewahrung: { ...fristen(m), zuletztGeraeumt: heuteIso } },
+      mandant: { ...rueck(m), aufbewahrung: { ...fristen(m), zuletztGeraeumt: heuteIso } },
       bericht: { ...plan, ausgefuehrt: true },
     };
   }
@@ -584,7 +600,7 @@ export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {} } = 
 
   return {
     mandant: {
-      ...rueckgaengigRaeumen(m, heuteIso),
+      ...rueck(m),
       ...gekuerzt,
       personen: personenNeu,
       aenderungen: (m.aenderungen || [])

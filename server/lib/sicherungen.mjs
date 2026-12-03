@@ -20,6 +20,7 @@ import { PERSONENFELDER, VOLL_PERSON, VOLL_BETRIEB } from "./sicht.mjs";
 import { stempelBeiWiederherstellung } from "./stempelintegritaet.mjs";
 import { abschlussBeiWiederherstellung } from "./monatsabschluss.mjs";
 import { raeumen, vorschau, berichtstext, aufbewahrungFehler, datenschutzModus } from "./aufbewahrung.mjs";
+import { LOESCHREGELN, gesperrteArten } from "./loeschregeln.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { planFreigabeAktiv } from "./planfreigabe.mjs";
 import { MODULEINSTELLUNGEN_FELDER } from "./branchenmodule.mjs";
@@ -395,16 +396,18 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   const mitVersion = versionNachWiederherstellung(alt, stempelProtokoll, { am: heute.toISOString(), heute: heuteIso, sitzung });
   const mitFristen = { ...mitVersion, aufbewahrung: alt.aufbewahrung ?? mitVersion.aufbewahrung };
   const ungueltig = aufbewahrungFehler(mitFristen.aufbewahrung);
+  /* S-8: nur bestätigte Regeln wenden das Zurückspielen an — wie der Datenschutzlauf (loeschregeln.mjs). */
+  const gesperrt = gesperrteArten(LOESCHREGELN, heuteIso);
   let ergebnis = mitFristen;
   let fristen;
   if (ungueltig) {
     fristen = { modus: datenschutz, geloescht: false, faellig: null, text: `Nicht nach Fristen bereinigt: ${ungueltig}` };
   } else if (datenschutz === "an") {
-    const r = raeumen(mitFristen, heuteIso);
+    const r = raeumen(mitFristen, heuteIso, { gesperrt });
     ergebnis = r.mandant;
     fristen = { modus: datenschutz, geloescht: r.bericht.gesamt > 0, faellig: r.bericht.gesamt, text: berichtstext(r.bericht) };
   } else {
-    const plan = vorschau(mitFristen, heuteIso);
+    const plan = vorschau(mitFristen, heuteIso, { gesperrt });
     fristen = { modus: datenschutz, geloescht: false, faellig: plan.gesamt,
       text: plan.gesamt ? `Nach den Fristen fällig, aber nicht gelöscht (Datenschutzlauf „${datenschutz}"): ${berichtstext(plan)}`
         : berichtstext(plan) };

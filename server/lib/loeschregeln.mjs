@@ -1,0 +1,145 @@
+/* ==========================================================================
+   LÖSCHREGELN — bestätigt oder vorläufig (S-8, Betreiberentscheidung Datensicherung 2026-12-03)
+
+   „Vorläufige Fristen löschen nichts.“ Jede Datenart, die der Datenschutzlauf
+   (datenschutzlauf.mjs) oder das Zurückspielen einer Sicherung (sicherungen.mjs,
+   Wiederherstellungsschutz) löschen kann, hängt an genau einer Regel dieser
+   Tafel. Nur eine Regel mit Status „bestaetigt“ löscht — auch im Modus „an“.
+   Eine vorläufige Regel wird gerechnet, gezählt und berichtet („zurückgehalten“),
+   aber nicht ausgeführt.
+
+   Einstufung heute (Vorschlag W5, zu bestätigen durch den Betreiber,
+   docs/BETRIEB-SICHERUNG-KONZEPT.md Abschnitt 6):
+     bestaetigt  Die Frist stellt der Betrieb selbst ein (Verantwortlicher); die gesetzliche
+                 Mindestaufbewahrung steht als harte Untergrenze im Code (aufbewahrung.mjs) —
+                 Plandaten, Stammdaten, Gründe. Dazu: Vorlauf-Sicherungen (S-3, entschieden) und
+                 alte Kalender-Termine (feeddaten, ohne Zweck seit WP-24).
+     vorlaeufig  Frist ist eine Annahme oder eine Betreiberentscheidung ist offen — Rückgängig-Daten
+                 des Planers, In-App-Sicherungen (90 Tage, Ziel offen: Konzept S-1), Spur (30 Tage,
+                 Variante offen). Moduldaten und Modulprotokoll folgen ihrem Regelstatus
+                 (regelstatus.mjs, FN-32), heute vorläufig.
+
+   Rein: keine Ablage, keine Uhr (Stichtag kommt herein).
+   ========================================================================== */
+import { MODULDATEN_AUFBEWAHRUNG, MODULPROTOKOLL_FRIST } from "./branchenmodule.mjs";
+import { regelGeprueft } from "./regelstatus.mjs";
+
+export const LOESCHREGEL_STATUS = Object.freeze(["bestaetigt", "vorlaeufig"]);
+
+const regel = (/** @type {any} */ r) => Object.freeze(r);
+
+/**
+ * Die Tafel. `arten` nennt die Datenarten, die an der Regel hängen (für die Zählvorschau);
+ * `gesetzlich` die gesetzliche Mindestaufbewahrung (oder null); `wiederherstellung`, was nach dem
+ * Zurückspielen einer Sicherung geschieht.
+ */
+export const LOESCHREGELN = Object.freeze({
+  plandaten: regel({ regelId: "AUFB-PLAN-01", status: "bestaetigt",
+    arten: ["Plan-, Zeit- und Stempeldaten", "Änderungsvermerke", "eingefrorenes Ist und Lohnzeilen", "Abbilder veröffentlichter Planversionen"],
+    frist: "Frist des Betriebs (plandatenMonate), nie unter 24 Monaten",
+    gesetzlich: "§ 16 Abs. 2 ArbZG (Mehrarbeitsnachweise, 2 Jahre); § 17 Abs. 1 MiLoG in den Branchen des § 2a SchwarzArbG (2 Jahre)",
+    beleg: "Frist vom Betrieb eingestellt; Untergrenze PLANDATEN_MINDEST (aufbewahrung.mjs)",
+    wiederherstellung: "erneut angewandt (betriebWiederherstellen)" }),
+  stammdaten: regel({ regelId: "AUFB-STAMM-01", status: "bestaetigt",
+    arten: ["ausgeschiedene Personen (anonymisiert)"],
+    frist: "Frist des Betriebs (stammdatenMonate) nach Austritt",
+    gesetzlich: null,
+    beleg: "Frist vom Betrieb eingestellt; anonymisiert statt gelöscht, damit alte Pläne halten",
+    wiederherstellung: "erneut angewandt (betriebWiederherstellen)" }),
+  gruende: regel({ regelId: "AUFB-GRUND-01", status: "bestaetigt",
+    arten: ["Abwesenheitsgründe", "Standort-Ergebnisse an Stempeln", "Krankmeldungsfälle", "abgewiesene Stempel am Monatsabschluss"],
+    frist: "Frist des Betriebs (gruendeMonate)",
+    gesetzlich: null,
+    beleg: "Frist vom Betrieb eingestellt; Gesundheitsangaben (Art. 9 DSGVO) am kürzesten",
+    wiederherstellung: "erneut angewandt (betriebWiederherstellen)" }),
+  moduldaten: regel({ regelId: MODULDATEN_AUFBEWAHRUNG.regelId, status: "regelstatus", quelle: MODULDATEN_AUFBEWAHRUNG,
+    arten: ["Personenfelder der Branchenmodule"],
+    frist: `${MODULDATEN_AUFBEWAHRUNG.monate} Monate, nie unter der Plandatenfrist`,
+    gesetzlich: "§ 16 Abs. 2 ArbZG, § 17 Abs. 1 MiLoG entsprechend; § 21 BewachV fachlich offen",
+    beleg: "Regelstatus (regelstatus.mjs), FN-32",
+    wiederherstellung: "erneut angewandt, soweit geprüft" }),
+  modulprotokoll: regel({ regelId: MODULPROTOKOLL_FRIST.regelId, status: "regelstatus", quelle: MODULPROTOKOLL_FRIST,
+    arten: ["Modulprotokoll", "Bereichsprotokoll (Zuordnungen)"],
+    frist: `${MODULPROTOKOLL_FRIST.monate} Monate`,
+    gesetzlich: null,
+    beleg: "Regelstatus (regelstatus.mjs), FN-32",
+    wiederherstellung: "erneut angewandt, soweit geprüft" }),
+  planerRueckgaengig: regel({ regelId: "AUFB-PLANER-RUECK-01", status: "vorlaeufig",
+    arten: ["Rückgängig-Daten der Planvorschlag- und Verbessern-Übernahme"],
+    frist: "Monatsende + Nachfrist (planer-rueckgaengig.mjs)",
+    gesetzlich: null,
+    beleg: "Annahme, Betreiberentscheidung offen (planer-rueckgaengig.mjs)",
+    wiederherstellung: "nicht angewandt, solange vorläufig" }),
+  inAppSicherungen: regel({ regelId: "AUFB-INAPP-01", status: "vorlaeufig",
+    arten: ["In-App-Sicherungen (manuell, automatisch, vor Verlust, vor Wiederherstellung)"],
+    frist: "Plan SICHERUNGS_PLAN (20 neueste je Kontingent, täglich 14, wöchentlich und höchstens 90 Tage); Ziel offen (Konzept S-1)",
+    gesetzlich: null,
+    beleg: "Höchstalter nach Variante des Konzepts S-1 offen",
+    wiederherstellung: "–" }),
+  vorlauf: regel({ regelId: "AUFB-VORLAUF-01", status: "bestaetigt",
+    arten: ["Sicherungen vor dem Datenschutzlauf"],
+    frist: "7 Tage (VORLAUF_TAGE)",
+    gesetzlich: null,
+    beleg: "Betreiberentscheidung 2026-12-03, S-3",
+    wiederherstellung: "–" }),
+  feeddaten: regel({ regelId: "AUFB-FEEDDATEN-01", status: "bestaetigt",
+    arten: ["alte Kalender-Termine vom Gerät (feeddaten)"],
+    frist: "sofort — ohne Zweck seit WP-24",
+    gesetzlich: null,
+    beleg: "WP-24: nichts liest sie mehr (Art. 5 Abs. 1 lit. c, e DSGVO)",
+    wiederherstellung: "–" }),
+  spur: regel({ regelId: "AUFB-SPUR-01", status: "vorlaeufig",
+    arten: ["Spur (centric-spur, Zugriffsprotokoll)"],
+    frist: "30 Tage (SPUR_TAGE); Variante des Konzepts S-1 offen",
+    gesetzlich: null,
+    beleg: "Frist der Spur mit dem Konzept S-1 zu bestätigen",
+    wiederherstellung: "–" }),
+});
+
+/**
+ * Status einer Regel am Stichtag: „bestaetigt“ oder „vorlaeufig“. Unbekanntes ist vorläufig (fail-closed).
+ * @param {any} r  Eintrag der Tafel
+ * @param {string} [heute]  JJJJ-MM-TT
+ */
+export function regelStatus(r, heute) {
+  if (!r || typeof r !== "object") return "vorlaeufig";
+  if (r.status === "regelstatus") return regelGeprueft(r.quelle, { heute }) ? "bestaetigt" : "vorlaeufig";
+  return r.status === "bestaetigt" ? "bestaetigt" : "vorlaeufig";
+}
+
+/**
+ * Darf die Regel löschen? Fehlt sie in der Tafel → nein.
+ * @param {Record<string, any>} regeln
+ * @param {string} name
+ * @param {string} [heute]
+ */
+export function loeschtRegel(regeln, name, heute) {
+  return !!regeln && Object.prototype.hasOwnProperty.call(regeln, name) && regelStatus(regeln[name], heute) === "bestaetigt";
+}
+
+/**
+ * Die Sperren für aufbewahrung.mjs (vorschau/raeumen, Option `gesperrt`): Arten, deren Regel vorläufig ist.
+ * Moduldaten und Modulprotokoll sperrt aufbewahrung.mjs selbst nach ihrem Regelstatus.
+ * @param {Record<string, any>} regeln
+ * @param {string} [heute]
+ * @returns {Set<"plan"|"stamm"|"grund"|"planerRueckgaengig">}
+ */
+export function gesperrteArten(regeln, heute) {
+  /** @type {Set<any>} */
+  const s = new Set();
+  if (!loeschtRegel(regeln, "plandaten", heute)) s.add("plan");
+  if (!loeschtRegel(regeln, "stammdaten", heute)) s.add("stamm");
+  if (!loeschtRegel(regeln, "gruende", heute)) s.add("grund");
+  if (!loeschtRegel(regeln, "planerRueckgaengig", heute)) s.add("planerRueckgaengig");
+  return s;
+}
+
+/** Namen der Regeln, die am Stichtag vorläufig sind (für Vermerk und Bericht). */
+export function vorlaeufigeRegeln(regeln, heute) {
+  return Object.keys(regeln || {}).filter((n) => !loeschtRegel(regeln, n, heute)).sort();
+}
+
+/** Alle Regeln bestätigt — nur für Prüfungen und die Zählvorschau („was löschte der Lauf, wäre alles bestätigt?“). */
+export function alleBestaetigt(regeln = LOESCHREGELN) {
+  return Object.freeze(Object.fromEntries(Object.entries(regeln).map(([n, r]) => [n, Object.freeze({ ...r, status: "bestaetigt" })])));
+}

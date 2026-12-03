@@ -59,6 +59,7 @@ import { bereichsprotokollAnonymePseudonymisieren } from "./modulschreibwege.mjs
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { kontingent, sicherungAnlegen, betriebsSicherung, VORLAUF_DURCH, VORLAUF_TAGE } from "./sicherungen.mjs";
 import { protokoll, spurAufraeumen } from "./schutz.mjs";
+import { LOESCHREGELN, loeschtRegel, gesperrteArten, vorlaeufigeRegeln } from "./loeschregeln.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { bestaetigungEntfernen } from "./mailbestaetigung.mjs";
 
@@ -147,26 +148,33 @@ let laeuft = false;
 /**
  * Der tägliche Lauf.
  * @param {object} store  Ablage „centric"
- * @param {{ jetzt?: Date, spur?: boolean, modus?: string }} [o]  modus: aus | vorschau | an
+ * S-8: Gelöscht wird nur, was an einer bestätigten Regel hängt (loeschregeln.mjs); Vorläufiges wird gezählt und als
+ * zurückgehalten vermerkt (`zurueckgehalten`, `sicherungenZurueckgehalten`, `regelnVorlaeufig`). `regeln` nur für Prüfungen.
+ * @param {{ jetzt?: Date, spur?: boolean, modus?: string, regeln?: Record<string, any> }} [o]  modus: aus | vorschau | an
  */
-export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, modus = modusAusUmgebung() } = {}) {
+export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, modus = modusAusUmgebung(), regeln = LOESCHREGELN } = {}) {
   const vermerk = { zeit: jetzt.toISOString(), modus, uebersprungen: false, raeume: 0, geaendert: [],
     faellig: [], sicherungenGeloescht: 0, sicherungenFaellig: 0, sicherungenOhneAlter: 0,
     /* T-15: In-App-Sicherungen älter als SICHERUNGS_PLAN.hoechstalterTage (90) — gezählt in jedem Modus;
        davon behalten, weil sie zu den neuesten ihres Kontingents gehören. Nur Anzeige. */
     sicherungenAelterHoechstalter: 0, sicherungenAelterHoechstalterBehalten: 0,
-    feeddatenGeloescht: 0, feeddatenFaellig: 0, abbilderGeloescht: 0, abbilderFaellig: 0, fehler: [] };
+    feeddatenGeloescht: 0, feeddatenFaellig: 0, abbilderGeloescht: 0, abbilderFaellig: 0, fehler: [],
+    /* S-8: Regeln, die heute vorläufig sind; je Betrieb, was an ihnen hängt und deshalb bleibt. */
+    regelnVorlaeufig: vorlaeufigeRegeln(regeln, heuteBerlin(jetzt)), zurueckgehalten: [], sicherungenZurueckgehalten: 0,
+    feeddatenZurueckgehalten: 0, abbilderZurueckgehalten: 0 };
   if (modus === "aus") return { ...vermerk, uebersprungen: true };
   if (laeuft) return { ...vermerk, uebersprungen: true };
   laeuft = true;
   try {
-    return await lauf(store, { jetzt, spur, modus, vermerk });
+    return await lauf(store, { jetzt, spur, modus, vermerk, regeln });
   } finally { laeuft = false; }
 }
 
-async function lauf(store, { jetzt, spur, modus, vermerk }) {
+async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
   const heute = heuteBerlin(jetzt);
   const loeschen = modus === "an";
+  const gesperrt = gesperrteArten(regeln, heute);
+  const darf = (/** @type {string} */ n) => loeschtRegel(regeln, n, heute);
   let kerne = [];
   try { kerne = (await store.list({ prefix: "kern:" })).blobs.map((b) => b.key.slice("kern:".length)); }
   catch (e) { vermerk.fehler.push({ raum: null, grund: `Kerne: ${String((e && e.message) || e).slice(0, 160)}` }); }
@@ -191,7 +199,16 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
               mandanten.push(m);
               continue;
             }
-            const plan = vorschau(m, heute);
+            const plan = vorschau(m, heute, { gesperrt });
+            /* S-8: was nur an vorläufigen Regeln hängt — gezählt, nicht gelöscht. */
+            if (gesperrt.size) {
+              const frei = vorschau(m, heute);
+              const z = { raum, betrieb: m.id, planSumme: frei.planSumme - plan.planSumme, personen: frei.personen.length - plan.personen.length,
+                gruende: frei.gruende - plan.gruende, planerRueckgaengig: frei.planerRueckgaengig - plan.planerRueckgaengig };
+              if (z.planSumme + z.personen + z.gruende + z.planerRueckgaengig > 0) vermerk.zurueckgehalten.push(z);
+            }
+            if (plan.moduldatenZurueckgehalten || plan.modulprotokollZurueckgehalten)
+              vermerk.zurueckgehalten.push({ raum, betrieb: m.id, moduldaten: plan.moduldatenZurueckgehalten, modulprotokoll: plan.modulprotokollZurueckgehalten });
             if (plan.gesamt === 0) { mandanten.push(m); continue; }
             if (!loeschen) {
               const text = berichtstext(plan);
@@ -200,7 +217,7 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
               mandanten.push(m);
               continue;
             }
-            const geraeumt = raeumen(m, heute);
+            const geraeumt = raeumen(m, heute, { gesperrt });
             /* Anonymisierte Personen: Personenbezug im Bereichsprotokoll nur noch pseudonym (Art. 17, A4 bleibt). */
             const ps = bereichsprotokollAnonymePseudonymisieren(geraeumt.mandant);
             const mandant = ps.mandant, bericht = geraeumt.bericht;
@@ -255,7 +272,7 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
         /* Eigener Fehlerweg (Review W10 I-1): ein Fehler hier steht im Vermerk und hält die übrigen Schritte des Raums nicht auf. */
         try {
           await abbilderRaeumen(store, raum, g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : null,
-            heute, { loeschen, vermerk });
+            heute, { loeschen, vermerk, darf: darf("plandaten") });
         } catch (e) {
           vermerk.fehler.push({ raum, grund: `abbilder: ${String((e && e.message) || e).slice(0, 160)}` });
         }
@@ -266,7 +283,13 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
           const meta = await store.getMetadata(b.key).catch(() => null);
           eintraege.push({ key: b.key, marke: b.key.split(":").pop(), meta: (meta && meta.metadata) || {} });
         }
-        const plan = sicherungsPlan(eintraege, jetzt);
+        const plan0 = sicherungsPlan(eintraege, jetzt);
+        /* S-8: Vorlaufkopien nach ihrer Regel (S-3), alle übrigen nach der Regel der In-App-Sicherungen. */
+        const istVorlauf = new Set(eintraege.filter((e) => kontingent(e.meta) === "vorlauf").map((e) => e.key));
+        const erlaubt = (/** @type {string} */ k) => darf(istVorlauf.has(k) ? "vorlauf" : "inAppSicherungen");
+        const zurueck = plan0.weg.filter((k) => !erlaubt(k));
+        vermerk.sicherungenZurueckgehalten += zurueck.length;
+        const plan = { ...plan0, weg: plan0.weg.filter(erlaubt) };
         vermerk.sicherungenOhneAlter += plan.ohneAlter.length;
         vermerk.sicherungenAelterHoechstalter += plan.aelterAlsHoechstalter.length;
         vermerk.sicherungenAelterHoechstalterBehalten += plan.behaltenTrotzAlter.length;
@@ -290,10 +313,10 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
         Termine und legte sie hier ab — mit der Art der Abwesenheit im Klartext (auch „Krank“). Seit
         WP-24 rechnet der Feed live aus dem Bestand; diese Einträge liest und schreibt nichts mehr. Sie
         haben keinen Zweck mehr (Art. 5 Abs. 1 lit. c, e DSGVO). Vorschau: nur zählen; an: löschen. */
-  await feeddatenRaeumen(store, { loeschen, vermerk });
+  await feeddatenRaeumen(store, { loeschen: loeschen && darf("feeddaten"), vermerk, zurueckhalten: loeschen && !darf("feeddaten") });
 
-  /* 4. Spur nach 30 Tagen — nur, wenn der Lauf eingeschaltet ist. */
-  if (spur && loeschen) await spurAufraeumen();
+  /* 4. Spur nach 30 Tagen — nur, wenn der Lauf eingeschaltet und ihre Regel bestätigt ist (S-8). */
+  if (spur && loeschen && darf("spur")) await spurAufraeumen();
 
   try { await store.setJSON(VERMERK, vermerk); } catch { /* der Lauf darf daran nicht scheitern */ }
   return vermerk;
@@ -301,7 +324,7 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
 
 /** feeddaten:* zählen (Vorschau) oder löschen (an). Ein Fehler beim Auflisten oder Löschen wird gemeldet, nie verschluckt. */
 /** Abbilder eines Raums nach Frist räumen (P18-6). Ohne lesbaren Bestand: nichts (fail-closed). */
-async function abbilderRaeumen(store, raum, mandanten, heute, { loeschen, vermerk }) {
+async function abbilderRaeumen(store, raum, mandanten, heute, { loeschen, vermerk, darf = true }) {
   if (!mandanten) return;
   const { blobs } = await store.list({ prefix: `veroeffentlicht:${raum}:` });
   if (!blobs.length) return;
@@ -316,12 +339,12 @@ async function abbilderRaeumen(store, raum, mandanten, heute, { loeschen, vermer
     const ende = new Date(Date.UTC(j, mo, 0)).toISOString().slice(0, 10);
     if (ende < stichtage(m, heute).plan) weg.push(b.key);
   }
-  if (!loeschen) { vermerk.abbilderFaellig += weg.length; return; }
+  if (!loeschen || !darf) { vermerk.abbilderFaellig += weg.length; if (loeschen) vermerk.abbilderZurueckgehalten += weg.length; return; }
   for (const k of weg) { await store.delete(k); vermerk.abbilderGeloescht += 1; }
   if (weg.length) await protokoll("loeschlauf", "system", "erfolg", `${raum}: ${weg.length} Abbild(er) veröffentlichter Planversionen entfernt`);
 }
 
-export async function feeddatenRaeumen(store, { loeschen, vermerk }) {
+export async function feeddatenRaeumen(store, { loeschen, vermerk, zurueckhalten = false }) {
   let schluessel = [];
   try { schluessel = (await store.list({ prefix: "feeddaten:" })).blobs.map((b) => b.key); }
   catch (e) {
@@ -331,6 +354,7 @@ export async function feeddatenRaeumen(store, { loeschen, vermerk }) {
   if (!schluessel.length) return;
   if (!loeschen) {
     vermerk.feeddatenFaellig += schluessel.length;
+    if (zurueckhalten) vermerk.feeddatenZurueckgehalten += schluessel.length;
     await protokoll("loeschlauf", "system", "vorschau", `${schluessel.length} alte Kalender-Termine (feeddaten) fällig`);
     return;
   }
