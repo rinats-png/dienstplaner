@@ -3196,9 +3196,9 @@ async function behandeln(req, context, ctx) {
         return { ...r, mandant: zurueck };
       };
       const rechnenRoh = (m) => (aktionM === "abschliessen"
-        ? abschliessen(m, rumpfM, werM, new Date(), idM, heuteBerlin())
-        : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM,
-          { zweiteFreigabe: zweiteFreigabeAn(), freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) })
+        ? abschliessen(m, rumpfM, werM, new Date(), idM, heuteBerlin(),
+          zweiteFreigabeAn() ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {})
+        : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM, { zweiteFreigabe: zweiteFreigabeAn() })
           : aktionM === "lohnexport-freigeben" ? lohnexportFreigeben(m, rumpfM, werM, new Date(), idM)
           : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM, { storno: stornoAn() })
             : aktionM === "korrektur-freigeben" ? korrekturFreigeben(m, rumpfM, werM, new Date(), idM, heuteBerlin())

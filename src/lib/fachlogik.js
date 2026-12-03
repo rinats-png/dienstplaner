@@ -3691,6 +3691,10 @@ export function freezeZeilen(m, ym) {
   if (h.vormonatGeaendert.length) aus.push(`ACHTUNG: Vormonat nach dem Abschluss geändert (${h.vormonatGeaendert.map(monatText).join(", ")}) — `
     + "wiederöffnet und neu abgeschlossen. Das Konto (Mehrarbeit) dieses Monats ist der Stand vor der Änderung und damit veraltet; "
     + "der Lohnexport lässt sich nur mit ausdrücklicher Begründung bestätigen.", "");
+  /* W10 L-37 (b): mit Mehrarbeit als Zuwachs (Ist − Soll des Monats) steht eine Änderung des Übertrags nicht im Zuwachs —
+     nicht sperrender Hinweis mit Δ je Person; kz bleibt, wie es ist. */
+  if (h.uebertragGeaendert.length && mehrarbeitForm(m, ym) === "zuwachs") aus.push("HINWEIS: Mehrarbeit als Zuwachs (Ist − Soll des Monats):",
+    ...h.uebertragGeaendert.map((x) => `${name(x)}: Übertrag geändert: Δ ${Number(x.ue) - Number(x.vorher) > 0 ? "+" : ""}${zahl(Number(x.ue) - Number(x.vorher))} h nicht im Zuwachs`), "");
   if (h.uebertragGeaendert.length) {
     const seit = [...new Set(h.uebertragGeaendert.map((x) => x.seit))].sort();
     for (const s of seit) aus.push(`HINWEIS: Übertrag seit ${monatText(s)} geändert — der Übertrag hat keinen Jahresbezug; `

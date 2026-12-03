@@ -427,7 +427,7 @@ const werForm = (w) => ({ personId: w && w.personId !== undefined ? w.personId :
  * Einen vergangenen Monat abschließen.
  * @param {any} m gespeicherter Betrieb
  * @param {{monat?: string, grund?: string, trotzPrueffaellen?: boolean}} r
- * @param {{vorschau?: boolean}} [opt]  NUR intern (korrekturFreigeben) — nie aus dem Rumpf einer Anfrage
+ * @param {{vorschau?: boolean, freigabeBerechtigte?: string[]}} [opt]  NUR intern (korrekturFreigeben) — nie aus dem Rumpf einer Anfrage
  * @param {{personId: any, name?: string|null, rolle?: string|null}} wer
  * @param {Date} jetzt
  * @param {string} id Kennung des Verlaufseintrags
@@ -483,6 +483,10 @@ export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
      ein erneutes Abschließen nach dem Wiederöffnen ist ein anderer Stand, auch bei gleicher Prüfsumme. */
   const eintrag = { ...(alt || {}), abgeschlossen: true, am: ereignis.am, wer: ereignis.wer, abdruck, stand: id,
     schema: FREEZE_SCHEMA, revision: Number.isInteger(alt && alt.revision) ? alt.revision : 1, verlauf: [...verlauf, ereignis] };
+  /* W9-Lohn 5 / W10 M-15: die Freigabeberechtigten zum Abschluss (nur mit dem Schalter übergeben) — Grundlage des
+     Ausnahmewegs „ohne zweite Freigabe“. Ohne Übergabe keine (auch keine alte) Liste. */
+  if (Array.isArray(opt && opt.freigabeBerechtigte)) eintrag.freigabeBerechtigte = opt.freigabeBerechtigte.map(String);
+  else delete eintrag.freigabeBerechtigte;
   const mandantNeu = { ...mitIst, [ABSCHLUSS_FELD]: { ...(objekt(m[ABSCHLUSS_FELD]) ? m[ABSCHLUSS_FELD] : {}), [monat]: eintrag } };
   /* Korrekturrevision (WP-16c): Differenz der Lohnzeilen zur exportierten Revision. Lohnrelevant (nicht leer) ⇒ der Abschluss
      braucht die Freigabe einer zweiten Person für genau diese Differenz und diesen Ist-Stand; ohne sie wird nichts geschlossen. */
@@ -637,10 +641,10 @@ export function lohnexportFreigeben(m, r, wer, jetzt, id) {
 /**
  * Den Lohnexport eines abgeschlossenen Monats bestätigen — siehe oben. W9-Lohn 5: mit `opt.zweiteFreigabe` braucht der
  * erste Export (Revision 1) die passende Freigabe einer ANDEREN Person (lohnexportFreigeben).
- * Ausnahmeweg (§5, Koordination): Ist `wer` laut `opt.freigabeBerechtigte` (vom Server gezählt: org.edit, nicht
- * ausgetreten, nicht anonymisiert) die EINZIGE freigabeberechtigte Person, bestätigt sie selbst — nur mit
+ * Ausnahmeweg (§5, Koordination): Ist `wer` laut der beim Abschluss festgehaltenen Liste `freigabeBerechtigte` (vom
+ * Server gezählt: org.edit, nicht ausgetreten, nicht anonymisiert; W10 M-15) die EINZIGE freigabeberechtigte Person, bestätigt sie selbst — nur mit
  * `ohneZweiteFreigabe: true` und einer Begründung (OHNE_ZWEITE_FREIGABE_GRUND); Vermerk am Export und im Verlauf.
- * @param {{zweiteFreigabe?: boolean, freigabeBerechtigte?: string[]}} [opt]
+ * @param {{zweiteFreigabe?: boolean}} [opt]
  */
 export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
   const g = exportStandGeprueft(m, r);
@@ -650,7 +654,9 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
   let freigabe = null, ohneZweite = null;
   if (opt.zweiteFreigabe === true && revision === 1 && x.ohneZweiteFreigabe === true) {
     const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
-    const liste = Array.isArray(opt.freigabeBerechtigte) ? opt.freigabeBerechtigte.map(String) : [];
+    /* W10 M-15: gezählt wird gegen die beim Abschluss festgehaltene Liste — ein Austritt oder eine Anonymisierung danach
+       zählt nicht; ohne Liste (Abschluss vor dem Schalter) kein Ausnahmeweg. */
+    const liste = Array.isArray(alt.freigabeBerechtigte) ? alt.freigabeBerechtigte.map(String) : [];
     if (ich === null || liste.length !== 1 || liste[0] !== ich)
       return { status: 409, code: ZWEITE_FREIGABE_MOEGLICH,
         grund: "Ohne zweite Freigabe bestätigt nur die einzige freigabeberechtigte Person des Betriebs. Hier gibt es eine weitere — bitte von ihr freigeben lassen." };

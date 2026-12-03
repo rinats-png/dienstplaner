@@ -279,8 +279,30 @@ describe("W9-Lohn 3 Nachtrag: Zuwachs = Ist − Soll des Monats", { timeout: 180
       expect(feb.kz).toBe(r2(feb.ig - feb.s));
       expect((F.datevHinweise(n, FEB).zuwachsFehlt || []).map((x) => x.personId)).not.toContain("a1");
       kz[neuUe] = feb.kz;
+      /* W10 L-37 (b): nicht sperrender Hinweis mit Δ — kz bleibt unverändert. */
+      const FL = await import("../src/lib/fachlogik.js");
+      const text = FL.lohnausgabeText(await (async () => { const t2 = await token("l1", raum); return (await anfrage("bestand", { methode: "GET", token: t2 })).bestand.mandanten[0]; })(), FEB);
+      if (neuUe === 50) expect(text).not.toContain("Übertrag geändert");
+      else {
+        expect(F.datevHinweise(n, FEB).uebertragGeaendert).toEqual([expect.objectContaining({ personId: "a1", ue: 80, vorher: 50, seit: JAN })]);
+        expect(text).toMatch(/Übertrag geändert: Δ \+?30(,0)? h nicht im Zuwachs/);
+      }
     }
     expect(kz[80]).toBe(kz[50]);
+  });
+
+  it("W10 L-37 (a): ohne Soll (keine Wochenstunden) → kz null, keine Zeile, zuwachsFehlt nennt die Person", async () => {
+    process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL = "true";
+    const m = mitZuwachs(betrieb());
+    m.personen = m.personen.map((p) => (p.id === "a1" ? { ...p, wochenstunden: undefined } : p));
+    const raum = "w9-zuwachs-ohne-soll";
+    await raumMit(raum, m);
+    const tL = await token("l1", raum);
+    expect((await anfrage("monatsabschluss", { token: tL, rumpf: { aktion: "abschliessen", monat: OKT, trotzPrueffaellen: true } })).status).toBe(200);
+    const n = await mandant(raum);
+    expect(n.istEingefroren[`a1|${OKT}`].kz).toBeNull();
+    expect((F.datevAusFreeze(n, OKT) || []).filter((z) => z.personalnummer === "P4" && z.lohnart === "1200")).toEqual([]);
+    expect(F.datevHinweise(n, OKT).zuwachsFehlt.map((x) => x.personId)).toEqual(["a1"]);
   });
 
   it("offener Vormonat: kz = ig − s statt Prüffall", () => {
@@ -550,6 +572,57 @@ describe("W9-Lohn 5 Nachtrag: einzige freigabeberechtigte Person", { timeout: 18
     await allein(raum, mitL2((p) => ({ ...p, rolle: "planer" })));
     const tP = await token("p1", raum);
     expect((await post(tP, { aktion: "lohnexport", ...(await stand(tP)), ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: GRUND })).status).toBe(403);
+  });
+
+  it("W10 M-15: die Probe — l1 setzt per PUT den Austritt von l2 (403) und bestätigt dann ohne zweite Freigabe (409)", async () => {
+    process.env.CENTRIC_LOHN_ZWEITE_FREIGABE = "true";
+    const raum = "w9-allein-probe";
+    const { tL1, s } = await allein(raum, betrieb());
+    const g = await anfrage("bestand", { methode: "GET", token: tL1 });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === "l2" ? { ...p, austritt: "2026-10-01" } : p));
+    const put = await anfrage("bestand", { methode: "PUT", token: tL1, rumpf: { bestand: b, etag: g.etag } });
+    expect(put.status, put.roh).toBe(403);
+    expect((await mandant(raum)).personen.find((p) => p.id === "l2").austritt).toBe(g.bestand.mandanten[0].personen.find((p) => p.id === "l2").austritt ?? null);
+    const r = await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: GRUND });
+    expect([r.status, r.code]).toEqual([409, "ZWEITE_FREIGABE_MOEGLICH"]);
+  });
+
+  it("W10 M-15: gezählt wird gegen die Liste beim Abschluss — ein Austritt danach zählt nicht", async () => {
+    process.env.CENTRIC_LOHN_ZWEITE_FREIGABE = "true";
+    const raum = "w9-allein-danach";
+    const { tL1, s } = await allein(raum, betrieb());
+    const m = await mandant(raum);
+    expect(m.monatsabschluss[OKT].freigabeBerechtigte).toEqual(["l1", "l2"]);
+    /* Austritt auf anderem Weg (etwa durch den Betreiber) nach dem Abschluss */
+    m.personen = m.personen.map((p) => (p.id === "l2" ? { ...p, austritt: "2026-10-01", anonym: true } : p));
+    await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [m] }, { durch: "Pruefung" });
+    const r = await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: GRUND });
+    expect([r.status, r.code]).toEqual([409, "ZWEITE_FREIGABE_MOEGLICH"]);
+  });
+
+  it("W10 M-15: ohne festgehaltene Liste (Abschluss vor dem Schalter) kein Ausnahmeweg", async () => {
+    const raum = "w9-allein-ohne-liste";
+    const { tL1, s } = await allein(raum, mitL2((p) => ({ ...p, rolle: "planer" })));
+    expect((await mandant(raum)).monatsabschluss[OKT].freigabeBerechtigte).toBeUndefined();
+    process.env.CENTRIC_LOHN_ZWEITE_FREIGABE = "true";
+    const r = await post(tL1, { aktion: "lohnexport", ...s, ...TROTZ, ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: GRUND });
+    expect([r.status, r.code]).toEqual([409, "ZWEITE_FREIGABE_MOEGLICH"]);
+  });
+
+  it("W10 M-15: Rang — Austritt und Anonymisierung gleich- oder höherrangiger Personen nur von oben", async () => {
+    const { pruefeRollenwechsel } = await import("../server/lib/rollenvergabe.mjs");
+    const alt = [{ id: "l1", rolle: "leitung" }, { id: "l2", rolle: "leitung" }, { id: "p1", rolle: "planer" }, { id: "a1", rolle: "mitarbeiter" }];
+    const mit = (id, f) => alt.map((p) => (p.id === id ? { ...p, ...f } : p));
+    expect(pruefeRollenwechsel(alt, mit("l2", { austritt: "2026-10-01" }), "leitung").ok).toBe(false);
+    expect(pruefeRollenwechsel(alt, mit("l2", { anonym: true }), "leitung").ok).toBe(false);
+    expect(pruefeRollenwechsel(alt, mit("l1", { austritt: "2026-10-01" }), "leitung").ok).toBe(false);
+    expect(pruefeRollenwechsel(alt, mit("l2", { austritt: "2026-10-01" }), "planer").ok).toBe(false);
+    expect(pruefeRollenwechsel(alt, mit("p1", { austritt: "2026-10-01" }), "planer").ok).toBe(false);
+    expect(pruefeRollenwechsel(alt, mit("p1", { austritt: "2026-10-01" }), "leitung").ok).toBe(true);
+    expect(pruefeRollenwechsel(alt, mit("a1", { anonym: true }), "leitung").ok).toBe(true);
+    expect(pruefeRollenwechsel(alt, mit("l2", { austritt: "2026-10-01" }), "betreiber").ok).toBe(true);
+    expect(pruefeRollenwechsel(alt, mit("l2", { telefon: "0" }), "leitung").ok).toBe(true);
   });
 
   it("Schalter aus: die Angabe ändert nichts — kein Vermerk", async () => {
