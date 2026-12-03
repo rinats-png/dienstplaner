@@ -39,7 +39,7 @@ import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenA
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
 import { personalnummerKonflikt, personalnummerText } from "../lib/personalnummer.mjs";
-import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER } from "../lib/regelwerk.mjs";
+import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER, eintragFestFehler } from "../lib/regelwerk.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
 import { stempelZiel, geplanterDienst, heuteBerlin, uhrzeitBerlin, startZuordenbar, tagePlus,
   offenSeitMinuten, langerDienstGrenze, stempelEreignis, ereignisFinden, OFFLINE_PRUEF_MARKIERUNGEN,
@@ -1953,7 +1953,9 @@ async function behandeln(req, context, ctx) {
         if (zuSchreiben.verweigert) {
           await protokoll("schreiben", ks, "abgewiesen", zuSchreiben.verweigert, wer);
           /* Stabiler Code, wo die Rechtekette einen setzt (Schichtmodelle: SCHICHTMODELL_…); sonst wie bisher ohne. */
-          return antwort({ fehler: zuSchreiben.code === REGEL_SPERRE_CODE ? REGEL_SPERRE_FEHLER : "Keine Schreibberechtigung.",
+          /* W1-Livelauf: ein fester Eintrag (Übergabe, Dienstbuch) ist kein Rechtefehler — eigener `fehler`, Code bleibt. */
+          return antwort({ fehler: zuSchreiben.code === REGEL_SPERRE_CODE ? REGEL_SPERRE_FEHLER
+            : eintragFestFehler(zuSchreiben.code) || "Keine Schreibberechtigung.",
             text: zuSchreiben.verweigert, ...(typeof zuSchreiben.code === "string" ? { code: zuSchreiben.code } : {}) }, 403);
         }
         /* MODINERT-L4 (Audit Modul-inert 2026-11-24, G9): `rechnungen` übernimmt die Rechtezusammenführung für den

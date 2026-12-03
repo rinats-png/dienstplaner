@@ -223,6 +223,11 @@ button.th-k{cursor:pointer;}
 /* Woche/Monat: der Umschalter (.seg) trägt W4s globale Form nach der Referenz (src/v4/app-stil.js); hier nichts Eigenes. */
 /* Planfläche: Filterleiste in der Karte über dem Raster (Referenz 08), Abstand wie die Kopfzeile der Planfläche. */
 .mk-raster > .filterleiste{padding:16px 20px 6px; margin:0;}
+/* Design-Abgleich 08 (W3): die Kopfzeile der Planfläche kompakt in einer Zeile wie die Referenz — Suche und Dienstart als
+   Pillen in Kopfzeilenhöhe, die Dienstartwahl nur so breit wie ihr Text (vorher volle Breite, Schalter darunter). */
+.mk-raster > .filterleiste .suchfeld{flex:0 1 280px;}
+.mk-raster > .filterleiste .suchfeld .inp, .mk-raster > .filterleiste .sel{height:36px; min-height:36px; font-size:13px;}
+.mk-raster > .filterleiste .sel{width:auto; flex:none; border-radius:var(--v4-r-pille); padding-top:0; padding-bottom:0;}
 .mk-raster{margin:0 0 16px;}
 .mk-besetzung{font-weight:600;}
 

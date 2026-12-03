@@ -29,6 +29,15 @@ import { NichtGespeichert, Offlineleiste, SPEICHERLAGE } from "../src/ansichten/
 import { TeilwegLeiste } from "../src/ansichten/teilkonflikt.jsx";
 import { V4_RADIEN } from "../src/v4/tokens.js";
 import { ohneW2Nachtrag } from "./w2-nachtrag.mjs";   // W2 Befund 5 (Lage „regel“), bewusste Abweichung
+/** Bewusste Abweichung (W3, W1-Livelauf 2026-12-03, Auftrag des Koordinators wie W2-Befund 5): genau ein Eintrag
+ *  „eintragFest“ in SPEICHERLAGE (403 UEBERGABE_UNVERAENDERLICH / DIENSTBUCH_…: der Eintrag ist fest, nicht die Rolle).
+ *  Reine Daten (Titel, Text, verwerfen), kein Markup, kein Stil. Das Paar [neu, alt] wird vor dem W2-Nachtrag wörtlich
+ *  zurückgenommen (genau einmal). Inhalt: pruefungen/bereich-dienstbuch-uebergaben.test.js. */
+const NACHTRAG_W3_LAGE = JSON.parse(readFileSync(new URL("./fixtures/speicherlage-w3-nachtrag.json", import.meta.url), "utf8"));
+const ohneW3Lage = (datei, t) => (datei !== "src/ansichten/speicherlage.jsx" ? t : NACHTRAG_W3_LAGE.reduce((x, [neu, alt]) => {
+  if (x.split(neu).length !== 2) throw new Error(`W3-Nachtrag in ${datei} nicht genau einmal`);
+  return x.replace(neu, () => alt);
+}, t));
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE }
   from "./v4-radiusstufen.mjs";
 
@@ -65,7 +74,7 @@ const ATTRIBUTE_BASIS = {
 function rueckgerechnet(datei, tabelle = SPEICHERLAGE_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  const text = ohneW2Nachtrag(datei, lies(datei)).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const text = ohneW2Nachtrag(datei, ohneW3Lage(datei, lies(datei))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const st = stellen[i++];
     return st && st.stufe === stufe ? `borderRadius: ${st.alt}` : m;   // Fehler fällt über die Prüfsumme auf
   });
