@@ -20,6 +20,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
+import { abloesebuchWirksam } from "./hilfen/abloesebuch-wirksam.mjs";
 
 const LIMIT = 120000;
 const WIRT = "127.0.0.1:3000";
@@ -109,6 +110,12 @@ afterAll(async () => {
 const FALL_UNBEKANNT = "F-AAAAAAAAAAAAAAAA";
 const freigabeVersuch = (name, code) => anmelden({ zugangscode: Z[name], zweifaktorAktion: "verlust-freigeben",
   zweifaktor: code, fall: FALL_UNBEKANNT, verfahren: "persoenlich", personalnummer: "PN-tx" });
+
+/* Z10 (W27): Der Verlustweg öffnet nur mit wirksamem Ablösebuch (CENTRIC_ABLOESEBUCH=true, gebunden, prüfbar) —
+   hier wie im Betrieb hergestellt (hilfen/abloesebuch-wirksam.mjs). */
+let abloesebuchProbe;
+beforeAll(async () => { abloesebuchProbe = await abloesebuchWirksam({ laden, wurzel }); });
+afterAll(async () => { if (abloesebuchProbe) await abloesebuchProbe.aufraeumen(); });
 
 describe("S1: ein Ratebudget je Faktor — Anmeldung und Freigabe zählen gemeinsam", () => {
   it("nach fünf falschen Codes bei der Anmeldung bremst auch die Freigabe (kein zweites Budget)", async () => {

@@ -21,7 +21,7 @@ import { erstleitungAusstellen, erstleitungVermerk, erstleitungEingerichtet, ers
 import { verwalterPruefen, verwalterAnlegen, verwalterListe, verwalterSperren, verwalterAktiv,
   verwalterZweifaktorIrgendwo, VerwalterBuchFehler }
   from "../lib/verwalter.mjs";
-import { zweifaktorStand, zweifaktorBeginnen, zweifaktorBestaetigen, zweifaktorPruefen,
+import { abloesebuchWirksam, zweifaktorStand, zweifaktorBeginnen, zweifaktorBestaetigen, zweifaktorPruefen,
   zweifaktorAbschalten, nachweisAusstellen, zweifaktorMoeglich, wiederherstellungNeu } from "../lib/zweifaktor.mjs";
 
 /* ==========================================================================
@@ -401,15 +401,32 @@ export default async (req) => {
     const mailweg = smtp === "konfiguriert" || (gesetzt("RESEND_API_KEY") && !!absender && !sandbox);
     const schalterAn = { registrierung: process.env.CENTRIC_PUBLIC_REGISTRATION === "true",
       kontowiederherstellung: (process.env.CENTRIC_KONTOWIEDERHERSTELLUNG || "").trim() === "1" };
+    /* Z10 (W27, Low-1): dieselbe Prüfung wie der Weg (kontowiederherstellung-zugang.mjs): Schalter UND wirksames
+       Ablösebuch (gebunden, jetzt prüfbar). Nur lesend — kein Fall, kein Bucheintrag. */
+    const abloesebuchAn = process.env.CENTRIC_ABLOESEBUCH === "true";
+    let z10Buch = "aus";
+    if (schalterAn.kontowiederherstellung && abloesebuchAn) {
+      try { z10Buch = await abloesebuchWirksam(s0); } catch { z10Buch = "buch"; }
+    }
     const betriebsbereit = {
       mailweg,
       registrierung: { schalterAn: schalterAn.registrierung, betriebsbereit: schalterAn.registrierung && mailweg },
-      kontowiederherstellung: { schalterAn: schalterAn.kontowiederherstellung, betriebsbereit: schalterAn.kontowiederherstellung && mailweg },
+      /* Z10 (W27): ohne wirksames Ablösebuch (CENTRIC_ABLOESEBUCH=true) bleibt der Verlustweg geschlossen (fail-closed). */
+      kontowiederherstellung: { schalterAn: schalterAn.kontowiederherstellung,
+        betriebsbereit: schalterAn.kontowiederherstellung && mailweg && abloesebuchAn && z10Buch === "ok" },
     };
     if (schalterAn.registrierung && !mailweg)
       warnungen.push("Die öffentliche Registrierung ist eingeschaltet, aber der Mailweg funktioniert nicht (SMTP oder RESEND_API_KEY mit eigener Absenderadresse fehlt): nicht betriebsbereit.");
     if (schalterAn.kontowiederherstellung && !mailweg)
       warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber der Mailweg funktioniert nicht: nicht betriebsbereit.");
+    if (schalterAn.kontowiederherstellung && !abloesebuchAn)
+      warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber CENTRIC_ABLOESEBUCH=true fehlt: der Verlustweg bleibt geschlossen.");
+    else if (schalterAn.kontowiederherstellung && z10Buch === "aus")
+      warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber das Ablösebuch ist nicht gebunden (NODE_ENV nicht production?): "
+        + "der Verlustweg bleibt geschlossen (403).");
+    else if (schalterAn.kontowiederherstellung && z10Buch === "buch")
+      warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber das Ablösebuch ist nicht prüfbar (Buch, Siegel, Rücksprung oder "
+        + "CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS): der Verlustweg antwortet 503.");
     /* P2-27 (Variante B): Planwirkung nur mit gültigem Stichtag — sonst wirkt der Schalter nicht (fail-closed). */
     if (schichtmodellWirkungAn() && schichtmodellWirkungAb() === null)
       warnungen.push(schichtmodellWirkungAbRoh() === null

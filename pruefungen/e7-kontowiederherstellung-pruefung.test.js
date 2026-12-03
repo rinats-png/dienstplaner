@@ -27,6 +27,7 @@ import { mkdtemp, rm, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
+import { abloesebuchWirksam } from "./hilfen/abloesebuch-wirksam.mjs";
 
 vi.mock("../server/lib/post.mjs", async (original) => {
   const m = await original();
@@ -170,6 +171,12 @@ afterAll(async () => {
 });
 beforeEach(async () => { await ZR.hintergrundAbwarten(); post = []; postVerhalten = "ok"; });
 
+/* Z10 (W27): Der Verlustweg öffnet nur mit wirksamem Ablösebuch (CENTRIC_ABLOESEBUCH=true, gebunden, prüfbar) —
+   hier wie im Betrieb hergestellt (hilfen/abloesebuch-wirksam.mjs). */
+let abloesebuchProbe;
+beforeAll(async () => { abloesebuchProbe = await abloesebuchWirksam({ laden, wurzel }); });
+afterAll(async () => { if (abloesebuchProbe) await abloesebuchProbe.aufraeumen(); });
+
 describe("E-7 K1: Kanäle des Trägers — Mandantentrennung und bestätigte Adresse", () => {
   it("nur das aktive, bestätigte, ungesperrte Konto derselben Person im selben Mandanten/Betrieb", async () => {
     const k = await VB.kanaeleDesTraegers(laden(), { raum: RAUM, mandantId: "m1", betrieb: 0, person: "p1" });
@@ -255,9 +262,12 @@ describe("E-7 K4: Grenzwert I.12 — Bremse des Eröffnens je Herkunft", () => {
 describe("E-7 K5: Schalter nur bei genau „1“", () => {
   it("„1“ mit Leerzeichen gilt (trim), „01“, „1.0“, „yes“ nicht", async () => {
     const { verlustwegAn } = await import("../server/lib/kontowiederherstellung-zugang.mjs");
-    expect(verlustwegAn({ CENTRIC_KONTOWIEDERHERSTELLUNG: "1" })).toBe(true);
-    expect(verlustwegAn({ CENTRIC_KONTOWIEDERHERSTELLUNG: " 1 " })).toBe(true);
-    for (const w of ["01", "1.0", "yes", "true", "", undefined]) expect(verlustwegAn({ CENTRIC_KONTOWIEDERHERSTELLUNG: w })).toBe(false);
+    /* Z10 (W27): zusätzlich nur mit CENTRIC_ABLOESEBUCH=true (z10-nachweis.test.js). */
+    const AB = { CENTRIC_ABLOESEBUCH: "true" };
+    expect(verlustwegAn({ ...AB, CENTRIC_KONTOWIEDERHERSTELLUNG: "1" })).toBe(true);
+    expect(verlustwegAn({ ...AB, CENTRIC_KONTOWIEDERHERSTELLUNG: " 1 " })).toBe(true);
+    for (const w of ["01", "1.0", "yes", "true", "", undefined]) expect(verlustwegAn({ ...AB, CENTRIC_KONTOWIEDERHERSTELLUNG: w })).toBe(false);
+    expect(verlustwegAn({ CENTRIC_KONTOWIEDERHERSTELLUNG: "1" })).toBe(false);
   });
 });
 
