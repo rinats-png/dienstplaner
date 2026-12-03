@@ -582,6 +582,25 @@ describe("M. M-6 (W10 zu d47ced57): je Betrieb fail-closed, erster Beobachtungst
     expect((await B.bestandLesenStreng(store, raum)).bestand.mandanten.map((x) => x[FELD])).toEqual(["2027-04-01", "2027-04-01"]);
   });
 
+  it("L-16: Altbestand ohne Kern (bestand:<raum>) — ein mitgeschriebenes Feld wird nicht übernommen, berechnet aus dem Altbestand", async () => {
+    const store = A.getStore({ name: "centric", consistency: "strong" });
+    const raum = "e9m-altbestand";
+    /* Unzerlegter Altbestand: Mai 2027 freigegeben, kein Feld. */
+    await store.setJSON(`bestand:${raum}`, { mandanten: [mit("b1", { freigaben: { "2027-05": { stand: 1 } } })] });
+    wirksam(true);
+    SW.wirkungsbeginnHeuteSetzen(() => "2026-12-03");
+    /* Erster Schreibvorgang (Übernahme des Altbestands) bringt einen erfundenen Wert mit. */
+    const e = await B.bestandSchreiben(store, raum, { mandanten: [mit("b1", { freigaben: { "2027-05": { stand: 1 } }, [FELD]: "2027-01-01" })] }, { durch: "P" });
+    expect(e.ok).toBe(true);
+    expect((await B.bestandLesenStreng(store, raum)).bestand.mandanten[0][FELD]).toBe("2027-06-01");
+    /* Wirkung aus: ein mitgeschriebener Wert in einen Altbestand entsteht nie. */
+    wirksam(false);
+    const raum2 = "e9m-altbestand-aus";
+    await store.setJSON(`bestand:${raum2}`, { mandanten: [mit("b1", {})] });
+    await B.bestandSchreiben(store, raum2, { mandanten: [mit("b1", { [FELD]: "2027-01-01" })] }, { durch: "P" });
+    expect(FELD in (await B.bestandLesenStreng(store, raum2)).bestand.mandanten[0]).toBe(false);
+  });
+
   it("GET /api/bestand beobachtet vor dem Lesen; die Antwort nennt nur einen festgeschriebenen Beginn (sonst null)", async () => {
     const daten = await readFile(path.resolve(import.meta.dirname, "../server/funktionen/daten.mjs"), "utf8");
     expect(daten).toMatch(/await wirkungsbeginnBeobachtenEinmal\(/);
