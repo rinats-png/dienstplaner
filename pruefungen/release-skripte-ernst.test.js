@@ -26,7 +26,7 @@ const MINDEST = {
   "pruefung:acc45-werkzeuge": 12,
   "pruefung:be1-konto-widerrufbuch": 2,
   "pruefung:betreiber-zweifaktor": 4,
-  "pruefung:branchenmodule": 4,
+  "pruefung:branchenmodule": 7,   // 2026-12-03 W7: Ausnahmeweg lesbar (W7-1); modul-stil-v4 über den Präfix modul- (W7-2)
   "pruefung:bremse-wp47": 2,
   "pruefung:ci-abdeckung": 2,
   "pruefung:datenintegritaet": 12,
