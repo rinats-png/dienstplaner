@@ -238,11 +238,25 @@ const NACHTRAG_W8_MEHR = [
    "      <MKarte style={{ padding: \"4px 18px\" }}>\n        {(() => {\n          const t = personTag(m, p, heute());\n          const st = t && t.dienstId ? checkStand(m, p.id, heute(), t.dienstId) : null;\n          if (!st) return null;\n          return (\n            <MZeile links=\"Checkliste heute\"\n              rechts={st.vollstaendig ? <span style={{ color: C.ok, display: \"flex\" }}><Icon n=\"haken\" size={18} strokeWidth={2.2} /></span> : `${st.fertig}/${st.gesamt}`}\n              unten={st.vollstaendig ? \"alles erledigt\"\n                : `noch ${st.pflichtGesamt - st.pflichtFertig} Pflichtpunkte`}\n              onClick={() => oeffnen(\"checkliste\")} />);\n        })()}\n        {laufendeRunde(m) && (\n          <MZeile links=\"Selbstplanung\"\n            rechts={selbstplanStand(m, laufendeRunde(m), p.id).eingetragen || undefined}\n            unten={`Bis ${fKurz(laufendeRunde(m).schliesst)} deine Dienste wählen`}\n            onClick={() => oeffnen(\"selbstplan\")} />)}\n        <MZeile links=\"Offene Schichten\"\n          rechts={meineOffenenSchichten(m, p.id).length || undefined}\n          unten={meineOffenenSchichten(m, p.id).length\n            ? \"Dienste, die du übernehmen kannst\" : \"gerade nichts frei\"}\n          onClick={() => oeffnen(\"offene\")} />\n        <MZeile links=\"Hilfe anfordern\"\n          unten=\"Notruf an die Schichtverantwortung\"\n          onClick={() => oeffnen(\"notruf\")} />\n        <MZeile links=\"Benachrichtigungen\" unten=\"E-Mail und Gerät einstellen\"\n          onClick={() => oeffnen(\"melden\")} />\n        <MZeile links=\"Mitteilungen\" unten={ungelesen ? `${ungelesen} ungelesen` : \"keine neuen\"}\n          rechts={ungelesen > 0 ? <Pill size=\"sm\" tone=\"danger\">{ungelesen}</Pill> : null}\n          onClick={() => oeffnen(\"post\")} />\n        <MZeile links=\"Verfügbarkeit\" unten=\"Wann kannst du arbeiten?\"\n          onClick={() => akt.oeffneVerfuegbarkeit(p.id)} />\n        <MZeile links=\"Wunschdienste\" unten=\"Gern oder lieber nicht\"\n          onClick={() => oeffnen(\"wuensche\")} />\n        <MZeile links=\"Meine Nachweise\" ton={nachweise.some((x) => x.stand === \"abgelaufen\") ? \"danger\" : undefined}\n          unten={nachweise.length ? nachweise.map((x) => x.qual.name).join(\", \") : \"alle gültig\"}\n          onClick={() => oeffnen(\"nachweise\")} />\n        {ansichtErlaubt(sitz, \"MODULARBEIT\") && <MZeile links={modulArbeitBeschriftung(sitz).titel} unten={modulArbeitBeschriftung(sitz).unten} onClick={() => oeffnen(\"module\")} />}\n        <MZeile links=\"Schwarzes Brett\" unten={`${(m.aushang || []).length} Aushänge`}\n          onClick={() => oeffnen(\"aushang\")} />\n        <MZeile links=\"Kalender abonnieren\" unten=\"Dienste im Telefonkalender\"\n          onClick={() => akt.exportICS(p.id)} />\n      </MKarte>\n"],
 ];
 
+/** Bewusste Abweichung (W3, 2026-12-03, Zusatz des Koordinators aus W4s lokaler Abnahme 24–46): Telefon nach der
+ *  Designreferenz — Seitentitel (MTitel) halbfett; „Heute“ (43) mit der dunklen Karte immer oben, ohne Dienst heute mit dem
+ *  nächsten veröffentlichten Dienst (naechsterDienst, telefon-heute.jsx), „Offener Dienst von gestern“ darunter und dann
+ *  allein mit Stempeln; „Mein Plan“ (44) beginnt mit „Woche“, Filterpillen als Klasse m-filter (−1 Inline-Stil);
+ *  „Anliegen“ (45) „Frei beantragen“ dunkel (m-tinte), „Krank melden“ neutral (m-neutral). Aussehen in start-stil.js (nur
+ *  Tokens). Kein Radius geändert. Die Paare (fixtures/telefon-w3-abnahme.json, [neu, alt]) werden als Erstes, vor der
+ *  Radiustabelle, wörtlich zurückgenommen (jedes genau einmal). Prüfung des Inhalts: pruefungen/startseite.test.js. */
+const NACHTRAG_W3_ABNAHME = JSON.parse(lies("pruefungen/fixtures/telefon-w3-abnahme.json"));
+
 /** Heutiger mobil.jsx-Quelltext mit den alten Werten der Tabelle zurückgesetzt (und dem Nachtrag zurückgenommen). */
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let text = lies(MOBIL).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  let roh = lies(MOBIL);
+  for (const [neu, alt] of NACHTRAG_W3_ABNAHME) {
+    if (roh.split(neu).length !== 2) throw new Error("Nachtrag W3 Abnahme nicht genau einmal: " + neu.slice(0, 60));
+    roh = roh.replace(neu, () => alt);
+  }
+  let text = roh.replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;
@@ -302,7 +316,7 @@ describe("V4-3b Telefonschale: Messung", () => {
     expect(e.farbrein).toBe(1);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 241, V4-3d). */
     expect(e.voll).toBe(1);
-    expect(e.inlineStil).toBe(230);  /* W8 (NACHTRAG_W8_MEHR): −2 Inline-Stile unter „Mehr“ (Kartenrahmen, Haken der Checkliste), jetzt MehrListe; vorher 232. W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
+    expect(e.inlineStil).toBe(229);  /* W3 (NACHTRAG_W3_ABNAHME): −1 Inline-Stil (Filterpillen in „Mein Plan“, jetzt Klasse m-filter); vorher 230. W8 (NACHTRAG_W8_MEHR): −2 Inline-Stile unter „Mehr“ (Kartenrahmen, Haken der Checkliste), jetzt MehrListe; vorher 232. W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
     expect(e.dialog).toBe(14);   /* W3 (2026-12-03): +1 Blatt „Wachbuch“ (NACHTRAG_WACHBUCH); vorher 13 */
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei)).toEqual([MOBIL]);
   }, 60000);

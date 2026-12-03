@@ -20,10 +20,22 @@ export function TelefonKopf({ p, d0 }) {
     <div className="th-kopf">
       <div style={{ minWidth: 0 }}>
         <small>{fLang(d0)}</small>
-        <h1>{vorname ? <>{gruss()}, {vorname}</> : <>{gruss()}</>}</h1>
+        {/* Referenz 43: „Hallo, Lukas“ — kurz und ohne Tageszeit; ohne Vornamen der Gruß nach der Uhrzeit. */}
+        <h1>{vorname ? <>Hallo, {vorname}</> : <>{gruss()}</>}</h1>
       </div>
       <span className="th-ava" aria-hidden="true">{kuerzel(p)}</span>
     </div>);
+}
+
+/** Nächster eigener, veröffentlichter Dienst nach heute (bis 14 Tage), für die dunkle Karte ohne Dienst heute (Referenz 43).
+ *  Entwurfstage zählen nicht (personTag liefert dort quelle „entwurf“ ohne Dienst), wie in der Wochenleiste. */
+export function naechsterDienst(m, p, d0, tage = 14) {
+  const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
+  for (let i = 1; i <= tage; i++) {
+    const d = addDays(d0, i), t = personTag(m, p, d);
+    if (t.quelle !== "entwurf" && t.dienstId && map[t.dienstId]) return { d, da: map[t.dienstId] };
+  }
+  return null;
 }
 
 /** Montag bis Sonntag dieser Woche; ein Punkt in Dienstfarbe an Tagen mit eigenem (veröffentlichtem) Dienst. */

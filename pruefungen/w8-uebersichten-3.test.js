@@ -162,7 +162,8 @@ describe("44 Telefon Mein Plan (Woche)", () => {
     }
   });
 
-  it("Darstellung: KW-Titel, Blättern zurück/weiter, sieben Tageskarten; „Liste“ bleibt Vorgabe in MPlan", () => {
+  /* W3 (W4-Abnahme 44, Zusatz des Koordinators): „Woche“ ist jetzt die Vorgabe in MPlan wie in der Referenz; „Liste“ bleibt wählbar. */
+  it("Darstellung: KW-Titel, Blättern zurück/weiter, sieben Tageskarten; „Woche“ ist Vorgabe in MPlan", () => {
     const m = lindenhof();
     const ich = F.aktive(m, HEUTE).find((p) => p.rolle === "mitarbeiter") || F.aktive(m, HEUTE)[0];
     const w = D.planWoche(m, ich, "2026-11-02");
@@ -172,7 +173,8 @@ describe("44 Telefon Mein Plan (Woche)", () => {
     expect(html).toContain('aria-label="Nächste Woche"');
     expect(html.match(/class="uv-k uv-pw-tag/g)).toHaveLength(7);
     const q = lies("src/ansichten/mobil.jsx");
-    expect(q).toContain('const [ansicht, setAnsicht] = useState("liste");');
+    expect(q).toContain('const [ansicht, setAnsicht] = useState("woche");');
+    expect(q).toContain('{ id: "liste", label: "Liste" }');
     expect(q).toContain('{ id: "woche", label: "Woche" }');
     expect(q).toContain("<PlanWoche");
   });

@@ -1,0 +1,42 @@
+[
+ [
+  "import { festEingeplant, FEST_EINGEPLANT_TEXT } from \"./anheftungen.jsx\";\nimport { TelefonKopf, TelefonWoche, TelefonKacheln, naechsterDienst } from \"../komponenten/telefon-heute.jsx\";\nimport { MehrListe } from \"../komponenten/uebersichten-2.jsx\";\n",
+  "import { festEingeplant, FEST_EINGEPLANT_TEXT } from \"./anheftungen.jsx\";\nimport { TelefonKopf, TelefonWoche, TelefonKacheln } from \"../komponenten/telefon-heute.jsx\";\nimport { MehrListe } from \"../komponenten/uebersichten-2.jsx\";\n"
+ ],
+ [
+  "      {rubrik && <Rubrik style={{ marginBottom: 6 }}>{rubrik}</Rubrik>}\n      <h1 style={{ fontSize: 27, fontWeight: 600, letterSpacing: \"-.035em\", margin: 0, lineHeight: 1.15 }}>\n        {children}</h1>\n",
+  "      {rubrik && <Rubrik style={{ marginBottom: 6 }}>{rubrik}</Rubrik>}\n      <h1 style={{ fontSize: 27, fontWeight: 300, letterSpacing: \"-.035em\", margin: 0, lineHeight: 1.15 }}>\n        {children}</h1>\n"
+ ],
+ [
+  "  const wichtig = (m.aushang || []).filter((x) => x.wichtig && (!x.bis || x.bis >= d0));\n  const ungeplant = istUngeplant((m.erfassung || {})[`${p.id}|${d0}`]);\n  const naechster = da ? null : naechsterDienst(m, p, d0);   // W3 (W4-Abnahme 43): nächster veröffentlichter Dienst\n\n",
+  "  const wichtig = (m.aushang || []).filter((x) => x.wichtig && (!x.bis || x.bis >= d0));\n\n"
+ ],
+ [
+  "\n      {/* Der Dienst des Tages — die wichtigste Karte, immer oben (Referenz 43). Ohne Dienst heute zeigt sie den nächsten\n          veröffentlichten Dienst (ohne Stempeln). Ein offener Dienst von gestern (über Mitternacht) steht darunter und\n          trägt dann allein das Stempeln: zuerst ausstempeln. */}\n      {da ? (\n        <section className=\"th-held\" aria-label=\"Dein Dienst heute\">\n          <div className=\"th-oben\"><span className=\"th-rubrik\">Dein Dienst heute</span><span className=\"th-marke\">{da.name}</span></div>\n          <div className=\"th-zeit\">{da.start} – {da.ende}</div>\n          <div className=\"th-ort\">{n1(dauer(da))} h{da.ort ? ` · ${da.ort}` : \"\"}</div>\n          {festEingeplant(m, p.id, d0) && <MFest />}\n          {!vorgang.vortag && <div className=\"th-stempel\"><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>}\n        </section>\n      ) : naechster && !vorgang.offen ? (\n        <section className=\"th-held\" aria-label=\"Nächster Dienst\">\n          <div className=\"th-oben\"><span className=\"th-rubrik\">Nächster Dienst</span><span className=\"th-marke\">{naechster.da.name}</span></div>\n          <div className=\"th-zeit\">{naechster.da.start} – {naechster.da.ende}</div>\n          <div className=\"th-ort\">{DOW[dow(naechster.d)]}, {fKurz(naechster.d)} · {n1(dauer(naechster.da))} h{naechster.da.ort ? ` · ${naechster.da.ort}` : \"\"}</div>\n        </section>\n      ) : null}\n      {vorgang.vortag ? (\n",
+  "\n      {/* Der Dienst des Tages — die wichtigste Karte. Ein offener Dienst von\n          gestern (über Mitternacht) geht vor: zuerst ausstempeln. */}\n      {vorgang.vortag ? (\n"
+ ],
+ [
+  "        </MKarte>\n      ) : da || (naechster && !t.abwesenheit && !vorgang.offen && !ungeplant) ? null : vorgang.offen ? (\n        /* Eingestempelt, aber heute kein Dienst (mehr) im Plan — etwa nach\n",
+  "        </MKarte>\n      ) : da ? (\n        <section className=\"th-held\" aria-label=\"Dein Dienst heute\">\n          <div className=\"th-oben\"><span className=\"th-rubrik\">Dein Dienst heute</span><span className=\"th-marke\">{da.name}</span></div>\n          <div className=\"th-zeit\">{da.start} – {da.ende}</div>\n          <div className=\"th-ort\">{n1(dauer(da))} h{da.ort ? ` · ${da.ort}` : \"\"}</div>\n          {festEingeplant(m, p.id, d0) && <MFest />}\n          <div className=\"th-stempel\"><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>\n        </section>\n      ) : vorgang.offen ? (\n        /* Eingestempelt, aber heute kein Dienst (mehr) im Plan — etwa nach\n"
+ ],
+ [
+  "        </MKarte>\n      ) : ungeplant ? (\n        <MKarte style={{ padding: 22 }}><UngeplantHinweis m={m} p={p} d={d0} /></MKarte>\n",
+  "        </MKarte>\n      ) : istUngeplant((m.erfassung || {})[`${p.id}|${d0}`]) ? (\n        <MKarte style={{ padding: 22 }}><UngeplantHinweis m={m} p={p} d={d0} /></MKarte>\n"
+ ],
+ [
+  "  const m = sitz.mandant, ich = sitz.person;\n  const [ansicht, setAnsicht] = useState(\"woche\");   // W3 (W4-Abnahme 44): Woche mit KW-Tageskarten zuerst, wie Referenz\n  const [schnell, setSchnell] = useState(\"alle\");\n",
+  "  const m = sitz.mandant, ich = sitz.person;\n  const [ansicht, setAnsicht] = useState(\"liste\");\n  const [schnell, setSchnell] = useState(\"alle\");\n"
+ ],
+ [
+  "          [\"nacht\", \"Nachtdienste\"], [\"we\", \"Wochenende\"]].map(([id, l]) => (\n          <button key={id} onClick={() => setSchnell(id)} aria-pressed={schnell === id}\n            className={`m-filter${schnell === id ? \" an\" : \"\"}`}>\n            {l}</button>))}\n",
+  "          [\"nacht\", \"Nachtdienste\"], [\"we\", \"Wochenende\"]].map(([id, l]) => (\n          <button key={id} onClick={() => setSchnell(id)} className=\"btn btn-sm\"\n            style={{ background: schnell === id ? C.accent : C.flaeche,\n              borderColor: schnell === id ? C.accent : C.line,\n              color: schnell === id ? C.aufAkzent : C.dim, fontWeight: schnell === id ? 650 : 500 }}>\n            {l}</button>))}\n"
+ ],
+ [
+  "      <div style={{ display: \"grid\", gridTemplateColumns: \"1fr 1fr\", gap: 10, marginBottom: 20 }}>\n        <Btn className=\"m-tinte\" style={{ height: 52, borderRadius: \"var(--v4-r-gross)\", fontSize: 15 }}\n          onClick={() => akt.oeffneAntrag(null)}>Frei beantragen</Btn>\n",
+  "      <div style={{ display: \"grid\", gridTemplateColumns: \"1fr 1fr\", gap: 10, marginBottom: 20 }}>\n        <Btn kind=\"primary\" style={{ height: 52, borderRadius: \"var(--v4-r-gross)\", fontSize: 15 }}\n          onClick={() => akt.oeffneAntrag(null)}>Frei beantragen</Btn>\n"
+ ],
+ [
+  "          onClick={() => akt.oeffneAntrag(null)}>Frei beantragen</Btn>\n        <Btn className=\"m-neutral\" style={{ height: 52, borderRadius: \"var(--v4-r-gross)\", fontSize: 15 }}\n          onClick={() => akt.oeffneKrankmeldung(ich.id)}><Icon n=\"krank\" size={16} />Krank melden</Btn>\n      </div>\n",
+  "          onClick={() => akt.oeffneAntrag(null)}>Frei beantragen</Btn>\n        <Btn kind=\"danger\" style={{ height: 52, borderRadius: \"var(--v4-r-gross)\", fontSize: 15 }}\n          onClick={() => akt.oeffneKrankmeldung(ich.id)}>Krank melden</Btn>\n      </div>\n"
+ ]
+]

@@ -141,9 +141,17 @@ export const startStil = () => `
 /* ------------------------------- Telefon -------------------------------- */
 .th-kopf{display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin:4px 0 18px;}
 .th-kopf small{display:block; color:var(--st-dim); font-size:14px;}
-.th-kopf h1{margin:4px 0 0; font-size:26px; font-weight:700; letter-spacing:-.02em; line-height:1.15; color:var(--st-text);}
+.th-kopf h1{margin:4px 0 0; font-size:26px; font-weight:600; letter-spacing:-.02em; line-height:1.15; color:var(--st-text);}
 .th-ava{width:38px; height:38px; border-radius:50%; display:grid; place-items:center; flex:none; font-size:12.5px; font-weight:600;
   background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten);}
+/* W4-Abnahme 44/45: kleine Filterpillen in „Mein Plan“; „Frei beantragen“ dunkel (Tinte auf Fläche, im Dunkelthema damit
+   hell), „Krank melden“ neutral wie die Referenz. */
+.m-filter{font:inherit; font-size:13px; font-weight:500; padding:5px 12px; border-radius:var(--v4-r-pille); cursor:pointer;
+  background:var(--v4-flaeche); border:1px solid var(--v4-line); color:var(--st-dim);}
+.m-filter.an{background:var(--v4-accent); border-color:var(--v4-accent); color:var(--v4-auf-akzent); font-weight:600;}
+.btn.m-tinte{background:var(--v4-text); border-color:var(--v4-text); color:var(--v4-flaeche);}
+.btn.m-tinte:hover{background:var(--v4-text); color:var(--v4-flaeche); opacity:.9;}
+.btn.m-neutral{background:var(--v4-flaeche-still); border-color:var(--v4-flaeche-still); color:var(--v4-text); gap:8px;}
 .th-held{background:var(--st-hero); color:var(--st-hero-ink); border-radius:var(--st-r); padding:20px; margin-bottom:12px;}
 .th-held .th-oben{display:flex; align-items:center; justify-content:space-between; gap:10px;}
 .th-rubrik{font-size:12px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:var(--st-hero-leise);}
