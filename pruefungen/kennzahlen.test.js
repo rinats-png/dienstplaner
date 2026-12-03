@@ -177,12 +177,14 @@ describe("Blocker nach Art", () => {
     expect(funktionenAuswerten(ohne).fortschritt).toBe(funktionenAuswerten(q.funktionen).fortschritt);
     expect(funktionenAuswerten(ohne).punkte).toBe(funktionenAuswerten(q.funktionen).punkte);
   });
-  it("echte Quellen: die 35 Blocker mit Betreiberentscheidung vom 03.12.2026 (30 E-n, W2 mit P-1…P-7, Z10/R15/S6/S7 mit A-n) stehen als „entschieden, in Umsetzung“; Bericht und Doku nennen die Aufteilung", () => {
+  /* Koordinator 03.12. 16:45: W2 (Preise, P-1…P-7) ist umgesetzt und live geprüft (Release 20261203T152814…); offen ist nur die
+     externe Rechtsfreigabe der Vertrags-/AGB-Texte → W2 zählt jetzt als „extern“, daher 34 statt 35. */
+  it("echte Quellen: die 34 Blocker mit Betreiberentscheidung vom 03.12.2026 (30 E-n, Z10/R15/S6/S7 mit A-n) stehen als „entschieden, in Umsetzung“; Bericht und Doku nennen die Aufteilung", () => {
     const q = quellenLesen();
     const f = funktionenAuswerten(q.funktionen);
-    expect(f.blockiertNachArt.umsetzung).toBe(35);
+    expect(f.blockiertNachArt.umsetzung).toBe(34);
     expect(f.blockiertNachArt.extern + f.blockiertNachArt.umsetzung + f.blockiertNachArt.intern).toBe(f.blockiert);
-    expect(berichtText(kennzahlen(q))).toMatch(/blockiert nach Art: extern bzw\. Betreiber offen \d+ · entschieden, in Umsetzung 35 · interne Arbeit oder Prüfung offen \d+/);
-    expect(dokuBlock(q)).toContain("entschieden, in Umsetzung 35");
+    expect(berichtText(kennzahlen(q))).toMatch(/blockiert nach Art: extern bzw\. Betreiber offen \d+ · entschieden, in Umsetzung 34 · interne Arbeit oder Prüfung offen \d+/);
+    expect(dokuBlock(q)).toContain("entschieden, in Umsetzung 34");
   });
 });
