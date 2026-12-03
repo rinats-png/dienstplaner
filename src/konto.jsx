@@ -8,6 +8,7 @@ import { useState, useEffect } from "react";
 import { C } from "./farben.js";
 import * as K from "./lib/konto-api.js";
 import { CODEFELD, AUSWEISFELD } from "./lib/eingabefelder.js";
+import { HILFE_MAIL } from "./kontakt.js";
 
 const feldStil = (F, fehler) => ({ width: "100%", padding: "11px 13px", fontSize: 14.5, borderRadius: "var(--v4-r-mittel)",
   boxSizing: "border-box", border: `1px solid ${fehler ? F.danger : F.line}`, fontFamily: "inherit", background: F.bg, color: F.text });
@@ -109,14 +110,15 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
   const [faktorFehlt, setFaktorFehlt] = useState(false);
   const [meldung, setMeldung] = useState(null);
 
-  const bereiche = async (adresse) => {
+  /* `zweifaktor`: die Kontositzung entstand mit bestandenem Faktor (W5: dann gibt es „Neue Wiederherstellungscodes“). */
+  const bereiche = async (adresse, zweifaktor = false) => {
     const liste = await api.mitgliedschaften();
-    setStand({ art: "angemeldet", email: adresse, liste });
+    setStand({ art: "angemeldet", email: adresse, liste, zweifaktor: zweifaktor === true });
   };
   useEffect(() => {
     let aus = false;
     api.sitzung().then((s) => { if (aus) return;
-      if (s.angemeldet) bereiche(s.email).catch((x) => { setFehler(x.message); setStand({ art: "maske" }); });
+      if (s.angemeldet) bereiche(s.email, s.zweifaktor).catch((x) => { setFehler(x.message); setStand({ art: "maske" }); });
       else setStand({ art: "maske" }); }, () => { if (!aus) setStand({ art: "maske" }); });
     return () => { aus = true; };
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -126,9 +128,10 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
     if (!email.trim() || !passwort || laeuft) return;
     setLaeuft(true); setFehler(null);
     try {
-      await api.anmelden(email.trim(), passwort, zf ? zf.trim() : undefined);
+      const mitCode = !!(zf && zf.trim());
+      await api.anmelden(email.trim(), passwort, mitCode ? zf.trim() : undefined);
       setPasswort(""); setZf(null);
-      await bereiche(email.trim());
+      await bereiche(email.trim(), mitCode);
     } catch (x) {
       setFehler(x.message);
       if (x.zweifaktor === "erforderlich" || x.zweifaktor === "falsch") setZf((v) => (v === null ? "" : v));
@@ -186,6 +189,7 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
       <Fehler text={fehler} F={F} />
       {faktorFehlt && <button type="button" style={verweisStil(F)} onClick={() => setFaktor({})} data-konto-faktor-start="">
         Zweiten Faktor einrichten</button>}
+      {stand.zweifaktor && <WiederherstellungNeu F={F} api={api} email={stand.email} />}
       <button type="button" style={verweisStil(F)} onClick={abmelden} disabled={laeuft}>Vom Konto abmelden</button>
     </div>);
   return (
@@ -279,8 +283,11 @@ export function FaktorEinrichten({ F = C, api = K, email, code = "", bis = null,
           Dein Ersteinrichtungscode — er erscheint nur jetzt{bisText ? ` und gilt bis ${bisText}` : ""}. Notiere ihn, falls du die
           Einrichtung unterbrichst:
           <div style={{ ...MONO, fontSize: 16, fontWeight: 600, marginTop: 4 }}>{code}</div></div>)
-          : <Feld id="konto-ecode" label="Ersteinrichtungscode" F={F} {...CODEFELD} value={ecode}
-            onChange={(e) => setEcode(e.target.value)} />}
+          : (<>
+            <Feld id="konto-ecode" label="Ersteinrichtungscode" F={F} {...CODEFELD} value={ecode}
+              onChange={(e) => setEcode(e.target.value)} />
+            <OhneErsteinrichtungscode F={F} />
+          </>)}
         <Feld id="konto-faktor-passwort" label="Dein Passwort (zur Bestätigung)" F={F} {...AUSWEISFELD}
           value={passwort} onChange={(e) => setPasswort(e.target.value)} />
         <Fehler text={fehler} F={F} />
@@ -309,6 +316,77 @@ export function FaktorEinrichten({ F = C, api = K, email, code = "", bis = null,
           <input type="checkbox" checked={abgelegt} onChange={(e) => setAbgelegt(e.target.checked)} />
           Ich habe die Wiederherstellungscodes sicher abgelegt.</label>
         <button type="button" disabled={!abgelegt} onClick={onFertig} style={knopfStil(F, abgelegt)}>Weiter zur Anmeldung</button>
+      </div>)}
+    </div>);
+}
+
+/* ------------- Kein Ersteinrichtungscode: Hinweis auf den Betreiber (W5) -------------
+   Absichtlich KEIN Weg in der Anwendung zu einem neuen Code: Vor der
+   Einrichtung weist sich das Konto nur mit dem Passwort aus (auch eine frische
+   Kontositzung entsteht allein daraus). Ein neuer Code über das Netz ließe also
+   jeden, der das Passwort kennt, den Faktor vor dem Inhaber einrichten
+   (OPT-1-F, Option A, Befund 1). Der Betreiber prüft die Person außerhalb der
+   Anwendung und stellt den Code aus (werkzeug/ersteinrichtungscode-neu.mjs). */
+function OhneErsteinrichtungscode({ F = C }) {
+  return (
+    <div data-konto-faktor-betreiber="" style={{ fontSize: 12.5, color: F.dim, marginTop: 8, lineHeight: 1.5 }}>
+      Kein Code (mehr)? Er erscheint aus Sicherheitsgründen nur einmal und lässt sich hier nicht neu anfordern. Schreib
+      an <a href={`mailto:${HILFE_MAIL}`} style={{ color: F.accent }}>{HILFE_MAIL}</a> — der Betreiber prüft, dass du es bist,
+      und stellt dir einen neuen aus; ein alter gilt dann nicht mehr.</div>);
+}
+
+/* ------------------ Neue Wiederherstellungscodes (W5, WR-2) ------------------
+   Für eine Kontositzung mit bestandenem Faktor. Vorhandener Serverweg
+   (POST /api/account/anmelden, zweifaktorAktion „wiederherstellung-neu“):
+   Adresse, Passwort UND aktueller Code aus der App — ein
+   Wiederherstellungscode genügt nicht. Die neuen Codes erscheinen genau
+   einmal; die bisherigen gelten danach nicht mehr. Die Sitzung bleibt. */
+export function WiederherstellungNeu({ F = C, api = K, email }) {
+  const [offen, setOffen] = useState(false);
+  const [passwort, setPasswort] = useState("");
+  const [appCode, setAppCode] = useState("");
+  const [codes, setCodes] = useState(null);
+  const [abgelegt, setAbgelegt] = useState(false);
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState(null);
+  const zu = () => { setOffen(false); setPasswort(""); setAppCode(""); setCodes(null); setAbgelegt(false); setFehler(null); };
+  const erzeugen = async (e) => {
+    if (e) e.preventDefault();
+    if (laeuft || !passwort || !appCode.trim()) return;
+    setLaeuft(true); setFehler(null);
+    try {
+      const d = await api.wiederherstellungNeu(email, passwort, appCode.trim());
+      setCodes(Array.isArray(d.wiederherstellung) ? d.wiederherstellung : []); setPasswort(""); setAppCode("");
+    } catch (x) { setFehler(x.message); setAppCode(""); }
+    finally { setLaeuft(false); }
+  };
+  if (!offen) return (
+    <button type="button" style={verweisStil(F)} onClick={() => setOffen(true)} data-konto-wh-neu-start="">
+      Neue Wiederherstellungscodes</button>);
+  return (
+    <div data-konto-wh-neu="" style={{ marginTop: 12, fontSize: 13.5, color: F.text, lineHeight: 1.6 }}>
+      <div style={{ fontWeight: 600, fontSize: 14.5 }}>Neue Wiederherstellungscodes</div>
+      {codes === null ? (<form onSubmit={erzeugen} noValidate>
+        <div style={{ color: F.dim, marginTop: 6 }}>Alle bisherigen Wiederherstellungscodes gelten danach nicht mehr. Bestätige
+          mit deinem Passwort und dem aktuellen Code aus der App (ein Wiederherstellungscode reicht dafür nicht).</div>
+        <Feld id="konto-wh-passwort" label="Dein Passwort" F={F} {...AUSWEISFELD}
+          value={passwort} onChange={(e) => setPasswort(e.target.value)} />
+        <Feld id="konto-wh-code" label="Aktueller Code aus der App (sechs Ziffern)" F={F} {...CODEFELD}
+          value={appCode} onChange={(e) => setAppCode(e.target.value)} />
+        <Fehler text={fehler} F={F} />
+        <button type="submit" disabled={laeuft || !passwort || !appCode.trim()} style={knopfStil(F, !laeuft && passwort && appCode.trim())}>
+          {laeuft ? "Wird geprüft …" : "Neue Codes erzeugen"}</button>
+        <button type="button" style={verweisStil(F)} onClick={zu}>Abbrechen</button>
+      </form>) : (<div>
+        <Hinweis F={F}>Deine neuen Wiederherstellungscodes — jetzt sicher ablegen. Sie erscheinen nur dieses eine Mal; die
+          bisherigen gelten nicht mehr.</Hinweis>
+        <div data-konto-wh-neu-codes="" style={{ ...MONO, display: "grid", gridTemplateColumns: "repeat(2, max-content)",
+          gap: "4px 24px", marginTop: 8 }}>
+          {codes.map((w) => <span key={w}>{w}</span>)}</div>
+        <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
+          <input type="checkbox" checked={abgelegt} onChange={(e) => setAbgelegt(e.target.checked)} />
+          Ich habe die neuen Wiederherstellungscodes sicher abgelegt.</label>
+        <button type="button" disabled={!abgelegt} onClick={zu} style={knopfStil(F, abgelegt)}>Fertig</button>
       </div>)}
     </div>);
 }

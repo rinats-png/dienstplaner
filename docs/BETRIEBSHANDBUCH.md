@@ -275,12 +275,36 @@ Alle Variablen stehen in `.env.example` (die optionalen auskommentiert, Prüf-Va
 | Verwalterschlüssel (`/einrichten`) | je Person, nur bei ihr | einzeln sperren (`DELETE /einrichten/verwalter`, mit Code); Zwei-Faktor einrichten |
 | `CENTRIC_ADMIN` | nur vorübergehend in der `.env` | nach dem ersten Verwalterkonto entfernen |
 | Betreibercodes, Zugangscodes | erscheinen genau einmal bei der Anlage | zurückziehen in der Konsole bzw. per Leitung; Sitzungen enden mit |
-| Zwei-Faktor-Wiederherstellungscodes | offline bei der Person | jeder gilt einmal |
+| Zwei-Faktor-Wiederherstellungscodes | offline bei der Person | jeder gilt einmal; am Konto neu erzeugen unter „Mit E-Mail anmelden“ → „Neue Wiederherstellungscodes“ (Passwort und aktueller Code aus der App; die alten gelten danach nicht mehr) |
+| Ersteinrichtungscode eines Kontos (zweiter Faktor am Konto) | erscheint genau einmal (Testbetrieb unter Rollenpflicht oder Betreiberwerkzeug) | verloren oder nie erhalten (Betrieb vor dem Einschalten von `CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1` angelegt): Abschnitt 5.1 |
 | Sicherungsschlüssel der Leitung (Vollausgabe) | bei der Leitung | Widerruf über die vollständige Kennung; endet endgültig (Widerrufsvermerk `skw:`, kein Wiederaufleben), wenn die Person, die ihn angelegt hat, gesperrt wird, ausscheidet, herabgestuft wird, ihr Passwort ändert oder die Kontosicherheit zurückgesetzt wird (SI-P1; das Skript sieht 401 mit Grund, bei `curl -f` einen Fehlercode). Standard 90 Tage, höchstens 365; höchstens fünf aktive je Betrieb. Schlüssel aus der Zeit davor tragen keinen Ersteller und gelten nicht mehr: neu anlegen |
 | SSH-Schlüssel der Auslieferung, Alarm-Webhook | GitHub-Umgebung bzw. `.env` | [DEPLOY-AUTOMATISIERUNG.md](DEPLOY-AUTOMATISIERUNG.md) §3 |
 
 Der Verlust eines Codes ist kein Notfall: zurückziehen, neu anlegen. Der Verlust des Pfeffers ist einer:
 ohne ihn ist keine Sicherung mehr gegenprüfbar und kein Code mehr gültig.
+
+### 5.1 Neuer Ersteinrichtungscode für ein Konto (Betreiberweg)
+
+Ein Konto ohne aktiven zweiten Faktor braucht unter `CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1` einen Ersteinrichtungscode,
+um als Leitung seinen Betrieb zu öffnen. Ist er verloren (er erscheint nur einmal) oder hat es nie einen gegeben (Betrieb
+vor dem Einschalten der Pflicht angelegt), gibt es **bewusst keinen Weg in der Anwendung**: Vor der Einrichtung weist sich
+das Konto nur mit dem Passwort aus — auch eine frische Kontositzung entsteht allein daraus. Ein neuer Code über das Netz
+ließe jeden, der das Passwort kennt, den Faktor vor dem Inhaber einrichten und ihn aussperren (OPT-1-F, Option A,
+Befund 1); einen E-Mail-Weg gibt es nicht. Die Oberfläche verweist deshalb an die Kontaktadresse (`VITE_KONTAKT_MAIL`).
+
+1. Person prüfen, außerhalb der Anwendung: Anfrage von der Kontoadresse **und** Rückruf oder Rückfrage über einen
+   zweiten, schon bekannten Kanal (z. B. Telefonnummer aus Vertrag/Rechnung). Ohne beides kein Code.
+2. Server stoppen, Werkzeug auf dem Host ausführen (Quellstand und `node_modules` in der Fassung des laufenden Bildes,
+   als uid 1000, `CENTRIC_DATEN` = Datenvolume, `CENTRIC_PFEFFER` wie im Dienst), Server starten:
+
+       docker compose -f deploy/compose.yml stop centric-dp-web
+       CENTRIC_DATEN=… CENTRIC_PFEFFER=… node werkzeug/ersteinrichtungscode-neu.mjs --email adresse@example.org [--raum t-…] --ja
+       docker compose -f deploy/compose.yml start centric-dp-web
+
+   Das Werkzeug lehnt ab, wenn der Faktor schon aktiv ist (dann gelten neue Wiederherstellungscodes bzw. der Verlustweg)
+   oder das Konto keine aktive Leitungs-Mitgliedschaft hat. Ein noch offener früherer Code kommt ins Widerrufbuch.
+3. Den Code (72 Stunden gültig, an Konto, Person und Betrieb gebunden) über den geprüften zweiten Kanal mitteilen,
+   **nicht per E-Mail**. Die Person meldet sich mit Adresse und Passwort an und wählt „Zweiten Faktor einrichten“.
 
 ## 6. Import von Personal- und Schichtdaten aus Dateien (Funktion bleibt aus)
 

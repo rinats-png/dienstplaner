@@ -58,7 +58,7 @@ const MINDEST = {
   "pruefung:querschnitt": 40,
   "pruefung:rechtematrix": 3,
   "pruefung:rechtstexte": 4,
-  "pruefung:registrierung-http": 6,   // Registrierung, Konto-Oberfläche, Konto-Testbetrieb, Konto-Testbetrieb mit zweitem Faktor (W5), Passwort zurücksetzen, Herunterfahren (W6b)
+  "pruefung:registrierung-http": 7,   // Registrierung, Konto-Oberfläche, Konto-Testbetrieb, zweiter Faktor, Faktor-Selbstbedienung (W5), Passwort zurücksetzen, Herunterfahren (W6b)
   "pruefung:render": 3,
   "pruefung:schichtverantwortung": 2,
   "pruefung:schreibhalt": 5,

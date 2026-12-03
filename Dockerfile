@@ -96,6 +96,8 @@ COPY werkzeug/betreiber-2fa-zuruecksetzen.mjs werkzeug/betreiber-faktor-vorlauf.
 # O1 (Verlustweg): Nach einer Wiederherstellung prüfen, ob ein ersetzter Rollenfaktor wieder gilt (docs/RESTORE-ANLEITUNG.md §3).
 # Liest die Ablage nur; --erledigt schreibt ausschließlich ins Verlustbuch unter CENTRIC_ZUSTAND.
 COPY werkzeug/verlustfaelle-pruefen.mjs ./werkzeug/
+# Betreiberweg: neuer Ersteinrichtungscode für ein Konto ohne aktiven Faktor (BETRIEBSHANDBUCH §5.1; offline, Server gestoppt, --ja).
+COPY werkzeug/ersteinrichtungscode-neu.mjs ./werkzeug/
 
 # Datenverzeichnis gehört dem unprivilegierten Benutzer `node` (uid 1000).
 # Im Betrieb wird es durch einen Bind-Mount ersetzt (./data:/data).

@@ -17,6 +17,7 @@ werkzeug/*
 !werkzeug/betreiber-faktor-vorlauf.mjs
 # O1 Verlustweg (Dockerfile, COPY werkzeug/verlustfaelle-pruefen.mjs).
 !werkzeug/verlustfaelle-pruefen.mjs
+!werkzeug/ersteinrichtungscode-neu.mjs
 # Der Bau setzt die Fassung des Dienstarbeiters (vite.config.js, WP-37).
 !werkzeug/sw-fassung.mjs
 pruefungen
