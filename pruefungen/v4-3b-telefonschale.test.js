@@ -136,6 +136,7 @@ const NACHTRAG_REITER = [
  *  src/komponenten/telefon-heute.jsx; Aussehen in src/app/start-stil.js (nur Tokens). Stempeln, „Fest eingeplant“,
  *  Korrekturen, Aushänge und Aufgaben bleiben unverändert. Die Rückrechnung nimmt genau diese Stellen wörtlich zurück
  *  (jede genau einmal, sonst rot). Prüfung des Inhalts: pruefungen/startseite.test.js. */
+// zeit-ok: „new Date()“ steht unten nur als Text der Basisfassung von mobil.jsx (Rückrechnung), der Test liest keine Uhr.
 const NACHTRAG_HEUTE = [
   ['import { TelefonKopf, TelefonWoche, TelefonKacheln } from "../komponenten/telefon-heute.jsx";\n', ""],
   ["  const wichtig = (m.aushang || []).filter((x) => x.wichtig && (!x.bis || x.bis >= d0));\n\n"
