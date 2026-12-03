@@ -20,6 +20,8 @@ import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
+import { urlaubshinweiseSchuetzen, resturlaubEinstellungZusammen } from "./resturlaub-hinweise.mjs";
+import { betriebstag as betriebstagHeute } from "./betriebszeit.mjs";
 import { mitteilungenVorfiltern, mitteilungenErzeugen, NOTRUF_ARTEN as NOTRUF_NAMEN, TITEL_MAX,
   TEXT_MAX as MITTEILUNG_TEXT_MAX } from "./mitteilungen.mjs";
 import { ABWEICHUNG_GRUENDE, bestaetigungMitteilungen, BEFUND_KATALOG, sperrtBefund,
@@ -1710,6 +1712,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     if (vorgefiltert.grund) return { verweigert: vorgefiltert.grund };
     const vorlaeufigeMitteilungen = vorgefiltert.vorlaeufig || [];
     geschickt = vorgefiltert.mandant;
+    /* E-14: Resturlaub-Hinweise — bei „aus“ keine, kein Mehrfachversand (resturlaub-hinweise.mjs). */
+    geschickt = urlaubshinweiseSchuetzen(ort.betrieb, geschickt, betriebstagHeute());
 
     /* Planung und Leitung: verborgene Felder aus dem gespeicherten Stand. */
     if (umfang === SCHREIBEN_VOLL) {
@@ -1723,6 +1727,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = schalter.mandant;
       /* Offline-Stempel vertrauen (WP-07): nur org.edit, Wann/Wer vom Server. */
       geschickt = offlineSchalterZusammen(ort.betrieb, geschickt, sitzung, rolle);
+      /* E-14: Modus der Resturlaub-Hinweise — nur org.edit, Wann/Wer vom Server. */
+      geschickt = resturlaubEinstellungZusammen(ort.betrieb, geschickt, sitzung, darf(rolle, "org.edit"));
       /* Ortsangaben der Dienstarten und Einsatzorte: Wann/Wer vom Server (WP-20, M1). */
       geschickt = ortAngabenZusammen(ort.betrieb, geschickt, sitzung);
       /* Jugendarbeitsschutz „mehrschichtig" (Nachprüfung WP-11): nur org.edit. */

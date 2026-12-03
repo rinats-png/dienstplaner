@@ -52,6 +52,6 @@ Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live
 | E-11 | in Umsetzung | W3 | |
 | E-12 | in Umsetzung | W3 | |
 | E-13 | in Umsetzung: Antragsablehnung (b70fd2f9), Serverschranke (4165a850, Review W10 M-4 behoben), Bestätigungsaufgabe | W8, Review W10 | `planGeaendert` nur mit Planfreigaberecht, sonst `planVorlaeufig` (Mail und Push, nicht dringend) plus Aufgabe für Leitung/Planung; die Altrolle `kunde` (ohne `plan.publish`) wird ebenfalls herabgestuft — Folge von RB-1/RB-3, Koordinator 03.12.2026 |
-| E-14 | in Umsetzung | W8 (nach E-13) | |
+| E-14 | umgesetzt, Review W10 ausstehend | W8 | `einstellungen.resturlaubHinweise` = bestaetigung (Vorgabe) / automatisch / aus, schalten nur org.edit (Wann/Wer vom Server); Band „N Hinweise fällig – Jetzt verschicken“; bei „aus“ Hinweis auf die eigene Pflicht (EuGH C-684/16). Server: bei „aus“ keine neuen `urlaubVerfaellt`, höchstens einer je Person und Jahr; aus Test-/Demoräumen nie Mail oder Push, auch nicht mit `CENTRIC_TESTRAUM_MAIL` (`server/lib/resturlaub-hinweise.mjs`, `pruefungen/w8-e14-resturlaub.test.js`). |
 | E-15 | in Umsetzung | W11 (neu) | größter Restaufwand, kritischer Weg |
 | E-16 | in Umsetzung | W6b → Review W10 | |
