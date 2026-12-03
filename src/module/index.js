@@ -39,6 +39,10 @@ import { GeteilterDienstErgaenzung } from "./geteilterdienst-pflege.js";
 import { AnlagenErgaenzung } from "./anlagen-pflege.js";
 import { MaschinenQualErgaenzung } from "./maschinenqual-pflege.js";
 import { KontiErgaenzung } from "./kontimodelle-uebernehmen.js";
+import { modulStilEinhaengen } from "./stil.js";
+
+/* W7-2: V4-Gestalt der Moduloberflächen (nur Region „Branchenmodule“, nur Tokens), einmal beim Laden. */
+modulStilEinhaengen(typeof document === "undefined" ? undefined : document);
 
 export const EINHAENGEORTE = Object.freeze(["betrieb", "tag", "dienstart"]);
 
