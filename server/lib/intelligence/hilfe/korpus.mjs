@@ -115,6 +115,22 @@ export const HILFE_KORPUS = Object.freeze([
   { id: "h-datenmitnahme-auskunft", titel: "Datenmitnahme, Auskunft und Löschung", recht: "org.edit", modell: true,
     schlagworte: "datenmitnahme export csv auskunft loeschung datenschutz dsgvo aufbewahrung anonymisieren artikel 15",
     text: "Unter „Verwaltung“, „Datenmitnahme“ erhältst du jederzeit alle Daten als CSV-Tabellen, ohne Gebühr. Unter „Verwaltung“, „Datenschutz“ erzeugst du die Auskunft nach Artikel 15 für eine einzelne Person und stellst die Aufbewahrungsdauer ein; nach Ablauf werden alte Daten anonymisiert. Das Änderungsprotokoll hält fest, wer wann was geändert hat." },
+
+  /* ------------------------------------------------- Branchenmodule (W7-7)
+     Nur Aussagen, die in docs/handbuch stehen und gegen den Code geprüft sind (W7-4); an die Konstanten gebunden in
+     pruefungen/modul-hilfetexte.test.js. Die Lesesicht des Betriebsrats folgt, sobald sie eingehängt ist. */
+  { id: "h-module-schalten", titel: "Ein Branchenmodul einschalten oder ausschalten", recht: "org.edit", modell: true,
+    schlagworte: "branchenmodul branchenmodule modul einschalten ausschalten schalten paket mitbestimmung betriebsvereinbarung wachbuch objektbericht ausnahmeweg loeschung berichtigung dsgvo",
+    text: "Unter „Verwaltung“, „Betrieb“ stehen im Abschnitt „Branchenmodule“ die Module der gebuchten Pakete; jedes ist zunächst aus. Ein- und ausschalten kann nur die Organisationsleitung. Wachbuch und Objektbericht sind mitbestimmungsrelevant (§ 87 Abs. 1 Nr. 6 BetrVG): Beide lassen sich nur mit einer dokumentierten Grundlage, etwa einer Betriebsvereinbarung, und deiner Bestätigung einschalten. Die Bestätigung ersetzt keine Mitbestimmung des Betriebsrats. Nach dem Ausschalten bleiben die Daten erhalten, sind nur lesbar und wirken nicht mehr. Der Löschlauf löscht Moduldaten mit Personenbezug erst nach einer geprüften Aufbewahrungsregel, Wachbuch und Objektbericht vorerst gar nicht. Anträge nach Art. 16, 17 oder 18 DSGVO bearbeitest du beim ausgeschalteten Modul über den Ausnahmeweg; der Vorgang wird ohne Personenbezug protokolliert." },
+  { id: "h-module-planung", titel: "Branchenmodule in der Planung nutzen", recht: "plan.edit.all", modell: true,
+    schlagworte: "branchenmodul branchenmodule modul planung posten objekte bereiche bereitschaft funktionsdienst anlagen maschinen geteilter dienst objektbericht",
+    text: "Eingeschaltete Branchenmodule findest du unter „Verwaltung“, „Betrieb“. Die Planung pflegt dort Objekte und Posten samt Einteilung, ordnet Personen Bereichen zu und pflegt die Bereiche, teilt Bereitschaft und Funktionsdienste ein, pflegt Anlagen, Maschinenkompetenzen und den zweiten Abschnitt geteilter Dienste und erstellt den Objektbericht. Bereitschaftsstufen, Funktionsbereiche, Pflegeniveaus und Rotationen pflegt nur die Leitung; sie schaltet auch die Module ein und aus." },
+  { id: "h-wachbuch", titel: "Ins Wachbuch eintragen", recht: "req.create", modell: true,
+    schlagworte: "wachbuch eintrag eintragen vorkommnis kontrollgang uebergabe hinweis objekt posten korrigieren",
+    text: "Das Wachbuch gibt es nur, wenn der Betrieb das Modul eingeschaltet hat: unter „Heute“, „Branchenmodule“, am Telefon unter „Mehr“. Du siehst deine eigenen Einträge. Eintragen kannst du für heute oder gestern, wenn du an dem Tag auf einem Posten eingeteilt bist, und nur für die Objekte dieser Posten. Ein gespeicherter Eintrag lässt sich nicht ändern; eine Korrektur trägst du als neuen Eintrag ein. Andere Personen nennst du nur, soweit es für den Vorfall nötig ist. Die Schichtverantwortung liest die Einträge ihrer Einheit, trägt aber nicht ein." },
+  { id: "h-bereiche-zuordnen", titel: "Personen Bereichen zuordnen", recht: "plan.edit.unit", modell: true,
+    schlagworte: "bereich bereiche bereichsplan zuordnen zuordnung wachabteilung tageseinsatz einheit station",
+    text: "Mit dem Modul Bereichsplan ordnet die Schichtverantwortung unter „Heute“, „Branchenmodule“ Personen, die am Tag zur eigenen Einheit gehören, den Bereichen der eigenen Einheit zu: Tag und Dienst wählen, dann je Person den Bereich. Leitung und Planung ordnen unter „Verwaltung“, „Betrieb“ in allen Einheiten zu. Die Bereiche selbst pflegen Leitung und Planung." },
 ]);
 
 /**
