@@ -1,9 +1,9 @@
 # CENTRIC – Arbeitsstand
 
-Stand: 2026-12-03 12:55 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
+Stand: 2026-12-03 14:25 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Versionen
-- Entwicklung: `acc45/steuerung-archiv` @ `ba1ceff5` (gepusht). Nicht integriert (Review läuft/offen): W7 einsatz-zusagen (H-3 behoben in 6d7d3030, Nachprüfung W10), W12 Preisquelle (M-1/M-2 vor Verdrahtung), W5 Wachbuch-Nachtrag alt (Schalter aus, Review W13), W6b 323e9a75 (W13 ok), W3 Wortmarke. Rot nur Prozesswächter `prozess-wachen` (freie Uhr/Kurzliterale in neuen Tests; W11 behebt).
+- Entwicklung: `acc45/steuerung-archiv` lokal integriert (Push nach grünem Volllauf): W12-Rotfix 28f08abe (B-5), W4 fb9ff448 + S-7 8c1d9652, W3 a8090e44, W8 00fc15f8 (Rechtsprüfungsbündel) + 9d90c6fb (A-4-Routen), W6b 679f8410 (Intelligence Stufe 2), W11 28f2ef38 (E7-1, Schalter aus), W5 804d62d0 (S-1/S-2/S-6). Offen vor Integration: W9 w9/lohn (M-15, L-37), W7 w7/module (M-16, L-38), W12 dbb93097 (M-1, App-Rechner-Zusagen), W3 Pins (inventur-konsole, schutzkonflikte, oberflaeche-selbstservice).
 - App live: `centric-dp:ba1ceff` (`sha256:9518e7482794…`, acc45 ba1ceff5), healthy seit 2026-12-03 12:49 MEZ. Neu gegenüber d0c5345: H-2-Regressionsfix (moduldatenAusnahme, W11/W13), E-14 Resturlaub-Hinweise (W8), E-15 Schritt 4–5 (W11), M-8/M-8b Dienstbuch nur anhängen + Restore behält heutiges Dienstbuch, eigene Fehlercodes für feste Einträge (W3), Zeitachse B8/B10/Sonntagsnacht/Jetzt-Linie, W9-B7, W5 Client-Sperren/E-2-Vier-Augen-Handler, W4 Designansichten 35–42 + Sel-Pfeil, 2FA-Fixes M-1/L-5–L-7 (W6b), Pausenregel geteilter Dienst (W12), W8 Kennzahlen/Tarifzuordnung. Live-Prüfung W1 läuft. Vorher: `d0c5345` (live geprüft, siehe funktionen.json).
 - Website live: Release `20261203T080556600104308Z-3279282`, Quellstand unverändert seit 7fdcb2d, 26/26 öffentlich byte-gleich (geprüft 08:44 UTC)
 - Rückweg App: `centric-dp:d0c5345` (`sha256:99b3f6d4e091…`; davor `4f73ac9`), Anker `*.vor-20261203T114911Z` im App-Verzeichnis (`~/letzte-umstellung.txt`); Sicherung vor und nach der Umstellung ok, `CENTRIC_PROD_IMAGE` als Digest-Referenz `centric-dp@sha256:9518e748…`
@@ -47,7 +47,7 @@ Produktionsänderungen: nur der Koordinator.
 - Geteilte Dienste (E-6 D-1 bis D-1d, W12): Offene Vormonate ändern Plan- und Kontostunden bei geteilten Diensten, weil jetzt beide Abschnitte zählen. Das ist eine gewollte Korrektur. Geschlossene Monate bleiben eingefroren (Rechenstand 3 nennt sich in der Lohnausgabe, neue Abschlüsse Rechenstand 4).
 
 ## Berichte
-Nächster Zweistundenbericht: Job `d8d6b32c`, Termin 08:17.
+Letzter Bericht: `docs/berichte/2026-12-03/1417-FORTSCHRITT.md`. Nächster: Job `d8d6b32c`, 16:17.
 
 ## Berichtsvorgaben (Betreiber, 2026-12-03 ~08:20, verbindlich ab dem nächsten Zweistundenbericht)
 
