@@ -3,10 +3,10 @@
 Stand: 2026-12-03 09:10 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Versionen
-- Entwicklung: `acc45/steuerung-archiv` @ `7fdcb2d`
-- App live: `centric-dp:7fdcb2d` (Image-ID `sha256:7c4d4ca5f0fe…`), healthy, umgestellt 2026-12-03 08:05 UTC. Neu: Startseiten-Fixes (W3), Ansichten 01/06/10/11/12/15/16/18–22/25–34/40/41/46 nach Referenz (W4, W8), Branchenmodule V4-Stil, Art.-17-Beschriftung, Nur-Lesen-Masken, Modultexte/Hilfe (W7), Exportwege, Auskunft vom Server, Schalterplan (W5), Angriffstest Modulrechte (W6b). Design laut Kennzahlen 38+/47 umgesetzt. SMTP: Passwort erneut übernommen 08:01 UTC, aber identisch mit vorher → weiter 535 (Postfachpasswort beim Betreiber offen); Datei geshreddert.
-- Website live: Release `20261203T080556600104308Z-3279282` (Stand 7fdcb2d: Kopf als Pille, Betriebsrat-Aussagen korrigiert), 26/26 öffentlich byte-gleich
-- Rückweg App: `centric-dp:1688493` (davor `a580994`, `cab6404`), Anker `*.vor-<ST>` im App-Verzeichnis
+- Entwicklung: `acc45/steuerung-archiv` @ `e10d5804`
+- App live: `centric-dp:0ed91cc` (Image-ID `sha256:11cb2667a74d…`), healthy, umgestellt 2026-12-03 08:42 UTC. Neu: 37 Betrieb + 34 Planstand-Monatsknopf (W3), 04 Übergabe nach Referenz (W8), Offene Schichten Selbstservice-Zusage (W4), Kennzahlen 47/47 Ansichten umgesetzt. SMTP live: IONOS-Postfachpasswort (neu, 19 Zeichen) 08:12 UTC übernommen, AUTH ok, Zustellung an info@ per IMAP bestätigt; Registrierung → Bestätigungsmail → Verifizieren → Passwort → Passwort-vergessen-Mail → Zurücksetzen → Anmeldung Ende zu Ende im isolierten Probecontainer grün (Container, Daten, Skripte entfernt; Passwortdatei geshreddert). IONOS lehnt +Adressen ab. Öffentliche Registrierung weiter AUS (wartet auf Erneuerung der Betreiberzugänge).
+- Website live: Release `20261203T080556600104308Z-3279282`, Quellstand unverändert seit 7fdcb2d, 26/26 öffentlich byte-gleich (geprüft 08:44 UTC)
+- Rückweg App: `centric-dp:7fdcb2d` (davor `1688493`, `a580994`), Anker `*.vor-<ST>` im App-Verzeichnis (`~/letzte-umstellung.txt`)
 - Rückweg Website: `website-zurueck.sh 20261203T071640980677226Z-3259029` mit `WEB_DIR_HOST=/opt/proxy/sites/centric-website-a`
 - Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 08:05 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
 - Bau: Docker auf dem Lenovo für `p15` gesperrt (keine Gruppe `docker`); Images werden auf dem VPS aus dem gepushten Commit gebaut.
