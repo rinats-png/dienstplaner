@@ -17,9 +17,12 @@ import { UNGEPLANT_PRUEFUNG_TEXT, PAUSE_ANWESENHEIT_TEXT } from "../istdaten.js"
 import { Lohnausgabe } from "./lohnausgabe.jsx";
 import { StempelBefunde } from "./korrekturen.jsx";
 
+const ZUSCHLAG_ANLASS = { nacht: "Nachtarbeit", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
+
 export function Abrechnungsdaten({ sitz, ym, akt }) {
   const m = sitz.mandant;
   const [reiter, setReiter] = useState("zuschlaege");
+  const [regelnBearbeiten, setRegelnBearbeiten] = useState(false);
   /* Nur Personen, deren Kontodaten die Sicht enthält (kontoSichtbar) — für
      andere Bereiche fehlt der Schichtverantwortung die Erfassung seit 1e.2. */
   const zeilen = useMemo(() => m.personen.filter((p) => imDienst(p, `${ym}-28`) && kontoSichtbar(sitz, p))
@@ -94,10 +97,22 @@ export function Abrechnungsdaten({ sitz, ym, akt }) {
           </>}
           seite={<>
         <Card>
-          <CardHead right={darf(sitz, "org.edit") && <Btn size="sm" onClick={akt.neueZuschlagsregel}>Regel hinzufügen</Btn>}>
+          <CardHead right={darf(sitz, "org.edit") && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Btn size="sm" aria-expanded={regelnBearbeiten} onClick={() => setRegelnBearbeiten(!regelnBearbeiten)}>
+              {regelnBearbeiten ? "Fertig" : "Regeln bearbeiten"}</Btn>
+            {regelnBearbeiten && <Btn size="sm" onClick={akt.neueZuschlagsregel}>Regel hinzufügen</Btn>}</div>}>
             Zuschlagsregeln</CardHead>
           <div style={{ padding: 22 }}>
-            {(m.zuschlaege || []).map((z) => (
+            {/* Designreferenz 36: je Regel eine kompakte Zeile mit Prozent-Pille. Bearbeiten (nur org.edit) öffnet
+                dieselben Felder wie bisher — dieselben Aufrufe setzeZuschlag/loescheZuschlag. */}
+            {!regelnBearbeiten && (m.zuschlaege || []).map((z) => (
+              <div key={z.id} className={`zuschlag-zeile${z.aktiv ? "" : " aus"}`}>
+                <Icon n={z.aktiv ? "haken" : "x"} size={14} strokeWidth={2.2} />
+                <span style={{ flex: 1, minWidth: 120, fontSize: 13.5, fontWeight: 560 }}>{z.name}</span>
+                <span style={{ fontSize: 12.5, color: C.dim }}>{ZUSCHLAG_ANLASS[z.art] || z.art}{z.aktiv ? "" : " · nicht berücksichtigt"}</span>
+                <span className="zuschlag-pille">{z.prozent} %</span>
+              </div>))}
+            {regelnBearbeiten && (m.zuschlaege || []).map((z) => (
               <div key={z.id} style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 11, flexWrap: "wrap" }}>
                 {/* Vier Felder nebeneinander, ohne eine einzige Beschriftung:
                     Für das Auge trägt die Zeile ihren Namen im ersten Feld,
@@ -113,8 +128,7 @@ export function Abrechnungsdaten({ sitz, ym, akt }) {
                 <Sel value={z.art} disabled={!darf(sitz, "org.edit")} style={{ width: 150 }}
                   aria-label={`Anlass des Zuschlags ${z.name}`}
                   onChange={(e) => akt.setzeZuschlag(z.id, "art", e.target.value)}>
-                  {[["nacht", "Nachtarbeit"], ["sonntag", "Sonntag"], ["feiertag", "Feiertag"], ["samstag", "Samstag"]]
-                    .map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Sel>
+                  {Object.entries(ZUSCHLAG_ANLASS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Sel>
                 <Inp type="number" value={z.prozent} disabled={!darf(sitz, "org.edit")} style={{ width: 96 }}
                   aria-label={`Zuschlag ${z.name} in Prozent`}
                   onChange={(e) => akt.setzeZuschlag(z.id, "prozent", Number(e.target.value))} />

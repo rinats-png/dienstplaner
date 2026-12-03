@@ -30,7 +30,7 @@ export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) 
   return (
     <div>
       <H1 rubrik="Betrieb" sub="Schlüssel, Fahrzeuge, Geräte und Dienstkleidung — wer hat was, seit wann."
-        right={darfPflegen && <Btn kind="primary" onClick={() => setNeu(true)}>Betriebsmittel anlegen</Btn>}>
+        right={darfPflegen && <Btn kind="primary" className="mit-plus" onClick={() => setNeu(true)}>Betriebsmittel anlegen</Btn>}>
         Betriebsmittel</H1>
 
       {/* Referenz 28: je Art eine Kategoriekachel (Symbol, Name, ausgegeben von erfasst); Sonstiges nur, wenn erfasst. */}
