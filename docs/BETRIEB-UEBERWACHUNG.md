@@ -13,9 +13,9 @@ Zahlen oder Fehlertexte:
 |---|---|---|---|
 | `{"status":"ok"}` | 200 | alles in Ordnung | healthy |
 | `{"status":"warnung"}` | 200 | Aufmerksamkeit nötig, der Dienst arbeitet | healthy |
-| `{"status":"kritisch"}` | 503 | Sperre oder Ablage kritisch: arbeitet nicht verlässlich | unhealthy |
+| `{"status":"kritisch"}` | 503 | Sperre, Ablage oder Zustandsverzeichnis kritisch: arbeitet nicht verlässlich | unhealthy |
 
-Nur eine **kritische Sperre oder Ablage** macht /gesund 503 und den Container
+Nur eine **kritische Sperre, Ablage oder ein unbrauchbares Zustandsverzeichnis** macht /gesund 503 und den Container
 unhealthy (Healthcheck im Dockerfile und in `deploy/compose.yml`: `r.ok`).
 **Kritisch wenig Platz** löst die Alarmstufe „kritisch“ aus (Alarm, Detail),
 nach außen steht aber `{"status":"warnung"}` mit 200: Ein Neustart schafft
@@ -31,6 +31,7 @@ Alte Sicherung oder gehäufte Fehler sind Warnungen.
 |---|---|---|
 | `sperre` — Raumsperre, Schreibstopp (raumsperre.mjs) | — | hängende Schreibarbeit oder Schreibstopp |
 | `ablage` — Probe schreiben, synchronisieren, zurücklesen, löschen in `<Daten>/.gesund/` mit eigenem Dateinamen je Lauf (keine Kundendaten, keine Raumsperre, kein Store — daher kein Konflikt mit WP-02 und keiner mit älteren Fassungen von `ablage-sicherung`, die Punkt-Ordner überspringen); vor „kritisch“ einmal wiederholt | — | Probe scheitert zweimal |
+| `zustand` — Zustandsverzeichnis `CENTRIC_ZUSTAND` (Schlüsselepoche, Widerrufbücher) lesbar und schreibbar; fehlt es, muss der Elternordner schreibbar sein; nie in der Ablage. Ohne es gilt kein Zugangscode, kein Konto-Zugang und kein Bestätigungslink (fail-closed) — Befund 2026-12-03: Probecontainer ohne `/zustand`-Mount meldete vorher 200 und verschickte unbrauchbare Registrierungslinks | — | nicht schreibbar, fehlt und nicht anlegbar, liegt in der Ablage |
 | `platz` — freier Platz unter `CENTRIC_DATEN` | < `CENTRIC_GESUND_PLATZ_WARNUNG_PROZENT` (15) | < `CENTRIC_GESUND_PLATZ_KRITISCH_PROZENT` (3) oder < `CENTRIC_GESUND_PLATZ_KRITISCH_MB` (200) — nur Alarmstufe, nach außen „warnung“ |
 | `sicherung` — Alter der letzten erfolgreichen Sicherung außer Haus (WP-04) | älter als `CENTRIC_GESUND_SICHERUNG_WARNUNG_STUNDEN` (26) oder Statusdatei unlesbar | — |
 | `zustellung` — Mail und Push (WP-30), gleitend über 60 min: je Kanal zugestellt / zurückgestellt / endgültig fehlgeschlagen / Konfiguration abgelehnt; dazu `konfiguriert` ja/nein je Kanal (nie ein Wert, nie ein Empfänger, nie ein Text) | ein Kanal mit ≥ `CENTRIC_GESUND_ZUSTELLUNG_WARNUNG` (3) endgültigen Fehlschlägen **und** mehr Fehlschlägen als Zustellungen, oder eine Ablehnung von Schlüssel/Absender (401/403) | — |

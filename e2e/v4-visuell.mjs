@@ -35,7 +35,7 @@ export const VISUELL_ANSICHTEN = Object.freeze([
  *  Abwesenheiten und Anträge (Anliegen), Profil und Einstellungen (Mehr). 1024 px = Umbruch der Seitenleiste (UMBRUCH.seitenleiste). */
 export const VISUELL_BESCHAEFTIGTE_ANSICHTEN = Object.freeze([
   Object.freeze(["beschaeftigte-heute", "Heute"]),
-  Object.freeze(["beschaeftigte-plan", "Plan"]),
+  Object.freeze(["beschaeftigte-plan", "Mein Plan"]), /* zugänglicher Name des Reiters (sichtbar „Plan“, d70f2496) */
   Object.freeze(["beschaeftigte-anliegen", "Anliegen"]),
   Object.freeze(["beschaeftigte-mehr", "Mehr"]),
 ]);
