@@ -21,6 +21,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { C } from "./farben.js";
+import { Icon } from "./gestalt/icons.jsx";
 
 import impressumMd from "../rechtliches/impressum.md?raw";
 import datenschutzMd from "../rechtliches/datenschutz.md?raw";
@@ -244,6 +245,30 @@ export function Rechtliches({ start = "impressum", eingebettet = false, flaeche 
 
   /* Beim Wechsel nach oben — sonst steht man mitten im neuen Text. */
   useEffect(() => { if (inhalt.current) inhalt.current.scrollTop = 0; }, [offen]);
+
+  /* In der Anwendung (flaeche) die Texte als Karten mit Symbol und Pfeil (Designreferenz 42); das Rechtsfenster der
+     Anmeldung behält die schlichte Liste. „Als PDF“ und „Bearbeiten“ der Referenz fehlen: Beides gibt es für die
+     Rechtstexte nicht (sie kommen zur Bauzeit aus rechtliches/*.md). */
+  const karten = flaeche && !eingebettet;
+  if (karten) return (
+    <div className="rechtsraster rechtsraster-karten">
+      <nav aria-label="Rechtstexte" className="rechtskarten">
+        {RECHTSTEXTE.map((t) => (
+          <button key={t.id} type="button" onClick={() => setOffen(t.id)}
+            aria-current={offen === t.id ? "page" : undefined}
+            className={offen === t.id ? "rechtskarte an" : "rechtskarte"}>
+            <span className="rechtskarte-kopf" aria-hidden="true">
+              <span className="symbolfeld klein">§</span>
+              <span className="rechtskarte-pfeil"><Icon n="pfeil-rechts" size={14} strokeWidth={2} /></span>
+            </span>
+            <b>{t.titel}</b>
+            <small>{t.kurz}</small>
+          </button>))}
+      </nav>
+      <div ref={inhalt} className="karte rechtsinhalt">
+        <Rechtstext id={offen} />
+      </div>
+    </div>);
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: eingebettet ? "1fr" : "230px 1fr",

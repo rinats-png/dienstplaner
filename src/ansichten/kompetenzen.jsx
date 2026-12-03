@@ -48,7 +48,7 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
     <div>
       <H1 rubrik="Personal"
         sub="Eine Qualifikation sagt, was jemand ist. Eine Kompetenz sagt, was jemand an einer bestimmten Sache darf — an diesem Gerät, an dieser Anlage. Das Recht verlangt die Einweisung je Gerät, nicht einmal im Leben."
-        right={darfPflegen && <Btn kind="primary" onClick={() => setNeu(leer)}>Kompetenz anlegen</Btn>}>
+        right={darfPflegen && <Btn kind="primary" className="mit-plus" onClick={() => setNeu(leer)}>Kompetenz anlegen</Btn>}>
         Kompetenzen</H1>
 
       <Kennzahlen min={180} kacheln={[

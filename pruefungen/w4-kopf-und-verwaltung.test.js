@@ -1,0 +1,118 @@
+/* W4 nach der Designabnahme 24–46 (Auftrag Koordinator, 2026-12-03): Kopfknopf und Verwaltungsansichten nach der
+   Designreferenz (design/referenz/ansichten/hell/NN_*.png). Nur Darstellung — dieselben Aufrufe, dieselben Rechte.
+
+     Kopfknopf  H1 (src/ui/bausteine.jsx, unverändert; Regel in app-stil.js über :has): Primärknopf im Seitenkopf als dunkle Pille (Tinte auf Fläche, im
+                Dunkelthema damit hell), „+“ nur bei Anlegen-Knöpfen (Klasse mit-plus). Knöpfe in Karten bleiben Akzent.
+     36         Zuschlagsregeln kompakt mit Prozent-Pille; Bearbeiten über einen Knopf, dann die bisherigen Felder.
+     38         Platzhalterkarte „Neue Dienstart“ und Stift statt „Bearbeiten“; Löschen bleibt.
+     41         Knopf „Frist ändern“ öffnet das bisherige Feld (gleicher Aufruf setzeAufbewahrung).
+     42         Rechtstexte als Karten mit Symbol und Pfeil (nur in der Anwendung, das Rechtsfenster bleibt). */
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { V4_FARBEN } from "../src/v4/tokens.js";
+import { kontrastVon } from "../src/gestalt/lesbar.js";
+
+const HEUTE = "2026-11-04";
+let F, B;
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(`${HEUTE}T10:00:00Z`));
+  F = await import("../src/lib/fachlogik.js");
+  B = await import("../src/ui/bausteine.jsx");
+}, 120000);
+afterAll(() => { vi.useRealTimers(); });
+
+const lies = (d) => readFileSync(new URL(`../${d}`, import.meta.url), "utf8");
+const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const lindenhof = () => F.demobestand().mandanten.find((m) => m.id === "m-lindenhof");
+const sitzVon = (m, rolle) => ({ rolle: "kunde", mandant: m,
+  person: m.personen.find((p) => p.rolle === rolle) || { ...m.personen[0], rolle, bereich: "ALLE" } });
+const akt = new Proxy({}, { get: () => () => undefined });
+const stil = () => lies("src/v4/app-stil.js");
+
+describe("Kopfknopf (H1)", () => {
+  it("H1: Titelblock mit h1.titel, die Knopfgruppe als nächstes Geschwister (Anker der Regel div:has(> h1.titel) + div)", () => {
+    const mit = renderToStaticMarkup(h(B.H1, { right: h(B.Btn, { kind: "primary" }, "Anlegen") }, "Titel"));
+    expect(mit).toMatch(/<div[^>]*><h1 class="titel">Titel<\/h1><\/div><div[^>]*><button[^>]*class="btn btn-primary/);
+  });
+  it("Primärknopf im Kopf: Tinte auf Fläche, „+“ nur mit mit-plus und nicht im zugänglichen Namen; Karten bleiben Akzent", () => {
+    const s = stil();
+    expect(s).toMatch(/div:has\(> h1\.titel\) \+ div \.btn-primary\{background:var\(--v4-text\); border-color:var\(--v4-text\); color:var\(--v4-flaeche\);/);
+    expect(s).toMatch(/div:has\(> h1\.titel\) \+ div \.btn-primary\.mit-plus::before\{content:"\+" \/ "";/);
+    expect(s).toContain("html[data-v4-app] .btn-primary{background:var(--v4-accent); border-color:var(--v4-accent); color:var(--v4-auf-akzent);}");
+    for (const t of ["hell", "dunkel"]) {
+      expect(kontrastVon(V4_FARBEN[t].flaeche, V4_FARBEN[t].text), t).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+  it("Anlegen-Knöpfe der W4-Ansichten tragen mit-plus", () => {
+    for (const [d, knopf] of [["src/ansichten/dienstarten.jsx", "Dienstart anlegen"], ["src/ansichten/kompetenzen.jsx", "Kompetenz anlegen"],
+      ["src/ansichten/einarbeitung.jsx", "Einarbeitung anlegen"], ["src/ansichten/betriebsmittel.jsx", "Betriebsmittel anlegen"],
+      ["src/ansichten/schwarzesbrett.jsx", "Aushang verfassen"]]) {
+      const q = lies(d);
+      const i = q.indexOf(`>${knopf}</Btn>`);
+      expect(i, d).toBeGreaterThan(0);
+      expect(q.slice(q.lastIndexOf("<Btn", i), i), d).toContain('className="mit-plus"');
+    }
+  });
+});
+
+describe("36 Abrechnungsdaten: Zuschlagsregeln", () => {
+  it("kompakt mit Prozent-Pille, ohne Eingabefelder; Bearbeiten nur mit org.edit", async () => {
+    const { Abrechnungsdaten } = await import("../src/ansichten/abrechnungsdaten.jsx");
+    const m = lindenhof();
+    const html = renderToStaticMarkup(h(Abrechnungsdaten, { sitz: sitzVon(m, "leitung"), ym: "2026-11", akt }));
+    expect(m.zuschlaege.length).toBeGreaterThan(0);
+    expect((html.match(/class="zuschlag-pille"/g) || []).length).toBe(m.zuschlaege.length);
+    for (const z of m.zuschlaege) expect(text(html)).toContain(`${z.prozent} %`);
+    expect(html).not.toContain("in Prozent");
+    expect(text(html)).toContain("Regeln bearbeiten");
+    const ma = renderToStaticMarkup(h(Abrechnungsdaten, { sitz: sitzVon(m, "mitarbeiter"), ym: "2026-11", akt }));
+    expect(text(ma)).not.toContain("Regeln bearbeiten");
+    /* Die Felder bleiben dieselben Aufrufe. */
+    const q = lies("src/ansichten/abrechnungsdaten.jsx");
+    for (const f of ['"aktiv", e.target.checked', '"name", e.target.value', '"art", e.target.value', '"prozent", Number(e.target.value)']) {
+      expect(q).toContain(`akt.setzeZuschlag(z.id, ${f})`);
+    }
+  });
+});
+
+describe("38 Dienstarten", () => {
+  it("Stift je Karte, Platzhalterkarte „Neue Dienstart“ nur für Berechtigte, Löschen bleibt", async () => {
+    const { Dienstarten } = await import("../src/ansichten/dienstarten.jsx");
+    const m = lindenhof();
+    const html = renderToStaticMarkup(h(Dienstarten, { sitz: sitzVon(m, "leitung"), akt }));
+    expect((html.match(/aria-label="[^"]+ bearbeiten"/g) || []).length).toBe(m.dienstarten.length);
+    expect(text(html)).toContain("Neue Dienstart");
+    expect(html).toContain('class="dienstart-neu"');
+    expect((text(html).match(/Löschen/g) || []).length).toBe(m.dienstarten.length);
+    const ma = renderToStaticMarkup(h(Dienstarten, { sitz: sitzVon(m, "mitarbeiter"), akt }));
+    expect(ma).not.toContain("dienstart-neu");
+    expect(ma).not.toMatch(/aria-label="[^"]+ bearbeiten"/);
+  });
+});
+
+describe("41 Datenschutz", () => {
+  it("„Frist ändern“ als Knopf; das Feld (setzeAufbewahrung) erscheint erst nach dem Klick", async () => {
+    const { Datenschutz } = await import("../src/ansichten/datenschutz.jsx");
+    const html = renderToStaticMarkup(h(Datenschutz, { sitz: sitzVon(lindenhof(), "leitung"), akt }));
+    expect((html.match(/<button[^>]*aria-expanded="false"[^>]*>Frist ändern<\/button>/g) || []).length).toBe(3);
+    expect(html).not.toContain('type="number"');
+    expect(lies("src/ansichten/datenschutz.jsx")).toContain("akt.setzeAufbewahrung(schluessel, Number(e.target.value))");
+  });
+});
+
+describe("42 Rechtliches", () => {
+  it("in der Anwendung Karten mit Symbol und Pfeil; im Rechtsfenster die bisherige Liste", async () => {
+    const { Rechtliches } = await import("../src/rechtstexte.jsx");
+    const app = renderToStaticMarkup(h(Rechtliches, { flaeche: true }));
+    expect((app.match(/class="rechtskarte( an)?"/g) || []).length).toBe(5);
+    expect(app).toContain('class="rechtskarte an"');
+    expect((app.match(/class="symbolfeld klein"/g) || []).length).toBe(5);
+    const fenster = renderToStaticMarkup(h(Rechtliches, {}));
+    expect(fenster).not.toContain("rechtskarte");
+    /* Kein „Als PDF“ und kein „Bearbeiten“: Beides gibt es für die Rechtstexte nicht (Abweichung in design.json). */
+    expect(text(app)).not.toMatch(/Als PDF|Bearbeiten/);
+  });
+});
