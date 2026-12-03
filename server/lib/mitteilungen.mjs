@@ -90,10 +90,11 @@ export const istNotruf = (n) => istObjekt(n) && istObjekt(n.quelle) && n.quelle.
     vorhandene Kennungen) — etwa die zu einem bewusst bestätigten Rechtsverstoß — und am nächsten Abruf ablesen, ob es
     sie schon gibt. Der Server erzeugt sie erst nach dieser Vorfilterung.
     P18-5 (Review W6b L-2): ebenso „n-pub-…" (Mitteilungen der Veröffentlichung, plan-mitteilungen.mjs) — die Kennung ist
-    reserviert; die Ersetzung einer gleichnamigen gespeicherten Mitteilung beim Veröffentlichen bleibt als zweite Schicht. */
+    reserviert; die Ersetzung einer gleichnamigen gespeicherten Mitteilung beim Veröffentlichen bleibt als zweite Schicht.
+    Review W10 I-e: ebenso „n-einsatz-…" (Mitteilung einer Zusage an die Planung, einsatz-zusagen.mjs). */
 export function nurVomServer(n) {
   return istObjekt(n) && (n.ziel === "notruf" || n.art === "tauschAngebot" || n.art === "krankmeldungEingegangen"
-    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung|pub)-/.test(String(n.id)));
+    || n.quelle !== undefined || /^n-(notruf|tausch|krank|protokoll80|schutzentfernt|schutzkonflikt|bestaetigung|pub|einsatz)-/.test(String(n.id)));
 }
 
 /**
