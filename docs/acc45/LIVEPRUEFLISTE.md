@@ -56,7 +56,7 @@ Rollen: LT Leitung, PL Planung, SV Schichtverantwortung, MA Beschäftigte, BR Be
 | P15 | Abwesenheiten, Krankmeldung | LT | Heute → Schnellweg „Krank melden“ für eine synthetische Person, Ersatzvorschlag ansehen, Krankmeldung zurücknehmen | Lücke und Vorschlag sichtbar. **Mail geht nicht (SMTP 535), Push nur an Testgeräte** | ja |
 | P16 | Notrufe | LT | Entscheiden → Notrufe: Notruf `LIVEPRUEF` an **eine** Testperson mit Testgerät | Notruf erscheint, Push am Testgerät. **Nie an alle** | ja (eng begrenzt) |
 | P17 | Meine Schichten | MA | Heute → Meine Schichten, Telefon: Reiter Plan, Liste/Woche/Monat | Eigene Dienste, Woche blättert nach KW | ja |
-| P18 | Planfreigabe | PL, MA | PL sieht den Entwurfsmonat. MA (Telefon) prüft, dass nicht freigegebene Monate fehlen | MA sieht nur freigegebene Monate. **Keinen echten Monat freigeben** | nur lesen |
+| P18 | Planfreigabe | PL, MA | PL gibt einen Monat **nur im Prüfbetrieb A** frei (Auftrag des Koordinators an W1); MA (Telefon) prüft, dass nicht freigegebene Monate fehlen | MA sieht freigegebene, nicht die übrigen Monate. **Nie einen Kundenmonat** | ja (nur Prüfbetrieb A) |
 | P19 | Dienstarten | LT | Verwaltung → Dienstarten: `LIVEPRUEF` anlegen, löschen | Liste +1/−1 | ja |
 | P20 | Kalender-Feed (ICS) | MA | Einstellungen → Kalender → Feed-Adresse abrufen (curl) | `text/calendar`, eigene Dienste. Danach Feed-Adresse erneuern | ja |
 | P21 | Ausgleich planen | PL | Planen → Monatsplan → Ausgleich einer Person | Vorschlag sichtbar. **Nicht übernehmen** | nur lesen |
@@ -146,3 +146,8 @@ Rollen: LT Leitung, PL Planung, SV Schichtverantwortung, MA Beschäftigte, BR Be
 | echte Mails | W3 (Kontakt senden), Z7 (Mail-Einladung). P15-Mails gehen ohnehin nicht (SMTP 535). |
 | setzt Verbotenes voraus | S7 (bestätigter Lohnexport) |
 | nicht eingehängt | R13 |
+
+## Abdeckung durch W1 (e2e/live/funktionen.live.mjs, Stand 2026-12-03)
+
+Abgedeckt: P1, P3, P12, P13, P14, P15, P16 (an Platzhalterpersonen ohne Mail und Push), D1 (Prüfeintrag), D2, R1, S8, S10, T1, B3, P18 (wie oben).
+Noch offen, nach Auftrag des Koordinators: S1, Z2, Z14, D4, D6–D12, D17.
