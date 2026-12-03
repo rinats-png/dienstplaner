@@ -104,3 +104,12 @@ Festlegungen aus der Umsetzung:
     betriebsweite Startansicht zurück. `bereichsAuswahl` liefert `ohneBereich`; die Startseite zeigt „Kein Bereich
     zugeordnet“ und nur „Heute zu erledigen“, ohne Umschalter und ohne Kacheln für Bedarf, Besetzung, Woche, Prüfung,
     Intelligence. Lagebild und Prüfansicht zeigen für sie keinen Umschalter (Stand wie vor E-15, ihre Sicht).
+- Nachprüfung W13 zu 0935dafa, behoben test-first:
+  - L-1-Rest D/E: Mitgeschickte Tageszuordnungen, die die Sicht der Schichtverantwortung nicht zeigt, aber gespeichert
+    sind, werden vor der Rückfüllung bestimmt (`einsatzbereicheVerborgenGeschickt`) und in `einsatzbereicheSchicht`
+    beurteilt, als gäbe es keinen Eintrag (`verborgen`); auch ein sonst gleich aussehendes Feld wird dann geprüft. Mit und
+    ohne gespeicherten Eintrag dieselbe 403-Antwort.
+  - Fall B (Koordinatorentscheidung): Der Marker „~andere-einheit“ erscheint auch für Springer und Pool-Personen, die am
+    Tag anderswo eingesetzt sind (`zeigeAnders` in Sicht und Schreibweg gleich). Zurückgeschickt ist er keine Änderung;
+    ein Eintrag in die eigene Einheit überschreibt den Fremdeintrag nicht (403). RECHTEMATRIX-Zelle angepasst.
+  - Info: `ausgleichSpitze` mit Einheit zählt eine im Zeitraum ausgetretene Person in ihrer Einheit (Test).

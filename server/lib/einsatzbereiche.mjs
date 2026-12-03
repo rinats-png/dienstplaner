@@ -84,16 +84,24 @@ export function einsatzbereicheBestandFehler(bestand, vorher = null, o = {}) {
  * eingesetzt. Erlaubt ist je geändertem Eintrag: Person des eigenen Bereichs am Tag oder aus dem Springerpool, und
  * vorher wie nachher nur die eigene Einheit (oder kein Eintrag).
  * @param {any} alt gespeichert @param {any} neu übermittelt (nach Rückfüllung)
- * W13 L-1: Der Marker EINSATZ_ANDERE gilt nur dort, wo die Sicht ihn zeigt (Person im eigenen Bereich am Tag und ein
- * gespeicherter Wert einer anderen Einheit); sonst — wie jede unbekannte Einheit — dieselbe Antwort, ob es einen
- * verborgenen Eintrag gibt oder nicht (kein Existenzorakel).
+ * W13 L-1: Der Marker EINSATZ_ANDERE gilt nur dort, wo die Sicht ihn zeigt (`zeigeAnders` am Tag und ein gespeicherter
+ * Wert einer anderen Einheit); sonst — wie jede unbekannte Einheit — dieselbe Antwort, ob es einen verborgenen Eintrag
+ * gibt oder nicht (kein Existenzorakel).
+ * W13 L-1-Rest D/E: `verborgen` sind die mitgeschickten Schlüssel, die die Sicht nicht zeigt, aber gespeichert sind. Sie
+ * werden beurteilt, als gäbe es keinen gespeicherten Eintrag — sonst wäre „gleicher Wert“ ein stilles 200 und ohne
+ * Eintrag ein 403.
  * @param {{ eigene: string, personErlaubt: (pid: string, tag: string) => boolean, ab?: (string|null),
- *   imBereich?: (pid: string, tag: string) => boolean, bekannt?: (eid: string) => boolean }} o
- *   ab: frühester Tag (Schichtverantwortung: heute); imBereich: wie die Sicht; bekannt: Einheit des Betriebs
+ *   zeigeAnders?: (pid: string, tag: string) => boolean, bekannt?: (eid: string) => boolean, verborgen?: Set<string> }} o
+ *   ab: frühester Tag (Schichtverantwortung: heute); zeigeAnders: wie die Sicht; bekannt: Einheit des Betriebs
  * @returns {{ ok: true, plan: any } | { ok: false, grund: string }}
  */
-export function einsatzbereicheSchicht(alt, neu, { eigene, personErlaubt, ab = null, imBereich = null, bekannt = null }) {
-  const a = istObjekt(alt) ? alt : {};
+export function einsatzbereicheSchicht(alt, neu, { eigene, personErlaubt, ab = null, zeigeAnders = null, bekannt = null,
+  verborgen = null }) {
+  const gespeichert = istObjekt(alt) ? alt : {};
+  /* D/E: verborgene, mitgeschickte Schlüssel wie nicht gespeichert beurteilen (der gespeicherte Wert bleibt im Plan nur,
+     wenn das Urteil ohnehin „ja“ wäre — dann hat die SV ihn sichtbar überschrieben). */
+  const a = verborgen && verborgen.size
+    ? Object.fromEntries(Object.entries(gespeichert).filter(([k]) => !verborgen.has(k))) : gespeichert;
   /* W10 H-2: fehlt das Feld oder ist es null, bleibt der gespeicherte Stand (kein stilles Löschen). */
   if (neu === undefined || neu === null) return { ok: true, plan: alt };
   if (!istObjekt(neu)) return { ok: false, grund: "Einsatzbereiche: ungültige Form." };
@@ -102,7 +110,7 @@ export function einsatzbereicheSchicht(alt, neu, { eigene, personErlaubt, ab = n
   for (const [k, v] of Object.entries(n)) {
     if (v !== EINSATZ_ANDERE) continue;
     const s = einsatzSchluessel(k);
-    const gezeigt = !!s && typeof imBereich === "function" && imBereich(s.pid, s.tag) && hat(a, k) && String(a[k]) !== String(eigene);
+    const gezeigt = !!s && typeof zeigeAnders === "function" && zeigeAnders(s.pid, s.tag) && hat(a, k) && String(a[k]) !== String(eigene);
     if (!gezeigt) return { ok: false, grund: EINSATZ_UNBEKANNT };
     n[k] = a[k];
   }
@@ -150,9 +158,10 @@ export function einsatzbereicheAngleichen(bestand, vorher, { nurBekannte = false
 
 /**
  * Schichtverantwortung: die eigenen Einträge; Einträge in die eigene Einheit (wer bei ihr aushilft); Personen ihres
- * Bereichs am Tag (`imBereich`), die anderswo eingesetzt sind, mit dem Marker EINSATZ_ANDERE statt der fremden
- * Einheit (W13 M-1) — so rechnet sie ihre Einheit wie die Planung. Alles andere bleibt verborgen.
- * @param {any} w @param {{ eigene: any, ich: any, imBereich?: (pid: string, tag: string) => boolean }} ctx
+ * Bereichs am Tag und Springer/Pool-Personen (`zeigeAnders`, Koordinatorentscheidung Fall B), die anderswo eingesetzt
+ * sind, mit dem Marker EINSATZ_ANDERE statt der fremden Einheit (W13 M-1) — so rechnet sie ihre Einheit wie die Planung
+ * und erfährt nur „anderswo“, nicht wo. Alles andere bleibt verborgen.
+ * @param {any} w @param {{ eigene: any, ich: any, zeigeAnders?: (pid: string, tag: string) => boolean }} ctx
  */
 export function einsatzbereicheSchichtSicht(w, ctx) {
   if (!istObjekt(w)) return {};
@@ -162,7 +171,21 @@ export function einsatzbereicheSchichtSicht(w, ctx) {
     const s = einsatzSchluessel(k);
     if (s && ctx.ich !== null && ctx.ich !== undefined && s.pid === String(ctx.ich)) aus[k] = v;
     else if (eigene !== null && String(v) === eigene) aus[k] = v;
-    else if (eigene !== null && s && typeof ctx.imBereich === "function" && ctx.imBereich(s.pid, s.tag)) aus[k] = EINSATZ_ANDERE;
+    else if (eigene !== null && s && typeof ctx.zeigeAnders === "function" && ctx.zeigeAnders(s.pid, s.tag)) aus[k] = EINSATZ_ANDERE;
   }
+  return aus;
+}
+
+/**
+ * W13 L-1-Rest D/E: die Schlüssel, die die Schichtverantwortung mitschickt, die gespeichert sind, die ihre Sicht aber nicht
+ * zeigt — vor der Rückfüllung bestimmt, die sie nicht mehr unterscheiden lässt.
+ * @param {any} alt gespeichert @param {any} geschickt übermittelt (roh) @param {any} sicht ihre Sicht des Felds
+ * @returns {Set<string>}
+ */
+export function einsatzbereicheVerborgenGeschickt(alt, geschickt, sicht) {
+  const aus = new Set();
+  if (!istObjekt(alt) || !istObjekt(geschickt)) return aus;
+  const s = istObjekt(sicht) ? sicht : {};
+  for (const k of Object.keys(geschickt)) if (hat(alt, k) && !hat(s, k)) aus.add(k);
   return aus;
 }

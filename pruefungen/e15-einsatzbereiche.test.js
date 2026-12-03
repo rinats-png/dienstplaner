@@ -60,7 +60,7 @@ describe("Form (rein)", () => {
   it("Sicht der Schichtverantwortung: eigene, in die eigene Einheit, eigener Bereich anderswo nur als Marker", () => {
     const w = { [`sp|${T1}`]: "e1", [`b1|${T1}`]: "e2", [`s1|${T1}`]: "e2", [`m0|${T1}`]: "e2" };
     expect(einsatzbereicheSchichtSicht(w, { eigene: "e1", ich: "s1" })).toEqual({ [`sp|${T1}`]: "e1", [`s1|${T1}`]: "e2" });
-    expect(einsatzbereicheSchichtSicht(w, { eigene: "e1", ich: "s1", imBereich: (pid) => pid === "m0" }))
+    expect(einsatzbereicheSchichtSicht(w, { eigene: "e1", ich: "s1", zeigeAnders: (pid) => pid === "m0" }))
       .toEqual({ [`sp|${T1}`]: "e1", [`s1|${T1}`]: "e2", [`m0|${T1}`]: EINSATZ_ANDERE });
     expect(einsatzbereicheSchichtSicht(w, { eigene: null, ich: null })).toEqual({});
   });
@@ -86,35 +86,56 @@ describe("Sicht der Schichtverantwortung trägt die Bereichsrechnung (W13 M-1, L
     expect(ids(voll, "e1")).toEqual(["b1", "s1"]);
     expect(ids(svSicht(b), "e1")).toEqual(ids(voll, "e1"));
   });
-  it("die fremde Einheit einer abgeordneten Person bleibt verborgen; kein Eintrag fremder Personen in fremden Einheiten", () => {
+  /* Koordinatorentscheidung Fall B (W13 zu 0935dafa): auch Springer und Pool-Personen, die am Tag anderswo eingesetzt
+     sind, erscheinen als Marker — die SV erfährt nur „anderswo“, nicht wo. Bisher blieb der Springer ganz verborgen. */
+  it("die fremde Einheit bleibt verborgen; eigener Bereich und Springer anderswo als Marker; fremde Personen gar nicht", () => {
     const b = betrieb({ extra: { einsatzbereiche: { [`m0|${T1}`]: "e2", [`b1|${T1}`]: "e2", [`sp|${T1}`]: "e2" } } });
     const w = svSicht(b).einsatzbereiche;
-    expect(Object.keys(w)).toEqual([`m0|${T1}`]);
+    expect(Object.keys(w).sort()).toEqual([`m0|${T1}`, `sp|${T1}`]);
     expect(w[`m0|${T1}`]).toBe(EINSATZ_ANDERE);
+    expect(w[`sp|${T1}`]).toBe(EINSATZ_ANDERE);
     expect(JSON.stringify(w)).not.toContain("e2");
   });
   it("Rundweg: die Schichtverantwortung schickt den Marker unverändert zurück — keine Wirkung, kein 403", () => {
     const alt = { [`m0|${T1}`]: "e2" };
     /* W13 L-1 (Rest): angenommen nur, wo die Sicht ihn zeigt — Person im eigenen Bereich am Tag (imBereich). */
-    const o = { eigene: "e1", personErlaubt: () => true, imBereich: (pid) => pid === "m0" };
+    const o = { eigene: "e1", personErlaubt: () => true, zeigeAnders: (pid) => pid === "m0" };
     expect(einsatzbereicheSchicht(alt, { [`m0|${T1}`]: EINSATZ_ANDERE }, o)).toEqual({ ok: true, plan: alt });
     expect(einsatzbereicheSchicht(alt, {}, o).ok).toBe(false);
     expect(einsatzbereicheSchicht(alt, { [`m0|${T1}`]: "e1" }, o).ok).toBe(false);
   });
   it("W13 L-1 (Rest): kein Existenzorakel — Marker außerhalb der Sicht ist überall gleich „unbekannt“", () => {
-    const o = { eigene: "e1", personErlaubt: (pid) => pid !== "b1", imBereich: (pid) => pid === "m0",
+    const o = { eigene: "e1", personErlaubt: (pid) => pid !== "b1", zeigeAnders: (pid) => pid !== "b1",
       bekannt: (e) => ["e1", "e2", "pool"].includes(e) };
     const k = (pid) => `${pid}|${T1}`;
+    /* Fall B: Der Springer mit Fremdeintrag ist jetzt sichtbar (Marker) — sein Rundweg ist keine Änderung. */
+    expect(einsatzbereicheSchicht({ [k("sp")]: "e2" }, { [k("sp")]: EINSATZ_ANDERE }, o)).toEqual({ ok: true, plan: { [k("sp")]: "e2" } });
+    /* Ein Springer-Eintrag in die eigene Einheit überschreibt den Fremdeintrag nicht. */
+    expect(einsatzbereicheSchicht({ [k("sp")]: "e2" }, { [k("sp")]: "e1" }, o).ok).toBe(false);
     const antworten = [
-      einsatzbereicheSchicht({ [k("sp")]: "e2" }, { [k("sp")]: EINSATZ_ANDERE }, o),   // Springer mit verborgenem Fremdeintrag (A)
       einsatzbereicheSchicht({}, { [k("sp")]: EINSATZ_ANDERE }, o),                     // Springer ohne Eintrag
       einsatzbereicheSchicht({ [k("b1")]: "e2" }, { [k("b1")]: EINSATZ_ANDERE }, o),   // fremde Person mit Eintrag (B)
       einsatzbereicheSchicht({}, { [k("b1")]: EINSATZ_ANDERE }, o),                     // fremde Person ohne Eintrag
       einsatzbereicheSchicht({}, { [k("m0")]: EINSATZ_ANDERE }, o),                     // eigener Bereich ohne gespeicherten Fremdwert
       einsatzbereicheSchicht({}, { [k("sp")]: "e9" }, o),                                // wirklich unbekannte Einheit
     ];
-    for (const a of antworten) expect(a).toEqual(antworten[5]);
-    expect(antworten[5].ok).toBe(false);
+    for (const a of antworten) expect(a).toEqual(antworten.at(-1));
+    expect(antworten.at(-1).ok).toBe(false);
+  });
+  /* W13 L-1-Rest D/E: Ein verborgener Schlüssel, mitgeschickt mit dem gespeicherten Wert, wurde als „unverändert“
+     übersprungen (200), ohne Eintrag abgewiesen (403) — ein Orakel. Verborgene Schlüssel zählen wie nicht gespeichert. */
+  it("W13 L-1-Rest D/E: verborgener Schlüssel mit gespeichertem Wert — dieselbe Antwort wie ohne Eintrag", () => {
+    const o = { eigene: "e1", personErlaubt: (pid) => pid !== "b1", zeigeAnders: (pid) => pid !== "b1",
+      bekannt: (e) => ["e1", "e2", "pool"].includes(e) };
+    const k = `b1|${T1}`;
+    for (const wert of ["e2", "e1", "pool"]) {
+      const mit = einsatzbereicheSchicht({ [k]: "e2" }, { [k]: wert }, { ...o, verborgen: new Set([k]) });
+      const ohne = einsatzbereicheSchicht({}, { [k]: wert }, o);
+      expect(mit, wert).toEqual(ohne);
+      expect(mit.ok, wert).toBe(false);
+    }
+    /* Nicht mitgeschickt (Rückfüllung): bleibt, kein Fehler. */
+    expect(einsatzbereicheSchicht({ [k]: "e2" }, { [k]: "e2" }, o)).toEqual({ ok: true, plan: { [k]: "e2" } });
   });
   it("W13 L-2: pruefenEinheit ist in der Sicht der Schichtverantwortung und in der vollen Sicht gleich", () => {
     const b = betrieb({ extra: { abweichungen: { [`m0|${T1}`]: "F", [`s1|${T1}`]: "F" },
@@ -251,7 +272,7 @@ describe("Handler", { timeout: 180000 }, () => {
     expect(JSON.parse(await eb(raum))).toEqual({ [`sp|${T1}`]: "e1" });
     expect(JSON.stringify((await U.roh(raum)).mandanten[0].einheiten.map((e) => e.bedarf ?? null))).toBe(bedarfVorher);
   });
-  it("W13 L-1 Repro A/B: Marker für einen Springer — mit und ohne verborgenen Fremdeintrag dieselbe Antwort", async () => {
+  it("W13 L-1 Repro A/B nach Fall B: Springer anderswo ist als Marker sichtbar; Rundweg 200, ohne Eintrag 403", async () => {
     const antwort = async (extra) => {
       const { raum, token } = await U.neuerRaum({ extra });
       const vorher = await eb(raum);
@@ -259,10 +280,35 @@ describe("Handler", { timeout: 180000 }, () => {
       expect(await eb(raum)).toBe(vorher);
       return { status: r.status, text: r.text, fehler: r.fehler };
     };
+    /* Fall B: Mit Fremdeintrag zeigt die Sicht den Marker — zurückgeschickt ist er keine Änderung (200, nichts
+       geändert); ohne Eintrag zeigt sie nichts, der Marker ist dann „unbekannt“ (403). Das verrät nichts, was die Sicht
+       nicht schon zeigt; vorher (verborgen) waren beide Antworten 403. */
     const mit = await antwort({ einsatzbereiche: { [`sp|${T1}`]: "e2" } });
     const ohne = await antwort({});
-    expect(mit.status).toBe(403);
-    expect(mit).toEqual(ohne);
+    expect(mit.status, JSON.stringify(mit).slice(0, 200)).toBe(200);
+    expect(ohne.status).toBe(403);
+    const { raum, token } = await U.neuerRaum({ extra: { einsatzbereiche: { [`sp|${T1}`]: "e2" } } });
+    const sicht = (await U.anfrage("/api/bestand", { token: token.SV })).bestand.mandanten[0].einsatzbereiche;
+    expect(sicht).toEqual({ [`sp|${T1}`]: EINSATZ_ANDERE });
+    const vorher = await eb(raum);
+    const ueber = await U.putMit(token.SV, (m) => { m.einsatzbereiche[`sp|${T1}`] = "e1"; });
+    expect(ueber.status, "Springer-Eintrag in die eigene Einheit überschreibt den Fremdeintrag nicht").toBe(403);
+    expect(await eb(raum)).toBe(vorher);
+  });
+  it("W13 L-1-Rest D/E: verborgener Eintrag einer fremden Person, mit gespeichertem Wert geschickt — wie ohne Eintrag", async () => {
+    const antwort = async (extra, wert) => {
+      const { raum, token } = await U.neuerRaum({ extra });
+      const vorher = await eb(raum);
+      const r = await U.putMit(token.SV, (m) => { m.einsatzbereiche = { ...(m.einsatzbereiche || {}), [`b1|${T1}`]: wert }; });
+      expect(await eb(raum)).toBe(vorher);
+      return { status: r.status, text: r.text, fehler: r.fehler };
+    };
+    for (const wert of ["e2", "e1"]) {
+      const mit = await antwort({ einsatzbereiche: { [`b1|${T1}`]: "e2" } }, wert);
+      const ohne = await antwort({}, wert);
+      expect(mit.status, wert).toBe(403);
+      expect(mit, wert).toEqual(ohne);
+    }
   });
   it("Beschäftigte und Betriebsrat: keine Wirkung", async () => {
     const { raum, token } = await U.neuerRaum({ extra: { einsatzbereiche: { [`m0|${T1}`]: "e2" } } });

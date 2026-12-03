@@ -18,11 +18,13 @@ import { migriere } from "../src/migration.js";
 import { personenAngleichen } from "../server/lib/gestalt.mjs";
 import { bereichsLageTag, pruefenEinheit, besetzungEinheit } from "../server/lib/engine/bereich.mjs";
 import { tageslage } from "../src/komponenten/startkacheln.jsx";
+import { ausgleichPruefen } from "../src/lib/fachlogik.js";
 import * as S from "../src/komponenten/startkacheln.jsx";
 import { BedarfJeEinheit, bedarfZumSpeichern } from "../src/ansichten/dienstarten.jsx";
 
 const HEUTE = "2026-11-04";
 const uhr = (datum, zeit) => new Date(berlinZeitpunkt(datum, zeit));
+const tagMinus = (d, n) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) - n)).toISOString().slice(0, 10);
 let A;
 
 beforeAll(async () => {
@@ -107,6 +109,29 @@ describe("Schichtverantwortung ohne eigene Einheit (W14 L-1)", () => {
     for (const k of ["Plätzen besetzt", 'aria-label="Heute im Dienst"', 'aria-label="Diese Woche"', 'aria-label="Prüfung"',
       'aria-label="Intelligence"', "Alle Bereiche"]) expect(html, k).not.toContain(k);
     expect(html).toContain('aria-label="Heute zu erledigen"');
+  });
+});
+
+/* W13 Info zu 0935dafa: ausgleichSpitze mit Einheit (E-15) und W2-Folgeauftrag (aktiveImAusgleich) zusammen — wer im
+   Ausgleichszeitraum ausgetreten ist, zählt in der Einheit, in der er eingesetzt war, und nur dort. */
+describe("ausgleichSpitze je Einheit mit Austritt im Zeitraum (W13 Info)", () => {
+  it("die ausgetretene Person aus e1 bestimmt die Spitze von e1, nicht die von e2", () => {
+    const m = betrieb();
+    const e1 = m.einheiten[0].id;
+    m.einstellungen = { ...m.einstellungen, ausgleichWochen: 2 };
+    m.dienstarten = [...m.dienstarten, { ...m.dienstarten[0], id: "LANG", name: "Lang", start: "06:00", ende: "18:30", pause: 30 }];
+    const aus = tagMinus(HEUTE, 2);
+    m.personen.push({ ...A.zugangsPerson("mitarbeiter", e1, 11), id: "weg", vorname: "Wim", nachname: "Weg", eintritt: "2020-01-01", austritt: aus });
+    for (let i = 2; i <= 13; i++) m.abweichungen[`weg|${tagMinus(HEUTE, i)}`] = "LANG";
+    const voll = sitzFuer(m, "leitung").mandant;
+    const p = voll.personen.find((x) => x.id === "weg");
+    expect(p, "Person bleibt im Bestand").toBeTruthy();
+    const e = ausgleichPruefen(voll, p, HEUTE);
+    expect(e && !e.nichtVerfuegbar, "Gegenprobe: Ausgleich der Person berechenbar").toBe(true);
+    const wocheP = Math.round(e.durchschnitt * 6 * 10) / 10;
+    expect(S.ausgleichSpitze(voll, HEUTE, e1).woche).toBeGreaterThanOrEqual(wocheP);
+    const e2 = S.ausgleichSpitze(voll, HEUTE, "e2");
+    expect(e2 === null || e2.woche < wocheP).toBe(true);
   });
 });
 
