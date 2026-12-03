@@ -99,8 +99,9 @@ describe("P18-1 verhaltensneutral: niemand liest den Kern", () => {
     /* P18-8a: plan-sofort.mjs (dunkle Route). P18-7: plan-entwurf.mjs (dunkle Route und PUT-Sperre, beide nur mit der Konstante). */
     /* P18-10a: sicht.mjs (entwurfLesesicht) und rechte.mjs (Antwort, Schreibsperre) — die Lesesicht nur mit der Konstante
        und der Marke (Test p18-10a); die Sperre nimmt nur die gespeicherten Felder, die ohne Schalter nie entstehen. */
-    /* Entscheidung 4: einsatz-zusagen.mjs (dunkle Route, Test p18-11). */
-    expect(leser.map((p) => path.relative(WURZEL, p)).sort()).toEqual(["server/funktionen/daten.mjs", "server/lib/einsatz-zusagen.mjs", "server/lib/plan-entwurf.mjs",
+    /* Entscheidung 4: einsatz-zusagen.mjs (dunkle Route, Test p18-11). A-4: entwurfsmodell-aktivierung.mjs (dunkle Routen, Test p18-14). */
+    expect(leser.map((p) => path.relative(WURZEL, p)).sort()).toEqual(["server/funktionen/daten.mjs", "server/lib/einsatz-zusagen.mjs",
+      "server/lib/entwurfsmodell-aktivierung.mjs", "server/lib/plan-entwurf.mjs",
       "server/lib/plan-sofort.mjs", "server/lib/plan-veroeffentlichen.mjs", "server/lib/rechte.mjs", "server/lib/sicherungen.mjs",
       "server/lib/sicht.mjs", "src/lib/entwurfsweg.js", "src/lib/sofortweg.js"]);
   });

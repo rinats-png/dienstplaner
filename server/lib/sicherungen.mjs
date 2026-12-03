@@ -288,7 +288,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
        eine alte Sicherung hebt keine Pause des Betriebsrats auf und schaltet nichts ein.
        Entwurfsmodell (P18, Review M-1): die Marke `entwurfsmodell` setzt nur der Migrationsweg — aus einer Sicherung
        wird sie weder gesetzt noch gelöscht (rechte.mjs entwurfsmodellAusGespeichert). */
-    for (const f of [...MODULEINSTELLUNGEN_FELDER, KI_FELD, "entwurfsmodell"]) {
+    for (const f of [...MODULEINSTELLUNGEN_FELDER, KI_FELD, "entwurfsmodell", "mitbestimmungsnachweis"]) {
       if (f in altE) z[f] = altE[f]; else delete z[f];
     }
     if ((zurueck.einstellungen && typeof zurueck.einstellungen === "object") || Object.keys(z).length) zurueck.einstellungen = z;

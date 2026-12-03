@@ -75,6 +75,7 @@ import { entwurfSchreibenAktion, direkteAenderungGesperrt, nachtragVermerken } f
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { zusagenAktion, absagenAktion } from "../lib/einsatz-zusagen.mjs";
+import { nachweisAktion, aktivierungAktion } from "../lib/entwurfsmodell-aktivierung.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen } from "../lib/schichtzuordnung.mjs";
@@ -3401,6 +3402,28 @@ async function behandeln(req, context, ctx) {
       const eA = await absagenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kA, eA.ausgang, eA.spur, wer);
       return antwort(eA.daten, eA.status);
+    }
+
+    /* ------ Mitbestimmungsnachweis und Aktivierung des Entwurfsmodells je Betrieb (A-4) ------
+       Dunkel: ohne ENTWURFSMODELL_AN gibt es die Pfade nicht (globaler Notaus). Nur die Leitung mit zweitem Faktor
+       (server/lib/entwurfsmodell-aktivierung.mjs), frische Sitzung vor der Bremse, Spur ohne Inhalte. */
+    if (ENTWURFSMODELL_AN === true && pfad === "mitbestimmungsnachweis" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();
+      const kN = kennung(req, s);
+      const bN = await bremse("schreiben", kN);
+      if (!bN.frei) return zuVielAntwort(bN.wartet);
+      const eN = await nachweisAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kN, eN.ausgang, eN.spur, wer);
+      return antwort(eN.daten, eN.status);
+    }
+    if (ENTWURFSMODELL_AN === true && pfad === "entwurfsmodell-aktivierung" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();
+      const kA2 = kennung(req, s);
+      const bA2 = await bremse("schreiben", kA2);
+      if (!bA2.frei) return zuVielAntwort(bA2.wartet);
+      const eA2 = await aktivierungAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kA2, eA2.ausgang, eA2.spur, wer);
+      return antwort(eA2.daten, eA2.status);
     }
 
     /* ------ Plan veröffentlichen (WP-23 Option C, P18-3 Prüfmodus, P18-4 Schreiben) ------
