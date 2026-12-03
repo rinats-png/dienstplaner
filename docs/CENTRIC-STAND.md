@@ -3,12 +3,12 @@
 Stand: 2026-12-03 07:25 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Versionen
-- Entwicklung: `acc45/steuerung-archiv` @ `fcf7195`
-- App live: `centric-dp:fcf7195` (Image-ID `sha256:7c10e6900f4a…`), healthy, umgestellt 2026-12-03 06:18 UTC. Neu: Referenz-Tokens V2 + Instrument Sans (W4), Härtung Registrierung R1–R3 (W6b), Live-Suite e2e/live (W1).
+- Entwicklung: `acc45/steuerung-archiv` @ `515db26c`
+- App live: `centric-dp:d6556c8` (Image-ID `sha256:b84fa1ec0c1b…`), healthy, umgestellt 2026-12-03 06:21 UTC. Neu ggü. fcf7195: Push-Anmeldung in der Oberfläche repariert (P-1/P-2; vorher konnte kein Gerät Push einschalten), Importgrenze vor dem Senden (I-1). Neues Design (Tokens V2, Instrument Sans) seit fcf7195.
 - Website live: Fassung aus `fcf7195` (neues Design, Instrument Sans), `/opt/proxy/sites/centric-website-a/releases/20261203T061831488452588Z-3234264`; alle 26 Dateien öffentlich byte-gleich geprüft
-- Rückweg App: `centric-dp:35e335f` (davor `cefb619`, `4729d7b`, `a860947`, `3085d90`, `053e668`), Anker `*.vor-<ST>` im App-Verzeichnis
+- Rückweg App: `centric-dp:fcf7195` (davor `35e335f`, `cefb619`, `4729d7b`, `a860947`, `3085d90`, `053e668`), Anker `*.vor-<ST>` im App-Verzeichnis (16 Anker, Platz 215 GB frei)
 - Rückweg Website: `website-zurueck.sh 20261203T061831488452588Z-3234264` mit `WEB_DIR_HOST=/opt/proxy/sites/centric-website-a`
-- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 06:18 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
+- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 06:21 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
 - Bau: Docker auf dem Lenovo für `p15` gesperrt (keine Gruppe `docker`); Images werden auf dem VPS aus dem gepushten Commit gebaut.
 
 ## Schalter live
@@ -23,10 +23,10 @@ Zurückgenommen (Befund Worker 2, 2026-12-03 06:05):
 | Nr | Modell | Auftrag | Status |
 |---|---|---|---|
 | 1 | sonnet | Befunde Live-Suite: Selbststart-Zusatzcodes, 404 Rechtliches | läuft |
-| 2 | opus | Vitest-Volllauf auf dem Lenovo, rote Dateien beheben | läuft |
+| 2 | opus | Playwright-Volllauf lokal (Vitest-Volllauf: 17 431 grün, 1 Umgebungsfall) | läuft |
 | 3 | sonnet | App-Rahmen und Navigation nach Designreferenz | läuft |
 | 4 | sonnet | (Tokens/Schrift/Website fertig) – Folgeauftrag | läuft |
-| 5 | sonnet | Push und Import Ende-zu-Ende | läuft |
+| 5 | sonnet | Folgepunkte Push/Import (Klickziel, Umschaltkonflikt, Importrechte) | läuft |
 | 6b | opus | Ablauf unbestätigter Konten, Testbetrieb-Anspruch normalisieren | läuft |
 Produktionsänderungen: nur der Koordinator.
 
