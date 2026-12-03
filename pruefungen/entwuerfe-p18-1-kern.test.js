@@ -89,7 +89,8 @@ describe("P18-1 verhaltensneutral: niemand liest den Kern", () => {
     const leser = [...dateien(path.join(WURZEL, "server")), ...dateien(path.join(WURZEL, "src")), ...dateien(path.join(WURZEL, "public")),
       path.join(WURZEL, "server.mjs")]
       .filter((p) => !p.endsWith(path.join("server", "lib", "entwurfsmodell.mjs")))
-      .filter((p) => readFileSync(p, "utf8").includes("entwurfsmodell.mjs"));
+      /* Nur echte Importe zählen (statisch oder dynamisch); ein Verweis im Kommentar (scherben.mjs seit P18-2) liest nichts. */
+      .filter((p) => /(from\s*|import\s*\(\s*)["'][^"']*entwurfsmodell\.mjs["']/.test(readFileSync(p, "utf8")));
     expect(leser.map((p) => path.relative(WURZEL, p))).toEqual([]);
   });
 });
