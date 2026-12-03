@@ -266,5 +266,17 @@ html.weniger-bewegung[data-v4-app] .btn, html.weniger-bewegung[data-v4-app] .sli
 @media (prefers-reduced-transparency: reduce){
   html[data-v4-app] .seitenleiste, html[data-v4-app] .slink.on, html[data-v4-app] .slink:hover{backdrop-filter:none;}
 }
+
+/* Druckzustand (Apple-Design-Prüfung, docs/acc45/W9-AGENT-BROWSER.md Abschnitt 4): Telefonkarten und Reiter geben beim
+   Antippen sichtbar nach. Nur transform/opacity, ohne Übergang (V4-2d: kein neuer Übergang an den .m-Regeln). Bei
+   reduzierter Bewegung (System oder Einstellung) nur die Deckkraft. */
+html[data-v4-app] div.m-schale :is([role="button"], button.uv-k, button.th-k, button.th-tag):active,
+html[data-v4-app] nav.m-tabs button:active{transform:scale(.97); opacity:.85;}
+@media (prefers-reduced-motion: reduce){
+  html[data-v4-app] div.m-schale :is([role="button"], button.uv-k, button.th-k, button.th-tag):active,
+  html[data-v4-app] nav.m-tabs button:active{transform:none;}
+}
+html.weniger-bewegung[data-v4-app] div.m-schale :is([role="button"], button.uv-k, button.th-k, button.th-tag):active,
+html.weniger-bewegung[data-v4-app] nav.m-tabs button:active{transform:none;}
 `;
 

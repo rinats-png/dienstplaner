@@ -247,11 +247,32 @@ const NACHTRAG_W8_MEHR = [
  *  Radiustabelle, wörtlich zurückgenommen (jedes genau einmal). Prüfung des Inhalts: pruefungen/startseite.test.js. */
 const NACHTRAG_W3_ABNAHME = JSON.parse(lies("pruefungen/fixtures/telefon-w3-abnahme.json"));
 
+/** Bewusste Abweichung (W4, 2026-12-03, Befund AB-2 aus docs/acc45/W9-AGENT-BROWSER.md, Auftrag des Koordinators; mit W3
+ *  abgestimmt): Die Telefonschale bekommt den Sprunglink „Zum Inhalt springen“ (Klasse sprung wie der Rahmen), der Inhalt
+ *  das Ziel id="m-inhalt" (tabIndex -1), und ein Reiterwechsel setzt den Fokus an den Anfang des neuen Inhalts
+ *  (WCAG 2.4.1/2.4.3). Kein Radius, keine Farbe, kein Inline-Stil. Wird als Allererstes wörtlich zurückgenommen (jede
+ *  Stelle genau einmal). Prüfung des Inhalts: pruefungen/w4-ab-zugang.test.js. */
+const NACHTRAG_W4_FOKUS = [
+  ["  const oeffnen = (was) => setBlatt(was);\n"
+    + "  /* AB-2 (W9): Nach dem Reiterwechsel steht der Fokus am Anfang des neuen Inhalts, nicht unten auf dem Reiter. */\n"
+    + "  const inhalt = useRef(null);\n"
+    + "  const wechsle = (id) => { setTab(id); if (inhalt.current) inhalt.current.focus({ preventScroll: true }); };\n",
+  "  const oeffnen = (was) => setBlatt(was);\n"],
+  ['    <div className="m-schale">\n      <a href="#m-inhalt" className="sprung">Zum Inhalt springen</a>\n'
+    + '      <main id="m-inhalt" ref={inhalt} tabIndex={-1} style={{ padding: "20px 18px 10px" }}>',
+  '    <div className="m-schale">\n      <main style={{ padding: "20px 18px 10px" }}>'],
+  ["onClick={() => wechsle(t.id)}", "onClick={() => setTab(t.id)}"],
+];
+
 /** Heutiger mobil.jsx-Quelltext mit den alten Werten der Tabelle zurückgesetzt (und dem Nachtrag zurückgenommen). */
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
   let roh = lies(MOBIL);
+  for (const [neu, alt] of NACHTRAG_W4_FOKUS) {
+    if (roh.split(neu).length !== 2) throw new Error("Nachtrag W4 Fokus nicht genau einmal: " + neu.slice(0, 60));
+    roh = roh.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_W3_ABNAHME) {
     if (roh.split(neu).length !== 2) throw new Error("Nachtrag W3 Abnahme nicht genau einmal: " + neu.slice(0, 60));
     roh = roh.replace(neu, () => alt);
