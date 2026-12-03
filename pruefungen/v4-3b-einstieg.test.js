@@ -163,11 +163,15 @@ const ATTRIBUTE_BASIS = {
    Pin-Neubasierung 2026-12-03 (W12, W14 M-2, Koordinator: öffentliche Preisanzeigen gleich): der App-Rechner zeigt den
    Stufenhinweis aus FREIGABE_STAND/websitePreise (oeffentlicherPreishinweis aus stufen.js) — ein Absatz <p><strong> ohne
    Inline-Stil und ohne Attribut; Import um einen Namen erweitert. Keine Form-/Farbwerte, Inline-Stile (290) und
-   Attributliste (39) unverändert. Prüfung des Inhalts: pruefungen/preise-verdrahtung.test.js. */
+   Attributliste (39) unverändert. Prüfung des Inhalts: pruefungen/preise-verdrahtung.test.js.
+   Pin-Neubasierung 2026-12-03 (W12, Koordinator: App und Website widersprechen sich nicht, CP-717-C2): der App-Rechner gibt
+   vor der Rechtsfreigabe von Vertrag und AGB keine Zusagen mehr (Gratis-Zugänge, Kündigungsfrist, Einrichtungsgebühr,
+   Export, Testzeit) — nur Wortlaut in vorhandenen Texten, keine Form-/Farbwerte, Inline-Stile und Attributliste
+   unverändert. Prüfung des Inhalts: pruefungen/app-rechner-zusagen.test.js. */
 const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "2cd7505ee231774d6cdeb592db7bbce929b224b68c20bda0fdffd57cafb82a09",
   "src/verlustweg.jsx": "fabef78a86a59ff2ea265a26c3fc5c761f48fd20aa358c00ca24a04e56982dc4",
-  "src/main.jsx": "2f93909810c68d688b7a29542f4011badd861144e05b47b07994cf08e5b372c4",
+  "src/main.jsx": "91c254d9b18fdedd363630f0abd25857feae566e462b55c6c372ad32a5627192",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
 };
 

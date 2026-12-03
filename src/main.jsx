@@ -174,14 +174,14 @@ function Preise({ onZurueck, onStarten }) {
         Was CENTRIC kostet</h1>
       <p style={{ fontSize: 15.5, color: C.dim, lineHeight: 1.6, margin: "0 0 8px",
         maxWidth: 560 }}>
-        Bezahlt wird, wer plant. <b style={{ color: C.text }}>Wer geplant wird, kostet
-        nichts</b> — Beschäftigte, Sub-Planer, Betriebsrat und Standorte innerhalb des
-        Kontingents sind unbegrenzt und kostenfrei.
+        Bezahlt wird, wer plant. <b style={{ color: C.text }}>Der Preis richtet sich nach
+        Planer-Zugängen und Standorten</b> — Beschäftigte, Sub-Planer, Betriebsrat und Standorte
+        innerhalb des Kontingents gehen nicht in diesen Preis ein.
       </p>
       <p style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, margin: "0 0 32px",
         maxWidth: 560 }}>
-        Alle Preise monatlich, netto, monatlich kündbar. Keine Einrichtungsgebühr,
-        keine Mindestlaufzeit.
+        Alle Preise monatlich, netto. Vertragsbedingungen nach Vereinbarung; vor der Freigabe
+        von Vertrag und AGB gelten keine Zusagen.
       </p>
 
       {/* ------------------------- Der Rechner ------------------------- */}
@@ -206,12 +206,12 @@ function Preise({ onZurueck, onStarten }) {
           <Ringregler
             beschriftung="Standorte" einheit="Standorte"
             min={1} max={30} schritt={1} wert={standorte.length} onChange={setzeAnzahl}
-            hinweis="Eigenständige Einsatzorte mit eigenem Plan. Innerhalb des Kontingents kosten sie nichts." />
+            hinweis="Eigenständige Einsatzorte mit eigenem Plan. Innerhalb des Kontingents gehen sie nicht in den Preis ein." />
           <Ringregler
             beschriftung="Personen je Standort" einheit="Personen"
             min={5} max={300} schritt={5} wert={leitgroesse} onChange={setzeGroesse}
             hinweis={gleichGross
-              ? "Nur für die Einstufung der Standorte über dem Kontingent — die Zahl der Beschäftigten selbst kostet nichts."
+              ? "Nur für die Einstufung der Standorte über dem Kontingent — die Zahl der Beschäftigten selbst geht nicht in den Preis ein."
               : "Die Standorte unten sind unterschiedlich groß; der Ring zeigt den größten. Wer ihn bewegt, setzt alle auf dieselbe Größe."} />
         </div>
 
@@ -331,7 +331,7 @@ function Preise({ onZurueck, onStarten }) {
           <div style={{ marginTop: 14, fontSize: 13, color: C.dim, lineHeight: 1.5 }}>
             {passend.stufe.name} enthält {passend.stufe.planerInklusive} Planer-Zug{passend.stufe.planerInklusive === 1 ? "ang" : "änge"} und {passend.stufe.standorteInklusive} Standort
             {passend.stufe.standorteInklusive === 1 ? "" : "e"} beliebiger Größe. Beschäftigte, Sub-Planer und
-            Betriebsrat sind unbegrenzt und immer kostenfrei — ihre Zahl ändert diesen Preis nicht.
+            Betriebsrat gehen nicht in diesen Preis ein — ihre Zahl ändert ihn nicht.
           </div>
         </div>
       </div>
@@ -389,14 +389,14 @@ function Preise({ onZurueck, onStarten }) {
 
       {/* ------------------------ Was dazukommt ------------------------ */}
       <div style={{ display: "grid", gap: 16, marginBottom: 36 }}>
-        {[["Der Betriebsrat zahlt nichts",
-          "Ein lesender Zugang für die Mitbestimmung ist kostenfrei. Mitbestimmung darf nicht am Preis scheitern."],
-          ["Wer geplant wird, kostet nichts",
-            "Beschäftigte und Sub-Planer sind unbegrenzt und kostenfrei — ob fünf oder fünfhundert, das ändert am Preis nichts."],
-          ["Datenmitnahme jederzeit",
-            "Sieben Tabellen als CSV, ohne Gebühr, ohne Kündigungsfrist. Eine Dienstplanung ist betriebskritisch — die Frage, wie man wieder herauskommt, gehört an den Anfang."],
-          ["30 Tage testen",
-            "Ohne Zahlungsdaten, ohne automatische Verlängerung. Danach meldest du dich — oder eben nicht."]].map(
+        {[["Betriebsrat",
+          "Ein lesender Zugang für die Mitbestimmung ist vorgesehen; er geht nicht in den Preis dieses Rechners ein."],
+          ["Wer geplant wird",
+            "Beschäftigte und Sub-Planer gehen nicht in den Preis dieses Rechners ein — ob fünf oder fünfhundert."],
+          ["Export in offenen Formaten",
+            "Sieben Tabellen als CSV. Eine Dienstplanung ist betriebskritisch — die Frage, wie man wieder herauskommt, gehört an den Anfang."],
+          ["Testbetrieb",
+            "Ohne Zahlungsdaten, ohne automatische Verlängerung. Dauer und Bedingungen nach Vereinbarung."]].map(
           ([titel, text], i) => (
           <div key={i} style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
             <span style={{ color: C.accent, flexShrink: 0, display: "flex", marginTop: 2 }}><Icon n="haken" size={17} /></span>
@@ -414,7 +414,7 @@ function Preise({ onZurueck, onStarten }) {
           cursor: "pointer", marginBottom: 14 }}>
         Betrieb anlegen und testen</button>
       <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginBottom: 24 }}>
-        Kostenlos · Keine Zahlungsdaten · 30 Tage
+        Keine Zahlungsdaten · Bedingungen nach Vereinbarung
       </div>
 
       <button onClick={onZurueck}
