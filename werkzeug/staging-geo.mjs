@@ -148,7 +148,7 @@ const geoVon = (x) => (x.d.eintrag && (x.d.eintrag.geoStart || x.d.eintrag.geoEn
 
 await abschnitt("Anlage", async () => {
   const e = await http("/einrichten", { methode: "POST", rumpf: { verwaltung: VERWALTUNG,
-    name: `${MARKE} Geo-Betreiber`, bestand: RAUM, rolle: "betreiber", person: null, betrieb: 0 } });
+    name: "Wegwerf-Betreiber Standort", bestand: RAUM, rolle: "betreiber", person: null, betrieb: 0 } });
   merken(e.d.zugangscode);
   T.betr = await anmelden(e.d.zugangscode);
   const a = await http("/api/bestand-anlegen", { methode: "POST", token: T.betr, rumpf: { inhalt: { version: 9, stand: 1, session: null, mandanten: [BETRIEB] } } });

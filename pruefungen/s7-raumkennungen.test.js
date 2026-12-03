@@ -165,3 +165,54 @@ describe("S-7 auf den Wegen, die Räume anlegen", () => {
     expect(await B.raumBelegt(laden(), "nordwacht")).toBe(true);
   });
 });
+
+describe("S-7 Review W14: ausdrücklich übergebene Kennungen (L-1, I-1)", () => {
+  it("expliziteKennungFehler: „t-“ immer abgewiesen; Namensteil nur außerhalb von development/test (fail-closed)", () => {
+    for (const NODE_ENV of ["production", "", "staging", "Production ", "test", "development"])
+      expect(RK.expliziteKennungFehler("t-acdefghjkmnpqrtu", [NAME], { NODE_ENV }), NODE_ENV).toMatch(/Selbststart/);
+    for (const NODE_ENV of ["production", "", "staging", undefined]) {
+      expect(RK.expliziteKennungFehler("sonnenhof-nord", [NAME], { NODE_ENV }), String(NODE_ENV)).toMatch(/Betriebsnamens/);
+      expect(RK.expliziteKennungFehler("r-acdefghjkmnpqrtu", [NAME], { NODE_ENV })).toBeNull();
+      expect(RK.expliziteKennungFehler("kunde-0815", [NAME], { NODE_ENV })).toBeNull();
+    }
+    /* Prüfläufe behalten ihre sprechenden Kennungen (rund 40 Prüfungen legen z. B. „nord“ für „Haus Nord“ an). */
+    for (const NODE_ENV of ["test", "development", " TEST"])
+      expect(RK.expliziteKennungFehler("sonnenhof-nord", [NAME], { NODE_ENV }), NODE_ENV).toBeNull();
+  });
+
+  it("bestand-anlegen: „t-…“ von außen 400, es entsteht nichts; unter NODE_ENV=test bleibt eine sprechende Kennung erlaubt", async () => {
+    const t = await alsBetreiber({ bestand: "t-acdefghjkmnpqrtu", vorlage: "leer", name: NAME });
+    expect(t.status, t.text).toBe(400);
+    expect(await B.raumBelegt(laden(), "t-acdefghjkmnpqrtu")).toBe(false);
+    expect(process.env.NODE_ENV).toBe("test");
+    const s = await alsBetreiber({ bestand: "sonnenhof-pruefung", vorlage: "leer", name: NAME });
+    expect(s.status, s.text).toBe(200);
+  });
+
+  it("/einrichten (Betreibercode, neuer Raum): „t-…“ 400; für einen bestehenden Selbststart-Raum nicht", async () => {
+    const a = await rufen(einrichten, "/einrichten", { verwaltung: ADMIN, name: "Betreiber", bestand: "t-cdefghjkmnpqrtuv", rolle: "betreiber" });
+    expect(a.status, a.text).toBe(400);
+    const tb = await P.testbetriebAnlegen(laden(), { name: "Probe Selbststart", branche: "pflege", email: "probe@example.org", land: "DE" });
+    expect(tb.ok).toBe(true);
+    const b = await rufen(einrichten, "/einrichten", { verwaltung: ADMIN, name: "Betreiber", bestand: tb.raum, rolle: "betreiber" });
+    expect(b.status, b.text).not.toBe(400);
+  });
+
+  it("außerhalb von development/test: beide Handler fragen expliziteKennungFehler mit der echten Umgebung", async () => {
+    /* Ein Handleraufruf unter NODE_ENV=production scheitert in der Prüfumgebung vorher an der Faktorpflicht (403/401),
+       daher: dieselbe Funktion mit process.env (Vorgabe) unter production, dazu die Quelltext-Gegenprobe der Aufrufe. */
+    const alt = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = "production";
+      expect(RK.expliziteKennungFehler("sonnenhof-live", [NAME])).toMatch(/Betriebsnamens/);
+      delete process.env.NODE_ENV;
+      expect(RK.expliziteKennungFehler("sonnenhof-live", [NAME])).toMatch(/Betriebsnamens/);
+    } finally { process.env.NODE_ENV = alt; }
+    expect(RK.expliziteKennungFehler("sonnenhof-live", [NAME])).toBeNull();
+    const { readFile } = await import("node:fs/promises");
+    const dq = await readFile(new URL("../server/funktionen/daten.mjs", import.meta.url), "utf8");
+    expect(dq).toMatch(/if \(neu !== true && zielAngabe\) \{\s*const kf = expliziteKennungFehler\(String\(ziel\), namenB\);\s*if \(kf\) return antwort\(\{ fehler: kf \}, 400\);/);
+    const eq = await readFile(new URL("../server/funktionen/einrichten.mjs", import.meta.url), "utf8");
+    expect(eq).toMatch(/if \(rolle === "betreiber" && bestandAngabe !== "neu"\) \{[\s\S]{0,400}expliziteKennungFehler\(bestand, \[name\]\)/);
+  });
+});

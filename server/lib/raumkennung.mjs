@@ -11,6 +11,7 @@
    verrät keinen Namen.
    ========================================================================== */
 import { randomBytes } from "node:crypto";
+import { ENTWICKLUNGSUMGEBUNGEN } from "./umgebung.mjs";
 
 export const RAUM_ALPHABET = "acdefghjkmnpqrtuvwxy34679";
 export const ZUFALL_LAENGE = 16;
@@ -29,8 +30,10 @@ function zufallsteil(n = ZUFALL_LAENGE) {
   return aus;
 }
 
-/* Rechtsformen und Füllwörter sind kein Name im Sinne von S-7; sie stünden sonst in jeder Kennung im Weg. */
-const KEIN_NAMENSTEIL = new Set(["gmbh", "mbh", "und", "der", "die", "das", "von", "e-v"]);
+/* Rechtsformen und Füllwörter sind kein Name im Sinne von S-7; sie stünden sonst in jeder Kennung im Weg. Ebenso die
+   Rollenwörter „betreiber“ und „betrieb“: Der eigene Raum des Betreibers heißt so (z. B. „betreiber-v4“ mit dem Namen
+   „Betreiber“, za2-betreiberzugang-neustart.test.js unter NODE_ENV=production); sie verraten keinen Kunden. */
+const KEIN_NAMENSTEIL = new Set(["gmbh", "mbh", "und", "der", "die", "das", "von", "e-v", "betreiber", "betrieb"]);
 
 /** Die Teile eines Namens, die nicht in einer Kennung stehen dürfen: klein, Umlaute aufgelöst, ab drei Zeichen. */
 export function namensteile(name) {
@@ -58,4 +61,22 @@ export function neueRaumKennung(vorsilbe = "r", ...vermeiden) {
     const k = `${vorsilbe}-${zufallsteil()}`;
     if (!enthaeltNamensteil(k, ...vermeiden.filter((n) => typeof n === "string"))) return k;
   }
+}
+
+/**
+ * Prüft eine ausdrücklich übergebene Kennung für einen Raum, den es noch nicht gibt (Review W14 zu S-7, L-1 und I-1).
+ * Gibt den Grund der Abweisung zurück oder null.
+ *  - „t-“ ist das Selbststart-Kennzeichen (testraum.mjs, kundenraumschutz.mjs) und wird von außen nie angenommen (I-1).
+ *  - Außerhalb von NODE_ENV=development und test (fail-closed wie umgebung.mjs, also auch ohne oder mit unbekannter
+ *    NODE_ENV): keine Kennung mit einem Teil eines der Namen (L-1). In Prüfläufen bleiben sprechende Kennungen erlaubt.
+ * @param {string} kennung @param {unknown[]} namen @param {Record<string, string|undefined>} [env]
+ * @returns {string|null}
+ */
+export function expliziteKennungFehler(kennung, namen, env = process.env) {
+  const k = String(kennung || "");
+  if (/^t-/i.test(k)) return "Die Vorsilbe „t-“ ist Selbststart-Räumen vorbehalten. Mit der Angabe „neu“ vergibt der Server eine Kennung.";
+  if (ENTWICKLUNGSUMGEBUNGEN.includes(String(env.NODE_ENV || "").trim().toLowerCase())) return null;
+  if (enthaeltNamensteil(k, ...namen.filter((n) => typeof n === "string")))
+    return "Die Kennung enthält einen Teil des Betriebsnamens. Mit der Angabe „neu“ vergibt der Server eine technische Kennung.";
+  return null;
 }

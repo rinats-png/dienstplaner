@@ -156,7 +156,7 @@ export async function testbetriebAnlegen(store, { name, branche, email, land,
   const personen = personenBauen ? personenBauen(leer.mandanten[0]) : null;
   if (personen && personen.length) leer.mandanten[0].personen = personen;
 
-  /* Bei fünf Zufallszeichen praktisch ausgeschlossen, aber geprüft wird
+  /* Bei 16 Zufallszeichen (raumkennung.mjs) praktisch ausgeschlossen, aber geprüft wird
      trotzdem — und ein belegter Raum wird niemals überschrieben. Prüfung
      und Anlegen unter einer Sperre (raumsperre.mjs): Zwei gleichzeitige
      Anlagen desselben Raums sahen sonst beide einen freien Raum, und die

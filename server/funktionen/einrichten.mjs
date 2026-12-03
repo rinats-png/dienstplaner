@@ -9,8 +9,8 @@ import { bremse, entlasten, kennung, herkunftErlaubt, zuVielAntwort,
   protokoll, GRENZEN, xffOhneVertrauen } from "../lib/schutz.mjs";
 import { ablageSchluessel } from "../lib/codes.mjs";
 import { kontoSchreiben, kontoAendern, alleKonten, raumUebersicht } from "../lib/konten.mjs";
-import { bestandLesen } from "../lib/bestand.mjs";
-import { neueRaumKennung } from "../lib/raumkennung.mjs";
+import { bestandLesen, raumBelegt } from "../lib/bestand.mjs";
+import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs";
 import { wirkungsbeginnUebersicht } from "../lib/schichtmodell-sperre.mjs";
 import { ROLLEN_VERGEBBAR, rolleVergebbar } from "../lib/rechte.mjs";
 import { betriebFuerNeuenCode, bindungsVorschau } from "../lib/erstbefuellung.mjs";
@@ -514,11 +514,23 @@ export default async (req) => {
 
   if (!name || !bestandAngabe) return antwort({ fehler: "name und bestand sind nötig." }, 400);
   /* S-7 (Betreiberentscheidung 03.12.): „neu“ vergibt eine zufällige technische Kennung (r-…) für einen neuen Raum.
-     Eine ausdrücklich übergebene Kennung bleibt als Schnittstellen-Altweg erlaubt; bestehende Räume behalten ihre
+     Eine ausdrücklich übergebene Kennung für einen Raum, den es noch nicht gibt, prüft expliziteKennungFehler
+     (Review W14: nie „t-“; außerhalb von development/test ohne Namensteil). Nur der Betreibercode kann einen
+     neuen Raum benennen; Kundenrollen verlangen unten einen eingerichteten Raum. Bestehende Räume behalten ihre
      Kennung. */
   const bestand = bestandAngabe === "neu" ? neueRaumKennung("r", name) : bestandAngabe;
   if (typeof bestand !== "string" || !/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(bestand))
     return antwort({ fehler: "Kein gültiger Raumname." }, 400);
+  if (rolle === "betreiber" && bestandAngabe !== "neu") {
+    let vorhanden;
+    try { vorhanden = await raumBelegt(s0, bestand); }
+    catch { return antwort({ fehler: "Der Raum lässt sich gerade nicht prüfen. Bitte später erneut versuchen." }, 503); }
+    const kf = vorhanden ? null : expliziteKennungFehler(bestand, [name]);
+    if (kf) {
+      await protokoll("einrichten", k, "abgewiesen", `${bestand}: Kennung (S-7)`);
+      return antwort({ fehler: kf }, 400);
+    }
+  }
 
   /* Codes für Kundenrollen nur für einen eingerichteten Raum, gebunden an
      Position und Kennung des Betriebs. Bis Oktober 2026 entstand hier auch
