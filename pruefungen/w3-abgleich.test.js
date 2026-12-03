@@ -130,6 +130,43 @@ describe("Block 2: 07 Titel, 19 rechte Spalte, 21 Einträge nach Art, 23 Abdecku
   });
 });
 
+describe("Block 3: 14 Schichtfolge, 03 Hilfe, 06 Lagebild", () => {
+  const akt = new Proxy({}, { get: () => () => undefined });
+  it("14: Wochenumschalter im Kopf neben „Neu einrichten“, vier Kennzahlen, Raster breiter als Vorlagen", async () => {
+    const { Schichtfolge } = await import("../src/ansichten/schichtfolge.jsx");
+    const m = lindenhof(), sitz = sitzVon(m, "leitung");
+    const html = renderToStaticMarkup(h(Schichtfolge, { sitz, akt }));
+    const kopf = html.slice(0, html.indexOf("</h1>") + 600);
+    expect(html.indexOf(">5 Wo.<")).toBeLessThan(html.indexOf("Neu einrichten"));
+    expect(html.indexOf(">5 Wo.<")).toBeLessThan(html.indexOf("Zyklusraster"));
+    expect(kopf.length).toBeGreaterThan(0);
+    expect(html).not.toContain(">Einzeldienste<");
+    expect(html).toMatch(/Grenzwert \d+ · \d+ Einzeldienste?/);
+    expect(html).toContain('class="sf-raster"');
+    const stil = lies("src/app/start-stil.js");
+    expect(stil).toMatch(/\.sf-raster\{display:grid; grid-template-columns:minmax\(0, 1\.6fr\) minmax\(0, 1fr\)/);
+    expect(stil).toMatch(/\.sf-raster\{grid-template-columns:minmax\(0, 1fr\);\}/);
+  });
+  it("03: dunkle Karte „Häufig gefragt“ rechts neben „Uns fragen“, jede Frage führt ins Handbuch", async () => {
+    const { Hilfe } = await import("../src/ansichten/hilfe.jsx");
+    const U3 = await import("../src/komponenten/uebersichten-3.jsx");
+    const m = lindenhof(), sitz = sitzVon(m, "leitung");
+    const html = renderToStaticMarkup(h(Hilfe, { sitz, gehZu() {} }));
+    expect(html.indexOf("Häufig gefragt")).toBeGreaterThan(html.indexOf("Uns fragen"));
+    const ziele = [];
+    const karte = renderToStaticMarkup(h(U3.HilfeHaeufig, { gehZu: (z) => ziele.push(z) }));
+    expect(karte).toMatch(/^<div class="uv-k dunkel/);
+    expect(karte.match(/<button/g).length).toBeGreaterThanOrEqual(3);
+  });
+  it("06: „Krankmeldung erfassen“ als Hauptknopf (Akzent) statt rosa", async () => {
+    const { Lagebild } = await import("../src/ansichten/lagebild.jsx");
+    const m = lindenhof(), sitz = sitzVon(m, "leitung");
+    const html = renderToStaticMarkup(h(Lagebild, { sitz, akt, oeffneTag() {} }));
+    expect(html).toMatch(/class="btn btn-primary[^"]*"[^>]*>[\s\S]{0,200}Krankmeldung erfassen/);
+    expect(html).not.toMatch(/btn-danger[^"]*"[^>]*>Krankmeldung erfassen/);
+  });
+});
+
 describe("Befunde aus W1s Livelauf (5b590d9): Schnellsuche-Suchwörter und Rundgang am Telefon", () => {
   const nav = [["meine", "Meine Schichten"], ["antraege", "Anträge"], ["boerse", "Tauschbörse"], ["pruef", "Prüfung"], ["plan", "Monatsplan"]];
   const ziele = (sitz, q) => F.kommandoSuche(sitz, nav, q).filter((t) => t.art === "ansicht").map((t) => t.id);

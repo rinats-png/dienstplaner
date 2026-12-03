@@ -32,7 +32,11 @@ export function Schichtfolge({ sitz, akt }) {
   return (
     <div>
       <H1 sub={`Ein Zyklus über ${m.zyklus.tage.length} Tage, ${m.einheiten.filter((e) => !e.pool).length} ${mehrzahl(m.einheitLabel)} mit eigenem Startpunkt. Der Plan wird daraus für jeden Tag berechnet — nichts wird ausgerollt, es gibt keine Jahresgrenze.`}
-        right={editierbar && <Btn kind="primary" onClick={akt.oeffneWizard}>Neu einrichten</Btn>}>Schichtfolge</H1>
+        /* W3-Abgleich (Referenz 14): Zykluslänge als Umschalter im Kopf vor „Neu einrichten“. */
+        right={editierbar && <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+          <Seg value={String(m.zyklus.wochen)} options={[3, 4, 5, 6].map((w) => ({ id: String(w), label: `${w} Wo.` }))}
+            onChange={(v) => akt.setzeZyklusWochen(Number(v))} />
+          <Btn kind="primary" onClick={akt.oeffneWizard}>Neu einrichten</Btn></div>}>Schichtfolge</H1>
 
       <Kennzahlen min={170} kacheln={[
         { label: "Wochenarbeitszeit", wert: n2(sim.wochenstunden), einheit: "h",
@@ -41,9 +45,9 @@ export function Schichtfolge({ sitz, akt }) {
           hervor: sim.luecken.length ? "danger" : undefined,
           sub: sim.luecken.length ? "Zyklus deckt nicht jeden Tag" : "jeder Tag vollständig gedeckt" },
         { label: "Dienste am Stück", wert: sim.maxFolge, einheit: "max.",
-          ton: sim.maxFolge <= 5 ? "ok" : sim.maxFolge <= 7 ? "warn" : "danger", sub: `Grenzwert ${m.einstellungen.maxFolge}` },
-        { label: "Nächte am Stück", wert: sim.maxNacht, einheit: "max.", ton: sim.maxNacht <= 4 ? "ok" : "danger", sub: "empfohlen 3 bis 4" },
-        { label: "Einzeldienste", wert: sim.einzel, ton: sim.einzel === 0 ? "ok" : "warn", sub: "isolierte Diensttage" }]} />
+          ton: sim.maxFolge <= 5 && sim.einzel === 0 ? "ok" : sim.maxFolge <= 7 ? "warn" : "danger",
+          sub: `Grenzwert ${m.einstellungen.maxFolge} · ${sim.einzel} ${sim.einzel === 1 ? "Einzeldienst" : "Einzeldienste"}` },
+        { label: "Nächte am Stück", wert: sim.maxNacht, einheit: "max.", ton: sim.maxNacht <= 4 ? "ok" : "danger", sub: "empfohlen 3 bis 4" }]} />{/* W3-Abgleich 14: vier Kacheln wie Referenz, Einzeldienste in der Unterzeile von „Dienste am Stück“. */}
 
       {(sim.luecken.length > 0 || sim.konflikte.length > 0) && (
         <Hinweisband ton="danger">
@@ -64,11 +68,9 @@ export function Schichtfolge({ sitz, akt }) {
           Sie ist ein Hinweis, keine Sperre.</div>
       </Hinweisband>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,360px),1fr))", gap: 16 }}>
+      <div className="sf-raster">
         <Card style={{ minWidth: 0 }}>
-          <CardHead right={editierbar && <Seg value={String(m.zyklus.wochen)}
-            options={[3, 4, 5, 6].map((w) => ({ id: String(w), label: `${w} Wo.` }))}
-            onChange={(v) => akt.setzeZyklusWochen(Number(v))} />}>Zyklusraster</CardHead>
+          <CardHead right={<Lab>{m.zyklus.wochen} Wochen</Lab>}>Zyklusraster</CardHead>
           {editierbar && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", padding: "16px 22px 0" }}>
             {m.dienstarten.filter((d) => !d.posten).map((d) => (
               <button key={d.id} type="button" onClick={() => setPinsel(d.id)} className="chip" aria-pressed={pinsel === d.id}

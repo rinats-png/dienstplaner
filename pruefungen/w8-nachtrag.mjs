@@ -14,6 +14,11 @@
 
 /** 03 Hilfe: drei Kopfkarten (HilfeWege) statt der Karte „Selbst nachsehen“; „Uns fragen“ und HilfeFrage unverändert. */
 export const NACHTRAG_W8_HILFE = Object.freeze([
+    /* W3-Abgleich 03 (2026-12-03): „Häufig gefragt“ als Seitenspalte; zuerst zurückgenommen, Zeilenzahl gleich. */
+    ["import { HilfeWege, HilfeHaeufig } from \"../komponenten/uebersichten-3.jsx\";\n",
+     "import { HilfeWege } from \"../komponenten/uebersichten-3.jsx\";\n"],
+    ["      <Leitraster seiteBreite={420} seite={<HilfeHaeufig gehZu={gehZu} />}\n",
+     "      <Leitraster seiteBreite={1}\n"],
     ["import { HilfeFrage } from \"./hilfe-frage.jsx\";\nimport { HilfeWege } from \"../komponenten/uebersichten-3.jsx\";\n",
      "import { HilfeFrage } from \"./hilfe-frage.jsx\";\n"],
     ["      {/* Drei Kopfkarten nach der Designreferenz 03 (src/komponenten/uebersichten-3.jsx) statt „Selbst nachsehen“ */}\n      <HilfeWege gehZu={gehZu} />\n\n      <Leitraster seiteBreite={1}\n        haupt={<>\n          <HilfeFrage />\n",

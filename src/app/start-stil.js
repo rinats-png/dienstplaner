@@ -164,6 +164,10 @@ export const startStil = () => `
 .qa-chip{width:36px; height:36px; border-radius:var(--v4-r-mittel); display:grid; place-items:center; flex:none;
   background:var(--st-still); color:var(--st-akzent);}
 @media (max-width: 900px){ .qa-raster{grid-template-columns:minmax(0, 1fr);} }
+/* W3-Abgleich 14: Zyklusraster breiter als „Vorlagen und Versatz“, schmal untereinander. */
+.sf-raster{display:grid; grid-template-columns:minmax(0, 1.6fr) minmax(0, 1fr); gap:16px; align-items:start;}
+.sf-raster > *{min-width:0;}
+@media (max-width: 1100px){ .sf-raster{grid-template-columns:minmax(0, 1fr);} }
 .th-held{background:var(--st-hero); color:var(--st-hero-ink); border-radius:var(--st-r); padding:20px; margin-bottom:12px;}
 .th-held .th-oben{display:flex; align-items:center; justify-content:space-between; gap:10px;}
 .th-rubrik{font-size:12px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:var(--st-hero-leise);}

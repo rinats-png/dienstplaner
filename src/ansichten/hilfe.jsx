@@ -6,7 +6,7 @@ import { Btn, H1, Card, CardHead, Lab } from "../ui/bausteine.jsx";
 import { KONTAKT_UNGESETZT, HILFE_ZEITEN, hilfeVerweis, HILFE_MAIL, HILFE_TELEFON } from "../kontakt.js";
 import { Hinweisband, Leitraster } from "../gestalt/ansichten.jsx";
 import { HilfeFrage } from "./hilfe-frage.jsx";
-import { HilfeWege } from "../komponenten/uebersichten-3.jsx";
+import { HilfeWege, HilfeHaeufig } from "../komponenten/uebersichten-3.jsx";
 
 /* ==========================================================================
    HILFE UND KONTAKT
@@ -55,7 +55,7 @@ export function Hilfe({ sitz, gehZu }) {
       {/* Drei Kopfkarten nach der Designreferenz 03 (src/komponenten/uebersichten-3.jsx) statt „Selbst nachsehen“ */}
       <HilfeWege gehZu={gehZu} />
 
-      <Leitraster seiteBreite={1}
+      <Leitraster seiteBreite={420} seite={<HilfeHaeufig gehZu={gehZu} />}
         haupt={<>
           <HilfeFrage />
 
