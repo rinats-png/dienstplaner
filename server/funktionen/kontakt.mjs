@@ -1,9 +1,10 @@
-import { bremse, kennung, protokoll } from "../lib/schutz.mjs";
+import { bremse, gesamtGrenze, kennung, protokoll } from "../lib/schutz.mjs";
 import { sendeMail } from "../lib/post.mjs";
 import { mailBrauchbar } from "../lib/adressen.mjs";
 import { istProduktion } from "../lib/umgebung.mjs";
 import { zuTief } from "../lib/rumpftiefe.mjs";
-import { pruefen, nachrichtBauen, markeAusstellen, markePruefen, HINWEIS_ERFOLG, HINWEIS_VERSAND, HINWEIS_AUS } from "../lib/kontakt.mjs";
+import { pruefen, nachrichtBauen, markeAusstellen, markePruefen, markeEinloesen, markeFreigeben,
+  HINWEIS_ERFOLG, HINWEIS_VERSAND, HINWEIS_AUS, HINWEIS_AUSGELASTET } from "../lib/kontakt.mjs";
 
 /* ==========================================================================
    KONTAKT — öffentlicher Weg für das Formular der Website (E-10)
@@ -19,9 +20,10 @@ import { pruefen, nachrichtBauen, markeAusstellen, markePruefen, HINWEIS_ERFOLG,
    (kein Browser) wird abgewiesen.
 
    Missbrauchsschutz ohne Drittdienst: Honigtopf (Feld `website` muss leer sein), Zeitmarke (mindestens drei
-   Sekunden, höchstens zwei Stunden alt, HMAC), Bremse je Herkunft und insgesamt (schutz.mjs, Art `kontakt`).
-   Honigtopf und Zeitmarke verwerfen STILL: Die Antwort gleicht dem Erfolg, damit ein Automat nicht lernt, was
-   ihn verraten hat. Gezählt wird jede Anfrage, auch eine verworfene.
+   Sekunden, höchstens zwei Stunden alt, HMAC, einmalig), Bremse je Herkunft und insgesamt (schutz.mjs, Art
+   `kontakt`). Honigtopf und Zeitmarke verwerfen STILL: Die Antwort gleicht dem Erfolg, damit ein Automat nicht
+   lernt, was ihn verraten hat. Je Herkunft gezählt wird jede Anfrage, auch eine verworfene; die Gesamtgrenze zählt
+   nur Anfragen, die wirklich versenden würden (Review W13, M-1), damit Müll das Formular nicht für alle sperrt.
 
    Datensparsam: Gespeichert wird nichts außer einer Protokollzeile (Art, Herkunftskürzel, Ausgang) in der Spur,
    die der Datenschutzlauf nach 30 Tagen löscht. Kein Name, keine Adresse, kein Text auf der Platte.
@@ -100,7 +102,9 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
     if (gelesen.fehler) return antwort({ ok: false, fehler: gelesen.fehler === 413 ? "zu-gross" : "kaputt",
       hinweis: "Die Anfrage war unvollständig. Bitte laden Sie die Seite neu und versuchen Sie es erneut." }, gelesen.fehler, origin);
 
-    const b = await bremse("kontakt", k, null);
+    /* Je Herkunft zählt jede Anfrage, auch eine verworfene. Die Gesamtgrenze (WEITERE.kontakt) zählt erst unten,
+       nach Marke, Honigtopf und Eingabeprüfung (Review W13, M-1). */
+    const b = await bremse("kontakt", k, null, { nurHerkunft: true });
     if (!b.frei) {
       await protokoll("kontakt", k, "gebremst", b.grund);
       const wartet = Number(b.wartet) || 60;
@@ -125,11 +129,26 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
         hinweis: "Bitte prüfen Sie die markierten Felder." }, 400, origin);
     }
 
+    /* Gesamtgrenze nur für Anfragen, die wirklich versenden würden; erschöpft: neutraler Hinweis mit dem Postfach. */
+    const g = await gesamtGrenze("kontakt");
+    if (!g.frei) {
+      await protokoll("kontakt", k, "gebremst", g.grund);
+      const wartet = Number(g.wartet) || 600;
+      return antwort({ ok: false, fehler: "ausgelastet", hinweis: HINWEIS_AUSGELASTET }, 503, origin, { "retry-after": String(wartet) });
+    }
+
+    /* Einmalvermerk (Review W13, L-1): Synchron einlösen; wer dieselbe Marke parallel schickt, wird still verworfen. */
+    if (!markeEinloesen(d.marke)) {
+      await protokoll("kontakt", k, "verworfen", "verbraucht");
+      return antwort({ ok: true, hinweis: HINWEIS_ERFOLG }, 200, origin);
+    }
+
     const { betreff, text } = nachrichtBauen(p.daten);
     let r;
     try { r = await senden(postfach, betreff, text); } catch { r = { ok: false, klasse: "temporaer" }; }
     /* Ein Trockenlauf (keine Mailkonfiguration) wäre in der Produktion eine verlorene Anfrage: dort ein Fehler. */
     if (!r || !r.ok || (r.trocken && istProduktion())) {
+      markeFreigeben(d.marke);
       await protokoll("kontakt", k, "fehler", `Versand: ${String((r && (r.klasse || (r.trocken ? "trocken" : ""))) || "unbekannt").slice(0, 40)}`);
       return antwort({ ok: false, fehler: "versand", hinweis: HINWEIS_VERSAND }, 502, origin);
     }
@@ -140,4 +159,5 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
 
 export default kontaktHandler();
 
-export const config = { path: ["/api/kontakt", "/api/kontakt/marke"], rumpfMax: RUMPF_MAX };
+/* aktiv (Review W13, L-2): Ohne Schalter antwortet der Server 404, bevor er den Rumpf liest (server.mjs). */
+export const config = { path: ["/api/kontakt", "/api/kontakt/marke"], rumpfMax: RUMPF_MAX, aktiv: kontaktFormularAn };

@@ -534,7 +534,8 @@ export const WEITERE = {
      Adresse, nie die Adresse selbst. */
   registrierung: { ziel: { versuche: 5, fenster: 3600 },
     gesamt: { versuche: 60, fenster: 3600 } },
-  /* E-10: Ein verteilter Ansturm auf das Kontaktformular füllt höchstens 60 Mails je Stunde ins Postfach. */
+  /* E-10: Ein verteilter Ansturm auf das Kontaktformular füllt höchstens 60 Mails je Stunde ins Postfach. Gezählt
+     werden nur Anfragen, die wirklich versenden würden (gesamtGrenze, nach Marke, Honigtopf und Eingabeprüfung). */
   kontakt: { gesamt: { versuche: 60, fenster: 3600 } },
   /* Passwort vergessen: dieselbe Adresse aus vielen Herkünften ist ein Angriff auf ein Postfach (3 Mails je Stunde
      und Adresse); die Gesamtgrenze deckelt den verteilten Versuch. */
@@ -968,9 +969,39 @@ export function herkunftStreng(req) {
  * meldet den Ausfall an den Aufrufer.
  *
  * `optionen.nurHerkunft` (ABN-S2-a): nur die Herkunft zählen und prüfen — Ziel- und Gesamtgrenze (WEITERE) werden
- * weder geprüft noch vermerkt. Allein für einen bereits als GÜLTIG erkannten Betreibercode (daten.mjs, anmelden);
+ * weder geprüft noch vermerkt. Für einen bereits als GÜLTIG erkannten Betreibercode (daten.mjs, anmelden) und für das
+ * Kontaktformular (E-10, Review W13 M-1: dessen Gesamtgrenze zählt erst nach der Prüfung, siehe gesamtGrenze);
  * Sperre, Stufe und Zähler der Herkunft gelten unverändert.
  */
+/**
+ * Nur die Gesamtgrenze einer Art (WEITERE[art].gesamt) prüfen und, wenn frei, einen Versuch vermerken — ohne
+ * Herkunft, Sperre oder Stufe. Für Wege, deren Gesamtgrenze erst NACH der eigenen Prüfung zählen soll (E-10
+ * Kontaktformular, Review W13 M-1: sonst sperren Müllanfragen das Formular für alle). Der Aufrufer bremst die
+ * Herkunft vorher mit bremse(art, …, { nurHerkunft: true }). Fehler der Ablage: bei failClosed gesperrt.
+ * @returns {Promise<{frei: boolean, wartet?: number, grund?: string, dimension?: string, fehler?: string}>}
+ */
+export async function gesamtGrenze(art) {
+  const w = WEITERE[art]?.gesamt;
+  if (!w) return { frei: true };
+  const jetztMs = Date.now();
+  const jetzt = Math.floor(jetztMs / 1000);
+  const gl = fensterLage(jetztMs, w.fenster);
+  const gb = `${art}:gesamt`;
+  try {
+    const s = takt();
+    const z = await versucheZaehlen(s, gb, gl.index);
+    if (gewichtet(z.laufend, z.vorig, gl.anteil) >= w.versuche)
+      return { frei: false, wartet: w.fenster - (jetzt % w.fenster), grund: "ungewöhnlich hohes Aufkommen", dimension: "gesamt" };
+    await versuchVermerken(s, `${gb}:${gl.index}`);
+    return { frei: true };
+  } catch (e) {
+    const fehler = String((e && /** @type {any} */ (e).message) || e).slice(0, 120);
+    if (!GRENZEN[art]?.failClosed) return { frei: true, fehler };
+    ausfallMelden(art, fehler);
+    return { frei: false, wartet: w.fenster, grund: "ausfall", dimension: "gesamt", fehler };
+  }
+}
+
 export async function bremse(art, kennung, ziel, optionen = {}) {
   const basisG = GRENZEN[art];
   if (!basisG) return { frei: true };

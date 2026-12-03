@@ -217,6 +217,87 @@ describe("E-10 Kontakt: Missbrauchsschutz ohne Drittdienst", () => {
   });
 });
 
+/* Review W13 (2026-12-03): M-1 Gesamtgrenze, L-1 Marke einmalig, L-2 Schalter vor dem Rumpf. */
+describe("E-10 Kontakt: Befunde W13", () => {
+  it("M-1: Müllanfragen (Honigtopf, ohne Marke, falsche Eingabe) füllen die Gesamtgrenze nicht", async () => {
+    const S = await import("../server/lib/schutz.mjs");
+    const gesamt = S.WEITERE.kontakt.gesamt.versuche;
+    for (let i = 0; i <= gesamt; i++) {
+      const art = i % 3;
+      const rumpf = art === 0 ? { ...KONTAKT, marke: marke(), website: "https://spam.example" }
+        : art === 1 ? { ...KONTAKT, website: "" } : { ...KONTAKT, mail: "kaputt", marke: marke(), website: "" };
+      await anfrage(rumpf);
+    }
+    const r = await senden(KONTAKT);
+    expect(r.status).toBe(200);
+    expect(gesendet).toHaveLength(1);
+  });
+
+  it("M-1: erschöpfte Gesamtgrenze → neutraler Hinweis mit info@, nicht „mehrere Anfragen“, keine Mail", async () => {
+    const S = await import("../server/lib/schutz.mjs");
+    const gesamt = S.WEITERE.kontakt.gesamt.versuche;
+    for (let i = 0; i < gesamt; i++) expect((await senden(KONTAKT)).status).toBe(200);
+    expect(gesendet).toHaveLength(gesamt);
+    const r = await senden(KONTAKT);
+    expect(r.status).toBe(503);
+    expect(r.daten.hinweis).toMatch(/info@centric-dienstplanung\.de/);
+    expect(r.daten.hinweis).not.toMatch(/mehrere Anfragen/);
+    expect(r.a.headers.get("retry-after")).toMatch(/^\d+$/);
+    expect(r.a.headers.get("access-control-allow-origin")).toBe(WEBSITE);
+    expect(gesendet).toHaveLength(gesamt);
+  });
+
+  it("M-1: die Grenze je Herkunft zählt weiter jede Anfrage, auch verworfene", async () => {
+    const herkunft = "10.9.8.7";
+    const grenze = (await import("../server/lib/schutz.mjs")).GRENZEN.kontakt.versuche;
+    for (let i = 0; i < grenze; i++) await anfrage({ ...KONTAKT, marke: marke(), website: "spam" }, { herkunft });
+    expect((await senden(KONTAKT, { herkunft })).status).toBe(429);
+    expect(gesendet).toHaveLength(0);
+  });
+
+  it("L-1: eine Marke trägt genau eine Mail; die zweite Anfrage mit ihr wird still verworfen", async () => {
+    const m = marke();
+    expect((await anfrage({ ...KONTAKT, marke: m, website: "" })).status).toBe(200);
+    const r = await anfrage({ ...KONTAKT, marke: m, website: "" });
+    expect(r.status).toBe(200);
+    expect(r.daten).toEqual({ ok: true, hinweis: K.HINWEIS_ERFOLG });
+    expect(gesendet).toHaveLength(1);
+  });
+
+  it("L-1: zwei Marken aus derselben Millisekunde sind verschieden", () => {
+    const t = Date.now() - 10_000;
+    expect(K.markeAusstellen(t)).not.toBe(K.markeAusstellen(t));
+  });
+
+  it("L-1: ein Versandfehler verbraucht die Marke nicht (die Person darf erneut senden)", async () => {
+    const m = marke();
+    versandErgebnis = { ok: false, klasse: "temporaer" };
+    expect((await anfrage({ ...KONTAKT, marke: m, website: "" })).status).toBe(502);
+    versandErgebnis = { ok: true, id: "pruef-2" };
+    expect((await anfrage({ ...KONTAKT, marke: m, website: "" })).status).toBe(200);
+    expect(gesendet).toHaveLength(2);
+  });
+
+  it("L-1: der Einmalvermerk räumt abgelaufene Marken", () => {
+    const jetzt = Date.now();
+    const alt = K.markeAusstellen(jetzt - K.MARKE_HOECHST_MS + 1000);
+    expect(K.markeEinloesen(alt, jetzt)).toBe(true);
+    expect(K.markeEinloesen(alt, jetzt)).toBe(false);
+    const vorher = K.markenVermerke();
+    K.markeEinloesen(K.markeAusstellen(jetzt), jetzt + 5000);
+    expect(K.markenVermerke()).toBe(vorher);
+  });
+
+  it("L-2: config.aktiv ist der Schalter (404 im Server, bevor der Rumpf gelesen wird)", async () => {
+    const F = await import("../server/funktionen/kontakt.mjs");
+    expect(F.config.aktiv).toBe(F.kontaktFormularAn);
+    process.env.CENTRIC_KONTAKTFORMULAR = "1";
+    expect(F.config.aktiv()).toBe(false);
+    process.env.CENTRIC_KONTAKTFORMULAR = "true";
+    expect(F.config.aktiv()).toBe(true);
+  });
+});
+
 describe("E-10 Kontakt: Datensparsamkeit", () => {
   it("nichts mit Inhalt auf der Platte: nur Protokollzeilen ohne Name, Adresse, Text", async () => {
     await senden({ ...VORFUEHRUNG, name: "Unverwechselbar Namensprobe", mail: "spurprobe@example.org", termin: "Spurtext-Termin" });

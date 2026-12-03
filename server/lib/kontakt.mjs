@@ -10,13 +10,14 @@
    bleibt sonst nur im Arbeitsspeicher dieser Anfrage. Das Protokoll (schutz.mjs, 30 Tage) bekommt nur Art,
    Herkunftskürzel und Ausgang, nie Name, Adresse oder Text.
 
-   Zeitmarke statt Captcha: GET /api/kontakt/marke gibt eine Marke aus (Zeitpunkt und HMAC darüber). Wer sendet,
+   Zeitmarke statt Captcha: GET /api/kontakt/marke gibt eine Marke aus (Zeitpunkt, Zufall und HMAC darüber; sie
+   trägt höchstens eine Mail, siehe Einmalvermerk). Wer sendet,
    muss sie mitbringen; gilt sie noch nicht (unter MARKE_MINDEST_MS) oder nicht mehr (über MARKE_HOECHST_MS), wird
    die Anfrage still verworfen. Der Schlüssel ist aus CENTRIC_PFEFFER abgeleitet (eigener Zweck „kontakt-marke“),
    der Pfeffer selbst wird nicht verwendet und nicht geändert.
    ========================================================================== */
 
-import { createHmac, timingSafeEqual, createHash } from "node:crypto";
+import { createHmac, timingSafeEqual, createHash, randomBytes } from "node:crypto";
 import { mailBrauchbar } from "./adressen.mjs";
 
 export const ANLIEGEN = Object.freeze({ kontakt: "Kontaktanfrage", vorfuehrung: "Produktvorführung" });
@@ -29,7 +30,9 @@ export const MARKE_HOECHST_MS = 2 * 60 * 60 * 1000;
 export const HINWEIS_ERFOLG = "Vielen Dank. Ihre Anfrage ist bei uns angekommen; wir melden uns in der Regel innerhalb von zwei Werktagen.";
 export const HINWEIS_VERSAND = "Ihre Anfrage konnte gerade nicht zugestellt werden. Bitte versuchen Sie es in einigen Minuten erneut "
   + "oder schreiben Sie direkt an info@centric-dienstplanung.de.";
-export const HINWEIS_AUS = "Das Kontaktformular ist derzeit nicht verfügbar. Bitte schreiben Sie an info@centric-dienstplanung.de.";
+export const HINWEIS_AUSGELASTET = "Das Kontaktformular nimmt gerade keine weiteren Anfragen an. Bitte versuchen Sie es später "
+  + "erneut oder schreiben Sie direkt an info@centric-dienstplanung.de.";
+export const HINWEIS_AUS ="Das Kontaktformular ist derzeit nicht verfügbar. Bitte schreiben Sie an info@centric-dienstplanung.de.";
 
 const STEUER = new RegExp("[\\u0000-\\u001f\\u007f" + String.fromCharCode(0x2028, 0x2029) + "]");
 const STEUER_AUSSER_ZEILE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/; // eslint-disable-line no-control-regex
@@ -137,29 +140,55 @@ function markenSchluessel() {
   return createHash("sha256").update(`kontakt-marke|${pfeffer}`).digest();
 }
 
-const signatur = (schluessel, zeit) => createHmac("sha256", schluessel).update(`kontakt|${zeit}`).digest("hex");
+const signatur = (schluessel, zeit, zufall) => createHmac("sha256", schluessel).update(`kontakt|${zeit}|${zufall}`).digest("hex");
+const MARKE_MUSTER = /^(\d{10,16})\.([0-9a-f]{16})\.([0-9a-f]{64})$/;
 
-/** Eine Marke für den Zeitpunkt `zeitMs` (Vorgabe: jetzt). Ohne Pfeffer: null (der Weg antwortet dann 503). */
+/** Eine Marke für den Zeitpunkt `zeitMs` (Vorgabe: jetzt): Zeit, Zufall (64 bit, damit zwei Marken derselben
+    Millisekunde verschieden sind) und HMAC über beides. Ohne Pfeffer: null (der Weg antwortet dann 503). */
 export function markeAusstellen(zeitMs = Date.now()) {
   const k = markenSchluessel();
   if (!k) return null;
   const t = Math.floor(zeitMs);
-  return `${t}.${signatur(k, t)}`;
+  const z = randomBytes(8).toString("hex");
+  return `${t}.${z}.${signatur(k, t, z)}`;
 }
 
 /**
- * @returns {"gut"|"fehlt"|"falsch"|"zu-schnell"|"abgelaufen"}
+ * @returns {"gut"|"fehlt"|"falsch"|"zu-schnell"|"abgelaufen"|"verbraucht"}
  */
 export function markePruefen(marke, jetztMs = Date.now()) {
   if (typeof marke !== "string" || !marke) return "fehlt";
-  const m = /^(\d{10,16})\.([0-9a-f]{64})$/.exec(marke);
+  const m = MARKE_MUSTER.exec(marke);
   const k = markenSchluessel();
   if (!m || !k) return "falsch";
-  const soll = Buffer.from(signatur(k, Number(m[1])), "hex");
-  const ist = Buffer.from(m[2], "hex");
+  const soll = Buffer.from(signatur(k, Number(m[1]), m[2]), "hex");
+  const ist = Buffer.from(m[3], "hex");
   if (soll.length !== ist.length || !timingSafeEqual(soll, ist)) return "falsch";
   const alter = jetztMs - Number(m[1]);
   if (alter < MARKE_MINDEST_MS) return "zu-schnell";
   if (alter > MARKE_HOECHST_MS) return "abgelaufen";
+  if (eingeloest.has(marke)) return "verbraucht";
   return "gut";
 }
+
+/* Einmalvermerk (Review W13, L-1): Eine Marke trägt höchstens eine Mail. Vermerkt wird im Prozessspeicher, bis die
+   Marke ohnehin abläuft (MARKE_HOECHST_MS); abgelaufene Vermerke räumt jedes Einlösen. Die Menge bleibt klein, weil
+   nur Anfragen einlösen, die wirklich versenden (Gesamtgrenze 60 je Stunde). Ein Neustart vergisst die Vermerke;
+   dann bliebe eine Marke höchstens bis zu ihrem Ablauf ein zweites Mal nutzbar, weiter begrenzt durch die Bremse. */
+const eingeloest = new Map();
+
+/** Löst eine Marke ein: true, wenn sie noch frei war (und jetzt vermerkt ist), sonst false. Synchron, also ohne
+    Lücke zwischen Prüfen und Vermerken. */
+export function markeEinloesen(marke, jetztMs = Date.now()) {
+  for (const [m, bis] of eingeloest) if (bis < jetztMs) eingeloest.delete(m);
+  if (typeof marke !== "string" || eingeloest.has(marke)) return false;
+  const t = Number(String(marke).split(".")[0]);
+  eingeloest.set(marke, (Number.isFinite(t) ? t : jetztMs) + MARKE_HOECHST_MS);
+  return true;
+}
+
+/** Gibt eine eingelöste Marke wieder frei (Versand gescheitert: die Person darf erneut senden). */
+export function markeFreigeben(marke) { eingeloest.delete(marke); }
+
+/** Zahl der Einmalvermerke (für die Prüfungen). */
+export const markenVermerke = () => eingeloest.size;
