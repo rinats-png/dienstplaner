@@ -32,6 +32,16 @@ import { istStand } from "./istdaten.mjs";
 import { kalendertagEcht, UNGUELTIGER_KALENDERTAG } from "./betriebszeit.mjs";
 
 export const ANTRAG_RUECKBLICK_TAGE = 62;
+/** N3 (WP-14b): Text bei einem Ende nach „jetzt“ — die Oberfläche zeigt ihn am Feld „Ende“ (W9-B6). */
+export const ENDE_ZUKUNFT = "Das Ende liegt in der Zukunft. Eine Korrektur gilt für Zeiten, die schon vorbei sind.";
+/**
+ * Liegt das Ende nach `jetzt` (Berliner Wanduhr; Ende ≤ Beginn = Folgetag)? Eine Regel für Server und Oberfläche (W9-B6).
+ * @param {string} datum @param {string} start @param {string} ende @param {Date} jetzt
+ */
+export function endeInZukunft(datum, start, ende, jetzt) {
+  const endeAm = berlinZeitpunkt(ende <= start ? tagPlus(datum, 1) : datum, ende);
+  return endeAm !== null && endeAm > jetzt.getTime();
+}
 export const ANTRAEGE_JE_STEMPEL_MAX = 20;
 export const ANTRAG_STATUS = ["offen", "genehmigt", "abgelehnt", "zurueckgezogen"];
 
@@ -69,9 +79,7 @@ export function antragStellen(m, von, rumpf, jetzt, id, heute) {
   if (pauseGegeben && !(Number.isInteger(pause) && pause >= 0 && pause <= 180))
     return { status: 422, grund: "Die Pause in Minuten angeben (0 bis 180)." };
   /* N3 (WP-14b): Gearbeitet ist, was vorbei ist — ein Ende nach der aktuellen Berliner Uhrzeit ist keine Korrektur. */
-  const endeAm = berlinZeitpunkt(ende <= start ? tagPlus(datum, 1) : datum, ende);
-  if (endeAm !== null && endeAm > jetzt.getTime())
-    return { status: 422, grund: "Das Ende liegt in der Zukunft. Eine Korrektur gilt für Zeiten, die schon vorbei sind." };
+  if (endeInZukunft(datum, start, ende, jetzt)) return { status: 422, grund: ENDE_ZUKUNFT };
   /* Die Pause, mit der die Genehmigung rechnen wird (genannt, sonst zuletzt erfasst, sonst Dienstart; N1),
      gegen die wirkliche Anwesenheit des Tages (Zeitumstellung, M2) — sonst nähme der Antrag an, was die
      Genehmigung später abweist, und er bliebe hängen. */
