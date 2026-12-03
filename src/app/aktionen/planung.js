@@ -14,6 +14,7 @@ import { neuesVorgabenBudget } from "../../../server/lib/vorgabenwirkung.mjs";
 import { notrufEmpfaenger } from "../../lib/notrufe.js";
 import * as SP from "../../speicher.js";
 import { WECK_STD, verfuegbarkeitsBild } from "../../lib/verfuegbarkeit.js";
+import { sondereinsatzLoeschbar } from "../../lib/belastung.js";
 
 export function aktionenPlanung(k) {
   const { mUpd, melde, ref, sitz, upd, wer } = k;
@@ -59,6 +60,14 @@ export function aktionenPlanung(k) {
           : { ...s, zugeteilt: (s.zugeteilt || []).includes(personId)
               ? (s.zugeteilt || []).filter((x) => x !== personId)
               : [...(s.zugeteilt || []), personId] }) }), "Zuteilung geändert"),
+      /* Befund 7 (W1-Livelauf 2026-12-03): löschen, wer anlegen darf; vergangen mit Zuteilung bleibt (belastung.js). */
+      sondereinsatzLoeschen: (id) => mUpd((m) => {
+        const s = (m.sondereinsaetze || []).find((x) => x.id === id);
+        if (!s) return m;
+        const l = sondereinsatzLoeschbar(s, heute());
+        if (!l.ok) { melde(l.grund); return m; }
+        return { ...m, sondereinsaetze: (m.sondereinsaetze || []).filter((x) => x.id !== id) };
+      }, "Sondereinsatz gelöscht"),
 
       /* --- Reihenfolge --- */
       setzeReihenfolge: (art) => mUpd((m) => ({ ...m,

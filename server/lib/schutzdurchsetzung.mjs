@@ -75,6 +75,7 @@
 import { schutzEinsatz, addDays, tagUTC } from "./schutzpruefung.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { BEFUND_KATALOG, sperrtBefund, befundText } from "./bestaetigungen.mjs";
+import { REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER } from "./regelwerk.mjs";
 import { einteilungsBefunde, imDienst, mindestOhneFeiertag, einheitAm, einheitDienst, teilzeitDienst,
   landFuerEinheit, planDienst, schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellPlanfelder } from "./fachpruefung.mjs";
 
@@ -284,6 +285,17 @@ export function strukturAenderung(altM, neuM) {
  *   imBereich: Schreibumfang der Schichtverantwortung (Review B4)
  * @returns {null | Fachergebnis}
  */
+/**
+ * Antwortrumpf (403) zu einer Sperre der Fachprüfung: Mit REGEL_SPERRE nennt `fehler` die Regel, sonst (etwa die
+ * Bereichsgrenze der Schichtverantwortung) bleibt es eine Berechtigungsfrage wie bisher. Der Grund steht in `text`.
+ * @param {{sperre: string, code?: string}} fach
+ */
+export function sperreAntwort(fach) {
+  return fach.code === REGEL_SPERRE_CODE
+    ? { fehler: REGEL_SPERRE_FEHLER, code: REGEL_SPERRE_CODE, text: fach.sperre }
+    : { fehler: "Keine Schreibberechtigung.", text: fach.sperre };
+}
+
 export function fachpruefungUebermittlung(altM, neuM, heute = heuteBerlin(), opt = {}) {
   const t0 = performance.now();
   const zaehler = { mittelbar: false, personen: 0, geprueft: 0, blockMs: 0 };
@@ -337,7 +349,7 @@ export async function fachpruefungUebermittlungAsync(altM, neuM, heute = heuteBe
 }
 
 /**
- * @typedef {{ sperre?: string, zeitbudget?: boolean, bericht?: any,
+ * @typedef {{ sperre?: string, code?: string, zeitbudget?: boolean, bericht?: any,
  *   warnungen?: { personId: any, datum: string, dienstId: any, befunde: { regel: string, stufe: string, text: string }[] }[],
  *   sammelVorschlag?: { regel: string, stufe: string, text: string, einheitId: any, von: string, bis: string, anzahl: number }[],
  *   sammel?: Record<string, { anzahl: number, von: string, bis: string }>, konflikte?: { personId: any, datum: string, dienstId: any }[] }} Fachergebnis
@@ -720,7 +732,9 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     const s = f.befunde.find((b) => sperrtBefund(b.regel));
     if (s) return { sperre: f.bestehend
       ? `Bestehende Einteilung am ${f.datum} widerspricht der Änderung an der Person: ${s.text}. Bitte erst umplanen, dann ändern.`
-      : `Einteilung am ${f.datum} nicht möglich: ${s.text}. Sperrende Regeln lassen sich nicht bestätigen.` };
+      : `Einteilung am ${f.datum} nicht möglich: ${s.text}. Sperrende Regeln lassen sich nicht bestätigen.`,
+    /* Befund 5 (W1-Livelauf 2026-12-03): eine Regel, keine Rolle — eigener Code für Antwort und Oberfläche. */
+    code: REGEL_SPERRE_CODE };
   }
   /* Warnend: nur mit Bestätigung im selben Speichervorgang — je Einteilung
      oder als Sammelbestätigung je Regel, Einheit und Zeitraum (Review B1). */

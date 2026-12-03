@@ -37,7 +37,7 @@ import { stempelVorgang, MARKIERUNG_TEXT } from "../stempelvorgang.js";
 import { csvText, csvFeld } from "../csvfeld.js";
 
 /* WP-I12: Die Planrechnung steht im Rechenkern (server/lib/engine/); hier nur Weiterleitung und der Merkmalshaken. */
-export { ABW, ABW_NEUTRAL, abwArt, _c, cache, memo, absIdx, aktive, abwesenheitAm, postenBesatzung, personTag, besetzung, sollStunden, istStunden, nachtTageImJahr, stundenkonto, istDauer, ungeplantAm, istTag, nachweisStand, qualGueltig } from "../../server/lib/engine/plan.mjs";
+export { ABW, ABW_NEUTRAL, abwArt, _c, cache, memo, absIdx, aktive, aktiveImZeitraum, abwesenheitAm, postenBesatzung, personTag, besetzung, sollStunden, istStunden, nachtTageImJahr, stundenkonto, istDauer, ungeplantAm, istTag, nachweisStand, qualGueltig } from "../../server/lib/engine/plan.mjs";
 import { abwArt, memo, absIdx, aktive, personTag, besetzung, sollStunden, istStunden, stundenkonto, istTag, nachweisStand, qualGueltig } from "../../server/lib/engine/plan.mjs";
 export { EINSCHRAENKUNG_BEWERTUNG, fachkraftLage, pruefen } from "../../server/lib/engine/befunde.mjs";
 import { pruefen } from "../../server/lib/engine/befunde.mjs";

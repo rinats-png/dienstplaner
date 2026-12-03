@@ -28,6 +28,7 @@ import { inventar, jeHauptansicht, hauptansicht, ohneKommentare, HAUPTANSICHT_DA
 import { NichtGespeichert, Offlineleiste, SPEICHERLAGE } from "../src/ansichten/speicherlage.jsx";
 import { TeilwegLeiste } from "../src/ansichten/teilkonflikt.jsx";
 import { V4_RADIEN } from "../src/v4/tokens.js";
+import { ohneW2Nachtrag } from "./w2-nachtrag.mjs";   // W2 Befund 5 (Lage „regel“), bewusste Abweichung
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE }
   from "./v4-radiusstufen.mjs";
 
@@ -64,7 +65,7 @@ const ATTRIBUTE_BASIS = {
 function rueckgerechnet(datei, tabelle = SPEICHERLAGE_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  const text = lies(datei).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const text = ohneW2Nachtrag(datei, lies(datei)).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const st = stellen[i++];
     return st && st.stufe === stufe ? `borderRadius: ${st.alt}` : m;   // Fehler fällt über die Prüfsumme auf
   });

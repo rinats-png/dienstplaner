@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { Fragment, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { C } from "../farben.js";
 import { klickbar, Card, CardHead, Lab, Rubrik, Btn, H1, Pill } from "../ui/bausteine.jsx";
@@ -12,6 +12,7 @@ import { darf } from "../lib/berechtigung.js";
 import { rolle, mehrzahl } from "../lib/rollen.js";
 import { Logo } from "../ui/logo.jsx";
 import { AblaufUebersicht } from "../komponenten/uebersichten-2.jsx";
+import { useDialogFokus } from "../ui/dialogfokus.js";
 
 
 /**
@@ -263,12 +264,19 @@ export function Einfuehrung({ sitz, akt, gehZu, onClose }) {
   const letzter = i === schritte.length - 1;
 
   const weiter = () => { if (letzter) { akt.einfuehrungFertig(); onClose(); } else { akt.einfuehrungSchritt(i + 1); setI(i + 1); } };
+  /* Befund 6 (W1-Livelauf 2026-12-03): modaler Dialog — Fokus hinein, Tab bleibt darin, Escape wie „Überspringen“
+     (die unerledigte Einführung öffnete sonst sofort wieder), Fokus zurück (src/ui/dialogfokus.js, WP-40). */
+  const ueberspringen = () => { akt.einfuehrungFertig(); onClose(); };
+  const blatt = useRef(null);
+  useDialogFokus(blatt, true, ueberspringen);
   const springen = () => { if (s.ziel) { akt.einfuehrungSchritt(i); gehZu(s.ziel); onClose(); } };
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 96, background: "var(--c-ueberlagerung)",
       backdropFilter: "blur(8px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 18 }}>
-      <div className="blatt" style={{ width: "min(760px,96vw)", maxHeight: "92vh", overflowY: "auto",
+      <div className="blatt" ref={blatt} tabIndex={-1} role="dialog" aria-modal="true"
+        aria-labelledby="einfuehrung-titel" aria-describedby="einfuehrung-text"
+        style={{ width: "min(760px,96vw)", maxHeight: "92vh", overflowY: "auto",
         padding: "28px 30px 26px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center",
           marginBottom: 22, gap: 14 }}>
@@ -278,7 +286,7 @@ export function Einfuehrung({ sitz, akt, gehZu, onClose }) {
               <Rubrik>{rolle(rolleId).label} · Schritt {i + 1} von {schritte.length}</Rubrik>
             </div>
           </div>
-          <Btn size="sm" kind="quiet" onClick={() => { akt.einfuehrungFertig(); onClose(); }}>Überspringen</Btn>
+          <Btn size="sm" kind="quiet" onClick={ueberspringen}>Überspringen</Btn>
         </div>
 
         {/* Fortschrittsbalken aus Punkten */}
@@ -291,9 +299,9 @@ export function Einfuehrung({ sitz, akt, gehZu, onClose }) {
                 background: k <= i ? C.accentDeep : C.line, transition: "background .25s" }} />))}
         </div>
 
-        <h2 style={{ fontSize: 27, fontWeight: 300, letterSpacing: "-.035em", margin: "0 0 14px", lineHeight: 1.15 }}>
+        <h2 id="einfuehrung-titel" style={{ fontSize: 27, fontWeight: 300, letterSpacing: "-.035em", margin: "0 0 14px", lineHeight: 1.15 }}>
           {s.titel}</h2>
-        <p style={{ fontSize: 15.5, color: C.dim, lineHeight: 1.65, margin: "0 0 22px", maxWidth: 640 }}>
+        <p id="einfuehrung-text" style={{ fontSize: 15.5, color: C.dim, lineHeight: 1.65, margin: "0 0 22px", maxWidth: 640 }}>
           {s.text}</p>
 
         {s.diagramm && (

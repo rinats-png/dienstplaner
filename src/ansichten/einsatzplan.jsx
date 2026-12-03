@@ -2,8 +2,8 @@
 import { useState, useMemo } from "react";
 import { dim_, pad, dow, pISO } from "../regelwerk.js";
 import { heute, MON, DOW, fKurz } from "../lib/datum.js";
-import { darfEinheit, offeneAbweichungen, useSchutzkonflikte, aktive, abwesenheitAm, istStunden, sollStunden, personTag, abwArt } from "../lib/fachlogik.js";
-import { einheitAm } from "../../server/lib/fachpruefung.mjs";
+import { darfEinheit, offeneAbweichungen, useSchutzkonflikte, aktiveImZeitraum, abwesenheitAm, istStunden, sollStunden, personTag, abwArt } from "../lib/fachlogik.js";
+import { einheitenImZeitraum } from "../../server/lib/fachpruefung.mjs";
 import { H1, Seg, Lab, Card, klickbar } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { darf } from "../lib/berechtigung.js";
@@ -42,13 +42,15 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
   const bestaetigt = useMemo(() => offeneAbweichungen(m, planVon, planBis), [m, planVon, planBis]);
   const schutzkonflikte = useSchutzkonflikte(sitz);
   const leute = useMemo(() => {
-    let l = aktive(m, tage[0]).filter((p) => einheitAm(p, tage[0]) === eid);
+    /* Beschäftigt an irgendeinem Tag des Monats und dabei in der Einheit (W1-Livelauf 2026-12-03: vorher nur am
+       Monatsersten — ein Eintritt mitten im Monat fehlte). */
+    let l = aktiveImZeitraum(m, planVon, planBis).filter((p) => einheitenImZeitraum(p, planVon, planBis).includes(eid));
     const s2 = suche.trim().toLowerCase();
     if (s2) l = l.filter((p) => `${p.vorname} ${p.nachname} ${p.funktion}`.toLowerCase().includes(s2));
     if (nurAbw) l = l.filter((p) => tage.some((d) => m.abweichungen[`${p.id}|${d}`] !== undefined
       || abwesenheitAm(m, p.id, d)));
     return l;
-  }, [m, eid, tage, suche, nurAbw]);
+  }, [m, eid, tage, planVon, planBis, suche, nurAbw]);
 
   const klick = (p, d) => {
     if (!editierbar) return;
@@ -104,11 +106,14 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
                 <div style={{ fontSize: 13.5, whiteSpace: "nowrap" }}>{p.nachname}, {p.vorname}</div>
                 <div style={{ fontSize: 11.5, color: C.dimmer }}>{p.funktion} · {rolle(p.rolle).kurz}</div></td>
               {tage.map((d) => { const t = personTag(m, p, d);
+                /* Vor dem Eintritt / nach dem Austritt: nicht bearbeitbar, der Name sagt warum. */
+                const aussen = t.quelle === "extern";
                 return (<td key={d}
-                  {...klickbar(editierbar ? () => klick(p, d) : null,
-                    `${zelleKurz(map[t.dienstId], t.abwesenheit)}${p.nachname}, ${p.vorname} am ${fKurz(d)}: ${map[t.dienstId] ? map[t.dienstId].name : "frei"}`)}
+                  {...(aussen ? { "aria-label": `${p.nachname}, ${p.vorname} am ${fKurz(d)}: nicht beschäftigt` }
+                    : klickbar(editierbar ? () => klick(p, d) : null,
+                      `${zelleKurz(map[t.dienstId], t.abwesenheit)}${p.nachname}, ${p.vorname} am ${fKurz(d)}: ${map[t.dienstId] ? map[t.dienstId].name : "frei"}`))}
                   style={{ padding: "4px 1px", textAlign: "center",
-                  borderBottom: `1px solid ${C.lineSoft}`, cursor: editierbar ? "pointer" : "default",
+                  borderBottom: `1px solid ${C.lineSoft}`, cursor: editierbar && !aussen ? "pointer" : "default",
                   background: t.quelle === "abweichung" ? C.warnLight : d === d0 ? C.accentLight : "transparent" }}>
                   <div style={{ display: "flex", justifyContent: "center", position: "relative" }}>
                     <Zelle da={map[t.dienstId]} abw={t.abwesenheit} size={23} />

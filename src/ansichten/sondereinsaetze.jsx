@@ -4,24 +4,42 @@ import { addDays } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { Leer, Card, CardHead, Lab, Btn, Inp, Field, H1, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
-import { heute, fLang } from "../lib/datum.js";
+import { heute, fLang, fDatum } from "../lib/datum.js";
 import { n1, zahl } from "../lib/format.js";
 import { SonderKennzahlen, SonderVorlagen, sonderKennzahlen, vorlageFormular } from "../komponenten/sondereinsaetze-uebersicht.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { darf } from "../lib/berechtigung.js";
-import { sondereinsaetze } from "../lib/belastung.js";
+import { sondereinsaetze, sondereinsatzLoeschbar } from "../lib/belastung.js";
 
 
 /* ==========================================================================
    SONDEREINSÄTZE
    Außerhalb des Regelplans, mit eigener Kostenstelle.
    ========================================================================== */
+
+/** Befund 7 (W1-Livelauf 2026-12-03): Rückfrage vor dem Löschen — Einsatz, Tag und entfallende Zuteilungen. */
+export function SonderLoeschenFrage({ s, onLoeschen, onAbbrechen }) {
+  const n = (s.zugeteilt || []).length;
+  return (
+    <div style={{ display: "grid", gap: 16 }}>
+      <p style={{ margin: 0, fontSize: 15 }}>„{s.bezeichnung}“ am {fDatum(s.datum)} löschen?</p>
+      {n > 0 && <p style={{ margin: 0, fontSize: 13.5, color: C.dim }}>
+        Die Zuteilung von {n} {n === 1 ? "Person" : "Personen"} entfällt.</p>}
+      <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+        <Btn kind="quiet" onClick={onAbbrechen}>Abbrechen</Btn>
+        <Btn kind="danger" onClick={() => onLoeschen(s.id)}>Löschen</Btn>
+      </div>
+    </div>);
+}
+
 export function Sondereinsaetze({ sitz, akt }) {
   const m = sitz.mandant;
   const darfAendern = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all");
   const [von, setVon] = useState(addDays(heute(), -30));
   const [bis, setBis] = useState(addDays(heute(), 60));
   const [neu, setNeu] = useState(false);
+  const [loeschen, setLoeschen] = useState(null);
+  const heuteD = heute();
   const liste = useMemo(() => sondereinsaetze(m, von, bis), [m, von, bis]);
 
   /* neu: false | true (leer) | Vorlage (SONDER_VORLAGEN) — die Vorlage füllt nur das Formular vor. */
@@ -82,6 +100,11 @@ export function Sondereinsaetze({ sitz, akt }) {
                     {n1(s.stunden ? s.stunden.gesamt : 0)} h</div>
                   <div style={{ fontSize: 12, color: C.dim, marginTop: 3 }}>
                     {zahl(s.stunden ? s.stunden.personen : 0)} × {n1(s.stunden ? s.stunden.jePerson : 0)} h</div>
+                  {darfAendern && (() => { const l = sondereinsatzLoeschbar(s, heuteD);
+                    return l.ok
+                      ? <div style={{ marginTop: 8 }}><Btn size="sm" kind="quiet" onClick={() => setLoeschen(s)}
+                        aria-label={`Sondereinsatz „${s.bezeichnung}“ am ${fDatum(s.datum)} löschen`}>Löschen</Btn></div>
+                      : <div style={{ fontSize: 12, color: C.dim, marginTop: 8, maxWidth: 200 }}>{l.grund}</div>; })()}
                 </div>
               </div>
             </div>))}
@@ -89,6 +112,12 @@ export function Sondereinsaetze({ sitz, akt }) {
       </div>
       {darfAendern && <SonderVorlagen onUebernehmen={(v) => setNeu(v)} />}
       </div>
+
+      {loeschen && (
+        <Sheet open onClose={() => setLoeschen(null)} titel="Sondereinsatz löschen" width={460}>
+          <SonderLoeschenFrage s={loeschen} onAbbrechen={() => setLoeschen(null)}
+            onLoeschen={(id) => { akt.sondereinsatzLoeschen(id); setLoeschen(null); }} />
+        </Sheet>)}
 
       {neu && (
         <Sheet open onClose={() => setNeu(false)} titel="Sondereinsatz anlegen" width={520}>
