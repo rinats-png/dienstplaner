@@ -27,7 +27,7 @@ import { pruefGesamtbild, ausgleichTeam, besetzungRaster, belastungJePerson, unt
 export function UebersichtStil() { return <style>{uebersichtStil()}</style>; }
 
 /* ------------------------------- Bausteine ------------------------------ */
-function Kopf({ icon, ton, titel, sub, rechts }) {
+export function Kopf({ icon, ton, titel, sub, rechts }) {
   return (
     <div className="uv-kopf">
       {icon && <span className={`uv-chip${ton ? ` ${ton}` : ""}`}><Icon n={icon} size={18} /></span>}
@@ -37,11 +37,11 @@ function Kopf({ icon, ton, titel, sub, rechts }) {
 }
 
 /** Ring: Anteil 0..1, große Zahl und Beschriftung in der Mitte. */
-export function Ring({ anteil, gross, klein, label, groesse = 132, staerke = 12 }) {
+export function Ring({ anteil, gross, klein, label, groesse = 132, staerke = 12, ton }) {
   const r = (groesse - staerke) / 2, u = 2 * Math.PI * r;
   const a = Math.max(0, Math.min(1, Number(anteil) || 0));
   return (
-    <div className="uv-ring" role="img" aria-label={label} style={{ width: groesse, height: groesse }}>
+    <div className={`uv-ring${ton ? ` ${ton}` : ""}`} role="img" aria-label={label} style={{ width: groesse, height: groesse }}>
       <svg width={groesse} height={groesse} viewBox={`0 0 ${groesse} ${groesse}`} aria-hidden="true">
         <circle className="spur" cx={groesse / 2} cy={groesse / 2} r={r} fill="none" strokeWidth={staerke} />
         {a > 0 && <circle className="wert" cx={groesse / 2} cy={groesse / 2} r={r} fill="none" strokeWidth={staerke}

@@ -9,7 +9,8 @@ import { pad } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { n1, sgn } from "../lib/format.js";
-import { MON } from "../lib/datum.js";
+import { MON, heute } from "../lib/datum.js";
+import { JahresKarten } from "../komponenten/uebersichten-2.jsx";
 import { urlaubskonto } from "../lib/fachlogik.js";
 import { dim_ } from "../regelwerk.js";
 
@@ -21,6 +22,8 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const leute = aktive(m, `${jahr}-06-15`).filter((p) => einheitAm(p, `${jahr}-06-15`) === eid);
   const monate = Array.from({ length: 12 }, (_, i) => i);
+  /* Designreferenz 10: Karten mit Säulen (Stunden je Monat). Die bisherige Abweichung vom Soll bleibt wählbar. */
+  const [form, setForm] = useState("saeulen");
 
   return (
     <div>
@@ -28,9 +31,16 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <Seg value={eid} onChange={setEid}
             options={m.einheiten.map((e) => ({ id: e.id, label: e.name.replace(m.einheitLabel, "").trim() || e.name }))} />
+          <Seg value={form} onChange={setForm}
+            options={[{ id: "saeulen", label: "Säulen" }, { id: "abweichung", label: "Abweichung" }]} />
           <Zeitwahl mitte={String(jahr)} onZurueck={() => setJahr(jahr - 1)} onWeiter={() => setJahr(jahr + 1)} />
         </div>}>Jahresansicht</H1>
 
+      {form === "saeulen" ? (<>
+      <JahresKarten m={m} leute={leute} jahr={jahr} ymHeute={heute().slice(0, 7)} oeffnePerson={oeffnePerson} />
+      <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 8 }}>
+        Säule: Stunden je Monat · grün: Monat mit Urlaub · blass: geplant. Karte antippen öffnet die Person.</div>
+      </>) : (<>
       <Card style={{ overflowX: "auto" }}>
         <div style={{ padding: 20, display: "grid", gap: "22px 40px",
           gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,540px),1fr))" }}>
@@ -134,5 +144,6 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
         { ton: "ok", label: "Abwesenheit", farbig: false }]} />
       <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 8 }}>
         Die Mittellinie ist das Monatssoll. Nach oben Mehrarbeit, nach unten Unterdeckung.</div>
+      </>)}
     </div>);
 }

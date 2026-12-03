@@ -37,6 +37,7 @@ import { Fehlerband } from "../gestalt/ansichten.jsx";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx";
 import { TelefonKopf, TelefonWoche, TelefonKacheln } from "../komponenten/telefon-heute.jsx";
+import { MehrListe } from "../komponenten/uebersichten-2.jsx";
 
 /* „Fest eingeplant“ (WP-I7 Teil 7): sichtbarer Text, keine Aktion; nur an eigenen Einteilungen (Kennzeichen des Servers, anheftungen.jsx). */
 const MFest = () => (
@@ -530,49 +531,32 @@ export function MMehr({ sitz, akt, oeffnen, aufRechner }) {
           </div>))}
       </MKarte>
 
-      <MKarte style={{ padding: "4px 18px" }}>
-        {(() => {
-          const t = personTag(m, p, heute());
-          const st = t && t.dienstId ? checkStand(m, p.id, heute(), t.dienstId) : null;
-          if (!st) return null;
-          return (
-            <MZeile links="Checkliste heute"
-              rechts={st.vollstaendig ? <span style={{ color: C.ok, display: "flex" }}><Icon n="haken" size={18} strokeWidth={2.2} /></span> : `${st.fertig}/${st.gesamt}`}
-              unten={st.vollstaendig ? "alles erledigt"
-                : `noch ${st.pflichtGesamt - st.pflichtFertig} Pflichtpunkte`}
-              onClick={() => oeffnen("checkliste")} />);
-        })()}
-        {laufendeRunde(m) && (
-          <MZeile links="Selbstplanung"
-            rechts={selbstplanStand(m, laufendeRunde(m), p.id).eingetragen || undefined}
-            unten={`Bis ${fKurz(laufendeRunde(m).schliesst)} deine Dienste wählen`}
-            onClick={() => oeffnen("selbstplan")} />)}
-        <MZeile links="Offene Schichten"
-          rechts={meineOffenenSchichten(m, p.id).length || undefined}
-          unten={meineOffenenSchichten(m, p.id).length
-            ? "Dienste, die du übernehmen kannst" : "gerade nichts frei"}
-          onClick={() => oeffnen("offene")} />
-        <MZeile links="Hilfe anfordern"
-          unten="Notruf an die Schichtverantwortung"
-          onClick={() => oeffnen("notruf")} />
-        <MZeile links="Benachrichtigungen" unten="E-Mail und Gerät einstellen"
-          onClick={() => oeffnen("melden")} />
-        <MZeile links="Mitteilungen" unten={ungelesen ? `${ungelesen} ungelesen` : "keine neuen"}
-          rechts={ungelesen > 0 ? <Pill size="sm" tone="danger">{ungelesen}</Pill> : null}
-          onClick={() => oeffnen("post")} />
-        <MZeile links="Verfügbarkeit" unten="Wann kannst du arbeiten?"
-          onClick={() => akt.oeffneVerfuegbarkeit(p.id)} />
-        <MZeile links="Wunschdienste" unten="Gern oder lieber nicht"
-          onClick={() => oeffnen("wuensche")} />
-        <MZeile links="Meine Nachweise" ton={nachweise.some((x) => x.stand === "abgelaufen") ? "danger" : undefined}
-          unten={nachweise.length ? nachweise.map((x) => x.qual.name).join(", ") : "alle gültig"}
-          onClick={() => oeffnen("nachweise")} />
-        {ansichtErlaubt(sitz, "MODULARBEIT") && <MZeile links="Wachbuch" unten="Deine Einträge, Eintragen am eingeteilten Posten" onClick={() => oeffnen("module")} />}
-        <MZeile links="Schwarzes Brett" unten={`${(m.aushang || []).length} Aushänge`}
-          onClick={() => oeffnen("aushang")} />
-        <MZeile links="Kalender abonnieren" unten="Dienste im Telefonkalender"
-          onClick={() => akt.exportICS(p.id)} />
-      </MKarte>
+      <MehrListe eintraege={(() => {
+        const t = personTag(m, p, heute());
+        const st = t && t.dienstId ? checkStand(m, p.id, heute(), t.dienstId) : null;
+        const runde = laufendeRunde(m), offeneS = meineOffenenSchichten(m, p.id).length;
+        return [
+          { key: "notruf", icon: "notruf", ton: "rot", titel: "Hilfe anfordern", unten: "Notruf an die Schichtverantwortung", onClick: () => oeffnen("notruf") },
+          st && { key: "checkliste", icon: "pruefliste", ton: st.vollstaendig ? "ok" : "warn", titel: "Checkliste heute",
+            unten: st.vollstaendig ? "alles erledigt" : `noch ${st.pflichtGesamt - st.pflichtFertig} Pflichtpunkte`,
+            rechts: st.vollstaendig ? undefined : `${st.fertig}/${st.gesamt}`, onClick: () => oeffnen("checkliste") },
+          runde && { key: "selbstplan", icon: "kalender", titel: "Selbstplanung", rechts: selbstplanStand(m, runde, p.id).eingetragen || undefined,
+            unten: `Bis ${fKurz(runde.schliesst)} deine Dienste wählen`, onClick: () => oeffnen("selbstplan") },
+          { key: "offene", icon: "sonne", ton: "blau", titel: "Offene Schichten", rechts: offeneS || undefined,
+            unten: offeneS ? "Dienste, die du übernehmen kannst" : "gerade nichts frei", onClick: () => oeffnen("offene") },
+          { key: "wuensche", icon: "stern", ton: "warn", titel: "Wunschdienste", unten: "Gern oder lieber nicht", onClick: () => oeffnen("wuensche") },
+          { key: "verfuegbar", icon: "uhr", titel: "Verfügbarkeit", unten: "Wann kannst du arbeiten?", onClick: () => akt.oeffneVerfuegbarkeit(p.id) },
+          { key: "nachweise", icon: "schild", ton: nachweise.some((x) => x.stand === "abgelaufen") ? "rot" : "ok", titel: "Meine Nachweise",
+            unten: nachweise.length ? nachweise.map((x) => x.qual.name).join(", ") : "alle gültig", onClick: () => oeffnen("nachweise") },
+          ansichtErlaubt(sitz, "MODULARBEIT") && { key: "module", icon: "buch", titel: "Wachbuch",
+            unten: "Deine Einträge, Eintragen am eingeteilten Posten", onClick: () => oeffnen("module") },
+          { key: "aushang", icon: "nadel", ton: "violett", titel: "Schwarzes Brett", unten: `${(m.aushang || []).length} Aushänge`, onClick: () => oeffnen("aushang") },
+          { key: "post", icon: "brief", titel: "Mitteilungen", unten: ungelesen ? `${ungelesen} ungelesen` : "keine neuen",
+            rechts: ungelesen > 0 ? <Pill size="sm" tone="danger">{ungelesen}</Pill> : undefined, onClick: () => oeffnen("post") },
+          { key: "melden", icon: "glocke", ton: "blau", titel: "Benachrichtigungen", unten: "E-Mail und Gerät einstellen", onClick: () => oeffnen("melden") },
+          { key: "ics", icon: "export", titel: "Kalender abonnieren", unten: "Dienste im Telefonkalender", onClick: () => akt.exportICS(p.id) },
+        ];
+      })()} />
 
       <MKarte style={{ padding: "4px 18px" }}>
         <MZeile links="Feldmodus" unten="Größere Schrift, maximaler Kontrast"
