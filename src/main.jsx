@@ -126,8 +126,10 @@ const startBereit = Promise.all([schriftenBereit, demosBereit]);
  * Standorte er führt.
  */
 /** Kennzeichnung am Betrag (W14 M-2): „<Stufe> – noch nicht buchbar“ aus FREIGABE_STAND, wie auf der Website. */
-function Kennz({ t }) {
-  return t ? <span className="preis-kennz"> · {t}</span> : null;
+function Kennz({ t, zeile }) {
+  if (!t) return null;
+  /* zeile: unter der Summe als eigene Zeile (src/v4/stil.js .preis-kennz-zeile), ohne führenden Trennpunkt */
+  return zeile ? <span className="preis-kennz preis-kennz-zeile">{t}</span> : <span className="preis-kennz"> · {t}</span>;
 }
 
 function Preise({ onZurueck, onStarten }) {
@@ -333,7 +335,7 @@ function Preise({ onZurueck, onStarten }) {
             <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between",
               flexWrap: "wrap", gap: 14 }}>
               <span>{S.summeName}</span>
-              <Zahl wert={eur(passend.gesamt)} einheit="im Monat" gross /><Kennz t={S.summe} />
+              <Zahl wert={eur(passend.gesamt)} einheit="im Monat" gross /><Kennz t={S.summe} zeile />
             </div>)}
 
           <div style={{ marginTop: 14, fontSize: 13, color: C.dim, lineHeight: 1.5 }}>

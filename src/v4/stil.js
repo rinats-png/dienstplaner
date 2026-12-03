@@ -105,6 +105,11 @@ html[data-v4-aktiv] :focus-visible,
 .v4-feld-eingabe[aria-invalid="true"]{border-color:var(--v4-danger); border-width:2px;}
 .v4-feld-eingabe:disabled{background:var(--v4-flaeche-still); color:var(--v4-aus);}
 .v4-feld-hinweis{margin-top:var(--v4-abstand-2); font-size:var(--v4-schrift-klein); color:var(--v4-dim);}
+
+/* Stufenhinweis am Betrag (App-Rechner, W14 M-2): klein und normal gewichtet, auch an großen, fetten Beträgen.
+   Unter der Summe (Flexzeile mit Umbruch) eine eigene, volle Zeile ohne Trennpunkt. */
+.preis-kennz{font-size:var(--v4-schrift-klein); font-weight:${V4_SCHRIFT.gewicht.normal};}
+.preis-kennz-zeile{flex-basis:100%;}
 .v4-feld-fehler{margin-top:var(--v4-abstand-2); font-size:var(--v4-schrift-klein); color:var(--v4-danger);
   display:flex; gap:var(--v4-abstand-2); align-items:flex-start;}
 

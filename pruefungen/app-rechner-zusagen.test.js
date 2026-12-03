@@ -51,18 +51,18 @@ describe("App-Rechner: keine Zusagen vor der Rechtsfreigabe (CP-717-C2)", () => 
     ["Standortzuschläge", "{eur(passend.zuschlaege.summe)}", "K.standortStaffel"],
     ["Paketzeile", "{eur(p.aufpreis)}", "K.paket(p.id)"],
     ["enthaltenes Paket", "0,00 €", "K.paket(p.id)"],
-    ["Summe", "<Zahl wert={eur(passend.gesamt)} einheit=\"im Monat\" gross />", "S.summe"],
+    ["Summe", "<Zahl wert={eur(passend.gesamt)} einheit=\"im Monat\" gross />", "S.summe", " zeile"],
     ["Tarifkarte", "<Zahl wert={a.stufe.grund + \" €\"} einheit=\"/ Monat\" />", "K.tarife"],
     ["Staffel", "{b.zuschlag ? `+${b.zuschlag} €` : \"0 €\"}", "K.standortStaffel"],
     ["Testbetrieb (Knopf)", "{K.testTage} Tage, {K.testKosten} €", "K.testbetrieb"],
   ];
   it("jeder Betrag im Rechner trägt die Kennzeichnung (Sentinel je Betrag)", () => {
     const t = abschnitt(MAIN);
-    for (const [wo, betrag, k] of BETRAEGE) {
+    for (const [wo, betrag, k, zusatz = ""] of BETRAEGE) {
       const i = t.indexOf(betrag);
       expect(i, `${wo}: Betrag gefunden`).toBeGreaterThan(0);
       expect(t.indexOf(betrag, i + 1), `${wo}: genau einmal`).toBe(-1);
-      expect(t.slice(i + betrag.length, i + betrag.length + 40), `${wo}: Kennzeichnung direkt dahinter`).toContain(`<Kennz t={${k}} />`);
+      expect(t.slice(i + betrag.length, i + betrag.length + 40), `${wo}: Kennzeichnung direkt dahinter`).toContain(`<Kennz t={${k}}${zusatz} />`);
     }
     /* Vollständigkeit: jedes € im Abschnitt außerhalb der Liste wäre ein ungekennzeichneter Betrag */
     let rest = t;
@@ -78,6 +78,18 @@ describe("App-Rechner: keine Zusagen vor der Rechtsfreigabe (CP-717-C2)", () => 
     expect(t).toContain("const S = K.summeFuer([...passend.pakete.zahlend, ...passend.pakete.frei].map((p) => p.id));");
     expect(flach(t)).toContain('`${K.testTage} Tage, ${K.testKosten} € — ohne Zahlungsdaten, ohne automatische Verlängerung.` + (K.testbetrieb ? ` ${K.testbetrieb}.` : "")');
   });
+  /* Live-Prüfung W12b: der Stufenhinweis ist klein und normal gewichtet, auch am großen Staffelbetrag (19 px, 600); unter
+     der Summe steht er als eigene Zeile ohne führenden Trennpunkt. Nur Klassen und Tokens aus src/v4/, kein Inline-Stil. */
+  it("Kennzeichnung: Klasse mit Tokens (klein, normal), Summe als eigene Zeile ohne „·“, kein Inline-Stil", () => {
+    const STIL = readFileSync(new URL("../src/v4/stil.js", import.meta.url), "utf8");
+    expect(STIL).toContain(".preis-kennz{font-size:var(--v4-schrift-klein); font-weight:${V4_SCHRIFT.gewicht.normal};}");
+    expect(STIL).toContain(".preis-kennz-zeile{flex-basis:100%;}");
+    const k = MAIN.slice(MAIN.indexOf("function Kennz("), MAIN.indexOf("function Preise("));
+    expect(k).toContain('<span className="preis-kennz preis-kennz-zeile">{t}</span>');
+    expect(k).toContain('<span className="preis-kennz"> · {t}</span>');
+    expect(k).not.toMatch(/style=/);
+  });
+
   it("Testzeitraum in Selbststart und Einstieg: dieselbe Quelle, die der Server durchsetzt — kein zweites Literal", async () => {
     const { TESTTAGE } = await import("../server/lib/testbetrieb.mjs");
     const auf = await import("../server/lib/aufraeumen.mjs");
