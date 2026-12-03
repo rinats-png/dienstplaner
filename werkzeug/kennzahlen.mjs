@@ -26,8 +26,8 @@
        jede Funktion und jede Referenzansicht ist eine gleich schwere Einheit.
    Zusätzlich je Bericht: blockiert = Zeilen mit nicht leerem Feld „blocker“, getrennt nach „blockerArt“ (Pflicht bei
    nicht leerem Blocker; zählt nicht im Fortschritt): extern = extern bzw. Betreiber offen, umsetzung = entschieden,
-   in Umsetzung (genau die Blocker, die mit „entschieden E-n“ oder „entschieden P-n“ beginnen; P-n sind die Preisentscheidungen
-   des Betreibers vom 03.12.2026), intern = interne Arbeit oder Prüfung offen.
+   in Umsetzung (genau die Blocker, die mit „entschieden E-n“, „entschieden P-n“ oder „entschieden A-n“ beginnen; P-n sind die
+   Preisentscheidungen, A-n die Abschnitte der Abschlussentscheidung des Betreibers vom 03.12.2026), intern = interne Arbeit oder Prüfung offen.
    fehlerhaft = Zeilen mit nicht leerem Feld
    „fehler“ (bekannter, nicht behobener Fehler), ungeprüft = geprüft „nein“.
 
@@ -85,10 +85,10 @@ export function funktionenPruefen(liste) {
     else if (!leer(f.blocker) && !Object.hasOwn(BLOCKER_ARTEN, f.blockerArt)) {
       fehler.push(`${wo}: blockerArt = ${JSON.stringify(f.blockerArt)}, erlaubt ${Object.keys(BLOCKER_ARTEN).join("/")}`);
     } else if (leer(f.blocker) && !leer(f.blockerArt)) fehler.push(`${wo}: blockerArt ohne Blocker`);
-    /* Regel am Text: „entschieden E-n …“ oder „entschieden P-n …“ ist genau die Art „umsetzung“ (und umgekehrt). */
+    /* Regel am Text: „entschieden E-n/P-n/A-n …“ ist genau die Art „umsetzung“ (und umgekehrt). */
     if (typeof f.blocker === "string" && !leer(f.blocker) && Object.hasOwn(BLOCKER_ARTEN, f.blockerArt)
-      && (/^entschieden [EP]-\d+/.test(f.blocker) !== (f.blockerArt === "umsetzung"))) {
-      fehler.push(`${wo}: blockerArt umsetzung genau dann, wenn der Blocker mit „entschieden E-n“ oder „entschieden P-n“ beginnt`);
+      && (/^entschieden [EPA]-\d+/.test(f.blocker) !== (f.blockerArt === "umsetzung"))) {
+      fehler.push(`${wo}: blockerArt umsetzung genau dann, wenn der Blocker mit „entschieden E-n“, „P-n“ oder „A-n“ beginnt`);
     }
     if (gesehen.has(f.nr)) fehler.push(`${wo}: Nummer doppelt`);
     gesehen.add(f.nr);

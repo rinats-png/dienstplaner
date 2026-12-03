@@ -13,6 +13,7 @@
    genau diese Rechnung ist (kein Abweichen). Keine Annahme über Rechte: Wo die Rechtedokumente offen sind
    (wp19-offene-fragen-agent.md, R-x), steht das Ergebnis des strengsten heutigen Verhaltens und der Verweis „offen“.
    ========================================================================== */
+import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { BRANCHENMODULE } from "../../server/lib/branchenmodule.mjs";
 import { modulSchreibwegeAnwenden } from "../../server/lib/modulschreibwege.mjs";
 import { bestandFuerRolle, zusammenfuehren, schreibumfang, darf } from "../../server/lib/rechte.mjs";
@@ -22,6 +23,8 @@ const kopie = (x) => JSON.parse(JSON.stringify(x));
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const tagPlus = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 export const TAG = tagPlus(3);
+/* Wachbuch: neue Einträge nur heute oder gestern (Serveruhr, Europe/Berlin; wachbuchTagGrund) — Schreibprobe am Betriebstag. */
+const WTAG = betriebstag();
 
 /** Die Spalten der Matrix. `rolle` ist die Serverrolle; demo: true wie bei Demo-Konten; betrieb: Index im Gesamtbestand. */
 export const ROLLEN = Object.freeze([
@@ -83,8 +86,8 @@ export const FELDER = Object.freeze([
     lese: { objekte: OBJEKTE, postenPlan: { [`a1|${TAG}`]: "po1", [`a2|${TAG}`]: "po2", [`s1|${TAG}`]: "po1" } } },
   { modul: "posten", feld: "postenPlan", wert: () => ({ [`a1|${TAG}`]: "po1" }), vorab: (m) => { m.objekte = kopie(OBJEKTE); }, register: true, alt: true, offen: ["P1", "P3", "FN-09", "FN-10"] },
   { modul: "wachbuch", feld: "wachbuch", register: true, offen: ["R-2", "R-3", "WB-1", "FN-01", "FN-02", "FN-03", "FN-04", "FN-05"],
-    wert: (r) => ({ [`w1|${TAG}`]: { id: "w1", datum: TAG, uhrzeit: "08:15", objektId: "o1", art: "vorkommnis", text: "Tor klemmt" } }),   // E-1: Einheit nur vom Server
-    vorab: (m, r) => { m.objekte = kopie(OBJEKTE); if (r.person) m.postenPlan = { [`${r.person}|${TAG}`]: "po1" }; },
+    wert: (r) => ({ [`w1|${WTAG}`]: { id: "w1", datum: WTAG, uhrzeit: "08:15", objektId: "o1", art: "vorkommnis", text: "Tor klemmt" } }),   // E-1: Einheit nur vom Server
+    vorab: (m, r) => { m.objekte = kopie(OBJEKTE); if (r.person) m.postenPlan = { [`${r.person}|${WTAG}`]: "po1" }; },
     lese: { wachbuch: { [`w1|${TAG}`]: wachEintrag("w1", "a1", "e1"), [`w2|${TAG}`]: wachEintrag("w2", "a2", "e1"), [`w3|${TAG}`]: wachEintrag("w3", "a3", "e2") } } },
   { modul: "objektbericht", feld: null, offen: ["R-5", "OB-2", "FN-05", "FN-06", "FN-07", "FN-08"] },
   { modul: "bereichsplan", feld: "bereichsPlan", wert: () => ({ [`a1|${TAG}`]: "b1" }), vorab: (m) => { m.einheiten[0].bereiche = kopie(BEREICHE); }, register: true, alt: true, offen: ["R-3", "B2", "FN-31"],
