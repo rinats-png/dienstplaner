@@ -374,3 +374,15 @@ describe("Design-Abgleich nach Kennzahl, 02 Handbuch (Referenz 1440, hell und du
   });
 });
 
+describe("Design-Abgleich nach Kennzahl, 08 Monatsplan (Kopfzeile der Planfläche)", () => {
+  it("Suche und Dienstart als kompakte Pillen in einer Zeile, Dienstartwahl nur so breit wie ihr Text", async () => {
+    const css = lies("src/app/start-stil.js");
+    expect(css).toContain(".mk-raster > .filterleiste .suchfeld{flex:0 1 280px;}");
+    expect(css).toMatch(/\.mk-raster > \.filterleiste \.sel\{width:auto; flex:none; border-radius:var\(--v4-r-pille\)/);
+    expect(css).toMatch(/\.mk-raster > \.filterleiste \.suchfeld \.inp, \.mk-raster > \.filterleiste \.sel\{height:36px;/);
+    // nur Stil: die Planfläche bleibt im Quelltext unverändert (Suche, Dienstart, „nur knappe Tage“, Zurücksetzen)
+    const q = lies("src/ansichten/monatsplan.jsx");
+    for (const t of ["alle Dienstarten", "nur knappe Tage", "Zurücksetzen", 'className="mk-raster"']) expect(q).toContain(t);
+  });
+});
+
