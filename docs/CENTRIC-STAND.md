@@ -1,14 +1,14 @@
 # CENTRIC – Arbeitsstand
 
-Stand: 2026-12-03 07:40 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
+Stand: 2026-12-03 08:00 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Versionen
-- Entwicklung: `acc45/steuerung-archiv` @ `0db7ee1`
-- App live: `centric-dp:0db7ee1` (Image-ID `sha256:60ae95484b7a…`), healthy, umgestellt 2026-12-03 06:35 UTC. Neu ggü. 722d247: Selbststart-Zusatzcodes öffnen die App sofort (Platzhalterperson je Rolle, Leitungscode ohne Erstanmeldung – Abweichung vorläufig abgenommen, im Review W6b), Abfrage der Mailbestätigung nur bei eingeschaltetem Schalter (kein 404 mehr unter Rechtliches). Navigation nach Referenz seit 722d247, Push-Reparatur seit d6556c8, neues Design seit fcf7195.
+- Entwicklung: `acc45/steuerung-archiv` @ `ccdf15e`
+- App live: `centric-dp:ccdf15e` (Image-ID `sha256:f420cb4f50ea…`), healthy, umgestellt 2026-12-03 06:56 UTC. Neu ggü. 0db7ee1: Beschäftigten-Platzhalter aus dem Selbststart im Schichtdienst → Telefon-Reiter (W1-L3, Live-Befund); Selbststart bricht bei vorhandener Erstanmelde-Marke ab und räumt bei Teilfehler den neuen Raum weg (W6b). Sicherheitsreview aller heutigen Zusammenführungen (W6b): kein Befund, 4531/4531. Selbststart-Codes, Navigation nach Referenz, Push-Reparatur und neues Design seit den vorigen Images.
 - Website live: Fassung aus `fcf7195` (neues Design, Instrument Sans), `/opt/proxy/sites/centric-website-a/releases/20261203T061831488452588Z-3234264`; alle 26 Dateien öffentlich byte-gleich geprüft
-- Rückweg App: `centric-dp:722d247` (davor `d6556c8`, `fcf7195`, `35e335f`, `cefb619`), Anker `*.vor-<ST>` im App-Verzeichnis
+- Rückweg App: `centric-dp:0db7ee1` (davor `722d247`, `d6556c8`, `fcf7195`, `35e335f`), Anker `*.vor-<ST>` im App-Verzeichnis
 - Rückweg Website: `website-zurueck.sh 20261203T061831488452588Z-3234264` mit `WEB_DIR_HOST=/opt/proxy/sites/centric-website-a`
-- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 06:35 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
+- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 06:56 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
 - Bau: Docker auf dem Lenovo für `p15` gesperrt (keine Gruppe `docker`); Images werden auf dem VPS aus dem gepushten Commit gebaut.
 
 ## Schalter live
@@ -22,12 +22,12 @@ Zurückgenommen (Befund Worker 2, 2026-12-03 06:05):
 ## Zuständigkeiten (Worker)
 | Nr | Modell | Auftrag | Status |
 |---|---|---|---|
-| 1 | sonnet | Live-Suite L1/L3/L4 gegen Produktion 0db7ee1 (Befunde 1/2 behoben) | läuft |
+| 1 | sonnet | Live-Suite A2 gegen ccdf15e (0db7ee1-Lauf: 12 grün, Befund W1-L3 behoben) | läuft |
 | 2 | opus | Playwright-Volllauf lokal (Vitest-Volllauf: 17 431 grün, 1 Umgebungsfall) | läuft |
 | 3 | sonnet | Rahmen-Tokens, Pillen zentrieren, Heute-Ansichten nach Referenz | läuft |
 | 4 | sonnet | (Tokens/Schrift/Website fertig) – Folgeauftrag | läuft |
 | 5 | sonnet | Folgepunkte Push/Import (Klickziel, Umschaltkonflikt, Importrechte) | läuft |
-| 6b | opus | Sicherheitsreview aller heutigen Zusammenführungen | läuft |
+| 6b | opus | wartet auf W5-Push-Umbau zum Review (Review heute: kein Befund) | wartet |
 Produktionsänderungen: nur der Koordinator.
 
 ## Funktionsübersicht
