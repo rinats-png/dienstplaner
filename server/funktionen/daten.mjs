@@ -70,7 +70,8 @@ import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBerein
 import { auskunftBauen, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE } from "../lib/branchenmodule.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
-import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT } from "../lib/modul-bereichsplan.mjs";
+import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
+  bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
 import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
 import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
@@ -3327,10 +3328,25 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kA, "abgewiesen", "Bereichsprotokoll archivieren: Modul wirkt nicht", wer);
           return antwort({ fehler: "Archivieren geht nur, solange der Bereichsplan im Betrieb wirkt (gebucht, verfügbar, eingeschaltet)." }, 403);
         }
-        const rA = await bereichsprotokollArchivieren(mA.einstellungen, rumpf, { am: new Date().toISOString(), von: s.person ?? null,
-          freigegeben: ARCHIV_ENTFERNEN_FREIGEGEBEN });
+        /* E-2 (2026-12-03, vorbereitet): Vier-Augen-Ablauf über `schritt` — antrag (Leitung), bestaetigung (eine ZWEITE Leitung),
+           zurueckziehen. Erreichbar nur nach der Sperre oben (ausgeliefert 423). Ohne `schritt` nach einer Freigabe: Vier-Augen-Pflicht. */
+        const schritt = rumpf && typeof rumpf === "object" ? rumpf.schritt : undefined;
+        const amA = new Date().toISOString();
+        const rumpfOhne = rumpf && typeof rumpf === "object" ? Object.fromEntries(Object.entries(rumpf).filter(([k]) => k !== "schritt")) : rumpf;
+        const rA = schritt === "antrag"
+          ? await bereichsArchivBeantragen(mA.einstellungen, rumpfOhne, { am: amA, von: s.person ?? null, id: `aa-${randomBytes(9).toString("base64url")}`,
+            freigegeben: ARCHIV_ENTFERNEN_FREIGEGEBEN })
+          : schritt === "bestaetigung"
+            ? await bereichsArchivBestaetigen(mA.einstellungen, rumpfOhne, { am: amA, von: s.person ?? null, freigegeben: ARCHIV_ENTFERNEN_FREIGEGEBEN })
+            : schritt === "zurueckziehen"
+              ? bereichsArchivZurueckziehen(mA.einstellungen, rumpfOhne)
+              : schritt !== undefined
+                ? { status: 400, grund: "Unbekannter Schritt." }
+                : ARCHIV_VIER_AUGEN_PFLICHT === true
+                  ? { status: 409, code: "archiv-vier-augen-pflicht", grund: "Das Entfernen braucht einen Antrag und die Bestätigung durch eine zweite Person. Nichts entfernt." }
+                  : await bereichsprotokollArchivieren(mA.einstellungen, rumpf, { am: amA, von: s.person ?? null, freigegeben: ARCHIV_ENTFERNEN_FREIGEGEBEN });
         if ("status" in rA) {
-          await protokoll("schreiben", kA, "abgewiesen", `Bereichsprotokoll archivieren: ${rA.status}`, wer);
+          await protokoll("schreiben", kA, "abgewiesen", `Bereichsprotokoll archivieren${schritt ? ` (${String(schritt).slice(0, 20)})` : ""}: ${rA.status}`, wer);
           return antwort({ ...(rA.code ? { ok: false, code: rA.code } : {}), fehler: rA.grund }, rA.status);   // 423 gleich geformt wie oben
         }
         const ergA = await bestandSchreiben(store, s.bestand,
@@ -3341,7 +3357,11 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts archiviert — bitte neu exportieren." }, 409);
         }
         /* Spur nur mit der Zahl (WP-14b M1): keine Person, kein Tag, kein Bereich. */
-        await protokoll("schreiben", kA, "erfolg", `Branchenmodul bereichsplan: ${rA.vermerk.anzahl} Einträge des Änderungsprotokolls nach Export archiviert`, wer);
+        if (!("vermerk" in rA)) {
+          await protokoll("schreiben", kA, "erfolg", `Branchenmodul bereichsplan: Archivantrag ${schritt === "antrag" ? "gestellt" : "zurückgezogen"}`, wer);
+          return antwort({ ok: true, ...("antrag" in rA ? { antrag: rA.antrag } : {}), etag: ergA.stand || null });
+        }
+        await protokoll("schreiben", kA, "erfolg", `Branchenmodul bereichsplan: ${rA.vermerk.anzahl} Einträge des Änderungsprotokolls nach Export archiviert${rA.vermerk.vierAugen ? " (vier Augen)" : ""}`, wer);
         return antwort({ ok: true, archiviert: rA.vermerk.anzahl, vermerk: rA.vermerk, etag: ergA.stand || null });
       });
     }

@@ -48,6 +48,7 @@ function bestand({ protokoll = [ALT], an = true } = {}) {
   m.einheiten = [{ id: "e1", versatzTage: 0, bereiche: [{ id: "b1", name: "Wohnbereich Nord" }, { id: "b2", name: "Wohnbereich Süd" }] }];
   m.bereichsPlan = {};
   m.einstellungen.modulprotokoll = kopie(protokoll);
+  m.personen.push({ ...m.personen.find((p) => p.rolle === "leitung"), id: "l2", nachname: "Nl2" });   // zweite Leitung (Vier Augen)
   return g;
 }
 
@@ -172,7 +173,10 @@ async function server() {
   });
   /* Das Entfernen ist ausgeliefert gesperrt (ARCHIV_ENTFERNEN_FREIGEGEBEN = false; die Sperre selbst prüft modul-bereichsplan-archiv-sperre.test.js).
      Hier wird die Freigabe ausdrücklich injiziert, damit der freigegebene Ablauf A1–A12 weiter geprüft bleibt. */
-  vi.doMock("../server/lib/modul-bereichsplan.mjs", async (echt) => ({ .../** @type {any} */ (await echt()), ARCHIV_ENTFERNEN_FREIGEGEBEN: true }));
+  /* E-2 (2026-12-03): Nach einer Freigabe gilt Vier-Augen-Pflicht; der einstufige Kern (A1–A12) wird hier mit abgeschalteter Pflicht
+     weiter geprüft, der Vier-Augen-Ablauf mit `schritt` im letzten Test (und rein in modul-bereichsarchiv-vieraugen.test.js). */
+  vi.doMock("../server/lib/modul-bereichsplan.mjs", async (echt) => ({ .../** @type {any} */ (await echt()), ARCHIV_ENTFERNEN_FREIGEGEBEN: true,
+    ARCHIV_VIER_AUGEN_PFLICHT: false }));
   const schutz = await import("../server/lib/schutz.mjs");
   for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 1000000 };
   const { getStore } = await import("../server/lib/ablage.mjs");
@@ -190,7 +194,7 @@ async function anfrage(pfad, { methode = "GET", rumpf, token } = {}) {
   let d = {}; try { d = await a.json(); } catch { /* leer */ }
   return { status: a.status, ...d };
 }
-const ROLLEN = { LT: { rolle: "leitung", person: "l1" }, PL: { rolle: "planer", person: "p1" }, SV: { rolle: "subplaner", person: "s1", einheit: "e1" },
+const ROLLEN = { LT: { rolle: "leitung", person: "l1" }, LT2: { rolle: "leitung", person: "l2" }, PL: { rolle: "planer", person: "p1" }, SV: { rolle: "subplaner", person: "s1", einheit: "e1" },
   MA: { rolle: "mitarbeiter", person: "a1" }, BR: { rolle: "betriebsrat", person: "b1" }, KD: { rolle: "kunde", person: "k1" } };
 async function raum(o = {}) {
   const name = `wp194a-${++raumNr}`;
@@ -356,5 +360,23 @@ describe("Teil B — über den echten Handler POST /api/bereichsprotokoll-archiv
     const m = await gespeichert(r.name);
     expect(m.einstellungen.modulprotokoll.filter((x) => x.art === BEREICH_ARCHIV_ART)).toHaveLength(1);
     expect(m.einstellungen.modulprotokoll.filter((x) => x.art === BEREICH_PROTOKOLL_ART)).toHaveLength(0);
+  }, 120000);
+
+  it("E-2 Vier Augen über den Handler: Antrag l1, Bestätigung l1 → 403, l2 → 200, Vermerk mit beiden Personen; ohne Freigabe wäre alles 423", async () => {
+    const r = await raum({ protokoll: [ALT, ...fuell(4), ANDERS] });
+    const b = await exportDerLeitung(r, 2);
+    const a = await archivieren(r, { ...b, schritt: "antrag", grund: "extern-abgelegt" });
+    expect(a.status, JSON.stringify(a).slice(0, 300)).toBe(200);
+    expect(a.antrag).toMatchObject({ von: "l1", anzahl: 2, grund: "extern-abgelegt" });
+    expect((await gespeichert(r.name)).einstellungen.modulprotokoll).toHaveLength(6);
+    const selbst = await archivieren(r, { schritt: "bestaetigung", antragId: a.antrag.id });
+    expect(selbst.status).toBe(403);
+    expect((await gespeichert(r.name)).einstellungen.modulprotokoll).toHaveLength(6);
+    const zweit = await archivieren(r, { schritt: "bestaetigung", antragId: a.antrag.id }, r.t.LT2);
+    expect(zweit.status, JSON.stringify(zweit).slice(0, 300)).toBe(200);
+    const m = await gespeichert(r.name);
+    expect(m.einstellungen.modulprotokoll).toHaveLength(5);
+    expect(m.einstellungen.modulprotokoll.at(-1)).toMatchObject({ art: BEREICH_ARCHIV_ART, von: "l1", bestaetigtVon: "l2", vierAugen: true, anzahl: 2 });
+    expect("bereichsArchivAntrag" in m.einstellungen).toBe(false);
   }, 120000);
 });

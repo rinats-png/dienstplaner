@@ -828,6 +828,28 @@ const gleichJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
+/* Reine Client-Sperren geschlossen (E-2 Nachtrag, 2026-12-03; pruefungen/client-sperren-server.test.js): Die Oberfläche gibt
+   Zuschlagsregeln (abrechnungsdaten.jsx) und die Einstufung der Einheiten für PpUG/PPP-RL (untergrenzen.jsx, therapieminuten.jsx)
+   nur mit org.edit frei. Ohne org.edit bleibt hier der gespeicherte Stand — auch wenn das Feld fehlt oder geleert ist. */
+const EINHEIT_ORGFELDER = Object.freeze(["ppugvBereich", "pppBereich", "pppArt"]);
+/** @param {any} altM @param {any} neuM @returns {any} */
+export function orgFelderAusGespeichert(altM, neuM) {
+  if (!neuM || typeof neuM !== "object") return neuM;
+  const aus = { ...neuM };
+  if (altM && hat(altM, "zuschlaege")) aus.zuschlaege = altM.zuschlaege; else delete aus.zuschlaege;
+  if (Array.isArray(neuM.einheiten)) {
+    const alt = new Map((altM && Array.isArray(altM.einheiten) ? altM.einheiten : []).filter((e) => e && typeof e === "object").map((e) => [String(e.id), e]));
+    aus.einheiten = neuM.einheiten.map((e) => {
+      if (!e || typeof e !== "object") return e;
+      const vorher = alt.get(String(e.id));
+      const neu = { ...e };
+      for (const f of EINHEIT_ORGFELDER) { if (vorher && hat(vorher, f)) neu[f] = vorher[f]; else delete neu[f]; }
+      return neu;
+    });
+  }
+  return aus;
+}
+
 /* Entwurfsmodell (WP-23 Option C, P18; Review W6b M-1 zu P18-1): Die Marke einstellungen.entwurfsmodell setzt nur der
    Migrationsweg (P18-11) — nie ein Client. Bei jedem Client-Schreiben kommt sie aus dem gespeicherten Stand (gesetzt,
    verändert oder gelöscht: wirkungslos); ein neuer Betrieb oder Raum bringt sie nicht mit, ebenso wenig die Serverfelder
@@ -1771,6 +1793,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     if (!darf(rolle, "org.edit") && !darf(rolle, "pattern.edit") && geschickt && typeof geschickt === "object"
       && hat(geschickt, "dienstarten") && !gleichJson(geschickt.dienstarten, ort.betrieb.dienstarten))
       return { verweigert: "Dienstarten legen Leitung und Planung an und ändern sie (org.edit oder pattern.edit)." };
+
+    /* Zuschlagsregeln und Einstufung der Einheiten (PpUG/PPP-RL): nur org.edit, sonst der gespeicherte Stand (orgFelderAusGespeichert). */
+    if (!darf(rolle, "org.edit")) geschickt = orgFelderAusGespeichert(ort.betrieb, geschickt);
 
     /* Bedarf je Einheit (E-15): wie die Mindestbesetzung nur mit org.edit oder pattern.edit. Fehlt das Feld oder ist es
        null, bleibt der gespeicherte Stand (einheitsbedarf.mjs) — eine Kopie ohne Bedarf ändert nichts. */
