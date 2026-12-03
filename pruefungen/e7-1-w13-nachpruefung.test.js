@@ -152,3 +152,47 @@ describe("W13 BE-1: Passwortwechsel zweiphasig", () => {
     expect(await KB.passwortAbgeloestImBuch(laden(), k.account.id, P2, { ms: Date.now() + SPAETER })).toBe(false);
   });
 });
+
+describe("W13 L-1: Kopienwechsel des Jobs führt nicht zu 5 Minuten 503", () => {
+  it("Kopie fehlt kurz: zweites Lesen nach ~1 s findet sie; ein Fehlbefund wird nicht zwischengespeichert", async () => {
+    process.env.CENTRIC_ABLOESEBUCH = "true";
+    process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS = STATUS_DATEI();
+    const letzte = path.join(status, WS.LETZTE_KOPIE);
+    const ziel = path.join(letzte, KB.KONTOBUCH_DATEI);
+    await mkdir(letzte, { recursive: true });
+    await copyFile(path.join(zustand, KB.KONTOBUCH_DATEI), ziel);
+    const halten = path.join(wurzel, "kopie-halten.json");
+    await copyFile(ziel, halten);
+    /* Lücke: Kopie weg, kommt nach 300 ms zurück (wie ein Tausch des Jobs). */
+    await rm(ziel);
+    KB.zustandRuecksprungSetzen(0, { ms: 0 });
+    const zurueck = new Promise((ok) => setTimeout(() => copyFile(halten, ziel).then(ok), 300));
+    expect(await KB.abgeloestImBuch(laden(), ["faktor|l1|g:1"])).toBe(false);
+    await zurueck;
+    /* Fehlt sie länger: 503 — aber gleich danach (ohne 5 min Wartezeit) wieder frei, sobald sie da ist. */
+    await rm(ziel);
+    KB.zustandRuecksprungSetzen(0, { ms: 0 });
+    await expect(KB.abgeloestImBuch(laden(), ["faktor|l1|g:1"])).rejects.toThrow(/keine Kopie/);
+    await copyFile(halten, ziel);
+    expect(await KB.abgeloestImBuch(laden(), ["faktor|l1|g:1"])).toBe(false);
+  });
+});
+
+describe("W13 L-2: alle Leser des K-Buchs prüfen den Zustand (dunkel hinter CENTRIC_ABLOESEBUCH)", () => {
+  it("Rücksprung erkannt: mit Schalter werfen Zugang, Faktorpflicht, Wiederherstellungscode, Passwort; ohne nicht", async () => {
+    const leser = [
+      () => KB.kontoZugangImBuch(laden(), "konto-l2"),
+      () => KB.kontoFaktorPflichtImBuch(laden(), "konto-l2"),
+      () => KB.whCodeImBuch(laden(), "konto-l2", "code-l2-0001"),
+      () => KB.passwortAbgeloestImBuch(laden(), "konto-l2", "s1$probe$l2-0001"),
+    ];
+    KB.zustandRuecksprungSetzen(3);
+    for (const l of leser) await l();                                          // aus: kein Wurf
+    process.env.CENTRIC_ABLOESEBUCH = "true";
+    for (const l of leser) await expect(l()).rejects.toThrow(/Rücksprung/);
+    /* Schalter an, Variable fehlt (B1): ebenso. */
+    KB.zustandRuecksprungSetzen(0);
+    for (const l of leser) await expect(l()).rejects.toThrow(/CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS/);
+  });
+});
+

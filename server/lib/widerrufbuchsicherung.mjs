@@ -246,10 +246,19 @@ export const HOECHSTSTAND = "widerrufbuch:hoechststand";
  * @returns {Promise<{fehlend: number, buecher: string[], fehler?: string}>}
  */
 export async function zustandRuecksprungPruefen() {
-  const r = await zustandRuecksprungErheben();
-  zustandRuecksprungSetzen(r.fehlend, { fehler: r.fehler || null });
+  let r = await zustandRuecksprungErheben();
+  /* W13 L-1: Fehlt die Kopie oder ist sie nicht prüfbar (etwa während der Job sie ersetzt), einmal nach
+     KOPIE_NACHLESEN_MS neu lesen. Ein Befund mit Fehler wird nicht zwischengespeichert (ms 0: die nächste Prüfung des
+     Ablösebuchs erhebt neu) — eine kurze Lücke führt so höchstens zu einem einzelnen 503, nie zu 5 Minuten. */
+  if (r.fehler && !r.fehler.endsWith("fehlt") && process.env.CENTRIC_ABLOESEBUCH === "true") {
+    await new Promise((ok) => setTimeout(ok, KOPIE_NACHLESEN_MS));
+    r = await zustandRuecksprungErheben();
+  }
+  zustandRuecksprungSetzen(r.fehlend, { fehler: r.fehler || null, ...(r.fehler ? { ms: 0 } : {}) });
   return r;
 }
+/** W13 L-1: Wartezeit vor dem zweiten Lesen der Kopie. */
+export const KOPIE_NACHLESEN_MS = 1000;
 
 async function zustandRuecksprungErheben() {
   const datei = (process.env[STATUS_VARIABLE] || "").trim();

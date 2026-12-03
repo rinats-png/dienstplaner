@@ -686,7 +686,7 @@ export async function kontobuchGeprueft(store) {
  * @param {any} store @param {string} accountId @param {{raum?: string, generation?: unknown}} [o]
  */
 export async function kontoZugangImBuch(store, accountId, { raum, generation } = {}) {
-  const b = await kontobuchGeprueft(store);
+  const b = await kontobuchLesbar(store);
   if (Object.hasOwn(b.konten, kontoKennung(accountId))) return "konto-widerrufen";
   if (typeof raum === "string" && raum) {
     const e = b.mitglieder[mitgliedKennung(accountId, raum)];
@@ -787,7 +787,7 @@ export async function mitgliedEntzugVermerken(store, accountId, raum, generation
  * @param {any} store @param {string} accountId
  */
 export async function kontoFaktorPflichtImBuch(store, accountId) {
-  return imAbschnitt(await kontobuchGeprueft(store), FAKTORPFLICHT, faktorPflichtKennung(accountId));
+  return imAbschnitt(await kontobuchLesbar(store), FAKTORPFLICHT, faktorPflichtKennung(accountId));
 }
 
 /**
@@ -795,7 +795,7 @@ export async function kontoFaktorPflichtImBuch(store, accountId) {
  * prüfbar ist. @param {any} store @param {string} accountId @param {{bindung: string, generation: number, sel: string}} k
  */
 export async function whCodeImBuch(store, accountId, k) {
-  return imAbschnitt(await kontobuchGeprueft(store), WHVERBRAUCHT, whCodeKennung(accountId, k));
+  return imAbschnitt(await kontobuchLesbar(store), WHVERBRAUCHT, whCodeKennung(accountId, k));
 }
 
 /**
@@ -835,7 +835,7 @@ export async function whCodeVerbrauchVermerken(store, accountId, k) {
  * @param {any} store @param {string} accountId @param {string} pruefwert
  */
 export async function passwortAbgeloestImBuch(store, accountId, pruefwert, { ms = Date.now() } = {}) {
-  const b = await kontobuchGeprueft(store);
+  const b = await kontobuchLesbar(store, ms);
   const h = passwortKennung(accountId, pruefwert);
   if (imAbschnitt(b, PASSWOERTER, h)) return true;
   /* BE-1 (Review W13): vorgemerkt und Frist verstrichen → abgelöst (Absturz zwischen Ablage und Buch). */
@@ -899,6 +899,17 @@ async function zustandPruefbar(ms) {
  * nicht prüfbar ist (fehlt, beschädigt, gehört nicht zur Ablage, Rücksprung des Zustands) — fail-closed.
  * @param {any} store @param {string[]} teile @param {{ms?: number}} [o]
  */
+/**
+ * W13 L-2: Jeder Leser des K-Buchs (Zugang, Faktorpflicht, Wiederherstellungscodes, Passwörter) prüft — wie das
+ * Ablösebuch — erst den Zustand gegen die letzte Buchsicherung. Dunkel: nur mit CENTRIC_ABLOESEBUCH=true (die
+ * Rücksprungprüfung ist Teil dieser Stufe); aus: wie bisher nur das Buch selbst.
+ * @param {any} store @param {number} [ms]
+ */
+async function kontobuchLesbar(store, ms = Date.now()) {
+  if (abloesebuchAn()) await zustandPruefbar(ms);
+  return kontobuchGeprueft(store);
+}
+
 export async function abgeloestImBuch(store, teile, { ms = Date.now() } = {}) {
   await zustandPruefbar(ms);
   const b = await kontobuchGeprueft(store);

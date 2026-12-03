@@ -197,3 +197,14 @@ ungewöhnliche Lesezugriffe, fremde Änderungen an Rollen.
   Nachtrag (`kontowiderrufbuch:verwurf`) und trägt ihn nach, sobald wieder Platz ist — niemand wird ausgesperrt.
   Platz schaffen, dann NICHT neu starten, bevor `/gesund` keinen Nachtrag mehr meldet (ein Neustart verliert nur den
   Speicher, der Nachtrag in der Ablage bleibt, sofern er geschrieben werden konnte).
+  **Restfall Platte voll + Neustart:** Konnte weder das Buch noch der Nachtrag geschrieben werden und startet der
+  Server neu, ist der Verwurf verloren; die Vormerkung gilt nach 10 Minuten als Ablösung. Folge: Das Konto, dessen
+  Faktor- oder Passwortwechsel scheiterte, kann sich mit dem ALTEN Faktor bzw. Passwort nicht mehr anmelden (der neue
+  wurde nie gespeichert). Abhilfe: Passwort über „Passwort vergessen“ neu setzen bzw. den zweiten Faktor über den
+  Wiederherstellungscode oder den Verlustweg neu einrichten. Kein Sicherheitsverlust (fail-closed), nur Aufwand.
+- **Alarm (W13):** Die Überwachung muss auf die Stufe `widerrufbuchsicherung: kritisch` greifen, nicht nur auf den
+  HTTP-Status — `/gesund` bleibt dabei 200 (Neustart/R0 hilft nicht). Der interne Alarm (BETRIEB-UEBERWACHUNG.md §3)
+  meldet die Stufe „kritisch“ mit dem Namen der Prüfung; der externe Check braucht dafür das Schlüsselwort
+  `"status":"ok"` (§4). Ein einzelner kurzer Befund während des stündlichen Jobs ist ausgeschlossen: Der Job ersetzt
+  die Kopie je Datei atomar, und der Server liest eine fehlende Kopie nach 1 s erneut, ohne den Fehlbefund
+  zwischenzuspeichern (L-1).
