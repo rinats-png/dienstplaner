@@ -34,6 +34,8 @@ import { zweifaktorStand, zweifaktorBeginnen, zweifaktorBestaetigen, zweifaktorP
        -d '{"verwaltung":"<CENTRIC_ADMIN>","name":"Nordwacht","bestand":"nordwacht"}'
    ========================================================================== */
 
+/* S-8 Nachtrag: in der Spur nur die Kennung des Verwalters (v:<8 Hex> oder „ursprung“), kein Name. */
+const verwalterKennung = (/** @type {any} */ wer) => (wer && wer.kennung ? `v:${wer.kennung}` : "v:unbekannt");
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d, null, 2),
   { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
@@ -145,7 +147,7 @@ export default async (req) => {
   if (zfStand.aktiv && !zfNeu) {
     const nurCode = zfAbschalten || zfAktion === "nachweis" || zfVerwalterAenderung;
     if (!zfCode && (nurCode || !zfNachweis)) {
-      await protokoll("zweifaktor", k, "abgewiesen", `fehlt · ${wer.name}`);
+      await protokoll("zweifaktor", k, "abgewiesen", `fehlt · ${verwalterKennung(wer)}`);
       return antwort({ fehler: nurCode
         ? "Dafür ist ein frischer Code aus der App nötig."
         : "Für diesen Schlüssel ist ein zweiter Faktor eingerichtet. Bitte den Code aus der App mitschicken.",
@@ -156,16 +158,16 @@ export default async (req) => {
       { code: zfCode || undefined, nachweis: zfNachweis || undefined, nachweisErlaubt: !nurCode });
     if (!p.ok) {
       await new Promise((r) => setTimeout(r, 400));
-      await protokoll("zweifaktor", k, "abgewiesen", `${p.grund} · ${wer.name}`);
+      await protokoll("zweifaktor", k, "abgewiesen", `${p.grund} · ${verwalterKennung(wer)}`);
       return antwort({ fehler: p.grund === "wiederholt"
         ? "Dieser Code wurde schon verwendet. Bitte den nächsten abwarten."
         : "Der zweite Faktor stimmt nicht.", zweifaktor: "falsch" }, 401);
     }
     if (zfCode) await zfEntlasten();
     if (p.art === "wiederherstellung")
-      await protokoll("zweifaktor", k, "erfolg", `Wiederherstellungscode verbraucht · ${wer.name}`);
+      await protokoll("zweifaktor", k, "erfolg", `Wiederherstellungscode verbraucht · ${verwalterKennung(wer)}`);
   } else if (zfPflicht && pfad !== "zweifaktor") {
-    await protokoll("zweifaktor", k, "abgewiesen", `Pflicht, nicht eingerichtet · ${wer.name}`);
+    await protokoll("zweifaktor", k, "abgewiesen", `Pflicht, nicht eingerichtet · ${verwalterKennung(wer)}`);
     return antwort({ fehler: "Ein zweiter Faktor ist Pflicht und für diesen Schlüssel noch nicht "
       + "eingerichtet. Zuerst unter /einrichten/zweifaktor einrichten.", zweifaktor: "einrichten" }, 403);
   }
@@ -187,7 +189,7 @@ export default async (req) => {
         return antwort({ fehler: "Abschalten gerade nicht möglich — die Ablage antwortet nicht. "
           + "Der zweite Faktor bleibt eingerichtet." }, 503);
       }
-      await protokoll("zweifaktor", k, "erfolg", `abgeschaltet · ${wer.name}`);
+      await protokoll("zweifaktor", k, "erfolg", `abgeschaltet · ${verwalterKennung(wer)}`);
       return antwort({ ok: true, aktiv: false });
     }
 
@@ -200,7 +202,7 @@ export default async (req) => {
       if (erg.fehler === "pfeffer") return antwort({ fehler: "CENTRIC_PFEFFER fehlt. Ohne ihn lässt "
         + "sich das Geheimnis nicht verschlüsselt ablegen." }, 503);
       if (erg.fehler) return antwort({ fehler: "Der zweite Faktor ist schon eingerichtet." }, 409);
-      await protokoll("zweifaktor", k, "erfolg", `Einrichtung begonnen · ${wer.name}`);
+      await protokoll("zweifaktor", k, "erfolg", `Einrichtung begonnen · ${verwalterKennung(wer)}`);
       return antwort({ ok: true, geheimnis: erg.geheimnis, otpauth: erg.otpauth,
         hinweis: "Geheimnis und Adresse erscheinen genau einmal. In der App erfassen und "
           + "mit dem ersten Code bestätigen (aktion: bestaetigen)." });
@@ -218,11 +220,11 @@ export default async (req) => {
         + "Bitte später erneut versuchen." }, 503);
       if (erg.fehler) {
         await new Promise((r) => setTimeout(r, 400));
-        await protokoll("zweifaktor", k, "abgewiesen", `Bestätigung · ${wer.name}`);
+        await protokoll("zweifaktor", k, "abgewiesen", `Bestätigung · ${verwalterKennung(wer)}`);
         return antwort({ fehler: "Der Code stimmt nicht.", zweifaktor: "falsch" }, 401);
       }
       await zfEntlasten();
-      await protokoll("zweifaktor", k, "erfolg", `eingerichtet · ${wer.name}`);
+      await protokoll("zweifaktor", k, "erfolg", `eingerichtet · ${verwalterKennung(wer)}`);
       return antwort({ ok: true, aktiv: true, wiederherstellung: erg.wiederherstellung,
         hinweis: "Die Wiederherstellungscodes erscheinen genau einmal. Jeder gilt einmal. "
           + "Gespeichert ist nur ihre Prüfsumme." });
@@ -312,7 +314,7 @@ export default async (req) => {
         return antwort({ fehler: "Bitte einen Namen angeben." }, 400);
       const erg = await verwalterAnlegen(s0, {
         name: body.neuerName, email: body.email, tage: body.tage, durch: wer.name });
-      await protokoll("verwalter", k, "angelegt", `${body.neuerName} durch ${wer.name}`);
+      await protokoll("verwalter", k, "angelegt", `v:${erg.kennung} durch ${verwalterKennung(wer)}`);
       return antwort({ ok: true, ...erg, name: String(body.neuerName).trim(),
         hinweis: "Dieser Schlüssel erscheint genau einmal. Gespeichert ist nur seine "
           + "Prüfsumme." });
@@ -328,12 +330,12 @@ export default async (req) => {
       catch (e) {
         if (!(e instanceof VerwalterBuchFehler)) throw e;
         /* E-M6: Die Sperre wirkt (Ablage), nur das Widerrufbuch fehlt — laut melden, nie still. */
-        await protokoll("verwalter", k, "fehler", `Widerruf wirksam, Widerrufbuch nicht beschrieben: ${body.kennung} durch ${wer.name}`);
+        await protokoll("verwalter", k, "fehler", `Widerruf wirksam, Widerrufbuch nicht beschrieben: ${body.kennung} durch ${verwalterKennung(wer)}`);
         return antwort({ fehler: "Widerruf wirksam, Widerrufbuch nicht beschrieben.", widerrufWirksam: true, gesperrt: e.gesperrt,
           text: "Der Schlüssel ist gesperrt. Dass er nach dem Zurückspielen einer älteren Sicherung gesperrt bleibt, holt der "
             + "nächste Serverstart nach (BEREITSTELLUNG.md §5.4)." }, 503);
       }
-      await protokoll("verwalter", k, "gesperrt", `${body.kennung} durch ${wer.name}`);
+      await protokoll("verwalter", k, "gesperrt", `${body.kennung} durch ${verwalterKennung(wer)}`);
       return antwort({ ok: true, gesperrt: n });
     }
     return antwort({ fehler: "Nur GET, POST oder DELETE." }, 405);
@@ -507,7 +509,7 @@ export default async (req) => {
       ergebnis.push({ kennung: z.kennung, gebunden: true, mandantId: m.id });
     }
     await protokoll("einrichten", k, "erfolg",
-      `Bindung ${raumB}: ${ergebnis.filter((x) => x.gebunden).length} von ${ergebnis.length} durch ${wer.name}`);
+      `Bindung ${raumB}: ${ergebnis.filter((x) => x.gebunden).length} von ${ergebnis.length} durch ${verwalterKennung(wer)}`);
     return antwort({ bestand: raumB, ergebnis });
   }
 
@@ -633,7 +635,7 @@ export default async (req) => {
   /* Wer es war, steht jetzt im Protokoll — nicht mehr nur ein Hashwert
      der Netzadresse. */
   await protokoll("einrichten", k, "erfolg",
-    `${rolle} · ${bestand} · durch ${wer.name}`);
+    `${rolle} · ${bestand} · durch ${verwalterKennung(wer)}`);
   return antwort({ ok: true, zugangscode: code, name, bestand,
     hinweis: "Diesen Code sicher weitergeben. Er wird nur als Prüfsumme gespeichert "
       + "und lässt sich nicht wiederherstellen." });

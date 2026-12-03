@@ -1304,7 +1304,8 @@ export async function protokoll(art, kennung, ausgang, zusatz, wer) {
          der richtigen Person zuordnen (Auskunft nach Art. 15). */
       ...(wer && wer.mandantId ? { mandantId: String(wer.mandantId).slice(0, 80) } : {}),
       ...(wer && wer.verfahren ? { verfahren: wer.verfahren } : {}),
-      ...(wer && wer.herkunft ? { herkunft: adressKuerzel(wer.herkunft) } : {}) };
+      /* Ohne Pfeffer kein Kürzel (S-8 Nachtrag): ungesalzen wäre es über alle IPv4-Adressen umkehrbar. */
+      ...(wer && wer.herkunft && ipSchluessel() ? { herkunft: adressKuerzel(wer.herkunft) } : {}) };
     /* Eine Datei je Tag und Art — das hält die Einträge klein und macht
        das Aufräumen zu einem Löschvorgang statt einer Suche. */
     /* Ein Blob je Eintrag statt eines Arrays je Tag.
