@@ -25,6 +25,14 @@ Eine Person zählt an einem Tag in genau einer Einheit, in dieser Reihenfolge:
 Springer ohne Zuordnung gehören zum Pool: Sie zählen in „Alle Bereiche“, in keiner Einheit, und die Bereichsansicht
 nennt sie als „ohne Einsatzbereich“. Die Regel steht nach Schritt 2 in `RECHTEMATRIX.md` und `docs/FACHLOGIK`-Abschnitt.
 
+Die Tageszuordnung ist personenbezogen (Koordinator, 03.12.2026): Sie gehört in Löschlauf und Aufbewahrung und in den
+Art.-17-Weg (Person löschen), wie die `abweichungen`. Sicht: Schichtverantwortung nur Einträge ihrer Einheit, Beschäftigte
+nur die eigenen.
+
+**Offene Schnittstelle zu P18 (W7, Entwurfsmodell):** Die Tageszuordnung bleibt bewusst außerhalb des Entwurfsmodells. Sie
+gilt sofort und wird nicht mit einem Planentwurf veröffentlicht oder verworfen. Ob sie später mit den `abweichungen`
+entwurfsfähig wird, entscheidet sich nach P18; bis dahin wird nichts umgebaut.
+
 ## Schritte (je einzeln auslieferbar)
 
 | Nr. | Inhalt | Aufwand |

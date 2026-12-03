@@ -123,7 +123,10 @@ const bestand = () => ({
   protokoll: [{ id: "bp", zeit: "1", text: M("BETREIBERPROTOKOLL") }], selbststarts: [{ raum: M("SELBSTSTART") }],
   unbekanntOben: M("UNBEKANNT-OBEN"),
   mandanten: [{
-    id: "m1", name: "Haus", einheiten: [{ id: "e1", bereiche: [{ id: "be1", name: M("BEREICH-NAME-E1"), soll: { F: 1 } }] }, { id: "e2" }, { id: "pool", pool: true }],
+    id: "m1", name: "Haus", einheiten: [{ id: "e1", bereiche: [{ id: "be1", name: M("BEREICH-NAME-E1"), soll: { F: 1 } }],
+      /* E-15: Bedarf je Einheit — die Dienstart-Kennung trägt den Marker (e1 = Einheit der Schichtverantwortung). */
+      bedarf: { [M("BEDARF-E1")]: { mo_do: 1, fr: 1, sa: 1, so: 1 } } },
+    { id: "e2", bedarf: { [M("BEDARF-E2")]: { mo_do: 2, fr: 2, sa: 2, so: 2 } } }, { id: "pool", pool: true }],
     /* Branchenmodule (WP-19): Objekte mit Posten, Einteilung auf Posten, Zuordnung zu Bereichen. m0 (e1), a1 (e1), b1 (e2). */
     objekte: [
       { id: "ob1", name: M("OBJEKT-EIGEN-M0"), posten: [{ id: "po1", name: "Pforte", soll: { F: 2 }, qualifikationen: ["pfk"] }] },
@@ -446,6 +449,12 @@ const ZEILEN = {
       expect(mk("NOTRUF-BEREICH")(s), "aus dem Bereich").toBe(true);
     } } },
   "Bereiche an der Einheit (`einheiten[].bereiche`: Name, Soll je Dienstart; Branchenmodul Bereichsplan)": { sonden: [mk("BEREICH-NAME-E1")] },
+  "Bedarf je Einheit (`einheiten[].bedarf`: Tageswerte je Dienstart; E-15, `server/lib/einheitsbedarf.mjs`)": {
+    sonden: [mk("BEDARF-E1"), mk("BEDARF-E2")],
+    bedingt: { "nur eigene Einheit": (s) => {
+      expect(mk("BEDARF-E1")(s), "eigene Einheit").toBe(true);
+      expect(mk("BEDARF-E2")(s), "fremde Einheit").toBe(false);
+    } } },
   "Objekte und Posten (`objekte`: Name, Sollbesetzung, verlangte Qualifikationen; Branchenmodul Posten) — Sicht der Beschäftigten fachlich offen": {
     sonden: [mk("OBJEKT-EIGEN-M0"), mk("OBJEKT-FREMD-B1"), mk("OBJEKT-BEREICH-A1"), mk("OBJEKT-OHNE-EINTEILUNG")],
     bedingt: {

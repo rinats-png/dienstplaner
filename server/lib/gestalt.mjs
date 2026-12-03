@@ -20,6 +20,7 @@ import { kalendertagEcht, UNGUELTIGER_KALENDERTAG } from "./betriebszeit.mjs";
 import { FAELLE_TAGESFELDER } from "./krankmeldung.mjs";
 import { pauseAngabe, PAUSE_MAX } from "./zeiterfassung.mjs";
 import { pauseZuLang } from "./zeitregeln.mjs";
+import { einheitenBedarfFehler } from "./einheitsbedarf.mjs";
 
 /** Felder, die ein Bestand haben muss, um überhaupt einer zu sein. */
 const PFLICHT = ["mandanten"];
@@ -474,6 +475,11 @@ export function pruefeGestalt(bestand, { vorher = null } = {}) {
 
   const uferlos = laengeGeprueft(bestand);
   if (uferlos) return uferlos;
+
+  /* Bedarf je Einheit (E-15): neu oder geändert streng, gespeicherte Altstände unberührt — auf jedem Weg, der
+     hier vorbeikommt (PUT voll/Einheit, Teilweg, Wiederherstellen, Anlegen, Import, Serveraktionen). */
+  const bedarf = einheitenBedarfFehler(bestand, vorher);
+  if (bedarf) return { ok: false, grund: bedarf.grund, feld: bedarf.feld };
 
   return { ok: true };
 }

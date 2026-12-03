@@ -20,6 +20,7 @@
    gekürzt wird, kann beim Zurückschreiben deshalb nicht verloren gehen.
    ========================================================================== */
 
+import { einheitenOhneBedarf, einheitenBedarfNurEigene } from "./einheitsbedarf.mjs";
 import { planungsregelnAbleiten } from "./planungsregeln.mjs";
 import { meldendePerson } from "./krankmeldung.mjs";
 import { RUNDENKOPF, nichtUebernommenNormal } from "./selbstplanung.mjs";
@@ -661,7 +662,10 @@ const rotationEigene = (w, ctx) => objektFilter(w, (k, v) => (istObj(v) && gleic
 export const BETRIEB = {
   /* Stammdaten und Regelwerk — ohne sie rechnet kein Plan. */
   id: [VOLL, VOLL], name: [VOLL, VOLL], branche: [VOLL, VOLL],
-  bundesland: [VOLL, VOLL], einheitLabel: [VOLL, VOLL], einheiten: [VOLL, VOLL],
+  bundesland: [VOLL, VOLL], einheitLabel: [VOLL, VOLL],
+  /* Bedarf je Einheit (E-15): Beschäftigte sehen keinen (keine Lage), der Betriebsrat alles, die Schichtverantwortung nur
+     den der eigenen Einheit (SCHICHT unten). */
+  einheiten: [R(einheitenOhneBedarf), VOLL],
   dienstarten: [VOLL, VOLL], zyklus: [VOLL, VOLL], anker: [VOLL, VOLL],
   zyklusLaenge: [VOLL, VOLL], gruppen: [VOLL, VOLL], versatzTageVon: [VOLL, VOLL],
   zuschlaege: [VOLL, VOLL], rollennamen: [VOLL, VOLL],
@@ -1102,6 +1106,7 @@ const schichtNotizen = (w, ctx) => objektFilter(w, (k, v) => {
 export const SCHICHT = Object.fromEntries(Object.entries(BETRIEB).map(([feld, [ma]]) => [feld, ma]));
 Object.assign(SCHICHT, {
   personen: "personen",
+  einheiten: R((w, c) => einheitenBedarfNurEigene(w, c.eigene)),
   abwesenheiten: R(schichtAbwesenheiten),
   /* RB-2: eigene Fälle wie Beschäftigte; Fälle von Personen ihres Bereichs (an den Tagen der Meldung) nur
      Zeitraum und Status — keine Anmerkung, kein Verlauf; alle anderen nicht. Das ist genau, was sie zum
