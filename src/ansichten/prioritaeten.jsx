@@ -120,8 +120,8 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
           oder das Recht, fehlt die Kachel. */}
       <StartGruss anrede={anrede} text={`${fLang(d0)} · ${oben.length === 0
         ? "Nichts braucht heute deine Aufmerksamkeit. Der Plan trägt."
-        : oben.length === 1 ? "Eine Sache steht heute an." : `${oben.length} Dinge stehen heute an — das erste zuerst.`}`} />
-      <StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />
+        : oben.length === 1 ? "Eine Sache steht heute an." : `${oben.length} Dinge stehen heute an — das erste zuerst.`}`}
+        rechts={<StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />} />
       <StartAktionen wege={schnellwege(sitz, akt, gehZu)} />
       <StartBento sitz={sitz} oben={oben} d0={d0} gehZu={gehZu} oeffneTag={oeffneTag} einheit={bereich}
         ohneBereich={!!(auswahl && auswahl.ohneBereich)} />

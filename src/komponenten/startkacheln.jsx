@@ -144,13 +144,15 @@ export function schnellwege(sitz, akt, gehZu) {
   return l.slice(0, 4);
 }
 
-export function StartGruss({ anrede, text }) {
+/** rechts: optional rechts neben dem Gruß (W36, Referenz 00: der Bereichsumschalter steht oben rechts im Seitenkopf). */
+export function StartGruss({ anrede, text, rechts = null }) {
   return (
     <div className="st-gruss">
       <div>
         <h1>{anrede ? <>{gruss()}, {anrede}</> : <>{gruss()}</>}</h1>
         <p>{text}</p>
       </div>
+      {rechts}
     </div>);
 }
 

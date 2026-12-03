@@ -24,10 +24,16 @@ export const startStil = () => `
 .st-gruss{display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap; margin:0 0 20px;}
 .st-gruss h1{margin:0; font-size:34px; font-weight:600; letter-spacing:-.025em; line-height:1.1; color:var(--st-text);}
 .st-gruss p{margin:6px 0 0; color:var(--st-dim); font-size:15px;}
-.st-bereich{display:flex; flex-wrap:wrap; gap:8px; margin:-8px 0 16px;}
-.st-bereich-knopf{border:0; background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten); border-radius:var(--st-r);
-  padding:8px 14px; font:inherit; font-size:14px; cursor:pointer;}
-.st-bereich-knopf[aria-pressed="true"]{background:var(--st-text); color:var(--st-kachel);}
+/* W36 (Referenz 00): Bereichsumschalter oben rechts im Seitenkopf als eine Pille wie der Umschalter .seg — gewählter
+   Bereich graue Pille, halbfett, mit Innenrand in steuer (die Wahl hängt nicht nur am Flächenton). */
+.st-gruss{justify-content:space-between;}
+.st-bereich{display:flex; flex-wrap:wrap; gap:2px; padding:4px; background:var(--st-kachel); box-shadow:var(--schatten);
+  border-radius:var(--v4-r-pille); max-width:100%;}
+.st-bereich-knopf{border:0; background:transparent; color:var(--st-text); border-radius:var(--v4-r-pille);
+  padding:7px 14px; font:inherit; font-size:13.5px; cursor:pointer;}
+.st-bereich-knopf:hover{background:var(--st-still);}
+.st-bereich-knopf[aria-pressed="true"]{background:var(--st-still); color:var(--st-text); font-weight:660;
+  box-shadow:inset 0 0 0 1px var(--v4-steuer);}
 .st-aktionen{display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px; margin:0 0 16px;}
 .st-aktion{display:flex; align-items:center; gap:14px; min-height:68px; padding:14px 16px 14px 18px; border:0;
   background:var(--st-kachel); border-radius:var(--st-r); box-shadow:var(--schatten); color:var(--st-text);
