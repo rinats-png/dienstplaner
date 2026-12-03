@@ -28,6 +28,7 @@ import { PostenErgaenzung } from "./posten-pflege.js";
 import { WachbuchTages } from "./wachbuch.jsx";
 import { WachbuchEintrag } from "./wachbuch-eintrag.js";
 import { ObjektberichtVorschau } from "./objektbericht.jsx";
+import { ObjektberichtAusgabe } from "./objektbericht-ausgabe.js";
 import { BereitschaftErgaenzung } from "./bereitschaft-pflege.js";
 import { FunktionsErgaenzung } from "./funktionsdienst-pflege.js";
 import { RotationErgaenzung } from "./rotation-pflege.js";
@@ -60,8 +61,11 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
     ansicht: (k) => h(Fragment, null,
       h(WachbuchTages, { m: k.m, datum: k.datum, zugriff: k.wachbuchZugriff || "keiner", person: k.person || null, eigeneEinheit: k.eigeneEinheit || null }),
       h(WachbuchEintrag, { k })) },
+  /* Darunter die Ausgabe als CSV für Objekt und Zeitraum (objektbericht-ausgabe.js, O4 b) — nur Planung und Leitung, nur bei wirkendem Modul. */
   { modul: "objektbericht", ort: "betrieb", titel: "Objektbericht (Vorschau)",
-    ansicht: (k) => h(ObjektberichtVorschau, { m: k.m, von: k.heute, bis: k.heute, zugriff: k.berichtZugriff || "keiner", dienstzeit: k.dienstzeit }) },
+    ansicht: (k) => h(Fragment, null,
+      h(ObjektberichtVorschau, { m: k.m, von: k.heute, bis: k.heute, zugriff: k.berichtZugriff || "keiner", dienstzeit: k.dienstzeit }),
+      h(ObjektberichtAusgabe, { k })) },
   { modul: "bereitschaftsdienst", ort: "tag", titel: "Bereitschaft",
     /* Übersicht (bereitschaftsdienst.jsx), Eintragen und Stufen (bereitschaft-pflege.js, M-UI-4). */
     ansicht: (k) => h(BereitschaftErgaenzung, { k }) },
