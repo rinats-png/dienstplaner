@@ -28,9 +28,9 @@ export function AblaufUebersicht({ stationen, m, rolleText, gehZu }) {
   const a = ablaufStand(stationen);
   const jetzt = a.jetzt >= 0 ? a.schritte[a.jetzt] : null;
   return (
-    <div className="uv uv-2-1 uv-ablauf">
+    <div className="uv uv-ablauf">   {/* W3-Abgleich: Schritte einreihig, „Jetzt dran“ darunter (Referenz 01) */}
       <UebersichtStil />
-      <div className="uv uv-3 uv-innen">
+      <div className="uv uv-6 uv-innen">
         {a.schritte.map((s) => (
           <div key={s.id} className={`uv-k uv-schritt ${s.zustand}${s.mein ? "" : " fremd"}`}>
             <div className="uv-zeile-k">

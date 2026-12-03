@@ -152,6 +152,9 @@ export const startStil = () => `
 .btn.m-tinte{background:var(--v4-text); border-color:var(--v4-text); color:var(--v4-flaeche);}
 .btn.m-tinte:hover{background:var(--v4-text); color:var(--v4-flaeche); opacity:.9;}
 .btn.m-neutral{background:var(--v4-flaeche-still); border-color:var(--v4-flaeche-still); color:var(--v4-text); gap:8px;}
+/* W3-Abgleich 05: Stundenkonto und „Zeiten bestätigen“ nebeneinander (Referenz), schmal untereinander. */
+.ms-paar{display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:16px; align-items:start;}
+@media (max-width: 900px){ .ms-paar{grid-template-columns:minmax(0, 1fr);} }
 .th-held{background:var(--st-hero); color:var(--st-hero-ink); border-radius:var(--st-r); padding:20px; margin-bottom:12px;}
 .th-held .th-oben{display:flex; align-items:center; justify-content:space-between; gap:10px;}
 .th-rubrik{font-size:12px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:var(--st-hero-leise);}

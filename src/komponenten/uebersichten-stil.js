@@ -15,6 +15,7 @@ export const uebersichtStil = () => `
 .uv{display:grid; gap:16px; margin:0 0 16px; color:var(--st-text);}
 .uv-3{grid-template-columns:repeat(3, minmax(0, 1fr));}
 .uv-4{grid-template-columns:repeat(4, minmax(0, 1fr));}
+.uv-6{grid-template-columns:repeat(6, minmax(0, 1fr));}   /* 01 Ablauf: sechs Schritte in einer Reihe (W3-Abgleich) */
 .uv-pruef{grid-template-columns:repeat(3, minmax(0, 1fr));}
 .uv-pruef .uv-befunde{grid-column:3; grid-row:1 / span 2;}
 .uv-sp{grid-template-columns:minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); align-items:start;}
@@ -261,6 +262,7 @@ button.uv-zelle{cursor:pointer;}
   background:color-mix(in srgb, var(--f) 18%, var(--st-kachel));}
 
 @media (max-width: 1180px){
+  .uv-6{grid-template-columns:repeat(3, minmax(0, 1fr));}
   .uv-spalten3{grid-template-columns:repeat(2, minmax(0, 1fr));}
   .handbuchraster.uv-hbraster{grid-template-columns:minmax(0, 1fr) minmax(0, 1.25fr);}
   .uv-daten{grid-template-columns:minmax(0, 1fr);}
@@ -269,6 +271,7 @@ button.uv-zelle{cursor:pointer;}
   .uv-4{grid-template-columns:repeat(2, minmax(0, 1fr));}
 }
 @media (max-width: 760px){
+  .uv-6{grid-template-columns:repeat(2, minmax(0, 1fr));}
   .uv-ueb-felder{grid-template-columns:minmax(0, 1fr); padding:16px;}
   .uv-ueb-felder > :nth-child(2), .uv-ueb-felder > :nth-child(3){grid-column:1 / -1;}
   .uv-3, .uv-4, .uv-pruef, .uv-sp, .uv-2-1{grid-template-columns:minmax(0, 1fr);}
