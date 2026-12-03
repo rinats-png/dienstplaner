@@ -31,7 +31,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@d0c53455` · Produktion 
 | live (Image und produktiv konfiguriert) | 92 | 25 | 10 |
 | live geprüft | 41 | 24 | 62 |
 
-127 Funktionen · blockiert 66 (extern bzw. Betreiber offen 17 · entschieden, in Umsetzung 30 · interne Arbeit oder Prüfung offen 19) · fehlerhaft 0 · Funktionsfortschritt 73,6 % · Design 47/47 umgesetzt, abgenommen deckungsgleich 12 · gering 22 · Abweichung 7 · nicht vergleichbar 6 · nicht abgenommen 0 (Designfortschritt 82,2 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 75,9 %
+127 Funktionen · blockiert 66 (extern bzw. Betreiber offen 17 · entschieden, in Umsetzung 30 · interne Arbeit oder Prüfung offen 19) · fehlerhaft 0 · Funktionsfortschritt 73,6 % · Design 47/47 umgesetzt, abgenommen deckungsgleich 12 · gering 23 · Abweichung 6 · nicht vergleichbar 6 · nicht abgenommen 0 (Designfortschritt 82,7 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 76,1 %
 
 - Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.
 - Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.
@@ -110,10 +110,10 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@d0c53455` · Produktion 
 | M10 | Branchenmodule | Anlagenbindung | ja | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): Modul für Testbetriebe freischaltbar (W12); WP-19.10 |  |
 | M11 | Branchenmodule | Maschinenqualifikationen | ja | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): Modul für Testbetriebe freischaltbar (W12); WP-19.11 |  |
 | M12 | Branchenmodule | Kontischichtmodelle mit Stufenversatz | ja | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): Modul für Testbetriebe freischaltbar (W12); WP-19.12 |  |
-| K1 | Branchenmodule | Paket Sicherheit | teilweise | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): Paket technisch vollständig, Freischaltung für Testbetriebe, sachliche Beschreibung (W12); Preise weiter offen | pruefungen/modul-e6-pakete.test.js, pruefungen/modul-e6-paketstand.test.js |
-| K2 | Branchenmodule | Paket Pflege | teilweise | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): wie K1 | pruefungen/modul-e6-pakete.test.js, pruefungen/modul-e6-paketstand.test.js |
-| K3 | Branchenmodule | Paket Klinik | teilweise | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): wie K1 | pruefungen/modul-e6-pakete.test.js, pruefungen/modul-e6-paketstand.test.js |
-| K4 | Branchenmodule | Paket Industrie | teilweise | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): wie K1 | pruefungen/modul-e6-pakete.test.js, pruefungen/modul-e6-paketstand.test.js |
+| K1 | Branchenmodule | Paket Sicherheit | teilweise | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): Paket technisch vollständig, Freischaltung für Testbetriebe, sachliche Beschreibung (W12); Preise weiter offen |  |
+| K2 | Branchenmodule | Paket Pflege | teilweise | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): wie K1 |  |
+| K3 | Branchenmodule | Paket Klinik | teilweise | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): wie K1 |  |
+| K4 | Branchenmodule | Paket Industrie | teilweise | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): wie K1 |  |
 | R1 | Prüfung und Planer | Prüfung (ArbZG, Schutzvorschriften, Ruhezeit) | ja | ja | teilweise | RB-P217 | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), F2: Ruhezeit 0 h (N→F) als Befund in der Prüfung, Server weist die Speicherung als sperrende Regel ab, nach Neuladen weg; übrige ArbZG-/Schutzregeln nicht live geprüft |
 | R2 | Prüfung und Planer | Untergrenzen (PpUGV, PPP-RL, Therapieminuten) | ja | ja | teilweise |  | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 1 nur lesen, A1: Untergrenzen (PpUGV, PPP-RL) laden und schalten; im Prüfbetrieb kein pflegesensitiver Bereich, daher keine Bewertung |
 | R3 | Prüfung und Planer | Lenkzeiten | ja | ja | teilweise |  | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 1 nur lesen, A1: Lenkzeiten laden ohne Fehler; keine Fahrdaten im Prüfbetrieb |

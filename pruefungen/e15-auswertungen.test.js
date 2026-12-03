@@ -97,3 +97,31 @@ describe("Prüfansicht", () => {
     expect(html).toMatch(/aria-pressed="false"[^>]*>WB Zwei</);
   });
 });
+
+/* W14 L-3: Wie auf der Startseite (W14 L-1) fällt eine Schichtverantwortung ohne gültige eigene Einheit am Tag (Pool oder
+   unbekannt) auch in Lagebild und Prüfansicht nicht auf betriebsweite Prüfungen und Ausblick zurück. */
+describe("Schichtverantwortung ohne eigene Einheit (W14 L-3)", () => {
+  const ohneEinheit = (ziel) => {
+    const m = betrieb();
+    const sv = m.personen.find((p) => p.id === "subplaner");
+    Object.assign(sv, { bereich: ziel, zugehoerigkeit: (sv.zugehoerigkeit || []).map((z) => ({ ...z, einheitId: ziel })) });
+    return sitzFuer(m, "subplaner");
+  };
+  for (const ziel of ["pool", "gibt-es-nicht"]) {
+    it(`Lagebild, eigene Einheit „${ziel}“: „Kein Bereich zugeordnet“, keine Befunde, kein Ausblick`, () => {
+      const s = ohneEinheit(ziel);
+      expect(befundeImBereich(s, s.mandant, null, HEUTE, addDays(HEUTE, 13), { ohneBereich: true })).toEqual([]);
+      const html = renderToStaticMarkup(h(Lagebild, { sitz: s, oeffneTag: () => {}, akt }));
+      expect(text(html)).toContain("Kein Bereich zugeordnet");
+      for (const k of ["Nächste 14 Tage", "Besetzung heute", "Schichtfolge der kommenden zwei Wochen", "Besetzungsverlauf",
+        "Alle Bereiche", "Personalstärke"]) expect(html, k).not.toContain(k);
+    });
+    it(`Prüfansicht, eigene Einheit „${ziel}“: „Kein Bereich zugeordnet“ statt betriebsweiter Befunde`, () => {
+      const s = ohneEinheit(ziel);
+      expect(pruefBefunde(s, null, "2026-11-01", "2026-11-30", { ohneBereich: true })).toEqual([]);
+      const html = renderToStaticMarkup(h(Pruefung, { sitz: s, ym: "2026-11", setYm: () => {}, oeffneTag: () => {} }));
+      expect(text(html)).toContain("Kein Bereich zugeordnet");
+      for (const k of ['aria-label="Befunde filtern"', "Alle Bereiche", "Keine Befunde"]) expect(html, k).not.toContain(k);
+    });
+  }
+});

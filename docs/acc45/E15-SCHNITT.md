@@ -55,7 +55,7 @@ Exporte am Ende, keine Änderungen an `tagesaufgaben`).
 | 2 | umgesetzt (`server/lib/engine/bereich.mjs`) | `pruefungen/e15-bereichsrechnung.test.js` |
 | 3 | umgesetzt (`server/lib/einsatzbereiche.mjs`; Löschlauf `aufbewahrung.mjs` PLAN_FELDER, Selbstauskunft `auskunft.mjs`) | `pruefungen/e15-einsatzbereiche.test.js`, `rechtematrix-zeilen.test.js` |
 | 4 | umgesetzt: Umschalter `StartBereich`/`bereichsAuswahl`, Kacheln je Einheit (`einheitsLage`, `DieseWoche`, `PruefungKachel`, `IntelligenceKachel` mit `einheit`/`bereich`) in `src/komponenten/startkacheln.jsx`, Zustand in `src/ansichten/prioritaeten.jsx`; Bedarfspflege `BedarfJeEinheit` in `src/ansichten/dienstarten.jsx` (Aktion `setzeEinheitBedarf`) | `pruefungen/e15-startseite.test.js`; `startseite.test.js` (Schichtverantwortung: Prüfzahl jetzt aus ihrer Einheit, begründet im Test) |
-| 5 | umgesetzt: Bereichsfilter im Lagebild (`BereichsVerlauf` 14 Tage aus `besetzungsVerlaufEinheit`, Befunde der nächsten 14 Tage `befundeImBereich` aus `pruefenEinheit`) in `src/ansichten/lagebild.jsx`; Prüfansicht mit Umschalter und `pruefBefunde` je Einheit in `src/ansichten/pruefung.jsx`; Auswahl `bereichAusWahl` gemeinsam mit der Startseite. design.json Ansicht 00 bleibt bis zum Review auf „Abweichung“. | `pruefungen/e15-auswertungen.test.js`; Pins der Lagebild-/Prüfansicht unverändert grün |
+| 5 | umgesetzt: Bereichsfilter im Lagebild (`BereichsVerlauf` 14 Tage aus `besetzungsVerlaufEinheit`, Befunde der nächsten 14 Tage `befundeImBereich` aus `pruefenEinheit`) in `src/ansichten/lagebild.jsx`; Prüfansicht mit Umschalter und `pruefBefunde` je Einheit in `src/ansichten/pruefung.jsx`; Auswahl `bereichAusWahl` gemeinsam mit der Startseite. design.json Ansicht 00 nach Freigabe W14 auf „geringe Abweichung“ nachgeführt (aus dem Funktionsstand, kein neuer Bildabgleich). | `pruefungen/e15-auswertungen.test.js`; Pins der Lagebild-/Prüfansicht unverändert grün |
 
 Festlegungen aus der Umsetzung:
 - Prüfung je Einheit: Fachkraftquote, Qualifikation je Dienst und vorbehaltene Aufgaben hängen am betriebsweiten Dienst
@@ -113,3 +113,8 @@ Festlegungen aus der Umsetzung:
     Tag anderswo eingesetzt sind (`zeigeAnders` in Sicht und Schreibweg gleich). Zurückgeschickt ist er keine Änderung;
     ein Eintrag in die eigene Einheit überschreibt den Fremdeintrag nicht (403). RECHTEMATRIX-Zelle angepasst.
   - Info: `ausgleichSpitze` mit Einheit zählt eine im Zeitraum ausgetretene Person in ihrer Einheit (Test).
+- Review W14 zu 09bb0fa8/ae5c84c9, behoben test-first:
+  - L-2: `rechtematrix-zeilen` prüft den Springer (Pool, anderswo eingesetzt) als Marker; rot, wenn Fall B zurückgedreht
+    wird (gegengeprüft).
+  - L-3: Lagebild (`befundeImBereich`) und Prüfansicht (`pruefBefunde`) werten `ohneBereich` aus: „Kein Bereich
+    zugeordnet“ (`KeinBereich`), keine betriebsweiten Befunde, kein Ausblick, keine Besetzung.

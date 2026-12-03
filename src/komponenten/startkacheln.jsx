@@ -107,6 +107,16 @@ export function StartBereich({ auswahl, wert, setWert }) {
     </nav>);
 }
 
+/** W14 L-1/L-3: Hinweis für eine Schichtverantwortung ohne gültige eigene Einheit (Lagebild, Prüfansicht). */
+export function KeinBereich({ was }) {
+  return (
+    <section className="karte" aria-label="Kein Bereich zugeordnet" style={{ padding: "18px 22px", marginBottom: 18 }}>
+      <b>Kein Bereich zugeordnet</b>
+      <p className="leise" style={{ margin: "6px 0 0" }}>Für heute ist dir keine Einheit zugeordnet. {was} zeigt
+        Bedarf, Besetzung und Befunde nur für deinen Bereich. Die Leitung ordnet dich einer Einheit zu.</p>
+    </section>);
+}
+
 /** Gewählter Bereich aus Auswahl und Wunsch: nur Erlaubtes; ohne „Alle Bereiche“ die erste (einzige) Einheit. */
 export function bereichAusWahl(auswahl, wunsch) {
   if (!auswahl || !auswahl.einheiten.length) return null;
