@@ -4024,7 +4024,8 @@ async function behandeln(req, context, ctx) {
       const berichtW = fachW.bericht;
       const berichtZeileW = wiederherstellungsBerichtZeile(berichtW);
       /* P18-6 b (M-13): die Befunde dieser einen Prüfung gehen unter der Sperre als Parameter hinein (gleicher Stand). */
-      const befundeW = { sperrend: berichtW.sperrend, warnend: Math.max(0, berichtW.einteilungen - berichtW.sperrend) };
+      const befundeW = { sperrend: berichtW.sperrend, warnend: Math.max(0, berichtW.einteilungen - berichtW.sperrend),
+        orte: Array.isArray(fachW.sperrendeOrte) ? fachW.sperrendeOrte : [] };
       platzFreigeben();                                                     // die teure Rechnung ist vorbei
 
       /* Unter der Sperre des Raums: Die Prüfung „Stand unverändert", die

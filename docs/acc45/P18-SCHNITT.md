@@ -195,6 +195,13 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   - Veröffentlicht wird nur über den normalen Weg. Dort wird gegen den veröffentlichten Plan geprüft; der Verstoß ist neu
     und sperrt, bis er behoben ist.
   - Die Leitung sieht die Befunde und den Hinweis auf die Nacharbeit in der Antwort (`entwurfsmodellPruefung`).
+  - Review W10 zu 98160fbe: L-35 auch heute bleibt bei `sperrend > 0` veröffentlicht (gepinnt, keine Entwurfszelle; der Tag
+    steht im Hinweis, Änderungen am heutigen Tag über den Sofortweg). L-36 (Entscheidung): zurückgespielte Stammdaten
+    bleiben als Notweg zulässig; die Antwort trägt bei Entwurfsmodell-Monaten immer `entwurfsmodellPruefung`
+    (`sperrend, warnend, entwurf, heute, sofort, ersetzt, hinweis?`). Sperrende Befunde auf dem veröffentlichten Plan stehen
+    mit Person und Tag als „wirkt sofort, bitte über den Sofortweg auflösen“ darin (Orte aus `wiederherstellungsPruefung`,
+    `sperrendeOrte`, höchstens 50 — nur in der Antwort, nie im Bericht oder Protokoll). I-r: Hinweis auf über heute hinaus
+    wirkende Befunde. Info: eine laufende Vorlage „zur Prüfung“, die die Wiederherstellung ersetzt, nennt der Hinweis.
   - Mitteilungen gibt es weiterhin keine. Der Verlauf wird nur angehängt.
   - Test `pruefungen/entwuerfe-p18-6b-wiederherstellung-geprueft.test.js`.
 - **Hängt an:** P18-2. Kann parallel zu P18-3 bis P18-5 laufen.

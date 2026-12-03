@@ -340,7 +340,8 @@ export async function fachpruefungUebermittlungAsync(altM, neuM, heute = heuteBe
  * @typedef {{ sperre?: string, zeitbudget?: boolean, bericht?: any,
  *   warnungen?: { personId: any, datum: string, dienstId: any, befunde: { regel: string, stufe: string, text: string }[] }[],
  *   sammelVorschlag?: { regel: string, stufe: string, text: string, einheitId: any, von: string, bis: string, anzahl: number }[],
- *   sammel?: Record<string, { anzahl: number, von: string, bis: string }>, konflikte?: { personId: any, datum: string, dienstId: any }[] }} Fachergebnis
+ *   sammel?: Record<string, { anzahl: number, von: string, bis: string }>, konflikte?: { personId: any, datum: string, dienstId: any }[],
+ *   sperrendeOrte?: { person: string, tag: string }[] }} Fachergebnis
  */
 
 /** P2-21 (Review #419, Auflage 1): eigenes Zeitbudget der Wiederherstellung. Sie ist selten (Bremse 5 je Stunde, nur
@@ -370,13 +371,14 @@ export const WIEDERHERSTELLEN_BUDGET_MS = WIEDERHERSTELLEN_GRENZEN.budgetMs;
  * @param {any} neuM zurückgespielter Betrieb
  * @param {string} [heute]
  * @param {{ budgetMs?: number }} [opt]
- * @returns {Promise<{ zeitbudget: true } | { bericht: Wiederherstellungsbericht }>}
+ * @returns {Promise<{ zeitbudget: true } | { bericht: Wiederherstellungsbericht, sperrendeOrte: { person: string, tag: string }[] }>}
  */
 export async function wiederherstellungsPruefung(altM, neuM, heute = heuteBerlin(), opt = {}) {
   const r = await fachpruefungUebermittlungAsync(altM, neuM, heute, { budgetMs: opt.budgetMs || WIEDERHERSTELLEN_GRENZEN.budgetMs, bericht: true });
   if (r && r.zeitbudget) return { zeitbudget: true };
   const b = (r && r.bericht) || leererBericht();
-  return { bericht: { ...b, konflikte: r && Array.isArray(r.konflikte) ? r.konflikte.length : 0 } };
+  return { bericht: { ...b, konflikte: r && Array.isArray(r.konflikte) ? r.konflikte.length : 0 },
+    sperrendeOrte: r && Array.isArray(r.sperrendeOrte) ? r.sperrendeOrte : [] };
 }
 /**
  * @typedef {{ einteilungen: number, sperrend: number, vergangen: number, befunde: Record<string, number>,
@@ -409,6 +411,16 @@ function mitKonflikten(r, ausgabe) {
   return { ...(r || {}), konflikte: ausgabe.konflikte.slice(0, 200) };
 }
 
+/** P18-6 b (Review W10 L-36): Person und Tag sperrender Befunde — nur für die Antwort an die Leitung, nie im Bericht
+    oder in Protokollen (der bleibt nach P2-21 ohne Person und Tag). Höchstens 50. */
+function sperrendeOrte(funde) {
+  const aus = [];
+  for (const f of funde.values()) {
+    if (aus.length >= 50) break;
+    if (f.befunde.some((b) => sperrtBefund(b.regel))) aus.push({ person: String(f.personId), tag: f.datum });
+  }
+  return aus;
+}
 /** P2-21: Anzahlen aus den neuen Befunden — ohne Person, Tag oder Merkmal. */
 function berichtAus(funde, heute) {
   /** @type {Record<string, number>} */
@@ -704,7 +716,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       for (const p of weg) dazu(p.id, d, id, { regel: "untergrenze", stufe: BEFUND_KATALOG.untergrenze.stufe, text: befundText("untergrenze") });
     }
   }
-  if (bericht) return { bericht: { ...berichtAus(funde, heute), dienstartUnbekannt: unbekannt, begrenzt } };
+  if (bericht) return { bericht: { ...berichtAus(funde, heute), dienstartUnbekannt: unbekannt, begrenzt }, sperrendeOrte: sperrendeOrte(funde) };
   if (!funde.size) return null;
 
   /* Review B4: Die Schichtverantwortung kann nur für ihren Bereich bestätigen.
