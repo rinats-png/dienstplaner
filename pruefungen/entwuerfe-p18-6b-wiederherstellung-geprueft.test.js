@@ -239,3 +239,62 @@ describe("M-13 und Antwort an die Leitung (daten.mjs)", () => {
     expect(readFileSync(path.join(path.resolve(import.meta.dirname, ".."), "server/lib/sicherungen.mjs"), "utf8")).not.toMatch(/fachpruefungUebermittlung/);
   });
 });
+
+/* Review W10 zu 1a789452: M-16 (Monatsletzter) und L-38 (Route ohne sperrendeOrte). */
+describe("Review W10 M-16: heute ist der Monatsletzte — der Monat zählt noch", () => {
+  /** Betrieb wie oben, aber für einen beliebigen Monat (Anker am Ersten). */
+  const betriebIn = (ym, abweichungen, stand) => {
+    const m = { ...betrieb(abweichungen, stand), anker: `${ym}-01`, abwesenheiten: [],
+      freigaben: { [ym]: { stand, zeit: `${ym}-01T08:00:00.000Z`, durch: null } } };
+    const inhalt = planInhaltHash(aufgeloesterMonat(m, ym));
+    m.veroeffentlichung = { [ym]: { version: stand, inhalt, am: `${ym}-01T08:00:00Z`, von: "p1", rolle: "planer", art: "veroeffentlichung",
+      verlauf: [{ version: stand, art: "veroeffentlichung", am: `${ym}-01T08:00:00Z`, von: "p1", inhalt, geaendert: 0 }] } };
+    return m;
+  };
+  const spielenAm = (heute, jetzt, damals, befunde) => {
+    const w = betriebWiederherstellen({ version: 9, stand: 1, session: null, mandanten: [jetzt] }, SICHERUNG(damals), LT,
+      { marke: "2099-05-10-08-00-00", heute: new Date(`${heute}T10:00:00Z`), datenschutz: "aus", ...(befunde ? { befunde } : {}) });
+    expect(w.verweigert, w.verweigert).toBeFalsy();
+    return w;
+  };
+  const anders = (m, ym, k) => (aufgeloesterMonat(m, ym)[k] === "S" ? "F" : "S");
+  for (const [ym, letzter, anzeige] of [["2099-05", "2099-05-31", "31.05.2099"], ["2099-02", "2099-02-28", "28.02.2099"], ["2099-12", "2099-12-31", "31.12.2099"]]) {
+    it(`Pflicht-Mutation: ${letzter} mit Sperrbefund — heute gepinnt, Version unverändert, Tag im Hinweis`, () => {
+      const jetzt = betriebIn(ym, {}, 5);
+      const k = `a1|${letzter}`;
+      const w = spielenAm(letzter, jetzt, betriebIn(ym, { [k]: anders(jetzt, ym, k) }, 2), { sperrend: 1, warnend: 0 });
+      const m = w.bestand.mandanten[0];
+      expect(m.abweichungen).toEqual({});
+      expect(m.veroeffentlichung[ym]).toEqual(jetzt.veroeffentlichung[ym]);
+      expect(planInhaltHash(aufgeloesterMonat(m, ym))).toBe(m.veroeffentlichung[ym].inhalt);
+      expect(w.pruefung).toMatchObject({ heute: 1, entwurf: 0 });
+      expect(w.pruefung.hinweis).toContain(anzeige);
+    });
+    it(`${letzter} ohne Sperrbefund: der Wert kommt zurück, mit neuer Version und passendem Inhalt`, () => {
+      const jetzt = betriebIn(ym, {}, 5);
+      const k = `a1|${letzter}`;
+      const wert = anders(jetzt, ym, k);
+      const m = spielenAm(letzter, jetzt, betriebIn(ym, { [k]: wert }, 2), { sperrend: 0, warnend: 0 }).bestand.mandanten[0];
+      expect(m.abweichungen).toEqual({ [k]: wert });
+      expect(m.veroeffentlichung[ym].version).toBe(6);
+      expect(m.veroeffentlichung[ym].inhalt).toBe(planInhaltHash(aufgeloesterMonat(m, ym)));
+      expect(m.freigaben[ym].stand).toBe(6);
+    });
+  }
+  it("ein Monat, dessen Letzter gestern war, bleibt unberührt (Grenze)", () => {
+    const jetzt = betriebIn("2099-04", {}, 5);
+    const m = spielenAm("2099-05-01", jetzt, betriebIn("2099-04", { "a1|2099-04-30": anders(jetzt, "2099-04", "a1|2099-04-30") }, 2), { sperrend: 1, warnend: 0 })
+      .bestand.mandanten[0];
+    expect(m.veroeffentlichung["2099-04"]).toEqual(jetzt.veroeffentlichung["2099-04"]);
+  });
+});
+
+describe("Review W10 L-38: Route ohne sperrendeOrte — `sofort` bleibt leer", () => {
+  it("sperrende Befunde ohne Orte (Feld fehlt, leer oder undefiniert wie in daten.mjs): kein Sofort-Eintrag, kein Sofort-Hinweis", () => {
+    for (const befunde of [{ sperrend: 2, warnend: 0 }, { sperrend: 2, warnend: 0, orte: [] }, { sperrend: 2, warnend: 0, orte: undefined }]) {
+      const w = spielen(betrieb({}, 5), betrieb({ "a1|2099-05-20": "F" }, 2), befunde);
+      expect(w.pruefung.sofort, JSON.stringify(befunde)).toEqual([]);
+      expect(w.pruefung.hinweis || "").not.toContain(SOFORT_HINWEIS);
+    }
+  });
+});

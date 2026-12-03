@@ -202,6 +202,9 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     mit Person und Tag als „wirkt sofort, bitte über den Sofortweg auflösen“ darin (Orte aus `wiederherstellungsPruefung`,
     `sperrendeOrte`, höchstens 50 — nur in der Antwort, nie im Bericht oder Protokoll). I-r: Hinweis auf über heute hinaus
     wirkende Befunde. Info: eine laufende Vorlage „zur Prüfung“, die die Wiederherstellung ersetzt, nennt der Hinweis.
+  - Review W10 zu 1a789452: M-16 ein Monat zählt bis einschließlich seines letzten Tages (heute = Monatsletzter: gepinnt
+    bzw. neue Version; vorher entfiel der Monat, der Wert lag live und die Version war veraltet). Tests für Mai, Februar,
+    Jahresende. L-38: ohne `sperrendeOrte` bleibt `sofort` leer.
   - Mitteilungen gibt es weiterhin keine. Der Verlauf wird nur angehängt.
   - Test `pruefungen/entwuerfe-p18-6b-wiederherstellung-geprueft.test.js`.
 - **Hängt an:** P18-2. Kann parallel zu P18-3 bis P18-5 laufen.
