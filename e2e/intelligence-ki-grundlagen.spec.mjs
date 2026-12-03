@@ -9,7 +9,7 @@
    2. Einrichten: „Nein“ nur mit Erklärung (Abbrechen geht zurück), Hauptschalter an, Pause setzen (Tastatur), Pause aufheben im zweiten
       Schritt; jede Änderung erst nach Serverbestätigung; die Planer-Karte nennt die Voraussetzungen erfüllt; Protokoll mit Rolle,
       ohne Personenkennung — axe (Protokoll offen)
-   3. Planung liest nur; Betriebsrat sieht die Fläche nicht; Leitung von Betrieb B sieht ihren eigenen, unberührten Stand
+   3. Planung liest nur; Betriebsrat sieht die Fläche nicht (Steuerungskarte nur Transparenz und Pause setzen); Leitung von Betrieb B sieht ihren eigenen, unberührten Stand
    4. Thema dunkel — axe
    Uhr: Zeitbasis der Suite (Server mit Uhr-Vorlauf); keine Kalendertage im Test, Datumsangaben nur als Maske \d{1,2}. */
 import { test, expect, anmeldenMitCode, geheZu, axePruefen } from "./hilfen.mjs";
@@ -111,11 +111,19 @@ test.describe("Intelligence-Steuerung: Voraussetzungen des Planers in der Oberfl
     for (const n of ["Ja", "Nein", "Pause setzen", "Pause der Leitung aufheben"]) await expect(knopf(page, n), n).toHaveCount(0);
   });
 
-  test("Betriebsrat sieht die Fläche nicht (die Karte „Intelligence: Steuerung“ bleibt „nicht verfügbar“)", async ({ page }, testInfo) => {
+  /* Seit 7ae99807 (Betreiberentscheidung 2026-12-02, KI_STEUERUNG_PROZESS = "an") ist die Karte „Intelligence: Steuerung und
+     Transparenz“ sichtbar; der Betriebsrat sieht sie zur Transparenz, nur lesend bis auf „Pause setzen“ (Variante A, P2-8).
+     Die Fläche „Planer: Voraussetzungen“ (ki-grundlagen) bleibt ihm verborgen. Der Test schreibt nichts. */
+  test("Betriebsrat sieht die Fläche nicht; die Karte „Intelligence: Steuerung“ zeigt ihm nur Transparenz und „Pause setzen“", async ({ page }, testInfo) => {
     test.skip(!["1024x768", "390x844"].includes(testInfo.project.name), "Rollen je ein breites und ein schmales Gerät");
     await zuDenEinstellungen(page, testInfo, "betriebsrat");
     await expect(page.getByText("Intelligence: Steuerung und Transparenz", { exact: true })).toBeVisible();
-    await expect(page.getByText("Dieser Bereich ist für diesen Betrieb derzeit nicht verfügbar.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Dieser Bereich ist für diesen Betrieb derzeit nicht verfügbar.", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Nur lesen: Schalten kann die Leitung.", { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Der Betriebsrat kann alle Intelligence-Funktionen dieses Betriebs sofort pausieren\./)).toBeVisible();
+    await expect(page.getByRole("switch", { name: "Intelligence für diesen Betrieb", exact: true })).toHaveCount(0);
+    for (const n of ["Ja", "Nein", "Pause aufheben"]) await expect(page.getByRole("button", { name: n, exact: true }), n).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Pause setzen", exact: true })).toBeVisible();
     await expect(karte(page)).toHaveCount(0);
   });
 
