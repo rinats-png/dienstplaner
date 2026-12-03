@@ -83,6 +83,8 @@ export const INVENTAR = {
   "/api/plan-mitteilung-bestaetigen": ["w8-e13-bestaetigung.test.js"],  // E-13: nicht dunkel; nur darfPlanFreigeben, eigene Aufgabe, frische Sitzung; Monat ohne Freigabe 409
   "/api/planer-auftrag": ["intelligence-planer-auftrag.test.js"],                           // B-4 Schritt 2: Stand/Abbruch nur für den eigenen Auftrag, fremd 404
   "/api/monatsabschluss": ["rollen-failclosed.test.js"],   // WP-16: abschliessen staff.edit, wiederoeffnen/lohnexport org.edit; Matrixzeile §2
+  "/api/lohnarten": ["lohnvorbereitung-http-w9.test.js"],       // W9-Lohn 2, dunkel (CENTRIC_LOHNARTEN_EDITOR): aus 404; an: org.edit, sonst 403
+  "/api/zuschlagsbasis": ["lohnvorbereitung-http-w9.test.js"],  // W9-Lohn 4, dunkel (CENTRIC_LOHN_ZUSCHLAGSBASIS): aus 404; an: org.edit, sonst 403
   "/api/zeit-bestaetigen": ["rollen-failclosed.test.js", "zeiterfassung.test.js"],   // stempel-datenschutz: nur Kommentar (S4)
   "/api/auskunft": ["dsgvo-server.test.js"],
   "/api/vollausgabe": ["pentest.mjs", "rollen-failclosed.test.js"],

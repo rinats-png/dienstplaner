@@ -272,6 +272,9 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   /* Dienstbuch (M-8b, Koordinator 2026-12-03): append-only wie die Übergaben — eine Sicherung entfernt keinen neueren
      Eintrag und keine Berichtigung, ändert keinen und holt keinen im Löschlauf entfernten zurück (Datenschutz). */
   if ("dienstbuch" in alt) zurueck.dienstbuch = alt.dienstbuch; else delete zurueck.dienstbuch;
+  /* Zuschlagsbasis (W9-Lohn 4, W10 M-14): entsteht nur über POST /api/zuschlagsbasis (mit Verlauf) — eine Sicherung dreht sie
+     nicht zurück; sie bleibt, wie sie heute ist. */
+  if ("zuschlagsbasis" in alt) zurueck.zuschlagsbasis = alt.zuschlagsbasis; else delete zurueck.zuschlagsbasis;
 
   /* Planfreigabe (WP-23): Die Pflicht samt Wann/Wer gilt weiter, wie sie heute ist — eine alte
      Sicherung (vor WP-23 oder vor der Aktivierung) schaltet den Entwurfsschutz nicht still ab.

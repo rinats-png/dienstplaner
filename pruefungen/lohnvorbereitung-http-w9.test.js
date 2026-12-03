@@ -180,7 +180,8 @@ describe("W9-Lohn 3: Mehrarbeit als Kontostand oder Zuwachs", { timeout: 180000 
     expect(zeile(await mandant(raum), OKT, "a1").map((z) => z.stunden)).toEqual([okt.kz]);
   });
 
-  it("Schalter an, Vormonat offen: keine Mehrarbeitszeile, sondern Prüffall zuwachsFehlt — kein erfundener Wert", async () => {
+  /* W10 L-34 (Spezifikation geändert): der Zuwachs ist Ist − Soll des Monats — ein offener Vormonat ist kein Prüffall mehr. */
+  it("Schalter an, Vormonat offen: Zuwachs = Ist − Soll des Monats, Zeile, kein Prüffall", async () => {
     process.env.CENTRIC_LOHNARTEN_EDITOR = "true";
     process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL = "true";
     const raum = "w9-mehr-vormonat-offen";
@@ -189,9 +190,11 @@ describe("W9-Lohn 3: Mehrarbeit als Kontostand oder Zuwachs", { timeout: 180000 
     expect((await zuwachsSetzen(tL)).status).toBe(200);
     await abschluss(tL, OKT);
     const m = await mandant(raum);
-    expect(m.istEingefroren[`a1|${OKT}`].kz).toBeNull();
-    expect(zeile(m, OKT, "a1")).toEqual([]);
-    expect(F.datevHinweise(m, OKT).zuwachsFehlt.map((x) => x.personId)).toContain("a1");
+    const e = m.istEingefroren[`a1|${OKT}`];
+    expect(e.kz).toBe(Math.round((e.ig - e.s) * 100) / 100);
+    expect(e.kz).toBeGreaterThan(0);
+    expect(zeile(m, OKT, "a1").map((z) => z.stunden)).toEqual([e.kz]);
+    expect(F.datevHinweise(m, OKT).zuwachsFehlt).toEqual([]);
   });
 
   it("offener Monat (Oberfläche): Zuwachs nur mit Lohnschalter; Blatt und Erklärung nennen die Form", async () => {
@@ -231,10 +234,13 @@ describe("W9-Lohn 3: Mehrarbeit als Kontostand oder Zuwachs", { timeout: 180000 
   });
 });
 
-/* W14 zu 8609f337: L-5 (Januar mit Übertrag), I-5 (Übertrag geändert → Prüffall), I-6 (Eintritt im Monat: ab Eintritt). */
-describe("W9-Lohn 3 Nachtrag: Januar, Übertrag, Eintritt", { timeout: 180000 }, () => {
+/* W14 zu 8609f337 (L-5, I-5, I-6), neu gefasst nach W10 L-34/I-6: Der Zuwachs ist Ist − Soll DES MONATS (kz = ig − s),
+   nicht mehr Konto − eingefrorenes Konto des Vormonats. Damit hängt er weder am Übertrag noch an offenen oder später
+   geänderten Vormonaten, und Eintritt und Wiedereinstellung brauchen keinen Sonderweg. */
+describe("W9-Lohn 3 Nachtrag: Zuwachs = Ist − Soll des Monats", { timeout: 180000 }, () => {
   const JAN = "2026-01", FEB = "2026-02", OKT = "2026-10";
   const mitZuwachs = (m) => ({ ...m, lohnarten: voll({ mehrarbeit: { form: "zuwachs" } }) });
+  const r2 = (x) => Math.round(x * 100) / 100;
   const januarBetrieb = () => {
     const m = betrieb();
     m.personen = m.personen.map((p) => (p.id === "a1" ? { ...p, wochenstunden: 2, stundenuebertrag: 50 } : p));
@@ -245,19 +251,20 @@ describe("W9-Lohn 3 Nachtrag: Januar, Übertrag, Eintritt", { timeout: 180000 },
     return m;
   };
 
-  it("L-5: Januar — Zuwachs = Konto − Übertrag (Übertrag 50 ≠ 0); kein Vormonat nötig", () => {
-    const w = F.istEinfrieren(mitZuwachs(januarBetrieb()), JAN);
-    const e = w[`a1|${JAN}`];
+  it("L-5: Januar mit Übertrag 50 — kz = ig − s (nicht das Konto, nicht Konto − 0)", () => {
+    const e = F.istEinfrieren(mitZuwachs(januarBetrieb()), JAN)[`a1|${JAN}`];
     expect(e.ue).toBe(50);
-    expect(Number.isFinite(e.k)).toBe(true);
-    expect(e.kz).toBe(Math.round((e.k - 50) * 100) / 100);
+    expect(e.ig - e.s).toBeGreaterThan(0);
+    expect(e.kz).toBe(r2(e.ig - e.s));
     expect(e.kz).not.toBe(e.k);
+    expect(Math.abs(e.kz - (e.k - 50))).toBeLessThan(0.06);   // dieselbe Größe wie Konto − Übertrag (bis auf Rundung des Kontos)
   });
 
-  it("I-5: Übertrag nach dem Abschluss des Vormonats geändert → kein Zuwachs, Prüffall (sonst stünde die Änderung im Zuwachs)", async () => {
+  it("I-5: ein nach dem Januar-Abschluss geänderter Übertrag ändert den Februar-Zuwachs nicht; kein Prüffall", async () => {
     process.env.CENTRIC_LOHNARTEN_EDITOR = "true";
     process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL = "true";
     const post = (t, rumpf) => anfrage("monatsabschluss", { token: t, rumpf });
+    const kz = {};
     for (const [raum, neuUe] of [["w9-zuwachs-ue-gleich", 50], ["w9-zuwachs-ue-anders", 80]]) {
       await raumMit(raum, januarBetrieb());
       const tL = await token("l1", raum);
@@ -268,23 +275,29 @@ describe("W9-Lohn 3 Nachtrag: Januar, Übertrag, Eintritt", { timeout: 180000 },
       await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [m] }, { durch: "Pruefung" });
       expect((await post(tL, { aktion: "abschliessen", monat: FEB, trotzPrueffaellen: true })).status).toBe(200);
       const n = await mandant(raum);
-      const jan = n.istEingefroren[`a1|${JAN}`], feb = n.istEingefroren[`a1|${FEB}`];
-      if (neuUe === 50) expect(feb.kz).toBe(Math.round((feb.k - jan.k) * 100) / 100);
-      else {
-        expect(feb.kz).toBeNull();
-        expect(F.datevHinweise(n, FEB).zuwachsFehlt.map((x) => x.personId)).toContain("a1");
-      }
+      const feb = n.istEingefroren[`a1|${FEB}`];
+      expect(feb.kz).toBe(r2(feb.ig - feb.s));
+      expect((F.datevHinweise(n, FEB).zuwachsFehlt || []).map((x) => x.personId)).not.toContain("a1");
+      kz[neuUe] = feb.kz;
     }
+    expect(kz[80]).toBe(kz[50]);
   });
 
-  it("I-6: Eintritt im Monat ohne Übertrag → Zuwachs ab Eintritt (Vorstand 0); mit Übertrag bleibt der Prüffall", () => {
+  it("offener Vormonat: kz = ig − s statt Prüffall", () => {
+    const w = F.istEinfrieren(mitZuwachs(betrieb()), OKT);
+    const e = w[`a1|${OKT}`];
+    expect(Number.isFinite(e.kz)).toBe(true);
+    expect(e.kz).toBe(r2(e.ig - e.s));
+  });
+
+  it("I-6: Eintritt im Monat, mit und ohne Übertrag, und Wiedereinstellung: kz = ig − s", () => {
     const m = mitZuwachs(betrieb());
-    m.personen = m.personen.map((p) => (p.id === "a2" ? { ...p, eintritt: "2026-10-05", zugehoerigkeit: [{ ab: "2026-10-05", einheitId: p.zugehoerigkeit[0].einheitId }] } : p));
-    const w = F.istEinfrieren(m, OKT);
-    expect(w[`a2|${OKT}`].kz).toBe(w[`a2|${OKT}`].k);
-    expect(w[`a1|${OKT}`].kz).toBeNull();
-    const mUe = { ...m, personen: m.personen.map((p) => (p.id === "a2" ? { ...p, stundenuebertrag: 5 } : p)) };
-    expect(F.istEinfrieren(mUe, OKT)[`a2|${OKT}`].kz).toBeNull();
+    const ein = (p, extra) => ({ ...p, eintritt: "2026-10-05", zugehoerigkeit: [{ ab: "2026-10-05", einheitId: p.zugehoerigkeit[0].einheitId }], ...extra });
+    for (const extra of [{}, { stundenuebertrag: 5 }, { austritt: undefined, vorherigerAustritt: "2025-06-30" }]) {
+      const mm = { ...m, personen: m.personen.map((p) => (p.id === "a2" ? ein(p, extra) : p)) };
+      const e = F.istEinfrieren(mm, OKT)[`a2|${OKT}`];
+      expect(e.kz, JSON.stringify(extra)).toBe(r2(e.ig - e.s));
+    }
   });
 });
 
@@ -375,7 +388,7 @@ describe("W9-Lohn 4: POST /api/zuschlagsbasis und Abschluss", { timeout: 180000 
     expect(m.istEingefroren[`a1|${OKT}`].z).toEqual([0, 7.5, 0, 8]);
     delete process.env.CENTRIC_LOHN_ZUSCHLAGSBASIS;
     const FL = await import("../src/lib/fachlogik.js");
-    expect(FL.lohnausgabeText(await mandant(raum), OKT)).toContain("Zuschlagsbasis Sonntag: Arbeitszeit (Pause anteilig");
+    expect(FL.lohnausgabeText(await mandant(raum), OKT)).toContain("Zuschlagsbasis Sonntag: Arbeitszeit. Annahme: Pause gleichmäßig über die Dienstzeit verteilt (Lage nicht erfasst).");
     const zeilen = F.datevAusFreeze(await mandant(raum), OKT).filter((z) => z.personalnummer === "P4");
     expect(zeilen.map((z) => [z.lohnart, z.stunden])).toEqual([[LOHNARTEN_STD.sonntag.nr, 7.5], [LOHNARTEN_STD.samstag.nr, 8]]);
   });
@@ -547,5 +560,39 @@ describe("W9-Lohn 5 Nachtrag: einzige freigabeberechtigte Person", { timeout: 18
     const e = (await mandant(raum)).monatsabschluss[OKT];
     expect(e.lohnexport.ohneZweiteFreigabe).toBeUndefined();
     expect(e.verlauf.at(-1).ohneZweiteFreigabe).toBeUndefined();
+  });
+});
+
+/* W10 L-33: Sonden für das Routeninventar — die Wege wörtlich. Ohne Sitzung 401 (Anmeldung vor jedem Weg); Schalter aus:
+   mit Sitzung 404 vor der Rolle; an: unbekannte Rolle 403, Planung 403. */
+describe("W10 L-33: Sonden /api/lohnarten und /api/zuschlagsbasis", { timeout: 120000 }, () => {
+  const WEGE = [["/api/lohnarten", "CENTRIC_LOHNARTEN_EDITOR", { lohnarten: null }],
+    ["/api/zuschlagsbasis", "CENTRIC_LOHN_ZUSCHLAGSBASIS", { zuschlagsbasis: {} }]];
+  const roh = async (weg, token, rumpf) => {
+    const kopf = { host: WIRT, origin: `http://${WIRT}`, "content-type": "application/json", "x-forwarded-for": "10.33.0.1" };
+    if (token) kopf.authorization = `Bearer ${token}`;
+    const a = await daten(new Request(`http://${WIRT}${weg}`, { method: "POST", headers: kopf, body: JSON.stringify(rumpf) }), {});
+    return a.status;
+  };
+  it("Schalter aus: mit Sitzung 404, ohne Sitzung 401", async () => {
+    const raum = "w9-sonde-aus";
+    await raumMit(raum);
+    const tL = await token("l1", raum);
+    for (const [weg, , rumpf] of WEGE) {
+      expect(await roh(weg, tL, rumpf), weg).toBe(404);
+      expect(await roh(weg, null, rumpf), weg).toBe(401);
+    }
+  });
+  it("Schalter an: ohne Sitzung 401, unbekannte Rolle 403, Planung 403", async () => {
+    const raum = "w9-sonde-an";
+    await raumMit(raum);
+    const tP = await token("p1", raum);
+    const tG = (await sitzungAnlegen({ bestand: raum, name: "Gast", rolle: "gast", person: null, betrieb: 0, mandantId: "m1", einheit: null }, 3600 * 1000)).token;
+    for (const [weg, schalter, rumpf] of WEGE) {
+      process.env[schalter] = "true";
+      expect(await roh(weg, null, rumpf), weg).toBe(401);
+      expect(await roh(weg, tG, rumpf), weg).toBe(403);
+      expect(await roh(weg, tP, rumpf), weg).toBe(403);
+    }
   });
 });

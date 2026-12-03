@@ -120,14 +120,17 @@ export function zuschlagsbasisDunkel(m) {
   return ohne;
 }
 
+/** Die Annahme des Rechenwegs Arbeitszeit (W10 I-q) — eine Stelle für Editor, Blatt und Lohnausgabe. */
+export const PAUSE_ANNAHME = "Annahme: Pause gleichmäßig über die Dienstzeit verteilt (Lage nicht erfasst)";
+
 /** Ein Satz je abweichender Zuschlagsart für Blatt und Lohnausgabe; leer bei reiner Anwesenheit. */
 export function zuschlagsbasisZeilen(zb) {
   const aus = [];
   for (const k of ZUSCHLAGSARTEN) {
     const e = objekt(zb) ? zb[k] : null;
     if (!e) continue;
-    if (e.basis === "arbeitszeit") aus.push(`${NAMEN[k]}: Arbeitszeit (Pause anteilig über die Dienstzeit abgezogen, Lage der Pause nicht erfasst).`);
-    else if (e.basis === "tarif") aus.push(`${NAMEN[k]}: Tarifgrundlage ${e.quelle}, ${e.fundstelle} — gerechnet als ${e.rechnet === "arbeitszeit" ? "Arbeitszeit (Pause anteilig)" : "Anwesenheit"}.`);
+    if (e.basis === "arbeitszeit") aus.push(`${NAMEN[k]}: Arbeitszeit. ${PAUSE_ANNAHME}.`);
+    else if (e.basis === "tarif") aus.push(`${NAMEN[k]}: Tarifgrundlage ${e.quelle}, ${e.fundstelle} — gerechnet als ${e.rechnet === "arbeitszeit" ? `Arbeitszeit. ${PAUSE_ANNAHME}` : "Anwesenheit"}.`);
   }
   return aus;
 }

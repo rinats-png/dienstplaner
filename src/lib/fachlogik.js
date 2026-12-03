@@ -3464,7 +3464,7 @@ export function datevSaetze(m, ym) {
     }
     eintrag("bereitschaft", ber);
     eintrag("ruf", ruf);
-    const ma = zuwachs ? kontoZuwachsOffen(m, p, ym, kto) : kto;
+    const ma = zuwachs ? kontoZuwachsOffen(m, p, ym) : kto;
     if (Number.isFinite(ma) && ma > 0) eintrag("mehrarbeit", ma);
   }
   return zeilen;
@@ -3507,11 +3507,11 @@ export function lohnexportRueckfrage(m, ym) {
     offen.length ? `Vormonat offen oder beim Abschluss offen: ${offen.map(monatText).join(", ")} — das Konto (Mehrarbeit) ist vorläufig.` : ""].filter(Boolean);
   return { vormonate: teile.length > 0, offen, geaendert, text: teile.join("\n") };
 }
-/** Zuwachs im offenen Monat: Konto minus Konto des Vormonats (Januar: Übertrag); null, wenn nicht rechenbar. */
-function kontoZuwachsOffen(m, p, ym, kto) {
-  const [j, mo] = ym.split("-").map(Number);
-  const vorher = mo === 1 ? (p.stundenuebertrag || 0) : stundenkonto(m, p, `${j}-${pad(mo - 1)}`);
-  return Number.isFinite(kto) && Number.isFinite(vorher) ? kto - vorher : null;
+/** Zuwachs im offenen Monat: Ist − Soll des Monats; null, wenn nicht rechenbar. */
+function kontoZuwachsOffen(m, p, ym) {
+  /* W10 L-34: wie der Abschluss (kontoZuwachs in isteinfrieren.mjs) — Ist − Soll des Monats, ohne Übertrag und Vormonate. */
+  const ist = istStunden(m, p, ym).gesamt, soll = sollStunden(m, p, ym);
+  return Number.isFinite(ist) && Number.isFinite(soll) ? Math.round((ist - soll) * 100) / 100 : null;
 }
 /**
  * Die Form der Mehrarbeit im Monat (W9-Lohn 3): abgeschlossen die eingefrorene Wahl; offen die gespeicherte, nur mit
@@ -3523,8 +3523,8 @@ export function mehrarbeitForm(m, ym) {
   const la = m && m.lohnarten;
   return lohnSchalter("mehrarbeitWahl") && la && la.mehrarbeit && la.mehrarbeit.form === "zuwachs" ? "zuwachs" : "kontostand";
 }
-export const ZUWACHS_TEXT = "Mehrarbeit = Zuwachs des Stundenkontos in diesem Monat (Konto zum Monatsende minus Konto zum "
-  + "Ende des Vormonats, im Januar minus Übertrag) — nur positive Werte; ohne abgeschlossenen Vormonat keine Zeile, sondern ein Prüffall.";
+export const ZUWACHS_TEXT = "Mehrarbeit = Zuwachs des Stundenkontos in diesem Monat (Ist − Soll dieses Monats; Übertrag und "
+  + "Vormonate zählen nicht) — nur positive Werte; ohne rechenbares Ist oder Soll keine Zeile, sondern ein Prüffall.";
 /** Erklärung der Lohnart Mehrarbeit für den Monat, passend zur Form. */
 export const mehrarbeitText = (m, ym) => (mehrarbeitForm(m, ym) === "zuwachs" ? ZUWACHS_TEXT : KONTOSTAND_TEXT);
 /** Die Lohnartennummer der Mehrarbeit (Kontostand) für einen Monat: im abgeschlossenen Monat aus dem Freeze. */
@@ -3683,8 +3683,8 @@ export function freezeZeilen(m, ym) {
     + "nicht mehr im Personalstamm — ihre Zeilen kommen aus dem Abschluss:", ...h.entfernt.map(name), "");
   if (h.kontoFehlt.length) aus.push(`ACHTUNG: Konto zum Abschluss nicht rechenbar (keine Mehrarbeitszeile) für `
     + `${h.kontoFehlt.length === 1 ? "1 Person" : `${h.kontoFehlt.length} Personen`}:`, ...h.kontoFehlt.map(name), "");
-  /* W9-Lohn 3: Mehrarbeit als Zuwachs ohne abgeschlossenen Vormonat — keine Zeile, kein geschätzter Wert. */
-  if (h.zuwachsFehlt && h.zuwachsFehlt.length) aus.push(`ACHTUNG: Mehrarbeit als Zuwachs nicht rechenbar (Vormonat nicht abgeschlossen; keine Mehrarbeitszeile) für `
+  /* W9-Lohn 3 (W10 L-34): Mehrarbeit als Zuwachs ohne rechenbares Ist − Soll — keine Zeile, kein geschätzter Wert. */
+  if (h.zuwachsFehlt && h.zuwachsFehlt.length) aus.push(`ACHTUNG: Mehrarbeit als Zuwachs nicht rechenbar (Ist oder Soll des Monats fehlt; keine Mehrarbeitszeile) für `
     + `${h.zuwachsFehlt.length === 1 ? "1 Person" : `${h.zuwachsFehlt.length} Personen`}:`, ...h.zuwachsFehlt.map(name), "");
   if (h.vormonateOffen.length) aus.push(`HINWEIS: Konto vorläufig — Vormonat offen (${h.vormonateOffen.map(monatText).join(", ")}). `
     + "Das Konto dieses Monats ist der Stand zum Abschluss; Änderungen in offenen Vormonaten wirken erst in späteren Monaten.", "");

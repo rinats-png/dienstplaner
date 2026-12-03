@@ -809,6 +809,9 @@ export const BETRIEB = {
   kontakt: [WEG, WEG], kontaktName: [WEG, WEG], anschrift: [WEG, WEG],
   ustId: [WEG, WEG], notiz: [WEG, WEG], raum: [WEG, WEG], lohnarten: [WEG, WEG],
   aufbewahrung: [WEG, WEG],
+  /* W9-Lohn 4 (W10 M-14): Zuschlagsbasis je Art — Leitung und Planung sehen sie (Vorschau, Editor, Export rechnen mit
+     der gespeicherten Basis wie der Abschluss); Beschäftigte und Betriebsrat nicht. */
+  zuschlagsbasis: [WEG, WEG],
 
   /* Altnamen aus früheren Fassungen, von keiner Ansicht gelesen. */
   aushaenge: [WEG, WEG], checklisten: [WEG, WEG], listeneintraege: [WEG, WEG],

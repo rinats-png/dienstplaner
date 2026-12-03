@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { lohnartenWirksam, LOHNART_SCHLUESSEL, STARTWERT_TEXT } from "../../server/lib/lohnarten.mjs";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
-import { zuschlagsbasisWirksam, ZUSCHLAGSARTEN } from "../../server/lib/zuschlagsbasis.mjs";
+import { zuschlagsbasisWirksam, ZUSCHLAGSARTEN, PAUSE_ANNAHME } from "../../server/lib/zuschlagsbasis.mjs";
 import { Card, CardHead, Inp, Btn, Sel } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
@@ -92,8 +92,8 @@ export function ZuschlagsbasisEditor({ m, akt, darf }) {
         if (ok && ok.zuschlagsbasis) setEntwurf(zbEntwurfVon({ zuschlagsbasis: ok.zuschlagsbasis }));
       }}>Zuschlagsbasis speichern</Btn>}>Zuschlagsbasis je Zuschlagsart</CardHead>
       <div style={{ padding: "10px 20px 0", fontSize: 12.5, color: C.dim, lineHeight: 1.55 }}>
-        Anwesenheit zählt Beginn bis Ende. Arbeitszeit zieht die Pause des Dienstes anteilig über die Dienstzeit ab — ihre
-        Lage erfasst CENTRIC nicht. Tarif nur mit Quelle und Fundstelle des Belegs. Gilt ab dem nächsten Abschluss.
+        Anwesenheit zählt Beginn bis Ende. Arbeitszeit zieht die Pause des Dienstes anteilig über die Dienstzeit ab.{" "}
+        <b>{PAUSE_ANNAHME}.</b> Tarif nur mit Quelle und Fundstelle des Belegs. Gilt ab dem nächsten Abschluss.
       </div>
       <table className="raster">
         <thead><tr>{["Zuschlag", "Basis", "Tarif schreibt vor", "Quelle", "Fundstelle"].map((t) => <th key={t} style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>

@@ -467,37 +467,22 @@ export function istEinfrieren(m, monat) {
     const ue = p.stundenuebertrag || 0;
     const konto = kontoBis(m, p, monat, { ig: t.ig, s: aus[k].s }, merk, ctx, ue);
     aus[k] = { ...aus[k], g: t.g, gg: t.gg, ig: t.ig, br: t.br, ue, k: konto,
-      ...(zuwachs ? { kz: kontoZuwachs(m, w, p, monat, konto, ue) } : {}),
+      ...(zuwachs ? { kz: kontoZuwachs(t.ig, aus[k].s) } : {}),
       nm: [p.personalnummer || p.id, p.nachname ?? null, p.vorname ?? null] };
   }
   return aus;
 }
 
 /**
- * Zuwachs des Kontos im Monat (W9-Lohn 3): Konto zum Monatsende minus Konto zum Ende des Vormonats.
+ * Zuwachs des Kontos im Monat (W9-Lohn 3; neu gefasst nach W10 L-34/I-6): Ist − Soll DIESES Monats, auf 0,01 h.
  *
- * Bedeutung (W14 I-5): Das Konto rechnet „Übertrag + alle Monate des Kalenderjahres“ (kontoBis); der Übertrag ist
- * damit der Stand zum Jahresbeginn. Der Zuwachs ist Ist − Soll des Monats (mit den Vormonaten, wie sie beim Abschluss
- * galten). Im Januar ist er Konto − Übertrag — das ist Ist − Soll des Januars, gleich ob der Übertrag jährlich gepflegt
- * oder ein einmaliger Startwert ist (der Übertrag hebt sich auf). In den übrigen Monaten das EINGEFRORENE Konto des
- * abgeschlossenen Vormonats; wurde der Übertrag seit dessen Abschluss geändert (anderes `ue`), stünde die Änderung im
- * Zuwachs — dann null (Prüffall), kein falscher Wert.
- * Eintritt im Monat (W14 I-6): ohne Übertrag und ohne Konto eines Vormonats ist der Vorstand eindeutig 0 — Zuwachs ab
- * Eintritt. Sonst (Vormonat offen oder ohne Konto, Übertrag bei Eintritt) null (Prüffall zuwachsFehlt).
+ * Das Konto rechnet „Übertrag + Σ (Ist − Soll) der Monate des Kalenderjahres“ (kontoBis); sein Zuwachs im Monat ist
+ * genau Ist − Soll des Monats. Direkt gerechnet hängt er weder am Übertrag (jährlich gepflegt oder einmaliger Startwert)
+ * noch an offenen oder später geänderten Vormonaten noch am eingefrorenen Konto des Vormonats; Eintritt im Monat und
+ * Wiedereinstellung brauchen keinen Sonderweg (das Soll rechnet ab Eintritt). null nur ohne Ist oder Soll (Prüffall).
  */
-function kontoZuwachs(m, w, p, monat, konto, ue) {
-  if (!Number.isFinite(konto)) return null;
-  const vm = vormonate(monat);
-  const zuwachs = (vorher) => Math.round((konto - vorher) * 100) / 100;
-  if (!vm.length) return zuwachs(ue);
-  const v = vm[vm.length - 1];
-  const e = abgeschlossenerEintrag(m, v) ? w[`${p.id}|${v}`] : null;
-  if (objekt(e) && Number.isFinite(e.k)) {
-    if (Number.isFinite(e.ue) && e.ue !== ue) return null;
-    return zuwachs(e.k);
-  }
-  const eintrittImMonat = typeof p.eintritt === "string" && p.eintritt.slice(0, 7) === monat;
-  return eintrittImMonat && ue === 0 && !objekt(e) ? zuwachs(0) : null;
+function kontoZuwachs(ig, s) {
+  return Number.isFinite(ig) && Number.isFinite(s) ? Math.round((ig - s) * 100) / 100 : null;
 }
 
 /** Was das Einfrieren je Betrieb einmal braucht. */
@@ -880,8 +865,8 @@ export function datevAusFreeze(m, mon) {
  *   nichtReproduzierbar  Schema 1/2: Soll/Zuschläge/Konto teils mit heutigen Stammdaten gerechnet;
  *   lohnartenFehlen   Verzeichnis ohne Lohnarten: keine Zeilen;
  *   entfernt          Personen im Freeze, die nicht mehr im Personalstamm stehen (Zeilen bleiben, aus dem Abschluss);
- *   kontoFehlt        Personen, deren Konto zum Abschluss nicht rechenbar war (keine Mehrarbeitszeile);
- *   zuwachsFehlt      nur mit der Wahl „Zuwachs“ (W9-Lohn 3): Personen ohne eingefrorenes Konto des Vormonats (keine Zeile);
+ *   kontoFehlt        Personen, deren Konto zum Abschluss nicht rechenbar war (mit „Kontostand“: keine Mehrarbeitszeile);
+ *   zuwachsFehlt      nur mit der Wahl „Zuwachs“ (W9-Lohn 3, W10 L-34): Personen ohne rechenbares Ist − Soll des Monats (keine Zeile);
  *   vormonateOffen    Vormonate des Jahres, die beim Abschluss offen waren oder es heute sind (Konto vorläufig);
  *   vormonatGeaendert Vormonate, die beim Abschluss abgeschlossen waren und seitdem wiederöffnet und neu
  *                     abgeschlossen wurden (andere Kennung als in `vs`) — das Konto ist veraltet (Nachtrag vierter
@@ -919,8 +904,9 @@ export function datevHinweise(m, mon) {
       continue;
     }
     if (!stamm.has(pid)) entfernt.push(wer);
-    if (!Number.isFinite(e.k)) kontoFehlt.push(wer);
-    else if (zuwachs && !Number.isFinite(e.kz)) zuwachsFehlt.push(wer);
+    /* W10 L-34: mit „Zuwachs“ hängt die Zeile nur an kz (Ist − Soll des Monats), nicht am Konto. */
+    if (zuwachs && !Number.isFinite(e.kz)) zuwachsFehlt.push(wer);
+    else if (!Number.isFinite(e.k)) kontoFehlt.push(wer);
     if (Number.isFinite(e.ue)) for (const x of frueher) {
       const v = w[`${pid}|${x}`];
       if (!objekt(v) || !Number.isFinite(v.ue)) continue;
