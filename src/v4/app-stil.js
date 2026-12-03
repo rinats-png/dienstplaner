@@ -140,6 +140,37 @@ html[data-v4-app] .seg button.on{background:var(--v4-flaeche-still); color:var(-
 html[data-v4-app] .btn-ok{background:var(--v4-accent); border-color:var(--v4-accent); color:var(--v4-auf-akzent);}
 html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var(--v4-accent-hi); color:var(--v4-auf-akzent);
   filter:none;}
+/* Version 3, Kartenbausteine der Referenzansichten 18, 22, 25, 27, 28, 32 (Team, Tausch, Belastung): eine Karte je Gegenstand
+   statt Tabellenzeile. Nur Tokens: Fläche, Kachelradius, Kartenschatten, Akzentflächen a1–a5 (Text darauf >= 4,5:1,
+   v4-tokens.test), Hinweisflächen warn/warnLight (>= 4,5:1, kontrast.test). */
+:root[data-v4-app] .kartenraster{display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap:16px; align-items:start;}
+:root[data-v4-app] .personenraster{display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap:16px; align-items:start;}
+:root[data-v4-app] .kategorieraster{display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap:16px; margin-bottom:16px;}
+:root[data-v4-app] .kachel-karte{border-radius:var(--v4-r-kachel); border-color:transparent; padding:22px; display:flex; flex-direction:column;
+  gap:14px; min-width:0;}
+:root[data-v4-app] .kachel-karte-breit{grid-column:1 / -1;}
+:root[data-v4-app] .kachel-karte-leer{align-items:center; text-align:center; justify-content:center;}
+:root[data-v4-app] .kachel-karte-kopf{display:flex; align-items:center; gap:12px; min-width:0;}
+:root[data-v4-app] .kachel-karte-werte{display:flex; gap:22px; flex-wrap:wrap; padding-top:12px; border-top:1px solid var(--v4-line-soft);}
+:root[data-v4-app] .kachel-karte-knopf{all:unset; box-sizing:border-box; display:flex; flex-direction:column; gap:14px; cursor:pointer;
+  color:var(--v4-text); border-radius:var(--v4-r-mittel);}
+:root[data-v4-app] .kachel-karte-knopf:focus-visible{outline:var(--v4-fokus-breite) solid var(--v4-focus); outline-offset:4px;}
+:root[data-v4-app] .symbolfeld{display:inline-flex; align-items:center; justify-content:center; width:40px; height:40px; flex-shrink:0;
+  border-radius:var(--v4-r-mittel); color:var(--v4-text); background:var(--v4-flaeche-still);}
+:root[data-v4-app] .symbolfeld.a1{background:var(--v4-akzent1);} :root[data-v4-app] .symbolfeld.a2{background:var(--v4-akzent2);}
+:root[data-v4-app] .symbolfeld.a3{background:var(--v4-akzent3);} :root[data-v4-app] .symbolfeld.a4{background:var(--v4-akzent4);}
+:root[data-v4-app] .symbolfeld.a5{background:var(--v4-akzent5);}
+:root[data-v4-app] .hinweisfeld{display:flex; gap:10px; align-items:flex-start; padding:12px 14px; border-radius:var(--v4-r-mittel);
+  font-size:13px; line-height:1.5;}
+:root[data-v4-app] .hinweisfeld.warn{background:var(--v4-warn-light); color:var(--v4-warn);}
+:root[data-v4-app] .hinweisfeld.danger{background:var(--v4-danger-light); color:var(--v4-danger);}
+:root[data-v4-app] .hinweisfeld svg{flex-shrink:0; margin-top:2px;}
+:root[data-v4-app] .zeilenkacheln{display:flex; flex-direction:column; gap:8px; padding:0 22px 22px;}
+:root[data-v4-app] .zeilenkachel{display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:var(--v4-r-mittel);
+  background:var(--v4-flaeche-still); min-width:0; flex-wrap:wrap;}
+:root[data-v4-app] .kategorie-wert{display:flex; align-items:baseline; gap:4px; font-size:17px; color:var(--v4-dim);}
+:root[data-v4-app] .kategorie-wert b{font-size:34px; font-weight:640; letter-spacing:-.03em; color:var(--v4-text);}
+
 /* Einfache Knöpfe in Karten: graue Pille ohne Rand (Referenz .knopf.grau, „Ablehnen“). */
 html[data-v4-app] .karte .btn-plain{background:var(--v4-flaeche-still); border-color:var(--v4-flaeche-still);}
 html[data-v4-app] .karte .btn-plain:hover{background:var(--v4-line-soft); border-color:var(--v4-line);}

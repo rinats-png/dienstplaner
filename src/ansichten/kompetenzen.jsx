@@ -3,7 +3,7 @@ import { useState, useMemo } from "react";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { kompetenzStand, kompetenzGilt, kompetenzMaengel, KOMPETENZ_VORLAUF } from "../regelwerk.js";
 import { C } from "../farben.js";
-import { Leer, klickbar, Card, CardHead, Lab, Btn, Inp, Sel, Field, H1, Pill } from "../ui/bausteine.jsx";
+import { klickbar, Card, CardHead, Lab, Btn, Inp, Sel, Field, H1, Pill } from "../ui/bausteine.jsx";
 import { heute, fDatum } from "../lib/datum.js";
 import { zahl } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
@@ -60,13 +60,27 @@ export function Kompetenzen({ sitz, akt, liste: register = BRANCHENMODULE, start
         { label: "Fehlen", wert: lage.fehlt.length, ton: lage.fehlt.length ? "warn" : "ok",
           sub: "zugedacht, aber nicht erteilt" }]} />
 
-      {liste.length === 0 ? (
-        <Card>
-          <Leer titel="Noch keine Kompetenz angelegt"
-            text="Typische Fälle: die Einweisung auf ein Beatmungsgerät, die Schaltberechtigung für eine Anlage, die Freigabe für eine Tour. Wer eine Kompetenz an eine Dienstart hängt, verhindert die Einteilung ohne sie."
-            aktion={darfPflegen && <Btn kind="primary" onClick={() => setNeu(leer)}>Kompetenz anlegen</Btn>} />
-        </Card>
-      ) : (
+      {/* Referenz 25: Leerzustand als Karte und daneben je Art (KOMPETENZ_ARTEN) eine Vorlagenkarte mit „Anlegen“ —
+          sie öffnet das bekannte Formular mit der Art vorbelegt. Nur für die, die pflegen dürfen. */}
+      {(liste.length === 0 || darfPflegen) && (
+        <div className="kartenraster" style={{ marginBottom: 22 }}>
+          {liste.length === 0 && (
+            <div className="karte kachel-karte kachel-karte-leer">
+              <span className="symbolfeld a1" aria-hidden="true"><Icon n="stern" size={20} /></span>
+              <h2 style={{ fontSize: 17, fontWeight: 660, margin: 0 }}>Noch keine Kompetenz angelegt</h2>
+              <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.5 }}>
+                Typische Fälle: die Einweisung auf ein Beatmungsgerät, die Schaltberechtigung für eine Anlage, die Freigabe für eine Tour. Wer eine Kompetenz an eine Dienstart hängt, verhindert die Einteilung ohne sie.</div>
+            </div>)}
+          {darfPflegen && KOMPETENZ_ARTEN.map(([art, name, text], i) => (
+            <div key={art} className="karte kachel-karte">
+              <span className={`symbolfeld a${[2, 4, 3][i] || 1}`} aria-hidden="true"><Icon n={["zahnrad", "schluessel", "pruefliste"][i] || "stern"} size={18} /></span>
+              <h2 style={{ fontSize: 16, fontWeight: 660, margin: 0 }}>{name}</h2>
+              <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.5, flex: 1 }}>{text}</div>
+              <div><Btn size="sm" kind="plain" aria-label={`Kompetenz der Art ${name} anlegen`} onClick={() => setNeu({ ...leer, art })}>Anlegen</Btn></div>
+            </div>))}
+        </div>)}
+
+      {liste.length === 0 ? null : (
         <Card>
           <CardHead right={<Lab>{zahl(liste.length)} angelegt</Lab>}>Übersicht</CardHead>
           {liste.map((k, i) => {
