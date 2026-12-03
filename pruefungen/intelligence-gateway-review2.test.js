@@ -15,7 +15,8 @@ import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
 import { ausgabePruefen } from "../server/lib/intelligence/gateway/pruefer.mjs";
 import { sperrlisteBilden } from "../server/lib/intelligence/leckpruefung.mjs";
-import { SCHLUESSEL, VERSIONEN, ZR, bestand, betrieb, sitzung, S, vollQuelle, NAMENSPOLITIK_TEST, schluesselbundTest, registryTest } from "./intelligence-gateway-fixture.mjs";
+import { SCHLUESSEL, VERSIONEN, ZR, bestand, betrieb, sitzung, S, vollQuelle, NAMENSPOLITIK_TEST, schluesselbundTest, registryTest, KOSTEN_TEST, testLimits } from "./intelligence-gateway-fixture.mjs";
+/* Nachtrag I-a/I-b (Review W10): Gateways nur mit Kostenrechner (KOSTEN_TEST) und bereiten Limits (testLimits: Senke + geladener Stand). */
 
 vi.setConfig({ testTimeout: 30000 });
 
@@ -91,7 +92,7 @@ describe("Befund 3: Buchung und Rückbuchung zur selben Zeit", () => {
     let aufgeblaeht = 0;
     for (let i = 0; i < 200; i++) {
       const s = mkStore(); const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: sperre });
-      const L = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, jetzt: () => 1762400000000, senke: z.senke });
+      const L = testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, jetzt: () => 1762400000000, senke: z.senke });
       const r = L.reservieren({ betrieb: "raum|0", person: "p", rolle: "planer", klasse: "B", tokens: 0, fingerprint: "x", credits: 1 });
       L.abschliessen(r.beleg, { verbraucht: false });
       await L.dauerhaft(r.beleg);
@@ -103,7 +104,7 @@ describe("Befund 3: Buchung und Rückbuchung zur selben Zeit", () => {
   });
   it("Ereignisse eines Belegs tragen eine laufende Folgenummer im Schlüssel (Buchung vor Rückbuchung)", async () => {
     const s = mkStore(); const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: sperre });
-    const L = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, jetzt: () => 1762400000000, senke: z.senke });
+    const L = testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, jetzt: () => 1762400000000, senke: z.senke });
     const r = L.reservieren({ betrieb: "b", person: "p", rolle: "planer", klasse: "B", tokens: 0, fingerprint: "x", credits: 1 });
     /* Nachtrag Stufe 1: der Aufpreis entsteht durch anheben (Stufe), nicht mehr durch erweitern (Größe). */
     L.anheben(r.beleg, { credits: 3 }); L.abschliessen(r.beleg, { verbraucht: false });
@@ -157,9 +158,9 @@ describe("Gateway-Befunde", () => {
     const store = o.store || mkStore(); const uhr = { t: T0 };
     const sp = o.speicher || erzeugeErgebnisSpeicher({ schluesselbund: schluesselbundTest(), store, jetzt: () => uhr.t, modus: o.modus });
     const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.attrappe || "ok", skript: o.skript });
-    const limits = o.limits || new Limits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, parallelJeBetrieb: 5, ...(o.limitKonfig || {}) });
+    const limits = o.limits || testLimits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, parallelJeBetrieb: 5, ...(o.limitKonfig || {}) });
     let schalter = o.schalter || { prozess: () => "an", laufzeit: () => "an" };
-    const gw = erzeugeGateway({ anbieter, ladeBestand: () => (o.bestand ? o.bestand() : bestand()), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,
+    const gw = erzeugeGateway({ ...KOSTEN_TEST, anbieter, ladeBestand: () => (o.bestand ? o.bestand() : bestand()), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,
       audit: erzeugeAudit({ senke: () => {} }), schalter, betriebAktiv: o.betriebAktiv || (() => true), funktionenFreigegeben: ["F1", "F2", "F5"], faktenquelle: vollQuelle, namenspolitik: NAMENSPOLITIK_TEST,   // WP-I13 G18
       ergebnisSpeicher: o.ohneSpeicher ? undefined : sp, kiVersionen: { prompt: "p1", pruefer: "v1", bausteinKatalog: "k1", routerRegistry: "rr1" },
       zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0, schalterTaktMs: 15, ...(o.zeiten || {}) }, schlafen: () => Promise.resolve() });
@@ -206,7 +207,7 @@ describe("Gateway-Befunde", () => {
   /* Nachtrag Stufe 1 (B4 streng, Koordination 03.12.): ohne dauerhafte Buchung läuft auch Klasse A nicht mehr. */
   it("9 hängender Zählerspeicher: nach der Frist gilt „nicht dauerhaft“ — weder Nicht-A noch A läuft", async () => {
     const haengt = () => new Promise(() => {});
-    const limits = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, senke: haengt, parallelJeBetrieb: 5 });
+    const limits = testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, senke: haengt, parallelJeBetrieb: 5 });
     const r = limits.reservieren({ betrieb: "b", person: "p", rolle: "planer", klasse: "B", tokens: 0, fingerprint: "x", credits: 1 });
     /* Vorgetäuschte Uhr statt Wandzeit (QS-2; frühere Grenze „< 400 ms“ war auf einem gestörten Runner nicht reproduzierbar):
        Die Frist von 40 ms Uhrzeit gilt genau, und danach ist die Antwort „nicht dauerhaft“, ohne auf den hängenden Speicher zu warten. */
@@ -220,7 +221,7 @@ describe("Gateway-Befunde", () => {
       expect(antwort).toBe(false);
       await dauer;
     } finally { vi.useRealTimers(); }
-    const t = bauen({ limits: new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, senke: haengt, parallelJeBetrieb: 5 }), zeiten: { zaehlerMs: 30 } });
+    const t = bauen({ limits: testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, senke: haengt, parallelJeBetrieb: 5 }), zeiten: { zaehlerMs: 30 } });
     /* Vorgetäuschte Uhr statt Wandzeit (QS-2, Mittelpaket; frühere Grenze „< 1500 ms“ bei einer Frist von 30 ms):
        Die Zählerfrist (30 ms Uhrzeit) wird nicht verkürzt, und danach kommt KI_LIMIT, ohne auf den hängenden Speicher zu warten. */
     vi.useFakeTimers();

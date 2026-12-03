@@ -29,7 +29,8 @@ import * as ANB from "../server/lib/intelligence/gateway/anbieter.mjs";
 import * as LIVE from "../server/lib/intelligence/gateway/anbieter-live.mjs";
 import * as ERG from "../server/lib/intelligence/gateway/ergebnis.mjs";
 import { sperrlisteBilden } from "../server/lib/intelligence/leckpruefung.mjs";
-import { VERSIONEN, ZR, bestand, S, vollQuelle, schluesselbundTest, registryTest, SCHLUESSEL } from "./intelligence-gateway-fixture.mjs";
+import { VERSIONEN, ZR, bestand, S, vollQuelle, schluesselbundTest, registryTest, SCHLUESSEL, testLimits, KOSTEN_TEST } from "./intelligence-gateway-fixture.mjs";
+/* Nachtrag I-a/I-b (Review W10): Gateways nur mit Kostenrechner (KOSTEN_TEST) und bereiten Limits (testLimits: Senke + geladener Stand). */
 
 const AN = { prozess: () => "an", laufzeit: () => "an" };
 const anfrage = (funktion = "F2") => ({ funktion, eingabe: { zeitraum: ZR } });
@@ -44,9 +45,9 @@ let nr = 0;
 function bauen(o = {}) {
   const ereignisse = [];
   const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-  const limits = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
+  const limits = testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
   const opts = {
-    anbieter, ladeBestand: () => bestand(), versionen: VERSIONEN, limits, audit: erzeugeAudit({ senke: (e) => ereignisse.push(e) }),
+    ...KOSTEN_TEST, anbieter, ladeBestand: () => bestand(), versionen: VERSIONEN, limits, audit: erzeugeAudit({ senke: (e) => ereignisse.push(e) }),
     schalter: AN, betriebAktiv: () => true, funktionenFreigegeben: ["F1", "F2", "F3"], faktenquelle: vollQuelle,
     zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 2, minRestMs: 0, ...(o.zeiten || {}) }, schlafen: () => Promise.resolve(),
     zufallId: o.zufallId || (() => `Testauftrag${String(++nr).padStart(6, "0")}`),

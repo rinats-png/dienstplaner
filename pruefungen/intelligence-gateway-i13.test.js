@@ -23,7 +23,8 @@ import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs
 import { Limits } from "../server/lib/intelligence/gateway/limits.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
 import { AliasKarte } from "../server/lib/intelligence/alias.mjs";
-import { SCHLUESSEL, VERSIONEN, ZR, bestand, S, vollQuelle, fold, schluesselbundTest, registryTest } from "./intelligence-gateway-fixture.mjs";
+import { SCHLUESSEL, VERSIONEN, ZR, bestand, S, vollQuelle, fold, schluesselbundTest, registryTest, KOSTEN_TEST, testLimits } from "./intelligence-gateway-fixture.mjs";
+/* Nachtrag I-a/I-b (Review W10): Gateways nur mit Kostenrechner (KOSTEN_TEST) und bereiten Limits (testLimits: Senke + geladener Stand). */
 
 const GW = "../server/lib/intelligence/gateway/";
 const laden = (n) => import(`${GW}${n}.mjs`);
@@ -41,11 +42,11 @@ let nr = 0;
 function bauen(o = {}) {
   const ereignisse = [];
   const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-  const limits = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
+  const limits = testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
   const extra = {};
   if ("namenspolitik" in o) extra.namenspolitik = o.namenspolitik;
   extra.registry = "registry" in o ? o.registry : registryTest();   // WP-I18: Registry Pflicht
-  const gw = erzeugeGateway({
+  const gw = erzeugeGateway({ ...KOSTEN_TEST,
     anbieter, ladeBestand: () => bestand(), schluesselbund: o.schluesselbund || schluesselbundTest(), versionen: VERSIONEN, limits,
     audit: erzeugeAudit({ senke: (e) => ereignisse.push(e) }), schalter: AN, betriebAktiv: () => true,
     funktionenFreigegeben: o.freigegeben || ["F1", "F2", "F3", "F5", "F6", "F7A", "F9", "F16"], faktenquelle: vollQuelle,

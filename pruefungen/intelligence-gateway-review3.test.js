@@ -14,7 +14,8 @@ import { erzeugeErgebnisSpeicher } from "../server/lib/intelligence/gateway/erge
 import { erzeugeGateway } from "../server/lib/intelligence/gateway/gateway.mjs";
 import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
-import { SCHLUESSEL, VERSIONEN, ZR, bestand, S, vollQuelle, schluesselbundTest, registryTest } from "./intelligence-gateway-fixture.mjs";
+import { SCHLUESSEL, VERSIONEN, ZR, bestand, S, vollQuelle, schluesselbundTest, registryTest, KOSTEN_TEST, testLimits } from "./intelligence-gateway-fixture.mjs";
+/* Nachtrag I-a/I-b (Review W10): Gateways nur mit Kostenrechner (KOSTEN_TEST) und bereiten Limits (testLimits: Senke + geladener Stand). */
 
 vi.setConfig({ testTimeout: 30000 });
 const B = "0123456789abcdef";
@@ -98,7 +99,7 @@ describe("Zähler (4, 5)", () => {
   it("4 Buchung nicht dauerhaft → die Rückbuchung wird NICHT geschrieben (kein negativer Drift)", async () => {
     const s = mkStore(); const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: sperre });
     let n = 0;
-    const L = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, jetzt: () => 1762400000000, parallelJeBetrieb: 10,
+    const L = testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, jetzt: () => 1762400000000, parallelJeBetrieb: 10,
       senke: (e) => { if (++n === 1) throw new Error("Platte kurz weg"); return z.senke(e); } });
     const r = L.reservieren({ betrieb: "b", person: "p", rolle: "planer", klasse: "B", tokens: 0, fingerprint: "x", credits: 1 });
     L.abschliessen(r.beleg, { verbraucht: false });
@@ -110,7 +111,7 @@ describe("Zähler (4, 5)", () => {
   });
   it("4 Buchung dauerhaft, Rückbuchung folgt → beides wird geschrieben und gleicht sich aus", async () => {
     const s = mkStore(); const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: sperre });
-    const L = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, jetzt: () => 1762400000000, senke: z.senke });
+    const L = testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, jetzt: () => 1762400000000, senke: z.senke });
     const r = L.reservieren({ betrieb: "b", person: "p", rolle: "planer", klasse: "B", tokens: 0, fingerprint: "x", credits: 1 });
     L.abschliessen(r.beleg, { verbraucht: false });
     expect(await L.dauerhaft(r.beleg)).toBe(true);
@@ -147,8 +148,8 @@ describe("Zähler (4, 5)", () => {
 describe("Notschalter-Takt (7)", () => {
   function bauen(betriebAktiv, zeiten = {}) {
     const anbieter = erzeugeAttrappe({ modus: "zeitueberschreitung" });
-    const limits = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, parallelJeBetrieb: 5 });
-    const gw = erzeugeGateway({ anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits, audit: erzeugeAudit({ senke: () => {} }),
+    const limits = testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, parallelJeBetrieb: 5 });
+    const gw = erzeugeGateway({ ...KOSTEN_TEST, anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits, audit: erzeugeAudit({ senke: () => {} }),
       schalter: { prozess: () => "an", laufzeit: () => "an" }, betriebAktiv, funktionenFreigegeben: ["F2"], faktenquelle: vollQuelle,
       zeiten: { stufeMs: 10_000, deadlineMs: 30_000, maxWiederholungen: 0, minRestMs: 0, schalterTaktMs: 15, schalterFristMs: 60, ...zeiten }, schlafen: () => Promise.resolve() });
     return { gw, anbieter, limits };

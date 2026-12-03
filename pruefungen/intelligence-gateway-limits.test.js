@@ -188,7 +188,7 @@ describe("Sicherheitslimits (gelten für jede Klasse)", () => {
     const { l } = neu();
     l.reservieren(frisch({ person: "Anna Weberknecht" }));
     expect(JSON.stringify(l.stand("b1"))).not.toMatch(/Anna|p1/);
-    expect(Object.keys(l.stand("b1")).sort()).toEqual(["budget", "credits", "creditsTag", "laufend", "warnstufe"]);
+    expect(Object.keys(l.stand("b1")).sort()).toEqual(["budget", "credits", "creditsTag", "laufend", "tagesRest", "warnstufe"]);   // Nachtrag Stufe 2: tagesRest (Batch-Vorabcheck)
     expect([...l.person.keys()].join("")).not.toMatch(/Anna/);
   });
   it("Zähler sind in der Größe begrenzt (kein unbegrenztes Wachstum bei vielen Betrieben)", () => {
