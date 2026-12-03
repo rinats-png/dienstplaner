@@ -283,9 +283,14 @@ describe("Review W10 M-16: heute ist der Monatsletzte — der Monat zählt noch"
   }
   it("ein Monat, dessen Letzter gestern war, bleibt unberührt (Grenze)", () => {
     const jetzt = betriebIn("2099-04", {}, 5);
-    const m = spielenAm("2099-05-01", jetzt, betriebIn("2099-04", { "a1|2099-04-30": anders(jetzt, "2099-04", "a1|2099-04-30") }, 2), { sperrend: 1, warnend: 0 })
+    const wert = anders(jetzt, "2099-04", "a1|2099-04-30");
+    const m = spielenAm("2099-05-01", jetzt, betriebIn("2099-04", { "a1|2099-04-30": wert }, 2), { sperrend: 1, warnend: 0 })
       .bestand.mandanten[0];
     expect(m.veroeffentlichung["2099-04"]).toEqual(jetzt.veroeffentlichung["2099-04"]);
+    /* Review W10 I-v: der April-Wert (vergangener Tag) kommt wie bisher zurück (P2-21) — live in `abweichungen`, keine Entwurfszelle, kein Pin. */
+    expect(m.abweichungen).toEqual({ "a1|2099-04-30": wert });
+    expect(m.entwurfAbweichungen).toEqual({});
+    expect(m.entwuerfe).toEqual({});
   });
 });
 

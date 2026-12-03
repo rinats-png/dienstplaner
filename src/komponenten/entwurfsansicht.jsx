@@ -8,27 +8,31 @@
    Dunkel: ohne ENTWURFSMODELL_AN genau true, ohne Marke des Betriebs oder ohne plan.publish nichts.
    Props: sitz (Sitzung der Oberfläche), ym, kontext (Kontext der Aktionen: ref, melde, wer, serverstandNachladen).
    ========================================================================== */
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { C } from "../farben.js";
 import { fKurz } from "../lib/datum.js";
 import { darf } from "../lib/berechtigung.js";
 import { Card, Btn, Pill } from "../ui/bausteine.jsx";
 import { Bestaetigungsfrage } from "../ansichten/bestaetigungsfrage.jsx";
 import { entwurfAktiv, differenzListe, HERKUNFT_TEXT, entwurfVerwerfen, konfliktLoesen, veroeffentlichungPruefen,
-  veroeffentlichen, bestaetigungenFuer } from "../lib/entwurfsansicht.js";
+  veroeffentlichen, bestaetigungenFuer, pruefungGilt } from "../lib/entwurfsansicht.js";
 
 export function EntwurfAnsicht({ sitz, ym, kontext }) {
   const m = sitz && sitz.mandant;
   const [laeuft, setLaeuft] = useState(false);
   const [pruefung, setPruefung] = useState(null);
   const [lage, setLage] = useState(null);
+  /* Review W10 L-40: ändert sich der Stand (Basisversion oder Entwurf), gilt die Prüfung nicht mehr — Dialog und Bestätigungsfrage zu. */
+  const gilt = pruefungGilt(pruefung, m, ym);
+  useEffect(() => { if (pruefung && !gilt) { setPruefung(null); setLage(null); } }, [pruefung, gilt]);
   if (!entwurfAktiv(m) || !darf(sitz, "plan.publish")) return null;
   const d = differenzListe(m, ym, new Date());
   const dienst = (id) => { if (id === "-") return "frei"; const x = (m.dienstarten || []).find((y) => y.id === id); return x ? x.name : String(id ?? "—"); };
   const mit = (f) => async (...a) => { setLaeuft(true); try { return await f(...a); } finally { setLaeuft(false); } };
   const pruefen = mit(async () => { setPruefung(await veroeffentlichungPruefen(kontext, ym)); });
   const freigeben = mit(async (best) => {
-    const e = await veroeffentlichen(kontext, ym, best);
+    if (!pruefung) return;
+    const e = await veroeffentlichen(kontext, ym, best, pruefung.stand);
     if (e.bestaetigen) { setLage(e.bestaetigen); return; }
     setLage(null);
     setPruefung(null);
@@ -62,7 +66,7 @@ export function EntwurfAnsicht({ sitz, ym, kontext }) {
               <Btn size="sm" kind="quiet" disabled={laeuft} onClick={() => verwerfen([z.schluessel])}>Verwerfen</Btn>)}
           </div>))}
       </div>
-      {pruefung && (
+      {pruefung && gilt && (
         <div role="dialog" aria-label="Veröffentlichung prüfen" className="karte" style={{ marginTop: 14, padding: "12px 14px", fontSize: 13.5 }}>
           <div style={{ fontWeight: 650, marginBottom: 6 }}>Prüfung vor der Veröffentlichung</div>
           <div>{pruefung.aenderungen} Änderung{pruefung.aenderungen === 1 ? "" : "en"} für {pruefung.betroffene} Person{pruefung.betroffene === 1 ? "" : "en"}</div>

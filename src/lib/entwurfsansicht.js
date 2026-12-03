@@ -119,6 +119,21 @@ export function veroeffentlichenRumpf(m, ym, extra = {}) {
   return { ym, basisVersion: (istObjekt(m) && versionIm(m, ym)) || 0, entwurf: e && typeof e.entwurf === "string" ? e.entwurf : null, ...extra };
 }
 
+/**
+ * Stand, auf den sich ein Prüfergebnis bezieht (Review W10 L-40): Basisversion und Entwurf-Hash. Ändert er sich, gilt die Prüfung nicht mehr.
+ * @param {any} m @param {string} ym @returns {{ basisVersion: number, entwurf: (string|null) }}
+ */
+export function pruefStand(m, ym) {
+  const r = veroeffentlichenRumpf(m, ym);
+  return { basisVersion: r.basisVersion, entwurf: r.entwurf };
+}
+/** Gilt das Prüfergebnis noch für diesen Stand? @param {any} pruefung @param {any} m @param {string} ym */
+export function pruefungGilt(pruefung, m, ym) {
+  if (!istObjekt(pruefung) || !istObjekt(pruefung.stand)) return false;
+  const s = pruefStand(m, ym);
+  return pruefung.stand.basisVersion === s.basisVersion && pruefung.stand.entwurf === s.entwurf;
+}
+
 /** Antwort des Prüfmodus, für die Anzeige. @param {any} d */
 export function pruefErgebnis(d) {
   const x = istObjekt(d) ? d : {};
@@ -146,6 +161,7 @@ export function bestaetigungenFuer(m, lage, gelesen, sammel, wer) {
 }
 
 /* ------------------------------ Aktionen -------------------------------- */
+const ABGEMELDET = "Abgemeldet — bitte neu anmelden. Es wurde nichts geschrieben.";
 const UNKLAR = "Ausgang unklar: Möglicherweise wurde gespeichert. Der Stand ist neu geladen — bitte prüfen, bevor du es erneut versuchst.";
 const GELADEN = " Der aktuelle Stand ist geladen — bitte erneut prüfen.";
 const TEXTE = {
@@ -169,9 +185,20 @@ const betriebDer = (k) => {
   return s && Array.isArray(s.mandanten) ? s.mandanten.find((x) => x.id === s.session.mandantId) || null : null;
 };
 
+/* Review W10 L-41: Status ab 500 oder leere Daten heißt „Ausgang unklar“ (etwa 504 vom Proxy: geschrieben oder nicht) — neu laden.
+   I-w: „nicht-angemeldet“ (401) eigens melden; die Anfrage wurde nicht ausgeführt. */
 async function rufen(k, senden, rumpf) {
-  try { const r = await senden(rumpf); return { r, d: r && istObjekt(r.daten) ? r.daten : {} }; }
-  catch { await k.serverstandNachladen((s) => s); k.melde(UNKLAR); return null; }
+  let r;
+  try { r = await senden(rumpf); }
+  catch (e) {
+    if (e && e.message === "nicht-angemeldet") { k.melde(ABGEMELDET); return null; }
+    await k.serverstandNachladen((s) => s); k.melde(UNKLAR); return null;
+  }
+  const d = r && istObjekt(r.daten) ? r.daten : {};
+  if (!r || !Number.isInteger(r.status) || r.status >= 500 || !Object.keys(d).length) {
+    await k.serverstandNachladen((s) => s); k.melde(UNKLAR); return null;
+  }
+  return { r, d };
 }
 async function absage(k, d) {
   if (d.neuAnmelden === true) { k.melde(String(d.text || d.fehler || "Bitte neu anmelden.")); return; }
@@ -198,26 +225,32 @@ export function konfliktLoesen(k, ym, schluessel, wahl) {
   return entwurfSchreiben(k, m ? konfliktRumpf(m, ym, schluessel, wahl, new Date()) : null,
     wahl === "meins" ? "Entwurf beibehalten — auf den aktuellen Plan bezogen." : "Veröffentlichter Wert übernommen.");
 }
-/** Prüfmodus: Ergebnis für die Anzeige oder null (Grund gemeldet). @param {any} k @param {string} ym */
+/**
+ * Prüfmodus: Ergebnis für die Anzeige samt dem geprüften Stand (`stand`, L-40) oder null (Grund gemeldet).
+ * @param {any} k @param {string} ym
+ */
 export async function veroeffentlichungPruefen(k, ym) {
   const m = betriebDer(k);
   if (!m) return null;
-  const a = await rufen(k, SP.planVeroeffentlichenSenden, veroeffentlichenRumpf(m, ym));
+  const rumpf = veroeffentlichenRumpf(m, ym);
+  const a = await rufen(k, SP.planVeroeffentlichenSenden, rumpf);
   if (!a) return null;
-  if (a.r.status === 200 && a.d.ok === true) return pruefErgebnis(a.d);
+  if (a.r.status === 200 && a.d.ok === true) return { ...pruefErgebnis(a.d), stand: { basisVersion: rumpf.basisVersion, entwurf: rumpf.entwurf } };
   await absage(k, a.d);
   return null;
 }
 /**
  * Veröffentlichen (mit `bestaetigt`). `{ ok: true }`, `{ ok: false }` (Grund gemeldet) oder `{ bestaetigen: lage }`, wenn der
- * Server Bestätigungen verlangt — der zweite Aufruf trägt sie mit.
- * @param {any} k @param {string} ym @param {any[]} [bestaetigungen]
+ * Server Bestätigungen verlangt — der zweite Aufruf trägt sie mit. Review W10 L-40: `stand` ist der Stand aus dem Prüfmodus; gesendet wird
+ * genau er (nie der inzwischen geladene), damit nur das veröffentlicht wird, was geprüft wurde.
+ * @param {any} k @param {string} ym @param {any[]} [bestaetigungen] @param {{ basisVersion: number, entwurf: (string|null) }} [stand]
  */
-export async function veroeffentlichen(k, ym, bestaetigungen) {
+export async function veroeffentlichen(k, ym, bestaetigungen, stand) {
   const m = betriebDer(k);
   if (!m) return { ok: false };
-  const a = await rufen(k, SP.planVeroeffentlichenSenden,
-    veroeffentlichenRumpf(m, ym, { bestaetigt: true, ...(Array.isArray(bestaetigungen) && bestaetigungen.length ? { bestaetigungen } : {}) }));
+  const rumpf = veroeffentlichenRumpf(m, ym, { bestaetigt: true, ...(Array.isArray(bestaetigungen) && bestaetigungen.length ? { bestaetigungen } : {}) });
+  if (istObjekt(stand)) { rumpf.basisVersion = stand.basisVersion; rumpf.entwurf = stand.entwurf; }
+  const a = await rufen(k, SP.planVeroeffentlichenSenden, rumpf);
   if (!a) return { ok: false };
   if (a.r.status === 200 && a.d.ok === true && a.d.geschrieben === true) {
     await k.serverstandNachladen((s) => s);
