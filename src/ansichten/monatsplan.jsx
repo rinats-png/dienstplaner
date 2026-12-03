@@ -4,16 +4,16 @@ import { einheitAm, einheitDienst, abweichendVomBetriebsmodell } from "../../ser
 import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
 import { pad, pISO, dow, dim_, dauer } from "../regelwerk.js";
 import { C } from "../farben.js";
-import { Card, Lab, Schalter, Filterleiste, Planzelle, Btn, Sel, H1 } from "../ui/bausteine.jsx";
+import { Card, Lab, Schalter, Filterleiste, Planzelle, Btn, Sel, Seg, H1 } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { lesbar, NUM } from "../ui/thema.js";
 import { DOW, DOW_LANG, MON, heute, fLang } from "../lib/datum.js";
 import { n1 } from "../lib/format.js";
 import { Zeitwahl } from "../gestalt/ansichten.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
-import { Freigabeleiste } from "./freigabeleiste.jsx";
+import { Freigabeleiste, FreigabeKnopf } from "./freigabeleiste.jsx";
 import { Wochenliste } from "./wochenliste.jsx";
-import { TeamAuslastungLeiste } from "./teamauslastungleiste.jsx";
+import { Monatskennzahlen } from "../komponenten/monatskopf.jsx";
 import { Tagesfazit } from "./tagesfazit.jsx";
 import { Anheftungen } from "./anheftungen.jsx";
 import { PlanerVerteilung } from "./planer-steuerung.jsx";
@@ -41,6 +41,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
   const [suche, setSuche] = useState("");
   const [filterDienst, setFilterDienst] = useState("");
   const [nurKnapp, setNurKnapp] = useState(false);
+  const [woche, setWoche] = useState(false);   // Referenz 08: Woche (Wochenliste) oder Monat (Raster)
   const m = sitz.mandant;
   const [y, mo] = ym.split("-").map(Number);
   const n = dim_(y, mo - 1);
@@ -63,14 +64,15 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
       <H1 sub={`${stName || m.name} · ${anzahlWort(einheiten.length, m.einheitLabel)}`}
         right={<div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap" }} className="noprint">
           <Standortwahl m={m} wert={standortId} setWert={setStandortId} breit={180} />
+          {!schmal && <div className="mk-umschalter"><Seg value={woche ? "woche" : "monat"} onChange={(v) => setWoche(v === "woche")} options={[{ id: "woche", label: "Woche" }, { id: "monat", label: "Monat" }]} /></div>}
           {darf(sitz, "plan.view.unit") && <Btn onClick={() => akt.aushangPDF(ym, sitz.person.bereich !== "ALLE"
             ? sitz.person.bereich : (einheiten.find((x) => !x.pool) || {}).id)}>Aushang</Btn>}
           {darf(sitz, "plan.edit.unit") && <Btn onClick={akt.oeffneMehrfach}>Mehrfach ändern</Btn>}
           {darf(sitz, "pattern.edit") && <Btn onClick={akt.oeffneWizard}>Einrichtung</Btn>}
-          {darf(sitz, "plan.edit.all") && <Btn kind="primary" onClick={akt.oeffneAssistent}>Planungsassistent</Btn>}
-          <Zeitwahl onZurueck={() => shift(-1)} onHeute={() => setYm(d0.slice(0, 7))} onWeiter={() => shift(1)} /></div>}>{MON[mo - 1]} {y}</H1>
-
-      <Freigabeleiste sitz={sitz} ym={ym} akt={akt} />
+          {darf(sitz, "plan.edit.all") && <Btn onClick={akt.oeffneAssistent}>Planungsassistent</Btn>}
+          <Zeitwahl onZurueck={() => shift(-1)} onHeute={() => setYm(d0.slice(0, 7))} onWeiter={() => shift(1)} /><FreigabeKnopf sitz={sitz} ym={ym} akt={akt} /></div>}>{MON[mo - 1]} {y}</H1>
+      <Monatskennzahlen sitz={sitz} ym={ym} tage={tage} bes={bes} ta={ta} />
+      <Freigabeleiste sitz={sitz} ym={ym} akt={akt} ohneKnopf />
       <Anheftungen m={m} ym={ym} sitz={sitz} akt={akt} />
       <PlanerVerteilung m={m} ym={ym} sitz={sitz} />
       {/* V4.0-Schnitt (2026-11-29): ohne Freigabe des Planers (PLANER_AN) keine Planvorschlag-Fläche. Anheftungen und Verteilung
@@ -81,13 +83,11 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
       {standortId === ALLE_STANDORTE && (
         <Standortleiste m={m} wert={standortId} setWert={setStandortId} />)}
 
-      <TeamAuslastungLeiste ta={ta} />
-
       <Tagesfazit lage={lage} onTag={oeffneTag} />
 
-      {/* Auf dem Telefon tritt die Liste an die Stelle des Rasters. Kein
-          geschrumpftes Raster, sondern eine eigene Form. */}
-      {schmal ? <Wochenliste sitz={sitz} ym={ym} oeffneTag={oeffneTag} bes={bes} lage={lage} /> : <>
+      {/* Auf dem Telefon tritt die Liste an die Stelle des Rasters. Kein geschrumpftes Raster, sondern eine eigene Form —
+          am Rechner wählbar über „Woche“ (Referenz 08); Team-Auslastung steht jetzt als Kachel oben (monatskopf.jsx). */}
+      {schmal || woche ? <Wochenliste sitz={sitz} ym={ym} oeffneTag={oeffneTag} bes={bes} lage={lage} /> : <>
 
       <Filterleiste suche={suche} setSuche={setSuche} platzhalter={`${m.einheitLabel} oder Dienstart …`}
         rechts={<>
