@@ -3,8 +3,10 @@ import { C } from "../farben.js";
 import { Leer, Card, CardHead, Lab, Btn, H1, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { n1, zahl } from "../lib/format.js";
-import { Leitraster, Seitenkarte, Balkenzeile, Grosszahl } from "../gestalt/ansichten.jsx";
+import { Leitraster, Seitenkarte, Balkenzeile } from "../gestalt/ansichten.jsx";
+import { UebersichtStil } from "../komponenten/uebersichten.jsx";
 import { NOTRUF_ARTEN, offeneNotrufe } from "../lib/notrufe.js";
+import { Icon } from "../gestalt/icons.jsx";
 
 
 /* ==========================================================================
@@ -21,29 +23,27 @@ export function Notrufe({ sitz, akt }) {
     const p = m.personen.find((x) => x.id === n.personId);
     const a = NOTRUF_ARTEN[n.art] || NOTRUF_ARTEN.hilfe;
     const alter = Math.round((Date.now() - new Date(n.zeit).getTime()) / 60000);
+    /* Referenz 15: je Meldung eine Zeilenkachel mit Symbol (offen: Notruf in danger/warn, bestätigt: Haken). */
     return (
-      <div style={{ padding: "18px var(--pad-x)", borderBottom: `1px solid ${C.lineSoft}`,
-        background: istOffen && a.dringend ? C.dangerLight : "transparent" }}>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 14 }}>
-          <span style={{ width: 10, height: 10, borderRadius: "var(--v4-r-pille)", marginTop: 6, flexShrink: 0,
-            background: istOffen ? (a.dringend ? C.danger : C.warn) : C.ok }} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 15.5, fontWeight: 640,
-              color: istOffen && a.dringend ? C.danger : C.text }}>{a.label}</div>
-            <div style={{ fontSize: 14, marginTop: 4 }}>
-              {p ? `${p.vorname} ${p.nachname}` : "unbekannt"}
-              {n.dienst ? ` · ${n.dienst}` : ""}{n.ort ? ` · ${n.ort}` : ""}</div>
-            {n.notiz && <div style={{ fontSize: 13.5, color: C.dim, marginTop: 6,
-              lineHeight: 1.5 }}>{n.notiz}</div>}
-            <div style={{ fontSize: 12.5, color: C.dim, marginTop: 7, ...NUM }}>
-              {new Date(n.zeit).toLocaleString("de-DE", { timeZone: "Europe/Berlin" })}
-              {istOffen ? ` · vor ${alter < 60 ? `${alter} Min` : `${Math.round(alter / 60)} Std`}` : ""}
-              {n.bestaetigt ? ` · bestätigt von ${n.durch || "unbekannt"}` : ""}</div>
-          </div>
-          {istOffen && (
-            <Btn size="sm" kind="primary" onClick={() => akt.notrufBestaetigen(n.id)}>
-              Übernehme ich</Btn>)}
+      <div className="zeilenkachel" style={{ alignItems: "flex-start", flexWrap: "nowrap" }}>
+        {/* Statussymbol rund (Stufe pille, wie der frühere Statuspunkt), Fläche und Farbe über .symbolfeld. */}
+        <span className={`symbolfeld klein ${istOffen ? (a.dringend ? "danger" : "warn") : "a1"}`} aria-hidden="true"
+          style={{ borderRadius: "var(--v4-r-pille)" }}>
+          <Icon n={istOffen ? "notruf" : "haken"} size={16} /></span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 15, fontWeight: 640,
+            color: istOffen && a.dringend ? C.danger : C.text }}>{a.label}</div>
+          <div style={{ fontSize: 13, color: C.dim, marginTop: 2 }}>
+            {p ? `${p.vorname} ${p.nachname}` : "unbekannt"}
+            {n.dienst ? ` · ${n.dienst}` : ""}{n.ort ? ` · ${n.ort}` : ""}{n.notiz ? ` · „${n.notiz}“` : ""}</div>
+          <div style={{ fontSize: 12.5, color: C.dim, marginTop: 6, ...NUM }}>
+            {new Date(n.zeit).toLocaleString("de-DE", { timeZone: "Europe/Berlin" })}
+            {istOffen ? ` · vor ${alter < 60 ? `${alter} Min` : `${Math.round(alter / 60)} Std`}` : ""}
+            {n.bestaetigt ? ` · bestätigt von ${n.durch || "unbekannt"}` : ""}</div>
         </div>
+        {istOffen && (
+          <Btn size="sm" kind="primary" onClick={() => akt.notrufBestaetigen(n.id)}>
+            Übernehme ich</Btn>)}
       </div>);
   };
 
@@ -60,16 +60,16 @@ export function Notrufe({ sitz, akt }) {
         <Leitraster seiteBreite={340}
           haupt={<>
             {offen.length > 0 && (
-              <Card style={{ borderColor: C.danger, borderWidth: 2 }}>
+              <Card className="karte-alarm" style={{ marginBottom: 16 }}>
                 <CardHead right={<Pill tone="danger">{zahl(offen.length)} offen</Pill>}>
                   Nicht bestätigt</CardHead>
-                {offen.map((n) => <Zeile key={n.id} n={n} offen />)}
+                <div className="zeilenkacheln">{offen.map((n) => <Zeile key={n.id} n={n} offen />)}</div>
               </Card>)}
 
             {erledigt.length > 0 && (
               <Card>
                 <CardHead right={<Lab>letzte {zahl(erledigt.length)}</Lab>}>Bestätigt</CardHead>
-                {erledigt.map((n) => <Zeile key={n.id} n={n} offen={false} />)}
+                <div className="zeilenkacheln">{erledigt.map((n) => <Zeile key={n.id} n={n} offen={false} />)}</div>
               </Card>)}
           </>}
           seite={(() => {
@@ -88,15 +88,20 @@ export function Notrufe({ sitz, akt }) {
             const text = (sek) => sek < 90 ? `${Math.round(sek)} s` : sek < 5400 ? `${Math.round(sek / 60)} min`
               : `${n1(sek / 3600)} h`;
             return (<>
+              <UebersichtStil />
+              {mittel !== null && (
+                <div className="uv-k dunkel" style={{ marginBottom: 16 }}>
+                  <div className="uv-kopf">
+                    <span className="uv-chip" aria-hidden="true"><Icon n="uhr" size={18} /></span>
+                    <div><h2>Mittlere Quittierzeit</h2><small>aus {zahl(zeiten.length)} bestätigten Meldungen</small></div>
+                  </div>
+                  <div className="uv-zahl gross" style={NUM}>{text(mittel)}</div>
+                </div>)}
               <Seitenkarte titel="Sieben Tage im Rückblick" sub={`${zahl(woche.length)} ${woche.length === 1 ? "Meldung" : "Meldungen"}`}>
                 {nachArt.map((x) => (
                   <Balkenzeile key={x.id} label={x.a.label} wert={x.n} anteil={(x.n / hoechst) * 100}
                     ton={x.a.dringend ? "danger" : "warn"} punkt />))}
               </Seitenkarte>
-              {mittel !== null && (
-                <Seitenkarte titel="Mittlere Quittierzeit" sub={`aus ${zahl(zeiten.length)} bestätigten Meldungen`}>
-                  <Grosszahl wert={text(mittel)} />
-                </Seitenkarte>)}
             </>);
           })()} />
       )}

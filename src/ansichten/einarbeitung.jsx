@@ -1,14 +1,15 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useMemo } from "react";
 import { heute, fDatum, fKurz } from "../lib/datum.js";
-import { addDays } from "../regelwerk.js";
-import { H1, Btn, Card, Leer, Lab, Field, Sel, Inp } from "../ui/bausteine.jsx";
+import { addDays, between } from "../regelwerk.js";
+import { H1, Btn, Card, Leer, Field, Sel, Inp, Avatar, Pill } from "../ui/bausteine.jsx";
+import { Icon } from "../gestalt/icons.jsx";
+import { UebersichtStil, Ring } from "../komponenten/uebersichten.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
-import { AnteilBalken } from "../ui/diagramme.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
-import { Hinweisband } from "../gestalt/ansichten.jsx";
+import { Hinweisband, Kennzahlen } from "../gestalt/ansichten.jsx";
 import { mehrzahl } from "../lib/rollen.js";
 import { einarbeitungLage } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
@@ -28,44 +29,59 @@ export function Einarbeitung({ sitz, akt }) {
         right={darfPflegen && <Btn kind="primary" onClick={() => setNeu(true)}>Einarbeitung anlegen</Btn>}>
         Einarbeitung</H1>
 
+      {/* Referenz 26: Kennzahlreihe und je Einarbeitung eine Paarkarte (neue Kraft ⇄ Begleitung, Woche x von y, Ring der
+          gemeinsamen Dienste, Zeilenkacheln für „gemeinsam geplant“ und getrennt eingeteilte Tage). Zahlen aus einarbeitungLage. */}
+      {lage.length > 0 && (
+        <Kennzahlen min={220} kacheln={[
+          { label: "Laufende Einarbeitungen", wert: lage.length },
+          { label: "Gemeinsame Dienste", wert: lage.reduce((s, e) => s + e.begleitet, 0),
+            einheit: `/ ${lage.reduce((s, e) => s + e.tage, 0)}`, sub: "geplant im Zeitraum" },
+          { label: "Konflikte", wert: lage.reduce((s, e) => s + e.allein.length, 0),
+            ton: lage.some((e) => e.allein.length) ? "warn" : "ok", sub: "getrennt eingeteilt" }]} />)}
+
       {lage.length === 0
         ? <Card><Leer titel="Keine laufende Einarbeitung"
             text="Ordne einer neuen Kraft eine Begleitung zu — die App prüft dann, ob beide gemeinsam Dienst haben." /></Card>
-        : <div style={{ display: "grid", gap: 16 }}>
-            {lage.map((e) => (
-              <Card key={e.personId + e.von} style={{ padding: 22 }}>
-                <div style={{ display: "flex", gap: 18, flexWrap: "wrap", alignItems: "flex-start" }}>
-                  <div style={{ flex: 1, minWidth: 220 }}>
-                    <div style={{ fontSize: 17, fontWeight: 650, letterSpacing: "-.015em" }}>
-                      {e.person.vorname} {e.person.nachname}</div>
-                    <div style={{ fontSize: 13.5, color: C.dim, marginTop: 4 }}>
-                      Begleitung: {e.mentor ? `${e.mentor.vorname} ${e.mentor.nachname}` : "nicht zugeordnet"}
-                    </div>
-                    <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 3, ...NUM }}>
-                      {fDatum(e.von)} bis {fDatum(e.bis)}</div>
-                    {e.ziel && <div style={{ fontSize: 13, color: C.dim, marginTop: 8 }}>{e.ziel}</div>}
+        : <div className="kartenraster breit">
+            <UebersichtStil />
+            {lage.map((e) => {
+              const wochen = Math.max(1, Math.ceil((between(e.von, e.bis) + 1) / 7));
+              const woche = Math.min(wochen, Math.max(1, Math.ceil((between(e.von, heute()) + 1) / 7)));
+              return (
+              <div key={e.personId + e.von} className="karte kachel-karte">
+                <div className="kachel-karte-kopf" style={{ flexWrap: "wrap" }}>
+                  <Avatar person={e.person} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 15.5, fontWeight: 640 }}>{e.person.vorname} {e.person.nachname}</div>
+                    <div style={{ fontSize: 12.5, color: C.dim }}>neu im Team</div>
                   </div>
-                  <div style={{ minWidth: 210 }}>
-                    <Lab style={{ marginBottom: 7 }}>Gemeinsame Dienste</Lab>
-                    <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 8 }}>
-                      <span style={{ fontSize: 27, fontWeight: 650, ...NUM,
-                        color: e.quote === null ? C.dimmer : e.quote >= 80 ? C.ok : e.quote >= 50 ? C.warn : C.danger }}>
-                        {e.quote === null ? "—" : `${e.quote}%`}</span>
-                      <span style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>
-                        {e.begleitet} von {e.tage} Diensten</span>
-                    </div>
-                    <AnteilBalken wert={e.quote || 0}
-                      farbe={e.quote >= 80 ? C.ok : e.quote >= 50 ? C.warn : C.danger} />
-                    {e.allein.length > 0 && (
-                      <div style={{ fontSize: 12, color: C.warn, marginTop: 9, lineHeight: 1.45 }}>
-                        Ohne Begleitung: {e.allein.slice(0, 5).map(fKurz).join(", ")}
-                        {e.allein.length > 5 ? ` und ${e.allein.length - 5} weitere` : ""}
-                      </div>)}
+                  <span className="symbolfeld klein a1" aria-hidden="true"><Icon n="tausch" size={15} /></span>
+                  {e.mentor ? <Avatar person={e.mentor} /> : null}
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 15.5, fontWeight: 640 }}>{e.mentor ? `${e.mentor.vorname} ${e.mentor.nachname}` : "nicht zugeordnet"}</div>
+                    <div style={{ fontSize: 12.5, color: C.dim }}>begleitet</div>
                   </div>
-                  {darfPflegen && <Btn size="sm" kind="danger"
-                    onClick={() => akt.loescheEinarbeitung(e.personId, e.von)}>Beenden</Btn>}
+                  <Pill size="sm" tone="accent">Woche {woche} von {wochen}</Pill>
                 </div>
-              </Card>))}
+                <div style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
+                  <Ring anteil={e.tage ? e.begleitet / e.tage : 0} gross={`${e.begleitet}/${e.tage}`} klein="gemeinsam"
+                    label={`${e.begleitet} von ${e.tage} Diensten gemeinsam`} />
+                  <div style={{ flex: 1, minWidth: 220, display: "grid", gap: 8 }}>
+                    {e.allein.length === 0
+                      ? <div className="zeilenkachel"><span className="symbolfeld klein a1" aria-hidden="true"><Icon n="haken" size={15} /></span>
+                          <div><div style={{ fontSize: 14, fontWeight: 640 }}>Gemeinsame Dienste geplant</div>
+                            <div style={{ fontSize: 12.5, color: C.dim }}>CENTRIC prüft jeden Diensttag</div></div></div>
+                      : <div className="zeilenkachel"><span className="symbolfeld klein warn" aria-hidden="true"><Icon n="warnung" size={15} /></span>
+                          <div style={{ minWidth: 0 }}><div style={{ fontSize: 14, fontWeight: 640 }}>
+                            {fKurz(e.allein[0])} getrennt eingeteilt</div>
+                            <div style={{ fontSize: 12.5, color: C.dim }}>
+                              {e.allein.length > 1 ? `und ${e.allein.length - 1} weitere: ${e.allein.slice(1, 5).map(fKurz).join(", ")}` : "neue Kraft ohne Begleitung im Dienst"}</div></div></div>}
+                    <div style={{ fontSize: 12.5, color: C.dim, ...NUM }}>{fDatum(e.von)} bis {fDatum(e.bis)}{e.ziel ? ` · ${e.ziel}` : ""}</div>
+                  </div>
+                </div>
+                {darfPflegen && <div><Btn size="sm" kind="danger"
+                  onClick={() => akt.loescheEinarbeitung(e.personId, e.von)}>Beenden</Btn></div>}
+              </div>); })}
           </div>}
 
       <Sheet open={neu} onClose={() => setNeu(false)} titel="Einarbeitung anlegen" width={560}>

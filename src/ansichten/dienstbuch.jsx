@@ -1,9 +1,11 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState } from "react";
 import { C } from "../farben.js";
-import { Leer, Card, CardHead, Lab, Btn, Inp, H1, Pill } from "../ui/bausteine.jsx";
+import { Leer, Card, CardHead, Lab, Btn, Inp, H1 } from "../ui/bausteine.jsx";
+import { Icon } from "../gestalt/icons.jsx";
 import { heute, fLang } from "../lib/datum.js";
-import { Leitraster, Seitenkarte, Balkenzeile, Punkt } from "../gestalt/ansichten.jsx";
+import { Leitraster, Seitenkarte } from "../gestalt/ansichten.jsx";
+import { UebersichtStil, Saeulen } from "../komponenten/uebersichten.jsx";
 import { EinheitWahl } from "./einheitwahl.jsx";
 import { waehltEinheit, einheitName } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
@@ -31,13 +33,12 @@ export function Dienstbuch({ sitz, akt }) {
         <Card style={{ marginBottom: 20 }}>
           <CardHead>Eintrag für {fLang(datum)}</CardHead>
           <div style={{ padding: 22, display: "grid", gap: 13 }}>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {/* Referenz 21: Art als Umschalter in der Pillenform (.seg), Wahl weiter über aria-pressed angesagt. */}
+            <div><div className="seg" role="group" aria-label="Art des Eintrags">
               {arten.map(([id, l]) => (
-                <button key={id} onClick={() => setArt(id)} className="btn btn-sm" aria-pressed={art === id}
-                  style={{ background: art === id ? C.accentLight : C.flaeche,
-                    borderColor: art === id ? C.accent : undefined,
-                    color: art === id ? C.accent : C.dim, fontWeight: 600 }}>{l}</button>))}
-            </div>
+                <button key={id} type="button" onClick={() => setArt(id)} aria-pressed={art === id}
+                  className={art === id ? "on" : ""}>{l}</button>))}
+            </div></div>
             <textarea className="inp" rows={3} value={text} onChange={(e) => setText(e.target.value)}
               aria-label="Eintrag ins Dienstbuch"
               placeholder="Kurz und sachlich. Keine Gesundheitsdaten, keine Bewertungen von Personen." />
@@ -55,28 +56,28 @@ export function Dienstbuch({ sitz, akt }) {
         <CardHead right={<Lab>{eintraege.length} Einträge</Lab>}>{fLang(datum)}</CardHead>
         {eintraege.length === 0
           ? <Leer titel="Kein Eintrag" text="Für diesen Tag wurde nichts vermerkt." />
-          : eintraege.map((e, i) => (
-            <div key={e.id} style={{ display: "flex", gap: 15, padding: "15px 22px",
-              borderBottom: i < eintraege.length - 1 ? `1px solid ${C.lineSoft}` : "none" }}>
-              <span style={{ paddingTop: 6 }}><Punkt gross ton={e.art === "vorkommnis" ? "danger" : e.art === "hinweis" ? "warn" : "accent"} /></span>
+          : <div className="zeilenkacheln">{eintraege.map((e) => (
+            /* Referenz 21: je Eintrag eine Zeilenkachel mit Symbol der Art (Übergabe, Vorkommnis, Hinweis). */
+            <div key={e.id} className="zeilenkachel" style={{ alignItems: "flex-start", flexWrap: "nowrap" }}>
+              <span className={`symbolfeld klein ${e.art === "vorkommnis" ? "danger" : e.art === "hinweis" ? "a3" : "a2"}`} aria-hidden="true">
+                <Icon n={e.art === "vorkommnis" ? "warnung" : e.art === "hinweis" ? "nadel" : "stift"} size={16} /></span>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
-                  <Pill size="sm" tone={e.art === "vorkommnis" ? "danger" : e.art === "hinweis" ? "warn" : "accent"}>
-                    {(arten.find((a) => a[0] === e.art) || [])[1]}</Pill>
-                  <span style={{ fontSize: 12.5, color: C.dimmer }}>{e.zeit} · {e.durch}{waehltEinheit(sitz) ? ` · ${einheitName(m, e.einheitId)}` : ""}</span>
+                <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
+                  <b style={{ fontSize: 14 }}>{(arten.find((a) => a[0] === e.art) || [])[1]}</b>
+                  <span style={{ fontSize: 12.5, color: C.dim }}>{e.zeit} · {e.durch}{waehltEinheit(sitz) ? ` · ${einheitName(m, e.einheitId)}` : ""}</span>
                 </div>
-                <div style={{ fontSize: 14, color: C.text, marginTop: 6, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{e.text}</div>
+                <div style={{ fontSize: 14, color: C.text, marginTop: 4, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{e.text}</div>
               </div>
-            </div>))}
+            </div>))}</div>}
       </Card>
         </>}
         seite={eintraege.length > 0 ? (
           <Seitenkarte titel="Einträge nach Art" sub={fLang(datum)}>
-            {arten.map(([id, l]) => {
-              const n = eintraege.filter((x) => x.art === id).length;
-              return <Balkenzeile key={id} label={l} wert={n} anteil={(n / eintraege.length) * 100}
-                ton={id === "vorkommnis" ? "danger" : id === "hinweis" ? "warn" : "accent"} punkt />;
-            })}
+            <UebersichtStil />
+            <div className="uv saeulen-fest">
+            <Saeulen hoehe={140} beschriftung={arten.map(([id, l]) => `${l} ${eintraege.filter((x) => x.art === id).length}`).join(", ")}
+              werte={arten.map(([id, l]) => { const n = eintraege.filter((x) => x.art === id).length;
+                return { key: id, label: l, wert: n, text: String(n), ton: id === "vorkommnis" ? "rot" : id === "hinweis" ? "warn" : "" }; })} /></div>
           </Seitenkarte>) : null} />
     </div>);
 }

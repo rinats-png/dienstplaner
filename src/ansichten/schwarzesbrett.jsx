@@ -7,6 +7,8 @@ import { heute, fDatum } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Sheet } from "../ui/leisten.jsx";
+import { Icon } from "../gestalt/icons.jsx";
+import { addDays } from "../regelwerk.js";
 
 /* ============================ SCHWARZES BRETT ========================== */
 export function SchwarzesBrett({ sitz, akt }) {
@@ -28,28 +30,32 @@ export function SchwarzesBrett({ sitz, akt }) {
           <Abschnittskopf titel="Angeschlagen"
             sub={`${eintraege.filter((x) => !(x.bis && x.bis < heute())).length} gelten · ${eintraege.filter((x) => x.wichtig).length} wichtig · ${eintraege.filter((x) => x.bis && x.bis < heute()).length} abgelaufen`}
             rechts="Wichtige zuerst, danach nach Eingang" />
-          <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,420px),1fr))",
-            alignItems: "start" }}>
+          {/* Referenz 20: Kartenraster; Kopf mit Statuspille (wichtig, läuft ab, abgelaufen, Info) und „Abnehmen“, Fuß mit Verfasser und Frist. */}
+          <div className="kartenraster aushangraster">
             {eintraege.map((x) => {
               const abgelaufen = x.bis && x.bis < heute();
+              const laeuftAb = !abgelaufen && x.bis && x.bis <= addDays(heute(), 3);
               return (
-                <Card key={x.id} style={{ padding: 22, opacity: abgelaufen ? .55 : 1,
-                  borderLeft: x.wichtig ? `4px solid ${C.danger}` : undefined }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 14, flexWrap: "wrap", alignItems: "flex-start" }}>
-                    <div style={{ flex: 1, minWidth: 200 }}>
-                      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 7 }}>
-                        {x.wichtig && <Pill size="sm" tone="danger">wichtig</Pill>}
-                        {abgelaufen && <Pill size="sm">abgelaufen</Pill>}
-                        <span style={{ fontSize: 17, fontWeight: 650, letterSpacing: "-.015em" }}>{x.titel}</span>
-                      </div>
-                      <div style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{x.text}</div>
-                      <div style={{ fontSize: 12, color: C.dimmer, marginTop: 12, ...NUM }}>
-                        {x.von} · {x.zeit}{x.bis ? ` · aushängen bis ${fDatum(x.bis)}` : ""}</div>
-                    </div>
-                    {darfSchreiben && <Btn size="sm" kind="danger" onClick={() => akt.loescheAushang(x.id)}>Abnehmen</Btn>}
+                <div key={x.id} className={`karte kachel-karte aushang${x.wichtig ? " wichtig" : ""}`} style={{ opacity: abgelaufen ? .6 : 1 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
+                    {x.wichtig ? <Pill size="sm" tone="danger">wichtig</Pill>
+                      : abgelaufen ? <Pill size="sm">abgelaufen</Pill>
+                      : laeuftAb ? <Pill size="sm" tone="warn">läuft ab</Pill>
+                      : <Pill size="sm">Info</Pill>}
+                    {darfSchreiben && <Btn size="sm" kind="plain" aria-label={`Aushang „${x.titel}“ abnehmen`} onClick={() => akt.loescheAushang(x.id)}>Abnehmen</Btn>}
                   </div>
-                </Card>);
+                  <h2 style={{ fontSize: 18, fontWeight: 660, letterSpacing: "-.015em", margin: 0 }}>{x.titel}</h2>
+                  <div style={{ fontSize: 14, lineHeight: 1.6, whiteSpace: "pre-wrap", flex: 1 }}>{x.text}</div>
+                  <div style={{ fontSize: 12, color: C.dim, ...NUM }}>
+                    {x.von} · {x.zeit}{x.bis ? ` · bis ${fDatum(x.bis)}` : ""}</div>
+                </div>);
             })}
+            {darfSchreiben && (
+              <button type="button" className="kachel-karte aushang-neu" onClick={() => setNeu(true)}>
+                <span className="symbolfeld a1" aria-hidden="true"><Icon n="nadel" size={18} /></span>
+                <span style={{ fontSize: 15, fontWeight: 660 }}>Neuer Aushang</span>
+                <span style={{ fontSize: 13, color: C.dim }}>Erscheint bei allen im Betrieb.</span>
+              </button>)}
           </div></>}
 
       <Sheet open={neu} onClose={() => setNeu(false)} titel="Aushang verfassen" width={580}>
