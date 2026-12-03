@@ -151,6 +151,7 @@ export function preisRechnen(versionId, e) {
   if (e.intelligence && !intel) throw new Error(`Unbekannter Intelligence-Tarif: ${e.intelligence}`);
   const berechenbar = typeof e.berechenbar === "function" ? e.berechenbar : () => true;
 
+  /** @type {any[]} */
   const posten = [{ art: "grund", id: t.id, text: `Grundtarif ${t.name}`, betrag: t.grund }];
   const planer = Math.max(0, Math.round(Number(e.planer) || 0));
   const zusatz = Math.max(0, planer - t.planerInklusive);
