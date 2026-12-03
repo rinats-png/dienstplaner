@@ -7,6 +7,7 @@ import { REGELSTAND, addDays } from "../../regelwerk.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz, heute, MON } from "../../lib/datum.js";
 import * as SP from "../../speicher.js";
+import { sofortOderKlassisch } from "../../lib/sofortweg.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
 import { monatText } from "../../../server/lib/monatsabschluss.mjs";
 
@@ -111,7 +112,7 @@ export function aktionenPlan(k) {
         return { ...m, abwesenheiten: [...m.abwesenheiten, { id: uid("a"), personId: pid, art: "krank", von, bis, notiz }],
           nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
       }, "Krankmeldung erfasst"),
-      setzeEinsprung: (pid, d, dienstId, best) => mUpd((m0) => {
+      setzeEinsprung: (pid, d, dienstId, best) => sofortOderKlassisch(k, "einsprung", { pid, d, dienstId, best }, () => mUpd((m0) => {
         let m = m0;
         const p = m.personen.find((x) => x.id === pid);
         const da = m.dienstarten.find((x) => x.id === dienstId);
@@ -153,7 +154,7 @@ export function aktionenPlan(k) {
             zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), regelstand: REGELSTAND.version, vorlauf: vorlauf(d) }, ...(m.aenderungen || [])].slice(0, 800),
           nachrichten: [baueMitteilung(m, pid, "planGeaendert", `Zusätzlicher Dienst am ${fKurz(d)}`,
             `${da ? da.name : dienstId} · ${da ? `${da.start}–${da.ende}` : ""} · als Ersatz eingeteilt`, "meine", d), ...(m.nachrichten || [])].slice(0, 400) };
-      }, "Ersatz eingeteilt"),
+      }, "Ersatz eingeteilt")),
       freigeben: (ym2) => mUpd((m) => {
         const alt = freigabeStand(m, ym2);
         const stand = (alt ? alt.stand : 0) + 1;

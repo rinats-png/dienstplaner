@@ -2,7 +2,8 @@
 
 Grundlage: `docs/kennzahlen/funktionen.json` (24 Funktionen mit entwickelt = „teilweise“), `docs/acc45/SCHALTERPLAN.md` §6,
 `docs/acc45/ENTSCHEIDUNGSLISTE.md`, WP-19-Nachweise (W7), `docs/acc45/work-packages.json`. Keine Produktion angefasst.
-Jede Frage nennt eine Empfehlung. Entschieden ist erst, was der Betreiber hier oder in der Entscheidungsliste festhält.
+Jede Frage nennt eine Empfehlung. **E-1 bis E-15 sind am 03.12.2026 entschieden** (`docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`;
+maßgeblich ist dort der Wortlaut des Betreibers, der Umsetzungsstand steht ebenda). Was weiterhin offen ist, steht in Abschnitt 3.
 
 ## 1. Sortierung der 24 Funktionen
 
@@ -43,6 +44,7 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
 ## 2. Entscheidungen mit Empfehlung
 
 **E-1 Wachbuch: Einheit eines Eintrags (WP-19.2, M-WB1, R-10).** Stand des Codes (geprüft W7, 2026-12-03):
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Variante A: Einheit serverseitig aus Objekt/Posten, Zuordnung an Objekten/Posten nach Rechten pflegbar, Springer und Fremdeinsatz berücksichtigt, Alteinträge bleiben, alle Speicherwege mit derselben Regel. Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - Die Maske schreibt über `POST /api/wachbuch` (`modul-wachbuchweg.mjs`). Dieser Weg nimmt **keine** Einheit an (`einheitId` im Rumpf
   → 400). Alle Einträge aus der Oberfläche sind ohne Einheit.
 - Die Schichtverantwortung sieht nur Einträge mit ihrer Einheit (`WACHBUCH_ZUGRIFF` SV = „einheit“; der Server filtert in `sicht.mjs` nach `eigeneEinheit` aus `rechte.mjs`, nie Pool, nie ohne Einheit).
@@ -60,15 +62,17 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
   (b) bzw. 1,5–2 PT (a).
 
 **E-2 Archiv der Bereichszuordnungen: Entfernen freigeben? (`ARCHIV_ENTFERNEN_FREIGEGEBEN = false`, E8, E10, E11).**
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Entfernen bleibt gesperrt (Oberfläche und Server); Export und nichtdestruktive Archivierung bleiben; spätere Funktion vorbereiten; vergleichbare reine Client-Sperren suchen und schließen. Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - In der Oberfläche gibt es heute nur den Export (JSON mit Anzahl, Bytes, SHA-256-Prüfsumme). Die Schaltfläche „Archivieren und
   entfernen“ ist gesperrt. Vor der Freigabe heißt der Hinweis „Archivieren ist noch nicht freigegeben – bitte den Betreiber
   ansprechen“, erst danach „Bitte archivieren“ (W7-6).
 - Der Server ist fertig und seit 2026-12-03 **an die Konstante gebunden**: `POST /api/bereichsprotokoll-archivieren` (nur Leitung,
   frisch angemeldet, Modul wirkt, Anzahl/Bytes/Prüfsumme müssen zum gelesenen Stand passen, Vermerk im selben Schreiben; Entscheidung
   2026-11-26, A1–A12) antwortet ohne Freigabe mit 423 `archiv-entfernen-nicht-freigegeben` und entfernt nichts. Die Konstante steht in
-  `server/lib/branchenmodule.mjs`; Oberfläche (`bereichsArchivEntfernen`) und Server lesen dieselbe. Auch der Fristlauf nimmt
-  Zuordnungseinträge bis zur Freigabe aus (Bericht: „N Einträge des Bereichsprotokolls bleiben bis zur Freigabe des Archivwegs
-  erhalten“); Archiv- und Lückenvermerke werden nach A4 nie fristfällig, auch nicht nach der Freigabe.
+  `server/lib/branchenmodule.mjs`; Oberfläche (`bereichsArchivEntfernen`) und Server lesen dieselbe. Die Sperre gilt nur für
+  diesen manuellen Weg (Betreiberklarstellung zu E-2, 2026-12-03): Der Löschlauf nach der geprüften Aufbewahrungsregel entfernt
+  fristfällige Zuordnungseinträge wie andere Modulprotokolleinträge und nennt die Zahl im Bericht; Archiv- und Lückenvermerke werden
+  nach A4 nie fristfällig.
 - Empfehlung: Gesperrt lassen, bis Ablageort (DMS des Kunden), Aufbewahrungsfrist und Auskunfts-/Löschweg schriftlich
   festgelegt sind.
 - Nach der Freigabe reicht die Konstante allein **nicht**: Die Maske ruft `bereichsArchivEntfernen` heute ohne `bestaetigt: true` auf,
@@ -76,6 +80,7 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
   W7, etwa 0,5 PT mit Test und Browserprobe.
 
 **E-3 Modulgrenzen in der Oberfläche (FN-21).** Betrifft **zwei** Parameter, beide `vorlaeufig`, Vorgabe 0 = keine Prüfung:
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Beide Grenzen konfigurierbar, nur mit Pflichtangabe der Grundlage (Tarifvertrag/BV, Fundstelle, Gültigkeit); keine Unterschreitung zwingenden Gesetzes, nicht als gesetzlicher Wert dargestellt; vollständig in der Oberfläche. Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - Geteilte Dienste: `hoechstSpanneStunden` (0–24 h, Regel GETEILT-SPANNE-01, Matrix T2 b).
 - Bereitschaftsdienst: `hoechstArbeitszeitStunden` (0–168 h je Woche einschließlich Bereitschaft, Regel BEREIT-HOECHST-01, R4 offen).
 - Die Prüfungen sind gebaut. Der Server nimmt die Werte schon an (Moduleinstellung `parameter`, Bereichsprüfung, Eintrag im
@@ -87,6 +92,7 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
   etwa 1 PT. Nur die Maske ohne Quelle wäre etwa 0,5 PT.
 
 **E-4 Wachbuch: Nachtrag zu einem Eintrag (WP-19.2, M-WB2, PS-S-07).**
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Nachträge vollständig: Original unverändert, Nachtrag zu sichtbarem Ursprungseintrag mit Autor, Zeit und Bezug, Auswahl und Darstellung in der Oberfläche. Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - Der Server kennt `nachtragZu`, auch über `POST /api/wachbuch`. Er prüft: Ziel muss für die Rolle sichtbar sein (Beschäftigte nur
   eigene), kein Nachtrag zu einem Nachtrag. Die Leseansicht zeigt Nachträge schon unter dem Ursprungseintrag (`wachbuch.jsx`).
 - Die Maske (`wachbuch-eintrag.js`) hat keinen Nachtragsbezug. Korrekturen sind heute neue Einträge, der Hinweis in der Maske sagt das.
@@ -100,28 +106,33 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
 - Bauarbeit danach: W7, nur Oberfläche und Test, etwa 0,5–1 PT.
 
 **E-5 Zeitachse 07 (SCHALTERPLAN §6 B9).**
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Wie die HTML-Referenz (Woche waagerecht, Tag senkrecht), kein Umschalter; Bedienbarkeit und mobil prüfen. Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - Am 2026-12-03 nach der Referenz gebaut: Die Woche ist waagerecht (eine Zeile je Tag, Achse 0–24), die Tagesansicht bleibt senkrecht. Das ist
   die umgekehrte Zuordnung der Empfehlung in B9.
 - Empfehlung: So belassen, weil die Referenz die Woche waagerecht zeigt. Die senkrechte Woche ist nicht mehr erreichbar. Bitte bestätigen
   oder einen Umschalter verlangen (etwa 0,5 PT, W8).
 
 **E-6 Paketbeschreibungen und Preise (K1–K4, W2, Z17; WEBSITE-W4/W7).**
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Alle vier Pakete und zwölf Module technisch vollständig, für autorisierte Testbetriebe freischaltbar, Freischaltung getrennt von der Buchung, sachliche Paketbeschreibungen; Preise separat (weiterhin offen). Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - Ohne Beschreibung und Preis bleiben die Pakete bei Zustand 3 („in Vorbereitung“). `PAKET_FREIGABEN` bleibt leer.
 - Empfehlung: Zuerst ein Paket im Pilot beschreiben (Sicherheit, dort sind die Module am weitesten). Dazu einen Preis je Modul oder Paket festlegen,
   danach Zustand 4 setzen. Die übrigen Pakete erst nach dem Pilot.
 - Website und App lesen den Zustand schon. Danach ist nur Text- und Datenpflege nötig.
 
 **E-7 Kontowiederherstellung Zugangscode (Z10; WR-4, WR-5, WR-7, I.2, I.3, I.12).**
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Vier-Augen-Verfahren aktivieren, sobald Sicherheitsprüfung, Grenzwerte (I.12) und Missbrauchsschutz stehen; die konkreten Grenzwerte sind weiterhin offen (Vorlage folgt). Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - Der Vier-Augen-Weg ist gebaut und lokal grün.
 - Es fehlen der Mailweg (D5), die Abgrenzung zum Betreiber (WR-4) und die Grenzwerte (I.12).
 - Empfehlung: Erst nach funktionierendem Mailweg einschalten. Die Grenzwerte aus I.12 bestätigen oder anpassen. Den Offline-Rückweg des Betreibers auf den
   servernahen Weg beschränken (wie Z11 B1).
 
 **E-8 Betreiber-Wiederherstellung (Z11).** Siehe SCHALTERPLAN §6 B1 und B2.
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Ein personengebundener Betreiberzugang mit sicherem servernahem Notfallverfahren, ohne 2FA-Umgehung; Verfahren in Betriebshandbuch und Incident-Runbook. Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - Empfehlung: Vorerst bleibt es bei einem einzigen Betreiberkonto mit servernahem Rückweg (B1). Das gehört als Entscheidung in die Akten, mit einem Hinweis im INCIDENT-RUNBOOK.
 - Einen zweiten personengebundenen Zugang (B2) erst bauen, wenn die zweite Person benannt ist.
 
 **E-9 Stichtag der Schichtmodellwirkung (P6; `CENTRIC_SCHICHTMODELL_WIRKUNG_AB`).**
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Nur zukünftig, frühestens 01.01.2027, erster geeigneter nicht abgeschlossener und nicht freigegebener Monat; P2-28 Variante B; Vorprüfung auf Datenkopie. Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - Ohne gültigen Stichtag ist die Wirkung aus. Offen sind P2-24 b, P2-28 (Teilzeit und Urlaubskonto im eigenen Modell, berührt die Abrechnung offener
   Monate), P2-29 bis P2-31 und Review #431 Befund 4/5.
 - Empfehlung: Stichtag zum ersten Tag eines noch nicht abgeschlossenen, nicht freigegebenen Monats (frühestens der Folgemonat).
@@ -129,10 +140,12 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
 - Vorher die Vorprüfung ab Stichtag auf einer Datenkopie laufen lassen.
 
 **E-10 Kontaktformular auf der Website (W3).**
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Kontaktformular vollständig auf der Website (Kontakt, Vorführung) mit Serverprüfung, Spam- und Missbrauchsschutz, Rate-Limit, Speicher- und Löschregeln, Zustellung über das IONOS-Postfach. Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - Empfehlung: Bei `mailto` bleiben, bis der Mailweg steht. Ein Serverformular braucht Spamschutz und Speicherfristen, ist also eine neue
   Datenverarbeitung mit eigener Datenschutzangabe. Erst danach bauen.
 
 **E-11 Übergabe: „unveränderlich“ und trotzdem „Rückgängig“ (gefunden in der Sichtprobe 04, 2026-12-03).**
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Abgeschlossene Übergaben unveränderlich, serverseitig erzwungen, „Rückgängig“ entfällt; Ergänzungen nur anhängend; Empfänger = tatsächlich folgende Schicht. Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - **Was man sieht:** Nach „Übergabe abschließen“ meldet die App „Übergabe abgeschlossen. Sie ist ab jetzt unveränderlich.“
   Daneben steht im Hinweis der Knopf „Rückgängig“.
 - **Fundstellen:**
@@ -153,6 +166,7 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
   3. Den Empfänger `an` mit `folgeDienst` berechnen, damit Anzeige und gespeicherter Wert übereinstimmen (W8, klein).
 
 **E-12 Markenfarbe der Bildmarke im Dunkelthema (Abgleich Design, 2026-12-03).**
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Im dunklen Seitenkopf helles Markenquadrat, dunkles C, Punkt in Markenfarbe; Favicon, App-Symbol und Startsequenz unverändert. Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - **Was man sieht:** Die Bildmarke im Seitenkopf ist auch im Dunkelthema ein dunkles Quadrat (`#10222A`) mit weißem C. Auf der dunklen
   Kopfzeile verliert sie dadurch ihren Umriss. Die Referenz zeigt dort ein helles Quadrat.
 - **Fundstellen:**
@@ -172,6 +186,7 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
   - Bis zur Freigabe der Marke gilt der Punkt als bekannte Abweichung.
 
 **E-13 Mitteilungsart `planGeaendert` nur für Rollen mit Planfreigabe (Review W6b, Befund I-10).**
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Verbindliche/dringende Planänderungsmitteilungen nur für Rollen mit Planfreigaberecht, serverseitig; vorläufige Änderungen eindeutig als vorläufig; Antragsablehnung als Antragsentscheidung; kein Verlust notwendiger Benachrichtigungen (deckt P18 I-10). Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - **Was gilt heute:** `planGeaendert` ist die stärkste Mitteilungsart, mit Mail, Push und „dringend“ (`server/lib/mitteilungen.mjs` Z. 36).
   Der Server nimmt neue Mitteilungen an, wenn:
   - die Person bekannt und eigen oder im Bereich ist,
@@ -203,6 +218,7 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
   3. Die Spiegelliste `ZUSTELLARTEN` in `src/pruefung.jsx` bleibt unverändert. `pruefungen/zustellung-rechte.test.js` sichert den Gleichstand.
 
 **E-14 Automatische Resturlaub-Hinweise beim Öffnen durch Leitung oder Planung (Sichtprobe, 2026-12-03).**
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Drei Betriebsmodi: nach Bestätigung (Vorgabe), automatisch, aus (mit Hinweis auf die eigene Pflicht); kein Mehrfachversand, keine Nachrichten aus Demo- oder Prüfbetrieben an echte Personen. Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - **Was man sieht:** Beim ersten Öffnen ab Oktober meldet die App „N Hinweise zum Resturlaub verschickt.“ Das gilt für jede Person
   mit vollem Schreibumfang und `req.approve.unit` oder `org.edit`. Bestätigt wird nichts, und es gibt keinen Schalter. Im Dezember
   ist der Lauf in der Sichtprobe aufgefallen.
@@ -228,6 +244,7 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
   - Bis dahin kein Eingriff: Der heutige Lauf erfüllt die Pflicht.
 
 **E-15 Bereichsumschalter auf Start (00) (Abgleich W3, 2026-12-03).**
+- **Entschieden am 03.12.2026** (siehe `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): Bereichsumschalter vollständig bauen: Bedarf und Ist je Einheit, Verlauf, bereichsbezogene Auswertungen und Prüfungen, keine betriebsweiten Werte als Bereichswerte, fehlende Bedarfswerte transparent. Die Empfehlung unten („Abweichung annehmen“) ist damit überholt. Empfehlung und Fundstellen unten bleiben als Herleitung stehen.
 - **Was die Referenz zeigt:** Oben rechts auf Start steht ein Umschalter, der die Kacheln auf eine Einheit begrenzt.
 - **Was gebaut ist:** Bedarf und Besetzung gibt es nur betriebsweit je Dienstart, nicht je Einheit. Das betrifft:
   - Heute im Dienst mit Ring,
@@ -243,3 +260,17 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
   - Besetzung je Einheit erst bauen, wenn Kunden mit mehreren Einheiten sie fordern: Datenmodell, Engine, Prüfung und Oberfläche,
     grob 3–5 PT, eigener Auftrag mit Review.
   - Bis dahin bleibt 00 in `design.json` bei „Abweichung“, mit diesem Verweis.
+
+## 3. Noch offen
+
+Stand 03.12.2026, aus „Weiterhin offen (Betreiber)“ in `docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md`. Zu jedem Thema folgt eine
+Vorlage mit Optionen und Empfehlung.
+
+- Preise und Buchungsbedingungen (W2, Z17; zu E-6)
+- konkrete Grenzwerte der Kontowiederherstellung, Vorlage folgt (Z10; zu E-7)
+- KI-Anbieter, Modell, AVV, Kosten (R16, R17)
+- rechtliche Voraussetzungen der P18-Aktivierung (H-32/H-33, 8a)
+- Fachfragen Lohnexport (S6)
+- Betriebsratsrechte und Mitbestimmung (M2, R10, R15)
+- rechtliche Freigabe der Rechtstexte (W4, D13)
+- externer Alarmierungsdienst, falls gewünscht (B8)

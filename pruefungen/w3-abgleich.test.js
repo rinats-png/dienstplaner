@@ -183,6 +183,10 @@ describe("Befunde aus W1s Livelauf (5b590d9): Schnellsuche-Suchwörter und Rundg
     /* nicht freigegebene Ansicht (fehlt in nav) wird auch über ein Suchwort nicht gefunden */
     expect(F.kommandoSuche(sitz, [["meine", "Meine Schichten"]], "Urlaub").filter((t) => t.art === "ansicht")).toEqual([]);
     expect(ziele(sitz, "u")).not.toContain("antraege");           // ein Buchstabe sucht nur im Titel
+    /* AB-1 (W9, D17): „Urlaub“ führt zuerst zu den Anträgen, auch wenn die Jahresansicht in nav davor steht */
+    const mitJahr = [["jahr", "Jahresansicht"], ...nav];
+    for (const q of ["Urlaub", "urla", "urlaub"]) expect(F.kommandoSuche(sitz, mitJahr, q).filter((t) => t.art === "ansicht")[0].id).toBe("antraege");
+    expect(F.kommandoSuche(sitz, mitJahr, "Urlaubsplanung").filter((t) => t.art === "ansicht")[0].id).toBe("jahr");
   });
   it("Telefonschale: „Mehr › Rundgang wiederholen“ öffnet den Rundgang (App rendert ihn auch im Telefonzweig)", () => {
     const app = lies("src/App.jsx");
@@ -190,5 +194,25 @@ describe("Befunde aus W1s Livelauf (5b590d9): Schnellsuche-Suchwörter und Rundg
     const telefon = app.slice(a, app.indexOf("\n  return (", a));
     expect(telefon).toMatch(/\{einf && !istBetreiber && \(?\s*<Einfuehrung /);
     expect(lies("src/ansichten/mobil.jsx")).toMatch(/links="Rundgang wiederholen"[\s\S]{0,120}onClick=\{akt\.starteEinfuehrung\}/);
+  });
+});
+
+describe("E-12 (Betreiber 2026-12-03): Bildmarke im dunklen Seitenkopf hell", () => {
+  it("dunkles Thema: helles Markenquadrat, dunkles C, Punkt bleibt Markenfarbe; nur im Seitenkopf, ohne Sprung", async () => {
+    const { startStil } = await import("../src/app/start-stil.js");
+    const css = startStil();
+    expect(css).toContain(':root[data-thema="dunkel"] .kopf-marke svg rect{fill:var(--v4-text);}');
+    expect(css).toContain(':root[data-thema="dunkel"] .kopf-marke svg path{stroke:var(--v4-flaeche);}');
+    expect(css).not.toMatch(/\.kopf-marke svg circle\{/);                       // Akzentpunkt bleibt #0B7C7C
+    expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\)\{ \.kopf-marke svg rect, \.kopf-marke svg path\{transition:/);
+    expect(lies("src/gestalt/rahmen.jsx")).toMatch(/<div className="kopf-marke"[^>]*>\s*<Bildmarke size=\{26\} \/>/);
+  });
+  it("Marke, Canvas-Fassung (Startsequenz), Favicon und App-Symbol unverändert", () => {
+    const m = lies("src/marke.jsx");
+    expect(m).toContain('const MARKENFARBE = { grund: "#10222A", c: "#FFFFFF", punkt: "#0B7C7C" };');
+    for (const z of ["c.fillStyle = MARKENFARBE.grund; rr(c, GRUND.x, GRUND.y, GRUND.b, GRUND.b, GRUND.r); c.fill();",
+      "c.strokeStyle = MARKENFARBE.c; c.lineWidth = BOGEN_BREITE; c.lineCap = \"round\";", "c.fillStyle = MARKENFARBE.punkt;"])
+      expect(m).toContain(z);
+    expect(lies("src/main.jsx")).toContain('<Marke data-marke-ziel="" />');   // Ziel der Startsequenz liegt nicht im Seitenkopf
   });
 });

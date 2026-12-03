@@ -24,7 +24,7 @@
    Dunkel: Ohne ENTWURFSMODELL_AN === true antwortet die Aktion entwurfsmodell-aus, ohne zu lesen; daten.mjs leitet den
    Pfad dann gar nicht hierher. Der Schalter-Parameter ist nur für Prüfungen.
    ========================================================================== */
-import { ENTWURFSMODELL_AN, VERLAUF_HOECHSTENS, betriebMarkiert, aufgeloesterMonat, planInhaltHash, planDifferenz,
+import { ENTWURFSMODELL_AN, verlaufBegrenzen, dienstzeitenFuerVersion, betriebMarkiert, laeuftNochVomVortag, aufgeloesterMonat, planInhaltHash, planDifferenz,
   pruefeEntwurfsmodell } from "./entwurfsmodell.mjs";
 import { umfangDer, aktivePerson } from "./plan-entwurf.mjs";
 import { fachlich, eigenerBetrieb, abbildSchluessel } from "./plan-veroeffentlichen.mjs";
@@ -68,7 +68,7 @@ function rumpfOk(r) {
 }
 
 /** Rechnung (rein) auf dem vollen Stand: { absage } oder { mandant, ym, version, diff, neueIds }. */
-function berechnen(m, r, { sitzung, heute, am }, an) {
+function berechnen(m, r, { sitzung, heute, am, jetzt }, an) {
   if (an !== true) return { absage: nein("entwurfsmodell-aus") };
   const umfang = umfangDer(sitzung);
   if (!umfang) return { absage: nein("keine-berechtigung") };
@@ -90,11 +90,15 @@ function berechnen(m, r, { sitzung, heute, am }, an) {
   const personen = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
   const eigene = umfang === SCHREIBEN_EINHEIT ? eigeneEinheit(m, ich) : null;
   const abweichungen = { ...(istObjekt(m.abweichungen) ? m.abweichungen : {}) };
+  let ab = heute;   // frühester betroffener Tag: heute, oder gestern mit laufender Nacht (M-3)
   for (const z of r.zellen) {
     if (!z.tag.startsWith(`${ym}-`)) return { absage: nein("anfrage-ungueltig") };
-    if (z.tag < heute) return { absage: nein("vergangen") };
-    const p = personen.get(z.person);
     const k = `${z.person}|${z.tag}`;
+    /* Review W10 M-3: gestern nur, solange der alte oder neue Dienst über Mitternacht noch läuft (genaue Dienstzeit). */
+    if (z.tag < heute && !(jetzt && (laeuftNochVomVortag(m, vorher[k], z.tag, jetzt) || laeuftNochVomVortag(m, z.wert, z.tag, jetzt))))
+      return { absage: nein("vergangen") };
+    if (z.tag < ab) ab = z.tag;
+    const p = personen.get(z.person);
     if (!p || p.anonym === true || typeof vorher[k] !== "string") return { absage: nein("anfrage-ungueltig") };
     if (!(z.wert === null || z.wert === "-" || (z.wert !== "" && dienste.has(z.wert)))) return { absage: nein("anfrage-ungueltig") };
     if (umfang === SCHREIBEN_EINHEIT && z.person !== ich.id && !(eigene && einheitAm(p, z.tag) === eigene))
@@ -104,20 +108,19 @@ function berechnen(m, r, { sitzung, heute, am }, an) {
   }
   const geaendert = { ...m, abweichungen };
   const nachher = aufgeloesterMonat(geaendert, ym);
-  const diff = planDifferenz(vorher, nachher, { nachTag: vortag(heute) });   // heute zählt (8b)
+  const diff = planDifferenz(vorher, nachher, { nachTag: vortag(ab) });   // heute zählt (8b), laufende Nacht von gestern (M-3)
   if (!diff.length) return { absage: nein("keine-aenderung") };
 
   const neu = version + 1;
   const inhalt = planInhaltHash(nachher);
   const mitteilungen = veroeffentlichungsMitteilungen(m, { ym, version: neu, diff, nachher, heute, am, von: ich.id, erste: false,
-    quelleArt: "sofortaenderung" });
-  const verlauf = [...(Array.isArray(v.verlauf) ? v.verlauf : []),
-    { version: neu, art: "sofortaenderung", am, von: ich.id, inhalt, geaendert: diff.length, empfaenger: mitteilungen.length }]
-    .slice(-VERLAUF_HOECHSTENS);
+    quelleArt: "sofortaenderung", abTag: ab });
+  const verlauf = verlaufBegrenzen([...(Array.isArray(v.verlauf) ? v.verlauf : []),
+    { version: neu, art: "sofortaenderung", am, von: ich.id, inhalt, geaendert: diff.length, empfaenger: mitteilungen.length }]);
   const mandant = {
     ...mitteilungenAnhaengen(geaendert, mitteilungen),
     veroeffentlichung: { ...m.veroeffentlichung,
-      [ym]: { version: neu, inhalt, am, von: ich.id, rolle: sitzung.rolle, art: "sofortaenderung", verlauf } },
+      [ym]: { version: neu, inhalt, am, von: ich.id, rolle: sitzung.rolle, art: "sofortaenderung", dienstzeiten: dienstzeitenFuerVersion(m, v), verlauf } },
     freigaben: { ...(istObjekt(m.freigaben) ? m.freigaben : {}), [ym]: { stand: neu, zeit: am, durch: null } },
   };
   return { mandant, ym, version: neu, inhalt, nachher, diff, neueIds: mitteilungen.map((n) => n.id) };
@@ -140,7 +143,7 @@ export async function sofortAktion({ store, sitzung, rumpf, jetzt }, an = ENTWUR
   return await unterRaumsperre(raum, async () => {
     const mit = await bestandLesenStreng(store, sitzung.bestand);
     const m = eigenerBetrieb(mit, sitzung);
-    const b = berechnen(m, rumpf, { sitzung, heute, am }, an);
+    const b = berechnen(m, rumpf, { sitzung, heute, am, jetzt }, an);
     if (b.absage) return ab(b.absage);
     /* Review W10 M-2: Bestätigungen und Fachprüfung im Bereich der Schichtverantwortung, wie der PUT. */
     const f = await fachlich(m, b.mandant, rumpf, sitzung, heute, { pruefmodus: false, imBereich: umfangDer(sitzung) === SCHREIBEN_EINHEIT ? schichtBereich(m, sitzung) : null });
