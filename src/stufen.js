@@ -33,7 +33,7 @@
 import { standortzuschlaege } from "./standorte.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { PAKET_MERKMALE, PAKET_FREIGABEN, PAKET_ZUSTAENDE, merkmalNutzbar, merkmaleInVorbereitung,
-  paketNutzbar, paketZustand, paketBuchbar, paketAnzeige, pilotAktiv, merkmalName, paketZustandText }
+  paketNutzbar, paketZustand, paketBuchbar, paketAnzeige, pilotAktiv, merkmalName, paketZustandText, PREIS_NICHT_FESTGELEGT }
   from "../server/lib/paketstand.mjs";
 
 import { PAKETE_ROH, PAKETE, paketVon, mitModulstand, inVorbereitungModule } from "../server/lib/paketliste.mjs";
@@ -122,6 +122,8 @@ export function paketeAngebot(liste = BRANCHENMODULE, freigaben = PAKET_FREIGABE
     return { id: p.id, name: p.name, zustand, zustandName: PAKET_ZUSTAENDE[zustand],
       nutzbar: paketNutzbar(p.id, liste), buchbar,
       aufpreis: buchbar ? p.aufpreis : null,
+      /* E-6 E6-2: unter Zustand 5 kein Betrag, sichtbar „Preis nicht festgelegt“. */
+      preisText: buchbar ? `+${p.aufpreis} €` : PREIS_NICHT_FESTGELEGT,
       inVorbereitung: inVorbereitungModule(p, liste).map((x) => x.name) };
   });
 }

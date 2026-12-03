@@ -126,6 +126,16 @@ Summe W12 ohne E6-8: **4,5–6,5 PT**; mit E6-8: 6,5–9,5 PT.
 | Gestempeltes Ist über die Lücke (ein Paar zählt die Lücke mit) | offen, gehört zu D-2 | — |
 | **Notiz Selbsttest:** `src/pruefung.jsx:114` hat eine eigene `dauer()` ohne zweiten Abschnitt (Szenario-Stundensummen des Selbsttests). Die Datei ist per SHA-256 gepinnt (`v4-3b-selbsttest.test.js`, `v4-radiusstufen-basis.json`), deshalb unverändert. Der Selbsttest legt keine geteilten Dienste an, bestätigt also nichts Falsches. Mit der nächsten Pin-Nachführung auf `dauer` aus `regelwerk.js` umstellen. **L-10-Rest (W13):** ebenso die lokale `geteilteDauer` (`src/pruefung.jsx`, Selbsttest-Kopie) bei derselben Pin-Nachführung entfernen bzw. auf `dauer` umstellen | bewusst abweichend | — |
 
+## 4b Stand E6-1 / E6-2
+
+| Teil | Stand | Beleg |
+|---|---|---|
+| E6-1 Akzeptanzprüfung: je Paket Zustand 3, Zubuchen nur im Pilot, nichts berechnet oder automatisch gebucht; je Modul Einschalten durch die Leitung, Wirkung, Abhängigkeiten, Oberfläche, Datenfelder | fertig (`bd91e55a`), geschärft nach W13 (`432678b7`: echte Handler, Betreiberweg, Leitung/Planung ohne pakete und Pilot, Mitbestimmung fehlt ⇒ verweigert) | `pruefungen/modul-e6-pakete.test.js`, `pruefungen/modul-e6-schreibweg.test.js` |
+| Q-A Zustand 3 heißt „technisch fertig, im Testbetrieb freischaltbar – fachliche Abnahme offen“; ab Zustand 3 kein „In Vorbereitung“ mehr; „eingeschränkter Umfang“ in der Pilotanzeige nur, wenn etwas in Vorbereitung ist | fertig (E6-2) | `pruefungen/modul-e6-paketstand.test.js`; nachgeführt: `g9-verkauf`, `g9-nachtrag`, `g9-nachtrag2`, `pilot-anzeige`; Doku `wp19-0b-nachweis.md` |
+| Q-B App-Paketbeschreibung aus der Registry (`paketBeschreibung`: Bestandsmerkmale, Module „technisch fertig und im Testbetrieb freischaltbar (fachliche Abnahme offen)“, Geplantes „In Vorbereitung“); Selbststart-Texte nennen die Module „im Pilot nach Freischaltung durch den Betreiber“ | fertig (E6-2) | wie oben; Pin `v4-3b-einstieg` (main.jsx, nur Text) begründet neu gemessen |
+| Q-C „Preis nicht festgelegt“: Rechner (`paketeAngebot().preisText`), Betreiberansicht (über `paketZustandText`, `pakete.jsx` unverändert), Paketanzeige | fertig (E6-2) | wie oben |
+| Website (`website/build.py`: `PAKET_ZUSTAND`, Texte „Geplanter Umfang. Noch nicht verfügbar“) | offen, wartet auf W4 | — |
+
 ## 5 Fragen an den Koordinator
 
 1. **Q-A Wortlaut Zustand 3:** Darf ich „getestet und abgenommen“ in der Anzeige ersetzen durch „technisch fertig, im Testbetrieb
