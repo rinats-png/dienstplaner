@@ -19,13 +19,14 @@ import { Icon } from "../gestalt/icons.jsx";
 import { Btn } from "../ui/bausteine.jsx";
 import { addDays, dow } from "../regelwerk.js";
 import { DOW, fLang, fKurz } from "../lib/datum.js";
-import { besetzung, pruefen, abwesenheitAm, belastbarkeit, aktive, ausgleichPruefen, ersatzVorschlaege, eigeneEinheitVon } from "../lib/fachlogik.js";
+import { besetzung, pruefen, abwesenheitAm, belastbarkeit, aktiveImAusgleich, ausgleichPruefen, ersatzVorschlaege, eigeneEinheitVon } from "../lib/fachlogik.js";
 import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { darf } from "../lib/berechtigung.js";
 import { ansichtErlaubt } from "../app/navigation.js";
 import { planerZustand } from "../lib/planer-oberflaeche.js";
 import { n1 } from "../lib/format.js";
-import { bereichsLageTag, besetzungEinheit, pruefenEinheit, aktiveInEinheit, bereichsEinheiten, einheitHatBedarf, einheitVon }
+import { bereichsLageTag, besetzungEinheit, pruefenEinheit, aktiveInEinheit, bereichsEinheiten, einheitHatBedarf, einheitVon,
+  einsatzEinheitAm }
   from "../../server/lib/engine/bereich.mjs";
 
 /** Kürzel aus Vor- und Nachname (zwei Buchstaben). */
@@ -307,7 +308,8 @@ export function ausgleichSpitze(m, d0, einheit = null) {
   /* Ohne alle Ist-Daten (sichtIstDaten, wie bei den Stempeln oben) wäre „höchster Wert in deiner Sicht“ nur der eigene. Gerechnet wird über die Sitzungssicht (I-2). */
   if (m.sichtIstDaten) return null;
   let spitze = null;
-  for (const p of einheit ? aktiveInEinheit(m, einheit, d0) : aktive(m, d0)) {
+  /* Auch wer im Zeitraum ausgetreten ist (Folgeauftrag zu Befund 3/4); mit Einheit (E-15) nur, wer am Tag dort eingesetzt ist. */
+  for (const p of aktiveImAusgleich(m, d0).filter((x) => !einheit || einsatzEinheitAm(m, x, d0) === einheit)) {
     if (p.imSchichtdienst === false) continue;
     const e = ausgleichPruefen(m, p, d0);
     if (!e || e.nichtVerfuegbar || typeof e.durchschnitt !== "number") continue;
