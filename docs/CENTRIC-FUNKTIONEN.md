@@ -23,15 +23,15 @@ Maßgeblich für Status und Zählung ist dieser Abschnitt; er wird aus `docs/ken
 
 <!-- KENNZAHLEN:ANFANG (erzeugt: node werkzeug/kennzahlen.mjs schreiben; nicht von Hand ändern) -->
 
-Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@c5803e6d` · Produktion `centric-dp:ba1ceff (11:49 UTC)` · Quelle `docs/kennzahlen/funktionen.json`
+Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@c5803e6d` · Produktion `centric-dp:fff3cbf8 (14:22 UTC)` · Quelle `docs/kennzahlen/funktionen.json`
 
 | Spalte | ja | teilweise | nein |
 |---|---|---|---|
-| entwickelt | 104 | 23 | 0 |
+| entwickelt | 105 | 22 | 0 |
 | live (Image und produktiv konfiguriert) | 92 | 25 | 10 |
-| live geprüft | 42 | 31 | 54 |
+| live geprüft | 43 | 30 | 54 |
 
-127 Funktionen · blockiert 66 (extern bzw. Betreiber offen 12 · entschieden, in Umsetzung 35 · interne Arbeit oder Prüfung offen 19) · fehlerhaft 0 · Funktionsfortschritt 74,6 % · Design 47/47 umgesetzt, abgenommen deckungsgleich 12 · gering 25 · Abweichung 4 · nicht vergleichbar 6 · nicht abgenommen 0 (Designfortschritt 83,8 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 77,1 %
+127 Funktionen · blockiert 66 (extern bzw. Betreiber offen 13 · entschieden, in Umsetzung 34 · interne Arbeit oder Prüfung offen 19) · fehlerhaft 0 · Funktionsfortschritt 74,9 % · Design 47/47 umgesetzt, abgenommen deckungsgleich 12 · gering 25 · Abweichung 4 · nicht vergleichbar 6 · nicht abgenommen 0 (Designfortschritt 83,8 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 77,3 %
 
 - Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.
 - Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.
@@ -41,8 +41,8 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@c5803e6d` · Produktion 
 
 | Nr | Bereich | Funktion | entwickelt | live | live geprüft | Blocker | Beleg |
 |---|---|---|---|---|---|---|---|
-| W1 | Website | Inhaltsseiten (Start, Funktionen, Branchen, Sicherheit, Über uns, Wissen, Rotation, FAQ, 404) | ja | ja | ja |  | 26/26 Dateien öffentlich byte-gleich (CENTRIC-STAND.md, Release 20261203T061831…) |
-| W2 | Website | Preise und Preisrechner | teilweise | ja | teilweise | entschieden P-1…P-7 (Betreiber 03.12.2026): Preise, Pakete, Rabatte; eine versionierte Preisquelle für Website, Rechner, Konsole und Abrechnung (W12), Website aus der Preisquelle (W4); öffentlich erst mit Rechtsfreigabe der Vertrags-/AGB-Texte, bis dahin mit Stufenhinweis | ausgeliefert byte-gleich; Rechner nicht bedient |
+| W1 | Website | Inhaltsseiten (Start, Funktionen, Branchen, Sicherheit, Über uns, Wissen, Rotation, FAQ, 404) | ja | ja | ja |  | 26/26 Dateien öffentlich byte-gleich, 14 Seiten Desktop/Mobil 200, ohne Überlauf, axe 0 (Release 20261203T152814973306027Z-3391781, Koordinator 03.12. 16:40) |
+| W2 | Website | Preise und Preisrechner | ja | ja | ja | Preise gelten öffentlich erst mit der Rechtsfreigabe der Vertrags-/AGB-Texte; bis dahin Stufenhinweis „noch nicht buchbar“ (P-1…P-7) | Release 20261203T152814973306027Z-3391781: Preise 69/159/299, Pakete 79/39/129/59, 30 Tage, 23 Kennzeichnungen; Rechner bedient (Desktop und 390 px): Stufenwahl, Standortzuschlag 49 €, Summe gekennzeichnet; axe 0; www→Hauptdomain 301/308 |
 | W3 | Website | Kontakt, Vorführung/Test anfragen | teilweise | ja | teilweise | entschieden E-10 (Betreiber 03.12.2026): Serverformular im Image, dunkel bis CENTRIC_KONTAKTFORMULAR und Postfach gesetzt sind (dce37e59, 5547e0ed) | ausgeliefert byte-gleich; Live-Prüfung W1 gegen centric-dp:d0c5345 (2026-12-03 11:21–11:29 UTC, Prüfbetrieb A, erfundene Daten, e2e/live/abnahme-d0c5345.live.mjs), E-10: Kontaktformular aus — POST/GET /api/kontakt und /api/kontakt/marke auf app.centric-dienstplanung.de und centric-dienstplanung.de je 404; Live-Prüfung W1 gegen centric-dp:ba1ceff (2026-12-03 11:55–12:00 UTC, Prüfbetrieb A, erfundene Daten, keine Mails, e2e/live/abnahme-ba1ceff.live.mjs): POST /api/kontakt und GET /api/kontakt/marke weiter 404 |
 | W4 | Website | Rechtsseiten (Impressum, Datenschutz, AGB, Barrierefreiheit) | teilweise | ja | ja | Rechtsfreigabe fehlt (WP-36, E-18) | ausgeliefert, ohne 404 |
 | W5 | Website | Website im neuen Design (Referenz) | ja | ja | teilweise |  | fcf7195 live, Instrument Sans; Referenzabgleich/vorschau.png läuft (W4) |
