@@ -235,7 +235,7 @@ export function ZweifaktorFeld({ wert, setWert, senden, F }) {
         color: F.dim, marginBottom: 7 }}>Code aus der Authenticator-App</label>
       <input id="zweifaktor" {...CODEFELD} value={wert} autoFocus
         onChange={(e) => setWert(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && senden()}
+        onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && senden()}
         placeholder="123456"
         style={{ width: "100%", padding: "13px 15px", fontSize: 17, borderRadius: "var(--v4-r-mittel)",
           border: `1px solid ${F.line}`, fontFamily: "inherit", letterSpacing: ".06em",

@@ -141,7 +141,7 @@ describe("V4-3b Speicherlage: Messung", () => {
 
   it("Feld- und ARIA-Attribute (role, aria-*, Codefeld) in Reihenfolge wie auf der Basis", () => {
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(lies(d));
+      const a = attributeIn(ohneW3Lage(d, lies(d)));   // W3-Nachtrag (u. a. IME-sicheres Enter am Codefeld) genau einmal zurück
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }

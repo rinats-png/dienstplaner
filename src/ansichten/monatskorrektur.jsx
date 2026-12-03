@@ -4,7 +4,9 @@
 import { useState } from "react";
 import { darf } from "../lib/berechtigung.js";
 import { C } from "../farben.js";
-import { monatText, KORREKTUR_ANLAESSE } from "../../server/lib/monatsabschluss.mjs";
+import { monatText, KORREKTUR_ANLAESSE, EXPORTFORMEN, UEBERTRAG_FOLGEJAHR_TEXT } from "../../server/lib/monatsabschluss.mjs";
+import { KONTO_VERALTET_TEXT } from "../lib/fachlogik.js";
+import { lohnSchalter } from "../lib/lohn-schalter.js";
 import { zeitpunktText } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
 import { Btn, Sel, Inp } from "../ui/bausteine.jsx";
@@ -17,6 +19,8 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
   const [offen, setOffen] = useState(false);
   const [anlass, setAnlass] = useState("");
   const [grund, setGrund] = useState("");
+  /* W9-Lohn 6: Exportform (Differenz oder Storno und Neubuchung) — nur mit dem Lohnschalter wählbar. */
+  const [exportform, setExportform] = useState("differenz");
   const [differenz, setDifferenz] = useState(null);
   if (!ym || !akt || !akt.monatKorrektur || !darf(sitz, "org.edit")) return null;
   const e = m.monatsabschluss && typeof m.monatsabschluss[ym] === "object" ? m.monatsabschluss[ym] : null;
@@ -27,7 +31,14 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
   const laeuft = !!kor && kor.offen === true;
   if (!exportiert && !laeuft && !revisionen.length) return null;
   const revision = Number.isInteger(e.revision) ? e.revision : 1;
-  const beginnen = async () => { const r = await akt.monatKorrektur("korrektur-beginnen", ym, { anlass, grund }); if (r && r.ok) { setOffen(false); setGrund(""); setAnlass(""); } };
+  /* W9-Lohn 7 (nur mit CENTRIC_LOHN_FOLGEMONATE vom Server gesetzt; ohne Schalter fehlen beide Angaben): Kontostand veraltet
+     und — nach dem Abschluss einer Dezember-Korrektur — „Übertrag ins Folgejahr prüfen“ aus dem letzten Abschluss. */
+  const veraltet = Array.isArray(e.kontoVeraltet) ? e.kontoVeraltet.filter((x) => x && typeof x === "object") : [];
+  const letzterAbschluss = (Array.isArray(e.verlauf) ? e.verlauf : []).filter((x) => x && x.art === "abschluss").slice(-1)[0];
+  const uebertrag = !laeuft && letzterAbschluss && letzterAbschluss.uebertragFolgejahr && typeof letzterAbschluss.uebertragFolgejahr === "object"
+    ? letzterAbschluss.uebertragFolgejahr : null;
+  const beginnen = async () => { const r = await akt.monatKorrektur("korrektur-beginnen", ym,
+    { anlass, grund, ...(lohnSchalter("storno") && exportform === "storno" ? { exportform } : {}) }); if (r && r.ok) { setOffen(false); setGrund(""); setAnlass(""); } };
   const freigeben = async () => {
     /* Erst die Differenz ansehen (der Server liefert sie mit 409), dann mit ihrer Prüfsumme freigeben. */
     const erg = await akt.monatKorrektur("korrektur-freigeben", ym, differenz ? { differenz: differenz.abdruck } : {});
@@ -44,10 +55,14 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
         <b style={{ fontSize: 13.5 }}>Korrektur nach Lohnexport — {monatText(ym)}</b>
         <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>Revision {revision}{revisionen.length ? ` · ${revisionen.length} abgelegt` : ""}</span>
         {exportiert && !offen && <Btn size="sm" onClick={() => setOffen(true)}>Korrektur beginnen</Btn>}
-        {laeuft && <span style={{ fontSize: 12.5, color: C.warn }}>Korrektur läuft seit {zeitpunktText(kor.am)} — {KORREKTUR_ANLAESSE[kor.anlass] || kor.anlass}</span>}
+        {laeuft && <span style={{ fontSize: 12.5, color: C.warn }}>Korrektur läuft seit {zeitpunktText(kor.am)} — {KORREKTUR_ANLAESSE[kor.anlass] || kor.anlass}{kor.exportform === "storno" ? ` · ${EXPORTFORMEN.storno}` : ""}</span>}
         {laeuft && <Btn size="sm" onClick={verwerfen}>Korrektur verwerfen</Btn>}
         {laeuft && <Btn size="sm" onClick={freigeben}>{differenz ? "Differenz freigeben" : "Differenz ansehen / freigeben"}</Btn>}
       </div>
+      {veraltet.length > 0 && <div data-vermerk="konto-veraltet" style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
+        {KONTO_VERALTET_TEXT}: {veraltet.map((x) => `${monatText(x.durch)} korrigiert (Revision ${x.revision})`).join(", ")} — die Korrektur dieses Monats rechnet das Konto neu.</div>}
+      {uebertrag && <div data-vermerk="uebertrag-folgejahr" style={{ fontSize: 12.5, color: C.warn, marginTop: 4, ...NUM }}>
+        {UEBERTRAG_FOLGEJAHR_TEXT}: {uebertrag.n === 1 ? "1 Person" : `${uebertrag.n} Personen`} (Δ {uebertrag.summe > 0 ? "+" : ""}{String(uebertrag.summe).replace(".", ",")} h) — Übertrag im Januar pflegen.</div>}
       {laeuft && kor.freigabe && <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>
         Freigegeben von {kor.freigabe.wer && kor.freigabe.wer.name ? kor.freigabe.wer.name : "einer zweiten Person"} ({kor.freigabe.n} Lohnzeilen) — gilt nur für den jetzigen Stand.</div>}
       {differenz && (
@@ -67,6 +82,9 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
             <option value="">— Anlass wählen —</option>
             {Object.entries(KORREKTUR_ANLAESSE).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
           </Sel>
+          {lohnSchalter("storno") && <Sel value={exportform} aria-label="Exportform der Korrektur" onChange={(x) => setExportform(x.target.value)}>
+            {Object.entries(EXPORTFORMEN).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+          </Sel>}
           <Inp value={grund} onChange={(x) => setGrund(x.target.value)} aria-label="Grund der Korrektur" placeholder="Grund (mindestens 10 Zeichen)" style={{ flex: 1, minWidth: 240 }} />
           <Btn size="sm" kind="primary" disabled={!anlass || grund.trim().length < 10} onClick={beginnen}>Korrektur beginnen</Btn>
           <Btn size="sm" onClick={() => setOffen(false)}>Abbrechen</Btn>

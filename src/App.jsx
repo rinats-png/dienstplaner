@@ -249,7 +249,7 @@ import { Anmeldung } from "./ansichten/anmeldung.jsx";
 import { Assistent2 } from "./ansichten/assistent2.jsx";
 import { Ablaufansicht, Einfuehrung } from "./ansichten/ablauf.jsx";
 import { AntraegeGeteilt } from "./ansichten/antraegegeteilt.jsx";
-import { Monatsplan } from "./ansichten/monatsplan.jsx";
+import { Monatsplan } from "./ansichten/monatsplan.jsx"; import { EntwurfAnsicht } from "./komponenten/entwurfsansicht.jsx";
 import { Dienstarten } from "./ansichten/dienstarten.jsx";
 import { Konfliktfenster, NichtGespeichert, Offlineleiste, verwerfenMitRueckfrage } from "./ansichten/speicherlage.jsx";
 import { Teilkonfliktfenster, TeilwegLeiste, teilSichern } from "./ansichten/teilkonflikt.jsx";
@@ -1637,7 +1637,7 @@ function AppInnen() {
       ...aktionenZeiterfassung(aktKontext),
       ...aktionenBranchen(aktKontext),
       ...aktionenAssistenz(aktKontext),
-      ...aktionenAusgaben(aktKontext),
+      ...aktionenAusgaben(aktKontext), entwurfKontext: () => aktKontext, /* P18-10: Kontext der EntwurfAnsicht (Monatsplan) */
     };
   }, [melde, ym, sitz]);
 
@@ -1969,7 +1969,7 @@ function AppInnen() {
             {aktiveView === "meine" && <MeineSchichten sitz={sitz} akt={akt} ym={ym} />}
             {aktiveView === "lage" && <Lagebild sitz={sitz} oeffneTag={setTag} akt={akt} />}
             {aktiveView === "plan" && <Monatsplan sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} akt={akt} schmal={schmal}
-              standortId={standortId} setStandortId={setStandortId} />}
+              standortId={standortId} setStandortId={setStandortId} entwurf={<EntwurfAnsicht sitz={sitz} ym={ym} kontext={akt.entwurfKontext()} />} />}
             {aktiveView === "einsatz" && <Einsatzplan sitz={sitz} ym={ym} setYm={setYm} akt={akt} oeffnePerson={setPerson} />}
             {aktiveView === "folge" && <Schichtfolge sitz={sitz} akt={akt} />}
             {aktiveView === "dienste" && <Dienstarten sitz={sitz} akt={akt} />}

@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useMemo } from "react";
-import { datevSaetze, freezeZeilen, ohneZeilenText, KONTOSTAND_TEXT } from "../lib/fachlogik.js";
+import { datevSaetze, freezeZeilen, ohneZeilenText, mehrarbeitText } from "../lib/fachlogik.js";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { KpiRow, Kpi, Card, CardHead, Btn } from "../ui/bausteine.jsx";
 import { MON } from "../lib/datum.js";
@@ -8,8 +8,11 @@ import { C } from "../farben.js";
 import { zahl, n2 } from "../lib/format.js";
 
 import { NUM } from "../ui/thema.js";
-import { mehrarbeitNr } from "../lib/fachlogik.js";
+import { mehrarbeitNr, zuschlagsbasisFuer } from "../lib/fachlogik.js";
 import { ZUSCHLAGSBASIS_HINWEIS } from "../../server/lib/monatsabschluss.mjs";
+import { zuschlagsbasisZeilen } from "../../server/lib/zuschlagsbasis.mjs";
+import { LohnartenEditor, ZuschlagsbasisEditor } from "../komponenten/lohnvorbereitung.jsx";
+import { darf } from "../lib/berechtigung.js";
 
 
 
@@ -72,6 +75,9 @@ export function Lohnausgabe({ sitz, ym, akt }) {
           <Btn size="sm" kind="primary" onClick={() => akt.exportDATEV(ym)}>Als CSV ausgeben</Btn>
         </div>}>Summen je Lohnart</CardHead>
         <div style={{ padding: "10px 20px 0", fontSize: 13, color: C.warn, fontWeight: 600 }}>{ZUSCHLAGSBASIS_HINWEIS}</div>
+        {/* W9-Lohn 4 / W10 I-q: abweichende Zuschlagsbasis je Art mit der Annahme zur Lage der Pause (wie das Blatt). */}
+        {zuschlagsbasisZeilen(zuschlagsbasisFuer(m, ym)).map((z) => (
+          <div key={z} style={{ padding: "4px 20px 0", fontSize: 12.5, color: C.dim }}>Zuschlagsbasis {z}</div>))}
         {nachLohnart.length === 0 ? (
           <div style={{ padding: "18px 20px", fontSize: 13.5, color: C.dim, lineHeight: 1.6 }}>
             Für diesen Monat fällt nichts an, was auf eine eigene Lohnart gehört. Zuschläge
@@ -107,7 +113,7 @@ export function Lohnausgabe({ sitz, ym, akt }) {
           übernimmt. Vor dem ersten Lauf einmal mit der Lohnbuchhaltung abstimmen, welche
           Lohnartennummern dort geführt werden — sie lassen sich je Betrieb anpassen.
           <div style={{ marginTop: 8 }}>
-            <b style={{ color: C.text }}>Lohnart {maNr}</b>: {KONTOSTAND_TEXT}
+            <b style={{ color: C.text }}>Lohnart {maNr}</b>: {mehrarbeitText(m, ym)}
           </div>
           <div style={{ marginTop: 8 }}>
             <b style={{ color: C.text }}>Das Blatt zum Gegenlesen</b> enthält dieselben Zahlen als
@@ -120,5 +126,8 @@ export function Lohnausgabe({ sitz, ym, akt }) {
           </div>
         </div>
       </Card>
+      {/* W9-Lohn 2: nur mit Schalter und für die Leitung (org.edit), sonst nichts. */}
+      <LohnartenEditor key={m.id} m={m} akt={akt} darf={darf(sitz, "org.edit")} />
+      <ZuschlagsbasisEditor key={`zb-${m.id}`} m={m} akt={akt} darf={darf(sitz, "org.edit")} />
     </div>);
 }

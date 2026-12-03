@@ -69,7 +69,7 @@
 
 import { loeschStichtag } from "./stempelintegritaet.mjs";
 import { IST_EINGEFROREN, istEinfrieren, istAbweichungen, zuschlagAbweichungen, FREEZE_SCHEMA, freezeStatus, datevAusFreeze, datevHinweise,
-  ohneEintrittPrueffaelle, OHNE_EINTRITT_TEXT } from "./isteinfrieren.mjs";
+  ohneEintrittPrueffaelle, OHNE_EINTRITT_TEXT, abschlussLuecken } from "./isteinfrieren.mjs";
 import { abschlussPersonenRaeumen } from "./aufbewahrung.mjs";
 import { ketteAn } from "./kette.mjs";
 
@@ -196,6 +196,9 @@ export const KORREKTUR_ANLAESSE = Object.freeze({
   gesetzlich: "Gesetzlich erforderliche Berichtigung",
   sonstiges: "Sonstiges (siehe Begründung)",
 });
+/** W9-Lohn 6: Exportformen des Korrekturexports. „differenz“ (Vorgabe, wie bisher) oder „storno“ (Storno und Neubuchung,
+    nur mit CENTRIC_LOHN_STORNO). Keine DATEV-Vorgabe — nur die Form der Zeilen. */
+export const EXPORTFORMEN = Object.freeze({ differenz: "Differenzkorrektur", storno: "Storno und Neubuchung" });
 /** Höchstens so viele abgelegte Revisionen je Monat (Größe des Bestands). */
 export const REVISIONEN_MAX = 50;
 /** Speicherschutz: höchstens so viele Mitwirkende je Korrekturrevision werden einzeln vermerkt. Darüber (autorenVoll) können die
@@ -424,12 +427,12 @@ const werForm = (w) => ({ personId: w && w.personId !== undefined ? w.personId :
  * Einen vergangenen Monat abschließen.
  * @param {any} m gespeicherter Betrieb
  * @param {{monat?: string, grund?: string, trotzPrueffaellen?: boolean}} r
- * @param {{vorschau?: boolean}} [opt]  NUR intern (korrekturFreigeben) — nie aus dem Rumpf einer Anfrage
+ * @param {{vorschau?: boolean, freigabeBerechtigte?: string[], folgemonate?: boolean}} [opt]  NUR intern (korrekturFreigeben) — nie aus dem Rumpf einer Anfrage
  * @param {{personId: any, name?: string|null, rolle?: string|null}} wer
  * @param {Date} jetzt
  * @param {string} id Kennung des Verlaufseintrags
  * @param {string} heute "JJJJ-MM-TT" (Berlin)
- * @returns {{status: number, grund: string, code?: string, offen?: object, differenz?: object} | {mandant: object, eintrag: object, ereignis: object, differenz?: {abdruck: string, n: number, summe: number}, differenzZeilen?: any[]}}
+ * @returns {{status: number, grund: string, code?: string, offen?: object, differenz?: object} | {mandant: object, eintrag: object, ereignis: object, differenz?: {abdruck: string, n: number, summe: number}, differenzZeilen?: any[], hinweise?: string[]}}
  */
 export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
   const monat = r && r.monat;
@@ -480,6 +483,10 @@ export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
      ein erneutes Abschließen nach dem Wiederöffnen ist ein anderer Stand, auch bei gleicher Prüfsumme. */
   const eintrag = { ...(alt || {}), abgeschlossen: true, am: ereignis.am, wer: ereignis.wer, abdruck, stand: id,
     schema: FREEZE_SCHEMA, revision: Number.isInteger(alt && alt.revision) ? alt.revision : 1, verlauf: [...verlauf, ereignis] };
+  /* W9-Lohn 5 / W10 M-15: die Freigabeberechtigten zum Abschluss (nur mit dem Schalter übergeben) — Grundlage des
+     Ausnahmewegs „ohne zweite Freigabe“. Ohne Übergabe keine (auch keine alte) Liste. */
+  if (Array.isArray(opt && opt.freigabeBerechtigte)) eintrag.freigabeBerechtigte = opt.freigabeBerechtigte.map(String);
+  else delete eintrag.freigabeBerechtigte;
   const mandantNeu = { ...mitIst, [ABSCHLUSS_FELD]: { ...(objekt(m[ABSCHLUSS_FELD]) ? m[ABSCHLUSS_FELD] : {}), [monat]: eintrag } };
   /* Korrekturrevision (WP-16c): Differenz der Lohnzeilen zur exportierten Revision. Lohnrelevant (nicht leer) ⇒ der Abschluss
      braucht die Freigabe einer zweiten Person für genau diese Differenz und diesen Ist-Stand; ohne sie wird nichts geschlossen. */
@@ -498,9 +505,87 @@ export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
     ereignis.differenz = differenz;
     eintrag.korrektur = { ...kor, offen: false, verworfen: false, geschlossenAm: ereignis.am, differenz,
       ...(differenz.n > 0 && !vorschau ? { freigabe: kor.freigabe } : {}) };
-    return { ereignis, eintrag, differenz, mandant: mandantNeu, ...(vorschau ? { differenzZeilen: ex.zeilen } : {}) };
+    if (vorschau) return { ereignis, eintrag, differenz, mandant: mandantNeu, differenzZeilen: ex.zeilen };
+    /* W9-Lohn 7: Die eigene Korrektur rechnet das Konto dieses Monats neu — ein Vermerk „Kontostand veraltet“ entfällt
+       (der Verlauf behält ihn und hält das Entfallen fest). */
+    if (Array.isArray(eintrag.kontoVeraltet)) {
+      eintrag.verlauf = [...eintrag.verlauf, { id: `${id}-konto`, art: "konto-neu-gerechnet", am: ereignis.am, wer: ereignis.wer,
+        revision: eintrag.revision, durch: eintrag.kontoVeraltet.map((x) => x.durch) }];
+      delete eintrag.kontoVeraltet;
+    }
+    /* W9-Lohn 7 Nachtrag: Korrektur eines Dezembers mit Kontodifferenz — das Konto läuft nicht über den Jahreswechsel
+       (Übertrag wird gepflegt), deshalb nur ein nicht sperrender Hinweis je Person, kein Vermerk am Januar. */
+    const uebertrag = opt.folgemonate === true ? uebertragFolgejahr(mandantNeu, monat, alt) : [];
+    if (uebertrag.length) ereignis.uebertragFolgejahr = { n: uebertrag.length, summe: rund2(uebertrag.reduce((a, x) => a + x.delta, 0)) };
+    const mitFolge = opt.folgemonate === true && differenz.n > 0 ? folgemonateKennzeichnen(mandantNeu, monat, eintrag.revision, ereignis) : mandantNeu;
+    return { ereignis, eintrag, differenz, mandant: mitFolge, ...(uebertrag.length ? { hinweise: uebertrag.map((x) => x.text) } : {}) };
   }
   return { ereignis, eintrag, mandant: mandantNeu };
+}
+
+/**
+ * W9-Lohn 7: Nach einer lohnrelevanten Korrektur von `monat` die schon exportierten Folgemonate desselben Kalenderjahrs
+ * (das Konto rechnet ab Januar) mit Mehrarbeit als Kontostand kennzeichnen. Zuwachs-Monate (Ist − Soll des Monats) hängen
+ * nicht am korrigierten Monat. Nichts wird umgerechnet: Der Vermerk sagt nur, dass der exportierte Kontostand nicht mehr
+ * stimmt; die Korrekturrevision des Folgemonats rechnet neu.
+ */
+function folgemonateKennzeichnen(m, monat, revision, ereignis) {
+  const alle = objekt(m[ABSCHLUSS_FELD]) ? m[ABSCHLUSS_FELD] : {};
+  const fz = objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {};
+  const neu = { ...alle };
+  for (const [k, e] of Object.entries(alle)) {
+    if (!MONAT.test(k) || !(k > monat) || k.slice(0, 4) !== String(monat).slice(0, 4)) continue;
+    if (!objekt(e) || e.abgeschlossen !== true || !objekt(e.lohnexport)) continue;
+    const b = fz[`*|${k}`];
+    if (objekt(b) && objekt(b.la) && objekt(b.la.mehrarbeit) && b.la.mehrarbeit.form === "zuwachs") continue;
+    const vermerk = { durch: monat, revision, am: ereignis.am };
+    const bisher = Array.isArray(e.kontoVeraltet) ? e.kontoVeraltet.filter((x) => !(objekt(x) && x.durch === monat)) : [];
+    const verlauf = Array.isArray(e.verlauf) ? e.verlauf : [];
+    neu[k] = { ...e, kontoVeraltet: [...bisher, vermerk],
+      verlauf: [...verlauf, { id: `${ereignis.id}-${k}`, art: "konto-veraltet", am: ereignis.am, wer: ereignis.wer, durch: monat, revision }] };
+  }
+  return { ...m, [ABSCHLUSS_FELD]: neu };
+}
+
+/** Kontostände (k) je Person aus dem Freeze eines Monats; nur rechenbare. */
+function kontenDesMonats(m, monat) {
+  const w = objekt(m && m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {};
+  const aus = {};
+  for (const [k, e] of Object.entries(w)) {
+    const [pid, mon] = String(k).split("|");
+    if (mon === monat && pid !== "*" && objekt(e) && Number.isFinite(e.k)) aus[pid] = e.k;
+  }
+  return aus;
+}
+export const UEBERTRAG_FOLGEJAHR_TEXT = "Übertrag ins Folgejahr prüfen";
+/** Personen, deren Kontostand zum Dezemberende sich mit der Korrektur geändert hat: Δ in Stunden und Hinweistext. */
+function uebertragFolgejahr(m, monat, alt) {
+  if (String(monat).slice(5, 7) !== "12") return [];
+  const rev = alt && Array.isArray(alt.revisionen) && alt.revisionen.length ? alt.revisionen[alt.revisionen.length - 1] : null;
+  if (!rev || !objekt(rev.konten)) return [];
+  const neu = kontenDesMonats(m, monat);
+  const w = objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {};
+  const aus = [];
+  for (const [pid, vorher] of Object.entries(rev.konten)) {
+    if (!Number.isFinite(neu[pid])) continue;
+    const delta = rund2(neu[pid] - Number(vorher));
+    if (Math.abs(delta) < 0.01) continue;
+    const e = w[`${pid}|${monat}`];
+    const nm = objekt(e) && Array.isArray(e.nm) ? e.nm : [pid, null, null];
+    const name = [nm[2], nm[1]].filter(Boolean).join(" ") || String(nm[0]);
+    const d = `${delta > 0 ? "+" : ""}${String(delta).replace(".", ",")}`;
+    aus.push({ pid, delta, text: `${name} (${nm[0]}): ${UEBERTRAG_FOLGEJAHR_TEXT} (Δ ${d} h)` });
+  }
+  return aus;
+}
+
+/** W9-Lohn 7: die gekennzeichneten Folgemonate, aufsteigend. */
+export function veralteteFolgemonate(m) {
+  const alle = objekt(m && m[ABSCHLUSS_FELD]) ? m[ABSCHLUSS_FELD] : {};
+  return Object.entries(alle)
+    .filter(([k, e]) => MONAT.test(k) && objekt(e) && Array.isArray(e.kontoVeraltet) && e.kontoVeraltet.length)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([monat, e]) => ({ monat, durch: e.kontoVeraltet }));
 }
 
 /** Eine Sammlung „personId|JJJJ-MM-TT" ohne die Einträge eines Monats. */
@@ -537,8 +622,9 @@ export function wiederoeffnen(m, r, wer, jetzt, id) {
      hätten andere Zuschläge (W10 L-11; etwa gestempelte geteilte Dienste ab Rechenstand 4) — ohne Namen. */
   const ereignis = { id, art: "wiederoeffnung", am: jetzt.toISOString(), wer: werForm(wer), grund, abdruck,
     abdruckGleich: abdruck === alt.abdruck, istNeu: istAbweichungen(m, monat), zuschlagNeu: zuschlagAbweichungen(m, monat) };
-  const { abdruck: _weg, stand: _stand, ...rest } = alt;
-  void _weg; void _stand;
+  /* W9-Lohn 5: eine Freigabe des ersten Lohnexports gilt nach dem Wiederöffnen nicht mehr. */
+  const { abdruck: _weg, stand: _stand, exportFreigabe: _fg, ...rest } = alt;
+  void _weg; void _stand; void _fg;
   /* Eine geschlossene, noch nicht exportierte Korrekturrevision (WP-16c) wird wieder offen — die Freigabe gilt nicht mehr. */
   const korrektur = objekt(alt.korrektur) ? { korrektur: { ...alt.korrektur, offen: true, freigabe: null, differenz: null } } : {};
   const eintrag = { ...rest, ...korrektur, abgeschlossen: false, am: ereignis.am, wer: ereignis.wer, verlauf: [...verlauf, ereignis] };
@@ -555,7 +641,20 @@ export function wiederoeffnen(m, r, wer, jetzt, id) {
  * mit trotzVormonat: true, vormonatKategorie (VORMONAT_KATEGORIEN) und vormonatGrund (Nachtrag vierter Review A-1).
  * @returns {{status: number, grund: string, code?: string, vormonate?: {offen: string[], geaendert: string[]}} | {mandant: object, eintrag: object, ereignis: object}}
  */
-export function lohnexportBestaetigen(m, r, wer, jetzt, id) {
+/** W9-Lohn 5: Codes der zweiten Freigabe beim ersten Lohnexport (Schalter CENTRIC_LOHN_ZWEITE_FREIGABE). */
+export const ZWEITE_FREIGABE_FEHLT = "ZWEITE_FREIGABE_FEHLT";
+export const ZWEITE_FREIGABE_SELBST = "ZWEITE_FREIGABE_SELBST";
+/** Ausnahmeweg verlangt, aber im Betrieb gibt es mehr als eine freigabeberechtigte Person (oder die bestätigende ist es nicht). */
+export const ZWEITE_FREIGABE_MOEGLICH = "ZWEITE_FREIGABE_MOEGLICH";
+/** Pflichtbegründung des Ausnahmewegs „ohne zweite Freigabe“ (Zeichen). */
+export const OHNE_ZWEITE_FREIGABE_GRUND = Object.freeze({ min: 20, max: 500 });
+
+/**
+ * Die Prüfungen vor Freigabe und Bestätigung des Lohnexports: Monat abgeschlossen, noch nicht exportiert, reproduzierbar,
+ * Prüfsumme unverändert, und der übermittelte Stand ist genau der heutige (Abdruck, Abschluss, Revision, Zeilen).
+ * Rückgabe: Absage oder { monat, alt, verlauf, abdruck, revision, ex, zeilen, zeilenAbdruck }.
+ */
+function exportStandGeprueft(m, r) {
   const monat = r && r.monat;
   { const mf = monatEingangFehler(monat, "anlegen"); if (mf) return mf; }
   const alt = abschlussEintrag(m, monat);
@@ -590,6 +689,70 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id) {
   if (x.abdruck !== alt.abdruck || String(x.stand) !== String(alt.stand) || Number(x.revision ?? 1) !== revision || x.zeilen !== zeilenAbdruck)
     return { status: 409, code: EXPORTSTAND_ABWEICHEND,
       grund: `Die ausgegebene Datei gehört nicht zum heutigen Abschluss von ${monatText(monat)} (Prüfsumme, Abschluss, Revision oder Zeilen weichen ab). Nichts bestätigt — bitte die Lohnausgabe neu erzeugen und prüfen.` };
+  return { monat, alt, verlauf, abdruck, revision, ex, zeilen, zeilenAbdruck };
+}
+
+/**
+ * W9-Lohn 5: Den ausgegebenen Stand des ersten Lohnexports (Revision 1) freigeben — erste Person. Bestätigen muss dann
+ * eine andere Person (lohnexportBestaetigen mit zweiteFreigabe). Gebunden an Abdruck, Abschluss, Revision und Zeilen;
+ * Wiederöffnen verwirft die Freigabe. Ab Revision 2 gilt die Freigabe der Korrektur (korrekturFreigeben).
+ */
+export function lohnexportFreigeben(m, r, wer, jetzt, id) {
+  const g = exportStandGeprueft(m, r);
+  if ("status" in g) return g;
+  const { monat, alt, verlauf, abdruck, revision, zeilen, zeilenAbdruck } = g;
+  if (revision !== 1)
+    return { status: 409, grund: `Für ${monatText(monat)} läuft ein Korrekturexport — ihn gibt die zweite Person in der Korrektur frei.` };
+  const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
+  if (ich === null)
+    return { status: 403, code: ZWEITE_FREIGABE_SELBST, grund: "Die Freigabe gibt eine erkennbare Person — dieser Zugang hat keine Personenkennung." };
+  const fg = objekt(alt.exportFreigabe) ? alt.exportFreigabe : null;
+  if (fg && fg.abdruck === abdruck && String(fg.stand) === String(alt.stand) && fg.zeilen === zeilenAbdruck)
+    return { status: 409, grund: `Der Lohnexport für ${monatText(monat)} ist schon freigegeben — bestätigen muss eine andere Person.` };
+  const ereignis = { id, art: "lohnexport-freigabe", am: jetzt.toISOString(), wer: werForm(wer), abdruck, revision, stand: alt.stand,
+    zeilen: zeilenAbdruck, n: zeilen.length };
+  const eintrag = { ...alt, exportFreigabe: { am: ereignis.am, wer: ereignis.wer, abdruck, revision, stand: alt.stand, zeilen: zeilenAbdruck },
+    verlauf: [...verlauf, ereignis] };
+  return { ereignis, eintrag, mandant: { ...m, [ABSCHLUSS_FELD]: { ...m[ABSCHLUSS_FELD], [monat]: eintrag } } };
+}
+
+/**
+ * Den Lohnexport eines abgeschlossenen Monats bestätigen — siehe oben. W9-Lohn 5: mit `opt.zweiteFreigabe` braucht der
+ * erste Export (Revision 1) die passende Freigabe einer ANDEREN Person (lohnexportFreigeben).
+ * Ausnahmeweg (§5, Koordination): Ist `wer` laut der beim Abschluss festgehaltenen Liste `freigabeBerechtigte` (vom
+ * Server gezählt: org.edit, nicht ausgetreten, nicht anonymisiert; W10 M-15) die EINZIGE freigabeberechtigte Person, bestätigt sie selbst — nur mit
+ * `ohneZweiteFreigabe: true` und einer Begründung (OHNE_ZWEITE_FREIGABE_GRUND); Vermerk am Export und im Verlauf.
+ * @param {{zweiteFreigabe?: boolean}} [opt]
+ */
+export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
+  const g = exportStandGeprueft(m, r);
+  if ("status" in g) return g;
+  const { monat, alt, verlauf, abdruck, revision, ex, zeilen, zeilenAbdruck } = g;
+  const x = r || {};
+  let freigabe = null, ohneZweite = null;
+  if (opt.zweiteFreigabe === true && revision === 1 && x.ohneZweiteFreigabe === true) {
+    const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
+    /* W10 M-15: gezählt wird gegen die beim Abschluss festgehaltene Liste — ein Austritt oder eine Anonymisierung danach
+       zählt nicht; ohne Liste (Abschluss vor dem Schalter) kein Ausnahmeweg. */
+    const liste = Array.isArray(alt.freigabeBerechtigte) ? alt.freigabeBerechtigte.map(String) : [];
+    if (ich === null || liste.length !== 1 || liste[0] !== ich)
+      return { status: 409, code: ZWEITE_FREIGABE_MOEGLICH,
+        grund: "Ohne zweite Freigabe bestätigt nur die einzige freigabeberechtigte Person des Betriebs. Hier gibt es eine weitere — bitte von ihr freigeben lassen." };
+    const g = typeof x.ohneZweiteFreigabeGrund === "string" ? x.ohneZweiteFreigabeGrund.trim() : "";
+    if (g.length < OHNE_ZWEITE_FREIGABE_GRUND.min || g.length > OHNE_ZWEITE_FREIGABE_GRUND.max)
+      return { status: 422, grund: `Ohne zweite Freigabe braucht die Bestätigung eine Begründung (${OHNE_ZWEITE_FREIGABE_GRUND.min}–${OHNE_ZWEITE_FREIGABE_GRUND.max} Zeichen).` };
+    ohneZweite = { grund: g };
+  } else if (opt.zweiteFreigabe === true && revision === 1) {
+    const fg = objekt(alt.exportFreigabe) ? alt.exportFreigabe : null;
+    if (!fg || fg.abdruck !== abdruck || String(fg.stand) !== String(alt.stand) || fg.zeilen !== zeilenAbdruck)
+      return { status: 409, code: ZWEITE_FREIGABE_FEHLT,
+        grund: `Den ersten Lohnexport für ${monatText(monat)} gibt zuerst eine Person frei, bestätigt wird er von einer zweiten (genau dieser Stand).` };
+    const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
+    const erste = fg.wer && fg.wer.personId !== undefined && fg.wer.personId !== null ? String(fg.wer.personId) : null;
+    if (ich === null || erste === null || ich === erste)
+      return { status: 409, code: ZWEITE_FREIGABE_SELBST, grund: "Bestätigen muss eine andere Person als die, die freigegeben hat." };
+    freigabe = { am: fg.am, wer: fg.wer };
+  }
   /* Vormonate (WP-16, Nachtrag vierter Review A-1/A-2): Das Konto im Freeze rechnet mit den Vormonaten des Jahres, wie
      sie beim Abschluss waren. Ist einer offen (oder war es beim Abschluss) oder seitdem wiederöffnet und neu
      abgeschlossen, ist die Mehrarbeit vorläufig oder veraltet — bestätigt wird dann nur ausdrücklich: trotzVormonat
@@ -614,11 +777,18 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id) {
       return { status: 422, grund: `Die Begründung braucht ${WIEDEROEFFNEN_GRUND_MIN}–${ABSCHLUSS_GRUND_MAX} Zeichen.` };
     trotzVormonat = { kategorie, offen: vormonate.offen, geaendert: vormonate.geaendert };
   }
-  const ereignis = { id, art: "lohnexport", am: jetzt.toISOString(), wer: werForm(wer), abdruck, revision, stand: alt.stand,
+  /* W10 I-s: die bei korrektur-beginnen festgehaltene Form dieser Revision (nur wenn festgehalten). */
+  const formDerRevision = ex.korrekturZu !== null && objekt(alt.korrektur) && alt.korrektur.vonRevision === ex.korrekturZu
+    && typeof alt.korrektur.exportform === "string" ? alt.korrektur.exportform : null;
+  const ereignis = { id, art: "lohnexport", ...(freigabe ? { freigabe } : {}), ...(ohneZweite ? { ohneZweiteFreigabe: ohneZweite } : {}), am: jetzt.toISOString(), wer: werForm(wer), abdruck, revision, stand: alt.stand,
     zeilen: zeilenAbdruck, n: zeilen.length, ...(ex.korrekturZu !== null ? { korrekturZu: ex.korrekturZu } : {}),
+    ...(formDerRevision ? { exportform: formDerRevision } : {}),
     ...(trotzVormonat ? { grund: vormonatGrund, trotzVormonat } : {}) };
-  const eintrag = { ...alt, revision, lohnexport: { am: ereignis.am, wer: ereignis.wer, abdruck, revision, stand: alt.stand,
+  const { exportFreigabe: _fg, ...altOhne } = alt; // eslint-disable-line no-unused-vars
+  const eintrag = { ...(freigabe ? altOhne : alt), revision, lohnexport: { am: ereignis.am, wer: ereignis.wer, ...(freigabe ? { freigabe } : {}),
+    ...(ohneZweite ? { ohneZweiteFreigabe: true } : {}), abdruck, revision, stand: alt.stand,
     zeilen: zeilenAbdruck, n: zeilen.length, ...(ex.korrekturZu !== null ? { korrekturZu: ex.korrekturZu } : {}),
+    ...(ex.exportform ? { exportform: ex.exportform } : {}),
     ...(trotzVormonat ? { trotzVormonat } : {}) }, verlauf: [...verlauf, ereignis] };
   return { ereignis, eintrag, mandant: { ...m, [ABSCHLUSS_FELD]: { ...m[ABSCHLUSS_FELD], [monat]: eintrag } } };
 }
@@ -678,10 +848,37 @@ function zeilenDifferenz(basis, neu, m, mon, revision) {
 }
 
 /**
+ * W9-Lohn 6: Storno und Neubuchung. Je Person mit Netto-Differenz (zeilenDifferenz) alle Zeilen der abgelegten Revision
+ * negiert („Storno Rn zu Rm“) und alle Zeilen des neuen Stands („Neubuchung Rn“). Ohne Netto-Differenz keine Zeile; die
+ * Netto-Summe je Person und Lohnart ist dieselbe wie bei der Differenzform.
+ */
+function stornoNeubuchung(basis, neu, m, mon, revision) {
+  const betroffen = new Set(zeilenDifferenz(basis, neu, m, mon, revision).map((z) => String(z.personalnummer)));
+  if (!betroffen.size) return [];
+  const bez = objekt(basis.bez) ? basis.bez : {};
+  const stamm = new Map((Array.isArray(m && m.personen) ? m.personen : []).map((p) => [String(p && (p.personalnummer || p.id)), p]));
+  const namen = new Map((Array.isArray(neu) ? neu : []).map((z) => [String(z.personalnummer), [z.nachname ?? null, z.vorname ?? null]]));
+  const aus = [];
+  for (const z of Array.isArray(basis.zeilen) ? basis.zeilen : []) {
+    if (!Array.isArray(z) || !betroffen.has(String(z[0]))) continue;
+    const st = rund2(-(Number(z[2]) || 0));
+    if (Math.abs(st) < 0.01) continue;
+    const p = stamm.get(String(z[0]));
+    const [nach, vor] = namen.get(String(z[0])) || [p ? p.nachname ?? null : null, p ? p.vorname ?? null : null];
+    aus.push({ personalnummer: String(z[0]), nachname: nach, vorname: vor, lohnart: String(z[1]),
+      bezeichnung: `Storno R${revision} zu R${basis.revision}: ${bez[z[1]] ?? ""}`, stunden: st, monat: mon });
+  }
+  for (const z of Array.isArray(neu) ? neu : []) {
+    if (betroffen.has(String(z.personalnummer))) aus.push({ ...z, bezeichnung: `Neubuchung R${revision}: ${z.bezeichnung ?? ""}` });
+  }
+  return aus.sort(datevReihenfolge);
+}
+
+/**
  * Die Zeilen, die für den Monat ausgegeben werden: Revision 1 die vollen Lohnzeilen aus dem Freeze; ab Revision 2 nur
  * die Differenz zur zuletzt exportierten Revision (Korrekturexport). Server (Bestätigen) und Oberfläche (Datei) rechnen
  * mit dieser einen Funktion.
- * @returns {{zeilen: any[], revision: number, korrekturZu: number|null}}
+ * @returns {{zeilen: any[], revision: number, korrekturZu: number|null, exportform?: string}}
  */
 export function exportZeilenFuer(m, mon) {
   const e = abschlussEintrag(m, mon);
@@ -689,6 +886,10 @@ export function exportZeilenFuer(m, mon) {
   const revision = e && Number.isInteger(e.revision) ? e.revision : 1;
   const basis = e && Array.isArray(e.revisionen) && e.revisionen.length ? e.revisionen[e.revisionen.length - 1] : null;
   if (!basis || revision <= 1 || !Number.isInteger(basis.revision)) return { zeilen: voll, revision, korrekturZu: null };
+  /* W9-Lohn 6: die bei korrektur-beginnen gewählte Form dieser Revision (eingefroren; ohne Wahl die Differenz). */
+  const kor = objekt(e.korrektur) && e.korrektur.vonRevision === basis.revision ? e.korrektur : null;
+  if (kor && kor.exportform === "storno")
+    return { zeilen: stornoNeubuchung(basis, voll, m, mon, revision), revision, korrekturZu: basis.revision, exportform: "storno" };
   return { zeilen: zeilenDifferenz(basis, voll, m, mon, revision), revision, korrekturZu: basis.revision };
 }
 
@@ -701,10 +902,12 @@ const differenzKurz = (zeilen) => ({ abdruck: datevZeilenAbdruck(zeilen), n: zei
  * Legt die exportierte Revision unverändert ab, verwirft das Freeze (wie beim Wiederöffnen) und öffnet den Monat für
  * Korrekturen. Es gibt keine Frist: maßgeblich ist der Exportstatus.
  * @param {any} m
- * @param {{monat?: string, grund?: string, anlass?: string}} r
+ * @param {{monat?: string, grund?: string, anlass?: string, exportform?: unknown}} r
+ * @param {{storno?: boolean, konten?: boolean}} [opt]  W9-Lohn 6: Storno und Neubuchung erlaubt (Schalter); W9-Lohn 7: Kontostände
+ *   des Dezembers festhalten (Schalter CENTRIC_LOHN_FOLGEMONATE)
  * @returns {{status: number, grund: string, code?: string} | {mandant: object, eintrag: object, ereignis: object}}
  */
-export function korrekturBeginnen(m, r, wer, jetzt, id) {
+export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
   const monat = r && r.monat;
   { const mf = monatEingangFehler(monat, "oeffnen"); if (mf) return mf; }
   const grund = typeof (r && r.grund) === "string" ? r.grund.trim() : "";
@@ -713,6 +916,12 @@ export function korrekturBeginnen(m, r, wer, jetzt, id) {
   const anlass = typeof (r && r.anlass) === "string" ? r.anlass : "";
   if (!Object.prototype.hasOwnProperty.call(KORREKTUR_ANLAESSE, anlass))
     return { status: 422, grund: `Bitte einen Anlass wählen (${Object.keys(KORREKTUR_ANLAESSE).join(", ")}).` };
+  /* W9-Lohn 6: Exportform — ohne Angabe die Differenz; „storno“ nur mit dem Schalter (opt.storno). */
+  const exportform = r && r.exportform !== undefined && r.exportform !== null ? r.exportform : "differenz";
+  if (typeof exportform !== "string" || !Object.prototype.hasOwnProperty.call(EXPORTFORMEN, exportform))
+    return { status: 422, grund: `Unbekannte Exportform (${Object.keys(EXPORTFORMEN).join(", ")}).` };
+  if (exportform === "storno" && opt.storno !== true)
+    return { status: 422, grund: "Storno und Neubuchung sind in dieser Version nicht freigeschaltet. Bitte die Differenzkorrektur wählen." };
   /* Fail-closed wie bei der Freigabe: Wer beginnt, muss als Person erkennbar sein (sonst ließe sich die Zweitperson-Regel umgehen). */
   if (!wer || wer.personId === undefined || wer.personId === null || String(wer.personId) === "")
     return { status: 403, code: "KORREKTUR_PERSON_NOETIG", grund: "Eine Korrektur nach dem Lohnexport beginnt eine erkennbare Person — dieser Zugang ist keiner Person zugeordnet." };
@@ -747,17 +956,22 @@ export function korrekturBeginnen(m, r, wer, jetzt, id) {
   const voll = datevAusFreeze(m, monat) || [];
   const snap = { revision, stand: alt.stand ?? null, abdruck: alt.abdruck, am: alt.am ?? null, wer: alt.wer ?? null,
     lohnexport: alt.lohnexport, schema: alt.schema ?? null, ...zeilenKompakt(voll), zeilenN: voll.length,
-    ...(ex.korrekturZu !== null ? { korrekturZu: ex.korrekturZu } : {}) };
+    ...(ex.korrekturZu !== null ? { korrekturZu: ex.korrekturZu } : {}),
+    /* W9-Lohn 7 Nachtrag: im Dezember (nur mit Schalter) die Kontostände der exportierten Revision — für den Hinweis
+       „Übertrag ins Folgejahr prüfen“ beim Abschluss der Korrektur. */
+    ...(opt.konten === true && String(monat).slice(5, 7) === "12" ? { konten: kontenDesMonats(m, monat) } : {}) };
   /* istNeu: so viele Personentage rechnen nach dem Verwerfen des Freeze anders (Plan, Vertrags-/Tarifparameter seit
      dem Abschluss geändert) — ohne Personen; die Differenz der Lohnzeilen zeigt es beim Abschluss. */
   const istNeu = istAbweichungen(m, monat);
+  /* W10 I-s: mit Schalter trägt die Revision ihre Form immer (auch „differenz“), in der Korrektur und im Ereignis. */
+  const formFeld = exportform === "storno" || opt.storno === true ? { exportform } : {};
   const ereignis = { id, art: "korrektur-beginn", am: jetzt.toISOString(), wer: werForm(wer), grund, anlass, revision: revision + 1,
-    vonRevision: revision, abdruck: alt.abdruck, istNeu };
+    vonRevision: revision, abdruck: alt.abdruck, istNeu, ...formFeld };
   const { abdruck: _a, stand: _s, lohnexport: _l, ...rest } = alt;
   void _a; void _s; void _l;
   const eintrag = { ...rest, abgeschlossen: false, am: ereignis.am, wer: ereignis.wer, revision: revision + 1,
     revisionen: [...revisionen, snap],
-    korrektur: { offen: true, id, am: ereignis.am, wer: ereignis.wer, anlass, vonRevision: revision, freigabe: null },
+    korrektur: { offen: true, id, am: ereignis.am, wer: ereignis.wer, anlass, vonRevision: revision, freigabe: null, ...formFeld },
     verlauf: [...verlauf, ereignis] };
   return { ereignis, eintrag, mandant: { ...m, [IST_EINGEFROREN]: ohneMonat(m[IST_EINGEFROREN], monat),
     [ABSCHLUSS_FELD]: { ...m[ABSCHLUSS_FELD], [monat]: eintrag } } };
@@ -1096,5 +1310,103 @@ export function abschlussStatus(w) {
   if (!objekt(w)) return {};
   return Object.fromEntries(Object.entries(w)
     .filter(([mon, e]) => MONAT.test(mon) && objekt(e) && e.abgeschlossen === true)
-    .map(([mon, e]) => [mon, { abgeschlossen: true, ...(objekt(e.lohnexport) ? { lohnexportiert: true } : {}) }]));
+    .map(([mon, e]) => [mon, { abgeschlossen: true, ...(objekt(e.lohnexport) ? { lohnexportiert: true } : {}),
+      /* W9-Lohn 7: nur Monat und Revision der Korrektur, keine Personen */
+      /* W9-Lohn 8: Status, Anlass-Codes und Ergebnis des Klärungsvorgangs — keine Texte, keine Personen */
+      ...(objekt(e.klaerung) ? { klaerung: { status: String(e.klaerung.status),
+        anlaesse: (Array.isArray(e.klaerung.anlaesse) ? e.klaerung.anlaesse : []).filter(objekt).map((x) => String(x.code)),
+        ...(typeof e.klaerung.ergebnis === "string" ? { ergebnis: e.klaerung.ergebnis } : {}) } } : {}),
+      ...(Array.isArray(e.kontoVeraltet) && e.kontoVeraltet.length
+        ? { kontoVeraltet: e.kontoVeraltet.filter(objekt).map((x) => ({ durch: String(x.durch), revision: Number(x.revision) })) } : {}) }]));
+}
+
+/* --------------------------------------------------------------------------
+   W9-Lohn 8: Klärungsvorgang für nicht reproduzierbare Zeilen (CENTRIC_LOHN_KLAERUNG)
+   Der Server stellt die Anlässe selbst fest; die Leitung dokumentiert mit Text. Keine Funktion hier erzeugt, ergänzt oder
+   ändert Stunden, Zeilen, Freeze oder Export — maßgeblich bleibt der bestätigte Export.
+   -------------------------------------------------------------------------- */
+export const KLAERUNG_AKTIONEN = Object.freeze(["klaerung-oeffnen", "klaerung-vermerken", "klaerung-schliessen"]);
+export const KLAERUNG_TEXT = Object.freeze({ min: 20, max: 500 });
+export const KLAERUNG_ERGEBNISSE = Object.freeze({ "geklaert": "geklärt", "nicht-klaerbar": "nicht klärbar" });
+export const KLAERUNG_VERLAUF_MAX = 50;
+export const KEIN_KLAERUNGSANLASS = "KEIN_KLAERUNGSANLASS";
+
+/**
+ * Die Anlässe eines abgeschlossenen Monats — nur Codes und Zahlen, keine Personen:
+ *   FREEZE_NICHT_REPRODUZIERBAR  Freeze unbekannt, gelöscht oder älteres Schema (Zeilen teils mit heutigen Stammdaten);
+ *   EXPORT_ABWEICHEND            die heute erzeugten Zeilen weichen vom bestätigten Export ab (oder Freeze gelöscht);
+ *   ZEILEN_FEHLEN                Personen ohne Freeze (Lücke) oder ohne rechenbares Konto/Zuwachs.
+ * @returns {Array<{code: string} & Record<string, any>>}
+ */
+export function klaerungsAnlaesse(m, mon) {
+  const e = abschlussEintrag(m, mon);
+  if (!e || e.abgeschlossen !== true) return [];
+  const aus = [];
+  const st = freezeStatus(m, mon);
+  if (!st || st.unbekannt || st.reproduzierbar !== true)
+    aus.push({ code: "FREEZE_NICHT_REPRODUZIERBAR", grund: st && st.grund ? st.grund : `schema ${st ? st.schema : "?"}` });
+  const v = lohnexportVergleich(m, mon);
+  if (v && v.status !== "gleich") aus.push({ code: "EXPORT_ABWEICHEND", status: v.status });
+  const luecken = abschlussLuecken(m, mon).length;
+  /** @type {any} */
+  const h = datevHinweise(m, mon) || {};
+  const kontoFehlt = Array.isArray(h.kontoFehlt) ? h.kontoFehlt.length : 0;
+  const zuwachsFehlt = Array.isArray(h.zuwachsFehlt) ? h.zuwachsFehlt.length : 0;
+  if (luecken || kontoFehlt || zuwachsFehlt) aus.push({ code: "ZEILEN_FEHLEN", luecken, kontoFehlt, zuwachsFehlt });
+  return aus;
+}
+
+/**
+ * Klärungsvorgang eröffnen, vermerken oder schließen (nur Leitung, org.edit). Text 20–500 Zeichen in `grund`; beim
+ * Schließen zusätzlich `ergebnis` (geklaert | nicht-klaerbar). Je Monat höchstens ein offener Vorgang; ein geschlossener
+ * wird durch einen neuen ersetzt (Eröffnen und Schließen stehen im Verlauf des Monats).
+ * @param {any} m
+ * @param {{monat?: string, grund?: unknown, ergebnis?: unknown}} r
+ * @param {string} aktion
+ * @param {any} wer
+ * @param {Date} jetzt
+ * @param {string} id
+ * @returns {{status: number, grund: string, code?: string} | {mandant: object, eintrag: object, ereignis: object}}
+ */
+export function klaerung(m, r, aktion, wer, jetzt, id) {
+  const monat = r && r.monat;
+  { const mf = monatEingangFehler(monat, "oeffnen"); if (mf) return mf; }
+  if (!KLAERUNG_AKTIONEN.includes(aktion)) return { status: 400, grund: "Unbekannte Klärungsaktion." };
+  const text = r && typeof r.grund === "string" ? r.grund.trim() : "";
+  if (text.length < KLAERUNG_TEXT.min || text.length > KLAERUNG_TEXT.max)
+    return { status: 422, grund: `Bitte beschreiben (${KLAERUNG_TEXT.min}–${KLAERUNG_TEXT.max} Zeichen).` };
+  const alt = abschlussEintrag(m, monat);
+  if (!alt || alt.abgeschlossen !== true) return { status: 409, grund: `Der Monat ${monatText(monat)} ist nicht abgeschlossen.` };
+  const k = objekt(alt.klaerung) ? alt.klaerung : null;
+  const offen = !!k && k.status === "offen";
+  const am = jetzt.toISOString();
+  const w = werForm(wer);
+  const verlauf = Array.isArray(alt.verlauf) ? alt.verlauf : [];
+  let neu, ereignis = null;
+  if (aktion === "klaerung-oeffnen") {
+    if (offen) return { status: 409, grund: `Für ${monatText(monat)} ist schon ein Klärungsvorgang offen.` };
+    const anlaesse = klaerungsAnlaesse(m, monat);
+    if (!anlaesse.length) return { status: 409, code: KEIN_KLAERUNGSANLASS,
+      grund: `Für ${monatText(monat)} stellt der Server keinen Anlass fest: Die Zeilen lassen sich reproduzieren und stimmen mit dem bestätigten Export überein.` };
+    neu = { id, status: "offen", anlaesse, eroeffnetAm: am, verlauf: [{ art: "eroeffnet", am, wer: w, text }] };
+    ereignis = { id, art: "klaerung", schritt: "eroeffnet", am, wer: w, anlaesse: anlaesse.map((x) => x.code) };
+  } else {
+    if (!offen || !k) return { status: 409, grund: `Für ${monatText(monat)} ist kein Klärungsvorgang offen.` };
+    const kv = Array.isArray(k.verlauf) ? k.verlauf : [];
+    if (kv.length >= KLAERUNG_VERLAUF_MAX) return { status: 409, grund: "Dieser Klärungsvorgang hat die Höchstzahl an Vermerken erreicht. Bitte schließen." };
+    if (aktion === "klaerung-vermerken") {
+      neu = { ...k, verlauf: [...kv, { art: "vermerk", am, wer: w, text }] };
+    } else {
+      const ergebnis = r && r.ergebnis;
+      if (typeof ergebnis !== "string" || !Object.prototype.hasOwnProperty.call(KLAERUNG_ERGEBNISSE, ergebnis))
+        return { status: 422, grund: `Ergebnis: ${Object.keys(KLAERUNG_ERGEBNISSE).join(" oder ")}.` };
+      neu = { ...k, status: "geschlossen", ergebnis, geschlossenAm: am, verlauf: [...kv, { art: "geschlossen", am, wer: w, text }] };
+      ereignis = { id, art: "klaerung", schritt: "geschlossen", am, wer: w, ergebnis };
+    }
+  }
+  if (ereignis && verlauf.length >= ABSCHLUSS_VERLAUF_MAX)
+    return { status: 409, grund: "Der Verlauf dieses Monats ist voll. Bitte mit der Betriebsleitung klären." };
+  const eintrag = { ...alt, klaerung: neu, ...(ereignis ? { verlauf: [...verlauf, ereignis] } : {}) };
+  return { ereignis: ereignis || { id, art: "klaerung", schritt: "vermerk", am, wer: w }, eintrag,
+    mandant: { ...m, [ABSCHLUSS_FELD]: { ...m[ABSCHLUSS_FELD], [monat]: eintrag } } };
 }

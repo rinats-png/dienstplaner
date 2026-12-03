@@ -28,6 +28,9 @@ export function FreigabeKnopf({ sitz, ym, akt }) {
 }
 
 /* =========================== FREIGABE DES PLANS ========================== */
+/** Zeit der Freigabe: Die Serverwege des Entwurfsmodells schreiben ISO-Zeit, der klassische Weg Ortszeit-Text (bleibt wörtlich). */
+const freigabeZeit = (z) => (typeof z === "string" && /^\d{4}-\d{2}-\d{2}T/.test(z) && !Number.isNaN(Date.parse(z))
+  ? new Date(z).toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) : (typeof z === "string" && z ? z : "—"));
 export function Freigabeleiste({ sitz, ym, akt, ohneKnopf }) {
   const m = sitz.mandant;
   const f = freigabeStand(m, ym);
@@ -40,7 +43,7 @@ export function Freigabeleiste({ sitz, ym, akt, ohneKnopf }) {
       <Pill tone={f ? "ok" : "warn"}>{f ? `Freigegeben · Stand ${f.stand}` : "Entwurf"}</Pill>
       <div style={{ flex: 1, minWidth: 200, fontSize: 13, color: C.dim }}>
         {f
-          ? `Veröffentlicht ${f.zeit} durch ${f.durch}. Änderungen danach lösen eine Mitteilung an die Betroffenen aus.`
+          ? `Veröffentlicht ${freigabeZeit(f.zeit)} durch ${typeof f.durch === "string" && f.durch ? f.durch : "—"}. Änderungen danach lösen eine Mitteilung an die Betroffenen aus.`
           : "Der Plan ist noch nicht verbindlich. Beschäftigte sehen ihn als Entwurf."}
       </div>
       {sicher.gesamt > 0 && (

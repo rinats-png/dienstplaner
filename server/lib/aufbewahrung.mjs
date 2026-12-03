@@ -43,6 +43,17 @@
    ist. Das betrifft in dieser Anwendung nur Rechnungen, und die liegen beim
    Betreiber, nicht im Betrieb.
 
+   Lohnunterlagen (eigene Klasse; Betreiberentscheidung 03.12., §5 und §8;
+   Abgleich A-5). Lohnzeilen abgelegter Revisionen, exportierte Revisionen,
+   Korrekturfassungen und das eingefrorene Ist eines Monats mit Lohnexport
+   oder Korrektur gingen bis Dezember 2026 mit der Plandatenfrist. Sie haben
+   jetzt eine eigene Frist je Betrieb (lohnunterlagenMonate) ohne Vorgabe —
+   welche Frist gilt, ist rechtlich offen, und die Anwendung nennt keine.
+   Solange die Regel LOHNUNTERLAGEN_AUFBEWAHRUNG nicht geprüft ist, löscht
+   kein Lauf daraus etwas (fail-safe); die Vorschau zählt es als
+   „zurückgehalten“. Der Exportnachweis (Lohnexport, Prüfsummen, Verlauf)
+   wird ohnehin nie gelöscht.
+
    ---------------------------------------------------------------------------
    Warum die Untergrenze zwei Jahre bleibt, obwohl zwei Vorschriften greifen
 
@@ -82,6 +93,44 @@ export const VORGABE = {
    vorliegen, gilt sie in der Anwendung einheitlich; darunter löscht der Lauf nie (stichtage). Ob eine
    kürzere Einstellung im Einzelfall unzulässig wäre, hängt vom Betrieb ab und wird hier nicht beurteilt. */
 export const PLANDATEN_MINDEST = 24;
+
+/* Lohnunterlagen (W9-Lohn 1): eigene Aufbewahrungsklasse. Bewusst OHNE Monatszahl — kein erfundener Gesetzeswert als
+   Vorgabe. Die Frist setzt der Betrieb (aufbewahrung.lohnunterlagenMonate); wirksam wird sie erst, wenn diese Regel
+   geprüft ist (regelstatus.mjs: Quelle, Fundstelle, Fassung, gültig ab, Prüfzeitpunkt). Bis dahin bleibt alles liegen. */
+export const LOHNUNTERLAGEN_RECHTSSTATUS = "Rechtsprüfung offen";
+export const LOHNUNTERLAGEN_AUFBEWAHRUNG = Object.freeze({ regelId: "AUFB-LOHN-01", pruefstatus: "vorlaeufig",
+  umfang: "Lohnzeilen abgelegter Revisionen, exportierte Revisionen, Korrekturfassungen, eingefrorenes Ist exportierter Monate",
+  quelle: null, fundstelle: null, fassung: null,
+  stand: `${LOHNUNTERLAGEN_RECHTSSTATUS} — Frist je Betrieb, keine Vorgabe; bis zur Bestätigung löscht kein Lauf` });
+/** Hinweis, wenn Lohnunterlagen jenseits der Plandatenfrist liegen und deshalb zurückgehalten werden. */
+/* Kurz gehalten: der Bericht steht gekürzt (400 Zeichen) im Serverprotokoll. W14 I-1: nennt die Mindestfrist. */
+const LOHN_HINWEIS = `${LOHNUNTERLAGEN_RECHTSSTATUS}: Lohnunterlagen (Lohnzeilen, exportierte Revisionen, Korrekturfassungen, `
+  + `eingefrorenes Ist exportierter Monate) haben eine eigene Frist, mindestens ${PLANDATEN_MINDEST} Monate (Mindestfrist der Plandaten). `
+  + "Bis sie rechtlich bestätigt ist, wird daraus nichts gelöscht.";
+
+/** Monate (JJJJ-MM), deren Unterlagen Lohnunterlagen sind: Lohnexport bestätigt, Revision abgelegt oder Korrektur. */
+export function lohnMonate(m) {
+  const w = m && m.monatsabschluss;
+  const raus = new Set();
+  if (!w || typeof w !== "object" || Array.isArray(w)) return raus;
+  for (const [mon, e] of Object.entries(w)) {
+    if (!e || typeof e !== "object") continue;
+    if ((e.lohnexport && typeof e.lohnexport === "object") || e.lohnexportiert === true
+      || (Array.isArray(e.revisionen) && e.revisionen.length) || (e.korrektur && typeof e.korrektur === "object")) raus.add(mon);
+  }
+  return raus;
+}
+
+/**
+ * Stichtag der Lohnunterlagen, oder null (= nichts löschen). Nur mit geprüfter Regel UND einer Frist des Betriebs;
+ * nie kürzer als die Untergrenze der Plandaten.
+ */
+export function lohnStichtag(m, heuteIso, regel = LOHNUNTERLAGEN_AUFBEWAHRUNG) {
+  if (!regelGeprueft(regel, { heute: String(heuteIso).slice(0, 10) })) return null;
+  const monate = fristen(m).lohnunterlagenMonate;
+  if (!monate) return null;
+  return minusMonate(heuteIso, Math.max(monate, PLANDATEN_MINDEST));
+}
 
 const ZWEI = (n) => String(n).padStart(2, "0");
 
@@ -144,7 +193,8 @@ const tagVon = (schluessel) => {
    Wert, sondern ein Fehler: Sie wird beim Speichern abgewiesen (gestalt.mjs,
    aufbewahrungFehler) und vom Datenschutzlauf übersprungen. */
 export const FRIST_GRENZEN = Object.freeze({ min: 1, max: 600 });
-const FRIST_FELDER = ["plandatenMonate", "stammdatenMonate", "gruendeMonate"];
+/* lohnunterlagenMonate (W9-Lohn 1): dieselben Grenzen, aber ohne Vorgabe — leer heißt „nicht festgelegt“. */
+const FRIST_FELDER = ["plandatenMonate", "stammdatenMonate", "gruendeMonate", "lohnunterlagenMonate"];
 
 /**
  * Ist m.aufbewahrung wohlgeformt? Ohne Angabe, null oder 0 heißt „Vorgabe".
@@ -160,7 +210,7 @@ export function aufbewahrungFehler(a) {
   for (const f of FRIST_FELDER) {
     const w = a[f];
     if (w === undefined || w === null || w === 0 || w === "") continue;
-    const n = typeof w === "number" || typeof w === "string" ? Number(w) : NaN;
+    const n = typeof w === "number" || (typeof w === "string" && /^\d+$/.test(w)) ? Number(w) : NaN;
     if (!Number.isInteger(n) || n < FRIST_GRENZEN.min || n > FRIST_GRENZEN.max)
       return `Aufbewahrung: ${f} muss eine ganze Zahl von ${FRIST_GRENZEN.min} bis ${FRIST_GRENZEN.max} Monaten sein.`;
   }
@@ -178,6 +228,8 @@ export function fristen(m) {
      gerechnet. Gelöscht wird mit ihm nie: Der Lauf überspringt einen
      Betrieb mit ungültiger Angabe und meldet ihn (aufbewahrungFehler). */
   const gueltig = (w) => {
+    /* Nur eine Zahl oder eine Ziffernfolge (W14 L-2): true, [24] oder „1e1“ sind keine Frist. */
+    if (typeof w !== "number" && !(typeof w === "string" && /^\d+$/.test(w))) return null;
     const n = Number(w);
     return Number.isInteger(n) && n >= FRIST_GRENZEN.min && n <= FRIST_GRENZEN.max ? n : null;
   };
@@ -185,8 +237,23 @@ export function fristen(m) {
     plandatenMonate: gueltig(a.plandatenMonate) ?? VORGABE.plandatenMonate,
     stammdatenMonate: gueltig(a.stammdatenMonate) ?? VORGABE.stammdatenMonate,
     gruendeMonate: gueltig(a.gruendeMonate) ?? VORGABE.gruendeMonate,
+    /* Lohnunterlagen: nur, wenn der Betrieb eine gültige Frist gesetzt hat — keine Vorgabe (Rechtsprüfung offen). */
+    ...(gueltig(a.lohnunterlagenMonate) !== null ? { lohnunterlagenMonate: gueltig(a.lohnunterlagenMonate) } : {}),
     zuletztGeraeumt: a.zuletztGeraeumt || null,
   };
+}
+
+/**
+ * Eine Frist des Betriebs setzen (Oberfläche, Datenschutz). Die drei Fristen wie bisher auf die Grenzen gebracht;
+ * lohnunterlagenMonate mit null/leer entfernt („nicht festgelegt“), sonst ebenso begrenzt.
+ */
+export function aufbewahrungSetzen(m, k, v) {
+  const f = fristen(m);
+  if (k === "lohnunterlagenMonate" && (v === null || v === undefined || v === "")) {
+    const { lohnunterlagenMonate: _l, ...rest } = f; void _l;
+    return { ...m, aufbewahrung: rest };
+  }
+  return { ...m, aufbewahrung: { ...f, [k]: fristWert(v) } };
 }
 
 /** Schalter CENTRIC_DATENSCHUTZLAUF: „aus", „vorschau" (Vorgabe) oder „an". */
@@ -302,18 +369,19 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
  * und — mit `grundStichtag` (Frist der Gründe) — alle,
  * deren Tag davor liegt. Unverändert: dasselbe Objekt.
  * @param {any} w  m.monatsabschluss
- * @param {{personen?: any[], grundStichtag?: string|null, planStichtag?: string|null}} o
+ * @param {{personen?: any[], grundStichtag?: string|null, lohnStichtag?: string|null}} o
  * @returns {{wert: any, entfernt: number}}
  */
-export function abschlussPersonenRaeumen(w, { personen, grundStichtag = null, planStichtag = null } = {}) {
+export function abschlussPersonenRaeumen(w, { personen, grundStichtag = null, lohnStichtag = null } = {}) {
   if (!istObjekt(w)) return { wert: w, entfernt: 0 };
   /* Abgelegte Revisionen (WP-16c) tragen die ausgegebenen Lohnzeilen je Personalnummer — personenbezogene Stunden.
-     Sie gehen mit dem eingefrorenen Ist des Monats (Plandatenfrist); Kennung, Prüfsumme, Zeitpunkt und Berechtigte bleiben. */
+     Sie sind Lohnunterlagen (W9-Lohn 1) und gehen nur mit einem Stichtag der Lohnunterlagen (lohnStichtag; ohne
+     geprüfte Regel null — dann nie). Kennung, Prüfsumme, Zeitpunkt und Berechtigte bleiben immer. */
   let revisionenGeraeumt = 0;
-  if (planStichtag) {
+  if (lohnStichtag) {
     const neu = {};
     for (const [mon, e] of Object.entries(w)) {
-      const abgelaufen = /^\d{4}-(0[1-9]|1[0-2])$/.test(mon) && `${mon}-31` < planStichtag;
+      const abgelaufen = /^\d{4}-(0[1-9]|1[0-2])$/.test(mon) && `${mon}-31` < lohnStichtag;
       if (!abgelaufen || !istObjekt(e) || !Array.isArray(e.revisionen) || !e.revisionen.some((r) => istObjekt(r) && Array.isArray(r.zeilen))) { neu[mon] = e; continue; }
       revisionenGeraeumt += e.revisionen.filter((r) => istObjekt(r) && Array.isArray(r.zeilen)).length;
       neu[mon] = { ...e, revisionen: e.revisionen.map((r) => { if (!istObjekt(r) || !Array.isArray(r.zeilen)) return r;
@@ -343,6 +411,32 @@ export function abschlussPersonenRaeumen(w, { personen, grundStichtag = null, pl
     aus[mon] = { ...rest, ...(liste.length ? { abgewiesen: liste } : {}), ...(Object.keys(zNeu).length ? { abgewiesenGezaehlt: zNeu } : {}) };
   }
   return entfernt ? { wert: aus, entfernt } : { wert: w, entfernt: 0 };
+}
+
+/**
+ * Schutz der Lohnunterlagen für einen Lauf (W9-Lohn 1). stichtag: der frühere von Lohn- und Plandatenstichtag, oder null.
+ * bleibt(k, tag): ein Freeze-Schlüssel eines Lohnmonats, der nicht vor dem Stichtag liegt (ohne Stichtag: immer).
+ * revisionenZurueck(w): abgelegte Revisionen mit Lohnzeilen, die nach der Plandatenfrist fällig wären, aber bleiben.
+ */
+function lohnSchutz(m, heuteIso, planStichtag, regel) {
+  const monate = lohnMonate(m);
+  const eigen = lohnStichtag(m, heuteIso, regel);
+  const stichtag = eigen ? (eigen < planStichtag ? eigen : planStichtag) : null;
+  const monatVon = (k) => String(String(k).split("|")[1] || "").slice(0, 7);
+  return {
+    stichtag,
+    bleibt: (k, tag) => monate.has(monatVon(k)) && !(stichtag && tag < stichtag),
+    revisionenZurueck: (w) => {
+      if (!istObjekt(w)) return 0;
+      let n = 0;
+      for (const [mon, e] of Object.entries(w)) {
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mon) || !(`${mon}-31` < planStichtag)) continue;
+        if (stichtag && `${mon}-31` < stichtag) continue;
+        if (istObjekt(e) && Array.isArray(e.revisionen)) n += e.revisionen.filter((r) => istObjekt(r) && Array.isArray(r.zeilen)).length;
+      }
+      return n;
+    },
+  };
 }
 
 /* --------------------------------------------------------------------------
@@ -377,11 +471,13 @@ function gesperrteStichtage(st, gesperrt) {
  * bewachvZurueckgehalten  davon Wachbuch-/Objektberichtsfelder ohne BewachV-Fristtyp (T-08)
  * pruefhinweis  „Prüfung/Freigabe erforderlich", wenn etwas zurückgehalten ist
  * gesamt     Summe aller Eingriffe
+ * lohnunterlagenZurueckgehalten  Lohnunterlagen jenseits der Plandatenfrist, die bleiben (eigene Klasse, Rechtsprüfung offen)
+ * lohnStichtag  Stichtag der Lohnunterlagen, oder null (keine geprüfte Regel oder keine Frist des Betriebs: nichts löschen)
  *
  * @param {any} m
  * @param {string} heuteIso
- * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any }, gesperrt?: Set<string> }} [o]
- * @returns {{stichtage: object, personen: Array<object>, plandaten: object,
+ * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any, lohnunterlagen?: any }, gesperrt?: Set<string> }} [o]
+ * @returns {{stichtage: object, personen: Array<object>, plandaten: object, lohnunterlagenZurueckgehalten: number, lohnStichtag: (string|null),
  *   planSumme: number, aenderungen: number, gruende: number, standort: number, abgewiesen: number, krankmeldungen: number, planerRueckgaengig: number,
  *   moduldaten: number, modulprotokoll: number, moduldatenZurueckgehalten: number,
  *   modulprotokollZurueckgehalten: number, bereichsprotokoll: number, bewachvZurueckgehalten: number, pruefhinweis: (string|null), gesamt: number,
@@ -397,6 +493,10 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
   /* Löschlauf = kontrolliertes Löschverfahren: auch fristfällige Zuordnungen des Bereichsprotokolls (E-2-Klarstellung 2026-12-03). */
   const mp = modulprotokollFaellig(m, heuteIso, { regel: regeln.modulprotokoll || MODULPROTOKOLL_FRIST, zweck: "loeschlauf" });
   const modulprotokoll = mp.faellig;
+  /* Lohnunterlagen (W9-Lohn 1): Freeze exportierter Monate und abgelegte Lohnzeilen nur mit eigenem Stichtag — nie früher
+     als die Plandaten. Ohne geprüfte Regel und Frist des Betriebs: null, es bleibt alles. */
+  const lohn = lohnSchutz(m, heuteIso, st.plan, regeln.lohnunterlagen || LOHNUNTERLAGEN_AUFBEWAHRUNG);
+  let lohnZurueck = 0;
 
   const plandaten = {};
   let planSumme = 0;
@@ -409,7 +509,9 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
     if (inhalt && typeof inhalt === "object") {
       for (const k of Object.keys(inhalt)) {
         const tag = tagVon(k);
-        if (tag && tag < st.plan) n++;
+        if (!(tag && tag < st.plan)) continue;
+        if (feld === "istEingefroren" && lohn.bleibt(k, tag)) { lohnZurueck++; continue; }
+        n++;
       }
     }
     plandaten[feld] = n;
@@ -451,7 +553,8 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
   const krankmeldungen = km.entfernen + km.leeren;
 
   /* Abgewiesene Stempel am Monatsabschluss (WP-16, Review M2): Person, Tag, Uhrzeit — mit der Frist der Gründe. */
-  const abgewiesen = abschlussPersonenRaeumen(m.monatsabschluss, { grundStichtag: st.grund, planStichtag: st.plan }).entfernt;
+  const abgewiesen = abschlussPersonenRaeumen(m.monatsabschluss, { grundStichtag: st.grund, lohnStichtag: lohn.stichtag }).entfernt;
+  lohnZurueck += lohn.revisionenZurueck(m.monatsabschluss);
   /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2): fällig nach Datum (Monatsende + Nachfrist, planer-rueckgaengig.mjs). */
   const planerRueckgaengig = gesperrt.has("planerRueckgaengig") ? 0 : rueckgaengigFaellig(m, heuteIso).faellig;
 
@@ -486,8 +589,10 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
     /* Davon Zuordnungseinträge des Bereichsprotokolls (Person, Tag, Bereich) — nur die Zahl, für den Bericht. */
     bereichsprotokoll: mp.bereichsprotokoll,
     bewachvZurueckgehalten: md.bewachvZurueckgehalten,
+    lohnunterlagenZurueckgehalten: lohnZurueck,
+    lohnStichtag: lohn.stichtag,
     pruefhinweis: [(md.zurueckgehalten > md.bewachvZurueckgehalten) || mp.zurueckgehalten ? PRUEFHINWEIS : null,
-      md.bewachvZurueckgehalten ? BEWACHV_HINWEIS : null].filter(Boolean).join(" ") || null,
+      md.bewachvZurueckgehalten ? BEWACHV_HINWEIS : null, lohnZurueck ? LOHN_HINWEIS : null].filter(Boolean).join(" ") || null,
     gesamt: personen.length + planSumme + aenderungen + gruende + standort + abgewiesen + krankmeldungen + md.anzahl + modulprotokoll + planerRueckgaengig,
     warnung,
   };
@@ -528,10 +633,11 @@ export function anonymisiere(p) {
  *
  * @param {any} m
  * @param {string} heuteIso
- * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any }, gesperrt?: Set<string> }} [o]
+ * @param {{ module?: readonly any[], regeln?: { moduldaten?: any, modulprotokoll?: any, lohnunterlagen?: any }, gesperrt?: Set<string> }} [o]
  * @returns {{mandant: object, bericht: object}}
  */
 export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesperrt = KEINE_SPERRE } = {}) {
+  /* regeln.lohnunterlagen: nur für Prüfungen; die Server-Wege übergeben keine (Rechtsprüfung offen). */
   const plan = vorschau(m, heuteIso, { module, regeln, gesperrt });
   /* S-8: Rückgängig-Daten nur, wenn ihre Regel bestätigt ist (loeschregeln.mjs). */
   const rueck = (/** @type {any} */ x) => (gesperrt.has("planerRueckgaengig") ? x : rueckgaengigRaeumen(x, heuteIso));
@@ -543,6 +649,7 @@ export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ges
     };
   }
   const st = plan.stichtage;
+  const lohn = lohnSchutz(m, heuteIso, st.plan, regeln.lohnunterlagen || LOHNUNTERLAGEN_AUFBEWAHRUNG);
   const faellig = new Set(plan.personen.map((p) => p.id));
   /* Moduldaten (Personenfelder der Branchenmodule): fällige Schlüssel entfernen (nur geprüfte Regel, nur nach Datum). */
   const md = moduldatenFaellig(m, heuteIso, module, regeln.moduldaten || MODULDATEN_AUFBEWAHRUNG);
@@ -558,8 +665,9 @@ export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ges
     for (const [k, v] of Object.entries(inhalt)) {
       const tag = tagVon(k);
       /* Ein Schlüssel ohne erkennbares Datum bleibt liegen. Lieber eine
-         unerwartete Form mitschleppen als sie stillschweigend löschen. */
-      if (tag && tag < st.plan) continue;
+         unerwartete Form mitschleppen als sie stillschweigend löschen.
+         Freeze exportierter Monate: Lohnunterlage, eigene Frist (W9-Lohn 1). */
+      if (tag && tag < st.plan && !(feld === "istEingefroren" && lohn.bleibt(k, tag))) continue;
       /* Standort-Ergebnisse gehen früher als der Stempel selbst (WP-20); die Zeiten bleiben. */
       if (feld === "einstempeln" && tag && tag < st.standort && hatStandort(v)) {
         const rest = { ...v };
@@ -596,7 +704,7 @@ export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ges
   }
   /* Abgewiesene Stempel (WP-16, Review M2): nach der Frist der Gründe und mit der Anonymisierung der Person. */
   if (istObjekt(m.monatsabschluss))
-    gekuerzt.monatsabschluss = abschlussPersonenRaeumen(m.monatsabschluss, { personen: personenNeu, grundStichtag: st.grund, planStichtag: st.plan }).wert;
+    gekuerzt.monatsabschluss = abschlussPersonenRaeumen(m.monatsabschluss, { personen: personenNeu, grundStichtag: st.grund, lohnStichtag: lohn.stichtag }).wert;
 
   return {
     mandant: {

@@ -490,3 +490,254 @@ describe("08 Monatsplan: Personenzeilen unter den Gruppenzeilen (Referenz: Zeile
   });
 });
 
+/* P18-10 b eingehängt (Koordinator 2026-12-03, docs/acc45/P18-SCHNITT.md): EntwurfAnsicht im Monatsplan unter der
+   Freigabeleiste, Kontext wie aktionenPlan (aktKontext); FreigabeKnopf aus, wenn entwurfAktiv(m). Ohne Schalter byte-gleich. */
+describe("P18-10: EntwurfAnsicht im Monatsplan eingehängt", () => {
+  const YM = HEUTE.slice(0, 7);
+  const markiert = (m) => ({ ...m, einstellungen: { ...(m.einstellungen || {}), entwurfsmodell: { aktiv: true, am: "2026-10-01T08:00:00Z", von: "x" } } });
+  const akt = new Proxy({}, { get: () => () => undefined });
+  const zeige = (MP, EA, m, mitEntwurf) => {
+    const sitz = sitzVon(m, "leitung");
+    return renderToStaticMarkup(h(MP.Monatsplan, { sitz, ym: YM, setYm() {}, oeffneTag() {}, akt, schmal: false,
+      ...(mitEntwurf ? { entwurf: h(EA.EntwurfAnsicht, { sitz, ym: YM, kontext: {} }) } : {}) }));
+  };
+  it("ohne Schalter: byte-gleich mit und ohne Einhängung, auch im markierten Betrieb; „Plan freigeben“ bleibt", async () => {
+    const MP = await import("../src/ansichten/monatsplan.jsx");
+    const EA = await import("../src/komponenten/entwurfsansicht.jsx");
+    for (const m of [lindenhof(), markiert(lindenhof())]) {
+      const ohne = zeige(MP, EA, m, false);
+      expect(zeige(MP, EA, m, true)).toBe(ohne);
+      expect(ohne).toMatch(/(Plan|Erneut) freigeben/);
+      expect(ohne).not.toContain("Entwurf ·");
+    }
+  });
+  it("mit Schalter und Marke: EntwurfAnsicht unter der Freigabeleiste, FreigabeKnopf ausgeblendet; ohne Marke wie bisher", async () => {
+    vi.resetModules();
+    vi.doMock("../server/lib/entwurfsmodell.mjs", async (original) => ({ ...(await original()), ENTWURFSMODELL_AN: true }));
+    try {
+      const MP = await import("../src/ansichten/monatsplan.jsx");
+      const EA = await import("../src/komponenten/entwurfsansicht.jsx");
+      const an = zeige(MP, EA, markiert(lindenhof()), true);
+      expect(an).toContain("Entwurf · 0 Änderungen");
+      expect(an).toContain("Kein offener Entwurf in diesem Monat.");
+      expect(an).not.toMatch(/(Plan|Erneut) freigeben/);
+      expect(an.indexOf("Entwurf · 0")).toBeGreaterThan(0);
+      expect(an.indexOf("<table")).toBeGreaterThan(an.indexOf("Entwurf · 0"));
+      const ohneMarke = zeige(MP, EA, lindenhof(), true);
+      expect(ohneMarke).toMatch(/(Plan|Erneut) freigeben/);
+      expect(ohneMarke).not.toContain("Entwurf ·");
+    } finally {
+      vi.doUnmock("../server/lib/entwurfsmodell.mjs");
+      vi.resetModules();
+    }
+  });
+  it("App.jsx hängt ein: Kontext der Aktionen (aktKontext) über akt.entwurfKontext, nur in der Ansicht „plan“", () => {
+    const app = lies("src/App.jsx");
+    expect(app).toContain('import { EntwurfAnsicht } from "./komponenten/entwurfsansicht.jsx";');
+    expect(app).toContain("entwurfKontext: () => aktKontext,");
+    expect(app).toMatch(/aktiveView === "plan" && <Monatsplan [^\n]*\n[^\n]*entwurf=\{<EntwurfAnsicht sitz=\{sitz\} ym=\{ym\} kontext=\{akt\.entwurfKontext\(\)\} \/>\} \/>\}/);
+    expect(app.match(/<EntwurfAnsicht /g)).toHaveLength(1);
+    const mp = lies("src/ansichten/monatsplan.jsx");
+    expect(mp).toContain("{!entwurfAktiv(m) && <FreigabeKnopf sitz={sitz} ym={ym} akt={akt} />}");
+    expect(mp).toContain("<Freigabeleiste sitz={sitz} ym={ym} akt={akt} ohneKnopf />{entwurf}");
+  });
+});
+
+/* Freigabeleiste (Koordinator 2026-12-03, Befund der P18-10-Browserprobe): Die Serverwege des Entwurfsmodells
+   (plan-veroeffentlichen, plan-sofort, Migration) schreiben freigaben[ym] = { zeit: ISO, durch: null }. Angezeigt wurde
+   „Veröffentlicht 2026-12-01T08:00:00.000Z durch null“. Jetzt: ISO-Zeit wie der klassische Weg (de-DE, Europe/Berlin),
+   ohne Urheber „—“. Klassische Altdaten (Ortszeit-Text, Name) bleiben byte-gleich. */
+describe("Freigabeleiste: Zeit formatiert, ohne Urheber „—“", () => {
+  const leiste = async (freigabe) => {
+    const FL = await import("../src/ansichten/freigabeleiste.jsx");
+    const m = { ...lindenhof(), freigaben: { "2026-11": freigabe } };
+    return renderToStaticMarkup(h(FL.Freigabeleiste, { sitz: sitzVon(m, "leitung"), ym: "2026-11", akt: {}, ohneKnopf: true }));
+  };
+  it("Serverweg (ISO, durch null): formatiert und „—“", async () => {
+    const html = await leiste({ stand: 2, zeit: "2026-12-01T08:00:00.000Z", durch: null });
+    expect(html).toContain("Veröffentlicht 1.12.2026, 09:00:00 durch —.");
+    expect(html).not.toContain("null");
+    expect(html).not.toContain("T08:00");
+  });
+  it("ohne durch und ohne zeit: „—“ statt undefined", async () => {
+    const html = await leiste({ stand: 1 });
+    expect(html).toContain("Veröffentlicht — durch —.");
+    expect(html).not.toContain("undefined");
+  });
+  it("klassische Altdaten bleiben wörtlich (Ortszeit-Text, Name)", async () => {
+    const html = await leiste({ stand: 3, zeit: "3.11.2026, 10:15:00", durch: "Anna Beispiel" });
+    expect(html).toContain("Veröffentlicht 3.11.2026, 10:15:00 durch Anna Beispiel. Änderungen danach");
+  });
+});
+
+/* Lohnhinweise in der Oberfläche (Koordinator 2026-12-03, Basis w9/lohn @ c95ecb85, dunkel): Die Hinweise des Servers zum
+   Abschluss einer Korrektur („Übertrag ins Folgejahr prüfen (Δ … h)“, nur mit CENTRIC_LOHN_FOLGEMONATE) und der Vermerk
+   kontoVeraltet erscheinen dort, wo die Korrektur bestätigt wird. Ohne Schalter schreibt der Server beides nicht — die
+   Oberfläche bleibt dann byte-gleich. */
+describe("Lohnhinweise der Monatskorrektur", () => {
+  const korrektur = async (eintrag) => {
+    const MK = await import("../src/ansichten/monatskorrektur.jsx");
+    const m = { ...lindenhof(), monatsabschluss: { "2026-11": eintrag } };
+    return renderToStaticMarkup(h(MK.MonatsKorrektur, { sitz: sitzVon(m, "leitung"), ym: "2026-11", akt: { monatKorrektur: async () => ({ ok: true }) } }));
+  };
+  const laeuft = { abgeschlossen: false, revision: 2, revisionen: [{ revision: 1 }], verlauf: [],
+    korrektur: { offen: true, id: "k1", am: "2026-12-02T09:00:00.000Z", anlass: "nachtrag", vonRevision: 1, freigabe: null } };
+  it("Vermerk kontoVeraltet bei laufender Korrektur", async () => {
+    const html = await korrektur({ ...laeuft, kontoVeraltet: [{ durch: "2026-10", revision: 3 }] });
+    expect(html).toContain('data-vermerk="konto-veraltet"');
+    expect(html).toContain("Kontostand veraltet: Oktober 2026 korrigiert (Revision 3)");
+  });
+  it("Übertrag ins Folgejahr aus dem Verlauf des Abschlusses", async () => {
+    const html = await korrektur({ abgeschlossen: true, revision: 2, revisionen: [{ revision: 1 }], korrektur: { offen: false },
+      verlauf: [{ id: "a2", art: "abschluss", am: "2026-12-02T10:00:00.000Z", revision: 2, uebertragFolgejahr: { n: 2, summe: -1.5 } }] });
+    expect(html).toContain('data-vermerk="uebertrag-folgejahr"');
+    expect(html).toContain("Übertrag ins Folgejahr prüfen: 2 Personen (Δ -1,5 h)");
+  });
+  it("ohne Schalter (keine Angaben vom Server): byte-gleich, kein Vermerk", async () => {
+    const html = await korrektur(laeuft);
+    expect(html).not.toContain("data-vermerk");
+    expect(html).not.toContain("Folgejahr");
+    expect(html).not.toContain("veraltet");
+  });
+  it("monatAbschliessen meldet die Hinweise des Servers; ohne Hinweise die bisherige Meldung", async () => {
+    vi.resetModules();
+    const antworten = [{ eintrag: {}, hinweise: ["Anna Beispiel (1001): Übertrag ins Folgejahr prüfen (Δ +2,5 h)"] }, { eintrag: {} }];
+    vi.doMock("../src/speicher.js", async (original) => ({ ...(await original()), monatsabschluss: async () => antworten.shift() }));
+    try {
+      const { aktionenPlan } = await import("../src/app/aktionen/plan.js");
+      const meldungen = [];
+      const k = { melde: (t) => meldungen.push(t), upd: () => {}, serverstandNachladen: async () => {}, sitz: { person: { id: "p1" } } };
+      expect(await aktionenPlan(k).monatAbschliessen("2026-12")).toBe(true);
+      expect(await aktionenPlan(k).monatAbschliessen("2026-12")).toBe(true);
+      expect(meldungen[0]).toBe("Monat abgeschlossen — Ist-Zeiten, Stempel, Korrekturen und Anträge dieses Monats sind gesperrt."
+        + " Hinweis: Anna Beispiel (1001): Übertrag ins Folgejahr prüfen (Δ +2,5 h)");
+      expect(meldungen[1]).toBe("Monat abgeschlossen — Ist-Zeiten, Stempel, Korrekturen und Anträge dieses Monats sind gesperrt.");
+    } finally { vi.doUnmock("../src/speicher.js"); vi.resetModules(); }
+  });
+});
+
+/* IME-sicheres Enter (Koordinator 2026-12-03, Guide ime-safe-enter-submit): Ein Enter, das eine IME-Komposition bestätigt
+   (isComposing bzw. keyCode 229), darf weder eine Ansicht sichern noch die Anmeldung samt Senden auslösen. Ohne jsdom: React
+   gespiegelt (useState mit vorgegebenen Werten), Komponente als Funktion aufgerufen, onKeyDown im Elementbaum gesucht. */
+describe("Enter während der IME-Komposition löst nichts aus", () => {
+  const finde = (el, pred) => {
+    if (!el || typeof el !== "object") return null;
+    if (Array.isArray(el)) { for (const x of el) { const t = finde(x, pred); if (t) return t; } return null; }
+    if (el.props && pred(el.props)) return el;
+    return el.props ? finde(el.props.children, pred) : null;
+  };
+  const taste = (over) => ({ key: "Enter", keyCode: 13, nativeEvent: { isComposing: false }, preventDefault: () => {}, ...over });
+  const mitZustand = async (werte, datei, extra = {}) => {
+    vi.resetModules();
+    const vorgabe = [...werte];
+    vi.doMock("react", async (original) => {
+      const R = await original();
+      return { ...R, useState: (v) => [vorgabe.length ? vorgabe.shift() : v, () => {}], useEffect: () => {}, useRef: (v) => ({ current: v }) };
+    });
+    for (const [pfad, fab] of Object.entries(extra)) vi.doMock(pfad, fab);
+    return import(datei);
+  };
+  const aufraeumen = (pfade) => { vi.doUnmock("react"); for (const p of pfade) vi.doUnmock(p); vi.resetModules(); };
+
+  it("AnsichtLeiste: Komposition sichert nicht, normales Enter sichert", async () => {
+    try {
+      const A = await mitZustand([true, "Frühdienst"], "../src/ansichten/ansichtleiste.jsx");
+      const speichere = vi.fn();
+      const baum = A.AnsichtLeiste({ sitz: { mandant: { ansichten: [] }, person: { id: "p1" } }, akt: { speichereAnsicht: speichere },
+        bereich: "plan", aktuell: { filter: 1 }, anwenden: () => {} });
+      const feld = finde(baum, (p) => p.placeholder === "Name der Ansicht");
+      feld.props.onKeyDown(taste({ nativeEvent: { isComposing: true } }));
+      feld.props.onKeyDown(taste({ keyCode: 229 }));
+      expect(speichere).not.toHaveBeenCalled();
+      feld.props.onKeyDown(taste());
+      expect(speichere).toHaveBeenCalledTimes(1);
+    } finally { aufraeumen([]); }
+  });
+
+  it("NichtGespeichert: Komposition im Zugangscode meldet nicht an, normales Enter schon", async () => {
+    const anmelden = vi.fn(async () => {});
+    try {
+      const S = await mitZustand([false, "abc123"], "../src/ansichten/speicherlage.jsx", {
+        "../src/speicher.js": async (original) => ({ ...(await original()), anmelden, nochmalSchreiben: async () => ({ ok: true }), wirdGemerkt: () => false }) });
+      const baum = S.NichtGespeichert({ lage: { art: "abgemeldet" }, melde: () => {}, aufGeloest: () => {} });
+      const feld = finde(baum, (p) => p["aria-label"] === "Zugangscode");
+      feld.props.onKeyDown(taste({ nativeEvent: { isComposing: true } }));
+      feld.props.onKeyDown(taste({ keyCode: 229 }));
+      expect(anmelden).not.toHaveBeenCalled();
+      feld.props.onKeyDown(taste());
+      await new Promise((r) => setTimeout(r, 0));
+      expect(anmelden).toHaveBeenCalledTimes(1);
+    } finally { aufraeumen(["../src/speicher.js"]); }
+  });
+});
+
+/* IME-sicheres Enter, übrige Stellen (Koordinator 2026-12-03): Zweifaktorfeld, Einladung, Schnellsuche und Zugangscode im
+   Einstieg. Dieselbe Spiegelung wie oben; src/main.jsx startet beim Import die Anwendung und lässt sich ohne DOM nicht
+   aufrufen — dort prüft der Test die Handlerzeile des Codefelds und dass kein Enter-Handler ohne Prüfung bleibt. */
+describe("Enter während der IME-Komposition löst nichts aus (übrige Stellen)", () => {
+  const finde = (el, pred) => {
+    if (!el || typeof el !== "object") return null;
+    if (Array.isArray(el)) { for (const x of el) { const t = finde(x, pred); if (t) return t; } return null; }
+    if (el.props && pred(el.props)) return el;
+    return el.props ? finde(el.props.children, pred) : null;
+  };
+  const taste = (over) => ({ key: "Enter", keyCode: 13, nativeEvent: { isComposing: false }, preventDefault: () => {}, ...over });
+  const KOMPOSITION = [taste({ nativeEvent: { isComposing: true } }), taste({ keyCode: 229 })];
+  const gespiegelt = async (werte, datei) => {
+    vi.resetModules();
+    const vorgabe = [...werte];
+    vi.doMock("react", async (original) => {
+      const R = await original();
+      return { ...R, useState: (v) => [vorgabe.length ? vorgabe.shift() : v, () => {}], useEffect: () => {},
+        useRef: (v) => ({ current: v }), useMemo: (f) => f() };
+    });
+    return import(datei);
+  };
+  const zurueck = () => { vi.doUnmock("react"); vi.resetModules(); };
+
+  it("ZweifaktorFeld (betreiber-2fa.jsx)", async () => {
+    const B = await import("../src/betreiber-2fa.jsx");
+    const senden = vi.fn();
+    const feld = finde(B.ZweifaktorFeld({ wert: "123456", setWert: () => {}, senden, F: { dim: "#555" } }), (p) => p.id === "zweifaktor");
+    for (const t of KOMPOSITION) feld.props.onKeyDown(t);
+    expect(senden).not.toHaveBeenCalled();
+    feld.props.onKeyDown(taste());
+    expect(senden).toHaveBeenCalledTimes(1);
+  });
+
+  it("EinladungAnnehmen (einladungen.jsx)", async () => {
+    try {
+      const E = await gespiegelt(["einladung-abc"], "../src/ansichten/einladungen.jsx");
+      const einladungAnnehmen = vi.fn(async () => ({ rolle: "mitarbeiter", name: "X", zugangscode: "Y" }));
+      const feld = finde(E.EinladungAnnehmen({ api: { einladungAnnehmen } }), (p) => p.id === "einladung");
+      for (const t of KOMPOSITION) feld.props.onKeyDown(t);
+      expect(einladungAnnehmen).not.toHaveBeenCalled();
+      feld.props.onKeyDown(taste());
+      expect(einladungAnnehmen).toHaveBeenCalledTimes(1);
+    } finally { zurueck(); }
+  });
+
+  it("Kommandoleiste (kommandoleiste.jsx): Komposition wählt keinen Treffer", async () => {
+    try {
+      const K = await gespiegelt(["Monatsplan", 0], "../src/ansichten/kommandoleiste.jsx");
+      const { NAV_KUNDE } = await import("../src/app/navigation.js");
+      const onClose = vi.fn(), gehZu = vi.fn();
+      const baum = K.Kommandoleiste({ sitz: sitzVon(lindenhof(), "leitung"), nav: NAV_KUNDE,
+        akt: {}, offen: true, onClose, gehZu, oeffneTag: () => {}, oeffnePerson: () => {} });
+      const feld = finde(baum, (p) => p.role === "combobox");
+      for (const t of KOMPOSITION) feld.props.onKeyDown(t);
+      expect(onClose).not.toHaveBeenCalled();
+      feld.props.onKeyDown(taste());
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally { zurueck(); }
+  });
+
+  it("Zugangscode im Einstieg (main.jsx): Enter mit Kompositionsprüfung, kein ungeprüfter Enter-Handler", () => {
+    const t = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
+    expect(t).toContain('onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && senden()}');
+    const enter = [...t.matchAll(/key === "Enter"[^\n]*/g)].map((m) => m[0]);
+    expect(enter.length).toBeGreaterThan(0);
+    for (const z of enter) expect(z, z).toContain("!e.nativeEvent.isComposing && e.keyCode !== 229");
+  });
+});
+

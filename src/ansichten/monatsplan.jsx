@@ -11,7 +11,7 @@ import { DOW, DOW_LANG, MON, heute, fLang } from "../lib/datum.js";
 import { n1, dienstZeiten } from "../lib/format.js";
 import { Zeitwahl } from "../gestalt/ansichten.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
-import { Freigabeleiste, FreigabeKnopf } from "./freigabeleiste.jsx";
+import { Freigabeleiste, FreigabeKnopf } from "./freigabeleiste.jsx"; import { entwurfAktiv } from "../lib/entwurfsansicht.js";
 import { Wochenliste } from "./wochenliste.jsx";
 import { Monatskennzahlen } from "../komponenten/monatskopf.jsx";
 import { Tagesfazit } from "./tagesfazit.jsx";
@@ -38,7 +38,7 @@ function kopfName(d, fei, eng) {
 }
 
 export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
-  standortId = ALLE_STANDORTE, setStandortId = () => {} }) {
+  standortId = ALLE_STANDORTE, setStandortId = () => {}, entwurf = null }) {
   const [suche, setSuche] = useState("");
   const [filterDienst, setFilterDienst] = useState("");
   const [nurKnapp, setNurKnapp] = useState(false);
@@ -73,9 +73,9 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           {darf(sitz, "plan.edit.unit") && <Btn onClick={akt.oeffneMehrfach}>Mehrfach ändern</Btn>}
           {darf(sitz, "pattern.edit") && <Btn onClick={akt.oeffneWizard}>Einrichtung</Btn>}
           {darf(sitz, "plan.edit.all") && <Btn onClick={akt.oeffneAssistent}>Planungsassistent</Btn>}
-          <Zeitwahl onZurueck={() => shift(-1)} onHeute={() => setYm(d0.slice(0, 7))} onWeiter={() => shift(1)} /><FreigabeKnopf sitz={sitz} ym={ym} akt={akt} /></div>}>{MON[mo - 1]} {y}</H1>
+          <Zeitwahl onZurueck={() => shift(-1)} onHeute={() => setYm(d0.slice(0, 7))} onWeiter={() => shift(1)} />{!entwurfAktiv(m) && <FreigabeKnopf sitz={sitz} ym={ym} akt={akt} />}</div>}>{MON[mo - 1]} {y}</H1>
       <Monatskennzahlen sitz={sitz} ym={ym} tage={tage} bes={bes} ta={ta} />
-      <Freigabeleiste sitz={sitz} ym={ym} akt={akt} ohneKnopf />
+      <Freigabeleiste sitz={sitz} ym={ym} akt={akt} ohneKnopf />{entwurf}
       {standortId === ALLE_STANDORTE && (
         <Standortleiste m={m} wert={standortId} setWert={setStandortId} />)}
       {/* Referenz 08: das Planraster steht direkt unter Kennzahlen und Freigabestand, über der Falz; Tagesfazit und die

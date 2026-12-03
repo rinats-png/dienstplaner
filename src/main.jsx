@@ -875,7 +875,7 @@ function Einstieg() {
               <input id="code" {...CODEFELD} value={code} autoFocus autoCapitalize="characters"
                 aria-describedby={SITZUNGSENDE_BEIM_START ? "sitzungsende-hinweis" : undefined}
                 onChange={(e) => setCode(e.target.value.toUpperCase())}
-                onKeyDown={(e) => e.key === "Enter" && senden()}
+                onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && senden()}
                 placeholder="XXXX-XXXX-XXXX"
                 style={{ width: "100%", padding: "13px 15px", fontSize: 17, borderRadius: "var(--v4-r-mittel)",
                   border: `1px solid ${fehler ? C.danger : C.line}`, fontFamily: "inherit",

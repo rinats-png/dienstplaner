@@ -22,6 +22,7 @@ import * as PUF from "./stempelpuffer.js";
 import { mitEinmaligerAngabe } from "./module/ausnahmeweg.js";
 import { teilwegStart } from "./app/teilkonflikt.js";
 import { schichtmodellPflegeSetzen } from "./lib/schichtmodell-schalter.js";
+import { lohnSchalterSetzen } from "./lib/lohn-schalter.js";
 import { RUHEZEIT_UNGUELTIG_CODE, REGEL_SPERRE_CODE, eintragFestFehler, MODUL_WIRKT_NICHT_CODE } from "./regelwerk.js";
 import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen, stichtagGueltig, schichtfolgeServerSetzen, schichtfolgeServerAktiv } from "../server/lib/fachpruefung.mjs";
 import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig as teilRuhig } from "./app/teilweg-steuerung.js";
@@ -386,6 +387,8 @@ export async function lies() {
   etag = daten.etag;
   /* IMP-6/P2-24 B: Pflege der Schichtmodelle nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
   schichtmodellPflegeSetzen(daten.schichtmodellPflege === true);
+  /* W9-Lohn: Lohnschalter nur, wenn der Server sie meldet (fehlt die Angabe: alle aus). */
+  lohnSchalterSetzen(daten.lohn);
   /* IMP-6 Planwirkung (Vorgabe aus): Die Planrechnung der Oberfläche folgt den Schichtmodellen nur, wenn der Server es
      meldet — er meldet es nur Rollen, die alle Zuordnungen sehen. Fehlt die Angabe: aus (bisheriger Stand).
      Teilrollen (Vorbedingung 1 vor AN): der vom Server gerechnete Dienst (fehlt die Angabe: keiner, bisheriger Stand).
@@ -2033,7 +2036,7 @@ export async function korrekturAntrag(datum, start, ende, pause, grund) {
  * trotzVormonat: { kategorie, grund } — die ausdrückliche Überstimmung offener oder geänderter Vormonate.
  */
 export async function monatsabschluss(aktion, monat, { grund = "", trotzPrueffaellen = false, exportStand = null, trotzVormonat = null,
-  anlass = "", differenz = null } = {}) {
+  anlass = "", differenz = null, ohneZweiteFreigabe = null, exportform = "" } = {}) {
   /* Lohnexport bestätigen (WP-16, Nachtrag dritter Review H-2): der Stand der ausgegebenen Datei. */
   const stand = exportStand && typeof exportStand === "object"
     ? { abdruck: exportStand.abdruck, stand: exportStand.stand, revision: exportStand.revision, zeilen: exportStand.zeilen } : {};
@@ -2042,7 +2045,12 @@ export async function monatsabschluss(aktion, monat, { grund = "", trotzPrueffae
   const a = await fetch("/api/monatsabschluss", { method: "POST", headers: kopf(),
     body: JSON.stringify({ aktion, monat, grund: grund || "", ...(trotzPrueffaellen ? { trotzPrueffaellen: true } : {}), ...stand, ...trotz,
       /* Korrekturrevision (WP-16c): Anlass und die gesehene Differenz (Prüfsumme). */
-      ...(anlass ? { anlass } : {}), ...(differenz ? { differenz } : {}) }) });
+      ...(anlass ? { anlass } : {}), ...(differenz ? { differenz } : {}),
+      /* W9-Lohn 6: Exportform der Korrektur (nur mit Schalter; der Server prüft). */
+      ...(exportform ? { exportform } : {}),
+      /* W9-Lohn 5 Nachtrag: Ausnahmeweg der einzigen freigabeberechtigten Person (der Server zählt selbst). */
+      ...(ohneZweiteFreigabe && typeof ohneZweiteFreigabe.grund === "string"
+        ? { ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: ohneZweiteFreigabe.grund } : {}) }) });
   let d = {};
   try { d = await a.json(); } catch { /* keine Antwort */ }
   if (!a.ok) {
@@ -2050,6 +2058,27 @@ export async function monatsabschluss(aktion, monat, { grund = "", trotzPrueffae
     f.code = d.code || null; f.offen = d.offen || null; f.vormonate = d.vormonate || null; f.differenz = d.differenz || null;
     throw f;
   }
+  return d;
+}
+
+/**
+ * Lohnarten des Betriebs setzen (W9-Lohn 2, nur mit Schalter CENTRIC_LOHNARTEN_EDITOR). Antwort: die gespeicherten
+ * Lohnarten samt Verlauf (den schreibt nur der Server).
+ */
+export async function lohnartenSetzen(lohnarten) {
+  const a = await fetch("/api/lohnarten", { method: "POST", headers: kopf(), body: JSON.stringify({ lohnarten }) });
+  let d = {};
+  try { d = await a.json(); } catch { /* keine Antwort */ }
+  if (!a.ok) throw new Error(d.text || d.fehler || "Die Lohnarten ließen sich nicht speichern.");
+  return d;
+}
+
+/** W9-Lohn 4: Zuschlagsbasis je Zuschlagsart (POST /api/zuschlagsbasis, nur mit Schalter). */
+export async function zuschlagsbasisSetzen(zuschlagsbasis) {
+  const a = await fetch("/api/zuschlagsbasis", { method: "POST", headers: kopf(), body: JSON.stringify({ zuschlagsbasis }) });
+  let d = {};
+  try { d = await a.json(); } catch { /* keine Antwort */ }
+  if (!a.ok) throw new Error(d.text || d.fehler || "Die Zuschlagsbasis ließ sich nicht speichern.");
   return d;
 }
 
