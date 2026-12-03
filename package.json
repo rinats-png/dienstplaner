@@ -213,7 +213,7 @@
     "sammelpruefung": "node werkzeug/sammelpruefung.mjs",
     "pruefung:app-aufbau": "vitest run pruefungen/wp39-app-aufbau.test.js --testTimeout=60000",
     "pruefung:einladungen": "vitest run pruefungen/einladungen.test.js pruefungen/einladungen-oberflaeche.test.js pruefungen/abn-a2-s2-sicherheit.test.js",
-    "pruefung:b3-zugaenge": "vitest run pruefungen/b3-1-zugangsinventur.test.js pruefungen/b3-3-selbststart-personengebunden.test.js",
+    "pruefung:b3-zugaenge": "vitest run pruefungen/b3-1-zugangsinventur.test.js pruefungen/b3-3-selbststart-personengebunden.test.js pruefungen/b3-platzhalter-p18-wege-ist.test.js",
     "pruefung:schreibhalt-last": "vitest run pruefungen/schreibhalt-last.test.js --testTimeout=120000",
     "pruefung:import-endpunkt": "vitest run pruefungen/import-endpunkt.test.js pruefungen/import-rumpfgrenze.test.js pruefungen/import-sonden.test.js",
     "pruefung:import-oberflaeche": "vitest run pruefungen/import-oberflaeche-imp4.test.js pruefungen/import-personal-e2e.test.js pruefungen/import-anmeldekopf.test.js pruefungen/import-schicht-oberflaeche.test.js pruefungen/import-schicht-einhaengen.test.js pruefungen/import-datei-hinweise.test.js pruefungen/import-zu-gross-w5.test.js pruefungen/import-recht-w5.test.js",

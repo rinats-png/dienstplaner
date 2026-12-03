@@ -777,7 +777,15 @@ B3-1 Inventur, B3-2 Hinweis und Assistent, B3-3 Selbststart ohne personenlosen P
 
 Hinweis: Auf `acc45/steuerung-archiv` bindet der Selbststart schon seit W1-L1 (`a45a5582`) jeden Code an eine
 Platzhalterperson („Planung“, „Beschäftigte“ …); auf `main` entsteht der Planungscode noch mit `person: null`. Ein
-Platzhaltercode ist technisch personengebunden, aber gemeinsam nutzbar; B3-1 zählt ihn unter `mitPerson`.
+Platzhaltercode ist technisch personengebunden, aber gemeinsam nutzbar; B3-1 zählt ihn getrennt unter `mitPlatzhalter`.
+Merkmal (am Zugang, nicht am Namen): `selbstAngelegt === true` (nur `POST /starten`), Rolle nicht `leitung`, Person
+gesetzt (`platzhalterZugang`, `server/lib/zugangsinventur.mjs`). Die Person selbst trägt kein Platzhaltermerkmal.
+
+Ist-Zustand (`pruefungen/b3-platzhalter-p18-wege-ist.test.js`, nur lesend): Veröffentlichen, Sofortweg, Entwurf und
+Planer-Übernahme lassen einen Platzhaltercode als personengebunden durch (die Prüfung fragt nur „aktive Person des
+Betriebs“); ein Code ohne Person bekommt `benutzerkennung-fehlt`. Für die Migration-Bestätigung gibt es noch keinen Weg.
+Möglicher Fix nach Entscheidung: `selbststartPersonen` setzt `platzhalter: true` an der Person (gelöscht beim Umbenennen
+oder bei einer Einladung), und `aktivePerson`/`entwurfVorbereiten`/`imBetrieb` werten eine solche Person als fehlend.
 
 ## 3. Reihenfolge und Parallelität
 
