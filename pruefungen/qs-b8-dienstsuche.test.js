@@ -88,7 +88,7 @@ describe("Tagsuche für B8: immer ein gültiger Tag, nie eine Ruhezeitverletzung
     expect(ruhe === null || ruhe >= 11, `Ruhe ${ruhe} h am ${tag}`).toBe(true);
     for (const t of abgelehnt) expect(ruheStunden(m, ma, t), `übersprungener Tag ${t}`).toBeLessThan(11);
     /* Jeder übersprungene Tag ist eine echte Ruhezeitsperre mit der Meldung der Regel. */
-    for (const t of abgelehnt) expect(planen(m, { [`${ma.id}|${t}`]: "F" }, basis)).toEqual({ sperre: RUHEZEIT(t) });
+    for (const t of abgelehnt) expect(planen(m, { [`${ma.id}|${t}`]: "F" }, basis)).toEqual({ sperre: RUHEZEIT(t), code: "REGEL_SPERRE" });   // W2 Befund 5: Ursache Regel
     /* Die Regel gilt unverändert: Spätdienst am Vortag des gefundenen Tages macht denselben Frühdienst unzulässig. */
     const r = planen(m, { [`${ma.id}|${tagPlus(tag, -1)}`]: "S", [`${ma.id}|${tag}`]: "F" }, basis);
     expect(r && r.sperre, "Spätdienst + Frühdienst bleibt gesperrt").toMatch(/Ruhezeit unter 11 Stunden/);

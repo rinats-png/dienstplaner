@@ -62,3 +62,22 @@ Festlegungen aus der Umsetzung:
 - Dokumentierte Unterschreitung je Einheit: `unterschreitungen[]` mit `einheitId` macht aus dem Befund einen Hinweis.
 - Anonymisierung (Art. 17 über den Löschlauf) lässt Schlüssel in `einsatzbereiche` pseudonym, wie in `abweichungen`;
   nach der Plandatenfrist löscht der Löschlauf die Einträge.
+- Weglassen löscht nichts (W10 H-2): Fehlt `bedarf` an einer gespeicherten Einheit oder fehlt `einsatzbereiche` ganz (auch
+  `null`), bleibt auf allen Speicherwegen der gespeicherte Stand: Vollweg (`einheitenBedarfAngleichen`,
+  `einsatzbereicheAngleichen` in `daten.mjs`), Einheitsweg der Schichtverantwortung (`einsatzbereicheSchicht`), Teilweg
+  (`wert: null`) und Wiederherstellen aus einer Sicherung, die älter als E-15 ist. Geleert wird nur ausdrücklich (`{}`); so
+  steht es dann auch in jeder späteren Sicherung. Import und Planwege bauen auf dem gespeicherten Betrieb auf und lassen
+  beide Felder unberührt (Import: `nurGeplant`).
+- Review W13 zu 49d65287 (ohne High), behoben test-first:
+  - M-1/L-1: Die Schichtverantwortung sieht für Personen ihres Bereichs am Tag einen Einsatz in einer anderen Einheit als
+    Marker `~andere-einheit` (`EINSATZ_ANDERE`), ohne die fremde Einheit; Einsätze in ihre Einheit sieht sie mit Wert. So
+    rechnet sie ihre Einheit aus ihrer Sicht wie die Planung (`einsatzZurechnungAm`: Marker → in keiner eigenen Einheit).
+    Beim Speichern wird der Marker wieder der gespeicherte Wert; ändern oder löschen kann sie einen solchen Eintrag nicht.
+    Den Tagesdienst einer Person, die aus einer fremden Einheit in ihre gezogen ist, sieht sie über den Plan ohnehin
+    (`abweichungen` in der Sicht der Beschäftigten); die Bereichsrechnung zählt sie über den sichtbaren Eintrag mit.
+  - M-2: Weglassen und `null` wie beim Bedarf (siehe oben).
+  - L-2: `einsatzZurechnungAm` liefert den Grund (`einheit`, `pool`, `andere`, `keine`); `ohneEinsatzbereichNachGrund`
+    trennt Springerpool von „ohne Zuordnung“.
+  - L-3: Der Urlaubsbefund einer Einheit (`ref` = Einheit) erscheint in deren Bereichsprüfung.
+  - L-4: `bereichsLageTag` liefert ohne Bedarf `soll` und `ist` als null, nie 0.
+  - Info: Die Schichtverantwortung ordnet ab heute zu (auch Löschen); Vergangenes bleibt der Planung.

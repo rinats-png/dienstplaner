@@ -34,6 +34,7 @@ import { vollausgabeBetrieb } from "../server/lib/sicherungen.mjs";
 import { PERSONENFELDER } from "../server/lib/sicht.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "../server/lib/planungsregeln.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
+import { EINSATZ_ANDERE } from "../server/lib/einsatzbereiche.mjs";
 
 const HEUTE = heuteBerlin();
 const tag = (n) => tagePlus(HEUTE, n);
@@ -474,10 +475,16 @@ const ZEILEN = {
   "Zuordnung zu Bereichen (`bereichsPlan`; Branchenmodul Bereichsplan)": planZeile("bereichsPlan"),
   "Tageszuordnung zum Einsatzbereich (`einsatzbereiche`: Person und Tag → Einheit; E-15, außerhalb des Entwurfsmodells)": (() => {
     const z = planZeile("einsatzbereiche");
-    const [m0, a1, b1] = z.sonden;
+    const b1 = z.sonden[2];
+    const wert = (s, k) => (s.betrieb.einsatzbereiche || {})[`${k}|${tag(1)}`];
     return { sonden: z.sonden, bedingt: { "nur eigene": z.bedingt["nur eigene"],
-      "nur eigene Einheit": (s) => { expect(m0(s), "in die eigene Einheit").toBe(true); expect(a1(s), "Kollegin, anderswo eingesetzt").toBe(false);
-        expect(b1(s), "fremd").toBe(false); } } };
+      /* W13 M-1: die Kollegin aus dem eigenen Bereich, anderswo eingesetzt, nur als Marker — nie die fremde Einheit. */
+      "eigene Einheit; eigener Bereich anderswo ohne Einheit": (s) => {
+        expect(wert(s, "m0"), "in die eigene Einheit").toBe("e1");
+        expect(wert(s, "a1"), "Kollegin, anderswo eingesetzt").toBe(EINSATZ_ANDERE);
+        expect(b1(s), "fremd").toBe(false);
+        expect(JSON.stringify(s.betrieb.einsatzbereiche || {}), "fremde Einheit").not.toContain("e2");
+      } } };
   })(),
   /* WP-19 Rechte: Wachbuch, Bereitschaft, Funktionsdienst, Rotation, Pflegeniveaus. */
   "Wachbuch (`wachbuch`: Einträge mit Objekt, Uhrzeit, Art, Text; Branchenmodul Wachbuch) — Sicht fachlich offen (WB-2)": {

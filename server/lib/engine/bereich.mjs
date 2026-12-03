@@ -19,10 +19,12 @@
 import { einheitAm, landFuerEinheit } from "../fachpruefung.mjs";
 import { feiertag } from "../feiertage.mjs";
 import { dow, addDays } from "../regelwerk.mjs";
-import { modulAktiv } from "../branchenmodule.mjs";
-import { einheitAm as rotationEinheitAm } from "../modul-rotation.mjs";
+import { einsatzEinheitRotation } from "../modul-rotation.mjs";
 import { memo, besetzung, aktive } from "./plan.mjs";
 import { pruefen } from "./befunde.mjs";
+import { EINSATZ_ANDERE } from "../einsatzbereiche.mjs";
+
+export { EINSATZ_ANDERE };
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const liste = (w) => (Array.isArray(w) ? w.filter(istObjekt) : []);
@@ -47,15 +49,27 @@ export function einheitHatBedarf(m, eid) {
  * @param {any} m @param {any} p Person @param {string} d Tag
  */
 export function einsatzEinheitAm(m, p, d) {
-  if (!p) return null;
-  return memo(m, `einsE|${p.id}|${d}`, () => {
+  return einsatzZurechnungAm(m, p, d).einheit;
+}
+
+/**
+ * Zurechnung mit Grund (W13 L-2): { einheit, art } — art "einheit" (zählt in `einheit`), "pool" (Springerpool, in
+ * keiner Einheit), "andere" (in der Sicht der Schichtverantwortung: anderswo eingesetzt, EINSATZ_ANDERE) oder
+ * "keine" (weder Zuordnung noch Zugehörigkeit).
+ * @param {any} m @param {any} p Person @param {string} d Tag @returns {{ einheit: (string|null), art: string }}
+ */
+export function einsatzZurechnungAm(m, p, d) {
+  if (!p) return { einheit: null, art: "keine" };
+  return memo(m, `einsZ|${p.id}|${d}`, () => {
     let eid = null;
     const z = istObjekt(m.einsatzbereiche) ? m.einsatzbereiche[`${p.id}|${d}`] : undefined;
+    if (z === EINSATZ_ANDERE) return { einheit: null, art: "andere" };
     if (z !== undefined && z !== null && einheitVon(m, z)) eid = z;
-    else if (modulAktiv(m, "rotation")) eid = rotationEinheitAm(m.rotationen, p.id, d);
+    else eid = einsatzEinheitRotation(m, p.id, d);
     if (eid === null || eid === undefined || !einheitVon(m, eid)) eid = einheitAm(p, d);
     const e = einheitVon(m, eid);
-    return e && e.pool !== true ? e.id : null;
+    if (!e) return { einheit: null, art: "keine" };
+    return e.pool === true ? { einheit: null, art: "pool" } : { einheit: e.id, art: "einheit" };
   });
 }
 
@@ -100,6 +114,16 @@ export function ohneEinsatzbereich(m, d) {
   return Object.values(besetzung(m, d)).flatMap((e) => e.personen).filter((p) => einsatzEinheitAm(m, p, d) === null);
 }
 
+/** Dasselbe nach Grund getrennt (W13 L-2): { pool, keine, andere } — Springerpool ist nicht „ohne Zuordnung“. */
+export function ohneEinsatzbereichNachGrund(m, d) {
+  const aus = { pool: [], keine: [], andere: [] };
+  for (const p of Object.values(besetzung(m, d)).flatMap((e) => e.personen)) {
+    const z = einsatzZurechnungAm(m, p, d);
+    if (z.einheit === null) aus[z.art].push(p);
+  }
+  return aus;
+}
+
 /** Personen im Dienst (aktiv) mit Einsatzbereich `eid` an diesem Tag — für Abwesenheiten und Kopfzahlen. */
 export const aktiveInEinheit = (m, eid, d) => aktive(m, d).filter((p) => einsatzEinheitAm(m, p, d) === eid);
 
@@ -140,8 +164,9 @@ export function pruefenEinheit(m, eid, von, bis) {
   return memo(m, `prE|${eid}|${von}|${bis}`, () => {
     const personen = new Map(liste(m.personen).map((p) => [String(p.id), p]));
     const aus = pruefen(m, von, bis).filter((x) => {
-      /* Ohne Person: betriebsweit je Dienst (BETRIEBSWEITE_ARTEN) — nie als Bereichswert. */
-      if (x.personId === undefined || x.personId === null) return false;
+      /* Ohne Person: betriebsweit je Dienst (BETRIEBSWEITE_ARTEN) — nie als Bereichswert. Ausnahme (W13 L-3): der
+         Urlaubsbefund hängt schon an einer Einheit (ref = Einheit) und gehört in deren Prüfung. */
+      if (x.personId === undefined || x.personId === null) return x.art === "urlaub" && String(x.ref) === String(eid);
       const p = personen.get(String(x.personId));
       if (!p) return false;
       const t = x.datum && x.datum >= von && x.datum <= bis ? x.datum : von;
@@ -173,7 +198,9 @@ export function bereichsLageTag(m, eid, d) {
   const soll = mitBedarf.reduce((a, b) => a + b.soll, 0);
   const ist = mitBedarf.reduce((a, b) => a + Math.min(b.anzahl, b.soll), 0);
   const luecken = mitBedarf.filter((b) => b.diff < 0);
-  return { soll, ist, luecken, offen: luecken.reduce((a, b) => a - b.diff, 0),
+  /* W13 L-4: ohne Bedarf kein Soll und kein „Ist gegen Soll“ — null statt 0. */
+  const ohne = mitBedarf.length === 0;
+  return { soll: ohne ? null : soll, ist: ohne ? null : ist, luecken, offen: luecken.reduce((a, b) => a - b.diff, 0),
     bedarfHinterlegt: einheitHatBedarf(m, eid), ohneBedarf: bes.filter((b) => b.soll === null && b.anzahl > 0),
     zeilen: bes.filter((b) => (b.soll !== null && b.soll > 0) || b.anzahl > 0), eingeteilt: bes.flatMap((b) => b.personen) };
 }

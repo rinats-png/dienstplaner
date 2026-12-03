@@ -197,7 +197,8 @@ describe("Verweise der Schreibwege", () => {
 });
 
 describe("Wachbuch: nur anhängen, nur eingeteilt", () => {
-  const eintrag = (extra = {}) => ({ id: "w1", datum: TAG, uhrzeit: "08:15", objektId: "o1", art: "vorkommnis", text: "Tor klemmt", einheitId: "e1", ...extra });
+  /* E-1 (2026-12-03): Die Einheit setzt nur der Server — ein neuer Eintrag kommt ohne einheitId. */
+  const eintrag = (extra = {}) => ({ id: "w1", datum: TAG, uhrzeit: "08:15", objektId: "o1", art: "vorkommnis", text: "Tor klemmt", ...extra });
   const mitPosten = (g, person) => { g.mandanten[0].objekte = kopie(OBJEKTE); g.mandanten[0].postenPlan = { [`${person}|${TAG}`]: "po1" }; return wirkend(g); };
   it("Planung und Leitung tragen nur ein, wenn sie am Tag auf einem Posten des Objekts stehen; Verfasser und Zeit setzt der Server", () => {
     for (const [r, person] of [["LT", "l1"], ["PL", "p1"]]) {
@@ -222,9 +223,11 @@ describe("Wachbuch: nur anhängen, nur eingeteilt", () => {
     const postenGeplant = LISTE.map((x) => (x.id === "posten" ? { ...x, status: "geplant" } : x));
     expect(direkt(g, "LT", (m) => { m.postenPlan = { [`l1|${TAG}`]: "po1" }; m.wachbuch = { [`w1|${TAG}`]: eintrag() }; }, { liste: postenGeplant }).grund).toMatch(/posten wirkt in diesem Betrieb nicht/);
   });
-  it("Befund 2: die Einheit des Eintrags muss eine Einheit des Betriebs sein", () => {
-    const res = direkt(mitPosten(grund(), "l1"), "LT", (m) => { m.wachbuch = { [`w1|${TAG}`]: eintrag({ einheitId: "gibt-es-nicht" }) }; });
-    expect(res.grund).toMatch(/Einheit unbekannt/);
+  it("Befund 2 / E-1: eine mitgeschickte Einheit wird abgewiesen — bekannt oder nicht (die Einheit leitet der Server ab)", () => {
+    for (const einheitId of ["gibt-es-nicht", "e1"]) {
+      const res = direkt(mitPosten(grund(), "l1"), "LT", (m) => { m.wachbuch = { [`w1|${TAG}`]: eintrag({ einheitId }) }; });
+      expect(res.grund, einheitId).toMatch(/Einheit leitet der Server/);
+    }
   });
   it("ein gespeicherter Eintrag wird nie geändert, ersetzt oder entfernt — auch nicht durch Weglassen des Felds", () => {
     const g = mitPosten(grund(), "l1");

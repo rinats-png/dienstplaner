@@ -128,6 +128,15 @@ export function einheitAm(w, personId, tag) {
 }
 
 /**
+ * Einsatzbereich aus der Rotation für die Bereichsrechnung (E-15, engine/bereich.mjs): nur bei aktivem Modul, sonst
+ * null. Die Modulabfrage bleibt hier im Modul (G10, pruefungen/modul-kern-nachtrag.test.js N7).
+ * @param {any} m Betrieb @param {string} personId @param {string} tag
+ */
+export function einsatzEinheitRotation(m, personId, tag) {
+  return m && modulAktiv(m, "rotation") ? einheitAm(m.rotationen, personId, tag) : null;
+}
+
+/**
  * Überschneidungen: je Person zwei Einsätze, die sich an einem Tag überlappen.
  * @param {any} w
  * @returns {{ personId: string, datum: string, einheiten: string[] }[]}

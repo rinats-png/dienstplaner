@@ -29,7 +29,7 @@
    Rein: keine Ablage, keine Uhr (heute wird übergeben). Kein node:-Modul —
    die Datei erreicht über rechte.mjs auch das Oberflächenbündel.
    ========================================================================== */
-import { einheitAm, einheitDienst, imDienst, schichtmodellLageAm, schichtmodellStichtag } from "./fachpruefung.mjs";
+import { einheitAm, einheitDienst, imDienst, schichtmodellLageAm, schichtmodellStichtag, geschuetzteMonate, wirkungsbeginnBetrieb } from "./fachpruefung.mjs";
 import { abgeschlosseneMonate, monatText } from "./monatsabschluss.mjs";
 import { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, gueltigesDatum, plusTage, modellVerzeichnis, IMPLIZIT, zuordnungenVon,
   anzuwendendesModell, modellLage } from "./schichtmodell-kern.mjs";
@@ -411,7 +411,7 @@ export function modellKuerzungFehlerBestand(neuB, altB) {
  * @param {{ maxTage?: number, ab?: string | null }} [o] höchstens so viele Tage je Person (Vorgabe 3700), danach `begrenzt`
  * @returns {{ personen: { personId: string, tage: number, vergangen: number, freigegeben: string[], abgeschlossen: string[], von: string, bis: string }[], begrenzt: boolean }}
  */
-export function wirkungsVorpruefung(m, heute, { maxTage = 3700, ab = schichtmodellStichtag() } = {}) {
+export function wirkungsVorpruefung(m, heute, { maxTage = 3700, ab = schichtmodellStichtag(m) } = {}) {
   const aus = []; let begrenzt = false;
   if (!istObjekt(m) || !gueltigesDatum(heute)) return { personen: aus, begrenzt };
   const geschlossen = new Set(abgeschlosseneMonate(m)), frei = new Set(freigegebeneMonate(m));
@@ -451,6 +451,55 @@ export function wirkungsVorpruefung(m, heute, { maxTage = 3700, ab = schichtmode
       von: /** @type {string} */ (treffer.von), bis: /** @type {string} */ (treffer.bis) });
   }
   return { personen: aus, begrenzt };
+}
+
+/* --------------------------------------------------------------------------
+   WIRKUNGSBEGINN (Betreiberentscheidung E-9, 2026-12-03)
+
+   Die Planwirkung gilt nur zukünftig, frühestens ab 2027-01-01, ab dem ersten geeigneten Monat: weder abgeschlossen
+   (Monatsabschluss) noch freigegeben (m.freigaben) noch veröffentlicht (P18, m.veroeffentlichung). Ein Stichtag gilt
+   für den ganzen Server (CENTRIC_SCHICHTMODELL_WIRKUNG_AB) — der Vorschlag für einen Bestand ist deshalb der späteste
+   Beginn aller Betriebe. Ab dem Stichtag darf KEIN Monat geschützt sein (auch nicht nach einer Lücke): sonst rechnete
+   ein schon freigegebener oder abgeschlossener Plan nach dem Einschalten anders. Monate, die erst nach dem Einschalten
+   freigegeben werden, sind schon nach dem Modell geplant und ändern sich nicht. Rein, für Server, Werkzeug und Prüfung.
+   -------------------------------------------------------------------------- */
+/** Untergrenze aus E-9 (gleich SCHICHTMODELL_WIRKUNG_FRUEHESTENS in server/lib/schalter.mjs; die Prüfung vergleicht). */
+export const WIRKUNG_FRUEHESTENS = "2027-01-01";
+const folgemonat = (mon) => { const y = Number(mon.slice(0, 4)), m = Number(mon.slice(5, 7)); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; };
+
+/** Ist s als Stichtag zulässig: Kalendertag, Erster eines Monats, nicht vor 2027-01-01? */
+export function stichtagZulaessig(s) {
+  return gueltigesDatum(s) && /** @type {string} */ (s).endsWith("-01") && /** @type {string} */ (s) >= WIRKUNG_FRUEHESTENS;
+}
+
+/* Die geschützten Monate (abgeschlossen, freigegeben, veröffentlicht) und der Wirkungsbeginn je Betrieb stehen in
+   fachpruefung.mjs (dieselbe Regel für Planrechnung, Laufzeitsperre und Vorprüfung). */
+export { geschuetzteMonate, wirkungsbeginnBetrieb };
+
+/**
+ * Frühester zulässiger Stichtag für einen Betrieb: der Erste des spätesten der Monate
+ * Untergrenze (2027-01), Folgemonat von heute, Folgemonat des spätesten geschützten Monats.
+ * @param {any} m Betrieb
+ * @param {string} heute JJJJ-MM-TT (Europe/Berlin)
+ * @param {{ boden?: string }} [opt]
+ */
+export function wirkungsbeginn(m, heute, { boden = WIRKUNG_FRUEHESTENS } = {}) {
+  let mon = boden.slice(0, 7);
+  if (gueltigesDatum(heute) && folgemonat(heute.slice(0, 7)) > mon) mon = folgemonat(heute.slice(0, 7));
+  return wirkungsbeginnBetrieb(m, `${mon}-01`);
+}
+
+/** Wirkungsbeginn für einen ganzen Bestand (Liste der Betriebe): der späteste Beginn aller Betriebe. */
+export function wirkungsbeginnBestand(mandanten, heute, opt = {}) {
+  let ab = wirkungsbeginn(null, heute, opt);
+  for (const m of Array.isArray(mandanten) ? mandanten : []) if (istObjekt(m)) { const x = wirkungsbeginn(m, heute, opt); if (x > ab) ab = x; }
+  return ab;
+}
+
+/** Die geschützten Monate ab dem Monat des Stichtags — Konflikte eines gewählten Stichtags (leer = passt). */
+export function wirkungsbeginnKonflikte(m, ab) {
+  const mon = String(ab).slice(0, 7);
+  return geschuetzteMonate(m).filter((x) => x.monat >= mon);
 }
 
 /* --------------------------------------------------------------------------

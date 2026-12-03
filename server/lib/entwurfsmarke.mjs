@@ -11,8 +11,9 @@
      ableiten; gleicher Inhalt in einem anderen Zustand (anderer Zeitpunkt) ergibt eine andere Marke.
    - Der Server vergleicht die Marke der Anfrage mit der des gespeicherten Stands (die Concurrency bleibt erhalten) und
      prüft weiter selbst, dass der gespeicherte Hash zu den Zellen passt.
-   - Ohne Pfeffer (fehlend oder kürzer als 16 Zeichen) gibt es keine Marke: `undefined` — die Sicht liefert keine, der
-     Entwurfsweg antwortet fail-closed `einrichtung-fehlt`. Nie ein reiner Hash.
+   - Ohne Pfeffer (fehlend oder kürzer als 16 Zeichen) gibt es keine Marke: `undefined`, auch für einen Monat ohne
+     Entwurf (W13 L-1) — die Sicht liefert keine, der Entwurfsweg antwortet fail-closed `einrichtung-fehlt`, auch für den
+     ersten Entwurf. Nie ein reiner Hash.
    - Kein Entwurf im Monat (oder ungültige Form): `null`.
    Nur Server (node:crypto); die Oberfläche reicht die Marke unverändert durch.
    ========================================================================== */
@@ -31,9 +32,10 @@ const schluessel = (pfeffer) => createHash("sha256").update(`centric-entwurfsmar
  * @returns {string | null | undefined} Marke, null (kein Entwurf) oder undefined (kein Serverschlüssel)
  */
 export function entwurfMarke(m, ym, pfeffer = process.env.CENTRIC_PFEFFER || "") {
+  /* Review W13 L-1: der Schlüssel zuerst — ohne ihn auch kein erster Entwurf (marke:null), fail-closed. */
+  if (typeof pfeffer !== "string" || pfeffer.length < 16) return undefined;
   const e = istObjekt(m) && istObjekt(m.entwuerfe) && istObjekt(m.entwuerfe[ym]) ? m.entwuerfe[ym] : null;
   if (!e || typeof e.entwurf !== "string" || !HASH.test(e.entwurf)) return null;
-  if (typeof pfeffer !== "string" || pfeffer.length < 16) return undefined;
   const text = JSON.stringify([String(m.id), ym, e.entwurf, String(e.geaendertAm ?? ""), Number(e.basisVersion) || 0]);
   return `em1:${createHmac("sha256", schluessel(pfeffer)).update(text).digest("hex")}`;
 }

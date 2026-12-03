@@ -226,6 +226,18 @@ export function sondereinsatzStunden(m, id) {
     gesamt: Math.round(je * personen * 10) / 10 };
 }
 
+/**
+ * Darf dieser Sondereinsatz gelöscht werden? (W1-Livelauf 2026-12-03, Befund 7.) Ein vergangener Einsatz mit
+ * zugeteilten Personen bleibt stehen: Er belegt geleistete Stunden für die gesonderte Berechnung. Zukünftige Einsätze
+ * (auch heute) und Einsätze ohne Zuteilung sind löschbar. Das Recht prüft der Aufrufer (wie beim Anlegen).
+ * @returns {{ok: true} | {ok: false, grund: string}}
+ */
+export function sondereinsatzLoeschbar(s, heuteD) {
+  if (s && s.datum < heuteD && (s.zugeteilt || []).length > 0)
+    return { ok: false, grund: "Nicht löschbar: belegt geleistete Stunden für die gesonderte Berechnung." };
+  return { ok: true };
+}
+
 /** Alle Sondereinsätze eines Zeitraums, mit Stunden. */
 export function sondereinsaetze(m, von, bis) {
   return (m.sondereinsaetze || [])

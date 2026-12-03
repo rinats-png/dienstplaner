@@ -234,6 +234,9 @@ describe("Review Koordinator: kein Inhaltshash an die Schichtverantwortung (Entw
     expect(MK.entwurfMarke(betrieb({ entwuerfe: {} }), "2099-05")).toBeNull();
     expect(MK.entwurfMarke(betrieb({ entwuerfe: { "2099-05": { entwurf: "x" } } }), "2099-05")).toBeNull();
     expect(MK.entwurfMarke(null, "2099-05")).toBeNull();
+    /* W13 L-1: ohne Pfeffer zuerst undefined — auch ohne Entwurf (sonst legte marke:null den ersten Entwurf an). */
+    expect(MK.entwurfMarke(betrieb({ entwuerfe: {} }), "2099-05", "")).toBeUndefined();
+    expect(MK.entwurfMarke(null, "2099-05", "kurz")).toBeUndefined();
   });
   it("die Marke hängt am Betrieb und am Monat", () => {
     const m = echt({ "a1|2099-05-10": zelle("S") });

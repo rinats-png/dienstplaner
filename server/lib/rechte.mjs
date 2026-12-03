@@ -42,8 +42,9 @@ import { anlagenZusammen, anlagenWaisenschutz } from "./modul-anlagen.mjs";
 import { maschinenqualZusammen } from "./modul-maschinenqual.mjs";
 import { rotationEinheitenSchutz } from "./modul-rotation.mjs";
 import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
-import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen } from "./modul-posten.mjs";
+import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen, objektEinheitenSchutz } from "./modul-posten.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
+import { REGEL_SPERRE_CODE } from "./regelwerk.mjs";
 import { bedarfGeaendert } from "./einheitsbedarf.mjs";
 import { einsatzbereicheSchicht } from "./einsatzbereiche.mjs";
 import { bereichsplanZusammen, bereichsPlanSchicht, bereichsprotokollEintrag, bereichsprotokollAnhaengen, bereichsprotokollVoll } from "./modul-bereichsplan.mjs";
@@ -1892,7 +1893,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Bestätigungsprotokoll (WP-10 d.1): nur anhängen, Wer und Zeit vom Server. */
       if (hat(geschickt, "bestaetigungen")) {
         const best = bestaetigungenZusammen(ort.betrieb, geschickt.bestaetigungen, sitzung, null);
-        if (best.grund) return { verweigert: best.grund };
+        if (best.grund) return { verweigert: best.grund, ...(best.code ? { code: best.code } : {}) };
         geschickt = { ...geschickt, bestaetigungen: best.liste };
       }
       /* Selbstplanung, „nicht übernommen" (Review K1): nur Person, Tag, Dienst
@@ -1920,7 +1921,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Monatsabschluss (WP-16): immer der gespeicherte Stand — die verkürzte Form der Sicht ist keine Änderung. */
       geschickt = abschlussAusGespeichert(ort.betrieb, geschickt);
       const urteil = einheitZusammen(ort.betrieb, geschickt, sitzung);
-      if (!urteil.ok) return { verweigert: urteil.grund };
+      if (!urteil.ok) return { verweigert: urteil.grund, ...(urteil.code ? { code: urteil.code } : {}) };
       /* Bestanden: Einträge unter Platzhalter-Kennung still übergangen, der verborgene Eintrag bleibt byte-gleich. */
       geschickt = platzhalterEntfernen(urteil.mandant, svPlatzhalter);
     }
@@ -1943,6 +1944,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Löschschutz der Einheiten (2026-11-30): keine Einheit entfernen, auf die noch Rotationen verweisen — nach der Wache der Module. */
       const rotationWaisen = rotationEinheitenSchutz(geschickt, ort.betrieb);
       if (rotationWaisen.grund) return { verweigert: rotationWaisen.grund };
+      /* E-1 Wachbuch (2026-12-03): auch keine Einheit entfernen, der ein Objekt oder Posten zugeordnet ist. */
+      const objektWaisen = objektEinheitenSchutz(geschickt, ort.betrieb);
+      if (objektWaisen.grund) return { verweigert: objektWaisen.grund };
     }
     /* E1 (Betreiberentscheidung 2026-11-26): Zuordnungen im Bereichsplan durch Leitung, Planung (und Kundenrolle) — ein Eintrag im
        Änderungsprotokoll, nach allen Schreibwegen gegen den gespeicherten Stand (was wirklich gespeichert wird), im selben Betriebsobjekt.
@@ -2050,6 +2054,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
           delete neuerBetrieb.angeheftet;
           /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2) entstehen nur in der eigenen Server-Aktion (planer-aktion.mjs). */
           delete neuerBetrieb.planerRueckgaengig;
+          /* Wirkungsbeginn der Schichtmodelle (E-9): nur der Server schreibt ihn fest (schichtmodell-sperre.mjs). */
+          delete neuerBetrieb.schichtmodellWirkungAb;
           /* Monatsabschluss und eingefrorenes Ist (Lohnexport-Marke, WP-16/16c) entstehen nur auf dem Server (POST /api/monatsabschluss):
              eine erfundene Exportmarke dürfte sonst eine Korrekturrevision auf erfundener Grundlage freischalten (wie funktionen/daten.mjs, Raum anlegen). */
           delete neuerBetrieb.monatsabschluss;
@@ -2473,7 +2479,7 @@ const kurzText = (t, max) => typeof t === "string" && t.length <= max;
  * @param {any} n übermittelte Liste
  * @param {any} sitzung
  * @param {null | ((pid: any, tag: string) => boolean)} imBereich nur für die Schichtverantwortung
- * @returns {{liste?: any[], grund?: string}}
+ * @returns {{liste?: any[], grund?: string, code?: string}}
  */
 export function bestaetigungenZusammen(altM, n, sitzung, imBereich) {
   const personen = new Map((Array.isArray(altM.personen) ? altM.personen : []).filter(Boolean).map((p) => [String(p.id), p]));
@@ -2565,7 +2571,7 @@ export function bestaetigungenZusammen(altM, n, sitzung, imBereich) {
        ist wirkungslos — das Protokoll ändert sich nur durch Anhängen. */
     if (bekannt.has(id)) continue;
     const sauber = neuerEintrag(e);
-    if (sauber === SPERRT) return { grund: "bestaetigungen: Ein sperrender Befund (Schutz, Einschränkung, gesetzliche Qualifikation, Einweisung, Ruhezeit unter 11 Stunden, Bestand) lässt sich nicht bestätigen." };
+    if (sauber === SPERRT) return { grund: "bestaetigungen: Ein sperrender Befund (Schutz, Einschränkung, gesetzliche Qualifikation, Einweisung, Ruhezeit unter 11 Stunden, Bestand) lässt sich nicht bestätigen.", code: REGEL_SPERRE_CODE };
     if (!sauber) return { grund: "bestaetigungen: Dieser Eintrag ist über diesen Zugang nicht möglich." };
     neue.push(sauber);
     if (neue.length > BESTAETIGUNGEN_JE_SPEICHERN) return { grund: `bestaetigungen: höchstens ${BESTAETIGUNGEN_JE_SPEICHERN} neue Einträge je Speichern.` };
@@ -2599,7 +2605,7 @@ const ANTRAG_STATUS = ["offen", "genehmigt", "abgelehnt", "zurueckgezogen"];
 
 /**
  * Führt den Betrieb einer einheitsgebundenen Rolle zusammen.
- * @returns {{ok: boolean, mandant?: any, grund?: string}}
+ * @returns {{ok: boolean, mandant?: any, grund?: string, code?: string}}
  */
 export function einheitZusammen(altM, neuM, sitzung) {
   const nein = (grund) => ({ ok: false, grund });
@@ -2690,7 +2696,7 @@ export function einheitZusammen(altM, neuM, sitzung) {
              Bereichs am Tag oder aus dem Springerpool. Fremde Einträge hat die Rückfüllung schon wieder eingesetzt. --- */
       case "einsatzbereiche": {
         const pool = new Set((altM.einheiten || []).filter((x) => x && x.pool).map((x) => String(x.id)));
-        const urteil = einsatzbereicheSchicht(a, n, { eigene: String(eigene), personErlaubt: (pid, tag) => {
+        const urteil = einsatzbereicheSchicht(a, n, { eigene: String(eigene), ab: heuteBerlin(), personErlaubt: (pid, tag) => {
           const p = personen.get(String(pid));
           if (!p || !eigeneNutzbar) return false;
           return imBereich(pid, tag) || p.springer === true || pool.has(String(einheitAm(p, tag)));
@@ -3124,7 +3130,7 @@ export function einheitZusammen(altM, neuM, sitzung) {
              des eigenen Bereichs am Tag; Wer und Zeit setzt der Server. --- */
       case "bestaetigungen": {
         const r = bestaetigungenZusammen(altM, n, sitzung, imBereich);
-        if (r.grund) return nein(r.grund);
+        if (r.grund) return { ...nein(r.grund), ...(r.code ? { code: r.code } : {}) };
         aus.bestaetigungen = r.liste;
         break;
       }

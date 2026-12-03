@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { branchenListe } from "../../server/lib/branchen.mjs";
 import { uid, n1, eur, zahl, n2, sgn } from "./format.js";
-import { nachtAnteil, imDienst, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm } from "../../server/lib/fachpruefung.mjs";
+import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell } from "../../server/lib/fachpruefung.mjs";
 import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
@@ -37,8 +37,8 @@ import { stempelVorgang, MARKIERUNG_TEXT } from "../stempelvorgang.js";
 import { csvText, csvFeld } from "../csvfeld.js";
 
 /* WP-I12: Die Planrechnung steht im Rechenkern (server/lib/engine/); hier nur Weiterleitung und der Merkmalshaken. */
-export { ABW, ABW_NEUTRAL, abwArt, _c, cache, memo, absIdx, aktive, abwesenheitAm, postenBesatzung, personTag, besetzung, sollStunden, istStunden, nachtTageImJahr, stundenkonto, istDauer, ungeplantAm, istTag, nachweisStand, qualGueltig } from "../../server/lib/engine/plan.mjs";
-import { abwArt, memo, absIdx, aktive, personTag, besetzung, sollStunden, istStunden, stundenkonto, istTag, nachweisStand, qualGueltig } from "../../server/lib/engine/plan.mjs";
+export { ABW, ABW_NEUTRAL, abwArt, _c, cache, memo, absIdx, aktive, aktiveImZeitraum, abwesenheitAm, postenBesatzung, personTag, besetzung, sollStunden, istStunden, nachtTageImJahr, stundenkonto, istDauer, ungeplantAm, istTag, nachweisStand, qualGueltig } from "../../server/lib/engine/plan.mjs";
+import { abwArt, memo, absIdx, aktive, aktiveImZeitraum, personTag, besetzung, sollStunden, istStunden, stundenkonto, istTag, nachweisStand, qualGueltig } from "../../server/lib/engine/plan.mjs";
 export { EINSCHRAENKUNG_BEWERTUNG, fachkraftLage, pruefen } from "../../server/lib/engine/befunde.mjs";
 import { pruefen } from "../../server/lib/engine/befunde.mjs";
 export { verteilung, planKennzahlen } from "../../server/lib/engine/kennzahlen.mjs";
@@ -723,10 +723,19 @@ export function ausgleichPruefen(m, p, bis) {
 
 
 
+/** Erster Tag des Ausgleichszeitraums, der am Tag `bis` endet. */
+export function ausgleichVon(m, bis) {
+  return addDays(bis, -(((m.einstellungen || {}).ausgleichWochen || AUSGLEICH_WOCHEN) * 7 - 1));
+}
+
+/** Wer im Ausgleichszeitraum bis `bis` an irgendeinem Tag beschäftigt war (Folgeauftrag zu Befund 3/4: auch wer im Zeitraum
+ *  ausgetreten ist — seine Stunden im Zeitraum sind zu bewerten). */
+export const aktiveImAusgleich = (m, bis) => aktiveImZeitraum(m, ausgleichVon(m, bis), bis);
+
 /** Alle Personen, deren Ausgleichszeitraum gerissen ist. */
 export function ausgleichVerstoesse(m, bis) {
   const aus = [];
-  for (const p of aktive(m, bis)) {
+  for (const p of aktiveImAusgleich(m, bis)) {
     const e = ausgleichPruefen(m, p, bis);
     if (e.nichtVerfuegbar) continue;
     if (!e.eingehalten) aus.push({ person: p, ...e });
@@ -1865,12 +1874,19 @@ export const laenderImBetrieb = (m) => [...new Set([m.bundesland, ...((m.standor
    Wochentage) — steht seit WP-22 in server/lib/fachpruefung.mjs, damit der
    Server dieselben Tage rechnet. */
 
-/** Wie viele Dienste je Zyklus leistet die Person tatsächlich? */
-export function teilzeitProfil(m, p) {
-  const gesamt = m.zyklus.tage.filter((t) => t && t !== "-").length;
+/**
+ * Wie viele Dienste je Zyklus leistet die Person tatsächlich (am Tag `tag`, Vorgabe heute)?
+ * Mit eigenem Schichtmodell unter der Planwirkung (ab dem Stichtag) zählt der Modellzyklus; eine Quote dünnt ihn nicht
+ * aus (P2-28 Variante B: das Modell ist die Teilzeit) — `modell` nennt dann das Modell. Sonst wie bisher über m.zyklus.
+ */
+export function teilzeitProfil(m, p, tag = heute()) {
   const soll = m.einstellungen.sollWochenstunden || 40;
   const quote = Math.max(0.05, Math.min(1, (p.wochenstunden || soll) / soll));
   const tz = p.teilzeit;
+  const im = teilzeitImModell(m, p, tag);
+  if (im) return { teilzeit: !!(tz && tz.aktiv), ...(tz && tz.aktiv ? { modus: tz.modus === "wochentage" ? "wochentage" : "quote" } : {}),
+    quote: tz && tz.aktiv ? quote : 1, modell: im.modell, gesamt: im.gesamt, dienste: im.dienste };
+  const gesamt = m.zyklus.tage.filter((t) => t && t !== "-").length;
   if (!tz || !tz.aktiv) return { teilzeit: false, quote: 1, dienste: gesamt, gesamt };
   if (tz.modus === "wochentage")
     return { teilzeit: true, modus: "wochentage", quote, gesamt,
@@ -2449,8 +2465,14 @@ export function auslastung(m, p, ym) {
  * musste, obwohl sie im Monatsplan als Erstes gebraucht wird.
  */
 export function teamAuslastung(m, ym, bezugstag, standortId) {
-  const leute = aktive(m, bezugstag).filter((p) => p.imSchichtdienst !== false
-    && personAmStandort(m, p, standortId, bezugstag));
+  /* Folgeauftrag zu Befund 3/4: alle, die im Monat beschäftigt sind (Eintritt/Austritt mitten im Monat), am Standort, wenn sie im
+     Monat einer seiner Einheiten angehören. `bezugstag` bleibt für die Aufrufer; maßgeblich ist der ganze Monat. */
+  void bezugstag;
+  const [y, mo] = ym.split("-").map(Number);
+  const von = `${ym}-01`, bis = `${ym}-${pad(dim_(y, mo - 1))}`;
+  const ids = !standortId || standortId === ALLE_STANDORTE ? null : new Set(einheitenAmStandort(m, standortId).map((e) => e.id));
+  const leute = aktiveImZeitraum(m, von, bis).filter((p) => p.imSchichtdienst !== false
+    && (!ids || einheitenImZeitraum(p, von, bis).some((id) => ids.has(id))));
   let ist = 0, soll = 0, ueber = 0, unter = 0, ohneIst = 0;
   for (const p of leute) {
     const au = auslastung(m, p, ym);
