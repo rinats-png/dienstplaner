@@ -201,6 +201,40 @@ export function schichtmodellWirkungAktiv() {
   try { return wirkungQuelle() === true; } catch { return false; }
 }
 
+/* ------------------------------------------------------------------------
+   STICHTAG DER PLANWIRKUNG (ENTSCHEIDUNGSLISTE P2-27, Betreiberentscheidung 2026-11-25: Variante B)
+
+   Die Wirkung gilt nur für Tage ab dem Stichtag; davor rechnet die Planrechnung wörtlich wie bei AUS
+   (Betriebsfolge der Einheit). So rechnen vergangene, freigegebene und abgeschlossene Pläne vor dem Einschalten
+   nie nachträglich um (Q1–Q3). Quelle wie bei der Wirkung: der Server (schichtmodell-wirkung.mjs, aus
+   CENTRIC_SCHICHTMODELL_WIRKUNG_AB) bzw. die Oberfläche (src/speicher.js, aus `schichtmodellWirkungAb` der Antwort).
+   Diese Bibliothek kennt ohne gesetzten Stichtag keine Grenze (null = alle Tage, für Prüfungen der Rechenregeln);
+   Server und Oberfläche schalten die Wirkung ohne gültigen Stichtag gar nicht erst ein (fail-closed dort).
+   ------------------------------------------------------------------------ */
+const STICHTAG_FORM = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+/** Ist s ein Kalendertag JJJJ-MM-TT (auch der 29.02. nur im Schaltjahr)? */
+export function stichtagGueltig(s) {
+  if (typeof s !== "string" || !STICHTAG_FORM.test(s)) return false;
+  const [y, m, d] = s.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+let stichtagQuelle = () => null;
+/** Quelle des Stichtags setzen: eine Funktion (bei jedem Aufruf gelesen) oder ein Wert; ungültig = kein Stichtag. */
+export function schichtmodellStichtagSetzen(quelle) {
+  stichtagQuelle = typeof quelle === "function" ? quelle : (() => quelle);
+}
+/** Der Stichtag (JJJJ-MM-TT) oder null; eine werfende Quelle oder ein ungültiger Wert gilt als null. */
+export function schichtmodellStichtag() {
+  try { const v = stichtagQuelle(); return stichtagGueltig(v) ? v : null; } catch { return null; }
+}
+/** Wirkt die Planwirkung an diesem Tag? An UND (kein Stichtag ODER Tag ≥ Stichtag). Ein ungültiger Tag: nein. */
+export function schichtmodellWirkungAm(d) {
+  if (!schichtmodellWirkungAktiv()) return false;
+  const ab = schichtmodellStichtag();
+  return ab === null || (typeof d === "string" && d >= ab);
+}
+
 /**
  * Die Lage der Schichtfolge einer Person an einem Tag nach den zugeordneten Modellen (roh, vor Teilzeit und Abweichung),
  * unabhängig vom Schalter (für Anzeige, Klärungsliste und Vorprüfung):
@@ -255,7 +289,7 @@ function teilzeitModell(m, p, datum, plan, l) {
  * @param {any} [eid] Einheit der Person an diesem Tag (Vorgabe einheitAm)
  */
 export function planDienst(m, p, d, eid = einheitAm(p, d)) {
-  if (!schichtmodellWirkungAktiv()) {
+  if (!schichtmodellWirkungAm(d)) {                                         // AUS oder vor dem Stichtag (P2-27)
     /* Teilrollen (Vorbedingung 1 vor AN): Dienst des Servers, nur wenn speicher.js ihn aus der Antwort gesetzt hat. */
     const s = serverFolgeAm(p, d);
     if (s) return s.plan;
@@ -281,7 +315,7 @@ export function planDienst(m, p, d, eid = einheitAm(p, d)) {
  * @param {() => any} alt bisheriger Ausdruck
  */
 export function schichtfolgeAm(m, p, d, alt) {
-  if (!schichtmodellWirkungAktiv()) {
+  if (!schichtmodellWirkungAm(d)) {                                         // AUS oder vor dem Stichtag (P2-27)
     const s = serverFolgeAm(p, d);                                            // Teilrollen: Dienst des Servers (sonst nie gesetzt)
     return s ? s.roh : alt();
   }
@@ -392,7 +426,7 @@ export function abweichendVomBetriebsmodell(m, eid, tage) {
   for (const p of liste(m.personen)) {
     if (!Array.isArray(p[ZUORDNUNG_FELD]) || !p[ZUORDNUNG_FELD].length) continue;            // implizit: Betriebsmodell
     for (const d of tage) {
-      if (!imDienst(p, d) || einheitAm(p, d) !== eid) continue;
+      if (!schichtmodellWirkungAm(d) || !imDienst(p, d) || einheitAm(p, d) !== eid) continue;   // vor dem Stichtag: Betriebsmodell
       const l = schichtmodellLageAm(m, p, d);
       if (l.art === "ohne" || (l.art === "dienst" && l.quelle === "betrieb")) continue;
       n++;

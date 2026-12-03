@@ -13,12 +13,15 @@
    wird nur mit Betreiberfreigabe gesetzt (Vorbedingungen:
    docs/acc45/IMP-6-MEHRFACHMODELLE.md, „Planwirkung“).
    ========================================================================== */
-import { schichtmodellWirkungSetzen } from "./fachpruefung.mjs";
-import { schichtmodellWirkungAn } from "./schalter.mjs";
+import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen } from "./fachpruefung.mjs";
+import { schichtmodellWirkungWirksam, schichtmodellWirkungAb } from "./schalter.mjs";
 
-/** Die Quelle der Planwirkung mit dem Schalter verbinden (beim Laden einmal; danach liest jeder Aufruf die Umgebung). */
+/** Die Quelle der Planwirkung mit dem Schalter verbinden (beim Laden einmal; danach liest jeder Aufruf die Umgebung).
+    P2-27 (Variante B): wirksam nur mit gültigem Stichtag CENTRIC_SCHICHTMODELL_WIRKUNG_AB; vor ihm rechnet die
+    Planrechnung wie bei AUS. */
 export function schichtmodellWirkungVerbinden() {
-  schichtmodellWirkungSetzen(schichtmodellWirkungAn);
+  schichtmodellWirkungSetzen(schichtmodellWirkungWirksam);
+  schichtmodellStichtagSetzen(schichtmodellWirkungAb);
 }
 
 schichtmodellWirkungVerbinden();

@@ -137,7 +137,7 @@ describe("Z2 echter Handler: Bericht und Protokoll, keine Sperre", () => {
     const marke = await sicherungAblegen(betrieb({ zuordnungen: [zuordnung(tagePlus(HEUTE, -20))] }));
     const w = await wiederherstellen(marke);
     expect(w.status, w.roh).toBe(200);
-    expect(w.schichtmodelle).toEqual({ personenGeschuetzt: 1 });
+    expect(w.schichtzuordnungBericht).toEqual({ personenGeschuetzt: 1 });
     const m = await gespeichert();
     expect(m.personen.find((p) => p.id === "a1").schichtmodellZuordnungen).toHaveLength(1);   // Datenrettung: zurückgespielt
     expect(m.protokoll[0].id).toBe(`w-${marke}`);
@@ -155,7 +155,7 @@ describe("Z2 echter Handler: Bericht und Protokoll, keine Sperre", () => {
     const marke = await sicherungAblegen({ ...betrieb({ zuordnungen: jetzt.personen.find((p) => p.id === "a1").schichtmodellZuordnungen }) });
     const w = await wiederherstellen(marke);
     expect(w.status, w.roh).toBe(200);
-    expect(w.schichtmodelle).toBeUndefined();
+    expect(w.schichtzuordnungBericht).toBeUndefined();
     const m = await gespeichert();
     expect(m.protokoll[0].text).not.toMatch(/Schichtmodell/);
     const spur = await S.spurLesen(1);

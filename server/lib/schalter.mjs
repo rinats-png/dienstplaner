@@ -130,10 +130,30 @@ export const schichtmodellPflegeAn = () => process.env.CENTRIC_SCHICHTMODELL_PFL
                  Schichtverantwortung, Betriebsrat) bekommen den vom Server gerechneten
                  Dienst (`schichtfolgeServer`, lib/schichtfolge-teilrollen.mjs; gebaut, #436).
                  Offline-Merker (Vorbedingung 5) und Wiederherstellen-Bericht (P2-26 A) gebaut.
-                 OFFEN vor AN: Stichtag (P2-27, entschieden B, nicht gebaut), Teilzeitprofil
-                 (P2-28), Entscheidungen P2-24 b, P2-29 bis P2-31, Auskunft P2-25 C;
+                 Auskunft P2-25 C gebaut. Stichtag P2-27 B gebaut: CENTRIC_SCHICHTMODELL_WIRKUNG_AB
+                 (unten). OFFEN vor AN: Teilzeitprofil (P2-28), Entscheidungen P2-24 b, P2-29 bis P2-31;
                  Liste: docs/acc45/RELEASE-UNFERTIG.json, Eintrag schichtmodell-wirkung.
                  Einschalten nur mit Betreiberfreigabe; Deploy-Hinweis „Clients neu laden“.
    Nur genau `true` schaltet ein.
    -------------------------------------------------------------------------- */
 export const schichtmodellWirkungAn = () => process.env.CENTRIC_SCHICHTMODELL_WIRKUNG === "true";
+
+/* --------------------------------------------------------------------------
+   STICHTAG DER PLANWIRKUNG (ENTSCHEIDUNGSLISTE P2-27, Betreiberentscheidung 2026-11-25: Variante B)
+
+   CENTRIC_SCHICHTMODELL_WIRKUNG_AB  JJJJ-MM-TT (ein Kalendertag; Leerzeichen am Rand werden entfernt). Die
+                 Planwirkung gilt nur für Tage ab diesem Tag; davor rechnet die Planrechnung wie bei AUS
+                 (Betriebsfolge). Beim Einschalten frühestens auf den Tag nach dem Einschalten setzen und danach
+                 nicht mehr verschieben (ein späteres Vorziehen rechnete Tage zwischen altem und neuem Stichtag um).
+                 Fehlt der Wert oder ist er ungültig, wirkt CENTRIC_SCHICHTMODELL_WIRKUNG=true NICHT (fail-closed):
+                 schichtmodellWirkungWirksam ist dann falsch, und /einrichten warnt.
+   -------------------------------------------------------------------------- */
+export const schichtmodellWirkungAb = () => {
+  const v = String(process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB ?? "").trim();
+  if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v)) return null;
+  const [y, m, d] = v.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? v : null;
+};
+/** Wirkt die Planwirkung am Server? Schalter genau `true` UND gültiger Stichtag. */
+export const schichtmodellWirkungWirksam = () => schichtmodellWirkungAn() && schichtmodellWirkungAb() !== null;

@@ -76,7 +76,7 @@ import { schutzEinsatz, addDays, tagUTC } from "./schutzpruefung.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { BEFUND_KATALOG, sperrtBefund, befundText } from "./bestaetigungen.mjs";
 import { einteilungsBefunde, imDienst, mindestOhneFeiertag, einheitAm, einheitDienst, teilzeitDienst,
-  landFuerEinheit, planDienst, schichtmodellWirkungAktiv, schichtmodellPlanfelder } from "./fachpruefung.mjs";
+  landFuerEinheit, planDienst, schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellPlanfelder } from "./fachpruefung.mjs";
 
 /** Wie weit der Server mittelbare Änderungen voraus nachrechnet (Tage ab heute). */
 export const SCHUTZ_HORIZONT_TAGE = 120;
@@ -208,7 +208,7 @@ function* planrechner(m, personen, zeitUm = () => false, weiter = () => {}) {
       else {
         const eid = einheitAm(p, d);
         /* IMP-6 Planwirkung (Vorgabe aus): je Person das zugeordnete Modell (planDienst); aus wörtlich wie bisher. */
-        basis = wirkung ? planDienst(m, p, d, eid)
+        basis = wirkung && schichtmodellWirkungAm(d) ? planDienst(m, p, d, eid)   // vor dem Stichtag (P2-27): wie AUS
           : eid && !p.springer && p.imSchichtdienst !== false ? teilzeitDienst(m, p, d, folgeAm(eid, d)) : null;
       }
       const ab2 = basis ? fehlt.get(pid) : undefined;
