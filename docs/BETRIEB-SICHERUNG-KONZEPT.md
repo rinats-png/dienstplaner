@@ -40,7 +40,7 @@ Kopien, die Rückwegkopien, die Deploy-Sicherungen und den lokalen Arbeitsstand 
 | R | restic-Snapshots außer Haus | bis ~12 Monate | täglich 14, wöchentlich bis 18 | 20 |
 | V | alte Objektversionen im Speicher | unbekannt | 5 | 7 |
 | L | lokale Kopien auf dem VPS | nur Anzahl, **kein Höchstalter** | hart 7 (`LOKAL_HOECHSTALTER_TAGE`) | 8 |
-| W | Rückwegkopien und Deploy-Sicherungen | keine Rotation bzw. nur Anzahl | hart 14 (`RUECKWEG_HOECHSTALTER_TAGE`, `CENTRIC_DEPLOY_HOECHSTALTER_TAGE`) | 15 |
+| W | Rückwegkopien | keine Rotation | hart 14 (`RUECKWEG_HOECHSTALTER_TAGE`) | 15 |
 | A | Acronis/IONOS-Sicherung des VPS | unbekannt | ≤ 13, oder ≤ 28 mit ausgenommenen Pfaden | ≤ 14 bzw. ≤ 29 |
 
 Ketten in Variante 1 (mit Zuschlägen):
@@ -52,12 +52,18 @@ Ketten in Variante 1 (mit Zuschlägen):
 | Vorlauf → restic → Versionen | 8 + 20 + 7 | 35 |
 | In-App bzw. Spur → Acronis | 31 + 14 | 45 |
 | In-App → lokale Kopie → Acronis | 31 + 8 + 14 | 53 |
-| In-App → Rückwegkopie bzw. Deploy-Sicherung → Acronis | 31 + 15 + 14 | **60** |
+| In-App → Rückwegkopie → Acronis | 31 + 15 + 14 | **60** |
 
-**Acronis (W13 K-1).** Ohne Ausnahme bestimmt die längste Kette über Acronis die Grenze: Bei I = 30 und W = 14 darf
-Acronis höchstens 13 Tage halten (mit Zuschlag 14). Lässt der IONOS-Plan zu, die Pfade `~/sicherung/`,
-`~/sicherungen-h8/`, `/opt/apps/centric-dienstplanung/*.vor-*` und `deploy-sicherungen/` vom Acronis-Plan
-auszunehmen, bleibt nur die Kette In-App → Acronis: A ≤ 28. Das ist eine Frage an den Betreiber (Abschnitt 5).
+**Deploy-Sicherungen (W13 M-1)** stehen nicht unter W: Die Sicherung der letzten erfolgreichen Auslieferung ist der
+Rückweg des laufenden Images und fällt nur nach einer neuen erfolgreichen Auslieferung — ohne Deployments bleibt sie
+unbegrenzt. `deploy-sicherungen/` wird deshalb **in jedem Fall** aus dem Acronis-Plan ausgenommen; Variante 1 mit
+A ≤ 13 hängt an dieser Ausnahme.
+
+**Acronis (W13 K-1, M-1).** `deploy-sicherungen/` ist immer ausgenommen (oben). Sonst bestimmt die längste Kette über
+Acronis die Grenze: Bei I = 30 und W = 14 darf Acronis höchstens 13 Tage halten (mit Zuschlag 14). Lässt der IONOS-Plan
+zu, auch `~/sicherung/`, `~/sicherungen-h8/` und `/opt/apps/centric-dienstplanung/*.vor-*` auszunehmen, bleibt nur die
+Kette In-App → Acronis: A ≤ 28. Ohne jede Ausnahme hält Variante 1 die 60 Tage nicht. Das ist eine Frage an den
+Betreiber (Abschnitt 5).
 
 **prune-Rest (W13 K-3).** `forget --prune` entfernt die Daten vergessener Snapshots nicht vollständig: restic lässt
 standardmäßig bis zu 5 % ungenutzte Daten in Paketen stehen (`--max-unused 5%`), bis ein späterer prune sie umpackt.
@@ -88,10 +94,11 @@ Werkzeuge haben dafür dunkle Optionen mit hartem Alter, auch für die N neueste
   höchstens `RUECKWEG_BEHALTEN` (3) je Art. Nur verschlüsselte `*.vor-*.tar.gpg`; Klartext-`*.vor-*` bleiben unberührt,
   ihre Entfernung gehört zur Löschfreigabe.
 - **Deploy-Sicherungen (8a):** `CENTRIC_DEPLOY_HOECHSTALTER_TAGE` in `deploy/deploy.sh` — ältere vollständige
-  Sicherungen fallen, auch unter den `CENTRIC_DEPLOY_BEHALTEN` neuesten und auch die der letzten erfolgreichen
-  Auslieferung (ihre Marke fällt dann mit); nur die Sicherung des laufenden Deployments bleibt. Durchgesetzt nur bei
-  einem Deployment; zwischen zwei Deployments kein täglicher Auslöser. **Bis die Option eingeschaltet ist, sind die
-  Deploy-Sicherungen unbegrenzt und gehören aus dem Acronis-Plan ausgenommen.**
+  Sicherungen fallen, auch unter den `CENTRIC_DEPLOY_BEHALTEN` neuesten; nur die Sicherung des laufenden Deployments
+  bleibt. Die Sicherung der letzten erfolgreichen Auslieferung (Marke) fällt nie in einem noch nicht erfolgreichen
+  Lauf, auch nicht nach einem Vorwärtssprung der Uhr, sondern erst nach dem Erfolg, wenn die neue Marke geschrieben
+  ist (W13 M-1). Durchgesetzt nur bei einem Deployment; zwischen zwei Deployments kein Auslöser. **Die
+  Deploy-Sicherungen haben damit kein hartes Höchstalter und werden in jedem Fall aus dem Acronis-Plan ausgenommen.**
 
 ### Varianten (Entscheidung des Betreibers)
 
@@ -99,7 +106,7 @@ Ziele ohne Zuschlag; die Spalte „längste Kette“ rechnet die Zuschläge ein.
 
 | Variante | I | P | R (täglich/wöchentlich) | V | L / W | A | längste Kette | Was sie kostet |
 |---|---|---|---|---|---|---|---|---|
-| **1 (Vorschlag)** | 30 | 30 | 14 / 18 | 5 | 7 / 14 | ≤ 13 (≤ 28 mit ausgenommenen Pfaden) | 60 | Server-Rückgriff nur gut 2½ Wochen; die Leitung kann 30 Tage selbst zurückholen |
+| **1 (Vorschlag)** | 30 | 30 | 14 / 18 | 5 | 7 / 14 | ≤ 13 mit ausgenommenen `deploy-sicherungen/` (≤ 28, wenn auch lokale und Rückwegkopien ausgenommen sind) | 60 | Server-Rückgriff nur gut 2½ Wochen; die Leitung kann 30 Tage selbst zurückholen |
 | 2 | 14 | 14 | 14 / 36 | 5 | 7 / 14 | ≤ 29 | 60 | längerer Server-Rückgriff; In-App und Spur nur 2 Wochen (Spur unter den heute genannten 30 Tagen) |
 | 3 | 7 | 7 | 14 / 43 | 5 | 7 / 14 | ≤ 30 | 60 | längster Server-Rückgriff; In-App-Rücksprung nur eine Woche |
 
@@ -130,7 +137,7 @@ ein kurzer Acronis-Plan, falls IONOS keine Pfade ausnehmen lässt.
 | 7 | lokale Kopien des Sicherungslaufs | `~/sicherung/lokal/` | 7 Stück (`LOKAL_BEHALTEN=7`), kein Höchstalter | **nein** | `sicherung-ausser-haus.sh` Schritt 7 (Anzahl) | Verschlüsselung (S-6, `LOKAL_VERSCHLUESSELN`) und hartes Alter (`LOKAL_HOECHSTALTER_TAGE`) bereit, beides nicht eingeschaltet |
 | 7a | Altkopien H8 | `~/sicherungen-h8/` | 3 Kopien (02.11., 02.11., 22.11.), keine Rotation | **nein** | niemand | überschreitet bald; Entfernung nach Freigabe |
 | 8 | Rückwegkopien vor Deployments | `/opt/apps/centric-dienstplanung/*.vor-*` | 22× `data.vor-`, 22× `zustand.vor-`, 28× `.env.vor-`, 22× `compose.override.yml.vor-`, dazu `data.vor-rc-20261011…` (~80 Tage) und 3× `compose.yml.vor-*`; **keine Rotation** | **nein** (0600/0700) | niemand | überschreitet; `.env.vor-*` und `zustand.vor-*` tragen Geheimnisse bzw. die Schlüsselepoche |
-| 8a | Deploy-Sicherungen | `deploy-sicherungen/` (`deploy/deploy.sh`) | die 5 jüngsten vollständigen + die der letzten erfolgreichen Auslieferung, **unbegrenzt** | nein | `deploy/deploy.sh` (Anzahl) | Bestand auf dem VPS nicht erhoben; bis `CENTRIC_DEPLOY_HOECHSTALTER_TAGE` eingeschaltet ist, aus dem Acronis-Plan ausnehmen |
+| 8a | Deploy-Sicherungen | `deploy-sicherungen/` (`deploy/deploy.sh`) | die 5 jüngsten vollständigen + die der letzten erfolgreichen Auslieferung, **unbegrenzt** | nein | `deploy/deploy.sh` (Anzahl) | Bestand auf dem VPS nicht erhoben; in jedem Fall aus dem Acronis-Plan ausnehmen (W13 M-1) |
 | 9 | temporäre Wiederherstellungskopien | `~/sicherung/probe/`, Arbeitsordner der Restore-Anleitung, `.unfertig-*` | Probe räumt selbst auf (heute leer); Werkzeuge entfernen ihre Zwischenordner | – | Skripte; Handkopien der Betreiber | in Ordnung; Handkopien nach einem Restore sind nicht geregelt |
 | 10 | Protokolle | Sicherungslogs `~/sicherung/log` (60 Tage), `cron.log` (gekürzt), Container-Log (10 MB × 3), `centric-spur` in der Ablage (30 Tage), Protokoll des Datenschutzlaufs in der Ablage, `betrieb-protokoll.log` | wie genannt | nein (Spur: in restic ja) | Skripte bzw. App | Spur: Befund Abschnitt 3 |
 
@@ -185,7 +192,7 @@ ein kurzer Acronis-Plan, falls IONOS keine Pfade ausnehmen lässt.
 | 7 | lokale Kopien | hart 7 Tage | `~/sicherung/lokal` | gpg AES256, Schlüssel getrennt | Schritt 7 (Anzahl und `LOKAL_HOECHSTALTER_TAGE=7`) | S-6 | bereit (`LOKAL_VERSCHLUESSELN=ja`, `LOKAL_HOECHSTALTER_TAGE=7`) |
 | 7a | Altkopien H8 | entfallen | – | – | Betreiber nach Freigabe | S-6/S-10 | nach geprüftem Ersatz |
 | 8 | Rückwegkopien | hart 14 Tage, höchstens die jüngsten 3 je Art; `zustand` wird nie zurückgetauscht | App-Verzeichnis | gpg (`deploy/rueckweg-sichern.sh`) | täglich im Schritt `altersgrenzen` (`RUECKWEG_HOECHSTALTER_TAGE=14`) | S-6 | bereit; Klartext-Altkopien nur über die Löschfreigabe |
-| 8a | Deploy-Sicherungen | hart 14 Tage (`CENTRIC_DEPLOY_HOECHSTALTER_TAGE=14`, bei jedem Deployment), bis dahin unbegrenzt und aus Acronis ausgenommen | `deploy-sicherungen/` | offen (Vorschlag: wie Nr. 8) | `deploy/deploy.sh` | S-6 | offen |
+| 8a | Deploy-Sicherungen | 14 Tage bei jedem Deployment (`CENTRIC_DEPLOY_HOECHSTALTER_TAGE=14`); die geschützte erst nach der nächsten erfolgreichen Auslieferung — kein hartes Höchstalter, daher in jedem Fall aus Acronis ausgenommen | `deploy-sicherungen/` | offen (Vorschlag: wie Nr. 8) | `deploy/deploy.sh` | S-6 | offen |
 | 9 | temporäre Kopien | Ende des Vorgangs | 0700-Ordner | – | Werkzeug bzw. Betreiber | – | Restore-Anleitung: Handkopien nach Abschluss löschen |
 | 10 | Protokolle | Spur 30 Tage (täglich durchgesetzt); Sicherungslogs 60 Tage | wie heute | – | App bzw. Skripte | S-8 | offen (Spur) |
 
@@ -198,8 +205,8 @@ ein kurzer Acronis-Plan, falls IONOS keine Pfade ausnehmen lässt.
    zweite Ablage des Kopienschlüssels (S-6, `docs/BETRIEB-SICHERUNG.md` 2.10).
 2. **Bedingungen vor der Löschfreigabe:** `restic prune --dry-run` gemessen und der prune-Rest bewertet (Abschnitt 1);
    täglicher Auslöser für die Rückwegkopien eingeschaltet (`RUECKWEG_VERZ`, `RUECKWEG_HOECHSTALTER_TAGE`) und
-   `LOKAL_HOECHSTALTER_TAGE` gesetzt; Deploy-Sicherungen entweder mit `CENTRIC_DEPLOY_HOECHSTALTER_TAGE` oder aus dem
-   Acronis-Plan ausgenommen.
+   `LOKAL_HOECHSTALTER_TAGE` gesetzt; `deploy-sicherungen/` in jedem Fall aus dem Acronis-Plan ausgenommen
+   (zusätzlich `CENTRIC_DEPLOY_HOECHSTALTER_TAGE=14`).
 3. **Variante wählen** (Abschnitt 1). Danach die Rechtstexte (AVV, Löschkonzept, heute 7/4/12) zusammen mit der
    Umstellung ändern (S-9).
 4. **Verschlüsselung einschalten** (S-6): `LOKAL_VERSCHLUESSELN=ja`, Rückwegsatz mit `rueckweg-sichern.sh`.

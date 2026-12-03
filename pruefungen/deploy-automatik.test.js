@@ -665,6 +665,31 @@ exec /usr/bin/df "$@"
     }
   }, 600000);
 
+  it("W13 M-1: die geschützte Sicherung fällt nie in einem noch nicht erfolgreichen Lauf — auch nicht nach Uhrsprung", () => {
+    const sich = path.join(verz, "deploy-sicherungen");
+    const ok = lauf([A]);
+    expect(ok.code, ok.alles).toBe(0);
+    const geschuetzt = readFileSync(path.join(sich, ".letzte-erfolgreiche"), "utf8").trim();
+    /* Vorwärtssprung der Uhr um mehr als H: alle vorhandenen Sicherungen wirken 400 Tage alt. */
+    for (const n of readdirSync(sich).filter((x) => x.startsWith("centric-sicherung-")))
+      spawnSync("touch", ["-d", new Date(Date.now() - 400 * 86400000).toISOString(), path.join(sich, n)]);
+    setze("smoke_fehler");
+    const r = lauf([B], { CENTRIC_DEPLOY_HOECHSTALTER_TAGE: "14" });
+    expect(r.code, r.alles).toBe(1);
+    expect(existsSync(path.join(sich, geschuetzt, "FERTIG"))).toBe(true);             // Rückweg für das laufende Image
+    expect(readFileSync(path.join(sich, ".letzte-erfolgreiche"), "utf8").trim()).toBe(geschuetzt);
+    expect(protokoll()).not.toMatch(new RegExp(`sicherung entfernt ${geschuetzt}`));
+    /* Erst nach einem erfolgreichen Lauf (neue Marke geschrieben) fällt die alte geschützte nach Alter. */
+    rmSync(datei("smoke_fehler"));
+    const r2 = lauf([B], { CENTRIC_DEPLOY_HOECHSTALTER_TAGE: "14" });
+    expect(r2.code, r2.alles).toBe(0);
+    const neu = readFileSync(path.join(sich, ".letzte-erfolgreiche"), "utf8").trim();
+    expect(neu).not.toBe(geschuetzt);
+    expect(existsSync(path.join(sich, neu, "FERTIG"))).toBe(true);
+    expect(existsSync(path.join(sich, geschuetzt))).toBe(false);
+    expect(protokoll().indexOf(`geschuetzt sicherung=${neu}`)).toBeLessThan(protokoll().indexOf(`sicherung entfernt ${geschuetzt}`));
+  }, 600000);
+
   it("WP-31b: unlesbare Marke — Aufbewahrung übersprungen, nichts entfernt", () => {
     const sich = path.join(verz, "deploy-sicherungen");
     for (let i = 1; i <= 7; i++) {

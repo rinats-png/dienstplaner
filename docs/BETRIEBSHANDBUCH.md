@@ -206,7 +206,7 @@ Alle Variablen stehen in `.env.example` (die optionalen auskommentiert, Prüf-Va
 | Variable | Bedeutung | Vorgabe |
 |---|---|---|
 | `CENTRIC_DEPLOY_BEHALTEN` | vollständige Auslieferungs-Sicherungen, die bleiben (die geschützte immer) | 5 |
-| `CENTRIC_DEPLOY_HOECHSTALTER_TAGE` | hartes Alter der Auslieferungs-Sicherungen in Tagen, auch für die geschützte; nur die des laufenden Deployments bleibt (W13 D-2) | leer (aus) |
+| `CENTRIC_DEPLOY_HOECHSTALTER_TAGE` | Alter der Auslieferungs-Sicherungen in Tagen; die des laufenden Deployments bleibt, die geschützte fällt erst nach einer erfolgreichen Auslieferung (W13 D-2, M-1) | leer (aus) |
 | `CENTRIC_DEPLOY_SICHERUNGEN` | Verzeichnis der Auslieferungs-Sicherungen | `deploy-sicherungen/` |
 | `CENTRIC_DATEN_PFAD` | Datenverzeichnis auf dem Host | `data/` |
 | `CENTRIC_WARTEZEIT` | Warten auf healthy (mindestens 90 s) | 150 |

@@ -60,8 +60,8 @@
 #    CENTRIC_WARTEZEIT     (150, mindestens 90)   CENTRIC_TAKT (2)
 #    CENTRIC_DEPLOY_BEHALTEN  (5) vollständige Sicherungen, die bleiben
 #    CENTRIC_DEPLOY_HOECHSTALTER_TAGE  (leer = aus; W13 D-2) hartes Alter in Tagen: ältere
-#                             vollständige Sicherungen fallen, auch unter den BEHALTEN neuesten und
-#                             auch die geschützte; nur die Sicherung dieses Laufs bleibt immer
+#                             vollständige Sicherungen fallen, auch unter den BEHALTEN neuesten; die
+#                             geschützte erst nach einem erfolgreichen Lauf (M-1); die dieses Laufs bleibt
 #    CENTRIC_KOPIEN_SCHLUESSEL  (leer) gesetzt: die vorige .env nur verschlüsselt als
 #                          .env.vor-deploy-<UTC>.tar.gpg (S-6, sicherung/kopien-verschluesseln.sh,
 #                          Werkzeug abweichend: CENTRIC_KOPIEN_WERKZEUG); leer: Klartext-Kopie wie bisher
@@ -445,14 +445,14 @@ elif liste="$(find "$SICHERUNGEN" -mindepth 1 -maxdepth 1 -type d -name 'centric
       rm -rf -- "${SICHERUNGEN:?}/$kurz" && protokoll "sicherung entfernt $kurz (behalten $BEHALTEN, geschützt ${geschuetzt:-keine})"
     done
   fi
-  # W13 D-2: hartes Alter (Änderungszeit) — auch unter den BEHALTEN neuesten und für die geschützte; die dieses Laufs bleibt.
+  # W13 D-2: hartes Alter (Änderungszeit) — auch unter den BEHALTEN neuesten; die dieses Laufs bleibt.
+  # W13 M-1: die geschützte nie hier (der Lauf ist noch nicht erfolgreich; scheitert er, ist sie der Rückweg des
+  # laufenden Images — auch nach einem Vorwärtssprung der Uhr). Sie fällt erst in Schritt 11 nach der neuen Marke.
   if [[ -n "$HOECHSTALTER" ]]; then
     for kurz in "${vollstaendig[@]}"; do
-      [[ "$kurz" == "$name" || ! -d "$SICHERUNGEN/$kurz" ]] && continue
+      [[ "$kurz" == "$name" || "$kurz" == "$geschuetzt" || ! -d "$SICHERUNGEN/$kurz" ]] && continue
       if [[ -n "$(find "$SICHERUNGEN/$kurz" -maxdepth 0 -mmin +$((HOECHSTALTER * 1440)) -print)" ]]; then
         rm -rf -- "${SICHERUNGEN:?}/$kurz" && protokoll "sicherung entfernt $kurz (älter als $HOECHSTALTER Tage)"
-        # Marke auf eine entfernte Sicherung: weg damit, sonst überspränge ein späterer gescheiterter Lauf die Aufbewahrung.
-        if [[ "$kurz" == "$geschuetzt" ]]; then rm -f -- "$SICHERUNGEN/.letzte-erfolgreiche"; fi
       fi
     done
   fi
@@ -563,6 +563,11 @@ protokoll "erfolgreich digest=$digest bild-id=$lauf_id sicherung=$name"
 if printf '%s\n' "$name" >"$SICHERUNGEN/.letzte-erfolgreiche.neu" &&
    mv -f "$SICHERUNGEN/.letzte-erfolgreiche.neu" "$SICHERUNGEN/.letzte-erfolgreiche"; then
   protokoll "geschuetzt sicherung=$name"
+  # W13 M-1: erst jetzt — nach dem Erfolg und der neuen Marke — fällt die bisher geschützte nach Alter.
+  if [[ -n "$HOECHSTALTER" && -n "$geschuetzt" && "$geschuetzt" != "UNGUELTIG" && "$geschuetzt" != "$name" &&
+        -d "$SICHERUNGEN/$geschuetzt" && -n "$(find "$SICHERUNGEN/$geschuetzt" -maxdepth 0 -mmin +$((HOECHSTALTER * 1440)) -print)" ]]; then
+    rm -rf -- "${SICHERUNGEN:?}/$geschuetzt" && protokoll "sicherung entfernt $geschuetzt (älter als $HOECHSTALTER Tage, vorige geschützte)"
+  fi
 else
   warnung "Marke der geschützten Sicherung nicht geschrieben — die vorige bleibt geschützt."
 fi

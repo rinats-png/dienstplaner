@@ -70,8 +70,9 @@ geprüften neuen Sicherung bleiben die jüngsten `CENTRIC_DEPLOY_BEHALTEN`
 (Vorgabe 5) vollständigen Sicherungen, die neue immer; unvollständige
 (ohne `FERTIG`) werden nicht angefasst.
 Mit `CENTRIC_DEPLOY_HOECHSTALTER_TAGE` (Vorgabe leer = aus; W13 D-2, Konzept S-1: 14) fällt zusätzlich jede
-vollständige Sicherung, die älter ist — auch unter den jüngsten und auch die geschützte (deren Marke fällt mit);
-nur die Sicherung des laufenden Deployments bleibt. Durchgesetzt wird das nur bei einem Deployment.
+vollständige Sicherung, die älter ist — auch unter den jüngsten; nur die Sicherung des laufenden Deployments bleibt.
+Die geschützte fällt nie in einem noch nicht erfolgreichen Lauf (auch nicht nach einem Vorwärtssprung der Uhr), sondern
+erst in Schritt 11, nachdem die neue Marke geschrieben ist (W13 M-1). Durchgesetzt wird das nur bei einem Deployment.
 
 **Geschützte Sicherung (WP-31b):** Am Ende jeder erfolgreichen Auslieferung
 schreibt `deploy.sh` die Marke `deploy-sicherungen/.letzte-erfolgreiche` mit
