@@ -41,7 +41,7 @@ function betrieb({ markiert = true, stand = 3, extra = {} } = {}) {
     freigaben: stand ? { [YM]: { stand, zeit: "2099-05-01T08:00:00.000Z", durch: null } } : {},
     einstellungen: markiert ? { entwurfsmodell: { aktiv: true, am: "2099-04-01T08:00:00Z", von: "p1" } } : {},
     anfragen: [{ id: "t1", personId: "a1", art: "tausch", von: "2099-05-14", bis: "2099-05-14", status: "offen", interessenten: ["b1"] },
-      { id: "t0", personId: "a1", art: "tausch", von: "2099-05-09", bis: "2099-05-09", status: "offen", interessenten: ["b1"] }],
+      { id: "t0", personId: "a1", art: "tausch", von: "2099-05-08", bis: "2099-05-08", status: "offen", interessenten: ["b1"] }],
     ausschreibungen: [{ id: "as1", datum: "2099-05-16", dienstId: "F", status: "offen", bewerbungen: [{ personId: "b1" }, { personId: "c1" }] }],
     ...extra };
 }
@@ -62,7 +62,8 @@ describe("P18-9a sofortwegFuer (rein)", () => {
     const m = betrieb();
     expect(W.sofortwegFuer(m, [z("2099-05-13")], J, true)).toEqual({ ym: YM, basisVersion: 3 });
     expect(W.sofortwegFuer(m, [z(HEUTE)], J, true)).toEqual({ ym: YM, basisVersion: 3 });            // heute: Sofortweg (8b)
-    expect(W.sofortwegFuer(m, [z("2099-05-09")], J, true)).toBeNull();                               // gestern: PUT
+    expect(W.sofortwegFuer(m, [z("2099-05-09")], J, true)).toEqual({ ym: YM, basisVersion: 3 });   // gestern: erst der Server (9a-1)
+    expect(W.sofortwegFuer(m, [z("2099-05-08")], J, true)).toBeNull();                               // vorgestern: PUT
     expect(W.sofortwegFuer(m, [z("2099-05-13")], J, false)).toBeNull();
     expect(W.sofortwegFuer(m, [z("2099-05-13")], J)).toBeNull();                                     // Konstante aus
     expect(W.sofortwegFuer(betrieb({ markiert: false }), [z("2099-05-13")], J, true)).toBeNull();
@@ -75,10 +76,28 @@ describe("P18-9a sofortwegFuer (rein)", () => {
       abweichungen: { "a1|2099-05-09": "N" } } });
     const um0230 = new Date("2099-05-10T00:30:00Z");
     expect(W.sofortwegFuer(m, [z("2099-05-09", "a1", "-"), z("2099-05-09", "b1", "N")], um0230, true)).toEqual({ ym: YM, basisVersion: 3 });
-    /* Die Oberfläche kennt die Version nicht (Serverfeld): fail-closed bis 12:00 (L-4); der Server entscheidet genau und
-       antwortet nach Dienstende „vergangen“ — dann der PUT. */
+    /* Die Oberfläche kennt die Version nicht (Serverfeld). Review 9a-1: für gestern immer zuerst der Sofortweg — der Server
+       entscheidet genau und antwortet nach Dienstende „vergangen“, dann der PUT. Sonst bliebe ein Dienst wie 20–14 nach
+       12:00 auf beiden Wegen gesperrt. */
     expect(W.sofortwegFuer(m, [z("2099-05-09", "a1", "-")], new Date("2099-05-10T04:30:00Z"), true)).toEqual({ ym: YM, basisVersion: 3 });
-    expect(W.sofortwegFuer(m, [z("2099-05-09", "a1", "-")], new Date("2099-05-10T10:30:00Z"), true)).toBeNull();   // 12:30
+    expect(W.sofortwegFuer(m, [z("2099-05-09", "a1", "-")], new Date("2099-05-10T10:30:00Z"), true)).toEqual({ ym: YM, basisVersion: 3 });   // 12:30
+    expect(W.sofortwegFuer(m, [z("2099-05-09", "c1", "F")], new Date("2099-05-10T20:30:00Z"), true)).toEqual({ ym: YM, basisVersion: 3 });   // 22:30, Früh
+    expect(W.sofortwegFuer(m, [z("2099-05-08", "a1", "N")], um0230, true)).toBeNull();                       // vorgestern: PUT
+    expect(W.sofortwegFuer(m, [z("2099-05-09", "a1", "N"), z("2099-05-08", "a1", "-")], um0230, true)).toBeNull();
+  });
+  it("9a-1: 20–14 von gestern um 13:00 — der Server sagt „vergangen“ (Dienst vorbei), dann der PUT", async () => {
+    const m = betrieb({ extra: { dienstarten: [...betrieb().dienstarten, { id: "L", name: "Lang", start: "20:00", ende: "14:00" }],
+      zyklus: { tage: ["-"] }, abweichungen: { "a1|2099-05-09": "L" },
+      ausschreibungen: [{ id: "as0", datum: "2099-05-09", dienstId: "L", status: "offen", bewerbungen: [{ personId: "c1" }] }] } });
+    const k = kontext(m);
+    SPM.planSofortSenden.mockResolvedValue({ status: 409, daten: { ok: false, code: "vergangen" } });
+    const klassisch = vi.fn();
+    vi.setSystemTime(new Date("2099-05-10T11:00:00Z"));   // 13:00 Berlin
+    try {
+      await W.sofortOderKlassisch(k, "vergabe", { asId: "as0", personId: "c1", best: null }, klassisch, true);
+    } finally { vi.setSystemTime(new Date("2099-05-10T10:00:00Z")); }
+    expect(SPM.planSofortSenden).toHaveBeenCalledTimes(1);
+    expect(klassisch).toHaveBeenCalledTimes(1);
   });
 });
 

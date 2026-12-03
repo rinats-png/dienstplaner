@@ -11,7 +11,7 @@
    I-2), läuft der bisherige Weg (PUT).
    Bei ENTWURFSMODELL_AN = false ruft sofortOderKlassisch nur den bisherigen Weg, synchron und unverändert.
    ========================================================================== */
-import { ENTWURFSMODELL_AN, betriebMarkiert, aufgeloesterMonat, laeuftNochVomVortag } from "../../server/lib/entwurfsmodell.mjs";
+import { ENTWURFSMODELL_AN, betriebMarkiert } from "../../server/lib/entwurfsmodell.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { schutzSperre, personTag, abwesenheitAm, bestaetigungVermerken, anBereichErlaubt, vorlauf } from "./fachlogik.js";
 import { baueMitteilung } from "./zustellung.js";
@@ -32,13 +32,11 @@ export function sofortwegFuer(m, zellen, jetzt, an = ENTWURFSMODELL_AN) {
   const heute = betriebstag(jetzt);
   const ym = String(zellen[0].tag).slice(0, 7);
   if (!zellen.every((z) => istObjekt(z) && typeof z.tag === "string" && z.tag.startsWith(`${ym}-`))) return null;
-  let plan = null;
-  for (const z of zellen) {
-    if (z.tag >= heute) continue;
-    plan = plan || aufgeloesterMonat(m, ym);
-    const k = `${z.person}|${z.tag}`;
-    if (!laeuftNochVomVortag(m, plan[k], z.tag, jetzt) && !laeuftNochVomVortag(m, z.wert, z.tag, jetzt)) return null;
-  }
+  /* Review 9a-1: Für gestern immer zuerst der Sofortweg — die Dienstzeit der Version kennt nur der Server (P18-2); er
+     antwortet „vergangen“, wenn der Dienst vorbei ist, dann der PUT. Sonst bliebe ein Dienst wie 20–14 nach 12:00 auf
+     beiden Wegen gesperrt. Vorgestern und früher: der PUT. */
+  const gestern = new Date(Date.parse(`${heute}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  if (!zellen.every((z) => z.tag >= gestern)) return null;
   const f = istObjekt(m.freigaben) ? m.freigaben[ym] : null;
   const basisVersion = istObjekt(f) && Number.isInteger(f.stand) && f.stand >= 1 ? f.stand : null;
   return basisVersion ? { ym, basisVersion } : null;
