@@ -170,8 +170,11 @@ export function pruefenEinheit(m, eid, von, bis) {
       const p = personen.get(String(x.personId));
       if (!p) return false;
       const t = x.datum && x.datum >= von && x.datum <= bis ? x.datum : von;
-      const imEinsatz = einsatzEinheitAm(m, p, t);
-      return (imEinsatz !== null ? imEinsatz : einheitAm(p, t)) === eid;
+      /* W13 L-2: Springerpool und „anderswo eingesetzt“ (Marker der Schichtsicht) zählen in keiner Einheit; nur ohne
+         jede Zurechnung der Rückfall auf die Zugehörigkeit. So rechnen SV-Sicht und volle Sicht gleich. */
+      const z = einsatzZurechnungAm(m, p, t);
+      if (z.art === "einheit") return z.einheit === eid;
+      return z.art === "keine" && einheitAm(p, t) === eid;
     });
     const e0 = einheitVon(m, eid);
     for (let d = von; d <= bis; d = addDays(d, 1)) {

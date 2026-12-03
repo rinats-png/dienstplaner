@@ -54,6 +54,7 @@ Exporte am Ende, keine Änderungen an `tagesaufgaben`).
 | 1 | umgesetzt (`server/lib/einheitsbedarf.mjs`; Schreibweg in `rechte.mjs`, `daten.mjs`, `gestalt.mjs`; Sicht in `sicht.mjs`) | `pruefungen/e15-einheitsbedarf.test.js`, `rechtematrix-zeilen.test.js` |
 | 2 | umgesetzt (`server/lib/engine/bereich.mjs`) | `pruefungen/e15-bereichsrechnung.test.js` |
 | 3 | umgesetzt (`server/lib/einsatzbereiche.mjs`; Löschlauf `aufbewahrung.mjs` PLAN_FELDER, Selbstauskunft `auskunft.mjs`) | `pruefungen/e15-einsatzbereiche.test.js`, `rechtematrix-zeilen.test.js` |
+| 4 | umgesetzt: Umschalter `StartBereich`/`bereichsAuswahl`, Kacheln je Einheit (`einheitsLage`, `DieseWoche`, `PruefungKachel`, `IntelligenceKachel` mit `einheit`/`bereich`) in `src/komponenten/startkacheln.jsx`, Zustand in `src/ansichten/prioritaeten.jsx`; Bedarfspflege `BedarfJeEinheit` in `src/ansichten/dienstarten.jsx` (Aktion `setzeEinheitBedarf`) | `pruefungen/e15-startseite.test.js`; `startseite.test.js` (Schichtverantwortung: Prüfzahl jetzt aus ihrer Einheit, begründet im Test) |
 
 Festlegungen aus der Umsetzung:
 - Prüfung je Einheit: Fachkraftquote, Qualifikation je Dienst und vorbehaltene Aufgaben hängen am betriebsweiten Dienst
@@ -81,3 +82,19 @@ Festlegungen aus der Umsetzung:
   - L-3: Der Urlaubsbefund einer Einheit (`ref` = Einheit) erscheint in deren Bereichsprüfung.
   - L-4: `bereichsLageTag` liefert ohne Bedarf `soll` und `ist` als null, nie 0.
   - Info: Die Schichtverantwortung ordnet ab heute zu (auch Löschen); Vergangenes bleibt der Planung.
+- Startseite (Schritt 4): Leitung und Planung (`plan.view.all`) beginnen mit „Alle Bereiche“ (betriebsweit wie bisher) und
+  wählen jede Einheit außer dem Springerpool; die Schichtverantwortung sieht nur ihre Einheit, ohne „Alle Bereiche“;
+  Beschäftigte und Betriebsrat ohne `plan.view.all` haben keinen Umschalter (Startseite unverändert). Mit Einheit fehlen
+  betriebsweite Werte (Belastbarkeit/Puffer); ohne Bedarf steht „Für diesen Bereich ist kein Bedarf hinterlegt.“ ohne Ring.
+  „Heute zu erledigen“ bleibt eine Aufgabenliste der Rolle und ist kein Bereichswert. Das fehlende Bedarf je Einheit ist kein
+  Befund (`data-bedarf="offen"`, nicht `data-befund`): Betriebe ohne Bedarf bleiben ohne Hinweis.
+- Nachprüfung W13 zu 1d0a0d51, behoben test-first:
+  - L-1 (Rest): Der Marker gilt beim Speichern nur, wo die Sicht ihn zeigt (Person im eigenen Bereich am Tag und
+    gespeicherter Wert einer anderen Einheit). Sonst lautet die Antwort wie bei jeder unbekannten Einheit („die Einheit ist
+    unbekannt“, 403), egal ob es einen verborgenen Eintrag gibt; die Einheit wird vor Person und Tag geprüft.
+  - L-2: `pruefenEinheit` rechnet über `einsatzZurechnungAm`: Springerpool und „anderswo“ zählen in keiner Einheit, ein
+    Rückfall auf die Zugehörigkeit nur ohne jede Zurechnung. SV-Sicht und volle Sicht ergeben dieselben Personenbefunde.
+  - L-5: Neue Einheiten-Kennungen mit führendem „~“ weist `pruefeGestalt` ab (`einsatzbereicheBestandFehler`); ein
+    Wert mit „~“ in `einsatzbereiche` ist immer unbekannt.
+  - Wiederherstellen: `einsatzbereicheAngleichen(…, { nurBekannte: true })` übernimmt nur Einträge, deren Person und
+    Einheit es im wiederhergestellten Bestand gibt.

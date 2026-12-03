@@ -3980,7 +3980,7 @@ async function behandeln(req, context, ctx) {
         /* E-15, W10 H-2: Eine Sicherung ohne Bedarf je Einheit oder ohne Tageszuordnung (älter als E-15) löscht den
            heutigen Stand nicht still; ausdrücklich Geleertes steht in der Sicherung als {} und kommt so zurück. */
         einheitenBedarfAngleichen(w.bestand, jetztGelesen.bestand);
-        einsatzbereicheAngleichen(w.bestand, jetztGelesen.bestand);
+        einsatzbereicheAngleichen(w.bestand, jetztGelesen.bestand, { nurBekannte: true });
         const form = pruefeGestalt(w.bestand, { vorher: jetztGelesen.bestand });
         if (!form.ok)
           return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: form.grund }, 422) };

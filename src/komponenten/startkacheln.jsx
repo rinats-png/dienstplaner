@@ -8,6 +8,12 @@
    Keine erfundene Zahl: jede Angabe kommt aus einer bestehenden Funktion (besetzung, pruefen, abwesenheitAm,
    belastbarkeit) oder aus dem Bestand, den der Server dieser Rolle gibt (einstempeln, anfragen). Fehlt die Grundlage
    oder das Recht, fehlt die Kachel bzw. der Weg. Aussehen: src/app/start-stil.js (nur Tokens).
+
+   Bereichsumschalter (E-15, docs/acc45/E15-SCHNITT.md): Mit einer Einheit rechnen „Heute im Dienst“, „Diese Woche“,
+   „Prüfung“ und „Intelligence“ nur aus server/lib/engine/bereich.mjs — Bedarf der Einheit, Einsatzbereich am Tag.
+   Ohne Bedarf steht „kein Bedarf hinterlegt“; betriebsweite Werte (Belastbarkeit, betriebsweite Dienstbefunde)
+   erscheinen dann nicht. Welche Bereiche wählbar sind: bereichsAuswahl (plan.view.all: alle; Schichtverantwortung:
+   die eigene Einheit). Der Server begrenzt die Daten ohnehin (sicht.mjs).
    ========================================================================== */
 import { Icon } from "../gestalt/icons.jsx";
 import { Btn } from "../ui/bausteine.jsx";
@@ -19,6 +25,9 @@ import { darf } from "../lib/berechtigung.js";
 import { ansichtErlaubt } from "../app/navigation.js";
 import { planerZustand } from "../lib/planer-oberflaeche.js";
 import { n1 } from "../lib/format.js";
+import { bereichsLageTag, besetzungEinheit, pruefenEinheit, aktiveInEinheit, bereichsEinheiten, einheitHatBedarf, einheitVon,
+  einsatzEinheitAm }
+  from "../../server/lib/engine/bereich.mjs";
 
 /** Kürzel aus Vor- und Nachname (zwei Buchstaben). */
 export const kuerzel = (p) => (((p && p.vorname) || " ")[0] + ((p && p.nachname) || " ")[0]).trim().toUpperCase() || "?";
@@ -48,6 +57,53 @@ export function tageslage(m, d0) {
   for (let i = 1; i <= 7; i++) kommend += Object.values(besetzung(m, addDays(d0, i))).filter((b) => b.soll > 0 && b.diff < 0).length;
   const zeilen = bes.filter((b) => b.soll > 0 || b.anzahl > 0);
   return { soll, ist, luecken, offen, eingeteilt: eingeteilt.length, eingestempelt, stempelSicht, abwesend, kommend, zeilen };
+}
+
+/** Lage des Tages für eine Einheit (E-15): nur Bedarf und Besetzung dieser Einheit. soll null = kein Bedarf hinterlegt. */
+export function einheitsLage(m, eid, d0) {
+  const l = bereichsLageTag(m, eid, d0);
+  const stempelSicht = !m.sichtIstDaten;
+  const stempel = m.einstempeln || {};
+  const eingestempelt = stempelSicht
+    ? l.eingeteilt.filter((p) => stempel[`${p.id}|${d0}`] && stempel[`${p.id}|${d0}`].start).length : null;
+  const abwesend = aktiveInEinheit(m, eid, d0).filter((x) => abwesenheitAm(m, x.id, d0)).length;
+  let kommend = 0;
+  for (let i = 1; i <= 7; i++)
+    kommend += Object.values(besetzungEinheit(m, eid, addDays(d0, i))).filter((b) => b.soll !== null && b.soll > 0 && b.diff < 0).length;
+  return { soll: l.soll, ist: l.ist, luecken: l.luecken, offen: l.offen, eingeteilt: l.eingeteilt.length, eingestempelt, stempelSicht,
+    abwesend, kommend, zeilen: l.zeilen, bedarfHinterlegt: l.bedarfHinterlegt, einheit: einheitVon(m, eid) };
+}
+
+/**
+ * Welche Bereiche die Startseite zeigen darf (E-15): mit plan.view.all „Alle Bereiche“ und jede Einheit außer dem
+ * Springerpool; die Schichtverantwortung (plan.edit.unit ohne plan.view.all) nur die eigene Einheit; sonst null (kein
+ * Umschalter, Startseite wie bisher).
+ * @returns {{ alle: boolean, einheiten: { id: string, name: string }[] } | null}
+ */
+export function bereichsAuswahl(sitz) {
+  const m = sitz.mandant;
+  const kurz = (e) => ({ id: e.id, name: e.name || e.id });
+  if (!darf(sitz, "plan.view.unit")) return null;
+  if (ansichtErlaubt(sitz, "plan.view.all")) {
+    const l = bereichsEinheiten(m).map(kurz);
+    return l.length ? { alle: true, einheiten: l } : null;
+  }
+  if (!darf(sitz, "plan.edit.unit")) return null;
+  const e = einheitVon(m, eigeneEinheitVon(sitz));
+  return e && e.pool !== true ? { alle: false, einheiten: [kurz(e)] } : null;
+}
+
+/** Umschalter „Alle Bereiche“ / Einheiten (Segmentleiste). wert null = Alle Bereiche. */
+export function StartBereich({ auswahl, wert, setWert }) {
+  if (!auswahl) return null;
+  const knopf = (id, name) => (
+    <button key={id === null ? "alle" : id} type="button" className="st-bereich-knopf" aria-pressed={wert === id ? "true" : "false"}
+      onClick={() => setWert(id)}>{name}</button>);
+  return (
+    <nav className="st-bereich" aria-label="Bereich">
+      {auswahl.alle && knopf(null, "Alle Bereiche")}
+      {auswahl.einheiten.map((e) => knopf(e.id, e.name))}
+    </nav>);
 }
 
 /** Schnellwege: die ersten vier, die diese Sitzung gehen darf. */
@@ -118,7 +174,9 @@ function Ring({ ist, soll }) {
 export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
   const m = sitz.mandant;
   const { soll, ist, luecken, offen, zeilen } = lage;
-  const status = soll === 0 ? "Heute ist kein Bedarf festgelegt."
+  /* E-15: Einheit ohne Bedarf — nichts erfinden, kein Ring. */
+  const status = soll === null ? "Für diesen Bereich ist kein Bedarf hinterlegt."
+    : soll === 0 ? "Heute ist kein Bedarf festgelegt."
     : offen === 0 ? "Alle Dienste sind besetzt."
       : offen === 1 ? `Ein Platz im ${luecken[0].da.name} ist noch offen.`
         : `${offen} Plätze sind noch offen.`;
@@ -126,7 +184,7 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
     : lage.stempelSicht ? `${lage.eingestempelt} von ${lage.eingeteilt} eingestempelt.` : `${lage.eingeteilt} eingeteilt.`;
   return (
     <section className="st-k st-held" aria-label="Heute im Dienst">
-      <Kopf icon="haus" titel="Heute im Dienst" sub={`${fLang(d0)} · ${m.name || ""}`.replace(/ · $/, "")}
+      <Kopf icon="haus" titel="Heute im Dienst" sub={`${fLang(d0)} · ${(lage.einheit && lage.einheit.name) || m.name || ""}`.replace(/ · $/, "")}
         weg={() => oeffneTag(d0)} wegName="Tagesplan öffnen" />
       {soll > 0 && (
         <div className="st-ringzeile">
@@ -136,7 +194,7 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
             <p className="leise" style={{ margin: "8px 0 0" }}>{unter}</p>
           </div>
         </div>)}
-      {soll === 0 && <div className="st-status"><small>Status</small><b>{status}</b></div>}
+      {!(soll > 0) && <div className="st-status"><small>Status</small><b>{status}</b></div>}
       {zeilen.length > 0 && (
         <div className="st-zeilen">
           {zeilen.slice(0, 4).map((b) => (
@@ -195,21 +253,25 @@ export function HeuteErledigen({ oben }) {
 }
 
 /** „Diese Woche“: je Dienst mit Bedarf ein Feld je Tag — Dienstfarbe besetzt, Warnfarbe offen. */
-export function DieseWoche({ sitz, d0, gehZu }) {
+export function DieseWoche({ sitz, d0, gehZu, einheit = null }) {
   const m = sitz.mandant;
   const mo = addDays(d0, -dow(d0));
   const tage = Array.from({ length: 7 }, (_, i) => addDays(mo, i));
-  const je = tage.map((d) => besetzung(m, d));
+  /* E-15: mit Einheit nur ihr Bedarf und ihre Besetzung (soll null = kein Bedarf, zählt nicht). */
+  const je = tage.map((d) => (einheit ? besetzungEinheit(m, einheit, d) : besetzung(m, d)));
   const dienste = m.dienstarten.filter((da) => je.some((b) => b[da.id] && b[da.id].soll > 0)).slice(0, 4);
   const offen = je.reduce((a, b) => a + Object.values(b).filter((x) => x.soll > 0 && x.diff < 0).length, 0);
-  const bl = belastbarkeit(m, 4);
+  /* Belastbarkeit ist betriebsweit — nie als Bereichswert. */
+  const bl = einheit ? [] : belastbarkeit(m, 4);
   const ohnePuffer = bl.filter((w) => w.stufe !== "robust").length;
+  const leerText = einheit && !einheitHatBedarf(m, einheit) ? "Für diesen Bereich ist kein Bedarf hinterlegt."
+    : "Für diese Woche ist kein Bedarf festgelegt.";
   const ziel = ansichtErlaubt(sitz, "plan.view.all") ? "plan" : "einsatz";
   return (
     <section className="st-k st-woche" aria-label="Diese Woche">
       <Kopf icon="kalender" ton="blau" titel="Diese Woche" sub={`${fKurz(tage[0])} – ${fKurz(tage[6])}`}
         weg={() => gehZu(ziel)} wegName={ziel === "plan" ? "Monatsplan öffnen" : "Personaleinsatz öffnen"} />
-      {dienste.length === 0 ? <p className="st-leise" style={{ margin: 0 }}>Für diese Woche ist kein Bedarf festgelegt.</p> : (
+      {dienste.length === 0 ? <p className="st-leise" style={{ margin: 0 }}>{leerText}</p> : (
         <div className="st-wgrid" role="table" aria-label={`Besetzung je Dienst, ${offen} offen`}>
           <div role="row" style={{ display: "contents" }}>
             {tage.map((d, i) => <span key={d} role="columnheader" className="kopf">{DOW[i]}</span>)}
@@ -233,19 +295,21 @@ export function DieseWoche({ sitz, d0, gehZu }) {
           {dienste.map((da) => <span key={da.id}><i className="st-punkt" style={{ background: da.farbe }} aria-hidden="true" />{da.name}</span>)}
           <span><i className="st-punkt" style={{ background: "var(--v4-danger, var(--c-danger))" }} aria-hidden="true" />offen</span>
         </div>)}
+      {einheit ? <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>Nur Bedarf und Besetzung dieses Bereichs.</p> : (
       <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>
         {ohnePuffer ? `${ohnePuffer} ${ohnePuffer === 1 ? "Woche" : "Wochen"} ohne Puffer in den nächsten vier` : "Die nächsten vier Wochen haben Puffer"}
-        {bl.some((w) => w.vorgabenUnvollstaendig) ? " · Reserve evtl. zu hoch" : ""}.</p>
+        {bl.some((w) => w.vorgabenUnvollstaendig) ? " · Reserve evtl. zu hoch" : ""}.</p>)}
     </section>);
 }
 
 /** Ausgleichszeitraum (§ 3 ArbZG, ausgleichPruefen): der höchste Durchschnitt je Werktag im Team, als Wochenwert (× 6
  *  Werktage) gegen die Grenze 48 h. Nur Personen mit verfügbaren Ist-Daten; ohne sie null (dann kein Halbkreis). */
-export function ausgleichSpitze(m, d0) {
+export function ausgleichSpitze(m, d0, einheit = null) {
   /* Ohne alle Ist-Daten (sichtIstDaten, wie bei den Stempeln oben) wäre „höchster Wert in deiner Sicht“ nur der eigene. Gerechnet wird über die Sitzungssicht (I-2). */
   if (m.sichtIstDaten) return null;
   let spitze = null;
-  for (const p of aktiveImAusgleich(m, d0)) {   // auch wer im Zeitraum ausgetreten ist (Folgeauftrag zu Befund 3/4)
+  /* Auch wer im Zeitraum ausgetreten ist (Folgeauftrag zu Befund 3/4); mit Einheit (E-15) nur, wer am Tag dort eingesetzt ist. */
+  for (const p of aktiveImAusgleich(m, d0).filter((x) => !einheit || einsatzEinheitAm(m, x, d0) === einheit)) {
     if (p.imSchichtdienst === false) continue;
     const e = ausgleichPruefen(m, p, d0);
     if (!e || e.nichtVerfuegbar || typeof e.durchschnitt !== "number") continue;
@@ -271,15 +335,17 @@ function Halbkreis({ wert, grenze, warn }) {
 
 /** „Prüfung“: Befunde des laufenden Monats bis heute (pruefen); Ausgleichszeitraum als Halbkreis, wenn Ist-Daten da sind,
  *  sonst die Ruhezeit gegen die 28 Tage davor. */
-export function PruefungKachel({ sitz, d0, gehZu }) {
+export function PruefungKachel({ sitz, d0, gehZu, einheit = null }) {
   const m = sitz.mandant;
-  const befunde = pruefen(m, `${d0.slice(0, 7)}-01`, d0);
+  /* E-15: mit Einheit die Bereichsprüfung (Personen nach Einsatzbereich, Besetzung gegen den Einheitsbedarf). */
+  const pr = (von, bis) => (einheit ? pruefenEinheit(m, einheit, von, bis) : pruefen(m, von, bis));
+  const befunde = pr(`${d0.slice(0, 7)}-01`, d0);
   const verstoesse = befunde.filter((x) => x.schwere === "danger").length;
   const hinweise = befunde.filter((x) => x.schwere === "warn").length;
-  const ruheJetzt = pruefen(m, addDays(d0, -27), d0).filter((x) => x.art === "ruhezeit").length;
-  const ruheVorher = pruefen(m, addDays(d0, -55), addDays(d0, -28)).filter((x) => x.art === "ruhezeit").length;
+  const ruheJetzt = pr(addDays(d0, -27), d0).filter((x) => x.art === "ruhezeit").length;
+  const ruheVorher = pr(addDays(d0, -55), addDays(d0, -28)).filter((x) => x.art === "ruhezeit").length;
   const darfPruef = ansichtErlaubt(sitz, "plan.view.all");
-  const ausgl = ausgleichSpitze(m, d0);
+  const ausgl = ausgleichSpitze(m, d0, einheit);
   return (
     <section className="st-k st-pruefung" aria-label="Prüfung">
       <Kopf icon="schild" ton="orange" titel="Prüfung" sub={ausgl ? "Ausgleichszeitraum, höchster Wert in deiner Sicht" : "Dieser Monat bis heute"}
@@ -301,11 +367,13 @@ export function PruefungKachel({ sitz, d0, gehZu }) {
 /** Nächste Lücke ab heute (sieben Tage) mit den zwei bestgeeigneten Personen aus ersatzVorschlaege (Regeln des Betriebs).
  *  Mit `einheit` (Schichtverantwortung ohne plan.edit.all) nur Personen dieser Einheit am Tag; die erste Lücke, für die es
  *  dort jemanden gibt, sonst die erste Lücke mit leerer Liste. */
-export function naechsterVorschlag(m, d0, einheit = null) {
+export function naechsterVorschlag(m, d0, einheit = null, bereich = null) {
   let erste = null;
   for (let i = 0; i < 7; i++) {
     const d = addDays(d0, i);
-    for (const luecke of Object.values(besetzung(m, d)).filter((b) => b.soll > 0 && b.diff < 0)) {
+    /* E-15: mit `bereich` die Lücken gegen den Bedarf dieser Einheit. */
+    const bes = bereich ? besetzungEinheit(m, bereich, d) : besetzung(m, d);
+    for (const luecke of Object.values(bes).filter((b) => b.soll > 0 && b.diff < 0)) {
       const personen = ersatzVorschlaege(m, d, luecke.da.id).filter((x) => x.moeglich
         && (!einheit || einheitAm(x.person, d) === einheit)).slice(0, 2);
       const v = { d, da: luecke.da, personen };
@@ -328,8 +396,8 @@ export function intelligenceSichtbar(sitz) {
   if (!darf(sitz, "plan.edit.unit")) return false;
   try { return planerZustand((sitz.mandant || {}).einstellungen).wirksam !== "aus"; } catch { return false; }
 }
-export function IntelligenceKachel({ sitz, d0, oeffneTag, gehZu, einheit = vorschlagEinheit(sitz) }) {
-  const v = naechsterVorschlag(sitz.mandant, d0, einheit);
+export function IntelligenceKachel({ sitz, d0, oeffneTag, gehZu, einheit = vorschlagEinheit(sitz), bereich = null }) {
+  const v = naechsterVorschlag(sitz.mandant, d0, einheit, bereich);
   return (
     <section className="st-k st-intelligence" aria-label="Intelligence">
       <Kopf icon="stern" ton="gruen" titel="Intelligence" sub={v ? `Vorschlag für ${DOW[dow(v.d)]}, ${v.da.name}` : "Keine Lücke in den nächsten sieben Tagen"}
@@ -349,17 +417,17 @@ export function IntelligenceKachel({ sitz, d0, oeffneTag, gehZu, einheit = vorsc
     </section>);
 }
 
-/** Das Raster. Ohne Planansicht (plan.view.unit) nur „Heute zu erledigen“. */
-export function StartBento({ sitz, oben, d0, gehZu, oeffneTag }) {
+/** Das Raster. Ohne Planansicht (plan.view.unit) nur „Heute zu erledigen“. `einheit`: gewählter Bereich (E-15), null = alle. */
+export function StartBento({ sitz, oben, d0, gehZu, oeffneTag, einheit = null }) {
   const lageRecht = darf(sitz, "plan.view.unit");
-  const lage = lageRecht ? tageslage(sitz.mandant, d0) : null;
+  const lage = !lageRecht ? null : einheit ? einheitsLage(sitz.mandant, einheit, d0) : tageslage(sitz.mandant, d0);
   const intelligence = lageRecht && intelligenceSichtbar(sitz);
   return (
     <div className={`st-bento${lageRecht ? "" : " ohne-held"}${intelligence ? " mit-intelligence" : ""}`}>
       {lageRecht && <HeuteImDienst sitz={sitz} lage={lage} d0={d0} oeffneTag={oeffneTag} />}
       <HeuteErledigen oben={oben} />
-      {lageRecht && <DieseWoche sitz={sitz} d0={d0} gehZu={gehZu} />}
-      {intelligence && <IntelligenceKachel sitz={sitz} d0={d0} oeffneTag={oeffneTag} gehZu={gehZu} />}
-      {lageRecht && <PruefungKachel sitz={sitz} d0={d0} gehZu={gehZu} />}
+      {lageRecht && <DieseWoche sitz={sitz} d0={d0} gehZu={gehZu} einheit={einheit} />}
+      {intelligence && <IntelligenceKachel sitz={sitz} d0={d0} oeffneTag={oeffneTag} gehZu={gehZu} bereich={einheit} />}
+      {lageRecht && <PruefungKachel sitz={sitz} d0={d0} gehZu={gehZu} einheit={einheit} />}
     </div>);
 }
