@@ -97,6 +97,13 @@ Ausgabe nur als Anzahlen und Zeilennummern. Der Zwischenspeicher bezieht Tag, Mo
 dieser Zuordnungen vorbei. Das ist **nur hinnehmbar, solange die Zuordnungen keine Wirkung auf die Planrechnung haben**; vor dem
 Einschalten der Wirkung muss das Wiederherstellen die Zuordnungen wie die Ist-Daten abgeschlossener Monate behandeln.
 
+**Stand 2026-12-03 (Branch `w2/server`): P2-26 Variante A gebaut** (Betreiberentscheidung 2026-11-25, „P2-21/26 B′/A“):
+keine Sperre, aber `wiederherstellungZuordnungen` (`server/lib/schichtzuordnung.mjs`) zählt die Personen, deren anzuwendendes
+Modell sich an geschützten Tagen ändert (Regeln wie `historischeSperre`), Anzahl in der Antwort (`schichtmodelle.personenGeschuetzt`, nur wenn > 0)
+und im Eintrag „wiederhergestellt“ des Betriebsprotokolls; je Modell-/Zuordnungsänderung eine Zeile im Serverprotokoll (Ausgang
+`schichtmodell`, nur Kennungen). Prüfung: `pruefungen/p2-26-wiederherstellen-zuordnungen.test.js`. Variante B (geschützte
+Abschnitte aus dem jetzigen Stand behalten) bleibt Ziel, nicht gebaut.
+
 ## Offene Fragen an den Betreiber
 
 1. Gilt „ab morgen“ als frühester Wechsel, oder darf ein Wechsel für **heute** gelten (laufende Schichten)?
@@ -309,6 +316,10 @@ entschieden sind:
    weiter mit den Modellen, bis er wieder online liest. Vor AN klären: gemerkte Antwort nicht als Quelle des Merkers nehmen
    (oder beim Abschalten den Speicher verwerfen). Gilt ebenso für `schichtfolgeServer` (Teilrollen, unten): `lies` übernimmt
    es wie den Merker auch aus der gemerkten Antwort — bewusst gleich behandelt, die Lösung gehört zu diesem Punkt.
+   **Erledigt (2026-12-03, Branch `w2/server`):** `lies` übernimmt beide Angaben nur noch aus einer echten Antwort
+   (`!ausSpeicher`); eine gemerkte Antwort ändert nichts, Kaltstart offline = aus. Ohne Serverdienst fehlt das Kennzeichen
+   beim Schreiben, der Server nimmt die Betriebsfolge als gesehenen Plan (`abweichungenTeilrollen`). Prüfung:
+   `pruefungen/imp6-offline-merker.test.js`.
 
 ## Teilrollen: vom Server gerechneter Dienst (Vorbedingung 1, Branch `acc45/imp6/teilrollen-serverdienst`, 2026-11-20)
 

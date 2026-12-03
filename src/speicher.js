@@ -381,10 +381,18 @@ export async function lies() {
   /* IMP-6/P2-24 B: Pflege der Schichtmodelle nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
   schichtmodellPflegeSetzen(daten.schichtmodellPflege === true);
   /* IMP-6 Planwirkung (Vorgabe aus): Die Planrechnung der Oberfläche folgt den Schichtmodellen nur, wenn der Server es
-     meldet — er meldet es nur Rollen, die alle Zuordnungen sehen. Fehlt die Angabe: aus (bisheriger Stand). */
-  schichtmodellWirkungSetzen(daten.schichtmodellWirkung === true);
-  /* Teilrollen (Vorbedingung 1 vor AN): der vom Server gerechnete Dienst (fehlt die Angabe: keiner, bisheriger Stand). */
-  schichtfolgeServerSetzen(daten.schichtfolgeServer);
+     meldet — er meldet es nur Rollen, die alle Zuordnungen sehen. Fehlt die Angabe: aus (bisheriger Stand).
+     Teilrollen (Vorbedingung 1 vor AN): der vom Server gerechnete Dienst (fehlt die Angabe: keiner, bisheriger Stand).
+     Vorbedingung 5 (Befund 5, Review #431): beides nur aus einer echten Antwort, nie aus dem Speicher des
+     Dienstarbeiters — sonst rechnete ein offline gestarteter Client nach dem Abschalten weiter mit den Modellen. Eine
+     gemerkte Antwort ändert nichts; es gilt, was der Server zuletzt frisch gemeldet hat (Kaltstart: aus). Ohne
+     Serverdienst schickt die Oberfläche das Kennzeichen (schichtfolgeKopf) nicht, der Server nimmt dann die
+     Betriebsfolge als gesehenen Plan (abweichungenTeilrollen) — nichts wird still umgedeutet
+     (pruefungen/imp6-offline-merker.test.js). */
+  if (!ausSpeicher) {
+    schichtmodellWirkungSetzen(daten.schichtmodellWirkung === true);
+    schichtfolgeServerSetzen(daten.schichtfolgeServer);
+  }
   /* Delta-Review #381 (9): frisch gelesen mit dem geprüften Merkmal — der Merker des Sitzungsendes ist erledigt. */
   if (!ausSpeicher && vorSitzungsende && gelesenFuer && token === gelesenFuer && vorSitzungsende.fuer === gelesenFuer)
     vorSitzungsende = null;

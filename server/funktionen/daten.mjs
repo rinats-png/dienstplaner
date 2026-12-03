@@ -70,7 +70,7 @@ import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar } from "../
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
-import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand } from "../lib/schichtzuordnung.mjs";
+import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen } from "../lib/schichtzuordnung.mjs";
 import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeilen, kiBrPauseAktiv } from "../lib/ki-steuerung.mjs";
 import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode }
   from "../lib/erstbefuellung.mjs";
@@ -3891,10 +3891,16 @@ async function behandeln(req, context, ctx) {
               + "Bitte später noch einmal versuchen; der Versuch zählt zur Grenze von fünf Wiederherstellungen je Stunde.",
             code: "WIEDERHERSTELLEN_ZEIT" }, 503);
         }
+        /* P2-26 (Betreiberentscheidung 2026-11-25: A): Schichtmodell-Zuordnungen kommen wie in der Sicherung zurück (keine
+           Sperre, Datenrettung bleibt möglich), aber nachvollziehbar — Anzahl der Personen mit geändertem Modell an
+           geschützten Tagen in Antwort und Betriebsprotokoll, je Änderung eine Zeile im Serverprotokoll (nur Kennungen). */
+        const zuordW = wiederherstellungZuordnungen(unter.ortJetztW.betrieb, ortNeuW.betrieb, heuteBerlin());
+        const zuordZeileW = zuordW.personenGeschuetzt
+          ? ` · Schichtmodell-Zuordnungen an geschützten Tagen geändert: ${zuordW.personenGeschuetzt} Person(en)` : "";
         /* Sichtbar für die Leitung: im Eintrag „wiederhergestellt" des Betriebsprotokolls (nur neuer Eintrag). */
         w.bestand = { ...w.bestand, mandanten: w.bestand.mandanten.map((m) => (m && m.id === ortNeuW.betrieb.id
           && Array.isArray(m.protokoll) && m.protokoll[0] && m.protokoll[0].id === `w-${marke}`
-          ? { ...m, protokoll: [{ ...m.protokoll[0], text: `${m.protokoll[0].text} · ${berichtZeileW}`.slice(0, 600) }, ...m.protokoll.slice(1)] }
+          ? { ...m, protokoll: [{ ...m.protokoll[0], text: `${m.protokoll[0].text} · ${berichtZeileW}${zuordZeileW}`.slice(0, 600) }, ...m.protokoll.slice(1)] }
           : m)) };
         /* Auditierbar, bevor getauscht wird: Bericht im Serverprotokoll. */
         await protokoll("schreiben", kW, "pruefung", `wiederherstellen ${marke}: ${berichtZeileW}`.slice(0, 400), wer);
@@ -3930,13 +3936,17 @@ async function behandeln(req, context, ctx) {
           `wiederhergestellt aus ${marke}${w.stempelBehalten ? ` · ${w.stempelBehalten} Stempel behalten` : ""}`
           + `${w.fristen ? ` · Fristen (${w.fristen.modus}): ${w.fristen.text}` : ""}`.slice(0, 400)
           + ` · ${berichtZeileW}`.slice(0, 400), wer);
+        for (const z of schichtzuordnungProtokollZeilen(jetztGelesen.bestand, w.bestand))
+          await protokoll("schreiben", kW, "schichtmodell", `wiederhergestellt aus ${marke}: ${z}`.slice(0, 400), wer);
         /* WP-48: Die Notfallwiederherstellung wird nie wegen der Größe abgelehnt; die Leitung bekommt einen Hinweis. */
         const grW = bestandGroesse(Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));
         if (grW) groesseVermerken(s.bestand, Buffer.byteLength(JSON.stringify(w.bestand), "utf8"));
         const hinweisW = grW && (grW.warnung || grW.ueberGrenze)
           ? { bestandGroesse: { prozent: grW.prozent, warnung: true, ueberGrenze: grW.ueberGrenze,
               ...(grW.ueberGrenze ? { text: UEBER_GRENZE_TEXT } : {}) } } : {};
-        return antwort({ ok: true, etag: ergW.stand, marke, fristen: w.fristen || null, fachpruefung: berichtW, ...hinweisW });
+        return antwort({ ok: true, etag: ergW.stand, marke, fristen: w.fristen || null, fachpruefung: berichtW,
+          /* P2-26: nur, wenn geschützte Tage betroffen sind — sonst bleibt die Antwort wie bisher. */
+          ...(zuordW.personenGeschuetzt ? { schichtmodelle: zuordW } : {}), ...hinweisW });
       });
       } finally { platzFreigeben(); }
     }

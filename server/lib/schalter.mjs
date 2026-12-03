@@ -10,8 +10,11 @@
    CENTRIC_TEILSPEICHERUNG  Teilspeicherung je Segment (WP-48.3, POST /api/bestand/teile und
                  `teile` im GET /api/bestand). Aus: den Weg gibt es nicht (404), GET ohne
                  `teile`, die Oberfläche bleibt beim Voll-PUT. Kein öffentlicher Weg, aber
-                 ein neuer Schreibweg — deshalb dieselbe strenge Regel. Einschalten erst mit
-                 der Oberfläche (WP-48.5) und nach Betreiberfreigabe.
+                 ein neuer Schreibweg — deshalb dieselbe strenge Regel. Die Oberfläche (WP-48.5)
+                 ist gebaut und angebunden (src/speicher.js, teilwegUebernehmen in App.jsx; Browser-
+                 Abnahme gegen den echten Server: e2e/teilweg-echtserver.spec.mjs). Einschalten erst
+                 nach Staging-Messung (WP-48.9), ablage-pruefen auf einer Sicherungskopie,
+                 festgelegtem Betriebsumfang und Betreiberfreigabe (docs/acc45/WP48-TEILSPEICHERUNG.md 7.11/7.12).
                  Derselbe Schalter gibt POST /api/loeschlauf frei (WP-48.4, Löschlauf der
                  Leitung als eigener Weg, lib/loeschlauf.mjs); aus: 404, der Löschlauf läuft
                  wie bisher über den Voll-PUT.
@@ -123,10 +126,14 @@ export const schichtmodellPflegeAn = () => process.env.CENTRIC_SCHICHTMODELL_PFL
                  Ersatzvorschlag) und GET /api/bestand `schichtmodellWirkung: true` —
                  nur an Rollen mit vollständiger Sicht (Planung, Leitung, Kundenrolle);
                  die Oberfläche rechnet dann Plan, Aktionen, Urlaubskonto und Änderungen
-                 gegenüber der Freigabe nach den Modellen. NICHT gebaut: Sicht der
-                 Beschäftigten auf die Pläne anderer (vom Server gerechneter Dienst).
-                 Einschalten erst nach diesem Teil, den Entscheidungen P2-26 (Wieder-
-                 herstellen) und P2-27 (Stichtag) und mit Betreiberfreigabe.
+                 gegenüber der Freigabe nach den Modellen. Teilrollen (Beschäftigte,
+                 Schichtverantwortung, Betriebsrat) bekommen den vom Server gerechneten
+                 Dienst (`schichtfolgeServer`, lib/schichtfolge-teilrollen.mjs; gebaut, #436).
+                 Offline-Merker (Vorbedingung 5) und Wiederherstellen-Bericht (P2-26 A) gebaut.
+                 OFFEN vor AN: Stichtag (P2-27, entschieden B, nicht gebaut), Teilzeitprofil
+                 (P2-28), Entscheidungen P2-24 b, P2-29 bis P2-31, Auskunft P2-25 C;
+                 Liste: docs/acc45/RELEASE-UNFERTIG.json, Eintrag schichtmodell-wirkung.
+                 Einschalten nur mit Betreiberfreigabe; Deploy-Hinweis „Clients neu laden“.
    Nur genau `true` schaltet ein.
    -------------------------------------------------------------------------- */
 export const schichtmodellWirkungAn = () => process.env.CENTRIC_SCHICHTMODELL_WIRKUNG === "true";

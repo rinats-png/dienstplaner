@@ -451,6 +451,38 @@ export function wirkungsVorpruefung(m, heute, { maxTage = 3700 } = {}) {
 }
 
 /* --------------------------------------------------------------------------
+   WIEDERHERSTELLEN (P2-26, Betreiberentscheidung 2026-11-25: A — dulden, mit Bericht und Protokoll)
+   -------------------------------------------------------------------------- */
+/**
+ * Wie viele Personen bekommen durch das Zurückspielen einer Sicherung an geschützten Tagen ein anderes anzuwendendes
+ * Schichtmodell (vergangen bis einschließlich heute, abgeschlossener oder freigegebener Monat — dieselben Regeln wie
+ * historischeSperre beim Speichern, geschützt nach dem jetzigen ODER dem zurückgespielten Stand)? Nur eine Anzahl, keine
+ * Kennung, kein Tag; sperrt nichts (die Datenrettung bleibt möglich). Auch mittelbar über geänderte Modelltage; eine
+ * Person, die nur auf einer Seite steht, vergleicht mit dem impliziten Betriebsmodell.
+ * @param {any} altM jetziger Betrieb
+ * @param {any} neuM zurückgespielter Betrieb
+ * @param {string} heute JJJJ-MM-TT (Europe/Berlin)
+ * @returns {{ personenGeschuetzt: number }}
+ */
+export function wiederherstellungZuordnungen(altM, neuM, heute) {
+  let n = 0;
+  if (!istObjekt(altM) || !istObjekt(neuM) || !gueltigesDatum(heute)) return { personenGeschuetzt: n };
+  const altVerz = modellVerzeichnis(altM), neuVerz = modellVerzeichnis(neuM);
+  const tageGeaendert = new Set([...altVerz.keys()].filter((id) => neuVerz.has(id) && !gleich(altVerz.get(id).tage, neuVerz.get(id).tage)));
+  const nachId = (m) => new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+  const altP = nachId(altM), neuP = nachId(neuM);
+  const eigene = (p) => !!p && Array.isArray(p[ZUORDNUNG_FELD]) && p[ZUORDNUNG_FELD].length > 0;
+  for (const id of new Set([...altP.keys(), ...neuP.keys()])) {
+    const a = altP.get(id), b = neuP.get(id);
+    if (!eigene(a) && !eigene(b)) continue;                                   // beide implizit: keine Modelländerung
+    if (!tageGeaendert.size && gleich(a ? a[ZUORDNUNG_FELD] : undefined, b ? b[ZUORDNUNG_FELD] : undefined)) continue;
+    const z = geaenderteZeitraeume(altM, a || {}, neuM, b || {}, tageGeaendert);
+    if (z.length && (historischeSperre(altM, z, heute) || historischeSperre(neuM, z, heute))) n++;
+  }
+  return { personenGeschuetzt: n };
+}
+
+/* --------------------------------------------------------------------------
    PROTOKOLL (nur Kennungen, keine Namen, keine Zeiträume)
    -------------------------------------------------------------------------- */
 const kennung = (x) => String(x ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
