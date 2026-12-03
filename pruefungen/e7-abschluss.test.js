@@ -411,9 +411,14 @@ describe("E7-1: kein abgelöster Faktor und kein abgelöster Code lebt nach eine
     expect((await anmelden("Q1", totp(F.Q1))).status).toBe(200);
   });
 
-  it("Vorgabe: das Ablösebuch bindet außerhalb von development/test immer", () => {
+  it("Vorgabe: eingetragen wird außerhalb von development/test immer, geprüft nur mit CENTRIC_ABLOESEBUCH=true", () => {
     expect(ZF.abloesebuchGebunden({ NODE_ENV: "production" })).toBe(true);
     expect(ZF.abloesebuchGebunden({ NODE_ENV: "" })).toBe(true);
     expect(ZF.abloesebuchGebunden({})).toBe(true);
+    expect(ZF.abloesebuchGebunden({ NODE_ENV: "test" })).toBe(false);
+    expect(ZF.abloesebuchPrueftAn({ NODE_ENV: "production", CENTRIC_ABLOESEBUCH: "true" })).toBe(true);
+    for (const w of [undefined, "", "1", "TRUE", "true ", "yes"])
+      expect(ZF.abloesebuchPrueftAn({ NODE_ENV: "production", CENTRIC_ABLOESEBUCH: w }), String(w)).toBe(false);
+    expect(ZF.abloesebuchPrueftAn({ NODE_ENV: "test", CENTRIC_ABLOESEBUCH: "true" })).toBe(false);
   });
 });

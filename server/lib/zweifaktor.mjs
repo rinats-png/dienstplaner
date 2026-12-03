@@ -359,7 +359,9 @@ export async function faktorEpoche() {
    Gerätewechsel, neue Codes) fragt das Buch; steht der Faktor oder Satz darin: abgewiesen (`abgeloest`). Ist das Buch
    nicht prüfbar (fehlt, beschädigt, gehört nicht zur Ablage): `buch` — kein Durchlass (fail-closed, Aufrufer 503).
    Der Verlustweg (WR-3) bleibt: Er braucht den alten Faktor nicht, sondern ersetzt ihn.
-   Gebunden wie die Schlüsselepoche: überall außer in NODE_ENV=development/test, dort nur auf Wunsch einer Prüfung. */
+   Dunkel ausgeliefert: EINGETRAGEN wird überall außer in NODE_ENV=development/test (dort nur auf Wunsch einer
+   Prüfung), damit das Buch ab sofort vollständig ist. GEPRÜFT wird erst mit CENTRIC_ABLOESEBUCH=true (nur genau
+   `true`, bei jedem Aufruf gelesen; Aktivierung durch den Betreiber nach Review). */
 /** @typedef {{pruefen: (store: any, teile: string[]) => Promise<boolean>,
  *   vermerken: (store: any, teile: string[], grund: string) => Promise<{geschrieben: boolean}>}} Abloesebuch */
 /** @type {Abloesebuch} */
@@ -374,10 +376,17 @@ let abloeseQuelle;
  * @param {Abloesebuch|null|undefined} q
  */
 export function abloesebuchQuelle(q) { abloeseQuelle = q; }
-/** Bindet die Vorgabe in dieser Umgebung? (außerhalb von development/test immer) */
+/** Trägt die Vorgabe in dieser Umgebung ein? (außerhalb von development/test immer) */
 export const abloesebuchGebunden = (env = process.env) =>
   !ENTWICKLUNGSUMGEBUNGEN.includes(String(env.NODE_ENV || "").trim().toLowerCase());
-const abloesebuch = () => (abloeseQuelle === undefined ? (abloesebuchGebunden() ? ABLOESEBUCH_VORGABE : null) : abloeseQuelle);
+/** Prüft die Vorgabe? Nur gebunden UND mit CENTRIC_ABLOESEBUCH=true (dunkel ausgeliefert). */
+export const abloesebuchPrueftAn = (env = process.env) => abloesebuchGebunden(env) && env.CENTRIC_ABLOESEBUCH === "true";
+/** @param {"pruefen"|"vermerken"} wozu */
+const abloesebuch = (wozu) => {
+  if (abloeseQuelle !== undefined) return abloeseQuelle;
+  if (!abloesebuchGebunden()) return null;
+  return wozu === "vermerken" || abloesebuchPrueftAn() ? ABLOESEBUCH_VORGABE : null;
+};
 
 /** Die Teile, unter denen ein aktiver Faktor (und mit `satz` sein jetziger Codesatz) im Buch steht. */
 function abloeseTeile(id, e, { satz = false } = {}) {
@@ -393,7 +402,7 @@ function abloeseTeile(id, e, { satz = false } = {}) {
 
 /** Steht der aktive Faktor (bzw. Satz) im Ablösebuch? null: nein (oder ungebunden); "abgeloest"; "buch": nicht prüfbar. */
 async function abloesungBefund(store, id, e, o = {}) {
-  const b = abloesebuch();
+  const b = abloesebuch("pruefen");
   if (!b) return null;
   const teile = abloeseTeile(id, e, o);
   if (!teile.length) return null;
@@ -402,7 +411,7 @@ async function abloesungBefund(store, id, e, o = {}) {
 
 /** Abgelöste Teile ins Buch (nach dem Schreiben der Ablage). Wirft nie (Nachtrag und /gesund im Buch selbst). */
 async function abloesungFesthalten(store, teile, grund) {
-  const b = abloesebuch();
+  const b = abloesebuch("vermerken");
   if (!b || !teile.length) return;
   try { await b.vermerken(store, teile, grund); } catch { /* der Nachtrag des Buchs hält es fest */ }
 }
