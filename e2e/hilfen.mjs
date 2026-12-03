@@ -151,7 +151,9 @@ export async function anmeldenMitCode(page, zugang) {
 /** In eine Ansicht wechseln: Reiter unten (Telefonansicht) oder Menütaste und Seitenleiste. */
 export async function geheZu(page, name) {
   if (await page.locator(".m-tabs button:visible").count()) {
-    const t = page.locator(".m-tabs button", { hasText: name }).first();
+    /* Nach dem zugänglichen Namen, nicht nach dem Text: „Mein Plan“ steht als aria-label am Reiter (sichtbar „Plan“),
+       am Reiter „Mehr“ kann die Zahl ungelesener Mitteilungen folgen („Mehr 2 ungelesen“). */
+    const t = page.locator(".m-tabs").getByRole("button", { name }).first();
     await expect(t, `Reiter ${name}`).toHaveCount(1);
     await t.click();
   } else {

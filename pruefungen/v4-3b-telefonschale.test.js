@@ -132,6 +132,21 @@ const NACHTRAG_REITER = [
      „abgeschnitten“ in e2e/v4-visuell (overflow:hidden, Inhalt breiter als 1 px). WCAG 2.5.3 bleibt erfüllt. */
   [' aria-current={tab === t.id ? "page" : undefined} aria-label={t.vor ? `${t.vor}${t.label}` : undefined}>\n',
     ' aria-current={tab === t.id ? "page" : undefined}>\n'],
+  /* Rahmen-Auftrag (W8-Bewertung, Ansicht 43–46): Die Referenz hat keine Kopfleiste mit Marke und Postknopf über den
+     Reitern; jede Seite beginnt mit ihrem Titel. Die Mitteilungen bleiben erreichbar über „Mehr“ → „Mitteilungen“ (gab es
+     schon), die Zahl der ungelesenen steht jetzt am Reiter „Mehr“ (Name aus dem Inhalt: „Mehr 2 ungelesen“). Ohne Marke
+     entfallen die Importe von Logo, Wortmarke und dunkelAktiv. Kein Radius, keine Farbe, kein Inline-Stil. */
+  ['import { C } from "../farben.js";', 'import { C, dunkelAktiv } from "../farben.js";'],
+  ['import { urlaubAntragFehler } from "../lib/antragpruefung.js";\n',
+    'import { Logo } from "../ui/logo.jsx";\nimport { Wortmarke } from "../marke.jsx";\nimport { urlaubAntragFehler } from "../lib/antragpruefung.js";\n'],
+  ['    <div className="m-schale">\n      <main ',
+    '    <div className="m-schale">\n      <header className="m-kopf">\n        <Logo size={24} />\n'
+    + '        <span className="m-wort"><Wortmarke hell={dunkelAktiv()} hoehe={12} alt="" /></span>\n'
+    + '        <button onClick={() => oeffnen("post")} className="m-postknopf"\n'
+    + '          aria-label={`Mitteilungen${ungelesen ? `, ${ungelesen} ungelesen` : ""}`}>\n'
+    + '          <Icon n="brief" size={19} />\n          {ungelesen > 0 && <span className="m-zahl">{ungelesen}</span>}\n'
+    + '        </button>\n      </header>\n\n      <main '],
+  ['            {t.id === "mehr" && ungelesen > 0 && <span className="m-zahl">{" "}{ungelesen}<span className="nurLeser"> ungelesen</span></span>}\n', ""],
 ];
 /** Bewusste Abweichung (W3, 2026-12-03, vierter Auftrag des Koordinators: Telefon-Heute nach der Designreferenz,
  *  Ansicht 43): Kopf mit Datum, Gruß und Kürzel (TelefonKopf), der Dienst des Tages als Heldenkachel (Klassen th-…, ohne

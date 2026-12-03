@@ -185,6 +185,12 @@ describe("Rahmenschicht: nur Tokens und Platzhalter, keine eigenen Farben, Schri
       "--rahmen-r-kachel": "var(--v4-r-kachel)",
     });
   });
+  it("Seitenkopf wie Referenz: keine Rubrik über h1.titel, Rubriken anderswo bleiben", () => {
+    expect(css).toContain(".rubrik:has(+ h1.titel){display:none;}");
+    /* H1 setzt die Rubrik unmittelbar vor die Überschrift — darauf beruht der Selektor. */
+    expect(lies("src/ui/bausteine.jsx")).toContain('{rubrik && <Rubrik style={{ marginBottom: 10 }}>{rubrik}</Rubrik>}\n      <h1 className="titel">');
+    expect(css).not.toMatch(/(^|[^:])\.rubrik\{[^}]*display:none/);
+  });
   it("Pillen genau mittig: Marke und rechte Gruppe teilen sich den Platz zu gleichen Teilen", () => {
     expect(css).toContain(".kopf-marke, .kopf-rechts{flex:1 1 0;}");
     const r = lies("src/gestalt/rahmen.jsx");
@@ -193,8 +199,18 @@ describe("Rahmenschicht: nur Tokens und Platzhalter, keine eigenen Farben, Schri
     /* Die Gruppe umschließt Suche bis Konto und endet unmittelbar vor dem Kopfende. */
     const kopf = r.slice(r.indexOf('<header className="kopfleiste">'), r.indexOf("</header>"));
     const rechts = kopf.slice(kopf.indexOf('<div className="kopf-rechts">'));
-    for (const s of ['className="suchknopf"', 'aria-label="Rückgängig"', 'title="Mitteilungen"', 'className="avatarknopf"'])
+    for (const s of ['className="suchknopf"', 'title="Mitteilungen"', 'className="avatarknopf"'])
       expect(rechts, s).toContain(s);
+    /* Rahmen-Auftrag: wie die Referenz rechts nur Suche, Glocke und Konto. Rückgängig und Ansicht stehen als Einträge im
+       Konto-Menü (auch auf dem Telefon erreichbar, wo .kopf-werkzeuge ausgeblendet war); das Ansicht-Feld öffnet am
+       Konto-Knopf und gibt den Fokus dorthin zurück. */
+    expect(rechts).not.toContain('className="ikn" onClick={onZurueck}');
+    expect(rechts).not.toContain('className="ansichtknopf"');
+    expect(rechts).not.toContain("kopf-werkzeuge");
+    expect(rechts).toContain('onClick={() => { setOffen(null); onZurueck(); }}>');
+    expect(rechts).toMatch(/<Icon n="rueckgaengig" size=\{18\} \/><\/span>Rückgängig<\/button>/);
+    expect(rechts).toMatch(/aria-haspopup="dialog" onClick=\{\(\) => setOffen\("ansicht"\)\}>[\s\S]{0,90}<\/span>Ansicht<\/button>/);
+    expect(rechts).toContain('<Menue offen={offen === "ansicht"} onSchliessen={() => setOffen(null)} ausloeser={kontoKnopf}');
     expect(kopf.indexOf('<nav className="bereiche"')).toBeLessThan(kopf.indexOf('<div className="kopf-rechts">'));
     expect(kopf.trimEnd().endsWith("</Menue>\n        </div>\n        </div>")).toBe(true);
   });

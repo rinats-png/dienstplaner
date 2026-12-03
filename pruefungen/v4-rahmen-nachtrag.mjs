@@ -15,6 +15,8 @@
    Prüfung des Inhalts: pruefungen/rahmen-navigation.test.js.
    ========================================================================== */
 
+import { readFileSync } from "node:fs";
+
 /** Ganze Zeilen in src/App.jsx (wie APP_PIN_ZEILEN). */
 export const RAHMEN_APP_ZEILEN = Object.freeze([
   'import { rahmenStil } from "./app/rahmen-stil.js";',
@@ -40,9 +42,22 @@ export const RAHMEN_NACHTRAG = Object.freeze({
   ]),
 });
 
+/** Rahmen-Auftrag (W8-Bewertung der Referenzansichten, W3): Rückgängig und Ansicht verlassen die Kopfleiste und stehen im
+ *  Konto-Menü (Referenz: rechts nur Suche, Glocke, Konto); das Ansicht-Feld öffnet am Konto-Knopf. Netto −10 Zeilen und
+ *  −3 Inline-Stile in gestalt/rahmen.jsx (die zwei Hüllen „kopf-werkzeuge“ mit display:contents und die Hülle des
+ *  Ansicht-Knopfs). Die Stellen sind zu lang für eine Zeile hier; sie stehen wörtlich (neu → alt, ganze Zeilen mit
+ *  Kontext) in fixtures/rahmen-konto-nachtrag.json und werden VOR den Stellen oben zurückgenommen. */
+const KONTO_NACHTRAG = JSON.parse(readFileSync(new URL("./fixtures/rahmen-konto-nachtrag.json", import.meta.url), "utf8"));
+
 /** Nimmt die Rahmenstellen einer Datei zurück; jede Stelle muss genau einmal vorkommen. */
 export function ohneRahmenNachtrag(datei, text) {
   let t = text;
+  if (datei === "src/gestalt/rahmen.jsx") {
+    for (const [neu, alt] of KONTO_NACHTRAG) {
+      if (t.split(neu).length !== 2) throw new Error(`Konto-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
+      t = t.replace(neu, () => alt);
+    }
+  }
   if (datei === "src/App.jsx") {
     for (const z of RAHMEN_APP_ZEILEN) {
       if (t.split(z + "\n").length !== 2) throw new Error("Rahmen-Zeile in App.jsx nicht genau einmal: " + z);

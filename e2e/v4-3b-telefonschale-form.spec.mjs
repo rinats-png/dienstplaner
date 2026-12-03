@@ -42,7 +42,7 @@ test.describe("V4-3b: Telefonschale mit Radiusstufen", () => {
       let mitStufe = 0;
       for (const r of REITER) {
         await geheZu(page, r);
-        await expect(page.locator(".m-tabs button.on"), `${wo}: Reiter ${r} aktiv`).toHaveText(r);
+        await expect(page.locator(".m-tabs button.on"), `${wo}: Reiter ${r} aktiv`).toHaveAccessibleName(new RegExp(`^${r}`));
         for (const x of await tokenRadien(page)) {
           if (!x.stufe) continue;
           mitStufe++;
@@ -54,7 +54,10 @@ test.describe("V4-3b: Telefonschale mit Radiusstufen", () => {
       const tab = await radius(page, ".m-tabs button");
       expect(tab.oben, `${wo}: Reiterknopf gross`).toBe(V4_RADIEN.gross);
 
-      const post = page.locator(".m-postknopf");
+      /* Seit dem Rahmen-Auftrag (Referenz 43–46) ohne Kopfleiste: Mitteilungen öffnen über „Mehr“ → „Mitteilungen“
+         (die Schleife oben endet im Reiter „Mehr“). */
+      await expect(page.locator(".m-tabs button.on")).toHaveAccessibleName(/^Mehr/);
+      const post = page.getByRole("button", { name: /^Mitteilungen/ }).first();
       await post.click();
       const blatt = page.getByRole("dialog", { name: "Mitteilungen" });
       await expect(blatt).toBeVisible();
@@ -65,8 +68,8 @@ test.describe("V4-3b: Telefonschale mit Radiusstufen", () => {
 
       await page.keyboard.press("Escape");
       await expect(blatt).toBeHidden();
-      await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains("m-postknopf") || false),
-        { message: `${wo}: Fokus zurück auf den Postknopf` }).toBe(true);
+      await expect.poll(() => page.evaluate(() => (document.activeElement?.textContent || "").trim().startsWith("Mitteilungen")),
+        { message: `${wo}: Fokus zurück auf „Mitteilungen“` }).toBe(true);
     }
   });
 });

@@ -6,7 +6,7 @@ import { positionHolen, stempelVorgang, geoPruefungAn, MARKIERUNG_TEXT, koordMit
 import { nachtschwelle, nachtAnteil, einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { verknuepfungAnwenden, reiterHoeren } from "../verknuepfung.js";
 import { pad, addDays, dow, between, dim_, dauer } from "../regelwerk.js";
-import { C, dunkelAktiv } from "../farben.js";
+import { C } from "../farben.js";
 import { klickbar, Rubrik, Schalter, Btn, Inp, Sel, Field, Seg, Pill } from "../ui/bausteine.jsx";
 import { lesbar, NUM } from "../ui/thema.js";
 import { useDialogFokus } from "../ui/dialogfokus.js";
@@ -30,8 +30,6 @@ import { darfSelbstEintragen, laufendeRunde, selbstplanStand } from "../lib/selb
 import { NOTRUF_ARTEN } from "../lib/notrufe.js";
 import { NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt } from "../app/navigation.js";
 import { ModulArbeitsplatz } from "../module/arbeitsplatz.js";
-import { Logo } from "../ui/logo.jsx";
-import { Wortmarke } from "../marke.jsx";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
 import { Fehlerband } from "../gestalt/ansichten.jsx";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
@@ -629,16 +627,6 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
 
   return (
     <div className="m-schale">
-      <header className="m-kopf">
-        <Logo size={24} />
-        <span className="m-wort"><Wortmarke hell={dunkelAktiv()} hoehe={12} alt="" /></span>
-        <button onClick={() => oeffnen("post")} className="m-postknopf"
-          aria-label={`Mitteilungen${ungelesen ? `, ${ungelesen} ungelesen` : ""}`}>
-          <Icon n="brief" size={19} />
-          {ungelesen > 0 && <span className="m-zahl">{ungelesen}</span>}
-        </button>
-      </header>
-
       <main style={{ padding: "20px 18px 10px" }}>
         {/* B-P2: Hinweise der Schale (Offlineleiste) über jedem Reiter, nicht nur in der Rechneransicht. */}
         {hinweise}
@@ -653,6 +641,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
           <button key={t.id} onClick={() => setTab(t.id)} className={tab === t.id ? "on" : ""}
             aria-current={tab === t.id ? "page" : undefined} aria-label={t.vor ? `${t.vor}${t.label}` : undefined}>
             <Icon n={t.icon} size={22} />{t.label}
+            {t.id === "mehr" && ungelesen > 0 && <span className="m-zahl">{" "}{ungelesen}<span className="nurLeser"> ungelesen</span></span>}
           </button>))}
       </nav>
 
