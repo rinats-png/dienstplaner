@@ -190,35 +190,31 @@ function rundeNachtragen(k, id, zellen) {
 
 const ZUSAGE_TEXTE = {
   "luecke-geschlossen": () => "Die Lücke ist inzwischen besetzt — danke für die Bereitschaft.",
-  "angebot-unbekannt": () => "Dieses Angebot gilt nicht mehr. Der aktuelle Stand ist geladen.",
+  /* M-12: auch Altangebote ohne Marke. */
+  "angebot-unbekannt": () => "Dieses Angebot gilt nicht mehr. Bitte die Planung um ein neues Angebot.",
 };
 
 /**
- * Zusage auf ein Einsatzangebot der Planung (Entscheidung 4): Im aktivierten Betrieb geht die Zusage eines markierten
- * Angebots (angebotVon/angebotAm, Review W10 H-3) über POST /api/einsatz-zusagen — kein PUT. Danach nachladen und eine
- * Meldung; „planung-entscheidet“ ist ein Hinweis mit dem Text des Servers. keine-version → bisheriger Weg. Ohne Schalter,
- * im nicht aktivierten Betrieb oder ohne Marke: `klassisch()`, synchron.
- * @param {any} k @param {string} id Kennung des Angebots @param {() => any} klassisch @param {any} [an] Schalter
+ * Antwort auf ein Einsatzangebot der Planung (Review W10 M-12, Variante (a)): Zusage über POST /api/einsatz-zusagen,
+ * Absage über POST /api/einsatz-absagen — unabhängig vom Schalter, nie über den PUT (der war für Beschäftigte
+ * wirkungslos). Erfolg meldet die Oberfläche nur auf eine Serverantwort mit Wirkung (200, ok, geschrieben); danach und
+ * bei jeder Absage des Servers wird der Stand nachgeladen. „planung-entscheidet“ ist ein Hinweis mit dem Text des Servers.
+ * @param {any} k @param {string} id Kennung des Angebots @param {boolean} ja Zusage (sonst Absage)
  */
-export function einsatzZusagen(k, id, klassisch, an = ENTWURFSMODELL_AN) {
-  if (an !== true) return klassisch();
-  const m = betriebDer(k);
-  const a = m && Array.isArray(m.anfragen) ? m.anfragen.find((x) => istObjekt(x) && x.id === id) : null;
-  if (!m || !betriebMarkiert(m) || !a || a.typ !== "einsatz" || typeof a.angebotVon !== "string" || typeof a.angebotAm !== "string")
-    return klassisch();
-  return (async () => {
-    let r;
-    try { r = await SP.einsatzZusagen({ anfrage: id }); }
-    catch { await k.serverstandNachladen((s) => s); k.melde(UNKLAR); return; }
-    const d = r && istObjekt(r.daten) ? r.daten : {};
-    if (d.neuAnmelden === true) { k.melde(String(d.text || d.fehler || "Bitte neu anmelden.")); return; }
-    if (r.status === 409 && d.code === "keine-version") { klassisch(); return; }
-    await k.serverstandNachladen((s) => s);
-    if (r.status === 200 && d.ok === true) { k.melde("Zusage erfasst, du bist eingeteilt."); return; }
-    /* planung-entscheidet: der Hinweistext des Servers (grundText nimmt d.text). */
-    const t = ZUSAGE_TEXTE[d.code];
-    k.melde(t ? t() : grundText(d));
-  })();
+export async function einsatzBeantworten(k, id, ja) {
+  let r;
+  try { r = await (ja ? SP.einsatzZusagen : SP.einsatzAbsagen)({ anfrage: id }); }
+  catch { await k.serverstandNachladen((s) => s); k.melde(UNKLAR); return; }
+  const d = r && istObjekt(r.daten) ? r.daten : {};
+  if (d.neuAnmelden === true) { k.melde(String(d.text || d.fehler || "Bitte neu anmelden.")); return; }
+  await k.serverstandNachladen((s) => s);
+  if (r.status === 200 && d.ok === true && d.geschrieben === true) {
+    k.melde(ja ? "Zusage erfasst, du bist eingeteilt." : "Absage erfasst.");
+    return;
+  }
+  /* planung-entscheidet: der Hinweistext des Servers (grundText nimmt d.text). */
+  const t = ZUSAGE_TEXTE[d.code];
+  k.melde(t ? t() : grundText(d));
 }
 
 /**
@@ -254,14 +250,18 @@ export function rundeUmleiten(k, id, klassisch, best = null, an = ENTWURFSMODELL
     const zellen = [...vorgemerkt.values()];
     if (!zellen.length) return;
     if (!ok) { rundeNachtragen(k, id, zellen); k.melde(RUNDE_NICHT); return; }
-    const aus = await zellenSetzen(k, zellen, (nur) => k.mUpd((x) => ({ ...x, abweichungen: { ...(x.abweichungen || {}),
-      ...Object.fromEntries(zellen.filter((z) => !nur || nur.has(schluessel(z))).map((z) => [schluessel(z), z.wert])) } }), null),
-    { titel: "Runde", bestaetigungen: (teil) => {
-      /* L-23: die Bestätigungen des Dialogs für genau diese Zellen, frisch je Anfrage (wie sendenFuer). */
+    /* L-23: die Bestätigungen des Dialogs für genau diese Zellen. */
+    const bestFuer = (teil) => {
       const keys = new Set(teil.map(schluessel));
-      const nur = best && Array.isArray(best.eintraege) ? { ...best, eintraege: best.eintraege.filter((e) => e && keys.has(`${e.personId}|${e.datum}`)) } : null;
-      return bestaetigungVermerken({ bestaetigungen: [] }, nur, k.wer(), "selbstplanung").bestaetigungen || [];
-    } }, true);
+      return best && Array.isArray(best.eintraege) ? { ...best, eintraege: best.eintraege.filter((e) => e && keys.has(`${e.personId}|${e.datum}`)) } : null;
+    };
+    const aus = await zellenSetzen(k, zellen, (nur) => k.mUpd((x) => {
+      const diese = zellen.filter((z) => !nur || nur.has(schluessel(z)));
+      /* W10 L-25: fällt der Sofortweg (vergangen) auf den PUT zurück, gehen die Bestätigungen dieser Zellen mit ihm. */
+      return bestaetigungVermerken({ ...x, abweichungen: { ...(x.abweichungen || {}), ...Object.fromEntries(diese.map((z) => [schluessel(z), z.wert])) } },
+        bestFuer(diese), k.wer(), "selbstplanung");
+    }, null),
+    { titel: "Runde", bestaetigungen: (teil) => bestaetigungVermerken({ bestaetigungen: [] }, bestFuer(teil), k.wer(), "selbstplanung").bestaetigungen || [] }, true);
     const nicht = aus && aus.nicht instanceof Set ? aus.nicht : new Set();
     rundeNachtragen(k, id, zellen.filter((z) => nicht.has(schluessel(z))));
   })();

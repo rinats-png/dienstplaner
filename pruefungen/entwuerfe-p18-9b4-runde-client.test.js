@@ -111,6 +111,20 @@ describe("P18-9b-4 rundeUebernehmen", () => {
     expect(new Set(alle).size).toBe(alle.length);
     expect(imPut.map((e) => e.personId)).toEqual(["a0"]);
   });
+  it("W10 L-25: fällt der Sofortweg (vergangen) auf den PUT zurück, gehen die Bestätigungen dieser Zelle mit ihm — einmal", async () => {
+    const eintraege = [{ personId: "a1", datum: "2099-05-09", dienstId: "S" }];   // gestern (Folge F) → Sofortweg; am 10. frei (Ruhezeit)
+    const k = kontext(betrieb({ extra: { abweichungen: { "a1|2099-05-10": "-" }, selbstplanung: [{ id: "r1", status: "geschlossen", von: "2099-05-01", bis: "2099-06-30", eintraege }] } }));
+    SPM.planSofortSenden.mockResolvedValue({ status: 409, daten: { ok: false, code: "vergangen" } });
+    const best = { indizes: [0], grundArt: "betrieb", grundText: "Engpass", gelesen: true, eintraege: [
+      { personId: "a1", datum: "2099-05-09", dienstId: "S", befunde: [{ regel: "ruhezeit", stufe: "achtung" }] }] };
+    await P(k).rundeUebernehmen("r1", best);
+    expect(SPM.planSofortSenden, JSON.stringify(k.melde.mock.calls)).toHaveBeenCalledTimes(1);
+    expect(SPM.planSofortSenden.mock.calls[0][0].bestaetigungen).toHaveLength(1);
+    expect(mand(k).abweichungen["a1|2099-05-09"]).toBe("S");
+    const imPut = mand(k).bestaetigungen;
+    expect(imPut).toHaveLength(1);
+    expect(imPut[0]).toMatchObject({ personId: "a1", datum: "2099-05-09", dienstId: "S", aktion: "selbstplanung", grundArt: "betrieb" });
+  });
   it("W10 M-11: Updater aufgeschoben (wie React) — trotzdem gesendet", async () => {
     const k = kontext(betrieb());
     SPM.aufschieben = true;

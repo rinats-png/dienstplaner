@@ -21,8 +21,11 @@
      die Zusage ohne neue Version (nur das Angebot und der Einspringer-Eintrag).
    - Antwort und Spur nur Zahlen; die Kennungen der Mitteilungen gehen als `zustellen` an den Aufrufer.
 
-   Dunkel: Ohne ENTWURFSMODELL_AN === true antwortet die Aktion entwurfsmodell-aus, ohne zu lesen; daten.mjs leitet den
-   Pfad dann gar nicht hierher (404 wie ein unbekannter Weg). Der Schalter-Parameter ist nur für Prüfungen.
+   Review W10 M-12, Entscheidung Variante (a): Der bisherige Weg (PUT) war für Beschäftigte wirkungslos — der Server
+   verwarf Status und Abweichung. Deshalb sind Zusage und Absage unabhängig von ENTWURFSMODELL_AN erreichbar; nur der
+   versionsbezogene Teil (neue Version über den Sofortweg) bleibt dunkel. Ohne Schalter, im nicht aktivierten Betrieb
+   und in Monaten ohne Version: dieselben Prüfungen, die Zelle direkt in `abweichungen`, ohne Version (direktZusagen).
+   Der Schalter-Parameter ist nur für Prüfungen.
    ========================================================================== */
 import { ENTWURFSMODELL_AN, betriebMarkiert, pruefeEntwurfsmodell } from "./entwurfsmodell.mjs";
 import { aktivePerson } from "./plan-entwurf.mjs";
@@ -33,7 +36,7 @@ import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand
 import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { randomBytes } from "node:crypto";
-import { hatAngebotsmarke } from "./einsatzangebot.mjs";
+import { hatAngebotsmarke, angeboteVerfallen } from "./einsatzangebot.mjs";
 import { besetzung } from "./engine/plan.mjs";
 
 /** Codes und ihr Status. */
@@ -65,6 +68,8 @@ export function offenesAngebot(m, id, ich) {
   if (!a || a.typ !== "einsatz" || a.status !== "offen" || String(a.personId) !== String(ich.id)) return null;
   /* Review W10 H-3: nur mit der Herkunftsmarke des Servers (angelegt von einer Sitzung mit plan.edit). */
   if (!hatAngebotsmarke(a)) return null;
+  /* Review W10 Info 1: kein Angebot an sich selbst — vier Augen bei der Zusage. */
+  if (String(a.angebotVon) === String(a.personId)) return null;
   if (typeof a.von !== "string" || !TAG.test(a.von) || a.bis !== a.von || typeof a.dienstId !== "string") return null;
   const dienst = (Array.isArray(m.dienstarten) ? m.dienstarten : []).some((d) => istObjekt(d) && d.id === a.dienstId);
   return dienst ? a : null;
@@ -85,6 +90,67 @@ function zusageVermerken(m, a, am) {
 }
 
 /**
+ * Die Aktion hinter POST /api/einsatz-absagen (Koordinator, 2026-12-03): Die angebotene Person lehnt ein markiertes
+ * offenes Angebot ab. Unabhängig vom Schalter (M-12 (a)), gleiche Sitzungs- und Rumpfprüfung wie die Zusage, kein
+ * Existenzorakel (angebot-unbekannt).
+ * Wirkung: Status „abgelehnt“, Antwort und `abgesagtAm` als Vermerk für die Planung — kein Plan, keine Version. Gilt
+ * unabhängig von Monat, Version und Aktivierung des Betriebs (der Plan bleibt unberührt).
+ * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} a
+ * @returns {Promise<{ status: number, daten: any, ausgang: string, spur: string }>}
+ */
+export async function absagenAktion({ store, sitzung, rumpf, jetzt }) {
+  const rolle = istObjekt(sitzung) && typeof sitzung.rolle === "string" ? sitzung.rolle : "?";
+  const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `Einsatz abgesagt · Rolle ${rolle} · ${e.daten.code}` });
+  if (!sitzungKannZusagen(sitzung)) return ab(nein("keine-berechtigung"));
+  if (!istObjekt(rumpf) || Object.keys(rumpf).some((k) => k !== "anfrage") || typeof rumpf.anfrage !== "string" || !KENNUNG.test(rumpf.anfrage))
+    return ab(nein("anfrage-ungueltig"));
+  const heute = betriebstag(jetzt);
+  const am = jetzt.toISOString();
+  const raum = String(sitzung.bestand);
+  return await unterRaumsperre(raum, async () => {
+    const mit = await bestandLesenStreng(store, sitzung.bestand);
+    const m = eigenerBetrieb(mit, sitzung);
+    if (!istObjekt(m)) return ab(nein("betrieb-unbekannt"));
+    const a = offenesAngebot(m, rumpf.anfrage, aktivePerson(m, sitzung.person, heute));
+    if (!a) return ab(nein("angebot-unbekannt"));
+    const vermerkt = { ...m, anfragen: m.anfragen.map((x) => (x === a
+      ? { ...x, status: "abgelehnt", antwort: "Von der angefragten Person abgesagt", abgesagtAm: am } : x)) };
+    const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? vermerkt : x)) };
+    if (!pruefeGestalt(neu, { vorher: mit.bestand }).ok) return ab(nein("bestand-grenze"));
+    try {
+      const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: "Einsatz abgesagt" });
+      if (!erg.ok) return ab(nein("konflikt"));
+    } catch {
+      return ab(nein("schreiben-unklar"));
+    }
+    return { status: 200, ausgang: "erfolg", spur: `Einsatz abgesagt · Rolle ${rolle} · erfolg`, daten: { ok: true, geschrieben: true } };
+  });
+}
+
+/* M-12 (a): ohne Version — die Zelle direkt (wie bisher der PUT der Planung), Angebot, Einspringer und Lücke wie
+   zusageVermerken, offene Angebote der geänderten Zelle verfallen; Fachprüfung wie im versionsbezogenen Teil. */
+async function direktZusagen({ store, sitzung, raum, mit, m, a, ich, ym, rolle, heute, am, imBereich, ab }) {
+  const k = `${ich.id}|${a.von}`;
+  const vermerkt = zusageVermerken(m, a, am);
+  const alt = istObjekt(m.abweichungen) ? m.abweichungen : {};
+  const kandidat = { ...vermerkt, abweichungen: { ...alt, [k]: a.dienstId } };
+  const f = await fachlich(m, kandidat, {}, sitzung, heute, { pruefmodus: false, imBereich });
+  if (f.absage && f.absage.daten.code === "bestaetigung-noetig") return ab(nein("planung-entscheidet", { text: PLANUNG_ENTSCHEIDET }));
+  if (f.absage) return ab(f.absage);
+  const neuM = angeboteVerfallen(m, f.mandant);
+  const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
+  if (!pruefeGestalt(neu, { vorher: mit.bestand }).ok) return ab(nein("bestand-grenze"));
+  try {
+    const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: "Einsatz zugesagt" });
+    if (!erg.ok) return ab(nein("konflikt"));
+  } catch {
+    return ab(nein("schreiben-unklar"));
+  }
+  return { status: 200, ausgang: "erfolg", spur: `Einsatz zugesagt · Monat ${ym} · ohne Version · Rolle ${rolle}`,
+    daten: { ok: true, geschrieben: true, ym, version: 0, aenderungen: Object.is(alt[k], a.dienstId) ? 0 : 1, mitteilungen: 0 }, zustellen: [] };
+}
+
+/**
  * Die Aktion hinter POST /api/einsatz-zusagen.
  * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} a
  * @param {any} [an] Schalter — nur für Prüfungen
@@ -93,7 +159,6 @@ function zusageVermerken(m, a, am) {
 export async function zusagenAktion({ store, sitzung, rumpf, jetzt }, an = ENTWURFSMODELL_AN) {
   const rolle = istObjekt(sitzung) && typeof sitzung.rolle === "string" ? sitzung.rolle : "?";
   const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `Einsatz zugesagt · Rolle ${rolle} · ${e.daten.code}` });
-  if (an !== true) return ab(nein("entwurfsmodell-aus"));
   if (!sitzungKannZusagen(sitzung)) return ab(nein("keine-berechtigung"));
   if (!istObjekt(rumpf) || Object.keys(rumpf).some((k) => k !== "anfrage") || typeof rumpf.anfrage !== "string" || !KENNUNG.test(rumpf.anfrage))
     return ab(nein("anfrage-ungueltig"));
@@ -108,21 +173,23 @@ export async function zusagenAktion({ store, sitzung, rumpf, jetzt }, an = ENTWU
     /* Ohne aktive Person, fremdes, beantwortetes oder unbekanntes Angebot: dieselbe Antwort. */
     const a = offenesAngebot(m, rumpf.anfrage, ich);
     if (!a) return ab(nein("angebot-unbekannt"));
-    if (!betriebMarkiert(m)) return ab(nein("entwurfsmodell-aus"));
     const ym = a.von.slice(0, 7);
     if (monatAbgeschlossen(m, ym)) return ab(nein("monat-abgeschlossen"));
-    const v = istObjekt(m.veroeffentlichung) && istObjekt(m.veroeffentlichung[ym]) ? m.veroeffentlichung[ym] : null;
-    const version = v && Number.isInteger(v.version) ? v.version : 0;
-    if (version < 1) return ab(nein("keine-version"));
-    if (pruefeEntwurfsmodell(m)) return ab(nein("entwurf-unstimmig"));
+    if (a.von < heute) return ab(nein("vergangen"));
     /* L-24: die Lücke muss noch bestehen (Dienst am Tag unterbesetzt); ohne festgelegten Bedarf entscheidet das Angebot. */
     const bes = besetzung(m, a.von)[a.dienstId];
     if (bes && !bes.bedarfOffen && Number.isFinite(bes.soll) && bes.diff >= 0) return ab(nein("luecke-geschlossen"));
+    const v = istObjekt(m.veroeffentlichung) && istObjekt(m.veroeffentlichung[ym]) ? m.veroeffentlichung[ym] : null;
+    const version = v && Number.isInteger(v.version) ? v.version : 0;
+    const imBereich = (pid) => String(pid) === String(ich.id);
+    /* M-12 (a): versionsbezogen (dunkel) nur mit Schalter, im aktivierten Betrieb und im Monat mit Version. */
+    if (!(an === true && betriebMarkiert(m) && version >= 1))
+      return direktZusagen({ store, sitzung, raum, mit, m, a, ich, ym, rolle, heute, am, imBereich, ab });
+    if (pruefeEntwurfsmodell(m)) return ab(nein("entwurf-unstimmig"));
 
     const vermerkt = zusageVermerken(m, a, am);
     const zellen = [{ person: String(ich.id), tag: a.von, wert: a.dienstId }];
     const b = sofortKern(vermerkt, { ym, v, version, zellen, ich, rolle, heute, am, jetzt });
-    const imBereich = (pid) => String(pid) === String(ich.id);
     if (b.absage && b.absage.daten.code === "keine-aenderung") {
       /* Die Person hat den Dienst schon: nur das Angebot und der Einspringer-Eintrag, keine neue Version. */
       const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? vermerkt : x)) };
