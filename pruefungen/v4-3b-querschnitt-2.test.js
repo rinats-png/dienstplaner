@@ -183,12 +183,21 @@ const APP_PIN_ZEILEN = Object.freeze([
      (src/module/arbeitsplatz.js) — Import und eine Renderzeile; kein Radius, keine Farbe, kein Inline-Stil. */
   'import { ModulArbeitsplatz } from "./module/arbeitsplatz.js";',
   '            {aktiveView === "module" && <ModulArbeitsplatz sitz={sitz} akt={akt} />}']);
+/** W5 (2026-12-03): „Verwaltung → Betrieb“ ohne `protokoll` — zwei Zeilen lesen die fehlende Liste als leer (Begründung und
+    gleiche Liste in v4-3b-querschnitt-1.test.js, APP_PIN_ERSETZT). Wörtlich zurückgesetzt, jede genau einmal. */
+const APP_PIN_ERSETZT = Object.freeze([
+  ["          {(m.protokoll || []).length === 0 && <div", "          {m.protokoll.length === 0 && <div"],
+  ["          {(m.protokoll || []).map((l) => (", "          {m.protokoll.map((l) => ("]]);
 function ohneAppPin(datei, text) {
   if (datei !== "src/App.jsx") return text;
   let t = text;
   for (const z of APP_PIN_ZEILEN) {
     if (t.split(z + "\n").length !== 2) throw new Error("Pin-Zeile in App.jsx nicht genau einmal: " + z);
     t = t.replace(z + "\n", () => "");
+  }
+  for (const [neu, alt] of APP_PIN_ERSETZT) {
+    if (t.split(neu).length !== 2) throw new Error("Ersetzte Zeile in App.jsx nicht genau einmal: " + neu);
+    t = t.replace(neu, () => alt);
   }
   return t;
 }

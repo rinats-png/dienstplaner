@@ -60,8 +60,10 @@ const FARBE = { datei: "src/ansichten/import.jsx",
 const EINHAENGUNG = { datei: "src/ansichten/import.jsx", zeilen: [
   'import { ImportSchicht } from "./import-schicht.jsx";',
   "  const [schicht, setSchicht] = useState(false);",
-  '  if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={() => window.location.reload()} />;',
-  '              {schnittstelle && (darf(sitz, "org.edit") || darf(sitz, "pattern.edit")) && <Btn kind="quiet" onClick={() => setSchicht(true)}>Schichtmodelle aus Datei</Btn>}'] };
+  /* W5 (2026-12-03): die beiden Einhängezeilen in ihrer heutigen Form — Landepunkt nach der Übernahme (nachUebernahme, s. u.) und
+     Knopf nach der Import-Regel des Servers (schichtImportErlaubt, pruefungen/import-recht-w5.test.js). */
+  '  if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} />;',
+  '              {schnittstelle && schichtImportErlaubt(sitz) && <Btn kind="quiet" onClick={() => setSchicht(true)}>Schichtmodelle aus Datei</Btn>}'] };
 
 /** Dokumentierte Abweichung von der Basis (P-1, docs/acc45/IMPORT-RESTLISTE-2026-12.md; Betreiber 01.12.2026: nicht sicherheitsrelevante
     Pins bei begrenztem Umfang genehmigt; 243 → 247 Zeilen): die vier Zeilen der Hinweisliste zur Datei im Schritt „Prüfen“ (feste Sätze
@@ -72,7 +74,20 @@ const DATEI_HINWEISE = { datei: "src/ansichten/import-datei.jsx", zeilen: [
   "  const dateiHinweise = dateiHinweiseText(z.dateiHinweise, z.format);",
   '    {dateiHinweise.length > 0 && <ul aria-label="Hinweise zur Datei" style={{ margin: "0 0 14px", paddingLeft: 18, fontSize: 13, color: C.warn, lineHeight: 1.55 }}>',
   "      {dateiHinweise.map((t) => <li key={t}>{t}</li>)}</ul>}"] };
-const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE];
+/** Dokumentierte Abweichung von der Basis (W5, Beobachtungen aus dem Import-Browsernachweis, Auftrag 2026-12-03):
+    nach einer Übernahme lädt die Seite mit der Verknüpfung von „Personal“ statt nackt neu (vorher Landung auf „Start“,
+    pruefungen/push-klickziel-w5.test.js), und der Knopf „Schichtmodelle aus Datei“ folgt der Regel des Servers
+    (pruefungen/import-recht-w5.test.js). Zwei Importzeilen und zwei Zeilen „nachUebernahme“ fallen weg; die eine
+    Basiszeile des Dateiwegs wird wörtlich zurückgesetzt (ersetzt). Weder Radius noch Farbe. */
+const LANDEPUNKT_W5 = { datei: "src/ansichten/import.jsx", zeilen: [
+  'import { verknuepfungsAdresse } from "../verknuepfung.js";',
+  'import { schichtImportErlaubt } from "../lib/import-recht.js";',
+  "  /* W5: Der Server hat übernommen; neu laden — und wieder bei „Personal“ landen, nicht auf „Start“ (Verknüpfung, src/verknuepfung.js). */",
+  '  const nachUebernahme = () => window.location.assign(verknuepfungsAdresse("personal"));'],
+ersetzt: [[
+  "    return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} />;",
+  "    return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={() => window.location.reload()} />;"]] };
+const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE, LANDEPUNKT_W5];
 
 /** Begründete Ausnahmen (V4-3d): rote Tönungen ohne Token, das Kontrast UND Fehlertönung hält. */
 const AUSNAHMEN = [
@@ -102,6 +117,10 @@ function rueckgerechnet(datei) {
     for (const z of abw.zeilen) {
       if (t.split(z + NL).length !== 2) throw new Error("Abweichungszeile nicht genau einmal: " + z);
       t = t.replace(z + NL, () => "");
+    }
+    for (const [neu, alt] of abw.ersetzt || []) {
+      if (t.split(neu).length !== 2) throw new Error("Ersetzte Zeile nicht genau einmal: " + neu);
+      t = t.replace(neu, () => alt);
     }
   }
   return { text: t, ersetzt: i };

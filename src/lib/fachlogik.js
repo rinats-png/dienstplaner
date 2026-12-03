@@ -971,7 +971,7 @@ export function betreiberSicht(db, m) {
     rabattGrund: m.rabattGrund, pakete: m.pakete || [],
     einheiten: m.einheiten.length, dienstarten: m.dienstarten.length,
     standorte: p.standorte, personen: p.personen, zugaenge, preis: p,
-    letzteAenderung: m.protokoll[0] ? m.protokoll[0].zeit : null };
+    letzteAenderung: (m.protokoll || [])[0] ? m.protokoll[0].zeit : null };
 }
 
 /* ============================== PDF-Erzeugung =============================

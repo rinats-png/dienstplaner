@@ -13,9 +13,14 @@
      pruefungen/persoenliche-wirkung.test.js). Die Systemeinstellung wirkt unabhängig davon weiter.
 
    Kein Netz, kein Speichern: es wird nur gelesen, was die Person selbst eingestellt hat (sitz.person).
+
+   W5: Dazu der Klick auf eine Push-Mitteilung bei offenem Fenster. Der Dienstarbeiter (public/sw.js) holt das Fenster nach
+   vorn und schickt die Verknüpfungsadresse; hier wird daraus die Ansicht — mit Navigation und Rechten wie beim Öffnen
+   (src/verknuepfung.js), ohne Neuladen. Auf dem Telefon wechselt die Schale den Reiter (reiterMelden → mobil.jsx).
    ========================================================================== */
 import { useEffect, useRef } from "react";
 import { NAV_KUNDE, ansichtErlaubt } from "./navigation.js";
+import { zielAusNachricht, verknuepfungFuerKunde, reiterMelden } from "../verknuepfung.js";
 
 export const WENIGER_BEWEGUNG_KLASSE = "weniger-bewegung";
 
@@ -52,6 +57,19 @@ export function usePersoenlicheWirkung(sitz, setView) {
     const ziel = startansichtFuer(sitzRef.current);
     if (ziel) setView(ziel);
   }, [pid, setView]);
+  useEffect(() => {
+    const sw = typeof navigator !== "undefined" ? navigator.serviceWorker : null;
+    if (!sw || typeof sw.addEventListener !== "function") return undefined;
+    const f = (ev) => {
+      const ziel = zielAusNachricht(ev && ev.data);
+      const e = ziel ? verknuepfungFuerKunde(sitzRef.current, ziel) : null;
+      if (!e || e.art !== "ansicht") return;
+      setView(e.id);
+      reiterMelden(e.mobilTab);
+    };
+    sw.addEventListener("message", f);
+    return () => sw.removeEventListener("message", f);
+  }, [setView]);
   const an = !!(sitz && sitz.person && sitz.person.wenigerBewegung === true);
   useEffect(() => {
     wenigerBewegungSetzen(an);

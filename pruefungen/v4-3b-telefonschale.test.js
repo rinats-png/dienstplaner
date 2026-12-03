@@ -117,6 +117,17 @@ const NACHTRAG_WACHBUCH = [
  *  Die Karte „Mitteilungen auf diesem Gerät“ zeigt den Stand der Anmeldung dieses Geräts (SP.pushAktiv()) statt der bloßen
  *  Browser-Erlaubnis (SP.pushErlaubt()). Genau diese fünf Aufrufe werden zurückgenommen; sonst nichts. */
 const NACHTRAG_PUSH = ["SP.pushAktiv()", "SP.pushErlaubt()", 5];
+/** Dritte bewusste Abweichung (W5, Beobachtungen aus dem Push-Browsernachweis, Auftrag 2026-12-03):
+ *  (1) Die Telefonschale wechselt den Reiter, wenn bei offenem Fenster auf eine Push-Mitteilung getippt wird (reiterHoeren,
+ *      pruefungen/push-klickziel-w5.test.js) — ein Import-Name und eine Effektzeile.
+ *  (2) „Was geht wohin“ zeigt Push nach dem Stand dieses Geräts statt nach dem Merker an der Person, der nicht mehr über das
+ *      Ganzspeichern geschrieben wird (pruefungen/push-umschalten-w5.test.js) — ein Aufruf.
+ *  Kein Radius, keine Farbe, kein Inline-Stil. Jede Stelle wird genau einmal wörtlich zurückgenommen, vor NACHTRAG_PUSH. */
+const NACHTRAG_W5_KLICK = [
+  ['import { verknuepfungAnwenden, reiterHoeren } from "../verknuepfung.js";', 'import { verknuepfungAnwenden } from "../verknuepfung.js";'],
+  ["  useEffect(() => reiterHoeren(setTab), []);   // Klick auf eine Push-Mitteilung bei offenem Fenster (W5)\n", ""],
+  ["const w = zustellwege(p, id, SP.pushAktiv());", "const w = zustellwege(p, id);"],
+];
 
 /** Heutiger mobil.jsx-Quelltext mit den alten Werten der Tabelle zurückgesetzt (und dem Nachtrag zurückgenommen). */
 function rueckgerechnetMobil() {
@@ -130,6 +141,7 @@ function rueckgerechnetMobil() {
   let nachtrag = 0;
   for (const [neu, alt] of NACHTRAG_FEST) if (text.split(neu).length === 2) { text = text.replace(neu, () => alt); nachtrag++; }
   for (const [neu, alt] of NACHTRAG_WACHBUCH) if (text.split(neu).length === 2) text = text.replace(neu, () => alt);
+  for (const [neu, alt] of NACHTRAG_W5_KLICK) if (text.split(neu).length === 2) text = text.replace(neu, () => alt);
   if (text.split(NACHTRAG_PUSH[0]).length === NACHTRAG_PUSH[2] + 1) text = text.split(NACHTRAG_PUSH[0]).join(NACHTRAG_PUSH[1]);
   return { text, ersetzt: i, nachtrag };
 }

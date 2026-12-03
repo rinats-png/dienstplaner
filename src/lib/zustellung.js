@@ -68,8 +68,10 @@ export const zustellungStandard = () => {
  * Was soll für diese Mitteilung tatsächlich hinausgehen?
  * Die Person kann jede Art einzeln abschalten — außer den dringenden,
  * die im Postfach immer erscheinen.
+ * W5: `pushGeraet` (wahr/falsch) — der Push-Stand dieses Geräts (speicher.js, pushAktiv) statt des alten Merkers an der
+ * Person; die Anzeige „Was geht wohin“ übergibt ihn. Ohne Angabe gilt wie bisher der Merker.
  */
-export function zustellwege(person, art) {
+export function zustellwege(person, art, pushGeraet) {
   const vorgabe = ZUSTELLARTEN[art];
   if (!vorgabe) return { postfach: true, mail: false, push: false };
   const eigen = (person.zustellung || {})[art] || {};
@@ -79,7 +81,8 @@ export function zustellwege(person, art) {
   return {
     postfach: true,
     mail: hatMail && !kanalAus("mail") && (eigen.mail !== undefined ? eigen.mail : vorgabe.mail),
-    push: !kanalAus("push") && (eigen.push !== undefined ? eigen.push : vorgabe.push) && !!(person.pushSchluessel),
+    push: !kanalAus("push") && (eigen.push !== undefined ? eigen.push : vorgabe.push)
+      && (typeof pushGeraet === "boolean" ? pushGeraet : !!(person.pushSchluessel)),
     dringend: vorgabe.dringend,
   };
 }

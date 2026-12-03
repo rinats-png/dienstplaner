@@ -3,6 +3,8 @@ import { ALLE_STANDORTE, einheitenAmStandort, personAmStandort, urlaubskonto, st
 import { useState, useEffect, useMemo } from "react";
 import { heute, fKurz } from "../lib/datum.js";
 import { darf } from "../lib/berechtigung.js";
+/* W5: „Importieren“ nach derselben Regel wie /api/import (server/lib/import-recht.mjs), nicht nach der Betriebsmatrix. */
+import { importErlaubt } from "../lib/import-recht.js";
 import { rolle, ROLLEN, rollenName } from "../lib/rollen.js";
 import { imDienst, einheitAm, eintrittFehlt } from "../../server/lib/fachpruefung.mjs";
 import { H1, Btn, Card, Rubrik, klickbar, Filterleiste, Seg, Lab, Avatar, Sel, Pill, Fussleiste, Field, Inp } from "../ui/bausteine.jsx";
@@ -68,9 +70,8 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           ? ` Angezeigt wird ${((m.standorte || []).find((s) => s.id === standortId) || {}).name}.` : "")}
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <Standortwahl m={m} wert={standortId} setWert={setStandortId} />
-          {darf(sitz, "staff.edit") && <>
-            <Btn onClick={akt.oeffneImport}>Importieren</Btn>
-            <Btn kind="primary" onClick={() => setNeu(true)}>Person hinzufügen</Btn></>}</div>}>Personal</H1>
+          {importErlaubt(sitz) && <Btn onClick={akt.oeffneImport}>Importieren</Btn>}
+          {darf(sitz, "staff.edit") && <Btn kind="primary" onClick={() => setNeu(true)}>Person hinzufügen</Btn>}</div>}>Personal</H1>
 
       {/* Ohne gewählten Standort steht hier, woraus der Betrieb besteht —
           und ein Klick führt hinein. */}
@@ -89,14 +90,14 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
             Beides lässt sich jederzeit ergänzen.
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 14 }}>
-            <div className="karte" {...klickbar(akt.oeffneImport)}
+            {importErlaubt(sitz) && <div className="karte" {...klickbar(akt.oeffneImport)}
               style={{ padding: 20, cursor: "pointer" }}>
               <div style={{ fontSize: 16, fontWeight: 650, marginBottom: 6 }}>Liste einlesen</div>
               <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.5, marginBottom: 14 }}>
                 Aus Excel, CSV oder einem Personalsystem. Format wird erkannt, Spalten werden zugeordnet.
               </div>
               <span className="btn btn-sm btn-primary">Importieren</span>
-            </div>
+            </div>}
             <div className="karte" {...klickbar(() => setNeu(true))}
               style={{ padding: 20, cursor: "pointer" }}>
               <div style={{ fontSize: 16, fontWeight: 650, marginBottom: 6 }}>Einzeln anlegen</div>
@@ -187,7 +188,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
         <Fussleiste>
           <span style={{ fontSize: 13.5, color: C.dim, flex: 1, minWidth: 130 }}>
             {zeilen.length} von {m.personen.filter((p) => imDienst(p, d0)).length} angezeigt</span>
-          <Btn onClick={akt.oeffneImport}>Importieren</Btn>
+          {importErlaubt(sitz) && <Btn onClick={akt.oeffneImport}>Importieren</Btn>}
           <Btn kind="primary" onClick={() => setNeu(true)}>Person hinzufügen</Btn>
         </Fussleiste>)}
 

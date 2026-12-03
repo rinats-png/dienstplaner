@@ -46,18 +46,23 @@ describe("Einhängepunkt Schichtmodelle aus Datei", () => {
     expect(zeige({ ...sitz("leitung"), rolle: "betreiber" })).not.toContain(KNOPF);
   });
 
-  it("eigene Rechteliste statt Leitungsrecht: nur pattern.edit genügt, nur org.edit genügt, keines nicht", () => {
+  /* W5 (Auftrag 2026-12-03, Anforderungsänderung): Der Knopf folgt der Regel des Servers (server/lib/import-recht.mjs,
+     schichtImportRolleErlaubt) — feste Matrix nach der Rolle, NICHT die Betriebsmatrix. Vorher zeigte eine Rolle, der nur die
+     Betriebsmatrix pattern.edit oder org.edit gab, den Knopf, und der Server antwortete 403 (pruefungen/import-recht-w5.test.js). */
+  it("Rechte aus der Betriebsmatrix allein genügen nicht (der Server liest sie nicht); Leitung/Planung auch ohne sie", () => {
     const m = demobestand().mandanten[0];
-    const mit = (rechte) => zeige({ mandant: { ...m, matrix: { x: rechte } }, rolle: "kunde", person: { id: "p", rolle: "x", bereich: "ALLE" } });
-    expect(mit(["pattern.edit"])).toContain(KNOPF);
-    expect(mit(["org.edit"])).toContain(KNOPF);
-    expect(mit(["staff.edit", "plan.edit.all"])).not.toContain(KNOPF);
+    const mit = (rolle, rechte) => zeige({ mandant: { ...m, matrix: { [rolle]: rechte } }, rolle: "kunde", person: { id: "p", rolle, bereich: "ALLE" } });
+    expect(mit("x", ["pattern.edit"])).not.toContain(KNOPF);
+    expect(mit("x", ["org.edit"])).not.toContain(KNOPF);
+    expect(mit("subplaner", ["pattern.edit", "staff.edit"])).not.toContain(KNOPF);
+    expect(mit("planer", [])).toContain(KNOPF);
   });
 
-  it("Quelltext: Knopf nur mit schnittstelle und beiden Rechten; Dialog nur mit schnittstelle; Zeilenzahl 195 (Pin)", () => {
+  it("Quelltext: Knopf nur mit schnittstelle und der Regel des Servers; Dialog nur mit schnittstelle; Zeilenzahl 199 (Pin)", () => {
     expect(quelle).toContain('import { ImportSchicht } from "./import-schicht.jsx";');
-    expect(quelle).toContain('{schnittstelle && (darf(sitz, "org.edit") || darf(sitz, "pattern.edit")) && <Btn kind="quiet" onClick={() => setSchicht(true)}>Schichtmodelle aus Datei</Btn>}');
+    expect(quelle).toContain('{schnittstelle && schichtImportErlaubt(sitz) && <Btn kind="quiet" onClick={() => setSchicht(true)}>Schichtmodelle aus Datei</Btn>}');
     expect(quelle).toContain("if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle}");
-    expect(quelle.replace(/\r\n/g, "\n").split("\n").length - 1).toBe(195);
+    /* W5: 195 → 199 (zwei Importzeilen, Kommentar und nachUebernahme — Landepunkt „Personal“, v4-3b-import LANDEPUNKT_W5). */
+    expect(quelle.replace(/\r\n/g, "\n").split("\n").length - 1).toBe(199);
   });
 });
