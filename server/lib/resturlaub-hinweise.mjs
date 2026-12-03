@@ -18,6 +18,7 @@
    Rein: keine Ablage, kein Versand.
    ========================================================================== */
 import { istTestOderDemoraum } from "./testraum.mjs";
+import { betriebstag } from "./betriebszeit.mjs";
 
 export const RESTURLAUB_MODI = Object.freeze(["bestaetigung", "automatisch", "aus"]);
 const FELDER = ["resturlaubHinweise", "resturlaubHinweiseAm", "resturlaubHinweiseVon"];
@@ -50,11 +51,15 @@ export function resturlaubEinstellungZusammen(altM, neuM, sitzung, darfSchalten,
  * - neu nur mit vollem Schreibumfang (`voll`: Leitung, Planung, Kundenrolle), sonst verworfen (L-2);
  * - Modus "aus" (gespeicherter Stand): alle neuen verworfen;
  * - höchstens einer je Person und Jahr: schon hingewiesen ist, wer die gespeicherte Marke `urlaubshinweis` im Jahr trägt
- *   oder eine gespeicherte `urlaubVerfaellt` mit `erstellt` im Jahr hat (M-1 a); je Person höchstens eine je Speichern;
+ *   oder eine gespeicherte `urlaubVerfaellt` des Jahres hat (M-1 a): maßgeblich ist das Server-Feld `hinweisJahr` (Berliner
+ *   Jahr beim Annehmen), nur bei Altbeständen ohne dieses Feld das Berliner Jahr von `erstellt`; je Person höchstens eine
+ *   je Speichern;
  * - `urlaubshinweis` ist ein Server-Feld: der Wert aus dem Client zählt nie; der Server setzt den Betriebstag, wenn er
  *   einen Hinweis annimmt (M-1 b, c);
  * - die Art einer gespeicherten Mitteilung wechselt nicht von oder zu `urlaubVerfaellt` (L-1, Umwidmung).
- * Angenommene Hinweise bekommen `erstellt` vom Server.
+ * Angenommene Hinweise bekommen `hinweisJahr` vom Server; `erstellt` aus dem Client nur, wenn sein Berliner Jahr das
+ * laufende ist und es höchstens 24 h von der Serverzeit abweicht (sonst Serverzeit; Review W13, vordatiert am 31.12.).
+ * `hinweisJahr` gespeicherter Mitteilungen bleibt beim gespeicherten Wert; in neuen anderer Art wird es entfernt.
  */
 export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetzt = new Date() } = {}) {
   if (!istObjekt(neuM)) return neuM;
@@ -63,7 +68,15 @@ export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetz
   const altPersonen = new Map((Array.isArray(altM && altM.personen) ? altM.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
   const aus = resturlaubModus(altM) === "aus";
   const j = jahr(heute);
-  const schonGeschickt = new Set(altListe.filter((n) => n.art === "urlaubVerfaellt" && j && jahr(n.erstellt) === j).map((n) => String(n.personId)));
+  const berlinJahr = (iso) => { const t = Date.parse(iso || ""); return Number.isFinite(t) ? jahr(betriebstag(new Date(t))) : null; };
+  const hinweisJahrVon = (n) => (typeof n.hinweisJahr === "string" && /^\d{4}$/.test(n.hinweisJahr) ? n.hinweisJahr : berlinJahr(n.erstellt));
+  const schonGeschickt = new Set(altListe.filter((n) => n.art === "urlaubVerfaellt" && j && hinweisJahrVon(n) === j).map((n) => String(n.personId)));
+  /* hinweisJahr ist ein Server-Feld: gespeicherter Wert oder keiner. */
+  const mitJahr = (n, vorher) => {
+    const r = { ...n };
+    if (vorher && "hinweisJahr" in vorher) r.hinweisJahr = vorher.hinweisJahr; else delete r.hinweisJahr;
+    return r;
+  };
   const angenommen = new Set();
   let nachrichten = neuM.nachrichten;
   if (Array.isArray(nachrichten)) {
@@ -72,10 +85,10 @@ export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetz
       const vorher = alt.get(String(n.id));
       if (vorher) {
         /* L-1: keine Umwidmung von oder zu urlaubVerfaellt. */
-        if ((n.art === "urlaubVerfaellt" || vorher.art === "urlaubVerfaellt") && n.art !== vorher.art) return [{ ...n, art: vorher.art }];
-        return [n];
+        if ((n.art === "urlaubVerfaellt" || vorher.art === "urlaubVerfaellt") && n.art !== vorher.art) return [{ ...mitJahr(n, vorher), art: vorher.art }];
+        return [("hinweisJahr" in n || "hinweisJahr" in vorher) ? mitJahr(n, vorher) : n];
       }
-      if (n.art !== "urlaubVerfaellt") return [n];
+      if (n.art !== "urlaubVerfaellt") return ["hinweisJahr" in n ? mitJahr(n, null) : n];
       const pid = String(n.personId);
       const v = altPersonen.get(pid);
       const schon = (v && j && jahr(v.urlaubshinweis) === j) || schonGeschickt.has(pid);
@@ -84,8 +97,8 @@ export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetz
       /* erstellt: der Wert des Clients nur, wenn er höchstens einen Tag von der Serverzeit abweicht (sonst Serverzeit) —
          so bleibt der Stand des schreibenden Clients gleich dem gespeicherten, ohne dass ein Altdatum (a) aushebelt. */
       const t = Date.parse(n.erstellt || "");
-      const ok = Number.isFinite(t) && Math.abs(t - jetzt.getTime()) <= 24 * 3600 * 1000;
-      return [{ ...n, erstellt: ok ? new Date(t).toISOString() : jetzt.toISOString() }];
+      const ok = Number.isFinite(t) && Math.abs(t - jetzt.getTime()) <= 24 * 3600 * 1000 && berlinJahr(n.erstellt) === j;
+      return [{ ...n, erstellt: ok ? new Date(t).toISOString() : jetzt.toISOString(), hinweisJahr: j }];
     });
   }
   /* Server-Feld: gespeicherter Wert, für angenommene Hinweise der Betriebstag. */

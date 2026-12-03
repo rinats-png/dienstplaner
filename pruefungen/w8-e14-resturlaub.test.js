@@ -208,6 +208,33 @@ describe("Handler PUT /api/bestand (Review W13)", () => {
     expect(hinweiseFuer(await gespeichert(raum), "a1").map((n) => n.id)).toEqual(["n-alt"]);
   });
 
+  /* Review W13 (Low, Nachtrag zu 901626d2): ein vordatiertes erstellt darf den Hinweis des Folgejahrs nicht still sperren. */
+  it("vordatiert am 31.12. sperrt 2027 nicht (hinweisJahr vom Server, Berliner Jahr)", async () => {
+    const raum = "e14-vordatiert";
+    await B.bestandSchreiben(laden(), raum, bestand(betrieb({ resturlaubHinweise: "automatisch" })), { durch: "Pruefung" });
+    try {
+      vi.setSystemTime(new Date("2026-12-31T10:00:00Z"));
+      const tok = await token(raum, "planer", "p1");
+      await rundlauf(raum, tok, (m) => { m.nachrichten.push({ ...hinweis("a1", "n-silvester"), erstellt: "2027-01-01T09:30:00.000Z" }); });
+      let m = await gespeichert(raum);
+      const s = m.nachrichten.find((n) => n.id === "n-silvester");
+      expect(s.hinweisJahr).toBe("2026");
+      expect(s.erstellt.slice(0, 4)).toBe("2026");   // vordatiertes erstellt aus dem Client nicht übernommen
+      vi.setSystemTime(new Date("2027-01-02T10:00:00Z"));
+      const tok2 = await token(raum, "planer", "p1");
+      await rundlauf(raum, tok2, (mm) => {
+        mm.nachrichten = mm.nachrichten.map((n) => (n.id === "n-silvester" ? { ...n, hinweisJahr: "2027" } : n));   // Fälschung wirkungslos
+        mm.nachrichten.push(hinweis("a1", "n-neujahr"));
+      });
+      m = await gespeichert(raum);
+      expect(m.nachrichten.find((n) => n.id === "n-silvester").hinweisJahr).toBe("2026");
+      expect(hinweiseFuer(m, "a1").map((n) => [n.id, n.hinweisJahr])).toEqual([["n-silvester", "2026"], ["n-neujahr", "2027"]]);
+      expect(m.personen.find((p) => p.id === "a1").urlaubshinweis).toBe("2027-01-02");
+    } finally {
+      vi.setSystemTime(new Date(`${HEUTE}T10:00:00Z`));
+    }
+  });
+
   it("L-1: Umwidmung info → urlaubVerfaellt (und zurück) wirkt nicht", async () => {
     const raum = "e14-l1";
     const alt = betrieb({ resturlaubHinweise: "aus" });
