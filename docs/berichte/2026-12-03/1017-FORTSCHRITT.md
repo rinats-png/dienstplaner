@@ -125,3 +125,44 @@ Keine eingesetzt, daher auch kein Nutzen. Ponytail, ECC, Graphify, Ponytail-Grap
 1. `python3 ~/zugaenge-erneuern.py` auf dem VPS, Raum `demo-schau`. Danach schalte ich die Registrierung und die Mailbestätigung ein.
 2. Dazu die Frage, ob ein zweiter Faktor für Leitung und Planung Pflicht werden soll (`CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT`).
 3. Die Entscheidungsliste E-1 bis E-11 in `docs/acc45/ENTSCHEIDUNGEN-OFFEN.md`, vor allem E-6 (Pakete und Preise, 19 Funktionen) und E-11 (Übergabe „unveränderlich“, bietet aber „Rückgängig“ an). Neu dazu kommt die Markenfarbe im Dunkelmodus.
+
+---
+
+## Nachtrag zur Istzeit 10:17 (Cron d8d6b32c)
+
+Der Bericht oben wurde um 10:10 vorgezogen. Damit es keinen Doppelbericht gibt, steht hier nur, was sich bis zur Sollzeit geändert hat.
+
+**Live:** Die App `centric-dp:5b590d9` (`sha256:e9c6c88e14e5…`) läuft seit 10:17 und ist healthy. `/gesund` meldet „ok“, die neue Zustandsprüfung von W2 ist in der Produktion grün. Vor und nach der Umstellung lief eine Sicherung, der Rückweg ist `0ed91cc`. Die Website ist unverändert.
+- Neu im Live-Stand:
+  - Säulendiagramme und uv-Warn-/Rotfarben repariert, die auch in der Produktion falsch waren (W8).
+  - Ansichten 33, 30 und 31 angeglichen (W8), dazu 27, 32 und 35 (W4) sowie 43–45 (W3).
+  - I-1 und I-2 (W3).
+  - `/gesund` 503 bei nicht schreibbarem Zustand (W2).
+  - P18-1 bis P18-3b, dunkel.
+
+**Live-Lauf W1 gegen 0ed91cc:** 19 Tests mit 57 Proben, 2 Produktbefunde. Die Schnellsuche findet „Urlaub“ nicht, und „Rundgang wiederholen“ wirkt im Telefon nicht. Beide sind an W3 vergeben. W1 trägt die Ergebnisse gerade in funktionen.json ein.
+
+**P18:** W6b fand in P18-4 den Befund H-1 (High, dunkel): Das Veröffentlichen umging die Fachprüfung (ArbZG/Schutzregeln). P18-4 wurde deshalb nicht integriert. W7 hat den Befund in 01e07d25 behoben, die Nachprüfung durch W6b läuft.
+
+**Kennzahlen jetzt** (Werkzeug mit Abnahme, Formel siehe oben bzw. `werkzeug/kennzahlen.mjs`):
+
+| | Wert |
+|---|---|
+| Funktionsfortschritt | 65,0 % |
+| Designfortschritt | 74,2 % (Umsetzung allein 100 %) |
+| Abnahme | 12 deckungsgleich, 8 gering, 19 Abweichung, 8 nicht vergleichbar |
+| **Gesamt** | **67,5 %**, ersetzt die vorläufige Lesart von 64,9 % oben |
+
+Die Live-Ergebnisse von W1 sind darin noch nicht enthalten.
+
+**Ressourcen**
+
+| | Messwert |
+|---|---|
+| Lenovo | Last 4,9 bei 14 logischen Prozessoren, 60 % idle, I/O-Wait 5 % |
+| RAM / Swap | 43 GiB von 47 verfügbar, Swap 0 |
+| Platte | 944 G frei |
+| Test- und Browserprozesse | 11 |
+| VPS | Last 0,3, 6,4 GiB verfügbar |
+
+**Workerzahl:** Es bleibt bei 8. Begründung wie oben: Der Engpass ist die Reihenfolge Integration → Review → Auslieferung → Liveprüfung, nicht die Rechenleistung.
