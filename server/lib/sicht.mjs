@@ -35,6 +35,8 @@ import { istBetriebsSchluessel, istMonatsSchluessel } from "./isteinfrieren.mjs"
 import { anheftungenLesen } from "./engine/anheften.mjs";
 import { postenIdsVon } from "./modul-posten.mjs";
 import { KLEINGRUPPE_K, kleingruppeK } from "./kleingruppe.mjs";
+import { ENTWURFSMODELL_AN, betriebMarkiert } from "./entwurfsmodell.mjs";
+import { entwurfMarke } from "./entwurfsmarke.mjs";
 
 /* Die vier Entscheidungen. Reduziert heißt: Die Regel ist eine Funktion. */
 export const VOLL = "voll";
@@ -1162,11 +1164,15 @@ Object.assign(SCHICHT, {
   notizen: R(schichtNotizen),
 });
 
+/* Der Kontext je Betrieb für die Regeln der Schichtverantwortung (Umfang je Person, Personen nach Kennung). */
+const schichtRegelKontext = (m, ctx) => ({ ...ctx, betrieb: m,
+  umfang: new Map(liste(m.personen).filter(Boolean).map((p) => [String(p.id), umfangVon(p, ctx)])),
+  personen: new Map(liste(m.personen).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p])) });
+
 /** Der Betrieb in der Sicht der Schichtverantwortung. ctx aus schichtKontext. */
 export function betriebSichtSchicht(m, ctx) {
   if (!m || typeof m !== "object") return m;
-  const c = { ...ctx, betrieb: m, umfang: new Map(liste(m.personen).filter(Boolean).map((p) => [String(p.id), umfangVon(p, ctx)])),
-    personen: new Map(liste(m.personen).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p])) };
+  const c = schichtRegelKontext(m, ctx);
   const aus = {};
   for (const [feld, wert] of Object.entries(m)) {
     const regel = SCHICHT[feld];
@@ -1362,3 +1368,48 @@ export function betriebSichtVoll(m, sitzung) {
 
 /** Die Rollen, für die diese Sicht gilt. */
 export const SICHT_ROLLEN = ["mitarbeiter", "betriebsrat"];
+
+/* ------------------------------------------------------------------------
+   ENTWURF IN DER LESESICHT (P18-10a Leseteil, vorgezogen; Koordinator 2026-12-03, Entscheidung 2)
+
+   `entwuerfe` und `entwurfAbweichungen` stehen in keinem Katalog (P18-2): Sie gehen nur über diese Funktion hinaus,
+   und nur in der Antwort (rechte.mjs bestandFuerAntwort, wie `klaerung`) — nicht in Auskunft, Import oder
+   Faktenpaket. Gestuft:
+   - Planung und Leitung: beide Felder ganz.
+   - Schichtverantwortung: die Zellen von Personen ihres Bereichs am Tag der Zelle (eigen oder Bereich, tagesgenau
+     wie Einsprünge und Wünsche; Zellen ohne gültigen Tag nie) und je Monat nur Status, Basisversion und die
+     Entwurfsmarke — nie den Inhaltshash, den Zeitpunkt oder den Prüfvermerk (Review Koordinator: mit dem Hash ließen
+     sich fremde Zellen offline durchprobieren; entwurfsmarke.mjs).
+   - Die Entwurfsmarke (undurchsichtig, für den Entwurfsweg, I-3) tragen alle drei Rollen; ohne Serverschlüssel keine.
+   - Beschäftigte nie. Betriebsrat vorerst nicht: offene Rechtsfrage „Betriebsratsrechte“ (P18-SCHNITT). Die Altrolle
+     „kunde“ nicht (kein plan.publish). Betreiber und unbekannte Rollen nicht.
+   `veroeffentlichung` bleibt reines Serverfeld (die Version steht gespiegelt in freigaben[ym].stand).
+   Dunkel: ohne ENTWURFSMODELL_AN genau `true` oder ohne Marke des Betriebs: nichts.
+   Geschrieben werden die Felder nie über PUT /api/bestand (rechte.mjs entwurfsfelderAusGespeichert).
+   ------------------------------------------------------------------------ */
+const ENTWURF_STAND_SCHICHT = ["status", "basisVersion"];
+/**
+ * @param {any} m gespeicherter Betrieb @param {any} sitzung @param {any} [an] Schalter — nur für Prüfungen
+ * @param {any} [schichtCtx] Kontext der Schichtverantwortung (schichtKontext); fehlt er, wird er nicht erraten: nichts
+ * @returns {{ entwuerfe?: any, entwurfAbweichungen?: any }}
+ */
+export function entwurfLesesicht(m, sitzung, an = ENTWURFSMODELL_AN, schichtCtx = null) {
+  if (an !== true || !istObj(m) || !betriebMarkiert(m) || !sitzung || typeof sitzung !== "object") return {};
+  const e = istObj(m.entwuerfe) ? m.entwuerfe : null;
+  const z = istObj(m.entwurfAbweichungen) ? m.entwurfAbweichungen : null;
+  const aus = {};
+  const mitMarke = (ym, v) => { const mk = entwurfMarke(m, ym); return typeof mk === "string" ? { ...v, marke: mk } : v; };
+  if (sitzung.rolle === "planer" || sitzung.rolle === "leitung") {
+    if (e) aus.entwuerfe = Object.fromEntries(Object.entries(e).map(([ym, v]) => [ym, istObj(v) ? mitMarke(ym, v) : v]));
+    if (z) aus.entwurfAbweichungen = z;
+    return aus;
+  }
+  if (sitzung.rolle !== "subplaner" || !istObj(schichtCtx)) return {};
+  const c = schichtRegelKontext(m, schichtCtx);
+  if (e) aus.entwuerfe = Object.fromEntries(Object.entries(e).filter(([, v]) => istObj(v))
+    .map(([ym, v]) => [ym, mitMarke(ym, nimm(v, ENTWURF_STAND_SCHICHT))]));
+  /* imScopeAm ist fail-closed: ein Schlüssel ohne gültigen Tag liegt in keinem Bereich. */
+  if (z) aus.entwurfAbweichungen = Object.fromEntries(Object.entries(z)
+    .filter(([k]) => imScopeAm(c, schluesselPerson(k), schluesselTag(k), schluesselTag(k), ["eigen", "bereich"])));
+  return aus;
+}

@@ -72,6 +72,8 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   `MONATSFELDER` (spätes Feld, Abdruck eines Bestands ohne Entwurf unverändert) und `NUR_SERVER` im Teilweg. Die
   gestufte Lesesicht (Betriebsrat ganz, Schichtverantwortung eigene Einheit, Planung/Leitung ganz, Beschäftigte nur
   Version ohne `von`) kommt mit P18-10 a, zusammen mit der dann nötigen Schreibsperre im Vollpfad.
+- **Nachtrag (2026-12-03):** Leseteil und Schreibsperre gebaut, abweichend gestuft (Betriebsrat vorerst nicht, Beschäftigte
+  ohne Version) — siehe P18-10.
 
 ### P18-3 Veröffentlichen, Prüfmodus (T2, Teil 1) — 1–1,5 PT
 
@@ -361,6 +363,34 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
 - **c) Beschäftigte (1–2 PT):** „Stand vom … (Version N)“ in Meine Schichten, Mobil und Offline-Hinweis (`sw.js`). Einhängen
   in `mobil.jsx` durch W3.
 - Je Lieferung Browserprobe 1440/390 hell/dunkel mit axe.
+- **Gebaut: Leseteil von a), vorgezogen (Koordinator 2026-12-03, Entscheidung 2; Voraussetzung für den Entwurfsweg der
+  Oberfläche, I-3):** `sicht.mjs entwurfLesesicht`, nur in der Antwort (`rechte.mjs bestandFuerAntwort`, wie `klaerung`),
+  nicht in `bestandFuerRolle` (Auskunft, Import, Faktenpaket). Keine neue GET-Route; die Felder bleiben außerhalb jedes
+  Katalogs (P18-2).
+  - Planung und Leitung: `entwuerfe` und `entwurfAbweichungen` ganz.
+  - Schichtverantwortung: die Zellen von Personen ihres Bereichs am Tag der Zelle (tagesgenau, fail-closed) und je Monat
+    nur Status und Basisversion, dazu die Entwurfsmarke (siehe unten) — kein Inhaltshash, kein Zeitpunkt, kein Prüfvermerk.
+  - **Entwurfsmarke statt Inhaltshash (Review Koordinator 2026-12-03, „Hash-Leck“):** Mit dem Monatshash ließen sich
+    Einzeländerungen in fremden Einheiten offline durchprobieren (die SV kennt den veröffentlichten Stand; rund
+    Personen × Tage × Dienstarten Versuche). Jetzt `entwurfsmarke.mjs`: `em1:` + HMAC-SHA256 mit einem aus
+    `CENTRIC_PFEFFER` abgeleiteten Schlüssel über Betrieb, Monat, gespeicherten Hash, `geaendertAm` und Basisversion.
+    Gleicher Inhalt in anderem Zustand gibt eine andere Marke. Alle drei lesenden Rollen tragen sie je Monat als `marke`.
+    POST /api/plan-entwurf verlangt `marke` statt `entwurf` (der Inhaltshash ist kein Anfragefeld mehr, auch nicht
+    zusätzlich) und antwortet mit `marke`; der Server vergleicht mit der Marke des gespeicherten Stands (I-3 bleibt) und
+    prüft den gespeicherten Hash weiter selbst gegen die Zellen. Ohne Pfeffer (fehlend oder < 16 Zeichen) keine Marke in
+    der Sicht und `einrichtung-fehlt` (503) auf dem Weg — fail-closed, nie ein reiner Hash. Das Veröffentlichen (nur
+    Planung/Leitung, die den Hash ohnehin sehen) bleibt beim Hash. Tests `entwuerfe-p18-10a` (Offline-Probe über 63
+    Kandidaten, gleicher Inhalt/anderer Zustand, falscher/fehlender Pfeffer) und `entwuerfe-p18-7`; 12 Mutationen, alle rot.
+  - Beschäftigte nie; die Altrolle „kunde“ nicht (kein plan.publish); Betreiber und unbekannte Rollen nicht.
+  - **Betriebsrat vorerst nicht — OFFEN, „Betriebsratsrechte“:** Die Vorlage (2.7) sah den Entwurf für den Betriebsrat
+    ganz vor (Mitbestimmung bei Beginn, Ende und Verteilung der Arbeitszeit vor der Freigabe). Ob und in welchem Umfang
+    er den Entwurf vor der Veröffentlichung sieht, ist eine Rechtsfrage (H-32) und bleibt bis zur Entscheidung zu.
+  - `veroeffentlichung` bleibt reines Serverfeld; die Version liest die Oberfläche aus `freigaben[ym].stand`.
+  - Dunkel: ohne `ENTWURFSMODELL_AN` oder ohne Marke nichts.
+  - **Schreibsperre im Vollpfad:** `rechte.mjs entwurfsfelderAusGespeichert` — über PUT /api/bestand kommen die drei
+    Serverfelder für jede schreibende Rolle aus dem gespeicherten Stand (Muster `krankmeldungen`); auch die gekürzte Kopie
+    aus der Sicht der Schichtverantwortung löscht nichts und führt nicht zur Absage.
+  - Tests `pruefungen/entwuerfe-p18-10a-lesesicht.test.js`; elf Mutationen rot.
 
 ### P18-11 Migration (T7) — 3–5 PT, in drei Lieferungen
 
