@@ -3283,7 +3283,7 @@ async function behandeln(req, context, ctx) {
           freigegeben: ARCHIV_ENTFERNEN_FREIGEGEBEN });
         if ("status" in rA) {
           await protokoll("schreiben", kA, "abgewiesen", `Bereichsprotokoll archivieren: ${rA.status}`, wer);
-          return antwort({ fehler: rA.grund, ...(rA.code ? { code: rA.code } : {}) }, rA.status);
+          return antwort({ ...(rA.code ? { ok: false, code: rA.code } : {}), fehler: rA.grund }, rA.status);   // 423 gleich geformt wie oben
         }
         const ergA = await bestandSchreiben(store, s.bestand,
           { ...mitA.bestand, mandanten: mitA.bestand.mandanten.map((x) => (x === mA ? { ...mA, einstellungen: rA.einstellungen } : x)) },
