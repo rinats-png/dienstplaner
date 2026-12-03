@@ -1,0 +1,140 @@
+/* ==========================================================================
+   STARTSEITEN — Bento-Aufbau nach der Designreferenz (design/referenz/, Ansicht 00 „Start“ und 43 „Telefon Heute“)
+
+   Desktop (src/komponenten/startkacheln.jsx, eingehängt in src/ansichten/prioritaeten.jsx):
+     Gruß · Schnellwege (Kacheln mit Symbolchip und Pfeil) · Raster aus 12 Spalten mit der dunklen Heldenkachel
+     „Heute im Dienst“, „Heute zu erledigen“, „Diese Woche“ und „Prüfung“.
+   Telefon (src/komponenten/telefon-heute.jsx, eingehängt in MHeute): Kopf mit Gruß und Kürzel, Heldenkachel des
+     Dienstes, Wochenleiste, zwei Kacheln (Stunden, Tausch).
+
+   Nur Variablen: die Tokens von W4 (--v4-…, Rückfall --c-…), die Rahmenwerte (--rahmen-…, rahmen-stil.js), die
+   Seitenleistenwerte (--sl-…, Referenz --hero-ink/--hero-muted/--hero-fl) und die Radiusstufen. Keine Literale.
+   Die Heldenfläche ist die Referenzfarbe --hero (tokens.js: hero → sidebar).
+   ========================================================================== */
+
+export const startStil = () => `
+:root{ --st-kachel:var(--rahmen-kachel); --st-r:var(--rahmen-r-kachel);
+  --st-hero:var(--v4-sidebar, var(--c-sidebar)); --st-hero-ink:var(--sl-schrift); --st-hero-leise:var(--sl-schrift-leise);
+  --st-hero-fl:var(--sl-hover); --st-hero-an:var(--sl-an);
+  --st-akzent:var(--v4-accent, var(--c-accent)); --st-akzent-h:var(--v4-accent-light, var(--c-accent-light));
+  --st-still:var(--v4-flaeche-still, var(--c-flaeche-still)); --st-text:var(--v4-text, var(--c-text));
+  --st-dim:var(--v4-dim, var(--c-dim)); }
+
+/* ------------------------------- Desktop -------------------------------- */
+.st-gruss{display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap; margin:0 0 20px;}
+.st-gruss h1{margin:0; font-size:34px; font-weight:600; letter-spacing:-.025em; line-height:1.1; color:var(--st-text);}
+.st-gruss p{margin:6px 0 0; color:var(--st-dim); font-size:15px;}
+.st-aktionen{display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px; margin:0 0 16px;}
+.st-aktion{display:flex; align-items:center; gap:14px; min-height:68px; padding:14px 16px 14px 18px; border:0;
+  background:var(--st-kachel); border-radius:var(--st-r); box-shadow:var(--schatten); color:var(--st-text);
+  font-family:inherit; text-align:left; cursor:pointer;}
+.st-aktion b{display:block; font-size:15px; font-weight:600;}
+.st-aktion small{display:block; color:var(--st-dim); font-size:13px; margin-top:1px;}
+.st-chip{width:40px; height:40px; border-radius:var(--v4-r-mittel); display:grid; place-items:center; flex:none;
+  background:var(--st-akzent-h); color:var(--st-akzent);}
+.st-chip.rot{background:var(--v4-danger-light, var(--c-danger-light)); color:var(--v4-danger, var(--c-danger));}
+.st-chip.orange{background:var(--v4-warn-light, var(--c-warn-light)); color:var(--v4-warn, var(--c-warn));}
+.st-chip.blau{background:var(--v4-info-light, var(--st-still)); color:var(--v4-info, var(--c-violet));}
+.st-pfeil{margin-left:auto; width:38px; height:38px; border-radius:var(--v4-r-pille); display:grid; place-items:center;
+  background:var(--st-still); color:var(--st-text); flex:none;}
+.st-k .st-pfeil{border:0; cursor:pointer; font-family:inherit;}
+
+.st-bento{display:grid; grid-template-columns:repeat(12, minmax(0, 1fr)); gap:16px; margin:0 0 var(--block);}
+.st-k{background:var(--st-kachel); border-radius:var(--st-r); padding:22px; display:flex; flex-direction:column; gap:16px;
+  box-shadow:var(--schatten); min-width:0; color:var(--st-text);}
+.st-kk{display:flex; align-items:center; gap:12px;}
+.st-kk h2{margin:0; font-size:16px; font-weight:600; letter-spacing:-.01em;}
+.st-kk small{display:block; color:var(--st-dim); font-size:13px; margin-top:1px;}
+.st-held{grid-column:span 5; grid-row:span 2; background:var(--st-hero); color:var(--st-hero-ink);}
+.st-held .st-kk small, .st-held .leise{color:var(--st-hero-leise);}
+.st-held .st-chip, .st-held .st-pfeil{background:var(--st-hero-fl); color:var(--st-hero-ink);}
+.st-erledigen{grid-column:span 4;} .st-woche{grid-column:span 3;} .st-pruefung{grid-column:span 7;} .st-lage{grid-column:span 4;}
+.st-bento.ohne-held .st-erledigen{grid-column:span 6;} .st-bento.ohne-held .st-woche{grid-column:span 6;}
+@media (max-width: 1180px){ .st-bento > .st-k{grid-column:1 / -1; grid-row:auto;} }
+.st-gross{font-size:56px; font-weight:600; letter-spacing:-.045em; line-height:1; font-variant-numeric:tabular-nums;}
+.st-mittel{font-size:30px; font-weight:600; letter-spacing:-.03em; line-height:1; font-variant-numeric:tabular-nums;}
+.st-leise{color:var(--st-dim);}
+.st-unten{margin-top:auto;}
+
+.st-ringzeile{display:flex; align-items:center; gap:26px; flex-wrap:wrap;}
+.st-ring{position:relative; width:150px; height:150px; flex:none;}
+.st-ring svg{display:block; transform:rotate(-90deg);}
+.st-ring .spur{stroke:var(--st-hero-an);} .st-ring .wert{stroke:var(--v4-akzent-auf-dunkel, var(--c-accent-orig));}
+.st-ring div{position:absolute; inset:0; display:grid; place-content:center; text-align:center;}
+.st-ring b{font-size:36px; font-weight:600; letter-spacing:-.03em; font-variant-numeric:tabular-nums;}
+.st-status small{display:block; font-size:12px; font-weight:600; letter-spacing:.1em; text-transform:uppercase;
+  color:var(--st-hero-leise);}
+.st-status b{display:block; font-size:22px; font-weight:600; letter-spacing:-.02em; line-height:1.2; margin-top:6px;}
+.st-zeilen{display:grid; gap:8px;}
+.st-zeile{display:flex; align-items:center; gap:12px; padding:12px 16px; border-radius:var(--v4-r-gross); background:var(--st-hero-fl);
+  min-width:0;}
+.st-zeile .name{font-weight:600;} .st-zeile .zeit{color:var(--st-hero-leise); font-variant-numeric:tabular-nums;}
+.st-punkt{width:8px; height:8px; border-radius:50%; flex:none;}
+.st-leute{margin-left:auto; display:flex; padding-left:6px;}
+.st-ava{width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font-size:11px; font-weight:600;
+  margin-left:-6px; background:var(--st-hero-an); color:var(--st-hero-ink); box-shadow:0 0 0 2px var(--st-hero);}
+.st-anz{padding:3px 9px; border-radius:var(--v4-r-pille); background:var(--st-hero-an); font-size:12px; font-weight:600;
+  font-variant-numeric:tabular-nums; flex:none;}
+.st-anz.fehlt{background:var(--v4-danger-light, var(--c-danger-light)); color:var(--v4-danger, var(--c-danger));}
+.st-werte{display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px;}
+.st-wert{padding:14px 16px; border-radius:var(--v4-r-gross); background:var(--st-hero-fl);}
+.st-wert small{display:block; color:var(--st-hero-leise); font-size:13px;}
+.st-wert b{display:block; font-size:20px; font-weight:600; margin-top:4px; font-variant-numeric:tabular-nums;}
+.st-knoepfe{display:flex; gap:10px; flex-wrap:wrap;}
+.st-held .st-glas{background:var(--st-hero-fl); border-color:transparent; color:var(--st-hero-ink);}
+.st-held .st-glas:hover{background:var(--st-hero-an); border-color:transparent; color:var(--st-hero-ink);}
+
+.st-liste{display:grid; gap:10px;}
+.st-eintrag{display:flex; align-items:center; gap:12px; width:100%; padding:12px 14px; border:0; border-radius:var(--v4-r-gross);
+  background:var(--st-still); color:var(--st-text); font-family:inherit; font-size:14px; text-align:left; cursor:pointer;}
+.st-eintrag b{display:block; font-weight:600;} .st-eintrag small{display:block; color:var(--st-dim); font-size:12.5px; margin-top:1px;}
+.st-pill{display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:var(--v4-r-pille); font-size:12.5px;
+  font-weight:600; white-space:nowrap; background:var(--st-akzent-h); color:var(--st-akzent);}
+.st-pill::before{content:""; width:6px; height:6px; border-radius:50%; background:currentColor;}
+.st-pill.rot{background:var(--v4-danger-light, var(--c-danger-light)); color:var(--v4-danger, var(--c-danger));}
+.st-pill.gelb{background:var(--v4-warn-light, var(--c-warn-light)); color:var(--v4-warn, var(--c-warn));}
+.st-pill.gruen{background:var(--v4-ok-light, var(--c-ok-light)); color:var(--v4-ok, var(--c-ok));}
+.st-eintrag .st-pill{margin-left:auto;}
+
+.st-wgrid{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:6px; text-align:center; font-size:12.5px;}
+.st-wgrid .kopf{color:var(--st-dim);} .st-wgrid .tag{font-weight:600; font-variant-numeric:tabular-nums;}
+.st-wgrid .tag.heute{color:var(--st-akzent);}
+.st-wz{height:22px; border-radius:var(--v4-r-klein); background:var(--st-still);}
+.st-wz.offen{background:var(--v4-danger, var(--c-danger));}
+.st-legende{display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12.5px; color:var(--st-dim);}
+.st-legende span{display:inline-flex; align-items:center; gap:6px;}
+
+/* ------------------------------- Telefon -------------------------------- */
+.th-kopf{display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin:4px 0 18px;}
+.th-kopf small{display:block; color:var(--st-dim); font-size:14px;}
+.th-kopf h1{margin:4px 0 0; font-size:26px; font-weight:700; letter-spacing:-.02em; line-height:1.15; color:var(--st-text);}
+.th-ava{width:38px; height:38px; border-radius:50%; display:grid; place-items:center; flex:none; font-size:12.5px; font-weight:600;
+  background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten);}
+.th-held{background:var(--st-hero); color:var(--st-hero-ink); border-radius:var(--st-r); padding:20px; margin-bottom:12px;}
+.th-held .th-oben{display:flex; align-items:center; justify-content:space-between; gap:10px;}
+.th-rubrik{font-size:12px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:var(--st-hero-leise);}
+.th-marke{padding:4px 10px; border-radius:var(--v4-r-pille); background:var(--st-hero-an); font-size:12.5px; font-weight:600;}
+.th-zeit{font-size:38px; font-weight:600; letter-spacing:-.03em; line-height:1.05; margin:12px 0 6px; font-variant-numeric:tabular-nums;}
+.th-ort{color:var(--st-hero-leise); font-size:14px;}
+/* Stempelfläche: eigene Kachelfläche in der Heldenkachel — die Bausteine darin (MStempel, Pausenfeld, Puffer) setzen
+   ihre Schriftfarben für die Kachel, nicht für die dunkle Fläche. */
+.th-stempel{margin-top:16px; padding:12px; border-radius:var(--v4-r-gross); background:var(--st-kachel); color:var(--st-text);}
+.th-woche{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:6px; margin:0 0 12px;}
+.th-tag{display:flex; flex-direction:column; align-items:center; gap:2px; padding:8px 0 9px; border:0; border-radius:var(--v4-r-gross);
+  background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten); font-family:inherit; cursor:pointer; min-width:0;}
+.th-tag small{font-size:12px; color:var(--st-dim);} .th-tag b{font-size:17px; font-weight:600; font-variant-numeric:tabular-nums;}
+.th-tag.heute{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift);} .th-tag.heute small{color:inherit;}
+.th-punkt{width:6px; height:6px; border-radius:50%; margin-top:3px; background:var(--v4-line, var(--c-line));}
+.th-paar{display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:10px; margin:0 0 12px;}
+.th-k{display:flex; flex-direction:column; align-items:flex-start; gap:8px; padding:16px; border:0; border-radius:var(--st-r);
+  background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten); font-family:inherit; font-size:14px; text-align:left;
+  min-width:0;}
+button.th-k{cursor:pointer;}
+.th-k.mitte{align-items:center; text-align:center;}
+.th-k b{font-size:16px; font-weight:600; line-height:1.25;} .th-k small{color:var(--st-dim); font-size:13px;}
+.th-ring{position:relative; width:96px; height:96px;}
+.th-ring svg{display:block; transform:rotate(-90deg);}
+.th-ring .spur{stroke:var(--st-still);} .th-ring .wert{stroke:var(--st-akzent);}
+.th-ring div{position:absolute; inset:0; display:grid; place-content:center; text-align:center;}
+.th-ring b{font-size:22px;} .th-ring small{font-size:12px;}
+`;

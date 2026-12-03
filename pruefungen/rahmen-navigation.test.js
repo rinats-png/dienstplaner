@@ -152,14 +152,17 @@ describe("Rahmenschicht: nur Tokens und Platzhalter, keine eigenen Farben, Schri
   it("keine Farb-, Radius- oder Schriftliterale", () => {
     const ohne = css.replace(/\/\*[\s\S]*?\*\//g, " ");
     expect(ohne).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
-    expect(ohne).not.toMatch(/font-family/);
-    for (const m of ohne.matchAll(/border-radius:([^;]+);/g)) expect(m[1].trim()).toMatch(/^var\(--(v4-r-(klein|mittel|gross|pille)|r|r-gross|r-pille|rahmen-r-kachel)\)$/);
+    /* Schrift nur geerbt (Knöpfe der Startkacheln übernehmen die Schrift von W4) */
+    expect(ohne.replace(/font-family:inherit/g, "")).not.toMatch(/font-family/);
+    for (const m of ohne.matchAll(/border-radius:([^;]+);/g))
+      expect(m[1].trim()).toMatch(/^(var\(--(v4-r-(klein|mittel|gross|pille|kachel)|r|r-gross|r-pille|rahmen-r-kachel|st-r)\)|50%)$/);
   });
   it("Platzhalter für W4 sind benannt und zeigen auf vorhandene Variablen", () => {
     expect(Object.keys(RAHMEN_PLATZHALTER).length).toBeGreaterThan(0);
     for (const [k, v] of Object.entries(RAHMEN_PLATZHALTER)) {
       expect(k).toMatch(/^--rahmen-/);
-      expect(v).toMatch(/^var\(--(c|v4)-[a-z-]+\)$/);
+      /* Token von W4, bei Farben mit der gleichwertigen Altvariable als Rückfall */
+      expect(v).toMatch(/^var\(--v4-[a-z-]+(, var\(--c-[a-z-]+\))?\)$/);
       expect(css).toContain(`${k}:${v};`);
     }
   });
@@ -169,6 +172,27 @@ describe("Rahmenschicht: nur Tokens und Platzhalter, keine eigenen Farben, Schri
       if (!/\.(bpille|bzahl|uzahl)\b/.test(m[1])) continue;
       expect(m[2], m[1]).not.toMatch(/border-radius|transition/);
     }
+  });
+  it("Rahmenwerte zeigen auf die Tokens von W4 (Kachel, aktive Pille Grund/Schrift, Kachelradius 24)", () => {
+    expect(RAHMEN_PLATZHALTER).toEqual({
+      "--rahmen-kachel": "var(--v4-flaeche, var(--c-flaeche))",
+      "--rahmen-an-grund": "var(--v4-text, var(--c-text))",
+      "--rahmen-an-schrift": "var(--v4-flaeche, var(--c-flaeche))",
+      "--rahmen-r-kachel": "var(--v4-r-kachel)",
+    });
+  });
+  it("Pillen genau mittig: Marke und rechte Gruppe teilen sich den Platz zu gleichen Teilen", () => {
+    expect(css).toContain(".kopf-marke, .kopf-rechts{flex:1 1 0;}");
+    const r = lies("src/gestalt/rahmen.jsx");
+    expect(r.split('<div className="kopf-rechts">').length).toBe(2);
+    expect(r).not.toContain("<div style={{ flex: 1, minWidth: 0 }} />");
+    /* Die Gruppe umschließt Suche bis Konto und endet unmittelbar vor dem Kopfende. */
+    const kopf = r.slice(r.indexOf('<header className="kopfleiste">'), r.indexOf("</header>"));
+    const rechts = kopf.slice(kopf.indexOf('<div className="kopf-rechts">'));
+    for (const s of ['className="suchknopf"', 'aria-label="Rückgängig"', 'title="Mitteilungen"', 'className="avatarknopf"'])
+      expect(rechts, s).toContain(s);
+    expect(kopf.indexOf('<nav className="bereiche"')).toBeLessThan(kopf.indexOf('<div className="kopf-rechts">'));
+    expect(kopf.trimEnd().endsWith("</Menue>\n        </div>\n        </div>")).toBe(true);
   });
   it("App.jsx setzt die Rahmenschicht zuletzt (nach geraeteStil), damit sie gilt", () => {
     expect(lies("src/App.jsx")).toContain("${geraeteStil()}\n${rahmenStil()}\n`;");

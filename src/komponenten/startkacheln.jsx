@@ -1,0 +1,277 @@
+/* ==========================================================================
+   STARTSEITE (Desktop) — Kacheln nach der Designreferenz, Ansicht 00 „Start“ (design/referenz/)
+
+   Gruß, Schnellwege und ein Raster aus Kacheln: „Heute im Dienst“ (Heldenkachel), „Heute zu erledigen“, „Diese Woche“
+   und „Prüfung“. Eingehängt in Prioritaeten (src/ansichten/prioritaeten.jsx); was dort darunter steht (Mein Dienst,
+   Korrekturen, Einrichtung, Untergrenzen, Alles Weitere, Dienstbuch), bleibt.
+
+   Keine erfundene Zahl: jede Angabe kommt aus einer bestehenden Funktion (besetzung, pruefen, abwesenheitAm,
+   belastbarkeit) oder aus dem Bestand, den der Server dieser Rolle gibt (einstempeln, anfragen). Fehlt die Grundlage
+   oder das Recht, fehlt die Kachel bzw. der Weg. Aussehen: src/app/start-stil.js (nur Tokens).
+   ========================================================================== */
+import { Icon } from "../gestalt/icons.jsx";
+import { Btn } from "../ui/bausteine.jsx";
+import { addDays, dow } from "../regelwerk.js";
+import { DOW, fLang, fKurz } from "../lib/datum.js";
+import { besetzung, pruefen, abwesenheitAm, belastbarkeit } from "../lib/fachlogik.js";
+import { imDienst } from "../../server/lib/fachpruefung.mjs";
+import { darf } from "../lib/berechtigung.js";
+import { ansichtErlaubt } from "../app/navigation.js";
+
+/** Kürzel aus Vor- und Nachname (zwei Buchstaben). */
+export const kuerzel = (p) => (((p && p.vorname) || " ")[0] + ((p && p.nachname) || " ")[0]).trim().toUpperCase() || "?";
+
+/** Tageszeitgruß wie bisher (Prioritaeten, MHeute). */
+export function gruss(stunde = new Date().getHours()) {
+  return stunde < 5 ? "Gute Nacht" : stunde < 11 ? "Guten Morgen" : stunde < 18 ? "Guten Tag" : "Guten Abend";
+}
+
+/** Lage des Tages für die Heldenkachel — nur aus besetzung und dem Bestand der Sitzung. */
+export function tageslage(m, d0) {
+  const bes = Object.values(besetzung(m, d0));
+  const mitBedarf = bes.filter((b) => b.soll > 0);
+  const soll = mitBedarf.reduce((a, b) => a + b.soll, 0);
+  const ist = mitBedarf.reduce((a, b) => a + Math.min(b.anzahl, b.soll), 0);
+  const luecken = mitBedarf.filter((b) => b.diff < 0);
+  const offen = luecken.reduce((a, b) => a + Math.abs(b.diff), 0);
+  const eingeteilt = bes.flatMap((b) => b.personen);
+  /* Fremde Stempel nur mit allen Ist-Daten (sichtIstDaten fehlt, server/lib/istdaten.mjs). Sonst hat diese Rolle nur
+     die eigenen (Schichtverantwortung, Betriebsrat) — eine Zählung wäre falsch; dann steht „eingeteilt“. */
+  const stempelSicht = !m.sichtIstDaten;
+  const stempel = m.einstempeln || {};
+  const eingestempelt = stempelSicht
+    ? eingeteilt.filter((p) => stempel[`${p.id}|${d0}`] && stempel[`${p.id}|${d0}`].start).length : null;
+  const abwesend = (m.personen || []).filter((x) => imDienst(x, d0) && abwesenheitAm(m, x.id, d0)).length;
+  let kommend = 0;
+  for (let i = 1; i <= 7; i++) kommend += Object.values(besetzung(m, addDays(d0, i))).filter((b) => b.soll > 0 && b.diff < 0).length;
+  const zeilen = bes.filter((b) => b.soll > 0 || b.anzahl > 0);
+  return { soll, ist, luecken, offen, eingeteilt: eingeteilt.length, eingestempelt, stempelSicht, abwesend, kommend, zeilen };
+}
+
+/** Schnellwege: die ersten vier, die diese Sitzung gehen darf. */
+export function schnellwege(sitz, akt, gehZu) {
+  const p = sitz.person;
+  const l = [];
+  if (p.imSchichtdienst !== false && akt && akt.oeffneKrankmeldung)
+    l.push({ id: "krank", titel: "Krank melden", sub: "Krankmeldung erfassen", icon: "krank", ton: "rot", weg: () => akt.oeffneKrankmeldung(p.id) });
+  if (ansichtErlaubt(sitz, "req.create"))
+    l.push({ id: "tausch", titel: "Dienst tauschen", sub: "Anfrage stellen", icon: "tausch", ton: "blau", weg: () => gehZu("boerse") });
+  if (ansichtErlaubt(sitz, "req.approve.unit"))
+    l.push({ id: "antraege", titel: "Anträge entscheiden", sub: "Urlaub, Tausch, Krank", icon: "haken", ton: "orange", weg: () => gehZu("antraege") });
+  if (darf(sitz, "staff.edit") && akt && akt.oeffneImport)
+    l.push({ id: "import", titel: "Daten importieren", sub: "Personal aus einer Datei", icon: "export", ton: "gruen", weg: () => akt.oeffneImport() });
+  if (darf(sitz, "plan.publish") && ansichtErlaubt(sitz, "plan.view.all"))
+    l.push({ id: "freigeben", titel: "Plan freigeben", sub: "Im Monatsplan an das Team", icon: "kalender", ton: "gruen", weg: () => gehZu("plan") });
+  if (ansichtErlaubt(sitz, "SCHICHT"))
+    l.push({ id: "wuensche", titel: "Wunschdienste", sub: "Gern oder lieber nicht", icon: "stern", ton: "orange", weg: () => gehZu("wuensche") });
+  l.push({ id: "aushang", titel: "Schwarzes Brett", sub: "Aushänge im Betrieb", icon: "nadel", ton: "blau", weg: () => gehZu("aushang") });
+  return l.slice(0, 4);
+}
+
+export function StartGruss({ anrede, text }) {
+  return (
+    <div className="st-gruss">
+      <div>
+        <h1>{anrede ? <>{gruss()}, {anrede}</> : <>{gruss()}</>}</h1>
+        <p>{text}</p>
+      </div>
+    </div>);
+}
+
+export function StartAktionen({ wege }) {
+  if (!wege.length) return null;
+  return (
+    <nav className="st-aktionen" aria-label="Schnellwege">
+      {wege.map((w) => (
+        <button key={w.id} type="button" className="st-aktion" onClick={w.weg}>
+          <span className={`st-chip ${w.ton}`} aria-hidden="true"><Icon n={w.icon} size={20} /></span>
+          <span style={{ minWidth: 0 }}><b>{w.titel}</b><small>{w.sub}</small></span>
+          <span className="st-pfeil" aria-hidden="true"><Icon n="pfeil-rechts" size={17} /></span>
+        </button>))}
+    </nav>);
+}
+
+const Kopf = ({ icon, ton, titel, sub, weg, wegName }) => (
+  <div className="st-kk">
+    <span className={`st-chip ${ton || ""}`} aria-hidden="true"><Icon n={icon} size={20} /></span>
+    <div style={{ minWidth: 0 }}><h2>{titel}</h2>{sub && <small>{sub}</small>}</div>
+    {weg && <button type="button" className="st-pfeil" onClick={weg} aria-label={wegName}><Icon n="pfeil-rechts" size={17} /></button>}
+  </div>);
+
+function Ring({ ist, soll }) {
+  const r = 66, u = 2 * Math.PI * r;
+  const anteil = soll > 0 ? Math.min(1, ist / soll) : 0;
+  return (
+    <div className="st-ring" role="img" aria-label={`${ist} von ${soll} Plätzen besetzt`}>
+      <svg width="150" height="150" viewBox="0 0 150 150" aria-hidden="true">
+        <circle className="spur" cx="75" cy="75" r={r} fill="none" strokeWidth="12" />
+        <circle className="wert" cx="75" cy="75" r={r} fill="none" strokeWidth="12" strokeLinecap="round"
+          strokeDasharray={`${u * anteil} ${u}`} />
+      </svg>
+      <div aria-hidden="true"><b>{ist}/{soll}</b><small className="leise">besetzt</small></div>
+    </div>);
+}
+
+/** Heldenkachel „Heute im Dienst“ (Referenz: Ring, Status, Zeilen je Dienst, drei Werte, zwei Knöpfe). */
+export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
+  const m = sitz.mandant;
+  const { soll, ist, luecken, offen, zeilen } = lage;
+  const status = soll === 0 ? "Heute ist kein Bedarf festgelegt."
+    : offen === 0 ? "Alle Dienste sind besetzt."
+      : offen === 1 ? `Ein Platz im ${luecken[0].da.name} ist noch offen.`
+        : `${offen} Plätze sind noch offen.`;
+  const unter = luecken.length ? luecken.map((b) => `${b.da.name} ${b.anzahl}/${b.soll}`).join(" · ")
+    : lage.stempelSicht ? `${lage.eingestempelt} von ${lage.eingeteilt} eingestempelt.` : `${lage.eingeteilt} eingeteilt.`;
+  return (
+    <section className="st-k st-held" aria-label="Heute im Dienst">
+      <Kopf icon="haus" titel="Heute im Dienst" sub={`${fLang(d0)} · ${m.name || ""}`.replace(/ · $/, "")}
+        weg={() => oeffneTag(d0)} wegName="Tagesplan öffnen" />
+      {soll > 0 && (
+        <div className="st-ringzeile">
+          <Ring ist={ist} soll={soll} />
+          <div className="st-status" style={{ minWidth: 0, flex: 1 }}>
+            <small>Status</small><b>{status}</b>
+            <p className="leise" style={{ margin: "8px 0 0" }}>{unter}</p>
+          </div>
+        </div>)}
+      {soll === 0 && <div className="st-status"><small>Status</small><b>{status}</b></div>}
+      {zeilen.length > 0 && (
+        <div className="st-zeilen">
+          {zeilen.slice(0, 4).map((b) => (
+            <div key={b.da.id} className="st-zeile">
+              <span className="st-punkt" style={{ background: b.da.farbe }} aria-hidden="true" />
+              <span className="name">{b.da.name}</span>
+              {b.da.start && <span className="zeit">{b.da.start}–{b.da.ende}</span>}
+              <span className="st-leute" aria-label={`${b.anzahl} eingeteilt`}>
+                {b.personen.slice(0, 5).map((p) => <span key={p.id} className="st-ava" title={`${p.vorname} ${p.nachname}`}>{kuerzel(p)}</span>)}
+              </span>
+              {b.soll > 0 && <span className={`st-anz${b.diff < 0 ? " fehlt" : ""}`}>{b.anzahl}/{b.soll}</span>}
+            </div>))}
+        </div>)}
+      <div className="st-werte">
+        {lage.stempelSicht
+          ? <div className="st-wert"><small>Eingestempelt</small><b>{lage.eingestempelt} von {lage.eingeteilt}</b></div>
+          : <div className="st-wert"><small>Eingeteilt</small><b>{lage.eingeteilt}</b></div>}
+        <div className="st-wert"><small>Abwesend</small><b>{lage.abwesend}</b></div>
+        <div className="st-wert"><small>Nächste 7 Tage</small><b>{lage.kommend ? `${lage.kommend} Lücken` : "gedeckt"}</b></div>
+      </div>
+      <div className="st-knoepfe st-unten">
+        {offen > 0 && darf(sitz, "plan.edit.unit") && <Btn kind="primary" onClick={() => oeffneTag(d0)}>Lücken schließen</Btn>}
+        <Btn className="st-glas" onClick={() => oeffneTag(d0)}>Tagesplan öffnen</Btn>
+      </div>
+    </section>);
+}
+
+const TON_PILL = { danger: ["rot", "dringend"], warn: ["gelb", "offen"], accent: ["", "Schritt"] };
+
+/** „Heute zu erledigen“: die priorisierten Aufgaben aus Prioritaeten (höchstens drei). */
+export function HeuteErledigen({ oben }) {
+  const dringend = oben.filter((x) => x.ton === "danger").length;
+  return (
+    <section className="st-k st-erledigen" aria-label="Heute zu erledigen">
+      <Kopf icon="haken" ton="rot" titel="Heute zu erledigen"
+        sub={oben.length === 0 ? "nichts offen" : dringend ? `${dringend} dringend` : "nach Dringlichkeit"} />
+      {oben.length === 0 ? (
+        <div>
+          <div className="st-mittel">Alles im Lauf</div>
+          <p className="st-leise" style={{ margin: "8px 0 0" }}>Keine offenen Entscheidungen, keine Lücken, keine abgelaufenen Nachweise.</p>
+        </div>
+      ) : (<>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
+          <span className="st-gross">{oben.length}</span>
+          <span className="st-leise">{oben.length === 1 ? "Sache steht an" : "Sachen stehen an"}</span>
+        </div>
+        <div className="st-liste">
+          {oben.map((x) => (
+            <button key={x.id} type="button" className="st-eintrag" onClick={x.weg}>
+              <span style={{ minWidth: 0 }}><b>{x.titel}</b><small>{x.zahl} {x.einheit} · {x.knopf}</small></span>
+              <span className={`st-pill ${(TON_PILL[x.ton] || TON_PILL.accent)[0]}`}>{(TON_PILL[x.ton] || TON_PILL.accent)[1]}</span>
+            </button>))}
+        </div>
+      </>)}
+    </section>);
+}
+
+/** „Diese Woche“: je Dienst mit Bedarf ein Feld je Tag — Dienstfarbe besetzt, Warnfarbe offen. */
+export function DieseWoche({ sitz, d0, gehZu }) {
+  const m = sitz.mandant;
+  const mo = addDays(d0, -dow(d0));
+  const tage = Array.from({ length: 7 }, (_, i) => addDays(mo, i));
+  const je = tage.map((d) => besetzung(m, d));
+  const dienste = m.dienstarten.filter((da) => je.some((b) => b[da.id] && b[da.id].soll > 0)).slice(0, 4);
+  const offen = je.reduce((a, b) => a + Object.values(b).filter((x) => x.soll > 0 && x.diff < 0).length, 0);
+  const bl = belastbarkeit(m, 4);
+  const ohnePuffer = bl.filter((w) => w.stufe !== "robust").length;
+  const ziel = ansichtErlaubt(sitz, "plan.view.all") ? "plan" : "einsatz";
+  return (
+    <section className="st-k st-woche" aria-label="Diese Woche">
+      <Kopf icon="kalender" ton="blau" titel="Diese Woche" sub={`${fKurz(tage[0])} – ${fKurz(tage[6])}`}
+        weg={() => gehZu(ziel)} wegName={ziel === "plan" ? "Monatsplan öffnen" : "Personaleinsatz öffnen"} />
+      {dienste.length === 0 ? <p className="st-leise" style={{ margin: 0 }}>Für diese Woche ist kein Bedarf festgelegt.</p> : (
+        <div className="st-wgrid" role="table" aria-label={`Besetzung je Dienst, ${offen} offen`}>
+          <div role="row" style={{ display: "contents" }}>
+            {tage.map((d, i) => <span key={d} role="columnheader" className="kopf">{DOW[i]}</span>)}
+          </div>
+          <div role="row" style={{ display: "contents" }}>
+            {tage.map((d) => <span key={d} role="cell" className={`tag${d === d0 ? " heute" : ""}`}>{Number(d.slice(8))}</span>)}
+          </div>
+          {dienste.map((da) => (
+            <div key={da.id} role="row" style={{ display: "contents" }}>
+              {je.map((b, i) => {
+                const e = b[da.id];
+                const zustand = !e || !(e.soll > 0) ? "leer" : e.diff < 0 ? "offen" : "voll";
+                return <span key={i} role="cell" className={`st-wz${zustand === "voll" ? "" : ` ${zustand}`}`}
+                  style={zustand === "voll" ? { background: da.farbe } : undefined}
+                  aria-label={`${da.name} ${DOW[i]}: ${zustand === "leer" ? "kein Bedarf" : `${e.anzahl}/${e.soll}`}`} />;
+              })}
+            </div>))}
+        </div>)}
+      {dienste.length > 0 && (
+        <div className="st-legende">
+          {dienste.map((da) => <span key={da.id}><i className="st-punkt" style={{ background: da.farbe }} aria-hidden="true" />{da.name}</span>)}
+          <span><i className="st-punkt" style={{ background: "var(--v4-danger, var(--c-danger))" }} aria-hidden="true" />offen</span>
+        </div>)}
+      <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>
+        {ohnePuffer ? `${ohnePuffer} ${ohnePuffer === 1 ? "Woche" : "Wochen"} ohne Puffer in den nächsten vier` : "Die nächsten vier Wochen haben Puffer"}
+        {bl.some((w) => w.vorgabenUnvollstaendig) ? " · Reserve evtl. zu hoch" : ""}.</p>
+    </section>);
+}
+
+/** „Prüfung“: Befunde des laufenden Monats bis heute (pruefen), Ruhezeit gegen die 28 Tage davor. */
+export function PruefungKachel({ sitz, d0, gehZu }) {
+  const m = sitz.mandant;
+  const befunde = pruefen(m, `${d0.slice(0, 7)}-01`, d0);
+  const verstoesse = befunde.filter((x) => x.schwere === "danger").length;
+  const hinweise = befunde.filter((x) => x.schwere === "warn").length;
+  const ruheJetzt = pruefen(m, addDays(d0, -27), d0).filter((x) => x.art === "ruhezeit").length;
+  const ruheVorher = pruefen(m, addDays(d0, -55), addDays(d0, -28)).filter((x) => x.art === "ruhezeit").length;
+  const darfPruef = ansichtErlaubt(sitz, "plan.view.all");
+  return (
+    <section className="st-k st-pruefung" aria-label="Prüfung">
+      <Kopf icon="schild" ton="orange" titel="Prüfung" sub="Dieser Monat bis heute"
+        weg={darfPruef ? () => gehZu("pruef") : undefined} wegName="Prüfung öffnen" />
+      <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+        <span className="st-gross">{befunde.length}</span><span className="st-leise">{befunde.length === 1 ? "Befund" : "Befunde"}</span>
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {verstoesse > 0 && <span className="st-pill rot">{verstoesse} {verstoesse === 1 ? "Verstoß" : "Verstöße"}</span>}
+        {hinweise > 0 && <span className="st-pill gelb">{hinweise} {hinweise === 1 ? "Hinweis" : "Hinweise"}</span>}
+        {befunde.length === 0 && <span className="st-pill gruen">keine Befunde</span>}
+      </div>
+      <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>
+        Ruhezeit: {ruheJetzt} in den letzten 28 Tagen{ruheJetzt + ruheVorher > 0 ? `, davor ${ruheVorher}` : ""}.</p>
+    </section>);
+}
+
+/** Das Raster. Ohne Planansicht (plan.view.unit) nur „Heute zu erledigen“. */
+export function StartBento({ sitz, oben, d0, gehZu, oeffneTag }) {
+  const lageRecht = darf(sitz, "plan.view.unit");
+  const lage = lageRecht ? tageslage(sitz.mandant, d0) : null;
+  return (
+    <div className={`st-bento${lageRecht ? "" : " ohne-held"}`}>
+      {lageRecht && <HeuteImDienst sitz={sitz} lage={lage} d0={d0} oeffneTag={oeffneTag} />}
+      <HeuteErledigen oben={oben} />
+      {lageRecht && <DieseWoche sitz={sitz} d0={d0} gehZu={gehZu} />}
+      {lageRecht && <PruefungKachel sitz={sitz} d0={d0} gehZu={gehZu} />}
+    </div>);
+}

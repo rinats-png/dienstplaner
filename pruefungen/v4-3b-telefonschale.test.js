@@ -130,6 +130,46 @@ const NACHTRAG_REITER = [
     + '  { id: "mehr", label: "Mehr", icon: "menue" },\n'],
   ['<Icon n={t.icon} size={22} />{t.vor && <span className="nurLeser">{t.vor}</span>}{t.label}', "<Icon n={t.icon} size={22} />{t.label}"],
 ];
+/** Bewusste Abweichung (W3, 2026-12-03, vierter Auftrag des Koordinators: Telefon-Heute nach der Designreferenz,
+ *  Ansicht 43): Kopf mit Datum, Gruß und Kürzel (TelefonKopf), der Dienst des Tages als Heldenkachel (Klassen th-…, ohne
+ *  Inline-Stil und ohne Radius), darunter Wochenleiste und zwei Kacheln (TelefonWoche, TelefonKacheln) aus
+ *  src/komponenten/telefon-heute.jsx; Aussehen in src/app/start-stil.js (nur Tokens). Stempeln, „Fest eingeplant“,
+ *  Korrekturen, Aushänge und Aufgaben bleiben unverändert. Die Rückrechnung nimmt genau diese Stellen wörtlich zurück
+ *  (jede genau einmal, sonst rot). Prüfung des Inhalts: pruefungen/startseite.test.js. */
+const NACHTRAG_HEUTE = [
+  ['import { TelefonKopf, TelefonWoche, TelefonKacheln } from "../komponenten/telefon-heute.jsx";\n', ""],
+  ["  const wichtig = (m.aushang || []).filter((x) => x.wichtig && (!x.bis || x.bis >= d0));\n\n"
+    + "  return (\n    <div>\n      <TelefonKopf p={p} d0={d0} />\n",
+  "  const stunde = new Date().getHours();\n"
+    + '  const gruss = stunde < 5 ? "Gute Nacht" : stunde < 11 ? "Guten Morgen" : stunde < 18 ? "Guten Tag" : "Guten Abend";\n'
+    + "  const wichtig = (m.aushang || []).filter((x) => x.wichtig && (!x.bis || x.bis >= d0));\n\n"
+    + "  return (\n    <div>\n"
+    + "      <div style={{ marginBottom: 22 }}>\n"
+    + "        <Rubrik>{fLang(d0)}</Rubrik>\n"
+    + '        <h1 style={{ fontSize: 30, fontWeight: 300, letterSpacing: "-.04em", margin: "8px 0 0", lineHeight: 1.12 }}>\n'
+    + '          {(p.vorname || "").trim()\n'
+    + "            ? <>{gruss},<br /><b style={{ fontWeight: 700 }}>{p.vorname.trim()}</b>.</>\n"
+    + "            : <>{gruss}.</>}\n"
+    + "        </h1>\n"
+    + "      </div>\n"],
+  ['        <section className="th-held" aria-label="Dein Dienst heute">\n'
+    + '          <div className="th-oben"><span className="th-rubrik">Dein Dienst heute</span><span className="th-marke">{da.name}</span></div>\n'
+    + '          <div className="th-zeit">{da.start} – {da.ende}</div>\n'
+    + '          <div className="th-ort">{n1(dauer(da))} h{da.ort ? ` · ${da.ort}` : ""}</div>\n',
+  "        <MKarte style={{ padding: 22, background: `${da.farbe}0E`, border: `1px solid ${da.farbe}33` }}>\n"
+    + "          <Rubrik style={{ color: lesbar(da.farbe) }}>Dein Dienst heute</Rubrik>\n"
+    + '          <div style={{ fontSize: 27, fontWeight: 650, letterSpacing: "-.03em", margin: "9px 0 4px" }}>\n'
+    + "            {da.name}</div>\n"
+    + "          <div style={{ fontSize: 17, color: C.dim, ...NUM }}>\n"
+    + "            {da.start} – {da.ende} · {n1(dauer(da))} h</div>\n"
+    + "          {da.ort && <div style={{ fontSize: 14, color: C.dimmer, marginTop: 5 }}>{da.ort}</div>}\n"],
+  ['          <div className="th-stempel"><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>\n'
+    + "        </section>\n",
+  "          <div style={{ marginTop: 18 }}><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>\n"
+    + "        </MKarte>\n"],
+  ['      <TelefonWoche m={m} p={p} d0={d0} onPlan={() => setTab("plan")} />\n'
+    + "      <TelefonKacheln m={m} p={p} d0={d0} setTab={setTab} />\n", ""],
+];
 /** Zweite bewusste Abweichung (W5, Befund P-2 des Push-Browsernachweises 2026-12-03, pruefungen/push-oberflaeche-w5.test.js):
  *  Die Karte „Mitteilungen auf diesem Gerät“ zeigt den Stand der Anmeldung dieses Geräts (SP.pushAktiv()) statt der bloßen
  *  Browser-Erlaubnis (SP.pushErlaubt()). Genau diese fünf Aufrufe werden zurückgenommen; sonst nichts. */
@@ -150,6 +190,10 @@ function rueckgerechnetMobil() {
   if (text.split(NACHTRAG_PUSH[0]).length === NACHTRAG_PUSH[2] + 1) text = text.split(NACHTRAG_PUSH[0]).join(NACHTRAG_PUSH[1]);
   for (const [neu, alt] of NACHTRAG_REITER) {
     if (text.split(neu).length !== 2) throw new Error("Nachtrag Reiter nicht genau einmal: " + neu.slice(0, 60));
+    text = text.replace(neu, () => alt);
+  }
+  for (const [neu, alt] of NACHTRAG_HEUTE) {
+    if (text.split(neu).length !== 2) throw new Error("Nachtrag Heute nicht genau einmal: " + neu.slice(0, 60));
     text = text.replace(neu, () => alt);
   }
   return { text, ersetzt: i, nachtrag };
@@ -186,7 +230,7 @@ describe("V4-3b Telefonschale: Messung", () => {
     expect(e.farbrein).toBe(1);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 241, V4-3d). */
     expect(e.voll).toBe(1);
-    expect(e.inlineStil).toBe(241);
+    expect(e.inlineStil).toBe(232);  /* W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
     expect(e.dialog).toBe(14);   /* W3 (2026-12-03): +1 Blatt „Wachbuch“ (NACHTRAG_WACHBUCH); vorher 13 */
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei)).toEqual([MOBIL]);
   }, 60000);

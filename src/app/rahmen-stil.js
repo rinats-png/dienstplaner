@@ -9,22 +9,24 @@
      - Unterreiter als Textpillen, der aktive auf der Kachelfläche;
      - Telefon: schwebende Reiterleiste, aktiver Reiter gefüllt.
 
-   Farben, Schrift und Radien legt Worker 4 fest (Tokens: Instrument Sans, Kachelradius 24, Grund/Kachel/Akzent). Bis
-   dahin stehen hier nur vorhandene Variablen (--c-…, --v4-r-…, --r-…, --schatten-…) und benannte Platzhalter
-   (RAHMEN_PLATZHALTER), die W4 auf seine Tokens umstellt — ohne diese Datei sonst anzufassen. Keine Literale.
-   Geprüft in pruefungen/rahmen-navigation.test.js.
+   Farben, Schrift und Radien legt Worker 4 fest (src/v4/tokens.js, Version 2: Instrument Sans, Kachelradius 24,
+   Grund/Kachel/Akzent). Hier stehen nur dessen Variablen (--v4-…, mit der gleichwertigen Altvariable --c-… als Rückfall
+   vor dem ersten themaSetzen) und die benannten Rahmenwerte (RAHMEN_PLATZHALTER). Keine Literale.
+   Dazu die Startseiten (src/app/start-stil.js), damit beide dieselben Rahmenwerte lesen.
+   Geprüft in pruefungen/rahmen-navigation.test.js und pruefungen/startseite.test.js.
    ========================================================================== */
+import { startStil } from "./start-stil.js";
 
-/** Platzhalter für W4: Name → vorhandene Variable (heutiger Wert). */
+/** Rahmenwerte → Token von W4 (Version 2). Referenz-CSS: .hauptnav a.an{background:var(--ink);color:var(--kachel)},
+ *  .k{background:var(--kachel);border-radius:24px}; Zuordnung laut tokens.js: kachel → flaeche, ink → text. */
 export const RAHMEN_PLATZHALTER = Object.freeze({
-  /* Kachelfläche (Referenz: weiße bzw. tiefgrüne Kachel) — W4: Token „Kachel“ */
-  "--rahmen-kachel": "var(--c-flaeche)",
-  /* Aktive Pille und aktiver Telefon-Reiter: gefüllt in Schriftfarbe, Schrift in Flächenfarbe (hell: dunkel auf hell
-     umgekehrt, dunkel: helle Pille) — W4: Token „Akzent“ bzw. eigenes Paar */
-  "--rahmen-an-grund": "var(--c-text)",
-  "--rahmen-an-schrift": "var(--c-flaeche)",
-  /* Kachelradius (Referenz 24) — W4: neue Radiusstufe; heute die große Stufe */
-  "--rahmen-r-kachel": "var(--v4-r-gross)",
+  /* Kachelfläche (Referenz --kachel) */
+  "--rahmen-kachel": "var(--v4-flaeche, var(--c-flaeche))",
+  /* Aktive Pille und aktiver Telefon-Reiter: Grund --ink, Schrift --kachel (hell: dunkle Pille, dunkel: helle Pille) */
+  "--rahmen-an-grund": "var(--v4-text, var(--c-text))",
+  "--rahmen-an-schrift": "var(--v4-flaeche, var(--c-flaeche))",
+  /* Kachelradius 24 (V4_RADIUS_KACHEL) */
+  "--rahmen-r-kachel": "var(--v4-r-kachel)",
 });
 
 const platzhalter = () => Object.entries(RAHMEN_PLATZHALTER).map(([k, v]) => `${k}:${v};`).join(" ");
@@ -36,12 +38,15 @@ export const rahmenStil = () => `
 .kopfblock{border-bottom-color:transparent;}
 @media (min-width: 1025px){
   .kopfleiste{padding:0 var(--luft); gap:10px;}
-  /* Marke links und Leerraum rechts teilen sich den Platz: die Pillen stehen mittig. */
-  .kopf-marke{flex:1 1 0;}
+  /* Wie in der Referenz (.marke und .rechtskopf gleich breit, .hauptnav margin:auto): Marke links und Werkzeuge rechts
+     (.kopf-rechts, rahmen.jsx) teilen sich den Platz zu gleichen Teilen — die Pillen stehen genau mittig. */
+  .kopf-marke, .kopf-rechts{flex:1 1 0;}
   .kopfleiste .suchknopf{width:40px; min-width:0; padding:0; justify-content:center; background:var(--rahmen-kachel);
     border-color:var(--c-line-soft);}
   .kopfleiste .suchknopf span, .kopfleiste .suchknopf kbd{display:none;}
 }
+.kopf-rechts{display:flex; align-items:center; justify-content:flex-end; gap:10px; min-width:0;}
+@media (max-width: 1024px){ .kopf-rechts{flex:1 1 auto; gap:8px;} }
 .kopfleiste .ikn{background:var(--rahmen-kachel); border:1px solid var(--c-line-soft);}
 .kopfleiste .ikn:hover{background:var(--c-flaeche-still);}
 
@@ -51,6 +56,8 @@ export const rahmenStil = () => `
 .bpille{padding:0 16px; font-size:13.5px; color:var(--c-text);}
 .bpille:hover{background:var(--c-flaeche-still);}
 .bpille.on{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift); font-weight:620;}
+/* Zähler an der Pille wie in der Referenz (.hauptnav .zahl: --krit, Schrift in Kachelfarbe) */
+.bpille .bzahl{background:var(--v4-danger, var(--c-danger)); color:var(--v4-flaeche, var(--c-flaeche));}
 
 /* ----------------------------- Unterreiter ------------------------------ */
 .unterleiste{height:calc(var(--unter-hoehe) + 4px);}
@@ -64,4 +71,5 @@ export const rahmenStil = () => `
 .m-tabs button.on{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift); box-shadow:none;}
 .m-schale{padding-bottom:calc(72px + 40px + env(safe-area-inset-bottom));}
 html:has(.m-tabs){scroll-padding-bottom:calc(100px + env(safe-area-inset-bottom));}
+${startStil()}
 `;
