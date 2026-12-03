@@ -78,7 +78,7 @@ import { kapselnFuerPrompt } from "../kapsel.mjs";
 import { rueckuebersetzen, betriebIndexAusSitzung } from "../alias.mjs";
 import { anbieterPruefen, aufrufen, AnbieterFehler, alsAnbieterFehler } from "./anbieter.mjs";
 import { gatewayAn, SCHALTER_AUS } from "./schalter.mjs";
-import { Limits } from "./limits.mjs";
+import { Limits, eingabeTokenObergrenze } from "./limits.mjs";
 import { betriebKennung } from "./audit.mjs";
 import { ausgabePruefen } from "./pruefer.mjs";
 import { stufenKette } from "./router.mjs";
@@ -309,6 +309,9 @@ export function erzeugeGateway(o) {
        reservierte Höchstwert bleibt gebucht (abschliessen ohne kostenMikroEuro). */
     let kostenIstSumme = 0;
     let kostenUnbekannt = false;
+    /* L-29/L-30a: Zahl der tatsächlichen Anbieterversuche und was sie decken (Credits je Stufe, Höchstwert je Versuch). */
+    let aufrufeGesamt = 0;
+    let gedeckt = null;
     let gemeldet = false;
     /** Adapteraufrufe, die nach Frist/Abbruch noch laufen können (G13). */
     const ausstehend = [];
@@ -327,7 +330,8 @@ export function erzeugeGateway(o) {
       });
 
       /* 8 — Größe: Kontingent auf die wirkliche Klasse anheben. */
-      const tokens = Math.ceil(JSON.stringify(paket).length / 4);
+      /* L-30b: echte Obergrenze (UTF-8-Bytes des Pakets samt Fremdtext + fester Zuschlag für System/Schema), keine Schätzung. */
+      const tokens = eingabeTokenObergrenze(paket);
       const erw = limits.erweitern(beleg, tokens);
       if (!erw.ok) {
         gemeldet = true;
@@ -394,18 +398,21 @@ export function erzeugeGateway(o) {
       let versucheGesamt = 0;
       let tokensAus = null;
       for (const stufe of treffer ? [] : kette) {
-        /* G23 / L-26: eine höhere Stufe wird erst im vorVersuch ihres ersten tatsächlichen Aufrufs gebucht (strenge Anhebung
-           von Credits und Kostenhöchstwert, dauerhaft). Endet der Vorgang vorher (Pause, Frist, Notschalter, keine Kennung),
-           bleibt die Buchung bei der höchsten tatsächlich gerufenen Stufe. */
-        let angehoben = stufe === kette[0];
-        const anheben = async () => {
-          if (angehoben) return;
-          const kS = kostenMax(stufe);
-          const an = kS === null ? { ok: false, code: "KI_KONTINGENT" } : limits.anheben(beleg, { credits: creditsFuerStufe(stufe), kostenMaxMikroEuro: kS });
-          if (!an.ok || !(await limits.dauerhaft(beleg, zeiten.zaehlerMs))) {
-            throw new AnhebungAbgelehnt(an.ok ? "KI_LIMIT" : (an.code === "KI_KONTINGENT" ? "KI_KONTINGENT" : "KI_LIMIT"));
+        /* G23 / L-26 / L-30a: vor JEDEM tatsächlichen Anbieterversuch außer dem ersten (den deckt die Startreservierung)
+           wird streng und dauerhaft nachgebucht: Credits auf die Stufe angehoben, Kostenhöchstwert der Stufe zusätzlich
+           reserviert. Endet der Vorgang vorher (Pause, Frist, Notschalter, keine Kennung), wird nichts davon gebucht;
+           scheitert die Dauerhaftigkeit, nimmt abschliessen den ungedeckten Teil zurück (L-29). */
+        const nachbuchen = async () => {
+          if (aufrufeGesamt > 0) {
+            const kS = kostenMax(stufe);
+            const an = kS === null ? { ok: false, code: "KI_KONTINGENT" }
+              : limits.anheben(beleg, { credits: Math.max(beleg.credits, creditsFuerStufe(stufe)), kostenMaxMikroEuro: beleg.kostenMax + kS });
+            if (!an.ok || !(await limits.dauerhaft(beleg, zeiten.zaehlerMs))) {
+              throw new AnhebungAbgelehnt(an.ok ? "KI_LIMIT" : (an.code === "KI_KONTINGENT" ? "KI_KONTINGENT" : "KI_LIMIT"));
+            }
           }
-          angehoben = true;
+          aufrufeGesamt++;
+          gedeckt = { credits: beleg.credits, kostenMax: beleg.kostenMax };
         };
         await weiterDarf();
         const rest = deadline - jetzt();
@@ -427,7 +434,7 @@ export function erzeugeGateway(o) {
             maxWiederholungen: zeiten.maxWiederholungen, deadline: Math.min(deadline, sStart + zeiten.stufeMs),
             minRestMs: zeiten.minRestMs, jetzt, schlafen, ausstehend, signal: stopp.signal,
             /* Vor JEDEM Versuch neu prüfen; ab dem ersten tatsächlichen Versuch gilt die Aktion als verbraucht (B2/B7). */
-            vorVersuch: async () => { await weiterDarf(); await anheben(); stufeErreicht = stufe; verbraucht = true; versucheStufe++; } });
+            vorVersuch: async () => { await weiterDarf(); await nachbuchen(); stufeErreicht = stufe; verbraucht = true; versucheStufe++; } });
         } catch (e) {
           if (versucheStufe > 0) kostenUnbekannt = true;
           if (e instanceof AnhebungAbgelehnt) {
@@ -530,7 +537,7 @@ export function erzeugeGateway(o) {
       /* G13: ein Adapter, der Frist/Abbruch überlebt, hält seinen Platz, bis er wirklich endet. */
       const offen = ausstehend.filter((x) => !x.fertig).map((x) => x.p);
       limits.abschliessen(beleg, { verbraucht, spaeter: offen.length ? Promise.allSettled(offen) : undefined,
-        kostenMikroEuro: verbraucht && !kostenUnbekannt && !offen.length ? kostenIstSumme : undefined });
+        kostenMikroEuro: verbraucht && !kostenUnbekannt && !offen.length ? kostenIstSumme : undefined, gedeckt: verbraucht && gedeckt ? gedeckt : undefined });
       alarmieren(betriebKey);
     }
   }

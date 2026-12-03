@@ -29,6 +29,13 @@
        ausdrücklich unbestätigt, vom Betreiber konfigurierbar.
    K4  Unbestätigte Katalogeinträge (bestaetigt: false) nur mit ausdrücklicher
        Zulassung; sonst liefert der Rechner null → das Gateway sperrt (fail closed).
+   K5  (L-30b) Die Eingabe, gegen die K1 rechnet, ist im Gateway eine echte Obergrenze:
+       UTF-8-Bytes des Faktenpakets + fester Zuschlag (limits.eingabeTokenObergrenze,
+       EINGABE_ZUSCHLAG_TOKEN für Systemtext, Schema, Kapsel). Der Live-Adapter hält den
+       Zuschlag ein und begrenzt zusätzlich hart per Tokenzählung.
+   K6  (Hinweis W10 für Stufe 3) kostenIst bildet Prompt-Caching NICHT ab (nur
+       eingabeToken/ausgabeToken). Der Live-Adapter arbeitet ohne Caching — oder rechnet
+       Cache-Schreib- und -Lesetoken vollständig in eingabeToken ein (nie zu wenig).
    ========================================================================== */
 
 import { erzeugeRegistry } from "../gateway/registry.mjs";
@@ -69,6 +76,13 @@ const nurEigene = (o, erlaubt) => !!o && typeof o === "object" && !Array.isArray
 const fehler = (was) => new Error(`Modellkatalog ungültig: ${was}`);
 
 /** Prüft einen Katalog (eigener oder vom Betreiber gesetzter); wirft bei jeder Abweichung. */
+/** K5/K6: Annahmen des Kostenrechners, die der Live-Adapter (Stufe 3) einhalten muss. */
+export const KOSTEN_ANNAHMEN = Object.freeze({
+  promptCaching: false,
+  cacheHinweis: "kostenIst kennt keine Cache-Token: Adapter ohne Prompt-Caching, oder Cache-Token vollständig in eingabeToken einrechnen.",
+  eingabeObergrenze: "UTF-8-Bytes des Faktenpakets + EINGABE_ZUSCHLAG_TOKEN (limits.eingabeTokenObergrenze); Adapter begrenzt zusätzlich per Tokenzählung.",
+});
+
 export function katalogPruefen(k) {
   if (!nurEigene(k, Object.getOwnPropertyNames(k || {})) || !Object.keys(k).length) throw fehler("leer oder kein Objekt");
   const stufen = new Map();

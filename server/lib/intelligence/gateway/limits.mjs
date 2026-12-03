@@ -67,6 +67,18 @@ const h = (...teile) => createHash("sha256").update(teile.join("\u0001")).digest
 export const betriebSchluessel = (betrieb) => h("b", betrieb);
 
 /** Größenklasse aus geschätzten Eingabetoken; null = über der Grenze (nie kürzen, E-8). */
+/** L-30b: fester Zuschlag in Token für das, was der Adapter außer dem Faktenpaket sendet (Systemtext, Antwortschema,
+    Fremdtext-Kapsel, Rahmenfelder). Der Live-Adapter (Stufe 3) muss sich daran halten und zusätzlich hart per Tokenzählung begrenzen. */
+export const EINGABE_ZUSCHLAG_TOKEN = 8000;
+/** L-30b: echte Obergrenze der Eingabetoken: UTF-8-Bytes der serialisierten Eingabe + Zuschlag (ein Token umfasst
+    mindestens ein Byte). Nicht serialisierbar → Infinity (fail closed). */
+export function eingabeTokenObergrenze(wert) {
+  let json;
+  try { json = JSON.stringify(wert); } catch { return Infinity; }
+  if (typeof json !== "string") return Infinity;
+  return Buffer.byteLength(json, "utf8") + EINGABE_ZUSCHLAG_TOKEN;
+}
+
 export function groesseAusTokens(tokens) {
   if (!Number.isFinite(tokens) || tokens < 0) return null;
   if (tokens <= EINGABE_GRENZEN.klein) return "klein";
@@ -297,8 +309,10 @@ export class Limits {
   /**
    * Vorgang beendet. `verbraucht=false`: kein Anbieteraufruf → Credits und Kostenreservierung zurück (B7).
    * `kostenMikroEuro`: tatsächliche Kosten (B9); fehlt der Wert, bleibt der reservierte Höchstwert gebucht.
+   * `gedeckt` (L-29): Credits und Höchstwert, die durch tatsächliche Aufrufe gedeckt sind; was darüber hinaus angehoben,
+   * aber nie gerufen wurde, wird zurückgebucht (Gegenereignis). Fehlt die Angabe, bleibt alles gebucht (fail closed).
    */
-  abschliessen(beleg, { verbraucht, spaeter, kostenMikroEuro } = /** @type {any} */ ({})) {
+  abschliessen(beleg, { verbraucht, spaeter, kostenMikroEuro, gedeckt } = /** @type {any} */ ({})) {
     if (!beleg || beleg.offen !== true) return;
     beleg.offen = false;
     const s = this.betrieb.get(beleg.bKey);
@@ -324,6 +338,20 @@ export class Limits {
       }
       this._ereignis(beleg, -beleg.credits, -beleg.kostenMax);
       return;
+    }
+    if (gedeckt && ganz(gedeckt.credits, MAX_CREDITS) && ganz(gedeckt.kostenMax, MAX_KOSTEN)) {
+      const dc = Math.max(0, beleg.credits - gedeckt.credits);
+      const dk = Math.max(0, beleg.kostenMax - gedeckt.kostenMax);
+      if (dc || dk) {
+        if (gleicherMonat) { s.creditsMonat = Math.max(0, s.creditsMonat - dc); s.kostenMonat = Math.max(0, s.kostenMonat - dk); }
+        if (s.tag === beleg.tag) {
+          s.creditsTag = Math.max(0, s.creditsTag - dc);
+          if (this.gesamt.tag === beleg.tag) this.gesamt.credits = Math.max(0, this.gesamt.credits - dc);
+        }
+        beleg.credits -= dc; beleg.kostenMax -= dk;
+        if (beleg.std) beleg.std.credits = beleg.credits;
+        this._ereignis(beleg, -dc, -dk);
+      }
     }
     if (kostenMikroEuro !== undefined && ganz(kostenMikroEuro, MAX_KOSTEN) && kostenMikroEuro !== beleg.kostenMax) {
       const delta = kostenMikroEuro - beleg.kostenMax;

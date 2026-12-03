@@ -23,7 +23,7 @@ import {
   creditsFuerStufe, warnstufe, vorabanzeige,
 } from "../server/lib/intelligence/gateway/credits.mjs";
 import * as CREDITS from "../server/lib/intelligence/gateway/credits.mjs";
-import { Limits } from "../server/lib/intelligence/gateway/limits.mjs";
+import { Limits, eingabeTokenObergrenze, EINGABE_ZUSCHLAG_TOKEN, groesseAusTokens } from "../server/lib/intelligence/gateway/limits.mjs";
 import * as LIMITS from "../server/lib/intelligence/gateway/limits.mjs";
 import { erzeugeZaehlerSpeicher, ROLLUP_SCHLUESSEL } from "../server/lib/intelligence/gateway/zaehlerspeicher.mjs";
 import { alarmeBerechnen } from "../server/lib/intelligence/gateway/alarme.mjs";
@@ -435,7 +435,7 @@ describe("I-a/I-b: Kosten und Zählerstand sind Pflicht", () => {
   const basis = (o = {}) => ({ anbieter: o.anbieter || erzeugeAttrappe({ modus: o.skript ? "skript" : "ok", skript: o.skript }), ladeBestand: () => bestand(),
     schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, audit: erzeugeAudit({ senke: () => {}, jetzt: () => T0 }), schalter: AN,
     betriebAktiv: () => true, funktionenFreigegeben: ["F2", "F3"], faktenquelle: vollQuelle, namenspolitik: NAMENSPOLITIK_TEST, schlafen: () => Promise.resolve(),
-    zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0 }, zufallId: () => `Pflichttest${String(++nr).padStart(6, "0")}` });
+    zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0, ...(o.zeiten || {}) }, zufallId: () => `Pflichttest${String(++nr).padStart(6, "0")}` });
   const anf = (funktion = "F2", extra = {}) => ({ funktion, eingabe: { zeitraum: ZR }, ...extra });
   const fehlerCode = (f) => { try { f(); return "ok"; } catch (e) { return e.code || String(e); } };
 
@@ -457,6 +457,11 @@ describe("I-a/I-b: Kosten und Zählerstand sind Pflicht", () => {
     const gw = erzeugeGateway({ ...basis({ skript }), limits, kostenMaxJeStufe: () => MIO, kostenIst: (stufe) => 100_000 * stufe });
     expect((await gw.ausfuehren(S.leitung, anf("F2", { creditsFreigabe: 8 }))).status).toBe("fertig");
     expect(limits.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(300_000);   // 100.000 (Stufe 1) + 200.000 (Stufe 2)
+    /* Nachtrag L-30a: ohne Istkosten bleibt je tatsächlichem Aufruf ein Höchstwert gebucht (1 + 1), nicht nur der der höchsten Stufe. */
+    const l2 = testLimits(konf());
+    const gw2 = erzeugeGateway({ ...basis({ skript }), limits: l2, kostenMaxJeStufe: () => MIO, kostenIst: () => null });
+    expect((await gw2.ausfuehren(S.leitung, anf("F2", { creditsFreigabe: 8 }))).status).toBe("fertig");
+    expect(l2.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(2 * MIO);
   });
   it("I-a: Istkosten unbekannt (Anbieterfehler nach dem Aufruf, unbrauchbarer Wert) → der reservierte Höchstwert bleibt gebucht", async () => {
     for (const [skript, ist] of [[() => { throw new AnbieterFehler("nicht_verfuegbar", "x"); }, () => 1], [undefined, () => null], [undefined, () => { throw new Error("x"); }], [undefined, () => -5]]) {
@@ -493,5 +498,64 @@ describe("I-a/I-b: Kosten und Zählerstand sind Pflicht", () => {
     const l2 = new Limits(konf({ senke: z.senke }));
     l2.ladeStand(await z.laden());
     expect(fehlerCode(() => erzeugeGateway({ ...basis(), limits: l2, ...KOSTEN_TEST }))).toBe("ok");
+  });
+  /* L-29 (Review W10 zu Stufe 2): gelingt anheben, scheitert danach aber dauerhaft, wird die Stufe nicht gerufen — dann
+     dürfen ihre Credits und ihr Höchstwert nicht gebucht bleiben (Probe ergab 8 statt 1). */
+  it("L-29: Anhebung gebucht, aber nicht dauerhaft → Stufe nicht gerufen, gebucht bleibt die höchste gerufene Stufe", async () => {
+    let n = 0;
+    const geschrieben = [];
+    const senke = (e) => { n++; if (n === 2) throw new Error("Platte"); geschrieben.push(e); };   // 2. Ereignis = Anhebung auf Stufe 2
+    const limits = testLimits(konf({ senke }));
+    const skript = (i) => ({ ausgabe: { text: "Es fehlen 99 Personen." }, nutzung: { eingabeToken: 10, ausgabeToken: 10 } });
+    const anbieter = erzeugeAttrappe({ modus: "skript", skript });
+    const gw = erzeugeGateway({ ...basis({ anbieter }), limits, kostenMaxJeStufe: () => MIO, kostenIst: () => null });
+    const r = await gw.ausfuehren(S.leitung, anf("F2", { creditsFreigabe: 8 }));
+    expect(r.status).toBe("rueckfall");
+    expect(r.rueckfall.code).toBe("KI_LIMIT");
+    expect(anbieter.aufrufe.map((x) => x.stufe)).toEqual([1]);
+    const st = limits.stand("raum-a|0");
+    expect(st.credits.verbraucht).toBe(1);
+    expect(st.budget.verbrauchtMikroEuro).toBe(MIO);
+    await limits.dauerhaft({ dauer: [] });
+    await new Promise((r2) => setTimeout(r2, 20));
+    /* Z9: die Anhebung ist nie dauerhaft geworden — also auch keine Rückbuchung im Speicher (nur die Startbuchung). */
+    expect(geschrieben.map((e) => [e.cr, e.k])).toEqual([[1, MIO]]);
+  });
+  /* L-30a (Review W10 zu Stufe 2): jeder weitere Anbieterversuch kostet; der Höchstwert wird je Versuch nachreserviert. */
+  it("L-30a: jede Wiederholung reserviert den Höchstwert nach; ohne Istkosten bleibt er je Versuch gebucht", async () => {
+    const limits = testLimits(konf());
+    const skript = (i) => { if (i < 3) throw new AnbieterFehler("begrenzt", "429"); return { ausgabe: { text: "ok" }, nutzung: { eingabeToken: 10, ausgabeToken: 10 } }; };
+    const anbieter = erzeugeAttrappe({ modus: "skript", skript });
+    const gw = erzeugeGateway({ ...basis({ anbieter, zeiten: { maxWiederholungen: 2 } }), limits, kostenMaxJeStufe: () => MIO, kostenIst: () => 1 });
+    await gw.ausfuehren(S.leitung, anf());
+    expect(anbieter.aufrufe.length).toBe(3);
+    expect(limits.stand("raum-a|0").credits.verbraucht).toBe(1);              // Credits je Stufe, nicht je Versuch
+    expect(limits.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(3 * MIO);   // Wiederholung → Istkosten unbekannt
+  });
+  it("L-30a: reicht das Budget für die Nachreservierung nicht, gibt es keinen weiteren Versuch (streng)", async () => {
+    const limits = testLimits(konf());                                       // Tarif intelligence: 8 € Budget
+    const skript = () => { throw new AnbieterFehler("begrenzt", "429"); };
+    const anbieter = erzeugeAttrappe({ modus: "skript", skript });
+    const gw = erzeugeGateway({ ...basis({ anbieter, zeiten: { maxWiederholungen: 5 } }), limits, kostenMaxJeStufe: () => 3 * MIO, kostenIst: () => 0 });
+    const r = await gw.ausfuehren(S.leitung, anf());
+    expect(anbieter.aufrufe.length).toBe(2);                                 // 3 + 3 = 6 €; ein dritter Versuch bräuchte 9 €
+    expect(r.rueckfall.code).toBe("KI_KONTINGENT");
+    expect(limits.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(6 * MIO);
+  });
+  /* L-30b (Review W10 zu Stufe 2): die Eingabegröße ist eine echte Obergrenze (UTF-8-Bytes + fester Zuschlag für System,
+     Schema und Fremdtext-Kapsel), keine Schätzung Länge/4. */
+  it("L-30b: Eingabe-Obergrenze in UTF-8-Bytes plus Zuschlag; Mehrbyte-Text zählt voll; Unserialisierbares sperrt", async () => {
+    const text = "€".repeat(40_000);                                        // Länge 40.000, aber 120.000 Bytes
+    expect(eingabeTokenObergrenze({ text })).toBe(Buffer.byteLength(JSON.stringify({ text }), "utf8") + EINGABE_ZUSCHLAG_TOKEN);
+    expect(groesseAusTokens(eingabeTokenObergrenze({ text: "€".repeat(50_000) }))).toBe(null);   // alt: 12.500 „Token“ → klein
+    const zyklisch = {}; zyklisch.selbst = zyklisch;
+    expect(eingabeTokenObergrenze(zyklisch)).toBe(Infinity);
+    expect(eingabeTokenObergrenze(undefined)).toBe(Infinity);
+    expect(EINGABE_ZUSCHLAG_TOKEN > 0 && Number.isInteger(EINGABE_ZUSCHLAG_TOKEN)).toBe(true);
+    const ereignisse = [];
+    const gw = erzeugeGateway({ ...basis(), audit: erzeugeAudit({ senke: (e) => ereignisse.push(e), jetzt: () => T0 }), limits: testLimits(konf()), ...KOSTEN_TEST });
+    await gw.ausfuehren(S.leitung, anf());
+    const start = ereignisse.find((e) => e.art === "ki.start");
+    expect(start.tokensEin).toBeGreaterThan(EINGABE_ZUSCHLAG_TOKEN);
   });
 });

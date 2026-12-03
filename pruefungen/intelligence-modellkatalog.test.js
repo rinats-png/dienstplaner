@@ -157,3 +157,14 @@ describe("Dunkel ohne Schlüssel und ohne AVV", () => {
     expect(netz).not.toHaveBeenCalled();
   });
 });
+
+/* Hinweis W10 zu Stufe 2 (Info für Stufe 3) und L-30b: die Annahmen des Kostenrechners sind im Katalog vermerkt. */
+describe("Kostenannahmen für den Live-Adapter", () => {
+  it("Prompt-Caching ist nicht abgebildet; Eingabe-Obergrenze in Bytes + Zuschlag ist benannt", async () => {
+    const { KOSTEN_ANNAHMEN } = await import("../server/lib/intelligence/anbieter/modellkatalog.mjs");
+    expect(Object.isFrozen(KOSTEN_ANNAHMEN)).toBe(true);
+    expect(KOSTEN_ANNAHMEN.promptCaching).toBe(false);
+    expect(KOSTEN_ANNAHMEN.cacheHinweis).toMatch(/Cache-Token/);
+    expect(KOSTEN_ANNAHMEN.eingabeObergrenze).toMatch(/EINGABE_ZUSCHLAG_TOKEN/);
+  });
+});
