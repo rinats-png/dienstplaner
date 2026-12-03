@@ -9,8 +9,8 @@ import { LOHNARTEN_STD } from "../server/lib/lohnrechnung.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-11-05T09:00:00Z";
-const SCHALTER = ["CENTRIC_LOHNARTEN_EDITOR"];
-let wurzel, laden, daten, B, sitzungAnlegen, A;
+const SCHALTER = ["CENTRIC_LOHNARTEN_EDITOR", "CENTRIC_LOHN_MEHRARBEIT_WAHL"];
+let wurzel, laden, daten, B, sitzungAnlegen, A, F;
 
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-w9-lohn-"));
@@ -27,6 +27,7 @@ beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(JETZT));
   A = await import("../src/App.jsx");
+  F = await import("../server/lib/isteinfrieren.mjs");
 }, 120000);
 afterAll(async () => {
   vi.useRealTimers();
@@ -122,5 +123,110 @@ describe("W9-Lohn 2: POST /api/lohnarten", { timeout: 120000 }, () => {
     const put = await anfrage("bestand", { methode: "PUT", token: tL, rumpf: { bestand: b, etag: g.etag } });
     expect(put.status, put.roh).toBe(200);
     expect((await mandant(raum)).lohnarten).toEqual(vorher);
+  });
+});
+
+/* W9-Lohn 3: Mehrarbeit (Lohnart 1200) als Kontostand oder Monatszuwachs. a1 mit 2 Wochenstunden: Konto September negativ
+   (keine Dienste), Oktober deutlich positiv — Kontostand und Zuwachs unterscheiden sich. */
+describe("W9-Lohn 3: Mehrarbeit als Kontostand oder Zuwachs", { timeout: 180000 }, () => {
+  const SEP = "2026-09", OKT = "2026-10";
+  const betriebMehr = () => {
+    const m = betrieb();
+    m.personen = m.personen.map((p) => (p.id === "a1" ? { ...p, wochenstunden: 2, stundenuebertrag: 50 } : p));
+    return m;
+  };
+  const post = (t, rumpf) => anfrage("monatsabschluss", { token: t, rumpf });
+  const abschluss = async (t, monat) => {
+    const r = await post(t, { aktion: "abschliessen", monat, trotzPrueffaellen: true });
+    expect(r.status, r.roh).toBe(200);
+  };
+  const zeile = (m, mon, pid) => (F.datevAusFreeze(m, mon) || []).filter((z) => z.personalnummer === `P${Object.keys(ROLLEN).indexOf(pid) + 1}` && z.lohnart === "1200");
+  const zuwachsSetzen = async (t) => anfrage("lohnarten", { token: t, rumpf: { lohnarten: voll({ mehrarbeit: { form: "zuwachs" } }) } });
+
+  it("Schalter aus: die Wahl Zuwachs wird abgewiesen (422), der Abschluss rechnet den Kontostand", async () => {
+    process.env.CENTRIC_LOHNARTEN_EDITOR = "true";
+    const raum = "w9-mehr-aus";
+    await raumMit(raum, betriebMehr());
+    const tL = await token("l1", raum);
+    const r = await zuwachsSetzen(tL);
+    expect(r.status, r.roh).toBe(422);
+    await abschluss(tL, SEP);
+    await abschluss(tL, OKT);
+    const m = await mandant(raum);
+    const e = m.istEingefroren[`a1|${OKT}`];
+    expect(e.kz).toBeUndefined();
+    expect(e.k).toBeGreaterThan(0);
+    expect(zeile(m, OKT, "a1").map((z) => z.stunden)).toEqual([Math.round(e.k * 100) / 100]);
+  });
+
+  it("Schalter an: Zuwachs = Konto Oktober − eingefrorenes Konto September; eingefroren, auch nach dem Abschalten", async () => {
+    process.env.CENTRIC_LOHNARTEN_EDITOR = "true";
+    process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL = "true";
+    const raum = "w9-mehr-an";
+    await raumMit(raum, betriebMehr());
+    const tL = await token("l1", raum);
+    expect((await zuwachsSetzen(tL)).status).toBe(200);
+    await abschluss(tL, SEP);
+    await abschluss(tL, OKT);
+    const m = await mandant(raum);
+    const sep = m.istEingefroren[`a1|${SEP}`], okt = m.istEingefroren[`a1|${OKT}`];
+    expect(m.istEingefroren[`*|${OKT}`].la.mehrarbeit.form).toBe("zuwachs");
+    expect(sep.k).toBeLessThan(0);
+    expect(okt.kz).toBe(Math.round((okt.k - sep.k) * 100) / 100);
+    expect(okt.kz).toBeGreaterThan(okt.k);
+    expect(zeile(m, OKT, "a1").map((z) => z.stunden)).toEqual([okt.kz]);
+    /* Abschalten ändert den abgeschlossenen Monat nicht (eingefrorene Wahl, reproduzierbar). */
+    delete process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL;
+    expect(zeile(await mandant(raum), OKT, "a1").map((z) => z.stunden)).toEqual([okt.kz]);
+  });
+
+  it("Schalter an, Vormonat offen: keine Mehrarbeitszeile, sondern Prüffall zuwachsFehlt — kein erfundener Wert", async () => {
+    process.env.CENTRIC_LOHNARTEN_EDITOR = "true";
+    process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL = "true";
+    const raum = "w9-mehr-vormonat-offen";
+    await raumMit(raum, betriebMehr());
+    const tL = await token("l1", raum);
+    expect((await zuwachsSetzen(tL)).status).toBe(200);
+    await abschluss(tL, OKT);
+    const m = await mandant(raum);
+    expect(m.istEingefroren[`a1|${OKT}`].kz).toBeNull();
+    expect(zeile(m, OKT, "a1")).toEqual([]);
+    expect(F.datevHinweise(m, OKT).zuwachsFehlt.map((x) => x.personId)).toContain("a1");
+  });
+
+  it("offener Monat (Oberfläche): Zuwachs nur mit Lohnschalter; Blatt und Erklärung nennen die Form", async () => {
+    const FL = await import("../src/lib/fachlogik.js");
+    const S = await import("../src/lib/lohn-schalter.js");
+    const m = betriebMehr();
+    m.lohnarten = voll({ mehrarbeit: { form: "zuwachs" } });
+    const a1 = m.personen.find((p) => p.id === "a1");
+    const ma = () => FL.datevSaetze(m, OKT).filter((z) => z.lohnart === "1200" && z.personalnummer === a1.personalnummer).map((z) => z.stunden);
+    const kOkt = FL.stundenkonto(m, a1, OKT), kSep = FL.stundenkonto(m, a1, SEP);
+    S.lohnSchalterSetzen(undefined);
+    expect(ma()).toEqual([Math.round(kOkt * 100) / 100]);
+    expect(FL.mehrarbeitText(m, OKT)).toBe(FL.KONTOSTAND_TEXT);
+    S.lohnSchalterSetzen({ mehrarbeitWahl: true });
+    try {
+      expect(ma()).toEqual([Math.round((kOkt - kSep) * 100) / 100]);
+      expect(FL.mehrarbeitText(m, OKT)).toBe(FL.ZUWACHS_TEXT);
+      expect(FL.mehrarbeitForm(m, OKT)).toBe("zuwachs");
+    } finally { S.lohnSchalterSetzen(undefined); }
+  });
+
+  it("Schalter aus beim Abschluss, Zuwachs gespeichert: Kontostand; die gespeicherte Wahl bleibt am Betrieb", async () => {
+    process.env.CENTRIC_LOHNARTEN_EDITOR = "true";
+    process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL = "true";
+    const raum = "w9-mehr-dunkel";
+    await raumMit(raum, betriebMehr());
+    const tL = await token("l1", raum);
+    expect((await zuwachsSetzen(tL)).status).toBe(200);
+    delete process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL;
+    await abschluss(tL, SEP);
+    await abschluss(tL, OKT);
+    const m = await mandant(raum);
+    expect(m.lohnarten.mehrarbeit.form).toBe("zuwachs");
+    expect(m.istEingefroren[`*|${OKT}`].la.mehrarbeit.form).toBeUndefined();
+    expect(m.istEingefroren[`a1|${OKT}`].kz).toBeUndefined();
+    expect(F.datevHinweise(m, OKT).zuwachsFehlt).toBeUndefined();
   });
 });

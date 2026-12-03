@@ -58,6 +58,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (W9-Lohn 2: Lohnarten je Betrieb mit Quelle, Gültigkeit, Verlauf; POST /api/lohnarten; nur genau true)"
     },
+    "CENTRIC_LOHN_MEHRARBEIT_WAHL": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 3: Lohnart 1200 wahlweise als Monatszuwachs statt Kontostand; nur genau true)"
+    },
     "CENTRIC_WACHBUCH_NACHTRAG_ALT": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (Wachbuch-Nachtrag zu Einträgen älter als gestern; nur genau true; bis zur Betreiberbestätigung AUS)"

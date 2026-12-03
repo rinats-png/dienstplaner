@@ -28,8 +28,8 @@ import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
 import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
-  wachbuchNachtragAltAn, wachbuchNachtragRuecktage, lohnartenEditorAn, lohnSchalterFuer } from "../lib/schalter.mjs";
-import { lohnartenSetzen } from "../lib/lohnarten.mjs";
+  wachbuchNachtragAltAn, wachbuchNachtragRuecktage, lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn } from "../lib/schalter.mjs";
+import { lohnartenSetzen, mehrarbeitFormDunkel } from "../lib/lohnarten.mjs";
 import { wirkungsbeginnServer } from "../lib/schichtmodell-sperre.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
@@ -3081,7 +3081,7 @@ async function behandeln(req, context, ctx) {
         if (!mitL) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mL = eigenerMandant(mitL.bestand, s);
         if (!mL) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const r = lohnartenSetzen(mL, { lohnarten: rumpf && rumpf.lohnarten }, werL, new Date());
+        const r = lohnartenSetzen(mL, { lohnarten: rumpf && rumpf.lohnarten }, werL, new Date(), { mehrarbeitWahl: mehrarbeitWahlAn() });
         if ("status" in r) {
           await protokoll("schreiben", kL, "abgewiesen", `Lohnarten: ${spurGrund(r.grund)}`, wer);
           return antwort({ fehler: r.grund }, r.status);
@@ -3136,7 +3136,14 @@ async function behandeln(req, context, ctx) {
       const rumpfM = {};
       for (const f of MONATSABSCHLUSS_RUMPF) if (rumpf && Object.prototype.hasOwnProperty.call(rumpf, f)) rumpfM[f] = rumpf[f];
       const idM = `ma-${randomBytes(6).toString("hex")}`;
-      const rechnenM = (m) => (aktionM === "abschliessen"
+      /* W9-Lohn 3: Ohne CENTRIC_LOHN_MEHRARBEIT_WAHL rechnet jede Abschlussaktion die Mehrarbeit als Kontostand
+         (mehrarbeitFormDunkel); der gespeicherte Betrieb behält seine Lohnarten (dieselbe Referenz, Betreiberstamm). */
+      const rechnenM = (m0) => {
+        const m = mehrarbeitWahlAn() ? m0 : mehrarbeitFormDunkel(m0);
+        const r = rechnenRoh(m);
+        return m !== m0 && r && r.mandant ? { ...r, mandant: { ...r.mandant, lohnarten: m0.lohnarten } } : r;
+      };
+      const rechnenRoh = (m) => (aktionM === "abschliessen"
         ? abschliessen(m, rumpfM, werM, new Date(), idM, heuteBerlin())
         : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM)
           : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM)

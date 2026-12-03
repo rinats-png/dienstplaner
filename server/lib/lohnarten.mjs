@@ -19,6 +19,10 @@
    Geschrieben wird über POST /api/lohnarten (Schalter CENTRIC_LOHNARTEN_EDITOR,
    Recht wie der Lohnexport). Der allgemeine Schreibweg bleibt unverändert: Für
    ihn ist `lohnarten` weiter Betreiberstamm und geht auf den gespeicherten Stand.
+   W9-Lohn 3: Die Mehrarbeit (1200) trägt wahlweise `form: "zuwachs"` (Monatszuwachs
+   statt Kontostand; fehlt sie, gilt der Kontostand). Setzen nur mit dem Schalter
+   CENTRIC_LOHN_MEHRARBEIT_WAHL; ohne ihn rechnet der Abschluss immer mit dem
+   Kontostand (mehrarbeitFormDunkel), auch wenn eine Wahl gespeichert ist.
    Rein: keine Ablage, keine Uhr (Zeitpunkt kommt herein).
    ========================================================================== */
 import { LOHNARTEN_STD } from "./lohnrechnung.mjs";
@@ -33,6 +37,8 @@ const tagGueltig = (t) => typeof t === "string" && TAG.test(t) && new Date(`${t}
 const text = (w) => (typeof w === "string" ? w.trim() : "");
 /** Die Felder, die eine Lohnart ausmachen (Vergleich, Verlauf). */
 const FELDER = ["nr", "text", "quelle", "gueltigAb", "gueltigBis"];
+/** Formen der Mehrarbeit: der Kontostand (Vorgabe, ohne Feld) oder der Zuwachs des Monats. */
+export const MEHRARBEIT_FORMEN = Object.freeze(["kontostand", "zuwachs"]);
 
 /**
  * Ist die Eingabe eine vollständige, gültige Lohnartenliste? Alle Schlüssel der Startwerte, keine anderen.
@@ -47,6 +53,10 @@ export function lohnartenFehler(la) {
     if (typeof e.nr !== "string" || !/^[0-9A-Za-z]{1,10}$/.test(e.nr)) return `Lohnart „${k}“: Nummer 1–10 Ziffern oder Buchstaben.`;
     if (!text(e.text) || text(e.text).length > 80) return `Lohnart „${k}“: Bezeichnung 1–80 Zeichen.`;
     if (text(e.quelle).length < 3 || text(e.quelle).length > 200) return `Lohnart „${k}“: Quelle 3–200 Zeichen (woher die Nummer stammt).`;
+    if (e.form !== undefined && e.form !== null && e.form !== "") {
+      if (k !== "mehrarbeit") return `Lohnart „${k}“: eine Form (Kontostand oder Zuwachs) hat nur die Mehrarbeit.`;
+      if (!MEHRARBEIT_FORMEN.includes(e.form)) return "Lohnart „mehrarbeit“: Form ist Kontostand oder Zuwachs.";
+    }
     if (e.gueltigAb !== undefined && e.gueltigAb !== null && e.gueltigAb !== "" && !tagGueltig(e.gueltigAb))
       return `Lohnart „${k}“: gültig ab ist kein Kalendertag.`;
     if (e.gueltigBis !== undefined && e.gueltigBis !== null && e.gueltigBis !== "") {
@@ -64,6 +74,7 @@ function kern(e) {
     const w = f === "nr" ? e[f] : text(e[f]);
     if (w) aus[f] = w;
   }
+  if (e.form === "zuwachs") aus.form = "zuwachs";
   if (e.startwert === true) aus.startwert = true;
   return aus;
 }
@@ -81,11 +92,14 @@ export function lohnartenWirksam(m) {
  * @param {{lohnarten?: any}} r Rumpf
  * @param {{personId?: any, name?: any, rolle?: any}} wer
  * @param {Date} jetzt
+ * @param {{mehrarbeitWahl?: boolean}} [opt] mehrarbeitWahl: Schalter CENTRIC_LOHN_MEHRARBEIT_WAHL an
  */
-export function lohnartenSetzen(m, r, wer, jetzt) {
+export function lohnartenSetzen(m, r, wer, jetzt, opt = {}) {
   const ein = r && r.lohnarten;
   const fehler = lohnartenFehler(ein);
   if (fehler) return { status: 422, grund: fehler };
+  if (ein.mehrarbeit.form === "zuwachs" && opt.mehrarbeitWahl !== true)
+    return { status: 422, grund: "Mehrarbeit als Monatszuwachs ist in dieser Version nicht freigeschaltet. Bitte Kontostand wählen." };
   const alt = lohnartenWirksam(m);
   const von = { personId: wer && wer.personId !== undefined ? wer.personId : null, name: (wer && wer.name) || null, rolle: (wer && wer.rolle) || null };
   const neu = {}, geaendert = [];
@@ -104,6 +118,17 @@ export function lohnartenSetzen(m, r, wer, jetzt) {
   }
   if (!geaendert.length) return { status: 409, grund: "Nichts geändert." };
   return { mandant: { ...m, lohnarten: neu }, geaendert };
+}
+
+/**
+ * Der Betrieb, wie der Abschluss ihn ohne den Schalter CENTRIC_LOHN_MEHRARBEIT_WAHL sieht: Mehrarbeit als Kontostand.
+ * Nur für die Rechnung (Einfrieren) — der gespeicherte Betrieb behält seine Wahl. Ohne Wahl derselbe Gegenstand.
+ */
+export function mehrarbeitFormDunkel(m) {
+  const la = objekt(m) && objekt(m.lohnarten) ? m.lohnarten : null;
+  if (!la || !objekt(la.mehrarbeit) || la.mehrarbeit.form === undefined) return m;
+  const { form: _f, ...ma } = la.mehrarbeit; // eslint-disable-line no-unused-vars
+  return { ...m, lohnarten: { ...la, mehrarbeit: ma } };
 }
 
 const datum = (t) => `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}`;

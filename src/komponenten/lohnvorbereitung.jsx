@@ -1,18 +1,22 @@
 /* W9-Lohn 2: Lohnarten des Betriebs mit Quelle, Gültigkeit und Änderungshistorie. Nur mit Schalter
    CENTRIC_LOHNARTEN_EDITOR (src/lib/lohn-schalter.js) und nur für die Leitung (org.edit) — sonst nichts. Gespeichert
    wird über POST /api/lohnarten (akt.lohnartenSpeichern); den Verlauf schreibt der Server. Die Startwerte heißen so:
-   keine DATEV- oder Gesetzesvorgabe. */
+   keine DATEV- oder Gesetzesvorgabe.
+   W9-Lohn 3: Mit CENTRIC_LOHN_MEHRARBEIT_WAHL zusätzlich die Form der Mehrarbeit (Kontostand oder Zuwachs); ohne den
+   Schalter schickt der Entwurf immer den Kontostand. */
 import { useState } from "react";
 import { lohnartenWirksam, LOHNART_SCHLUESSEL, STARTWERT_TEXT } from "../../server/lib/lohnarten.mjs";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
-import { Card, CardHead, Inp, Btn } from "../ui/bausteine.jsx";
+import { Card, CardHead, Inp, Btn, Sel } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 
 const FELDER = [["nr", "Nummer", 90], ["text", "Bezeichnung", 190], ["quelle", "Quelle", 220], ["gueltigAb", "gültig ab", 140],
   ["gueltigBis", "gültig bis", 140]];
+const zuwachsWaehlbar = () => lohnSchalter("mehrarbeitWahl");
 const entwurfVon = (m) => Object.fromEntries(Object.entries(lohnartenWirksam(m)).map(([k, e]) =>
-  [k, Object.fromEntries(FELDER.map(([f]) => [f, typeof e[f] === "string" ? e[f] : ""]))]));
+  [k, { ...Object.fromEntries(FELDER.map(([f]) => [f, typeof e[f] === "string" ? e[f] : ""])),
+    ...(k === "mehrarbeit" ? { form: zuwachsWaehlbar() && e.form === "zuwachs" ? "zuwachs" : "kontostand" } : {}) }]));
 const zeit = (t) => (typeof t === "string" ? `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}` : "?");
 
 export function LohnartenEditor({ m, akt, darf }) {
@@ -56,6 +60,15 @@ export function LohnartenEditor({ m, akt, darf }) {
           })}
         </tbody>
       </table>
-      <div style={{ padding: "10px 20px 14px", fontSize: 12, color: C.dim }}>{STARTWERT_TEXT}. Lohnart {wirksam.mehrarbeit.nr} (Mehrarbeit) ist der Kontostand zum Monatsende.</div>
+      {zuwachsWaehlbar() && (
+        <div style={{ padding: "10px 20px 0", fontSize: 12.5, color: C.dim }}>
+          Lohnart {wirksam.mehrarbeit.nr} (Mehrarbeit) ausgeben als{" "}
+          <Sel value={entwurf.mehrarbeit.form} aria-label="Mehrarbeit: Form" onChange={(ev) => setze("mehrarbeit", "form", ev.target.value)}>
+            <option value="kontostand">Kontostand zum Monatsende</option>
+            <option value="zuwachs">Zuwachs im Monat</option>
+          </Sel>{" "}— gilt ab dem nächsten Abschluss; abgeschlossene Monate behalten ihre Form.
+        </div>)}
+      <div style={{ padding: "10px 20px 14px", fontSize: 12, color: C.dim }}>{STARTWERT_TEXT}. Lohnart {wirksam.mehrarbeit.nr} (Mehrarbeit) ist {
+        wirksam.mehrarbeit.form === "zuwachs" && zuwachsWaehlbar() ? "der Zuwachs des Kontos im Monat" : "der Kontostand zum Monatsende"}.</div>
     </Card>);
 }

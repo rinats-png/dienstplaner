@@ -201,6 +201,8 @@ export const wachbuchNachtragRuecktage = (env = process.env) => {
                  (POST /api/lohnarten, lib/lohnarten.mjs). Aus: 404, Lohnarten bleiben Betreiberstamm.
    -------------------------------------------------------------------------- */
 export const lohnartenEditorAn = () => process.env.CENTRIC_LOHNARTEN_EDITOR === "true";
+/** W9-Lohn 3: Lohnart 1200 (Mehrarbeit) wahlweise als Monatszuwachs statt Kontostand. Aus: immer Kontostand. */
+export const mehrarbeitWahlAn = () => process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL === "true";
 
 /**
  * Was GET /api/bestand der Oberfläche über die Lohnschalter sagt — nur die eingeschalteten, sonst null (keine Angabe).
@@ -213,5 +215,6 @@ export function lohnSchalterFuer(rolle) {
   /** @type {Record<string, true>} */
   const aus = {};
   if (lohnartenEditorAn()) aus.lohnartenEditor = true;
+  if (mehrarbeitWahlAn()) aus.mehrarbeitWahl = true;
   return Object.keys(aus).length ? aus : null;
 }

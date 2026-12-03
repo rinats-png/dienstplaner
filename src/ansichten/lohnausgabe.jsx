@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useMemo } from "react";
-import { datevSaetze, freezeZeilen, ohneZeilenText, KONTOSTAND_TEXT } from "../lib/fachlogik.js";
+import { datevSaetze, freezeZeilen, ohneZeilenText, mehrarbeitText } from "../lib/fachlogik.js";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { KpiRow, Kpi, Card, CardHead, Btn } from "../ui/bausteine.jsx";
 import { MON } from "../lib/datum.js";
@@ -109,7 +109,7 @@ export function Lohnausgabe({ sitz, ym, akt }) {
           übernimmt. Vor dem ersten Lauf einmal mit der Lohnbuchhaltung abstimmen, welche
           Lohnartennummern dort geführt werden — sie lassen sich je Betrieb anpassen.
           <div style={{ marginTop: 8 }}>
-            <b style={{ color: C.text }}>Lohnart {maNr}</b>: {KONTOSTAND_TEXT}
+            <b style={{ color: C.text }}>Lohnart {maNr}</b>: {mehrarbeitText(m, ym)}
           </div>
           <div style={{ marginTop: 8 }}>
             <b style={{ color: C.text }}>Das Blatt zum Gegenlesen</b> enthält dieselben Zahlen als
