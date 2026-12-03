@@ -45,6 +45,7 @@ import { istEntwurfstag, laufenderTag } from "./planfreigabe.mjs";
 export const HINWEIS_TITEL = {
   antragEntschieden: "Antrag entschieden",
   planGeaendert: "Dienstplan geändert",
+  planVorlaeufig: "Dienstplan vorläufig geändert",
   planFreigegeben: "Monatsplan freigegeben",
   einspringen: "Dringende Anfrage",
   offeneSchicht: "Offene Schicht",

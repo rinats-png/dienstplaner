@@ -110,6 +110,25 @@ export function darfPlanFreigeben(rolle) {
     && schreibumfang(rolle) === SCHREIBEN_VOLL;
 }
 
+/**
+ * E-13 (Betreiberentscheidung 03.12.2026, deckt P18 I-10): In welcher Stufe darf diese Sitzung eine Planänderung
+ * mitteilen? Die eine Quelle für alle Wege — den PUT (mitteilungenVorfiltern, planGeaendertVerbindlich) und die
+ * Server-Erzeuger (plan-veroeffentlichen, plan-sofort, W7).
+ * - "verbindlich": Planfreigaberecht (darfPlanFreigeben) → `planGeaendert`, dringend, Mail und Push.
+ * - "vorlaeufig": jede andere bekannte Rolle, auch die Schichtverantwortung bei einer sofort wirksamen Änderung →
+ *   `planVorlaeufig` über alsVorlaeufig (mitteilungen.mjs): nicht dringend, „vorläufig – Bestätigung durch die Planung
+ *   ausstehend“, ohne Plandetails. Kein Verlust: wer bisher eine Mitteilung bekam, bekommt diese.
+ * - null: keine bekannte Rolle (keine Mitteilung).
+ * `m` und `kontext` sind für spätere Regeln je Betrieb oder Weg vorgesehen und gehen heute nicht ein.
+ * @param {any} m @param {{rolle?: string}|null|undefined} sitzung @param {object} [kontext]
+ * @returns {"verbindlich"|"vorlaeufig"|null}
+ */
+export function planMitteilungStufe(m, sitzung, kontext = {}) {
+  const rolle = sitzung && sitzung.rolle;
+  if (typeof rolle !== "string" || !rolleBekannt(rolle)) return null;
+  return darfPlanFreigeben(rolle) ? "verbindlich" : "vorlaeufig";
+}
+
 /* --------------------------------------------------------------------------
    SCHREIBUMFANG
 
@@ -1684,7 +1703,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
        und nur dem Modulschreibweg übergeben, gespeichert wird sie nie. */
     const moduldatenAusnahme = geschickt && typeof geschickt === "object" && hat(geschickt, "moduldatenAusnahme")
       ? geschickt.moduldatenAusnahme : undefined;
-    const vorgefiltert = mitteilungenVorfiltern(ort.betrieb, geschickt, { planFreigegebenErlaubt: darfPlanFreigeben(rolle) });
+    const vorgefiltert = mitteilungenVorfiltern(ort.betrieb, geschickt, { planFreigegebenErlaubt: darfPlanFreigeben(rolle),
+      planGeaendertVerbindlich: darfPlanFreigeben(rolle) }); /* E-13 */
     if (vorgefiltert.grund) return { verweigert: vorgefiltert.grund };
     geschickt = vorgefiltert.mandant;
 

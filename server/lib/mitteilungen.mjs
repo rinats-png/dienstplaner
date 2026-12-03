@@ -34,6 +34,9 @@
 export const ZUSTELLARTEN = {
   antragEntschieden: { mail: true, push: true, dringend: false },
   planGeaendert: { mail: true, push: true, dringend: true },
+  /* E-13 (Betreiberentscheidung 03.12.2026): Planänderung einer Rolle ohne Planfreigaberecht — nicht dringend,
+     ohne Mail, mit festem Titel und Text (alsVorlaeufig), damit sie keine unveröffentlichte Planung offenlegt. */
+  planVorlaeufig: { mail: false, push: true, dringend: false },
   planFreigegeben: { mail: true, push: true, dringend: false },
   einspringen: { mail: true, push: true, dringend: true },
   offeneSchicht: { mail: false, push: true, dringend: false },
@@ -108,7 +111,21 @@ export function nurVomServer(n) {
  * Fehlt `nachrichten` in der Übermittlung, bleibt sie unangetastet.
  * @returns {{mandant?: any, grund?: string}}
  */
-export function mitteilungenVorfiltern(altM, neuM, { grenzenPruefen = true, planFreigegebenErlaubt = false } = {}) {
+/* E-13: Titel und Text einer vorläufigen Planänderung. Fest, damit weder Tag noch Dienst noch Zeit aus einem
+   nicht veröffentlichten Plan in der Mitteilung stehen; Einzelheiten zeigt die Anwendung nach ihren Sichtregeln. */
+export const VORLAEUFIG_TITEL = "Dienstplan vorläufig geändert";
+export const VORLAEUFIG_TEXT = "Vorläufig – Bestätigung durch die Planung ausstehend. Einzelheiten in CENTRIC.";
+
+/** E-13: Eine Planänderungsmitteilung als vorläufige Form (Art `planVorlaeufig`, fester Titel und Text, nie dringend).
+    Person, Ziel, Tag (Entwurfsregel, zustellregeln.mjs) und Kennung bleiben. Auch für Server-Erzeuger (W7). */
+export function alsVorlaeufig(n) {
+  const v = { ...n, art: "planVorlaeufig", titel: VORLAEUFIG_TITEL, text: VORLAEUFIG_TEXT };
+  delete v.dringend;
+  return v;
+}
+
+export function mitteilungenVorfiltern(altM, neuM, { grenzenPruefen = true, planFreigegebenErlaubt = false,
+  planGeaendertVerbindlich = false } = {}) {
   if (!istObjekt(neuM) || !Array.isArray(neuM.nachrichten)) return { mandant: neuM };
   const alt = new Map((Array.isArray(altM && altM.nachrichten) ? altM.nachrichten : [])
     .filter(istObjekt).map((n) => [String(n.id), n]));
@@ -124,6 +141,11 @@ export function mitteilungenVorfiltern(altM, neuM, { grenzenPruefen = true, plan
       const aus = ohne(n, NUR_SERVER);
       if (JSON.stringify(aus) === JSON.stringify(ohne(vorher, NUR_SERVER))) { liste.push(vorher); continue; }
       for (const f of NUR_SERVER) if (vorher[f] !== undefined) aus[f] = vorher[f];
+      /* RB-1 und E-13 auch für gespeicherte Mitteilungen: keine nachträgliche Umwidmung zu planFreigegeben ohne Recht,
+         keine zu planGeaendert ohne Planfreigaberecht, und eine vorläufige Mitteilung behält Titel und Text. */
+      if (aus.art === "planFreigegeben" && vorher.art !== "planFreigegeben" && !planFreigegebenErlaubt) aus.art = vorher.art;
+      if (!planGeaendertVerbindlich && ((aus.art === "planGeaendert" && vorher.art !== "planGeaendert")
+        || vorher.art === "planVorlaeufig")) { liste.push(alsVorlaeufig(aus)); continue; }
       liste.push(aus);
       continue;
     }
@@ -136,6 +158,12 @@ export function mitteilungenVorfiltern(altM, neuM, { grenzenPruefen = true, plan
         return { grund: `Eine Mitteilung braucht einen Titel mit höchstens ${TITEL_MAX} Zeichen.` };
       if (n.text !== undefined && n.text !== null && (typeof n.text !== "string" || n.text.length > TEXT_MAX))
         return { grund: `Der Text einer Mitteilung hat höchstens ${TEXT_MAX} Zeichen.` };
+    }
+    /* E-13: Verbindlich und dringend („Dienst geändert“) nur mit Planfreigaberecht (darfPlanFreigeben). Alle anderen
+       verlieren die Mitteilung nicht; sie wird vorläufig (nicht dringend, ohne Plandetails). Ohne Angabe: vorläufig. */
+    if ((n.art === "planGeaendert" && !planGeaendertVerbindlich) || n.art === "planVorlaeufig") {
+      liste.push(alsVorlaeufig(ohne(n, NUR_SERVER)));
+      continue;
     }
     liste.push(ohne(n, NUR_SERVER));
   }

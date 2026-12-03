@@ -24,6 +24,9 @@ export const ZUSTELLARTEN = {
     text: "Urlaub, Tausch oder Schulung wurde genehmigt oder abgelehnt." },
   planGeaendert: { titel: "Dienst geändert", mail: true, push: true, dringend: true,
     text: "Ein bereits freigegebener Dienst wurde verschoben, getauscht oder gestrichen." },
+  /* E-13: Änderung durch eine Rolle ohne Planfreigaberecht; der Server stellt sie so ein (mitteilungen.mjs). */
+  planVorlaeufig: { titel: "Dienstplan vorläufig geändert", mail: false, push: true, dringend: false,
+    text: "Vorläufig – Bestätigung durch die Planung ausstehend." },
   planFreigegeben: { titel: "Monatsplan freigegeben", mail: true, push: true, dringend: false,
     text: "Der Plan für einen Monat ist verbindlich." },
   einspringen: { titel: "Anfrage zum Einspringen", mail: true, push: true, dringend: true,
