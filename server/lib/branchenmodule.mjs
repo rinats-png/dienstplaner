@@ -47,6 +47,7 @@ import { kanonischerStatus, regelGeprueft } from "./regelstatus.mjs";
 import { altmoduldatenVerwerfen } from "./modul-altwege.mjs";
 /* Gegenseitiger Import (nur in Funktionen gelesen): die Form eines Postenwechsels für das Wertschema der Berichtigung. */
 import { postenAbschnitte } from "./modul-posten.mjs";
+import { MODUL_WIRKT_NICHT_CODE } from "./regelwerk.mjs";
 
 /**
  * Status eines Moduls.
@@ -895,7 +896,7 @@ export function branchenmoduleZusammen(altM, neuM, sitzung, darfOrgEdit, liste =
          Status der Allowlist, eingeschaltet). Sonst schlüge ein gespeicherter Wert nach einem späteren Statuswechsel sofort
          durch. Entfernen (null) und unverändert Zurückgeschicktes sind oben schon erledigt. Nicht still verworfen: Grund → 403. */
       if (!liste.some((x) => x.regelIds.includes(id) && modulAktiv(sicht, x.id, liste)))
-        return { grund: `Regelwert ${String(id).slice(0, 60)}: Das Modul der Regel wirkt in diesem Betrieb nicht (nicht gebucht, aus oder in Vorbereitung) — Werte sind nicht änderbar.` };
+        return { grund: `Regelwert ${String(id).slice(0, 60)}: Das Modul der Regel wirkt in diesem Betrieb nicht (nicht gebucht, aus oder in Vorbereitung) — Werte sind nicht änderbar.`, code: MODUL_WIRKT_NICHT_CODE };
       /** @type {Record<string, any>} */
       const eintrag = { ...inhalt, geaendertAm: jetzt, geaendertVon: wer };
       if (w.pruefstatus === "geprueft") { eintrag.geprueftAm = jetzt; eintrag.geprueftVon = wer; }

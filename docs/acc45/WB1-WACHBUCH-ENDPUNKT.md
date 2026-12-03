@@ -6,7 +6,7 @@ Fachentscheidungen. Es erweitert keine Rechte darüber hinaus; wo eine Entscheid
 Variante, und die Frage steht unten (Abschnitt 5).
 
 **Modulstatus unverändert:** Das Wachbuch bleibt in der Registry `geplant`, ohne `abnahme` (G8, WP-19.13). Der neue Weg
-prüft `modulAktiv` und ist deshalb heute für **jede** Rolle geschlossen (403 `WACHBUCH_MODUL_WIRKT_NICHT`, geprüft in
+prüft `modulAktiv` und ist deshalb heute für **jede** Rolle geschlossen (403 `MODUL_WIRKT_NICHT`, bis W14 L-2 am 03.12.2026 `WACHBUCH_MODUL_WIRKT_NICHT`; geprüft in
 `pruefungen/wachbuch-endpunkt-registry.test.js`). Er öffnet sich erst mit dem Statuswechsel durch den Betreiber.
 
 ## 1. Code

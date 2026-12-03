@@ -62,6 +62,7 @@
    Rein: keine Ablage, keine Uhr.
    ========================================================================== */
 import { BRANCHENMODULE, modulAktiv, modulVon, statusWirksam } from "./branchenmodule.mjs";
+import { MODUL_WIRKT_NICHT_CODE } from "./regelwerk.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => istObjekt(o) && Object.prototype.hasOwnProperty.call(o, k);
@@ -187,7 +188,7 @@ export const nichtWirkend = (modul) => `Branchenmodul ${modul} wirkt in diesem B
  * @param {any} altM gespeicherter Betrieb
  * @param {any} neuM übermittelter Betrieb (nach den Prüfungen der Rolle)
  * @param {{ liste?: readonly any[], ausnahme?: any }} [ktx]
- * @returns {{ grund: string } | null}
+ * @returns {{ grund: string, code?: string } | null}
  */
 export function altmodulWache(altM, neuM, { liste: register = BRANCHENMODULE, ausnahme } = {}) {
   if (!istObjekt(neuM)) return null;
@@ -199,7 +200,7 @@ export function altmodulWache(altM, neuM, { liste: register = BRANCHENMODULE, au
     const ausnahmeweg = istObjekt(ausnahme) && ausnahme.modul === a.modul && (ausnahme.art === "loeschung" || ausnahme.art === "berichtigung");
     const geaendert = a.restteil(alt, neuM) || (!ausnahmeweg && a.datenteil(alt, neuM));
     if (!geaendert) continue;
-    if (!(kettenstatusWirksam(a.modul, register) && modulAktiv(stand, a.modul, register))) return { grund: nichtWirkend(a.modul) };
+    if (!(kettenstatusWirksam(a.modul, register) && modulAktiv(stand, a.modul, register))) return { grund: nichtWirkend(a.modul), code: MODUL_WIRKT_NICHT_CODE };
   }
   return null;
 }
