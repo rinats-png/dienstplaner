@@ -11,7 +11,7 @@ import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { SelbstplanRunde } from "../komponenten/uebersichten.jsx";
-import { SELBSTPLAN_STATUS, laufendeRunde, selbstplanFortschritt, selbstplanLage } from "../lib/selbstplanung.js";
+import { SELBSTPLAN_STATUS, laufendeRunde, selbstplanFortschritt, selbstplanLage, rundeSperre } from "../lib/selbstplanung.js";
 
 
 /* ==========================================================================
@@ -25,6 +25,7 @@ export function Selbstplanung({ sitz, akt, gehZu }) {
   const [neu, setNeu] = useState(false);
   const [monat, setMonat] = useState(addDays(heute(), 40).slice(0, 7));
   const [tage, setTage] = useState(7);
+  const sperre = rundeSperre(m, monat);   // W9-B5: eine Runde je Monat
 
   const runden = (m.selbstplanung || []);
   const laufend = laufendeRunde(m);
@@ -170,7 +171,8 @@ export function Selbstplanung({ sitz, akt, gehZu }) {
           <div style={{ display: "grid", gap: 18 }}>
             <Field label="Für welchen Monat?"
               hint="Sinnvoll ist der übernächste — die Belegschaft braucht Zeit, und danach willst du noch planen.">
-              <Inp type="month" value={monat} onChange={(e) => setMonat(e.target.value)} /></Field>
+              <Inp type="month" value={monat} onChange={(e) => setMonat(e.target.value)} aria-invalid={sperre ? "true" : undefined} /></Field>
+            {sperre && <div role="alert" style={{ fontSize: 13, color: C.danger, lineHeight: 1.45 }}>{sperre}</div>}
             <Field label="Wie lange offen?"
               hint="Danach schließt die Runde und du füllst die Lücken.">
               <Sel value={tage} onChange={(e) => setTage(Number(e.target.value))}>
@@ -185,7 +187,7 @@ export function Selbstplanung({ sitz, akt, gehZu }) {
 
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
               <Btn kind="quiet" onClick={() => setNeu(false)}>Abbrechen</Btn>
-              <Btn kind="primary" onClick={() => { akt.rundeOeffnen(monat, tage); setNeu(false); }}>
+              <Btn kind="primary" onClick={() => { if (sperre) return; akt.rundeOeffnen(monat, tage); setNeu(false); }}>
                 Runde öffnen</Btn>
             </div>
           </div>
