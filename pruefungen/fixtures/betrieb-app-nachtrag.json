@@ -1,0 +1,22 @@
+[
+ [
+  "import { Tarifwerk } from \"./ansichten/tarifwerk.jsx\";\nimport { BetriebUeberblick } from \"./komponenten/betrieb-ueberblick.jsx\";\nimport { MonatsKnopf } from \"./komponenten/monatsknopf.jsx\";\nimport { Demozugaenge } from \"./ansichten/demozugaenge.jsx\";\n",
+  "import { Tarifwerk } from \"./ansichten/tarifwerk.jsx\";\nimport { Demozugaenge } from \"./ansichten/demozugaenge.jsx\";\n"
+ ],
+ [
+  "    <div>\n      <H1 sub={`Stammdaten, Tarifwerk und ${mehrzahl(m.einheitLabel)}. Änderungen hier wirken auf Prüfung und Abrechnung.`}>Betrieb</H1>\n\n",
+  "    <div>\n      <H1 sub=\"Stammdaten, Einheiten, Qualifikationen, Regelwerk und Rechte.\">Betrieb</H1>\n\n"
+ ],
+ [
+  "\n      {/* Referenz 37: oben die Betriebskarte mit den Einheiten und das Tarifwerk (betrieb-ueberblick.jsx); darunter\n          wie bisher nach Häufigkeit: Standorte und Schalter, Stammdaten, Struktur und Regelwerk, Rechte, Werkzeuge. */}\n      <BetriebUeberblick m={m} tarifwerk={<Tarifwerk sitz={sitz} akt={akt} />} />\n\n",
+  "\n      {/* Die Reihenfolge folgt jetzt der Häufigkeit, nicht der\n          Entstehungsgeschichte: Was den Vertrag betrifft, steht oben und\n          wird selten angefasst; die tägliche Struktur in der Mitte; die\n          Werkzeuge zuletzt. */}\n      <Abschnitt erste sub=\"Bindet den Betrieb an Tarif, Standorte und Preis. Änderungen hier wirken auf die Abrechnung.\">\n        Vertrag und Standorte</Abschnitt>\n\n"
+ ],
+ [
+  "\n      <Abschnitt sub=\"Standorte, Erfassung und Freigabe. Änderungen hier wirken auf Planung und Abrechnung.\">\n        Standorte und Schalter</Abschnitt>\n\n",
+  "\n      <Tarifwerk sitz={sitz} akt={akt} />\n\n"
+ ],
+ [
+  "              && <Einladungen sitz={sitz} />}\n            {aktiveView === \"planstand\" && <div><H1 rubrik=\"Planung\" right={<MonatsKnopf ym={ym} setYm={setYm} />}\n              sub=\"Jede Änderung nach der Freigabe, im Vergleich zum damaligen Stand.\">\n              Planstand</H1>\n              <Planstand sitz={sitz} ym={ym} akt={akt} /></div>}\n",
+  "              && <Einladungen sitz={sitz} />}\n            {aktiveView === \"planstand\" && <div><H1 rubrik=\"Planung\"\n              sub=\"Jede Änderung nach der Freigabe im Vergleich zum damaligen Stand. Beantwortet die häufigste Frage im Schichtbetrieb.\">\n              Planstand · {MON[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}</H1>\n              <Planstand sitz={sitz} ym={ym} akt={akt} /></div>}\n"
+ ]
+]

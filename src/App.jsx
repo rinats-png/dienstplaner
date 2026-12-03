@@ -159,6 +159,8 @@ import { korrekturMeldung, ZeitFormular, KorrekturKarte, StempelBefunde } from "
 import { Standorte } from "./ansichten/standorte.jsx";
 import { PlanFreigabeSchalter } from "./ansichten/planfreigabeschalter.jsx";
 import { Tarifwerk } from "./ansichten/tarifwerk.jsx";
+import { BetriebUeberblick } from "./komponenten/betrieb-ueberblick.jsx";
+import { MonatsKnopf } from "./komponenten/monatsknopf.jsx";
 import { Demozugaenge } from "./ansichten/demozugaenge.jsx";
 import { Selbststarts } from "./ansichten/selbststarts.jsx";
 import { SicherungenVerwalten } from "./ansichten/sicherungenverwalten.jsx";
@@ -710,16 +712,14 @@ function Betrieb({ sitz, akt }) {
 
   return (
     <div>
-      <H1 sub="Stammdaten, Einheiten, Qualifikationen, Regelwerk und Rechte.">Betrieb</H1>
+      <H1 sub={`Stammdaten, Tarifwerk und ${mehrzahl(m.einheitLabel)}. Änderungen hier wirken auf Prüfung und Abrechnung.`}>Betrieb</H1>
 
-      {/* Die Reihenfolge folgt jetzt der Häufigkeit, nicht der
-          Entstehungsgeschichte: Was den Vertrag betrifft, steht oben und
-          wird selten angefasst; die tägliche Struktur in der Mitte; die
-          Werkzeuge zuletzt. */}
-      <Abschnitt erste sub="Bindet den Betrieb an Tarif, Standorte und Preis. Änderungen hier wirken auf die Abrechnung.">
-        Vertrag und Standorte</Abschnitt>
+      {/* Referenz 37: oben die Betriebskarte mit den Einheiten und das Tarifwerk (betrieb-ueberblick.jsx); darunter
+          wie bisher nach Häufigkeit: Standorte und Schalter, Stammdaten, Struktur und Regelwerk, Rechte, Werkzeuge. */}
+      <BetriebUeberblick m={m} tarifwerk={<Tarifwerk sitz={sitz} akt={akt} />} />
 
-      <Tarifwerk sitz={sitz} akt={akt} />
+      <Abschnitt sub="Standorte, Erfassung und Freigabe. Änderungen hier wirken auf Planung und Abrechnung.">
+        Standorte und Schalter</Abschnitt>
 
       <Standorte sitz={sitz} akt={akt} />
 
@@ -1957,9 +1957,9 @@ function AppInnen() {
             {/* WP-18: Einladungen — nur mit Rollenvergabe und nicht im Demozugang; der Server prüft erneut. */}
             {aktiveView === "personal" && darf(sitz, "roles.assign") && !(SP.zugangsdaten() || {}).demo
               && <Einladungen sitz={sitz} />}
-            {aktiveView === "planstand" && <div><H1 rubrik="Planung"
-              sub="Jede Änderung nach der Freigabe im Vergleich zum damaligen Stand. Beantwortet die häufigste Frage im Schichtbetrieb.">
-              Planstand · {MON[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}</H1>
+            {aktiveView === "planstand" && <div><H1 rubrik="Planung" right={<MonatsKnopf ym={ym} setYm={setYm} />}
+              sub="Jede Änderung nach der Freigabe, im Vergleich zum damaligen Stand.">
+              Planstand</H1>
               <Planstand sitz={sitz} ym={ym} akt={akt} /></div>}
             {aktiveView === "quals" && <Qualifikationsmatrix sitz={sitz} akt={akt} />}
             {aktiveView === "kompetenzen" && <Kompetenzen sitz={sitz} akt={akt} />}
