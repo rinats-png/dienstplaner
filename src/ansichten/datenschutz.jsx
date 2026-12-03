@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useMemo } from "react";
-import { vorschau as loeschVorschau, FRIST_GRENZEN, PLANDATEN_MINDEST } from "../aufbewahrung.js";
+import { vorschau as loeschVorschau, FRIST_GRENZEN, PLANDATEN_MINDEST, LOHNUNTERLAGEN_RECHTSSTATUS } from "../aufbewahrung.js";
 import { heute, fDatum } from "../lib/datum.js";
 import { Field, Inp, Card, CardHead, Lab, Pill, Btn, Sel } from "../ui/bausteine.jsx";
 
@@ -27,6 +27,35 @@ function FristFeldKachel({ schluessel, label, hint, wert, akt }) {
           </Field>)}
       </div>
     </FristKachel>);
+}
+
+/* Lohnunterlagen (W9-Lohn 1): eigene Aufbewahrungsklasse mit Frist je Betrieb, ohne Vorgabe. Solange die Frist rechtlich
+   nicht bestätigt ist, löscht kein Lauf daraus etwas — die Frist steht hier, wirkt aber noch nicht. Leeres Feld: nicht
+   festgelegt. Eigener Knopf („Frist festlegen“), damit die drei Fristkacheln oben unverändert bleiben. */
+function LohnFrist({ wert, zurueck, akt }) {
+  const [offen, setOffen] = useState(false);
+  return (
+    <div className="karte-still" role="group" aria-label="Lohnunterlagen" style={{ display: "grid", gap: 8,
+      padding: "12px 14px", borderRadius: "var(--r)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <b style={{ fontSize: 14 }}>Lohnunterlagen</b>
+        <span style={{ fontSize: 13, color: C.dim, flex: 1, ...NUM }}>
+          Frist des Betriebs: {wert ? `${wert} Monate` : "nicht festgelegt"}</span>
+        <Pill size="sm" tone="warn">{LOHNUNTERLAGEN_RECHTSSTATUS}</Pill>
+        <Btn size="sm" kind="quiet" aria-expanded={offen} onClick={() => setOffen(!offen)}>
+          {offen ? "Fertig" : "Frist festlegen"}</Btn>
+      </div>
+      {offen && (
+        <Field label={`Frist in Monaten (${FRIST_GRENZEN.min} bis ${FRIST_GRENZEN.max}; leer: nicht festgelegt)`}>
+          <Inp type="number" min={FRIST_GRENZEN.min} max={FRIST_GRENZEN.max} step="1" value={wert ?? ""} autoFocus
+            aria-label="Lohnunterlagen: Frist festlegen"
+            onChange={(e) => akt.setzeAufbewahrung("lohnunterlagenMonate", e.target.value === "" ? null : Number(e.target.value))} />
+        </Field>)}
+      <small style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
+        Lohnzeilen, exportierte Revisionen, Korrekturfassungen und das eingefrorene Ist exportierter Monate. Bis die Frist
+        rechtlich bestätigt ist, löscht kein Lauf daraus etwas. Die Anwendung gibt keine Frist vor.
+        {zurueck > 0 && ` ${zurueck === 1 ? "1 Eintrag" : `${zurueck} Einträge`} jenseits der Plandatenfrist zurückgehalten.`}</small>
+    </div>);
 }
 
 /* ========================== DATENSCHUTZBETRIEB ========================== */
@@ -68,6 +97,7 @@ export function Datenschutz({ sitz, akt }) {
         sobald der Zweck entfällt. Drei Fristen, drei verschiedene Eingriffe —
         und alle drei sind hier nachrechenbar, bevor etwas geschieht.
       </p>
+      <LohnFrist wert={f.lohnunterlagenMonate} zurueck={v.lohnunterlagenZurueckgehalten} akt={akt} />
       {v.warnung && <Hinweisband ton="danger" style={{ boxShadow: "none", marginBottom: 0 }}>{v.warnung}</Hinweisband>}
 
       <div className="ds-zwei">

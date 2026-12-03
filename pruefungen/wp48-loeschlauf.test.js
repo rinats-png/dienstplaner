@@ -111,7 +111,10 @@ function betrieb(id, name, { mitStandort = false } = {}) {
     monatsabschluss: { [alt]: { ...abschluss(`${alt}-28T08:00:00.000Z`), revision: 1,
       lohnexport: { am: `${alt}-28T09:00:00.000Z`, wer: "l1", abdruck: "0".repeat(32), revision: 1, stand: 1 } },
     [jung]: abschluss(`${jung}-28T08:00:00.000Z`) },
-    istEingefroren: { [`m0|${tag(-800)}`]: { d: "F", std: 7.5, e: 1 }, [`m0|${tag(-40)}`]: { d: "F", std: 7.5, e: 1 } },
+    /* W9-Lohn 1: Der Freeze des lohnexportierten Monats ist Lohnunterlage (bleibt bis zur Rechtsprüfung); tag(-860) liegt in
+       einem älteren Monat ohne Lohnexport und ist damit gewöhnliche Plandatenfrist. */
+    istEingefroren: { [`m0|${tag(-860)}`]: { d: "F", std: 7.5, e: 1 }, [`m0|${tag(-800)}`]: { d: "F", std: 7.5, e: 1 },
+      [`m0|${tag(-40)}`]: { d: "F", std: 7.5, e: 1 } },
     standorte: [], abwesenheiten: [
       { id: "abw1", personId: "a1", art: "krank", von: tag(-210), bis: tag(-200), notiz: "Grippe" },
       { id: "abw2", personId: "m0", art: "krank", von: tag(-10), bis: tag(-9), notiz: "Erkältung" }],
@@ -424,8 +427,8 @@ describe("4. Form, Vorschau, Idempotenz, Konflikte", () => {
     expect(v2.zahlen.plandaten.erfassung).toBe(0);
     expect(v2.zahlen.plandaten.einstempeln).toBe(0);
     expect(v2.zahlen.personen).toBe(0);
-    /* Review M1: Die neue Vorschau ist (wegen des eingefrorenen Ists eines abgeschlossenen, lohnexportierten Monats
-       jenseits der Frist) noch „fällig". Dreimal ihre Bestätigung: kein Lauf, kein Schreiben, kein Protokolleintrag. */
+    /* Review M1: Die neue Vorschau ist (wegen des eingefrorenen Ists eines Monats ohne Lohnexport jenseits der Frist;
+       der lohnexportierte Monat ist seit W9-Lohn 1 Lohnunterlage und zurückgehalten) noch „fällig". Dreimal ihre Bestätigung: kein Lauf, kein Schreiben, kein Protokolleintrag. */
     expect(v2.faellig).toBe(true);
     expect(v2.zahlen.plandaten.istEingefroren).toBeGreaterThan(0);
     for (let i = 0; i < 3; i++) {
