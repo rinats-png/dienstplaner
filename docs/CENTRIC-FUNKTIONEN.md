@@ -1,13 +1,17 @@
 # CENTRIC – Funktionsübersicht mit Belegen (Stand 2026-12-03)
 
-## 0. Aktueller Stand (Produktion `centric-dp:609780b`) und Kennzahlen
+## 0. Aktueller Stand (Produktion `centric-dp:0ed91cc`, 08:42 UTC) und Kennzahlen
 
 Maßgeblich für Status und Zählung ist dieser Abschnitt; er wird aus `docs/kennzahlen/funktionen.json` erzeugt
 (`node werkzeug/kennzahlen.mjs schreiben`, geprüft von `pruefungen/kennzahlen.test.js`). Bericht für den Zweistundenbericht:
 `node werkzeug/kennzahlen.mjs` (Funktionen, Design aus `docs/kennzahlen/design.json`, Gesamtfortschritt mit Formel).
 
 Änderungen gegenüber der Fassung `b4c347a3` unten:
-- *live* = im Image `609780b` und produktiv konfiguriert. Neu wirksam: Selbststart, Demo, Teilspeicherung, Abschluss segmentweise/ohne Sperre,
+- Fortgeschrieben auf `centric-dp:0ed91cc` (08:42 UTC, Website-Release 20261203T080556600104308Z-3279282): Mailweg (SMTP) live,
+  Registrierungs- und Rücksetzmail Ende zu Ende im isolierten Probecontainer mit gleicher Konfiguration geprüft (Koordinator). D5 → live *ja*,
+  geprüft *teilweise*; Registrierung (Z4) bleibt aus, Mailbestätigung (Z19) nicht gesetzt, Z20 ohne Konten weiter *nein*.
+  Der Absatz zu SMTP 535 unten ist damit überholt.
+- *live* = im Image (Stand `609780b`, seit 0ed91cc fortgeschrieben) und produktiv konfiguriert. Neu wirksam: Selbststart, Demo, Teilspeicherung, Abschluss segmentweise/ohne Sperre,
   Import, Schichtmodell-Pflege, Hilfe-Suche, Web-Push (VAPID), Planer/Intelligence-Steuerung (`KI_STEUERUNG_PROZESS = "an"`), Betrieb für die Planung,
   persönliche Wirkung. Weiter aus: Schichtmodell-Wirkung, Kontowiederherstellung, öffentliche Registrierung; Mail konfiguriert, aber IONOS lehnt
   die Anmeldung ab (SMTP 535) → *nein*. Branchenmodule und Pakete: nur im Pilot je Mandant → *teilweise*.
@@ -19,15 +23,15 @@ Maßgeblich für Status und Zählung ist dieser Abschnitt; er wird aus `docs/ken
 
 <!-- KENNZAHLEN:ANFANG (erzeugt: node werkzeug/kennzahlen.mjs schreiben; nicht von Hand ändern) -->
 
-Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion `centric-dp:609780b` · Quelle `docs/kennzahlen/funktionen.json`
+Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@a10bdb9f` · Produktion `centric-dp:0ed91cc (08:42 UTC)` · Quelle `docs/kennzahlen/funktionen.json`
 
 | Spalte | ja | teilweise | nein |
 |---|---|---|---|
 | entwickelt | 103 | 24 | 0 |
-| live (Image und produktiv konfiguriert) | 90 | 26 | 11 |
-| live geprüft | 9 | 14 | 104 |
+| live (Image und produktiv konfiguriert) | 91 | 26 | 10 |
+| live geprüft | 9 | 15 | 103 |
 
-127 Funktionen · blockiert 67 · fehlerhaft 0 · Funktionsfortschritt 64,3 % · Design 47/47 umgesetzt (100,0 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 74,0 %
+127 Funktionen · blockiert 66 · fehlerhaft 0 · Funktionsfortschritt 64,7 % · Design 47/47 umgesetzt (100,0 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 74,2 %
 
 - Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.
 - Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.
@@ -44,13 +48,13 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | Z1 | Zugang | Anmeldung per Zugangscode | ja | ja | ja |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L3: alle fünf Rollen in der Oberfläche und über die API (Sitzung mit Person) |
 | Z2 | Zugang | Abmelden, Sitzungsende | ja | ja | nein |  |  |
 | Z3 | Zugang | Konto-Anmeldung mit E-Mail und Passwort (Oberfläche und Server) | ja | teilweise | nein | ohne Registrierung keine Konten in Produktion | Oberfläche seit 0f561751 |
-| Z4 | Zugang | Öffentliche Registrierung | ja | nein | nein | CENTRIC_PUBLIC_REGISTRATION aus; Mailweg (IONOS SMTP 535) | Oberfläche 0f561751, Härtung ea3c52e7/a6b4cf02 |
+| Z4 | Zugang | Öffentliche Registrierung | ja | nein | nein | CENTRIC_PUBLIC_REGISTRATION aus (bleibt aus, Koordinator 2026-12-03); Mailweg erledigt | Oberfläche 0f561751, Härtung ea3c52e7/a6b4cf02 |
 | Z5 | Zugang | Selbststart (Testbetrieb anlegen) | ja | ja | ja |  | Live-Suite L1 (Oberfläche), L2 (POST /starten) |
 | Z6 | Zugang | Öffentlicher Demozugang | ja | ja | ja |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L9: Demo „Steinbach Fertigung“, Rollenwähler, Organisationsleitung öffnet; Demo-Betreiberkonsole ohne echte Daten |
 | Z7 | Zugang | Einladungen (einladen, Liste, Widerruf, Einlösen) | ja | ja | teilweise | ABN-S2-b | L3b: Einladen und Einlösen je Rolle für die Rollenanmeldung; Liste/Widerruf nicht |
 | Z8 | Zugang | Zweiter Faktor für Leitung/Planung (TOTP, Wiederherstellungscodes) | ja | teilweise | nein | Pflicht-Schalter nicht gesetzt (OPT-2) |  |
 | Z9 | Zugang | Betreiber-Anmeldung mit 2FA und Ersteinrichtung | ja | teilweise | nein | Betreiber hat noch keinen Faktor eingerichtet; Verwalterschlüssel erneuern | 77c15042 |
-| Z10 | Zugang | Kontowiederherstellung Zugangscode (Vier-Augen) | teilweise | nein | nein | CENTRIC_KONTOWIEDERHERSTELLUNG aus; WR-4 offen, Mailweg; Entscheidung E-7 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md | I.11 und H1 gebaut (375101db) |
+| Z10 | Zugang | Kontowiederherstellung Zugangscode (Vier-Augen) | teilweise | nein | nein | CENTRIC_KONTOWIEDERHERSTELLUNG aus; WR-4 offen (Mailweg erledigt); Entscheidung E-7 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md | I.11 und H1 gebaut (375101db) |
 | Z11 | Zugang | Betreiber-Wiederherstellung | teilweise | nein | nein | WR-BETREIBER, Betreiberentscheidung I.5/I.6 (Fragen B1/B2 in docs/acc45/SCHALTERPLAN.md §6); Entscheidung E-8 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md | Servernaher Rückweg für den zweiten Faktor vorhanden (werkzeug/betreiber-2fa-zuruecksetzen.mjs, WP-32d, pruefungen/betreiber-zweifaktor-pflicht.test.js, docs/BETREIBER-ZUGAENGE-ERNEUERN.md); Wiederherstellung über das Netz bewusst nicht gebaut |
 | Z12 | Zugang | Einrichtung Verwalterschlüssel, Übersicht, Bindung | ja | ja | nein |  |  |
 | Z13 | Zugang | Umgebungsbericht mit „betriebsbereit“ | ja | ja | nein |  |  |
@@ -59,8 +63,8 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | Z16 | Zugang | Betreiber: Rechnungen, Tarife, Rechner | ja | ja | nein |  |  |
 | Z17 | Zugang | Betreiber: Pakete zubuchen | ja | teilweise | nein | PAKET_FREIGABEN leer: nur im Pilot je Mandant |  |
 | Z18 | Zugang | Datenraum löschen | ja | ja | nein |  |  |
-| Z19 | Zugang | Bestätigung der Mailadresse | ja | nein | nein | CENTRIC_MAILBESTAETIGUNG nicht gesetzt; Mailweg (SMTP 535) |  |
-| Z20 | Zugang | Passwort zurücksetzen für Konten (Anfrage, Mail-Link, Einlösen) | ja | nein | nein | Mailweg (SMTP 535); keine Konten ohne Registrierung | cf24dd44 (neu seit b4c347a3) |
+| Z19 | Zugang | Bestätigung der Mailadresse | ja | nein | nein | CENTRIC_MAILBESTAETIGUNG in der Produktion nicht gesetzt; Mailweg erledigt |  |
+| Z20 | Zugang | Passwort zurücksetzen für Konten (Anfrage, Mail-Link, Einlösen) | ja | nein | nein | keine Konten ohne Registrierung (Z4 aus); Mailweg erledigt | cf24dd44 (neu seit b4c347a3); Mailweg SMTP live (0ed91cc); Registrierungs- und Rücksetzmail Ende zu Ende im isolierten Probecontainer mit gleicher Konfiguration geprüft (Koordinator 2026-12-03) |
 | Z21 | Zugang | Konto ohne Betrieb: Testbetrieb anlegen | ja | nein | nein | keine Konten ohne Registrierung | a8331cc6 (neu) |
 | Z22 | Zugang | Zweiter Faktor am Konto in der Oberfläche, neue Wiederherstellungscodes | teilweise | nein | nein | OPT-4; keine Konten ohne Registrierung | c7d0605b, 8833b9be (neu) |
 | P1 | Planung | Monatsplan | ja | ja | teilweise |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L5: gespeicherte Einteilung nach Neuladen im Monatsplan sichtbar; Bearbeiten im Monatsplan nicht geprüft |
@@ -76,7 +80,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | P12 | Planung | Tauschbörse | ja | ja | nein |  |  |
 | P13 | Planung | Wunschdienste | ja | ja | nein |  |  |
 | P14 | Planung | Anträge, Urlaubsrunde, Kapazitätsvorschau | ja | ja | nein |  | Abwesenheit speichern in L5 (Ergebnis für 609780b nicht belegt) |
-| P15 | Planung | Abwesenheiten, Krankmeldung mit Lücke und Ersatzvorschlag | ja | ja | teilweise | Benachrichtigung per Mail fehlt (SMTP 535) | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L5: Urlaub gespeichert und nach Neuladen in der Personalakte; Krankmeldung, Lücke, Ersatzvorschlag nicht geprüft |
+| P15 | Planung | Abwesenheiten, Krankmeldung mit Lücke und Ersatzvorschlag | ja | ja | teilweise | Mailbenachrichtigung live nicht geprüft (Mailweg seit 0ed91cc live) | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L5: Urlaub gespeichert und nach Neuladen in der Personalakte; Krankmeldung, Lücke, Ersatzvorschlag nicht geprüft |
 | P16 | Planung | Notrufe | ja | ja | nein |  | Push mit VAPID live |
 | P17 | Planung | Meine Schichten | ja | ja | nein |  |  |
 | P18 | Planung | Planfreigabe, Entwürfe nicht an Beschäftigte | teilweise | ja | nein | WP-23 IN_PROGRESS |  |
@@ -140,7 +144,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | D2 | Kommunikation und Oberfläche | Schwarzes Brett | ja | ja | nein |  |  |
 | D3 | Kommunikation und Oberfläche | Schichtübergabe | ja | teilweise | nein | Paket pflege/klinik nur im Pilot |  |
 | D4 | Kommunikation und Oberfläche | Mitteilungen in der Anwendung | ja | ja | nein |  |  |
-| D5 | Kommunikation und Oberfläche | Mailzustellung | ja | nein | nein | CENTRIC_MAIL_WEG=smtp gesetzt, IONOS lehnt Anmeldung ab (SMTP 535): Betreiber prüft Postfachpasswort |  |
+| D5 | Kommunikation und Oberfläche | Mailzustellung | ja | ja | teilweise |  | Mailweg SMTP live (0ed91cc); Registrierungs- und Rücksetzmail Ende zu Ende im isolierten Probecontainer mit gleicher Konfiguration geprüft (Koordinator 2026-12-03); am laufenden Produkt nicht geprüft |
 | D6 | Kommunikation und Oberfläche | Web-Push | ja | ja | nein |  | VAPID gesetzt; lokal Ende zu Ende geprüft (W5, c85d520f), live nicht |
 | D7 | Kommunikation und Oberfläche | Hilfe (feste Texte) | ja | ja | nein |  |  |
 | D8 | Kommunikation und Oberfläche | Handbuch | ja | ja | nein |  |  |
