@@ -114,8 +114,10 @@ describe("Echte Quellen", () => {
   it("Abnahme W4 für 24–46 eingetragen (00–23 folgen von W3)", () => {
     const nrs = q.ansichten.filter((a) => a.abnahme).map((a) => Number(a.nr));
     for (let n = 24; n <= 46; n++) expect(nrs).toContain(n);
-    expect(q.ansichten.find((a) => a.nr === "33").abnahme).toBe("Abweichung");
+    expect(q.ansichten.find((a) => a.nr === "33").abnahme).toBe("geringe Abweichung"); // Nachabnahme W8 gegen 8057d06d
     expect(q.ansichten.find((a) => a.nr === "26").abnahme).toBe("deckungsgleich");
+    // Keine Ansicht trägt mehr „Nachabnahme offen“.
+    expect(q.ansichten.filter((a) => /Nachabnahme( W4)? offen/.test(a.abnahmeBeleg || "")).map((a) => a.nr)).toEqual([]);
   });
 
   it("jede Funktion mit Prüfung „ja“ hat einen Beleg", () => {
