@@ -28,8 +28,12 @@
    einem Prozess; läuft er noch, bricht das Werkzeug ab):
 
      docker compose -f deploy/compose.yml stop centric-dp-web
-     CENTRIC_DATEN=/pfad/zu/data CENTRIC_PFEFFER=... \
-       node werkzeug/testbetrieb-anlegen.mjs --email adresse@example.org --ersteinrichtung --ja
+     CENTRIC_DATEN=/pfad/zu/data \
+       node --env-file=/opt/apps/centric-dienstplanung/.env \
+       werkzeug/testbetrieb-anlegen.mjs --email adresse@example.org --ersteinrichtung --ja
+
+   Der Pfeffer kommt aus der .env, nie aus der Befehlszeile (Shell-History,
+   Prozessliste); der Pfad davor gilt vorrangig.
      docker compose -f deploy/compose.yml start centric-dp-web
 
    Ausgang: 0 = angelegt, 1 = Fehler/abgelehnt.

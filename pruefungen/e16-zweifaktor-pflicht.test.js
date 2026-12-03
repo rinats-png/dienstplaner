@@ -22,6 +22,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
 
 vi.setConfig({ testTimeout: 60000, hookTimeout: 60000 });
@@ -646,5 +647,130 @@ describe("Offline-Übergabe eines Kontofaktors (Entscheidung 4, Option A)", () =
     const q = readFileSync(new URL("../werkzeug/kontofaktor-uebergeben.mjs", import.meta.url), "utf8");
     expect(q).not.toMatch(/writeFile|appendFile|createWriteStream|console\.log/);
     expect(q).toContain("ablageBelegen");
+  });
+});
+
+/* --------------------------------------------------------------------------
+   Review W14 zu 06d9d44d (Koordination 2026-12-03):
+     M-1  `gewechselt: true` nur, wenn der Wechsel wirklich galt. Scheitert das Beenden der Sitzungen VOR dem Wechsel,
+          ist nichts gewechselt — die Antwort darf es nicht behaupten (sonst meldet die Oberfläche „Gerät gewechselt“).
+     L-5  Die Doku zeigt keinen Pfeffer inline (Shell-History); Werte kommen aus der .env (`node --env-file=…`).
+     L-6  Werkzeug: gesperrter Platzhalter ohne Pflicht im Buch → verweigern; aktiver Faktor ohne Pflicht → die Pflicht
+          VOR dem Schreiben nachtragen (sonst nichts geändert).
+     L-7  Werkzeug: scheitert die Protokollzeile, geht das Geheimnis nicht verloren (Warnung, Ausgabe bleibt).
+   -------------------------------------------------------------------------- */
+describe("Review W14 zu 06d9d44d: M-1, L-5, L-6, L-7", () => {
+  /** @type {any} */ let W;
+  /** @type {any} */ let KA;
+  beforeAll(async () => {
+    W = await import("../werkzeug/kontofaktor-uebergeben.mjs");
+    KA = await import("../server/lib/accountanmeldung.mjs");
+  });
+  const lauf = (argv, o) => W.ausfuehren(argv, { ...process.env }, o);
+  const fKey = async (accountId) => `zweifaktor:${(await import("../server/lib/kontofaktor.mjs")).kontoFaktorId(accountId)}`;
+  const wechselBegonnen = async (K, F) => {
+    weiter();
+    const b = await anfrage({ rumpf: { email: K.email, passwort: GUT, zweifaktorAktion: "wechsel-beginnen", zweifaktor: totp(F.geheimnis) } });
+    expect(b.status, b.text).toBe(200);
+    weiter();
+    return b.daten.geheimnis;
+  };
+  /** Ablage der Kontositzungen, deren `list` beim n-ten Aufruf (und danach) scheitert. */
+  const ablageScheitertAb = (n) => {
+    let aufrufe = 0;
+    return { list: async () => { if (++aufrufe >= n) throw new Error("Ablage nicht lesbar"); return { blobs: [] }; },
+      get: async () => null, delete: async () => {}, setJSON: async () => {} };
+  };
+
+  it("M-1 (Handler): Sitzungen VOR dem Wechsel nicht beendbar → 503 ohne `gewechselt`; der alte Faktor gilt, der Wechsel bleibt offen", async () => {
+    const K = await mitErsteinrichtung("m1-handler");
+    const F = await faktorEinrichten(K);
+    const neu = await wechselBegonnen(K, F);
+    const { rename, writeFile, rm: entfernen } = await import("node:fs/promises");
+    const ordner = path.join(wurzel, "centric-accountsitzungen");
+    await rename(ordner, `${ordner}.weg`).catch(() => {});
+    await writeFile(ordner, "kein Ordner");   // readdir scheitert (ENOTDIR): ueberallAbmelden meldet fehler
+    let r;
+    try {
+      r = await anfrage({ rumpf: { email: K.email, passwort: GUT, zweifaktorAktion: "wechsel-bestaetigen", zweifaktor: totp(neu) } });
+    } finally {
+      await entfernen(ordner, { force: true });
+      await rename(`${ordner}.weg`, ordner).catch(() => {});
+    }
+    expect(r.status, r.text).toBe(503);
+    expect(r.daten.gewechselt).toBeUndefined();
+    expect(r.daten.wiederherstellung).toBeUndefined();
+    /* Nichts gewechselt: das alte Gerät meldet an, und der offene Wechsel lässt sich danach regulär bestätigen. */
+    weiter();
+    await angemeldet(K.email, { zweifaktor: totp(F.geheimnis) });
+    weiter();
+    const ok = await anfrage({ rumpf: { email: K.email, passwort: GUT, zweifaktorAktion: "wechsel-bestaetigen", zweifaktor: totp(neu) } });
+    expect(ok.status, ok.text).toBe(200);
+    expect(ok.daten.gewechselt).toBe(true);
+  });
+
+  it("M-1 (Bibliothek): `gewechselt` nur nach dem Wechsel; davor dieselbe Absage ohne die Marke", async () => {
+    const K = await mitErsteinrichtung("m1-lib");
+    const F = await faktorEinrichten(K);
+    const neu = await wechselBegonnen(K, F);
+    const vorher = await KA.kontoFaktorAktion(laden(), { email: K.email, passwort: GUT, aktion: "wechsel-bestaetigen",
+      zweifaktor: totp(neu), sitzungsAblage: ablageScheitertAb(1) });
+    expect([vorher.ok, vorher.grund, vorher.gewechselt]).toEqual([false, "sitzungen", undefined]);
+    weiter();
+    const danach = await KA.kontoFaktorAktion(laden(), { email: K.email, passwort: GUT, aktion: "wechsel-bestaetigen",
+      zweifaktor: totp(neu), sitzungsAblage: ablageScheitertAb(2) });
+    expect([danach.ok, danach.grund, danach.gewechselt]).toEqual([false, "sitzungen", true]);
+    const s = readFileSync(new URL("../server/funktionen/anmeldung.mjs", import.meta.url), "utf8");
+    expect(s).toContain("...(e.gewechselt === true ? { gewechselt: true } : {})");
+    expect(s).not.toContain('zweifaktorAktion === "wechsel-bestaetigen" ? { gewechselt: true }');
+  });
+
+  it("L-6: gesperrter Platzhalter OHNE Pflicht im Buch → verweigert, nichts geändert", async () => {
+    const K = await mitErsteinrichtung("l6-sperre");   // kein Faktor eingerichtet: keine Pflicht im Buch
+    const { sperrFaktor } = await import("../server/lib/kontowiderrufbuch.mjs");
+    const platz = sperrFaktor(new Date().toISOString());
+    await laden().setJSON(await fKey(K.accountId), platz);
+    const r = await lauf(["--email", K.email, "--ja"]);
+    expect(r.ok).toBe(false);
+    expect(r.text).toMatch(/Platzhalter/);
+    expect(r.text).toMatch(/Nichts geändert/);
+    expect(await laden().get(await fKey(K.accountId), { type: "json" })).toEqual(platz);
+  });
+
+  it("L-6: aktiver Faktor ohne Pflicht im Buch → Pflicht zuerst nachgetragen, dann übergeben", async () => {
+    const Q = await mitErsteinrichtung("l6-quelle");
+    await faktorEinrichten(Q);
+    const K = await mitErsteinrichtung("l6-ziel");     // ohne Pflicht im Buch
+    const B = await import("../server/lib/kontowiderrufbuch.mjs");
+    const KF = await import("../server/lib/kontofaktor.mjs");
+    await laden().setJSON(await fKey(K.accountId), await laden().get(await fKey(Q.accountId), { type: "json" }));
+    expect((await KF.kontoFaktorStand(laden(), K.accountId)).aktiv).toBe(true);
+    expect(await B.kontoFaktorPflichtImBuch(laden(), K.accountId)).toBe(false);
+    const r = await lauf(["--email", K.email, "--ja"]);
+    expect(r.ok, r.text).toBe(true);
+    expect(r.text).toMatch(/Faktorpflicht im Konto-Widerrufbuch nachgetragen/);
+    expect(await B.kontoFaktorPflichtImBuch(laden(), K.accountId)).toBe(true);
+  });
+
+  it("L-7: scheitert die Protokollzeile, bleibt die Ausgabe (Geheimnis, Codes) mit klarer Warnung", async () => {
+    const K = await mitErsteinrichtung("l7");
+    await faktorEinrichten(K);
+    const r = await lauf(["--email", K.email, "--ja"], { protokoll: async () => { throw new Error("Spur nicht schreibbar"); } });
+    expect(r.ok, r.text).toBe(true);
+    expect(r.text).toMatch(/^ {2}[A-Z2-7]{16,}$/m);
+    expect((r.text.match(/^ {2}[A-Z0-9]{4}(?:-[A-Z0-9]{4}){3}$/mg) || []).length).toBe(10);
+    expect(r.text).toMatch(/WARNUNG: Protokollzeile nicht geschrieben/);
+    expect(r.text).not.toContain("Spur nicht schreibbar");
+  });
+
+  it("L-5: kein Pfeffer inline in Doku und Werkzeugköpfen; Werte aus der .env", () => {
+    const dateien = ["docs/BETRIEBSHANDBUCH.md", "docs/acc45/wp32d-nachweis.md", "werkzeug/kontofaktor-uebergeben.mjs",
+      "werkzeug/testbetrieb-anlegen.mjs", "werkzeug/ersteinrichtungscode-neu.mjs", "werkzeug/betreiber-2fa-zuruecksetzen.mjs",
+      "deploy/migrationsprobe-lokal.mjs"];
+    for (const d of dateien) {
+      const q = readFileSync(new URL(`../${d}`, import.meta.url), "utf8");
+      expect(q, d).not.toMatch(/CENTRIC_PFEFFER=(\.\.\.|<|…)/);
+      expect(q, d).toMatch(/--env-file=/);
+    }
   });
 });

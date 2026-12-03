@@ -485,10 +485,11 @@ async function faktorAktion(k, b, tor, { email, passwort, zweifaktor, zweifaktor
       return antwort({ ok: false, fehler: "ersteinrichtung", hinweis: e.hinweis }, 403);
     /* Befund 3: Faktor aktiv, aber nicht alles aufgeräumt — keine Sitzung, das Cookie dieses Geräts weg. */
     /* Review W14 L-4: Beim Gerätewechsel gilt das neue Gerät dann schon — `gewechselt: true`, damit die Oberfläche
-       nicht im Wechsel stehen bleibt (keine Codes, neu anmelden, dann WR-2). */
+       nicht im Wechsel stehen bleibt (keine Codes, neu anmelden, dann WR-2). Review W14 M-1: nur, wenn die Bibliothek
+       es sagt — scheitert das Beenden der Sitzungen VOR dem Wechsel, ist nichts gewechselt. */
     if (g === "sitzungen")
       return antwort({ ok: false, fehler: "nicht-moeglich", zweifaktor: "nicht-pruefbar", hinweis: e.hinweis,
-        ...(zweifaktorAktion === "wechsel-bestaetigen" ? { gewechselt: true } : {}) }, 503,
+        ...(e.gewechselt === true ? { gewechselt: true } : {}) }, 503,
         { "set-cookie": keksWeg() });
     if (g.startsWith("faktor-") && !(g in AKTION_STATUS))
       return antwort({ ok: false, fehler: "nicht-moeglich", zweifaktor: "nicht-pruefbar", hinweis: e.hinweis }, 503);

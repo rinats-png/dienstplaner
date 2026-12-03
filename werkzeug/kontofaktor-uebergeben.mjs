@@ -28,12 +28,18 @@
    Eine Protokollzeile (anmelden-konto, „Konto-Faktor · offline übergeben“)
    ohne Geheimnis, Code oder Adresse.
 
-   Aufruf (Server vorher stoppen — die Ablage gehört nur einem Prozess):
+   Aufruf (Server vorher stoppen — die Ablage gehört nur einem Prozess). Den
+   Pfeffer nie in die Befehlszeile schreiben (Shell-History, Prozessliste):
+   er kommt aus der .env des Betriebs; die Pfade davor gelten vorrangig.
 
      docker compose -f deploy/compose.yml stop centric-dp-web
-     CENTRIC_DATEN=/pfad/zu/data CENTRIC_ZUSTAND=/pfad/zu/zustand CENTRIC_PFEFFER=... \
-       node werkzeug/kontofaktor-uebergeben.mjs --email adresse@example.org --ja
+     CENTRIC_DATEN=/pfad/zu/data CENTRIC_ZUSTAND=/pfad/zu/zustand \
+       node --env-file=/opt/apps/centric-dienstplanung/.env \
+       werkzeug/kontofaktor-uebergeben.mjs --email adresse@example.org --ja
      docker compose -f deploy/compose.yml start centric-dp-web
+
+   (Ohne --env-file: `set -a; . ./.env; set +a` in einer Subshell, danach
+   die Pfade setzen.)
 
    Ausgang: 0 = übergeben, 1 = Fehler/abgelehnt (nichts geändert, außer die
    Meldung sagt es).
@@ -55,9 +61,10 @@ const vierer = (s) => String(s || "").replace(/(.{4})/g, "$1 ").trim();
 /**
  * Das Werkzeug als Funktion (für die Prüfung). Die Ausgabe steht im Ergebnis, sonst nirgends.
  * @param {string[]} argv @param {NodeJS.ProcessEnv} [env]
+ * @param {{protokoll?: Function}} [o] nur für die Prüfung: Ersatz für die Protokollzeile (L-7)
  * @returns {Promise<{ok: boolean, text: string}>}
  */
-export async function ausfuehren(argv, env = process.env) {
+export async function ausfuehren(argv, env = process.env, o = {}) {
   const nein = (text) => ({ ok: false, text: `FEHLER: ${text}\n` });
   if (!argv.includes("--ja")) return nein("Zur Sicherheit ist --ja nötig. Lies den Kopf dieser Datei.");
   const email = wert(argv, "--email");
@@ -73,9 +80,9 @@ export async function ausfuehren(argv, env = process.env) {
     const { getStore } = await imp("server/lib/ablage.mjs");
     const { accountLesenPerMail, accountLesenPerId, accountAendern } = await imp("server/lib/accounts.mjs");
     const { kontoFaktorStand, kontoFaktorUebergeben } = await imp("server/lib/kontofaktor.mjs");
-    const { kontoFaktorPflichtImBuch } = await imp("server/lib/kontowiderrufbuch.mjs");
+    const { kontoFaktorPflichtImBuch, kontoFaktorPflichtVermerken } = await imp("server/lib/kontowiderrufbuch.mjs");
     const { ueberallAbmelden } = await imp("server/lib/accountanmeldung.mjs");
-    const { protokoll } = await imp("server/lib/schutz.mjs");
+    const protokoll = typeof o.protokoll === "function" ? o.protokoll : (await imp("server/lib/schutz.mjs")).protokoll;
     const store = getStore({ name: "centric", consistency: "strong" });
 
     const konto = await accountLesenPerMail(store, email);
@@ -88,6 +95,21 @@ export async function ausfuehren(argv, env = process.env) {
     if (!stand.aktiv && !pflicht)
       return nein("Für dieses Konto ist kein zweiter Faktor eingerichtet. Dafür gilt der Ersteinrichtungscode "
         + "(Organisationsleitung bzw. werkzeug/ersteinrichtungscode-neu.mjs), nicht dieses Werkzeug. Nichts geändert.");
+    /* Review W14 L-6: Den gesperrten Platzhalter (BE-2 A1) gibt es nur für einen Faktor, der laut Buch Pflicht ist.
+       Ohne diesen Eintrag ist der Zustand widersprüchlich — erst klären (BEREITSTELLUNG.md §5.4), nicht überschreiben. */
+    if (stand.ruecksprungSperre && !pflicht)
+      return nein("Gesperrter Platzhalter ohne Faktorpflicht im Konto-Widerrufbuch — Zustand widersprüchlich, erst "
+        + "klären (BEREITSTELLUNG.md §5.4). Nichts geändert.");
+    /* L-6: Ein aktiver Faktor ohne Pflicht im Buch (Nachtrag offen): die Pflicht VOR dem Schreiben nachtragen, damit
+       der übergebene Faktor nach einem Rücksprung nicht wegfallen kann. Gelingt das nicht, wird nichts geändert. */
+    let nachgetragen = false;
+    if (!pflicht) {
+      const v = await kontoFaktorPflichtVermerken(store, konto.id).catch(() => ({ geschrieben: false }));
+      if (!v.geschrieben)
+        return nein("Die Faktorpflicht ließ sich nicht ins Konto-Widerrufbuch schreiben (als Nachtrag vorgemerkt). "
+          + "Nichts am Faktor geändert.");
+      nachgetragen = true;
+    }
 
     const vorher = await ueberallAbmelden(konto.id).catch(() => ({ beendet: 0, fehler: 1 }));
     if (vorher.fehler) return nein("Die Sitzungen des Kontos ließen sich nicht beenden. Nichts am Faktor geändert.");
@@ -97,11 +119,19 @@ export async function ausfuehren(argv, env = process.env) {
     const epoche = k ? await accountAendern(store, konto.id, { epoche: (Number(k.epoche) || 1) + 1 }) : null;
     const danach = await ueberallAbmelden(konto.id).catch(() => ({ beendet: 0, fehler: 1 }));
     const kennung = createHash("sha256").update(`kontofaktor-uebergabe:${konto.id}`).digest("hex").slice(0, 16);
-    await protokoll("anmelden-konto", kennung, "erfolg",
-      `Konto-Faktor · offline übergeben (Werkzeug) · ${vorher.beendet + danach.beendet} Sitzungen beendet`);
+    /* Review W14 L-7: Der Faktor ist schon geschrieben — scheitert die Protokollzeile, darf das Geheimnis nicht
+       verloren gehen (sonst wäre das Konto ohne Weg). Nur warnen; die Ursache bleibt außerhalb der Ausgabe. */
+    let protokolliert = true;
+    try {
+      await protokoll("anmelden-konto", kennung, "erfolg",
+        `Konto-Faktor · offline übergeben (Werkzeug) · ${vorher.beendet + danach.beendet} Sitzungen beendet`);
+    } catch { protokolliert = false; }
     const { geheimnis, otpauth, wiederherstellung } = /** @type {any} */ (r);
     return { ok: true, text: [
       "Neuer zweiter Faktor für das Konto geschrieben (aktiv, „übergeben“).",
+      ...(nachgetragen ? ["Faktorpflicht im Konto-Widerrufbuch nachgetragen (sie fehlte)."] : []),
+      ...(protokolliert ? [] : ["WARNUNG: Protokollzeile nicht geschrieben — Vorgang außerhalb der Anwendung festhalten "
+        + "(Datum, Prüfweg, Prüfender); der Faktor gilt trotzdem."]),
       `Sitzungen beendet: ${vorher.beendet + danach.beendet}${epoche && epoche.ok ? "" : " — WARNUNG: Epoche nicht erhöht"}`
         + `${danach.fehler ? " — WARNUNG: nicht alle Sitzungen beendet" : ""}`,
       "",

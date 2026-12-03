@@ -31,8 +31,12 @@
    Aufruf (Server vorher stoppen — die Ablage gehört nur einem Prozess):
 
      docker compose -f deploy/compose.yml stop centric-dp-web
-     CENTRIC_DATEN=/pfad/zu/data CENTRIC_PFEFFER=... \
-       node werkzeug/ersteinrichtungscode-neu.mjs --email adresse@example.org [--raum t-…] --ja
+     CENTRIC_DATEN=/pfad/zu/data \
+       node --env-file=/opt/apps/centric-dienstplanung/.env \
+       werkzeug/ersteinrichtungscode-neu.mjs --email adresse@example.org [--raum t-…] --ja
+
+   Der Pfeffer kommt aus der .env, nie aus der Befehlszeile (Shell-History,
+   Prozessliste); der Pfad davor gilt vorrangig.
      docker compose -f deploy/compose.yml start centric-dp-web
 
    Ausgang: 0 = Code ausgestellt, 1 = Fehler/abgelehnt.

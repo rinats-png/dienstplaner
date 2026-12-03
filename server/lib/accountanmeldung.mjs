@@ -413,7 +413,7 @@ export const HINWEIS_NEU_NUR_TOTP =
  * @param {{email?: unknown, passwort?: unknown, aktion?: unknown, zweifaktor?: unknown,
  *   ersteinrichtungscode?: unknown, faktorTor?: (FaktorTor|null), sitzungsAblage?: (object|null)}} o
  * @returns {Promise<{ok: true, daten: Record<string, unknown>, sitzungenBeendet?: number}
- *   |{ok: false, grund: string, hinweis: string, wartet?: number}>}
+ *   |{ok: false, grund: string, hinweis: string, wartet?: number, gewechselt?: boolean}>}
  */
 export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifaktor,
   ersteinrichtungscode = undefined, faktorTor = null, sitzungsAblage = null } = {}) {
@@ -532,8 +532,9 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
       return !!(x && x.ok);
     })().catch(() => false);
     const danach = await ueberallAbmelden(id, { sitzungsAblage }).catch(() => ({ beendet: 0, fehler: 1 }));
-    /* L-13: Der Wechsel gilt schon — die Antwort muss das sagen, auch ohne die neuen Codes. */
-    if (!neueEpoche || danach.fehler) return nein("sitzungen", HINWEIS_WECHSEL_NEU_ANMELDEN);
+    /* L-13: Der Wechsel gilt schon — die Antwort muss das sagen, auch ohne die neuen Codes. Review W14 M-1: nur HIER
+       trägt die Absage `gewechselt`; „sitzungen“ vor dem Wechsel (oben) heißt: nichts gewechselt. */
+    if (!neueEpoche || danach.fehler) return { ...nein("sitzungen", HINWEIS_WECHSEL_NEU_ANMELDEN), gewechselt: true };
     return { ok: true, sitzungenBeendet: vorher.beendet + danach.beendet,
       daten: { aktiv: true, gewechselt: true, wiederherstellung: /** @type {any} */ (r).wiederherstellung,
         hinweis: "Das neue Gerät ist eingerichtet; das alte gilt nicht mehr. Neue Wiederherstellungscodes erscheinen "

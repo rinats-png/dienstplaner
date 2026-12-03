@@ -303,9 +303,15 @@ keine Sitzung, nur den Gerätewechsel. Erst der Wechsel erzeugt ein Geheimnis, d
 2. **Server stoppen** und das Werkzeug aufrufen (nur mit Serverzugang; ohne `--ja` geschieht nichts):
 
        docker compose -f deploy/compose.yml stop centric-dp-web
-       CENTRIC_DATEN=/pfad/zu/data CENTRIC_ZUSTAND=/pfad/zu/zustand CENTRIC_PFEFFER=... \
-         node werkzeug/kontofaktor-uebergeben.mjs --email adresse@example.org --ja
+       CENTRIC_DATEN=/pfad/zu/data CENTRIC_ZUSTAND=/pfad/zu/zustand \
+         node --env-file=/opt/apps/centric-dienstplanung/.env \
+         werkzeug/kontofaktor-uebergeben.mjs --email adresse@example.org --ja
        docker compose -f deploy/compose.yml start centric-dp-web
+
+   Den Pfeffer nie in die Befehlszeile schreiben (Shell-History, Prozessliste): `--env-file` liest ihn aus der `.env`;
+   die vorangestellten Pfade gelten vorrangig. Ohne `--env-file`: `set -a; . ./.env; set +a` in einer Subshell. Das
+   gilt für alle Werkzeuge, die den Pfeffer brauchen (`ersteinrichtungscode-neu`, `testbetrieb-anlegen`,
+   `betreiber-2fa-zuruecksetzen`).
 
    Wirkung: alle Sitzungen des Kontos enden, die Epoche steigt, der alte Faktor samt Codes gilt nicht mehr. Geheimnis
    und zehn Wiederherstellungscodes stehen **einmal** auf dem Terminal, nicht in einer Datei und nicht im Protokoll.
