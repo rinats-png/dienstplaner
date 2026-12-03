@@ -348,12 +348,33 @@ describe("Die Eingabeprüfung", () => {
       .toBe("a@b");
   });
 
-  it("antwortet auf einen unlesbaren Rumpf mit 500", async () => {
-    /* Heutiges Verhalten: Das Auspacken wirft, und der Sammelfang meldet
-       einen Serverfehler — nicht 400. */
-    const e = await anfrage({}, { rohRumpf: "{kein json" });
-    expect(e.status).toBe(500);
-    expect(e.daten.fehler).toMatch(/nicht geklappt/);
+  it("antwortet auf einen unlesbaren Rumpf mit 400 und verständlicher Meldung, nicht mit 500", async () => {
+    /* Bis 2026-12-03 warf das Auspacken, und der Sammelfang meldete 500 (Befund W1-1). Ein kaputter Rumpf ist ein
+       Fehler des Aufrufers: 400 mit Meldung, kein Raum, kein Konto. */
+    const vorher = (await laden().list({ prefix: "konto:" })).blobs.length;
+    const kaputt = await anfrage({}, { rohRumpf: "{kein json" });
+    expect(kaputt.status).toBe(400);
+    expect(kaputt.daten.fehler).toMatch(/kein gültiges JSON/);
+    for (const roh of ["null", "[]", "42", "\"text\""]) {
+      const e = await anfrage({}, { rohRumpf: roh });
+      expect(e.status, roh).toBe(400);
+      expect(e.daten.fehler, roh).toMatch(/JSON-Objekt/);
+    }
+    expect((await laden().list({ prefix: "konto:" })).blobs.length).toBe(vorher);
+  });
+
+  it("antwortet auf einen leeren Rumpf mit 400 (fehlender Betriebsname), nicht mit 500", async () => {
+    const e = await anfrage({}, { rohRumpf: "" });
+    expect(e.status).toBe(400);
+    expect(e.daten.fehler).toMatch(/Betriebsnamen/);
+  });
+
+  it("zählt einen kaputten Rumpf weiter in der Bremse (die Prüfung steht vor dem Auspacken)", async () => {
+    const herkunft = eigeneHerkunft();
+    const status = [];
+    for (let i = 0; i < 4; i++) status.push((await anfrage({}, { rohRumpf: "{kaputt", herkunft })).status);
+    expect(status.slice(0, 3)).toEqual([400, 400, 400]);
+    expect(status[3]).toBe(429);
   });
 });
 
