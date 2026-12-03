@@ -5,7 +5,7 @@
    App.jsx setzt diesen Text als letzten Teil von bauStyles(), nach gestaltStil, der V4-Schicht und geraeteStil. Er
    ändert nur die Anordnung und Gewichtung des Rahmens:
      - Kopfzeile ohne Trennlinie, Bereichspillen mittig in einer Kachel, aktiver Bereich gefüllt;
-     - Suche, Rückgängig und Mitteilungen als runde Knöpfe;
+     - Suche und Mitteilungen als runde Knöpfe (Rückgängig und Ansicht stehen im Kontomenü, rahmen.jsx);
      - Unterreiter als Textpillen, der aktive auf der Kachelfläche;
      - Telefon: schwebende Reiterleiste, aktiver Reiter gefüllt.
 
@@ -71,5 +71,11 @@ export const rahmenStil = () => `
 .m-tabs button.on{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift); box-shadow:none;}
 .m-schale{padding-bottom:calc(72px + 40px + env(safe-area-inset-bottom));}
 html:has(.m-tabs){scroll-padding-bottom:calc(100px + env(safe-area-inset-bottom));}
+
+/* ---------------------------- Seitenkopf ------------------------------- */
+/* Referenz: über der Seitenüberschrift steht keine Rubrik („PLANUNG“, „PERSONAL“ …) — der Bereich steht schon in der
+   Pille und im Unterreiter. Ausgeblendet wird nur die Rubrik, die H1 (ui/bausteine.jsx) unmittelbar vor h1.titel setzt;
+   Rubriken in Karten und Menüs bleiben. Größe und Gewicht der Überschrift setzt W4 (src/v4/app-stil.js, bis 32 px). */
+.rubrik:has(+ h1.titel){display:none;}
 ${startStil()}
 `;

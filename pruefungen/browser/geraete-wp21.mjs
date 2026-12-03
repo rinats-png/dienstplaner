@@ -123,7 +123,7 @@ try {
         const z = { rolle: r, aufgabe: titel, vp: `${vp.w}x${vp.h}` };
         try {
           if (a.tab) {
-            await pg.locator(`.m-tabs button:has-text("${a.tab}")`).first().click({ timeout: 4000 }); await pg.waitForTimeout(600);
+            await pg.locator(".m-tabs").getByRole("button", { name: a.tab }).first().click({ timeout: 4000 }); await pg.waitForTimeout(600);   // Name statt Text: „Mein Plan“ ist aria-label
             if (a.knopf) { await pg.getByRole("button", { name: a.knopf }).locator("visible=true").first().click({ timeout: 4000 }); await pg.waitForTimeout(600); }
           } else {
             if (vp.w <= 1024) { const m = pg.locator(".kopf-menue:visible").first(); if (await m.count() && (await pg.locator(".seitenleiste.offen").count()) === 0) { await m.click({ timeout: 3000 }); await pg.waitForTimeout(300); } }

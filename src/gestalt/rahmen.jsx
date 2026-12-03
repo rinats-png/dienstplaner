@@ -10,8 +10,8 @@ import { SEITENLEISTE_ID } from "../ui/geraete.js";
 
    Ab 1025 Pixeln Breite ersetzt dieser Kopf die dunkle Seitenleiste:
 
-     Kopfzeile (64)   Marke · Betrieb · sechs Bereiche · Suche · Rückgängig ·
-                      Postfach · Ansicht-Menü · Konto-Menü
+     Kopfzeile (64)   Marke · Betrieb · sechs Bereiche · Suche · Postfach ·
+                      Konto-Menü (darin Rückgängig und Ansicht)
      Unterleiste (48) die Ansichten des gewählten Bereichs, nur Text
 
    Darunter (≤ 1024) bleibt die bestehende Seitenleiste als Schublade; ihr
@@ -69,7 +69,7 @@ export function Kopfblock({
   onAnsicht, onSuche, onZurueck, onPostfach, onDrawer, drawerOffen, onAbmelden, telefonansicht,
 }) {
   const [offen, setOffen] = useState(null);           // null | "ansicht" | "konto"
-  const ansichtKnopf = useRef(null), kontoKnopf = useRef(null);
+  const kontoKnopf = useRef(null);
   const leiste = useRef(null);
   const letzte = useRef({});                           // zuletzt besuchte Ansicht je Bereich
 
@@ -132,14 +132,6 @@ export function Kopfblock({
             <Icon n="suche" size={16} /><span>Suchen …</span><kbd>Strg K</kbd>
           </button>)}
 
-        {/* Auf dem Telefon treten diese Werkzeuge ab — sie schoben die Kopfleiste
-            über die Gerätebreite hinaus. Suche, Postfach und Konto bleiben. */}
-        <div className="kopf-werkzeuge" style={{ display: "contents" }}>
-          {!istBetreiber && (
-            <button type="button" className="ikn" onClick={onZurueck} aria-label="Rückgängig"
-              title="Letzte Änderung zurücknehmen"><Icon n="rueckgaengig" size={18} /></button>)}
-        </div>
-
         {!istBetreiber && (
           <button type="button" className="ikn" onClick={onPostfach} title="Mitteilungen" style={{ position: "relative" }}
             aria-label={`Mitteilungen${ungelesen ? `, ${ungelesen} ungelesen` : ""}`}>
@@ -150,49 +142,42 @@ export function Kopfblock({
         {telefonansicht && (
           <button type="button" className="btn btn-sm btn-quiet" onClick={telefonansicht}>Telefonansicht</button>)}
 
-        <div className="kopf-werkzeuge" style={{ display: "contents" }}>
-          <div style={{ position: "relative" }}>
-            <button type="button" ref={ansichtKnopf} className="ansichtknopf" aria-haspopup="dialog"
-              aria-expanded={offen === "ansicht"} onClick={() => setOffen(offen === "ansicht" ? null : "ansicht")}
-              title="Dichte, Fokus, Feldmodus und Erscheinungsbild">
-              Ansicht <Icon n={offen === "ansicht" ? "chevron-oben" : "chevron-unten"} size={14} strokeWidth={2} />
-            </button>
-            <Menue offen={offen === "ansicht"} onSchliessen={() => setOffen(null)} ausloeser={ansichtKnopf}
-              label="Ansicht" breite={352}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px 4px" }}>
-                <div style={{ fontSize: 15, fontWeight: 650 }}>Ansicht</div>
-                <button type="button" className="ikn ikn-klein" aria-label="Schließen"
-                  onClick={() => { setOffen(null); if (ansichtKnopf.current) ansichtKnopf.current.focus(); }}>
-                  <Icon n="x" size={16} /></button>
-              </div>
-              <div className="rubrik" style={{ padding: "10px 12px 6px" }}>Dichte</div>
-              <div style={{ padding: "0 12px 10px" }}>
-                <Umschalter wert={dicht ? "kompakt" : "komfortabel"} label="Dichte"
-                  onWahl={(v) => onDicht(v === "kompakt")}
-                  optionen={[["komfortabel", "Komfortabel"], ["kompakt", "Kompakt"]]} />
-              </div>
-              <div className="menue-trenner" />
-              <Zeile titel="Fokus" text="Blendet die Navigation aus, für maximale Breite.">
-                <Schalt an={fokus} onWahl={onFokus} label="Fokus" /></Zeile>
-              {onFeldmodus && (<>
-                <div className="menue-trenner" />
-                <Zeile titel="Feldmodus" text="Größere Schrift und maximaler Kontrast.">
-                  <Schalt an={feldmodus} onWahl={onFeldmodus} label="Feldmodus" /></Zeile></>)}
-              {onThema && (<>
-                <div className="menue-trenner" />
-                <div className="rubrik" style={{ padding: "10px 12px 6px" }}>Erscheinungsbild</div>
-                <div style={{ padding: "0 12px 8px" }}>
-                  <Umschalter wert={thema || "auto"} label="Erscheinungsbild" onWahl={onThema}
-                    optionen={[["hell", "Hell"], ["dunkel", "Dunkel"], ["auto", "Wie das Gerät"]]} />
-                </div></>)}
-            </Menue>
-          </div>
-        </div>
-
+        {/* Referenz: rechts nur Suche, Glocke und Konto. Rückgängig und Ansicht (Dichte, Fokus, Feldmodus,
+            Erscheinungsbild) liegen im Konto-Menü; das Ansicht-Feld öffnet am Konto-Knopf. Vorher fehlten beide auf dem
+            Telefon ganz (die Werkzeuggruppe war dort ausgeblendet). */}
         <div style={{ position: "relative" }}>
           <button type="button" ref={kontoKnopf} className="avatarknopf" aria-haspopup="menu"
-            aria-expanded={offen === "konto"} aria-label={`${konto.kurz}, Konto ${konto.name}`}
-            onClick={() => setOffen(offen === "konto" ? null : "konto")}>{konto.kurz}</button>
+            aria-expanded={!!offen} aria-label={`${konto.kurz}, Konto ${konto.name}`}
+            onClick={() => setOffen(offen ? null : "konto")}>{konto.kurz}</button>
+          <Menue offen={offen === "ansicht"} onSchliessen={() => setOffen(null)} ausloeser={kontoKnopf}
+            label="Ansicht" breite={352}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px 4px" }}>
+              <div style={{ fontSize: 15, fontWeight: 650 }}>Ansicht</div>
+              <button type="button" className="ikn ikn-klein" aria-label="Schließen"
+                onClick={() => { setOffen(null); if (kontoKnopf.current) kontoKnopf.current.focus(); }}>
+                <Icon n="x" size={16} /></button>
+            </div>
+            <div className="rubrik" style={{ padding: "10px 12px 6px" }}>Dichte</div>
+            <div style={{ padding: "0 12px 10px" }}>
+              <Umschalter wert={dicht ? "kompakt" : "komfortabel"} label="Dichte"
+                onWahl={(v) => onDicht(v === "kompakt")}
+                optionen={[["komfortabel", "Komfortabel"], ["kompakt", "Kompakt"]]} />
+            </div>
+            <div className="menue-trenner" />
+            <Zeile titel="Fokus" text="Blendet die Navigation aus, für maximale Breite.">
+              <Schalt an={fokus} onWahl={onFokus} label="Fokus" /></Zeile>
+            {onFeldmodus && (<>
+              <div className="menue-trenner" />
+              <Zeile titel="Feldmodus" text="Größere Schrift und maximaler Kontrast.">
+                <Schalt an={feldmodus} onWahl={onFeldmodus} label="Feldmodus" /></Zeile></>)}
+            {onThema && (<>
+              <div className="menue-trenner" />
+              <div className="rubrik" style={{ padding: "10px 12px 6px" }}>Erscheinungsbild</div>
+              <div style={{ padding: "0 12px 8px" }}>
+                <Umschalter wert={thema || "auto"} label="Erscheinungsbild" onWahl={onThema}
+                  optionen={[["hell", "Hell"], ["dunkel", "Dunkel"], ["auto", "Wie das Gerät"]]} />
+              </div></>)}
+          </Menue>
           <Menue offen={offen === "konto"} onSchliessen={() => setOffen(null)} ausloeser={kontoKnopf}
             label="Konto" rolle="menu" breite={296}>
             <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px 12px" }}>
@@ -204,6 +189,11 @@ export function Kopfblock({
               </div>
             </div>
             <div className="menue-trenner" />
+            {!istBetreiber && (
+              <button type="button" role="menuitem" className="menue-punkt" onClick={() => { setOffen(null); onZurueck(); }}>
+                <span className="icon"><Icon n="rueckgaengig" size={18} /></span>Rückgängig</button>)}
+            <button type="button" role="menuitem" className="menue-punkt" aria-haspopup="dialog" onClick={() => setOffen("ansicht")}>
+              <span className="icon"><Icon n="regler" size={18} /></span>Ansicht</button>
             {!istBetreiber && (<>
               <button type="button" role="menuitem" className="menue-punkt" onClick={() => zu("einstellungen")}>
                 <span className="icon"><Icon n="zahnrad" size={18} /></span>Einstellungen</button>
