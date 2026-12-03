@@ -313,8 +313,12 @@ async function importBlatt(p, ansicht, k) {
    berechneten Radius von Blatt und Griff und den Fokus per Tab im Blatt. Escape schließt; es wird nichts geändert
    (beim Schließen setzt die Schale Mitteilungen auf gelesen, wie bei jeder Nutzung; Wegwerfdaten). */
 async function telefonBlatt(p, ansicht, k) {
-  const knopf = p.locator(".m-postknopf:visible").first();
-  if (!(await knopf.count())) { hinweis("telefon-blatt", `${ansicht}: kein Postknopf (keine Telefonschale?)`); return; }
+  /* Seit dem Rahmen-Auftrag (Referenz 43–46) ohne Kopfleiste: „Mitteilungen“ liegt im Reiter „Mehr“. */
+  const mehr = p.locator(".m-tabs").getByRole("button", { name: /^Mehr/ }).first();
+  if (!(await mehr.count())) { hinweis("telefon-blatt", `${ansicht}: kein Reiter „Mehr“ (keine Telefonschale?)`); return; }
+  await mehr.click({ timeout: 4000 }).catch(() => melde("klick", `${ansicht}: Reiter „Mehr“ scheitert`));
+  const knopf = p.getByRole("button", { name: /^Mitteilungen/ }).first();
+  if (!(await knopf.count())) { hinweis("telefon-blatt", `${ansicht}: kein Eintrag „Mitteilungen“`); return; }
   await knopf.click({ timeout: 4000 }).catch(() => melde("klick", `${ansicht}: Postknopf scheitert`));
   const blatt = p.locator('.m-blattrahmen[role=dialog][aria-label="Mitteilungen"]');
   if (!(await blatt.waitFor({ state: "visible", timeout: 5000 }).then(() => true).catch(() => false))) { melde("telefon-blatt", `${ansicht}: Blatt öffnet nicht`); return; }

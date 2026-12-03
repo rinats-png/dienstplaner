@@ -115,7 +115,7 @@ export function WachbuchEintrag({ k }) {
       h("textarea", { value: text, rows: 3, maxLength: WACHBUCH_GRENZEN.textMax, required: true, onChange: aendern(setText), style: EINGABE,
         "aria-describedby": "wachbuch-freitext-hinweis" })),
     h("p", { id: "wachbuch-freitext-hinweis", style: { margin: 0 } }, WACHBUCH_FREITEXT_HINWEIS),
-    h("p", { style: { margin: 0 } }, "Ein gespeicherter Eintrag lässt sich nicht ändern; Korrekturen als Nachtrag. Verfasser und Zeit der Erfassung setzt der Server."),
+    h("p", { style: { margin: 0 } }, "Ein gespeicherter Eintrag lässt sich nicht ändern; eine Korrektur trägst du als neuen Eintrag ein. Verfasser und Zeit der Erfassung setzt der Server."),
     h("div", null, h("button", { type: "submit", disabled: !bereit }, laeuft ? "Wird gespeichert …" : "Eintragen")),
     fehler ? h("p", { role: "alert", style: { margin: 0 } }, fehler) : null,
     meldung ? h("p", { role: "status", style: { margin: 0 } }, meldung) : null);

@@ -25,7 +25,7 @@ import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { besetzung } from "../lib/fachlogik.js";
 import { MODUL_OBERFLAECHEN } from "./index.js";
-import { arbeitsplatzModule, modulKontext } from "./zugriff.js";
+import { arbeitsplatzModule, modulKontext, sitzungsRolle } from "./zugriff.js";
 
 const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere", maxWidth: "100%" };
 const FELD = { display: "grid", gap: 4, maxWidth: "100%" };
@@ -34,6 +34,19 @@ const FELD = { display: "grid", gap: 4, maxWidth: "100%" };
 export function personenDerEinheit(personen, eigene, tag) {
   if (typeof eigene !== "string" || !eigene) return [];
   return (Array.isArray(personen) ? personen : []).filter((p) => p && String(einheitAm(p, tag) || "") === eigene);
+}
+
+/**
+ * Einleitung je Rolle (W7-4): Die Schichtverantwortung liest das Wachbuch ihrer Einheit und trägt nicht ein (WACHBUCH_EINTRAG_ROLLEN);
+ * die Bereiche pflegen Leitung und Planung (bereichSchreibenFuer „voll“). Beschäftigte sehen ihre eigenen Einträge.
+ * @param {string | null} rolle @param {readonly string[]} ids @param {any} einheit
+ */
+export function einleitung(rolle, ids, einheit) {
+  if (rolle !== "subplaner") return "Deine Einträge im Wachbuch. Eintragen kannst du, wenn du an diesem Tag auf einem Posten eingeteilt bist.";
+  const teile = einheit ? [`Einheit ${einheit.name || einheit.id}:`] : [];
+  if (ids.includes("wachbuch")) teile.push("Wachbuch-Einträge deiner Einheit (nur lesen).");
+  if (ids.includes("bereichsplan")) teile.push("Zuordnung zu den Bereichen deiner Einheit; die Bereiche pflegen Leitung und Planung.");
+  return teile.join(" ");
 }
 
 /**
@@ -60,9 +73,7 @@ export function ModulArbeitsplatz({ sitz, akt, liste = BRANCHENMODULE, ohneTitel
   const mitBereichen = ids.includes("bereichsplan");
   return h("section", { "aria-label": "Branchenmodule", style: { display: "grid", gap: 12, maxWidth: "100%" } },
     !ohneTitel && h("h2", { style: { margin: 0, fontSize: 18 } }, "Branchenmodule"),
-    h("p", { style: { margin: 0 } }, mitBereichen
-      ? `Wachbuch und Bereiche deiner Einheit${einheit ? ` (${einheit.name || einheit.id})` : ""}. Bereiche pflegt die Leitung.`
-      : "Deine Einträge im Wachbuch. Eintragen kannst du, wenn du an diesem Tag auf einem Posten eingeteilt bist."),
+    h("p", { style: { margin: 0 } }, einleitung(sitzungsRolle(sitz), ids, einheit)),
     h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
       h("label", { style: FELD }, "Tag", h("input", { type: "date", value: tag, onChange: (e) => setTag(e.target.value) })),
       mitBereichen && dienstarten.length > 0 && h("label", { style: FELD }, "Dienst",

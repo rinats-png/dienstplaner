@@ -6,7 +6,7 @@ import { positionHolen, stempelVorgang, geoPruefungAn, MARKIERUNG_TEXT, koordMit
 import { nachtschwelle, nachtAnteil, einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { verknuepfungAnwenden, reiterHoeren } from "../verknuepfung.js";
 import { pad, addDays, dow, between, dim_, dauer } from "../regelwerk.js";
-import { C, dunkelAktiv } from "../farben.js";
+import { C } from "../farben.js";
 import { klickbar, Rubrik, Schalter, Btn, Inp, Sel, Field, Seg, Pill } from "../ui/bausteine.jsx";
 import { lesbar, NUM } from "../ui/thema.js";
 import { useDialogFokus } from "../ui/dialogfokus.js";
@@ -28,15 +28,16 @@ import { darfSichBewerben, meineOffenenSchichten } from "../lib/offene-schichten
 import { CHECK_ZEITPUNKTE, checkStand } from "../lib/checklisten.js";
 import { darfSelbstEintragen, laufendeRunde, selbstplanStand } from "../lib/selbstplanung.js";
 import { NOTRUF_ARTEN } from "../lib/notrufe.js";
-import { NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt } from "../app/navigation.js";
+import { NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt, modulArbeitBeschriftung } from "../app/navigation.js";
 import { ModulArbeitsplatz } from "../module/arbeitsplatz.js";
-import { Logo } from "../ui/logo.jsx";
-import { Wortmarke } from "../marke.jsx";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
 import { Fehlerband } from "../gestalt/ansichten.jsx";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx";
 import { TelefonKopf, TelefonWoche, TelefonKacheln } from "../komponenten/telefon-heute.jsx";
+import { MehrListe } from "../komponenten/uebersichten-2.jsx";
+import { PlanWoche } from "../komponenten/uebersichten-3.jsx";
+import { planWoche, wocheAb } from "../komponenten/uebersichten-daten.js";
 
 /* „Fest eingeplant“ (WP-I7 Teil 7): sichtbarer Text, keine Aktion; nur an eigenen Einteilungen (Kennzeichen des Servers, anheftungen.jsx). */
 const MFest = () => (
@@ -259,6 +260,7 @@ export function MPlan({ sitz, akt, oeffnen }) {
   const [ym, setYm] = useState(heute().slice(0, 7));
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const [gewaehlt, setGewaehlt] = useState(null);
+  const [woche, setWoche] = useState(() => wocheAb(heute()));   // W8: Ansicht „Woche“, Blättern nach KW (Referenz 44)
   const offen = offeneErfassung(m, ich, addDays(heute(), -1));
   const frei = freigabeStand(m, ym);
 
@@ -285,7 +287,7 @@ export function MPlan({ sitz, akt, oeffnen }) {
     <div>
       <MTitel rubrik={frei ? `Freigegeben · Stand ${frei.stand}` : "Entwurf"}
         rechts={<Seg value={ansicht} onChange={setAnsicht}
-          options={[{ id: "liste", label: "Liste" }, { id: "monat", label: "Monat" }]} />}>
+          options={[{ id: "liste", label: "Liste" }, { id: "woche", label: "Woche" }, { id: "monat", label: "Monat" }]} />}>
         Mein Plan</MTitel>
 
       {/* Swipebare Schnellfilter — auf dem Telefon schneller als jedes Auswahlfeld */}
@@ -310,7 +312,10 @@ export function MPlan({ sitz, akt, oeffnen }) {
             unten="Solange offen, bleibt dein Stundenkonto eine Hochrechnung" />
         </MKarte>)}
 
-      {ansicht === "liste" ? (
+      {ansicht === "woche" ? (
+        <PlanWoche m={m} woche={planWoche(m, ich, woche)} heuteD={heute()} blaettern={(k) => setWoche(wocheAb(woche, k))}
+          waehle={(datum, t) => setGewaehlt({ datum, t })} fest={(d) => festEingeplant(m, ich.id, d)} />
+      ) : ansicht === "liste" ? (
         tage.length === 0
           ? <MKarte style={{ textAlign: "center", padding: 30 }}>
               <div style={{ fontSize: 15.5, fontWeight: 600 }}>Keine Dienste in den nächsten sechs Wochen</div>
@@ -530,49 +535,32 @@ export function MMehr({ sitz, akt, oeffnen, aufRechner }) {
           </div>))}
       </MKarte>
 
-      <MKarte style={{ padding: "4px 18px" }}>
-        {(() => {
-          const t = personTag(m, p, heute());
-          const st = t && t.dienstId ? checkStand(m, p.id, heute(), t.dienstId) : null;
-          if (!st) return null;
-          return (
-            <MZeile links="Checkliste heute"
-              rechts={st.vollstaendig ? <span style={{ color: C.ok, display: "flex" }}><Icon n="haken" size={18} strokeWidth={2.2} /></span> : `${st.fertig}/${st.gesamt}`}
-              unten={st.vollstaendig ? "alles erledigt"
-                : `noch ${st.pflichtGesamt - st.pflichtFertig} Pflichtpunkte`}
-              onClick={() => oeffnen("checkliste")} />);
-        })()}
-        {laufendeRunde(m) && (
-          <MZeile links="Selbstplanung"
-            rechts={selbstplanStand(m, laufendeRunde(m), p.id).eingetragen || undefined}
-            unten={`Bis ${fKurz(laufendeRunde(m).schliesst)} deine Dienste wählen`}
-            onClick={() => oeffnen("selbstplan")} />)}
-        <MZeile links="Offene Schichten"
-          rechts={meineOffenenSchichten(m, p.id).length || undefined}
-          unten={meineOffenenSchichten(m, p.id).length
-            ? "Dienste, die du übernehmen kannst" : "gerade nichts frei"}
-          onClick={() => oeffnen("offene")} />
-        <MZeile links="Hilfe anfordern"
-          unten="Notruf an die Schichtverantwortung"
-          onClick={() => oeffnen("notruf")} />
-        <MZeile links="Benachrichtigungen" unten="E-Mail und Gerät einstellen"
-          onClick={() => oeffnen("melden")} />
-        <MZeile links="Mitteilungen" unten={ungelesen ? `${ungelesen} ungelesen` : "keine neuen"}
-          rechts={ungelesen > 0 ? <Pill size="sm" tone="danger">{ungelesen}</Pill> : null}
-          onClick={() => oeffnen("post")} />
-        <MZeile links="Verfügbarkeit" unten="Wann kannst du arbeiten?"
-          onClick={() => akt.oeffneVerfuegbarkeit(p.id)} />
-        <MZeile links="Wunschdienste" unten="Gern oder lieber nicht"
-          onClick={() => oeffnen("wuensche")} />
-        <MZeile links="Meine Nachweise" ton={nachweise.some((x) => x.stand === "abgelaufen") ? "danger" : undefined}
-          unten={nachweise.length ? nachweise.map((x) => x.qual.name).join(", ") : "alle gültig"}
-          onClick={() => oeffnen("nachweise")} />
-        {ansichtErlaubt(sitz, "MODULARBEIT") && <MZeile links="Wachbuch" unten="Deine Einträge, Eintragen am eingeteilten Posten" onClick={() => oeffnen("module")} />}
-        <MZeile links="Schwarzes Brett" unten={`${(m.aushang || []).length} Aushänge`}
-          onClick={() => oeffnen("aushang")} />
-        <MZeile links="Kalender abonnieren" unten="Dienste im Telefonkalender"
-          onClick={() => akt.exportICS(p.id)} />
-      </MKarte>
+      <MehrListe eintraege={(() => {
+        const t = personTag(m, p, heute());
+        const st = t && t.dienstId ? checkStand(m, p.id, heute(), t.dienstId) : null;
+        const runde = laufendeRunde(m), offeneS = meineOffenenSchichten(m, p.id).length;
+        return [
+          { key: "notruf", icon: "notruf", ton: "rot", titel: "Hilfe anfordern", unten: "Notruf an die Schichtverantwortung", onClick: () => oeffnen("notruf") },
+          st && { key: "checkliste", icon: "pruefliste", ton: st.vollstaendig ? "ok" : "warn", titel: "Checkliste heute",
+            unten: st.vollstaendig ? "alles erledigt" : `noch ${st.pflichtGesamt - st.pflichtFertig} Pflichtpunkte`,
+            rechts: st.vollstaendig ? undefined : `${st.fertig}/${st.gesamt}`, onClick: () => oeffnen("checkliste") },
+          runde && { key: "selbstplan", icon: "kalender", titel: "Selbstplanung", rechts: selbstplanStand(m, runde, p.id).eingetragen || undefined,
+            unten: `Bis ${fKurz(runde.schliesst)} deine Dienste wählen`, onClick: () => oeffnen("selbstplan") },
+          { key: "offene", icon: "sonne", ton: "blau", titel: "Offene Schichten", rechts: offeneS || undefined,
+            unten: offeneS ? "Dienste, die du übernehmen kannst" : "gerade nichts frei", onClick: () => oeffnen("offene") },
+          { key: "wuensche", icon: "stern", ton: "warn", titel: "Wunschdienste", unten: "Gern oder lieber nicht", onClick: () => oeffnen("wuensche") },
+          { key: "verfuegbar", icon: "uhr", titel: "Verfügbarkeit", unten: "Wann kannst du arbeiten?", onClick: () => akt.oeffneVerfuegbarkeit(p.id) },
+          { key: "nachweise", icon: "schild", ton: nachweise.some((x) => x.stand === "abgelaufen") ? "rot" : "ok", titel: "Meine Nachweise",
+            unten: nachweise.length ? nachweise.map((x) => x.qual.name).join(", ") : "alle gültig", onClick: () => oeffnen("nachweise") },
+          ansichtErlaubt(sitz, "MODULARBEIT") && { key: "module", icon: "buch", titel: modulArbeitBeschriftung(sitz).titel,
+            unten: modulArbeitBeschriftung(sitz).unten, onClick: () => oeffnen("module") },
+          { key: "aushang", icon: "nadel", ton: "violett", titel: "Schwarzes Brett", unten: `${(m.aushang || []).length} Aushänge`, onClick: () => oeffnen("aushang") },
+          { key: "post", icon: "brief", titel: "Mitteilungen", unten: ungelesen ? `${ungelesen} ungelesen` : "keine neuen",
+            rechts: ungelesen > 0 ? <Pill size="sm" tone="danger">{ungelesen}</Pill> : undefined, onClick: () => oeffnen("post") },
+          { key: "melden", icon: "glocke", ton: "blau", titel: "Benachrichtigungen", unten: "E-Mail und Gerät einstellen", onClick: () => oeffnen("melden") },
+          { key: "ics", icon: "export", titel: "Kalender abonnieren", unten: "Dienste im Telefonkalender", onClick: () => akt.exportICS(p.id) },
+        ];
+      })()} />
 
       <MKarte style={{ padding: "4px 18px" }}>
         <MZeile links="Feldmodus" unten="Größere Schrift, maximaler Kontrast"
@@ -629,16 +617,6 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
 
   return (
     <div className="m-schale">
-      <header className="m-kopf">
-        <Logo size={24} />
-        <span className="m-wort"><Wortmarke hell={dunkelAktiv()} hoehe={12} alt="" /></span>
-        <button onClick={() => oeffnen("post")} className="m-postknopf"
-          aria-label={`Mitteilungen${ungelesen ? `, ${ungelesen} ungelesen` : ""}`}>
-          <Icon n="brief" size={19} />
-          {ungelesen > 0 && <span className="m-zahl">{ungelesen}</span>}
-        </button>
-      </header>
-
       <main style={{ padding: "20px 18px 10px" }}>
         {/* B-P2: Hinweise der Schale (Offlineleiste) über jedem Reiter, nicht nur in der Rechneransicht. */}
         {hinweise}
@@ -653,6 +631,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
           <button key={t.id} onClick={() => setTab(t.id)} className={tab === t.id ? "on" : ""}
             aria-current={tab === t.id ? "page" : undefined} aria-label={t.vor ? `${t.vor}${t.label}` : undefined}>
             <Icon n={t.icon} size={22} />{t.label}
+            {t.id === "mehr" && ungelesen > 0 && <span className="m-zahl">{" "}{ungelesen}<span className="nurLeser"> ungelesen</span></span>}
           </button>))}
       </nav>
 
@@ -670,7 +649,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
             </MKarte>))}
       </MBlatt>
 
-      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel="Wachbuch"><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>
+      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel={modulArbeitBeschriftung(sitz).titel}><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>
 
       <MBlatt offen={blatt === "checkliste"} onClose={() => setBlatt(null)} titel="Checkliste">
         {(() => {

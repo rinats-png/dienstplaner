@@ -40,12 +40,14 @@ const MINDEST = {
   "pruefung:fachpruefung": 6,
   "pruefung:g9": 6,
   "pruefung:geo": 6,
+  "pruefung:gesund": 2,   // 2026-12-03 W5 Schalterplan B8: Alarm über CENTRIC_ALARM_WEBHOOK Ende zu Ende (echter Server, lokaler HTTPS-Empfänger)
   "pruefung:hilfe-assistent": 3,
   "pruefung:imp6-mehrfachmodelle": 8,
   "pruefung:import-endpunkt": 3,
   "pruefung:import-oberflaeche": 8,   // 2026-12-03 W5: Importgrenze 10 MB vor dem Senden (I-1); Import-Recht aus einer Quelle
   "pruefung:import-parser": 2,
   "pruefung:intelligence": 2,
+  "pruefung:kalender": 3,   // 2026-12-03 W5: Exportwege (ICS RFC 5545, CSV-Zeichensatz/Dateinamen, Auskunft vom Server, Mandantengrenze)
   "pruefung:kontowiederherstellung-verlust": 5,   // 2026-12-03 W6b: Verlustbuch (O1); W6c: Benachrichtigung I.11, Faktoralter H1
   "pruefung:branchschutz": 1,
   "pruefung:mail-push-anbieter": 3,   // 2026-12-03 W5: jede Mail-Art einmal echt über einen lokalen TLS-SMTP-Empfänger (Live-Vorbereitung)
@@ -55,7 +57,7 @@ const MINDEST = {
   "pruefung:person-eintritt": 4,
   "pruefung:pwa": 3,
   "pruefung:qs-zeitbasis": 2,
-  "pruefung:querschnitt": 40,
+  "pruefung:querschnitt": 48,   // 2026-12-03 W5 (D14): Ansicht 13 Sondereinsätze nach der Referenz; Mindestwert auf den Stand gehoben (47 + 1)
   "pruefung:rechtematrix": 3,
   "pruefung:rechtstexte": 4,
   "pruefung:registrierung-http": 12,   // Registrierung, Konto-Oberfläche, Konto-Testbetrieb, zweiter Faktor, Faktor-Selbstbedienung (W5), Passwort zurücksetzen, Herunterfahren (W6b); Missbrauch Mailweg, verwalter-erneuern.py (W6d); Anspruch je Postfach, Tagesgrenze, unbestätigte Konten (W6e); zugaenge-erneuern.py gegen production (W6g); Freischalt-Prüfung und Überwachung (W6f)

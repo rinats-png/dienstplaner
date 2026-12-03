@@ -7,6 +7,7 @@ import { Icon } from "../gestalt/icons.jsx";
 import { Fortschritt, Checkliste, Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { Seitenkarte, Hinweisband } from "../gestalt/ansichten.jsx";
 import { _handbuch, handbuchAbschnitte, handbuchKapitel, handbuchLaden } from "../lib/handbuch.js";
+import { HandbuchKacheln, HandbuchForm } from "../komponenten/uebersichten-3.jsx";
 
 
 /* ==========================================================================
@@ -32,6 +33,7 @@ export function Handbuch({ sitz, akt, gehZu }) {
   const kapitel = useMemo(() => handbuchKapitel(alle, m), [alle, m]);
   const [offen, setOffen] = useState(null);
   const [suche, setSuche] = useState("");
+  const [form, setForm] = useState("kacheln");   // W8: Kapitel als Kacheln (Designreferenz 02) oder als Liste
   const gelesen = (sitz.person.handbuch || []);
 
   const treffer = useMemo(() => {
@@ -122,6 +124,7 @@ export function Handbuch({ sitz, akt, gehZu }) {
       <H1 rubrik="Hilfe"
         sub="Ein durchgehender Weg von der leeren Anwendung bis zum laufenden Betrieb — und danach ein Nachschlagewerk. Jeder Schritt nennt, woran du merkst, dass es geklappt hat."
         right={<div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <HandbuchForm wert={form} setze={setForm} />
           <Btn onClick={akt.druckeHandbuch}>Als PDF drucken</Btn>
         </div>}>
         Handbuch</H1>
@@ -143,9 +146,10 @@ export function Handbuch({ sitz, akt, gehZu }) {
           ? <Leer titel="Nichts gefunden" text="Versuch einen anderen Begriff — etwa „Ruhezeit“, „Urlaub“ oder „Zuschlag“." />
           : treffer.map((a, i) => <Abschnitt key={i} a={a} kapId={a.kapitelId} kapZiel={a.ziel} />)
       ) : (
-        <div className="handbuchraster">
+        <div className={`handbuchraster${form === "kacheln" ? " uv-hbraster" : ""}`}>
 
           {/* --------------------- Kapitelliste --------------------- */}
+          {form === "kacheln" ? <HandbuchKacheln kapitel={kapitel} offenId={k && k.id} gelesen={gelesen} waehle={setOffen} /> : (
           <Card className="kapitelliste">
             {kapitel.map((x, i) => {
               const fertig = x.abschnitte.every((a) => gelesen.includes(`${x.id}:${a.titel}`));
@@ -171,7 +175,7 @@ export function Handbuch({ sitz, akt, gehZu }) {
                   </span>
                 </button>);
             })}
-          </Card>
+          </Card>)}
 
           {/* ----------------------- Kapitel ------------------------ */}
           <div>

@@ -110,8 +110,12 @@ const NACHTRAG_FEST = [
  *  wörtlich zurück (jede genau einmal). Prüfung des Inhalts: pruefungen/modul-arbeitsplatz.test.js. */
 const NACHTRAG_WACHBUCH = [
   ['import { ModulArbeitsplatz } from "../module/arbeitsplatz.js";\n', ""],
-  ['        {ansichtErlaubt(sitz, "MODULARBEIT") && <MZeile links="Wachbuch" unten="Deine Einträge, Eintragen am eingeteilten Posten" onClick={() => oeffnen("module")} />}\n', ""],
-  ['      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel="Wachbuch"><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>\n\n', ""],
+  /* W7-Bitte (Koordinator 2026-12-03): Beschriftung aus arbeitsplatzModule (modulArbeitBeschriftung, app/navigation.js):
+     „Wachbuch“, „Bereiche“ oder „Wachbuch und Bereiche“; dafür ein Name mehr im Import der Navigation. */
+  ['import { NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt, modulArbeitBeschriftung } from "../app/navigation.js";\n',
+    'import { NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt } from "../app/navigation.js";\n'],
+  ['        {ansichtErlaubt(sitz, "MODULARBEIT") && <MZeile links={modulArbeitBeschriftung(sitz).titel} unten={modulArbeitBeschriftung(sitz).unten} onClick={() => oeffnen("module")} />}\n', ""],
+  ['      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel={modulArbeitBeschriftung(sitz).titel}><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>\n\n', ""],
 ];
 
 /** Bewusste Abweichung (W3, 2026-12-03, Auftrag des Koordinators: Telefon-Reiter nach der Designreferenz design/referenz/,
@@ -132,6 +136,21 @@ const NACHTRAG_REITER = [
      „abgeschnitten“ in e2e/v4-visuell (overflow:hidden, Inhalt breiter als 1 px). WCAG 2.5.3 bleibt erfüllt. */
   [' aria-current={tab === t.id ? "page" : undefined} aria-label={t.vor ? `${t.vor}${t.label}` : undefined}>\n',
     ' aria-current={tab === t.id ? "page" : undefined}>\n'],
+  /* Rahmen-Auftrag (W8-Bewertung, Ansicht 43–46): Die Referenz hat keine Kopfleiste mit Marke und Postknopf über den
+     Reitern; jede Seite beginnt mit ihrem Titel. Die Mitteilungen bleiben erreichbar über „Mehr“ → „Mitteilungen“ (gab es
+     schon), die Zahl der ungelesenen steht jetzt am Reiter „Mehr“ (Name aus dem Inhalt: „Mehr 2 ungelesen“). Ohne Marke
+     entfallen die Importe von Logo, Wortmarke und dunkelAktiv. Kein Radius, keine Farbe, kein Inline-Stil. */
+  ['import { C } from "../farben.js";', 'import { C, dunkelAktiv } from "../farben.js";'],
+  ['import { urlaubAntragFehler } from "../lib/antragpruefung.js";\n',
+    'import { Logo } from "../ui/logo.jsx";\nimport { Wortmarke } from "../marke.jsx";\nimport { urlaubAntragFehler } from "../lib/antragpruefung.js";\n'],
+  ['    <div className="m-schale">\n      <main ',
+    '    <div className="m-schale">\n      <header className="m-kopf">\n        <Logo size={24} />\n'
+    + '        <span className="m-wort"><Wortmarke hell={dunkelAktiv()} hoehe={12} alt="" /></span>\n'
+    + '        <button onClick={() => oeffnen("post")} className="m-postknopf"\n'
+    + '          aria-label={`Mitteilungen${ungelesen ? `, ${ungelesen} ungelesen` : ""}`}>\n'
+    + '          <Icon n="brief" size={19} />\n          {ungelesen > 0 && <span className="m-zahl">{ungelesen}</span>}\n'
+    + '        </button>\n      </header>\n\n      <main '],
+  ['            {t.id === "mehr" && ungelesen > 0 && <span className="m-zahl">{" "}{ungelesen}<span className="nurLeser"> ungelesen</span></span>}\n', ""],
 ];
 /** Bewusste Abweichung (W3, 2026-12-03, vierter Auftrag des Koordinators: Telefon-Heute nach der Designreferenz,
  *  Ansicht 43): Kopf mit Datum, Gruß und Kürzel (TelefonKopf), der Dienst des Tages als Heldenkachel (Klassen th-…, ohne
@@ -190,6 +209,35 @@ const NACHTRAG_W5_KLICK = [
   ["const w = zustellwege(p, id, SP.pushAktiv());", "const w = zustellwege(p, id);"],
 ];
 
+/** Bewusste Abweichung (W8, 2026-12-03, dritter Auftrag: Telefon „Mein Plan“ nach der Designreferenz, Ansicht 44):
+ *  dritte Ansicht „Woche“ mit Blättern nach Kalenderwoche (PlanWoche, src/komponenten/uebersichten-3.jsx); „Liste“ bleibt
+ *  Vorgabe, damit Liste, Monat und Tagblatt (pruefungen/fest-eingeplant.test.js) unverändert bleiben. Ein Zustand nach
+ *  „gewaehlt“ (Reihenfolge der Hooks bleibt), kein Radius, keine Farbe, kein Inline-Stil. Jede Stelle wird genau einmal
+ *  wörtlich zurückgenommen, vor NACHTRAG_W8_MEHR. Prüfung des Inhalts: pruefungen/w8-uebersichten-3.test.js. */
+const NACHTRAG_W8_PLAN = [
+  ["import { MehrListe } from \"../komponenten/uebersichten-2.jsx\";\nimport { PlanWoche } from \"../komponenten/uebersichten-3.jsx\";\nimport { planWoche, wocheAb } from \"../komponenten/uebersichten-daten.js\";\n",
+   "import { MehrListe } from \"../komponenten/uebersichten-2.jsx\";\n"],
+  ["  const [gewaehlt, setGewaehlt] = useState(null);\n  const [woche, setWoche] = useState(() => wocheAb(heute()));   // W8: Ansicht „Woche“, Blättern nach KW (Referenz 44)\n",
+   "  const [gewaehlt, setGewaehlt] = useState(null);\n"],
+  ["          options={[{ id: \"liste\", label: \"Liste\" }, { id: \"woche\", label: \"Woche\" }, { id: \"monat\", label: \"Monat\" }]} />}>",
+   "          options={[{ id: \"liste\", label: \"Liste\" }, { id: \"monat\", label: \"Monat\" }]} />}>"],
+  ["      {ansicht === \"woche\" ? (\n        <PlanWoche m={m} woche={planWoche(m, ich, woche)} heuteD={heute()} blaettern={(k) => setWoche(wocheAb(woche, k))}\n          waehle={(datum, t) => setGewaehlt({ datum, t })} fest={(d) => festEingeplant(m, ich.id, d)} />\n      ) : ansicht === \"liste\" ? (",
+   "      {ansicht === \"liste\" ? ("],
+];
+
+/** Bewusste Abweichung (W8, 2026-12-03, Auftrag des Koordinators: Telefon „Mehr“ nach der Designreferenz, Ansicht 46;
+ *  mit W3 abgestimmt, Kopf und Reiterleiste unberührt): Die Einträge unter „Mehr“ stehen je als eigene Karte mit Symbol
+ *  (MehrListe, src/komponenten/uebersichten-2.jsx; Aussehen nur Tokens in uebersichten-stil.js). Dieselben Ziele, Texte
+ *  und Bedingungen; kein Radius, keine Farbe. Die Rückrechnung nimmt genau diese Stellen wörtlich zurück (jede genau
+ *  einmal, sonst rot), vor NACHTRAG_WACHBUCH. Prüfung des Inhalts: pruefungen/w8-uebersichten-2.test.js.
+ *  Zusammenführung mit W3 (W7-Bitte): Titel und Unterzeile des Eintrags „module“ kommen beidseits aus
+ *  modulArbeitBeschriftung(sitz); NACHTRAG_WACHBUCH nimmt danach die MZeile mit diesem Aufruf zurück. */
+const NACHTRAG_W8_MEHR = [
+  ["import { MehrListe } from \"../komponenten/uebersichten-2.jsx\";\n", ""],
+  ["      <MehrListe eintraege={(() => {\n        const t = personTag(m, p, heute());\n        const st = t && t.dienstId ? checkStand(m, p.id, heute(), t.dienstId) : null;\n        const runde = laufendeRunde(m), offeneS = meineOffenenSchichten(m, p.id).length;\n        return [\n          { key: \"notruf\", icon: \"notruf\", ton: \"rot\", titel: \"Hilfe anfordern\", unten: \"Notruf an die Schichtverantwortung\", onClick: () => oeffnen(\"notruf\") },\n          st && { key: \"checkliste\", icon: \"pruefliste\", ton: st.vollstaendig ? \"ok\" : \"warn\", titel: \"Checkliste heute\",\n            unten: st.vollstaendig ? \"alles erledigt\" : `noch ${st.pflichtGesamt - st.pflichtFertig} Pflichtpunkte`,\n            rechts: st.vollstaendig ? undefined : `${st.fertig}/${st.gesamt}`, onClick: () => oeffnen(\"checkliste\") },\n          runde && { key: \"selbstplan\", icon: \"kalender\", titel: \"Selbstplanung\", rechts: selbstplanStand(m, runde, p.id).eingetragen || undefined,\n            unten: `Bis ${fKurz(runde.schliesst)} deine Dienste wählen`, onClick: () => oeffnen(\"selbstplan\") },\n          { key: \"offene\", icon: \"sonne\", ton: \"blau\", titel: \"Offene Schichten\", rechts: offeneS || undefined,\n            unten: offeneS ? \"Dienste, die du übernehmen kannst\" : \"gerade nichts frei\", onClick: () => oeffnen(\"offene\") },\n          { key: \"wuensche\", icon: \"stern\", ton: \"warn\", titel: \"Wunschdienste\", unten: \"Gern oder lieber nicht\", onClick: () => oeffnen(\"wuensche\") },\n          { key: \"verfuegbar\", icon: \"uhr\", titel: \"Verfügbarkeit\", unten: \"Wann kannst du arbeiten?\", onClick: () => akt.oeffneVerfuegbarkeit(p.id) },\n          { key: \"nachweise\", icon: \"schild\", ton: nachweise.some((x) => x.stand === \"abgelaufen\") ? \"rot\" : \"ok\", titel: \"Meine Nachweise\",\n            unten: nachweise.length ? nachweise.map((x) => x.qual.name).join(\", \") : \"alle gültig\", onClick: () => oeffnen(\"nachweise\") },\n          ansichtErlaubt(sitz, \"MODULARBEIT\") && { key: \"module\", icon: \"buch\", titel: modulArbeitBeschriftung(sitz).titel,\n            unten: modulArbeitBeschriftung(sitz).unten, onClick: () => oeffnen(\"module\") },\n          { key: \"aushang\", icon: \"nadel\", ton: \"violett\", titel: \"Schwarzes Brett\", unten: `${(m.aushang || []).length} Aushänge`, onClick: () => oeffnen(\"aushang\") },\n          { key: \"post\", icon: \"brief\", titel: \"Mitteilungen\", unten: ungelesen ? `${ungelesen} ungelesen` : \"keine neuen\",\n            rechts: ungelesen > 0 ? <Pill size=\"sm\" tone=\"danger\">{ungelesen}</Pill> : undefined, onClick: () => oeffnen(\"post\") },\n          { key: \"melden\", icon: \"glocke\", ton: \"blau\", titel: \"Benachrichtigungen\", unten: \"E-Mail und Gerät einstellen\", onClick: () => oeffnen(\"melden\") },\n          { key: \"ics\", icon: \"export\", titel: \"Kalender abonnieren\", unten: \"Dienste im Telefonkalender\", onClick: () => akt.exportICS(p.id) },\n        ];\n      })()} />\n",
+   "      <MKarte style={{ padding: \"4px 18px\" }}>\n        {(() => {\n          const t = personTag(m, p, heute());\n          const st = t && t.dienstId ? checkStand(m, p.id, heute(), t.dienstId) : null;\n          if (!st) return null;\n          return (\n            <MZeile links=\"Checkliste heute\"\n              rechts={st.vollstaendig ? <span style={{ color: C.ok, display: \"flex\" }}><Icon n=\"haken\" size={18} strokeWidth={2.2} /></span> : `${st.fertig}/${st.gesamt}`}\n              unten={st.vollstaendig ? \"alles erledigt\"\n                : `noch ${st.pflichtGesamt - st.pflichtFertig} Pflichtpunkte`}\n              onClick={() => oeffnen(\"checkliste\")} />);\n        })()}\n        {laufendeRunde(m) && (\n          <MZeile links=\"Selbstplanung\"\n            rechts={selbstplanStand(m, laufendeRunde(m), p.id).eingetragen || undefined}\n            unten={`Bis ${fKurz(laufendeRunde(m).schliesst)} deine Dienste wählen`}\n            onClick={() => oeffnen(\"selbstplan\")} />)}\n        <MZeile links=\"Offene Schichten\"\n          rechts={meineOffenenSchichten(m, p.id).length || undefined}\n          unten={meineOffenenSchichten(m, p.id).length\n            ? \"Dienste, die du übernehmen kannst\" : \"gerade nichts frei\"}\n          onClick={() => oeffnen(\"offene\")} />\n        <MZeile links=\"Hilfe anfordern\"\n          unten=\"Notruf an die Schichtverantwortung\"\n          onClick={() => oeffnen(\"notruf\")} />\n        <MZeile links=\"Benachrichtigungen\" unten=\"E-Mail und Gerät einstellen\"\n          onClick={() => oeffnen(\"melden\")} />\n        <MZeile links=\"Mitteilungen\" unten={ungelesen ? `${ungelesen} ungelesen` : \"keine neuen\"}\n          rechts={ungelesen > 0 ? <Pill size=\"sm\" tone=\"danger\">{ungelesen}</Pill> : null}\n          onClick={() => oeffnen(\"post\")} />\n        <MZeile links=\"Verfügbarkeit\" unten=\"Wann kannst du arbeiten?\"\n          onClick={() => akt.oeffneVerfuegbarkeit(p.id)} />\n        <MZeile links=\"Wunschdienste\" unten=\"Gern oder lieber nicht\"\n          onClick={() => oeffnen(\"wuensche\")} />\n        <MZeile links=\"Meine Nachweise\" ton={nachweise.some((x) => x.stand === \"abgelaufen\") ? \"danger\" : undefined}\n          unten={nachweise.length ? nachweise.map((x) => x.qual.name).join(\", \") : \"alle gültig\"}\n          onClick={() => oeffnen(\"nachweise\")} />\n        {ansichtErlaubt(sitz, \"MODULARBEIT\") && <MZeile links={modulArbeitBeschriftung(sitz).titel} unten={modulArbeitBeschriftung(sitz).unten} onClick={() => oeffnen(\"module\")} />}\n        <MZeile links=\"Schwarzes Brett\" unten={`${(m.aushang || []).length} Aushänge`}\n          onClick={() => oeffnen(\"aushang\")} />\n        <MZeile links=\"Kalender abonnieren\" unten=\"Dienste im Telefonkalender\"\n          onClick={() => akt.exportICS(p.id)} />\n      </MKarte>\n"],
+];
+
 /** Heutiger mobil.jsx-Quelltext mit den alten Werten der Tabelle zurückgesetzt (und dem Nachtrag zurückgenommen). */
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
@@ -200,6 +248,14 @@ function rueckgerechnetMobil() {
     return `borderRadius: ${s.alt}`;
   });
   let nachtrag = 0;
+  for (const [neu, alt] of NACHTRAG_W8_PLAN) {
+    if (text.split(neu).length !== 2) throw new Error("Nachtrag W8 Plan nicht genau einmal: " + neu.slice(0, 60));
+    text = text.replace(neu, () => alt);
+  }
+  for (const [neu, alt] of NACHTRAG_W8_MEHR) {
+    if (text.split(neu).length !== 2) throw new Error("Nachtrag W8 Mehr nicht genau einmal: " + neu.slice(0, 60));
+    text = text.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_FEST) if (text.split(neu).length === 2) { text = text.replace(neu, () => alt); nachtrag++; }
   for (const [neu, alt] of NACHTRAG_WACHBUCH) if (text.split(neu).length === 2) text = text.replace(neu, () => alt);
   for (const [neu, alt] of NACHTRAG_W5_KLICK) if (text.split(neu).length === 2) text = text.replace(neu, () => alt);
@@ -246,7 +302,7 @@ describe("V4-3b Telefonschale: Messung", () => {
     expect(e.farbrein).toBe(1);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 241, V4-3d). */
     expect(e.voll).toBe(1);
-    expect(e.inlineStil).toBe(232);  /* W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
+    expect(e.inlineStil).toBe(230);  /* W8 (NACHTRAG_W8_MEHR): −2 Inline-Stile unter „Mehr“ (Kartenrahmen, Haken der Checkliste), jetzt MehrListe; vorher 232. W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
     expect(e.dialog).toBe(14);   /* W3 (2026-12-03): +1 Blatt „Wachbuch“ (NACHTRAG_WACHBUCH); vorher 13 */
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei)).toEqual([MOBIL]);
   }, 60000);

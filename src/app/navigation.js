@@ -1,7 +1,8 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { kann } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
-import { arbeitsplatzModule } from "../module/zugriff.js";
+import { arbeitsplatzModule, sitzungsRolle } from "../module/zugriff.js";
+import { betriebsratModuleSichtbar } from "../module/betriebsrat-sicht.js";
 
 /* Navigation der Anwendung (aus dem Abschnitt ANWENDUNG in src/App.jsx). */
 export const SPEICHER = "schichtwerk:v5";
@@ -70,6 +71,8 @@ export const BEREICHE = [
     ["pruef", "Prüfung", "plan.view.all"],
     /* WP-27: Auswertung für den Betriebsrat — nur Aggregate (audit.view). */
     ["brauswertung", "Auswertung (Betriebsrat)", "BR:audit.view"],
+    /* W7: Branchenmodule für den Betriebsrat — nur lesen (Modulstand und Modulprotokoll, src/module/betriebsrat-sicht.js). */
+    ["brmodule", "Branchenmodule", "BR_MODULE"],
     ["untergrenzen", "Untergrenzen", "plan.view.unit"],
     ["lenkzeiten", "Lenkzeiten", "OHNE_BR:plan.view.unit"],
     ["belastung", "Belastung", "plan.view.unit"],
@@ -112,6 +115,22 @@ export function betriebAnsichtErlaubt(sitz) {
 }
 
 /** Darf diese Sitzung die Ansicht öffnen? Die dritte Spalte in BEREICHE. */
+/**
+ * Beschriftung des Telefon-Eintrags „module“ (Mehr-Zeile und Blatttitel) aus arbeitsplatzModule(sitz) — W7-Bitte:
+ * nur Wachbuch → „Wachbuch“, nur Bereichsplan → „Bereiche“, beides → „Wachbuch und Bereiche“. Unterzeile je Rolle
+ * wie die Erklärtexte in src/module/arbeitsplatz.js (Beschäftigte tragen ein, Schichtverantwortung liest).
+ * @param {any} sitz @returns {{ titel: string, unten: string }}
+ */
+export function modulArbeitBeschriftung(sitz) {
+  const ids = arbeitsplatzModule(sitz);
+  const wb = ids.includes("wachbuch"), bp = ids.includes("bereichsplan");
+  const ma = ids.length > 0 && sitzungsRolle(sitz) === "mitarbeiter";
+  const wbText = ma ? "Deine Einträge, Eintragen am eingeteilten Posten" : "Einträge deiner Einheit (nur lesen)";
+  if (wb && bp) return { titel: "Wachbuch und Bereiche", unten: ma ? wbText : "Wachbuch lesen, Bereiche deiner Einheit zuordnen" };
+  if (bp) return { titel: "Bereiche", unten: "Zuordnung deiner Einheit" };
+  return { titel: "Wachbuch", unten: wbText };
+}
+
 export function ansichtErlaubt(sitz, recht) {
   /* WP-27: „BR:recht" nur für den Betriebsrat mit dem Recht; „OHNE_BR:recht"
      nicht für ihn — dort fehlen ihm die Daten, die Ansicht wäre falsch oder leer. */
@@ -123,6 +142,7 @@ export function ansichtErlaubt(sitz, recht) {
   if (recht === "SCHICHT") return sitz.person.imSchichtdienst !== false;   // Geschäftszimmer fährt keine Schicht
   if (recht === "BETRIEB") return betriebAnsichtErlaubt(sitz);
   if (recht === "MODULARBEIT") return arbeitsplatzModule(sitz).length > 0;
+  if (recht === "BR_MODULE") return betriebsratModuleSichtbar(sitz);
   if (recht && recht.startsWith("PAKET:")) {
     const [paket, zusatz] = recht.slice(6).split("|");
     return kann(sitz.mandant, paket) && (!zusatz || darf(sitz, zusatz));

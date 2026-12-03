@@ -19,6 +19,7 @@ import { InterneVorgaben } from "./vorgaben.jsx";
 import { MailBestaetigung } from "./mailbestaetigung.jsx";
 import { KiSteuerung } from "./ki-steuerung.jsx";
 import { PlanerSteuerung } from "./planer-steuerung.jsx";
+import { UebersichtStil } from "../komponenten/uebersichten.jsx";
 
 
 /* ==========================================================================
@@ -52,12 +53,11 @@ export function Einstellungen({ sitz, akt, gehZu }) {
   const Zeile = ({ titel, text, children }) => {
     const kennung = `einst-${String(titel).replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}`;
     return (
-      <div style={{ display: "flex", gap: 20, padding: "18px var(--pad-x)",
-        borderBottom: `1px solid ${C.lineSoft}`, alignItems: "flex-start", flexWrap: "wrap" }}>
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <div id={kennung} style={{ fontSize: 14.5, fontWeight: 600 }}>{titel}</div>
-          {text && <div style={{ fontSize: 13, color: C.dim, marginTop: 4, lineHeight: 1.55 }}>
-            {text}</div>}
+      /* Designreferenz 39: jede Einstellung als getönte Kachel (uv-einst-zeile, uebersichten-stil.js). */
+      <div className="uv-einst-zeile">
+        <div style={{ flex: 1, minWidth: 180 }}>
+          <div id={kennung} className="titel">{titel}</div>
+          {text && <div className="text">{text}</div>}
         </div>
         <div role="group" aria-labelledby={kennung} style={{ flexShrink: 0, maxWidth: "100%" }}>{children}</div>
       </div>);
@@ -72,7 +72,9 @@ export function Einstellungen({ sitz, akt, gehZu }) {
 
       {gespeichert && <Hinweis>{gespeichert}</Hinweis>}
 
-      <div className="spalten2">
+      {/* Designreferenz 39: drei Spalten — Darstellung | Benachrichtigungen | CENTRIC Intelligence. */}
+      <UebersichtStil />
+      <div className="uv-spalten3">
       <div>
       {/* ------------------------- Darstellung ------------------------- */}
       <Card>
@@ -285,7 +287,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
         <CardHead>Deine Daten</CardHead>
         <Zeile titel="Auskunft nach Artikel 15"
           text="Alles, was über dich gespeichert ist, als Datei.">
-          <Btn size="sm" onClick={() => { akt.auskunftErzeugen(p.id); melde("Auskunft erzeugt."); }}>
+          <Btn size="sm" onClick={() => akt.auskunftErzeugen(p.id)}>
             Erzeugen</Btn>
         </Zeile>
         <Zeile titel="Was gespeichert wird"
@@ -365,6 +367,8 @@ export function Einstellungen({ sitz, akt, gehZu }) {
       {/* WP-I4: interne Vorgaben — verwalten nur org.edit (Leitung, Kundenrolle), lesen die Planung; die Komponente und der Server entscheiden ebenso. */}
       {sitz.mandant && <InterneVorgaben sitz={sitz} akt={akt} />}
       {/* WP-I16 Teil 1: Steuerung und Transparenz; ohne Prozessschalter nur „nicht verfügbar“, für Beschäftigte nichts. */}
+      </div>
+      <div>
       {sitz.mandant && sitz.rolle !== "betreiber" && <KiSteuerung sitz={sitz} akt={akt} />}
       {sitz.mandant && sitz.rolle !== "betreiber" && <PlanerSteuerung sitz={sitz} akt={akt} />}
 

@@ -73,22 +73,14 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           <Zeitwahl onZurueck={() => shift(-1)} onHeute={() => setYm(d0.slice(0, 7))} onWeiter={() => shift(1)} /><FreigabeKnopf sitz={sitz} ym={ym} akt={akt} /></div>}>{MON[mo - 1]} {y}</H1>
       <Monatskennzahlen sitz={sitz} ym={ym} tage={tage} bes={bes} ta={ta} />
       <Freigabeleiste sitz={sitz} ym={ym} akt={akt} ohneKnopf />
-      <Anheftungen m={m} ym={ym} sitz={sitz} akt={akt} />
-      <PlanerVerteilung m={m} ym={ym} sitz={sitz} />
-      {/* V4.0-Schnitt (2026-11-29): ohne Freigabe des Planers (PLANER_AN) keine Planvorschlag-Fläche. Anheftungen und Verteilung
-          bleiben: Anheftungen wirken auf die Ersatzsuche (einsatz.mjs), die Verteilung zeigt nur eine aktive Vorgabe (WP-I5). */}
-      {PLANER_AN && <PlanerVorschlag m={m} ym={ym} sitz={sitz} akt={akt} />}
-      {PLANER_AN && <PlanerVerbessern m={m} ym={ym} sitz={sitz} akt={akt} />}
-
       {standortId === ALLE_STANDORTE && (
         <Standortleiste m={m} wert={standortId} setWert={setStandortId} />)}
-
-      <Tagesfazit lage={lage} onTag={oeffneTag} />
-
-      {/* Auf dem Telefon tritt die Liste an die Stelle des Rasters. Kein geschrumpftes Raster, sondern eine eigene Form —
-          am Rechner wählbar über „Woche“ (Referenz 08); Team-Auslastung steht jetzt als Kachel oben (monatskopf.jsx). */}
+      {/* Referenz 08: das Planraster steht direkt unter Kennzahlen und Freigabestand, über der Falz; Tagesfazit und die
+          Planer-Flächen (W4) folgen darunter. Auf dem Telefon tritt die Liste an die Stelle des Rasters — eine eigene Form,
+          am Rechner wählbar über „Woche“. Team-Auslastung steht als Kachel oben (monatskopf.jsx). */}
       {schmal || woche ? <Wochenliste sitz={sitz} ym={ym} oeffneTag={oeffneTag} bes={bes} lage={lage} /> : <>
-
+      <Card className="mk-raster">
+      {/* Filterleiste in der Karte über dem Raster, wie die Kopfzeile der Planfläche der Referenz. */}
       <Filterleiste suche={suche} setSuche={setSuche} platzhalter={`${m.einheitLabel} oder Dienstart …`}
         rechts={<>
           <Sel value={filterDienst} aria-label="Nach Dienstart filtern"
@@ -101,8 +93,6 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           <Btn size="sm" kind="quiet" onClick={() => { setSuche(""); setFilterDienst(""); setNurKnapp(false); }}>
             Zurücksetzen</Btn>
         </>} />
-
-      <Card>
         <Scrollbereich label="Monatsplan, Tabelle mit allen Tagen des Monats">
         <table role="grid" aria-label="Monatsplan — mit den Pfeiltasten bewegen, Eingabetaste öffnet den Tag"
           style={{ borderCollapse: "collapse", width: "100%", minWidth: 1040 }}>
@@ -184,7 +174,10 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
                 <td style={{ position: "sticky", left: 0, zIndex: 1, background: C.flaeche, padding: "9px 20px",
                   borderTop: i === 0 ? `2px solid ${C.line}` : `1px solid ${C.lineSoft}` }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}><Zelle da={da} size={21} />
-                    <div><div style={{ fontSize: 12.5 }}>{da.name}</div>
+                    {/* Referenz 08: Zeile „Besetzung Spät“ unter den Einheiten — hier je Dienstart, mit Zahl und Füllstand
+                        je Tag (der Zustand steht in Zahl und Balken, nicht in der Fläche). */}
+                    <div><div style={{ fontSize: 12.5 }}>
+                      <span className="mk-besetzung">Besetzung</span> {da.name}</div>
                       <div style={{ fontSize: 11, color: C.dimmer }}>{da.ort}</div></div></div></td>
                 {tage.map((d) => { const b = bes[d][da.id];
                   const col = b.status === "ok" ? C.dim : b.status === "warn" ? C.warn : C.danger;
@@ -223,5 +216,12 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
           </div>))}
       </div>
       </>}
+      <Tagesfazit lage={lage} onTag={oeffneTag} />
+      <Anheftungen m={m} ym={ym} sitz={sitz} akt={akt} />
+      <PlanerVerteilung m={m} ym={ym} sitz={sitz} />
+      {/* V4.0-Schnitt (2026-11-29): ohne Freigabe des Planers (PLANER_AN) keine Planvorschlag-Fläche. Anheftungen und Verteilung
+          bleiben: Anheftungen wirken auf die Ersatzsuche (einsatz.mjs), die Verteilung zeigt nur eine aktive Vorgabe (WP-I5). */}
+      {PLANER_AN && <PlanerVorschlag m={m} ym={ym} sitz={sitz} akt={akt} />}
+      {PLANER_AN && <PlanerVerbessern m={m} ym={ym} sitz={sitz} akt={akt} />}
     </div>);
 }

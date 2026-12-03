@@ -11,6 +11,7 @@ import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { rolle, mehrzahl } from "../lib/rollen.js";
 import { Logo } from "../ui/logo.jsx";
+import { AblaufUebersicht } from "../komponenten/uebersichten-2.jsx";
 
 
 /**
@@ -336,9 +337,7 @@ export function Ablaufansicht({ sitz, akt, gehZu }) {
         { label: "Offen bei dir", wert: meineOffen.length, ton: meineOffen.length ? "warn" : "ok",
           sub: meineOffen.length ? meineOffen[0].titel : "nichts zu tun" }]} />
 
-      <Card style={{ padding: "22px 22px 12px", marginBottom: 16 }}>
-        <Ablaufdiagramm sitz={sitz} gehZu={gehZu} />
-      </Card>
+      <AblaufUebersicht stationen={stationen} m={m} gehZu={gehZu} rolleText={(r) => ROLLE_KURZ[r]} />
 
       <Card>
         <CardHead right={<Lab>Antippen für Erklärungen</Lab>}>Alle Stationen im Einzelnen</CardHead>

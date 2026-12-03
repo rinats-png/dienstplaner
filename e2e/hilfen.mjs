@@ -151,9 +151,10 @@ export async function anmeldenMitCode(page, zugang) {
 /** In eine Ansicht wechseln: Reiter unten (Telefonansicht) oder Menütaste und Seitenleiste. */
 export async function geheZu(page, name) {
   if (await page.locator(".m-tabs button:visible").count()) {
-    /* Nach dem zugänglichen Namen (Rolle button), nicht nach dem sichtbaren Text: Seit d70f2496 (W3) zeigt der Reiter „Plan“
-       und heißt per aria-label „Mein Plan“ (Name enthält den sichtbaren Text, WCAG 2.5.3). Eine Zahl dahinter (Zähler) ist erlaubt. */
-    const re = new RegExp("^\\s*" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\d*\\s*$");
+    /* Nach dem zugänglichen Namen, nicht nach dem Text: „Mein Plan“ steht als aria-label am Reiter (sichtbar „Plan“, d70f2496),
+       am Reiter „Mehr“ kann die Zahl ungelesener Mitteilungen folgen („Mehr 2 ungelesen“). Verankert: genau dieser Name,
+       höchstens mit Zahl (und „ungelesen“) dahinter — kein Teiltreffer wie „Plan“ in „Mein Plan“. */
+    const re = new RegExp("^\\s*" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?:\\s+\\d+(?:\\s+ungelesen)?)?\\s*$");
     const t = page.locator(".m-tabs").getByRole("button", { name: re }).first();
     await expect(t, `Reiter ${name}`).toHaveCount(1);
     await t.click();

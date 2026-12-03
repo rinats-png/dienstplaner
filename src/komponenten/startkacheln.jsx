@@ -13,10 +13,12 @@ import { Icon } from "../gestalt/icons.jsx";
 import { Btn } from "../ui/bausteine.jsx";
 import { addDays, dow } from "../regelwerk.js";
 import { DOW, fLang, fKurz } from "../lib/datum.js";
-import { besetzung, pruefen, abwesenheitAm, belastbarkeit } from "../lib/fachlogik.js";
+import { besetzung, pruefen, abwesenheitAm, belastbarkeit, aktive, ausgleichPruefen, ersatzVorschlaege } from "../lib/fachlogik.js";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { darf } from "../lib/berechtigung.js";
 import { ansichtErlaubt } from "../app/navigation.js";
+import { planerZustand } from "../lib/planer-oberflaeche.js";
+import { n1 } from "../lib/format.js";
 
 /** Kürzel aus Vor- und Nachname (zwei Buchstaben). */
 export const kuerzel = (p) => (((p && p.vorname) || " ")[0] + ((p && p.nachname) || " ")[0]).trim().toUpperCase() || "?";
@@ -237,7 +239,38 @@ export function DieseWoche({ sitz, d0, gehZu }) {
     </section>);
 }
 
-/** „Prüfung“: Befunde des laufenden Monats bis heute (pruefen), Ruhezeit gegen die 28 Tage davor. */
+/** Ausgleichszeitraum (§ 3 ArbZG, ausgleichPruefen): der höchste Durchschnitt je Werktag im Team, als Wochenwert (× 6
+ *  Werktage) gegen die Grenze 48 h. Nur Personen mit verfügbaren Ist-Daten; ohne sie null (dann kein Halbkreis). */
+export function ausgleichSpitze(m, d0) {
+  /* Ohne alle Ist-Daten (sichtIstDaten, wie bei den Stempeln oben) wäre „höchster Wert im Team“ nur der eigene. */
+  if (m.sichtIstDaten) return null;
+  let spitze = null;
+  for (const p of aktive(m, d0)) {
+    if (p.imSchichtdienst === false) continue;
+    const e = ausgleichPruefen(m, p, d0);
+    if (!e || e.nichtVerfuegbar || typeof e.durchschnitt !== "number") continue;
+    if (!spitze || e.durchschnitt > spitze.durchschnitt) spitze = { durchschnitt: e.durchschnitt, eingehalten: e.eingehalten };
+  }
+  return spitze && { woche: Math.round(spitze.durchschnitt * 6 * 10) / 10, grenze: 48, eingehalten: spitze.eingehalten };
+}
+
+/** Halbkreis wie in der Referenz (Prüfung, Ausgleichszeitraum): Füllung = Wert / Grenze. */
+function Halbkreis({ wert, grenze, warn }) {
+  const r = 96, laenge = Math.PI * r;
+  const anteil = Math.max(0, Math.min(1, wert / grenze));
+  return (
+    <div className={`st-halb${warn ? " warn" : ""}`} role="img" aria-label={`${n1(wert)} Stunden im Schnitt pro Woche, Grenze ${grenze} Stunden`}>
+      <svg width="220" height="122" viewBox="0 0 220 122" aria-hidden="true">
+        <path className="spur" d="M14 112 A96 96 0 0 1 206 112" fill="none" strokeWidth="14" strokeLinecap="round" />
+        <path className="wert" d="M14 112 A96 96 0 0 1 206 112" fill="none" strokeWidth="14" strokeLinecap="round"
+          strokeDasharray={`${laenge * anteil} ${laenge}`} />
+      </svg>
+      <div aria-hidden="true"><b>{n1(wert)} h</b><small>Ø pro Woche · Grenze {grenze} h</small></div>
+    </div>);
+}
+
+/** „Prüfung“: Befunde des laufenden Monats bis heute (pruefen); Ausgleichszeitraum als Halbkreis, wenn Ist-Daten da sind,
+ *  sonst die Ruhezeit gegen die 28 Tage davor. */
 export function PruefungKachel({ sitz, d0, gehZu }) {
   const m = sitz.mandant;
   const befunde = pruefen(m, `${d0.slice(0, 7)}-01`, d0);
@@ -246,20 +279,61 @@ export function PruefungKachel({ sitz, d0, gehZu }) {
   const ruheJetzt = pruefen(m, addDays(d0, -27), d0).filter((x) => x.art === "ruhezeit").length;
   const ruheVorher = pruefen(m, addDays(d0, -55), addDays(d0, -28)).filter((x) => x.art === "ruhezeit").length;
   const darfPruef = ansichtErlaubt(sitz, "plan.view.all");
+  const ausgl = ausgleichSpitze(m, d0);
   return (
     <section className="st-k st-pruefung" aria-label="Prüfung">
-      <Kopf icon="schild" ton="orange" titel="Prüfung" sub="Dieser Monat bis heute"
+      <Kopf icon="schild" ton="orange" titel="Prüfung" sub={ausgl ? "Ausgleichszeitraum, höchster Wert im Team" : "Dieser Monat bis heute"}
         weg={darfPruef ? () => gehZu("pruef") : undefined} wegName="Prüfung öffnen" />
+      {ausgl ? <Halbkreis wert={ausgl.woche} grenze={ausgl.grenze} warn={!ausgl.eingehalten} /> : (
       <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
         <span className="st-gross">{befunde.length}</span><span className="st-leise">{befunde.length === 1 ? "Befund" : "Befunde"}</span>
-      </div>
+      </div>)}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {verstoesse > 0 && <span className="st-pill rot">{verstoesse} {verstoesse === 1 ? "Verstoß" : "Verstöße"}</span>}
         {hinweise > 0 && <span className="st-pill gelb">{hinweise} {hinweise === 1 ? "Hinweis" : "Hinweise"}</span>}
         {befunde.length === 0 && <span className="st-pill gruen">keine Befunde</span>}
       </div>
       <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>
-        Ruhezeit: {ruheJetzt} in den letzten 28 Tagen{ruheJetzt + ruheVorher > 0 ? `, davor ${ruheVorher}` : ""}.</p>
+        {ausgl ? "Befunde: dieser Monat bis heute. " : ""}Ruhezeit: {ruheJetzt} in den letzten 28 Tagen{ruheJetzt + ruheVorher > 0 ? `, davor ${ruheVorher}` : ""}.</p>
+    </section>);
+}
+
+/** Nächste Lücke ab heute (sieben Tage) mit den zwei bestgeeigneten Personen aus ersatzVorschlaege (Regeln des Betriebs). */
+export function naechsterVorschlag(m, d0) {
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(d0, i);
+    const luecke = Object.values(besetzung(m, d)).find((b) => b.soll > 0 && b.diff < 0);
+    if (!luecke) continue;
+    const personen = ersatzVorschlaege(m, d, luecke.da.id).filter((x) => x.moeglich).slice(0, 2);
+    return { d, da: luecke.da, personen };
+  }
+  return null;
+}
+
+/** „Intelligence“ (Referenz 00): nur, wenn der Planer in diesem Betrieb wirksam ist (Freigabe, Hauptschalter, keine Pause —
+ *  planerZustand) und die Sitzung planen darf. Inhalt: die nächste Lücke und die Reihung der Ersatzsuche mit Gründen. */
+export function intelligenceSichtbar(sitz) {
+  if (!darf(sitz, "plan.edit.unit")) return false;
+  try { return planerZustand((sitz.mandant || {}).einstellungen).wirksam !== "aus"; } catch { return false; }
+}
+export function IntelligenceKachel({ sitz, d0, oeffneTag, gehZu }) {
+  const v = naechsterVorschlag(sitz.mandant, d0);
+  return (
+    <section className="st-k st-intelligence" aria-label="Intelligence">
+      <Kopf icon="stern" ton="gruen" titel="Intelligence" sub={v ? `Vorschlag für ${DOW[dow(v.d)]}, ${v.da.name}` : "Keine Lücke in den nächsten sieben Tagen"}
+        weg={() => (v ? oeffneTag(v.d) : gehZu("plan"))} wegName={v ? "Tag mit Vorschlägen öffnen" : "Monatsplan öffnen"} />
+      {v && v.personen.length > 0 && (<>
+        <p style={{ margin: 0 }}>{v.personen.length === 1 ? "Eine Person erfüllt alle Regeln." : "Zwei Personen erfüllen alle Regeln. CENTRIC ordnet sie und nennt die Gründe."}</p>
+        <div className="st-liste">
+          {v.personen.map((x, i) => (
+            <button key={x.person.id} type="button" className="st-eintrag" onClick={() => oeffneTag(v.d)}>
+              <span className="st-ava" aria-hidden="true">{kuerzel(x.person)}</span>
+              <span style={{ minWidth: 0 }}><b>{x.person.vorname} {x.person.nachname}</b><small>{(x.gruende || []).slice(0, 2).join(" · ")}</small></span>
+              <span className={`st-pill${i === 0 ? " gruen" : ""}`}>Vorschlag {i + 1}</span>
+            </button>))}
+        </div></>)}
+      {v && v.personen.length === 0 && <p className="st-leise" style={{ margin: 0 }}>Niemand verfügbar, der Ruhezeit und Einschränkungen einhält.</p>}
+      <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>Begründung nur aus Ihren Regeln</p>
     </section>);
 }
 
@@ -267,11 +341,13 @@ export function PruefungKachel({ sitz, d0, gehZu }) {
 export function StartBento({ sitz, oben, d0, gehZu, oeffneTag }) {
   const lageRecht = darf(sitz, "plan.view.unit");
   const lage = lageRecht ? tageslage(sitz.mandant, d0) : null;
+  const intelligence = lageRecht && intelligenceSichtbar(sitz);
   return (
-    <div className={`st-bento${lageRecht ? "" : " ohne-held"}`}>
+    <div className={`st-bento${lageRecht ? "" : " ohne-held"}${intelligence ? " mit-intelligence" : ""}`}>
       {lageRecht && <HeuteImDienst sitz={sitz} lage={lage} d0={d0} oeffneTag={oeffneTag} />}
       <HeuteErledigen oben={oben} />
       {lageRecht && <DieseWoche sitz={sitz} d0={d0} gehZu={gehZu} />}
+      {intelligence && <IntelligenceKachel sitz={sitz} d0={d0} oeffneTag={oeffneTag} gehZu={gehZu} />}
       {lageRecht && <PruefungKachel sitz={sitz} d0={d0} gehZu={gehZu} />}
     </div>);
 }

@@ -95,6 +95,17 @@ export const startStil = () => `
 .st-pill.gelb{background:var(--v4-warn-light, var(--c-warn-light)); color:var(--v4-warn, var(--c-warn));}
 .st-pill.gruen{background:var(--v4-ok-light, var(--c-ok-light)); color:var(--v4-ok, var(--c-ok));}
 .st-eintrag .st-pill{margin-left:auto;}
+/* Intelligence (Referenz 00) — nur bei wirksamem Planer (startkacheln.jsx); daneben wird „Prüfung“ schmaler. */
+.st-intelligence{grid-column:span 4;} .st-bento.mit-intelligence .st-pruefung{grid-column:span 3;}
+.st-intelligence .st-ava{margin-left:0; flex:none; background:var(--st-still); color:var(--st-text); box-shadow:none;}
+/* Prüfung: Halbkreis des Ausgleichszeitraums (Referenz 00) */
+.st-halb{position:relative; width:220px; max-width:100%; margin:0 auto;}
+.st-halb svg{display:block; width:100%; height:auto;}
+.st-halb .spur{stroke:var(--st-still);} .st-halb .wert{stroke:var(--st-akzent);}
+.st-halb.warn .wert{stroke:var(--v4-warn, var(--c-warn));}
+.st-halb div{position:absolute; left:0; right:0; bottom:4px; display:grid; justify-items:center; text-align:center;}
+.st-halb b{font-size:30px; font-weight:600; letter-spacing:-.03em; line-height:1; font-variant-numeric:tabular-nums;}
+.st-halb small{font-size:12.5px; color:var(--st-dim); margin-top:4px;}
 
 .st-wgrid{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:6px; text-align:center; font-size:12.5px;}
 .st-wgrid .kopf{color:var(--st-dim);} .st-wgrid .tag{font-weight:600; font-variant-numeric:tabular-nums;}
@@ -149,8 +160,13 @@ button.th-k{cursor:pointer;}
 .mk-u{font-size:12.5px; color:var(--st-dim);}
 .mk-punkt{width:8px; height:8px; border-radius:50%; background:var(--v4-ok, var(--c-ok));}
 .mk-punkt.warn{background:var(--v4-warn, var(--c-warn));} .mk-punkt.krit{background:var(--v4-danger, var(--c-danger));}
-/* Woche/Monat in der Aktionsleiste: Segment als Pille wie .seg der Referenz (aktiv in Schriftfarbe gefüllt). */
-.mk-umschalter .seg{gap:2px; padding:4px; background:var(--st-kachel); border-radius:var(--v4-r-pille); box-shadow:var(--schatten);}
-.mk-umschalter .seg button{border-color:transparent; background:transparent;}
-.mk-umschalter .seg button.on{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift); border-color:transparent;}
+/* Woche/Monat: der Umschalter (.seg) trägt W4s globale Form nach der Referenz (src/v4/app-stil.js); hier nichts Eigenes. */
+/* Planfläche: Filterleiste in der Karte über dem Raster (Referenz 08), Abstand wie die Kopfzeile der Planfläche. */
+.mk-raster > .filterleiste{padding:16px 20px 6px; margin:0;}
+.mk-raster{margin:0 0 16px;}
+.mk-besetzung{font-weight:600;}
+
+/* Telefon: Zahl ungelesener Mitteilungen am Reiter „Mehr“ (statt Postknopf in einer Kopfleiste, Referenz 43–46). */
+.m-tabs button{position:relative;}
+.m-tabs .m-zahl{top:4px; right:calc(50% - 26px);}
 `;

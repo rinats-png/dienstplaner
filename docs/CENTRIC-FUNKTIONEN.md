@@ -23,11 +23,11 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 
 | Spalte | ja | teilweise | nein |
 |---|---|---|---|
-| entwickelt | 103 | 23 | 1 |
+| entwickelt | 103 | 24 | 0 |
 | live (Image und produktiv konfiguriert) | 90 | 26 | 11 |
-| live geprüft | 7 | 7 | 113 |
+| live geprüft | 9 | 14 | 104 |
 
-127 Funktionen · blockiert 67 · fehlerhaft 0 · Funktionsfortschritt 62,9 % · Design 19/47 umgesetzt (70,2 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 64,9 %
+127 Funktionen · blockiert 67 · fehlerhaft 0 · Funktionsfortschritt 64,3 % · Design 45/47 umgesetzt (97,9 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 73,4 %
 
 - Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.
 - Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.
@@ -41,17 +41,17 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | W3 | Website | Kontakt, Vorführung/Test anfragen | teilweise | ja | teilweise | nur mailto, kein Server-Formular | ausgeliefert byte-gleich |
 | W4 | Website | Rechtsseiten (Impressum, Datenschutz, AGB, Barrierefreiheit) | teilweise | ja | ja | Rechtsfreigabe fehlt (WP-36, E-18) | ausgeliefert, ohne 404 |
 | W5 | Website | Website im neuen Design (Referenz) | ja | ja | teilweise |  | fcf7195 live, Instrument Sans; Referenzabgleich/vorschau.png läuft (W4) |
-| Z1 | Zugang | Anmeldung per Zugangscode | ja | ja | ja |  | Live-Suite L3: alle fünf Rollen |
+| Z1 | Zugang | Anmeldung per Zugangscode | ja | ja | ja |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L3: alle fünf Rollen in der Oberfläche und über die API (Sitzung mit Person) |
 | Z2 | Zugang | Abmelden, Sitzungsende | ja | ja | nein |  |  |
 | Z3 | Zugang | Konto-Anmeldung mit E-Mail und Passwort (Oberfläche und Server) | ja | teilweise | nein | ohne Registrierung keine Konten in Produktion | Oberfläche seit 0f561751 |
 | Z4 | Zugang | Öffentliche Registrierung | ja | nein | nein | CENTRIC_PUBLIC_REGISTRATION aus; Mailweg (IONOS SMTP 535) | Oberfläche 0f561751, Härtung ea3c52e7/a6b4cf02 |
 | Z5 | Zugang | Selbststart (Testbetrieb anlegen) | ja | ja | ja |  | Live-Suite L1 (Oberfläche), L2 (POST /starten) |
-| Z6 | Zugang | Öffentlicher Demozugang | ja | ja | nein |  | L0/L9 in der Live-Suite; Ergebnis für 609780b nicht belegt |
+| Z6 | Zugang | Öffentlicher Demozugang | ja | ja | ja |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L9: Demo „Steinbach Fertigung“, Rollenwähler, Organisationsleitung öffnet; Demo-Betreiberkonsole ohne echte Daten |
 | Z7 | Zugang | Einladungen (einladen, Liste, Widerruf, Einlösen) | ja | ja | teilweise | ABN-S2-b | L3b: Einladen und Einlösen je Rolle für die Rollenanmeldung; Liste/Widerruf nicht |
 | Z8 | Zugang | Zweiter Faktor für Leitung/Planung (TOTP, Wiederherstellungscodes) | ja | teilweise | nein | Pflicht-Schalter nicht gesetzt (OPT-2) |  |
 | Z9 | Zugang | Betreiber-Anmeldung mit 2FA und Ersteinrichtung | ja | teilweise | nein | Betreiber hat noch keinen Faktor eingerichtet; Verwalterschlüssel erneuern | 77c15042 |
 | Z10 | Zugang | Kontowiederherstellung Zugangscode (Vier-Augen) | teilweise | nein | nein | CENTRIC_KONTOWIEDERHERSTELLUNG aus; WR-4 offen, Mailweg | I.11 und H1 gebaut (375101db) |
-| Z11 | Zugang | Betreiber-Wiederherstellung | nein | nein | nein | WR-BETREIBER, Betreiberentscheidung |  |
+| Z11 | Zugang | Betreiber-Wiederherstellung | teilweise | nein | nein | WR-BETREIBER, Betreiberentscheidung I.5/I.6 (Fragen B1/B2 in docs/acc45/SCHALTERPLAN.md §6) | Servernaher Rückweg für den zweiten Faktor vorhanden (werkzeug/betreiber-2fa-zuruecksetzen.mjs, WP-32d, pruefungen/betreiber-zweifaktor-pflicht.test.js, docs/BETREIBER-ZUGAENGE-ERNEUERN.md); Wiederherstellung über das Netz bewusst nicht gebaut |
 | Z12 | Zugang | Einrichtung Verwalterschlüssel, Übersicht, Bindung | ja | ja | nein |  |  |
 | Z13 | Zugang | Umgebungsbericht mit „betriebsbereit“ | ja | ja | nein |  |  |
 | Z14 | Zugang | Zugangscodes erzeugen, Übersicht, sperren | ja | ja | nein | WP-44/E-15 Code-Rotation |  |
@@ -63,9 +63,9 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | Z20 | Zugang | Passwort zurücksetzen für Konten (Anfrage, Mail-Link, Einlösen) | ja | nein | nein | Mailweg (SMTP 535); keine Konten ohne Registrierung | cf24dd44 (neu seit b4c347a3) |
 | Z21 | Zugang | Konto ohne Betrieb: Testbetrieb anlegen | ja | nein | nein | keine Konten ohne Registrierung | a8331cc6 (neu) |
 | Z22 | Zugang | Zweiter Faktor am Konto in der Oberfläche, neue Wiederherstellungscodes | teilweise | nein | nein | OPT-4; keine Konten ohne Registrierung | c7d0605b, 8833b9be (neu) |
-| P1 | Planung | Monatsplan | ja | ja | nein |  | in L4 nur geöffnet |
+| P1 | Planung | Monatsplan | ja | ja | teilweise |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L5: gespeicherte Einteilung nach Neuladen im Monatsplan sichtbar; Bearbeiten im Monatsplan nicht geprüft |
 | P2 | Planung | Jahresansicht | ja | ja | nein |  |  |
-| P3 | Planung | Personaleinsatz | ja | ja | nein |  |  |
+| P3 | Planung | Personaleinsatz | ja | ja | teilweise |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L5: gespeicherte Einteilung nach Neuladen im Personaleinsatz sichtbar; Bearbeiten nicht geprüft |
 | P4 | Planung | Schichtfolge (Schichtmodell des Betriebs) | ja | ja | nein |  |  |
 | P5 | Planung | Schichtmodelle je Person (Pflege) | ja | ja | nein |  | CENTRIC_SCHICHTMODELL_PFLEGE an |
 | P6 | Planung | Planwirkung der Schichtmodelle je Person | teilweise | nein | nein | CENTRIC_SCHICHTMODELL_WIRKUNG aus: Vorprüfung ab Stichtag, P2-28, Betreiberfreigabe Stichtag | Stichtag gebaut (8cdae4b4) |
@@ -76,14 +76,14 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | P12 | Planung | Tauschbörse | ja | ja | nein |  |  |
 | P13 | Planung | Wunschdienste | ja | ja | nein |  |  |
 | P14 | Planung | Anträge, Urlaubsrunde, Kapazitätsvorschau | ja | ja | nein |  | Abwesenheit speichern in L5 (Ergebnis für 609780b nicht belegt) |
-| P15 | Planung | Abwesenheiten, Krankmeldung mit Lücke und Ersatzvorschlag | ja | ja | nein | Benachrichtigung per Mail fehlt (SMTP 535) |  |
+| P15 | Planung | Abwesenheiten, Krankmeldung mit Lücke und Ersatzvorschlag | ja | ja | teilweise | Benachrichtigung per Mail fehlt (SMTP 535) | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L5: Urlaub gespeichert und nach Neuladen in der Personalakte; Krankmeldung, Lücke, Ersatzvorschlag nicht geprüft |
 | P16 | Planung | Notrufe | ja | ja | nein |  | Push mit VAPID live |
 | P17 | Planung | Meine Schichten | ja | ja | nein |  |  |
 | P18 | Planung | Planfreigabe, Entwürfe nicht an Beschäftigte | teilweise | ja | nein | WP-23 IN_PROGRESS |  |
 | P19 | Planung | Dienstarten | ja | ja | nein |  |  |
 | P20 | Planung | Kalender-Feed (ICS) | ja | ja | nein | WP-24b (Altfeeds) |  |
 | P21 | Planung | Ausgleich planen | ja | ja | nein |  |  |
-| T1 | Team | Personal, Personalakte, Einwilligungen | ja | ja | nein |  | Personal speichern in L5 (Ergebnis für 609780b nicht belegt) |
+| T1 | Team | Personal, Personalakte, Einwilligungen | ja | ja | teilweise |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L5: Person über die Oberfläche angelegt, nach Neuladen vorhanden; Personalakte zeigt Abwesenheit; Einwilligungen nicht geprüft |
 | T2 | Team | Qualifikationen (Matrix) | ja | ja | nein |  |  |
 | T3 | Team | Nachweise und Nachweispflege | ja | ja | nein |  |  |
 | T4 | Team | Kompetenzen | ja | ja | nein |  |  |
@@ -91,7 +91,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | T6 | Team | Betriebsmittel | ja | ja | nein |  |  |
 | T7 | Team | Verteilung der Belastung je Person | ja | ja | nein |  |  |
 | T8 | Team | Betrieb: Einheiten, Standorte, Einsatzorte, Jugendschutz, Geo-Schalter | ja | ja | nein |  |  |
-| T10 | Team | Personalimport aus Datei | ja | ja | nein |  | CENTRIC_IMPORT_AKTIV an; lokal Ende zu Ende geprüft (W5, 1ef869a3/c85d520f), live L6 nicht belegt |
+| T10 | Team | Personalimport aus Datei | ja | ja | ja |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L6: CSV hochgeladen, Vorschau, Übernahme, Person auf dem Server |
 | T11 | Team | Schichtzyklus-Import | ja | teilweise | nein | Planwirkung braucht CENTRIC_SCHICHTMODELL_WIRKUNG (aus) |  |
 | M1 | Branchenmodule | Posten (Sicherheit) | ja | teilweise | nein | Paket nur im Pilot; Status vorläufig, Fachabnahme FN offen (WP-19.1) |  |
 | M2 | Branchenmodule | Wachbuch | ja | teilweise | nein | Paket nur im Pilot; Mitbestimmung; WP-19.2 | für Beschäftigte erreichbar (b1746c92) |
@@ -133,8 +133,8 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | S5 | Daten und Abschluss | Abschluss segmentweise / ohne Sperre | ja | ja | nein | Messung WP-48.9 | beide Schalter an |
 | S6 | Daten und Abschluss | Lohnexport | teilweise | ja | nein | WP16C-Q10, LOHN-A-6; kein amtliches DATEV-Format |  |
 | S7 | Daten und Abschluss | Korrekturrevisionen nach bestätigtem Lohnexport | teilweise | ja | nein | E-29 externe Prüfung |  |
-| S8 | Daten und Abschluss | Abrechnungsdaten (Zuschläge, Stunden, CSV) | ja | ja | nein |  |  |
-| S10 | Daten und Abschluss | Exporte (Plan, Auswertungen, Zuschlags-CSV) | ja | ja | nein |  | L7 in der Live-Suite; Ergebnis für 609780b nicht belegt |
+| S8 | Daten und Abschluss | Abrechnungsdaten (Zuschläge, Stunden, CSV) | ja | ja | teilweise |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L7: Zuschläge-CSV heruntergeladen (614 Byte); Stunden nicht geprüft |
+| S10 | Daten und Abschluss | Exporte (Plan, Auswertungen, Zuschlags-CSV) | ja | ja | teilweise |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L7: Zuschlags-CSV; Plan- und Auswertungsexporte nicht geprüft |
 | S11 | Daten und Abschluss | Leistungsnachweis für Auftraggeber | ja | ja | nein |  |  |
 | D1 | Kommunikation und Oberfläche | Dienstbuch | ja | ja | nein |  |  |
 | D2 | Kommunikation und Oberfläche | Schwarzes Brett | ja | ja | nein |  |  |
@@ -146,16 +146,16 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | D8 | Kommunikation und Oberfläche | Handbuch | ja | ja | nein |  |  |
 | D9 | Kommunikation und Oberfläche | Geführte Tour je Rolle | ja | ja | nein |  |  |
 | D10 | Kommunikation und Oberfläche | Einstellungen inkl. persönliche Wirkung | ja | ja | nein |  |  |
-| D11 | Kommunikation und Oberfläche | Mobile Ansicht (Telefonschale) | teilweise | ja | teilweise | WP-21, E-2/E-3/E-5 | L4: Telefonreiter der Beschäftigten (Befund W1-L3 behoben und live) |
+| D11 | Kommunikation und Oberfläche | Mobile Ansicht (Telefonschale) | teilweise | ja | teilweise | WP-21, E-2/E-3/E-5 | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L4: Beschäftigte bei 1440 und 390 mit Reitern Heute, Plan, Anliegen, Mehr; alle Ansichten hell/dunkel ohne Fehler (Befund W1-L3 behoben) |
 | D12 | Kommunikation und Oberfläche | PWA, Offline-Lesestand | ja | ja | nein | E-2/E-3 |  |
 | D13 | Kommunikation und Oberfläche | Rechtliches in der Anwendung | teilweise | ja | ja | Platzhalter, WP-36 | live ohne 404 |
-| D14 | Kommunikation und Oberfläche | Neues Design der Anwendung (Referenz, 47 Ansichten) | teilweise | teilweise | teilweise | Ansichtsinhalte offen, siehe docs/kennzahlen/design.json | Tokens V3, Rahmen, Startseiten live; L4 hell/dunkel |
-| D15 | Kommunikation und Oberfläche | Barrierefreiheit WCAG 2.2 AA | teilweise | teilweise | nein | WP-40 |  |
-| D16 | Kommunikation und Oberfläche | Navigation in sechs Bereichen (Pillen, Unterreiter, Telefonreiter) | ja | ja | ja |  | L4: alle fünf Rollen, hell/dunkel, jede Ansicht öffnet ohne Fehlerseite (neu seit 4f142b3a) |
+| D14 | Kommunikation und Oberfläche | Neues Design der Anwendung (Referenz, 47 Ansichten) | teilweise | teilweise | teilweise | Ansichtsinhalte offen, siehe docs/kennzahlen/design.json und docs/acc45/SCHALTERPLAN.md §6 | Tokens V3, Rahmen, Startseiten live; L4 hell/dunkel; W5 2026-12-03: Ansicht 13 Sondereinsätze (pruefungen/w5-sondereinsaetze-13.test.js) |
+| D15 | Kommunikation und Oberfläche | Barrierefreiheit WCAG 2.2 AA | teilweise | teilweise | nein | WP-40 (offene Prüfungen und Betreiberfragen B3–B8 in docs/acc45/SCHALTERPLAN.md §6) | pruefungen/wcag-wp40.test.js, pruefungen/wp40-zugaenglichkeit.test.js, e2e/wcag-320.spec.mjs; W5 2026-12-03: WP-40 Befund 2 behoben (ZeitFormular, pruefungen/korrektur-oberflaeche.test.js) |
+| D16 | Kommunikation und Oberfläche | Navigation in sechs Bereichen (Pillen, Unterreiter, Telefonreiter) | ja | ja | ja |  | L4: alle fünf Rollen, hell/dunkel, jede Ansicht öffnet ohne Fehlerseite (neu seit 4f142b3a); Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L4: alle fünf Rollen bei 1440/390, hell/dunkel, jede Ansicht ohne Fehlerseite, Konsolen- oder Netzfehler; Form der Navigation je Rolle (Pillen breit, Menü schmal, Reiter Beschäftigte) |
 | D17 | Kommunikation und Oberfläche | Schnellsuche mit Sprungzielen | ja | ja | nein |  | 58ccdec5 (neu in der Liste) |
 | B1 | Datenschutz und Betrieb | Datenschutz: Aufbewahrungsfristen, Löschlauf-Vorschau | ja | teilweise | nein | Löschen (an) nur mit Betreiberentscheidung |  |
 | B2 | Datenschutz und Betrieb | Auskunft nach Art. 15 | ja | ja | nein | WP-19-B6 |  |
-| B3 | Datenschutz und Betrieb | Datenmitnahme (Vollausgabe) | ja | ja | nein |  |  |
+| B3 | Datenschutz und Betrieb | Datenmitnahme (Vollausgabe) | ja | ja | teilweise |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L7: Datenmitnahme „Alles herunterladen“ und CSV liefern Personen-CSV (950 Byte); Vollständigkeit nicht geprüft |
 | B4 | Datenschutz und Betrieb | Sicherung außer Haus mit Sicherungsschlüssel | ja | ja | nein |  |  |
 | B5 | Datenschutz und Betrieb | Server-Sicherungen im Produkt | ja | ja | nein | WP-28b |  |
 | B6 | Datenschutz und Betrieb | Host-Sicherung des Servers (täglich, Wiederherstellungsprobe) | ja | ja | teilweise | BE-3 | Lauf 07:07 UTC ok, Ablage-Prüfung auf Datenkopie ohne Befund; Wiederherstellungsprobe heute nicht |

@@ -9,7 +9,7 @@ import { schichtmodellHinweis } from "../lib/schichtmodell-schalter.js";
 import { H1, Btn, klickbar, Pill, Avatar, Card, CardHead } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Abschnittskopf, Leitraster, Seitenkarte, Namenschip, Punkt, Kennzahlen } from "../gestalt/ansichten.jsx";
-import { Zelle, Balken } from "../ui/leisten.jsx";
+import { Zelle } from "../ui/leisten.jsx";
 import { NUM, lesbar } from "../ui/thema.js";
 import { C } from "../farben.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
@@ -17,6 +17,7 @@ import { mehrzahl } from "../lib/rollen.js";
 import { n2, n1 } from "../lib/format.js";
 import { darf } from "../lib/berechtigung.js";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
+import { SchichtRing } from "../komponenten/uebersichten-2.jsx";
 
 /* ============================== LAGEBILD ================================= */
 export function Lagebild({ sitz, oeffneTag, akt }) {
@@ -89,12 +90,8 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
                   ? <Pill size="sm" tone={b.status === "danger" ? "danger" : "warn"}>{Math.abs(b.diff)} offen</Pill>
                   : <Pill size="sm" tone="ok">vollständig</Pill>)}
               </div>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 5, marginTop: 14 }}>
-                <span style={{ fontSize: 32, fontWeight: 450, letterSpacing: "-.035em",
-                  color: b.diff < 0 ? C.danger : C.text, ...NUM }}>{b.anzahl}</span>
-                <span style={{ fontSize: 14, color: C.dim, ...NUM }}>/ {sollAnzeige(b)}</span></div>
+              <SchichtRing b={b} sollText={sollAnzeige(b)} name={d.name} />
               {b.bedarfOffen && <div style={{ fontSize: 12, color: C.warn, marginTop: 4 }}>{BEDARF_OFFEN_TEXT}</div>}
-              <div style={{ marginTop: 10 }}><Balken ist={b.anzahl} soll={b.bedarfOffen ? 0 : b.soll} tone={b.status} /></div>
               <div style={{ fontSize: 12, color: C.dim, marginTop: 10 }}>{e ? `${e.name} im Regeldienst` : "aus Abweichungen besetzt"}</div>
               {/* IMP-6 Planwirkung (Vorgabe aus): „im Regeldienst“ meint die Folge der Einheit (Betriebsmodell). */}
               {(() => { const t = e && schichtmodellHinweis(abweichendVomBetriebsmodell(m, e.id, [d0]));

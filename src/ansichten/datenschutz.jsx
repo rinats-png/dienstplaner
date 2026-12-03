@@ -8,6 +8,7 @@ import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Leitraster, Hinweisband, Seitenkarte } from "../gestalt/ansichten.jsx";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
+import { FristReihe, FristKachel, LoeschlaufRing } from "../komponenten/uebersichten-2.jsx";
 
 /* ========================== DATENSCHUTZBETRIEB ========================== */
 export function Datenschutz({ sitz, akt }) {
@@ -18,11 +19,15 @@ export function Datenschutz({ sitz, akt }) {
   const v = useMemo(() => loeschVorschau(m, heute()), [m]);
   const f = v.stichtage.fristen;
 
+  /* Kachel je Frist (Designreferenz 41): große Zahl, darunter das Feld zum Ändern — derselbe Aufruf wie bisher. */
   const FristFeld = ({ schluessel, label, hint, wert }) => (
-    <Field label={label} hint={hint}>
-      <Inp type="number" min={FRIST_GRENZEN.min} max={FRIST_GRENZEN.max} step="1" value={wert}
-        onChange={(e) => akt.setzeAufbewahrung(schluessel, Number(e.target.value))} />
-    </Field>);
+    <FristKachel label={label} wert={wert} hint={hint}>
+      <Field label="Frist ändern">
+        <Inp type="number" min={FRIST_GRENZEN.min} max={FRIST_GRENZEN.max} step="1" value={wert}
+          aria-label={`${label}: Frist ändern`}
+          onChange={(e) => akt.setzeAufbewahrung(schluessel, Number(e.target.value))} />
+      </Field>
+    </FristKachel>);
 
   const Posten = ({ zahl, was, ab }) => (
     <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "7px 0",
@@ -47,17 +52,17 @@ export function Datenschutz({ sitz, akt }) {
             und alle drei sind hier nachrechenbar, bevor etwas geschieht.
           </Erklaerkasten>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 14 }}>
+          <FristReihe>
             <FristFeld schluessel="plandatenMonate" wert={f.plandatenMonate}
-              label="Plandaten in Monaten"
+              label="Plandaten"
               hint={`Schichten, Zeiten, Stempelungen. § 16 Abs. 2 ArbZG verlangt mindestens ${PLANDATEN_MINDEST} Monate.`} />
             <FristFeld schluessel="stammdatenMonate" wert={f.stammdatenMonate}
               label="Stammdaten nach Austritt"
               hint="Danach wird die Person anonymisiert, nicht gelöscht — sonst zerfallen alte Pläne." />
             <FristFeld schluessel="gruendeMonate" wert={f.gruendeMonate}
-              label="Abwesenheitsgründe in Monaten"
+              label="Abwesenheitsgründe"
               hint="Freitexte sind Gesundheitsangaben nach Artikel 9 DSGVO und gehören am kürzesten aufbewahrt." />
-          </div>
+          </FristReihe>
 
           {v.warnung && <Hinweisband ton="danger" style={{ boxShadow: "none", marginBottom: 0 }}>{v.warnung}</Hinweisband>}
         </div>
@@ -67,8 +72,8 @@ export function Datenschutz({ sitz, akt }) {
         <CardHead right={<Pill size="sm" tone={v.gesamt ? "warn" : "ok"}>{v.gesamt ? `${v.gesamt} fällig` : "nichts fällig"}</Pill>}>
           Löschlauf</CardHead>
         <div style={{ padding: "var(--pad-y) var(--pad-x) calc(var(--pad-y) + 8px)", display: "grid", gap: 18 }}>
+          <LoeschlaufRing gesamt={v.gesamt} zuletzt={f.zuletztGeraeumt ? fDatum(f.zuletztGeraeumt) : null} />
           <div>
-            <Lab style={{ marginBottom: 8 }}>Heute fällig · {v.gesamt}</Lab>
             {v.gesamt === 0
               ? <div style={{ fontSize: 13, color: C.dim }}>
                   Nichts über der Frist. Alle Aufbewahrungsfristen sind eingehalten.</div>

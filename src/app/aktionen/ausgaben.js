@@ -4,12 +4,15 @@ import { anonymisiere as anonymPerson, vorschau as loeschVorschau, berichtstext 
 import { heute, fKurz } from "../../lib/datum.js";
 import { datenauskunft, lohnWarnung, zuschlagWert, aktive, personTag, abwArt } from "../../lib/fachlogik.js";
 import { lade } from "../../lib/download.js";
+import { dateiTeil } from "../../lib/dateiname.js";
+import { kalenderDatei } from "../../lib/kalenderdatei.js";
+import { auskunftVomServer } from "../../lib/auskunft-ausgabe.js";
 import { exportWarnung } from "../../istdaten.js";
 import { csvText } from "../../csvfeld.js";
 import { imDienst, einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { n1, n1Ist } from "../../lib/format.js";
 import * as SP from "../../speicher.js";
-import { dim_, pad, toMin, addDays } from "../../regelwerk.js";
+import { dim_, pad } from "../../regelwerk.js";
 
 /** Die Zuschlags-CSV ist eine Auswertung; die Zuschlagsbasis ist vorläufig (Betreiberanweisung 2026-11-29, WP16C-Q10 extern offen). */
 const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – Zuschlagsbasis vorläufig: Prüfung durch das Lohnbüro steht aus";
@@ -113,7 +116,13 @@ export function aktionenAusgaben(k) {
         }, `Löschlauf: ${loeschBericht(vor)}`);
         melde(text || "Löschlauf ausgeführt.");
       },
-      datenauskunft: (pid) => {
+      /* W5 (Exportwege): Die Auskunft nach Art. 15 kommt vom Server (GET /api/auskunft?person=…, lib/auskunft.mjs) —
+         vollständig (Stempel, Markierungen, eingefrorenes Ist) und protokolliert, damit die Person die Leitung als
+         Empfängerin in ihrer eigenen Auskunft findet. Vorher baute die Oberfläche einen Text aus dem Bestand im Browser,
+         ohne Protokoll und unvollständig. Lehnt der Server ab, gibt es keine Datei, nur seine Begründung. Ohne
+         Anmeldung (Vorführbestand im Browser) bleibt der Text aus dem Bestand. */
+      datenauskunft: async (pid) => {
+        if (SP.angemeldet()) { await auskunftVomServer(pid, pid, { melde, setAusgabe }); return; }
         const s2 = ref.current; const m = s2.mandanten.find((x) => x.id === s2.session.mandantId);
         const p = m.personen.find((x) => x.id === pid);
         const inhalt = datenauskunft(m, pid);
@@ -158,20 +167,12 @@ export function aktionenAusgaben(k) {
       exportICS: (pid) => {
         const s = ref.current; const m = s.mandanten.find((x) => x.id === s.session.mandantId);
         const p = m.personen.find((x) => x.id === pid);
+        if (!p) return;
         const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1);
-        const out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//CENTRIC//DE", "CALSCALE:GREGORIAN"];
-        for (let i = 1; i <= n; i++) {
-          const d = `${ym}-${pad(i)}`, t = personTag(m, p, d); if (!t.dienstId) continue;
-          const da = m.dienstarten.find((x) => x.id === t.dienstId);
-          const endD = (toMin(da.ende) <= toMin(da.start) ? addDays(d, 1) : d).replace(/-/g, "");
-          out.push("BEGIN:VEVENT", `UID:${p.id}-${d}@centric`,
-            `DTSTART:${d.replace(/-/g, "")}T${da.start.replace(":", "")}00`,
-            `DTEND:${endD}T${(da.ende === "24:00" ? "2359" : da.ende.replace(":", ""))}00`,
-            `SUMMARY:${da.name}`, `LOCATION:${da.ort}`, "END:VEVENT");
-        }
-        out.push("END:VCALENDAR");
-        const inhalt = out.join("\r\n");
-        if (lade(`schichten_${p.nachname}_${ym}.ics`, inhalt, "text/calendar")) melde("Kalenderdatei erstellt."); else setAusgabe({ titel: "Kalender", inhalt });
+        /* W5 (Exportwege): dieselbe Kalenderdatei wie „Meine Schichten → Kalender“ (src/lib/kalenderdatei.js). Vorher
+           ungeschützte TEXT-Werte, „LOCATION:undefined“, kein DTSTAMP, 24:00 als 23:59, ungefaltete Zeilen. */
+        const inhalt = kalenderDatei(m, p, Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`));
+        if (lade(`schichten_${dateiTeil(p.nachname)}_${ym}.ics`, inhalt, "text/calendar;charset=utf-8")) melde("Kalenderdatei erstellt."); else setAusgabe({ titel: "Kalender", inhalt });
       },
       exportJSON: () => { const s = ref.current; const inhalt = JSON.stringify(s, null, 2);
         if (lade(`centric_sicherung_${heute()}.json`, inhalt, "application/json")) melde("Sicherung erstellt."); else setAusgabe({ titel: "Sicherung", inhalt }); },

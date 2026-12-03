@@ -14,6 +14,11 @@ Betriebsprotokoll liefert der Server dem Betriebsrat nicht, Datenmitnahme und Vo
   ohne Einträge, unter einer Gruppengröße von 3 nur „<3“.
 - Im Schichtdienst: die **eigene** Arbeitszeit stempeln und die eigenen Stempelereignisse sehen.
 
+**Branchenmodule** („Prüfung“ → „Branchenmodule“, nur wenn ein Paket mit Modulen gebucht ist; Stand 2026-12-03): je Modul
+der Stand, wann und von wem geschaltet wurde, die Bestätigung der Mitbestimmung (§ 87 Abs. 1 Nr. 6 BetrVG) mit Zeitpunkt,
+Person und Grundlage, dazu das Modulprotokoll, die neuesten Einträge zuerst. Nur lesen. Grund und Aktenzeichen eines
+Datenschutz-Ausnahmewegs stehen dort nicht, nur Art und Anzahl der Datensätze.
+
 ## Was Sie sehen — und was nicht
 
 - **Nicht:** Kontaktdaten, Gesundheits- und Schutzmerkmale, Konten, personenbezogene Ist-Zeiten und Stempel anderer

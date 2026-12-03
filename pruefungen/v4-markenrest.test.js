@@ -115,10 +115,14 @@ describe("V4-2: Wortmarke als bereitgestelltes SVG", () => {
       "src/ansichten/mobil.jsx": /<span className="m-wort">\s*CENTRIC\s*<\/span>/,
       "src/main.jsx": /letterSpacing: "\.14em" \}\}>CENTRIC</,
     };
+    /* Die Telefonschale trägt seit dem Rahmen-Auftrag (Referenz 43–46, W3) keine Kopfleiste mit Marke mehr: Für sie gilt
+       nur noch, dass die Marke nicht als Text nachgebaut wird. */
+    const ohneMarke = new Set(["src/ansichten/mobil.jsx"]);
     for (const [datei, textmarke] of Object.entries(stellen)) {
       const q = lies(datei);
       expect(q, datei).not.toMatch(textmarke);
-      expect(q, datei).toMatch(/<Wortmarke\b/);
+      if (ohneMarke.has(datei)) expect(q, datei).not.toMatch(/\bCENTRIC<\/span>|>\s*CENTRIC\s*</);
+      else expect(q, datei).toMatch(/<Wortmarke\b/);
     }
   });
   it("der Name „CENTRIC“ wird je Marke genau einmal angesagt (Review #425 A1)", () => {
@@ -126,7 +130,7 @@ describe("V4-2: Wortmarke als bereitgestelltes SVG", () => {
     const leer = renderToStaticMarkup(React.createElement(MARKE.Wortmarke, { alt: "" }));
     expect(leer).toContain('alt=""');
     expect(lies("src/ui/logo.jsx")).toMatch(/role="img" aria-label="CENTRIC"/);
-    for (const datei of ["src/App.jsx", "src/ansichten/mobil.jsx"]) {
+    for (const datei of ["src/App.jsx"]) {   // Telefonschale ohne Marke (Referenz 43–46, W3)
       const q = lies(datei);
       const i = q.search(/<Wortmarke\b/);
       const vorher = q.slice(Math.max(0, i - 200), i);
@@ -142,7 +146,8 @@ describe("V4-2: Wortmarke als bereitgestelltes SVG", () => {
   });
   it("die Klassen der Wortmarken-Stellen bleiben (Gestaltung und Locators unverändert)", () => {
     expect(lies("src/gestalt/rahmen.jsx")).toContain('className="wort"');
-    expect(lies("src/ansichten/mobil.jsx")).toContain('className="m-wort"');
+    /* Telefonschale: Kopfleiste mit Marke entfällt nach Referenz 43–46 (W3); keine Klasse, kein Locator mehr. */
+    expect(lies("src/ansichten/mobil.jsx")).not.toContain('className="m-wort"');
   });
   it("der Dienstarbeiter hält beide Wortmarken für den Offlinebetrieb vor", () => {
     const sw = lies("public/sw.js");

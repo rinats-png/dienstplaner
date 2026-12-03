@@ -10,6 +10,8 @@ import { lesbar, NUM } from "../ui/thema.js";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { Zeitwahl } from "../gestalt/ansichten.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
+import { ZeitachseWoche } from "../komponenten/uebersichten-3.jsx";
+import { wochenBand } from "../komponenten/uebersichten-daten.js";
 
 
 
@@ -92,7 +94,8 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
   return (
     <div>
       <H1 rubrik="Belegung"
-        sub="Wann gearbeitet wird, nicht nur ob. Die Stundenachse steht links — dadurch lassen sich die Tage untereinander vergleichen und Übergaben werden sichtbar."
+        sub={modus === "tag" ? "Wann gearbeitet wird, nicht nur ob. Die Stundenachse steht links, überlappende Dienste nebeneinander."
+          : "Wann gearbeitet wird, nicht nur ob. Je Tag eine Zeile — Übergaben werden sichtbar."}
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <Seg value={modus} onChange={setModus} options={[{ id: "tag", label: "Tag" },
             { id: "woche", label: "Woche" }, { id: "personen", label: "Personen" }]} />
@@ -185,7 +188,16 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
           <Btn size="sm" kind="quiet" onClick={() => { setSuche(""); setNurKnapp(false); }}>Zurücksetzen</Btn>
         </>} />}
 
-      {modus !== "personen" && (
+      {/* Designreferenz 07: die Woche waagerecht, eine Zeile je Tag (src/komponenten/uebersichten-3.jsx). */}
+      {modus === "woche" && (() => {
+        const jetzt = new Date();
+        const vortag = tagesband(m, addDays(woche[0], -1)).filter((y) => spuren[0].b.some((x) => x.da.id === y.da.id));
+        return <ZeitachseWoche zeilen={wochenBand(spuren, vortag)} heuteD={heute()}
+          jetztMin={jetzt.getHours() * 60 + jetzt.getMinutes()} oeffneTag={oeffneTag}
+          aus={(d) => { const e = spuren.find((x) => x.d === d); return nurKnapp && !(e && knapp(e.b)); }} />;
+      })()}
+
+      {modus === "tag" && (
       <Card style={{ padding: "20px 20px 14px", overflowX: "auto" }}>
         <div style={{ minWidth: modus === "woche" ? 820 : 340 }}>
           {/* Kopfzeile mit den Tagen */}
