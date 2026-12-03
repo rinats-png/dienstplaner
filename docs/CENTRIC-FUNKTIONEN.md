@@ -25,9 +25,9 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 |---|---|---|---|
 | entwickelt | 103 | 23 | 1 |
 | live (Image und produktiv konfiguriert) | 90 | 26 | 11 |
-| live geprüft | 40 | 23 | 64 |
+| live geprüft | 40 | 24 | 63 |
 
-127 Funktionen · blockiert 67 · fehlerhaft 0 · Funktionsfortschritt 72,6 % · Design 38/47 umgesetzt (90,4 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 77,4 %
+127 Funktionen · blockiert 67 · fehlerhaft 0 · Funktionsfortschritt 72,7 % · Design 38/47 umgesetzt (90,4 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 77,5 %
 
 - Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.
 - Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.
@@ -120,7 +120,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | R9 | Prüfung und Planer | Selbstauskunft mit Freigabe | ja | ja | nein | WP-15 REVIEW |  |
 | R10 | Prüfung und Planer | Regelwerk, interne Vorgaben, Tarifwerk | teilweise | ja | teilweise | WP-I4 | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 1 nur lesen, A1: Einstellungen mit Vorgaben/Regelwerk lesbar; Inhalte nicht einzeln geprüft |
 | R11 | Prüfung und Planer | Planungsassistent (regelbasiert) | ja | ja | nein |  |  |
-| R12 | Prüfung und Planer | Planer: Planvorschlag, Übernahme, Rücknahme | ja | ja | nein | RECHENPOOL_FREIGABE vorläufig; WP-I7 | KI_STEUERUNG_PROZESS = "an" im Image (Bedienweg vorhanden) |
+| R12 | Prüfung und Planer | Planer: Planvorschlag, Übernahme, Rücknahme | ja | ja | teilweise | RECHENPOOL_FREIGABE vorläufig; WP-I7 | KI_STEUERUNG_PROZESS = "an" im Image (Bedienweg vorhanden). Live-Suite C3 (zusammenspiel.live.mjs, bisher lokal gegen Wegwerfserver, Prüfbetrieb): Planvorschlag-Fläche mit „Planer im Betrieb aus“ und Rücknahmebereich. Vorschlag, Übernahme und Rücknahme nicht geprüft, weil der Planer erst nach formalen Erklärungen der Leitung (Frage nach der Arbeitnehmervertretung, Hauptschalter Intelligence) rechnet; diese Erklärungen werden für Tests nicht abgegeben (Entscheidung der Koordination 2026-12-03) |
 | R13 | Prüfung und Planer | Planer: Verbessern | teilweise | ja | nein | WP-I9 |  |
 | R14 | Prüfung und Planer | Planer-Aggregate (Vorgabenbudgets) | ja | ja | nein | fachliche Abnahme offen |  |
 | R15 | Prüfung und Planer | Intelligence-Steuerung (Hauptschalter, Frage zur Vertretung, Pause, Transparenz) | teilweise | ja | teilweise | WP-I16; CENTRIC_KI_BR_PAUSE rechtlich nicht freigegeben | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 1 nur lesen, A1: Abschnitt CENTRIC Intelligence in den Einstellungen sichtbar; nichts umgeschaltet |
