@@ -216,3 +216,98 @@ describe("E-12 (Betreiber 2026-12-03): Bildmarke im dunklen Seitenkopf hell", ()
     expect(lies("src/main.jsx")).toContain('<Marke data-marke-ziel="" />');   // Ziel der Startsequenz liegt nicht im Seitenkopf
   });
 });
+
+describe("E-11 (Betreiber 2026-12-03): Übergabe abgeschlossen — kein Rückgängig, „an“ ist die folgende Schicht", () => {
+  const sitz = { rolle: "planer", person: { id: "p1", vorname: "Paula", nachname: "Plan", rolle: "planer", bereich: "ALLE" }, einheit: null,
+    mandant: { id: "m1" } };
+  const betrieb = () => ({ id: "m1", einheiten: [{ id: "e1", name: "WB 1" }],
+    dienstarten: [{ id: "N", name: "Nacht", start: "22:00" }, { id: "F", name: "Früh", start: "06:00" }, { id: "S", name: "Spät", start: "14:00" },
+      { id: "R", name: "Ruf", start: "07:00", form: "ruf" }],
+    personen: [{ id: "a1", vorname: "A", nachname: "B", rolle: "mitarbeiter", bereich: "e1" }], abweichungen: {}, abwesenheiten: [], uebergaben: [] });
+  async function lauf(fn) {
+    const { aktionenStammdaten } = await import("../src/app/aktionen/stammdaten.js");
+    let m = betrieb();
+    const meldungen = [];
+    const akt = aktionenStammdaten({ sitz, melde: (t) => meldungen.push(t), setAusgabe: () => {}, setImp: () => {},
+      mUpd: (f) => { m = f(m); } });
+    fn(akt);
+    return { m, meldungen };
+  }
+  it("uebergabeSpeichern: „an“ ist die tatsächlich folgende Schicht nach Beginn (Früh → Spät, Spät → Nacht, Nacht → Früh), ohne Rufdienst", async () => {
+    for (const [d, an] of [["F", "Spät"], ["S", "Nacht"], ["N", "Früh"]]) {
+      const { m } = await lauf((akt) => akt.uebergabeSpeichern("2026-12-03", d, { lage: "ruhig", offen: "", vorkommnis: "", material: "" }, null));
+      expect(m.uebergaben[0]).toMatchObject({ dienstId: d, an, ergaenzungen: [] });
+    }
+  });
+  it("Abschluss und Ergänzung sperren das Rückgängig (der Verlauf endet dort, der Hinweis zeigt keinen Knopf)", async () => {
+    const { uebergabenGeaendert } = await import("../src/app/aktionen/stammdaten.js");
+    const m = betrieb();
+    const s = { mandanten: [m] };
+    expect(uebergabenGeaendert(s, { mandanten: [{ ...m, abweichungen: { x: 1 } }] })).toBe(false);
+    expect(uebergabenGeaendert(s, { mandanten: [{ ...m, uebergaben: [{ id: "u1" }] }] })).toBe(true);
+    const app = lies("src/App.jsx");
+    expect(app).toMatch(/const next = fn\(s\); if \(uebergabenGeaendert\(s, next\)\) verlauf\.current = \[\];/);
+    expect(app).toMatch(/import \{ aktionenStammdaten, uebergabenGeaendert \} from "\.\/app\/aktionen\/stammdaten\.js";/);
+    /* Der Knopf „Rückgängig“ im Hinweis hängt weiter allein am Verlauf. */
+    expect(app).toMatch(/\{verlauf\.current\.length > 0 && \(<>\s*<button onClick=\{\(\) => \{ akt\.zurueck\(\); setHinweis\(null\); \}\}>Rückgängig<\/button>/);
+  });
+});
+
+describe("Design-Abgleich nach Kennzahl, 43 Telefon Heute (Referenz 390, hell und dunkel)", () => {
+  const m = { einheiten: [{ id: "e2", name: "Wohnbereich 2" }], dienstarten: [] };
+  const p = { id: "a1", bereich: "e2", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e2" }] };
+  const S = { id: "S", name: "Spät", start: "14:00", ende: "22:00", pause: 30 };
+  it("Zeile unter der Uhrzeit: Bereich und die Zeit bis Dienstbeginn (sonst die Dauer)", async () => {
+    const { heldOrt } = await import("../src/komponenten/telefon-heute.jsx");
+    expect(heldOrt(m, p, "2026-12-03", S, new Date(2026, 11, 3, 11, 20))).toBe("Wohnbereich 2 · in 2 Std. 40 Min.");
+    expect(heldOrt(m, p, "2026-12-03", S, new Date(2026, 11, 3, 12, 0))).toBe("Wohnbereich 2 · in 2 Std.");
+    expect(heldOrt(m, p, "2026-12-03", S, new Date(2026, 11, 3, 13, 35))).toBe("Wohnbereich 2 · in 25 Min.");
+    expect(heldOrt(m, p, "2026-12-03", S, new Date(2026, 11, 3, 15, 0))).toBe("Wohnbereich 2 · 7,5 h");
+    expect(heldOrt({ einheiten: [] }, p, "2026-12-03", { ...S, ort: "Haus A" }, new Date(2026, 11, 3, 15, 0))).toBe("Haus A · 7,5 h");
+    expect(lies("src/ansichten/mobil.jsx")).toContain('<div className="th-ort">{heldOrt(m, p, d0, da)}</div>');
+  });
+  it("Wochenleiste: Punkt an jedem Tag (Dienstfarbe oder grau), Tauschkachel mit Symbolfeld, Einstempeln direkt auf der dunklen Karte", async () => {
+    const q = lies("src/komponenten/telefon-heute.jsx");
+    expect(q).toContain('style={da ? { background: da.farbe } : undefined}');
+    expect(q).not.toContain('visibility: "hidden"');
+    expect(q).toMatch(/<span className="th-chip" aria-hidden="true"><Icon n="tausch" size=\{18\} \/><\/span>/);
+    const { startStil } = await import("../src/app/start-stil.js");
+    const css = startStil();
+    expect(css).toContain(".th-stempel:has(> .btn-primary:only-child){padding:0; background:none;}");
+    expect(css).toMatch(/\.th-chip\{[^}]*background:var\(--st-akzent-h\); color:var\(--st-akzent\);/);
+  });
+});
+
+describe("E-5 (Betreiber 2026-12-03): Zeitachse wie die Referenz — Woche waagerecht, Tag senkrecht, kein Umschalter der Ausrichtung", () => {
+  it("Tag senkrecht: der Nachtdienst vom Vortag steht oben (0 Uhr bis Ende), wie die Fußnote verspricht", async () => {
+    const { tagMitVortag } = await import("../src/komponenten/uebersichten-daten.js");
+    const da = (id, start, ende) => ({ id, name: id, kurz: id, start, ende, farbe: "#335577" });
+    const spur = (d, von, bis) => ({ da: d, von, bis, ueberNacht: bis > 1440, anzahl: 1, soll: 1, status: "ok", personen: [] });
+    const N = da("N", "21:00", "06:30"), F = da("F", "06:00", "14:00");
+    const heute = [spur(F, 360, 840), spur(N, 1260, 1830)];
+    const vortag = [spur(F, 360, 840), spur(N, 1260, 1830)];
+    const t = tagMitVortag(heute, vortag);
+    expect(t.map((s) => [s.da.id, s.von, s.bis, !!s.fortsetzung])).toEqual([["N", 0, 390, true], ["F", 360, 840, false], ["N", 1260, 1830, false]]);
+    expect(tagMitVortag(heute, [])).toEqual(heute);
+    const q = lies("src/ansichten/zeitachse.jsx");
+    expect(q).toMatch(/modus === "tag" \? \[\{ d: datum, b: tagMitVortag\(tagesband\(m, datum\), tagesband\(m, addDays\(datum, -1\)\)\) \}\]/);
+    expect(q).toMatch(/key=\{`\$\{d\}\$\{sp\.da\.id\}\$\{sp\.fortsetzung \? "-v" : ""\}`\}/);
+    expect(q).toMatch(/\(vom Vortag\)/);
+  });
+  it("die Fußnote passt zur Ausrichtung: senkrecht nur im Tag; die waagerechte Woche erklärt sich in ihrer eigenen Legende", () => {
+    const q = lies("src/ansichten/zeitachse.jsx");
+    expect(q).toMatch(/\{modus === "tag" && <span[^>]*>\s*Dienste über Mitternacht enden an der unteren Kante/);
+    expect(q).not.toMatch(/minWidth: modus === "woche" \? 820 : 340/);       // toter Zweig im Tag-Block
+    expect(lies("src/komponenten/uebersichten-3.jsx")).toContain("Dienste über Mitternacht laufen am Folgetag ab 0 Uhr weiter (blass).");
+    /* Kein zweiter Umschalter für die Ausrichtung: nur Tag, Woche, Personen. */
+    expect(q.match(/<Seg /g)).toHaveLength(1);
+    expect(q).toMatch(/options=\{\[\{ id: "tag", label: "Tag" \},\s*\{ id: "woche", label: "Woche" \}, \{ id: "personen", label: "Personen" \}\]\}/);
+  });
+  it("Telefon (390): die Woche scrollt waagerecht, Datum und Stundenleiste bleiben links stehen", async () => {
+    const { uebersichtStil } = await import("../src/komponenten/uebersichten-stil.js");
+    const css = uebersichtStil();
+    expect(css).toMatch(/\.uv-za-tag \.datum, \.uv-za-achse > span:first-child\{position:sticky; left:0; z-index:2; background:var\(--st-kachel\);\}/);
+    /* Abnahmefahrt 1440: die Fortsetzung des Nachtdiensts (0–6 Uhr) war von der leeren Spur nicht zu unterscheiden. */
+    expect(css).toContain(".uv-za-band.weiter{background:color-mix(in srgb, var(--f) 12%, var(--st-kachel)); border:1px dashed color-mix(in srgb, var(--f) 60%, transparent);}");
+  });
+});
