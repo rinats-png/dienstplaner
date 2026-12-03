@@ -64,7 +64,7 @@ umask 077
 readonly AUFBEWAHRUNG_LETZTE=200
 readonly AUFBEWAHRUNG_TAGE=90
 readonly WB_TAG=widerrufbuch
-readonly BUECHER=(zugang-widerrufe.json konto-widerrufe.json)
+readonly BUECHER=(zugang-widerrufe.json konto-widerrufe.json loeschungen.json)  # S-4: Löschbuch
 readonly CODE_RUECKSPRUNG=3
 readonly CODE_RESTIC=4
 readonly CODE_VERGLEICH_FEHLT=5

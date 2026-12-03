@@ -48,6 +48,7 @@ import { widerrufbuchStart, buchGeprueft } from "./server/lib/widerrufbuch.mjs";
 import { kontobuchStart, kontobuchGeprueft, KONTOBUCH_ANKER } from "./server/lib/kontowiderrufbuch.mjs";
 import { zustandRuecksprungPruefen, KEINE_KOPIE } from "./server/lib/widerrufbuchsicherung.mjs";
 import { ENTWICKLUNGSUMGEBUNGEN } from "./server/lib/umgebung.mjs";
+import { loeschbuchStart } from "./server/lib/loeschbuch.mjs";
 import { verlustbuchPruefen, befundText } from "./server/lib/verlustbuch.mjs";
 import { hintergrundAbwarten, HINTERGRUND_FRIST_MS } from "./server/lib/passwortzuruecksetzen.mjs";
 import { kanalStarten, haltObergrenze, HALT_ORDNER } from "./server/lib/schreibhalt.mjs";
@@ -506,6 +507,18 @@ try {
     : `WARNUNG Konto-Widerrufbuch: ${grund} Bis zur Klärung gilt kein Konto-Zugang (Anmeldung mit Passwort, `
       + "Betriebsauswahl, Konto-Arbeitssitzungen, Kalenderfeeds aus Konten: 503; BEREITSTELLUNG.md §5.4).");
 }
+
+/* S-4 (server/lib/loeschbuch.mjs, Schalter CENTRIC_LOESCHBUCH): Start mit einer älteren Ablage — alle dokumentierten
+   Löschungen anwenden, BEVOR ein Raum ausgeliefert wird. Nicht anwendbar (Buch fehlt, beschädigt, Rücksprung): der Raum
+   bleibt gesperrt (503), der Dienst startet trotzdem. Aus: nichts. Nur Anzahlen im Protokoll. */
+try {
+  const lb = await loeschbuchStart(getStore({ name: "centric", consistency: "strong" }));
+  if (lb.an) {
+    console.log(`Löschbuch: ${lb.raeume} Räume geprüft, ${lb.angewandt} Löschungen nach Wiederherstellung angewandt`);
+    if (lb.gesperrt) console.error(`FEHLER Löschbuch: ${lb.gesperrt} Raum/Räume nicht freigegeben (Buch nicht prüfbar) — `
+      + "BETRIEBSHANDBUCH.md, CENTRIC_LOESCHBUCH; Ausnahme nur werkzeug/loeschbuch-ausnahme.mjs.");
+  }
+} catch (e) { console.error(`FEHLER Löschbuch beim Start: ${e && e.message ? e.message : e}`); }
 
 const routen = await funktionenLaden();
 console.log("Funktionen: " + routen.map((r) => `${r.name} ${r.muster}`).join(", "));

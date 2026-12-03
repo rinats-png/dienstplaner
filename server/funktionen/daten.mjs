@@ -1,4 +1,5 @@
 import { getStore } from "../lib/ablage.mjs";
+import { loeschbuchAn, raumFreigabe, bestandVorFreigabe } from "../lib/loeschbuch.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
   protokoll, notbremse, notentlasten, lesenGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
@@ -1568,6 +1569,19 @@ async function behandeln(req, context, ctx) {
     if ((!sitzungsRolleBekannt(s0.rolle) || !sitzungsRolleBekannt(s.rolle)) && !(pfad === "abmelden" && req.method === "POST")) {
       await protokoll("schreiben", kennung(req, s), "abgewiesen", "unbekannte Rolle", wer);
       return antwort({ fehler: "Keine Berechtigung.", text: absageText(s.rolle) }, 403);
+    }
+
+    /* S-4 (server/lib/loeschbuch.mjs, Schalter CENTRIC_LOESCHBUCH): Ein Raum wird erst ausgeliefert, wenn alle
+       dokumentierten Löschungen auf ihn angewandt sind. Buch fehlt, beschädigt, fremd, gekürzt oder Widerrufbücher nicht
+       prüfbar: 503, nie ein stilles Durchlassen. Aus: keine Wirkung. Abmelden bleibt immer möglich. */
+    if (!s.nurSicherung && s.bestand && loeschbuchAn() && !(pfad === "abmelden" && req.method === "POST")) {
+      const fr = await raumFreigabe(store, s.bestand);
+      if (!fr.frei) {
+        await protokoll("loeschbuch", kennung(req, s), "abgewiesen", `Raum nicht freigegeben (${fr.grund})`, wer);
+        return antwort({ fehler: "Der Betrieb ist vorübergehend nicht verfügbar.",
+          text: "Nach einer Wiederherstellung ließ sich nicht nachweisen, dass alle Löschungen angewandt sind. Der Betreiber ist informiert.",
+          code: "LOESCHBUCH" }, 503, { "retry-after": "300" });
+      }
     }
 
     /* ------------------------------ Lesen ---------------------------- */
@@ -4039,6 +4053,16 @@ async function behandeln(req, context, ctx) {
           return { ende: antwort({ fehler: "Wiederherstellung nicht möglich.", text: w.verweigert }, w.status) };
         }
         w.bestand = personenAngleichen(uebergabenAngleichen(w.bestand));
+        /* S-4 (loeschbuch.mjs, CENTRIC_LOESCHBUCH): Dokumentierte Löschungen seit der Sicherung gehen VOR dem Schreiben
+           mit — der zurückgespielte Stand ist nie ohne sie sichtbar. Buch nicht prüfbar: nichts zurückgespielt (503). */
+        const lb = await bestandVorFreigabe(store, s.bestand, w.bestand);
+        if (!lb.ok) {
+          await protokoll("loeschbuch", kW, "abgewiesen", `wiederherstellen ${marke}: Löschbuch nicht prüfbar`, wer);
+          return { ende: antwort({ fehler: "Wiederherstellung nicht möglich.",
+            text: "Es ließ sich nicht nachweisen, dass alle Löschungen seit dieser Sicherung angewandt würden. Es wurde nichts zurückgespielt.",
+            code: "LOESCHBUCH" }, 503) };
+        }
+        w.bestand = lb.bestand;
         /* E-15, W10 H-2: Eine Sicherung ohne Bedarf je Einheit oder ohne Tageszuordnung (älter als E-15) löscht den
            heutigen Stand nicht still; ausdrücklich Geleertes steht in der Sicherung als {} und kommt so zurück. */
         einheitenBedarfAngleichen(w.bestand, jetztGelesen.bestand);

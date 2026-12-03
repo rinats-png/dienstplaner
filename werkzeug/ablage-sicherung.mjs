@@ -149,6 +149,7 @@
    wandert nach `.vor-wiederherstellung-<UTC>/` im Ziel.
    ========================================================================== */
 
+import { loeschbuchLesen, loeschbuchSchreiben, LOESCHBUCH_ANKER } from "../server/lib/loeschbuch.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { lstat, mkdir, open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -968,10 +969,13 @@ export async function widerrufbuchNeu({ zustand, daten, serverUrl, serverPruefen
 /** Art eines Buchs nach seinem Dateinamen. */
 const ART_VON_DATEI = Object.fromEntries(Object.entries(BUECHER).map(([art, datei]) => [datei, art]));
 /** @type {Record<string, (verz: string) => Promise<any>>} */
-const BUCH_LESER = { codes: (verz) => buchLesen(verz), konten: (verz) => kontobuchLesen(verz) };
+const BUCH_LESER = { codes: (verz) => buchLesen(verz), konten: (verz) => kontobuchLesen(verz),
+  loeschungen: (verz) => loeschbuchLesen(verz) };
 /** @type {Record<string, (verz: string, b: any) => Promise<any>>} */
-const BUCH_SCHREIBER = { codes: (verz, b) => buchSchreiben(verz, b), konten: (verz, b) => kontobuchSchreiben(verz, b) };
-const BUCH_ANKER = { codes: ANKER_SCHLUESSEL, konten: KONTOBUCH_ANKER };
+const BUCH_SCHREIBER = { codes: (verz, b) => buchSchreiben(verz, b), konten: (verz, b) => kontobuchSchreiben(verz, b),
+  loeschungen: (verz, b) => loeschbuchSchreiben(verz, b) };
+/* S-4: das Löschbuch (loeschungen.json) geht denselben Weg — eigene Sicherung, Vereinigen nur als Fortsetzung der Kette. */
+const BUCH_ANKER = { codes: ANKER_SCHLUESSEL, konten: KONTOBUCH_ANKER, loeschungen: LOESCHBUCH_ANKER };
 /** Unterordner des Zustandsverzeichnisses mit den Eingaben jeder Vereinigung (nie gelöscht). */
 export const VEREINEN_SICHERUNG = "vereinen-sicherung";
 
@@ -1043,7 +1047,7 @@ export async function widerrufbuchPruefen({ zustand, vorher = null }) {
       const alt = await kopieLesen(k);
       if (aktuell[k.art] && !gemeinsameHerkunft(aktuell[k.art], alt))
         throw new SicherungsFehler(`Die Kopie ${k.datei} stammt aus einer anderen Umgebung (keine gemeinsame Kennung).`, 2);
-      fehlend += fehlendeEintraege(aktuell[k.art], alt, /** @type {"codes"|"konten"} */ (k.art));
+      fehlend += fehlendeEintraege(aktuell[k.art], alt, /** @type {any} */ (k.art));
     }
   }
   return { ergebnis: fehlend ? "ruecksprung" : "ok", buecher: Object.values(aktuell).filter(Boolean).length,
@@ -1085,7 +1089,7 @@ async function vereinenKern({ z, kopien, anker, jetzt }) {
     for (const q of quellen) neu += vereinenNach(art, ergebnis, q.buch);
     /* Nie etwas verlieren: Jede Eingabe muss im Ergebnis vollständig enthalten sein. */
     for (const e of [aktuell, ...quellen.map((q) => q.buch)])
-      if (e && fehlendeEintraege(ergebnis, e, /** @type {"codes"|"konten"} */ (art)))
+      if (e && fehlendeEintraege(ergebnis, e, /** @type {any} */ (art)))
         throw new SicherungsFehler("Vereinigung unvollständig (interner Fehler). Nichts wurde angefasst.");
     plan.push({ art, aktuell, quellen, ergebnis, neu, schreiben: !aktuell || neu > 0 });
   }
@@ -1128,7 +1132,7 @@ export async function widerrufbuchVereinen({ zustand, kopien, daten, serverUrl, 
   }
   if (await ablageBelegt(d))
     throw new SicherungsFehler("Die Ablage ist in Benutzung (Prozesssperre .prozess: ein Server läuft). Erst stoppen. Nichts wurde angefasst.");
-  /** @type {Record<string, string[]>} */ const anker = { codes: [], konten: [] };
+  /** @type {Record<string, string[]>} */ const anker = { codes: [], konten: [], loeschungen: [] };
   for (const [art, schluessel] of Object.entries(BUCH_ANKER)) {
     const a = await umschlagDaten(path.join(d, "centric", dateiname(schluessel)))
       .catch(() => { throw new SicherungsFehler(`Der Anker von ${BUECHER[art]} in der Ablage ist beschädigt. Nichts wurde angefasst.`, 2); });
@@ -1243,7 +1247,7 @@ export async function wiederherstellen({ sicherung, ziel, ersetzen = false, serv
      die Widerrufe zurück, die nur die Kopie kennt. Herkunft: Anker der Sicherung und der bisherigen Ablage. */
   if (zustandsVerz && widerrufbuchKopien.length) {
     try {
-      /** @type {Record<string, string[]>} */ const anker = { codes: [], konten: [] };
+      /** @type {Record<string, string[]>} */ const anker = { codes: [], konten: [], loeschungen: [] };
       for (const [art, schluessel] of Object.entries(BUCH_ANKER))
         for (const wurzel of [stufe, ziel]) {
           const a = await umschlagDaten(path.join(wurzel, "centric", dateiname(schluessel)))

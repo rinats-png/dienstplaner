@@ -46,6 +46,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { BUCH_DATEI, buchLesen } from "./widerrufbuch.mjs";
 import { KONTOBUCH_DATEI, kontobuchVereinen, kontobuchLesen, zustandRuecksprungSetzen } from "./kontowiderrufbuch.mjs";
+import { LOESCHBUCH_DATEI, loeschbuchVereinen, loeschbuchFehlend, loeschbuchLesen } from "./loeschbuch.mjs";
 
 /** Der Job läuft stündlich. Drei Stunden ohne Erfolg = mindestens zwei ausgefallene Läufe. */
 export const SICHERUNG_WARNUNG_STUNDEN = 3;
@@ -55,7 +56,7 @@ export const NACHLAUF_MINUTEN = 90;
 export const STATUS_VARIABLE = "CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS";
 
 /** Die Bücher: Art → Dateiname. */
-export const BUECHER = Object.freeze({ codes: BUCH_DATEI, konten: KONTOBUCH_DATEI });
+export const BUECHER = Object.freeze({ codes: BUCH_DATEI, konten: KONTOBUCH_DATEI, loeschungen: LOESCHBUCH_DATEI });
 
 const istMap = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const CODES_ABSCHNITTE = ["eintraege", "verwalter", "betriebe", "regime"];
@@ -113,12 +114,14 @@ export function kontobuchVereinigen(ziel, quelle) {
   return neu + (ziel.ids.length - vorher) + wiederherstellungenVereinen(ziel, quelle);
 }
 
-/** @param {"codes"|"konten"} art */
-export const vereinen = (art, ziel, quelle) => (art === "codes" ? codesbuchVereinen(ziel, quelle) : kontobuchVereinigen(ziel, quelle));
+/** S-4: Das Löschbuch ist eine Kette — nur fortsetzbar (loeschbuchVereinen wirft bei Widerspruch). @param {string} art */
+export const vereinen = (art, ziel, quelle) => (art === "codes" ? codesbuchVereinen(ziel, quelle)
+  : art === "loeschungen" ? loeschbuchVereinen(ziel, quelle) : kontobuchVereinigen(ziel, quelle));
 
-/** Alle Einträge eines Buchs (über alle Abschnitte). @param {"codes"|"konten"} art */
+/** Alle Einträge eines Buchs (über alle Abschnitte). @param {"codes"|"konten"|"loeschungen"} art */
 export function eintragZahl(b, art) {
   if (!istMap(b)) return 0;
+  if (art === "loeschungen") return Array.isArray(b.eintraege) ? b.eintraege.length : 0;
   if (art === "codes") return CODES_ABSCHNITTE.reduce((n, a) => n + (istMap(b[a]) ? Object.keys(b[a]).length : 0), 0);
   let n = 0;
   for (const [k, v] of Object.entries(b)) if ((k === "konten" || k === "mitglieder" || !KONTO_FEST.has(k)) && istMap(v)) n += Object.keys(v).length;
@@ -128,10 +131,11 @@ export function eintragZahl(b, art) {
 /**
  * Wie viele Einträge von `vorher` fehlen in `aktuell` (oder sind dort schwächer: Mindestgeneration kleiner)?
  * Fehlt `aktuell` ganz, fehlt alles (mindestens 1: ein verschwundenes Buch ist immer ein Befund).
- * @param {any} aktuell @param {any} vorher @param {"codes"|"konten"} art
+ * @param {any} aktuell @param {any} vorher @param {"codes"|"konten"|"loeschungen"} art
  */
 export function fehlendeEintraege(aktuell, vorher, art) {
   if (!vorher) return 0;
+  if (art === "loeschungen") return loeschbuchFehlend(aktuell, vorher);
   if (!aktuell) return Math.max(1, eintragZahl(vorher, art));
   let fehlt = 0;
   const pruefe = (a) => {
@@ -232,7 +236,7 @@ export async function widerrufbuchSicherungPruefen({ jetzt = Date.now() } = {}) 
    `widerrufbuch-vereinen` die Kopie zurückgeführt hat. Keine Kopie: nichts zu prüfen.
    -------------------------------------------------------------------------- */
 export const LETZTE_KOPIE = "widerrufbuch-letzte";
-const LESER = { codes: (v) => buchLesen(v), konten: (v) => kontobuchLesen(v) };
+const LESER = { codes: (v) => buchLesen(v), konten: (v) => kontobuchLesen(v), loeschungen: (v) => loeschbuchLesen(v) };
 
 /**
  * @returns {Promise<{fehlend: number, buecher: string[], fehler?: string}>}

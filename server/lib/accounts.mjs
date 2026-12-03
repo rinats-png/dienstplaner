@@ -472,6 +472,7 @@ export async function unbestaetigteSelbstregistrierungenLoeschen(store, { jetzt 
   tage = unbestaetigtLoeschenTage() } = {}) {
   const grenze = jetzt() - tage * 24 * 60 * 60 * 1000;
   let geloescht = 0, fehler = 0;
+  /** @type {string[]} */ const geloeschteIds = [];
   let blobs;
   try { ({ blobs } = await store.list({ prefix: ACCOUNT })); } catch { return { geloescht, fehler: 1 }; }
   for (const b of blobs) {
@@ -488,8 +489,13 @@ export async function unbestaetigteSelbstregistrierungenLoeschen(store, { jetzt 
         await store.delete(`regversand:${a.id}`).catch(() => {});
         return true;
       });
-      if (weg) geloescht++;
+      if (weg) { geloescht++; geloeschteIds.push(String(vorab.id)); }
     } catch { fehler++; }
+  }
+  /* S-4 (loeschbuch.mjs): gelöschte Konten ins Löschbuch — eine ältere Sicherung bringt sie nie zurück. */
+  if (geloeschteIds.length) {
+    const { erfassungAn, loeschungenVermerken } = await import("./loeschbuch.mjs");
+    if (erfassungAn()) await loeschungenVermerken(store, geloeschteIds.map((accountId) => ({ art: "konto", accountId })));
   }
   return { geloescht, fehler };
 }
