@@ -379,7 +379,7 @@ function ausnahmeFormFehler(a, liste) {
  *   ausnahme: die Angabe, die der Schreibweg vor der Rückfüllung aus der Übermittlung gemerkt hat
  *   (rechte.mjs) — die einzige Quelle. `neuM.moduldatenAusnahme` (etwa ein gespeichertes Feld, das die
  *   Rückfüllung wieder eingesetzt hat) zählt nie und wird entfernt (zweiter Opus-Review H1).
- * @returns {{ mandant: any, grund?: undefined } | { grund: string, mandant?: undefined }}
+ * @returns {{ mandant: any, grund?: undefined, code?: undefined } | { grund: string, mandant?: undefined, code?: string }}
  */
 export function moduldatenZusammen(altM, neuM, liste = BRANCHENMODULE, { darfOrgEdit = false, sitzung = null, jetzt, ...ktx } = {}) {
   if (!istObjekt(neuM)) return { mandant: neuM };
@@ -483,7 +483,7 @@ export function moduldatenZusammen(altM, neuM, liste = BRANCHENMODULE, { darfOrg
  * @param {any} altM
  * @param {any} neuM
  * @param {SchreibKontext & { wege?: readonly ModulSchreibweg[], liste?: readonly any[] }} [o]
- * @returns {{ mandant: any, grund?: undefined } | { grund: string, mandant?: undefined }}
+ * @returns {{ mandant: any, grund?: undefined, code?: undefined } | { grund: string, mandant?: undefined, code?: string }}
  */
 export function modulSchreibwegeAnwenden(altM, neuM, { wege = MODUL_SCHREIBWEGE, liste = BRANCHENMODULE, ...ktx } = {}) {
   const lesen = moduldatenZusammen(altM, neuM, liste, { darfOrgEdit: ktx.darfOrgEdit === true, sitzung: ktx.sitzung, ausnahme: ktx.ausnahme });
@@ -493,7 +493,7 @@ export function modulSchreibwegeAnwenden(altM, neuM, { wege = MODUL_SCHREIBWEGE,
   const wache = altmodulWache(altM, aus, { liste, ausnahme: ktx.ausnahme });
   if (wache) return wache;
   for (const w of wege) {
-    const r = w.zusammen(altM, aus, { ...ktx, liste });
+    const r = /** @type {any} */ (w.zusammen(altM, aus, { ...ktx, liste }));
     if (!r || r.grund) return { grund: (r && r.grund) || `Branchenmodul ${w.modul}: Schreibweg ohne Ergebnis.`, ...(r && r.code ? { code: r.code } : {}) };
     aus = r.mandant;
   }

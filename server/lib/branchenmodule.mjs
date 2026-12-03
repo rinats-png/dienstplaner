@@ -778,7 +778,7 @@ const ohne = (o, felder) => Object.fromEntries(Object.entries(istObjekt(o) ? o :
  * @param {{ person?: any }} sitzung
  * @param {boolean} darfOrgEdit
  * @param {readonly BranchenModul[]} [liste]
- * @returns {{ mandant: any, grund?: undefined } | { grund: string, mandant?: undefined }}
+ * @returns {{ mandant: any, grund?: undefined, code?: undefined } | { grund: string, mandant?: undefined, code?: string }}
  */
 export function branchenmoduleZusammen(altM, neuM, sitzung, darfOrgEdit, liste = BRANCHENMODULE, { protokollRegel = MODULPROTOKOLL_FRIST } = {}) {
   if (!istObjekt(neuM)) return { mandant: neuM };
