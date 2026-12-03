@@ -4,9 +4,9 @@
    Zeigt die Einträge, die die Zugriffsstufe der Rolle sehen darf (W4 a+b),
    je Objekt in Uhrzeit-Reihenfolge; Nachträge stehen unter ihrem Eintrag.
    Die Stufe und die Einträge bestimmt der Server; diese Ansicht rechnet nur
-   die Ausgabe (wachbuchAusgabe). Eintragen ist noch nicht freigeschaltet:
-   der Schreibweg und die Zeile in RECHTEMATRIX.md sind offen, deshalb steht
-   hier kein Formular. Keine feste Breite (360 px).
+   die Ausgabe (wachbuchAusgabe). Eintragen läuft über den eigenen Schreibweg
+   (WB-1, POST /api/wachbuch, Rechte in RECHTEMATRIX.md); das Formular steht in
+   wachbuch-eintrag.js, nicht hier. Keine feste Breite (360 px).
    ========================================================================== */
 import { wachbuchAusgabe, WACHBUCH_ARTEN } from "../../server/lib/modul-wachbuch.mjs";
 

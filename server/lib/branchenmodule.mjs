@@ -580,6 +580,16 @@ export const BEREICH_ARCHIV_ART = "bereich-zuordnung-archiviert";
 /** Lückenvermerk (E1, Review #590 B-2): Das Kontingent von Leitung/Planung ist erschöpft, ihre Änderungen stehen ab `am` ohne Einzelnachweis
     im Protokoll — höchstens einer je Erschöpfungsperiode, dauerhaft, nicht archivierbar, nicht für den Betriebsrat (modul-bereichsplan.mjs). */
 export const BEREICH_LUECKE_ART = "bereich-zuordnung-luecke";
+/**
+ * Das ENTFERNEN von Einträgen des Bereichsprotokolls (bereich-zuordnung samt Archiv- und Lückenvermerken) aus dem Live-Protokoll ist nicht
+ * freigegeben (Betreiberentscheidung 2026-11-26, A1–A12: kein stilles Löschen; Ablauf und Freigaben E8/E10/E11 offen). Eine Quelle der
+ * Wahrheit für Server und Oberfläche (modul-bereichsplan.mjs und src/module/bereichsplan-archiv.js reichen sie weiter) — Muster
+ * ENTWURFSMODELL_AN/PLANER_AN: nur die Konstante im Code, kein Umgebungsschalter. Ohne `=== true` weisen die Archivierung (423
+ * `archiv-entfernen-nicht-freigegeben`) und die Fälligkeit nach der Aufbewahrungsfrist (modulprotokollFaellig: Löschlauf und Verdrängung
+ * an der gemeinsamen Grenze) diese Einträge ab bzw. nehmen sie aus (Review W10 L-3).
+ */
+export const ARCHIV_ENTFERNEN_FREIGEGEBEN = false;
+const BEREICH_ARTEN = Object.freeze([BEREICH_PROTOKOLL_ART, BEREICH_ARCHIV_ART, BEREICH_LUECKE_ART]);
 /** Bytegrenze der gemeinsamen Einträge (Review #590 B-1), zusätzlich zur Zahl MODULPROTOKOLL_GRENZE: Die Zahl allein begrenzt die Größe
     nicht (Mitbestimmung mit Grundlage bis GRUNDLAGE_MAX Zeichen, 3 Byte je Zeichen ≈ 3 KB je Eintrag → 2000 Einträge ≈ 6 MiB > RUMPF_MAX).
     Summe der eigenen Grenzen: gemeinsam 512 KiB + SV 1 MiB + Leitung/Planung 1 MiB + Lückenvermerke (≤ 500) — WP19-MODULPLAN.md 17.1 L6. */
@@ -664,20 +674,25 @@ function stichtagVor(heute, monate) {
  * sind (Zeitpunkt vor dem Stichtag), und die übrigen. Fällig ist nur, was
  * (a) die Regel als „geprueft" trägt (regelstatus.mjs; sonst zurückgehalten),
  * (b) einen lesbaren Zeitpunkt hat und (c) nicht der letzte
- * zustandsbegründende Eintrag seines Moduls bzw. seiner Regel ist (N1).
+ * zustandsbegründende Eintrag seines Moduls bzw. seiner Regel ist (N1), und (d) kein Eintrag des Bereichsprotokolls (bereich-zuordnung,
+ * Archiv- und Lückenvermerk), solange ARCHIV_ENTFERNEN_FREIGEGEBEN nicht true ist: die verlassen das Live-Protokoll nur über Export
+ * und Archivierung durch die Leitung (A1–A12, Review W10 L-3). Gilt für Löschlauf und Verdrängung gleichermaßen (alle nehmen `.rest`).
  * @param {any} m Betrieb (Protokoll)
  * @param {string} heute JJJJ-MM-TT
- * @param {{ regel?: any }} [o] Aufbewahrungsregel (Vorgabe MODULPROTOKOLL_FRIST)
+ * @param {{ regel?: any, archivEntfernen?: unknown }} [o] Aufbewahrungsregel (Vorgabe MODULPROTOKOLL_FRIST); `archivEntfernen`
+ *   (Vorgabe ARCHIV_ENTFERNEN_FREIGEGEBEN) nur für Prüfungen.
  * @returns {{ faellig: number, rest: any[], zurueckgehalten: number }}
  */
-export function modulprotokollFaellig(m, heute, { regel = MODULPROTOKOLL_FRIST } = {}) {
+export function modulprotokollFaellig(m, heute, { regel = MODULPROTOKOLL_FRIST, archivEntfernen = ARCHIV_ENTFERNEN_FREIGEGEBEN } = {}) {
   const liste = m && istObjekt(m.einstellungen) && Array.isArray(m.einstellungen.modulprotokoll) ? m.einstellungen.modulprotokoll : [];
   const stichtag = stichtagVor(heute, modulprotokollMonate(m, regel));
   /** @type {Map<string, number>} */
   const letzte = new Map();
   liste.forEach((x, i) => { for (const k of zustandsSchluessel(x)) letzte.set(k, i); });
   const tragend = new Set(letzte.values());
-  const alt = (x, i) => istObjekt(x) && typeof x.am === "string" && TAG.test(x.am.slice(0, 10)) && x.am.slice(0, 10) < stichtag && !tragend.has(i);
+  const geschuetzt = (x) => archivEntfernen !== true && BEREICH_ARTEN.includes(x.art);
+  const alt = (x, i) => istObjekt(x) && typeof x.am === "string" && TAG.test(x.am.slice(0, 10)) && x.am.slice(0, 10) < stichtag && !tragend.has(i)
+    && !geschuetzt(x);
   const n = liste.filter(alt).length;
   if (!regelGeprueft(regel, { heute: String(heute).slice(0, 10) })) return { faellig: 0, rest: liste, zurueckgehalten: n };
   const rest = liste.filter((x, i) => !alt(x, i));
