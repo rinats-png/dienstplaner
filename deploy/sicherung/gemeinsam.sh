@@ -48,7 +48,7 @@ dateimodus_pruefen() {
 # Erlaubte Schlüssel. Zugangsdaten für S3-kompatible Ziele (AWS_*) und
 # Backblaze (B2_*) gehen nur an restic, über die Umgebung, nie als Argument.
 # CENTRIC_ZUSTAND_PFAD liest nur widerrufbuch-sicherung.sh (BE-3).
-readonly KONFIG_ERLAUBT='^(CENTRIC_PROD_IMAGE|CENTRIC_DATEN_PFAD|CENTRIC_SCHREIBHALT_PFAD|CENTRIC_ZUSTAND_PFAD|CENTRIC_ENV_DATEI|RESTIC_REPOSITORY|RESTIC_PASSWORD_FILE|RESTIC_HOST|RESTIC_BIN|RESTIC_CACHE_DIR|RESTIC_COMPRESSION|RESTIC_PACK_SIZE|DOCKER_BIN|ALARM_PING_URL|PROBE_PING_URL|LOKAL_BEHALTEN|LOKAL_ZIEL|STATUS_VERZEICHNIS|PROBE_ARBEITSORDNER|SPERRDATEI|CHECK_ANTEIL|SCHWUND_GRENZE_PROZENT|ZEITGRENZE_RESTIC|ZEITGRENZE_CONTAINER|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_DEFAULT_REGION|AWS_SESSION_TOKEN|B2_ACCOUNT_ID|B2_ACCOUNT_KEY)$'
+readonly KONFIG_ERLAUBT='^(CENTRIC_PROD_IMAGE|CENTRIC_DATEN_PFAD|CENTRIC_SCHREIBHALT_PFAD|CENTRIC_ZUSTAND_PFAD|CENTRIC_ENV_DATEI|RESTIC_REPOSITORY|RESTIC_PASSWORD_FILE|RESTIC_HOST|RESTIC_BIN|RESTIC_CACHE_DIR|RESTIC_COMPRESSION|RESTIC_PACK_SIZE|DOCKER_BIN|ALARM_PING_URL|PROBE_PING_URL|LOKAL_BEHALTEN|LOKAL_HOECHSTALTER_TAGE|LOKAL_ZIEL|STATUS_VERZEICHNIS|PROBE_ARBEITSORDNER|SPERRDATEI|CHECK_ANTEIL|SCHWUND_GRENZE_PROZENT|ZEITGRENZE_RESTIC|ZEITGRENZE_CONTAINER|LOKAL_VERSCHLUESSELN|KOPIEN_SCHLUESSEL|RESTIC_AUFBEWAHRUNG|RESTIC_HOECHSTALTER_TAGE|RESTIC_TAEGLICH_TAGE|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_DEFAULT_REGION|AWS_SESSION_TOKEN|B2_ACCOUNT_ID|B2_ACCOUNT_KEY)$'
 # Nur diese gehen in die Umgebung (für restic); alles andere bleibt
 # Shell-Variable — insbesondere die Ping-URLs.
 readonly EXPORT_MUSTER='^(RESTIC_REPOSITORY|RESTIC_PASSWORD_FILE|RESTIC_CACHE_DIR|RESTIC_COMPRESSION|RESTIC_PACK_SIZE|AWS_[A-Z_]+|B2_[A-Z_]+)$'
@@ -97,6 +97,14 @@ konfig_laden() {
   : "${ZEITGRENZE_CONTAINER:=900}"
   : "${ALARM_PING_URL:=}"
   : "${PROBE_PING_URL:=$ALARM_PING_URL}"
+  # S-6: lokale Kopie nach dem restic-Lauf verschlüsseln (kopien-verschluesseln.sh); Vorgabe nein = bisheriges Verhalten.
+  : "${LOKAL_VERSCHLUESSELN:=nein}"
+  : "${KOPIEN_SCHLUESSEL:=$HOME/.config/centric-sicherung/kopien.schluessel}"
+  # S-2: Aufbewahrung im Repository. ist = heutige Regel (7 täglich, 4 wöchentlich, 12 monatlich, bis ~12 Monate);
+  # hoechstalter = Höchstalter statt Anzahl (Umstellung erst nach Freigabe der Löschvorschau, restic-loeschvorschau.sh).
+  : "${RESTIC_AUFBEWAHRUNG:=ist}"
+  : "${RESTIC_HOECHSTALTER_TAGE:=60}"
+  : "${RESTIC_TAEGLICH_TAGE:=14}"
   export RESTIC_REPOSITORY RESTIC_PASSWORD_FILE
 }
 
@@ -114,6 +122,16 @@ konfig_pruefen() {
   dateimodus_pruefen "$RESTIC_PASSWORD_FILE" "RESTIC_PASSWORD_FILE"
   [[ -s "$RESTIC_PASSWORD_FILE" ]] || abbruch_konfig "RESTIC_PASSWORD_FILE ist leer"
   [[ "$LOKAL_BEHALTEN" =~ ^[1-9][0-9]*$ ]] || abbruch_konfig "LOKAL_BEHALTEN muss eine Zahl ≥ 1 sein"
+  # W13 K-2: hartes Höchstalter der lokalen Kopien (leer = aus, nur LOKAL_BEHALTEN).
+  [[ -z "${LOKAL_HOECHSTALTER_TAGE:-}" || "$LOKAL_HOECHSTALTER_TAGE" =~ ^[1-9][0-9]{0,2}$ ]] ||
+    abbruch_konfig "LOKAL_HOECHSTALTER_TAGE muss leer oder eine Zahl von 1 bis 999 sein"
+  case "$LOKAL_VERSCHLUESSELN" in
+    nein) ;;
+    ja)
+      dateimodus_pruefen "$KOPIEN_SCHLUESSEL" "KOPIEN_SCHLUESSEL"
+      command -v gpg >/dev/null || abbruch_konfig "gpg nicht gefunden (LOKAL_VERSCHLUESSELN=ja)" ;;
+    *) abbruch_konfig "LOKAL_VERSCHLUESSELN muss ja oder nein sein" ;;
+  esac
   [[ "$CHECK_ANTEIL" =~ ^[0-9]+(\.[0-9]+)?%$ ]] || abbruch_konfig "CHECK_ANTEIL muss ein Prozentwert sein (z. B. 5%)"
   [[ "$SCHWUND_GRENZE_PROZENT" =~ ^[0-9]+$ && "$SCHWUND_GRENZE_PROZENT" -le 100 ]] ||
     abbruch_konfig "SCHWUND_GRENZE_PROZENT muss 0–100 sein (100 = Prüfung aus)"
@@ -140,6 +158,27 @@ konfig_pruefen() {
   done
   mkdir -p "$STATUS_VERZEICHNIS" "$LOKAL_ZIEL" "$PROBE_ARBEITSORDNER" "$STATUS_VERZEICHNIS/log"
   chmod 700 "$STATUS_VERZEICHNIS" "$LOKAL_ZIEL" "$PROBE_ARBEITSORDNER" "$STATUS_VERZEICHNIS/log"
+}
+
+# S-2: Optionen für `restic forget` aus RESTIC_AUFBEWAHRUNG → AUFBEWAHRUNG_OPTS (global; nicht in einer Subshell rufen).
+#   ist          --keep-daily 7 --keep-weekly 4 --keep-monthly 12
+#   hoechstalter --keep-within-daily <RESTIC_TAEGLICH_TAGE>d --keep-within-weekly <RESTIC_HOECHSTALTER_TAGE>d
+# keep-within zählt vom JÜNGSTEN Snapshot aus, nicht von heute: Bleiben die Sicherungen aus, fällt kein Punkt weg.
+# Gesamthöchstalter (docs/BETRIEB-SICHERUNG-KONZEPT.md): RESTIC_HOECHSTALTER_TAGE + Höchstalter der In-App-Sicherungen
+# in der Ablage + Aufbewahrung alter Objektversionen im Speicher (Versionierung) ≤ 60 Tage.
+AUFBEWAHRUNG_OPTS=()
+aufbewahrung_optionen() {
+  case "$RESTIC_AUFBEWAHRUNG" in
+    ist) AUFBEWAHRUNG_OPTS=(--keep-daily 7 --keep-weekly 4 --keep-monthly 12) ;;
+    hoechstalter)
+      # Höchstens drei Ziffern (W13 L-1): längere Zahlen liefen in der Bash-Arithmetik über (2^64+1 → 1).
+      [[ "$RESTIC_HOECHSTALTER_TAGE" =~ ^[1-9][0-9]{0,2}$ && "$RESTIC_HOECHSTALTER_TAGE" -le 400 ]] ||
+        abbruch_konfig "RESTIC_HOECHSTALTER_TAGE muss 1–400 (Tage, ohne Einheit) sein"
+      [[ "$RESTIC_TAEGLICH_TAGE" =~ ^[1-9][0-9]{0,2}$ && "$RESTIC_TAEGLICH_TAGE" -le "$RESTIC_HOECHSTALTER_TAGE" ]] ||
+        abbruch_konfig "RESTIC_TAEGLICH_TAGE muss 1 bis RESTIC_HOECHSTALTER_TAGE sein"
+      AUFBEWAHRUNG_OPTS=(--keep-within-daily "${RESTIC_TAEGLICH_TAGE}d" --keep-within-weekly "${RESTIC_HOECHSTALTER_TAGE}d") ;;
+    *) abbruch_konfig "RESTIC_AUFBEWAHRUNG muss ist oder hoechstalter sein" ;;
+  esac
 }
 
 # Gefilterte Env-Datei für die Container: nur CENTRIC_PFEFFER, Anführungs-

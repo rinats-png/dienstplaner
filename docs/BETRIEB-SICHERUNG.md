@@ -22,9 +22,10 @@ Grundlage: [BEREITSTELLUNG.md 5.4](../BEREITSTELLUNG.md) (Werkzeug `ablage-siche
 | 2a | `plausibilitaet`: Abbruch bei 0 Dateien, leerem Store `centric`, Rückgang der Dateizahl gegenüber dem letzten Erfolg um mehr als `SCHWUND_GRENZE_PROZENT` (20 %), oder wenn das Werkzeug keinen Pfeffer sah | 〃 |
 | 3 | `pruefen`: `ablage-sicherung pruefen` | 〃 |
 | 4 | `restic-backup`: Tags `centric`, `datum=JJJJ-MM-TT`, `bild=sha256:…` | 〃 |
-| 5 | `restic-forget`: `--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune` (Host-Kennung `centric`, Tag `centric`, gruppiert nur nach Host) | 〃 |
+| 5 | `restic-forget`: `--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune` (Host-Kennung `centric`, Tag `centric`, gruppiert nur nach Host); mit `RESTIC_AUFBEWAHRUNG=hoechstalter` stattdessen `--keep-within-daily 14d --keep-within-weekly 60d` (S-2, 2.11) | 〃 |
 | 6 | `restic-check`: `--read-data-subset 5%` | 〃 |
-| 7 | `lokal-ausduennen`: lokale Kopien bis auf `LOKAL_BEHALTEN` (2) löschen | 〃 |
+| 6a | `lokal-verschluesseln` (nur `LOKAL_VERSCHLUESSELN=ja`, S-6): die neue lokale Kopie mit `kopien-verschluesseln.sh` zu `centric-sicherung-<UTC>.tar.gpg` verschlüsseln; ihr Klartext fällt erst nach bestandener Gegenprobe | 〃 (Klartext bleibt dann liegen) |
+| 7 | `lokal-ausduennen`: lokale Kopien bis auf `LOKAL_BEHALTEN` (2) löschen — Klartext-Verzeichnisse und `.tar.gpg` je für sich; mit `LOKAL_HOECHSTALTER_TAGE` (Vorgabe leer = aus, W13 K-2) zusätzlich jede ältere Kopie außer der dieses Laufs, auch unter den neuesten | 〃 |
 | 8 | `fertig`: `~/sicherung/status.json` und `letzte-erfolgreiche.json`, Erfolgs-Ping | — |
 
 `status.json`: `zeit, ergebnis (ok|fehler), schritt, sicherung, dateien, bytes, snapshot_id, daten_hinzugefuegt, dauer_s, bild`. Log je Lauf: `~/sicherung/log/sicherung-<UTC>.log` (60 Tage).
@@ -130,6 +131,117 @@ Benachrichtigung per Mail/Push an dich. Die Skripte rufen `<URL>/start`, `<URL>`
 Erwartet bei der Probe: `Manifest-Abgleich: N gleich, 0 abweichend, 0 fehlend, 0 überzählig` und `Bestände lesbar: X von X`.
 
 **2.9 Cron** (`crontab -e`, Vorlage `deploy/sicherung/crontab.beispiel`): täglich 02:30 UTC Sicherung, am 3. jedes Monats 04:15 UTC Probe. Vorher `mkdir -p -m 700 ~/sicherung` (für `cron.log`) und Systemzeit prüfen (`timedatectl`). `cron.log` kürzen die Skripte selbst auf die letzten 5000 Zeilen, sobald es 1 MiB übersteigt.
+
+**2.10 Verschlüsselte lokale Kopien und Rückwegkopien (S-6, Betreiberentscheidung Datensicherung 2026-12-03)**
+
+Werkzeug: `deploy/sicherung/kopien-verschluesseln.sh` (gpg, symmetrisch AES256, S2K-Modus 3, Integritätsschutz; Schlüssel
+nur als Datei, nie als Argument; eigenes kurzlebiges GNUPGHOME, kein Zwischenspeichern im Agenten; Zwischendateien nur in
+0700-Verzeichnissen, die am Ende entfernt werden).
+
+1. Schlüssel anlegen (einmal): `~/centric-sicherung/kopien-verschluesseln.sh schluessel-anlegen` →
+   `~/.config/centric-sicherung/kopien.schluessel` (Modus 600). Er liegt nie in einem Daten-, Sicherungs- oder Zielverzeichnis
+   (das Werkzeug weist das ab).
+2. **Zweite Ablage außerhalb des VPS (Betreiber, Pflicht):** den Inhalt der Schlüsseldatei in die Passwortverwaltung des
+   Betreibers übernehmen (Eintrag „CENTRIC Kopienschlüssel VPS“, mit Anlagedatum). Ohne ihn sind die verschlüsselten Kopien
+   bei Verlust des Servers nicht lesbar; er gehört nie in dieselbe Sicherung wie die Kopien (nicht nach restic, nicht nach
+   `data/`). Wird er ersetzt, bleiben die alten Kopien nur mit dem alten Schlüssel lesbar — alten Eintrag erst löschen, wenn
+   keine Kopie mit ihm mehr existiert.
+3. Täglicher Lauf: in der Konfiguration `LOKAL_VERSCHLUESSELN=ja` (Vorgabe `nein`). Ab dann liegt jede neue lokale Kopie nur
+   noch verschlüsselt; restic sichert vorher unverändert den Klartext-Pfad (die Probe hängt daran). Scheitert das
+   Verschlüsseln (Schritt 6a), bleibt die Sicherung außer Haus gültig (Exit 0, `letzte-erfolgreiche.json` wird
+   geschrieben), aber der Lauf meldet kein „ok“: `status.json` `"ergebnis":"warnung"`, `"lokal":"fehler-verschluesselung"`
+   (sonst `verschluesselt` bzw. `klartext`) und ein Ping an `<URL>/fail` mit „warnung“ im Text. Der Klartext dieser Kopie
+   bleibt, Schritt 7 dünnt trotzdem aus (Klartext-Verzeichnisse und `.tar.gpg` je auf `LOKAL_BEHALTEN`). Nach einer
+   solchen Warnung den Schlüssel prüfen (`kopien-verschluesseln.sh schluessel-pruefen --ziel ~/sicherung/lokal`) und die
+   Klartextkopie nach dem nächsten guten Lauf von Hand entfernen.
+4. Rückwegkopien vor Deployments: der Rückwegsatz (`data`, `zustand`, `.env`, compose.override.yml falls vorhanden) bei
+   gestopptem Dienst mit `deploy/rueckweg-sichern.sh` statt `cp -a`:
+
+       <deploy>/rueckweg-sichern.sh sichern            # gibt den Stempel aus, z. B. 20261203T140000Z
+       # → data.vor-<ST>.tar.gpg, zustand.vor-<ST>.tar.gpg, .env.vor-<ST>.tar.gpg, compose.override.yml.vor-<ST>.tar.gpg
+
+   `<deploy>` ist das Verzeichnis mit den Deploy-Skripten. Das Werkzeug wird neben dem Skript unter `sicherung/`
+   erwartet (`deploy/sicherung/kopien-verschluesseln.sh`); liegt es woanders (z. B. `~/centric-sicherung/`), setzt man
+   `CENTRIC_KOPIEN_WERKZEUG` auf seinen Pfad (gilt auch für `deploy/deploy.sh`). Alle Teile entstehen zuerst in
+   `.unfertig-<ST>-…/` und bekommen erst nach dem letzten Teil ihre Namen, jeder mit Gegenprobe; scheitert einer oder kommt
+   ein Abbruchsignal, bleibt von diesem Lauf nichts (Originale unberührt, nie überschrieben, Stempel wieder frei).
+   `deploy/deploy.sh` legt seine `.env.vor-deploy-<UTC>` verschlüsselt als `.tar.gpg` an, sobald
+   `CENTRIC_KOPIEN_SCHLUESSEL` gesetzt ist (leer: Klartext wie bisher); den Schlüssel prüft es in der Vorprüfung
+   (Schritt 3), also vor dem Stop — ist er unbrauchbar, bricht es ab, ohne etwas anzufassen (Exit 4).
+   **Rückweg** — entpacken in ein NEUES Verzeichnis, dann tauschen (Dienst gestoppt). **zustand wird nie zurückgetauscht**
+   (Schlüsselepoche, eingelöste Verlustcodes, Ablösebuch — `docs/RESTORE-ANLEITUNG.md` Abschnitt 3 und „Zustand nie zurückspielen“
+   im Projektüberblick; ein alter Stand dort hebt Löschungen und Sperren auf):
+   `entpacken` legt ihn nur als `zustand.nur-ansehen` ab, zum Vergleichen.
+
+       <deploy>/rueckweg-sichern.sh entpacken --stempel <ST> --nach /opt/apps/centric-dienstplanung/rueckweg-<ST>
+       cd /opt/apps/centric-dienstplanung
+       mv data data.defekt-<UTC> && mv rueckweg-<ST>/data data          # ebenso .env und compose.override.yml
+       docker compose up -d                                              # .defekt-* erst nach Prüfung entfernen
+       rm -rf rueckweg-<ST>                                              # samt zustand.nur-ansehen
+
+   Scheitert `entpacken`, das neue Verzeichnis verwerfen (`rm -rf rueckweg-<ST>`) und nichts daraus tauschen — es kann
+   unvollständig sein.
+   Einzelne Datei (z. B. die `.env` aus `deploy/deploy.sh`): `kopien-verschluesseln.sh entschluesseln <kopie>.tar.gpg <neues-verz>`.
+   Rotation (Vorschlag, Konzept S-1): höchstens die jüngsten 3 je Art, hart höchstens 14 Tage, auch die jüngste
+   (W13 K-2; ein Rückweg dient nur kurz nach einer Auslieferung) —
+   `kopien-verschluesseln.sh aufraeumen --verzeichnis /opt/apps/centric-dienstplanung --muster 'data.vor-*.tar.gpg'
+   --behalten 3 --hoechstalter-tage 14 --juengste-hoechstens-tage 14` (Vorschau; löschen nur mit `--ausfuehren`, erst
+   nach Freigabe). Ohne `--juengste-hoechstens-tage` bleiben die jüngsten N unabhängig vom Alter — das ist kein
+   Höchstalter.
+5. Probe-Restore auf einer Kopie: `kopien-verschluesseln.sh pruefen <kopie>.tar.gpg`, dann `entschluesseln` in ein leeres
+   Verzeichnis unter `~/sicherung/probe` und mit dem Original vergleichen (`diff -r`); danach das Probeverzeichnis löschen.
+6. **Unverschlüsselte Altkopien** (`~/sicherung/lokal/centric-sicherung-*`, `~/sicherungen-h8`, `*.vor-*`) bleiben, bis ihr
+   verschlüsselter Ersatz geprüft ist und der Betreiber die erste Entfernung freigibt (S-6, S-10).
+
+Nachweis: `pruefungen/sicherung-kopien-verschluesseln.test.js` (Schlüsselmodus und -lage, kein Klartext, Probe-Restore
+byte-gleich, falscher Schlüssel und veränderte Datei abgewiesen ohne Teilinhalt, TMPDIR danach leer und kein gpg-agent mehr,
+Rotation nur mit `--ausfuehren`, NUL-getrennt), `pruefungen/sicherung-lokal-verschluesselt.test.js` (Schritt 6a Ende zu Ende
+gegen Stubs, auch der Fehlerpfad), `pruefungen/rueckweg-sichern.test.js` (Rückwegsatz sichern/entpacken),
+`pruefungen/deploy-automatik.test.js` (verschlüsselte `.env`-Kopie), CI `deploy/sicherung/ci/ende-zu-ende.sh` T19 (echtes
+Bild und restic).
+
+**2.11 Kürzere restic-Aufbewahrung, vorbereitet (S-2, Betreiberentscheidung Datensicherung 2026-12-03)**
+
+Gesamtkonzept und 60-Tage-Rechnung: `docs/BETRIEB-SICHERUNG-KONZEPT.md`. Hier nur das Werkzeug.
+
+- **Regel umschaltbar, Vorgabe unverändert.** In der Konfiguration `RESTIC_AUFBEWAHRUNG=ist` (Vorgabe, heute: 7 täglich,
+  4 wöchentlich, 12 monatlich, bis rund 12 Monate) oder `hoechstalter`: `--keep-within-daily <RESTIC_TAEGLICH_TAGE>d
+  --keep-within-weekly <RESTIC_HOECHSTALTER_TAGE>d` (Vorgabe 14 und 60). Höchstalter statt Anzahl; täglich für die
+  jüngsten Tage, danach je Woche einer — so bleibt auch ein spät erkannter Schaden (bis zum Höchstalter) zurückholbar.
+  `keep-within` zählt vom **jüngsten Snapshot** aus, nicht von heute: Fallen Sicherungen aus, entfällt kein Punkt. Das
+  Höchstalter ist deshalb **keine harte Obergrenze** — während eines Ausfalls altern die Punkte weiter, und das
+  60-Tage-Budget wird um die Dauer des Ausfalls überschritten (der Totmannschalter meldet den Ausfall nach einem Tag).
+  Die Werte prüft `gemeinsam.sh` (ganze Tage, höchstens drei Ziffern, täglich ≤ Höchstalter ≤ 400, sonst Exit 78).
+- **Nicht umstellen ohne Freigabe** (S-2/S-10). Der erste Lauf mit der neuen Regel entfernt alle älteren Punkte endgültig
+  (`--prune`). Die Rechtstexte (AVV, Löschkonzept) nennen heute 7/4/12 und müssen zugleich angepasst werden (S-9).
+- **Löschvorschau** (ändert nichts; nur `forget --dry-run`, nie `--prune`; gleiche Sperre wie der tägliche Lauf):
+
+      ~/centric-sicherung/restic-loeschvorschau.sh                       # vorgeschlagene Regel (60/14)
+      ~/centric-sicherung/restic-loeschvorschau.sh --regel hoechstalter --hoechstalter-tage 46 --taeglich-tage 14
+      ~/centric-sicherung/restic-loeschvorschau.sh --regel ist           # zum Vergleich: heutige Regel
+
+  Ausgabe: Zahl der Snapshots, bleibende und entfallende (Zeit, Kurzkennung), ältester bleibender, letzte
+  Wiederherstellungsprobe und ob ihr Snapshot bliebe — die Zahlen für die Freigabevorlage.
+- **Integrität und Wiederherstellbarkeit** bleiben wie bisher und sind Teil der Freigabe: täglich
+  `restic check --read-data-subset 5%` (`CHECK_ANTEIL`), monatlich die Wiederherstellungsprobe des jüngsten Snapshots
+  (`wiederherstellung-probe.sh`, `probe-status.json`). Vor der ersten Umstellung einmal `restic check --read-data`
+  (alles lesen) und eine Probe auf dem ältesten **bleibenden** Snapshot (`wiederherstellung-probe.sh --snapshot <ID>`).
+- **Manipulationsschutz (Bewertung):** restic kennt keine Schlüssel mit eingeschränkten Rechten — jeder Schlüssel mit
+  Schreibzugang zum Speicher kann Snapshots löschen; ein eigener Schlüssel nur für `prune` schützt deshalb nicht. Schutz
+  gibt es nur auf der Speicherseite: (a) S3 mit Versionierung für den Bucket des restic-Repositorys, dem Host per
+  Richtlinie `DeleteObjectVersion` und Änderungen an Versionierung, Lifecycle und Richtlinie verboten
+  (`s3-policy-ablage.json.beispiel`, gemeint für das restic-Repository der Ablage), alte Versionen per Lifecycle nach
+  `<TAGE_NICHT_AKTUELL>` Tagen entfernt (`s3-lifecycle.json.beispiel`) — empfohlen, weil es zum 60-Tage-Ziel passt.
+  Der Schutz reicht **nur so viele Tage wie diese Frist**: Eine Löschung durch einen Angreifer muss innerhalb der Frist
+  erkannt werden (Snapshot-Zahl in der Löschvorschau bzw. `restic snapshots`, Fail-Ping der nächsten Sicherung oder
+  Probe), sonst sind auch die alten Versionen weg. **Die Versionsfrist zählt zum Gesamthöchstalter** (Konzept); (b) Object Lock — stärker, aber eine
+  feste Sperrfrist, die auch rechtmäßige Löschung verhindert; nur innerhalb des 60-Tage-Budgets; (c) `rest-server
+  --append-only` mit `prune` von einem zweiten Rechner — braucht einen zweiten Server, heute nicht vorhanden. Ob (a)
+  beim heutigen Ziel eingerichtet ist, ist auf dem VPS nicht sichtbar und wird vom Betreiber im Speicherkonto bestätigt.
+
+Nachweis: `pruefungen/sicherung-restic-aufbewahrung.test.js` (Regeln und Wertprüfung, täglicher Lauf nimmt die Regel aus der
+Konfiguration, Vorschau nur mit `--dry-run`, Zahlen und Probe, Sperre), CI `ende-zu-ende.sh` T20 (Vorschau gegen ein echtes
+Repository verändert keinen Snapshot).
 
 ## 3. Alarm erhalten — was tun
 
@@ -384,7 +496,7 @@ Verwandte Meldungen derselben Ansicht:
 ## 5. Grenzen (ehrlich)
 
 - **Löschschutz:** Der VPS hat Schreibzugriff auf das Repository (für `forget --prune`). Ein Angreifer mit `admin`-Rechten könnte die Sicherungen löschen. Abhilfe (deine Entscheidung): Storage Box mit Snapshots/Unterkonto ohne Löschrecht, S3 mit Object Lock, oder `rest-server --append-only` und Prune von einem zweiten Rechner.
-- **Lokale Kopien:** die letzten 2 Sicherungen liegen **unverschlüsselt** unter `~/sicherung/lokal` auf derselben Platte wie die Daten (Modus 700, nur `admin`). Sie schützen nicht gegen Plattenverlust und sind für jeden mit `admin`-Zugriff lesbar — wie die Daten selbst.
+- **Lokale Kopien:** die letzten 2 Sicherungen liegen **unverschlüsselt** unter `~/sicherung/lokal` auf derselben Platte wie die Daten (Modus 700, nur `admin`), solange `LOKAL_VERSCHLUESSELN` nicht `ja` ist (2.10). Sie schützen nicht gegen Plattenverlust und sind für jeden mit `admin`-Zugriff lesbar — wie die Daten selbst.
 - **RPO 24 h:** Täglich eine Sicherung; was dazwischen geschieht, ist im Ernstfall verloren.
 - **Konsistenz:** Der Server läuft während der Sicherung; das Werkzeug erkennt Änderungen (Nachvergleich) und kopiert geänderte Dateien in bis zu zwölf Runden je Versuch nach (drei Versuche); sonst bricht es ab (Rückgabe 3, nichts angelegt) → Fail-Ping. Eine Sicherung gilt erst, wenn ein vollständiger Durchlauf jede Kopie unverändert bestätigt und ein zweiter nach der Ruhezeit `--ruhe` (Vorgabe 1000 ms) dasselbe zeigt (schließt halbe Transaktionen über Lücken unter dieser Zeit aus). Mit der Vorgabe-Ruhezeit braucht ein Erfolg etwa 1,1 s ohne jeden Schreibvorgang; gemessen (300 Dateien, zufällig verteilte Schreibvorgänge): bei 2/s 5 von 5, bei 4/s 4 von 5, bei 8/s 0 von 5, und ein Fehlschlag dauert dann 30–40 s (Rückgabe 3 → Fail-Ping). Bei dauerhaft mehr als einigen Schreibvorgängen pro Sekunde also in einem ruhigen Fenster sichern oder den Server vorher stoppen (WP-28b/2: `docs/acc45/wp28b2-nachweis.md`; sichere Abhilfe nur mit Schreib-Halt im Server: `docs/acc45/wp28b2-empfehlung-konsistente-sicherung.md`). Mit WP-02 (Raumsperre) seltener.
 - **Schreib-Halt (WP-28c):** Ist der Halte-Ordner `<Zustandsverzeichnis>/schreibhalt` vorhanden (der Server legt ihn beim Start an; Host-Pfad Vorgabe `$(dirname CENTRIC_DATEN_PFAD)/zustand/schreibhalt`, abweichend `CENTRIC_SCHREIBHALT_PFAD` in der Konfiguration), bindet `sicherung-ausser-haus.sh` ihn in den Werkzeug-Container ein (`--schreibhalt`, nur dieser Ordner beschreibbar) und das Werkzeug bittet den laufenden Server für den letzten Durchgang um einen kurzen Halt: Neue Schreibvorgänge warten (kein Fehler), laufende Transaktionen laufen zu Ende, dann werden die geänderten Dateien nachkopiert und geprüft. So liegt die Sicherung nie mitten in einer Transaktion, auch unter Dauerlast (Messung `werkzeug/schreibhalt-messung.mjs`, Nachweis `docs/acc45/wp28c-nachweis.md`). Der Halt ist befristet (`CENTRIC_SCHREIBHALT_MAX_MS`, Vorgabe 3000 ms, höchstens 10 s; danach läuft der Server immer weiter); läuft die Frist vor dem Abschluss ab, zählt der Durchgang nicht, am Ende Rückgabe 3 → Fail-Ping. Nach jedem Halt folgt eine Pause mindestens seiner Dauer. Nie gehalten: Lesen, Sitzungs- und Bremsdaten, Einmal-Token-Einträge selbst, Schlüsselepoche/`skbindung`. Kurz verzögert (bis zur Freigabe, höchstens bis zur Frist), nie abgewiesen: alles, was gesicherte Daten schreibt oder eine der Reihen betritt — u. a. Stempel, Speichern, Einlösen von Einladungs-/Rücksetz-Token (token.mjs), Zwei-Faktor-Einrichtung und -Anmeldung auch der Betreiber (zweifaktor.mjs), Protokolleinträge (`centric-spur`). Während eines Halts (typisch 0,1–0,5 s) warten diese entsprechend länger. Freigegeben gilt nur, wenn die Anfrage nachweislich gelöscht wurde; eine fremde oder unlesbare Anfrage beendet den Halt nicht und macht den Durchgang ungültig. Hängt ein Vorgang, endet der Halt nach einem Viertel der Frist unbestätigt; nach zwei unbestätigten Halten sichert der Lauf mit Ruhezeit weiter. Antwortet kein Server (gestoppt), gilt der Weg mit Ruhezeit oben. Das Manifest vermerkt den Weg (`konsistenz`). Wiederherstellen bleibt unverändert (Server steht).

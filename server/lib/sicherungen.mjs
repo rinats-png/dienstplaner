@@ -119,11 +119,20 @@ export function betriebAusSicherung(sicherung, mandantId) {
   return null;
 }
 
+/** S-3 (Betreiberentscheidung Datensicherung 2026-12-03): Sicherungen vor dem Datenschutzlauf sind eine eigene Kategorie
+    mit höchstens VORLAUF_TAGE Tagen Aufbewahrung — keine andere Regel (20 neueste, Tages-/Wochenpunkte) verlängert sie.
+    Erkannt an der Marke `vorlauf: "datenschutzlauf"` oder, für den Altbestand, am Text VORLAUF_DURCH; nur automatische. */
+export const VORLAUF_DURCH = "automatisch vor dem Datenschutzlauf";
+export const VORLAUF_TAGE = 7;
+export const istVorlauf = (meta) => !!meta && meta.automatisch === "ja"
+  && (meta.vorlauf === "datenschutzlauf" || meta.durch === VORLAUF_DURCH);
+
 /** Zu welchem Kontingent gehört eine Sicherung? Automatische, je Betrieb
     manuelle und ältere raumweite werden getrennt ausgedünnt — eine Flut
     manueller Sicherungen verdrängt so keinen automatischen Schutzpunkt
     und keine Sicherung eines anderen Betriebs. */
 export function kontingent(meta) {
+  if (istVorlauf(meta)) return "vorlauf";
   if (meta && meta.automatisch === "ja") return "automatisch";
   if (meta && meta.mandantId) return `betrieb:${meta.mandantId}`;
   return "raum";

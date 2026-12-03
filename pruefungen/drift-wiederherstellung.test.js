@@ -119,7 +119,9 @@ const PAARE = [
   /* -- Aufbewahrung, Grenzen, Fristen der Skripte -- */
   { id: "restic-forget", doku: BS, muster: /`--keep-daily (\d+) --keep-weekly (\d+) --keep-monthly (\d+) --prune`/,
     titel: "restic forget 7/4/12 = Skript",
-    bind: [quelle(SA, /--keep-daily (\d+) --keep-weekly (\d+) --keep-monthly (\d+) --prune/, "forget-Schalter", [[0, 1], [1, 2], [2, 3]])] },
+    /* S-2: die Regel steht seit RESTIC_AUFBEWAHRUNG in gemeinsam.sh (Vorgabe „ist“). */
+    bind: [quelle(G, /ist\) AUFBEWAHRUNG_OPTS=\(--keep-daily (\d+) --keep-weekly (\d+) --keep-monthly (\d+)\)/, "forget-Schalter", [[0, 1], [1, 2], [2, 3]]),
+      quelle(G, /\$\{RESTIC_AUFBEWAHRUNG:=(ist)\}/, "RESTIC_AUFBEWAHRUNG (Vorgabe ist)", [])] },
   { id: "schwund", doku: BS, muster: /um mehr als `SCHWUND_GRENZE_PROZENT` \((\d+) %\)/,
     titel: "Schwundgrenze 20 % = Vorgabe im Skript und in der Vorlage",
     bind: [quelle(G, /\$\{SCHWUND_GRENZE_PROZENT:=(\d+)\}/, "SCHWUND_GRENZE_PROZENT", [[0, 1]]),
@@ -376,7 +378,7 @@ describe("Wiederherstellungsdoku: Dateinamen, Skriptnamen, Verweise", () => {
   });
 
   /** Die Schrittnamen (`schritt` in status.json) im Skript, in Reihenfolge der Zuweisung. */
-  const schritte = (datei) => [...lies(datei).matchAll(/^SCHRITT="([a-z-]+)"/gm)].map((m) => m[1]);
+  const schritte = (datei) => [...lies(datei).matchAll(/^\s*SCHRITT="([a-z-]+)"/gm)].map((m) => m[1]);
 
   it("Tabelle „Schritt“ (§1) nennt genau die Schritte, die sicherung-ausser-haus.sh setzt", () => {
     const text = lies(BS);

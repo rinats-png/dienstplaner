@@ -48,8 +48,10 @@ describe("T-02: AVV Anlage 1", () => {
   });
 
   it("die Sicherungsbeschreibung nennt die restic-Aufbewahrung wie das Skript", () => {
-    const skript = lies("deploy/sicherung/sicherung-ausser-haus.sh");
-    expect(skript).toContain("--keep-daily 7 --keep-weekly 4 --keep-monthly 12");
+    /* S-2: die Regel liegt in gemeinsam.sh; Vorgabe bleibt „ist“ (7/4/12), bis die Umstellung freigegeben ist. */
+    const skript = lies("deploy/sicherung/gemeinsam.sh");
+    expect(skript).toContain("ist) AUFBEWAHRUNG_OPTS=(--keep-daily 7 --keep-weekly 4 --keep-monthly 12)");
+    expect(skript).toContain('${RESTIC_AUFBEWAHRUNG:=ist}');
     expect(avv).toContain("7 tägliche, 4 wöchentliche und 12 monatliche Stände");
   });
 });
@@ -120,7 +122,7 @@ describe("T-16: Sicherungskopien und Zusage", () => {
 
   it("die Aufbewahrung im Text entspricht Skript und Betriebsanleitung", () => {
     expect(lies("docs/BETRIEB-SICHERUNG.md")).toContain("--keep-daily 7 --keep-weekly 4 --keep-monthly 12");
-    expect(lies("deploy/sicherung/sicherung-ausser-haus.sh")).toContain("--keep-monthly 12");
+    expect(lies("deploy/sicherung/gemeinsam.sh")).toContain("--keep-monthly 12");
     expect(texte["loeschkonzept.md"]).toContain("7 tägliche, 4 wöchentliche, 12 monatliche");
   });
 });

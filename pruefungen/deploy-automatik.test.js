@@ -220,6 +220,39 @@ describe.skipIf(!BASH)("deploy.sh gegen Docker-Stub", { timeout: 180000 }, () =>
     expect(protokoll()).toMatch(/erfolgreich digest=sha256:a{64}/);
   });
 
+  it("S-6: mit CENTRIC_KOPIEN_SCHLUESSEL liegt die vorige .env nur verschlüsselt (.tar.gpg, 600), entschlüsselbar; ohne wie bisher", () => {
+    const cfg = path.join(tmp, "cfg");
+    mkdirSync(cfg, { mode: 0o700 });
+    const schl = path.join(cfg, "kopien.schluessel");
+    const werkzeug = path.join(DEPLOY, "sicherung", "kopien-verschluesseln.sh");
+    expect(spawnSync(BASH, [werkzeug, "schluessel-anlegen", schl]).status).toBe(0);
+    const r = lauf([A], { CENTRIC_KOPIEN_SCHLUESSEL: p(schl) });
+    expect(r.code, r.alles).toBe(0);
+    const k = kopien();
+    expect(k).toHaveLength(1);
+    expect(k[0]).toMatch(/^\.env\.vor-deploy-\d{8}T\d{6}Z\.tar\.gpg$/);
+    const kopie = path.join(verz, k[0]);
+    expect(readFileSync(kopie).includes(Buffer.from("nur-probe"))).toBe(false);
+    const zurueck = path.join(tmp, "env-zurueck");
+    expect(spawnSync(BASH, [werkzeug, "entschluesseln", "--schluessel", schl, kopie, zurueck]).status).toBe(0);
+    expect(readFileSync(path.join(zurueck, ".env"), "utf8")).toBe(ENV_START);
+    expect(readdirSync(verz).filter((f) => f.startsWith(".unfertig"))).toEqual([]);
+  });
+
+  it("S-6 (W14 L-2): unbrauchbarer Kopienschlüssel (Modus 644) → Abbruch in der Vorprüfung, vor dem Stop", () => {
+    const cfg = path.join(tmp, "cfg");
+    mkdirSync(cfg, { mode: 0o700 });
+    const schl = path.join(cfg, "kopien.schluessel");
+    expect(spawnSync(BASH, [path.join(DEPLOY, "sicherung", "kopien-verschluesseln.sh"), "schluessel-anlegen", schl]).status).toBe(0);
+    chmodSync(schl, 0o644);
+    const r = lauf([A], { CENTRIC_KOPIEN_SCHLUESSEL: p(schl) });
+    expect(r.code, r.alles).toBe(4);
+    expect(aufrufe()).not.toMatch(/ stop /);
+    expect(env()).toBe(ENV_START);
+    expect(kopien()).toEqual([]);
+    expect(containerStatus()).toBe("running");
+  });
+
   it("fehlt das Bild lokal: genau EIN Pull, und zwar per Digest", () => {
     rmSync(path.join(stubDir, "bilder", A.slice(7)), { recursive: true });
     bild("ziehbar", A, ID_A, COMMIT_A);
