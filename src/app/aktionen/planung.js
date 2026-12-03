@@ -13,6 +13,7 @@ import { grundKennung } from "../../../server/lib/selbstplanung.mjs";
 import { neuesVorgabenBudget } from "../../../server/lib/vorgabenwirkung.mjs";
 import { notrufEmpfaenger } from "../../lib/notrufe.js";
 import * as SP from "../../speicher.js";
+import { rundeUmleiten } from "../../lib/entwurfsweg.js";
 import { WECK_STD, verfuegbarkeitsBild } from "../../lib/verfuegbarkeit.js";
 
 export function aktionenPlanung(k) {
@@ -114,7 +115,7 @@ export function aktionenPlanung(k) {
           ? { ...r, status: "geschlossen", geschlossen: new Date().toISOString() } : r) }),
         "Selbstplanung geschlossen"),
 
-      rundeUebernehmen: (id, best) => mUpd((m0) => {
+      rundeUebernehmen: (id, best) => rundeUmleiten(k, (umleiten) => mUpd((m0) => {
         let m = m0;
         const r = (m.selbstplanung || []).find((x) => x.id === id);
         if (!r) return m;
@@ -147,6 +148,9 @@ export function aktionenPlanung(k) {
           if (!nehmen) { nicht.push(nichtEintrag(e, ernst.length ? grundKennung(ernst[0]) : "auswahl")); return; }
           if (bef.some((b) => b.art === "abwesend") && best && best.abwesenheitAufheben)
             m = { ...m, abwesenheiten: abwesenheitTagAufheben(m, e.personId, e.datum).abwesenheiten };
+          /* P18-9b-4: im aktivierten Betrieb gehen Einträge ab gestern in Monaten mit Version nach dem Speichern in Entwurf
+             oder Sofortweg (entwurfsweg.js rundeUmleiten) — übernommen sind sie trotzdem. */
+          if (umleiten && umleiten(e.personId, e.datum, e.dienstId)) { uebernommen++; return; }
           neu[`${e.personId}|${e.datum}`] = e.dienstId;
           uebernommen++;
         });
@@ -156,7 +160,7 @@ export function aktionenPlanung(k) {
           selbstplanung: m.selbstplanung.map((x) => x.id === id
             ? { ...x, status: "uebernommen", uebernommenAm: new Date().toISOString(),
                 uebernommen, verworfen: nicht.length, nichtUebernommen: nicht } : x) };
-      }, "Selbstplanung übernommen"),
+      }, "Selbstplanung übernommen")),
 
       /* --- Notruf --- */
       notrufSenden: (art, notiz) => mUpd((m) => {

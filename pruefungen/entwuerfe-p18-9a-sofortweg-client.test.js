@@ -356,6 +356,15 @@ describe("P18-9a dunkel: bei ENTWURFSMODELL_AN = false unverändert", () => {
     const unberuehrt = { get ref() { throw new Error("gelesen"); }, get sitz() { throw new Error("gelesen"); } };
     expect(zellenSetzen(unberuehrt, [{ person: "a1", tag: "2099-05-13", wert: "S" }], (nur) => (nur === null ? "klassisch" : "falsch"))).toBe("klassisch");
   });
+  it("9b-4: rundeUebernehmen schreibt synchron über mUpd wie bisher", async () => {
+    const { aktionenPlanung } = await import("../src/app/aktionen/planung.js");
+    const k = kontext(betrieb({ extra: { selbstplanung: [{ id: "r1", status: "geschlossen", eintraege: [{ personId: "a1", datum: "2099-05-16", dienstId: "F" }] }] } }));
+    const r = aktionenPlanung(k).rundeUebernehmen("r1", { indizes: [0] });
+    expect(r).toBeUndefined();                                        // synchron, kein Versprechen
+    expect(k.mUpd).toHaveBeenCalledTimes(1);
+    expect(mand(k).abweichungen).toEqual({ "b1|2099-05-14": "S", "a1|2099-05-16": "F" });
+    expect(mand(k).selbstplanung[0]).toMatchObject({ status: "uebernommen", uebernommen: 1 });
+  });
   it("Tausch und Vergabe laufen über mUpd wie bisher, nichts an plan-sofort", () => {
     const k = kontext(betrieb());
     A(k).tauschZuteilen("t1", "b1", null);

@@ -372,6 +372,16 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   Entwurf, n sofort wirksam, n direkt geändert“, dazu „n nicht gespeichert: Grund“). Netzfehler: „Ausgang unklar“.
   Warnende Befunde im Sofortweg verlangen eine Bestätigung, die die Mehrfachänderung nicht anbietet: Hinweis, diese Tage
   einzeln zu ändern. Tests `pruefungen/entwuerfe-p18-9b3-mehrfach-client.test.js` und Dunkelfall in p18-9a; 14 Mutationen rot.
+- **Gebaut 9b-4 (2026-12-03): Übernahme einer Selbstplanungsrunde (`rundeUebernehmen`, planung.js).** Über
+  `entwurfsweg.js rundeUmleiten`. Der bisherige Rumpf speichert die Runde unverändert (Prüfung, Status, nicht Übernommenes
+  mit Kennung, aufgehobene Abwesenheiten, Bestätigungen; vorgestern und Monate ohne Version in `abweichungen`, im selben
+  PUT). Übernommene Einträge in Monaten mit Version ab gestern schreibt er nicht, sondern merkt sie vor (`umleiten`, je
+  Zelle einmal, auch wenn der Zustands-Updater zweimal läuft); sie zählen als übernommen. Nach dem Speichern (Muster L-8)
+  gehen sie über `zellenSetzen` (9b-3): künftige Tage in den Entwurf, heute und gestern über den Sofortweg. Scheitert das
+  Speichern: Hinweis, nichts gesendet. Die Bestätigungen der Runde gehen mit dem PUT; verlangt der Sofortweg für heute oder
+  gestern eine Bestätigung, nennt die Meldung das (diese Tage einzeln ändern). Pins in warnen.test.js und
+  review-wp10.test.js auf die neue Kopfzeile nachgezogen (Sperrprüfung unverändert). Tests
+  `pruefungen/entwuerfe-p18-9b4-runde-client.test.js` und Dunkelfall in p18-9a; acht Mutationen rot.
 - **Nacharbeit L-7 (Review W10, Koordinator 2026-12-03):** Ein Umweg in drei Schritten (Dienstart per PUT kürzen, dann eine
   Sofortänderung, dann ein PUT auf die laufende Nacht) übernahm die gekürzte Dienstzeit in die neue Version, und die
   PUT-Sperre fiel. `dienstzeitenFuerVersion(m, vorVersion)` (entwurfsmodell.mjs) führt beim Anlegen einer Version je Kennung

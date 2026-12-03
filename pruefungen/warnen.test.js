@@ -213,7 +213,7 @@ describe("Warnen statt sperren — außer bei harten Schutzbefunden (Kette B)", 
       const rumpf = app.slice(a, app.indexOf("bestaetigungVermerken(", a));
       expect(rumpf, aktion).toMatch(/schutzSperre\(/);
     }
-    const runde = app.slice(app.indexOf("rundeUebernehmen: (id, best) => mUpd((m0) => {"));
+    const runde = app.slice(app.indexOf("rundeUebernehmen: (id, best) => rundeUmleiten(k, (umleiten) => mUpd((m0) => {"));
     expect(runde.slice(0, runde.indexOf("bestaetigungVermerken("))).toContain("const sperre = bef.find((b) => b.sperrt);");
   });
   it("die Mitteilung an die Leitung baut die Oberfläche nicht mehr (d.4: der Server)", () => {

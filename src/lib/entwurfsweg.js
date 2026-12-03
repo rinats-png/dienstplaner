@@ -18,8 +18,12 @@
    Version der Antwort geht ins nächste Stück und in den Entwurf des Monats; danach das Änderungsprotokoll; „vergangen“
    für gestern → PUT), alles andere über den PUT (nur diese Zellen). Scheitert ein Stück, hält der Monat an (auch sein
    Entwurf); am Ende nachladen und eine Meldung mit den Zahlen und dem Grund.
-   Bei ENTWURFSMODELL_AN = false rufen zelleSetzen und zellenSetzen nur den bisherigen Weg, synchron, ohne den Stand zu
-   lesen.
+   P18-9b-4 — rundeUmleiten (rundeUebernehmen, planung.js): Der bisherige Rumpf speichert die Runde wie bisher (Status,
+   nicht Übernommenes, aufgehobene Abwesenheiten, Bestätigungen), leitet aber übernommene Einträge in Monaten mit Version ab
+   gestern um, statt sie in `abweichungen` zu schreiben. Nach dem Speichern (Muster L-8) gehen sie über zellenSetzen;
+   scheitert das Speichern, wird nichts gesendet.
+   Bei ENTWURFSMODELL_AN = false rufen zelleSetzen, zellenSetzen und rundeUmleiten nur den bisherigen Weg, synchron, ohne
+   den Stand zu lesen.
    ========================================================================== */
 import { ENTWURFSMODELL_AN, betriebMarkiert } from "../../server/lib/entwurfsmodell.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
@@ -139,6 +143,46 @@ const schluessel = (z) => `${z.person}|${z.tag}`;
 const stuecke = (liste, n) => Array.from({ length: Math.ceil(liste.length / n) }, (_, i) => liste.slice(i * n, (i + 1) * n));
 const dazu = (map, key, z) => { if (!map.has(key)) map.set(key, []); map.get(key).push(z); };
 
+const gesternVon = (heute) => new Date(Date.parse(`${heute}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
+/** Geht diese Zelle im aktivierten Betrieb nicht über den PUT (Monat mit Version, ab gestern)? */
+const umzuleiten = (m, tag, heute) => !!versionIm(m, tag.slice(0, 7)) && tag >= gesternVon(heute);
+
+/* Warten, bis der Speicher-Effekt den Auftrag übergeben und geschrieben hat (wie erstAufheben, L-8). */
+async function gespeichert() {
+  for (let i = 0; i < 40 && !SP.schreibenAusstehend(); i++) await new Promise((ok) => setTimeout(ok, 50));
+  await SP.schreibenAbschliessen();
+  return !(SP.schreibenAusstehend() || SP.ausstehend());
+}
+const RUNDE_NICHT = "Die Runde ist nicht gespeichert — nichts in Entwurf oder Plan übernommen. Bitte nach dem Speichern erneut versuchen.";
+
+/**
+ * Übernahme einer Selbstplanungsrunde: `klassisch(umleiten)` ist der bisherige Rumpf; `umleiten(pid, tag, wert)` sagt, ob
+ * ein übernommener Eintrag umgeleitet (nicht in `abweichungen` geschrieben) wird, und merkt ihn vor. Ohne Schalter oder
+ * im nicht aktivierten Betrieb `klassisch(null)`, synchron.
+ * @param {any} k @param {(umleiten: ((pid: string, tag: string, wert: string) => boolean) | null) => any} klassisch
+ * @param {any} [an] Schalter — nur für Prüfungen
+ */
+export function rundeUmleiten(k, klassisch, an = ENTWURFSMODELL_AN) {
+  if (an !== true) return klassisch(null);
+  const m = betriebDer(k);
+  if (!m || !betriebMarkiert(m)) return klassisch(null);
+  const heute = betriebstag(new Date());
+  /* Je Zelle einmal (der Rumpf kann im Zustands-Updater zweimal laufen). */
+  const vorgemerkt = new Map();
+  klassisch((pid, tag, wert) => {
+    if (typeof tag !== "string" || !umzuleiten(m, tag, heute)) return false;
+    vorgemerkt.set(`${pid}|${tag}`, { person: pid, tag, wert });
+    return true;
+  });
+  return (async () => {
+    if (!vorgemerkt.size) return;
+    if (!(await gespeichert())) { k.melde(RUNDE_NICHT); return; }
+    const zellen = [...vorgemerkt.values()];
+    await zellenSetzen(k, zellen, (nur) => k.mUpd((x) => ({ ...x, abweichungen: { ...(x.abweichungen || {}),
+      ...Object.fromEntries(zellen.filter((z) => !nur || nur.has(schluessel(z))).map((z) => [schluessel(z), z.wert])) } }), null), true);
+  })();
+}
+
 /**
  * Viele Zellen setzen (mehrfachDienst): im aktivierten Betrieb aufgeteilt auf Entwurf, Sofortweg und PUT, sonst
  * `klassisch(null)` (alle Zellen, bisheriger Weg). `klassisch(nur)` schreibt nur die Zellen mit Schlüssel in `nur`.
@@ -151,7 +195,7 @@ export function zellenSetzen(k, zellen, klassisch, an = ENTWURFSMODELL_AN) {
   if (!m || !betriebMarkiert(m)) return klassisch(null);
   const jetzt = new Date();
   const heute = betriebstag(jetzt);
-  const gestern = new Date(Date.parse(`${heute}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  const gestern = gesternVon(heute);
   /** @type {Map<string, any[]>} */ const entwurf = new Map();
   /** @type {Map<string, any[]>} */ const sofort = new Map();
   const rest = [];
