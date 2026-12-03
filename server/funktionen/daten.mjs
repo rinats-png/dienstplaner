@@ -28,7 +28,7 @@ import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
 import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
-  wachbuchNachtragAltAn, wachbuchNachtragRuecktage, lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, zweiteFreigabeAn } from "../lib/schalter.mjs";
+  wachbuchNachtragAltAn, wachbuchNachtragRuecktage, lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, zweiteFreigabeAn, stornoAn } from "../lib/schalter.mjs";
 import { lohnartenSetzen, mehrarbeitFormDunkel, lohnartenEinlass } from "../lib/lohnarten.mjs";
 import { zuschlagsbasisSetzen, zuschlagsbasisDunkel } from "../lib/zuschlagsbasis.mjs";
 import { wirkungsbeginnServer } from "../lib/schichtmodell-sperre.mjs";
@@ -151,7 +151,7 @@ const STEMPEL_WIEDERHOLUNGEN = 3;
    seiner Kennung (mandantId), nicht mit seiner Position (Review L5). */
 /** Die Felder des Rumpfs von POST /api/monatsabschluss, die die Funktionen in lib/monatsabschluss.mjs lesen dürfen. */
 const MONATSABSCHLUSS_RUMPF = Object.freeze(["monat", "grund", "anlass", "trotzPrueffaellen", "abdruck", "zeilen", "stand", "revision",
-  "trotzVormonat", "vormonatKategorie", "vormonatGrund", "differenz", "ohneZweiteFreigabe", "ohneZweiteFreigabeGrund"]);
+  "trotzVormonat", "vormonatKategorie", "vormonatGrund", "differenz", "ohneZweiteFreigabe", "ohneZweiteFreigabeGrund", "exportform"]);
 /* Auflage A3 (Sicherheitsreview 181b4fe): Der Betriebsteil war `mandantId ?? betrieb` — eine Kennung „1" und die
    Position 1 einer Sitzung ohne Kennung ergaben denselben Text (betriebIdGueltig erlaubt Ziffern). Jetzt eindeutig:
    eine Position ist immer eine Ziffernfolge (sonst „z:"), eine Kennung, die selbst nur aus Ziffern besteht oder ein
@@ -3200,7 +3200,7 @@ async function behandeln(req, context, ctx) {
         : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM,
           { zweiteFreigabe: zweiteFreigabeAn(), freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) })
           : aktionM === "lohnexport-freigeben" ? lohnexportFreigeben(m, rumpfM, werM, new Date(), idM)
-          : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM)
+          : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM, { storno: stornoAn() })
             : aktionM === "korrektur-freigeben" ? korrekturFreigeben(m, rumpfM, werM, new Date(), idM, heuteBerlin())
               : aktionM === "korrektur-verwerfen" ? korrekturVerwerfen(m, rumpfM, werM, new Date(), idM)
               : wiederoeffnen(m, rumpfM, werM, new Date(), idM));

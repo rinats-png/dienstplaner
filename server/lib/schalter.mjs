@@ -207,6 +207,8 @@ export const mehrarbeitWahlAn = () => process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL =
 export const zuschlagsbasisAn = () => process.env.CENTRIC_LOHN_ZUSCHLAGSBASIS === "true";
 /** W9-Lohn 5: Zweite Freigabe auch beim ersten Lohnexport (Revision 1). Aus: eine Leitung bestätigt wie bisher. */
 export const zweiteFreigabeAn = () => process.env.CENTRIC_LOHN_ZWEITE_FREIGABE === "true";
+/** W9-Lohn 6: Storno und Neubuchung als Form des Korrekturexports. Aus: nur die Differenzkorrektur. */
+export const stornoAn = () => process.env.CENTRIC_LOHN_STORNO === "true";
 
 /**
  * Was GET /api/bestand der Oberfläche über die Lohnschalter sagt — nur die eingeschalteten, sonst null (keine Angabe).
@@ -222,5 +224,6 @@ export function lohnSchalterFuer(rolle) {
   if (mehrarbeitWahlAn()) aus.mehrarbeitWahl = true;
   if (zuschlagsbasisAn()) aus.zuschlagsbasis = true;
   if (zweiteFreigabeAn()) aus.zweiteFreigabe = true;
+  if (stornoAn()) aus.storno = true;
   return Object.keys(aus).length ? aus : null;
 }

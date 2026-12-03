@@ -196,6 +196,9 @@ export const KORREKTUR_ANLAESSE = Object.freeze({
   gesetzlich: "Gesetzlich erforderliche Berichtigung",
   sonstiges: "Sonstiges (siehe Begründung)",
 });
+/** W9-Lohn 6: Exportformen des Korrekturexports. „differenz“ (Vorgabe, wie bisher) oder „storno“ (Storno und Neubuchung,
+    nur mit CENTRIC_LOHN_STORNO). Keine DATEV-Vorgabe — nur die Form der Zeilen. */
+export const EXPORTFORMEN = Object.freeze({ differenz: "Differenzkorrektur", storno: "Storno und Neubuchung" });
 /** Höchstens so viele abgelegte Revisionen je Monat (Größe des Bestands). */
 export const REVISIONEN_MAX = 50;
 /** Speicherschutz: höchstens so viele Mitwirkende je Korrekturrevision werden einzeln vermerkt. Darüber (autorenVoll) können die
@@ -697,6 +700,7 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
   const eintrag = { ...(freigabe ? altOhne : alt), revision, lohnexport: { am: ereignis.am, wer: ereignis.wer, ...(freigabe ? { freigabe } : {}),
     ...(ohneZweite ? { ohneZweiteFreigabe: true } : {}), abdruck, revision, stand: alt.stand,
     zeilen: zeilenAbdruck, n: zeilen.length, ...(ex.korrekturZu !== null ? { korrekturZu: ex.korrekturZu } : {}),
+    ...(ex.exportform ? { exportform: ex.exportform } : {}),
     ...(trotzVormonat ? { trotzVormonat } : {}) }, verlauf: [...verlauf, ereignis] };
   return { ereignis, eintrag, mandant: { ...m, [ABSCHLUSS_FELD]: { ...m[ABSCHLUSS_FELD], [monat]: eintrag } } };
 }
@@ -756,10 +760,37 @@ function zeilenDifferenz(basis, neu, m, mon, revision) {
 }
 
 /**
+ * W9-Lohn 6: Storno und Neubuchung. Je Person mit Netto-Differenz (zeilenDifferenz) alle Zeilen der abgelegten Revision
+ * negiert („Storno Rn zu Rm“) und alle Zeilen des neuen Stands („Neubuchung Rn“). Ohne Netto-Differenz keine Zeile; die
+ * Netto-Summe je Person und Lohnart ist dieselbe wie bei der Differenzform.
+ */
+function stornoNeubuchung(basis, neu, m, mon, revision) {
+  const betroffen = new Set(zeilenDifferenz(basis, neu, m, mon, revision).map((z) => String(z.personalnummer)));
+  if (!betroffen.size) return [];
+  const bez = objekt(basis.bez) ? basis.bez : {};
+  const stamm = new Map((Array.isArray(m && m.personen) ? m.personen : []).map((p) => [String(p && (p.personalnummer || p.id)), p]));
+  const namen = new Map((Array.isArray(neu) ? neu : []).map((z) => [String(z.personalnummer), [z.nachname ?? null, z.vorname ?? null]]));
+  const aus = [];
+  for (const z of Array.isArray(basis.zeilen) ? basis.zeilen : []) {
+    if (!Array.isArray(z) || !betroffen.has(String(z[0]))) continue;
+    const st = rund2(-(Number(z[2]) || 0));
+    if (Math.abs(st) < 0.01) continue;
+    const p = stamm.get(String(z[0]));
+    const [nach, vor] = namen.get(String(z[0])) || [p ? p.nachname ?? null : null, p ? p.vorname ?? null : null];
+    aus.push({ personalnummer: String(z[0]), nachname: nach, vorname: vor, lohnart: String(z[1]),
+      bezeichnung: `Storno R${revision} zu R${basis.revision}: ${bez[z[1]] ?? ""}`, stunden: st, monat: mon });
+  }
+  for (const z of Array.isArray(neu) ? neu : []) {
+    if (betroffen.has(String(z.personalnummer))) aus.push({ ...z, bezeichnung: `Neubuchung R${revision}: ${z.bezeichnung ?? ""}` });
+  }
+  return aus.sort(datevReihenfolge);
+}
+
+/**
  * Die Zeilen, die für den Monat ausgegeben werden: Revision 1 die vollen Lohnzeilen aus dem Freeze; ab Revision 2 nur
  * die Differenz zur zuletzt exportierten Revision (Korrekturexport). Server (Bestätigen) und Oberfläche (Datei) rechnen
  * mit dieser einen Funktion.
- * @returns {{zeilen: any[], revision: number, korrekturZu: number|null}}
+ * @returns {{zeilen: any[], revision: number, korrekturZu: number|null, exportform?: string}}
  */
 export function exportZeilenFuer(m, mon) {
   const e = abschlussEintrag(m, mon);
@@ -767,6 +798,10 @@ export function exportZeilenFuer(m, mon) {
   const revision = e && Number.isInteger(e.revision) ? e.revision : 1;
   const basis = e && Array.isArray(e.revisionen) && e.revisionen.length ? e.revisionen[e.revisionen.length - 1] : null;
   if (!basis || revision <= 1 || !Number.isInteger(basis.revision)) return { zeilen: voll, revision, korrekturZu: null };
+  /* W9-Lohn 6: die bei korrektur-beginnen gewählte Form dieser Revision (eingefroren; ohne Wahl die Differenz). */
+  const kor = objekt(e.korrektur) && e.korrektur.vonRevision === basis.revision ? e.korrektur : null;
+  if (kor && kor.exportform === "storno")
+    return { zeilen: stornoNeubuchung(basis, voll, m, mon, revision), revision, korrekturZu: basis.revision, exportform: "storno" };
   return { zeilen: zeilenDifferenz(basis, voll, m, mon, revision), revision, korrekturZu: basis.revision };
 }
 
@@ -779,10 +814,11 @@ const differenzKurz = (zeilen) => ({ abdruck: datevZeilenAbdruck(zeilen), n: zei
  * Legt die exportierte Revision unverändert ab, verwirft das Freeze (wie beim Wiederöffnen) und öffnet den Monat für
  * Korrekturen. Es gibt keine Frist: maßgeblich ist der Exportstatus.
  * @param {any} m
- * @param {{monat?: string, grund?: string, anlass?: string}} r
+ * @param {{monat?: string, grund?: string, anlass?: string, exportform?: unknown}} r
+ * @param {{storno?: boolean}} [opt]  W9-Lohn 6: Storno und Neubuchung erlaubt (Schalter)
  * @returns {{status: number, grund: string, code?: string} | {mandant: object, eintrag: object, ereignis: object}}
  */
-export function korrekturBeginnen(m, r, wer, jetzt, id) {
+export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
   const monat = r && r.monat;
   { const mf = monatEingangFehler(monat, "oeffnen"); if (mf) return mf; }
   const grund = typeof (r && r.grund) === "string" ? r.grund.trim() : "";
@@ -791,6 +827,12 @@ export function korrekturBeginnen(m, r, wer, jetzt, id) {
   const anlass = typeof (r && r.anlass) === "string" ? r.anlass : "";
   if (!Object.prototype.hasOwnProperty.call(KORREKTUR_ANLAESSE, anlass))
     return { status: 422, grund: `Bitte einen Anlass wählen (${Object.keys(KORREKTUR_ANLAESSE).join(", ")}).` };
+  /* W9-Lohn 6: Exportform — ohne Angabe die Differenz; „storno“ nur mit dem Schalter (opt.storno). */
+  const exportform = r && r.exportform !== undefined && r.exportform !== null ? r.exportform : "differenz";
+  if (typeof exportform !== "string" || !Object.prototype.hasOwnProperty.call(EXPORTFORMEN, exportform))
+    return { status: 422, grund: `Unbekannte Exportform (${Object.keys(EXPORTFORMEN).join(", ")}).` };
+  if (exportform === "storno" && opt.storno !== true)
+    return { status: 422, grund: "Storno und Neubuchung sind in dieser Version nicht freigeschaltet. Bitte die Differenzkorrektur wählen." };
   /* Fail-closed wie bei der Freigabe: Wer beginnt, muss als Person erkennbar sein (sonst ließe sich die Zweitperson-Regel umgehen). */
   if (!wer || wer.personId === undefined || wer.personId === null || String(wer.personId) === "")
     return { status: 403, code: "KORREKTUR_PERSON_NOETIG", grund: "Eine Korrektur nach dem Lohnexport beginnt eine erkennbare Person — dieser Zugang ist keiner Person zugeordnet." };
@@ -835,7 +877,8 @@ export function korrekturBeginnen(m, r, wer, jetzt, id) {
   void _a; void _s; void _l;
   const eintrag = { ...rest, abgeschlossen: false, am: ereignis.am, wer: ereignis.wer, revision: revision + 1,
     revisionen: [...revisionen, snap],
-    korrektur: { offen: true, id, am: ereignis.am, wer: ereignis.wer, anlass, vonRevision: revision, freigabe: null },
+    korrektur: { offen: true, id, am: ereignis.am, wer: ereignis.wer, anlass, vonRevision: revision, freigabe: null,
+      ...(exportform === "storno" ? { exportform } : {}) },
     verlauf: [...verlauf, ereignis] };
   return { ereignis, eintrag, mandant: { ...m, [IST_EINGEFROREN]: ohneMonat(m[IST_EINGEFROREN], monat),
     [ABSCHLUSS_FELD]: { ...m[ABSCHLUSS_FELD], [monat]: eintrag } } };

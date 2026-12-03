@@ -9,7 +9,7 @@ import { LOHNARTEN_STD } from "../server/lib/lohnrechnung.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-11-05T09:00:00Z";
-const SCHALTER = ["CENTRIC_LOHNARTEN_EDITOR", "CENTRIC_LOHN_MEHRARBEIT_WAHL", "CENTRIC_LOHN_ZUSCHLAGSBASIS", "CENTRIC_LOHN_ZWEITE_FREIGABE"];
+const SCHALTER = ["CENTRIC_LOHNARTEN_EDITOR", "CENTRIC_LOHN_MEHRARBEIT_WAHL", "CENTRIC_LOHN_ZUSCHLAGSBASIS", "CENTRIC_LOHN_ZWEITE_FREIGABE", "CENTRIC_LOHN_STORNO"];
 let wurzel, laden, daten, B, sitzungAnlegen, A, F;
 
 beforeAll(async () => {
@@ -594,5 +594,115 @@ describe("W10 L-33: Sonden /api/lohnarten und /api/zuschlagsbasis", { timeout: 1
       expect(await roh(weg, tG, rumpf), weg).toBe(403);
       expect(await roh(weg, tP, rumpf), weg).toBe(403);
     }
+  });
+});
+
+/* W9-Lohn 6: Storno und Neubuchung als Exportform des Korrekturexports, zusätzlich zur Differenzkorrektur — dunkel hinter
+   CENTRIC_LOHN_STORNO. Gewählt bei korrektur-beginnen (exportform). Je Person mit Netto-Differenz: alle Zeilen der
+   exportierten Revision negiert (Storno) und alle Zeilen des neuen Stands (Neubuchung). Ohne Netto-Differenz keine Zeile.
+   Keine DATEV-Vorgabe — nur die Form der Zeilen; die Netto-Summe je Person und Lohnart ist dieselbe wie bei der Differenz. */
+describe("W9-Lohn 6: Storno und Neubuchung", { timeout: 240000 }, () => {
+  const OKT = "2026-10";
+  const TROTZ = { trotzVormonat: true, vormonatKategorie: "vor_inbetriebnahme", vormonatGrund: "Vormonate ohne Zeitdaten vor dem Start" };
+  const BEGINN = { aktion: "korrektur-beginnen", anlass: "fehler", grund: "Samstagsdienst war nicht geleistet" };
+  const post = (t, rumpf) => anfrage("monatsabschluss", { token: t, rumpf: { monat: OKT, ...rumpf } });
+  const sicht = async (t) => (await anfrage("bestand", { methode: "GET", token: t })).bestand.mandanten[0];
+  const r2 = (x) => Math.round(x * 100) / 100;
+  /** Abschließen und den ersten Export bestätigen; liefert die Tokens und die exportierten Zeilen von R1. */
+  const exportiert = async (raum) => {
+    await raumMit(raum);
+    const [tL1, tL2] = [await token("l1", raum), await token("l2", raum)];
+    expect((await post(tL1, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
+    const FL = await import("../src/lib/fachlogik.js");
+    const ex = await post(tL1, { aktion: "lohnexport", ...FL.lohnexportStand(await sicht(tL1), OKT), ...TROTZ });
+    expect(ex.status, ex.roh).toBe(200);
+    const MA = await import("../server/lib/monatsabschluss.mjs");
+    return { tL1, tL2, FL, MA, r1: MA.exportZeilenFuer(await mandant(raum), OKT).zeilen };
+  };
+  /** a1 hat den Samstagsdienst am 31.10. nicht geleistet (PUT der Leitung, die begonnen hat). */
+  const istAendern = async (t) => {
+    const g = await anfrage("bestand", { methode: "GET", token: t });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    delete b.mandanten[0].abweichungen["a1|2026-10-31"];
+    delete b.mandanten[0].erfassung["a1|2026-10-31"];
+    const put = await anfrage("bestand", { methode: "PUT", token: t, rumpf: { bestand: b, etag: g.etag } });
+    expect(put.status, put.roh).toBe(200);
+  };
+  const freigebenUndSchliessen = async (tL1, tL2) => {
+    const v = await post(tL2, { aktion: "korrektur-freigeben" });
+    expect(v.code, v.roh).toBe("KORREKTUR_DIFFERENZ_FEHLT");
+    expect((await post(tL2, { aktion: "korrektur-freigeben", differenz: v.differenz.abdruck })).status).toBe(200);
+    const z = await post(tL1, { aktion: "abschliessen", trotzPrueffaellen: true });
+    expect(z.status, z.roh).toBe(200);
+    return v.differenz;
+  };
+
+  it("Schalter: nur genau „true“; RELEASE-SCHALTER, Betriebshandbuch, .env.example; GET meldet ihn", async () => {
+    const { stornoAn, lohnSchalterFuer } = await import("../server/lib/schalter.mjs");
+    for (const w of [undefined, "", "1", "TRUE"]) {
+      if (w === undefined) delete process.env.CENTRIC_LOHN_STORNO; else process.env.CENTRIC_LOHN_STORNO = w;
+      expect(stornoAn(), String(w)).toBe(false);
+    }
+    process.env.CENTRIC_LOHN_STORNO = "true";
+    expect(lohnSchalterFuer("leitung")).toMatchObject({ storno: true });
+    const { readFileSync } = await import("node:fs");
+    const j = JSON.parse(readFileSync(new URL("../docs/acc45/RELEASE-SCHALTER.json", import.meta.url), "utf8"));
+    expect(j.variablen.CENTRIC_LOHN_STORNO.klasse).toBe("schalter-aus");
+    expect(readFileSync(new URL("../docs/BETRIEBSHANDBUCH.md", import.meta.url), "utf8")).toContain("`CENTRIC_LOHN_STORNO`");
+    expect(readFileSync(new URL("../.env.example", import.meta.url), "utf8")).toContain("# CENTRIC_LOHN_STORNO=true");
+  });
+
+  it("Schalter aus: exportform storno 422, unbekannte Form 422, nichts begonnen; differenz geht wie bisher", async () => {
+    const raum = "w9-storno-aus";
+    const { tL1 } = await exportiert(raum);
+    expect((await post(tL1, { ...BEGINN, exportform: "storno" })).status).toBe(422);
+    expect((await post(tL1, { ...BEGINN, exportform: "irgendwas" })).status).toBe(422);
+    expect((await mandant(raum)).monatsabschluss[OKT].abgeschlossen).toBe(true);
+    const b = await post(tL1, { ...BEGINN, exportform: "differenz" });
+    expect(b.status, b.roh).toBe(200);
+    expect((await mandant(raum)).monatsabschluss[OKT].korrektur.exportform).toBeUndefined();
+  });
+
+  it("Schalter an: Storno aller R1-Zeilen der betroffenen Person, Neubuchung ihres neuen Stands; netto wie die Differenz; bestätigbar", async () => {
+    process.env.CENTRIC_LOHN_STORNO = "true";
+    const raum = "w9-storno-an";
+    const { tL1, tL2, FL, MA, r1 } = await exportiert(raum);
+    const b = await post(tL1, { ...BEGINN, exportform: "storno" });
+    expect(b.status, b.roh).toBe(200);
+    expect((await mandant(raum)).monatsabschluss[OKT].korrektur.exportform).toBe("storno");
+    await istAendern(tL1);
+    const differenz = await freigebenUndSchliessen(tL1, tL2);
+    const m = await mandant(raum);
+    const zeilen = MA.exportZeilenFuer(m, OKT).zeilen;
+    expect(differenz.abdruck).toBe(MA.datevZeilenAbdruck(zeilen));      // die Freigabe sieht genau die auszugebenden Zeilen
+    expect(zeilen.length).toBeGreaterThan(0);
+    expect(new Set(zeilen.map((z) => z.personalnummer))).toEqual(new Set(["P4"]));   // nur a1
+    const storno = zeilen.filter((z) => /^Storno R2 zu R1: /.test(z.bezeichnung));
+    const neu = zeilen.filter((z) => /^Neubuchung R2: /.test(z.bezeichnung));
+    expect(storno.length + neu.length).toBe(zeilen.length);
+    const r1a1 = r1.filter((z) => z.personalnummer === "P4");
+    expect(storno.map((z) => [z.lohnart, z.stunden]).sort()).toEqual(r1a1.map((z) => [z.lohnart, r2(-z.stunden)]).sort());
+    const vollA1 = F.datevAusFreeze(m, OKT).filter((z) => z.personalnummer === "P4");
+    expect(neu.map((z) => [z.lohnart, z.stunden]).sort()).toEqual(vollA1.map((z) => [z.lohnart, z.stunden]).sort());
+    /* netto je Lohnart wie die Differenzform */
+    const netto = (xs) => { const n = {}; for (const z of xs) n[z.lohnart] = r2((n[z.lohnart] || 0) + z.stunden); return Object.fromEntries(Object.entries(n).filter(([, v]) => Math.abs(v) >= 0.01)); };
+    const diffForm = netto(vollA1.map((z) => ({ ...z })).concat(r1a1.map((z) => ({ ...z, stunden: -z.stunden }))));
+    expect(netto(zeilen)).toEqual(diffForm);
+    /* Korrekturexport bestätigen: dieselben Zeilen, die Oberfläche rechnet sie mit derselben Funktion */
+    const s = await sicht(tL1);
+    expect(FL.datevSaetze(s, OKT).map((z) => z.bezeichnung).sort()).toEqual(zeilen.map((z) => z.bezeichnung).sort());
+    const ex2 = await post(tL1, { aktion: "lohnexport", ...FL.lohnexportStand(s, OKT), ...TROTZ });
+    expect(ex2.status, ex2.roh).toBe(200);
+    expect((await mandant(raum)).monatsabschluss[OKT].lohnexport).toMatchObject({ revision: 2, korrekturZu: 1, exportform: "storno" });
+  });
+
+  it("Schalter an, Storno ohne Netto-Differenz: keine Zeile, Abschluss ohne Freigabe", async () => {
+    process.env.CENTRIC_LOHN_STORNO = "true";
+    const raum = "w9-storno-leer";
+    const { tL1, MA } = await exportiert(raum);
+    expect((await post(tL1, { ...BEGINN, exportform: "storno" })).status).toBe(200);
+    const z = await post(tL1, { aktion: "abschliessen", trotzPrueffaellen: true });
+    expect(z.status, z.roh).toBe(200);
+    expect(MA.exportZeilenFuer(await mandant(raum), OKT).zeilen).toEqual([]);
   });
 });

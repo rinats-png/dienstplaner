@@ -66,6 +66,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (W9-Lohn 4: Zuschlagsbasis je Zuschlagsart, POST /api/zuschlagsbasis; nur genau true)"
     },
+    "CENTRIC_LOHN_STORNO": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 6: Korrekturexport als Storno und Neubuchung, exportform bei korrektur-beginnen; nur genau true)"
+    },
     "CENTRIC_LOHN_ZWEITE_FREIGABE": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (W9-Lohn 5: zweite Freigabe beim ersten Lohnexport, Aktion lohnexport-freigeben; nur genau true)"
