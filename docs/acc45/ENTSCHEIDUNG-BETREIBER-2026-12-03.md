@@ -39,10 +39,10 @@ Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live
 
 | Nr. | Stand | Zuständig | Bemerkung |
 |---|---|---|---|
-| E-1 | in Umsetzung | W5 | |
+| E-1 | implementiert (w5/wachbuch), Review W10 offen | W5 | Einheit nur vom Server aus Posten/Objekt (POST und PUT/Teilweg); `einheitId` an Objekt/Posten (Pflege Leitung/Planung), Verweis nur auf Einheiten des Betriebs, Löschschutz; Restore spielt gespeicherte Einträge byte-gleich zurück, Importe berühren Wachbuch/Objekte nicht; Alteinträge „ohne Einheit“. Tests `wachbuch-einheit` G1–G6, G5b |
 | E-2 | in Nacharbeit | W5, Review W10 | Serversperre 423 für die manuelle Entfernung steht (3a1ce52c). Klarstellung des Betreibers: gesetzliche, kontrollierte Löschverfahren dürfen nicht blockiert werden. Die Fristausnahme für bereich-zuordnung im Löschlauf (L-3) wird deshalb zurückgenommen; Art.-17-Weg wird geprüft. Vorbereitung der späteren Funktion offen |
 | E-3 | in Umsetzung | W2 (nach Befunden 3–8) | |
-| E-4 | in Umsetzung | W5 (mit E-1) | |
+| E-4 | implementiert (w5/wachbuch), Review W10 offen | W5 (mit E-1) | Maske: Feld „Bezug“ (sichtbare Ursprungseinträge desselben Objekts/Tages); Ansicht `wachbuch-ansicht.js` mit Verfasser, Zeit, Bezug, Einheit. Server unverändert streng (Original byte-gleich, kein Nachtrag zum Nachtrag, Ziel sichtbar). Offen: Nachtrag zu Einträgen älter als gestern (Frist gilt für das Datum des Ursprungs) |
 | E-5 | implementiert (Referenzdarstellung), Prüfung offen | W3 | mobil/Bedienbarkeit prüfen |
 | E-6 | in Umsetzung | W12 (neu) | |
 | E-7 | in Umsetzung (Sicherheitsprüfung, Grenzwertvorlage) | W6b | |
