@@ -11,6 +11,9 @@ import {
 } from "../lib/accountanmeldung.mjs";
 import { DAUER } from "../lib/accountsitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { testbetriebFuerAccountAnlegen } from "../lib/provisionierung.mjs";
+import { sitzungsSpeicher } from "../lib/sitzungen.mjs";
+import { oeffentlicheRegistrierungAn } from "./registrierung.mjs";
 import {
   mitgliedschaftenFuerAuswahl, betriebWaehlen,
 } from "../lib/betriebsauswahl.mjs";
@@ -196,7 +199,7 @@ const ZWEIFAKTOR_PFLICHT_ABSAGE = { ok: false, fehler: "zweifaktor-pflicht",
    gemacht hat. Alles andere ist die eine Absage. */
 const SERVERFEHLER = new Set(["speichern"]);
 
-const PFADE = ["/api/account/anmelden", "/api/account/sitzung",
+const PFADE = ["/api/account/testbetrieb", "/api/account/anmelden", "/api/account/sitzung",
   "/api/account/abmelden", "/api/account/mitgliedschaften",
   "/api/account/betrieb"];
 
@@ -236,6 +239,11 @@ export default async (req) => {
       if (req.method !== "GET" && req.method !== "HEAD")
         return antwort({ ok: false, fehler: "nur-get" }, 405, { allow: "GET, HEAD" });
       return await mitgliedschaften(req, k);
+    }
+    if (pfad === "/api/account/testbetrieb") {
+      if (req.method !== "POST")
+        return antwort({ ok: false, fehler: "nur-post" }, 405, { allow: "POST" });
+      return await testbetriebAnlegen(req, k);
     }
     if (pfad === "/api/account/betrieb") {
       if (req.method !== "POST")
@@ -642,7 +650,58 @@ async function betriebOeffnen(req, k) {
     betrieb: e.betrieb });
 }
 
+/* --------------------------------------------------------------------------
+   DEN KOSTENLOSEN TESTBETRIEB ANLEGEN (W5)
+
+   Ein selbst registriertes Konto hat nach Bestätigung und Passwort noch
+   keinen Betrieb. Hier entsteht sein einer kostenloser Testbetrieb — über
+   denselben Kern wie im Selbststart (lib/provisionierung.mjs,
+   testbetriebFuerAccountAnlegen): Raum `t-…`, dreißig Tage, Leitungsperson
+   aus dem Profil, Mitgliedschaft „leitung“, kein Zugangscode, keine
+   Buchung, keine Zahlung.
+
+   Grenzen wie beim Selbststart: nur bei eingeschalteter Selbstregistrierung
+   (der Anspruch entsteht nur dort), dieselbe Bremse „starten“ (drei je
+   Stunde und Herkunft, insgesamt gedeckelt, fail-closed), dann erst die
+   Kontositzung. Der Anspruch selbst ist je Konto genau einmal einlösbar —
+   das setzt der Kern durch, nicht diese Datei.
+
+   Nach außen nur Raum, Name und Ablauf: keine Kontokennung, keine Person,
+   kein Mandant. Den Betrieb öffnet danach /api/account/betrieb wie jeden
+   anderen.
+   -------------------------------------------------------------------------- */
+const KEIN_ANSPRUCH = { ok: false, fehler: "kein-anspruch",
+  hinweis: "Für dieses Konto steht kein kostenloser Testbetrieb (mehr) zur Verfügung." };
+const ANSPRUCH_GRUENDE = new Set(["verbraucht", "kein-vorgang", "nicht-aktiv", "unbestaetigt", "ohne-passwort"]);
+
+async function testbetriebAnlegen(req, k) {
+  if (!oeffentlicheRegistrierungAn())
+    return antwort({ ok: false, fehler: "nicht-verfuegbar",
+      hinweis: "Das Anlegen eines Testbetriebs ist derzeit nicht verfügbar." }, 404);
+  const b = await bremse("starten", k);
+  if (!b.frei) {
+    await protokoll("starten", k, "gebremst", b.grund);
+    return zuVielAntwort(b.wartet);
+  }
+  const merkmal = merkmalAusKeks(req);
+  if (!merkmal) return antwort(SITZUNG_ABSAGE, 401);
+  const p = await sitzungPruefen(store(), merkmal);
+  if (!p.ok) return antwort(SITZUNG_ABSAGE, 401, { "set-cookie": keksWeg() });
+  const e = await testbetriebFuerAccountAnlegen(store(), sitzungsSpeicher(), { accountId: p.accountId });
+  if (!e.ok) {
+    const g = String(e.grund || "");
+    await protokoll("starten", k, "abgewiesen", `Konto-Testbetrieb: ${g.slice(0, 40)}`);
+    if (ANSPRUCH_GRUENDE.has(g)) return antwort(KEIN_ANSPRUCH, 409);
+    return antwort({ ok: false, fehler: "nicht-moeglich",
+      hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." }, 500);
+  }
+  const konto = await accountLesenPerId(store(), p.accountId).catch(() => null);
+  const name = konto && konto.profil && typeof konto.profil.betriebsname === "string" ? konto.profil.betriebsname : e.raum;
+  await protokoll("starten", k, "erfolg", "Konto-Testbetrieb angelegt", { weg: e.raum, verfahren: "konto" });
+  return antwort({ ok: true, raum: e.raum, name, laeuftAb: e.laeuftAb }, 201);
+}
+
 export const config = {
   path: ["/api/account/anmelden", "/api/account/sitzung", "/api/account/abmelden",
-    "/api/account/mitgliedschaften", "/api/account/betrieb"],
+    "/api/account/mitgliedschaften", "/api/account/betrieb", "/api/account/testbetrieb"],
 };

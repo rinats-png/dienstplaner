@@ -131,3 +131,17 @@ export const istVerifizierungsAdresse = (pfad) => String(pfad || "").replace(/\/
 export function arbeitssitzungAblegen(token, ablage = sessionStorage) {
   ablage.setItem(TOKEN_SCHLUESSEL, token);
 }
+
+/* --------------------------------------------------------------------------
+   TESTBETRIEB ANLEGEN (W5) — POST /api/account/testbetrieb
+   Ein selbst registriertes Konto ohne Betrieb legt seinen einen kostenlosen
+   Testbetrieb an (dreißig Tage, Rolle Leitung, keine Buchung). Ob es darf,
+   entscheidet der Server; geöffnet wird der Betrieb danach wie jeder andere
+   über betriebOeffnen.
+   -------------------------------------------------------------------------- */
+
+/** @returns {Promise<{ok: true, raum: string, name: string, laeuftAb: string}>} */
+export async function testbetriebAnlegen(f) {
+  return erfolg(await rufe("/api/account/testbetrieb", { f }),
+    "Der Testbetrieb konnte nicht angelegt werden. Bitte versuch es später noch einmal.");
+}
