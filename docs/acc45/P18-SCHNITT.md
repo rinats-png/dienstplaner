@@ -541,6 +541,24 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
 - **c) Beschäftigte (1–2 PT):** „Stand vom … (Version N)“ in Meine Schichten, Mobil und Offline-Hinweis (`sw.js`). Einhängen
   in `mobil.jsx` durch W3.
 - Je Lieferung Browserprobe 1440/390 hell/dunkel mit axe.
+- **Gebaut: b), noch nicht eingehängt (dunkel):**
+  - Bibliothek `src/lib/entwurfsansicht.js`, im Kern rein:
+    - `differenzListe`: veröffentlicht → Entwurf, Herkunft, Konflikt wie Konfliktmodell 2.5 des Servers; verfallene
+      Zellen werden gezählt.
+    - Rümpfe für Verwerfen (eine, mehrere, alle Zellen; `wert: null`) und für die Konfliktlösung je Zelle („meins“ schreibt
+      den Entwurfswert neu auf die heutige Basis, `folge` bei Entfernen; „veroeffentlicht“ verwirft).
+    - Veröffentlichen in zwei Schritten: zuerst der Prüfmodus, dann mit `bestaetigt`. Bei `bestaetigung-noetig` gehen die
+      Bestätigungen (Aktion `veroeffentlichen`) mit dem zweiten Versuch.
+    - Aktionen über `kontext` (ref, melde, wer, serverstandNachladen).
+  - `src/speicher.js planVeroeffentlichenSenden`.
+  - Komponente `src/komponenten/entwurfsansicht.jsx` (`EntwurfAnsicht { sitz, ym, kontext }`): ohne Schalter, Marke oder
+    plan.publish rendert sie nichts.
+  - Tests `entwuerfe-p18-10b`, `-10b2`.
+  - **Einhängen (W3, App.jsx):** im Monatsplan (Ansicht „plan“) unter der Freigabeleiste
+    `<EntwurfAnsicht sitz={sitz} ym={ym} kontext={k} />`, mit `k` = `aktKontext` (der Kontext, den `aktionenPlan` bekommt, App.jsx). Die bisherige
+    Schaltfläche „Plan freigeben“ ist im aktivierten Betrieb dann durch „Veröffentlichen …“ ersetzt
+    (`FreigabeKnopf` ausblenden, wenn `entwurfAktiv(m)`).
+  - Browserprobe mit axe nach dem Einhängen.
 - **Gebaut: Leseteil von a), vorgezogen (Koordinator 2026-12-03, Entscheidung 2; Voraussetzung für den Entwurfsweg der
   Oberfläche, I-3):** `sicht.mjs entwurfLesesicht`, nur in der Antwort (`rechte.mjs bestandFuerAntwort`, wie `klaerung`),
   nicht in `bestandFuerRolle` (Auskunft, Import, Faktenpaket). Keine neue GET-Route; die Felder bleiben außerhalb jedes
