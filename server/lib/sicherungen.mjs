@@ -284,8 +284,10 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   {
     const z = { ...(zurueck.einstellungen && typeof zurueck.einstellungen === "object" ? zurueck.einstellungen : {}) };
     /* Intelligence-Steuerung (WP-I16): Schalter, Pause und Protokoll gelten weiter, wie sie heute sind —
-       eine alte Sicherung hebt keine Pause des Betriebsrats auf und schaltet nichts ein. */
-    for (const f of [...MODULEINSTELLUNGEN_FELDER, KI_FELD]) {
+       eine alte Sicherung hebt keine Pause des Betriebsrats auf und schaltet nichts ein.
+       Entwurfsmodell (P18, Review M-1): die Marke `entwurfsmodell` setzt nur der Migrationsweg — aus einer Sicherung
+       wird sie weder gesetzt noch gelöscht (rechte.mjs entwurfsmodellAusGespeichert). */
+    for (const f of [...MODULEINSTELLUNGEN_FELDER, KI_FELD, "entwurfsmodell"]) {
       if (f in altE) z[f] = altE[f]; else delete z[f];
     }
     if ((zurueck.einstellungen && typeof zurueck.einstellungen === "object") || Object.keys(z).length) zurueck.einstellungen = z;

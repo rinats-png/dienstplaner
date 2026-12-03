@@ -117,6 +117,21 @@ describe("M-1: einstellungen.entwurfsmodell nie vom Client", () => {
     expect(rechte.entwurfsmodellVerwerfen(null)).toBeNull();
   });
 
+  it("Wiederherstellen: die Marke gilt weiter, wie sie heute ist (aus der Sicherung weder gesetzt noch gelöscht)", async () => {
+    const { betriebWiederherstellen } = await import("../server/lib/sicherungen.mjs");
+    const LT = { rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1" };
+    const spielen = (jetzt, damals) => {
+      const w = betriebWiederherstellen({ version: 9, stand: 1, session: null, mandanten: [jetzt] },
+        { centric: "sicherung", fassung: 2, umfang: "betrieb", mandantId: "m1", mandant: damals }, LT, { marke: "2027-01-02-08-00-00", datenschutz: "aus" });
+      expect(w.verweigert, w.verweigert).toBeFalsy();
+      return w.bestand.mandanten[0].einstellungen || {};
+    };
+    expect(spielen(betrieb({ einstellungen: {} }), betrieb({ einstellungen: { entwurfsmodell: MARKE } })).entwurfsmodell).toBeUndefined();
+    expect(spielen(betrieb({ einstellungen: { entwurfsmodell: MARKE } }), betrieb({ einstellungen: {} })).entwurfsmodell).toEqual(MARKE);
+    expect(spielen(betrieb({ einstellungen: { entwurfsmodell: MARKE } }), betrieb({ einstellungen: { entwurfsmodell: { aktiv: false } } })).entwurfsmodell)
+      .toEqual(MARKE);
+  });
+
   it("neuer Betrieb (rechte.mjs) und neuer Raum (daten.mjs) verwerfen beides", () => {
     const r = readFileSync(path.join(WURZEL, "server/lib/rechte.mjs"), "utf8");
     expect(r).toMatch(/paketeGeprueft\(entwurfsmodellVerwerfen\(kiSteuerungVerwerfen\(neuerBetrieb\)\), null\)/);
