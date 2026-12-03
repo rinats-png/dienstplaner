@@ -6,3 +6,5 @@
 - Einzelansichten als HTML erzeugen: `python3 -I design/referenz/entpacken.py` (nicht versioniert, aus den Originalen reproduzierbar)
 
 Zuordnung der Ansichten zu App-Bereichen: 00–07 Heute, 08–14 Planen, 15–21 Entscheiden, 22–28 Team, 29–36 Prüfung, 37–42 Verwaltung, 43–46 Telefon (Heute, Plan, Anliegen, Mehr).
+
+Vergleich (W8, 2026-12-03): `vergleich/*_app_hell_*.png` = lokale App-Aufnahmen (synthetische Seeds, server.mjs mit dist) neben der Referenz; Einstufung und Messwerte aller 47 Ansichten in `docs/kennzahlen/design.json`, Summen mit `node werkzeug/kennzahlen.mjs`.
