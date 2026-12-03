@@ -151,6 +151,7 @@ Angriffsprüfungen: `pruefungen/kontowiederherstellung-angriffe.test.js` (rot vo
   ersetzten Faktor (Geheimnis des verlorenen Geräts) wieder — TOTP hängt nicht an der Schlüsselepoche, und das
   Konto-Widerrufbuch (BE-2) deckt nur Konto-Faktoren, keine Faktoren von Zugangscodes. Gegenmittel braucht einen
   Eintrag außerhalb der Ablage (WR-4/BE-2-Erweiterung).
+  *Nachtrag W18 (2026-12-03): seit E7-1 (Ablösebuch, W11/W13/W14) behoben; siehe Abschnitt 11.*
 
 ## 10. Freigabevoraussetzungen W6c (2026-12-03): I.11 Benachrichtigung, W6-H1 Faktoralter
 
@@ -193,3 +194,20 @@ ergibt „kein Kanal", den die Freigebenden dann sehen.
 **Offene Grenzwerte, hier ausdrücklich nicht entschieden:** I.12 (`GRENZEN.verlust`, Bremse des Eröffnens — bestimmt
 auch, wie oft ein Fremder Benachrichtigungen auslösen kann), I.2 (stellvertretender Antrag; heute nur der Träger
 selbst), I.3 (Inhalt der Revision, z. B. Aktenzeichen als Pflicht).
+
+## 11. Stand der Sperrgründe Z10 (W18, 2026-12-03)
+
+Geprüft gegen `origin/acc45/steuerung-archiv` (2475ab55). Die in `CENTRIC-STAND.md` Zeile 20 genannten Gründe:
+
+| Punkt | Stand | Beleg |
+|---|---|---|
+| I.11 Trägerbenachrichtigung | gebaut | 375101db (Abschnitt 10), `kontowiederherstellung-benachrichtigung.test.js`; G-3 (schriftlich ohne zugestellte Benachrichtigung 403) 592259c3/68789023, `e7-abschluss.test.js` |
+| H1 Bindung an die Person (Review #191) | gebaut | 8a825974; W6-H1 (nur Faktoren vor der Eröffnung) 375101db |
+| O1 Rücksprung belebt ersetzten Faktor | gebaut (E7-1) | Ablösebuch unter `CENTRIC_ZUSTAND`: 68789023, fe3b71d5, 28f2ef38, 88ed89b0, ef972fc5. Neu (W18): `e7-abschluss.test.js` „O1: sichern → Verlustfall einlösen → …“ — Sicherung vor dem Fall, Rücksprung nach dem Einlösen; ohne den Eintrag beim Einlösen fällt nur diese Prüfung |
+| WR-4 Zweitfreigabe für `werkzeug/betreiber-2fa-zuruecksetzen.mjs` | Betreiberentscheidung | I.6 (Art der Zweitfreigabe) offen, ENTSCHEIDUNGSLISTE.md; wird nicht selbst erfunden |
+
+Hinweis zur Freischaltung: Das Ablösebuch wird immer beschrieben, **geprüft** aber nur mit `CENTRIC_ABLOESEBUCH=true`
+(dunkel ausgeliefert). Ohne diesen Schalter ist O1 nur erkannt (Verlustbuch, Warnung beim Start), nicht verhindert;
+E7-1 (Restrisiko nicht akzeptiert) verlangt daher `CENTRIC_ABLOESEBUCH=true` zusammen mit `CENTRIC_KONTOWIEDERHERSTELLUNG=1`.
+WR-4 betrifft nur Betreibercodes; der Verlustweg schließt Betreibercodes aus (K3, E7-W „Kunden- und Betreiberzugänge
+getrennt“). Ob WR-4 für Z10 Voraussetzung bleibt, ist ebenfalls zu entscheiden.
