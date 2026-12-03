@@ -165,7 +165,7 @@ describe("Teil A — Export, Prüfsumme, Vermerk (reine Funktionen)", () => {
 const WIRT = "127.0.0.1:3000";
 let wurzel, S, nr = 0, raumNr = 0;
 
-async function server() {
+async function server({ nurFreigabe = false } = {}) {
   vi.resetModules();
   vi.doMock("../server/lib/branchenmodule.mjs", async (echt) => {
     const e = /** @type {any} */ (await echt());
@@ -176,7 +176,7 @@ async function server() {
   /* E-2 (2026-12-03): Nach einer Freigabe gilt Vier-Augen-Pflicht; der einstufige Kern (A1–A12) wird hier mit abgeschalteter Pflicht
      weiter geprüft, der Vier-Augen-Ablauf mit `schritt` im letzten Test (und rein in modul-bereichsarchiv-vieraugen.test.js). */
   vi.doMock("../server/lib/modul-bereichsplan.mjs", async (echt) => ({ .../** @type {any} */ (await echt()), ARCHIV_ENTFERNEN_FREIGEGEBEN: true,
-    ARCHIV_VIER_AUGEN_PFLICHT: false }));
+    ...(nurFreigabe ? {} : { ARCHIV_VIER_AUGEN_PFLICHT: false }) }));
   const schutz = await import("../server/lib/schutz.mjs");
   for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 1000000 };
   const { getStore } = await import("../server/lib/ablage.mjs");
@@ -378,5 +378,31 @@ describe("Teil B — über den echten Handler POST /api/bereichsprotokoll-archiv
     expect(m.einstellungen.modulprotokoll).toHaveLength(5);
     expect(m.einstellungen.modulprotokoll.at(-1)).toMatchObject({ art: BEREICH_ARCHIV_ART, von: "l1", bestaetigtVon: "l2", vierAugen: true, anzahl: 2 });
     expect("bereichsArchivAntrag" in m.einstellungen).toBe(false);
+  }, 120000);
+});
+
+/* W14 L-2 (2026-12-03): Nur die Freigabe injiziert, die Vier-Augen-Pflicht wie ausgeliefert — der einstufige Weg ohne `schritt`
+   antwortet 409 archiv-vier-augen-pflicht, das Protokoll bleibt byte-gleich. */
+describe("Teil C — nur Freigabe injiziert: ohne schritt Vier-Augen-Pflicht", { timeout: 300000 }, () => {
+  beforeAll(async () => {
+    wurzel = await mkdtemp(path.join(tmpdir(), "centric-wp194a-c-"));
+    process.env.CENTRIC_DATEN = wurzel;
+    process.env.CENTRIC_ABLAGE = "dateien";
+    process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+    S = await server({ nurFreigabe: true });
+  }, 120000);
+  afterAll(async () => {
+    vi.doUnmock("../server/lib/branchenmodule.mjs");
+    vi.doUnmock("../server/lib/modul-bereichsplan.mjs");
+    vi.resetModules();
+    if (wurzel) await rm(wurzel, { recursive: true, force: true });
+  });
+
+  it("Leitung mit passendem Export, ohne schritt → 409 archiv-vier-augen-pflicht, Protokoll unverändert", async () => {
+    const r = await raum({ protokoll: [ALT, ...fuell(4), ANDERS] });
+    const vorher = JSON.stringify((await gespeichert(r.name)).einstellungen.modulprotokoll);
+    const a = await archivieren(r, await exportDerLeitung(r, 2));
+    expect([a.status, a.code], JSON.stringify(a).slice(0, 300)).toEqual([409, "archiv-vier-augen-pflicht"]);
+    expect(JSON.stringify((await gespeichert(r.name)).einstellungen.modulprotokoll)).toBe(vorher);
   }, 120000);
 });

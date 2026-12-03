@@ -383,7 +383,7 @@ const ZEILEN = {
   "Beschäftigungsmodell und Monatsstundengrenze (`beschaeftigungsmodell`, `stundenGrenzeMonat`)": {
     sonden: [mk("MODELL-B1"), mk("MONATSGRENZE-B1")] },
   "Personalnummer (`personalnummer`, Lohnexport)": { sonden: [mk("PERSONALNUMMER-B1")] },
-  "Zuschläge an der Person (`zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?)": { sonden: [mk("ZUSCHLAG-B1")] },
+  "Zuschläge an der Person (`personen[].zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?); nicht die Zuschlagsregeln des Betriebs (`zuschlaege` am Betrieb; schreiben nur mit `org.edit`, sonst 403 — `pruefungen/client-sperren-server.test.js`)": { sonden: [mk("ZUSCHLAG-B1")] },
   "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`)": {
     sonden: [mk("NACHWEISE-B1"), mk("URLAUBSHINWEIS-B1"), mk("NEUERZUGANG-B1"), mk("ANONYMSEIT-B1")] },
   "Einstellungen der Anwendung an der Person (`weckzeit`, `benachrichtigung`, `thema`, `dichte`, `kontrastmodus`, `feldmodus`, `tour`, `einfuehrung`, `handbuch`, `startansicht`, `wenigerBewegung`)": {
@@ -712,7 +712,7 @@ const FELD_ZEILE = {
   "Beschäftigungsmodell und Monatsstundengrenze (`beschaeftigungsmodell`, `stundenGrenzeMonat`)":
     ["beschaeftigungsmodell", "stundenGrenzeMonat"],
   "Personalnummer (`personalnummer`, Lohnexport)": ["personalnummer"],
-  "Zuschläge an der Person (`zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?)": ["zuschlaege"],
+  "Zuschläge an der Person (`personen[].zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?); nicht die Zuschlagsregeln des Betriebs (`zuschlaege` am Betrieb; schreiben nur mit `org.edit`, sonst 403 — `pruefungen/client-sperren-server.test.js`)": ["zuschlaege"],
   "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`)":
     ["nachweise", "urlaubshinweis", "neuerZugang", "anonymSeit"],
   "Einstellungen der Anwendung an der Person (`weckzeit`, `benachrichtigung`, `thema`, `dichte`, `kontrastmodus`, `feldmodus`, `tour`, `einfuehrung`, `handbuch`, `startansicht`, `wenigerBewegung`)":
