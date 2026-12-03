@@ -222,7 +222,17 @@ describe("Review MITTEL 4 / Reste: der Haken useSchutzkonflikte als Verhalten (r
     expect(app).toMatch(/function abmeldenMitHinweis\(\) \{[\s\S]*?vergissSchutzkonflikte\(\);\s*SP\.abmelden\(\);/);
     expect(app).not.toMatch(/onClick=\{\(\) => \{ SP\.abmelden\(\);/);
     expect(app).toContain('useSchutzkonflikte(sitz, darf(sitz, "pattern.edit") || darf(sitz, "org.edit"))');
-    expect(app).toMatch(/const schutzkonflikte = useSchutzkonflikte\(sitz\);\s*\n\s*const leute = useMemo/);
+    /* Pin nachgeführt (Koordinator 2026-12-03): Seit W9-B7 (9c68309e) stehen zwischen beiden Zeilen der Kommentar und
+       die Regelsperre. Die Aussage „der Monatsplan immer“ bleibt streng: im Einsatzplan genau ein Aufruf ohne
+       Rollenbedingung, vor der Personenliste, nicht erneut zugewiesen, und die Markierung liest ihn. */
+    const ep = app.slice(app.indexOf("function Einsatzplan({"));
+    const bis = ep.indexOf("const leute = useMemo");
+    expect(bis).toBeGreaterThan(0);
+    const kopf = ep.slice(0, bis);
+    expect(kopf.match(/useSchutzkonflikte\(/g) || []).toHaveLength(1);
+    expect(kopf).toMatch(/\n\s*const schutzkonflikte = useSchutzkonflikte\(sitz\);\n/);
+    expect(kopf).not.toMatch(/\bschutzkonflikte\s*=(?!=)[^\n]*\n[\s\S]*\bschutzkonflikte\s*=(?!=)/);
+    expect(ep.slice(bis)).toMatch(/schutzkonflikte\.has\(`\$\{p\.id\}\|\$\{d\}`\)/);
   });
 });
 

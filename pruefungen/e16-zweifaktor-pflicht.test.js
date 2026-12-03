@@ -200,7 +200,9 @@ describe("E-16 G1/G1b/G5: Planung, Unterplanung und Kunde mit Konto richten den 
     const b = await anfrage({ rumpf: { email: M.email, passwort: GUT, zweifaktorAktion: "beginnen" } });
     expect(b.status).toBe(403);
     expect(b.daten.fehler).toBe("ersteinrichtung");
-    expect(b.daten.hinweis).toMatch(/Organisationsleitung/);
+    /* Nachgeführt (Koordinator 2026-12-03): HINWEIS_ERSTEINRICHTUNG nennt den Weg, keine Rollenbezeichnung. */
+    expect(b.daten.hinweis).toMatch(/Verwaltung des Betriebs/);
+    expect(b.daten.hinweis).not.toMatch(/leitung/i);
     expect(b.daten.geheimnis).toBeUndefined();
   });
 

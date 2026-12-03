@@ -134,8 +134,9 @@ export const HINWEIS_WECHSEL_PFLICHT =
   + "Gerät: mit Passwort und dem nächsten Code aus der App den Wechsel beginnen, dann mit dem ersten Code der neu "
   + "eingerichteten App bestätigen. Danach gilt nur noch dein eigenes Geheimnis.";
 export const HINWEIS_ERSTEINRICHTUNG =
-  "Für die Einrichtung des zweiten Faktors ist der gültige Ersteinrichtungscode dieses Kontos nötig. Ihn stellt die "
-  + "Organisationsleitung in der Anwendung aus (oder, für die Leitung selbst, der Betreiber); er gilt 72 Stunden.";
+  "Für die Einrichtung des zweiten Faktors ist der gültige Ersteinrichtungscode dieses Kontos nötig. Es gibt ihn in "
+  + "der Anwendung bei der Verwaltung des Betriebs (für den ersten Zugang eines Betriebs beim Betreiber); er gilt 72 Stunden.";
+/* Koordinator 2026-12-03 (wie die Absage zweifaktor-pflicht in funktionen/anmeldung.mjs): keine Rollenbezeichnung im Hinweis. */
 /** OPT-1-F, Befund 3: Der Faktor ist aktiv, aber nicht jede frühere Sitzung
     ließ sich wegräumen. Sie gelten trotzdem nicht mehr (Sitzung ohne Faktor
     bei aktivem Faktor); es entsteht keine Sitzung. */
