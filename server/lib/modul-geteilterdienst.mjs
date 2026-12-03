@@ -143,7 +143,20 @@ const addTage = (tag, n) => new Date(new Date(`${tag}T12:00:00Z`).getTime() + n 
  * @param {{ person?: any, dienstAm: (p: any, d: string) => any, auswerten: (r: any, k: any) => any, module?: readonly any[] }} o
  */
 export function geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, module = BRANCHENMODULE }) {
-  if (!da || !modulAktiv(m, "geteilterdienst", module)) return [];
+  if (!da) return [];
+  /* W13 M-1 (Koordinatorentscheidung 2026-12-03): Modul aus oder Pilot beendet — ein gespeicherter zweiter Abschnitt zählt
+     weiter (geplante Arbeit; Stunden ändern sich durch das Abschalten nicht rückwirkend), aber nie unsichtbar: offener Hinweis. */
+  if (!modulAktiv(m, "geteilterdienst", module)) {
+    if (!istGeteilt(da)) return [];
+    const fehler = pruefeGeteiltenDienst(da);
+    const z = da.zweiterAbschnitt;
+    const lage = typeof z === "object" && typeof z.start === "string" && typeof z.ende === "string" ? ` ${z.start}–${z.ende}` : "";
+    const b = alsEinteilungsBefund(regelNach("GETEILT-RUHE-01"), { zustand: "offen", text: fehler
+      ? `${fehler} Das Modul „Geteilte Dienste“ wirkt nicht; der zweite Abschnitt zählt nicht.`
+      : `Zweiter Abschnitt${lage} gespeichert, das Modul „Geteilte Dienste“ wirkt nicht (aus oder Paket nicht gebucht): `
+        + "er zählt weiter als geplante Arbeitszeit; Ruhezeit ab seinem Ende und Spanne werden nicht geprüft." });
+    return b ? [b] : [];
+  }
   const aus = [];
   const dienstarten = Array.isArray(m && m.dienstarten) ? m.dienstarten : [];
   const formFehler = pruefeGeteiltenDienst(da);
@@ -191,6 +204,42 @@ export function geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, 
     }
   }
   return aus;
+}
+
+/** Horizont der Rückfrage beim Abschalten (W13 M-1 b): die nächsten 13 Wochen ab heute. */
+export const GETEILT_WARN_TAGE = 91;
+
+/**
+ * Wie viele künftige Dienste (heute bis heute + GETEILT_WARN_TAGE − 1) haben einen gespeicherten zweiten Abschnitt?
+ * Für die Rückfrage beim Abschalten des Moduls (W13 M-1 b); `dienstAm(person, tag)` liefert die Dienstart-Kennung.
+ * @param {any} m @param {string} ab JJJJ-MM-TT @param {(p: any, d: string) => any} dienstAm
+ */
+export function geteilteDiensteKuenftig(m, ab, dienstAm, tage = GETEILT_WARN_TAGE) {
+  const geteilt = new Set((Array.isArray(m && m.dienstarten) ? m.dienstarten : []).filter(istGeteilt).map((x) => String(x.id)));
+  if (!geteilt.size || typeof dienstAm !== "function") return 0;
+  const personen = (Array.isArray(m.personen) ? m.personen : []).filter(istObjekt);
+  let n = 0;
+  for (let i = 0; i < tage; i++) {
+    const d = addTage(ab, i);
+    for (const p of personen) { const id = dienstAm(p, d); if (id !== null && id !== undefined && geteilt.has(String(id))) n++; }
+  }
+  return n;
+}
+
+/**
+ * Rückfrage beim Abschalten (W13 M-1 b): Wird „Geteilte Dienste“ von an auf nicht-an gesetzt und haben künftige Dienste einen
+ * zweiten Abschnitt, der Text der Rückfrage mit ihrer Zahl — sonst null. Der Aufrufer (Kernaktion branchenmoduleSetzen) fragt
+ * kein Modul selbst ab (G10, pruefungen/modul-kern-nachtrag.test.js N7).
+ * @param {any} m Betrieb vor der Änderung @param {any} neu neue Schalter (einstellungen.branchenmodule)
+ * @param {string} heute JJJJ-MM-TT @param {(p: any, d: string) => any} dienstAm
+ */
+export function geteiltAbschaltRueckfrage(m, neu, heute, dienstAm) {
+  const vorher = m && m.einstellungen && m.einstellungen.branchenmodule && m.einstellungen.branchenmodule.geteilterdienst;
+  if (!vorher || vorher.an !== true || (neu && neu.geteilterdienst && neu.geteilterdienst.an === true)) return null;
+  const n = geteilteDiensteKuenftig(m, heute, dienstAm);
+  if (!n) return null;
+  return `Geteilte Dienste ausschalten? ${n} künftige Dienste in den nächsten ${GETEILT_WARN_TAGE} Tagen haben einen zweiten Abschnitt. `
+    + "Er zählt weiter als Arbeitszeit und bleibt im Plan sichtbar; Ruhezeit ab seinem Ende und die Spanne prüft dann niemand.";
 }
 
 /**

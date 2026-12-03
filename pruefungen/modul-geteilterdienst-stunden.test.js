@@ -97,9 +97,12 @@ describe("W10 L-9: ein ungültiger zweiter Abschnitt zählt nicht (dieselbe Rege
     expect(b).toHaveLength(1);
     expect(b[0]).toMatchObject({ modul: "geteilterdienst", stufe: "hinweis", offen: true });
     expect(b[0].text).toMatch(/zählt nicht/);
-    /* ohne wirkendes Modul: kein Befund */
+    /* ohne wirkendes Modul (W13 M-1): derselbe Hinweis, der ungültige Abschnitt zählt auch dann nicht */
     const aus = { ...m, einstellungen: { ...m.einstellungen, branchenmodule: {} } };
-    expect(geteilterdienstBefunde(aus, da, "2026-11-03", { auswerten: pruefeRegel, person: {}, dienstAm: () => null })).toEqual([]);
+    const ba = geteilterdienstBefunde(aus, da, "2026-11-03", { auswerten: pruefeRegel, person: {}, dienstAm: () => null });
+    expect(ba).toHaveLength(1);
+    expect(ba[0]).toMatchObject({ stufe: "hinweis", offen: true });
+    expect(ba[0].text).toMatch(/zählt nicht/);
   });
 });
 

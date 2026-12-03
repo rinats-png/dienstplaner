@@ -228,7 +228,7 @@ describe("ZEIT-E E6: offene Monate korrigiert, abgeschlossene Monate unveränder
     expect(A.zuschlagStunden(roh, p, MAERZ)).toEqual({ ...VORHER[MAERZ].zs, sonntag: 5 });
     /* T-ZS-1 Monatsgrenze: der Dienst 31.10. → 1.11. (Allerheiligen, BY) zählt zum Oktober, 6 h Feiertag. */
     expect(A.zuschlagStunden(roh, p, "2026-11")).toMatchObject({ feiertag: 0, sonntag: 0 });
-    expect(IE.zuschlagStand(roh, OKT)).toBe(RECHEN_STAND);
+    expect(IE.zuschlagStand(roh, OKT)).toBe(4);
   });
 
   it("neuer Abschluss friert die korrigierten Werte mit dem heutigen Rechenstand ein (seit E-6 D-1c: 4); abgeschlossen = offen", () => {
@@ -236,7 +236,7 @@ describe("ZEIT-E E6: offene Monate korrigiert, abgeschlossene Monate unveränder
     const p = roh.personen[0];
     const m = zu(roh, OKT);
     expect(m.istEingefroren[`a1|${OKT}`].z).toEqual([15, 7, 6, 4]);
-    expect(m.istEingefroren[`*|${OKT}`].rv).toBe(RECHEN_STAND);
+    expect(m.istEingefroren[`*|${OKT}`].rv).toBe(4);
     expect(A.zuschlagStunden(m, p, OKT)).toEqual(A.zuschlagStunden(roh, p, OKT));
     expect(A.datevSaetze(m, OKT)).toEqual(A.datevSaetze(roh, OKT));
     expect(A.datevSaetze(m, OKT).find((z) => z.lohnart === "1410").stunden).toBe(7);
@@ -290,7 +290,7 @@ describe("ZEIT-E E6: offene Monate korrigiert, abgeschlossene Monate unveränder
     expect(A.zuschlagStunden(offen, p, OKT).sonntag).toBe(7);
     const revidiert = zu(offen, OKT);
     expect(revidiert.istEingefroren[`a1|${OKT}`].z).toEqual([15, 7, 6, 4]);
-    expect(revidiert.istEingefroren[`*|${OKT}`].rv).toBe(RECHEN_STAND);
+    expect(revidiert.istEingefroren[`*|${OKT}`].rv).toBe(4);
     expect(revidiert.monatsabschluss[OKT].stand).not.toBe(alt.monatsabschluss[OKT].stand);
   });
 });

@@ -380,7 +380,7 @@ describe("N-1 / U10: Bereitschaft und Ruf aus dem Ist (Sommerzeit, erfasste Zeit
     const zeilen = (x) => A.datevSaetze(x, OKT).filter((z) => z.personalnummer === "P1" && ["1500", "1510"].includes(z.lohnart));
     expect(zeilen(m).map((z) => [z.lohnart, z.stunden])).toEqual([["1500", 10], ["1510", 10]]);
     expect(zeilen(roh)).toEqual(zeilen(m));
-    expect(m.istEingefroren[`*|${OKT}`].rv).toBe(L.RECHEN_STAND);
+    expect(m.istEingefroren[`*|${OKT}`].rv).toBe(4);
   });
   /* P5 (Betreiberentscheidung 2026-11-29, PR #645): Rufstunden (Lohnart 1510) nur bei Form „ruf“ — ein Merker allein
      (Altdaten: rufbereitschaft/ruhezeitNeutral ohne Form „ruf“) macht keine Rufstunden, weder offen

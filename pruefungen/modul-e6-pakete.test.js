@@ -6,6 +6,7 @@
    freischaltbar und nutzbar; Freischaltung getrennt von der Buchung; keine
    automatische Buchung. Bestandsaufnahme: docs/acc45/E6-MODULSTAND.md.
 
+   Rauchschritte über die echten Handler (PUT/GET /api/bestand, Betreiberweg): pruefungen/modul-e6-schreibweg.test.js.
    Geprüft wird je Modul der Weg, den ein Testbetrieb geht:
      1. Der Betreiber setzt den Pilot (Grund Pflicht) und bucht das Paket —
         ohne Pilot weist die Serverregel das Zubuchen ab (Zustand < 5).
@@ -103,9 +104,25 @@ describe("E-6 je Modul: Leitung schaltet im Testbetrieb ein, das Modul wirkt", (
         expect(e.mitbestimmung.bestaetigtAm, id).toMatch(/^\d{4}-\d{2}-\d{2}T/);
         expect(e.mitbestimmung.bestaetigtVon, id).toBe("l1");
       }
+      /* W13: Planung schaltet — Schalter ausdrücklich unverändert (verweigert oder gespeicherter Stand gleich). */
+      const vorher = kopie(g.mandanten[0].einstellungen.branchenmodule ?? null);
       const pl = schreibeAls(g, "PL", (m) => { m.einstellungen.branchenmodule = schalterFuer(ERWARTET[p]); });
-      const plAn = !pl.verweigert && !pl.grund && ERWARTET[p].some((id) => modulAktiv(pl.mandanten[0], id));
-      expect(plAn, "Planung schaltet nicht").toBe(false);
+      const plStand = pl.verweigert || pl.grund ? vorher : kopie(pl.mandanten[0].einstellungen.branchenmodule ?? null);
+      expect(plStand, "Planung: Schalter unverändert").toEqual(vorher);
+      for (const id of ERWARTET[p]) expect(pl.mandanten ? modulAktiv(pl.mandanten[0], id) : false, `${id} Planung`).toBe(false);
+      /* W13: Leitung und Planung setzen weder pakete noch Pilot. */
+      for (const wer of ["LT", "PL"]) {
+        const ohnePilot = branchenbestand({ pakete: [] });
+        const r2 = schreibeAls(ohnePilot, wer, (m) => { m.pakete = [p]; m.preisgestaltung = kopie(PILOT); });
+        const m2 = r2.mandanten ? r2.mandanten[0] : ohnePilot.mandanten[0];
+        expect(m2.pakete, `${wer} pakete`).toEqual([]);
+        expect(pilotAktiv(m2), `${wer} pilot`).toBe(false);
+      }
+      /* W13: Mitbestimmung fehlt — verweigert, Schalter unverändert. */
+      for (const id of ERWARTET[p].filter((x) => modulVon(x).mitbestimmung)) {
+        const r3 = schreibeAls(g, "LT", (m) => { m.einstellungen.branchenmodule = { [id]: { an: true } }; });
+        expect(Boolean(r3.verweigert || r3.grund), `${id} ohne Grundlage verweigert`).toBe(true);
+      }
     });
   }
   it("ein Modul ohne gebuchtes Paket wirkt nicht, auch eingeschaltet", () => {
