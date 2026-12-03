@@ -3,6 +3,9 @@
 import { sicherungenAktionen } from "../../sicherungen-ui.js";
 import * as SP from "../../speicher.js";
 import { heute } from "../../lib/datum.js";
+import { auskunftVomServer } from "../../lib/auskunft-ausgabe.js";
+import { lade } from "../../lib/download.js";
+import { dateiTeil } from "../../lib/dateiname.js";
 import { kiSteuerungAktionen } from "../../lib/ki-steuerung-aktionen.js";
 import { planerAktionen } from "../../lib/planer-aktionen.js";
 
@@ -83,20 +86,21 @@ export function aktionenEinstellungen(k) {
       /* WP-25: Liste und Zurückspielen (sicherungenLaden, zurueckspielen) — die Einstellungen
          reichen sie an SicherungenVerwalten weiter. Fehlten sie hier, bliebe die Liste bei „Lädt …“. */
       ...sicherungenAktionen(SP),
-      auskunftErzeugen: (pid) => {
+      /* W5 (Exportwege): angemeldet die vollständige Auskunft des Servers über die eigene Person (src/lib/auskunft-ausgabe.js);
+         vorher nur Personendatensatz, Abwesenheiten und Anträge aus dem Browser — „Alles, was über dich gespeichert ist“
+         stimmte nicht. Ohne Anmeldung (Vorführbestand) wie bisher. */
+      auskunftErzeugen: async (pid) => {
+        if (SP.angemeldet()) { await auskunftVomServer(undefined, pid, { melde, setAusgabe: k.setAusgabe }); return; }
         const mm = ref.current.mandanten.find((x) => x.id === (ref.current.session || {}).mandantId);
         if (!mm) return;
-        const pp = mm.personen.find((x) => x.id === pid);
+        const pp = (mm.personen || []).find((x) => x.id === pid);
         if (!pp) return;
         const inhalt = JSON.stringify({ person: pp,
-          abwesenheiten: mm.abwesenheiten.filter((a) => a.personId === pid),
-          anfragen: mm.anfragen.filter((a) => a.personId === pid),
+          abwesenheiten: (mm.abwesenheiten || []).filter((a) => a.personId === pid),
+          anfragen: (mm.anfragen || []).filter((a) => a.personId === pid),
           erstellt: new Date().toISOString() }, null, 2);
-        const b = new Blob([inhalt], { type: "application/json" });
-        const u = URL.createObjectURL(b);
-        const a = document.createElement("a");
-        a.href = u; a.download = `auskunft-${pp.nachname}-${heute()}.json`; a.click();
-        setTimeout(() => URL.revokeObjectURL(u), 1000);
+        if (lade(`auskunft-${dateiTeil(pp.nachname)}-${heute()}.json`, inhalt, "application/json;charset=utf-8")) melde("Auskunft erzeugt.");
+        else melde("Die Datei ließ sich nicht speichern.");
       },
 
   };

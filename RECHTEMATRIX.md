@@ -310,7 +310,9 @@ abgab, und die Zählwerte des Betriebsrats sind nicht Teil der Auskunft.
 Leitung und `kunde` bekommen *für eine Person des eigenen Betriebs* (`?person=`) genau ihre eigene Sicht
 (`bestandFuerRolle`): **kein** Protokoll (das sieht sonst nur der Betreiber), **kein** Push-, Kalender- oder
 Kontostatus. Andere Rollen bekommen eine Auskunft nur über die eigene Person, der Betreiber keine. Jede Auskunft steht
-im Protokoll.
+im Protokoll. Die Oberfläche (Datenschutz → „Auskunft erzeugen“ für die Leitung, Einstellungen → „Deine Daten“ für jede
+Person) holt die Auskunft seit 2026-12-03 über genau diesen Weg (`src/lib/auskunft-ausgabe.js`, W5); sie baut angemeldet
+keine eigene mehr aus dem Bestand im Browser. Lehnt der Server ab, entsteht keine Datei.
 ²⁸ WP-20, Präzisierung der Zeilen „Stempeldaten, Ortsurteil“ und „Einsatzorte“, keine neue Spalte: **Einsatzorte und Prüfmodus.** Eine Dienstart
 kann einen eigenen Referenzort haben (`ortModus`: `standort` = Standort der Einheit, `einsatzort`, `aussendienst`). Der
 Server entscheidet; die Koordinate des Geräts ist nur Eingabe und wird weder gespeichert noch zurückgegeben. Gespeichert

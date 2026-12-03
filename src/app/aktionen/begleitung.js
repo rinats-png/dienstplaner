@@ -2,16 +2,15 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { handbuchLaden, handbuchDruck } from "../../lib/handbuch.js";
 import { heute, fLang } from "../../lib/datum.js";
-import { uid, n1 } from "../../lib/format.js";
-import { waehltEinheit, eigeneEinheitVon, vorlauf, abwArt, personTag, briefingText, tagesaufgaben } from "../../lib/fachlogik.js";
-import { addDays, REGELSTAND, fenster, dauer, pISO } from "../../regelwerk.js";
+import { uid } from "../../lib/format.js";
+import { waehltEinheit, eigeneEinheitVon, vorlauf, abwArt, briefingText, tagesaufgaben } from "../../lib/fachlogik.js";
+import { addDays, REGELSTAND } from "../../regelwerk.js";
 import { einheitAm, einheitDienst, schichtfolgeAm, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
 
-/* W5: TEXT-Werte der Kalenderdatei nach RFC 5545 §3.3.11 maskieren — wie der Serverfeed (server/funktionen/kalender.mjs, esc).
-   Ohne das zerlegte ein Umbruch im Ort die Datei, Komma und Semikolon galten als Trennzeichen. */
-const icsText = (s) => String(s == null ? "" : s)
-  .replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r\n|\r|\n/g, "\\n");
+/* W5: Die Kalenderdatei (TEXT-Werte nach RFC 5545 §3.3.11 maskiert, Zeilen gefaltet) baut src/lib/kalenderdatei.js. */
+import { kalenderDatei } from "../../lib/kalenderdatei.js";
+import { dateiTeil } from "../../lib/dateiname.js";
 
 export function aktionenBegleitung(k) {
   const { mUpd, melde, ref, setAntragVon, setAusgabe, setEinf, setKmd, setMehrfach, setNotizDlg, setWunschDlg, sitz } = k;
@@ -110,24 +109,11 @@ export function aktionenBegleitung(k) {
       kalenderAbo: (pid) => {
         const s2 = ref.current; const m = s2.mandanten.find((x) => x.id === s2.session.mandantId);
         const p = m.personen.find((x) => x.id === pid); if (!p) return;
-        const z = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//CENTRIC//DE", "CALSCALE:GREGORIAN",
-          "METHOD:PUBLISH", `X-WR-CALNAME:${icsText(`Dienstplan ${p.vorname} ${p.nachname}`)}`,
-          "X-PUBLISHED-TTL:PT6H", "REFRESH-INTERVAL;VALUE=DURATION:PT6H"];
-        for (let i = -30; i < 365; i++) {
-          const d = addDays(heute(), i);
-          const t2 = personTag(m, p, d);
-          if (!t2.dienstId) continue;
-          const da = m.dienstarten.find((x) => x.id === t2.dienstId); if (!da) continue;
-          const [ms, me] = fenster(d, da);
-          const stamp = (min) => { const dt = new Date(pISO(d).getTime() + min * 60000);
-            return dt.toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z"; };
-          z.push("BEGIN:VEVENT", `UID:${p.id}-${d}@centric`, `DTSTAMP:${stamp(0)}`,
-            `DTSTART:${stamp(ms)}`, `DTEND:${stamp(me)}`, `SUMMARY:${icsText(da.name)}`,
-            da.ort ? `LOCATION:${icsText(da.ort)}` : "", `DESCRIPTION:${icsText(`${m.name} · ${n1(dauer(da))} h`)}`, "END:VEVENT");
-        }
-        z.push("END:VCALENDAR");
-        const inhalt = z.filter(Boolean).join("\r\n");
-        if (lade(`dienstplan_${p.nachname}.ics`, inhalt, "text/calendar;charset=utf-8"))
+        /* W5 (Exportwege): eine Fassung mit „Kalender abonnieren“ am Telefon (src/lib/kalenderdatei.js) — maskiert,
+           DTSTAMP, Zeilen nach RFC 5545 gefaltet. */
+        const tage = Array.from({ length: 395 }, (_, i) => addDays(heute(), i - 30));
+        const inhalt = kalenderDatei(m, p, tage);
+        if (lade(`dienstplan_${dateiTeil(p.nachname)}.ics`, inhalt, "text/calendar;charset=utf-8"))
           melde("Kalenderdatei erstellt. Für laufende Aktualisierung braucht es einen Server.");
         else setAusgabe({ titel: "Kalender", inhalt });
       },

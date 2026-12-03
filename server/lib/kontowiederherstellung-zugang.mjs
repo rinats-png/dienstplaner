@@ -51,8 +51,9 @@ import { fallEroeffnen, fallFreigeben, fallAblehnen, fallZurueckziehen, fallEinl
 
 /**
  * Ist der Verlustweg freigeschaltet? Nur mit CENTRIC_KONTOWIEDERHERSTELLUNG=1 (jeder andere Wert: aus). Die
- * produktive Aktivierung ist eine eigene Betreiberfreigabe (KONTO-WIEDERHERSTELLUNG.md, Kopf und J; Benachrichtigung
- * I.11 ist noch nicht gebaut) — deshalb gebaut, aber gesperrt ausgeliefert. Wird bei jedem Aufruf gelesen.
+ * produktive Aktivierung ist eine eigene Betreiberfreigabe (KONTO-WIEDERHERSTELLUNG.md, Kopf und J; die
+ * Benachrichtigung des Trägers I.11 ist seit W6c gebaut, lib/verlustbenachrichtigung.mjs, WR-3-NACHWEIS Abschnitt 10)
+ * — deshalb gebaut, aber gesperrt ausgeliefert. Wird bei jedem Aufruf gelesen.
  * @param {Record<string, string|undefined>} [env]
  */
 export const verlustwegAn = (env = process.env) => String(env.CENTRIC_KONTOWIEDERHERSTELLUNG || "").trim() === "1";

@@ -1477,6 +1477,19 @@ async function schreibenAusfuehren(beimSchliessen) {
 /* ------------------------ Sicherung außer Haus --------------------------- */
 
 /** Den vollständigen Bestand als eine Datei holen. */
+/**
+ * Auskunft nach Art. 15 (GET /api/auskunft, server/lib/auskunft.mjs): ohne Angabe die eigene Person der Sitzung, mit
+ * Personenkennung nur für Leitung und Kunde (eigener Betrieb). Fail-closed: alles außer 200 wirft mit dem Grund des Servers.
+ * @param {string} [person]
+ */
+export async function auskunft(person) {
+  const q = person === undefined || person === null || person === "" ? "" : `?person=${encodeURIComponent(person)}`;
+  const { status, daten } = await ruf(`auskunft${q}`);
+  if (status !== 200 || !daten || typeof daten !== "object")
+    throw new Error([daten?.fehler, daten?.text].filter(Boolean).join(" ") || "Die Auskunft wurde nicht erstellt.");
+  return daten;
+}
+
 export async function vollausgabe() {
   const { status, daten } = await ruf("vollausgabe");
   if (status !== 200) throw new Error(daten?.fehler || "Ausgabe fehlgeschlagen.");
