@@ -12,7 +12,7 @@
      JSON-Paket herunterladen, optional mit Aktenzeichen (E9, vorhandenes Muster, kein Freitext).
      Der Export ENTFERNT NICHTS. Der Download allein ist kein Nachweis der Archivierung; die
      Ablage gehört in das DMS bzw. an einen geeigneten Ort des Kunden (E8), nicht auf den Server.
-   - ENTFERNEN aus dem Live-Protokoll: GESPERRT (ARCHIV_ENTFERNEN_FREIGEGEBEN, server/lib/modul-bereichsplan.mjs; wirkt auch am Server),
+   - ENTFERNEN aus dem Live-Protokoll: GESPERRT (ARCHIV_ENTFERNEN_FREIGEGEBEN, server/lib/branchenmodule.mjs; wirkt auch am Server),
      solange Ablauf (E8, E10, E11) und Freigaben nicht geklärt sind (Betreiberentscheidung
      2026-11-26). Die Sperre sitzt im Auslöser selbst (bereichsArchivEntfernen), nicht nur an
      der Schaltfläche; ohne Freigabe geht nie eine Anfrage hinaus.
@@ -29,7 +29,8 @@ import { lade } from "../lib/download.js";
 import { bereichsprotokollArchivierenSenden } from "../speicher.js";
 
 /** Das Entfernen aus dem Live-Protokoll ist nicht freigegeben (Ablauf und Freigaben offen). Eine Stelle für Oberfläche UND Server:
- *  server/lib/modul-bereichsplan.mjs — dort wirkt die Sperre auch gegen direkte Anfragen (423 archiv-entfernen-nicht-freigegeben). */
+ *  server/lib/branchenmodule.mjs — dort wirkt die Sperre auch gegen direkte Anfragen (423 archiv-entfernen-nicht-freigegeben) und gegen
+ *  die Fälligkeit nach der Aufbewahrungsfrist. */
 export { ARCHIV_ENTFERNEN_FREIGEGEBEN };
 
 const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere" };
