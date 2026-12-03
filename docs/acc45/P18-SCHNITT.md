@@ -139,9 +139,11 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     ist (`MONATS_PLAN_FELDER`); unlesbare Schlüssel bleiben. Der Datenschutzlauf räumt die Abbilder nach der Frist ihres
     Betriebs und die Abbilder eines Betriebs, den es im Raum nicht mehr gibt (Vermerk `abbilderFaellig`/`abbilderGeloescht`).
   - Wiederherstellung (`versionNachWiederherstellung`): Version, Entwürfe, Entwurfszellen und für Monate mit Version auch
-    `freigaben[ym]` aus dem jetzigen Stand — für jede Rolle, auch mit `plan.publish` (strenger als die Vorlage: kein Entwurf
-    aus einer Sicherung). Ändert das Zurückspielen den veröffentlichten Inhalt eines Monats mit künftigen Tagen: neue Version
-    `wiederherstellung` ohne Empfänger (keine Mitteilung), `freigaben[ym]` gespiegelt.
+    `freigaben[ym]` aus dem jetzigen Stand — für jede Rolle, auch mit `plan.publish`. **Abweichung von der Vorlage** (2.2:
+    „nur für `plan.publish` aus der Sicherung“), vom Koordinator am 2026-12-03 bestätigt. Begründung: Ein Rückweg setzt
+    veröffentlichte Stände nicht blind zurück. Aus der Sicherung liefe sonst die Version zurück (dieselbe Nummer bezeichnete
+    zwei Inhalte), und ein alter Entwurf mit veralteter Basis käme zurück.
+  - Ändert das Zurückspielen den veröffentlichten Inhalt eines Monats mit künftigen Tagen: neue Version `wiederherstellung` ohne Empfänger (keine Mitteilung), `freigaben[ym]` gespiegelt.
   - Noch offen: Export (Leitung vollständig) und die Auskunft der Leitung über andere (mit P18-10 a).
 
 ### P18-7 Entwurfs-Schreibweg am Server (T3, Teil 1) — 1,5–3 PT
