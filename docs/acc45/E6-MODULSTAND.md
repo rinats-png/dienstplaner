@@ -1,0 +1,123 @@
+# E-6 — Bestandsaufnahme der vier Branchenpakete und zwölf Module
+
+Stand: 2026-12-03 · Branch `w12/pakete` auf `origin/acc45/steuerung-archiv` (`f96b2e36`) · Worker W12.
+Auftrag: Betreiberentscheidung E-6 (`ENTSCHEIDUNG-BETREIBER-2026-12-03.md`): alle vier Pakete und zwölf Module technisch
+vollständig, für autorisierte Testbetriebe freischaltbar und nutzbar; Freischaltung getrennt von der Buchung; sachliche
+Paketbeschreibungen für Website und App; Preise separat; keine automatische Buchung, keine fingierte Abnahme oder Rechtsfreigabe.
+
+Grundlagen (gelesen): `server/lib/branchenmodule.mjs`, `paketstand.mjs`, `paketliste.mjs`, `src/module/*`, `src/stufen.js`,
+`src/ansichten/pakete.jsx`, `src/main.jsx` (Rechner), `website/build.py`, `RECHTEMATRIX.md` Z. 80–90,
+`docs/kennzahlen/funktionen.json` (M1–M12, K1–K4), `WP19-MODULPLAN.md`, `wp19-modul-rest-nachweis.md`, `wp19-modul-aktivierung.md`,
+`NACHHOLREVIEW-WP19-MODULE-2026-11-13.md`.
+
+## 0 Befund in Kürze
+
+Weiter als der WP19-Modulplan (03.11.) vermuten lässt. Seit der Betreiberentscheidung vom 02.12. stehen **alle zwölf Module
+auf `vorlaeufig`** mit `ABNAHME_LIVE` (`branchenmodule.mjs` `modul()`); `pruefeModulStatus` meldet für keines etwas. Jedes Modul
+hat Server-Schreibweg, Positivkatalog/RECHTEMATRIX-Zeilen, Ausnahmeweg (Art. 16/17), eine Oberfläche mit Eingabemaske
+(`src/module/index.js`, M-UI-4 geschlossen) und Prüfdateien (`pruefungen/modul-*`, rund 70 Dateien). Browser-E2E über den
+Modul-Testserver (`e2e/branchenmodule-ablauf.spec.mjs`, `-rest.spec.mjs`).
+
+**Freischaltung für Testbetriebe gibt es schon getrennt von der Buchung:** Die Pakete stehen auf Zustand 3, `PAKET_FREIGABEN` ist
+leer. Zubuchen geht nur in einem Betrieb mit Pilot (`preisgestaltung.pilot` mit Pflichtgrund, nur Betreiber;
+`paketZubuchenErlaubt`), dann gilt „freigeschaltet, nicht berechnet“. Danach schaltet die Leitung jedes Modul im Betrieb ein
+(`branchenmoduleZusammen`, nur `org.edit`, bei Wachbuch und Objektbericht nur mit Bestätigung der Mitbestimmung).
+`SELBSTSTART_BUCHT_PAKET = false`. Es wird also nichts automatisch gebucht.
+
+Was bis „vollständig nutzbar im Testbetrieb“ fehlt, sind vor allem **Querschnittslücken** und **zwei Datenflüsse**:
+
+| # | Lücke | Beleg | Art |
+|---|---|---|---|
+| Q-A | **Sprachlich vorgetäuschte Abnahme.** Zustand 3 heißt „getestet und abgenommen“ und steht so in der Betreiberansicht (`paketZustandText`, `paketAnzeige`). Der Nachweis `ABNAHME_LIVE` ist eine Betreiberentscheidung zur Live-Aktivierung plus technische Prüfung, keine fachliche Abnahme. | `paketstand.mjs:111,123`; `pakete.jsx:75`; `g9-verkauf.test.js:66,218` | technisch (Text), E-6 „keine fingierte Abnahme“ |
+| Q-B | **App-Paketbeschreibung unvollständig.** `verfuegbar` nennt nur die Bestandsmerkmale, z. B. Sicherheit „Standortprüfung … Vorlagen“ ohne Posten, Wachbuch, Objektbericht. Seit alle Module `vorlaeufig` sind, hängt `mitModulstand` nichts mehr an. Pflege ohne Bereichsplan/Pflegequal, Klinik ohne die vier Klinikmodule. | `paketliste.mjs:28-40,54-59` | technisch |
+| Q-C | **Preisfelder.** Rechner und Betreiberansicht zeigen unter Zustand 5 „in Vorbereitung – nicht buchbar“ ohne Preisangabe. Laut E-6 soll das Preisfeld als „nicht festgelegt“ sichtbar bleiben. Die Zielpreise (`aufpreis` 79/89/129/59) sind keine Betreiberentscheidung („Preise weiterhin offen“). | `main.jsx:270-274`, `pakete.jsx:73-76`, `website/build.py:110-118` | technisch (Anzeige), Preis selbst = Betreiber |
+| Q-D | **Website-Paketseiten nicht sachlich.** Sie sagen „Geplanter Umfang. Noch nicht verfügbar“, obwohl die Module im Testbetrieb nutzbar sind. Einzelne Punkte stimmen nicht mit dem Umfang überein: Pflege „Pflegequalifikationen mit Ablaufdatum“ (das Modul führt Niveaus und Betreuungskräfte; Ablaufdaten sind Kernfunktion), Klinik „Bereitschaftsdienst … mit eigener Anrechnung“ (Anrechnung wird berechnet, fließt aber nicht ins Konto), Sicherheit „Wachbuch mit Übergabe und Vorkommnissen“ (Arten richtig, Rest W5). | `website/build.py:173-204,958-997` | technisch (Text) |
+| Q-E | **Moduleinstellungen ohne Maske.** Die Registry-Parameter lassen sich nur über die Programmschnittstelle setzen: `kontimodelle.sollWochenstunden`/`stundenJeFreischicht`, `geteilterdienst.hoechstSpanneStunden`, `bereitschaftsdienst.hoechstArbeitszeitStunden`, `wachbuch.kontrollIntervallMinuten`. Die Modulbeschreibungen sagen selbst „in der Oberfläche noch nicht einstellbar“. | `grep modulParameter src` nur `kontimodelle-uebernehmen.js` (lesend); `kern.jsx` ohne Parameterfeld | technisch; Überschneidung E-3 (W2) und Wachbuch (W5) |
+| Q-F | `funktionen.json` M1–M12 und K1–K4: Blocker-Texte „Paket nur im Pilot“ stimmen, sagen aber nicht, was technisch fehlt | `docs/kennzahlen/funktionen.json:62-77` | Doku |
+
+## 1 Je Modul
+
+Legende Spalten: **S** Server (Daten, Schreibweg, Berechnung) · **M** Maske (`src/module/*`) · **R** Rechte (Positivkatalog,
+RECHTEMATRIX, Server = Maske) · **P** Prüfungen (Unit/Handler/E2E) · **F** Freischaltung (Status, Abhängigkeit, Pilot) ·
+✓ vorhanden · ◐ teilweise · ✗ fehlt · **[B]** an eine Betreiber-, Fach- oder Rechtsentscheidung gebunden (wird nicht vorweggebaut).
+
+### Paket Sicherheit (`posten`, `wachbuch`, `objektbericht`; dazu Bestand `geofence`, `sperreEigen`)
+
+| Modul | S | M | R | P | F | Lücken bis „nutzbar im Testbetrieb“ | Aufwand |
+|---|---|---|---|---|---|---|---|
+| posten | ✓ `modul-posten.mjs` (Objekte, Posten, Wechsel, Alleinarbeit, Befunde) | ✓ `posten.jsx`, `posten-pflege.js`, `posten-wechsel.js` | ✓ RM 81/82 | ✓ 6 Dateien + E2E | ✓ ohne Abhängigkeit | Ausnahmeweg-Karte zeigt Posten-Kennungen statt Namen (kosmetisch, `kern.jsx` gepinnt). **[B]** P3-Aufwertung (§ 34a-Zuordnung, Fachberater). | 0 PT (kosmetisch optional 0,25) |
+| wachbuch | ✓ `POST /api/wachbuch` (WB-1) | ✓ | ◐ Sicht fachlich offen (WB-2) | ✓ | ✓ mit G6-Bestätigung | **W5 (E-1/E-4)**, hier nicht angefasst. **[B]** FN-01/02 BewachV-Frist, R-1 SV-Eintragsrecht, W5-b Kontrollgang-Erkennung (Mitbestimmung). Parameter `kontrollIntervallMinuten` ohne Maske (Q-E), nur mit W5 zusammen. | — (W5) |
+| objektbericht | ✓ nur Ausgabe (CSV) | ✓ Vorschau + Ausgabe | ✓ nur Planung/Leitung | ✓ + E2E | ✓ hängt an posten (`abhaengigVon`), liest Wachbuchereignisse wenn vorhanden | technisch keine. **[B]** OB-1/3/4 Rechtsgrundlage der Weitergabe an Auftraggeber. | 0 PT |
+
+### Paket Pflege (`bereichsplan`, `pflegequal`; dazu Bestand `fachkraftquote`, `uebergabe`)
+
+| Modul | S | M | R | P | F | Lücken | Aufwand |
+|---|---|---|---|---|---|---|---|
+| bereichsplan | ✓ Bereiche je Einheit, `bereichsPlan`, Archiv, Protokoll | ✓ | ✓ RM 80/83, SV im eigenen Bereich | ✓ 9 Dateien + E2E (rest) | ✓ | keine technischen | 0 PT |
+| pflegequal | ✓ Niveaus (Sachfeld), Betreuung getrennt (M-PQ1 behoben 18.11.) | ✓ `pflegequal-pflege.js` | ✓ RM 90, nur Leitung | ✓ 4 Dateien + E2E (Masken) | ✓ | keine Registerregel: **[B]** Q3 b Besetzungswerte je Niveau (Fachentscheidung); Q1 geprüfte Vorlagen mit Quelle | 0 PT |
+
+### Paket Klinik (`bereitschaftsdienst`, `geteilterdienst`, `funktionsdienst`, `rotation`; dazu `uebergabe`, `fachkraftquote`)
+
+| Modul | S | M | R | P | F | Lücken | Aufwand |
+|---|---|---|---|---|---|---|---|
+| bereitschaftsdienst | ◐ Stufen, Dienste, Inanspruchnahme, Anrechnung (R2 c), Monatsabschluss-Sperre; Höchstarbeitszeit-Hinweis vorbereitet | ✓ `bereitschaft-pflege.js` | ✓ RM 85/86 | ✓ 3 Dateien + E2E (Masken) | ✓ | Grenze `hoechstArbeitszeitStunden` ohne Maske (Q-E): **das ist E-3 (W2)**, dort mit Pflichtgrundlage (TV/BV, Fundstelle, Gültigkeit). **[B]** Übernahme ins Stundenkonto (WP-22), Opt-out (R3), Ruhezeit (R4) offen. | 0 PT hier (E-3) |
+| geteilterdienst | ◐ zweiter Abschnitt, Ruhezeit-Hinweis ab Ende Abschnitt 2, Spanne-Hinweis | ✓ `geteilterdienst-pflege.js` (Ort Dienstart) | ✓ | ✓ + E2E (Masken) | ✓ | **D-1 Datenfluss: Die Arbeitszeit des zweiten Abschnitts zählt im Kern nicht.** `dauer()`/`brutto()`/`fenster()` (`schutzpruefung.mjs`/`regelwerk.mjs`) rechnen nur `start`–`ende`. Plan- und Kontostunden, Wochenstunden und Tageshöchstarbeitszeit (§ 3 ArbZG) sind deshalb zu niedrig, die Kernprüfung der Ruhezeit ist zu großzügig (das Modul meldet sie nur als Hinweis). **D-2 Stempeln je Abschnitt** (T3 a): Zeiterfassung kennt ein Paar je Tag (`istJeAbschnitt` ist gebaut, aber nicht angebunden). Spanne-Grenze ohne Maske: **E-3 (W2)**. | D-1 1,5–2,5 PT; D-2 2–3 PT |
+| funktionsdienst | ✓ Bereiche, Einteilung, Waisenschutz | ✓ | ✓ RM 87/88 | ✓ + E2E (Masken) | ✓ | keine technischen | 0 PT |
+| rotation | ✓ Einsätze, Zugehörigkeitswechsel, Einheitenschutz | ✓ nur Leitung | ◐ RM 89, tagesgenaue Sicht offen (RO-3) | ✓ + E2E (Masken) | ✓ | **[B]** RO-1/RO-2 (§ 99 BetrVG, Versetzung: Beteiligung des Betriebsrats), RO-3 | 0 PT |
+
+### Paket Industrie (`anlagen`, `maschinenqual`, `kontimodelle`)
+
+| Modul | S | M | R | P | F | Lücken | Aufwand |
+|---|---|---|---|---|---|---|---|
+| anlagen | ✓ Betriebsmittel Art „anlage“, Mindestbesetzung, Laufzeit, Waisenschutz | ✓ `anlagen-pflege.js` | ✓ Leitung/Planung | ✓ + E2E | ✓ | Übersichtstext (`anlagen.jsx:18`, gepinnt) verweist noch auf „Betriebsmittel der Art Anlage anlegen“, den es in der Betriebsmittelansicht nicht gibt. Sachlich falscher Bedienhinweis. Dazu ein fehlendes Artenschild (`betriebsmittel.jsx:17`, gepinnt) | 0,25 PT (Pin-Nachführung) |
+| maschinenqual | ✓ Kompetenzen je Anlage, befähigte Person, M-MQ-1 behoben | ✓ | ✓ | ✓ + E2E | ✓ hängt an anlagen | **[B]** M2 a/M3 a (BetrSichV, TRBS) „zu prüfen“ | 0 PT |
+| kontimodelle | ✓ Rechnung, Übernehmen legt neues Schichtmodell an (nie rückwirkend) | ✓ Assistent + Übernehmen | ✓ `pattern.edit` | ✓ + E2E | ✓ | Parameter `sollWochenstunden`, `stundenJeFreischicht` ohne Maske (Q-E). Der Assistent rechnet immer mit 40 h / 8 h | 0,5 PT (generische Maske) |
+
+## 2 Abhängigkeiten im Paket
+
+- `objektbericht` → `posten` (Registry `abhaengigVon`, `modulAktiv` rekursiv). Wachbuchereignisse sind optional: Ohne Wachbuch bleibt die
+  Ereignisspalte leer. Oberfläche und E2E zeigen „wirkt nicht“, solange `posten` aus ist.
+- `maschinenqual` → `anlagen` (dasselbe).
+- Paketübergreifend: `uebergabe` und `fachkraftquote` stecken in Pflege **und** Klinik (`PAKET_MERKMALE`); das Buchen eines der beiden
+  Pakete genügt. Keine weitere Paketabhängigkeit.
+- Arbeitsübergreifend: Q-E (Grenzen geteilter Dienst / Bereitschaft) = **E-3, W2**; Wachbuch = **E-1/E-4, W5**; D-1 berührt die Stunden-
+  rechnung, die auch **P18 (W7, `plan-*.mjs`)** und E-9 (W1) lesen. `website/build.py` bearbeitet auch **W4 (E-10 Kontaktformular)**.
+
+## 3 Gebunden an Entscheidungen (nicht vorweggebaut)
+
+| Thema | Modul | Wer entscheidet |
+|---|---|---|
+| Preise je Paket (Zielpreise 79/89/129/59 sind keine Entscheidung) und `PAKET_FREIGABEN` (Zustand 4/5) | alle Pakete | Betreiber |
+| BewachV-Frist FN-01/02, SV-Eintragsrecht R-1, Kontrollgang-Erkennung W5-b (Mitbestimmung) | wachbuch | Betreiber/Fachberater; Umsetzung W5 |
+| Weitergabe an Auftraggeber OB-1/3/4 | objektbericht | Rechtsprüfung |
+| Bereitschaft im Stundenkonto (WP-22), Opt-out R3, Ruhezeit R4; Grenze mit Grundlage | bereitschaftsdienst | Betreiber (Tarif/Lohn); Grenze E-3/W2 |
+| Besetzungswerte je Niveau Q3 b | pflegequal | Fachentscheidung |
+| Versetzung § 99 BetrVG RO-1/2, Sicht RO-3 | rotation | Betriebsratsrechte (offen) |
+| BetrSichV/TRBS M2/M3 | maschinenqual | Fachprüfung |
+| § 34a-Aufwertung P3 | posten | Fachberater |
+| Lohnexport der Modulzeiten | geteilterdienst, bereitschaftsdienst | Fachfragen Lohnexport (offen) |
+| KI | — | keine Modulfunktion hängt daran |
+
+## 4 Reihenfolge und Schätzung (W12)
+
+| Schritt | Inhalt | Dateien | PT |
+|---|---|---|---|
+| E6-1 | **Akzeptanzprüfung je Modul** (test-first): für alle zwölf Module Status wirksam, Pilot-Betrieb mit Paket bucht und Leitung schaltet ein (`modulAktiv`), Abhängigkeit, Oberfläche, Positivkatalog/Matrix je Datenfeld, Maske je Parameter, kein automatisches Buchen | `pruefungen/e6-modulstand.test.js`, `package.json` | 0,5 |
+| E6-2 | **Ehrlicher Paketstand** (Q-A, Q-B, Q-C): Zustand 3 als „technisch fertig, im Testbetrieb freischaltbar (fachliche Abnahme offen)“ statt „getestet und abgenommen“; App-Paketbeschreibung aus der Registry (Bestandsmerkmale + Module mit Status „vorläufig“); Preisfeld „Preis nicht festgelegt“ in Rechner und Betreiberansicht | `paketstand.mjs`, `paketliste.mjs`, `main.jsx`, `pakete.jsx`, g9-Tests begründet nachgeführt, v4-Pins | 1 |
+| E6-3 | **Moduleinstellungen** (Q-E): generische Parametermaske (nur Leitung, Schreibweg `branchenmoduleZusammen`), zuerst für `kontimodelle`. `geteilterdienst`/`bereitschaftsdienst` erst nach Abstimmung mit W2 (E-3), `wachbuch` nur mit W5 | `src/module/parameter-pflege.js`, `index.js` | 0,5–1 |
+| E6-4 | **Website** (Q-D, Q-C): Paketseiten nach tatsächlichem Umfang, Status „im Testbetrieb freischaltbar, noch nicht buchbar, Preis nicht festgelegt“ | `website/build.py`, Website-Prüfungen | 0,5–1 |
+| E6-5 | **Geteilter Dienst D-1**: Arbeitszeit beider Abschnitte in Plan-/Konto-/Wochenstunden und Tageshöchstarbeitszeit (nur wenn der zweite Abschnitt gültig ist; den gibt es nur bei wirkendem Modul, Altwege-Wache) | `schutzpruefung.mjs` `dauer`/`brutto`, Prüfungen | 1,5–2,5 |
+| E6-6 | Anlagen-Übersichtstext und Artenschild (Pins) | `anlagen.jsx`, `betriebsmittel.jsx`, Fixture | 0,25 |
+| E6-7 | `funktionen.json` M1–M12/K1–K4 und `CENTRIC-STAND`-Zeile | Doku | 0,25 |
+| (E6-8) | Geteilter Dienst D-2: zwei Stempelpaare je Tag | Zeiterfassung (Kern) | 2–3, eigener Schnitt nach Rücksprache |
+
+Summe W12 ohne E6-8: **4,5–6,5 PT**; mit E6-8: 6,5–9,5 PT.
+
+## 5 Fragen an den Koordinator
+
+1. **Q-A Wortlaut Zustand 3:** Darf ich „getestet und abgenommen“ in der Anzeige ersetzen durch „technisch fertig, im Testbetrieb
+   freischaltbar – fachliche Abnahme offen“? Die Zustandslogik bleibt, nur der Text ändert sich. Empfehlung: ja, das folgt aus E-6.
+2. **Q-E und E-3:** Baut W2 die Grenzen für geteilte Dienste und Bereitschaft (mit Grundlage) selbst in der Oberfläche? Dann
+   liefere ich die generische Parametermaske nur für Kontimodelle und W2 hängt seine Felder daran (oder baut eigene).
+3. **D-1** berührt die zentrale Stundenrechnung (`dauer`), die W7 (P18) und W1 (E-9) lesen. Freigabe für den Schnitt E6-5?
+4. **E6-8** (zwei Stempelpaare je Tag) jetzt oder als eigener Auftrag?
