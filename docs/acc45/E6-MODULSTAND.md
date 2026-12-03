@@ -113,6 +113,16 @@ RECHTEMATRIX, Server = Maske) · **P** Prüfungen (Unit/Handler/E2E) · **F** Fr
 
 Summe W12 ohne E6-8: **4,5–6,5 PT**; mit E6-8: 6,5–9,5 PT.
 
+## 4a Stand D-1 / D-1b (geteilter Dienst, Rechenfehler)
+
+| Teil | Stand | Beleg |
+|---|---|---|
+| D-1 Arbeitszeit beider Abschnitte (`dauer`, `dauerAm`): Plan-, Ist ohne Stempel, Konto, Lohnstunden, Wochenstunden, Tageshöchstarbeitszeit | behoben (`78c23f46`) | `pruefungen/modul-geteilterdienst-stunden.test.js` |
+| D-1b Lohnzuschläge (Nacht, Sonntag, Feiertag, Samstag) auch für den zweiten Abschnitt (`zuschlagTagAddieren`, nur ab heutigem Rechenstand) | behoben (eigener Commit) | `pruefungen/modul-geteilterdienst-zuschlaege.test.js` |
+| Abgeschlossene Lohnmonate | unverändert: Schema 2 liest die eingefrorenen Zuschläge `z` und Tagesstunden `std`, Altabschlüsse rechnen mit dem Rechenstand ihres Abschlusses (Wanduhr: ohne zweiten Abschnitt) | `zeit-e-zuschlaege-dst.test.js`, D-1b-Test „Altmonate“ |
+| Gestempeltes Ist über die Lücke (ein Paar zählt die Lücke mit) | offen, gehört zu D-2 | — |
+| **Notiz Selbsttest:** `src/pruefung.jsx:114` hat eine eigene `dauer()` ohne zweiten Abschnitt (Szenario-Stundensummen des Selbsttests). Die Datei ist per SHA-256 gepinnt (`v4-3b-selbsttest.test.js`, `v4-radiusstufen-basis.json`), deshalb unverändert. Der Selbsttest legt keine geteilten Dienste an, bestätigt also nichts Falsches. Mit der nächsten Pin-Nachführung auf `dauer` aus `regelwerk.js` umstellen | bewusst abweichend | — |
+
 ## 5 Fragen an den Koordinator
 
 1. **Q-A Wortlaut Zustand 3:** Darf ich „getestet und abgenommen“ in der Anzeige ersetzen durch „technisch fertig, im Testbetrieb
