@@ -741,6 +741,25 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     neuen Version“ (Folgetag).
   - Der Dateikopf von `src/komponenten/entwurfsansicht.jsx` ist korrigiert („eingehängt“, Zeilenzahl gleich). Kein
     `v4-3b`-Pin erfasst die Datei; alle `v4-3b`-Tests sind grün.
+  - **Stand W28 (2026-12-03 spät): E2E abgeschaltet bis zur Betreiberentscheidung.** Die Testumgebung legte in `e2e/` einen
+    zweiten Lade-Haken an (`entwurf-testfreigabe.mjs` → `./entwurf-testfreigabe-haken.mjs`). Wächter W-1
+    (`pruefungen/intelligence-planer-testumgebung.test.js`, `docs/acc45/wp19-modul-aktivierung.md`) erlaubt genau einen, den der
+    Branchenmodule; der Wächter war damit rot. Zurückgenommen: `e2e/entwurf-testfreigabe(-haken).mjs`, `entwurf-vite.config.mjs`,
+    `entwurf-testumgebung.mjs`, `entwurf-freigabe.mjs`, der fünfte Testserver in `e2e/global-setup.mjs`, der Kindprozess-Teil von
+    `e2e/entwurf-seed.mjs` und `pruefungen/e2e-entwurf-testumgebung.test.js` samt Eintrag in `pruefung:e2e-flaechen`. Die Prüfungen
+    ohne Haken (Schalter im Code aus, Seed, axe-Flächen) stehen jetzt in `pruefungen/entwuerfe-p18-13-seed.test.js`.
+    `e2e/entwurfsmodell-ablauf.spec.mjs` bleibt im Repository und ist ganz mit `test.skip` übersprungen („wartet auf
+    Betreiberentscheidung zur Erweiterung von W-1 (zweiter Lade-Haken für ENTWURFSMODELL_AN); Ergebnis vom 03.12. abends: 9/9 grün,
+    axe 0“). Zum Wiedereinschalten: Betreiberentscheidung zu W-1, dann die Testumgebung aus 21359020 zurückholen.
+    Unverändert bleiben die F-1-Behebung (`entwurfsweg.js`, `entwurfsansicht.js`, `sofortweg.js`) mit ihren Tests und der
+    deterministische Passwort-Test.
+  - **Mutationsbefunde ohne E2E:** M1–M4 bleiben wie in der Tabelle oben dokumentiert. M1, M2a, M3 und M4 fangen Einzeltests.
+    M2b fing nur die E2E und wäre ohne sie ungedeckt. Neu deshalb `pruefungen/entwuerfe-p18-13-m2b-kalenderfeed.test.js`:
+    `feedTermine` auf dem Seed mit Entwurfszellen (je Rolle Beschäftigte, Planung, Leitung, Betriebsrat) und der echte Handler
+    `GET /kalender/feed/<geheim>.ics` mit `entwurfAbweichungen` im Bestand liefern den veröffentlichten Stand: Der Dienst am
+    Entwurfstag bleibt, die Dienstart des Entwurfs erscheint nicht, und an einem veröffentlicht freien Tag kommt kein Dienst hinzu.
+    Mutationsprobe (nicht committet): Liest `kalenderfeed.mjs` die Entwurfszelle vor `dienstAm`, sind 5 von 5 Tests rot. Überlagert
+    `funktionen/kalender.mjs` die Entwurfszellen vor `feedTermine`, ist der Handler-Test rot (1 von 5). Zurückgesetzt sind alle grün.
 
 ### Daneben: B-3 personengebundene Zugänge (WP-18/WP-44) — 4–8 PT
 
