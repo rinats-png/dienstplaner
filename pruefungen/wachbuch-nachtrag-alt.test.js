@@ -37,7 +37,7 @@ const MITBEST = { grundlage: "Betriebsvereinbarung 1/2026 (synthetisch)", bestae
 const URS = (n, von = "a1") => ({ id: `wb-urs${von}x${String(n).padStart(2, "0")}`, datum: tag(n), uhrzeit: "07:00", objektId: "o1",
   art: "kontrollgang", text: "Rundgang (synthetisch)", vonId: von, erfasst: `${tag(n)}T07:05:00.000Z`, einheitId: "e2" });
 const betrieb = () => {
-  const ursprung = TAGE.flatMap((n) => [URS(n), URS(n, "a2")]);
+  const ursprung = [...TAGE, 3].flatMap((n) => [URS(n), URS(n, "a2")]);
   return {
     id: "m1", name: "Wache Nord", pakete: ["sicherheit"], einheiten: [{ id: "e1", name: "Team 1" }, { id: "e2", name: "Team 2" }],
     personen: [person("l1", "leitung"), person("p1", "planer"), person("a1", "mitarbeiter"), person("a2", "mitarbeiter")],
@@ -55,6 +55,7 @@ const AK = { MA: { personId: "a1", rolle: "mitarbeiter" }, PL: { personId: "p1",
   SV: { personId: "p1", rolle: "subplaner" }, BR: { personId: "p1", rolle: "betriebsrat" }, KD: { personId: "l1", rolle: "kunde" } };
 const JETZT = `${HEUTE}T10:00:00.000Z`;
 const O = { jetzt: JETZT, id: "wb-servererzeugt1", heute: HEUTE, liste: BRANCHENMODULE };
+const ohnePosten = (wer) => { const m = betrieb(); m.postenPlan = Object.fromEntries(Object.entries(m.postenPlan).filter(([k]) => !k.startsWith(`${wer}|`))); return m; };
 const ohneKennung = (r) => ({ ...r, grund: String(r.grund || "").replace(/wb-[A-Za-z0-9_-]+/g, "X") });
 
 describe("F1/F2 — POST /api/wachbuch: Rolle × Frist", () => {
@@ -92,6 +93,51 @@ describe("F1/F2 — POST /api/wachbuch: Rolle × Frist", () => {
       expect(ok.status, ok.grund).toBeUndefined();
       expect(ok.eintrag).toMatchObject({ nachtragZu: URS(n).id, begruendung: BEGR, vonId: "l1", erfasst: JETZT, datum: tag(n) });
     }
+  });
+
+  it("Posten-Bindung (Koordinator/W13 2026-12-03): Nachträge der Leitung ohne Posten — Tag 3 ohne, Tag 8 mit Begründung; Rahmen ist ihre Sicht", () => {
+    const m0 = ohnePosten("l1");
+    const t3 = wachbuchAnhaengen(m0, AK.LT, nachtrag(3), O);
+    expect(t3.status, t3.grund).toBeUndefined();
+    expect(t3.eintrag).toMatchObject({ vonId: "l1", einheitId: "e2", objektId: "o1", nachtragZu: URS(3).id });
+    for (const n of [7, 8, 30]) {
+      const ok = wachbuchAnhaengen(ohnePosten("l1"), AK.LT, nachtrag(n, n > 7 ? { begruendung: BEGR } : {}), O);
+      expect(ok.status, `${n}: ${ok.grund}`).toBeUndefined();
+      expect(ok.eintrag).toMatchObject({ vonId: "l1", einheitId: "e2", objektId: "o1" });
+    }
+    expect(wachbuchAnhaengen(ohnePosten("l1"), AK.LT, nachtrag(8), O)).toMatchObject({ status: 422, code: WB.TAG });
+    /* Ein unsichtbarer oder unbekannter Bezug bleibt unbekannt (Formfehler), nicht Posten. */
+    expect(wachbuchAnhaengen(ohnePosten("l1"), AK.LT, nachtrag(3, { nachtragZu: "wb-gibtsnicht01" }), O)).toMatchObject({ status: 422, code: WB.FORM });
+  });
+
+  it("Posten-Bindung bleibt: gewöhnlicher Eintrag der Leitung, Planung, Beschäftigte, Demo-Leitung, Leitung ohne Person", () => {
+    const neuE = (n) => ({ datum: tag(n), uhrzeit: "09:00", objektId: "o1", art: "hinweis", text: "Neu (synthetisch)" });
+    for (const n of [0, 1]) expect(wachbuchAnhaengen(ohnePosten("l1"), AK.LT, neuE(n), O), String(n)).toMatchObject({ status: 403, code: WB.POSTEN });
+    for (const [r, p] of [["MA", "a1"], ["PL", "p1"]]) for (const n of [0, 3, 7])
+      expect(wachbuchAnhaengen(ohnePosten(p), AK[r], nachtrag(n), O), `${r} ${n}`).toMatchObject({ status: 403, code: WB.POSTEN });
+    expect(wachbuchAnhaengen(ohnePosten("l1"), { ...AK.LT, demo: true }, nachtrag(3), O)).toMatchObject({ status: 403, code: WB.ROLLE });
+    expect(wachbuchAnhaengen(ohnePosten("l1"), { personId: "", rolle: "leitung" }, nachtrag(3), O)).toMatchObject({ status: 403, code: WB.PERSON });
+    expect(wachbuchAnhaengen(ohnePosten("l1"), { personId: "lx", rolle: "leitung" }, nachtrag(3), O)).toMatchObject({ status: 403, code: WB.PERSON });
+  });
+
+  it("Posten-Bindung im PUT-Weg: dasselbe Prädikat (Leitung, nicht Demo, aktive Person); Kundenrolle, Planung, gewöhnliche Einträge gebunden; Begründung getrimmt", () => {
+    const alt = ohnePosten("l1");
+    const kt = (rolle, extra = {}) => ({ person: "l1", rolle, jetzt: JETZT, darfEintragen: darfEintragen(alt), geloescht: [], einheiten: alt.einheiten,
+      heute: HEUTE, demo: false, personAktiv: true, ...extra });
+    const mitE = (e) => ({ ...alt, wachbuch: { ...alt.wachbuch, [`wb-neu0000001|${e.datum}`]: { id: "wb-neu0000001", ...e } } });
+    expect(wachbuchZusammen(alt, mitE(nachtrag(3)), kt("leitung")).grund).toBeUndefined();
+    const r8 = wachbuchZusammen(alt, mitE(nachtrag(8, { begruendung: `  ${BEGR}  ` })), kt("leitung"));
+    expect(r8.grund).toBeUndefined();
+    expect(r8.mandant.wachbuch[`wb-neu0000001|${tag(8)}`]).toMatchObject({ begruendung: BEGR, vonId: "l1", einheitId: "e2" });
+    const neuE = { datum: tag(0), uhrzeit: "09:00", objektId: "o1", art: "hinweis", text: "Neu (synthetisch)" };
+    expect(wachbuchZusammen(alt, mitE(neuE), kt("leitung")).grund).toMatch(/im Dienst/);
+    expect(wachbuchZusammen(alt, mitE(nachtrag(3)), kt("kunde")).grund).toMatch(/im Dienst/);
+    expect(wachbuchZusammen(alt, mitE(nachtrag(3)), kt("planer")).grund).toMatch(/im Dienst/);
+    expect(wachbuchZusammen(alt, mitE(nachtrag(3)), kt("leitung", { demo: true })).grund).toMatch(/im Dienst/);
+    expect(wachbuchZusammen(alt, mitE(nachtrag(3)), kt("leitung", { personAktiv: false })).grund).toMatch(/im Dienst/);
+    expect(wachbuchZusammen(alt, mitE(nachtrag(3)), kt("leitung", { personAktiv: undefined })).grund).toMatch(/im Dienst/);
+    const wege = readFileSync("server/lib/modul-wege.mjs", "utf8");
+    expect(wege).toMatch(/demo: !!\(ktx\.sitzung && ktx\.sitzung\.demo\), personAktiv: !!aktivePerson\(altM, person, heute\)/);
   });
 
   it("SV, BR, Kundenrolle: über POST nie (403), an jedem Tag", () => {
@@ -164,7 +210,7 @@ describe("F4 — PUT /api/bestand (wachbuchZusammen): dieselbe Regel", () => {
     expect(wachbuchZusammen(alt, mit({ ...neu(0), datum: "2026-12-04" }), ktx("leitung", "l1")).grund).toMatch(/heute oder gestern/);
     expect(wachbuchZusammen(alt, { ...alt }, ktx("leitung", "l1")).grund).toBeUndefined();
     expect(wachbuchZusammen(alt, mit(neu(0)), ktx("leitung", "l1", { heute: undefined })).grund).toMatch(/Betriebstag/);
-    expect(readFileSync("server/lib/modul-wege.mjs", "utf8")).toMatch(/heute: betriebstag\(\), rolle: ktx\.sitzung && ktx\.sitzung\.rolle/);
+    expect(readFileSync("server/lib/modul-wege.mjs", "utf8")).toMatch(/heute = betriebstag\(\);[\s\S]{0,300}heute, rolle: ktx\.sitzung && ktx\.sitzung\.rolle/);
   });
 
   it("die Regel hängt nicht an der Existenz des Bezugs (kein Orakel)", () => {
@@ -215,6 +261,16 @@ describe("F5 — Oberfläche", () => {
     expect(lt).toContain("Nachtrag nach Ablauf der Frist");
     expect(lt).toMatch(/Begründung \(Pflicht, 20 bis 500 Zeichen\)<textarea[^>]*required=""/);
     expect(lt).toMatch(/<option value="" selected="">— Eintrag wählen —<\/option>/);
+  });
+
+  it("Maske: die Leitung ohne Posten am Tag bekommt die Nachtragsmaske (Objekte mit Ursprung), innerhalb und nach der Frist; Beschäftigte nicht", () => {
+    const m = betrieb();
+    m.postenPlan = Object.fromEntries(Object.entries(m.postenPlan).filter(([key]) => !key.startsWith("l1|")));
+    const lt = html(kk("l1", tag(8), { m, wachbuchNachtragSpaet: true }));
+    expect(lt).toContain("Nachtrag nach Ablauf der Frist");
+    expect(lt).toMatch(/<option value="o1"[^>]*>Objekt Nord<\/option>/);
+    expect(html(kk("l1", tag(3), { m, wachbuchNachtragSpaet: true }))).toContain("Nachtrag zu einem Eintrag");
+    expect(html(kk("a1", tag(3), { m: (() => { const x = betrieb(); x.postenPlan = {}; return x; })() }))).toMatch(/auf einem Posten/);
   });
 
   it("wachbuchAngabe: Begründung nur mit Bezug und Wert", () => {

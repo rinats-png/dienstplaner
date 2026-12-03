@@ -100,7 +100,7 @@ export function wachbuchAngabe({ id, datum, uhrzeit, objektId, art, text, nachtr
 /** @param {{ k: any }} props */
 export function WachbuchEintrag({ k }) {
   const darf = !!k && k.wachbuchEintragen === true && !!k.person && !!k.akt && typeof k.akt.wachbuchEintragen === "function";
-  const objekte = darf ? eintragbareObjekte(k.m, k.person, k.datum) : [];
+  const postenObjekte = darf ? eintragbareObjekte(k.m, k.person, k.datum) : [];
   const [objektId, setObjekt] = useState("");
   const [uhrzeit, setUhrzeit] = useState("");
   const [art, setArt] = useState(WACHBUCH_ARTEN[0]);
@@ -116,10 +116,16 @@ export function WachbuchEintrag({ k }) {
   if (!modus) return h("p", null, WACHBUCH_FRIST_HINWEIS);
   const spaet = modus === "nachtrag-spaet";
   const nurNachtrag = modus === "nachtrag" || spaet;
+  const zieleFuer = (objektIdX) => nachtragZiele(k.m, { objektId: objektIdX, datum: k.datum, zugriff: k.wachbuchZugriff || "keiner",
+    person: k.person, eigeneEinheit: k.eigeneEinheit || null });
+  /* Nachtrag der Leitung (Merker wachbuchNachtragSpaet: Leitung, nicht Demo): ohne Posten-Bindung (wachbuchOhnePostenbindung) — jedes
+     Objekt ihrer Sicht mit einem Ursprung am Tag; gewöhnliche Einträge bleiben postengebunden. */
+  const objekte = nurNachtrag && k.wachbuchNachtragSpaet === true ? (Array.isArray(k.m && k.m.objekte) ? k.m.objekte : []).filter((o) => istObjekt(o) && zieleFuer(o.id).length)
+    : postenObjekte;
+  if (nurNachtrag && k.wachbuchNachtragSpaet === true && !objekte.length) return h("p", null, "An diesem Tag gibt es keinen Eintrag, zu dem du einen Nachtrag schreiben kannst.");
   if (!objekte.length) return h("p", null, "Eintragen kann, wer an diesem Tag auf einem Posten eines Objekts eingeteilt ist.");
   const ziel = objektId && objekte.some((o) => o.id === objektId) ? objektId : objekte[0].id;
-  const ziele = nachtragZiele(k.m, { objektId: ziel, datum: k.datum, zugriff: k.wachbuchZugriff || "keiner", person: k.person,
-    eigeneEinheit: k.eigeneEinheit || null });
+  const ziele = zieleFuer(ziel);
   /* Kein vorgewählter Bezug (W13 d): im Nachtragsmodus ist die Wahl Pflicht, „Eintragen“ bleibt bis dahin gesperrt. */
   const zu = bezug && ziele.some((x) => x.id === bezug) ? bezug : "";
   if (nurNachtrag && !ziele.length) return h("p", null, "An diesem Tag gibt es keinen Eintrag, zu dem du einen Nachtrag schreiben kannst.");
