@@ -18,7 +18,8 @@ import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs
 import { Limits } from "../server/lib/intelligence/gateway/limits.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
 import { sperrlisteBilden } from "../server/lib/intelligence/leckpruefung.mjs";
-import { MAC_LAUFZEIT, SCHLUESSEL, VERSIONEN, ZR, bestand, sitzung, S, vollQuelle, VERBOTEN_IM_PAKET, fold, schluesselbundTest, registryTest } from "./intelligence-gateway-fixture.mjs";
+import { MAC_LAUFZEIT, SCHLUESSEL, VERSIONEN, ZR, bestand, sitzung, S, vollQuelle, VERBOTEN_IM_PAKET, fold, schluesselbundTest, registryTest, KOSTEN_TEST, testLimits } from "./intelligence-gateway-fixture.mjs";
+/* Nachtrag I-a/I-b (Review W10): Gateways nur mit Kostenrechner (KOSTEN_TEST) und bereiten Limits (testLimits: Senke + geladener Stand). */
 
 const TAG = 86400_000;
 const T0 = Date.UTC(2026, 10, 15, 10, 0, 0);
@@ -240,9 +241,9 @@ describe("Im Gateway: Treffer statt Anbieteraufruf", () => {
     const uhr = { t: T0 };
     const sp = erzeugeErgebnisSpeicher({ schluesselbund: schluesselbundTest(), store, jetzt: () => uhr.t, ...(o.zufallId ? { zufallId: o.zufallId } : {}) });
     const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-    const limits = new Limits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
+    const limits = testLimits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
     const ereignisse = [];
-    const gw = erzeugeGateway({ anbieter, ladeBestand: o.ladeBestand || (() => bestand()), schluesselbund: schluesselbundTest({ alias: o.schluessel || SCHLUESSEL }), registry: registryTest(), versionen: o.versionen || VERSIONEN, limits,
+    const gw = erzeugeGateway({ ...KOSTEN_TEST, anbieter, ladeBestand: o.ladeBestand || (() => bestand()), schluesselbund: schluesselbundTest({ alias: o.schluessel || SCHLUESSEL }), registry: registryTest(), versionen: o.versionen || VERSIONEN, limits,
       audit: erzeugeAudit({ senke: (e) => ereignisse.push(e) }), schalter: { prozess: () => "an", laufzeit: () => "an" }, betriebAktiv: () => true,
       funktionenFreigegeben: ["F2"], faktenquelle: vollQuelle, ergebnisSpeicher: sp,
       kiVersionen: o.kiVersionen || { prompt: "p1", pruefer: "v1", bausteinKatalog: "k1", routerRegistry: "rr1" },
@@ -385,8 +386,8 @@ describe("Im Gateway: Treffer statt Anbieteraufruf", () => {
   });
   it("Speicher ohne Versionsangaben → Gateway lässt sich nicht bauen", () => {
     const store = speicherStore();
-    expect(() => erzeugeGateway({ anbieter: erzeugeAttrappe(), ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN,
-      limits: new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1, gesamtHartTagesCredits: 1 }), audit: erzeugeAudit({}), ergebnisSpeicher: erzeugeErgebnisSpeicher({ schluesselbund: schluesselbundTest(), store }) })).toThrow();
+    expect(() => erzeugeGateway({ ...KOSTEN_TEST, anbieter: erzeugeAttrappe(), ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN,
+      limits: testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1, gesamtHartTagesCredits: 1 }), audit: erzeugeAudit({}), ergebnisSpeicher: erzeugeErgebnisSpeicher({ schluesselbund: schluesselbundTest(), store }) })).toThrow();
   });
   it("paketHash ist deterministisch und reihenfolgeunabhängig", () => {
     expect(paketHash({ a: 1, b: [1, { c: 2, d: 3 }] })).toBe(paketHash({ b: [1, { d: 3, c: 2 }], a: 1 }));

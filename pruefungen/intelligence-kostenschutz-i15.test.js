@@ -14,13 +14,14 @@ import { erzeugeGateway } from "../server/lib/intelligence/gateway/gateway.mjs";
 import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
 import { pruefeAntwort } from "../server/lib/intelligence/schemas.mjs";
-import { VERSIONEN, ZR, S, bestand, vollQuelle, schluesselbundTest, registryTest } from "./intelligence-gateway-fixture.mjs";
+import { VERSIONEN, ZR, S, bestand, vollQuelle, schluesselbundTest, registryTest, KOSTEN_TEST, testLimits } from "./intelligence-gateway-fixture.mjs";
+/* Nachtrag I-a/I-b (Review W10): Gateways nur mit Kostenrechner (KOSTEN_TEST) und bereiten Limits (testLimits: Senke + geladener Stand). */
 
 const T0 = Date.UTC(2026, 10, 15, 10, 0, 0);
 const STD = 3600_000;
 const neu = (o = {}) => {
   const uhr = { t: T0 };
-  const l = new Limits({ jetzt: () => uhr.t, tarifFuer: () => "max", tageslimitAnteil: 1, gesamtTagesCredits: 50000, gesamtHartTagesCredits: 90000, parallelJeBetrieb: 1000,
+  const l = testLimits({ jetzt: () => uhr.t, tarifFuer: () => "max", tageslimitAnteil: 1, gesamtTagesCredits: 50000, gesamtHartTagesCredits: 90000, parallelJeBetrieb: 1000,
     personJeStunde: { planer: 1000 }, personJeTag: { planer: 1000 }, klasseAJeStunde: 1000, ...o });
   return { l, uhr };
 };
@@ -89,9 +90,9 @@ let zaehler = 0;
 function bauen(o = {}) {
   const uhr = { t: T0 };
   const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-  const limits = new Limits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, ...(o.limitKonfig || {}) });
+  const limits = testLimits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, ...(o.limitKonfig || {}) });
   const ereignisse = [];
-  const gw = erzeugeGateway({
+  const gw = erzeugeGateway({ ...KOSTEN_TEST,
     anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,   // WP-I18: G19/G20/G21 Pflicht
     audit: erzeugeAudit({ senke: (e) => ereignisse.push(e), jetzt: () => uhr.t }),
     schalter: "schalter" in o ? o.schalter : AN, betriebAktiv: () => true, funktionenFreigegeben: ["F1", "F2"], faktenquelle: vollQuelle,

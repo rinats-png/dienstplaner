@@ -124,6 +124,8 @@ export class Limits {
     this.betrieb = new Map();
     this.gesamt = { tag: "", credits: 0 };
     this.letzteZeit = 0;
+    /** I-b: erst ladeStand mit einem lesbaren Stand setzt das. */
+    this.geladen = false;
   }
 
   _zeit() {
@@ -355,6 +357,9 @@ export class Limits {
   /** Stand aus dem Rollup laden (nach einem Neustart, vor dem ersten Gebrauch). */
   ladeStand(stand) {
     if (this.betrieb.size || this.gesamt.credits) throw new GatewayFehler("KI_LIMIT", "Zähler schon in Gebrauch.");
+    /* I-b: nur ein lesbarer Stand (aus zaehlerspeicher.laden) macht die Limits bereit; alles andere wirft. */
+    const obj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+    if (!obj(stand) || !obj(stand.betriebe) || !obj(stand.gesamt)) throw new GatewayFehler("KI_LIMIT", "Zählerstand unlesbar.");
     const ok = (v) => Number.isFinite(v) && v >= 0 && v <= 1e12;
     for (const [key, b] of Object.entries((stand && stand.betriebe) || {})) {
       if (!/^[0-9a-f]{16}$/.test(key) || !b || !ok(b.creditsMonat) || !ok(b.creditsTag) || !ok(b.kostenMonat)
@@ -365,7 +370,11 @@ export class Limits {
     }
     const g = stand && stand.gesamt;
     if (g && typeof g.tag === "string" && ok(g.credits)) this.gesamt = { tag: g.tag, credits: g.credits };
+    this.geladen = true;
   }
+
+  /** I-b: bereit für ein Gateway erst mit Zählersenke UND geladenem Stand (Rollup lesbar). */
+  bereit() { return this.k.senke !== null && this.geladen === true; }
 
   /** Für Alarme (alarme.mjs): Plattform-Tagesbudgets. */
   konfig() { return { tagesCredits: this.k.gesamtTagesCredits, hartTagesCredits: this.k.gesamtHartTagesCredits }; }

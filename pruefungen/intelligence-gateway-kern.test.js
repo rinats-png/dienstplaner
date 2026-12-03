@@ -15,7 +15,8 @@ import { Limits } from "../server/lib/intelligence/gateway/limits.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
 import { pruefeAntwort } from "../server/lib/intelligence/schemas.mjs";
 import { FUNKTIONEN_IDS } from "../server/lib/intelligence/schemas.mjs";
-import { SCHLUESSEL, VERSIONEN, ZR, bestand, sitzung, S, vollQuelle, verbotenImPaket, fold, VERBOTEN_IM_PAKET, NAMENSPOLITIK_TEST, schluesselbundTest, registryTest } from "./intelligence-gateway-fixture.mjs";
+import { SCHLUESSEL, VERSIONEN, ZR, bestand, sitzung, S, vollQuelle, verbotenImPaket, fold, VERBOTEN_IM_PAKET, NAMENSPOLITIK_TEST, schluesselbundTest, registryTest, KOSTEN_TEST, testLimits } from "./intelligence-gateway-fixture.mjs";
+/* Nachtrag I-a/I-b (Review W10): Gateways nur mit Kostenrechner (KOSTEN_TEST) und bereiten Limits (testLimits: Senke + geladener Stand). */
 
 const AN = { prozess: () => "an", laufzeit: () => "an" };
 const KEIN_WARTEN = () => Promise.resolve();
@@ -29,9 +30,9 @@ function bauen(o = {}) {
   const ereignisse = [];
   const uhr = { t: Date.UTC(2026, 10, 15, 10, 0, 0) };
   const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-  const limits = o.limits || new Limits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, ...(o.limitKonfig || {}) });
+  const limits = o.limits || testLimits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, ...(o.limitKonfig || {}) });
   const audit = o.audit || erzeugeAudit({ senke: (e) => ereignisse.push(e), jetzt: () => uhr.t });
-  const gw = erzeugeGateway({
+  const gw = erzeugeGateway({ ...KOSTEN_TEST,
     anbieter, ladeBestand: o.ladeBestand || (() => bestand()), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits, audit,
     schalter: "schalter" in o ? o.schalter : AN, betriebAktiv: o.betriebAktiv || (() => true),
     funktionenFreigegeben: o.freigegeben || ["F1", "F2", "F3", "F5", "F6"], faktenquelle: o.faktenquelle || vollQuelle,
@@ -52,8 +53,8 @@ describe("Inert: ohne Schalter erreicht nichts den Anbieter", () => {
     const t = bauen({ schalter: undefined });
     // erzeugeGateway ohne Schalter explizit: eigenes Gateway ohne Option
     const anbieter = erzeugeAttrappe();
-    const limits = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
-    const gw = erzeugeGateway({ anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,
+    const limits = testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
+    const gw = erzeugeGateway({ ...KOSTEN_TEST, anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,
       audit: erzeugeAudit({ senke: () => {} }), betriebAktiv: () => true, funktionenFreigegeben: ["F2"] });
     expect(await code(gw.ausfuehren(S.leitung, anfrage()))).toBe("KI_AUS");
     expect(anbieter.aufrufe.length).toBe(0);
@@ -85,7 +86,7 @@ describe("Inert: ohne Schalter erreicht nichts den Anbieter", () => {
     for (const betriebAktiv of [undefined, () => false, () => "ja", () => { throw new Error("x"); }, () => Promise.reject(new Error("x"))]) {
       const t = bauen({ betriebAktiv: betriebAktiv || undefined });
       const gw = betriebAktiv === undefined
-        ? erzeugeGateway({ anbieter: t.anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits: t.limits,
+        ? erzeugeGateway({ ...KOSTEN_TEST, anbieter: t.anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits: t.limits,
           audit: t.audit, schalter: AN, funktionenFreigegeben: ["F2"] })
         : t.gw;
       expect(await code(gw.ausfuehren(S.leitung, anfrage()))).toBe("KI_PAUSIERT");
@@ -444,9 +445,9 @@ describe("Kosten- und Ratenschutz je Betrieb", () => {
   });
   it("Gateway ohne Limits oder ohne Protokoll lässt sich nicht bauen", () => {
     const basis = { anbieter: erzeugeAttrappe(), ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN };
-    expect(() => erzeugeGateway({ ...basis, audit: erzeugeAudit({ senke: () => {} }) })).toThrow();
-    expect(() => erzeugeGateway({ ...basis, limits: new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1, gesamtHartTagesCredits: 1 }) })).toThrow();
-    expect(() => erzeugeGateway({ ...basis, anbieter: { id: "x" }, limits: new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1, gesamtHartTagesCredits: 1 }), audit: erzeugeAudit({}) })).toThrow();
+    expect(() => erzeugeGateway({ ...KOSTEN_TEST, ...basis, audit: erzeugeAudit({ senke: () => {} }) })).toThrow();
+    expect(() => erzeugeGateway({ ...KOSTEN_TEST, ...basis, limits: testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1, gesamtHartTagesCredits: 1 }) })).toThrow();
+    expect(() => erzeugeGateway({ ...KOSTEN_TEST, ...basis, anbieter: { id: "x" }, limits: testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1, gesamtHartTagesCredits: 1 }), audit: erzeugeAudit({}) })).toThrow();
   });
 });
 

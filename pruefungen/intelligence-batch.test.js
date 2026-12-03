@@ -13,7 +13,8 @@ import { erzeugeGateway } from "../server/lib/intelligence/gateway/gateway.mjs";
 import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs";
 import { Limits } from "../server/lib/intelligence/gateway/limits.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
-import { VERSIONEN, bestand, S, sitzung, vollQuelle, verbotenImPaket, schluesselbundTest, registryTest } from "./intelligence-gateway-fixture.mjs";
+import { VERSIONEN, bestand, S, sitzung, vollQuelle, verbotenImPaket, schluesselbundTest, registryTest, KOSTEN_TEST, testLimits } from "./intelligence-gateway-fixture.mjs";
+/* Nachtrag I-a/I-b (Review W10): Gateways nur mit Kostenrechner (KOSTEN_TEST) und bereiten Limits (testLimits: Senke + geladener Stand). */
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const AN = { prozess: () => "an", laufzeit: () => "an" };
@@ -30,15 +31,15 @@ const KOSTEN_NULL = () => 0;
 function bauen(o = {}) {
   const uhr = { t: Date.UTC(2026, 10, 15, 10, 0, 0) };
   const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-  const limits = o.limits || new Limits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000,
+  const limits = o.limits || testLimits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000,
     personJeStunde: { leitung: 500, planer: 500 }, personJeTag: { leitung: 500, planer: 500 }, parallelJeBetrieb: 2, ...(o.limitKonfig || {}) });
   const ladeBestand = o.ladeBestand || vi.fn(() => bestand());
-  const gw = erzeugeGateway({
+  const gw = erzeugeGateway({ ...KOSTEN_TEST,
     anbieter, ladeBestand, schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,
     audit: erzeugeAudit({ senke: () => {}, jetzt: () => uhr.t }), schalter: AN, betriebAktiv: () => true,
     funktionenFreigegeben: ["F2", "F3", "F4", "F11", "F12"], faktenquelle: vollQuelle,
     zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0 }, schlafen: KEIN_WARTEN,
-    zufallId: () => `Testauftrag${String(++zaehlerId).padStart(6, "0")}`, kostenMaxJeStufe: o.kosten || KOSTEN_NULL,
+    zufallId: () => `Testauftrag${String(++zaehlerId).padStart(6, "0")}`, kostenMaxJeStufe: o.kosten || KOSTEN_NULL, kostenIst: o.kosten || KOSTEN_NULL,   // I-a: Istkosten = Höchstwert (Attrappe)
   });
   const gateway = o.gateway === undefined ? { ausfuehren: vi.fn((s, a) => gw.ausfuehren(s, a)) } : o.gateway;
   const batch = erzeugeBatchLauf({ gateway, limits, schalter: "schalter" in o ? o.schalter : AN, funktionenFreigegeben: o.freigegeben || ["F2", "F3", "F4", "F11", "F12"],
