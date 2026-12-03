@@ -650,8 +650,8 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
       <nav className="m-tabs" aria-label="Bereiche">
         {M_TABS.map((t) => (
           <button key={t.id} onClick={() => setTab(t.id)} className={tab === t.id ? "on" : ""}
-            aria-current={tab === t.id ? "page" : undefined}>
-            <Icon n={t.icon} size={22} />{t.vor && <span className="nurLeser">{t.vor}</span>}{t.label}
+            aria-current={tab === t.id ? "page" : undefined} aria-label={t.vor ? `${t.vor}${t.label}` : undefined}>
+            <Icon n={t.icon} size={22} />{t.label}
           </button>))}
       </nav>
 

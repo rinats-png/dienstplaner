@@ -122,7 +122,11 @@ describe("Telefon-Reiter nach der Referenz (43–46)", () => {
   });
   it("„Plan“ heißt für Bildschirmleser weiter „Mein Plan“ (sichtbarer Text steckt im Namen, WCAG 2.5.3)", () => {
     expect(M_TABS.find((t) => t.id === "plan").vor).toBe("Mein ");
-    expect(lies("src/ansichten/mobil.jsx")).toContain('{t.vor && <span className="nurLeser">{t.vor}</span>}{t.label}');
+    /* Als Name am Reiter (aria-label), nicht als versteckter Span: die Wache „abgeschnitten“ (e2e/v4-visuell) misst jedes
+       Element mit overflow:hidden und breiterem Inhalt — ein .nurLeser-Span ist genau das. „Plan“ steckt im Namen. */
+    const q = lies("src/ansichten/mobil.jsx");
+    expect(q).toContain('aria-label={t.vor ? `${t.vor}${t.label}` : undefined}>\n            <Icon n={t.icon} size={22} />{t.label}');
+    expect(q).not.toContain('<span className="nurLeser">{t.vor}</span>');
   });
 });
 
