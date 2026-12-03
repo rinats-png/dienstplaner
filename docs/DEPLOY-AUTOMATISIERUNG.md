@@ -69,6 +69,9 @@ Sicherungsverzeichnis mindestens das Doppelte der Daten frei ist. Nach einer
 geprüften neuen Sicherung bleiben die jüngsten `CENTRIC_DEPLOY_BEHALTEN`
 (Vorgabe 5) vollständigen Sicherungen, die neue immer; unvollständige
 (ohne `FERTIG`) werden nicht angefasst.
+Mit `CENTRIC_DEPLOY_HOECHSTALTER_TAGE` (Vorgabe leer = aus; W13 D-2, Konzept S-1: 14) fällt zusätzlich jede
+vollständige Sicherung, die älter ist — auch unter den jüngsten und auch die geschützte (deren Marke fällt mit);
+nur die Sicherung des laufenden Deployments bleibt. Durchgesetzt wird das nur bei einem Deployment.
 
 **Geschützte Sicherung (WP-31b):** Am Ende jeder erfolgreichen Auslieferung
 schreibt `deploy.sh` die Marke `deploy-sicherungen/.letzte-erfolgreiche` mit

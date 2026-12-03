@@ -59,6 +59,9 @@
 #    CENTRIC_ZUSTAND_PFAD  ($CENTRIC_VERZ/zustand) Schlüsselepoche, nie sichern
 #    CENTRIC_WARTEZEIT     (150, mindestens 90)   CENTRIC_TAKT (2)
 #    CENTRIC_DEPLOY_BEHALTEN  (5) vollständige Sicherungen, die bleiben
+#    CENTRIC_DEPLOY_HOECHSTALTER_TAGE  (leer = aus; W13 D-2) hartes Alter in Tagen: ältere
+#                             vollständige Sicherungen fallen, auch unter den BEHALTEN neuesten und
+#                             auch die geschützte; nur die Sicherung dieses Laufs bleibt immer
 #    CENTRIC_KOPIEN_SCHLUESSEL  (leer) gesetzt: die vorige .env nur verschlüsselt als
 #                          .env.vor-deploy-<UTC>.tar.gpg (S-6, sicherung/kopien-verschluesseln.sh,
 #                          Werkzeug abweichend: CENTRIC_KOPIEN_WERKZEUG); leer: Klartext-Kopie wie bisher
@@ -233,6 +236,10 @@ fi
 BEHALTEN="${CENTRIC_DEPLOY_BEHALTEN:-5}"
 if [[ ! "$BEHALTEN" =~ ^[0-9]+$ ]] || ((BEHALTEN < 1)); then
   abbruch 2 "CENTRIC_DEPLOY_BEHALTEN=$BEHALTEN — mindestens 1"
+fi
+HOECHSTALTER="${CENTRIC_DEPLOY_HOECHSTALTER_TAGE:-}"
+if [[ -n "$HOECHSTALTER" && ! "$HOECHSTALTER" =~ ^[1-9][0-9]{0,2}$ ]]; then
+  abbruch 2 "CENTRIC_DEPLOY_HOECHSTALTER_TAGE=$HOECHSTALTER — leer oder 1 bis 999"
 fi
 
 # Darf der bisherige Stand wieder gestartet werden (H1)? Nur, wenn er
@@ -436,6 +443,17 @@ elif liste="$(find "$SICHERUNGEN" -mindepth 1 -maxdepth 1 -type d -name 'centric
       [[ "$kurz" == "$name" ]] && continue
       [[ "$kurz" == "$geschuetzt" ]] && continue
       rm -rf -- "${SICHERUNGEN:?}/$kurz" && protokoll "sicherung entfernt $kurz (behalten $BEHALTEN, geschützt ${geschuetzt:-keine})"
+    done
+  fi
+  # W13 D-2: hartes Alter (Änderungszeit) — auch unter den BEHALTEN neuesten und für die geschützte; die dieses Laufs bleibt.
+  if [[ -n "$HOECHSTALTER" ]]; then
+    for kurz in "${vollstaendig[@]}"; do
+      [[ "$kurz" == "$name" || ! -d "$SICHERUNGEN/$kurz" ]] && continue
+      if [[ -n "$(find "$SICHERUNGEN/$kurz" -maxdepth 0 -mmin +$((HOECHSTALTER * 1440)) -print)" ]]; then
+        rm -rf -- "${SICHERUNGEN:?}/$kurz" && protokoll "sicherung entfernt $kurz (älter als $HOECHSTALTER Tage)"
+        # Marke auf eine entfernte Sicherung: weg damit, sonst überspränge ein späterer gescheiterter Lauf die Aufbewahrung.
+        if [[ "$kurz" == "$geschuetzt" ]]; then rm -f -- "$SICHERUNGEN/.letzte-erfolgreiche"; fi
+      fi
     done
   fi
 else

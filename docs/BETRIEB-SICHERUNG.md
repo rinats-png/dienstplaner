@@ -17,6 +17,7 @@ Grundlage: [BEREITSTELLUNG.md 5.4](../BEREITSTELLUNG.md) (Werkzeug `ablage-siche
 | # | Schritt (`schritt` in status.json) | Bei Fehler |
 |---|---|---|
 | 0 | `konfiguration`, `sperre`: Env-Datei (Modus 600) lesen und prüfen, Sperre nehmen, Start-Ping | Exit 78 bzw. 75 (anderer Lauf aktiv, **kein** Ping) |
+| 0a | `altersgrenzen` (W13 D-1, beides Vorgabe aus): vor dem Backup und unabhängig vom Erfolg des Laufs — lokale Kopien älter als `LOKAL_HOECHSTALTER_TAGE` außer der jüngsten; verschlüsselte Rückwegkopien `*.vor-*.tar.gpg` in `RUECKWEG_VERZ` hart nach `RUECKWEG_HOECHSTALTER_TAGE` (höchstens `RUECKWEG_BEHALTEN`, 3, je Art; `kopien-verschluesseln.sh aufraeumen`). Klartext-`*.vor-*` nie | nur Warnung; am Ende `ergebnis` „warnung“, `rueckweg` „fehler“ |
 | 1 | `repository-zugang`: `restic cat config` — Repository erreichbar, Passwort richtig | Fail-Ping, `status.json` |
 | 2 | `sichern`: `ablage-sicherung sichern` im **Produktionsbild per Digest**: `--network none --read-only --cap-drop ALL`, Daten `:ro`, eigene uid, nur `CENTRIC_PFEFFER` im Container | 〃 |
 | 2a | `plausibilitaet`: Abbruch bei 0 Dateien, leerem Store `centric`, Rückgang der Dateizahl gegenüber dem letzten Erfolg um mehr als `SCHWUND_GRENZE_PROZENT` (20 %), oder wenn das Werkzeug keinen Pfeffer sah | 〃 |
