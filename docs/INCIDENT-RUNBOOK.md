@@ -178,3 +178,12 @@ ungewöhnliche Lesezugriffe, fremde Änderungen an Rollen.
   keine Codes oder Geheimnisse notieren. Abschluss des Gerätewechsels bestätigen lassen (Protokollzeile `Konto-Faktor ·
   Gerät gewechselt`).
 
+## 14. Rücksprung des Zustands (`widerrufbuchsicherung`: „Rücksprung des Zustands“, Start: `FEHLER Rücksprung des Zustands`)
+
+- **Bedeutung:** Im Zustandsverzeichnis fehlen Einträge, die die letzte Sicherung der Bücher kennt — meist wurde
+  `zustand/` aus einer Handkopie oder einem älteren Abbild zurückgelegt. Ablösebuch und Löschbuch antworten 503
+  (fail-closed), wenn ihre Schalter an sind.
+- **Abhilfe:** Server stoppen, letzte Kopie aus der Sicherung der Bücher holen, `node werkzeug/ablage-sicherung.mjs
+  widerrufbuch-vereinen --zustand <Ordner> --kopie <Kopie>` (BEREITSTELLUNG.md §5.4), starten, `/gesund` prüfen.
+- **Pflicht:** `zustand/` nie aus einer Handkopie zurückspielen; nach jeder Arbeit daran `widerrufbuch-vereinen`
+  (BETRIEBSHANDBUCH.md §5.2).

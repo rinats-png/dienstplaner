@@ -409,6 +409,25 @@ describe("WR-2 Verwalterschlüssel über /einrichten/zweifaktor", () => {
   }, LIMIT);
 });
 
+describe("W13 Low: /einrichten antwortet 503, wenn das Ablösebuch nicht prüfbar ist", () => {
+  it("Prüfung und Neugenerierung: „buch“ ist 503, nicht „falsch“; danach mit prüfbarem Buch wieder 200", async () => {
+    expect(verwalterGeheimnis).toBeTruthy();
+    ZF.abloesebuchQuelle({ pruefen: async () => { throw new Error("Buch nicht lesbar"); }, vermerken: async () => ({ geschrieben: true }) });
+    try {
+      weiter();
+      const p = await verwaltung("/einrichten/verwalter", { kopf: { "x-centric-zweifaktor": totp(verwalterGeheimnis) } });
+      expect(p.status, p.text).toBe(503);
+      weiter();
+      const n = await verwaltung("/einrichten/zweifaktor", { methode: "POST",
+        rumpf: { aktion: "wiederherstellung-neu", zweifaktor: totp(verwalterGeheimnis) } });
+      expect(n.status, n.text).toBe(503);
+      expect(n.daten.wiederherstellung).toBeUndefined();
+    } finally { ZF.abloesebuchQuelle(undefined); }
+    weiter();
+    expect((await verwaltung("/einrichten/verwalter", { kopf: { "x-centric-zweifaktor": totp(verwalterGeheimnis) } })).status).toBe(200);
+  }, LIMIT);
+});
+
 describe("WR-2 Review-Befund 4: schon verwendeter Code aus der App bei der Neugenerierung", () => {
   it("antwortet wie ein falscher Code (nicht wie falsches Passwort) und ist davon nicht unterscheidbar", async () => {
     const K = await kontoMitFaktor("wiederholt");

@@ -27,7 +27,7 @@
 
 // zeit-ok: echter Kindprozess server.mjs mit echtem TLS-SMTP-Empfänger und echter TOTP-Uhr; Mails gehen nach der Antwort hinaus (imHintergrund) und werden mit Wanduhr abgewartet — eine Testuhr erreicht den Kindprozess nicht
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
@@ -246,6 +246,20 @@ async function anfrage(pfad, { methode = "POST", rumpf, token } = {}) {
   return { status: a.status, roh, ...d };
 }
 const anmelden = (rumpf) => anfrage("/api/anmelden", { rumpf });
+
+/** Wartet (höchstens 10 s), bis der Fall in der Ablage die Zustellung trägt (G-3). */
+async function zustellungVermerkt(fall) {
+  const ende = Date.now() + 10000;   // zeit-ok: echte Wartezeit auf den Kindprozess
+  while (Date.now() < ende) {   // zeit-ok: echte Wartezeit auf den Kindprozess
+    for (const e of await readdir(path.join(basis, "daten"), { recursive: true, withFileTypes: true }).catch(() => [])) {
+      if (!e.isFile()) continue;
+      const t = await readFile(path.join(e.parentPath ?? e.path, e.name), "utf8").catch(() => "");
+      if (t.includes(`"fall":"${fall}"`) && t.includes('"zugestellt":["mail"]')) return;
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error("Zustellung nicht vermerkt");
+}
 const totp = (b32, d = 0) => hotp(base32Dekodieren(b32), schrittZu(Date.now()) + d);
 const tokenAus = (m, pfad) => { const t = new RegExp(`${APP.replace(/[.]/g, "\\.")}${pfad}#token=([A-Za-z0-9_-]+)`).exec(m.text); return t && t[1]; };
 
@@ -330,6 +344,9 @@ describe("Kontowiederherstellung (Verlustfall, nur lokal eingeschaltet)", () => 
     expect(m.betreff).toBe("CENTRIC: Verlust des zweiten Faktors gemeldet");
     expect(m.text).toContain(fall.fall);
     for (const g of [F.T1, ZUGANG.T1, "otpauth"]) expect(m.text).not.toContain(g);
+    /* G-3 (2026-12-03): Benachrichtigt ist der Träger erst, wenn der Server die Zustellung im Fall vermerkt hat — das
+       geschieht nach der Antwort des SMTP-Servers. Darauf warten (Ablage des Kindprozesses), nicht raten. */
+    await zustellungVermerkt(fall.fall);
 
     /* Zwei Freigaben (nächster Zeitschritt: derselbe gilt nie zweimal), dann Einlösen. */
     const frei = async (n) => anmelden({ zugangscode: ZUGANG[n], zweifaktorAktion: "verlust-freigeben", zweifaktor: totp(F[n], 1),

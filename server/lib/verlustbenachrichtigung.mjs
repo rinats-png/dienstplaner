@@ -126,10 +126,18 @@ export function verlustNachricht(ereignis, fall) {
  * Nach der Antwort über alle Kanäle versenden. Wirft nie.
  * @param {{mail: string[], push: any|null}} kanaele
  * @param {"eroeffnet"|"eingeloest"} ereignis @param {string} fall
- * @param {{mail?: Function, push?: Function}} [wege]
+ * @param {{mail?: Function, push?: Function, zugestellt?: ((kanaele: string[]) => Promise<any>)|null}} [wege]
+ *   `zugestellt` (G-3): nach jeder echten Zustellung mit dem Kanal gerufen (Fehler darin bleiben im Hintergrund).
  */
-export function verlustBenachrichtigen(kanaele, ereignis, fall, { mail = sendeMail, push = sendePush } = {}) {
+export function verlustBenachrichtigen(kanaele, ereignis, fall, { mail = sendeMail, push = sendePush, zugestellt = null } = {}) {
   const n = verlustNachricht(ereignis, fall);
-  for (const an of kanaele.mail) imHintergrund(Promise.resolve().then(() => mail(an, n.titel, n.text)));
-  if (kanaele.push) imHintergrund(Promise.resolve().then(() => push(kanaele.push, n.titel, n.push, null, { dringend: true })));
+  /* G-3: Zugestellt ist nur, was der Versand ohne Fehler und nicht als Trockenlauf meldet. */
+  const echt = (r) => !!(r && r.ok === true && r.trocken !== true);
+  /** @param {string} kanal @param {() => Promise<any>} senden */
+  const versand = (kanal, senden) => imHintergrund(Promise.resolve().then(senden).then(async (r) => {
+    if (echt(r) && typeof zugestellt === "function") await zugestellt([kanal]);
+    return r;
+  }));
+  for (const an of kanaele.mail) versand("mail", () => mail(an, n.titel, n.text));
+  if (kanaele.push) versand("push", () => push(kanaele.push, n.titel, n.push, null, { dringend: true }));
 }

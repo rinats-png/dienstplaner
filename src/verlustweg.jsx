@@ -317,9 +317,12 @@ function Freigabe({ ui, gesperrt, sperren }) {
         Die zweite Freigabe ergibt ein Abschlusstoken, das du persönlich oder am Telefon übergibst, nie per E-Mail allein.</p>
       {ergebnis && (ergebnis.stufe === "teilfreigegeben" || ergebnis.stufe === "freigegeben") && ergebnis.nichtBenachrichtigt
         && <div style={KASTEN} role="alert" data-hinweis="nicht-benachrichtigt">
-        <strong>Die betroffene Person wurde über diesen Antrag nicht benachrichtigt</strong> (kein Konto, keine Push-Anmeldung).
+        <strong>Die betroffene Person wurde über diesen Antrag nicht benachrichtigt</strong> (weder der Mail- noch der Push-Anbieter
+        hat eine Nachricht angenommen; „angenommen“ heißt nicht, dass sie im Postfach angekommen ist).
         Prüfe die Identität deshalb zusätzlich über die im Betrieb hinterlegte Telefonnummer (Rückruf), nicht über eine Nummer,
         die dir die anwesende Person nennt.
+        {ergebnis.altfall && <> Dieser Antrag wurde eröffnet, bevor angenommene Benachrichtigungen vermerkt wurden: Die Prüfart
+          „schriftlich“ ist für ihn nicht mehr möglich.</>}
       </div>}
       {ergebnis && ergebnis.stufe === "teilfreigegeben" && <div style={KASTEN} role="status">
         <div><strong>Deine Freigabe ist gespeichert.</strong> Es fehlt noch die Freigabe einer zweiten Leitung.</div>
