@@ -3,8 +3,8 @@
 
    Betreiberentscheidung 2026-11-26: Das Entfernen ist nicht freigegeben (Ablauf E8/E10/E11 offen). Die Sperre stand bis hierher
    nur in der Oberfläche (bereichsplan-archiv.js); ein Client, der POST /api/bereichsprotokoll-archivieren direkt schickt, hätte
-   trotzdem entfernt. Eine Quelle der Wahrheit: ARCHIV_ENTFERNEN_FREIGEGEBEN in server/lib/modul-bereichsplan.mjs (die Oberfläche
-   importiert sie). Ohne Freigabe:
+   trotzdem entfernt. Eine Quelle der Wahrheit: ARCHIV_ENTFERNEN_FREIGEGEBEN in server/lib/branchenmodule.mjs (modul-bereichsplan.mjs und die
+   Oberfläche reichen sie weiter). Ohne Freigabe:
      S1  gültiger Export der Leitung, frisch, Modul wirkt → Abweisung mit Code `archiv-entfernen-nicht-freigegeben`, Platte byte-gleich
          (nichts entfernt, kein Vermerk).
      S2  Spur „abgewiesen“ ohne Personendaten.
