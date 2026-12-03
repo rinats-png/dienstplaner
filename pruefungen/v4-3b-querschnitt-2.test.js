@@ -190,6 +190,10 @@ const APP_PIN_ZEILEN = Object.freeze([
 /** W5 (2026-12-03): „Verwaltung → Betrieb“ ohne `protokoll` — zwei Zeilen lesen die fehlende Liste als leer (Begründung und
     gleiche Liste in v4-3b-querschnitt-1.test.js, APP_PIN_ERSETZT). Wörtlich zurückgesetzt, jede genau einmal. */
 const APP_PIN_ERSETZT = Object.freeze([
+  /* W9-B7 (2026-12-03, Auftrag des Koordinators): nach dem gelungenen Speichern die Leiste einer Regelsperre räumen
+     (der abgewiesene Eintrag wurde korrigiert). Gleiche Zeilenzahl, kein Radius, keine Farbe, kein Inline-Stil. */
+  ["      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert((l) => (l && l.art === \"regel\" ? null : l)); },   // W9-B7: Regelsperre korrigiert und gespeichert",
+   "      onGespeichert: (b) => { zustellungAnstossen(b); },"],
   ["          {(m.protokoll || []).length === 0 && <div", "          {m.protokoll.length === 0 && <div"],
   ["          {(m.protokoll || []).map((l) => (", "          {m.protokoll.map((l) => ("]]);
 function ohneAppPin(datei, text) {
