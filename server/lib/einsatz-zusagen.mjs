@@ -222,7 +222,10 @@ export async function zusagenAktion({ store, sitzung, rumpf, jetzt }, an = ENTWU
 
     const vermerkt = zusageVermerken(m, a, am);
     const zellen = [{ person: String(ich.id), tag: a.von, wert: a.dienstId }];
-    const b = sofortKern(vermerkt, { ym, v, version, zellen, ich, rolle, heute, am, jetzt });
+    /* E-13 (W22): Die Differenz enthält nur die eigene Zelle; die Mitteilung geht nur an die zusagende Person selbst,
+       die der Änderung eben zugestimmt hat. Verbindlich wie bisher — ausdrücklich, weil sofortKern ohne Angabe
+       fail-closed vorläufig mitteilt. */
+    const b = sofortKern(vermerkt, { ym, v, version, zellen, ich, rolle, heute, am, jetzt, stufe: "verbindlich" });
     if (b.absage && b.absage.daten.code === "keine-aenderung") {
       /* Die Person hat den Dienst schon: nur das Angebot und der Einspringer-Eintrag, keine neue Version. */
       const mt = planungMitteilen(vermerkt, a, ich, heute);
