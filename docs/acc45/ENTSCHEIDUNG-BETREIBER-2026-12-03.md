@@ -55,3 +55,11 @@ Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live
 | E-14 | implementiert (W8), Review W13: M-1 Mehrfachversand über Client-Marke, L-1, L-2 – Fix bei W8, nicht integriert | W8 (nach E-13) | |
 | E-15 | Schritt 1–3 live (d0c5345); Schritt 4 Review W14 ok (L-1); Fixes 0935dafa bei W13; Schritt 5 läuft | W11 (neu) | größter Restaufwand, kritischer Weg |
 | E-16 | Oberfläche live (d0c5345); Pflicht-Aktivierung erst nach Zugangserneuerung | W6b → Review W10 | |
+
+## Nachtrag 03.12.2026, abends (Betreiber, wörtlich zusammengefasst)
+
+**E7-W Kontowiederherstellung über Vertretung:** Entschieden wird der verifizierte Rückruf über einen unabhängig bestätigten, bereits hinterlegten Kontaktweg zu einer tatsächlich berechtigten anderen Person. Keine Selbstfreigabe über ein von der antragstellenden Leitung kontrolliertes Postfach. Ist keine unabhängige Identitätsprüfung möglich, erfolgt keine Freigabe. Folge: Der bisherige Weg „Bestätigungscode an die Vertragsadresse“ (`origin/w17/e7w-nachbesserung`) wird auf den verifizierten Rückruf umgebaut, bevor er integriert wird.
+
+**WR-4 Betreiber-Wiederherstellung:** E-8 bleibt maßgeblich: ein personengebundener Betreiberzugang, sicheres servernahes Offline-Notfallverfahren, keine Umgehung der Zwei-Faktor-Authentifizierung, kein zusätzlicher gewöhnlicher Betreiberzugang allein für diesen Zweck. Soweit eine unabhängige Zweitfreigabe erforderlich bleibt, wird der Weg bis zur Benennung einer geeigneten Stelle gesperrt. WR-4 ist kein pauschaler Blocker für Z10, sofern Betreiberzugänge nachweislich vollständig ausgeschlossen sind und alle übrigen Sicherheitsbedingungen einschließlich des wirksamen Ablösebuchs (`CENTRIC_ABLOESEBUCH=true`) erfüllt sind.
+
+**Berichte:** Heute keine weiteren regulären Berichte. Gebündelter Morgenbericht Fr 04.12.2026 07:00 Europe/Berlin für den Zeitraum seit 18:17; danach alle zwei Stunden zu den ungeraden Stunden. Entwicklung läuft über Nacht im Sparbetrieb weiter (ein Dauer-Worker, höchstens zwei gleichzeitig einschließlich Reviewer).

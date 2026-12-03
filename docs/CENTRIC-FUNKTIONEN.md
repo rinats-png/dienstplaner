@@ -29,9 +29,9 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@c5803e6d` · Produktion 
 |---|---|---|---|
 | entwickelt | 105 | 22 | 0 |
 | live (Image und produktiv konfiguriert) | 92 | 25 | 10 |
-| live geprüft | 43 | 30 | 54 |
+| live geprüft | 44 | 29 | 54 |
 
-127 Funktionen · blockiert 66 (extern bzw. Betreiber offen 13 · entschieden, in Umsetzung 34 · interne Arbeit oder Prüfung offen 19) · fehlerhaft 0 · Funktionsfortschritt 74,9 % · Design 47/47 umgesetzt, abgenommen deckungsgleich 12 · gering 25 · Abweichung 4 · nicht vergleichbar 6 · nicht abgenommen 0 (Designfortschritt 83,8 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 77,3 %
+127 Funktionen · blockiert 66 (extern bzw. Betreiber offen 13 · entschieden, in Umsetzung 34 · interne Arbeit oder Prüfung offen 19) · fehlerhaft 0 · Funktionsfortschritt 75,0 % · Design 47/47 umgesetzt, abgenommen deckungsgleich 12 · gering 25 · Abweichung 4 · nicht vergleichbar 6 · nicht abgenommen 0 (Designfortschritt 83,8 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 77,4 %
 
 - Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.
 - Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.
@@ -41,11 +41,11 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@c5803e6d` · Produktion 
 
 | Nr | Bereich | Funktion | entwickelt | live | live geprüft | Blocker | Beleg |
 |---|---|---|---|---|---|---|---|
-| W1 | Website | Inhaltsseiten (Start, Funktionen, Branchen, Sicherheit, Über uns, Wissen, Rotation, FAQ, 404) | ja | ja | ja |  | 26/26 Dateien öffentlich byte-gleich, 14 Seiten Desktop/Mobil 200, ohne Überlauf, axe 0 (Release 20261203T152814973306027Z-3391781, Koordinator 03.12. 16:40) |
-| W2 | Website | Preise und Preisrechner | ja | ja | ja | Preise gelten öffentlich erst mit der Rechtsfreigabe der Vertrags-/AGB-Texte; bis dahin Stufenhinweis „noch nicht buchbar“ (P-1…P-7) | Release 20261203T152814973306027Z-3391781: Preise 69/159/299, Pakete 79/39/129/59, 30 Tage, 23 Kennzeichnungen; Rechner bedient (Desktop und 390 px): Stufenwahl, Standortzuschlag 49 €, Summe gekennzeichnet; axe 0; www→Hauptdomain 301/308 |
+| W1 | Website | Inhaltsseiten (Start, Funktionen, Branchen, Sicherheit, Über uns, Wissen, Rotation, FAQ, 404) | ja | ja | ja |  | Release 20261203T172920280918886Z-3416517 (Quelle 813555b9, Hallmark-Überarbeitung, Betreiber 18:29 MEZ): 26/26 Dateien öffentlich byte-gleich mit DIST-SHA256; 15 Seiten × 320/390/768/1440 × hell/dunkel (120 Aufrufe): 200, ohne Überlauf, ohne Konsolenfehler, axe 0; Fokusring 15/15 (Koordinator 03.12. 18:5x) |
+| W2 | Website | Preise und Preisrechner | ja | ja | ja | Preise gelten öffentlich erst mit der Rechtsfreigabe der Vertrags-/AGB-Texte; bis dahin Stufenhinweis „noch nicht buchbar“ (P-1…P-7) | Release 20261203T172920280918886Z-3416517 (Quelle 813555b9, Hallmark-Überarbeitung, Betreiber 18:29 MEZ): Preise 69/159/299, Pakete 79/39/129/59, Zusatzstandort 49, 30 Tage, 24× „noch nicht buchbar“ je Betrag; Rechner live: 167,00 → 208,00 (Business) → 257,00 € rechnerisch richtig, 6 Stepper mit Feldnamen |
 | W3 | Website | Kontakt, Vorführung/Test anfragen | teilweise | ja | teilweise | entschieden E-10 (Betreiber 03.12.2026): Serverformular im Image, dunkel bis CENTRIC_KONTAKTFORMULAR und Postfach gesetzt sind (dce37e59, 5547e0ed) | ausgeliefert byte-gleich; Live-Prüfung W1 gegen centric-dp:d0c5345 (2026-12-03 11:21–11:29 UTC, Prüfbetrieb A, erfundene Daten, e2e/live/abnahme-d0c5345.live.mjs), E-10: Kontaktformular aus — POST/GET /api/kontakt und /api/kontakt/marke auf app.centric-dienstplanung.de und centric-dienstplanung.de je 404; Live-Prüfung W1 gegen centric-dp:ba1ceff (2026-12-03 11:55–12:00 UTC, Prüfbetrieb A, erfundene Daten, keine Mails, e2e/live/abnahme-ba1ceff.live.mjs): POST /api/kontakt und GET /api/kontakt/marke weiter 404 |
 | W4 | Website | Rechtsseiten (Impressum, Datenschutz, AGB, Barrierefreiheit) | teilweise | ja | ja | Rechtsfreigabe fehlt (WP-36, E-18) | ausgeliefert, ohne 404 |
-| W5 | Website | Website im neuen Design (Referenz) | ja | ja | teilweise |  | fcf7195 live, Instrument Sans; Referenzabgleich/vorschau.png läuft (W4) |
+| W5 | Website | Website im neuen Design (Referenz) | ja | ja | ja |  | Release 20261203T172920280918886Z-3416517 (Quelle 813555b9, Hallmark-Überarbeitung, Betreiber 18:29 MEZ): Hallmark redesign (Sloplint 203→0 FAIL), unabhängiger Designreview in drei Runden, Pflichtpunkte erfüllt; Kept 37/37 Links, 9/9 Felder, 61/61 Hooks; live wie W1 geprüft; nur Chromium (Firefox/WebKit lokal nicht vorhanden) |
 | Z1 | Zugang | Anmeldung per Zugangscode | ja | ja | ja |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L3: alle fünf Rollen in der Oberfläche und über die API (Sitzung mit Person) |
 | Z2 | Zugang | Abmelden, Sitzungsende | ja | ja | ja |  | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Q3: Abmelden am Telefon → Anmeldeseite; Zurück zeigt keine Anwendung; alte Sitzung 401 |
 | Z3 | Zugang | Konto-Anmeldung mit E-Mail und Passwort (Oberfläche und Server) | ja | teilweise | nein | entschieden E-16 (Betreiber 03.12.2026): Registrierung nach 2FA-Pflicht, Zugangserneuerung und Bereitschaftsprüfung einschalten | Oberfläche seit 0f561751 |
