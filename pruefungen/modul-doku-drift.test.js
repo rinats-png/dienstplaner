@@ -72,11 +72,17 @@ describe("Registry-Beschreibungen", () => {
     expect(beschreibung("geteilterdienst")).not.toMatch(/Besetzung/);
     expect(beschreibung("geteilterdienst")).toMatch(/Ruhezeit ab Ende des zweiten Abschnitts/);
   });
-  it("Bereitschaft und geteilte Dienste: Grenzwerte sind in der Oberfläche nicht einstellbar — die Texte sagen das", () => {
+  /* E-3 (Betreiberentscheidung 2026-12-03): Die Grenzen sind einstellbar — als betriebliche Grenze mit Grundlage, nie als gesetzlich.
+     Die Maske hängt an der Grundlagenpflicht im Schema (kern.jsx, GrenzeEinstellung), nicht an Parameternamen. */
+  it("Bereitschaft und geteilte Dienste: Grenzwerte als betriebliche Grenze mit Grundlage einstellbar — die Texte sagen das", () => {
     const kern = lies("src/module/kern.jsx");
-    expect(kern).not.toMatch(/hoechstArbeitszeitStunden|hoechstSpanneStunden/);
-    expect(beschreibung("bereitschaftsdienst")).toMatch(/noch nicht einstellbar/);
-    expect(beschreibung("geteilterdienst")).toMatch(/noch nicht einstellbar/);
+    expect(kern).toMatch(/GrenzeEinstellung/);
+    expect(kern).toMatch(/s && s\.grundlage/);
+    for (const id of ["bereitschaftsdienst", "geteilterdienst"]) {
+      expect(beschreibung(id)).not.toMatch(/noch nicht einstellbar/);
+      expect(beschreibung(id)).toMatch(/betriebliche Grenze mit Grundlage \(Tarifvertrag oder Betriebsvereinbarung\)/);
+      expect(beschreibung(id)).not.toMatch(/gesetzlich/i);
+    }
   });
 });
 

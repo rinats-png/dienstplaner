@@ -22,7 +22,7 @@
    Befunde sind vorläufige Registerregeln (GETEILT-RUHE-01, GETEILT-SPANNE-01),
    höchstens Hinweis, nur bei aktivem Modul. Rein: keine Ablage, keine Uhr.
    ========================================================================== */
-import { modulAktiv, modulParameter, BRANCHENMODULE } from "./branchenmodule.mjs";
+import { modulAktiv, modulParameter, BRANCHENMODULE, betrieblicheGrenzeStand, grenzeText, grenzeNichtWirksamText } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 import { between, fenster, ruhezeitAusgenommen } from "./regelwerk.mjs";
 
@@ -149,15 +149,21 @@ export function geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, 
   const dienstarten = Array.isArray(m && m.dienstarten) ? m.dienstarten : [];
   const eigenGeteilt = istGeteilt(da) && !pruefeGeteiltenDienst(da);
 
-  /* Höchstspanne (T2 b): nur mit eingetragener Grenze. */
+  /* Höchstspanne (T2 b): nur mit wirksamer betrieblicher Grenze (E-3: Grundlage Pflicht, nie über 13 h, nur im
+     Gültigkeitszeitraum). Ein eingetragener, aber nicht wirksamer Wert wird nicht geprüft — das sagt ein offener Hinweis. */
   if (eigenGeteilt) {
-    const grenze = modulParameter(m, "geteilterdienst", module).hoechstSpanneStunden;
-    if (grenze > 0) {
+    const stand = betrieblicheGrenzeStand(m, "geteilterdienst", "hoechstSpanneStunden", d, module);
+    if (stand.zustand === "wirksam") {
+      const grenze = /** @type {number} */ (stand.wert);
       const r = { ...regelNach("GETEILT-SPANNE-01"), parameter: { groesse: "Spanne in Stunden", hoechstens: grenze } };
       const z = geteilteZeiten(da);
       const erg = auswerten(r, { wert: z.spanneH, datum: d });
       const b = erg.status === "verletzt" ? alsEinteilungsBefund(r, { ...erg,
-        text: `Spanne ${n1(z.spanneH)} h von Beginn des ersten bis Ende des zweiten Abschnitts, Grenze des Betriebs ${n1(grenze)} h` }) : null;
+        text: `Spanne ${n1(z.spanneH)} h von Beginn des ersten bis Ende des zweiten Abschnitts, ${grenzeText(stand.grundlage)}: ${n1(grenze)} h` }) : null;
+      if (b) aus.push({ ...b, quelle: grenzeText(stand.grundlage) });
+    } else {
+      const text = grenzeNichtWirksamText(stand, d);
+      const b = text ? alsEinteilungsBefund(regelNach("GETEILT-SPANNE-01"), { zustand: "offen", text }) : null;
       if (b) aus.push(b);
     }
   }
