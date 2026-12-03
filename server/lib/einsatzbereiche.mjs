@@ -19,6 +19,7 @@ export const EINSATZ_GRENZEN = Object.freeze({ eintraege: 200_000, tageSpanne: 7
 /** W13 M-1: Wert in der Sicht der Schichtverantwortung für eine Person ihres Bereichs, die an dem Tag in einer
     anderen Einheit eingesetzt ist — ohne die fremde Einheit zu nennen. Nie gespeichert (keine Einheit heißt so). */
 export const EINSATZ_ANDERE = "~andere-einheit";
+const EINSATZ_UNBEKANNT = "Einsatzbereiche: die Einheit ist unbekannt.";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const liste = (w) => (Array.isArray(w) ? w.filter(istObjekt) : []);
@@ -54,7 +55,7 @@ export function einsatzbereicheFehler(m, altM = null, { jetzt = Date.now() } = {
     if (!s) return "Einsatzbereiche: Schlüssel haben die Form „Person|JJJJ-MM-TT“.";
     if (!imFenster(s.tag, jetzt)) return "Einsatzbereiche: der Tag liegt mehr als zwei Jahre von heute entfernt.";
     if (!personen.has(s.pid)) return "Einsatzbereiche: die Person gehört nicht zum Betrieb.";
-    if (typeof w[k] !== "string" || !einheiten.has(w[k])) return "Einsatzbereiche: die Einheit ist unbekannt.";
+    if (typeof w[k] !== "string" || w[k].startsWith("~") || !einheiten.has(w[k])) return EINSATZ_UNBEKANNT;
   }
   return null;
 }
@@ -66,6 +67,12 @@ export function einsatzbereicheBestandFehler(bestand, vorher = null, o = {}) {
   for (let i = 0; i < mandanten.length; i++) {
     const m = mandanten[i];
     if (!istObjekt(m)) continue;
+    /* W13 L-5: neue Einheiten-Kennungen beginnen nie mit „~“ (der Marker der Schichtsicht); gespeicherte bleiben. */
+    const altIds = new Set(liste(alt.get(m.id) && alt.get(m.id).einheiten).map((e) => String(e.id)));
+    const ein = Array.isArray(m.einheiten) ? m.einheiten : [];
+    for (let j = 0; j < ein.length; j++)
+      if (istObjekt(ein[j]) && String(ein[j].id).startsWith("~") && !altIds.has(String(ein[j].id)))
+        return { grund: "Einheiten: eine Kennung beginnt nicht mit „~“.", feld: `mandanten[${i}].einheiten[${j}].id` };
     const f = einsatzbereicheFehler(m, alt.get(m.id) || null, o);
     if (f) return { grund: f, feld: `mandanten[${i}].einsatzbereiche` };
   }
@@ -77,11 +84,24 @@ export function einsatzbereicheBestandFehler(bestand, vorher = null, o = {}) {
  * eingesetzt. Erlaubt ist je geändertem Eintrag: Person des eigenen Bereichs am Tag oder aus dem Springerpool, und
  * vorher wie nachher nur die eigene Einheit (oder kein Eintrag).
  * @param {any} alt gespeichert @param {any} neu übermittelt (nach Rückfüllung)
- * @param {{ eigene: string, personErlaubt: (pid: string, tag: string) => boolean, ab?: (string|null) }} o  ab: frühester Tag (Schichtverantwortung: heute)
+ * W13 L-1: Der Marker EINSATZ_ANDERE gilt nur dort, wo die Sicht ihn zeigt (`zeigeAnders` am Tag und ein gespeicherter
+ * Wert einer anderen Einheit); sonst — wie jede unbekannte Einheit — dieselbe Antwort, ob es einen verborgenen Eintrag
+ * gibt oder nicht (kein Existenzorakel).
+ * W13 L-1-Rest D/E: `verborgen` sind die mitgeschickten Schlüssel, die die Sicht nicht zeigt, aber gespeichert sind. Sie
+ * werden beurteilt, als gäbe es keinen gespeicherten Eintrag — sonst wäre „gleicher Wert“ ein stilles 200 und ohne
+ * Eintrag ein 403.
+ * @param {{ eigene: string, personErlaubt: (pid: string, tag: string) => boolean, ab?: (string|null),
+ *   zeigeAnders?: (pid: string, tag: string) => boolean, bekannt?: (eid: string) => boolean, verborgen?: Set<string> }} o
+ *   ab: frühester Tag (Schichtverantwortung: heute); zeigeAnders: wie die Sicht; bekannt: Einheit des Betriebs
  * @returns {{ ok: true, plan: any } | { ok: false, grund: string }}
  */
-export function einsatzbereicheSchicht(alt, neu, { eigene, personErlaubt, ab = null }) {
-  const a = istObjekt(alt) ? alt : {};
+export function einsatzbereicheSchicht(alt, neu, { eigene, personErlaubt, ab = null, zeigeAnders = null, bekannt = null,
+  verborgen = null }) {
+  const gespeichert = istObjekt(alt) ? alt : {};
+  /* D/E: verborgene, mitgeschickte Schlüssel wie nicht gespeichert beurteilen (der gespeicherte Wert bleibt im Plan nur,
+     wenn das Urteil ohnehin „ja“ wäre — dann hat die SV ihn sichtbar überschrieben). */
+  const a = verborgen && verborgen.size
+    ? Object.fromEntries(Object.entries(gespeichert).filter(([k]) => !verborgen.has(k))) : gespeichert;
   /* W10 H-2: fehlt das Feld oder ist es null, bleibt der gespeicherte Stand (kein stilles Löschen). */
   if (neu === undefined || neu === null) return { ok: true, plan: alt };
   if (!istObjekt(neu)) return { ok: false, grund: "Einsatzbereiche: ungültige Form." };
@@ -89,11 +109,16 @@ export function einsatzbereicheSchicht(alt, neu, { eigene, personErlaubt, ab = n
   const n = { ...neu };
   for (const [k, v] of Object.entries(n)) {
     if (v !== EINSATZ_ANDERE) continue;
-    if (!hat(a, k) || String(a[k]) === String(eigene)) return { ok: false, grund: "Einsatzbereiche: ungültige Angabe." };
+    const s = einsatzSchluessel(k);
+    const gezeigt = !!s && typeof zeigeAnders === "function" && zeigeAnders(s.pid, s.tag) && hat(a, k) && String(a[k]) !== String(eigene);
+    if (!gezeigt) return { ok: false, grund: EINSATZ_UNBEKANNT };
     n[k] = a[k];
   }
   for (const k of new Set([...Object.keys(a), ...Object.keys(n)])) {
     if (a[k] === n[k]) continue;
+    /* Zuerst die Einheit — vor Person und Tag, damit die Antwort nichts über verborgene Einträge verrät. */
+    if (n[k] !== undefined && (typeof n[k] !== "string" || String(n[k]).startsWith("~") || (typeof bekannt === "function" && !bekannt(n[k]))))
+      return { ok: false, grund: EINSATZ_UNBEKANNT };
     const s = einsatzSchluessel(k);
     if (!s) return { ok: false, grund: "Einsatzbereiche: ungültiger Schlüssel." };
     /* W13 Info: Die Schichtverantwortung ordnet ab heute zu; Vergangenes bleibt der Planung. */
@@ -109,15 +134,22 @@ export function einsatzbereicheSchicht(alt, neu, { eigene, personErlaubt, ab = n
 /**
  * W10 H-2: Fehlt `einsatzbereiche` an einem gespeicherten Betrieb ganz oder ist es null, gilt der gespeicherte Stand —
  * eine Oberfläche oder ein Altclient ohne das Feld löscht nichts. Ausdrücklich leeren: `{}`. An Ort und Stelle.
- * @param {any} bestand zu schreiben @param {any} vorher gespeichert
+ * Beim Wiederherstellen (`nurBekannte`, W13): nur Einträge, deren Person und Einheit es im Bestand gibt.
+ * @param {any} bestand zu schreiben @param {any} vorher gespeichert @param {{ nurBekannte?: boolean }} [o]
  */
-export function einsatzbereicheAngleichen(bestand, vorher) {
+export function einsatzbereicheAngleichen(bestand, vorher, { nurBekannte = false } = {}) {
   const alt = new Map((Array.isArray(vorher && vorher.mandanten) ? vorher.mandanten : []).filter(istObjekt).map((m) => [m.id, m]));
   for (const m of Array.isArray(bestand && bestand.mandanten) ? bestand.mandanten : []) {
     if (!istObjekt(m) || (m.einsatzbereiche !== undefined && m.einsatzbereiche !== null)) continue;
     const a = alt.get(m.id);
-    if (a && hat(a, "einsatzbereiche")) m.einsatzbereiche = a.einsatzbereiche;
-    else delete m.einsatzbereiche;
+    if (!a || !hat(a, "einsatzbereiche")) { delete m.einsatzbereiche; continue; }
+    if (!nurBekannte || !istObjekt(a.einsatzbereiche)) { m.einsatzbereiche = a.einsatzbereiche; continue; }
+    const personen = new Set(liste(m.personen).map((p) => String(p.id)));
+    const einheiten = new Set(liste(m.einheiten).map((e) => String(e.id)));
+    m.einsatzbereiche = Object.fromEntries(Object.entries(a.einsatzbereiche).filter(([k, v]) => {
+      const s = einsatzSchluessel(k);
+      return !!s && personen.has(s.pid) && typeof v === "string" && einheiten.has(v);
+    }));
   }
   return bestand;
 }
@@ -126,9 +158,10 @@ export function einsatzbereicheAngleichen(bestand, vorher) {
 
 /**
  * Schichtverantwortung: die eigenen Einträge; Einträge in die eigene Einheit (wer bei ihr aushilft); Personen ihres
- * Bereichs am Tag (`imBereich`), die anderswo eingesetzt sind, mit dem Marker EINSATZ_ANDERE statt der fremden
- * Einheit (W13 M-1) — so rechnet sie ihre Einheit wie die Planung. Alles andere bleibt verborgen.
- * @param {any} w @param {{ eigene: any, ich: any, imBereich?: (pid: string, tag: string) => boolean }} ctx
+ * Bereichs am Tag und Springer/Pool-Personen (`zeigeAnders`, Koordinatorentscheidung Fall B), die anderswo eingesetzt
+ * sind, mit dem Marker EINSATZ_ANDERE statt der fremden Einheit (W13 M-1) — so rechnet sie ihre Einheit wie die Planung
+ * und erfährt nur „anderswo“, nicht wo. Alles andere bleibt verborgen.
+ * @param {any} w @param {{ eigene: any, ich: any, zeigeAnders?: (pid: string, tag: string) => boolean }} ctx
  */
 export function einsatzbereicheSchichtSicht(w, ctx) {
   if (!istObjekt(w)) return {};
@@ -138,7 +171,21 @@ export function einsatzbereicheSchichtSicht(w, ctx) {
     const s = einsatzSchluessel(k);
     if (s && ctx.ich !== null && ctx.ich !== undefined && s.pid === String(ctx.ich)) aus[k] = v;
     else if (eigene !== null && String(v) === eigene) aus[k] = v;
-    else if (eigene !== null && s && typeof ctx.imBereich === "function" && ctx.imBereich(s.pid, s.tag)) aus[k] = EINSATZ_ANDERE;
+    else if (eigene !== null && s && typeof ctx.zeigeAnders === "function" && ctx.zeigeAnders(s.pid, s.tag)) aus[k] = EINSATZ_ANDERE;
   }
+  return aus;
+}
+
+/**
+ * W13 L-1-Rest D/E: die Schlüssel, die die Schichtverantwortung mitschickt, die gespeichert sind, die ihre Sicht aber nicht
+ * zeigt — vor der Rückfüllung bestimmt, die sie nicht mehr unterscheiden lässt.
+ * @param {any} alt gespeichert @param {any} geschickt übermittelt (roh) @param {any} sicht ihre Sicht des Felds
+ * @returns {Set<string>}
+ */
+export function einsatzbereicheVerborgenGeschickt(alt, geschickt, sicht) {
+  const aus = new Set();
+  if (!istObjekt(alt) || !istObjekt(geschickt)) return aus;
+  const s = istObjekt(sicht) ? sicht : {};
+  for (const k of Object.keys(geschickt)) if (hat(alt, k) && !hat(s, k)) aus.add(k);
   return aus;
 }

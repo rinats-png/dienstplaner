@@ -15,7 +15,7 @@ nicht gebaut; geändert sind nur Auswahl, Anzeige, automatische Buchung und Bere
 |---|---|---|
 | 1 | geplant | mindestens ein Registry-Modul des Pakets ist `geplant` |
 | 2 | technisch implementiert | kein Modul `geplant`, aber Statusvertrag `pruefeModulStatus` verletzt (Abnahme `{ datum, nachweis }` fehlt, WP-19.13) |
-| 3 | getestet und abgenommen | alle Module des Pakets mit gültigem Abnahmenachweis, keine Betreiberfreigabe |
+| 3 | technisch fertig, im Testbetrieb freischaltbar – fachliche Abnahme offen (bis 2026-12-03: „getestet und abgenommen“; umbenannt in E-6 E6-2, weil der Nachweis `ABNAHME_LIVE` keine fachliche Abnahme ist) | alle Module des Pakets mit gültigem Abnahmenachweis, keine Betreiberfreigabe |
 | 4 | für Kunden freigegeben | + `PAKET_FREIGABEN[paket].stufe = "kunden"` (mit `datum`, `von`, `nachweis`) |
 | 5 | buchbar und abrechenbar | + `PAKET_FREIGABEN[paket].stufe = "buchbar"` |
 

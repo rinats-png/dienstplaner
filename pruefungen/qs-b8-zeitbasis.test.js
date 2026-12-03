@@ -49,7 +49,8 @@ describe("B8 auf fester Zeitbasis", () => {
 
   it("Ursache: mit Abnahmetag 2026-11-15 trifft der Frühdienst von B8 (11-18) auf den Spätdienst vom 11-17", () => {
     const { m, ma } = demoAm("2026-11-15T09:00:00.000Z");
-    expect(planen(m, { [`${ma.id}|2026-11-18`]: "F" }, "2026-11-15")).toEqual({ sperre: RUHEZEIT("2026-11-18"), code: "REGEL_SPERRE" });   // W2 Befund 5: Ursache Regel
+    expect(planen(m, { [`${ma.id}|2026-11-18`]: "F" }, "2026-11-15")).toEqual({ sperre: RUHEZEIT("2026-11-18"), code: "REGEL_SPERRE",
+      ziel: { personId: ma.id, datum: "2026-11-18" } });   // W2 Befund 5: Ursache Regel; W9-B7: Eintrag
   });
 
   it("B8 positiv: Abnahmetag + 3 nimmt den Frühdienst an", () => {

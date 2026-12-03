@@ -5,6 +5,8 @@
    POST /api/plan-entwurf { ym, basisVersion, marke, zellen: [{ person, tag, wert }] }
    - wert: Dienstart des Betriebs oder "-" (frei) setzt die Entwurfszelle; null verwirft sie. Ist der Wert der
      veröffentlichte, fällt die Zelle weg (keine Änderung). Hat der Monat danach keine Zelle, fällt auch entwuerfe[ym].
+   - folge: true (statt wert, Review W10 M-9): zurück zur Schichtfolge — die Zelle trägt wert null und entfernt die
+     veröffentlichte Abweichung mit der Veröffentlichung; ohne veröffentlichte Abweichung fällt die Zelle weg.
    - `basis` setzt der Server: der veröffentlichte Wert, aufgelöst auf dem vollen, frisch gelesenen Stand (Review W6b
      I-3); bei erneutem Setzen der heutige veröffentlichte Wert. `von` aus der Sitzung, nur eine aktive Person des
      Betriebs (I-1); `herkunft` "mensch", `am` vom Server. Ein Client setzt keines dieser Felder.
@@ -42,14 +44,14 @@ export const ENTWURF_SCHREIBEN_STATUS = Object.freeze({
   "bestand-grenze": 422, "schreiben-unklar": 500, "einrichtung-fehlt": 503,
 });
 /** Höchstens so viele Zellen je Anfrage. */
-export const ZELLEN_JE_ANFRAGE = 200;
+export const ZELLEN_JE_ANFRAGE = 5000;   // Review W10 L-18: ein Monat in einem Stück (kein halber Entwurf)
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const MONAT = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const KENNUNG = /^[A-Za-z0-9_.-]{1,64}$/;
 const RUMPF_FELDER = ["ym", "basisVersion", "marke", "zellen"];
-const ZELLE_FELDER = ["person", "tag", "wert"];
+const ZELLE_FELDER = ["person", "tag", "wert", "folge"];
 const nein = (code, mehr = {}) => ({ status: ENTWURF_SCHREIBEN_STATUS[code], daten: { ok: false, code, ...mehr } });
 const letzterTag = (ym) => { const [y, mo] = ym.split("-").map(Number); return `${ym}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, "0")}`; };
 const tagDes = (k) => String(k).split("|")[1] || "";
@@ -80,7 +82,7 @@ function rumpfOk(r) {
   if (!Array.isArray(r.zellen) || r.zellen.length < 1 || r.zellen.length > ZELLEN_JE_ANFRAGE) return false;
   return r.zellen.every((z) => istObjekt(z) && Object.keys(z).every((k) => ZELLE_FELDER.includes(k))
     && typeof z.person === "string" && KENNUNG.test(z.person) && typeof z.tag === "string" && TAG.test(z.tag)
-    && (z.wert === null || typeof z.wert === "string"));
+    && (z.folge === true ? !("wert" in z) : !("folge" in z) && (z.wert === null || typeof z.wert === "string")));
 }
 
 /** Entwurf-Metadaten der Monate `monate` an die Zellen angleichen: ohne Zelle kein Entwurf, sonst Hash nachgeführt. */
@@ -243,8 +245,16 @@ function berechnen(m, r, { sitzung, heute, am }, an) {
     const p = personen.get(z.person);
     const k = `${z.person}|${z.tag}`;
     if (!p || p.anonym === true || typeof veroeffentlicht[k] !== "string") return { absage: nein("anfrage-ungueltig") };
-    if (!(z.wert === null || z.wert === "-" || (z.wert !== "" && dienste.has(z.wert)))) return { absage: nein("anfrage-ungueltig") };
+    if (z.folge !== true && !(z.wert === null || z.wert === "-" || (z.wert !== "" && dienste.has(z.wert)))) return { absage: nein("anfrage-ungueltig") };
     const basis = veroeffentlicht[k];
+    /* Review W10 M-9: folge — zurück zur Schichtfolge: die Zelle entfernt die veröffentlichte Abweichung (wert null);
+       ohne veröffentlichte Abweichung gilt die Folge schon, die Zelle fällt weg. */
+    if (z.folge === true) {
+      if (istObjekt(frisch.abweichungen) && typeof frisch.abweichungen[k] === "string")
+        zellen[k] = { wert: null, basis, herkunft: "mensch", am, von: ich.id };
+      else delete zellen[k];
+      continue;
+    }
     if (z.wert === null || z.wert === basis) delete zellen[k];
     else zellen[k] = { wert: z.wert, basis, herkunft: "mensch", am, von: ich.id };
   }

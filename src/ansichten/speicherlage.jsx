@@ -136,6 +136,15 @@ export const SPEICHERLAGE = {
       + "Datei sichern.",
     verwerfen: true,
   },
+  /* W1-Livelauf 2026-12-03: 403 UEBERGABE_UNVERAENDERLICH / DIENSTBUCH_… — der Eintrag ist fest (E-11, M-8), nicht die Rolle. */
+  eintragFest: {
+    titel: "Ein abgeschlossener Eintrag lässt sich nicht ändern — die Änderung ist nicht gespeichert",
+    text: "Abgeschlossene Übergaben und Dienstbucheinträge bleiben, wie sie sind; das liegt nicht an deiner Rolle. Eine "
+      + "Übergabe lässt sich ergänzen, ein Dienstbucheintrag berichtigen, und neue Dienstbucheinträge gehen für heute und die "
+      + "letzten 7 Tage. Gespeichert wurde nichts, auch keine andere Änderung seit dem letzten Speichern. Der Grund steht "
+      + "unten. Die nicht gespeicherten Änderungen verwerfen und neu laden; vorher bei Bedarf als Datei sichern.",
+    verwerfen: true,
+  },
   unbekannt: {
     titel: "Die letzten Änderungen sind nicht gespeichert",
     text: "Woran es lag, ist von hier aus nicht zu erkennen. Ein zweiter Versuch ist "

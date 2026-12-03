@@ -9,7 +9,8 @@ import { heute } from "../../lib/datum.js";
 import { fristen as loeschFristen, fristWert } from "../../aufbewahrung.js";
 import { uid } from "../../lib/format.js";
 import { PALETTE } from "../../lib/fachlogik.js";
-import { einheitAm, imDienst } from "../../../server/lib/fachpruefung.mjs";
+import { einheitAm, imDienst, dienstAm } from "../../../server/lib/fachpruefung.mjs";
+import { geteiltAbschaltRueckfrage } from "../../../server/lib/modul-geteilterdienst.mjs";
 import { rotationVerweise } from "../../../server/lib/modul-rotation.mjs";
 import { MATRIX_STD, FESTE_RECHTE } from "../../lib/rollen.js";
 import { nameGueltig } from "../../../server/lib/rollenvergabe.mjs";
@@ -26,6 +27,12 @@ export function aktionenBetrieb(k) {
          übernehmen — Zeitpunkte setzt nur der Server (bestaetigtAm der Mitbestimmung, eingeschaltetAm, geaendertAm). Ohne das stand bis
          zum Neuladen „ohne Bestätigung der Mitbestimmung — wirkt nicht“, obwohl der Server das Modul wirken ließ. */
       branchenmoduleSetzen: (v) => {
+        /* W13 M-1 (b): Abschalten der geteilten Dienste — gespeicherte zweite Abschnitte zählen weiter, Ruhezeit und Spanne
+           prüft dann niemand. Die Rückfrage nennt die Zahl der betroffenen künftigen Dienste. */
+        const s0 = ref && ref.current;
+        const m0 = s0 && Array.isArray(s0.mandanten) && s0.session ? s0.mandanten.find((x) => x.id === s0.session.mandantId) : null;
+        const frage = m0 ? geteiltAbschaltRueckfrage(m0, v, heute(), (p, d) => dienstAm(m0, p, d)) : null;
+        if (frage && !window.confirm(frage)) return;
         mUpd((m) => ({ ...m, einstellungen: { ...m.einstellungen, branchenmodule: v } }), null);
         if (typeof serverstandNachladen === "function") nachSpeichernNachladen(serverstandNachladen).catch(() => {});
       },

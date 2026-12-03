@@ -111,6 +111,11 @@ describe("B-H5: gelöschte Abweichung — Teilweg und Voll-PUT gleich", { timeou
     expect(v.status, JSON.stringify(v).slice(0, 300)).toBe(403);
     expect(t.fehler).toBe(v.fehler);
     expect(`${t.text || t.fehler}`).toMatch(/Ruhezeit unter 11 Stunden/);
+    /* W2 Befund 5 / W9-B7: auf beiden Wegen Regel statt Rolle, mit dem betroffenen Eintrag. */
+    for (const r of [t, v]) {
+      expect(r.code).toBe("REGEL_SPERRE");
+      expect(r.ziel).toStrictEqual({ personId: "a1", datum: T2 });
+    }
     expect(nachA.abweichungen[`a1|${T2}`]).toBe("-");
     expect(nachV.abweichungen[`a1|${T2}`]).toBe("-");
   });

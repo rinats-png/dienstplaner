@@ -36,7 +36,7 @@ import { createHash } from "node:crypto";
 import {
   zweifaktorStand, zweifaktorBeginnen, zweifaktorBestaetigenVorpruefen,
   zweifaktorBestaetigen, zweifaktorPruefen, wiederherstellungNeu,
-  zweifaktorWechselBeginnen, zweifaktorWechselBestaetigen, zweifaktorWechselVorpruefen,
+  zweifaktorWechselBeginnen, zweifaktorWechselBestaetigen, zweifaktorWechselVorpruefen, zweifaktorUebergabeNeu,
 } from "./zweifaktor.mjs";
 import { kontoFaktorPflichtVermerken, whCodeImBuch, whCodeVerbrauchVermerken } from "./kontowiderrufbuch.mjs";
 
@@ -73,12 +73,14 @@ export async function kontoFaktorAktiv(store, accountId) {
  * @param {any} store  Ablage „centric"
  * @param {string} accountId
  * `ruecksprungSperre` (BE-2 A1): der gesperrte Platzhalter eines nach einem Rücksprung fehlenden Pflicht-Faktors.
- * @returns {Promise<{aktiv: boolean, ausstehend: boolean, ruecksprungSperre: boolean}>}
+ * `uebergeben` (Entscheidung 4, Option A): offline vom Betreiber übergeben — bis zum Gerätewechsel nur der Wechselweg.
+ * @returns {Promise<{aktiv: boolean, ausstehend: boolean, ruecksprungSperre: boolean, uebergeben: boolean}>}
  */
 export async function kontoFaktorStand(store, accountId) {
   if (!brauchbar(accountId)) throw new Error("kontokennung");
   const s = await zweifaktorStand(store, kontoFaktorId(accountId));
-  return { aktiv: s.aktiv === true, ausstehend: s.ausstehend === true, ruecksprungSperre: s.ruecksprungSperre === true };
+  return { aktiv: s.aktiv === true, ausstehend: s.ausstehend === true, ruecksprungSperre: s.ruecksprungSperre === true,
+    uebergeben: s.uebergeben === true };
 }
 
 /**
@@ -202,4 +204,16 @@ export async function kontoFaktorWechselVorpruefen(store, accountId, code) {
   if (!brauchbar(accountId)) return { ok: false, grund: "kontokennung" };
   const v = await zweifaktorWechselVorpruefen(store, kontoFaktorId(accountId), String(code || ""));
   return v.ok ? { ok: true } : { ok: false, grund: v.fehler || "code" };
+}
+
+/**
+ * Entscheidung (4), Option A: neuen Faktor offline übergeben (zweifaktor.mjs, zweifaktorUebergabeNeu). Kein Eintrag im
+ * Konto-Widerrufbuch nötig: Die Pflicht steht schon dort (BE-2 A1) oder entsteht nicht neu — der Aufrufer verlangt
+ * einen Faktor, der aktiv war oder als Pflicht im Buch steht.
+ * @param {any} store @param {string} accountId @param {string} [konto]  Anzeigename für die App
+ */
+export async function kontoFaktorUebergeben(store, accountId, konto = "Konto") {
+  if (!brauchbar(accountId)) return { ok: false, grund: "kontokennung" };
+  const r = await zweifaktorUebergabeNeu(store, kontoFaktorId(accountId), konto);
+  return r.ok ? r : { ok: false, grund: ("fehler" in r && r.fehler) || "abgelehnt" };
 }

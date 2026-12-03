@@ -15,16 +15,24 @@
    Dienstart und Einheit.
    ========================================================================== */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterAll } from "vitest";
 import { appQuelle } from "./app-quelle.js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
+import { bestandFuerRolle, zusammenfuehren, fehlendeFelderAusGespeichert } from "../server/lib/rechte.mjs";
 import { pruefeGestalt, uebergabenAngleichen } from "../server/lib/gestalt.mjs";
 import { betriebWiederherstellen } from "../server/lib/sicherungen.mjs";
 import { teileAnwenden, teileVersionen } from "../server/lib/teilweg.mjs";
 
 const D = "2026-10-15";
+/* QS-2/QS-4: Das Dienstbuchfenster (M-8: heute bis 7 Tage zurück) hängt am heutigen Tag — feste Uhr für die ganze Datei,
+   gesetzt vor H (Modulebene); der Server rechnet im selben Prozess mit derselben Uhr. */
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(new Date("2026-12-03T10:00:00Z"));
+afterAll(() => { vi.useRealTimers(); });
+/* M-8: neue Dienstbucheinträge im Vollweg nur von heute bis 7 Tage zurück (Europe/Berlin). */
+const tagBerlin = (minus = 0) => new Date(Date.now() - minus * 864e5).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+const H = tagBerlin();
 const person = (id, rolle, einheit) => ({ id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: einheit,
   zugehoerigkeit: [{ ab: "2020-01-01", einheitId: einheit }] });
 const db = (id, einheitId) => ({ id, datum: D, art: "hinweis", text: `DB-${id}`, zeit: "07:00", durch: "Planung",
@@ -103,11 +111,27 @@ describe("Sicht", () => {
 describe("Dienstbuch schreiben", () => {
   it("SV: neuer Eintrag — Einheit, Autor und Zeit vom Server, fremde einheitId aus dem Client zählt nicht", () => {
     const { e, m } = schreibe(SUB, (mm) => {
-      mm.dienstbuch.unshift({ id: "db-neu", datum: D, art: "vorkommnis", text: "Sturz im Flur", einheitId: "eB", vonId: "b1", durch: "Fremd", zeit: "99:99" });
+      mm.dienstbuch.unshift({ id: "db-neu", datum: H, art: "vorkommnis", text: "Sturz im Flur", einheitId: "eB", vonId: "b1", durch: "Fremd", zeit: "99:99" });
     });
     expect(e.verweigert).toBeFalsy();
     expect(finde(m.dienstbuch, "db-neu")).toMatchObject({ einheitId: "eA", vonId: "s1", durch: "Vs1 Ns1", art: "vorkommnis", text: "Sturz im Flur" });
     expect(finde(m.dienstbuch, "db-neu").zeit).not.toBe("99:99");
+  });
+  it("L-21 (W10): SV — dasselbe Datumsfenster wie im Vollweg (heute bis 7 Tage zurück)", () => {
+    const neu = (datum) => schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ id: "db-neu", datum, art: "hinweis", text: "t" }); }).e.verweigert;
+    expect(neu(H)).toBeFalsy();
+    expect(neu(tagBerlin(7))).toBeFalsy();
+    expect(neu(tagBerlin(8))).toBeTruthy();
+    expect(neu(tagBerlin(-1))).toBeTruthy();
+    expect(neu(D)).toBeTruthy();
+  });
+  it("SV: Berichtigung nur mit Bezug auf einen Eintrag der eigenen Einheit", () => {
+    const ber = (bezug) => schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ id: "db-ber", datum: H, art: "berichtigung", bezug, text: "t" }); });
+    const r = ber("db-A");
+    expect(r.e.verweigert).toBeFalsy();
+    expect(finde(r.m.dienstbuch, "db-ber")).toMatchObject({ bezug: "db-A", einheitId: "eA", vonId: "s1" });
+    expect(ber("db-B").e.verweigert).toBeTruthy();
+    expect(ber(undefined).e.verweigert).toBeTruthy();
   });
   it("SV: ungültige Einträge (Art, leerer Text, Tag): abgewiesen", () => {
     for (const x of [{ art: "frei" }, { text: " " }, { datum: "morgen" }])
@@ -128,12 +152,12 @@ describe("Dienstbuch schreiben", () => {
     expect(schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ id: "db-x", datum: D, art: "hinweis", text: "t" }); }, g).e.verweigert).toBeTruthy();
   });
   it("Planung: Einheit B oder betriebsweit — unbekannte Einheit abgewiesen; vonId vom Server", () => {
-    const b = schreibe(PL, (mm) => { mm.dienstbuch.unshift({ id: "db-pl", datum: D, art: "hinweis", text: "t", einheitId: "eB", vonId: "s1" }); });
+    const b = schreibe(PL, (mm) => { mm.dienstbuch.unshift({ id: "db-pl", datum: H, art: "hinweis", text: "t", einheitId: "eB", vonId: "s1" }); });
     expect(b.e.verweigert).toBeFalsy();
     expect(finde(b.m.dienstbuch, "db-pl")).toMatchObject({ einheitId: "eB", vonId: "pl" });
-    const n = schreibe(LT, (mm) => { mm.dienstbuch.unshift({ id: "db-lt", datum: D, art: "hinweis", text: "t", einheitId: null }); });
+    const n = schreibe(LT, (mm) => { mm.dienstbuch.unshift({ id: "db-lt", datum: H, art: "hinweis", text: "t", einheitId: null }); });
     expect(finde(n.m.dienstbuch, "db-lt").einheitId).toBeNull();
-    expect(schreibe(PL, (mm) => { mm.dienstbuch.unshift({ id: "db-x", datum: D, art: "hinweis", text: "t", einheitId: "eX" }); }).e.verweigert).toBeTruthy();
+    expect(schreibe(PL, (mm) => { mm.dienstbuch.unshift({ id: "db-x", datum: H, art: "hinweis", text: "t", einheitId: "eX" }); }).e.verweigert).toBeTruthy();
     expect(schreibe(PL, (mm) => { finde(mm.dienstbuch, "db-L").einheitId = "eFremd"; }).e.verweigert).toBeTruthy();
   });
 });
@@ -189,7 +213,7 @@ describe("Rundweg", () => {
     expect(m.uebergaben).toEqual(roh().uebergaben);
   });
   it("nach neuem eigenem Eintrag: alles Verborgene unverändert", () => {
-    const { m } = schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ id: "db-neu", datum: D, art: "hinweis", text: "t" }); });
+    const { m } = schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ id: "db-neu", datum: H, art: "hinweis", text: "t" }); });
     expect(m.dienstbuch.slice(1)).toEqual(roh().dienstbuch);
   });
 });
@@ -277,7 +301,7 @@ describe("E-11: Übergaben unveränderlich", () => {
     gelesen.mandanten[0].uebergaben = gelesen.mandanten[0].uebergaben.filter((u) => u.id !== "u-B");
     const e = zusammenfuehren(bestand(), gelesen, LT, { loeschlauf: true });
     expect(e.verweigert).toBeFalsy();
-    expect(ids(e.mandanten[0].uebergaben)).not.toContain("u-B");
+    expect(ids(e.mandanten[0].uebergaben)).not.toContain("u-B"); // kollision-ok: fester Wert, Vergleich je Element einer Kennungsliste (keine Teilzeichenkette)
   });
   it("Teilweg: dasselbe wie der Voll-PUT", () => {
     const g = bestand();
@@ -332,6 +356,19 @@ describe("E-11: Übergaben unveränderlich", () => {
       for (const f of felder) expect(alle.m[f], `${s.rolle} alle: ${f}`).toEqual(g.mandanten[0][f]);
     }
   });
+  /* W13 zu aebd42e8: Ein gespeichertes Alt-moduldatenAusnahme darf H-2 nicht zurückkopieren — es gälte sonst wieder als
+     Angabe der Anfrage (jedes volle Speichern in solchen Räumen 403). Die Angabe gilt nur aus der rohen Übermittlung. */
+  it("H-2: moduldatenAusnahme kommt nie aus dem gespeicherten Stand", () => {
+    const alt = { id: "m1", name: "Haus", moduldatenAusnahme: { modul: "posten", grund: "alt" }, abweichungen: { x: 1 } };
+    const aus = fehlendeFelderAusGespeichert(alt, { id: "m1" });
+    expect(aus).toEqual({ id: "m1", name: "Haus", abweichungen: { x: 1 } });
+    expect(Object.keys(aus)).not.toContain("moduldatenAusnahme");
+    const mit = fehlendeFelderAusGespeichert(alt, { id: "m1", moduldatenAusnahme: { modul: "anlagen" } });
+    expect(mit.moduldatenAusnahme).toEqual({ modul: "anlagen" });
+    /* Nur das ausgenommene Feld fehlt: nichts zu ergänzen, die Übermittlung bleibt, wie sie ist. */
+    const nur = { id: "m1", name: "Haus", abweichungen: { x: 1 } };
+    expect(fehlendeFelderAusGespeichert(alt, nur)).toBe(nur);
+  });
   it("H-2: ausdrückliches Leeren wirkt weiter, wo es erlaubt ist; die wachsenden Felder bleiben streng", () => {
     const g = vollerBetrieb();
     const ab = schreibe(PL, (mm) => { mm.abweichungen = {}; }, JSON.parse(JSON.stringify(g)));
@@ -366,3 +403,170 @@ describe("E-11: Übergaben unveränderlich", () => {
     }
   });
 });
+
+/* M-8 (Review W10, Entscheidung Koordinator 2026-12-03): Das Dienstbuch ist auf dem Vollweg append-only — nach dem Muster
+   uebergabenVoll. Bestehende Einträge bleiben byte-gleich; Korrekturen nur als angehängte „Berichtigung“ mit Bezug;
+   durch, vonId und zeit vom Server (ohne Person neutral die Rolle, wie L-15); Datum von heute bis 7 Tage zurück;
+   Entfernen nur im Löschlauf (und im Datenschutzlauf, eigener Weg). */
+describe("M-8: Dienstbuch append-only auf dem Vollweg", () => {
+  const ROLLEN = [[PL, "Vpl Npl", "pl"], [LT, "Vl1 Nl1", "l1"], [KD, "Kundenrolle", null]];
+  it("bestehende Einträge ändern oder entfernen: je Rolle abgewiesen, gespeichert bleibt alles byte-gleich", () => {
+    for (const [s] of ROLLEN) {
+      for (const f of [(mm) => { finde(mm.dienstbuch, "db-B").text = "anders"; },
+        (mm) => { finde(mm.dienstbuch, "db-N").durch = "Gefälscht"; },
+        (mm) => { finde(mm.dienstbuch, "db-A").datum = "2026-10-01"; },
+        (mm) => { mm.dienstbuch = mm.dienstbuch.filter((x) => x.id !== "db-B"); },
+        (mm) => { mm.dienstbuch = mm.dienstbuch.filter((x) => x.id !== "db-L"); },
+        (mm) => { mm.dienstbuch = []; },
+        (mm) => { mm.dienstbuch = {}; }]) {
+        const r = schreibe(s, f);
+        expect(r.e.verweigert, `${s.rolle} ${f}`).toMatch(/Dienstbuch/);
+      }
+    }
+  });
+  it("neuer Eintrag: durch, vonId und zeit setzt der Server (Kundenrolle ohne Person: Rolle, nie vonId des Absenders)", () => {
+    for (const [s, name, von] of ROLLEN) {
+      const r = schreibe(s, (mm) => { mm.dienstbuch.unshift({ id: "db-neu", datum: H, art: "vorkommnis", text: "Sturz",
+        einheitId: "eA", durch: "Gefälscht", vonId: "a1", zeit: "99:99", extra: "x" }); });
+      expect(r.e.verweigert, s.rolle).toBeFalsy();
+      const e = finde(r.m.dienstbuch, "db-neu");
+      expect(e, s.rolle).toMatchObject({ datum: H, art: "vorkommnis", text: "Sturz", einheitId: "eA", durch: name, vonId: von });
+      expect(e.zeit, s.rolle).toMatch(/^\d{2}:\d{2}$/);
+      expect(e.zeit).not.toBe("99:99");
+      expect(e.extra).toBeUndefined();
+      expect(r.m.dienstbuch.slice(1), s.rolle).toEqual(roh().dienstbuch);
+    }
+  });
+  it("Datum nur von heute bis 7 Tage zurück; Art und Text geprüft", () => {
+    for (const [s] of ROLLEN) {
+      const neu = (x) => schreibe(s, (mm) => { mm.dienstbuch.unshift({ id: "db-neu", art: "hinweis", text: "t", datum: H, ...x }); }).e.verweigert;
+      expect(neu({ datum: tagBerlin(7) }), s.rolle).toBeFalsy();
+      expect(neu({ datum: tagBerlin(8) }), s.rolle).toMatch(/Dienstbuch/);
+      expect(neu({ datum: tagBerlin(-1) }), s.rolle).toMatch(/Dienstbuch/);
+      expect(neu({ datum: "gestern" }), s.rolle).toMatch(/Dienstbuch/);
+      expect(neu({ art: "erfunden" }), s.rolle).toMatch(/Dienstbuch/);
+      expect(neu({ text: "  " }), s.rolle).toMatch(/Dienstbuch/);
+    }
+  });
+  it("Berichtigung: angehängt mit Bezug auf einen bestehenden Eintrag; das Original bleibt", () => {
+    for (const [s, name] of ROLLEN) {
+      const r = schreibe(s, (mm) => { mm.dienstbuch.unshift({ id: "db-ber", datum: H, art: "berichtigung", bezug: "db-B",
+        text: "Richtig ist: Flur 2", einheitId: "eB" }); });
+      expect(r.e.verweigert, s.rolle).toBeFalsy();
+      expect(finde(r.m.dienstbuch, "db-ber"), s.rolle).toMatchObject({ art: "berichtigung", bezug: "db-B", durch: name });
+      expect(finde(r.m.dienstbuch, "db-B")).toEqual(finde(roh().dienstbuch, "db-B"));
+      const ohneBezug = schreibe(s, (mm) => { mm.dienstbuch.unshift({ id: "db-ber", datum: H, art: "berichtigung", text: "t" }); });
+      expect(ohneBezug.e.verweigert, s.rolle).toMatch(/Dienstbuch/);
+      const fremd = schreibe(s, (mm) => { mm.dienstbuch.unshift({ id: "db-ber", datum: H, art: "berichtigung", bezug: "db-gibtsnicht", text: "t" }); });
+      expect(fremd.e.verweigert, s.rolle).toMatch(/Dienstbuch/);
+    }
+  });
+  it("ein früherer Stand („Rückgängig“) ohne den neuesten Eintrag wird abgewiesen", () => {
+    const g = bestand();
+    const r = schreibe(PL, (mm) => { mm.dienstbuch = mm.dienstbuch.slice(1); }, g);
+    expect(r.e.verweigert).toMatch(/Dienstbuch/);
+  });
+  it("Oberfläche: „Berichtigen“ je Eintrag, Berichtigung unter dem Original; Rückgängig endet nach einem Eintrag", async () => {
+    const { createElement: h } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { Dienstbuch } = await import("../src/ansichten/dienstbuch.jsx");
+    const { uebergabenGeaendert } = await import("../src/app/aktionen/stammdaten.js");
+    const m = { ...roh(), dienstbuch: [{ id: "db-ber", datum: H, art: "berichtigung", bezug: "db-A", text: "Richtig: Flur 2", zeit: "10:00", durch: "Planung" },
+      { ...db("db-A", "eA"), datum: H }] };
+    const p = m.personen.find((x) => x.id === "pl");
+    const html = renderToStaticMarkup(h(Dienstbuch, { sitz: { rolle: "planer", mandant: m, person: p }, akt: {} }));
+    expect(html).toContain("Berichtigen");
+    expect(html).toContain("Berichtigt ");
+    expect(html).toContain("Richtig: Flur 2");
+    const vorher = { mandanten: [m] };
+    expect(uebergabenGeaendert(vorher, { mandanten: [{ ...m, dienstbuch: [...m.dienstbuch] }] })).toBe(true);
+    expect(uebergabenGeaendert(vorher, { mandanten: [{ ...m, name: "x" }] })).toBe(false);
+    const quelle = await readFile(path.resolve("src/ansichten/dienstbuch.jsx"), "utf8");
+    expect(quelle).toMatch(/akt\.dienstbuchEintrag\(heute\(\), "berichtigung", text, [^)]*, bezug\.id\)/);
+  });
+  it("M-8b Wiederherstellen: das Dienstbuch bleibt, wie es heute ist (neuer Eintrag bleibt, geänderter unverändert, gelöschter kommt nicht zurück)", () => {
+    const jetzt = bestand();
+    const mj = jetzt.mandanten[0];
+    mj.dienstbuch.unshift({ ...db("db-neu", "eA"), datum: H }, { id: "db-ber", datum: H, art: "berichtigung", bezug: "db-A", text: "b", zeit: "10:00", durch: "Planung" });
+    const sicherung = bestand();
+    const ms = sicherung.mandanten[0];
+    finde(ms.dienstbuch, "db-A").text = "aus der Sicherung";
+    ms.dienstbuch.push({ ...db("db-geloescht", "eB") });               // im Löschlauf entfernt: kommt nicht zurück
+    const w = betriebWiederherstellen(jetzt, sicherung, LT, { marke: "t1", datenschutz: "aus" });
+    expect(w.verweigert).toBeFalsy();
+    expect(w.bestand.mandanten[0].dienstbuch).toEqual(mj.dienstbuch);
+    delete mj.dienstbuch;
+    expect("dienstbuch" in betriebWiederherstellen(jetzt, sicherung, LT, { marke: "t2", datenschutz: "aus" }).bestand.mandanten[0]).toBe(false);
+  });
+  it("Ausnahme Löschlauf: entfernt Einträge nach Frist", () => {
+    const g = bestand();
+    const gelesen = JSON.parse(JSON.stringify(bestandFuerRolle(g, LT)));
+    gelesen.mandanten[0].dienstbuch = gelesen.mandanten[0].dienstbuch.filter((x) => x.id !== "db-B");
+    const l = zusammenfuehren(JSON.parse(JSON.stringify(g)), gelesen, LT, { loeschlauf: true });
+    expect(l.verweigert).toBeFalsy();
+    expect(ids(l.mandanten[0].dienstbuch)).not.toContain("db-B");
+  });
+});
+
+/* W1-Livelauf 2026-12-03 (wie W2-Befund 5): Die Absage für eine abgeschlossene Übergabe (E-11) und für das Dienstbuch
+   (M-8) trug `fehler` „Keine Schreibberechtigung.“ — die Oberfläche zeigte einen Rechtefehler. Jetzt ein eigener Code. */
+describe("Eigener Code für feste Einträge statt Rechtefehler", () => {
+  it("Server: UEBERGABE_UNVERAENDERLICH, DIENSTBUCH_UNVERAENDERLICH, DIENSTBUCH_EINTRAG_UNGUELTIG mit eigenem `fehler`", async () => {
+    const { EINTRAG_FEST_CODES, eintragFestFehler } = await import("../server/lib/regelwerk.mjs");
+    const ue1 = schreibe(PL, (mm) => { finde(mm.uebergaben, "u-A").lage = "anders"; }).e;
+    expect(ue1.code).toBe("UEBERGABE_UNVERAENDERLICH");
+    const db1 = schreibe(LT, (mm) => { finde(mm.dienstbuch, "db-B").text = "anders"; }).e;
+    expect(db1.code).toBe("DIENSTBUCH_UNVERAENDERLICH");
+    const db2 = schreibe(KD, (mm) => { mm.dienstbuch.unshift({ id: "x", datum: tagBerlin(9), art: "hinweis", text: "t" }); }).e;
+    expect(db2.code).toBe("DIENSTBUCH_EINTRAG_UNGUELTIG");
+    const sv = schreibe(SUB, (mm) => { finde(mm.uebergaben, "u-A").lage = "anders"; }).e;
+    expect(sv.code).toBe("UEBERGABE_UNVERAENDERLICH");
+    for (const c of ["UEBERGABE_UNVERAENDERLICH", "DIENSTBUCH_UNVERAENDERLICH", "DIENSTBUCH_EINTRAG_UNGUELTIG"]) {
+      expect(eintragFestFehler(c)).toBe(EINTRAG_FEST_CODES[c]);
+      expect(eintragFestFehler(c)).not.toMatch(/Schreibberechtigung/);
+    }
+    expect(eintragFestFehler("constructor")).toBeNull();
+    const q = await readFile(path.resolve("server/funktionen/daten.mjs"), "utf8");
+    expect(q).toMatch(/eintragFestFehler\(zuSchreiben\.code\) \|\| "Keine Schreibberechtigung\."/);
+  });
+  it("I-1 (W14): auch auf dem SV-Weg tragen Dienstbuch-Absagen die festen Codes (nicht „keinRecht“)", async () => {
+    const { DIENSTBUCH_UNVERAENDERLICH } = await import("../server/lib/rechte.mjs");
+    const geaendert = schreibe(SUB, (mm) => { finde(mm.dienstbuch, "db-A").text = "anders"; }).e;
+    expect(geaendert.code).toBe("DIENSTBUCH_UNVERAENDERLICH");
+    expect(geaendert.verweigert).toBe(DIENSTBUCH_UNVERAENDERLICH);
+    const geloescht = schreibe(SUB, (mm) => { mm.dienstbuch = mm.dienstbuch.filter((x) => x.id !== "db-A"); }).e;
+    expect(geloescht.code).toBe("DIENSTBUCH_UNVERAENDERLICH");
+    const alt = schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ id: "db-neu", datum: tagBerlin(8), art: "hinweis", text: "t" }); }).e;
+    expect(alt.code).toBe("DIENSTBUCH_EINTRAG_UNGUELTIG");
+    const fremd = schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ id: "db-ber", datum: H, art: "berichtigung", bezug: "db-B", text: "t" }); }).e;
+    expect(fremd.code).toBe("DIENSTBUCH_EINTRAG_UNGUELTIG");
+  });
+  it("Oberfläche: Lage „eintragFest“ statt „keinRecht“; ohne Code bleibt es „keinRecht“", async () => {
+    const SP = await import("../src/speicher.js");
+    const L = await import("../src/ansichten/speicherlage.jsx");
+    const lageZu = async (status, d) => {
+      const vorher = globalThis.fetch;
+      globalThis.fetch = async () => ({ status, headers: { get: () => null }, json: async () => d });
+      try {
+        let lage = null;
+        await SP.schreib({ version: 9, mandanten: [] }, { durch: "Test", sofort: true, onFehler: (l) => { lage = l; } });
+        return lage;
+      } finally { SP.ausstehendVerwerfen(); globalThis.fetch = vorher; }
+    };
+    const t = "Dienstbucheinträge sind unveränderlich. Eine Korrektur geht nur als angehängte Berichtigung.";
+    const a = await lageZu(403, { fehler: "Dienstbucheinträge sind unveränderlich.", code: "DIENSTBUCH_UNVERAENDERLICH", text: t });
+    expect(a.art).toBe("eintragFest");
+    expect(a.text).toBe(t);
+    expect((await lageZu(403, { fehler: "x", code: "UEBERGABE_UNVERAENDERLICH", text: "y" })).art).toBe("eintragFest");
+    expect((await lageZu(403, { fehler: "Keine Schreibberechtigung.", text: t })).art).toBe("keinRecht");
+    expect(L.SPEICHERLAGE.eintragFest).toMatchObject({ verwerfen: true });
+    const { createElement: h } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const html = renderToStaticMarkup(h(L.NichtGespeichert, { lage: { art: "eintragFest", text: t, status: 403, zeit: "2026-12-03T10:00:00Z" },
+      melde: () => {}, aufGeloest: () => {} }));
+    expect(html).toContain("Ein abgeschlossener Eintrag lässt sich nicht ändern");
+    expect(html).not.toMatch(/mit deiner Rolle nicht zulässig/);
+    expect(html).toContain(t);
+  });
+});
+

@@ -159,3 +159,13 @@ node werkzeug/zweifaktor-bereitschaft.mjs --sicherung <Ordner>        # oder: --
 - `kunde` ist keine Mitgliedschaftsrolle. Kunden kommen nur über Zugangscodes und sind dort abgedeckt.
 - Bei einem Rücksprung der Ablage lebt nach einem Gerätewechsel das alte Gerät wieder auf. Das gilt genauso für `wiederherstellung-neu`. Die Pflicht
   selbst bleibt bestehen (BE-2 A1, Konto-Widerrufbuch). Ein Restrisiko wie E7-1.
+
+## Verlust von Gerät und Codes am Konto (Entscheidung 4, Option A, 2026-12-03)
+
+`werkzeug/kontofaktor-uebergeben.mjs` (Server gestoppt, `--ja`): schreibt einen neuen **aktiven** Faktor mit neuer
+Generation und neuen Wiederherstellungscodes, markiert `uebergeben`; alle Sitzungen enden, die Epoche steigt. Das
+Konto-Widerrufbuch bleibt unberührt (BE-2 A1). Solange `uebergeben`: Anmeldung 403 `zweifaktor: "wechseln"` ohne
+Sitzung, keine anderen Faktor-Aktionen außer `wechsel-beginnen`/`wechsel-bestaetigen`; der Wechsel entfernt die
+Markierung. Ablauf mit Identitätsprüfung und persönlicher Übergabe: BETRIEBSHANDBUCH §5.1, INCIDENT-RUNBOOK §13.
+Prüfung: `e16-zweifaktor-pflicht.test.js` „Offline-Übergabe“.
+

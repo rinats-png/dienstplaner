@@ -155,6 +155,8 @@ export function Einladungen({ sitz, api = SP }) {
     try { setListe(await api.einladungenListe()); } catch { /* die Liste ist Komfort */ }
   };
   useEffect(() => { if (personen.length) laden(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  /* Review W14 L-3: Der Faktorcode steht nur, solange die Maske offen ist und dieselbe Person gewählt bleibt. */
+  useEffect(() => () => setFaktorcode(null), []);
 
   if (!personen.length) return null;
 
@@ -191,7 +193,7 @@ export function Einladungen({ sitz, api = SP }) {
         Link) und bekommt dabei ihren persönlichen Zugangscode — mit der Rolle, die in der Personalliste steht.
         Die Einladung gilt sieben Tage und genau einmal. Wer sie hat, kann sie einlösen: nur der Person selbst geben.</p>
       <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "center" }}>
-        <Sel value={wahl} onChange={(e) => setWahl(e.target.value)} aria-label="Person für die Einladung">
+        <Sel value={wahl} onChange={(e) => { setWahl(e.target.value); setFaktorcode(null); }} aria-label="Person für die Einladung">
           <option value="">Person wählen …</option>
           {personen.map((p) => (
             <option key={p.id} value={p.id}>{personName(p)} · {ROLLENBEZEICHNUNG[p.rolle] || p.rolle}</option>))}
@@ -224,13 +226,13 @@ export function Einladungen({ sitz, api = SP }) {
             Gültig bis {bisText(ergebnis.bis)}. Nur an diese Person weitergeben — sie erscheint hier nur jetzt.
             Eine neue Einladung für dieselbe Person macht diese ungültig.</div>
         </div>)}
-      {faktorcode && <FaktorcodeErgebnis ergebnis={faktorcode} />}
+      {faktorcode && <FaktorcodeErgebnis ergebnis={faktorcode} onVerbergen={() => setFaktorcode(null)} />}
       {liste && <EinladungsListe liste={liste.einladungen} neu={liste.neuEingeloest} onWiderrufen={widerrufen} laeuft={laeuft} />}
     </Card>);
 }
 
 /** E-16: der ausgestellte Ersteinrichtungscode — genau jetzt, danach nie wieder. Ohne eigene Form (kein Radius). */
-export function FaktorcodeErgebnis({ ergebnis }) {
+export function FaktorcodeErgebnis({ ergebnis, onVerbergen }) {
   return (
     <div role="status" data-faktorcode="" style={{ marginTop: 14 }}>
       <Lab>Code für den zweiten Faktor · {ergebnis.person && ergebnis.person.name} · {ROLLENBEZEICHNUNG[ergebnis.rolle] || ergebnis.rolle}</Lab>
@@ -240,6 +242,7 @@ export function FaktorcodeErgebnis({ ergebnis }) {
         Gültig bis {bisText(ergebnis.bis)}, nur zusammen mit Adresse und Passwort des Kontos. Nur an diese Person
         weitergeben — der Code erscheint hier nur jetzt. Ein neuer Code macht diesen ungültig; die Person bekommt eine
         Nachricht an ihre bestätigte Adresse.</div>
+      {onVerbergen && <Btn size="sm" onClick={onVerbergen} data-faktorcode-verbergen="" style={{ marginTop: 8 }}>Code verbergen</Btn>}
     </div>);
 }
 

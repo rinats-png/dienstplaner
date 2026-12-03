@@ -74,6 +74,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/testraum.mjs (ja)"
     },
+    "CENTRIC_PROBECONTAINER": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/gesund.mjs (ja; nur Kennung für werkzeug/mailprobe-funktionen.py, nie in der Produktion)"
+    },
     "CENTRIC_ZUSTELL_SPERREN_AUFHEBEN": {
       "klasse": "schalter-aus",
       "quelle": "server.mjs (ja, einmalig)"

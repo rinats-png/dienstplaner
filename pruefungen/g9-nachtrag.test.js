@@ -396,10 +396,12 @@ describe("F2: Werbung folgt dem Zustand — kein „enthalten“ unter Zustand 5
   it("Selbststart-Texte: Pflege und Klinik bewerben nur Nutzbares, Geplantes steht „in Vorbereitung“", () => {
     const zeilen = quelle("../src/main.jsx").split("\n").filter((z) => /^\s*\["(sicherheit|pflege|klinik|industrie|sonstige)", "/.test(z));
     const pflege = zeilen.find((z) => /"pflege"/.test(z));
-    expect(pflege).toMatch(/Wohnbereichsplanung in Vorbereitung/);
+    /* E-6 E6-2: Bereichsplanung ist technisch fertig (Pilot) — nicht mehr „in Vorbereitung“. */
+    expect(pflege).toMatch(/Bereichsplanung/);
+    expect(pflege).not.toMatch(/in Vorbereitung/);
     expect(pflege).not.toMatch(/Wohnbereiche"/);
     expect(pflege).toMatch(/Fachkraftquote/);
-    expect(zeilen.find((z) => /"klinik"/.test(z))).toMatch(/Bereitschaft, Rufbereitschaft, geteilte Dienste in Vorbereitung/);
+    expect(zeilen.find((z) => /"klinik"/.test(z))).toMatch(/Bereitschaft und Rufbereitschaft, geteilte Dienste, .* im Pilot nach Freischaltung/);
   });
 });
 

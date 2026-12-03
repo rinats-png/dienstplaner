@@ -142,3 +142,48 @@ describe("3. Einrichtungsweg bei zweifaktor: \"einrichten\"", () => {
     expect(neu).toContain('setStand({ art: "maske" })');
   });
 });
+
+describe("4. Übergebener Faktor (Entscheidung 4, Option A): Anmeldung führt direkt zum Gerätewechsel", () => {
+  it("die Antwort zweifaktor: \"wechseln\" kommt an (anmelden)", async () => {
+    const a = attrappe(403, { ok: false, fehler: "zweifaktor", zweifaktor: "wechseln", hinweis: "Bitte wechseln." });
+    const e = await K.anmelden("e@x.example", "pw", "123456", a.f).catch((x) => x);
+    expect([e.status, e.zweifaktor, e.message]).toEqual([403, "wechseln", "Bitte wechseln."]);
+  });
+
+  it("Quelltext: „wechseln“ öffnet den Gerätewechsel ohne Sitzung, mit der Adresse aus der Maske", () => {
+    const q = lies("src/konto.jsx");
+    expect(q).toContain('if (x.zweifaktor === "wechseln") setWechselPflicht(true);');
+    expect(q).toMatch(/wechselPflicht && <GeraetWechseln F=\{F\} api=\{api\} email=\{email\.trim\(\)\} offenVorgabe/);
+    const teil = q.slice(q.indexOf("export function GeraetWechseln"));
+    expect(teil).toMatch(/nächsten Code/);
+  });
+});
+
+describe("Review W14 zu dbc39e5a: L-3 Faktorcode nicht stehen lassen, L-4 Wechsel gilt trotz Sitzungsfehler", () => {
+  it("L-3: „Code verbergen“ am Ergebnis; Personenwechsel leert den Code (Zustand nur in der Maske)", () => {
+    const html = renderToStaticMarkup(h(V.FaktorcodeErgebnis, { ergebnis: { code: "ABCD-EFGH-JKLM", bis: 1,
+      person: { name: "Paul Plan" }, rolle: "planer" }, onVerbergen: () => {} }));
+    expect(html).toContain("Code verbergen");
+    expect(html).toContain("data-faktorcode-verbergen");
+    const q = lies("src/ansichten/einladungen.jsx");
+    expect(q).toContain("onChange={(e) => { setWahl(e.target.value); setFaktorcode(null); }}");
+    expect(q).toContain("<FaktorcodeErgebnis ergebnis={faktorcode} onVerbergen={() => setFaktorcode(null)} />");
+    expect(q).toContain("useEffect(() => () => setFaktorcode(null), [])");
+  });
+
+  it("L-4: Antwort trägt `gewechselt`, wenn der Wechsel galt, aber Sitzungen/Epoche scheiterten", async () => {
+    const a = attrappe(503, { ok: false, fehler: "nicht-moeglich", zweifaktor: "nicht-pruefbar", gewechselt: true, hinweis: "x" });
+    const e = await K.faktorWechselBestaetigen("e@x.example", "pw", "123456", a.f).catch((x) => x);
+    expect([e.status, e.gewechselt]).toEqual([503, true]);
+    const s = lies("server/funktionen/anmeldung.mjs");
+    expect(s).toMatch(/if \(g === "sitzungen"\)[\s\S]{0,400}gewechselt: true/);
+  });
+
+  it("L-4: die Maske schließt dann direkt mit „Gerät gewechselt; bitte neu anmelden und danach neue Wiederherstellungscodes erzeugen“", () => {
+    const q = lies("src/konto.jsx");
+    const teil = q.slice(q.indexOf("export function GeraetWechseln"));
+    expect(teil).toContain("if (x && x.gewechselt === true) { onFertig(WECHSEL_OHNE_CODES); return; }");
+    expect(q).toContain('const WECHSEL_OHNE_CODES = "Gerät gewechselt; bitte neu anmelden und danach neue Wiederherstellungscodes erzeugen."');
+    expect(q).toMatch(/onFertig=\{\(t\) => faktorFertig\(t \|\|/);
+  });
+});

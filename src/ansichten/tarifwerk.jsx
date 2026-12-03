@@ -38,15 +38,12 @@ export function Tarifwerk({ sitz, akt }) {
     <Card style={{ marginBottom: 16 }}>
       <CardHead right={aktuell
         ? <Lab>{aktuell.name} · Stand {aktuell.stand}</Lab>
-        : <Lab>keines hinterlegt</Lab>}>Tarifwerk</CardHead>
+        : <Lab>keines hinterlegt</Lab>}>
+        {/* Designreferenz 37 (W4-Abgleich, mit W3 abgestimmt): Kopf mit Symbolfeld und Unterzeile, Vorlagen als getönte
+            Zeilen (aktive mit Akzentrand), der Erklärtext als Fußzeile unter der Liste. Inhalt und Aufrufe unverändert. */}
+        <span className="kartenkopf"><span className="symbolfeld klein a3"><Icon n="tarif" size={17} /></span>
+          <span>Tarifwerk<small>bestimmt Zuschläge, Nachtfenster und Urlaub</small></span></span></CardHead>
       <div style={{ padding: 22 }}>
-        <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, margin: "0 0 16px", maxWidth: "72ch" }}>
-          Eine Vorlage setzt Wochenarbeitszeit, Urlaub, Zusatzurlaub, das
-          Nachtfenster und die Zuschlagssätze. Entgelttabellen enthält sie
-          bewusst nicht — CENTRIC gibt Stunden je Zuschlagsart aus, den Betrag
-          rechnet die Lohnstelle. Personal, Dienstarten und Einheiten bleiben
-          unberührt.
-        </p>
 
         {aktuell && (
           <Erklaerkasten style={{ marginBottom: 16 }}>
@@ -57,7 +54,7 @@ export function Tarifwerk({ sitz, akt }) {
 
         <div style={{ display: "grid", gap: 10, marginBottom: 18 }}>
           {vorlagen.map((v) => (
-            <div key={v.id} className="karte"
+            <div key={v.id} className={`tarif-zeile${aktuell && aktuell.id === v.id ? " an" : ""}`}
               style={{ padding: "14px 16px", display: "flex", gap: 14, alignItems: "flex-start",
                 flexWrap: "wrap", boxShadow: "none", borderRadius: "var(--r)",
                 borderColor: gewaehlt === v.id ? C.accent : undefined }}>
@@ -79,8 +76,16 @@ export function Tarifwerk({ sitz, akt }) {
             </div>))}
         </div>
 
+        <p style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.6, margin: "0 0 4px", maxWidth: "72ch" }}>
+          Eine Vorlage setzt Wochenarbeitszeit, Urlaub, Zusatzurlaub, das
+          Nachtfenster und die Zuschlagssätze. Entgelttabellen enthält sie
+          bewusst nicht — CENTRIC gibt Stunden je Zuschlagsart aus, den Betrag
+          rechnet die Lohnstelle. Personal, Dienstarten und Einheiten bleiben
+          unberührt.
+        </p>
+
         {t && vorschau && (
-          <div style={{ borderTop: `1px solid ${C.line}`, paddingTop: 18 }}>
+          <div style={{ borderTop: `1px solid ${C.line}`, paddingTop: 18, marginTop: 18 }}>
             <Lab style={{ marginBottom: 10 }}>
               Was sich ändert · {vorschau.geaendert.length}</Lab>
             {vorschau.geaendert.length === 0

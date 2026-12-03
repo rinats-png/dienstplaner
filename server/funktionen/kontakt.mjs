@@ -129,18 +129,21 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
         hinweis: "Bitte prüfen Sie die markierten Felder." }, 400, origin);
     }
 
-    /* Gesamtgrenze nur für Anfragen, die wirklich versenden würden; erschöpft: neutraler Hinweis mit dem Postfach. */
-    const g = await gesamtGrenze("kontakt");
-    if (!g.frei) {
-      await protokoll("kontakt", k, "gebremst", g.grund);
-      const wartet = Number(g.wartet) || 600;
-      return antwort({ ok: false, fehler: "ausgelastet", hinweis: HINWEIS_AUSGELASTET }, 503, origin, { "retry-after": String(wartet) });
-    }
-
-    /* Einmalvermerk (Review W13, L-1): Synchron einlösen; wer dieselbe Marke parallel schickt, wird still verworfen. */
+    /* Einmalvermerk (Review W13, L-1) VOR der Gesamtgrenze (Nachprüfung M-1): synchron einlösen, ohne await seit
+       der Markenprüfung. Wer dieselbe Marke wiederholt (auch parallel), wird still verworfen und zählt global nicht. */
     if (!markeEinloesen(d.marke)) {
       await protokoll("kontakt", k, "verworfen", "verbraucht");
       return antwort({ ok: true, hinweis: HINWEIS_ERFOLG }, 200, origin);
+    }
+
+    /* Gesamtgrenze nur für Anfragen, die wirklich versenden würden; erschöpft: Marke freigeben, neutraler Hinweis
+       mit dem Postfach. */
+    const g = await gesamtGrenze("kontakt");
+    if (!g.frei) {
+      markeFreigeben(d.marke);
+      await protokoll("kontakt", k, "gebremst", g.grund);
+      const wartet = Number(g.wartet) || 600;
+      return antwort({ ok: false, fehler: "ausgelastet", hinweis: HINWEIS_AUSGELASTET }, 503, origin, { "retry-after": String(wartet) });
     }
 
     const { betreff, text } = nachrichtBauen(p.daten);

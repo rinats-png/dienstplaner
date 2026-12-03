@@ -444,6 +444,9 @@ function faktorAbsage(e) {
   /* BE-2 A1: Pflicht-Faktor fehlt nach einem Rücksprung — kein vorübergehender Fehler, sondern ein Betreiberfall (403). */
   if (g === "zweifaktor-ruecksprung")
     return antwort({ ok: false, fehler: "zweifaktor", zweifaktor: "ruecksprung", hinweis: e.hinweis }, 403, weg);
+  /* Entscheidung (4), Option A: übergebener Faktor — keine Sitzung, nur der Gerätewechsel. */
+  if (g === "zweifaktor-wechsel-pflicht")
+    return antwort({ ok: false, fehler: "zweifaktor", zweifaktor: "wechseln", hinweis: e.hinweis }, 403, weg);
   if (g === "zweifaktor-gebremst") {
     const z = zuVielAntwort(e.wartet || 60);
     z.headers.set("set-cookie", keksWeg());
@@ -458,7 +461,7 @@ function faktorAbsage(e) {
 const AKTION_STATUS = { "aktion-unbekannt": 400, "zweifaktor-erforderlich": 400, "faktor-aktiv": 409,
   "faktor-ausstehend": 409, "faktor-nichts": 409, "zweifaktor-falsch": 401,
   /* BE-2 A1: Pflicht-Faktor fehlt nach einem Rücksprung (Betreiberfall). */
-  "zweifaktor-ruecksprung": 403 };
+  "zweifaktor-ruecksprung": 403, "zweifaktor-wechsel-pflicht": 403 };
 
 /**
  * Einrichtung des zweiten Faktors am Konto (stand, beginnen, bestaetigen).
@@ -481,8 +484,12 @@ async function faktorAktion(k, b, tor, { email, passwort, zweifaktor, zweifaktor
     if (g === "ersteinrichtung")
       return antwort({ ok: false, fehler: "ersteinrichtung", hinweis: e.hinweis }, 403);
     /* Befund 3: Faktor aktiv, aber nicht alles aufgeräumt — keine Sitzung, das Cookie dieses Geräts weg. */
+    /* Review W14 L-4: Beim Gerätewechsel gilt das neue Gerät dann schon — `gewechselt: true`, damit die Oberfläche
+       nicht im Wechsel stehen bleibt (keine Codes, neu anmelden, dann WR-2). Review W14 M-1: nur, wenn die Bibliothek
+       es sagt — scheitert das Beenden der Sitzungen VOR dem Wechsel, ist nichts gewechselt. */
     if (g === "sitzungen")
-      return antwort({ ok: false, fehler: "nicht-moeglich", zweifaktor: "nicht-pruefbar", hinweis: e.hinweis }, 503,
+      return antwort({ ok: false, fehler: "nicht-moeglich", zweifaktor: "nicht-pruefbar", hinweis: e.hinweis,
+        ...(e.gewechselt === true ? { gewechselt: true } : {}) }, 503,
         { "set-cookie": keksWeg() });
     if (g.startsWith("faktor-") && !(g in AKTION_STATUS))
       return antwort({ ok: false, fehler: "nicht-moeglich", zweifaktor: "nicht-pruefbar", hinweis: e.hinweis }, 503);

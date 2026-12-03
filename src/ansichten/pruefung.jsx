@@ -14,13 +14,28 @@ import { protokollFuellstand, WARNSTUFEN, befundText, ABWEICHUNG_GRUENDE } from 
 import { Hinweisband, Kennzahlen, Leitraster, Punkt, Seitenkarte } from "../gestalt/ansichten.jsx";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { PruefUebersicht } from "../komponenten/uebersichten.jsx";
+import { StartBereich, bereichsAuswahl, bereichAusWahl, KeinBereich } from "../komponenten/startkacheln.jsx";
+import { pruefenEinheit } from "../../server/lib/engine/bereich.mjs";
+
+/** Befunde des Monats — mit Einheit (E-15) die Bereichsprüfung (Personen nach Einsatzbereich, Bedarf der Einheit);
+ *  ohne gültigen eigenen Bereich (W14 L-3) keine. */
+export function pruefBefunde(sitz, einheit, von, bis, { ohneBereich = false } = {}) {
+  if (ohneBereich) return [];
+  const m = sitz.mandant;
+  return befundeFuer(sitz, einheit ? pruefenEinheit(m, einheit, von, bis) : pruefen(m, von, bis));
+}
 
 export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
   const m = sitz.mandant;
   const [y, mo] = ym.split("-").map(Number);
   const von = `${ym}-01`, bis = `${ym}-${pad(dim_(y, mo - 1))}`;
   const [f, setF] = useState("alle");
-  const befunde = useMemo(() => befundeFuer(sitz, pruefen(m, von, bis)), [m, ym, sitz]);
+  /* Bereichsumschalter (E-15): wie auf der Startseite. */
+  const auswahl = bereichsAuswahl(sitz);
+  const [bereichWahl, setBereich] = useState(null);
+  const bereich = bereichAusWahl(auswahl, bereichWahl);
+  const ohneBereich = !!(auswahl && auswahl.ohneBereich);
+  const befunde = useMemo(() => pruefBefunde(sitz, bereich, von, bis, { ohneBereich }), [m, ym, sitz, bereich, ohneBereich]);
   const arten = [["alle", "Alle"], ["besetzung", "Besetzung"], ["qualifikation", "Qualifikation"], ["ruhezeit", "Ruhezeit"],
     ["aufgabe", "Vorbehaltene Aufgaben"], ["folge", "Dienstfolge"], ["nachtfolge", "Nachtfolge"], ["abwesend", "Abwesenheit"], ["ueberlappung", "Überlappung"], ["urlaub", "Urlaub"], ["schutz", "Schutzvorschriften"]];
   const gez = befunde.filter((b) => f === "alle" || b.art === f);
@@ -33,6 +48,13 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
   /* WP-27: Ohne Ist-Daten (Betriebsrat) ist der Ausgleichszeitraum nicht bewertbar — nie „eingehalten". */
   const ohneIstAusgleich = !!(m.sichtIstDaten && m.sichtIstDaten.umfang === "keine");
   const ausgleichWochen = (m.einstellungen || {}).ausgleichWochen || AUSGLEICH_WOCHEN;
+
+  /* W14 L-3: ohne gültige eigene Einheit keine betriebsweiten Befunde (wie die Startseite, W14 L-1). */
+  if (ohneBereich) return (
+    <div>
+      <H1 sub="Geprüft wird der Plan deines Bereichs.">Prüfung · {MON[mo - 1]} {y}</H1>
+      <KeinBereich was="Die Prüfung" />
+    </div>);
 
   return (
     <div>
@@ -47,6 +69,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
             setYm(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`); }} aria-label="Monat vor"><Icon n="chevron-rechts" size={16} /></Btn>
         </div>) : null}>
         Prüfung · {MON[mo - 1]} {y}</H1>
+      <StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />
 
       {/* --- Zeitumstellung ---
           Zwei Tage im Jahr, an denen die gerechneten Stunden von der Uhr

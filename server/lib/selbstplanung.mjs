@@ -27,6 +27,8 @@ export const NICHT_UEBERNOMMEN_GRUENDE = {
   befund: "Befund der Planprüfung",
   vorgabe: "Interne Vorgabe des Betriebs",
   auswahl: "nicht ausgewählt",
+  /* P18-9b-4, Review W10 M-10: umgeleitet (Entwurf, Sofortweg), aber nicht gespeichert — die Runde ist wieder offen. */
+  nichtgespeichert: "nicht gespeichert — bitte erneut übernehmen",
 };
 
 /** Kennung für einen Befund aus hindernisBefunde (App.jsx). */

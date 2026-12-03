@@ -325,9 +325,11 @@ test.describe("E-10 Kontaktformular (Serverweg)", () => {
   async function oeffnen(page, breite, antwort = { status: 200, body: { ok: true, hinweis: "Vielen Dank. Ihre Anfrage ist bei uns angekommen." } }) {
     const gesendet = [];
     await page.route("**/api/kontakt/marke", (r) => r.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify({ ok: true, marke: "1764750000000." + "a".repeat(64) }) }));
+      body: JSON.stringify({ ok: true, marke: "1764750000000.0123456789abcdef." + "a".repeat(64) }) }));
     await page.route("**/api/kontakt", (r) => { gesendet.push(JSON.parse(r.request().postData() || "{}"));
-      return r.fulfill({ status: antwort.status, contentType: "application/json", body: JSON.stringify(antwort.body) }); });
+      /* antwort.roh: keine JSON-Antwort, wie sie Caddy aus handle_errors liefert (413, 502 als HTML). */
+      return r.fulfill(antwort.roh !== undefined ? { status: antwort.status, contentType: "text/html", body: antwort.roh }
+        : { status: antwort.status, contentType: "application/json", body: JSON.stringify(antwort.body) }); });
     await page.setViewportSize({ width: breite, height: WEB_HOEHE });
     await page.goto(`${kServer.url}/kontakt.html`, { waitUntil: "load" });
     return gesendet;
@@ -384,7 +386,7 @@ test.describe("E-10 Kontaktformular (Serverweg)", () => {
     await expect(page.locator("#k-hinweis")).toBeFocused();
     expect(gesendet).toHaveLength(1);
     expect(gesendet[0]).toMatchObject({ anliegen: "kontakt", name: "Rina Probe", mail: "rina@example.org", website: "", einwilligung: true });
-    expect(gesendet[0].marke).toMatch(/^\d+\.[0-9a-f]{64}$/);
+    expect(gesendet[0].marke).toMatch(/^\d+\.[0-9a-f]{16}\.[0-9a-f]{64}$/);
     await expect(page.locator("#k-name")).toHaveValue("");
   });
 
@@ -402,6 +404,19 @@ test.describe("E-10 Kontaktformular (Serverweg)", () => {
     await expect(page.locator("#k-hinweis")).toHaveText(/nicht zugestellt.*info@centric-dienstplanung\.de/, { timeout: 15000 });
     await expect(page.getByRole("button", { name: "Anfrage senden" })).toBeEnabled();
   });
+
+  /* Review W13, I-2: Antworten ohne JSON (413 bzw. 502 aus Caddys handle_errors) gelten als Versandfehler mit Adresse. */
+  for (const status of [413, 502]) {
+    test(`Antwort ${status} ohne JSON (Fehlerseite des Proxys): Hinweis mit der Adresse, Knopf wieder frei`, async ({ page }) => {
+      await oeffnen(page, 390, { status, roh: "<!doctype html><title>Fehler</title><h1>Fehler</h1>" });
+      await ausfuellen(page);
+      await page.getByRole("button", { name: "Anfrage senden" }).click();
+      await expect(page.locator("#k-hinweis")).toHaveText(/nicht gesendet werden.*info@centric-dienstplanung\.de/, { timeout: 15000 });
+      await expect(page.locator("#k-hinweis")).toHaveClass(/fehler/);
+      await expect(page.getByRole("button", { name: "Anfrage senden" })).toBeEnabled();
+      await expect(page.locator("#k-name")).toHaveValue("Rina Probe");
+    });
+  }
 
   test("Datenschutzerklärung: Abschnitt 4 in der neuen Fassung (Entwurf), Anker #kontakt", async ({ page }) => {
     await page.goto(`${kServer.url}/datenschutz.html`, { waitUntil: "load" });

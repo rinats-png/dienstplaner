@@ -70,6 +70,23 @@ Das sind etwa 4,4 Auslieferungen pro Stunde. Gebauter Code ist also nach Minuten
 
 Davon sind 120 nicht ja/ja/ja. 66 Funktionen haben einen Blocker. Die Klassen sind von Hand aus dem Blockertext zugeordnet.
 
+> Nachtrag 03.12.2026 (nach den Betreiberentscheidungen): Die Art des Blockers steht jetzt im Feld `blockerArt` in
+> `funktionen.json`. Das Kennzahlenwerkzeug zählt danach getrennt:
+> - extern bzw. Betreiber offen: 17;
+> - entschieden, in Umsetzung: 30 (genau die Blocker, die mit „entschieden E-n“ beginnen; das Werkzeug prüft diese Regel);
+> - interne Arbeit oder Prüfung offen: 19.
+>
+> Der Fortschritt bleibt davon unberührt. Die Tabelle unten ist der Stand von 10:17.
+>
+> Nachtrag für den Bericht 14:17 (acc45 296da32a, Preisentscheidung P-1 bis P-7): Die Zählung ist jetzt
+> 16 extern · 31 in Umsetzung · 19 intern, zusammen weiter 66.
+> - W2 (Preise) ist entschieden (P-1 bis P-7) und wechselt von extern zu „in Umsetzung“. Die Regel lautet jetzt
+>   „entschieden E-n“ oder „entschieden P-n“.
+> - Z17 und K1 bis K4: Der Teil „Preise weiter offen“ entfällt (P-4); die Art bleibt.
+> - E-14, E-15 Schritt 4–5, M-8, E-2 (vorbereitet, dunkel) und W9-B7 sind integriert, aber nicht live. Keiner dieser Stände
+>   war ein Blocker in `funktionen.json`, keine Zählung ändert sich. Mit der nächsten Auslieferung ändern sie Belege,
+>   nicht Blocker. P18 (WP-23) bleibt in Arbeit.
+
 | Klasse | Anzahl | Nr |
 |---|---|---|
 | Entscheidung (Betreiber, Fach, Paket/Preis, Schalter bewusst aus) | 40 | W2 W3 Z3 Z4 Z10 Z11 Z14 Z17 Z20 Z21 Z22 P6 T11 M1–M12 K1–K4 R7 R10 R14 R16 R17 S6 D3 D14 D15 B1 B8 |

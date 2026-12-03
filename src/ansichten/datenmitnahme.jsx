@@ -2,7 +2,7 @@
 import { useMemo } from "react";
 import { vollExport } from "../lib/fachlogik.js";
 import { H1, Haken } from "../ui/bausteine.jsx";
-import { Leitraster, Seitenkarte } from "../gestalt/ansichten.jsx";
+import { Seitenkarte } from "../gestalt/ansichten.jsx";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { SicherungAusserHaus } from "./sicherungausserhaus.jsx";
 import { DatenKacheln } from "../komponenten/uebersichten-2.jsx";
@@ -24,10 +24,14 @@ export function Datenmitnahme({ sitz, akt }) {
         sub="Alle Daten dieses Betriebs, jederzeit vollständig und in offenem Format. Keine Sperre, keine Gebühr, kein Antrag — das gehört zum Vertrauen, das eine Dienstplanung braucht.">
         Datenmitnahme</H1>
 
-      <DatenKacheln tabellen={tabellen} namen={namen} akt={akt} />
+      {/* Designreferenz 40 (W4-Abgleich): „Sicherung außer Haus“ unter der dunklen Karte „Alles auf einmal“, das
+          Kachelraster rechts daneben (Raster .dm-raster in app-stil.js; der W8-Bausatz DatenKacheln bleibt unverändert).
+          „Was das bedeutet“ folgt über die volle Breite. */}
+      <div className="dm-raster">
+        <DatenKacheln tabellen={tabellen} namen={namen} akt={akt} />
+        <div className="dm-sicherung"><SicherungAusserHaus sitz={sitz} melde={akt.melde} /></div>
+      </div>
 
-      <Leitraster seiteBreite={420}
-        haupt={<>
       <Seitenkarte titel="Was das bedeutet">
         <Haken punkte={[
           `Der Dienstplan: ${erklaerung.dienstplan}`,
@@ -43,7 +47,5 @@ export function Datenmitnahme({ sitz, akt }) {
           beantworten kann, sollte kein betriebskritisches System verkaufen.
         </Erklaerkasten>
       </Seitenkarte>
-        </>}
-        seite={<SicherungAusserHaus sitz={sitz} melde={akt.melde} />} />
     </div>);
 }

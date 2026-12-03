@@ -30,7 +30,8 @@ describe("Merkmale mit Namen", () => {
 describe("Pilot-Anzeige", () => {
   it("nennt Namen statt Kennungen", () => {
     const t = paketAnzeige("sicherheit", { pilot: true });
-    expect(t).toMatch(/^Pilot – freigeschaltet, nicht berechnet \(eingeschränkter Umfang\): nutzbar: /);
+    /* E-6 E6-2: „eingeschränkter Umfang“ nur, wenn etwas in Vorbereitung ist — heute nichts (modul-e6-paketstand.test.js). */
+    expect(t).toMatch(/^Pilot – freigeschaltet, nicht berechnet: nutzbar: /);
     expect(t).toContain("Wachbuch");
     expect(t).toContain(merkmalName("posten"));
     expect(t).toContain(merkmalName("sperreEigen"));
@@ -38,7 +39,8 @@ describe("Pilot-Anzeige", () => {
   });
   it("Zustandstext: ohne Pilot „Nicht buchbar“; mit Pilot gebucht „Im Pilot gebucht“; im Pilot noch nicht gebucht „im Pilot zubuchbar“", () => {
     const ohne = paketZustandText(3, { an: false, pilot: false });
-    expect(ohne).toBe(`In Vorbereitung – Zustand 3: ${PAKET_ZUSTAENDE[3]}. Nicht buchbar, wird nicht berechnet.`);
+    /* E-6 E6-2: ab Zustand 3 nicht mehr „In Vorbereitung“, Preis sichtbar „nicht festgelegt“. */
+    expect(ohne).toBe(`Zustand 3: ${PAKET_ZUSTAENDE[3]}. Preis nicht festgelegt. Nicht buchbar, wird nicht berechnet.`);
     const gebucht = paketZustandText(3, { an: true, pilot: true });
     expect(gebucht).toMatch(/^Im Pilot gebucht – Zustand 3: /);
     expect(gebucht).toMatch(/Wird nicht berechnet\.$/);

@@ -226,7 +226,8 @@ import { JugendschutzSchalter } from "./ansichten/jugendschutz-schalter.jsx";
 import { GeoSchalter } from "./ansichten/geo-schalter.jsx";
 import { darf } from "./lib/berechtigung.js";
 import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, rechteDerRolle } from "./lib/rollen.js";
-import { urlaubshinweiseFaellig, zustellungAusstehend } from "./lib/zustellung.js";
+import { urlaubshinweiseFaellig, urlaubshinweisAblauf, zustellungAusstehend } from "./lib/zustellung.js";
+import { ResturlaubBand, ResturlaubSchalter } from "./ansichten/resturlaub-hinweise.jsx";
 import { abbildVon, schreibAbbild, urlaubshinweiseAnwenden, automatikKonfliktLoesen, migrationZurueckschreiben,
   migrationKonflikt } from "./app/oeffnen.js";
 
@@ -726,6 +727,8 @@ function Betrieb({ sitz, akt }) {
       <GeoSchalter sitz={sitz} akt={akt} />
 
       <OfflineSchalter sitz={sitz} akt={akt} />
+
+      <ResturlaubSchalter sitz={sitz} akt={akt} />
 
       <Einsatzorte sitz={sitz} akt={akt} />
 
@@ -1312,7 +1315,7 @@ function AppInnen() {
       },
       onFachbefunde: (d) => setFachFrage(d),
       onFehler: (lage) => setNichtGespeichert(lage),
-      onGespeichert: (b) => { zustellungAnstossen(b); },
+      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert((l) => (l && l.art === "regel" ? null : l)); },   // W9-B7: Regelsperre korrigiert und gespeichert
       onServerstand: (st) => setDb((s) => vertragsstandUebernehmen(s, st)),
       /* WP-48.5 Teil 2 (nur Teilweg): Frage je Zelle/Feld bzw. „neu laden". Bestand der Schreibvorgang nur aus dem
          automatischen Lauf beim Öffnen (Urlaubshinweis, WP-48-GB) und hat die Person seitdem nichts geändert, wird
@@ -1394,7 +1397,8 @@ function AppInnen() {
     let faellig = [];
     try { faellig = urlaubshinweiseFaellig(m, heute()); }
     catch (e) { return; }
-    if (!faellig.length) return;
+    /* E-14: Nur im Modus „automatisch“ still beim Öffnen; „nach Bestätigung“ zeigt das Band, „aus“ nichts. */
+    if (!urlaubshinweisAblauf({ darfAnlegen: true, demo: SP.zugangsdaten()?.demo === true, faellig: faellig.length, m }).automatisch) return;
     urlaubsLauf.current = true;
     urlaubsLaeufe.current += 1;
 
@@ -1407,6 +1411,23 @@ function AppInnen() {
     melde(`${faellig.length} ${faellig.length === 1 ? "Hinweis" : "Hinweise"} zum Resturlaub verschickt.`);
   }, [db, sitz]);
 
+
+  /* E-14: Band „N Hinweise fällig – Jetzt verschicken“ (Modus „nach Bestätigung“, Vorgabe). Verschickt erst auf Klick. */
+  const resturlaubBand = useMemo(() => {
+    if (!db || !sitz || !sitz.mandant || !urlaubshinweiseAnlegen(sitz, SP.zugangsdaten())) return 0;
+    let n = 0;
+    try { n = urlaubshinweiseFaellig(sitz.mandant, heute()).length; } catch { return 0; }
+    return urlaubshinweisAblauf({ darfAnlegen: true, demo: SP.zugangsdaten()?.demo === true, faellig: n, m: sitz.mandant }).band ? n : 0;
+  }, [db, sitz]);
+  const resturlaubVerschicken = () => {
+    const m = sitz.mandant;
+    const n = resturlaubBand;
+    setDb((s2) => {
+      const erg = urlaubshinweiseAnwenden(s2, m.id, heute());
+      return erg ? erg.bestand : s2;
+    });
+    melde(`${n} ${n === 1 ? "Hinweis" : "Hinweise"} zum Resturlaub verschickt.`);
+  };
 
   const [themaZaehler, setThemaZaehler] = useState(0);
   /* Betreiber haben keine Person, an der die Wahl hängt: Ihre Wahl gilt für dieses Gerät
@@ -1904,6 +1925,7 @@ function AppInnen() {
           {!istBetreiber && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, "org.edit")} />}
           <Offlineleiste lage={offline} />
           {nichtGespeichertLeiste}
+          {!istBetreiber && <ResturlaubBand anzahl={resturlaubBand} onVerschicken={resturlaubVerschicken} />}
           {teilLage && !teilFenster && <TeilwegLeiste zustand={teilLage} onOeffnen={() => setTeilFenster(true)} />}
           {schmal && !mobilOk && (
             <Card style={{ padding: 20, marginBottom: 20, background: C.warnLight }}>

@@ -689,6 +689,7 @@ describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunde
       "server/lib/schichtfolge-teilrollen.mjs": 1,      // Schreibweg der Teilrollen: Plan, den ein Client ohne Server-Dienst sah (nur bei AN, nur Tage mit eigenem Modell)
       "src/app/aktionen/plan.js": 1,                    // setzeAbweichung: alter Ausdruck in schichtfolgeAm
       "src/app/aktionen/begleitung.js": 1,              // mehrfachDienst: alter Ausdruck in schichtfolgeAm
+      "src/lib/entwurfsweg.js": 1,                      // P18-9b-2 loescheAbweichung im Entwurf: wie setzeAbweichung in schichtfolgeAm
       "src/lib/fachlogik.js": 2,                        // urlaubskonto, planVergleich: alter Ausdruck in schichtfolgeAm
       "src/lib/aushang.js": 1,                          // Folge der Einheit (Betriebsmodell), Hinweis bei AN
       "src/ansichten/monatsplan.jsx": 1,                // Zeile je Einheit (Betriebsmodell), Hinweis bei AN
@@ -702,7 +703,7 @@ describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunde
     }
     expect(gefunden).toEqual(POSITIV);
     /* Personenbezogene Stellen der Oberfläche: nur als alter Ausdruck innerhalb von schichtfolgeAm (AUS wörtlich wie bisher). */
-    for (const r of ["src/app/aktionen/plan.js", "src/app/aktionen/begleitung.js", "src/lib/fachlogik.js", "server/lib/engine/einsatz.mjs"]) {
+    for (const r of ["src/app/aktionen/plan.js", "src/app/aktionen/begleitung.js", "src/lib/entwurfsweg.js", "src/lib/fachlogik.js", "server/lib/engine/einsatz.mjs"]) {
       const q = readFileSync(path.join(wurzel, r), "utf8");
       const zeilen = q.split("\n").filter((z) => z.includes("einheitDienst("));
       for (const z of zeilen) expect(z, r).toMatch(/schichtfolgeAm\(m, p, d, \(\) => .*einheitDienst\(m, eid, d\)/);
