@@ -442,10 +442,13 @@ const KLAERUNG_TAGE_MAX = 3700;
  * Klärungsfälle der Modellzuordnung in einem Zeitraum (unabhängig vom Schalter): Tage, an denen für eine Person im
  * Schichtdienst kein Modell eindeutig gilt („uneindeutig“) oder die gespeicherte Zuordnung fehlerhaft ist („ungueltig“).
  * „keine“ (Q5) ist kein Klärungsfall. Nur Kennungen; höchstens `grenze` Einträge (danach `begrenzt`).
+ * P2-27 (Stichtag): Tage vor dem Stichtag rechnen mit der Betriebsfolge — dort gibt es nichts zu klären; der Zeitraum
+ * beginnt deshalb frühestens am Stichtag (`ab`, Vorgabe der gesetzte Stichtag; null = keine Grenze).
  * @returns {{ faelle: { personId: string, datum: string, art: string, zuordnungIds?: any[], grund?: string }[], begrenzt: boolean }}
  */
-export function schichtmodellKlaerungen(m, von, bis, grenze = 500) {
+export function schichtmodellKlaerungen(m, von, bis, grenze = 500, ab = schichtmodellStichtag()) {
   const faelle = [];
+  if (stichtagGueltig(ab) && typeof von === "string" && von < ab) von = ab;
   for (const p of liste(m && m.personen)) {
     if (!Array.isArray(p[ZUORDNUNG_FELD]) || !p[ZUORDNUNG_FELD].length) continue;      // implizit: nie Klärung
     let n = 0;
