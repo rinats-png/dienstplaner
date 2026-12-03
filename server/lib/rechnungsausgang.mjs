@@ -193,6 +193,22 @@ function schemaFehler(r, feld, heute) {
   return null;
 }
 
+/**
+ * Die Pakete eines Betriebs im Monat (Review L1, für P-4): gebuchte, buchbare Pakete, die entweder in der Stufe frei
+ * enthalten sind (paketeInklusive des Tarifs nach der Version im Monat; fail-closed die teuersten gebuchten) oder einen
+ * Abrechnungsgrund zum Preis der Version haben (paketZustimmungen bzw. vertragliche Grundlage).
+ */
+function paketeImMonat(mandant, monat, o) {
+  const v = preisversion(preisversionImMonat(mandant, monat));
+  const stichtag = `${monat}-01`;
+  const gebucht = (Array.isArray(mandant.pakete) ? mandant.pakete : [])
+    .filter((id) => typeof id === "string" && id !== "kern" && Object.hasOwn(v.pakete, id) && paketBuchbar(id, o.liste, o.freigaben));
+  const tarif = v.tarife.find((t) => t.id === mandant.tarif);
+  const frei = [...gebucht].sort((a, b) => v.pakete[b] - v.pakete[a] || a.localeCompare(b))
+    .slice(0, tarif ? Math.max(0, tarif.paketeInklusive || 0) : 0);
+  return [...frei, ...gebucht.filter((id) => abrechnungsGrund(mandant, id, stichtag, v.pakete[id]))];
+}
+
 /** Paketpositionen (G9): nur buchbar, mit Abrechnungsgrund, ohne Pilot im Monat. */
 function paketFehler(r, feld, mandant, o) {
   for (let j = 0; j < r.positionen.length; j++) {
@@ -208,12 +224,15 @@ function paketFehler(r, feld, mandant, o) {
     const stichtag = `${r.monat}-01`;
     if (pilotImZeitraum(mandant, stichtag)) return fehler(RECHNUNG_CODE.PAKET, "Im Pilotzeitraum wird kein Paket berechnet.", pf);
     if (p.frei === true) continue;   // in der Stufe enthalten: buchbar und ohne Pilot genügt, kein Preis
-    /* P-4 serverseitig (W14 M-1): ein Paket, das ein anderes Paket derselben Rechnung nach der Version im Monat enthält
-       (Klinik enthält Pflege), wird nicht zusätzlich berechnet — auch nicht neben einer in der Stufe enthaltenen Klinik. */
+    /* P-4 serverseitig (W14 M-1, Review L1): ein Paket, das ein anderes Paket nach der Version im Monat enthält (Klinik
+       enthält Pflege), wird nicht zusätzlich berechnet — geprüft gegen die Pakete derselben Rechnung UND gegen die Pakete
+       des Betriebs im Monat (in der Stufe frei enthalten oder mit Abrechnungsgrund), nicht nur gegen diese Rechnung. */
     const enthaelt = preisversion(preisversionImMonat(mandant, r.monat)).paketEnthaelt || {};
-    if (r.positionen.some((q, k) => k !== j && typeof q.paketId === "string" && q.paketId !== p.paketId
-      && Array.isArray(enthaelt[q.paketId]) && enthaelt[q.paketId].includes(p.paketId)))
-      return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket ist in einem anderen Paket der Rechnung enthalten und wird nicht zusätzlich berechnet.", pf);
+    const enthaltend = new Set([...r.positionen.filter((q, k) => k !== j).map((q) => q.paketId),
+      ...paketeImMonat(mandant, r.monat, o)]);
+    if ([...enthaltend].some((g) => typeof g === "string" && g !== p.paketId
+      && Array.isArray(enthaelt[g]) && enthaelt[g].includes(p.paketId)))
+      return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket ist in einem anderen Paket des Betriebs enthalten und wird nicht zusätzlich berechnet.", pf);
     /* Preis aus der Preisversion des Vertrags im Rechnungsmonat (P-7, W14 L-4); eine übergebene Liste (Prüfung) geht vor. */
     const preis = Array.isArray(o.pakete) ? (o.pakete.find((x) => x.id === p.paketId) || {}).aufpreis
       : preisversion(preisversionImMonat(mandant, r.monat)).pakete[p.paketId];

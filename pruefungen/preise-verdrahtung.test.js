@@ -231,9 +231,24 @@ describe("W14 M-1/L-3: P-4 serverseitig — ein enthaltenes Paket wird nicht zus
     expect(e.fehler.feld).toMatch(/positionen\[1\]/);
     expect(e.fehler.grund).toMatch(/enthalten/);
   });
-  it("Gegenprobe: Klinik allein und Pflege allein werden angenommen", () => {
+  it("Gegenprobe: Klinik allein angenommen; Pflege allein angenommen, wenn der Betrieb Klinik im Monat nicht hat", () => {
     expect(code(pruefe(rg([POS.klinik], 129), neu()))).toBe("ok");
-    expect(code(pruefe(rg([POS.pflege], 39), neu()))).toBe("ok");
+    /* L1 (W12b): mit zugestimmter Klinik im Monat ist Pflege enthalten — auch ohne Klinik auf derselben Rechnung */
+    expect(code(pruefe(rg([POS.pflege], 39), neu()))).toBe(RECHNUNG_CODE.PAKET);
+    expect(code(pruefe(rg([POS.pflege], 39), neu({ pakete: ["pflege"], paketZustimmungen: [ZUST("pflege", 39)] })))).toBe("ok");
+    expect(code(pruefe(rg([POS.pflege], 39), neu({ paketZustimmungen: [ZUST("pflege", 39)] })))).toBe("ok");
+  });
+  it("L1: Pflege wird nicht berechnet, wenn Klinik über die Stufe frei enthalten ist (Pakete des Betriebs im Monat)", () => {
+    const ent = neu({ tarif: "enterprise", paketZustimmungen: [ZUST("pflege", 39)] });
+    const e = pruefe(rg([POS.pflege], 39), ent);
+    expect(code(e)).toBe(RECHNUNG_CODE.PAKET);
+    expect(e.fehler.grund).toMatch(/enthalten/);
+    /* Gegenprobe: ohne Inklusivplatz (Business) und ohne Zustimmung zur Klinik hat der Betrieb Klinik im Monat nicht */
+    expect(code(pruefe(rg([POS.pflege], 39), neu({ tarif: "pro", paketZustimmungen: [ZUST("pflege", 39)] })))).toBe("ok");
+    /* eine nicht buchbare Klinik zählt nicht als enthaltendes Paket */
+    const nurPflege = { ...FREI, klinik: undefined };
+    expect(code(rechnungenPruefen([rg([POS.pflege], 39)], [], { mandanten: [ent], heute: HEUTE, jetzt: "2027-02-10T10:00:00.000Z",
+      liste: BRANCHENMODULE, freigaben: JSON.parse(JSON.stringify(nurPflege)) }))).toBe("ok");
   });
   it("auch eine in der Stufe enthaltene (frei) Klinik enthält Pflege: Pflege@39 daneben abgelehnt", () => {
     const frei = { ...POS.klinik, einzel: "0,00 €", betrag: "0,00 €", frei: true };
