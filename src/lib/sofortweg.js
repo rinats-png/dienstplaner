@@ -72,6 +72,23 @@ function vergabePlan(m, { asId, personId, best }) {
   return { zellen: [{ person: personId, tag: a.datum, wert: a.dienstId }], aktion: "ausschreibung", text: "Offene Schicht vergeben" };
 }
 
+function einsprungPlan(m, { pid, d, dienstId, best }) {
+  const p = m.personen.find((x) => x.id === pid);
+  const da = m.dienstarten.find((x) => x.id === dienstId);
+  if (!p || typeof d !== "string") return null;
+  if (schutzSperre(m, p, d, da)) return null;
+  const abw = abwesenheitAm(m, pid, d);
+  if (abw) {
+    if (!(best && best.abwesenheitAufheben)) return null;
+    /* Wie bei der Vergabe: erst die Abwesenheit aufheben und speichern (PUT), dann einteilen (Sofortweg). */
+    return { zellen: [{ person: pid, tag: d, wert: dienstId }], abwesend: `${p.vorname} ${p.nachname} ist am ${fKurz(d)} abwesend. Erst die Abwesenheit für diesen Tag aufheben `
+      + "und speichern, dann einteilen." };
+  }
+  const vorher = personTag(m, p, d).dienstId;
+  if (vorher === dienstId) return null;
+  return { zellen: [{ person: pid, tag: d, wert: dienstId }], aktion: "einsprung", text: "Ersatz eingeteilt", vorher };
+}
+
 /* Danach: der Rest wie bisher, ohne Planänderung und ohne `planGeaendert` (Server). */
 function tauschDanach(k, { id, interessentId }) {
   k.mUpd((m) => {
@@ -103,6 +120,19 @@ function vergabeDanach(k, { asId, personId }) {
   }, "Offene Schicht vergeben");
 }
 
+function einsprungDanach(k, { pid, d, dienstId }, { vorher }) {
+  k.mUpd((m) => {
+    const p = m.personen.find((x) => x.id === pid); if (!p) return m;
+    const jetzt = jetztText();
+    /* Der Text nennt den Stand vor dem Senden (nach dem Nachladen ist die Person schon eingeteilt). */
+    k.melde(vorher ? `${p.vorname} ${p.nachname} für ${fKurz(d)} umgeteilt.` : `${p.vorname} ${p.nachname} für ${fKurz(d)} eingeteilt.`);
+    return { ...m,
+      einspruenge: [{ id: uid("s"), personId: pid, datum: d, dienstId, zeit: jetzt }, ...(m.einspruenge || [])].slice(0, 500),
+      aenderungen: [{ id: uid("c"), personId: pid, datum: d, von: "-", nach: dienstId,
+        zeit: jetzt, regelstand: REGELSTAND.version, vorlauf: vorlauf(d) }, ...(m.aenderungen || [])].slice(0, 800) };
+  }, "Ersatz eingeteilt");
+}
+
 const TEXTE = {
   "befund-sperrt": (d) => `Nicht möglich: ${String(d.text || "Eine Regel sperrt diese Einteilung.").replace(/\.$/, "")}.`,
   "bestaetigung-noetig": () => "Die Prüfung verlangt eine Bestätigung. Bitte den Vorgang erneut auslösen und bestätigen.",
@@ -116,17 +146,17 @@ const TEXTE = {
 const UNKLAR = "Ausgang unklar: Möglicherweise wurde gespeichert. Der Stand ist neu geladen — bitte prüfen, bevor du es erneut versuchst.";
 
 /**
- * Tausch („tausch“) oder Vergabe („vergabe“): im aktivierten Betrieb über den Sofortweg, sonst `klassisch()` (bisheriger
+ * Tausch („tausch“), Vergabe („vergabe“) oder Einsprung („einsprung“, 9b-1): im aktivierten Betrieb über den Sofortweg, sonst `klassisch()` (bisheriger
  * Weg). Ohne Schalter synchron `klassisch()` mit dessen Ergebnis.
  * @param {any} k Kontext der Aktionen (ref, mUpd, melde, wer, sitz, serverstandNachladen)
- * @param {"tausch"|"vergabe"} art @param {any} args @param {() => any} klassisch @param {any} [an] Schalter — nur für Prüfungen
+ * @param {"tausch"|"vergabe"|"einsprung"} art @param {any} args @param {() => any} klassisch @param {any} [an] Schalter — nur für Prüfungen
  */
 export function sofortOderKlassisch(k, art, args, klassisch, an = ENTWURFSMODELL_AN) {
   if (an !== true) return klassisch();
   const s = k.ref.current;
   const m = s && Array.isArray(s.mandanten) ? s.mandanten.find((x) => x.id === s.session.mandantId) : null;
   if (!m) return klassisch();
-  const plan = art === "tausch" ? tauschPlan(m, args) : art === "vergabe" ? vergabePlan(m, args) : null;
+  const plan = art === "tausch" ? tauschPlan(m, args) : art === "vergabe" ? vergabePlan(m, args) : art === "einsprung" ? einsprungPlan(m, args) : null;
   if (!plan) return klassisch();
   const weg = sofortwegFuer(m, plan.zellen, new Date(), an);
   if (!weg) return klassisch();
@@ -135,7 +165,7 @@ export function sofortOderKlassisch(k, art, args, klassisch, an = ENTWURFSMODELL
   const bekannt = new Set((m.bestaetigungen || []).map((e) => e && e.id));
   const neue = (vermerkt.bestaetigungen || []).filter((e) => e && !bekannt.has(e.id));
   return senden(k, m.id, { ...weg, zellen: plan.zellen, ...(neue.length ? { bestaetigungen: neue } : {}) },
-    () => (art === "tausch" ? tauschDanach(k, args) : vergabeDanach(k, args)), klassisch);
+    () => (art === "tausch" ? tauschDanach(k, args) : art === "vergabe" ? vergabeDanach(k, args) : einsprungDanach(k, args, plan)), klassisch);
 }
 
 async function senden(k, mandantId, rumpf, danach, klassisch) {

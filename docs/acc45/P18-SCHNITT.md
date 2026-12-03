@@ -330,6 +330,13 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   - **Nacharbeit 9a-1 (Koordinator 2026-12-03):** Für gestern versucht die Oberfläche immer zuerst den Sofortweg und lässt
     den Server entscheiden (er kennt die Dienstzeit der Version); bei `vergangen` der PUT. Vorher blieb ein Dienst wie
     20–14 nach 12:00 auf beiden Wegen gesperrt (Client fail-closed bis 12:00, Server: läuft noch). Vorgestern: PUT.
+- **Gebaut 9b-1 (2026-12-03, Koordinator: Einsprung über den Sofortweg zuerst):** `setzeEinsprung` (plan.js) geht über
+  `sofortOderKlassisch(k, "einsprung", …)`. Im aktivierten Betrieb mit Version: eine Zelle an POST /api/plan-sofort, danach
+  Einsprung und Änderungsprotokoll wie bisher, ohne eigene `planGeaendert` (Server, „sofort wirksam“). Der Meldetext nennt den
+  Stand vor dem Senden („eingeteilt“/„umgeteilt“). Bereits eingeteilt, unbekannte Person, Sperre im Client, abwesend ohne
+  Aufheben, vorgestern: bisheriger Weg mit seinen Texten. Abwesend mit „Abwesenheit aufheben“: erst aufheben und speichern,
+  dann einteilen (wie die Vergabe). Aufrufer (ersatzliste.jsx, schnellbesetzung.jsx) nutzen das Ergebnis nicht; App.jsx
+  braucht keine Änderung. Pins in warnen.test.js und review-wp10.test.js nachgezogen. Acht Mutationen rot.
 - **Nacharbeit L-7 (Review W10, Koordinator 2026-12-03):** Ein Umweg in drei Schritten (Dienstart per PUT kürzen, dann eine
   Sofortänderung, dann ein PUT auf die laufende Nacht) übernahm die gekürzte Dienstzeit in die neue Version, und die
   PUT-Sperre fiel. `dienstzeitenFuerVersion(m, vorVersion)` (entwurfsmodell.mjs) führt beim Anlegen einer Version je Kennung

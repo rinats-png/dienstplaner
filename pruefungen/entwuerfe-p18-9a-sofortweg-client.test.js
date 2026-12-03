@@ -207,7 +207,76 @@ describe("P18-9a Vergabe über den Sofortweg", () => {
   });
 });
 
+describe("P18-9b-1 Einsprung über den Sofortweg", () => {
+  it("Pflicht-Mutation: sendet die Zelle, danach Einsprung und Änderungsprotokoll — keine eigene planGeaendert", async () => {
+    const k = kontext(betrieb());
+    SPM.planSofortSenden.mockResolvedValue(ok({ aenderungen: 1, betroffene: 1, mitteilungen: 1 }));
+    const klassisch = vi.fn();
+    await W.sofortOderKlassisch(k, "einsprung", { pid: "c1", d: "2099-05-16", dienstId: "F", best: null }, klassisch, true);
+    expect(klassisch).not.toHaveBeenCalled();
+    expect(SPM.planSofortSenden).toHaveBeenCalledWith({ ym: YM, basisVersion: 3, zellen: [{ person: "c1", tag: "2099-05-16", wert: "F" }] });
+    expect(k.serverstandNachladen).toHaveBeenCalledTimes(1);
+    expect(k.mUpd).toHaveBeenCalledTimes(1);
+    const m = mand(k);
+    expect(m.abweichungen).toEqual({ "b1|2099-05-14": "S", "c1|2099-05-16": "F" });
+    expect(m.einspruenge[0]).toMatchObject({ personId: "c1", datum: "2099-05-16", dienstId: "F" });
+    expect(m.aenderungen[0]).toMatchObject({ personId: "c1", datum: "2099-05-16", von: "-", nach: "F" });
+    expect(m.nachrichten).toEqual([]);
+    expect(k.melde).toHaveBeenCalledTimes(1);
+    expect(k.melde.mock.calls[0][0]).toMatch(/^Vc1 Nc1 für .*16\.05\..* eingeteilt\.$/);
+  });
+  it("Umteilung: der Text nennt den Stand vor dem Senden („umgeteilt“), nicht den nachgeladenen", async () => {
+    const k = kontext(betrieb());
+    SPM.planSofortSenden.mockResolvedValue(ok());
+    await W.sofortOderKlassisch(k, "einsprung", { pid: "a1", d: "2099-05-14", dienstId: "S", best: null }, vi.fn(), true);
+    expect(SPM.planSofortSenden).toHaveBeenCalledWith({ ym: YM, basisVersion: 3, zellen: [{ person: "a1", tag: "2099-05-14", wert: "S" }] });
+    expect(k.melde.mock.calls[0][0]).toMatch(/umgeteilt\.$/);
+  });
+  it("bereits eingeteilt, unbekannte Person, vergangener Tag: der bisherige Weg (mit seinen Texten)", async () => {
+    for (const args of [{ pid: "a1", d: "2099-05-13", dienstId: "F" }, { pid: "weg", d: "2099-05-16", dienstId: "F" },
+      { pid: "c1", d: "2099-05-09", dienstId: "F" }]) {
+      const k = kontext(betrieb());
+      const klassisch = vi.fn();
+      await W.sofortOderKlassisch(k, "einsprung", { ...args, best: null }, klassisch, true);
+      expect(klassisch, JSON.stringify(args)).toHaveBeenCalledTimes(1);
+    }
+    expect(SPM.planSofortSenden).not.toHaveBeenCalled();
+  });
+  it("Sperre im Client (Ruhezeit): der bisherige Weg meldet sie", async () => {
+    /* a1 hat am 13. Früh; Spät am 12. ließe weniger als elf Stunden Ruhe (22:00 → 06:00). */
+    const k = kontext(betrieb({ extra: { abweichungen: { "b1|2099-05-14": "S", "a1|2099-05-12": "-" } } }));
+    const klassisch = vi.fn();
+    await W.sofortOderKlassisch(k, "einsprung", { pid: "a1", d: "2099-05-12", dienstId: "S", best: null }, klassisch, true);
+    expect(klassisch).toHaveBeenCalledTimes(1);
+    expect(SPM.planSofortSenden).not.toHaveBeenCalled();
+  });
+  it("abwesend ohne Aufheben: der bisherige Weg; mit „Abwesenheit aufheben“: erst aufheben und speichern — nichts gesendet", async () => {
+    const abw = { abwesenheiten: [{ id: "abw2", personId: "c1", von: "2099-05-16", bis: "2099-05-16", art: "urlaub" }] };
+    const k0 = kontext(betrieb({ extra: abw }));
+    const kl0 = vi.fn();
+    await W.sofortOderKlassisch(k0, "einsprung", { pid: "c1", d: "2099-05-16", dienstId: "F", best: null }, kl0, true);
+    expect(kl0).toHaveBeenCalledTimes(1);
+    const k = kontext(betrieb({ extra: abw }));
+    const klassisch = vi.fn();
+    await W.sofortOderKlassisch(k, "einsprung", { pid: "c1", d: "2099-05-16", dienstId: "F", best: { abwesenheitAufheben: true } }, klassisch, true);
+    expect(SPM.planSofortSenden).not.toHaveBeenCalled();
+    expect(klassisch).not.toHaveBeenCalled();
+    expect(k.mUpd).not.toHaveBeenCalled();
+    expect(k.melde.mock.calls[0][0]).toMatch(/Abwesenheit/);
+  });
+});
+
 describe("P18-9a dunkel: bei ENTWURFSMODELL_AN = false unverändert", () => {
+  it("9b-1: der Einsprung läuft über mUpd wie bisher (mit planGeaendert), nichts an plan-sofort", async () => {
+    const { aktionenPlan } = await import("../src/app/aktionen/plan.js");
+    const k = kontext(betrieb());
+    aktionenPlan(k).setzeEinsprung("c1", "2099-05-16", "F", null);
+    expect(SPM.planSofortSenden).not.toHaveBeenCalled();
+    expect(k.mUpd).toHaveBeenCalledTimes(1);
+    const m = mand(k);
+    expect(m.abweichungen).toEqual({ "b1|2099-05-14": "S", "c1|2099-05-16": "F" });
+    expect(m.nachrichten.map((n) => [n.personId, n.art])).toEqual([["c1", "planGeaendert"]]);
+  });
   it("Tausch und Vergabe laufen über mUpd wie bisher, nichts an plan-sofort", () => {
     const k = kontext(betrieb());
     A(k).tauschZuteilen("t1", "b1", null);
@@ -229,6 +298,10 @@ describe("P18-9a dunkel: bei ENTWURFSMODELL_AN = false unverändert", () => {
 
 describe("P18-9a Quelltext", () => {
   const q = (d) => readFileSync(path.join(WURZEL, d), "utf8");
+  it("9b-1: setzeEinsprung geht über sofortOderKlassisch, der bisherige Rumpf bleibt", () => {
+    expect(q("src/app/aktionen/plan.js")).toContain(
+      'setzeEinsprung: (pid, d, dienstId, best) => sofortOderKlassisch(k, "einsprung", { pid, d, dienstId, best }, () => mUpd((m0) => {');
+  });
   it("Tausch und Vergabe gehen über sofortOderKlassisch; der bisherige Rumpf bleibt (Sperrprüfung vor der Bestätigung)", () => {
     expect(q("src/app/aktionen/assistenz.js")).toContain(
       'tauschZuteilen: (id, interessentId, best) => sofortOderKlassisch(k, "tausch", { id, interessentId, best }, () => mUpd((m0) => {');
