@@ -38,7 +38,8 @@ describe("Server: Regelsperre mit eigenem Code und richtiger Ursache", () => {
     const ma = m.personen.filter((x) => x.rolle === "mitarbeiter" && x.status !== "inaktiv" && x.imSchichtdienst !== false)[0];
     const neu = JSON.parse(JSON.stringify(m));
     neu.abweichungen = { ...(neu.abweichungen || {}), [`${ma.id}|2026-11-18`]: "F" };
-    expect(fachpruefungUebermittlung(m, neu, "2026-11-15")).toStrictEqual({ sperre: RUHEZEIT("2026-11-18"), code: REGEL_SPERRE_CODE });
+    expect(fachpruefungUebermittlung(m, neu, "2026-11-15")).toStrictEqual({ sperre: RUHEZEIT("2026-11-18"), code: REGEL_SPERRE_CODE,
+      ziel: { personId: ma.id, datum: "2026-11-18" } });   // W9-B7: betroffener Eintrag
   });
 
   it("Antwortrumpf: Regel → REGEL_SPERRE mit Regeltext; ohne Code (etwa Bereichsgrenze) wie bisher Berechtigung", () => {

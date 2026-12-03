@@ -4,7 +4,7 @@ import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { kontoSichtbar, zuschlagWert, ausgleichBedarf, istStunden, darfEinheit, pauseAnwesenheitFaelle } from "../lib/fachlogik.js";
 import { pruefHinweis, ZUR_PRUEFUNG_TEXT } from "../istdaten.js";
-import { H1, Seg, Btn, Card, CardHead, Lab, Avatar, Inp, Sel, Leer, Pill } from "../ui/bausteine.jsx";
+import { H1, Seg, Btn, Card, CardHead, Avatar, Inp, Sel, Leer, Pill } from "../ui/bausteine.jsx";
 import { MON, heute } from "../lib/datum.js";
 import { Hinweisband, Kennzahlen, Leitraster } from "../gestalt/ansichten.jsx";
 import { n1, n1Ist, sgn } from "../lib/format.js";
@@ -36,13 +36,15 @@ export function Abrechnungsdaten({ sitz, ym, akt }) {
 
   return (
     <div>
-      <H1 sub="Was die Lohnstelle braucht — und was das Stundenkonto verlangt. Entgelte bleiben bewusst außerhalb: Löhne gehören in die Lohnabrechnung, nicht in die Dienstplanung."
+      {/* Designreferenz 36: Titel ohne Monat, der Monat führt die Unterzeile an; Export als Kopfknopf (dunkle Pille) mit Symbol.
+          Der Name des Knopfs bleibt „Export“ (e2e hauptfunktionen-zeit-abrechnung, live/funktionen). */}
+      <H1 sub={`${MON[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)} · Was die Lohnstelle braucht — und was das Stundenkonto verlangt. Entgelte bleiben bewusst außerhalb: Löhne gehören in die Lohnabrechnung, nicht in die Dienstplanung.`}
         right={<div className="seg-umbruch" style={{ display: "flex", gap: 10, flexWrap: "wrap", minWidth: 0 }}>
           <Seg value={reiter} onChange={setReiter} options={[{ id: "zuschlaege", label: "Zuschläge" },
             { id: "ausgleich", label: "Freizeitausgleich" }, { id: "lohn", label: "Lohnausgabe" },
             { id: "stempel", label: "Stempelbefunde" }]} />
-          <Btn onClick={() => akt.exportZuschlaege(ym)}>Export</Btn></div>}>
-        Abrechnungsdaten · {MON[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}</H1>
+          <Btn kind="primary" onClick={() => akt.exportZuschlaege(ym)}><Icon n="export" size={16} />Export</Btn></div>}>
+        Abrechnungsdaten</H1>
 
       {!pruefOffen && pruefVor.length > 0 && reiter !== "stempel" && (
         <Hinweisband ton="warn" titel="Vormonate mit offenen Prüffällen" style={{ marginBottom: 18 }}
@@ -66,15 +68,16 @@ export function Abrechnungsdaten({ sitz, ym, akt }) {
 
       {reiter === "zuschlaege" && (<>
         <Kennzahlen min={170} kacheln={[
-          { label: "Nachtstunden", wert: n1(summe("nacht")), einheit: "h", ton: "accent", sub: "23 bis 6 Uhr" },
-          { label: "Sonntagsstunden", wert: n1(summe("sonntag")), einheit: "h", ton: "violet" },
-          { label: "Feiertagsstunden", wert: n1(summe("feiertag")), einheit: "h", ton: "warn" },
+          { label: "Nachtstunden", wert: n1(summe("nacht")), einheit: "h", sub: "23 bis 6 Uhr" },
+          { label: "Sonntagsstunden", wert: n1(summe("sonntag")), einheit: "h" },
+          { label: "Feiertagsstunden", wert: n1(summe("feiertag")), einheit: "h" },
           { label: "Samstagsstunden", wert: n1(summe("samstag")), einheit: "h" }]} />
 
         <Leitraster seiteBreite={480}
           haupt={<>
         <Card>
-          <CardHead right={<Lab>Zuschlagswert in Stunden</Lab>}>Je Person</CardHead>
+          <CardHead><span className="kartenkopf"><span className="symbolfeld klein a1"><Icon n="personen" size={17} /></span>
+            <span>Je Person<small>Zuschlagswert in Stunden · {zeilen.length} {zeilen.length === 1 ? "Person" : "Personen"}</small></span></span></CardHead>
           {/* WP-21 Teil 2: zwischen 481 und 792 px (Tablet hoch) scrollt die Tabelle (760 px) quer; als benannter, per Tastatur erreichbarer Bereich mit Hinweis. Bis 480 px bleibt die Stapelung (WP-35). */}
           <Scrollbereich label="Abrechnungsdaten, Zuschläge je Person">
           <table className="raster raster-stapel" style={{ minWidth: 760 }}>
@@ -82,7 +85,7 @@ export function Abrechnungsdaten({ sitz, ym, akt }) {
               <th key={i} style={{ textAlign: i ? "right" : "left" }}>{h}</th>))}</tr></thead>
             <tbody>{zeilen.map(({ p, z }) => (
               <tr key={p.id}>
-                <td style={{ fontSize: 13.5 }}>
+                <td style={{ fontSize: 13.5, fontWeight: 600 }}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
                     <Avatar person={p} size="sm" style={{ width: 26, height: 26, fontSize: 10 }} />
                     {p.nachname}, {p.vorname}</span></td>
@@ -101,7 +104,8 @@ export function Abrechnungsdaten({ sitz, ym, akt }) {
             <Btn size="sm" aria-expanded={regelnBearbeiten} onClick={() => setRegelnBearbeiten(!regelnBearbeiten)}>
               {regelnBearbeiten ? "Fertig" : "Regeln bearbeiten"}</Btn>
             {regelnBearbeiten && <Btn size="sm" onClick={akt.neueZuschlagsregel}>Regel hinzufügen</Btn>}</div>}>
-            Zuschlagsregeln</CardHead>
+            <span className="kartenkopf"><span className="symbolfeld klein a4"><Icon n="tarif" size={17} /></span>
+              <span>Zuschlagsregeln<small>{(m.zuschlaege || []).filter((z) => z.aktiv).length} von {(m.zuschlaege || []).length} berücksichtigt</small></span></span></CardHead>
           <div style={{ padding: 22 }}>
             {/* Designreferenz 36: je Regel eine kompakte Zeile mit Prozent-Pille. Bearbeiten (nur org.edit) öffnet
                 dieselben Felder wie bisher — dieselben Aufrufe setzeZuschlag/loescheZuschlag. */}

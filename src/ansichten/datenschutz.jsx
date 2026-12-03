@@ -6,8 +6,8 @@ import { Field, Inp, Card, CardHead, Lab, Pill, Btn, Sel } from "../ui/bausteine
 
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
-import { Leitraster, Hinweisband, Seitenkarte } from "../gestalt/ansichten.jsx";
-import { Erklaerkasten } from "../gestalt/bausteine.jsx";
+import { Hinweisband } from "../gestalt/ansichten.jsx";
+import { Icon } from "../gestalt/icons.jsx";
 import { FristReihe, FristKachel, LoeschlaufRing } from "../komponenten/uebersichten-2.jsx";
 
 /* Kachel je Frist (Designreferenz 41): große Zahl, darunter der Knopf „Frist ändern“; er öffnet das Feld — derselbe
@@ -47,39 +47,34 @@ export function Datenschutz({ sitz, akt }) {
       <span style={{ fontSize: 12, color: C.dimmer, ...NUM }}>vor {fDatum(ab)}</span>
     </div>);
 
+  /* Designreferenz 41 (W4-Abgleich): oben die drei Fristen als eigene Kacheln über die volle Breite, darunter zwei
+     gleich breite Karten — Löschlauf und Auskunft nach Artikel 15 — mit Symbolfeld und Unterzeile im Kopf. Inhalt und
+     Aufrufe unverändert; der Erklärtext zu Artikel 17 steht als leise Zeile unter den Fristen. */
   return (
-    <Leitraster seiteBreite={380}
-      haupt={<>
-      <Card>
-        <CardHead right={<Lab>{f.zuletztGeraeumt
-          ? `zuletzt ${fDatum(f.zuletztGeraeumt)}` : "noch nie ausgeführt"}</Lab>}>Datenschutz</CardHead>
-        <div style={{ padding: "var(--pad-y) var(--pad-x) calc(var(--pad-y) + 8px)", display: "grid", gap: 18 }}>
+    <div className="ds-raster">
+      <FristReihe>
+        <FristFeldKachel akt={akt} schluessel="plandatenMonate" wert={f.plandatenMonate}
+          label="Plandaten"
+          hint={`Schichten, Zeiten, Stempelungen. § 16 Abs. 2 ArbZG verlangt mindestens ${PLANDATEN_MINDEST} Monate.`} />
+        <FristFeldKachel akt={akt} schluessel="stammdatenMonate" wert={f.stammdatenMonate}
+          label="Stammdaten nach Austritt"
+          hint="Danach wird die Person anonymisiert, nicht gelöscht — sonst zerfallen alte Pläne." />
+        <FristFeldKachel akt={akt} schluessel="gruendeMonate" wert={f.gruendeMonate}
+          label="Abwesenheitsgründe"
+          hint="Freitexte sind Gesundheitsangaben nach Artikel 9 DSGVO und gehören am kürzesten aufbewahrt." />
+      </FristReihe>
+      <p className="ds-notiz">
+        Artikel 17 DSGVO verlangt, dass personenbezogene Daten gelöscht werden,
+        sobald der Zweck entfällt. Drei Fristen, drei verschiedene Eingriffe —
+        und alle drei sind hier nachrechenbar, bevor etwas geschieht.
+      </p>
+      {v.warnung && <Hinweisband ton="danger" style={{ boxShadow: "none", marginBottom: 0 }}>{v.warnung}</Hinweisband>}
 
-          <Erklaerkasten>
-            Artikel 17 DSGVO verlangt, dass personenbezogene Daten gelöscht werden,
-            sobald der Zweck entfällt. Drei Fristen, drei verschiedene Eingriffe —
-            und alle drei sind hier nachrechenbar, bevor etwas geschieht.
-          </Erklaerkasten>
-
-          <FristReihe>
-            <FristFeldKachel akt={akt} schluessel="plandatenMonate" wert={f.plandatenMonate}
-              label="Plandaten"
-              hint={`Schichten, Zeiten, Stempelungen. § 16 Abs. 2 ArbZG verlangt mindestens ${PLANDATEN_MINDEST} Monate.`} />
-            <FristFeldKachel akt={akt} schluessel="stammdatenMonate" wert={f.stammdatenMonate}
-              label="Stammdaten nach Austritt"
-              hint="Danach wird die Person anonymisiert, nicht gelöscht — sonst zerfallen alte Pläne." />
-            <FristFeldKachel akt={akt} schluessel="gruendeMonate" wert={f.gruendeMonate}
-              label="Abwesenheitsgründe"
-              hint="Freitexte sind Gesundheitsangaben nach Artikel 9 DSGVO und gehören am kürzesten aufbewahrt." />
-          </FristReihe>
-
-          {v.warnung && <Hinweisband ton="danger" style={{ boxShadow: "none", marginBottom: 0 }}>{v.warnung}</Hinweisband>}
-        </div>
-      </Card>
-
+      <div className="ds-zwei">
       <Card>
         <CardHead right={<Pill size="sm" tone={v.gesamt ? "warn" : "ok"}>{v.gesamt ? `${v.gesamt} fällig` : "nichts fällig"}</Pill>}>
-          Löschlauf</CardHead>
+          <span className="kartenkopf"><span className={`symbolfeld klein ${v.gesamt ? "warn" : "a2"}`}><Icon n={v.gesamt ? "warnung" : "haken"} size={17} /></span>
+            <span>Löschlauf<small>von Hand ausgelöst · die Vorschau rechnet wie der Lauf</small></span></span></CardHead>
         <div style={{ padding: "var(--pad-y) var(--pad-x) calc(var(--pad-y) + 8px)", display: "grid", gap: 18 }}>
           <LoeschlaufRing gesamt={v.gesamt} zuletzt={f.zuletztGeraeumt ? fDatum(f.zuletztGeraeumt) : null} />
           <div>
@@ -115,15 +110,21 @@ export function Datenschutz({ sitz, akt }) {
             </div>)}
         </div>
       </Card>
-      </>}
-      seite={
-      <Seitenkarte titel="Datenauskunft nach Artikel 15"
-        sub="Vollständige Aufstellung aller zu einer Person gespeicherten Daten, als Datei zur Aushändigung.">
-        <div style={{ display: "grid", gap: 12 }}>
-          <Sel value={pid} onChange={(e) => setPid(e.target.value)} aria-label="Person für die Datenauskunft">
-            <option value="">— Person wählen —</option>
-            {m.personen.map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}</Sel>
-          <Btn kind="primary" disabled={!pid} onClick={() => akt.datenauskunft(pid)}>Auskunft erzeugen</Btn>
+
+      <Card>
+        <CardHead><span className="kartenkopf"><span className="symbolfeld klein a1"><Icon n="person" size={17} /></span>
+          <span>Datenauskunft nach Artikel 15<small>vollständige Aufstellung als Datei</small></span></span></CardHead>
+        <div style={{ padding: "var(--pad-y) var(--pad-x) calc(var(--pad-y) + 8px)", display: "grid", gap: 12 }}>
+          <Field label="Person">
+            <Sel value={pid} onChange={(e) => setPid(e.target.value)} aria-label="Person für die Datenauskunft">
+              <option value="">— Person wählen —</option>
+              {m.personen.map((p) => <option key={p.id} value={p.id}>{p.nachname}, {p.vorname}</option>)}</Sel>
+          </Field>
+          <Btn kind="primary" disabled={!pid} onClick={() => akt.datenauskunft(pid)}><Icon n="export" size={16} />Auskunft erzeugen</Btn>
+          <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
+            Vollständige Aufstellung aller zu einer Person gespeicherten Daten, als Datei zur Aushändigung.</div>
         </div>
-      </Seitenkarte>} />);
+      </Card>
+      </div>
+    </div>);
 }

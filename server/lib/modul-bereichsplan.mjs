@@ -18,7 +18,8 @@
    BEREICH-BESETZUNG-01), nie eine Sperre; nur bei aktivem Modul.
    Rein: keine Ablage, keine Uhr.
    ========================================================================== */
-import { modulAktiv, BRANCHENMODULE, BEREICH_PROTOKOLL_ART, BEREICH_ARCHIV_ART, BEREICH_LUECKE_ART, AKTENZEICHEN_MUSTER, ARCHIV_ENTFERNEN_FREIGEGEBEN }
+import { modulAktiv, BRANCHENMODULE, BEREICH_PROTOKOLL_ART, BEREICH_ARCHIV_ART, BEREICH_LUECKE_ART, AKTENZEICHEN_MUSTER, ARCHIV_ENTFERNEN_FREIGEGEBEN,
+  ARCHIV_ANTRAG_FELD }
   from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 
@@ -532,4 +533,100 @@ export async function bereichsprotokollArchivieren(einstellungen, angabe, { am, 
     ...(typeof a.aktenzeichen === "string" ? { aktenzeichen: a.aktenzeichen } : {}) };
   const weg = new Set(ex.eintraege);
   return { einstellungen: { ...e, modulprotokoll: [...e.modulprotokoll.filter((x) => !weg.has(x)), vermerk] }, vermerk };
+}
+
+/* ---- Endgültige Entfernung mit Vier-Augen-Bestätigung (E-2, Betreiberentscheidung 2026-12-03: vorbereiten, gesperrt lassen) ----
+   Ausgeliefert DUNKEL: Jeder Schritt antwortet ohne Freigabe (ARCHIV_ENTFERNEN_FREIGEGEBEN) mit 423; die Route prüft die Sperre zuerst.
+   Ablauf nach einer Freigabe:
+     1. Antrag (Leitung): Export bestätigt und passend (Anzahl, Bytes, Prüfsumme gegen den gespeicherten Stand), Begründung aus einer
+        festen Liste (kein Freitext, E9), optional Aktenzeichen. Gespeichert wird nur der Antrag (Serverfeld, ohne Inhalt).
+     2. Bestätigung durch eine ZWEITE Person mit demselben Recht (Leitung, nicht die antragstellende): erneut gegen den Stand geprüft,
+        dann Entfernen und Nachweisvermerk im selben Schreiben (bereichsprotokollArchivieren), Antrag weg.
+     Zurückziehen: nur der Antrag fällt weg. Ein Antrag gilt ARCHIV_ANTRAG_GUELTIG_STUNDEN.
+   Der Nachweisvermerk trägt keinen Inhalt: Zahlen, Prüfsumme, Zeitraum, beide Personen, Zeiten, Begründungsart, Aktenzeichen. */
+export { ARCHIV_ANTRAG_FELD };
+/** Nach einer Freigabe gilt der einstufige Weg ohne `schritt` nicht mehr: Vier Augen sind Pflicht (Route). */
+export const ARCHIV_VIER_AUGEN_PFLICHT = true;
+/** Wie lange ein Antrag bestätigt werden kann. */
+export const ARCHIV_ANTRAG_GUELTIG_STUNDEN = 72;
+/** Begründungen der endgültigen Entfernung (feste Liste, kein Freitext). */
+export const ARCHIV_ENTFERNEN_GRUENDE = Object.freeze({
+  "frist-abgelaufen": "Aufbewahrungsfrist abgelaufen",
+  "extern-abgelegt": "Export im DMS bzw. an einem geeigneten Ort des Betriebs abgelegt",
+  "loeschverlangen": "Löschverlangen nach Art. 17 DSGVO",
+});
+const ANTRAG_ID = /^aa-[A-Za-z0-9_-]{4,40}$/;
+const GESPERRT = { status: /** @type {423} */ (423), code: ARCHIV_ENTFERNEN_GESPERRT,
+  grund: "Das Entfernen aus dem Änderungsprotokoll ist noch nicht freigegeben. Es wurde nichts entfernt." };
+const ohneAntrag = (e) => { const rest = { ...e }; delete rest[ARCHIV_ANTRAG_FELD]; return rest; };
+
+/**
+ * Schritt 1: Antrag auf endgültige Entfernung (Leitung). Entfernt nichts.
+ * @param {any} einstellungen gespeicherte Einstellungen (frisch gelesen)
+ * @param {any} angabe { anzahl, bytes, pruefsumme, exportGespeichert: true, grund, aktenzeichen? }
+ * @param {{ am: string, von: any, id: string, freigegeben?: unknown }} k
+ * @returns {Promise<{ einstellungen: any, antrag: any } | { status: number, grund: string, code?: string }>}
+ */
+export async function bereichsArchivBeantragen(einstellungen, angabe, { am, von, id, freigegeben = ARCHIV_ENTFERNEN_FREIGEGEBEN }) {
+  if (freigegeben !== true) return { ...GESPERRT };
+  const a = istObjekt(angabe) ? angabe : {};
+  if (typeof a.grund !== "string" || !Object.prototype.hasOwnProperty.call(ARCHIV_ENTFERNEN_GRUENDE, a.grund))
+    return { status: 400, grund: "Antrag: Bitte eine Begründung aus der Liste wählen." };
+  if (typeof id !== "string" || !ANTRAG_ID.test(id)) return { status: 400, grund: "Antrag: Kennung ungültig." };
+  const e = istObjekt(einstellungen) ? einstellungen : {};
+  const offen = e[ARCHIV_ANTRAG_FELD];
+  if (istObjekt(offen) && !antragAbgelaufen(offen, am))
+    return { status: 409, code: "archiv-antrag-offen", grund: "Es gibt schon einen offenen Antrag. Erst bestätigen lassen oder zurückziehen." };
+  /* Dieselbe Prüfung wie beim Entfernen (Form, Aktenzeichen, Höchstzahl, Export passt) — nur geprüft, nichts übernommen. */
+  const probe = await bereichsprotokollArchivieren(ohneAntrag(e), a, { am, von, freigegeben: true });
+  if ("status" in probe) return probe;
+  const antrag = { id, am, von: von === undefined ? null : von, anzahl: a.anzahl, bytes: a.bytes, pruefsumme: a.pruefsumme, grund: a.grund,
+    ...(typeof a.aktenzeichen === "string" ? { aktenzeichen: a.aktenzeichen } : {}) };
+  return { einstellungen: { ...e, [ARCHIV_ANTRAG_FELD]: antrag }, antrag };
+}
+
+/** @param {any} antrag @param {string} am */
+function antragAbgelaufen(antrag, am) {
+  const t0 = Date.parse(antrag.am), t1 = Date.parse(am);
+  return !Number.isFinite(t0) || !Number.isFinite(t1) || t1 - t0 > ARCHIV_ANTRAG_GUELTIG_STUNDEN * 3600000;
+}
+
+/**
+ * Schritt 2: Bestätigung durch eine zweite Person (Leitung, nicht die antragstellende). Entfernt und vermerkt im selben Ergebnis.
+ * @param {any} einstellungen gespeicherte Einstellungen (frisch gelesen)
+ * @param {any} angabe { antragId }
+ * @param {{ am: string, von: any, freigegeben?: unknown }} k
+ * @returns {Promise<{ einstellungen: any, vermerk: any } | { status: number, grund: string, code?: string }>}
+ */
+export async function bereichsArchivBestaetigen(einstellungen, angabe, { am, von, freigegeben = ARCHIV_ENTFERNEN_FREIGEGEBEN }) {
+  if (freigegeben !== true) return { ...GESPERRT };
+  const e = istObjekt(einstellungen) ? einstellungen : {};
+  const antrag = e[ARCHIV_ANTRAG_FELD];
+  const id = istObjekt(angabe) ? angabe.antragId : undefined;
+  if (!istObjekt(antrag) || typeof id !== "string" || antrag.id !== id)
+    return { status: 409, code: "archiv-antrag-fehlt", grund: "Diesen Antrag gibt es nicht (mehr). Nichts entfernt." };
+  if (antragAbgelaufen(antrag, am))
+    return { status: 409, code: "archiv-antrag-abgelaufen", grund: `Der Antrag ist älter als ${ARCHIV_ANTRAG_GUELTIG_STUNDEN} Stunden. Bitte neu exportieren und neu beantragen. Nichts entfernt.` };
+  if (von === undefined || von === null || String(von) === String(antrag.von))
+    return { status: 403, code: "archiv-vier-augen", grund: "Bestätigen muss eine zweite Person (Vier-Augen-Prinzip), nicht wer den Antrag gestellt hat. Nichts entfernt." };
+  const r = await bereichsprotokollArchivieren(ohneAntrag(e), { anzahl: antrag.anzahl, bytes: antrag.bytes, pruefsumme: antrag.pruefsumme,
+    exportGespeichert: true, ...(typeof antrag.aktenzeichen === "string" ? { aktenzeichen: antrag.aktenzeichen } : {}) },
+  { am, von: antrag.von, freigegeben: true });
+  if ("status" in r) return r;
+  const vermerk = { ...r.vermerk, bestaetigtVon: von, beantragtAm: antrag.am, grund: antrag.grund, vierAugen: true };
+  const liste = r.einstellungen.modulprotokoll;
+  return { einstellungen: { ...r.einstellungen, modulprotokoll: [...liste.slice(0, -1), vermerk] }, vermerk };
+}
+
+/**
+ * Antrag zurückziehen (Leitung). Entfernt nichts aus dem Protokoll.
+ * @param {any} einstellungen @param {any} angabe { antragId }
+ * @returns {{ einstellungen: any } | { status: number, grund: string, code?: string }}
+ */
+export function bereichsArchivZurueckziehen(einstellungen, angabe) {
+  const e = istObjekt(einstellungen) ? einstellungen : {};
+  const antrag = e[ARCHIV_ANTRAG_FELD];
+  if (!istObjekt(antrag) || !istObjekt(angabe) || antrag.id !== angabe.antragId)
+    return { status: 409, code: "archiv-antrag-fehlt", grund: "Diesen Antrag gibt es nicht (mehr)." };
+  return { einstellungen: ohneAntrag(e) };
 }

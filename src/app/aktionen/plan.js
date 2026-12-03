@@ -8,6 +8,7 @@ import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz, heute, MON } from "../../lib/datum.js";
 import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
+import { zelleSetzen } from "../../lib/entwurfsweg.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
 import { monatText } from "../../../server/lib/monatsabschluss.mjs";
 
@@ -46,7 +47,7 @@ export function aktionenPlan(k) {
   };
   return {
       /* --- Plan --- */
-      setzeAbweichung: (pid, d, dienstId) => mUpd((m) => {
+      setzeAbweichung: (pid, d, dienstId) => zelleSetzen(k, { pid, d, wert: dienstId }, () => mUpd((m) => {
         const p = m.personen.find((x) => x.id === pid); if (!p) return m;
         const eid = einheitAm(p, d);
         if (!darfEinheit({ db: ref.current, mandant: m, person: sitz.person, rolle: "kunde" }, eid)) { melde("Keine Berechtigung für diesen Bereich."); return m; }
@@ -69,7 +70,7 @@ export function aktionenPlan(k) {
           }
         }
         return next;
-      }, null),
+      }, null)),
 
       /* --- Krankmeldung, Ersatz, Freigabe, Zeiten, Einschränkungen --- */
       oeffneKrankmeldung: (pid, von, bis) => setKrank({ pid: pid || "",
@@ -356,7 +357,7 @@ export function aktionenPlan(k) {
       },
       alleGelesen: () => mUpd((m) => ({ ...m, nachrichten: (m.nachrichten || []).map((n) =>
         n.personId === sitz.person.id ? { ...n, gelesen: true } : n) }), null),
-      loescheAbweichung: (pid, d) => mUpd((m) => { const ab = { ...m.abweichungen }; delete ab[`${pid}|${d}`]; return { ...m, abweichungen: ab }; }, null),
+      loescheAbweichung: (pid, d) => zelleSetzen(k, { pid, d, zurueck: true }, () => mUpd((m) => { const ab = { ...m.abweichungen }; delete ab[`${pid}|${d}`]; return { ...m, abweichungen: ab }; }, null)),
       setzeZyklusTag: (i, v) => mUpd((m) => ({ ...m, zyklus: { ...m.zyklus, tage: m.zyklus.tage.map((d, k) => (k === i ? v : d)), vorlage: null } }), "Schichtfolge geändert"),
       setzeZyklusWochen: (w) => mUpd((m) => ({ ...m, zyklus: { ...m.zyklus, wochen: w,
         tage: Array.from({ length: w * 7 }, (_, i) => m.zyklus.tage[i] || "-"), vorlage: null } }), "Zykluslänge geändert"),
@@ -378,6 +379,9 @@ export function aktionenPlan(k) {
         return { ...m, dienstarten: [...m.dienstarten, { ...f, id }] };
       }, `Dienstart „${f.name}" angelegt`),
       aendereDienstart: (id, f) => mUpd((m) => ({ ...m, dienstarten: m.dienstarten.map((d) => d.id === id ? { ...f, id } : d) }), `Dienstart „${f.name}" geändert`),
+      /* E-15: Bedarf je Einheit ({} = kein Bedarf hinterlegt; der Server prüft Form und Recht, einheitsbedarf.mjs). */
+      setzeEinheitBedarf: (eid, bedarf) => mUpd((m) => ({ ...m, einheiten: (m.einheiten || []).map((e) => (e && e.id === eid ? { ...e, bedarf } : e)) }),
+        "Bedarf je Einheit geändert"),
       loescheDienstart: (id) => mUpd((m) => {
         const n = m.zyklus.tage.filter((t) => t === id).length + Object.values(m.abweichungen).filter((v) => v === id).length;
         if (n > 0) { melde(`Dienstart wird noch ${n}× verwendet.`); return m; }

@@ -135,6 +135,9 @@ function reicherBestand() {
       { id: "n2", an: "b1", von: "p1", text: "Hallo b", zeit: "2026-01-01" }],
     notrufe: [], erfassung: ist, einstempeln: stempel, fahrzeiten: {}, checks: {}, ansichten: {},
     kompetenzen: [], einarbeitung: [], objekte: [], postenPlan: {}, bereichsPlan: {}, betriebsmittel: [],
+    /* E-15 (W11): Tageszuordnung zum Einsatzbereich — je ein Einsatz in die fremde Einheit in beide Richtungen, vergangen
+       und künftig, damit die Sichten (eigene Einträge, Schichtverantwortung mit „andere Einheit“) im Rundweg vorkommen. */
+    einsatzbereiche: { [`b1|${p(2)}`]: "e1", [`a1|${p(-3)}`]: "e2", [`m0|${p(20)}`]: "e2", [`y1|${p(-1)}`]: "e1" },
     /* WP-19-Module (Positivkatalog sicht.mjs): im Prüfbestand belegt, damit ein neues Katalogfeld auffällt */
     wachbuch: {}, bereitschaftStufen: [], bereitschaft: {}, funktionsbereiche: [], funktionsPlan: {}, rotationen: {}, pflegeNiveaus: [],
     sondereinsaetze: [], aenderungen: [], bestaetigungen: [], dienstbuch: [], uebergaben: [], protokoll: [],

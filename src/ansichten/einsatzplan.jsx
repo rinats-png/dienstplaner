@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useMemo } from "react";
+import { useState, useMemo, useSyncExternalStore } from "react";
 import { dim_, pad, dow, pISO } from "../regelwerk.js";
 import { heute, MON, DOW, fKurz } from "../lib/datum.js";
 import { darfEinheit, offeneAbweichungen, useSchutzkonflikte, aktiveImZeitraum, abwesenheitAm, istStunden, sollStunden, personTag, abwArt } from "../lib/fachlogik.js";
@@ -16,6 +16,7 @@ import { Zelle } from "../ui/leisten.jsx";
 import { WARNSTUFEN, befundText } from "../warnstufen.js";
 import { ISTDATEN_TEXT } from "../istdaten.js";
 import { n1, sgn } from "../lib/format.js";
+import { regelSperre, regelSperreBeobachten } from "../speicher.js";
 
 /* WP-40 (WCAG 2.5.3 Label in Name): das Kürzel, das Zelle (ui/leisten.jsx) sichtbar zeigt — Abwesenheit vor Dienst —,
    als Anfang des zugänglichen Namens der Tageszelle; leer, wenn die Zelle nur „·“ zeigt. */
@@ -23,6 +24,9 @@ const zelleKurz = (da, abw) => {
   const k = abw ? abwArt(abw.art).kurz : da ? da.kurz : "";
   return k ? `${k} · ` : "";
 };
+
+/* W9-B7: Kennung des Hinweises zur Regelsperre (aria-describedby der betroffenen Zelle). */
+const SPERRE_HINWEIS = "einsatz-regelsperre";
 
 /* ============================== EINSATZPLAN ============================== */
 export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
@@ -41,6 +45,14 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
   const planVon = tage[0], planBis = tage[tage.length - 1];
   const bestaetigt = useMemo(() => offeneAbweichungen(m, planVon, planBis), [m, planVon, planBis]);
   const schutzkonflikte = useSchutzkonflikte(sitz);
+  /* W9-B7: Hat der Server eine Einteilung wegen einer sperrenden Regel abgewiesen, steht der Grund am betroffenen
+     Eintrag. Gespeichert ist nichts (atomar), die Eingaben bleiben hier stehen; nach der Korrektur nimmt das nächste
+     Speichern alle mit (speicher.js regelSperre). */
+  const sperre = useSyncExternalStore(regelSperreBeobachten, regelSperre, regelSperre);
+  const sperrZiel = sperre && sperre.ziel;
+  const sperrPerson = sperrZiel ? m.personen.find((p) => String(p.id) === sperrZiel.personId) : null;
+  const sperrMonat = sperrZiel ? sperrZiel.datum.slice(0, 7) : null;
+  const sperrSchluessel = sperrZiel && sperrMonat === ym ? `${sperrZiel.personId}|${sperrZiel.datum}` : null;
   const leute = useMemo(() => {
     /* Beschäftigt an irgendeinem Tag des Monats und dabei in der Einheit (W1-Livelauf 2026-12-03: vorher nur am
        Monatsersten — ein Eintritt mitten im Monat fehlte). */
@@ -81,6 +93,17 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
               {d.kurz}</button>))}
         </div>)}
 
+      {sperre && (
+        <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", marginBottom: 14 }}>
+          <p id={SPERRE_HINWEIS} style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: C.danger, maxWidth: "80ch" }}>
+            <strong>Nicht gespeichert{sperrPerson ? ` — ${sperrPerson.nachname}, ${sperrPerson.vorname}` : ""}
+              {sperrZiel ? ` am ${fKurz(sperrZiel.datum)}` : ""}:</strong> {sperre.text} Ändere {sperrSchluessel ? "die markierte" : "diese"} Einteilung
+            oder nimm sie zurück. Deine übrigen Eingaben bleiben erhalten und werden beim nächsten Speichern mitgenommen.</p>
+          {sperrMonat && sperrMonat !== ym && (
+            <button type="button" className="chip noprint" onClick={() => setYm(sperrMonat)}>
+              Zu {MON[Number(sperrMonat.slice(5, 7)) - 1]} {sperrMonat.slice(0, 4)}</button>)}
+        </div>)}
+
       <Card>
         <Scrollbereich label="Personaleinsatz, Tabelle mit allen Tagen des Monats">
         <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 1060 }}>
@@ -108,12 +131,16 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
               {tage.map((d) => { const t = personTag(m, p, d);
                 /* Vor dem Eintritt / nach dem Austritt: nicht bearbeitbar, der Name sagt warum. */
                 const aussen = t.quelle === "extern";
+                /* W9-B7: der von einer sperrenden Regel abgewiesene Eintrag — markiert, Name und Beschreibung nennen es. */
+                const gesperrt = sperrSchluessel === `${p.id}|${d}`;
                 return (<td key={d}
                   {...(aussen ? { "aria-label": `${p.nachname}, ${p.vorname} am ${fKurz(d)}: nicht beschäftigt` }
                     : klickbar(editierbar ? () => klick(p, d) : null,
-                      `${zelleKurz(map[t.dienstId], t.abwesenheit)}${p.nachname}, ${p.vorname} am ${fKurz(d)}: ${map[t.dienstId] ? map[t.dienstId].name : "frei"}`))}
+                      `${zelleKurz(map[t.dienstId], t.abwesenheit)}${p.nachname}, ${p.vorname} am ${fKurz(d)}: ${map[t.dienstId] ? map[t.dienstId].name : "frei"}${gesperrt ? " — nicht gespeichert, Regel verletzt" : ""}`))}
+                  {...(gesperrt ? { "aria-describedby": SPERRE_HINWEIS, title: sperre.text } : {})}
                   style={{ padding: "4px 1px", textAlign: "center",
                   borderBottom: `1px solid ${C.lineSoft}`, cursor: editierbar && !aussen ? "pointer" : "default",
+                  ...(gesperrt ? { outline: `2px solid ${C.danger}`, outlineOffset: -2 } : {}),
                   background: t.quelle === "abweichung" ? C.warnLight : d === d0 ? C.accentLight : "transparent" }}>
                   <div style={{ display: "flex", justifyContent: "center", position: "relative" }}>
                     <Zelle da={map[t.dienstId]} abw={t.abwesenheit} size={23} />

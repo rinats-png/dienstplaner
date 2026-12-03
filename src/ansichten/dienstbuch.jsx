@@ -19,7 +19,13 @@ export function Dienstbuch({ sitz, akt }) {
   const [text, setText] = useState("");
   const [art, setArt] = useState("uebergabe");
   const arten = [["uebergabe", "Übergabe"], ["vorkommnis", "Vorkommnis"], ["hinweis", "Hinweis"]];
-  const eintraege = (m.dienstbuch || []).filter((e) => e.datum === datum);
+  /* M-8: Einträge sind unveränderlich; eine Korrektur ist eine angehängte Berichtigung mit Bezug (heute geschrieben).
+     Neue Einträge nur von heute bis 7 Tage zurück (Server: DIENSTBUCH_RUECKTAGE). */
+  const [bezug, setBezug] = useState(null);
+  const alle = m.dienstbuch || [];
+  const berichtigungen = (id) => alle.filter((x) => x.art === "berichtigung" && x.bezug === id);
+  const imFenster = datum <= heute() && datum >= addDays(heute(), -7);
+  const eintraege = alle.filter((e) => e.datum === datum);
   /* W3-Abgleich (Referenz 21): „Einträge nach Art“ über die Woche (Mo–So) des gewählten Tags. */
   const mo = addDays(datum, -dow(datum)), so = addDays(mo, 6);
   const woche = (m.dienstbuch || []).filter((e) => e.datum >= mo && e.datum <= so);
@@ -35,21 +41,25 @@ export function Dienstbuch({ sitz, akt }) {
 
       {darfSchreiben && (
         <Card style={{ marginBottom: 20 }}>
-          <CardHead>Eintrag für {fLang(datum)}</CardHead>
+          <CardHead right={bezug && <Btn size="sm" kind="quiet" onClick={() => setBezug(null)}>Abbrechen</Btn>}>
+            {bezug ? `Berichtigung zu: ${bezug.text.slice(0, 60)}${bezug.text.length > 60 ? " …" : ""}` : `Eintrag für ${fLang(datum)}`}</CardHead>
           <div style={{ padding: 22, display: "grid", gap: 13 }}>
+            {!bezug && !imFenster && <div role="note" style={{ fontSize: 13, color: C.dim }}>
+              Neue Einträge gehen für heute und die letzten 7 Tage. Ältere Einträge lassen sich berichtigen.</div>}
             {/* Referenz 21: Art als Umschalter in der Pillenform (.seg), Wahl weiter über aria-pressed angesagt. */}
-            <div><div className="seg" role="group" aria-label="Art des Eintrags">
+            {!bezug && <div><div className="seg" role="group" aria-label="Art des Eintrags">
               {arten.map(([id, l]) => (
                 <button key={id} type="button" onClick={() => setArt(id)} aria-pressed={art === id}
                   className={art === id ? "on" : ""}>{l}</button>))}
-            </div></div>
+            </div></div>}
             <textarea className="inp" rows={3} value={text} onChange={(e) => setText(e.target.value)}
               aria-label="Eintrag ins Dienstbuch"
               placeholder="Kurz und sachlich. Keine Gesundheitsdaten, keine Bewertungen von Personen." />
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              {waehltEinheit(sitz) && <EinheitWahl m={m} wert={einheitId} setWert={setEinheitId} style={{ marginRight: "auto" }} />}
-              <Btn kind="primary" disabled={!text.trim()}
-                onClick={() => { akt.dienstbuchEintrag(datum, art, text, einheitId); setText(""); }}>Eintragen</Btn>
+              {waehltEinheit(sitz) && !bezug && <EinheitWahl m={m} wert={einheitId} setWert={setEinheitId} style={{ marginRight: "auto" }} />}
+              <Btn kind="primary" disabled={!text.trim() || (!bezug && !imFenster)}
+                onClick={() => { if (bezug) akt.dienstbuchEintrag(heute(), "berichtigung", text, bezug.einheitId === undefined ? null : bezug.einheitId, bezug.id);
+                  else akt.dienstbuchEintrag(datum, art, text, einheitId); setText(""); setBezug(null); }}>{bezug ? "Berichtigung anhängen" : "Eintragen"}</Btn>
             </div>
           </div>
         </Card>)}
@@ -67,10 +77,17 @@ export function Dienstbuch({ sitz, akt }) {
                 <Icon n={e.art === "vorkommnis" ? "warnung" : e.art === "hinweis" ? "nadel" : "stift"} size={16} /></span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
-                  <b style={{ fontSize: 14 }}>{(arten.find((a) => a[0] === e.art) || [])[1]}</b>
+                  <b style={{ fontSize: 14 }}>{e.art === "berichtigung" ? "Berichtigung" : (arten.find((a) => a[0] === e.art) || [])[1]}</b>
                   <span style={{ fontSize: 12.5, color: C.dim }}>{e.zeit} · {e.durch}{waehltEinheit(sitz) ? ` · ${einheitName(m, e.einheitId)}` : ""}</span>
+                  {darfSchreiben && e.art !== "berichtigung" && <Btn size="sm" kind="quiet" style={{ marginLeft: "auto" }}
+                    onClick={() => { setBezug(e); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Berichtigen</Btn>}
                 </div>
+                {e.art === "berichtigung" && (() => { const o = alle.find((x) => x.id === e.bezug);
+                  return <div style={{ fontSize: 12.5, color: C.dim, marginTop: 2 }}>zu {o ? `${fKurz(o.datum)}, ${o.zeit} · ${o.durch}` : "einem früheren Eintrag"}</div>; })()}
                 <div style={{ fontSize: 14, color: C.text, marginTop: 4, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{e.text}</div>
+                {berichtigungen(e.id).map((b) => (
+                  <div key={b.id} className="db-berichtigung" style={{ fontSize: 13, marginTop: 8, paddingLeft: 10, borderLeft: `2px solid ${C.line}` }}>
+                    <span style={{ color: C.dim }}>Berichtigt {fKurz(b.datum)}, {b.zeit} · {b.durch}: </span>{b.text}</div>))}
               </div>
             </div>))}</div>}
       </Card>

@@ -79,6 +79,24 @@ describe("36 Abrechnungsdaten: Zuschlagsregeln", () => {
   });
 });
 
+/* Design-Abgleich 36 (W4, 2026-12-03, Auftrag Koordinator): Titel ohne Monat (Monat führt die Unterzeile an), Export als
+   Kopfknopf (dunkle Pille, Symbol; Name bleibt „Export“ für e2e), Kartenköpfe mit Symbolfeld und Unterzeile, Kennzahlen
+   ohne Farbpunkt wie die Referenz. */
+describe("36 Abrechnungsdaten: Kopf und Kartenköpfe wie Referenz", () => {
+  it("Titel, Unterzeile mit Monat, Export primär, Kartenköpfe mit Unterzeile", async () => {
+    const { Abrechnungsdaten } = await import("../src/ansichten/abrechnungsdaten.jsx");
+    const m = lindenhof();
+    const html = renderToStaticMarkup(h(Abrechnungsdaten, { sitz: sitzVon(m, "leitung"), ym: "2026-11", akt }));
+    expect(html).toMatch(/<h1[^>]*>Abrechnungsdaten<\/h1>/);
+    expect(text(html)).toContain("November 2026 · Was die Lohnstelle braucht");
+    expect(html).toMatch(/class="btn btn-primary[^"]*"[^>]*><svg[^>]*aria-hidden="true"[\s\S]*?<\/svg>Export<\/button>/);
+    expect((html.match(/class="kartenkopf"/g) || []).length).toBe(2);
+    expect(text(html)).toMatch(/Zuschlagswert in Stunden · \d+ Person/);
+    expect(text(html)).toMatch(/\d+ von \d+ berücksichtigt/);
+    expect(html).not.toContain('class="punkt');
+  });
+});
+
 describe("38 Dienstarten", () => {
   it("Stift je Karte, Platzhalterkarte „Neue Dienstart“ nur für Berechtigte, Löschen bleibt", async () => {
     const { Dienstarten } = await import("../src/ansichten/dienstarten.jsx");
@@ -92,6 +110,18 @@ describe("38 Dienstarten", () => {
     expect(ma).not.toContain("dienstart-neu");
     expect(ma).not.toMatch(/aria-label="[^"]+ bearbeiten"/);
   });
+
+  /* Design-Abgleich 38 (W4, 2026-12-03): drei Spalten bei 1440 px (Mindestbreite 380), Löschen als leiser Textknopf. */
+  it("Raster mit Mindestbreite 380 px; Löschen leise (ohne Fläche), Name bleibt „… löschen“", async () => {
+    const { Dienstarten } = await import("../src/ansichten/dienstarten.jsx");
+    const m = lindenhof();
+    const html = renderToStaticMarkup(h(Dienstarten, { sitz: sitzVon(m, "leitung"), akt }));
+    expect(html).toContain("minmax(min(100%,380px),1fr)");
+    const knoepfe = html.match(/<button[^>]*loeschen-leise[^>]*>/g) || [];
+    expect(knoepfe).toHaveLength(m.dienstarten.length);
+    for (const k of knoepfe) expect(k).toMatch(/aria-label="[^"]+ löschen"/);
+    expect(lies("src/v4/app-stil.js")).toContain(".btn.loeschen-leise{background:transparent; border-color:transparent;}");
+  });
 });
 
 describe("41 Datenschutz", () => {
@@ -101,6 +131,29 @@ describe("41 Datenschutz", () => {
     expect((html.match(/<button[^>]*aria-expanded="false"[^>]*>Frist ändern<\/button>/g) || []).length).toBe(3);
     expect(html).not.toContain('type="number"');
     expect(lies("src/ansichten/datenschutz.jsx")).toContain("akt.setzeAufbewahrung(schluessel, Number(e.target.value))");
+  });
+
+  /* Design-Abgleich 41 (W4, 2026-12-03): Fristen über die volle Breite, darunter Löschlauf und Auskunft als zwei gleich
+     breite Karten mit Symbolfeld; die Auswahl behält ihren Namen (e2e exportwege-w5, live/ablaeufe). */
+  it("Aufbau wie Referenz: Fristen oben, darunter zwei Karten mit Kartenkopf; Auskunft mit Feld „Person“", async () => {
+    const { Datenschutz } = await import("../src/ansichten/datenschutz.jsx");
+    const html = renderToStaticMarkup(h(Datenschutz, { sitz: sitzVon(lindenhof(), "leitung"), akt }));
+    expect(html.indexOf("uv-frist")).toBeLessThan(html.indexOf('class="ds-zwei"'));
+    expect((html.match(/class="kartenkopf"/g) || []).length).toBe(2);
+    expect(html).toContain('aria-label="Person für die Datenauskunft"');
+    expect(text(html)).toContain("Artikel 17 DSGVO verlangt");
+    expect(html).toMatch(/<svg[^>]*aria-hidden="true"[\s\S]*?<\/svg>Auskunft erzeugen<\/button>/);
+    expect(html).not.toContain("seitenkarte");
+  });
+});
+
+/* Design-Abgleich 42 (W4, 2026-12-03): nur Stil (rechtstexte.jsx bleibt byte-gleich, Pin v4-3b-einstieg unverändert):
+   Kartenspalte bis 400 px wie die Referenz, Pfeil schräg nach oben. */
+describe("42 Rechtliches: Abgleich nur im Stil", () => {
+  it("Kartenspalte 280–400 px, Pfeil um −45° gedreht", () => {
+    const stil = lies("src/v4/app-stil.js");
+    expect(stil).toContain(".rechtsraster-karten{display:grid; grid-template-columns:minmax(280px, 400px) 1fr;");
+    expect(stil).toContain(".rechtskarte-pfeil svg{transform:rotate(-45deg);}");
   });
 });
 

@@ -20,6 +20,8 @@ import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
+import { urlaubshinweiseSchuetzen, resturlaubEinstellungZusammen } from "./resturlaub-hinweise.mjs";
+import { betriebstag as betriebstagHeute } from "./betriebszeit.mjs";
 import { mitteilungenVorfiltern, mitteilungenErzeugen, NOTRUF_ARTEN as NOTRUF_NAMEN, TITEL_MAX,
   TEXT_MAX as MITTEILUNG_TEXT_MAX } from "./mitteilungen.mjs";
 import { ABWEICHUNG_GRUENDE, bestaetigungMitteilungen, BEFUND_KATALOG, sperrtBefund,
@@ -47,7 +49,7 @@ import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen, objekt
 import { dienstAm } from "./fachpruefung.mjs";
 import { REGEL_SPERRE_CODE } from "./regelwerk.mjs";
 import { bedarfGeaendert } from "./einheitsbedarf.mjs";
-import { einsatzbereicheSchicht } from "./einsatzbereiche.mjs";
+import { einsatzbereicheSchicht, einsatzbereicheVerborgenGeschickt } from "./einsatzbereiche.mjs";
 import { bereichsplanZusammen, bereichsPlanSchicht, bereichsprotokollEintrag, bereichsprotokollAnhaengen, bereichsprotokollVoll } from "./modul-bereichsplan.mjs";
 import { createHash } from "node:crypto";
 import { fallAusAbwesenheit, svZustaendig, krankSchrittErlaubt, krankmeldungMitteilungen } from "./krankmeldung.mjs";
@@ -827,6 +829,28 @@ const gleichJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
+/* Reine Client-Sperren geschlossen (E-2 Nachtrag, 2026-12-03; pruefungen/client-sperren-server.test.js): Die Oberfläche gibt
+   Zuschlagsregeln (abrechnungsdaten.jsx) und die Einstufung der Einheiten für PpUG/PPP-RL (untergrenzen.jsx, therapieminuten.jsx)
+   nur mit org.edit frei. Ohne org.edit bleibt hier der gespeicherte Stand — auch wenn das Feld fehlt oder geleert ist. */
+const EINHEIT_ORGFELDER = Object.freeze(["ppugvBereich", "pppBereich", "pppArt"]);
+/** @param {any} altM @param {any} neuM @returns {any} */
+export function orgFelderAusGespeichert(altM, neuM) {
+  if (!neuM || typeof neuM !== "object") return neuM;
+  const aus = { ...neuM };
+  if (altM && hat(altM, "zuschlaege")) aus.zuschlaege = altM.zuschlaege; else delete aus.zuschlaege;
+  if (Array.isArray(neuM.einheiten)) {
+    const alt = new Map((altM && Array.isArray(altM.einheiten) ? altM.einheiten : []).filter((e) => e && typeof e === "object").map((e) => [String(e.id), e]));
+    aus.einheiten = neuM.einheiten.map((e) => {
+      if (!e || typeof e !== "object") return e;
+      const vorher = alt.get(String(e.id));
+      const neu = { ...e };
+      for (const f of EINHEIT_ORGFELDER) { if (vorher && hat(vorher, f)) neu[f] = vorher[f]; else delete neu[f]; }
+      return neu;
+    });
+  }
+  return aus;
+}
+
 /* Entwurfsmodell (WP-23 Option C, P18; Review W6b M-1 zu P18-1): Die Marke einstellungen.entwurfsmodell setzt nur der
    Migrationsweg (P18-11) — nie ein Client. Bei jedem Client-Schreiben kommt sie aus dem gespeicherten Stand (gesetzt,
    verändert oder gelöscht: wirkungslos); ein neuer Betrieb oder Raum bringt sie nicht mit, ebenso wenig die Serverfelder
@@ -1083,13 +1107,19 @@ export function platzhalterEntfernen(mandant, platzhalter) {
    uebergabenVoll), Bestätigungsprotokoll (bestaetigungenZusammen), Planänderungen und Protokoll (nur vom Server).
    -------------------------------------------------------------------------- */
 export const WACHSENDE_FELDER = Object.freeze(["uebergaben", "dienstbuch", "bestaetigungen", "aenderungen", "protokoll"]);
+/** Nie aus dem gespeicherten Stand ergänzt: Angaben, die nur als Teil der Anfrage gelten (W13 zu aebd42e8) — ein
+    gespeicherter Altstand von `moduldatenAusnahme` würde sonst bei jedem vollen Speichern wieder als Angabe gelten. */
+export const NIE_AUS_GESPEICHERT = Object.freeze(["moduldatenAusnahme"]);
 /** Jedes gespeicherte Feld, das in der Übermittlung ganz fehlt, kommt aus dem gespeicherten Stand — in der gespeicherten
     Reihenfolge der Felder (wie vollRueckfuellen: eine bloß andere Reihenfolge wäre für die Monatsscherben eine Änderung). */
 export function fehlendeFelderAusGespeichert(altM, neuM) {
   if (!altM || typeof altM !== "object" || !neuM || typeof neuM !== "object" || Array.isArray(neuM)) return neuM;
-  if (Object.keys(altM).every((f) => hat(neuM, f))) return neuM;
+  if (Object.keys(altM).every((f) => hat(neuM, f) || NIE_AUS_GESPEICHERT.includes(f))) return neuM;
   const aus = {};
-  for (const [f, v] of Object.entries(altM)) aus[f] = hat(neuM, f) ? neuM[f] : v;
+  for (const [f, v] of Object.entries(altM)) {
+    if (hat(neuM, f)) aus[f] = neuM[f];
+    else if (!NIE_AUS_GESPEICHERT.includes(f)) aus[f] = v;
+  }
   for (const [f, v] of Object.entries(neuM)) if (!hat(aus, f)) aus[f] = v;
   return aus;
 }
@@ -1736,6 +1766,12 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     const abweichung = einzigerEigenerBetrieb(uebermittelt, ort.betrieb.id);
     if (abweichung) return { verweigert: abweichung };
     let geschickt = uebermittelt.mandanten[0];
+    /* Ausnahmeweg Art. 16/17 DSGVO für Daten ausgeschalteter Branchenmodule (modulschreibwege.mjs): Die Angabe ist kein
+       Betriebsfeld (die Rückfüllung unten verwirft sie) — sie gilt nur aus der rohen Übermittlung, gelesen vor H-2
+       (fehlendeFelderAusGespeichert), damit ein gespeicherter Altstand nie als Angabe der Anfrage zählt (W13 zu aebd42e8).
+       Gemerkt und nur dem Modulschreibweg übergeben, gespeichert wird sie nie. */
+    const moduldatenAusnahme = geschickt && typeof geschickt === "object" && hat(geschickt, "moduldatenAusnahme")
+      ? geschickt.moduldatenAusnahme : undefined;
     /* RB-2: Die Fälle der zweistufigen Krankmeldung (`krankmeldungen`) gehören dem Server. Ihren Status ändert
        nur POST /api/krankmeldung; mitgeschickt ist das Feld für jede Rolle wirkungslos (auch eine veraltete
        oder gekürzte Kopie aus der Sicht). Neue Fälle entstehen hier nur aus einer Krankmeldung der
@@ -1752,12 +1788,15 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     if (umfang === SCHREIBEN_VOLL && optionen.loeschlauf !== true) geschickt = fehlendeFelderAusGespeichert(ort.betrieb, geschickt);
     /* Schichtverantwortung: Kennungen von Einträgen, die ihre Sicht nicht zeigt, gelten als unbekannt — vor jedem
        kennungsabhängigen Schritt (auch mitteilungenVorfiltern). Siehe schichtVerborgenAlsUnbekannt. */
-    let svPlatzhalter = null, svSicht = null;
+    let svPlatzhalter = null, svSicht = null, svEinsatzVerborgen = null;
     if (umfang === SCHREIBEN_EINHEIT) {
       const v = schichtVerborgenAlsUnbekannt(ort.betrieb, geschickt, sitzung);
       geschickt = v.mandant;
       svPlatzhalter = v.platzhalter;
       svSicht = v.sicht || null;
+      /* W13 L-1-Rest D/E: mitgeschickte, aber verborgene Tageszuordnungen — vor der Rückfüllung (einsatzbereiche.mjs). */
+      svEinsatzVerborgen = einsatzbereicheVerborgenGeschickt(ort.betrieb.einsatzbereiche, geschickt && geschickt.einsatzbereiche,
+        svSicht ? svSicht.einsatzbereiche : betriebSichtSchicht(ort.betrieb, schichtSichtKontext(ort.betrieb, sitzung)).einsatzbereiche);
     }
 
     /* Dienstarten (WP-22, Nutzerentscheidung): anlegen, ändern und löschen,
@@ -1767,6 +1806,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     if (!darf(rolle, "org.edit") && !darf(rolle, "pattern.edit") && geschickt && typeof geschickt === "object"
       && hat(geschickt, "dienstarten") && !gleichJson(geschickt.dienstarten, ort.betrieb.dienstarten))
       return { verweigert: "Dienstarten legen Leitung und Planung an und ändern sie (org.edit oder pattern.edit)." };
+
+    /* Zuschlagsregeln und Einstufung der Einheiten (PpUG/PPP-RL): nur org.edit, sonst der gespeicherte Stand (orgFelderAusGespeichert). */
+    if (!darf(rolle, "org.edit")) geschickt = orgFelderAusGespeichert(ort.betrieb, geschickt);
 
     /* Bedarf je Einheit (E-15): wie die Mindestbesetzung nur mit org.edit oder pattern.edit. Fehlt das Feld oder ist es
        null, bleibt der gespeicherte Stand (einheitsbedarf.mjs) — eine Kopie ohne Bedarf ändert nichts. */
@@ -1783,16 +1825,14 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     /* Mitteilungen: Notruf- und Tauschmitteilungen des Clients verworfen,
        Zustellwege und -status aus dem gespeicherten Stand, Grenzen für
        Titel und Text (Commit 4, mitteilungen.mjs). */
-    /* Ausnahmeweg Art. 16/17 DSGVO für Daten ausgeschalteter Branchenmodule (modulschreibwege.mjs):
-       Die Angabe ist kein Betriebsfeld (die Rückfüllung unten verwirft sie) — sie wird hier gemerkt
-       und nur dem Modulschreibweg übergeben, gespeichert wird sie nie. */
-    const moduldatenAusnahme = geschickt && typeof geschickt === "object" && hat(geschickt, "moduldatenAusnahme")
-      ? geschickt.moduldatenAusnahme : undefined;
+    /* moduldatenAusnahme: oben aus der rohen Übermittlung gelesen (vor H-2). */
     const vorgefiltert = mitteilungenVorfiltern(ort.betrieb, geschickt, { planFreigegebenErlaubt: darfPlanFreigeben(rolle),
       planGeaendertVerbindlich: darfPlanFreigeben(rolle) }); /* E-13 */
     if (vorgefiltert.grund) return { verweigert: vorgefiltert.grund };
     const vorlaeufigeMitteilungen = vorgefiltert.vorlaeufig || [];
     geschickt = vorgefiltert.mandant;
+    /* E-14: Resturlaub-Hinweise — bei „aus“ keine, kein Mehrfachversand (resturlaub-hinweise.mjs). */
+    geschickt = urlaubshinweiseSchuetzen(ort.betrieb, geschickt, betriebstagHeute(), { voll: umfang === SCHREIBEN_VOLL }); /* Review W13 M-1, L-1, L-2 */
 
     /* Planung und Leitung: verborgene Felder aus dem gespeicherten Stand. */
     if (umfang === SCHREIBEN_VOLL) {
@@ -1809,6 +1849,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = schalter.mandant;
       /* Offline-Stempel vertrauen (WP-07): nur org.edit, Wann/Wer vom Server. */
       geschickt = offlineSchalterZusammen(ort.betrieb, geschickt, sitzung, rolle);
+      /* E-14: Modus der Resturlaub-Hinweise — nur org.edit, Wann/Wer vom Server. */
+      geschickt = resturlaubEinstellungZusammen(ort.betrieb, geschickt, sitzung, darf(rolle, "org.edit"));
       /* Ortsangaben der Dienstarten und Einsatzorte: Wann/Wer vom Server (WP-20, M1). */
       geschickt = ortAngabenZusammen(ort.betrieb, geschickt, sitzung);
       /* Jugendarbeitsschutz „mehrschichtig" (Nachprüfung WP-11): nur org.edit. */
@@ -1891,7 +1933,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = schutzEntferntMitteilungen(ort.betrieb, geschickt, sitzung.person);
       /* Dienstbuch und Übergaben (Commit C2): einheitId nur bekannt oder null. */
       const bezug = einheitsbezugVoll(ort.betrieb, geschickt, sitzung, { loeschlauf: optionen.loeschlauf === true });
-      if (bezug.grund) return { verweigert: bezug.grund };
+      if (bezug.grund) return { verweigert: bezug.grund, ...(eintragFestCode(bezug.grund) ? { code: eintragFestCode(bezug.grund) } : {}) };
       geschickt = bezug.mandant;
       /* Bestätigungsprotokoll (WP-10 d.1): nur anhängen, Wer und Zeit vom Server. */
       if (hat(geschickt, "bestaetigungen")) {
@@ -1923,8 +1965,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = schichtRueckfuellen(ort.betrieb, geschickt, sitzung, svSicht);
       /* Monatsabschluss (WP-16): immer der gespeicherte Stand — die verkürzte Form der Sicht ist keine Änderung. */
       geschickt = abschlussAusGespeichert(ort.betrieb, geschickt);
-      const urteil = einheitZusammen(ort.betrieb, geschickt, sitzung);
-      if (!urteil.ok) return { verweigert: urteil.grund, ...(urteil.code ? { code: urteil.code } : {}) };
+      const urteil = einheitZusammen(ort.betrieb, geschickt, sitzung, { einsatzVerborgen: svEinsatzVerborgen });
+      if (!urteil.ok) return { verweigert: urteil.grund, ...(urteil.code || eintragFestCode(urteil.grund) ? { code: urteil.code || eintragFestCode(urteil.grund) } : {}) };
       /* Bestanden: Einträge unter Platzhalter-Kennung still übergangen, der verborgene Eintrag bleibt byte-gleich. */
       geschickt = platzhalterEntfernen(urteil.mandant, svPlatzhalter);
     }
@@ -2255,6 +2297,52 @@ function uebergabenVoll(altM, neu, sitzung) {
   return r.grund ? { grund: unveraenderlichGrund(r.grund) } : r;
 }
 
+/* M-8 (Review W10, Entscheidung Koordinator 2026-12-03): Das Dienstbuch ist auf dem Vollweg append-only, nach dem
+   Muster uebergabenVoll. Bestehende Einträge bleiben byte-gleich (auch Einheit, Datum, Autor); eine Korrektur ist ein
+   angehängter Eintrag der Art „berichtigung“ mit `bezug` auf einen bestehenden Eintrag. durch, vonId und zeit setzt der
+   Server (ohne Person in der Sitzung neutral die Rolle, wie L-15); das Datum liegt zwischen heute und 7 Tagen zurück
+   (Europe/Berlin). Entfernen nur im Löschlauf (optionen.loeschlauf) und im Datenschutzlauf (eigener Weg). */
+export const DIENSTBUCH_UNVERAENDERLICH = "Dienstbucheinträge sind unveränderlich. Eine Korrektur geht nur als angehängte Berichtigung.";
+export const DIENSTBUCH_ARTEN = Object.freeze(["uebergabe", "vorkommnis", "hinweis", "berichtigung"]);
+export const DIENSTBUCH_RUECKTAGE = 7;
+const DIENSTBUCH_NEU_UNGUELTIG = `Dienstbuch: Ein neuer Eintrag braucht Art, Text und ein Datum von heute bis ${DIENSTBUCH_RUECKTAGE} Tage zurück; eine Berichtigung den Bezug auf einen bestehenden Eintrag.`;
+/** Stabiler Code der Absage, wenn ein Eintrag fest ist (EINTRAG_FEST_CODES in regelwerk.mjs) — sonst null. */
+function eintragFestCode(grund) {
+  if (grund === UEBERGABE_UNVERAENDERLICH) return "UEBERGABE_UNVERAENDERLICH";
+  if (grund === DIENSTBUCH_UNVERAENDERLICH) return "DIENSTBUCH_UNVERAENDERLICH";
+  if (grund === DIENSTBUCH_NEU_UNGUELTIG) return "DIENSTBUCH_EINTRAG_UNGUELTIG";
+  return null;
+}
+const tageZurueck = (heute, tag) => Math.round((Date.parse(`${heute}T00:00:00Z`) - Date.parse(`${tag}T00:00:00Z`)) / 864e5);
+const uhrzeitBerlin = () => new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
+function dienstbuchVoll(altM, neu, sitzung) {
+  const altL = (Array.isArray(altM.dienstbuch) ? altM.dienstbuch : []).filter((e) => e && typeof e === "object");
+  if (!Array.isArray(neu)) return altL.length ? { grund: DIENSTBUCH_UNVERAENDERLICH } : { liste: neu };
+  const ich = sitzung.person === null || sitzung.person === undefined ? null
+    : (Array.isArray(altM.personen) ? altM.personen : []).find((p) => p && String(p.id) === String(sitzung.person));
+  const name = (ich ? `${ich.vorname || ""} ${ich.nachname || ""}`.trim() || String(ich.id) : null)
+    || ROLLE_ZEICHEN[sitzung.rolle] || "Vollschreibrecht";
+  const bekannt = new Set(altL.filter((e) => kennungGueltig(e.id)).map((e) => String(e.id)));
+  const heute = heuteBerlin();
+  const r = anhaengen("dienstbuch", altL, neu, { kuerzen: false, neuerEintrag: (e) => {
+    if (typeof e.datum !== "string" || !TAG.test(e.datum) || Number.isNaN(Date.parse(e.datum))) return null;
+    const zurueck = tageZurueck(heute, e.datum);
+    if (!(zurueck >= 0 && zurueck <= DIENSTBUCH_RUECKTAGE)) return null;
+    if (!DIENSTBUCH_ARTEN.includes(e.art)) return null;
+    if (typeof e.text !== "string" || !e.text.trim() || e.text.length > ANMERKUNG_MAX) return null;
+    const berichtigung = e.art === "berichtigung";
+    if (berichtigung && !(kennungGueltig(e.bezug) && bekannt.has(String(e.bezug)))) return null;
+    return { id: e.id, datum: e.datum, art: e.art, text: e.text, zeit: uhrzeitBerlin(), durch: name, vonId: ich ? ich.id : null,
+      einheitId: e.einheitId === undefined ? null : e.einheitId, ...(berichtigung ? { bezug: String(e.bezug) } : {}) };
+  } });
+  if (!r.grund) return r;
+  return { grund: dienstbuchGrund(r.grund) };
+}
+/** Grund aus `anhaengen` für das Dienstbuch auf die festen Texte (und damit die festen Codes) abbilden — Vollweg und
+    Schichtverantwortung gleich (I-1, W14). */
+const dienstbuchGrund = (grund) => (/Bestehende Einträge/.test(grund) ? DIENSTBUCH_UNVERAENDERLICH
+  : /nicht möglich/.test(grund) ? DIENSTBUCH_NEU_UNGUELTIG : grund.replace(/^dienstbuch:/, "Dienstbuch:"));
+
 /** Planung und Leitung: neue oder umgehängte Einträge nur mit bekannter
     einheitId oder null; neue Dienstbucheinträge und Tagesnotizen bekommen
     vonId; keine zwei Übergaben mit gleichem Tag, Dienst und Einheit. */
@@ -2267,6 +2355,11 @@ function einheitsbezugVoll(altM, neuM, sitzung, { loeschlauf = false } = {}) {
     if (feld === "uebergaben" && !loeschlauf && neuM[feld] !== undefined && !Array.isArray(neuM[feld])) {
       const r = uebergabenVoll(altM, neuM[feld], sitzung);
       if (r.grund) return { grund: r.grund };
+    }
+    /* M-8: dasselbe für das Dienstbuch. */
+    if (feld === "dienstbuch" && !loeschlauf && neuM[feld] !== undefined && !Array.isArray(neuM[feld])) {
+      const r = dienstbuchVoll(altM, neuM[feld], sitzung);
+      if ("grund" in r && r.grund) return { grund: r.grund };
     }
     if (!Array.isArray(neuM[feld])) continue;
     const alt = new Map((Array.isArray(altM[feld]) ? altM[feld] : []).filter((e) => e && typeof e === "object" && kennungGueltig(e.id))
@@ -2302,6 +2395,13 @@ function einheitsbezugVoll(altM, neuM, sitzung, { loeschlauf = false } = {}) {
         aus = { ...aus, uebergaben: r.liste };
         continue;
       }
+    }
+    /* M-8: auf dem Vollweg nur anhängen (ausgenommen der Löschlauf). */
+    if (feld === "dienstbuch" && !loeschlauf) {
+      const r = dienstbuchVoll(altM, liste, sitzung);
+      if ("grund" in r && r.grund) return { grund: r.grund };
+      aus = { ...aus, dienstbuch: r.liste };
+      continue;
     }
     if (geaendert) aus = { ...aus, [feld]: liste };
   }
@@ -2563,7 +2663,7 @@ const ANTRAG_STATUS = ["offen", "genehmigt", "abgelehnt", "zurueckgezogen"];
  * Führt den Betrieb einer einheitsgebundenen Rolle zusammen.
  * @returns {{ok: boolean, mandant?: any, grund?: string, code?: string}}
  */
-export function einheitZusammen(altM, neuM, sitzung) {
+export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null } = {}) {
   const nein = (grund) => ({ ok: false, grund });
   if (!altM || !neuM || typeof neuM !== "object") return nein("Unvollständig.");
   const personen = new Map((altM.personen || []).filter(Boolean).map((p) => [String(p.id), p]));
@@ -2604,7 +2704,8 @@ export function einheitZusammen(altM, neuM, sitzung) {
   for (const feld of reihenfolge) {
     if (!felder.has(feld)) continue;
     const a = altM[feld], n = neuM[feld];
-    if (gleich(a, n)) continue;
+    /* W13 L-1-Rest D/E: Mitgeschickte verborgene Tageszuordnungen werden beurteilt, auch wenn das Feld gleich aussieht. */
+    if (gleich(a, n) && !(feld === "einsatzbereiche" && einsatzVerborgen && einsatzVerborgen.size)) continue;
 
     switch (feld) {
       /* --- Der Plan: Tag für Tag, Person für Person --- */
@@ -2652,11 +2753,15 @@ export function einheitZusammen(altM, neuM, sitzung) {
              Bereichs am Tag oder aus dem Springerpool. Fremde Einträge hat die Rückfüllung schon wieder eingesetzt. --- */
       case "einsatzbereiche": {
         const pool = new Set((altM.einheiten || []).filter((x) => x && x.pool).map((x) => String(x.id)));
-        const urteil = einsatzbereicheSchicht(a, n, { eigene: String(eigene), ab: heuteBerlin(), personErlaubt: (pid, tag) => {
+        const bekannteEinheiten = new Set((altM.einheiten || []).filter(Boolean).map((x) => String(x.id)));
+        /* Wie die Sicht (Fall B): eigener Bereich, Springer und Pool am Tag. */
+        const zeigeAnders = (pid, tag) => {
           const p = personen.get(String(pid));
-          if (!p || !eigeneNutzbar) return false;
-          return imBereich(pid, tag) || p.springer === true || pool.has(String(einheitAm(p, tag)));
-        } });
+          return !!p && (imBereich(pid, tag) || p.springer === true || pool.has(String(einheitAm(p, tag))));
+        };
+        const urteil = einsatzbereicheSchicht(a, n, { eigene: String(eigene), ab: heuteBerlin(), zeigeAnders,
+          verborgen: einsatzVerborgen, bekannt: (eid) => bekannteEinheiten.has(String(eid)),
+          personErlaubt: (pid, tag) => eigeneNutzbar && zeigeAnders(pid, tag) });
         if (urteil.ok === false) return nein(urteil.grund);
         aus.einsatzbereiche = urteil.plan;
         break;
@@ -2693,13 +2798,20 @@ export function einheitZusammen(altM, neuM, sitzung) {
         if (!eigeneNutzbar) return nein("Ohne eigenen Bereich (oder im Pool) kein Dienstbucheintrag.");
         const r = anhaengen(feld, a, n, { neuerEintrag: (e) => {
           if (typeof e.datum !== "string" || !TAG.test(e.datum)) return null;
-          if (!["uebergabe", "vorkommnis", "hinweis"].includes(e.art)) return null;
+          /* L-21 (W10): dasselbe Datumsfenster wie im Vollweg (dienstbuchVoll). */
+          const zurueck = tageZurueck(heuteBerlin(), e.datum);
+          if (!(zurueck >= 0 && zurueck <= DIENSTBUCH_RUECKTAGE)) return null;
+          if (!DIENSTBUCH_ARTEN.includes(e.art)) return null;
           if (typeof e.text !== "string" || !e.text.trim() || e.text.length > ANMERKUNG_MAX) return null;
+          /* M-8: eine Berichtigung nur mit Bezug auf einen Eintrag der eigenen Einheit. */
+          const berichtigung = e.art === "berichtigung";
+          if (berichtigung && !(kennungGueltig(e.bezug) && (Array.isArray(a) ? a : [])
+            .some((x) => x && String(x.id) === String(e.bezug) && String(x.einheitId) === String(eigene)))) return null;
           return { id: e.id, datum: e.datum, art: e.art, text: e.text,
             zeit: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }),
-            durch: meinName, vonId: ich.id, einheitId: eigene };
+            durch: meinName, vonId: ich.id, einheitId: eigene, ...(berichtigung ? { bezug: String(e.bezug) } : {}) };
         } });
-        if (r.grund) return nein(r.grund);
+        if (r.grund) return nein(dienstbuchGrund(r.grund));   // I-1: feste Codes auch auf dem SV-Weg
         aus.dienstbuch = r.liste;
         break;
       }

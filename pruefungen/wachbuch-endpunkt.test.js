@@ -126,8 +126,17 @@ describe("A  Kern: wachbuchAnhaengen", () => {
     const gleich = wachbuchAnhaengen(r2.mandant, AK("a1", "mitarbeiter"), eintrag({ id: "wb-abcdef01" }), O({ jetzt: "2026-11-30T11:00:00.000Z" }));
     expect(gleich.wiederholt).toBe(true);
     expect(gleich.eintrag.erfasst).toBe("2026-11-30T10:00:00.000Z");
-    expect(wachbuchAnhaengen(r2.mandant, AK("a1", "mitarbeiter"), eintrag({ id: "wb-abcdef01", text: "anders" }), O()).status).toBe(409);
-    expect(wachbuchAnhaengen(r2.mandant, AK("p1", "planer"), eintrag({ id: "wb-abcdef01" }), O()).status).toBe(409);
+    /* W13 L (2026-12-03): kein Existenzorakel — eine vergebene Kennung führt nie zu 409, sondern zu einem neuen Eintrag unter
+       der Kennung des Servers; die Antwort sieht aus wie bei einer freien Kennung, der gespeicherte Eintrag bleibt byte-gleich. */
+    const frei = wachbuchAnhaengen(r2.mandant, AK("p1", "planer"), eintrag({ id: "wb-niegenutzt1" }), O({ id: "wb-servererzeugt2" }));
+    for (const [wer, rumpf] of [[AK("a1", "mitarbeiter"), eintrag({ id: "wb-abcdef01", text: "anders" })], [AK("p1", "planer"), eintrag({ id: "wb-abcdef01" })]]) {
+      const r = wachbuchAnhaengen(r2.mandant, wer, rumpf, O({ id: "wb-servererzeugt2" }));
+      expect(r.status, JSON.stringify(r)).toBeUndefined();
+      expect(r.wiederholt).toBe(false);
+      expect(r.eintrag.id).toBe("wb-servererzeugt2");
+      expect(Object.keys(r).sort()).toEqual(Object.keys(frei).sort());
+      expect(JSON.stringify(r.mandant.wachbuch[`wb-abcdef01|${HEUTE}`])).toBe(JSON.stringify(r2.mandant.wachbuch[`wb-abcdef01|${HEUTE}`]));
+    }
   });
   it("Nachtrag nur zu einem Eintrag, den die Rolle sieht (Beschäftigte: eigene)", () => {
     let m = wachbuchAnhaengen(betrieb(), AK("l1", "leitung"), eintrag({ id: "wb-leitung01" }), O()).mandant;
@@ -257,7 +266,14 @@ describe("B  HTTP: POST /api/wachbuch", () => {
     expect(doppelt.map((x) => x.status)).toEqual([200, 200]);
     expect(doppelt.filter((x) => x.wiederholt === true)).toHaveLength(1);
     expect(Object.keys((await gespeichert()).wachbuch)).toHaveLength(3);
-    expect((await anfrage("/api/wachbuch", { token: tl, rumpf: eintrag({ id: "wb-doppelt001" }) })).status).toBe(409);
+    /* Fremde Person, vergebene Kennung: kein 409 (Existenzorakel), sondern ein neuer Eintrag unter Serverkennung. */
+    const fremd = await anfrage("/api/wachbuch", { token: tl, rumpf: eintrag({ id: "wb-doppelt001" }) });
+    const neuFrei = await anfrage("/api/wachbuch", { token: tl, rumpf: eintrag({ id: "wb-frei0000001", uhrzeit: "05:00" }) });
+    expect(fremd.status).toBe(200);
+    expect(fremd.wiederholt).toBeUndefined();
+    expect(Object.keys(fremd).sort()).toEqual(Object.keys(neuFrei).sort());
+    expect(fremd.schluessel.startsWith("wb-doppelt001|")).toBe(false);
+    expect(Object.keys((await gespeichert()).wachbuch)).toHaveLength(5);
   });
   it("Nur anhängen: Bestehende Einträge bleiben byte-gleich; der Ausnahmeweg ist nicht dieser Weg", async () => {
     await zuruecksetzen();

@@ -31,8 +31,12 @@
    Aufruf (Server vorher stoppen — die Ablage gehört nur einem Prozess):
 
      docker compose -f deploy/compose.yml stop centric-dp-web
-     CENTRIC_DATEN=/pfad/zu/data CENTRIC_PFEFFER=... \
-       node werkzeug/ersteinrichtungscode-neu.mjs --email adresse@example.org [--raum t-…] --ja
+     CENTRIC_DATEN=/pfad/zu/data \
+       node --env-file=/opt/apps/centric-dienstplanung/.env \
+       werkzeug/ersteinrichtungscode-neu.mjs --email adresse@example.org [--raum t-…] --ja
+
+   Der Pfeffer kommt aus der .env, nie aus der Befehlszeile (Shell-History,
+   Prozessliste); der Pfad davor gilt vorrangig.
      docker compose -f deploy/compose.yml start centric-dp-web
 
    Ausgang: 0 = Code ausgestellt, 1 = Fehler/abgelehnt.
@@ -78,6 +82,10 @@ export async function ausfuehren(argv, env = process.env) {
     const { widerrufen, istWiderrufen } = await imp("server/lib/widerrufbuch.mjs");
     const ZE = await imp("server/lib/zugangscode-ersteinrichtung.mjs");
     const store = getStore({ name: "centric", consistency: "strong" });
+    /* Review W13 L-1: Pfeffer gegen die vorhandenen Faktor-Kapseln prüfen, bevor irgendetwas geschrieben wird. */
+    const { pfefferGegenpruefen, NICHT_PRUEFBAR } = await imp("werkzeug/pfeffer-pruefen.mjs");
+    const pp = await pfefferGegenpruefen(store, env.CENTRIC_PFEFFER);
+    if (!pp.ok) return nein(pp.text);
 
     const konto = await accountLesenPerMail(store, email);
     if (!konto || typeof konto.id !== "string") return nein("Zu dieser Adresse gibt es kein Konto. Nichts ausgestellt.");
@@ -113,6 +121,7 @@ export async function ausfuehren(argv, env = process.env) {
     return { ok: true, text: [
       `Neuer Ersteinrichtungscode für das Konto (Raum ${m.raum}).`,
       alt.length ? `${alt.length} früherer Code gilt nicht mehr.` : "Es gab keinen offenen früheren Code.",
+      ...(pp.pruefbar ? [] : [NICHT_PRUEFBAR]),
       "",
       "Ersteinrichtungscode (erscheint nur hier, einmal; nicht per E-Mail schicken):",
       `  ${ec.code}`,

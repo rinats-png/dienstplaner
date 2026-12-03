@@ -198,6 +198,15 @@ export function tagMitVortag(b, vortag) {
   const weiter = (vortag || []).filter((s) => s.ueberNacht && s.bis - 1440 > 0).map((s) => ({ ...s, von: 0, bis: s.bis - 1440, fortsetzung: true }));
   return weiter.length ? [...weiter, ...b].sort((a, c) => a.von - c.von) : b;
 }
+/** Suchfilter der Zeitachse: Dienstart (Name, Kürzel) oder eine eingeteilte Person; leer = alles. */
+export const bandPasst = (y, suche) => !suche || y.da.name.toLowerCase().includes(suche) || y.da.kurz.toLowerCase().includes(suche)
+  || y.personen.some((p) => `${p.vorname} ${p.nachname}`.toLowerCase().includes(suche));
+/** Rote Jetzt-Linie: Minuten seit Mitternacht in der Betriebszeitzone Europe/Berlin, nicht in der Zeitzone des Geräts (W9). */
+export function jetztMinBerlin(d = new Date()) {
+  const t = Object.fromEntries(new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(d).map((x) => [x.type, x.value]));
+  return Number(t.hour) * 60 + Number(t.minute);
+}
 export function wochenBand(spuren, vorher) {
   return spuren.map(({ d, b }, i) => {
     const vortag = i === 0 ? (vorher || []) : spuren[i - 1].b;

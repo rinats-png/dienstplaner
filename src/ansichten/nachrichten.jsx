@@ -16,6 +16,15 @@ export function aufgabeOffen(n, m) {
   return !(q.entwurf === true && ym && m && m.freigaben && m.freigaben[ym]);
 }
 
+/** E-13 (W10 Info 1): Was „Bestätigen“ verschickt — genau wie aufgabeEntscheiden in server/lib/plan-vorlaeufig.mjs
+    (Titel ersatzweise „Dienstplan geändert“, Text ersatzweise leer). Die Leitung sieht beides getrennt und vollständig. */
+export function bestaetigungsInhalt(n, m) {
+  const q = n && n.quelle && n.quelle.art === "vorlaeufig" ? n.quelle : {};
+  const p = ((m && m.personen) || []).find((x) => String(x.id) === String(q.personId));
+  const an = p ? `${p.vorname || ""} ${p.nachname || ""}`.trim() : "";
+  return { an, titel: q.titel || "Dienstplan geändert", text: q.text || "" };
+}
+
 /* ============================== NACHRICHTEN ============================== */
 export function Nachrichten({ sitz, akt, onClose }) {
   const m = sitz.mandant;
@@ -35,6 +44,16 @@ export function Nachrichten({ sitz, akt, onClose }) {
                 <span style={{ fontSize: 11.5, color: C.dimmer, whiteSpace: "nowrap", ...NUM }}>{n.zeit}</span>
               </div>
               <div style={{ fontSize: 13, color: C.dim, marginTop: 5, lineHeight: 1.45 }}>{n.text}</div>
+              {aufgabeOffen(n, m) && (() => {
+                const v = bestaetigungsInhalt(n, m);
+                return (
+                  <dl style={{ margin: "10px 0 0", fontSize: 13, lineHeight: 1.45 }}>
+                    <dt style={{ fontSize: 12, color: C.dimmer }}>Wird bei Bestätigung verbindlich verschickt{v.an ? ` an ${v.an}` : ""} — Titel</dt>
+                    <dd style={{ margin: "2px 0 8px", fontWeight: 600, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{v.titel}</dd>
+                    <dt style={{ fontSize: 12, color: C.dimmer }}>Text</dt>
+                    <dd style={{ margin: "2px 0 0", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{v.text || "(ohne Text)"}</dd>
+                  </dl>);
+              })()}
               {aufgabeOffen(n, m) && akt.planMitteilungEntscheiden && (
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, alignItems: "center" }}>
                   <Btn size="sm" onClick={() => akt.planMitteilungEntscheiden(n.id, "bestaetigen")}>Bestätigen und verbindlich mitteilen</Btn>

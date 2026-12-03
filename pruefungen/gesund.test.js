@@ -55,6 +55,13 @@ describe("Stufen", () => {
     expect(G.oeffentlich(e)).toEqual({ status: 200, inhalt: { status: "ok" } });
   });
 
+  it("Probecontainer (W14 M-1): nur mit CENTRIC_PROBECONTAINER=ja meldet /gesund probecontainer: true; sonst unverändert", async () => {
+    const e = await G.zustand({ frisch: true });
+    expect(G.oeffentlich(e, { CENTRIC_PROBECONTAINER: "ja" })).toEqual({ status: 200, inhalt: { status: "ok", probecontainer: true } });
+    for (const w of [undefined, "", "true", "JA", "1", "nein"])
+      expect(G.oeffentlich(e, { CENTRIC_PROBECONTAINER: w }), String(w)).toEqual({ status: 200, inhalt: { status: "ok" } });
+  });
+
   it("Platz: Warnschwelle → warnung; Kritisch-Schwelle → Alarmstufe kritisch, nach außen aber warnung/200 (N1)", async () => {
     process.env.CENTRIC_GESUND_PLATZ_WARNUNG_PROZENT = "101";
     let e = await G.zustand({ frisch: true });

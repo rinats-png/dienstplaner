@@ -412,7 +412,7 @@ const ausstehendGueltig = (e, ms) => !!(e && e.stand === "ausstehend" && Number.
  * `wiederherstellungNeuNoetig`: aktiv, aber nicht in Fassung 2 — Aufforderung zur Neugenerierung.
  * @returns {Promise<{aktiv: boolean, ausstehend: boolean, ausstehendSeitMin: number|null, wiederherstellungUebrig: number,
  *   wiederherstellungFassung: number|null, wiederherstellungNeuNoetig: boolean, ausVerlust: boolean,
- *   faktorKennung: string|null, aktiviertMs: number|null, ruecksprungSperre: boolean}>}
+ *   faktorKennung: string|null, aktiviertMs: number|null, ruecksprungSperre: boolean, uebergeben: boolean}>}
  */
 export async function zweifaktorStand(store, id, ms = Date.now()) {
   const e = await store.get(SCHLUESSEL(id), { type: "json" });
@@ -440,6 +440,8 @@ export async function zweifaktorStand(store, id, ms = Date.now()) {
     /** BE-2 A1 (kontowiderrufbuch.mjs, sperrFaktor): gesperrter Platzhalter für einen nach einem Rücksprung fehlenden
         Pflicht-Faktor — aktiv, ohne Geheimnis; nichts besteht ihn. */
     ruecksprungSperre: !!(e && e.ruecksprungSperre === true),
+    /** Entscheidung (4), Option A: vom Betreiber offline übergeben — bis zum Gerätewechsel nur der Wechselweg. */
+    uebergeben: !!(aktiv && typeof e.uebergeben === "string" && e.uebergeben),
   };
 }
 
@@ -597,6 +599,7 @@ export async function zweifaktorWechselBestaetigen(store, id, code, ms = Date.no
     const wh = await wiederherstellungErzeugen(id, 1, generation);
     const rest = { ...e };
     delete rest.wechsel;
+    delete rest.uebergeben;   /* Option A: Mit dem Wechsel endet die Kenntnis des Betreibers vom Geheimnis. */
     await store.setJSON(SCHLUESSEL(id), { ...rest, stand: "aktiv", letzterSchritt: p.schritt,
       geheimnis: kapselNeu(w.geheimnis, roh, id), wiederherstellung: whStruktur(wh, 1, ms, ep),
       aktiviert: new Date(ms).toISOString(), generation, gewechselt: new Date(ms).toISOString() });
@@ -789,6 +792,35 @@ export async function zweifaktorNachVerlustNeu(store, id, konto, { erwartet, fal
       letzterSchritt: -1, wiederherstellung: null, begonnen: new Date().toISOString(), verlustFall: fall });
     const b32 = base32Kodieren(roh);
     return { ok: true, geheimnis: b32, otpauth: otpauthAdresse(b32, konto) };
+  });
+}
+
+/**
+ * Entscheidung (4), Option A (Koordination 2026-12-03): Offline durch den Betreiber — ein NEUER aktiver Faktor mit
+ * neuer Einrichtungsgeneration und neuen Wiederherstellungscodes, markiert „übergeben“. Der alte Faktor, seine Codes
+ * und Nachweise gelten nicht mehr. Das Geheimnis und die Codes verlassen die Funktion genau einmal (für die persönliche
+ * Übergabe); gespeichert wird nur verschlüsselt bzw. als Prüfwert. Der Aufrufer erzwingt den Gerätewechsel.
+ * Nur für werkzeug/kontofaktor-uebergeben.mjs (Server gestoppt).
+ * @returns {Promise<{ok: true, geheimnis: string, otpauth: string, wiederherstellung: string[]}|{ok: false, fehler: string}>}
+ */
+export async function zweifaktorUebergabeNeu(store, id, konto, ms = Date.now()) {
+  if (!zweifaktorMoeglich()) return { ok: false, fehler: "pfeffer" };
+  const ep = await whEpoche();
+  if (ep.gebunden && !ep.epoche) return { ok: false, fehler: "epoche" };
+  return unterSperre(id, async () => {
+    const { blobs } = await store.list({ prefix: "zweifaktor-nachweis:" });
+    for (const b of blobs) {
+      const n = await store.get(b.key, { type: "json" }).catch(() => null);
+      if (n && n.id === id) await store.delete(b.key);
+    }
+    const roh = randomBytes(20);
+    const generation = randomBytes(16).toString("hex");
+    const wh = await wiederherstellungErzeugen(id, 1, generation);
+    const am = new Date(ms).toISOString();
+    await store.setJSON(SCHLUESSEL(id), { stand: "aktiv", geheimnis: verschluesseln(roh, id), letzterSchritt: -1,
+      wiederherstellung: whStruktur(wh, 1, ms, ep), aktiviert: am, generation, uebergeben: am });
+    const b32 = base32Kodieren(roh);
+    return { ok: true, geheimnis: b32, otpauth: otpauthAdresse(b32, konto), wiederherstellung: wh.klar };
   });
 }
 

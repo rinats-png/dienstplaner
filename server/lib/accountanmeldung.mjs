@@ -128,6 +128,11 @@ export const HINWEIS_WECHSEL_NEU_ANMELDEN =
   "Das neue Gerät gilt, das alte nicht mehr. Nicht alle bisherigen Sitzungen ließen sich beenden; sie gelten trotzdem "
   + "nicht mehr. Die neuen Wiederherstellungscodes konnten nicht angezeigt werden: Bitte mit Passwort und Code aus der "
   + "neuen App anmelden und die Wiederherstellungscodes neu erzeugen (WR-2).";
+/** Entscheidung (4), Option A: übergebener Faktor — zuerst das Gerät wechseln. */
+export const HINWEIS_WECHSEL_PFLICHT =
+  "Dein zweiter Faktor wurde vom Betreiber neu übergeben. Bevor du dich anmelden kannst, wechsle bitte sofort das "
+  + "Gerät: mit Passwort und dem nächsten Code aus der App den Wechsel beginnen, dann mit dem ersten Code der neu "
+  + "eingerichteten App bestätigen. Danach gilt nur noch dein eigenes Geheimnis.";
 export const HINWEIS_ERSTEINRICHTUNG =
   "Für die Einrichtung des zweiten Faktors ist der gültige Ersteinrichtungscode dieses Kontos nötig. Ihn stellt die "
   + "Organisationsleitung in der Anwendung aus (oder, für die Leitung selbst, der Betreiber); er gilt 72 Stunden.";
@@ -309,6 +314,9 @@ async function faktorDerAnmeldung(store, konto, zweifaktor, faktorTor) {
     return { ok: false, grund: p.grund === "wiederholt" ? "zweifaktor-wiederholt" : "zweifaktor-falsch",
       hinweis: HINWEIS_FAKTOR_FALSCH };
   }
+  /* Entscheidung (4), Option A: Ein vom Betreiber übergebener Faktor (der Betreiber kennt sein Geheimnis) ergibt keine
+     Sitzung — erst der Gerätewechsel (Passwort + Code, ohne Sitzung) beendet die Übergabe. */
+  if (stand.uebergeben) return { ok: false, grund: "zweifaktor-wechsel-pflicht", hinweis: HINWEIS_WECHSEL_PFLICHT };
   return { ok: true, mitFaktor: true };
 }
 
@@ -405,7 +413,7 @@ export const HINWEIS_NEU_NUR_TOTP =
  * @param {{email?: unknown, passwort?: unknown, aktion?: unknown, zweifaktor?: unknown,
  *   ersteinrichtungscode?: unknown, faktorTor?: (FaktorTor|null), sitzungsAblage?: (object|null)}} o
  * @returns {Promise<{ok: true, daten: Record<string, unknown>, sitzungenBeendet?: number}
- *   |{ok: false, grund: string, hinweis: string, wartet?: number}>}
+ *   |{ok: false, grund: string, hinweis: string, wartet?: number, gewechselt?: boolean}>}
  */
 export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifaktor,
   ersteinrichtungscode = undefined, faktorTor = null, sitzungsAblage = null } = {}) {
@@ -426,7 +434,11 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
      Zurücklegen des Geheimnisses. Buch nicht prüfbar: wirft (503). */
   if (await faktorRuecksprung(store, id, stand)) return ruecksprungAbsage();
 
-  if (a === "stand") return { ok: true, daten: { aktiv: stand.aktiv, ausstehend: stand.ausstehend } };
+  if (a === "stand") return { ok: true, daten: { aktiv: stand.aktiv, ausstehend: stand.ausstehend,
+    ...(stand.uebergeben ? { wechselPflicht: true } : {}) } };
+  /* Entscheidung (4), Option A: Solange der Faktor „übergeben“ ist, gilt nur der Wechselweg. */
+  if (stand.uebergeben && a !== "wechsel-beginnen" && a !== "wechsel-bestaetigen")
+    return nein("zweifaktor-wechsel-pflicht", HINWEIS_WECHSEL_PFLICHT);
 
   /* WR-2: Neue Wiederherstellungscodes — nur nach vollständiger, frischer Authentifizierung: Adresse und Passwort
      (oben, zugangPruefen) UND ein frischer Code aus der App. Ein Wiederherstellungscode oder ein Nachweis genügt nie
@@ -520,8 +532,9 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
       return !!(x && x.ok);
     })().catch(() => false);
     const danach = await ueberallAbmelden(id, { sitzungsAblage }).catch(() => ({ beendet: 0, fehler: 1 }));
-    /* L-13: Der Wechsel gilt schon — die Antwort muss das sagen, auch ohne die neuen Codes. */
-    if (!neueEpoche || danach.fehler) return nein("sitzungen", HINWEIS_WECHSEL_NEU_ANMELDEN);
+    /* L-13: Der Wechsel gilt schon — die Antwort muss das sagen, auch ohne die neuen Codes. Review W14 M-1: nur HIER
+       trägt die Absage `gewechselt`; „sitzungen“ vor dem Wechsel (oben) heißt: nichts gewechselt. */
+    if (!neueEpoche || danach.fehler) return { ...nein("sitzungen", HINWEIS_WECHSEL_NEU_ANMELDEN), gewechselt: true };
     return { ok: true, sitzungenBeendet: vorher.beendet + danach.beendet,
       daten: { aktiv: true, gewechselt: true, wiederherstellung: /** @type {any} */ (r).wiederherstellung,
         hinweis: "Das neue Gerät ist eingerichtet; das alte gilt nicht mehr. Neue Wiederherstellungscodes erscheinen "

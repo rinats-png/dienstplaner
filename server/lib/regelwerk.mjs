@@ -337,6 +337,15 @@ export const RUHEZEIT_UNGUELTIG_CODE = "RUHEZEIT_EINSTELLUNG_UNGUELTIG";
     der Rolle (W1-Livelauf 2026-12-03, Befund 5). Die Oberfläche erkennt sie nur am Code; der Grund steht in `text`. */
 export const REGEL_SPERRE_CODE = "REGEL_SPERRE";
 export const REGEL_SPERRE_FEHLER = "Eine Regel lässt diese Änderung nicht zu.";
+/** Absagen (403), weil ein Eintrag fest ist — abgeschlossene Übergabe (E-11), Dienstbuch (M-8) — oder ein neuer
+    Dienstbucheintrag so nicht geht (Datum, Art, Bezug). Nicht die Rolle (W1-Livelauf, wie Befund 5). Code → `fehler`. */
+export const EINTRAG_FEST_CODES = Object.freeze({
+  UEBERGABE_UNVERAENDERLICH: "Abgeschlossene Übergaben sind unveränderlich.",
+  DIENSTBUCH_UNVERAENDERLICH: "Dienstbucheinträge sind unveränderlich.",
+  DIENSTBUCH_EINTRAG_UNGUELTIG: "Dieser Dienstbucheintrag ist so nicht möglich.",
+});
+export const eintragFestFehler = (code) => (typeof code === "string" && Object.prototype.hasOwnProperty.call(EINTRAG_FEST_CODES, code)
+  ? EINTRAG_FEST_CODES[code] : null);
 
 /**
  * Grund, warum ein zu schreibender Wert der Einstellung Ruhezeit unzulässig ist, sonst null.

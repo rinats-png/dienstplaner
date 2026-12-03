@@ -80,7 +80,10 @@ export function urlaubshinweiseAnwenden(bestand, mandantId, stichtag) {
     `${f.text} Übertragung ins nächste Jahr ist nur bei dringenden betrieblichen oder `
     + `persönlichen Gründen möglich, dann bis zum ${fKurz(f.uebertragBis)}. `
     + "Bitte plane deinen Urlaub rechtzeitig ein.",
-    "meine")).filter(Boolean);
+    "meine")).filter(Boolean)
+    /* E-14: hinweisJahr setzt der Server (Berliner Jahr beim Annehmen); der Client trägt dasselbe ein, damit sein Stand
+       dem gespeicherten gleicht. Ein abweichender Wert zählt nicht. */
+    .map((n) => ({ ...n, hinweisJahr: String(stichtag).slice(0, 4) }));
   if (!neueNachrichten.length) return null;
   return { anzahl: faellig.length, bestand: { ...bestand, mandanten: bestand.mandanten.map((x) => x.id !== mm.id ? x : {
     ...x,

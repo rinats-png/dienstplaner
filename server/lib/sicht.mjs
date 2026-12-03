@@ -1114,8 +1114,9 @@ export const SCHICHT = Object.fromEntries(Object.entries(BETRIEB).map(([feld, [m
 Object.assign(SCHICHT, {
   personen: "personen",
   einheiten: R((w, c) => einheitenBedarfNurEigene(w, c.eigene)),
+  /* Fall B (Koordinatorentscheidung): Marker für den eigenen Bereich und für Springer/Pool am Tag. */
   einsatzbereiche: R((w, c) => einsatzbereicheSchichtSicht(w, { eigene: c.eigene, ich: c.ich,
-    imBereich: (pid, tag) => umfangImZeitraum(c, pid, tag) === "bereich" })),
+    zeigeAnders: (pid, tag) => ["bereich", "pool"].includes(umfangImZeitraum(c, pid, tag)) })),
   abwesenheiten: R(schichtAbwesenheiten),
   /* RB-2: eigene Fälle wie Beschäftigte; Fälle von Personen ihres Bereichs (an den Tagen der Meldung) nur
      Zeitraum und Status — keine Anmerkung, kein Verlauf; alle anderen nicht. Das ist genau, was sie zum

@@ -17,7 +17,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { entwurfZellenHash, aufgeloesterMonat, planInhaltHash, pruefeEntwurfsmodell } from "../server/lib/entwurfsmodell.mjs";
+import { entwurfZellenHash, aufgeloesterMonat, planInhaltHash, pruefeEntwurfsmodell, entwurfUeberlagert } from "../server/lib/entwurfsmodell.mjs";
 import { entwurfSchreibenAktion, verfalleneEntfernen, direkteAenderungGesperrt, ZELLEN_JE_ANFRAGE } from "../server/lib/plan-entwurf.mjs";
 import { entwurfMarke } from "../server/lib/entwurfsmarke.mjs";
 import { veroeffentlichenAktion } from "../server/lib/plan-veroeffentlichen.mjs";
@@ -166,6 +166,9 @@ describe("P18-7 Absagen ohne Schreiben", () => {
     extra: { marke: undefined, entwurf: `sha256:${"e".repeat(64)}` } });
   nichts("Inhaltshash zusätzlich zur gültigen Marke", "anfrage-ungueltig", { m0: () => betrieb({ zellen: { "a1|2099-05-13": zelle("S", "F") } }),
     extra: { entwurf: `sha256:${"e".repeat(64)}` } });
+  nichts("folge zusammen mit wert", "anfrage-ungueltig", { zellen: [{ person: "a1", tag: "2099-05-12", folge: true, wert: "S" }] });
+  nichts("folge nicht true", "anfrage-ungueltig", { zellen: [{ person: "a1", tag: "2099-05-12", folge: false }] });
+  nichts("ohne wert und ohne folge", "anfrage-ungueltig", { zellen: [{ person: "a1", tag: "2099-05-12" }] });
   nichts("Marke in falscher Form", "anfrage-ungueltig", { extra: { marke: `sha256:${"e".repeat(64)}` } });
   it("ohne Serverschlüssel (Pfeffer) fail-closed: einrichtung-fehlt, nichts geschrieben", async () => {
     const m0 = betrieb({ zellen: { "a1|2099-05-13": zelle("S", "F") } });
@@ -192,6 +195,32 @@ describe("P18-7 Absagen ohne Schreiben", () => {
     const e = await schreiben(r, m0, [{ person: "a1", tag: "2099-05-12", wert: "S" }], { sitz: PL(r, { rolle: "subplaner", person: "s1" }) });
     expect(e.status, JSON.stringify(e.daten)).toBe(200);
     expect((await lesen(r)).bestand.mandanten[0].entwurfAbweichungen["a1|2099-05-12"].von).toBe("s1");
+  });
+
+  /* Review W10 M-9: „zurück zur Schichtfolge“ als eigener Marker — die Entwurfszelle entfernt die veröffentlichte
+     Abweichung (wert null), statt einen Wert zu raten (Springer, nicht im Schichtdienst, Teilzeit). */
+  it("W10 M-9: folge: true speichert wert null (Abweichung entfällt mit der Veröffentlichung)", async () => {
+    const m0 = betrieb({ mitEntwurf: false, extra: { abweichungen: { "a1|2099-05-12": "S" } } });
+    const r = await raum([m0]);
+    const e = await schreiben(r, m0, [{ person: "a1", tag: "2099-05-12", folge: true }]);
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    const m = (await lesen(r)).bestand.mandanten[0];
+    expect(m.entwurfAbweichungen["a1|2099-05-12"]).toMatchObject({ wert: null, basis: "S" });
+    expect(pruefeEntwurfsmodell(m)).toBeNull();
+    expect(entwurfUeberlagert(m, YM).abweichungen["a1|2099-05-12"]).toBeUndefined();
+    expect(m.abweichungen).toEqual({ "a1|2099-05-12": "S" });          // veröffentlicht bleibt bis zur Veröffentlichung
+  });
+  it("W10 M-9: folge ohne veröffentlichte Abweichung: keine Zelle (eine bisherige Entwurfszelle fällt weg)", async () => {
+    const m0 = betrieb({ zellen: { "a1|2099-05-12": zelle("S", "-") } });
+    const r = await raum([m0]);
+    const e = await schreiben(r, m0, [{ person: "a1", tag: "2099-05-12", folge: true }]);
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    const m = (await lesen(r)).bestand.mandanten[0];
+    expect(m.entwurfAbweichungen).toEqual({});
+    expect(m.entwuerfe).toEqual({});
+  });
+  it("W10 L-18: höchstens 5000 Zellen je Anfrage (ein Monat in einem Stück)", () => {
+    expect(ZELLEN_JE_ANFRAGE).toBe(5000);
   });
 
   /* Review W13 L-1: ohne Pfeffer auch kein ERSTER Entwurf (sonst legte marke:null ihn an und die Sicht trüge keine Marke). */
