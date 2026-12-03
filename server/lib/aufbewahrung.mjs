@@ -358,7 +358,7 @@ export function abschlussPersonenRaeumen(w, { personen, grundStichtag = null, pl
  * moduldaten Einträge in Modul-Personenfeldern hinter der Frist (nur mit geprüfter Regel)
  * modulprotokoll  Einträge im Modulprotokoll nach dessen Frist (nur mit geprüfter Regel)
  * moduldatenZurueckgehalten, modulprotokollZurueckgehalten  wären fällig, Regel ungeprüft — nicht gelöscht
- * bereichsprotokollGesperrt  Zuordnungseinträge des Bereichsprotokolls über der Frist, bis zur Freigabe des Archivwegs gehalten (nur die Zahl)
+ * bereichsprotokoll  davon Zuordnungseinträge des Bereichsprotokolls (nur die Zahl)
  * bewachvZurueckgehalten  davon Wachbuch-/Objektberichtsfelder ohne BewachV-Fristtyp (T-08)
  * pruefhinweis  „Prüfung/Freigabe erforderlich", wenn etwas zurückgehalten ist
  * gesamt     Summe aller Eingriffe
@@ -369,7 +369,7 @@ export function abschlussPersonenRaeumen(w, { personen, grundStichtag = null, pl
  * @returns {{stichtage: object, personen: Array<object>, plandaten: object,
  *   planSumme: number, aenderungen: number, gruende: number, standort: number, abgewiesen: number, krankmeldungen: number, planerRueckgaengig: number,
  *   moduldaten: number, modulprotokoll: number, moduldatenZurueckgehalten: number,
- *   modulprotokollZurueckgehalten: number, bereichsprotokollGesperrt: number, bewachvZurueckgehalten: number, pruefhinweis: (string|null), gesamt: number,
+ *   modulprotokollZurueckgehalten: number, bereichsprotokoll: number, bewachvZurueckgehalten: number, pruefhinweis: (string|null), gesamt: number,
  *   warnung: (string|null)}}
  */
 export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {} } = {}) {
@@ -379,7 +379,8 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {} } =
     return String(p.austritt).slice(0, 10) <= st.stamm;
   });
   const md = moduldatenFaellig(m, heuteIso, module, regeln.moduldaten || MODULDATEN_AUFBEWAHRUNG);
-  const mp = modulprotokollFaellig(m, heuteIso, { regel: regeln.modulprotokoll || MODULPROTOKOLL_FRIST });
+  /* Löschlauf = kontrolliertes Löschverfahren: auch fristfällige Zuordnungen des Bereichsprotokolls (E-2-Klarstellung 2026-12-03). */
+  const mp = modulprotokollFaellig(m, heuteIso, { regel: regeln.modulprotokoll || MODULPROTOKOLL_FRIST, zweck: "loeschlauf" });
   const modulprotokoll = mp.faellig;
 
   const plandaten = {};
@@ -467,8 +468,8 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {} } =
     modulprotokoll,
     moduldatenZurueckgehalten: md.zurueckgehalten,
     modulprotokollZurueckgehalten: mp.zurueckgehalten,
-    /* Zuordnungseinträge des Bereichsprotokolls über der Frist, die bis zur Freigabe des Archivwegs bleiben — nur die Zahl. */
-    bereichsprotokollGesperrt: mp.bereichsprotokollGesperrt,
+    /* Davon Zuordnungseinträge des Bereichsprotokolls (Person, Tag, Bereich) — nur die Zahl, für den Bericht. */
+    bereichsprotokoll: mp.bereichsprotokoll,
     bewachvZurueckgehalten: md.bewachvZurueckgehalten,
     pruefhinweis: [(md.zurueckgehalten > md.bewachvZurueckgehalten) || mp.zurueckgehalten ? PRUEFHINWEIS : null,
       md.bewachvZurueckgehalten ? BEWACHV_HINWEIS : null].filter(Boolean).join(" ") || null,
@@ -601,7 +602,7 @@ export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {} } = 
       ...(Array.isArray(m.krankmeldungen) ? { krankmeldungen: faelleRaeumen(m.krankmeldungen, st.grund, heuteIso) } : {}),
       ...moduldatenGeraeumt,
       ...(plan.modulprotokoll ? { einstellungen: { ...m.einstellungen,
-        modulprotokoll: modulprotokollFaellig(m, heuteIso, { regel: regeln.modulprotokoll || MODULPROTOKOLL_FRIST }).rest } } : {}),
+        modulprotokoll: modulprotokollFaellig(m, heuteIso, { regel: regeln.modulprotokoll || MODULPROTOKOLL_FRIST, zweck: "loeschlauf" }).rest } } : {}),
       aufbewahrung: { ...fristen(m), zuletztGeraeumt: heuteIso },
     },
     bericht: { ...plan, ausgefuehrt: true },
@@ -614,15 +615,6 @@ const zahlwort = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
 /** Ein Satz für die Oberfläche und fürs Protokoll. */
 export function berichtstext(b) {
   if (!b) return "Nichts fällig — alle Fristen eingehalten.";
-  const gesperrt = b.bereichsprotokollGesperrt
-    ? ` ${b.bereichsprotokollGesperrt === 1 ? "1 Eintrag des Bereichsprotokolls bleibt" : `${b.bereichsprotokollGesperrt} Einträge des Bereichsprotokolls bleiben`}`
-      + " bis zur Freigabe des Archivwegs erhalten."
-    : "";
-  return grundtext(b) + gesperrt;
-}
-
-/** @param {any} b */
-function grundtext(b) {
   if (b.gesamt === 0) return b.pruefhinweis || "Nichts fällig — alle Fristen eingehalten.";
   const teile = [];
   if (b.personen.length)
@@ -644,7 +636,8 @@ function grundtext(b) {
   if (b.planerRueckgaengig)
     teile.push(`${zahlwort(b.planerRueckgaengig, "Rückgängig-Datensatz", "Rückgängig-Datensätze")} der Planvorschlag- und Verbessern-Übernahme entfernt`);
   if (b.modulprotokoll)
-    teile.push(`${zahlwort(b.modulprotokoll, "Eintrag", "Einträge")} im Modulprotokoll entfernt`);
+    teile.push(`${zahlwort(b.modulprotokoll, "Eintrag", "Einträge")} im Modulprotokoll entfernt`
+      + (b.bereichsprotokoll ? ` (davon ${zahlwort(b.bereichsprotokoll, "Eintrag", "Einträge")} des Bereichsprotokolls)` : ""));
   if (!teile.length) return b.pruefhinweis || "Nichts fällig — alle Fristen eingehalten.";
   return `${teile.join(", ")}.${b.pruefhinweis ? ` ${b.pruefhinweis}` : ""}`;
 }

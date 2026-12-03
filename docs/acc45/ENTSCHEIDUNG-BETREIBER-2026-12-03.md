@@ -40,7 +40,7 @@ Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live
 | Nr. | Stand | Zuständig | Bemerkung |
 |---|---|---|---|
 | E-1 | in Umsetzung | W5 | |
-| E-2 | in Nacharbeit | W5, Review W10 | Serversperre 423 für die manuelle Entfernung steht (3a1ce52c). Klarstellung des Betreibers: gesetzliche, kontrollierte Löschverfahren dürfen nicht blockiert werden. Die Fristausnahme für bereich-zuordnung im Löschlauf (L-3) wird deshalb zurückgenommen; Art.-17-Weg wird geprüft. Vorbereitung der späteren Funktion offen |
+| E-2 | implementiert (acc45, Review W10 ohne Befund), nicht live | W5, Review W10 | Serversperre 423 nur für den manuellen Entfernungsweg; der kontrollierte Löschlauf löscht fristfällige Zuordnungen nach geprüfter Regel wieder (Bericht nur mit Zahl), Verdrängung nie; Vermerke dauerhaft (A4); Archivvermerke unter eigener Grenze (L-6). Offen: Art.-17-Weg pseudonymisiert Protokollzeilen (W5, in Arbeit); Frist FN-32 (Betreiber); Vorbereitung der späteren Funktion |
 | E-3 | in Umsetzung | W2 (nach Befunden 3–8) | |
 | E-4 | in Umsetzung | W5 (mit E-1) | |
 | E-5 | implementiert (Referenzdarstellung), Prüfung offen | W3 | mobil/Bedienbarkeit prüfen |
