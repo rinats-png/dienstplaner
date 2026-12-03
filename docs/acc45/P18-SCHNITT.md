@@ -644,6 +644,22 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   oder Verbessern schreibt die Zellen selbst). Ein vom Client mitgeschicktes Herkunftsfeld bleibt wirkungslos (PUT:
   Review W10 L-32; derselbe Wert erneut lässt die Herkunft stehen: L-31).
 - **Hängt an:** P18-7. Wegen `PLANER_AN = true` direkt nach P18-7 einplanen, nicht erst nach P18-10.
+- **Gebaut (2026-12-03, dunkel):** `server/lib/planer-entwurfsziel.mjs`, eingebunden in `planer-aktion.mjs` und
+  `planer-verbessern-aktion.mjs`.
+  - Im aktivierten Betrieb (Konstante und Marke) und im Monat mit Version gilt: Vorschlag und Verbessern rechnen auf
+    „veröffentlicht ⊕ Entwurf“; der Monat gilt dabei für den Planer als nicht freigegeben. Die Übernahme schreibt nur
+    Entwurfszellen und nie `abweichungen`. Änderungseinträge entfallen; Modulprotokoll und Rückgängig-Datensatz bleiben.
+  - `basis` ist der veröffentlichte, aufgelöste Wert; die Herkunft setzt der Server (`centric-vorschlag` bzw.
+    `centric-verbessern`); `von` ist die aktive Person der Sitzung, `am` die Serveruhr. Ein Herkunftsfeld im Rumpf ergibt 400.
+    Nur Tage nach heute. Der Kopf `entwuerfe[ym]` wird nachgeführt (Status `offen`).
+  - Bindung an den Entwurf: Vorschlag und Liste halten den Entwurf-Hash. Hat er sich geändert, gilt
+    `seit-vorschlag-geaendert` bzw. `veraltet`. **Abweichung:** nicht in `vorschlagBasis` selbst, denn die
+    Faden-Projektion (feste Feldliste) kennt `entwuerfe` nicht und der Basisvergleich des Auftrags schlüge fehl.
+  - Rückgängig-Datensatz mit `ziel: "entwurf"`, `version` und den Vorzellen (`entwurfVorher`); die Rücknahme stellt eine
+    frühere Zelle (etwa `mensch`) unverändert her. Nach einer Veröffentlichung (andere Version), oder bei einem Datensatz
+    ohne Ziel im Monat mit Version: `monat-veroeffentlicht` (Hinweis `entwurfsweg`), auch in der Verbessern-Rückliste.
+  - Ohne Schalter oder Marke gilt der bisherige Weg samt Sichtbarkeitssperre. KI-Kennzeichnung weiter aus.
+  - Test `pruefungen/entwuerfe-p18-12-ki-herkunft.test.js` (Pflicht-Mutationen rot).
 
 ### P18-13 E2E isoliert und Mutationslauf (T9) — 2–4 PT, außerhalb des WP-23-Budgets
 
