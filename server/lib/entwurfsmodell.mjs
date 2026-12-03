@@ -31,7 +31,7 @@ export const ENTWURFSMODELL_AN = false;
 /** Arten einer Version (Vorlage 2.2). */
 export const VEROEFFENTLICHUNG_ARTEN = Object.freeze(["migration", "veroeffentlichung", "sofortaenderung", "wiederherstellung"]);
 /** Herkunft einer Entwurfszelle. */
-export const ENTWURF_HERKUNFT = Object.freeze(["mensch", "centric-vorschlag", "centric-verbessern"]);
+export const ENTWURF_HERKUNFT = Object.freeze(["mensch", "centric-vorschlag", "centric-verbessern", "wiederherstellung"]);
 /** Zustände eines Entwurfs (Vorlage 2.3). */
 export const ENTWURF_STATUS = Object.freeze(["offen", "zur-pruefung"]);
 /** Monate, die ein Betrieb höchstens mit Entwurfszellen führt (Mengengrenze je Person × 31 Tage). */
@@ -138,6 +138,28 @@ export function dienstzeitenFuerVersion(m, vorVersion) {
   return out;
 }
 
+/**
+ * Review W10 I-m: Baustein der Migration (P18-11 b). Hat der Monat schon eine Veröffentlichung, bleibt sie unverändert —
+ * nie ersetzt durch ein Objekt, dessen Verlauf nur aus der Migration besteht (sonst gälte die nächste Veröffentlichung
+ * wieder als „erste“ und benachrichtigte alle, P18-5 b). Sonst Version 1 `migration` (keine Mitteilung), Freigabe
+ * gespiegelt. Rein.
+ * @param {any} m @param {string} ym @param {{ am: string, von: string|null, rolle: string|null }} o
+ */
+export function migrationVermerken(m, ym, { am, von, rolle }) {
+  if (!istObjekt(m) || !MONAT.test(ym)) return m;
+  const alt = istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {};
+  if (hat(alt, ym)) return m;
+  const inhalt = planInhaltHash(aufgeloesterMonat(m, ym));
+  /* Review W10 I-p: Eine Freigabe des alten Modells bleibt, wie sie ist; die Version übernimmt ihren Stand. */
+  const freigaben = { ...(istObjekt(m.freigaben) ? m.freigaben : {}) };
+  const bisher = istObjekt(freigaben[ym]) && ganz(freigaben[ym].stand, 1) ? freigaben[ym] : null;
+  const version = bisher ? bisher.stand : 1;
+  const v = { version, inhalt, am, von, rolle, art: "migration", dienstzeiten: dienstzeitenFuerVersion(m, null),
+    verlauf: [{ version, art: "migration", am, von, inhalt, geaendert: 0 }] };
+  if (!bisher) freigaben[ym] = { stand: 1, zeit: am, durch: null };
+  return { ...m, veroeffentlichung: { ...alt, [ym]: v }, freigaben };
+}
+
 /** Verlauf begrenzen (L-5): höchstens NACHTRAG_HOECHSTENS `nachtrag` (die ältesten fallen zuerst weg); über
     VERLAUF_HOECHSTENS fallen weitere Nachträge vor den Versionseinträgen. Der älteste verbliebene Nachtrag zählt in
     `verdraengt`, wie viele vor ihm wegfielen (mit den Zählern der weggefallenen). @param {any[]} verlauf */
@@ -169,7 +191,8 @@ export function betriebMarkiert(m) {
 }
 
 const VERSION_FELDER = ["version", "inhalt", "am", "von", "rolle", "art", "basisStand", "verlauf", "dienstzeiten"];
-const VERLAUF_FELDER = ["version", "art", "am", "von", "inhalt", "geaendert", "empfaenger", "tage", "verdraengt"];
+/* P18-5 c: `mitwirkung` — Zahl der wirksamen Zellen mit Herkunft centric-* (docs/acc45/P18-KI-KENNZEICHNUNG-RECHTSPRUEFUNG.md). */
+const VERLAUF_FELDER = ["version", "art", "am", "von", "inhalt", "geaendert", "empfaenger", "tage", "verdraengt", "mitwirkung", "befunde"];
 /** Verlaufsart ohne eigene Version (Review W10 I-3, Koordinator 2026-12-03): rückwirkende PUT-Änderung an veröffentlichten
     Tagen — gleiche Version, keine Mitteilung, nur Zahl (`geaendert`) und Tage (`tage`). Nie die Art einer Version. */
 export const NACHTRAG = "nachtrag";
@@ -212,6 +235,10 @@ function pruefeVersion(ym, v) {
     if (typeof z.inhalt !== "string" || !HASH.test(z.inhalt)) return `${wo}: Verlauf mit ungültigem Inhalt.`;
     if (!ganz(z.geaendert, 0)) return `${wo}: Verlauf mit ungültiger Zahl der Änderungen.`;
     if (z.empfaenger !== undefined && !ganz(z.empfaenger, 0)) return `${wo}: Verlauf mit ungültiger Zahl der Empfänger.`;
+    if (z.mitwirkung !== undefined && !ganz(z.mitwirkung, 0)) return `${wo}: Verlauf mit ungültiger Zahl der Mitwirkung.`;
+    /* P18-6 b: Ergebnis der Prüfung einer wiederhergestellten Fassung. */
+    if (z.befunde !== undefined && (z.art !== "wiederherstellung" || !istObjekt(z.befunde) || !nurFelder(z.befunde, ["sperrend", "warnend"])
+      || !ganz(z.befunde.sperrend, 0) || !ganz(z.befunde.warnend, 0))) return `${wo}: Verlauf mit ungültigen Befunden.`;
     vorher = z.version;
   }
   if (vorher !== v.version) return `${wo}: Verlauf endet nicht bei Version ${v.version}.`;
@@ -380,8 +407,38 @@ export function planDifferenz(vorher, nachher, { nachTag } = {}) {
  * @param {any} alt jetziger Betrieb @param {any} neu zurückgespielter Betrieb
  * @param {{ am: string, heute: string, sitzung: any }} o
  */
-export function versionNachWiederherstellung(alt, neu, { am, heute, sitzung }) {
+/** P18-6 b (E-1): Hinweis an die Leitung, wenn zurückgespielte Plandaten als Entwurf kamen. */
+export const NACHARBEIT_HINWEIS = "Die Wiederherstellung hat sperrende Befunde. Die zurückgespielten künftigen Einteilungen stehen "
+  + "als Entwurf im Monat; veröffentlicht bleibt der bisherige Plan. Bitte die Befunde beheben und den Entwurf auf dem "
+  + "normalen Weg veröffentlichen.";
+/** Review W10 I-r: Befunde, die über heute hinaus wirken. */
+export const WEITERWIRKEN_HINWEIS = "Befunde, die über heute hinaus wirken (z. B. Ruhezeit), bitte prüfen.";
+/** Review W10 L-36: sperrende Befunde auf dem veröffentlichten Plan (Stammdaten kommen als Notweg zurück). */
+export const SOFORT_HINWEIS = "Sperrende Befunde auf dem veröffentlichten Plan — wirkt sofort, bitte über den Sofortweg auflösen";
+const ORTE_HOECHSTENS = 50;
+const datumText = (t) => `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}`;
+/** Schlüssel des nicht aufzählbaren Prüfergebnisses am Ergebnis von versionNachWiederherstellung. */
+export const PRUEFUNG = Symbol("wiederherstellungPruefung");
+/**
+ * @param {any} alt @param {any} neu
+ * @param {{ am: string, heute: string, sitzung: any, befunde?: ({ sperrend: number, warnend: number, orte?: any[] }|null) }} o
+ */
+export function versionNachWiederherstellung(alt, neu, { am, heute, sitzung, befunde = null }) {
   if (!istObjekt(neu)) return neu;
+  /* P18-6 b / Koordinator E-1: Mit sperrenden Befunden der (vorher, budgetiert gerechneten) Prüfung kommen die künftigen
+     Plandaten eines Monats im Entwurfsmodell als Entwurf zurück; veröffentlicht bleibt der heutige Plan. */
+  const mitBefunden = istObjekt(befunde) && ganz(befunde.sperrend, 0) && ganz(befunde.warnend, 0)
+    ? { sperrend: befunde.sperrend, warnend: befunde.warnend } : null;
+  const alsEntwurf = !!mitBefunden && mitBefunden.sperrend > 0;
+  /* L-36: Orte sperrender Befunde (Person, Tag) aus der Prüfung der Route — nur gültige, höchstens ORTE_HOECHSTENS. */
+  const orte = (istObjekt(befunde) && Array.isArray(befunde.orte) ? befunde.orte : [])
+    .filter((o) => istObjekt(o) && typeof o.person === "string" && KENNUNG.test(o.person) && typeof o.tag === "string" && gueltigerTag(o.tag))
+    .slice(0, ORTE_HOECHSTENS);
+  /** @type {Set<string>} */
+  const zurueckgehalten = new Set();
+  let heuteGepinnt = 0;
+  /** @type {string[]} */
+  const ersetzt = [];
   const out = { ...neu };
   for (const f of ["veroeffentlichung", "entwuerfe", "entwurfAbweichungen"]) {
     if (istObjekt(alt) && hat(alt, f)) out[f] = alt[f]; else delete out[f];
@@ -390,6 +447,12 @@ export function versionNachWiederherstellung(alt, neu, { am, heute, sitzung }) {
   const altF = istObjekt(alt.freigaben) ? alt.freigaben : {};
   const freigaben = { ...(istObjekt(out.freigaben) ? out.freigaben : {}) };
   const veroeffentlichung = { ...out.veroeffentlichung };
+  const entwurfZellen = { ...(istObjekt(out.entwurfAbweichungen) ? out.entwurfAbweichungen : {}) };
+  const entwuerfe = { ...(istObjekt(out.entwuerfe) ? out.entwuerfe : {}) };
+  let abweichungen = istObjekt(out.abweichungen) ? { ...out.abweichungen } : {};
+  const altAbw = istObjekt(alt.abweichungen) ? alt.abweichungen : {};
+  const dienste = new Set((Array.isArray(out.dienstarten) ? out.dienstarten : []).map((d) => istObjekt(d) && d.id).filter(Boolean));
+  let zuEntwurf = 0;
   const von = istObjekt(sitzung) && typeof sitzung.person === "string" && KENNUNG.test(sitzung.person) ? sitzung.person : null;
   const rolle = istObjekt(sitzung) && typeof sitzung.rolle === "string" && ROLLE.test(sitzung.rolle) ? sitzung.rolle : null;
   for (const [ym, v] of Object.entries(veroeffentlichung)) {
@@ -397,13 +460,69 @@ export function versionNachWiederherstellung(alt, neu, { am, heute, sitzung }) {
     if (hat(altF, ym)) freigaben[ym] = altF[ym]; else delete freigaben[ym];
     const [j, mo] = ym.split("-").map(Number);
     if (`${ym}-${String(tageImMonat(j, mo)).padStart(2, "0")}` <= heute) continue;
-    const vorher = aufgeloesterMonat(alt, ym), nachher = aufgeloesterMonat(out, ym);
+    const vorher = aufgeloesterMonat(alt, ym);
+    let nachher = aufgeloesterMonat({ ...out, abweichungen }, ym);
     if (planInhaltHash(vorher) === planInhaltHash(nachher)) continue;
-    const version = v.version + 1, inhalt = planInhaltHash(nachher);
-    const geaendert = planDifferenz(vorher, nachher, { nachTag: heute }).length;
-    const verlauf = verlaufBegrenzen([...(Array.isArray(v.verlauf) ? v.verlauf : []), { version, art: "wiederherstellung", am, von, inhalt, geaendert }]);
-    veroeffentlichung[ym] = { version, inhalt, am, von, rolle, art: "wiederherstellung", dienstzeiten: dienstzeitenFuerVersion(out, v), verlauf };
-    freigaben[ym] = { stand: version, zeit: am, durch: null };
+    let neueZellen = 0;
+    if (alsEntwurf) {
+      /* Künftige Tage: zurück auf den veröffentlichten Stand, der zurückgespielte Wert als Entwurfszelle. */
+      /** @type {Record<string, string>} */
+      const zurueck = {};
+      for (const k of Object.keys({ ...vorher, ...nachher })) {
+        const tag = k.split("|")[1] || "";
+        /* L-35: auch heute bleibt veröffentlicht (Änderungen am heutigen Tag nur über den Sofortweg). */
+        if (tag < heute || vorher[k] === nachher[k]) continue;
+        zurueck[k] = nachher[k];
+        if (hat(altAbw, k)) abweichungen[k] = altAbw[k]; else delete abweichungen[k];
+      }
+      nachher = aufgeloesterMonat({ ...out, abweichungen }, ym);
+      for (const [k, wert] of Object.entries(zurueck)) {
+        /* Ändern geänderte Stammdaten den Tag trotzdem, hält eine Abweichung den veröffentlichten Wert fest. */
+        if (nachher[k] !== vorher[k] && typeof vorher[k] === "string") abweichungen[k] = vorher[k];
+        zurueckgehalten.add(k);
+        if ((k.split("|")[1] || "") === heute) { heuteGepinnt++; continue; }
+        if (typeof wert !== "string" || !(wert === "-" || dienste.has(wert)) || !hat(vorher, k)) continue;
+        entwurfZellen[k] = { wert, basis: vorher[k], herkunft: "wiederherstellung", am, von };
+        neueZellen++;
+      }
+      nachher = aufgeloesterMonat({ ...out, abweichungen }, ym);
+    }
+    let basisVersion = v.version;
+    if (planInhaltHash(vorher) !== planInhaltHash(nachher)) {
+      const version = v.version + 1, inhalt = planInhaltHash(nachher);
+      const geaendert = planDifferenz(vorher, nachher, { nachTag: heute }).length;
+      const eintrag = { version, art: "wiederherstellung", am, von, inhalt, geaendert, ...(mitBefunden ? { befunde: { ...mitBefunden } } : {}) };
+      const verlauf = verlaufBegrenzen([...(Array.isArray(v.verlauf) ? v.verlauf : []), eintrag]);
+      veroeffentlichung[ym] = { version, inhalt, am, von, rolle, art: "wiederherstellung", dienstzeiten: dienstzeitenFuerVersion(out, v), verlauf };
+      freigaben[ym] = { stand: version, zeit: am, durch: null };
+      basisVersion = version;
+    }
+    if (neueZellen > 0) {
+      zuEntwurf += neueZellen;
+      /* Info (Review W10): eine laufende Vorlage „zur Prüfung“ geht nicht still verloren — der Hinweis nennt sie. */
+      const vorige = entwuerfe[ym];
+      if (istObjekt(vorige) && (vorige.status === "zur-pruefung" || istObjekt(vorige.zurPruefung))) ersetzt.push(ym);
+      entwuerfe[ym] = { status: "offen", basisVersion, entwurf: null, geaendertAm: am, zurPruefung: null };
+    }
   }
-  return { ...out, veroeffentlichung, freigaben };
+  /** @type {any} */
+  const erg = { ...out, abweichungen, veroeffentlichung, freigaben };
+  if (hat(out, "entwurfAbweichungen") || zuEntwurf) erg.entwurfAbweichungen = entwurfZellen;
+  if (hat(out, "entwuerfe") || zuEntwurf) erg.entwuerfe = entwuerfe;
+  for (const [ym, e] of Object.entries(entwuerfe)) if (istObjekt(e) && e.entwurf === null) entwuerfe[ym] = { ...e, entwurf: entwurfZellenHash(erg, ym) };
+  if (!mitBefunden) return erg;
+  /* Die Antwort an die Leitung (nicht Teil des Bestands), bei Monaten im Entwurfsmodell immer (L-36). */
+  const sofort = mitBefunden.sperrend > 0
+    ? orte.filter((o) => o.tag >= heute && !zurueckgehalten.has(`${o.person}|${o.tag}`)).map((o) => ({ person: o.person, tag: o.tag })) : [];
+  const personen = new Map((Array.isArray(out.personen) ? out.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+  const name = (id) => { const p = personen.get(id); return p ? `${p.vorname || ""} ${p.nachname || ""}`.trim() || id : id; };
+  const saetze = [];
+  if (zuEntwurf) saetze.push(NACHARBEIT_HINWEIS);
+  if (heuteGepinnt) saetze.push(`Für heute (${datumText(heute)}) bleibt der veröffentlichte Plan; Änderungen am heutigen Tag bitte über den Sofortweg mit seiner Prüfung.`);
+  if (sofort.length) saetze.push(`${SOFORT_HINWEIS}: ${sofort.map((o) => `${name(o.person)} am ${datumText(o.tag)}`).join(", ")}.`);
+  for (const ym of ersetzt) saetze.push(`Der Entwurf für ${ym.slice(5)}/${ym.slice(0, 4)} war zur Prüfung vorgelegt; die Vorlage ist durch die Wiederherstellung ersetzt und muss neu vorgelegt werden.`);
+  if (mitBefunden.sperrend > 0) saetze.push(WEITERWIRKEN_HINWEIS);
+  Object.defineProperty(erg, PRUEFUNG, { value: { ...mitBefunden, entwurf: zuEntwurf, heute: heuteGepinnt, sofort, ersetzt,
+    ...(saetze.length ? { hinweis: saetze.join(" ") } : {}) }, enumerable: false });
+  return erg;
 }

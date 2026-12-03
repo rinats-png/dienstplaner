@@ -81,6 +81,8 @@ import { entwurfSchreibenAktion, direkteAenderungGesperrt, nachtragVermerken } f
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { aufgabeEntscheidenAktion } from "../lib/plan-vorlaeufig-aktion.mjs";
+import { zusagenAktion, absagenAktion } from "../lib/einsatz-zusagen.mjs";
+import { nachweisAktion, aktivierungAktion } from "../lib/entwurfsmodell-aktivierung.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen } from "../lib/schichtzuordnung.mjs";
@@ -3486,6 +3488,65 @@ async function behandeln(req, context, ctx) {
       return antwort(eM.daten, eM.status);
     }
 
+    /* ------ Einsatz zusagen (WP-23 Option C, Entscheidung 4; Review W10 M-12 (a)) ------
+       Ohne Schalter erreichbar (der bisherige PUT war für Beschäftigte wirkungslos); dunkel bleibt nur der
+       versionsbezogene Teil in der Aktion. Die Berechtigung ist das offene Angebot der Planung an
+       genau die Person der Sitzung (server/lib/einsatz-zusagen.mjs); derselbe Kern wie die Sofortänderung, deshalb wie dort
+       eine frische Sitzung, erst die Bremse, dann die Spur (nur Zahlen), danach die Zustellung. */
+    if (pfad === "einsatz-zusagen" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();
+      const kZ = kennung(req, s);
+      const bZ = await bremse("schreiben", kZ);
+      if (!bZ.frei) return zuVielAntwort(bZ.wartet);
+      const eZ = await zusagenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kZ, eZ.ausgang, eZ.spur, wer);
+      if (Array.isArray(eZ.zustellen) && eZ.zustellen.length) {
+        try {
+          const danach = await bestandLesen(store, s.bestand);
+          const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
+          if (mD) await zustellen(store, { raum: s.bestand, bestand: danach.bestand, m: mD, ids: eZ.zustellen });
+        } catch (e) {
+          await protokoll("fehler", kZ, "zustellung", String(e && e.message || e).slice(0, 200)).catch(() => {});
+        }
+      }
+      return antwort(eZ.daten, eZ.status);
+    }
+
+    /* ------ Einsatz absagen (Koordinator, 2026-12-03) ------
+       Ohne Schalter erreichbar wie die Zusage (M-12 (a)): Die angebotene Person lehnt ein markiertes Angebot ab (server/lib/einsatz-zusagen.mjs
+       absagenAktion) — frische Sitzung, erst die Bremse, dann die Spur (nur Rolle und Ausgang). Kein Plan, keine Zustellung. */
+    if (pfad === "einsatz-absagen" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();
+      const kA = kennung(req, s);
+      const bA = await bremse("schreiben", kA);
+      if (!bA.frei) return zuVielAntwort(bA.wartet);
+      const eA = await absagenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kA, eA.ausgang, eA.spur, wer);
+      return antwort(eA.daten, eA.status);
+    }
+
+    /* ------ Mitbestimmungsnachweis und Aktivierung des Entwurfsmodells je Betrieb (A-4) ------
+       Dunkel: ohne ENTWURFSMODELL_AN gibt es die Pfade nicht (globaler Notaus). Nur die Leitung mit zweitem Faktor
+       (server/lib/entwurfsmodell-aktivierung.mjs), frische Sitzung vor der Bremse, Spur ohne Inhalte. */
+    if (ENTWURFSMODELL_AN === true && pfad === "mitbestimmungsnachweis" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();
+      const kN = kennung(req, s);
+      const bN = await bremse("schreiben", kN);
+      if (!bN.frei) return zuVielAntwort(bN.wartet);
+      const eN = await nachweisAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kN, eN.ausgang, eN.spur, wer);
+      return antwort(eN.daten, eN.status);
+    }
+    if (ENTWURFSMODELL_AN === true && pfad === "entwurfsmodell-aktivierung" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();
+      const kA2 = kennung(req, s);
+      const bA2 = await bremse("schreiben", kA2);
+      if (!bA2.frei) return zuVielAntwort(bA2.wartet);
+      const eA2 = await aktivierungAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kA2, eA2.ausgang, eA2.spur, wer);
+      return antwort(eA2.daten, eA2.status);
+    }
+
     /* ------ Plan veröffentlichen (WP-23 Option C, P18-3 Prüfmodus, P18-4 Schreiben) ------
        Dunkel: Ohne ENTWURFSMODELL_AN === true gibt es den Pfad nicht (Antwort wie ein unbekannter Pfad). Rechte, Rumpf,
        Raumsperre und Zahlen in server/lib/plan-veroeffentlichen.mjs; das Schreiben (bestaetigt) nur mit frischer Sitzung
@@ -4015,7 +4076,7 @@ async function behandeln(req, context, ctx) {
       /* Den zurückzuspielenden Stand aus einem gelesenen Stand bauen und prüfen (Form, Orte). Zweimal benutzt:
          vor der Raumsperre für die Fachprüfung (P2-21) und unter der Sperre für den Tausch. Zurück kommt
          entweder eine fertige Antwort ({ ende }) oder der Stand ({ w }). */
-      const vorbereiten = async (jetztGelesen) => {
+      const vorbereiten = async (jetztGelesen, befunde = null) => {
         if (!jetztGelesen) return { ende: antwort({ fehler: "Kein Bestand vorhanden." }, 404) };
         if (etagW === undefined || etagW === null || String(etagW) !== String(jetztGelesen.stand))
           return { ende: antwort({ fehler: "konflikt",
@@ -4034,7 +4095,7 @@ async function behandeln(req, context, ctx) {
         const w = betriebWiederherstellen(jetztGelesen.bestand, alt2, s,
           { marke, sicherungsZeit: metaW?.metadata?.zeit || alt2.erzeugt || null,
             automatisch: metaW?.metadata?.automatisch === "ja",
-            zeitquelle: metaW?.metadata?.zeitquelle === "lesezeit" ? "lesezeit" : null });
+            zeitquelle: metaW?.metadata?.zeitquelle === "lesezeit" ? "lesezeit" : null, befunde });
         if (w.verweigert) {
           await protokoll("schreiben", kW, "abgewiesen", `wiederherstellen ${marke}: ${w.verweigert}`, wer);
           return { ende: antwort({ fehler: "Wiederherstellung nicht möglich.", text: w.verweigert }, w.status) };
@@ -4087,6 +4148,9 @@ async function behandeln(req, context, ctx) {
       }
       const berichtW = fachW.bericht;
       const berichtZeileW = wiederherstellungsBerichtZeile(berichtW);
+      /* P18-6 b (M-13): die Befunde dieser einen Prüfung gehen unter der Sperre als Parameter hinein (gleicher Stand). */
+      const befundeW = { sperrend: berichtW.sperrend, warnend: Math.max(0, berichtW.einteilungen - berichtW.sperrend),
+        orte: Array.isArray(fachW.sperrendeOrte) ? fachW.sperrendeOrte : [] };
       platzFreigeben();                                                     // die teure Rechnung ist vorbei
 
       /* Unter der Sperre des Raums: Die Prüfung „Stand unverändert", die
@@ -4102,7 +4166,7 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "konflikt",
             text: "Der Bestand hat sich geändert. Bitte neu laden und die Wiederherstellung erneut bestätigen.",
             etag: jetztGelesen.stand }, 409);
-        const unter = await vorbereiten(jetztGelesen);
+        const unter = await vorbereiten(jetztGelesen, befundeW);
         if ("ende" in unter) return unter.ende;
         const { w, ortNeuW } = unter;
         if (unter.abdruck !== vor.abdruck)
@@ -4172,6 +4236,8 @@ async function behandeln(req, context, ctx) {
           ? { bestandGroesse: { prozent: grW.prozent, warnung: true, ueberGrenze: grW.ueberGrenze,
               ...(grW.ueberGrenze ? { text: UEBER_GRENZE_TEXT } : {}) } } : {};
         return antwort({ ok: true, etag: ergW.stand, marke, fristen: w.fristen || null, fachpruefung: berichtW,
+          /* P18-6 b: Befunde und Hinweis auf die Nacharbeit für die Leitung (nur Monate im Entwurfsmodell). */
+          ...(w.pruefung ? { entwurfsmodellPruefung: w.pruefung } : {}),
           /* P2-26: nur, wenn geschützte Tage betroffen sind — sonst bleibt die Antwort wie bisher. */
           ...(zuordW.personenGeschuetzt ? { schichtzuordnungBericht: zuordW } : {}), ...hinweisW });
       });

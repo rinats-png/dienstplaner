@@ -142,6 +142,23 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   - **Offene Entscheidung I-11 (Review W6b, für P18-8):** Der Zweig „erste Version“ vergleicht gegen Version 0; wer im Monat
     nur unveränderte Dienste hat, stünde nicht in der Differenz. Mit der Migration (P18-8) fachlich zu klären, ob und an wen
     eine erste Version mitgeteilt wird (heute: Migration ohne Mitteilung).
+  - **P18-5 b (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03 §4, löst I-11):** Als erste Veröffentlichung gilt die, vor der der Monat
+    noch keine Version der Art `veroeffentlichung` oder `sofortaenderung` hatte. Das gilt auch nach Migration oder
+    Wiederherstellung.
+    - Sie geht als `planFreigegeben` an alle, die künftig im Monat eingeplant sind; die Differenz wird gegen einen leeren
+      Plan gebildet.
+    - Ist der Plan gegenüber der migrierten Fassung unverändert, geht keine Mitteilung hinaus.
+    - Danach geht `planGeaendert` nur an die Geänderten. Die Kennung je Monat, Version und Person verhindert
+      Mehrfachversand.
+    - Test `pruefungen/entwuerfe-p18-5b-erste-veroeffentlichung.test.js`.
+  - **P18-5 c (§4, Kennzeichnung nur bei tatsächlicher Mitwirkung):**
+    - Mitwirkung ist eine mit der Version wirksame Zelle (künftiger Tag) mit Herkunft `centric-vorschlag` oder
+      `centric-verbessern`.
+    - Der Verlauf der Version trägt `mitwirkung` als Zahl, ohne Namen.
+    - Der Hinweis geht nur an Personen mit einer solchen Zelle und nur, wenn `MITWIRKUNG_HINWEIS_AUSGEBEN` an ist. Heute
+      ist er aus (8a offen).
+    - Vorlage für die Rechtsprüfung: `docs/acc45/P18-KI-KENNZEICHNUNG-RECHTSPRUEFUNG.md`.
+    - Test `pruefungen/entwuerfe-p18-5c-mitwirkung.test.js`.
   - Review W6b zu P18-6, I-8 (zur Kenntnis): Nach einer Wiederherstellung passt der gespeicherte `inhalt` eines ganz
     vergangenen Monats nicht mehr zu dessen Inhalt. Kein Vergleich baut darauf: `berechnen` weist vergangene Monate vorher ab.
 
@@ -164,6 +181,29 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   P18-6 braucht eine bewusste Regel, damit die veröffentlichte Version nie zurückläuft (Version nur aufsteigend; eine
   zurückgespielte ältere Plandatenlage wird eine neue Version `wiederherstellung`, Review W6b).
 - **Pflicht-Mutation:** Wiederherstellung übernimmt einen Entwurf ohne `plan.publish`; Version läuft zurück.
+- **P18-6 b (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03 §4, „Wiederherstellung als neue geprüfte Fassung“; Koordinator E-1 und
+  Review W10 M-13 zu 7e7821ac):** Nur für Monate im Entwurfsmodell; P2-21 bleibt für das alte Modell unverändert.
+  - Geprüft wird einmal: die budgetierte, asynchrone Fachprüfung der Route (`wiederherstellungsPruefung`, P2-21) vor der
+    Raumsperre. Unter der Sperre gehen ihre Zahlen bei gleichem Stand als Parameter `befunde` an `betriebWiederherstellen`
+    (keine zweite, synchrone Prüfung in `sicherungen.mjs`).
+  - `sperrend = 0`: neue Version `wiederherstellung` als gültiger Plan; `befunde: { sperrend, warnend }` im Verlaufseintrag
+    (Form in `pruefeEntwurfsmodell`, nur bei `wiederherstellung`).
+  - `sperrend > 0`: Der Restore wird nicht abgelehnt (Notweg, keine Daten verloren). Die zurückgespielten künftigen
+    Plandaten eines Monats kommen als Entwurf (`entwurfAbweichungen`, Herkunft `wiederherstellung`, Basis = heutiger
+    veröffentlichter Wert); der veröffentlichte Plan bleibt der heutige. Ändern Tage bis heute den Inhalt, entsteht dafür
+    wie bisher eine Version `wiederherstellung` (mit den Befunden), und der Entwurf baut auf ihr auf.
+  - Veröffentlicht wird nur über den normalen Weg. Dort wird gegen den veröffentlichten Plan geprüft; der Verstoß ist neu
+    und sperrt, bis er behoben ist.
+  - Die Leitung sieht die Befunde und den Hinweis auf die Nacharbeit in der Antwort (`entwurfsmodellPruefung`).
+  - Review W10 zu 98160fbe: L-35 auch heute bleibt bei `sperrend > 0` veröffentlicht (gepinnt, keine Entwurfszelle; der Tag
+    steht im Hinweis, Änderungen am heutigen Tag über den Sofortweg). L-36 (Entscheidung): zurückgespielte Stammdaten
+    bleiben als Notweg zulässig; die Antwort trägt bei Entwurfsmodell-Monaten immer `entwurfsmodellPruefung`
+    (`sperrend, warnend, entwurf, heute, sofort, ersetzt, hinweis?`). Sperrende Befunde auf dem veröffentlichten Plan stehen
+    mit Person und Tag als „wirkt sofort, bitte über den Sofortweg auflösen“ darin (Orte aus `wiederherstellungsPruefung`,
+    `sperrendeOrte`, höchstens 50 — nur in der Antwort, nie im Bericht oder Protokoll). I-r: Hinweis auf über heute hinaus
+    wirkende Befunde. Info: eine laufende Vorlage „zur Prüfung“, die die Wiederherstellung ersetzt, nennt der Hinweis.
+  - Mitteilungen gibt es weiterhin keine. Der Verlauf wird nur angehängt.
+  - Test `pruefungen/entwuerfe-p18-6b-wiederherstellung-geprueft.test.js`.
 - **Hängt an:** P18-2. Kann parallel zu P18-3 bis P18-5 laufen.
 - **Gebaut (2026-12-03, nach P18-4b):**
   - Aufbewahrung: `veroeffentlichung[ym]` und `entwuerfe[ym]` gehen mit der Plandatenfrist, wenn der ganze Monat aus der Frist
@@ -406,6 +446,13 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     vorgemerkten Zellen erst nach dem Speichern (der Updater kann aufgeschoben laufen). Test mit aufgeschobenem `mUpd`.
   - **Info:** Die Meldung der Runde lautet „Runde: n im Entwurf, n sofort wirksam …“.
   - Pins: warnen.test.js, review-wp10.test.js (neue Kopfzeile `rundeUmleiten(k, id, …)`). 23 Mutationen rot.
+  - **L-22 (vorbestehend):** Der bisherige `setzeAbweichung` und „wie Folge“ im Entwurfsweg vergleichen mit `planDienst`
+    (Springer, nicht im Schichtdienst, Teilzeit), nicht mehr mit der rohen Gruppenfolge — „F“ für einen Springer löschte
+    die Abweichung, die Person hatte frei. mehrfachDienst bleibt bei seinem bisherigen Ausdruck (offen: dort dieselbe
+    Frage für Springer und Teilzeit). Positivliste `einheitDienst(` (imp6) nachgezogen: plan.js ohne.
+  - **L-23:** Die im Warndialog der Runde erteilten Bestätigungen gehen mit dem Sofortweg (je Stück nur für dessen Zellen,
+    frisch erzeugt wie sendenFuer; `rundeUmleiten(k, id, klassisch, best)`). Sofortweg und Entwurf halten je für sich an:
+    eine Absage des Sofortwegs stoppt die Entwurfszellen des Monats nicht. Sieben Mutationen rot.
 - **Nacharbeit L-7 (Review W10, Koordinator 2026-12-03):** Ein Umweg in drei Schritten (Dienstart per PUT kürzen, dann eine
   Sofortänderung, dann ein PUT auf die laufende Nacht) übernahm die gekürzte Dienstzeit in die neue Version, und die
   PUT-Sperre fiel. `dienstzeitenFuerVersion(m, vorVersion)` (entwurfsmodell.mjs) führt beim Anlegen einer Version je Kennung
@@ -417,6 +464,75 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   verbliebenen Nachtrag (die Zähler der weggefallenen werden mitgenommen). Formprüfung: nur am Nachtrag, ganze Zahl ≥ 1.
   Vierzehn Mutationen (L-7, 9a-1, L-5) rot.
 
+- **Gebaut (2026-12-03): POST /api/einsatz-zusagen (Entscheidung 4), dunkel.** `server/lib/einsatz-zusagen.mjs`, Route in
+  `daten.mjs` nur mit `ENTWURFSMODELL_AN === true` (sonst 404 wie ein unbekannter Weg).
+  - Rumpf `{ anfrage }` (Kennung). Berechtigung ist das Angebot: eine offene Einsatzanfrage (`typ "einsatz"`, von = bis,
+    Dienstart des Betriebs) an genau die aktive Person der Sitzung; kein `plan.edit`. Jede Rolle mit Person; nie
+    Sicherungsschlüssel, Demo, Intelligence (vor jedem Lesen). Fremdes, beantwortetes, unbekanntes Angebot und Sitzung ohne
+    aktive Person: dieselbe Antwort `angebot-unbekannt` (404), kein Existenzorakel.
+  - Am Weg frische Sitzung (wie plan-sofort, wirkt sofort und teilt mit), Bremse „schreiben“, Spur nur Zahlen, Zustellung.
+  - Derselbe Kern wie die Sofortänderung (`sofortKern`, `sofortSchreiben` aus plan-sofort.mjs, ausgelagert ohne
+    Verhaltensänderung): Raumsperre, voller Stand, neue Version `sofortaenderung`, Verlauf, Spiegel, Mitteilung, Abbild,
+    erwarteter Stand. Im selben Schreiben wie bisher beantworteEinsatz: Angebot „genehmigt“, Einspringer-Eintrag, übrige
+    offene Angebote der Lücke „abgelehnt“ („anderweitig besetzt“).
+  - Nur heute und künftig, Monat mit Version, aktivierter Betrieb, nicht abgeschlossen. Fachprüfung nur über die eigene
+    Zelle: sperrend `befund-sperrt`, warnend `bestaetigung-noetig` (Beschäftigte bestätigen nicht; offen für den
+    Koordinator, ob die Planung die Bestätigung beim Angebot mitgibt). Hat die Person den Dienst schon: Zusage ohne neue
+    Version.
+  - Routeninventar, RECHTEMATRIX und INVENTAR macht W8; der Client (beantworteEinsatz für Beschäftigte) folgt.
+  - Tests `pruefungen/entwuerfe-p18-11-einsatz-zusagen.test.js` (auch dunkel über den echten Handler); 17 Mutationen rot.
+  - **Nacharbeit Review W10 H-3 (High) und L-24 (Koordinator 2026-12-03):** Beschäftigte konnten per PUT selbst eine
+    offene Einsatzanfrage an sich anlegen und sie dann zusagen. Jetzt:
+    - Anlegen: anfragenZusammen (Beschäftigte) übergeht neue eigene Einsatzanfragen, Typwechsel zu „einsatz“ und jede
+      Änderung an einem Angebot still; einheitZusammen weist eine neue Einsatzanfrage ohne plan.edit ab.
+    - Herkunftsmarke `angebotVon`/`angebotAm` (server/lib/einsatzangebot.mjs): setzt zusammenfuehren für jede Rolle nach
+      dem Zusammenführen — nur für neue (oder im Kern geänderte) Einsatzanfragen einer Sitzung mit plan.edit.all oder
+      plan.edit.unit; ein Client-Wert zählt nie, eine gespeicherte Marke bleibt bei gleichem Kern (Art, Person, Tag, Dienst).
+    - Endpunkt: nur Angebote mit Marke, sonst `angebot-unbekannt` (404).
+    - L-24: Die Lücke muss noch bestehen (`besetzung` des Tages, Dienst unterbesetzt), sonst 409 `luecke-geschlossen`;
+      ohne festgelegten Bedarf entscheidet das Angebot. Offene Angebote, deren Zelle sich ändert, verfallen („abgelehnt“,
+      Antwort „Plan geändert“) — im PUT, in der Sofortänderung und beim Veröffentlichen.
+    - Warnung (Entscheidung): `planung-entscheidet` (409) mit Hinweistext „Die Planung muss entscheiden …“, ohne
+      Befunde; die Oberfläche zeigt das als Hinweis, nicht als Fehler (Client folgt).
+    - Differenztest antrag-kapern-orakel: Referenzkopie um die bewusste H-3-Regel ergänzt. Offen bei W8:
+      routen-inventar (neuer Weg), RECHTEMATRIX-Wortlaut. 15 Mutationen rot.
+  - **Entscheidungen des Koordinators (2026-12-03):** Ohne festgelegten Bedarf bleibt die Zusage erlaubt (das markierte
+    Angebot ist die Entscheidung der Planung). mehrfachDienst vergleicht ebenfalls mit `planDienst` (bisheriger Rumpf und
+    „wie Folge“ im Entwurfsweg; Positivliste `einheitDienst(` ohne begleitung.js und entwurfsweg.js). Bestätigungen einer
+    Runde: eine je Befund und Zelle — `umleiten` sagt den Weg („entwurf“/„sofort“), und der Rumpf vermerkt die Bestätigungen
+    der Sofortweg-Zellen nicht auch im PUT (Schlüssel Person|Tag|Regel eindeutig, Test p18-9b4).
+  - **Oberfläche (dunkel):** `beantworteEinsatz` (plan.js) sagt ein markiertes Angebot im aktivierten Betrieb über
+    `entwurfsweg.js einsatzZusagen` → `speicher.js einsatzZusagen` (POST /api/einsatz-zusagen) zu, kein PUT; danach
+    nachladen und Meldung. `planung-entscheidet` erscheint als Hinweis mit dem Text des Servers; luecke-geschlossen und
+    angebot-unbekannt mit eigenem Text; keine-version → bisheriger Weg; Netzfehler → „Ausgang unklar“. Absage, Angebot
+    ohne Marke, nicht aktivierter Betrieb und ohne Schalter: der bisherige Weg, synchron (Test p18-9a). Offen: Die Absage
+    einer beschäftigten Person über den PUT bleibt wirkungslos (Status „abgelehnt“ setzen Beschäftigte nicht; seit H-3
+    bleibt ein Angebot unverändert) — eine Absage über den Server wäre ein eigener kleiner Weg.
+    Tests `pruefungen/entwuerfe-p18-11c-zusage-client.test.js`; zwölf Mutationen rot.
+  - **Review W10 Nachträge (ec4e5305):** Low 2 — ein abgelehntes oder verfallenes Angebot, das wieder „offen“ wird, bekommt
+    die Marke neu (Person der Sitzung, Zeit). Info 3 — eigene Einsatzanfragen löschen Beschäftigte nicht durch Weglassen im
+    PUT. Info 1 — kein Angebot an sich selbst (`angebotVon === personId` gilt nicht; vier Augen). Ablehnen: POST
+    /api/einsatz-absagen (`absagenAktion`), Status „abgelehnt“ mit Vermerk für die Planung (`antwort`, `abgesagtAm`), kein
+    Plan, kein Orakel, frische Sitzung vor der Bremse.
+  - **Review W10 M-12 (Medium, live auf dem bisherigen Weg), Variante (a):** Die Zusage über den PUT war für Beschäftigte
+    wirkungslos (Status und Abweichung verworfen, ein verwaister Einspringer-Eintrag blieb), die Oberfläche meldete
+    „eingeteilt“. Jetzt:
+    - POST /api/einsatz-zusagen und /api/einsatz-absagen sind **ohne Schalter** erreichbar. Dunkel bleibt nur der
+      versionsbezogene Teil (neue Version über den Sofortweg: Schalter an, Betrieb aktiviert, Monat mit Version).
+    - Sonst `direktZusagen`: dieselben Prüfungen (Angebot mit Marke, nicht an sich selbst, nicht abgeschlossen, nicht
+      vergangen, Lücke besteht, Fachprüfung über die eigene Zelle; Warnung → planung-entscheidet), die Zelle direkt in
+      `abweichungen`, Angebot „genehmigt“, Einspringer-Eintrag und übrige Angebote der Lücke vom Server, ohne Version.
+    - `rechte.mjs ohneEinsatzEinspruenge`: einen neuen eigenen Einspringer-Eintrag zu Tag und Dienst einer eigenen
+      Einsatzanfrage übergeht der Server (Test über den Serverbefund des Beschäftigten-PUT in p18-11d).
+    - Oberfläche: `beantworteEinsatz` geht immer über `entwurfsweg.js einsatzBeantworten` (Zusage oder Absage), nie über den
+      PUT; Erfolg nur bei 200 mit `ok` und `geschrieben`. `angebot-unbekannt` (auch Altangebote ohne Marke): „Bitte die
+      Planung um ein neues Angebot“.
+    - Tests `entwuerfe-p18-11d-einsatz-live.test.js`, `entwuerfe-p18-11c`; Hinweis an W8: beide Wege sind nicht mehr dunkel.
+  - **Review W10 L-25:** Fällt der Sofortweg einer Runde (`vergangen`) auf den PUT zurück, vermerkt dieser die Bestätigungen
+    dieser Zellen mit demselben Filter (`rundeUmleiten`, Test p18-9b4).
+  - **Entscheidung 1 (Koordinator):** Ohne festgelegten Bedarf bleibt die Zusage erlaubt — das markierte Angebot ist die
+    Entscheidung der Planung (`bedarfOffen` sperrt nicht).
+
 ### P18-10 Oberfläche (T8) — 4–7 PT, in drei Lieferungen
 
 - **a) Lesen (1–2 PT):** Umschalter „Veröffentlicht vN / Entwurf“ im Monatsplan, Markierung geänderter Zellen. Hängt an P18-2.
@@ -425,6 +541,24 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
 - **c) Beschäftigte (1–2 PT):** „Stand vom … (Version N)“ in Meine Schichten, Mobil und Offline-Hinweis (`sw.js`). Einhängen
   in `mobil.jsx` durch W3.
 - Je Lieferung Browserprobe 1440/390 hell/dunkel mit axe.
+- **Gebaut: b), noch nicht eingehängt (dunkel):**
+  - Bibliothek `src/lib/entwurfsansicht.js`, im Kern rein:
+    - `differenzListe`: veröffentlicht → Entwurf, Herkunft, Konflikt wie Konfliktmodell 2.5 des Servers; verfallene
+      Zellen werden gezählt.
+    - Rümpfe für Verwerfen (eine, mehrere, alle Zellen; `wert: null`) und für die Konfliktlösung je Zelle („meins“ schreibt
+      den Entwurfswert neu auf die heutige Basis, `folge` bei Entfernen; „veroeffentlicht“ verwirft).
+    - Veröffentlichen in zwei Schritten: zuerst der Prüfmodus, dann mit `bestaetigt`. Bei `bestaetigung-noetig` gehen die
+      Bestätigungen (Aktion `veroeffentlichen`) mit dem zweiten Versuch.
+    - Aktionen über `kontext` (ref, melde, wer, serverstandNachladen).
+  - `src/speicher.js planVeroeffentlichenSenden`.
+  - Komponente `src/komponenten/entwurfsansicht.jsx` (`EntwurfAnsicht { sitz, ym, kontext }`): ohne Schalter, Marke oder
+    plan.publish rendert sie nichts.
+  - Tests `entwuerfe-p18-10b`, `-10b2`.
+  - **Einhängen (W3, App.jsx):** im Monatsplan (Ansicht „plan“) unter der Freigabeleiste
+    `<EntwurfAnsicht sitz={sitz} ym={ym} kontext={k} />`, mit `k` = `aktKontext` (der Kontext, den `aktionenPlan` bekommt, App.jsx). Die bisherige
+    Schaltfläche „Plan freigeben“ ist im aktivierten Betrieb dann durch „Veröffentlichen …“ ersetzt
+    (`FreigabeKnopf` ausblenden, wenn `entwurfAktiv(m)`).
+  - Browserprobe mit axe nach dem Einhängen.
 - **Gebaut: Leseteil von a), vorgezogen (Koordinator 2026-12-03, Entscheidung 2; Voraussetzung für den Entwurfsweg der
   Oberfläche, I-3):** `sicht.mjs entwurfLesesicht`, nur in der Antwort (`rechte.mjs bestandFuerAntwort`, wie `klaerung`),
   nicht in `bestandFuerRolle` (Auskunft, Import, Faktenpaket). Keine neue GET-Route; die Felder bleiben außerhalb jedes
@@ -473,6 +607,28 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   Setzt voraus: mindestens eine Leitungs- oder Planungsperson mit persönlichem Zugang (B-3).
 - **c) Rückweg (0,5–1 PT):** 14 Kalendertage, nur ohne Version > 1 und ohne entgegenstehende Änderungen; eigener Serverweg.
 - **Pflicht-Mutationen:** Migration ohne Bestätigung; Rückweg nach Version 2.
+- **Stand 2026-12-03:** a) bis c) sind noch nicht gebaut.
+- **Review W10 I-m, Baustein gebaut:** `entwurfsmodell.mjs migrationVermerken(m, ym, { am, von, rolle })` ist der
+  Baustein für b).
+  - Hat der Monat schon eine Veröffentlichung, bleibt sie unverändert. Sonst entsteht Version 1 `migration` mit
+    Verlauf, und die Freigabe wird gespiegelt.
+  - Eine Migration kann damit keinen Verlauf erzeugen, der nur aus `migration` besteht. Sonst gälte die nächste
+    Veröffentlichung wieder als „erste“ (P18-5 b).
+  - Test in `entwuerfe-p18-5c`: Migration über einen veröffentlichten Monat, danach Veröffentlichen; benachrichtigt
+    wird nur, wer geändert ist.
+- **A-4, gebaut (dunkel):** Aktivierung je Betrieb, `server/lib/entwurfsmodell-aktivierung.mjs`. ENTWURFSMODELL_AN
+  bleibt der globale Notaus.
+  - `POST /api/mitbestimmungsnachweis` nimmt einen strukturierten Datensatz an:
+    - Vertretung (BR, PR, MAV oder keine) und Vereinbarungen (Art, Bezeichnung, Datum, Gegenstand, Fundstelle);
+      ohne Vertretung eine Begründung.
+    - Den Hinweis, dass der Nachweis keine Rechtsgrundlage ersetzt.
+    - Der Verlauf hält je Stand nur einen Hash der Vereinbarungen und wird nie gekürzt.
+  - `POST /api/entwurfsmodell-aktivierung` verlangt einen Nachweis im gesehenen Stand und eine dokumentierte
+    Rechtsgrundlage; diese steht in jedem Eintrag `aktiviert`. Der Rückweg ist 14 Tage offen und nur ohne Version > 1;
+    er hängt im Verlauf nur an.
+  - Nur die Leitung mit `zweifaktor: true` und frischer Sitzung.
+  - Beide Felder sind Serverfelder (PUT und Sicherung).
+  - Test `pruefungen/entwuerfe-p18-14-aktivierung.test.js`.
 
 ### P18-12 Intelligence-Anbindung (T5, mit WP-I9 PR-C) — 2–4 PT, außerhalb des WP-23-Budgets
 
@@ -480,6 +636,10 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   `entwurf`/`bestand`; Basis-Fingerprint um `entwuerfe[ym].entwurf`; `monat-veroeffentlicht` bleibt für jeden Versuch, den
   veröffentlichten Stand zu schreiben.
 - **Pflicht-Mutationen:** Intelligence schreibt `abweichungen` in einem Monat mit Version; Rückgängig greift nach Veröffentlichung.
+- **Review W10 I-o:** Die Herkunft (`centric-vorschlag`, `centric-verbessern`) setzt der Server, nie der Client. Der
+  Entwurfsweg (`POST /api/plan-entwurf`) setzt heute immer `mensch`; P18-12 braucht dafür einen eigenen Serverweg (Übernahme
+  oder Verbessern schreibt die Zellen selbst). Ein vom Client mitgeschicktes Herkunftsfeld bleibt wirkungslos (PUT:
+  Review W10 L-32; derselbe Wert erneut lässt die Herkunft stehen: L-31).
 - **Hängt an:** P18-7. Wegen `PLANER_AN = true` direkt nach P18-7 einplanen, nicht erst nach P18-10.
 
 ### P18-13 E2E isoliert und Mutationslauf (T9) — 2–4 PT, außerhalb des WP-23-Budgets

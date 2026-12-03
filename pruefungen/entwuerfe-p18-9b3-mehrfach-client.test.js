@@ -180,6 +180,33 @@ describe("P18-9b-3 mehrfachDienst", () => {
     expect(k.serverstandNachladen).toHaveBeenCalled();
     expect(k.melde.mock.calls.at(-1)[0]).toMatch(/nicht gespeichert.*Entwurf wurde inzwischen geändert/);
   });
+  it("W10 L-23: scheitert der Sofortweg, gehen die Entwurfszellen des Monats trotzdem", async () => {
+    const k = kontext(betrieb());
+    SPM.planSofortSenden.mockResolvedValue({ status: 409, daten: { ok: false, code: "bestaetigung-noetig" } });
+    SPM.planEntwurfSenden.mockResolvedValue(entwurfOk(M2, 2));
+    B(k).mehrfachDienst(["a0"], "2099-05-10", "2099-05-12", "S");
+    await fertig();
+    expect(SPM.planEntwurfSenden).toHaveBeenCalledTimes(1);
+    expect(SPM.planEntwurfSenden.mock.calls[0][0].basisVersion).toBe(3);
+    expect(k.melde.mock.calls.at(-1)[0]).toMatch(/^Mehrere Tage: 2 im Entwurf\. 1 nicht gespeichert: Die Prüfung verlangt/);
+    expect(k.melde.mock.calls.at(-1)[0]).not.toMatch(/teilweise/);
+  });
+  /* Koordinator (Entscheidung 2 zu L-22): auch mehrfachDienst vergleicht mit planDienst. */
+  for (const [name, extra] of [["Springer", { springer: true }], ["nicht im Schichtdienst", { imSchichtdienst: false }],
+    ["Teilzeit (Wochentage)", { teilzeit: { aktiv: true, modus: "wochentage", wochentage: [6] } }]]) {
+    it(`L-22 ${name}: Gruppendienst „F“ wird ausdrücklich gesetzt — Entwurf wert „F“, bisheriger Weg abweichung „F“`, async () => {
+      const personen = [person("a0"), person("p1", "planer")].map((x) => (x.id === "a0" ? { ...x, ...extra } : x));
+      const k = kontext(betrieb({ extra: { personen, abweichungen: { "a0|2099-05-13": "S" } } }));
+      SPM.planEntwurfSenden.mockResolvedValue(entwurfOk(M2, 1));
+      const b = B(k);
+      b.mehrfachDienst(["a0"], "2099-05-13", "2099-05-13", "F");
+      await fertig();
+      b.mehrfachDienst(["a0"], "2099-05-05", "2099-05-05", "F");      // vor gestern: bisheriger Weg
+      await fertig();
+      expect(SPM.planEntwurfSenden.mock.calls[0][0].zellen).toEqual([{ person: "a0", tag: "2099-05-13", wert: "F" }]);
+      expect(mand(k).abweichungen["a0|2099-05-05"]).toBe("F");
+    });
+  }
   it("Netzfehler: nachladen, „Ausgang unklar“", async () => {
     const k = kontext(betrieb());
     SPM.planEntwurfSenden.mockRejectedValue(new Error("netz"));

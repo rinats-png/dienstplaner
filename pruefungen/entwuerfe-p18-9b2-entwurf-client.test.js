@@ -280,6 +280,26 @@ describe("P18-9b-2 loescheAbweichung", () => {
   });
 });
 
+/* Review W10 L-22: „wie Folge“ heißt wie der Plan der Person (planDienst) — bei Springern, nicht im Schichtdienst und
+   Teilzeit ist der Gruppendienst KEIN Folgewert; die Abweichung bleibt (sonst hätte die Person frei). */
+describe("P18-9b-2 L-22: Vergleich gegen planDienst (bisheriger Weg und Entwurf)", () => {
+  for (const [name, extra] of [["Springer", { springer: true }], ["nicht im Schichtdienst", { imSchichtdienst: false }],
+    ["Teilzeit (Wochentage)", { teilzeit: { aktiv: true, modus: "wochentage", wochentage: [6] } }]]) {
+    const personen = () => [person("a1"), person("b1", "mitarbeiter", "e1"), person("p1", "planer")].map((x) => (x.id === "b1" ? { ...x, ...extra } : x));
+    it(`${name}: Gruppendienst „F“ wird ausdrücklich gesetzt — Entwurf wert „F“, bisheriger Weg abweichung „F“`, async () => {
+      const k = kontext(betrieb({ extra: { personen: personen() } }));
+      SPM.planEntwurfSenden.mockResolvedValue(entwurfOk());
+      const akt = P(k);
+      akt.setzeAbweichung("b1", "2099-05-13", "F");                  // künftig, Gruppenfolge F
+      await fertig();
+      akt.setzeAbweichung("b1", "2099-05-05", "F");                  // vor gestern: bisheriger Weg (PUT)
+      await fertig();
+      expect(SPM.planEntwurfSenden.mock.calls[0][0].zellen).toEqual([{ person: "b1", tag: "2099-05-13", wert: "F" }]);
+      expect(mand(k).abweichungen["b1|2099-05-05"]).toBe("F");
+    });
+  }
+});
+
 describe("P18-9b-2 L-17: Wert gleich der Folge → Abweichung entfernen (wie der bisherige Weg)", () => {
   it("künftig: folge: true statt „F“", async () => {
     const k = kontext(betrieb({ extra: { abweichungen: { "a1|2099-05-13": "S" } } }));

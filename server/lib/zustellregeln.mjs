@@ -49,6 +49,7 @@ export const HINWEIS_TITEL = {
   planBestaetigen: "Planänderung bestätigen",
   planFreigegeben: "Monatsplan freigegeben",
   einspringen: "Dringende Anfrage",
+  einsatzZugesagt: "Einsatz zugesagt",
   offeneSchicht: "Offene Schicht",
   tauschAngebot: "Tauschangebot",
   urlaubVerfaellt: "Hinweis zum Urlaub",

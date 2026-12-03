@@ -177,6 +177,7 @@ describe("P18-6 Wiederherstellung", () => {
     expect(v).toMatchObject({ art: "wiederherstellung", von: "l1", rolle: "leitung", am: HEUTE.toISOString(),
       inhalt: planInhaltHash(aufgeloesterMonat(m, YM)) });
     expect(v.verlauf.map((z) => [z.version, z.art])).toEqual([[5, "veroeffentlichung"], [6, "wiederherstellung"]]);
+    /* P18-6 b (M-13): Befunde nur, wenn die Route sie aus ihrer Prüfung hereinreicht (Test p18-6b). */
     expect(v.verlauf[1]).toEqual({ version: 6, art: "wiederherstellung", am: HEUTE.toISOString(), von: "l1", inhalt: v.inhalt, geaendert: 2 });
     expect(m.freigaben[YM]).toEqual({ stand: 6, zeit: HEUTE.toISOString(), durch: null });
     expect(pruefeEntwurfsmodell(m)).toBeNull();

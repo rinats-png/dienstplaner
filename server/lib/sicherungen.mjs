@@ -24,7 +24,8 @@ import { heuteBerlin } from "./zeiterfassung.mjs";
 import { planFreigabeAktiv } from "./planfreigabe.mjs";
 import { MODULEINSTELLUNGEN_FELDER } from "./branchenmodule.mjs";
 import { KI_FELD } from "./ki-steuerung.mjs";
-import { versionNachWiederherstellung } from "./entwurfsmodell.mjs";
+import { versionNachWiederherstellung, PRUEFUNG, NACHARBEIT_HINWEIS } from "./entwurfsmodell.mjs";
+export { NACHARBEIT_HINWEIS };
 import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
 import { RUECKGAENGIG_FELD } from "./planer-rueckgaengig.mjs";
 
@@ -189,11 +190,13 @@ export function listenEintrag(marke, meta, eigeneId) {
  * @param {any} jetzt
  * @param {any} sicherung
  * @param {any} sitzung
- * @param {{ marke?: string, sicherungsZeit?: (string|null), automatisch?: boolean, zeitquelle?: (string|null), heute?: Date, datenschutz?: string }} [o]
+ * @param {{ marke?: string, sicherungsZeit?: (string|null), automatisch?: boolean, zeitquelle?: (string|null), heute?: Date, datenschutz?: string,
+ *   befunde?: ({ sperrend: number, warnend: number }|null) }} [o]
+ *   befunde: Ergebnis der vorher (budgetiert, asynchron) gerechneten Fachprüfung (P18-6 b, M-13) — nur Entwurfsmodell
  *   datenschutz: Modus des Datenschutzlaufs („an" löscht nach Fristen, sonst nur melden)
  */
 export function betriebWiederherstellen(jetzt, sicherung, sitzung,
-  { marke, sicherungsZeit, automatisch = false, zeitquelle = null, heute = new Date(), datenschutz = datenschutzModus() } = {}) {
+  { marke, sicherungsZeit, automatisch = false, zeitquelle = null, heute = new Date(), datenschutz = datenschutzModus(), befunde = null } = {}) {
   const ort = eigenerBetrieb(jetzt, sitzung);
   if (!ort) return { verweigert: "Zu dieser Sitzung gehört kein gespeicherter Betrieb.", status: 409 };
   const alt = ort.betrieb;
@@ -294,7 +297,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
        eine alte Sicherung hebt keine Pause des Betriebsrats auf und schaltet nichts ein.
        Entwurfsmodell (P18, Review M-1): die Marke `entwurfsmodell` setzt nur der Migrationsweg — aus einer Sicherung
        wird sie weder gesetzt noch gelöscht (rechte.mjs entwurfsmodellAusGespeichert). */
-    for (const f of [...MODULEINSTELLUNGEN_FELDER, KI_FELD, "entwurfsmodell"]) {
+    for (const f of [...MODULEINSTELLUNGEN_FELDER, KI_FELD, "entwurfsmodell", "mitbestimmungsnachweis"]) {
       if (f in altE) z[f] = altE[f]; else delete z[f];
     }
     if ((zurueck.einstellungen && typeof zurueck.einstellungen === "object") || Object.keys(z).length) zurueck.einstellungen = z;
@@ -383,7 +386,11 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      nie zurück; ein geänderter veröffentlichter Inhalt wird eine neue Version „wiederherstellung“ (ohne Mitteilung).
      VOR den Fristen (Review W10 M-1): sonst setzte die Übernahme aus dem jetzigen Stand die eben geräumten Felder wieder ein,
      und der Bericht meldete sie trotzdem als gelöscht. */
-  const mitVersion = versionNachWiederherstellung(alt, stempelProtokoll, { am: heute.toISOString(), heute: heuteIso, sitzung });
+  /* P18-6 b (§4, Koordinator E-1, M-13): Die Befunde rechnet die Route einmal vor der Raumsperre (budgetiert, asynchron)
+     und reicht sie herein. sperrend = 0: neue Version `wiederherstellung` mit den Befunden im Verlauf. sperrend > 0: die
+     künftigen Plandaten kommen als Entwurf; veröffentlicht bleibt der heutige Plan (Notweg, keine Daten verloren). */
+  const mitVersion = versionNachWiederherstellung(alt, stempelProtokoll, { am: heute.toISOString(), heute: heuteIso, sitzung, befunde });
+  const pruefung = mitVersion && mitVersion[PRUEFUNG] ? mitVersion[PRUEFUNG] : null;
   const mitFristen = { ...mitVersion, aufbewahrung: alt.aufbewahrung ?? mitVersion.aufbewahrung };
   const ungueltig = aufbewahrungFehler(mitFristen.aufbewahrung);
   let ergebnis = mitFristen;
@@ -403,7 +410,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   const neu = { ...jetzt, mandanten: jetzt.mandanten.map((m, i) => (i === ort.index ? ergebnis : m)) };
   const rw = rollenwechselErlaubt(jetzt, neu, sitzung);
   if (!rw.ok) return { verweigert: rw.grund, status: 403 };
-  return { bestand: neu, fristen, stempelBehalten: st.behalten };
+  return { bestand: neu, fristen, stempelBehalten: st.behalten, ...(pruefung ? { pruefung } : {}) };
 }
 
 /* --------------------------------------------------------------------------

@@ -602,6 +602,18 @@ export async function planSofortSenden(rumpf) {
   const { status, daten } = await ruf("plan-sofort", { method: "POST", body: JSON.stringify(rumpf) });
   return { status, daten: daten || {} };
 }
+/** POST /api/einsatz-zusagen (Review W10 M-12 (a)): Zusage auf ein Einsatzangebot der Planung. */
+export async function einsatzZusagen(rumpf) {
+  const { status, daten } = await ruf("einsatz-zusagen", { method: "POST", body: JSON.stringify(rumpf) });
+  return { status, daten: daten || {} };
+}
+
+/** POST /api/einsatz-absagen (Review W10 M-12 (a)): Absage auf ein Einsatzangebot der Planung. */
+export async function einsatzAbsagen(rumpf) {
+  const { status, daten } = await ruf("einsatz-absagen", { method: "POST", body: JSON.stringify(rumpf) });
+  return { status, daten: daten || {} };
+}
+
 /**
  * E-13: Eine vorläufige Planänderung bestätigen (verbindliche Mitteilung an die Person) oder nur die Mitteilung verwerfen —
  * POST /api/plan-mitteilung-bestaetigen. Nur die Kennung der Aufgabe und die Entscheidung; Status und Antwort unverändert.
@@ -618,6 +630,15 @@ export async function planMitteilungEntscheiden(id, entscheidung) {
  */
 export async function planEntwurfSenden(rumpf) {
   const { status, daten } = await ruf("plan-entwurf", { method: "POST", body: JSON.stringify(rumpf) });
+  return { status, daten: daten || {} };
+}
+/**
+ * P18-10 b: Plan veröffentlichen (POST /api/plan-veroeffentlichen, P18-4) — Rumpf { ym, basisVersion, entwurf, bestaetigt?,
+ * bestaetigungen? }; ohne `bestaetigt` nur der Prüfmodus. Die Deutung steht in src/lib/entwurfsansicht.js.
+ * @param {any} rumpf @returns {Promise<{ status: number, daten: any }>}
+ */
+export async function planVeroeffentlichenSenden(rumpf) {
+  const { status, daten } = await ruf("plan-veroeffentlichen", { method: "POST", body: JSON.stringify(rumpf) });
   return { status, daten: daten || {} };
 }
 /**

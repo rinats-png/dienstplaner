@@ -34,6 +34,7 @@ import { BESTAETIGUNGEN_JE_SPEICHERN } from "./bestaetigungen.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
+import { angeboteVerfallen } from "./einsatzangebot.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 
 /** Codes und ihr Status. */
@@ -84,14 +85,30 @@ function berechnen(m, r, { sitzung, heute, am, jetzt }, an) {
   if (version < 1) return { absage: nein("keine-version") };
   if (r.basisVersion !== version) return { absage: nein("veroeffentlichung-geaendert") };
   if (pruefeEntwurfsmodell(m)) return { absage: nein("entwurf-unstimmig") };
+  const eigene = umfang === SCHREIBEN_EINHEIT ? eigeneEinheit(m, ich) : null;
+  const personen = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+  for (const z of r.zellen) {
+    const p = personen.get(z.person);
+    if (!p) continue;   // der Kern sagt anfrage-ungueltig
+    if (umfang === SCHREIBEN_EINHEIT && z.person !== ich.id && !(eigene && einheitAm(p, z.tag) === eigene))
+      return { absage: nein("keine-berechtigung") };
+  }
+  return sofortKern(m, { ym, v, version, zellen: r.zellen, ich, rolle: sitzung.rolle, heute, am, jetzt });
+}
 
+/**
+ * Kern der Sofortänderung (rein, auch POST /api/einsatz-zusagen): die Zellen auf dem vollen Stand anwenden, neue Version
+ * `sofortaenderung` mit Verlauf, Spiegel und Mitteilungen. Rechte prüft der Aufrufer. { absage } oder
+ * { mandant, ym, version, inhalt, nachher, diff, neueIds }.
+ * @param {any} m @param {{ ym: string, v: any, version: number, zellen: any[], ich: any, rolle: any, heute: string, am: string, jetzt?: Date }} a
+ */
+export function sofortKern(m, { ym, v, version, zellen, ich, rolle, heute, am, jetzt }) {
   const vorher = aufgeloesterMonat(m, ym);
   const dienste = new Set((Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => istObjekt(d) && typeof d.id === "string").map((d) => d.id));
   const personen = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
-  const eigene = umfang === SCHREIBEN_EINHEIT ? eigeneEinheit(m, ich) : null;
   const abweichungen = { ...(istObjekt(m.abweichungen) ? m.abweichungen : {}) };
   let ab = heute;   // frühester betroffener Tag: heute, oder gestern mit laufender Nacht (M-3)
-  for (const z of r.zellen) {
+  for (const z of zellen) {
     if (!z.tag.startsWith(`${ym}-`)) return { absage: nein("anfrage-ungueltig") };
     const k = `${z.person}|${z.tag}`;
     /* Review W10 M-3: gestern nur, solange der alte oder neue Dienst über Mitternacht noch läuft (genaue Dienstzeit). */
@@ -101,12 +118,11 @@ function berechnen(m, r, { sitzung, heute, am, jetzt }, an) {
     const p = personen.get(z.person);
     if (!p || p.anonym === true || typeof vorher[k] !== "string") return { absage: nein("anfrage-ungueltig") };
     if (!(z.wert === null || z.wert === "-" || (z.wert !== "" && dienste.has(z.wert)))) return { absage: nein("anfrage-ungueltig") };
-    if (umfang === SCHREIBEN_EINHEIT && z.person !== ich.id && !(eigene && einheitAm(p, z.tag) === eigene))
-      return { absage: nein("keine-berechtigung") };
     if (z.wert === null) delete abweichungen[k];
     else abweichungen[k] = z.wert;
   }
-  const geaendert = { ...m, abweichungen };
+  /* L-24: offene Einsatzangebote zu geänderten Zellen verfallen im selben Schreiben. */
+  const geaendert = angeboteVerfallen(m, { ...m, abweichungen });
   const nachher = aufgeloesterMonat(geaendert, ym);
   const diff = planDifferenz(vorher, nachher, { nachTag: vortag(ab) });   // heute zählt (8b), laufende Nacht von gestern (M-3)
   if (!diff.length) return { absage: nein("keine-aenderung") };
@@ -120,10 +136,46 @@ function berechnen(m, r, { sitzung, heute, am, jetzt }, an) {
   const mandant = {
     ...mitteilungenAnhaengen(geaendert, mitteilungen),
     veroeffentlichung: { ...m.veroeffentlichung,
-      [ym]: { version: neu, inhalt, am, von: ich.id, rolle: sitzung.rolle, art: "sofortaenderung", dienstzeiten: dienstzeitenFuerVersion(m, v), verlauf } },
+      [ym]: { version: neu, inhalt, am, von: ich.id, rolle, art: "sofortaenderung", dienstzeiten: dienstzeitenFuerVersion(m, v), verlauf } },
     freigaben: { ...(istObjekt(m.freigaben) ? m.freigaben : {}), [ym]: { stand: neu, zeit: am, durch: null } },
   };
   return { mandant, ym, version: neu, inhalt, nachher, diff, neueIds: mitteilungen.map((n) => n.id) };
+}
+
+/**
+ * Schreiben einer Sofortänderung unter der Raumsperre (auch einsatz-zusagen.mjs): Abbild der Version, dann der Bestand mit
+ * erwartetem Stand. null bei Erfolg, sonst die Absage.
+ */
+export async function sofortSchreiben({ store, sitzung, raum, mit, m, neuM, b, am, durch }) {
+  if (pruefeEntwurfsmodell(neuM)) return nein("entwurf-unstimmig");
+  const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
+  if (!pruefeGestalt(neu, { vorher: mit.bestand }).ok) return nein("bestand-grenze");
+  /* Abbild wie beim Veröffentlichen: nach allen Prüfungen, vor dem Bestand, inhaltsadressiert. */
+  const schluessel = abbildSchluessel(raum, String(m.id), b.ym, b.inhalt);
+  let neuAngelegt = false;
+  try {
+    const da = await store.getMetadata(schluessel).catch(() => null);
+    if (!da) {
+      await store.setJSON(schluessel, { mandantId: String(m.id), ym: b.ym, version: b.version, inhalt: b.inhalt, plan: b.nachher });
+      neuAngelegt = true;
+    }
+  } catch {
+    return nein("schreiben-fehlgeschlagen");
+  }
+  const abbildWeg = async () => { if (neuAngelegt) await store.delete(schluessel).catch(() => {}); };
+  try {
+    const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch });
+    if (!erg.ok) { await abbildWeg(); return nein("konflikt"); }
+  } catch {
+    try {
+      const nach = eigenerBetrieb(await bestandLesenStreng(store, sitzung.bestand), sitzung);
+      const x = nach && istObjekt(nach.veroeffentlichung) ? nach.veroeffentlichung[b.ym] : null;
+      if (!(istObjekt(x) && x.version === b.version && x.inhalt === b.inhalt && x.am === am)) { await abbildWeg(); return nein("schreiben-fehlgeschlagen"); }
+    } catch {
+      return nein("schreiben-unklar");
+    }
+  }
+  return null;
 }
 
 /**
@@ -149,34 +201,8 @@ export async function sofortAktion({ store, sitzung, rumpf, jetzt }, an = ENTWUR
     const f = await fachlich(m, b.mandant, rumpf, sitzung, heute, { pruefmodus: false, imBereich: umfangDer(sitzung) === SCHREIBEN_EINHEIT ? schichtBereich(m, sitzung) : null });
     if (f.absage) return ab(f.absage);
     const neuM = f.mandant;
-    if (pruefeEntwurfsmodell(neuM)) return ab(nein("entwurf-unstimmig"));
-    const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
-    if (!pruefeGestalt(neu, { vorher: mit.bestand }).ok) return ab(nein("bestand-grenze"));
-    /* Abbild wie beim Veröffentlichen: nach allen Prüfungen, vor dem Bestand, inhaltsadressiert. */
-    const schluessel = abbildSchluessel(raum, String(m.id), b.ym, b.inhalt);
-    let neuAngelegt = false;
-    try {
-      const da = await store.getMetadata(schluessel).catch(() => null);
-      if (!da) {
-        await store.setJSON(schluessel, { mandantId: String(m.id), ym: b.ym, version: b.version, inhalt: b.inhalt, plan: b.nachher });
-        neuAngelegt = true;
-      }
-    } catch {
-      return ab(nein("schreiben-fehlgeschlagen"));
-    }
-    const abbildWeg = async () => { if (neuAngelegt) await store.delete(schluessel).catch(() => {}); };
-    try {
-      const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: "Sofortänderung" });
-      if (!erg.ok) { await abbildWeg(); return ab(nein("konflikt")); }
-    } catch {
-      try {
-        const nach = eigenerBetrieb(await bestandLesenStreng(store, sitzung.bestand), sitzung);
-        const x = nach && istObjekt(nach.veroeffentlichung) ? nach.veroeffentlichung[b.ym] : null;
-        if (!(istObjekt(x) && x.version === b.version && x.inhalt === b.inhalt && x.am === am)) { await abbildWeg(); return ab(nein("schreiben-fehlgeschlagen")); }
-      } catch {
-        return ab(nein("schreiben-unklar"));
-      }
-    }
+    const w = await sofortSchreiben({ store, sitzung, raum, mit, m, neuM, b, am, durch: "Sofortänderung" });
+    if (w) return ab(w);
     const betroffene = new Set(b.diff.map((d) => d.person)).size;
     const neueBest = Array.isArray(neuM.bestaetigungen) ? neuM.bestaetigungen.length - (Array.isArray(m.bestaetigungen) ? m.bestaetigungen.length : 0) : 0;
     return { status: 200, ausgang: "erfolg",
