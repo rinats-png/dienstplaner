@@ -68,7 +68,7 @@ Nachtrag Review #191: Rot auf 0e8b26de (`server/` des Vorstands, neue Prüfungen
 ## 4. Entscheidungen, wo die Vorgaben schweigen (jeweils die strengere Wahl)
 
 1. **Gesperrt ausgeliefert** (`CENTRIC_KONTOWIEDERHERSTELLUNG=1`, Vorgabe aus): J sagt „produktive Aktivierung bleibt
-   eine eigene Freigabe"; die Benachrichtigung (I.11) ist nicht gebaut.
+   eine eigene Freigabe". Die Benachrichtigung (I.11) ist seit W6c gebaut (Abschnitt 10); der Schalter bleibt aus.
 2. **Träger braucht Personenbezug**: ohne Person ist „keine Selbstfreigabe über ein zweites Konto" nicht prüfbar.
 3. **Antragsteller = Träger**; ein stellvertretender Antrag (I.2) ist nicht gebaut.
 4. **Verfahren der Identitätsprüfung bei jeder Freigabe Pflicht** (nicht nur bei der zweiten); kein Freitext,
@@ -99,7 +99,8 @@ Nachtrag Review #191: Rot auf 0e8b26de (`server/` des Vorstands, neue Prüfungen
 
 ## 5. Offene Betreiberentscheidungen
 
-- Freischaltung `CENTRIC_KONTOWIEDERHERSTELLUNG=1` (nach WR-5/WR-7, mit Benachrichtigung I.11).
+- Freischaltung `CENTRIC_KONTOWIEDERHERSTELLUNG=1` (nach WR-5/WR-7; technische Voraussetzungen I.11 und W6-H1 seit W6c
+  gebaut, Abschnitt 10).
 - I.2 stellvertretender Antrag; I.3 Inhalt der Revision (Aktenzeichen Pflicht?); I.10 Interimsweg „neuer
   Zugangscode" umgeht Vier-Augen weiterhin; J.5 Betreiberprozess.
 - Grenzwerte `GRENZEN.verlust` (I.12) bestätigen.
@@ -113,7 +114,7 @@ Nachtrag Review #191: Rot auf 0e8b26de (`server/` des Vorstands, neue Prüfungen
   zur Person des Falls. Nicht abgefangen: Die Leitungen übernehmen die Personalnummer ungeprüft vom Anwesenden, oder
   der Angreifer täuscht die Identitätsprüfung selbst (Ausweis, Rückruf); oder das Token wird nach der Ausgabe an den
   echten Träger abgefangen. Gegenmittel organisatorisch: Personalnummer aus der Personalakte, Übergabe nur persönlich
-  oder per Rückruf an die hinterlegte Nummer (J.4), Benachrichtigung des Trägers (I.11, noch nicht gebaut).
+  oder per Rückruf an die hinterlegte Nummer (J.4), Benachrichtigung des Trägers (I.11, seit W6c; Abschnitt 10).
 - Sperren wirken im Prozess (Grenze H1 wie `zweifaktor.mjs`): genau ein Prozess je Ablage vorausgesetzt.
 - Wer den Zugangscode des Trägers kennt, kann einen Fall eröffnen (Sitzungen enden) oder zurückziehen — Störung, kein
   Zugang; die Anmeldung mit TOTP zieht einen fremd eröffneten Fall zurück.
@@ -150,3 +151,45 @@ Angriffsprüfungen: `pruefungen/kontowiederherstellung-angriffe.test.js` (rot vo
   ersetzten Faktor (Geheimnis des verlorenen Geräts) wieder — TOTP hängt nicht an der Schlüsselepoche, und das
   Konto-Widerrufbuch (BE-2) deckt nur Konto-Faktoren, keine Faktoren von Zugangscodes. Gegenmittel braucht einen
   Eintrag außerhalb der Ablage (WR-4/BE-2-Erweiterung).
+
+## 10. Freigabevoraussetzungen W6c (2026-12-03): I.11 Benachrichtigung, W6-H1 Faktoralter
+
+Prüfungen: `pruefungen/kontowiederherstellung-benachrichtigung.test.js` (HTTP, rot vor der Änderung 6/6), Kern
+„W6-H1 …" in `kontowiederherstellung-kern.test.js`, Wächter in `mailbestaetigung.test.js`, Anzeige in
+`verlustweg-oberflaeche.test.js`. Der Schalter bleibt aus.
+
+**W6-H1 (behoben): nur Faktoren, die vor der Eröffnung aktiviert wurden.** Wer den Zugangscode einer Leitung kennt
+(nicht ihr Gerät) und diese noch keinen Faktor hat, richtete bisher „ihren" Faktor selbst ein und gab frei. Jetzt:
+`zweifaktorStand().aktiviertMs`; eine Freigabe zählt nur, wenn der Faktor der Freigebenden STRENG vor `eroeffnetMs`
+aktiviert wurde (sonst `faktor-nach-eroeffnung`, nach außen das gewöhnliche 403 „nein", im Protokoll mit Grund). Die
+Zeit steht in der Freigabe; bei der zweiten Freigabe wird die erste erneut geprüft — meldet die Prüfung einen danach
+neu eingerichteten Faktor, verfällt sie (kein Token). Unbekannte Zeit (Faktor ohne `aktiviert`, gespeicherte Freigabe
+von vor W6c) zählt nicht (fail-closed). Ablehnen bleibt ohne diese Regel: Eine Ablehnung beendet nur den Fall
+(Sperre erst nach zwei Ablehnungen verschiedener Personen, M2) und öffnet keinen Zugang.
+
+**I.11 (gebaut): Benachrichtigung des Trägers bei Eröffnung und Einlösung** (`server/lib/verlustbenachrichtigung.mjs`).
+Kanäle: Mail an die bestätigte Adresse jedes aktiven Kontos mit aktiver Mitgliedschaft für dieselbe Person im selben
+Raum/Mandanten/Betrieb (nicht im Konto-Widerrufbuch; nicht prüfbar = kein Kanal) und Push an die Anmeldung der Person
+(Dringlichkeit hoch). Nie `person.email` aus dem Bestand (Wächter). Inhalt: was geschah, Fallnummer, Handlungsanweisung
+(„warst du es nicht: mit Code aus der App anmelden — das zieht den Fall zurück — und die Organisationsleitung
+informieren, damit sie ablehnt und den Zugangscode ersetzt"); kein Link, kein Token, kein Code, kein Geheimnis. Versand
+nach der Antwort (`imHintergrund`, Herunterfahren wartet). Die Kanäle stehen im Fall (`benachrichtigung.eroeffnet`).
+
+**Fail-closed-Entscheidung: Eröffnung auch ohne zustellbare Benachrichtigung.** Begründung: (1) Zugangscodes haben
+meist weder Konto noch Push — eine Pflicht sperrte den Verlustweg für die Mehrheit und ließe nur den Interimsweg
+(I.10, ohne Vier-Augen) übrig, also den schwächeren Weg. (2) Die Eröffnung selbst gewährt nichts: Sie beendet
+Sitzungen (Störung, das bestand schon vorher), Zugang entsteht erst nach zwei unabhängigen Freigaben mit Personalnummer
+(H1 Review #191) und frischem Code. (3) Der Ausgleich liegt dort, wo der Schaden verhindert werden kann: Jede Freigabe
+meldet `traegerBenachrichtigt: false`, die Oberfläche zeigt der Leitung einen Hinweis (Rückruf an die hinterlegte
+Nummer), das Protokoll vermerkt „ohne Benachrichtigung (kein Kanal)". Nicht lesbare Push-Anmeldung: 503, kein Fall.
+Wer es strenger will, kann die Freigabe ohne Benachrichtigung zusätzlich an `verfahren: "rueckruf"` binden — das ist
+eine Betreiberentscheidung, hier nicht getroffen.
+
+Restrisiken: Ein Angreifer mit Zugang zur Kontoadresse des Trägers sieht die Fallnummer (wirkungslos ohne Zugangscode
+einer Leitung, frischen Code und Personalnummer). Mail/Push sind best effort (`sendeMail` wirft nie; ein Ausfall des
+Anbieters fällt nicht auf den Fall zurück). Die Mitgliedschaftsliste liest `accounts.mjs` nachsichtig — ein Lesefehler
+ergibt „kein Kanal", den die Freigebenden dann sehen.
+
+**Offene Grenzwerte, hier ausdrücklich nicht entschieden:** I.12 (`GRENZEN.verlust`, Bremse des Eröffnens — bestimmt
+auch, wie oft ein Fremder Benachrichtigungen auslösen kann), I.2 (stellvertretender Antrag; heute nur der Träger
+selbst), I.3 (Inhalt der Revision, z. B. Aktenzeichen als Pflicht).

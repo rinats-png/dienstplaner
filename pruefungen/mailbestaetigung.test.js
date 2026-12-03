@@ -422,7 +422,7 @@ describe("Folgepunkt N4: Anonymisieren räumt die Bestätigung sofort", () => {
 });
 
 describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen nie an person.email", () => {
-  it("nur registrierung.mjs und passwortzuruecksetzen.mjs (Konto-Adresse, auch Benachrichtigung ohne Link), versand.mjs (Hinweis ohne Geheimnis) und mailbestaetigung.mjs verschicken Mail", async () => {
+  it("nur registrierung.mjs, passwortzuruecksetzen.mjs und verlustbenachrichtigung.mjs (Konto-Adresse, auch Benachrichtigung ohne Link), versand.mjs (Hinweis ohne Geheimnis) und mailbestaetigung.mjs verschicken Mail", async () => {
     const dateien = [];
     const sammeln = async (dir) => {
       for (const e of await readdir(path.join(WURZEL, dir), { withFileTypes: true })) {
@@ -438,7 +438,19 @@ describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen 
         nutzer.push(d);
     }
     expect(nutzer.sort()).toEqual(["server/lib/mailbestaetigung.mjs", "server/lib/passwortzuruecksetzen.mjs",
-      "server/lib/registrierung.mjs", "server/lib/versand.mjs"]);
+      "server/lib/registrierung.mjs", "server/lib/verlustbenachrichtigung.mjs", "server/lib/versand.mjs"]);
+    /* W6 I.11 Verlustfall: nur an die bestätigte Adresse eines Kontos der Person, nie person.email; ohne Link/Code. */
+    const vb = await readFile(path.join(WURZEL, "server/lib/verlustbenachrichtigung.mjs"), "utf8");
+    const vbCode = vb.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(vbCode).not.toMatch(/\bpersonen\b|\bperson\.email\b|\bp\.email\b|\bbestand\b/);
+    expect(vbCode).not.toMatch(/\bsendeMail\(/);          // nur über den Parameter `mail`
+    expect([...vbCode.matchAll(/const an = ([^;]+);/g)].map((x) => x[1])).toEqual(["String(k.email || k.emailNorm)"]);
+    expect(vbCode).toMatch(/!k\.emailVerifiziertAm/);
+    const { verlustNachricht } = await import("../server/lib/verlustbenachrichtigung.mjs");
+    for (const art of ["eroeffnet", "eingeloest"]) {
+      const n = verlustNachricht(/** @type {any} */ (art), "F-AAAAAAAAAAAAAAAA");
+      for (const t of [n.titel, n.text, n.push]) expect(t).not.toMatch(/https?:\/\/|#token=|otpauth:|\/zuruecksetzen/);
+    }
     const reg = await readFile(path.join(WURZEL, "server/lib/registrierung.mjs"), "utf8");
     expect(reg).not.toMatch(/\bpersonen\b|\bperson\.email\b|\bp\.email\b/);
     /* Passwort zurücksetzen: nur an die Adresse des Kontos, nie an eine Person eines Betriebs. */

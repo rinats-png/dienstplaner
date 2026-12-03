@@ -315,6 +315,12 @@ function Freigabe({ ui, gesperrt, sperren }) {
         jede mit eigenem Zugangscode, frischem Code aus der eigenen App und eigener Prüfung der Identität. Die beiden Leitungen dürfen
         nicht derselben Einheit angehören. Eine eigene Freigabe ist nicht möglich.
         Die zweite Freigabe ergibt ein Abschlusstoken, das du persönlich oder am Telefon übergibst, nie per E-Mail allein.</p>
+      {ergebnis && (ergebnis.stufe === "teilfreigegeben" || ergebnis.stufe === "freigegeben") && ergebnis.nichtBenachrichtigt
+        && <div style={KASTEN} role="alert" data-hinweis="nicht-benachrichtigt">
+        <strong>Die betroffene Person wurde über diesen Antrag nicht benachrichtigt</strong> (kein Konto, keine Push-Anmeldung).
+        Prüfe die Identität deshalb zusätzlich über die im Betrieb hinterlegte Telefonnummer (Rückruf), nicht über eine Nummer,
+        die dir die anwesende Person nennt.
+      </div>}
       {ergebnis && ergebnis.stufe === "teilfreigegeben" && <div style={KASTEN} role="status">
         <div><strong>Deine Freigabe ist gespeichert.</strong> Es fehlt noch die Freigabe einer zweiten Leitung.</div>
         {kontrolle && <div>Geprüfte Person laut System: {kontrolle}. Stimmt das nicht mit der Person überein, die vor dir steht,

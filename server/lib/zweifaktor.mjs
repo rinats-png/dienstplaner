@@ -412,7 +412,7 @@ const ausstehendGueltig = (e, ms) => !!(e && e.stand === "ausstehend" && Number.
  * `wiederherstellungNeuNoetig`: aktiv, aber nicht in Fassung 2 — Aufforderung zur Neugenerierung.
  * @returns {Promise<{aktiv: boolean, ausstehend: boolean, ausstehendSeitMin: number|null, wiederherstellungUebrig: number,
  *   wiederherstellungFassung: number|null, wiederherstellungNeuNoetig: boolean, ausVerlust: boolean,
- *   faktorKennung: string|null, ruecksprungSperre: boolean}>}
+ *   faktorKennung: string|null, aktiviertMs: number|null, ruecksprungSperre: boolean}>}
  */
 export async function zweifaktorStand(store, id, ms = Date.now()) {
   const e = await store.get(SCHLUESSEL(id), { type: "json" });
@@ -434,6 +434,9 @@ export async function zweifaktorStand(store, id, ms = Date.now()) {
     ausVerlust: !!(e && e.stand === "ausstehend" && typeof e.verlustFall === "string" && e.verlustFall),
     /** WR-3: woran ein Verlustfall den Faktor bindet — wechselt mit jeder Einrichtung. */
     faktorKennung: faktorKennungAus(e),
+    /** H1 (W6): wann der jetzige Faktor aktiviert wurde (ms), sonst null — eine Freigabe zählt nur mit einem Faktor,
+        der vor der Eröffnung des Falls bestand. */
+    aktiviertMs: aktiv && Number.isFinite(Date.parse(e.aktiviert)) ? Date.parse(e.aktiviert) : null,
     /** BE-2 A1 (kontowiderrufbuch.mjs, sperrFaktor): gesperrter Platzhalter für einen nach einem Rücksprung fehlenden
         Pflicht-Faktor — aktiv, ohne Geheimnis; nichts besteht ihn. */
     ruecksprungSperre: !!(e && e.ruecksprungSperre === true),

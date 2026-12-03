@@ -147,10 +147,12 @@ export function verlustAntwort(aktion, status, d) {
     if (aktion === AKTION.zurueckziehen) return { art: "ok", daten: { stufe: "zurueckgezogen" } };
     if (aktion === AKTION.ablehnen) return { art: "ok", daten: { stufe: "abgelehnt", traeger: traegerAnzeige(r.traeger) } };
     if (aktion === AKTION.freigeben) {
+      /* W6 I.11: Konnte der Träger nicht benachrichtigt werden, sieht es die Freigebende (nur bei ausdrücklichem false). */
+      const nb = r.traegerBenachrichtigt === false ? { nichtBenachrichtigt: true } : {};
       if (r.stand === "freigegeben" && typeof r.freigabe === "string" && r.freigabe)
         return { art: "ok", daten: { stufe: "freigegeben", traeger: traegerAnzeige(r.traeger), freigabe: r.freigabe,
-          gueltigBis: typeof r.gueltigBis === "string" ? r.gueltigBis : null } };
-      return { art: "ok", daten: { stufe: "teilfreigegeben", traeger: traegerAnzeige(r.traeger) } };
+          gueltigBis: typeof r.gueltigBis === "string" ? r.gueltigBis : null, ...nb } };
+      return { art: "ok", daten: { stufe: "teilfreigegeben", traeger: traegerAnzeige(r.traeger), ...nb } };
     }
     if (aktion === AKTION.einloesen) {
       if (typeof r.geheimnis !== "string" || !r.geheimnis) return { art: "fehler", text: TEXT_ALLGEMEIN };

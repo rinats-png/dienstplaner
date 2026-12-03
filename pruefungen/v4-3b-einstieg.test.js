@@ -132,7 +132,8 @@ const ATTRIBUTE_BASIS = {
   /* Pin-Neubasierung 2026-12-02: Betreiber-Ersteinrichtung des zweiten Faktors in der Anmeldemaske (Betreiberentscheidung),
      nur Logik, keine Form-/Farbwerte. betreiber-2fa.jsx: 9 → 10 Attribute (neues Hinweisfeld, Attributliste neu gemessen). */
   [ZF]: [10, "c13e0662da949ace85c24c639b6c54c0982f97d4a1d53b6561966ca1def2bb9c"],
-  [VERLUST]: [50, "0379880bc936563cb43690c2ee6b442e41466e717630268878ebf7b3d8db0931"],
+  /* Pin-Neubasierung 2026-12-03 (W6c, I.11): Hinweis „Träger nicht benachrichtigt" in der Freigabe — 50 → 51 (role="alert"). */
+  [VERLUST]: [51, "8be40f89b266ae55e8ec6837269ba0f5f66fb3e232cb0d801eb04a48f33d4e04"],
   [ANMELDUNG]: [1, "1bef8392e6dae3a3727c6548c17c852965d385dd2a019294291344e070c54cb2"],
 };
 
@@ -146,8 +147,11 @@ const ATTRIBUTE_BASIS = {
    (ZuruecksetzenSeite aus src/konto.jsx) an derselben Stelle — nur Logik, keine Form-/Farbwerte, keine Inline-Stile.
    Pin-Neubasierung 2026-12-03 (W3, Belegfahrt Betreiber-Anmeldemaske): main.jsx und betreiber-2fa.jsx neu gemessen — nur Logik
    (anmeldeFaktorLage: unter Pflicht ohne Faktor Einrichtung aufklappen statt Codefeld; standNachBestaetigung: Zahl der
-   Wiederherstellungscodes), keine Form-/Farbwerte, Attributliste unverändert (Test unten). */
+   Wiederherstellungscodes), keine Form-/Farbwerte, Attributliste unverändert (Test unten).
+   Pin-Neubasierung 2026-12-03 (W6c, Sicherheitsauftrag I.11): verlustweg.jsx zeigt der Freigebenden, dass der Träger nicht
+   benachrichtigt werden konnte (vorhandener KASTEN-Stil, role="alert") — keine Form-/Farbwerte, keine neuen Inline-Stile. */
 const NEUBASIS_SHA256 = {
+  "src/verlustweg.jsx": "fabef78a86a59ff2ea265a26c3fc5c761f48fd20aa358c00ca24a04e56982dc4",
   "src/main.jsx": "a0fe7cda390e567c7addc16e1cadde440aa07124cc09e823e9cc164a600d76de",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
 };

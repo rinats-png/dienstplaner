@@ -257,12 +257,15 @@ async function ablaufFesthalten(store, f, ms, st) {
 
 /**
  * Einen Fall eröffnen. Der Antragsteller ist der Träger selbst (ein stellvertretender Antrag ist nicht gebaut).
+ * I.11: `benachrichtigung` — die Kanäle, über die der Träger von der Eröffnung erfährt (vom Aufrufer bestimmt; leer
+ * heißt: keiner zustellbar). Steht im Fall, damit die Freigebenden es erfahren.
  * @param {any} store
  * @param {{traeger: {id: string, kennung: string, schluessel?: string, person: string, raum: string,
- *   mandantId: string, betrieb: number, rolle: string}, faktorKennung: string|null, ms?: number}} a
+ *   mandantId: string, betrieb: number, rolle: string}, faktorKennung: string|null, ms?: number,
+ *   benachrichtigung?: string[]|null}} a
  * @returns {Promise<{ok: true, fall: string, bisMs: number}|{ok: false, grund: string}>}
  */
-export async function fallEroeffnen(store, { traeger, faktorKennung, ms = Date.now() }) {
+export async function fallEroeffnen(store, { traeger, faktorKennung, ms = Date.now(), benachrichtigung = null }) {
   const t = traeger || /** @type {any} */ ({});
   if (leer(t.id) || leer(t.kennung) || leer(t.person) || leer(t.raum) || leer(t.mandantId))
     return { ok: false, grund: "traeger" };
@@ -289,6 +292,7 @@ export async function fallEroeffnen(store, { traeger, faktorKennung, ms = Date.n
       eroeffnet: new Date(ms).toISOString(), eroeffnetMs: ms,
       ...(ep.gebunden ? { epoche: ep.epoche } : {}),
       freigaben: [], token: null, ablehnung: null, ende: null,
+      ...(Array.isArray(benachrichtigung) ? { benachrichtigung: { eroeffnet: [...benachrichtigung] } } : {}),
     };
     /* Erst der Fall, dann der Verweis: Ohne Verweis ist ein Fall für den Träger nicht einlösbar. */
     await store.setJSON(FALL(fall), f);
@@ -300,6 +304,14 @@ export async function fallEroeffnen(store, { traeger, faktorKennung, ms = Date.n
 /* --------------------------------------------------------------------------
    Freigeben und Ablehnen
    -------------------------------------------------------------------------- */
+
+/** I.11: Hat der Träger von der Eröffnung erfahren können? `{traegerBenachrichtigt}`; leer bei Fällen ohne Vermerk. */
+const benachrichtigt = (f) => (f && f.benachrichtigung && Array.isArray(f.benachrichtigung.eroeffnet)
+  ? { traegerBenachrichtigt: f.benachrichtigung.eroeffnet.length > 0 } : {});
+
+/** H1: Wurde der Faktor (ms) vor der Eröffnung des Falls aktiviert? Unbekannt: nein (fail-closed). */
+export const faktorVorEroeffnung = (aktiviertMs, f) =>
+  Number.isFinite(aktiviertMs) && Number.isFinite(f && f.eroeffnetMs) && aktiviertMs < f.eroeffnetMs;
 
 /**
  * Freigeben. Der Aufrufer hat den Freigebenden VORHER vollständig authentifiziert (eigener erster Faktor und
@@ -321,10 +333,16 @@ export async function fallFreigeben(store, { fall, freigebender, verfahren, akte
     if (typeof nochGueltig !== "function") return { ok: false, grund: "pruefung" };
     /* J.2f: die bisherigen Freigaben neu prüfen; wer seine Berechtigung verloren hat, dessen Freigabe verfällt. */
     /* L1: mit den JETZIGEN Einheiten der früheren Freigebenden (Rückgabe der Prüfung), nicht den eingefrorenen. */
+    /* H1 (W6): Nur ein Faktor, der VOR der Eröffnung aktiviert wurde, zählt — wer den Zugangscode einer Leitung kennt,
+       richtet sonst „ihren" Faktor selbst ein und gibt frei. */
+    if (!faktorVorEroeffnung(freigebender.faktorAktiviertMs, f)) return { ok: false, grund: "faktor-nach-eroeffnung" };
     const bleiben = [];
     for (const fr of Array.isArray(f.freigaben) ? f.freigaben : []) {
       if (freigebenderUnzulaessig(f, fr)) continue;
+      if (!faktorVorEroeffnung(fr.faktorAktiviertMs, f)) continue;
       const g = await nochGueltig(fr);
+      /* H1: Meldet die Prüfung den JETZIGEN Faktor, muss auch er vor der Eröffnung bestehen — neu eingerichtet: verfällt. */
+      if (g && typeof g === "object" && "faktorAktiviertMs" in g && !faktorVorEroeffnung(g.faktorAktiviertMs, f)) continue;
       if (g === true) bleiben.push(fr);
       else if (g && typeof g === "object") bleiben.push({ ...fr, einheiten: Array.isArray(g.einheiten) ? g.einheiten : fr.einheiten });
     }
@@ -333,17 +351,17 @@ export async function fallFreigeben(store, { fall, freigebender, verfahren, akte
       person: String(freigebender.person), rolle: freigebender.rolle, raum: freigebender.raum,
       mandantId: freigebender.mandantId, betrieb: Number(freigebender.betrieb ?? 0),
       einheiten: [...einheitenVon(freigebender)], verfahren, ...(aktenzeichen ? { aktenzeichen: String(aktenzeichen) } : {}),
-      zeit: new Date(ms).toISOString() };
+      faktorAktiviertMs: freigebender.faktorAktiviertMs, zeit: new Date(ms).toISOString() };
     const freigaben = [...bleiben, neu];
     if (freigaben.length < FREIGABEN_NOETIG) {
       await store.setJSON(FALL(f.fall), { ...f, stand: "teilfreigegeben", freigaben, token: null });
-      return { ok: true, stand: "teilfreigegeben", verfallen: (f.freigaben || []).length - bleiben.length };
+      return { ok: true, stand: "teilfreigegeben", verfallen: (f.freigaben || []).length - bleiben.length, ...benachrichtigt(f) };
     }
     const token = tokenNeu();
     const bisMs = Math.min(ms + TOKEN_FRIST_MS, f.eroeffnetMs + ANTRAG_FRIST_MS);
     await store.setJSON(FALL(f.fall), { ...f, stand: "freigegeben", freigaben,
       token: { hash: tokenHash(f.fall, f.traeger.id, f.faktorKennung, token).toString("hex"), ausgestelltMs: ms, bisMs } });
-    return { ok: true, stand: "freigegeben", token, bisMs };
+    return { ok: true, stand: "freigegeben", token, bisMs, ...benachrichtigt(f) };
   }, ["offen", "teilfreigegeben"], identitaetPassend);
 }
 
