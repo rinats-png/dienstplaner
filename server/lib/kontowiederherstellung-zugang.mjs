@@ -44,19 +44,22 @@ import { bestandLesenStreng } from "./bestand.mjs";
 import { codeBindung } from "./erstbefuellung.mjs";
 import { wirksameRolle, eigenerMandant, einheitAm } from "./rechte.mjs";
 import { bremse, entlasten, protokoll, zuVielAntwort, GRENZEN } from "./schutz.mjs";
-import { zweifaktorStand, zweifaktorPruefen, zweifaktorNachVerlustNeu } from "./zweifaktor.mjs";
+import { zweifaktorStand, zweifaktorPruefen, zweifaktorNachVerlustNeu, abloesebuchWirksam } from "./zweifaktor.mjs";
 import { kanaeleDesTraegers, kanalNamen, verlustBenachrichtigen } from "./verlustbenachrichtigung.mjs";
 import { fallEroeffnen, fallFreigeben, fallAblehnen, fallZurueckziehen, fallEinloesen, laufenderFall, fallZustellungVermerken,
   fallKennungLesen, VERFAHREN, ABLEHNUNGSGRUENDE, AKTENZEICHEN_MUSTER, FREIGABE_ROLLE } from "./kontowiederherstellung.mjs";
 
 /**
- * Ist der Verlustweg freigeschaltet? Nur mit CENTRIC_KONTOWIEDERHERSTELLUNG=1 (jeder andere Wert: aus). Die
- * produktive Aktivierung ist eine eigene Betreiberfreigabe (KONTO-WIEDERHERSTELLUNG.md, Kopf und J; die
- * Benachrichtigung des Trägers I.11 ist seit W6c gebaut, lib/verlustbenachrichtigung.mjs, WR-3-NACHWEIS Abschnitt 10)
- * — deshalb gebaut, aber gesperrt ausgeliefert. Wird bei jedem Aufruf gelesen.
+ * Ist der Verlustweg freigeschaltet? Nur mit CENTRIC_KONTOWIEDERHERSTELLUNG=1 (jeder andere Wert: aus) UND
+ * CENTRIC_ABLOESEBUCH=true (genau `true`; Betreiberentscheidung 03.12.2026 abends, E7-1: ohne wirksames Ablösebuch
+ * lebte der ersetzte Faktor nach einem Rücksprung wieder auf — Z10 schließt dann, fail-closed). Ob das Buch zudem
+ * gebunden und prüfbar ist, prüft verlustAktion bei jedem Aufruf (abloesebuchWirksam). Die produktive Aktivierung ist
+ * eine eigene Betreiberfreigabe (KONTO-WIEDERHERSTELLUNG.md, Kopf und J; WR-3-NACHWEIS Abschnitte 10–12) — deshalb
+ * gebaut, aber gesperrt ausgeliefert. Wird bei jedem Aufruf gelesen.
  * @param {Record<string, string|undefined>} [env]
  */
-export const verlustwegAn = (env = process.env) => String(env.CENTRIC_KONTOWIEDERHERSTELLUNG || "").trim() === "1";
+export const verlustwegAn = (env = process.env) => String(env.CENTRIC_KONTOWIEDERHERSTELLUNG || "").trim() === "1"
+  && env.CENTRIC_ABLOESEBUCH === "true";
 
 /** Die Aktionen dieses Wegs (zweifaktorAktion). */
 export const VERLUST_AKTIONEN = Object.freeze(["verlust-melden", "verlust-zurueckziehen", "verlust-freigeben",
@@ -189,10 +192,20 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     await protokoll("zweifaktor", k, "abgewiesen", "Verlust · Betreiber gesperrt");
     return json({ fehler: "Für diesen Zugang gibt es keinen Verlustweg über das Netz.", zweifaktor: "gesperrt" }, 403);
   }
+  const nichtFrei = () => json({ fehler: "Der Verlustweg ist auf diesem Server nicht freigeschaltet. Bitte an die "
+    + "Organisationsleitung wenden.", zweifaktor: "gesperrt" }, 403);
   if (!verlustwegAn()) {
     await protokoll("zweifaktor", k, "abgewiesen", "Verlust · nicht freigeschaltet");
-    return json({ fehler: "Der Verlustweg ist auf diesem Server nicht freigeschaltet. Bitte an die Organisationsleitung "
-      + "wenden.", zweifaktor: "gesperrt" }, 403);
+    return nichtFrei();
+  }
+  /* Z10 (W27): nur mit WIRKSAMEM Ablösebuch — nicht gebunden: wie aus (403); nicht prüfbar (fehlt, Siegel,
+     Rücksprung, Sicherungsstatus): 503. Vor jeder Wirkung, also auch bevor ein Fall Sitzungen beendet. */
+  let buch;
+  try { buch = await abloesebuchWirksam(store); } catch { buch = "buch"; }
+  if (buch !== "ok") {
+    await protokoll("zweifaktor", k, buch === "aus" ? "abgewiesen" : "fehler", `Verlust · Ablösebuch ${buch === "aus"
+      ? "nicht wirksam" : "nicht prüfbar"}`);
+    return buch === "aus" ? nichtFrei() : nichtPruefbar();
   }
   const id16 = id.slice(0, 16);
   const pseud = `r:${id16}`;

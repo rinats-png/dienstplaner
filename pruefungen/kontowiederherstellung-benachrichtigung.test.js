@@ -21,6 +21,7 @@ import { mkdtemp, rm, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
+import { abloesebuchWirksam } from "./hilfen/abloesebuch-wirksam.mjs";
 
 vi.mock("../server/lib/post.mjs", async (original) => {
   const m = await original();
@@ -172,6 +173,12 @@ async function spur() {
   await gehe(wurzel);
   return texte.join("\n");
 }
+
+/* Z10 (W27): Der Verlustweg öffnet nur mit wirksamem Ablösebuch (CENTRIC_ABLOESEBUCH=true, gebunden, prüfbar) —
+   hier wie im Betrieb hergestellt (hilfen/abloesebuch-wirksam.mjs). */
+let abloesebuchProbe;
+beforeAll(async () => { abloesebuchProbe = await abloesebuchWirksam({ laden, wurzel }); });
+afterAll(async () => { if (abloesebuchProbe) await abloesebuchProbe.aufraeumen(); });
 
 describe("I.11: Benachrichtigung des Trägers", () => {
   it("Eröffnung: Mail an die Kontoadresse (nie person.email), ohne Token/Code/Link, mit Handlungsanweisung", async () => {

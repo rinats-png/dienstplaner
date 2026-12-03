@@ -393,6 +393,18 @@ const abloesebuch = (wozu) => {
   return wozu === "vermerken" || abloesebuchPrueftAn() ? ABLOESEBUCH_VORGABE : null;
 };
 
+/**
+ * Z10 (W27): Ist das Ablösebuch WIRKSAM — gebunden und jetzt prüfbar? "aus": nicht gebunden bzw. Prüfung nicht
+ * eingeschaltet; "buch": gebunden, aber nicht prüfbar (fehlt, beschädigt, Siegel, Rücksprung, Sicherungsstatus);
+ * "ok": wirksam. Liest das Buch mit einem Probeteil, schreibt nichts.
+ * @param {any} store @returns {Promise<"aus"|"buch"|"ok">}
+ */
+export async function abloesebuchWirksam(store) {
+  const b = abloesebuch("pruefen");
+  if (!b) return "aus";
+  try { await b.pruefen(store, ["z10|probe"]); return "ok"; } catch { return "buch"; }
+}
+
 /** Die Teile, unter denen ein aktiver Faktor (und mit `satz` sein jetziger Codesatz) im Buch steht. */
 function abloeseTeile(id, e, { satz = false } = {}) {
   const fk = faktorKennungAus(e);

@@ -19,6 +19,7 @@ import { mkdtemp, rm, cp, rename, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
+import { abloesebuchWirksam } from "./hilfen/abloesebuch-wirksam.mjs";
 
 const { stoerung } = vi.hoisted(() => ({ stoerung: { wirft: null, bremseFehler: null } }));
 /* L-1 (W14): Die Bremse meldet einen Zählerfehler, lässt aber durch ({frei: true, fehler}) — der Verlustweg muss dann
@@ -201,6 +202,12 @@ beforeEach(async () => { await ZR.hintergrundAbwarten(); post = []; postVerhalte
 /* --------------------------------------------------------------------------
    G-1 / G-2
    -------------------------------------------------------------------------- */
+/* Z10 (W27): Der Verlustweg öffnet nur mit wirksamem Ablösebuch (CENTRIC_ABLOESEBUCH=true, gebunden, prüfbar) —
+   hier wie im Betrieb hergestellt (hilfen/abloesebuch-wirksam.mjs). */
+let abloesebuchProbe;
+beforeAll(async () => { abloesebuchProbe = await abloesebuchWirksam({ laden, wurzel }); });
+afterAll(async () => { if (abloesebuchProbe) await abloesebuchProbe.aufraeumen(); });
+
 describe("G-1/G-2: Bremse des Eröffnens", () => {
   const echt = () => { SCHUTZ.GRENZEN.verlust = { ...GRENZEN_VORHER.verlust }; };
   const hoch = () => { SCHUTZ.GRENZEN.verlust = { ...GRENZEN_VORHER.verlust, versuche: 100000 }; };

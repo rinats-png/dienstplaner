@@ -135,7 +135,7 @@
     },
     "CENTRIC_KONTOWIEDERHERSTELLUNG": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/kontowiederherstellung-zugang.mjs (1; WR-4…WR-9 offen)"
+      "quelle": "server/lib/kontowiederherstellung-zugang.mjs (1; nur mit CENTRIC_ABLOESEBUCH=true und prüfbarem Ablösebuch, sonst geschlossen; Betreiber ausgeschlossen, Z10-Nachweis WR-3-NACHWEIS §12)"
     },
     "CENTRIC_AUFRAEUMEN": {
       "klasse": "standard-an",

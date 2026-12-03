@@ -404,12 +404,16 @@ export default async (req) => {
     const betriebsbereit = {
       mailweg,
       registrierung: { schalterAn: schalterAn.registrierung, betriebsbereit: schalterAn.registrierung && mailweg },
-      kontowiederherstellung: { schalterAn: schalterAn.kontowiederherstellung, betriebsbereit: schalterAn.kontowiederherstellung && mailweg },
+      /* Z10 (W27): ohne wirksames Ablösebuch (CENTRIC_ABLOESEBUCH=true) bleibt der Verlustweg geschlossen (fail-closed). */
+      kontowiederherstellung: { schalterAn: schalterAn.kontowiederherstellung,
+        betriebsbereit: schalterAn.kontowiederherstellung && mailweg && process.env.CENTRIC_ABLOESEBUCH === "true" },
     };
     if (schalterAn.registrierung && !mailweg)
       warnungen.push("Die öffentliche Registrierung ist eingeschaltet, aber der Mailweg funktioniert nicht (SMTP oder RESEND_API_KEY mit eigener Absenderadresse fehlt): nicht betriebsbereit.");
     if (schalterAn.kontowiederherstellung && !mailweg)
       warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber der Mailweg funktioniert nicht: nicht betriebsbereit.");
+    if (schalterAn.kontowiederherstellung && process.env.CENTRIC_ABLOESEBUCH !== "true")
+      warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber CENTRIC_ABLOESEBUCH=true fehlt: der Verlustweg bleibt geschlossen.");
     /* P2-27 (Variante B): Planwirkung nur mit gültigem Stichtag — sonst wirkt der Schalter nicht (fail-closed). */
     if (schichtmodellWirkungAn() && schichtmodellWirkungAb() === null)
       warnungen.push(schichtmodellWirkungAbRoh() === null

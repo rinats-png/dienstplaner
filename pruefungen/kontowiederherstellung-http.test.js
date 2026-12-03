@@ -36,6 +36,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
+import { abloesebuchWirksam } from "./hilfen/abloesebuch-wirksam.mjs";
 
 const LIMIT = 120000;
 const WIRT = "127.0.0.1:3000";
@@ -208,6 +209,12 @@ async function spurText() {
   await gehe(wurzel);
   return texte.join("\n");
 }
+
+/* Z10 (W27): Der Verlustweg öffnet nur mit wirksamem Ablösebuch (CENTRIC_ABLOESEBUCH=true, gebunden, prüfbar) —
+   hier wie im Betrieb hergestellt (hilfen/abloesebuch-wirksam.mjs). */
+let abloesebuchProbe;
+beforeAll(async () => { abloesebuchProbe = await abloesebuchWirksam({ laden, wurzel }); });
+afterAll(async () => { if (abloesebuchProbe) await abloesebuchProbe.aufraeumen(); });
 
 describe("WR-3 über /api/anmelden: vollständiger Ablauf", () => {
   it("melden → zwei Freigaben → Token einmal → einlösen → bestätigen → Anmeldung nur mit neuem Code", async () => {

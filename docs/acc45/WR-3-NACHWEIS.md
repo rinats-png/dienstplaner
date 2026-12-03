@@ -204,10 +204,49 @@ Geprüft gegen `origin/acc45/steuerung-archiv` (2475ab55). Die in `CENTRIC-STAND
 | I.11 Trägerbenachrichtigung | gebaut | 375101db (Abschnitt 10), `kontowiederherstellung-benachrichtigung.test.js`; G-3 (schriftlich ohne zugestellte Benachrichtigung 403) 592259c3/68789023, `e7-abschluss.test.js` |
 | H1 Bindung an die Person (Review #191) | gebaut | 8a825974; W6-H1 (nur Faktoren vor der Eröffnung) 375101db |
 | O1 Rücksprung belebt ersetzten Faktor | gebaut (E7-1) | Ablösebuch unter `CENTRIC_ZUSTAND`: 68789023, fe3b71d5, 28f2ef38, 88ed89b0, ef972fc5. Neu (W18): `e7-abschluss.test.js` „O1: sichern → Verlustfall einlösen → …“ — Sicherung vor dem Fall, Rücksprung nach dem Einlösen; ohne den Eintrag beim Einlösen fällt nur diese Prüfung |
-| WR-4 Zweitfreigabe für `werkzeug/betreiber-2fa-zuruecksetzen.mjs` | Betreiberentscheidung | I.6 (Art der Zweitfreigabe) offen, ENTSCHEIDUNGSLISTE.md; wird nicht selbst erfunden |
+| WR-4 Zweitfreigabe für `werkzeug/betreiber-2fa-zuruecksetzen.mjs` | entschieden (03.12. abends): kein Blocker für Z10 | Abschnitt 12 |
 
 Hinweis zur Freischaltung: Das Ablösebuch wird immer beschrieben, **geprüft** aber nur mit `CENTRIC_ABLOESEBUCH=true`
 (dunkel ausgeliefert). Ohne diesen Schalter ist O1 nur erkannt (Verlustbuch, Warnung beim Start), nicht verhindert;
 E7-1 (Restrisiko nicht akzeptiert) verlangt daher `CENTRIC_ABLOESEBUCH=true` zusammen mit `CENTRIC_KONTOWIEDERHERSTELLUNG=1`.
 WR-4 betrifft nur Betreibercodes; der Verlustweg schließt Betreibercodes aus (K3, E7-W „Kunden- und Betreiberzugänge
 getrennt“). Ob WR-4 für Z10 Voraussetzung bleibt, ist ebenfalls zu entscheiden.
+
+## 12. Z10-Nachweis nach Betreiberentscheidung WR-4/E-8 (W27, 2026-12-03)
+
+Entscheidung (ENTSCHEIDUNG-BETREIBER-2026-12-03.md, Nachtrag abends): WR-4 blockiert Z10 nicht, wenn Betreiberzugänge
+nachweislich ausgeschlossen sind und alle übrigen Sicherheitsbedingungen einschließlich des wirksamen Ablösebuchs gelten.
+Z10 ist der Verlustweg für Zugangscodes (Leitung, Planung, Kunde) über `/api/anmelden`, Schalter
+`CENTRIC_KONTOWIEDERHERSTELLUNG=1`. Geprüft gegen den echten Handler, Ablösebuch wie im Betrieb wirksam
+(`pruefungen/hilfen/abloesebuch-wirksam.mjs`). Test: `pruefungen/z10-nachweis.test.js`
+(in `pruefung:kontowiederherstellung-verlust`).
+
+| Bedingung | Test (z10-nachweis) | Ergebnis |
+|---|---|---|
+| (a) Betreibercode: alle fünf Verlust-Aktionen gesperrt, auch mit gültigem Token eines Leitungsfalls und für ein Betreiberkonto mit Mandantenbezug | „jede Verlust-Aktion mit Betreibercode …“, „Betreiber kann einen Fall weder freigeben noch …“ | grün: 403 `gesperrt`, Antwort mit und ohne Z10 byte-gleich, kein Fall, Betreiberfaktor unverändert, Token bleibt beim Träger |
+| (a) Z10 öffnet keinen weiteren Betreiberweg (Einrichten, Stand, neue Codes; Offline-Rücksetzen unberührt) | „Z10 ändert die übrigen Betreiberwege nicht“, „Quelltext: nur der Verlustweg liest den Z10-Schalter“ | grün: Antworten mit und ohne Z10 gleich; Schalter nur in `kontowiederherstellung-zugang.mjs` (und Standanzeige `/einrichten`), erreichbar nur aus der Rollen-Anmeldung; Betreiberprüfung vor dem Schalter |
+| (b) Z10 an, `CENTRIC_ABLOESEBUCH` fehlt oder nicht genau `true` | „CENTRIC_ABLOESEBUCH fehlt …“, „Schalterlogik“ | **war rot (Fall eröffnet, Sitzungen beendet)**, nach Fix grün: 403 `gesperrt`, kein Fall |
+| (b) Z10 an, Ablösebuch nicht gebunden (z. B. `NODE_ENV=development`) | „… das Buch ist nicht gebunden“ | **war rot**, nach Fix grün: 403 |
+| (b) Z10 an, Ablösebuch nicht prüfbar (Sicherungsstatus fehlt, Siegel gebrochen) | „Buch nicht prüfbar …“, „Unveränderlich …“ | **war rot (Fall eröffnet trotz 503 bei der Anmeldung)**, nach Fix grün: 503, kein Fall, keine Sitzung beendet |
+| (c) Eintrag beim Einlösen, HMAC-Kennungen, Siegel; Rücksprung der Ablage belebt den ersetzten Faktor nicht | „Einlösen trägt den ersetzten Faktor ein …“ | grün |
+| (c) Keine Geheimnisse im Buch (Geheimnisse alt/neu, Token, Wiederherstellungscodes, Zugangscodes, Pfeffer, Personalnummer, Name, Fallkennung) | ebenda | grün |
+| (c) Unveränderlich: entfernter Eintrag ohne neues Siegel | „Unveränderlich …“ | grün: Anmeldung und Verlustweg 503 (fail-closed), nach Wiederherstellen des Buchs wieder 200 |
+| (d) Leitungen anderer Mandanten (selber Raum) und anderer Räume: Freigabe, Ablehnung, Einlösen | „Leitungen anderer Mandanten und Räume …“ | grün: dieselbe Absage wie ein unbekannter Fall (byte-gleich), keine Trägerdaten, Token nur für den Träger |
+
+**Fix (nur fail-closed):** `verlustwegAn` verlangt zusätzlich `CENTRIC_ABLOESEBUCH=true`; `verlustAktion` prüft vor jeder
+Wirkung `abloesebuchWirksam` (zweifaktor.mjs): nicht gebunden → 403, nicht prüfbar → 503. `/einrichten` meldet
+Z10 nur mit Ablösebuch als betriebsbereit und warnt sonst. Bestehende Z10-Prüfungen stellen das Ablösebuch jetzt wie im
+Betrieb her (Vorbedingung, keine Assertion gelockert); K5 prüft zusätzlich „ohne Ablösebuch: aus“.
+
+**Einschaltbereit nach Code und Tests: ja**, mit diesem Stand (nicht mit älteren Bildern) und den Betriebsschritten unten.
+Offen und unabhängig davon: E7-W (Einzelleitungsverfahren, verifizierter Rückruf) ist nicht Teil von Z10.
+
+Betriebsschritte für den Koordinator (nur Liste; Schalter nicht umgestellt):
+- Volllauf; Stand mit diesem Fix ausliefern, bevor ein Schalter gesetzt wird.
+- Sicherung vor der Umstellung; Rückweg: `CENTRIC_KONTOWIEDERHERSTELLUNG` entfernen und Container neu erzeugen.
+- `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS` setzen; der Sicherungsjob muss einmal gelaufen sein und `widerrufbuch-letzte/` abgelegt haben.
+- `CENTRIC_ABLOESEBUCH=true` setzen, Container neu erzeugen; `/gesund` ohne „kritisch“ beim Widerrufbuch; Betreiber-Anmeldung mit zweitem Faktor prüfen.
+- `NODE_ENV=production` im Container bestätigen (sonst ist das Buch nicht gebunden und Z10 bleibt zu).
+- Mailweg betriebsbereit (`/einrichten`: `betriebsbereit.mailweg`).
+- Danach `CENTRIC_KONTOWIEDERHERSTELLUNG=1`, Container neu erzeugen; `/einrichten`: `betriebsbereit.kontowiederherstellung: true`, keine Z10-Warnung.
+- Live-Probe mit synthetischem Prüfbetrieb: Verlust melden und zurückziehen; Betreibercode `verlust-melden` → 403.

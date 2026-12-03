@@ -30,6 +30,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, copyFileSync } from "node:fs";
 import { createServer } from "node:net";
 import tls from "node:tls";
 import path from "node:path";
@@ -202,11 +203,20 @@ function bestandAnlegen(daten, zustand) {
     await A.passwortSetzen(s, e.account.id, await P.passwortAblegen("Nordwind und Sonne 1846"));
     const m = await A.mitgliedschaftAnlegen(s, { accountId: e.account.id, raum: ${JSON.stringify(RAUM)}, betrieb: 0, mandantId: "m1",
       person: "t1", rolle: "leitung", status: "aktiv" });
-    if (!m.ok) throw new Error("Mitgliedschaft: " + m.grund);`;
+    if (!m.ok) throw new Error("Mitgliedschaft: " + m.grund);
+    /* Z10 (W27): Ablösebuch wirksam wie im Betrieb — Buch anlegen; die Kopie der letzten Buchsicherung legt bestandAnlegen daneben. */
+    const KB = await import(${JSON.stringify(path.join(WURZEL, "server/lib/kontowiderrufbuch.mjs"))});
+    await KB.kontobuchGeprueft(s);`;
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", skript], { cwd: WURZEL, encoding: "utf8",
     env: { ...process.env, CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER, NODE_OPTIONS: "" } });
   if (r.status !== 0) throw new Error(r.stderr);
+  /* Z10 (W27): Kopie der letzten Buchsicherung neben dem Sicherungsstatus (wie der Sicherungsjob sie ablegt). */
+  const letzte = path.join(path.dirname(statusDatei(daten)), "widerrufbuch-letzte");
+  mkdirSync(letzte, { recursive: true });
+  copyFileSync(path.join(zustand, "konto-widerrufe.json"), path.join(letzte, "konto-widerrufe.json"));
 }
+/** Z10 (W27): Statusdatei der Buchsicherung (Ordner neben der Ablage). */
+const statusDatei = (daten) => path.join(path.dirname(daten), "buchsicherung", "widerrufbuch-status.json");
 
 async function starten(daten, zustand, smtpPort) {
   const port = await freierPort();
@@ -221,6 +231,8 @@ async function starten(daten, zustand, smtpPort) {
       CENTRIC_SMTP_ABSENDER: ABSENDER, CENTRIC_SMTP_BENUTZER: ABSENDER_ADRESSE, CENTRIC_SMTP_PASSWORT: "nur-lokal",
       NODE_EXTRA_CA_CERTS: zert.cert, RESEND_API_KEY: "", CENTRIC_ABSENDER: "",
       CENTRIC_PUBLIC_REGISTRATION: "true", CENTRIC_KONTOWIEDERHERSTELLUNG: "1", CENTRIC_MAILBESTAETIGUNG: "angebot",
+      /* Z10 (W27): der Verlustweg öffnet nur mit wirksamem Ablösebuch. */
+      CENTRIC_ABLOESEBUCH: "true", CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: statusDatei(daten),
       CENTRIC_TESTRAUM_MAIL: "", CENTRIC_PRUEFLINK: "", CENTRIC_ZWEIFAKTOR_PFLICHT: "", CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: "",
       CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT: "" } });
   p.stdout.on("data", (d) => { log += d; });
