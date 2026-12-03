@@ -106,11 +106,27 @@ describe("Sicht", () => {
 describe("Dienstbuch schreiben", () => {
   it("SV: neuer Eintrag — Einheit, Autor und Zeit vom Server, fremde einheitId aus dem Client zählt nicht", () => {
     const { e, m } = schreibe(SUB, (mm) => {
-      mm.dienstbuch.unshift({ id: "db-neu", datum: D, art: "vorkommnis", text: "Sturz im Flur", einheitId: "eB", vonId: "b1", durch: "Fremd", zeit: "99:99" });
+      mm.dienstbuch.unshift({ id: "db-neu", datum: H, art: "vorkommnis", text: "Sturz im Flur", einheitId: "eB", vonId: "b1", durch: "Fremd", zeit: "99:99" });
     });
     expect(e.verweigert).toBeFalsy();
     expect(finde(m.dienstbuch, "db-neu")).toMatchObject({ einheitId: "eA", vonId: "s1", durch: "Vs1 Ns1", art: "vorkommnis", text: "Sturz im Flur" });
     expect(finde(m.dienstbuch, "db-neu").zeit).not.toBe("99:99");
+  });
+  it("L-21 (W10): SV — dasselbe Datumsfenster wie im Vollweg (heute bis 7 Tage zurück)", () => {
+    const neu = (datum) => schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ id: "db-neu", datum, art: "hinweis", text: "t" }); }).e.verweigert;
+    expect(neu(H)).toBeFalsy();
+    expect(neu(tagBerlin(7))).toBeFalsy();
+    expect(neu(tagBerlin(8))).toBeTruthy();
+    expect(neu(tagBerlin(-1))).toBeTruthy();
+    expect(neu(D)).toBeTruthy();
+  });
+  it("SV: Berichtigung nur mit Bezug auf einen Eintrag der eigenen Einheit", () => {
+    const ber = (bezug) => schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ id: "db-ber", datum: H, art: "berichtigung", bezug, text: "t" }); });
+    const r = ber("db-A");
+    expect(r.e.verweigert).toBeFalsy();
+    expect(finde(r.m.dienstbuch, "db-ber")).toMatchObject({ bezug: "db-A", einheitId: "eA", vonId: "s1" });
+    expect(ber("db-B").e.verweigert).toBeTruthy();
+    expect(ber(undefined).e.verweigert).toBeTruthy();
   });
   it("SV: ungültige Einträge (Art, leerer Text, Tag): abgewiesen", () => {
     for (const x of [{ art: "frei" }, { text: " " }, { datum: "morgen" }])
@@ -192,7 +208,7 @@ describe("Rundweg", () => {
     expect(m.uebergaben).toEqual(roh().uebergaben);
   });
   it("nach neuem eigenem Eintrag: alles Verborgene unverändert", () => {
-    const { m } = schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ id: "db-neu", datum: D, art: "hinweis", text: "t" }); });
+    const { m } = schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ id: "db-neu", datum: H, art: "hinweis", text: "t" }); });
     expect(m.dienstbuch.slice(1)).toEqual(roh().dienstbuch);
   });
 });
@@ -449,6 +465,20 @@ describe("M-8: Dienstbuch append-only auf dem Vollweg", () => {
     expect(uebergabenGeaendert(vorher, { mandanten: [{ ...m, name: "x" }] })).toBe(false);
     const quelle = await readFile(path.resolve("src/ansichten/dienstbuch.jsx"), "utf8");
     expect(quelle).toMatch(/akt\.dienstbuchEintrag\(heute\(\), "berichtigung", text, [^)]*, bezug\.id\)/);
+  });
+  it("M-8b Wiederherstellen: das Dienstbuch bleibt, wie es heute ist (neuer Eintrag bleibt, geänderter unverändert, gelöschter kommt nicht zurück)", () => {
+    const jetzt = bestand();
+    const mj = jetzt.mandanten[0];
+    mj.dienstbuch.unshift({ ...db("db-neu", "eA"), datum: H }, { id: "db-ber", datum: H, art: "berichtigung", bezug: "db-A", text: "b", zeit: "10:00", durch: "Planung" });
+    const sicherung = bestand();
+    const ms = sicherung.mandanten[0];
+    finde(ms.dienstbuch, "db-A").text = "aus der Sicherung";
+    ms.dienstbuch.push({ ...db("db-geloescht", "eB") });               // im Löschlauf entfernt: kommt nicht zurück
+    const w = betriebWiederherstellen(jetzt, sicherung, LT, { marke: "t1", datenschutz: "aus" });
+    expect(w.verweigert).toBeFalsy();
+    expect(w.bestand.mandanten[0].dienstbuch).toEqual(mj.dienstbuch);
+    delete mj.dienstbuch;
+    expect("dienstbuch" in betriebWiederherstellen(jetzt, sicherung, LT, { marke: "t2", datenschutz: "aus" }).bestand.mandanten[0]).toBe(false);
   });
   it("Ausnahme Löschlauf: entfernt Einträge nach Frist", () => {
     const g = bestand();

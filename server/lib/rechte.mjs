@@ -2737,6 +2737,9 @@ export function einheitZusammen(altM, neuM, sitzung) {
         if (!eigeneNutzbar) return nein("Ohne eigenen Bereich (oder im Pool) kein Dienstbucheintrag.");
         const r = anhaengen(feld, a, n, { neuerEintrag: (e) => {
           if (typeof e.datum !== "string" || !TAG.test(e.datum)) return null;
+          /* L-21 (W10): dasselbe Datumsfenster wie im Vollweg (dienstbuchVoll). */
+          const zurueck = tageZurueck(heuteBerlin(), e.datum);
+          if (!(zurueck >= 0 && zurueck <= DIENSTBUCH_RUECKTAGE)) return null;
           if (!DIENSTBUCH_ARTEN.includes(e.art)) return null;
           if (typeof e.text !== "string" || !e.text.trim() || e.text.length > ANMERKUNG_MAX) return null;
           /* M-8: eine Berichtigung nur mit Bezug auf einen Eintrag der eigenen Einheit. */
