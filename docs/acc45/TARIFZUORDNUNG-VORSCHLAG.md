@@ -1,6 +1,6 @@
-# Vorschlag: Zuordnung der Funktionen zu den Tarifen (Stand 03.12.2026)
+# Zuordnung der Funktionen zu den Tarifen (Stand 03.12.2026, vom Koordinator angenommen)
 
-Vorschlag von W8 für W12 und den Koordinator. Es ist keine Entscheidung. Die Zuordnung trifft der Koordinator (P-2).
+Vorschlag von W8 für W12. Der Koordinator hat ihn am 03.12. angenommen (P-2: Die Zuordnung trifft der Koordinator) und die offenen Auslegungen entschieden (Abschnitt „Entscheidungen“).
 Quellen: `docs/acc45/ENTSCHEIDUNG-PREISE-INTELLIGENCE-2026-12-03.md` (P-2, P-3, P-4, P-6, I-2) und der Wortlaut des Betreibers zum Leistungsumfang je Tarif. W12 hat ihn vom Koordinator übermittelt. Die Funktionsliste ist `docs/kennzahlen/funktionen.json` (127 Einträge).
 Maschinenlesbar: `docs/acc45/TARIFZUORDNUNG-VORSCHLAG.json` mit den Tarif-ids der Preisquelle (`basis`, `pro` = Business, `enterprise`) sowie `alle`, `paket:<id>`, `intelligence` und `ohne`.
 
@@ -15,21 +15,25 @@ Maschinenlesbar: `docs/acc45/TARIFZUORDNUNG-VORSCHLAG.json` mit den Tarif-ids de
 
 ## Wichtige Befunde
 
-- **Heute ist keine Funktion technisch nach Tarif gesperrt.** Tarifabhängig sind nur die Kontingente (Planer, Standorte, Pakete), die Paketfreigaben (`kann()` bzw. `paketNutzbar`) und die Grenze für aktive Vorgaben (E-21: Basis 5, Business 25, Enterprise unbegrenzt, `server/lib/vorgaben.mjs`). Eine Zuordnung nach Basis/Business/Enterprise ist deshalb zunächst eine Aussage über Angebot und Werbung. Soll sie technisch wirken, braucht es eine serverseitige Merkmalsprüfung je Tarif. Das ist ein eigenes Paket mit Rechtefolgen. Dabei gilt: „Keine bestehenden Funktionen unnötig entfernen.“ Bestehende Betriebe sollten Funktionen nicht stillschweigend verlieren.
+- **Heute ist keine Funktion technisch nach Tarif gesperrt.** Tarifabhängig sind nur die Kontingente (Planer, Standorte, Pakete), die Paketfreigaben (`kann()` bzw. `paketNutzbar`) und die Grenze für aktive Vorgaben (E-21: Basis 5, Business 25, Enterprise unbegrenzt, `server/lib/vorgaben.mjs`). Eine Zuordnung nach Basis/Business/Enterprise ist deshalb zunächst eine Aussage über Angebot und Werbung. Soll sie technisch wirken, braucht es eine serverseitige Merkmalsprüfung je Tarif. Das ist ein eigenes Paket mit Rechtefolgen und braucht eine eigene Entscheidung. Dabei gilt: „Keine bestehenden Funktionen unnötig entfernen.“ Bestehende Betriebe sollten Funktionen nicht stillschweigend verlieren.
 - **Alte Leistungstexte in `src/stufen.js` widersprechen dem Vorschlag:**
   - Business führt „Arbeitszeitprüfung“. Nach P-3 und Basis-Wortlaut gehört die Grundprüfung (R1) in jeden Tarif.
   - Enterprise führt „Auftragsverarbeitung nach Artikel 28“. Den AVV gibt es nach P-3 in jedem Tarif.
   - Enterprise führt „Zwei Branchenpakete“ und `paketeFrei: 2`. Nach P-2 und P-4 ist es ein Paket.
   - Die Grundpreise 89 und 279 stehen dort noch. Nach P-2 gelten 69 und 299; das löst W12 in der Preisquelle.
-- **Offene Auslegungen für den Koordinator:**
-  - R2 (PpUGV, PPP-RL) und R3 (Lenkzeiten) sind gesetzliche Pflichten einzelner Branchen. Vorschlag: Business, als „erweiterte Prüfengine“. Ebenso vertretbar ist `alle` als „gesetzliche Grundprüfung“. Dann hat eine Klinik im Basis-Tarif die Pflichtprüfung.
-  - P5 (Schichtmodelle je Person): Vorschlag Basis, alternativ Business.
-  - T6 (Betriebsmittel) und R7/R8 (Zeiterfassung) nennt der Wortlaut nicht. Vorschlag: Business.
 - **Ohne eigene Funktion in der Liste:** Standard-Support, priorisierter Support, persönliches Onboarding (Enterprise) und individuelle Zusatzleistungen. Das sind Dienstleistungen, keine Funktionen.
+
+## Entscheidungen (Koordinator 03.12.)
+
+- **R2 (PpUGV, PPP-RL) und R3 (Lenkzeiten): alle.** Das sind gesetzliche Schutzprüfungen nach P-3; sie stehen hinter keiner Tarifschranke. Wo eine Prüfung branchenspezifisch ist, läuft sie über das Paket, in dem sie liegt.
+- **P5 (Schichtmodelle je Person): Basis**, nach dem Wortlaut „Rotations- und Schichtmodelle“.
+- **T6 (Betriebsmittel), R7 und R8 (Zeiterfassung): Business.** Das ist eine Auslegung, die der Koordinator dem Betreiber vorlegt.
+- **Keine technische Tarifsperre.** Die Zuordnung wirkt vorerst nur auf Angebot und Werbung. Eine technische Sperre baut niemand ohne eigene Entscheidung.
+- **Widerspruch in `src/stufen.js`.** Die Korrektur ist Pflichtteil der Preisquelle (W12): Arbeitszeitprüfung ab Basis, AVV in allen Tarifen, Enterprise mit 1 Paket.
 
 ## Zählung
 
-Basis: 39, alle (P-3): 24, ohne Tarif: 22, Business: 22, Pakete: 16, Enterprise: 2, Intelligence (Zusatz): 2; werbefähig heute 61 von 127.
+Basis: 39, alle (P-3): 26, ohne Tarif: 22, Business: 20, Pakete: 16, Enterprise: 2, Intelligence (Zusatz): 2; werbefähig heute 61 von 127.
 
 ## Tabelle
 
@@ -66,7 +70,7 @@ Basis: 39, alle (P-3): 24, ohne Tarif: 22, Business: 22, Pakete: 16, Enterprise:
 | P2 | Jahresansicht | Basis | P-2 Basis: Dienst- und Schichtplanung | ja |
 | P3 | Personaleinsatz | Basis | P-2 Basis: Dienst- und Schichtplanung | ja |
 | P4 | Schichtfolge (Schichtmodell des Betriebs) | Basis | P-2 Basis: Rotations- und Schichtmodelle | ja |
-| P5 | Schichtmodelle je Person (Pflege) | Basis | P-2 Basis: Rotations- und Schichtmodelle (je Person); offen: oder Business „erweiterte Arbeitszeitmodelle“ | ja |
+| P5 | Schichtmodelle je Person (Pflege) | Basis | P-2 Basis: Rotations- und Schichtmodelle (je Person) (entschieden, Koordinator 03.12.) | ja |
 | P6 | Planwirkung der Schichtmodelle je Person | Business | P-2 Business: erweiterte Arbeitszeitmodelle (Planwirkung individueller Modelle) | nein (entwickelt teilweise; live nein; Blocker: entschieden E-9 (Betreiber 03.12.2026): Stichtag frühestens 01.01.2027…) |
 | P8 | Bereitschaft (Ansicht) | Basis | P-2 Basis: Dienst- und Schichtplanung (Ansicht); Anrechnung ist M6 im Paket | ja |
 | P9 | Selbstplanung | Business | P-2 Business: erweiterte Planungs- und Prüfengine (Selbstplanung mit Runden) | ja |
@@ -87,7 +91,7 @@ Basis: 39, alle (P-3): 24, ohne Tarif: 22, Business: 22, Pakete: 16, Enterprise:
 | T3 | Nachweise und Nachweispflege | Business | P-2 Business: erweiterte Qualifikations- und Kompetenzverwaltung (Nachweise mit Ablauf) | ja |
 | T4 | Kompetenzen | Business | P-2 Business: erweiterte Qualifikations- und Kompetenzverwaltung | ja |
 | T5 | Einarbeitung | Business | P-2 Business: erweiterte Qualifikations- und Kompetenzverwaltung | ja |
-| T6 | Betriebsmittel | Business | P-2 Business: erweiterte Administration; offen, kein Wortlaut nennt Betriebsmittel | ja |
+| T6 | Betriebsmittel | Business | P-2 Business: erweiterte Administration; Auslegung, der Wortlaut nennt Betriebsmittel nicht (Koordinator 03.12., dem Betreiber vorgelegt) | ja |
 | T7 | Verteilung der Belastung je Person | Business | P-2 Business: Belastungs- und Belastbarkeitsanalysen | ja |
 | T8 | Betrieb: Einheiten, Standorte, Einsatzorte, Jugendschutz, Geo-Schalter | Basis | P-2 Basis: Personalverwaltung/Betrieb; Jugendschutz zugleich gesetzliche Grundprüfung (P-3); Zahl der Standorte über das Kontingent | ja |
 | T10 | Personalimport aus Datei | Basis | P-2 Basis: Datenimport | ja |
@@ -109,13 +113,13 @@ Basis: 39, alle (P-3): 24, ohne Tarif: 22, Business: 22, Pakete: 16, Enterprise:
 | K3 | Paket Klinik | Paket Klinik | P-4, enthält Pflege; in Enterprise ein Paket inklusive | nein (entwickelt teilweise; live teilweise; Blocker: entschieden E-6 (Betreiber 03.12.2026): wie K1) |
 | K4 | Paket Industrie | Paket Industrie | P-4; in Enterprise ein Paket inklusive | nein (entwickelt teilweise; live teilweise; Blocker: entschieden E-6 (Betreiber 03.12.2026): wie K1) |
 | R1 | Prüfung (ArbZG, Schutzvorschriften, Ruhezeit) | alle (P-3) | P-3: gesetzliche Grundprüfungen; zugleich Basis „Arbeitszeit- und Ruhezeitgrundprüfung“ | nein (Blocker: RB-P217) |
-| R2 | Untergrenzen (PpUGV, PPP-RL, Therapieminuten) | Business | P-2 Business: erweiterte Prüfengine; offen: als gesetzliche Pflicht für Kliniken auch P-3 vertretbar | ja |
-| R3 | Lenkzeiten | Business | P-2 Business: erweiterte Prüfengine; offen: als gesetzliche Pflicht für Fahrdienste auch P-3 vertretbar | ja |
+| R2 | Untergrenzen (PpUGV, PPP-RL, Therapieminuten) | alle (P-3) | P-3: gesetzliche Schutzprüfung, hinter keiner Tarifschranke (entschieden, Koordinator 03.12.) | ja |
+| R3 | Lenkzeiten | alle (P-3) | P-3: gesetzliche Schutzprüfung, hinter keiner Tarifschranke (entschieden, Koordinator 03.12.) | ja |
 | R4 | Belastung, Belastbarkeit | Business | P-2 Business: Belastungs- und Belastbarkeitsanalysen | ja |
 | R5 | Besetzung: Lagebild, Zeitachse, Start/Prioritäten, Planstand | Basis | P-2 Basis: Dienst- und Schichtplanung (Besetzung sehen); standortübergreifendes Lagebild über das Kontingent | ja |
 | R6 | Auswertung für den Betriebsrat | Business | P-2 Business: erweiterte Auswertungen; der Zugang des Betriebsrats bleibt in jeder Stufe frei | nein (Blocker: E-30 Rechtsprüfung) |
-| R7 | Zeiterfassung: Stempeln, Puffer, Offline, Standortprüfung | Business | P-2 Business: erweiterte Arbeitszeitmodelle (Zeiterfassung); offen, kein Wortlaut nennt Zeiterfassung | nein (Blocker: externe Abnahmen E-4 (Geo/GPS am Einsatzort) und E-6 (Offline- und Wie…) |
-| R8 | Stempelkorrektur, Korrekturanträge, Zeit bestätigen | Business | P-2 Business: erweiterte Arbeitszeitmodelle (Korrekturen der Zeiterfassung, folgt R7) | nein (Blocker: WP-14c, WP-07b REVIEW) |
+| R7 | Zeiterfassung: Stempeln, Puffer, Offline, Standortprüfung | Business | P-2 Business: erweiterte Arbeitszeitmodelle (Zeiterfassung); Auslegung, der Wortlaut nennt Zeiterfassung nicht (Koordinator 03.12., dem Betreiber vorgelegt) | nein (Blocker: externe Abnahmen E-4 (Geo/GPS am Einsatzort) und E-6 (Offline- und Wie…) |
+| R8 | Stempelkorrektur, Korrekturanträge, Zeit bestätigen | Business | P-2 Business: erweiterte Arbeitszeitmodelle (Korrekturen der Zeiterfassung, folgt R7); Auslegung (Koordinator 03.12., dem Betreiber vorgelegt) | nein (Blocker: WP-14c, WP-07b REVIEW) |
 | R9 | Selbstauskunft mit Freigabe | alle (P-3) | P-3: Datenschutz (Selbstauskunft) | nein (Blocker: WP-15 REVIEW) |
 | R10 | Regelwerk, interne Vorgaben, Tarifwerk | Basis | P-2 Basis: regelbasierte Kernfunktionen; Grenze aktiver Vorgaben je Stufe bleibt E-21 (5/25/unbegrenzt) | nein (entwickelt teilweise; Blocker: WP-I4) |
 | R11 | Planungsassistent (regelbasiert) | Basis | P-2 Basis: regelbasierte Kernfunktionen (Assistent ohne Sprachmodell) | ja |
