@@ -23,15 +23,15 @@ Maßgeblich für Status und Zählung ist dieser Abschnitt; er wird aus `docs/ken
 
 <!-- KENNZAHLEN:ANFANG (erzeugt: node werkzeug/kennzahlen.mjs schreiben; nicht von Hand ändern) -->
 
-Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@a10bdb9f` · Produktion `centric-dp:0ed91cc (08:42 UTC)` · Quelle `docs/kennzahlen/funktionen.json`
+Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@a10bdb9f` · Produktion `centric-dp:4f73ac9 (10:50 UTC)` · Quelle `docs/kennzahlen/funktionen.json`
 
 | Spalte | ja | teilweise | nein |
 |---|---|---|---|
 | entwickelt | 104 | 23 | 0 |
 | live (Image und produktiv konfiguriert) | 92 | 25 | 10 |
-| live geprüft | 40 | 25 | 62 |
+| live geprüft | 41 | 24 | 62 |
 
-127 Funktionen · blockiert 66 · fehlerhaft 0 · Funktionsfortschritt 73,5 % · Design 47/47 umgesetzt, abgenommen deckungsgleich 12 · gering 21 · Abweichung 8 · nicht vergleichbar 6 · nicht abgenommen 0 (Designfortschritt 81,6 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 75,7 %
+127 Funktionen · blockiert 66 · fehlerhaft 0 · Funktionsfortschritt 73,6 % · Design 47/47 umgesetzt, abgenommen deckungsgleich 12 · gering 21 · Abweichung 8 · nicht vergleichbar 6 · nicht abgenommen 0 (Designfortschritt 81,6 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 75,8 %
 
 - Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.
 - Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.
@@ -86,7 +86,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@a10bdb9f` · Produktion 
 | P17 | Planung | Meine Schichten | ja | ja | nein |  |  |
 | P18 | Planung | Planfreigabe, Entwürfe nicht an Beschäftigte | teilweise | ja | ja | WP-23 IN_PROGRESS | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), F1: Entwurf für Beschäftigte unsichtbar, Monat im Prüfbetrieb freigegeben, danach sichtbar (API und Mein Plan am Telefon). Entwurfsmodell (WP-23 Option C), dunkel hinter Schalter: P18-1 bis P18-4 und P18-6 auf acc45 (a99f9cd3, 053d33eb/71c3ef51, 0de85435, 72f90dde/e9d5bb1f, 0f48345e/01e07d25, 2f2b511f), P18-5 Mitteilungen auf w7/module (2f19a096, P18-5b ca0b7f8d mit L-2 behoben, noch nicht auf acc45); Reviews W6b ohne offenen Befund außer L-2 (in P18-5b behoben); offen P18-7 bis P18-13 (Schreibweg Entwurf, Sofortänderung, Oberfläche, Migration, E2E) sowie Entscheidungen I-10/I-11 (E-13) |
 | P19 | Planung | Dienstarten | ja | ja | ja |  | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 2 anlegen und zurücknehmen, B1: Dienstart „LIVEPRUEF-Dienst-…“ angelegt (Mindestbesetzung 0), auf dem Server und nach Neuladen, gelöscht |
-| P20 | Planung | Kalender-Feed (ICS) | ja | ja | teilweise | WP-24b (Altfeeds) | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 2 anlegen und zurücknehmen, B6: „Kalender abonnieren“ am Telefon liefert eine gültige .ics (VCALENDAR) des laufenden Monats; kein Abo/Feed mit laufender Aktualisierung |
+| P20 | Planung | Kalender-Feed (ICS) | ja | ja | ja | WP-24b (Altfeeds) | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 2 anlegen und zurücknehmen, B6: „Kalender abonnieren“ am Telefon liefert eine gültige .ics (VCALENDAR) des laufenden Monats; kein Abo/Feed mit laufender Aktualisierung; Live-Kalenderprüfung W1 gegen centric-dp:4f73ac9 (2026-12-03, Prüfbetrieb A): Datei (Telefon, Telefon mit Gerätezone New York, Rechneransicht) und Feed – Frühdienst, Nacht über Mitternacht (Winterzeit), Sommerzeit 04/2027 und 07/2027, 31.12.→01.01. – DTSTART/DTEND exakt, Datei = Feed; W9-B1 (falsches Datum in der Datei) behoben |
 | P21 | Planung | Ausgleich planen | ja | ja | nein |  |  |
 | T1 | Team | Personal, Personalakte, Einwilligungen | ja | ja | ja |  | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), F10 und L5: Person angelegt, Personalakte, Mutterschutz-Einwilligung mit Zeitraum und Genehmigung gespeichert und nach Neuladen angezeigt |
 | T2 | Team | Qualifikationen (Matrix) | ja | ja | ja |  | Live-Suite gegen centric-dp:5b590d9 (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Block 2 anlegen und zurücknehmen, B4: Qualifikation „Erste Hilfe“ in der Personalakte an und wieder ab (Server) |
