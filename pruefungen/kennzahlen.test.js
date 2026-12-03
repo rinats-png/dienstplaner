@@ -40,11 +40,27 @@ describe("Gewichtung und Zählung", () => {
     expect(f.bereiche.B).toEqual({ gesamt: 4, punkte: 1.75, fortschritt: 43.8 });
   });
 
-  it("Design: „nicht zutreffend“ fällt aus dem Nenner, teilweise zählt halb", () => {
+  it("Design: „nicht zutreffend“ fällt aus dem Nenner, teilweise zählt halb; ohne Abnahme nur die Umsetzungshälfte", () => {
     const d = designAuswerten([ans("1", "umgesetzt"), ans("2", "teilweise"), ans("3", "offen", "Team"), ans("4", "nicht zutreffend")]);
-    expect(d).toMatchObject({ gesamt: 4, zutreffend: 3, punkte: 1.5, fortschritt: 50 });
+    expect(d).toMatchObject({ gesamt: 4, zutreffend: 3, punkte: 0.75, fortschritt: 25, umsetzung: 50 });
+    expect(d.abnahme).toEqual({ deckungsgleich: 0, "geringe Abweichung": 0, Abweichung: 0, "nicht vergleichbar": 0, "nicht abgenommen": 3 });
     expect(d.status).toEqual({ umgesetzt: 1, teilweise: 1, offen: 1, "nicht zutreffend": 1 });
     expect(d.bereiche.Heute).toEqual({ gesamt: 2, umgesetzt: 1, teilweise: 1, offen: 0 });
+  });
+
+  it("Design aus Umsetzung UND Abnahme: Ansicht = 0,5 · Umsetzung + 0,5 · Abnahme", () => {
+    const mit = (nr, status, abnahme) => ({ ...ans(nr, status), abnahme, abnahmeBeleg: "W4" });
+    const d = designAuswerten([mit("1", "umgesetzt", "deckungsgleich"),        // 0,5 + 0,5   = 1
+      mit("2", "umgesetzt", "geringe Abweichung"),                               // 0,5 + 0,375 = 0,875
+      mit("3", "umgesetzt", "Abweichung"),                                       // 0,5 + 0,125 = 0,625
+      mit("4", "umgesetzt", "nicht vergleichbar"),                               // 0,5
+      ans("5", "teilweise")]);                                                    // 0,25
+    expect(d.punkte).toBe(3.25);
+    expect(d.fortschritt).toBe(65);
+    expect(d.umsetzung).toBe(90);
+    expect(d.abnahme).toEqual({ deckungsgleich: 1, "geringe Abweichung": 1, Abweichung: 1, "nicht vergleichbar": 1, "nicht abgenommen": 1 });
+    expect(FORMEL).toContain("Designansicht = 0,5 · Umsetzung + 0,5 · Abnahme");
+    expect(FORMEL).toContain("deckungsgleich = 1, geringe Abweichung = 0,75, Abweichung = 0,25, nicht vergleichbar oder nicht abgenommen = 0");
   });
 
   it("Gesamt: jede Funktion und jede zutreffende Ansicht eine Einheit", () => {
@@ -73,6 +89,9 @@ describe("Quellenprüfung", () => {
     const fehler = designPruefen([{ nr: "1", ansicht: "A", bereich: "Heute", status: "fertig", begruendung: "" }]).join("\n");
     expect(fehler).toContain("status = \"fertig\"");
     expect(fehler).toContain("Feld begruendung fehlt");
+    const ab = designPruefen([{ ...ans("1", "umgesetzt"), abnahme: "passt" }, { ...ans("2", "umgesetzt"), abnahme: "Abweichung" }]).join("\n");
+    expect(ab).toContain("abnahme = \"passt\"");
+    expect(ab).toContain("(2): Abnahme ohne abnahmeBeleg");
   });
 
   it("fehlerhafte Quellen ergeben keinen Fortschritt, sondern die Fehlerliste", () => {
@@ -90,6 +109,13 @@ describe("Echte Quellen", () => {
   it("Design: 47 Referenzansichten (je Thema; 94 PNG hell und dunkel), Nummern 00–46", () => {
     expect(q.ansichten.map((a) => a.nr)).toEqual(Array.from({ length: 47 }, (_, i) => String(i).padStart(2, "0")));
     expect(readFileSync(new URL("../design/referenz/README.md", import.meta.url), "utf8")).toContain("47 Ansichten");
+  });
+
+  it("Abnahme W4 für 24–46 eingetragen (00–23 folgen von W3)", () => {
+    const nrs = q.ansichten.filter((a) => a.abnahme).map((a) => Number(a.nr));
+    for (let n = 24; n <= 46; n++) expect(nrs).toContain(n);
+    expect(q.ansichten.find((a) => a.nr === "33").abnahme).toBe("Abweichung");
+    expect(q.ansichten.find((a) => a.nr === "26").abnahme).toBe("deckungsgleich");
   });
 
   it("jede Funktion mit Prüfung „ja“ hat einen Beleg", () => {

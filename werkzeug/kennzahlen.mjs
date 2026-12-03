@@ -4,7 +4,8 @@
 
    Quellen (eine Zeile je Funktion bzw. je Referenzansicht, von Hand gepflegt, mit Beleg):
      docs/kennzahlen/funktionen.json   nr, bereich, name, entwickelt, live, geprueft, blocker[, beleg, fehler]
-     docs/kennzahlen/design.json       nr, ansicht, bereich, route, rolle, status, begruendung[, zustaendig, messung]
+     docs/kennzahlen/design.json       nr, ansicht, bereich, route, rolle, status, begruendung[, zustaendig, messung,
+                                       abnahme, abnahmeBeleg]
 
    Aufruf:
      node werkzeug/kennzahlen.mjs            Text für den Bericht (Summen, Formel, Fortschritt)
@@ -16,7 +17,10 @@
      Wert: ja = 1, teilweise = 0,5, nein = 0.
      Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · geprüft.
      Funktionsfortschritt = Summe der Funktionswerte / Zahl der Funktionen.
-     Designansicht: umgesetzt = 1, teilweise = 0,5, offen = 0; „nicht zutreffend“ zählt nicht im Nenner.
+     Designansicht = 0,5 · Umsetzung + 0,5 · Abnahme (seit 2026-12-03; vorher nur Umsetzung).
+       Umsetzung: umgesetzt = 1, teilweise = 0,5, offen = 0; „nicht zutreffend“ zählt nicht im Nenner.
+       Abnahme (Bildvergleich mit der Referenz, durch einen anderen Worker): deckungsgleich = 1, geringe Abweichung = 0,75,
+       Abweichung = 0,25, nicht vergleichbar oder nicht abgenommen = 0.
      Designfortschritt = Summe der Ansichtswerte / Zahl der zutreffenden Ansichten.
      Gesamtfortschritt = (Summe Funktionswerte + Summe Ansichtswerte) / (Funktionen + zutreffende Ansichten):
        jede Funktion und jede Referenzansicht ist eine gleich schwere Einheit.
@@ -35,15 +39,20 @@ export const DESIGN_DATEI = path.join(WURZEL, "docs/kennzahlen/design.json");
 
 export const STUFEN = Object.freeze(["ja", "teilweise", "nein"]);
 export const DESIGN_STATUS = Object.freeze(["umgesetzt", "teilweise", "offen", "nicht zutreffend"]);
+export const DESIGN_ABNAHME = Object.freeze(["deckungsgleich", "geringe Abweichung", "Abweichung", "nicht vergleichbar"]);
 export const GEWICHTE = Object.freeze({ entwickelt: 0.4, live: 0.3, geprueft: 0.3 });
 const WERT = Object.freeze({ ja: 1, teilweise: 0.5, nein: 0 });
 const DESIGN_WERT = Object.freeze({ umgesetzt: 1, teilweise: 0.5, offen: 0 });
+const ABNAHME_WERT = Object.freeze({ deckungsgleich: 1, "geringe Abweichung": 0.75, Abweichung: 0.25, "nicht vergleichbar": 0 });
+/** Wert einer zutreffenden Ansicht: halb Umsetzung, halb Abnahme (ohne Abnahme 0). */
+const ansichtWert = (a) => 0.5 * DESIGN_WERT[a.status] + 0.5 * (ABNAHME_WERT[a.abnahme] || 0);
 
 export const FORMEL = [
   "Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.",
   `Funktion = ${GEWICHTE.entwickelt.toFixed(1).replace(".", ",")} · entwickelt + ${GEWICHTE.live.toFixed(1).replace(".", ",")} · live`
     + ` + ${GEWICHTE.geprueft.toFixed(1).replace(".", ",")} · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.`,
-  "Designansicht: umgesetzt = 1, teilweise = 0,5, offen = 0; „nicht zutreffend“ fällt aus dem Nenner.",
+  "Designansicht = 0,5 · Umsetzung + 0,5 · Abnahme. Umsetzung: umgesetzt = 1, teilweise = 0,5, offen = 0; „nicht zutreffend“ fällt aus dem Nenner.",
+  "Abnahme (Bildvergleich mit der Referenz): deckungsgleich = 1, geringe Abweichung = 0,75, Abweichung = 0,25, nicht vergleichbar oder nicht abgenommen = 0.",
   "Gesamtfortschritt = (Summe Funktionswerte + Summe Ansichtswerte) / (Funktionen + zutreffende Ansichten).",
 ].join("\n");
 
@@ -84,6 +93,10 @@ export function designPruefen(liste) {
     if (!DESIGN_STATUS.includes(a.status)) fehler.push(`${wo}: status = ${JSON.stringify(a.status)}, erlaubt ${DESIGN_STATUS.join("/")}`);
     if (gesehen.has(a.nr)) fehler.push(`${wo}: Nummer doppelt`);
     gesehen.add(a.nr);
+    if (a.abnahme !== undefined) {
+      if (!DESIGN_ABNAHME.includes(a.abnahme)) fehler.push(`${wo}: abnahme = ${JSON.stringify(a.abnahme)}, erlaubt ${DESIGN_ABNAHME.join("/")}`);
+      if (leer(a.abnahmeBeleg)) fehler.push(`${wo}: Abnahme ohne abnahmeBeleg`);
+    }
   });
   return fehler;
 }
@@ -118,13 +131,18 @@ export function funktionenAuswerten(liste) {
 export function designAuswerten(liste) {
   const status = Object.fromEntries(DESIGN_STATUS.map((s) => [s, liste.filter((a) => a.status === s).length]));
   const zutreffend = liste.filter((a) => a.status !== "nicht zutreffend");
-  const summe = zutreffend.reduce((a, b) => a + DESIGN_WERT[b.status], 0);
+  const summe = zutreffend.reduce((a, b) => a + ansichtWert(b), 0);
+  const umsetzung = zutreffend.reduce((a, b) => a + DESIGN_WERT[b.status], 0);
+  const abnahme = Object.fromEntries([...DESIGN_ABNAHME, "nicht abgenommen"].map((s) => [s, 0]));
+  for (const a of zutreffend) abnahme[DESIGN_ABNAHME.includes(a.abnahme) ? a.abnahme : "nicht abgenommen"] += 1;
   const bereiche = {};
   for (const a of zutreffend) {
     const b = (bereiche[a.bereich] ||= { gesamt: 0, umgesetzt: 0, teilweise: 0, offen: 0 });
     b.gesamt += 1; b[a.status] += 1;
   }
-  return { gesamt: liste.length, zutreffend: zutreffend.length, status, punkte: summe, fortschritt: zutreffend.length ? rund1(100 * summe / zutreffend.length) : 0, bereiche };
+  const anteil = (x) => (zutreffend.length ? rund1(100 * x / zutreffend.length) : 0);
+  return { gesamt: liste.length, zutreffend: zutreffend.length, status, abnahme, punkte: rund2(summe), fortschritt: anteil(summe),
+    umsetzung: anteil(umsetzung), bereiche };
 }
 
 /** Gesamtfortschritt: jede Funktion und jede zutreffende Referenzansicht eine gleich schwere Einheit. */
@@ -166,7 +184,8 @@ export function berichtText(k) {
   for (const [b, w] of Object.entries(f.bereiche)) z.push(`    ${b}: ${w.gesamt} Funktionen, ${prozent(w.fortschritt / 100)}`);
   z.push("");
   z.push(`Design: ${d.status.umgesetzt}/${d.zutreffend} Referenzansichten umgesetzt (teilweise ${d.status.teilweise}, offen ${d.status.offen}, nicht zutreffend ${d.status["nicht zutreffend"]}; ${d.gesamt} Ansichten je Thema)`);
-  z.push(`  Designfortschritt: ${prozent(d.fortschritt / 100)}`);
+  z.push(`  Abnahme: deckungsgleich ${d.abnahme.deckungsgleich} · geringe Abweichung ${d.abnahme["geringe Abweichung"]} · Abweichung ${d.abnahme.Abweichung} · nicht vergleichbar ${d.abnahme["nicht vergleichbar"]} · nicht abgenommen ${d.abnahme["nicht abgenommen"]}`);
+  z.push(`  Designfortschritt: ${prozent(d.fortschritt / 100)} (Umsetzung allein ${prozent(d.umsetzung / 100)})`);
   for (const [b, w] of Object.entries(d.bereiche)) z.push(`    ${b}: ${w.umgesetzt}/${w.gesamt} umgesetzt, ${w.teilweise} teilweise, ${w.offen} offen`);
   z.push("");
   z.push(`Gesamtfortschritt: ${prozent(g.fortschritt / 100)} (${String(g.punkte).replace(".", ",")} von ${g.einheiten} Einheiten)`);
@@ -195,7 +214,9 @@ export function dokuBlock(quellen) {
   z.push(`| live geprüft | ${f.geprueft.ja} | ${f.geprueft.teilweise} | ${f.geprueft.nein} |`);
   z.push("");
   z.push(`${f.gesamt} Funktionen · blockiert ${f.blockiert} · fehlerhaft ${f.fehlerhaft} · Funktionsfortschritt ${prozent(f.fortschritt / 100)} · `
-    + `Design ${d.status.umgesetzt}/${d.zutreffend} umgesetzt (${prozent(d.fortschritt / 100)}, \`docs/kennzahlen/design.json\`) · Gesamtfortschritt ${prozent(g.fortschritt / 100)}`);
+    + `Design ${d.status.umgesetzt}/${d.zutreffend} umgesetzt, abgenommen deckungsgleich ${d.abnahme.deckungsgleich} · gering ${d.abnahme["geringe Abweichung"]} · `
+    + `Abweichung ${d.abnahme.Abweichung} · nicht vergleichbar ${d.abnahme["nicht vergleichbar"]} · nicht abgenommen ${d.abnahme["nicht abgenommen"]} `
+    + `(Designfortschritt ${prozent(d.fortschritt / 100)}, \`docs/kennzahlen/design.json\`) · Gesamtfortschritt ${prozent(g.fortschritt / 100)}`);
   z.push("");
   z.push(...FORMEL.split("\n").map((l) => `- ${l}`));
   z.push("");

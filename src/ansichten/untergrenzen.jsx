@@ -33,7 +33,9 @@ export function Untergrenzen({ sitz, akt, ym }) {
   return (
     <div>
       <H1 rubrik="Auswertung"
-        sub="Die Pflegepersonaluntergrenzen gelten je Schicht, nicht im Monatsmittel. Geprüft wird gegen die Ist-Belegung — ohne sie steht „nicht bewertbar“, nie „eingehalten“.">
+        sub="Die Pflegepersonaluntergrenzen gelten je Schicht, nicht im Monatsmittel. Geprüft wird gegen die Ist-Belegung — ohne sie steht „nicht bewertbar“, nie „eingehalten“."
+        right={<Seg value={reiter} onChange={setReiter}
+          options={[{ id: "ppugv", label: "PpUGV" }, { id: "ppprl", label: "PPP-RL" }]} />}>
         Untergrenzen · {MON[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}</H1>
 
       <Card style={{ marginBottom: 16 }}>
@@ -51,11 +53,6 @@ export function Untergrenzen({ sitz, akt, ym }) {
                 <option key={b.id} value={b.id}>{b.name} · {b.paragraf}</option>))}</Sel></Field>
         </div>
       </Card>
-
-      <div className="reiterreihe" style={{ margin: "0 0 16px" }}>
-        <Seg value={reiter} onChange={setReiter}
-          options={[{ id: "ppugv", label: "Pflegepersonaluntergrenzen" }, { id: "ppprl", label: "PPP-RL Psychiatrie" }]} />
-      </div>
 
       {reiter === "ppprl" && (einheit
         ? <Therapieminuten sitz={sitz} akt={akt} einheit={einheit} />

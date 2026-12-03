@@ -230,3 +230,87 @@ describe("04 Übergabe", () => {
     expect(q).toContain("<UebergabeBesetzung b={b} />");
   });
 });
+
+/* Fünfter Auftrag (Abnahme W4): 33 Belastbarkeit — Krankheitswelle als dunkle Karte mit Großzahl, rotes Band
+   „KW nn hat keine Reserve.“ Nur vorhandene Daten: ausfallSzenario (5/10/20/30 %), belastbarkeit (schwächster Dienst). */
+describe("33 Belastbarkeit", () => {
+  const szen = [{ anteil: 0.05, neu: -4, betroffen: 2, haltbar: true, unter: 0, leer: 0 },
+    { anteil: 0.1, neu: 3, betroffen: 1, haltbar: false, unter: 2, leer: 1 },
+    { anteil: 0.2, neu: 0, betroffen: 5, haltbar: true, unter: 0, leer: 0 },
+    { anteil: 0.3, neu: 9, betroffen: 7, haltbar: false, unter: 4, leer: 2 }];
+
+  it("Krankheitswelle: Anteil, Großzahl mit Vorzeichen, Satz mit Betroffenen", () => {
+    expect(D.welleText(szen[0])).toEqual({ titel: "5 % fallen aus", gross: "−4",
+      text: "zusätzliche Regelverstöße gegenüber heute, betroffen wären 2 Personen." });
+    expect(D.welleText(szen[1]).gross).toBe("+3");
+    expect(D.welleText(szen[1]).text).toContain("betroffen wäre 1 Person.");
+    expect(D.welleText(szen[2]).gross).toBe("0");
+  });
+
+  it("Band nur bei einer Woche ohne Reserve: KW, schwächster Dienst, Tag zum Öffnen", () => {
+    const bl = [{ kw: 47, von: "2026-11-16", stufe: "robust", zeilen: [], schwaechste: null },
+      { kw: 48, von: "2026-11-23", stufe: "ohne Reserve", zeilen: [],
+        schwaechste: { da: { name: "Nachtdienst" }, min: 0, minTag: "2026-11-25", stufe: "ohne Reserve" } }];
+    expect(D.reserveBand(bl)).toEqual({ titel: "KW 48 hat keine Reserve.",
+      text: "Ein einziger Ausfall im Dienst „Nachtdienst“ reißt die Mindestbesetzung.", tag: "2026-11-25" });
+    expect(D.reserveBand([bl[0]])).toBe(null);
+    expect(D.reserveBand([{ ...bl[1], schwaechste: null }]).tag).toBe("2026-11-23");
+  });
+
+  it("Oberfläche: dunkle Karte mit Auswahl der vier Anteile; rotes Band mit „Im Plan ansehen“", () => {
+    const karte = renderToStaticMarkup(h(U3.WelleKarte, { szenarien: szen, wahl: 0.05, setWahl: () => {} }));
+    expect(karte).toContain("uv-k dunkel uv-welle");
+    expect(karte).toContain("−4");
+    for (const p of ["5 %", "10 %", "20 %", "30 %"]) expect(karte).toContain(p);
+    expect(text(h(U3.WelleKarte, { szenarien: szen, wahl: 0.1, setWahl: () => {} }))).toContain("reißt");
+    const band = renderToStaticMarkup(h(U3.ReserveBand, { band: D.reserveBand([{ kw: 48, von: "2026-11-23",
+      stufe: "ohne Reserve", schwaechste: null }]), oeffneTag: () => {} }));
+    expect(band).toContain("uv-band rot");
+    expect(band).toContain("Im Plan ansehen");
+  });
+
+  it("Ansicht: Band ersetzt das Hinweisband nur ohne Reserve; Welle als Karte, Fachlogik unverändert", () => {
+    const q = lies("src/ansichten/belastbarkeit.jsx");
+    expect(q).toContain("<ReserveBand band={band} oeffneTag={oeffneTag} />");
+    expect(q).toContain("<WelleKarte szenarien={szenarien} wahl={welle} setWahl={setWelle} />");
+    expect(q).toContain("[0.05, 0.1, 0.2, 0.3].map((a) => ausfallSzenario(m, a, 14))");
+    expect(q).toContain("<Hinweisband");
+  });
+});
+
+/* Fünfter Auftrag: Vergleich 30/31 mit synthetischen Werten (lokale Aufnahme, nicht demobestand).
+   Befund 31: Säulen ohne Höhe (.flaeche flex:1 hebt die feste Höhe in der Spalte auf) — gilt für jedes Saeulen-Diagramm. */
+describe("30 Untergrenzen, 31 Lenkzeiten", () => {
+  it("Säulenfläche behält ihre feste Höhe (flex:none), sonst fallen die Balken auf 3 px", async () => {
+    const { uebersichtStil } = await import("../src/komponenten/uebersichten-stil.js");
+    const css = uebersichtStil();
+    expect(css).toContain(".uv-saeule .flaeche{flex:none;");
+    expect(css).not.toMatch(/\.uv-saeule \.flaeche\{flex:1/);
+  });
+
+  it("Farbvariablen (--uv-warn, --uv-rot) gelten auch an Karten ohne .uv-Hülle (Lenkzeit-, Reservediagramm, Ringe)", async () => {
+    const { uebersichtStil } = await import("../src/komponenten/uebersichten-stil.js");
+    expect(uebersichtStil()).toContain(".uv, .uv-k, .uv-schichtring, .uv-ringzeile{--uv-ok:");
+  });
+
+  it("31: „Wonach gerechnet wird“ als Karte mit vier Regeln (Titel, Fundstelle), Hinweis zum Kontrollgerät bleibt", () => {
+    const html = renderToStaticMarkup(h(U3.RegelKarte, { titel: "Wonach gerechnet wird", regeln: U3.LENKZEIT_REGELN,
+      fuss: "Diese Ansicht ersetzt kein Kontrollgerät." }));
+    expect(html.match(/class="uv-regel"/g)).toHaveLength(4);
+    for (const t of ["Täglich 9 h, zweimal 10 h", "Art. 6 Abs. 1", "Nach 4,5 h: 45 Min. Pause", "teilbar in 15 + 30",
+      "11 h tägliche Ruhe", "dreimal 9 h erlaubt", "56 h je Woche, 90 h in zwei Wochen"]) expect(html).toContain(t);
+    expect(html).toContain("Diese Ansicht ersetzt kein Kontrollgerät.");
+    const q = lies("src/ansichten/lenkzeiten.jsx");
+    expect(q).toContain("<RegelKarte titel=\"Wonach gerechnet wird\" regeln={LENKZEIT_REGELN}");
+    expect(q).toContain("<LenkzeitDiagramm lage={lage} tage={tage} />");
+  });
+
+  it("30: Wahl PpUGV / PPP-RL im Seitenkopf wie die Referenz; Einheit und Bereich bleiben wählbar", () => {
+    const q = lies("src/ansichten/untergrenzen.jsx");
+    const kopf = q.slice(q.indexOf("<H1"), q.indexOf("</H1>"));
+    expect(kopf).toContain("<Seg value={reiter} onChange={setReiter}");
+    expect(kopf).toContain('{ id: "ppugv", label: "PpUGV" }, { id: "ppprl", label: "PPP-RL" }');
+    expect(q).toContain('label="Pflegesensitiver Bereich"');
+    expect(q).toContain("<UntergrenzenUebersicht");
+  });
+});

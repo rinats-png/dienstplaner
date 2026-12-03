@@ -232,3 +232,21 @@ export function folgeDienst(m, dienstId) {
   const i = reihe.findIndex((d) => d.id === dienstId);
   return i < 0 || reihe.length < 2 ? null : reihe[(i + 1) % reihe.length];
 }
+
+/* ---------------------------- 33 Belastbarkeit -------------------------- */
+/** Eine Durchrechnung aus ausfallSzenario als Karte: Anteil, Großzahl mit Vorzeichen, Satz mit Betroffenen. */
+export function welleText(s) {
+  const gross = s.neu === 0 ? "0" : `${s.neu < 0 ? "−" : "+"}${Math.abs(s.neu)}`;
+  const wer = s.betroffen === 1 ? "betroffen wäre 1 Person" : `betroffen wären ${s.betroffen} Personen`;
+  return { titel: `${Math.round(s.anteil * 100)} % fallen aus`, gross, text: `zusätzliche Regelverstöße gegenüber heute, ${wer}.` };
+}
+/** Erste Woche ohne Reserve aus belastbarkeit: Titel, schwächster Dienst, Tag zum Öffnen. Sonst null. */
+export function reserveBand(bl) {
+  const w = bl.find((x) => x.stufe === "ohne Reserve");
+  if (!w) return null;
+  const d = w.schwaechste;
+  return { titel: `KW ${w.kw} hat keine Reserve.`,
+    text: d ? `Ein einziger Ausfall im Dienst „${d.da.name}“ reißt die Mindestbesetzung.`
+      : "Ein einziger Ausfall reißt die Mindestbesetzung.",
+    tag: (d && d.minTag) || w.von };
+}
