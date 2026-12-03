@@ -362,6 +362,29 @@ describe("E7-W Schalter aus — Verhalten wie vor E7-W", () => {
       expect(await anmelden({ zugangscode: v.code })).toMatchObject(UNBEKANNT);
     } finally { process.env.CENTRIC_KONTOWIEDERHERSTELLUNG = "1"; }
   });
+  it("L4: Schalter mitten im Fall ausgeschaltet — Vertretungsfreigabe fällt weg, Frist 24 h", async () => {
+    const z = await betrieb({ weitere: 1 });
+    const v = await vertretungBereit(z.L[0]);
+    uhr(jetzt + 73 * H);
+    const m = await melden(z.T);
+    expect(m).toMatchObject({ status: 200, vertretung: true });
+    const eroeffnet = jetzt;
+    expect(await freigeben(v, m.fall, "t")).toMatchObject({ status: 200, stand: "teilfreigegeben" });
+    delete process.env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG;
+    try {
+      /* Die Vertretung ist aus (Code unbekannt); ihre Teilfreigabe zählt nicht mehr — die Leitung allein: teilfreigegeben. */
+      expect(await freigeben(v, m.fall, "t")).toMatchObject(UNBEKANNT);
+      const r = await freigeben(z.L[0], m.fall, "t");
+      expect(r).toMatchObject({ status: 200, stand: "teilfreigegeben" });
+      expect(r.freigabe).toBeUndefined();
+      /* Nach 24 h ist der Fall abgelaufen (nicht erst nach 48 h): der Träger kann einen neuen eröffnen. */
+      uhr(eroeffnet + 25 * H);
+      const neu = await melden(z.T);
+      expect(neu.status, neu.roh).toBe(200);
+      expect(neu.fall).not.toBe(m.fall);
+      expect(neu.vertretung).toBeUndefined();
+    } finally { process.env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG = "true"; }
+  });
   it("ein gewöhnlicher Fall mit Schalter aus: 24 h, kein Vermerk „vertretung“", async () => {
     const z = await betrieb({ weitere: 0 });
     delete process.env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG;

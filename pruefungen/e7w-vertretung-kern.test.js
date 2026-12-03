@@ -22,6 +22,11 @@ process.env.CENTRIC_PFEFFER = "pfeffer-e7w-kern-0123456789abcdef";
 const TMP = mkdtempSync(path.join(tmpdir(), "centric-e7w-kern-"));
 process.env.CENTRIC_DATEN = path.join(TMP, "daten");
 process.env.CENTRIC_ZUSTAND = path.join(TMP, "zustand");
+/* L4: Die Sonderregeln des Vertretungsfalls (48 h, 24-h-Wartefrist, nie „schriftlich") richten sich nach dem
+   Schalterstand im Moment der Prüfung — für die Tests unten ist er an; „Schalter aus" schaltet ihn gezielt ab. */
+const schalterAn = () => { process.env.CENTRIC_KONTOWIEDERHERSTELLUNG = "1"; process.env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG = "true"; };
+const schalterAus = () => { delete process.env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG; };
+schalterAn();
 
 const T0 = Date.UTC(2026, 10, 10, 8, 0, 0);
 const MIN = 60 * 1000;
@@ -227,6 +232,52 @@ describe("E7-W Kern: Vertretung bei zwei Leitungen und weitere Bremsen", () => {
     const r = await KW.fallAblehnen(s, { fall, freigebender: vertretung(1), grund: "nicht-veranlasst", ms: T0 + H,
       identitaetPassend: passt });
     expect(r).toMatchObject({ ok: false, grund: "rolle" });
+  });
+});
+
+describe("E7-W Kern L4: Schalter nach der Eröffnung ausgeschaltet — die gewöhnlichen Regeln gelten", () => {
+  const ohneSchalter = async (arbeit) => { schalterAus(); try { return await arbeit(); } finally { schalterAn(); } };
+  it("„schriftlich“ ist wieder möglich (Träger benachrichtigt, G-3 erfüllt)", async () => {
+    const s = speicher();
+    const r0 = await KW.fallEroeffnen(s, { traeger: TRAEGER, faktorKennung: "g:gen1:x", ms: T0, vertretung: true,
+      benachrichtigung: ["mail"] });
+    expect(r0.ok).toBe(true);
+    const { fall } = r0;
+    expect(await KW.fallZustellungVermerken(s, { traegerId: TRAEGER.id, fall, kanaele: ["mail"] })).toMatchObject({ ok: true });
+    /* Schalter an: im Vertretungsfall nie „schriftlich" — auch mit Benachrichtigung. */
+    expect(await freigeben(s, fall, leitung(1), T0 + H, { verfahren: "schriftlich", vertretung: mitLeitungen(1) }))
+      .toMatchObject({ ok: false, grund: "verfahren-vertretung" });
+    const r = await ohneSchalter(() => freigeben(s, fall, leitung(1), T0 + H, { verfahren: "schriftlich" }));
+    expect(r).toMatchObject({ ok: true, stand: "teilfreigegeben" });
+  });
+  it("keine 24-h-Wartefrist: zwei Leitungen geben sofort frei; Token endet spätestens nach 24 h", async () => {
+    const s = speicher();
+    const { fall } = await eroeffnet(s);
+    const r = await ohneSchalter(async () => {
+      expect(await freigeben(s, fall, leitung(1), T0 + H)).toMatchObject({ ok: true, stand: "teilfreigegeben" });
+      return freigeben(s, fall, leitung(2), T0 + 24 * H - 5 * MIN);
+    });
+    expect(r).toMatchObject({ ok: true, stand: "freigegeben" });
+    expect(r.bisMs).toBe(T0 + 24 * H);
+  });
+  it("Frist 24 h statt 48 h: nach 24 h abgelaufen, kein laufender Fall mehr", async () => {
+    const s = speicher();
+    const { fall } = await eroeffnet(s);
+    await ohneSchalter(async () => {
+      expect(await freigeben(s, fall, leitung(1), T0 + 30 * H)).toMatchObject({ ok: false, grund: "stand:abgelaufen" });
+      expect(await KW.laufenderFall(s, TRAEGER.id, T0 + 30 * H)).toBeFalsy();
+    });
+    /* Wieder an: der Fall ist schon als abgelaufen festgehalten (Endzustand) — er lebt nicht wieder auf. */
+    expect(await freigeben(s, fall, leitung(1), T0 + 31 * H)).toMatchObject({ ok: false });
+  });
+  it("Schalter mitten im Fall ausgeschaltet: die Vertretungsfreigabe fällt weg", async () => {
+    const s = speicher();
+    const { fall } = await eroeffnet(s);
+    expect(await freigeben(s, fall, vertretung(1), T0 + H, { vertretung: mitLeitungen(1) }))
+      .toMatchObject({ ok: true, stand: "teilfreigegeben" });
+    /* Aus: der Aufrufer übergibt keine Zählung (vertretung: null) — wie verlustAktion bei Schalter aus. */
+    const r = await ohneSchalter(() => freigeben(s, fall, leitung(1), T0 + 2 * H));
+    expect(r).toMatchObject({ ok: true, stand: "teilfreigegeben", verfallen: 1 });
   });
 });
 

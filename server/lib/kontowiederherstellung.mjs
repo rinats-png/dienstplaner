@@ -66,6 +66,7 @@ import { vorgang } from "./schreibhalt.mjs";
 import { faktorEpoche, WIEDERHERSTELLUNG_ALPHABET } from "./zweifaktor.mjs";
 import { verlustVermerken } from "./verlustbuch.mjs";
 import { VERTRETUNG_ROLLE } from "./rechte.mjs";
+import { kontowiederherstellungVertretungSchalter } from "./schalter.mjs";
 
 /** Ein Antrag ist höchstens so lange offen (ab Eröffnung). */
 export const ANTRAG_FRIST_MS = 24 * 60 * 60 * 1000;
@@ -95,6 +96,8 @@ export const AKTENZEICHEN_MUSTER = /^[A-Za-z0-9._/-]{1,40}$/;
    Nur wenn der Aufrufer `vertretung` übergibt (Schalter CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG, gelesen in
    kontowiederherstellung-vertretung.mjs) UND der Fall bei der Eröffnung als Vertretungsfall vermerkt wurde
    (`vertretung: true`). Sonst ist die Rolle `freigabe` ein „rolle"-Nein wie jede fremde Rolle — unverändert.
+   Die Sonderregeln des Vertretungsfalls (48 h, 24-h-Wartefrist, nie „schriftlich") gelten nur, solange der Schalter
+   im Moment der Prüfung an ist (L4, vertretungsregeln); ausgeschaltet gilt der Fall wie ein gewöhnlicher.
    -------------------------------------------------------------------------- */
 /** Die Rolle der hinterlegten Vertretung (rechte.mjs): öffnet nur den Verlustweg. */
 export { VERTRETUNG_ROLLE };
@@ -114,14 +117,24 @@ export function vertretungenErlaubt(n) {
   return Math.max(0, FREIGABEN_NOETIG - n);
 }
 const istVertretung = (w) => !!w && w.rolle === VERTRETUNG_ROLLE;
-/** Die Frist eines Falls: der Vertretungsfall 48 h, sonst 24 h. */
-const fristVon = (f) => (f && f.vertretung === true ? VERTRETUNG_ANTRAG_FRIST_MS : ANTRAG_FRIST_MS);
+/**
+ * L4 (Review E7-W, Entscheidung Koordination): Die Sonderregeln eines Vertretungsfalls (48 h, 24-h-Wartefrist, nie
+ * „schriftlich") richten sich nach dem Schalterstand im MOMENT DER PRÜFUNG, nicht nach dem bei der Eröffnung. Ist
+ * der Schalter aus (CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG nicht genau `true` oder der Verlustweg aus), gilt ein
+ * als Vertretungsfall eröffneter Fall wie ein gewöhnlicher — und Vertretungsfreigaben zählen nicht (vertretungImFall).
+ * Bei jedem Aufruf gelesen.
+ * @param {any} f
+ */
+const vertretungsregeln = (f) => !!f && f.vertretung === true && kontowiederherstellungVertretungSchalter()
+  && String(process.env.CENTRIC_KONTOWIEDERHERSTELLUNG || "").trim() === "1";
+/** Die Frist eines Falls: der Vertretungsfall 48 h (nur bei Schalter an, L4), sonst 24 h. */
+const fristVon = (f) => (vertretungsregeln(f) ? VERTRETUNG_ANTRAG_FRIST_MS : ANTRAG_FRIST_MS);
 /** Wurde die Benennung (ms) vor der Eröffnung wirksam? Unbekannt: nein (fail-closed). */
 const benennungVorEroeffnung = (wirksamAbMs, f) =>
   Number.isFinite(wirksamAbMs) && Number.isFinite(f && f.eroeffnetMs) && wirksamAbMs < f.eroeffnetMs;
 /** Zählt die Rolle `freigabe` in diesem Fall? Nur mit übergebener Zählung UND im Vertretungsfall. */
 const vertretungImFall = (vertretung, f) => !!(vertretung && typeof vertretung.leitungen === "function"
-  && f && f.vertretung === true);
+  && vertretungsregeln(f));
 
 /** Zustände, die noch etwas bewirken können. */
 const LAUFEND = Object.freeze(["offen", "teilfreigegeben", "freigegeben"]);
@@ -413,7 +426,7 @@ export async function fallFreigeben(store, { fall, freigebender, verfahren, akte
     if (istVertretung(freigebender) && !benennungVorEroeffnung(freigebender.vertretungWirksamAbMs, f))
       return { ok: false, grund: "benennung-nach-eroeffnung" };
     /* E7-W: Im Vertretungsfall nur „persönlich" oder „Rückruf", nie „schriftlich" — für alle Freigebenden. */
-    if (f.vertretung === true && verfahren === "schriftlich") return { ok: false, grund: "verfahren-vertretung" };
+    if (vertretungsregeln(f) && verfahren === "schriftlich") return { ok: false, grund: "verfahren-vertretung" };
     /* G-3 (Entscheidung Koordination 2026-12-03, E7-GRENZWERTE-VORLAGE): Konnte der Träger von der Eröffnung NICHT
        benachrichtigt werden (oder ist es unbekannt — Fall ohne Vermerk), zählt nur eine Identitätsprüfung persönlich
        oder per Rückruf; „schriftlich" ist dann am leichtesten zu täuschen und wird abgewiesen (fail-closed). Geprüft
@@ -451,7 +464,7 @@ export async function fallFreigeben(store, { fall, freigebender, verfahren, akte
     const freigaben = [...bleiben, neu];
     /* E7-W: Ein Vertretungsfall wird frühestens 24 h nach der Eröffnung freigegeben — die zweite Freigabe davor wird
        abgewiesen, nichts geschrieben (eine Teilfreigabe davor ist erlaubt; sie bewirkt nichts). */
-    if (f.vertretung === true && freigaben.length >= FREIGABEN_NOETIG && ms < f.eroeffnetMs + VERTRETUNG_WARTEFRIST_MS)
+    if (vertretungsregeln(f) && freigaben.length >= FREIGABEN_NOETIG && ms < f.eroeffnetMs + VERTRETUNG_WARTEFRIST_MS)
       return { ok: false, grund: "wartefrist", abMs: f.eroeffnetMs + VERTRETUNG_WARTEFRIST_MS };
     if (freigaben.length < FREIGABEN_NOETIG) {
       await store.setJSON(FALL(f.fall), { ...f, stand: "teilfreigegeben", freigaben, token: null });
