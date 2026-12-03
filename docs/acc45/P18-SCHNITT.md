@@ -334,9 +334,14 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   `sofortOderKlassisch(k, "einsprung", …)`. Im aktivierten Betrieb mit Version: eine Zelle an POST /api/plan-sofort, danach
   Einsprung und Änderungsprotokoll wie bisher, ohne eigene `planGeaendert` (Server, „sofort wirksam“). Der Meldetext nennt den
   Stand vor dem Senden („eingeteilt“/„umgeteilt“). Bereits eingeteilt, unbekannte Person, Sperre im Client, abwesend ohne
-  Aufheben, vorgestern: bisheriger Weg mit seinen Texten. Abwesend mit „Abwesenheit aufheben“: erst aufheben und speichern,
-  dann einteilen (wie die Vergabe). Aufrufer (ersatzliste.jsx, schnellbesetzung.jsx) nutzen das Ergebnis nicht; App.jsx
+  Aufheben, vorgestern: bisheriger Weg mit seinen Texten. Abwesend mit „Abwesenheit aufheben“: siehe L-8. Aufrufer (ersatzliste.jsx, schnellbesetzung.jsx) nutzen das Ergebnis nicht; App.jsx
   braucht keine Änderung. Pins in warnen.test.js und review-wp10.test.js nachgezogen. Acht Mutationen rot.
+- **Nacharbeit L-8 (Review W10, Koordinator 2026-12-03):** Mit „Abwesenheit aufheben“ lief Einsprung bzw. Vergabe auf dem
+  Sofortweg ins Leere (nur ein Hinweis, kein `antragEntschieden`). Jetzt führt die Aktion beides selbst aus: 1. die
+  Abwesenheit für den Tag samt `antragEntschieden` („<Art> am <Tag> aufgehoben“) per PUT aufheben und auf das Speichern
+  warten (Muster nachSpeichernNachladen); scheitert das Speichern: Hinweis, nichts gesendet. 2. Sofortweg auf dem neuen Stand
+  (kein Sofortweg mehr nötig/möglich: bisheriger Weg). 3. Scheitert er: „Abwesenheit aufgehoben, Einteilung nicht
+  gespeichert: <Grund>“. Gilt für einsprungPlan und vergabePlan; acht Mutationen rot.
 - **Nacharbeit L-7 (Review W10, Koordinator 2026-12-03):** Ein Umweg in drei Schritten (Dienstart per PUT kürzen, dann eine
   Sofortänderung, dann ein PUT auf die laufende Nacht) übernahm die gekürzte Dienstzeit in die neue Version, und die
   PUT-Sperre fiel. `dienstzeitenFuerVersion(m, vorVersion)` (entwurfsmodell.mjs) führt beim Anlegen einer Version je Kennung

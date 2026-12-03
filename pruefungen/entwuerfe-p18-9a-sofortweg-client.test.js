@@ -11,8 +11,11 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
-const SPM = { planSofortSenden: vi.fn() };
-vi.mock("../src/speicher.js", async (original) => ({ ...(await original()), planSofortSenden: (...a) => SPM.planSofortSenden(...a) }));
+/* Speichern (L-8): `offen` setzt jedes mUpd, schreibenAbschliessen schreibt (oder scheitert mit `gescheitert`). */
+const SPM = { planSofortSenden: vi.fn(), offen: false, gescheitert: null,
+  schreibenAbschliessen: vi.fn(async () => { if (!SPM.gescheitert) SPM.offen = false; }) };
+vi.mock("../src/speicher.js", async (original) => ({ ...(await original()), planSofortSenden: (...a) => SPM.planSofortSenden(...a),
+  schreibenAusstehend: () => SPM.offen, schreibenAbschliessen: (...a) => SPM.schreibenAbschliessen(...a), ausstehend: () => SPM.gescheitert }));
 
 const WURZEL = path.join(import.meta.dirname, "..");
 const YM = "2099-05";
@@ -27,7 +30,7 @@ beforeAll(async () => {
   ({ aktionenAusschreibung: S } = await import("../src/app/aktionen/ausschreibung.js"));
 });
 afterAll(() => { vi.useRealTimers(); });
-beforeEach(() => { SPM.planSofortSenden.mockReset(); });
+beforeEach(() => { SPM.planSofortSenden.mockReset(); SPM.schreibenAbschliessen.mockClear(); SPM.offen = false; SPM.gescheitert = null; });
 
 const person = (id, rolle = "mitarbeiter") => ({ id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: "e1",
   eintritt: "2020-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
@@ -48,7 +51,7 @@ function betrieb({ markiert = true, stand = 3, extra = {} } = {}) {
 function kontext(m) {
   const k = { ref: { current: { mandanten: [m], session: { mandantId: "m1" } } }, melde: vi.fn(), wer: () => "Vp1 Np1",
     sitz: { person: { id: "p1", rolle: "planer", bereich: "ALLE" }, rolle: "planer", mandant: {} },
-    mUpd: vi.fn((fn) => { const s = k.ref.current; k.ref.current = { ...s, mandanten: s.mandanten.map((x) => (x.id === "m1" ? fn(x) : x)) }; }),
+    mUpd: vi.fn((fn) => { SPM.offen = true; const s = k.ref.current; k.ref.current = { ...s, mandanten: s.mandanten.map((x) => (x.id === "m1" ? fn(x) : x)) }; }),
     serverstandNachladen: vi.fn(async (spiegeln) => { k.ref.current = spiegeln(k.ref.current); }) };
   return k;
 }
@@ -197,13 +200,21 @@ describe("P18-9a Vergabe über den Sofortweg", () => {
     expect(k.melde).toHaveBeenCalledWith("Vb1 Nb1 eingeteilt.");
   });
 
-  it("abwesend mit „Abwesenheit aufheben“: erst die Abwesenheit, dann vergeben — nichts gesendet", async () => {
+  it("L-8 Pflicht-Mutation: abwesend mit „Abwesenheit aufheben“ — erst aufheben (mit antragEntschieden) und speichern, dann vergeben", async () => {
     const k = kontext(betrieb({ extra: { abwesenheiten: [{ id: "abw1", personId: "b1", von: "2099-05-16", bis: "2099-05-16", art: "urlaub" }] } }));
+    SPM.planSofortSenden.mockResolvedValue(ok());
     const klassisch = vi.fn();
     await W.sofortOderKlassisch(k, "vergabe", { asId: "as1", personId: "b1", best: { abwesenheitAufheben: true } }, klassisch, true);
-    expect(SPM.planSofortSenden).not.toHaveBeenCalled();
     expect(klassisch).not.toHaveBeenCalled();
-    expect(k.melde.mock.calls[0][0]).toMatch(/Abwesenheit/);
+    expect(SPM.schreibenAbschliessen.mock.invocationCallOrder[0]).toBeLessThan(SPM.planSofortSenden.mock.invocationCallOrder[0]);
+    expect(SPM.planSofortSenden).toHaveBeenCalledWith({ ym: YM, basisVersion: 3, zellen: [{ person: "b1", tag: "2099-05-16", wert: "F" }] });
+    const m = mand(k);
+    expect(m.abwesenheiten).toEqual([]);
+    const aufgehoben = m.nachrichten.filter((n) => n.personId === "b1" && n.art === "antragEntschieden");
+    expect(aufgehoben).toHaveLength(1);
+    expect(aufgehoben[0].titel).toMatch(/am .*16\.05\..* aufgehoben/);
+    expect(m.ausschreibungen[0]).toMatchObject({ status: "vergeben", vergebenAn: "b1" });
+    expect(k.melde.mock.calls.at(-1)[0]).toBe("Vb1 Nb1 eingeteilt.");
   });
 });
 
@@ -250,19 +261,58 @@ describe("P18-9b-1 Einsprung über den Sofortweg", () => {
     expect(klassisch).toHaveBeenCalledTimes(1);
     expect(SPM.planSofortSenden).not.toHaveBeenCalled();
   });
-  it("abwesend ohne Aufheben: der bisherige Weg; mit „Abwesenheit aufheben“: erst aufheben und speichern — nichts gesendet", async () => {
-    const abw = { abwesenheiten: [{ id: "abw2", personId: "c1", von: "2099-05-16", bis: "2099-05-16", art: "urlaub" }] };
-    const k0 = kontext(betrieb({ extra: abw }));
+  const ABW = { abwesenheiten: [{ id: "abw2", personId: "c1", von: "2099-05-15", bis: "2099-05-17", art: "krank" }] };
+  const EIN = { pid: "c1", d: "2099-05-16", dienstId: "F", best: { abwesenheitAufheben: true } };
+  it("abwesend ohne Aufheben: der bisherige Weg (er meldet es)", async () => {
+    const k0 = kontext(betrieb({ extra: ABW }));
     const kl0 = vi.fn();
-    await W.sofortOderKlassisch(k0, "einsprung", { pid: "c1", d: "2099-05-16", dienstId: "F", best: null }, kl0, true);
+    await W.sofortOderKlassisch(k0, "einsprung", { ...EIN, best: null }, kl0, true);
     expect(kl0).toHaveBeenCalledTimes(1);
-    const k = kontext(betrieb({ extra: abw }));
-    const klassisch = vi.fn();
-    await W.sofortOderKlassisch(k, "einsprung", { pid: "c1", d: "2099-05-16", dienstId: "F", best: { abwesenheitAufheben: true } }, klassisch, true);
     expect(SPM.planSofortSenden).not.toHaveBeenCalled();
+  });
+  it("L-8 Pflicht-Mutation: mit „Abwesenheit aufheben“ erst aufheben (antragEntschieden) und das Speichern abwarten, dann der Sofortweg", async () => {
+    const k = kontext(betrieb({ extra: ABW }));
+    SPM.planSofortSenden.mockResolvedValue(ok());
+    const klassisch = vi.fn();
+    await W.sofortOderKlassisch(k, "einsprung", EIN, klassisch, true);
     expect(klassisch).not.toHaveBeenCalled();
-    expect(k.mUpd).not.toHaveBeenCalled();
-    expect(k.melde.mock.calls[0][0]).toMatch(/Abwesenheit/);
+    expect(SPM.schreibenAbschliessen).toHaveBeenCalledTimes(1);
+    expect(SPM.schreibenAbschliessen.mock.invocationCallOrder[0]).toBeLessThan(SPM.planSofortSenden.mock.invocationCallOrder[0]);
+    expect(SPM.planSofortSenden).toHaveBeenCalledWith({ ym: YM, basisVersion: 3, zellen: [{ person: "c1", tag: "2099-05-16", wert: "F" }] });
+    const m = mand(k);
+    /* Nur der Tag ist aufgehoben, der übrige Zeitraum bleibt. */
+    expect(m.abwesenheiten.map((a) => [a.von, a.bis])).toEqual([["2099-05-15", "2099-05-15"], ["2099-05-17", "2099-05-17"]]);
+    const n = m.nachrichten.filter((x) => x.personId === "c1" && x.art === "antragEntschieden");
+    expect(n).toHaveLength(1);
+    expect(n[0].titel).toMatch(/^Krank.* am .*16\.05\..* aufgehoben$/);
+    expect(m.nachrichten.some((x) => x.art === "planGeaendert")).toBe(false);   // die schickt der Server
+    expect(m.einspruenge[0]).toMatchObject({ personId: "c1", datum: "2099-05-16", dienstId: "F" });
+    expect(k.melde.mock.calls.at(-1)[0]).toMatch(/eingeteilt\.$/);
+  });
+  it("L-8: scheitert der Sofortweg, ausdrücklich „Abwesenheit aufgehoben, Einteilung nicht gespeichert: <Grund>“", async () => {
+    const k = kontext(betrieb({ extra: ABW }));
+    SPM.planSofortSenden.mockResolvedValue({ status: 409, daten: { ok: false, code: "befund-sperrt", text: "Ruhezeit." } });
+    await W.sofortOderKlassisch(k, "einsprung", EIN, vi.fn(), true);
+    expect(k.melde.mock.calls.at(-1)[0]).toBe("Abwesenheit aufgehoben, Einteilung nicht gespeichert: Nicht möglich: Ruhezeit.");
+    expect(mand(k).einspruenge).toBeUndefined();
+    const k2 = kontext(betrieb({ extra: ABW }));
+    SPM.planSofortSenden.mockRejectedValue(new Error("netz"));
+    await W.sofortOderKlassisch(k2, "einsprung", EIN, vi.fn(), true);
+    expect(k2.melde.mock.calls.at(-1)[0]).toMatch(/^Abwesenheit aufgehoben, Einteilung nicht gespeichert: Ausgang unklar/);
+  });
+  it("L-8: nach dem Aufheben rechnet der Sofortweg auf dem neuen Stand (geplanter Dienst wieder sichtbar: „umgeteilt“)", async () => {
+    const k = kontext(betrieb({ extra: { abwesenheiten: [{ id: "abw3", personId: "a1", von: "2099-05-14", bis: "2099-05-14", art: "urlaub" }] } }));
+    SPM.planSofortSenden.mockResolvedValue(ok());
+    await W.sofortOderKlassisch(k, "einsprung", { pid: "a1", d: "2099-05-14", dienstId: "S", best: { abwesenheitAufheben: true } }, vi.fn(), true);
+    expect(SPM.planSofortSenden).toHaveBeenCalledWith({ ym: YM, basisVersion: 3, zellen: [{ person: "a1", tag: "2099-05-14", wert: "S" }] });
+    expect(k.melde.mock.calls.at(-1)[0]).toMatch(/umgeteilt\.$/);
+  });
+  it("L-8: scheitert schon das Speichern der Aufhebung, wird nichts gesendet und das gemeldet", async () => {
+    const k = kontext(betrieb({ extra: ABW }));
+    SPM.gescheitert = { lage: { art: "netz" } };
+    await W.sofortOderKlassisch(k, "einsprung", EIN, vi.fn(), true);
+    expect(SPM.planSofortSenden).not.toHaveBeenCalled();
+    expect(k.melde.mock.calls.at(-1)[0]).toMatch(/Aufhebung der Abwesenheit ist nicht gespeichert/);
   });
 });
 

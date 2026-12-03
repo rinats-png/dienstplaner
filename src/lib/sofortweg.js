@@ -13,7 +13,7 @@
    ========================================================================== */
 import { ENTWURFSMODELL_AN, betriebMarkiert } from "../../server/lib/entwurfsmodell.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
-import { schutzSperre, personTag, abwesenheitAm, bestaetigungVermerken, anBereichErlaubt, vorlauf } from "./fachlogik.js";
+import { schutzSperre, personTag, abwesenheitAm, abwesenheitTagAufheben, abwArt, bestaetigungVermerken, anBereichErlaubt, vorlauf } from "./fachlogik.js";
 import { baueMitteilung } from "./zustellung.js";
 import { fKurz } from "./datum.js";
 import { uid } from "./format.js";
@@ -65,9 +65,8 @@ function vergabePlan(m, { asId, personId, best }) {
   if (abwesenheitAm(m, personId, a.datum)) {
     if (!(best && best.abwesenheitAufheben)) return null;
     /* Die Abwesenheit geht über den PUT, die Einteilung über den Sofortweg — nicht in einem Zug (die Fachprüfung des
-       Sofortwegs sähe die Abwesenheit noch). Erst aufheben und speichern, dann vergeben. */
-    return { zellen: [{ person: personId, tag: a.datum, wert: a.dienstId }], abwesend: `${p.vorname} ${p.nachname} ist am ${fKurz(a.datum)} abwesend. Erst die Abwesenheit für diesen Tag aufheben `
-      + "und speichern, dann vergeben." };
+       Sofortwegs sähe die Abwesenheit noch). L-8: erst aufheben und speichern, dann vergeben (erstAufheben). */
+    return { zellen: [{ person: personId, tag: a.datum, wert: a.dienstId }], aufheben: { personId, tag: a.datum, dienst: da ? da.name : a.dienstId } };
   }
   return { zellen: [{ person: personId, tag: a.datum, wert: a.dienstId }], aktion: "ausschreibung", text: "Offene Schicht vergeben" };
 }
@@ -80,9 +79,8 @@ function einsprungPlan(m, { pid, d, dienstId, best }) {
   const abw = abwesenheitAm(m, pid, d);
   if (abw) {
     if (!(best && best.abwesenheitAufheben)) return null;
-    /* Wie bei der Vergabe: erst die Abwesenheit aufheben und speichern (PUT), dann einteilen (Sofortweg). */
-    return { zellen: [{ person: pid, tag: d, wert: dienstId }], abwesend: `${p.vorname} ${p.nachname} ist am ${fKurz(d)} abwesend. Erst die Abwesenheit für diesen Tag aufheben `
-      + "und speichern, dann einteilen." };
+    /* Wie bei der Vergabe: erst die Abwesenheit aufheben und speichern (PUT), dann einteilen (Sofortweg, L-8). */
+    return { zellen: [{ person: pid, tag: d, wert: dienstId }], aufheben: { personId: pid, tag: d, dienst: da ? da.name : dienstId } };
   }
   const vorher = personTag(m, p, d).dienstId;
   if (vorher === dienstId) return null;
@@ -143,6 +141,17 @@ const TEXTE = {
   "keine-aenderung": () => "Am Plan ändert sich dadurch nichts.",
   "pruefung-zu-lang": () => "Die Prüfung dauert gerade zu lange. Bitte gleich noch einmal.",
 };
+/* L-8 (Review W10): Die Abwesenheit für den Tag aufheben, mit der Nachricht an die Person wie im bisherigen Weg. */
+function abwesenheitAufgehoben(m, { personId, tag, dienst }) {
+  const abw = abwesenheitAm(m, personId, tag);
+  if (!abw) return m;
+  const r = abwesenheitTagAufheben(m, personId, tag);
+  const n = baueMitteilung(m, personId, "antragEntschieden", `${abwArt(abw.art).label} am ${fKurz(tag)} aufgehoben`,
+    `Die Planung teilt dich für ${dienst} ein. Der übrige Zeitraum bleibt bestehen.`, "meine");
+  return { ...m, abwesenheiten: r.abwesenheiten, nachrichten: [n, ...(m.nachrichten || [])].filter(Boolean).slice(0, 400) };
+}
+const AUFGEHOBEN = "Abwesenheit aufgehoben, Einteilung nicht gespeichert: ";
+const NICHT_AUFGEHOBEN = "Die Aufhebung der Abwesenheit ist nicht gespeichert — eingeteilt wurde nicht. Bitte nach dem Speichern erneut versuchen.";
 const UNKLAR = "Ausgang unklar: Möglicherweise wurde gespeichert. Der Stand ist neu geladen — bitte prüfen, bevor du es erneut versuchst.";
 
 /**
@@ -153,27 +162,54 @@ const UNKLAR = "Ausgang unklar: Möglicherweise wurde gespeichert. Der Stand ist
  */
 export function sofortOderKlassisch(k, art, args, klassisch, an = ENTWURFSMODELL_AN) {
   if (an !== true) return klassisch();
-  const s = k.ref.current;
-  const m = s && Array.isArray(s.mandanten) ? s.mandanten.find((x) => x.id === s.session.mandantId) : null;
+  const m = betriebDer(k);
   if (!m) return klassisch();
-  const plan = art === "tausch" ? tauschPlan(m, args) : art === "vergabe" ? vergabePlan(m, args) : art === "einsprung" ? einsprungPlan(m, args) : null;
+  const plan = planFuer(art, m, args);
   if (!plan) return klassisch();
   const weg = sofortwegFuer(m, plan.zellen, new Date(), an);
   if (!weg) return klassisch();
-  if (plan.abwesend) { k.melde(plan.abwesend); return Promise.resolve(); }
+  if (plan.aufheben) return erstAufheben(k, art, args, plan, klassisch, an);
+  return sendenFuer(k, m, art, args, plan, weg, klassisch, "");
+}
+
+const betriebDer = (k) => {
+  const s = k.ref.current;
+  return s && Array.isArray(s.mandanten) ? s.mandanten.find((x) => x.id === s.session.mandantId) || null : null;
+};
+const planFuer = (art, m, args) => (art === "tausch" ? tauschPlan(m, args) : art === "vergabe" ? vergabePlan(m, args)
+  : art === "einsprung" ? einsprungPlan(m, args) : null);
+
+function sendenFuer(k, m, art, args, plan, weg, klassisch, vorsatz) {
   const vermerkt = bestaetigungVermerken(m, args.best, k.wer(), plan.aktion);
   const bekannt = new Set((m.bestaetigungen || []).map((e) => e && e.id));
   const neue = (vermerkt.bestaetigungen || []).filter((e) => e && !bekannt.has(e.id));
   return senden(k, m.id, { ...weg, zellen: plan.zellen, ...(neue.length ? { bestaetigungen: neue } : {}) },
-    () => (art === "tausch" ? tauschDanach(k, args) : art === "vergabe" ? vergabeDanach(k, args) : einsprungDanach(k, args, plan)), klassisch);
+    () => (art === "tausch" ? tauschDanach(k, args) : art === "vergabe" ? vergabeDanach(k, args) : einsprungDanach(k, args, plan)),
+    klassisch, vorsatz);
 }
 
-async function senden(k, mandantId, rumpf, danach, klassisch) {
+/* L-8 (Review W10): „Abwesenheit aufheben“ bestätigt — 1. die Abwesenheit samt antragEntschieden über den PUT aufheben und
+   auf das Speichern warten (wie nachSpeichernNachladen: bis der Speicher-Effekt den Auftrag übergeben hat, höchstens ~2 s),
+   2. dann der Sofortweg auf dem neuen Stand, 3. scheitert er: ausdrücklich „Abwesenheit aufgehoben, Einteilung nicht
+   gespeichert: <Grund>“. Ist danach kein Sofortweg mehr nötig oder möglich, der bisherige Weg. */
+async function erstAufheben(k, art, args, plan, klassisch, an) {
+  k.mUpd((m) => abwesenheitAufgehoben(m, plan.aufheben), "Abwesenheit aufgehoben");
+  for (let i = 0; i < 40 && !SP.schreibenAusstehend(); i++) await new Promise((ok) => setTimeout(ok, 50));
+  await SP.schreibenAbschliessen();
+  if (SP.schreibenAusstehend() || SP.ausstehend()) { k.melde(NICHT_AUFGEHOBEN); return; }
+  const m2 = betriebDer(k);
+  const plan2 = m2 ? planFuer(art, m2, args) : null;
+  const weg2 = plan2 && !plan2.aufheben ? sofortwegFuer(m2, plan2.zellen, new Date(), an) : null;
+  if (!weg2) { klassisch(); return; }
+  await sendenFuer(k, m2, art, args, plan2, weg2, klassisch, AUFGEHOBEN);
+}
+
+async function senden(k, mandantId, rumpf, danach, klassisch, vorsatz = "") {
   let r;
   try { r = await SP.planSofortSenden(rumpf); }
   catch {
     await k.serverstandNachladen((s) => s);
-    k.melde(UNKLAR);
+    k.melde(vorsatz + UNKLAR);
     return;
   }
   const d = r && istObjekt(r.daten) ? r.daten : {};
@@ -191,8 +227,8 @@ async function senden(k, mandantId, rumpf, danach, klassisch) {
     return;
   }
   if (r.status === 409 && (d.code === "keine-version" || d.code === "vergangen")) { klassisch(); return; }
-  if (d.neuAnmelden === true) { k.melde(String(d.text || d.fehler || "Bitte neu anmelden.")); return; }
+  if (d.neuAnmelden === true) { k.melde(vorsatz + String(d.text || d.fehler || "Bitte neu anmelden.")); return; }
   if (d.code === "veroeffentlichung-geaendert") await k.serverstandNachladen((s) => s);
   const t = TEXTE[d.code];
-  k.melde(t ? t(d) : String(d.text || d.fehler || "Die Änderung wurde nicht gespeichert."));
+  k.melde(vorsatz + (t ? t(d) : String(d.text || d.fehler || "Die Änderung wurde nicht gespeichert.")));
 }
