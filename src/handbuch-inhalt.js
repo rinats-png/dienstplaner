@@ -434,6 +434,66 @@ export const HANDBUCH = [
     ],
   },
 
+  /* ------------------------------------------------------------------
+     W7-7: Branchenmodule — nur Aussagen aus docs/handbuch, gegen den Code geprüft (W7-4) und in
+     pruefungen/modul-hilfetexte.test.js an die Konstanten gebunden. Erscheint, sobald ein Paket mit Modulen gebucht ist. */
+  {
+    id: "branchenmodule", titel: "Branchenmodule", dauer: "10 Minuten",
+    merkmale: ["posten", "wachbuch", "objektbericht", "bereichsplan", "pflegequal", "bereitschaftsdienst", "geteilterdienst",
+      "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle"],
+    einleitung: "Was die Module der gebuchten Branchenpakete tun, wer sie ein- und ausschaltet und wer darin arbeitet.",
+    abschnitte: [
+      {
+        titel: "Einschalten und ausschalten",
+        text: "Die Module der gebuchten Pakete stehen unter „Verwaltung“ → „Betrieb“ im Abschnitt „Branchenmodule“. Jedes ist zunächst aus.",
+        schritte: [
+          "Ein- und ausschalten kann nur die Organisationsleitung. Die Planung sieht den Stand, schaltet aber nicht.",
+          "Wachbuch und Objektbericht sind mitbestimmungsrelevant (§ 87 Abs. 1 Nr. 6 BetrVG). Beide lassen sich nur mit einer dokumentierten Grundlage, etwa einer Betriebsvereinbarung, und einer Bestätigung einschalten.",
+          "Der Objektbericht wirkt nur zusammen mit „Objektbezogene Posten“, die Maschinenqualifikationen nur zusammen mit der Anlagenbindung.",
+          "Wann und von wem geschaltet und bestätigt wurde, setzt der Server und hält es im Modulprotokoll fest.",
+        ],
+        merke: "Die Bestätigung dokumentiert nur, dass die Voraussetzungen geklärt sind, und ersetzt keine Mitbestimmung des Betriebsrats und keine Betriebsvereinbarung.",
+      },
+      {
+        titel: "Nach dem Ausschalten und Datenschutz",
+        text: "Nach dem Ausschalten bleiben die Daten eines Moduls erhalten, sind nur lesbar und wirken nicht mehr auf Planung und Prüfungen.",
+        schritte: [
+          "Mit dem Recht „Daten exportieren“ lassen sich die Daten als JSON-Datei herunterladen.",
+          "Der Löschlauf löscht Moduldaten mit Personenbezug erst nach einer geprüften Aufbewahrungsregel, Wachbuch und Objektbericht vorerst gar nicht.",
+          "Anträge nach Art. 16, 17 oder 18 DSGVO bearbeitet die Leitung beim ausgeschalteten Modul über den Ausnahmeweg: genau die ausgewählten Datensätze, Grund als Kategorie, Aktenzeichen ohne Namen, mit Bestätigungsschritt.",
+        ],
+        merke: "Der Ausnahmeweg wird ohne Personenbezug protokolliert und bleibt auch nach dem Zurückspielen einer Sicherung wirksam.",
+      },
+      {
+        titel: "Arbeiten in den Modulen",
+        text: "Wer was darf, entscheidet der Server; die Oberfläche zeigt nur, was die Rolle bedienen kann.",
+        schritte: [
+          "Planung: Objekte und Posten samt Einteilung, Zuordnung zu Bereichen und deren Pflege, Einteilung in Bereitschaft und Funktionsdienste, Anlagen, Maschinenkompetenzen, zweiter Abschnitt geteilter Dienste, Objektbericht.",
+          "Nur die Leitung pflegt Bereitschaftsstufen, Funktionsbereiche, Pflegeniveaus und Rotationen.",
+          "Schichtverantwortung: unter „Heute“ → „Branchenmodule“ Personen der eigenen Einheit den Bereichen der Einheit zuordnen. Die Bereiche selbst pflegen Leitung und Planung. Das Wachbuch der eigenen Einheit liest sie nur.",
+        ],
+      },
+      {
+        titel: "Wachbuch für Beschäftigte",
+        text: "Unter „Heute“ → „Branchenmodule“, am Telefon unter „Mehr“, stehen die eigenen Einträge.",
+        schritte: [
+          "Eintragen geht für heute oder gestern, wenn du an dem Tag auf einem Posten eingeteilt bist, und nur für die Objekte dieser Posten.",
+          "Ein gespeicherter Eintrag lässt sich nicht ändern. Eine Korrektur trägst du als neuen Eintrag ein.",
+          "Andere Personen nur nennen, soweit es für den Vorfall nötig ist.",
+        ],
+      },
+      {
+        titel: "Für den Betriebsrat",
+        text: "Unter „Prüfung“ → „Branchenmodule“ steht, was der Betriebsrat für die Mitbestimmung bei technischen Einrichtungen braucht. Die Ansicht ist nur lesen.",
+        schritte: [
+          "Je Modul der gebuchten Pakete: der Stand, wann und von wem geschaltet wurde, und die Bestätigung der Mitbestimmung mit ihrer Grundlage.",
+          "Das Modulprotokoll, die neuesten Einträge zuerst.",
+          "Grund und Aktenzeichen eines Datenschutz-Ausnahmewegs stehen dort nicht, nur Art und Anzahl der Datensätze.",
+        ],
+      },
+    ],
+  },
+
   /* ------------------------------------------------------------------ */
   {
     id: "import", titel: "Import von Personal- und Schichtdaten", dauer: "10 Minuten",

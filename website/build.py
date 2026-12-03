@@ -209,7 +209,8 @@ ROLLEN = [
     ("Planer", "PL", "Plant, ändert Schichtfolgen und Dienstarten, genehmigt Anträge."),
     ("Sub-Planer", "SP", "Ändert Einsätze nur in der eigenen Einheit und genehmigt dort Anträge."),
     ("Mitarbeiter", "MA", "Sieht den eigenen Plan, stellt Urlaubsanträge und Tauschanfragen."),
-    ("Betriebsrat", "BR", "Rein lesender Prüfzugang auf Pläne und Protokoll."),
+    ("Betriebsrat", "BR", "Rein lesender Prüfzugang: Pläne, Personalliste, Nachweise und die "
+                           "Mitbestimmungsangaben der Module."),
 ]
 
 # Rotationsmuster für die Grafiken — 24 Tage, sechs Gruppen, Versatz vier
@@ -879,8 +880,8 @@ seiten["funktionen.html"] = dict(
       Dienst, nicht je Schicht</span></div>
     <div><strong>Abgelaufener Nachweis</strong><span>Warnung vor und nach Ablauf, mit
       Bestätigungsprotokoll</span></div>
-    <div><strong>Dienst trotz Abwesenheit</strong><span>Wird abgelehnt statt stillschweigend
-      angenommen</span></div>
+    <div><strong>Dienst trotz Abwesenheit</strong><span>Wird gemeldet und nur mit ausdrücklicher
+      Bestätigung eingetragen, nie stillschweigend</span></div>
   </div>
 </div>''', "sect-hell")}
 
@@ -931,8 +932,8 @@ seiten["funktionen.html"] = dict(
 <tbody>{"".join(f"<tr><td><strong>{n}</strong></td><td><span class='kurz'>{k}</span></td>"
                 f"<td>{t}</td></tr>" for n, k, t in ROLLEN)}</tbody>
 </table></div>
-<p class="klein">Der Zugang für den Betriebsrat ist rein lesend — Pläne und Protokoll,
-keine Bearbeitung.</p>''', "", "rollen")}
+<p class="klein">Der Zugang für den Betriebsrat ist rein lesend — Pläne, zu den Modulen
+Aktivierungsstand, Mitbestimmungsbestätigung und Modulprotokoll, keine Bearbeitung.</p>''', "", "rollen")}
 
 {sect(kopfzeile("Einrichtung", "Was Sie brauchen, bevor es losgeht") +
       '''<div class="grid-2">
@@ -1087,7 +1088,7 @@ Planer-Zugang kostet {ZUSATZ_PLANER} € im Monat, unabhängig von der Betriebsg
 {sect(kopfzeile("Leistungsumfang", "Was die Anwendung mitbringt") +
       '''<div class="grid-3">
       <div class="karte"><h3>Zugang für den Betriebsrat</h3><p>Rein lesender Prüfzugang auf
-        Pläne und Protokoll.</p></div>
+        Pläne und Modulprotokoll.</p></div>
       <div class="karte"><h3>Datenmitnahme</h3><p>Export in offenen Formaten aus der
         Anwendung.</p></div>
       <div class="karte"><h3>Einrichtung und Schulung</h3><p>Umfang nach individueller
@@ -1124,7 +1125,7 @@ Planer-Zugang kostet {ZUSATZ_PLANER} € im Monat, unabhängig von der Betriebsg
            "Grundgebühr, zusätzliche Planer-Zugänge, Standortzuschläge und Branchenpakete (noch nicht buchbar). "
            "Abrechnungszeiträume werden individuell vereinbart."),
           ("Gibt es einen Zugang für den Betriebsrat?",
-           "Ja, einen rein lesenden Prüfzugang auf Pläne und Protokoll. Die Konditionen "
+           "Ja, einen rein lesenden Prüfzugang auf Pläne und Modulprotokoll. Die Konditionen "
            "werden individuell vereinbart."),
           ("Was kostet die Einrichtung?",
            "Umfang und Konditionen von Einrichtung, Datenübernahme und Schulung werden "
@@ -1192,7 +1193,10 @@ seiten["sicherheit.html"] = dict(
       dafür, was der Betriebsrat braucht:</p>
     <ul class="tick">
       <li>Rein lesender Zugang für Betriebsratsmitglieder</li>
-      <li>Einsicht in Pläne und das vollständige Protokoll</li>
+      <li>Einsicht in Pläne, Personalliste und Nachweise</li>
+      <li>Je Modul Aktivierungsstand, Mitbestimmungsbestätigung und Modulprotokoll
+        (ohne Grund und Aktenzeichen)</li>
+      <li>Bestätigungen „Warnen statt sperren“ als Zählwerte, ohne Namen</li>
       <li>Beschreibung aller ausgewerteten Kennzahlen</li>
       <li>Keine verdeckte Leistungs- oder Verhaltenskontrolle</li>
       <li>Muster für eine Betriebsvereinbarung auf Anfrage</li>
@@ -1223,15 +1227,18 @@ seiten["sicherheit.html"] = dict(
            "keine Cookies; die Anmeldung nutzt ein Sitzungsmerkmal, das der Browser nur auf "
            "Wunsch über das Schließen hinaus behält."),
           ("Kann der Betriebsrat mitlesen?",
-           "Ja, das ist vorgesehen. Der Zugang ist rein lesend und umfasst Pläne sowie "
-           "das Protokoll."),
+           "Ja, das ist vorgesehen. Der Zugang ist rein lesend und umfasst Pläne, Personalliste "
+           "und Nachweise, je Modul den Aktivierungsstand, die Mitbestimmungsbestätigung und das "
+           "Modulprotokoll (ohne Grund und Aktenzeichen) sowie die Bestätigungen „Warnen statt "
+           "sperren“ als Zählwerte. Kontaktdaten, Konten und Anträge einzelner Beschäftigter "
+           "sieht der Betriebsrat nicht."),
           ("Was passiert bei Kündigung mit unseren Daten?",
            "Die Anwendung exportiert in offenen Formaten. Umfang, Fristen und Löschung nach "
            "Vertragsende werden individuell vereinbart."),
           ("Werden Beschäftigte überwacht?",
            "Nein. CENTRIC wertet aus, was für die Planung nötig ist — Belastung, Stunden, "
-           "Qualifikationen. Es gibt keine verdeckte Auswertung und keine Kennzahl, die "
-           "dem Betriebsrat nicht offensteht."),
+           "Qualifikationen. Es gibt keine verdeckte Auswertung; welche Kennzahlen die Anwendung "
+           "bildet, ist beschrieben und Teil der Unterlagen für die Mitbestimmung."),
       ]))}
 
 {cta("Prüfen Sie uns vor der Unterschrift",
@@ -1987,6 +1994,14 @@ main p a:not(.btn),main li a:not(.btn),main dd a:not(.btn),main label a,.fuss-ad
 .nav a[aria-current]{color:var(--flaeche); background:var(--text); font-weight:600}
 .nav a[aria-current]:hover{color:var(--flaeche); background:var(--text)}
 .kopf-akt{display:flex; align-items:center; gap:8px}
+/* Referenz (App-Kopf der Designreferenz 2026-12-03, Website-Entwurf W-start): Navigation als mittige Pille auf der
+   Fläche, Anmelden als dunkle Pille. Nur Tokens; unter 900 px gilt das Klappmenü unten. */
+@media (min-width:901px){
+  .nav{margin-inline:auto; padding:5px; gap:2px; background:var(--flaeche); border-radius:var(--r-pille);
+    box-shadow:var(--schatten)}
+  .kopf-akt .btn-primary{background:var(--text); border-color:var(--text); color:var(--flaeche)}
+  .kopf-akt .btn-primary:hover{background:var(--akzent); border-color:var(--akzent); color:var(--auf-akzent)}
+}
 
 /* ── Knöpfe: Pille, mindestens 44 px hoch ── */
 .btn{
