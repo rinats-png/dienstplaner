@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { ablageSchluessel } from "../lib/codes.mjs";
 import { kontoSchreiben } from "../lib/konten.mjs";
-import { testbetriebAnlegen } from "../lib/provisionierung.mjs";
+import { testbetriebAnlegen, selbststartVermerken } from "../lib/provisionierung.mjs";
 import { TESTTAGE } from "../lib/aufraeumen.mjs";
 import { erstleitungVermerk } from "../lib/erstleitung.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -155,14 +155,8 @@ export default async (req) => {
     }
 
     /* Vermerk für die Betreiberkonsole — ohne Zugangscodes. */
-    const liste = (await store().get("selbststarts", { type: "json" })) || [];
-    liste.unshift({
-      raum, name: String(name).trim(), branche: br,
-      email: email ? String(email).trim() : null,
-      zugaenge: alle.length, angelegt,
-      laeuftAb, herkunft: k,
-    });
-    await store().setJSON("selbststarts", liste.slice(0, 500));
+    /* Dieselbe Form wie der Testbetrieb über ein Konto (lib/provisionierung.mjs, selbststartVermerken). */
+    await selbststartVermerken(store(), { raum, name, branche: br, email, zugaenge: alle.length, angelegt, laeuftAb, herkunft: k });
 
     await protokoll("starten", k, "erfolg", `${br} · ${alle.length} Zugänge`);
 

@@ -140,8 +140,30 @@ export function arbeitssitzungAblegen(token, ablage = sessionStorage) {
    über betriebOeffnen.
    -------------------------------------------------------------------------- */
 
-/** @returns {Promise<{ok: true, raum: string, name: string, laeuftAb: string}>} */
+/** Unter Rollenpflicht trägt die Antwort einmal `ersteinrichtung: {code, bis}` für den zweiten Faktor am Konto.
+ * @returns {Promise<{ok: true, raum: string, name: string, laeuftAb: string, ersteinrichtung?: {code: string, bis: string}}>} */
 export async function testbetriebAnlegen(f) {
   return erfolg(await rufe("/api/account/testbetrieb", { f }),
     "Der Testbetrieb konnte nicht angelegt werden. Bitte versuch es später noch einmal.");
+}
+
+/* --------------------------------------------------------------------------
+   ZWEITER FAKTOR AM KONTO (W5) — POST /api/account/anmelden mit zweifaktorAktion
+   Ausweis: Adresse, Passwort und Ersteinrichtungscode des Kontos (nicht das
+   Cookie; server/lib/accountanmeldung.mjs, kontoFaktorAktion). Es entsteht
+   keine Sitzung; nach „bestaetigen“ sind alle Sitzungen des Kontos beendet.
+   Die Anmeldung mit Code aus der App (oder Wiederherstellungscode) ist
+   anmelden(email, passwort, zweifaktor) oben.
+   -------------------------------------------------------------------------- */
+
+/** @returns {Promise<{ok: true, geheimnis: string, otpauth: string}>} */
+export async function faktorBeginnen(email, passwort, ersteinrichtungscode, f) {
+  return erfolg(await rufe("/api/account/anmelden",
+    { rumpf: { email, passwort, zweifaktorAktion: "beginnen", ersteinrichtungscode }, f }));
+}
+
+/** @returns {Promise<{ok: true, wiederherstellung: string[]}>} */
+export async function faktorBestaetigen(email, passwort, ersteinrichtungscode, zweifaktor, f) {
+  return erfolg(await rufe("/api/account/anmelden",
+    { rumpf: { email, passwort, zweifaktorAktion: "bestaetigen", ersteinrichtungscode, zweifaktor }, f }));
 }
