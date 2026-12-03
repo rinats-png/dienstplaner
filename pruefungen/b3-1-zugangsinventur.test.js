@@ -1,3 +1,4 @@
+// zeit-ok: Date.now() nur als Bezugspunkt für „gestern abgelaufen/angelegt“; die geprüfte Inventur bekommt die Uhr als Parameter (JETZT).
 /* ==========================================================================
    B3-1 — Inventur der Zugänge ohne Person (P18-SCHNITT, B-3; KENNUNG-E-5)
 

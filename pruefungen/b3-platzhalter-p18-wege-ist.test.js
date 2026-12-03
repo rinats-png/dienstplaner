@@ -1,3 +1,4 @@
+// zeit-ok: Ist-Test gegen die echten Handler, die den Betriebstag aus der echten Uhr ableiten; heute/morgen sind nur relative Bezugspunkte dazu.
 /* ==========================================================================
    B-3 — IST-ZUSTAND: lassen die P18-Wege Codes mit Platzhalterperson durch?
    (Koordinator 2026-12-03; Entscheidung offen — diese Datei ändert nichts)
