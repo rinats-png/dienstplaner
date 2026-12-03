@@ -632,6 +632,64 @@ exec /usr/bin/df "$@"
     expect(readFileSync(path.join(sich, ".letzte-erfolgreiche"), "utf8").trim()).toBe(geschuetzt);
   }, 600000);
 
+  it("W13 D-2: CENTRIC_DEPLOY_HOECHSTALTER_TAGE — hartes Alter auch unter den BEHALTEN neuesten; Vorgabe aus", () => {
+    const sich = path.join(verz, "deploy-sicherungen");
+    const alt = (n, tage) => {
+      const d = path.join(sich, n);
+      mkdirSync(d, { recursive: true });
+      writeFileSync(path.join(d, "FERTIG"), "");
+      spawnSync("touch", ["-d", new Date(Date.now() - tage * 86400000).toISOString(), d]);
+    };
+    alt("centric-sicherung-20261001T000001Z", 30);
+    alt("centric-sicherung-20261020T000001Z", 20);
+    alt("centric-sicherung-20261101T000001Z", 3);
+    const r0 = lauf([A]);
+    expect(r0.code, r0.alles).toBe(0);
+    const n0 = readdirSync(sich).filter((n) => n.startsWith("centric-sicherung-"));
+    expect(n0).toHaveLength(4);                                    // nur Anzahl (5): alle bleiben
+    /* Die eben geschriebene Sicherung und die geschützte auch künstlich alt machen: die des Laufs bleibt immer. */
+    const geschuetzt = readFileSync(path.join(sich, ".letzte-erfolgreiche"), "utf8").trim();
+    spawnSync("touch", ["-d", new Date(Date.now() - 40 * 86400000).toISOString(), path.join(sich, geschuetzt)]);
+    const r1 = lauf([B], { CENTRIC_DEPLOY_HOECHSTALTER_TAGE: "14" });
+    expect(r1.code, r1.alles).toBe(0);
+    const n1 = readdirSync(sich).filter((n) => n.startsWith("centric-sicherung-")).sort();
+    expect(n1).not.toContain("centric-sicherung-20261001T000001Z");
+    expect(n1).not.toContain("centric-sicherung-20261020T000001Z");
+    expect(n1).not.toContain(geschuetzt);                          // auch die geschützte fällt, wenn älter als das Höchstalter
+    expect(n1).toContain("centric-sicherung-20261101T000001Z");
+    expect(n1).toHaveLength(2);                                    // dazu die Sicherung dieses Laufs
+    expect(protokoll()).toMatch(/sicherung entfernt centric-sicherung-20261001T000001Z \(älter als 14 Tage\)/);
+    for (const w of ["0", "x", "1000"]) {
+      const r = lauf([A], { CENTRIC_DEPLOY_HOECHSTALTER_TAGE: w });
+      expect(r.code, w).toBe(2);
+    }
+  }, 600000);
+
+  it("W13 M-1: die geschützte Sicherung fällt nie in einem noch nicht erfolgreichen Lauf — auch nicht nach Uhrsprung", () => {
+    const sich = path.join(verz, "deploy-sicherungen");
+    const ok = lauf([A]);
+    expect(ok.code, ok.alles).toBe(0);
+    const geschuetzt = readFileSync(path.join(sich, ".letzte-erfolgreiche"), "utf8").trim();
+    /* Vorwärtssprung der Uhr um mehr als H: alle vorhandenen Sicherungen wirken 400 Tage alt. */
+    for (const n of readdirSync(sich).filter((x) => x.startsWith("centric-sicherung-")))
+      spawnSync("touch", ["-d", new Date(Date.now() - 400 * 86400000).toISOString(), path.join(sich, n)]);
+    setze("smoke_fehler");
+    const r = lauf([B], { CENTRIC_DEPLOY_HOECHSTALTER_TAGE: "14" });
+    expect(r.code, r.alles).toBe(1);
+    expect(existsSync(path.join(sich, geschuetzt, "FERTIG"))).toBe(true);             // Rückweg für das laufende Image
+    expect(readFileSync(path.join(sich, ".letzte-erfolgreiche"), "utf8").trim()).toBe(geschuetzt);
+    expect(protokoll()).not.toMatch(new RegExp(`sicherung entfernt ${geschuetzt}`));
+    /* Erst nach einem erfolgreichen Lauf (neue Marke geschrieben) fällt die alte geschützte nach Alter. */
+    rmSync(datei("smoke_fehler"));
+    const r2 = lauf([B], { CENTRIC_DEPLOY_HOECHSTALTER_TAGE: "14" });
+    expect(r2.code, r2.alles).toBe(0);
+    const neu = readFileSync(path.join(sich, ".letzte-erfolgreiche"), "utf8").trim();
+    expect(neu).not.toBe(geschuetzt);
+    expect(existsSync(path.join(sich, neu, "FERTIG"))).toBe(true);
+    expect(existsSync(path.join(sich, geschuetzt))).toBe(false);
+    expect(protokoll().indexOf(`geschuetzt sicherung=${neu}`)).toBeLessThan(protokoll().indexOf(`sicherung entfernt ${geschuetzt}`));
+  }, 600000);
+
   it("WP-31b: unlesbare Marke — Aufbewahrung übersprungen, nichts entfernt", () => {
     const sich = path.join(verz, "deploy-sicherungen");
     for (let i = 1; i <= 7; i++) {

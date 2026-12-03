@@ -381,7 +381,12 @@ describe("In-App-Sicherungen nach festem Plan (F-26)", () => {
     await laden().setJSON(`sicherung:${R}:${alt}`, { x: 1 }, { metadata: { zeit: "2026-06-01T10:00:00.000Z", automatisch: "ja" } });
     await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "vorschau" });
     expect(await laden().get(`sicherung:${R}:${alt}`, { type: "json" })).toEqual({ x: 1 });
-    await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "an" });
+    /* S-8: die Regel der In-App-Sicherungen ist vorläufig — im Modus „an“ bleibt die Sicherung, nur gezählt. */
+    const an = await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "an" });
+    expect(await laden().get(`sicherung:${R}:${alt}`, { type: "json" })).toEqual({ x: 1 });
+    expect(an.sicherungenZurueckgehalten).toBeGreaterThanOrEqual(1);
+    const { alleBestaetigt } = await import("../server/lib/loeschregeln.mjs");
+    await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "an", regeln: alleBestaetigt() });
     expect(await laden().get(`sicherung:${R}:${alt}`, { type: "json" })).toBeNull();
   }, 30000);                 // zwei Läufe über alle Räume dieser Ablage, unter Windows-Last über 5 s
   it("T-15: der Plan zählt Sicherungen über 90 Tage — auch die, die als neueste behalten werden", () => {
@@ -413,7 +418,11 @@ describe("Spur und Zeitsteuerung", () => {
     await spur.setJSON("2020-01-01/schreiben/alt", { zeit: "2020-01-01T00:00:00Z" });
     await D.datenschutzLauf(laden(), { spur: true, modus: "vorschau" });
     expect(await spur.get("2020-01-01/schreiben/alt", { type: "json" })).toBeTruthy();
+    /* S-8: die Regel der Spur ist vorläufig — erst bestätigt wird gelöscht. */
     await D.datenschutzLauf(laden(), { spur: true, modus: "an" });
+    expect(await spur.get("2020-01-01/schreiben/alt", { type: "json" })).toBeTruthy();
+    const { alleBestaetigt } = await import("../server/lib/loeschregeln.mjs");
+    await D.datenschutzLauf(laden(), { spur: true, modus: "an", regeln: alleBestaetigt() });
     expect(await spur.get("2020-01-01/schreiben/alt", { type: "json" })).toBeNull();
   }, 30000);
   it("server.mjs führt den Datenschutzlauf täglich aus, gesteuert über CENTRIC_DATENSCHUTZLAUF", async () => {

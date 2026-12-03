@@ -11,6 +11,10 @@
      E3  nein (Vorgabe): wie bisher, Klartext bleibt, lokal=klartext, keine .tar.gpg.
      E4  W13 K-2: LOKAL_HOECHSTALTER_TAGE (Vorgabe leer = aus) — hartes Höchstalter auch für Kopien unter den
          LOKAL_BEHALTEN neuesten; die Kopie dieses Laufs bleibt immer; ungültiger Wert → 78 vor jedem Schritt.
+     E5  W13 D-1: Schritt „altersgrenzen“ vor dem Backup, auch wenn der Lauf danach scheitert — lokale Kopien älter als
+         LOKAL_HOECHSTALTER_TAGE außer der jüngsten; verschlüsselte Rückwegkopien (*.vor-*.tar.gpg) im
+         RUECKWEG_VERZ älter als RUECKWEG_HOECHSTALTER_TAGE (Vorgabe leer = aus); Klartext-*.vor-* nie;
+         Fehler beim Aufräumen → ergebnis warnung, Backup läuft trotzdem.
    ========================================================================== */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from "node:fs";
@@ -151,7 +155,7 @@ describe("Schritt 7 mit LOKAL_HOECHSTALTER_TAGE (W13 K-2, Stubs, ohne gpg)", { t
       expect(r1.status, r1.stdout + r1.stderr).toBe(0);
       expect(readdirSync(lokal2).sort()).toEqual(["centric-sicherung-20261103T000000Z", "centric-sicherung-20261201T000000Z",
         "centric-sicherung-20261202T000000Z"]);
-      expect(r1.stdout + r1.stderr).toMatch(/älter als 7 Tage entfernt: centric-sicherung-20261101T000000Z/);
+      expect(r1.stdout + r1.stderr).toMatch(/älter als 7 Tage entfernt.*: centric-sicherung-20261101T000000Z/);
       /* Auch die jüngeren Kopien früherer Läufe fallen nach Alter; die Kopie dieses Laufs bleibt. */
       for (const n of ["centric-sicherung-20261201T000000Z", "centric-sicherung-20261202T000000Z"])
         spawnSync("touch", ["-d", new Date(Date.now() - 30 * 86400000).toISOString(), path.join(lokal2, n)]);
@@ -159,5 +163,68 @@ describe("Schritt 7 mit LOKAL_HOECHSTALTER_TAGE (W13 K-2, Stubs, ohne gpg)", { t
       expect(readdirSync(lokal2).sort()).toEqual(["centric-sicherung-20261103T000000Z", "centric-sicherung-20261203T000000Z"]);
       for (const w of ["0", "x", "1000", "07"]) expect(lauf2(k([`LOKAL_HOECHSTALTER_TAGE=${w}`])).status, w).toBe(78);
     } finally { rmSync(tmp2, { recursive: true, force: true }); }
+  });
+});
+
+describe("Schritt altersgrenzen vor dem Backup (W13 D-1, Stubs, ohne gpg)", { timeout: 120000 }, () => {
+  let t, st, sv, lk, app;
+  const konf = (zeilen) => {
+    const d = path.join(t, "konfig.env");
+    writeFileSync(d, [`CENTRIC_PROD_IMAGE=${BILD}`, `CENTRIC_DATEN_PFAD=${path.join(t, "daten")}`,
+      `CENTRIC_ENV_DATEI=${path.join(t, "prod.env")}`, `RESTIC_REPOSITORY=${path.join(t, "repo")}`,
+      `RESTIC_PASSWORD_FILE=${path.join(t, "pw")}`, `RESTIC_BIN=${path.join(st, "restic")}`,
+      `DOCKER_BIN=${path.join(st, "docker")}`, `STATUS_VERZEICHNIS=${sv}`, `LOKAL_ZIEL=${lk}`,
+      "LOKAL_BEHALTEN=5", ...zeilen, ""].join("\n"), { mode: 0o600 });
+    return d;
+  };
+  const alt = (ort, name, tage, art = "datei") => {
+    const p = path.join(ort, name);
+    if (art === "datei") writeFileSync(p, "x"); else { mkdirSync(p); writeFileSync(path.join(p, "FERTIG"), "ok\n"); }
+    spawnSync("touch", ["-d", new Date(Date.now() - tage * 86400000).toISOString(), p]);
+  };
+  const laufen = (d) => { const r = spawnSync("bash", [SKRIPT, d], { encoding: "utf8", env: { ...process.env, STUB: st } }); return { code: r.status, aus: r.stdout + r.stderr }; };
+  beforeEach(() => {
+    t = mkdtempSync(path.join(tmpdir(), "centric-d1-"));
+    st = path.join(t, "stub"); sv = path.join(t, "status"); lk = path.join(sv, "lokal"); app = path.join(t, "app");
+    mkdirSync(path.join(t, "daten", "centric"), { recursive: true });
+    mkdirSync(lk, { recursive: true, mode: 0o700 });
+    mkdirSync(app);
+    stubsAnlegen(st);
+    writeFileSync(path.join(t, "prod.env"), "CENTRIC_PFEFFER=nur-probe\n", { mode: 0o600 });
+    writeFileSync(path.join(t, "pw"), "nur-probe-passwort\n", { mode: 0o600 });
+  });
+  afterEach(() => { rmSync(t, { recursive: true, force: true }); });
+
+  it("E5: vor dem Backup, auch bei Fehlschlag; jüngste lokale bleibt; nur verschlüsselte Rückwegkopien", () => {
+    alt(lk, "centric-sicherung-20261101T000000Z", 10, "ordner");
+    alt(lk, "centric-sicherung-20261102T000000Z.tar.gpg", 9);
+    alt(app, "data.vor-20261101T000000Z.tar.gpg", 20);
+    alt(app, "data.vor-20261130T000000Z.tar.gpg", 2);
+    alt(app, ".env.vor-deploy-20261101T000000Z.tar.gpg", 30);
+    alt(app, "zustand.vor-20261101T000000Z.tar.gpg", 30);
+    alt(app, "data.vor-20261001T000000Z", 60, "ordner");                  // Klartext: bleibt bis zur Freigabe
+    alt(app, ".env.vor-deploy-20261001T000000Z", 60);
+    /* restic scheitert (Repository nicht erreichbar) — die Altersgrenzen greifen trotzdem. */
+    const k = konf(["LOKAL_HOECHSTALTER_TAGE=7", `RUECKWEG_VERZ=${app}`, "RUECKWEG_HOECHSTALTER_TAGE=14", `RESTIC_BIN=/bin/false`]);
+    const r = laufen(k);
+    expect(r.code, r.aus).not.toBe(0);
+    expect(readdirSync(lk)).toEqual(["centric-sicherung-20261102T000000Z.tar.gpg"]);   // die jüngste bleibt
+    expect(readdirSync(app).sort()).toEqual([".env.vor-deploy-20261001T000000Z", "data.vor-20261001T000000Z",
+      "data.vor-20261130T000000Z.tar.gpg"].sort());
+  });
+
+  it("E5: Vorgabe aus; ungültige Werte → 78; Fehler beim Aufräumen → warnung, Backup trotzdem", () => {
+    alt(app, "data.vor-20261101T000000Z.tar.gpg", 20);
+    const r0 = laufen(konf([`RUECKWEG_VERZ=${app}`]));
+    expect(r0.code, r0.aus).toBe(0);
+    expect(readdirSync(app)).toEqual(["data.vor-20261101T000000Z.tar.gpg"]);
+    for (const z of [["RUECKWEG_HOECHSTALTER_TAGE=14"], [`RUECKWEG_VERZ=${app}`, "RUECKWEG_HOECHSTALTER_TAGE=0"],
+      [`RUECKWEG_VERZ=${path.join(t, "fehlt")}`, "RUECKWEG_HOECHSTALTER_TAGE=14"], [`RUECKWEG_VERZ=${app}`, "RUECKWEG_HOECHSTALTER_TAGE=14", "RUECKWEG_BEHALTEN=0"]])
+      expect(laufen(konf(z)).code, z.join(" ")).toBe(78);
+    alt(app, "data.vor-a\nb.tar.gpg", 20);                                    // Aufräumen bricht ab
+    const r = laufen(konf([`RUECKWEG_VERZ=${app}`, "RUECKWEG_HOECHSTALTER_TAGE=14"]));
+    expect(r.code, r.aus).toBe(0);
+    expect(r.aus).toMatch(/WARNUNG: Rückwegkopien nicht aufgeräumt/);
+    expect(JSON.parse(readFileSync(path.join(sv, "status.json"), "utf8"))).toMatchObject({ ergebnis: "warnung", rueckweg: "fehler" });
   });
 });
