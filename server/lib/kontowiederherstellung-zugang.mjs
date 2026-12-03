@@ -150,7 +150,7 @@ const identitaetPruefer = (store, eingabe, merk, ms) => async (f) => {
   const p = m && String(m.id) === String(t.mandantId) && Array.isArray(m.personen)
     ? m.personen.find((x) => x && String(x.id) === String(t.person)) : null;
   const vorhanden = !!p && !leer(p.personalnummer);
-  const soll = pnSumme(vorhanden ? p.personalnummer : " kein-treffer");
+  const soll = pnSumme(vorhanden ? p.personalnummer : "\0kein-treffer");
   const gleich = timingSafeEqual(soll, pnSumme(eingabe)) && vorhanden;
   if (gleich) merk.anzeige = { vorname: p.vorname ?? null, nachname: p.nachname ?? null,
     einheit: einheitAm(p, heute(ms)) ?? null };
