@@ -1111,7 +1111,8 @@ export const SCHICHT = Object.fromEntries(Object.entries(BETRIEB).map(([feld, [m
 Object.assign(SCHICHT, {
   personen: "personen",
   einheiten: R((w, c) => einheitenBedarfNurEigene(w, c.eigene)),
-  einsatzbereiche: R(einsatzbereicheSchichtSicht),
+  einsatzbereiche: R((w, c) => einsatzbereicheSchichtSicht(w, { eigene: c.eigene, ich: c.ich,
+    imBereich: (pid, tag) => umfangImZeitraum(c, pid, tag) === "bereich" })),
   abwesenheiten: R(schichtAbwesenheiten),
   /* RB-2: eigene Fälle wie Beschäftigte; Fälle von Personen ihres Bereichs (an den Tagen der Meldung) nur
      Zeitraum und Status — keine Anmerkung, kein Verlauf; alle anderen nicht. Das ist genau, was sie zum

@@ -12,7 +12,8 @@
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { einsatzEinheitAm, bedarfEinheitFuer, besetzungEinheit, besetzungsVerlaufEinheit, pruefenEinheit, ohneEinsatzbereich,
-  bereichsLageTag, einheitHatBedarf, bereichsEinheiten, BETRIEBSWEITE_ARTEN } from "../server/lib/engine/bereich.mjs";
+  bereichsLageTag, einheitHatBedarf, bereichsEinheiten, BETRIEBSWEITE_ARTEN,
+  einsatzZurechnungAm, ohneEinsatzbereichNachGrund, EINSATZ_ANDERE } from "../server/lib/engine/bereich.mjs";
 import { besetzung } from "../server/lib/engine/plan.mjs";
 import { pruefen } from "../server/lib/engine/befunde.mjs";
 import { modulAktiv } from "../server/lib/branchenmodule.mjs";
@@ -100,7 +101,8 @@ describe("Besetzung, Lage und Verlauf je Einheit", () => {
   it("ohne Bedarf: Lage ohne Soll und ohne Lücken, Verlauf ohne Quote — nichts erfunden", () => {
     const m = betrieb({ bedarf: false });
     const l = bereichsLageTag(m, "e1", MO);
-    expect(l).toMatchObject({ soll: 0, ist: 0, offen: 0, bedarfHinterlegt: false });
+    /* W13 L-4: ohne Bedarf soll und ist null — nie 0 (vorher hier 0 erwartet, das war der Befund). */
+    expect(l).toMatchObject({ soll: null, ist: null, offen: 0, bedarfHinterlegt: false });
     expect(l.ohneBedarf.map((b) => b.da.id)).toEqual(["F", "N"]);
     expect(l.eingeteilt.map((p) => p.id)).toEqual(["a1", "a2"]);
     const v = besetzungsVerlaufEinheit(m, "e1", MO, 2);
@@ -121,7 +123,29 @@ describe("Besetzung, Lage und Verlauf je Einheit", () => {
   });
 });
 
+describe("Zurechnung mit Grund (W13 L-2)", () => {
+  it("Springerpool, keine Zuordnung, andere Einheit (Marker der Schichtsicht) und Einheit sind verschieden", () => {
+    const m = betrieb({ extra: { personen: [...betrieb().personen, person("x1", "gibt-es-nicht")],
+      abweichungen: { ...betrieb().abweichungen, [`x1|${MO}`]: "F", [`b1|${MO}`]: "F" },
+      einsatzbereiche: { [`b1|${MO}`]: EINSATZ_ANDERE } } });
+    const p = (id) => m.personen.find((x) => x.id === id);
+    expect(einsatzZurechnungAm(m, p("sp"), MO)).toEqual({ einheit: null, art: "pool" });
+    expect(einsatzZurechnungAm(m, p("x1"), MO)).toEqual({ einheit: null, art: "keine" });
+    expect(einsatzZurechnungAm(m, p("b1"), MO)).toEqual({ einheit: null, art: "andere" });
+    expect(einsatzZurechnungAm(m, p("a1"), MO)).toEqual({ einheit: "e1", art: "einheit" });
+    const g = ohneEinsatzbereichNachGrund(m, MO);
+    expect([g.pool, g.keine, g.andere].map((l) => l.map((x) => x.id))).toEqual([["sp"], ["x1"], ["b1"]]);
+  });
+});
+
 describe("Prüfung je Einheit", () => {
+  it("W13 L-3: der Urlaubsbefund der Einheit (ref = Einheit) erscheint in ihrer Prüfung, nicht in fremden", () => {
+    const m = betrieb({ extra: { einstellungen: { ruhezeit: 11, maxFolge: 6, maxUrlaubJeEinheit: 0 },
+      abwesenheiten: [{ id: "u1", personId: "a1", art: "urlaub", von: MO, bis: MO }] } });
+    const u = (eid) => pruefenEinheit(m, eid, MO, MO).filter((x) => x.art === "urlaub");
+    expect(u("e1").map((x) => x.ref)).toEqual(["e1"]);
+    expect(u("e2")).toEqual([]);
+  });
   it("Besetzung gegen den Einheitsbedarf; keine betriebsweiten Dienstbefunde; ohne Bedarf kein Besetzungsbefund", () => {
     const m = betrieb();
     const b = pruefenEinheit(m, "e1", MO, MO);
