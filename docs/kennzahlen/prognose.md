@@ -86,6 +86,12 @@ Davon sind 120 nicht ja/ja/ja. 66 Funktionen haben einen Blocker. Die Klassen si
 > - E-14, E-15 Schritt 4–5, M-8, E-2 (vorbereitet, dunkel) und W9-B7 sind integriert, aber nicht live. Keiner dieser Stände
 >   war ein Blocker in `funktionen.json`, keine Zählung ändert sich. Mit der nächsten Auslieferung ändern sie Belege,
 >   nicht Blocker. P18 (WP-23) bleibt in Arbeit.
+>
+> Nachtrag nach der Abschlussentscheidung (A-1 bis A-9, acc45 c5803e6d): 12 extern · 35 in Umsetzung · 19 intern, zusammen 66.
+> - Z10 (A-1), R15 (A-6), S6 und S7 (A-5) wechseln von extern zu „in Umsetzung“. Die Regel lautet jetzt
+>   „entschieden E-n/P-n/A-n“.
+> - B1 bleibt extern (Löschen erst nach fachlicher und rechtlicher Bestätigung, A-8). P6 bekommt den Verweis auf A-3.
+> - Die Lückenliste steht in `docs/acc45/ABSCHLUSS-ABGLEICH.md`.
 
 | Klasse | Anzahl | Nr |
 |---|---|---|

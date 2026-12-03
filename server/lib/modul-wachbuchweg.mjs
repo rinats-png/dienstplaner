@@ -27,9 +27,10 @@
                serverseitige Ableitung ist offen). Konservativ: Einträge ohne Einheit
                (die Schichtverantwortung sieht sie nicht, W4 a: nie ohne Einheit).
      Tag       nur heute oder gestern (Europe/Berlin): kein Eintrag für die Zukunft, ein
-               Nachtdienst über Mitternacht bleibt möglich. Ein NACHTRAG (nachtragZu) mit
-               Schalter CENTRIC_WACHBUCH_NACHTRAG_ALT bis N Tage zurück (Vorgabe 7, dem
-               Betreiber vorgeschlagen, Bestätigung offen — Schalter AUS).
+               Nachtdienst über Mitternacht bleibt möglich. Ein NACHTRAG (nachtragZu) bis
+               einschließlich 7 Kalendertage nach dem Ursprung; danach nur die Leitung mit
+               Pflichtbegründung (`begruendung`; Betreiberentscheidung 2026-12-03 §2,
+               wachbuchTagGrund in modul-wachbuch.mjs — dieselbe Regel wie im PUT-Weg).
      Nachtrag  nur zu einem Eintrag, den die Rolle sieht (W4: Beschäftigte nur eigene;
                ein fremder gilt wie unbekannt — kein Orakel).
      Anhängen  ein gespeicherter Eintrag wird nie geändert oder entfernt (W2 a). Die Kennung
@@ -43,6 +44,7 @@
    Die Prüfung der Form, des Objekts und des Nachtragsbezugs ist dieselbe wie im
    Voll-Schreibweg (pruefeWachbuchEintrag, wachbuchZusammen).
    ========================================================================== */
+import { wachbuchTagGrund } from "./modul-wachbuch.mjs";
 import { pruefeWachbuchEintrag, wachbuchZusammen, wachbuchListe, wachbuchSicht, WACHBUCH_ZUGRIFF, WACHBUCH_GRENZEN }
   from "./modul-wachbuch.mjs";
 import { darfEintragen } from "./modul-wege.mjs";
@@ -57,18 +59,15 @@ export const WACHBUCH_EINTRAG_ROLLEN = Object.freeze(["leitung", "planer", "mita
 /** Serverrolle → Kürzel in WACHBUCH_ZUGRIFF (wie src/module/zugriff.js ROLLE_KUERZEL, nur die eintragenden Rollen). */
 const KUERZEL = Object.freeze({ leitung: "LT", planer: "PL", mitarbeiter: "MA" });
 /** Erlaubte Felder des Rumpfs. Alles andere (auch vonId, erfasst, einheitId, mandantId) → 400. */
-export const WACHBUCH_RUMPF_FELDER = Object.freeze(["id", "datum", "uhrzeit", "objektId", "art", "text", "nachtragZu"]);
+export const WACHBUCH_RUMPF_FELDER = Object.freeze(["id", "datum", "uhrzeit", "objektId", "art", "text", "nachtragZu", "begruendung"]);
 /** Felder, die nur der Server setzt bzw. die dieser Weg nicht annimmt (eigene Absage). */
 export const WACHBUCH_SERVERFELDER = Object.freeze(["vonId", "erfasst", "einheitId"]);
 /** Obergrenze des Rumpfs in Bytes (UTF-8). Ein Eintrag hat höchstens 1000 Zeichen Text (WACHBUCH_GRENZEN.textMax). */
 export const WACHBUCH_RUMPF_MAX = 8 * 1024;
 /** Kennung, die die Oberfläche vorschlagen darf (Wiederholung nach Verbindungsabbruch); sonst erzeugt der Server sie. */
 export const WACHBUCH_ID_MUSTER = /^wb-[A-Za-z0-9_-]{6,40}$/;
-/** Wie viele Tage ein Eintrag zurückliegen darf (0 = heute, 1 = auch gestern). Vorläufig. */
-export const WACHBUCH_RUECKTAGE = 1;
-/** Nachträge zu älteren Einträgen (Schalter CENTRIC_WACHBUCH_NACHTRAG_ALT, server/lib/schalter.mjs; Vorgabe AUS): so viele Tage
- *  zurück, wenn CENTRIC_WACHBUCH_NACHTRAG_TAGE nichts Gültiges sagt. Dem Betreiber vorgeschlagen, Bestätigung offen. */
-export const WACHBUCH_NACHTRAG_TAGE_VORGABE = 7;
+/* Tagesregel und Fristen: eine Quelle (modul-wachbuch.mjs wachbuchTagGrund). */
+export { WACHBUCH_RUECKTAGE, WACHBUCH_NACHTRAG_FRIST_TAGE, WACHBUCH_BEGRUENDUNG } from "./modul-wachbuch.mjs";
 
 /** Absagecodes (stabil, für Oberfläche und Prüfungen). */
 export const WB = Object.freeze({
@@ -100,7 +99,6 @@ export function wachbuchKennungAus(wunsch, personId) {
   return `wb-k${mix53(t, 1)}${mix53(t, 2)}`;
 }
 
-const tagMinus = (tag, n) => new Date(new Date(`${tag}T12:00:00Z`).getTime() - n * 86400000).toISOString().slice(0, 10);
 const nein = (status, code, grund) => ({ status, code, grund });
 
 /**
@@ -108,13 +106,12 @@ const nein = (status, code, grund) => ({ status, code, grund });
  * @param {any} m gespeicherter Betrieb (frisch gelesen)
  * @param {{ personId: any, rolle: string, demo?: boolean }} akteur aus der Sitzung, nie aus dem Rumpf
  * @param {any} rumpf
- * @param {{ jetzt: string, id: string, heute: string, liste?: readonly any[], nachtragRuecktage?: number }} o
+ * @param {{ jetzt: string, id: string, heute: string, liste?: readonly any[] }} o
  *   jetzt: ISO-Zeit der Serveruhr; id: vom Server erzeugte Kennung (falls der Rumpf keine trägt); heute: Betriebstag (Berlin);
- *   liste: die Registry (der Handler übergibt BRANCHENMODULE); nachtragRuecktage: wie weit ein NACHTRAG zurückreichen darf
- *   (Handler: wachbuchNachtragRuecktage() aus schalter.mjs; Vorgabe und bei Schalter aus: WACHBUCH_RUECKTAGE).
+ *   liste: die Registry (der Handler übergibt BRANCHENMODULE).
  * @returns {{ status: number, code: string, grund: string } | { mandant: any, eintrag: any, schluessel: string, wiederholt: boolean }}
  */
-export function wachbuchAnhaengen(m, akteur, rumpf, { jetzt, id, heute, liste = BRANCHENMODULE, nachtragRuecktage = WACHBUCH_RUECKTAGE }) {
+export function wachbuchAnhaengen(m, akteur, rumpf, { jetzt, id, heute, liste = BRANCHENMODULE }) {
   const rolle = akteur && akteur.rolle;
   if (!wachbuchEintragRolle(rolle, { demo: !!(akteur && akteur.demo) }))
     return nein(403, WB.ROLLE, "Ins Wachbuch tragen Leitung, Planung und Beschäftigte ein, die an dem Tag auf einem Posten des Objekts eingeteilt sind.");
@@ -131,16 +128,12 @@ export function wachbuchAnhaengen(m, akteur, rumpf, { jetzt, id, heute, liste = 
   if (rumpf.id !== undefined && (typeof rumpf.id !== "string" || !WACHBUCH_ID_MUSTER.test(rumpf.id))) return nein(400, WB.FORM, "Kennung des Eintrags ungültig.");
   if (typeof id !== "string" || !WACHBUCH_ID_MUSTER.test(id)) return nein(500, WB.FORM, "Der Eintrag konnte nicht angelegt werden. Bitte erneut versuchen.");
   const vorschlag = rumpf.id === undefined ? id : wachbuchKennungAus(rumpf.id, personId);
-  const istNachtrag = rumpf.nachtragZu !== undefined && rumpf.nachtragZu !== null;
-  const nachtragTage = Number.isInteger(nachtragRuecktage) && nachtragRuecktage > WACHBUCH_RUECKTAGE ? nachtragRuecktage : WACHBUCH_RUECKTAGE;
-  const ruecktage = istNachtrag ? nachtragTage : WACHBUCH_RUECKTAGE;
-  if (typeof rumpf.datum !== "string" || rumpf.datum > heute || rumpf.datum < tagMinus(heute, ruecktage))
-    return nein(422, WB.TAG, nachtragTage > WACHBUCH_RUECKTAGE
-      ? `Neue Einträge nur für heute oder gestern; ein Nachtrag zu einem Eintrag bis ${nachtragTage} Tage zurück.`
-      : "Eingetragen wird nur für heute oder gestern.");
+  const tagGrund = wachbuchTagGrund(rumpf, { heute, rolle });
+  if (tagGrund) return nein(422, WB.TAG, tagGrund);
 
   const inhalt = { datum: rumpf.datum, uhrzeit: rumpf.uhrzeit, objektId: rumpf.objektId, art: rumpf.art, text: rumpf.text,
-    ...(rumpf.nachtragZu === undefined || rumpf.nachtragZu === null ? {} : { nachtragZu: rumpf.nachtragZu }) };
+    ...(rumpf.nachtragZu === undefined || rumpf.nachtragZu === null ? {} : { nachtragZu: rumpf.nachtragZu }),
+    ...(typeof rumpf.begruendung === "string" ? { begruendung: rumpf.begruendung.trim() } : {}) };
   const alt = istObjekt(m.wachbuch) ? m.wachbuch : {};
   const liste_ = wachbuchListe(alt);
 
@@ -176,7 +169,8 @@ export function wachbuchAnhaengen(m, akteur, rumpf, { jetzt, id, heute, liste = 
 
   /* Derselbe Zusammenführer wie im Voll-Schreibweg: alles Gespeicherte byte-gleich, das Neue mit vonId/erfasst vom Server. */
   const r = wachbuchZusammen(m, { ...m, wachbuch: { ...alt, [schluessel]: neu } },
-    { person: personId, jetzt, darfEintragen: darfEintragen(m), geloescht: [], einheiten: Array.isArray(m.einheiten) ? m.einheiten : [] });
+    { person: personId, jetzt, darfEintragen: darfEintragen(m), geloescht: [], einheiten: Array.isArray(m.einheiten) ? m.einheiten : [],
+      heute, rolle });
   if (r.grund) return nein(422, WB.FORM, r.grund);
   return { mandant: r.mandant, eintrag: r.mandant.wachbuch[schluessel], schluessel, wiederholt: false };
 }

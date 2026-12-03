@@ -21,6 +21,7 @@ import { brancheVon, einheitLabel, qualifikationenFuer, dienstartenFuer, quoteFu
   from "./branchen.mjs";
 import { paketFuerNeubuchung } from "./paketstand.mjs";
 import { montagDerWoche, betriebstag } from "./betriebszeit.mjs";
+import { AKTUELLE_PREISVERSION } from "./preise.mjs";
 
 /* Muss zu VERSION in src/migration.js passen. Weicht es ab, zieht die
    Migration den Bestand beim ersten Öffnen hoch — unschön, aber harmlos. */
@@ -77,6 +78,9 @@ export function baueLeerenBetrieb({ name, branche, email, land, raum, laeuftAb, 
     einheitLabel: label,
     bundesland: land || "HE",
     tarif: "pro",
+    /* Preisversion (W14 M-2): neuer Vertrag, aktuelle Version, keine Wechsel. */
+    preisversion: AKTUELLE_PREISVERSION,
+    preisversionZustimmungen: [],
     status: "test",
     seit: betriebstag(jetzt),
     stichtag: laeuftAb ? String(laeuftAb).slice(0, 10) : null,

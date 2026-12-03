@@ -102,7 +102,8 @@ const wachbuchWeg = weg("wachbuch", { wachbuch: "planung" }, (altM, neuM, ktx) =
   /* Ein gespeicherter Eintrag wird nie entfernt: Fehlt das Feld in der Übermittlung, gilt es als leer (→ Abweisung). */
   const vorlage = neuM.wachbuch === undefined && !leer(altM && altM.wachbuch) ? { ...neuM, wachbuch: {} } : neuM;
   const r = wachbuchZusammen(altM, vorlage, { person: String(person), jetzt: new Date().toISOString(), darfEintragen: darfEintragen(altM),
-    geloescht: ktx.geloescht, einheiten: Array.isArray(vorlage.einheiten) ? vorlage.einheiten : [] });
+    geloescht: ktx.geloescht, einheiten: Array.isArray(vorlage.einheiten) ? vorlage.einheiten : [],
+    heute: betriebstag(), rolle: ktx.sitzung && ktx.sitzung.rolle });
   return r.grund ? { grund: r.grund } : { mandant: r.mandant === vorlage ? neuM : r.mandant };
 });
 

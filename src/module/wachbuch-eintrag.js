@@ -20,12 +20,14 @@
    (nachtragZiele, dieselbe Regel wie am Server); das Original bleibt unverändert, Verfasser,
    Zeit und Bezug zeigt die Ansicht (wachbuch-ansicht.js). Hinweis zum Freitext (Modulplan
    2 (e)): keine Gesundheitsdaten, Dritte nur soweit für den Vorfall nötig.
-   Nachtrag zu älteren Einträgen (2026-12-03, Schalter CENTRIC_WACHBUCH_NACHTRAG_ALT, Vorgabe AUS): Meldet der Server
-   `wachbuchNachtragTage` (GET /api/bestand, nur bei an; k.wachbuchNachtragTage über modulKontext), zeigt die Maske an
-   Tagen älter als gestern bis zu dieser Grenze nur den Nachtrag (Bezug Pflicht, kein „neuer Eintrag“) — tagModus.
+   Nachtragsfrist (Betreiberentscheidung 2026-12-03 §2, wie am Server wachbuchTagGrund): An Tagen älter als gestern zeigt die
+   Maske nur den Nachtrag (Bezug Pflicht, nicht vorgewählt) — bis einschließlich 7 Tage nach dem Eintrag für alle, die
+   eintragen dürfen; danach nur für die Leitung (k.wachbuchNachtragSpaet, modulKontext) mit Pflichtfeld „Begründung“. Die
+   Frist steht in der Maske. Erfassungszeit und Verfasser setzt der Server (keine Rückdatierung).
    ========================================================================== */
 import { createElement as h, useState } from "react";
-import { WACHBUCH_ARTEN, WACHBUCH_GRENZEN } from "../../server/lib/modul-wachbuch.mjs";
+import { WACHBUCH_ARTEN, WACHBUCH_GRENZEN, WACHBUCH_NACHTRAG_FRIST_TAGE, WACHBUCH_BEGRUENDUNG, wachbuchInFrist }
+  from "../../server/lib/modul-wachbuch.mjs";
 import { postenIdsVon } from "../../server/lib/modul-posten.mjs";
 import { nachtragZiele, nachtragZielText } from "./wachbuch-ansicht.js";
 
@@ -62,16 +64,21 @@ export function tagEintragbar(datum, heute) {
 }
 
 /**
- * Was an diesem Tag geht (wie am Server): "eintrag" heute/gestern, "nachtrag" älter bis `tage` zurück (nur wenn der Server die
- * Nachtragsfrist meldet, `tage` > 1), sonst null. @param {string} datum @param {string} heute @param {number} [tage]
- * @returns {"eintrag" | "nachtrag" | null}
+ * Was an diesem Tag geht (wie am Server): "eintrag" heute/gestern (neuer Eintrag oder Nachtrag), "nachtrag" älter bis
+ * einschließlich WACHBUCH_NACHTRAG_FRIST_TAGE, "nachtrag-spaet" danach (nur mit `spaet`: Leitung, Begründung Pflicht), sonst null.
+ * @param {string} datum @param {string} heute @param {{ spaet?: boolean }} [o]
+ * @returns {"eintrag" | "nachtrag" | "nachtrag-spaet" | null}
  */
-export function tagModus(datum, heute, tage = 0) {
+export function tagModus(datum, heute, { spaet = false } = {}) {
   if (tagEintragbar(datum, heute)) return "eintrag";
-  if (!Number.isInteger(tage) || tage < 2 || typeof datum !== "string" || typeof heute !== "string" || !TAG.test(datum) || !TAG.test(heute)) return null;
-  const grenze = new Date(new Date(`${heute}T12:00:00Z`).getTime() - tage * 86400000).toISOString().slice(0, 10);
-  return datum < heute && datum >= grenze ? "nachtrag" : null;
+  if (typeof datum !== "string" || typeof heute !== "string" || !TAG.test(datum) || !TAG.test(heute) || datum > heute) return null;
+  if (wachbuchInFrist(datum, heute)) return "nachtrag";
+  return spaet === true ? "nachtrag-spaet" : null;
 }
+
+/** Hinweis zur Frist (in der Maske und an gesperrten Tagen). */
+export const WACHBUCH_FRIST_HINWEIS = `Neue Einträge nur für heute oder gestern. Nachträge bis ${WACHBUCH_NACHTRAG_FRIST_TAGE} Tage nach dem Eintrag; `
+  + "danach nur durch die Leitung, mit Begründung.";
 
 /** Eine neue Kennung der Form, die der Server annimmt (wb-…). */
 export function neueWachbuchKennung() {
@@ -82,9 +89,12 @@ export function neueWachbuchKennung() {
   return `wb-${roh}`;
 }
 
-/** Die Felder, die hinausgehen — nie vonId, erfasst oder einheitId; nachtragZu nur mit Wert (E-4). */
-export function wachbuchAngabe({ id, datum, uhrzeit, objektId, art, text, nachtragZu = null }) {
-  return { id, datum, uhrzeit, objektId, art, text, ...(typeof nachtragZu === "string" && nachtragZu ? { nachtragZu } : {}) };
+/** Die Felder, die hinausgehen — nie vonId, erfasst oder einheitId; nachtragZu nur mit Wert (E-4); begruendung nur mit Wert und
+    nur an einem Nachtrag (Frist überschritten). */
+export function wachbuchAngabe({ id, datum, uhrzeit, objektId, art, text, nachtragZu = null, begruendung = null }) {
+  const mitBezug = typeof nachtragZu === "string" && nachtragZu;
+  return { id, datum, uhrzeit, objektId, art, text, ...(mitBezug ? { nachtragZu } : {}),
+    ...(mitBezug && typeof begruendung === "string" && begruendung.trim() ? { begruendung: begruendung.trim() } : {}) };
 }
 
 /** @param {{ k: any }} props */
@@ -96,32 +106,35 @@ export function WachbuchEintrag({ k }) {
   const [art, setArt] = useState(WACHBUCH_ARTEN[0]);
   const [text, setText] = useState("");
   const [bezug, setBezug] = useState("");
+  const [begruendung, setBegruendung] = useState("");
   const [kennung, setKennung] = useState("");
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState("");
   const [fehler, setFehler] = useState("");
   if (!darf) return null;
-  const modus = tagModus(k.datum, k.heute, k.wachbuchNachtragTage);
-  if (!modus) return h("p", null, Number.isInteger(k.wachbuchNachtragTage) && k.wachbuchNachtragTage > 1
-    ? `Eingetragen wird nur für heute oder gestern; ein Nachtrag zu einem Eintrag bis ${k.wachbuchNachtragTage} Tage zurück.`
-    : "Eingetragen wird nur für heute oder gestern.");
-  const nurNachtrag = modus === "nachtrag";
+  const modus = tagModus(k.datum, k.heute, { spaet: k.wachbuchNachtragSpaet === true });
+  if (!modus) return h("p", null, WACHBUCH_FRIST_HINWEIS);
+  const spaet = modus === "nachtrag-spaet";
+  const nurNachtrag = modus === "nachtrag" || spaet;
   if (!objekte.length) return h("p", null, "Eintragen kann, wer an diesem Tag auf einem Posten eines Objekts eingeteilt ist.");
   const ziel = objektId && objekte.some((o) => o.id === objektId) ? objektId : objekte[0].id;
   const ziele = nachtragZiele(k.m, { objektId: ziel, datum: k.datum, zugriff: k.wachbuchZugriff || "keiner", person: k.person,
     eigeneEinheit: k.eigeneEinheit || null });
-  const zu = bezug && ziele.some((x) => x.id === bezug) ? bezug : (nurNachtrag && ziele.length ? ziele[0].id : "");
+  /* Kein vorgewählter Bezug (W13 d): im Nachtragsmodus ist die Wahl Pflicht, „Eintragen“ bleibt bis dahin gesperrt. */
+  const zu = bezug && ziele.some((x) => x.id === bezug) ? bezug : "";
   if (nurNachtrag && !ziele.length) return h("p", null, "An diesem Tag gibt es keinen Eintrag, zu dem du einen Nachtrag schreiben kannst.");
   const zuLang = text.length > WACHBUCH_GRENZEN.textMax;
-  const bereit = !laeuft && (!nurNachtrag || !!zu) && /^([01]\d|2[0-3]):[0-5]\d$/.test(uhrzeit) && !!text.trim() && !zuLang;
+  const begruendungOk = !spaet || (begruendung.trim().length >= WACHBUCH_BEGRUENDUNG.min && begruendung.trim().length <= WACHBUCH_BEGRUENDUNG.max);
+  const bereit = !laeuft && (!nurNachtrag || !!zu) && begruendungOk && /^([01]\d|2[0-3]):[0-5]\d$/.test(uhrzeit) && !!text.trim() && !zuLang;
   const absenden = async () => {
     if (!bereit) return;
     const id = kennung || neueWachbuchKennung();
     setKennung(id); setLaeuft(true); setFehler(""); setMeldung("");
     try {
-      const erg = await k.akt.wachbuchEintragen(wachbuchAngabe({ id, datum: k.datum, uhrzeit, objektId: ziel, art, text, nachtragZu: zu }));
+      const erg = await k.akt.wachbuchEintragen(wachbuchAngabe({ id, datum: k.datum, uhrzeit, objektId: ziel, art, text, nachtragZu: zu,
+        begruendung: spaet ? begruendung : null }));
       setMeldung(`${erg.wiederholt ? "Schon eingetragen" : "Eingetragen"}: ${erg.eintrag.uhrzeit} · erfasst ${String(erg.eintrag.erfasst).slice(0, 16).replace("T", " ")} (Serverzeit, UTC)`);
-      setText(""); setKennung(""); setBezug("");
+      setText(""); setKennung(""); setBezug(""); setBegruendung("");
     } catch (e) {
       setFehler((e && e.message) || "Der Eintrag wurde nicht gespeichert.");
     } finally {
@@ -130,14 +143,18 @@ export function WachbuchEintrag({ k }) {
   };
   const aendern = (setter) => (ev) => { setter(ev.target.value); setKennung(""); };
   return h("form", { "aria-label": "Wachbucheintrag", style: RAHMEN, onSubmit: (ev) => { ev.preventDefault(); absenden(); } },
-    h("strong", null, nurNachtrag ? "Nachtrag zu einem Eintrag" : "Neuer Eintrag"),
+    h("strong", null, spaet ? "Nachtrag nach Ablauf der Frist" : nurNachtrag ? "Nachtrag zu einem Eintrag" : "Neuer Eintrag"),
+    h("p", { style: { margin: 0 } }, WACHBUCH_FRIST_HINWEIS),
     h("label", { style: FELD }, "Objekt",
       h("select", { value: ziel, onChange: aendern(setObjekt), style: EINGABE },
         objekte.map((o) => h("option", { key: o.id, value: o.id }, o.name || o.id)))),
     h("label", { style: FELD }, "Bezug",
       h("select", { value: zu, onChange: aendern(setBezug), style: EINGABE },
-        nurNachtrag ? null : h("option", { value: "" }, "— neuer Eintrag —"),
+        h("option", { value: "" }, nurNachtrag ? "— Eintrag wählen —" : "— neuer Eintrag —"),
         ziele.map((x) => h("option", { key: x.id, value: x.id }, nachtragZielText(x))))),
+    spaet ? h("label", { style: FELD }, `Begründung (Pflicht, ${WACHBUCH_BEGRUENDUNG.min} bis ${WACHBUCH_BEGRUENDUNG.max} Zeichen)`,
+      h("textarea", { value: begruendung, rows: 2, maxLength: WACHBUCH_BEGRUENDUNG.max, required: true, onChange: aendern(setBegruendung),
+        style: EINGABE })) : null,
     h("label", { style: FELD }, "Uhrzeit des Ereignisses",
       h("input", { type: "time", value: uhrzeit, required: true, onChange: aendern(setUhrzeit), style: EINGABE })),
     h("label", { style: FELD }, "Art",
