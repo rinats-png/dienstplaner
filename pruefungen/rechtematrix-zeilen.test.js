@@ -485,7 +485,7 @@ const ZEILEN = {
         /* W14 L-2: Fall B — der Springer aus dem Pool, anderswo eingesetzt, ebenfalls nur als Marker. */
         expect(wert(s, "sp1"), "Springer, anderswo eingesetzt").toBe(EINSATZ_ANDERE);
         expect(b1(s), "fremd").toBe(false);
-        expect(JSON.stringify(s.betrieb.einsatzbereiche || {}), "fremde Einheit").not.toContain("e2");
+        expect(JSON.stringify(s.betrieb.einsatzbereiche || {}), "fremde Einheit").not.toContain('"e2"');
       } } };
   })(),
   /* WP-19 Rechte: Wachbuch, Bereitschaft, Funktionsdienst, Rotation, Pflegeniveaus. */

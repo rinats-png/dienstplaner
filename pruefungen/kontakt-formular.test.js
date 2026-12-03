@@ -10,7 +10,7 @@
    ohne Mailkonfiguration liefe der vorhandene Weg ohnehin trocken. Alle Adressen sind synthetisch (example.org).
    ========================================================================== */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -23,6 +23,9 @@ const WEBSITE = "https://centric-dienstplanung.de";
 const POSTFACH = "anfragen@example.org";
 
 beforeAll(async () => {
+  /* QS-2/QS-4: Marken sind relativ zur Uhr (Mindest- und Höchstalter) — feste Uhr (nur Date) für Test und Server im selben Prozess. */
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-03T10:00:00Z"));
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-kontakt-"));
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
@@ -38,7 +41,7 @@ beforeAll(async () => {
   handler = F.kontaktHandler({ senden: async (an, betreff, text) => { gesendet.push({ an, betreff, text }); return versandErgebnis; } });
 });
 
-afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
+afterAll(async () => { vi.useRealTimers(); await rm(wurzel, { recursive: true, force: true }); });
 
 beforeEach(async () => {
   gesendet.length = 0;

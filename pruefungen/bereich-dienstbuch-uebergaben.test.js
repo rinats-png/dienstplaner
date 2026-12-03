@@ -15,7 +15,7 @@
    Dienstart und Einheit.
    ========================================================================== */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterAll } from "vitest";
 import { appQuelle } from "./app-quelle.js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -25,6 +25,11 @@ import { betriebWiederherstellen } from "../server/lib/sicherungen.mjs";
 import { teileAnwenden, teileVersionen } from "../server/lib/teilweg.mjs";
 
 const D = "2026-10-15";
+/* QS-2/QS-4: Das Dienstbuchfenster (M-8: heute bis 7 Tage zurück) hängt am heutigen Tag — feste Uhr für die ganze Datei,
+   gesetzt vor H (Modulebene); der Server rechnet im selben Prozess mit derselben Uhr. */
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(new Date("2026-12-03T10:00:00Z"));
+afterAll(() => { vi.useRealTimers(); });
 /* M-8: neue Dienstbucheinträge im Vollweg nur von heute bis 7 Tage zurück (Europe/Berlin). */
 const tagBerlin = (minus = 0) => new Date(Date.now() - minus * 864e5).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
 const H = tagBerlin();
@@ -296,7 +301,7 @@ describe("E-11: Übergaben unveränderlich", () => {
     gelesen.mandanten[0].uebergaben = gelesen.mandanten[0].uebergaben.filter((u) => u.id !== "u-B");
     const e = zusammenfuehren(bestand(), gelesen, LT, { loeschlauf: true });
     expect(e.verweigert).toBeFalsy();
-    expect(ids(e.mandanten[0].uebergaben)).not.toContain("u-B");
+    expect(ids(e.mandanten[0].uebergaben)).not.toContain("u-B"); // kollision-ok: fester Wert, Vergleich je Element einer Kennungsliste (keine Teilzeichenkette)
   });
   it("Teilweg: dasselbe wie der Voll-PUT", () => {
     const g = bestand();

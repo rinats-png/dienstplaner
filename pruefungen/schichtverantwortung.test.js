@@ -11,7 +11,7 @@
    pruefungen/schichtverantwortung.mjs.
    ========================================================================== */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { bestandFuerRolle, zusammenfuehren, eigeneEinheit } from "../server/lib/rechte.mjs";
 import { pruefeGestalt } from "../server/lib/gestalt.mjs";
 
@@ -426,16 +426,22 @@ describe("19./20./23. — zweite Einheit, zweiter Betrieb, Leitung und Planung",
     ab(schreibe(bestand(), SUB, (m, b) => { b.mandanten.push(JSON.parse(JSON.stringify(m))); }));
   });
   it("23. Leitung und Planung schreiben weiter alles Betriebliche", () => {
-    for (const s of [LEITUNG, PLANER]) {
-      const m = ok(schreibe(bestand(), s, (m) => {
-        m.abweichungen["b1|2026-11-02"] = "F";
-        /* M-8: ein neuer Dienstbucheintrag braucht Art und ein Datum von heute bis 7 Tage zurück. */
-        m.dienstbuch.unshift({ id: "db9", datum: new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }), art: "hinweis", text: "x" });
-        m.erfassung["b1|2026-10-01"].bestaetigt = true;
-        m.anfragen.find((x) => x.id === "an-b").status = "genehmigt";
-      }));
-      expect(m.abweichungen["b1|2026-11-02"]).toBe("F");
-      expect(m.erfassung["b1|2026-10-01"].bestaetigt).toBe(true);
-    }
+    /* QS-2/QS-4: Das Dienstbuchfenster (M-8) hängt am heutigen Tag — feste Uhr nur für diesen Fall. */
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-03T10:00:00Z"));
+    try {
+      for (const s of [LEITUNG, PLANER]) {
+        const m = ok(schreibe(bestand(), s, (m) => {
+          m.abweichungen["b1|2026-11-02"] = "F";
+          /* M-8: ein neuer Dienstbucheintrag braucht Art und ein Datum von heute bis 7 Tage zurück. */
+          m.dienstbuch.unshift({ id: "db9", datum: "2026-12-03", art: "hinweis", text: "x" });
+          m.erfassung["b1|2026-10-01"].bestaetigt = true;
+          m.anfragen.find((x) => x.id === "an-b").status = "genehmigt";
+        }));
+        expect(m.abweichungen["b1|2026-11-02"]).toBe("F");
+        expect(m.erfassung["b1|2026-10-01"].bestaetigt).toBe(true);
+        expect(m.dienstbuch.some((x) => x.id === "db9")).toBe(true);
+      }
+    } finally { vi.useRealTimers(); }
   });
 });

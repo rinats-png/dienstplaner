@@ -51,7 +51,9 @@ describe("Bereichsprotokoll: Personenbezug bei Löschung (Art. 17)", () => {
   it("P1: Personen — Zeilen und `von` pseudonym, Nachweis bleibt, andere unverändert, wiederholbar", () => {
     const ps = personPseudonym("m1", "a1", GEHEIM);
     expect(ps.startsWith(PSEUDONYM_PRAEFIX)).toBe(true);
-    expect(ps).not.toContain("a1");
+    /* Das Pseudonym nennt die Kennung nicht — geprüft mit einer langen Kennung, die kein Hashwert zufällig enthält. */
+    const langeKennung = "person-klartext-a1-art17";
+    expect(personPseudonym("m1", langeKennung, GEHEIM)).not.toContain(langeKennung);
     expect(personPseudonym("m1", "a1", GEHEIM)).toBe(ps);
     expect(personPseudonym("m2", "a1", GEHEIM)).not.toBe(ps);
     const r = bereichsprotokollPseudonymisieren(betrieb(), { personen: ["a1"] }, GEHEIM);
