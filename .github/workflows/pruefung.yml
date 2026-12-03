@@ -418,6 +418,10 @@ jobs:
       - name: Aufbewahrung
         run: npm run pruefung:aufbewahrung
 
+      # W9-Lohn: Lohnarten, Zuschläge, Mehrarbeit und HTTP-Wege der Lohnvorbereitung.
+      - name: Lohnvorbereitung
+        run: npm run pruefung:lohnvorbereitung
+
       # WP-26: Auskunft nach Art. 15 serverseitig (vollständig, Rechte geprüft),
       # Löschlauf nach Aufbewahrungsfristen auf dem Server, Sicherungen und Spur
       # nach festem Plan.

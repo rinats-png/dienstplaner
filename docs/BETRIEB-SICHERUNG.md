@@ -517,7 +517,7 @@ Nicht Teil dieses Pakets: Ausdünnen der In-App-Sicherungen und der Spur. Es geh
 
 ## 7. Sicherung der Widerrufbücher (BE-3)
 
-Die Widerrufbücher `zustand/zugang-widerrufe.json` (E-M6) und `zustand/konto-widerrufe.json` (BE-1/BE-2) liegen bewusst
+Die Widerrufbücher `zustand/zugang-widerrufe.json` (E-M6), `zustand/konto-widerrufe.json` (BE-1/BE-2) und `zustand/loeschungen.json` (S-4, Löschbuch) liegen bewusst
 **nicht** in der Sicherung der Ablage (sie dürfen nie mit `data/` zurückrollen). Sie sichert ein **eigener** Job:
 `deploy/sicherung/widerrufbuch-sicherung.sh` — stündlich, eigene Konfiguration (`widerrufbuch.env`, Vorlage
 `widerrufbuch.env.beispiel`), **eigenes restic-Repository (Pflicht)** mit eigenem Passwort — nie das der Ablage: das stündliche

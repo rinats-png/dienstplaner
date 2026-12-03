@@ -161,7 +161,7 @@ export default async (req) => {
       /* W13 Low: Ablösebuch nicht prüfbar („buch“) oder Pfeffer fehlt („pfeffer“): nicht „falsch“, sondern 503 —
          nichts ist entschieden, und der Faktor des Verwalters ist nicht schuld. */
       if (p.grund === "buch" || p.grund === "pfeffer") {
-        await protokoll("zweifaktor", k, "fehler", `nicht prüfbar (${p.grund}) · ${wer.name}`);
+        await protokoll("zweifaktor", k, "fehler", `nicht prüfbar (${p.grund}) · ${verwalterKennung(wer)}`);
         return antwort({ fehler: "Der zweite Faktor lässt sich gerade nicht prüfen. Bitte später erneut versuchen." }, 503);
       }
       await new Promise((r) => setTimeout(r, 400));

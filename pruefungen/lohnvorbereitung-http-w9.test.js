@@ -277,7 +277,7 @@ describe("W9-Lohn 3 Nachtrag: Zuwachs = Ist − Soll des Monats", { timeout: 180
       const n = await mandant(raum);
       const feb = n.istEingefroren[`a1|${FEB}`];
       expect(feb.kz).toBe(r2(feb.ig - feb.s));
-      expect((F.datevHinweise(n, FEB).zuwachsFehlt || []).map((x) => x.personId)).not.toContain("a1");
+      expect((F.datevHinweise(n, FEB).zuwachsFehlt || []).map((x) => x.personId)).not.toContain("a1"); // kollision-ok: Array von Personenkennungen, exakter Elementvergleich
       kz[neuUe] = feb.kz;
       /* W10 L-37 (b): nicht sperrender Hinweis mit Δ — kz bleibt unverändert. */
       const FL = await import("../src/lib/fachlogik.js");

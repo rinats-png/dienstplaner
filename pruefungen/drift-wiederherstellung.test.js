@@ -237,8 +237,8 @@ const PAARE = [
     titel: "Name der Datei des letzten Erfolgs = Skript", bind: [quelle(SA, /LETZTE_DATEI="\$STATUS_VERZEICHNIS\/(letzte-erfolgreiche\.json)"/, "LETZTE_DATEI", [[0, 1]])] },
   { id: "datei-widerrufbuch-status", doku: BS, muster: /eigene Statusdatei\s+`(widerrufbuch-status\.json)`/,
     titel: "Name der Widerrufbuch-Statusdatei = Skript", bind: [quelle(WS, /STATUS_DATEI="\$STATUS_VERZEICHNIS\/(widerrufbuch-status\.json)"/, "STATUS_DATEI", [[0, 1]])] },
-  { id: "datei-widerrufbuecher", doku: BS, muster: /`zustand\/(zugang-widerrufe\.json)` \(E-M6\) und `zustand\/(konto-widerrufe\.json)`/,
-    titel: "Namen der Widerrufbücher = Skript", bind: [quelle(WS, /readonly BUECHER=\((\S+) (\S+)\)/, "BUECHER", [[0, 1], [1, 2]])] },
+  { id: "datei-widerrufbuecher", doku: BS, muster: /`zustand\/(zugang-widerrufe\.json)` \(E-M6\), `zustand\/(konto-widerrufe\.json)` \(BE-1\/BE-2\) und `zustand\/(loeschungen\.json)`/,
+    titel: "Namen der Widerrufbücher = Skript", bind: [quelle(WS, /readonly BUECHER=\((\S+) (\S+) (\S+)\)/, "BUECHER", [[0, 1], [1, 2], [2, 3]])] },
   { id: "marker-fertig", doku: BS, muster: /find ~\/notfall -name (FERTIG) -path/,
     titel: "Fertigmarke FERTIG = Werkzeug", bind: [quelle(AS, /path\.join\(werkstatt, "(FERTIG)"\)/, "FERTIG", [[0, 1]])] },
 

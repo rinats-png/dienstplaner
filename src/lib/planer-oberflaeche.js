@@ -379,6 +379,7 @@ export const VORSCHLAG_FEHLER = Object.freeze({
   /* Verbessern (WP-I9 PR-B, server/lib/planer-verbessern-aktion.mjs); „monat-veroeffentlicht“ und „plan-sichtbar“ seit WP-I7 T0 auch für
      Vorschlag, Übernahme und Rücknahme des Planvorschlags (dieselbe Sichtbarkeitssperre, server/lib/planer-aktion.mjs sichtbarGrund) */
   "benutzerkennung-fehlt": "Dieser Zugang ist keiner Person zugeordnet. Bitte persönlich anmelden. Es wurde nichts verändert.",
+  "entwurf-unstimmig": "Der Entwurf dieses Monats passt nicht mehr zum gespeicherten Stand. Es wurde nichts verändert. Bitte die Ansicht neu laden und noch einmal versuchen.",
   "monat-veroeffentlicht": "Dieser Monat ist veröffentlicht. Er wird hier nicht verändert. Für Änderungen nimmt die Leitung die Freigabe zurück und gibt den Monat danach erneut frei.",
   "plan-sichtbar": "Dieser Betrieb gibt Monatspläne nicht eigens frei; Beschäftigte sehen den Plan sofort. Deshalb wird hier nichts verändert. Bitte zuerst die Freigabe der Monatspläne aktivieren.",
   "bereits-abgelehnt": "Diese Änderungsliste ist schon abgelehnt. Bitte bei Bedarf eine neue erstellen.",

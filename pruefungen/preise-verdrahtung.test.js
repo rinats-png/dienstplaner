@@ -1,3 +1,4 @@
+// zeit-ok: Die Betreiberansicht rechnet mit der echten Uhr (laufender Monat); der Test muss dasselbe „heute“ verwenden.
 /* ==========================================================================
    Preisquelle, Schritt 2 — Verdrahtung (Betreiberentscheidung 03.12.2026 P-1 … P-7, Koordinator 03.12.)
 
