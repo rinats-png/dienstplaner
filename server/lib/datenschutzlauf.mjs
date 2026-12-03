@@ -52,6 +52,7 @@
    ========================================================================== */
 
 import { raeumen, vorschau, berichtstext, aufbewahrungFehler, stichtage } from "./aufbewahrung.mjs";
+import { bereichsprotokollAnonymePseudonymisieren } from "./modulschreibwege.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { kontingent, sicherungAnlegen } from "./sicherungen.mjs";
 import { protokoll, spurAufraeumen } from "./schutz.mjs";
@@ -190,7 +191,9 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
               mandanten.push(m);
               continue;
             }
-            const { mandant, bericht } = raeumen(m, heute);
+            const geraeumt = raeumen(m, heute);
+            /* Anonymisierte Personen: Personenbezug im Bereichsprotokoll nur noch pseudonym (Art. 17, A4 bleibt). */
+            const mandant = bereichsprotokollAnonymePseudonymisieren(geraeumt.mandant).mandant, bericht = geraeumt.bericht;
             berichte.push({ m, mandant, bericht });
             mandanten.push(mandant);
           }
