@@ -1001,6 +1001,20 @@ export function platzhalterEntfernen(mandant, platzhalter) {
   return aus;
 }
 
+/** Felder, die im vollen Schreibumfang nur wachsen (anhängen): Übergaben (E-11), Dienstbuch, Bestätigungsprotokoll (WP-10 d.1),
+    Planänderungen und Protokoll (Revisionsspur), Notrufe. Geprüft und bewusst nicht hier (Planung und Leitung ändern und
+    entfernen dort Einträge, ein fehlendes Feld ist wie bisher eine leere Liste): anfragen, nachrichten, einspruenge,
+    wuensche, notizen, abweichungen. */
+export const WACHSENDE_FELDER = Object.freeze(["uebergaben", "dienstbuch", "bestaetigungen", "aenderungen", "protokoll", "notrufe"]);
+/** H-2: Fehlt ein wachsendes Feld in der Übermittlung, kommt es aus dem gespeicherten Stand. */
+export function wachsendeFelderAusGespeichert(altM, neuM) {
+  if (!altM || !neuM || typeof neuM !== "object") return neuM;
+  let aus = neuM;
+  for (const f of WACHSENDE_FELDER)
+    if (hat(altM, f) && !hat(neuM, f)) aus = { ...aus, [f]: altM[f] };
+  return aus;
+}
+
 /**
  * Rückfüllung für Planung, Leitung und Kundenrolle (Commit 1e.3). Ihr
  * Betrieb wird im Ganzen aus der Übermittlung übernommen; was die Sicht
@@ -1691,6 +1705,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     /* Planung und Leitung: verborgene Felder aus dem gespeicherten Stand. */
     if (umfang === SCHREIBEN_VOLL) {
       geschickt = vollRueckfuellen(ort.betrieb, geschickt, sitzung);
+      /* H-2 (Review W10 zu E-11): Ein Feld, das nur wächst, fehlt in der Übermittlung — dann gilt der gespeicherte Stand
+         (fehlend heißt nicht leer). Ausgenommen der Löschlauf, der Einträge nach Frist entfernt. */
+      if (optionen.loeschlauf !== true) geschickt = wachsendeFelderAusGespeichert(ort.betrieb, geschickt);
       /* Monatsabschluss (WP-16): abgeschlossen und wiedergeöffnet wird nur über POST /api/monatsabschluss —
          mitgeschickt ist er wirkungslos (auch eine veraltete Kopie überschreibt ihn nicht). */
       geschickt = abschlussAusGespeichert(ort.betrieb, geschickt);
@@ -2109,6 +2126,7 @@ function ergaenzungenAnhaengen(vorher, e, von) {
   }
   return { ...vorher, ergaenzungen: [...alt, ...dazu] };
 }
+const ROLLE_ZEICHEN = Object.freeze({ kunde: "Kundenrolle", leitung: "Leitung", planer: "Planung" });
 const unveraenderlichGrund = (grund) => (/Bestehende Einträge/.test(String(grund)) ? UEBERGABE_UNVERAENDERLICH : grund);
 /** Planung und Leitung (Vollschreibrecht): bestehende Übergaben nur ergänzen, neue mit „an" und Zeit vom Server. */
 function uebergabenVoll(altM, neu, sitzung) {
@@ -2116,11 +2134,12 @@ function uebergabenVoll(altM, neu, sitzung) {
   if (!Array.isArray(neu)) return altL.length ? { grund: UEBERGABE_UNVERAENDERLICH } : { liste: neu };
   const ich = sitzung.person === null || sitzung.person === undefined ? null
     : (Array.isArray(altM.personen) ? altM.personen : []).find((p) => p && String(p.id) === String(sitzung.person));
-  const name = ich ? `${ich.vorname || ""} ${ich.nachname || ""}`.trim() || String(ich.id) : null;
+  /* L-15 (Review W10): ohne Person in der Sitzung zeichnet neutral die Rolle — nie `von` des Absenders oder der Autorin. */
+  const name = (ich ? `${ich.vorname || ""} ${ich.nachname || ""}`.trim() || String(ich.id) : null)
+    || ROLLE_ZEICHEN[sitzung.rolle] || "Vollschreibrecht";
   const r = anhaengen("uebergaben", altL, neu, { kuerzen: false,
-    neuerEintrag: (e) => ({ ...e, an: folgeDienstName(altM, e.dienstId), zeit: jetztText(), ergaenzungen: [],
-      ...(name ? { von: name } : {}) }),
-    aenderung: (vorher, e) => ergaenzungenAnhaengen(vorher, e, name || (typeof e.von === "string" ? e.von.slice(0, 200) : null)) });
+    neuerEintrag: (e) => ({ ...e, an: folgeDienstName(altM, e.dienstId), zeit: jetztText(), ergaenzungen: [], von: name }),
+    aenderung: (vorher, e) => ergaenzungenAnhaengen(vorher, e, name) });
   return r.grund ? { grund: unveraenderlichGrund(r.grund) } : r;
 }
 

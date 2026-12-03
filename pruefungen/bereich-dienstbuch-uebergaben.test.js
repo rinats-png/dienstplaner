@@ -48,6 +48,7 @@ const MA = { rolle: "mitarbeiter", person: "a1", betrieb: 0 };
 const BR = { rolle: "betriebsrat", person: "r1", betrieb: 0 };
 const PL = { rolle: "planer", person: "pl", betrieb: 0 };
 const LT = { rolle: "leitung", person: "l1", betrieb: 0 };
+const KD = { rolle: "kunde", person: null, betrieb: 0 };
 
 const sicht = (s, g = bestand()) => bestandFuerRolle(g, s).mandanten[0];
 const ids = (l) => (l || []).map((e) => e.id);
@@ -299,6 +300,32 @@ describe("E-11: Übergaben unveränderlich", () => {
     const w = betriebWiederherstellen(jetzt, sicherung, LT, { marke: "t1", datenschutz: "aus" });
     expect(w.verweigert).toBeFalsy();
     expect(w.bestand.mandanten[0].uebergaben).toEqual(jetzt.mandanten[0].uebergaben);
+  });
+  it("H-2 (W10): ein voller PUT ohne die Felder, die nur wachsen, löscht nichts — es gilt der gespeicherte Stand", () => {
+    const g = bestand();
+    const m0 = g.mandanten[0];
+    m0.bestaetigungen = [{ id: "b1", personId: "a1", datum: D, dienstId: "F", aktion: "einteilen", stufe: "achtung", befunde: [], gelesen: false }];
+    m0.notrufe = [{ id: "nr1", datum: D, text: "x" }];
+    m0.protokoll = [{ id: "p1", zeit: "z", text: "x" }];
+    const FELDER = ["uebergaben", "dienstbuch", "bestaetigungen", "aenderungen", "protokoll", "notrufe"];
+    for (const s of [PL, LT, KD]) for (const f of FELDER) {
+      const r = schreibe(s, (mm) => { delete mm[f]; }, JSON.parse(JSON.stringify(g)));
+      expect(r.e.verweigert, `${s.rolle} ${f}`).toBeFalsy();
+      expect(r.m[f], `${s.rolle} ${f}`).toEqual(g.mandanten[0][f]);
+    }
+    /* alle zugleich (Repro W10: delete uebergaben und dienstbuch) */
+    const alle = schreibe(PL, (mm) => { for (const f of FELDER) delete mm[f]; }, JSON.parse(JSON.stringify(g)));
+    for (const f of FELDER) expect(alle.m[f], f).toEqual(g.mandanten[0][f]);
+  });
+  it("L-15 (W10): ohne Person in der Sitzung zeichnet die Rolle — nie `von` des Absenders, nie die Autorin der Übergabe", () => {
+    const g = bestand(); finde(g.mandanten[0].uebergaben, "u-B").von = "Autorin A";
+    const r = schreibe(KD, (mm) => { finde(mm.uebergaben, "u-B").ergaenzungen.push({ text: "Nachtrag", von: "Fremd" }); }, g);
+    expect(r.e.verweigert).toBeFalsy();
+    expect(finde(r.m.uebergaben, "u-B").ergaenzungen[0].von).toBe("Kundenrolle");
+    const n = schreibe(KD, (mm) => { mm.uebergaben.unshift({ ...ue("u-kd", "S", "eB"), von: "Fremd" }); });
+    expect(finde(n.m.uebergaben, "u-kd").von).toBe("Kundenrolle");
+    const l = schreibe({ ...LT, person: null }, (mm) => { finde(mm.uebergaben, "u-B").ergaenzungen.push({ text: "N", von: "Fremd" }); }, bestand());
+    expect(finde(l.m.uebergaben, "u-B").ergaenzungen[0].von).toBe("Leitung");
   });
   it("Import: läuft über denselben Schreibweg (zusammenfuehren) und schreibt keine Übergaben selbst", async () => {
     for (const f of ["server/lib/import/uebernahme.mjs", "server/lib/import/schichtuebernahme.mjs"]) {
