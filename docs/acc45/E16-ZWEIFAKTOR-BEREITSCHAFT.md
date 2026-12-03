@@ -44,7 +44,9 @@ Auf der Basis sind 12 Prüfungen rot und 2 übersprungen, weil das Modul fehlt. 
   (`werkzeug/ersteinrichtungscode-neu.mjs`).
 - **Benachrichtigung** (M-7): bei Codeausstellung, Faktoreinrichtung und Gerätewechsel eine Mail an die bestätigte
   Kontoadresse, ohne Code, Geheimnis und Link (`server/lib/kontofaktor-benachrichtigung.mjs`).
-- **Ein Code je Konto** (L-14): Prüfen, Widerrufen und Ausstellen laufen je Konto nacheinander.
+- **Ein Code je Konto** (L-14): Prüfen, Widerrufen und Ausstellen laufen je Konto nacheinander. Die Reihe liegt im Speicher des
+  Prozesses und gilt nur, solange genau ein Serverprozess läuft (heute so: Prozesssperre in `server.mjs`). Mit mehreren
+  Prozessen bräuchte es eine Sperre in der Ablage (Hinweis W10, Re-Review fd80d6ca).
 - **Für wen:**
   - Für eine aktive Person des eigenen Betriebs, und nur für Rollen unterhalb der eigenen.
   - Gebunden an genau das Konto mit aktiver Mitgliedschaft dieser Person in dieser Rolle.
