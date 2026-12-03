@@ -69,6 +69,7 @@
    ========================================================================== */
 
 import { randomBytes } from "node:crypto";
+import { neueRaumKennung } from "./raumkennung.mjs";
 import { baueLeerenBetrieb } from "./leerbetrieb.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { bestandSchreiben, bestandLesen, raumBelegt, voruebergehend } from "./bestand.mjs";
@@ -95,26 +96,15 @@ const grundVon = (e) => (e && "grund" in e ? String(e.grund) : "");
 /* --------------------------------------------------------------------------
    RAUMKENNUNG
 
-   Wortwörtlich aus starten.mjs hierher gezogen, damit beide Wege dieselbe
-   Kennung bilden. Lesbarer Anteil aus dem Betriebsnamen, damit ein
-   Betreiber in seiner Konsole erkennt, wovon er spricht; danach fünf
-   Zeichen aus dem verwechslungsarmen Alphabet.
-
-   Der Zufallsanhang ist kein Geheimnis und soll keines sein: Ein Raumname
-   allein öffnet nichts. Er verhindert Kollisionen und macht den Namen nicht
-   erratbar genug, um ihn durchzuprobieren.
+   S-7 (Betreiberentscheidung 03.12.): Die Kennung eines neuen Selbststart-Raums ist zufällig und enthält keinen Teil
+   des Betriebsnamens (raumkennung.mjs). Bis dahin stand ein lesbarer Anteil aus dem Namen darin; bestehende Räume
+   behalten ihre Kennung. Die Vorsilbe „t-“ bleibt, weil testraum.mjs und kundenraumschutz.mjs Selbststart-Räume an
+   ihr erkennen. Der Betreiber erkennt den Raum an dem Namen, den die Konsole neben der Kennung zeigt.
    -------------------------------------------------------------------------- */
 
-const RAUM_ALPHABET = "acdefghjkmnpqrtuvwxy34679";
-
-/** Ein lesbarer Raumname aus dem Betriebsnamen, mit Zufallsanhang. */
+/** Die Kennung eines neuen Selbststart-Raums; `name` wird nur gemieden, nie verwendet. */
 export function raumKennung(name) {
-  const rein = String(name || "betrieb").toLowerCase()
-    .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
-    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28) || "betrieb";
-  const anhang = Array.from(randomBytes(5))
-    .map((b) => RAUM_ALPHABET[b % RAUM_ALPHABET.length]).join("");
-  return `t-${rein}-${anhang}`;
+  return neueRaumKennung("t", name);
 }
 
 /** Eine Personenkennung nach dem Muster der Anwendung — aber aus dem

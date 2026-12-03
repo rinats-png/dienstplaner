@@ -1,4 +1,5 @@
 import { getStore } from "../lib/ablage.mjs";
+import { neueRaumKennung } from "../lib/raumkennung.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
   protokoll, notbremse, notentlasten, lesenGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
@@ -902,8 +903,17 @@ async function behandeln(req, context, ctx) {
          Ohne Angabe der eigene Raum der Betreibersitzung. „leer" und „test"
          baut der Server selbst; „demo" und ein eigener Inhalt werden
          übermittelt und geprüft — Betreiber heißt nicht ungeprüft. */
-      const { bestand: zielAngabe, inhalt, vorlage, name: nameV, branche: brancheV } = rumpf;
-      const ziel = zielAngabe || sB.bestand;
+      const { bestand: zielAngabe, inhalt, vorlage, name: nameV, branche: brancheV, neu } = rumpf;
+      /* S-7 (Betreiberentscheidung 03.12.): Ein neuer Raum bekommt eine zufällige technische Kennung ohne Namen. Mit
+         `neu: true` vergibt der Server sie (r-…); die Betreibermaske legt nur noch so an. Eine ausdrücklich
+         übergebene Kennung bleibt als Schnittstellen-Altweg (Skripte, Prüfungen) unverändert erlaubt, wird aber
+         nicht mehr aus dem Namen abgeleitet. Bestehende Räume bleiben, wie sie sind (für sie gilt weiter „belegt“). */
+      if (neu !== undefined && neu !== true) return antwort({ fehler: "Ungültige Angabe „neu“." }, 400);
+      if (neu === true && zielAngabe !== undefined && zielAngabe !== null)
+        return antwort({ fehler: "Entweder „neu“ oder eine eigene Kennung, nicht beides." }, 400);
+      const namenB = [nameV, ...(inhalt && typeof inhalt === "object" && Array.isArray(inhalt.mandanten)
+        ? inhalt.mandanten.map((x) => x && x.name) : [])].filter((x) => typeof x === "string");
+      const ziel = neu === true ? neueRaumKennung("r", ...namenB) : (zielAngabe || sB.bestand);
       if (!ziel || !/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(String(ziel)))
         return antwort({ fehler: "Kein gültiger Raumname." }, 400);
       if (vorlage !== undefined && !VORLAGEN.includes(vorlage))

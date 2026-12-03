@@ -10,6 +10,7 @@ import { bremse, entlasten, kennung, herkunftErlaubt, zuVielAntwort,
 import { ablageSchluessel } from "../lib/codes.mjs";
 import { kontoSchreiben, kontoAendern, alleKonten, raumUebersicht } from "../lib/konten.mjs";
 import { bestandLesen } from "../lib/bestand.mjs";
+import { neueRaumKennung } from "../lib/raumkennung.mjs";
 import { wirkungsbeginnUebersicht } from "../lib/schichtmodell-sperre.mjs";
 import { ROLLEN_VERGEBBAR, rolleVergebbar } from "../lib/rechte.mjs";
 import { betriebFuerNeuenCode, bindungsVorschau } from "../lib/erstbefuellung.mjs";
@@ -31,7 +32,7 @@ import { zweifaktorStand, zweifaktorBeginnen, zweifaktorBestaetigen, zweifaktorP
    Aufruf einmalig nach dem ersten Deployment:
      curl -X POST https://<site>/einrichten \
        -H "content-type: application/json" \
-       -d '{"verwaltung":"<CENTRIC_ADMIN>","name":"Nordwacht","bestand":"nordwacht"}'
+       -d '{"verwaltung":"<CENTRIC_ADMIN>","name":"Nordwacht","bestand":"neu"}'
    ========================================================================== */
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
@@ -63,7 +64,7 @@ export default async (req) => {
   try { body = req.method === "GET" ? {} : await req.json(); } catch { body = {}; }
   /* WP-19.5 Nachtrag (Review #505 A1): Tiefendeckel vor jeder Verwendung des Rumpfs. */
   if (zuTief(body)) return antwort(zuTiefRumpf(), 400);
-  const { name, bestand, rolle, person, betrieb, hinweis, demo, gruppe } = body || {};
+  const { name, bestand: bestandAngabe, rolle, person, betrieb, hinweis, demo, gruppe } = body || {};
 
   /* Der Schlüssel darf im Rumpf stehen (wie bisher) oder im Kopf. GET kennt
      keinen Rumpf — ohne den Kopf ließe sich die Liste gar nicht abrufen. */
@@ -511,7 +512,13 @@ export default async (req) => {
     return antwort({ bestand: raumB, ergebnis });
   }
 
-  if (!name || !bestand) return antwort({ fehler: "name und bestand sind nötig." }, 400);
+  if (!name || !bestandAngabe) return antwort({ fehler: "name und bestand sind nötig." }, 400);
+  /* S-7 (Betreiberentscheidung 03.12.): „neu“ vergibt eine zufällige technische Kennung (r-…) für einen neuen Raum.
+     Eine ausdrücklich übergebene Kennung bleibt als Schnittstellen-Altweg erlaubt; bestehende Räume behalten ihre
+     Kennung. */
+  const bestand = bestandAngabe === "neu" ? neueRaumKennung("r", name) : bestandAngabe;
+  if (typeof bestand !== "string" || !/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(bestand))
+    return antwort({ fehler: "Kein gültiger Raumname." }, 400);
 
   /* Codes für Kundenrollen nur für einen eingerichteten Raum, gebunden an
      Position und Kennung des Betriebs. Bis Oktober 2026 entstand hier auch
