@@ -116,14 +116,47 @@ export function dienstzeitenVon(m) {
   return out;
 }
 
+/* Länge einer Dienstzeit für den Vergleich (L-7): über Mitternacht (Ende ≤ Beginn, nicht „24:00“) schlägt gleichtägig,
+   sonst das spätere Ende. */
+const gueltigeZeit = (z) => istObjekt(z) && typeof z.start === "string" && typeof z.ende === "string" && UHR.test(z.start) && UHR_ENDE.test(z.ende);
+const minuten = (u) => (u === "24:00" ? 1440 : Number(u.slice(0, 2)) * 60 + Number(u.slice(3)));
+const reichweite = (z) => (z.ende !== "24:00" && z.ende <= z.start ? 10000 : 0) + minuten(z.ende);
+
+/**
+ * Dienstzeiten einer neuen Version (Review W10 L-7): je Kennung die länger laufende Fassung aus den jetzigen Dienstarten
+ * und der Vorversion des Monats — sonst übernähme eine Version gekürzte Dienstzeiten (Dienstart per PUT kürzen, dann eine
+ * Sofortänderung) und der PUT auf die laufende Nacht wäre frei. Kennungen nur der Vorversion bleiben; Ungültiges nie.
+ * @param {any} m Betrieb @param {any} vorVersion veroeffentlichung[ym] vor der neuen Version (oder null)
+ */
+export function dienstzeitenFuerVersion(m, vorVersion) {
+  const out = dienstzeitenVon(m);
+  const vor = istObjekt(vorVersion) && istObjekt(vorVersion.dienstzeiten) ? vorVersion.dienstzeiten : {};
+  for (const [id, z] of Object.entries(vor)) {
+    if (!DIENST.test(id) || id === "-" || !gueltigeZeit(z)) continue;
+    if (!hat(out, id) || reichweite(z) > reichweite(out[id])) out[id] = { start: z.start, ende: z.ende };
+  }
+  return out;
+}
+
 /** Verlauf begrenzen (L-5): höchstens NACHTRAG_HOECHSTENS `nachtrag` (die ältesten fallen zuerst weg); über
-    VERLAUF_HOECHSTENS fallen weitere Nachträge vor den Versionseinträgen. @param {any[]} verlauf */
+    VERLAUF_HOECHSTENS fallen weitere Nachträge vor den Versionseinträgen. Der älteste verbliebene Nachtrag zählt in
+    `verdraengt`, wie viele vor ihm wegfielen (mit den Zählern der weggefallenen). @param {any[]} verlauf */
 export function verlaufBegrenzen(verlauf) {
   let nt = verlauf.filter((z) => istObjekt(z) && z.art === NACHTRAG).length;
   let ueber = Math.max(nt - NACHTRAG_HOECHSTENS, verlauf.length - VERLAUF_HOECHSTENS, 0);
+  let verdraengt = 0;
   const out = [];
   for (const z of verlauf) {
-    if (ueber > 0 && nt > 0 && istObjekt(z) && z.art === NACHTRAG) { ueber--; nt--; continue; }
+    if (ueber > 0 && nt > 0 && istObjekt(z) && z.art === NACHTRAG) {
+      ueber--; nt--;
+      verdraengt += 1 + (Number.isInteger(z.verdraengt) && z.verdraengt > 0 ? z.verdraengt : 0);
+      continue;
+    }
+    if (verdraengt > 0 && istObjekt(z) && z.art === NACHTRAG) {
+      out.push({ ...z, verdraengt: verdraengt + (Number.isInteger(z.verdraengt) && z.verdraengt > 0 ? z.verdraengt : 0) });
+      verdraengt = 0;
+      continue;
+    }
     out.push(z);
   }
   return out.slice(-VERLAUF_HOECHSTENS);
@@ -136,7 +169,7 @@ export function betriebMarkiert(m) {
 }
 
 const VERSION_FELDER = ["version", "inhalt", "am", "von", "rolle", "art", "basisStand", "verlauf", "dienstzeiten"];
-const VERLAUF_FELDER = ["version", "art", "am", "von", "inhalt", "geaendert", "empfaenger", "tage"];
+const VERLAUF_FELDER = ["version", "art", "am", "von", "inhalt", "geaendert", "empfaenger", "tage", "verdraengt"];
 /** Verlaufsart ohne eigene Version (Review W10 I-3, Koordinator 2026-12-03): rückwirkende PUT-Änderung an veröffentlichten
     Tagen — gleiche Version, keine Mitteilung, nur Zahl (`geaendert`) und Tage (`tage`). Nie die Art einer Version. */
 export const NACHTRAG = "nachtrag";
@@ -168,10 +201,11 @@ function pruefeVersion(ym, v) {
       if (!ganz(z.version, 1) || (vorher !== 0 && z.version !== vorher)) return `${wo}: Nachtrag nur zur selben Version.`;
       if (!Array.isArray(z.tage) || z.tage.length < 1 || z.tage.length > 31 || !z.tage.every((t) => typeof t === "string" && gueltigerTag(t)))
         return `${wo}: Nachtrag mit ungültigen Tagen.`;
+      if (z.verdraengt !== undefined && !ganz(z.verdraengt, 1)) return `${wo}: Nachtrag mit ungültiger Zahl der verdrängten.`;
     } else {
       if (!ganz(z.version, 1) || z.version <= vorher) return `${wo}: Verlauf nicht aufsteigend.`;
       if (!VEROEFFENTLICHUNG_ARTEN.includes(z.art)) return `${wo}: Verlauf mit unbekannter Art.`;
-      if (z.tage !== undefined) return `${wo}: Tage nur beim Nachtrag.`;
+      if (z.tage !== undefined || z.verdraengt !== undefined) return `${wo}: Tage und Zähler nur beim Nachtrag.`;
     }
     if (typeof z.am !== "string" || !ZEIT.test(z.am)) return `${wo}: Verlauf mit ungültigem Zeitpunkt.`;
     if (!vonOk(z.von)) return `${wo}: Verlauf nur mit Personenkennung, kein Name.`;
@@ -368,7 +402,7 @@ export function versionNachWiederherstellung(alt, neu, { am, heute, sitzung }) {
     const version = v.version + 1, inhalt = planInhaltHash(nachher);
     const geaendert = planDifferenz(vorher, nachher, { nachTag: heute }).length;
     const verlauf = verlaufBegrenzen([...(Array.isArray(v.verlauf) ? v.verlauf : []), { version, art: "wiederherstellung", am, von, inhalt, geaendert }]);
-    veroeffentlichung[ym] = { version, inhalt, am, von, rolle, art: "wiederherstellung", dienstzeiten: dienstzeitenVon(out), verlauf };
+    veroeffentlichung[ym] = { version, inhalt, am, von, rolle, art: "wiederherstellung", dienstzeiten: dienstzeitenFuerVersion(out, v), verlauf };
     freigaben[ym] = { stand: version, zeit: am, durch: null };
   }
   return { ...out, veroeffentlichung, freigaben };

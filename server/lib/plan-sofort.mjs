@@ -24,7 +24,7 @@
    Dunkel: Ohne ENTWURFSMODELL_AN === true antwortet die Aktion entwurfsmodell-aus, ohne zu lesen; daten.mjs leitet den
    Pfad dann gar nicht hierher. Der Schalter-Parameter ist nur für Prüfungen.
    ========================================================================== */
-import { ENTWURFSMODELL_AN, verlaufBegrenzen, dienstzeitenVon, betriebMarkiert, laeuftNochVomVortag, aufgeloesterMonat, planInhaltHash, planDifferenz,
+import { ENTWURFSMODELL_AN, verlaufBegrenzen, dienstzeitenFuerVersion, betriebMarkiert, laeuftNochVomVortag, aufgeloesterMonat, planInhaltHash, planDifferenz,
   pruefeEntwurfsmodell } from "./entwurfsmodell.mjs";
 import { umfangDer, aktivePerson } from "./plan-entwurf.mjs";
 import { fachlich, eigenerBetrieb, abbildSchluessel } from "./plan-veroeffentlichen.mjs";
@@ -120,7 +120,7 @@ function berechnen(m, r, { sitzung, heute, am, jetzt }, an) {
   const mandant = {
     ...mitteilungenAnhaengen(geaendert, mitteilungen),
     veroeffentlichung: { ...m.veroeffentlichung,
-      [ym]: { version: neu, inhalt, am, von: ich.id, rolle: sitzung.rolle, art: "sofortaenderung", dienstzeiten: dienstzeitenVon(m), verlauf } },
+      [ym]: { version: neu, inhalt, am, von: ich.id, rolle: sitzung.rolle, art: "sofortaenderung", dienstzeiten: dienstzeitenFuerVersion(m, v), verlauf } },
     freigaben: { ...(istObjekt(m.freigaben) ? m.freigaben : {}), [ym]: { stand: neu, zeit: am, durch: null } },
   };
   return { mandant, ym, version: neu, inhalt, nachher, diff, neueIds: mitteilungen.map((n) => n.id) };

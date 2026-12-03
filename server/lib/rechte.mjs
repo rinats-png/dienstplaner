@@ -19,6 +19,7 @@ import { erfassungZusammen, heuteBerlin } from "./zeiterfassung.mjs";
 import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
+import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
 import { mitteilungenVorfiltern, mitteilungenErzeugen, NOTRUF_ARTEN as NOTRUF_NAMEN, TITEL_MAX,
   TEXT_MAX as MITTEILUNG_TEXT_MAX } from "./mitteilungen.mjs";
 import { ABWEICHUNG_GRUENDE, bestaetigungMitteilungen, BEFUND_KATALOG, sperrtBefund,
@@ -31,7 +32,7 @@ import { branchenmoduleZusammen, moduleinstellungenVerwerfen } from "./branchenm
 import { kiSteuerungZusammen, kiSteuerungVerwerfen, kiPauseDurchBetriebsrat, betriebsratKontenSperre } from "./ki-steuerung.mjs";
 import { kiBetriebsratPauseAn } from "./schalter.mjs";
 import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
-import { modulSchreibwegeAnwenden } from "./modulschreibwege.mjs";
+import { modulSchreibwegeAnwenden, bereichsprotokollPseudonymisieren, anonymeKennungen } from "./modulschreibwege.mjs";
 import { vorgabenZusammen } from "./vorgaben.mjs";
 import { anheftenZusammen } from "./anheften.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
@@ -44,6 +45,8 @@ import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
 import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen } from "./modul-posten.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
 import { REGEL_SPERRE_CODE } from "./regelwerk.mjs";
+import { bedarfGeaendert } from "./einheitsbedarf.mjs";
+import { einsatzbereicheSchicht } from "./einsatzbereiche.mjs";
 import { bereichsplanZusammen, bereichsPlanSchicht, bereichsprotokollEintrag, bereichsprotokollAnhaengen, bereichsprotokollVoll } from "./modul-bereichsplan.mjs";
 import { createHash } from "node:crypto";
 import { fallAusAbwesenheit, svZustaendig, krankSchrittErlaubt, krankmeldungMitteilungen } from "./krankmeldung.mjs";
@@ -86,6 +89,26 @@ export const MATRIX = {
   kunde: ALLE_RECHTE.filter((r) => !KUNDE_OHNE.includes(r)),
 };
 
+/**
+ * H-1 (W10, 2026-12-03): `anonym` an Personen. Eine gespeichert anonymisierte Person bleibt anonymisiert (true → false/fehlend:
+ * abgewiesen, jede Rolle). Neu setzen darf es nur, wer das Datenschutzrecht hat (org.edit). Personen, die im Rumpf fehlen, prüft
+ * dieser Schritt nicht. Rein.
+ * @param {any} altM gespeicherter Betrieb @param {any} neuM übermittelter Betrieb @param {string} rolle
+ * @returns {string | null}
+ */
+export function anonymWechselFehler(altM, neuM, rolle) {
+  if (!neuM || !Array.isArray(neuM.personen)) return null;
+  const alt = new Map((altM && Array.isArray(altM.personen) ? altM.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+  for (const p of neuM.personen) {
+    if (!p || typeof p !== "object") continue;
+    const vorher = alt.get(String(p.id));
+    const warAnonym = !!vorher && vorher.anonym === true;
+    if (warAnonym && p.anonym !== true) return "Eine anonymisierte Person bleibt anonymisiert — die Anonymisierung lässt sich nicht zurücknehmen.";
+    if (!warAnonym && p.anonym === true && !darf(rolle, "org.edit")) return "Anonymisieren darf nur die Leitung (Datenschutz).";
+  }
+  return null;
+}
+
 export function darf(rolle, recht) {
   const rechte = MATRIX[rolle] || [];
   if (!rechte.includes(recht)) return false;
@@ -109,6 +132,26 @@ export function darf(rolle, recht) {
 export function darfPlanFreigeben(rolle) {
   return typeof rolle === "string" && rolleBekannt(rolle) && darf(rolle, "plan.publish")
     && schreibumfang(rolle) === SCHREIBEN_VOLL;
+}
+
+/**
+ * E-13 (Betreiberentscheidung 03.12.2026, deckt P18 I-10): In welcher Stufe darf diese Sitzung eine Planänderung
+ * mitteilen? Die eine Quelle für alle Wege — den PUT (mitteilungenVorfiltern, planGeaendertVerbindlich) und die
+ * Server-Erzeuger (plan-veroeffentlichen, plan-sofort, W7).
+ * - "verbindlich": Planfreigaberecht (darfPlanFreigeben) → `planGeaendert`, dringend, Mail und Push.
+ * - "vorlaeufig": jede andere bekannte Rolle, auch die Schichtverantwortung bei einer sofort wirksamen Änderung →
+ *   `planVorlaeufig` über alsVorlaeufig (mitteilungen.mjs): nicht dringend, Mail und Push, „Dienstplan geändert
+ *   (vorläufig)“, ohne Plandetails; dazu die Bestätigungsaufgabe (plan-vorlaeufig.mjs). Auch die Altrolle „kunde“ (ohne
+ *   plan.publish) ist „vorlaeufig“ — Folge von RB-1/RB-3, vom Koordinator bestätigt. Kein Verlust: wer bisher eine Mitteilung bekam, bekommt diese.
+ * - null: keine bekannte Rolle (keine Mitteilung).
+ * `m` und `kontext` sind für spätere Regeln je Betrieb oder Weg vorgesehen und gehen heute nicht ein.
+ * @param {any} m @param {{rolle?: string}|null|undefined} sitzung @param {object} [kontext]
+ * @returns {"verbindlich"|"vorlaeufig"|null}
+ */
+export function planMitteilungStufe(m, sitzung, kontext = {}) {
+  const rolle = sitzung && sitzung.rolle;
+  if (typeof rolle !== "string" || !rolleBekannt(rolle)) return null;
+  return darfPlanFreigeben(rolle) ? "verbindlich" : "vorlaeufig";
 }
 
 /* --------------------------------------------------------------------------
@@ -1671,6 +1714,12 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       && hat(geschickt, "dienstarten") && !gleichJson(geschickt.dienstarten, ort.betrieb.dienstarten))
       return { verweigert: "Dienstarten legen Leitung und Planung an und ändern sie (org.edit oder pattern.edit)." };
 
+    /* Bedarf je Einheit (E-15): wie die Mindestbesetzung nur mit org.edit oder pattern.edit. Fehlt das Feld oder ist es
+       null, bleibt der gespeicherte Stand (einheitsbedarf.mjs) — eine Kopie ohne Bedarf ändert nichts. */
+    if (!darf(rolle, "org.edit") && !darf(rolle, "pattern.edit") && geschickt && typeof geschickt === "object"
+      && bedarfGeaendert(ort.betrieb, geschickt))
+      return { verweigert: "Den Bedarf je Einheit legen Leitung und Planung fest (org.edit oder pattern.edit)." };
+
     /* P2-22 (B-I1): Der Textimport legt Einheiten, Qualifikationen und Standorte nur mit org.edit an — wie der
        Dateiimport (IMP-5). Erkannt am neuen Protokolleintrag des Textimports; der allgemeine Speicherweg bleibt
        unverändert (Planung legt im Einrichtungsassistenten Einheiten an), siehe textimportOrgVerweigert. */
@@ -1685,13 +1734,18 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
        und nur dem Modulschreibweg übergeben, gespeichert wird sie nie. */
     const moduldatenAusnahme = geschickt && typeof geschickt === "object" && hat(geschickt, "moduldatenAusnahme")
       ? geschickt.moduldatenAusnahme : undefined;
-    const vorgefiltert = mitteilungenVorfiltern(ort.betrieb, geschickt, { planFreigegebenErlaubt: darfPlanFreigeben(rolle) });
+    const vorgefiltert = mitteilungenVorfiltern(ort.betrieb, geschickt, { planFreigegebenErlaubt: darfPlanFreigeben(rolle),
+      planGeaendertVerbindlich: darfPlanFreigeben(rolle) }); /* E-13 */
     if (vorgefiltert.grund) return { verweigert: vorgefiltert.grund };
+    const vorlaeufigeMitteilungen = vorgefiltert.vorlaeufig || [];
     geschickt = vorgefiltert.mandant;
 
     /* Planung und Leitung: verborgene Felder aus dem gespeicherten Stand. */
     if (umfang === SCHREIBEN_VOLL) {
       geschickt = vollRueckfuellen(ort.betrieb, geschickt, sitzung);
+      /* H-1 (W10, 2026-12-03): Anonymisieren ist unumkehrbar und nur mit Datenschutzrecht (org.edit: Leitung, Kundenrolle). */
+      const anonymFehler = anonymWechselFehler(ort.betrieb, geschickt, rolle);
+      if (anonymFehler) return { verweigert: anonymFehler };
       /* Monatsabschluss (WP-16): abgeschlossen und wiedergeöffnet wird nur über POST /api/monatsabschluss —
          mitgeschickt ist er wirkungslos (auch eine veraltete Kopie überschreibt ihn nicht). */
       geschickt = abschlussAusGespeichert(ort.betrieb, geschickt);
@@ -1847,6 +1901,13 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = bereichsprotokollVoll(ort.betrieb, geschickt, { am: new Date().toISOString(), von: sitzung.person ?? null, rolle,
         pruefsumme: (t) => createHash("sha256").update(t, "utf8").digest("hex") }).mandant;
     }
+    /* Art. 17 / Anonymisierung (E-2-Klarstellung 2026-12-03): Kennungen anonymisierter Personen im Bereichsprotokoll nur noch
+       pseudonym — Einträge und Vermerke bleiben als Nachweis (A4). Zustandsbasiert, wiederholbar; nur der volle Weg.
+       H-1 (W10): Welche Personen anonym sind, kommt aus dem GESPEICHERTEN Stand, nie aus der Übermittlung — ein im Rumpf gesetztes
+       `anonym` wirkt erst, wenn es gespeichert ist (beim nächsten vollen Speichern oder im Datenschutzlauf). Ohne Serverschlüssel
+       pseudonymisiert die Funktion nichts (L-12). */
+    if (umfang === SCHREIBEN_VOLL)
+      geschickt = bereichsprotokollPseudonymisieren(geschickt, { personen: anonymeKennungen(ort.betrieb) }).mandant;
     /* Harte Schutzregeln setzt der Server selbst durch (WP-11, B2): Eine neue
        oder geänderte Einteilung, die schutzEinsatz sperrt, wird abgewiesen —
        nicht nur im Warndialog der Oberfläche. */
@@ -1875,6 +1936,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     geschickt = krankmeldungMitteilungen(ort.betrieb, geschickt, sitzung.person);
     /* … und die an die Leitung zu bewusst bestätigten Rechtsverstößen (WP-10 d.4). */
     geschickt = bestaetigungMitteilungen(ort.betrieb, geschickt, sitzung.person);
+    /* E-13: zu jeder herabgestuften Planänderung eine Bestätigungsaufgabe für die Rollen mit Planfreigaberecht. */
+    geschickt = vorlaeufigAufgaben(ort.betrieb, geschickt, vorlaeufigeMitteilungen, sitzung.person, { darfFreigeben: darfPlanFreigeben });
     const rw = rollenwechselErlaubt(gespeichert, uebermittelt, sitzung);
     if (!rw.ok) return { verweigert: rw.grund };
 
@@ -2463,6 +2526,20 @@ export function einheitZusammen(altM, neuM, sitzung) {
           aus.einstellungen = prot.einstellungen;
         }
         aus.bereichsPlan = urteil.plan;
+        break;
+      }
+
+      /* --- Tageszuordnung zum Einsatzbereich (E-15 Schritt 3): nur in die eigene Einheit, nur Personen des eigenen
+             Bereichs am Tag oder aus dem Springerpool. Fremde Einträge hat die Rückfüllung schon wieder eingesetzt. --- */
+      case "einsatzbereiche": {
+        const pool = new Set((altM.einheiten || []).filter((x) => x && x.pool).map((x) => String(x.id)));
+        const urteil = einsatzbereicheSchicht(a, n, { eigene: String(eigene), personErlaubt: (pid, tag) => {
+          const p = personen.get(String(pid));
+          if (!p || !eigeneNutzbar) return false;
+          return imBereich(pid, tag) || p.springer === true || pool.has(String(einheitAm(p, tag)));
+        } });
+        if (urteil.ok === false) return nein(urteil.grund);
+        aus.einsatzbereiche = urteil.plan;
         break;
       }
 

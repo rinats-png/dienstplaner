@@ -595,6 +595,16 @@ export async function planSofortSenden(rumpf) {
   return { status, daten: daten || {} };
 }
 /**
+ * E-13: Eine vorläufige Planänderung bestätigen (verbindliche Mitteilung an die Person) oder nur die Mitteilung verwerfen —
+ * POST /api/plan-mitteilung-bestaetigen. Nur die Kennung der Aufgabe und die Entscheidung; Status und Antwort unverändert.
+ * @param {string} id @param {"bestaetigen"|"verwerfen"} entscheidung
+ * @returns {Promise<{ status: number, daten: any }>}
+ */
+export async function planMitteilungEntscheiden(id, entscheidung) {
+  const { status, daten } = await ruf("plan-mitteilung-bestaetigen", { method: "POST", body: JSON.stringify({ id, entscheidung }) });
+  return { status, daten: daten || {} };
+}
+/**
  * B-4 Schritt 2: Stand eines Planer-Auftrags abfragen (GET /api/planer-auftrag/<id>) oder ihn abbrechen (POST …/abbrechen). Nur die Kennung des
  * Servers (pa-…) in der Adresse, nie Personen oder Namen; sonst wie planerWegSenden.
  * @param {string} auftragId @param {{ abbrechen?: boolean }} [o]

@@ -144,7 +144,7 @@ describe("H1: was sperrt, steht an einer Stelle und ist streng", () => {
     expect(selbst).toContain("sperrtArt(\"ruhezeitGesetz\")");
   });
   it("Zuschlag, Übernahme, Einsprung und Tausch prüfen die Sperre selbst", () => {
-    for (const k of ["vergibSchicht: (asId, personId, best) => sofortOderKlassisch(k, \"vergabe\", { asId, personId, best }, () => mUpd((m0) => {", "setzeEinsprung: (pid, d, dienstId, best) => mUpd((m0) => {",
+    for (const k of ["vergibSchicht: (asId, personId, best) => sofortOderKlassisch(k, \"vergabe\", { asId, personId, best }, () => mUpd((m0) => {", "setzeEinsprung: (pid, d, dienstId, best) => sofortOderKlassisch(k, \"einsprung\", { pid, d, dienstId, best }, () => mUpd((m0) => {",
       "tauschZuteilen: (id, interessentId, best) => sofortOderKlassisch(k, \"tausch\", { id, interessentId, best }, () => mUpd((m0) => {"])
       expect(aktion(k), k).toMatch(/schutzSperre\(/);
     expect(aktion("rundeUebernehmen: (id, best) => mUpd((m0) => {")).toContain("bef.find((b) => b.sperrt)");

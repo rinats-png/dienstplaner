@@ -319,8 +319,7 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
 - **Gebaut 9a (2026-12-03):** `src/lib/sofortweg.js`, `speicher.js planSofortSenden`; `tauschZuteilen` (assistenz.js) und
   `vergibSchicht` (ausschreibung.js) gehen über `sofortOderKlassisch`. Ohne `ENTWURFSMODELL_AN` ruft das nur den bisherigen
   Weg, synchron, ohne den Stand zu lesen. Mit Schalter, Marke und Version (gespiegelt in `freigaben[ym].stand`; das
-  Serverfeld `veroeffentlichung` sieht die Oberfläche nicht, P18-2) für heute und künftige Tage, für gestern fail-closed bis
-  12:00 (L-4): POST /api/plan-sofort mit den Zellen und nur den neuen Bestätigungen; danach Stand nachladen (lokal stehen
+  Serverfeld `veroeffentlichung` sieht die Oberfläche nicht, P18-2) für heute, künftige Tage und gestern (9a-1, unten): POST /api/plan-sofort mit den Zellen und nur den neuen Bestätigungen; danach Stand nachladen (lokal stehen
   die Zellen gespiegelt) und der Rest wie bisher (Status, Änderungsprotokoll, Antwort an die übrigen) — ohne eigene
   `planGeaendert`, die schickt der Server. `keine-version` und `vergangen` (W10 I-2): bisheriger Weg. Absagen mit Text,
   frische Anmeldung (I-6) mit dem Text des Servers, Netzfehler: nachladen und „Ausgang unklar“. Vergabe an eine abwesende
@@ -328,6 +327,31 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   - Inventurtest der Oberfläche (`abweichungen`, 16 Dateien, mit Zuordnung); Pins in warnen.test.js und review-wp10.test.js
     auf die neue Kopfzeile nachgezogen (Sperrprüfung vor der Bestätigung unverändert).
   - Tests `pruefungen/entwuerfe-p18-9a-sofortweg-client.test.js`; elf Mutationen rot.
+  - **Nacharbeit 9a-1 (Koordinator 2026-12-03):** Für gestern versucht die Oberfläche immer zuerst den Sofortweg und lässt
+    den Server entscheiden (er kennt die Dienstzeit der Version); bei `vergangen` der PUT. Vorher blieb ein Dienst wie
+    20–14 nach 12:00 auf beiden Wegen gesperrt (Client fail-closed bis 12:00, Server: läuft noch). Vorgestern: PUT.
+- **Gebaut 9b-1 (2026-12-03, Koordinator: Einsprung über den Sofortweg zuerst):** `setzeEinsprung` (plan.js) geht über
+  `sofortOderKlassisch(k, "einsprung", …)`. Im aktivierten Betrieb mit Version: eine Zelle an POST /api/plan-sofort, danach
+  Einsprung und Änderungsprotokoll wie bisher, ohne eigene `planGeaendert` (Server, „sofort wirksam“). Der Meldetext nennt den
+  Stand vor dem Senden („eingeteilt“/„umgeteilt“). Bereits eingeteilt, unbekannte Person, Sperre im Client, abwesend ohne
+  Aufheben, vorgestern: bisheriger Weg mit seinen Texten. Abwesend mit „Abwesenheit aufheben“: siehe L-8. Aufrufer (ersatzliste.jsx, schnellbesetzung.jsx) nutzen das Ergebnis nicht; App.jsx
+  braucht keine Änderung. Pins in warnen.test.js und review-wp10.test.js nachgezogen. Acht Mutationen rot.
+- **Nacharbeit L-8 (Review W10, Koordinator 2026-12-03):** Mit „Abwesenheit aufheben“ lief Einsprung bzw. Vergabe auf dem
+  Sofortweg ins Leere (nur ein Hinweis, kein `antragEntschieden`). Jetzt führt die Aktion beides selbst aus: 1. die
+  Abwesenheit für den Tag samt `antragEntschieden` („<Art> am <Tag> aufgehoben“) per PUT aufheben und auf das Speichern
+  warten (Muster nachSpeichernNachladen); scheitert das Speichern: Hinweis, nichts gesendet. 2. Sofortweg auf dem neuen Stand
+  (kein Sofortweg mehr nötig/möglich: bisheriger Weg). 3. Scheitert er: „Abwesenheit aufgehoben, Einteilung nicht
+  gespeichert: <Grund>“. Gilt für einsprungPlan und vergabePlan; acht Mutationen rot.
+- **Nacharbeit L-7 (Review W10, Koordinator 2026-12-03):** Ein Umweg in drei Schritten (Dienstart per PUT kürzen, dann eine
+  Sofortänderung, dann ein PUT auf die laufende Nacht) übernahm die gekürzte Dienstzeit in die neue Version, und die
+  PUT-Sperre fiel. `dienstzeitenFuerVersion(m, vorVersion)` (entwurfsmodell.mjs) führt beim Anlegen einer Version je Kennung
+  die jetzige Dienstart und die Vorversion des Monats zusammen und nimmt die länger laufende Fassung: über Mitternacht
+  schlägt gleichtägig (`24:00` gilt als gleichtägig), sonst das spätere Ende; Kennungen nur der Vorversion bleiben,
+  Ungültiges nie. Gilt in plan-sofort, plan-veroeffentlichen und versionNachWiederherstellung. Test bildet die drei
+  Schritte nach (`entwuerfe-p18-8b2-nacht-nachtrag.test.js`).
+- **Nacharbeit L-5 (optional, umgesetzt):** `verlaufBegrenzen` zählt die verdrängten Nachträge in `verdraengt` am ältesten
+  verbliebenen Nachtrag (die Zähler der weggefallenen werden mitgenommen). Formprüfung: nur am Nachtrag, ganze Zahl ≥ 1.
+  Vierzehn Mutationen (L-7, 9a-1, L-5) rot.
 
 ### P18-10 Oberfläche (T8) — 4–7 PT, in drei Lieferungen
 

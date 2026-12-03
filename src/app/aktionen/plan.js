@@ -7,6 +7,7 @@ import { REGELSTAND, addDays } from "../../regelwerk.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz, heute, MON } from "../../lib/datum.js";
 import * as SP from "../../speicher.js";
+import { sofortOderKlassisch } from "../../lib/sofortweg.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
 import { monatText } from "../../../server/lib/monatsabschluss.mjs";
 
@@ -111,7 +112,7 @@ export function aktionenPlan(k) {
         return { ...m, abwesenheiten: [...m.abwesenheiten, { id: uid("a"), personId: pid, art: "krank", von, bis, notiz }],
           nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
       }, "Krankmeldung erfasst"),
-      setzeEinsprung: (pid, d, dienstId, best) => mUpd((m0) => {
+      setzeEinsprung: (pid, d, dienstId, best) => sofortOderKlassisch(k, "einsprung", { pid, d, dienstId, best }, () => mUpd((m0) => {
         let m = m0;
         const p = m.personen.find((x) => x.id === pid);
         const da = m.dienstarten.find((x) => x.id === dienstId);
@@ -153,7 +154,7 @@ export function aktionenPlan(k) {
             zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), regelstand: REGELSTAND.version, vorlauf: vorlauf(d) }, ...(m.aenderungen || [])].slice(0, 800),
           nachrichten: [baueMitteilung(m, pid, "planGeaendert", `Zusätzlicher Dienst am ${fKurz(d)}`,
             `${da ? da.name : dienstId} · ${da ? `${da.start}–${da.ende}` : ""} · als Ersatz eingeteilt`, "meine", d), ...(m.nachrichten || [])].slice(0, 400) };
-      }, "Ersatz eingeteilt"),
+      }, "Ersatz eingeteilt")),
       freigeben: (ym2) => mUpd((m) => {
         const alt = freigabeStand(m, ym2);
         const stand = (alt ? alt.stand : 0) + 1;
@@ -287,8 +288,10 @@ export function aktionenPlan(k) {
           melde("Antrag gestellt — die Leitung entscheidet. Dein Stempel bleibt unverändert.");
           return true;
         } catch (e) {
-          melde(e.message || "Der Antrag ließ sich nicht stellen.");
-          return false;
+          /* W9-B6: die Begründung auch zurück ins Formular (am Feld), nicht nur in die Statuszeile. */
+          const fehler = (e && e.message) || "Der Antrag ließ sich nicht stellen.";
+          melde(fehler);
+          return { fehler };
         }
       },
       korrekturEntscheiden: async (pid, datum, antragId, entscheidung, begruendung) => {
@@ -334,6 +337,23 @@ export function aktionenPlan(k) {
       },
       setzeEinschraenkung: (pid, k, v) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid
         ? { ...p, einschraenkungen: { ...(p.einschraenkungen || {}), [k]: v } } : p) }), "Einsatzeinschränkung geändert"),
+      /* E-13: Bestätigungsaufgabe zu einer vorläufigen Planänderung (Server: plan-vorlaeufig.mjs). „verwerfen“ verwirft nur
+         die Mitteilung, nie die Planänderung. Danach den gespeicherten Stand nachladen (eigener Serverweg). */
+      planMitteilungEntscheiden: async (id, entscheidung) => {
+        try {
+          const { status, daten } = await SP.planMitteilungEntscheiden(id, entscheidung);
+          if (status === 200) {
+            melde(entscheidung === "bestaetigen" ? "Bestätigt – die verbindliche Mitteilung ist verschickt."
+              : "Mitteilung verworfen. Die Planänderung selbst bleibt; bitte ggf. im Plan korrigieren.");
+            if (typeof serverstandNachladen === "function") await serverstandNachladen((s2) => s2);
+          } else {
+            melde(daten.meldung || (status === 409 ? "Diese Aufgabe ist schon erledigt." : status === 403 ? "Nur Leitung und Planung bestätigen Planänderungen."
+              : "Die Aufgabe ließ sich nicht erledigen."));
+          }
+        } catch (e) {
+          melde((e && e.message) || "Die Aufgabe ließ sich nicht erledigen.");
+        }
+      },
       alleGelesen: () => mUpd((m) => ({ ...m, nachrichten: (m.nachrichten || []).map((n) =>
         n.personId === sitz.person.id ? { ...n, gelesen: true } : n) }), null),
       loescheAbweichung: (pid, d) => mUpd((m) => { const ab = { ...m.abweichungen }; delete ab[`${pid}|${d}`]; return { ...m, abweichungen: ab }; }, null),

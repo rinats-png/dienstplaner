@@ -59,6 +59,13 @@ import { bestandLesenStreng } from "./bestand.mjs";
 import { mitgliedschaftLesen, accountAendern } from "./accounts.mjs";
 import { istWiderrufen, widerrufen } from "./widerrufbuch.mjs";
 
+/** E-16 (Betreiberentscheidung 2026-12-03): Rollen, für die ein kontogebundener Ersteinrichtungscode ausgestellt
+    werden darf — genau die Rollen mit Faktorpflicht (betreiber-zweifaktor.mjs, ZWEIFAKTOR_ROLLEN; hier eigens
+    aufgeführt, weil jenes Modul dieses lädt; die Gleichheit prüft pruefungen/e16-zweifaktor-pflicht.test.js).
+    Bis E-16 nur „leitung": Ein Planungs- oder Kundenkonto konnte unter Pflicht den Faktor nie einrichten und blieb
+    dauerhaft ausgesperrt. */
+export const ERSTEINRICHTUNG_ROLLEN = Object.freeze(["leitung", "planer", "subplaner", "kunde"]);
+
 /** Gültigkeit des Ersteinrichtungscodes in Stunden (nur die Einrichtung, nicht der Zugang). */
 export const ERSTEINRICHTUNG_STUNDEN = 72;
 
@@ -239,7 +246,9 @@ export async function ersteinrichtungFuerKonto(store, { code, accountId, jetzt =
   if (typeof eintrag.accountId !== "string" || eintrag.accountId !== accountId) return { ok: false, grund: "ungueltig" };
   let m;
   try { m = await mitgliedschaftLesen(store, accountId, eintrag.bestand); } catch { return { ok: false, grund: "lesen" }; }
-  if (!m || m.status !== "aktiv" || m.rolle !== "leitung" || String(m.person || "") !== String(eintrag.person)
+  /* E-16: Die Mitgliedschaft muss jetzt genau die Rolle tragen, für die der Code ausgestellt wurde (Leitung, Planung
+     oder Kunde) — eine Herabstufung danach macht ihn wertlos, eine Hochstufung ebenso (neuer Code nötig). */
+  if (!m || m.status !== "aktiv" || m.rolle !== eintrag.rolle || String(m.person || "") !== String(eintrag.person)
     || m.mandantId !== eintrag.mandantId) return { ok: false, grund: "ungueltig" };
   return { ok: true, schluessel, eintrag };
 }
@@ -291,7 +300,7 @@ export function ersteinrichtungGueltig(eintrag, code, jetzt = Date.now()) {
   if (!ersteinrichtungOffen(eintrag) || ersteinrichtungVerbraucht(eintrag) || !pfeffrig()) return false;
   const z = eintrag.ersteinrichtung;
   if (!z || typeof z !== "object" || typeof z.pruefwert !== "string" || typeof z.bis !== "string") return false;
-  if (eintrag.rolle !== "leitung" || !eintrag.bestand) return false;
+  if (!ERSTEINRICHTUNG_ROLLEN.includes(eintrag.rolle) || !eintrag.bestand) return false;
   const bis = new Date(z.bis).getTime();
   if (!Number.isFinite(bis) || !(jetzt < bis)) return false;
   const soll = pruefwert(code, eintrag.bestand);
@@ -304,7 +313,9 @@ export function ersteinrichtungGueltig(eintrag, code, jetzt = Date.now()) {
  *
  * @param {any} store  Ablage „centric"
  * @param {{raum?: unknown, mandantId?: unknown, betrieb?: number, person?: unknown, name?: unknown,
- *          laeuftAb?: string|null, jetzt?: () => number, accountId?: unknown}} o
+ *          laeuftAb?: string|null, jetzt?: () => number, accountId?: unknown, rolle?: string}} o
+ *   `rolle` (E-16): Leitung (Vorgabe), Planung, Unterplanung oder Kunde — ERSTEINRICHTUNG_ROLLEN; außer für die Leitung
+ *   nur mit `accountId`.
  *   `accountId` (OPT-1-F): das Konto, an das der Code gebunden wird. Es muss im Raum aktive Leitung genau dieser
  *   Person in genau diesem Betrieb sein. Ohne `accountId` entsteht ein Code, der nirgends gilt
  *   (ersteinrichtungFuerKonto verlangt die Bindung, der Zugangscode-Weg nimmt ihn nie an).
@@ -312,9 +323,13 @@ export function ersteinrichtungGueltig(eintrag, code, jetzt = Date.now()) {
  *   `code` ist der einzige Klartext; er steht nirgends sonst.
  */
 export async function ersteinrichtungscodeAnlegen(store, { raum, mandantId, betrieb = 0, person, name,
-  laeuftAb = null, jetzt = Date.now, accountId = undefined } = {}) {
+  laeuftAb = null, jetzt = Date.now, accountId = undefined, rolle = "leitung" } = {}) {
   if (!pfeffrig()) return { ok: false, grund: "pfeffer" };
   if (accountId !== undefined && (typeof accountId !== "string" || !accountId)) return { ok: false, grund: "konto" };
+  /* E-16: Leitung, Planung, Kunde. Außer für die Leitung (Altweg der Provisionierung) nur MIT Kontobindung — ein
+     ungebundener Code gilt ohnehin nirgends, er soll für diese Rollen gar nicht erst entstehen. */
+  if (!ERSTEINRICHTUNG_ROLLEN.includes(/** @type {string} */ (rolle))) return { ok: false, grund: "rolle" };
+  if (rolle !== "leitung" && typeof accountId !== "string") return { ok: false, grund: "konto" };
   if (!raum || typeof raum !== "string") return { ok: false, grund: "raum" };
   if (!mandantId || typeof mandantId !== "string") return { ok: false, grund: "betrieb" };
   if (!person || typeof person !== "string") return { ok: false, grund: "person" };
@@ -330,14 +345,14 @@ export async function ersteinrichtungscodeAnlegen(store, { raum, mandantId, betr
   if (!m || typeof m !== "object" || m.id !== mandantId) return { ok: false, grund: "betrieb" };
   const p = Array.isArray(m.personen) ? m.personen.find((x) => x && String(x.id) === person) : null;
   if (!p) return { ok: false, grund: "person" };
-  if (p.rolle !== "leitung" || (p.status !== undefined && p.status !== "aktiv")) return { ok: false, grund: "rolle" };
+  if (p.rolle !== rolle || (p.status !== undefined && p.status !== "aktiv")) return { ok: false, grund: "rolle" };
 
   /* OPT-1-F: Die Kontobindung wird ebenso wenig blind gesetzt. Das Konto muss im Raum aktive Leitung genau dieser
      Person in genau diesem Betrieb sein. */
   if (typeof accountId === "string") {
     let m;
     try { m = await mitgliedschaftLesen(store, accountId, raum); } catch { return { ok: false, grund: "konto" }; }
-    if (!m || m.status !== "aktiv" || m.rolle !== "leitung" || String(m.person || "") !== person
+    if (!m || m.status !== "aktiv" || m.rolle !== rolle || String(m.person || "") !== person
       || m.mandantId !== mandantId) return { ok: false, grund: "konto" };
     /* OPT-4: Ab jetzt ist der zweite Faktor für dieses Konto Pflicht, wo es Rechte von Leitung, Planung oder Kunde
        trägt — auch ohne den Schalter CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT, wie für einen Zugang aus der Ersteinrichtung
@@ -364,11 +379,42 @@ export async function ersteinrichtungscodeAnlegen(store, { raum, mandantId, betr
   const start = new Date(jetzt());
   const bis = new Date(start.getTime() + ERSTEINRICHTUNG_STUNDEN * 3600000).toISOString();
   await kontoSchreiben(store, schluessel, {
-    name: String(name || raum), bestand: raum, rolle: "leitung", person, betrieb, mandantId,
+    name: String(name || raum), bestand: raum, rolle, person, betrieb, mandantId,
     ...(typeof accountId === "string" ? { accountId } : {}),
     demo: false, gruppe: null, hinweis: null, angelegt: start.toISOString(),
     ...(laeuftAb ? { laeuftAb } : {}),
     ersteinrichtung: { bis, pruefwert: wert },
   });
   return { ok: true, code, bis, kennung: schluessel.slice(-8) };
+}
+
+/**
+ * E-16: Alle noch OFFENEN Ersteinrichtungscodes eines Kontos in einem Raum widerrufen — bevor ein neuer ausgestellt
+ * wird (Gerätewechsel vor der Einrichtung, verlorener Code). Es gilt immer höchstens einer. Verbraucht in der Ablage
+ * (sofort wirksam), dann ins Widerrufbuch; ein Lesefehler wirft (der Aufrufer stellt dann nichts aus, fail-closed).
+ * @param {any} store
+ * @param {{accountId: string, raum: string}} o
+ * @returns {Promise<{widerrufen: number}>}
+ */
+export async function ersteinrichtungscodesDesKontosWiderrufen(store, { accountId, raum }) {
+  if (typeof accountId !== "string" || !accountId || typeof raum !== "string" || !raum) return { widerrufen: 0 };
+  const { blobs } = await store.list({ prefix: "konto:" });
+  const treffer = [];
+  for (const b of blobs) {
+    const s = String(b.key).slice("konto:".length);
+    const e = await kontoLesenStreng(store, s);
+    if (e && ersteinrichtungOffen(e) && e.accountId === accountId && e.bestand === raum) treffer.push([s, e]);
+  }
+  for (const [s] of treffer) {
+    await inReihe(s, async () => {
+      const frisch = await kontoLesenStreng(store, s);
+      if (!frisch || !ersteinrichtungOffen(frisch)) return;
+      await verbrauchtSchreiben(store, [s], [[s, frisch]], "ersetzt");
+    });
+  }
+  if (treffer.length) {
+    try { await widerrufen(store, treffer.map(([s]) => s), "ersteinrichtung-ersetzt"); }
+    catch { /* Nachtrag offen: in der Ablage verbraucht, der nächste Widerruf oder Serverstart sammelt ihn ein. */ }
+  }
+  return { widerrufen: treffer.length };
 }

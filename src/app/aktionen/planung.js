@@ -6,7 +6,7 @@ import { uid } from "../../lib/format.js";
 import { addDays } from "../../regelwerk.js";
 import { imDienst } from "../../../server/lib/fachpruefung.mjs";
 import { baueMitteilung } from "../../lib/zustellung.js";
-import { laufendeRunde, darfSelbstEintragen } from "../../lib/selbstplanung.js";
+import { laufendeRunde, darfSelbstEintragen, rundeSperre } from "../../lib/selbstplanung.js";
 import { bestaetigungVermerken, hindernisBefunde, abwesenheitTagAufheben, personTag } from "../../lib/fachlogik.js";
 import { stufeRang } from "../../warnstufen.js";
 import { grundKennung } from "../../../server/lib/selbstplanung.mjs";
@@ -78,6 +78,8 @@ export function aktionenPlanung(k) {
       rundeOeffnen: (monat, tage) => mUpd((m) => {
         if ((m.selbstplanung || []).some((r) => r.status === "offen")) {
           melde("Es läuft bereits eine Runde."); return m; }
+        const sperre = rundeSperre(m, monat);                 // W9-B5: keine zweite Runde für denselben Monat
+        if (sperre) { melde(sperre); return m; }
         const r = { id: uid("sp"), monat, status: "offen", deckelung: true,
           geoeffnet: new Date().toISOString(),
           schliesst: addDays(heute(), tage || 7), eintraege: [] };

@@ -31,7 +31,7 @@
    kein Austritt vor heute); nie Demo, nie Sicherungsschlüssel, nie Intelligence.
    Antwort und Spur ohne Person, Tag oder Dienst.
    ========================================================================== */
-import { ENTWURFSMODELL_AN, verlaufBegrenzen, dienstzeitenVon, betriebMarkiert, aufgeloesterMonat, planInhaltHash, entwurfUeberlagert,
+import { ENTWURFSMODELL_AN, verlaufBegrenzen, dienstzeitenFuerVersion, betriebMarkiert, aufgeloesterMonat, planInhaltHash, entwurfUeberlagert,
   entwurfZellenHash, planDifferenz, pruefeEntwurfsmodell } from "./entwurfsmodell.mjs";
 import { darfPlanFreigeben, eigenerMandant, bestaetigungenZusammen, sammelAnzahlSetzen } from "./rechte.mjs";
 import { fachpruefungUebermittlungAsync } from "./schutzdurchsetzung.mjs";
@@ -179,7 +179,7 @@ function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute }) {
     entwuerfe,
     veroeffentlichung: { ...(istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {}),
       [ym]: { version: neu, inhalt, am, von: sitzung.person, rolle: sitzung.rolle, art: "veroeffentlichung",
-        ...(Number.isInteger(basisStand) && basisStand >= 0 ? { basisStand } : {}), dienstzeiten: dienstzeitenVon(m), verlauf } },
+        ...(Number.isInteger(basisStand) && basisStand >= 0 ? { basisStand } : {}), dienstzeiten: dienstzeitenFuerVersion(m, b.v), verlauf } },
     freigaben: { ...(istObjekt(m.freigaben) ? m.freigaben : {}), [ym]: { stand: neu, zeit: am, durch: null } },
   };
   return { mandant, neue: mitteilungen.map((n) => n.id) };
