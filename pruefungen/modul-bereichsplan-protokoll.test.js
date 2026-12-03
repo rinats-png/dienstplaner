@@ -31,7 +31,7 @@ import { vorgabenZusammen } from "../server/lib/vorgaben.mjs";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 import { auskunftBauen } from "../server/lib/auskunft.mjs";
 import { branchenbestand, schreibeAls as schreibeAlsEcht, SITZUNGEN } from "./hilfen/branchenbetrieb.mjs";
-import { BereichsProtokoll, BereichsErgaenzung } from "../src/module/bereichsplan-pflege.js";
+import { BereichsProtokoll, BereichsErgaenzung, archivHinweis } from "../src/module/bereichsplan-pflege.js";
 
 const MO = "2026-11-02", DI = "2026-11-03";
 const AKTIV = BRANCHENMODULE.map((x) => (x.id === "bereichsplan" ? { ...x, status: "vorlaeufig" } : x));
@@ -716,7 +716,9 @@ describe("Review #590 B-2 — Lückenvermerk bei erschöpftem Kontingent", () =>
     for (const einheitId of ["e1", "e2"]) {
       const html = renderToStaticMarkup(h(BereichsProtokoll, { m: w.mandanten[0], einheitId }));
       expect(html).toContain("Kontingent erschöpft – Änderungen von Leitung und Planung ab ");
-      expect(html).toContain("ohne Einzelnachweis, bitte archivieren.");
+      /* W7-6: Der Handlungshinweis hängt an der Archiv-Freigabe (archivHinweis, bereichsplan-pflege.js). Ohne Freigabe stand hier
+         „bitte archivieren“, obwohl Archivieren gesperrt ist; geprüft wird jetzt der Hinweis der Freigabelage. */
+      expect(html).toContain(`ohne Einzelnachweis. ${archivHinweis()}`);
     }
     const m = kopie(w.mandanten[0]);
     m.einstellungen.modulprotokoll.push(fuellVoll(1)[0]);

@@ -17,6 +17,12 @@ eigene Konten sehen ([Übersicht](README.md)).
 | Eigene Erreichbarkeit pflegen (Telefon, Mobil, E-Mail, Anschrift, Notfallkontakt) und Zustellwege (Push, Kalender) | „Einstellungen“ |
 | Dienste in den eigenen Kalender holen (ICS-Feed, nur eigene Person) | „Einstellungen“ → Kalender |
 
+**Wachbuch** (nur wenn der Betrieb es eingeschaltet hat; „Heute“ → „Branchenmodule“, am Telefon unter „Mehr“): Sie sehen
+Ihre eigenen Einträge. Eintragen können Sie für heute oder gestern, wenn Sie an dem Tag auf einem Posten eingeteilt sind,
+und nur für die Objekte dieser Posten. Ein gespeicherter Eintrag lässt sich nicht ändern; eine Korrektur tragen Sie als neuen
+Eintrag ein. Bitte keine
+Gesundheitsdaten eintragen und andere Personen nur nennen, soweit es für den Vorfall nötig ist.
+
 **Standortprüfung beim Stempeln** gibt es nur, wenn die Leitung sie eingeschaltet hat (Vorgabe aus). Gespeichert wird
 dann nur ein Urteil (innerhalb / außerhalb / nicht bewertbar) und eine gerundete Entfernung oder grobe Abstandsklasse — nie Ihre Koordinaten.
 Bei einem Dienst ohne festen Ort (Außendienst) wird nichts gemessen. Ist die Prüfung „verpflichtend“ gestellt, wird ein

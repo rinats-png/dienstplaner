@@ -16,6 +16,27 @@ dazu:
 | Vollausgabe (ganzer Betrieb als Datei), Sicherungsschlüssel für die Vollausgabe außer Haus anlegen und widerrufen | „Datenmitnahme“ |
 | Datenschutz-Anfragen betroffener Personen beantworten | „Datenschutz“ (eine Auskunft aus der Anwendung ist in Vorbereitung, WP-26) |
 
+**Branchenmodule** („Verwaltung“ → „Betrieb“, Abschnitt „Branchenmodule“; Stand 2026-12-03):
+
+- Ein Modul ist verfügbar, wenn das Paket gebucht ist, und steht zunächst auf „aus“. Ein- und ausschalten kann nur die
+  Leitung (Recht „Betrieb verwalten“); die Planung sieht den Stand, schaltet aber nicht.
+- **Wachbuch und Objektbericht** sind mitbestimmungsrelevant (§ 87 Abs. 1 Nr. 6 BetrVG). Sie lassen sich nur mit einer
+  dokumentierten Grundlage (z. B. Betriebsvereinbarung) und der Bestätigung einschalten, dass die Voraussetzungen der
+  Mitbestimmung geklärt sind. Die Bestätigung ersetzt keine Mitbestimmung und keine Betriebsvereinbarung. Ohne sie wirkt
+  das Modul nicht. Der Objektbericht wirkt außerdem nur zusammen mit „Objektbezogene Posten“, die Maschinenqualifikationen nur
+  zusammen mit der Anlagenbindung.
+- Wann und von wem geschaltet und bestätigt wurde, setzt der Server und hält es im Modulprotokoll fest.
+- **Nach dem Ausschalten** bleiben die Daten des Moduls erhalten, sind nur lesbar und wirken nicht mehr auf Planung und
+  Prüfungen. Mit dem Recht „Daten exportieren“ lassen sie sich als JSON-Datei herunterladen.
+- **Löschlauf:** Moduldaten mit Personenbezug löscht er erst nach einer geprüften Aufbewahrungsregel, Wachbuch und
+  Objektbericht vorerst gar nicht (es ist kein Fristtyp nach § 21 BewachV hinterlegt); die Vorschau zählt sie als
+  „zurückgehalten“.
+- **Datenschutz-Ausnahmeweg (Art. 16/17/18 DSGVO):** Für Anträge betroffener Personen löscht oder berichtigt die Leitung
+  bei einem ausgeschalteten Modul genau die ausgewählten Datensätze (Grund als Kategorie, optional ein Aktenzeichen ohne
+  Namen, mit Bestätigungsschritt). Manche Datensätze sind nur löschbar. Den Weg gibt es für Module mit eigenen Daten
+  (Posten, Wachbuch, Bereichsplan, Pflegequalifikationen, Bereitschaftsdienst, Funktionsdienste, Rotationen). Der Vorgang
+  wird ohne Personenbezug protokolliert und bleibt auch nach dem Zurückspielen einer Sicherung wirksam.
+
 Mitteilungen über bestätigte Rechtsverstöße erzeugt der Server an die Leitung.
 
 ## Was Sie sehen — und was nicht

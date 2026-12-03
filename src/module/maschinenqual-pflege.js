@@ -52,7 +52,7 @@ export function MaschinenQualPflege({ m, schreibe }) {
     const r = maschinenKompetenzAnlegen(m, a, befaehigt);
     if ("grund" in r) { setMeldung(r.grund); setStatus(""); return; }
     setMeldung("");
-    setStatus("Angelegt — wird gespeichert. Die Nachweise je Person erfassen Sie in der Ansicht Kompetenzen.");
+    setStatus("Angelegt — wird gespeichert. Die Nachweise je Person erfasst du in der Ansicht Kompetenzen.");
     schreibe("kompetenzen", r.kompetenzen);
   };
   return h("section", { "aria-label": "Qualifikationen je Anlage anlegen", style: { display: "grid", gap: 10, maxWidth: "100%" } },
