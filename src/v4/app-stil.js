@@ -189,6 +189,8 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
   border:2px solid transparent;}
 :root[data-v4-app] .auswahlkarte.an{border-color:var(--v4-accent);}
 :root[data-v4-app] .punktreihe > span + span::before{content:"·"; margin-right:8px;}
+:root[data-v4-app] .stufenzeile{display:flex; gap:12px; align-items:flex-start; padding:12px 14px; border-radius:var(--v4-r-mittel);
+  background:var(--st-hero-fl);}
 :root[data-v4-app] .meldungkarte{display:flex; flex-direction:column; gap:12px; padding:20px; border-radius:var(--v4-r-kachel);
   background:var(--v4-flaeche-still); border:2px solid transparent; min-width:0;}
 :root[data-v4-app] .meldungkarte.vorschlag{background:var(--v4-flaeche); border-color:var(--v4-accent);}

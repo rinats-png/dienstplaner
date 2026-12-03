@@ -7,6 +7,8 @@ import { heute, fLang, fKurz } from "../lib/datum.js";
 import { zahl } from "../lib/format.js";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { Kennzahlen, Leitraster } from "../gestalt/ansichten.jsx";
+import { UebersichtStil } from "../komponenten/uebersichten.jsx";
+import { Icon } from "../gestalt/icons.jsx";
 import { uebergabenVon } from "../lib/fachlogik.js";
 import { anzahlWort } from "../lib/rollen.js";
 import { auftraggeberBericht } from "../lib/auftraggeber.js";
@@ -117,22 +119,28 @@ export function Auftraggeberbericht({ sitz, akt }) {
         {/* Woher die Vorkommnisse kommen — und was zu tun ist, wenn keine
             da sind. Ohne diesen Hinweis wirkt ein leerer Nachweis wie ein
             Fehler der Anwendung. */}
-        <Erklaerkasten>
+        {/* Referenz 35: als dunkle Karte (Bausteine aus komponenten/uebersichten.jsx); Wortlaut unverändert. */}
+        <UebersichtStil />
+        <section className="uv-k dunkel" aria-label="Abgeleitet, nicht geschrieben" style={{ marginBottom: 16, fontSize: 13.5, lineHeight: 1.55 }}>
+          <div className="uv-kopf">
+            <span className="uv-chip" aria-hidden="true"><Icon n="schild" size={18} /></span>
+            <div><h2>Abgeleitet, nicht geschrieben</h2></div>
+          </div>
           <div>
-            <b style={{ color: C.text }}>Der Nachweis wird nicht geschrieben, sondern abgeleitet.</b>{" "}
+            <b>Der Nachweis wird nicht geschrieben, sondern abgeleitet.</b>{" "}
             Die Besetzungszahlen kommen aus dem Plan, die Vorkommnisse ausschließlich aus dem
             Feld „Vorkommnis" der abgeschlossenen Schichtübergaben. Das ist Absicht: Was einem
             Auftraggeber als Nachweis vorgelegt wird, soll niemand nachträglich hineinschreiben
             können.
             <div style={{ marginTop: 10 }}>
               {uebergabenImZeitraum === 0
-                ? <>Im gewählten Zeitraum ist <b style={{ color: C.text }}>keine einzige Übergabe</b> erfasst —
-                    deshalb steht hier nichts. Erfasst werden sie unter <b style={{ color: C.text }}>Übergabe</b>.</>
+                ? <>Im gewählten Zeitraum ist <b>keine einzige Übergabe</b> erfasst —
+                    deshalb steht hier nichts. Erfasst werden sie unter <b>Übergabe</b>.</>
                 : <>Im Zeitraum sind {anzahlWort(uebergabenImZeitraum, "Übergabe")} erfasst,
                     davon {zahl(b.eintraege.length)} mit einem Vorkommnis.</>}
             </div>
           </div>
-        </Erklaerkasten>
+        </section>
 
         {/* Freie Anmerkung — bewusst getrennt, bewusst nicht gespeichert. */}
         <Card>
