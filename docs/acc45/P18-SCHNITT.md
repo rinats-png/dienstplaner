@@ -381,6 +381,15 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     der Sicht und `einrichtung-fehlt` (503) auf dem Weg — fail-closed, nie ein reiner Hash. Das Veröffentlichen (nur
     Planung/Leitung, die den Hash ohnehin sehen) bleibt beim Hash. Tests `entwuerfe-p18-10a` (Offline-Probe über 63
     Kandidaten, gleicher Inhalt/anderer Zustand, falscher/fehlender Pfeffer) und `entwuerfe-p18-7`; 12 Mutationen, alle rot.
+  - **Zur Kenntnis (W13):** Die Schichtverantwortung sieht Status, Basisversion und Marke je Monat mit Entwurf — auch für
+    Monate, in denen nur fremde Einheiten Entwurfszellen haben. Das ist nötig, weil der Entwurfsweg die Marke des ganzen
+    Monats verlangt (I-3); es verrät nur, dass es einen Entwurf gibt.
+  - **Review W13, behoben (test-first):** L-1 `entwurfMarke` prüft den Pfeffer vor „kein Entwurf → null“ — ohne Pfeffer
+    legt `marke: null` auch keinen ersten Entwurf an (503 `einrichtung-fehlt`). L-2 Die Antwort an die Schichtverantwortung
+    zählt `zellen`, `verfallen` und `hinweise` nur in ihrem Bereich (`rechte.mjs schichtBereich`, wie B4 im PUT): Der
+    Prüfkandidat enthält nur Bereichszellen und wird mit `imBereich` geprüft (erledigt damit auch W6b I-12). L-3 Im
+    Entwurfsweg kommt die Bereichsprüfung (`keine-berechtigung`) vor der Prüfung auf unbekannte, anonymisierte Person,
+    fehlenden veröffentlichten Wert und ungültige Dienstart (kein Existenzorakel). Sechs Mutationen rot.
   - Beschäftigte nie; die Altrolle „kunde“ nicht (kein plan.publish); Betreiber und unbekannte Rollen nicht.
   - **Betriebsrat vorerst nicht — OFFEN, „Betriebsratsrechte“:** Die Vorlage (2.7) sah den Entwurf für den Betriebsrat
     ganz vor (Mitbestimmung bei Beginn, Ende und Verteilung der Arbeitszeit vor der Freigabe). Ob und in welchem Umfang
