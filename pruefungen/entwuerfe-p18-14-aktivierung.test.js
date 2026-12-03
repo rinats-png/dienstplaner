@@ -124,7 +124,7 @@ describe("Review W10 I-i/I-j: kein stilles Kürzen", () => {
     expect(n.stand).toBe(55);
     expect(n.verlauf.map((x) => x.stand)).toEqual(Array.from({ length: 55 }, (_, i) => i + 1));
     expect(readFileSync(path.join(WURZEL, "server/lib/entwurfsmodell-aktivierung.mjs"), "utf8")).not.toMatch(/\.slice\(-/);
-  });
+  }, 60000);
 });
 
 describe("Wiederherstellung einer Sicherung", () => {

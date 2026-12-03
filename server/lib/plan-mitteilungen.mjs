@@ -23,6 +23,8 @@ import { servermitteilung } from "./mitteilungen.mjs";
 
 /** Satz zur CENTRIC-Mitwirkung (MITTEILUNG-E-2, BETREIBERAUFGABEN 8a): liegt bereit, wird NICHT ausgegeben, bis die
     externe rechtliche Bestätigung vorliegt. Wortlaut vorläufig. */
+/** P18-5 c: Ausgabe des Hinweises — AUS bis zur Rechtsprüfung (8a, docs/acc45/P18-KI-KENNZEICHNUNG-RECHTSPRUEFUNG.md). */
+export const MITWIRKUNG_HINWEIS_AUSGEBEN = false;
 export const HINWEIS_MITWIRKUNG = "Bei der Erstellung dieses Plans hat CENTRIC unterstützt; verantwortlich für die Veröffentlichung ist die veröffentlichende Person.";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -60,10 +62,12 @@ function dienstName(m, id) {
  * Die Mitteilungen einer Veröffentlichung (rein).
  * @param {any} m Betrieb VOR der Veröffentlichung (Personen, Dienstarten, Abwesenheiten, vorhandene Mitteilungen)
  * @param {{ ym: string, version: number, diff: Array<{person: string, tag: string, vorher: string|null, nachher: string|null}>,
- *   nachher: any, heute: string, am: string, von: string, erste: boolean, quelleArt?: "veroeffentlichung"|"sofortaenderung", abTag?: string }} o
+ *   nachher: any, heute: string, am: string, von: string, erste: boolean, quelleArt?: "veroeffentlichung"|"sofortaenderung", abTag?: string,
+ *   mitwirkung?: Set<string>|null, hinweisAusgeben?: boolean }} o
  * @returns {any[]} neue Mitteilungen (ohne die schon vorhandenen Kennungen)
  */
-export function veroeffentlichungsMitteilungen(m, { ym, version, diff, heute, am, von, erste, quelleArt = "veroeffentlichung", abTag = heute }) {
+export function veroeffentlichungsMitteilungen(m, { ym, version, diff, heute, am, von, erste, quelleArt = "veroeffentlichung", abTag = heute,
+  mitwirkung = null, hinweisAusgeben = MITWIRKUNG_HINWEIS_AUSGEBEN }) {
   const sofort = quelleArt === "sofortaenderung";
   if (!istObjekt(m) || !Array.isArray(diff)) return [];
   const personen = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
@@ -98,6 +102,8 @@ export function veroeffentlichungsMitteilungen(m, { ym, version, diff, heute, am
       text = `Dein Dienstplan für ${monatText(ym)} wurde geändert (${sofort ? "sofort wirksam" : "veröffentlicht"} am ${zeit} Uhr): ${liste.join("; ")}`
         + `${rest > 0 ? `; und ${rest} weitere Tage` : ""}. Die Einzelheiten stehen in deinem Dienstplan.`;
     }
+    /* P18-5 c: nur bei tatsächlicher Mitwirkung an einer eigenen Zelle — und nur, wenn die Ausgabe freigegeben ist. */
+    if (hinweisAusgeben === true && mitwirkung instanceof Set && mitwirkung.has(pid)) text = `${text} ${HINWEIS_MITWIRKUNG}`;
     out.push(servermitteilung({ id, personId: pid, art, titel, text, ziel: "plan", quelle: { art: sofort ? "sofortaenderung" : "veroeffentlichung", ym, version, von } }));
   }
   return out;

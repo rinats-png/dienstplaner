@@ -138,6 +138,24 @@ export function dienstzeitenFuerVersion(m, vorVersion) {
   return out;
 }
 
+/**
+ * Review W10 I-m: Baustein der Migration (P18-11 b). Hat der Monat schon eine Veröffentlichung, bleibt sie unverändert —
+ * nie ersetzt durch ein Objekt, dessen Verlauf nur aus der Migration besteht (sonst gälte die nächste Veröffentlichung
+ * wieder als „erste“ und benachrichtigte alle, P18-5 b). Sonst Version 1 `migration` (keine Mitteilung), Freigabe
+ * gespiegelt. Rein.
+ * @param {any} m @param {string} ym @param {{ am: string, von: string|null, rolle: string|null }} o
+ */
+export function migrationVermerken(m, ym, { am, von, rolle }) {
+  if (!istObjekt(m) || !MONAT.test(ym)) return m;
+  const alt = istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {};
+  if (hat(alt, ym)) return m;
+  const inhalt = planInhaltHash(aufgeloesterMonat(m, ym));
+  const v = { version: 1, inhalt, am, von, rolle, art: "migration", dienstzeiten: dienstzeitenFuerVersion(m, null),
+    verlauf: [{ version: 1, art: "migration", am, von, inhalt, geaendert: 0 }] };
+  return { ...m, veroeffentlichung: { ...alt, [ym]: v },
+    freigaben: { ...(istObjekt(m.freigaben) ? m.freigaben : {}), [ym]: { stand: 1, zeit: am, durch: null } } };
+}
+
 /** Verlauf begrenzen (L-5): höchstens NACHTRAG_HOECHSTENS `nachtrag` (die ältesten fallen zuerst weg); über
     VERLAUF_HOECHSTENS fallen weitere Nachträge vor den Versionseinträgen. Der älteste verbliebene Nachtrag zählt in
     `verdraengt`, wie viele vor ihm wegfielen (mit den Zählern der weggefallenen). @param {any[]} verlauf */
@@ -169,7 +187,8 @@ export function betriebMarkiert(m) {
 }
 
 const VERSION_FELDER = ["version", "inhalt", "am", "von", "rolle", "art", "basisStand", "verlauf", "dienstzeiten"];
-const VERLAUF_FELDER = ["version", "art", "am", "von", "inhalt", "geaendert", "empfaenger", "tage", "verdraengt"];
+/* P18-5 c: `mitwirkung` — Zahl der wirksamen Zellen mit Herkunft centric-* (docs/acc45/P18-KI-KENNZEICHNUNG-RECHTSPRUEFUNG.md). */
+const VERLAUF_FELDER = ["version", "art", "am", "von", "inhalt", "geaendert", "empfaenger", "tage", "verdraengt", "mitwirkung", "befunde"];
 /** Verlaufsart ohne eigene Version (Review W10 I-3, Koordinator 2026-12-03): rückwirkende PUT-Änderung an veröffentlichten
     Tagen — gleiche Version, keine Mitteilung, nur Zahl (`geaendert`) und Tage (`tage`). Nie die Art einer Version. */
 export const NACHTRAG = "nachtrag";
@@ -212,6 +231,10 @@ function pruefeVersion(ym, v) {
     if (typeof z.inhalt !== "string" || !HASH.test(z.inhalt)) return `${wo}: Verlauf mit ungültigem Inhalt.`;
     if (!ganz(z.geaendert, 0)) return `${wo}: Verlauf mit ungültiger Zahl der Änderungen.`;
     if (z.empfaenger !== undefined && !ganz(z.empfaenger, 0)) return `${wo}: Verlauf mit ungültiger Zahl der Empfänger.`;
+    if (z.mitwirkung !== undefined && !ganz(z.mitwirkung, 0)) return `${wo}: Verlauf mit ungültiger Zahl der Mitwirkung.`;
+    /* P18-6 b: Ergebnis der Prüfung einer wiederhergestellten Fassung. */
+    if (z.befunde !== undefined && (z.art !== "wiederherstellung" || !istObjekt(z.befunde) || !nurFelder(z.befunde, ["sperrend", "warnend"])
+      || !ganz(z.befunde.sperrend, 0) || !ganz(z.befunde.warnend, 0))) return `${wo}: Verlauf mit ungültigen Befunden.`;
     vorher = z.version;
   }
   if (vorher !== v.version) return `${wo}: Verlauf endet nicht bei Version ${v.version}.`;

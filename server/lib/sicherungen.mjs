@@ -25,6 +25,7 @@ import { planFreigabeAktiv } from "./planfreigabe.mjs";
 import { MODULEINSTELLUNGEN_FELDER } from "./branchenmodule.mjs";
 import { KI_FELD } from "./ki-steuerung.mjs";
 import { versionNachWiederherstellung } from "./entwurfsmodell.mjs";
+import { fachpruefungUebermittlung } from "./schutzdurchsetzung.mjs";
 import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
 import { RUECKGAENGIG_FELD } from "./planer-rueckgaengig.mjs";
 
@@ -162,6 +163,25 @@ export function listenEintrag(marke, meta, eigeneId) {
   return { marke, zeit: m.zeit || null, automatisch,
     umfang: m.mandantId ? "betrieb" : "raum",
     durch: m.mandantId || automatisch ? (m.durch || null) : null };
+}
+
+/** P18-6 b: neue Versionen `wiederherstellung` prüfen und das Ergebnis vermerken (rein). */
+function wiederherstellungPruefen(alt, neu, heuteIso) {
+  const ob = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  const altV = ob(alt) && ob(alt.veroeffentlichung) ? alt.veroeffentlichung : {};
+  const neuV = ob(neu) && ob(neu.veroeffentlichung) ? neu.veroeffentlichung : {};
+  const neue = Object.keys(neuV).filter((ym) => ob(neuV[ym]) && neuV[ym].art === "wiederherstellung"
+    && !(ob(altV[ym]) && altV[ym].version === neuV[ym].version));
+  if (!neue.length) return { mandant: neu, pruefung: null };
+  const fach = fachpruefungUebermittlung(alt, neu, heuteIso);
+  const pruefung = { sperrend: fach && fach.sperre ? 1 : 0, warnend: fach && Array.isArray(fach.warnungen) ? fach.warnungen.length : 0 };
+  const veroeffentlichung = { ...neuV };
+  for (const ym of neue) {
+    const v = neuV[ym];
+    const verlauf = Array.isArray(v.verlauf) ? v.verlauf : [];
+    veroeffentlichung[ym] = { ...v, verlauf: verlauf.map((z, i) => (i === verlauf.length - 1 ? { ...z, befunde: { ...pruefung } } : z)) };
+  }
+  return { mandant: { ...neu, veroeffentlichung }, pruefung };
 }
 
 /**
@@ -377,7 +397,11 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      nie zurück; ein geänderter veröffentlichter Inhalt wird eine neue Version „wiederherstellung“ (ohne Mitteilung).
      VOR den Fristen (Review W10 M-1): sonst setzte die Übernahme aus dem jetzigen Stand die eben geräumten Felder wieder ein,
      und der Bericht meldete sie trotzdem als gelöscht. */
-  const mitVersion = versionNachWiederherstellung(alt, stempelProtokoll, { am: heute.toISOString(), heute: heuteIso, sitzung });
+  const mitVersionRoh = versionNachWiederherstellung(alt, stempelProtokoll, { am: heute.toISOString(), heute: heuteIso, sitzung });
+  /* P18-6 b (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03 §4): eine neue Version `wiederherstellung` ist eine geprüfte Fassung —
+     dieselbe Fachprüfung wie beim Schreiben (heutiger gegen zurückgespielten Stand). Das Ergebnis steht im
+     Verlaufseintrag und in der Antwort; es blockiert die Wiederherstellung nicht (Notfallweg). */
+  const { mandant: mitVersion, pruefung } = wiederherstellungPruefen(alt, mitVersionRoh, heuteIso);
   const mitFristen = { ...mitVersion, aufbewahrung: alt.aufbewahrung ?? mitVersion.aufbewahrung };
   const ungueltig = aufbewahrungFehler(mitFristen.aufbewahrung);
   let ergebnis = mitFristen;
@@ -397,7 +421,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   const neu = { ...jetzt, mandanten: jetzt.mandanten.map((m, i) => (i === ort.index ? ergebnis : m)) };
   const rw = rollenwechselErlaubt(jetzt, neu, sitzung);
   if (!rw.ok) return { verweigert: rw.grund, status: 403 };
-  return { bestand: neu, fristen, stempelBehalten: st.behalten };
+  return { bestand: neu, fristen, stempelBehalten: st.behalten, ...(pruefung ? { pruefung } : {}) };
 }
 
 /* --------------------------------------------------------------------------

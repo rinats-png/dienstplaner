@@ -142,6 +142,23 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   - **Offene Entscheidung I-11 (Review W6b, für P18-8):** Der Zweig „erste Version“ vergleicht gegen Version 0; wer im Monat
     nur unveränderte Dienste hat, stünde nicht in der Differenz. Mit der Migration (P18-8) fachlich zu klären, ob und an wen
     eine erste Version mitgeteilt wird (heute: Migration ohne Mitteilung).
+  - **P18-5 b (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03 §4, löst I-11):** Als erste Veröffentlichung gilt die, vor der der Monat
+    noch keine Version der Art `veroeffentlichung` oder `sofortaenderung` hatte. Das gilt auch nach Migration oder
+    Wiederherstellung.
+    - Sie geht als `planFreigegeben` an alle, die künftig im Monat eingeplant sind; die Differenz wird gegen einen leeren
+      Plan gebildet.
+    - Ist der Plan gegenüber der migrierten Fassung unverändert, geht keine Mitteilung hinaus.
+    - Danach geht `planGeaendert` nur an die Geänderten. Die Kennung je Monat, Version und Person verhindert
+      Mehrfachversand.
+    - Test `pruefungen/entwuerfe-p18-5b-erste-veroeffentlichung.test.js`.
+  - **P18-5 c (§4, Kennzeichnung nur bei tatsächlicher Mitwirkung):**
+    - Mitwirkung ist eine mit der Version wirksame Zelle (künftiger Tag) mit Herkunft `centric-vorschlag` oder
+      `centric-verbessern`.
+    - Der Verlauf der Version trägt `mitwirkung` als Zahl, ohne Namen.
+    - Der Hinweis geht nur an Personen mit einer solchen Zelle und nur, wenn `MITWIRKUNG_HINWEIS_AUSGEBEN` an ist. Heute
+      ist er aus (8a offen).
+    - Vorlage für die Rechtsprüfung: `docs/acc45/P18-KI-KENNZEICHNUNG-RECHTSPRUEFUNG.md`.
+    - Test `pruefungen/entwuerfe-p18-5c-mitwirkung.test.js`.
   - Review W6b zu P18-6, I-8 (zur Kenntnis): Nach einer Wiederherstellung passt der gespeicherte `inhalt` eines ganz
     vergangenen Monats nicht mehr zu dessen Inhalt. Kein Vergleich baut darauf: `berechnen` weist vergangene Monate vorher ab.
 
@@ -164,6 +181,15 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   P18-6 braucht eine bewusste Regel, damit die veröffentlichte Version nie zurückläuft (Version nur aufsteigend; eine
   zurückgespielte ältere Plandatenlage wird eine neue Version `wiederherstellung`, Review W6b).
 - **Pflicht-Mutation:** Wiederherstellung übernimmt einen Entwurf ohne `plan.publish`; Version läuft zurück.
+- **P18-6 b (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03 §4, „Wiederherstellung als neue geprüfte Fassung“):** Eine neue Version
+  `wiederherstellung` läuft durch dieselbe Fachprüfung wie das Schreiben: der heutige gegen den zurückgespielten Stand,
+  über `fachpruefungUebermittlung` in `sicherungen.mjs`.
+  - Das Ergebnis steht im Verlaufseintrag als `befunde: { sperrend, warnend }`; die Form ist in `pruefeEntwurfsmodell`
+    geprüft, nur bei `wiederherstellung`.
+  - Die Antwort von `betriebWiederherstellen` trägt es als `pruefung`.
+  - Die Wiederherstellung wird dadurch nicht blockiert (Notfallweg); die Planung sieht, was nachzuarbeiten ist.
+  - Mitteilungen gibt es weiterhin keine. Der Verlauf wird nur angehängt.
+  - Test `pruefungen/entwuerfe-p18-6b-wiederherstellung-geprueft.test.js`.
 - **Hängt an:** P18-2. Kann parallel zu P18-3 bis P18-5 laufen.
 - **Gebaut (2026-12-03, nach P18-4b):**
   - Aufbewahrung: `veroeffentlichung[ym]` und `entwuerfe[ym]` gehen mit der Plandatenfrist, wenn der ganze Monat aus der Frist
@@ -549,6 +575,28 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   Setzt voraus: mindestens eine Leitungs- oder Planungsperson mit persönlichem Zugang (B-3).
 - **c) Rückweg (0,5–1 PT):** 14 Kalendertage, nur ohne Version > 1 und ohne entgegenstehende Änderungen; eigener Serverweg.
 - **Pflicht-Mutationen:** Migration ohne Bestätigung; Rückweg nach Version 2.
+- **Stand 2026-12-03:** a) bis c) sind noch nicht gebaut.
+- **Review W10 I-m, Baustein gebaut:** `entwurfsmodell.mjs migrationVermerken(m, ym, { am, von, rolle })` ist der
+  Baustein für b).
+  - Hat der Monat schon eine Veröffentlichung, bleibt sie unverändert. Sonst entsteht Version 1 `migration` mit
+    Verlauf, und die Freigabe wird gespiegelt.
+  - Eine Migration kann damit keinen Verlauf erzeugen, der nur aus `migration` besteht. Sonst gälte die nächste
+    Veröffentlichung wieder als „erste“ (P18-5 b).
+  - Test in `entwuerfe-p18-5c`: Migration über einen veröffentlichten Monat, danach Veröffentlichen; benachrichtigt
+    wird nur, wer geändert ist.
+- **A-4, gebaut (dunkel):** Aktivierung je Betrieb, `server/lib/entwurfsmodell-aktivierung.mjs`. ENTWURFSMODELL_AN
+  bleibt der globale Notaus.
+  - `POST /api/mitbestimmungsnachweis` nimmt einen strukturierten Datensatz an:
+    - Vertretung (BR, PR, MAV oder keine) und Vereinbarungen (Art, Bezeichnung, Datum, Gegenstand, Fundstelle);
+      ohne Vertretung eine Begründung.
+    - Den Hinweis, dass der Nachweis keine Rechtsgrundlage ersetzt.
+    - Der Verlauf hält je Stand nur einen Hash der Vereinbarungen und wird nie gekürzt.
+  - `POST /api/entwurfsmodell-aktivierung` verlangt einen Nachweis im gesehenen Stand und eine dokumentierte
+    Rechtsgrundlage; diese steht in jedem Eintrag `aktiviert`. Der Rückweg ist 14 Tage offen und nur ohne Version > 1;
+    er hängt im Verlauf nur an.
+  - Nur die Leitung mit `zweifaktor: true` und frischer Sitzung.
+  - Beide Felder sind Serverfelder (PUT und Sicherung).
+  - Test `pruefungen/entwuerfe-p18-14-aktivierung.test.js`.
 
 ### P18-12 Intelligence-Anbindung (T5, mit WP-I9 PR-C) — 2–4 PT, außerhalb des WP-23-Budgets
 

@@ -177,7 +177,8 @@ describe("P18-6 Wiederherstellung", () => {
     expect(v).toMatchObject({ art: "wiederherstellung", von: "l1", rolle: "leitung", am: HEUTE.toISOString(),
       inhalt: planInhaltHash(aufgeloesterMonat(m, YM)) });
     expect(v.verlauf.map((z) => [z.version, z.art])).toEqual([[5, "veroeffentlichung"], [6, "wiederherstellung"]]);
-    expect(v.verlauf[1]).toEqual({ version: 6, art: "wiederherstellung", am: HEUTE.toISOString(), von: "l1", inhalt: v.inhalt, geaendert: 2 });
+    expect(v.verlauf[1]).toEqual({ version: 6, art: "wiederherstellung", am: HEUTE.toISOString(), von: "l1", inhalt: v.inhalt, geaendert: 2,
+      befunde: { sperrend: expect.any(Number), warnend: expect.any(Number) } });   // P18-6 b: geprüfte Fassung
     expect(m.freigaben[YM]).toEqual({ stand: 6, zeit: HEUTE.toISOString(), durch: null });
     expect(pruefeEntwurfsmodell(m)).toBeNull();
   });
