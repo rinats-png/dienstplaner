@@ -78,8 +78,9 @@ import { TESTTAGE } from "./aufraeumen.mjs";
 import {
   accountLesenPerId, accountAendern, testbetriebOffen, testbetriebVerbrauchen,
   profilPruefen, mitgliedschaftAnlegen, mitgliedschaftLesen,
-  raummitgliedSchluessel,
+  raummitgliedSchluessel, accountSchluessel,
 } from "./accounts.mjs";
+import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { vorgang } from "./schreibhalt.mjs";
 import { ersteinrichtungscodeAnlegen } from "./zugangscode-ersteinrichtung.mjs";
 import { erstleitungRegimeVermerken } from "./erstleitung.mjs";
@@ -323,6 +324,89 @@ export async function selbststartVermerken(store, { raum, name, branche, email =
   await store.setJSON("selbststarts", liste.slice(0, SELBSTSTARTS_MAX));
 }
 
+/* --------------------------------------------------------------------------
+   W6e (Bedingung 3 aus dem Review W6d): EIN ANSPRUCH JE POSTFACH, UND EINE TAGESGRENZE
+
+   Der Anspruch hing am Konto, das Konto an der Adresse — und „max+1@…",
+   „max+2@…" sind für den Mailanbieter dasselbe Postfach, für CENTRIC drei
+   Konten mit drei Testbetrieben. Deshalb zählt der Anspruch je
+   Anspruchsadresse: kleingeschrieben, ohne +tag; bei gmail.com und
+   googlemail.com zusätzlich ohne Punkte im lokalen Teil (Google stellt
+   „m.a.x@gmail.com" an „max@gmail.com" zu, dokumentiert; ohne diese Regel
+   ergäbe eine Gmail-Adresse Hunderte Varianten). Bei anderen Anbietern
+   bleiben Punkte: Dort sind „m.a.x" und „max" verschiedene Menschen, und
+   eine Zusammenlegung nähme dem zweiten seinen Anspruch.
+
+   Vermerkt wird `testanspruch:<gepfefferter Prüfwert>` mit der Kontokennung —
+   nie die Adresse. Dasselbe Konto darf einen abgebrochenen Vorgang erneut
+   versuchen; ein anderes Konto derselben Anspruchsadresse nicht.
+
+   Dazu eine Tagesobergrenze (UTC) für Konto-Testbetriebe insgesamt:
+   KONTO_TESTBETRIEBE_JE_TAG, änderbar über CENTRIC_KONTO_TESTBETRIEBE_JE_TAG.
+   Catch-all-Domänen liefern beliebig viele echte Postfächer; die Grenze
+   deckelt, was daraus an Räumen entsteht. Fail-closed: Ist der Zähler nicht
+   lesbar oder nicht schreibbar, entsteht kein Betrieb.
+   -------------------------------------------------------------------------- */
+
+/** Vorgabe: Konto-Testbetriebe je Tag (UTC), insgesamt. */
+export const KONTO_TESTBETRIEBE_JE_TAG = 50;
+
+/** Die geltende Tagesgrenze. Nur ganze Zahlen ≥ 0; alles andere gilt als Vorgabe. */
+export function kontoTestbetriebeJeTag(env = process.env) {
+  const roh = env.CENTRIC_KONTO_TESTBETRIEBE_JE_TAG;
+  if (roh === undefined || roh === "" || !/^\d+$/.test(String(roh).trim())) return KONTO_TESTBETRIEBE_JE_TAG;
+  return Number(String(roh).trim());
+}
+
+const GMAIL = new Set(["gmail.com", "googlemail.com"]);
+
+/**
+ * Die Adresse, an der der Testbetrieb-Anspruch hängt; null bei unbrauchbarer Adresse.
+ * @param {unknown} email
+ * @returns {string|null}
+ */
+export function anspruchsAdresse(email) {
+  const m = mailNormieren(email);
+  if (!mailBrauchbar(m)) return null;
+  let [lokal, domain] = m.split("@");
+  const plus = lokal.indexOf("+");
+  if (plus > 0) lokal = lokal.slice(0, plus);
+  if (GMAIL.has(domain)) { domain = "gmail.com"; lokal = lokal.replace(/\./g, "") || lokal; }
+  return `${lokal}@${domain}`;
+}
+
+const anspruchSchluessel = (adresse) => `testanspruch:${accountSchluessel(adresse).slice("account:".length)}`;
+const tagSchluessel = (ms) => `testbetriebe-tag:${new Date(ms).toISOString().slice(0, 10)}`;
+
+/**
+ * Anspruch je Anspruchsadresse prüfen und die Tagesgrenze zählen — beides, bevor irgendetwas angelegt wird.
+ * @returns {Promise<{ok: true}|{ok: false, grund: string}>}
+ */
+async function anspruchReservieren(store, konto, jetzt) {
+  const adresse = anspruchsAdresse(konto.emailNorm || konto.email);
+  if (!adresse) return { ok: false, grund: "kein-vorgang" };
+  const schl = anspruchSchluessel(adresse);
+  return nacheinander(schl, async () => {
+    let vermerk;
+    try { vermerk = await store.get(schl, { type: "json" }); } catch { return { ok: false, grund: "anspruch-nicht-pruefbar" }; }
+    if (vermerk && vermerk.accountId !== konto.id) return { ok: false, grund: "verbraucht" };
+    if (vermerk) return { ok: true };
+    const tag = await nacheinander("testbetriebe-tag", async () => {
+      const ts = tagSchluessel(jetzt());
+      let z;
+      try { z = await store.get(ts, { type: "json" }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
+      const n = z && Number.isInteger(z.n) && z.n >= 0 ? z.n : 0;
+      if (n >= kontoTestbetriebeJeTag()) return { ok: false, grund: "tagesgrenze" };
+      try { await store.setJSON(ts, { n: n + 1 }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
+      return { ok: true };
+    });
+    if (!tag.ok) return tag;
+    try { await store.setJSON(schl, { accountId: konto.id, zeit: new Date(jetzt()).toISOString() }); }
+    catch { return { ok: false, grund: "anspruch-nicht-pruefbar" }; }
+    return { ok: true };
+  });
+}
+
 /**
  * Gibt dem Account seinen einen kostenlosen Testbetrieb.
  *
@@ -372,6 +456,10 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
       const wieder = await wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung, jetzt });
       if (wieder) return wieder;
     }
+
+    /* W6e: ein Anspruch je Anspruchsadresse und die Tagesgrenze — vor allem anderen, was schreibt. */
+    const reserviert = await anspruchReservieren(store, konto, jetzt);
+    if (!reserviert.ok) return reserviert;
 
     /* Die Kennung entsteht hier, damit sie vermerkt werden kann, bevor
        irgendetwas geschrieben ist. */

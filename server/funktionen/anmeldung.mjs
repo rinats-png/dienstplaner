@@ -712,6 +712,13 @@ async function testbetriebAnlegen(req, k) {
     const g = String(e.grund || "");
     await protokoll("starten", k, "abgewiesen", `Konto-Testbetrieb: ${g.slice(0, 40)}`);
     if (ANSPRUCH_GRUENDE.has(g)) return antwort(KEIN_ANSPRUCH, 409);
+    /* W6e: Tagesgrenze der Konto-Testbetriebe erreicht — der Anspruch bleibt offen, morgen wieder. */
+    if (g === "tagesgrenze")
+      return antwort({ ok: false, fehler: "tagesgrenze",
+        hinweis: "Heute können keine weiteren Testbetriebe angelegt werden. Bitte versuch es morgen noch einmal." }, 429);
+    if (g === "tagesgrenze-nicht-pruefbar" || g === "anspruch-nicht-pruefbar")
+      return antwort({ ok: false, fehler: "nicht-moeglich",
+        hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." }, 503);
     return antwort({ ok: false, fehler: "nicht-moeglich",
       hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." }, 500);
   }
