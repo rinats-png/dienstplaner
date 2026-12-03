@@ -620,13 +620,17 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
   const m = sitz.mandant, p = sitz.person;
   const ungelesen = (m.nachrichten || []).filter((n) => n.personId === p.id && !n.gelesen).length;
   const oeffnen = (was) => setBlatt(was);
+  /* AB-2 (W9): Nach dem Reiterwechsel steht der Fokus am Anfang des neuen Inhalts, nicht unten auf dem Reiter. */
+  const inhalt = useRef(null);
+  const wechsle = (id) => { setTab(id); if (inhalt.current) inhalt.current.focus({ preventScroll: true }); };
   // Der Antrag wird hier als Blatt gezeigt, nicht als Ansichtswechsel
   const akt = { ...aktRoh, oeffneAntrag: (d) => setAntrag({ art: "urlaub",
     von: d || heute(), bis: d || heute(), text: "" }) };
 
   return (
     <div className="m-schale">
-      <main style={{ padding: "20px 18px 10px" }}>
+      <a href="#m-inhalt" className="sprung">Zum Inhalt springen</a>
+      <main id="m-inhalt" ref={inhalt} tabIndex={-1} style={{ padding: "20px 18px 10px" }}>
         {/* B-P2: Hinweise der Schale (Offlineleiste) über jedem Reiter, nicht nur in der Rechneransicht. */}
         {hinweise}
         {tab === "heute" && <MHeute sitz={sitz} akt={akt} setTab={setTab} oeffnen={oeffnen} />}
@@ -637,7 +641,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
 
       <nav className="m-tabs" aria-label="Bereiche">
         {M_TABS.map((t) => (
-          <button key={t.id} onClick={() => setTab(t.id)} className={tab === t.id ? "on" : ""}
+          <button key={t.id} onClick={() => wechsle(t.id)} className={tab === t.id ? "on" : ""}
             aria-current={tab === t.id ? "page" : undefined} aria-label={t.vor ? `${t.vor}${t.label}` : undefined}>
             <Icon n={t.icon} size={22} />{t.label}
             {t.id === "mehr" && ungelesen > 0 && <span className="m-zahl">{" "}{ungelesen}<span className="nurLeser"> ungelesen</span></span>}
