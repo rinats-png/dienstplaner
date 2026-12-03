@@ -311,3 +311,41 @@ describe("E-5 (Betreiber 2026-12-03): Zeitachse wie die Referenz — Woche waage
     expect(css).toContain(".uv-za-band.weiter{background:color-mix(in srgb, var(--f) 12%, var(--st-kachel)); border:1px dashed color-mix(in srgb, var(--f) 60%, transparent);}");
   });
 });
+
+describe("W9-B8 bis B10 und Hinweise zur Zeitachse (E-5, Befunde W9 Abschnitt 5)", () => {
+  const akt = new Proxy({}, { get: () => () => undefined });
+  it("B8: unter der Woche keine Legende der Tagesansicht und keine zweite Dienstartenliste", async () => {
+    const { Zeitachse } = await import("../src/ansichten/zeitachse.jsx");
+    const m = lindenhof(), sitz = sitzVon(m, "leitung");
+    const html = renderToStaticMarkup(h(Zeitachse, { sitz, oeffneTag() {}, akt }));
+    expect(html).toContain("ab 0 Uhr weiter");
+    expect(html).not.toContain("enden an der unteren Kante");
+    expect(html).not.toContain(`${m.dienstarten[0].name} · ${m.dienstarten[0].start}–${m.dienstarten[0].ende}`);
+    expect(lies("src/ansichten/zeitachse.jsx")).toMatch(/\{modus !== "woche" && <div style=\{\{ display: "flex", gap: 20/);
+  });
+  it("B9: der Umschalter Tag/Woche/Personen bleibt, die Referenz 07 zeigt ihn neben „Heute“", () => {
+    const q = lies("src/ansichten/zeitachse.jsx");
+    expect(q).toMatch(/options=\{\[\{ id: "tag", label: "Tag" \},\s*\{ id: "woche", label: "Woche" \}, \{ id: "personen", label: "Personen" \}\]\}/);
+  });
+  it("B10: am Telefon schmalere Spur, Tagesspalte weiter fixiert", async () => {
+    const { uebersichtStil } = await import("../src/komponenten/uebersichten-stil.js");
+    const css = uebersichtStil();
+    expect(css).toContain(".uv-za-achse, .uv-za-tag{grid-template-columns:40px minmax(520px, 1fr); gap:8px;}");
+    expect(css).toMatch(/\.uv-za-tag \.datum, \.uv-za-achse > span:first-child\{position:sticky; left:0;/);
+  });
+  it("Sonntagsnacht läuft am Montag immer weiter (nur der Suchfilter gilt); Jetzt-Linie in Berliner Zeit", async () => {
+    const { wochenBand, bandPasst, jetztMinBerlin } = await import("../src/komponenten/uebersichten-daten.js");
+    const da = (id, start, ende) => ({ id, name: id, kurz: id, start, ende, farbe: "#335577" });
+    const spur = (d, von, bis) => ({ da: d, von, bis, ueberNacht: bis > 1440, anzahl: 1, soll: 1, status: "ok", personen: [] });
+    const N = da("Nacht", "21:00", "06:30"), F = da("Früh", "06:00", "14:00");
+    const vortag = [spur(N, 1260, 1830)].filter((y) => bandPasst(y, ""));
+    const z = wochenBand([{ d: "2026-11-02", b: [spur(F, 360, 840)] }], vortag);
+    expect(z[0].teile.map((t) => [t.da.id, t.fortsetzung])).toEqual([["Nacht", true], ["Früh", false]]);
+    expect(bandPasst(spur(N, 1260, 1830), "früh")).toBe(false);
+    expect(lies("src/ansichten/zeitachse.jsx")).not.toMatch(/spuren\[0\]\.b\.some/);
+    expect(jetztMinBerlin(new Date("2026-11-04T10:00:00Z"))).toBe(11 * 60);
+    expect(jetztMinBerlin(new Date("2026-07-01T22:30:00Z"))).toBe(30);
+    expect(lies("src/ansichten/zeitachse.jsx")).not.toMatch(/getHours\(\)/);
+  });
+});
+

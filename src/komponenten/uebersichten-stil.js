@@ -286,5 +286,8 @@ button.uv-zelle{cursor:pointer;}
   .uv-hb{grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px;}
   .uv-hb-kachel{min-height:0;}
   .handbuchraster.uv-hbraster{grid-template-columns:minmax(0, 1fr);}
+  /* W9-B10: am Telefon schmalere Tagesspalte und Spur (mehr Bänder ohne Wischen); die Tagesspalte bleibt fixiert (sticky). */
+  .uv-za-achse, .uv-za-tag{grid-template-columns:40px minmax(520px, 1fr); gap:8px;}
+  .uv-za-tag .datum b{font-size:16px;}
 }
 `;
