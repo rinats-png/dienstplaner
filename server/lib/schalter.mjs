@@ -212,3 +212,14 @@ export function lohnSchalterFuer(rolle) {
   if (stornoAn()) aus.storno = true;
   return Object.keys(aus).length ? aus : null;
 }
+
+/* --------------------------------------------------------------------------
+   B3-3 SELBSTSTART PERSONENGEBUNDEN (KENNUNG-E-5, Option A; P18-SCHNITT B-3) — Vorgabe AUS
+
+   CENTRIC_SELBSTSTART_PERSONENGEBUNDEN  POST /starten gibt genau EINEN Code aus: den der Leitung, gebunden an die
+                 Leitungsperson. Kein Planungscode und keine weiteren Rollencodes, auch wenn der Rumpf sie verlangt;
+                 die Leitung lädt Personen nach ihrer Anmeldung persönlich ein (WP-18, /api/einladung).
+                 Aus: unverändert (Leitung, Planung, Zusatzrollen, je Code eine Platzhalterperson, W1-L1).
+                 Wirkt nur beim Anlegen; bestehende Codes und Betriebe bleiben unberührt. Nur genau `true`.
+   -------------------------------------------------------------------------- */
+export const selbststartPersonengebundenAn = () => process.env.CENTRIC_SELBSTSTART_PERSONENGEBUNDEN === "true";
