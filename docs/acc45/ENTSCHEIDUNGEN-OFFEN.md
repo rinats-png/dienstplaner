@@ -42,30 +42,59 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
 
 ## 2. Entscheidungen mit Empfehlung
 
-**E-1 Wachbuch: Einheit eines Eintrags (WP-19.2, M-WB1, R-10).** Heute wählt der Schreibende die Einheit frei unter den
-Einheiten des Betriebs. Die Sicht der Schichtverantwortung filtert nach genau diesem Wert. Ein Eintrag kann deshalb bei der
-falschen Schichtverantwortung landen.
-- Empfehlung: Der Server leitet die Einheit aus dem Posten bzw. Objekt des Tages ab. Eine freie Wahl gibt es nicht mehr. Bei mehreren
-  Einheiten wählt man nur aus den Einheiten, die zum Posten gehören.
-- Bauarbeit danach: W7, Server `modul-wachbuch.mjs`, etwa 1 PT.
+**E-1 Wachbuch: Einheit eines Eintrags (WP-19.2, M-WB1, R-10).** Stand des Codes (geprüft W7, 2026-12-03):
+- Die Maske schreibt über `POST /api/wachbuch` (`modul-wachbuchweg.mjs`). Dieser Weg nimmt **keine** Einheit an (`einheitId` im Rumpf
+  → 400). Alle Einträge aus der Oberfläche sind ohne Einheit.
+- Die Schichtverantwortung sieht nur Einträge mit ihrer Einheit (`WACHBUCH_ZUGRIFF` SV = „einheit“; der Server filtert in `sicht.mjs` nach `eigeneEinheit` aus `rechte.mjs`, nie Pool, nie ohne Einheit).
+  Folge: Sie sieht heute **keinen** Eintrag aus der Oberfläche. Ihre Wachbuch-Liste bleibt leer. Ein Eintrag landet also nicht bei der
+  falschen, sondern bei gar keiner Schichtverantwortung.
+- Nur der volle Speicherweg (`PUT /api/bestand`, Recht „planung“, ohne Maske) nimmt noch eine frei gewählte Einheit des Betriebs an.
+- Die Schichtverantwortung selbst trägt nicht ein (`WACHBUCH_EINTRAG_ROLLEN` ohne SV; Frage R-1 an den Betreiber).
+- Objekte und Posten haben heute **kein** Einheitsfeld (`modul-posten.mjs`). Eine Ableitung „aus dem Posten“ braucht also ein neues
+  Sachfeld.
+- Empfehlung: Der Server setzt die Einheit selbst, keine freie Wahl. Quelle entweder (a) ein neues Feld „Einheit“ am Objekt
+  (Sachfeld, pflegen Leitung und Planung) oder (b) die eigene Einheit der schreibenden Person (`eigeneEinheit`). (a) ist fachlich genauer:
+  Ein Springer schreibt für das Objekt, nicht für seine Stammeinheit. Bestehende Einträge ohne Einheit bleiben so; ein Nachtragen der
+  Einheit wäre eine Änderung gespeicherter Einträge und ist ausgeschlossen (W2 a). Den vollen Speicherweg dabei auf dieselbe Regel stellen.
+- Bauarbeit danach: W7, `modul-wachbuchweg.mjs`, `modul-wege.mjs`, bei (a) zusätzlich `modul-posten.mjs` und Posten-Maske, etwa 1 PT
+  (b) bzw. 1,5–2 PT (a).
 
 **E-2 Archiv der Bereichszuordnungen: Entfernen freigeben? (`ARCHIV_ENTFERNEN_FREIGEGEBEN = false`, E8, E10, E11).**
-- Heute gibt es nur den Export (JSON mit Prüfsumme). Der Hinweis „bitte archivieren“ erscheint erst nach einer Freigabe (W7-6).
+- In der Oberfläche gibt es heute nur den Export (JSON mit Anzahl, Bytes, SHA-256-Prüfsumme). Die Schaltfläche „Archivieren und
+  entfernen“ ist gesperrt. Vor der Freigabe heißt der Hinweis „Archivieren ist noch nicht freigegeben – bitte den Betreiber
+  ansprechen“, erst danach „Bitte archivieren“ (W7-6).
+- Der Server ist fertig und **nicht** an die Konstante gebunden: `POST /api/bereichsprotokoll-archivieren` (nur Leitung, frisch
+  angemeldet, Modul wirkt, Anzahl/Bytes/Prüfsumme müssen zum gelesenen Stand passen, Vermerk im selben Schreiben; Entscheidung
+  2026-11-26, A1–A12). Die Sperre sitzt nur in der Oberfläche (`bereichsArchivEntfernen`).
 - Empfehlung: Gesperrt lassen, bis Ablageort (DMS des Kunden), Aufbewahrungsfrist und Auskunfts-/Löschweg schriftlich
-  festgelegt sind. Danach ist die Freigabe eine Konstante plus Bestätigungsdialog. Der Code dafür ist vorhanden.
+  festgelegt sind.
+- Nach der Freigabe reicht die Konstante allein **nicht**: Die Maske ruft `bereichsArchivEntfernen` heute ohne `bestaetigt: true` auf,
+  das Entfernen würde also abgewiesen. Es fehlt der Bestätigungsdialog („Export ist an einem geeigneten Ort abgelegt“). Bauarbeit danach:
+  W7, etwa 0,5 PT mit Test und Browserprobe.
 
-**E-3 Modulgrenzen in der Oberfläche (geteilter Dienst, Höchstspanne T2 b, FN-21).**
-- Die Prüfung ist gebaut, die Grenze ist in der Oberfläche nicht einstellbar (Vorgabe 0 = keine Grenze).
-- Empfehlung: Die Grenze nur mit Quelle einstellbar machen (Tarif oder Betriebsvereinbarung als Pflichtangabe, über Q-5). Es gibt keine
+**E-3 Modulgrenzen in der Oberfläche (FN-21).** Betrifft **zwei** Parameter, beide `vorlaeufig`, Vorgabe 0 = keine Prüfung:
+- Geteilte Dienste: `hoechstSpanneStunden` (0–24 h, Regel GETEILT-SPANNE-01, Matrix T2 b).
+- Bereitschaftsdienst: `hoechstArbeitszeitStunden` (0–168 h je Woche einschließlich Bereitschaft, Regel BEREIT-HOECHST-01, R4 offen).
+- Die Prüfungen sind gebaut. Der Server nimmt die Werte schon an (Moduleinstellung `parameter`, Bereichsprüfung, Eintrag im
+  Modulprotokoll). Es fehlt nur die Maske. Eine Quellenangabe zum Parameter kennt der Server **nicht**; die gibt es heute nur
+  bei Regelwerten (`REGELWERT_FELDER`: quelle, fundstelle, version …).
+- Empfehlung: Die Grenzen nur mit Quelle einstellbar machen (Tarif oder Betriebsvereinbarung als Pflichtangabe, über Q-5). Es gibt keine
   gesetzliche Vorgabezahl.
-- Bauarbeit danach: W7, Einstellmaske im Modul, etwa 0,5 PT.
+- Bauarbeit danach: W7, Einstellmaske in `src/module/kern.jsx` für beide Parameter, Quellenfeld am Server (`branchenmodule.mjs`),
+  etwa 1 PT. Nur die Maske ohne Quelle wäre etwa 0,5 PT.
 
 **E-4 Wachbuch: Nachtrag zu einem Eintrag (WP-19.2, M-WB2, PS-S-07).**
-- Der Server kennt `nachtragZu`. Die Maske hat keinen Nachtragsbezug, Korrekturen sind heute neue Einträge.
-- Für Wachleute (Beschäftigte) gibt es ebenfalls keinen Schreibweg.
-- Empfehlung: In der Maske „Nachtrag zu …“ mit Bezug auf den Ursprungseintrag anbieten, unveränderlich wie die Übergabe.
-- Den Schreibweg für Beschäftigte mit Posten-Einteilung am Tag öffnen (R-2) und dabei den Art.-9-Hinweis anzeigen.
-- Bauarbeit danach: W7, etwa 1–2 PT.
+- Der Server kennt `nachtragZu`, auch über `POST /api/wachbuch`. Er prüft: Ziel muss für die Rolle sichtbar sein (Beschäftigte nur
+  eigene), kein Nachtrag zu einem Nachtrag. Die Leseansicht zeigt Nachträge schon unter dem Ursprungseintrag (`wachbuch.jsx`).
+- Die Maske (`wachbuch-eintrag.js`) hat keinen Nachtragsbezug. Korrekturen sind heute neue Einträge, der Hinweis in der Maske sagt das.
+- Der Schreibweg für Beschäftigte ist **schon offen** (WB-1, Betreiberentscheidung 2026-11-30): `WACHBUCH_EINTRAG_ROLLEN` =
+  Leitung, Planung, Beschäftigte, jeweils nur mit Posten-Einteilung am Tag (R-2), nur heute oder gestern (`WACHBUCH_RUECKTAGE = 1`).
+  Der Hinweis gegen Gesundheitsdaten (Art. 9) steht schon an der Maske (`WACHBUCH_FREITEXT_HINWEIS`).
+- Offen ist nur der Nachtragsbezug in der Maske. Dazu gehört die Frage, ob ein Nachtrag an dieselbe Frist (heute/gestern) gebunden ist:
+  Heute gilt die Frist für das Datum des Nachtrags, nicht für den Ursprungseintrag.
+- Empfehlung: In der Maske „Nachtrag zu …“ mit Auswahl unter den eigenen sichtbaren Einträgen anbieten, unveränderlich wie die
+  Übergabe.
+- Bauarbeit danach: W7, nur Oberfläche und Test, etwa 0,5–1 PT.
 
 **E-5 Zeitachse 07 (SCHALTERPLAN §6 B9).**
 - Am 2026-12-03 nach der Referenz gebaut: Die Woche ist waagerecht (eine Zeile je Tag, Achse 0–24), die Tagesansicht bleibt senkrecht. Das ist
