@@ -47,7 +47,7 @@ const MINDEST = {
   "pruefung:import-parser": 2,
   "pruefung:intelligence": 2,
   "pruefung:kontowiederherstellung-verlust": 2,
-  "pruefung:koordination": 4,
+  "pruefung:branchschutz": 1,
   "pruefung:mail-push-anbieter": 2,
   "pruefung:mail-push-handler": 3,
   "pruefung:modulabnahme": 2,

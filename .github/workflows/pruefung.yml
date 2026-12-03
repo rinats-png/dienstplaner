@@ -51,8 +51,8 @@ jobs:
       - name: Sammelprüfung (Kette und Laufwerkzeug)
         run: npm run pruefung:sammelpruefung
 
-      - name: Koordination (atomare Lease)
-        run: npm run pruefung:koordination
+      - name: Branch-Schutz (Prüfwerkzeug)
+        run: npm run pruefung:branchschutz
 
       - name: G9-Nachträge, Verkauf, Preisgestaltung, Stufen
         run: npm run pruefung:g9

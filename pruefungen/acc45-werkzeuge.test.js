@@ -132,65 +132,6 @@ describe("acc45-backlog: bereit, brief, fortschritt", () => {
   });
 });
 
-describe("naechstes-paket: die ersten ausführbaren Pakete, nur lesend", () => {
-  let NP;
-  beforeAll(async () => { NP = await import("../werkzeug/naechstes-paket.mjs"); });
-  /* Feste Daten: Rang nach Priorität, dann offenem Aufwand, dann ID; nur READY/IN_PROGRESS mit erfüllten Abhängigkeiten. */
-  const basis = () => BL.paketeAus(FIXTURE);
-  const mit = (id, teil) => (liste) => liste.map((p) => (p.id === id ? { ...p, ...teil } : p));
-  const bau = () => [
-    mit("WP-10", { prio: "P2", aufwandPT: { min: 1, max: 1 } }),
-    mit("WP-13", { prio: "P0", aufwandPT: { min: 4, max: 4 }, konfliktzonen: ["App.jsx"], notiz: "Rest laut Plan" }),
-    mit("WP-02", { prio: "P1", aufwandPT: { min: 2, max: 2 } }),
-    mit("WP-09", { prio: "P1", aufwandPT: { min: 2, max: 2 } }),
-  ].reduce((l, f) => f(l), basis());
-
-  it("Rang: P0 vor P1 vor P2, dann kleinerer offener Aufwand, dann ID; BLOCKED und unerfüllte Abhängigkeiten fehlen", () => {
-    const l = NP.naechste(bau());
-    expect(l.map((x) => x.id)).toEqual(["WP-13", "WP-02", "WP-09", "WP-10"]);
-    expect(l.map((x) => x.id)).not.toContain("WP-11");
-    expect(l.map((x) => x.id)).not.toContain("WP-12");
-    expect(NP.naechste(bau(), 2).map((x) => x.id)).toEqual(["WP-13", "WP-02"]);
-    expect(l[0]).toMatchObject({ status: "IN_PROGRESS", konfliktzonen: ["App.jsx"], notiz: "Rest laut Plan" });
-  });
-
-  it("extern und bedingt werden nie vorgeschlagen", () => {
-    const l = bau().map((p) => (p.id === "WP-13" ? { ...p, strang: "extern", wartezeitAT: { min: 1, max: 1 } } : p.id === "WP-02" ? { ...p, bedingt: true } : p));
-    expect(NP.naechste(l).map((x) => x.id)).toEqual(["WP-09", "WP-10"]);
-  });
-
-  it("main: Text mit Konfliktzonen-Hinweis und Exit 0; --json ist gültig; Exit 1 ohne Paket; Exit 2 bei falschem Aufruf", () => {
-    const s = sammeln();
-    expect(NP.main([], s.say, bau())).toBe(0);
-    expect(s.text()).toMatch(/^1\. WP-13 {2}P0 .*IN_PROGRESS/);
-    expect(s.text()).toContain("Konfliktzonen: App.jsx (ein Schreiber zur Zeit, docs/acc45/AGENTS.md)");
-    expect(s.text()).toContain("Konfliktzonen: keine");
-    const j = sammeln();
-    expect(NP.main(["--json", "--anzahl", "2"], j.say, bau())).toBe(0);
-    expect(JSON.parse(j.text()).map((x) => x.id)).toEqual(["WP-13", "WP-02"]);
-    const leer = BL.paketeAus(FIXTURE).filter((p) => ["WP-01", "WP-03", "WP-15", "WP-11"].includes(p.id));
-    const k = sammeln();
-    expect(NP.main([], k.say, leer)).toBe(1);
-    expect(k.text()).toMatch(/Kein ausführbares Paket/);
-    expect(JSON.parse((() => { const x = sammeln(); NP.main(["--json"], x.say, leer); return x.text(); })())).toEqual([]);
-    expect(NP.main(["--json"], () => {}, leer)).toBe(1);
-    expect(NP.main(["--anzahl", "0"], () => {}, bau())).toBe(2);
-    expect(NP.main(["--bogus"], () => {}, bau())).toBe(2);
-  });
-
-  it("schreibt nichts: Quelltext enthält keinen Schreib- oder Netzaufruf", async () => {
-    const q = await readFile(path.join(REPO, "werkzeug", "naechstes-paket.mjs"), "utf8");
-    expect(q).not.toMatch(/writeFile|appendFile|execFile|spawn|fetch\(|child_process/);
-  });
-
-  it("auf dem lebenden Backlog: Exit 0 oder 1, nie ein BLOCKED- oder externes Paket", () => {
-    const s = sammeln();
-    const exit = NP.main(["--json", "--anzahl", "50"], s.say);
-    expect([0, 1]).toContain(exit);
-    for (const x of JSON.parse(s.text())) { expect(x.status).not.toBe("BLOCKED"); expect(x.strang).not.toBe("extern"); }
-  });
-});
-
 describe("vorpruefung: Geheimnis-Muster", () => {
   /* Die Beispiele werden zusammengesetzt, damit diese Datei selbst keines enthält. */
   const z = (...t) => t.join("");

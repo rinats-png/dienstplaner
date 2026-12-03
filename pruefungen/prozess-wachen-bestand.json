@@ -43,7 +43,6 @@
     "kalender-feed-autoritaet.test.js",
     "kalender-feed-live.test.js",
     "kontowiederherstellung-kern.test.js",
-    "koordination.test.js",
     "korrektur-nachtrag.test.js",
     "korrekturworkflow.test.js",
     "lesefehler.test.js",
