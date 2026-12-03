@@ -24,7 +24,8 @@ Grundlage: [BEREITSTELLUNG.md 5.4](../BEREITSTELLUNG.md) (Werkzeug `ablage-siche
 | 4 | `restic-backup`: Tags `centric`, `datum=JJJJ-MM-TT`, `bild=sha256:…` | 〃 |
 | 5 | `restic-forget`: `--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune` (Host-Kennung `centric`, Tag `centric`, gruppiert nur nach Host) | 〃 |
 | 6 | `restic-check`: `--read-data-subset 5%` | 〃 |
-| 7 | `lokal-ausduennen`: lokale Kopien bis auf `LOKAL_BEHALTEN` (2) löschen | 〃 |
+| 6a | `lokal-verschluesseln` (nur `LOKAL_VERSCHLUESSELN=ja`, S-6): die neue lokale Kopie mit `kopien-verschluesseln.sh` zu `centric-sicherung-<UTC>.tar.gpg` verschlüsseln; ihr Klartext fällt erst nach bestandener Gegenprobe | 〃 (Klartext bleibt dann liegen) |
+| 7 | `lokal-ausduennen`: lokale Kopien bis auf `LOKAL_BEHALTEN` (2) löschen — Klartext-Verzeichnisse und `.tar.gpg` je für sich | 〃 |
 | 8 | `fertig`: `~/sicherung/status.json` und `letzte-erfolgreiche.json`, Erfolgs-Ping | — |
 
 `status.json`: `zeit, ergebnis (ok|fehler), schritt, sicherung, dateien, bytes, snapshot_id, daten_hinzugefuegt, dauer_s, bild`. Log je Lauf: `~/sicherung/log/sicherung-<UTC>.log` (60 Tage).
@@ -130,6 +131,36 @@ Benachrichtigung per Mail/Push an dich. Die Skripte rufen `<URL>/start`, `<URL>`
 Erwartet bei der Probe: `Manifest-Abgleich: N gleich, 0 abweichend, 0 fehlend, 0 überzählig` und `Bestände lesbar: X von X`.
 
 **2.9 Cron** (`crontab -e`, Vorlage `deploy/sicherung/crontab.beispiel`): täglich 02:30 UTC Sicherung, am 3. jedes Monats 04:15 UTC Probe. Vorher `mkdir -p -m 700 ~/sicherung` (für `cron.log`) und Systemzeit prüfen (`timedatectl`). `cron.log` kürzen die Skripte selbst auf die letzten 5000 Zeilen, sobald es 1 MiB übersteigt.
+
+**2.10 Verschlüsselte lokale Kopien und Rückwegkopien (S-6, Betreiberentscheidung Datensicherung 2026-12-03)**
+
+Werkzeug: `deploy/sicherung/kopien-verschluesseln.sh` (gpg, symmetrisch AES256, S2K-Modus 3, Integritätsschutz; Schlüssel
+nur als Datei, nie als Argument; eigenes kurzlebiges GNUPGHOME, kein Zwischenspeichern im Agenten; Zwischendateien nur in
+0700-Verzeichnissen, die am Ende entfernt werden).
+
+1. Schlüssel anlegen (einmal): `~/centric-sicherung/kopien-verschluesseln.sh schluessel-anlegen` →
+   `~/.config/centric-sicherung/kopien.schluessel` (Modus 600). Er liegt nie in einem Daten-, Sicherungs- oder Zielverzeichnis
+   (das Werkzeug weist das ab).
+2. **Zweite Ablage außerhalb des VPS (Betreiber, Pflicht):** den Inhalt der Schlüsseldatei in die Passwortverwaltung des
+   Betreibers übernehmen (Eintrag „CENTRIC Kopienschlüssel VPS“, mit Anlagedatum). Ohne ihn sind die verschlüsselten Kopien
+   bei Verlust des Servers nicht lesbar; er gehört nie in dieselbe Sicherung wie die Kopien (nicht nach restic, nicht nach
+   `data/`). Wird er ersetzt, bleiben die alten Kopien nur mit dem alten Schlüssel lesbar — alten Eintrag erst löschen, wenn
+   keine Kopie mit ihm mehr existiert.
+3. Täglicher Lauf: in der Konfiguration `LOKAL_VERSCHLUESSELN=ja` (Vorgabe `nein`). Ab dann liegt jede neue lokale Kopie nur
+   noch verschlüsselt; restic sichert vorher unverändert den Klartext-Pfad (die Probe hängt daran).
+4. Rückwegkopien vor Deployments: statt `cp -a data data.vor-<anlass>-<UTC>` →
+   `kopien-verschluesseln.sh verschluesseln data data.vor-<anlass>-<UTC>.tar.gpg` (ebenso `zustand`, `.env`,
+   `compose.override.yml`). Zurück: `kopien-verschluesseln.sh entschluesseln <kopie>.tar.gpg <neues-verzeichnis>`, dann wie
+   bisher an die Stelle legen. Rotation (Vorschlag, Konzept S-1): die jüngsten 3 je Art, höchstens 14 Tage —
+   `kopien-verschluesseln.sh aufraeumen --verzeichnis /opt/apps/centric-dienstplanung --muster 'data.vor-*.tar.gpg'
+   --behalten 3 --hoechstalter-tage 14` (Vorschau; löschen nur mit `--ausfuehren`, erst nach Freigabe).
+5. Probe-Restore auf einer Kopie: `kopien-verschluesseln.sh pruefen <kopie>.tar.gpg`, dann `entschluesseln` in ein leeres
+   Verzeichnis unter `~/sicherung/probe` und mit dem Original vergleichen (`diff -r`); danach das Probeverzeichnis löschen.
+6. **Unverschlüsselte Altkopien** (`~/sicherung/lokal/centric-sicherung-*`, `~/sicherungen-h8`, `*.vor-*`) bleiben, bis ihr
+   verschlüsselter Ersatz geprüft ist und der Betreiber die erste Entfernung freigibt (S-6, S-10).
+
+Nachweis: `pruefungen/sicherung-kopien-verschluesseln.test.js` (Schlüsselmodus, kein Klartext, Probe-Restore byte-gleich,
+falscher Schlüssel und veränderte Datei abgewiesen ohne Teilinhalt, keine Restdateien, Rotation nur mit `--ausfuehren`).
 
 ## 3. Alarm erhalten — was tun
 
@@ -384,7 +415,7 @@ Verwandte Meldungen derselben Ansicht:
 ## 5. Grenzen (ehrlich)
 
 - **Löschschutz:** Der VPS hat Schreibzugriff auf das Repository (für `forget --prune`). Ein Angreifer mit `admin`-Rechten könnte die Sicherungen löschen. Abhilfe (deine Entscheidung): Storage Box mit Snapshots/Unterkonto ohne Löschrecht, S3 mit Object Lock, oder `rest-server --append-only` und Prune von einem zweiten Rechner.
-- **Lokale Kopien:** die letzten 2 Sicherungen liegen **unverschlüsselt** unter `~/sicherung/lokal` auf derselben Platte wie die Daten (Modus 700, nur `admin`). Sie schützen nicht gegen Plattenverlust und sind für jeden mit `admin`-Zugriff lesbar — wie die Daten selbst.
+- **Lokale Kopien:** die letzten 2 Sicherungen liegen **unverschlüsselt** unter `~/sicherung/lokal` auf derselben Platte wie die Daten (Modus 700, nur `admin`), solange `LOKAL_VERSCHLUESSELN` nicht `ja` ist (2.10). Sie schützen nicht gegen Plattenverlust und sind für jeden mit `admin`-Zugriff lesbar — wie die Daten selbst.
 - **RPO 24 h:** Täglich eine Sicherung; was dazwischen geschieht, ist im Ernstfall verloren.
 - **Konsistenz:** Der Server läuft während der Sicherung; das Werkzeug erkennt Änderungen (Nachvergleich) und kopiert geänderte Dateien in bis zu zwölf Runden je Versuch nach (drei Versuche); sonst bricht es ab (Rückgabe 3, nichts angelegt) → Fail-Ping. Eine Sicherung gilt erst, wenn ein vollständiger Durchlauf jede Kopie unverändert bestätigt und ein zweiter nach der Ruhezeit `--ruhe` (Vorgabe 1000 ms) dasselbe zeigt (schließt halbe Transaktionen über Lücken unter dieser Zeit aus). Mit der Vorgabe-Ruhezeit braucht ein Erfolg etwa 1,1 s ohne jeden Schreibvorgang; gemessen (300 Dateien, zufällig verteilte Schreibvorgänge): bei 2/s 5 von 5, bei 4/s 4 von 5, bei 8/s 0 von 5, und ein Fehlschlag dauert dann 30–40 s (Rückgabe 3 → Fail-Ping). Bei dauerhaft mehr als einigen Schreibvorgängen pro Sekunde also in einem ruhigen Fenster sichern oder den Server vorher stoppen (WP-28b/2: `docs/acc45/wp28b2-nachweis.md`; sichere Abhilfe nur mit Schreib-Halt im Server: `docs/acc45/wp28b2-empfehlung-konsistente-sicherung.md`). Mit WP-02 (Raumsperre) seltener.
 - **Schreib-Halt (WP-28c):** Ist der Halte-Ordner `<Zustandsverzeichnis>/schreibhalt` vorhanden (der Server legt ihn beim Start an; Host-Pfad Vorgabe `$(dirname CENTRIC_DATEN_PFAD)/zustand/schreibhalt`, abweichend `CENTRIC_SCHREIBHALT_PFAD` in der Konfiguration), bindet `sicherung-ausser-haus.sh` ihn in den Werkzeug-Container ein (`--schreibhalt`, nur dieser Ordner beschreibbar) und das Werkzeug bittet den laufenden Server für den letzten Durchgang um einen kurzen Halt: Neue Schreibvorgänge warten (kein Fehler), laufende Transaktionen laufen zu Ende, dann werden die geänderten Dateien nachkopiert und geprüft. So liegt die Sicherung nie mitten in einer Transaktion, auch unter Dauerlast (Messung `werkzeug/schreibhalt-messung.mjs`, Nachweis `docs/acc45/wp28c-nachweis.md`). Der Halt ist befristet (`CENTRIC_SCHREIBHALT_MAX_MS`, Vorgabe 3000 ms, höchstens 10 s; danach läuft der Server immer weiter); läuft die Frist vor dem Abschluss ab, zählt der Durchgang nicht, am Ende Rückgabe 3 → Fail-Ping. Nach jedem Halt folgt eine Pause mindestens seiner Dauer. Nie gehalten: Lesen, Sitzungs- und Bremsdaten, Einmal-Token-Einträge selbst, Schlüsselepoche/`skbindung`. Kurz verzögert (bis zur Freigabe, höchstens bis zur Frist), nie abgewiesen: alles, was gesicherte Daten schreibt oder eine der Reihen betritt — u. a. Stempel, Speichern, Einlösen von Einladungs-/Rücksetz-Token (token.mjs), Zwei-Faktor-Einrichtung und -Anmeldung auch der Betreiber (zweifaktor.mjs), Protokolleinträge (`centric-spur`). Während eines Halts (typisch 0,1–0,5 s) warten diese entsprechend länger. Freigegeben gilt nur, wenn die Anfrage nachweislich gelöscht wurde; eine fremde oder unlesbare Anfrage beendet den Halt nicht und macht den Durchgang ungültig. Hängt ein Vorgang, endet der Halt nach einem Viertel der Frist unbestätigt; nach zwei unbestätigten Halten sichert der Lauf mit Ruhezeit weiter. Antwortet kein Server (gestoppt), gilt der Weg mit Ruhezeit oben. Das Manifest vermerkt den Weg (`konsistenz`). Wiederherstellen bleibt unverändert (Server steht).

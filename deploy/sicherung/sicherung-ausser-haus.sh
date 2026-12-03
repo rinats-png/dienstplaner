@@ -15,7 +15,8 @@
 #    4. restic backup (Tags: centric, datum=…, bild=sha256:…)
 #    5. restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune
 #    6. restic check --read-data-subset 5%
-#    7. lokale Kopien bis auf LOKAL_BEHALTEN löschen
+#    6a lokale Kopie verschlüsseln (S-6, nur mit LOKAL_VERSCHLUESSELN=ja; Klartext erst nach Gegenprobe weg)
+#    7. lokale Kopien bis auf LOKAL_BEHALTEN löschen (Verzeichnisse und .tar.gpg je für sich)
 #    8. status.json schreiben, Erfolgs-Ping
 #  Jeder Fehler (auch Zeitüberschreitung): status.json mit ergebnis=fehler
 #  und Ping an <URL>/fail.
@@ -175,6 +176,18 @@ restic_lauf forget --host "$RESTIC_HOST" --tag centric --group-by host \
 SCHRITT="restic-check"
 restic_lauf check --read-data-subset "$CHECK_ANTEIL"
 
+# --- 6a. lokale Kopie verschlüsseln (S-6) ---------------------------------
+# Erst nach restic (das den Klartext-Pfad …/lokal/centric-sicherung-<UTC> sichert, die Probe hängt daran).
+# Die Gegenprobe macht kopien-verschluesseln.sh; nur wenn sie besteht, fällt der Klartext dieser Kopie.
+# Ältere Klartext-Kopien bleiben bis zur Freigabe (S-6/S-10) und unterliegen weiter LOKAL_BEHALTEN.
+if [[ "$LOKAL_VERSCHLUESSELN" == "ja" ]]; then
+  SCHRITT="lokal-verschluesseln"
+  "$SICHERUNG_VERZ/kopien-verschluesseln.sh" verschluesseln --schluessel "$KOPIEN_SCHLUESSEL" \
+    "$LOKAL_ZIEL/$SICHERUNG_NAME" "$LOKAL_ZIEL/$SICHERUNG_NAME.tar.gpg"
+  rm -rf -- "${LOKAL_ZIEL:?}/$SICHERUNG_NAME"
+  log "lokale Kopie verschlüsselt: $SICHERUNG_NAME.tar.gpg (Klartext entfernt)"
+fi
+
 # --- 7. lokale Kopien ausdünnen ------------------------------------------
 SCHRITT="lokal-ausduennen"
 mapfile -t LOKALE < <(find "$LOKAL_ZIEL" -mindepth 1 -maxdepth 1 -type d -name 'centric-sicherung-*' -printf '%f\n' | sort)
@@ -183,6 +196,14 @@ if ((${#LOKALE[@]} > LOKAL_BEHALTEN)); then
     [[ "$alt" == "$SICHERUNG_NAME" ]] && continue
     rm -rf -- "${LOKAL_ZIEL:?}/$alt"
     log "lokale Kopie entfernt: $alt"
+  done
+fi
+mapfile -t VERSCHLUESSELT < <(find "$LOKAL_ZIEL" -mindepth 1 -maxdepth 1 -type f -name 'centric-sicherung-*.tar.gpg' -printf '%f\n' | sort)
+if ((${#VERSCHLUESSELT[@]} > LOKAL_BEHALTEN)); then
+  for alt in "${VERSCHLUESSELT[@]:0:${#VERSCHLUESSELT[@]}-LOKAL_BEHALTEN}"; do
+    [[ "$alt" == "$SICHERUNG_NAME.tar.gpg" ]] && continue
+    rm -f -- "${LOKAL_ZIEL:?}/$alt"
+    log "verschlüsselte lokale Kopie entfernt: $alt"
   done
 fi
 

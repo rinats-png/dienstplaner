@@ -1,0 +1,197 @@
+/* ==========================================================================
+   S-6 (Betreiberentscheidung Datensicherung 2026-12-03): lokale Sicherungskopien und Rückwegkopien verschlüsselt,
+   Schlüssel getrennt vom Inhalt (~/.config/centric-sicherung, Modus 600). deploy/sicherung/kopien-verschluesseln.sh.
+
+     K1  Schlüssel: anlegen mit 600, nie überschreiben; Modus ≠ 600/400 oder fremder Besitzer → 78.
+     K2  Verschlüsseln (Verzeichnis oder Datei) → <ziel>.tar.gpg mit 600; im Ergebnis kein Klartext; nur nach
+         bestandener Gegenprobe (Entschlüsseln und Liste vergleichen) an seinem Platz; nie über ein vorhandenes Ziel.
+     K3  Probe-Restore auf einer Kopie: entschlüsseln in ein neues, leeres Verzeichnis → byte-gleich.
+     K4  Falscher Schlüssel oder veränderte Datei → Fehler, nichts entpackt.
+     K5  Schlüssel liegt nie in Quelle oder Ziel; kein Geheimnis auf der Kommandozeile; keine Restdateien bei Fehlern.
+     K6  Aufräumen (Rückwegkopien): Vorschau ist die Vorgabe; nur mit --ausfuehren; die jüngsten N bleiben immer,
+         sonst fällt, was älter als D Tage ist; nur verschlüsselte Kopien des Musters.
+     K7  sicherung-ausser-haus.sh: LOKAL_VERSCHLUESSELN=ja verschlüsselt die neue lokale Kopie nach dem restic-Lauf und
+         entfernt dann ihren Klartext; Vorgabe nein (heutiges Verhalten); Altkopien bleiben bis zur Freigabe.
+   ========================================================================== */
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { mkdtemp, rm, mkdir, writeFile, readFile, readdir, stat, chmod } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const SKRIPT = path.resolve("deploy/sicherung/kopien-verschluesseln.sh");
+const GEHEIM = "Klartext-Marke-Personalnummer-4711";
+let wurzel, schluessel;
+const lauf = (...args) => {
+  const r = spawnSync("bash", [SKRIPT, ...args], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+  return { code: r.status, aus: `${r.stdout}${r.stderr}` };
+};
+const quelle = async (name) => {
+  const q = path.join(wurzel, name);
+  await mkdir(path.join(q, "centric", "unter"), { recursive: true });
+  await writeFile(path.join(q, "centric", "kern-raum.json"), JSON.stringify({ personen: [{ nachname: GEHEIM }] }));
+  await writeFile(path.join(q, "centric", "unter", "b.bin"), Buffer.from([0, 1, 2, 255]));
+  await writeFile(path.join(q, "FERTIG"), "ok\n");
+  return q;
+};
+const baum = async (d, pre = "") => {
+  const out = {};
+  for (const e of await readdir(d, { withFileTypes: true })) {
+    const p = path.join(d, e.name);
+    if (e.isDirectory()) Object.assign(out, await baum(p, `${pre}${e.name}/`));
+    else out[`${pre}${e.name}`] = (await readFile(p)).toString("base64");
+  }
+  return out;
+};
+
+beforeAll(async () => {
+  wurzel = await mkdtemp(path.join(tmpdir(), "centric-kopien-"));
+  await mkdir(path.join(wurzel, "config"), { mode: 0o700 });
+  schluessel = path.join(wurzel, "config", "kopien.schluessel");
+});
+afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
+
+describe("K1 — Schlüssel", () => {
+  it("anlegen mit 600, nie überschreiben; falscher Modus → 78", async () => {
+    expect(lauf("schluessel-anlegen", schluessel).code).toBe(0);
+    expect((await stat(schluessel)).mode & 0o777).toBe(0o600);
+    expect((await readFile(schluessel, "utf8")).trim().length).toBeGreaterThanOrEqual(43);
+    const vorher = await readFile(schluessel, "utf8");
+    expect(lauf("schluessel-anlegen", schluessel).code).not.toBe(0);
+    expect(await readFile(schluessel, "utf8")).toBe(vorher);
+    const offen = path.join(wurzel, "config", "offen.schluessel");
+    await writeFile(offen, "x".repeat(64), { mode: 0o644 });
+    const q = await quelle("q-modus");
+    expect(lauf("verschluesseln", "--schluessel", offen, q, path.join(wurzel, "m.tar.gpg")).code).toBe(78);
+  });
+});
+
+describe("K2–K5 — verschlüsseln, Probe-Restore, Manipulation", () => {
+  it("Verzeichnis → .tar.gpg (600, ohne Klartext); Probe-Restore byte-gleich", async () => {
+    const q = await quelle("data.vor-deploy-20261203T120000Z");
+    const ziel = path.join(wurzel, "data.vor-deploy-20261203T120000Z.tar.gpg");
+    const r = lauf("verschluesseln", "--schluessel", schluessel, q, ziel);
+    expect(r.code, r.aus).toBe(0);
+    expect((await stat(ziel)).mode & 0o777).toBe(0o600);
+    expect((await readFile(ziel)).includes(Buffer.from(GEHEIM))).toBe(false);
+    expect(r.aus).not.toContain(GEHEIM);
+    const zurueck = path.join(wurzel, "probe-1");
+    const e = lauf("entschluesseln", "--schluessel", schluessel, ziel, zurueck);
+    expect(e.code, e.aus).toBe(0);
+    expect(await baum(path.join(zurueck, "data.vor-deploy-20261203T120000Z"))).toEqual(await baum(q));
+    expect(lauf("pruefen", "--schluessel", schluessel, ziel).code).toBe(0);
+    /* Die Quelle bleibt (Altkopien erst nach Freigabe entfernen); nie über ein vorhandenes Ziel. */
+    expect((await readdir(q)).length).toBeGreaterThan(0);
+    expect(lauf("verschluesseln", "--schluessel", schluessel, q, ziel).code).not.toBe(0);
+    /* Entschlüsseln nur in ein neues Verzeichnis. */
+    expect(lauf("entschluesseln", "--schluessel", schluessel, ziel, zurueck).code).not.toBe(0);
+  });
+
+  it("einzelne Datei (.env-Rückweg) ebenso", async () => {
+    const d = path.join(wurzel, "env.vor-deploy-20261203T120000Z");
+    await writeFile(d, `CENTRIC_PFEFFER=${GEHEIM}\n`, { mode: 0o600 });
+    const ziel = `${d}.tar.gpg`;
+    expect(lauf("verschluesseln", "--schluessel", schluessel, d, ziel).code).toBe(0);
+    expect((await readFile(ziel)).includes(Buffer.from(GEHEIM))).toBe(false);
+    const z = path.join(wurzel, "probe-env");
+    expect(lauf("entschluesseln", "--schluessel", schluessel, ziel, z).code).toBe(0);
+    expect(await readFile(path.join(z, path.basename(d)), "utf8")).toContain(GEHEIM);
+  });
+
+  it("falscher Schlüssel oder veränderte Datei → Fehler, nichts entpackt, keine Restdateien", async () => {
+    const q = await quelle("q-manip");
+    const ziel = path.join(wurzel, "manip.tar.gpg");
+    expect(lauf("verschluesseln", "--schluessel", schluessel, q, ziel).code).toBe(0);
+    const anders = path.join(wurzel, "config", "anders.schluessel");
+    expect(lauf("schluessel-anlegen", anders).code).toBe(0);
+    const z1 = path.join(wurzel, "probe-falsch");
+    expect(lauf("entschluesseln", "--schluessel", anders, ziel, z1).code).not.toBe(0);
+    expect(await readdir(z1).catch(() => [])).toEqual([]);
+    const roh = await readFile(ziel);
+    roh[Math.floor(roh.length / 2)] ^= 0xff;
+    const kaputt = path.join(wurzel, "kaputt.tar.gpg");
+    await writeFile(kaputt, roh, { mode: 0o600 });
+    const z2 = path.join(wurzel, "probe-kaputt");
+    expect(lauf("entschluesseln", "--schluessel", schluessel, kaputt, z2).code).not.toBe(0);
+    expect(await readdir(z2).catch(() => [])).toEqual([]);
+    expect(lauf("pruefen", "--schluessel", schluessel, kaputt).code).not.toBe(0);
+    expect((await readdir(wurzel)).filter((n) => n.includes(".unfertig"))).toEqual([]);
+  });
+
+  it("Schlüssel nie in Quelle oder Zielverzeichnis; kein Geheimnis als Argument", async () => {
+    const q = await quelle("q-schl");
+    await mkdir(path.join(q, "cfg"), { recursive: true });
+    const drin = path.join(q, "cfg", "k.schluessel");
+    expect(lauf("schluessel-anlegen", drin).code).toBe(0);
+    expect(lauf("verschluesseln", "--schluessel", drin, q, path.join(wurzel, "s.tar.gpg")).code).toBe(78);
+    const zielVerz = path.join(wurzel, "zv");
+    await mkdir(zielVerz);
+    const k2 = path.join(zielVerz, "k.schluessel");
+    expect(lauf("schluessel-anlegen", k2).code).toBe(0);
+    expect(lauf("verschluesseln", "--schluessel", k2, await quelle("q-schl2"), path.join(zielVerz, "s.tar.gpg")).code).toBe(78);
+    const text = await readFile(SKRIPT, "utf8");
+    expect(text).toMatch(/--passphrase-file/);
+    expect(text).not.toMatch(/--passphrase[ =]"?\$/);
+    expect(text).toMatch(/GNUPGHOME=/);                                // nie ~/.gnupg des Benutzers
+    expect(text).toMatch(/--no-symkey-cache/);                         // kein Zwischenspeichern im Agenten
+    expect(text).toMatch(/--cipher-algo AES256 --s2k-mode 3 --s2k-digest-algo SHA512 --s2k-count 65011712/);
+    expect(text).toMatch(/mktemp -d "\$zielverz\/\.unfertig-XXXXXX"/);   // Zwischendateien nur in 0700-Verzeichnissen
+  });
+});
+
+describe("K6 — Aufräumen der Rückwegkopien", () => {
+  it("Vorschau ist Vorgabe; --ausfuehren: jüngste N bleiben, Ältere als D Tage fallen; nur .tar.gpg des Musters", async () => {
+    const v = path.join(wurzel, "rueckwege");
+    await mkdir(v);
+    const jetzt = Date.now();
+    const namen = [];
+    for (const [i, tage] of [[1, 1], [2, 5], [3, 20], [4, 40], [5, 90]]) {
+      const n = `data.vor-deploy-2026120${i}T000000Z.tar.gpg`;
+      namen.push(n);
+      await writeFile(path.join(v, n), "x", { mode: 0o600 });
+      const t = new Date(jetzt - tage * 86400000);
+      spawnSync("touch", ["-d", t.toISOString(), path.join(v, n)]);
+    }
+    await writeFile(path.join(v, "data.vor-alt-klartext"), "x");
+    spawnSync("touch", ["-d", new Date(jetzt - 200 * 86400000).toISOString(), path.join(v, "data.vor-alt-klartext")]);
+    await writeFile(path.join(v, "anderes.tar.gpg"), "x");
+    spawnSync("touch", ["-d", new Date(jetzt - 200 * 86400000).toISOString(), path.join(v, "anderes.tar.gpg")]);
+
+    const vor = lauf("aufraeumen", "--verzeichnis", v, "--muster", "data.vor-*.tar.gpg", "--behalten", "2", "--hoechstalter-tage", "14");
+    expect(vor.code, vor.aus).toBe(0);
+    expect(vor.aus).toMatch(/Vorschau/);
+    expect((await readdir(v)).length).toBe(7);
+    for (const n of [namen[2], namen[3], namen[4]]) expect(vor.aus).toContain(n);
+
+    const aus = lauf("aufraeumen", "--verzeichnis", v, "--muster", "data.vor-*.tar.gpg", "--behalten", "2", "--hoechstalter-tage", "14", "--ausfuehren");
+    expect(aus.code, aus.aus).toBe(0);
+    expect((await readdir(v)).sort()).toEqual([namen[0], namen[1], "anderes.tar.gpg", "data.vor-alt-klartext"].sort());
+    /* Die jüngsten N bleiben auch dann, wenn sie älter als D sind. */
+    const v2 = path.join(wurzel, "rueckwege2");
+    await mkdir(v2);
+    for (const i of [1, 2, 3]) {
+      const p = path.join(v2, `env.vor-deploy-${i}.tar.gpg`);
+      await writeFile(p, "x");
+      spawnSync("touch", ["-d", new Date(jetzt - (100 + i) * 86400000).toISOString(), p]);
+    }
+    lauf("aufraeumen", "--verzeichnis", v2, "--muster", "env.vor-*.tar.gpg", "--behalten", "2", "--hoechstalter-tage", "14", "--ausfuehren");
+    expect((await readdir(v2)).sort()).toEqual(["env.vor-deploy-1.tar.gpg", "env.vor-deploy-2.tar.gpg"]);
+    expect(lauf("aufraeumen", "--verzeichnis", v2, "--muster", "*", "--behalten", "0", "--hoechstalter-tage", "14").code).toBe(78);
+  });
+});
+
+describe("K7 — Einbindung in sicherung-ausser-haus.sh", () => {
+  it("Schalter LOKAL_VERSCHLUESSELN (Vorgabe nein), nach restic und vor dem Ausdünnen, Klartext erst nach Gegenprobe weg", async () => {
+    const s = await readFile("deploy/sicherung/sicherung-ausser-haus.sh", "utf8");
+    const g = await readFile("deploy/sicherung/gemeinsam.sh", "utf8");
+    expect(g).toMatch(/LOKAL_VERSCHLUESSELN\|KOPIEN_SCHLUESSEL/);
+    expect(g).toMatch(/LOKAL_VERSCHLUESSELN:=nein/);
+    const i = s.indexOf('SCHRITT="lokal-verschluesseln"');
+    expect(i).toBeGreaterThan(s.indexOf('SCHRITT="restic-check"'));
+    expect(i).toBeLessThan(s.indexOf('SCHRITT="lokal-ausduennen"'));
+    expect(s).toMatch(/kopien-verschluesseln\.sh" verschluesseln --schluessel "\$KOPIEN_SCHLUESSEL"/);
+    /* Verschlüsselte Kopien werden wie die Verzeichnisse auf LOKAL_BEHALTEN ausgedünnt. */
+    expect(s).toMatch(/centric-sicherung-\*\.tar\.gpg/);
+    await chmod(SKRIPT, 0o755).catch(() => {});
+  });
+});
