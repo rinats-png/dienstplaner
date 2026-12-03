@@ -23,6 +23,7 @@
 import { personTag } from "./engine/plan.mjs";
 import { imDienst } from "./fachpruefung.mjs";
 import { sha256Hex } from "./monatsabschluss.mjs";
+import { betriebstag, zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 
 /** Schalter des Entwurfsmodells. Nur hier; Gate G3 (werkzeug/release-pruefung.mjs) prüft den Sollwert false. */
 export const ENTWURFSMODELL_AN = false;
@@ -77,6 +78,26 @@ export function entwurfsmodellAktiv(m, an = ENTWURFSMODELL_AN) {
  * ENTWURFSMODELL_AN selbst vorher (plan-veroeffentlichen.mjs).
  * @param {any} m
  */
+/**
+ * Review W10 M-3 (Koordinator 2026-12-03): Läuft der Dienst `dienstId` des Tages `tag` zum Zeitpunkt `jetzt` noch, weil er
+ * über Mitternacht geht und `tag` der Vortag des Betriebstags ist? Genaue Dienstzeit (Ende ≤ Beginn: Ende am Folgetag),
+ * Betriebszone. Solange er läuft, zählt der Tag wie heute (Sofortweg mit Mitteilung, PUT gesperrt).
+ * @param {any} m Betrieb (Dienstarten) @param {any} dienstId @param {string} tag JJJJ-MM-TT @param {Date} jetzt
+ */
+export function laeuftNochVomVortag(m, dienstId, tag, jetzt) {
+  if (typeof dienstId !== "string" || dienstId === "-" || typeof tag !== "string" || !gueltigerTag(tag)) return false;
+  if (!(jetzt instanceof Date) || Number.isNaN(jetzt.getTime())) return false;
+  const heute = betriebstag(jetzt);
+  const vortag = new Date(Date.parse(`${heute}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  if (tag !== vortag) return false;
+  const da = (istObjekt(m) && Array.isArray(m.dienstarten) ? m.dienstarten : []).find((d) => istObjekt(d) && d.id === dienstId);
+  const hhmm = /^([01]\d|2[0-3]):([0-5]\d)$/;
+  if (!da || typeof da.start !== "string" || typeof da.ende !== "string" || !hhmm.test(da.start) || !hhmm.test(da.ende)) return false;
+  if (da.ende > da.start) return false;                       // endet am selben Tag
+  const [h, mi] = da.ende.split(":").map(Number);
+  return jetzt.getTime() < zeitpunktAusWanduhr(heute, h * 60 + mi);
+}
+
 export function betriebMarkiert(m) {
   if (!istObjekt(m) || !istObjekt(m.einstellungen)) return false;
   const e = m.einstellungen.entwurfsmodell;
@@ -84,7 +105,10 @@ export function betriebMarkiert(m) {
 }
 
 const VERSION_FELDER = ["version", "inhalt", "am", "von", "rolle", "art", "basisStand", "verlauf"];
-const VERLAUF_FELDER = ["version", "art", "am", "von", "inhalt", "geaendert", "empfaenger"];
+const VERLAUF_FELDER = ["version", "art", "am", "von", "inhalt", "geaendert", "empfaenger", "tage"];
+/** Verlaufsart ohne eigene Version (Review W10 I-3, Koordinator 2026-12-03): rückwirkende PUT-Änderung an veröffentlichten
+    Tagen — gleiche Version, keine Mitteilung, nur Zahl (`geaendert`) und Tage (`tage`). Nie die Art einer Version. */
+export const NACHTRAG = "nachtrag";
 const ENTWURF_FELDER = ["status", "basisVersion", "entwurf", "geaendertAm", "zurPruefung"];
 const ZELLE_FELDER = ["wert", "basis", "herkunft", "am", "von"];
 
@@ -103,8 +127,15 @@ function pruefeVersion(ym, v) {
   let vorher = 0;
   for (const z of v.verlauf) {
     if (!istObjekt(z) || !nurFelder(z, VERLAUF_FELDER)) return `${wo}: Verlaufseintrag mit unbekannten Feldern.`;
-    if (!ganz(z.version, 1) || z.version <= vorher) return `${wo}: Verlauf nicht aufsteigend.`;
-    if (!VEROEFFENTLICHUNG_ARTEN.includes(z.art)) return `${wo}: Verlauf mit unbekannter Art.`;
+    if (z.art === NACHTRAG) {
+      if (!ganz(z.version, 1) || (vorher !== 0 && z.version !== vorher)) return `${wo}: Nachtrag nur zur selben Version.`;
+      if (!Array.isArray(z.tage) || z.tage.length < 1 || z.tage.length > 31 || !z.tage.every((t) => typeof t === "string" && gueltigerTag(t)))
+        return `${wo}: Nachtrag mit ungültigen Tagen.`;
+    } else {
+      if (!ganz(z.version, 1) || z.version <= vorher) return `${wo}: Verlauf nicht aufsteigend.`;
+      if (!VEROEFFENTLICHUNG_ARTEN.includes(z.art)) return `${wo}: Verlauf mit unbekannter Art.`;
+      if (z.tage !== undefined) return `${wo}: Tage nur beim Nachtrag.`;
+    }
     if (typeof z.am !== "string" || !ZEIT.test(z.am)) return `${wo}: Verlauf mit ungültigem Zeitpunkt.`;
     if (!vonOk(z.von)) return `${wo}: Verlauf nur mit Personenkennung, kein Name.`;
     if (typeof z.inhalt !== "string" || !HASH.test(z.inhalt)) return `${wo}: Verlauf mit ungültigem Inhalt.`;

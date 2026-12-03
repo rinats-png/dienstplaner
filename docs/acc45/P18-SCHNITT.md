@@ -255,6 +255,20 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     seit W10 L-2 ohne Pauschalausnahme durch die Sperre). `plan-sofort.mjs` nimmt heute an (gestern: `vergangen`), die Differenz zählt ab heute, die
     Mitteilungen der Sofortänderung schließen heute ein (Veröffentlichen weiter nur Tage nach heute). Tests in P18-7 und
     P18-8a (heute, heute abwesend, Krank-Ersatz am selben Tag); sechs Mutationen rot.
+  - **Review W10 M-3, entschieden (Koordinator 2026-12-03), gebaut:** Ein Dienst von gestern, der über Mitternacht noch
+    läuft, zählt wie heute: Sofortweg mit Mitteilung, PUT gesperrt, bis er endet. Genaue Dienstzeit (Ende ≤ Beginn = Ende am
+    Folgetag, Betriebszone, `entwurfsmodell.mjs laeuftNochVomVortag`), alter oder neuer Wert der Zelle; kein pauschales
+    „bis 12 Uhr“. Die PUT-Sperre bekommt den Zeitpunkt der Anfrage (`daten.mjs`); ohne Zeitpunkt rechnet sie mit 12:00 des
+    Tages. Der Sofortweg nimmt die laufende Nacht von gestern an, Differenz und Mitteilungen ab diesem Tag. Tests um 00:30
+    und 02:30 Berlin und nach Dienstende (`pruefungen/entwuerfe-p18-8b2-nacht-nachtrag.test.js`).
+  - **Nachweis „nachtrag“ (Review W10 I-3, Koordinator 2026-12-03), gebaut:** Ändert ein PUT im aktivierten Betrieb Tage vor
+    heute in einem Monat mit Version, hängt der Verlauf der Version einen Eintrag `art: "nachtrag"` an — gleiche Version,
+    keine Mitteilung, nur Zahl (`geaendert`) und Tage (`tage`), keine Gründe; `inhalt` ist der Plan nach dem Nachtrag.
+    Derselbe Betriebstag und dieselbe Person: ein Eintrag (Tage vereinigt, Zahl addiert). Formprüfung: `nachtrag` nur zur
+    selben Version, `tage` nur dort, nie Art einer Version. Im PUT nach der offenen Fachprüfung. Zur Kenntnis (W10 I-3): Der
+    Plan in einem abgeschlossenen Monat bleibt über den PUT änderbar wie vor P18 (das Ist bleibt eingefroren); der Nachtrag
+    macht das sichtbar. Die nächste Sofortversion übernimmt solche Änderungen in ihren Inhalt, ohne sie zu zählen.
+  - W10 I-2 (Zeitgrenze um Mitternacht, fail-closed): Die Oberfläche lenkt bei `vergangen` auf den PUT um (P18-9a).
   - **8c Tausch, Krankmeldung, Planer-Übernahme** in Monaten mit Version: Tausch und Vergabe als Sofortänderung über
     8a (Client-Umstellung `assistenz.js`, `ausschreibung.js` mit P18-9); Krankmeldung legt nur die Abwesenheit an (keine
     Abweichung, keine Sperre, Hinweis in der Prüfansicht, Vorlage 2.5); Planer-Übernahme (Intelligence) schreibt in den

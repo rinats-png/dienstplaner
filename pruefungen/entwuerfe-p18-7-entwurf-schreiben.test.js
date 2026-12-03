@@ -265,7 +265,7 @@ describe("P18-7 Quelltext", () => {
     const i = d.indexOf("direkteAenderungGesperrt(");
     expect(i).toBeGreaterThan(0);
     expect(d.slice(i - 400, i)).toMatch(/if \(ENTWURFSMODELL_AN === true\) \{/);
-    expect(d.slice(i, i + 120)).toMatch(/direkteAenderungGesperrt\(altNachId\.get\(x\.id\) \|\| null, x, ENTWURFSMODELL_AN\)/);
+    expect(d.slice(i, i + 160)).toMatch(/direkteAenderungGesperrt\(altNachId\.get\(x\.id\) \|\| null, x, ENTWURFSMODELL_AN, betriebstag\(jetztE\), jetztE\)/);
     expect(i).toBeLessThan(d.indexOf("const fach = await fachpruefungUebermittlungAsync(offen.alt"));
   });
 
