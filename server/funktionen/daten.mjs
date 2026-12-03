@@ -88,6 +88,7 @@ import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { aufgabeEntscheidenAktion } from "../lib/plan-vorlaeufig-aktion.mjs";
 import { zusagenAktion, absagenAktion } from "../lib/einsatz-zusagen.mjs";
 import { nachweisAktion, aktivierungAktion } from "../lib/entwurfsmodell-aktivierung.mjs";
+import { migrationAktion } from "../lib/entwurfsmodell-migration.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen } from "../lib/schichtzuordnung.mjs";
@@ -3680,6 +3681,20 @@ async function behandeln(req, context, ctx) {
       const eA2 = await aktivierungAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kA2, eA2.ausgang, eA2.spur, wer);
       return antwort(eA2.daten, eA2.status);
+    }
+
+    /* ------ Migration des Entwurfsmodells je Betrieb (P18-11, W33) ------
+       Dunkel wie A-4. Ohne `bestaetigt` ein Trockenlauf (lesend), mit `bestaetigt: true` die Migration (Vorlage 3.2/3.3,
+       ENTWURF-E-3) — dann frische Sitzung vor der Bremse. Rechte wie A-4
+       (server/lib/entwurfsmodell-migration.mjs), Spur und Protokoll (`entwurfsmodell-migriert`) nur mit Zahlen. */
+    if (ENTWURFSMODELL_AN === true && pfad === "entwurfsmodell-migration" && req.method === "POST") {
+      if (rumpf && rumpf.bestaetigt === true && !frisch(s)) return neuAnmelden();
+      const kMg = kennung(req, s);
+      const bMg = await bremse("schreiben", kMg);
+      if (!bMg.frei) return zuVielAntwort(bMg.wartet);
+      const eMg = await migrationAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kMg, eMg.ausgang, eMg.spur, wer);
+      return antwort(eMg.daten, eMg.status);
     }
 
     /* ------ Plan veröffentlichen (WP-23 Option C, P18-3 Prüfmodus, P18-4 Schreiben) ------

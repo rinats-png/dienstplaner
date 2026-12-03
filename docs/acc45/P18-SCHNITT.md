@@ -627,7 +627,29 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   Setzt voraus: mindestens eine Leitungs- oder Planungsperson mit persönlichem Zugang (B-3).
 - **c) Rückweg (0,5–1 PT):** 14 Kalendertage, nur ohne Version > 1 und ohne entgegenstehende Änderungen; eigener Serverweg.
 - **Pflicht-Mutationen:** Migration ohne Bestätigung; Rückweg nach Version 2.
-- **Stand 2026-12-03:** a) bis c) sind noch nicht gebaut.
+- **Stand 2026-12-03 (W33, Zweig `w33/p18-11`):** a) und b) gebaut, dunkel; c) folgt. `server/lib/entwurfsmodell-migration.mjs`,
+  Routen in `daten.mjs` nur mit `ENTWURFSMODELL_AN === true`; Rechtematrix, Routeninventar und Routensonde nachgeführt.
+  - a) `POST /api/entwurfsmodell-migration` ohne `bestaetigt`: Trockenlauf, lesend, auch vor der Aktivierung (Sperre
+    `nicht-aktiv`). Art 3.2 (`planfreigabe`: die freigegebenen Monate, kein Erweitern) oder 3.3 (`ohne-planfreigabe`);
+    je Monat Zahl Personen und Person-Tage mit Dienst, ohne Namen. Horizont 3.3 nach ENTWURF-E-3; `bis` erweitert.
+    **Fenster:** Die Schichtfolge ist ohne Ende sichtbar. Geprüft werden 13 Monate ab dem laufenden
+    (`ENTWURF_MONATE_HOECHSTENS`). Im Fenster erweitert der Server den Horizont selbst bis zum letzten Monat, in dem heute
+    jemand einen Dienst sieht. Eine Einteilung jenseits des Fensters oder ein sichtbarer Dienst im ersten Monat danach
+    sperrt die Bestätigung (`horizont-grenze`, fail-closed). Damit ist ein Betrieb ohne Planfreigabe mit Schichtfolge ohne
+    Ende heute nicht migrierbar — Betreiberfrage „Fenster“ unten.
+  - b) Mit `bestaetigt: true` und genau den gesehenen `monate` (sonst `trockenlauf-geaendert`): nur im aktivierten Betrieb
+    (A-4), Leitung mit Person und zweitem Faktor (Rechte wie A-4), frische Sitzung. Je Monat `migrationVermerken`, keine
+    Mitteilung; 3.3 setzt `planFreigabePflicht`; Vermerk `einstellungen.entwurfsmodell.migration` (Serverfeld wie die
+    Aktivierung) mit angelegten Versionen und Freigaben, Pflicht-Vorwert und Versionsstand; Verlaufseintrag `migriert`;
+    Protokoll `entwurfsmodell-migriert` (Art, Zahl Monate). B-3: die handelnde Leitung muss eine aktive, nicht
+    anonymisierte Person sein; eine Inventur personenloser Zugänge (B3-1) gibt es noch nicht.
+  - Tests `pruefungen/entwuerfe-p18-11m-migration.test.js` (fachlich, an der Aktion) und
+    `pruefungen/entwuerfe-p18-11m-migration-handler.test.js` (echter Handler, Konstante per `vi.mock` nur in dieser Datei:
+    Leitung, Planung, Schichtverantwortung, Beschäftigte, Betriebsrat, Betreiber, ohne zweiten Faktor, fremder Mandant,
+    Frische). Kein Lade-Haken in `e2e/`, keine E2E mit Schalter. Keine Oberfläche: Für Migration und Aktivierung gibt es
+    unter `design/` keine Referenz.
+  - **Pflicht-Mutation (nicht committet, zurückgesetzt):** „Migration ohne Bestätigung“ (der Trockenlauf schreibt, sobald
+    `monate` mitkommen) macht 1 von 15 Tests rot.
 - **Review W10 I-m, Baustein gebaut:** `entwurfsmodell.mjs migrationVermerken(m, ym, { am, von, rolle })` ist der
   Baustein für b).
   - Hat der Monat schon eine Veröffentlichung, bleibt sie unverändert. Sonst entsteht Version 1 `migration` mit

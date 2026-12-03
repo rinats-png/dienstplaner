@@ -86,6 +86,7 @@ export const INVENTAR = {
   "/api/einsatz-absagen": ["entwuerfe-p18-11d-einsatz-live.test.js", "entwuerfe-p18-11-einsatz-zusagen.test.js"], // Koordinator 03.12., ohne Schalter erreichbar: angebotene Person lehnt ein markiertes Angebot ab; kein Plan, keine Version, kein Orakel (404)
   "/api/mitbestimmungsnachweis": ["entwuerfe-p18-routen-sonde.test.js"], // A-4 (W7 c566308f), dunkel wie plan-entwurf; an: nur Leitung (org.edit + plan.publish) mit zweitem Faktor, frische Sitzung; Nachweis je Betrieb als neuer Stand, Verlauf nur angehängt
   "/api/entwurfsmodell-aktivierung": ["entwuerfe-p18-routen-sonde.test.js"], // A-4 (W7 c566308f), dunkel; an: Rechte wie mitbestimmungsnachweis; aktivieren nur mit gültigem Nachweis im genannten Stand und Rechtsgrundlage, zurücknehmen binnen 14 Tagen ohne Version > 1
+  "/api/entwurfsmodell-migration": ["entwuerfe-p18-routen-sonde.test.js", "entwuerfe-p18-11m-migration-handler.test.js"], // P18-11 a/b (W33), dunkel; an: Rechte wie A-4; ohne bestaetigt Trockenlauf (lesend), mit bestaetigt die Migration (3.2/3.3, ENTWURF-E-3), nur aktivierter Betrieb, frische Sitzung
   "/api/planer-auftrag": ["intelligence-planer-auftrag.test.js"],                           // B-4 Schritt 2: Stand/Abbruch nur für den eigenen Auftrag, fremd 404
   "/api/monatsabschluss": ["rollen-failclosed.test.js"],   // WP-16: abschliessen staff.edit, wiederoeffnen/lohnexport org.edit; Matrixzeile §2
   "/api/lohnarten": ["lohnvorbereitung-http-w9.test.js"],       // W9-Lohn 2, dunkel (CENTRIC_LOHNARTEN_EDITOR): aus 404; an: org.edit, sonst 403

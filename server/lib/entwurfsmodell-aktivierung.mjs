@@ -95,7 +95,7 @@ export function gespeicherterNachweis(m) {
 }
 
 /** Sitzung prüfen: Grundcode oder null. */
-function sitzungFehler(s) {
+export function sitzungFehler(s) {
   if (!istObjekt(s) || s.nurSicherung === true || s.demo === true || s.intelligence === true || typeof s.rolle !== "string"
     || typeof s.person !== "string" || !s.person || !darf(s.rolle, "org.edit") || !darfPlanFreigeben(s.rolle)) return "keine-berechtigung";
   if (s.zweifaktor !== true) return "zweiter-faktor-noetig";

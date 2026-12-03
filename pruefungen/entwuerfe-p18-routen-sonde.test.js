@@ -31,6 +31,9 @@
         beide nur die Leitung (org.edit und plan.publish) mit zweitem Faktor in der Sitzung (zweifaktor true),
         sonst keine-berechtigung bzw. zweiter-faktor-noetig vor jedem Lesen; am Weg frische Sitzung vor der Bremse.
         Fachlich prüft sie entwuerfe-p18-14-aktivierung.test.js.
+   Seit W33 (P18-11) ebenso POST /api/entwurfsmodell-migration (Trockenlauf ohne, Migration mit bestaetigt): dieselben
+        Rechte wie A-4; die Bestätigung mit frischer Sitzung.
+        Fachlich entwuerfe-p18-11m-migration.test.js, über den echten Handler mit Schalter entwuerfe-p18-11m-migration-handler.test.js.
    Die fachlichen Absagen mit Betrieb prüfen entwuerfe-p18-4-schreiben.test.js
    , entwuerfe-p18-7-entwurf-schreiben.test.js
    und entwuerfe-p18-8a-sofort.test.js.
@@ -43,8 +46,10 @@ import { readFileSync } from "node:fs";
 
 const WURZEL = path.resolve(import.meta.dirname, "..");
 const WIRT = "127.0.0.1:3000";
-const WEGE = ["/api/plan-entwurf", "/api/plan-veroeffentlichen", "/api/plan-sofort", "/api/mitbestimmungsnachweis", "/api/entwurfsmodell-aktivierung"];
-let wurzel, laden, daten, B, sitzungAnlegen, EM, entwurfSchreibenAktion, veroeffentlichenAktion, sofortAktion, nachweisAktion, aktivierungAktion;
+const WEGE = ["/api/plan-entwurf", "/api/plan-veroeffentlichen", "/api/plan-sofort", "/api/mitbestimmungsnachweis", "/api/entwurfsmodell-aktivierung",
+  "/api/entwurfsmodell-migration"];
+let wurzel, laden, daten, B, sitzungAnlegen, EM, entwurfSchreibenAktion, veroeffentlichenAktion, sofortAktion, nachweisAktion, aktivierungAktion,
+  migrationAktion;
 
 let nr = 0;
 async function anfrage(pfad, { methode = "POST", rumpf, token } = {}) {
@@ -92,6 +97,7 @@ beforeAll(async () => {
   ({ veroeffentlichenAktion } = await import("../server/lib/plan-veroeffentlichen.mjs"));
   ({ sofortAktion } = await import("../server/lib/plan-sofort.mjs"));
   ({ nachweisAktion, aktivierungAktion } = await import("../server/lib/entwurfsmodell-aktivierung.mjs"));
+  ({ migrationAktion } = await import("../server/lib/entwurfsmodell-migration.mjs"));
 }, 60000);
 afterAll(async () => {
   vi.useRealTimers();
@@ -277,5 +283,59 @@ describe("A-4 (W7 c566308f): Mitbestimmungsnachweis und Aktivierung, nur Leitung
     expect(r).toContain('for (const f of [ENTWURFSMODELL_MARKE, "mitbestimmungsnachweis"])');
     const s = readFileSync(path.join(WURZEL, "server/lib/sicherungen.mjs"), "utf8");
     expect(s).toContain('"entwurfsmodell", "mitbestimmungsnachweis"]');
+  });
+});
+
+describe("P18-11 (W33): Migration, dieselben Rechte wie A-4", () => {
+  const FALLE = "ablage-gelesen";
+  const falle = new Proxy({}, { get: () => () => { throw new Error(FALLE); } });
+  const sitz = (extra) => ({ bestand: "p18-routen-p18-11", betrieb: 0, mandantId: "m1", person: "x1", zweifaktor: true, ...extra });
+  const JETZT = new Date("2026-06-15T10:00:00Z");
+  async function ergebnis(aktion, rumpf, s, an = true) {
+    try {
+      const e = await aktion({ store: falle, sitzung: s, rumpf, jetzt: JETZT }, an);
+      return e.daten.code;
+    } catch (x) {
+      return String(x && x.message).includes(FALLE) ? "zugelassen" : `fehler: ${x && x.message}`;
+    }
+  }
+  const FAELLE = {
+    leitung: sitz({ rolle: "leitung" }),
+    "leitung ohne zweiten Faktor": sitz({ rolle: "leitung", zweifaktor: false }),
+    planer: sitz({ rolle: "planer" }),
+    subplaner: sitz({ rolle: "subplaner", einheit: "e1" }),
+    mitarbeiter: sitz({ rolle: "mitarbeiter" }),
+    betriebsrat: sitz({ rolle: "betriebsrat" }),
+    kunde: sitz({ rolle: "kunde", person: null }),
+    betreiber: sitz({ rolle: "betreiber", person: null }),
+    "leitung als Demo": sitz({ rolle: "leitung", demo: true }),
+    "leitung als Sicherungsschlüssel": sitz({ rolle: "leitung", nurSicherung: true }),
+    "leitung als Intelligence": sitz({ rolle: "leitung", intelligence: true }),
+    "leitung ohne Person": sitz({ rolle: "leitung", person: null }),
+  };
+  const ERWARTET = {
+    leitung: "zugelassen", "leitung ohne zweiten Faktor": "zweiter-faktor-noetig",
+    planer: "keine-berechtigung", subplaner: "keine-berechtigung", mitarbeiter: "keine-berechtigung",
+    betriebsrat: "keine-berechtigung", kunde: "keine-berechtigung", betreiber: "keine-berechtigung",
+    "leitung als Demo": "keine-berechtigung", "leitung als Sicherungsschlüssel": "keine-berechtigung",
+    "leitung als Intelligence": "keine-berechtigung", "leitung ohne Person": "keine-berechtigung",
+  };
+
+  it("Trockenlauf und Bestätigung: nur Leitung mit zweitem Faktor erreicht das Lesen", async () => {
+    for (const [aktion, rumpf] of [[migrationAktion, {}], [migrationAktion, { bestaetigt: true, monate: ["2026-06", "2026-07"] }]]) {
+      const ist = {};
+      for (const [name, s] of Object.entries(FAELLE)) ist[name] = await ergebnis(aktion, rumpf, s);
+      expect(ist, JSON.stringify(rumpf)).toEqual(ERWARTET);
+    }
+  });
+
+  it("ohne Schalterparameter (Konstante false): entwurfsmodell-aus, ohne zu lesen", async () => {
+    const a = await migrationAktion({ store: falle, sitzung: FAELLE.leitung, rumpf: {}, jetzt: JETZT });
+    expect(a.daten.code).toBe("entwurfsmodell-aus");
+  });
+
+  it("im Quelltext: nur hinter ENTWURFSMODELL_AN; Bestätigung mit frischer Sitzung vor der Bremse", () => {
+    const d = readFileSync(path.join(WURZEL, "server/funktionen/daten.mjs"), "utf8");
+    expect(d).toMatch(/if \(ENTWURFSMODELL_AN === true && pfad === "entwurfsmodell-migration" && req\.method === "POST"\) \{\s*if \(rumpf && rumpf\.bestaetigt === true && !frisch\(s\)\) return neuAnmelden\(\);/);
   });
 });
