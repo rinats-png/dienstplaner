@@ -127,6 +127,19 @@ describe("T-16: Sicherungskopien und Zusage", () => {
   });
 });
 
+describe("S-9: Ist und Ziel der Sicherungsaufbewahrung getrennt", () => {
+  it("AVV und Löschkonzept nennen das Ist (7/4/12) und Variante 1 nur als Ziel nach Freigabe", () => {
+    for (const name of ["auftragsverarbeitung.md", "loeschkonzept.md"]) {
+      const t = texte[name];
+      expect(t, name).toMatch(/\*\*Ist:\*\*[^\n]*7 tägliche, 4 wöchentliche,? (und )?12 monatliche/);
+      expect(t, name).toMatch(/\*\*Ziel \(nach Freigabe, gilt noch nicht\):\*\*[^\n]*Variante 1[^\n]*höchstens 60 Tage/);
+      /* Nichts als geltend: Variante 1 und die 60 Tage stehen nur in Zeilen mit „nach Freigabe“. */
+      for (const zeile of t.split("\n").filter((z) => /Variante 1/.test(z)))
+        expect(zeile, name).toMatch(/nach Freigabe/);
+    }
+  });
+});
+
 describe("Entwurfsstatus bleibt", () => {
   it("die geänderten Texte tragen weiter ENTWURF und offene [ZU_KLAEREN]-Punkte", () => {
     for (const name of ["auftragsverarbeitung.md", "datenschutz.md", "agb.md", "loeschkonzept.md"]) {
