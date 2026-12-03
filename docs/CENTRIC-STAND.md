@@ -1,14 +1,14 @@
 # CENTRIC – Arbeitsstand
 
-Stand: 2026-12-03 08:25 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
+Stand: 2026-12-03 08:30 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Versionen
-- Entwicklung: `acc45/steuerung-archiv` @ `cb6700b`
-- App live: `centric-dp:cb6700b` (Image-ID `sha256:04e58e165e2f…`), healthy, umgestellt 2026-12-03 07:17 UTC. Neu ggü. 609780b: Kontrast lesbar() gegen die eigene Tönung (Beschäftigte·Heute 4,21:1 behoben), Social-Vorschau neu, SMTP-Mails mit Auto-Submitted (W5), Mail-Ablaufprüfung lokal.
+- Entwicklung: `acc45/steuerung-archiv` @ `cab6404`
+- App live: `centric-dp:cab6404` (Image-ID `sha256:5787f467f432…`), healthy, umgestellt 2026-12-03 07:23 UTC. Neu ggü. cb6700b: Monatsplan nach Referenz 08 (Kennzahlkacheln, Woche/Monat, Freigabe rechts), OK-Knopf-Hover-Kontrast (1,29:1) behoben, Telefon-Reiter mit aria-label (W3); Kennzahlen-Werkzeug (W8); Skript zugaenge-erneuern.py (W6b, nur Repo/VPS-Home).
 - Website live: Fassung aus `cb6700b` (Schichtfarben der Referenz in den Grafiken, aktive Navigation als Pille), `/opt/proxy/sites/centric-website-a/releases/20261203T071640980677226Z-3259029`; 26/26 Dateien öffentlich byte-gleich geprüft
-- Rückweg App: `centric-dp:609780b` (davor `3f96696`, `ccdf15e`, `0db7ee1`, `722d247`), Anker `*.vor-<ST>` im App-Verzeichnis
+- Rückweg App: `centric-dp:cb6700b` (davor `609780b`, `3f96696`, `ccdf15e`, `0db7ee1`), Anker `*.vor-<ST>` im App-Verzeichnis
 - Rückweg Website: `website-zurueck.sh 20261203T071640980677226Z-3259029` mit `WEB_DIR_HOST=/opt/proxy/sites/centric-website-a`
-- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 07:17 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
+- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 07:23 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
 - Bau: Docker auf dem Lenovo für `p15` gesperrt (keine Gruppe `docker`); Images werden auf dem VPS aus dem gepushten Commit gebaut.
 
 ## Schalter live
@@ -24,12 +24,12 @@ Zurückgenommen (Befund Worker 2, 2026-12-03 06:05):
 |---|---|---|---|
 | 1 | sonnet | Live-Suite A2 gegen ccdf15e (0db7ee1-Lauf: 12 grün, Befund W1-L3 behoben) | läuft |
 | 2 | opus | Playwright-Volllauf lokal (Vitest-Volllauf: 17 431 grün, 1 Umgebungsfall) | läuft |
-| 3 | sonnet | v4-visuell Beschäftigte (nurLeser), Monatsplan KPI + Aktionsleiste nach Referenz 08 | läuft |
+| 3 | sonnet | Rahmenabweichungen aller Ansichten (Rubrik, H1-Größe, Kopfknöpfe, Telefon-Kopf), Start Intelligence/Halbkreis, Monatsplan Filter/Besetzung | läuft |
 | 4 | sonnet | (Kontrast, Radius-Spec, Website fertig) – Folgeauftrag | läuft |
 | 5 | sonnet | Exportwege Ende zu Ende (Mail-Ablaufprüfung fertig) | läuft |
-| 6b | opus | Vorrang: geführtes Skript + Smartphone-Anleitung zur Erneuerung aller Betreiberzugänge; danach Registrierungs-Freischaltprüfung | läuft |
+| 6b | opus | Skript-Check Raum demo-schau, dann Registrierungs-Freischaltprüfung (Skript + Anleitung beim Betreiber) | läuft |
 | 7 | sonnet | Branchenmodule Ende zu Ende, Fehler beheben | läuft |
-| 8 | sonnet | Funktions- und Designinventur (Kennzahlen für Berichte) | läuft |
+| 8 | sonnet | Offene Referenzansichten 29/30/11/12 + Diagramme (Inventur fertig: 127 Funktionen, 13/47 Ansichten) | läuft |
 Produktionsänderungen: nur der Koordinator.
 
 ## Funktionsübersicht
