@@ -48,3 +48,64 @@ Faktor, gibt es niemanden, der freigeben kann. Der Betreiber kann nicht freigebe
 - Offene Frage an die Koordination: Ist die Vertragsadresse als zweiter Bestätigungskanal ausreichend? Die
   Alternative wäre, die Benennung durch die Vertretung selbst im Rückruf über eine Telefonnummer aus dem Vertrag
   bestätigen zu lassen.
+
+## Stand der Umsetzung (W11b, 2026-12-03, Branch `w11/e7w`; dunkel, Schalter aus)
+
+Gebaut hinter `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG`. Er schaltet nur bei genau `true` ein und nur zusammen mit
+`CENTRIC_KONTOWIEDERHERSTELLUNG=1`. Ist er aus, gilt das bisherige Verhalten: Die Wege antworten 404, ein Code der Rolle
+`freigabe` ist unbekannt (403), und Fälle werden wie vorher eröffnet und geprüft.
+
+| Baustein | Ort |
+|---|---|
+| Rolle `freigabe` (kein Recht, nicht bekannt, nicht vergebbar, nicht in `MATRIX`) | `server/lib/rechte.mjs` (`VERTRETUNG_ROLLE`, `VERTRETUNG_RECHTE`), Zeile in `RECHTEMATRIX.md` |
+| Kern: Vertretungsfall, Zählregel, Wartefrist, Benennung vor Eröffnung | `server/lib/kontowiederherstellung.mjs` |
+| Benennung: Vertragsadresse, 72 h, Widerspruch, Epoche | `server/lib/kontowiederherstellung-vertretung.mjs` |
+| Anmeldeweg für den Code der Vertretung, Eröffnung und Freigabe | `server/funktionen/daten.mjs`, `server/lib/kontowiederherstellung-zugang.mjs` |
+| Wege `POST /api/vertretung/benennen`, `bestaetigen`, `widersprechen` | `server/funktionen/vertretung.mjs`, Routeninventar |
+| Prüfungen | `pruefungen/e7w-vertretung-kern.test.js`, `-benennung.test.js`, `-http.test.js` (`pruefung:kontowiederherstellung-verlust`) |
+
+### Entscheidungen, wo der Entwurf offen war (sicherheitsstreng, fail-closed)
+
+1. **Zählregel.** n ist die Zahl der Leitungen des Betriebs außer dem Träger, gezählt aus dem gespeicherten Bestand.
+   Gezählt wird jede Person mit Rolle Leitung, die nicht anonymisiert ist, auch ohne Zugang oder Faktor. Es zählen
+   höchstens `max(0, 2 − n)` Vertretungen. Daraus folgt: Bei n = 1 geben die Leitung und eine Vertretung frei, bei n = 0
+   zwei Vertretungen, bei n ≥ 2 keine Vertretung. Eine unbestimmbare Zahl zählt wie n ≥ 2. Die Zählung wird bei jeder
+   Freigabe frisch bestimmt. Zählen danach mehr Vertretungen als erlaubt, verfallen ihre Freigaben.
+2. **Vertretungsfall.** Ob ein Fall ein Vertretungsfall ist, wird bei der Eröffnung festgelegt und im Fall vermerkt. Nur
+   in einem solchen Fall zählt die Rolle `freigabe`. Weil der Antrag sonst nach 24 h abläuft und die Freigabe frühestens
+   nach 24 h kommen darf, ist ein Vertretungsfall **48 h** offen: 24 h Wartefrist, danach 24 h für die Freigabe.
+   Teilfreigaben sind während der Wartefrist möglich. Die Freigabe, die das Token ausstellt, wird davor abgewiesen,
+   ohne dass etwas geschrieben wird. Das Token endet spätestens mit dem Fall.
+3. **Nur „persönlich“ oder „Rückruf“** gilt im Vertretungsfall für alle Freigebenden, auch für die Leitung.
+4. **Benennen, bevor etwas verloren geht.** Die Benennung muss vor der Eröffnung wirksam sein, also bestätigt, 72 h alt
+   und ohne Widerspruch. Ebenso muss der Faktor der Vertretung vor der Eröffnung bestehen (H1 wie bei Leitungen).
+5. **Vertragsadresse** ist `kontakt` im Betreiberstamm. Die Leitung kann sie nicht ändern (`BETREIBERSTAMM` in
+   `rechte.mjs`). Ohne gültige Adresse gibt es keine Benennung (409). Die Bestätigung muss **innerhalb** der 72 h
+   kommen, sonst verfällt die Benennung. Die Mail enthält einen Bestätigungscode. Bestätigt wird nur per POST, nie per
+   GET-Link, weil Mailscanner Links vorab aufrufen. Die offene Frage oben bleibt für die Koordination: Der Rückruf über
+   eine Telefonnummer aus dem Vertrag ist nicht gebaut.
+6. **Widerspruch** ist jederzeit möglich, nicht nur während der 72 h, denn er nimmt nur etwas weg. Ohne Kennung trifft er
+   alle Benennungen des Betriebs. Danach zählt die Vertretung nie mehr; eine neue Benennung ist nötig.
+7. **Höchstens zwei** nicht widersprochene Benennungen je Betrieb, denn mehr als zwei braucht der Fall n = 0 nicht.
+8. **Schlüsselepoche.** Benennungen sind an die Epoche gebunden wie die Fälle. Nach einer zurückgespielten Sicherung
+   gilt keine Benennung mehr. So kann ein Widerspruch, der nach dem Sicherungsstand ausgesprochen wurde, nicht verloren
+   gehen.
+9. **Die Vertretung meldet keinen eigenen Fall.** Ihr Code öffnet nur `beginnen` und `bestaetigen` für den eigenen
+   Faktor sowie `verlust-freigeben` und `verlust-ablehnen`. Für sie gilt die Faktorpflicht. Abschalten, Neugenerierung
+   und eine Sitzung gibt es nicht (403 `nur-freigabe`). Verliert sie ihren Faktor, wird neu benannt.
+10. **Ablehnen** darf eine Vertretung im Vertretungsfall. Das ist sicher, denn es beendet den Fall nur. Die Sperre nach
+    zwei Ablehnungen verschiedener Personen gilt unverändert.
+11. **Rechte zum Benennen und Widersprechen** hat `roles.assign`, also Leitung und die Altrolle Kunde, wie bei
+    Einladungen. Benennen verlangt eine frische Bestätigung, Widersprechen nicht.
+12. **Identität.** Auch die Vertretung gibt die Personalnummer des Trägers aus ihrer Identitätsprüfung an. Es gilt
+    dieselbe Prüfung wie für Leitungen.
+
+### Grenzen, die bleiben
+
+- Den Code der Vertretung sieht die benennende Leitung einmal. Eine einzige Leitung, die zugleich die Vertragsadresse
+  liest, kann sich selbst als Vertretung eintragen. Das Verfahren verhindert das nicht. Es macht es nur sichtbar: Mail
+  an die Vertragsadresse, 72 h Widerspruchsfrist, Protokoll, im Fall eine Wartefrist von 24 h mit Nachricht an Träger
+  und Vertragsadresse. Ob das genügt, gehört zur offenen Frage oben.
+- Eine Oberfläche für Benennen, Bestätigen und Widersprechen gibt es noch nicht. Die Wege sind dunkel und nur über die
+  Schnittstelle erreichbar.
+- Eine Liste der Benennungen für die Leitung ist nicht gebaut. Ein Widerspruch ohne Kennung trifft alle.

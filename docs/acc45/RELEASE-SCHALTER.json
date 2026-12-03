@@ -105,6 +105,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/kontowiederherstellung-zugang.mjs (1; WR-4…WR-9 offen)"
     },
+    "CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs, kontowiederherstellung-zugang.mjs (E7-W: hinterlegte Vertretung, Rolle freigabe, /api/vertretung/*; nur genau true und nur mit CENTRIC_KONTOWIEDERHERSTELLUNG=1)"
+    },
     "CENTRIC_AUFRAEUMEN": {
       "klasse": "standard-an",
       "sicherWerte": [
