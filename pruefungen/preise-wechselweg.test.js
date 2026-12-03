@@ -2,7 +2,9 @@
    POST /api/preisversion — der eigene Weg für den Wechsel der Preisversion (W14 M-2, Betreiberentscheidung P-7)
 
    Über die echten Handler (synthetischer Raum): nur der Betreiber, nur mit Zustimmung (wer), Datum vom Server,
-   Liste der Zustimmungen; Leitung und Planung abgewiesen; PUT danach ändert die Felder nicht.
+   Liste der Zustimmungen; PUT danach ändert die Felder nicht.
+   Sonde (routen-inventar.test.js): jede andere Rolle 403 ohne Orakel — dieselbe Antwort für einen vorhandenen und einen
+   erfundenen Betrieb, nichts gelesen, nichts geändert; ohne Sitzung 401.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -31,7 +33,7 @@ const person = (id, rolle) => ({ id, vorname: `V${id}`, nachname: `N${id}`, roll
   status: "aktiv", geburtstag: "1980-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
 const grundstand = () => ({ version: 9, mandanten: [{ id: "m1", name: "Testbetrieb (synthetisch)", status: "aktiv", tarif: "pro", pakete: [],
   einstellungen: { ruhezeit: 11 }, einheiten: [{ id: "e1", name: "WB 1" }], dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00" }],
-  personen: [person("l1", "leitung"), person("p1", "planer")],
+  personen: [person("l1", "leitung"), person("p1", "planer"), person("s1", "subplaner"), person("a1", "mitarbeiter"), person("r1", "betriebsrat")],
   abweichungen: {}, einstempeln: {}, erfassung: {}, anfragen: [], nachrichten: [], abwesenheiten: [] }] });
 
 beforeAll(async () => {
@@ -51,7 +53,8 @@ beforeAll(async () => {
   PS = await import("../server/lib/paketstand.mjs");
   await B.bestandSchreiben(laden(), RAUM, grundstand(), { durch: "Pruefung" });
   let i = 0;
-  for (const [wer, rolle, pid] of [["LT", "leitung", "l1"], ["PL", "planer", "p1"], ["BE", "betreiber", null]]) {
+  for (const [wer, rolle, pid] of [["LT", "leitung", "l1"], ["PL", "planer", "p1"], ["SP", "subplaner", "s1"], ["MA", "mitarbeiter", "a1"],
+    ["BR", "betriebsrat", "r1"], ["KU", "kunde", "l1"], ["BE", "betreiber", null]]) {
     i += 1;
     const code = `PVW-${String(i).padStart(4, "0")}-0001`;
     await kontoSchreiben(laden(), ablageSchluessel(code), { name: `${wer}`, bestand: RAUM, rolle, person: pid, betrieb: 0,
@@ -64,10 +67,18 @@ beforeAll(async () => {
 afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
 
 describe("POST /api/preisversion", () => {
-  it("Leitung und Planung: 403, nichts geändert", async () => {
-    for (const wer of ["LT", "PL"]) {
-      const r = await anfrage("/api/preisversion", { token: TOKEN[wer], rumpf: { mandantId: "m1", von: "Leitung" } });
-      expect(r.status, `${wer}: ${r.roh}`).toBe(403);
+  it("ohne Sitzung: 401", async () => {
+    const r = await anfrage("/api/preisversion", { rumpf: { mandantId: "m1", von: "Leitung" } });
+    expect(r.status, r.roh).toBe(401);
+  });
+  it("jede Rolle außer dem Betreiber: 403 ohne Orakel (vorhandener und erfundener Betrieb gleich), nichts geändert", async () => {
+    for (const wer of ["LT", "PL", "SP", "MA", "BR", "KU"]) {
+      const da = await anfrage("/api/preisversion", { token: TOKEN[wer], rumpf: { mandantId: "m1", von: "Leitung" } });
+      const weg = await anfrage("/api/preisversion", { token: TOKEN[wer], rumpf: { mandantId: "gibtsnicht", von: "" } });
+      expect(da.status, `${wer}: ${da.roh}`).toBe(403);
+      expect(weg.status, wer).toBe(403);
+      expect(weg.roh, `${wer}: gleiche Antwort`).toBe(da.roh);
+      expect(da.roh, wer).not.toMatch(/preisversion"|2026-1[12]-|Haus|Testbetrieb/);
     }
     const m = await gespeichert();
     expect(m.preisversion).toBeUndefined();
