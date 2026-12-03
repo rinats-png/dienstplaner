@@ -17,7 +17,10 @@
    samt allem, was die Fristen längst gelöscht haben. Sie werden nach
    festem Plan ausgedünnt (sicherungsPlan): je Kontingent bleiben die
    zwanzig neuesten immer, danach eine je Tag für 14 Tage, eine je Woche
-   bis 90 Tage, nichts älter als 90 Tage. Die Langzeitsicherung außer Haus
+   bis 90 Tage, nichts älter als 90 Tage. Ausnahme S-3 (Betreiberentscheidung
+   Datensicherung 2026-12-03): Sicherungen vor dem Datenschutzlauf sind eine
+   eigene Kategorie, je betroffenem Betrieb nur dieser Betrieb, höchstens
+   7 Tage (VORLAUF_TAGE), ohne Verlängerung. Die Langzeitsicherung außer Haus
    regelt BETRIEB-SICHERUNG (restic), nicht diese Ablage.
 
    Die Spur (centric-spur, Protokoll) wird nach 30 Tagen gelöscht
@@ -54,7 +57,7 @@
 import { raeumen, vorschau, berichtstext, aufbewahrungFehler, stichtage } from "./aufbewahrung.mjs";
 import { bereichsprotokollAnonymePseudonymisieren } from "./modulschreibwege.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
-import { kontingent, sicherungAnlegen } from "./sicherungen.mjs";
+import { kontingent, sicherungAnlegen, betriebsSicherung, VORLAUF_DURCH, VORLAUF_TAGE } from "./sicherungen.mjs";
 import { protokoll, spurAufraeumen } from "./schutz.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { bestaetigungEntfernen } from "./mailbestaetigung.mjs";
@@ -105,6 +108,12 @@ export function sicherungsPlan(eintraege, jetzt = new Date(), plan = SICHERUNGS_
     const zeit = zeitVon(e);
     if (!Number.isFinite(zeit)) { ohneAlter.push(e.key); continue; }
     const k = kontingent(e.meta);
+    /* S-3: Vorlaufkopien nur nach ihrer eigenen Frist — keine andere Regel hält sie länger. */
+    if (k === "vorlauf") {
+      const alterTage = (t - zeit) / TAG_MS;
+      if (alterTage > VORLAUF_TAGE) { weg.push(e.key); if (alterTage > plan.hoechstalterTage) aelterAlsHoechstalter.push(e.key); }
+      continue;
+    }
     if (!nachKontingent.has(k)) nachKontingent.set(k, []);
     nachKontingent.get(k).push({ ...e, zeit });
   }
@@ -214,10 +223,13 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
                Der Eintrag im Vermerk trägt art „sicherung“: /gesund (loeschlauf)
                warnt darauf — Fristfehler und andere Einträge nicht (Review #586 B-2).
                Nur der Fehlercode, keine Meldung mit Dateipfad. */
+            /* S-3: begrenzt — je betroffenem Betrieb nur dieser Betrieb (umfang „betrieb“, Rückweg über betriebAusSicherung),
+               nicht der ganze Raum; eigene Kategorie mit höchstens VORLAUF_TAGE Tagen (sicherungsPlan). */
             try {
-              await sicherungAnlegen(store, raum, g.bestand,
-                { jetzt, metadata: { zeit: jetzt.toISOString(), durch: "automatisch vor dem Datenschutzlauf",
-                  automatisch: "ja" } });
+              for (const { m } of berichte)
+                await sicherungAnlegen(store, raum, betriebsSicherung(g.bestand, { betrieb: m }, { stand: g.stand, jetzt }),
+                  { jetzt, metadata: { zeit: jetzt.toISOString(), durch: VORLAUF_DURCH, automatisch: "ja", vorlauf: "datenschutzlauf",
+                    mandantId: String(m.id) } });
             } catch (e) {
               const code = String((e && /** @type {any} */ (e).code) || "Fehler").slice(0, 40);
               await protokoll("fehler", "system", "datenschutzlauf", `${raum}: Sicherung fehlgeschlagen, Änderung nicht durchgeführt (${code})`);
