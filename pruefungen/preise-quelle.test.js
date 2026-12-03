@@ -7,7 +7,7 @@
 import { describe, it, expect } from "vitest";
 import {
   PREISVERSIONEN, AKTUELLE_PREISVERSION, ALTE_PREISVERSION, preisversion, preisversionFuer, preisRechnen,
-  standortZuschlagFuer, pilotrabattZulaessig, testbetriebRegeln, preisstufe, PREISSTUFEN, websitePreise, versionWechseln,
+  standortZuschlagFuer, pilotrabattZulaessig, testbetriebRegeln, preisstufe, PREISSTUFEN, websitePreise, versionWechseln, datumGueltig,
 } from "../server/lib/preise.mjs";
 
 const V = preisversion(AKTUELLE_PREISVERSION);
@@ -29,9 +29,10 @@ describe("P-2, P-4, P-5: Zahlen der aktuellen Preisversion", () => {
     expect([0, 14, 15, 40, 41, 80, 81, 150, 151, 900].map((n) => standortZuschlagFuer(V, n))).toEqual([0, 0, 29, 29, 49, 49, 79, 79, 119, 119]);
     expect(V.individuellAb).toEqual({ planer: 16, zuschlagspflichtigeStandorte: 9 });
   });
-  it("Intelligence 19/39/89 € mit Credits und hartem API-Budget (nur Preis; Credits baut W6b)", () => {
+  it("Intelligence 19/39/89 € mit Credits und hartem API-Budget (nur Preis; Credits baut W6b); Zusatzpaket 500 Credits für 15 € (I-3)", () => {
     expect(V.intelligence.map((t) => [t.id, t.preis, t.credits, t.apiBudget])).toEqual([
       ["intelligence", 19, 1000, 8], ["plus", 39, 2500, 20], ["max", 89, 5000, 35]]);
+    expect(V.creditZusatzpaket).toEqual({ credits: 500, preis: 15 });
   });
   it("Rabatte, Einrichtung, Testbetrieb (P-6)", () => {
     expect(V.rabatte).toEqual({ jahresvorauszahlungProzent: 10, pilot: { prozent: 20, monate: 12, hoechstKunden: 10 }, kumulierbar: false,
@@ -50,18 +51,48 @@ describe("P-2, P-4, P-5: Zahlen der aktuellen Preisversion", () => {
   });
 });
 
-describe("P-7: Ein Vertrag behält seine Preisversion", () => {
-  it("Vertrag mit Version: diese; ohne Version (Bestand vor dem 03.12.): die alte; neu angelegt: die aktuelle", () => {
+describe("P-7: Ein Vertrag behält seine Preisversion (W14 M-2: Serverfelder preisversion, preisversionZustimmungen)", () => {
+  const Z = (datum) => ({ von: "Leitung Haus (synthetisch)", datum, von_version: ALTE_PREISVERSION, zu_version: AKTUELLE_PREISVERSION });
+  it("Vertrag mit Version: diese; ohne Version (Bestand vor dem 03.12.): die alte; kein Betrieb (Angebot): die aktuelle", () => {
     expect(preisversionFuer({ preisversion: AKTUELLE_PREISVERSION })).toBe(AKTUELLE_PREISVERSION);
     expect(preisversionFuer({ preisversion: ALTE_PREISVERSION })).toBe(ALTE_PREISVERSION);
     expect(preisversionFuer({})).toBe(ALTE_PREISVERSION);
     expect(preisversionFuer(null)).toBe(AKTUELLE_PREISVERSION);
     expect(preisversionFuer({ preisversion: "erfunden" })).toBe(ALTE_PREISVERSION);
+    /* nur das Serverfeld zählt, nicht ein gleichnamiger Eintrag in preisgestaltung */
+    expect(preisversionFuer({ preisgestaltung: { preisversion: AKTUELLE_PREISVERSION } })).toBe(ALTE_PREISVERSION);
+  });
+  it("je Monat: ein Wechsel wirkt ab dem Monat nach der Zustimmung — frühere und abgerechnete Monate behalten die alte Version", () => {
+    const m = { preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [Z("2026-12-10")] };
+    expect(preisversionFuer(m, "2026-11")).toBe(ALTE_PREISVERSION);
+    expect(preisversionFuer(m, "2026-12")).toBe(ALTE_PREISVERSION);
+    expect(preisversionFuer(m, "2027-01")).toBe(AKTUELLE_PREISVERSION);
+    expect(preisversionFuer(m)).toBe(AKTUELLE_PREISVERSION);
+    /* neu abgeschlossen (ohne Wechsel): immer die eigene Version */
+    expect(preisversionFuer({ preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] }, "2026-01")).toBe(AKTUELLE_PREISVERSION);
+    /* ungültige Einträge in der Liste zählen nicht */
+    expect(preisversionFuer({ preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [{ datum: "2026-13-40" }] }, "2026-11")).toBe(AKTUELLE_PREISVERSION);
   });
   it("dieselbe Eingabe rechnet je Version anders — keine Rückwirkung", () => {
     const e = { tarif: "basis", planer: 1, standortPersonen: [10] };
     expect(preisRechnen(ALTE_PREISVERSION, e).gesamt).toBe(89);
     expect(preisRechnen(AKTUELLE_PREISVERSION, e).gesamt).toBe(69);
+  });
+  it("Versionswechsel nur mit ausdrücklicher Zustimmung, Datum vom Server (echtes Kalenderdatum), Zustimmungen als Liste (L-2)", () => {
+    expect(versionWechseln({}, "", "2026-12-03").ok).toBe(false);
+    expect(versionWechseln({}, "Leitung", "2026-02-30").ok).toBe(false);
+    expect(versionWechseln({}, "Leitung", "03.12.2026").ok).toBe(false);
+    const w = versionWechseln({ name: "Haus" }, "  Leitung Haus (synthetisch) ", "2026-12-03");
+    expect(w.ok).toBe(true);
+    expect(w.felder).toEqual({ preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [Z("2026-12-03")] });
+    /* schon aktuell: nichts zu wechseln */
+    expect(versionWechseln({ preisversion: AKTUELLE_PREISVERSION }, "Leitung", "2026-12-03").ok).toBe(false);
+  });
+  it("Kalenderdatum: echt und nicht in der Zukunft", () => {
+    expect(datumGueltig("2026-12-03", "2026-12-03")).toBe(true);
+    expect(datumGueltig("2026-12-04", "2026-12-03")).toBe(false);
+    expect(datumGueltig("2026-02-29", "2026-12-03")).toBe(false);
+    expect(datumGueltig("2024-02-29", "2026-12-03")).toBe(true);
   });
 });
 
@@ -88,6 +119,10 @@ describe("Rechnung", () => {
     expect(r.gesamt).toBe(69 + 129);
     const e = rechne({ tarif: "enterprise", planer: 1, standortPersonen: [10], pakete: ["pflege", "klinik", "industrie"] });
     expect(e.gesamt).toBe(299 + 59);                                        // Klinik inklusive, Pflege enthalten, Industrie berechnet
+  });
+  it("W14 L-1: enthalten nur, wenn das enthaltende Paket selbst berechnet wird", () => {
+    const r = rechne({ tarif: "basis", planer: 1, standortPersonen: [10], pakete: ["pflege", "klinik"], berechenbar: (id) => id === "pflege" });
+    expect(posten(r, "paket").map((p) => [p.id, p.status, p.betrag])).toEqual([["pflege", "berechnet", 39], ["klinik", "nicht berechnet", 0]]);
   });
   it("Pakete ohne Abrechnungsgrund (nicht buchbar, Test, Pilot) werden nie berechnet und belegen keinen Inklusivplatz", () => {
     const r = rechne({ tarif: "enterprise", planer: 1, standortPersonen: [10], pakete: ["klinik", "industrie"], berechenbar: (id) => id === "industrie" });
@@ -123,6 +158,9 @@ describe("Rechnung", () => {
     /* nach 12 Monaten: Pilotrabatt endet (kein lebenslanger Rabatt) */
     expect(rechne({ ...basis, pilotrabatt: pilot, stichtag: "2027-12-01" }).rabatt).toBeNull();
     expect(rechne({ ...basis, zahlweise: "jahr", pilotrabatt: pilot, stichtag: "2027-12-01" }).rabatt.art).toBe("jahresvorauszahlung");
+    /* W14 M-1: ohne Stichtag kein Pilotrabatt (sonst lebenslang) */
+    expect(rechne({ ...basis, pilotrabatt: pilot }).rabatt).toBeNull();
+    expect(rechne({ ...basis, pilotrabatt: pilot, stichtag: "2027-13-01" }).rabatt).toBeNull();
     /* nur für die ersten 10 */
     expect(pilotrabattZulaessig(10)).toBe(true);
     expect(pilotrabattZulaessig(11)).toBe(false);
@@ -134,14 +172,6 @@ describe("Rechnung", () => {
     expect(r.rabatt).toMatchObject({ art: "jahresvorauszahlung", prozent: 10, basis: 159, betrag: 15.9 });
     expect(r.gesamt).toBe(159 + 89 - 15.9);
     expect(preisversion(AKTUELLE_PREISVERSION).rabatte.gilt).toEqual(["grund", "planer", "standort", "paket"]);
-  });
-  it("Versionswechsel eines Bestands nur mit ausdrücklicher Zustimmung", () => {
-    expect(versionWechseln({}, null).ok).toBe(false);
-    expect(versionWechseln({}, { von: "", datum: "2026-12-03" }).ok).toBe(false);
-    const w = versionWechseln({ preisversion: ALTE_PREISVERSION }, { von: "Leitung (synthetisch)", datum: "2026-12-03" });
-    expect(w.ok).toBe(true);
-    expect(w.mandant.preisversion).toBe(AKTUELLE_PREISVERSION);
-    expect(w.mandant.preisversionZustimmung).toEqual({ von: "Leitung (synthetisch)", datum: "2026-12-03", von_version: ALTE_PREISVERSION, zu_version: AKTUELLE_PREISVERSION });
   });
   it("Eingaben werden geprüft: unbekannter Tarif, unbekanntes Paket", () => {
     expect(() => rechne({ tarif: "gold", planer: 1, standortPersonen: [] })).toThrow();
@@ -157,13 +187,24 @@ describe("P-7: Stufen der Darstellung", () => {
 });
 
 describe("Ableitung für die Website (W4)", () => {
-  it("websitePreise: nur Daten aus der aktuellen Version, mit Stufe je Paket, JSON-fest", () => {
+  it("websitePreise: jeder Block mit Stufe; Grundtarife und Intelligence „geplant“ bis zur Freigabe; JSON-fest (W14 L-3)", () => {
     const w = websitePreise();
     expect(w.version).toBe(AKTUELLE_PREISVERSION);
     expect(JSON.parse(JSON.stringify(w))).toEqual(w);
-    expect(w.tarife.map((t) => t.grund)).toEqual([69, 159, 299]);
-    expect(w.pakete.map((p) => [p.id, p.preis])).toEqual([["sicherheit", 79], ["pflege", 39], ["klinik", 129], ["industrie", 59]]);
-    for (const p of w.pakete) expect(PREISSTUFEN).toContain(p.stufe);
-    expect(w.standortStaffel.at(-1).bis).toBeNull();                   // Infinity ist kein JSON
+    expect(w.tarife.stufe).toBe("geplant");
+    expect(w.tarife.liste.map((t) => t.grund)).toEqual([69, 159, 299]);
+    expect(w.pakete.liste.map((p) => [p.id, p.preis])).toEqual([["sicherheit", 79], ["pflege", 39], ["klinik", 129], ["industrie", 59]]);
+    for (const p of w.pakete.liste) expect(PREISSTUFEN).toContain(p.stufe);
+    expect(w.intelligence.stufe).toBe("geplant");
+    expect(w.creditZusatzpaket).toEqual({ stufe: "geplant", credits: 500, preis: 15 });
+    for (const k of ["zusatzPlaner", "standortStaffel", "rabatte", "einrichtung", "testbetrieb", "individuellAb"]) expect(w[k].stufe, k).toBe("geplant");
+    expect(w.standortStaffel.liste.at(-1).bis).toBeNull();
+  });
+  it("ohne interne Größen: kein apiBudget, keine Rabattauslegung (gilt), keine Pilotkundenzahl", () => {
+    const t = JSON.stringify(websitePreise());
+    expect(t).not.toMatch(/apiBudget|"gilt"|hoechstKunden/);
+  });
+  it("mit Freigabe der Grundtarife (AGB) wird die Stufe übernommen", () => {
+    expect(websitePreise({ grundtarife: "freigegeben" }).tarife.stufe).toBe("freigegeben");
   });
 });

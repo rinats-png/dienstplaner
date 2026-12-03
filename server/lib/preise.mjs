@@ -44,6 +44,7 @@ export const PREISVERSIONEN = tief({
     standortStaffel: STAFFEL,
     individuellAb: { planer: 17, zuschlagspflichtigeStandorte: 10 },
     intelligence: [],
+    creditZusatzpaket: null,
     rabatte: { jahresvorauszahlungProzent: 0, pilot: null, kumulierbar: false },
     einrichtung: null,
     testbetrieb: { tage: 30, zahlungsdaten: false, automatischeVerlaengerung: false, kosten: 0 },
@@ -67,6 +68,8 @@ export const PREISVERSIONEN = tief({
       { id: "plus", name: "Intelligence Plus", preis: 39, credits: 2500, apiBudget: 20 },
       { id: "max", name: "Intelligence Max", preis: 89, credits: 5000, apiBudget: 35 },
     ],
+    /* I-3: Zusatzpaket Credits (Stufe „geplant"; Credits baut W6b). */
+    creditZusatzpaket: { credits: 500, preis: 15 },
     /* Rabatte (P-6). Koordinatorauslegung 03.12.2026, Bestätigung durch den Betreiber offen: nicht kumulierbar heißt, es
        gilt der höhere; Rabatte wirken auf Grundtarif, Planer, Standorte und Branchenpakete — nicht auf Intelligence-Tarife
        und Credit-Zusatzpakete (hartes API-Budget), nicht auf einmalige Leistungen. */
@@ -83,31 +86,81 @@ export function preisversion(id) {
   return PREISVERSIONEN[id];
 }
 
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const MONAT = /^\d{4}-\d{2}$/;
+
+/** Echtes Kalenderdatum JJJJ-MM-TT, nicht nach `heute` (W14 L-2). */
+export function datumGueltig(tag, heute) {
+  if (typeof tag !== "string" || !TAG.test(tag)) return false;
+  const [j, mo, t] = tag.split("-").map(Number);
+  const d = new Date(Date.UTC(j, mo - 1, t));
+  if (d.getUTCFullYear() !== j || d.getUTCMonth() !== mo - 1 || d.getUTCDate() !== t) return false;
+  return typeof heute !== "string" || tag <= heute;
+}
+
+const versionGueltig = (v) => typeof v === "string" && Object.hasOwn(PREISVERSIONEN, v);
+const zustimmungGueltig = (z) => !!z && typeof z === "object" && typeof z.von === "string" && z.von.trim() !== ""
+  && datumGueltig(z.datum) && versionGueltig(z.von_version) && versionGueltig(z.zu_version);
+
 /**
- * Die Preisversion eines Vertrags (Betrieb). Kein Betrieb (Angebot, Neuanlage): die aktuelle. Ein Betrieb ohne gültige
- * Versionsangabe stammt aus der Zeit davor: die alte — nie rückwirkend die neue.
- * @param {any} m Betrieb oder null
+ * Die Preisversion eines Vertrags (W14 M-2). Serverfelder des Betriebs: `preisversion` (gilt heute) und
+ * `preisversionZustimmungen` (Liste der Wechsel { von, datum, von_version, zu_version }). Ein Betrieb ohne gültige
+ * Version stammt aus der Zeit vor dem 03.12.2026: die alte — nie rückwirkend die neue. Kein Betrieb (Angebot): die
+ * aktuelle.
+ *
+ * Mit `monat` (JJJJ-MM): die Version, die in diesem Monat galt. Ein Wechsel wirkt ab dem Monat NACH dem Datum der
+ * Zustimmung; frühere und bereits abgerechnete Monate behalten ihre Version.
+ * @param {any} m Betrieb oder null @param {string} [monat]
  */
-export function preisversionFuer(m) {
+export function preisversionFuer(m, monat) {
   if (!m || typeof m !== "object") return AKTUELLE_PREISVERSION;
-  return typeof m.preisversion === "string" && Object.hasOwn(PREISVERSIONEN, m.preisversion) ? m.preisversion : ALTE_PREISVERSION;
+  const heute = versionGueltig(m.preisversion) ? m.preisversion : ALTE_PREISVERSION;
+  if (typeof monat !== "string" || !MONAT.test(monat)) return heute;
+  const wechsel = (Array.isArray(m.preisversionZustimmungen) ? m.preisversionZustimmungen : []).filter(zustimmungGueltig)
+    .sort((x, y) => x.datum.localeCompare(y.datum));
+  if (!wechsel.length) return heute;
+  let v = wechsel[0].von_version;
+  for (const z of wechsel) if (z.datum.slice(0, 7) < monat) v = z.zu_version;
+  return v;
 }
 
 /**
- * Wechsel eines Bestands auf die aktuelle Preisversion — nur mit ausdrücklicher Zustimmung (wer, wann), nachvollziehbar
- * im Bestand (Koordinator 03.12.2026). Gibt einen neuen Betrieb zurück, ändert nichts in place.
- * @param {any} m Betrieb @param {{ von: string, datum: string } | null} zustimmung
+ * Wechsel eines Bestands auf die aktuelle Preisversion — nur mit ausdrücklicher Zustimmung (wer), Datum vom Server.
+ * Gibt nur die beiden Serverfelder zurück; geschrieben werden sie ausschließlich über den eigenen Weg
+ * (POST /api/preisversion, nur Betreiber), nie über PUT, Teilweg, Wiederherstellen oder Import.
+ * @param {any} m gespeicherter Betrieb @param {string} von wer zugestimmt hat @param {string} heute Servertag
  */
-export function versionWechseln(m, zustimmung) {
-  const von = zustimmung && typeof zustimmung.von === "string" ? zustimmung.von.trim() : "";
-  if (!von || von.length > 200) return { ok: false, grund: "Es fehlt, wer dem Wechsel der Preisversion zugestimmt hat." };
-  if (!TAG.test(String(zustimmung.datum))) return { ok: false, grund: "Es fehlt das Datum der Zustimmung." };
+export function versionWechseln(m, von, heute) {
+  const wer = typeof von === "string" ? von.trim() : "";
+  if (!wer || wer.length > 200) return { ok: false, grund: "Es fehlt, wer dem Wechsel der Preisversion zugestimmt hat." };
+  if (!datumGueltig(heute)) return { ok: false, grund: "Ungültiges Datum." };
   const alt = preisversionFuer(m);
-  return { ok: true, mandant: { ...m, preisversion: AKTUELLE_PREISVERSION,
-    preisversionZustimmung: { von, datum: zustimmung.datum, von_version: alt, zu_version: AKTUELLE_PREISVERSION } } };
+  if (alt === AKTUELLE_PREISVERSION) return { ok: false, grund: "Der Vertrag hat schon die aktuelle Preisversion." };
+  const liste = (m && Array.isArray(m.preisversionZustimmungen) ? m.preisversionZustimmungen : []).filter(zustimmungGueltig);
+  return { ok: true, felder: { preisversion: AKTUELLE_PREISVERSION,
+    preisversionZustimmungen: [...liste, { von: wer, datum: heute, von_version: alt, zu_version: AKTUELLE_PREISVERSION }] } };
 }
 
-export const tarifVon =(v, id) => v.tarife.find((t) => t.id === id) || null;
+/** Die beiden Serverfelder der Preisversion. */
+export const PREISVERSION_FELDER = Object.freeze(["preisversion", "preisversionZustimmungen"]);
+
+/** PUT, Teilweg, Wiederherstellen: beide Felder aus dem gespeicherten Stand (fehlen sie dort, fehlen sie). */
+export function preisfelderAusGespeichert(altM, neuM) {
+  if (!neuM || typeof neuM !== "object" || Array.isArray(neuM)) return neuM;
+  const aus = { ...neuM };
+  for (const f of PREISVERSION_FELDER) {
+    if (altM && typeof altM === "object" && Object.hasOwn(altM, f) && altM[f] !== undefined) aus[f] = altM[f]; else delete aus[f];
+  }
+  return aus;
+}
+
+/** Neuer Betrieb (Anlage, neuer Raum, Import): die aktuelle Version, keine Wechsel — was der Client schickt, zählt nicht. */
+export function preisfelderNeu(m) {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return m;
+  return { ...m, preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] };
+}
+
+export const tarifVon = (v, id) => v.tarife.find((t) => t.id === id) || null;
 
 /** Zuschlag eines zusätzlichen Standorts nach seiner Größe. */
 export function standortZuschlagFuer(v, personen) {
@@ -129,7 +182,6 @@ const monatePlus = (tag, n) => {
   const z = j * 12 + (mo - 1) + n;
   return `${Math.floor(z / 12)}-${String((z % 12) + 1).padStart(2, "0")}-${tag.slice(8, 10)}`;
 };
-const TAG = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Der Monatspreis (netto) aus einer Preisversion.
@@ -164,7 +216,8 @@ export function preisRechnen(versionId, e) {
   /* Pakete: in einem anderen gebuchten Paket enthalten → 0; ohne Abrechnungsgrund → nicht berechnet, belegt keinen
      Inklusivplatz; sonst nach Preis absteigend, die ersten `paketeInklusive` (Vorgabe: das teuerste, auf Wunsch ein
      anderes gebuchtes) inklusive. */
-  const enthaltenIn = (id) => gebucht.find((g) => g !== id && (v.paketEnthaelt[g] || []).includes(id)) || null;
+  /* W14 L-1: enthalten nur in einem Paket, das selbst berechnet wird. */
+  const enthaltenIn = (id) => gebucht.find((g) => g !== id && berechenbar(g) && (v.paketEnthaelt[g] || []).includes(id)) || null;
   const zaehlend = gebucht.filter((id) => !enthaltenIn(id) && berechenbar(id)).sort((a, b) => v.pakete[b] - v.pakete[a] || a.localeCompare(b));
   const wunsch = e.inklusivPaket && zaehlend.includes(e.inklusivPaket) ? e.inklusivPaket : null;
   const reihe = wunsch ? [wunsch, ...zaehlend.filter((x) => x !== wunsch)] : zaehlend;
@@ -182,8 +235,9 @@ export function preisRechnen(versionId, e) {
   if (e.zahlweise === "jahr" && v.rabatte.jahresvorauszahlungProzent) kandidaten.push({ art: "jahresvorauszahlung", prozent: v.rabatte.jahresvorauszahlungProzent });
   const pr = e.pilotrabatt;
   if (v.rabatte.pilot && pr && TAG.test(String(pr.seit)) && pilotrabattZulaessig(pr.nummer, v)) {
-    const stichtag = TAG.test(String(e.stichtag)) ? e.stichtag : pr.seit;
-    if (stichtag >= pr.seit && stichtag < monatePlus(pr.seit, v.rabatte.pilot.monate)) kandidaten.push({ art: "pilot", prozent: v.rabatte.pilot.prozent, bis: monatePlus(pr.seit, v.rabatte.pilot.monate) });
+    /* W14 M-1: ohne gültigen Stichtag kein Pilotrabatt — sonst gälte er lebenslang. */
+    const stichtag = datumGueltig(e.stichtag) ? e.stichtag : null;
+    if (stichtag && stichtag >= pr.seit && stichtag < monatePlus(pr.seit, v.rabatte.pilot.monate)) kandidaten.push({ art: "pilot", prozent: v.rabatte.pilot.prozent, bis: monatePlus(pr.seit, v.rabatte.pilot.monate) });
   }
   kandidaten.sort((a, b) => b.prozent - a.prozent);
   const gilt = v.rabatte.gilt || [];
@@ -210,17 +264,28 @@ export function preisstufe(zustand) {
 }
 
 /**
- * Ableitung für die Website (W4): nur Daten, JSON-fest, aus der aktuellen Version. `zustand` (Paketzustand je Paket)
- * reicht der Aufrufer herein, damit diese Datei ohne Registry auskommt; Vorgabe: Zustand 3 für alle (Stand 03.12.2026).
- * @param {(paketId: string) => number} [zustand]
+ * Ableitung für die Website (W4): nur Daten, JSON-fest, aus der aktuellen Version; jeder Block trägt seine Stufe (W14 L-3).
+ * Grundtarife und alles Übrige bleiben „geplant", bis der Betreiber die Vertrags- und AGB-Texte freigibt
+ * (`freigabe.grundtarife`); Intelligence und das Credit-Zusatzpaket sind „geplant". Pakete: Stufe aus dem Paketzustand.
+ * Interne Größen gehen nicht hinaus: API-Budget, Rabattauslegung (gilt), Zahl der Pilotplätze.
+ * @param {{ grundtarife?: string }} [freigabe] @param {(paketId: string) => number} [zustand] Vorgabe: Zustand 3 (Stand 03.12.)
  */
-export function websitePreise(zustand = () => 3) {
+export function websitePreise(freigabe = {}, zustand = () => 3) {
   const v = preisversion(AKTUELLE_PREISVERSION);
+  const stufe = PREISSTUFEN.includes(freigabe.grundtarife) ? freigabe.grundtarife : "geplant";
+  const block = (inhalt) => ({ stufe, ...inhalt });
   return JSON.parse(JSON.stringify({
     version: v.id, gueltigAb: v.gueltigAb,
-    tarife: v.tarife,
-    pakete: Object.entries(v.pakete).map(([id, preis]) => ({ id, preis, enthaelt: v.paketEnthaelt[id] || [], stufe: preisstufe(zustand(id)) })),
-    zusatzPlaner: v.zusatzPlaner, standortStaffel: v.standortStaffel, individuellAb: v.individuellAb,
-    intelligence: v.intelligence, rabatte: v.rabatte, einrichtung: v.einrichtung, testbetrieb: v.testbetrieb,
+    tarife: block({ liste: v.tarife }),
+    pakete: { liste: Object.entries(v.pakete).map(([id, preis]) => ({ id, preis, enthaelt: v.paketEnthaelt[id] || [], stufe: preisstufe(zustand(id)) })) },
+    zusatzPlaner: block({ preis: v.zusatzPlaner }),
+    standortStaffel: block({ liste: v.standortStaffel }),
+    individuellAb: block({ ...v.individuellAb }),
+    intelligence: { stufe: "geplant", liste: v.intelligence.map((t) => ({ id: t.id, name: t.name, preis: t.preis, credits: t.credits })) },
+    creditZusatzpaket: { stufe: "geplant", ...v.creditZusatzpaket },
+    rabatte: block({ jahresvorauszahlungProzent: v.rabatte.jahresvorauszahlungProzent,
+      pilot: v.rabatte.pilot ? { prozent: v.rabatte.pilot.prozent, monate: v.rabatte.pilot.monate } : null, kumulierbar: v.rabatte.kumulierbar }),
+    einrichtung: block({ ...v.einrichtung }),
+    testbetrieb: block({ ...v.testbetrieb }),
   }));
 }
