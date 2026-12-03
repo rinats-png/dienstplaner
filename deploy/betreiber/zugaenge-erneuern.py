@@ -391,14 +391,19 @@ def schritt7():
         anfrage("POST", "/api/abmelden", {}, {"authorization": "Bearer " + token})
 
 
+def ist_betreibercode(z):
+    """Aktiver Betreibercode – kein Demozugang (der Raum kann ein Demoraum wie demo-schau sein, dessen Demozugänge
+    bleiben unberührt, auch einer mit der Rolle betreiber)."""
+    return z.get("rolle") == "betreiber" and not z.get("demo") and not z.get("gesperrt")
+
+
 def weitere_betreiber_sperren(token):
     """Weitere aktive Betreibercodes im Raum (etwa ein bei einem Abbruch verlorener neuer Code) – nie der eigene."""
     raum = raum_fragen()
     st, d = anfrage("GET", "/api/zugaenge-uebersicht?bestand=" + raum, None, {"authorization": "Bearer " + token})
     if st != 200:
         raise Abbruch("Übersicht nicht abrufbar – " + fehlertext(st, d))
-    weitere = [z for z in d.get("zugaenge", []) if z.get("rolle") == "betreiber"
-               and not z.get("gesperrt") and not z.get("eigen")]
+    weitere = [z for z in d.get("zugaenge", []) if ist_betreibercode(z) and not z.get("eigen")]
     if not weitere:
         return
     absatz(f"Weitere aktive Betreibercodes in „{raum}“:")
@@ -425,7 +430,7 @@ def schritt8():
     st, d = verwaltung("GET", "/einrichten/uebersicht?bestand=" + raum, vn, nachweis=nachweis_neu())
     if st != 200:
         raise Abbruch("Übersicht nicht abrufbar – " + fehlertext(st, d))
-    betr = [z for z in d.get("zugaenge", []) if z.get("rolle") == "betreiber" and not z.get("gesperrt")]
+    betr = [z for z in d.get("zugaenge", []) if ist_betreibercode(z)]
     st, s = anmelden({"zugangscode": bn, "zweifaktorAktion": "stand"})
     ok_b = len(betr) == 1 and st == 200 and bool(s.get("aktiv"))
     linie()
