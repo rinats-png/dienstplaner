@@ -42,6 +42,8 @@ import { PAKET_MERKMALE, PAKET_FREIGABEN, PAKET_ZUSTAENDE, merkmalNutzbar, merkm
 import { PAKETE_ROH, PAKETE, paketVon, mitModulstand, inVorbereitungModule } from "../server/lib/paketliste.mjs";
 import { preisversion, AKTUELLE_PREISVERSION, websitePreise, FREIGABE_STAND } from "../server/lib/preise.mjs";
 import { paketZeilen, tarifLeistungen, leistungsZeile } from "../server/lib/leistungen.mjs";
+/* Laufzeit des Testbetriebs für die Oberfläche — dieselbe Quelle, die der Server durchsetzt. */
+export { TESTTAGE } from "../server/lib/testbetrieb.mjs";
 export { PAKETE, paketVon, inVorbereitungModule };
 
 /* Interne Vorgaben (WP-I4, E-21): aktive Vorgaben je Stufe — Basis 5, Business 25, Enterprise unbegrenzt (server/lib/vorgaben.mjs). */

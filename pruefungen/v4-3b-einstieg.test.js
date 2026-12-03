@@ -167,11 +167,14 @@ const ATTRIBUTE_BASIS = {
    Pin-Neubasierung 2026-12-03 (W12, Koordinator: App und Website widersprechen sich nicht, CP-717-C2): der App-Rechner gibt
    vor der Rechtsfreigabe von Vertrag und AGB keine Zusagen mehr (Gratis-Zugänge, Kündigungsfrist, Einrichtungsgebühr,
    Export, Testzeit) — nur Wortlaut in vorhandenen Texten, keine Form-/Farbwerte, Inline-Stile und Attributliste
-   unverändert. Prüfung des Inhalts: pruefungen/app-rechner-zusagen.test.js. */
+   unverändert. Prüfung des Inhalts: pruefungen/app-rechner-zusagen.test.js.
+   Pin-Neubasierung 2026-12-03 (W12, Koordinator: Testzeitraum aus der Quelle, die der Server durchsetzt): Selbststart und
+   Einstieg zeigen {TESTTAGE} (server/lib/testbetrieb.mjs über stufen.js) statt des Literals 30; Import um einen Namen
+   erweitert. Nur Text, Inline-Stile und Attributliste unverändert. Prüfung: pruefungen/app-rechner-zusagen.test.js. */
 const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "2cd7505ee231774d6cdeb592db7bbce929b224b68c20bda0fdffd57cafb82a09",
   "src/verlustweg.jsx": "fabef78a86a59ff2ea265a26c3fc5c761f48fd20aa358c00ca24a04e56982dc4",
-  "src/main.jsx": "91c254d9b18fdedd363630f0abd25857feae566e462b55c6c372ad32a5627192",
+  "src/main.jsx": "6dbcb4bc01bef80ae89f67b294c7c23ff346b84ed418e961750890c68d7afb14",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
 };
 

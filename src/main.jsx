@@ -11,7 +11,7 @@ import { ANWENDUNG_URL } from "./kontakt.js";
 import Ringregler from "./ringregler.jsx";
 import { Icon } from "./gestalt/icons.jsx";
 import { STUFEN, paketeAngebot, buchbareAuswahl, preisFuer, passendeStufe, branchenpaketeHinweis, leistungenAnzeige,
-  oeffentlicherPreishinweis } from "./stufen.js";
+  oeffentlicherPreishinweis, TESTTAGE } from "./stufen.js";
 import { STANDORT_BAENDER } from "./standorte.js";
 import { ZweifaktorFeld, ZugangZweifaktor, anmeldeFaktorLage } from "./betreiber-2fa.jsx";
 import { CODEFELD } from "./lib/eingabefelder.js";
@@ -612,7 +612,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
           {laeuft ? "Wird angelegt …" : "Betrieb anlegen"}</button>
 
         <div style={{ fontSize: 12, color: C.dim, textAlign: "center", lineHeight: 1.5 }}>
-          Kostenlos · Keine Zahlungsdaten · 30 Tage Testzeitraum
+          Kostenlos · Keine Zahlungsdaten · {TESTTAGE} Tage Testzeitraum
         </div>
       </div>
 
@@ -785,7 +785,7 @@ function Einstieg() {
                   fontFamily: "inherit", cursor: "pointer" }}>
                 Selbst starten</button>
               <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginTop: 11 }}>
-                Kostenlos · 30 Tage Testzeitraum
+                Kostenlos · {TESTTAGE} Tage Testzeitraum
               </div>
               <button onClick={() => setPreise(true)}
                 style={{ display: "flex", alignItems: "center", gap: 6, margin: "14px auto 0", border: "none",

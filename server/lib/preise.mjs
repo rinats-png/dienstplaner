@@ -14,6 +14,7 @@
 
 import { tarifLeistungen, leistungFuerWebsite } from "./leistungen.mjs";
 import { paketZustand } from "./paketstand.mjs";
+import { TESTTAGE } from "./testbetrieb.mjs";
 
 const tief = (o) => {
   if (o && typeof o === "object") { for (const v of Object.values(o)) tief(v); Object.freeze(o); }
@@ -79,7 +80,7 @@ export const PREISVERSIONEN = tief({
     rabatte: { jahresvorauszahlungProzent: 10, pilot: { prozent: 20, monate: 12, hoechstKunden: 10 }, kumulierbar: false,
       gilt: ["grund", "planer", "standort", "paket"] },
     einrichtung: { selbst: 0, persoenlichAb: 199, migration: "nach Angebot" },
-    testbetrieb: { tage: 30, zahlungsdaten: false, automatischeVerlaengerung: false, kosten: 0 },
+    testbetrieb: { tage: TESTTAGE, zahlungsdaten: false, automatischeVerlaengerung: false, kosten: 0 },
   },
 });
 

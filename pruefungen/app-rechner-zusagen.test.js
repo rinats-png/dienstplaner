@@ -33,6 +33,21 @@ describe("App-Rechner: keine Zusagen vor der Rechtsfreigabe (CP-717-C2)", () => 
     expect(zusagen(t)).toEqual([]);
     expect(flach(t)).toContain("Vertragsbedingungen nach Vereinbarung");
   });
+  it("Testzeitraum in Selbststart und Einstieg: dieselbe Quelle, die der Server durchsetzt — kein zweites Literal", async () => {
+    const { TESTTAGE } = await import("../server/lib/testbetrieb.mjs");
+    const auf = await import("../server/lib/aufraeumen.mjs");
+    const { testbetriebRegeln } = await import("../server/lib/preise.mjs");
+    const stufen = await import("../src/stufen.js");
+    expect(auf.TESTTAGE).toBe(TESTTAGE);
+    expect(testbetriebRegeln().tage).toBe(TESTTAGE);
+    expect(stufen.TESTTAGE).toBe(TESTTAGE);
+    const prov = readFileSync(new URL("../server/lib/provisionierung.mjs", import.meta.url), "utf8");
+    expect(prov).toMatch(/import \{ TESTTAGE \} from "\.\/aufraeumen\.mjs";/);
+    expect(prov).toMatch(/laeuftAb = new Date\(start\.getTime\(\) \+ TESTTAGE \* TAG_MS\)/);
+    expect(MAIN.split("{TESTTAGE} Tage Testzeitraum").length - 1).toBe(2);
+    expect(MAIN).not.toMatch(/\b\d+ Tage Testzeitraum/);
+    expect(readFileSync(new URL("../server/lib/aufraeumen.mjs", import.meta.url), "utf8")).not.toMatch(/TESTTAGE\s*=\s*\d/);
+  });
   it("Mutationsprobe: jede frühere Zusage fiele auf", () => {
     const alt = ["Wer geplant wird, kostet nichts", "sind unbegrenzt und kostenfrei", "monatlich kündbar", "Keine Einrichtungsgebühr",
       "Datenmitnahme jederzeit", "30 Tage testen", "Der Betriebsrat zahlt nichts", "Kostenlos · Keine Zahlungsdaten", "ohne Gebühr, ohne Kündigungsfrist"];
