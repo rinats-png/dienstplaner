@@ -50,11 +50,11 @@ html[data-v4-app] .karte, html[data-v4-app] .karte-hover, html[data-v4-app] .kar
 /* Auswahlleisten und Behälter im Inhalt: nicht breiter als die Spalte (Personal, 320 px) */
 html[data-v4-app] .noprint, html[data-v4-app] .seg{min-width:0; max-width:100%; box-sizing:border-box;}
 
-/* Karten: opake Fläche, Rand 1px, großer Radius, V4-Schatten */
+/* Karten: opake Fläche, Rand 1px, Kachelradius (24 px, Designreferenz), V4-Schatten */
 html[data-v4-app] .karte{background:var(--v4-flaeche); border:1px solid var(--v4-line);
-  border-radius:var(--v4-r-gross); box-shadow:var(--v4-schatten);}
+  border-radius:var(--v4-r-kachel); box-shadow:var(--v4-schatten);}
 html[data-v4-app] .karte-still{background:var(--v4-flaeche-still); border-color:var(--v4-line-soft);
-  border-radius:var(--v4-r-gross);}
+  border-radius:var(--v4-r-kachel);}
 
 /* Knöpfe: Primär trägt aufAkzent auf accent (dunkle Schrift auf Mint im Dunkeln, helle im Hellen) */
 html[data-v4-app] .btn{min-height:var(--v4-ziel); border-radius:var(--v4-r-pille); transition:background var(--v4-kurz) var(--v4-kurve), border-color var(--v4-kurz) var(--v4-kurve);}

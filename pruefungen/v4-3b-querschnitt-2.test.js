@@ -30,6 +30,7 @@
 
    Keine Uhr im Prüfwert, kein Netz.
    ========================================================================== */
+import { ohneSchriftNachtrag } from "./v4-schrift-nachtrag.js";   // V4-Tokens Version 2: Instrument Sans (Kommentar dort)
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -197,7 +198,7 @@ function ohneAppPin(datei, text) {
 function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = lies(datei)) {
   const stellen = tabelle[datei] || [];
   let i = 0, ersetzt = 0;
-  const aus = ohneAppPin(datei, text).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const aus = ohneSchriftNachtrag(ohneAppPin(datei, text)).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     if (!stellen.length) return m;
     const st = stellen[i++];
     if (!(st && st.stufe === stufe)) return m;   // Fehler fällt über die Prüfsumme auf
@@ -423,12 +424,14 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
       }
     }
     /* Beobachtung (V4-3d): Der gewählte Treffer ist dunkel kaum abgesetzt (1,00:1 gegen die Fläche); er bleibt über
-       Schriftgewicht und Zeichen ↵ erkennbar. */
-    expect(Number(kontrastVon(mische("rgba(43,44,37,.07)", P.dunkel.flaeche), P.dunkel.flaeche).toFixed(2))).toBe(1);
-    /* Schrift auf der Dienstfarbe beim Ziehen: aufAkzent und flaeche sind gegen mindestens eine Farbe in jedem Thema
-       schwächer als #fff. */
-    for (const t of THEMEN) for (const k of ["aufAkzent", "flaeche"]) {
-      expect(PALETTE.some((c) => kontrastVon(P[t][k], c) < kontrastVon("#ffffff", c)), `${t}: ${k}`).toBe(true);
+       Schriftgewicht und Zeichen ↵ erkennbar. V4-Tokens Version 2 (Designreferenz): 1,01:1 (Version 1: 1,00:1). */
+    expect(Number(kontrastVon(mische("rgba(43,44,37,.07)", P.dunkel.flaeche), P.dunkel.flaeche).toFixed(2))).toBe(1.01);
+    /* Schrift auf der Dienstfarbe beim Ziehen: aufAkzent und flaeche sind dunkel gegen mindestens eine Farbe schwächer
+       als #fff. V4-Tokens Version 2: hell sind beide reines Weiß (#ffffff), also gleich stark — ein Ersatz wäre dort
+       zulässig (Folgepunkt; die festgeschriebene Ausnahme bleibt unverändert). */
+    for (const k of ["aufAkzent", "flaeche"]) {
+      expect(PALETTE.some((c) => kontrastVon(P.dunkel[k], c) < kontrastVon("#ffffff", c)), `dunkel: ${k}`).toBe(true);
+      expect(P.hell[k], `hell: ${k}`).toBe("#ffffff");
     }
   });
 

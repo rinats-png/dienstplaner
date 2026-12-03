@@ -69,12 +69,13 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Ruhezeit-Befund und Rufstunden der Selbsttest-Kopie nehmen nur noch Form „ruf“ aus bzw. zählen nur sie (zwei
  *  Zeilen ersetzt, wie ruhezeitAusgenommen in server/lib/regelwerk.mjs und fachlogik.js; Zeilenzahl unverändert,
  *  zeilenMehr -18 bleibt); Prüfsumme a2508984… → 2787a399….
- *  Fünfte bewusste Abweichung (W3, 2026-12-03, offener Punkt 5 der Belegfahrt): die Kopie des Schnellsuche-Befehls
- *  „Prüfung öffnen“ zielt auf die Ansicht „pruef“ statt auf das nicht vorhandene „pruefung“ (wie src/lib/fachlogik.js seit
- *  58ccdec5; ein Wort in einer Zeile, Zeilenzahl unverändert, zeilenMehr -18 bleibt); Prüfsumme 2787a399… → 264924df….
+ *  Fünfte bewusste Abweichung, zwei Teile: (a) W3 2026-12-03: die Kopie des Schnellsuche-Befehls „Prüfung öffnen“ zielt auf
+ *  „pruef“ statt „pruefung“ (ein Wort); (b) V4-Tokens Version 2 (Designreferenz 2026-12-03): drei Farbzusicherungen folgen der
+ *  neuen Palette (Grundfläche #d9e4e8; Kartenrand gegen die Kartenfläche; Hover-Akzent dunkler, geprüft Unterscheidbarkeit und
+ *  Schrift >= 4,5:1). Zeilenzahl unverändert, zeilenMehr -18 bleibt; Prüfsumme 2787a399… → 43f3bde6… (beide Teile zusammen).
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "264924df446c2a6b03b26e1dae49683314b971d8f4f7cc75828b18a04956e6ac", zeilenMehr: -18 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "43f3bde6c2e5dcd45eae9efcf97584bbb84fbb2981305a074f1a810f7a466c48", zeilenMehr: -18 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */
@@ -335,7 +336,8 @@ describe("V4-3b Selbsttest: Farbliterale (Messgrenze/Referenzpalette, keine Umst
     /* Die Prüfaussagen nennen ausdrücklich Weiß, Schwarz und die Soll-Grundfläche: eben diese Werte werden geprüft. */
     const sel = deklaration(lies(PRUEF), "selbsttest");
     expect(sel).toContain('ok("Weisser Text auf Akzentflaeche", true, kon("#FFFFFF", C.accent) >= 4.5);');
-    expect(sel).toContain('ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#f0f3ed", C_HELL.bg);');
+    /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Soll-Grundfläche #d9e4e8 (vorher #f0f3ed), Fünfte Abweichung oben. */
+    expect(sel).toContain('ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#d9e4e8", C_HELL.bg);');
   });
 });
 

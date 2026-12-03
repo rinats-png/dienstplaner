@@ -20,6 +20,7 @@
 
    Keine Uhr im Prüfwert, kein Netz.
    ========================================================================== */
+import { ohneSchriftNachtrag } from "./v4-schrift-nachtrag.js";   // V4-Tokens Version 2: Instrument Sans (Kommentar dort)
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -166,7 +167,7 @@ const RE_STUFE = /borderTopRightRadius: "var\(--v4-r-([a-z]+)\)", borderBottomRi
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  let text = lies(datei).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(lies(datei)).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
@@ -315,28 +316,36 @@ describe("V4-3b Einstieg: Messung", () => {
   });
 });
 
+/* Festgeschriebene Messwerte [vorher, nachher] mit den V4-Tokens Version 2 (Designreferenz 2026-12-03). */
+const UEBERLAGERUNG_PIN = { hell: [2.926, 3.108], dunkel: [1.097, 1.183] };
+const SCHATTEN_PIN = { blatt: { hell: [1.899, 1.949], dunkel: [1.097, 1.176] }, hoch: { hell: [1.652, 1.711], dunkel: [1.095, 1.143] } };
 describe("V4-3b Einstieg: Farbe (Kontrast hell und dunkel nicht schlechter)", () => {
+  /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Flächen und Schatten der Referenz ändern die Messwerte; die
+     Anforderung bleibt (Token mindestens so kräftig wie das alte Literal, gemessen auf der heutigen Palette) und die
+     Werte sind neu festgeschrieben. Version 1: Überlagerung hell 2,572/2,734, dunkel 1,268/1,403; blatt hell
+     1,631/1,688, dunkel 1,247/1,396; hoch hell 1,426/1,477, dunkel 1,244/1,323. */
+  const r3 = (x) => Math.round(x * 1000) / 1000;
   it("Überlagerung des Rechtsfensters: V4_UEBERLAGERUNG hebt die Kante der Fensterfläche hell und dunkel", () => {
-    for (const [thema, vorher, nachher] of [["hell", 2.572, 2.734], ["dunkel", 1.268, 1.403]]) {
-      expect(kanteGegen(thema, "rgba(7,19,23,.36)"), `${thema} vorher`).toBeCloseTo(vorher, 3);
-      expect(kanteGegen(thema, V4_UEBERLAGERUNG[thema]), `${thema} nachher`).toBeCloseTo(nachher, 3);
-      expect(nachher).toBeGreaterThan(vorher);
+    const werte = {};
+    for (const thema of ["hell", "dunkel"]) {
+      const vorher = kanteGegen(thema, "rgba(7,19,23,.36)"), nachher = kanteGegen(thema, V4_UEBERLAGERUNG[thema]);
+      expect(nachher, thema).toBeGreaterThan(vorher);
+      werte[thema] = [r3(vorher), r3(nachher)];
     }
+    expect(werte).toEqual(UEBERLAGERUNG_PIN);
   });
 
   it("Schatten des Rechtsfensters (E5) und Hover der Rollenwahl (E3): kräftigste Schicht hell und dunkel nicht schwächer", () => {
-    const faelle = [
-      ["blatt", "rgba(7,19,23,.18)", { hell: [1.631, 1.688], dunkel: [1.247, 1.396] }],
-      ["hoch", "rgba(16,16,24,.12)", { hell: [1.426, 1.477], dunkel: [1.244, 1.323] }],
-    ];
-    for (const [ebene, alt, werte] of faelle) {
+    const werte = {};
+    for (const [ebene, alt] of [["blatt", "rgba(7,19,23,.18)"], ["hoch", "rgba(16,16,24,.12)"]]) {
+      werte[ebene] = {};
       for (const thema of ["hell", "dunkel"]) {
-        const [vorher, nachher] = werte[thema];
-        expect(kanteGegen(thema, alt), `${ebene} ${thema} vorher`).toBeCloseTo(vorher, 3);
-        expect(kanteGegen(thema, kraeftigste(V4_SCHATTEN[thema][ebene])), `${ebene} ${thema} nachher`).toBeCloseTo(nachher, 3);
-        expect(nachher).toBeGreaterThanOrEqual(vorher);
+        const vorher = kanteGegen(thema, alt), nachher = kanteGegen(thema, kraeftigste(V4_SCHATTEN[thema][ebene]));
+        expect(nachher, `${ebene} ${thema}`).toBeGreaterThanOrEqual(vorher);
+        werte[ebene][thema] = [r3(vorher), r3(nachher)];
       }
     }
+    expect(werte).toEqual(SCHATTEN_PIN);
   });
 
   it("Farbliterale: rechtstexte.jsx und anmeldung.jsx ohne rgba(…); nur die Ausnahmen bleiben", () => {

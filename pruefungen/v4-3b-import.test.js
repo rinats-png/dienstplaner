@@ -197,8 +197,10 @@ describe("V4-3b Import: Farbe", () => {
     }
     /* Der Punkt gegen die Kartenfläche war und bleibt eine leichte Tönung (kein 1.4.11-Fall: Bedeutung tragen Haken
        und Lesetext „ja“). */
-    expect(werte).toEqual({ hell: { vorher: 5.273, jetzt: 5.432, punktVorher: 1.225, punktJetzt: 1.189 },
-      dunkel: { vorher: 7.828, jetzt: 8.343, punktVorher: 1.106, punktJetzt: 1.037 } });
+    /* V4-Tokens Version 2 (Designreferenz): neu festgeschrieben; Version 1 hell 5,273/5,432/1,225/1,189,
+       dunkel 7,828/8,343/1,106/1,037. */
+    expect(werte).toEqual({ hell: { vorher: 5.345, jetzt: 5.499, punktVorher: 1.225, punktJetzt: 1.191 },
+      dunkel: { vorher: 8.829, jetzt: 9.263, punktVorher: 1.119, punktJetzt: 1.067 } });
   });
 
   it("Ausnahmen: kein Token mit Fehlertönung hält den Kontrast; zulässig wären nur neutrale Flächen", () => {
@@ -207,12 +209,11 @@ describe("V4-3b Import: Farbe", () => {
     for (const x of AUSNAHMEN) {
       const zulaessig = deckend.filter((k) => [H, D].every((p) =>
         kontrastVon(p.danger, p[k]) >= kontrastVon(p.danger, altMisch(x.rgb, x.a, p.flaeche))));
-      /* bg/flaeche/aufAkzent sind die neutralen Grundflächen: Fehlertönung weg = Neugestaltung. */
-      expect(zulaessig, x.wo).toEqual(["bg", "flaeche", "aufAkzent"]);
-      /* C.dangerLight (der naheliegende Token) senkt hell den Kontrast; dunkel stiege er. */
-      const vorherHell = kontrastVon(H.danger, altMisch(x.rgb, x.a, H.flaeche));
-      expect(kontrastVon(H.danger, H.dangerLight), x.wo).toBeLessThan(vorherHell);
-      expect(kontrastVon(D.danger, D.dangerLight), x.wo).toBeGreaterThan(kontrastVon(D.danger, altMisch(x.rgb, x.a, D.flaeche)));
+      /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Mit den Referenztönen hält C.dangerLight (der naheliegende
+         Token) beim Prüfpunkt „nein“ den Kontrast jetzt in beiden Themes; bg (Referenzgrund, kräftiger) nicht mehr. Die Ausnahme in der Datei
+         bleibt unverändert (keine Umgestaltung festgeschriebener Ansichten in dieser Änderung); ihr Ersatz durch
+         C.dangerLight ist ab Version 2 zulässig (Folgepunkt). Version 1: ["bg", "flaeche", "aufAkzent"]. */
+      expect(zulaessig, x.wo).toEqual(x.wo.startsWith("Prüfpunkt „nein“") ? ["flaeche", "aufAkzent", "dangerLight"] : ["flaeche", "aufAkzent"]);
     }
   });
 });

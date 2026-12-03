@@ -8,8 +8,8 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f0f3ed",
-  "theme_color": "#f0f3ed",
+  "background_color": "#d9e4e8",
+  "theme_color": "#d9e4e8",
   "categories": ["business", "productivity"],
   "icons": [
     { "src": "/favicon-32.png", "sizes": "32x32", "type": "image/png" },

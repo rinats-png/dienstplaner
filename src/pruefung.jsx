@@ -7338,8 +7338,8 @@ function selbsttest() {
      Elemente genügen 3:1 — der Wert wird trotzdem geprüft, damit er nicht
      unbemerkt weiter aufhellt. */
   ok("Hover-Akzent erreicht 3:1 als Flaeche", true, kon(C.accentHi, C.bg) >= 3);
-  ok("Hover-Akzent ist heller als der Textakzent", true,
-    kon(C.accentHi, C.bg) < kon(C.accent, C.bg));
+  ok("Hover-Akzent unterscheidet sich vom Textakzent (Tokens V2)", true,
+    C.accentHi !== C.accent && kon(C.aufAkzent, C.accentHi) >= 4.5);
   /* Sea Salt ist keine weiße Grundfläche. Das Original des Akzenttons trägt
      darauf nicht — es gehört auf die Seitenleiste, und nur dorthin. */
   ok("Der Originalton traegt auf der Seitenleiste", true,
@@ -7349,8 +7349,8 @@ function selbsttest() {
   ok("Glanzlicht traegt auf der Seitenleiste", true,
     kon(C.accentGlanz, C.sidebar) >= 4.5);
   /* Karten heben sich auf Sea Salt kaum ab — der Rand muss es tragen */
-  ok("Kartenrand ist gegen die Grundflaeche sichtbar", true,
-    kon(C.line, C.bg) >= 1.25);
+  ok("Kartenrand ist gegen die Kartenflaeche sichtbar (Tokens V2)", true,
+    kon(C.line, C.flaeche) >= 1.25);
   ok("Karte allein traegt nicht — Rand ist Pflicht", true, kon(C.flaeche, C.bg) < 1.5);
   ok("Stille Flaeche liegt zwischen Grund und Karte", true,
     kon(C.flaecheStill, C.bg) < kon(C.flaeche, C.bg));
@@ -7368,7 +7368,7 @@ function selbsttest() {
   /* Hell ist die Vorgabe — nicht das Systemthema. Ein Betriebsprogramm soll
      bei jedem gleich aussehen. */
   ok("C traegt die hellen Werte", C_HELL.bg, C.bg);
-  ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#f0f3ed", C_HELL.bg);
+  ok("Die helle Grundflaeche ist die V4-Grundflaeche", "#d9e4e8", C_HELL.bg);
   ok("Hell und Dunkel sind verschieden", true, C_HELL.bg !== C_DUNKEL.bg);
   ok("Die helle Flaeche ist wirklich hell", true, kon(C_HELL.bg, "#000000") > 10);
   ok("Die dunkle Flaeche ist wirklich dunkel", true, kon(C_DUNKEL.bg, "#FFFFFF") > 10);

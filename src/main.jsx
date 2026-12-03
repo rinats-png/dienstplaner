@@ -47,7 +47,7 @@ const ROLLENTEXT = {
    wie in der Anwendung; nur text und dim liegen darauf) und die Markenzeile. Die Klassen
    der Anwendung sind hier noch nicht geladen — alles läuft über Inline-Werte und C. */
 const SEITE = { minHeight: "100vh", position: "relative", isolation: "isolate", background: "var(--v4-bg)",
-  padding: "5vh 20px 8vh", fontFamily: "Inter, -apple-system, system-ui, sans-serif", color: "var(--v4-text)" };
+  padding: "5vh 20px 8vh", fontFamily: "'Instrument Sans', -apple-system, system-ui, sans-serif", color: "var(--v4-text)" };
 const VERLAUF = { position: "absolute", left: 0, right: 0, top: 0, height: 440, zIndex: -1,
   pointerEvents: "none",
   background: "radial-gradient(ellipse 46% 60% at 46% 0%, var(--v4-verlauf-a), var(--v4-verlauf-b) 48%, transparent 76%),"

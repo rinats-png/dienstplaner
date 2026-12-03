@@ -83,11 +83,13 @@ describe("V4-2: Browserfarbe (theme-color) und Manifest", () => {
     expect(m.theme_color).toBe(V4_FARBEN.hell.bg);
     expect(m.background_color).toBe(V4_FARBEN.hell.bg);
   });
-  it("index.html setzt theme-color auf die V4-Grundfarbe; die V3-Farbe ist weg", () => {
+  /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Der Grund der Referenz ist wieder #D9E4E8 (zufällig der V3-Ton).
+     Geprüft wird deshalb, dass der überholte Grund der Version 1 (#F0F3ED) nirgends stehen bleibt. */
+  it("index.html setzt theme-color auf die V4-Grundfarbe; die überholte Grundfarbe (Version 1) ist weg", () => {
     const html = lies("index.html");
     const meta = html.match(/<meta name="theme-color" content="([^"]+)"/);
     expect(meta?.[1]).toBe(V4_FARBEN.hell.bg);
-    expect(`${html}\n${lies("public/manifest.webmanifest")}`.toUpperCase()).not.toContain("#D9E4E8");
+    expect(`${html}\n${lies("public/manifest.webmanifest")}`.toUpperCase()).not.toContain("#F0F3ED");
   });
 });
 

@@ -17,7 +17,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { C_HELL } from "../src/farben.js";
 import {
   V4_FARBEN, V4_GLAS, V4_VERLAUF, V4_SCHATTEN, V4_RADIEN, V4_ABSTAND, V4_SCHRIFT,
-  V4_BREAKPOINTS, V4_FOKUS, V4_TOKENS_VERSION, v4AlsAltePalette,
+  V4_BREAKPOINTS, V4_FOKUS, V4_TOKENS_VERSION, V4_RADIUS_KACHEL, v4AlsAltePalette,
 } from "../src/v4/tokens.js";
 import { v4Stil } from "../src/v4/stil.js";
 import { v4AppStil } from "../src/v4/app-stil.js";
@@ -60,11 +60,15 @@ describe("Vollständigkeit der Tokens", () => {
 
   it("Radien, Abstände, Typografie, Breakpoints, Fokus sind vorhanden", () => {
     expect(Object.keys(V4_RADIEN)).toEqual(["klein", "mittel", "gross", "pille"]);
+    /* Version 2: Kachelradius 24 px nach der Designreferenz (2026-12-03), eigene Variable --v4-r-kachel. */
+    expect(V4_RADIUS_KACHEL).toBe("24px");
+    expect(v4Stil()).toContain("--v4-r-kachel:24px;");
     expect(Object.keys(V4_ABSTAND).length).toBeGreaterThanOrEqual(6);
-    expect(V4_SCHRIFT.familie).toContain("Inter");
+    /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Instrument Sans statt Inter, selbst gehostet (src/schrift.css). */
+    expect(V4_SCHRIFT.familie).toMatch(/^'Instrument Sans',/);
     expect(Object.values(V4_BREAKPOINTS)).toEqual([...Object.values(V4_BREAKPOINTS)].sort((a, b) => a - b));
     expect(parseInt(V4_FOKUS.ziel, 10)).toBeGreaterThanOrEqual(44);
-    expect(V4_TOKENS_VERSION).toBe(1);
+    expect(V4_TOKENS_VERSION).toBe(2);   // Version 2: Werte der Designreferenz (2026-12-03)
   });
 
   it("die alte Palette ist in beiden Themes vollständig abgebildet (keine Reste beim Umschalten)", () => {
@@ -142,7 +146,10 @@ describe("Kontrast (WCAG 2.2 AA)", () => {
     const { hell, dunkel } = V4_FARBEN;
     expect(leucht(hell.accent)).toBeLessThan(0.2);          // dunkles Petrol trägt Hellschrift
     expect(leucht(hell.aufAkzent)).toBeGreaterThan(0.9);
-    expect(leucht(dunkel.accent)).toBeGreaterThan(0.5);     // Mint trägt dunkle Schrift
+    /* Version 2: Der Referenzakzent dunkel (#3fbfbf) ist ein mittleres Türkis (Leuchtdichte 0,42 statt 0,5+ beim alten
+       Mint). Die Anforderung bleibt: er trägt dunkle Schrift, und die trägt mit >= 7:1 (statt der Leuchtdichteschwelle). */
+    expect(leucht(dunkel.accent)).toBeGreaterThan(0.4);
+    expect(verh(dunkel.aufAkzent, dunkel.accent)).toBeGreaterThanOrEqual(7);
     expect(leucht(dunkel.aufAkzent)).toBeLessThan(0.05);
   });
 });
