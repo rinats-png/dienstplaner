@@ -256,7 +256,8 @@ export function leitungsperson(profil, einheitId) {
    Bezeichnung der Rolle („… (bitte umbenennen)“), Vorname und E-Mail bleiben
    leer; die Kontaktadresse des Betriebs wird nie übernommen. Die Leitung
    benennt die Personen unter „Personal“ um oder ersetzt sie. Platzhalter
-   stehen nicht im Schichtdienst, damit kein Plan sie verplant.
+   stehen nicht im Schichtdienst, damit kein Plan sie verplant — außer den
+   Beschäftigten (Telefonansicht, siehe unten).
    -------------------------------------------------------------------------- */
 
 /** Feste Bezeichnung je Rolle — der Leitung ohne Zusatz, wie die Erstanmeldung (erstleitung.mjs, BEZEICHNUNG). */
@@ -287,7 +288,9 @@ export function selbststartPersonen(einheitId, rollen) {
     vergeben.add(p.id);
     const funktion = rolle === "leitung" ? p.funktion : SELBSTSTART_BEZEICHNUNG[rolle];
     const bereich = rolle === "subplaner" || rolle === "mitarbeiter" ? einheitId : "ALLE";
-    return { ...p, funktion, rolle, bereich };
+    /* Befund W1-L3 (Live-Prüfung 2026-12-03): Beschäftigte im Schichtdienst — nur so öffnet die Oberfläche ihnen die
+       Telefonansicht mit Reitern (App.jsx, nurMitarbeiter); wer sie anlegt, will genau diese Sicht ausprobieren. */
+    return { ...p, funktion, rolle, bereich, imSchichtdienst: rolle === "mitarbeiter" };
   });
 }
 

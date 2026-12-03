@@ -621,8 +621,10 @@ describe("Befund W1-L1: Personen hinter den Selbststart-Codes", () => {
       expect(p.email).toBe("");
       /* Die Kontaktadresse des Betriebs wird nie zur persönlichen Adresse (E-Mail-Regel, erstleitung.mjs). */
       expect(JSON.stringify(p)).not.toContain("kontakt@example.org");
-      /* Platzhalter werden nicht verplant, bis die Leitung sie übernimmt. */
-      expect(p.imSchichtdienst).toBe(false);
+      /* Platzhalter für Leitung, Planung, Schichtverantwortung und Betriebsrat stehen nicht im Schichtdienst. Die
+         Beschäftigten schon: Nur dann zeigt die Oberfläche ihnen die Telefonansicht mit Reitern (App.jsx, nurMitarbeiter)
+         — Befund W1-L3, Live-Prüfung 2026-12-03 (sonst der volle Rahmen mit Pillen und Menü). */
+      expect(p.imSchichtdienst, p.rolle).toBe(p.rolle === "mitarbeiter");
       /* Kein Einführungsassistent über der Anwendung (App.jsx: einfuehrung && !erledigt) — wie die bisherige Erstanmeldung. */
       expect(p.einfuehrung).toBeUndefined();
     }
