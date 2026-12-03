@@ -80,7 +80,7 @@ describe("POST /api/account/testbetrieb", () => {
     const r = await anfrage(P_TB, { keks: k.keks });
     expect(r.status, r.text).toBe(201);
     expect(r.daten).toMatchObject({ ok: true, name: "Pflegeheim Sonnenhof" });
-    expect(r.daten.raum).toMatch(/^t-pflegeheim-sonnenhof-[a-z0-9]{5}$/);
+    expect(r.daten.raum).toMatch(/^t-[acdefghjkmnpqrtuvwxy34679]{16}$/); /* S-7 (Betreiberentscheidung 03.12.): Raumkennungen sind zufällig und ohne Namensteil (raumkennung.mjs) */
     /* Ohne Rollenpflicht kein Ersteinrichtungscode; mit Pflicht siehe konto-testbetrieb-faktor.test.js. */
     expect(Object.keys(r.daten).sort()).toEqual(["laeuftAb", "name", "ok", "raum"]);
     expect(r.text).not.toContain(k.id);

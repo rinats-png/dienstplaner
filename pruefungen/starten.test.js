@@ -130,20 +130,19 @@ describe("Ein gültiger Selbststart", () => {
 
   it("erzeugt einen Raum mit dem heutigen Namensaufbau", async () => {
     const { daten } = await gestartet({ name: "Wach & Schutz Süd GmbH" });
-    /* t- + Namensteil + Trennstrich + fünf Zeichen aus dem verwechslungsarmen
-       Alphabet. Der Zufallsteil selbst wird nicht festgenagelt. */
-    expect(daten.raum).toMatch(/^t-wach-schutz-sued-gmbh-[acdefghjkmnpqrtuvwxy34679]{5}$/);
+    /* t- + 16 Zeichen aus dem verwechslungsarmen Alphabet, kein Namensteil (S-7 (Betreiberentscheidung 03.12.): Raumkennungen sind zufällig und ohne Namensteil (raumkennung.mjs)). */
+    expect(daten.raum).toMatch(/^t-[acdefghjkmnpqrtuvwxy34679]{16}$/);
+    expect(daten.raum).not.toMatch(/wach|schutz|sued/);
     /* Und der Raum ist danach wirklich da. */
     expect(await raumBelegt(laden(), daten.raum)).toBe(true);
   });
 
-  it("kürzt einen langen Namen im Raumnamen und fällt nie auf leer zurück", async () => {
+  it("langer Name und Name ohne verwendbare Zeichen: dieselbe Form der Kennung", async () => {
+    /* S-7 (Betreiberentscheidung 03.12.): Raumkennungen sind zufällig und ohne Namensteil (raumkennung.mjs): Der Name geht nicht mehr in die Kennung ein; Länge und Zeichen des Namens ändern ihre Form nicht. */
     const lang = await gestartet({ name: "A".repeat(80) });
-    const teil = lang.daten.raum.slice(2, -6);
-    expect(teil.length).toBeLessThanOrEqual(28);
-    /* Ein Name ohne verwendbare Zeichen ergibt „betrieb". */
+    expect(lang.daten.raum).toMatch(/^t-[acdefghjkmnpqrtuvwxy34679]{16}$/);
     const zeichen = await gestartet({ name: "!!!" });
-    expect(zeichen.daten.raum).toMatch(/^t-betrieb-[acdefghjkmnpqrtuvwxy34679]{5}$/);
+    expect(zeichen.daten.raum).toMatch(/^t-[acdefghjkmnpqrtuvwxy34679]{16}$/);
   });
 
   it("schreibt den Betrieb mit den heutigen Vertragsfeldern", async () => {

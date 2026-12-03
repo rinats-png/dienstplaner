@@ -97,6 +97,21 @@ const NACHTRAG_PILOT = {
   ],
 };
 
+/** W4 (S-7, Betreiberentscheidung 03.12.): Raumkennung zufällig vom Server statt aus dem Namen. Nur Logik und Text, kein Radius,
+ *  keine Farbe, kein neuer Inline-Stil. Die Rückrechnung nimmt genau diese Stellen wörtlich zurück (jede genau einmal); danach
+ *  muss der Text byte-gleich die Basis ergeben. Prüfung des Inhalts: pruefungen/s7-raumkennungen.test.js. */
+const NACHTRAG_S7 = {
+  datei: "src/ansichten/mandantneuanlegen.jsx",
+  stellen: [
+    ["  const [angelegt, setAngelegt] = useState(null);\n\n  const anlegen",
+      "  const [angelegt, setAngelegt] = useState(null);\n\n  const raum = name.trim().toLowerCase()\n    .replace(/ä/g, \"ae\").replace(/ö/g, \"oe\").replace(/ü/g, \"ue\").replace(/ß/g, \"ss\")\n    .replace(/[^a-z0-9]+/g, \"-\").replace(/^-|-$/g, \"\").slice(0, 40);\n\n  const anlegen"],
+    ["        zusatzRollen: extra });\n      /* Erst der Raum, dann die Zugänge. Andersherum gäbe es Codes, die\n         ins Leere führen. S-7: Die Raumkennung vergibt der Server zufällig, ohne den Namen. */\n      let zielRaum = angelegt ? angelegt.raum : null;\n      if (!angelegt) {\n        const neu = await SP.bestandAnlegen(null, { version: 5, mandanten: [m], session: null,\n          tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 }, undefined, { neu: true });\n        zielRaum = neu.bestand;\n        setAngelegt({ m, raum: zielRaum });\n      }\n      const codes",
+      "        zusatzRollen: extra });\n      const zielRaum = angelegt ? angelegt.raum : raum;\n      /* Erst der Raum, dann die Zugänge. Andersherum gäbe es Codes, die\n         ins Leere führen. */\n      if (!angelegt) {\n        await SP.bestandAnlegen(raum, { version: 5, mandanten: [m], session: null,\n          tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 });\n        setAngelegt({ m, raum });\n      }\n      const codes"],
+    ["Datenraum: <code style={{ ...NUM }}>{angelegt ? angelegt.raum : \"wird zufällig vergeben, ohne den Namen\"}</code>",
+      "Datenraum: <code style={{ ...NUM }}>{raum}</code>"],
+  ],
+};
+
 /** Heutiger Quelltext mit den alten Werten der Tabelle (und dem alten Farbliteral) zurückgesetzt. */
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
@@ -107,8 +122,8 @@ function rueckgerechnet(datei) {
     return `borderRadius: ${s.alt}`;
   });
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
-  if (datei === NACHTRAG_PILOT.datei)
-    for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
+  for (const n of [NACHTRAG_PILOT, NACHTRAG_S7]) if (datei === n.datei)
+    for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   return { text: t, ersetzt: i };
 }
 

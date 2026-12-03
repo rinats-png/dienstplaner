@@ -57,7 +57,7 @@ const betrieb = { id: `${RAUM}-m`, name: `${MARKE} Betrieb`, status: "aktiv", ei
   einheiten: [{ id: "e1", name: "WB 1" }], dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }],
   personen: [person("l", "leitung"), person("m1", "mitarbeiter"), person("m2", "mitarbeiter")],
   abweichungen: {}, einstempeln: {}, erfassung: {}, anfragen: [], nachrichten: [], protokoll: [] };
-const e = await http("/einrichten", { methode: "POST", rumpf: { verwaltung: ADMIN, name: `${MARKE} Betreiber`, bestand: RAUM, rolle: "betreiber", person: null, betrieb: 0 } });
+const e = await http("/einrichten", { methode: "POST", rumpf: { verwaltung: ADMIN, name: "Wegwerf-Betreiber", bestand: RAUM, rolle: "betreiber", person: null, betrieb: 0 } });
 const betr = (await anmelden(e.d.zugangscode)).d.token;
 const an = await http("/api/bestand-anlegen", { methode: "POST", token: betr, rumpf: { inhalt: { version: 9, stand: 1, session: null, mandanten: [betrieb] } } });
 const zu = await http("/api/zugaenge", { methode: "POST", token: betr, rumpf: { bestand: RAUM, eintraege: [

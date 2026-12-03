@@ -2102,9 +2102,11 @@ export async function zugaengeUebersicht(raum) {
   return daten;
 }
 
-export async function bestandAnlegen(bestand, inhalt, vorlage) {
+/* S-7: `{ neu: true }` lässt den Server eine zufällige Raumkennung ohne Namen vergeben; sie steht in `bestand` der
+   Antwort. */
+export async function bestandAnlegen(bestand, inhalt, vorlage, { neu = false } = {}) {
   const a = await fetch("/api/bestand-anlegen", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ bestand, inhalt, vorlage }) });
+    body: JSON.stringify(neu ? { neu: true, inhalt, vorlage } : { bestand, inhalt, vorlage }) });
   const d = await a.json();
   if (!a.ok) throw new Error(d.fehler || "Der Betrieb konnte nicht angelegt werden.");
   return d;

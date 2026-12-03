@@ -31,23 +31,20 @@ export function MandantNeuAnlegen({ db, akt, onFertig }) {
   const [faktor, setFaktor] = useState("");
   const [angelegt, setAngelegt] = useState(null);
 
-  const raum = name.trim().toLowerCase()
-    .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
-    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
-
   const anlegen = async () => {
     if (!name.trim() || laeuft) return;
     setLaeuft(true); setFehler(null);
     try {
       const m = angelegt ? angelegt.m : mandantAnlegen({ name: name.trim(), branche, anschrift, kontakt,
         zusatzRollen: extra });
-      const zielRaum = angelegt ? angelegt.raum : raum;
       /* Erst der Raum, dann die Zugänge. Andersherum gäbe es Codes, die
-         ins Leere führen. */
+         ins Leere führen. S-7: Die Raumkennung vergibt der Server zufällig, ohne den Namen. */
+      let zielRaum = angelegt ? angelegt.raum : null;
       if (!angelegt) {
-        await SP.bestandAnlegen(raum, { version: 5, mandanten: [m], session: null,
-          tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 });
-        setAngelegt({ m, raum });
+        const neu = await SP.bestandAnlegen(null, { version: 5, mandanten: [m], session: null,
+          tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 }, undefined, { neu: true });
+        zielRaum = neu.bestand;
+        setAngelegt({ m, raum: zielRaum });
       }
       const codes = await SP.zugaengeErzeugen(zielRaum,
         m.personen.map((p) => ({ rolle: p.rolle, personId: p.id, name: m.name })), faktor.trim());
@@ -121,7 +118,7 @@ export function MandantNeuAnlegen({ db, akt, onFertig }) {
 
       {name.trim() && (
         <div style={{ fontSize: 13, color: C.dim, marginTop: -8 }}>
-          Datenraum: <code style={{ ...NUM }}>{raum}</code>
+          Datenraum: <code style={{ ...NUM }}>{angelegt ? angelegt.raum : "wird zufällig vergeben, ohne den Namen"}</code>
         </div>)}
 
       <Field label="Branche" hint="Bestimmt Begriffe und verfügbare Pakete.">

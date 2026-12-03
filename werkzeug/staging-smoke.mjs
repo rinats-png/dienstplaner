@@ -176,7 +176,7 @@ const C = {};
 
 await abschnitt("Anlage der Wegwerfbetriebe", async () => {
   const e = await http("/einrichten", { methode: "POST", rumpf: { verwaltung: VERWALTUNG,
-    name: `${MARKE} Betreiber`, bestand: RAUM_A, rolle: "betreiber", person: null, betrieb: 0 } });
+    name: "Wegwerf-Betreiber", bestand: RAUM_A, rolle: "betreiber", person: null, betrieb: 0 } });
   merken(e.d.zugangscode);
   pruef("Betreiberzugang für den Wegwerfraum angelegt", e.status === 200 && !!e.d.zugangscode, `Status ${e.status}`);
   T.betr = (await anmelden(e.d.zugangscode)).token;

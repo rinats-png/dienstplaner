@@ -65,6 +65,11 @@ async function starte(name) {
 const raeume = async () => (await laden().list({ prefix: "kern:" })).blobs.map((b) => b.key).sort();
 const kontenVon = async (raum) => Object.values(await alleKonten(laden())).filter((k) => k && k.bestand === raum);
 const selbststarts = async () => (await laden().get("selbststarts", { type: "json" })) || [];
+/* S-7 (Betreiberentscheidung 03.12.): Raumkennungen sind zufällig und ohne Namensteil (raumkennung.mjs): Die Kennung trägt keinen Namen mehr; verwaiste Zugänge und Vermerke werden daher am Unterschied zu vorher
+   erkannt, nicht am Namen im Raum. Review W14 I-2: verglichen wird die Menge der Einträge, nicht nur ihre Anzahl. */
+const sMenge = async () => (await selbststarts()).map((e) => JSON.stringify(e)).sort();
+const tKonten = async () => new Set(Object.values(await alleKonten(laden())).map((k) => k && String(k.bestand)).filter((b) => /^t-/.test(b)));
+const neueTKonten = async (vorher) => [...(await tKonten())].filter((b) => !vorher.has(b));
 
 describe("Selbststart: Abbruch nach dem Anlegen des Raums", () => {
   it("ein gelungener Start bleibt (Gegenprobe), und ein fremder Raum übersteht alle Abbrüche unten", async () => {
@@ -79,37 +84,39 @@ describe("Selbststart: Abbruch nach dem Anlegen des Raums", () => {
     await laden().setJSON(FEST, { personId: "p-anders", am: "2026-01-01" });
     globalThis.__w6MarkeFest = true;
     const vorher = await raeume();
+    const sVorher = await sMenge();
     const r = await starte("Marke Doppelt GmbH");
     expect(r.status, JSON.stringify(r.d)).toBe(500);
     expect(r.d.zugaenge).toBeUndefined();
     expect(await laden().get(FEST, { type: "json" })).toEqual({ personId: "p-anders", am: "2026-01-01" });
     expect(await raeume()).toEqual(vorher);
     expect((await alleKonten(laden())) && (await kontenVon(globalThis.__w6Bleibt))).toHaveLength(4);
-    expect((await selbststarts()).some((e) => /marke-doppelt/.test(e.raum))).toBe(false);
+    expect(await sMenge()).toEqual(sVorher);
   });
 
   it("P2: ein Code scheitert — schon geschriebene Codes und der Raum sind weg, nichts in der Nachfassliste", async () => {
     globalThis.__w6KontoFehler = 2;          // der zweite Code scheitert
     const vorher = await raeume();
+    const kVorher = await tKonten();
+    const sVorher = await sMenge();
     const r = await starte("Code Kaputt GmbH");
     expect(r.status, JSON.stringify(r.d)).toBe(500);
     expect(r.d.zugaenge).toBeUndefined();
     expect(await raeume()).toEqual(vorher);
-    const verwaist = Object.values(await alleKonten(laden())).filter((k) => k && /^t-code-kaputt-gmbh-/.test(String(k.bestand)));
-    expect(verwaist).toEqual([]);
-    expect((await selbststarts()).some((e) => /code-kaputt/.test(e.raum))).toBe(false);
+    expect(await neueTKonten(kVorher)).toEqual([]);
+    expect(await sMenge()).toEqual(sVorher);
     expect(await kontenVon(globalThis.__w6Bleibt)).toHaveLength(4);
   });
 
   it("P2: die Nachfassliste scheitert — Codes und Raum sind weg, keine Codes in der Antwort", async () => {
     globalThis.__w6VermerkFehler = true;
     const vorher = await raeume();
+    const kVorher = await tKonten();
     const r = await starte("Vermerk Kaputt GmbH");
     expect(r.status, JSON.stringify(r.d)).toBe(500);
     expect(r.d.zugaenge).toBeUndefined();
     expect(await raeume()).toEqual(vorher);
-    const verwaist = Object.values(await alleKonten(laden())).filter((k) => k && /^t-vermerk-kaputt-gmbh-/.test(String(k.bestand)));
-    expect(verwaist).toEqual([]);
+    expect(await neueTKonten(kVorher)).toEqual([]);
     expect(await raumBelegt(laden(), globalThis.__w6Bleibt)).toBe(true);
   });
 });
