@@ -570,3 +570,49 @@ describe("Freigabeleiste: Zeit formatiert, ohne Urheber „—“", () => {
   });
 });
 
+/* Lohnhinweise in der Oberfläche (Koordinator 2026-12-03, Basis w9/lohn @ c95ecb85, dunkel): Die Hinweise des Servers zum
+   Abschluss einer Korrektur („Übertrag ins Folgejahr prüfen (Δ … h)“, nur mit CENTRIC_LOHN_FOLGEMONATE) und der Vermerk
+   kontoVeraltet erscheinen dort, wo die Korrektur bestätigt wird. Ohne Schalter schreibt der Server beides nicht — die
+   Oberfläche bleibt dann byte-gleich. */
+describe("Lohnhinweise der Monatskorrektur", () => {
+  const korrektur = async (eintrag) => {
+    const MK = await import("../src/ansichten/monatskorrektur.jsx");
+    const m = { ...lindenhof(), monatsabschluss: { "2026-11": eintrag } };
+    return renderToStaticMarkup(h(MK.MonatsKorrektur, { sitz: sitzVon(m, "leitung"), ym: "2026-11", akt: { monatKorrektur: async () => ({ ok: true }) } }));
+  };
+  const laeuft = { abgeschlossen: false, revision: 2, revisionen: [{ revision: 1 }], verlauf: [],
+    korrektur: { offen: true, id: "k1", am: "2026-12-02T09:00:00.000Z", anlass: "nachtrag", vonRevision: 1, freigabe: null } };
+  it("Vermerk kontoVeraltet bei laufender Korrektur", async () => {
+    const html = await korrektur({ ...laeuft, kontoVeraltet: [{ durch: "2026-10", revision: 3 }] });
+    expect(html).toContain('data-vermerk="konto-veraltet"');
+    expect(html).toContain("Kontostand veraltet: Oktober 2026 korrigiert (Revision 3)");
+  });
+  it("Übertrag ins Folgejahr aus dem Verlauf des Abschlusses", async () => {
+    const html = await korrektur({ abgeschlossen: true, revision: 2, revisionen: [{ revision: 1 }], korrektur: { offen: false },
+      verlauf: [{ id: "a2", art: "abschluss", am: "2026-12-02T10:00:00.000Z", revision: 2, uebertragFolgejahr: { n: 2, summe: -1.5 } }] });
+    expect(html).toContain('data-vermerk="uebertrag-folgejahr"');
+    expect(html).toContain("Übertrag ins Folgejahr prüfen: 2 Personen (Δ -1,5 h)");
+  });
+  it("ohne Schalter (keine Angaben vom Server): byte-gleich, kein Vermerk", async () => {
+    const html = await korrektur(laeuft);
+    expect(html).not.toContain("data-vermerk");
+    expect(html).not.toContain("Folgejahr");
+    expect(html).not.toContain("veraltet");
+  });
+  it("monatAbschliessen meldet die Hinweise des Servers; ohne Hinweise die bisherige Meldung", async () => {
+    vi.resetModules();
+    const antworten = [{ eintrag: {}, hinweise: ["Anna Beispiel (1001): Übertrag ins Folgejahr prüfen (Δ +2,5 h)"] }, { eintrag: {} }];
+    vi.doMock("../src/speicher.js", async (original) => ({ ...(await original()), monatsabschluss: async () => antworten.shift() }));
+    try {
+      const { aktionenPlan } = await import("../src/app/aktionen/plan.js");
+      const meldungen = [];
+      const k = { melde: (t) => meldungen.push(t), upd: () => {}, serverstandNachladen: async () => {}, sitz: { person: { id: "p1" } } };
+      expect(await aktionenPlan(k).monatAbschliessen("2026-12")).toBe(true);
+      expect(await aktionenPlan(k).monatAbschliessen("2026-12")).toBe(true);
+      expect(meldungen[0]).toBe("Monat abgeschlossen — Ist-Zeiten, Stempel, Korrekturen und Anträge dieses Monats sind gesperrt."
+        + " Hinweis: Anna Beispiel (1001): Übertrag ins Folgejahr prüfen (Δ +2,5 h)");
+      expect(meldungen[1]).toBe("Monat abgeschlossen — Ist-Zeiten, Stempel, Korrekturen und Anträge dieses Monats sind gesperrt.");
+    } finally { vi.doUnmock("../src/speicher.js"); vi.resetModules(); }
+  });
+});
+

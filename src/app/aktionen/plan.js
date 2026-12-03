@@ -205,14 +205,17 @@ export function aktionenPlan(k) {
         const uebernehmen = (erg) => serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
           : { ...m, monatsabschluss: { ...(m.monatsabschluss || {}), [monat]: erg.eintrag } }) }));
         try {
-          await uebernehmen(await SP.monatsabschluss("abschliessen", monat));
-          melde("Monat abgeschlossen — Ist-Zeiten, Stempel, Korrekturen und Anträge dieses Monats sind gesperrt.");
+          const erg = await SP.monatsabschluss("abschliessen", monat); await uebernehmen(erg);
+          /* W9-Lohn 7: Hinweise des Servers (nur mit Schalter, z. B. „Übertrag ins Folgejahr prüfen (Δ … h)“) anhängen. */
+          melde("Monat abgeschlossen — Ist-Zeiten, Stempel, Korrekturen und Anträge dieses Monats sind gesperrt."
+            + (erg && Array.isArray(erg.hinweise) && erg.hinweise.length ? ` Hinweis: ${erg.hinweise.join(" · ")}` : ""));
           return true;
         } catch (e) {
           if (e && e.code === "ABSCHLUSS_PRUEFFAELLE" && typeof window !== "undefined" && window.confirm(e.message)) {
             try {
-              await uebernehmen(await SP.monatsabschluss("abschliessen", monat, { trotzPrueffaellen: true }));
-              melde("Monat abgeschlossen — die offenen Prüffälle stehen im Verlauf.");
+              const erg = await SP.monatsabschluss("abschliessen", monat, { trotzPrueffaellen: true }); await uebernehmen(erg);
+              melde("Monat abgeschlossen — die offenen Prüffälle stehen im Verlauf."
+                + (erg && Array.isArray(erg.hinweise) && erg.hinweise.length ? ` Hinweis: ${erg.hinweise.join(" · ")}` : ""));
               return true;
             } catch (e2) { melde(e2.message || "Der Monat ließ sich nicht abschließen."); return false; }
           }
