@@ -70,6 +70,14 @@ Das sind etwa 4,4 Auslieferungen pro Stunde. Gebauter Code ist also nach Minuten
 
 Davon sind 120 nicht ja/ja/ja. 66 Funktionen haben einen Blocker. Die Klassen sind von Hand aus dem Blockertext zugeordnet.
 
+> Nachtrag 03.12.2026 (nach den Betreiberentscheidungen): Die Art des Blockers steht jetzt im Feld `blockerArt` in
+> `funktionen.json`. Das Kennzahlenwerkzeug zählt danach getrennt:
+> - extern bzw. Betreiber offen: 17;
+> - entschieden, in Umsetzung: 30 (genau die Blocker, die mit „entschieden E-n“ beginnen; das Werkzeug prüft diese Regel);
+> - interne Arbeit oder Prüfung offen: 19.
+>
+> Der Fortschritt bleibt davon unberührt. Die Tabelle unten ist der Stand von 10:17.
+
 | Klasse | Anzahl | Nr |
 |---|---|---|
 | Entscheidung (Betreiber, Fach, Paket/Preis, Schalter bewusst aus) | 40 | W2 W3 Z3 Z4 Z10 Z11 Z14 Z17 Z20 Z21 Z22 P6 T11 M1–M12 K1–K4 R7 R10 R14 R16 R17 S6 D3 D14 D15 B1 B8 |
