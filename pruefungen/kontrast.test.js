@@ -372,8 +372,11 @@ describe("V4-3d-B1 Planzelle: Schrift auf der Tönung ≥ 4,5:1 (alle Dienstfarb
     }
   }
 
-  it("hell: eine Farbe, die schon trägt, bleibt unverändert (Frühdienst #1D4ED8)", () => {
-    mitThema(false, () => expect(zellenSchrift("#1D4ED8").toLowerCase()).toBe("#1d4ed8"));
+  /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Auf dem dunkleren Grund (#d9e4e8) trägt #1D4ED8 knapp nicht mehr
+     (4,44:1 über der Tönung) und wird zu Recht abgedunkelt. Beleg der Regel daher mit dem Frühdienst-Ton der Referenz
+     (--f #1F4E99, 5,3:1), der unverändert bleiben muss. */
+  it("hell: eine Farbe, die schon trägt, bleibt unverändert (Frühdienst der Referenz #1F4E99)", () => {
+    mitThema(false, () => expect(zellenSchrift("#1F4E99").toLowerCase()).toBe("#1f4e99"));
   });
   it("hell: Nacht und Spät werden abgedunkelt, die Tönung (Hintergrund) bleibt die Dienstfarbe", () => {
     mitThema(false, () => {

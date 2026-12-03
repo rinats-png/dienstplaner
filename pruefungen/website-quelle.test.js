@@ -73,8 +73,9 @@ function tmp(pre) {
 
 describe("website-quelle: Dateien", () => {
   it("website/ ist da und enthaelt Generator, Schrift, Marke und Pruefsummenliste", () => {
-    for (const f of ["build.py", "README.md", "README-QUELLE.md", "DIST-SHA256", "assets/fonts/inter-latin-wght-normal.woff2",
-      "assets/fonts/Inter-OFL.txt", "assets/marke/centric-bildmarke.svg"]) {
+    /* Seit 2026-12-03 (V4-Tokens Version 2, Designreferenz): Instrument Sans statt Inter. */
+    for (const f of ["build.py", "README.md", "README-QUELLE.md", "DIST-SHA256", "assets/fonts/instrument-sans-latin-wght-normal.woff2",
+      "assets/fonts/InstrumentSans-OFL.txt", "assets/marke/centric-bildmarke.svg"]) {
       expect(existsSync(join(WEB, f)), f).toBe(true);
     }
   });
@@ -142,11 +143,11 @@ describe("website-quelle: Bau", () => {
       expect(Object.keys(s1).filter((f) => s1[f] !== l[f]).length).toBeGreaterThan(0);
 
       writeFileSync(bp, roh);
-      const lic = join(q, "assets", "fonts", "Inter-OFL.txt");
+      const lic = join(q, "assets", "fonts", "InstrumentSans-OFL.txt");
       writeFileSync(lic, `${readFileSync(lic, "utf8")}x`);
       bauen(q, o2);
       const s2 = summen(o2);
-      expect(s2["assets/fonts/Inter-OFL.txt"]).not.toBe(l["assets/fonts/Inter-OFL.txt"]);
+      expect(s2["assets/fonts/InstrumentSans-OFL.txt"]).not.toBe(l["assets/fonts/InstrumentSans-OFL.txt"]);
     } finally {
       for (const d of [q, o1, o2]) rmSync(d, { recursive: true, force: true });
     }
@@ -357,7 +358,8 @@ describe("website-quelle W4: Pakete unter Zustand 5 ohne Preis und Schalter, fai
 /* ---------------------------------------------------------------------------------------------------------------------
    WEBSITE-W5 (V4-Gestaltung der Website, SSOT V4-5; Betreiberentscheidung 2026-11-04: V4-Logo verbindlich, Hell/Dunkel):
    Die Website trägt dieselbe Marke, Schrift und dieselben Farbtöne wie die Anwendung. Diese Proben halten die zweite
-   Fassung in website/build.py gegen die eine Quelle (src/v4/tokens.js, public/*.svg, @fontsource-variable/inter) und prüfen
+   Fassung in website/build.py gegen die eine Quelle (src/v4/tokens.js, public/*.svg, src/schrift/ — seit 2026-12-03 Instrument
+   Sans aus der Designreferenz, vorher @fontsource-variable/inter) und prüfen
    im Bauergebnis den Weg in die Anwendung (ohne toten Anker, ohne Testen-Knopf) und den Hinweis vor der Markteinführung.
    --------------------------------------------------------------------------------------------------------------------- */
 describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
@@ -390,12 +392,14 @@ describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
     expect(q()).not.toMatch(/class="logo"|class="lb"|wortmarke-text/);
   });
 
-  it("Schrift: Inter-Dateien byte-gleich zum Paket der Anwendung (@fontsource-variable/inter), mit Lizenztext", () => {
-    const paket = join(WURZEL, "node_modules", "@fontsource-variable", "inter");
-    for (const f of ["inter-latin-wght-normal.woff2", "inter-latin-ext-wght-normal.woff2"]) {
-      expect(sha(join(WEB, "assets", "fonts", f)), f).toBe(sha(join(paket, "files", f)));
+  /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Instrument Sans statt Inter; Quelle der Anwendung ist src/schrift/. */
+  it("Schrift: Instrument-Sans-Dateien byte-gleich zur Anwendung (src/schrift/), mit Lizenztext (OFL 1.1)", () => {
+    const anw = join(WURZEL, "src", "schrift");
+    for (const f of ["instrument-sans-latin-wght-normal.woff2", "instrument-sans-latin-ext-wght-normal.woff2", "InstrumentSans-OFL.txt"]) {
+      expect(sha(join(WEB, "assets", "fonts", f)), f).toBe(sha(join(anw, f)));
     }
-    expect(sha(join(WEB, "assets", "fonts", "Inter-OFL.txt"))).toBe(sha(join(paket, "LICENSE")));
+    expect(readFileSync(join(anw, "InstrumentSans-OFL.txt"), "utf8")).toMatch(/^Copyright 2022 The Instrument Sans Project Authors[\s\S]*SIL OPEN FONT LICENSE Version 1\.1/);
+    expect(existsSync(join(WEB, "assets", "fonts", "Inter-OFL.txt")), "Inter entfernt").toBe(false);
     expect(existsSync(join(WEB, "assets", "vendor")), "kein Drei.js mehr").toBe(false);
   });
 
@@ -408,7 +412,9 @@ describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
       const css = readFileSync(join(a, "assets", "style.css"), "utf8");
       expect(css).toMatch(/@media \(prefers-color-scheme:dark\)\{\s*:root:not\(\[data-thema="hell"\]\)/);
       expect(css).toContain(':root[data-thema="dunkel"]');
-      expect(css).not.toMatch(/Jura|Instrument ?Sans|Geist|\.halle|three/i);
+      /* Seit 2026-12-03 (Designreferenz) ist Instrument Sans wieder die Schrift; Jura, Geist, Halle, Drei.js bleiben weg. */
+      expect(css).not.toMatch(/Jura|Geist|\.halle|three/i);
+      expect(css).toContain("font-family:'Instrument Sans'");
       for (const [f, html] of Object.entries(seiten)) {
         const appZiele = [...html.matchAll(/href="(https:\/\/app\.[^"]*)"/g)].map((m) => m[1]);
         expect(appZiele.length, `${f}: Verweis zur Anmeldung`).toBeGreaterThan(0);

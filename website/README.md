@@ -14,7 +14,7 @@ Dieser Ordner aendert die Live-Seite nicht. Es gibt hier keine Auslieferung.
 | Pfad | Zweck |
 |---|---|
 | `build.py` | Generator: Seiten, Preise, V4-Tokens, CSS, JS in einer Datei (nur Python-Standardbibliothek) |
-| `assets/fonts/` | Inter (variabel, woff2, Lateinisch und Lateinisch erweitert; OFL, Lizenztext `Inter-OFL.txt`), byte-gleich zu `@fontsource-variable/inter` der Anwendung |
+| `assets/fonts/` | Instrument Sans (variabel, woff2, Lateinisch und Lateinisch erweitert; OFL 1.1, Lizenztext `InstrumentSans-OFL.txt`), byte-gleich zu `src/schrift/` der Anwendung (seit 2026-12-03, Designreferenz; vorher Inter) |
 | `assets/marke/` | C-Bildmarke und Wortmarke (hell/dunkel), byte-gleich zu `public/*.svg` der Anwendung |
 | `DIST-SHA256` | SHA-256 jeder erzeugten Datei (26 Dateien, Pfade relativ zu `dist/`) |
 | `README-QUELLE.md` | Original-README der Quelle (V3-Gestaltung, historisch), nur LF-Zeilenenden angepasst |
@@ -42,6 +42,10 @@ Zeilenenden-Umbau, auch nicht durch `core.autocrlf`.
 ## Pruefsummen
 
 `DIST-SHA256` hat das Format `<sha256>  <pfad>` (zwei Leerzeichen, sortiert).
+Stand 2026-12-03 (Designreferenz des Betreibers, V4-Tokens Version 2): 26 Dateien, alle mit neuen
+Bytes; die drei Inter-Dateien sind durch Instrument Sans ersetzt (`assets/fonts/instrument-sans-*.woff2`,
+`assets/fonts/InstrumentSans-OFL.txt`). Inhalte und Funktionen unveraendert.
+
 Stand W5 (2026-12-01): erzeugt aus dem Bau dieser Quelle in V4-Gestaltung, 26 Dateien
 (15 Seiten, `sitemap.xml`, `robots.txt`, `assets/style.css`, `assets/site.js`,
 `assets/thema.js`, drei Schriftdateien, drei Marken-SVGs). Weggefallen gegenueber W4:

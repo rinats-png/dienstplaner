@@ -177,16 +177,20 @@ describe("V4-3b Betreiberkonsole: Farbe", () => {
     for (const thema of ["hell", "dunkel"]) {
       const p = v4AlsAltePalette(thema);
       const vorher = altMisch(0.06, p.flaeche);
+      /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Der Referenzgrund (hell #d9e4e8) ist kräftiger als die alte
+         6-%-Tönung; „nicht schlechter als vorher“ gilt gegen die überholte Palette nicht mehr. Es bleibt die
+         Anforderung selbst: jede Schrift auf der Kachel >= 4,5:1 (1.4.3). */
       for (const f of ["text", "dim", "dimmer", "accent"]) {
-        expect(kontrastVon(p[f], p.bg), `${thema}: ${f}`).toBeGreaterThanOrEqual(kontrastVon(p[f], vorher));
+        expect(kontrastVon(p[f], p.bg), `${thema}: ${f}`).toBeGreaterThanOrEqual(4.5);
       }
       expect(kontrastVon(p.dimmer, p.bg), `${thema}: kleinste Schrift (10,5 px) >= 4,5:1`).toBeGreaterThanOrEqual(4.5);
       const r = (x) => Math.round(x * 1000) / 1000;
       werte[thema] = { vorher: r(kontrastVon(vorher, p.flaeche)), jetzt: r(kontrastVon(p.bg, p.flaeche)) };
     }
     /* Kachel gegen die Kartenfläche (kein 1.4.11-Fall: die Kachel trägt den Rahmen der Klasse .karte, unverändert):
-       hell praktisch gleich, dunkel war die Tönung vorher kaum sichtbar. */
-    expect(werte).toEqual({ hell: { vorher: 1.111, jetzt: 1.11 }, dunkel: { vorher: 1.003, jetzt: 1.224 } });
+       hell praktisch gleich, dunkel war die Tönung vorher kaum sichtbar. V4-Tokens Version 2 (Designreferenz): neu
+       festgeschrieben (vorher hell 1,111/1,11, dunkel 1,003/1,224); die Kachel hebt sich in beiden Themes ab. */
+    expect(werte).toEqual({ hell: { vorher: 1.111, jetzt: 1.295 }, dunkel: { vorher: 1.014, jetzt: 1.096 } });
   });
 });
 

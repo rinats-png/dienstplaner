@@ -8,7 +8,7 @@ Aufruf:  python3 build.py
 import datetime, math, os, re, shutil, sys
 
 # Quelle und Ergebnis liegen getrennt: Hier neben build.py stehen nur die
-# Eingaben (Schrift Inter, Marken-SVGs), unter dist/ entsteht alles, was
+# Eingaben (Schrift Instrument Sans, Marken-SVGs), unter dist/ entsteht alles, was
 # ausgeliefert wird — ein für sich vollständiger Ordner, der ohne dieses
 # Skript auskommt. CENTRIC_OUT setzt ein anderes Ziel.
 QUELLE = os.path.dirname(os.path.abspath(__file__))
@@ -371,16 +371,17 @@ def marke(size=26, alt="CENTRIC"):
 
 
 # ── Schrift (V4) ───────────────────────────────────────────────────────────
-# Inter, wie in der Anwendung (src/schrift.css, @fontsource-variable/inter,
-# OFL): eine variable Datei je Zeichensatz, Gewicht 100 bis 900. Nur
-# Lateinisch und Lateinisch erweitert — die Seite ist deutschsprachig.
+# Instrument Sans, wie in der Anwendung (src/schrift.css, Dateien byte-gleich
+# zu src/schrift/, aus der Designreferenz; OFL 1.1): eine variable Datei je
+# Zeichensatz, Gewicht 400 bis 700. Nur Lateinisch und Lateinisch erweitert —
+# die Seite ist deutschsprachig.
 SCHRIFTEN = [
-    ("inter-latin-wght-normal.woff2",
+    ("instrument-sans-latin-wght-normal.woff2",
      "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, "
      "U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"),
-    ("inter-latin-ext-wght-normal.woff2",
+    ("instrument-sans-latin-ext-wght-normal.woff2",
      "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, "
-     "U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, "
+     "U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, "
      "U+2C60-2C7F, U+A720-A7FF"),
 ]
 
@@ -395,7 +396,7 @@ def schrift_css(einbetten=False):
                    % base64.b64encode(roh).decode())
         else:
             src = f"url(fonts/{datei}) format('woff2')"
-        o.append(f"@font-face{{font-family:'Inter';src:{src};font-weight:100 900;"
+        o.append(f"@font-face{{font-family:'Instrument Sans';src:{src};font-weight:400 700;"
                  f"font-style:normal;font-display:swap;unicode-range:{bereich}}}")
     return "\n".join(o)
 
@@ -1855,7 +1856,8 @@ CSS = """
    System. Weniger Glas als die Anwendung: opake Flächen, nur der Kopf
    ist leicht durchscheinend.
 
-   Schrift: Inter (OFL), lokal, eine variable Datei je Zeichensatz.
+   Schrift: Instrument Sans (OFL), lokal, eine variable Datei je Zeichensatz.
+   Kachelradius 24 px (--r-gross) nach der Designreferenz wie in der Anwendung (--v4-r-kachel).
    ══════════════════════════════════════════════════════════════════════════ */
 
 :root{
@@ -1865,9 +1867,9 @@ __TOKENS_HELL__
   --rail:150px;
   --spalt:40px;
   --rand:max(var(--pad), calc((100vw - var(--wrap)) / 2 + var(--pad)));
-  --r-klein:8px; --r-mittel:12px; --r-gross:18px; --r-pille:999px;
+  --r-klein:8px; --r-mittel:12px; --r-gross:24px; --r-pille:999px;
   --ziel:44px;
-  --schrift:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
+  --schrift:"Instrument Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
   --sig:var(--schrift); --lauf:var(--schrift); --zaehl:var(--schrift);
   color-scheme:light;
 }
@@ -2462,38 +2464,38 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
 # ════════════════════════════════════════════════════════════════════════════
 V4_FARBEN = {
     "hell": {
-        "bg": "#f0f3ed", "flaeche": "#fffefa", "flaecheStill": "#e6ebe3",
-        "text": "#112b30", "dim": "#3e585c", "aus": "#566e72",
-        "akzentAufDunkel": "#5fc9b3",
-        "line": "#c2cec9", "lineSoft": "#d3dcd7", "lineStark": "#9db0ab",
-        "steuer": "#6a8083",
-        "accent": "#0b6058", "accentHi": "#0f7a6f", "accentDeep": "#084a44",
-        "accentLight": "#dcede6", "aufAkzent": "#fffefa",
-        "warn": "#9c5907", "warnLight": "#fbe8cc",
+        "bg": "#d9e4e8", "flaeche": "#ffffff", "flaecheStill": "#f1f5f6",
+        "text": "#0e1a1f", "dim": "#334249", "aus": "#58676f",
+        "akzentAufDunkel": "#3fbfbf",
+        "line": "#dce4e7", "lineSoft": "#e6edef", "lineStark": "#80919a",
+        "steuer": "#71848e",
+        "accent": "#017070", "accentHi": "#015757", "accentDeep": "#015757",
+        "accentLight": "#dff0f0", "aufAkzent": "#ffffff",
+        "warn": "#955410", "warnLight": "#ffebd6",
         "focus": "#ac670e",
-        "sidebar": "#0e3034", "sidebarTief": "#071e22",
+        "sidebar": "#06363d", "sidebarTief": "#042a30",
     },
     "dunkel": {
-        "bg": "#071e22", "flaeche": "#0e3034", "flaecheStill": "#123b40",
-        "text": "#eef8f3", "dim": "#bad0cc", "aus": "#7c9a96",
-        "akzentAufDunkel": "#b9efdc",
-        "line": "#27494d", "lineSoft": "#1c3d41", "lineStark": "#3a6166",
-        "steuer": "#6f979b",
-        "accent": "#b9efdc", "accentHi": "#d2f6e9", "accentDeep": "#8fe0c6",
-        "accentLight": "#134042", "aufAkzent": "#071e22",
-        "warn": "#ffc979", "warnLight": "#3a2c14",
+        "bg": "#0b1418", "flaeche": "#121e23", "flaecheStill": "#18262c",
+        "text": "#e8f1f3", "dim": "#c2d0d4", "aus": "#7a8e95",
+        "akzentAufDunkel": "#3fbfbf",
+        "line": "#22343b", "lineSoft": "#1b2a30", "lineStark": "#6d8189",
+        "steuer": "#74888f",
+        "accent": "#3fbfbf", "accentHi": "#8fe3e3", "accentDeep": "#8fe3e3",
+        "accentLight": "#13292c", "aufAkzent": "#04201f",
+        "warn": "#f0b060", "warnLight": "#2a2013",
         "focus": "#ffd77b",
-        "sidebar": "#071e22", "sidebarTief": "#04161a",
+        "sidebar": "#0f3238", "sidebarTief": "#070f12",
     },
 }
-V4_GLAS = {"hell": "rgba(255,255,252,.72)", "dunkel": "rgba(25,65,68,.62)"}
+V4_GLAS = {"hell": "rgba(255,255,255,.82)", "dunkel": "rgba(18,30,35,.82)"}
 V4_VERLAUF = {
-    "hell": {"a": "rgba(11,96,88,.16)", "b": "rgba(15,122,111,.08)", "c": "rgba(8,74,68,.07)"},
-    "dunkel": {"a": "rgba(185,239,220,.14)", "b": "rgba(143,224,198,.07)", "c": "rgba(25,65,68,.22)"},
+    "hell": {"a": "rgba(2,160,160,.34)", "b": "rgba(80,232,244,.16)", "c": "rgba(2,52,65,.14)"},
+    "dunkel": {"a": "rgba(63,191,191,.22)", "b": "rgba(80,232,244,.08)", "c": "rgba(127,224,224,.10)"},
 }
 V4_SCHATTEN_KARTE = {
-    "hell": "0 1px 2px rgba(7,30,34,.05), 0 8px 22px rgba(7,30,34,.06)",
-    "dunkel": "0 1px 2px rgba(0,0,0,.30)",
+    "hell": "0 1px 2px rgba(7,19,23,.04), 0 8px 22px rgba(7,19,23,.05)",
+    "dunkel": "0 0 0 1px rgba(255,255,255,.05)",
 }
 
 # Schichtarten in den Grafiken (Website-eigene Zuordnung aus den V4-Tönen):
@@ -2501,7 +2503,7 @@ V4_SCHATTEN_KARTE = {
 # tragen zusätzlich Beschriftungen, die Farbe allein unterscheidet nichts.
 SCHICHT_TOENE = {
     "hell": {"fruh": "akzentAufDunkel", "spat": "accent", "nachtm": "text", "frei": "lineStark"},
-    "dunkel": {"fruh": "accentHi", "spat": "accentDeep", "nachtm": "steuer", "frei": "lineStark"},
+    "dunkel": {"fruh": "accentHi", "spat": "accent", "nachtm": "steuer", "frei": "lineStark"},
 }
 
 
@@ -2514,7 +2516,9 @@ def token_css(thema, grund=None, einzug="  "):
     v = V4_VERLAUF[thema]
     werte = [
         ("grund", grund or f["bg"]), ("flaeche", f["flaeche"]), ("still", f["flaecheStill"]),
-        ("text", f["text"]), ("text-dim", f["dim"]), ("text-schwach", f["aus"]),
+        # Auf den dunklen Bändern (grund = Seitenleiste/Hero) trägt `aus` nicht 4,5:1 (3,99:1 auf #0f3238, Tokens
+        # Version 2); dort steht die leise Schrift deshalb in `dim`.
+        ("text", f["text"]), ("text-dim", f["dim"]), ("text-schwach", f["dim"] if grund else f["aus"]),
         ("linie", f["line"]), ("linie-weich", f["lineSoft"]), ("linie-stark", f["lineStark"]),
         ("steuer", f["steuer"]),
         ("akzent", f["accent"]), ("akzent-hell", f["accentHi"]), ("akzent-tief", f["accentDeep"]),

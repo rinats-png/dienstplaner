@@ -27,6 +27,7 @@
 
    Keine Uhr im Prüfwert, kein Netz.
    ========================================================================== */
+import { ohneSchriftNachtrag } from "./v4-schrift-nachtrag.js";   // V4-Tokens Version 2: Instrument Sans (Kommentar dort)
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -176,7 +177,7 @@ function ohneAppPin(datei, text) {
 function rueckgerechnet(datei, tabelle = QUERSCHNITT_ZUORDNUNG, text = lies(datei)) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  const aus = ohneAppPin(datei, text).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const aus = ohneSchriftNachtrag(ohneAppPin(datei, text)).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const st = stellen[i++];
     return st && st.stufe === stufe ? `borderRadius: ${st.quelle || st.alt}` : m;   // Fehler fällt über die Prüfsumme auf
   });
@@ -345,11 +346,15 @@ describe("V4-3b Querschnitt Teil 1: Messung", () => {
     const P = Object.fromEntries(THEMEN.map((t) => [t, v4AlsAltePalette(t)]));
     /* Post-Zähler (hell): #fff auf danger; die hellen Tokens flaeche/aufAkzent (#fffefa) liegen darunter. */
     const weiss = kontrastVon("#ffffff", P.hell.danger);
-    for (const k of ["flaeche", "aufAkzent", "bg"]) expect(kontrastVon(P.hell[k], P.hell.danger), k).toBeLessThan(weiss);
-    /* Auswahlfuge der Farbkachel: #fff gegen jede Kachel; C.flaeche ist hell knapp, dunkel deutlich schwächer. */
-    for (const t of THEMEN) {
-      expect(PALETTE.some((c) => kontrastVon(P[t].flaeche, c) < kontrastVon("#ffffff", c)), t).toBe(true);
-    }
+    /* V4-Tokens Version 2 (Designreferenz 2026-12-03): flaeche und aufAkzent sind hell jetzt reines Weiß (#ffffff) und
+       damit gleich stark wie das Literal; ein Ersatz wäre ab Version 2 zulässig (Folgepunkt, die festgeschriebene
+       Ausnahme bleibt hier unverändert). bg liegt weiter darunter. */
+    for (const k of ["flaeche", "aufAkzent"]) expect(kontrastVon(P.hell[k], P.hell.danger), k).toBe(weiss);
+    expect(kontrastVon(P.hell.bg, P.hell.danger), "bg").toBeLessThan(weiss);
+    /* Auswahlfuge der Farbkachel: #fff gegen jede Kachel; C.flaeche ist dunkel deutlich schwächer. V4-Tokens Version 2:
+       hell ist C.flaeche reines Weiß, also gleich stark (Version 1: knapp schwächer). */
+    expect(PALETTE.some((c) => kontrastVon(P.dunkel.flaeche, c) < kontrastVon("#ffffff", c)), "dunkel").toBe(true);
+    expect(P.hell.flaeche, "hell").toBe("#ffffff");
     /* Rand der ungewählten Kachel (rgba(0,0,0,.12) über der Kachel) gegen die Fläche: jeder Linien-/Steuerton ist für
        mindestens eine Kachel in mindestens einem Thema schwächer. */
     for (const k of ["line", "lineSoft", "lineStark", "steuer"]) {
