@@ -212,7 +212,9 @@ describe("Oberfläche: zweiter Faktor am Konto", () => {
     const { readFileSync } = await import("node:fs");
     const q = readFileSync(new URL("../src/konto.jsx", import.meta.url), "utf8");
     expect(q).toContain("d && d.ersteinrichtung ? setFaktor(d.ersteinrichtung)");
-    expect(q).toContain('setFaktorFehlt(x.fehler === "zweifaktor-pflicht")');
+    /* E-16 (w6b/zweifaktor-ui): Die Pflicht-Absage öffnet den Einrichtungsweg weiterhin; zusätzlich jede Antwort mit
+       zweifaktor: "einrichten" (die Bedingung ist nur erweitert, nicht ersetzt). */
+    expect(q).toContain('setFaktorFehlt(x.zweifaktor === "einrichten" || x.fehler === "zweifaktor-pflicht")');
     expect(q).toContain("api.faktorBeginnen(email, passwort, ecode.trim())");
     expect(q).toContain("api.faktorBestaetigen(email, passwort, ecode.trim(), appCode.trim())");
     expect(q).toMatch(/id="konto-zf" label="Code aus der App oder Wiederherstellungscode" F=\{F\} \{\.\.\.CODEFELD\}/);
