@@ -25,7 +25,7 @@ vi.mock("../server/lib/branchenmodule.mjs", async (original) => {
   return { ...echt, BRANCHENMODULE: Object.freeze(echt.BRANCHENMODULE.map((x) => (x.id === "wachbuch" ? Object.freeze({ ...x, status: "vorlaeufig" }) : x))) };
 });
 
-const { wachbuchAnhaengen, wachbuchEintragRolle, WB, WACHBUCH_RUMPF_MAX, WACHBUCH_EINTRAG_ROLLEN } = await import("../server/lib/modul-wachbuchweg.mjs");
+const { wachbuchAnhaengen, wachbuchEintragRolle, wachbuchKennungAus, WB, WACHBUCH_RUMPF_MAX, WACHBUCH_EINTRAG_ROLLEN } = await import("../server/lib/modul-wachbuchweg.mjs");
 const { BRANCHENMODULE } = await import("../server/lib/branchenmodule.mjs");
 const { heuteBerlin, tagePlus } = await import("../server/lib/zeiterfassung.mjs");
 
@@ -126,25 +126,37 @@ describe("A  Kern: wachbuchAnhaengen", () => {
     const gleich = wachbuchAnhaengen(r2.mandant, AK("a1", "mitarbeiter"), eintrag({ id: "wb-abcdef01" }), O({ jetzt: "2026-11-30T11:00:00.000Z" }));
     expect(gleich.wiederholt).toBe(true);
     expect(gleich.eintrag.erfasst).toBe("2026-11-30T10:00:00.000Z");
-    /* W13 L (2026-12-03): kein Existenzorakel — eine vergebene Kennung führt nie zu 409, sondern zu einem neuen Eintrag unter
-       der Kennung des Servers; die Antwort sieht aus wie bei einer freien Kennung, der gespeicherte Eintrag bleibt byte-gleich. */
-    const frei = wachbuchAnhaengen(r2.mandant, AK("p1", "planer"), eintrag({ id: "wb-niegenutzt1" }), O({ id: "wb-servererzeugt2" }));
+    expect(gleich.eintrag.id).toBe(r1.eintrag.id);
+    /* W13 L / W14 L-1 (2026-12-03): Die Kennung vergibt immer der Server; die Wunschkennung des Clients ist nur Idempotenzschlüssel
+       (abgeleitet aus Person und Wunsch). Sie kommt nie zurück — an Kennung und Schlüssel ist nicht abzulesen, ob sie vergeben war. */
+    expect(r1.eintrag.id).toBe(wachbuchKennungAus("wb-abcdef01", "a1"));
+    expect(r1.eintrag.id).not.toBe("wb-abcdef01");
     for (const [wer, rumpf] of [[AK("a1", "mitarbeiter"), eintrag({ id: "wb-abcdef01", text: "anders" })], [AK("p1", "planer"), eintrag({ id: "wb-abcdef01" })]]) {
       const r = wachbuchAnhaengen(r2.mandant, wer, rumpf, O({ id: "wb-servererzeugt2" }));
       expect(r.status, JSON.stringify(r)).toBeUndefined();
       expect(r.wiederholt).toBe(false);
-      expect(r.eintrag.id).toBe("wb-servererzeugt2");
-      expect(Object.keys(r).sort()).toEqual(Object.keys(frei).sort());
-      expect(JSON.stringify(r.mandant.wachbuch[`wb-abcdef01|${HEUTE}`])).toBe(JSON.stringify(r2.mandant.wachbuch[`wb-abcdef01|${HEUTE}`]));
+      expect(r.eintrag.id).not.toBe("wb-abcdef01");
+      expect(r.schluessel.startsWith("wb-abcdef01|")).toBe(false);
+      expect(JSON.stringify(r.mandant.wachbuch[`${r1.eintrag.id}|${HEUTE}`])).toBe(JSON.stringify(r2.mandant.wachbuch[`${r1.eintrag.id}|${HEUTE}`]));
     }
   });
+  it("W14 L-1: freie und von einer anderen Person genutzte Wunschkennung ergeben dieselbe Antwort", () => {
+    const leer = betrieb();
+    const belegt = wachbuchAnhaengen(betrieb(), AK("a1", "mitarbeiter"), eintrag({ id: "wb-wunsch0001", uhrzeit: "06:00" }), O()).mandant;
+    const a = wachbuchAnhaengen(leer, AK("l1", "leitung"), eintrag({ id: "wb-wunsch0001" }), O({ id: "wb-servererzeugt2" }));
+    const b = wachbuchAnhaengen(belegt, AK("l1", "leitung"), eintrag({ id: "wb-wunsch0001" }), O({ id: "wb-servererzeugt2" }));
+    expect(a.status).toBeUndefined();
+    expect(b.status).toBeUndefined();
+    expect({ ...b, mandant: undefined }).toEqual({ ...a, mandant: undefined });
+  });
   it("Nachtrag nur zu einem Eintrag, den die Rolle sieht (Beschäftigte: eigene)", () => {
-    let m = wachbuchAnhaengen(betrieb(), AK("l1", "leitung"), eintrag({ id: "wb-leitung01" }), O()).mandant;
-    m = wachbuchAnhaengen(m, AK("a1", "mitarbeiter"), eintrag({ id: "wb-eigener01" }), O()).mandant;
-    const fremd = wachbuchAnhaengen(m, AK("a1", "mitarbeiter"), eintrag({ id: "wb-nachtrag1", nachtragZu: "wb-leitung01", text: "Nachtrag" }), O());
+    const rl = wachbuchAnhaengen(betrieb(), AK("l1", "leitung"), eintrag({ id: "wb-leitung01" }), O({ id: "wb-serverleitung1" }));
+    const re = wachbuchAnhaengen(rl.mandant, AK("a1", "mitarbeiter"), eintrag({ id: "wb-eigener01" }), O({ id: "wb-servereigen01" }));
+    const m = re.mandant;
+    const fremd = wachbuchAnhaengen(m, AK("a1", "mitarbeiter"), eintrag({ id: "wb-nachtrag1", nachtragZu: rl.eintrag.id, text: "Nachtrag" }), O());
     expect([fremd.status, fremd.grund]).toEqual([422, expect.stringMatching(/unbekannt/)]);
-    expect(wachbuchAnhaengen(m, AK("a1", "mitarbeiter"), eintrag({ id: "wb-nachtrag2", nachtragZu: "wb-eigener01", text: "Nachtrag" }), O()).status).toBeUndefined();
-    expect(wachbuchAnhaengen(m, AK("l1", "leitung"), eintrag({ id: "wb-nachtrag3", nachtragZu: "wb-eigener01", text: "Nachtrag" }), O()).status).toBeUndefined();
+    expect(wachbuchAnhaengen(m, AK("a1", "mitarbeiter"), eintrag({ id: "wb-nachtrag2", nachtragZu: re.eintrag.id, text: "Nachtrag" }), O()).status).toBeUndefined();
+    expect(wachbuchAnhaengen(m, AK("l1", "leitung"), eintrag({ id: "wb-nachtrag3", nachtragZu: re.eintrag.id, text: "Nachtrag" }), O()).status).toBeUndefined();
   });
 });
 
@@ -279,7 +291,7 @@ describe("B  HTTP: POST /api/wachbuch", () => {
     await zuruecksetzen();
     const r1 = await wb("a1", "mitarbeiter", eintrag({ id: "wb-erster0001" }));
     const vorher = JSON.stringify((await gespeichert()).wachbuch[r1.schluessel]);
-    await wb("l1", "leitung", eintrag({ id: "wb-zweiter001", nachtragZu: "wb-erster0001", text: "Nachtrag (synthetisch)" }));
+    await wb("l1", "leitung", eintrag({ id: "wb-zweiter001", nachtragZu: r1.eintrag.id, text: "Nachtrag (synthetisch)" }));
     expect(JSON.stringify((await gespeichert()).wachbuch[r1.schluessel])).toBe(vorher);
     expect((await wb("a1", "mitarbeiter", { ...eintrag({ id: "wb-erster0001" }), moduldatenAusnahme: { modul: "wachbuch", art: "loeschung" } })).status).toBe(400);
     expect(Object.keys((await gespeichert()).wachbuch)).toHaveLength(2);

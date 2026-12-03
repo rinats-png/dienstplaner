@@ -170,3 +170,22 @@ export const schichtmodellWirkungAbRoh = () => {
 };
 /** Wirkt die Planwirkung am Server? Schalter genau `true` UND gültiger Stichtag. */
 export const schichtmodellWirkungWirksam = () => schichtmodellWirkungAn() && schichtmodellWirkungAb() !== null;
+
+/* --------------------------------------------------------------------------
+   WACHBUCH: NACHTRAG ZU ÄLTEREN EINTRÄGEN (2026-12-03) — Vorgabe AUS
+
+   CENTRIC_WACHBUCH_NACHTRAG_ALT  Nachträge (nur mit `nachtragZu`) auch zu Einträgen, die älter als gestern sind.
+                 Neue Einträge bleiben auf heute/gestern beschränkt. Dem Betreiber sind 7 Tage vorgeschlagen; die
+                 Bestätigung steht aus — bis dahin bleibt der Schalter AUS. Nur genau `true` schaltet ein.
+   CENTRIC_WACHBUCH_NACHTRAG_TAGE  Wie viele Tage zurück (ganze Zahl 2–31); sonst die Vorgabe 7
+                 (WACHBUCH_NACHTRAG_TAGE_VORGABE in modul-wachbuchweg.mjs).
+   Aus: 1 (heute oder gestern), wie bisher.
+   -------------------------------------------------------------------------- */
+export const wachbuchNachtragAltAn = (env = process.env) => env.CENTRIC_WACHBUCH_NACHTRAG_ALT === "true";
+/** Wie viele Tage ein Nachtrag zurückliegen darf. @param {Record<string, string | undefined>} [env] @returns {number} */
+export const wachbuchNachtragRuecktage = (env = process.env) => {
+  if (!wachbuchNachtragAltAn(env)) return 1;
+  const roh = env.CENTRIC_WACHBUCH_NACHTRAG_TAGE;
+  const n = typeof roh === "string" && /^\d{1,2}$/.test(roh) ? Number(roh) : NaN;
+  return n >= 2 && n <= 31 ? n : 7;
+};
