@@ -83,7 +83,7 @@ export const FELDER = Object.freeze([
     lese: { objekte: OBJEKTE, postenPlan: { [`a1|${TAG}`]: "po1", [`a2|${TAG}`]: "po2", [`s1|${TAG}`]: "po1" } } },
   { modul: "posten", feld: "postenPlan", wert: () => ({ [`a1|${TAG}`]: "po1" }), vorab: (m) => { m.objekte = kopie(OBJEKTE); }, register: true, alt: true, offen: ["P1", "P3", "FN-09", "FN-10"] },
   { modul: "wachbuch", feld: "wachbuch", register: true, offen: ["R-2", "R-3", "WB-1", "FN-01", "FN-02", "FN-03", "FN-04", "FN-05"],
-    wert: (r) => ({ [`w1|${TAG}`]: { id: "w1", datum: TAG, uhrzeit: "08:15", objektId: "o1", art: "vorkommnis", text: "Tor klemmt", einheitId: "e1" } }),
+    wert: (r) => ({ [`w1|${TAG}`]: { id: "w1", datum: TAG, uhrzeit: "08:15", objektId: "o1", art: "vorkommnis", text: "Tor klemmt" } }),   // E-1: Einheit nur vom Server
     vorab: (m, r) => { m.objekte = kopie(OBJEKTE); if (r.person) m.postenPlan = { [`${r.person}|${TAG}`]: "po1" }; },
     lese: { wachbuch: { [`w1|${TAG}`]: wachEintrag("w1", "a1", "e1"), [`w2|${TAG}`]: wachEintrag("w2", "a2", "e1"), [`w3|${TAG}`]: wachEintrag("w3", "a3", "e2") } } },
   { modul: "objektbericht", feld: null, offen: ["R-5", "OB-2", "FN-05", "FN-06", "FN-07", "FN-08"] },

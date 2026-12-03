@@ -42,7 +42,7 @@ import { anlagenZusammen, anlagenWaisenschutz } from "./modul-anlagen.mjs";
 import { maschinenqualZusammen } from "./modul-maschinenqual.mjs";
 import { rotationEinheitenSchutz } from "./modul-rotation.mjs";
 import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
-import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen } from "./modul-posten.mjs";
+import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen, objektEinheitenSchutz } from "./modul-posten.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
 import { bedarfGeaendert } from "./einheitsbedarf.mjs";
 import { einsatzbereicheSchicht } from "./einsatzbereiche.mjs";
@@ -1910,6 +1910,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Löschschutz der Einheiten (2026-11-30): keine Einheit entfernen, auf die noch Rotationen verweisen — nach der Wache der Module. */
       const rotationWaisen = rotationEinheitenSchutz(geschickt, ort.betrieb);
       if (rotationWaisen.grund) return { verweigert: rotationWaisen.grund };
+      /* E-1 Wachbuch (2026-12-03): auch keine Einheit entfernen, der ein Objekt oder Posten zugeordnet ist. */
+      const objektWaisen = objektEinheitenSchutz(geschickt, ort.betrieb);
+      if (objektWaisen.grund) return { verweigert: objektWaisen.grund };
     }
     /* E1 (Betreiberentscheidung 2026-11-26): Zuordnungen im Bereichsplan durch Leitung, Planung (und Kundenrolle) — ein Eintrag im
        Änderungsprotokoll, nach allen Schreibwegen gegen den gespeicherten Stand (was wirklich gespeichert wird), im selben Betriebsobjekt.
