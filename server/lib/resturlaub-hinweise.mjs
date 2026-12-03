@@ -46,35 +46,60 @@ export function resturlaubEinstellungZusammen(altM, neuM, sitzung, darfSchalten,
 }
 
 /**
- * Neue `urlaubVerfaellt`-Mitteilungen prüfen (nach dem Vorfiltern der Mitteilungen):
+ * `urlaubVerfaellt`-Mitteilungen schützen (nach dem Vorfiltern der Mitteilungen; Review W13 M-1, L-1, L-2):
+ * - neu nur mit vollem Schreibumfang (`voll`: Leitung, Planung, Kundenrolle), sonst verworfen (L-2);
  * - Modus "aus" (gespeicherter Stand): alle neuen verworfen;
- * - die Person ist im laufenden Jahr schon hingewiesen (gespeicherte Marke): verworfen;
- * - je Person höchstens eine neue je Speichern.
- * Für jede verworfene Mitteilung bleibt die Marke `urlaubshinweis` der Person beim gespeicherten Stand.
+ * - höchstens einer je Person und Jahr: schon hingewiesen ist, wer die gespeicherte Marke `urlaubshinweis` im Jahr trägt
+ *   oder eine gespeicherte `urlaubVerfaellt` mit `erstellt` im Jahr hat (M-1 a); je Person höchstens eine je Speichern;
+ * - `urlaubshinweis` ist ein Server-Feld: der Wert aus dem Client zählt nie; der Server setzt den Betriebstag, wenn er
+ *   einen Hinweis annimmt (M-1 b, c);
+ * - die Art einer gespeicherten Mitteilung wechselt nicht von oder zu `urlaubVerfaellt` (L-1, Umwidmung).
+ * Angenommene Hinweise bekommen `erstellt` vom Server.
  */
-export function urlaubshinweiseSchuetzen(altM, neuM, heute) {
-  if (!istObjekt(neuM) || !Array.isArray(neuM.nachrichten)) return neuM;
-  const alt = new Set((Array.isArray(altM && altM.nachrichten) ? altM.nachrichten : []).filter(istObjekt).map((n) => String(n.id)));
+export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetzt = new Date() } = {}) {
+  if (!istObjekt(neuM)) return neuM;
+  const altListe = (Array.isArray(altM && altM.nachrichten) ? altM.nachrichten : []).filter(istObjekt);
+  const alt = new Map(altListe.map((n) => [String(n.id), n]));
   const altPersonen = new Map((Array.isArray(altM && altM.personen) ? altM.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
   const aus = resturlaubModus(altM) === "aus";
   const j = jahr(heute);
-  const gesehen = new Set();
-  const verworfen = new Set();
-  const nachrichten = neuM.nachrichten.filter((n) => {
-    if (!istObjekt(n) || n.art !== "urlaubVerfaellt" || alt.has(String(n.id))) return true;
-    const pid = String(n.personId);
-    const vorher = altPersonen.get(pid);
-    const schon = vorher && j && jahr(vorher.urlaubshinweis) === j;
-    if (aus || schon || gesehen.has(pid)) { if (aus || schon) verworfen.add(pid); return false; }
-    gesehen.add(pid);
-    return true;
-  });
-  if (nachrichten.length === neuM.nachrichten.length && !verworfen.size) return neuM;
+  const schonGeschickt = new Set(altListe.filter((n) => n.art === "urlaubVerfaellt" && j && jahr(n.erstellt) === j).map((n) => String(n.personId)));
+  const angenommen = new Set();
+  let nachrichten = neuM.nachrichten;
+  if (Array.isArray(nachrichten)) {
+    nachrichten = nachrichten.flatMap((n) => {
+      if (!istObjekt(n)) return [n];
+      const vorher = alt.get(String(n.id));
+      if (vorher) {
+        /* L-1: keine Umwidmung von oder zu urlaubVerfaellt. */
+        if ((n.art === "urlaubVerfaellt" || vorher.art === "urlaubVerfaellt") && n.art !== vorher.art) return [{ ...n, art: vorher.art }];
+        return [n];
+      }
+      if (n.art !== "urlaubVerfaellt") return [n];
+      const pid = String(n.personId);
+      const v = altPersonen.get(pid);
+      const schon = (v && j && jahr(v.urlaubshinweis) === j) || schonGeschickt.has(pid);
+      if (!voll || aus || schon || angenommen.has(pid)) return [];
+      angenommen.add(pid);
+      /* erstellt: der Wert des Clients nur, wenn er höchstens einen Tag von der Serverzeit abweicht (sonst Serverzeit) —
+         so bleibt der Stand des schreibenden Clients gleich dem gespeicherten, ohne dass ein Altdatum (a) aushebelt. */
+      const t = Date.parse(n.erstellt || "");
+      const ok = Number.isFinite(t) && Math.abs(t - jetzt.getTime()) <= 24 * 3600 * 1000;
+      return [{ ...n, erstellt: ok ? new Date(t).toISOString() : jetzt.toISOString() }];
+    });
+  }
+  /* Server-Feld: gespeicherter Wert, für angenommene Hinweise der Betriebstag. */
   const personen = Array.isArray(neuM.personen) ? neuM.personen.map((p) => {
-    if (!istObjekt(p) || !verworfen.has(String(p.id))) return p;
-    const v = altPersonen.get(String(p.id));
+    if (!istObjekt(p)) return p;
     const r = { ...p };
-    if (v && "urlaubshinweis" in v) r.urlaubshinweis = v.urlaubshinweis; else delete r.urlaubshinweis;
+    const v = altPersonen.get(String(p.id));
+    /* Angenommen: der Stichtag des Clients nur, wenn er im laufenden Jahr und nicht nach heute liegt, sonst der Betriebstag. */
+    if (angenommen.has(String(p.id))) {
+      const c = typeof p.urlaubshinweis === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.urlaubshinweis) ? p.urlaubshinweis : "";
+      r.urlaubshinweis = c && jahr(c) === j && c <= heute ? c : heute;
+    }
+    else if (v && "urlaubshinweis" in v) r.urlaubshinweis = v.urlaubshinweis;
+    else delete r.urlaubshinweis;
     return r;
   }) : neuM.personen;
   return { ...neuM, nachrichten, personen };
