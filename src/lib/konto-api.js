@@ -103,10 +103,11 @@ export async function passwortZuruecksetzen(token, passwort, f) {
     "Dieser Link ist nicht mehr gültig. Fordere bitte einen neuen an.");
 }
 
-/** @returns {Promise<{angemeldet: boolean, email?: string}>} — nie ein Fehler für „nicht angemeldet“. */
+/** @returns {Promise<{angemeldet: boolean, email?: string, zweifaktor?: true}>} — nie ein Fehler für „nicht angemeldet“. */
 export async function sitzung(f) {
   const r = await rufe("/api/account/sitzung", { methode: "GET", f });
-  if (r.status === 200 && r.d && r.d.angemeldet === true) return { angemeldet: true, email: r.d.email };
+  if (r.status === 200 && r.d && r.d.angemeldet === true)
+    return { angemeldet: true, email: r.d.email, ...(r.d.zweifaktor === true ? { zweifaktor: true } : {}) };
   if (r.status === 401) return { angemeldet: false };
   return erfolg(r);
 }
@@ -181,4 +182,12 @@ export async function faktorBeginnen(email, passwort, ersteinrichtungscode, f) {
 export async function faktorBestaetigen(email, passwort, ersteinrichtungscode, zweifaktor, f) {
   return erfolg(await rufe("/api/account/anmelden",
     { rumpf: { email, passwort, zweifaktorAktion: "bestaetigen", ersteinrichtungscode, zweifaktor }, f }));
+}
+
+/** WR-2: neue Wiederherstellungscodes — Adresse, Passwort und ein frischer Code aus der App (kein
+ *  Wiederherstellungscode). Die bisherigen gelten danach nicht mehr; die Sitzung bleibt.
+ * @returns {Promise<{ok: true, wiederherstellung: string[]}>} */
+export async function wiederherstellungNeu(email, passwort, zweifaktor, f) {
+  return erfolg(await rufe("/api/account/anmelden",
+    { rumpf: { email, passwort, zweifaktorAktion: "wiederherstellung-neu", zweifaktor }, f }));
 }

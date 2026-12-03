@@ -540,7 +540,10 @@ async function sitzungsstand(req, k) {
   const konto = await accountLesenPerId(store(), p.accountId).catch(() => null);
   if (!konto) return antwort(SITZUNG_ABSAGE, 401, { "set-cookie": keksWeg() });
 
-  return antwort({ ok: true, angemeldet: true, email: konto.email, bis: p.bis });
+  /* W5: `zweifaktor: true` nur, wenn diese Sitzung mit bestandenem Faktor entstand (accountanmeldung.mjs, sitzungPruefen) —
+     die Oberfläche bietet dann neue Wiederherstellungscodes an. Eine Auskunft über die eigene Sitzung, keine Berechtigung. */
+  return antwort({ ok: true, angemeldet: true, email: konto.email, bis: p.bis,
+    ...(p.zweifaktor === true ? { zweifaktor: true } : {}) });
 }
 
 /* --------------------------------------------------------------------------
