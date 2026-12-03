@@ -7,8 +7,9 @@
      pruefungen/intelligence-planer-testumgebung.test.js, VOR dem Serverstart): schreibt je Raum den Bestand und je Rolle einen Zugang
      (Konto mit Prüfsumme des Codes) direkt in die Wegwerf-Ablage (CENTRIC_DATEN). Die Codes gehen nur in die Codedatei (Wegwerfordner des
      Elternprozesses) und werden nie ausgegeben.
-   Die Intelligence-Steuerung (STEUERUNG_FREI) setzt der Seed direkt, weil die Karte „Intelligence: Steuerung“ in der Oberfläche noch
-   „nicht verfügbar“ ist (KI_STEUERUNG_PROZESS, src/ansichten/ki-steuerung.jsx). `--ohne-steuerung` lässt sie weg: Dann richtet die Leitung
+   Die Intelligence-Steuerung (STEUERUNG_FREI) setzt der Seed direkt, damit die Planer-Specs nicht vom Bedienweg abhängen; die Karte
+   „Intelligence: Steuerung“ ist seit 2026-12-02 sichtbar (KI_STEUERUNG_PROZESS = "an", src/ansichten/ki-steuerung.jsx), ihren Bedienweg
+   prüft e2e/intelligence-ki-grundlagen.spec.mjs. `--ohne-steuerung` lässt sie weg: Dann richtet die Leitung
    sie über PUT /api/bestand ein (Einrichtungsweg des Testbetriebs, docs/acc45/WP-33-PLAYWRIGHT-AXE.md Abschn. 7). */
 import { randomBytes } from "node:crypto";
 import { writeFileSync, readdirSync, realpathSync } from "node:fs";

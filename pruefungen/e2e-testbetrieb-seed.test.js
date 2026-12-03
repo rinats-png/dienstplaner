@@ -261,7 +261,8 @@ describe("Daten-Wächter: nur erfundene, offensichtlich synthetische Daten", () 
   it("die Ausgabe nennt immer, was bewusst nicht gesetzt wird (kiSteuerung) mit Grund", async () => {
     const s = fakeServer();
     const r = await lauf({ env: echt({ E2E_BEZUGSDATUM: BEZUG }), modus: "pruefen", holen: s.holen, warten: keinWarten });
-    expect(ausgabe(r)).toMatch(/nicht gesetzt: Intelligence-Steuerung \(kiSteuerung[^)]*\), die Karte „Intelligence: Steuerung“ ist noch nicht freigegeben/);
+    /* Grund seit 7ae99807 (Betreiberentscheidung 2026-12-02, KI_STEUERUNG_PROZESS = "an"): Die Karte ist sichtbar, die Leitung entscheidet selbst. */
+    expect(ausgabe(r)).toMatch(/nicht gesetzt: Intelligence-Steuerung \(kiSteuerung[^)]*\), die Karte „Intelligence: Steuerung“ ist seit 2026-12-02 sichtbar \(KI_STEUERUNG_PROZESS="an"\), die Einstellungen trifft aber die Leitung selbst/);
   });
 });
 
