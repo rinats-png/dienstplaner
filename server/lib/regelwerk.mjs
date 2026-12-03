@@ -14,7 +14,7 @@
    Betriebsvereinbarungen können strenger sein; deren Werte kommen aus den
    Einstellungen des Betriebs und überschreiben die Vorgaben.
    ========================================================================== */
-import { pad, iso, pISO, addDays, tagUTC, dow, toMin, dauer, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
+import { pad, iso, pISO, addDays, tagUTC, dow, toMin, dauer, zweiterAbschnittLage, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
 /* Die Schutzprüfung und ihre Zeit-Helfer stehen seit WP-11 in
    server/lib/schutzpruefung.mjs — eine Fassung für Oberfläche und Server. */
 export { pad, iso, pISO, addDays, dow, toMin, dauer, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig };
@@ -192,7 +192,10 @@ export function uhrversatz(von, bis) {
  */
 export function dauerAm(datum, d) {
   const [von, bis] = fenster(datum, d);
-  const versatz = uhrversatz(von, bis);
+  /* Geteilter Dienst (E-6 D-1): auch ein Uhrsprung im zweiten Abschnitt zählt. */
+  const z = zweiterAbschnittLage(d);
+  const basis = between("2000-01-01", datum) * 1440;
+  const versatz = uhrversatz(von, bis) + (z ? uhrversatz(basis + z.von, basis + z.bis) : 0);
   if (!versatz) return dauer(d);
   return Math.round((dauer(d) + versatz / 60) * 100) / 100;
 }

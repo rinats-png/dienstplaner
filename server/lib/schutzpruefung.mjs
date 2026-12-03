@@ -57,10 +57,34 @@ export const toMin = (t) => {
   return Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 };
 
-/** Bezahlte Stunden eines Dienstes, Pause abgezogen. */
+const UHRZEIT_HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * Lage des zweiten Abschnitts eines geteilten Dienstes (Branchenmodul geteilterdienst, Feld
+ * `zweiterAbschnitt: { start, ende }`) in Minuten ab Mitternacht des Diensttages — beginnt er vor dem
+ * ersten Abschnitt, liegt er am Folgetag (wie modul-geteilterdienst.mjs). Null ohne gültige Form
+ * (beide Zeiten HH:MM, Beginn ≠ Ende). Die volle Formprüfung macht der Schreibweg des Moduls.
+ * @param {any} d Dienstart
+ * @returns {{ von: number, bis: number } | null}
+ */
+export function zweiterAbschnittLage(d) {
+  const z = d && d.zweiterAbschnitt;
+  if (!z || typeof z !== "object" || Array.isArray(z)) return null;
+  if (!UHRZEIT_HHMM.test(String(z.start)) || !UHRZEIT_HHMM.test(String(z.ende)) || z.start === z.ende) return null;
+  let von = toMin(z.start);
+  if (typeof d.start === "string" && UHRZEIT_HHMM.test(d.start) && von < toMin(d.start)) von += 1440;
+  let bis = von - toMin(z.start) + toMin(z.ende);
+  if (bis <= von) bis += 1440;
+  return { von, bis };
+}
+
+/** Bezahlte Stunden eines Dienstes, Pause abgezogen. Ein geteilter Dienst zählt beide Abschnitte
+    (E-6 D-1); die Lücke dazwischen ist keine Arbeitszeit, die Pause wird einmal abgezogen. */
 export function dauer(d) {
   let x = toMin(d.ende) - toMin(d.start);
   if (x <= 0) x += 1440;                     // Ende vor Start heißt Folgetag
+  const z = zweiterAbschnittLage(d);
+  if (z) x += z.bis - z.von;
   return Math.round((x / 60 - (d.pause || 0) / 60) * 100) / 100;
 }
 
