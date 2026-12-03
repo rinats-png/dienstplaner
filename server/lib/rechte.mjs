@@ -1888,7 +1888,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = schutzEntferntMitteilungen(ort.betrieb, geschickt, sitzung.person);
       /* Dienstbuch und Übergaben (Commit C2): einheitId nur bekannt oder null. */
       const bezug = einheitsbezugVoll(ort.betrieb, geschickt, sitzung, { loeschlauf: optionen.loeschlauf === true });
-      if (bezug.grund) return { verweigert: bezug.grund };
+      if (bezug.grund) return { verweigert: bezug.grund, ...(eintragFestCode(bezug.grund) ? { code: eintragFestCode(bezug.grund) } : {}) };
       geschickt = bezug.mandant;
       /* Bestätigungsprotokoll (WP-10 d.1): nur anhängen, Wer und Zeit vom Server. */
       if (hat(geschickt, "bestaetigungen")) {
@@ -1921,7 +1921,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Monatsabschluss (WP-16): immer der gespeicherte Stand — die verkürzte Form der Sicht ist keine Änderung. */
       geschickt = abschlussAusGespeichert(ort.betrieb, geschickt);
       const urteil = einheitZusammen(ort.betrieb, geschickt, sitzung);
-      if (!urteil.ok) return { verweigert: urteil.grund, ...(urteil.code ? { code: urteil.code } : {}) };
+      if (!urteil.ok) return { verweigert: urteil.grund, ...(urteil.code || eintragFestCode(urteil.grund) ? { code: urteil.code || eintragFestCode(urteil.grund) } : {}) };
       /* Bestanden: Einträge unter Platzhalter-Kennung still übergangen, der verborgene Eintrag bleibt byte-gleich. */
       geschickt = platzhalterEntfernen(urteil.mandant, svPlatzhalter);
     }
@@ -2260,6 +2260,13 @@ export const DIENSTBUCH_UNVERAENDERLICH = "Dienstbucheinträge sind unveränderl
 export const DIENSTBUCH_ARTEN = Object.freeze(["uebergabe", "vorkommnis", "hinweis", "berichtigung"]);
 export const DIENSTBUCH_RUECKTAGE = 7;
 const DIENSTBUCH_NEU_UNGUELTIG = `Dienstbuch: Ein neuer Eintrag braucht Art, Text und ein Datum von heute bis ${DIENSTBUCH_RUECKTAGE} Tage zurück; eine Berichtigung den Bezug auf einen bestehenden Eintrag.`;
+/** Stabiler Code der Absage, wenn ein Eintrag fest ist (EINTRAG_FEST_CODES in regelwerk.mjs) — sonst null. */
+function eintragFestCode(grund) {
+  if (grund === UEBERGABE_UNVERAENDERLICH) return "UEBERGABE_UNVERAENDERLICH";
+  if (grund === DIENSTBUCH_UNVERAENDERLICH) return "DIENSTBUCH_UNVERAENDERLICH";
+  if (grund === DIENSTBUCH_NEU_UNGUELTIG) return "DIENSTBUCH_EINTRAG_UNGUELTIG";
+  return null;
+}
 const tageZurueck = (heute, tag) => Math.round((Date.parse(`${heute}T00:00:00Z`) - Date.parse(`${tag}T00:00:00Z`)) / 864e5);
 const uhrzeitBerlin = () => new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
 function dienstbuchVoll(altM, neu, sitzung) {

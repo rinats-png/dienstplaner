@@ -489,3 +489,54 @@ describe("M-8: Dienstbuch append-only auf dem Vollweg", () => {
     expect(ids(l.mandanten[0].dienstbuch)).not.toContain("db-B");
   });
 });
+
+/* W1-Livelauf 2026-12-03 (wie W2-Befund 5): Die Absage für eine abgeschlossene Übergabe (E-11) und für das Dienstbuch
+   (M-8) trug `fehler` „Keine Schreibberechtigung.“ — die Oberfläche zeigte einen Rechtefehler. Jetzt ein eigener Code. */
+describe("Eigener Code für feste Einträge statt Rechtefehler", () => {
+  it("Server: UEBERGABE_UNVERAENDERLICH, DIENSTBUCH_UNVERAENDERLICH, DIENSTBUCH_EINTRAG_UNGUELTIG mit eigenem `fehler`", async () => {
+    const { EINTRAG_FEST_CODES, eintragFestFehler } = await import("../server/lib/regelwerk.mjs");
+    const ue1 = schreibe(PL, (mm) => { finde(mm.uebergaben, "u-A").lage = "anders"; }).e;
+    expect(ue1.code).toBe("UEBERGABE_UNVERAENDERLICH");
+    const db1 = schreibe(LT, (mm) => { finde(mm.dienstbuch, "db-B").text = "anders"; }).e;
+    expect(db1.code).toBe("DIENSTBUCH_UNVERAENDERLICH");
+    const db2 = schreibe(KD, (mm) => { mm.dienstbuch.unshift({ id: "x", datum: tagBerlin(9), art: "hinweis", text: "t" }); }).e;
+    expect(db2.code).toBe("DIENSTBUCH_EINTRAG_UNGUELTIG");
+    const sv = schreibe(SUB, (mm) => { finde(mm.uebergaben, "u-A").lage = "anders"; }).e;
+    expect(sv.code).toBe("UEBERGABE_UNVERAENDERLICH");
+    for (const c of ["UEBERGABE_UNVERAENDERLICH", "DIENSTBUCH_UNVERAENDERLICH", "DIENSTBUCH_EINTRAG_UNGUELTIG"]) {
+      expect(eintragFestFehler(c)).toBe(EINTRAG_FEST_CODES[c]);
+      expect(eintragFestFehler(c)).not.toMatch(/Schreibberechtigung/);
+    }
+    expect(eintragFestFehler("constructor")).toBeNull();
+    const q = await readFile(path.resolve("server/funktionen/daten.mjs"), "utf8");
+    expect(q).toMatch(/eintragFestFehler\(zuSchreiben\.code\) \|\| "Keine Schreibberechtigung\."/);
+  });
+  it("Oberfläche: Lage „eintragFest“ statt „keinRecht“; ohne Code bleibt es „keinRecht“", async () => {
+    const SP = await import("../src/speicher.js");
+    const L = await import("../src/ansichten/speicherlage.jsx");
+    const lageZu = async (status, d) => {
+      const vorher = globalThis.fetch;
+      globalThis.fetch = async () => ({ status, headers: { get: () => null }, json: async () => d });
+      try {
+        let lage = null;
+        await SP.schreib({ version: 9, mandanten: [] }, { durch: "Test", sofort: true, onFehler: (l) => { lage = l; } });
+        return lage;
+      } finally { SP.ausstehendVerwerfen(); globalThis.fetch = vorher; }
+    };
+    const t = "Dienstbucheinträge sind unveränderlich. Eine Korrektur geht nur als angehängte Berichtigung.";
+    const a = await lageZu(403, { fehler: "Dienstbucheinträge sind unveränderlich.", code: "DIENSTBUCH_UNVERAENDERLICH", text: t });
+    expect(a.art).toBe("eintragFest");
+    expect(a.text).toBe(t);
+    expect((await lageZu(403, { fehler: "x", code: "UEBERGABE_UNVERAENDERLICH", text: "y" })).art).toBe("eintragFest");
+    expect((await lageZu(403, { fehler: "Keine Schreibberechtigung.", text: t })).art).toBe("keinRecht");
+    expect(L.SPEICHERLAGE.eintragFest).toMatchObject({ verwerfen: true });
+    const { createElement: h } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const html = renderToStaticMarkup(h(L.NichtGespeichert, { lage: { art: "eintragFest", text: t, status: 403, zeit: "2026-12-03T10:00:00Z" },
+      melde: () => {}, aufGeloest: () => {} }));
+    expect(html).toContain("Ein abgeschlossener Eintrag lässt sich nicht ändern");
+    expect(html).not.toMatch(/mit deiner Rolle nicht zulässig/);
+    expect(html).toContain(t);
+  });
+});
+
