@@ -1,6 +1,6 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
-import { einheitAm, einheitDienst, imDienst, schichtfolgeAm, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
+import { einheitAm, imDienst, planDienst, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
 import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, EXPORT_STAND, lohnexportRueckfrage, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen } from "../../lib/fachlogik.js";
 import { uid } from "../../lib/format.js";
 import { REGELSTAND, addDays } from "../../regelwerk.js";
@@ -51,8 +51,9 @@ export function aktionenPlan(k) {
         const p = m.personen.find((x) => x.id === pid); if (!p) return m;
         const eid = einheitAm(p, d);
         if (!darfEinheit({ db: ref.current, mandant: m, person: sitz.person, rolle: "kunde" }, eid)) { melde("Keine Berechtigung für diesen Bereich."); return m; }
-        /* IMP-6 Planwirkung (Vorgabe aus): bei AN der Plan nach dem Modell der Person; aus wörtlich wie bisher. */
-        const plan = schichtfolgeAm(m, p, d, () => (eid ? einheitDienst(m, eid, d) : null));
+        /* Review W10 L-22: der Plan der Person (planDienst: Planwirkung, Springer, nicht im Schichtdienst, Teilzeit) — vorher
+           die rohe Gruppenfolge, sodass „F“ für einen Springer die Abweichung löschte und die Person frei hatte. */
+        const plan = planDienst(m, p, d, eid);
         const ab = { ...m.abweichungen }, key = `${pid}|${d}`;
         const vorher = ab[key] !== undefined ? ab[key] : plan;
         /* Teilrollen: außerhalb des Fensters des Servers ist der Plan unbekannt — ausdrücklich speichern, der Server entscheidet. */

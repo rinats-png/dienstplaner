@@ -34,7 +34,7 @@
 import { ENTWURFSMODELL_AN, betriebMarkiert } from "../../server/lib/entwurfsmodell.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { einheitAm, einheitDienst, schichtfolgeAm, schichtfolgeOffen, planDienst } from "../../server/lib/fachpruefung.mjs";
-import { darfEinheit, personTag, vorlauf } from "./fachlogik.js";
+import { bestaetigungVermerken, darfEinheit, personTag, vorlauf } from "./fachlogik.js";
 import { uid } from "./format.js";
 import { REGELSTAND } from "../regelwerk.js";
 import { sofortOderKlassisch, betriebDer } from "./sofortweg.js";
@@ -63,12 +63,13 @@ export function entwurfswegFuer(m, zellen, jetzt, an = ENTWURFSMODELL_AN) {
 export const ENTWURF_ZELLEN_JE = 5000;
 export const SOFORT_ZELLEN_JE = 1000;
 
-/* L-17: Entfernt der bisherige Rumpf hier die Abweichung? Genau seine Regel: der Wert ist der der rohen Schichtfolge
-   (frei, wenn keine), außer die Folge ist der Oberfläche unbekannt. `schichtdienst`: Ausdruck von mehrfachDienst. */
-function wieFolge(m, p, d, wert, schichtdienst) {
+/* L-17: Entfernt der bisherige Rumpf hier die Abweichung? Genau seine Regel, außer die Folge ist der Oberfläche
+   unbekannt: setzeAbweichung vergleicht mit dem Plan der Person (planDienst, Review W10 L-22), mehrfachDienst mit seinem
+   bisherigen Ausdruck (rohe Folge, ohne Gruppendienst nur für imSchichtdienst === false). */
+function wieFolge(m, p, d, wert, mehrfach) {
   if (schichtfolgeOffen(p, d)) return false;
   const eid = einheitAm(p, d);
-  const plan = schichtfolgeAm(m, p, d, () => (eid && (!schichtdienst || p.imSchichtdienst !== false) ? einheitDienst(m, eid, d) : null));
+  const plan = mehrfach ? schichtfolgeAm(m, p, d, () => (eid && p.imSchichtdienst !== false ? einheitDienst(m, eid, d) : null)) : planDienst(m, p, d, eid);
   return (wert === "-" && !plan) || wert === plan;
 }
 /** Regel von mehrfachDienst (begleitung.js) für zellenSetzen. */
@@ -194,9 +195,10 @@ function rundeNachtragen(k, id, zellen) {
  * im nicht aktivierten Betrieb `klassisch(null)`, synchron.
  * @param {any} k @param {string} id Runde
  * @param {(umleiten: ((pid: string, tag: string, wert: string) => boolean) | null) => any} klassisch
+ * @param {any} [best] Auswahl und Bestätigung aus dem Warndialog (L-23: gehen mit dem Sofortweg)
  * @param {any} [an] Schalter — nur für Prüfungen
  */
-export function rundeUmleiten(k, id, klassisch, an = ENTWURFSMODELL_AN) {
+export function rundeUmleiten(k, id, klassisch, best = null, an = ENTWURFSMODELL_AN) {
   if (an !== true) return klassisch(null);
   const m = betriebDer(k);
   if (!m || !betriebMarkiert(m)) return klassisch(null);
@@ -220,7 +222,12 @@ export function rundeUmleiten(k, id, klassisch, an = ENTWURFSMODELL_AN) {
     if (!ok) { rundeNachtragen(k, id, zellen); k.melde(RUNDE_NICHT); return; }
     const aus = await zellenSetzen(k, zellen, (nur) => k.mUpd((x) => ({ ...x, abweichungen: { ...(x.abweichungen || {}),
       ...Object.fromEntries(zellen.filter((z) => !nur || nur.has(schluessel(z))).map((z) => [schluessel(z), z.wert])) } }), null),
-    { titel: "Runde" }, true);
+    { titel: "Runde", bestaetigungen: (teil) => {
+      /* L-23: die Bestätigungen des Dialogs für genau diese Zellen, frisch je Anfrage (wie sendenFuer). */
+      const keys = new Set(teil.map(schluessel));
+      const nur = best && Array.isArray(best.eintraege) ? { ...best, eintraege: best.eintraege.filter((e) => e && keys.has(`${e.personId}|${e.datum}`)) } : null;
+      return bestaetigungVermerken({ bestaetigungen: [] }, nur, k.wer(), "selbstplanung").bestaetigungen || [];
+    } }, true);
     const nicht = aus && aus.nicht instanceof Set ? aus.nicht : new Set();
     rundeNachtragen(k, id, zellen.filter((z) => nicht.has(schluessel(z))));
   })();
@@ -231,9 +238,11 @@ export function rundeUmleiten(k, id, klassisch, an = ENTWURFSMODELL_AN) {
  * `klassisch(null)` (alle Zellen, bisheriger Weg). `klassisch(nur)` schreibt nur die Zellen mit Schlüssel in `nur`.
  * @param {any} k @param {Array<{ person: string, tag: string, wert: string }>} zellen
  * @param {(nur: Set<string> | null) => any} klassisch
- * @param {{ folge?: (m: any, p: any, d: string, wert: string) => boolean, titel?: string }} [opt] folge: Regel, nach der
- *   der bisherige Rumpf die Abweichung entfernt (L-17); ohne sie wird jeder Wert ausdrücklich gesetzt (Selbstplanung).
- *   titel: Anfang der Meldung („Mehrere Tage“, „Runde“). Ergebnis: `{ nicht }` — Schlüssel der nicht gespeicherten Zellen.
+ * @param {{ folge?: (m: any, p: any, d: string, wert: string) => boolean, titel?: string,
+ *   bestaetigungen?: (zellen: any[]) => any[] }} [opt] folge: Regel, nach der der bisherige Rumpf die Abweichung entfernt
+ *   (L-17); ohne sie wird jeder Wert ausdrücklich gesetzt (Selbstplanung). titel: Anfang der Meldung („Mehrere Tage“,
+ *   „Runde“). bestaetigungen: Bestätigungen für die Zellen eines Sofortweg-Stücks (L-23).
+ *   Ergebnis: `{ nicht }` — Schlüssel der nicht gespeicherten Zellen.
  * @param {any} [an] Schalter — nur für Prüfungen
  */
 export function zellenSetzen(k, zellen, klassisch, opt = {}, an = ENTWURFSMODELL_AN) {
@@ -256,10 +265,11 @@ export function zellenSetzen(k, zellen, klassisch, opt = {}, an = ENTWURFSMODELL
     else dazu(sofort, ym, z);
   }
   if (!entwurf.size && !sofort.size) return klassisch(null);
-  return zellenSenden(k, m, { entwurf, sofort, rest, heute, titel: (opt && opt.titel) || "Mehrere Tage" }, klassisch);
+  return zellenSenden(k, m, { entwurf, sofort, rest, heute, titel: (opt && opt.titel) || "Mehrere Tage",
+    bestaetigungen: opt && typeof opt.bestaetigungen === "function" ? opt.bestaetigungen : null }, klassisch);
 }
 
-async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel }, klassisch) {
+async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel, bestaetigungen }, klassisch) {
   const zahl = { entwurf: 0, sofort: 0, direkt: 0, nicht: 0 };
   const hinweise = { sperrend: 0, warnend: 0 };
   const gruende = [];
@@ -274,18 +284,22 @@ async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel }, klass
   const nichtMerken = (zs) => { for (const z of zs) nichtGespeichert.add(schluessel(z)); };
   let unklar = false;
   const personen = new Map((m.personen || []).map((p) => [p.id, p]));
-  const scheitern = (ym, n, d) => {
-    if (zahl.entwurf + zahl.sofort > 0 && (version.has(ym) || marken.has(ym))) teilweise.add(ym);
-    angehalten.add(ym); zahl.nicht += n; gruende.push(grundText(d));
+  /* L-23: Sofortweg und Entwurf halten je für sich an — eine Absage des Sofortwegs stoppt nicht den Entwurf. Teilweise
+     heißt: derselbe Weg hatte im Monat schon ein gelungenes Stück. */
+  const scheitern = (weg, ym, n, d) => {
+    if (weg === "sofort" ? version.has(ym) : marken.has(ym)) teilweise.add(ym);
+    angehalten.add(`${weg}|${ym}`); zahl.nicht += n; gruende.push(grundText(d));
   };
   const nichtZaehlen = (zs) => { zahl.nicht += zs.length; nichtMerken(zs); };
 
   /* Sofortweg: je Monat gestern und heute in einem Stück; nur Zellen, die etwas ändern. */
   const sofortSenden = async (ym, liste) => {
     for (const teil of stuecke(liste, SOFORT_ZELLEN_JE)) {
-      if (unklar || angehalten.has(ym)) { nichtZaehlen(teil.map((x) => x.z)); continue; }
+      if (unklar || angehalten.has(`sofort|${ym}`)) { nichtZaehlen(teil.map((x) => x.z)); continue; }
+      const best = bestaetigungen ? bestaetigungen(teil.map((x) => x.z)) : [];
       let r;
-      try { r = await SP.planSofortSenden({ ym, basisVersion: version.get(ym) || versionIm(m, ym), zellen: teil.map((x) => fuerSofort(x.z)) }); }
+      try { r = await SP.planSofortSenden({ ym, basisVersion: version.get(ym) || versionIm(m, ym), zellen: teil.map((x) => fuerSofort(x.z)),
+        ...(best.length ? { bestaetigungen: best } : {}) }); }
       catch { unklar = true; nichtMerken(teil.map((x) => x.z)); continue; }
       const d = r && istObjekt(r.daten) ? r.daten : {};
       if (r.status === 200 && d.ok === true) {
@@ -297,7 +311,7 @@ async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel }, klass
         spaeterDirekt.push(...teil.filter((x) => x.z.tag < heute).map((x) => x.z));
         const heuteTeil = teil.filter((x) => x.z.tag >= heute);
         if (heuteTeil.length) await sofortSenden(ym, heuteTeil);
-      } else { scheitern(ym, teil.length, d); nichtMerken(teil.map((x) => x.z)); }
+      } else { scheitern("sofort", ym, teil.length, d); nichtMerken(teil.map((x) => x.z)); }
     }
   };
   for (const [ym, liste] of sofort) {
@@ -315,7 +329,7 @@ async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel }, klass
     const basis = version.get(ym) || versionIm(m, ym);
     let marke = markeIm(m, ym);
     for (const teil of stuecke(liste, ENTWURF_ZELLEN_JE)) {
-      if (unklar || angehalten.has(ym)) { nichtZaehlen(teil); continue; }
+      if (unklar || angehalten.has(`entwurf|${ym}`)) { nichtZaehlen(teil); continue; }
       let r;
       try { r = await SP.planEntwurfSenden({ ym, basisVersion: basis, marke, zellen: teil.map(fuerEntwurf) }); }
       catch { unklar = true; nichtMerken(teil); continue; }
@@ -325,7 +339,7 @@ async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel }, klass
         marken.set(ym, { marke, basis });
         zahl.entwurf += teil.length;
         if (istObjekt(d.hinweise)) { hinweise.sperrend += Number(d.hinweise.sperrend) || 0; hinweise.warnend += Number(d.hinweise.warnend) || 0; }
-      } else { scheitern(ym, teil.length, d); nichtMerken(teil); }
+      } else { scheitern("entwurf", ym, teil.length, d); nichtMerken(teil); }
     }
   }
   await k.serverstandNachladen((s) => ({ ...s, mandanten: s.mandanten.map((x) => {

@@ -180,6 +180,17 @@ describe("P18-9b-3 mehrfachDienst", () => {
     expect(k.serverstandNachladen).toHaveBeenCalled();
     expect(k.melde.mock.calls.at(-1)[0]).toMatch(/nicht gespeichert.*Entwurf wurde inzwischen geändert/);
   });
+  it("W10 L-23: scheitert der Sofortweg, gehen die Entwurfszellen des Monats trotzdem", async () => {
+    const k = kontext(betrieb());
+    SPM.planSofortSenden.mockResolvedValue({ status: 409, daten: { ok: false, code: "bestaetigung-noetig" } });
+    SPM.planEntwurfSenden.mockResolvedValue(entwurfOk(M2, 2));
+    B(k).mehrfachDienst(["a0"], "2099-05-10", "2099-05-12", "S");
+    await fertig();
+    expect(SPM.planEntwurfSenden).toHaveBeenCalledTimes(1);
+    expect(SPM.planEntwurfSenden.mock.calls[0][0].basisVersion).toBe(3);
+    expect(k.melde.mock.calls.at(-1)[0]).toMatch(/^Mehrere Tage: 2 im Entwurf\. 1 nicht gespeichert: Die Prüfung verlangt/);
+    expect(k.melde.mock.calls.at(-1)[0]).not.toMatch(/teilweise/);
+  });
   it("Netzfehler: nachladen, „Ausgang unklar“", async () => {
     const k = kontext(betrieb());
     SPM.planEntwurfSenden.mockRejectedValue(new Error("netz"));

@@ -406,6 +406,13 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     vorgemerkten Zellen erst nach dem Speichern (der Updater kann aufgeschoben laufen). Test mit aufgeschobenem `mUpd`.
   - **Info:** Die Meldung der Runde lautet „Runde: n im Entwurf, n sofort wirksam …“.
   - Pins: warnen.test.js, review-wp10.test.js (neue Kopfzeile `rundeUmleiten(k, id, …)`). 23 Mutationen rot.
+  - **L-22 (vorbestehend):** Der bisherige `setzeAbweichung` und „wie Folge“ im Entwurfsweg vergleichen mit `planDienst`
+    (Springer, nicht im Schichtdienst, Teilzeit), nicht mehr mit der rohen Gruppenfolge — „F“ für einen Springer löschte
+    die Abweichung, die Person hatte frei. mehrfachDienst bleibt bei seinem bisherigen Ausdruck (offen: dort dieselbe
+    Frage für Springer und Teilzeit). Positivliste `einheitDienst(` (imp6) nachgezogen: plan.js ohne.
+  - **L-23:** Die im Warndialog der Runde erteilten Bestätigungen gehen mit dem Sofortweg (je Stück nur für dessen Zellen,
+    frisch erzeugt wie sendenFuer; `rundeUmleiten(k, id, klassisch, best)`). Sofortweg und Entwurf halten je für sich an:
+    eine Absage des Sofortwegs stoppt die Entwurfszellen des Monats nicht. Sieben Mutationen rot.
 - **Nacharbeit L-7 (Review W10, Koordinator 2026-12-03):** Ein Umweg in drei Schritten (Dienstart per PUT kürzen, dann eine
   Sofortänderung, dann ein PUT auf die laufende Nacht) übernahm die gekürzte Dienstzeit in die neue Version, und die
   PUT-Sperre fiel. `dienstzeitenFuerVersion(m, vorVersion)` (entwurfsmodell.mjs) führt beim Anlegen einer Version je Kennung

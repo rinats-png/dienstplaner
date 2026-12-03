@@ -91,6 +91,19 @@ describe("P18-9b-4 rundeUebernehmen", () => {
     /* Info W10: die Meldung spricht von der Runde. */
     expect(k.melde.mock.calls.map((c) => c[0])).toContain("Runde: 1 im Entwurf, 1 sofort wirksam.");   // (Zeile 79 ruft den Rumpf erneut)
   });
+  it("W10 L-23: die im Dialog erteilten Bestätigungen gehen mit dem Sofortweg (nur die Zellen dieses Stücks)", async () => {
+    const k = kontext(betrieb());
+    SPM.planSofortSenden.mockResolvedValue(sofortOk(4));
+    SPM.planEntwurfSenden.mockResolvedValue(entwurfOk(M2));
+    const best = { indizes: [0, 1, 2, 3], grundArt: "betrieb", grundText: "Engpass", gelesen: true, eintraege: [
+      { personId: "a2", datum: "2099-05-10", dienstId: "S", befunde: [{ regel: "ruhezeit", stufe: "achtung" }] },
+      { personId: "a0", datum: "2099-05-12", dienstId: "F", befunde: [{ regel: "ruhezeit", stufe: "achtung" }] }] };
+    await P(k).rundeUebernehmen("r1", best);
+    const rumpf = SPM.planSofortSenden.mock.calls[0][0];
+    expect(rumpf.bestaetigungen).toHaveLength(1);
+    expect(rumpf.bestaetigungen[0]).toMatchObject({ personId: "a2", datum: "2099-05-10", dienstId: "S", aktion: "selbstplanung", grundArt: "betrieb" });
+    expect(SPM.planEntwurfSenden.mock.calls[0][0].bestaetigungen).toBeUndefined();
+  });
   it("W10 M-11: Updater aufgeschoben (wie React) — trotzdem gesendet", async () => {
     const k = kontext(betrieb());
     SPM.aufschieben = true;

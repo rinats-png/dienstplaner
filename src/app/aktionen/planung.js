@@ -160,7 +160,7 @@ export function aktionenPlanung(k) {
           selbstplanung: m.selbstplanung.map((x) => x.id === id
             ? { ...x, status: "uebernommen", uebernommenAm: new Date().toISOString(),
                 uebernommen, verworfen: nicht.length, nichtUebernommen: nicht } : x) };
-      }, "Selbstplanung übernommen")),
+      }, "Selbstplanung übernommen"), best),
 
       /* --- Notruf --- */
       notrufSenden: (art, notiz) => mUpd((m) => {
