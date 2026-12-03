@@ -34,7 +34,7 @@ import { branchenmoduleZusammen, moduleinstellungenVerwerfen } from "./branchenm
 import { kiSteuerungZusammen, kiSteuerungVerwerfen, kiPauseDurchBetriebsrat, betriebsratKontenSperre } from "./ki-steuerung.mjs";
 import { kiBetriebsratPauseAn } from "./schalter.mjs";
 import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
-import { modulSchreibwegeAnwenden } from "./modulschreibwege.mjs";
+import { modulSchreibwegeAnwenden, bereichsprotokollPseudonymisieren, anonymeKennungen } from "./modulschreibwege.mjs";
 import { vorgabenZusammen } from "./vorgaben.mjs";
 import { anheftenZusammen } from "./anheften.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
@@ -46,12 +46,15 @@ import { rotationEinheitenSchutz } from "./modul-rotation.mjs";
 import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
 import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen } from "./modul-posten.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
+import { bedarfGeaendert } from "./einheitsbedarf.mjs";
+import { einsatzbereicheSchicht } from "./einsatzbereiche.mjs";
 import { bereichsplanZusammen, bereichsPlanSchicht, bereichsprotokollEintrag, bereichsprotokollAnhaengen, bereichsprotokollVoll } from "./modul-bereichsplan.mjs";
 import { createHash } from "node:crypto";
 import { fallAusAbwesenheit, svZustaendig, krankSchrittErlaubt, krankmeldungMitteilungen } from "./krankmeldung.mjs";
 import { klaerungFuerRolle, KLAERUNG_ROLLEN } from "./klaerung.mjs";
 import { ausschreibungDerEinheit, eintragDerEinheit, bestandSichtBetreiber, bestandSicht, SICHT_ROLLEN, schichtKontext, schichtPersonSicht, betriebSichtSchicht, OBEN_FELDER,
-  betriebSichtVoll, VOLL_BETRIEB, PERSONENFELDER, VOLL_PERSON, zugehoerigkeitsAbschnitte } from "./sicht.mjs";
+  betriebSichtVoll, VOLL_BETRIEB, PERSONENFELDER, VOLL_PERSON, zugehoerigkeitsAbschnitte, entwurfLesesicht } from "./sicht.mjs";
+import { ENTWURFSMODELL_AN } from "./entwurfsmodell.mjs";
 
 /* Die Rechtetabelle. Wortgleich zu MATRIX_STD in src/App.jsx — Änderungen
    dort müssen hier nachgezogen werden. */
@@ -87,6 +90,26 @@ export const MATRIX = {
      (pruefungen/kunde-abloesung.test.js, pruefungen/rb3-kunde-ohne-publish.test.js). */
   kunde: ALLE_RECHTE.filter((r) => !KUNDE_OHNE.includes(r)),
 };
+
+/**
+ * H-1 (W10, 2026-12-03): `anonym` an Personen. Eine gespeichert anonymisierte Person bleibt anonymisiert (true → false/fehlend:
+ * abgewiesen, jede Rolle). Neu setzen darf es nur, wer das Datenschutzrecht hat (org.edit). Personen, die im Rumpf fehlen, prüft
+ * dieser Schritt nicht. Rein.
+ * @param {any} altM gespeicherter Betrieb @param {any} neuM übermittelter Betrieb @param {string} rolle
+ * @returns {string | null}
+ */
+export function anonymWechselFehler(altM, neuM, rolle) {
+  if (!neuM || !Array.isArray(neuM.personen)) return null;
+  const alt = new Map((altM && Array.isArray(altM.personen) ? altM.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+  for (const p of neuM.personen) {
+    if (!p || typeof p !== "object") continue;
+    const vorher = alt.get(String(p.id));
+    const warAnonym = !!vorher && vorher.anonym === true;
+    if (warAnonym && p.anonym !== true) return "Eine anonymisierte Person bleibt anonymisiert — die Anonymisierung lässt sich nicht zurücknehmen.";
+    if (!warAnonym && p.anonym === true && !darf(rolle, "org.edit")) return "Anonymisieren darf nur die Leitung (Datenschutz).";
+  }
+  return null;
+}
 
 export function darf(rolle, recht) {
   const rechte = MATRIX[rolle] || [];
@@ -671,14 +694,17 @@ export function bestandFuerRolle(bestand, sitzung) {
     Planung, Leitung und die Schichtverantwortung (ihr Bereich; nicht die Kundenrolle) — die abgeleitete Markierung
     „Besetzung klärungsbedürftig“ (RB-5, klaerung.mjs) als `klaerung` am eigenen Betrieb. Nie gespeichert
     (abgeleiteteEntfernen), nicht in Auskunft, Import oder Faktenpaket (die lesen bestandFuerRolle). */
-export function bestandFuerAntwort(bestand, sitzung) {
+export function bestandFuerAntwort(bestand, sitzung, entwurfsmodellAn = ENTWURFSMODELL_AN) {
   const aus = bestandFuerRolle(bestand, sitzung);
   if (!sitzung || !KLAERUNG_ROLLEN.includes(sitzung.rolle) || !aus || !Array.isArray(aus.mandanten) || aus.mandanten.length !== 1) return aus;
   const sicht = aus.mandanten[0];
   const roh = eigenerMandant(ohneBetriebsSession(bestand), sitzung);
   if (!sicht || typeof sicht !== "object" || !roh || String(roh.id) !== String(sicht.id)) return aus;
   const klaerung = klaerungFuerRolle(roh, sitzung, sicht.krankmeldungen);
-  return klaerung ? { ...aus, mandanten: [{ ...sicht, klaerung }] } : aus;
+  /* P18-10a (Leseteil): der Entwurf, gestuft und dunkel (sicht.mjs entwurfLesesicht) — nur in der Antwort. */
+  const entwurf = entwurfLesesicht(roh, sitzung, entwurfsmodellAn,
+    sitzung.rolle === "subplaner" ? schichtSichtKontext(roh, sitzung) : null);
+  return klaerung || Object.keys(entwurf).length ? { ...aus, mandanten: [{ ...sicht, ...entwurf, ...(klaerung ? { klaerung } : {}) }] } : aus;
 }
 
 function bestandFuerRolleKern(bestand, sitzung) {
@@ -815,6 +841,20 @@ export function entwurfsmodellAusGespeichert(altM, neuM) {
   if (hat(altE, ENTWURFSMODELL_MARKE)) e[ENTWURFSMODELL_MARKE] = altE[ENTWURFSMODELL_MARKE];
   else delete e[ENTWURFSMODELL_MARKE];
   return { ...neuM, einstellungen: e };
+}
+/**
+ * Schreibsperre im Vollpfad (P18-10a, mit der Lesesicht): Über PUT /api/bestand kommen die Serverfelder des
+ * Entwurfsmodells für jede schreibende Rolle aus dem gespeicherten Stand — mitgeschickt (auch die gekürzte Kopie aus der
+ * Sicht der Schichtverantwortung), verändert oder weggelassen: wirkungslos. Muster `krankmeldungen`.
+ * @param {any} altM gespeicherter Betrieb @param {any} neuM übermittelter Betrieb
+ */
+export function entwurfsfelderAusGespeichert(altM, neuM) {
+  if (!istObjekt(neuM)) return neuM;
+  const aus = { ...neuM };
+  for (const f of ENTWURFSMODELL_SERVERFELDER) {
+    if (istObjekt(altM) && hat(altM, f) && altM[f] !== undefined) aus[f] = altM[f]; else delete aus[f];
+  }
+  return aus;
 }
 /** Neuer Betrieb, neuer Raum: ohne Marke und ohne Serverfelder des Entwurfsmodells. @param {any} m */
 export function entwurfsmodellVerwerfen(m) {
@@ -1674,6 +1714,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const { krankmeldungen: _weg, ...ohneFaelle } = geschickt; // eslint-disable-line no-unused-vars
       geschickt = Object.prototype.hasOwnProperty.call(ort.betrieb, "krankmeldungen")
         ? { ...ohneFaelle, krankmeldungen: ort.betrieb.krankmeldungen } : ohneFaelle;
+      /* P18-10a: Entwurf, Entwurfszellen und Version gehören dem Server (entwurfsfelderAusGespeichert). */
+      geschickt = entwurfsfelderAusGespeichert(ort.betrieb, geschickt);
     }
     /* Schichtverantwortung: Kennungen von Einträgen, die ihre Sicht nicht zeigt, gelten als unbekannt — vor jedem
        kennungsabhängigen Schritt (auch mitteilungenVorfiltern). Siehe schichtVerborgenAlsUnbekannt. */
@@ -1692,6 +1734,12 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     if (!darf(rolle, "org.edit") && !darf(rolle, "pattern.edit") && geschickt && typeof geschickt === "object"
       && hat(geschickt, "dienstarten") && !gleichJson(geschickt.dienstarten, ort.betrieb.dienstarten))
       return { verweigert: "Dienstarten legen Leitung und Planung an und ändern sie (org.edit oder pattern.edit)." };
+
+    /* Bedarf je Einheit (E-15): wie die Mindestbesetzung nur mit org.edit oder pattern.edit. Fehlt das Feld oder ist es
+       null, bleibt der gespeicherte Stand (einheitsbedarf.mjs) — eine Kopie ohne Bedarf ändert nichts. */
+    if (!darf(rolle, "org.edit") && !darf(rolle, "pattern.edit") && geschickt && typeof geschickt === "object"
+      && bedarfGeaendert(ort.betrieb, geschickt))
+      return { verweigert: "Den Bedarf je Einheit legen Leitung und Planung fest (org.edit oder pattern.edit)." };
 
     /* P2-22 (B-I1): Der Textimport legt Einheiten, Qualifikationen und Standorte nur mit org.edit an — wie der
        Dateiimport (IMP-5). Erkannt am neuen Protokolleintrag des Textimports; der allgemeine Speicherweg bleibt
@@ -1718,6 +1766,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     /* Planung und Leitung: verborgene Felder aus dem gespeicherten Stand. */
     if (umfang === SCHREIBEN_VOLL) {
       geschickt = vollRueckfuellen(ort.betrieb, geschickt, sitzung);
+      /* H-1 (W10, 2026-12-03): Anonymisieren ist unumkehrbar und nur mit Datenschutzrecht (org.edit: Leitung, Kundenrolle). */
+      const anonymFehler = anonymWechselFehler(ort.betrieb, geschickt, rolle);
+      if (anonymFehler) return { verweigert: anonymFehler };
       /* Monatsabschluss (WP-16): abgeschlossen und wiedergeöffnet wird nur über POST /api/monatsabschluss —
          mitgeschickt ist er wirkungslos (auch eine veraltete Kopie überschreibt ihn nicht). */
       geschickt = abschlussAusGespeichert(ort.betrieb, geschickt);
@@ -1875,6 +1926,13 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = bereichsprotokollVoll(ort.betrieb, geschickt, { am: new Date().toISOString(), von: sitzung.person ?? null, rolle,
         pruefsumme: (t) => createHash("sha256").update(t, "utf8").digest("hex") }).mandant;
     }
+    /* Art. 17 / Anonymisierung (E-2-Klarstellung 2026-12-03): Kennungen anonymisierter Personen im Bereichsprotokoll nur noch
+       pseudonym — Einträge und Vermerke bleiben als Nachweis (A4). Zustandsbasiert, wiederholbar; nur der volle Weg.
+       H-1 (W10): Welche Personen anonym sind, kommt aus dem GESPEICHERTEN Stand, nie aus der Übermittlung — ein im Rumpf gesetztes
+       `anonym` wirkt erst, wenn es gespeichert ist (beim nächsten vollen Speichern oder im Datenschutzlauf). Ohne Serverschlüssel
+       pseudonymisiert die Funktion nichts (L-12). */
+    if (umfang === SCHREIBEN_VOLL)
+      geschickt = bereichsprotokollPseudonymisieren(geschickt, { personen: anonymeKennungen(ort.betrieb) }).mandant;
     /* Harte Schutzregeln setzt der Server selbst durch (WP-11, B2): Eine neue
        oder geänderte Einteilung, die schutzEinsatz sperrt, wird abgewiesen —
        nicht nur im Warndialog der Oberfläche. */
@@ -2493,6 +2551,20 @@ export function einheitZusammen(altM, neuM, sitzung) {
           aus.einstellungen = prot.einstellungen;
         }
         aus.bereichsPlan = urteil.plan;
+        break;
+      }
+
+      /* --- Tageszuordnung zum Einsatzbereich (E-15 Schritt 3): nur in die eigene Einheit, nur Personen des eigenen
+             Bereichs am Tag oder aus dem Springerpool. Fremde Einträge hat die Rückfüllung schon wieder eingesetzt. --- */
+      case "einsatzbereiche": {
+        const pool = new Set((altM.einheiten || []).filter((x) => x && x.pool).map((x) => String(x.id)));
+        const urteil = einsatzbereicheSchicht(a, n, { eigene: String(eigene), ab: heuteBerlin(), personErlaubt: (pid, tag) => {
+          const p = personen.get(String(pid));
+          if (!p || !eigeneNutzbar) return false;
+          return imBereich(pid, tag) || p.springer === true || pool.has(String(einheitAm(p, tag)));
+        } });
+        if (urteil.ok === false) return nein(urteil.grund);
+        aus.einsatzbereiche = urteil.plan;
         break;
       }
 

@@ -460,6 +460,10 @@ export const bereichsprotokollLueckeHoechstzahl = (liste) =>
    entfernt der Server genau diese Einträge und hängt im SELBEN Schreiben einen Vermerk an (ohne Namen, ohne Freitext). Browser und
    Server rechnen dasselbe (WebCrypto). Das Archiv ist das Exportpaket der Leitung; eine Serverablage gibt es nicht (E8). */
 export { BEREICH_ARCHIV_ART };
+/** Höchstzahl der Archivvermerke (eigene Grenze wie BEREICH_LUECKE_GRENZE, Review W10 L-6): Vermerke sind dauerhaft (A4) und zählen
+    nicht zur gemeinsamen Grenze; ist die Zahl erreicht, weist die Archivierung ab (409 ARCHIV_VERMERKE_HOECHSTZAHL), nichts entfernt. */
+export const BEREICH_ARCHIV_GRENZE = 500;
+export const ARCHIV_VERMERKE_HOECHSTZAHL = "archiv-vermerke-hoechstzahl";
 
 /** Das ENTFERNEN aus dem Live-Protokoll ist nicht freigegeben — die Konstante steht in branchenmodule.mjs (eine Quelle der Wahrheit,
  *  auch für die Fälligkeit nach der Aufbewahrungsfrist); hier weitergereicht für Route und Oberfläche. */
@@ -500,6 +504,7 @@ export async function bereichsprotokollPruefsumme(text) {
  * @param {any} angabe { anzahl, bytes, pruefsumme, exportGespeichert: true, aktenzeichen? } (E9: optional, nur AKTENZEICHEN_MUSTER, kein Freitext)
  * @param {{ am: string, von: any, freigegeben?: unknown }} k `freigegeben` (Standard ARCHIV_ENTFERNEN_FREIGEGEBEN): nur bei genau `true`
  *   wird entfernt; sonst 423 `archiv-entfernen-nicht-freigegeben`, die Eingabe bleibt unverändert.
+ *   Höchstzahl der Archivvermerke erreicht (BEREICH_ARCHIV_GRENZE) → 409 `archiv-vermerke-hoechstzahl`, nichts entfernt.
  * @returns {Promise<{ einstellungen: any, vermerk: any } | { status: 400 | 409 | 423, grund: string, code?: string }>}
  */
 export async function bereichsprotokollArchivieren(einstellungen, angabe, { am, von, freigegeben = ARCHIV_ENTFERNEN_FREIGEGEBEN }) {
@@ -514,9 +519,12 @@ export async function bereichsprotokollArchivieren(einstellungen, angabe, { am, 
   if (a.aktenzeichen !== undefined && a.aktenzeichen !== null && (typeof a.aktenzeichen !== "string" || !AKTENZEICHEN_MUSTER.test(a.aktenzeichen)))
     return { status: 400, grund: "Archivieren: Das Aktenzeichen hat nicht die vorgesehene Form (Buchstabenkürzel und Ziffern, höchstens 20 Zeichen)." };
   const e = istObjekt(einstellungen) ? einstellungen : {};
+  if ((Array.isArray(e.modulprotokoll) ? e.modulprotokoll : []).filter((x) => istObjekt(x) && x.art === BEREICH_ARCHIV_ART).length >= BEREICH_ARCHIV_GRENZE)
+    return { status: 409, code: ARCHIV_VERMERKE_HOECHSTZAHL, grund: `Archivieren: Die Höchstzahl von ${BEREICH_ARCHIV_GRENZE} Archivvermerken ist erreicht. `
+      + "Nichts entfernt — bitte den Betreiber ansprechen." };
   const ex = bereichsprotokollExport(e, { anzahl: a.anzahl });
   if (ex.anzahl !== a.anzahl || ex.bytes !== a.bytes || (await bereichsprotokollPruefsumme(ex.text)) !== a.pruefsumme)
-    return { status: 409, grund: "Archivieren: Der Export passt nicht zum gespeicherten Änderungsprotokoll (inzwischen archiviert oder unvollständig). "
+    return { status: 409, grund: "Archivieren: Der Export passt nicht zum gespeicherten Änderungsprotokoll (inzwischen archiviert, unvollständig oder nach einer Löschung bzw. Anonymisierung pseudonymisiert). "
       + "Nichts entfernt — bitte neu exportieren." };
   const zeit = (x) => (typeof x.am === "string" ? x.am.slice(0, 40) : null);
   const vermerk = { art: BEREICH_ARCHIV_ART, modul: "bereichsplan", am, von: von === undefined ? null : von, anzahl: ex.anzahl, bytes: ex.bytes,

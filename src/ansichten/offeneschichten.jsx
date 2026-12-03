@@ -55,7 +55,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
       <H1 rubrik="Anliegen"
         sub="Statt zehn Leute anzurufen: die Lücke sichtbar machen. Wer sich meldet, darf auch — Ruhezeit, Qualifikation und Abwesenheit sind vorher geprüft."
         right={darfVergeben && luecken.length > 0 && (
-          <Btn kind="primary" onClick={() => setNeu(luecken[0])}>Lücke ausschreiben</Btn>)}>
+          <Btn kind="primary" className="mit-plus" onClick={() => setNeu(luecken[0])}>Lücke ausschreiben</Btn>)}>
         Offene Schichten</H1>
 
       {/* --------------------- Nicht ausgeschriebene Lücken -------------- */}

@@ -1,18 +1,18 @@
 /* ==========================================================================
-   WP-19.4 E7, Review W10 L-3 — kein stilles Löschen des Bereichsprotokolls über die Aufbewahrungsfrist
+   WP-19.4 E7 / Betreiberklarstellung E-2 (2026-12-03) — Bereichsprotokoll und Aufbewahrungsfrist
 
-   Betreiberentscheidung 2026-11-26 (A1–A12): Einträge des Änderungsprotokolls der Schichtverantwortung (bereich-zuordnung)
-   verlassen das Live-Protokoll nur über Export und Archivierung durch die Leitung — und die ist gesperrt, solange
-   ARCHIV_ENTFERNEN_FREIGEGEBEN nicht true ist (E8/E10/E11 offen). Archiv- und Lückenvermerke sind nach A4 dauerhaft und durch
-   keinen Rollenweg löschbar — auch nicht über die Frist, auch nicht nach einer Freigabe (Umsetzung von A4, keine neue Entscheidung).
-   Die gemeinsame Fälligkeit (modulprotokollFaellig) speist Datenschutz-/Löschlauf (aufbewahrung.mjs vorschau/raeumen) und die
-   Verdrängung an der gemeinsamen Grenze (branchenmoduleZusammen, anheften.mjs, planer-aktion.mjs, vorgaben.mjs).
-     F1  Regel „geprüft“ injiziert, alle Einträge älter als 24 Monate: Bereichsprotokoll-Einträge bleiben, andere werden fällig.
-     F1b Dasselbe über branchenmoduleZusammen an der gemeinsamen Grenze mit protokollRegel „geprüft“ (Verdrängung, W10).
-     F2  Datenschutz-/Löschlauf (raeumen/vorschau) ebenso.
-     F3  Gegenprobe Freigabe = true: bereich-zuordnung wird fristfällig, Archiv- und Lückenvermerk bleiben (A4).
-     F4  Alle Verdrängungsstellen nehmen die Fälligkeit aus modulprotokollFaellig (keine eigene Fristrechnung daneben).
-     F5/F6 Zähler bereichsprotokollGesperrt (nur die Zahl) und Satz im Löschlauf-Bericht.
+   Die Sperre der endgültigen Archiventfernung (ARCHIV_ENTFERNEN_FREIGEGEBEN, 423) gilt NUR für den manuellen Weg der Rollen
+   (POST /api/bereichsprotokoll-archivieren). Gesetzlich erforderliche, kontrollierte Löschverfahren unterbindet sie nicht
+   (Speicherbegrenzung, Art. 5 Abs. 1 lit. e DSGVO): Der Löschlauf nach der Aufbewahrungsregel entfernt fristfällige
+   Einträge bereich-zuordnung (Person, Tag, Bereich) wie andere Modulprotokolleinträge — nur mit Regel „geprueft“ (Bedingung a)
+   und mit der Zahl im Löschbericht. Die Verdrängung an der gemeinsamen Grenze ist keine gesetzliche Löschung: Zuordnungen haben
+   eigene Grenzen und werden dort nie still verdrängt. Archiv- und Lückenvermerke (A4) werden nie fristfällig.
+     F1  Löschlauf mit geprüfter Regel: Zuordnungen und andere fristfällige Einträge gehen, Vermerke bleiben; Bericht mit Zahl.
+     F1a Regel vorläufig: nichts gelöscht, zurückgehalten (auch die Zuordnungen).
+     F1b Verdrängung über branchenmoduleZusammen an der gemeinsamen Grenze (geprüfte Regel): Bereichsprotokoll bleibt vollständig.
+     F2  modulprotokollFaellig: Vorgabe = Verdrängung (Zuordnungen bleiben), `zweck: "loeschlauf"` nur im Löschlauf.
+     F3  Die Fälligkeit hängt nicht an ARCHIV_ENTFERNEN_FREIGEGEBEN (die Konstante sperrt nur den manuellen Weg).
+     F4  Verdrängungsstellen nehmen die Fälligkeit aus modulprotokollFaellig, ohne `zweck: "loeschlauf"`; nur aufbewahrung.mjs mit.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -49,18 +49,33 @@ const ZUORDNUNGEN = BEREICH.filter((x) => x.art === BEREICH_PROTOKOLL_ART).lengt
 const VERMERKE = BEREICH.filter((x) => x.art !== BEREICH_PROTOKOLL_ART);
 const bereichsEintraege = (liste) => liste.filter((x) => [BEREICH_PROTOKOLL_ART, BEREICH_ARCHIV_ART, BEREICH_LUECKE_ART].includes(x.art));
 
-describe("Bereichsprotokoll und Aufbewahrungsfrist (W10 L-3)", () => {
-  it("Voraussetzung: das Entfernen ist ausgeliefert nicht freigegeben", () => {
+describe("Bereichsprotokoll und Aufbewahrungsfrist (E-2-Klarstellung, W10 L-3)", () => {
+  it("Voraussetzung: der manuelle Entfernungsweg ist ausgeliefert gesperrt", () => {
     expect(ARCHIV_ENTFERNEN_FREIGEGEBEN).toBe(false);
   });
 
-  it("F1: geprüfte Regel, alles älter als 24 Monate → Bereichsprotokoll-Einträge bleiben, andere werden fällig", () => {
-    const m = betrieb();
-    const r = modulprotokollFaellig(m, HEUTE, { regel: GEPRUEFT });
-    expect(r.faellig).toBe(ANDERE_ALT.length);
-    expect(bereichsEintraege(r.rest)).toEqual(kopie(BEREICH));
-    expect(r.rest.some((x) => x.art === "anheften-gesetzt")).toBe(false);
-    expect(r.rest).toEqual(kopie([TRAGEND[0], ...BEREICH, TRAGEND[1]]));
+  it("F1: Löschlauf mit geprüfter Regel — fristfällige Zuordnungen gehen wie andere Einträge, Vermerke bleiben, Bericht mit Zahl", () => {
+    const regeln = { modulprotokoll: GEPRUEFT };
+    const v = vorschau(betrieb(), HEUTE, { regeln });
+    expect(v.modulprotokoll).toBe(ANDERE_ALT.length + ZUORDNUNGEN);
+    expect(v.bereichsprotokoll).toBe(ZUORDNUNGEN);
+    const r = raeumen(betrieb(), HEUTE, { regeln });
+    const liste = r.mandant.einstellungen.modulprotokoll;
+    expect(bereichsEintraege(liste)).toEqual(kopie(VERMERKE));
+    expect(liste).toEqual(kopie([TRAGEND[0], ...VERMERKE, TRAGEND[1]]));
+    expect(r.bericht.bereichsprotokoll).toBe(ZUORDNUNGEN);
+    const t = berichtstext(r.bericht);
+    expect(t).toMatch(/4 Einträge im Modulprotokoll entfernt \(davon 2 Einträge des Bereichsprotokolls\)/);
+    expect(t).not.toMatch(/s1|l1|a1|b1|e1|2024-01|Freigabe des Archivwegs/);
+  });
+
+  it("F1a: Regel vorläufig (Vorgabe) — nichts gelöscht, auch die Zuordnungen nur zurückgehalten", () => {
+    const v = vorschau(betrieb(), HEUTE);
+    expect(v.modulprotokoll).toBe(0);
+    expect(v.bereichsprotokoll).toBe(0);
+    expect(v.modulprotokollZurueckgehalten).toBe(ANDERE_ALT.length + ZUORDNUNGEN);
+    expect(raeumen(betrieb(), HEUTE).mandant.einstellungen.modulprotokoll).toEqual(betrieb().einstellungen.modulprotokoll);
+    expect(berichtstext(v)).not.toMatch(/Bereichsprotokoll/);
   });
 
   it("F1b: Verdrängung an der gemeinsamen Grenze (branchenmoduleZusammen, protokollRegel „geprüft“) — Bereichsprotokoll bleibt", () => {
@@ -80,54 +95,37 @@ describe("Bereichsprotokoll und Aufbewahrungsfrist (W10 L-3)", () => {
     expect(bereichsEintraege(liste)).toEqual(kopie(BEREICH));
   });
 
-  it("F2: Datenschutz-/Löschlauf mit geprüfter Regel entfernt die anderen, das Bereichsprotokoll bleibt vollständig", () => {
-    const regeln = { modulprotokoll: GEPRUEFT };
-    expect(vorschau(betrieb(), HEUTE, { regeln }).modulprotokoll).toBe(ANDERE_ALT.length);
-    const r = raeumen(betrieb(), HEUTE, { regeln });
-    const liste = r.mandant.einstellungen.modulprotokoll;
-    expect(bereichsEintraege(liste)).toEqual(kopie(BEREICH));
-    expect(liste.filter((x) => x.art === "anheften-gesetzt")).toEqual([]);
-  });
-
-  it("F3: Gegenprobe Freigabe = true — bereich-zuordnung wird fristfällig, Archiv- und Lückenvermerk bleiben dauerhaft (A4)", () => {
-    const r = modulprotokollFaellig(betrieb(), HEUTE, { regel: GEPRUEFT, archivEntfernen: true });
-    expect(r.faellig).toBe(ANDERE_ALT.length + ZUORDNUNGEN);
-    expect(bereichsEintraege(r.rest)).toEqual(kopie(VERMERKE));
-    const l = raeumen(betrieb(), HEUTE, { regeln: { modulprotokoll: GEPRUEFT } }).mandant.einstellungen.modulprotokoll;
-    expect(bereichsEintraege(l)).toEqual(kopie(BEREICH));   // ausgeliefert (gesperrt): alles bleibt
-  });
-
-  it("F5: Zähler — fristüberschrittene, wegen der Archivsperre gehaltene Zuordnungseinträge werden gezählt (Vermerke nicht: dauerhaft) (nur die Zahl), auch bei vorläufiger Regel", () => {
-    expect(modulprotokollFaellig(betrieb(), HEUTE, { regel: GEPRUEFT }).bereichsprotokollGesperrt).toBe(ZUORDNUNGEN);
-    expect(modulprotokollFaellig(betrieb(), HEUTE).bereichsprotokollGesperrt).toBe(ZUORDNUNGEN);
-    expect(modulprotokollFaellig(betrieb(), HEUTE, { regel: GEPRUEFT, archivEntfernen: true }).bereichsprotokollGesperrt).toBe(0);
-    /* Junge Einträge (innerhalb der Frist) zählen nicht. */
+  it("F2: modulprotokollFaellig — Vorgabe Verdrängung (Zuordnungen bleiben), Löschlauf nur ausdrücklich", () => {
+    const verdr = modulprotokollFaellig(betrieb(), HEUTE, { regel: GEPRUEFT });
+    expect(verdr.faellig).toBe(ANDERE_ALT.length);
+    expect(bereichsEintraege(verdr.rest)).toEqual(kopie(BEREICH));
+    const loesch = modulprotokollFaellig(betrieb(), HEUTE, { regel: GEPRUEFT, zweck: "loeschlauf" });
+    expect(loesch.faellig).toBe(ANDERE_ALT.length + ZUORDNUNGEN);
+    expect(loesch.bereichsprotokoll).toBe(ZUORDNUNGEN);
+    expect(bereichsEintraege(loesch.rest)).toEqual(kopie(VERMERKE));
+    /* Junge Zuordnungen (innerhalb der Frist) bleiben auch im Löschlauf. */
     const jung = { einstellungen: { modulprotokoll: [{ ...BEREICH[0], am: "2026-11-30T08:00:00.000Z" }] } };
-    expect(modulprotokollFaellig(jung, HEUTE, { regel: GEPRUEFT }).bereichsprotokollGesperrt).toBe(0);
+    expect(modulprotokollFaellig(jung, HEUTE, { regel: GEPRUEFT, zweck: "loeschlauf" }).faellig).toBe(0);
   });
 
-  it("F6: Löschlauf-Bericht nennt die Zahl, ohne Personendaten", () => {
-    const v = vorschau(betrieb(), HEUTE, { regeln: { modulprotokoll: GEPRUEFT } });
-    expect(v.bereichsprotokollGesperrt).toBe(ZUORDNUNGEN);
-    const t = berichtstext(v);
-    expect(t).toMatch(/2 Einträge des Bereichsprotokolls bleiben bis zur Freigabe des Archivwegs erhalten/);
-    expect(t).not.toMatch(/s1|l1|a1|b1|e1|2024-01/);
-    /* Auch wenn sonst nichts fällig ist, steht der Satz im Bericht. */
-    const nur = { id: "m1", aufbewahrung: {}, personen: [], einstellungen: { modulprotokoll: kopie([BEREICH[0]]) } };
-    const v1 = vorschau(nur, HEUTE, { regeln: { modulprotokoll: GEPRUEFT } });
-    expect(v1.gesamt).toBe(0);
-    expect(berichtstext(v1)).toMatch(/1 Eintrag des Bereichsprotokolls bleibt bis zur Freigabe des Archivwegs erhalten/);
-    /* Ohne gehaltene Einträge kein Satz. */
-    expect(berichtstext(vorschau({ id: "m1", aufbewahrung: {}, personen: [] }, HEUTE))).not.toMatch(/Bereichsprotokoll/);
+  it("F3: die Fälligkeit hängt nicht an ARCHIV_ENTFERNEN_FREIGEGEBEN", () => {
+    expect(String(modulprotokollFaellig)).not.toMatch(/ARCHIV_ENTFERNEN_FREIGEGEBEN|archivEntfernen/);
+    expect(readFileSync("server/lib/aufbewahrung.mjs", "utf8")).not.toMatch(/ARCHIV_ENTFERNEN_FREIGEGEBEN|bereichsprotokollGesperrt/);
   });
 
-  it("F4: jede Verdrängungs- und Löschstelle nimmt die Fälligkeit aus modulprotokollFaellig", () => {
+  it("F4: Verdrängungsstellen nehmen die Fälligkeit aus modulprotokollFaellig, nie als Löschlauf; aufbewahrung.mjs immer als Löschlauf", () => {
     for (const datei of ["server/lib/anheften.mjs", "server/lib/planer-aktion.mjs", "server/lib/vorgaben.mjs", "server/lib/aufbewahrung.mjs"]) {
       const t = readFileSync(datei, "utf8");
       expect(t, datei).toMatch(/modulprotokollFaellig\(/);
       /* Keine eigene Fristrechnung am Modulprotokoll vorbei (z. B. ein Filter nach Datum auf modulprotokoll). */
       expect(t, datei).not.toMatch(/modulprotokoll\s*\.filter\([^)]*\bam\b/);
     }
+    for (const datei of ["server/lib/anheften.mjs", "server/lib/planer-aktion.mjs", "server/lib/vorgaben.mjs"])
+      expect(readFileSync(datei, "utf8"), datei).not.toMatch(/loeschlauf/);
     expect(readFileSync("server/lib/branchenmodule.mjs", "utf8")).toMatch(/bisher = modulprotokollFaellig\(altM, jetzt\.slice\(0, 10\), \{ regel: protokollRegel \}\)\.rest/);
+    const auf = readFileSync("server/lib/aufbewahrung.mjs", "utf8");
+    const aufrufe = auf.match(/modulprotokollFaellig\([^)]*\)/g) || [];
+    expect(aufrufe.length).toBe(2);
+    for (const a of aufrufe) expect(a).toMatch(/zweck: "loeschlauf"/);
   });
 });

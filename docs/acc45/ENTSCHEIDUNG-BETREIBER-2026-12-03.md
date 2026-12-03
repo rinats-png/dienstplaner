@@ -35,23 +35,23 @@ rechtliche Freigabe der Rechtstexte; ggf. externer Alarmierungsdienst. Zu jedem 
 
 ## Umsetzungsstand (Koordinator, fortgeschrieben)
 
-Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live geprüft. Stand 03.12.2026 11:15 MEZ.
+Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live geprüft. Stand 03.12.2026 11:55 MEZ.
 
 | Nr. | Stand | Zuständig | Bemerkung |
 |---|---|---|---|
 | E-1 | in Umsetzung | W5 | |
-| E-2 | in Nacharbeit | W5, Review W10 | Serversperre 423 für die manuelle Entfernung steht (3a1ce52c). Klarstellung des Betreibers: gesetzliche, kontrollierte Löschverfahren dürfen nicht blockiert werden. Die Fristausnahme für bereich-zuordnung im Löschlauf (L-3) wird deshalb zurückgenommen; Art.-17-Weg wird geprüft. Vorbereitung der späteren Funktion offen |
+| E-2 | live (centric-dp:4f73ac9, 03.12.2026 11:50 MEZ), Live-Prüfung offen | W5, Review W10 | Serversperre 423 nur für den manuellen Entfernungsweg; der kontrollierte Löschlauf löscht fristfällige Zuordnungen nach geprüfter Regel wieder (Bericht nur mit Zahl), Verdrängung nie; Vermerke dauerhaft (A4); Archivvermerke unter eigener Grenze (L-6). Offen: Art.-17-Weg pseudonymisiert Protokollzeilen (W5, in Arbeit); Frist FN-32 (Betreiber); Vorbereitung der späteren Funktion |
 | E-3 | in Umsetzung | W2 (nach Befunden 3–8) | |
 | E-4 | in Umsetzung | W5 (mit E-1) | |
 | E-5 | implementiert (Referenzdarstellung), Prüfung offen | W3 | mobil/Bedienbarkeit prüfen |
 | E-6 | in Umsetzung | W12 (neu) | |
 | E-7 | in Umsetzung (Sicherheitsprüfung, Grenzwertvorlage) | W6b | |
-| E-8 | in Umsetzung | Koordinator | Server vorbereitet, Durchführung durch den Betreiber offen; Deployments laufen wieder (Freigabe 03.12.); Doku folgt nach Abschluss |
+| E-8 | in Umsetzung | Koordinator | Server vorbereitet (vorübergehender Ursprungsschlüssel in der .env, nicht ausgegeben). Ein verwaistes Erneuerungsskript aus einer alten Sitzung (wartete nur auf Eingabe, keine Zugangsänderung erfolgt) am 03.12. beendet. Durchführung mit Mitwirkung des Betreibers offen; Doku folgt nach Abschluss |
 | E-9 | in Umsetzung (Vorprüfung auf Datenkopie) | W1 | |
 | E-10 | in Umsetzung | W4 | |
 | E-11 | in Umsetzung | W3 | |
-| E-12 | in Umsetzung | W3 | |
-| E-13 | in Umsetzung: Antragsablehnung (b70fd2f9), Serverschranke (4165a850, Review W10 M-4 behoben), Bestätigungsaufgabe | W8, Review W10 | `planGeaendert` nur mit Planfreigaberecht, sonst `planVorlaeufig` (Mail und Push, nicht dringend) plus Aufgabe für Leitung/Planung; die Altrolle `kunde` (ohne `plan.publish`) wird ebenfalls herabgestuft — Folge von RB-1/RB-3, Koordinator 03.12.2026 |
-| E-14 | umgesetzt, Review W10 ausstehend | W8 | `einstellungen.resturlaubHinweise` = bestaetigung (Vorgabe) / automatisch / aus, schalten nur org.edit (Wann/Wer vom Server); Band „N Hinweise fällig – Jetzt verschicken“; bei „aus“ Hinweis auf die eigene Pflicht (EuGH C-684/16). Server: bei „aus“ keine neuen `urlaubVerfaellt`, höchstens einer je Person und Jahr; aus Test-/Demoräumen nie Mail oder Push, auch nicht mit `CENTRIC_TESTRAUM_MAIL` (`server/lib/resturlaub-hinweise.mjs`, `pruefungen/w8-e14-resturlaub.test.js`). |
+| E-12 | live (4f73ac9), Live-Sichtprüfung offen | W3 | |
+| E-13 | implementiert (acc45, nach Review W10 ohne Befund), noch nicht live; Anbindung an Sofortweg/Veröffentlichen (W7) offen | W8, W7, Review W10 | `planGeaendert` nur mit Planfreigaberecht, sonst `planVorlaeufig` (Mail und Push, nicht dringend) plus Aufgabe für Leitung/Planung (POST /api/plan-mitteilung-bestaetigen); die Altrolle `kunde` (ohne `plan.publish`) wird ebenfalls herabgestuft — Folge von RB-1/RB-3, Koordinator 03.12.2026 |
+| E-14 | in Umsetzung | W8 (nach E-13) | |
 | E-15 | in Umsetzung | W11 (neu) | größter Restaufwand, kritischer Weg |
 | E-16 | in Umsetzung | W6b → Review W10 | |

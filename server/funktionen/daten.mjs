@@ -14,6 +14,8 @@ import { fachpruefungUebermittlungAsync, strukturAenderung, strukturBremse, letz
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
 import { pruefeGestalt, schrumpfung, SICHERUNGSSCHWELLE, mandantenKennungenGeprueft, uebergabenAngleichen,
   personenAngleichen, personenFehler, dienstartenFehler, dienstartenAngleichen, kalendertagFehler, erfassungPauseFehler } from "../lib/gestalt.mjs";
+import { einheitenBedarfAngleichen, einheitenBedarfFehler } from "../lib/einheitsbedarf.mjs";
+import { einsatzbereicheAngleichen } from "../lib/einsatzbereiche.mjs";
 import { ablageSchluessel, altHash } from "../lib/codes.mjs";
 import { betreiberZweifaktor, betreiberFaktorFrisch, rollenZweifaktor, zweifaktorRolle, merkenErlaubt,
   rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
@@ -1962,6 +1964,17 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${daS.grund}`, wer);
           return antwort({ fehler: "Die Dienstart ist unvollständig.",
             text: `${daS.grund} Es wurde nichts geändert.`, feld: daS.feld }, 422);
+        }
+        /* Bedarf je Einheit (E-15): fehlt er an einer gespeicherten Einheit (oder null), bleibt der gespeicherte Stand;
+           neu oder geändert muss er gültig sein (einheitsbedarf.mjs). Voll- und Teilweg, nach der Rechteprüfung. */
+        einheitenBedarfAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null);
+        /* Tageszuordnung (E-15, W10 H-2): fehlt das Feld ganz oder ist es null, bleibt der gespeicherte Stand. */
+        einsatzbereicheAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null);
+        const ebS = einheitenBedarfFehler(zuSchreiben, jetzt ? jetzt.bestand : null);
+        if (ebS) {
+          await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${ebS.grund}`, wer);
+          return antwort({ fehler: "Der Bedarf je Einheit ist ungültig.",
+            text: `${ebS.grund} Es wurde nichts geändert.`, feld: ebS.feld }, 422);
         }
         /* P2-12 (Variante B, Betreiberentscheidung 2026-11-18): Ein NEU eingeführter oder GEÄNDERTER Eintrag in
            erfassung/abweichungen/abwesenheiten/anfragen/ausschreibungen/krankmeldungen mit einem Kalendertag, den es nicht
@@ -3943,6 +3956,10 @@ async function behandeln(req, context, ctx) {
           return { ende: antwort({ fehler: "Wiederherstellung nicht möglich.", text: w.verweigert }, w.status) };
         }
         w.bestand = personenAngleichen(uebergabenAngleichen(w.bestand));
+        /* E-15, W10 H-2: Eine Sicherung ohne Bedarf je Einheit oder ohne Tageszuordnung (älter als E-15) löscht den
+           heutigen Stand nicht still; ausdrücklich Geleertes steht in der Sicherung als {} und kommt so zurück. */
+        einheitenBedarfAngleichen(w.bestand, jetztGelesen.bestand);
+        einsatzbereicheAngleichen(w.bestand, jetztGelesen.bestand);
         const form = pruefeGestalt(w.bestand, { vorher: jetztGelesen.bestand });
         if (!form.ok)
           return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: form.grund }, 422) };

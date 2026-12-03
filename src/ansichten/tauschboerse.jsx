@@ -45,7 +45,7 @@ export function Tauschboerse({ sitz, akt }) {
     <div>
       <H1 sub="Wer keinen festen Tauschpartner hat, stellt ein offenes Gesuch ein. Alle im Betrieb sehen es und können sich melden. Erst danach entscheidet die Planung."
         right={darf(sitz, "req.create") && ich.imSchichtdienst !== false &&
-          <Btn kind="primary" onClick={() => setNeu(true)}>Gesuch einstellen</Btn>}>Tauschbörse</H1>
+          <Btn kind="primary" className="mit-plus" onClick={() => setNeu(true)}>Gesuch einstellen</Btn>}>Tauschbörse</H1>
 
       <Leitraster seiteBreite={360}
         haupt={<>

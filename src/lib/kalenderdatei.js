@@ -10,7 +10,7 @@
    Serverfeed (server/funktionen/kalender.mjs: esc, zeile).
    ========================================================================== */
 import { personTag } from "./fachlogik.js";
-import { fenster, dauer, pISO } from "../regelwerk.js";
+import { toMin, dauer } from "../regelwerk.js";
 import { n1 } from "./format.js";
 
 /** TEXT-Wert nach RFC 5545 §3.3.11: Rückstrich, Semikolon, Komma und Umbruch maskiert. */
@@ -33,6 +33,27 @@ export function icsZeile(s) {
   return teile.join("\r\n ");
 }
 
+/** Letzter Sonntag eines Monats (UTC-Mitternacht in ms). */
+const letzterSonntag = (y, mo) => { const t = new Date(Date.UTC(y, mo + 1, 0)); return t.getTime() - t.getUTCDay() * 86400000; };
+
+/**
+ * Ortszeit Europe/Berlin → UTC, unabhängig von der Zeitzone des Geräts.
+ * W9-B1 (2026-12-03): Vorher wurde fenster() (Minuten seit 2000-01-01) auf den Tag selbst addiert — ein Frühdienst am
+ * 02.12.2026 stand im Jahr 2053 — und die Ortszeit des Browsers galt als Berliner Zeit.
+ * Sommerzeit (EU): vom letzten Sonntag im März bis zum letzten Sonntag im Oktober, jeweils 01:00 UTC. Eine Uhrzeit in der
+ * übersprungenen Stunde zählt als Winterzeit (02:30 → 03:30 MESZ), die doppelte Stunde im Oktober als Winterzeit.
+ * @param {string} datum JJJJ-MM-TT @param {number} min Minuten ab Mitternacht dieses Tages (auch ≥ 1440: Folgetag)
+ * @returns {Date}
+ */
+export function berlinZeit(datum, min) {
+  const [y, mo, d] = datum.split("-").map(Number);
+  const wand = Date.UTC(y, mo - 1, d) + min * 60000;                 // Wanduhr Berlin, als wäre sie UTC
+  const sommer = (utc) => { const j = new Date(utc).getUTCFullYear();
+    return utc >= letzterSonntag(j, 2) + 3600000 && utc < letzterSonntag(j, 9) + 3600000; };
+  const winter = wand - 3600000, sommerzeit = wand - 7200000;
+  return new Date(sommer(winter) && sommer(sommerzeit) ? sommerzeit : winter);
+}
+
 /**
  * Die Dienste einer Person an den Tagen `tage` als Kalenderdatei (UTC-Zeiten, gefaltete Zeilen, CRLF).
  * @param {any} m Betrieb @param {any} p Person @param {string[]} tage JJJJ-MM-TT
@@ -48,8 +69,10 @@ export function kalenderDatei(m, p, tage, { stempel = new Date() } = {}) {
     if (!t.dienstId) continue;
     const da = (m.dienstarten || []).find((x) => x.id === t.dienstId);
     if (!da) continue;
-    const [ms, me] = fenster(d, da);
-    const um = (min) => utc(new Date(pISO(d).getTime() + min * 60000));
+    /* Wie der Serverfeed: Ende ≤ Beginn heißt Ende am Folgetag; „24:00“ ist Mitternacht des Folgetags. */
+    const ms = toMin(da.start); let me = toMin(da.ende);
+    if (me <= ms) me += 1440;
+    const um = (min) => utc(berlinZeit(d, min));
     z.push("BEGIN:VEVENT", `UID:${p.id}-${d}@centric`, `DTSTAMP:${utc(stempel)}`,
       `DTSTART:${um(ms)}`, `DTEND:${um(me)}`, `SUMMARY:${icsText(da.name)}`,
       ...(da.ort ? [`LOCATION:${icsText(da.ort)}`] : []),

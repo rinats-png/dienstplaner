@@ -88,6 +88,12 @@ import { rollenPflicht, rollenFaktorFrisch, rollenFaktorEingerichtet } from "./b
 import { accountLesenPerId } from "./accounts.mjs";
 import { passwortPruefen } from "./passwoerter.mjs";
 import { passwortAbgeloestImBuch } from "./kontowiderrufbuch.mjs";
+import { kontoFaktorAktiv, kontoFaktorPruefen, kontoFaktorId } from "./kontofaktor.mjs";
+import { bremse, entlasten, protokoll, GRENZEN } from "./schutz.mjs";
+import { mitgliedschaftenDesRaums } from "./accounts.mjs";
+import { kontofaktorBenachrichtigen } from "./kontofaktor-benachrichtigung.mjs";
+import { ERSTEINRICHTUNG_ROLLEN, ersteinrichtungscodeAnlegen, ersteinrichtungscodesDesKontosWiderrufen }
+  from "./zugangscode-ersteinrichtung.mjs";
 
 const ART = "zugang";
 const NR_PRAEFIX = "einladungsnr:";
@@ -250,6 +256,15 @@ export async function frischeBestaetigung(store, { sitzung: s, bestaetigung, k =
   const jung = !ausKonto && Number.isFinite(seit) && seit > 0 && jetzt() - seit <= FRISCH_MS && jetzt() - seit >= -60_000;
   const pflicht = rollenPflicht(env);
 
+  /* E-16: Eine Arbeitssitzung aus einem KONTO bestätigt mit dem Faktor des Kontos (kontofaktor.mjs). Bis E-16 suchte
+     rollenFaktorFrisch nur den Faktor eines Zugangscodes — eine Kontoleitung konnte unter Pflicht nie frisch
+     bestätigen (keine Einladung, kein Ersteinrichtungscode für ihr Team). Nur ein Code aus der App (sechs Ziffern),
+     kein Wiederherstellungscode: Er ist für die Anmeldung da, nicht für das Prägen neuer Zugänge. */
+  if (ausKonto && typeof b.zweifaktor === "string" && b.zweifaktor.trim()) {
+    const f = await kontoFaktorFrisch({ store, k, sitzung: s, code: b.zweifaktor });
+    if (f.ok === true) return { ok: true, art: "zweifaktor" };
+    return { ...nein(f.status, f.fehler, f.grund), bestaetigung: "zweifaktor" };
+  }
   if (typeof b.zweifaktor === "string" && b.zweifaktor.trim()) {
     const f = await rollenFaktorFrisch({ store, k, sitzung: s, code: b.zweifaktor });
     if (f.ok === true) return { ok: true, art: "zweifaktor" };
@@ -260,6 +275,11 @@ export async function frischeBestaetigung(store, { sitzung: s, bestaetigung, k =
     return ohneBestaetigung("zweifaktor");
   }
   if (ausKonto) {
+    /* E-16 (wie D-N2 für Zugangscodes): Hat das Konto einen aktiven Faktor, genügt das Passwort allein nicht. */
+    let kontoMitFaktor;
+    try { kontoMitFaktor = await kontoFaktorAktiv(store, String(s.herkunft.accountId || "")); }
+    catch { return nein(503, "Der zweite Faktor lässt sich gerade nicht prüfen. Bitte später erneut versuchen.", "faktor nicht lesbar"); }
+    if (kontoMitFaktor) return ohneBestaetigung("zweifaktor");
     if (typeof b.passwort !== "string" || !b.passwort) return ohneBestaetigung("passwort");
     let konto;
     try { konto = await accountLesenPerId(store, String(s.herkunft.accountId || "")); }
@@ -301,6 +321,137 @@ export async function frischeBestaetigung(store, { sitzung: s, bestaetigung, k =
   }
   if (jung) return { ok: true, art: "anmeldung" };
   return ohneBestaetigung("zugangscode");
+}
+
+/**
+ * E-16: frischer Code aus der App des KONTOS einer Arbeitssitzung (nur TOTP, je Faktor und Herkunft gebremst wie die
+ * Anmeldung). Fail-closed: Lesefehler 503, kein Faktor 403.
+ * @returns {Promise<{ok: true}|{ok: false, status: number, fehler: string, grund: string, wartet?: number}>}
+ */
+async function kontoFaktorFrisch({ store, k, sitzung: s, code }) {
+  const nichtPruefbarT = "Der zweite Faktor lässt sich gerade nicht prüfen. Bitte später erneut versuchen.";
+  const accountId = String((s && s.herkunft && s.herkunft.accountId) || "");
+  let aktiv;
+  try { aktiv = await kontoFaktorAktiv(store, accountId); } catch { return nein(503, nichtPruefbarT, "faktor nicht lesbar"); }
+  if (!aktiv) return nein(403, "Für dieses Konto ist kein zweiter Faktor eingerichtet. Bitte zuerst einrichten.", "kein faktor");
+  const c = typeof code === "string" ? code.replace(/\s/g, "") : "";
+  if (!/^\d{6}$/.test(c))
+    return nein(403, "Bitte den aktuellen Code aus der App eingeben (kein Wiederherstellungscode).", "faktor nur totp");
+  const kk = [`kf:${kontoFaktorId(accountId).slice(0, 16)}`, k];
+  for (const x of kk) {
+    const b = await bremse("zweifaktor", x);
+    if (!b.frei) return { ...nein(429, "Zu viele Versuche. Bitte später erneut versuchen.", "gebremst"), wartet: b.wartet };
+    if (b.fehler && GRENZEN.zweifaktor.failClosed) return nein(503, nichtPruefbarT, "bremse nicht lesbar");
+  }
+  let p;
+  try { p = await kontoFaktorPruefen(store, accountId, c); } catch { return nein(503, nichtPruefbarT, "faktor nicht lesbar"); }
+  if (!p.ok) {
+    if (p.grund === "pfeffer" || p.grund === "buch") return nein(503, nichtPruefbarT, `faktor ${p.grund}`);
+    await new Promise((r) => setTimeout(r, 400));
+    await protokoll("zweifaktor", k, "abgewiesen", `Konto · frischer Code · ${p.grund}`);
+    return nein(403, p.grund === "wiederholt" ? "Dieser Code wurde schon verwendet. Bitte den nächsten abwarten."
+      : "Der zweite Faktor stimmt nicht.", `faktor ${p.grund}`);
+  }
+  for (const x of kk) await entlasten("zweifaktor", x);
+  return { ok: true };
+}
+
+/* --------------------------------------------------------------------------
+   ERSTEINRICHTUNGSCODE FÜR EIN KONTO DES EIGENEN BETRIEBS (E-16)
+
+   Unter CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1 öffnet die Betriebsauswahl ein
+   Konto mit Leitungs-, Planungs- oder Kundenrolle nur mit bestandenem Faktor;
+   eingerichtet wird er am Konto nur mit einem kontogebundenen
+   Ersteinrichtungscode (OPT-1-F, Option A: kein E-Mail-Weg, kein Passwort
+   allein). Bis E-16 gab es ihn nur für die Leitung eines über das Konto
+   angelegten Betriebs — Planung und Kunde blieben dauerhaft ausgesperrt.
+
+   Hier stellt die Leitung (Rollenvergabe, frische Bestätigung B1 — unter
+   Pflicht ein Code aus der eigenen App) für eine aktive Person des eigenen
+   Betriebs, deren Rolle sie vergeben darf, einen Code für GENAU das Konto aus,
+   das dort aktive Mitgliedschaft dieser Person in dieser Rolle trägt:
+     - kein Konto: 404; mehrere Konten derselben Person: 409 (nicht raten);
+     - Faktor am Konto schon aktiv: 409 (Gerätewechsel geht am Konto selbst,
+       mit Passwort und aktuellem Code; Verlust über WR-3 bis WR-9);
+     - ältere offene Codes desselben Kontos werden vorher widerrufen.
+   Der Code allein ergibt nie eine Sitzung und nie einen Faktor: Eingerichtet
+   wird mit Adresse, Passwort und Code (kontoFaktorAktion), 72 Stunden, fünf
+   Fehlversuche. Der Klartext steht nur in der Antwort, nie im Protokoll.
+   -------------------------------------------------------------------------- */
+
+/**
+ * @param {object} store
+ * @param {{sitzung: any, bestand: any, personId: unknown, jetzt?: () => number}} o
+ * @returns {Promise<{ok: true, code: string, bis: string, person: {id: string, name: string}, rolle: string}
+ *   |{ok: false, status: number, fehler: string, grund: string}>}
+ */
+export async function faktorcodeAusstellen(store, { sitzung: s, bestand, personId, jetzt = Date.now }) {
+  const v = leitungPruefen(s, bestand);
+  if (!v.ok) return /** @type {Nein} */ (v);
+  const { m, vergeber } = v;
+  if (typeof personId !== "string" || !personId || personId.length > 80)
+    return nein(400, "Keine Person angegeben.", "person fehlt");
+  const p = aktivePerson(m, personId, heuteBerlin(new Date(jetzt())));
+  if (!p) return nein(404, "Diese Person gibt es in deinem Betrieb nicht (oder sie ist nicht aktiv).", "person unbekannt");
+  if (!ERSTEINRICHTUNG_ROLLEN.includes(p.rolle))
+    return nein(409, "Für diese Rolle ist kein zweiter Faktor vorgesehen.", `rolle ohne faktor (${p.rolle})`);
+  /* Review W10 M-7: kein Code für sich selbst. Ohne Pflicht genügte dafür das Passwort einer Kontositzung — wer es
+     stiehlt, bände sein eigenes Gerät an das Konto und sperrte den Inhaber dauerhaft aus. Den Code der Leitung stellt
+     der Betreiber aus (werkzeug/ersteinrichtungscode-neu.mjs). Für andere: nur Rollen unterhalb der eigenen. */
+  if (s.person !== null && s.person !== undefined && String(p.id) === String(s.person))
+    return nein(403, "Den eigenen Code stellt der Betreiber aus, nicht die Anwendung.", "selbst");
+  const urteil = darfVergeben(vergeber, p.rolle, null);
+  if (!urteil.ok) return nein(403, urteil.grund, `rolle nicht vergebbar (${p.rolle})`);
+  const raum = String(s.bestand);
+  const betrieb = bestand.mandanten.findIndex((x) => x && x.id === m.id);
+  let mitglieder;
+  try { mitglieder = await mitgliedschaftenDesRaums(store, raum, { nurAktive: true }); }
+  catch { return nein(503, NICHT_LESBAR, "mitgliedschaften nicht lesbar"); }
+  const passend = mitglieder.filter((x) => x && x.mandantId === m.id && String(x.person || "") === String(p.id)
+    && x.rolle === p.rolle);
+  if (!passend.length && mitglieder.some((x) => x && x.mandantId === m.id && String(x.person || "") === String(p.id)))
+    return nein(409, "Die Rolle des Kontos weicht von der Rolle in der Personalliste ab. Bitte die Mitgliedschaft mit der "
+      + "richtigen Rolle neu aussprechen lassen (Betreiber); erst dann lässt sich der Faktor einrichten.", "rolle weicht ab");
+  if (!passend.length)
+    return nein(404, "Diese Person hat kein Konto mit dieser Rolle in deinem Betrieb. Zugang mit Zugangscode: bitte einladen.",
+      "kein konto");
+  if (passend.length > 1)
+    return nein(409, "Für diese Person gibt es mehrere Konten. Bitte den Betreiber fragen.", "mehrere konten");
+  const accountId = String(passend[0].accountId);
+  /* Review W10 L-14: Prüfen, Widerrufen und Ausstellen je Konto nacheinander — zwei gleichzeitige Aufrufe ergeben
+     genau einen gültigen Code (der spätere widerruft den früheren). */
+  const r = await jeKonto(accountId, async () => {
+    let aktiv;
+    try { aktiv = await kontoFaktorAktiv(store, accountId); } catch { return nein(503, NICHT_LESBAR, "faktor nicht lesbar"); }
+    if (aktiv)
+      return nein(409, "Am Konto ist der zweite Faktor schon eingerichtet. Ein neues Gerät richtet die Person am Konto selbst ein "
+        + "(Passwort und aktueller Code); bei Verlust gilt das Wiederherstellungsverfahren.", "faktor aktiv");
+    try { await ersteinrichtungscodesDesKontosWiderrufen(store, { accountId, raum }); }
+    catch { return nein(503, NICHT_LESBAR, "alte codes nicht widerrufbar"); }
+    let ec;
+    try {
+      ec = await ersteinrichtungscodeAnlegen(store, { raum, mandantId: m.id, betrieb, person: String(p.id),
+        name: personName(p), accountId, rolle: p.rolle, jetzt });
+    } catch { ec = { ok: false, grund: "ablage" }; }
+    if (!ec.ok || !ec.code || !ec.bis) return nein(503, "Der Code ließ sich gerade nicht ausstellen. Bitte später erneut versuchen.",
+      `anlegen: ${ec.grund || "?"}`);
+    return { ok: /** @type {true} */ (true), code: ec.code, bis: ec.bis };
+  });
+  if (!r.ok) return r;
+  /* M-7: Der Inhaber erfährt es an seiner bestätigten Adresse — ohne Code, ohne Link. */
+  kontofaktorBenachrichtigen(store, accountId, "code");
+  return { ok: true, code: r.code, bis: r.bis, person: { id: String(p.id), name: personName(p) }, rolle: p.rolle };
+}
+
+/* L-14: Eine Reihe je Konto (ein Serverprozess, Prozesssperre in server.mjs). */
+const kontoReihen = new Map();
+function jeKonto(accountId, arbeit) {
+  const vorher = kontoReihen.get(accountId) || Promise.resolve();
+  const lauf = vorher.catch(() => {}).then(arbeit);
+  const ende = lauf.catch(() => {});
+  kontoReihen.set(accountId, ende);
+  ende.then(() => { if (kontoReihen.get(accountId) === ende) kontoReihen.delete(accountId); });
+  return lauf;
 }
 
 /* --------------------------------------------------------------------------

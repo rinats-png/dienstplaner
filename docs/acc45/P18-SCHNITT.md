@@ -72,6 +72,8 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   `MONATSFELDER` (spätes Feld, Abdruck eines Bestands ohne Entwurf unverändert) und `NUR_SERVER` im Teilweg. Die
   gestufte Lesesicht (Betriebsrat ganz, Schichtverantwortung eigene Einheit, Planung/Leitung ganz, Beschäftigte nur
   Version ohne `von`) kommt mit P18-10 a, zusammen mit der dann nötigen Schreibsperre im Vollpfad.
+- **Nachtrag (2026-12-03):** Leseteil und Schreibsperre gebaut, abweichend gestuft (Betriebsrat vorerst nicht, Beschäftigte
+  ohne Version) — siehe P18-10.
 
 ### P18-3 Veröffentlichen, Prüfmodus (T2, Teil 1) — 1–1,5 PT
 
@@ -319,8 +321,7 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
 - **Gebaut 9a (2026-12-03):** `src/lib/sofortweg.js`, `speicher.js planSofortSenden`; `tauschZuteilen` (assistenz.js) und
   `vergibSchicht` (ausschreibung.js) gehen über `sofortOderKlassisch`. Ohne `ENTWURFSMODELL_AN` ruft das nur den bisherigen
   Weg, synchron, ohne den Stand zu lesen. Mit Schalter, Marke und Version (gespiegelt in `freigaben[ym].stand`; das
-  Serverfeld `veroeffentlichung` sieht die Oberfläche nicht, P18-2) für heute und künftige Tage, für gestern fail-closed bis
-  12:00 (L-4): POST /api/plan-sofort mit den Zellen und nur den neuen Bestätigungen; danach Stand nachladen (lokal stehen
+  Serverfeld `veroeffentlichung` sieht die Oberfläche nicht, P18-2) für heute, künftige Tage und gestern (9a-1, unten): POST /api/plan-sofort mit den Zellen und nur den neuen Bestätigungen; danach Stand nachladen (lokal stehen
   die Zellen gespiegelt) und der Rest wie bisher (Status, Änderungsprotokoll, Antwort an die übrigen) — ohne eigene
   `planGeaendert`, die schickt der Server. `keine-version` und `vergangen` (W10 I-2): bisheriger Weg. Absagen mit Text,
   frische Anmeldung (I-6) mit dem Text des Servers, Netzfehler: nachladen und „Ausgang unklar“. Vergabe an eine abwesende
@@ -328,6 +329,31 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   - Inventurtest der Oberfläche (`abweichungen`, 16 Dateien, mit Zuordnung); Pins in warnen.test.js und review-wp10.test.js
     auf die neue Kopfzeile nachgezogen (Sperrprüfung vor der Bestätigung unverändert).
   - Tests `pruefungen/entwuerfe-p18-9a-sofortweg-client.test.js`; elf Mutationen rot.
+  - **Nacharbeit 9a-1 (Koordinator 2026-12-03):** Für gestern versucht die Oberfläche immer zuerst den Sofortweg und lässt
+    den Server entscheiden (er kennt die Dienstzeit der Version); bei `vergangen` der PUT. Vorher blieb ein Dienst wie
+    20–14 nach 12:00 auf beiden Wegen gesperrt (Client fail-closed bis 12:00, Server: läuft noch). Vorgestern: PUT.
+- **Gebaut 9b-1 (2026-12-03, Koordinator: Einsprung über den Sofortweg zuerst):** `setzeEinsprung` (plan.js) geht über
+  `sofortOderKlassisch(k, "einsprung", …)`. Im aktivierten Betrieb mit Version: eine Zelle an POST /api/plan-sofort, danach
+  Einsprung und Änderungsprotokoll wie bisher, ohne eigene `planGeaendert` (Server, „sofort wirksam“). Der Meldetext nennt den
+  Stand vor dem Senden („eingeteilt“/„umgeteilt“). Bereits eingeteilt, unbekannte Person, Sperre im Client, abwesend ohne
+  Aufheben, vorgestern: bisheriger Weg mit seinen Texten. Abwesend mit „Abwesenheit aufheben“: siehe L-8. Aufrufer (ersatzliste.jsx, schnellbesetzung.jsx) nutzen das Ergebnis nicht; App.jsx
+  braucht keine Änderung. Pins in warnen.test.js und review-wp10.test.js nachgezogen. Acht Mutationen rot.
+- **Nacharbeit L-8 (Review W10, Koordinator 2026-12-03):** Mit „Abwesenheit aufheben“ lief Einsprung bzw. Vergabe auf dem
+  Sofortweg ins Leere (nur ein Hinweis, kein `antragEntschieden`). Jetzt führt die Aktion beides selbst aus: 1. die
+  Abwesenheit für den Tag samt `antragEntschieden` („<Art> am <Tag> aufgehoben“) per PUT aufheben und auf das Speichern
+  warten (Muster nachSpeichernNachladen); scheitert das Speichern: Hinweis, nichts gesendet. 2. Sofortweg auf dem neuen Stand
+  (kein Sofortweg mehr nötig/möglich: bisheriger Weg). 3. Scheitert er: „Abwesenheit aufgehoben, Einteilung nicht
+  gespeichert: <Grund>“. Gilt für einsprungPlan und vergabePlan; acht Mutationen rot.
+- **Nacharbeit L-7 (Review W10, Koordinator 2026-12-03):** Ein Umweg in drei Schritten (Dienstart per PUT kürzen, dann eine
+  Sofortänderung, dann ein PUT auf die laufende Nacht) übernahm die gekürzte Dienstzeit in die neue Version, und die
+  PUT-Sperre fiel. `dienstzeitenFuerVersion(m, vorVersion)` (entwurfsmodell.mjs) führt beim Anlegen einer Version je Kennung
+  die jetzige Dienstart und die Vorversion des Monats zusammen und nimmt die länger laufende Fassung: über Mitternacht
+  schlägt gleichtägig (`24:00` gilt als gleichtägig), sonst das spätere Ende; Kennungen nur der Vorversion bleiben,
+  Ungültiges nie. Gilt in plan-sofort, plan-veroeffentlichen und versionNachWiederherstellung. Test bildet die drei
+  Schritte nach (`entwuerfe-p18-8b2-nacht-nachtrag.test.js`).
+- **Nacharbeit L-5 (optional, umgesetzt):** `verlaufBegrenzen` zählt die verdrängten Nachträge in `verdraengt` am ältesten
+  verbliebenen Nachtrag (die Zähler der weggefallenen werden mitgenommen). Formprüfung: nur am Nachtrag, ganze Zahl ≥ 1.
+  Vierzehn Mutationen (L-7, 9a-1, L-5) rot.
 
 ### P18-10 Oberfläche (T8) — 4–7 PT, in drei Lieferungen
 
@@ -337,6 +363,34 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
 - **c) Beschäftigte (1–2 PT):** „Stand vom … (Version N)“ in Meine Schichten, Mobil und Offline-Hinweis (`sw.js`). Einhängen
   in `mobil.jsx` durch W3.
 - Je Lieferung Browserprobe 1440/390 hell/dunkel mit axe.
+- **Gebaut: Leseteil von a), vorgezogen (Koordinator 2026-12-03, Entscheidung 2; Voraussetzung für den Entwurfsweg der
+  Oberfläche, I-3):** `sicht.mjs entwurfLesesicht`, nur in der Antwort (`rechte.mjs bestandFuerAntwort`, wie `klaerung`),
+  nicht in `bestandFuerRolle` (Auskunft, Import, Faktenpaket). Keine neue GET-Route; die Felder bleiben außerhalb jedes
+  Katalogs (P18-2).
+  - Planung und Leitung: `entwuerfe` und `entwurfAbweichungen` ganz.
+  - Schichtverantwortung: die Zellen von Personen ihres Bereichs am Tag der Zelle (tagesgenau, fail-closed) und je Monat
+    nur Status und Basisversion, dazu die Entwurfsmarke (siehe unten) — kein Inhaltshash, kein Zeitpunkt, kein Prüfvermerk.
+  - **Entwurfsmarke statt Inhaltshash (Review Koordinator 2026-12-03, „Hash-Leck“):** Mit dem Monatshash ließen sich
+    Einzeländerungen in fremden Einheiten offline durchprobieren (die SV kennt den veröffentlichten Stand; rund
+    Personen × Tage × Dienstarten Versuche). Jetzt `entwurfsmarke.mjs`: `em1:` + HMAC-SHA256 mit einem aus
+    `CENTRIC_PFEFFER` abgeleiteten Schlüssel über Betrieb, Monat, gespeicherten Hash, `geaendertAm` und Basisversion.
+    Gleicher Inhalt in anderem Zustand gibt eine andere Marke. Alle drei lesenden Rollen tragen sie je Monat als `marke`.
+    POST /api/plan-entwurf verlangt `marke` statt `entwurf` (der Inhaltshash ist kein Anfragefeld mehr, auch nicht
+    zusätzlich) und antwortet mit `marke`; der Server vergleicht mit der Marke des gespeicherten Stands (I-3 bleibt) und
+    prüft den gespeicherten Hash weiter selbst gegen die Zellen. Ohne Pfeffer (fehlend oder < 16 Zeichen) keine Marke in
+    der Sicht und `einrichtung-fehlt` (503) auf dem Weg — fail-closed, nie ein reiner Hash. Das Veröffentlichen (nur
+    Planung/Leitung, die den Hash ohnehin sehen) bleibt beim Hash. Tests `entwuerfe-p18-10a` (Offline-Probe über 63
+    Kandidaten, gleicher Inhalt/anderer Zustand, falscher/fehlender Pfeffer) und `entwuerfe-p18-7`; 12 Mutationen, alle rot.
+  - Beschäftigte nie; die Altrolle „kunde“ nicht (kein plan.publish); Betreiber und unbekannte Rollen nicht.
+  - **Betriebsrat vorerst nicht — OFFEN, „Betriebsratsrechte“:** Die Vorlage (2.7) sah den Entwurf für den Betriebsrat
+    ganz vor (Mitbestimmung bei Beginn, Ende und Verteilung der Arbeitszeit vor der Freigabe). Ob und in welchem Umfang
+    er den Entwurf vor der Veröffentlichung sieht, ist eine Rechtsfrage (H-32) und bleibt bis zur Entscheidung zu.
+  - `veroeffentlichung` bleibt reines Serverfeld; die Version liest die Oberfläche aus `freigaben[ym].stand`.
+  - Dunkel: ohne `ENTWURFSMODELL_AN` oder ohne Marke nichts.
+  - **Schreibsperre im Vollpfad:** `rechte.mjs entwurfsfelderAusGespeichert` — über PUT /api/bestand kommen die drei
+    Serverfelder für jede schreibende Rolle aus dem gespeicherten Stand (Muster `krankmeldungen`); auch die gekürzte Kopie
+    aus der Sicht der Schichtverantwortung löscht nichts und führt nicht zur Absage.
+  - Tests `pruefungen/entwuerfe-p18-10a-lesesicht.test.js`; elf Mutationen rot.
 
 ### P18-11 Migration (T7) — 3–5 PT, in drei Lieferungen
 

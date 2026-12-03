@@ -558,6 +558,17 @@ test.describe("Live-Abläufe mit zwei Rollen im Prüfbetrieb A (W9)", () => {
       await page.getByRole("button", { name: /^Kalender abonnieren/ }).click();
       const d = await dl;
       if (d) { art = `Datei ${d.suggestedFilename()}`; ics = readFileSync(await d.path(), "utf8"); } else art = `kein Download; Meldung „${await meldung(page)}“`;
+      /* W9-B2: Der Eintrag öffnet das Abo-Blatt (Einrichten bzw. Neu erzeugen); die Monatsdatei ist dort eine eigene Aktion. */
+      if (!d) {
+        const blatt = page.getByRole("dialog", { name: "Kalender abonnieren" });
+        const abo = await blatt.getByRole("button", { name: /^(Einrichten|Neu erzeugen)$/ }).count();
+        art += abo ? "; Abo-Blatt mit Einrichten/Neu erzeugen" : "; kein Abo-Blatt";
+        if (!abo) f = "Blatt „Kalender abonnieren“ ohne Einrichten/Neu erzeugen";
+        const dl2 = page.waitForEvent("download", { timeout: 10000 }).catch(() => null);
+        await blatt.getByRole("button", { name: "Nur diesen Monat als Datei herunterladen" }).click();
+        const d2 = await dl2;
+        if (d2) ics = readFileSync(await d2.path(), "utf8");
+      }
     } catch (e) { f = fehlerText(e); }
     const monate = [...new Set([...ics.matchAll(/^DTSTART[^:\r\n]*:(\d{4})(\d{2})/gm)].map((x) => `${x[1]}-${x[2]}`))];
     await pruefe(page, "A10-telefon-abo", { bereich: "Kalender", route: "Mehr › Kalender abonnieren", rolle: "mitarbeiter", viewport: "390",
@@ -566,7 +577,7 @@ test.describe("Live-Abläufe mit zwei Rollen im Prüfbetrieb A (W9)", () => {
       ok: !f && !/^Datei/.test(art), bild: await bild(page, "A10-telefon-abo-390"), details: k.beo.nehmen() });
     if (ics) {
       const heuteIcs = ics.includes(`DTSTART:${H.replace(/-/g, "")}T`);
-      await pruefe(page, "A10-datei-inhalt", { bereich: "Kalender", route: "Mehr › Kalender abonnieren (Inhalt der Datei)", rolle: "mitarbeiter", viewport: "390",
+      await pruefe(page, "A10-datei-inhalt", { bereich: "Kalender", route: "Mehr › Kalender abonnieren › Nur diesen Monat als Datei herunterladen (Inhalt)", rolle: "mitarbeiter", viewport: "390",
         erwartet: `Termine im laufenden Monat ${ym(H)}, darunter heute (DTSTART:${H.replace(/-/g, "")}T…)`,
         tatsaechlich: `Monate der DTSTART: ${monate.join(",") || "keine"}; heute enthalten: ${heuteIcs ? "ja" : "nein"}`,
         ok: monate.length > 0 && monate.every((x) => x === ym(H)) && heuteIcs });

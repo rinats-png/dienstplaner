@@ -336,6 +336,12 @@ export async function fallFreigeben(store, { fall, freigebender, verfahren, akte
     /* H1 (W6): Nur ein Faktor, der VOR der Eröffnung aktiviert wurde, zählt — wer den Zugangscode einer Leitung kennt,
        richtet sonst „ihren" Faktor selbst ein und gibt frei. */
     if (!faktorVorEroeffnung(freigebender.faktorAktiviertMs, f)) return { ok: false, grund: "faktor-nach-eroeffnung" };
+    /* G-3 (Entscheidung Koordination 2026-12-03, E7-GRENZWERTE-VORLAGE): Konnte der Träger von der Eröffnung NICHT
+       benachrichtigt werden (oder ist es unbekannt — Fall ohne Vermerk), zählt nur eine Identitätsprüfung persönlich
+       oder per Rückruf; „schriftlich" ist dann am leichtesten zu täuschen und wird abgewiesen (fail-closed). Geprüft
+       erst nach der Identitätsbindung (fallAendern) — die Absage verrät also nichts an Unberechtigte. */
+    if (verfahren === "schriftlich" && benachrichtigt(f).traegerBenachrichtigt !== true)
+      return { ok: false, grund: "verfahren-ohne-benachrichtigung" };
     const bleiben = [];
     for (const fr of Array.isArray(f.freigaben) ? f.freigaben : []) {
       if (freigebenderUnzulaessig(f, fr)) continue;
