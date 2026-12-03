@@ -1,12 +1,12 @@
 # CENTRIC – Arbeitsstand
 
-Stand: 2026-12-03 12:17 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
+Stand: 2026-12-03 12:20 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Versionen
 - Entwicklung: `acc45/steuerung-archiv` @ `45a85ee0` plus Verdrahtung e9. Integriert, noch nicht live: E-13 (Mitteilungen und Bestätigungsaufgabe), E-15 Schritte 1–3 (mit Review-Fixes), E-9/M-6 (Wirkungsbeginn je Betrieb), E-1/E-4 Wachbuch, E-16/E-7 Serverfixes, Art.-17-Pseudonymisierung mit H-1/L-12-Fix, Barrierefreiheit AB-2/AB-3, W9-B5/B6, P18-10a Lesesicht mit Marke (dunkel). Offene Vormonate ändern Plan- und Kontostunden bei geteilten Diensten (gewollte Korrektur, abgeschlossene Monate eingefroren; nach Integration von D-1).
-- App live: `centric-dp:4f73ac9` (`sha256:60bc75076e68…`), healthy seit 2026-12-03 11:41 MEZ. Neu: Kalenderfix W9-B1 (live geprüft durch W1: Datei und Feed, Winter-/Sommerzeit, Mitternacht, Jahreswechsel, fremde Gerätezone), E-2-Serversperre (nur manuelle Entfernung; gesetzlicher Löschlauf unberührt), E-12, Suche AB-1. Kennzahlen 12:03: Funktionen 73,6 %, Design 81,6 %, gesamt 75,8 %. Vorher: `5b590d9`.
+- App live: `centric-dp:d0c5345` (`sha256:99b3f6d4e091…`, acc45 d0c53455), healthy seit 2026-12-03 12:12 MEZ. Neu: E-1/E-4 Wachbuch, E-9 (Stichtag ≥ 2027-02-01, fail-closed), E-11 Übergaben unveränderlich, E-13 Planmitteilungen, E-15 Schritt 1–3, E-5 Zeitachse, E-16-Oberfläche, W2-Befunde/Sondereinsätze, W9-B5/B6, Kontaktformular (aus), Kontrastfix Abo-Blatt. Live-Prüfung W1 läuft. Vorher: `4f73ac9`.
 - Website live: Release `20261203T080556600104308Z-3279282`, Quellstand unverändert seit 7fdcb2d, 26/26 öffentlich byte-gleich (geprüft 08:44 UTC)
-- Rückweg App: `centric-dp:5b590d9` (`sha256:e9c6c88e14e5…`; davor `0ed91cc`), Anker `*.vor-<ST>` im App-Verzeichnis (`~/letzte-umstellung.txt`)
+- Rückweg App: `centric-dp:4f73ac9` (`sha256:60bc75076e68…`; davor `5b590d9`), Anker `*.vor-20261203T111217Z` im App-Verzeichnis (`~/letzte-umstellung.txt`); Sicherung vor und nach der Umstellung ok, `CENTRIC_PROD_IMAGE` als Digest-Referenz `centric-dp@sha256:99b3f6d4…`
 - E-9-Vorprüfung auf Sicherungskopie (Snapshot 03.12. 10:41 UTC, Wegwerfverzeichnis gelöscht): 5 Räume, 7 Betriebe, frühester zulässiger Stichtag 2027-02-01 (Januar 2027 in Prüfbetrieb A freigegeben), 0 Personen mit Änderung an geschützten Tagen, D-1: 0 betroffene Altabschlüsse.
 - Zugangserneuerung (E-8): verwaistes Skript aus alter Termius-Sitzung beendet (wartete nur auf Eingabe, keine Zugangsdatei geändert). Durchführung mit Betreiber-Mitwirkung offen; vorübergehender Ursprungsschlüssel noch in der .env.
 - Rückweg Website: `website-zurueck.sh 20261203T071640980677226Z-3259029` mit `WEB_DIR_HOST=/opt/proxy/sites/centric-website-a`
