@@ -274,4 +274,7 @@ Vorlage mit Optionen und Empfehlung.
 - Betriebsratsrechte und Mitbestimmung (M2, R10, R15)
 - rechtliche Freigabe der Rechtstexte (W4, D13)
 - externer Alarmierungsdienst, falls gewünscht (B8)
-- BF Anonymisieren durch die Altrolle Kundenrolle: Über `PUT /api/bestand` darf sie anonymisieren (Löschlauf, Einzelanonymisierung; unumkehrbar, Art. 17), über `POST /api/loeschlauf` nicht (RECHTEMATRIX). Optionen: (a) so lassen, bis die Altrolle abgelöst ist; (b) auch über PUT nur die Leitung (`anonymWechselFehler`, Kundenrolle verliert den Löschlauf); (c) Kundenrolle auch für `/api/loeschlauf` zulassen. Empfehlung: (b) mit der Ablösung der Altrolle. Bis zur Entscheidung gepinnt (`pruefungen/anonym-kundenrolle-pin.test.js`; Koordinator 2026-12-03)
+
+Weitere Betreiberfrage außerhalb der Liste „Weiterhin offen“ (Koordinator):
+
+**BF Anonymisieren durch die Altrolle Kundenrolle:** Über `PUT /api/bestand` darf sie anonymisieren (Löschlauf, Einzelanonymisierung; unumkehrbar, Art. 17), über `POST /api/loeschlauf` nicht (RECHTEMATRIX). Optionen: (a) so lassen, bis die Altrolle abgelöst ist; (b) auch über PUT nur die Leitung (`anonymWechselFehler`, Kundenrolle verliert den Löschlauf); (c) Kundenrolle auch für `/api/loeschlauf` zulassen. Empfehlung: (b) mit der Ablösung der Altrolle. Bis zur Entscheidung gepinnt (`pruefungen/anonym-kundenrolle-pin.test.js`; Koordinator 2026-12-03)
