@@ -1,0 +1,136 @@
+/* ==========================================================================
+   BEREITSCHAFT FÜR DIE ROLLEN-ZWEIFAKTORPFLICHT (E-16, Betreiberentscheidung
+   2026-12-03) — nur lesend
+
+   Beantwortet vor dem Einschalten von CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1 die
+   Frage „Wird jemand dauerhaft ausgesperrt?" aus der Ablage, ohne etwas zu
+   schreiben und ohne Pfeffer: Gezählt wird nur über Felder und den Stand der
+   Faktoren (zweifaktorStand liest, entschlüsselt nichts).
+
+   Wer unter Pflicht einen Faktor braucht: Zugangscodes und Konten mit der
+   (wirksamen) Rolle Leitung, Planung, Unterplanung oder Kunde
+   (ZWEIFAKTOR_ROLLEN). Betreiber und Verwalter haben ihre eigene Pflicht
+   (immer an), Demo ist ausgenommen.
+
+   Einrichtungsweg je Fall, wenn noch kein Faktor aktiv ist:
+     - Zugangscode: richtet ihn mit dem Code allein ein (codeZweifaktor,
+       „beginnen"/„bestaetigen") — nie ausgesperrt, muss es nur tun.
+     - Konto mit offenem, gültigem Ersteinrichtungscode: richtet ihn ein.
+     - Konto Planung/Unterplanung/Kunde ohne Code: die Leitung des Betriebs
+       stellt einen aus (/api/einladung/faktorcode) — möglich, wenn dort eine
+       Leitung MIT Faktor arbeitet (Zugangscode oder Konto); sonst erst die
+       Leitung.
+     - Konto Leitung ohne Code: nur der Betreiber (offline,
+       werkzeug/ersteinrichtungscode-neu.mjs). Bis dahin ausgesperrt.
+     - Mitgliedschaftsrolle weicht von der Personalrolle ab (wirksame Rolle
+       höher): kein Code möglich, bis die Mitgliedschaft neu ausgesprochen ist.
+
+   „Einschaltbar" heißt hier: Kein Konto bleibt OHNE Weg. Codes ohne Faktor
+   und Konten mit Weg werden gezählt (Bedienaufwand), sperren aber nicht.
+   Ausgabe nur Zahlen je Rolle — keine Namen, Adressen, Codes, Schlüssel.
+   ========================================================================== */
+
+import { alleKontenStreng } from "./konten.mjs";
+import { bestandLesenStreng } from "./bestand.mjs";
+import { zweifaktorStand } from "./zweifaktor.mjs";
+import { rollenZweifaktorId, ZWEIFAKTOR_ROLLEN } from "./betreiber-zweifaktor.mjs";
+import { kontoFaktorStand } from "./kontofaktor.mjs";
+import { ersteinrichtungsZugang, ersteinrichtungOffen } from "./zugangscode-ersteinrichtung.mjs";
+import { wirksameRolle } from "./rechte.mjs";
+
+const leer = () => Object.fromEntries(ZWEIFAKTOR_ROLLEN.map((r) => [r, 0]));
+const pflichtig = (r) => ZWEIFAKTOR_ROLLEN.includes(r);
+
+/**
+ * @param {any} store  Ablage „centric" (getStore oder eine nur lesende Ablage mit get/list)
+ * @param {{jetzt?: number}} [o]
+ */
+export async function zweifaktorBereitschaft(store, { jetzt = Date.now() } = {}) {
+  const konten = await alleKontenStreng(store);
+  const bestaende = new Map();
+  const bestandVon = async (raum) => {
+    if (!bestaende.has(raum)) {
+      let b = null;
+      try { const g = await bestandLesenStreng(store, raum); b = g && g.bestand ? g.bestand : null; } catch { b = undefined; }
+      bestaende.set(raum, b);
+    }
+    return bestaende.get(raum);
+  };
+  const betriebsKennung = (raum, mandantId) => `${raum}\u0000${mandantId || ""}`;
+  /** Betriebe, in denen eine Leitung MIT Faktor arbeitet (kann Codes für ihr Team ausstellen). */
+  const leitungMitFaktor = new Set();
+
+  const zugangscodes = { mitFaktor: leer(), ohneFaktor: leer() };
+  /** offene Ersteinrichtungscodes, die einem Konto den Weg geben: accountId|raum */
+  const offeneCodes = new Set();
+  let unklar = 0;
+
+  for (const [schluessel, e] of Object.entries(konten)) {
+    if (!e || typeof e !== "object") continue;
+    if (ersteinrichtungsZugang(e)) {
+      const z = e.ersteinrichtung;
+      const bis = z && typeof z.bis === "string" ? Date.parse(z.bis) : NaN;
+      if (ersteinrichtungOffen(e) && !e.gesperrt && Number.isFinite(bis) && jetzt < bis && typeof e.accountId === "string")
+        offeneCodes.add(`${e.accountId}\u0000${e.bestand}`);
+      continue;
+    }
+    if (e.gesperrt || e.demo === true || e.rolle === "betreiber" || e.ersetztDurch) continue;
+    if (e.laeuftAb && Number.isFinite(Date.parse(e.laeuftAb)) && Date.parse(e.laeuftAb) <= jetzt) continue;
+    const b = typeof e.bestand === "string" ? await bestandVon(e.bestand) : null;
+    const rolle = wirksameRolle({ rolle: e.rolle || "kunde", person: e.person, mandantId: e.mandantId,
+      betrieb: e.betrieb, bestand: e.bestand }, b || null);
+    if (!pflichtig(rolle)) continue;
+    let aktiv;
+    try { aktiv = (await zweifaktorStand(store, rollenZweifaktorId(schluessel))).aktiv === true; }
+    catch { unklar += 1; continue; }
+    (aktiv ? zugangscodes.mitFaktor : zugangscodes.ohneFaktor)[rolle] += 1;
+    if (aktiv && rolle === "leitung") leitungMitFaktor.add(betriebsKennung(e.bestand, e.mandantId));
+  }
+
+  /* Konten: jede aktive Mitgliedschaft (mitglied:<accountId>:<raum>). */
+  const mitglieder = [];
+  const { blobs } = await store.list({ prefix: "mitglied:" });
+  for (const x of blobs) {
+    const m = await store.get(x.key, { type: "json" });
+    if (m && m.status === "aktiv" && typeof m.accountId === "string") mitglieder.push(m);
+  }
+  const kontoStand = new Map();
+  const standVon = async (id) => {
+    if (!kontoStand.has(id)) {
+      let s; try { s = await kontoFaktorStand(store, id); } catch { s = null; }
+      kontoStand.set(id, s);
+    }
+    return kontoStand.get(id);
+  };
+  const faelle = [];
+  for (const m of mitglieder) {
+    const b = await bestandVon(m.raum);
+    const wirksam = wirksameRolle({ rolle: m.rolle, person: m.person, mandantId: m.mandantId, bestand: m.raum }, b || null);
+    if (!pflichtig(wirksam) && !pflichtig(m.rolle)) continue;
+    const st = await standVon(m.accountId);
+    if (!st) { unklar += 1; continue; }
+    const rolle = pflichtig(wirksam) ? wirksam : m.rolle;
+    if (st.aktiv && rolle === "leitung") leitungMitFaktor.add(betriebsKennung(m.raum, m.mandantId));
+    faelle.push({ m, rolle, aktiv: st.aktiv, abweichend: wirksam !== m.rolle });
+  }
+  const kontenZahl = { mitFaktor: leer(), ohneFaktor: leer() };
+  const ohneWeg = { leitungOhneCode: 0, ohneLeitungMitFaktor: 0, rolleAbweichend: 0 };
+  let mitOffenemCode = 0;
+  let durchLeitung = 0;
+  for (const f of faelle) {
+    (f.aktiv ? kontenZahl.mitFaktor : kontenZahl.ohneFaktor)[f.rolle] += 1;
+    if (f.aktiv) continue;
+    if (offeneCodes.has(`${f.m.accountId}\u0000${f.m.raum}`) && !f.abweichend) { mitOffenemCode += 1; continue; }
+    if (f.abweichend) { ohneWeg.rolleAbweichend += 1; continue; }
+    if (f.rolle === "leitung") { ohneWeg.leitungOhneCode += 1; continue; }
+    if (leitungMitFaktor.has(betriebsKennung(f.m.raum, f.m.mandantId))) { durchLeitung += 1; continue; }
+    ohneWeg.ohneLeitungMitFaktor += 1;
+  }
+  const ohneWegSumme = ohneWeg.leitungOhneCode + ohneWeg.ohneLeitungMitFaktor + ohneWeg.rolleAbweichend;
+  return {
+    zugangscodes,
+    konten: { ...kontenZahl, wegOffenerCode: mitOffenemCode, wegDurchLeitung: durchLeitung, ohneWeg },
+    unklar,
+    einschaltbar: ohneWegSumme === 0 && unklar === 0,
+  };
+}
