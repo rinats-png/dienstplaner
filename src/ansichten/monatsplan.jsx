@@ -8,7 +8,7 @@ import { Card, Lab, Schalter, Filterleiste, Planzelle, Btn, Sel, Seg, H1 } from 
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { lesbar, NUM } from "../ui/thema.js";
 import { DOW, DOW_LANG, MON, heute, fLang } from "../lib/datum.js";
-import { n1 } from "../lib/format.js";
+import { n1, dienstZeiten } from "../lib/format.js";
 import { Zeitwahl } from "../gestalt/ansichten.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { Freigabeleiste, FreigabeKnopf } from "./freigabeleiste.jsx";
@@ -212,7 +212,7 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
         {m.dienstarten.map((d) => (
           <div key={d.id} style={{ display: "flex", alignItems: "center", gap: 9 }}>
             <Zelle da={d} size={21} />
-            <span style={{ fontSize: 13, color: C.dim, ...NUM }}>{d.name} · {d.start}–{d.ende} · {n1(dauer(d))} h</span>
+            <span style={{ fontSize: 13, color: C.dim, ...NUM }}>{d.name} · {dienstZeiten(d)} · {n1(dauer(d))} h</span>
           </div>))}
       </div>
       </>}

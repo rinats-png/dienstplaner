@@ -14,7 +14,7 @@
    Betriebsvereinbarungen können strenger sein; deren Werte kommen aus den
    Einstellungen des Betriebs und überschreiben die Vorgaben.
    ========================================================================== */
-import { pad, iso, pISO, addDays, tagUTC, dow, toMin, dauer, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
+import { pad, iso, pISO, addDays, tagUTC, dow, toMin, dauer, zweiterAbschnittLage, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
 /* Die Schutzprüfung und ihre Zeit-Helfer stehen seit WP-11 in
    server/lib/schutzpruefung.mjs — eine Fassung für Oberfläche und Server. */
 export { pad, iso, pISO, addDays, dow, toMin, dauer, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig };
@@ -192,7 +192,10 @@ export function uhrversatz(von, bis) {
  */
 export function dauerAm(datum, d) {
   const [von, bis] = fenster(datum, d);
-  const versatz = uhrversatz(von, bis);
+  /* Geteilter Dienst (E-6 D-1): auch ein Uhrsprung im zweiten Abschnitt zählt. */
+  const z = zweiterAbschnittLage(d);
+  const basis = between("2000-01-01", datum) * 1440;
+  const versatz = uhrversatz(von, bis) + (z ? uhrversatz(basis + z.von, basis + z.bis) : 0);
   if (!versatz) return dauer(d);
   return Math.round((dauer(d) + versatz / 60) * 100) / 100;
 }
@@ -230,9 +233,26 @@ export function pausePflicht(arbeitsstunden, jugendlich = false) {
  * die Pause ist ja gerade das, was dazwischen liegt.
  */
 export function pauseGenuegt(d, jugendlich = false) {
-  const anwesend = brutto(d);
+  const anwesend = pausenAnwesenheit(d);
   const noetig = pausePflicht(anwesend - (d.pause || 0) / 60, jugendlich);
   return (d.pause || 0) >= noetig;
+}
+
+/** Lücke eines geteilten Dienstes, ab der sie als Ruhepause zählt (§ 4 ArbZG: Ruhepausen von mindestens 15 Minuten). */
+export const GETEILT_LUECKE_PAUSE_MIN = 15;
+
+/**
+ * Anwesenheit für die Pausenpflicht (W13 L-1). Ohne gültigen zweiten Abschnitt: brutto (erster Abschnitt). Mit einem
+ * zweiten Abschnitt nach einer Lücke unter 15 Minuten ist die Lücke keine Ruhepause: beide Abschnitte samt Lücke gelten
+ * als zusammenhängende Arbeitszeit. Ab 15 Minuten zählt die Lücke als Pause — gerechnet wird wie bisher (erster Abschnitt).
+ */
+export function pausenAnwesenheit(d) {
+  const z = zweiterAbschnittLage(d);
+  if (!z) return brutto(d);
+  const s1 = toMin(d.start);
+  let e1 = toMin(d.ende);
+  if (e1 <= s1) e1 += 1440;
+  return z.von - e1 < GETEILT_LUECKE_PAUSE_MIN ? (z.bis - s1) / 60 : brutto(d);
 }
 
 /* --------------------------------------------------------------------------

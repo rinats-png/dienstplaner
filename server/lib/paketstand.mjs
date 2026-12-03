@@ -51,10 +51,15 @@ export function merkmalName(merkmal, liste = BRANCHENMODULE) {
  */
 export function paketZustandText(zustand, { an = false, pilot = false } = {}) {
   const stand = `Zustand ${zustand}: ${PAKET_ZUSTAENDE[zustand] || "unbekannt"}`;
-  if (pilot && an) return `Im Pilot gebucht – ${stand}. Wird nicht berechnet.`;
-  if (pilot) return `In Vorbereitung – ${stand}. Im Pilot zubuchbar, wird nicht berechnet.`;
-  return `In Vorbereitung – ${stand}. Nicht buchbar, wird nicht berechnet.`;
+  /* E-6 E6-2: ab Zustand 3 ist das Paket technisch fertig — nicht „in Vorbereitung“; der Preis ist nicht festgelegt. */
+  const kopf = zustand >= 3 ? `${stand}. ${PREIS_NICHT_FESTGELEGT}.` : `In Vorbereitung – ${stand}.`;
+  if (pilot && an) return `Im Pilot gebucht – ${kopf} Wird nicht berechnet.`;
+  if (pilot) return `${kopf} Im Pilot zubuchbar, wird nicht berechnet.`;
+  return `${kopf} Nicht buchbar, wird nicht berechnet.`;
 }
+
+/** Preisangabe unter Zustand 5 (E-6: fehlende Preise blockieren nicht, sie stehen sichtbar als nicht festgelegt). */
+export const PREIS_NICHT_FESTGELEGT = "Preis nicht festgelegt";
 
 /** Ist das ein bekanntes Paket? Nur eigene Schlüssel (Review N1: kein „constructor“, „toString“, „__proto__“). */
 export const paketBekannt = (paketId) => typeof paketId === "string" && Object.hasOwn(PAKET_MERKMALE, paketId);
@@ -108,7 +113,10 @@ export function paketFuerNeubuchung(paketId, liste = BRANCHENMODULE, freigaben =
      1 geplant                    mindestens ein Modul des Pakets ist „geplant"
      2 technisch implementiert    kein Modul „geplant", aber der Statusvertrag
                                   (pruefeModulStatus, Abnahme WP-19.13) fehlt
-     3 getestet und abgenommen    alle Module mit gültigem Abnahmenachweis
+     3 technisch fertig, im       alle Module mit gültigem Abnahmenachweis
+       Testbetrieb freischalt-    (Statusvertrag; ABNAHME_LIVE ist Betreiber-
+       bar – fachliche Abnahme    entscheidung plus technische Prüfung, keine
+       offen                      fachliche Abnahme — E-6, 2026-12-03)
      4 für Kunden freigegeben     + Betreiberfreigabe stufe „kunden"
      5 buchbar und abrechenbar    + Betreiberfreigabe stufe „buchbar"
 
@@ -120,7 +128,7 @@ export function paketFuerNeubuchung(paketId, liste = BRANCHENMODULE, freigaben =
    Pakete: keine Freigabe.
    ========================================================================== */
 export const PAKET_ZUSTAENDE = Object.freeze({
-  1: "geplant", 2: "technisch implementiert", 3: "getestet und abgenommen",
+  1: "geplant", 2: "technisch implementiert", 3: "technisch fertig, im Testbetrieb freischaltbar – fachliche Abnahme offen",
   4: "für Kunden freigegeben", 5: "buchbar und abrechenbar",
 });
 
@@ -335,8 +343,10 @@ export function paketAnzeige(paketId, { pilot = false, zustimmungFehlt = false, 
   if (pilot) {
     const nutzbar = merkmaleVon(paketId).filter((x) => !offen.includes(x)).map((x) => merkmalName(x, liste));
     const namen = offen.map((x) => merkmalName(x, liste));
-    return `Pilot – freigeschaltet, nicht berechnet (eingeschränkter Umfang): nutzbar: ${nutzbar.join(", ") || "nichts"}; in Vorbereitung: ${namen.join(", ") || "nichts"}.`;
+    /* E-6 E6-2: „eingeschränkter Umfang“ nur, wenn wirklich etwas in Vorbereitung ist. */
+    return `Pilot – freigeschaltet, nicht berechnet${offen.length ? " (eingeschränkter Umfang)" : ""}: nutzbar: ${nutzbar.join(", ") || "nichts"}; in Vorbereitung: ${namen.join(", ") || "nichts"}.`;
   }
+  if (z >= 3) return `Zustand ${z}: ${PAKET_ZUSTAENDE[z]}. ${PREIS_NICHT_FESTGELEGT}. Berechnung ausgesetzt, bis das Paket freigegeben ist.`;
   return `In Vorbereitung (Zustand ${z}: ${PAKET_ZUSTAENDE[z]}). Berechnung ausgesetzt, bis das Paket freigegeben ist.`;
 }
 

@@ -370,9 +370,9 @@ describe("A-6: Mehrarbeit als Kontostand bezeichnet", { timeout: 120000 }, () =>
 
 /* ------------------------------------------------------------------------ */
 describe("N-1 / U10: Bereitschaft und Ruf aus dem Ist (Sommerzeit, erfasste Zeit)", { timeout: 120000 }, () => {
-  it("R5: Bereitschaft 21–06 in der Nacht 24./25.10. = 10 h, Ruf erfasst 20–06 = 10 h (geplant 12); offen = eingefroren; Rechenstand 3 (N-1 kam mit 2, ZEIT-E/Z47 hebt auf 3)", async () => {
+  it("R5: Bereitschaft 21–06 in der Nacht 24./25.10. = 10 h, Ruf erfasst 20–06 = 10 h (geplant 12); offen = eingefroren; Rechenstand 4 (N-1 kam mit 2, ZEIT-E/Z47 hebt auf 3, E-6 D-1c auf 4)", async () => {
     const L = await import("../server/lib/lohnrechnung.mjs");
-    expect(L.RECHEN_STAND).toBe(3);
+    expect(L.RECHEN_STAND).toBe(4);
     const roh = mitBereitschaft();
     const m = zu(roh);
     expect(m.istEingefroren["a1|2026-10-24"].std).toBe(10);
@@ -380,7 +380,7 @@ describe("N-1 / U10: Bereitschaft und Ruf aus dem Ist (Sommerzeit, erfasste Zeit
     const zeilen = (x) => A.datevSaetze(x, OKT).filter((z) => z.personalnummer === "P1" && ["1500", "1510"].includes(z.lohnart));
     expect(zeilen(m).map((z) => [z.lohnart, z.stunden])).toEqual([["1500", 10], ["1510", 10]]);
     expect(zeilen(roh)).toEqual(zeilen(m));
-    expect(m.istEingefroren[`*|${OKT}`].rv).toBe(3);
+    expect(m.istEingefroren[`*|${OKT}`].rv).toBe(4);
   });
   /* P5 (Betreiberentscheidung 2026-11-29, PR #645): Rufstunden (Lohnart 1510) nur bei Form „ruf“ — ein Merker allein
      (Altdaten: rufbereitschaft/ruhezeitNeutral ohne Form „ruf“) macht keine Rufstunden, weder offen

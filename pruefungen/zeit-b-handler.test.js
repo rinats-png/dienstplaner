@@ -271,10 +271,13 @@ const ERWARTET = {
     abdruck: {"2026-10": "f7a4bd494aeda892a31991293470d1f8"},
     exporte: {"2026-10": {"zeilen": "70bc28af5f2bbd16732dc4f68590b8c5", "datei": "5ff6acabe9781fb237ed8fea9b4116c0"}},
   },
+  /* E-6 D-1c (W10 M-5, Nachbarpaket nach REGEL TEIL B): Der Abschluss schreibt Rechenstand 4 statt 3 (rv im Verzeichnis
+     „*|2026-10“ des Freezes) — deshalb ändern sich genau monatsabschluss (abdruck des Eintrags) und istAbdruck dieses
+     Ablaufs. Stempel, Erfassung, Antworten und alle übrigen Abläufe unverändert; Teil A (zeit-b-altdaten) grün. */
   geschlossen: {
     antworten: ["stempeln 200", "stempeln 200", "stempeln 200", "monatsabschluss 200", "stempeln 409 MONAT_ABGESCHLOSSEN", "stempeln 409 MONAT_ABGESCHLOSSEN"],
-    einstempeln: "3e97a126905fd07a38a34aa6966af421", erfassung: "f6ab0d16a90375e34a1afb401393b6fe", monatsabschluss: "c91d57c43b4fa22900c690045efab83a",
-    abdruck: {"2026-10": "b5f2742e502a41132d9d9fedb7184a80"},
+    einstempeln: "3e97a126905fd07a38a34aa6966af421", erfassung: "f6ab0d16a90375e34a1afb401393b6fe", monatsabschluss: "7f17d069d88b52f55a23e305665cd208",
+    abdruck: {"2026-10": "fd888da1f248d0a24ada087865d6a098"},
     exporte: {},
   },
   wiederholung: {
