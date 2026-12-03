@@ -28,7 +28,7 @@ Die Kontowiederherstellung (Grenzwerte I.12) fehlt hier mit Absicht: Ihre Vorlag
 | V-RT | Rechtstexte-Freigabe (Ablauf) | Gestuft freigeben: zuerst die Texte für den Pilot, dann die AGB vor der ersten bezahlten Buchung. Der Ablauf hat acht Schritte und für jede Freigabe eine Nachweiszeile. | echte Nutzer (E-18), Website-Auslieferung (P2-44) |
 | V-ALARM | Externer Alarmierungsdienst | Ein externer Uptime-Check außerhalb des VPS mit EU-Sitz und kostenlosem oder kleinem Tarif. Als Ausweichweg ein selbst betriebener Check bei einem zweiten Anbieter. Nur `CENTRIC_ALARM_WEBHOOK` setzen. | Betriebsabnahme 3.5 (H-21) |
 | V-PREIS | Preisvorlage E-6 (nur Aktualitätsprüfung) | Die Zahlen sind in App und Website gleich. Die Empfehlung der Vorlage ist durch E-6 überholt. Vier kleine Abweichungen sind nachzuziehen (Abschnitt 7). | — |
-| V-FRIST | Aufbewahrungsfrist des Modulprotokolls (FN-32) | 24 Monate für Einträge mit Personenbezug, Vermerke ohne Personenbezug für die Dauer der Modulnutzung. Jede Fristlöschung hinterlässt einen Fristvermerk ohne Personenbezug. Bestätigung über die Kanzlei, bis dahin wird nichts gelöscht. | Löschlauf im Modulprotokoll (Status „geprueft“) |
+| V-FRIST | Aufbewahrungsfrist des Modulprotokolls (FN-32), dazu Übergaben | 24 Monate für Einträge mit Personenbezug, Vermerke ohne Personenbezug für die Dauer der Modulnutzung. Jede Fristlöschung hinterlässt einen Fristvermerk ohne Personenbezug. Bestätigung über die Kanzlei, bis dahin wird nichts gelöscht. Übergaben bekommen eine eigene Regel (24 Monate, zuerst vorläufig), gelöscht wird nur über den Serverweg. | Löschlauf im Modulprotokoll (Status „geprueft“) |
 
 ---
 
@@ -468,6 +468,30 @@ Reihenfolge:
 Bis dahin gilt D: Es wird nichts gelöscht. In der Betriebsübersicht sollte sichtbar sein, wie voll das Bereichsprotokoll ist, damit E7 nicht überraschend greift.
 
 Option C nur, wenn die Kanzlei eine kürzere Frist für Personenbezug verlangt.
+
+### Unterpunkt: Übergaben (E-11) ohne Aufbewahrungsregel
+
+**Ausgangsstand (belegt):**
+- Seit E-11 (W3 e47f2dce) sind abgeschlossene Übergaben unveränderlich. Löschen ist nur im Löschlauf erlaubt (`optionen.loeschlauf`), und eine Wiederherstellung lässt sie unberührt.
+- Für Übergaben gibt es aber **keine Aufbewahrungsregel**: `aufbewahrung.mjs` erwähnt `uebergaben` nicht, der Löschlauf entfernt dort also nichts.
+- Übergaben enthalten Personenbezug: Autor (`von`), beteiligte Personen (`personen`), Freitext zu Lage und Vorkommnissen, Ergänzungen mit Autor.
+- Damit werden sie heute unbegrenzt gehalten, und nur die Gestaltgrenze von 100 000 Einträgen setzt ein Ende.
+- **Technische Folge:** Der Löschlauf der Leitung läuft heute (Teilspeicherung aus) über den klassischen PUT, und der setzt `loeschlauf` nicht. Bekommen Übergaben eine Frist, würde dieser Weg an E-11 scheitern. Löschen ginge dann nur über den Datenschutzlauf bzw. `POST /api/loeschlauf`.
+
+**Optionen:**
+
+| Option | Inhalt | Risiken |
+|---|---|---|
+| Ü1 | Gleiche Frist wie die Plandaten (AUFB-MODULDATEN-01 bzw. die Plandatenfrist, 24 Monate ab Übergabedatum), danach löschen | Ob Übergaben als Nachweis (Vorkommnisse, Haftung) länger gebraucht werden, ist rechtlich zu prüfen. |
+| Ü2 | Nach Frist pseudonymisieren (Autor, Personen, Ergänzungsautoren), den Text behalten | Freitext kann Namen enthalten; Pseudonymisieren allein reicht dann nicht. |
+| Ü3 | Wie heute: ohne Frist | Speicherbegrenzung (Art. 5 Abs. 1 lit. e DSGVO) nicht eingehalten, rechtlich zu prüfen. Wächst unbegrenzt. |
+
+**Empfehlung: Ü1.**
+- Eine eigene Regel `AUFB-UEBERGABEN-01`, 24 Monate ab `datum`, zunächst vorläufig (löscht also wie beim Modulprotokoll nichts, sondern meldet nur).
+- Die Bestätigung gehört in denselben Kanzleiteil (Abschnitt 9, Teil 5).
+- Löschen nur über den Serverweg (Datenschutzlauf bzw. `POST /api/loeschlauf`), nie über den klassischen PUT.
+- Der Löschbericht nennt nur Zahlen; ein Fristvermerk wie beim Modulprotokoll ist hier nicht nötig, weil Übergaben keine A4-Nachweisfunktion haben.
+- Ü2 nur, wenn die Kanzlei für Vorkommnisse eine längere Nachweisfrist verlangt.
 
 ---
 
