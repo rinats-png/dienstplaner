@@ -23,11 +23,11 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 
 | Spalte | ja | teilweise | nein |
 |---|---|---|---|
-| entwickelt | 103 | 23 | 1 |
+| entwickelt | 103 | 24 | 0 |
 | live (Image und produktiv konfiguriert) | 90 | 26 | 11 |
 | live geprüft | 7 | 7 | 113 |
 
-127 Funktionen · blockiert 67 · fehlerhaft 0 · Funktionsfortschritt 62,9 % · Design 38/47 umgesetzt (90,4 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 70,3 %
+127 Funktionen · blockiert 67 · fehlerhaft 0 · Funktionsfortschritt 63,0 % · Design 39/47 umgesetzt (91,5 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 70,7 %
 
 - Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.
 - Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.
@@ -51,7 +51,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | Z8 | Zugang | Zweiter Faktor für Leitung/Planung (TOTP, Wiederherstellungscodes) | ja | teilweise | nein | Pflicht-Schalter nicht gesetzt (OPT-2) |  |
 | Z9 | Zugang | Betreiber-Anmeldung mit 2FA und Ersteinrichtung | ja | teilweise | nein | Betreiber hat noch keinen Faktor eingerichtet; Verwalterschlüssel erneuern | 77c15042 |
 | Z10 | Zugang | Kontowiederherstellung Zugangscode (Vier-Augen) | teilweise | nein | nein | CENTRIC_KONTOWIEDERHERSTELLUNG aus; WR-4 offen, Mailweg | I.11 und H1 gebaut (375101db) |
-| Z11 | Zugang | Betreiber-Wiederherstellung | nein | nein | nein | WR-BETREIBER, Betreiberentscheidung |  |
+| Z11 | Zugang | Betreiber-Wiederherstellung | teilweise | nein | nein | WR-BETREIBER, Betreiberentscheidung I.5/I.6 (Fragen B1/B2 in docs/acc45/SCHALTERPLAN.md §6) | Servernaher Rückweg für den zweiten Faktor vorhanden (werkzeug/betreiber-2fa-zuruecksetzen.mjs, WP-32d, pruefungen/betreiber-zweifaktor-pflicht.test.js, docs/BETREIBER-ZUGAENGE-ERNEUERN.md); Wiederherstellung über das Netz bewusst nicht gebaut |
 | Z12 | Zugang | Einrichtung Verwalterschlüssel, Übersicht, Bindung | ja | ja | nein |  |  |
 | Z13 | Zugang | Umgebungsbericht mit „betriebsbereit“ | ja | ja | nein |  |  |
 | Z14 | Zugang | Zugangscodes erzeugen, Übersicht, sperren | ja | ja | nein | WP-44/E-15 Code-Rotation |  |
@@ -149,8 +149,8 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | D11 | Kommunikation und Oberfläche | Mobile Ansicht (Telefonschale) | teilweise | ja | teilweise | WP-21, E-2/E-3/E-5 | L4: Telefonreiter der Beschäftigten (Befund W1-L3 behoben und live) |
 | D12 | Kommunikation und Oberfläche | PWA, Offline-Lesestand | ja | ja | nein | E-2/E-3 |  |
 | D13 | Kommunikation und Oberfläche | Rechtliches in der Anwendung | teilweise | ja | ja | Platzhalter, WP-36 | live ohne 404 |
-| D14 | Kommunikation und Oberfläche | Neues Design der Anwendung (Referenz, 47 Ansichten) | teilweise | teilweise | teilweise | Ansichtsinhalte offen, siehe docs/kennzahlen/design.json | Tokens V3, Rahmen, Startseiten live; L4 hell/dunkel |
-| D15 | Kommunikation und Oberfläche | Barrierefreiheit WCAG 2.2 AA | teilweise | teilweise | nein | WP-40 |  |
+| D14 | Kommunikation und Oberfläche | Neues Design der Anwendung (Referenz, 47 Ansichten) | teilweise | teilweise | teilweise | Ansichtsinhalte offen, siehe docs/kennzahlen/design.json und docs/acc45/SCHALTERPLAN.md §6 | Tokens V3, Rahmen, Startseiten live; L4 hell/dunkel; W5 2026-12-03: Ansicht 13 Sondereinsätze (pruefungen/w5-sondereinsaetze-13.test.js) |
+| D15 | Kommunikation und Oberfläche | Barrierefreiheit WCAG 2.2 AA | teilweise | teilweise | nein | WP-40 (offene Prüfungen und Betreiberfragen B3–B8 in docs/acc45/SCHALTERPLAN.md §6) | pruefungen/wcag-wp40.test.js, pruefungen/wp40-zugaenglichkeit.test.js, e2e/wcag-320.spec.mjs; W5 2026-12-03: WP-40 Befund 2 behoben (ZeitFormular, pruefungen/korrektur-oberflaeche.test.js) |
 | D16 | Kommunikation und Oberfläche | Navigation in sechs Bereichen (Pillen, Unterreiter, Telefonreiter) | ja | ja | ja |  | L4: alle fünf Rollen, hell/dunkel, jede Ansicht öffnet ohne Fehlerseite (neu seit 4f142b3a) |
 | D17 | Kommunikation und Oberfläche | Schnellsuche mit Sprungzielen | ja | ja | nein |  | 58ccdec5 (neu in der Liste) |
 | B1 | Datenschutz und Betrieb | Datenschutz: Aufbewahrungsfristen, Löschlauf-Vorschau | ja | teilweise | nein | Löschen (an) nur mit Betreiberentscheidung |  |

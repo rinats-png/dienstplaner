@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { monatAbgeschlossen } from "../../server/lib/monatsabschluss.mjs";
-import { useState } from "react";
+import { useState, useId } from "react";
 import { C } from "../farben.js";
 import { Inp, Btn, Card, Rubrik, Pill, CardHead, Lab } from "../ui/bausteine.jsx";
 import { heute, fKurz } from "../lib/datum.js";
@@ -40,19 +40,38 @@ export const ANTRAG_STATUS_TEXT = { offen: "offen", genehmigt: "genehmigt", abge
    -------------------------------------------------------------------------- */
 /** Ist der Monat dieses Tages abgeschlossen? Dieselbe Regel wie der Server (lib/monatsabschluss.mjs). */
 export const monatGesperrt = (m, datum) => monatAbgeschlossen(m, datum);
-/** Beginn, Ende, Pause und Grund — für Antrag und direkte Korrektur. */
+/** Prüfung vor dem Senden (WP-40 Befund 2): null oder der Fehlertext, der am Feld erscheint. */
+export function zeitFormularFehler(v) {
+  if (!UHR_FORMAT.test(v.start || "") || !UHR_FORMAT.test(v.ende || "")) return "Bitte Beginn und Ende als Uhrzeit angeben.";
+  if ((v.grund || "").trim().length < 10) return "Bitte einen Grund mit mindestens 10 Zeichen angeben.";
+  return null;
+}
+
+/** Beginn, Ende, Pause und Grund — für Antrag und direkte Korrektur.
+ *  WP-40 Befund 2 (WCAG 3.3.1/3.3.3): Der Knopf bleibt bedienbar; die Bedingung steht als Hinweis am Grund-Feld
+ *  (aria-describedby), ein Senden ohne gültige Angaben sendet nichts und zeigt den Fehler (role="alert", aria-invalid). */
 export function ZeitFormular({ start = "", ende = "", pause = "", knopf, onSenden, onAbbrechen, grundHilfe = "Grund (mindestens 10 Zeichen)" }) {
   const [v, setV] = useState({ start, ende, pause: pause === undefined || pause === null ? "" : String(pause), grund: "" });
-  const gueltig = UHR_FORMAT.test(v.start) && UHR_FORMAT.test(v.ende) && v.grund.trim().length >= 10;
-  const set = (f) => (e) => setV((x) => ({ ...x, [f]: e.target.value }));
+  const [fehler, setFehler] = useState(null);
+  const id = useId();
+  const hinweisId = `${id}-grund-hinweis`, fehlerId = `${id}-fehler`;
+  const set = (f) => (e) => { setFehler(null); setV((x) => ({ ...x, [f]: e.target.value })); };
+  const senden = () => { const f = zeitFormularFehler(v); if (f) setFehler(f); else onSenden(v); };
+  const zeitFehler = fehler && fehler.startsWith("Bitte Beginn");
+  const grundFehler = fehler && !zeitFehler;
   return (
     <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", padding: "8px 0" }}>
-      <label style={{ fontSize: 12, color: C.dim }}>Beginn<br /><Inp type="time" value={v.start} onChange={set("start")} aria-label="Beginn" style={{ width: 110 }} /></label>
-      <label style={{ fontSize: 12, color: C.dim }}>Ende<br /><Inp type="time" value={v.ende} onChange={set("ende")} aria-label="Ende" style={{ width: 110 }} /></label>
+      <label style={{ fontSize: 12, color: C.dim }}>Beginn<br /><Inp type="time" value={v.start} onChange={set("start")} aria-label="Beginn" style={{ width: 110 }}
+        aria-invalid={zeitFehler ? "true" : undefined} aria-describedby={zeitFehler ? fehlerId : undefined} /></label>
+      <label style={{ fontSize: 12, color: C.dim }}>Ende<br /><Inp type="time" value={v.ende} onChange={set("ende")} aria-label="Ende" style={{ width: 110 }}
+        aria-invalid={zeitFehler ? "true" : undefined} aria-describedby={zeitFehler ? fehlerId : undefined} /></label>
       <label style={{ fontSize: 12, color: C.dim }}>Pause (min)<br /><Inp type="number" min="0" max="180" value={v.pause} onChange={set("pause")} aria-label="Pause in Minuten" style={{ width: 90 }} /></label>
-      <label style={{ fontSize: 12, color: C.dim, flex: 1, minWidth: 220 }}>Grund<br /><Inp value={v.grund} onChange={set("grund")} aria-label="Grund" placeholder={grundHilfe} style={{ width: "100%" }} /></label>
-      <Btn size="sm" kind="primary" disabled={!gueltig} onClick={() => onSenden(v)}>{knopf}</Btn>
+      <label style={{ fontSize: 12, color: C.dim, flex: 1, minWidth: 220 }}>Grund<br /><Inp value={v.grund} onChange={set("grund")} aria-label="Grund" placeholder={grundHilfe} style={{ width: "100%" }}
+        aria-invalid={grundFehler ? "true" : undefined} aria-describedby={grundFehler ? `${hinweisId} ${fehlerId}` : hinweisId} />
+        <span id={hinweisId} style={{ display: "block", marginTop: 4 }}>Grund mit mindestens 10 Zeichen.</span></label>
+      <Btn size="sm" kind="primary" onClick={senden}>{knopf}</Btn>
       {onAbbrechen && <Btn size="sm" onClick={onAbbrechen}>Abbrechen</Btn>}
+      {fehler && <div id={fehlerId} role="alert" style={{ flexBasis: "100%", fontSize: 13, color: C.danger }}>{fehler}</div>}
     </div>);
 }
 

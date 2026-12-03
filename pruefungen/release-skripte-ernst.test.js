@@ -57,7 +57,7 @@ const MINDEST = {
   "pruefung:person-eintritt": 4,
   "pruefung:pwa": 3,
   "pruefung:qs-zeitbasis": 2,
-  "pruefung:querschnitt": 40,
+  "pruefung:querschnitt": 48,   // 2026-12-03 W5 (D14): Ansicht 13 Sondereinsätze nach der Referenz; Mindestwert auf den Stand gehoben (47 + 1)
   "pruefung:rechtematrix": 3,
   "pruefung:rechtstexte": 4,
   "pruefung:registrierung-http": 12,   // Registrierung, Konto-Oberfläche, Konto-Testbetrieb, zweiter Faktor, Faktor-Selbstbedienung (W5), Passwort zurücksetzen, Herunterfahren (W6b); Missbrauch Mailweg, verwalter-erneuern.py (W6d); Anspruch je Postfach, Tagesgrenze, unbestätigte Konten (W6e); zugaenge-erneuern.py gegen production (W6g); Freischalt-Prüfung und Überwachung (W6f)
