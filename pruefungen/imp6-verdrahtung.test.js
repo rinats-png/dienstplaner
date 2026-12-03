@@ -88,18 +88,29 @@ describe("W. Server-Einstieg: die Quelle der Planwirkung ist CENTRIC_SCHICHTMODE
         expect(FP.schichtmodellWirkungAktiv(), String(w)).toBe(false);
       }
       process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true";
+      /* P2-27 (Variante B): ohne gültigen Stichtag wirkt „true“ nicht (fail-closed). */
+      for (const ab of [undefined, "", "2027-02-30", "2027-1-5", "morgen", "2027-01-10T00:00"]) {
+        if (ab === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = ab;
+        expect(FP.schichtmodellWirkungAktiv(), String(ab)).toBe(false);
+      }
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = " 2027-01-10 ";
       expect(FP.schichtmodellWirkungAktiv()).toBe(true);
+      expect(FP.schichtmodellStichtag()).toBe("2027-01-10");
+      expect(FP.schichtmodellWirkungAm("2027-01-09")).toBe(false);
+      expect(FP.schichtmodellWirkungAm("2027-01-10")).toBe(true);
       delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG;
       expect(FP.schichtmodellWirkungAktiv()).toBe(false);                   // ohne Neustart wieder aus
     } finally {
       if (vorher === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = vorher;
+      delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB;
     }
   });
   it("W2 Server-Prozess und Datenweg binden den Einstieg ein (Quelltext); der Einstieg selbst setzt nur die Quelle", () => {
     expect(quelle("../server.mjs")).toMatch(/import "\.\/server\/lib\/schichtmodell-wirkung\.mjs";/);
     expect(quelle("../server/funktionen/daten.mjs")).toMatch(/import "\.\.\/lib\/schichtmodell-wirkung\.mjs";/);
     const q = quelle("../server/lib/schichtmodell-wirkung.mjs");
-    expect(q).toContain("schichtmodellWirkungSetzen(schichtmodellWirkungAn)");
+    expect(q).toContain("schichtmodellWirkungSetzen(schichtmodellWirkungWirksam)");
+    expect(q).toContain("schichtmodellStichtagSetzen(schichtmodellWirkungAb)");
     expect(q).not.toMatch(/schichtmodellWirkungSetzen\(\s*true/);           // nie fest eingeschaltet
   });
   it("W3 Vorgabe bleibt AUS: .env.example nur auskommentiert, kein Workflow setzt den Schalter", () => {
@@ -133,8 +144,9 @@ describe("C. Client: der Merker kommt allein aus der Antwort des Servers", () =>
     FP2.schichtmodellWirkungSetzen(false);
     return { aktiv, r, m };
   }
-  it("C1 GET mit schichtmodellWirkung: true → an; ohne Angabe oder anderer Wert → aus (fail-closed)", async () => {
-    expect((await gelesen({ schichtmodellWirkung: true })).aktiv).toBe(true);
+  it("C1 GET mit schichtmodellWirkung: true und Stichtag → an; ohne Angabe, ohne Stichtag (P2-27) oder anderer Wert → aus (fail-closed)", async () => {
+    expect((await gelesen({ schichtmodellWirkung: true, schichtmodellWirkungAb: "2000-01-01" })).aktiv).toBe(true);
+    expect((await gelesen({ schichtmodellWirkung: true })).aktiv).toBe(false);
     expect((await gelesen({})).aktiv).toBe(false);
     for (const w of ["true", 1, {}, null]) expect((await gelesen({ schichtmodellWirkung: w })).aktiv, String(w)).toBe(false);
   });

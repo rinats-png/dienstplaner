@@ -284,9 +284,13 @@ describe("D2. Wächter: nur bekannte Module lesen Zuordnungen und Modelldefiniti
      (Sicht der Rolle → zusammenfuehren in rechte.mjs mit schichtzuordnungZusammen → bestandSchreiben) und prüft vorher mit
      derselben Bibliothek (pruefeZuordnungen, historischeSperre). Es liest den Kern nicht und rechnet keinen Plan. Damit 10
      Einträge hier und das Modul auch in der Liste der Modelldefinitionen (unten; es hängt neue Modelle an). */
+  /* P2-25 Variante C (Betreiberentscheidung 2026-11-25, bewusste Erweiterung, keine Planwirkung): server/lib/auskunft.mjs
+     liest die eigenen Zuordnungen und die Definition der dort genannten Modelle für die Selbstauskunft (Art. 15) — nur
+     lesend, nur die eigene Person, ohne Kennung Dritter. Damit 11 Einträge hier und das Modul auch in der Liste der
+     Modelldefinitionen (unten). */
   const ERLAUBT = ["server/lib/schichtzuordnung.mjs", "server/lib/rechte.mjs", "server/lib/sicht.mjs", "server/funktionen/daten.mjs",
     "server/lib/import/schichtvorschau.mjs", "src/lib/schichtmodelle-pflege.js", "server/lib/schichtmodell-kern.mjs", "server/lib/fachpruefung.mjs",
-    "server/lib/engine/planer-uebernahme.mjs", "server/lib/import/schichtuebernahme.mjs"];
+    "server/lib/engine/planer-uebernahme.mjs", "server/lib/import/schichtuebernahme.mjs", "server/lib/auskunft.mjs"];
   const wurzel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const dateien = (rel) => readdirSync(path.join(wurzel, rel)).flatMap((n) => {
     const r = `${rel}/${n}`;

@@ -99,10 +99,26 @@ Einschalten der Wirkung muss das Wiederherstellen die Zuordnungen wie die Ist-Da
 
 **Stand 2026-12-03 (Branch `w2/server`): P2-26 Variante A gebaut** (Betreiberentscheidung 2026-11-25, „P2-21/26 B′/A“):
 keine Sperre, aber `wiederherstellungZuordnungen` (`server/lib/schichtzuordnung.mjs`) zählt die Personen, deren anzuwendendes
-Modell sich an geschützten Tagen ändert (Regeln wie `historischeSperre`), Anzahl in der Antwort (`schichtmodellSchutz.personenGeschuetzt`, nur wenn > 0)
+Modell sich an geschützten Tagen ändert (Regeln wie `historischeSperre`), Anzahl in der Antwort (`schichtzuordnungBericht.personenGeschuetzt`, nur wenn > 0)
 und im Eintrag „wiederhergestellt“ des Betriebsprotokolls; je Modell-/Zuordnungsänderung eine Zeile im Serverprotokoll (Ausgang
 `schichtmodell`, nur Kennungen). Prüfung: `pruefungen/p2-26-wiederherstellen-zuordnungen.test.js`. Variante B (geschützte
 Abschnitte aus dem jetzigen Stand behalten) bleibt Ziel, nicht gebaut.
+
+**Auskunft (P2-25, Betreiberentscheidung 2026-11-25: Variante C, gebaut 2026-12-03, `w2/server`):** `server/lib/auskunft.mjs`
+gibt die Definition der Modelle der eigenen Zuordnungen mit (`schichtmodelle`: Kennung, Name, Zyklustage; wie
+`MODELL_FELDER_EIGEN`). In der eigenen Auskunft steht an einer Zuordnung statt `geaendertVon` nur `geaendertVonRolle` (Rolle
+aus dem Personendatensatz; unbekannt: weggelassen). Die Auskunft durch die Leitung bleibt beim gespeicherten Datensatz.
+Prüfung: `pruefungen/imp6-planwirkung.test.js` Q7.
+
+**Stichtag (P2-27, Betreiberentscheidung 2026-11-25: Variante B, gebaut 2026-12-03, `w2/server`):** `CENTRIC_SCHICHTMODELL_WIRKUNG_AB`
+(JJJJ-MM-TT, `server/lib/schalter.mjs`). Ohne gültigen Stichtag wirkt `CENTRIC_SCHICHTMODELL_WIRKUNG=true` nicht
+(`schichtmodellWirkungWirksam`, fail-closed; Warnung in `/einrichten/umgebung`). Die Planrechnung fragt je Tag
+`schichtmodellWirkungAm(d)` (`server/lib/fachpruefung.mjs`): vor dem Stichtag wörtlich wie AUS — `planDienst`, `schichtfolgeAm`,
+`abweichendVomBetriebsmodell`, Postenbesetzung (`isteinfrieren.mjs`), Schutzrechnung (`schutzdurchsetzung.mjs`), Ersatzvorschlag
+(`engine/einsatz.mjs`), Serverdienst und Schreibweg der Teilrollen (`schichtfolge-teilrollen.mjs`). Die Oberfläche bekommt den
+Stichtag mit `schichtmodellWirkung` als `schichtmodellWirkungAb` im GET und schaltet ohne ihn nicht ein (`src/speicher.js`).
+Grenze: `wirkungsVorpruefung` und die Klärungsliste rechnen weiter ohne Stichtag (Bericht, keine Planrechnung). Prüfung:
+`imp6-planwirkung` ST, `imp6-verdrahtung` W1/C1, `imp6-mehrfachmodelle` 10, `imp6-offline-merker` O5.
 
 ## Offene Fragen an den Betreiber
 

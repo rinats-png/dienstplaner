@@ -119,7 +119,11 @@ async function neuerRaum(rollen, opt) {
   return { raum, token };
 }
 const gespeichertAb = async (raum) => (await B.bestandLesenStreng(laden(), raum)).bestand.mandanten[0].abweichungen;
-const umgebung = (w) => { if (w === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = w; };
+/* P2-27: Stichtag weit in der Vergangenheit = Wirkung für alle Tage dieser Prüfung (wie vor dem Stichtag gebaut). */
+const umgebung = (w) => {
+  if (w === undefined) { delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; }
+  else { process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = w; process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2000-01-01"; }
+};
 
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-imp6-tr-"));
@@ -613,8 +617,8 @@ describe("S. Wächter", () => {
     expect(t).toMatch(/export function vollsichtSchichtmodelle/);
     /* Erste Stufe in daten.mjs: Schalter UND Rolle vor jeder Rechnung (die Bibliothek prüft beides noch einmal, L2/L3).
        Beide Stufen sind redundant; Verhaltensprüfungen allein töten den Wegfall EINER Stufe nicht (Mutationslauf S3, S4). */
-    expect(d).toContain("if (!schichtmodellWirkungAn() || vollsichtSchichtmodelle(s.rolle) || s.rolle === \"betreiber\" || s.nurSicherung) return {};");
-    expect(d).toContain("if (jetzt && jetzt.bestand && schichtmodellWirkungAn() && !vollsichtSchichtmodelle(s.rolle) && s.rolle !== \"betreiber\") {");
+    expect(d).toContain("if (!schichtmodellWirkungWirksam() || vollsichtSchichtmodelle(s.rolle) || s.rolle === \"betreiber\" || s.nurSicherung) return {};");
+    expect(d).toContain("if (jetzt && jetzt.bestand && schichtmodellWirkungWirksam() && !vollsichtSchichtmodelle(s.rolle) && s.rolle !== \"betreiber\") {");
     expect(d.match(/abweichungenTeilrollen\(/g)).toHaveLength(1);
     expect(d.match(/schichtfolgeFuerSicht\(/g)).toHaveLength(1);
   });

@@ -37,7 +37,7 @@
    (Planung, Leitung, Kundenrolle) rechnen selbst und bleiben unberührt.
    docs/acc45/IMP-6-MEHRFACHMODELLE.md, „Teilrollen: vom Server gerechneter Dienst“.
    ========================================================================== */
-import { schichtmodellWirkungAktiv, schichtmodellLageAm, planDienst, einheitAm, einheitDienst, folgtNurBetriebsmodell } from "./fachpruefung.mjs";
+import { schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellLageAm, planDienst, einheitAm, einheitDienst, folgtNurBetriebsmodell } from "./fachpruefung.mjs";
 import { schreibumfang, darf, SCHREIBEN_VOLL, eigeneEinheit, einheitAm as einheitAmRechte } from "./rechte.mjs";
 import { SICHTFENSTER } from "./sicht.mjs";
 import { addDays } from "./regelwerk.mjs";
@@ -72,7 +72,7 @@ export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER)
     const reihe = [];
     for (let d = von; d <= bis; d = addDays(d, 1)) {
       const l = schichtmodellLageAm(roh, p, d);
-      if (betriebsLage(l)) { reihe.push(null); continue; }
+      if (!schichtmodellWirkungAm(d) || betriebsLage(l)) { reihe.push(null); continue; }   // vor dem Stichtag (P2-27): Betriebsmodell
       const r = l.art === "dienst" && l.dienstId ? String(l.dienstId) : "-";
       const plan = planDienst(roh, p, d);
       const pl = plan ? String(plan) : "-";
@@ -118,7 +118,7 @@ export function abweichungenTeilrollen(bestand, { roh, sicht, rolle, person, heu
     /* B1: nur, was die Rolle sieht und schreiben darf, im Fenster — sonst unverändert an die Rechteprüfung */
     if (!sichtbar.has(pid) || tag < von || tag > bis || einheitAmRechte(p, tag) !== eigene) continue;
     const l = schichtmodellLageAm(roh, p, tag);
-    if (betriebsLage(l)) continue;                                             // Betriebsmodell: wie bisher
+    if (!schichtmodellWirkungAm(tag) || betriebsLage(l)) continue;             // Betriebsmodell oder vor dem Stichtag (P2-27): wie bisher
     const modell = l.art === "dienst" && l.dienstId ? String(l.dienstId) : "-";
     if (neuAb[k] === undefined) {
       if (basisServer) continue;                                               // Plan des Clients = Modelldienst

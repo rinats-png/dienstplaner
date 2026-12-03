@@ -32,7 +32,7 @@
    Schichtverantwortung eigene und Bereich (sicht.mjs).
    ========================================================================== */
 import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, nachtAnteil, nachtschwelle, eintrittFehlt,
-  planDienst, schichtmodellWirkungAktiv } from "./fachpruefung.mjs";
+  planDienst, schichtmodellWirkungAm } from "./fachpruefung.mjs";
 import { between, dow, addDays, toMin, fenster, uhrversatz, dim_, pad, dauerAm } from "./regelwerk.mjs";
 import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "./lohnrechnung.mjs";
 import { zeitpunktAusWanduhr } from "./betriebszeit.mjs";
@@ -150,7 +150,7 @@ export function postenBesatzung(m, eid, d, pid, merk = new Map()) {
     .sort((a, b) => (a.id < b.id ? -1 : 1));
   if (!pool.length) { merk.set(k, out); return out; }
   const start = Math.abs(between(m.anker, d)) % pool.length;
-  const wirkung = schichtmodellWirkungAktiv();
+  const wirkung = schichtmodellWirkungAm(d);                                // AUS oder vor dem Stichtag (P2-27): wie bisher
   let n = 0;
   for (let i = 0; i < pool.length && n < rest; i++) {
     const p = pool[(start + i) % pool.length];

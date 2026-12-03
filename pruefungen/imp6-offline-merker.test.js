@@ -25,6 +25,7 @@ const speicherAttrappe = (vorab = {}) => { const m = new Map(Object.entries(vora
 
 const TAG = "2026-12-03";
 const FOLGE = { von: TAG, bis: TAG, personen: { p2: ["F"] } };
+const AB = "2000-01-01";
 const grund = { bestand: { mandanten: [] }, etag: "1", rolle: "planer", person: null, betrieb: 0, name: "Prüfung",
   schreiben: "voll", inhaber: null, merkenErlaubt: false };
 
@@ -55,7 +56,7 @@ afterEach(() => { folge = []; kopfe.length = 0; vi.unstubAllGlobals(); });
 describe("IMP-6 Offline-Merker (Vorbedingung 5)", () => {
   it("O1 Kaltstart offline: eine gemerkte Antwort mit Wirkung schaltet nichts ein", async () => {
     const { SP, F } = await oberflaeche();
-    folge = [{ offline: true, daten: { schichtmodellWirkung: true, schichtfolgeServer: FOLGE } }];
+    folge = [{ offline: true, daten: { schichtmodellWirkung: true, schichtmodellWirkungAb: AB, schichtfolgeServer: FOLGE } }];
     const g = await SP.lies();
     expect(g.ausSpeicher).toBe(true);
     expect(F.schichtmodellWirkungAktiv()).toBe(false);
@@ -64,7 +65,7 @@ describe("IMP-6 Offline-Merker (Vorbedingung 5)", () => {
 
   it("O2 frisch an, dann gemerkt ohne Angabe: bleibt beim zuletzt frisch Gemeldeten", async () => {
     const { SP, F } = await oberflaeche();
-    folge = [{ offline: false, daten: { schichtmodellWirkung: true } }, { offline: true, daten: {} }];
+    folge = [{ offline: false, daten: { schichtmodellWirkung: true, schichtmodellWirkungAb: AB } }, { offline: true, daten: {} }];
     await SP.lies();
     expect(F.schichtmodellWirkungAktiv()).toBe(true);
     await SP.lies();
@@ -73,11 +74,29 @@ describe("IMP-6 Offline-Merker (Vorbedingung 5)", () => {
 
   it("O3 frisch an, dann frisch ohne Angabe: aus", async () => {
     const { SP, F } = await oberflaeche();
-    folge = [{ offline: false, daten: { schichtmodellWirkung: true } }, { offline: false, daten: {} }];
+    folge = [{ offline: false, daten: { schichtmodellWirkung: true, schichtmodellWirkungAb: AB } }, { offline: false, daten: {} }];
     await SP.lies();
     expect(F.schichtmodellWirkungAktiv()).toBe(true);
     await SP.lies();
     expect(F.schichtmodellWirkungAktiv()).toBe(false);
+  });
+
+  it("O5 P2-27: Wirkung nur mit gültigem Stichtag des Servers; der Stichtag wird übernommen", async () => {
+    const { SP, F } = await oberflaeche();
+    folge = [
+      { offline: false, daten: { schichtmodellWirkung: true } },                                   // ohne Stichtag: aus
+      { offline: false, daten: { schichtmodellWirkung: true, schichtmodellWirkungAb: "2027-02-30" } }, // kein Kalendertag: aus
+      { offline: false, daten: { schichtmodellWirkung: true, schichtmodellWirkungAb: "2027-01-10" } },
+    ];
+    await SP.lies();
+    expect(F.schichtmodellWirkungAktiv()).toBe(false);
+    await SP.lies();
+    expect(F.schichtmodellWirkungAktiv()).toBe(false);
+    await SP.lies();
+    expect(F.schichtmodellWirkungAktiv()).toBe(true);
+    expect(F.schichtmodellStichtag()).toBe("2027-01-10");
+    expect(F.schichtmodellWirkungAm("2027-01-09")).toBe(false);
+    expect(F.schichtmodellWirkungAm("2027-01-10")).toBe(true);
   });
 
   it("O4 Teilrolle: Serverdienst nur aus frischer Antwort; gemerkt weder ein noch aus", async () => {

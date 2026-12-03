@@ -24,7 +24,7 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
-import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungAn } from "../lib/schalter.mjs";
+import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam, schichtmodellWirkungAb } from "../lib/schalter.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
 import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen } from "../lib/schichtfolge-teilrollen.mjs";
@@ -1586,11 +1586,12 @@ async function behandeln(req, context, ctx) {
            Rollen, die sie pflegen und vollständig lesen (Vollschreibrecht, org.edit oder pattern.edit, staff.edit; wie
            rechte.mjs). Teilsichten (Beschäftigte, Schichtverantwortung, Betriebsrat) rechneten sonst für andere still das
            Betriebsmodell (Q4/Q5); sie bekommen stattdessen den vom Server gerechneten Dienst (unten). */
-        ...(schichtmodellWirkungAn() && vollsichtSchichtmodelle(s.rolle) ? { schichtmodellWirkung: true } : {}),
+        ...(schichtmodellWirkungWirksam() && vollsichtSchichtmodelle(s.rolle)
+          ? { schichtmodellWirkung: true, schichtmodellWirkungAb: schichtmodellWirkungAb() } : {}),   // P2-27: Stichtag mit
         /* Teilrollen (Vorbedingung 1 vor AN): der vom Server gerechnete Dienst der Personen ihrer Sicht, nie Modelle oder
            Zuordnungen anderer (lib/schichtfolge-teilrollen.mjs). AUS: keine Angabe. */
         ...(() => {
-          if (!schichtmodellWirkungAn() || vollsichtSchichtmodelle(s.rolle) || s.rolle === "betreiber" || s.nurSicherung) return {};
+          if (!schichtmodellWirkungWirksam() || vollsichtSchichtmodelle(s.rolle) || s.rolle === "betreiber" || s.nurSicherung) return {};
           const roh = eigenerMandant(angeglichenG, s);
           const f = roh ? schichtfolgeFuerSicht(roh, sichtBetrieb(sichtG, roh.id), heuteBerlin()) : null;
           return f ? { schichtfolgeServer: f } : {};
@@ -1895,7 +1896,7 @@ async function behandeln(req, context, ctx) {
         /* IMP-6 Teilrollen (Vorbedingung 1 vor AN; AUS und volle Rollen: unverändert): Abweichungen gegen den Modelldienst
            entscheiden, nicht gegen die Annahme des Clients — vor der Rechteprüfung, damit Rechte und Fachprüfung den
            wirksamen Stand sehen. Verglichen wird mit der Sicht der Rolle auf den gespeicherten Stand (wie GET). */
-        if (jetzt && jetzt.bestand && schichtmodellWirkungAn() && !vollsichtSchichtmodelle(s.rolle) && s.rolle !== "betreiber") {
+        if (jetzt && jetzt.bestand && schichtmodellWirkungWirksam() && !vollsichtSchichtmodelle(s.rolle) && s.rolle !== "betreiber") {
           const angeglichenA = personenAngleichen(jetzt.bestand);
           const rohA = eigenerMandant(angeglichenA, s);
           if (rohA && typeof rohA.id === "string")
@@ -3946,7 +3947,7 @@ async function behandeln(req, context, ctx) {
               ...(grW.ueberGrenze ? { text: UEBER_GRENZE_TEXT } : {}) } } : {};
         return antwort({ ok: true, etag: ergW.stand, marke, fristen: w.fristen || null, fachpruefung: berichtW,
           /* P2-26: nur, wenn geschützte Tage betroffen sind — sonst bleibt die Antwort wie bisher. */
-          ...(zuordW.personenGeschuetzt ? { schichtmodellSchutz: zuordW } : {}), ...hinweisW });
+          ...(zuordW.personenGeschuetzt ? { schichtzuordnungBericht: zuordW } : {}), ...hinweisW });
       });
       } finally { platzFreigeben(); }
     }

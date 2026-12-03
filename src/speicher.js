@@ -23,7 +23,7 @@ import { mitEinmaligerAngabe } from "./module/ausnahmeweg.js";
 import { teilwegStart } from "./app/teilkonflikt.js";
 import { schichtmodellPflegeSetzen } from "./lib/schichtmodell-schalter.js";
 import { RUHEZEIT_UNGUELTIG_CODE } from "./regelwerk.js";
-import { schichtmodellWirkungSetzen, schichtfolgeServerSetzen, schichtfolgeServerAktiv } from "../server/lib/fachpruefung.mjs";
+import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen, stichtagGueltig, schichtfolgeServerSetzen, schichtfolgeServerAktiv } from "../server/lib/fachpruefung.mjs";
 import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig as teilRuhig } from "./app/teilweg-steuerung.js";
 
 const SCHLUESSEL = "centric:token";
@@ -390,7 +390,11 @@ export async function lies() {
      Betriebsfolge als gesehenen Plan (abweichungenTeilrollen) — nichts wird still umgedeutet
      (pruefungen/imp6-offline-merker.test.js). */
   if (!ausSpeicher) {
-    schichtmodellWirkungSetzen(daten.schichtmodellWirkung === true);
+    /* P2-27 (Variante B): Wirkung nur mit gültigem Stichtag des Servers; vor ihm rechnet die Oberfläche wie bei AUS.
+       Fehlt er, bleibt die Wirkung aus (fail-closed, wie am Server). */
+    const ab = stichtagGueltig(daten.schichtmodellWirkungAb) ? daten.schichtmodellWirkungAb : null;
+    schichtmodellStichtagSetzen(ab);
+    schichtmodellWirkungSetzen(daten.schichtmodellWirkung === true && ab !== null);
     schichtfolgeServerSetzen(daten.schichtfolgeServer);
   }
   /* Delta-Review #381 (9): frisch gelesen mit dem geprüften Merkmal — der Merker des Sitzungsendes ist erledigt. */
