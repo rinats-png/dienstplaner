@@ -27,11 +27,11 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@a10bdb9f` · Produktion 
 
 | Spalte | ja | teilweise | nein |
 |---|---|---|---|
-| entwickelt | 103 | 24 | 0 |
-| live (Image und produktiv konfiguriert) | 91 | 26 | 10 |
+| entwickelt | 104 | 23 | 0 |
+| live (Image und produktiv konfiguriert) | 92 | 25 | 10 |
 | live geprüft | 9 | 15 | 103 |
 
-127 Funktionen · blockiert 66 · fehlerhaft 0 · Funktionsfortschritt 64,7 % · Design 47/47 umgesetzt (100,0 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 74,2 %
+127 Funktionen · blockiert 66 · fehlerhaft 0 · Funktionsfortschritt 65,0 % · Design 47/47 umgesetzt (100,0 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 74,4 %
 
 - Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.
 - Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.
@@ -153,7 +153,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@a10bdb9f` · Produktion 
 | D11 | Kommunikation und Oberfläche | Mobile Ansicht (Telefonschale) | teilweise | ja | teilweise | WP-21, E-2/E-3/E-5 | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L4: Beschäftigte bei 1440 und 390 mit Reitern Heute, Plan, Anliegen, Mehr; alle Ansichten hell/dunkel ohne Fehler (Befund W1-L3 behoben) |
 | D12 | Kommunikation und Oberfläche | PWA, Offline-Lesestand | ja | ja | nein | E-2/E-3 |  |
 | D13 | Kommunikation und Oberfläche | Rechtliches in der Anwendung | teilweise | ja | ja | Platzhalter, WP-36 | live ohne 404 |
-| D14 | Kommunikation und Oberfläche | Neues Design der Anwendung (Referenz, 47 Ansichten) | teilweise | teilweise | teilweise | 37 Betrieb offen (W3); Zeitachse-Bestätigung E-5 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md | Tokens V3, Rahmen, Startseiten live; L4 hell/dunkel; W5 2026-12-03: Ansicht 13 Sondereinsätze (pruefungen/w5-sondereinsaetze-13.test.js); W8 2026-12-03: 02, 03, 07, 39, 44 (acfe7e40) und 04 Übergabe (pruefungen/w8-uebersichten-3.test.js), Design 46/47 |
+| D14 | Kommunikation und Oberfläche | Neues Design der Anwendung (Referenz, 47 Ansichten) | ja | ja | teilweise | Zeitachse-Bestätigung E-5 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md | Tokens V3, Rahmen, Startseiten live; L4 hell/dunkel; W5 2026-12-03: Ansicht 13 Sondereinsätze (pruefungen/w5-sondereinsaetze-13.test.js); W8 2026-12-03: 02, 03, 07, 39, 44 (acfe7e40) und 04 Übergabe (pruefungen/w8-uebersichten-3.test.js), Design 46/47; 37 Betrieb nach Referenz (W3, 1e7c6381), im Image 0ed91cc; Design 47/47 |
 | D15 | Kommunikation und Oberfläche | Barrierefreiheit WCAG 2.2 AA | teilweise | teilweise | nein | WP-40 (offene Prüfungen und Betreiberfragen B3–B8 in docs/acc45/SCHALTERPLAN.md §6) | pruefungen/wcag-wp40.test.js, pruefungen/wp40-zugaenglichkeit.test.js, e2e/wcag-320.spec.mjs; W5 2026-12-03: WP-40 Befund 2 behoben (ZeitFormular, pruefungen/korrektur-oberflaeche.test.js) |
 | D16 | Kommunikation und Oberfläche | Navigation in sechs Bereichen (Pillen, Unterreiter, Telefonreiter) | ja | ja | ja |  | L4: alle fünf Rollen, hell/dunkel, jede Ansicht öffnet ohne Fehlerseite (neu seit 4f142b3a); Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L4: alle fünf Rollen bei 1440/390, hell/dunkel, jede Ansicht ohne Fehlerseite, Konsolen- oder Netzfehler; Form der Navigation je Rolle (Pillen breit, Menü schmal, Reiter Beschäftigte) |
 | D17 | Kommunikation und Oberfläche | Schnellsuche mit Sprungzielen | ja | ja | nein |  | 58ccdec5 (neu in der Liste) |
