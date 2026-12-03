@@ -46,6 +46,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { BUCH_DATEI, buchLesen } from "./widerrufbuch.mjs";
 import { KONTOBUCH_DATEI, kontobuchVereinen, kontobuchLesen, zustandRuecksprungSetzen } from "./kontowiderrufbuch.mjs";
+import { LOESCHBUCH_DATEI, loeschbuchVereinen, loeschbuchFehlend, loeschbuchLesen } from "./loeschbuch.mjs";
 
 /** Der Job läuft stündlich. Drei Stunden ohne Erfolg = mindestens zwei ausgefallene Läufe. */
 export const SICHERUNG_WARNUNG_STUNDEN = 3;
@@ -55,7 +56,7 @@ export const NACHLAUF_MINUTEN = 90;
 export const STATUS_VARIABLE = "CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS";
 
 /** Die Bücher: Art → Dateiname. */
-export const BUECHER = Object.freeze({ codes: BUCH_DATEI, konten: KONTOBUCH_DATEI });
+export const BUECHER = Object.freeze({ codes: BUCH_DATEI, konten: KONTOBUCH_DATEI, loeschungen: LOESCHBUCH_DATEI });
 
 const istMap = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const CODES_ABSCHNITTE = ["eintraege", "verwalter", "betriebe", "regime"];
@@ -113,12 +114,14 @@ export function kontobuchVereinigen(ziel, quelle) {
   return neu + (ziel.ids.length - vorher) + wiederherstellungenVereinen(ziel, quelle);
 }
 
-/** @param {"codes"|"konten"} art */
-export const vereinen = (art, ziel, quelle) => (art === "codes" ? codesbuchVereinen(ziel, quelle) : kontobuchVereinigen(ziel, quelle));
+/** S-4: Das Löschbuch ist eine Kette — nur fortsetzbar (loeschbuchVereinen wirft bei Widerspruch). @param {string} art */
+export const vereinen = (art, ziel, quelle) => (art === "codes" ? codesbuchVereinen(ziel, quelle)
+  : art === "loeschungen" ? loeschbuchVereinen(ziel, quelle) : kontobuchVereinigen(ziel, quelle));
 
-/** Alle Einträge eines Buchs (über alle Abschnitte). @param {"codes"|"konten"} art */
+/** Alle Einträge eines Buchs (über alle Abschnitte). @param {"codes"|"konten"|"loeschungen"} art */
 export function eintragZahl(b, art) {
   if (!istMap(b)) return 0;
+  if (art === "loeschungen") return Array.isArray(b.eintraege) ? b.eintraege.length : 0;
   if (art === "codes") return CODES_ABSCHNITTE.reduce((n, a) => n + (istMap(b[a]) ? Object.keys(b[a]).length : 0), 0);
   let n = 0;
   for (const [k, v] of Object.entries(b)) if ((k === "konten" || k === "mitglieder" || !KONTO_FEST.has(k)) && istMap(v)) n += Object.keys(v).length;
@@ -128,10 +131,11 @@ export function eintragZahl(b, art) {
 /**
  * Wie viele Einträge von `vorher` fehlen in `aktuell` (oder sind dort schwächer: Mindestgeneration kleiner)?
  * Fehlt `aktuell` ganz, fehlt alles (mindestens 1: ein verschwundenes Buch ist immer ein Befund).
- * @param {any} aktuell @param {any} vorher @param {"codes"|"konten"} art
+ * @param {any} aktuell @param {any} vorher @param {"codes"|"konten"|"loeschungen"} art
  */
 export function fehlendeEintraege(aktuell, vorher, art) {
   if (!vorher) return 0;
+  if (art === "loeschungen") return loeschbuchFehlend(aktuell, vorher);
   if (!aktuell) return Math.max(1, eintragZahl(vorher, art));
   let fehlt = 0;
   const pruefe = (a) => {
@@ -192,13 +196,20 @@ export function sicherungLage(st, { jetzt, buchGeaendertMs = null }) {
  */
 export async function widerrufbuchSicherungPruefen({ jetzt = Date.now() } = {}) {
   const datei = (process.env[STATUS_VARIABLE] || "").trim();
-  if (!datei) return { stufe: "ok", text: `nicht eingerichtet (${STATUS_VARIABLE})` };
+  /* W13 B1: Mit CENTRIC_ABLOESEBUCH=true ist die Variable Pflicht — ohne sie ist die Rücksprungprüfung stumm aus, und
+     das Ablösebuch antwortet 503. */
+  const an = process.env.CENTRIC_ABLOESEBUCH === "true";
+  if (!datei) return an
+    ? { stufe: "kritisch", text: `${STATUS_VARIABLE} fehlt bei CENTRIC_ABLOESEBUCH=true — Ablösebuch 503 (BEREITSTELLUNG.md)` }
+    : { stufe: "ok", text: `nicht eingerichtet (${STATUS_VARIABLE})` };
   /* W13 (b): Rücksprung des Zustands gegen die letzte Buchsicherung — vor allem anderen (fail-closed, siehe unten). */
   const rs = await zustandRuecksprungPruefen();
   if (rs.fehlend > 0)
     return { stufe: "warnung", text: `Rücksprung des Zustands: ${rs.fehlend} Einträge der letzten Buchsicherung fehlen in `
       + `${rs.buecher.join(", ")} — Server stoppen, widerrufbuch-vereinen mit der letzten Kopie (BEREITSTELLUNG.md §5.4)` };
-  if (rs.fehler) return { stufe: "warnung", text: `letzte Buchsicherung nicht prüfbar (${rs.fehler})` };
+  /* B2: Kopie fehlt oder nicht prüfbar — mit aktivem Ablösebuch ein Fehler (503 dort), sonst nur bei echtem Befund. */
+  if (rs.fehler && an) return { stufe: "kritisch", text: `letzte Buchsicherung nicht prüfbar (${rs.fehler}) — Ablösebuch 503` };
+  if (rs.fehler && rs.fehler !== KEINE_KOPIE) return { stufe: "warnung", text: `letzte Buchsicherung nicht prüfbar (${rs.fehler})` };
   let st = null;
   try { st = JSON.parse(await readFile(datei, "utf8")); } catch { /* unten: nicht lesbar */ }
   let buchGeaendertMs = null;
@@ -221,36 +232,83 @@ export async function widerrufbuchSicherungPruefen({ jetzt = Date.now() } = {}) 
    Statusdatei (`<Ordner der Statusdatei>/widerrufbuch-letzte/`, nur HMAC-Kennungen, 0600). Fehlen im aktuellen Buch
    Einträge dieser Kopie (dieselbe Logik wie `fehlendeEintraege` im Job), wurde das Zustandsverzeichnis zurückgelegt —
    etwa aus einer Handkopie. Dann gilt: fail-closed für alles, was die Bücher als Sperre lesen und hinter einem dunklen
-   Schalter steht (Ablösebuch CENTRIC_ABLOESEBUCH, Löschbuch CENTRIC_LOESCHBUCH: 503), und /gesund warnt, bis
+   Schalter steht (Ablösebuch CENTRIC_ABLOESEBUCH, Löschbuch (S-4): 503), und /gesund warnt, bis
    `widerrufbuch-vereinen` die Kopie zurückgeführt hat. Keine Kopie: nichts zu prüfen.
    -------------------------------------------------------------------------- */
 export const LETZTE_KOPIE = "widerrufbuch-letzte";
-const LESER = { codes: (v) => buchLesen(v), konten: (v) => kontobuchLesen(v) };
+const LESER = { codes: (v) => buchLesen(v), konten: (v) => kontobuchLesen(v), loeschungen: (v) => loeschbuchLesen(v) };
+
+/**
+ * @returns {Promise<{fehlend: number, buecher: string[], fehler?: string}>}
+ */
+/** Befund „keine Kopie“: der Job lief noch nie (oder legt keine Kopie ab). Mit CENTRIC_ABLOESEBUCH=true: 503. */
+export const KEINE_KOPIE = "keine Kopie der letzten Buchsicherung";
+/** B2: höchste gesehene Eintragszahl je Buch, in der Ablage (nicht im Zustand) — fängt einen Rücksprung NUR des Zustands. */
+export const HOECHSTSTAND = "widerrufbuch:hoechststand";
 
 /**
  * @returns {Promise<{fehlend: number, buecher: string[], fehler?: string}>}
  */
 export async function zustandRuecksprungPruefen() {
+  let r = await zustandRuecksprungErheben();
+  /* W13 L-1: Fehlt die Kopie oder ist sie nicht prüfbar (etwa während der Job sie ersetzt), einmal nach
+     KOPIE_NACHLESEN_MS neu lesen. Ein Befund mit Fehler wird nicht zwischengespeichert (ms 0: die nächste Prüfung des
+     Ablösebuchs erhebt neu) — eine kurze Lücke führt so höchstens zu einem einzelnen 503, nie zu 5 Minuten. */
+  if (r.fehler && !r.fehler.endsWith("fehlt") && process.env.CENTRIC_ABLOESEBUCH === "true") {
+    await new Promise((ok) => setTimeout(ok, KOPIE_NACHLESEN_MS));
+    r = await zustandRuecksprungErheben();
+  }
+  zustandRuecksprungSetzen(r.fehlend, { fehler: r.fehler || null, ...(r.fehler ? { ms: 0 } : {}) });
+  return r;
+}
+/** W13 L-1: Wartezeit vor dem zweiten Lesen der Kopie. */
+export const KOPIE_NACHLESEN_MS = 1000;
+
+async function zustandRuecksprungErheben() {
   const datei = (process.env[STATUS_VARIABLE] || "").trim();
-  if (!datei) { zustandRuecksprungSetzen(0); return { fehlend: 0, buecher: [] }; }
+  if (!datei) return { fehlend: 0, buecher: [], fehler: `${STATUS_VARIABLE} fehlt` };
   const kopie = path.join(path.dirname(datei), LETZTE_KOPIE);
-  let fehlend = 0;
+  let fehlend = 0, kopien = 0;
   /** @type {string[]} */ const buecher = [];
+  /** @type {any} */ let store = null, hoechst = null;
+  try {
+    const { getStore } = await import("./ablage.mjs");
+    store = getStore({ name: "centric", consistency: "strong" });
+    const h = await store.get(HOECHSTSTAND, { type: "json" });
+    hoechst = h && typeof h === "object" && !Array.isArray(h) ? h : {};
+  } catch { store = null; hoechst = null; }
+  /** @type {Record<string, number>} */ const zahlen = {};
   try {
     const { zustandsVerzeichnis } = await import("./schluesselepoche.mjs");
     const verz = zustandsVerzeichnis();
     for (const [art, n] of Object.entries(BUECHER)) {
-      let alt;
-      try { await stat(path.join(kopie, n)); } catch { continue; }
-      try { alt = await LESER[art](kopie); } catch { return { fehlend: 0, buecher: [], fehler: `Kopie ${n} nicht prüfbar` }; }
-      if (!alt) continue;
       let jetzt = null;
       try { jetzt = await LESER[art](verz); } catch { jetzt = null; }
-      if (jetzt && !gemeinsameHerkunft(jetzt, alt)) return { fehlend: 0, buecher: [], fehler: `Kopie ${n} aus anderer Umgebung` };
-      const f = fehlendeEintraege(jetzt, alt, /** @type {any} */ (art));
+      let f = 0;
+      let alt = null;
+      let da = true;
+      try { await stat(path.join(kopie, n)); } catch { da = false; }
+      if (da) {
+        try { alt = await LESER[art](kopie); } catch { return { fehlend: 0, buecher: [], fehler: `Kopie ${n} nicht prüfbar` }; }
+        if (alt) {
+          kopien++;
+          if (jetzt && !gemeinsameHerkunft(jetzt, alt)) return { fehlend: 0, buecher: [], fehler: `Kopie ${n} aus anderer Umgebung` };
+          f = fehlendeEintraege(jetzt, alt, /** @type {any} */ (art));
+        }
+      }
+      /* B2: weniger Einträge als je gesehen (zustand-fremd gemerkt). */
+      const z = eintragZahl(jetzt, /** @type {any} */ (art));
+      zahlen[art] = z;
+      if (hoechst && Number.isInteger(hoechst[art]) && hoechst[art] > z) f = Math.max(f, hoechst[art] - z);
       if (f > 0) { fehlend += f; buecher.push(n); }
     }
   } catch (e) { return { fehlend: 0, buecher: [], fehler: String(/** @type {Error} */ (e).message || e).slice(0, 80) }; }
-  zustandRuecksprungSetzen(fehlend);
-  return { fehlend, buecher };
+  /* Höchststand nachziehen (nur wenn nichts fehlt; nie verkleinern). */
+  if (store && hoechst && !fehlend) {
+    const neu = { ...hoechst };
+    let anders = false;
+    for (const [art, z] of Object.entries(zahlen)) if (!(Number.isInteger(neu[art]) && neu[art] >= z)) { neu[art] = z; anders = true; }
+    if (anders) await store.setJSON(HOECHSTSTAND, neu).catch(() => {});
+  }
+  return { fehlend, buecher, ...(kopien ? {} : { fehler: KEINE_KOPIE }) };
 }

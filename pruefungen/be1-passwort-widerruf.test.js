@@ -194,10 +194,18 @@ describe("BE-1 Rest: abgelöste Passwörter im Konto-Widerrufbuch", () => {
     const h = M.kb.passwortKennung(K.K.id, altPruefwert);
     expect(h).toMatch(/^[0-9a-f]{64}$/);
     const soll = JSON.parse(vorherBuch);
+    /* Pin nachgezogen (Review W13 BE-1, zweiphasig): VOR dem Schreiben der Ablage steht genau eine Vormerkung im Buch —
+       nur HMAC-Kennungen (alt → neu), Abschnitt passwoerter. Ihr Schlüssel ist eine Zufallsmarke (nur deren Form wird
+       aus dem Ist übernommen); alles andere bleibt Zeichen für Zeichen festgelegt. */
+    const roh = await buchRoh();
+    const marken = Object.keys(JSON.parse(roh)[M.kb.VORGEMERKT] || {});
+    expect(marken).toHaveLength(1);
+    expect(marken[0]).toMatch(/^[0-9a-f]{64}$/);
+    soll[M.kb.VORGEMERKT] = { [marken[0]]: { am: FEST_ISO, grund: "passwort-abgeloest", teil: h,
+      neu: [M.kb.passwortKennung(K.K.id, neuPruefwert)], abschnitt: M.kb.PASSWOERTER } };
     soll[M.kb.PASSWOERTER] = { [h]: { am: FEST_ISO, grund: "passwort-abgeloest" } };
     soll.siegel = "";
     soll.siegel = M.kb.kontobuchSiegel(soll);
-    const roh = await buchRoh();
     expect(roh).toBe(JSON.stringify(soll));
     ohneKlartext(roh, { pruefwerte: [altPruefwert, neuPruefwert], namen: ["K", "N", "W"] });
 

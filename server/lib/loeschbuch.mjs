@@ -1,0 +1,638 @@
+/* ==========================================================================
+   LÖSCHBUCH — dokumentierte Löschungen überleben jede Wiederherstellung
+   (Betreiberentscheidung 2026-12-03, ENTSCHEIDUNG-SICHERUNG-2026-12-03.md, S-4)
+
+   Wer eine ältere Sicherung zurückspielt, bekäme alles zurück, was seitdem
+   rechtmäßig gelöscht oder anonymisiert wurde: anonymisierte Personen, den
+   Löschlauf der Leitung, gelöschte Konten. Deshalb steht jede dokumentierte
+   Löschung zusätzlich AUSSERHALB der gesicherten Ablage, neben den
+   Widerrufbüchern und der Schlüsselepoche (gleiche Architektur):
+
+     L  <CENTRIC_ZUSTAND>/loeschungen.json
+          { fassung, id, ids, epoche,
+            eintraege: [{ n, am, art, raum, mandant, ziel, tag?, vor, mac }], siegel }
+        - Nur Kennungen: HMAC mit einem Schlüssel aus CENTRIC_PFEFFER und der
+          zufälligen Epoche des Buchs — Raum, Betrieb (Mandant) und Ziel (Person,
+          Konto, Lauf) getrennt. Keine Namen, keine Inhalte, keine Kennungen im
+          Klartext. `am` und `tag` sind Kalendertage.
+        - Nur anhängen. Jeder Eintrag trägt `vor` (den MAC des vorigen) und
+          einen eigenen MAC (Hashkette); das Siegel deckt die ganze Datei.
+          Gekürzt, umgeordnet, verändert oder mit anderem Pfeffer: fällt auf.
+        - Eigene Sicherung: das stündliche restic-Repository der Widerrufbücher
+          (deploy/sicherung/widerrufbuch-sicherung.sh, widerrufbuchsicherung.mjs);
+          ein gewöhnlicher Restore der Ablage setzt es nie zurück.
+     A  centric/loeschbuch:anker            { id }      (Ablage, mitgesichert)
+     S  centric/loeschbuch:stand:<raum>     { id, n }   je Raum: wie viele Einträge
+        dieses Raums die Ablage kennt (angewandt oder selbst geschrieben). Für
+        raumlose Einträge (Konten) der Raum „-“.
+
+   Arten (Erfassen ab Auslieferung, außerhalb von development/test):
+     person      Einzelanonymisierung und jede Anonymisierung im Löschlauf
+                 (Person wird `anonym`) — bestand.mjs beim Schreiben, jeder Weg.
+     loeschlauf  Löschlauf der Leitung oder Datenschutzlauf (Tag des Laufs,
+                 `aufbewahrung.zuletztGeraeumt`) — wiederholt mit den
+                 Aufbewahrungsregeln des Bestands (aufbewahrung.mjs, `raeumen`:
+                 gesetzliche Fristen, Zurückgehaltenes und Ausnahmen bleiben).
+     konto       gelöschtes Konto (unbestätigte Selbstregistrierung).
+   Mitgliedschaften, Zugangscodes und widerrufene Faktoren stehen schon in
+   ihren Büchern (kontowiderrufbuch.mjs mit Abschnitt `abgeloest`,
+   widerrufbuch.mjs) und werden dort beim Start nachgezogen bzw. bei jeder
+   Prüfung durchgesetzt; die Freigabe eines Raums verlangt, dass auch diese
+   Bücher prüfbar sind.
+
+   Anwenden (Schalter CENTRIC_LOESCHBUCH=true, Vorgabe aus — „dunkel“):
+     Vor jeder Freigabe eines Raums (Serverstart, GET /api/bestand, In-App-
+     Wiederherstellung) vergleicht raumFreigabe S mit L. Kennt die Ablage
+     weniger Einträge (älteres Bild zurückgespielt): alle Einträge des Raums
+     werden angewandt (idempotent), dann S nachgezogen — erst danach ist der
+     Raum frei. Kennt sie MEHR als L, fehlt L, ist L beschädigt, fremd oder
+     sein Siegel falsch, oder sind die Widerrufbücher nicht prüfbar: keine
+     Freigabe (fail-closed, 503). Ausnahmeweg: der Betreiber mit Betreibercode
+     UND frischem zweitem Faktor gibt einen Raum befristet frei
+     (ausnahmeFreigeben, werkzeug/loeschbuch-ausnahme.mjs); die Ausnahme steht
+     gesiegelt unter CENTRIC_ZUSTAND und im Protokoll.
+   Was NICHT im Buch steht, kommt mit einer Sicherung zurück: ein versehentlich
+   verlorener Datensatz ist keine dokumentierte Löschung.
+   ========================================================================== */
+
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
+import path from "node:path";
+import { ENTWICKLUNGSUMGEBUNGEN } from "./umgebung.mjs";
+
+export const LOESCHBUCH_DATEI = "loeschungen.json";
+export const AUSNAHME_DATEI = "loeschbuch-ausnahmen.json";
+export const LOESCHBUCH_ANKER = "loeschbuch:anker";
+export const LOESCHBUCH_STAND = (/** @type {string} */ raum) => `loeschbuch:stand:${raum}`;
+export const LOESCHBUCH_NACHTRAG = "loeschbuch:nachtrag";
+/** Der „Raum“ raumloser Einträge (Konten). */
+export const OHNE_RAUM = "-";
+export const ARTEN = Object.freeze(["person", "loeschlauf", "konto"]);
+/** Höchstdauer einer Ausnahme des Betreibers. */
+export const AUSNAHME_MAX_STUNDEN = 24;
+
+const FASSUNG = 1;
+const ID_FORM = /^[0-9a-f]{32}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const NULL64 = "0".repeat(64);
+const zufall = () => randomBytes(16).toString("hex");
+const istMap = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+
+export class LoeschbuchFehler extends Error {
+  /** @param {string} m */
+  constructor(m) { super(m); this.code = "LOESCHBUCH"; }
+}
+
+/* --------------------------------------------------------------------------
+   Schalter und Erfassung
+   -------------------------------------------------------------------------- */
+
+/** Anwenden und Freigabe-Sperre: nur bei genau `true` (bei jedem Aufruf gelesen). */
+export const loeschbuchAn = (env = process.env) => env.CENTRIC_LOESCHBUCH === "true";
+/** @type {boolean|undefined} */
+let erfassungWahl;
+/** Erfassen (Prüfungen): `true`/`false` erzwingt, `undefined` stellt die Vorgabe wieder her. */
+export function loeschbuchErfassungSetzen(/** @type {boolean|undefined} */ w) { erfassungWahl = w; }
+/** Erfasst wird außerhalb von development/test immer (das Buch ist ab Auslieferung vollständig), dort nur auf Wunsch. */
+export const erfassungAn = (env = process.env) => (erfassungWahl !== undefined ? erfassungWahl
+  : !ENTWICKLUNGSUMGEBUNGEN.includes(String(env.NODE_ENV || "").trim().toLowerCase()));
+
+/* --------------------------------------------------------------------------
+   Schlüssel, Kennungen, Kette
+   -------------------------------------------------------------------------- */
+
+const pfefferJetzt = (p) => (p === undefined ? process.env.CENTRIC_PFEFFER || "" : p);
+const schluessel = (/** @type {string} */ zweck, /** @type {string} */ epoche, pfeffer) =>
+  createHash("sha256").update(`centric-loeschbuch-v1:${zweck}:${pfefferJetzt(pfeffer)}:${epoche}`).digest();
+const hmac = (/** @type {Buffer} */ k, /** @type {string} */ t) => createHmac("sha256", k).update(t).digest("hex");
+
+/**
+ * Die Kennungen eines Eintrags aus Klartext (nur hier; ins Buch gehen nur die HMACs).
+ * @param {any} b Buch (Epoche) @param {{art: string, raum?: string, mandantId?: string, personId?: string, tag?: string,
+ *   accountId?: string}} e @param {string} [pfeffer]
+ */
+export function kennungen(b, e, pfeffer) {
+  const k = schluessel("kennung", b.epoche, pfeffer);
+  const raum = e.art === "konto" ? OHNE_RAUM : String(e.raum);
+  const r = hmac(k, `raum|${raum}`);
+  const m = e.art === "konto" ? hmac(k, "mandant|-") : hmac(k, `mandant|${raum}|${String(e.mandantId)}`);
+  const ziel = e.art === "person" ? hmac(k, `person|${raum}|${String(e.mandantId)}|${String(e.personId)}`)
+    : e.art === "loeschlauf" ? hmac(k, `loeschlauf|${raum}|${String(e.mandantId)}|${String(e.tag)}`)
+      : hmac(k, `konto|${String(e.accountId)}`);
+  return { raum: r, mandant: m, ziel };
+}
+
+const eintragKanonisch = (e) => JSON.stringify([e.n, e.am, e.art, e.raum, e.mandant, e.ziel, e.tag ?? null, e.vor]);
+const eintragMac = (b, e, pfeffer) => hmac(schluessel("kette", b.epoche, pfeffer), eintragKanonisch(e));
+const buchKanonisch = (b) => JSON.stringify({ fassung: b.fassung, id: b.id, ids: [...b.ids], epoche: b.epoche,
+  eintraege: b.eintraege.map((e) => [eintragKanonisch(e), e.mac]) });
+export const loeschbuchSiegel = (b, pfeffer) => hmac(schluessel("siegel", b.epoche, pfeffer), buchKanonisch(b));
+
+/** Ein neues, leeres Buch (noch nicht geschrieben). */
+export function loeschbuchNeu() {
+  const id = zufall();
+  return { fassung: FASSUNG, id, ids: [id], epoche: zufall(), eintraege: [], siegel: "" };
+}
+
+const gleich = (a, b) => typeof a === "string" && typeof b === "string" && a.length === b.length
+  && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+/** Gestalt, Kette und Siegel prüfen. Wirft bei jedem Befund. */
+export function loeschbuchPruefen(o, pfeffer) {
+  const kaputt = (w) => new LoeschbuchFehler(`Löschbuch ${LOESCHBUCH_DATEI} ${w} — kein Raum wird freigegeben, bis das geklärt ist.`);
+  if (!istMap(o) || o.fassung !== FASSUNG || !ID_FORM.test(o.id) || !Array.isArray(o.ids) || !o.ids.every((i) => ID_FORM.test(i))
+    || !o.ids.includes(o.id) || !ID_FORM.test(o.epoche) || !Array.isArray(o.eintraege) || typeof o.siegel !== "string"
+    || !HEX64.test(o.siegel))
+    throw kaputt("ist beschädigt");
+  let vor = NULL64;
+  for (let i = 0; i < o.eintraege.length; i++) {
+    const e = o.eintraege[i];
+    if (!istMap(e) || e.n !== i + 1 || !TAG.test(String(e.am)) || !ARTEN.includes(e.art) || !HEX64.test(e.raum)
+      || !HEX64.test(e.mandant) || !HEX64.test(e.ziel) || (e.tag !== undefined && !TAG.test(String(e.tag)))
+      || e.vor !== vor || !HEX64.test(e.mac))
+      throw kaputt("ist beschädigt (Kette)");
+    if (!gleich(eintragMac(o, e, pfeffer), e.mac)) throw kaputt("trägt einen falschen Eintrag (Kette verändert oder anderer Pfeffer)");
+    vor = e.mac;
+  }
+  if (!gleich(loeschbuchSiegel(o, pfeffer), o.siegel)) throw kaputt("trägt ein falsches Siegel (verändert oder anderer Pfeffer)");
+  return o;
+}
+
+/**
+ * Einen Eintrag anhängen (nur hinzufügen). Steht dasselbe Ziel derselben Art schon im Buch: nichts (idempotent).
+ * @returns {boolean} neu?
+ */
+export function eintragAnhaengen(b, e, am = new Date().toISOString().slice(0, 10), pfeffer = undefined) {
+  if (!ARTEN.includes(e.art)) throw new LoeschbuchFehler("Unbekannte Art eines Löscheintrags.");
+  if (e.art === "loeschlauf" && !TAG.test(String(e.tag))) throw new LoeschbuchFehler("Löschlauf ohne gültigen Tag.");
+  const k = kennungen(b, e, pfeffer);
+  if (b.eintraege.some((x) => x.art === e.art && x.ziel === k.ziel)) return false;
+  const vor = b.eintraege.length ? b.eintraege[b.eintraege.length - 1].mac : NULL64;
+  const neu = { n: b.eintraege.length + 1, am: String(am).slice(0, 10), art: e.art, ...k,
+    ...(e.art === "loeschlauf" ? { tag: String(e.tag) } : {}), vor };
+  b.eintraege.push({ ...neu, mac: eintragMac(b, neu, pfeffer) });
+  return true;
+}
+
+/** Die Einträge eines Raums (Kennung aus Klartext). */
+export function eintraegeDesRaums(b, raum, pfeffer) {
+  const r = hmac(schluessel("kennung", b.epoche, pfeffer), `raum|${raum}`);
+  return b.eintraege.filter((e) => e.raum === r);
+}
+
+/* --------------------------------------------------------------------------
+   Lesen und Schreiben der Datei
+   -------------------------------------------------------------------------- */
+
+/** L lesen. null: Datei fehlt. Unlesbar, beschädigt, falsches Siegel: wirft. */
+export async function loeschbuchLesen(verz, { pfeffer } = /** @type {{pfeffer?: string}} */ ({})) {
+  let roh;
+  try { roh = await readFile(path.join(verz, LOESCHBUCH_DATEI), "utf8"); }
+  catch (e) {
+    if (/** @type {any} */ (e).code === "ENOENT") return null;
+    throw new LoeschbuchFehler(`Löschbuch nicht lesbar (${/** @type {any} */ (e).code || e}).`);
+  }
+  let o = null;
+  try { o = JSON.parse(roh); } catch { /* unten */ }
+  return loeschbuchPruefen(o, pfeffer);
+}
+
+async function atomarSchreiben(verz, datei, inhalt) {
+  await mkdir(verz, { recursive: true, mode: 0o700 });
+  const ziel = path.join(verz, datei);
+  const tmp = `${ziel}.${process.pid}.${zufall()}.tmp`;
+  const fh = await open(tmp, "wx", 0o600);
+  try { await fh.writeFile(inhalt); await fh.sync(); } finally { await fh.close(); }
+  try { await rename(tmp, ziel); } catch (e) { await rm(tmp, { force: true }); throw e; }
+  try { const dh = await open(verz, "r"); try { await dh.sync(); } finally { await dh.close(); } } catch { /* Windows */ }
+}
+
+/** L atomar schreiben (Zwischendatei, fsync, Umbenennen), 0600. */
+export async function loeschbuchSchreiben(verz, b, { pfeffer } = /** @type {{pfeffer?: string}} */ ({})) {
+  const fertig = { ...b, siegel: "" };
+  fertig.siegel = loeschbuchSiegel(fertig, pfeffer);
+  try { await atomarSchreiben(verz, LOESCHBUCH_DATEI, JSON.stringify(fertig)); }
+  catch (e) { throw new LoeschbuchFehler(`Löschbuch nicht schreibbar (${/** @type {any} */ (e).code || e}).`); }
+  return fertig;
+}
+
+/**
+ * Sicherung (widerrufbuchsicherung.mjs): `quelle` in `ziel` vereinen. Beide geprüft, gleiche Herkunft. Eine Kette ist
+ * nur fortsetzbar: Ist die eine ein Anfang der anderen, gilt die längere; sonst widersprechen sie sich (wirft —
+ * nichts wird vereinigt). @returns {number} Zahl neuer Einträge
+ */
+export function loeschbuchVereinen(ziel, quelle) {
+  if (ziel.epoche !== quelle.epoche) throw new LoeschbuchFehler("Löschbücher mit verschiedener Epoche lassen sich nicht vereinen.");
+  const kurz = Math.min(ziel.eintraege.length, quelle.eintraege.length);
+  for (let i = 0; i < kurz; i++)
+    if (ziel.eintraege[i].mac !== quelle.eintraege[i].mac)
+      throw new LoeschbuchFehler("Die Löschbücher widersprechen sich (verschiedene Ketten) — nichts vereinigt.");
+  let neu = 0;
+  for (const e of quelle.eintraege.slice(ziel.eintraege.length)) { ziel.eintraege.push({ ...e }); neu++; }
+  for (const id of quelle.ids) if (!ziel.ids.includes(id)) ziel.ids.push(id);
+  return neu;
+}
+
+/** Fehlen in `aktuell` Einträge von `vorher`? (Rücksprung des Buchs selbst.) */
+export function loeschbuchFehlend(aktuell, vorher) {
+  if (!vorher) return 0;
+  if (!aktuell) return Math.max(1, vorher.eintraege.length);
+  let gleichBis = 0;
+  while (gleichBis < Math.min(aktuell.eintraege.length, vorher.eintraege.length)
+    && aktuell.eintraege[gleichBis].mac === vorher.eintraege[gleichBis].mac) gleichBis++;
+  return vorher.eintraege.length - gleichBis;
+}
+
+/* --------------------------------------------------------------------------
+   Reine Anwendung auf einen Bestand
+   -------------------------------------------------------------------------- */
+
+/**
+ * Die Löschungen, die ein Schreibvorgang dokumentiert: Personen, die neu `anonym` sind, und ein neuer Löschlauf
+ * (`aufbewahrung.zuletztGeraeumt` später als vorher). Nur Betriebe, die es vorher gab.
+ * @param {any} alt  gespeicherter Stand (Kern genügt) @param {any} neu  geschriebener Stand
+ * @returns {Array<{art: "person"|"loeschlauf", mandantId: string, personId?: string, tag?: string}>}
+ */
+export function loeschungenAusSchreiben(alt, neu) {
+  const aus = [];
+  const altM = new Map((alt && Array.isArray(alt.mandanten) ? alt.mandanten : []).filter((m) => m && m.id).map((m) => [String(m.id), m]));
+  for (const m of neu && Array.isArray(neu.mandanten) ? neu.mandanten : []) {
+    if (!m || !m.id || !altM.has(String(m.id))) continue;
+    const a = altM.get(String(m.id));
+    const vorher = new Map((Array.isArray(a.personen) ? a.personen : []).filter((p) => p && p.id !== undefined).map((p) => [String(p.id), p]));
+    for (const p of Array.isArray(m.personen) ? m.personen : []) {
+      const v = p && vorher.get(String(p.id));
+      if (v && p.anonym === true && v.anonym !== true) aus.push({ art: "person", mandantId: String(m.id), personId: String(p.id) });
+    }
+    const tagNeu = String(m.aufbewahrung?.zuletztGeraeumt || "");
+    const tagAlt = String(a.aufbewahrung?.zuletztGeraeumt || "");
+    if (TAG.test(tagNeu) && tagNeu > tagAlt) aus.push({ art: "loeschlauf", mandantId: String(m.id), tag: tagNeu });
+  }
+  return /** @type {any} */ (aus);
+}
+
+/**
+ * Alle Einträge eines Raums auf einen vollständigen Bestand anwenden — rein, idempotent. Nur Betriebe und Personen,
+ * deren Kennung zum Eintrag passt (Raum, Betrieb und Ziel sind in jeder Kennung gebunden: kein Übergriff).
+ * @param {any} b Buch @param {any} bestand @param {string} raum
+ * @param {{raeumen: (m: any, tag: string) => {mandant: any}, anonymisiere: (p: any) => any, pfeffer?: string}} werkzeug
+ * @returns {{bestand: any, geaendert: number}}
+ */
+export function bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, pfeffer }) {
+  if (!bestand || !Array.isArray(bestand.mandanten)) return { bestand, geaendert: 0 };
+  const eigene = eintraegeDesRaums(b, raum, pfeffer);
+  if (!eigene.length) return { bestand, geaendert: 0 };
+  const k = schluessel("kennung", b.epoche, pfeffer);
+  let geaendert = 0;
+  const mandanten = bestand.mandanten.map((m0) => {
+    if (!m0 || m0.id === undefined) return m0;
+    const mk = hmac(k, `mandant|${raum}|${String(m0.id)}`);
+    const hier = eigene.filter((e) => e.mandant === mk);
+    if (!hier.length) return m0;
+    let m = m0;
+    /* Löschläufe in Tagesfolge, nur die, die der Stand noch nicht hinter sich hat — mit SEINEN Regeln (Fristen,
+       Zurückgehaltenes, gesetzliche Aufbewahrung bleiben, wie raeumen sie kennt). */
+    const tage = hier.filter((e) => e.art === "loeschlauf" && e.tag).map((e) => String(e.tag)).sort();
+    for (const tag of tage) {
+      if (String(m.aufbewahrung?.zuletztGeraeumt || "") >= tag) continue;
+      m = { ...raeumen(m, tag).mandant };
+      geaendert++;
+    }
+    /* Ziel → Tag des Eintrags (anonymSeit wie beim ursprünglichen Anonymisieren). */
+    const personen = new Map(hier.filter((e) => e.art === "person").map((e) => [e.ziel, e.am]));
+    if (personen.size && Array.isArray(m.personen)) {
+      let neu = 0;
+      const liste = m.personen.map((p) => {
+        if (!p || p.anonym === true) return p;
+        const am = personen.get(hmac(k, `person|${raum}|${String(m0.id)}|${String(p.id)}`));
+        if (am === undefined) return p;
+        neu++;
+        return { ...anonymisiere(p), anonymSeit: am || null };
+      });
+      if (neu) {
+        m = { ...m, personen: liste };
+        /* Personalangaben im eingefrorenen Ist gehen mit (wie raeumen). */
+        if (istMap(m.istEingefroren)) {
+          const anonym = new Map(liste.filter((p) => p && p.anonym === true).map((p) => [String(p.id), p]));
+          const ist = {};
+          for (const [kk, v] of Object.entries(m.istEingefroren)) {
+            const a = anonym.get(String(kk).split("|")[0]);
+            ist[kk] = a && istMap(v) && Array.isArray(v.nm) ? { ...v, nm: [a.personalnummer || a.id, a.nachname ?? null, a.vorname ?? null] } : v;
+          }
+          m.istEingefroren = ist;
+        }
+        geaendert += neu;
+      }
+    }
+    return m;
+  });
+  return { bestand: geaendert ? { ...bestand, mandanten } : bestand, geaendert };
+}
+
+/* --------------------------------------------------------------------------
+   Zustand: Buch, Anker, Stände (mit Ablage)
+   -------------------------------------------------------------------------- */
+
+async function verzeichnis() {
+  const { zustandsVerzeichnis } = await import("./schluesselepoche.mjs");
+  try { return zustandsVerzeichnis(); }
+  catch (e) { throw new LoeschbuchFehler(/** @type {Error} */ (e).message); }
+}
+
+/** @type {Promise<any>} */
+let reihe = Promise.resolve();
+/** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
+function nacheinander(fn) {
+  const r = reihe.then(fn, fn);
+  reihe = r.catch(() => {});
+  return r;
+}
+
+const lage = { unklar: false, nachtrag: false };
+/** Für /gesund: nur Zustände. */
+export function loeschbuchLage() {
+  if (lage.unklar) return { stufe: "warnung", text: "Löschbuch nicht prüfbar: Räume werden nicht freigegeben (CENTRIC_LOESCHBUCH)" };
+  if (lage.nachtrag) return { stufe: "warnung", text: "Löschung wirksam, Löschbuch nicht beschrieben (Nachtrag offen)" };
+  return { stufe: "ok" };
+}
+
+async function ankerLesen(store) {
+  try {
+    const a = await store.get(LOESCHBUCH_ANKER, { type: "json" });
+    if (a === null || a === undefined) return null;
+    if (!istMap(a) || !ID_FORM.test(a.id)) throw new Error("Anker beschädigt");
+    return a;
+  } catch (e) { throw new LoeschbuchFehler(`Anker des Löschbuchs nicht lesbar (${/** @type {any} */ (e).message || e}).`); }
+}
+
+/** Das geprüfte Buch; beim allerersten Mal (weder Buch noch Anker) angelegt. Wirft LoeschbuchFehler. */
+async function buchJetzt(store) {
+  const verz = await verzeichnis();
+  const buch = await loeschbuchLesen(verz);
+  const anker = await ankerLesen(store);
+  if (buch) {
+    if (anker && !buch.ids.includes(anker.id))
+      throw new LoeschbuchFehler("Löschbuch gehört nicht zu dieser Ablage (Kennung des Ankers unbekannt).");
+    if (!anker) await store.setJSON(LOESCHBUCH_ANKER, { id: buch.id });
+    return buch;
+  }
+  if (anker) throw new LoeschbuchFehler("Löschbuch fehlt, obwohl die Ablage eines kennt.");
+  const neu = await loeschbuchSchreiben(verz, loeschbuchNeu());
+  await store.setJSON(LOESCHBUCH_ANKER, { id: neu.id });
+  return neu;
+}
+
+/** Das geprüfte Buch (für Prüfungen und das Werkzeug). */
+export function loeschbuchGeprueft(store) {
+  return nacheinander(async () => {
+    try { const b = await buchJetzt(store); lage.unklar = false; return b; }
+    catch (e) { lage.unklar = true; throw e; }
+  });
+}
+
+async function standLesen(store, raum) {
+  const s = await store.get(LOESCHBUCH_STAND(raum), { type: "json" });
+  if (s === null || s === undefined) return null;
+  if (!istMap(s) || !ID_FORM.test(s.id) || !Number.isInteger(s.n) || s.n < 0)
+    throw new LoeschbuchFehler(`Stand des Löschbuchs für einen Raum ist beschädigt.`);
+  return s;
+}
+
+/** Nachtrag im Speicher (falls auch das Schreiben von N scheiterte). @type {any[]} */
+const imSpeicher = [];
+
+/**
+ * Löschungen festhalten (NACH dem Schreiben der Ablage). Wirft nie. Scheitert das Buch: Nachtrag in der Ablage und im
+ * Speicher, /gesund warnt, der nächste Eintrag oder Start holt nach.
+ * @param {any} store @param {Array<{art: string, raum?: string, mandantId?: string, personId?: string, tag?: string,
+ *   accountId?: string}>} liste
+ * @returns {Promise<{geschrieben: boolean, neu: number}>}
+ */
+export async function loeschungenVermerken(store, liste) {
+  if (!liste.length) return { geschrieben: true, neu: 0 };
+  try {
+    const neu = await nacheinander(async () => {
+      const verz = await verzeichnis();
+      const b = structuredClone(await buchJetzt(store));
+      const n0 = await store.get(LOESCHBUCH_NACHTRAG, { type: "json" }).catch(() => null);
+      const alle = [...(Array.isArray(n0) ? n0 : []), ...imSpeicher, ...liste];
+      const vorher = new Map();
+      for (const e of alle) {
+        const raum = e.art === "konto" ? OHNE_RAUM : String(e.raum);
+        if (!vorher.has(raum)) vorher.set(raum, eintraegeDesRaums(b, raum).length);
+      }
+      let zahl = 0;
+      const heute = new Date().toISOString().slice(0, 10);
+      for (const e of alle) if (eintragAnhaengen(b, e, heute)) zahl++;
+      if (zahl) await loeschbuchSchreiben(verz, b);
+      /* Der Stand je Raum wächst mit — die Ablage, die diese Löschung schon trägt, kennt den Eintrag. Nur, wenn sie
+         vorher auf dem Stand des Buchs war; sonst bleibt der Abstand und die nächste Freigabe wendet an. */
+      for (const [raum, n] of vorher) {
+        const s = await standLesen(store, raum).catch(() => null);
+        if (!s || (s.id === b.id && s.n === n)) await store.setJSON(LOESCHBUCH_STAND(raum), { id: b.id, n: eintraegeDesRaums(b, raum).length });
+      }
+      if (n0) await store.delete(LOESCHBUCH_NACHTRAG).catch(() => {});
+      imSpeicher.length = 0;
+      return zahl;
+    });
+    lage.unklar = false; lage.nachtrag = false;
+    return { geschrieben: true, neu };
+  } catch {
+    lage.nachtrag = true;
+    imSpeicher.push(...liste);
+    try {
+      const n0 = await store.get(LOESCHBUCH_NACHTRAG, { type: "json" });
+      await store.setJSON(LOESCHBUCH_NACHTRAG, [...(Array.isArray(n0) ? n0 : []), ...liste]);
+    } catch { /* der Speicher hält ihn */ }
+    return { geschrieben: false, neu: 0 };
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Ausnahme des Betreibers (zweiter Faktor)
+   -------------------------------------------------------------------------- */
+
+const ausnahmeSchluessel = (pfeffer) => createHash("sha256").update(`centric-loeschbuch-ausnahme-v1:${pfefferJetzt(pfeffer)}`).digest();
+const raumAusnahmeKennung = (raum, pfeffer) => hmac(ausnahmeSchluessel(pfeffer), `raum|${raum}`);
+
+async function ausnahmenLesen(verz, pfeffer) {
+  let roh;
+  try { roh = await readFile(path.join(verz, AUSNAHME_DATEI), "utf8"); } catch { return {}; }
+  try {
+    const o = JSON.parse(roh);
+    if (!istMap(o) || !istMap(o.raeume) || !HEX64.test(o.siegel)) return {};
+    if (!gleich(hmac(ausnahmeSchluessel(pfeffer), JSON.stringify(o.raeume)), o.siegel)) return {};
+    return o.raeume;
+  } catch { return {}; }
+}
+
+/** Gilt für diesen Raum gerade eine Ausnahme des Betreibers? */
+async function ausnahmeGilt(raum, ms = Date.now()) {
+  try {
+    const r = await ausnahmenLesen(await verzeichnis());
+    const a = r[raumAusnahmeKennung(raum)];
+    return !!(a && Number.isFinite(a.bisMs) && a.bisMs > ms);
+  } catch { return false; }
+}
+
+/**
+ * Ausnahmeweg (dokumentiert, BETRIEBSHANDBUCH): Der Betreiber gibt einen Raum trotz nicht prüfbarem Löschbuch
+ * befristet frei — nur mit seinem Betreibercode UND einem frischen Code aus seiner App (kein Wiederherstellungscode).
+ * Die Ausnahme steht gesiegelt unter CENTRIC_ZUSTAND (ohne Raumnamen) und im Protokoll. Höchstens 24 h.
+ * @param {{store: any, raum: string, betreiberCode: string, zweifaktor: string, grund: string, stunden?: number,
+ *   ms?: number}} a
+ * @returns {Promise<{ok: true, bisMs: number}|{ok: false, grund: string}>}
+ */
+export async function ausnahmeFreigeben({ store, raum, betreiberCode, zweifaktor, grund, stunden = AUSNAHME_MAX_STUNDEN,
+  ms = Date.now() }) {
+  if (typeof raum !== "string" || !raum) return { ok: false, grund: "raum" };
+  if (typeof grund !== "string" || grund.trim().length < 10) return { ok: false, grund: "begruendung" };
+  if (!/^\d{6}$/.test(String(zweifaktor || ""))) return { ok: false, grund: "zweifaktor" };
+  const { ablageSchluessel } = await import("./codes.mjs");
+  const { kontoLesen } = await import("./konten.mjs");
+  const { betreiberZweifaktorId } = await import("./betreiber-zweifaktor.mjs");
+  const { zweifaktorPruefen } = await import("./zweifaktor.mjs");
+  const s = ablageSchluessel(String(betreiberCode || "").trim());
+  const konto = await kontoLesen(store, s).catch(() => null);
+  if (!konto || konto.gesperrt || konto.rolle !== "betreiber") return { ok: false, grund: "betreibercode" };
+  const p = await zweifaktorPruefen(store, betreiberZweifaktorId(s), { code: String(zweifaktor), nachweisErlaubt: false, ms });
+  if (!p.ok || p.art !== "totp") return { ok: false, grund: "zweifaktor" };
+  const bisMs = ms + Math.min(AUSNAHME_MAX_STUNDEN, Math.max(1, Number(stunden) || 1)) * 3600_000;
+  const verz = await verzeichnis();
+  const raeume = await ausnahmenLesen(verz);
+  for (const [k, v] of Object.entries(raeume)) if (!(v && v.bisMs > ms)) delete raeume[k];
+  raeume[raumAusnahmeKennung(raum)] = { bisMs, am: new Date(ms).toISOString() };
+  await atomarSchreiben(verz, AUSNAHME_DATEI, JSON.stringify({ raeume, siegel: hmac(ausnahmeSchluessel(), JSON.stringify(raeume)) }));
+  const { protokoll } = await import("./schutz.mjs");
+  await protokoll("loeschbuch", "betreiber", "warnung", `Ausnahme: Raum ohne prüfbares Löschbuch freigegeben bis ${new Date(bisMs).toISOString()}`);
+  return { ok: true, bisMs };
+}
+
+/* --------------------------------------------------------------------------
+   Freigabe eines Raums: anwenden, dann frei (fail-closed)
+   -------------------------------------------------------------------------- */
+
+/** Die Widerrufbücher müssen prüfbar sein (Mitgliedschaften, Zugangscodes, Faktoren stehen dort). Wirft sonst. */
+async function widerrufbuecherPruefbar(store) {
+  const { kontobuchGeprueft, zustandRuecksprungErkannt } = await import("./kontowiderrufbuch.mjs");
+  if (zustandRuecksprungErkannt()) throw new LoeschbuchFehler("Rücksprung des Zustands erkannt (widerrufbuch-vereinen).");
+  const { buchGeprueft } = await import("./widerrufbuch.mjs");
+  await kontobuchGeprueft(store);
+  await buchGeprueft(store);
+}
+
+/** Konten im Buch aus der Ablage entfernen (raumlos). @returns {Promise<number>} */
+async function kontenAnwenden(store, b) {
+  const eigene = eintraegeDesRaums(b, OHNE_RAUM).filter((e) => e.art === "konto");
+  if (!eigene.length) return 0;
+  const ziele = new Set(eigene.map((e) => e.ziel));
+  const { kontoIdSchluessel } = await import("./accounts.mjs");
+  let weg = 0;
+  for (const x of (await store.list({ prefix: "account:" })).blobs) {
+    const a = await store.get(x.key, { type: "json" });
+    if (!a || typeof a.id !== "string") continue;
+    if (!ziele.has(kennungen(b, { art: "konto", accountId: a.id }).ziel)) continue;
+    await store.delete(x.key);
+    await store.delete(kontoIdSchluessel(a.id)).catch(() => {});
+    await store.delete(`regversand:${a.id}`).catch(() => {});
+    weg++;
+  }
+  return weg;
+}
+
+/**
+ * Darf dieser Raum ausgeliefert werden? Mit CENTRIC_LOESCHBUCH=true: Buch und Widerrufbücher prüfen; kennt die Ablage
+ * weniger Einträge des Raums als das Buch, alle Einträge anwenden (unter der Raumsperre) und den Stand nachziehen.
+ * Aus: immer frei, nichts angewandt.
+ * @param {any} store @param {string} raum @param {{ms?: number}} [o]
+ * @returns {Promise<{frei: true, angewandt: number, ausnahme?: boolean}|{frei: false, grund: string}>}
+ */
+export async function raumFreigabe(store, raum, { ms = Date.now() } = {}) {
+  if (!loeschbuchAn()) return { frei: true, angewandt: 0 };
+  let b;
+  try {
+    b = await loeschbuchGeprueft(store);
+    await widerrufbuecherPruefbar(store);
+  } catch {
+    if (await ausnahmeGilt(raum, ms)) return { frei: true, angewandt: 0, ausnahme: true };
+    return { frei: false, grund: "buch" };
+  }
+  try {
+    const soll = eintraegeDesRaums(b, raum).length;
+    const s = await standLesen(store, raum);
+    if (s && s.id === b.id && s.n === soll) return { frei: true, angewandt: 0 };
+    /* Die Ablage kennt MEHR Einträge dieses Raums als das Buch (oder ein anderes Buch): das Buch wurde gekürzt oder
+       ersetzt — nicht freigeben. Ein fehlender Stand heißt: noch nie angewandt (Einführung, ältestes Bild). */
+    if (s && s.id === b.id && s.n > soll) return { frei: false, grund: "buch-kuerzer" };
+    if (s && !b.ids.includes(s.id)) return { frei: false, grund: "buch-fremd" };
+    const angewandt = await anwenden(store, b, raum);
+    await store.setJSON(LOESCHBUCH_STAND(raum), { id: b.id, n: soll });
+    return { frei: true, angewandt };
+  } catch {
+    return { frei: false, grund: "anwenden" };
+  }
+}
+
+/**
+ * In-App-Wiederherstellung (daten.mjs): den zurückzuspielenden Bestand VOR dem Schreiben bereinigen. Aus: unverändert.
+ * An und Buch oder Widerrufbücher nicht prüfbar (ohne Ausnahme des Betreibers): ok false — nichts zurückspielen.
+ * @returns {Promise<{ok: true, bestand: any, angewandt: number}|{ok: false}>}
+ */
+export async function bestandVorFreigabe(store, raum, bestand, { ms = Date.now() } = {}) {
+  if (!loeschbuchAn()) return { ok: true, bestand, angewandt: 0 };
+  let b;
+  try {
+    b = await loeschbuchGeprueft(store);
+    await widerrufbuecherPruefbar(store);
+  } catch {
+    if (await ausnahmeGilt(raum, ms)) return { ok: true, bestand, angewandt: 0 };
+    return { ok: false };
+  }
+  const { raeumen, anonymisiere } = await import("./aufbewahrung.mjs");
+  const r = bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere });
+  return { ok: true, bestand: r.bestand, angewandt: r.geaendert };
+}
+
+async function anwenden(store, b, raum) {
+  if (raum === OHNE_RAUM) return kontenAnwenden(store, b);
+  const { unterRaumsperre } = await import("./raumsperre.mjs");
+  const { bestandLesenStreng, bestandSchreiben } = await import("./bestand.mjs");
+  const { raeumen, anonymisiere } = await import("./aufbewahrung.mjs");
+  return unterRaumsperre(raum, async () => {
+    const g = await bestandLesenStreng(store, raum);
+    if (!g) return 0;
+    const r = bestandBereinigen(b, g.bestand, raum, { raeumen, anonymisiere });
+    if (!r.geaendert) return 0;
+    const w = await bestandSchreiben(store, raum, r.bestand, { erwarteterStand: g.stand, durch: "Löschbuch (nach Wiederherstellung)" });
+    if (!w || !w.ok) throw new LoeschbuchFehler("Bestand ließ sich nach dem Anwenden nicht schreiben.");
+    const { protokoll } = await import("./schutz.mjs");
+    await protokoll("loeschbuch", "system", "warnung", `Nach Wiederherstellung angewandt: ${r.geaendert} Löschungen`);
+    return r.geaendert;
+  });
+}
+
+/**
+ * Beim Serverstart (nach den Widerrufbüchern): jeden Raum der Ablage und die Konten freigeben bzw. bereinigen. Wirft
+ * nie; nicht freigegebene Räume bleiben gesperrt (GET 503), bis das Buch prüfbar ist oder eine Ausnahme gilt.
+ * @param {any} store @returns {Promise<{an: boolean, raeume: number, angewandt: number, gesperrt: number}>}
+ */
+export async function loeschbuchStart(store) {
+  if (!loeschbuchAn()) return { an: false, raeume: 0, angewandt: 0, gesperrt: 0 };
+  let raeume = [];
+  try {
+    raeume = [...new Set((await store.list({ prefix: "kern:" })).blobs.map((x) => String(x.key).slice(5)))];
+  } catch { return { an: true, raeume: 0, angewandt: 0, gesperrt: 1 }; }
+  let angewandt = 0, gesperrt = 0;
+  for (const raum of [OHNE_RAUM, ...raeume]) {
+    const r = await raumFreigabe(store, raum);
+    if (r.frei) angewandt += r.angewandt; else gesperrt++;
+  }
+  return { an: true, raeume: raeume.length, angewandt, gesperrt };
+}
+
+/** Für Prüfungen: Speicher zurücksetzen. */
+export function loeschbuchVergessen() { lage.unklar = false; lage.nachtrag = false; imSpeicher.length = 0; }
+
+/** Gibt es die Datei? (Werkzeug) */
+export async function loeschbuchDa(verz) { try { await stat(path.join(verz, LOESCHBUCH_DATEI)); return true; } catch { return false; } }

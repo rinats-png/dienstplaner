@@ -64,7 +64,7 @@ umask 077
 readonly AUFBEWAHRUNG_LETZTE=200
 readonly AUFBEWAHRUNG_TAGE=90
 readonly WB_TAG=widerrufbuch
-readonly BUECHER=(zugang-widerrufe.json konto-widerrufe.json)
+readonly BUECHER=(zugang-widerrufe.json konto-widerrufe.json loeschungen.json)  # S-4: Löschbuch
 readonly CODE_RUECKSPRUNG=3
 readonly CODE_RESTIC=4
 readonly CODE_VERGLEICH_FEHLT=5
@@ -357,15 +357,16 @@ NACHWEIS="check+liste+rueckholung+siegel"
 # Zustand Einträge davon fehlen (Rücksprung des Zustands, fail-closed). Nur HMAC-Kennungen; atomar ersetzt.
 SCHRITT="letzte-kopie"
 LETZTE="$STATUS_VERZEICHNIS/widerrufbuch-letzte"
-rm -rf -- "${LETZTE:?}.neu"
-mkdir -m 700 "$LETZTE.neu"
+# W13 L-1: Das Verzeichnis bleibt bestehen; jedes Buch wird einzeln per rename(2) ersetzt (atomar je Datei) — der
+# Server sieht nie ein fehlendes Verzeichnis oder eine halbe Datei. Ein Buch der Kopie, das nicht mehr gesichert wird,
+# bleibt liegen (eine ältere gültige Kopie ist nie ein falscher Befund, nur ein schwächerer).
+mkdir -p -m 700 -- "$LETZTE"
 for b in "${BUECHER[@]}"; do
-  [[ -f "$STUFE/$b" ]] && install -m 600 -- "$STUFE/$b" "$LETZTE.neu/$b"
+  if [[ -f "$STUFE/$b" ]]; then
+    install -m 600 -- "$STUFE/$b" "$LETZTE/.$b.neu"
+    mv -f -T -- "$LETZTE/.$b.neu" "$LETZTE/$b"
+  fi
 done
-rm -rf -- "${LETZTE:?}.alt"
-[[ -d "$LETZTE" ]] && mv -- "$LETZTE" "$LETZTE.alt"
-mv -- "$LETZTE.neu" "$LETZTE"
-rm -rf -- "${LETZTE:?}.alt"
 log "Nachweis: restic check bestanden, $SNAPSHOTS Sicherungen, Snapshot $SNAPSHOT_ID zurückgeholt, bytegleich, Siegel gültig"
 
 # --- 8. Status und Erfolgs-Ping ------------------------------------------

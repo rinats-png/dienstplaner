@@ -129,6 +129,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/zweifaktor.mjs (E7-1: Prüfung des Ablösebuchs; eingetragen wird immer)"
     },
+    "CENTRIC_LOESCHBUCH": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/loeschbuch.mjs (S-4: Löschungen nach Wiederherstellung anwenden, Raum sonst nicht freigeben; eingetragen wird immer)"
+    },
     "CENTRIC_KONTOWIEDERHERSTELLUNG": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/kontowiederherstellung-zugang.mjs (1; WR-4…WR-9 offen)"

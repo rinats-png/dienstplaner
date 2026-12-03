@@ -566,6 +566,7 @@ const lage = { unklar: false, nachtrag: false };
 export function kontoWiderrufbuchLage() {
   if (lage.unklar) return { stufe: "warnung", text: "Konto-Widerrufbuch nicht prüfbar: kein Konto-Zugang gilt (BEREITSTELLUNG.md §5.4)" };
   if (lage.nachtrag) return { stufe: "warnung", text: "Widerruf wirksam, Konto-Widerrufbuch nicht beschrieben (Nachtrag offen)" };
+  if (verwurfImSpeicher.size) return { stufe: "warnung", text: "Verwurf einer Vormerkung nicht im Konto-Widerrufbuch (Nachtrag offen, A1)" };
   return { stufe: "ok" };
 }
 /** @template T @param {Promise<T>} p @param {{schreibt?: boolean}} [o] @returns {Promise<T>} */
@@ -685,7 +686,7 @@ export async function kontobuchGeprueft(store) {
  * @param {any} store @param {string} accountId @param {{raum?: string, generation?: unknown}} [o]
  */
 export async function kontoZugangImBuch(store, accountId, { raum, generation } = {}) {
-  const b = await kontobuchGeprueft(store);
+  const b = await kontobuchLesbar(store);
   if (Object.hasOwn(b.konten, kontoKennung(accountId))) return "konto-widerrufen";
   if (typeof raum === "string" && raum) {
     const e = b.mitglieder[mitgliedKennung(accountId, raum)];
@@ -786,7 +787,7 @@ export async function mitgliedEntzugVermerken(store, accountId, raum, generation
  * @param {any} store @param {string} accountId
  */
 export async function kontoFaktorPflichtImBuch(store, accountId) {
-  return imAbschnitt(await kontobuchGeprueft(store), FAKTORPFLICHT, faktorPflichtKennung(accountId));
+  return imAbschnitt(await kontobuchLesbar(store), FAKTORPFLICHT, faktorPflichtKennung(accountId));
 }
 
 /**
@@ -794,7 +795,7 @@ export async function kontoFaktorPflichtImBuch(store, accountId) {
  * prüfbar ist. @param {any} store @param {string} accountId @param {{bindung: string, generation: number, sel: string}} k
  */
 export async function whCodeImBuch(store, accountId, k) {
-  return imAbschnitt(await kontobuchGeprueft(store), WHVERBRAUCHT, whCodeKennung(accountId, k));
+  return imAbschnitt(await kontobuchLesbar(store), WHVERBRAUCHT, whCodeKennung(accountId, k));
 }
 
 /**
@@ -833,8 +834,12 @@ export async function whCodeVerbrauchVermerken(store, accountId, k) {
  * (fail-closed: der Aufrufer gewährt nichts). Nur nach einem richtigen Passwort fragen (keine Auskunft an Unbekannte).
  * @param {any} store @param {string} accountId @param {string} pruefwert
  */
-export async function passwortAbgeloestImBuch(store, accountId, pruefwert) {
-  return imAbschnitt(await kontobuchGeprueft(store), PASSWOERTER, passwortKennung(accountId, pruefwert));
+export async function passwortAbgeloestImBuch(store, accountId, pruefwert, { ms = Date.now() } = {}) {
+  const b = await kontobuchLesbar(store, ms);
+  const h = passwortKennung(accountId, pruefwert);
+  if (imAbschnitt(b, PASSWOERTER, h)) return true;
+  /* BE-1 (Review W13): vorgemerkt und Frist verstrichen → abgelöst (Absturz zwischen Ablage und Buch). */
+  return (await vormerkeOffen(store, b, PASSWOERTER)).some((v) => v.teil === h && ms - Date.parse(v.am) > VORMERK_FRIST_MS);
 }
 
 /**
@@ -855,26 +860,63 @@ export async function passwortAbloesungVermerken(store, accountId, alterPruefwer
   }
 }
 
+/** W13 (b): Befund der letzten Prüfung gegen die Buchsicherung (widerrufbuchsicherung.mjs, Start, /gesund, lazy). */
+/** @type {{fehlend: number, fehler: (string|null), ms: number}|null} */
+let zustandBefund = null;
+/** Wie lange ein Befund gilt, bevor die Prüfung des Ablösebuchs ihn neu erhebt. */
+export const ZUSTAND_BEFUND_MS = 5 * 60 * 1000;
+/** @param {number} n @param {{fehler?: string|null, ms?: number}} [o] */
+export function zustandRuecksprungSetzen(n, { fehler = null, ms = Date.now() } = {}) {
+  zustandBefund = { fehlend: Number(n) > 0 ? Number(n) : 0, fehler: fehler || null, ms };
+}
+/** Ist ein Rücksprung des Zustands erkannt und noch nicht vereinigt? */
+export const zustandRuecksprungErkannt = () => !!zustandBefund && zustandBefund.fehlend > 0;
+/** Prüfung des Ablösebuchs eingeschaltet (nur genau `true`, wie zweifaktor.mjs)? */
+const abloesebuchAn = (env = process.env) => env.CENTRIC_ABLOESEBUCH === "true";
+
+/**
+ * W13 (b), B1, B2: Darf das Ablösebuch als prüfbar gelten? Rücksprung erkannt → nein (immer). Mit
+ * CENTRIC_ABLOESEBUCH=true zusätzlich: ohne CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS (Rücksprungprüfung wäre stumm aus),
+ * ohne Kopie der letzten Buchsicherung oder mit nicht prüfbarer Kopie → nein (503, nie stilles Durchlassen).
+ * Der Befund wird höchstens ZUSTAND_BEFUND_MS alt verwendet, sonst neu erhoben.
+ * @param {number} ms
+ */
+async function zustandPruefbar(ms) {
+  if (zustandRuecksprungErkannt()) throw new KontoWiderrufbuchFehler("Rücksprung des Zustands erkannt (widerrufbuch-vereinen).");
+  if (!abloesebuchAn()) return;
+  if (!(process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS || "").trim())
+    throw new KontoWiderrufbuchFehler("CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS fehlt — Rücksprung des Zustands nicht prüfbar.");
+  if (!zustandBefund || ms - zustandBefund.ms > ZUSTAND_BEFUND_MS || ms < zustandBefund.ms) {
+    const { zustandRuecksprungPruefen } = await import("./widerrufbuchsicherung.mjs");
+    await zustandRuecksprungPruefen();
+  }
+  if (zustandRuecksprungErkannt()) throw new KontoWiderrufbuchFehler("Rücksprung des Zustands erkannt (widerrufbuch-vereinen).");
+  if (zustandBefund && zustandBefund.fehler) throw new KontoWiderrufbuchFehler(`Buchsicherung nicht prüfbar (${zustandBefund.fehler}).`);
+}
+
 /**
  * E7-1: Steht einer dieser Teile (Faktor oder Codesatz, zweifaktor.mjs) im Buch als abgelöst? Wirft, wenn das Buch
- * nicht prüfbar ist (fehlt, beschädigt, gehört nicht zur Ablage) — fail-closed: der Aufrufer gewährt nichts.
- * @param {any} store @param {string[]} teile
+ * nicht prüfbar ist (fehlt, beschädigt, gehört nicht zur Ablage, Rücksprung des Zustands) — fail-closed.
+ * @param {any} store @param {string[]} teile @param {{ms?: number}} [o]
  */
-/** W13 (b): Einträge der letzten Buchsicherung, die im Zustand fehlen (widerrufbuchsicherung.mjs, Start und /gesund). */
-let zustandRuecksprung = 0;
-/** @param {number} n */
-export function zustandRuecksprungSetzen(n) { zustandRuecksprung = Number(n) > 0 ? Number(n) : 0; }
-/** Ist ein Rücksprung des Zustands erkannt und noch nicht vereinigt? */
-export const zustandRuecksprungErkannt = () => zustandRuecksprung > 0;
+/**
+ * W13 L-2: Jeder Leser des K-Buchs (Zugang, Faktorpflicht, Wiederherstellungscodes, Passwörter) prüft — wie das
+ * Ablösebuch — erst den Zustand gegen die letzte Buchsicherung. Dunkel: nur mit CENTRIC_ABLOESEBUCH=true (die
+ * Rücksprungprüfung ist Teil dieser Stufe); aus: wie bisher nur das Buch selbst.
+ * @param {any} store @param {number} [ms]
+ */
+async function kontobuchLesbar(store, ms = Date.now()) {
+  if (abloesebuchAn()) await zustandPruefbar(ms);
+  return kontobuchGeprueft(store);
+}
 
 export async function abgeloestImBuch(store, teile, { ms = Date.now() } = {}) {
-  /* W13 (b): Fehlt im Zustand, was die letzte Buchsicherung kennt, ist das Buch nicht prüfbar (fail-closed). */
-  if (zustandRuecksprung > 0) throw new KontoWiderrufbuchFehler("Rücksprung des Zustands erkannt (widerrufbuch-vereinen).");
+  await zustandPruefbar(ms);
   const b = await kontobuchGeprueft(store);
   const h = teile.map((t) => abloeseKennung(t));
   if (h.some((x) => imAbschnitt(b, ABGELOEST, x))) return true;
   /* W13 (a): vorgemerkt, nicht verworfen und die Frist verstrichen → abgelöst (Absturz zwischen Ablage und Buch). */
-  const vm = vormerkeOffen(b);
+  const vm = await vormerkeOffen(store, b, ABGELOEST);
   if (vm.some((v) => h.includes(v.teil) && ms - Date.parse(v.am) > VORMERK_FRIST_MS)) return true;
   /* Zeigt die Ablage den NEUEN Faktor einer Vormerkung, gilt der alte als abgelöst — nachgetragen (ohne Wirkung auf
      diese Prüfung: geprüft wird gerade der neue). */
@@ -885,25 +927,65 @@ export async function abgeloestImBuch(store, teile, { ms = Date.now() } = {}) {
 }
 
 /* --------------------------------------------------------------------------
-   W13 (a): zweiphasig — VOR dem Schreiben der Ablage vormerken, danach bestätigen (abloesungVermerken).
-   Eine Vormerkung trägt die Kennung des alten Teils (`teil`), die des neuen Zustands (`neu`, leer, wenn es keinen neuen
-   Faktor gibt) und den Zeitpunkt. Sie gilt als Ablösung, sobald die Ablage den neuen Zustand zeigt oder
-   VORMERK_FRIST_MS verstrichen ist. Scheitert das Schreiben der Ablage, wird sie verworfen (eigener Abschnitt, nur
-   anhängen — eine Vereinigung mit einer Sicherung belebt sie also nicht): Niemand wird ausgesperrt, weil die Ablage
-   nicht schreibbar war.
+   W13 (a): zweiphasig — VOR dem Schreiben der Ablage vormerken, danach bestätigen (abloesungVermerken,
+   passwortAbloesungVermerken). Eine Vormerkung trägt ihren Abschnitt (`abschnitt`, Vorgabe abgeloest), die Kennung des
+   alten Teils (`teil`), die des neuen Zustands (`neu`, leer, wenn es keinen gibt) und den Zeitpunkt. Sie gilt als
+   Ablösung, sobald die Ablage den neuen Zustand zeigt oder VORMERK_FRIST_MS verstrichen ist. Scheitert das Schreiben
+   der Ablage, wird sie verworfen (eigener Abschnitt, nur anhängen — eine Vereinigung mit einer Sicherung belebt sie
+   also nicht): Niemand wird ausgesperrt, weil die Ablage nicht schreibbar war. A1: Scheitert auch das Verwerfen (Platte
+   voll), halten der Speicher und ein Nachtrag in der Ablage (KONTOBUCH_VERWURF) den Verwurf, bis er im Buch steht.
    -------------------------------------------------------------------------- */
 export const VORGEMERKT = "vorgemerkt";
 export const VERWORFEN = "verworfen";
+export const KONTOBUCH_VERWURF = "kontowiderrufbuch:verwurf";
 /** Länger als jedes Schreiben der Ablage unter der Sperre eines Faktors, kurz gegen ein Zurückspielen. */
 export const VORMERK_FRIST_MS = 10 * 60 * 1000;
+/** A1: Verwürfe, die noch nicht im Buch stehen. @type {Set<string>} */
+const verwurfImSpeicher = new Set();
 
-/** Offene (nicht verworfene) Vormerkungen. @returns {Array<{teil: string, neu: string[], am: string}>} */
-function vormerkeOffen(b) {
+/** Verwürfe außerhalb des Buchs (Speicher und Nachtrag in der Ablage). Ein Lesefehler zählt nur den Speicher. */
+async function verwurfNachtrag(store) {
+  const aus = new Set(verwurfImSpeicher);
+  try {
+    const n = await store.get(KONTOBUCH_VERWURF, { type: "json" });
+    if (Array.isArray(n)) for (const k of n) if (HEX64.test(String(k))) aus.add(String(k));
+  } catch { /* der Speicher hält sie */ }
+  return aus;
+}
+
+/**
+ * Offene (nicht verworfene) Vormerkungen eines Abschnitts.
+ * @returns {Promise<Array<{teil: string, neu: string[], am: string}>>}
+ */
+async function vormerkeOffen(store, b, abschnitt) {
   const v = istMap(b[VORGEMERKT]) ? b[VORGEMERKT] : {};
+  if (!Object.keys(v).length) return [];
   const weg = istMap(b[VERWORFEN]) ? b[VERWORFEN] : {};
-  return Object.entries(v).filter(([k, e]) => !Object.hasOwn(weg, k) && istMap(e) && HEX64.test(String(e.teil))
-    && Number.isFinite(Date.parse(String(e.am))))
+  const nachtrag = await verwurfNachtrag(store);
+  if (nachtrag.size) verwurfNachholen(store).catch(() => {});
+  return Object.entries(v).filter(([k, e]) => !Object.hasOwn(weg, k) && !nachtrag.has(k) && istMap(e)
+    && (e.abschnitt || ABGELOEST) === abschnitt && HEX64.test(String(e.teil)) && Number.isFinite(Date.parse(String(e.am))))
     .map(([, e]) => ({ teil: e.teil, neu: Array.isArray(e.neu) ? e.neu.filter((x) => HEX64.test(String(x))) : [], am: e.am }));
+}
+
+const vormerkSchluessel = (marke, i) => (i ? createHash("sha256").update(`${marke}|${i}`).digest("hex") : marke);
+
+/** Vormerken fertiger Kennungen in einem Abschnitt. Wirft nie; Marke oder null. */
+async function kennungenVormerken(store, abschnitt, alt, neu, grund) {
+  if (!alt.length) return null;
+  const marke = randomBytes(32).toString("hex");
+  const am = new Date().toISOString();
+  try {
+    await fortschreiben(store, (b) => {
+      if (!istMap(b[VORGEMERKT])) b[VORGEMERKT] = {};
+      alt.forEach((h, i) => {
+        b[VORGEMERKT][vormerkSchluessel(marke, i)] = { am, grund: String(grund).slice(0, 40), teil: h, neu: [...neu],
+          ...(abschnitt === ABGELOEST ? {} : { abschnitt }) };
+      });
+      return true;
+    });
+    return marke;
+  } catch { return null; }
 }
 
 /**
@@ -912,29 +994,42 @@ function vormerkeOffen(b) {
  * @param {any} store @param {string[]} teile @param {string[]} neu  Teile des neuen Zustands @param {string} grund
  * @returns {Promise<string|null>} Marke für vormerkVerwerfen
  */
-export async function abloesungVormerken(store, teile, neu, grund) {
-  if (!teile.length) return null;
-  const marke = randomBytes(32).toString("hex");
-  const am = new Date().toISOString();
-  try {
-    await fortschreiben(store, (b) => {
-      if (!istMap(b[VORGEMERKT])) b[VORGEMERKT] = {};
-      teile.forEach((t, i) => {
-        b[VORGEMERKT][i ? createHash("sha256").update(`${marke}|${i}`).digest("hex") : marke] =
-          { am, grund: String(grund).slice(0, 40), teil: abloeseKennung(t), neu: neu.map((x) => abloeseKennung(x)) };
-      });
-      return true;
-    });
-    return marke;
-  } catch { return null; }
+export function abloesungVormerken(store, teile, neu, grund) {
+  return kennungenVormerken(store, ABGELOEST, teile.map((t) => abloeseKennung(t)), neu.map((x) => abloeseKennung(x)), grund);
 }
 
-/** Die Ablage wurde NICHT geschrieben: Vormerkung verwerfen. Wirft nie (scheitert es, greift die Frist). */
+/**
+ * BE-1 (Review W13): Passwortwechsel zweiphasig — der alte Prüfwert wird VOR dem Schreiben der Ablage vorgemerkt.
+ * @param {any} store @param {string} accountId @param {string} alterPruefwert @param {string|null} neuerPruefwert
+ * @returns {Promise<string|null>}
+ */
+export function passwortAbloesungVormerken(store, accountId, alterPruefwert, neuerPruefwert) {
+  return kennungenVormerken(store, PASSWOERTER, [passwortKennung(accountId, alterPruefwert)],
+    typeof neuerPruefwert === "string" && neuerPruefwert ? [passwortKennung(accountId, neuerPruefwert)] : [], "passwort-abgeloest");
+}
+
+/** Die Ablage wurde NICHT geschrieben: Vormerkung verwerfen. Wirft nie (A1: scheitert es, Speicher und Nachtrag). */
 export async function vormerkVerwerfen(store, marke, zahl) {
   if (!marke) return;
-  const keys = Array.from({ length: Math.max(1, zahl) }, (_, i) => (i ? createHash("sha256").update(`${marke}|${i}`).digest("hex") : marke));
+  const keys = Array.from({ length: Math.max(1, zahl) }, (_, i) => vormerkSchluessel(marke, i));
   try { await fortschreiben(store, (b) => abschnittEintragen(b, VERWORFEN, keys, "ablage-gescheitert", undefined, true) > 0); }
-  catch { /* Frist */ }
+  catch {
+    for (const k of keys) verwurfImSpeicher.add(k);
+    lage.nachtrag = true;
+    try {
+      const alt = await store.get(KONTOBUCH_VERWURF, { type: "json" }).catch(() => null);
+      await store.setJSON(KONTOBUCH_VERWURF, [...new Set([...(Array.isArray(alt) ? alt : []), ...keys])]);
+    } catch { /* der Speicher hält ihn */ }
+  }
+}
+
+/** A1: offene Verwürfe ins Buch nachholen (bei jeder Prüfung mit Vormerkungen). */
+async function verwurfNachholen(store) {
+  const offen = [...(await verwurfNachtrag(store))];
+  if (!offen.length) return;
+  await fortschreiben(store, (b) => abschnittEintragen(b, VERWORFEN, offen, "ablage-gescheitert", undefined, true) > 0);
+  for (const k of offen) verwurfImSpeicher.delete(k);
+  await store.delete(KONTOBUCH_VERWURF).catch(() => {});
 }
 
 /**
@@ -1001,4 +1096,5 @@ export function passwortZahlen(b, n) {
 export function kontowiderrufbuchVergessen() {
   zwischen = null; lage.unklar = false; lage.nachtrag = false; imSpeicher.konten.clear(); imSpeicher.mitglieder.clear();
   for (const x of ABSCHNITTE) imSpeicher[x].clear();
+  verwurfImSpeicher.clear();
 }

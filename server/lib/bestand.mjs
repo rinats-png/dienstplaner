@@ -32,6 +32,7 @@
    sich beide nicht, wird zusammengeführt.
    ========================================================================== */
 
+import { erfassungAn, loeschungenAusSchreiben, loeschungenVermerken } from "./loeschbuch.mjs";
 import { zerlegen, zusammensetzen, abdruck, kernAbdruck, abdruckNormal, monatVon, MONATSFELDER,
   kernSchluessel, scherbenSchluessel, scherbenKennungen, gleicheEintraege } from "./scherben.mjs";
 import { ketteAn } from "./kette.mjs";
@@ -582,13 +583,23 @@ export function bestandSchreiben(store, raum, neuerBestandRoh, opt = {}) {
      eine solche gesperrte Arbeit bestandSchreiben nie nebeneinander
      aufrufen (Promise.all), sondern nur nacheinander: Der Wiedereintritt
      lässt beide sofort durch, und sie liefen gegeneinander. */
-  return unterRaumsperre(raum, () => bestandSchreibenGesperrt(store, raum, neuerBestandRoh, opt));
+  return unterRaumsperre(raum, async () => {
+    /** @type {{alt: any}} */ const merk = { alt: null };
+    const r = await bestandSchreibenGesperrt(store, raum, neuerBestandRoh, opt, merk);
+    /* S-4 (loeschbuch.mjs): Was dieser Schreibvorgang dokumentiert löscht (Person neu anonym, Löschlauf), steht danach
+       im Löschbuch — für JEDEN Schreibweg, NACH der Ablage (wirkt sofort; ein gescheitertes Buch wird nachgetragen). */
+    if (r && r.ok && merk.alt && erfassungAn()) {
+      const liste = loeschungenAusSchreiben(merk.alt, neuerBestandRoh).map((e) => ({ ...e, raum }));
+      if (liste.length) await loeschungenVermerken(store, liste);
+    }
+    return r;
+  });
 }
 
 /** Der eigentliche Schreibvorgang — nur unter der Sperre des Raums aufrufen. */
 async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   erwarteterStand = null, durch = "unbekannt", neueEpoche: epocheWechseln = false, gelesen = null,
-} = {}) {
+} = {}, merk = { alt: null }) {
   /* WP-48.6: Abdrücke unveränderter Scherben aus dem strengen Lesen des Aufrufers (bestandLesenStreng mit
      segmente: true, unter derselben Sperre) — siehe „Abdrücke aus dem Lesen“. Ohne: alles gerechnet wie bisher. */
   const info = gelesen && typeof gelesen === "object" ? GELESEN.get(gelesen) || null : null;
@@ -630,11 +641,13 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
      Bewusst frisch aus der Ablage gelesen, nie aus dem `gelesen` des Aufrufers (den er verändert haben könnte). */
   if (kernMeta && neuerBestand && Array.isArray(neuerBestand.mandanten)) {
     const kernAlt = await streng("Kern", () => store.get(kernSchluessel(raum), { type: "json" }));
+    merk.alt = kernAlt;
     neuerBestand = wirkungsbeginnFestschreiben(kernAlt, neuerBestand);
   } else {
     /* L-16 (W10): Ohne Kern kann ein unzerlegter Altbestand (bestand:<raum>) liegen — er ist dann der gespeicherte Stand.
        Nur ein wirklich leerer Raum (Rücksicherung, erstes Anlegen) behält einen gültigen mitgebrachten Wert. */
     const altbestand = await streng("Altbestand", () => store.get(ALT(raum), { type: "json" }));
+    merk.alt = altbestand;
     neuerBestand = wirkungsbeginnFestschreiben(altbestand || null, neuerBestand);
   }
   let zNeu = zerlegen(neuerBestand);

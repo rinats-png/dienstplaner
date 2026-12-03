@@ -55,6 +55,10 @@ services:
       # eingerichtet ist — dann auch den Mount unten.
       # CENTRIC_SICHERUNG_STATUS: /sicherung-status/letzte-erfolgreiche.json
       # BE-3: Sicherung der Widerrufbücher (stündlicher Job, gleicher Mount):
+      # PFLICHT, sobald CENTRIC_ABLOESEBUCH=true (Review W13 B1): ohne diese Variable
+      # und den Mount unten ist die Rücksprungprüfung des Zustands aus — das
+      # Ablösebuch antwortet dann 503 und /gesund meldet einen Fehler
+      # (BEREITSTELLUNG.md, „Ablösebuch einschalten“).
       # CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: /sicherung-status/widerrufbuch-status.json
 
     networks:
@@ -63,7 +67,7 @@ services:
     volumes:
       - ./data:/data                          # persistent, überlebt Neuerstellung
       - ./zustand:/zustand                    # Schlüsselepoche, NICHT in Sicherung/restic
-      # - /home/admin/sicherung:/sicherung-status:ro   # WP-05, nur lesen (STATUS_VERZEICHNIS)
+      # - /home/admin/sicherung:/sicherung-status:ro   # WP-05, nur lesen (STATUS_VERZEICHNIS); Pflicht bei CENTRIC_ABLOESEBUCH=true
 
     # --- Härtung ---
     user: "1000:1000"                         # = admin auf dem Host, = node im Image

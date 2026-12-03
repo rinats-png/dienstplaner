@@ -187,3 +187,24 @@ ungewöhnliche Lesezugriffe, fremde Änderungen an Rollen.
   widerrufbuch-vereinen --zustand <Ordner> --kopie <Kopie>` (BEREITSTELLUNG.md §5.4), starten, `/gesund` prüfen.
 - **Pflicht:** `zustand/` nie aus einer Handkopie zurückspielen; nach jeder Arbeit daran `widerrufbuch-vereinen`
   (BETRIEBSHANDBUCH.md §5.2).
+- **Weitere Befunde mit `CENTRIC_ABLOESEBUCH=true` (Review W13 B1/B2):** `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS fehlt`,
+  `keine Kopie der letzten Buchsicherung` oder `Kopie … nicht prüfbar` führen ebenfalls zu 503 des Ablösebuchs und
+  einem Fehler in `/gesund`. Abhilfe: Variable und Mount `/sicherung-status` setzen (BEREITSTELLUNG.md), den Job
+  `widerrufbuch-sicherung.sh` einmal laufen lassen, neu erzeugen. Ein Rücksprung NUR des Zustands wird zusätzlich über
+  den Höchststand in der Ablage (`widerrufbuch:hoechststand`) erkannt.
+- **Platte voll (A1):** Scheitert beim Anmelden, Faktor- oder Passwortwechsel das Schreiben der Ablage, wird die
+  Vormerkung im Buch verworfen. Ist auch das Buch nicht schreibbar, hält der Server den Verwurf im Speicher und als
+  Nachtrag (`kontowiderrufbuch:verwurf`) und trägt ihn nach, sobald wieder Platz ist — niemand wird ausgesperrt.
+  Platz schaffen, dann NICHT neu starten, bevor `/gesund` keinen Nachtrag mehr meldet (ein Neustart verliert nur den
+  Speicher, der Nachtrag in der Ablage bleibt, sofern er geschrieben werden konnte).
+  **Restfall Platte voll + Neustart:** Konnte weder das Buch noch der Nachtrag geschrieben werden und startet der
+  Server neu, ist der Verwurf verloren; die Vormerkung gilt nach 10 Minuten als Ablösung. Folge: Das Konto, dessen
+  Faktor- oder Passwortwechsel scheiterte, kann sich mit dem ALTEN Faktor bzw. Passwort nicht mehr anmelden (der neue
+  wurde nie gespeichert). Abhilfe: Passwort über „Passwort vergessen“ neu setzen bzw. den zweiten Faktor über den
+  Wiederherstellungscode oder den Verlustweg neu einrichten. Kein Sicherheitsverlust (fail-closed), nur Aufwand.
+- **Alarm (W13):** Die Überwachung muss auf die Stufe `widerrufbuchsicherung: kritisch` greifen, nicht nur auf den
+  HTTP-Status — `/gesund` bleibt dabei 200 (Neustart/R0 hilft nicht). Der interne Alarm (BETRIEB-UEBERWACHUNG.md §3)
+  meldet die Stufe „kritisch“ mit dem Namen der Prüfung; der externe Check braucht dafür das Schlüsselwort
+  `"status":"ok"` (§4). Ein einzelner kurzer Befund während des stündlichen Jobs ist ausgeschlossen: Der Job ersetzt
+  die Kopie je Datei atomar, und der Server liest eine fehlende Kopie nach 1 s erneut, ohne den Fehlbefund
+  zwischenzuspeichern (L-1).
