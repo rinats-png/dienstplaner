@@ -1,11 +1,11 @@
 /* ==========================================================================
    SONDE DER DUNKLEN P18-WEGE (Routen-Inventar, W8 2026-12-03)
 
-   POST /api/plan-entwurf (P18-7) und POST /api/plan-veroeffentlichen (P18-3/4)
-   hängen in server/funktionen/daten.mjs an der Konstante ENTWURFSMODELL_AN
+   POST /api/plan-entwurf (P18-7), POST /api/plan-veroeffentlichen (P18-3/4) und
+   POST /api/plan-sofort (P18-8a/8b, W7 55a6d015) hängen in server/funktionen/daten.mjs an der Konstante ENTWURFSMODELL_AN
    (server/lib/entwurfsmodell.mjs, Muster PLANER_AN). Diese Sonde belegt:
 
-   1. Aus (Auslieferungsstand, Konstante false): Beide Wege antworten über den
+   1. Aus (Auslieferungsstand, Konstante false): Alle drei Wege antworten über den
       echten Handler genau wie ein unbekannter Weg (Status und Rumpf), für jede
       Rolle und jede Methode; der gespeicherte Stand bleibt unverändert.
    2. An (Schalterparameter der Aktion, wie in den P18-Prüfungen): welche Rollen
@@ -21,17 +21,26 @@
                                Schreibumfang: Leitung, Planung); nie Altrolle
                                „kunde“, Schichtverantwortung, Beschäftigte,
                                Betriebsrat, Demo, Sicherungsschlüssel, Intelligence.
+        plan-sofort:           dieselbe Rechteprüfung wie plan-entwurf (umfangDer);
+                               dazu die Bereichsregel der Schichtverantwortung (nur
+                               Personen ihrer Einheit am Tag und sie selbst) und am
+                               Weg immer eine frische Sitzung — beides prüft
+                               entwuerfe-p18-8a-sofort.test.js, hier nur die Bindung
+                               im Quelltext.
    Die fachlichen Absagen mit Betrieb prüfen entwuerfe-p18-4-schreiben.test.js
-   und entwuerfe-p18-7-entwurf-schreiben.test.js.
+   , entwuerfe-p18-7-entwurf-schreiben.test.js
+   und entwuerfe-p18-8a-sofort.test.js.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { readFileSync } from "node:fs";
 
+const WURZEL = path.resolve(import.meta.dirname, "..");
 const WIRT = "127.0.0.1:3000";
-const WEGE = ["/api/plan-entwurf", "/api/plan-veroeffentlichen"];
-let wurzel, laden, daten, B, sitzungAnlegen, EM, entwurfSchreibenAktion, veroeffentlichenAktion;
+const WEGE = ["/api/plan-entwurf", "/api/plan-veroeffentlichen", "/api/plan-sofort"];
+let wurzel, laden, daten, B, sitzungAnlegen, EM, entwurfSchreibenAktion, veroeffentlichenAktion, sofortAktion;
 
 let nr = 0;
 async function anfrage(pfad, { methode = "POST", rumpf, token } = {}) {
@@ -77,6 +86,7 @@ beforeAll(async () => {
   EM = await import("../server/lib/entwurfsmodell.mjs");
   ({ entwurfSchreibenAktion } = await import("../server/lib/plan-entwurf.mjs"));
   ({ veroeffentlichenAktion } = await import("../server/lib/plan-veroeffentlichen.mjs"));
+  ({ sofortAktion } = await import("../server/lib/plan-sofort.mjs"));
 }, 60000);
 afterAll(async () => {
   vi.useRealTimers();
@@ -166,8 +176,28 @@ describe("An (Schalterparameter): welche Rechte die Wege verlangen", () => {
     });
   });
 
-  it("ohne Schalterparameter (Konstante false): beide Aktionen sagen entwurfsmodell-aus, ohne zu lesen", async () => {
-    for (const aktion of [entwurfSchreibenAktion, veroeffentlichenAktion]) {
+  it("plan-sofort: dieselben Rollen wie plan-entwurf (Planbearbeitung inkl. Schichtverantwortung), vor jedem Lesen", async () => {
+    const ist = {}, entwurf = {};
+    for (const [name, s] of Object.entries(FAELLE)) {
+      ist[name] = await ergebnis(sofortAktion, s);
+      entwurf[name] = await ergebnis(entwurfSchreibenAktion, s);
+    }
+    expect(ist).toEqual(entwurf);
+    expect(ist.subplaner).toBe("zugelassen");
+    expect(ist.mitarbeiter).toBe("keine-berechtigung");
+  });
+
+  it("plan-sofort im Quelltext: frische Sitzung vor Bremse und Aktion, Rechte aus plan-entwurf, Bereichsregel", () => {
+    const d = readFileSync(path.join(WURZEL, "server/funktionen/daten.mjs"), "utf8");
+    expect(d).toMatch(/if \(ENTWURFSMODELL_AN === true && pfad === "plan-sofort" && req\.method === "POST"\) \{\s*if \(!frisch\(s\)\) return neuAnmelden\(\);/);
+    const q = readFileSync(path.join(WURZEL, "server/lib/plan-sofort.mjs"), "utf8");
+    expect(q).toMatch(/import \{ umfangDer, aktivePerson \} from "\.\/plan-entwurf\.mjs";/);
+    expect(q).toContain('if (!umfangDer(sitzung)) return ab(nein("keine-berechtigung"));');
+    expect(q).toContain("if (umfang === SCHREIBEN_EINHEIT && z.person !== ich.id && !(eigene && einheitAm(p, z.tag) === eigene))");
+  });
+
+  it("ohne Schalterparameter (Konstante false): alle drei Aktionen sagen entwurfsmodell-aus, ohne zu lesen", async () => {
+    for (const aktion of [entwurfSchreibenAktion, veroeffentlichenAktion, sofortAktion]) {
       const e = await aktion({ store: falle, sitzung: FAELLE.leitung, rumpf: {}, jetzt: JETZT });
       expect(e.daten.code).toBe("entwurfsmodell-aus");
     }
