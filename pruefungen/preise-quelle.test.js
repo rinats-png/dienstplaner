@@ -206,12 +206,12 @@ describe("Ableitung für die Website (W4)", () => {
     const t = JSON.stringify(websitePreise());
     expect(t).not.toMatch(/apiBudget|"gilt"|hoechstKunden/);
   });
-  it("Vorgabe = FREIGABE_STAND: heutige Live-Tarife „freigegeben“ (als Preis, nicht buchbar), Intelligence/Credits „geplant“, Pakete nach paketZustand (Koordinator 03.12.)", () => {
-    expect(FREIGABE_STAND).toEqual({ grundtarife: "freigegeben", intelligence: "geplant", creditZusatzpaket: "geplant" });
+  it("Vorgabe = FREIGABE_STAND: Grundtarife „technisch verfügbar“ bis zur Rechtsprüfung (Stufenhinweis, kein alsPreis), Intelligence/Credits „geplant“, Pakete nach paketZustand (Koordinator 03.12.)", () => {
+    expect(FREIGABE_STAND).toEqual({ grundtarife: "technisch verfügbar", intelligence: "geplant", creditZusatzpaket: "geplant" });
     expect(Object.isFrozen(FREIGABE_STAND)).toBe(true);
     const w = websitePreise();
     for (const k of ["tarife", "zusatzPlaner", "standortStaffel", "rabatte", "einrichtung", "testbetrieb", "individuellAb"])
-      expect(w[k], k).toMatchObject({ stufe: "freigegeben", alsPreis: true });
+      expect(w[k], k).toMatchObject({ stufe: "technisch verfügbar", alsPreis: false, hinweis: expect.stringMatching(/nicht buchbar/) });
     expect(w.tarife.liste.map((t) => t.grund)).toEqual([69, 159, 299]);
     expect(w.intelligence).toMatchObject({ stufe: "geplant", alsPreis: false });
     expect(w.creditZusatzpaket).toMatchObject({ stufe: "geplant", alsPreis: false });

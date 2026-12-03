@@ -40,7 +40,7 @@ import { PAKET_MERKMALE, PAKET_FREIGABEN, PAKET_ZUSTAENDE, merkmalNutzbar, merkm
   from "../server/lib/paketstand.mjs";
 
 import { PAKETE_ROH, PAKETE, paketVon, mitModulstand, inVorbereitungModule } from "../server/lib/paketliste.mjs";
-import { preisversion, AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
+import { preisversion, AKTUELLE_PREISVERSION, websitePreise, FREIGABE_STAND } from "../server/lib/preise.mjs";
 import { paketZeilen, tarifLeistungen, leistungsZeile } from "../server/lib/leistungen.mjs";
 export { PAKETE, paketVon, inVorbereitungModule };
 
@@ -85,6 +85,14 @@ export const stufenFuer = (versionId = AKTUELLE_PREISVERSION) => preisversion(ve
 
 /** Angebot und Rechner: die aktuelle Preisversion. */
 export const STUFEN = stufenFuer(AKTUELLE_PREISVERSION);
+
+/** Stufenhinweis des öffentlichen App-Rechners (W14 M-2, Koordinator 03.12.): dieselbe Ableitung und dieselbe zentrale
+ *  Konstante wie die Website (websitePreise, FREIGABE_STAND) — beide öffentlichen Anzeigen sehen gleich aus. null, sobald
+ *  die Grundtarife als Preis gelten (alsPreis). */
+export const oeffentlicherPreishinweis = (freigabe = FREIGABE_STAND) => {
+  const t = websitePreise(freigabe).tarife;
+  return t.alsPreis ? null : t.hinweis;
+};
 
 export const stufeVon = (id) => STUFEN.find((s) => s.id === id) || STUFEN[0];
 

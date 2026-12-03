@@ -9,9 +9,9 @@
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { AKTUELLE_PREISVERSION, ALTE_PREISVERSION, preisversion, websitePreise } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, ALTE_PREISVERSION, preisversion, websitePreise, FREIGABE_STAND } from "../server/lib/preise.mjs";
 import { STUFEN, stufenFuer, ZUSATZ_PLANER, KONTAKT_AB_PLANER, KONTAKT_AB_ZUSCHLAGSSTANDORTE, paketkosten, preisFuer, stufeVon,
-  branchenpaketeZeile, leistungenAnzeige } from "../src/stufen.js";
+  branchenpaketeZeile, leistungenAnzeige, oeffentlicherPreishinweis } from "../src/stufen.js";
 import { STANDORT_BAENDER } from "../src/standorte.js";
 import { PAKETE_ROH } from "../server/lib/paketliste.mjs";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
@@ -161,8 +161,8 @@ describe("Betreiberkonsole: Tarife nur lesbar, Migrationshinweis; Testbetrieb 30
     expect(w.tarife.liste.map((t) => [t.id, t.grund])).toEqual(STUFEN.map((s) => [s.id, s.grund]));
     expect(w.zusatzPlaner.preis).toBe(ZUSATZ_PLANER);
     expect(w.pakete.liste.map((p) => [p.id, p.preis])).toEqual(PAKETE_ROH.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis]));
-    expect(w.tarife.alsPreis).toBe(true);   // FREIGABE_STAND: heutige Live-Tarife freigegeben (Koordinator 03.12.)
-    expect(websitePreise({}).tarife.alsPreis).toBe(false);
+    expect(w.tarife.alsPreis).toBe(false);   // FREIGABE_STAND: „technisch verfügbar“ bis zur Rechtsprüfung (Koordinator 03.12.)
+    expect(websitePreise({ ...FREIGABE_STAND, grundtarife: "freigegeben" }).tarife.alsPreis).toBe(true);
   });
 });
 
@@ -188,5 +188,21 @@ describe("Kundenverwaltung: Vertragsversion nur lesend (Koordinator 03.12.)", ()
     expect(x).toContain(`Preisversion ${AKTUELLE_PREISVERSION}`);
     expect(x).not.toContain("vereinbart");
     expect(lies("src/ansichten/betreiberdetail.jsx")).not.toMatch(/setzeMandantFeld\([^)]*preisversion/);
+  });
+});
+
+describe("W14 M-2: öffentlicher App-Rechner und Website aus derselben Freigabe-Konstante", () => {
+  it("Stufenhinweis = Hinweis der Website-Ableitung; entfällt erst mit alsPreis", () => {
+    expect(oeffentlicherPreishinweis()).toBe(websitePreise().tarife.hinweis);
+    expect(oeffentlicherPreishinweis()).toMatch(/nicht buchbar/);
+    expect(oeffentlicherPreishinweis({ ...FREIGABE_STAND, grundtarife: "freigegeben" })).toBeNull();
+    expect(oeffentlicherPreishinweis({ ...FREIGABE_STAND, grundtarife: "geplant" })).toBe(websitePreise({ grundtarife: "geplant" }).tarife.hinweis);
+  });
+  it("der Rechner zeigt dieselben Beträge wie die Ableitung und den Hinweis im Kasten „Dein Preis“", () => {
+    expect(STUFEN.map((s) => s.grund)).toEqual(websitePreise().tarife.liste.map((t) => t.grund));
+    const src = lies("src/main.jsx");
+    const i = src.indexOf("Dein Preis</div>");
+    expect(i).toBeGreaterThan(0);
+    expect(src.slice(i, i + 400)).toContain("{oeffentlicherPreishinweis() && <p><strong>{oeffentlicherPreishinweis()}</strong></p>}");
   });
 });

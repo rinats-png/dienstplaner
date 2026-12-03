@@ -290,13 +290,15 @@ const mitStufe = (stufe, inhalt) => ({ stufe, alsPreis: ALS_PREIS.includes(stufe
 const stufeOder = (x) => (PREISSTUFEN.includes(x) ? x : "geplant");
 
 /**
- * Heutiger Freigabestand der Website-Blöcke — die eine zentrale Konstante (Koordinator 03.12.2026): Die Grundtarife der
- * aktuellen Version sind die heutigen Live-Tarife (neue Verträge, Rechner, Mandantenanlage rechnen damit) und gelten als
- * „freigegeben“ — als Preis angezeigt, aber ohne Buchungs- oder Zahlungsweg (nicht „buchbar“). Intelligence und das
- * Credit-Zusatzpaket sind „geplant“ (W14 Info). Branchenpakete: Stufe aus paketZustand (server/lib/paketstand.mjs).
- * Eine Änderung hier ist eine Betreiberentscheidung.
+ * Heutiger Freigabestand der öffentlichen Preisanzeigen (Website und App-Rechner) — die eine zentrale Konstante
+ * (Koordinator 03.12.2026): Die Preise der Version 2026-12-03 sind umgesetzt, aber noch nicht rechtlich freigegeben
+ * (Vertrag und AGB in der Rechtsprüfung) — „technisch verfügbar“, also mit Stufenhinweis und alsPreis false; das gilt für
+ * Grundtarife, Zusatzplaner, Standortstaffel, Rabatte, Einrichtung und Testbetrieb. Intelligence und das Credit-
+ * Zusatzpaket sind „geplant“ (W14 Info). Branchenpakete: Stufe aus paketZustand (server/lib/paketstand.mjs).
+ * „freigegeben“ setzt erst der Betreiber nach der Rechtsprüfung — diese eine Zeile. Bestandskunden rechnen davon
+ * unabhängig mit ihrer Vertragsversion.
  */
-export const FREIGABE_STAND = Object.freeze({ grundtarife: "freigegeben", intelligence: "geplant", creditZusatzpaket: "geplant" });
+export const FREIGABE_STAND = Object.freeze({ grundtarife: "technisch verfügbar", intelligence: "geplant", creditZusatzpaket: "geplant" });
 
 /**
  * Ableitung für die Website (W4): nur Daten, JSON-fest, aus der aktuellen Version; jeder Block trägt seine Stufe (W14 L-3),

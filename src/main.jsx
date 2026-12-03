@@ -10,7 +10,8 @@ import Startbild from "./startbild.jsx";
 import { ANWENDUNG_URL } from "./kontakt.js";
 import Ringregler from "./ringregler.jsx";
 import { Icon } from "./gestalt/icons.jsx";
-import { STUFEN, paketeAngebot, buchbareAuswahl, preisFuer, passendeStufe, branchenpaketeHinweis, leistungenAnzeige } from "./stufen.js";
+import { STUFEN, paketeAngebot, buchbareAuswahl, preisFuer, passendeStufe, branchenpaketeHinweis, leistungenAnzeige,
+  oeffentlicherPreishinweis } from "./stufen.js";
 import { STANDORT_BAENDER } from "./standorte.js";
 import { ZweifaktorFeld, ZugangZweifaktor, anmeldeFaktorLage } from "./betreiber-2fa.jsx";
 import { CODEFELD } from "./lib/eingabefelder.js";
@@ -189,6 +190,8 @@ function Preise({ onZurueck, onStarten }) {
         <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: ".09em",
           textTransform: "uppercase", color: C.accent, marginBottom: 20 }}>
           Dein Preis</div>
+        {/* Freigabestand (W14 M-2): derselbe Stufenhinweis wie auf der Website, aus FREIGABE_STAND. */}
+        {oeffentlicherPreishinweis() && <p><strong>{oeffentlicherPreishinweis()}</strong></p>}
 
         {/* Drei Ringe statt Schieber und Zahlenfelder — dieselbe Darstellung
             wie im Preisrechner der Website. Ein Ring zeigt Wert und Skala in
