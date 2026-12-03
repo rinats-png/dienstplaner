@@ -315,11 +315,26 @@ async function pruefenAlle(g, jetzt) {
     /* BE-3 (widerrufbuchsicherung.mjs): Sicherung der Bücher gescheitert, veraltet oder Rücksprung erkannt — Warnung,
        nie eine Sperre (fail-closed bleibt Sache der Bücher selbst). */
     widerrufbuchsicherung: await widerrufbuchSicherungPruefen({ jetzt }).catch(() => ({ stufe: "warnung", text: "nicht prüfbar" })),
+    /* W13 Info: NODE_ENV=development/test auf einer produktiven Ablage (Anker des Konto-Widerrufbuchs vorhanden) —
+       Ablösebuch und Schlüsselepoche wären nicht gebunden. Warnung, nie eine Sperre. */
+    umgebung: await umgebungPruefen().catch(() => ({ stufe: "ok", text: "nicht prüfbar" })),
   };
   const stufe = Object.values(pruefungen).reduce((a, p) => schlimmer(a, p.stufe), "ok");
   const ergebnis = { stufe, pruefungen, zeit: new Date(jetzt).toISOString() };
   letzte = { zeit: jetzt, ergebnis };
   return ergebnis;
+}
+
+/** W13 Info: Entwicklungsumgebung auf produktiver Ablage? */
+export async function umgebungPruefen(env = process.env) {
+  const { ENTWICKLUNGSUMGEBUNGEN } = await import("./umgebung.mjs");
+  const ne = String(env.NODE_ENV || "").trim().toLowerCase();
+  if (!ENTWICKLUNGSUMGEBUNGEN.includes(ne)) return { stufe: "ok" };
+  const { getStore } = await import("./ablage.mjs");
+  const { KONTOBUCH_ANKER } = await import("./kontowiderrufbuch.mjs");
+  const a = await getStore({ name: "centric", consistency: "strong" }).get(KONTOBUCH_ANKER, { type: "json" }).catch(() => null);
+  return a ? { stufe: "warnung", text: `NODE_ENV=${ne} auf einer produktiven Ablage — Ablösebuch und Schlüsselepoche nicht gebunden` }
+    : { stufe: "ok" };
 }
 
 /** Nur für Prüfungen. */

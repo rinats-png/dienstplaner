@@ -155,6 +155,12 @@ export default async (req) => {
     const p = await zweifaktorPruefen(s0, wer.zweifaktorId,
       { code: zfCode || undefined, nachweis: zfNachweis || undefined, nachweisErlaubt: !nurCode });
     if (!p.ok) {
+      /* W13 Low: Ablösebuch nicht prüfbar („buch“) oder Pfeffer fehlt („pfeffer“): nicht „falsch“, sondern 503 —
+         nichts ist entschieden, und der Faktor des Verwalters ist nicht schuld. */
+      if (p.grund === "buch" || p.grund === "pfeffer") {
+        await protokoll("zweifaktor", k, "fehler", `nicht prüfbar (${p.grund}) · ${wer.name}`);
+        return antwort({ fehler: "Der zweite Faktor lässt sich gerade nicht prüfen. Bitte später erneut versuchen." }, 503);
+      }
       await new Promise((r) => setTimeout(r, 400));
       await protokoll("zweifaktor", k, "abgewiesen", `${p.grund} · ${wer.name}`);
       return antwort({ fehler: p.grund === "wiederholt"
@@ -214,7 +220,7 @@ export default async (req) => {
       const erg = await zweifaktorBestaetigen(s0, id, zfCode);
       if (erg.fehler === "pfeffer") return antwort({ fehler: "Das Geheimnis lässt sich nicht "
         + "entschlüsseln (CENTRIC_PFEFFER fehlt oder wurde geändert). Neu beginnen." }, 503);
-      if (erg.fehler === "epoche") return antwort({ fehler: "Der zweite Faktor lässt sich gerade nicht prüfen. "
+      if (erg.fehler === "epoche" || erg.fehler === "buch") return antwort({ fehler: "Der zweite Faktor lässt sich gerade nicht prüfen. "
         + "Bitte später erneut versuchen." }, 503);
       if (erg.fehler) {
         await new Promise((r) => setTimeout(r, 400));
@@ -253,7 +259,7 @@ export default async (req) => {
         return antwort({ fehler: "Der zweite Faktor lässt sich gerade nicht prüfen. "
           + "Bitte später erneut versuchen." }, 503);
       }
-      if (!r.ok && (r.fehler === "pfeffer" || r.fehler === "epoche"))
+      if (!r.ok && (r.fehler === "pfeffer" || r.fehler === "epoche" || r.fehler === "buch"))   // W13 Low: Ablösebuch nicht prüfbar
         return antwort({ fehler: "Der zweite Faktor lässt sich gerade nicht prüfen. "
           + "Bitte später erneut versuchen." }, 503);
       if (!r.ok) {

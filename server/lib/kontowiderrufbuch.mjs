@@ -122,10 +122,27 @@
    Wiederherstellungscodes — für Konto-Faktoren UND Faktoren der Zugangscodes.
    Kennung: HMAC über die Stelle (Faktor-id, zufällige
    Einrichtungsgeneration, Satz), nie über ein Geheimnis. Schreiben und Prüfen
-   in zweifaktor.mjs (Ablösebuch). Nicht einsammelbar (die Ablage kennt den
-   abgelösten Faktor danach nicht mehr): Reihenfolge Ablage, dann Buch;
-   scheitert das Buch, Nachtrag wie oben. Prüfen: Buch nicht prüfbar → kein
-   Faktor gilt (fail-closed).
+   in zweifaktor.mjs (Ablösebuch). Auch verbrauchte EINRICHTUNGEN (ausstehende
+   Einrichtung, auch nach einem Verlustfall, und offene Gerätewechsel; Teil:
+   Prüfsumme des Chiffrats, Review W13 e): einmal bestätigt, aus einer
+   Sicherung nie noch einmal abschließbar.
+   Zweiphasig (Review W13 a), weil der abgelöste Faktor nicht einsammelbar
+   ist (die Ablage kennt ihn danach nicht mehr): VOR dem Schreiben der Ablage
+   eine Vormerkung (Abschnitt `vorgemerkt`: alter Teil, Teile des neuen
+   Zustands, Zeit), DANACH die Bestätigung in `abgeloest`. Eine Vormerkung gilt
+   als Ablösung, sobald die Ablage den neuen Zustand zeigt (dann nachgetragen)
+   oder VORMERK_FRIST_MS verstrichen ist. Scheitert das Schreiben der Ablage,
+   wird sie verworfen (Abschnitt `verworfen`, nur anhängen) — niemand wird
+   ausgesperrt. Scheitert die Bestätigung, Nachtrag wie oben.
+   Rücksprung des ZUSTANDS (Review W13 b): widerrufbuchsicherung.mjs vergleicht
+   beim Start und in /gesund mit der letzten Buchsicherung; fehlt etwas, ist
+   das Ablösebuch nicht prüfbar (zustandRuecksprungSetzen), bis
+   `widerrufbuch-vereinen` die Kopie zurückgeführt hat.
+   Prüfen: Buch nicht prüfbar → kein Faktor gilt (fail-closed, 503). Damit ist
+   K bei CENTRIC_ABLOESEBUCH=true ein EINZELNER AUSFALLPUNKT für JEDE Anmeldung
+   mit zweitem Faktor (Zugangscodes, Konten, Betreiber, Verwalter) — siehe
+   BETRIEBSHANDBUCH.md, Abschnitt Ablösebuch. Ausgeschaltet wird nur
+   geschrieben, nicht geprüft.
    ========================================================================== */
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -326,8 +343,8 @@ export function mitgliederEintragen(b, liste, grund, am = new Date().toISOString
  * BE-2 A1: Kennungen in einen Abschnitt (faktorpflicht, whverbraucht) eintragen — nur hinzufügen. Zahl der neuen.
  * @param {any} b @param {string} abschnitt @param {Iterable<string>} kennungen @param {string} grund @param {string} [am]
  */
-export function abschnittEintragen(b, abschnitt, kennungen, grund, am = new Date().toISOString()) {
-  if (!ABSCHNITTE.includes(abschnitt))
+export function abschnittEintragen(b, abschnitt, kennungen, grund, am = new Date().toISOString(), intern = false) {
+  if (!ABSCHNITTE.includes(abschnitt) && !(intern && abschnitt === "verworfen"))
     throw new KontoWiderrufbuchFehler("Unbekannter Abschnitt des Konto-Widerrufbuchs.");
   let neu = 0;
   for (const h of kennungen) {
@@ -843,9 +860,81 @@ export async function passwortAbloesungVermerken(store, accountId, alterPruefwer
  * nicht prüfbar ist (fehlt, beschädigt, gehört nicht zur Ablage) — fail-closed: der Aufrufer gewährt nichts.
  * @param {any} store @param {string[]} teile
  */
-export async function abgeloestImBuch(store, teile) {
+/** W13 (b): Einträge der letzten Buchsicherung, die im Zustand fehlen (widerrufbuchsicherung.mjs, Start und /gesund). */
+let zustandRuecksprung = 0;
+/** @param {number} n */
+export function zustandRuecksprungSetzen(n) { zustandRuecksprung = Number(n) > 0 ? Number(n) : 0; }
+/** Ist ein Rücksprung des Zustands erkannt und noch nicht vereinigt? */
+export const zustandRuecksprungErkannt = () => zustandRuecksprung > 0;
+
+export async function abgeloestImBuch(store, teile, { ms = Date.now() } = {}) {
+  /* W13 (b): Fehlt im Zustand, was die letzte Buchsicherung kennt, ist das Buch nicht prüfbar (fail-closed). */
+  if (zustandRuecksprung > 0) throw new KontoWiderrufbuchFehler("Rücksprung des Zustands erkannt (widerrufbuch-vereinen).");
   const b = await kontobuchGeprueft(store);
-  return teile.some((t) => imAbschnitt(b, ABGELOEST, abloeseKennung(t)));
+  const h = teile.map((t) => abloeseKennung(t));
+  if (h.some((x) => imAbschnitt(b, ABGELOEST, x))) return true;
+  /* W13 (a): vorgemerkt, nicht verworfen und die Frist verstrichen → abgelöst (Absturz zwischen Ablage und Buch). */
+  const vm = vormerkeOffen(b);
+  if (vm.some((v) => h.includes(v.teil) && ms - Date.parse(v.am) > VORMERK_FRIST_MS)) return true;
+  /* Zeigt die Ablage den NEUEN Faktor einer Vormerkung, gilt der alte als abgelöst — nachgetragen (ohne Wirkung auf
+     diese Prüfung: geprüft wird gerade der neue). */
+  const bestaetigt = vm.filter((v) => v.neu.some((x) => h.includes(x))).map((v) => v.teil);
+  if (bestaetigt.length)
+    fortschreiben(store, (bb) => abschnittEintragen(bb, ABGELOEST, bestaetigt, "vormerk-bestaetigt") > 0).catch(() => {});
+  return false;
+}
+
+/* --------------------------------------------------------------------------
+   W13 (a): zweiphasig — VOR dem Schreiben der Ablage vormerken, danach bestätigen (abloesungVermerken).
+   Eine Vormerkung trägt die Kennung des alten Teils (`teil`), die des neuen Zustands (`neu`, leer, wenn es keinen neuen
+   Faktor gibt) und den Zeitpunkt. Sie gilt als Ablösung, sobald die Ablage den neuen Zustand zeigt oder
+   VORMERK_FRIST_MS verstrichen ist. Scheitert das Schreiben der Ablage, wird sie verworfen (eigener Abschnitt, nur
+   anhängen — eine Vereinigung mit einer Sicherung belebt sie also nicht): Niemand wird ausgesperrt, weil die Ablage
+   nicht schreibbar war.
+   -------------------------------------------------------------------------- */
+export const VORGEMERKT = "vorgemerkt";
+export const VERWORFEN = "verworfen";
+/** Länger als jedes Schreiben der Ablage unter der Sperre eines Faktors, kurz gegen ein Zurückspielen. */
+export const VORMERK_FRIST_MS = 10 * 60 * 1000;
+
+/** Offene (nicht verworfene) Vormerkungen. @returns {Array<{teil: string, neu: string[], am: string}>} */
+function vormerkeOffen(b) {
+  const v = istMap(b[VORGEMERKT]) ? b[VORGEMERKT] : {};
+  const weg = istMap(b[VERWORFEN]) ? b[VERWORFEN] : {};
+  return Object.entries(v).filter(([k, e]) => !Object.hasOwn(weg, k) && istMap(e) && HEX64.test(String(e.teil))
+    && Number.isFinite(Date.parse(String(e.am))))
+    .map(([, e]) => ({ teil: e.teil, neu: Array.isArray(e.neu) ? e.neu.filter((x) => HEX64.test(String(x))) : [], am: e.am }));
+}
+
+/**
+ * Vormerken (unter der Sperre des Faktors, VOR dem Schreiben der Ablage). Wirft nie. Scheitert das Buch, gilt die
+ * Bestätigung danach wie bisher (mit Nachtrag); die Marke ist dann null.
+ * @param {any} store @param {string[]} teile @param {string[]} neu  Teile des neuen Zustands @param {string} grund
+ * @returns {Promise<string|null>} Marke für vormerkVerwerfen
+ */
+export async function abloesungVormerken(store, teile, neu, grund) {
+  if (!teile.length) return null;
+  const marke = randomBytes(32).toString("hex");
+  const am = new Date().toISOString();
+  try {
+    await fortschreiben(store, (b) => {
+      if (!istMap(b[VORGEMERKT])) b[VORGEMERKT] = {};
+      teile.forEach((t, i) => {
+        b[VORGEMERKT][i ? createHash("sha256").update(`${marke}|${i}`).digest("hex") : marke] =
+          { am, grund: String(grund).slice(0, 40), teil: abloeseKennung(t), neu: neu.map((x) => abloeseKennung(x)) };
+      });
+      return true;
+    });
+    return marke;
+  } catch { return null; }
+}
+
+/** Die Ablage wurde NICHT geschrieben: Vormerkung verwerfen. Wirft nie (scheitert es, greift die Frist). */
+export async function vormerkVerwerfen(store, marke, zahl) {
+  if (!marke) return;
+  const keys = Array.from({ length: Math.max(1, zahl) }, (_, i) => (i ? createHash("sha256").update(`${marke}|${i}`).digest("hex") : marke));
+  try { await fortschreiben(store, (b) => abschnittEintragen(b, VERWORFEN, keys, "ablage-gescheitert", undefined, true) > 0); }
+  catch { /* Frist */ }
 }
 
 /**

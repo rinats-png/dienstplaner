@@ -453,7 +453,7 @@ async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel
     } else {
       erg = await zweifaktorBestaetigen(store, id, code);
     }
-    if (erg.fehler === "pfeffer" || erg.fehler === "epoche") return { antwort: nichtPruefbar() };
+    if (erg.fehler === "pfeffer" || erg.fehler === "epoche" || erg.fehler === "buch") return { antwort: nichtPruefbar() };
     if (erg.fehler) {
       await new Promise((r) => setTimeout(r, 400));
       await protokoll("zweifaktor", k, "abgewiesen", `${E} · Bestätigung`);

@@ -45,7 +45,9 @@ import { ereignis } from "./server/lib/gesund-zaehler.mjs";
 import { voruebergehend } from "./server/lib/bestand.mjs";
 import { bindungErneuern, zustandPruefen, zustandsVerzeichnis, zustandsVerzeichnisPruefen } from "./server/lib/schluesselepoche.mjs";
 import { widerrufbuchStart, buchGeprueft } from "./server/lib/widerrufbuch.mjs";
-import { kontobuchStart, kontobuchGeprueft } from "./server/lib/kontowiderrufbuch.mjs";
+import { kontobuchStart, kontobuchGeprueft, KONTOBUCH_ANKER } from "./server/lib/kontowiderrufbuch.mjs";
+import { zustandRuecksprungPruefen } from "./server/lib/widerrufbuchsicherung.mjs";
+import { ENTWICKLUNGSUMGEBUNGEN } from "./server/lib/umgebung.mjs";
 import { verlustbuchPruefen, befundText } from "./server/lib/verlustbuch.mjs";
 import { hintergrundAbwarten, HINTERGRUND_FRIST_MS } from "./server/lib/passwortzuruecksetzen.mjs";
 import { kanalStarten, haltObergrenze, HALT_ORDNER } from "./server/lib/schreibhalt.mjs";
@@ -459,6 +461,25 @@ try {
    angehoben, Mitgliedschaft entzogen — Felder, die auch ein älteres Bild kennt). Getrennt vom Buch der Zugangscodes:
    Scheitert das hier, gilt kein Konto-Zugang (Anmeldung mit Passwort, Betriebsauswahl, Konto-Arbeitssitzungen, Feeds
    aus Konten: 503); Zugangscodes bleiben unberührt. */
+/* W13 (b): Rücksprung des Zustands gegen die letzte Buchsicherung (widerrufbuchsicherung.mjs). Fehlt etwas: fail-closed
+   für Ablösebuch und Löschbuch (503), /gesund warnt, bis widerrufbuch-vereinen die Kopie zurückgeführt hat. */
+try {
+  const rs = await zustandRuecksprungPruefen();
+  if (rs.fehlend > 0)
+    console.error(`FEHLER Rücksprung des Zustands: ${rs.fehlend} Einträge der letzten Buchsicherung fehlen (${rs.buecher.join(", ")}). `
+      + "Server stoppen, widerrufbuch-vereinen mit der letzten Kopie (BEREITSTELLUNG.md §5.4). Bis dahin: Ablösebuch und Löschbuch 503.");
+  else if (rs.fehler) console.error(`WARNUNG Rücksprungprüfung des Zustands: ${rs.fehler}`);
+} catch (e) { console.error(`WARNUNG Rücksprungprüfung des Zustands: ${e && e.message ? e.message : e}`); }
+/* W13 Info: development/test auf einer Ablage, die schon Bücher trägt (also produktiv lief) — Ablösebuch und
+   Schlüsselepoche sind dann nicht gebunden. */
+if (ENTWICKLUNGSUMGEBUNGEN.includes(String(process.env.NODE_ENV || "").trim().toLowerCase())) {
+  try {
+    const st = getStore({ name: "centric", consistency: "strong" });
+    if (await st.get(KONTOBUCH_ANKER, { type: "json" }).catch(() => null))
+      console.error(`WARNUNG NODE_ENV=${process.env.NODE_ENV} auf einer produktiven Ablage (Anker des Konto-Widerrufbuchs vorhanden): `
+        + "Ablösebuch und Schlüsselepoche sind nicht gebunden. Im Betrieb NODE_ENV=production setzen.");
+  } catch { /* nur Hinweis */ }
+}
 try {
   const r = await kontobuchStart(getStore({ name: "centric", consistency: "strong" }));
   console.log(`Konto-Widerrufbuch: ${r.konten} gesperrte Konten, ${r.mitglieder} entzogene Beziehungen, ${r.eingesammelt} aus der Ablage eingesammelt, ${r.nachgezogen} in der Ablage nachgezogen, ${r.laeufe} Läufe angehoben`

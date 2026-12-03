@@ -44,8 +44,8 @@
 
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { BUCH_DATEI } from "./widerrufbuch.mjs";
-import { KONTOBUCH_DATEI, kontobuchVereinen } from "./kontowiderrufbuch.mjs";
+import { BUCH_DATEI, buchLesen } from "./widerrufbuch.mjs";
+import { KONTOBUCH_DATEI, kontobuchVereinen, kontobuchLesen, zustandRuecksprungSetzen } from "./kontowiderrufbuch.mjs";
 
 /** Der Job läuft stündlich. Drei Stunden ohne Erfolg = mindestens zwei ausgefallene Läufe. */
 export const SICHERUNG_WARNUNG_STUNDEN = 3;
@@ -193,6 +193,12 @@ export function sicherungLage(st, { jetzt, buchGeaendertMs = null }) {
 export async function widerrufbuchSicherungPruefen({ jetzt = Date.now() } = {}) {
   const datei = (process.env[STATUS_VARIABLE] || "").trim();
   if (!datei) return { stufe: "ok", text: `nicht eingerichtet (${STATUS_VARIABLE})` };
+  /* W13 (b): Rücksprung des Zustands gegen die letzte Buchsicherung — vor allem anderen (fail-closed, siehe unten). */
+  const rs = await zustandRuecksprungPruefen();
+  if (rs.fehlend > 0)
+    return { stufe: "warnung", text: `Rücksprung des Zustands: ${rs.fehlend} Einträge der letzten Buchsicherung fehlen in `
+      + `${rs.buecher.join(", ")} — Server stoppen, widerrufbuch-vereinen mit der letzten Kopie (BEREITSTELLUNG.md §5.4)` };
+  if (rs.fehler) return { stufe: "warnung", text: `letzte Buchsicherung nicht prüfbar (${rs.fehler})` };
   let st = null;
   try { st = JSON.parse(await readFile(datei, "utf8")); } catch { /* unten: nicht lesbar */ }
   let buchGeaendertMs = null;
@@ -207,4 +213,44 @@ export async function widerrufbuchSicherungPruefen({ jetzt = Date.now() } = {}) 
     }
   } catch { /* Zustandsverzeichnis unklar: meldet die Prüfung „schluessel“ */ }
   return sicherungLage(st, { jetzt, buchGeaendertMs });
+}
+
+/* --------------------------------------------------------------------------
+   W13 (b): Rücksprung des Zustands erkennen (Start und /gesund)
+   Der Job legt nach jeder erfolgreichen, nachgeprüften Sicherung eine Kopie der gesicherten Bücher neben seine
+   Statusdatei (`<Ordner der Statusdatei>/widerrufbuch-letzte/`, nur HMAC-Kennungen, 0600). Fehlen im aktuellen Buch
+   Einträge dieser Kopie (dieselbe Logik wie `fehlendeEintraege` im Job), wurde das Zustandsverzeichnis zurückgelegt —
+   etwa aus einer Handkopie. Dann gilt: fail-closed für alles, was die Bücher als Sperre lesen und hinter einem dunklen
+   Schalter steht (Ablösebuch CENTRIC_ABLOESEBUCH, Löschbuch CENTRIC_LOESCHBUCH: 503), und /gesund warnt, bis
+   `widerrufbuch-vereinen` die Kopie zurückgeführt hat. Keine Kopie: nichts zu prüfen.
+   -------------------------------------------------------------------------- */
+export const LETZTE_KOPIE = "widerrufbuch-letzte";
+const LESER = { codes: (v) => buchLesen(v), konten: (v) => kontobuchLesen(v) };
+
+/**
+ * @returns {Promise<{fehlend: number, buecher: string[], fehler?: string}>}
+ */
+export async function zustandRuecksprungPruefen() {
+  const datei = (process.env[STATUS_VARIABLE] || "").trim();
+  if (!datei) { zustandRuecksprungSetzen(0); return { fehlend: 0, buecher: [] }; }
+  const kopie = path.join(path.dirname(datei), LETZTE_KOPIE);
+  let fehlend = 0;
+  /** @type {string[]} */ const buecher = [];
+  try {
+    const { zustandsVerzeichnis } = await import("./schluesselepoche.mjs");
+    const verz = zustandsVerzeichnis();
+    for (const [art, n] of Object.entries(BUECHER)) {
+      let alt;
+      try { await stat(path.join(kopie, n)); } catch { continue; }
+      try { alt = await LESER[art](kopie); } catch { return { fehlend: 0, buecher: [], fehler: `Kopie ${n} nicht prüfbar` }; }
+      if (!alt) continue;
+      let jetzt = null;
+      try { jetzt = await LESER[art](verz); } catch { jetzt = null; }
+      if (jetzt && !gemeinsameHerkunft(jetzt, alt)) return { fehlend: 0, buecher: [], fehler: `Kopie ${n} aus anderer Umgebung` };
+      const f = fehlendeEintraege(jetzt, alt, /** @type {any} */ (art));
+      if (f > 0) { fehlend += f; buecher.push(n); }
+    }
+  } catch (e) { return { fehlend: 0, buecher: [], fehler: String(/** @type {Error} */ (e).message || e).slice(0, 80) }; }
+  zustandRuecksprungSetzen(fehlend);
+  return { fehlend, buecher };
 }

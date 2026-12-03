@@ -111,3 +111,82 @@ describe("E7-1: Konto-Faktor nach Rücksprung", () => {
     expect(await KF.kontoFaktorPruefen(laden(), id, totp(b.geheimnis))).toMatchObject({ ok: true, art: "totp" });
   });
 });
+
+/* W13 (e): Eine ausstehende Einrichtung aus einer Sicherung (im Einrichtungsfenster) lässt sich nach Bestätigung und
+   Ablösung nicht noch einmal mit dem alten Geheimnis abschließen. */
+describe("E7-1 ausstehende Einrichtung aus der Sicherung (Review W13 e)", () => {
+  it("einrichten begonnen → sichern → bestätigen → Gerätewechsel → zurückspielen → alte Einrichtung abgewiesen", async () => {
+    const id = (await A.accountAnlegen(laden(), { email: "e71-ausstehend@example.org" })).account.id;
+    weiter();
+    const b = await KF.kontoFaktorBeginnen(laden(), id);
+    expect(b.ok).toBe(true);
+    await rm(`${wurzel}-sicherung`, { recursive: true, force: true });
+    await cp(wurzel, `${wurzel}-sicherung`, { recursive: true });
+    weiter();
+    expect((await KF.kontoFaktorBestaetigen(laden(), id, totp(b.geheimnis))).ok).toBe(true);
+    weiter();
+    const wb = await KF.kontoFaktorWechselBeginnen(laden(), id, totp(b.geheimnis));
+    expect(wb.ok).toBe(true);
+    weiter();
+    expect((await KF.kontoFaktorWechselBestaetigen(laden(), id, totp(wb.geheimnis))).ok).toBe(true);
+    /* zurückspielen, noch im Einrichtungsfenster (15 min) */
+    await rm(wurzel, { recursive: true, force: true });
+    await cp(`${wurzel}-sicherung`, wurzel, { recursive: true });
+    weiter();
+    const nochmal = await KF.kontoFaktorBestaetigen(laden(), id, totp(b.geheimnis));
+    expect(nochmal).toEqual({ ok: false, grund: "abgeloest" });
+  });
+});
+
+/* W13 (a): Absturz zwischen Ablage und Buch — zweiphasig: vor der Ablage vormerken, danach bestätigen. */
+describe("E7-1 zweiphasig (Review W13 a)", () => {
+  const mitFaktor = async (mail) => {
+    const id = (await A.accountAnlegen(laden(), { email: mail })).account.id;
+    weiter();
+    const b = await KF.kontoFaktorBeginnen(laden(), id);
+    const e = await KF.kontoFaktorBestaetigen(laden(), id, totp(b.geheimnis));
+    expect(e.ok).toBe(true);
+    return { id, geheimnis: b.geheimnis, codes: e.wiederherstellung };
+  };
+  const sichern = async () => {
+    await rm(`${wurzel}-sicherung`, { recursive: true, force: true });
+    await cp(wurzel, `${wurzel}-sicherung`, { recursive: true });
+  };
+  const zurueck = async () => {
+    await rm(wurzel, { recursive: true, force: true });
+    await cp(`${wurzel}-sicherung`, wurzel, { recursive: true });
+  };
+
+  it("die Bestätigung geht verloren (Absturz nach der Ablage): nach der Frist ist der alte Satz auch nach Rücksprung abgelöst", async () => {
+    const f = await mitFaktor("e71-zwei-absturz@example.org");
+    await sichern();
+    /* Absturz nachbilden: vormerken wie immer, die Bestätigung nach der Ablage kommt nie an. */
+    ZF.abloesebuchQuelle({ ...ZF.ABLOESEBUCH_VORGABE, vermerken: async () => ({ geschrieben: true }) });
+    try {
+      weiter();
+      expect((await KF.kontoWiederherstellungNeu(laden(), f.id, totp(f.geheimnis))).ok).toBe(true);
+    } finally { ZF.abloesebuchQuelle(ZF.ABLOESEBUCH_VORGABE); }
+    await zurueck();
+    weiter(11 * 60);  // VORMERK_FRIST_MS verstrichen
+    expect(await KF.kontoFaktorPruefen(laden(), f.id, f.codes[2])).toEqual({ ok: false, grund: "abgeloest" });
+    weiter();
+    expect(await KF.kontoFaktorPruefen(laden(), f.id, totp(f.geheimnis))).toMatchObject({ ok: true, art: "totp" });
+  });
+
+  it("scheitert das Schreiben der Ablage, wird niemand ausgesperrt (Vormerkung verworfen, auch nach der Frist)", async () => {
+    const f = await mitFaktor("e71-zwei-ablage@example.org");
+    const echt = laden();
+    const kaputt = new Proxy(echt, { get(z, name) {
+      const w = z[name];
+      if (name === "setJSON") return (k, ...r) => (String(k).startsWith("zweifaktor:")
+        ? Promise.reject(Object.assign(new Error("EIO: gestört"), { code: "EIO" })) : w.call(z, k, ...r));
+      return typeof w === "function" ? w.bind(z) : w;
+    } });
+    weiter();
+    await expect(KF.kontoWiederherstellungNeu(kaputt, f.id, totp(f.geheimnis))).rejects.toThrow(/EIO/);
+    weiter(11 * 60);
+    expect(await KF.kontoFaktorPruefen(laden(), f.id, f.codes[0])).toMatchObject({ ok: true });
+    weiter();
+    expect(await KF.kontoFaktorPruefen(laden(), f.id, totp(f.geheimnis))).toMatchObject({ ok: true, art: "totp" });
+  });
+});

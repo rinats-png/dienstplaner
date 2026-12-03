@@ -353,6 +353,19 @@ im_bild -v "$STUFE:/buch:ro" -v "$NACHHER:/nachher:ro" -- \
   werkzeug/ablage-sicherung.mjs widerrufbuch-pruefen --zustand /buch --vorher /nachher >/dev/null || RC=$?
 [[ $RC -eq 0 ]] || { log "Siegelprüfung der zurückgeholten Kopie gescheitert (Code $RC)"; exit "$(( RC == CODE_RUECKSPRUNG ? 1 : RC ))"; }
 NACHWEIS="check+liste+rueckholung+siegel"
+# W13 (b): Kopie der eben gesicherten Bücher neben die Statusdatei — der Server prüft beim Start und in /gesund, ob im
+# Zustand Einträge davon fehlen (Rücksprung des Zustands, fail-closed). Nur HMAC-Kennungen; atomar ersetzt.
+SCHRITT="letzte-kopie"
+LETZTE="$STATUS_VERZEICHNIS/widerrufbuch-letzte"
+rm -rf -- "${LETZTE:?}.neu"
+mkdir -m 700 "$LETZTE.neu"
+for b in "${BUECHER[@]}"; do
+  [[ -f "$STUFE/$b" ]] && install -m 600 -- "$STUFE/$b" "$LETZTE.neu/$b"
+done
+rm -rf -- "${LETZTE:?}.alt"
+[[ -d "$LETZTE" ]] && mv -- "$LETZTE" "$LETZTE.alt"
+mv -- "$LETZTE.neu" "$LETZTE"
+rm -rf -- "${LETZTE:?}.alt"
 log "Nachweis: restic check bestanden, $SNAPSHOTS Sicherungen, Snapshot $SNAPSHOT_ID zurückgeholt, bytegleich, Siegel gültig"
 
 # --- 8. Status und Erfolgs-Ping ------------------------------------------

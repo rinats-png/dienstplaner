@@ -350,6 +350,29 @@ keine Sitzung, nur den Gerätewechsel. Erst der Wechsel erzeugt ein Geheimnis, d
 Restrisiko nach einer Wiederherstellung: siehe [RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md) §3 (Gerätewechsel seit der
 Sicherung werden zurückgenommen; eine Übergabe seit der Sicherung ebenso — dann wiederholen).
 
+### 5.2 Ablösebuch und Zustandsverzeichnis: Pflichten (E7-1, Review W13)
+
+- **Einzelner Ausfallpunkt:** Mit `CENTRIC_ABLOESEBUCH=true` ist das Konto-Widerrufbuch (`konto-widerrufe.json` unter
+  `CENTRIC_ZUSTAND`) ein einzelner Ausfallpunkt für **jede** Anmeldung mit zweitem Faktor — Zugangscodes, Konten,
+  Betreiber und Verwalter. Fehlt es, ist es beschädigt, gehört es nicht zur Ablage oder ist ein Rücksprung des Zustands
+  erkannt, gilt kein Faktor (503, nie ein stilles Durchlassen). Vor dem Einschalten: stündliche Sicherung der Bücher
+  läuft (`widerrufbuch-sicherung.sh`, `/gesund` „widerrufbuchsicherung“ ok), Rückweg ist das Ausschalten des Schalters.
+- **`zustand/` nie aus einer Handkopie zurückspielen.** Ein älterer Stand der Bücher macht abgelöste Faktoren, Codes,
+  Sperren und Löschungen wieder gültig. Bücher kommen nur über `node werkzeug/ablage-sicherung.mjs widerrufbuch-vereinen`
+  zurück (vereinigt, ersetzt nie; BEREITSTELLUNG.md §5.4).
+- **Nach jeder Arbeit am Zustandsverzeichnis** (Umzug, Wiederherstellung, Plattentausch, Hand-Eingriff):
+  `widerrufbuch-vereinen` mit der letzten Kopie aus der Sicherung der Bücher ausführen, dann starten.
+- **Erkennung:** Der Sicherungsjob legt nach jedem erfolgreichen Lauf eine Kopie der gesicherten Bücher neben seine
+  Statusdatei (`widerrufbuch-letzte/`, nur HMAC-Kennungen). Start und `/gesund` vergleichen das Buch damit; fehlen
+  Einträge, meldet der Start `FEHLER Rücksprung des Zustands`, `/gesund` warnt, und Ablösebuch und Löschbuch antworten
+  503, bis vereinigt ist.
+- **Zweiphasig:** Faktorwechsel, neue Codes, Übergabe, Abschalten und Ersatz nach Verlustfall merken die Ablösung vor dem
+  Schreiben der Ablage vor und bestätigen sie danach. Scheitert das Schreiben der Ablage, wird die Vormerkung verworfen
+  (niemand ausgesperrt); stürzt der Server zwischen Ablage und Bestätigung ab, gilt die Vormerkung nach 10 Minuten.
+- **`NODE_ENV`:** Im Betrieb immer `production`. Läuft `development` oder `test` auf einer Ablage, die schon ein
+  Konto-Widerrufbuch kennt, warnen Start und `/gesund` (Prüfung „umgebung“): Ablösebuch und Schlüsselepoche sind dann
+  nicht gebunden.
+
 ## 6. Import von Personal- und Schichtdaten aus Dateien (Funktion bleibt aus)
 
 Stand 2026-11-12. Maßgeblich sind der Parser-Vertrag [acc45/IMPORT-VERTRAG.md](acc45/IMPORT-VERTRAG.md), die Testmatrix
