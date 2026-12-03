@@ -531,6 +531,34 @@ describe("P18-10: EntwurfAnsicht im Monatsplan eingehängt", () => {
       vi.resetModules();
     }
   });
+  /* W23 (2026-12-03): mit Schalter und Marke sehen nur Rollen mit plan.publish den Weg; die übrigen Rollen sehen im
+     Monatsplan weder die EntwurfAnsicht noch „Plan freigeben“ (wie bisher ohne Recht). Die Oberfläche blendet nur aus,
+     die Rechte prüft der Server (P18-7/P18-4). plan.publish tragen nur Leitung und Planung (RB-1), nie ein Zugang der
+     Altrolle „kunde“ (RB-3), auch mit Leitungsperson. */
+  it("mit Schalter und Marke: Weg nur für Rollen mit plan.publish (Leitung, Planung), sonst weder Ansicht noch Knopf", async () => {
+    vi.resetModules();
+    vi.doMock("../server/lib/entwurfsmodell.mjs", async (original) => ({ ...(await original()), ENTWURFSMODELL_AN: true }));
+    try {
+      const MP = await import("../src/ansichten/monatsplan.jsx");
+      const EA = await import("../src/komponenten/entwurfsansicht.jsx");
+      const m = markiert(lindenhof());
+      const mitRolle = (rolle) => {
+        const sitz = rolle === "kunde" ? { ...sitzVon(m, "leitung"), zugangRolle: "kunde" } : sitzVon(m, rolle);
+        return renderToStaticMarkup(h(MP.Monatsplan, { sitz, ym: YM, setYm() {}, oeffneTag() {}, akt, schmal: false,
+          entwurf: h(EA.EntwurfAnsicht, { sitz, ym: YM, kontext: {} }) }));
+      };
+      for (const rolle of ["leitung", "planer"]) expect(mitRolle(rolle), rolle).toContain("Entwurf · 0 Änderungen");
+      for (const rolle of ["subplaner", "mitarbeiter", "betriebsrat", "kunde"]) {
+        const html = mitRolle(rolle);
+        expect(html, rolle).not.toContain("Entwurf ·");
+        expect(html, rolle).not.toMatch(/(Plan|Erneut) freigeben/);
+        expect(html, rolle).not.toContain("Veröffentlichen");
+      }
+    } finally {
+      vi.doUnmock("../server/lib/entwurfsmodell.mjs");
+      vi.resetModules();
+    }
+  });
   it("App.jsx hängt ein: Kontext der Aktionen (aktKontext) über akt.entwurfKontext, nur in der Ansicht „plan“", () => {
     const app = lies("src/App.jsx");
     expect(app).toContain('import { EntwurfAnsicht } from "./komponenten/entwurfsansicht.jsx";');
