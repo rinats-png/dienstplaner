@@ -40,7 +40,7 @@ Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live
 | Nr. | Stand | Zuständig | Bemerkung |
 |---|---|---|---|
 | E-1 | in Umsetzung | W5 | |
-| E-2 | implementiert (acc45 3a1ce52c), nicht live | W5, Review W10 | Serversperre 423, Fristausnahme, A4; Vorbereitung der späteren Funktion offen |
+| E-2 | implementiert (acc45 3a1ce52c), Klarstellung umgesetzt auf w5/archivsperre, nicht live | W5, Review W10 | Serversperre 423 nur für den manuellen Entfernungsweg; Löschlauf nach geprüfter Regel löscht fristfällige Zuordnungen wieder (Bericht mit Zahl), Verdrängung nie; Vermerke dauerhaft (A4); Archivvermerke unter eigener Grenze (L-6); Vorbereitung der späteren Funktion offen |
 | E-3 | in Umsetzung | W2 (nach Befunden 3–8) | |
 | E-4 | in Umsetzung | W5 (mit E-1) | |
 | E-5 | implementiert (Referenzdarstellung), Prüfung offen | W3 | mobil/Bedienbarkeit prüfen |

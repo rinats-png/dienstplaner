@@ -581,16 +581,18 @@ export const BEREICH_ARCHIV_ART = "bereich-zuordnung-archiviert";
     im Protokoll — höchstens einer je Erschöpfungsperiode, dauerhaft, nicht archivierbar, nicht für den Betriebsrat (modul-bereichsplan.mjs). */
 export const BEREICH_LUECKE_ART = "bereich-zuordnung-luecke";
 /**
- * Das ENTFERNEN von Einträgen des Bereichsprotokolls (bereich-zuordnung) aus dem Live-Protokoll ist nicht freigegeben
- * (Betreiberentscheidung 2026-11-26, A1–A12: kein stilles Löschen; Ablauf und Freigaben E8/E10/E11 offen). Eine Quelle der Wahrheit
- * für Server und Oberfläche (modul-bereichsplan.mjs und src/module/bereichsplan-archiv.js reichen sie weiter) — Muster
- * ENTWURFSMODELL_AN/PLANER_AN: nur die Konstante im Code, kein Umgebungsschalter. Ohne `=== true` weisen die Archivierung (423
- * `archiv-entfernen-nicht-freigegeben`) und die Fälligkeit nach der Aufbewahrungsfrist (modulprotokollFaellig: Löschlauf und Verdrängung
- * an der gemeinsamen Grenze) diese Einträge ab bzw. nehmen sie aus (Review W10 L-3). Archiv- und Lückenvermerke hängen NICHT an dieser
- * Konstante: Sie sind nach A4 dauerhaft und durch keinen Rollenweg löschbar, also nie fristfällig (BEREICH_VERMERK_ARTEN).
+ * Das manuelle ENTFERNEN von Einträgen des Bereichsprotokolls (bereich-zuordnung) aus dem Live-Protokoll durch Rollen (Archivierung,
+ * POST /api/bereichsprotokoll-archivieren) ist nicht freigegeben (Betreiberentscheidung 2026-11-26, A1–A12; E-2 vom 2026-12-03;
+ * Ablauf und Freigaben E8/E10/E11 offen). Eine Quelle der Wahrheit für Server und Oberfläche (modul-bereichsplan.mjs und
+ * src/module/bereichsplan-archiv.js reichen sie weiter) — Muster ENTWURFSMODELL_AN/PLANER_AN: nur die Konstante im Code, kein
+ * Umgebungsschalter. Ohne `=== true` weist die Archivierung ab (423 `archiv-entfernen-nicht-freigegeben`).
+ * Die Konstante sperrt NUR diesen manuellen Weg. Gesetzlich erforderliche, kontrollierte Löschverfahren bleiben unberührt
+ * (Betreiberklarstellung zu E-2, 2026-12-03; Speicherbegrenzung): Der Löschlauf nach der geprüften Aufbewahrungsregel entfernt
+ * fristfällige Zuordnungseinträge wie andere Modulprotokolleinträge (modulprotokollFaellig, `zweck: "loeschlauf"`).
  */
 export const ARCHIV_ENTFERNEN_FREIGEGEBEN = false;
-/** Dauerhafte Vermerke des Bereichsprotokolls (A4): nie fristfällig, nie verdrängt — unabhängig von ARCHIV_ENTFERNEN_FREIGEGEBEN. */
+/** Dauerhafte Vermerke des Bereichsprotokolls (A4): nie fristfällig, nie verdrängt. Sie tragen keine Zuordnung (Person, Tag, Bereich),
+    nur die Kennung der handelnden Leitung bzw. Rolle in `von`. */
 const BEREICH_VERMERK_ARTEN = Object.freeze([BEREICH_ARCHIV_ART, BEREICH_LUECKE_ART]);
 /** Bytegrenze der gemeinsamen Einträge (Review #590 B-1), zusätzlich zur Zahl MODULPROTOKOLL_GRENZE: Die Zahl allein begrenzt die Größe
     nicht (Mitbestimmung mit Grundlage bis GRUNDLAGE_MAX Zeichen, 3 Byte je Zeichen ≈ 3 KB je Eintrag → 2000 Einträge ≈ 6 MiB > RUMPF_MAX).
@@ -679,32 +681,32 @@ function stichtagVor(heute, monate) {
  * (a) die Regel als „geprueft" trägt (regelstatus.mjs; sonst zurückgehalten),
  * (b) einen lesbaren Zeitpunkt hat und (c) nicht der letzte
  * zustandsbegründende Eintrag seines Moduls bzw. seiner Regel ist (N1), (d) kein Archiv- oder Lückenvermerk des Bereichsprotokolls
- * (A4: dauerhaft) und (e) kein Eintrag bereich-zuordnung, solange ARCHIV_ENTFERNEN_FREIGEGEBEN nicht true ist: der verlässt das
- * Live-Protokoll nur über Export und Archivierung durch die Leitung (A1–A12, Review W10 L-3). Gilt für Löschlauf und Verdrängung
- * gleichermaßen (alle nehmen `.rest`). `bereichsprotokollGesperrt` zählt die Zuordnungseinträge, die nach dem Stichtag sonst in
- * Frage kämen und wegen der Sperre bleiben (nur die Zahl, für den Löschlauf-Bericht).
+ * (A4: dauerhaft) und (e) ein Eintrag bereich-zuordnung nur im Löschlauf (`zweck: "loeschlauf"`, aufbewahrung.mjs): Das ist das
+ * kontrollierte, gesetzlich gebotene Löschverfahren (Speicherbegrenzung; Betreiberklarstellung zu E-2, 2026-12-03) — unabhängig von
+ * ARCHIV_ENTFERNEN_FREIGEGEBEN, die nur den manuellen Archivweg sperrt. Die Verdrängung an der gemeinsamen Grenze (Vorgabe `zweck`)
+ * ist keine gesetzliche Löschung: Zuordnungen haben eigene Grenzen und werden dort nie still entfernt (Review W10 L-3).
+ * `bereichsprotokoll` zählt die fälligen Zuordnungseinträge (nur die Zahl, für den Löschbericht).
  * @param {any} m Betrieb (Protokoll)
  * @param {string} heute JJJJ-MM-TT
- * @param {{ regel?: any, archivEntfernen?: unknown }} [o] Aufbewahrungsregel (Vorgabe MODULPROTOKOLL_FRIST); `archivEntfernen`
- *   (Vorgabe ARCHIV_ENTFERNEN_FREIGEGEBEN) nur für Prüfungen.
- * @returns {{ faellig: number, rest: any[], zurueckgehalten: number, bereichsprotokollGesperrt: number }}
+ * @param {{ regel?: any, zweck?: "verdraengung" | "loeschlauf" }} [o] Aufbewahrungsregel (Vorgabe MODULPROTOKOLL_FRIST); `zweck`
+ *   (Vorgabe "verdraengung"): "loeschlauf" nur vom Löschlauf (vorschau/raeumen).
+ * @returns {{ faellig: number, rest: any[], zurueckgehalten: number, bereichsprotokoll: number }}
  */
-export function modulprotokollFaellig(m, heute, { regel = MODULPROTOKOLL_FRIST, archivEntfernen = ARCHIV_ENTFERNEN_FREIGEGEBEN } = {}) {
+export function modulprotokollFaellig(m, heute, { regel = MODULPROTOKOLL_FRIST, zweck = "verdraengung" } = {}) {
   const liste = m && istObjekt(m.einstellungen) && Array.isArray(m.einstellungen.modulprotokoll) ? m.einstellungen.modulprotokoll : [];
   const stichtag = stichtagVor(heute, modulprotokollMonate(m, regel));
   /** @type {Map<string, number>} */
   const letzte = new Map();
   liste.forEach((x, i) => { for (const k of zustandsSchluessel(x)) letzte.set(k, i); });
   const tragend = new Set(letzte.values());
-  const vorStichtag = (x, i) => istObjekt(x) && typeof x.am === "string" && TAG.test(x.am.slice(0, 10)) && x.am.slice(0, 10) < stichtag
-    && !tragend.has(i) && !BEREICH_VERMERK_ARTEN.includes(x.art);
-  const gesperrt = (x) => archivEntfernen !== true && x.art === BEREICH_PROTOKOLL_ART;
-  const alt = (x, i) => vorStichtag(x, i) && !gesperrt(x);
-  const bereichsprotokollGesperrt = liste.filter((x, i) => vorStichtag(x, i) && gesperrt(x)).length;
+  const loeschlauf = zweck === "loeschlauf";
+  const alt = (x, i) => istObjekt(x) && typeof x.am === "string" && TAG.test(x.am.slice(0, 10)) && x.am.slice(0, 10) < stichtag
+    && !tragend.has(i) && !BEREICH_VERMERK_ARTEN.includes(x.art) && (loeschlauf || x.art !== BEREICH_PROTOKOLL_ART);
   const n = liste.filter(alt).length;
-  if (!regelGeprueft(regel, { heute: String(heute).slice(0, 10) })) return { faellig: 0, rest: liste, zurueckgehalten: n, bereichsprotokollGesperrt };
+  if (!regelGeprueft(regel, { heute: String(heute).slice(0, 10) })) return { faellig: 0, rest: liste, zurueckgehalten: n, bereichsprotokoll: 0 };
   const rest = liste.filter((x, i) => !alt(x, i));
-  return { faellig: liste.length - rest.length, rest, zurueckgehalten: 0, bereichsprotokollGesperrt };
+  const bereichsprotokoll = liste.filter((x, i) => alt(x, i) && x.art === BEREICH_PROTOKOLL_ART).length;
+  return { faellig: liste.length - rest.length, rest, zurueckgehalten: 0, bereichsprotokoll };
 }
 
 /* --------------------------------------------------------------------------
