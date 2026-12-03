@@ -40,6 +40,7 @@ const MINDEST = {
   "pruefung:fachpruefung": 6,
   "pruefung:g9": 6,
   "pruefung:geo": 6,
+  "pruefung:gesund": 2,   // 2026-12-03 W5 Schalterplan B8: Alarm über CENTRIC_ALARM_WEBHOOK Ende zu Ende (echter Server, lokaler HTTPS-Empfänger)
   "pruefung:hilfe-assistent": 3,
   "pruefung:imp6-mehrfachmodelle": 8,
   "pruefung:import-endpunkt": 3,
