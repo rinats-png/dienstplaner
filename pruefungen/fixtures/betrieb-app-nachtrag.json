@@ -30,5 +30,17 @@
  [
   "          aufRechner={() => setRechnerAnsicht(true)} />\n      </div>\n      {konfliktBlock}{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}",
   "          aufRechner={() => setRechnerAnsicht(true)} />\n      </div>\n      {konfliktBlock}"
+ ],
+ [
+  "import { Monatsplan } from \"./ansichten/monatsplan.jsx\"; import { EntwurfAnsicht } from \"./komponenten/entwurfsansicht.jsx\";\n",
+  "import { Monatsplan } from \"./ansichten/monatsplan.jsx\";\n"
+ ],
+ [
+  "      ...aktionenAusgaben(aktKontext), entwurfKontext: () => aktKontext, /* P18-10: Kontext der EntwurfAnsicht (Monatsplan) */\n",
+  "      ...aktionenAusgaben(aktKontext),\n"
+ ],
+ [
+  "              standortId={standortId} setStandortId={setStandortId} entwurf={<EntwurfAnsicht sitz={sitz} ym={ym} kontext={akt.entwurfKontext()} />} />}\n            {aktiveView === \"einsatz\"",
+  "              standortId={standortId} setStandortId={setStandortId} />}\n            {aktiveView === \"einsatz\""
  ]
 ]

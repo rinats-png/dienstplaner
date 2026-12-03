@@ -59,7 +59,9 @@ const KONTO_NACHTRAG = JSON.parse(readFileSync(new URL("./fixtures/rahmen-konto-
  *  (E-11, Betreiber 2026-12-03, W3: die ersten zwei Stellen — Import von uebergabenGeaendert und in upd das Ende des Verlaufs für
  *  „Rückgängig“ nach Abschluss oder Ergänzung einer Übergabe; je eine Zeile ersetzt, Zeilenzahl gleich, kein Stil.)
  *  Einhängestellen — Zeilenzahl gleich (+2 Importe, −1 Tarifwerk-Zeile, −1 Leerzeile), kein Inline-Stil, keine Farbe,
- *  kein Radius. Die Stellen (neu → alt, ganze Zeilen mit Kontext) stehen wörtlich in fixtures/betrieb-app-nachtrag.json. */
+ *  kein Radius. Die Stellen (neu → alt, ganze Zeilen mit Kontext) stehen wörtlich in fixtures/betrieb-app-nachtrag.json.
+ *  P18-10 (Koordinator 2026-12-03, W3): Import, entwurfKontext und das Einhängen der EntwurfAnsicht im Monatsplan — drei
+ *  Paare am Ende; dunkel ohne ENTWURFSMODELL_AN (Darstellung byte-gleich, pruefungen/w3-abgleich.test.js P18-10). */
 const BETRIEB_APP_NACHTRAG = JSON.parse(readFileSync(new URL("./fixtures/betrieb-app-nachtrag.json", import.meta.url), "utf8"));
 
 /** Nimmt die Rahmenstellen einer Datei zurück; jede Stelle muss genau einmal vorkommen. */

@@ -206,9 +206,14 @@ describe("Speicher und Komponente", () => {
     const q = readFileSync(path.join(WURZEL, "src/speicher.js"), "utf8");
     expect(q).toMatch(/export async function planVeroeffentlichenSenden\(rumpf\) \{\n {2}const \{ status, daten \} = await ruf\("plan-veroeffentlichen", \{ method: "POST", body: JSON\.stringify\(rumpf\) \}\);/);
   });
-  it("die Komponente ist dunkel und noch nirgends eingehängt", () => {
+  /* Nachgeführt (W3, Koordinator 2026-12-03): seit P18-10 im Monatsplan eingehängt — genau einmal, in App.jsx, nicht in der
+     Navigation; dunkel bleibt die Komponente selbst (Byte-Gleichheit ohne Schalter: w3-abgleich.test.js P18-10). */
+  it("die Komponente ist dunkel und genau einmal eingehängt (Monatsplan)", () => {
     const q = readFileSync(path.join(WURZEL, "src/komponenten/entwurfsansicht.jsx"), "utf8");
     expect(q).toContain("if (!entwurfAktiv(m) || !darf(sitz, \"plan.publish\")) return null;");
-    for (const f of ["src/App.jsx", "src/app/navigation.js"]) expect(readFileSync(path.join(WURZEL, f), "utf8")).not.toContain("entwurfsansicht");
+    expect(readFileSync(path.join(WURZEL, "src/app/navigation.js"), "utf8")).not.toContain("entwurfsansicht");
+    const app = readFileSync(path.join(WURZEL, "src/App.jsx"), "utf8");
+    expect(app.match(/komponenten\/entwurfsansicht\.jsx/g)).toHaveLength(1);
+    expect(app.match(/<EntwurfAnsicht /g)).toHaveLength(1);
   });
 });

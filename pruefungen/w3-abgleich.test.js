@@ -490,3 +490,56 @@ describe("08 Monatsplan: Personenzeilen unter den Gruppenzeilen (Referenz: Zeile
   });
 });
 
+/* P18-10 b eingehängt (Koordinator 2026-12-03, docs/acc45/P18-SCHNITT.md): EntwurfAnsicht im Monatsplan unter der
+   Freigabeleiste, Kontext wie aktionenPlan (aktKontext); FreigabeKnopf aus, wenn entwurfAktiv(m). Ohne Schalter byte-gleich. */
+describe("P18-10: EntwurfAnsicht im Monatsplan eingehängt", () => {
+  const YM = HEUTE.slice(0, 7);
+  const markiert = (m) => ({ ...m, einstellungen: { ...(m.einstellungen || {}), entwurfsmodell: { aktiv: true, am: "2026-10-01T08:00:00Z", von: "x" } } });
+  const akt = new Proxy({}, { get: () => () => undefined });
+  const zeige = (MP, EA, m, mitEntwurf) => {
+    const sitz = sitzVon(m, "leitung");
+    return renderToStaticMarkup(h(MP.Monatsplan, { sitz, ym: YM, setYm() {}, oeffneTag() {}, akt, schmal: false,
+      ...(mitEntwurf ? { entwurf: h(EA.EntwurfAnsicht, { sitz, ym: YM, kontext: {} }) } : {}) }));
+  };
+  it("ohne Schalter: byte-gleich mit und ohne Einhängung, auch im markierten Betrieb; „Plan freigeben“ bleibt", async () => {
+    const MP = await import("../src/ansichten/monatsplan.jsx");
+    const EA = await import("../src/komponenten/entwurfsansicht.jsx");
+    for (const m of [lindenhof(), markiert(lindenhof())]) {
+      const ohne = zeige(MP, EA, m, false);
+      expect(zeige(MP, EA, m, true)).toBe(ohne);
+      expect(ohne).toMatch(/(Plan|Erneut) freigeben/);
+      expect(ohne).not.toContain("Entwurf ·");
+    }
+  });
+  it("mit Schalter und Marke: EntwurfAnsicht unter der Freigabeleiste, FreigabeKnopf ausgeblendet; ohne Marke wie bisher", async () => {
+    vi.resetModules();
+    vi.doMock("../server/lib/entwurfsmodell.mjs", async (original) => ({ ...(await original()), ENTWURFSMODELL_AN: true }));
+    try {
+      const MP = await import("../src/ansichten/monatsplan.jsx");
+      const EA = await import("../src/komponenten/entwurfsansicht.jsx");
+      const an = zeige(MP, EA, markiert(lindenhof()), true);
+      expect(an).toContain("Entwurf · 0 Änderungen");
+      expect(an).toContain("Kein offener Entwurf in diesem Monat.");
+      expect(an).not.toMatch(/(Plan|Erneut) freigeben/);
+      expect(an.indexOf("Entwurf · 0")).toBeGreaterThan(0);
+      expect(an.indexOf("<table")).toBeGreaterThan(an.indexOf("Entwurf · 0"));
+      const ohneMarke = zeige(MP, EA, lindenhof(), true);
+      expect(ohneMarke).toMatch(/(Plan|Erneut) freigeben/);
+      expect(ohneMarke).not.toContain("Entwurf ·");
+    } finally {
+      vi.doUnmock("../server/lib/entwurfsmodell.mjs");
+      vi.resetModules();
+    }
+  });
+  it("App.jsx hängt ein: Kontext der Aktionen (aktKontext) über akt.entwurfKontext, nur in der Ansicht „plan“", () => {
+    const app = lies("src/App.jsx");
+    expect(app).toContain('import { EntwurfAnsicht } from "./komponenten/entwurfsansicht.jsx";');
+    expect(app).toContain("entwurfKontext: () => aktKontext,");
+    expect(app).toMatch(/aktiveView === "plan" && <Monatsplan [^\n]*\n[^\n]*entwurf=\{<EntwurfAnsicht sitz=\{sitz\} ym=\{ym\} kontext=\{akt\.entwurfKontext\(\)\} \/>\} \/>\}/);
+    expect(app.match(/<EntwurfAnsicht /g)).toHaveLength(1);
+    const mp = lies("src/ansichten/monatsplan.jsx");
+    expect(mp).toContain("{!entwurfAktiv(m) && <FreigabeKnopf sitz={sitz} ym={ym} akt={akt} />}");
+    expect(mp).toContain("<Freigabeleiste sitz={sitz} ym={ym} akt={akt} ohneKnopf />{entwurf}");
+  });
+});
+
