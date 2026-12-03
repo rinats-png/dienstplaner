@@ -23,7 +23,7 @@ const WORKFLOWS = ["pruefung.yml", "deploy.yml", "sicherheit.yml", "staging-gate
 const MINDEST = {
   "pruefung:abnahme-ab": 2,
   "pruefung:abnahme-c": 3,
-  "pruefung:acc45-werkzeuge": 12,
+  "pruefung:acc45-werkzeuge": 13,   // 2026-12-03 W8: kennzahlen.test.js
   "pruefung:be1-konto-widerrufbuch": 2,
   "pruefung:betreiber-zweifaktor": 4,
   "pruefung:branchenmodule": 4,
