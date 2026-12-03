@@ -219,7 +219,7 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     const r = /** @type {any} */ (await fallEroeffnen(store, { traeger: { id, kennung: t.kennung, schluessel: t.schluessel, person: t.person,
       raum: t.raum, mandantId: t.mandantId, betrieb: t.betrieb, rolle: t.rolle }, faktorKennung: stand.faktorKennung, ms }));
     if (!r.ok) {
-      if (r.grund === "epoche") return nichtPruefbar();
+      if (r.grund === "epoche" || r.grund === "buch") return nichtPruefbar();
       await protokoll("zweifaktor", k, "abgewiesen", `Verlust · Eröffnung · ${r.grund}`);
       if (r.grund === "offen") return json({ fehler: "Für diesen Zugang läuft bereits ein Fall.", verlust: "offen" }, 409);
       if (r.grund === "gesperrt") return json({ fehler: "Nach einer Ablehnung ist ein neuer Fall erst später möglich.",

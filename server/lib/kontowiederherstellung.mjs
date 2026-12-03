@@ -64,6 +64,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { vorgang } from "./schreibhalt.mjs";
 import { faktorEpoche, WIEDERHERSTELLUNG_ALPHABET } from "./zweifaktor.mjs";
+import { verlustVermerken } from "./verlustbuch.mjs";
 
 /** Ein Antrag ist höchstens so lange offen (ab Eröffnung). */
 export const ANTRAG_FRIST_MS = 24 * 60 * 60 * 1000;
@@ -444,6 +445,12 @@ export async function fallEinloesen(store, { traegerId, token, faktorKennung, ms
     const soll = Buffer.from(String(f.token.hash || ""), "hex");
     const ist = tokenHash(f.fall, traegerId, faktorKennung, t);
     if (soll.length !== ist.length || !timingSafeEqual(soll, ist)) return { ok: false, grund: "token" };
+    /* O1 (W6-Review): Mit gebundener Epoche ZUERST außerhalb der Ablage vermerken (verlustbuch.mjs) — ein späterer
+       Rücksprung vor diesen Moment wird so erkannt. Nicht vermerkbar: nicht einlösen (fail-closed), nichts geändert. */
+    if (ep.gebunden) {
+      try { await verlustVermerken({ traeger: traegerId, fall: f.fall, ersetzt: faktorKennung, am: new Date(ms).toISOString() }); }
+      catch { return { ok: false, grund: "buch" }; }
+    }
     const eingeloest = { ...f, stand: "eingeloest", token: null, ende: new Date(ms).toISOString() };
     await store.setJSON(FALL(f.fall), eingeloest);
     /** @type {any} */

@@ -46,7 +46,7 @@ const MINDEST = {
   "pruefung:import-oberflaeche": 2,
   "pruefung:import-parser": 2,
   "pruefung:intelligence": 2,
-  "pruefung:kontowiederherstellung-verlust": 2,
+  "pruefung:kontowiederherstellung-verlust": 4,   // 2026-12-03 W6b: Verlustbuch nach Rücksprung (O1)
   "pruefung:branchschutz": 1,
   "pruefung:mail-push-anbieter": 2,
   "pruefung:mail-push-handler": 3,
@@ -58,7 +58,7 @@ const MINDEST = {
   "pruefung:querschnitt": 40,
   "pruefung:rechtematrix": 3,
   "pruefung:rechtstexte": 4,
-  "pruefung:registrierung-http": 4,   // Registrierung, Konto-Oberfläche, Konto-Testbetrieb (W5), Passwort zurücksetzen (W6b)
+  "pruefung:registrierung-http": 5,   // Registrierung, Konto-Oberfläche, Konto-Testbetrieb (W5), Passwort zurücksetzen, Herunterfahren (W6b)
   "pruefung:render": 3,
   "pruefung:schichtverantwortung": 2,
   "pruefung:schreibhalt": 5,
