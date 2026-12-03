@@ -46,7 +46,7 @@ import { voruebergehend } from "./server/lib/bestand.mjs";
 import { bindungErneuern, zustandPruefen, zustandsVerzeichnis, zustandsVerzeichnisPruefen } from "./server/lib/schluesselepoche.mjs";
 import { widerrufbuchStart, buchGeprueft } from "./server/lib/widerrufbuch.mjs";
 import { kontobuchStart, kontobuchGeprueft, KONTOBUCH_ANKER } from "./server/lib/kontowiderrufbuch.mjs";
-import { zustandRuecksprungPruefen } from "./server/lib/widerrufbuchsicherung.mjs";
+import { zustandRuecksprungPruefen, KEINE_KOPIE } from "./server/lib/widerrufbuchsicherung.mjs";
 import { ENTWICKLUNGSUMGEBUNGEN } from "./server/lib/umgebung.mjs";
 import { verlustbuchPruefen, befundText } from "./server/lib/verlustbuch.mjs";
 import { hintergrundAbwarten, HINTERGRUND_FRIST_MS } from "./server/lib/passwortzuruecksetzen.mjs";
@@ -468,7 +468,11 @@ try {
   if (rs.fehlend > 0)
     console.error(`FEHLER Rücksprung des Zustands: ${rs.fehlend} Einträge der letzten Buchsicherung fehlen (${rs.buecher.join(", ")}). `
       + "Server stoppen, widerrufbuch-vereinen mit der letzten Kopie (BEREITSTELLUNG.md §5.4). Bis dahin: Ablösebuch und Löschbuch 503.");
-  else if (rs.fehler) console.error(`WARNUNG Rücksprungprüfung des Zustands: ${rs.fehler}`);
+  /* B1/B2: Mit CENTRIC_ABLOESEBUCH=true ist jeder Befund ein Fehler (Ablösebuch 503); sonst nur echte Befunde. */
+  else if (rs.fehler && process.env.CENTRIC_ABLOESEBUCH === "true")
+    console.error(`FEHLER Rücksprungprüfung des Zustands: ${rs.fehler} — Ablösebuch antwortet 503 (BEREITSTELLUNG.md, Pflichten).`);
+  else if (rs.fehler && rs.fehler !== KEINE_KOPIE && !/fehlt$/.test(rs.fehler))
+    console.error(`WARNUNG Rücksprungprüfung des Zustands: ${rs.fehler}`);
 } catch (e) { console.error(`WARNUNG Rücksprungprüfung des Zustands: ${e && e.message ? e.message : e}`); }
 /* W13 Info: development/test auf einer Ablage, die schon Bücher trägt (also produktiv lief) — Ablösebuch und
    Schlüsselepoche sind dann nicht gebunden. */

@@ -59,7 +59,8 @@ import { RANG } from "./rollenvergabe.mjs";
 import { herkunftsloseFeedsWiderrufen } from "./feedwiderruf.mjs";
 import { schluesselDesKontos, schluesselWiderrufenWenn } from "./sicherungsschluessel.mjs";
 import { vorgang } from "./schreibhalt.mjs";
-import { kontoSperreVermerken, mitgliedEntzugVermerken, passwortAbloesungVermerken } from "./kontowiderrufbuch.mjs";
+import { kontoSperreVermerken, mitgliedEntzugVermerken, passwortAbloesungVermerken, passwortAbloesungVormerken,
+  vormerkVerwerfen } from "./kontowiderrufbuch.mjs";
 
 /** Sicherungsschlüssel eines Kontos endgültig widerrufen (SI-P1). Ein Fehler lässt den Anlass nicht scheitern: Die
     Prüfung beim Gebrauch widerruft ohnehin. Das Ergebnis steht in der Antwort, damit ein Fehler nicht unsichtbar bleibt. */
@@ -611,9 +612,17 @@ export async function accountAendern(store, accountId, felder) {
     neu.erstellt = stand.erstellt;
     neu.email = stand.email;
     neu.emailNorm = stand.emailNorm;
+    /* BE-1 (Review W13): zweiphasig wie E7-1 — ein abzulösender Prüfwert wird VOR dem Schreiben der Ablage vorgemerkt
+       (kontowiderrufbuch.mjs); scheitert die Ablage, wird die Vormerkung verworfen (niemand ausgesperrt). */
+    const passwortAbgeloest = "passwort" in felder && typeof stand.passwort === "string" && stand.passwort.startsWith("s1$")
+      && stand.passwort !== neu.passwort;
+    const marke = passwortAbgeloest
+      ? await passwortAbloesungVormerken(store, stand.id, stand.passwort, typeof neu.passwort === "string" ? neu.passwort : null)
+      : null;
     try {
       await store.setJSON(accountSchluessel(stand.emailNorm), neu);
     } catch (e) {
+      if (marke) await vormerkVerwerfen(store, marke, 1);
       throw new AblageFehler(`Account konnte nicht geändert werden: ${e && e.message}`, e);
     }
     /* BE-1 Rest (kontowiderrufbuch.mjs): Wird ein vorhandener Prüfwert ABGELÖST (anderer Wert oder null), kommt seine
@@ -622,8 +631,7 @@ export async function accountAendern(store, accountId, felder) {
        Scheitert das Buch, bleibt die Änderung wirksam: `kontobuch.geschrieben: false` („Widerruf wirksam,
        Widerrufbuch nicht beschrieben“), Nachtrag, /gesund-Warnung, der nächste Eintrag oder Start holt nach. Das erste
        Passwort (vorher keins) trägt nichts ein. Weder Prüfwert noch Kennung gehen in das Ergebnis. */
-    if ("passwort" in felder && typeof stand.passwort === "string" && stand.passwort.startsWith("s1$")
-        && stand.passwort !== neu.passwort) {
+    if (passwortAbgeloest) {
       const kontobuch = await passwortAbloesungVermerken(store, stand.id, stand.passwort);
       return { ok: true, account: neu, kontobuch, ...(kontobuch.geschrieben ? {} : { widerrufWirksam: true }) };
     }

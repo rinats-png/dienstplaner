@@ -313,8 +313,11 @@ async function pruefenAlle(g, jetzt) {
     /* BE-1 (kontowiderrufbuch.mjs): Buch nicht prüfbar (kein Konto-Zugang) oder eine Sperre/ein Entzug nicht im Buch. */
     kontowiderrufbuch: kontoWiderrufbuchLage(),
     /* BE-3 (widerrufbuchsicherung.mjs): Sicherung der Bücher gescheitert, veraltet oder Rücksprung erkannt — Warnung,
-       nie eine Sperre (fail-closed bleibt Sache der Bücher selbst). */
-    widerrufbuchsicherung: await widerrufbuchSicherungPruefen({ jetzt }).catch(() => ({ stufe: "warnung", text: "nicht prüfbar" })),
+       nie eine Sperre (fail-closed bleibt Sache der Bücher selbst).
+       W13 B1/B2: mit CENTRIC_ABLOESEBUCH=true „kritisch“ (Alarm), wenn die Rücksprungprüfung nicht möglich ist; nach
+       außen weiter 200 (nicht in STOERT_DIENST: ein Neustart/R0 behebt eine fehlende Variable nicht). */
+    widerrufbuchsicherung: await widerrufbuchSicherungPruefen({ jetzt }).catch(() => ({
+      stufe: process.env.CENTRIC_ABLOESEBUCH === "true" ? "kritisch" : "warnung", text: "nicht prüfbar" })),
     /* W13 Info: NODE_ENV=development/test auf einer produktiven Ablage (Anker des Konto-Widerrufbuchs vorhanden) —
        Ablösebuch und Schlüsselepoche wären nicht gebunden. Warnung, nie eine Sperre. */
     umgebung: await umgebungPruefen().catch(() => ({ stufe: "ok", text: "nicht prüfbar" })),
