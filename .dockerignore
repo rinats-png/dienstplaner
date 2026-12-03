@@ -26,3 +26,5 @@ deploy
 !.env.example
 Dockerfile
 .dockerignore
+# Designreferenzen (groß, nicht für das Bild)
+design/referenz
