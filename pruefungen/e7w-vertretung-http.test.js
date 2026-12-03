@@ -324,6 +324,28 @@ describe("E7-W über HTTP (Schalter an)", () => {
     expect(e).toMatchObject({ status: 200, ok: true });
   });
 
+  it("Vertretungsfall: „Rückruf“ nur über einen hinterlegten Rückrufweg, nicht über einen des Trägers", async () => {
+    const z = await betrieb({ weitere: 1 });
+    const wegTraeger = await rueckrufweg(z.raum, { person: "t" });
+    const v = await vertretungBereit(z.L[0]);
+    uhr(jetzt + 73 * H);
+    const m = await melden(z.T);
+    expect(m).toMatchObject({ status: 200, vertretung: true });
+    const RUECKRUF_OHNE_WEG = { status: 403, verlust: "rueckruf-ohne-weg" };
+    expect(await freigeben(z.L[0], m.fall, "t", { verfahren: "rueckruf" })).toMatchObject(RUECKRUF_OHNE_WEG);
+    expect(await freigeben(z.L[0], m.fall, "t", { verfahren: "rueckruf", rueckrufweg: wegTraeger })).toMatchObject(RUECKRUF_OHNE_WEG);
+    expect(await freigeben(z.L[0], m.fall, "t", { verfahren: "rueckruf", rueckrufweg: "R-AAAAAAAAAAAAAAAA" }))
+      .toMatchObject(RUECKRUF_OHNE_WEG);
+    /* Ein Weg, der erst nach der Eröffnung hinterlegt wurde, zählt nicht. */
+    uhr(jetzt + 3 * H);
+    const spaet = await rueckrufweg(z.raum, { person: "gf-spaet" });
+    expect(await freigeben(z.L[0], m.fall, "t", { verfahren: "rueckruf", rueckrufweg: spaet })).toMatchObject(RUECKRUF_OHNE_WEG);
+    expect(await freigeben(z.L[0], m.fall, "t", { verfahren: "rueckruf", rueckrufweg: z.weg }))
+      .toMatchObject({ status: 200, stand: "teilfreigegeben" });
+    uhr(jetzt + 25 * H);
+    expect(await freigeben(v, m.fall, "t")).toMatchObject({ status: 200, stand: "freigegeben" });
+  });
+
   it("Träger einzige Leitung: zwei Vertretungen; eine allein reicht nie", async () => {
     const z = await betrieb({ weitere: 0 });
     const w1 = await vertretungBereit(z.T);

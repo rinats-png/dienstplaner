@@ -404,13 +404,20 @@ export const faktorVorEroeffnung = (aktiviertMs, f) =>
  * @param {{fall: string, freigebender: any, verfahren: string, aktenzeichen?: string|null, ms?: number,
  *   nochGueltig: (f: any) => Promise<boolean|{einheiten?: string[], vertretungWirksamAbMs?: number}>,
  *   identitaetPassend: (f: any) => Promise<boolean>,
- *   vertretung?: {leitungen: (f: any) => Promise<number>}|null}} a  `vertretung` (E7-W, nur bei Schalter an): die Zahl
- *   der freigabeberechtigten Leitungen außer dem Träger, frisch bestimmt
+ *   vertretung?: {leitungen: (f: any) => Promise<number>}|null,
+ *   rueckrufweg?: string|null, rueckrufwegPruefen?: ((id: string, f: any, fr: any) => Promise<boolean>)|null}} a
+ *   `vertretung` (E7-W, nur bei Schalter an): die Zahl der freigabeberechtigten Leitungen außer dem Träger, frisch
+ *   bestimmt. `rueckrufweg`/`rueckrufwegPruefen` (E7-W, Betreiberentscheidung 03.12.2026 abends): im Vertretungsfall
+ *   zählt „rueckruf" nur über einen hinterlegten Rückrufweg, den der Aufrufer als geeignet bestätigt (vor der Eröffnung
+ *   hinterlegt und bestätigt, nicht vom Träger oder der Freigebenden kontrolliert); ein Lesefehler darin wirft.
  * @returns {Promise<{ok: true, stand: "teilfreigegeben"}|{ok: true, stand: "freigegeben", token: string, bisMs: number}
  *   |{ok: false, grund: string}>}
  */
 export async function fallFreigeben(store, { fall, freigebender, verfahren, aktenzeichen = null, ms = Date.now(),
-  nochGueltig, identitaetPassend, vertretung = null }) {
+  nochGueltig, identitaetPassend, vertretung = null, rueckrufweg = null, rueckrufwegPruefen = null }) {
+  /** Ist der Rückruf dieser Freigabe im Vertretungsfall über einen geeigneten Weg gelaufen? Ohne Prüfung: nein. */
+  const rueckrufGeeignet = async (id, f, fr) => typeof rueckrufwegPruefen === "function" && typeof id === "string" && !!id
+    && (await rueckrufwegPruefen(id, f, fr)) === true;
   if (!VERFAHREN.includes(verfahren)) return { ok: false, grund: "verfahren" };
   if (aktenzeichen !== null && aktenzeichen !== undefined && !AKTENZEICHEN_MUSTER.test(String(aktenzeichen)))
     return { ok: false, grund: "aktenzeichen" };
@@ -427,6 +434,11 @@ export async function fallFreigeben(store, { fall, freigebender, verfahren, akte
       return { ok: false, grund: "benennung-nach-eroeffnung" };
     /* E7-W: Im Vertretungsfall nur „persönlich" oder „Rückruf", nie „schriftlich" — für alle Freigebenden. */
     if (vertretungsregeln(f) && verfahren === "schriftlich") return { ok: false, grund: "verfahren-vertretung" };
+    /* E7-W (Betreiberentscheidung 03.12.2026 abends): „Rückruf" ist im Vertretungsfall nur ein verifizierter Rückruf über
+       einen hinterlegten, vor der Eröffnung bestätigten Weg, den weder Träger noch Freigebende kontrollieren. Ohne einen
+       solchen Weg keine Freigabe per Rückruf (fail-closed); „persönlich" bleibt. */
+    if (vertretungsregeln(f) && verfahren === "rueckruf" && !(await rueckrufGeeignet(rueckrufweg, f, freigebender)))
+      return { ok: false, grund: "rueckruf-ohne-weg" };
     /* G-3 (Entscheidung Koordination 2026-12-03, E7-GRENZWERTE-VORLAGE): Konnte der Träger von der Eröffnung NICHT
        benachrichtigt werden (oder ist es unbekannt — Fall ohne Vermerk), zählt nur eine Identitätsprüfung persönlich
        oder per Rückruf; „schriftlich" ist dann am leichtesten zu täuschen und wird abgewiesen (fail-closed). Geprüft
@@ -436,6 +448,8 @@ export async function fallFreigeben(store, { fall, freigebender, verfahren, akte
     const bleiben = [];
     for (const fr of Array.isArray(f.freigaben) ? f.freigaben : []) {
       if (freigebenderUnzulaessig(f, fr, vz)) continue;
+      /* E7-W: eine frühere Rückruf-Freigabe im Vertretungsfall verfällt, wenn ihr Weg nicht mehr geeignet ist. */
+      if (vertretungsregeln(f) && fr.verfahren === "rueckruf" && !(await rueckrufGeeignet(fr.rueckrufweg, f, fr))) continue;
       if (!faktorVorEroeffnung(fr.faktorAktiviertMs, f)) continue;
       if (istVertretung(fr) && !benennungVorEroeffnung(fr.vertretungWirksamAbMs, f)) continue;
       const g = await nochGueltig(fr);
@@ -459,6 +473,7 @@ export async function fallFreigeben(store, { fall, freigebender, verfahren, akte
       mandantId: freigebender.mandantId, betrieb: Number(freigebender.betrieb ?? 0),
       einheiten: [...einheitenVon(freigebender)], verfahren, ...(aktenzeichen ? { aktenzeichen: String(aktenzeichen) } : {}),
       faktorAktiviertMs: freigebender.faktorAktiviertMs,
+      ...(vertretungsregeln(f) && verfahren === "rueckruf" ? { rueckrufweg: String(rueckrufweg) } : {}),
       ...(istVertretung(freigebender) ? { vertretungWirksamAbMs: freigebender.vertretungWirksamAbMs } : {}),
       zeit: new Date(ms).toISOString() };
     const freigaben = [...bleiben, neu];

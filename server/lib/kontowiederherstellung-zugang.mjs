@@ -49,7 +49,8 @@ import { kanaeleDesTraegers, kanalNamen, verlustBenachrichtigen, verlustNachrich
 import { fallEroeffnen, fallFreigeben, fallAblehnen, fallZurueckziehen, fallEinloesen, laufenderFall, fallZustellungVermerken,
   fallKennungLesen, VERFAHREN, ABLEHNUNGSGRUENDE, AKTENZEICHEN_MUSTER, FREIGABE_ROLLE, VERTRETUNG_ROLLE,
   vertretungenErlaubt } from "./kontowiederherstellung.mjs";
-import { benennungLesen, benennungWirksamPruefen, vertretungsPerson, vertragsadresse } from "./kontowiederherstellung-vertretung.mjs";
+import { benennungLesen, benennungWirksamPruefen, vertretungsPerson, vertragsadresse, rueckrufwegLesen, rueckrufwegGeeignet }
+  from "./kontowiederherstellung-vertretung.mjs";
 import { kontowiederherstellungVertretungSchalter } from "./schalter.mjs";
 import { sendeMail } from "./post.mjs";
 import { imHintergrund } from "./passwortzuruecksetzen.mjs";
@@ -400,6 +401,8 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     const grund = String((rumpf && rumpf.grund) || "");
     const aktenzeichen = rumpf && !leer(rumpf.aktenzeichen) ? String(rumpf.aktenzeichen) : null;
     const personalnummer = rumpf && typeof rumpf.personalnummer === "string" ? rumpf.personalnummer.trim() : "";
+    /* E7-W: über welchen hinterlegten Rückrufweg der Rückruf lief (nur im Vertretungsfall von Bedeutung). */
+    const rueckrufweg = rumpf && typeof rumpf.rueckrufweg === "string" && rumpf.rueckrufweg.length <= 40 ? rumpf.rueckrufweg : null;
     /* Form zuerst — sie sagt nichts über einen Fall. */
     if (!fall) return json({ fehler: "Bitte die Fallkennung angeben (F-…).", verlust: "ungueltig" }, 400);
     /* H1: Die Personalnummer der geprüften Person — aus der eigenen Identitätsprüfung, nicht vom Antragsteller. */
@@ -456,13 +459,22 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
       /** @type {any} */ (w).vertretungWirksamAbMs = selbst.vertretungWirksamAbMs;
     /* E7-W: Zählung nur mit Schalter — frisch aus Bestand und Codes (L1, leitungenZaehlen). Aus: null, der Kern wie bisher. */
     const vertretung = vertretungswegAn() ? { leitungen: (/** @type {any} */ f) => leitungenZaehlen(store, f.traeger, ms) } : null;
+    /* E7-W (Betreiberentscheidung 03.12.2026 abends): „Rückruf" im Vertretungsfall nur über einen Rückrufweg des
+       Betriebs, vor der Eröffnung hinterlegt und von einer zweiten Person bestätigt, nicht vom Träger oder der
+       Freigebenden kontrolliert (angerufene Person, hinterlegt, bestätigt oder geändert). Frisch aus der Ablage. */
+    const rueckrufwegPruefen = vertretungswegAn()
+      ? async (/** @type {string} */ wid, /** @type {any} */ f, /** @type {any} */ fr) => rueckrufwegGeeignet(
+        await rueckrufwegLesen(store, wid), { raum: f.traeger.raum, mandantId: f.traeger.mandantId, betrieb: f.traeger.betrieb,
+          vorMs: f.eroeffnetMs, ausgeschlossen: [String(f.traeger.person), String(fr.person)], ep: await faktorEpoche() })
+      : null;
     /* H1 (W6): Wann wurde der Faktor der Handelnden aktiviert? Der Kern lässt nur einen zählen, der vor der Eröffnung bestand. */
     /** @type {any} */ (w).faktorAktiviertMs = stand.aktiviertMs;
     const merk = { anzeige: null };
     const identitaetPassend = identitaetPruefer(store, personalnummer, merk, ms);
     const r = /** @type {any} */ (ablehnen
       ? await fallAblehnen(store, { fall, freigebender: w, grund, ms, identitaetPassend, vertretung })
-      : await fallFreigeben(store, { fall, freigebender: w, verfahren, aktenzeichen, ms, nochGueltig, identitaetPassend, vertretung }));
+      : await fallFreigeben(store, { fall, freigebender: w, verfahren, aktenzeichen, ms, nochGueltig, identitaetPassend, vertretung,
+        rueckrufweg, rueckrufwegPruefen }));
     if (!r.ok) {
       if (r.grund === "epoche") return nichtPruefbar();
       await warten();
@@ -476,6 +488,10 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
       if (r.grund === "verfahren-vertretung")
         return json({ fehler: "In einem Fall mit Vertretung gilt nur eine Identitätsprüfung persönlich oder per Rückruf, "
           + "nicht schriftlich.", verlust: "verfahren" }, 403);
+      if (r.grund === "rueckruf-ohne-weg")
+        return json({ fehler: "In einem Fall mit Vertretung zählt ein Rückruf nur über einen hinterlegten Rückrufweg, der vor "
+          + "der Eröffnung von zwei Personen bestätigt wurde und nicht vom Träger oder von Ihnen kontrolliert wird. Ein solcher "
+          + "Weg ist nicht angegeben oder nicht vorhanden; die Identität ist dann persönlich zu prüfen.", verlust: "rueckruf-ohne-weg" }, 403);
       if (r.grund === "wartefrist")
         return json({ fehler: "Ein Fall mit Vertretung wird frühestens 24 Stunden nach der Eröffnung freigegeben. "
           + "Bitte ab dem genannten Zeitpunkt erneut freigeben.", verlust: "wartefrist",

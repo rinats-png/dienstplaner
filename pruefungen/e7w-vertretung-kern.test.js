@@ -131,6 +131,42 @@ describe("E7-W Kern: eine weitere Leitung (n = 1)", () => {
   });
 });
 
+describe("E7-W Kern: „Rückruf“ im Vertretungsfall nur über einen hinterlegten Rückrufweg (Betreiberentscheidung 03.12. abends)", () => {
+  /* Der Aufrufer prüft den Weg (rueckrufwegPruefen); hier eine Attrappe, die nur „R-GUT“ gelten lässt und mitschreibt. */
+  const geprueft = [];
+  const pruefer = async (id, f, fr) => { geprueft.push({ id, fall: f.fall, person: fr.person }); return id === "R-GUT"; };
+  it("ohne Weg, mit ungeeignetem Weg oder ohne Prüfung: nein — persönlich bleibt möglich", async () => {
+    const s = speicher();
+    const { fall } = await eroeffnet(s);
+    const opt = { vertretung: mitLeitungen(1), verfahren: "rueckruf" };
+    expect(await freigeben(s, fall, leitung(1), T0 + H, opt)).toMatchObject({ ok: false, grund: "rueckruf-ohne-weg" });
+    expect(await freigeben(s, fall, leitung(1), T0 + H, { ...opt, rueckrufweg: "R-GUT" }))
+      .toMatchObject({ ok: false, grund: "rueckruf-ohne-weg" });
+    expect(await freigeben(s, fall, leitung(1), T0 + H, { ...opt, rueckrufweg: "R-SCHLECHT", rueckrufwegPruefen: pruefer }))
+      .toMatchObject({ ok: false, grund: "rueckruf-ohne-weg" });
+    expect(await freigeben(s, fall, leitung(1), T0 + H, { vertretung: mitLeitungen(1) }))
+      .toMatchObject({ ok: true, stand: "teilfreigegeben" });
+  });
+  it("mit geeignetem Weg: zählt, der Weg steht in der Freigabe; wird er ungeeignet, verfällt die Freigabe", async () => {
+    const s = speicher();
+    const { fall } = await eroeffnet(s);
+    const opt = { vertretung: mitLeitungen(1), verfahren: "rueckruf", rueckrufweg: "R-GUT", rueckrufwegPruefen: pruefer };
+    expect(await freigeben(s, fall, leitung(1), T0 + H, opt)).toMatchObject({ ok: true, stand: "teilfreigegeben" });
+    expect(geprueft.at(-1)).toMatchObject({ id: "R-GUT", fall, person: "l1" });
+    const roh = JSON.parse([...s.m.entries()].find(([k]) => k.includes(fall))[1]);
+    expect(roh.freigaben[0]).toMatchObject({ verfahren: "rueckruf", rueckrufweg: "R-GUT" });
+    /* Der Weg gilt nicht mehr (widerrufen): die frühere Rückruf-Freigabe verfällt bei der nächsten Freigabe. */
+    const danach = { ...opt, rueckrufwegPruefen: async () => false, verfahren: "persoenlich" };
+    const r = await freigeben(s, fall, vertretung(1), T0 + 25 * H, danach);
+    expect(r).toMatchObject({ ok: true, stand: "teilfreigegeben", verfallen: 1 });
+  });
+  it("gewöhnlicher Fall: „Rückruf“ wie bisher ohne Weg", async () => {
+    const s = speicher();
+    const { fall } = await eroeffnet(s, { vertretungsfall: false });
+    expect(await freigeben(s, fall, leitung(1), T0 + H, { verfahren: "rueckruf" })).toMatchObject({ ok: true, stand: "teilfreigegeben" });
+  });
+});
+
 describe("E7-W Kern: Träger ist die einzige Leitung (n = 0)", () => {
   it("eine Vertretung allein reicht nie; zwei Vertretungen nach 24 h", async () => {
     const s = speicher();
