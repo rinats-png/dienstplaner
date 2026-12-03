@@ -12,6 +12,7 @@ import { n1 } from "../lib/format.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
+import { LenkzeitDiagramm } from "../komponenten/uebersichten.jsx";
 
 /* ==========================================================================
    PFLEGEPERSONALUNTERGRENZEN
@@ -112,6 +113,8 @@ export function Lenkzeiten({ sitz, akt }) {
 
         <Leitraster seiteBreite={340}
           haupt={<>
+            {/* Diagramm nach der Designreferenz (Ansicht 31): aus pruefeWoche, nicht erfasst bleibt leer. */}
+            <LenkzeitDiagramm lage={lage} tage={tage} />
             {lage.befunde.length > 0 && (
               <Card style={{ borderColor: C.danger }}>
                 <CardHead>Wochenbefunde</CardHead>

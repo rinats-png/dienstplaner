@@ -4,14 +4,12 @@ import { pad, dim_ } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { Leer, Card, CardHead, Lab, Inp, Sel, Field, Seg, H1, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
-import { MON, fKurz } from "../lib/datum.js";
-import { zahl } from "../lib/format.js";
-import { Sparkline, Erklaerkasten } from "../gestalt/bausteine.jsx";
-import { Kennzahlen, Leitraster, Seitenkarte, Legende } from "../gestalt/ansichten.jsx";
-import { BEREICHE as PPUGV_BEREICHE, bereichVon as ppugvBereich, monatslage as ppugvMonatslage } from "../ppugv.js";
+import { MON, fKurz, heute } from "../lib/datum.js";
+import { BEREICHE as PPUGV_BEREICHE, bereichVon as ppugvBereich } from "../ppugv.js";
 import { darf } from "../lib/berechtigung.js";
 import { ppugvZeilen } from "../lib/planhilfen.js";
 import { Therapieminuten } from "./therapieminuten.jsx";
+import { UntergrenzenUebersicht } from "../komponenten/uebersichten.jsx";
 
 
 export function Untergrenzen({ sitz, akt, ym }) {
@@ -30,7 +28,6 @@ export function Untergrenzen({ sitz, akt, ym }) {
   }, [ym]);
 
   const zeilen = useMemo(() => ppugvZeilen(m, einheit, tage), [m, einheit, tage]);
-  const lage = useMemo(() => ppugvMonatslage(zeilen), [zeilen]);
   const bereich = einheit && einheit.ppugvBereich ? ppugvBereich(einheit.ppugvBereich) : null;
 
   return (
@@ -68,81 +65,53 @@ export function Untergrenzen({ sitz, akt, ym }) {
         <Card><Leer titel="Kein pflegesensitiver Bereich hinterlegt"
           text="Die PpUGV gilt für bestimmte Krankenhausbereiche — Intensivmedizin, Geriatrie, Kardiologie und weitere. Wähle oben den Bereich dieser Einheit, dann wird geprüft." /></Card>
       ) : (<>
-        <Kennzahlen kacheln={[
-          { label: "Eingehalten", wert: lage.gruen, ton: "ok", sub: `von ${zahl(lage.gesamt)} Schichten` },
-          { label: "Unterschritten", wert: lage.rot, ton: lage.rot ? "danger" : "ok",
-            hervor: lage.rot ? "danger" : undefined, sub: "meldepflichtig gegenüber den Kassen" },
-          { label: "Nicht bewertbar", wert: lage.grau, ton: "neutral", sub: "Belegung fehlt" },
-          { label: "Schlüssel", wert: `${(bereich.name || "").slice(0, 18)}`, sub: bereich.paragraf }]} />
+        {/* Übersicht nach der Designreferenz (Ansicht 30): Verhältnis je Schicht, Wochenraster, „Was gilt“ —
+            dieselben Zeilen wie die Tabelle darunter (ppugvZeilen), keine eigene Rechnung. */}
+        <UntergrenzenUebersicht zeilen={zeilen} bereich={bereich}
+          woche={heute().slice(0, 7) === ym ? heute() : `${ym}-01`} />
 
-        <Leitraster seiteBreite={340}
-          haupt={
-            <Card>
-              <CardHead right={<Lab>Belegung eintragen, auch nachträglich</Lab>}>
-                {MON[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}</CardHead>
-              <div style={{ overflowX: "auto" }}>
-                <table className="raster" style={{ minWidth: 640 }}>
-                  <thead><tr>
-                    {["Tag", "Schicht", "Patienten", "Fachkräfte", "Hilfskräfte", "Nötig", "Urteil"].map((h) => (
-                      <th key={h} style={{ whiteSpace: "nowrap" }}>{h}</th>))}
-                  </tr></thead>
-                  <tbody>
-                    {zeilen.map((z) => (
-                      <tr key={`${z.datum}|${z.schicht}`}
-                        style={z.urteil === "rot" ? { background: C.dangerLight } : undefined}>
-                        <td style={{ whiteSpace: "nowrap", ...NUM }}>{fKurz(z.datum)}</td>
-                        <td>{z.schicht === "nacht" ? "Nacht" : "Tag"}</td>
-                        <td>
-                          <Inp type="number" min="0" style={{ width: 82, padding: "6px 8px", minHeight: 34 }}
-                            disabled={!darfPflegen}
-                            value={(m.belegung || {})[`${einheit.id}|${z.datum}|${z.schicht}`]?.patienten ?? ""}
-                            onChange={(e) => akt.setzeBelegung(einheit.id, z.datum, z.schicht, e.target.value)}
-                            aria-label={`Patienten am ${z.datum}, ${z.schicht === "nacht" ? "Nacht" : "Tag"}`} />
-                        </td>
-                        <td style={NUM}>{z.fachkraefte ?? "—"}</td>
-                        <td style={NUM}>
-                          {z.hilfskraefte ?? "—"}
-                          {z.hilfskraefteNichtAngerechnet > 0 && (
-                            <span style={{ color: C.warn, fontSize: 11.5 }}>
-                              {" "}(−{z.hilfskraefteNichtAngerechnet})</span>)}
-                        </td>
-                        <td style={NUM}>{z.noetig ?? "—"}</td>
-                        <td>
-                          {/* Nicht bewertbar ist ein eigener Zustand: grau, kein Verstoß und keine Einhaltung. */}
-                          <span title={z.text} style={{ display: "inline-flex" }}>
-                            <Pill size="sm" ton={z.urteil === "rot" ? "danger" : z.urteil === "grau" ? "neutral" : "ok"}>
-                              {z.urteil === "rot" ? `unterschritten um ${z.fehlend}`
-                                : z.urteil === "grau" ? "nicht bewertbar" : "eingehalten"}</Pill></span>
-                        </td>
-                      </tr>))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>}
-          seite={<>
-            <Seitenkarte titel="Schichten im Monat"
-              sub={`${zahl(zeilen.length)} Schichten, Tag und Nacht`}>
-              <Sparkline art="punkte" hoehe={60}
-                daten={zeilen.map((z) => (z.urteil === "gruen" ? "ok" : z.urteil === "rot" ? "danger" : ""))}
-                beschriftung={`${lage.gruen} Schichten eingehalten, ${lage.rot} unterschritten, ${lage.grau} nicht bewertbar`} />
-              <Legende style={{ marginTop: 12 }} punkte={[
-                { ton: "ok", label: "eingehalten" }, { ton: "danger", label: "unterschritten" },
-                { ton: "neutral", label: "nicht bewertbar", farbig: false }]} />
-            </Seitenkarte>
-            <Erklaerkasten>
-              <b style={{ color: C.text }}>Wonach gerechnet wird.</b>{" "}
-              {bereich.paragraf}: höchstens {(zeilen[0] || {}).grenze?.patientenJeKraft ?? "—"} Patienten
-              je Pflegekraft in der Tagschicht, in der Nacht entsprechend weniger.
-              Pflegehilfskräfte zählen nur bis zu
-              {" "}{Math.round(((zeilen[0] || {}).grenze?.hilfskraftAnteil ?? 0) * 100)} Prozent
-              des Personals mit. Aufgerundet wird immer zur nächsten ganzen Kraft.
-              <div style={{ marginTop: 10 }}>
-                Die Fassung ist datiert hinterlegt: {(zeilen[0] || {}).grenze?.fassung || "—"}.
-                Ändert sich die Verordnung, kommt ein neuer Satz dazu — der alte bleibt
-                stehen, damit vergangene Monate nach dem Recht ihrer Zeit beurteilt werden.
-              </div>
-            </Erklaerkasten>
-          </>} />
+        <Card>
+          <CardHead right={<Lab>Belegung eintragen, auch nachträglich</Lab>}>
+            {MON[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}</CardHead>
+          <div style={{ overflowX: "auto" }}>
+            <table className="raster" style={{ minWidth: 640 }}>
+              <thead><tr>
+                {["Tag", "Schicht", "Patienten", "Fachkräfte", "Hilfskräfte", "Nötig", "Urteil"].map((h) => (
+                  <th key={h} style={{ whiteSpace: "nowrap" }}>{h}</th>))}
+              </tr></thead>
+              <tbody>
+                {zeilen.map((z) => (
+                  <tr key={`${z.datum}|${z.schicht}`}
+                    style={z.urteil === "rot" ? { background: C.dangerLight } : undefined}>
+                    <td style={{ whiteSpace: "nowrap", ...NUM }}>{fKurz(z.datum)}</td>
+                    <td>{z.schicht === "nacht" ? "Nacht" : "Tag"}</td>
+                    <td>
+                      <Inp type="number" min="0" style={{ width: 82, padding: "6px 8px", minHeight: 34 }}
+                        disabled={!darfPflegen}
+                        value={(m.belegung || {})[`${einheit.id}|${z.datum}|${z.schicht}`]?.patienten ?? ""}
+                        onChange={(e) => akt.setzeBelegung(einheit.id, z.datum, z.schicht, e.target.value)}
+                        aria-label={`Patienten am ${z.datum}, ${z.schicht === "nacht" ? "Nacht" : "Tag"}`} />
+                    </td>
+                    <td style={NUM}>{z.fachkraefte ?? "—"}</td>
+                    <td style={NUM}>
+                      {z.hilfskraefte ?? "—"}
+                      {z.hilfskraefteNichtAngerechnet > 0 && (
+                        <span style={{ color: C.warn, fontSize: 11.5 }}>
+                          {" "}(−{z.hilfskraefteNichtAngerechnet})</span>)}
+                    </td>
+                    <td style={NUM}>{z.noetig ?? "—"}</td>
+                    <td>
+                      {/* Nicht bewertbar ist ein eigener Zustand: grau, kein Verstoß und keine Einhaltung. */}
+                      <span title={z.text} style={{ display: "inline-flex" }}>
+                        <Pill size="sm" ton={z.urteil === "rot" ? "danger" : z.urteil === "grau" ? "neutral" : "ok"}>
+                          {z.urteil === "rot" ? `unterschritten um ${z.fehlend}`
+                            : z.urteil === "grau" ? "nicht bewertbar" : "eingehalten"}</Pill></span>
+                    </td>
+                  </tr>))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       </>))}
     </div>);
 }

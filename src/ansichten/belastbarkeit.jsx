@@ -10,6 +10,7 @@ import { Zelle } from "../ui/leisten.jsx";
 import { zahl, n1 } from "../lib/format.js";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { belastbarkeitSatz } from "../lib/fachlogik.js";
+import { ReserveDiagramm } from "../komponenten/uebersichten.jsx";
 
 /* ==========================================================================
    BELASTBARKEIT
@@ -58,6 +59,8 @@ export function Belastbarkeit({ sitz, akt, oeffneTag }) {
 
       <Leitraster seiteBreite={370}
         haupt={<>
+            {/* Diagramm nach der Designreferenz (Ansicht 33): schwächster Dienst je Woche aus belastbarkeit. */}
+            <ReserveDiagramm bl={bl} />
             <Card>
         <CardHead right={<Lab>Reserve je Woche</Lab>}>Wo bricht es zuerst</CardHead>
 
