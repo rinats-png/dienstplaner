@@ -121,7 +121,7 @@ export function AusnahmewegKarte({ m, mod, onAusfuehren, anfang }) {
           <option value="loeschung">Löschung</option><option value="berichtigung">Berichtigung</option></select></label>
         <label style={FELD}>Grund<select value={f.grund} onChange={(e) => setze("grund", e.target.value)} style={EINGABE}>
           {gruende.map((g) => <option key={g} value={g}>{AUSNAHME_GRUENDE[g]}</option>)}</select></label>
-        <label style={FELD}>Aktenzeichen (optional — keine Namen; 2 bis 5 Großbuchstaben, dann Ziffern, z. B. DS-2026-014)
+        <label style={FELD}>Aktenzeichen (optional — keine Namen; Ziffern, wahlweise mit 2 bis 5 Großbuchstaben davor, z. B. DS-2026-014)
           <input value={f.aktenzeichen} maxLength={20} inputMode="text" autoComplete="off" style={EINGABE}
             onChange={(e) => setze("aktenzeichen", e.target.value)} /></label>
         <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 6, minWidth: 0 }}>
@@ -181,8 +181,8 @@ function ModulZeile({ m, mod, liste, darfSchalten, darfExport, setze, onAusnahme
           {nameVon(m, b.bestaetigtVon) ? ` von ${nameVon(m, b.bestaetigtVon)}` : ""}{b.grundlage ? ` · Grundlage: ${b.grundlage}` : ""}.</p>)}
       {nurLesen && (
         <p style={{ margin: "4px 0 0" }}>Ausgeschaltet: Die Daten des Moduls bleiben erhalten und sind nur lesbar; sie wirken nicht
-          auf Planung und Prüfungen. Der Löschlauf entfernt Zuordnungen ausgeschiedener Personen und Einträge hinter der
-          Plandatenfrist; Berichtigung und Löschung nach Art. 16/17 DSGVO veranlasst die Leitung über den Ausnahmeweg.</p>)}
+          auf Planung und Prüfungen. Einträge mit Personenbezug löscht der Löschlauf erst nach einer geprüften Aufbewahrungsregel (Wachbuch
+          und Objektbericht vorerst gar nicht); Anträge nach Art. 16, 17 oder 18 DSGVO bearbeitet die Leitung über den Ausnahmeweg.</p>)}
       {nurLesen && darfExport && hatModuldaten(m, mod.id, liste) && (
         <div style={{ marginTop: 8 }}><button type="button"
           onClick={() => herunterladen(`${mod.id}-daten.json`, moduldatenExport(m, mod.id, liste))}>Daten exportieren (JSON)</button></div>)}
