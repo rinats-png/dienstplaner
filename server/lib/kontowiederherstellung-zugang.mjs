@@ -161,6 +161,10 @@ const identitaetPruefer = (store, eingabe, merk, ms) => async (f) => {
  * Bremse für die Kennungen einer Aktion. null = weiter.
  * @param {string} art @param {string[]} kennungen @param {string} k
  */
+/** I-2: Fälle aus der Zeit vor G-3 tragen keinen Vermerk, ob die Nachricht angenommen wurde. */
+const ALTFALL_HINWEIS = "Dieser Antrag wurde eröffnet, bevor angenommene Benachrichtigungen vermerkt wurden. Für ihn ist die "
+  + "Prüfart „schriftlich“ nicht mehr möglich — bitte persönlich oder per Rückruf prüfen.";
+
 async function bremsen(art, kennungen, k) {
   for (const kk of kennungen) {
     const b = await bremse(art, kk);
@@ -335,8 +339,9 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
       await protokoll("zweifaktor", k, "abgewiesen", `Verlust · ${ablehnen ? "Ablehnung" : "Freigabe"} · ${pseud} · ${r.grund}`);
       /* G-3: Erst nach Authentifizierung UND passender Personalnummer erreichbar — eine klare Absage verrät nichts. */
       if (r.grund === "verfahren-ohne-benachrichtigung")
-        return json({ fehler: "Der Träger wurde nicht benachrichtigt (keine nachweisliche Zustellung). Dann gilt nur eine Identitätsprüfung "
-          + "persönlich oder per Rückruf über die hinterlegte Telefonnummer, nicht schriftlich.", verlust: "verfahren" }, 403);
+        return json({ fehler: "Der Träger wurde nicht benachrichtigt (kein Mail- oder Push-Anbieter hat die Nachricht angenommen). "
+          + "Dann gilt nur eine Identitätsprüfung persönlich oder per Rückruf über die hinterlegte Telefonnummer, nicht schriftlich."
+          + (r.altfall ? " " + ALTFALL_HINWEIS : ""), verlust: "verfahren", ...(r.altfall ? { altfall: true } : {}) }, 403);
       return json(NEIN, 403);
     }
     await entlastenAlle("verlust", kennungenV);
@@ -350,13 +355,15 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     /* Erst nach Authentifizierung UND passender Personalnummer: wessen Fall es ist (zur Kontrolle). */
     /* I.11: Die Freigebende erfährt, ob der Träger von der Eröffnung benachrichtigt werden konnte. */
     const ohne = r.traegerBenachrichtigt === false;
-    const warnung = ohne ? "Der Träger wurde nicht benachrichtigt (keine nachweisliche Zustellung über ein bestätigtes Konto "
-      + "oder eine Push-Anmeldung). Identität deshalb nur persönlich oder per Rückruf über die hinterlegte Telefonnummer "
-      + "prüfen, nicht über eine vom Anwesenden genannte und nicht schriftlich. " : "";
+    /* I-1: „zugestellt" = vom Mail- oder Push-Anbieter angenommen, nicht „im Postfach angekommen". */
+    const warnung = ohne ? "Der Träger wurde nicht benachrichtigt (weder der Mail- noch der Push-Anbieter hat eine Nachricht an ein "
+      + "bestätigtes Konto oder eine Push-Anmeldung angenommen). Identität deshalb nur persönlich oder per Rückruf über die "
+      + "hinterlegte Telefonnummer prüfen, nicht über eine vom Anwesenden genannte und nicht schriftlich. "
+      + (r.altfall ? `${ALTFALL_HINWEIS} ` : "") : "";
     if (r.stand === "teilfreigegeben") return json({ ok: true, stand: "teilfreigegeben", traeger: merk.anzeige,
-      traegerBenachrichtigt: r.traegerBenachrichtigt, ...(ohne ? { hinweis: warnung.trim() } : {}) });
+      traegerBenachrichtigt: r.traegerBenachrichtigt, ...(r.altfall ? { altfall: true } : {}), ...(ohne ? { hinweis: warnung.trim() } : {}) });
     return json({ ok: true, stand: "freigegeben", traeger: merk.anzeige, freigabe: r.token, gueltigBis: new Date(r.bisMs).toISOString(),
-      traegerBenachrichtigt: r.traegerBenachrichtigt,
+      traegerBenachrichtigt: r.traegerBenachrichtigt, ...(r.altfall ? { altfall: true } : {}),
       hinweis: warnung + "Das Abschlusstoken erscheint genau einmal und gilt 15 Minuten. Nach der Identitätsprüfung persönlich "
         + "oder telefonisch übergeben, nie per E-Mail allein." });
   }

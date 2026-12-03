@@ -137,6 +137,14 @@ describe("Antworten deuten", () => {
       .toBe(true);
     expect(A(L.AKTION.freigeben, 200, { ok: true, stand: "freigegeben", traeger: t, freigabe: "x".repeat(20), traegerBenachrichtigt: false })
       .daten).toMatchObject({ stufe: "freigegeben", nichtBenachrichtigt: true });
+    /* I-2: Altfall nur zusammen mit „nicht benachrichtigt“ und nur bei ausdrücklichem true. */
+    expect(A(L.AKTION.freigeben, 200, { ok: true, stand: "teilfreigegeben", traeger: t, traegerBenachrichtigt: false, altfall: true })
+      .daten).toMatchObject({ nichtBenachrichtigt: true, altfall: true });
+    expect(A(L.AKTION.freigeben, 200, { ok: true, stand: "teilfreigegeben", traeger: t, traegerBenachrichtigt: false, altfall: "ja" })
+      .daten).not.toHaveProperty("altfall");
+    /* G-3/I-2: die Absage „schriftlich“ zeigt den Text des Servers, nicht „nicht verfügbar“. */
+    expect(A(L.AKTION.freigeben, 403, { fehler: "Für ihn ist die Prüfart „schriftlich“ nicht mehr möglich.", verlust: "verfahren" }))
+      .toEqual({ art: "fehler", text: "Für ihn ist die Prüfart „schriftlich“ nicht mehr möglich." });
     for (const w of [true, undefined, null, "false", 0])
       expect(A(L.AKTION.freigeben, 200, { ok: true, stand: "teilfreigegeben", traeger: t, traegerBenachrichtigt: w }).daten)
         .not.toHaveProperty("nichtBenachrichtigt");

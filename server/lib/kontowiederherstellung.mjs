@@ -292,7 +292,8 @@ export async function fallEroeffnen(store, { traeger, faktorKennung, ms = Date.n
       eroeffnet: new Date(ms).toISOString(), eroeffnetMs: ms,
       ...(ep.gebunden ? { epoche: ep.epoche } : {}),
       freigaben: [], token: null, ablehnung: null, ende: null,
-      ...(Array.isArray(benachrichtigung) ? { benachrichtigung: { eroeffnet: [...benachrichtigung] } } : {}),
+      /* I-2: `zugestellt: []` von Anfang an — so ist ein Fall aus der Zeit vor G-3 (ohne das Feld) erkennbar. */
+      ...(Array.isArray(benachrichtigung) ? { benachrichtigung: { eroeffnet: [...benachrichtigung], zugestellt: [] } } : {}),
     };
     /* Erst der Fall, dann der Verweis: Ohne Verweis ist ein Fall für den Träger nicht einlösbar. */
     await store.setJSON(FALL(fall), f);
@@ -310,9 +311,13 @@ export async function fallEroeffnen(store, { traeger, faktorKennung, ms = Date.n
  * benachrichtigt? Zählt nur eine tatsächliche Zustellung (`zugestellt`, fallZustellungVermerken) — dass ein Kanal
  * bekannt war, genügt nicht; ein Trockenlauf oder ein Versandfehler ist keine Benachrichtigung. Noch kein Vermerk:
  * nicht benachrichtigt (fail-closed). `{traegerBenachrichtigt}`; leer bei Fällen ohne jeden Vermerk.
+ * „Zugestellt" heißt: der Mail- oder Push-Anbieter hat die Nachricht ANGENOMMEN (I-1) — nicht, dass sie im Postfach
+ * oder auf dem Gerät angekommen ist. I-2: `altfall: true` bei Fällen aus der Zeit vor G-3 (kein Feld `zugestellt`):
+ * für sie ist „schriftlich" nicht mehr möglich, die Leitung bekommt dazu einen Hinweis.
  */
 const benachrichtigt = (f) => (f && f.benachrichtigung && Array.isArray(f.benachrichtigung.eroeffnet)
-  ? { traegerBenachrichtigt: Array.isArray(f.benachrichtigung.zugestellt) && f.benachrichtigung.zugestellt.length > 0 }
+  ? { traegerBenachrichtigt: Array.isArray(f.benachrichtigung.zugestellt) && f.benachrichtigung.zugestellt.length > 0,
+    ...(Array.isArray(f.benachrichtigung.zugestellt) ? {} : { altfall: true }) }
   : {});
 
 /**
@@ -367,7 +372,7 @@ export async function fallFreigeben(store, { fall, freigebender, verfahren, akte
        oder per Rückruf; „schriftlich" ist dann am leichtesten zu täuschen und wird abgewiesen (fail-closed). Geprüft
        erst nach der Identitätsbindung (fallAendern) — die Absage verrät also nichts an Unberechtigte. */
     if (verfahren === "schriftlich" && benachrichtigt(f).traegerBenachrichtigt !== true)
-      return { ok: false, grund: "verfahren-ohne-benachrichtigung" };
+      return { ok: false, grund: "verfahren-ohne-benachrichtigung", ...(benachrichtigt(f).altfall ? { altfall: true } : {}) };
     const bleiben = [];
     for (const fr of Array.isArray(f.freigaben) ? f.freigaben : []) {
       if (freigebenderUnzulaessig(f, fr)) continue;

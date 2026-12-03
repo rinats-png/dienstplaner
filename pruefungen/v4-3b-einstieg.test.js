@@ -159,10 +159,14 @@ const ATTRIBUTE_BASIS = {
    Pin-Neubasierung 2026-12-03 (W12, E-6 E6-2, Koordinatorentscheidung Zustand 3/Preis): main.jsx nur Text — der Rechner zeigt
    unter Zustand 5 {p.preisText} („Preis nicht festgelegt“) statt „in Vorbereitung“, die Selbststart-Texte nennen die Module
    (alle technisch fertig, im Pilot freischaltbar) statt „in Vorbereitung“. Keine Form-/Farbwerte, keine neuen Inline-Stile,
-   Attributliste unverändert. Prüfung des Inhalts: pruefungen/modul-e6-paketstand.test.js. */
+   Attributliste unverändert. Prüfung des Inhalts: pruefungen/modul-e6-paketstand.test.js.
+   Pin-Neubasierung 2026-12-03 (W11, Review W14 I-1/I-2): verlustweg.jsx nur Text im bestehenden Hinweis „nicht
+   benachrichtigt“ — „vom Anbieter angenommen“ statt „kein Konto, keine Push-Anmeldung“ und ein Satz für Altfälle
+   (Fragment ohne Attribute). Keine Form-/Farbwerte, keine Inline-Stile, Attributliste unverändert (51). Prüfung des
+   Inhalts: pruefungen/verlustweg-oberflaeche.test.js, pruefungen/e7-abschluss.test.js (I-2). */
 const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "2cd7505ee231774d6cdeb592db7bbce929b224b68c20bda0fdffd57cafb82a09",
-  "src/verlustweg.jsx": "fabef78a86a59ff2ea265a26c3fc5c761f48fd20aa358c00ca24a04e56982dc4",
+  "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
   "src/main.jsx": "f4fedcb30877a2ee615bfa9a520b5a89098d80ec4198327af15924e0943cc32d",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
 };

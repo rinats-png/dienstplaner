@@ -56,6 +56,12 @@ Das ist kein Zahlenwert, aber eine Schwelle des Missbrauchsschutzes, die die I.1
 - **Risiko:** Gerade Zugangscodes ohne Konto, also der Regelfall, werden nie benachrichtigt. Der Schutz hängt dann allein an der Identitätsprüfung
   durch zwei Leitungen. Eine Freigabe mit `schriftlich` ist dabei am leichtesten zu täuschen.
 - **Umgesetzt (Koordination 2026-12-03, vorbehaltlich Betreiberentscheidung):** `fallFreigeben` weist `schriftlich` ab, wenn der Träger nicht benachrichtigt wurde oder der Fall keinen Vermerk trägt (fail-closed), erst nach der Identitätsbindung; HTTP 403 `verlust: "verfahren"` mit klarem Text. Prüfung: `e7-kontowiederherstellung-pruefung.test.js` „G-3“.
+- **Begriff (Review W14 I-1):** „Zugestellt“ heißt hier: Der Mail-Anbieter (SMTP) oder der Push-Dienst hat die Nachricht
+  **angenommen** (Versand ohne Fehler, kein Trockenlauf; vermerkt in `benachrichtigung.zugestellt`). Es heißt **nicht**, dass sie im
+  Postfach oder auf dem Gerät angekommen oder gelesen ist. Oberfläche und Serverantworten sagen deshalb „vom Anbieter angenommen“.
+- **Altfälle (Review W14 I-2):** Fälle, die vor G-3 eröffnet wurden, tragen kein Feld `zugestellt`. Für sie ist `schriftlich` nicht mehr
+  möglich; die Leitung bekommt in der Absage (403, `altfall: true`) und im Hinweis der Freigabe einen eigenen Satz dazu. Neue Fälle tragen
+  `zugestellt: []` ab der Eröffnung. Prüfung: `e7-abschluss.test.js` „I-2“, `verlustweg-oberflaeche.test.js`.
 - **Empfehlung:** Ohne zugestellte Benachrichtigung nur `persoenlich` oder `rueckruf` zulassen und `schriftlich` mit 403 abweisen. Das ist eine kleine
   Codeänderung am Ende von `freigeben` (vor `fallFreigeben`), mit Test. Die Alternative ist, es beim Hinweis zu belassen.
 

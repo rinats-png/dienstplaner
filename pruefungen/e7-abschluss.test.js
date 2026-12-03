@@ -20,7 +20,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
 
-const { stoerung } = vi.hoisted(() => ({ stoerung: { wirft: null } }));
+const { stoerung } = vi.hoisted(() => ({ stoerung: { wirft: null, bremseFehler: null } }));
+/* L-1 (W14): Die Bremse meldet einen Zählerfehler, lässt aber durch ({frei: true, fehler}) — der Verlustweg muss dann
+   selbst fail-closed sein (503), nicht die Bremse für ihn. */
+vi.mock("../server/lib/schutz.mjs", async (original) => {
+  const m = await original();
+  return { ...m, bremse: async (art, ...rest) => (stoerung.bremseFehler === art
+    ? { frei: true, fehler: "zaehler-gestoert" } : m.bremse(art, ...rest)) };
+});
 vi.mock("../server/lib/ablage.mjs", async (original) => {
   const echt = await original();
   return {
@@ -188,7 +195,8 @@ afterAll(async () => {
   await rm(`${wurzel}-zustand`, { recursive: true, force: true });
   await rm(`${wurzel}-sicherung`, { recursive: true, force: true });
 });
-beforeEach(async () => { await ZR.hintergrundAbwarten(); post = []; postVerhalten = "trocken"; stoerung.wirft = null; });
+beforeEach(async () => { await ZR.hintergrundAbwarten(); post = []; postVerhalten = "trocken"; stoerung.wirft = null;
+  stoerung.bremseFehler = null; });
 
 /* --------------------------------------------------------------------------
    G-1 / G-2
@@ -253,6 +261,24 @@ describe("G-1/G-2: Bremse des Eröffnens", () => {
     } finally { stoerung.wirft = null; hoch(); }
   });
 
+  it("L-1: meldet die Bremse einen Fehler und lässt durch, antwortet der Verlustweg 503; eine bestehende Sitzung gilt weiter", async () => {
+    weiter(30);
+    const ein = await anmelden("Q4", totp(F.Q4));
+    expect(ein.status, ein.roh).toBe(200);
+    expect(typeof ein.token).toBe("string");
+    const lesen = () => daten(new Request(`http://${WIRT}/api/bestand`, { method: "GET",
+      headers: { host: WIRT, origin: `http://${WIRT}`, authorization: `Bearer ${ein.token}` } }), {});
+    expect((await lesen()).status).toBe(200);
+    try {
+      stoerung.bremseFehler = "verlust";
+      const r = await melden("Q4");
+      expect(r.status, r.roh).toBe(503);
+      expect(r.fall).toBeUndefined();
+    } finally { stoerung.bremseFehler = null; }
+    const nach = await lesen();
+    expect(nach.status, await nach.clone().text()).toBe(200);
+  });
+
   it("G-2: je Herkunft drei Eröffnungen je Stunde — ein Rückzug entlastet die Herkunft nicht", async () => {
     echt();
     try {
@@ -291,6 +317,9 @@ describe("G-3: Prüfart, wenn der Träger nicht über einen bestätigten Weg ben
       const nein = await freigeben("Q1", m.fall, "schriftlich");
       expect(nein.status, nein.roh).toBe(403);
       expect(nein.verlust).toBe("verfahren");
+      /* I-1: „zugestellt“ heißt „vom Anbieter angenommen“; ein neuer Fall ist kein Altfall. */
+      expect(nein.fehler).toMatch(/Anbieter hat die Nachricht angenommen/);
+      expect(nein.altfall).toBeUndefined();
       const a = await freigeben("Q1", m.fall, "persoenlich");
       expect(a.status, a.roh).toBe(200);
       expect(a.traegerBenachrichtigt).toBe(false);
@@ -313,6 +342,25 @@ describe("G-3: Prüfart, wenn der Träger nicht über einen bestätigten Weg ben
     expect(a.status, a.roh).toBe(200);
     expect(a.traegerBenachrichtigt).toBe(true);
     expect((await zurueck("P1")).status).toBe(200);
+  });
+
+  it("I-2: Altfall ohne Vermerk (vor G-3 eröffnet): „schriftlich“ 403 mit Hinweis an die Leitung, persönlich geht", async () => {
+    weiter(7200);
+    postVerhalten = "zugestellt";
+    const m = await melden("P1");
+    expect(m.status, m.roh).toBe(200);
+    await ZR.hintergrundAbwarten();
+    /* Altfall nachbilden: der Fall trägt nur `eroeffnet`, kein Feld `zugestellt` (so lagen Fälle vor G-3). */
+    const f = await laden().get(`verlustfall:${m.fall}`, { type: "json" });
+    await laden().setJSON(`verlustfall:${m.fall}`, { ...f, benachrichtigung: { eroeffnet: f.benachrichtigung.eroeffnet } });
+    const nein = await freigeben("Q1", m.fall, "schriftlich");
+    expect(nein.status, nein.roh).toBe(403);
+    expect(nein.altfall).toBe(true);
+    expect(nein.fehler).toMatch(/„schriftlich“ nicht mehr möglich/);
+    const a = await freigeben("Q1", m.fall, "persoenlich");
+    expect(a.status, a.roh).toBe(200);
+    expect(a.altfall).toBe(true);
+    expect(a.hinweis).toMatch(/„schriftlich“ nicht mehr möglich/);
   });
 
   it("Protokoll: Prüfart steht drin, das Aktenzeichen nicht (keine Personendaten)", async () => {
