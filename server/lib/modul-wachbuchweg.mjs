@@ -31,12 +31,13 @@
                Betreiber, wie weit ein Eintrag zurückreichen darf.
      Nachtrag  nur zu einem Eintrag, den die Rolle sieht (W4: Beschäftigte nur eigene;
                ein fremder gilt wie unbekannt — kein Orakel).
-     Anhängen  ein gespeicherter Eintrag wird nie geändert oder entfernt (W2 a). Dieselbe
-               Kennung ein zweites Mal: derselbe Inhalt derselben Person → Wiederholung
-               (nichts geschrieben). Sonst (fremde Person oder anderer Inhalt) gilt die
-               Kennung des Clients als nicht gewählt: Der Eintrag bekommt die Kennung des
-               Servers, die Antwort sieht aus wie bei einer freien Kennung — kein 409, also
-               kein Orakel, ob eine Kennung schon vergeben ist (W13, 2026-12-03).
+     Anhängen  ein gespeicherter Eintrag wird nie geändert oder entfernt (W2 a). Die Kennung
+               vergibt immer der Server: Die Wunschkennung des Clients ist nur Idempotenz-
+               schlüssel (wachbuchKennungAus: aus Person und Wunsch abgeleitet). Derselbe
+               Wunsch derselben Person mit demselben Inhalt → Wiederholung (nichts
+               geschrieben); mit anderem Inhalt → eine neue Serverkennung. Eine andere Person
+               trifft nie dieselbe Kennung. Kein 409 und keine zurückgegebene Wunschkennung —
+               kein Orakel, ob eine Kennung schon vergeben ist (W13, W14 L-1, 2026-12-03).
 
    Die Prüfung der Form, des Objekts und des Nachtragsbezugs ist dieselbe wie im
    Voll-Schreibweg (pruefeWachbuchEintrag, wachbuchZusammen).
@@ -76,6 +77,23 @@ export function wachbuchEintragRolle(rolle, { demo = false } = {}) {
   return demo !== true && typeof rolle === "string" && WACHBUCH_EINTRAG_ROLLEN.includes(rolle);
 }
 
+/* Idempotenzschlüssel (W14 L-1, 2026-12-03): Die Wunschkennung des Clients wird nie Kennung eines Eintrags. Der Server leitet
+   aus Person und Wunsch eine eigene Kennung ab (rein, ohne Geheimnis — sie trägt nichts, was der Client nicht schon kennt).
+   Dieselbe Person mit demselben Wunsch trifft dieselbe Kennung (Wiederholung nach Verbindungsabbruch); eine andere Person
+   nie. Ob ein Wunsch schon vergeben war, ist an Kennung und Schlüssel der Antwort nicht abzulesen. */
+const mix53 = (t, saat) => {
+  let h1 = 0xdeadbeef ^ saat, h2 = 0x41c6ce57 ^ saat;
+  for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, "0");
+};
+/** Vom Server abgeleitete Kennung zu einer Wunschkennung des Clients. @param {string} wunsch @param {string} personId */
+export function wachbuchKennungAus(wunsch, personId) {
+  const t = `${String(personId)}|${String(wunsch)}`;
+  return `wb-k${mix53(t, 1)}${mix53(t, 2)}`;
+}
+
 const tagMinus = (tag, n) => new Date(new Date(`${tag}T12:00:00Z`).getTime() - n * 86400000).toISOString().slice(0, 10);
 const nein = (status, code, grund) => ({ status, code, grund });
 
@@ -103,8 +121,9 @@ export function wachbuchAnhaengen(m, akteur, rumpf, { jetzt, id, heute, liste = 
   const personId = akteur.personId === null || akteur.personId === undefined ? "" : String(akteur.personId);
   if (!personId || !aktivePerson(m, personId, heute)) return nein(403, WB.PERSON, "Dieser Zugang gehört zu keiner aktiven Person des Betriebs.");
 
-  const vorschlag = rumpf.id === undefined ? id : rumpf.id;
-  if (typeof vorschlag !== "string" || !WACHBUCH_ID_MUSTER.test(vorschlag)) return nein(400, WB.FORM, "Kennung des Eintrags ungültig.");
+  if (rumpf.id !== undefined && (typeof rumpf.id !== "string" || !WACHBUCH_ID_MUSTER.test(rumpf.id))) return nein(400, WB.FORM, "Kennung des Eintrags ungültig.");
+  if (typeof id !== "string" || !WACHBUCH_ID_MUSTER.test(id)) return nein(500, WB.FORM, "Der Eintrag konnte nicht angelegt werden. Bitte erneut versuchen.");
+  const vorschlag = rumpf.id === undefined ? id : wachbuchKennungAus(rumpf.id, personId);
   if (typeof rumpf.datum !== "string" || rumpf.datum > heute || rumpf.datum < tagMinus(heute, WACHBUCH_RUECKTAGE))
     return nein(422, WB.TAG, "Eingetragen wird nur für heute oder gestern.");
 

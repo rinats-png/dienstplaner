@@ -828,8 +828,27 @@ const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 /* Reine Client-Sperren geschlossen (E-2 Nachtrag, 2026-12-03; pruefungen/client-sperren-server.test.js): Die Oberfläche gibt
    Zuschlagsregeln (abrechnungsdaten.jsx) und die Einstufung der Einheiten für PpUG/PPP-RL (untergrenzen.jsx, therapieminuten.jsx)
-   nur mit org.edit frei. Ohne org.edit bleibt hier der gespeicherte Stand — auch wenn das Feld fehlt oder geleert ist. */
+   nur mit org.edit frei. Ohne org.edit (W14 L-3): eine echte Änderung → 403 wie bei den Dienstarten (orgFelderGeaendert; die
+   Oberfläche folgt einer Betriebsmatrix, der Server der statischen — still zurückstellen hieße „gespeichert“ ohne Wirkung);
+   fehlt das Feld, bleibt der gespeicherte Stand (orgFelderAusGespeichert). */
 const EINHEIT_ORGFELDER = Object.freeze(["ppugvBereich", "pppBereich", "pppArt"]);
+/** Grund der Absage, wenn die Übermittlung Zuschlagsregeln oder die Einstufung einer Einheit ändert; sonst null.
+ *  @param {any} altM @param {any} neuM @returns {string | null} */
+export function orgFelderGeaendert(altM, neuM) {
+  if (!neuM || typeof neuM !== "object") return null;
+  if (hat(neuM, "zuschlaege") && !gleichJson(neuM.zuschlaege, altM && hat(altM, "zuschlaege") ? altM.zuschlaege : undefined))
+    return "Zuschlagsregeln ändert nur die Leitung (org.edit).";
+  if (Array.isArray(neuM.einheiten)) {
+    const alt = new Map((altM && Array.isArray(altM.einheiten) ? altM.einheiten : []).filter(istObjekt).map((e) => [String(e.id), e]));
+    for (const e of neuM.einheiten) {
+      if (!istObjekt(e)) continue;
+      const vorher = alt.get(String(e.id));
+      if (EINHEIT_ORGFELDER.some((f) => hat(e, f) && !gleichJson(e[f], vorher && hat(vorher, f) ? vorher[f] : undefined)))
+        return "Die Einstufung einer Einheit (PpUG/PPP-RL) ändert nur die Leitung (org.edit).";
+    }
+  }
+  return null;
+}
 /** @param {any} altM @param {any} neuM @returns {any} */
 export function orgFelderAusGespeichert(altM, neuM) {
   if (!neuM || typeof neuM !== "object") return neuM;
@@ -1790,7 +1809,11 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       return { verweigert: "Dienstarten legen Leitung und Planung an und ändern sie (org.edit oder pattern.edit)." };
 
     /* Zuschlagsregeln und Einstufung der Einheiten (PpUG/PPP-RL): nur org.edit, sonst der gespeicherte Stand (orgFelderAusGespeichert). */
-    if (!darf(rolle, "org.edit")) geschickt = orgFelderAusGespeichert(ort.betrieb, geschickt);
+    if (!darf(rolle, "org.edit")) {
+      const orgGrund = orgFelderGeaendert(ort.betrieb, geschickt);
+      if (orgGrund) return { verweigert: orgGrund };
+      geschickt = orgFelderAusGespeichert(ort.betrieb, geschickt);
+    }
 
     /* Bedarf je Einheit (E-15): wie die Mindestbesetzung nur mit org.edit oder pattern.edit. Fehlt das Feld oder ist es
        null, bleibt der gespeicherte Stand (einheitsbedarf.mjs) — eine Kopie ohne Bedarf ändert nichts. */
