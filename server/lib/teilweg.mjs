@@ -64,12 +64,16 @@ export const NUR_SERVER = Object.freeze([
   "tarif", "seit", "bis", "testTage", "selbstAngelegt", "preisgestaltung", "rabattGrund",
   "kontakt", "kontaktName", "anschrift", "ustId", "notiz", "raum",
   "pakete", "status", "stichtag", "laeuftAb",
+  /* Preisversion des Vertrags (W14 M-2): nur über POST /api/preisversion */
+  "preisversion", "preisversionZustimmungen",
   /* gehört dem Betreiber */
   "adressAenderungen",
   /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2): nur die eigene Server-Aktion (planer-aktion.mjs) */
   "planerRueckgaengig",
   /* Entwurfsmodell (P18-2, WP-23 Option C): Versionen, Entwürfe und Entwurfszellen nur über die eigenen Serverwege */
   "veroeffentlichung", "entwuerfe", "entwurfAbweichungen",
+  /* Wirkungsbeginn der Schichtmodelle je Betrieb (E-9): nur der Server schreibt ihn fest (schichtmodell-sperre.mjs) */
+  "schichtmodellWirkungAb",
 ]);
 
 /** Kernfelder, die der Teilweg annimmt: der Positivkatalog (sicht.mjs BETRIEB) ohne Monats- und Serverfelder. */

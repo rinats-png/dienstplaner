@@ -56,6 +56,8 @@ const KONTO_NACHTRAG = JSON.parse(readFileSync(new URL("./fixtures/rahmen-konto-
  *  und dem Tarifwerk (komponenten/betrieb-ueberblick.jsx) statt des Abschnitts „Vertrag und Standorte“; Planstand mit
  *  Titel ohne Monat und dem Monatsknopf rechts (komponenten/monatsknopf.jsx). In App.jsx nur zwei Importe, Untertitel und
  *  (Letzte Stelle, W3 nach W1-Livelauf: Rundgang im Telefonzweig, angehängt an die Zeile {konfliktBlock}, Zeilenzahl gleich.)
+ *  (E-11, Betreiber 2026-12-03, W3: die ersten zwei Stellen — Import von uebergabenGeaendert und in upd das Ende des Verlaufs für
+ *  „Rückgängig“ nach Abschluss oder Ergänzung einer Übergabe; je eine Zeile ersetzt, Zeilenzahl gleich, kein Stil.)
  *  Einhängestellen — Zeilenzahl gleich (+2 Importe, −1 Tarifwerk-Zeile, −1 Leerzeile), kein Inline-Stil, keine Farbe,
  *  kein Radius. Die Stellen (neu → alt, ganze Zeilen mit Kontext) stehen wörtlich in fixtures/betrieb-app-nachtrag.json. */
 const BETRIEB_APP_NACHTRAG = JSON.parse(readFileSync(new URL("./fixtures/betrieb-app-nachtrag.json", import.meta.url), "utf8"));

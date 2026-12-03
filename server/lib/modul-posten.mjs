@@ -40,7 +40,9 @@ export const POSTEN_GRENZEN = Object.freeze({ objekte: 500, postenJeObjekt: 100,
 export const POSTENWECHSEL_ROLLEN = Object.freeze(["leitung", "planer"]);
 
 /** Felder eines Postens. `alleinarbeit` (P4) und der Verweis auf die Gefährdungsbeurteilung sind Sachangaben, keine Personendaten. */
-const POSTEN_FELDER = Object.freeze(["id", "name", "soll", "qualifikationen", "alleinarbeit", "gefaehrdungsbeurteilung"]);
+const POSTEN_FELDER = Object.freeze(["id", "name", "soll", "qualifikationen", "alleinarbeit", "gefaehrdungsbeurteilung", "einheitId"]);
+/** Felder eines Objekts; `einheitId` (E-1, 2026-12-03): Einheitenzuordnung für das Wachbuch (Posten-Zuordnung geht vor). */
+const OBJEKT_FELDER = Object.freeze(["id", "name", "standortId", "posten", "einheitId"]);
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const liste = (w) => (Array.isArray(w) ? w.filter((x) => x && typeof x === "object") : []);
@@ -209,10 +211,11 @@ export function pruefeObjekte(objekte) {
   for (const o of objekte) {
     if (!istObjekt(o)) return "Objekt: erwartet wird ein Datensatz.";
     const wo = `Objekt ${String(o.name || o.id || "").slice(0, 40)}`.trim();
-    if (Object.keys(o).some((k) => !["id", "name", "standortId", "posten"].includes(k))) return `${wo}: unbekannte Felder.`;
+    if (Object.keys(o).some((k) => !OBJEKT_FELDER.includes(k))) return `${wo}: unbekannte Felder.`;
     if (!idOk(o.id)) return `${wo}: Kennung fehlt oder ist zu lang.`;
     if (typeof o.name !== "string" || !o.name.trim() || o.name.length > POSTEN_GRENZEN.textMax) return `${wo}: Name fehlt oder ist zu lang.`;
     if (o.standortId !== undefined && o.standortId !== null && !idOk(o.standortId)) return `${wo}: Standort ungültig.`;
+    if (o.einheitId !== undefined && o.einheitId !== null && !idOk(o.einheitId)) return `${wo}: Einheit ungültig.`;
     const d = neu(o.id, wo); if (d) return d;
     if (!Array.isArray(o.posten)) return `${wo}: Posten als Liste erwartet.`;
     if (o.posten.length > POSTEN_GRENZEN.postenJeObjekt) return `${wo}: höchstens ${POSTEN_GRENZEN.postenJeObjekt} Posten.`;
@@ -225,6 +228,7 @@ export function pruefeObjekte(objekte) {
         && (typeof p.gefaehrdungsbeurteilung !== "string" || p.gefaehrdungsbeurteilung.length > POSTEN_GRENZEN.textMax))
         return `${pw}: Verweis auf die Gefährdungsbeurteilung ist ein Text mit höchstens ${POSTEN_GRENZEN.textMax} Zeichen.`;
       if (!idOk(p.id)) return `${pw}: Kennung fehlt oder ist zu lang.`;
+      if (p.einheitId !== undefined && p.einheitId !== null && !idOk(p.einheitId)) return `${pw}: Einheit ungültig.`;
       if (typeof p.name !== "string" || !p.name.trim() || p.name.length > POSTEN_GRENZEN.textMax) return `${pw}: Name fehlt oder ist zu lang.`;
       const dp = neu(p.id, pw); if (dp) return dp;
       if (p.soll !== undefined && p.soll !== null) {
@@ -239,6 +243,41 @@ export function pruefeObjekte(objekte) {
     }
   }
   return null;
+}
+
+/** Verweise der Objekte und Posten auf Einheiten (E-1): nur auf eine Einheit des Betriebs. Rein. @param {any} m @returns {string | null} */
+function objektEinheitenVerweis(m) {
+  const einheiten = new Set((Array.isArray(m && m.einheiten) ? m.einheiten : []).filter(istObjekt).map((e) => String(e.id)));
+  for (const o of Array.isArray(m && m.objekte) ? m.objekte : []) {
+    if (!istObjekt(o)) continue;
+    const wo = `Objekt ${String(o.name || o.id || "").slice(0, 40)}`.trim();
+    if (o.einheitId !== undefined && o.einheitId !== null && !einheiten.has(String(o.einheitId))) return `${wo}: Einheit unbekannt.`;
+    for (const p of Array.isArray(o.posten) ? o.posten : [])
+      if (istObjekt(p) && p.einheitId !== undefined && p.einheitId !== null && !einheiten.has(String(p.einheitId)))
+        return `${wo}, Posten ${String(p.name || p.id || "").slice(0, 40)}: Einheit unbekannt.`;
+  }
+  return null;
+}
+
+/**
+ * Löschschutz der Einheiten (E-1, wie rotationEinheitenSchutz): keine Einheit entfernen, der ein Objekt oder Posten zugeordnet ist —
+ * erst die Zuordnung lösen. Die Objekte zählen aus der Übermittlung (sonst aus dem gespeicherten Stand). Rein.
+ * @param {any} neuM @param {any} altM
+ * @returns {{ grund?: string }}
+ */
+export function objektEinheitenSchutz(neuM, altM) {
+  if (!istObjekt(neuM) || !Array.isArray(neuM.einheiten) || !istObjekt(altM) || !Array.isArray(altM.einheiten)) return {};
+  const bleibt = new Set(neuM.einheiten.filter(istObjekt).map((e) => String(e.id)));
+  const objekte = Array.isArray(neuM.objekte) ? neuM.objekte : Array.isArray(altM.objekte) ? altM.objekte : [];
+  const verweise = (id) => objekte.filter(istObjekt).reduce((n, o) => n + (String(o.einheitId) === id ? 1 : 0)
+    + (Array.isArray(o.posten) ? o.posten.filter((p) => istObjekt(p) && String(p.einheitId) === id).length : 0), 0);
+  for (const e of altM.einheiten.filter(istObjekt)) {
+    const id = String(e.id);
+    if (bleibt.has(id)) continue;
+    const n = verweise(id);
+    if (n) return { grund: `Einheit ${String(e.name || e.id).slice(0, 60)}: ${n === 1 ? "Ein Objekt oder Posten ist" : `${n} Objekte oder Posten sind`} ihr zugeordnet — erst die Zuordnung lösen.` };
+  }
+  return {};
 }
 
 /**
@@ -495,6 +534,8 @@ export function postenZusammen(neuM, altM, { bekannt = true, dienst = bekannt, w
   if (!(altM && gleich(neuM.objekte, altM.objekte))) {
     const f = pruefeObjekte(neuM.objekte);
     if (f) return { grund: f };
+    const fe = objektEinheitenVerweis(neuM);
+    if (fe) return { grund: fe };
   }
   /* Neue oder geänderte Einteilungen müssen auf einen Posten der (neuen) Objekte zeigen; Altbestand blockiert nicht. */
   const f2 = pruefePostenPlan(neuM.postenPlan, altM && altM.postenPlan, bekannt ? new Set(postenIndex(neuM).keys()) : null);

@@ -806,6 +806,7 @@ export const BETRIEB = {
   /* Kaufmännisches und Vertragliches. */
   tarif: [WEG, WEG], seit: [WEG, WEG], bis: [WEG, WEG], testTage: [WEG, WEG],
   selbstAngelegt: [WEG, WEG], preisgestaltung: [WEG, WEG], rabattGrund: [WEG, WEG],
+  preisversion: [WEG, WEG], preisversionZustimmungen: [WEG, WEG],
   kontakt: [WEG, WEG], kontaktName: [WEG, WEG], anschrift: [WEG, WEG],
   ustId: [WEG, WEG], notiz: [WEG, WEG], raum: [WEG, WEG], lohnarten: [WEG, WEG],
   aufbewahrung: [WEG, WEG],
@@ -1113,8 +1114,9 @@ export const SCHICHT = Object.fromEntries(Object.entries(BETRIEB).map(([feld, [m
 Object.assign(SCHICHT, {
   personen: "personen",
   einheiten: R((w, c) => einheitenBedarfNurEigene(w, c.eigene)),
+  /* Fall B (Koordinatorentscheidung): Marker für den eigenen Bereich und für Springer/Pool am Tag. */
   einsatzbereiche: R((w, c) => einsatzbereicheSchichtSicht(w, { eigene: c.eigene, ich: c.ich,
-    imBereich: (pid, tag) => umfangImZeitraum(c, pid, tag) === "bereich" })),
+    zeigeAnders: (pid, tag) => ["bereich", "pool"].includes(umfangImZeitraum(c, pid, tag)) })),
   abwesenheiten: R(schichtAbwesenheiten),
   /* RB-2: eigene Fälle wie Beschäftigte; Fälle von Personen ihres Bereichs (an den Tagen der Meldung) nur
      Zeitraum und Status — keine Anmerkung, kein Verlauf; alle anderen nicht. Das ist genau, was sie zum
@@ -1254,7 +1256,7 @@ const BETREIBER_OBEN = ["version", "stand", "betreiber", "tarife", "rechnungen",
    die Leitung sie per API setzen). Schreiben bleibt dem Betreiber möglich
    (KAUFMAENNISCHE_FELDER), ausgeliefert wird sie nicht. */
 const BETREIBER_BETRIEB = ["id", "raum", "selbstAngelegt", "name", "branche", "status", "tarif", "seit", "bis",
-  "stichtag", "testTage", "rabattGrund", "preisgestaltung", "pakete", "paketZustimmungen", "paketGrundlage", "kontakt", "kontaktName", "anschrift",
+  "stichtag", "testTage", "rabattGrund", "preisgestaltung", "preisversion", "preisversionZustimmungen", "pakete", "paketZustimmungen", "paketGrundlage", "kontakt", "kontaktName", "anschrift",
   "ustId", "einheitLabel", "rollennamen"];
 /* Adressänderungen (D1a): genau die Felder, die die Konsole für die
    Erkennung von Kontoübernahmen zeigt — wer (über die Rolle der Person),
@@ -1343,7 +1345,7 @@ export const VOLL_PERSON_WEG = ["kalenderGeheim", "kalenderVerweis", "kalenderSt
 export const VOLL_PERSON = PERSONENFELDER.filter((f) => !VOLL_PERSON_WEG.includes(f));
 /** Was Planung und Leitung im Betrieb nicht bekommen: Vertrag, Rechnungsangaben
     und die interne Notiz des Betreibers, die Raumkennung. */
-export const VOLL_BETRIEB_WEG = ["tarif", "preisgestaltung", "rabattGrund", "seit", "bis", "testTage",
+export const VOLL_BETRIEB_WEG = ["tarif", "preisgestaltung", "preisversion", "preisversionZustimmungen", "rabattGrund", "seit", "bis", "testTage",
   "selbstAngelegt", "kontakt", "kontaktName", "anschrift", "ustId", "notiz", "raum",
   /* Kein Bestandsfeld (Commit D1c) — auch nicht in Vollausgabe und Sicherung. */
   "session"];

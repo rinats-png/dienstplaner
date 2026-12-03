@@ -62,8 +62,9 @@ describe("Zustandsmodell: fünf getrennte Paketzustände aus Registry und Betrei
     expect(GEPLANT.length).toBe(12);
     expect(GEPLANT.every((m) => m.status === "geplant")).toBe(true);
     for (const id of PAKET_IDS) expect(paketZustand(id, GEPLANT, {}), id).toBe(1);
+    /* E-6 E6-2 (Koordinatorentscheidung 2026-12-03): Zustand 3 täuscht keine fachliche Abnahme vor. */
     expect(Object.values(PAKET_ZUSTAENDE)).toEqual(["geplant", "technisch implementiert",
-      "getestet und abgenommen", "für Kunden freigegeben", "buchbar und abrechenbar"]);
+      "technisch fertig, im Testbetrieb freischaltbar – fachliche Abnahme offen", "für Kunden freigegeben", "buchbar und abrechenbar"]);
   });
 
   it("jedes Paket durchläuft 1–5 genau in dieser Reihenfolge", () => {
@@ -213,9 +214,10 @@ describe("Pilot: kostenlos, eingeschränkter Umfang, keine Rechnungspositionen",
   it("die Pilotanzeige nennt nutzbare und nicht nutzbare Funktionen und suggeriert keinen vollen Umfang", () => {
     // heute (alle Module vorläufig aktiviert): alles nutzbar, nichts in Vorbereitung, weiterhin nicht berechnet
     /* W3 (2026-12-03): Namen statt Merkmal-Kennungen (merkmalName; pruefungen/pilot-anzeige.test.js). */
-    expect(paketAnzeige("klinik", { pilot: true })).toMatch(/^Pilot – freigeschaltet, nicht berechnet \(eingeschränkter Umfang\): nutzbar: .*Bereitschaftsdienst.*; in Vorbereitung: nichts\.$/);
+    /* E-6 E6-2: ohne Offenes kein „eingeschränkter Umfang“; ab Zustand 3 Preis „nicht festgelegt“ statt „In Vorbereitung“. */
+    expect(paketAnzeige("klinik", { pilot: true })).toMatch(/^Pilot – freigeschaltet, nicht berechnet: nutzbar: .*Bereitschaftsdienst.*; in Vorbereitung: nichts\.$/);
     expect(paketAnzeige("industrie", { pilot: true })).toMatch(/nutzbar: Anlagenbindung.*; in Vorbereitung: nichts/);
-    expect(paketAnzeige("industrie")).toBe("In Vorbereitung (Zustand 3: getestet und abgenommen). Berechnung ausgesetzt, bis das Paket freigegeben ist.");
+    expect(paketAnzeige("industrie")).toBe("Zustand 3: technisch fertig, im Testbetrieb freischaltbar – fachliche Abnahme offen. Preis nicht festgelegt. Berechnung ausgesetzt, bis das Paket freigegeben ist.");
     expect(paketAnzeige("kern")).toBe("");
     // Fixture (alle Module „geplant“): eingeschränkter Umfang
     const t = paketAnzeige("klinik", { pilot: true, liste: GEPLANT });
@@ -309,16 +311,22 @@ describe("Pfadliste: jede Stelle prüft den Zustand (Quelltext)", () => {
     expect(main).toMatch(/paketeAngebot\(\)\.map/);
     expect(main).toMatch(/preisFuer\(s, planer, standorte, buchbareAuswahl\(pakete\)\)/);
     expect(main).toMatch(/disabled=\{!p\.buchbar\}/);
-    expect(main).toMatch(/in Vorbereitung – nicht buchbar/);
+    expect(main).toMatch(/\{p\.preisText\} – nicht buchbar/);   // E-6 E6-2: „Preis nicht festgelegt“ unter Zustand 5
   });
 
   it("Selbststart-Texte bewerben kein Geplantes als verfügbar", () => {
     const zeilen = main.split("\n").filter((z) => /^\s*\["(sicherheit|pflege|klinik|industrie|sonstige)", "/.test(z));
     expect(zeilen.length).toBe(5);
-    const [sich, , kli, ind] = zeilen;
-    expect(sich).toMatch(/Wachbuch in Vorbereitung/);
-    expect(kli).toMatch(/Bereitschaft, Rufbereitschaft, geteilte Dienste in Vorbereitung/);
-    expect(ind).toMatch(/in Vorbereitung/);
+    /* E-6 E6-2: Seit 2026-12-02 ist kein Modul mehr „geplant“ — kein Text nennt Nutzbares „in Vorbereitung“, jedes Modul
+       steht „im Pilot nach Freischaltung durch den Betreiber“. Mit einem geplanten Modul müsste es wieder dort stehen. */
+    const [sich, pfl, kli, ind] = zeilen;
+    for (const [z, p] of [[sich, "sicherheit"], [pfl, "pflege"], [kli, "klinik"], [ind, "industrie"]]) {
+      expect(merkmaleInVorbereitung(p), p).toEqual([]);
+      expect(z, p).not.toMatch(/in Vorbereitung/);
+      expect(z, p).toMatch(/im Pilot nach Freischaltung durch den Betreiber/);
+    }
+    expect(sich).toMatch(/Wachbuch/);
+    expect(kli).toMatch(/Bereitschaft und Rufbereitschaft, geteilte Dienste/);
   });
 
   it("Selbststart (leerbetrieb) bucht nur über paketFuerNeubuchung", () => {

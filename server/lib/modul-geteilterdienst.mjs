@@ -25,6 +25,7 @@
 import { modulAktiv, modulParameter, BRANCHENMODULE, betrieblicheGrenzeStand, grenzeText, grenzeNichtWirksamText } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 import { between, fenster, ruhezeitAusgenommen } from "./regelwerk.mjs";
+import { geteilteAbschnitte } from "./schutzpruefung.mjs";
 
 const UHRZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
 const min = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
@@ -36,6 +37,15 @@ const rufbereitschaft = ruhezeitAusgenommen;   // dieselbe Funktion wie jede Ruh
 /** @param {any} da */
 export const istGeteilt = (da) => istObjekt(da) && !!da.zweiterAbschnitt;
 
+/** Meldungen zur einen Gültigkeitsregel (geteilteAbschnitte, server/lib/schutzpruefung.mjs; W10 L-9). */
+const FEHLER_TEXT = Object.freeze({
+  form: "zweiter Abschnitt erwartet { start, ende }.",
+  zeit: "Beide Abschnitte brauchen Beginn und Ende als Uhrzeit (HH:MM).",
+  gleich: "Ein Abschnitt hat Beginn und Ende zur selben Zeit.",
+  luecke: "Der zweite Abschnitt muss nach einer Lücke auf den ersten folgen.",
+  ueber24: "Beide Abschnitte zusammen dauern über 24 Stunden.",
+});
+
 /**
  * Die zwei Abschnitte in Minuten ab Mitternacht des Diensttages (der zweite
  * kann hinter 1440 liegen). Null, wenn die Form nicht stimmt.
@@ -43,32 +53,21 @@ export const istGeteilt = (da) => istObjekt(da) && !!da.zweiterAbschnitt;
  * @returns {{ von: number, bis: number }[] | null}
  */
 function abschnitteRoh(da) {
-  const z = da.zweiterAbschnitt;
-  const ok = (s) => typeof s === "string" && UHRZEIT.test(s);
-  if (!istObjekt(da.zweiterAbschnitt)) return null;
-  if (![da.start, da.ende, z && z.start, z && z.ende].every(ok)) return null;
-  const s1 = min(da.start); let e1 = min(da.ende); if (e1 <= s1) e1 += 1440;
-  let s2 = min(z.start); if (s2 < s1) s2 += 1440;
-  let e2 = min(z.ende); if (e2 <= s2) e2 += 1440;
-  return [{ von: s1, bis: e1 }, { von: s2, bis: e2 }];
+  const g = geteilteAbschnitte(da);
+  return g && "abschnitte" in g ? g.abschnitte : null;
 }
 
 /**
  * Prüft die Form eines geteilten Dienstes. Keine geteilte Dienstart → null.
+ * Dieselbe Regel zählt die Arbeitszeit (dauer): ein ungültiger zweiter Abschnitt zählt nicht.
  * @param {any} da
  * @returns {string | null}
  */
 export function pruefeGeteiltenDienst(da) {
   if (!istGeteilt(da)) return null;
-  const name = String(da.name || da.id || "Dienst").slice(0, 60);
-  const z = da.zweiterAbschnitt;
-  if (!istObjekt(z) || Object.keys(z).some((k) => k !== "start" && k !== "ende")) return `Dienstart ${name}: zweiter Abschnitt erwartet { start, ende }.`;
-  const a = abschnitteRoh(da);
-  if (!a) return `Dienstart ${name}: Beide Abschnitte brauchen Beginn und Ende als Uhrzeit (HH:MM).`;
-  if (da.start === da.ende || z.start === z.ende) return `Dienstart ${name}: Ein Abschnitt hat Beginn und Ende zur selben Zeit.`;
-  if (a[1].von <= a[0].bis) return `Dienstart ${name}: Der zweite Abschnitt muss nach einer Lücke auf den ersten folgen.`;
-  if (a[1].bis - a[0].von > 1440) return `Dienstart ${name}: Beide Abschnitte zusammen dauern über 24 Stunden.`;
-  return null;
+  const g = geteilteAbschnitte(da);
+  if (!g || !("fehler" in g)) return null;
+  return `Dienstart ${String(da.name || da.id || "Dienst").slice(0, 60)}: ${FEHLER_TEXT[g.fehler]}`;
 }
 
 /**
@@ -144,10 +143,32 @@ const addTage = (tag, n) => new Date(new Date(`${tag}T12:00:00Z`).getTime() + n 
  * @param {{ person?: any, dienstAm: (p: any, d: string) => any, auswerten: (r: any, k: any) => any, module?: readonly any[] }} o
  */
 export function geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, module = BRANCHENMODULE }) {
-  if (!da || !modulAktiv(m, "geteilterdienst", module)) return [];
+  if (!da) return [];
+  /* W13 M-1 (Koordinatorentscheidung 2026-12-03): Modul aus oder Pilot beendet — ein gespeicherter zweiter Abschnitt zählt
+     weiter (geplante Arbeit; Stunden ändern sich durch das Abschalten nicht rückwirkend), aber nie unsichtbar: offener Hinweis. */
+  if (!modulAktiv(m, "geteilterdienst", module)) {
+    if (!istGeteilt(da)) return [];
+    const fehler = pruefeGeteiltenDienst(da);
+    const z = da.zweiterAbschnitt;
+    const lage = typeof z === "object" && typeof z.start === "string" && typeof z.ende === "string" ? ` ${z.start}–${z.ende}` : "";
+    const b = alsEinteilungsBefund(regelNach("GETEILT-RUHE-01"), { zustand: "offen", text: fehler
+      ? `${fehler} Das Modul „Geteilte Dienste“ wirkt nicht; der zweite Abschnitt zählt nicht.`
+      : `Zweiter Abschnitt${lage} gespeichert, das Modul „Geteilte Dienste“ wirkt nicht (aus oder Paket nicht gebucht): `
+        + "er zählt weiter als geplante Arbeitszeit; Ruhezeit ab seinem Ende und Spanne werden nicht geprüft." });
+    return b ? [b] : [];
+  }
   const aus = [];
   const dienstarten = Array.isArray(m && m.dienstarten) ? m.dienstarten : [];
-  const eigenGeteilt = istGeteilt(da) && !pruefeGeteiltenDienst(da);
+  const formFehler = pruefeGeteiltenDienst(da);
+  const eigenGeteilt = istGeteilt(da) && !formFehler;
+
+  /* Ungültiger zweiter Abschnitt (W10 L-9; etwa Altbestand oder Wiederherstellen — der Schreibweg weist ihn ab): er zählt
+     weder in Arbeitszeit, Konto und Lohn (dauer) noch in Ruhezeit und Spanne. Hinweis, offen: nicht bewertbar. */
+  if (formFehler) {
+    const b = alsEinteilungsBefund(regelNach("GETEILT-RUHE-01"), { zustand: "offen",
+      text: `${formFehler} Der zweite Abschnitt zählt nicht — Arbeitszeit nur erster Abschnitt, Ruhezeit ab dessen Ende nicht bewertbar.` });
+    if (b) aus.push(b);
+  }
 
   /* Höchstspanne (T2 b): nur mit wirksamer betrieblicher Grenze (E-3: Grundlage Pflicht, nie über 13 h, nur im
      Gültigkeitszeitraum). Ein eingetragener, aber nicht wirksamer Wert wird nicht geprüft — das sagt ein offener Hinweis. */
@@ -189,6 +210,65 @@ export function geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, 
     }
   }
   return aus;
+}
+
+/** Horizont der Rückfrage beim Abschalten (W13 M-1 b): die nächsten 13 Wochen ab heute. */
+export const GETEILT_WARN_TAGE = 91;
+
+/**
+ * Wie viele künftige Dienste (heute bis heute + GETEILT_WARN_TAGE − 1) haben einen gespeicherten zweiten Abschnitt?
+ * Für die Rückfrage beim Abschalten des Moduls (W13 M-1 b); `dienstAm(person, tag)` liefert die Dienstart-Kennung.
+ * @param {any} m @param {string} ab JJJJ-MM-TT @param {(p: any, d: string) => any} dienstAm
+ */
+export function geteilteDiensteKuenftig(m, ab, dienstAm, tage = GETEILT_WARN_TAGE) {
+  const geteilt = new Set((Array.isArray(m && m.dienstarten) ? m.dienstarten : []).filter(istGeteilt).map((x) => String(x.id)));
+  if (!geteilt.size || typeof dienstAm !== "function") return 0;
+  const personen = (Array.isArray(m.personen) ? m.personen : []).filter(istObjekt);
+  let n = 0;
+  for (let i = 0; i < tage; i++) {
+    const d = addTage(ab, i);
+    for (const p of personen) { const id = dienstAm(p, d); if (id !== null && id !== undefined && geteilt.has(String(id))) n++; }
+  }
+  return n;
+}
+
+/**
+ * Planprüfung (W13, Zusammenfassung zu M-1 c): Wirkt „Geteilte Dienste“ nicht, ein Hinweis je Person und Zeitraum statt je
+ * Tag — Zahl der Dienste mit gespeichertem zweiten Abschnitt, erster und letzter Tag. Wirkt das Modul oder gibt es keinen
+ * solchen Dienst: null. Der Aufrufer (server/lib/engine/befunde.mjs) fragt kein Modul selbst ab (G10).
+ * @param {any} m Betrieb @param {any} p Person @param {string} von @param {string} bis
+ * @param {(p: any, d: string) => any} dienstAm Dienstart-Id der Person am Tag oder null
+ * @returns {{ anzahl: number, erster: string, letzter: string, text: string } | null}
+ */
+export function geteiltInaktivZusammenfassung(m, p, von, bis, dienstAm, module = BRANCHENMODULE) {
+  if (modulAktiv(m, "geteilterdienst", module) || typeof dienstAm !== "function") return null;
+  const geteilt = new Set((Array.isArray(m && m.dienstarten) ? m.dienstarten : []).filter(istGeteilt).map((x) => String(x.id)));
+  if (!geteilt.size) return null;
+  const tage = [];
+  for (let d = von; d <= bis; d = addTage(d, 1)) { const id = dienstAm(p, d); if (id !== null && id !== undefined && geteilt.has(String(id))) tage.push(d); }
+  if (!tage.length) return null;
+  const kurz = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}.`;
+  const erster = tage[0], letzter = tage[tage.length - 1];
+  const zeit = tage.length === 1 ? `1 Dienst am ${kurz(erster)}` : `${tage.length} Dienste vom ${kurz(erster)} bis ${kurz(letzter)}`;
+  return { anzahl: tage.length, erster, letzter,
+    text: `${zeit} mit gespeichertem zweiten Abschnitt; das Modul „Geteilte Dienste“ wirkt nicht (aus oder Paket nicht gebucht). `
+      + "Der zweite Abschnitt zählt weiter als geplante Arbeitszeit; Ruhezeit ab seinem Ende und Spanne werden nicht geprüft." };
+}
+
+/**
+ * Rückfrage beim Abschalten (W13 M-1 b): Wird „Geteilte Dienste“ von an auf nicht-an gesetzt und haben künftige Dienste einen
+ * zweiten Abschnitt, der Text der Rückfrage mit ihrer Zahl — sonst null. Der Aufrufer (Kernaktion branchenmoduleSetzen) fragt
+ * kein Modul selbst ab (G10, pruefungen/modul-kern-nachtrag.test.js N7).
+ * @param {any} m Betrieb vor der Änderung @param {any} neu neue Schalter (einstellungen.branchenmodule)
+ * @param {string} heute JJJJ-MM-TT @param {(p: any, d: string) => any} dienstAm
+ */
+export function geteiltAbschaltRueckfrage(m, neu, heute, dienstAm) {
+  const vorher = m && m.einstellungen && m.einstellungen.branchenmodule && m.einstellungen.branchenmodule.geteilterdienst;
+  if (!vorher || vorher.an !== true || (neu && neu.geteilterdienst && neu.geteilterdienst.an === true)) return null;
+  const n = geteilteDiensteKuenftig(m, heute, dienstAm);
+  if (!n) return null;
+  return `Geteilte Dienste ausschalten? ${n} künftige Dienste in den nächsten ${GETEILT_WARN_TAGE} Tagen haben einen zweiten Abschnitt. `
+    + "Er zählt weiter als Arbeitszeit und bleibt im Plan sichtbar; Ruhezeit ab seinem Ende und die Spanne prüft dann niemand.";
 }
 
 /**

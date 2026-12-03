@@ -19,8 +19,8 @@ eigene Konten sehen ([Übersicht](README.md)).
 
 **Wachbuch** (nur wenn der Betrieb es eingeschaltet hat; „Heute“ → „Branchenmodule“, am Telefon unter „Mehr“): Sie sehen
 Ihre eigenen Einträge. Eintragen können Sie für heute oder gestern, wenn Sie an dem Tag auf einem Posten eingeteilt sind,
-und nur für die Objekte dieser Posten. Ein gespeicherter Eintrag lässt sich nicht ändern; eine Korrektur tragen Sie als neuen
-Eintrag ein. Bitte keine
+und nur für die Objekte dieser Posten. Ein gespeicherter Eintrag lässt sich nicht ändern; eine Korrektur tragen Sie als Nachtrag
+zum Eintrag ein (Feld „Bezug“), bis 7 Tage nach dem Eintrag; später nur die Leitung, mit Begründung. Bitte keine
 Gesundheitsdaten eintragen und andere Personen nur nennen, soweit es für den Vorfall nötig ist.
 
 **Standortprüfung beim Stempeln** gibt es nur, wenn die Leitung sie eingeschaltet hat (Vorgabe aus). Gespeichert wird

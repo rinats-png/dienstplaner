@@ -44,7 +44,9 @@ Auf der Basis sind 12 Prüfungen rot und 2 übersprungen, weil das Modul fehlt. 
   (`werkzeug/ersteinrichtungscode-neu.mjs`).
 - **Benachrichtigung** (M-7): bei Codeausstellung, Faktoreinrichtung und Gerätewechsel eine Mail an die bestätigte
   Kontoadresse, ohne Code, Geheimnis und Link (`server/lib/kontofaktor-benachrichtigung.mjs`).
-- **Ein Code je Konto** (L-14): Prüfen, Widerrufen und Ausstellen laufen je Konto nacheinander.
+- **Ein Code je Konto** (L-14): Prüfen, Widerrufen und Ausstellen laufen je Konto nacheinander. Die Reihe liegt im Speicher des
+  Prozesses und gilt nur, solange genau ein Serverprozess läuft (heute so: Prozesssperre in `server.mjs`). Mit mehreren
+  Prozessen bräuchte es eine Sperre in der Ablage (Hinweis W10, Re-Review fd80d6ca).
 - **Für wen:**
   - Für eine aktive Person des eigenen Betriebs, und nur für Rollen unterhalb der eigenen.
   - Gebunden an genau das Konto mit aktiver Mitgliedschaft dieser Person in dieser Rolle.
@@ -157,3 +159,13 @@ node werkzeug/zweifaktor-bereitschaft.mjs --sicherung <Ordner>        # oder: --
 - `kunde` ist keine Mitgliedschaftsrolle. Kunden kommen nur über Zugangscodes und sind dort abgedeckt.
 - Bei einem Rücksprung der Ablage lebt nach einem Gerätewechsel das alte Gerät wieder auf. Das gilt genauso für `wiederherstellung-neu`. Die Pflicht
   selbst bleibt bestehen (BE-2 A1, Konto-Widerrufbuch). Ein Restrisiko wie E7-1.
+
+## Verlust von Gerät und Codes am Konto (Entscheidung 4, Option A, 2026-12-03)
+
+`werkzeug/kontofaktor-uebergeben.mjs` (Server gestoppt, `--ja`): schreibt einen neuen **aktiven** Faktor mit neuer
+Generation und neuen Wiederherstellungscodes, markiert `uebergeben`; alle Sitzungen enden, die Epoche steigt. Das
+Konto-Widerrufbuch bleibt unberührt (BE-2 A1). Solange `uebergeben`: Anmeldung 403 `zweifaktor: "wechseln"` ohne
+Sitzung, keine anderen Faktor-Aktionen außer `wechsel-beginnen`/`wechsel-bestaetigen`; der Wechsel entfernt die
+Markierung. Ablauf mit Identitätsprüfung und persönlicher Übergabe: BETRIEBSHANDBUCH §5.1, INCIDENT-RUNBOOK §13.
+Prüfung: `e16-zweifaktor-pflicht.test.js` „Offline-Übergabe“.
+

@@ -68,7 +68,7 @@
    ========================================================================== */
 
 import { loeschStichtag } from "./stempelintegritaet.mjs";
-import { IST_EINGEFROREN, istEinfrieren, istAbweichungen, FREEZE_SCHEMA, freezeStatus, datevAusFreeze, datevHinweise,
+import { IST_EINGEFROREN, istEinfrieren, istAbweichungen, zuschlagAbweichungen, FREEZE_SCHEMA, freezeStatus, datevAusFreeze, datevHinweise,
   ohneEintrittPrueffaelle, OHNE_EINTRITT_TEXT } from "./isteinfrieren.mjs";
 import { abschlussPersonenRaeumen } from "./aufbewahrung.mjs";
 import { ketteAn } from "./kette.mjs";
@@ -533,9 +533,10 @@ export function wiederoeffnen(m, r, wer, jetzt, id) {
     return { status: 409, grund: "Dieser Monat wurde so oft abgeschlossen und wiedergeöffnet, dass der Server keinen weiteren Schritt annimmt. Bitte mit der Betriebsleitung klären." };
   const abdruck = istAbdruck(m, monat);
   /* istNeu: so viele Personentage rechnen nach dem Wiederöffnen anders als eingefroren
-     (Plan, Dienstart oder Abwesenheit seit dem Abschluss geändert) — ohne Personen. */
+     (Plan, Dienstart oder Abwesenheit seit dem Abschluss geändert) — ohne Personen. zuschlagNeu: so viele Personen
+     hätten andere Zuschläge (W10 L-11; etwa gestempelte geteilte Dienste ab Rechenstand 4) — ohne Namen. */
   const ereignis = { id, art: "wiederoeffnung", am: jetzt.toISOString(), wer: werForm(wer), grund, abdruck,
-    abdruckGleich: abdruck === alt.abdruck, istNeu: istAbweichungen(m, monat) };
+    abdruckGleich: abdruck === alt.abdruck, istNeu: istAbweichungen(m, monat), zuschlagNeu: zuschlagAbweichungen(m, monat) };
   const { abdruck: _weg, stand: _stand, ...rest } = alt;
   void _weg; void _stand;
   /* Eine geschlossene, noch nicht exportierte Korrekturrevision (WP-16c) wird wieder offen — die Freigabe gilt nicht mehr. */

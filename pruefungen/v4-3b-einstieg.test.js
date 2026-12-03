@@ -155,11 +155,15 @@ const ATTRIBUTE_BASIS = {
    der Anwendung (Rechtliches mit flaeche) als Karten mit Symbol und Pfeil — eigener Zweig vor der bisherigen Darstellung,
    die das Rechtsfenster der Anmeldung unverändert nutzt. Aussehen nur über Klassen in src/v4/app-stil.js (Tokens): keine
    Form-/Farbwerte, keine neuen Inline-Stile (Zahl 290 unten unverändert), Radiusstufen unverändert (3).
-   Prüfung des neuen Zweigs: pruefungen/w4-kopf-und-verwaltung.test.js. */
+   Prüfung des neuen Zweigs: pruefungen/w4-kopf-und-verwaltung.test.js.
+   Pin-Neubasierung 2026-12-03 (W12, E-6 E6-2, Koordinatorentscheidung Zustand 3/Preis): main.jsx nur Text — der Rechner zeigt
+   unter Zustand 5 {p.preisText} („Preis nicht festgelegt“) statt „in Vorbereitung“, die Selbststart-Texte nennen die Module
+   (alle technisch fertig, im Pilot freischaltbar) statt „in Vorbereitung“. Keine Form-/Farbwerte, keine neuen Inline-Stile,
+   Attributliste unverändert. Prüfung des Inhalts: pruefungen/modul-e6-paketstand.test.js. */
 const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "2cd7505ee231774d6cdeb592db7bbce929b224b68c20bda0fdffd57cafb82a09",
   "src/verlustweg.jsx": "fabef78a86a59ff2ea265a26c3fc5c761f48fd20aa358c00ca24a04e56982dc4",
-  "src/main.jsx": "a0fe7cda390e567c7addc16e1cadde440aa07124cc09e823e9cc164a600d76de",
+  "src/main.jsx": "f4fedcb30877a2ee615bfa9a520b5a89098d80ec4198327af15924e0943cc32d",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
 };
 

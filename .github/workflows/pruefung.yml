@@ -644,6 +644,10 @@ jobs:
       - name: Rechtematrix
         run: npm run pruefung:rechtematrix
 
+      # E-15 Bereiche der Schichtverantwortung (Betreiberentscheidung 2026-12-03).
+      - name: E-15 Bereiche
+        run: npm run pruefung:e15-bereiche
+
       # Kalender: nur die eigene Person, Rotation, keine Wirkung fremder Geheimnisse.
       - name: Kalender-Rechte
         run: npm run pruefung:kalender-rechte

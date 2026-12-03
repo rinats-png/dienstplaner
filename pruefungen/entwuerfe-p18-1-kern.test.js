@@ -95,12 +95,13 @@ describe("P18-1 verhaltensneutral: niemand liest den Kern", () => {
       .filter((p) => /(from\s*|import\s*\(\s*)["'][^"']*entwurfsmodell\.mjs["']/.test(readFileSync(p, "utf8")));
     /* P18-6: sicherungen.mjs (versionNachWiederherstellung) — wirkt nur auf Betriebe mit Version; ohne Felder unverändert (Test p18-6). */
     /* P18-9a: src/lib/sofortweg.js — ohne ENTWURFSMODELL_AN nur der bisherige Weg (Test p18-9a, dunkel). */
+    /* P18-9b-2: src/lib/entwurfsweg.js — ebenso (Test p18-9a, dunkel: zelleSetzen ohne Schalter liest nichts). */
     /* P18-8a: plan-sofort.mjs (dunkle Route). P18-7: plan-entwurf.mjs (dunkle Route und PUT-Sperre, beide nur mit der Konstante). */
     /* P18-10a: sicht.mjs (entwurfLesesicht) und rechte.mjs (Antwort, Schreibsperre) — die Lesesicht nur mit der Konstante
        und der Marke (Test p18-10a); die Sperre nimmt nur die gespeicherten Felder, die ohne Schalter nie entstehen. */
     expect(leser.map((p) => path.relative(WURZEL, p)).sort()).toEqual(["server/funktionen/daten.mjs", "server/lib/plan-entwurf.mjs",
       "server/lib/plan-sofort.mjs", "server/lib/plan-veroeffentlichen.mjs", "server/lib/rechte.mjs", "server/lib/sicherungen.mjs",
-      "server/lib/sicht.mjs", "src/lib/sofortweg.js"]);
+      "server/lib/sicht.mjs", "src/lib/entwurfsweg.js", "src/lib/sofortweg.js"]);
   });
 });
 

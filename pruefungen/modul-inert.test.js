@@ -385,7 +385,9 @@ describe("P1 — PUT /api/bestand: Moduldaten aller Module bleiben mit Status �
         const r = await putAendern(t[k], x.fn);
         const wo = `${variante} ${x.name} ${k} → ${r.status} ${String(r.text || r.fehler || "").slice(0, 100)}`;
         expect(r.status, wo).toBeLessThan(500);
-        if (MIT_SCHREIBRECHT.includes(k)) expect(r.status, wo).toBe(403);
+        /* Ändern: 403. Entfernen eines Feldes (H-2, aebd42e8: im Vollweg heißt „fehlt“ „unverändert“): 200 — der Server
+           behält den gespeicherten Stand still — oder 403, wie in P1b. Pflicht bleibt der unveränderte Stand (unten). */
+        if (MIT_SCHREIBRECHT.includes(k)) { if (x.nurMitDaten) expect([200, 403], wo).toContain(r.status); else expect(r.status, wo).toBe(403); }
         expect(modulSicht(await gespeichertM(name)), wo).toEqual(vorher);
       }
     });

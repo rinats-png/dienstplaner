@@ -148,23 +148,27 @@ export function Einladungen({ sitz, api = SP }) {
   const [frage, setFrage] = useState(null);          // B1: welche Bestätigung der Server verlangt
   const [antwort, setAntwort] = useState("");
   const [liste, setListe] = useState(null);
+  const [faktorcode, setFaktorcode] = useState(null);   // E-16: einmal gezeigt, nur im Zustand der Maske
 
   const laden = async () => {
     if (!api.einladungenListe) return;
     try { setListe(await api.einladungenListe()); } catch { /* die Liste ist Komfort */ }
   };
   useEffect(() => { if (personen.length) laden(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  /* Review W14 L-3: Der Faktorcode steht nur, solange die Maske offen ist und dieselbe Person gewählt bleibt. */
+  useEffect(() => () => setFaktorcode(null), []);
 
   if (!personen.length) return null;
 
-  const ausstellen = async () => {
+  /* Einladung oder (E-16) Code für den zweiten Faktor: derselbe Bestätigungsweg (B1). */
+  const ausstellen = async (art = "einladung") => {
     if (!wahl || laeuft) return;
-    setLaeuft(true); setFehler(null); setErgebnis(null);
+    setLaeuft(true); setFehler(null); setErgebnis(null); setFaktorcode(null);
     try {
       const best = frage && antwort.trim() ? { [frage]: antwort.trim() } : undefined;
-      setErgebnis(await api.einladungAusstellen(wahl, best));
+      if (art === "faktor") setFaktorcode(await api.faktorcodeAusstellen(wahl, best));
+      else { setErgebnis(await api.einladungAusstellen(wahl, best)); laden(); }
       setFrage(null); setAntwort("");
-      laden();
     } catch (e) {
       if (e && e.status === 403 && e.bestaetigung && BESTAETIGUNG[e.bestaetigung]) setFrage(e.bestaetigung);
       setFehler(String((e && e.message) || e));
@@ -189,7 +193,7 @@ export function Einladungen({ sitz, api = SP }) {
         Link) und bekommt dabei ihren persönlichen Zugangscode — mit der Rolle, die in der Personalliste steht.
         Die Einladung gilt sieben Tage und genau einmal. Wer sie hat, kann sie einlösen: nur der Person selbst geben.</p>
       <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "center" }}>
-        <Sel value={wahl} onChange={(e) => setWahl(e.target.value)} aria-label="Person für die Einladung">
+        <Sel value={wahl} onChange={(e) => { setWahl(e.target.value); setFaktorcode(null); }} aria-label="Person für die Einladung">
           <option value="">Person wählen …</option>
           {personen.map((p) => (
             <option key={p.id} value={p.id}>{personName(p)} · {ROLLENBEZEICHNUNG[p.rolle] || p.rolle}</option>))}
@@ -197,9 +201,14 @@ export function Einladungen({ sitz, api = SP }) {
         {frage && (
           <Inp type={BESTAETIGUNG[frage].typ} value={antwort} onChange={(e) => setAntwort(e.target.value)}
             aria-label={BESTAETIGUNG[frage].label} placeholder={BESTAETIGUNG[frage].label} autoComplete="off" />)}
-        <Btn kind="primary" size="sm" disabled={!wahl || laeuft || (frage && !antwort.trim())} onClick={ausstellen}>
+        <Btn kind="primary" size="sm" disabled={!wahl || laeuft || (frage && !antwort.trim())} onClick={() => ausstellen()}>
           {laeuft ? "Wird ausgestellt …" : "Einladung ausstellen"}</Btn>
+        <Btn size="sm" disabled={!wahl || laeuft || (frage && !antwort.trim())} onClick={() => ausstellen("faktor")}
+          data-faktorcode-ausstellen="">Code für den zweiten Faktor ausstellen</Btn>
       </div>
+      <div style={{ marginTop: 8, fontSize: 12.5, color: C.dim, maxWidth: "70ch" }}>
+        Der Code für den zweiten Faktor ist für Personen, die schon ein Konto in diesem Betrieb haben: Damit richten sie
+        die Authenticator-App am Konto ein. Deinen eigenen Code stellt der Betreiber aus.</div>
       {frage && <div style={{ marginTop: 8, fontSize: 12.5, color: C.dim }}>{BESTAETIGUNG[frage].hinweis}</div>}
       {fehler && <div role="alert" style={{ marginTop: 10, fontSize: 13, color: C.danger }}>{fehler}</div>}
       {ergebnis && (
@@ -217,8 +226,24 @@ export function Einladungen({ sitz, api = SP }) {
             Gültig bis {bisText(ergebnis.bis)}. Nur an diese Person weitergeben — sie erscheint hier nur jetzt.
             Eine neue Einladung für dieselbe Person macht diese ungültig.</div>
         </div>)}
+      {faktorcode && <FaktorcodeErgebnis ergebnis={faktorcode} onVerbergen={() => setFaktorcode(null)} />}
       {liste && <EinladungsListe liste={liste.einladungen} neu={liste.neuEingeloest} onWiderrufen={widerrufen} laeuft={laeuft} />}
     </Card>);
+}
+
+/** E-16: der ausgestellte Ersteinrichtungscode — genau jetzt, danach nie wieder. Ohne eigene Form (kein Radius). */
+export function FaktorcodeErgebnis({ ergebnis, onVerbergen }) {
+  return (
+    <div role="status" data-faktorcode="" style={{ marginTop: 14 }}>
+      <Lab>Code für den zweiten Faktor · {ergebnis.person && ergebnis.person.name} · {ROLLENBEZEICHNUNG[ergebnis.rolle] || ergebnis.rolle}</Lab>
+      <div style={{ marginTop: 6, fontSize: 16, fontWeight: 600, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+        userSelect: "all" }}>{ergebnis.code}</div>
+      <div style={{ marginTop: 6, fontSize: 12.5, color: C.dim }}>
+        Gültig bis {bisText(ergebnis.bis)}, nur zusammen mit Adresse und Passwort des Kontos. Nur an diese Person
+        weitergeben — der Code erscheint hier nur jetzt. Ein neuer Code macht diesen ungültig; die Person bekommt eine
+        Nachricht an ihre bestätigte Adresse.</div>
+      {onVerbergen && <Btn size="sm" onClick={onVerbergen} data-faktorcode-verbergen="" style={{ marginTop: 8 }}>Code verbergen</Btn>}
+    </div>);
 }
 
 /* ------------------------------ Anmeldeseite --------------------------------- */

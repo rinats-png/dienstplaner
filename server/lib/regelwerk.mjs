@@ -14,7 +14,7 @@
    Betriebsvereinbarungen können strenger sein; deren Werte kommen aus den
    Einstellungen des Betriebs und überschreiben die Vorgaben.
    ========================================================================== */
-import { pad, iso, pISO, addDays, tagUTC, dow, toMin, dauer, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
+import { pad, iso, pISO, addDays, tagUTC, dow, toMin, dauer, zweiterAbschnittLage, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
 /* Die Schutzprüfung und ihre Zeit-Helfer stehen seit WP-11 in
    server/lib/schutzpruefung.mjs — eine Fassung für Oberfläche und Server. */
 export { pad, iso, pISO, addDays, dow, toMin, dauer, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig };
@@ -192,7 +192,10 @@ export function uhrversatz(von, bis) {
  */
 export function dauerAm(datum, d) {
   const [von, bis] = fenster(datum, d);
-  const versatz = uhrversatz(von, bis);
+  /* Geteilter Dienst (E-6 D-1): auch ein Uhrsprung im zweiten Abschnitt zählt. */
+  const z = zweiterAbschnittLage(d);
+  const basis = between("2000-01-01", datum) * 1440;
+  const versatz = uhrversatz(von, bis) + (z ? uhrversatz(basis + z.von, basis + z.bis) : 0);
   if (!versatz) return dauer(d);
   return Math.round((dauer(d) + versatz / 60) * 100) / 100;
 }
@@ -230,9 +233,44 @@ export function pausePflicht(arbeitsstunden, jugendlich = false) {
  * die Pause ist ja gerade das, was dazwischen liegt.
  */
 export function pauseGenuegt(d, jugendlich = false) {
-  const anwesend = brutto(d);
+  const anwesend = pausenAnwesenheit(d);
   const noetig = pausePflicht(anwesend - (d.pause || 0) / 60, jugendlich);
-  return (d.pause || 0) >= noetig;
+  return (d.pause || 0) + pausenLuecke(d) >= noetig;
+}
+
+/** Lage des gültigen zweiten Abschnitts relativ zum ersten: { s1, e1, von, bis } in Minuten, sonst null. */
+function geteiltLage(d) {
+  const z = zweiterAbschnittLage(d);
+  if (!z) return null;
+  const s1 = toMin(d.start);
+  let e1 = toMin(d.ende);
+  if (e1 <= s1) e1 += 1440;
+  return { s1, e1, von: z.von, bis: z.bis };
+}
+
+/**
+ * Lücke eines geteilten Dienstes, die als Ruhepause zählt (W13 L-3): ihre Länge in Minuten, wenn sie mindestens
+ * 15 Minuten lang ist, sonst 0 (dann ist sie Arbeitszeit, W13 L-1). Ohne zweiten Abschnitt 0.
+ */
+export function pausenLuecke(d) {
+  const g = geteiltLage(d);
+  if (!g) return 0;
+  const luecke = g.von - g.e1;
+  return luecke >= GETEILT_LUECKE_PAUSE_MIN ? luecke : 0;
+}
+
+/** Lücke eines geteilten Dienstes, ab der sie als Ruhepause zählt (§ 4 ArbZG: Ruhepausen von mindestens 15 Minuten). */
+export const GETEILT_LUECKE_PAUSE_MIN = 15;
+
+/**
+ * Anwesenheit für die Pausenpflicht in Stunden (W13 L-1, L-3). Ohne gültigen zweiten Abschnitt: brutto. Mit zweitem
+ * Abschnitt zählen immer beide Abschnitte. Eine Lücke unter 15 Minuten ist keine Ruhepause und zählt mit (beide Abschnitte
+ * samt Lücke); ab 15 Minuten zählt sie nicht als Anwesenheit, sondern als Pause (pausenLuecke).
+ */
+export function pausenAnwesenheit(d) {
+  const g = geteiltLage(d);
+  if (!g) return brutto(d);
+  return pausenLuecke(d) > 0 ? (g.e1 - g.s1 + g.bis - g.von) / 60 : (g.bis - g.s1) / 60;
 }
 
 /* --------------------------------------------------------------------------
@@ -294,6 +332,20 @@ export const ruhezeitWirksam = (einstellung) => ruhezeitLage(einstellung).stunde
    -------------------------------------------------------------------------- */
 /** Stabile Kennung der Absage (422) am Schreibweg; die Oberfläche erkennt sie nur am Code, nie am Text. */
 export const RUHEZEIT_UNGUELTIG_CODE = "RUHEZEIT_EINSTELLUNG_UNGUELTIG";
+
+/** Stabile Kennung einer Absage (403) wegen einer sperrenden Regel (Ruhezeit, Schutz, Qualifikation …) — nicht wegen
+    der Rolle (W1-Livelauf 2026-12-03, Befund 5). Die Oberfläche erkennt sie nur am Code; der Grund steht in `text`. */
+export const REGEL_SPERRE_CODE = "REGEL_SPERRE";
+export const REGEL_SPERRE_FEHLER = "Eine Regel lässt diese Änderung nicht zu.";
+/** Absagen (403), weil ein Eintrag fest ist — abgeschlossene Übergabe (E-11), Dienstbuch (M-8) — oder ein neuer
+    Dienstbucheintrag so nicht geht (Datum, Art, Bezug). Nicht die Rolle (W1-Livelauf, wie Befund 5). Code → `fehler`. */
+export const EINTRAG_FEST_CODES = Object.freeze({
+  UEBERGABE_UNVERAENDERLICH: "Abgeschlossene Übergaben sind unveränderlich.",
+  DIENSTBUCH_UNVERAENDERLICH: "Dienstbucheinträge sind unveränderlich.",
+  DIENSTBUCH_EINTRAG_UNGUELTIG: "Dieser Dienstbucheintrag ist so nicht möglich.",
+});
+export const eintragFestFehler = (code) => (typeof code === "string" && Object.prototype.hasOwnProperty.call(EINTRAG_FEST_CODES, code)
+  ? EINTRAG_FEST_CODES[code] : null);
 
 /**
  * Grund, warum ein zu schreibender Wert der Einstellung Ruhezeit unzulässig ist, sonst null.

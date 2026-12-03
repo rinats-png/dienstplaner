@@ -2567,7 +2567,7 @@ def css_bauen():
     css += ("\n@media (prefers-color-scheme:dark){\n"
             f"  :root:not([data-thema=\"hell\"]) .dunkel{{--grund:{band_tief}}}\n}}\n"
             f":root[data-thema=\"dunkel\"] .dunkel{{--grund:{band_tief}}}\n")
-    return css
+    return kontakt_css(css)
 
 
 JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
@@ -3033,7 +3033,7 @@ def js_daten():
     baender = "[" + ",".join(
         '{bis:%s,zuschlag:%d}' % ("null" if bis is None else bis, zu)
         for bis, zu, _ in STANDORT_BAENDER) + "]"
-    return (JS.replace("__STUFEN__", stufen)
+    return kontakt_js(JS.replace("__STUFEN__", stufen)
               .replace("__BAENDER__", baender)
               .replace("__ZUSATZ_PLANER__", str(ZUSATZ_PLANER))
               .replace("__KONTAKT_AB_PLANER__", str(KONTAKT_AB_PLANER))
@@ -3226,6 +3226,309 @@ HILFE = """CENTRIC — Website-Generator
 
 Umgebung: CENTRIC_APP, CENTRIC_WEBSITE, CENTRIC_OUT (siehe README.md).
 """
+
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# E-10 KONTAKTFORMULAR MIT SERVERWEG (Betreiberentscheidung 2026-12-03)
+# ════════════════════════════════════════════════════════════════════════════
+#
+# CENTRIC_WEBSITE_KONTAKT=mailto (Vorgabe): nichts ändert sich, die Ausgabe ist byte-gleich zu DIST-SHA256.
+# CENTRIC_WEBSITE_KONTAKT=server: Das Formular auf kontakt.html schickt Kontaktanfrage oder Anfrage einer
+# Produktvorführung an den App-Server (POST /api/kontakt, server/funktionen/kontakt.mjs), prüft im Browser mit
+# denselben Regeln und Texten wie der Server, und die Datenschutzerklärung trägt Abschnitt 4 in der neuen
+# Fassung. Diese Fassung ist ein ENTWURF (docs/legal/KONTAKTFORMULAR-DATENSCHUTZ-ENTWURF.md): „server“ erst
+# nach der Rechtsfreigabe, der Caddy-Änderung (docs/acc45/E10-KONTAKTFORMULAR.md) und mit
+# CENTRIC_KONTAKTFORMULAR=true am App-Server bauen und ausliefern.
+#
+# CENTRIC_WEBSITE_KONTAKT_ZIEL: wohin gesendet wird. Vorgabe /api/kontakt auf derselben Adresse (Caddy reicht
+# den Pfad der Hauptdomain an die App weiter; CSP connect-src 'self' bleibt). Eine volle Adresse
+# (https://app.…/api/kontakt) geht auch, braucht dann aber connect-src für diese Adresse in der Website-CSP.
+
+KONTAKT_WEG = os.environ.get("CENTRIC_WEBSITE_KONTAKT", "mailto").strip().lower()
+if KONTAKT_WEG not in ("mailto", "server"):
+    raise SystemExit(f"CENTRIC_WEBSITE_KONTAKT={KONTAKT_WEG!r}: erlaubt sind mailto und server")
+KONTAKT_ZIEL = os.environ.get("CENTRIC_WEBSITE_KONTAKT_ZIEL", "/api/kontakt").strip().rstrip("/")
+if not re.fullmatch(r"(https://[a-z0-9.-]+(:[0-9]{1,5})?)?/api/kontakt", KONTAKT_ZIEL):
+    raise SystemExit(f"CENTRIC_WEBSITE_KONTAKT_ZIEL={KONTAKT_ZIEL!r}: erwartet /api/kontakt oder https://<host>/api/kontakt")
+
+KONTAKT_FORM_ALT_ANFANG = '  <form class="k-form" id="kform" novalidate>\n'
+KONTAKT_FORM_ALT_ENDE = '  </form>\n'
+
+
+def _fehlerzeile(ident):
+    return f'<p class="k-fehler" id="{ident}-fehler" hidden></p>'
+
+
+KONTAKT_FORM_SERVER = f'''  <form class="k-form" id="kform" novalidate data-kontakt-weg="server" data-kontakt-ziel="{KONTAKT_ZIEL}">
+    <h2>Anfrage senden</h2>
+    <p class="klein">Felder mit * sind nötig. Ihre Anfrage geht verschlüsselt an unser Postfach;
+      auf der Website und im Server wird sie nicht gespeichert. Mehr dazu in der
+      <a href="datenschutz.html#kontakt">Datenschutzerklärung</a>.</p>
+    <fieldset class="feld feld-voll"><legend>Worum geht es? *</legend>
+      <div class="k-wahl">
+        <label class="check"><input type="radio" name="anliegen" value="vorfuehrung" id="k-art-vorfuehrung">
+          <span>Produktvorführung anfragen</span></label>
+        <label class="check"><input type="radio" name="anliegen" value="kontakt" id="k-art-kontakt" checked>
+          <span>Kontaktanfrage</span></label>
+      </div></fieldset>
+    <div class="feld"><label for="k-name">Name *</label>
+      <input id="k-name" name="name" type="text" required maxlength="100" autocomplete="name"
+        aria-describedby="k-name-fehler">{_fehlerzeile("k-name")}</div>
+    <div class="feld"><label for="k-betrieb">Betrieb <span data-nur="vorfuehrung">*</span></label>
+      <input id="k-betrieb" name="betrieb" type="text" maxlength="120" autocomplete="organization"
+        aria-describedby="k-betrieb-fehler">{_fehlerzeile("k-betrieb")}</div>
+    <div class="feld"><label for="k-mail">E-Mail *</label>
+      <input id="k-mail" name="mail" type="email" required maxlength="200" autocomplete="email"
+        aria-describedby="k-mail-fehler">{_fehlerzeile("k-mail")}</div>
+    <div class="feld"><label for="k-tel">Telefon</label>
+      <input id="k-tel" name="tel" type="tel" maxlength="40" autocomplete="tel"
+        aria-describedby="k-tel-fehler">{_fehlerzeile("k-tel")}</div>
+    <div class="feld"><label for="k-branche">Branche</label>
+      <select id="k-branche" name="branche" aria-describedby="k-branche-fehler">
+        <option value="">Bitte wählen</option>
+        <option>Sicherheitsdienst</option><option>Pflege</option><option>Klinik</option>
+        <option>Industrie und Anlagen</option><option>Andere</option></select>{_fehlerzeile("k-branche")}</div>
+    <div class="feld"><label for="k-standorte">Standorte</label>
+      <input id="k-standorte" name="standorte" type="number" min="1" max="9999" inputmode="numeric"
+        aria-describedby="k-standorte-fehler">{_fehlerzeile("k-standorte")}</div>
+    <div class="feld feld-voll" data-nur="vorfuehrung" hidden><label for="k-termin">Terminwunsch</label>
+      <input id="k-termin" name="termin" type="text" maxlength="200"
+        placeholder="Zum Beispiel: dienstags vormittags, ab der zweiten Januarwoche"
+        aria-describedby="k-termin-fehler">{_fehlerzeile("k-termin")}</div>
+    <div class="feld feld-voll"><label for="k-text">Ihre Nachricht <span data-nur="kontakt">*</span></label>
+      <textarea id="k-text" name="nachricht" rows="5" maxlength="4000" aria-describedby="k-text-fehler"
+        placeholder="Zum Beispiel: 24-Tage-Zyklus, sechs Gruppen, Versatz vier Tage, drei Objekte."></textarea>{_fehlerzeile("k-text")}</div>
+    <div class="k-honig" aria-hidden="true"><label for="k-website">Dieses Feld bitte leer lassen</label>
+      <input id="k-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+    <div class="feld feld-voll"><label class="check"><input type="checkbox" id="k-ds" name="einwilligung" required
+        aria-describedby="k-ds-fehler">
+      <span>Ich habe die <a href="datenschutz.html#kontakt">Datenschutzerklärung</a> gelesen. *</span></label>{_fehlerzeile("k-ds")}</div>
+    <button class="btn btn-primary btn-gross" type="submit">Anfrage senden</button>
+    <p class="k-hinweis" id="k-hinweis" role="status" tabindex="-1"></p>
+  </form>
+'''
+
+DATENSCHUTZ_KONTAKT_ALT = """<h2>4. Kontaktaufnahme</h2>
+<p>Das Kontaktformular überträgt keine Daten an uns. Es stellt aus Ihren Eingaben eine
+E-Mail in Ihrem eigenen Programm zusammen, die Sie selbst senden. Erst mit dem Senden
+erhalten wir die Daten. Wir verarbeiten sie zur Bearbeitung Ihrer Anfrage nach Artikel 6
+Absatz 1 Buchstabe b beziehungsweise f DSGVO und löschen sie, sobald der Vorgang
+abgeschlossen ist und keine Aufbewahrungspflichten entgegenstehen.</p>
+"""
+
+# ENTWURF, Rechtsfreigabe offen (docs/legal/KONTAKTFORMULAR-DATENSCHUTZ-ENTWURF.md).
+DATENSCHUTZ_KONTAKT_SERVER = """<h2 id="kontakt">4. Kontaktaufnahme und Kontaktformular</h2>
+<p>Über das Kontaktformular können Sie uns eine Kontaktanfrage schicken oder eine Vorführung
+anfragen. Wir erhalten dabei Ihren Namen, Ihre E-Mail-Adresse und Ihre Nachricht, wahlweise
+auch Betrieb, Telefonnummer, Branche, Zahl der Standorte und einen Terminwunsch. Die Angaben
+werden verschlüsselt an unseren Server übertragen und von dort als E-Mail an unser Postfach
+bei unserem E-Mail-Anbieter (IONOS SE, Montabaur) weitergeleitet. Weder die Website noch der
+Server speichern den Inhalt Ihrer Anfrage.</p>
+<p>Zum Schutz vor Missbrauch verarbeitet der Server kurzzeitig Ihre IP-Adresse: Sie wird zu
+einem gekürzten Prüfwert umgerechnet, mit dem wir zählen, wie oft von einer Adresse
+gesendet wird. Ein Protokolleintrag ohne Inhalt (Zeitpunkt, Prüfwert, Ergebnis) wird nach
+30 Tagen gelöscht. Es werden keine Cookies gesetzt und keine Dienste Dritter eingebunden.</p>
+<p>Rechtsgrundlage ist Artikel 6 Absatz 1 Buchstabe b DSGVO, soweit Ihre Anfrage auf einen
+Vertrag zielt, sonst Artikel 6 Absatz 1 Buchstabe f DSGVO (unser Interesse, Anfragen zu
+beantworten und das Formular vor Missbrauch zu schützen). Die E-Mail mit Ihrer Anfrage
+löschen wir, sobald der Vorgang abgeschlossen ist, spätestens nach sechs Monaten ohne
+weiteren Kontakt, soweit keine gesetzlichen Aufbewahrungspflichten entgegenstehen.
+Sie können uns auch direkt per E-Mail oder Telefon erreichen.</p>
+"""
+
+KONTAKT_CSS = """
+/* ══ E-10 Kontaktformular mit Serverweg ═══════════════════════════════════ */
+.k-wahl{display:flex; flex-wrap:wrap; gap:10px 22px}
+.k-wahl .check{min-height:var(--ziel); align-items:center}
+.k-wahl .check input{margin-top:0}
+.k-fehler{margin:0; font-size:.86rem; font-weight:600; color:var(--text); padding-left:10px;
+  border-left:3px solid var(--warn)}
+.k-form [aria-invalid="true"]{border-color:var(--warn); box-shadow:0 0 0 1px var(--warn)}
+.k-honig{position:absolute; left:-10000px; top:auto; width:1px; height:1px; overflow:hidden}
+.k-form{position:relative}
+.k-form .feld{align-content:start}
+.k-hinweis.fehler{color:var(--text); background:var(--warn-flaeche); padding:10px 12px;
+  border-radius:var(--r-klein); font-weight:600}
+.k-hinweis:focus{outline:none}
+.k-hinweis:focus-visible{outline:3px solid var(--fokus); outline-offset:2px}
+.k-form button[aria-busy="true"]{opacity:.7; cursor:progress}
+@media (max-width:760px){ .k-wahl{flex-direction:column; gap:4px} }
+"""
+
+KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am Server, sendet an /api/kontakt ── */
+  var kform = document.getElementById("kform");
+  if (kform && kform.getAttribute("data-kontakt-weg") === "server") {
+    var ziel = kform.getAttribute("data-kontakt-ziel");
+    var hinweis = document.getElementById("k-hinweis");
+    var knopf = kform.querySelector("button[type=submit]");
+    var POST = "info@centric-dienstplanung.de";
+    var marke = null, markeZeit = 0;
+    var MINDEST = 3500;
+    var TEXTE = {
+      anliegen: "Bitte wählen Sie, worum es geht.",
+      name: "Bitte geben Sie Ihren Namen an (2 bis 100 Zeichen).",
+      betrieb: "Für eine Vorführung brauchen wir den Namen Ihres Betriebs.",
+      mail: "Bitte geben Sie eine gültige E-Mail-Adresse an.",
+      tel: "Bitte nur Ziffern, Leerzeichen und + ( ) / - . verwenden.",
+      standorte: "Bitte eine Zahl von 1 bis 9999 angeben.",
+      nachricht: "Bitte beschreiben Sie Ihr Anliegen in mindestens einem kurzen Satz.",
+      einwilligung: "Bitte bestätigen Sie, dass Sie die Datenschutzhinweise gelesen haben."
+    };
+    var FELD = { name: "k-name", betrieb: "k-betrieb", mail: "k-mail", tel: "k-tel", branche: "k-branche",
+      standorte: "k-standorte", termin: "k-termin", nachricht: "k-text", einwilligung: "k-ds" };
+
+    function markeHolen() {
+      return fetch(ziel + "/marke", { credentials: "omit", cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) { if (d && d.marke) { marke = d.marke; markeZeit = Date.now(); } })
+        .catch(function () { /* beim Senden noch einmal */ });
+    }
+    markeHolen();
+
+    function art() { var a = kform.querySelector("input[name=anliegen]:checked"); return a ? a.value : ""; }
+    function artZeigen() {
+      var a = art();
+      var teile = kform.querySelectorAll("[data-nur]");
+      for (var i = 0; i < teile.length; i++) teile[i].hidden = teile[i].getAttribute("data-nur") !== a;
+      document.getElementById("k-betrieb").required = a === "vorfuehrung";
+      document.getElementById("k-text").required = a === "kontakt";
+    }
+    if (location.hash === "#demo") document.getElementById("k-art-vorfuehrung").checked = true;
+    artZeigen();
+    var arten = kform.querySelectorAll("input[name=anliegen]");
+    for (var j = 0; j < arten.length; j++) arten[j].addEventListener("change", artZeigen);
+
+    function fehlerSetzen(name, text) {
+      var feld = document.getElementById(FELD[name]);
+      var zeile = document.getElementById(FELD[name] + "-fehler");
+      if (!feld || !zeile) return;
+      if (text) { feld.setAttribute("aria-invalid", "true"); zeile.textContent = text; zeile.hidden = false; }
+      else { feld.removeAttribute("aria-invalid"); zeile.textContent = ""; zeile.hidden = true; }
+    }
+    function status(text, fehler) {
+      hinweis.textContent = text;
+      hinweis.className = "k-hinweis" + (fehler ? " fehler" : "");
+    }
+
+    function werte() {
+      var f = kform.elements;
+      return { anliegen: art(), name: f.name.value.trim(), betrieb: f.betrieb.value.trim(),
+        mail: f.mail.value.trim(), tel: f.tel.value.trim(), branche: f.branche.value,
+        standorte: f.standorte.value.trim(), termin: art() === "vorfuehrung" ? f.termin.value.trim() : "",
+        nachricht: f.nachricht.value.trim(), einwilligung: f.einwilligung.checked, website: f.website.value };
+    }
+    /* Dieselben Regeln wie server/lib/kontakt.mjs (pruefen); der Server entscheidet. */
+    function pruefen(w) {
+      var e = {};
+      if (w.anliegen !== "kontakt" && w.anliegen !== "vorfuehrung") e.anliegen = TEXTE.anliegen;
+      if (w.name.length < 2 || w.name.length > 100) e.name = TEXTE.name;
+      if (w.anliegen === "vorfuehrung" && w.betrieb.length < 2) e.betrieb = TEXTE.betrieb;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(w.mail) || /\.$/.test(w.mail)) e.mail = TEXTE.mail;
+      if (w.tel && !/^[+0-9 ()\/.\-]{5,40}$/.test(w.tel)) e.tel = TEXTE.tel;
+      if (w.standorte && !(/^\d{1,4}$/.test(w.standorte) && +w.standorte >= 1)) e.standorte = TEXTE.standorte;
+      if (w.anliegen === "kontakt" && w.nachricht.length < 10) e.nachricht = TEXTE.nachricht;
+      if (!w.einwilligung) e.einwilligung = TEXTE.einwilligung;
+      return e;
+    }
+    function fehlerZeigen(e) {
+      var erstes = null;
+      for (var n in FELD) { fehlerSetzen(n, e[n] || ""); if (e[n] && !erstes) erstes = document.getElementById(FELD[n]); }
+      if (e.anliegen) { erstes = erstes || document.getElementById("k-art-kontakt"); }
+      return erstes;
+    }
+    function besetzt(an) {
+      knopf.disabled = an;
+      knopf.setAttribute("aria-busy", an ? "true" : "false");
+      knopf.textContent = an ? "Wird gesendet …" : "Anfrage senden";
+    }
+    function ausweichen(text) {
+      status(text + " Sie erreichen uns auch unter " + POST + ".", true);
+      hinweis.focus();
+    }
+
+    kform.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var w = werte();
+      var e = pruefen(w);
+      var erstes = fehlerZeigen(e);
+      if (erstes) {
+        status("Bitte prüfen Sie die markierten Felder.", true);
+        erstes.focus();
+        return;
+      }
+      var rumpf = { anliegen: w.anliegen, name: w.name, betrieb: w.betrieb, mail: w.mail, tel: w.tel,
+        branche: w.branche, standorte: w.standorte ? +w.standorte : "", termin: w.termin,
+        nachricht: w.nachricht, einwilligung: true, website: w.website };
+      besetzt(true);
+      status("Ihre Anfrage wird gesendet …", false);
+      (marke ? Promise.resolve() : markeHolen()).then(function () {
+        if (!marke) throw new Error("ohne-marke");
+        rumpf.marke = marke;
+        /* Die Marke gilt erst nach wenigen Sekunden; wer sehr schnell ist, wartet kurz, statt verworfen zu werden. */
+        var rest = MINDEST - (Date.now() - markeZeit);
+        return new Promise(function (ok) { setTimeout(ok, rest > 0 ? rest : 0); });
+      }).then(function () {
+        return fetch(ziel, { method: "POST", credentials: "omit", cache: "no-store",
+          headers: { "content-type": "application/json" }, body: JSON.stringify(rumpf) });
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, d: d || {} }; });
+      }).then(function (a) {
+        besetzt(false);
+        if (a.status === 200 && a.d.ok) {
+          kform.reset();
+          artZeigen();
+          marke = null;
+          markeHolen();
+          status(a.d.hinweis || "Vielen Dank. Ihre Anfrage ist bei uns angekommen.", false);
+          hinweis.focus();
+          return;
+        }
+        if (a.status === 400 && a.d.felder) {
+          var erstes2 = fehlerZeigen(a.d.felder);
+          status(a.d.hinweis || "Bitte prüfen Sie die markierten Felder.", true);
+          if (erstes2) erstes2.focus();
+          return;
+        }
+        if (a.status === 429) { ausweichen(a.d.hinweis || "Bitte versuchen Sie es später erneut."); return; }
+        ausweichen(a.d.hinweis || "Ihre Anfrage konnte gerade nicht gesendet werden.");
+      }).catch(function () {
+        besetzt(false);
+        ausweichen("Das Formular ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut.");
+      });
+    });
+  }
+"""
+
+
+def kontakt_js(js):
+    """Im Serverweg ersetzt der neue Formularteil den mailto-Teil; sonst bleibt das Skript unverändert."""
+    if KONTAKT_WEG != "server":
+        return js
+    anfang = js.index("  /* ── Kontaktformular: baut eine E-Mail")
+    ende = js.index("})();", anfang)
+    return js[:anfang] + KONTAKT_JS_SERVER + js[ende:]
+
+
+def kontakt_css(css):
+    return css + KONTAKT_CSS if KONTAKT_WEG == "server" else css
+
+
+def kontakt_seiten_anwenden():
+    """Formular und Abschnitt 4 der Datenschutzerklärung im Serverweg austauschen (je genau einmal)."""
+    if KONTAKT_WEG != "server":
+        return
+    k = seiten["kontakt.html"]["body"]
+    a = k.index(KONTAKT_FORM_ALT_ANFANG)
+    e = k.index(KONTAKT_FORM_ALT_ENDE, a) + len(KONTAKT_FORM_ALT_ENDE)
+    assert k.count(KONTAKT_FORM_ALT_ANFANG) == 1
+    seiten["kontakt.html"]["body"] = k[:a] + KONTAKT_FORM_SERVER + k[e:]
+    d = seiten["datenschutz.html"]["body"]
+    assert d.count(DATENSCHUTZ_KONTAKT_ALT) == 1, "Abschnitt 4 der Datenschutzerklärung nicht gefunden"
+    seiten["datenschutz.html"]["body"] = d.replace(DATENSCHUTZ_KONTAKT_ALT, DATENSCHUTZ_KONTAKT_SERVER)
+
+
+kontakt_seiten_anwenden()
 
 
 def main():

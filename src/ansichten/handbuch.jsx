@@ -181,8 +181,8 @@ export function Handbuch({ sitz, akt, gehZu }) {
           <div>
             {k && (<>
               <div style={{ marginBottom: 22 }}>
-                <Rubrik>{k.dauer}</Rubrik>
-                <h2 style={{ fontSize: 27, fontWeight: 300, letterSpacing: "-.035em",
+                <div className="uv-hb-kopf"><Rubrik>{`Kapitel ${kapitel.indexOf(k) + 1} · ${k.dauer}`}</Rubrik>{form === "kacheln" && <span className="uv-hb-stand">{`${k.abschnitte.filter((a) => gelesen.includes(`${k.id}:${a.titel}`)).length} von ${k.abschnitte.length} erledigt`}</span>}</div>
+                <h2 style={{ fontSize: 27, fontWeight: 640, letterSpacing: "-.03em",
                   margin: "10px 0 10px" }}>{k.titel}</h2>
                 <p style={{ fontSize: 15, color: C.dim, lineHeight: 1.6, margin: 0, maxWidth: 620 }}>
                   {k.einleitung}</p>

@@ -211,7 +211,9 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
                 <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
                   {p.springer
                     ? "Springer folgen keiner Schichtfolge. Sie werden gezielt eingeteilt und stehen in der Ersatzsuche ganz oben."
-                    : prof.teilzeit
+                    : prof.modell
+                      ? `Eigenes Schichtmodell: ${prof.dienste} von ${prof.gesamt} Diensten je Modellzyklus.${prof.teilzeit && prof.modus !== "wochentage" ? " Die Teilzeit steckt im Modell; eine Quote dünnt es nicht zusätzlich aus." : ""}`
+                      : prof.teilzeit
                       ? `Leistet ${prof.dienste} von ${prof.gesamt} Diensten je Zyklus — das entspricht ${Math.round(prof.quote * 100)} Prozent. Die Dienste werden gleichmäßig über den Zyklus verteilt.`
                       : "Volle Rotation nach der Schichtfolge der Einheit."}
                 </div>); })()}

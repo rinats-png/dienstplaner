@@ -17,7 +17,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { entwurfZellenHash, aufgeloesterMonat, planInhaltHash, pruefeEntwurfsmodell } from "../server/lib/entwurfsmodell.mjs";
+import { entwurfZellenHash, aufgeloesterMonat, planInhaltHash, pruefeEntwurfsmodell, entwurfUeberlagert } from "../server/lib/entwurfsmodell.mjs";
 import { entwurfSchreibenAktion, verfalleneEntfernen, direkteAenderungGesperrt, ZELLEN_JE_ANFRAGE } from "../server/lib/plan-entwurf.mjs";
 import { entwurfMarke } from "../server/lib/entwurfsmarke.mjs";
 import { veroeffentlichenAktion } from "../server/lib/plan-veroeffentlichen.mjs";
@@ -166,6 +166,9 @@ describe("P18-7 Absagen ohne Schreiben", () => {
     extra: { marke: undefined, entwurf: `sha256:${"e".repeat(64)}` } });
   nichts("Inhaltshash zusätzlich zur gültigen Marke", "anfrage-ungueltig", { m0: () => betrieb({ zellen: { "a1|2099-05-13": zelle("S", "F") } }),
     extra: { entwurf: `sha256:${"e".repeat(64)}` } });
+  nichts("folge zusammen mit wert", "anfrage-ungueltig", { zellen: [{ person: "a1", tag: "2099-05-12", folge: true, wert: "S" }] });
+  nichts("folge nicht true", "anfrage-ungueltig", { zellen: [{ person: "a1", tag: "2099-05-12", folge: false }] });
+  nichts("ohne wert und ohne folge", "anfrage-ungueltig", { zellen: [{ person: "a1", tag: "2099-05-12" }] });
   nichts("Marke in falscher Form", "anfrage-ungueltig", { extra: { marke: `sha256:${"e".repeat(64)}` } });
   it("ohne Serverschlüssel (Pfeffer) fail-closed: einrichtung-fehlt, nichts geschrieben", async () => {
     const m0 = betrieb({ zellen: { "a1|2099-05-13": zelle("S", "F") } });
@@ -192,6 +195,87 @@ describe("P18-7 Absagen ohne Schreiben", () => {
     const e = await schreiben(r, m0, [{ person: "a1", tag: "2099-05-12", wert: "S" }], { sitz: PL(r, { rolle: "subplaner", person: "s1" }) });
     expect(e.status, JSON.stringify(e.daten)).toBe(200);
     expect((await lesen(r)).bestand.mandanten[0].entwurfAbweichungen["a1|2099-05-12"].von).toBe("s1");
+  });
+
+  /* Review W10 M-9: „zurück zur Schichtfolge“ als eigener Marker — die Entwurfszelle entfernt die veröffentlichte
+     Abweichung (wert null), statt einen Wert zu raten (Springer, nicht im Schichtdienst, Teilzeit). */
+  it("W10 M-9: folge: true speichert wert null (Abweichung entfällt mit der Veröffentlichung)", async () => {
+    const m0 = betrieb({ mitEntwurf: false, extra: { abweichungen: { "a1|2099-05-12": "S" } } });
+    const r = await raum([m0]);
+    const e = await schreiben(r, m0, [{ person: "a1", tag: "2099-05-12", folge: true }]);
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    const m = (await lesen(r)).bestand.mandanten[0];
+    expect(m.entwurfAbweichungen["a1|2099-05-12"]).toMatchObject({ wert: null, basis: "S" });
+    expect(pruefeEntwurfsmodell(m)).toBeNull();
+    expect(entwurfUeberlagert(m, YM).abweichungen["a1|2099-05-12"]).toBeUndefined();
+    expect(m.abweichungen).toEqual({ "a1|2099-05-12": "S" });          // veröffentlicht bleibt bis zur Veröffentlichung
+  });
+  it("W10 M-9: folge ohne veröffentlichte Abweichung: keine Zelle (eine bisherige Entwurfszelle fällt weg)", async () => {
+    const m0 = betrieb({ zellen: { "a1|2099-05-12": zelle("S", "-") } });
+    const r = await raum([m0]);
+    const e = await schreiben(r, m0, [{ person: "a1", tag: "2099-05-12", folge: true }]);
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    const m = (await lesen(r)).bestand.mandanten[0];
+    expect(m.entwurfAbweichungen).toEqual({});
+    expect(m.entwuerfe).toEqual({});
+  });
+  it("W10 L-18: höchstens 5000 Zellen je Anfrage (ein Monat in einem Stück)", () => {
+    expect(ZELLEN_JE_ANFRAGE).toBe(5000);
+  });
+
+  /* Review W13 L-1: ohne Pfeffer auch kein ERSTER Entwurf (sonst legte marke:null ihn an und die Sicht trüge keine Marke). */
+  it("W13 L-1: erster Entwurf ohne Pfeffer → 503 einrichtung-fehlt, nichts geschrieben", async () => {
+    const m0 = betrieb({ mitEntwurf: false });
+    const r = await raum([m0]);
+    const vorher = await lesen(r);
+    const alt = process.env.CENTRIC_PFEFFER;
+    let e;
+    try {
+      delete process.env.CENTRIC_PFEFFER;
+      e = await entwurfSchreibenAktion({ store: laden(), sitzung: PL(r), rumpf: { ym: YM, basisVersion: 3, marke: null,
+        zellen: [{ person: "a1", tag: "2099-05-12", wert: "S" }] }, jetzt: JETZT }, true);
+    } finally { process.env.CENTRIC_PFEFFER = alt; }
+    expect(e.status).toBe(503);
+    expect(e.daten.code).toBe("einrichtung-fehlt");
+    expect((await lesen(r)).stand).toBe(vorher.stand);
+  });
+
+  /* Review W13 L-2: Die Antwort an die Schichtverantwortung zählt nur ihren Bereich — Zellen, Verfallene und Hinweise. */
+  it("W13 L-2: SV — Zellen, Verfallen und Hinweise nur aus dem eigenen Bereich", async () => {
+    const SV = (r) => PL(r, { rolle: "subplaner", person: "s1" });
+    /* Fremd (b1, e2): zwei künftige Zellen, davon eine mit sperrendem Befund (Spät bis 22 vor Früh am 13.), eine verfallene. */
+    const fremd = { "b1|2099-05-12": zelle("S", "-"), "b1|2099-05-16": zelle("F", "-"), "b1|2099-05-09": zelle("S", "F") };
+    const mitFremd = () => betrieb({ zellen: fremd, spaet: ["14:00", "22:00"] });
+    const r1 = await raum([mitFremd()]);
+    const e1 = await schreiben(r1, mitFremd(), [{ person: "a1", tag: "2099-05-13", wert: "-" }], { sitz: SV(r1) });
+    expect(e1.status, JSON.stringify(e1.daten)).toBe(200);
+    expect(e1.daten).toMatchObject({ zellen: 1, verfallen: 0, hinweise: { sperrend: 0, warnend: 0 } });
+    expect(e1.spur).toMatch(/Zellen 1 · Verfallen 0 · Hinweise sperrend 0 warnend 0/);
+    /* Gegenprobe: die Planung sieht alles. */
+    const r2 = await raum([mitFremd()]);
+    const e2 = await schreiben(r2, mitFremd(), [{ person: "a1", tag: "2099-05-13", wert: "-" }]);
+    expect(e2.daten).toMatchObject({ zellen: 3, verfallen: 1, hinweise: { sperrend: 1, warnend: 0 } });
+    /* Eigener Befund zählt auch für die SV. */
+    const r3 = await raum([mitFremd()]);
+    const e3 = await schreiben(r3, mitFremd(), [{ person: "a1", tag: "2099-05-12", wert: "S" }], { sitz: SV(r3) });
+    expect(e3.daten).toMatchObject({ zellen: 1, verfallen: 0, hinweise: { sperrend: 1, warnend: 0 } });
+  });
+
+  /* Review W13 L-3: kein Existenzorakel — außerhalb des Bereichs immer keine-berechtigung, vor jeder Existenzprüfung. */
+  it("W13 L-3: SV — unbekannte, anonymisierte oder fremde Person: immer keine-berechtigung", async () => {
+    const SV = (r) => PL(r, { rolle: "subplaner", person: "s1" });
+    const m0 = () => betrieb({ mitEntwurf: false, personen: [person("a1"), person("s1", "subplaner"), person("p1", "planer"),
+      person("b1", "mitarbeiter", { bereich: "e2", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e2" }] }),
+      person("n1", "mitarbeiter", { anonym: true, bereich: "e2", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e2" }] })] });
+    for (const wer of ["b1", "n1", "zz"]) {
+      const r = await raum([m0()]);
+      const e = await schreiben(r, m0(), [{ person: wer, tag: "2099-05-12", wert: "S" }], { sitz: SV(r) });
+      expect(e.daten.code, wer).toBe("keine-berechtigung");
+    }
+    /* Ungültige Dienstart bei fremder Person: ebenso keine-berechtigung (nicht anfrage-ungueltig). */
+    const r = await raum([m0()]);
+    const e = await schreiben(r, m0(), [{ person: "b1", tag: "2099-05-12", wert: "U" }], { sitz: SV(r) });
+    expect(e.daten.code).toBe("keine-berechtigung");
   });
 
   it("Schalter aus: entwurfsmodell-aus ohne zu lesen", async () => {

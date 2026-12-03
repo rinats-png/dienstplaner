@@ -9,6 +9,14 @@ import { dateiTeil } from "../../lib/dateiname.js";
 import { darf } from "../../lib/berechtigung.js";
 import { exportWarnung } from "../../istdaten.js";
 import { ZUSCHLAGSBASIS_HINWEIS } from "../../../server/lib/monatsabschluss.mjs";
+import { folgeDienst } from "../../komponenten/uebersichten-daten.js";
+
+/** E-11 (Betreiber 2026-12-03): Hat dieser Schritt Übergaben abgeschlossen oder ergänzt? Dann endet der Verlauf für
+    „Rückgängig“ (App.jsx, upd): Eine abgeschlossene Übergabe ist unveränderlich, der Server weist das Zurückdrehen ab.
+    M-8: ebenso das Dienstbuch (append-only; Korrektur als Berichtigung). */
+export const uebergabenGeaendert = (s, n) => !!s && !!n && Array.isArray(s.mandanten) && Array.isArray(n.mandanten)
+  && n.mandanten.some((m, i) => !!m && !!s.mandanten[i]
+    && (m.uebergaben !== s.mandanten[i].uebergaben || m.dienstbuch !== s.mandanten[i].dienstbuch));
 
 export function aktionenStammdaten(k) {
   const { mUpd, melde, setAusgabe, setImp, sitz } = k;
@@ -50,6 +58,10 @@ export function aktionenStammdaten(k) {
         if (an) e.geoPruefungBestaetigt = true; else delete e.geoPruefungBestaetigt;
         return { ...m, einstellungen: e };
       }, an ? "Standortprüfung beim Stempeln eingeschaltet" : "Standortprüfung beim Stempeln ausgeschaltet"),
+      /* Resturlaub-Hinweise (E-14): nur org.edit; wann und von wem, setzt der Server. */
+      setzeResturlaubModus: (modus) => mUpd((m) => ({ ...m,
+        einstellungen: { ...(m.einstellungen || {}), resturlaubHinweise: modus } }),
+        `Resturlaub-Hinweise: ${modus === "aus" ? "ausgeschaltet" : modus === "automatisch" ? "automatisch" : "nach Bestätigung"}`),
       /* Offline-Stempel vertrauen (WP-07): nur org.edit; wann und von wem, setzt der Server. */
       setzeOfflineVertrauen: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), offlineStempelVertrauen: !!an } }),
@@ -113,9 +125,10 @@ export function aktionenStammdaten(k) {
           + (uebersprungen.length ? ` Übersprungen: ${uebersprungen.map((u) => u.fehler).join("; ")}.` : ""));
         return { ...org.mandant, personen: [...m.personen, ...neue] };
       }, "Personal importiert"),
-      dienstbuchEintrag: (datum, art, text, einheitId = null) => mUpd((m) => ({ ...m, dienstbuch: [
-        { id: uid("db"), datum, art, text, zeit: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }),
-          durch: `${sitz.person.vorname} ${sitz.person.nachname}`, vonId: sitz.person.id,
+      /* M-8: bezug = Kennung des berichtigten Eintrags (Art „berichtigung“); Wer und Wann setzt der Server. */
+      dienstbuchEintrag: (datum, art, text, einheitId = null, bezug = null) => mUpd((m) => ({ ...m, dienstbuch: [
+        { id: uid("db"), datum, art, text, ...(bezug ? { bezug } : {}), zeit: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }),
+          durch: sitz.person ? `${sitz.person.vorname} ${sitz.person.nachname}` : "", vonId: sitz.person ? sitz.person.id : null,
           einheitId: waehltEinheit(sitz) ? einheitId : eigeneEinheitVon(sitz) }, ...(m.dienstbuch || [])] }), "Dienstbucheintrag"),
 
       melden: melde,
@@ -126,7 +139,7 @@ export function aktionenStammdaten(k) {
         if (uebergabeAm(m, datum, dienstId, einheitId)) { melde("Für diese Schicht und Einheit gibt es schon eine Übergabe."); return m; }
         const b = besetzung(m, datum)[dienstId];
         const beteiligt = einheitId ? b.personen.filter((p) => einheitAm(p, datum) === einheitId) : b.personen;
-        const folge = m.dienstarten.find((d) => !d.posten && d.id !== dienstId);
+        const folge = folgeDienst(m, dienstId);   // E-11: die tatsächlich folgende Schicht (der Server setzt sie ebenso)
         melde("Übergabe abgeschlossen. Sie ist ab jetzt unveränderlich.");
         return { ...m, uebergaben: [{ id: uid("u"), datum, dienstId, einheitId,
           lage: f.lage, offen: f.offen, vorkommnis: f.vorkommnis, material: f.material,

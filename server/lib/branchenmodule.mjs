@@ -887,7 +887,10 @@ export function modulprotokollFaellig(m, heute, { regel = MODULPROTOKOLL_FRIST, 
    -------------------------------------------------------------------------- */
 /* moduldatenLoeschvermerke: Löschvermerke des Ausnahmewegs (modulschreibwege.mjs) — nur der Server
    schreibt sie; sie überstehen Wiederherstellen (sicherungen.mjs) und Migration. */
-export const MODULEINSTELLUNGEN_FELDER = Object.freeze(["branchenmodule", "regelwerte", "modulprotokoll", "moduldatenLoeschvermerke"]);
+/* bereichsArchivAntrag: offener Antrag auf endgültige Entfernung aus dem Änderungsprotokoll (E-2, Vier-Augen, vorbereitet und
+   dunkel; modul-bereichsplan.mjs) — nur der Server schreibt ihn, ohne Inhalt. */
+export const ARCHIV_ANTRAG_FELD = "bereichsArchivAntrag";
+export const MODULEINSTELLUNGEN_FELDER = Object.freeze(["branchenmodule", "regelwerte", "modulprotokoll", "moduldatenLoeschvermerke", ARCHIV_ANTRAG_FELD]);
 
 /** Der Betrieb ohne Moduleinstellungen und ohne Ausnahmeangabe (H1); ohne Bedarf dasselbe Objekt. */
 export function moduleinstellungenVerwerfen(m) {
@@ -959,6 +962,7 @@ export function branchenmoduleZusammen(altM, neuM, sitzung, darfOrgEdit, liste =
   /* Das Protokoll und die Löschvermerke schreibt nur der Server. */
   zurueck("modulprotokoll");
   zurueck("moduldatenLoeschvermerke");
+  zurueck(ARCHIV_ANTRAG_FELD);
   if (!darfOrgEdit) { zurueck("branchenmodule"); zurueck("regelwerte"); return fertig(); }
 
   const jetzt = new Date().toISOString();
@@ -1272,8 +1276,9 @@ export function modulprotokollPositiv(liste) {
 export function moduleinstellungenSicht(e, rolle, vorgabenBetriebsrat = false) {
   if (!istObjekt(e)) return e;
   const aus = { ...e };
-  /* Löschvermerke (gehasht) braucht keine eingeschränkte Rolle. */
+  /* Löschvermerke (gehasht) braucht keine eingeschränkte Rolle; ebenso wenig den offenen Archivantrag der Leitung (E-2). */
   delete aus.moduldatenLoeschvermerke;
+  delete aus[ARCHIV_ANTRAG_FELD];
   /* Der Betriebsrat prüft Einführung und Anwendung technischer Einrichtungen (§ 87 Abs. 1 Nr. 6 BetrVG):
      Aktivierungsstand, Bestätigung und Protokoll — das Protokoll nach Positivkatalog (ohne Grund/Aktenzeichen). */
   if (rolle === "betriebsrat") {

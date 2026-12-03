@@ -24,7 +24,11 @@
      Designfortschritt = Summe der Ansichtswerte / Zahl der zutreffenden Ansichten.
      Gesamtfortschritt = (Summe Funktionswerte + Summe Ansichtswerte) / (Funktionen + zutreffende Ansichten):
        jede Funktion und jede Referenzansicht ist eine gleich schwere Einheit.
-   Zusätzlich je Bericht: blockiert = Zeilen mit nicht leerem Feld „blocker“, fehlerhaft = Zeilen mit nicht leerem Feld
+   Zusätzlich je Bericht: blockiert = Zeilen mit nicht leerem Feld „blocker“, getrennt nach „blockerArt“ (Pflicht bei
+   nicht leerem Blocker; zählt nicht im Fortschritt): extern = extern bzw. Betreiber offen, umsetzung = entschieden,
+   in Umsetzung (genau die Blocker, die mit „entschieden E-n“, „entschieden P-n“ oder „entschieden A-n“ beginnen; P-n sind die
+   Preisentscheidungen, A-n die Abschnitte der Abschlussentscheidung des Betreibers vom 03.12.2026), intern = interne Arbeit oder Prüfung offen.
+   fehlerhaft = Zeilen mit nicht leerem Feld
    „fehler“ (bekannter, nicht behobener Fehler), ungeprüft = geprüft „nein“.
 
    Die Zahlen hängen nur von den beiden Dateien ab; die Uhr liefert allein die Zeile „erzeugt“.
@@ -38,6 +42,12 @@ export const FUNKTIONEN_DATEI = path.join(WURZEL, "docs/kennzahlen/funktionen.js
 export const DESIGN_DATEI = path.join(WURZEL, "docs/kennzahlen/design.json");
 
 export const STUFEN = Object.freeze(["ja", "teilweise", "nein"]);
+/** Art eines Blockers (Koordinator 03.12.2026): ohne Einfluss auf den Fortschritt, nur für die getrennte Zählung. */
+export const BLOCKER_ARTEN = Object.freeze({
+  extern: "extern bzw. Betreiber offen",
+  umsetzung: "entschieden, in Umsetzung",
+  intern: "interne Arbeit oder Prüfung offen",
+});
 export const DESIGN_STATUS = Object.freeze(["umgesetzt", "teilweise", "offen", "nicht zutreffend"]);
 export const DESIGN_ABNAHME = Object.freeze(["deckungsgleich", "geringe Abweichung", "Abweichung", "nicht vergleichbar"]);
 export const GEWICHTE = Object.freeze({ entwickelt: 0.4, live: 0.3, geprueft: 0.3 });
@@ -72,6 +82,14 @@ export function funktionenPruefen(liste) {
     for (const feld of ["nr", "bereich", "name"]) if (leer(f[feld])) fehler.push(`${wo}: Feld ${feld} fehlt`);
     for (const feld of ["entwickelt", "live", "geprueft"]) if (!STUFEN.includes(f[feld])) fehler.push(`${wo}: ${feld} = ${JSON.stringify(f[feld])}, erlaubt ${STUFEN.join("/")}`);
     if (typeof f.blocker !== "string") fehler.push(`${wo}: Feld blocker fehlt (leer = kein Blocker)`);
+    else if (!leer(f.blocker) && !Object.hasOwn(BLOCKER_ARTEN, f.blockerArt)) {
+      fehler.push(`${wo}: blockerArt = ${JSON.stringify(f.blockerArt)}, erlaubt ${Object.keys(BLOCKER_ARTEN).join("/")}`);
+    } else if (leer(f.blocker) && !leer(f.blockerArt)) fehler.push(`${wo}: blockerArt ohne Blocker`);
+    /* Regel am Text: „entschieden E-n/P-n/A-n …“ ist genau die Art „umsetzung“ (und umgekehrt). */
+    if (typeof f.blocker === "string" && !leer(f.blocker) && Object.hasOwn(BLOCKER_ARTEN, f.blockerArt)
+      && (/^entschieden [EPA]-\d+/.test(f.blocker) !== (f.blockerArt === "umsetzung"))) {
+      fehler.push(`${wo}: blockerArt umsetzung genau dann, wenn der Blocker mit „entschieden E-n“, „P-n“ oder „A-n“ beginnt`);
+    }
     if (gesehen.has(f.nr)) fehler.push(`${wo}: Nummer doppelt`);
     gesehen.add(f.nr);
     /* Nicht live, aber live geprüft, ist ein Widerspruch. */
@@ -120,6 +138,8 @@ export function funktionenAuswerten(liste) {
     geprueft: zaehle(liste, "geprueft"),
     ungeprueft: liste.filter((f) => f.geprueft === "nein").length,
     blockiert: liste.filter((f) => !leer(f.blocker)).length,
+    blockiertNachArt: Object.fromEntries(Object.keys(BLOCKER_ARTEN)
+      .map((a) => [a, liste.filter((f) => !leer(f.blocker) && f.blockerArt === a).length])),
     fehlerhaft: liste.filter((f) => !leer(f.fehler)).length,
     punkte: rund2(summe),
     fortschritt: liste.length ? rund1(100 * summe / liste.length) : 0,
@@ -166,6 +186,7 @@ export function kennzahlen(quellen, jetzt = new Date()) {
   return { erzeugt: jetzt.toISOString(), stand: { funktionen: quellen.fStand, design: quellen.dStand }, funktionen: f, design: d, gesamt: gesamtAuswerten(f, d), formel: FORMEL };
 }
 
+const blockerTeile = (f) => Object.entries(BLOCKER_ARTEN).map(([a, name]) => `${name} ${(f.blockiertNachArt || {})[a] || 0}`).join(" · ");
 const teile = (z) => `ja ${z.ja} · teilweise ${z.teilweise} · nein ${z.nein}`;
 
 /** Bericht als Text (Deutsch, für den Zweistundenbericht). */
@@ -180,6 +201,7 @@ export function berichtText(k) {
   z.push(`  live:         ${teile(f.live)}`);
   z.push(`  live geprüft: ${teile(f.geprueft)}`);
   z.push(`  ungeprüft ${f.ungeprueft} · blockiert ${f.blockiert} · fehlerhaft ${f.fehlerhaft}`);
+  z.push(`  blockiert nach Art: ${blockerTeile(f)}`);
   z.push(`  Funktionsfortschritt: ${prozent(f.fortschritt / 100)} (${String(f.punkte).replace(".", ",")} von ${f.gesamt} Punkten)`);
   for (const [b, w] of Object.entries(f.bereiche)) z.push(`    ${b}: ${w.gesamt} Funktionen, ${prozent(w.fortschritt / 100)}`);
   z.push("");
@@ -213,7 +235,7 @@ export function dokuBlock(quellen) {
   z.push(`| live (Image und produktiv konfiguriert) | ${f.live.ja} | ${f.live.teilweise} | ${f.live.nein} |`);
   z.push(`| live geprüft | ${f.geprueft.ja} | ${f.geprueft.teilweise} | ${f.geprueft.nein} |`);
   z.push("");
-  z.push(`${f.gesamt} Funktionen · blockiert ${f.blockiert} · fehlerhaft ${f.fehlerhaft} · Funktionsfortschritt ${prozent(f.fortschritt / 100)} · `
+  z.push(`${f.gesamt} Funktionen · blockiert ${f.blockiert} (${blockerTeile(f)}) · fehlerhaft ${f.fehlerhaft} · Funktionsfortschritt ${prozent(f.fortschritt / 100)} · `
     + `Design ${d.status.umgesetzt}/${d.zutreffend} umgesetzt, abgenommen deckungsgleich ${d.abnahme.deckungsgleich} · gering ${d.abnahme["geringe Abweichung"]} · `
     + `Abweichung ${d.abnahme.Abweichung} · nicht vergleichbar ${d.abnahme["nicht vergleichbar"]} · nicht abgenommen ${d.abnahme["nicht abgenommen"]} `
     + `(Designfortschritt ${prozent(d.fortschritt / 100)}, \`docs/kennzahlen/design.json\`) · Gesamtfortschritt ${prozent(g.fortschritt / 100)}`);

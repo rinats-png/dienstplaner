@@ -28,7 +28,8 @@ Die Kontowiederherstellung (Grenzwerte I.12) fehlt hier mit Absicht: Ihre Vorlag
 | V-RT | Rechtstexte-Freigabe (Ablauf) | Gestuft freigeben: zuerst die Texte für den Pilot, dann die AGB vor der ersten bezahlten Buchung. Der Ablauf hat acht Schritte und für jede Freigabe eine Nachweiszeile. | echte Nutzer (E-18), Website-Auslieferung (P2-44) |
 | V-ALARM | Externer Alarmierungsdienst | Ein externer Uptime-Check außerhalb des VPS mit EU-Sitz und kostenlosem oder kleinem Tarif. Als Ausweichweg ein selbst betriebener Check bei einem zweiten Anbieter. Nur `CENTRIC_ALARM_WEBHOOK` setzen. | Betriebsabnahme 3.5 (H-21) |
 | V-PREIS | Preisvorlage E-6 (nur Aktualitätsprüfung) | Die Zahlen sind in App und Website gleich. Die Empfehlung der Vorlage ist durch E-6 überholt. Vier kleine Abweichungen sind nachzuziehen (Abschnitt 7). | — |
-| V-FRIST | Aufbewahrungsfrist des Modulprotokolls (FN-32) | 24 Monate für Einträge mit Personenbezug, Vermerke ohne Personenbezug für die Dauer der Modulnutzung. Jede Fristlöschung hinterlässt einen Fristvermerk ohne Personenbezug. Bestätigung über die Kanzlei, bis dahin wird nichts gelöscht. | Löschlauf im Modulprotokoll (Status „geprueft“) |
+| V-FRIST | Aufbewahrungsfrist des Modulprotokolls (FN-32) | 24 Monate für Einträge mit Personenbezug, Vermerke ohne Personenbezug für die Dauer der Modulnutzung. Jede Fristlöschung hinterlässt einen Fristvermerk ohne Personenbezug. Bestätigung über die Kanzlei, bis dahin wird nichts gelöscht. Kandidat dazu: Klarnamen in Mitteilungstexten nach Anonymisierung (Review W10, Info 2 zu E-13; Abschnitt 8). | Löschlauf im Modulprotokoll (Status „geprueft“) |
+| V-SICH | Sicherungen enthalten Klarkennungen | Erst die Zusagen an die Wirklichkeit anpassen (bis 12 Monate offenlegen, Löschungen nach jeder Wiederherstellung nachziehen). Dann mit kleinem Bau den Datenschutzlauf-Modus „an“ vorbereiten und die Raumkennung im Dateinamen entschärfen. Kein Umschreiben alter Sicherungen. | T-15, T-16, Löschkonzept `[ZU_KLAEREN]` |
 
 ---
 
@@ -469,6 +470,80 @@ Bis dahin gilt D: Es wird nichts gelöscht. In der Betriebsübersicht sollte sic
 
 Option C nur, wenn die Kanzlei eine kürzere Frist für Personenbezug verlangt.
 
+### Kandidat für die Löschlauf-Nacharbeit: Klarnamen in Mitteilungstexten (Review W10, Info 2 zu E-13, 03.12.2026)
+
+**Status:** Kandidat. Noch nicht entschieden, noch nicht gebaut.
+
+**Befund:** Mitteilungen tragen Namen als freien Text in `titel` und `text`. Wird eine Person gelöscht oder anonymisiert, bleibt ihr Name in Mitteilungen an **andere** Personen stehen. Beispiele:
+- Tausch: „Du übernimmst den Dienst von …“ (`src/app/assistenz.js`).
+- Vergabe und Ausschreibung (`src/app/ausschreibung.js`).
+- Bestätigungsaufgabe E-13: Der Aufgabentext lautet „Schichtverantwortung → Person: …“, dazu kommen `quelle.titel` und `quelle.text` (`server/lib/plan-vorlaeufig.mjs`).
+
+**Was schon greift:**
+- Die Bestätigungsaufgaben selbst fallen weg, sobald die betroffene Person (`quelle.personId`) nicht mehr im Betrieb ist (Art. 17, `vorlaeufigAufgaben`).
+- Nicht erfasst sind die Namen in Mitteilungen an Dritte und der Name der Schichtverantwortung, die eine Änderung angelegt hat.
+
+**Zu entscheiden (mit V-FRIST):**
+1. Werden Namen in Mitteilungstexten bei Anonymisierung ersetzt? Etwa durch das Pseudonym aus der Pseudonymisierung (W5 2d38d079, nach H-1) oder durch „ehemalige beschäftigte Person“.
+2. Oder werden Mitteilungen mit Bezug auf die Person entfernt? Gelesene sofort, ungelesene nach einer Frist.
+3. Oder gilt für Mitteilungen eine kurze eigene Aufbewahrungsfrist, z. B. 3 bis 6 Monate nach dem Lesen? Damit erledigt sich der Rest über den Löschlauf.
+
+**Bauhinweis:** Freitext lässt sich nur sicher bereinigen, wenn die Erzeuger den Namen nicht mehr als Text einsetzen, sondern als Bezug (`personId`) mitgeben und die Oberfläche ihn beim Anzeigen auflöst. Ein Ersetzen im fertigen Text erfasst Schreibvarianten nicht sicher. Der Aufwand ist klein bis mittel: drei Erzeuger, Anzeige im Postfach, Migration bestehender Texte im Löschlauf. Das ist Teil der Kanzleifrage zu V-FRIST (Abschnitt 9, Teil 5).
+
+---
+
+## 8a. V-SICH · Sicherungen enthalten Klarkennungen (W5, 2026-12-03; zu T-15, T-16, `docs/legal/BACKUP-AUFBEWAHRUNG-ENTSCHEIDUNG.md`)
+
+Nur Analyse und Optionen. Kein Code geändert, keine Produktion angesehen; die Belege stammen aus dem Repository.
+
+### Ausgangsstand (belegt)
+
+**Drei Arten von Sicherungen, keine wird nach einer Anonymisierung oder einem Löschlauf bereinigt.**
+
+| Art | Was an Klarkennungen | Aufbewahrung | Wirkung von Anonymisieren und Löschlauf |
+|---|---|---|---|
+| **In-App-Sicherung** (`sicherung:<raum>:<marke>`, `server/lib/sicherungen.mjs:84`) | Inhalt: der ganze Betrieb mit `personen` (Name, Kontaktdaten, Personalnummer), nur `session` entfernt (`sicherungen.mjs:97-105`); Metadaten `durch` mit dem Namen der Leitung (`server/funktionen/daten.mjs` beim Anlegen). „Vor Verlust“ und „vor dem Datenschutzlauf“: der ganze Raum (`server/lib/datenschutzlauf.mjs:218-220`). Dateiname: Raumkennung `t-<Betriebsname als Slug>-<5 Zeichen>` (`server/lib/provisionierung.mjs:111-118`), in der Ablage nicht gehasht (`server/lib/ablage.mjs`). | Beim Anlegen die 20 neuesten je Kontingent plus der neueste je älterem Tag, **ohne Höchstalter** (`sicherungen.mjs:126-153`). Höchstens 90 Tage erst im Datenschutzlauf, und **nur im Modus „an“** (`datenschutzlauf.mjs:72,97-136`; Vorgabe „vorschau“). | Bestehende Sicherungen bleiben unverändert. Der Löschlauf legt **vorher** eine vollständige Kopie des nicht anonymisierten Raums an (`datenschutzlauf.mjs:218`). Schutz nur beim Zurückspielen: heute Anonymisierte bleiben anonymisiert (`sicherungen.mjs:230`); erneutes Räumen nur im Modus „an“ (`sicherungen.mjs:390-399`). |
+| **restic außer Haus** (`deploy/sicherung/sicherung-ausser-haus.sh`, `werkzeug/ablage-sicherung.mjs:31-44`) | Die ganze Ablage byte-gleich, also auch die In-App-Sicherungen. Pfade tragen Raumkennung (mit Betriebsname) und Kontokennung (`a_<zufall>`); Kontoschlüssel sind gehasht, die E-Mail steht im Datensatz im Klartext (`server/lib/accounts.mjs`). | `--keep-daily 7 --keep-weekly 4 --keep-monthly 12`, also bis etwa 12 Monate (`docs/BETRIEB-SICHERUNG.md:25`). Verschlüsselt (restic); die **letzten 2 lokalen Kopien unverschlüsselt** auf dem VPS (`BETRIEB-SICHERUNG.md:387`). | Keine. Ein Vollabbild lässt sich nicht je Person bereinigen. Nach einem Voll-Restore sind alle Löschungen seit der Sicherung zurückgenommen, und ein Löschprotokoll, das den Restore überlebt, gibt es nicht (`docs/legal/BACKUP-AUFBEWAHRUNG-ENTSCHEIDUNG.md:19-25`). |
+| **Widerrufbuch** (`deploy/sicherung/widerrufbuch-sicherung.sh`) | Weitgehend HMAC-Werte (`server/lib/kontowiderrufbuch.mjs`, `server/lib/widerrufbuch.mjs:318-322`). Ausnahme: `betriebe[].person` (Kennung der ersten Leitung) im Klartext (`widerrufbuch.mjs:351-362`). Personenkennungen sind zufällig (`p_<hex>`). | `--keep-last 200 --keep-daily 90`. | Keine. Es bleibt nur die zufällige Personenkennung. |
+
+**Lücken:**
+1. Die Kopie „vor dem Datenschutzlauf“ hält genau die Daten, die der Lauf entfernt, bis zu 90 Tage. Als eine der 20 neuesten automatischen Sicherungen auch länger.
+2. Im Modus „vorschau“ oder „aus“ (Vorgabe) altern In-App-Sicherungen nie aus. Ein Zurückspielen bringt Gelöschtes zurück (T-15).
+3. Eine Person, die heute nicht mehr im Betrieb steht, kommt beim Zurückspielen vollständig zurück (`sicherungen.mjs:185-187`). Das gilt auch für fristgelöschte Personen, wenn der Modus nicht „an“ ist.
+4. Der Betriebsname steckt in der Raumkennung. Er erscheint deshalb in Dateinamen der Ablage, in restic-Pfaden und in den unverschlüsselten lokalen Kopien. Bei Einzelunternehmen ist das ein Personenbezug.
+5. restic hält Namen, E-Mails und Kontokennungen bis 12 Monate. Die Zusage „Sicherungskopien binnen 60 Tagen“ passt nicht dazu (T-16, P0).
+6. Nach einem Voll-Restore gibt es kein Verfahren, Löschungen nachzuziehen.
+7. Nicht geprüft: ob `centric-spur` (Protokoll, mitgesichert) Personendaten trägt.
+
+### Zu entscheiden
+
+1. Welche Frist gilt für Sicherungen, und was wird zugesagt? Steht im Löschkonzept 60 Tage oder bis 12 Monate (Art. 17 Abs. 1 und Art. 5 Abs. 1 lit. e; rechtlich zu prüfen)?
+2. Wird `CENTRIC_DATENSCHUTZLAUF=an` in Produktion eingeschaltet? Erst damit gelten die Höchstalter der In-App-Sicherungen und das Räumen beim Zurückspielen.
+3. Sollen Klarkennungen in Dateinamen verschwinden (Raumkennung) oder nur offengelegt werden?
+4. Braucht es ein Löschprotokoll außerhalb der Ablage, das einen Restore überlebt?
+
+### Optionen
+
+| Option | Inhalt | Kosten | Risiken |
+|---|---|---|---|
+| **A** Offenlegen und Verfahren | Löschkonzept und Datenschutzhinweise: Sicherungen bis 12 Monate, verschlüsselt, Zugriff nur Betreiber; Löschungen werden nach jeder Wiederherstellung nachgezogen (Anleitung in `docs/RESTORE-ANLEITUNG.md`). Keine Codeänderung. | Text und eine Anleitung. Rechtsprüfung im gemeinsamen Auftrag (Abschnitt 9). | Bleibt ehrlich, aber die Daten liegen weiter bis 12 Monate. Das Nachziehen nach einem Restore ist Handarbeit und braucht eine Liste, die es heute nicht gibt (Lücke 6). |
+| **B** A plus kleine Bauten | (1) Datenschutzlauf-Modus „an“ in Produktion, damit die 90-Tage-Grenze und das Räumen beim Zurückspielen greifen (T-15). (2) Die Kopie „vor dem Datenschutzlauf“ mit kurzer eigener Frist (z. B. 7 Tage) und nicht unter den 20 neuesten. (3) Beim Zurückspielen kommen Personen, die heute fehlen, nicht zurück, außer die Leitung bestätigt es ausdrücklich. (4) Die unverschlüsselten lokalen Kopien verschlüsseln oder auf eine kürzen. | Je Punkt klein bis mittel, jeweils test-first; Modus „an“ ist eine Betriebsentscheidung mit Sicherung und Rückweg. | Modus „an“ löscht tatsächlich. Vorher den Lauf als Vorschau auf einer Datenkopie zählen (wie V-FRIST Schritt 4). |
+| **C** B plus Löschliste außerhalb der Ablage | Ein Verzeichnis gelöschter oder anonymisierter Personen nur aus HMAC-Werten (wie das Widerrufbuch, unter `zustand/`, eigene Sicherung). Nach einem Voll-Restore wird es automatisch angewandt. | Mittlerer Bau mit Restore-Probe. | Neue Datei, die nie aus der Sicherung zurückgespielt werden darf (wie `zustand/`). Fehler hier würden Löschungen still verfehlen; braucht eine eigene Probe. |
+| **D** Raumkennung ohne Betriebsname | Neue Räume bekommen eine rein zufällige Kennung. Bestehende Räume behalten ihre (Umbenennen berührt Konten, Mitgliedschaften, Codes und Feeds). | Klein für neue Räume. Eine Migration bestehender Räume wäre groß und riskant. | Kennungen sind für den Betrieb weniger lesbar (Support). Wirkt auf alte Sicherungen erst nach Ablauf ihrer Frist. |
+| **E** Nichts ändern (heute) | — | keine | Zusage und Wirklichkeit widersprechen sich (T-16, P0). Löschungen sind über Sicherungen umkehrbar. |
+
+Alte Sicherungen umzuschreiben (Anonymisierung nachträglich in jede Sicherung tragen) ist **keine** empfohlene Option. Bei restic ist es technisch nicht möglich. Bei den In-App-Sicherungen würde es ihren Zweck als unverfälschten Rücksprungpunkt aufheben, und ein Fehler darin träfe alle Rücksprungpunkte zugleich.
+
+### Empfehlung
+
+**A sofort, B schrittweise, D für neue Räume. C nach der Rechtsprüfung, falls die Kanzlei ein überlebendes Löschprotokoll verlangt.**
+
+Reihenfolge:
+1. Löschkonzept und Hinweise auf „bis 12 Monate“ ändern und die Restore-Anleitung um das Nachziehen ergänzen (schließt T-16 als Zusage). Der Text gehört in den gemeinsamen Kanzleiauftrag (Abschnitt 9).
+2. B(2), B(3) und B(4) bauen, je test-first und dunkel, wo es Verhalten ändert.
+3. Modus „an“ erst nach einer Zähl-Vorschau auf einer Datenkopie und mit Sicherung und Rückweg (B(1), schließt T-15).
+4. D für neu angelegte Räume. Für bestehende Räume keine Migration.
+
 ---
 
 ## 9. Gemeinsame Beauftragung (Empfehlung)
@@ -487,6 +562,7 @@ Empfohlen ist **ein** Auftrag mit vier Teilen:
 3. Rechtstexte Stufe 1
 4. optional Thema C (Ruhezeit-Ausnahmen, H-30)
 5. FN-32: Frist des Modulprotokolls je Eintragsart, Fristvermerk, Pseudonymisierung als Alternative (V-FRIST)
+6. Sicherungen: Frist und Zusage (bis 12 Monate), Nachziehen nach einem Restore, ob ein überlebendes Löschprotokoll nötig ist (V-SICH)
 
 Für jeden Teil ist die voraussichtliche Bearbeitungszeit zu nennen. Die Pakete 1 und 2 (V-LOHN) gehen getrennt an das Lohnbüro und die Steuerberatung eines Pilotkunden.
 

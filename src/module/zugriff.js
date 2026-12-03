@@ -14,7 +14,7 @@
    wird nicht mehr vergeben) ist hier nicht abgebildet — eine solche Sitzung
    erhält in den Modulansichten „keiner“ (fail-closed, wie bisher).
    ========================================================================== */
-import { WACHBUCH_ZUGRIFF } from "../../server/lib/modul-wachbuch.mjs";
+import { WACHBUCH_ZUGRIFF, WACHBUCH_NACHTRAG_SPAET_ROLLEN } from "../../server/lib/modul-wachbuch.mjs";
 import { qualGueltig } from "../../server/lib/fachpruefung.mjs";
 import { nachweiseVollstaendigFuer } from "../../server/lib/modul-maschinenqual.mjs";
 import { BRANCHENMODULE, modulAktiv } from "../../server/lib/branchenmodule.mjs";
@@ -163,5 +163,8 @@ export function modulKontext({ sitz, kontext } = {}) {
     /* Bestätigte Ist-Zeiten (OB-2, src/module/dienstzeit.js): nur mit Berichtszugriff „voll“ (Planung, Leitung);
        ohne Quelle des Aufrufers oder ohne diesen Zugriff „ungeklärt“ (null), nie die Planzeit. */
     dienstzeit: berichtZugriff === "voll" && typeof k.dienstzeit === "function" ? k.dienstzeit : () => null,
+    /* Wachbuch: Nachtrag nach Ablauf der Frist (7 Tage) nur die Leitung, mit Begründung (wie der Server, WACHBUCH_NACHTRAG_SPAET_ROLLEN). */
+    wachbuchNachtragSpaet: wachbuchEintragenFuer(rolle, { demo: !!(sitz && sitz.demo === true) })
+      && WACHBUCH_NACHTRAG_SPAET_ROLLEN.includes(String(rolle)),
   };
 }

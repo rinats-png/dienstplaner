@@ -222,15 +222,22 @@ button.uv-zelle{cursor:pointer;}
 .uv-pfeil{width:40px; height:40px; border:0; border-radius:var(--v4-r-pille); display:grid; place-items:center; flex:none;
   background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten); cursor:pointer; font-family:inherit;}
 .uv-hb{grid-template-columns:repeat(2, minmax(0, 1fr)); margin:0; align-content:start;}
-.uv-hb-kachel{border:0; text-align:left; font-family:inherit; cursor:pointer; gap:12px; min-height:150px; padding:18px;}
+.uv-hb-kachel{border:0; text-align:left; font-family:inherit; cursor:pointer; gap:12px; min-height:170px; padding:18px;}
 .uv-hb-kachel .titel{font-size:15px;}
 .uv-hb-kachel.an{outline:2px solid var(--st-akzent); outline-offset:-2px;}
-.handbuchraster.uv-hbraster{grid-template-columns:minmax(0, 1fr) minmax(0, 1.25fr) 280px;}
+.handbuchraster.uv-hbraster{grid-template-columns:minmax(0, .77fr) minmax(0, 1fr);}
+/* Design-Abgleich 02 (W3): in der Kachelform steht der Stand des Kapitels als Pille im Kopf des Kapitels (Referenz), die
+   dritte Spalte „In diesem Kapitel“ entfällt dort; die Haken je Abschnitt bleiben. In der Listenform bleibt sie. */
+.handbuchraster.uv-hbraster > .rechts{display:none;}
+.uv-hb-kopf{display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;}
+.uv-hb-stand{font-size:12px; font-weight:600; padding:4px 10px; border-radius:var(--v4-r-pille); background:var(--st-still);
+  color:var(--st-text); font-variant-numeric:tabular-nums;}
 .uv-za{gap:10px; overflow-x:auto;}
 .uv-za-achse, .uv-za-tag{display:grid; grid-template-columns:56px minmax(640px, 1fr); gap:12px; align-items:center;}
 .uv-za-achse .skala{position:relative; height:18px; font-size:11.5px; color:var(--st-dim); font-variant-numeric:tabular-nums;}
 .uv-za-achse .skala span{position:absolute; top:0; transform:translateX(-50%);}
 .uv-za-achse .skala span:first-child{transform:none;} .uv-za-achse .skala span:last-child{transform:translateX(-100%);}
+.uv-za-tag .datum, .uv-za-achse > span:first-child{position:sticky; left:0; z-index:2; background:var(--st-kachel);}
 .uv-za-tag .datum small{display:block; font-size:12px; color:var(--st-dim);}
 .uv-za-tag .datum b{display:block; font-size:19px; font-weight:600; font-variant-numeric:tabular-nums;}
 .uv-za-tag .spur{position:relative; border-radius:var(--v4-r-gross); background:var(--st-still);}
@@ -239,7 +246,7 @@ button.uv-zelle{cursor:pointer;}
 .uv-za-band{position:absolute; height:40px; margin-top:2px; border:0; border-radius:var(--v4-r-mittel); padding:0 10px;
   background:color-mix(in srgb, var(--f) 18%, var(--st-kachel)); font-family:inherit; font-size:12.5px; font-weight:600;
   text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer;}
-.uv-za-band.weiter{background:color-mix(in srgb, var(--f) 9%, var(--st-kachel));}
+.uv-za-band.weiter{background:color-mix(in srgb, var(--f) 12%, var(--st-kachel)); border:1px dashed color-mix(in srgb, var(--f) 60%, transparent);}
 .uv-za-band.rot{background:var(--uv-rot-h); color:var(--uv-rot) !important; box-shadow:inset 0 0 0 1.5px var(--uv-rot);}
 .uv-za-band.warn{box-shadow:inset 0 0 0 1.5px var(--uv-warn);}
 .uv-za-jetzt{position:absolute; top:-4px; bottom:-4px; width:2px; margin-left:-1px; background:var(--uv-rot); pointer-events:none;}
@@ -285,5 +292,8 @@ button.uv-zelle{cursor:pointer;}
   .uv-hb{grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px;}
   .uv-hb-kachel{min-height:0;}
   .handbuchraster.uv-hbraster{grid-template-columns:minmax(0, 1fr);}
+  /* W9-B10: am Telefon schmalere Tagesspalte und Spur (mehr Bänder ohne Wischen); die Tagesspalte bleibt fixiert (sticky). */
+  .uv-za-achse, .uv-za-tag{grid-template-columns:40px minmax(520px, 1fr); gap:8px;}
+  .uv-za-tag .datum b{font-size:16px;}
 }
 `;

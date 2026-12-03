@@ -23,6 +23,8 @@
    Rein: keine Ablage, keine Uhr (die Zeit kommt als Argument).
    ========================================================================== */
 
+import { postenIdsVon } from "./modul-posten.mjs";
+
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const ZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -32,7 +34,7 @@ const idOk = (s) => typeof s === "string" && s.length >= 1 && s.length <= 60;
 
 export const WACHBUCH_ARTEN = Object.freeze(["vorkommnis", "kontrollgang", "uebergabe", "hinweis"]);
 export const WACHBUCH_GRENZEN = Object.freeze({ eintraege: 20_000, textMax: 1000, spanneTage: 366 });
-export const WACHBUCH_FELDER = Object.freeze(["id", "datum", "uhrzeit", "objektId", "art", "text", "einheitId", "vonId", "erfasst", "nachtragZu"]);
+export const WACHBUCH_FELDER = Object.freeze(["id", "datum", "uhrzeit", "objektId", "art", "text", "einheitId", "vonId", "erfasst", "nachtragZu", "begruendung"]);
 
 /**
  * Zugriffsstufe je Rolle (Entscheidung W4 a+b). Unbekannte Rollen: keiner.
@@ -72,12 +74,89 @@ export function pruefeWachbuchEintrag(e, { objekte = [], liste = [] } = {}) {
   if (e.einheitId !== undefined && e.einheitId !== null && !idOk(e.einheitId)) return `${wo}: Einheit ungültig.`;
   if (!idOk(e.vonId)) return `${wo}: Verfasser fehlt.`;
   if (typeof e.erfasst !== "string" || !e.erfasst) return `${wo}: Erfassungszeit fehlt.`;
+  if (e.begruendung !== undefined && e.begruendung !== null && (typeof e.begruendung !== "string"
+    || e.begruendung.length > WACHBUCH_BEGRUENDUNG.max || e.nachtragZu === undefined || e.nachtragZu === null))
+    return `${wo}: Begründung nur an einem Nachtrag, höchstens ${WACHBUCH_BEGRUENDUNG.max} Zeichen.`;
   if (e.nachtragZu !== undefined && e.nachtragZu !== null) {
     const ziel = liste.find((x) => istObjekt(x) && x.id === e.nachtragZu);
     if (!ziel) return `${wo}: Nachtrag zu unbekanntem Eintrag.`;
     if (ziel.nachtragZu !== undefined && ziel.nachtragZu !== null) return `${wo}: Nachtrag zu einem Nachtrag ist nicht zulässig.`;
     if (ziel.datum !== e.datum || ziel.objektId !== e.objektId) return `${wo}: Nachtrag muss Datum und Objekt des Eintrags haben.`;
   }
+  return null;
+}
+
+/**
+ * Einheit eines neuen Eintrags (E-1, Betreiberentscheidung 2026-12-03, Variante A) — nur der Server leitet sie ab, aus dem
+ * GESPEICHERTEN Betrieb (Objekte, Posten, Postenplan, Einheiten), nie aus der Übermittlung:
+ *   - Nachtrag: die Einheit seines Ursprungseintrags (dieselbe Sichtbarkeit; ohne Einheit bleibt er ohne).
+ *   - sonst die Posten des Objekts, auf denen die Person an dem Tag eingeteilt ist: deren Einheit (Posten-Zuordnung vor
+ *     Objekt-Zuordnung). Springer und Fremdeinsatz: maßgeblich ist der Posten, nicht die Stammeinheit der Person.
+ *     Ergeben die Posten des Tages genau eine Einheit, gilt sie; sonst die Einheit des Objekts; sonst keine.
+ *   - Nur Einheiten, die der Betrieb hat (ein veralteter Verweis gilt als keiner).
+ * @param {any} m gespeicherter Betrieb
+ * @param {{ objektId: any, datum: string, person: any, nachtragZu?: any, liste?: any[] }} o
+ * @returns {string | null}
+ */
+export function wachbuchEinheit(m, { objektId, datum, person, nachtragZu = null, liste = [] }) {
+  if (nachtragZu !== undefined && nachtragZu !== null) {
+    const ziel = (Array.isArray(liste) ? liste : []).find((x) => istObjekt(x) && x.id === nachtragZu);
+    return ziel && typeof ziel.einheitId === "string" && ziel.einheitId ? ziel.einheitId : null;
+  }
+  const einheiten = new Set((Array.isArray(m && m.einheiten) ? m.einheiten : []).filter(istObjekt).map((e) => String(e.id)));
+  const gueltig = (x) => (x !== undefined && x !== null && einheiten.has(String(x)) ? String(x) : null);
+  const o = (Array.isArray(m && m.objekte) ? m.objekte : []).find((x) => istObjekt(x) && x.id === objektId);
+  if (!o) return null;
+  const plan = istObjekt(m.postenPlan) ? m.postenPlan : {};
+  const ids = postenIdsVon(plan[`${person}|${datum}`]);
+  const aus = new Set((Array.isArray(o.posten) ? o.posten : []).filter((p) => istObjekt(p) && ids.includes(p.id))
+    .map((p) => gueltig(p.einheitId) ?? gueltig(o.einheitId)).filter((x) => x !== null));
+  if (aus.size === 1) return [...aus][0];
+  return gueltig(o.einheitId);
+}
+
+/** Wie viele Tage ein gewöhnlicher Eintrag zurückliegen darf (0 = heute, 1 = auch gestern). */
+export const WACHBUCH_RUECKTAGE = 1;
+/** Nachtragsfrist (Betreiberentscheidung 2026-12-03, docs/acc45/ENTSCHEIDUNG-ABSCHLUSS-2026-12-03.md §2): Nachträge bis einschließlich
+ *  so vieler Kalendertage nach dem Datum des Ursprungseintrags; danach nur die Leitung mit Pflichtbegründung. Fest, ohne Schalter. */
+export const WACHBUCH_NACHTRAG_FRIST_TAGE = 7;
+/** Begründung eines Nachtrags nach Ablauf der Frist (Pflicht, nur dort): Länge nach trim. */
+export const WACHBUCH_BEGRUENDUNG = Object.freeze({ min: 20, max: 500 });
+/** Wer nach Ablauf der Frist nachtragen darf (Serverrolle; nicht die Altrolle Kundenrolle). */
+export const WACHBUCH_NACHTRAG_SPAET_ROLLEN = Object.freeze(["leitung"]);
+const tagMinus = (tag, n) => new Date(new Date(`${tag}T12:00:00Z`).getTime() - n * 86400000).toISOString().slice(0, 10);
+/** Liegt ein Tag innerhalb der Nachtragsfrist (bis einschließlich WACHBUCH_NACHTRAG_FRIST_TAGE nach dem Tag)? */
+export const wachbuchInFrist = (datum, heute) => typeof datum === "string" && typeof heute === "string" && datum <= heute
+  && datum >= tagMinus(heute, WACHBUCH_NACHTRAG_FRIST_TAGE);
+
+/**
+ * Tagesregel beider Schreibwege (POST /api/wachbuch und PUT /api/bestand). Grund der Absage oder null.
+ *   - gewöhnlicher Eintrag: heute oder gestern (Serveruhr, Europe/Berlin), nie in der Zukunft; keine Begründung.
+ *   - Nachtrag (nachtragZu; sein Datum ist das des Ursprungs, pruefeWachbuchEintrag): bis einschließlich
+ *     WACHBUCH_NACHTRAG_FRIST_TAGE nach dem Ursprung — ohne Begründung; danach nur WACHBUCH_NACHTRAG_SPAET_ROLLEN mit Begründung.
+ * Die Regel hängt nur am Rumpf (Datum, Bezug ja/nein, Begründung) und an der Rolle — nie daran, ob der Bezug existiert: kein Orakel.
+ * @param {any} e Eintrag (Rumpf) @param {{ heute?: string, rolle?: string }} o
+ * @returns {string | null}
+ */
+export function wachbuchTagGrund(e, { heute, rolle } = {}) {
+  if (typeof heute !== "string" || !TAG.test(heute)) return "Wachbuch: ohne Betriebstag der Serveruhr kein neuer Eintrag.";
+  const datum = e && e.datum;
+  const nachtrag = !!e && e.nachtragZu !== undefined && e.nachtragZu !== null;
+  const mitBegruendung = !!e && e.begruendung !== undefined && e.begruendung !== null;
+  if (typeof datum !== "string" || datum > heute) return "Eingetragen wird nur für heute oder gestern; nie für einen späteren Tag.";
+  if (!nachtrag) {
+    if (mitBegruendung) return "Eine Begründung gehört nur zu einem Nachtrag nach Ablauf der Frist.";
+    return datum >= tagMinus(heute, WACHBUCH_RUECKTAGE) ? null
+      : "Eingetragen wird nur für heute oder gestern. Zu einem älteren Eintrag geht ein Nachtrag (Bezug).";
+  }
+  if (wachbuchInFrist(datum, heute))
+    return mitBegruendung ? "Eine Begründung gehört nur zu einem Nachtrag nach Ablauf der Frist." : null;
+  if (!WACHBUCH_NACHTRAG_SPAET_ROLLEN.includes(String(rolle)))
+    return `Nachträge sind bis ${WACHBUCH_NACHTRAG_FRIST_TAGE} Tage nach dem Eintrag möglich; danach nur durch die Leitung, mit Begründung.`;
+  const b = typeof e.begruendung === "string" ? e.begruendung.trim() : "";
+  if (b.length < WACHBUCH_BEGRUENDUNG.min || b.length > WACHBUCH_BEGRUENDUNG.max)
+    return `Ein Nachtrag nach Ablauf der Frist (${WACHBUCH_NACHTRAG_FRIST_TAGE} Tage) braucht eine Begründung `
+      + `(${WACHBUCH_BEGRUENDUNG.min} bis ${WACHBUCH_BEGRUENDUNG.max} Zeichen).`;
   return null;
 }
 
@@ -89,9 +168,11 @@ export function pruefeWachbuchEintrag(e, { objekte = [], liste = [] } = {}) {
  * @param {any} altM
  * @param {any} neuM
  * @param {{ person: string, jetzt: string, darfEintragen: (objektId: string, datum: string, person: string) => boolean,
- *   geloescht?: readonly string[], einheiten?: any[] }} ktx
+ *   geloescht?: readonly string[], einheiten?: any[], heute?: string, rolle?: string }} ktx
  *   geloescht: Schlüssel, die der geprüfte Ausnahmeweg (Art. 17) entfernt hat — nur sie dürfen fehlen.
  *   einheiten: Einheiten des Betriebs; ein Eintrag nennt nur eine davon.
+ *   heute: Betriebstag der Serveruhr — Pflicht für jeden neuen Eintrag (fehlt er: Absage, fail-closed); rolle: Serverrolle der
+ *   Sitzung (Nachtrag nach Ablauf der Frist, wachbuchTagGrund).
  * @returns {{ mandant: any, grund?: undefined } | { grund: string, mandant?: undefined }}
  */
 export function wachbuchZusammen(altM, neuM, ktx) {
@@ -115,7 +196,20 @@ export function wachbuchZusammen(altM, neuM, ktx) {
     const e = neu[k];
     if (Object.prototype.hasOwnProperty.call(alt, k)) { ausgabe[k] = e; continue; }
     if (!istObjekt(e)) return { grund: "Wachbuch: erwartet wird ein Eintrag." };
-    const mit = { ...e, vonId: ktx.person, erfasst: ktx.jetzt };
+    /* Tagesregel wie POST /api/wachbuch (W13 Low; Betreiberentscheidung 2026-12-03 §2): bis dahin legte der volle Schreibweg
+       Einträge beliebig weit zurück an. */
+    const tagGrund = wachbuchTagGrund(e, { heute: ktx.heute, rolle: ktx.rolle });
+    if (tagGrund) return { grund: tagGrund.startsWith("Wachbuch") ? tagGrund : `Wachbuch: ${tagGrund}` };
+    /* E-1: Die Einheit setzt nur der Server (abgeleitet aus Objekt bzw. Posten), nie der Client. */
+    if (e.einheitId !== undefined) return { grund: `Wachbuch ${String(e.id).slice(0, 20)}: Die Einheit leitet der Server aus Objekt bzw. Posten ab — nicht mitschicken.` };
+    /* Nachtrag zu einem Ursprung derselben Übermittlung: dessen Einheit erst ableiten (der Client darf keine mitschicken). */
+    const ursprungNeu = e.nachtragZu !== undefined && e.nachtragZu !== null
+      && !wachbuchListe(alt).some((x) => x.id === e.nachtragZu) ? liste.find((x) => x.id === e.nachtragZu) : null;
+    const basis = istObjekt(altM) ? altM : {};
+    const einheit = ursprungNeu
+      ? wachbuchEinheit(basis, { objektId: ursprungNeu.objektId, datum: ursprungNeu.datum, person: ktx.person })
+      : wachbuchEinheit(basis, { objektId: e.objektId, datum: e.datum, person: ktx.person, nachtragZu: e.nachtragZu, liste });
+    const mit = { ...e, vonId: ktx.person, erfasst: ktx.jetzt, ...(einheit ? { einheitId: einheit } : {}) };
     if (k !== `${mit.id}|${mit.datum}`) return { grund: "Wachbuch: der Schlüssel passt nicht zu Kennung und Datum." };
     const f = pruefeWachbuchEintrag(mit, { objekte, liste });
     if (f) return { grund: f };

@@ -14,6 +14,18 @@
       "klasse": "schalter-aus",
       "quelle": "BEREITSTELLUNG.md 5.8"
     },
+    "CENTRIC_KONTAKTFORMULAR": {
+      "klasse": "schalter-aus",
+      "quelle": "server/funktionen/kontakt.mjs (E-10; Rechtsfreigabe der Datenschutzerklärung offen, docs/acc45/E10-KONTAKTFORMULAR.md)"
+    },
+    "CENTRIC_KONTAKT_POSTFACH": {
+      "klasse": "konfiguration",
+      "quelle": "server/funktionen/kontakt.mjs (Empfangspostfach des Kontaktformulars; ohne gültigen Wert 503)"
+    },
+    "CENTRIC_KONTAKT_HERKUNFT": {
+      "klasse": "konfiguration",
+      "quelle": "server/funktionen/kontakt.mjs (erlaubte Origin des Kontaktformulars; Vorgabe https://centric-dienstplanung.de)"
+    },
     "CENTRIC_TEILSPEICHERUNG": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
@@ -61,6 +73,10 @@
     "CENTRIC_TESTRAUM_MAIL": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/testraum.mjs (ja)"
+    },
+    "CENTRIC_PROBECONTAINER": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/gesund.mjs (ja; nur Kennung für werkzeug/mailprobe-funktionen.py, nie in der Produktion)"
     },
     "CENTRIC_ZUSTELL_SPERREN_AUFHEBEN": {
       "klasse": "schalter-aus",
