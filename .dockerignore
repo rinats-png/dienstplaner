@@ -17,6 +17,8 @@ werkzeug/*
 !werkzeug/betreiber-faktor-vorlauf.mjs
 # O1 Verlustweg (Dockerfile, COPY werkzeug/verlustfaelle-pruefen.mjs).
 !werkzeug/verlustfaelle-pruefen.mjs
+# W6f Freischalt-Prüfung der Registrierung (Dockerfile, COPY werkzeug/registrierung-bereit.mjs).
+!werkzeug/registrierung-bereit.mjs
 !werkzeug/ersteinrichtungscode-neu.mjs
 # Der Bau setzt die Fassung des Dienstarbeiters (vite.config.js, WP-37).
 !werkzeug/sw-fassung.mjs

@@ -58,7 +58,7 @@ const MINDEST = {
   "pruefung:querschnitt": 40,
   "pruefung:rechtematrix": 3,
   "pruefung:rechtstexte": 4,
-  "pruefung:registrierung-http": 11,   // Registrierung, Konto-Oberfläche, Konto-Testbetrieb, zweiter Faktor, Faktor-Selbstbedienung (W5), Passwort zurücksetzen, Herunterfahren (W6b); Missbrauch Mailweg, verwalter-erneuern.py (W6d); Anspruch je Postfach, Tagesgrenze, unbestätigte Konten (W6e); zugaenge-erneuern.py gegen production (W6g)
+  "pruefung:registrierung-http": 12,   // Registrierung, Konto-Oberfläche, Konto-Testbetrieb, zweiter Faktor, Faktor-Selbstbedienung (W5), Passwort zurücksetzen, Herunterfahren (W6b); Missbrauch Mailweg, verwalter-erneuern.py (W6d); Anspruch je Postfach, Tagesgrenze, unbestätigte Konten (W6e); zugaenge-erneuern.py gegen production (W6g); Freischalt-Prüfung und Überwachung (W6f)
   "pruefung:render": 4,   // 2026-12-03 W5: Verwaltung ohne optionale Listen
   "pruefung:schichtverantwortung": 2,
   "pruefung:schreibhalt": 5,

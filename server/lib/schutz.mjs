@@ -1292,7 +1292,7 @@ export async function spurLesen(tage) {
   for (let i = 0; i < (tage || 7); i++) {
     const d = new Date(heute.getTime() - i * 86400000).toISOString().slice(0, 10);
     for (const art of ["anmelden", "demo", "einrichten", "schreiben", "zustellen", "sicherung",
-      "zugaenge", "starten", "fehler"]) {
+      "zugaenge", "starten", "fehler", "registrierung", "verifizieren"]) {
       try {
         /* Altbestand: ein Array je Tag und Art. */
         const z = await spur().get(`${d}/${art}`, { type: "json" });

@@ -1,6 +1,7 @@
 import { getStore } from "../lib/ablage.mjs";
 import { spurLesen, spurAufraeumen, spurFuerBetreiber, GRENZEN } from "../lib/schutz.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { registrierungLage } from "../lib/registrierung-lage.mjs";
 
 /* ==========================================================================
    BETRIEBSLAGE
@@ -38,8 +39,16 @@ export default async (req) => {
   const abgewiesen = spur.filter((z) => z.ausgang === "abgewiesen" || z.ausgang === "gebremst");
   const fehler = spur.filter((z) => z.art === "fehler");
 
+  /* W6f: Öffentliche Registrierung, nur Zahlen je Tag (heute, gestern) mit Warnungen (lib/registrierung-lage.mjs). */
+  const registrierung = [];
+  for (const d of [0, 1]) {
+    const tag = new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
+    registrierung.push(await registrierungLage(getStore({ name: "centric", consistency: "strong" }), null, { tag })
+      .catch(() => ({ tag, fehler: "nicht lesbar" })));
+  }
+
   return antwort({
-    tage, gesamt: spur.length, zaehl, grenzen: GRENZEN,
+    tage, gesamt: spur.length, registrierung, zaehl, grenzen: GRENZEN,
     abgewiesen: abgewiesen.length, fehler: fehler.length,
     /* Auffällige Kennungen: wer wurde mehrfach abgewiesen? */
     auffaellig: Object.entries(abgewiesen.reduce((a, z) => {
