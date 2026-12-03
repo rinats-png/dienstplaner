@@ -227,7 +227,7 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 428, V4-3d). Voll werden handbuch,
        tourleiste, ringregler, schrittleiste; kommandoleiste, leisten, ziehen (Farbe) und ui/bausteine (Radius) nicht. */
     expect(e.voll).toBe(19); /* W5: +src/konto.jsx (vorher 18);  A2: +import-schicht.jsx (vorher 17);  WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 16); vorher 13; WP-I16 14; WP-I7 Teil 6: +anheftungen.jsx (15); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx */
-    expect(e.inlineStil).toBe(474); /* W5: +22 Inline-Stile in src/konto.jsx (vorher 452);  WP-I16: +24 Inline-Stile in ki-steuerung.jsx (vorher 428; vorgaben.jsx hat 30) */
+    expect(e.inlineStil).toBe(478); /* W6b Passwort zurücksetzen: +4 Inline-Stile netto in src/konto.jsx (Formular, Landeseite; nur Tokens F.* und die vorhandenen knopfStil/verweisStil, keine Farb-/Formliterale) (vorher 474); W5: +22 Inline-Stile in src/konto.jsx (vorher 452);  WP-I16: +24 Inline-Stile in ki-steuerung.jsx (vorher 428; vorgaben.jsx hat 30) */
     expect(e.dialog).toBe(12);
     const je = Object.fromEntries(inv.eintraege.filter((x) => hauptansicht(x) === ZEILE).map((x) => [x.datei, x]));
     expect(TEIL2.map((d) => [je[d].formLiterale, je[d].rgb + je[d].hex]))
