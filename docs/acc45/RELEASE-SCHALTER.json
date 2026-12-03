@@ -239,6 +239,12 @@
     "CENTRIC_ZUSTAND": {
       "klasse": "konfiguration"
     },
+    "CENTRIC_UNBESTAETIGT_LOESCHEN_TAGE": {
+      "klasse": "konfiguration"
+    },
+    "CENTRIC_KONTO_TESTBETRIEBE_JE_TAG": {
+      "klasse": "konfiguration"
+    },
     "CENTRIC_ZUSTELLPROTOKOLL_TAGE": {
       "klasse": "konfiguration"
     },

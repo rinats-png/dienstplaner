@@ -70,6 +70,7 @@ import { raumLoeschen } from "./raumloeschung.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
 import { sitzungenAufraeumen } from "./sitzungsaufraeumen.mjs";
 import { tokenAufraeumen } from "./token.mjs";
+import { unbestaetigteSelbstregistrierungenLoeschen } from "./accounts.mjs";
 
 export const TESTTAGE = 30;
 export const AUFBEWAHRUNG_TAGE = 90;
@@ -183,7 +184,7 @@ async function kontenLesen(store, fehler) {
 export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Date(), aufbewahrungTage = AUFBEWAHRUNG_TAGE } = {}) {
   const t = jetzt instanceof Date ? jetzt.getTime() : Number(jetzt);
   /** @type {{zeit: string, geprueft: number, geloescht: string[], fehler: any[],
-   *   uebersprungen: boolean, sitzungen?: any, token?: number}} */
+   *   uebersprungen: boolean, sitzungen?: any, token?: number, unbestaetigt?: number}} */
   const vermerk = { zeit: new Date(t).toISOString(), geprueft: 0, geloescht: [], fehler: [],
     uebersprungen: false };
 
@@ -261,6 +262,17 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
       if (n > 0) await protokoll("loeschlauf", "system", "erfolg", `Sitzungen und Zähler: ${n} Dateien entfernt`);
     } catch (e) {
       vermerk.fehler.push({ raum: null, grund: `Sitzungen: ${String(e && e.message || e).slice(0, 120)}` });
+    }
+    /* W6e (Bedingung 2): unbestätigte Selbstregistrierungen nach der Frist (accounts.mjs) — VOR den Token, damit deren
+       abgelaufene Token im selben Lauf mitgehen. Protokoll nur die Anzahl, keine Adresse, keine Kennung. */
+    try {
+      const u = await unbestaetigteSelbstregistrierungenLoeschen(store, { jetzt: () => t });
+      vermerk.unbestaetigt = u.geloescht;
+      if (u.geloescht > 0) await protokoll("loeschlauf", "system", "erfolg",
+        `${u.geloescht} unbestätigte Selbstregistrierung(en) gelöscht`);
+      if (u.fehler) vermerk.fehler.push({ raum: null, grund: `Unbestätigte Konten: ${u.fehler} nicht geprüft/gelöscht` });
+    } catch (e) {
+      vermerk.fehler.push({ raum: null, grund: `Unbestätigte Konten: ${String(e && e.message || e).slice(0, 120)}` });
     }
     /* W6d R3: abgelaufene Token (Bestätigung, Einladung, Rücksetzen, Einrichten) samt Code- und Sperrvermerken —
        nur, was laut `bis` abgelaufen ist; ein abgelaufener Eintrag lässt ohnehin niemanden herein. Ohne diesen

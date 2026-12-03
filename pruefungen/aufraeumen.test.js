@@ -248,8 +248,10 @@ describe("Löschlauf", () => {
       return ziel[name];
     } });
     const v = await testbetriebeAufraeumen(blind, sitzungen, { jetzt });
-    expect(v.fehler).toHaveLength(1);
+    /* W6e: Auch die Konten lassen sich dann nicht auflisten — ein zweiter, eigener Vermerk. */
+    expect(v.fehler).toHaveLength(2);
     expect(v.fehler[0].grund).toContain("kein Verzeichnis");
+    expect(v.fehler[1].grund).toMatch(/Unbestätigte Konten/);
     expect(v.geloescht).toEqual([]);
   });
 });

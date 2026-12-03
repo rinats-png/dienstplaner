@@ -415,6 +415,85 @@ export async function accountAnlegen(store, { email, status = "eingeladen",
 }
 
 /* --------------------------------------------------------------------------
+   UNBESTÄTIGTE SELBSTREGISTRIERUNGEN LÖSCHEN (W6e, Bedingung 2 aus dem Review W6d)
+
+   Eine Registrierung legt sofort ein Konto mit Name und Betriebsname an —
+   auch für eine fremde Adresse, die nie bestätigt wird. Ohne Frist blieben
+   diese Angaben für immer liegen (Speicherbegrenzung, Art. 5 Abs. 1 lit. e
+   DSGVO) und die Ablage wüchse mit jeder Registrierung. Gelöscht wird nur
+   Eindeutiges:
+
+     - selbst registriert (testbetriebOffenSeit), Status „eingeladen",
+     - Adresse nicht bestätigt, kein Passwort, kein begonnener oder
+       verbrauchter Testbetrieb,
+     - keine Mitgliedschaft und auch kein Generationsanker einer früheren
+       (mitglied:, mitgliedlauf:),
+     - seit UNBESTAETIGT_LOESCHEN_TAGE (Vorgabe 7) nicht angefasst
+       (`aktualisiert`; ein erneut angeforderter Link setzt die Frist neu).
+
+   Weg sind danach der Datensatz, sein Kennungszeiger und das Versandbuch
+   (regversand:). Seine Token sind dann längst abgelaufen (Bestätigung 24 h)
+   und gehen im selben Lauf mit tokenAufraeumen. Die Bremszähler der Adresse
+   (gepfefferter Prüfwert) laufen im Fenster ab und räumt sitzungsaufraeumen.
+   Ein eingeladenes Konto (ohne testbetriebOffenSeit) fasst dieser Lauf nie an.
+   -------------------------------------------------------------------------- */
+
+/** Vorgabe der Frist in Tagen. */
+export const UNBESTAETIGT_LOESCHEN_TAGE = 7;
+
+/** Die geltende Frist: ganze Zahl ≥ 1 aus CENTRIC_UNBESTAETIGT_LOESCHEN_TAGE, sonst die Vorgabe. */
+export function unbestaetigtLoeschenTage(env = process.env) {
+  const roh = String(env.CENTRIC_UNBESTAETIGT_LOESCHEN_TAGE ?? "").trim();
+  if (!/^\d+$/.test(roh) || Number(roh) < 1) return UNBESTAETIGT_LOESCHEN_TAGE;
+  return Number(roh);
+}
+
+const unbestaetigtLoeschbar = (a, grenzeMs) => !!a && typeof a === "object" && typeof a.id === "string"
+  && !!a.testbetriebOffenSeit && a.status === "eingeladen" && !a.emailVerifiziertAm && !a.passwort
+  && !a.testbetriebRaum && !a.testbetriebVerbrauchtAm
+  && Number.isFinite(Date.parse(a.aktualisiert || a.erstellt)) && Date.parse(a.aktualisiert || a.erstellt) <= grenzeMs;
+
+async function hatMitgliedschaftsspur(store, accountId) {
+  for (const praefix of [`${MITGLIED}${accountId}:`, `${MITGLIEDLAUF}${accountId}:`]) {
+    const { blobs } = await store.list({ prefix: praefix });
+    if (blobs.length) return true;
+  }
+  return false;
+}
+
+/**
+ * Ein Lauf. Wirft nicht; ein einzelnes Konto, das sich nicht prüfen oder löschen lässt, bleibt liegen (fehler++).
+ * @param {object} store
+ * @param {{jetzt?: () => number, tage?: number}} [o]
+ * @returns {Promise<{geloescht: number, fehler: number}>}
+ */
+export async function unbestaetigteSelbstregistrierungenLoeschen(store, { jetzt = Date.now,
+  tage = unbestaetigtLoeschenTage() } = {}) {
+  const grenze = jetzt() - tage * 24 * 60 * 60 * 1000;
+  let geloescht = 0, fehler = 0;
+  let blobs;
+  try { ({ blobs } = await store.list({ prefix: ACCOUNT })); } catch { return { geloescht, fehler: 1 }; }
+  for (const b of blobs) {
+    try {
+      const vorab = await store.get(b.key, { type: "json" });
+      if (!unbestaetigtLoeschbar(vorab, grenze)) continue;
+      const weg = await nacheinander(b.key, async () => {
+        const a = await store.get(b.key, { type: "json" });
+        if (!unbestaetigtLoeschbar(a, grenze)) return false;
+        if (await hatMitgliedschaftsspur(store, a.id)) return false;
+        await store.delete(b.key);
+        const zeiger = await store.get(kontoIdSchluessel(a.id), { type: "json" }).catch(() => null);
+        if (zeiger && zeiger.schluessel === b.key) await store.delete(kontoIdSchluessel(a.id)).catch(() => {});
+        await store.delete(`regversand:${a.id}`).catch(() => {});
+        return true;
+      });
+      if (weg) geloescht++;
+    } catch { fehler++; }
+  }
+  return { geloescht, fehler };
+}
+
+/* --------------------------------------------------------------------------
    ACCOUNT LESEN
    -------------------------------------------------------------------------- */
 
