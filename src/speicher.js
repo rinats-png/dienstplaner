@@ -517,6 +517,14 @@ export async function bereichsprotokollArchivierenSenden(angabe) {
   return daten;
 }
 
+/** E-2 (vorbereitet, dunkel): ein Schritt des Vier-Augen-Ablaufs (antrag | bestaetigung | zurueckziehen) — derselbe Weg; der Server
+ *  antwortet ohne Freigabe 423. Wirft bei jeder Antwort außer 200 mit ok. */
+export async function bereichsArchivSchrittSenden(angabe) {
+  const { status, daten } = await ruf("bereichsprotokoll-archivieren", { method: "POST", body: JSON.stringify(angabe) });
+  if (status !== 200 || !daten || daten.ok !== true) throw new Error((daten && (daten.text || daten.fehler)) || "Der Schritt wurde nicht ausgeführt.");
+  return daten;
+}
+
 /**
  * WB-1: genau einen Wachbucheintrag anhängen — POST /api/wachbuch ({ id?, datum, uhrzeit, objektId, art, text, nachtragZu? }).
  * Verfasser und Erfassungszeit setzt der Server; die Antwort trägt den gespeicherten Eintrag und seinen Schlüssel. Die Oberfläche
