@@ -18,6 +18,7 @@ import { imDienstZeitraum, einheitenImZeitraum } from "../server/lib/fachpruefun
 import { demobestand, aktiveImZeitraum } from "../src/lib/fachlogik.js";
 import { Einsatzplan } from "../src/ansichten/einsatzplan.jsx";
 import { Jahresansicht } from "../src/ansichten/jahresansicht.jsx";
+import { aktionenPlan } from "../src/app/aktionen/plan.js";
 
 const P = (x) => ({ id: "p1", status: "aktiv", eintritt: "2020-01-01", austritt: null, zugehoerigkeit: [{ ab: "", einheitId: "E1" }], ...x });
 
@@ -119,5 +120,31 @@ describe("Ansichten zeigen Personen mit Eintritt/Austritt im Zeitraum", () => {
     expect(lies("src/ansichten/jahresansicht.jsx")).not.toMatch(/-06-15/);
     expect(lies("src/komponenten/uebersichten-daten.js"), "belastungJePerson über den Zeitraum")
       .toMatch(/function belastungJePerson\(m, von, bis[^]*?aktiveImZeitraum\(m, von, bis\)/);
+  });
+});
+
+/* W9-B3 (2): Wer das Eintrittsdatum in der Personalakte nach vorn verlegt, verlegt den Beginn der ersten Zugehörigkeit mit —
+   sonst gehört die Person zwischen neuem Eintritt und alter Zugehörigkeit keiner Schichtgruppe an und bleibt unplanbar
+   (Selbststart: Zugehörigkeit ab Starttag). Spätere Versetzungen bleiben unberührt; ein späterer Eintritt ändert nichts. */
+describe("setzeEintritt zieht den Beginn der ersten Zugehörigkeit mit (W9-B3)", () => {
+  const mitAktion = (p) => {
+    const st = { m: { personen: [p] } };
+    return { st, akt: aktionenPlan({ mUpd: (fn) => { st.m = fn(st.m); }, melde: () => {}, sitz: {}, jetzt: () => new Date() }) };
+  };
+  const person = () => ({ id: "w2-start", eintritt: "2026-12-03", status: "aktiv",
+    zugehoerigkeit: [{ ab: "2026-12-03", einheitId: "E1" }, { ab: "2027-02-01", einheitId: "E2" }] });
+  it("vorverlegt: erste Zugehörigkeit ab dem neuen Eintritt, die Versetzung bleibt", () => {
+    const { st, akt } = mitAktion(person());
+    akt.setzeEintritt("w2-start", "19.11.2026");
+    const p = st.m.personen[0];
+    expect(p.eintritt).toBe("2026-11-19");
+    expect(p.zugehoerigkeit).toEqual([{ ab: "2026-11-19", einheitId: "E1" }, { ab: "2027-02-01", einheitId: "E2" }]);
+    expect(einheitenImZeitraum(p, "2026-11-01", "2026-11-30")).toEqual(["E1"]);
+  });
+  it("nach hinten verlegt: Zugehörigkeit unverändert", () => {
+    const { st, akt } = mitAktion(person());
+    akt.setzeEintritt("w2-start", "10.12.2026");
+    expect(st.m.personen[0].eintritt).toBe("2026-12-10");
+    expect(st.m.personen[0].zugehoerigkeit).toEqual(person().zugehoerigkeit);
   });
 });

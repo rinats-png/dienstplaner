@@ -8,7 +8,7 @@
    Oberfläche: src/komponenten/uebersichten.jsx. Test: pruefungen/w8-uebersichten.test.js.
    ========================================================================== */
 import { addDays, dow, montag, pad, dim_, DURCHSCHNITT_TAG, AUSGLEICH_WOCHEN } from "../regelwerk.js";
-import { aktive, aktiveImZeitraum, personTag, besetzung, wochenStundenGeplant, ausgleichPruefen, istStunden, besetztText } from "../lib/fachlogik.js";
+import { aktive, aktiveImZeitraum, aktiveImAusgleich, personTag, besetzung, wochenStundenGeplant, ausgleichPruefen, istStunden, besetztText } from "../lib/fachlogik.js";
 import { istVerfuegbar, zeitraumJahr } from "../istdaten.js";
 import { selbstplanLage } from "../lib/selbstplanung.js";
 
@@ -51,7 +51,7 @@ export function pruefGesamtbild(m, befunde, von, bis) {
 export function ausgleichTeam(m, bis) {
   if (m.sichtIstDaten && m.sichtIstDaten.umfang === "keine") return null;
   const werte = [];
-  for (const p of aktive(m, bis)) {
+  for (const p of aktiveImAusgleich(m, bis)) {   // auch wer im Zeitraum ausgetreten ist (Folgeauftrag zu Befund 3/4)
     const e = ausgleichPruefen(m, p, bis);
     if (!e.nichtVerfuegbar && Number.isFinite(e.durchschnitt)) werte.push(e.durchschnitt);
   }
