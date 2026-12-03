@@ -51,7 +51,7 @@ describe("App-Rechner: keine Zusagen vor der Rechtsfreigabe (CP-717-C2)", () => 
     ["Standortzuschläge", "{eur(passend.zuschlaege.summe)}", "K.standortStaffel"],
     ["Paketzeile", "{eur(p.aufpreis)}", "K.paket(p.id)"],
     ["enthaltenes Paket", "0,00 €", "K.paket(p.id)"],
-    ["Summe", "<Zahl wert={eur(passend.gesamt)} einheit=\"im Monat\" gross />", "K.summe"],
+    ["Summe", "<Zahl wert={eur(passend.gesamt)} einheit=\"im Monat\" gross />", "S.summe"],
     ["Tarifkarte", "<Zahl wert={a.stufe.grund + \" €\"} einheit=\"/ Monat\" />", "K.tarife"],
     ["Staffel", "{b.zuschlag ? `+${b.zuschlag} €` : \"0 €\"}", "K.standortStaffel"],
     ["Testbetrieb (Knopf)", "{K.testTage} Tage, {K.testKosten} €", "K.testbetrieb"],
@@ -73,7 +73,9 @@ describe("App-Rechner: keine Zusagen vor der Rechtsfreigabe (CP-717-C2)", () => 
       rest = rest.split(kein).join("");
     }
     expect((rest.match(/€/g) || []).length, "Beträge ohne Eintrag in BETRAEGE").toBe(0);
-    expect(t).toContain("{K.summeName}");
+    /* L2: Summe aus K.summeFuer (Pakete der Auswahl, fail-closed) */
+    expect(t).toContain("{S.summeName}");
+    expect(t).toContain("const S = K.summeFuer([...passend.pakete.zahlend, ...passend.pakete.frei].map((p) => p.id));");
     expect(flach(t)).toContain('`${K.testTage} Tage, ${K.testKosten} € — ohne Zahlungsdaten, ohne automatische Verlängerung.` + (K.testbetrieb ? ` ${K.testbetrieb}.` : "")');
   });
   it("Testzeitraum in Selbststart und Einstieg: dieselbe Quelle, die der Server durchsetzt — kein zweites Literal", async () => {

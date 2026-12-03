@@ -274,6 +274,18 @@ describe("W14 M-2: Kennzeichnung am Betrag (App wie Website)", () => {
     expect(preisKennzeichnung(FREIGABE_STAND, () => 3).paket("pflege")).toBe("Technisch verfügbar – noch nicht buchbar");
     expect(preisKennzeichnung().paket("gibtsnicht")).toBe("Geplant – noch nicht buchbar");
   });
+  it("L2 (fail-closed): ein nicht buchbarer Teil der Summe (Paket) kennzeichnet auch die Summe", () => {
+    const B = { ...FREIGABE_STAND, grundtarife: "buchbar" };
+    const K = preisKennzeichnung(B, (id) => (id === "pflege" ? 1 : 5));
+    expect(K.tarife).toBe("");
+    expect(K.summeFuer(["pflege"])).toEqual({ summe: "Geplant – noch nicht buchbar", summeName: "Geplanter Monatsbetrag" });
+    expect(K.summeFuer(["klinik", "pflege"]).summe).toBe("Geplant – noch nicht buchbar");
+    expect(K.summeFuer(["klinik"])).toEqual({ summe: "", summeName: "Monatsbetrag" });
+    expect(K.summeFuer(["gibtsnicht"]).summe).toBe("Geplant – noch nicht buchbar");
+    expect(preisKennzeichnung(B, () => 5).summeFuer(["pflege"]).summe).toBe("");
+    /* ohne buchbare Grundtarife bleibt die Summe gekennzeichnet, auch mit buchbarem Paket */
+    expect(preisKennzeichnung(FREIGABE_STAND, () => 5).summeFuer(["pflege"]).summe).toBe("Technisch verfügbar – noch nicht buchbar");
+  });
 });
 
 describe("W14 I-1: kein Leseweg mehr über die Tarifkopie", () => {

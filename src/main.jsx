@@ -143,6 +143,7 @@ function Preise({ onZurueck, onStarten }) {
      Anwendung nicht einhält. */
   const alle = STUFEN.map((s) => preisFuer(s, planer, standorte, buchbareAuswahl(pakete)));
   const passend = alle.find((a) => a.stufe.id === passendeStufe(planer).id) || alle[alle.length - 1];
+  const S = K.summeFuer([...passend.pakete.zahlend, ...passend.pakete.frei].map((p) => p.id));
 
   const aendereStandort = (i, wert) =>
     setStandorte((s) => s.map((x, ix) => ix === i ? Math.max(0, wert) : x));
@@ -331,8 +332,8 @@ function Preise({ onZurueck, onStarten }) {
           ) : (
             <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between",
               flexWrap: "wrap", gap: 14 }}>
-              <span>{K.summeName}</span>
-              <Zahl wert={eur(passend.gesamt)} einheit="im Monat" gross /><Kennz t={K.summe} />
+              <span>{S.summeName}</span>
+              <Zahl wert={eur(passend.gesamt)} einheit="im Monat" gross /><Kennz t={S.summe} />
             </div>)}
 
           <div style={{ marginTop: 14, fontSize: 13, color: C.dim, lineHeight: 1.5 }}>

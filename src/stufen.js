@@ -107,12 +107,18 @@ const kennzeichnungVon = (b) => {
 /** Kennzeichnungen je Betragsart für die öffentlichen Preisanzeigen der App (aus FREIGABE_STAND über websitePreise). */
 export const preisKennzeichnung = (freigabe = FREIGABE_STAND, zustand) => {
   const w = zustand ? websitePreise(freigabe, zustand) : websitePreise(freigabe);
+  const paket = (id) => kennzeichnungVon(w.pakete.liste.find((p) => p.id === id));
+  /* L2 (fail-closed): die Summe ist erst ein Monatsbetrag, wenn jeder ihrer Teile buchbar ist — Grundtarif, Zusatzplaner,
+     Standortstaffel und jedes Paket der Auswahl; sonst trägt sie die Kennzeichnung des ersten nicht buchbaren Teils. */
+  const summeFuer = (paketIds = []) => {
+    const summe = [w.tarife, w.zusatzPlaner, w.standortStaffel].map(kennzeichnungVon)
+      .concat((paketIds || []).map(paket)).find(Boolean) || "";
+    return { summe, summeName: summe ? "Geplanter Monatsbetrag" : "Monatsbetrag" };
+  };
   return {
     tarife: kennzeichnungVon(w.tarife), zusatzPlaner: kennzeichnungVon(w.zusatzPlaner),
     standortStaffel: kennzeichnungVon(w.standortStaffel), testbetrieb: kennzeichnungVon(w.testbetrieb),
-    paket: (id) => kennzeichnungVon(w.pakete.liste.find((p) => p.id === id)),
-    /** Die Summe ist erst ein Monatsbetrag, wenn die Grundtarife buchbar sind. */
-    summe: kennzeichnungVon(w.tarife), summeName: kennzeichnungVon(w.tarife) ? "Geplanter Monatsbetrag" : "Monatsbetrag",
+    paket, summeFuer, ...summeFuer(),
     testTage: w.testbetrieb.tage, testKosten: w.testbetrieb.kosten,
   };
 };

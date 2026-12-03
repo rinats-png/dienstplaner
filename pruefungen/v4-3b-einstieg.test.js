@@ -178,11 +178,14 @@ const ATTRIBUTE_BASIS = {
    Pin-Neubasierung 2026-12-03 (W12, W14 M-2/M-3): jeder Betrag im Rechner trägt die Kennzeichnung aus FREIGABE_STAND
    (<Kennz>, nur className, kein Inline-Stil), die Summe heißt „Geplanter Monatsbetrag“, Staffel „0 €“ statt „kostenlos“,
    Testbetrieb „<TESTTAGE> Tage, 0 €“ aus der Quelle, „zahlt dafür nie mehr“ neutralisiert. Keine Form-/Farbwerte;
-   Inline-Stile (290) und Attributliste (39) unverändert. Prüfung: pruefungen/app-rechner-zusagen.test.js (Sentinel je Betrag). */
+   Inline-Stile (290) und Attributliste (39) unverändert. Prüfung: pruefungen/app-rechner-zusagen.test.js (Sentinel je Betrag).
+   Pin-Neubasierung 2026-12-03 (W12b, Review L2): die Kennzeichnung der Summe folgt jedem ihrer Teile (stufen.js summeFuer
+   mit den Paketen der Auswahl, fail-closed) — eine Zeile `const S = K.summeFuer(…)`, Summe liest S.summe/S.summeName.
+   Keine Form-/Farbwerte; Inline-Stile und Attributliste unverändert. Prüfung: pruefungen/preise-verdrahtung.test.js (L2). */
 const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "2cd7505ee231774d6cdeb592db7bbce929b224b68c20bda0fdffd57cafb82a09",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
-  "src/main.jsx": "28a3e5c4aa9eb0c54ac5d2640ed3ffef5d32fa71295f45c30e5410cb5988846c",
+  "src/main.jsx": "c02d63234f86e36399298162bba51c96074e1ecaa94375f911367bf48e85d140",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
 };
 
