@@ -671,3 +671,73 @@ describe("Enter während der IME-Komposition löst nichts aus", () => {
   });
 });
 
+/* IME-sicheres Enter, übrige Stellen (Koordinator 2026-12-03): Zweifaktorfeld, Einladung, Schnellsuche und Zugangscode im
+   Einstieg. Dieselbe Spiegelung wie oben; src/main.jsx startet beim Import die Anwendung und lässt sich ohne DOM nicht
+   aufrufen — dort prüft der Test die Handlerzeile des Codefelds und dass kein Enter-Handler ohne Prüfung bleibt. */
+describe("Enter während der IME-Komposition löst nichts aus (übrige Stellen)", () => {
+  const finde = (el, pred) => {
+    if (!el || typeof el !== "object") return null;
+    if (Array.isArray(el)) { for (const x of el) { const t = finde(x, pred); if (t) return t; } return null; }
+    if (el.props && pred(el.props)) return el;
+    return el.props ? finde(el.props.children, pred) : null;
+  };
+  const taste = (over) => ({ key: "Enter", keyCode: 13, nativeEvent: { isComposing: false }, preventDefault: () => {}, ...over });
+  const KOMPOSITION = [taste({ nativeEvent: { isComposing: true } }), taste({ keyCode: 229 })];
+  const gespiegelt = async (werte, datei) => {
+    vi.resetModules();
+    const vorgabe = [...werte];
+    vi.doMock("react", async (original) => {
+      const R = await original();
+      return { ...R, useState: (v) => [vorgabe.length ? vorgabe.shift() : v, () => {}], useEffect: () => {},
+        useRef: (v) => ({ current: v }), useMemo: (f) => f() };
+    });
+    return import(datei);
+  };
+  const zurueck = () => { vi.doUnmock("react"); vi.resetModules(); };
+
+  it("ZweifaktorFeld (betreiber-2fa.jsx)", async () => {
+    const B = await import("../src/betreiber-2fa.jsx");
+    const senden = vi.fn();
+    const feld = finde(B.ZweifaktorFeld({ wert: "123456", setWert: () => {}, senden, F: { dim: "#555" } }), (p) => p.id === "zweifaktor");
+    for (const t of KOMPOSITION) feld.props.onKeyDown(t);
+    expect(senden).not.toHaveBeenCalled();
+    feld.props.onKeyDown(taste());
+    expect(senden).toHaveBeenCalledTimes(1);
+  });
+
+  it("EinladungAnnehmen (einladungen.jsx)", async () => {
+    try {
+      const E = await gespiegelt(["einladung-abc"], "../src/ansichten/einladungen.jsx");
+      const einladungAnnehmen = vi.fn(async () => ({ rolle: "mitarbeiter", name: "X", zugangscode: "Y" }));
+      const feld = finde(E.EinladungAnnehmen({ api: { einladungAnnehmen } }), (p) => p.id === "einladung");
+      for (const t of KOMPOSITION) feld.props.onKeyDown(t);
+      expect(einladungAnnehmen).not.toHaveBeenCalled();
+      feld.props.onKeyDown(taste());
+      expect(einladungAnnehmen).toHaveBeenCalledTimes(1);
+    } finally { zurueck(); }
+  });
+
+  it("Kommandoleiste (kommandoleiste.jsx): Komposition wählt keinen Treffer", async () => {
+    try {
+      const K = await gespiegelt(["Monatsplan", 0], "../src/ansichten/kommandoleiste.jsx");
+      const { NAV_KUNDE } = await import("../src/app/navigation.js");
+      const onClose = vi.fn(), gehZu = vi.fn();
+      const baum = K.Kommandoleiste({ sitz: sitzVon(lindenhof(), "leitung"), nav: NAV_KUNDE,
+        akt: {}, offen: true, onClose, gehZu, oeffneTag: () => {}, oeffnePerson: () => {} });
+      const feld = finde(baum, (p) => p.role === "combobox");
+      for (const t of KOMPOSITION) feld.props.onKeyDown(t);
+      expect(onClose).not.toHaveBeenCalled();
+      feld.props.onKeyDown(taste());
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally { zurueck(); }
+  });
+
+  it("Zugangscode im Einstieg (main.jsx): Enter mit Kompositionsprüfung, kein ungeprüfter Enter-Handler", () => {
+    const t = readFileSync(new URL("../src/main.jsx", import.meta.url), "utf8");
+    expect(t).toContain('onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && senden()}');
+    const enter = [...t.matchAll(/key === "Enter"[^\n]*/g)].map((m) => m[0]);
+    expect(enter.length).toBeGreaterThan(0);
+    for (const z of enter) expect(z, z).toContain("!e.nativeEvent.isComposing && e.keyCode !== 229");
+  });
+});
+

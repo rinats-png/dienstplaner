@@ -20,7 +20,7 @@
 
    Keine Uhr im Prüfwert, kein Netz.
    ========================================================================== */
-import { ohneSchriftNachtrag } from "./v4-schrift-nachtrag.js";   // V4-Tokens Version 2: Instrument Sans (Kommentar dort)
+import { ohneSchriftNachtrag } from "./v4-schrift-nachtrag.js"; import { ohneImeNachtrag } from "./v4-rahmen-nachtrag.mjs";   // V4-Tokens Version 2: Instrument Sans (Kommentar dort)
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -177,7 +177,7 @@ const RE_STUFE = /borderTopRightRadius: "var\(--v4-r-([a-z]+)\)", borderBottomRi
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  let text = ohneSchriftNachtrag(lies(datei)).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, lies(datei))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
@@ -278,7 +278,7 @@ describe("V4-3b Einstieg: Messung", () => {
        autoCapitalize, inputMode, role, aria-*, placeholder, disabled, required, pattern, maxLength, minLength,
        tabIndex, onSubmit, onKeyDown), auf der Basis b9ab081a mit git show gemessen und hier fest eingetragen. */
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(lies(d));
+      const a = attributeIn(ohneImeNachtrag(d, lies(d)));   // IME-sicheres Enter (W3) genau einmal zurück, v4-rahmen-nachtrag.mjs
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }

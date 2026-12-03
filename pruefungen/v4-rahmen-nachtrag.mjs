@@ -34,6 +34,9 @@ export const RAHMEN_NACHTRAG = Object.freeze({
     ['if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && name.trim()) {',
       'if (e.key === "Enter" && name.trim()) {'],
   ]),
+  "src/ansichten/kommandoleiste.jsx": Object.freeze([
+    ['else if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {', 'else if (e.key === "Enter") {'],
+  ]),
   "src/gestalt/rahmen.jsx": Object.freeze([
     ['const BEREICH_ICON = { heute: "haus", planung: "kalender", anliegen: "haken", team: "personen",\n'
       + '  auswertung: "schild", verwaltung: "regler", betreiber: "zahnrad" };',
@@ -94,4 +97,19 @@ export function ohneRahmenNachtrag(datei, text) {
     t = t.replace(neu, () => alt);
   }
   return t;
+}
+
+/** W3 IME-sicheres Enter (Koordinator 2026-12-03, Guide ime-safe-enter-submit) im Einstieg: das Codefeld der Anmeldung
+ *  (src/main.jsx) und das Feld des zweiten Faktors (src/betreiber-2fa.jsx) prüfen vor dem Senden, ob Enter eine
+ *  IME-Komposition bestätigt. Nur diese Bedingung, kein Stil, kein neues Attribut. v4-3b-einstieg.test.js nimmt sie vor
+ *  Rückrechnung und Attributprüfung zurück — je Datei genau so oft wie hier eingetragen, sonst Fehler; die Prüfsummen der
+ *  Neubasis bleiben unverändert. Inhalt: pruefungen/w3-abgleich.test.js („übrige Stellen“). */
+const IME_PRUEFUNG = " && !e.nativeEvent.isComposing && e.keyCode !== 229";
+export const IME_NACHTRAG = Object.freeze({ "src/main.jsx": 1, "src/betreiber-2fa.jsx": 1 });
+export function ohneImeNachtrag(datei, text) {
+  const n = IME_NACHTRAG[datei];
+  if (!n) return text;
+  const teile = text.split(IME_PRUEFUNG);
+  if (teile.length !== n + 1) throw new Error(`IME-Nachtrag in ${datei}: ${teile.length - 1} statt ${n}`);
+  return teile.join("");
 }

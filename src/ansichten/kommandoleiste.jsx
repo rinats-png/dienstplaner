@@ -75,7 +75,7 @@ export function Kommandoleiste({ sitz, nav, akt, offen, onClose, gehZu, oeffneTa
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.min(treffer.length - 1, i + 1)); }
               else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(0, i - 1)); }
-              else if (e.key === "Enter") { e.preventDefault(); waehlen(treffer[i]); }
+              else if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); waehlen(treffer[i]); }
               else if (e.key === "Escape") onClose();
             }}
             placeholder="Ansicht, Person, Datum oder Aktion …"

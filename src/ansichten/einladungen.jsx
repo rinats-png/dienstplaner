@@ -294,7 +294,7 @@ export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "" }) {
       <label htmlFor="einladung" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
         color: F.dim, marginBottom: 7 }}>Einladung</label>
       <input id="einladung" value={einladung} onChange={(e) => setEinladung(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && annehmen()} autoComplete="off" spellCheck={false}
+        onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && annehmen()} autoComplete="off" spellCheck={false}
         placeholder="Einladung einfügen"
         style={{ width: "100%", padding: "11px 13px", fontSize: 14, borderRadius: "var(--v4-r-mittel)", boxSizing: "border-box",
           border: `1px solid ${fehler ? F.danger : F.line}`, fontFamily: "inherit", background: F.bg, color: F.text }} />
