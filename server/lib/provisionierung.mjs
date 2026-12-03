@@ -298,6 +298,31 @@ export async function zurueckrollen(store, sitzungen, accountId, raum) {
   return fehler ? { ok: false, grund: fehler } : { ok: true };
 }
 
+/** Höchstzahl der Einträge in der Nachfassliste (die neuesten bleiben). */
+export const SELBSTSTARTS_MAX = 500;
+
+/**
+ * Vermerk in der Betreiber-Nachfassliste `selbststarts` — für den öffentlichen
+ * Selbststart (funktionen/starten.mjs) und den Testbetrieb über ein Konto
+ * (funktionen/anmeldung.mjs), mit genau denselben Feldern. Keine Zugangscodes,
+ * keine Kontokennung, kein Name einer Person; `email` nur, wenn der
+ * Selbststart sie ausdrücklich angegeben hat (sonst null), `herkunft` ist die
+ * gehashte Kennung der Herkunft (schutz.mjs, kennung).
+ * @param {any} store  Ablage „centric"
+ * @param {{raum: string, name: unknown, branche: string, email?: unknown, zugaenge: number,
+ *   angelegt: string, laeuftAb: string, herkunft: string}} e
+ */
+export async function selbststartVermerken(store, { raum, name, branche, email = null, zugaenge, angelegt, laeuftAb, herkunft }) {
+  const liste = (await store.get("selbststarts", { type: "json" })) || [];
+  liste.unshift({
+    raum, name: String(name).trim(), branche,
+    email: email ? String(email).trim() : null,
+    zugaenge, angelegt,
+    laeuftAb, herkunft,
+  });
+  await store.setJSON("selbststarts", liste.slice(0, SELBSTSTARTS_MAX));
+}
+
 /**
  * Gibt dem Account seinen einen kostenlosen Testbetrieb.
  *

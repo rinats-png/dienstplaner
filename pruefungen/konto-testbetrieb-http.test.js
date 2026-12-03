@@ -6,8 +6,8 @@
    - nur mit gültiger Kontositzung (Cookie), nur eigener Herkunft, nur bei
      eingeschalteter Selbstregistrierung (CENTRIC_PUBLIC_REGISTRATION=true);
    - gebremst wie der Selbststart (Bremsart „starten“: drei je Stunde und Herkunft);
-   - genau einmal je Konto (Anspruch verbraucht), kein Zugangscode, keine Buchung;
-   - Antwort ohne Kontokennung, Person oder Mandant — nur Raum und Name;
+   - genau einmal je Konto (Anspruch verbraucht), kein Zugangscode (ohne Rollenpflicht), keine Buchung;
+   - Antwort ohne Kontokennung, Person oder Mandant — nur Raum, Name und Ablauf;
    - danach öffnet /api/account/betrieb den Betrieb mit Rolle Leitung.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
@@ -81,6 +81,7 @@ describe("POST /api/account/testbetrieb", () => {
     expect(r.status, r.text).toBe(201);
     expect(r.daten).toMatchObject({ ok: true, name: "Pflegeheim Sonnenhof" });
     expect(r.daten.raum).toMatch(/^t-pflegeheim-sonnenhof-[a-z0-9]{5}$/);
+    /* Ohne Rollenpflicht kein Ersteinrichtungscode; mit Pflicht siehe konto-testbetrieb-faktor.test.js. */
     expect(Object.keys(r.daten).sort()).toEqual(["laeuftAb", "name", "ok", "raum"]);
     expect(r.text).not.toContain(k.id);
 
@@ -178,7 +179,7 @@ describe("Oberfläche: Testbetrieb anlegen", () => {
     const ab = q.indexOf("data-konto-leer");
     const leer = q.slice(ab, q.indexOf("Arbeitsbereich wählen", ab));
     expect(leer).toContain("<TestbetriebAnlegen");
-    expect(leer).toContain("onAngelegt={() => bereiche(stand.email)}");
+    expect(leer).toContain("bereiche(stand.email))}");   /* ohne Ersteinrichtungscode: Liste neu laden (mit: zweiter Faktor, konto-testbetrieb-faktor.test.js) */
     expect(q.match(/<TestbetriebAnlegen/g)).toHaveLength(1);
     expect(q).toContain("await api.testbetriebAnlegen()");
   });

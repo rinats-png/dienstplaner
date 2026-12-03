@@ -14,9 +14,10 @@ import {
   passwortVergessen, passwortZuruecksetzen, imHintergrund, HINWEIS_ANFRAGE, HINWEIS_LINK,
 } from "../lib/passwortzuruecksetzen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { testbetriebFuerAccountAnlegen } from "../lib/provisionierung.mjs";
+import { testbetriebFuerAccountAnlegen, selbststartVermerken } from "../lib/provisionierung.mjs";
 import { sitzungsSpeicher } from "../lib/sitzungen.mjs";
 import { oeffentlicheRegistrierungAn } from "./registrierung.mjs";
+import { rollenPflicht } from "../lib/betreiber-zweifaktor.mjs";
 import {
   mitgliedschaftenFuerAuswahl, betriebWaehlen,
 } from "../lib/betriebsauswahl.mjs";
@@ -665,8 +666,10 @@ async function betriebOeffnen(req, k) {
    keinen Betrieb. Hier entsteht sein einer kostenloser Testbetrieb — über
    denselben Kern wie im Selbststart (lib/provisionierung.mjs,
    testbetriebFuerAccountAnlegen): Raum `t-…`, dreißig Tage, Leitungsperson
-   aus dem Profil, Mitgliedschaft „leitung“, kein Zugangscode, keine
-   Buchung, keine Zahlung.
+   aus dem Profil, Mitgliedschaft „leitung“, keine Buchung, keine Zahlung.
+   Einziger Code ist, unter Rollenpflicht, der Ersteinrichtungscode für den
+   zweiten Faktor am Konto (siehe unten); ein Eintrag in der Nachfassliste `selbststarts` wie
+   beim Selbststart.
 
    Grenzen wie beim Selbststart: nur bei eingeschalteter Selbstregistrierung
    (der Anspruch entsteht nur dort), dieselbe Bremse „starten“ (drei je
@@ -674,8 +677,8 @@ async function betriebOeffnen(req, k) {
    Kontositzung. Der Anspruch selbst ist je Konto genau einmal einlösbar —
    das setzt der Kern durch, nicht diese Datei.
 
-   Nach außen nur Raum, Name und Ablauf: keine Kontokennung, keine Person,
-   kein Mandant. Den Betrieb öffnet danach /api/account/betrieb wie jeden
+   Nach außen nur Raum, Name, Ablauf und (einmal, unter Pflicht) der Ersteinrichtungscode:
+   keine Kontokennung, keine Person, kein Mandant. Den Betrieb öffnet danach /api/account/betrieb wie jeden
    anderen.
    -------------------------------------------------------------------------- */
 const KEIN_ANSPRUCH = { ok: false, fehler: "kein-anspruch",
@@ -695,7 +698,13 @@ async function testbetriebAnlegen(req, k) {
   if (!merkmal) return antwort(SITZUNG_ABSAGE, 401);
   const p = await sitzungPruefen(store(), merkmal);
   if (!p.ok) return antwort(SITZUNG_ABSAGE, 401, { "set-cookie": keksWeg() });
-  const e = await testbetriebFuerAccountAnlegen(store(), sitzungsSpeicher(), { accountId: p.accountId });
+  /* Unter CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1 mit Ersteinrichtungscode (OPT-1): einmal im Klartext in der Antwort, an
+     dieses Konto gebunden, 72 Stunden, taugt allein zum Einrichten des zweiten Faktors AM KONTO (zusammen mit Adresse
+     und Passwort, kontoFaktorAktion). Ohne ihn wäre der Betrieb unter Pflicht für seine Leitung unerreichbar. Er wird
+     nicht verschickt und nicht protokolliert. Der Code setzt die Faktorpflicht am Konto (OPT-4); ohne den Schalter
+     bleibt es deshalb beim Betrieb ohne Code, wie bisher dokumentiert (BETRIEBSHANDBUCH, OPT-1). */
+  const mitCode = rollenPflicht();
+  const e = await testbetriebFuerAccountAnlegen(store(), sitzungsSpeicher(), { accountId: p.accountId, ersteinrichtung: mitCode });
   if (!e.ok) {
     const g = String(e.grund || "");
     await protokoll("starten", k, "abgewiesen", `Konto-Testbetrieb: ${g.slice(0, 40)}`);
@@ -705,8 +714,19 @@ async function testbetriebAnlegen(req, k) {
   }
   const konto = await accountLesenPerId(store(), p.accountId).catch(() => null);
   const name = konto && konto.profil && typeof konto.profil.betriebsname === "string" ? konto.profil.betriebsname : e.raum;
+  /* Nachfassliste des Betreibers — dieselben Felder wie der öffentliche Selbststart (starten.mjs), ohne Adresse:
+     Die Kontoadresse ist kein freiwillig angegebener Kontakt. Zugänge: der Ersteinrichtungscode der Leitung, wenn es
+     einen gibt.
+     Der Betrieb steht dann schon; scheitert nur der Vermerk, bleibt es beim Erfolg (im Protokoll vermerkt). */
+  try {
+    await selbststartVermerken(store(), { raum: e.raum, name, branche: "sonstige", email: null, zugaenge: e.ersteinrichtung ? 1 : 0,
+      angelegt: new Date().toISOString(), laeuftAb: e.laeuftAb, herkunft: k });
+  } catch {
+    await protokoll("starten", k, "fehler", "Konto-Testbetrieb: Nachfassliste nicht geschrieben");
+  }
   await protokoll("starten", k, "erfolg", "Konto-Testbetrieb angelegt", { weg: e.raum, verfahren: "konto" });
-  return antwort({ ok: true, raum: e.raum, name, laeuftAb: e.laeuftAb }, 201);
+  return antwort({ ok: true, raum: e.raum, name, laeuftAb: e.laeuftAb,
+    ...(e.ersteinrichtung ? { ersteinrichtung: { code: e.ersteinrichtung.code, bis: e.ersteinrichtung.bis } } : {}) }, 201);
 }
 
 /* --------------------------------------------------------------------------

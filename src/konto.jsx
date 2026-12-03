@@ -7,6 +7,7 @@
 import { useState, useEffect } from "react";
 import { C } from "./farben.js";
 import * as K from "./lib/konto-api.js";
+import { CODEFELD, AUSWEISFELD } from "./lib/eingabefelder.js";
 
 const feldStil = (F, fehler) => ({ width: "100%", padding: "11px 13px", fontSize: 14.5, borderRadius: "var(--v4-r-mittel)",
   boxSizing: "border-box", border: `1px solid ${fehler ? F.danger : F.line}`, fontFamily: "inherit", background: F.bg, color: F.text });
@@ -103,6 +104,10 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
   const [zf, setZf] = useState(null);                      // null | "" | Code
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
+  /* W5 zweiter Faktor: null | {code?, bis?} (Einrichtung offen) — und ob die Betriebsauswahl ihn verlangt hat. */
+  const [faktor, setFaktor] = useState(null);
+  const [faktorFehlt, setFaktorFehlt] = useState(false);
+  const [meldung, setMeldung] = useState(null);
 
   const bereiche = async (adresse) => {
     const liste = await api.mitgliedschaften();
@@ -135,7 +140,15 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
       const d = await api.betriebOeffnen(raum);
       api.arbeitssitzungAblegen(d.token);
       nachLaden();
-    } catch (x) { setFehler(x.message); setLaeuft(false); }
+    } catch (x) { setFehler(x.message); setFaktorFehlt(x.fehler === "zweifaktor-pflicht"); setLaeuft(false); }
+  };
+  /* Nach der Bestätigung sind alle Sitzungen des Kontos beendet: zurück zur Maske, Adresse bleibt, Codefeld offen. */
+  const faktorFertig = () => {
+    const adresse = stand.email || "";
+    setFaktor(null); setFaktorFehlt(false); setFehler(null);
+    setEmail(adresse); setPasswort(""); setZf("");
+    setMeldung("Der zweite Faktor ist eingerichtet. Bitte melde dich jetzt mit Passwort und dem Code aus der App an.");
+    setStand({ art: "maske" });
   };
   const abmelden = async () => {
     setLaeuft(true); setFehler(null);
@@ -147,6 +160,11 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
   if (stand.art === "vergessen")
     return <PasswortVergessen F={F} api={api} emailVorgabe={email.trim()} onZurueck={() => setStand({ art: "maske" })} />;
   if (stand.art === "pruefen") return <div aria-busy="true" style={{ marginTop: 12, fontSize: 13, color: F.dim }}>Einen Moment …</div>;
+  if (stand.art === "angemeldet" && faktor) return (
+    <div data-konto-angemeldet="">
+      <Hinweis F={F}>Angemeldet als <strong>{stand.email}</strong>.</Hinweis>
+      <FaktorEinrichten F={F} api={api} email={stand.email} code={faktor.code} bis={faktor.bis} onFertig={faktorFertig} />
+    </div>);
   if (stand.art === "angemeldet") return (
     <div data-konto-angemeldet="">
       <Hinweis F={F}>Angemeldet als <strong>{stand.email}</strong>.</Hinweis>
@@ -154,7 +172,7 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
         <div style={{ marginTop: 10, fontSize: 13.5, color: F.dim, lineHeight: 1.6 }} data-konto-leer="">
           Dein Konto ist eingerichtet, gehört aber noch zu keinem Betrieb. Den Zugang zu einem Betrieb bekommst du
           über eine Einladung der Organisationsleitung.
-          <TestbetriebAnlegen F={F} api={api} gesperrt={laeuft} onAngelegt={() => bereiche(stand.email)} /></div>
+          <TestbetriebAnlegen F={F} api={api} gesperrt={laeuft} onAngelegt={(d) => (d && d.ersteinrichtung ? setFaktor(d.ersteinrichtung) : bereiche(stand.email))} /></div>
       ) : (<>
         <div style={labelStil(F)}>Arbeitsbereich wählen</div>
         <div style={{ display: "grid", gap: 8 }}>
@@ -166,16 +184,19 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
         </div>
       </>)}
       <Fehler text={fehler} F={F} />
+      {faktorFehlt && <button type="button" style={verweisStil(F)} onClick={() => setFaktor({})} data-konto-faktor-start="">
+        Zweiten Faktor einrichten</button>}
       <button type="button" style={verweisStil(F)} onClick={abmelden} disabled={laeuft}>Vom Konto abmelden</button>
     </div>);
   return (
     <form onSubmit={anmelden} noValidate>
+      {meldung && <Hinweis F={F}><span data-konto-faktor-fertig="">{meldung}</span></Hinweis>}
       <Feld id="konto-email" label="E-Mail-Adresse" F={F} type="email" autoComplete="username" value={email}
         onChange={(e) => setEmail(e.target.value)} />
       <Feld id="konto-passwort" label="Passwort" F={F} type="password" autoComplete="current-password" value={passwort}
         onChange={(e) => setPasswort(e.target.value)} fehler={!!fehler} />
-      {zf !== null && <Feld id="konto-zf" label="Code aus der Authenticator-App" F={F} inputMode="numeric"
-        autoComplete="one-time-code" value={zf} onChange={(e) => setZf(e.target.value)} />}
+      {zf !== null && <Feld id="konto-zf" label="Code aus der App oder Wiederherstellungscode" F={F} {...CODEFELD}
+        value={zf} onChange={(e) => setZf(e.target.value)} />}
       <Fehler text={fehler} F={F} />
       <button type="submit" disabled={!email.trim() || !passwort || laeuft} style={knopfStil(F, email.trim() && passwort && !laeuft)}>
         {laeuft ? "Wird geprüft …" : "Anmelden"}</button>
@@ -196,7 +217,7 @@ export function TestbetriebAnlegen({ F = C, api = K, gesperrt = false, onAngeleg
   const anlegen = async () => {
     if (laeuft || gesperrt) return;
     setLaeuft(true); setFehler(null);
-    try { await api.testbetriebAnlegen(); await onAngelegt(); }
+    try { const d = await api.testbetriebAnlegen(); await onAngelegt(d); }
     catch (x) { setFehler(x.message); }
     finally { setLaeuft(false); }
   };
@@ -208,6 +229,87 @@ export function TestbetriebAnlegen({ F = C, api = K, gesperrt = false, onAngeleg
       <button type="button" disabled={!aktiv} onClick={anlegen} style={knopfStil(F, aktiv)}>
         {laeuft ? "Wird angelegt …" : "Testbetrieb anlegen"}</button>
       <Fehler text={fehler} F={F} />
+    </div>);
+}
+
+/* ---------------------- Zweiter Faktor am Konto (W5) ----------------------
+   Einrichtung über den vorhandenen Serverweg (POST /api/account/anmelden mit
+   zweifaktorAktion beginnen/bestaetigen): Ausweis sind Adresse, Passwort und
+   der Ersteinrichtungscode des Kontos — nie das Cookie. Wie bei der
+   Betreiber-Ersteinrichtung: Geheimnis und otpauth-Adresse einmal, erster
+   Code aus der App, dann die Wiederherstellungscodes genau einmal. Danach
+   sind alle Sitzungen des Kontos beendet (onFertig: neu anmelden). Kein Wert
+   geht in die Adresse, in den Speicher des Browsers oder in ein Protokoll. */
+const MONO = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", wordBreak: "break-all" };
+const vierer = (s) => String(s || "").replace(/(.{4})/g, "$1 ").trim();
+
+export function FaktorEinrichten({ F = C, api = K, email, code = "", bis = null, onFertig }) {
+  const [schritt, setSchritt] = useState("ausweis");   // ausweis | app | codes
+  const [ecode, setEcode] = useState(code || "");
+  const [passwort, setPasswort] = useState("");
+  const [einrichtung, setEinrichtung] = useState(null);
+  const [appCode, setAppCode] = useState("");
+  const [codes, setCodes] = useState([]);
+  const [abgelegt, setAbgelegt] = useState(false);
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState(null);
+  const lauf = async (arbeit) => {
+    if (laeuft) return;
+    setLaeuft(true); setFehler(null);
+    try { await arbeit(); } catch (x) { setFehler(x.message); } finally { setLaeuft(false); }
+  };
+  const beginnen = (e) => { if (e) e.preventDefault(); return lauf(async () => {
+    const d = await api.faktorBeginnen(email, passwort, ecode.trim());
+    setEinrichtung({ geheimnis: d.geheimnis, otpauth: d.otpauth }); setSchritt("app");
+  }); };
+  const bestaetigen = (e) => { if (e) e.preventDefault(); return lauf(async () => {
+    const d = await api.faktorBestaetigen(email, passwort, ecode.trim(), appCode.trim());
+    setCodes(Array.isArray(d.wiederherstellung) ? d.wiederherstellung : []);
+    setEinrichtung(null); setPasswort(""); setAppCode(""); setSchritt("codes");
+  }); };
+  const bisText = bis ? new Date(bis).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) : null;
+
+  return (
+    <div data-konto-faktor="" style={{ marginTop: 12, fontSize: 13.5, color: F.text, lineHeight: 1.6 }}>
+      <div style={{ fontWeight: 600, fontSize: 14.5 }}>Zweiten Faktor einrichten</div>
+      {schritt === "ausweis" && (<form onSubmit={beginnen} noValidate>
+        <div style={{ color: F.dim, marginTop: 6 }}>Für die Leitung deines Betriebs braucht die Anmeldung zusätzlich einen
+          Code aus einer Authenticator-App (zum Beispiel einer App für Einmalcodes auf dem Smartphone).</div>
+        {code ? (<div data-konto-ersteinrichtungscode="" style={{ marginTop: 10 }}>
+          Dein Ersteinrichtungscode — er erscheint nur jetzt{bisText ? ` und gilt bis ${bisText}` : ""}. Notiere ihn, falls du die
+          Einrichtung unterbrichst:
+          <div style={{ ...MONO, fontSize: 16, fontWeight: 600, marginTop: 4 }}>{code}</div></div>)
+          : <Feld id="konto-ecode" label="Ersteinrichtungscode" F={F} {...CODEFELD} value={ecode}
+            onChange={(e) => setEcode(e.target.value)} />}
+        <Feld id="konto-faktor-passwort" label="Dein Passwort (zur Bestätigung)" F={F} {...AUSWEISFELD}
+          value={passwort} onChange={(e) => setPasswort(e.target.value)} />
+        <Fehler text={fehler} F={F} />
+        <button type="submit" disabled={laeuft || !passwort || !ecode.trim()} style={knopfStil(F, !laeuft && passwort && ecode.trim())}>
+          {laeuft ? "Einen Moment …" : "Einrichtung beginnen"}</button>
+      </form>)}
+      {schritt === "app" && einrichtung && (<form onSubmit={bestaetigen} noValidate>
+        <div style={{ marginTop: 6 }}>In der App ein neues Konto hinzufügen und diesen Schlüssel eingeben (erscheint nur dieses eine Mal):</div>
+        <div data-konto-geheimnis="" style={{ ...MONO, fontSize: 15, fontWeight: 600, marginTop: 4 }}>{vierer(einrichtung.geheimnis)}</div>
+        <div style={{ color: F.dim, marginTop: 6 }}>Auf dem Smartphone geht es auch über diese Adresse:{" "}
+          <a href={einrichtung.otpauth} style={{ color: F.accent }}>in der App öffnen</a></div>
+        <div style={{ ...MONO, fontSize: 11.5, color: F.dim, marginTop: 4 }}>{einrichtung.otpauth}</div>
+        <Feld id="konto-faktor-code" label="Erster Code aus der App (sechs Ziffern)" F={F} {...CODEFELD}
+          value={appCode} onChange={(e) => setAppCode(e.target.value)} />
+        <Fehler text={fehler} F={F} />
+        <button type="submit" disabled={laeuft || !appCode.trim()} style={knopfStil(F, !laeuft && appCode.trim())}>
+          {laeuft ? "Wird geprüft …" : "Mit Code bestätigen"}</button>
+      </form>)}
+      {schritt === "codes" && (<div>
+        <Hinweis F={F}>Eingerichtet. Das sind deine Wiederherstellungscodes — jetzt sicher ablegen (ausdrucken oder im
+          Passwortverwalter speichern). Sie erscheinen nur dieses eine Mal; jeder gilt einmal, falls du die App verlierst.</Hinweis>
+        <div data-konto-wiederherstellung="" style={{ ...MONO, display: "grid", gridTemplateColumns: "repeat(2, max-content)",
+          gap: "4px 24px", marginTop: 8 }}>
+          {codes.map((w) => <span key={w}>{w}</span>)}</div>
+        <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
+          <input type="checkbox" checked={abgelegt} onChange={(e) => setAbgelegt(e.target.checked)} />
+          Ich habe die Wiederherstellungscodes sicher abgelegt.</label>
+        <button type="button" disabled={!abgelegt} onClick={onFertig} style={knopfStil(F, abgelegt)}>Weiter zur Anmeldung</button>
+      </div>)}
     </div>);
 }
 
