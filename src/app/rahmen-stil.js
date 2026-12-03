@@ -59,11 +59,6 @@ export const rahmenStil = () => `
 /* Zähler an der Pille wie in der Referenz (.hauptnav .zahl: --krit, Schrift in Kachelfarbe) */
 .bpille .bzahl{background:var(--v4-danger, var(--c-danger)); color:var(--v4-flaeche, var(--c-flaeche));}
 
-/* Knopf „ok“ unter dem Zeiger: .btn:hover (zwei Klassen) schlug .btn-ok (eine Klasse) und setzte den Seitengrund — weiße
-   Schrift auf hellem Grund (1,29:1). Gefunden von der Kontrastwache in e2e/v4-visuell (Zeiger nach der Anmeldung über
-   „Dienstende stempeln“). Grün bleibt, die Aufhellung (filter) aus App.jsx gilt weiter. */
-.btn.btn-ok:hover{background:var(--v4-ok, var(--c-ok)); border-color:var(--v4-ok, var(--c-ok));}
-
 /* ----------------------------- Unterreiter ------------------------------ */
 .unterleiste{height:calc(var(--unter-hoehe) + 4px);}
 .unterleiste nav{gap:4px; align-items:center; padding-left:calc(var(--luft) - 14px);}
