@@ -56,6 +56,22 @@ html[data-v4-app] .karte{background:var(--v4-flaeche); border:1px solid var(--v4
 html[data-v4-app] .karte-still{background:var(--v4-flaeche-still); border-color:var(--v4-line-soft);
   border-radius:var(--v4-r-kachel);}
 
+/* Planer-Panels im Monatsplan (Angeheftete Einteilungen, Planvorschlag übernehmen, Plan verbessern; Klasse planer-panel):
+   Kachel der Designreferenz (.k: Kachelfläche, 24 px, Innenabstand 22 px, Abstand 12 px, Kartenschatten), leise Knöpfe als
+   graue Pille (.knopf.grau.klein: kachel2, 34 px). Primärknöpfe bleiben .btn-primary. Schrift text auf flaecheStill:
+   >= 4,5:1 (v4-tokens.test.js, Text auf allen Flächen). Neue Klasse der Ansichten, keine Überschreibung des App-Stils:
+   darum :root statt html und nicht in V4_APP_KLASSEN. */
+:root[data-v4-app] .planer-panel{background:var(--v4-flaeche); border:1px solid var(--v4-line); box-shadow:var(--v4-schatten);
+  padding:22px; display:flex; flex-direction:column; align-items:stretch; gap:12px; margin-bottom:16px;}
+:root[data-v4-app] .planer-panel > *, :root[data-v4-app] .planer-panel p, :root[data-v4-app] .planer-panel ul{margin:0;}
+:root[data-v4-app] .planer-panel ul{padding-left:20px;}
+:root[data-v4-app] .planer-panel section, :root[data-v4-app] .planer-panel [id$="-inhalt"], :root[data-v4-app] .planer-panel #anheften-formular{
+  display:flex; flex-direction:column; align-items:flex-start; gap:10px;}
+:root[data-v4-app] .planer-panel > .btn{align-self:flex-start;}
+:root[data-v4-app] .planer-panel .btn-quiet{background:var(--v4-flaeche-still); border-color:var(--v4-flaeche-still);
+  color:var(--v4-text); font-weight:600;}
+:root[data-v4-app] .planer-panel .btn-quiet:hover{background:var(--v4-line-soft); border-color:var(--v4-line); color:var(--v4-text);}
+
 /* Knöpfe: Primär trägt aufAkzent auf accent (dunkle Schrift auf Mint im Dunkeln, helle im Hellen) */
 html[data-v4-app] .btn{min-height:var(--v4-ziel); border-radius:var(--v4-r-pille); transition:background var(--v4-kurz) var(--v4-kurve), border-color var(--v4-kurz) var(--v4-kurve);}
 html[data-v4-app] .btn-primary{background:var(--v4-accent); border-color:var(--v4-accent); color:var(--v4-auf-akzent);}

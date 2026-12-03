@@ -237,11 +237,12 @@ describe("Dienstfarben", () => {
 });
 
 /* --------------------------------------------------------------------------
-   Namenszeichen: acht Paare je Erscheinungsbild
+   Namenszeichen: fünf Paare je Erscheinungsbild (Version 3, vorher acht)
    -------------------------------------------------------------------------- */
 describe("Avatar-Töne", () => {
   for (const [name, paare] of [["Hell", AVATAR_HELL], ["Dunkel", AVATAR_DUNKEL]]) {
-    it(`${name}: acht Paare`, () => expect(paare).toHaveLength(8));
+    /* V4-Tokens Version 3 (Designreferenz 2026-12-03): fünf Paare wie .ava.a1…a5 der Referenz (vorher acht). */
+    it(`${name}: fünf Paare`, () => expect(paare).toHaveLength(5));
     paare.forEach(([flaeche, schrift], i) => {
       it(`${name} ${i + 1}: ${schrift} auf ${flaeche} erreicht 4,5:1`, () => {
         expect(verhaeltnis(schrift, flaeche)).toBeGreaterThanOrEqual(4.5);
@@ -328,6 +329,7 @@ describe("Eingabefelder: Rahmen mindestens 3:1 (1.4.11)", () => {
 import { createElement as hEl } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { C } from "../src/farben.js";
+import { V4_FARBEN } from "../src/v4/tokens.js";
 import { Planzelle } from "../src/ui/bausteine.jsx";
 import { dunkelSetzen } from "../src/ui/thema.js";
 /* Eigene Gegenrechnung (unabhängig von der Umsetzung): Tönung `farbe` mit Deckkraft `a` über `grund`. */
@@ -347,6 +349,10 @@ describe("V4-3d-B1 Planzelle: Schrift auf der Tönung ≥ 4,5:1 (alle Dienstfarb
     const html = renderToStaticMarkup(hEl(Planzelle, { da: { kurz: "N", name: "Nachtdienst", farbe }, unten: "1 ab" }));
     return /color:(#[0-9a-f]{6})/i.exec(html)[1];
   };
+  const zellenFlaeche = (farbe) => {
+    const html = renderToStaticMarkup(hEl(Planzelle, { da: { kurz: "N", name: "Nachtdienst", farbe }, unten: "1 ab" }));
+    return /background:(#[0-9a-f]{6,8})/i.exec(html)[1];
+  };
   const mitThema = (dunkel, fn) => {
     const alt = { ...C };
     try { if (dunkel) Object.assign(C, C_DUNKEL); else Object.assign(C, C_HELL); dunkelSetzen(dunkel); return fn(); }
@@ -363,8 +369,12 @@ describe("V4-3d-B1 Planzelle: Schrift auf der Tönung ≥ 4,5:1 (alle Dienstfarb
       it(`${dunkel ? "dunkel" : "hell"} ${farbe}: Schrift ≥ 4,5:1 auf der Tönung über jeder Zellenfläche`, () => {
         mitThema(dunkel, () => {
           const schrift = zellenSchrift(farbe);
+          /* V4-Tokens Version 3: Standard-Schichtfarben (F/S/N) liegen auf der deckenden Schichtfläche der Referenz statt
+             auf der Tönung; gerechnet wird gegen die tatsächlich gerenderte Fläche. */
+          const flaeche = zellenFlaeche(farbe);
           for (const [name, grund] of Object.entries(FLAECHEN(C))) {
-            const kontrast = kontrastVon(schrift, ueberFlaeche(farbe, grund, DECKKRAFT));
+            const unten = /^#[0-9a-f]{6}$/i.test(flaeche) ? flaeche : ueberFlaeche(farbe, grund, DECKKRAFT);
+            const kontrast = kontrastVon(schrift, unten);
             expect(kontrast, `${name} ${grund}: ${schrift} ${kontrast.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
           }
         });
@@ -378,11 +388,23 @@ describe("V4-3d-B1 Planzelle: Schrift auf der Tönung ≥ 4,5:1 (alle Dienstfarb
   it("hell: eine Farbe, die schon trägt, bleibt unverändert (Frühdienst der Referenz #1F4E99)", () => {
     mitThema(false, () => expect(zellenSchrift("#1F4E99").toLowerCase()).toBe("#1f4e99"));
   });
-  it("hell: Nacht und Spät werden abgedunkelt, die Tönung (Hintergrund) bleibt die Dienstfarbe", () => {
+  /* V4-Tokens Version 3 (Designreferenz 2026-12-03): Die Standardfarben Nacht (#7C3AED) und Spät (#B03A0A) erscheinen jetzt
+     in den Schichttönen der Referenz (--n/--s auf --n-bg/--s-bg). Die Abdunkel-Regel für eigene Farben des Betriebs wird
+     deshalb mit der Rufbereitschaft (#8A5309) belegt, deren Tönung unverändert die Dienstfarbe bleibt. */
+  it("hell: eine eigene Farbe, die nicht trägt, wird abgedunkelt; die Tönung (Hintergrund) bleibt die Dienstfarbe", () => {
     mitThema(false, () => {
-      expect(zellenSchrift("#7C3AED").toLowerCase()).not.toBe("#7c3aed");
-      expect(zellenSchrift("#B03A0A").toLowerCase()).not.toBe("#b03a0a");
-      expect(renderToStaticMarkup(hEl(Planzelle, { da: { kurz: "N", name: "N", farbe: "#7C3AED" } }))).toContain("background:#7C3AED1C");
+      expect(zellenSchrift("#8A5309").toLowerCase()).not.toBe("#8a5309");
+      expect(renderToStaticMarkup(hEl(Planzelle, { da: { kurz: "RB", name: "RB", farbe: "#8A5309" } }))).toContain("background:#8A53091C");
     });
+  });
+  it("Standard-Schichtfarben erscheinen in den Schichttönen der Referenz (hell und dunkel)", () => {
+    for (const [dunkel, pal] of [[false, V4_FARBEN.hell], [true, V4_FARBEN.dunkel]]) {
+      mitThema(dunkel, () => {
+        for (const [farbe, s] of [["#1D4ED8", "frueh"], ["#B03A0A", "spaet"], ["#7C3AED", "nacht"]]) {
+          expect(zellenFlaeche(farbe).toLowerCase()).toBe(pal[`${s}Flaeche`]);
+          expect(kontrastVon(zellenSchrift(farbe), pal[`${s}Flaeche`])).toBeGreaterThanOrEqual(4.5);
+        }
+      });
+    }
   });
 });

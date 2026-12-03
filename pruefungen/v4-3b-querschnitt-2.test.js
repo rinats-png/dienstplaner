@@ -66,7 +66,8 @@ const ohneB1 = (text) => OHNE_B1.reduce((t, [a, b]) => {
 }, text);
 const lies = (d) => {
   const t = readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
-  return d === "src/ui/bausteine.jsx" ? ohneB1(t) : t;
+  /* V4-Tokens Version 3: der Schichtfarben-Nachtrag (v4-schrift-nachtrag.js) wird vor der B1-Rücknahme entfernt. */
+  return d === "src/ui/bausteine.jsx" ? ohneB1(ohneSchriftNachtrag(t)) : t;
 };
 
 /** WP-I16: Ausnahmeliste „neu seit der Basis, ohne Literale“: Dateien, die es auf der Basis nicht gab und deshalb nicht in der

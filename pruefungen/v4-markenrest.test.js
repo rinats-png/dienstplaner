@@ -152,18 +152,18 @@ describe("V4-2: Wortmarke als bereitgestelltes SVG", () => {
 });
 
 describe("V4-2: Namenszeichen-Paare aus den Tokens", () => {
-  it("tokens.js beschreibt acht Paare je Erscheinungsbild über Farbschlüssel", () => {
+  it("tokens.js beschreibt fünf Paare je Erscheinungsbild über Farbschlüssel (Version 3: Kachelakzente a1…a5 der Referenz)", () => {
     expect(typeof TOKENS.v4AvatarPaare).toBe("function");
     for (const t of ["hell", "dunkel"]) {
       const paare = TOKENS.v4AvatarPaare(t);
-      expect(paare).toHaveLength(8);
+      expect(paare).toHaveLength(5);   // V4-Tokens Version 3: Referenz .ava.a1…a5 (vorher acht Paare aus Statustönen)
       const erlaubt = new Set(Object.values(V4_FARBEN[t]));
       for (const [flaeche, schrift] of paare) {
         expect(erlaubt.has(flaeche), `${t} ${flaeche}`).toBe(true);
         expect(erlaubt.has(schrift), `${t} ${schrift}`).toBe(true);
         expect(kontrast(schrift, flaeche), `${t} ${schrift}/${flaeche}`).toBeGreaterThanOrEqual(4.5);
       }
-      expect(new Set(paare.map((p) => p.join())).size, `${t}: Paare verschieden`).toBe(8);
+      expect(new Set(paare.map((p) => p.join())).size, `${t}: Paare verschieden`).toBe(5);
     }
   });
   it("farben.js übernimmt die Paare und trägt keine einzige Hexfarbe mehr", () => {

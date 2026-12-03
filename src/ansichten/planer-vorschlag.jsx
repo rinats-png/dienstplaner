@@ -174,7 +174,7 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
     rueckPruefung: `${rueckPSatz} ${rueck ? besetzungSatz(rueck.unterbesetzt, m) : ""}`,
     rueckErgebnis: `Beschäftigte wurden dabei nicht benachrichtigt. ${rueckErgebnis ? besetzungSatz(rueckErgebnis.unterbesetzt, m) : ""}` })[ansageArt] || "";
   return (
-    <Card still data-testid="planer-vorschlag" role="region" aria-label={`${T.titel}, ${monat}`}>
+    <Card still className="planer-panel" data-testid="planer-vorschlag" role="region" aria-label={`${T.titel}, ${monat}`}>
       <h2 className="abschnitt-titel" id="planer-vorschlag-titel">{T.titel}</h2>
       <div className="nurLeser" role="status" aria-live="polite" aria-atomic="true" data-testid="planer-vorschlag-ansage">{ansage.replace(/\s+/g, " ").trim()}</div>
       <p>{T.hinweis}</p>
