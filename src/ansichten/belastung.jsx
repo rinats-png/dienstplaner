@@ -5,7 +5,9 @@ import { Leer, Card, Avatar, Seg, H1, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { zahl } from "../lib/format.js";
 import { Sparkline, Fortschritt, Erklaerkasten } from "../gestalt/bausteine.jsx";
-import { Kennzahlen, Leitraster, Seitenkarte, Punkt } from "../gestalt/ansichten.jsx";
+import { Kennzahlen, Leitraster, Seitenkarte } from "../gestalt/ansichten.jsx";
+import { UebersichtStil } from "../komponenten/uebersichten.jsx";
+import { Icon } from "../gestalt/icons.jsx";
 import { ERMUEDUNG_STUFEN, ermuedungsBild } from "../lib/belastung.js";
 
 
@@ -115,15 +117,24 @@ export function Belastung({ sitz, akt, gehZu }) {
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: C.dim, marginTop: 6 }}>
                 <span>0 Punkte</span><span>100 Punkte</span></div>
             </Seitenkarte>)}
-          <Seitenkarte titel="Was die Stufen bedeuten">
-            {Object.entries(ERMUEDUNG_STUFEN).map(([id, st]) => (
-              <div key={id} style={{ marginBottom: 12 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5 }}>
-                  <Punkt ton={st.ton || "ok"} /><b>{st.label}</b>
-                  <span style={{ fontSize: 12, color: C.dim }}>ab {st.ab} Punkte</span></div>
-                <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5, marginTop: 3, paddingLeft: 16 }}>{st.text}</div>
-              </div>))}
-          </Seitenkarte>
+          {/* Referenz 32: Legende als dunkle Karte (Bausteine aus komponenten/uebersichten.jsx), je Stufe eine Zeile mit Schwelle. */}
+          <UebersichtStil />
+          <section className="uv-k dunkel" aria-label="Was die Stufen bedeuten" style={{ marginBottom: 16 }}>
+            <div className="uv-kopf">
+              <span className="uv-chip" aria-hidden="true"><Icon n="saeulen" size={18} /></span>
+              <div><h2>Was die Stufen bedeuten</h2><small>Punkte 0 bis 100</small></div>
+            </div>
+            <div style={{ display: "grid", gap: 8 }}>
+              {Object.entries(ERMUEDUNG_STUFEN).map(([id, st]) => (
+                <div key={id} className="stufenzeile">
+                  <span className="uv-pill" style={{ flex: "none" }}>ab {st.ab}</span>
+                  <div style={{ minWidth: 0 }}>
+                    <b style={{ fontSize: 13.5 }}>{st.label}</b>
+                    <div className="uv-leise" style={{ fontSize: 12.5, lineHeight: 1.45, marginTop: 2 }}>{st.text}</div>
+                  </div>
+                </div>))}
+            </div>
+          </section>
           <Erklaerkasten>
             Die Bewertung sperrt niemanden. Wer sperrt, wo das Gesetz es nicht verlangt,
             erzeugt Umgehungen — und dann steht die Belastung nirgends mehr. Sie ist als
