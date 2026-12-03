@@ -5,7 +5,7 @@ CENTRIC — Website-Generator.
 Erzeugt die vollständige statische Website nach dist/.
 Aufruf:  python3 build.py
 """
-import datetime, math, os, re, shutil, sys
+import datetime, json, math, os, re, shutil, sys
 
 # Quelle und Ergebnis liegen getrennt: Hier neben build.py stehen nur die
 # Eingaben (Schrift Instrument Sans, Marken-SVGs), unter dist/ entsteht alles, was
@@ -54,116 +54,214 @@ def schreibe(pfad, text):
     return pfad
 
 # ════════════════════════════════════════════════════════════════════════════
-# PRODUKTDATEN — 1:1 aus dem Quelltext der Anwendung
+# PRODUKTDATEN — aus der EINEN Preisquelle der Anwendung (website/preise.json)
 #
-# Die maßgebliche Fassung steht im Anwendungsrepo unter `src/stufen.js`;
-# dort rechnet die Abrechnung damit, hier nur die Auskunft. Wer eine Zahl
-# ändert, ändert sie an beiden Orten — sonst nennt die Website einen
-# Preis, den die Anwendung nicht einhält. `pruefungen/stufen.test.js`
-# hält die Zahlen drüben ausdrücklich fest, damit man beim Ändern hier
-# vorbeikommt.
+# Die Zahlen stehen nur in server/lib/preise.mjs (versionierte Preisquelle,
+# Betreiberentscheidung P-1 … P-7, Freigabestand FREIGABE_STAND).
+# `node werkzeug/website-preise.mjs` legt deren Ableitung websitePreise() hier
+# als preise.json ab — mit Stufe, `alsPreis` und Hinweis je Block, dem
+# Paketzustand und den Leistungszeilen der Anwendung. Hier steht keine eigene
+# Zahl; pruefungen/website-quelle.test.js hält Datei und Quelle gleich.
 #
-# Das Modell in drei Sätzen: Die Grundgebühr der Stufe deckt ein
-# Kontingent an Planer-Zugängen und ein Kontingent an Standorten
-# beliebiger Größe. Jeder Planer-Zugang darüber kostet eine feste
-# Pauschale. Jeder Standort darüber kostet nach SEINER eigenen Größe.
-# Die Zahl der Beschäftigten geht in dieses vorläufige Preismodell nicht ein.
+# Regel (Koordinator 03.12.2026, ENTSCHEIDUNG-PREISE-INTELLIGENCE-2026-12-03,
+# „Grenzen der Umsetzung“): Die Website zeigt die Beträge der Quelle mit ihrem
+# Stufenhinweis. Solange ein Block nicht „buchbar“ ist, trägt jeder Betrag
+# sichtbar die Kennzeichnung „<Stufe> – noch nicht buchbar“ und den Hinweis der
+# Quelle, damit nichts wie ein buchbares Angebot wirkt. Intelligence und das
+# Credit-Paket stehen nicht in preise.json und erscheinen nicht.
+# Fail-closed: Fehlt ein Block, eine Stufe oder ein Betrag, gilt der Block als
+# „geplant“; ein fehlender oder ungültiger Betrag erscheint nicht.
 # ════════════════════════════════════════════════════════════════════════════
+with open(os.path.join(QUELLE, "preise.json"), encoding="utf-8") as _datei:
+    PREISQUELLE = json.load(_datei)
 
-# ════════════════════════════════════════════════════════════════════════════
-# PAKETZUSTAND — die EINE Quelle dafür, was die Website über ein Branchenpaket sagt
-#
-# Betreiberentscheidung 2026-11-24 (P2-39, Option A) und G9 der Anwendung:
-# Nur ein Paket im Zustand 5 („buchbar und abrechenbar") darf mit Preis genannt,
-# als Schalter im Preisrechner angeboten und als „enthalten" beworben werden.
-# Zustand 1 bis 4: „In Vorbereitung – noch nicht buchbar", ohne Preis, ohne
-# Schalter. Preisrechner, Tabellen, Karten und Texte werden aus dieser Tabelle
-# erzeugt; es gibt keine zweite Liste.
-#
-# Fail-closed: Ein Paket, das hier nicht steht (neues Modul), hat Zustand 1.
-# Ein Wert außerhalb 1 bis 5 gilt ebenfalls als Zustand 1. Die Zielpreise stehen
-# als `zielpreis` in PAKETE; gedruckt werden sie nur über `paket_preis()`.
-# Quelle der Wahrheit in der Anwendung: server/lib/paketstand.mjs
-# (Stand 2026-12-02: Betreiberentscheidung, alle zwölf Branchenmodule vorläufig aktiviert =
-# Registry-Zustand 3 je Paket; PAKET_FREIGABEN ist weiter leer: kein Paket ist buchbar). Wird dort ein Paket
-# freigegeben, ändert sich hier genau diese Tabelle — bewusst, mit Prüfsatz.
-# ════════════════════════════════════════════════════════════════════════════
-PAKET_ZUSTAND = {
-    "sicherheit": 3,
-    "pflege": 3,
-    "klinik": 3,
-    "industrie": 3,
+STUFEN_NAMEN = ("geplant", "technisch verfügbar", "freigegeben", "buchbar")
+
+
+def block(name):
+    """Ein Block der Ableitung; fehlt er, ist er „geplant“."""
+    b = PREISQUELLE.get(name)
+    return b if isinstance(b, dict) else {"stufe": "geplant", "alsPreis": False}
+
+
+def stufe_von(b):
+    """Stufe eines Blocks; unbekannt = „geplant“, „buchbar“ ohne echtes alsPreis ebenso (widersprüchlich)."""
+    st = b.get("stufe")
+    if st not in STUFEN_NAMEN or (st == "buchbar" and b.get("alsPreis") is not True):
+        return "geplant"
+    return st
+
+
+def buchbar(b):
+    return stufe_von(b) == "buchbar" and b.get("alsPreis") is True
+
+
+def kennzeichnung(b):
+    """„Technisch verfügbar – noch nicht buchbar“ usw.; leer nur für einen buchbaren Block."""
+    if buchbar(b):
+        return ""
+    st = stufe_von(b)
+    return f"{st[0].upper()}{st[1:]} – noch nicht buchbar"
+
+
+def hinweis(b):
+    """Hinweistext der Quelle (nur, solange der Block nicht buchbar ist)."""
+    if buchbar(b):
+        return ""
+    h = b.get("hinweis")
+    return h if isinstance(h, str) and h else "Noch nicht buchbar."
+
+
+def kennz_html(b, klasse="stufen-kennz"):
+    """Die sichtbare Kennzeichnung samt Hinweis — leer für einen buchbaren Block."""
+    if buchbar(b):
+        return ""
+    return (f'<p class="{klasse}"><strong>{kennzeichnung(b)}</strong> '
+            f'<span>{hinweis(b)}</span></p>')
+
+
+def zahl(x):
+    """Ein Betrag oder eine Schwelle aus der Quelle — nur eine echte Zahl, sonst None."""
+    return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+
+
+def euro(n):
+    return f"{n:g} €"
+
+
+TARIFE = block("tarife")
+STAFFEL = block("standortStaffel")
+PLANER_BLOCK = block("zusatzPlaner")
+INDIVIDUELL = block("individuellAb")
+TARIF_KENNZ = kennzeichnung(TARIFE)
+
+# Kurztext je Stufe (Werbung, keine Zahl); Kontingente und Leistungen aus der Quelle.
+CLAIMS = {
+    "basis": "Eine Planung, ein Standort. Für den Betrieb, der an einem Ort arbeitet.",
+    "pro": "Der Regelfall: mehrere Planende, geprüfte Arbeitszeit, Lohnübergabe.",
+    "enterprise": "Verteilte Betriebe, Auftraggeber-Nachweise, Auftragsverarbeitung.",
 }
-PAKET_BUCHBAR_AB = 5
-PAKET_VORB = "In Vorbereitung \u2013 noch nicht buchbar"
 
 
-def paket_zustand(pid):
-    z = PAKET_ZUSTAND.get(pid, 1)
-    return z if isinstance(z, int) and not isinstance(z, bool) and 1 <= z <= 5 else 1
-
-
-def paket_buchbar(p):
-    return paket_zustand(p["id"]) >= PAKET_BUCHBAR_AB
-
-
-def paket_preis(p):
-    """Der Zielpreis eines Pakets — nur bei Zustand 5, sonst None (kein Preis)."""
-    return p["zielpreis"] if paket_buchbar(p) else None
-
-
-def paket_status(p):
-    """Zeile unter einem Paketnamen: Preis (Zustand 5) oder der Hinweis „In Vorbereitung"."""
-    pr = paket_preis(p)
-    return f"+ {pr} \u20ac je Monat und Betrieb" if pr is not None else PAKET_VORB
-
-
-_PAKET_FREI = any(paket_zustand(i) >= PAKET_BUCHBAR_AB for i in PAKET_ZUSTAND)
-PAKET_ENTERPRISE_ZEILE = ("Zwei Branchenpakete enthalten" if _PAKET_FREI
-                          else "Branchenpakete: in Vorbereitung, noch nicht buchbar")
-PAKET_HINWEIS_ENTERPRISE = ("Im Tarif Enterprise sind zwei Branchenpakete enthalten." if _PAKET_FREI
-                            else "Die Branchenpakete sind in Vorbereitung und noch nicht buchbar. "
-                                 "Es gibt keinen Preis und keine Buchung, bis ein Paket freigegeben ist.")
+def leistungszeile(z):
+    if isinstance(z, dict):
+        t = z.get("text", "")
+        return f"{t} – in Vorbereitung" if z.get("inVorbereitung") is True else t
+    return str(z)
 
 
 STUFEN = [
-    dict(id="basis", name="Basis", grund=89, planer_inkl=1, standorte_inkl=1, pakete_frei=0,
-         claim="Eine Planung, ein Standort. Für den Betrieb, der an einem Ort arbeitet.",
-         leistungen=["Dienstplanung mit Rotationsmodellen", "Anträge und Tauschbörse",
-                     "Kalender-Feed und Weckzeiten", "Mobile Ansicht",
-                     "Export in offenen Formaten"]),
-    dict(id="pro", name="Business", grund=159, planer_inkl=3, standorte_inkl=2, pakete_frei=0,
-         claim="Der Regelfall: mehrere Planende, geprüfte Arbeitszeit, Lohnübergabe.",
-         leistungen=["Alles aus Basis", "Qualifikationen mit Ablauf", "Arbeitszeitprüfung",
-                     "Belastbarkeitsanalyse", "Lohnausgabe — ein Klick zur Lohnbuchhaltung"]),
-    dict(id="enterprise", name="Enterprise", grund=279, planer_inkl=8, standorte_inkl=4, pakete_frei=2,
-         claim="Verteilte Betriebe, Auftraggeber-Nachweise, Auftragsverarbeitung.",
-         leistungen=["Alles aus Business", PAKET_ENTERPRISE_ZEILE,
-                     "Leistungsnachweis für Auftraggeber",
-                     "Auftragsverarbeitung nach Artikel 28", "Supportleistungen nach Vereinbarung"]),
+    dict(id=t["id"], name=t["name"], grund=zahl(t.get("grund")),
+         planer_inkl=t["planerInklusive"], standorte_inkl=t["standorteInklusive"],
+         pakete_frei=t.get("paketeInklusive", 0), claim=CLAIMS.get(t["id"], ""),
+         leistungen=[leistungszeile(z) for z in PREISQUELLE.get("leistungen", {}).get(t["id"], [])])
+    for t in TARIFE.get("liste", [])
 ]
 
-# Was ein zusätzlicher Standort kostet — gestaffelt nach seiner eigenen
-# Größe, nicht nach der des Betriebs. Unter fünfzehn Personen ist ein Ort
-# eine Postanschrift und keine Einrichtung; deshalb kostet er nichts.
-# (bis, zuschlag, label); bis=None heißt „und darüber".
-STANDORT_BAENDER = [
-    (14, 0, "bis 14 Personen"),
-    (40, 29, "15 – 40 Personen"),
-    (80, 49, "41 – 80 Personen"),
-    (150, 79, "81 – 150 Personen"),
-    (None, 119, "über 150 Personen"),
-]
+# Zusätzliche Standorte, gestaffelt nach ihrer eigenen Größe: (bis, zuschlag, label);
+# bis=None heißt „und darüber".
+STANDORT_BAENDER = [(z.get("bis"), zahl(z.get("zuschlag")), z["label"]) for z in STAFFEL.get("liste", [])]
 
-# Ein Planer-Zugang über dem Kontingent — feste Pauschale, unabhängig von
-# der Betriebsgröße.
-ZUSATZ_PLANER = 25
+# Ein Planer-Zugang über dem Kontingent.
+ZUSATZ_PLANER = zahl(PLANER_BLOCK.get("preis"))
 
-# Jenseits dieser Größe rechnet die Formel weiter, aber ein Betrieb dieser
-# Art soll nicht allein vor einem Formular stehen. Ab hier steht
-# „Sprechen Sie uns an" statt einer Zahl.
-KONTAKT_AB_PLANER = 16
-KONTAKT_AB_ZUSCHLAGSSTANDORTE = 9
+# Ab hier individuelles Angebot (P-6), „ab" heißt ≥. Schwellen, keine Beträge.
+KONTAKT_AB_PLANER = zahl(INDIVIDUELL.get("planer"))
+KONTAKT_AB_ZUSCHLAGSSTANDORTE = zahl(INDIVIDUELL.get("zuschlagspflichtigeStandorte"))
+
+# Der Rechner braucht jede Zahl, mit der er rechnet; fehlt eine, steht dort nur der Hinweis.
+RECHNER_AN = (bool(STUFEN) and all(x["grund"] is not None for x in STUFEN)
+              and bool(STANDORT_BAENDER) and all(z is not None for _, z, _l in STANDORT_BAENDER)
+              and ZUSATZ_PLANER is not None
+              and KONTAKT_AB_PLANER is not None and KONTAKT_AB_ZUSCHLAGSSTANDORTE is not None)
+# Kennzeichnung des Rechners: die „schwächste“ Stufe der Blöcke, mit denen er rechnet.
+_RB = [TARIFE, STAFFEL, PLANER_BLOCK]
+RECHNER_BLOCK = min(_RB, key=lambda x: (STUFEN_NAMEN.index(stufe_von(x)), buchbar(x)))
+RECHNER_BUCHBAR = all(buchbar(x) for x in _RB)
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# PAKETE — Stufe, Preis und Hinweis je Branchenpaket aus derselben Ableitung
+#
+# Betreiberentscheidung 2026-11-24 (P2-39) und G9 der Anwendung: Ein Schalter
+# im Rechner und „inklusive" gibt es nur für ein buchbares Paket (Stufe
+# „buchbar"). Liefert die Quelle einen Betrag, steht er mit der Kennzeichnung
+# der Stufe da; sonst nur der Hinweis. Ein Paket, das in der Quelle fehlt
+# (neues Modul), ist fail-closed: kein Preis, kein Schalter, „In Vorbereitung".
+# ════════════════════════════════════════════════════════════════════════════
+PAKET_DATEN = {x["id"]: x for x in block("pakete").get("liste", []) if isinstance(x, dict) and "id" in x}
+PAKET_VORB = "In Vorbereitung – noch nicht buchbar"
+_PAKET_FEHLT = {"stufe": "geplant", "alsPreis": False, "hinweis": "In Vorbereitung."}
+
+
+def paket_info(pid):
+    return PAKET_DATEN.get(pid, _PAKET_FEHLT)
+
+
+def paket_preis(p):
+    """Der Betrag eines Pakets aus der Quelle (None, wenn sie keinen liefert)."""
+    return zahl(paket_info(p["id"]).get("preis")) if p["id"] in PAKET_DATEN else None
+
+
+def paket_buchbar(p):
+    return buchbar(paket_info(p["id"])) and paket_preis(p) is not None
+
+
+def paket_kennz(p):
+    return kennzeichnung(paket_info(p["id"]))
+
+
+def paket_hinweis(p):
+    return hinweis(paket_info(p["id"]))
+
+
+def paket_status(p):
+    """Zeile unter einem Paketnamen: Betrag mit Kennzeichnung, oder „In Vorbereitung"."""
+    pr = paket_preis(p)
+    if pr is None:
+        return PAKET_VORB
+    k = paket_kennz(p)
+    return f"+ {euro(pr)} je Monat und Betrieb" + (f" · {k}" if k else "")
+
+
+_PAKET_FREI = any(paket_buchbar(dict(id=i)) for i in PAKET_DATEN)
+_ENTERPRISE = next((x for x in STUFEN if x["id"] == "enterprise"), None)
+_N_INKL = _ENTERPRISE["pakete_frei"] if _ENTERPRISE else 0
+PAKET_HINWEIS_ENTERPRISE = (
+    (f"Im Tarif Enterprise {'ist ein Branchenpaket' if _N_INKL == 1 else f'sind {_N_INKL} Branchenpakete'} "
+     "nach Wahl enthalten.") if _PAKET_FREI and _N_INKL
+    else "Die Branchenpakete sind in Vorbereitung und noch nicht buchbar. "
+         "Ein genannter Betrag ist der Preis der Anwendung mit seiner Stufe, kein Angebot; "
+         "gebucht werden kann ein Paket erst, wenn es freigegeben und buchbar ist.")
+
+
+# Weitere Konditionen (Rabatte, Einrichtung, Testbetrieb) — Zeilen nur aus vorhandenen Zahlen.
+def konditionen_zeilen():
+    z = []
+    r = block("rabatte")
+    jv = zahl(r.get("jahresvorauszahlungProzent"))
+    if jv is not None:
+        z.append((r, "Jahresvorauszahlung", f"{jv:g} % Nachlass auf die Jahressumme"))
+    pi = r.get("pilot") if isinstance(r.get("pilot"), dict) else {}
+    pp, pm = zahl(pi.get("prozent")), zahl(pi.get("monate"))
+    if pp is not None and pm is not None:
+        z.append((r, "Pilotbetrieb", f"{pp:g} % Nachlass für {pm:g} Monate"
+                  + ("; nicht mit anderen Nachlässen kombinierbar" if r.get("kumulierbar") is False else "")))
+    e = block("einrichtung")
+    es, ep = zahl(e.get("selbst")), zahl(e.get("persoenlichAb"))
+    if es is not None:
+        z.append((e, "Einrichtung durch den Betrieb selbst", euro(es)))
+    if ep is not None:
+        z.append((e, "Persönliche Einrichtung", f"ab {euro(ep)}"))
+    if isinstance(e.get("migration"), str) and e.get("migration"):
+        z.append((e, "Datenübernahme", e["migration"]))
+    t = block("testbetrieb")
+    tt, tk = zahl(t.get("tage")), zahl(t.get("kosten"))
+    if tt is not None and tk is not None:
+        z.append((t, "Testbetrieb", f"{tt:g} Tage, {euro(tk)}"
+                  + (", ohne Zahlungsdaten" if t.get("zahlungsdaten") is False else "")
+                  + (", endet ohne automatische Verlängerung" if t.get("automatischeVerlaengerung") is False else "")))
+    return z
 
 
 def mehrzahl(n, eins, viele):
@@ -171,7 +269,7 @@ def mehrzahl(n, eins, viele):
     return f"{n} {eins if n == 1 else viele}"
 
 PAKETE = [
-    dict(id="sicherheit", name="Sicherheitsdienst", zielpreis=79, band="Posten, § 34a, Wachbuch",
+    dict(id="sicherheit", name="Sicherheitsdienst", band="Posten, § 34a, Wachbuch",
          kurz="Objektbezogene Posten, Sachkundenachweis mit Warnung vor und nach Ablauf, Wachbuch, "
               "Standortprüfung beim Stempeln.",
          punkte=["Posten je Objekt statt Dienste je Einheit",
@@ -179,7 +277,7 @@ PAKETE = [
                  "Wachbuch mit Übergabe und Vorkommnissen",
                  "Standortprüfung beim Stempeln (Geofence)",
                  "Objektbericht für den Auftraggeber"]),
-    dict(id="pflege", name="Pflege", zielpreis=89, band="Fachkraftquote je Dienst",
+    dict(id="pflege", name="Pflege", band="Fachkraftquote je Dienst",
          kurz="Fachkraftquote je Dienst, Übergabeprotokoll, Wohnbereichsplanung, "
               "Betreuungskräfte nach § 43b.",
          punkte=["Fachkraftquote wird je einzelnem Dienst geprüft, nicht je Schicht",
@@ -187,7 +285,7 @@ PAKETE = [
                  "Betreuungskräfte nach § 43b SGB XI",
                  "Übergabeprotokoll zwischen den Diensten",
                  "Pflegequalifikationen mit Ablaufdatum"]),
-    dict(id="klinik", name="Klinik", zielpreis=129, band="Bereitschaft, geteilte Dienste",
+    dict(id="klinik", name="Klinik", band="Bereitschaft, geteilte Dienste",
          kurz="Bereitschaftsdienst und Rufbereitschaft mit eigener Anrechnung, "
               "geteilte Dienste, Funktionsdienste, Rotationen.",
          punkte=["Bereitschaftsdienst und Rufbereitschaft mit eigener Anrechnung",
@@ -195,7 +293,7 @@ PAKETE = [
                  "Funktionsdienste getrennt vom Stationsdienst",
                  "Rotationen über Abteilungen hinweg",
                  "Übergabe und Fachkraftquote inbegriffen"]),
-    dict(id="industrie", name="Industrie und Anlagen", zielpreis=59, band="Anlagen, Kontimodelle",
+    dict(id="industrie", name="Industrie und Anlagen", band="Anlagen, Kontimodelle",
          kurz="Anlagenbindung, Maschinenqualifikationen, Kontischichtmodelle mit Stufenversatz.",
          punkte=["Personen an Anlagen statt an Räume binden",
                  "Maschinenqualifikationen als Einsatzvoraussetzung",
@@ -636,12 +734,15 @@ def paket_schalter():
             f'<label class="check"><input type="checkbox" name="paket" '
             f'value="{p["id"]}" data-preis="{paket_preis(p)}">'
             f'<span class="check-feld"><b>{p["name"]}</b>'
-            f'<em>+{paket_preis(p)} \u20ac</em></span></label>')
+            f'<em>+{euro(paket_preis(p))}</em></span></label>')
     if not o:
         return (f'<p class="klein">Branchenpakete: {PAKET_VORB}. '
                 'Sie sind im Preisrechner nicht w\u00e4hlbar und nicht Teil der Rechnung.</p>')
     return f'<div class="checks">{"".join(o)}</div>'
 
+
+TEASER_STUFEN = (" · ".join(f'{x["name"]} {euro(x["grund"])}' for x in STUFEN if x["grund"] is not None)
+                 + " je Monat für den Betrieb" + (f" ({TARIF_KENNZ})" if TARIF_KENNZ else ""))
 
 seiten = {}
 
@@ -693,7 +794,7 @@ seiten["index.html"] = dict(
 
 {sect('<p class="rail-lab">Fachwelten \u00b7 in Vorbereitung</p><ul class="branchen-band">' + "".join(
       f'<li><b>{p["name"].split(" und ")[0]}</b><span>{p["band"]}</span>'
-      f'<em>{f"+{paket_preis(p)} €" if paket_buchbar(p) else "In Vorbereitung"}</em></li>'
+      f'<em>{f"+{euro(paket_preis(p))} · {paket_kennz(p)}" if paket_preis(p) is not None else "In Vorbereitung"}</em></li>'
       for p in PAKETE) + '</ul>', "sect-band")}
 
 {sect(kopfzeile("Das Problem", "Schichtplanung scheitert selten am Planen",
@@ -801,7 +902,7 @@ seiten["index.html"] = dict(
       führen — nicht die Zahl der Beschäftigten. Die Konditionen werden individuell
       vereinbart.</p>
     <ul class="tick gross">
-      <li>Basis 89 € · Business 159 € · Enterprise 279 € je Monat für den Betrieb</li>
+      <li>{TEASER_STUFEN}</li>
       <li>Standorte im Kontingent sind im Grundpreis der Stufe enthalten, unabhängig von ihrer Größe</li>
       <li>Vorläufige Preise — CENTRIC ist noch nicht allgemein buchbar</li>
     </ul>
@@ -809,10 +910,11 @@ seiten["index.html"] = dict(
   </div>
   <div class="preis-teaser">
     {"".join(f'<div class="pt-zeile"><span>{s["name"]}</span><span class="pt-preis">'
-             f'{s["grund"]} €</span><span class="pt-bis">'
+             f'{euro(s["grund"]) if s["grund"] is not None else ""}</span><span class="pt-bis">'
              f'{mehrzahl(s["planer_inkl"], "Planer", "Planer")} · '
              f'{mehrzahl(s["standorte_inkl"], "Standort", "Standorte")}'
              f'</span></div>' for s in STUFEN)}
+    {kennz_html(TARIFE)}
     <p class="klein">Alle Preise je Monat und Betrieb, zuzüglich Umsatzsteuer.</p>
   </div>
 </div>''')}
@@ -960,7 +1062,8 @@ branchen_body = [sect(kopfzeile(
     "Der Kern ist für alle Betriebe derselbe: Schichtplanung, Anträge, Zeiten, "
     "Stundenkonten, Qualifikationen, Auswertungen. Was darüber hinaus fachlich nötig ist, "
     "soll als Paket kommen. Die Branchenpakete sind in Vorbereitung und noch nicht buchbar: "
-    "Preis und Buchung gibt es erst, wenn ein Paket freigegeben ist.", tag="h1"), "sect-titel")]
+    "Ein genannter Betrag ist der Preis der Anwendung mit seiner Stufe, kein Angebot; gebucht "
+    "werden kann ein Paket erst, wenn es freigegeben und buchbar ist.", tag="h1"), "sect-titel")]
 for i, p in enumerate(PAKETE):
     bild = plan_strip(24, 480, dark=False)
     branchen_body.append(sect(f'''<div class="split split-eng{" umgekehrt" if i % 2 else ""}">
@@ -968,7 +1071,7 @@ for i, p in enumerate(PAKETE):
     <p class="eyebrow tint">Branchenpaket · {paket_status(p)}</p>
     <h2>{p["name"]}</h2>
     <p class="lead">{p["kurz"]}</p>
-    {"" if paket_buchbar(p) else '<p class="klein">Geplanter Umfang. Noch nicht verfügbar, noch nicht buchbar.</p>'}
+    {"" if paket_buchbar(p) else f'<p class="klein">Geplanter Umfang. {paket_hinweis(p)}</p>'}
     <ul class="tick gross">{"".join(f"<li>{x}</li>" for x in p["punkte"])}</ul>
   </div>
   <div class="karte karte-bild">
@@ -1002,8 +1105,10 @@ def tarif_tafel():
     sp = "".join(
         f'<div class="tf-sp{" tf-sp-mitte" if s["id"] == "pro" else ""}">'
         f'<h2 class="tf-name">{s["name"]}</h2>'
-        f'<p class="tf-preis"><b>{s["grund"]}</b><span>€ je Monat<br>für den Betrieb</span></p>'
-        f'<p class="tf-claim">{s["claim"]}</p>'
+        + (f'<p class="tf-preis"><b>{s["grund"]:g}</b><span>€ je Monat<br>für den Betrieb</span></p>'
+           if s["grund"] is not None else "")
+        + kennz_html(TARIFE, "tf-hinweis")
+        + f'<p class="tf-claim">{s["claim"]}</p>'
         f'<p class="tf-grenze">{mehrzahl(s["planer_inkl"], "Planer-Zugang", "Planer-Zugänge")}'
         f' · {mehrzahl(s["standorte_inkl"], "Standort", "Standorte")} beliebiger Größe</p>'
         f'<ul class="tick">{"".join(f"<li>{x}</li>" for x in s["leistungen"])}</ul>'
@@ -1012,27 +1117,16 @@ def tarif_tafel():
         for s in STUFEN)
     return f'<div class="tarif-tafel">{sp}</div>'
 
-seiten["preise.html"] = dict(
-    title="Preise — CENTRIC",
-    desc="Bezahlt wird, wer plant: Basis 89 €, Business 159 €, Enterprise 279 € je Monat "
-         "für den Betrieb, vorläufig; Konditionen werden individuell vereinbart. "
-         "Branchenpakete sind in Vorbereitung und noch nicht buchbar.",
-    body=f"""
-{sect(kopfzeile("Preise", "Bezahlt wird, wer plant.",
-                "Im vorläufigen Preismodell geht die Zahl der Beschäftigten nicht in den Preis "
-                "ein; die Konditionen werden individuell vereinbart. Den Preis bestimmen zwei "
-                "Organisationsentscheidungen: wie viele Personen zentral mitplanen, und wie "
-                "viele eigenständige Standorte der Betrieb führt. Alle Preise zuzüglich "
-                "Umsatzsteuer.", tag="h1"), "sect-titel")}
-
-{sect(tarif_tafel() +
-      '<p class="klein mitte"><strong>Vorläufige Preise.</strong> CENTRIC ist noch nicht '
-      'allgemein buchbar; abgerechnet wird erst nach Vertragsschluss.</p>'
-      '<p class="klein mitte">Innerhalb des Kontingents kostet ein Standort nichts, '
-      'unabhängig von seiner Größe. Wer an einem Ort wächst, zahlt dafür nie mehr — '
-      'erst ein <em>weiterer</em>, eigenständiger Standort macht einen Unterschied.</p>')}
-
-{sect(f'''{kopfzeile("Rechner", "Was kostet CENTRIC für Ihren Betrieb?",
+def rechner_abschnitt():
+    """Der Preisrechner mit den Zahlen der Quelle. Solange Tarife, Planer-Pauschale oder Staffel nicht
+    buchbar sind, heißt das Ergebnis „Geplanter Monatsbetrag“ und trägt Kennzeichnung und Hinweis."""
+    if not RECHNER_AN:
+        return sect(kopfzeile("Rechner", "Ihr Preis für Ihren Betrieb",
+                              "Den Preisrechner zeigen wir, sobald alle Preise der Quelle vorliegen. "
+                              + hinweis(RECHNER_BLOCK)) +
+                    '<p><a class="btn btn-primary" href="kontakt.html#demo">Angebot anfragen</a></p>',
+                    "sect-hell", "rechner")
+    return sect(f'''{kopfzeile("Rechner", "Was kostet CENTRIC für Ihren Betrieb?",
       "Dieselbe Rechnung wie in der Anwendung: Grundgebühr der Stufe, Pauschale je "
       "Planer-Zugang über dem Kontingent, Zuschlag je Standort über dem Kontingent, "
       "Branchenpakete sind in Vorbereitung und noch nicht Teil der Rechnung.")}
@@ -1045,10 +1139,11 @@ seiten["preise.html"] = dict(
     </fieldset>
   </form>
   <aside class="rechner-aus dunkel" aria-live="polite">
-    <p class="ra-lab">Stufe <span id="stufe">Basis</span> · monatlich, zuzüglich Umsatzsteuer</p>
+    <p class="ra-lab">{"Monatsbetrag" if RECHNER_BUCHBAR else "Geplanter Monatsbetrag"} · Stufe <span id="stufe">Basis</span> · zuzüglich Umsatzsteuer</p>
     <p class="ra-summe"><span id="summe">—</span> <em>€</em></p>
     <dl class="ra-zeilen" id="zeilen"></dl>
     <p class="ra-kopf" id="jekopf"></p>
+    {kennz_html(RECHNER_BLOCK, "ra-kennz")}
     <a class="btn btn-primary btn-voll" href="kontakt.html#demo">Angebot anfragen</a>
   </aside>
 </div>
@@ -1057,7 +1152,30 @@ Aufpreis trägt — die Stufen unterscheiden sich aber auch im Funktionsumfang, 
 im Kontingent. Der Rechner nimmt alle Standorte gleich groß an; in der Anwendung wird
 jeder einzeln erfasst und zuschlagspflichtige Standorte werden nach ihrer eigenen Größe
 eingestuft. Wenn für Ihren Betrieb eine andere Stufe günstiger ist, sagen wir Ihnen
-das — auch wenn es die kleinere ist.</p>''', "sect-hell", "rechner")}
+das — auch wenn es die kleinere ist.</p>''', "sect-hell", "rechner")
+
+seiten["preise.html"] = dict(
+    title="Preise — CENTRIC",
+    desc=f"Bezahlt wird, wer plant: {TEASER_STUFEN}. "
+         + "Konditionen werden individuell vereinbart. "
+         "Branchenpakete sind in Vorbereitung und noch nicht buchbar.",
+    body=f"""
+{sect(kopfzeile("Preise", "Bezahlt wird, wer plant.",
+                "Im vorläufigen Preismodell geht die Zahl der Beschäftigten nicht in den Preis "
+                "ein; die Konditionen werden individuell vereinbart. Den Preis bestimmen zwei "
+                "Organisationsentscheidungen: wie viele Personen zentral mitplanen, und wie "
+                "viele eigenständige Standorte der Betrieb führt. Alle Preise zuzüglich "
+                "Umsatzsteuer.", tag="h1"), "sect-titel")}
+
+{sect(tarif_tafel() +
+      ('<p class="klein mitte"><strong>Vorläufige Preise.</strong> CENTRIC ist noch nicht '
+       'allgemein buchbar; abgerechnet wird erst nach Vertragsschluss.</p>')
+      + 
+      '<p class="klein mitte">Innerhalb des Kontingents kostet ein Standort nichts, '
+      'unabhängig von seiner Größe. Wer an einem Ort wächst, zahlt dafür nie mehr — '
+      'erst ein <em>weiterer</em>, eigenständiger Standort macht einen Unterschied.</p>')}
+
+{rechner_abschnitt()}
 
 {sect(f'''{kopfzeile("Standortzuschlag", "Nur was über dem Kontingent liegt — und nur nach eigener Größe",
       "Die größten Standorte zählen automatisch ins Kontingent; ausgewählt werden muss "
@@ -1067,20 +1185,35 @@ das — auch wenn es die kleinere ist.</p>''', "sect-hell", "rechner")}
 <thead><tr><th>Größe des zusätzlichen Standorts</th><th>Zuschlag je Monat</th></tr></thead>
 <tbody>{"".join(
     f"<tr><td>{lab}</td><td><strong>"
-    + (f"+ {zu} €" if zu else "kostenlos") + "</strong></td></tr>"
+    + ((f"+ {euro(zu)}" if zu else "kostenlos") if zu is not None else "nicht angegeben")
+    + "</strong></td></tr>"
     for _, zu, lab in STANDORT_BAENDER)}</tbody>
 </table></div>
+{kennz_html(STAFFEL)}
 <p class="klein">Unter fünfzehn Personen ist ein Ort eine Postanschrift und keine
 Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquartier.
-Solche Orte kosten nichts, auch außerhalb des Kontingents. Ein zusätzlicher
-Planer-Zugang kostet {ZUSATZ_PLANER} € im Monat, unabhängig von der Betriebsgröße.</p>''')}
+{"Solche Orte kosten nichts, auch außerhalb des Kontingents." if STANDORT_BAENDER and STANDORT_BAENDER[0][1] == 0 else ""}
+{f"Ein zusätzlicher Planer-Zugang kostet {euro(ZUSATZ_PLANER)} im Monat, unabhängig von der Betriebsgröße."
+ if ZUSATZ_PLANER is not None else
+ "Ein zusätzlicher Planer-Zugang kostet eine feste Pauschale, unabhängig von der Betriebsgröße."}</p>
+{kennz_html(PLANER_BLOCK)}''')}
+
+{sect(f'''{kopfzeile("Konditionen", "Nachlässe, Einrichtung und Testbetrieb")}
+<div class="tabelle-w" tabindex="0" role="region" aria-label="Tabelle, seitlich verschiebbar"><table class="tab">
+<thead><tr><th>Posten</th><th>Kondition</th><th>Stufe</th></tr></thead>
+<tbody>{"".join(f"<tr><td>{was}</td><td><strong>{wert}</strong></td><td>{kennzeichnung(b) or 'buchbar'}</td></tr>"
+               for b, was, wert in konditionen_zeilen())}</tbody>
+</table></div>
+<p class="klein">{" ".join(dict.fromkeys(hinweis(b) for b, _w, _x in konditionen_zeilen() if hinweis(b)))}
+Was im Einzelfall gilt, steht im Vertrag.</p>''')}
 
 {sect(f'''{kopfzeile("Pakete", "Branchenpakete: in Vorbereitung")}
 <div class="grid-4">{"".join(
     f'<article class="karte"><h3>{p["name"]}</h3>'
-    + (f'<p class="tarif-preis klein-preis"><strong>+ {paket_preis(p)} €</strong>'
-       f'<span>je Monat und Betrieb</span></p>' if paket_buchbar(p)
+    + (f'<p class="tarif-preis klein-preis"><strong>+ {euro(paket_preis(p))}</strong>'
+       f'<span>je Monat und Betrieb</span></p>' if paket_preis(p) is not None
        else f'<p class="preis-mini">{PAKET_VORB}</p>')
+    + (kennz_html(paket_info(p["id"])) if not paket_buchbar(p) else "")
     + f'<p>{p["kurz"]}</p>'
     f'<a href="branchen.html#{p["id"]}">Zum Paket</a></article>' for p in PAKETE)}</div>
 <p class="klein">{PAKET_HINWEIS_ENTERPRISE}</p>''', "sect-hell")}
@@ -1111,9 +1244,13 @@ Planer-Zugang kostet {ZUSATZ_PLANER} € im Monat, unabhängig von der Betriebsg
            "weiterer, eigenständiger Standort dazukommt und das Kontingent der Stufe "
            "voll ist."),
           ("Was kostet ein zusätzlicher Standort?",
-           "Das hängt an seiner eigenen Größe, nicht an der des Betriebs: bis vierzehn "
-           "Personen nichts, darüber gestaffelt von 29 € bis 119 € im Monat. Die "
-           "größten Standorte zählen dabei automatisch ins Kontingent — auswählen "
+           "Das hängt an seiner eigenen Größe, nicht an der des Betriebs. "
+           + (f"Bis {STANDORT_BAENDER[0][0]} Personen nichts, darüber gestaffelt von "
+              f"{euro(min(z for _, z, _l in STANDORT_BAENDER if z))} bis "
+              f"{euro(max(z for _, z, _l in STANDORT_BAENDER if z))} im Monat"
+              + (f" ({kennzeichnung(STAFFEL)}). " if kennzeichnung(STAFFEL) else ". ")
+              if RECHNER_AN else "")
+           + "Die größten Standorte zählen dabei automatisch ins Kontingent — auswählen "
            "müssen Sie nichts."),
           ("Gibt es eine Mindestlaufzeit?",
            "Laufzeit, Kündigung und eine mögliche Testphase werden individuell vereinbart. "
@@ -2217,6 +2354,11 @@ __TOKENS_BAND__
 .tf-preis b{font-weight:700; font-size:clamp(2.6rem,2rem + 2.4vw,3.6rem); line-height:1;
   letter-spacing:-.03em; color:var(--text)}
 .tf-preis span{font-size:.82rem; line-height:1.45; color:var(--text-schwach)}
+.tf-hinweis,.stufen-kennz,.ra-kennz{font-size:.86rem; line-height:1.45; margin:0 0 14px}
+.tf-hinweis strong,.stufen-kennz strong,.ra-kennz strong{display:inline-block; font-weight:700;
+  border:1px solid currentColor; border-radius:4px; padding:1px 6px; margin-right:4px}
+.tf-hinweis,.stufen-kennz{color:var(--text)}
+.ra-kennz{color:inherit; margin-top:12px}
 .tf-claim{color:var(--text-dim); font-size:.96rem; margin-bottom:12px}
 .tf-grenze{font-size:.86rem; color:var(--text-schwach); border-top:1px solid var(--linie);
   padding-top:12px; margin:0}
@@ -3025,17 +3167,23 @@ def js_daten():
     HTML und müssen nicht zweimal ausgeliefert werden.
     """
     zyklus = "[" + ",".join('"%s"' % x for x in CYCLE) + "]"
+    js = JS
+    if not RECHNER_AN:
+        # Ohne Freigabe kein Rechner und keine Beträge im Skript (Koordinator 03.12.2026).
+        a = js.index("  /* \u2500\u2500 Preisrechner \u2500\u2500")
+        b = js.index("  /* \u2500\u2500 Kontaktformular: baut eine E-Mail")
+        return kontakt_js((js[:a] + js[b:]).replace("__ZYKLUS__", zyklus))
     stufen = "[" + ",".join(
-        '{id:"%s",name:"%s",grund:%d,planerInkl:%d,standorteInkl:%d,paketeFrei:%d}'
-        % (s["id"], s["name"], s["grund"], s["planer_inkl"],
+        '{id:"%s",name:"%s",grund:%s,planerInkl:%d,standorteInkl:%d,paketeFrei:%d}'
+        % (s["id"], s["name"], f'{s["grund"]:g}', s["planer_inkl"],
            s["standorte_inkl"], s["pakete_frei"])
         for s in STUFEN) + "]"
     baender = "[" + ",".join(
-        '{bis:%s,zuschlag:%d}' % ("null" if bis is None else bis, zu)
+        '{bis:%s,zuschlag:%s}' % ("null" if bis is None else bis, f"{zu:g}")
         for bis, zu, _ in STANDORT_BAENDER) + "]"
-    return kontakt_js(JS.replace("__STUFEN__", stufen)
+    return kontakt_js(js.replace("__STUFEN__", stufen)
               .replace("__BAENDER__", baender)
-              .replace("__ZUSATZ_PLANER__", str(ZUSATZ_PLANER))
+              .replace("__ZUSATZ_PLANER__", f"{ZUSATZ_PLANER:g}")
               .replace("__KONTAKT_AB_PLANER__", str(KONTAKT_AB_PLANER))
               .replace("__KONTAKT_AB_STANDORTE__", str(KONTAKT_AB_ZUSCHLAGSSTANDORTE))
               .replace("__ZYKLUS__", zyklus))
