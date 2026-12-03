@@ -63,8 +63,10 @@ const H = 60 * MIN;
 
 const TRAEGER = { id: "traeger-id-1", kennung: "k-traeger", schluessel: "s-traeger", person: "t1", raum: "r1",
   mandantId: "m1", betrieb: 0, rolle: "leitung" };
+/** H1 (W6): Der Faktor der Freigebenden besteht seit langem (vor jeder Eröffnung in diesen Prüfungen). */
+const LANGE_VORHER = Date.UTC(2026, 0, 1);
 const leitung = (n, extra = {}) => ({ kennung: `k-l${n}`, schluessel: `s-l${n}`, person: `l${n}`, raum: "r1",
-  mandantId: "m1", betrieb: 0, rolle: "leitung", einheiten: [`e${n}`], ...extra });
+  mandantId: "m1", betrieb: 0, rolle: "leitung", einheiten: [`e${n}`], faktorAktiviertMs: LANGE_VORHER, ...extra });
 const immerGueltig = async () => true;
 const passt = async () => true;
 
@@ -456,5 +458,63 @@ describe("WR-3 Kern: Faktor nach dem Einlösen (zweifaktorNachVerlustNeu)", () =
     s.fehler = () => false;
     expect(s.m.get("zweifaktor:id-b")).toBe(vorher);
     expect((await ZF.zweifaktorStand(s, "id-b")).aktiv).toBe(true);
+  });
+
+  it("W6-H1: der Stand nennt den Aktivierungszeitpunkt des aktiven Faktors, sonst null", async () => {
+    const s = speicher();
+    await aktiverFaktor(s, "id-c");
+    const st = await ZF.zweifaktorStand(s, "id-c");
+    expect(st.aktiviertMs).toBe(Date.parse(JSON.parse(s.m.get("zweifaktor:id-c")).aktiviert));
+    await ZF.zweifaktorNachVerlustNeu(s, "id-c", "Probe", { erwartet: st.faktorKennung, fall: "F-AAAAAAAAAAAAAAAA" });
+    expect((await ZF.zweifaktorStand(s, "id-c")).aktiviertMs).toBeNull();
+  });
+});
+
+describe("WR-3 Kern: W6-H1 — nur Faktoren, die vor der Eröffnung aktiviert wurden", () => {
+  const frei = (s, fall, w, ms, nochGueltig = immerGueltig) =>
+    KW.fallFreigeben(s, { fall, freigebender: w, verfahren: "persoenlich", ms, nochGueltig, identitaetPassend: passt });
+
+  it("Faktor nach (oder genau bei) der Eröffnung aktiviert oder unbekannt: keine Freigabe, Fall unverändert", async () => {
+    const s = speicher();
+    const fall = await eroeffnet(s, T0);
+    for (const faktorAktiviertMs of [T0, T0 + 1, undefined, null, Number.NaN, "2026-01-01"]) {
+      expect(await frei(s, fall, leitung(1, { faktorAktiviertMs }), T0 + MIN), String(faktorAktiviertMs))
+        .toEqual({ ok: false, grund: "faktor-nach-eroeffnung" });
+    }
+    const f = JSON.parse(s.m.get(`verlustfall:${fall}`));
+    expect(f.stand).toBe("offen");
+    expect(f.freigaben).toEqual([]);
+    expect((await frei(s, fall, leitung(1, { faktorAktiviertMs: T0 - 1 }), T0 + MIN)).stand).toBe("teilfreigegeben");
+    expect(JSON.parse(s.m.get(`verlustfall:${fall}`)).freigaben[0].faktorAktiviertMs).toBe(T0 - 1);
+  });
+
+  it("frühere Freigabe verfällt, wenn die Prüfung einen danach aktivierten Faktor meldet (kein Token)", async () => {
+    const s = speicher();
+    const fall = await eroeffnet(s, T0);
+    expect((await frei(s, fall, leitung(1), T0 + MIN)).stand).toBe("teilfreigegeben");
+    const neuEingerichtet = async (fr) => (fr.person === "l1" ? { einheiten: ["e1"], faktorAktiviertMs: T0 + 2 * MIN } : true);
+    const b = await frei(s, fall, leitung(2), T0 + 3 * MIN, neuEingerichtet);
+    expect(b).toMatchObject({ ok: true, stand: "teilfreigegeben", verfallen: 1 });
+    expect(b.token).toBeUndefined();
+  });
+
+  it("eine gespeicherte Freigabe ohne Faktorzeit (Fall von vor W6-H1) zählt nicht mehr", async () => {
+    const s = speicher();
+    const fall = await eroeffnet(s, T0);
+    await frei(s, fall, leitung(1), T0 + MIN);
+    const f = JSON.parse(s.m.get(`verlustfall:${fall}`));
+    delete f.freigaben[0].faktorAktiviertMs;
+    s.m.set(`verlustfall:${fall}`, JSON.stringify(f));
+    expect(await frei(s, fall, leitung(2), T0 + 2 * MIN)).toMatchObject({ ok: true, stand: "teilfreigegeben", verfallen: 1 });
+  });
+
+  it("I.11: der Fall trägt die Kanäle der Eröffnung; die Freigabe meldet, ob der Träger benachrichtigt wurde", async () => {
+    const s = speicher();
+    const ohne = await KW.fallEroeffnen(s, { traeger: TRAEGER, faktorKennung: "g:gen1:x", ms: T0, benachrichtigung: [] });
+    expect((await frei(s, ohne.fall, leitung(1), T0 + MIN)).traegerBenachrichtigt).toBe(false);
+    const s2 = speicher();
+    const mit = await KW.fallEroeffnen(s2, { traeger: TRAEGER, faktorKennung: "g:gen1:x", ms: T0, benachrichtigung: ["mail"] });
+    expect((await frei(s2, mit.fall, leitung(1), T0 + MIN)).traegerBenachrichtigt).toBe(true);
+    expect(await frei(s2, mit.fall, leitung(2), T0 + 2 * MIN)).toMatchObject({ stand: "freigegeben", traegerBenachrichtigt: true });
   });
 });

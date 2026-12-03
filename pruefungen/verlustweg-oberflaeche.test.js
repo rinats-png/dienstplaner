@@ -132,6 +132,14 @@ describe("Antworten deuten", () => {
     const t = { vorname: "Erika", nachname: "Muster", einheit: "Station 3", personalnummer: "P-7", id: "x" };
     expect(A(L.AKTION.freigeben, 200, { ok: true, stand: "teilfreigegeben", traeger: t }))
       .toEqual({ art: "ok", daten: { stufe: "teilfreigegeben", traeger: { vorname: "Erika", nachname: "Muster", einheit: "Station 3" } } });
+    /* W6 I.11: Träger nicht benachrichtigt → sichtbarer Hinweis; nur bei ausdrücklichem false, nie aus anderen Werten. */
+    expect(A(L.AKTION.freigeben, 200, { ok: true, stand: "teilfreigegeben", traeger: t, traegerBenachrichtigt: false }).daten.nichtBenachrichtigt)
+      .toBe(true);
+    expect(A(L.AKTION.freigeben, 200, { ok: true, stand: "freigegeben", traeger: t, freigabe: "x".repeat(20), traegerBenachrichtigt: false })
+      .daten).toMatchObject({ stufe: "freigegeben", nichtBenachrichtigt: true });
+    for (const w of [true, undefined, null, "false", 0])
+      expect(A(L.AKTION.freigeben, 200, { ok: true, stand: "teilfreigegeben", traeger: t, traegerBenachrichtigt: w }).daten)
+        .not.toHaveProperty("nichtBenachrichtigt");
     const z = A(L.AKTION.freigeben, 200, { ok: true, stand: "freigegeben", traeger: t, freigabe: TOKEN, gueltigBis: "2026-11-11T10:15:00.000Z" });
     expect(z).toEqual({ art: "ok", daten: { stufe: "freigegeben", traeger: { vorname: "Erika", nachname: "Muster", einheit: "Station 3" },
       freigabe: TOKEN, gueltigBis: "2026-11-11T10:15:00.000Z" } });

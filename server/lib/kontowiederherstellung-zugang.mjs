@@ -45,6 +45,7 @@ import { codeBindung } from "./erstbefuellung.mjs";
 import { wirksameRolle, eigenerMandant, einheitAm } from "./rechte.mjs";
 import { bremse, entlasten, protokoll, zuVielAntwort, GRENZEN } from "./schutz.mjs";
 import { zweifaktorStand, zweifaktorPruefen, zweifaktorNachVerlustNeu } from "./zweifaktor.mjs";
+import { kanaeleDesTraegers, kanalNamen, verlustBenachrichtigen } from "./verlustbenachrichtigung.mjs";
 import { fallEroeffnen, fallFreigeben, fallAblehnen, fallZurueckziehen, fallEinloesen, laufenderFall,
   fallKennungLesen, VERFAHREN, ABLEHNUNGSGRUENDE, AKTENZEICHEN_MUSTER, FREIGABE_ROLLE } from "./kontowiederherstellung.mjs";
 
@@ -126,10 +127,12 @@ const nochGueltigFuer = (store, faktorIdFuer, ms) => async (fr) => {
     mandantId: b.mandantId }, g && g.bestand);
   if (rolle !== FREIGABE_ROLLE) return false;
   const fid = faktorIdFuer(fr.kennung);
-  if (!(await zweifaktorStand(store, fid)).aktiv) return false;
+  const st = await zweifaktorStand(store, fid);
+  if (!st.aktiv) return false;
   if (await laufenderFall(store, fid, ms)) return false;
-  /* L1: die jetzigen Einheiten (Code und Person am Betriebsdatum) für die Unabhängigkeitsprüfung. */
-  return { einheiten: einheitenVon(e, g && g.bestand, ms) };
+  /* L1: die jetzigen Einheiten (Code und Person am Betriebsdatum) für die Unabhängigkeitsprüfung.
+     H1 (W6): der Zeitpunkt des JETZIGEN Faktors — neu eingerichtet nach der Eröffnung: die Freigabe verfällt. */
+  return { einheiten: einheitenVon(e, g && g.bestand, ms), faktorAktiviertMs: st.aktiviertMs };
 };
 
 /**
@@ -214,10 +217,14 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
       return json({ fehler: "Für diesen Zugang ist der Weg über zwei Freigaben nicht möglich. Bitte an die "
         + "Organisationsleitung wenden.", verlust: "nicht-moeglich" }, 409);
     }
+    /* I.11 (W6): Kanäle des Trägers VOR der Eröffnung bestimmen; sie stehen im Fall. Keiner: der Fall wird trotzdem
+       eröffnet (verlustbenachrichtigung.mjs, Begründung dort), vermerkt und den Freigebenden gezeigt. */
+    const kanaele = await kanaeleDesTraegers(store, { raum: t.raum, mandantId: t.mandantId, betrieb: t.betrieb, person: t.person });
     /* M1 (Review #191): erst eröffnen, dann Sitzungen beenden — ein Aufruf, der keinen Fall eröffnet (offen,
        gesperrt, Epoche), beendet keine Sitzung. */
     const r = /** @type {any} */ (await fallEroeffnen(store, { traeger: { id, kennung: t.kennung, schluessel: t.schluessel, person: t.person,
-      raum: t.raum, mandantId: t.mandantId, betrieb: t.betrieb, rolle: t.rolle }, faktorKennung: stand.faktorKennung, ms }));
+      raum: t.raum, mandantId: t.mandantId, betrieb: t.betrieb, rolle: t.rolle }, faktorKennung: stand.faktorKennung, ms,
+      benachrichtigung: kanalNamen(kanaele) }));
     if (!r.ok) {
       if (r.grund === "epoche" || r.grund === "buch") return nichtPruefbar();
       await protokoll("zweifaktor", k, "abgewiesen", `Verlust · Eröffnung · ${r.grund}`);
@@ -235,8 +242,10 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
         + "eröffnet. Bitte erneut versuchen.", zweifaktor: "sitzungen" }, 503);
     }
     await codeRichtig();
+    const kn = kanalNamen(kanaele);
+    verlustBenachrichtigen(kanaele, "eroeffnet", r.fall);
     await protokoll("zweifaktor", k, "warnung", `Verlust · Fall eröffnet ${r.fall} · ${pseud} · `
-      + `${beendet.beendet} Sitzungen beendet`);
+      + `${beendet.beendet} Sitzungen beendet · ${kn.length ? `benachrichtigt über ${kn.join("+")}` : "ohne Benachrichtigung (kein Kanal)"}`);
     return json({ ok: true, fall: r.fall, gueltigBis: new Date(r.bisMs).toISOString(),
       hinweis: "Zwei Leitungen dieses Betriebs müssen den Fall freigeben, jede mit einem frischen Code aus ihrer App. "
         + "Das Ergebnis ist ein Abschlusstoken, das 15 Minuten gilt und persönlich übergeben wird. Der Fall endet nach 24 Stunden." });
@@ -310,6 +319,8 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
       return json(NEIN, 403);
     }
     if (typeof selbst === "object") w.einheiten = selbst.einheiten;
+    /* H1 (W6): Wann wurde der Faktor der Handelnden aktiviert? Der Kern lässt nur einen zählen, der vor der Eröffnung bestand. */
+    /** @type {any} */ (w).faktorAktiviertMs = stand.aktiviertMs;
     const merk = { anzeige: null };
     const identitaetPassend = identitaetPruefer(store, personalnummer, merk, ms);
     const r = /** @type {any} */ (ablehnen
@@ -329,9 +340,15 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     await protokoll("zweifaktor", k, "erfolg", `Verlust · Fall ${r.stand} ${fall} · ${pseud} · ${verfahren}`
       + `${aktenzeichen ? ` · Az. ${aktenzeichen}` : ""}`);
     /* Erst nach Authentifizierung UND passender Personalnummer: wessen Fall es ist (zur Kontrolle). */
-    if (r.stand === "teilfreigegeben") return json({ ok: true, stand: "teilfreigegeben", traeger: merk.anzeige });
+    /* I.11: Die Freigebende erfährt, ob der Träger von der Eröffnung benachrichtigt werden konnte. */
+    const ohne = r.traegerBenachrichtigt === false;
+    const warnung = ohne ? "Der Träger wurde nicht benachrichtigt (kein Konto, keine Push-Anmeldung). Identität bitte "
+      + "zusätzlich über die hinterlegte Telefonnummer prüfen (Rückruf), nicht über eine vom Anwesenden genannte. " : "";
+    if (r.stand === "teilfreigegeben") return json({ ok: true, stand: "teilfreigegeben", traeger: merk.anzeige,
+      traegerBenachrichtigt: r.traegerBenachrichtigt, ...(ohne ? { hinweis: warnung.trim() } : {}) });
     return json({ ok: true, stand: "freigegeben", traeger: merk.anzeige, freigabe: r.token, gueltigBis: new Date(r.bisMs).toISOString(),
-      hinweis: "Das Abschlusstoken erscheint genau einmal und gilt 15 Minuten. Nach der Identitätsprüfung persönlich "
+      traegerBenachrichtigt: r.traegerBenachrichtigt,
+      hinweis: warnung + "Das Abschlusstoken erscheint genau einmal und gilt 15 Minuten. Nach der Identitätsprüfung persönlich "
         + "oder telefonisch übergeben, nie per E-Mail allein." });
   }
 
@@ -363,6 +380,12 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     }
     await entlastenAlle("verlust", kennungenE);
     await codeRichtig();
+    /* I.11: Der Faktor ist ersetzt — der Träger erfährt es über jeden Kanal (Kanäle frisch bestimmt). Ein Lesefehler hier
+       nimmt das Einlösen nicht zurück (es ist geschehen); er steht im Protokoll. */
+    try { const t = handelnder(kontext, ms);
+      verlustBenachrichtigen(await kanaeleDesTraegers(store, { raum: t.raum, mandantId: t.mandantId, betrieb: t.betrieb,
+        person: /** @type {string} */ (t.person) }), "eingeloest", r.fall); }
+    catch { await protokoll("zweifaktor", k, "fehler", `Verlust · Fall ${r.fall} · Benachrichtigung nicht bestimmbar`); }
     await protokoll("zweifaktor", k, "warnung", `Verlust · Fall eingelöst ${r.fall} · ${pseud} · neue Einrichtung begonnen`);
     return json({ ok: true, geheimnis: r.ergebnis.geheimnis, otpauth: r.ergebnis.otpauth,
       hinweis: "Geheimnis und Adresse erscheinen genau einmal. In der App erfassen und innerhalb von 15 Minuten mit dem "

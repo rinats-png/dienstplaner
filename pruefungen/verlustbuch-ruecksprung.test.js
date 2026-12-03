@@ -51,7 +51,7 @@ const laden = () => getStore({ name: "centric", consistency: "strong" });
 const totp = (b32) => ZF.totp(ZF.base32Dekodieren(b32), Date.now());
 let nr = 0;
 const leitung = (n) => ({ kennung: `k-l${n}`, schluessel: `s-l${n}`, person: `l${n}`, raum: "r1",
-  mandantId: "m1", betrieb: 0, rolle: "leitung", einheiten: [`e${n}`] });
+  mandantId: "m1", betrieb: 0, rolle: "leitung", einheiten: [`e${n}`], faktorAktiviertMs: Date.UTC(2026, 0, 1) });
 
 /** Ein Träger mit aktivem Faktor und einem freigegebenen Fall. */
 async function freigegebenerFall() {

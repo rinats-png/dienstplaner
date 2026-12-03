@@ -46,7 +46,7 @@ const MINDEST = {
   "pruefung:import-oberflaeche": 2,
   "pruefung:import-parser": 2,
   "pruefung:intelligence": 2,
-  "pruefung:kontowiederherstellung-verlust": 4,   // 2026-12-03 W6b: Verlustbuch nach Rücksprung (O1)
+  "pruefung:kontowiederherstellung-verlust": 5,   // 2026-12-03 W6b: Verlustbuch (O1); W6c: Benachrichtigung I.11, Faktoralter H1
   "pruefung:branchschutz": 1,
   "pruefung:mail-push-anbieter": 2,
   "pruefung:mail-push-handler": 3,
