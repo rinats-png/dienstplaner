@@ -126,7 +126,7 @@ describe("Teil A — Export, Prüfsumme, Vermerk (reine Funktionen)", () => {
     expect("grund" in bereichsprotokollAnhaengen(e, eintrag)).toBe(true);       // voll
     const r = await bereichsprotokollArchivieren(e, await bestaetigung(e), { am: AM, von: "l1", freigegeben: true });
     expect(r.grund).toBeUndefined();
-    expect(modulprotokollBelegt(r.einstellungen.modulprotokoll)).toBe(MODULPROTOKOLL_GRENZE + 1);
+    expect(modulprotokollBelegt(r.einstellungen.modulprotokoll)).toBe(MODULPROTOKOLL_GRENZE);   // L-6: Vermerk unter eigener Grenze
     const wieder = bereichsprotokollAnhaengen(r.einstellungen, eintrag);
     expect("grund" in wieder, JSON.stringify(wieder).slice(0, 200)).toBe(false);
     expect(wieder.einstellungen.modulprotokoll.at(-1)).toEqual(eintrag);

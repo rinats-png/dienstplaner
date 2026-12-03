@@ -69,9 +69,10 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
 - Der Server ist fertig und seit 2026-12-03 **an die Konstante gebunden**: `POST /api/bereichsprotokoll-archivieren` (nur Leitung,
   frisch angemeldet, Modul wirkt, Anzahl/Bytes/Prüfsumme müssen zum gelesenen Stand passen, Vermerk im selben Schreiben; Entscheidung
   2026-11-26, A1–A12) antwortet ohne Freigabe mit 423 `archiv-entfernen-nicht-freigegeben` und entfernt nichts. Die Konstante steht in
-  `server/lib/branchenmodule.mjs`; Oberfläche (`bereichsArchivEntfernen`) und Server lesen dieselbe. Auch der Fristlauf nimmt
-  Zuordnungseinträge bis zur Freigabe aus (Bericht: „N Einträge des Bereichsprotokolls bleiben bis zur Freigabe des Archivwegs
-  erhalten“); Archiv- und Lückenvermerke werden nach A4 nie fristfällig, auch nicht nach der Freigabe.
+  `server/lib/branchenmodule.mjs`; Oberfläche (`bereichsArchivEntfernen`) und Server lesen dieselbe. Die Sperre gilt nur für
+  diesen manuellen Weg (Betreiberklarstellung zu E-2, 2026-12-03): Der Löschlauf nach der geprüften Aufbewahrungsregel entfernt
+  fristfällige Zuordnungseinträge wie andere Modulprotokolleinträge und nennt die Zahl im Bericht; Archiv- und Lückenvermerke werden
+  nach A4 nie fristfällig.
 - Empfehlung: Gesperrt lassen, bis Ablageort (DMS des Kunden), Aufbewahrungsfrist und Auskunfts-/Löschweg schriftlich
   festgelegt sind.
 - Nach der Freigabe reicht die Konstante allein **nicht**: Die Maske ruft `bereichsArchivEntfernen` heute ohne `bestaetigt: true` auf,

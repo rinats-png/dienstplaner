@@ -24,13 +24,13 @@
    Pfad dann gar nicht hierher und prüft die Sperre nicht. Der Schalter-Parameter ist nur für Prüfungen.
    ========================================================================== */
 import { ENTWURFSMODELL_AN, betriebMarkiert, aufgeloesterMonat, entwurfZellenHash, entwurfUeberlagert,
-  pruefeEntwurfsmodell } from "./entwurfsmodell.mjs";
+  pruefeEntwurfsmodell, laeuftNochVomVortag, planInhaltHash, NACHTRAG, verlaufBegrenzen } from "./entwurfsmodell.mjs";
 import { darf, schreibumfang, SCHREIBEN_VOLL, SCHREIBEN_EINHEIT, eigenerMandant, eigeneEinheit, einheitAm } from "./rechte.mjs";
 import { fachpruefungUebermittlungAsync } from "./schutzdurchsetzung.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
-import { betriebstag } from "./betriebszeit.mjs";
+import { betriebstag, zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 
 /** Codes und ihr Status. */
 export const ENTWURF_SCHREIBEN_STATUS = Object.freeze({
@@ -119,24 +119,82 @@ export function verfalleneEntfernen(m, heute) {
  * Sperre im PUT (rein): Im aktivierten Betrieb ist jede Änderung an `abweichungen` in einem Monat mit Version
  * abzuweisen — für HEUTE und künftige Tage (P18-8b, Koordinator 2026-12-03: heute läuft über den Sofortweg). Tage VOR heute
  * (Korrekturen, Ist, Löschlauf der Leitung — deckt Review W6b L-3) bleiben frei, ohne Version und ohne Mitteilung.
- * Maßgeblich sind Marke und Versionen des GESPEICHERTEN Betriebs.
+ * Maßgeblich sind Marke und Versionen des GESPEICHERTEN Betriebs. Review W10 M-3: Ein Dienst von gestern, der über
+ * Mitternacht zum Zeitpunkt `jetzt` noch läuft (alter oder neuer Wert, genaue Dienstzeit), zählt wie heute.
  * @param {any} altM gespeicherter Betrieb @param {any} neuM zu schreibender Betrieb @param {any} an Schalter
  * @param {string} [heute] JJJJ-MM-TT (Betriebstag)
+ * @param {Date} [jetzt] Zeitpunkt; ohne Angabe 12:00 des Tages `heute` (dann läuft kein Nachtdienst mehr)
  * @returns {{ code: string } | null}
  */
-export function direkteAenderungGesperrt(altM, neuM, an, heute = betriebstag(new Date())) {
+export function direkteAenderungGesperrt(altM, neuM, an, heute = betriebstag(new Date()), jetzt = undefined) {
   if (an !== true || !istObjekt(altM) || !betriebMarkiert(altM)) return null;
   const v = istObjekt(altM.veroeffentlichung) ? altM.veroeffentlichung : {};
   const monate = new Set(Object.keys(v).filter((ym) => istObjekt(v[ym])));
   if (!monate.size) return null;
   const a = istObjekt(altM.abweichungen) ? altM.abweichungen : {};
   const n = istObjekt(neuM) && istObjekt(neuM.abweichungen) ? neuM.abweichungen : {};
+  const zeit = jetzt instanceof Date ? jetzt : new Date(zeitpunktAusWanduhr(heute, 12 * 60));
+  const laufend = laufendeVortagsZellen(altM, neuM, heute, zeit);
   for (const k of new Set([...Object.keys(a), ...Object.keys(n)])) {
     if (JSON.stringify(a[k]) === JSON.stringify(n[k])) continue;
-    if (tagDes(k) < heute) continue;   // vor heute: Korrektur, Ist, Löschlauf (8b)
+    if (tagDes(k) < heute && !laufend(k)) continue;   // vor heute: Korrektur, Ist, Löschlauf (8b) — außer laufender Nacht (M-3)
     if (monate.has(tagDes(k).slice(0, 7))) return { code: "entwurf-noetig" };
   }
   return null;
+}
+
+/** M-3: Prüfer für Zellen von gestern, deren alter oder neuer Dienst zum Zeitpunkt noch läuft (aufgelöster Plan). */
+function laufendeVortagsZellen(altM, neuM, heute, jetzt) {
+  const vortag = new Date(Date.parse(`${heute}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  if (betriebstag(jetzt) !== heute) return () => false;
+  let alt = null, neu = null;
+  return (k) => {
+    if (tagDes(k) !== vortag) return false;
+    if (!alt) { alt = aufgeloesterMonat(altM, vortag.slice(0, 7)); neu = aufgeloesterMonat(neuM, vortag.slice(0, 7)); }
+    return laeuftNochVomVortag(altM, alt[k], vortag, jetzt) || laeuftNochVomVortag(altM, neu[k], vortag, jetzt);
+  };
+}
+
+/**
+ * Nachweis rückwirkender PUT-Änderungen (Review W10 I-3, Koordinator 2026-12-03, rein): Ändert ein PUT im aktivierten
+ * Betrieb Tage vor heute in einem Monat mit Version, hängt der Verlauf dieser Version einen Eintrag `nachtrag` an —
+ * gleiche Version, keine Mitteilung, nur Zahl der Zellen und Tage. Derselbe Betriebstag und dieselbe Person: ein Eintrag
+ * (Tage vereinigt, Zahl addiert). Ohne Wirkung: `neuM` unverändert (dasselbe Objekt).
+ * @param {any} altM gespeicherter Betrieb @param {any} neuM zu schreibender Betrieb @param {any} an Schalter
+ * @param {{ heute: string, am: string, von: any }} o
+ */
+export function nachtragVermerken(altM, neuM, an, { heute, am, von }) {
+  if (an !== true || !istObjekt(altM) || !istObjekt(neuM) || !betriebMarkiert(altM)) return neuM;
+  const v = istObjekt(neuM.veroeffentlichung) ? neuM.veroeffentlichung : {};
+  const a = istObjekt(altM.abweichungen) ? altM.abweichungen : {};
+  const n = istObjekt(neuM.abweichungen) ? neuM.abweichungen : {};
+  /** @type {Map<string, { zahl: number, tage: Set<string> }>} */
+  const je = new Map();
+  for (const k of new Set([...Object.keys(a), ...Object.keys(n)])) {
+    if (JSON.stringify(a[k]) === JSON.stringify(n[k])) continue;
+    const tag = tagDes(k);
+    if (!TAG.test(tag) || tag >= heute) continue;
+    const ym = tag.slice(0, 7);
+    if (!istObjekt(v[ym]) || !Number.isInteger(v[ym].version) || !Array.isArray(v[ym].verlauf)) continue;
+    const e = je.get(ym) || { zahl: 0, tage: new Set() };
+    e.zahl++; e.tage.add(tag);
+    je.set(ym, e);
+  }
+  if (!je.size) return neuM;
+  const wer = typeof von === "string" ? von : null;
+  const veroeffentlichung = { ...v };
+  for (const [ym, e] of je) {
+    const alt = v[ym];
+    const inhalt = planInhaltHash(aufgeloesterMonat(neuM, ym));
+    const letzter = alt.verlauf.at(-1);
+    const zusammen = istObjekt(letzter) && letzter.art === NACHTRAG && letzter.von === wer && letzter.version === alt.version
+      && typeof letzter.am === "string" && letzter.am.slice(0, 10) === String(am).slice(0, 10);
+    const tage = [...new Set([...(zusammen ? letzter.tage : []), ...e.tage])].sort().slice(0, 31);
+    const eintrag = { version: alt.version, art: NACHTRAG, am, von: wer, inhalt, geaendert: (zusammen ? letzter.geaendert : 0) + e.zahl, tage };
+    const verlauf = zusammen ? [...alt.verlauf.slice(0, -1), eintrag] : [...alt.verlauf, eintrag];
+    veroeffentlichung[ym] = { ...alt, verlauf: verlaufBegrenzen(verlauf) };
+  }
+  return { ...neuM, veroeffentlichung };
 }
 
 /** Rechnung (rein): { absage } oder { mandant, ym, verfallen, zellen, entwurf, kandidat }. Nur auf dem vollen Stand (I-3). */

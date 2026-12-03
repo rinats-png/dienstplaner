@@ -206,8 +206,8 @@ describe("Warnen statt sperren — außer bei harten Schutzbefunden (Kette B)", 
   });
   it("Einsprung, Vergabe, Selbstplanung und Tausch prüfen schutzSperre selbst", () => {
     expect(app).toContain("const schutzSperre = (m, p, d, da) => (p && da && hindernisBefunde(m, p, d, da).find((b) => b.sperrt)) || null;");
-    for (const aktion of ["setzeEinsprung: (pid, d, dienstId, best) => mUpd((m0) => {", "vergibSchicht: (asId, personId, best) => mUpd((m0) => {",
-      "tauschZuteilen: (id, interessentId, best) => mUpd((m0) => {"]) {
+    for (const aktion of ["setzeEinsprung: (pid, d, dienstId, best) => sofortOderKlassisch(k, \"einsprung\", { pid, d, dienstId, best }, () => mUpd((m0) => {", "vergibSchicht: (asId, personId, best) => sofortOderKlassisch(k, \"vergabe\", { asId, personId, best }, () => mUpd((m0) => {",
+      "tauschZuteilen: (id, interessentId, best) => sofortOderKlassisch(k, \"tausch\", { id, interessentId, best }, () => mUpd((m0) => {"]) {
       const a = app.indexOf(aktion);
       expect(a, aktion).toBeGreaterThan(0);
       const rumpf = app.slice(a, app.indexOf("bestaetigungVermerken(", a));

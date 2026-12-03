@@ -31,7 +31,7 @@
    kein Austritt vor heute); nie Demo, nie Sicherungsschlüssel, nie Intelligence.
    Antwort und Spur ohne Person, Tag oder Dienst.
    ========================================================================== */
-import { ENTWURFSMODELL_AN, VERLAUF_HOECHSTENS, betriebMarkiert, aufgeloesterMonat, planInhaltHash, entwurfUeberlagert,
+import { ENTWURFSMODELL_AN, verlaufBegrenzen, dienstzeitenFuerVersion, betriebMarkiert, aufgeloesterMonat, planInhaltHash, entwurfUeberlagert,
   entwurfZellenHash, planDifferenz, pruefeEntwurfsmodell } from "./entwurfsmodell.mjs";
 import { darfPlanFreigeben, eigenerMandant, bestaetigungenZusammen, sammelAnzahlSetzen } from "./rechte.mjs";
 import { fachpruefungUebermittlungAsync } from "./schutzdurchsetzung.mjs";
@@ -168,8 +168,7 @@ function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute }) {
     von: sitzung.person, erste: b.version === 0 });
   const betroffene = mitteilungen.length;
   const alt = b.v && Array.isArray(b.v.verlauf) ? b.v.verlauf : [];
-  const verlauf = [...alt, { version: neu, art: "veroeffentlichung", am, von: sitzung.person, inhalt, geaendert: b.diff.length, empfaenger: betroffene }]
-    .slice(-VERLAUF_HOECHSTENS);
+  const verlauf = verlaufBegrenzen([...alt, { version: neu, art: "veroeffentlichung", am, von: sitzung.person, inhalt, geaendert: b.diff.length, empfaenger: betroffene }]);
   const zellen = istObjekt(m.entwurfAbweichungen) ? m.entwurfAbweichungen : {};
   const entwuerfe = { ...(istObjekt(m.entwuerfe) ? m.entwuerfe : {}) };
   delete entwuerfe[ym];
@@ -180,7 +179,7 @@ function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute }) {
     entwuerfe,
     veroeffentlichung: { ...(istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {}),
       [ym]: { version: neu, inhalt, am, von: sitzung.person, rolle: sitzung.rolle, art: "veroeffentlichung",
-        ...(Number.isInteger(basisStand) && basisStand >= 0 ? { basisStand } : {}), verlauf } },
+        ...(Number.isInteger(basisStand) && basisStand >= 0 ? { basisStand } : {}), dienstzeiten: dienstzeitenFuerVersion(m, b.v), verlauf } },
     freigaben: { ...(istObjekt(m.freigaben) ? m.freigaben : {}), [ym]: { stand: neu, zeit: am, durch: null } },
   };
   return { mandant, neue: mitteilungen.map((n) => n.id) };
