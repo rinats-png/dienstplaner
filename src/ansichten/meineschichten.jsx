@@ -15,6 +15,7 @@ import { ISTDATEN_TEXT, pruefHinweis, pruefFallText, vormonateMitPruefung } from
 import { C } from "../farben.js";
 import { Zelle, Sheet } from "../ui/leisten.jsx";
 import { NUM } from "../ui/thema.js";
+import { Icon } from "../gestalt/icons.jsx";
 import { LinienDiagramm } from "../ui/diagramme.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { nachtschwelle } from "../../server/lib/fachpruefung.mjs";
@@ -62,7 +63,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
         right={<div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
           <Btn onClick={() => akt.oeffneWunsch(ich.id)}>Wunschdienste</Btn>
           <Btn onClick={() => akt.oeffneVerfuegbarkeit(ich.id)}>Verfügbarkeit</Btn>
-          <Btn kind="danger" onClick={() => akt.oeffneKrankmeldung(ich.id)}>Krank melden</Btn>
+          <Btn className="m-neutral" onClick={() => akt.oeffneKrankmeldung(ich.id)}><Icon n="krank" size={15} />Krank melden</Btn>
           {darf(sitz, "req.create") && <>
             <Btn kind="primary" onClick={() => setAntrag("abwesenheit")}>Antrag stellen</Btn>
             <Btn onClick={() => setAntrag("tausch")}>Tausch anfragen</Btn></>}
@@ -101,6 +102,8 @@ export function MeineSchichten({ sitz, akt, ym }) {
               </div>); })}
         </Card>)}
 
+      {/* W3-Abgleich (Referenz 05): offene Zeiten rechts neben dem Stundenkonto; ohne offene Zeiten volle Breite. */}
+      <div className={offen.length > 0 ? "ms-paar" : undefined}>
       <Card style={{ marginBottom: 16 }}>
         <CardHead right={<Lab>zwölf Monate</Lab>}>Mein Stundenkonto</CardHead>
         <div style={{ padding: "22px 24px 18px" }}>
@@ -121,9 +124,6 @@ export function MeineSchichten({ sitz, akt, ym }) {
           </div>
         </div>
       </Card>
-
-      {akt && <SelbstauskunftStatus m={m} ich={ich} onErgebnis={akt.uebernehmeSelbstauskunft} melde={akt.melde} />}
-
       {offen.length > 0 && (
         <Card style={{ marginBottom: 16 }}>
           <CardHead right={<Pill tone="warn">{offen.length}</Pill>}>Zeiten bestätigen</CardHead>
@@ -144,6 +144,9 @@ export function MeineSchichten({ sitz, akt, ym }) {
                 <Btn size="sm" onClick={() => setKorrektur({ datum: d, start: da.start, ende: da.ende, grund: "" })}>Abweichend</Btn>
               </div>); })}
         </Card>)}
+      </div>
+
+      {akt && <SelbstauskunftStatus m={m} ich={ich} onErgebnis={akt.uebernehmeSelbstauskunft} melde={akt.melde} />}
 
       {meine.length > 0 && (
         <Card style={{ marginBottom: 16 }}>

@@ -98,6 +98,29 @@ export const startStil = () => `
 /* Intelligence (Referenz 00) — nur bei wirksamem Planer (startkacheln.jsx); daneben wird „Prüfung“ schmaler. */
 .st-intelligence{grid-column:span 4;} .st-bento.mit-intelligence .st-pruefung{grid-column:span 3;}
 .st-intelligence .st-ava{margin-left:0; flex:none; background:var(--st-still); color:var(--st-text); box-shadow:none;}
+/* Betrieb (Referenz 37, src/komponenten/betrieb-ueberblick.jsx): links dunkle Betriebskarte und Einheiten, rechts Tarifwerk. */
+.bt-raster{display:grid; grid-template-columns:minmax(0,560px) minmax(0,1fr); gap:16px; align-items:start; margin-bottom:28px;}
+@media (max-width: 1024px){ .bt-raster{grid-template-columns:minmax(0,1fr);} }
+.bt-links{display:flex; flex-direction:column; gap:16px; min-width:0;}
+.bt-held{grid-column:auto; grid-row:auto;}
+.bt-held .st-kk b{display:block; font-size:16px; font-weight:600;}
+.bt-werte{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;}
+.bt-rubrik{margin:6px 0 -4px; font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--st-dim);}
+.bt-liste{list-style:none; margin:0; padding:0; display:grid; gap:12px;}
+.bt-einheit{display:flex; align-items:center; gap:14px; padding:16px 18px; background:var(--st-kachel); border-radius:var(--st-r);
+  box-shadow:var(--schatten); color:var(--st-text);}
+.bt-einheit b{display:block; font-weight:600;} .bt-einheit small{display:block; color:var(--st-dim); font-size:13px; margin-top:1px;}
+.bt-rechts{min-width:0;}
+.st-chip.gruen{background:var(--v4-ok-light, var(--c-ok-light)); color:var(--v4-ok, var(--c-ok));}
+.st-chip.violett{background:var(--v4-violet-light, var(--st-still)); color:var(--v4-violet, var(--c-violet));}
+/* Monatsknopf im Seitenkopf (Referenz 34, src/komponenten/monatsknopf.jsx) */
+.mk-monat{display:inline-flex; align-items:center; gap:4px;}
+.mk-monat button{display:inline-flex; align-items:center; gap:8px; height:40px; border:0; cursor:pointer; font:inherit;
+  background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten); border-radius:var(--v4-r-pille);}
+.mk-monat-pfeil{width:40px; justify-content:center; padding:0;}
+.mk-monat-knopf{padding:0 18px; font-size:14.5px; font-weight:600;}
+.mk-monat-knopf:disabled{cursor:default;}
+.mk-monat button:hover:not(:disabled){background:var(--st-still);}
 /* Prüfung: Halbkreis des Ausgleichszeitraums (Referenz 00) */
 .st-halb{position:relative; width:220px; max-width:100%; margin:0 auto;}
 .st-halb svg{display:block; width:100%; height:auto;}
@@ -118,9 +141,33 @@ export const startStil = () => `
 /* ------------------------------- Telefon -------------------------------- */
 .th-kopf{display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin:4px 0 18px;}
 .th-kopf small{display:block; color:var(--st-dim); font-size:14px;}
-.th-kopf h1{margin:4px 0 0; font-size:26px; font-weight:700; letter-spacing:-.02em; line-height:1.15; color:var(--st-text);}
+.th-kopf h1{margin:4px 0 0; font-size:26px; font-weight:600; letter-spacing:-.02em; line-height:1.15; color:var(--st-text);}
 .th-ava{width:38px; height:38px; border-radius:50%; display:grid; place-items:center; flex:none; font-size:12.5px; font-weight:600;
   background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten);}
+/* W4-Abnahme 44/45: kleine Filterpillen in „Mein Plan“; „Frei beantragen“ dunkel (Tinte auf Fläche, im Dunkelthema damit
+   hell), „Krank melden“ neutral wie die Referenz. */
+.m-filter{font:inherit; font-size:13px; font-weight:500; padding:5px 12px; border-radius:var(--v4-r-pille); cursor:pointer;
+  background:var(--v4-flaeche); border:1px solid var(--v4-line); color:var(--st-dim);}
+.m-filter.an{background:var(--v4-accent); border-color:var(--v4-accent); color:var(--v4-auf-akzent); font-weight:600;}
+.btn.m-tinte{background:var(--v4-text); border-color:var(--v4-text); color:var(--v4-flaeche);}
+.btn.m-tinte:hover{background:var(--v4-text); color:var(--v4-flaeche); opacity:.9;}
+.btn.m-neutral{background:var(--v4-flaeche-still); border-color:var(--v4-flaeche-still); color:var(--v4-text); gap:8px;}
+/* W3-Abgleich 05: Stundenkonto und „Zeiten bestätigen“ nebeneinander (Referenz), schmal untereinander. */
+.ms-paar{display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:16px; align-items:start;}
+@media (max-width: 900px){ .ms-paar{grid-template-columns:minmax(0, 1fr);} }
+/* W3-Abgleich 23: Abdeckung je Qualifikation als Karten im Zweierraster. */
+.qa-kopf{display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0 2px 12px;}
+.qa-kopf b{font-size:16px; font-weight:600;}
+.qa-kopf small{color:var(--st-dim); font-size:13px;}
+.qa-raster{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; align-items:start;}
+.qa-karte{padding:20px; display:grid; gap:14px; min-width:0;}
+.qa-chip{width:36px; height:36px; border-radius:var(--v4-r-mittel); display:grid; place-items:center; flex:none;
+  background:var(--st-still); color:var(--st-akzent);}
+@media (max-width: 900px){ .qa-raster{grid-template-columns:minmax(0, 1fr);} }
+/* W3-Abgleich 14: Zyklusraster breiter als „Vorlagen und Versatz“, schmal untereinander. */
+.sf-raster{display:grid; grid-template-columns:minmax(0, 1.6fr) minmax(0, 1fr); gap:16px; align-items:start;}
+.sf-raster > *{min-width:0;}
+@media (max-width: 1100px){ .sf-raster{grid-template-columns:minmax(0, 1fr);} }
 .th-held{background:var(--st-hero); color:var(--st-hero-ink); border-radius:var(--st-r); padding:20px; margin-bottom:12px;}
 .th-held .th-oben{display:flex; align-items:center; justify-content:space-between; gap:10px;}
 .th-rubrik{font-size:12px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:var(--st-hero-leise);}

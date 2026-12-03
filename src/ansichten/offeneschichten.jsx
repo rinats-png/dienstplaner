@@ -109,12 +109,14 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
                       background: da ? lesbar(da.farbe) : C.line, flexShrink: 0 }} />
                     <span style={{ flex: 1, minWidth: 0, fontSize: 14.5, fontWeight: 640 }}>
                       {fKurz(x.datum)} · {da ? da.name : x.dienstId}</span>
-                    {darfVergeben && <Pill size="sm" tone={l.anzahl > 0 ? "accent" : "neutral"}>
-                      {l.anzahl === 0 ? "noch niemand" : `${zahl(l.anzahl)} ${l.anzahl === 1 ? "Meldung" : "Meldungen"}`}</Pill>}
-                    {l.dringend && <Pill size="sm" tone="danger">dringend</Pill>}
+                    {/* Zähler der Meldungen nur für wer vergibt; alle anderen sehen nur den Status (Selbstservice-Zusage 8). */}
+                    <Pill size="sm" tone={!darfVergeben ? (l.dringend ? "danger" : "neutral") : l.anzahl > 0 ? "accent" : "neutral"}>
+                      {!darfVergeben ? (l.dringend ? "offen · dringend" : "offen")
+                        : l.anzahl === 0 ? "noch niemand" : `${zahl(l.anzahl)} ${l.anzahl === 1 ? "Meldung" : "Meldungen"}`}</Pill>
+                    {darfVergeben && l.dringend && <Pill size="sm" tone="danger">dringend</Pill>}
                   </span>
                   <span style={{ display: "block", fontSize: 12.5, color: C.dim }}>
-                    {da ? `${da.start}–${da.ende}` : ""}{!darfVergeben ? " · offen" : ""}</span>
+                    {da ? `${da.start}–${da.ende}` : ""}</span>
                 </button>);
             })}
           </div>
@@ -129,11 +131,11 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <h2 style={{ fontSize: 20, fontWeight: 660, letterSpacing: "-.02em", margin: 0 }}>
                       {da ? da.name : a.dienstId} · {fLang(a.datum)}</h2>
-                    <div style={{ fontSize: 13, color: C.dim, marginTop: 4 }}>
-                      {[da ? `${da.start}–${da.ende}` : null,
-                        darfVergeben ? `${zahl(lage.moeglich)} kämen infrage` : null,
-                        darfVergeben ? `${zahl(lage.anzahl)} ${lage.anzahl === 1 ? "Meldung" : "Meldungen"}` : null,
-                        lage.tage <= 0 ? "heute" : `in ${zahl(lage.tage)} Tagen`].filter(Boolean).join(" · ")}</div>
+                    <div className="punktreihe" style={{ fontSize: 13, color: C.dim, marginTop: 4, display: "flex", flexWrap: "wrap", gap: "0 8px" }}>
+                      {da && <span>{da.start}–{da.ende}</span>}
+                      {darfVergeben && <span>{zahl(lage.moeglich)} kämen infrage</span>}
+                      {darfVergeben && <span>{zahl(lage.anzahl)} {lage.anzahl === 1 ? "Meldung" : "Meldungen"}</span>}
+                      <span>{lage.tage <= 0 ? "heute" : `in ${zahl(lage.tage)} Tagen`}</span></div>
                     {a.hinweis && <p style={{ fontSize: 14, margin: "10px 0 0", lineHeight: 1.55 }}>{a.hinweis}</p>}
                   </div>
                   {lage.dringend && <Pill size="sm" tone="danger">dringend</Pill>}

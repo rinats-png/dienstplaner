@@ -471,7 +471,8 @@ export function aktionenPlan(k) {
         melde("Antrag abgelehnt.");
         return { ...m, anfragen: m.anfragen.map((x) => x.id === id
           ? { ...x, status: "abgelehnt", entschieden: jetzt, durch: wer, antwort: text || "" } : x),
-          nachrichten: [baueMitteilung(m, a.personId, "planGeaendert", "Antrag abgelehnt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde abgelehnt.${text ? " " + text : ""}`, "meine"),
+          /* W8 (2026-12-03): wie die Genehmigung antragEntschieden — nicht planGeaendert (dringend, Betreff „Dienstplan geändert“, E-13). */
+          nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag abgelehnt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde abgelehnt.${text ? " " + text : ""}`, "meine"),
             ...(m.nachrichten || [])].slice(0, 400) };
       }, "Antrag entschieden"),
   };

@@ -188,6 +188,9 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 :root[data-v4-app] .auswahlkarte{font:inherit; color:var(--v4-text); text-align:left; cursor:pointer; gap:8px; padding:18px; width:100%;
   border:2px solid transparent;}
 :root[data-v4-app] .auswahlkarte.an{border-color:var(--v4-accent);}
+:root[data-v4-app] .punktreihe > span + span::before{content:"·"; margin-right:8px;}
+:root[data-v4-app] .stufenzeile{display:flex; gap:12px; align-items:flex-start; padding:12px 14px; border-radius:var(--v4-r-mittel);
+  background:var(--st-hero-fl);}
 :root[data-v4-app] .meldungkarte{display:flex; flex-direction:column; gap:12px; padding:20px; border-radius:var(--v4-r-kachel);
   background:var(--v4-flaeche-still); border:2px solid transparent; min-width:0;}
 :root[data-v4-app] .meldungkarte.vorschlag{background:var(--v4-flaeche); border-color:var(--v4-accent);}
@@ -197,6 +200,50 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
   min-height:62px; padding:9px 10px; border:none; border-radius:var(--v4-r-mittel); background:var(--v4-flaeche-still); cursor:pointer; min-width:0;}
 :root[data-v4-app] .wunschtag:disabled{cursor:default;}
 :root[data-v4-app] .wunschtag-art{font-size:11.5px; font-weight:620; line-height:1.2; overflow-wrap:anywhere;}
+
+/* Kopfknopf (H1, Designreferenz): Primärknopf im Seitenkopf als Tinten-Pille — text auf flaeche (>= 4,5:1 in beiden Themen,
+   w4-kopf-und-verwaltung.test.js); im Dunkelthema ist text hell, die Pille also hell. Knöpfe in Karten bleiben Akzent.
+   Getroffen wird die Knopfgruppe rechts neben dem Titelblock von H1 (src/ui/bausteine.jsx: div mit h1.titel, daneben die
+   Gruppe); nur H1 rendert h1.titel. Über :has statt einer Klasse, damit bausteine.jsx byte-gleich zur Basis der
+   Radius-Pins bleibt (v4-3b-querschnitt-2). „+“ nur bei Anlegen-Knöpfen (mit-plus); der Ersatztext "" hält es aus dem
+   zugänglichen Namen. */
+:root[data-v4-app] div:has(> h1.titel) + div .btn-primary{background:var(--v4-text); border-color:var(--v4-text); color:var(--v4-flaeche);}
+:root[data-v4-app] div:has(> h1.titel) + div .btn-primary:hover{background:var(--v4-dim); border-color:var(--v4-dim); color:var(--v4-flaeche);}
+:root[data-v4-app] div:has(> h1.titel) + div .btn-primary.mit-plus::before{content:"+" / ""; font-size:1.25em; font-weight:500; line-height:1; margin-right:8px;}
+
+/* 36 Zuschlagsregeln kompakt, 38 Dienstarten (Stift, Platzhalterkarte), 42 Rechtstexte als Karten. Nur Tokens. */
+:root[data-v4-app] .zuschlag-zeile{display:flex; align-items:center; gap:10px; padding:10px 14px; border-radius:var(--v4-r-mittel);
+  background:var(--v4-flaeche-still); min-width:0; flex-wrap:wrap; margin-bottom:8px;}
+:root[data-v4-app] .zuschlag-zeile.aus{color:var(--v4-dim);}
+:root[data-v4-app] .zuschlag-pille{display:inline-flex; align-items:center; padding:3px 11px; border-radius:var(--v4-r-pille);
+  background:var(--v4-flaeche); border:1px solid var(--v4-line); font-size:13px; font-weight:620; color:var(--v4-text);
+  font-variant-numeric:tabular-nums;}
+:root[data-v4-app] .stiftknopf{display:inline-flex; align-items:center; justify-content:center; width:40px; height:40px; flex-shrink:0;
+  border:none; border-radius:var(--v4-r-pille); background:var(--v4-flaeche-still); color:var(--v4-text); cursor:pointer;}
+:root[data-v4-app] .stiftknopf:hover{background:var(--v4-line-soft);}
+:root[data-v4-app] .stiftknopf:focus-visible, :root[data-v4-app] .dienstart-neu:focus-visible,
+:root[data-v4-app] .rechtskarte:focus-visible{outline:var(--v4-fokus-breite) solid var(--v4-focus); outline-offset:3px;}
+:root[data-v4-app] .dienstart-neu{font:inherit; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px;
+  text-align:center; cursor:pointer; color:var(--v4-text); background:transparent; border:1.5px dashed var(--v4-line-stark);
+  padding:22px; min-height:200px; border-radius:var(--v4-r-kachel);}
+:root[data-v4-app] .dienstart-neu:hover{background:var(--v4-flaeche-still);}
+:root[data-v4-app] .dienstart-neu .symbolfeld{width:56px; height:56px; background:var(--v4-accent-light); color:var(--v4-accent-deep);}
+:root[data-v4-app] .rechtsraster-karten{display:grid; grid-template-columns:minmax(260px, 340px) 1fr; gap:18px; align-items:start;}
+:root[data-v4-app] .rechtsinhalt{min-width:0; padding:28px 32px 34px;}
+:root[data-v4-app] .rechtskarten{display:flex; flex-direction:column; gap:10px; position:sticky; top:128px;}
+:root[data-v4-app] .rechtskarte{font:inherit; display:flex; flex-direction:column; gap:6px; text-align:left; cursor:pointer; width:100%;
+  padding:16px 16px 18px; color:var(--v4-text); background:var(--v4-flaeche); border:2px solid transparent;
+  border-radius:var(--v4-r-kachel); box-shadow:var(--v4-schatten);}
+:root[data-v4-app] .rechtskarte.an{border-color:var(--v4-accent);}
+:root[data-v4-app] .rechtskarte-kopf{display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;}
+:root[data-v4-app] .rechtskarte-pfeil{display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px;
+  border-radius:var(--v4-r-pille); background:var(--v4-flaeche-still);}
+:root[data-v4-app] .rechtskarte b{font-size:14.5px; font-weight:640;}
+:root[data-v4-app] .rechtskarte small{font-size:12.5px; color:var(--v4-dim);}
+:root[data-v4-app] .btn.frist-knopf{background:var(--v4-flaeche-still); border-color:var(--v4-flaeche-still); color:var(--v4-text); font-weight:600;}
+:root[data-v4-app] .btn.frist-knopf:hover{background:var(--v4-line-soft); border-color:var(--v4-line-soft);}
+:root[data-v4-app] .rechtskarte .symbolfeld{background:var(--v4-akzent4); font-weight:700;}
+@media (max-width: 900px){ :root[data-v4-app] .rechtskarten .rechtskarte{flex:0 0 220px;} }
 
 /* Einfache Knöpfe in Karten: graue Pille ohne Rand (Referenz .knopf.grau, „Ablehnen“). */
 html[data-v4-app] .karte .btn-plain{background:var(--v4-flaeche-still); border-color:var(--v4-flaeche-still);}

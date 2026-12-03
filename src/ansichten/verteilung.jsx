@@ -28,8 +28,8 @@ export function verteilungPersonen(sitz, stichtag) {
 export function Verteilung({ sitz, ym }) {
   const sv = verteilungNurBereich(sitz);
   const [zeitraum, setZeitraum] = useState("90");
-  /* Referenz 27: Umschalter Diagramm/Tabelle — nur Leitung und Planung; die Schichtverantwortung bekommt keine Abweichungsdiagramme (P1-A). */
-  const [darstellung, setDarstellung] = useState("tabelle");
+  /* Referenz 27: Umschalter Diagramm/Tabelle, Diagramm zuerst wie in der Referenz — nur Leitung und Planung; die Schichtverantwortung bekommt keine Abweichungsdiagramme (P1-A). */
+  const [darstellung, setDarstellung] = useState("diagramm");
   const bis = heute(), von = addDays(bis, -Number(zeitraum));
   const m = useMemo(() => (sv ? { ...sitz.mandant, personen: verteilungPersonen(sitz, bis) } : sitz.mandant), [sv, sitz, bis]);
   const v = useMemo(() => {
@@ -49,7 +49,7 @@ export function Verteilung({ sitz, ym }) {
             options={[{ id: "diagramm", label: "Diagramm" }, { id: "tabelle", label: "Tabelle" }]} />}
           <Seg value={zeitraum} onChange={setZeitraum}
             options={[{ id: "90", label: "90 Tage" }, { id: "180", label: "6 Monate" }, { id: "365", label: "12 Monate" }]} /></div>}>
-        Belastungsverteilung</H1>
+        Verteilung</H1>
 
       <Kennzahlen kacheln={[
         { label: "Planungssicherheit", wert: `${100 - sicher.anteil} %`,

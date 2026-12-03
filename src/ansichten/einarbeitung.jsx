@@ -26,7 +26,7 @@ export function Einarbeitung({ sitz, akt }) {
     <div>
       <H1 rubrik="Personal"
         sub="Neue Kräfte werden einer festen Begleitung zugeordnet. CENTRIC prüft für jeden Diensttag, ob beide tatsächlich zusammen eingeteilt sind."
-        right={darfPflegen && <Btn kind="primary" onClick={() => setNeu(true)}>Einarbeitung anlegen</Btn>}>
+        right={darfPflegen && <Btn kind="primary" className="mit-plus" onClick={() => setNeu(true)}>Einarbeitung anlegen</Btn>}>
         Einarbeitung</H1>
 
       {/* Referenz 26: Kennzahlreihe und je Einarbeitung eine Paarkarte (neue Kraft ⇄ Begleitung, Woche x von y, Ring der

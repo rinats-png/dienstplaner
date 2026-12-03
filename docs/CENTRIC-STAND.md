@@ -3,10 +3,10 @@
 Stand: 2026-12-03 09:10 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Versionen
-- Entwicklung: `acc45/steuerung-archiv` @ `7fdcb2d`
-- App live: `centric-dp:7fdcb2d` (Image-ID `sha256:7c4d4ca5f0fe…`), healthy, umgestellt 2026-12-03 08:05 UTC. Neu: Startseiten-Fixes (W3), Ansichten 01/06/10/11/12/15/16/18–22/25–34/40/41/46 nach Referenz (W4, W8), Branchenmodule V4-Stil, Art.-17-Beschriftung, Nur-Lesen-Masken, Modultexte/Hilfe (W7), Exportwege, Auskunft vom Server, Schalterplan (W5), Angriffstest Modulrechte (W6b). Design laut Kennzahlen 38+/47 umgesetzt. SMTP: Passwort erneut übernommen 08:01 UTC, aber identisch mit vorher → weiter 535 (Postfachpasswort beim Betreiber offen); Datei geshreddert.
-- Website live: Release `20261203T080556600104308Z-3279282` (Stand 7fdcb2d: Kopf als Pille, Betriebsrat-Aussagen korrigiert), 26/26 öffentlich byte-gleich
-- Rückweg App: `centric-dp:1688493` (davor `a580994`, `cab6404`), Anker `*.vor-<ST>` im App-Verzeichnis
+- Entwicklung: `acc45/steuerung-archiv` @ `1350351a`
+- App live: `centric-dp:5b590d9` (Image-ID `sha256:e9c6c88e14e5…`), healthy, umgestellt 2026-12-03 09:17 UTC. Neu: Säulendiagramme und uv-Warn-/Rotfarben repariert (W8), 33 Belastbarkeit, 30/31 angeglichen (W8), 27/32/35 (W4), Telefon 43–45 + I-1/I-2 (W3), /gesund 503 bei nicht schreibbarem Zustand (W2), P18-1 bis P18-3b dunkel (ENTWURFSMODELL_AN=false; Reviews W6b ohne Restbefund). SMTP live (seit 08:12 UTC); alle Mailabläufe im isolierten Probecontainer Ende zu Ende grün (Registrierung, Rücksetzen, Mailbestätigung, Benachrichtigung). Öffentliche Registrierung weiter AUS (wartet auf Erneuerung der Betreiberzugänge). Kennzahlen 10:17: Funktionen 65,0 %, Design 74,2 % (mit Abnahme), gesamt 67,5 %. P18-4 wegen H-1 (Fachprüfung umgangen) nicht integriert, Fix 01e07d25 in Nachprüfung.
+- Website live: Release `20261203T080556600104308Z-3279282`, Quellstand unverändert seit 7fdcb2d, 26/26 öffentlich byte-gleich (geprüft 08:44 UTC)
+- Rückweg App: `centric-dp:0ed91cc` (davor `7fdcb2d`, `1688493`), Anker `*.vor-<ST>` im App-Verzeichnis (`~/letzte-umstellung.txt`)
 - Rückweg Website: `website-zurueck.sh 20261203T071640980677226Z-3259029` mit `WEB_DIR_HOST=/opt/proxy/sites/centric-website-a`
 - Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 08:05 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
 - Bau: Docker auf dem Lenovo für `p15` gesperrt (keine Gruppe `docker`); Images werden auf dem VPS aus dem gepushten Commit gebaut.

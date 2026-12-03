@@ -358,6 +358,7 @@ export function abschlussPersonenRaeumen(w, { personen, grundStichtag = null, pl
  * moduldaten Einträge in Modul-Personenfeldern hinter der Frist (nur mit geprüfter Regel)
  * modulprotokoll  Einträge im Modulprotokoll nach dessen Frist (nur mit geprüfter Regel)
  * moduldatenZurueckgehalten, modulprotokollZurueckgehalten  wären fällig, Regel ungeprüft — nicht gelöscht
+ * bereichsprotokollGesperrt  Zuordnungseinträge des Bereichsprotokolls über der Frist, bis zur Freigabe des Archivwegs gehalten (nur die Zahl)
  * bewachvZurueckgehalten  davon Wachbuch-/Objektberichtsfelder ohne BewachV-Fristtyp (T-08)
  * pruefhinweis  „Prüfung/Freigabe erforderlich", wenn etwas zurückgehalten ist
  * gesamt     Summe aller Eingriffe
@@ -368,7 +369,7 @@ export function abschlussPersonenRaeumen(w, { personen, grundStichtag = null, pl
  * @returns {{stichtage: object, personen: Array<object>, plandaten: object,
  *   planSumme: number, aenderungen: number, gruende: number, standort: number, abgewiesen: number, krankmeldungen: number, planerRueckgaengig: number,
  *   moduldaten: number, modulprotokoll: number, moduldatenZurueckgehalten: number,
- *   modulprotokollZurueckgehalten: number, bewachvZurueckgehalten: number, pruefhinweis: (string|null), gesamt: number,
+ *   modulprotokollZurueckgehalten: number, bereichsprotokollGesperrt: number, bewachvZurueckgehalten: number, pruefhinweis: (string|null), gesamt: number,
  *   warnung: (string|null)}}
  */
 export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {} } = {}) {
@@ -466,6 +467,8 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {} } =
     modulprotokoll,
     moduldatenZurueckgehalten: md.zurueckgehalten,
     modulprotokollZurueckgehalten: mp.zurueckgehalten,
+    /* Zuordnungseinträge des Bereichsprotokolls über der Frist, die bis zur Freigabe des Archivwegs bleiben — nur die Zahl. */
+    bereichsprotokollGesperrt: mp.bereichsprotokollGesperrt,
     bewachvZurueckgehalten: md.bewachvZurueckgehalten,
     pruefhinweis: [(md.zurueckgehalten > md.bewachvZurueckgehalten) || mp.zurueckgehalten ? PRUEFHINWEIS : null,
       md.bewachvZurueckgehalten ? BEWACHV_HINWEIS : null].filter(Boolean).join(" ") || null,
@@ -611,6 +614,15 @@ const zahlwort = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
 /** Ein Satz für die Oberfläche und fürs Protokoll. */
 export function berichtstext(b) {
   if (!b) return "Nichts fällig — alle Fristen eingehalten.";
+  const gesperrt = b.bereichsprotokollGesperrt
+    ? ` ${b.bereichsprotokollGesperrt === 1 ? "1 Eintrag des Bereichsprotokolls bleibt" : `${b.bereichsprotokollGesperrt} Einträge des Bereichsprotokolls bleiben`}`
+      + " bis zur Freigabe des Archivwegs erhalten."
+    : "";
+  return grundtext(b) + gesperrt;
+}
+
+/** @param {any} b */
+function grundtext(b) {
   if (b.gesamt === 0) return b.pruefhinweis || "Nichts fällig — alle Fristen eingehalten.";
   const teile = [];
   if (b.personen.length)

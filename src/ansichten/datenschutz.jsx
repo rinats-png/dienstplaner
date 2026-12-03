@@ -10,6 +10,25 @@ import { Leitraster, Hinweisband, Seitenkarte } from "../gestalt/ansichten.jsx";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { FristReihe, FristKachel, LoeschlaufRing } from "../komponenten/uebersichten-2.jsx";
 
+/* Kachel je Frist (Designreferenz 41): große Zahl, darunter der Knopf „Frist ändern“; er öffnet das Feld — derselbe
+   Aufruf wie bisher. Außerhalb der Ansicht definiert, damit der offene Zustand ein Neuzeichnen übersteht. */
+function FristFeldKachel({ schluessel, label, hint, wert, akt }) {
+  const [offen, setOffen] = useState(false);
+  return (
+    <FristKachel label={label} wert={wert} hint={hint}>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 10 }}>
+        <Btn size="sm" kind="quiet" className="frist-knopf" aria-expanded={offen} onClick={() => setOffen(!offen)}>
+          {offen ? "Fertig" : "Frist ändern"}</Btn>
+        {offen && (
+          <Field label={`Neue Frist in Monaten (${FRIST_GRENZEN.min} bis ${FRIST_GRENZEN.max})`}>
+            <Inp type="number" min={FRIST_GRENZEN.min} max={FRIST_GRENZEN.max} step="1" value={wert} autoFocus
+              aria-label={`${label}: Frist ändern`}
+              onChange={(e) => akt.setzeAufbewahrung(schluessel, Number(e.target.value))} />
+          </Field>)}
+      </div>
+    </FristKachel>);
+}
+
 /* ========================== DATENSCHUTZBETRIEB ========================== */
 export function Datenschutz({ sitz, akt }) {
   const m = sitz.mandant;
@@ -18,16 +37,6 @@ export function Datenschutz({ sitz, akt }) {
      genau das, was der Knopf tut — keine zweite Zählung, die abweichen kann. */
   const v = useMemo(() => loeschVorschau(m, heute()), [m]);
   const f = v.stichtage.fristen;
-
-  /* Kachel je Frist (Designreferenz 41): große Zahl, darunter das Feld zum Ändern — derselbe Aufruf wie bisher. */
-  const FristFeld = ({ schluessel, label, hint, wert }) => (
-    <FristKachel label={label} wert={wert} hint={hint}>
-      <Field label="Frist ändern">
-        <Inp type="number" min={FRIST_GRENZEN.min} max={FRIST_GRENZEN.max} step="1" value={wert}
-          aria-label={`${label}: Frist ändern`}
-          onChange={(e) => akt.setzeAufbewahrung(schluessel, Number(e.target.value))} />
-      </Field>
-    </FristKachel>);
 
   const Posten = ({ zahl, was, ab }) => (
     <div style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "7px 0",
@@ -53,13 +62,13 @@ export function Datenschutz({ sitz, akt }) {
           </Erklaerkasten>
 
           <FristReihe>
-            <FristFeld schluessel="plandatenMonate" wert={f.plandatenMonate}
+            <FristFeldKachel akt={akt} schluessel="plandatenMonate" wert={f.plandatenMonate}
               label="Plandaten"
               hint={`Schichten, Zeiten, Stempelungen. § 16 Abs. 2 ArbZG verlangt mindestens ${PLANDATEN_MINDEST} Monate.`} />
-            <FristFeld schluessel="stammdatenMonate" wert={f.stammdatenMonate}
+            <FristFeldKachel akt={akt} schluessel="stammdatenMonate" wert={f.stammdatenMonate}
               label="Stammdaten nach Austritt"
               hint="Danach wird die Person anonymisiert, nicht gelöscht — sonst zerfallen alte Pläne." />
-            <FristFeld schluessel="gruendeMonate" wert={f.gruendeMonate}
+            <FristFeldKachel akt={akt} schluessel="gruendeMonate" wert={f.gruendeMonate}
               label="Abwesenheitsgründe"
               hint="Freitexte sind Gesundheitsangaben nach Artikel 9 DSGVO und gehören am kürzesten aufbewahrt." />
           </FristReihe>

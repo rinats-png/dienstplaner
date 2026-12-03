@@ -63,9 +63,12 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
 - In der Oberfläche gibt es heute nur den Export (JSON mit Anzahl, Bytes, SHA-256-Prüfsumme). Die Schaltfläche „Archivieren und
   entfernen“ ist gesperrt. Vor der Freigabe heißt der Hinweis „Archivieren ist noch nicht freigegeben – bitte den Betreiber
   ansprechen“, erst danach „Bitte archivieren“ (W7-6).
-- Der Server ist fertig und **nicht** an die Konstante gebunden: `POST /api/bereichsprotokoll-archivieren` (nur Leitung, frisch
-  angemeldet, Modul wirkt, Anzahl/Bytes/Prüfsumme müssen zum gelesenen Stand passen, Vermerk im selben Schreiben; Entscheidung
-  2026-11-26, A1–A12). Die Sperre sitzt nur in der Oberfläche (`bereichsArchivEntfernen`).
+- Der Server ist fertig und seit 2026-12-03 **an die Konstante gebunden**: `POST /api/bereichsprotokoll-archivieren` (nur Leitung,
+  frisch angemeldet, Modul wirkt, Anzahl/Bytes/Prüfsumme müssen zum gelesenen Stand passen, Vermerk im selben Schreiben; Entscheidung
+  2026-11-26, A1–A12) antwortet ohne Freigabe mit 423 `archiv-entfernen-nicht-freigegeben` und entfernt nichts. Die Konstante steht in
+  `server/lib/branchenmodule.mjs`; Oberfläche (`bereichsArchivEntfernen`) und Server lesen dieselbe. Auch der Fristlauf nimmt
+  Zuordnungseinträge bis zur Freigabe aus (Bericht: „N Einträge des Bereichsprotokolls bleiben bis zur Freigabe des Archivwegs
+  erhalten“); Archiv- und Lückenvermerke werden nach A4 nie fristfällig, auch nicht nach der Freigabe.
 - Empfehlung: Gesperrt lassen, bis Ablageort (DMS des Kunden), Aufbewahrungsfrist und Auskunfts-/Löschweg schriftlich
   festgelegt sind.
 - Nach der Freigabe reicht die Konstante allein **nicht**: Die Maske ruft `bereichsArchivEntfernen` heute ohne `bestaetigt: true` auf,
@@ -128,3 +131,115 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
 **E-10 Kontaktformular auf der Website (W3).**
 - Empfehlung: Bei `mailto` bleiben, bis der Mailweg steht. Ein Serverformular braucht Spamschutz und Speicherfristen, ist also eine neue
   Datenverarbeitung mit eigener Datenschutzangabe. Erst danach bauen.
+
+**E-11 Übergabe: „unveränderlich“ und trotzdem „Rückgängig“ (gefunden in der Sichtprobe 04, 2026-12-03).**
+- **Was man sieht:** Nach „Übergabe abschließen“ meldet die App „Übergabe abgeschlossen. Sie ist ab jetzt unveränderlich.“
+  Daneben steht im Hinweis der Knopf „Rückgängig“.
+- **Fundstellen:**
+  - `src/app/aktionen/stammdaten.js` Z. 123–137: `uebergabeSpeichern` schreibt über `mUpd` und ruft `melde(…)` auf.
+  - `src/App.jsx` Z. 1453: `upd` legt vor jeder Änderung den ganzen Bestand auf den Stapel `verlauf` (Tiefe 3–20).
+  - `src/App.jsx` Z. 1605–1606: `akt.zurueck` setzt den letzten Stand zurück.
+  - `src/App.jsx` Z. 2126–2132: Jeder Hinweis zeigt „Rückgängig“, sobald der Stapel nicht leer ist, also nach jeder Änderung.
+- **Was Rückgängig technisch tut (gelesen, nicht im Browser nachgestellt):**
+  - Es stellt den Bestand von vor dem Abschluss wieder her. Die Übergabe ist damit lokal weg.
+  - Beim nächsten Speichern geht der Bestand ohne sie an den Server.
+  - Der Server lehnt nur doppelte Übergaben ab (gleicher Tag, Dienst und Einheit; `server/lib/rechte.mjs` `einheitsbezugVoll`, Z. 2058–2091). Das Entfernen oder Ändern einer gespeicherten Übergabe lehnt er dort nicht ab.
+  - Die Unveränderlichkeit sichert heute also nur die Oberfläche (Felder gesperrt), nicht der Server.
+- **Nebenbefund:** Der Server speichert als Empfänger `an` die erste andere Dienstart (`stammdaten.js` Z. 129). Die Ansicht nennt
+  seit W8 die nächste Schicht nach Beginn (`folgeDienst`). Bei mehr als zwei Dienstarten können die beiden auseinanderfallen.
+- **Empfehlung:**
+  1. Beim Abschluss einer Übergabe kein „Rückgängig“ anbieten: ein Hinweis ohne Rücknahme, wie bei anderen endgültigen Schritten. Kleiner Bau in `App.jsx`/`stammdaten.js` (W3, etwa 0,5 PT).
+  2. Serverseitig nur Anhängen zulassen: Felder bestehender Übergaben unveränderlich, nur `ergaenzungen` dürfen wachsen. Ausnahme ist allein der Löschlauf bzw. Art. 17 über den Ausnahmeweg. Etwa 1 PT, mit Test (W6b/Sicherheit). Die Ausnahme muss der Betreiber festlegen.
+  3. Den Empfänger `an` mit `folgeDienst` berechnen, damit Anzeige und gespeicherter Wert übereinstimmen (W8, klein).
+
+**E-12 Markenfarbe der Bildmarke im Dunkelthema (Abgleich Design, 2026-12-03).**
+- **Was man sieht:** Die Bildmarke im Seitenkopf ist auch im Dunkelthema ein dunkles Quadrat (`#10222A`) mit weißem C. Auf der dunklen
+  Kopfzeile verliert sie dadurch ihren Umriss. Die Referenz zeigt dort ein helles Quadrat.
+- **Fundstellen:**
+  - `src/marke.jsx` Z. 16–19: `MARKENFARBE = { grund: "#10222A", c: "#FFFFFF", punkt: "#0B7C7C" }`. Der Kommentar legt fest:
+    „Die Markenfarben sind fest und folgen nicht dem Farbschema der Oberfläche.“
+  - Dieselben Farben zeichnet die Canvas-Fassung für die Startsequenz (`src/marke.jsx` Z. 88–100). Laut Kopfkommentar Z. 8–12
+    müssen beide Fassungen gleich zeichnen, sonst ruckt der Übergang.
+  - Für die Wortmarke gibt es schon eine helle Fassung (`src/marke.jsx` Z. 46–58, `centric-wortmarke-hell.svg`).
+  - Verwendet wird die Bildmarke in `src/gestalt/rahmen.jsx` (Z. 5, 29), `src/App.jsx`, `src/main.jsx`, `src/startbild.jsx` und `src/ui/logo.jsx`.
+- **Zu entscheiden:** Darf die Bildmarke je nach Thema die Farbe wechseln? Das ist eine Markenfrage, keine technische.
+- **Empfehlung:**
+  - Eine zweite, freigegebene Farbstellung für dunkle Flächen anlegen: helles Quadrat, dunkles C, Punkt in Markengrün. Sie wird nur im
+    Dunkelthema im Seitenkopf verwendet.
+  - Technisch geht das über die Eigenschaft `hell` an `Marke`, wie bei der Wortmarke. Die Canvas-Fassung bekommt dieselbe Eigenschaft.
+  - Favicon, App-Symbol und Startsequenz behalten die feste Farbstellung.
+  - Aufwand etwa 0,5 PT (W3, mit Pin-Nachzug).
+  - Bis zur Freigabe der Marke gilt der Punkt als bekannte Abweichung.
+
+**E-13 Mitteilungsart `planGeaendert` nur für Rollen mit Planfreigabe (Review W6b, Befund I-10).**
+- **Was gilt heute:** `planGeaendert` ist die stärkste Mitteilungsart, mit Mail, Push und „dringend“ (`server/lib/mitteilungen.mjs` Z. 36).
+  Der Server nimmt neue Mitteilungen an, wenn:
+  - die Person bekannt und eigen oder im Bereich ist,
+  - Titel und Text die erlaubte Länge haben (`server/lib/rechte.mjs` Z. 2589–2603, `neuerEintrag`).
+  Die Art beschränkt nur der Vorfilter, und der nur für `planFreigegeben` (RB-1):
+  - `server/lib/mitteilungen.mjs` Z. 100–101 und 131: `planFreigegeben` wird ohne `planFreigegebenErlaubt` verworfen;
+  - `server/lib/rechte.mjs` Z. 1687: `planFreigegebenErlaubt: darfPlanFreigeben(rolle)`.
+  Für `planGeaendert` gibt es keine solche Schranke. Jede Rolle, die Mitteilungen für ihren Bereich anlegen darf, kann also
+  „Dienst geändert“ mit Mail und Push auslösen, auch ohne Recht zur Planfreigabe. Mit eingeschaltetem Entwurfsmodell (P18) wird
+  `planGeaendert` zur amtlichen Änderungsmitteilung. Das hebt das Gewicht des Befunds.
+  Quelle des Befunds: `docs/acc45/P18-SCHNITT.md` auf `w7/module` (ca0b7f8d, Z. 134–137). Er ist dort ausdrücklich „nicht vorweggenommen“.
+- **Fundstellen der Erzeuger in der Oberfläche:**
+  - `src/app/aktionen/plan.js` Z. 66, 106, 154: Dienst geändert, Planänderung, Zusatzdienst.
+  - `src/app/aktionen/plan.js` Z. 474: Antrag abgelehnt. Hier passt die Art nicht; `antragEntschieden` gibt es schon.
+  - `src/app/aktionen/ausschreibung.js` Z. 87.
+  - `src/app/aktionen/assistenz.js` Z. 66, 110.
+- **Fundstellen der Erzeuger im Server:** `server/lib/bestaetigungen.mjs` Z. 151, 188, 208, 247. Diese sind nicht betroffen, weil der Server sie selbst schreibt.
+- **Recht:** `darfPlanFreigeben(rolle)` = `plan.publish` mit vollem Schreibumfang (`server/lib/rechte.mjs` Z. 108–111).
+- **Empfehlung:**
+  1. Den bestehenden Vorfilter erweitern: `planGeaendert` wie `planFreigegeben` nur mit `darfPlanFreigeben(rolle)`, sonst still
+     verwerfen. Das ist dieselbe Stelle (`mitteilungen.mjs` Z. 131, `rechte.mjs` Z. 1687), also etwa 0,5 PT mit Test (W6b).
+     **Folge:** Ändert eine Rolle ohne Freigaberecht einen Dienst, zum Beispiel die Schichtverantwortung, bekommt die betroffene
+     Person keine Mitteilung mehr. Will der Betreiber das nicht, dann gilt die Variante:
+     - Für diese Rollen wird die Art auf eine nicht dringende Form herabgestuft, zum Beispiel `planGeaendert` ohne Mail;
+     - verbindlich mitgeteilt wird erst mit der Veröffentlichung (P18-5).
+     Empfohlen wird die Variante, sobald das Entwurfsmodell eingeschaltet ist. Vorher reicht Punkt 1.
+  2. **Erledigt (W8, 2026-12-03, `pruefungen/w8-antrag-abgelehnt.test.js`):** Die Ablehnung eines Antrags (`plan.js` Z. 474) auf `antragEntschieden` umstellen. Diese Art ist auch nicht als dringend
+     eingestuft. Klein, W3/W8.
+  3. Die Spiegelliste `ZUSTELLARTEN` in `src/pruefung.jsx` bleibt unverändert. `pruefungen/zustellung-rechte.test.js` sichert den Gleichstand.
+
+**E-14 Automatische Resturlaub-Hinweise beim Öffnen durch Leitung oder Planung (Sichtprobe, 2026-12-03).**
+- **Was man sieht:** Beim ersten Öffnen ab Oktober meldet die App „N Hinweise zum Resturlaub verschickt.“ Das gilt für jede Person
+  mit vollem Schreibumfang und `req.approve.unit` oder `org.edit`. Bestätigt wird nichts, und es gibt keinen Schalter. Im Dezember
+  ist der Lauf in der Sichtprobe aufgefallen.
+- **Fundstellen:**
+  - `src/App.jsx` Z. 1376–1407: Der Effekt läuft einmal je Sitzung und ruft `urlaubshinweiseAnwenden` und `melde(…)` auf.
+  - `src/app/navigation.js` Z. 163–166, `urlaubshinweiseAnlegen`: Hier steht, wer den Lauf auslöst. Betreiber nie, sonst voller
+    Schreibumfang mit `req.approve.unit` oder `org.edit`.
+  - `server/lib/regelwerk.mjs` Z. 945–989, `urlaubshinweisFaellig`: Fällig ab 1. Oktober bei offenem Resturlaub. Je Person einmal
+    im Jahr, gemerkt an `urlaubshinweis` der Person.
+  - `src/lib/zustellung.js` Z. 126–136 und `src/app/oeffnen.js` Z. 76 ff.: Die Hinweise gehen an alle aktiven Personen.
+  - `server/lib/mitteilungen.mjs` Z. 41: Die Art ist `urlaubVerfaellt`, mit Mail, ohne Push.
+- **Bewertung:** Fachlich ist das gewollt. Der Kommentar in `App.jsx` Z. 1376–1380 und die Rechtsprechung in `regelwerk.mjs` Z. 949, nach der der Arbeitgeber auf den Verfall
+  hinweisen muss (EuGH C-684/16, BAG 9 AZR 541/15), stützen den Hinweis selbst. Offen ist nur, dass er still verschickt wird:
+  - Die Person, die gerade öffnet, löst Mails an die ganze Belegschaft aus, ohne es zu wissen.
+  - In Test- und Demobetrieben läuft dasselbe.
+  - Abschalten kann man es nicht.
+- **Empfehlung:**
+  - Den Hinweis behalten, aber nicht mehr still verschicken. In der Oberfläche erscheint ein Band „N Resturlaub-Hinweise fällig“
+    mit „Jetzt verschicken“ für die berechtigte Rolle.
+  - Dazu eine Betriebseinstellung „Resturlaub-Hinweise: nach Bestätigung (Vorgabe) | automatisch | aus“.
+  - Wer „aus“ wählt, sieht einen deutlichen Hinweis, dass der Betrieb die Hinweispflicht dann selbst erfüllen muss.
+  - Aufwand etwa 1 PT (W3 Oberfläche, W8 Einstellung und Test).
+  - Bis dahin kein Eingriff: Der heutige Lauf erfüllt die Pflicht.
+
+**E-15 Bereichsumschalter auf Start (00) (Abgleich W3, 2026-12-03).**
+- **Was die Referenz zeigt:** Oben rechts auf Start steht ein Umschalter, der die Kacheln auf eine Einheit begrenzt.
+- **Was gebaut ist:** Bedarf und Besetzung gibt es nur betriebsweit je Dienstart, nicht je Einheit. Das betrifft:
+  - Heute im Dienst mit Ring,
+  - Diese Woche,
+  - Prüfung.
+  Ein Feld für den Bedarf je Einheit gibt es im Bestand nicht; `src/lib/fachlogik.js` kennt nur `besetzungsVerlauf(m, ab, tage)`
+  (Z. 2952). Der Umschalter bräuchte also eine neue Funktion: Bedarf je Einheit, Besetzung je Einheit, Prüfung je Einheit.
+- **Fundstellen:**
+  - `src/komponenten/startkacheln.jsx`: die Kacheln.
+  - `docs/kennzahlen/design.json`, Ansicht 00, `abnahmeBeleg` (W3, nach 7babdbeb): Abnahme „Abweichung“.
+- **Empfehlung:** Abweichung annehmen und den Umschalter nicht als Attrappe bauen. Ein Umschalter ohne Bedarf je Einheit würde nur
+  die Namensliste filtern, während Ring und Zahlen betriebsweit blieben. Das wäre irreführend.
+  - Besetzung je Einheit erst bauen, wenn Kunden mit mehreren Einheiten sie fordern: Datenmodell, Engine, Prüfung und Oberfläche,
+    grob 3–5 PT, eigener Auftrag mit Review.
+  - Bis dahin bleibt 00 in `design.json` bei „Abweichung“, mit diesem Verweis.

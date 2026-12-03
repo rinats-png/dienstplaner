@@ -52,6 +52,14 @@ export const RAHMEN_NACHTRAG = Object.freeze({
  *  Kontext) in fixtures/rahmen-konto-nachtrag.json und werden VOR den Stellen oben zurückgenommen. */
 const KONTO_NACHTRAG = JSON.parse(readFileSync(new URL("./fixtures/rahmen-konto-nachtrag.json", import.meta.url), "utf8"));
 
+/** Auftrag des Koordinators (2026-12-03, Referenz 37 Betrieb und 34 Planstand), W3: Betrieb beginnt mit der Betriebskarte
+ *  und dem Tarifwerk (komponenten/betrieb-ueberblick.jsx) statt des Abschnitts „Vertrag und Standorte“; Planstand mit
+ *  Titel ohne Monat und dem Monatsknopf rechts (komponenten/monatsknopf.jsx). In App.jsx nur zwei Importe, Untertitel und
+ *  (Letzte Stelle, W3 nach W1-Livelauf: Rundgang im Telefonzweig, angehängt an die Zeile {konfliktBlock}, Zeilenzahl gleich.)
+ *  Einhängestellen — Zeilenzahl gleich (+2 Importe, −1 Tarifwerk-Zeile, −1 Leerzeile), kein Inline-Stil, keine Farbe,
+ *  kein Radius. Die Stellen (neu → alt, ganze Zeilen mit Kontext) stehen wörtlich in fixtures/betrieb-app-nachtrag.json. */
+const BETRIEB_APP_NACHTRAG = JSON.parse(readFileSync(new URL("./fixtures/betrieb-app-nachtrag.json", import.meta.url), "utf8"));
+
 /** Nimmt die Rahmenstellen einer Datei zurück; jede Stelle muss genau einmal vorkommen. */
 export function ohneRahmenNachtrag(datei, text) {
   let t = text;
@@ -62,6 +70,10 @@ export function ohneRahmenNachtrag(datei, text) {
     }
   }
   if (datei === "src/App.jsx") {
+    for (const [neu, alt] of BETRIEB_APP_NACHTRAG) {
+      if (t.split(neu).length !== 2) throw new Error(`Betrieb-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
+      t = t.replace(neu, () => alt);
+    }
     for (const z of RAHMEN_APP_ZEILEN) {
       if (t.split(z + "\n").length !== 2) throw new Error("Rahmen-Zeile in App.jsx nicht genau einmal: " + z);
       t = t.replace(z + "\n", () => "");

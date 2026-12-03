@@ -17,8 +17,8 @@ import { abwArt } from "../lib/fachlogik.js";
 import { addDays, dow, pad } from "../regelwerk.js";
 import { lesbar } from "../ui/thema.js";
 import { FEST_EINGEPLANT_TEXT } from "../ansichten/anheftungen.jsx";
-import { UebersichtStil } from "./uebersichten.jsx";
-import { handbuchStand, kuerzelVon } from "./uebersichten-daten.js";
+import { UebersichtStil, Kopf } from "./uebersichten.jsx";
+import { handbuchStand, kuerzelVon, welleText } from "./uebersichten-daten.js";
 
 /* -------------------------------- 03 Hilfe ------------------------------ */
 const HILFE_WEGE = [
@@ -38,6 +38,29 @@ export function HilfeWege({ gehZu }) {
             <span className="uv-pfeil klein" aria-hidden="true"><Icon n="pfeil-rechts" size={16} /></span>
           </span>
           <span><b className="titel">{w.titel}</b><small className="uv-leise">{w.text}</small></span>
+        </button>))}
+    </div>);
+}
+
+/* W3-Abgleich (Referenz 03): dunkle Karte „Häufig gefragt“ rechts neben „Uns fragen“. Keine neue Funktion: jede Frage
+   nennt, wo die Antwort steht, und öffnet das Handbuch (für jede Rolle erreichbar, durchsuchbar). */
+const HILFE_HAEUFIG = [
+  { frage: "Wer sieht meinen Plan?", wo: "Rollen und Rechte · Handbuch" },
+  { frage: "Was prüft CENTRIC?", wo: "Ruhezeit, Höchstarbeitszeit, Besetzung · Prüfung" },
+  { frage: "Wie melde ich mich krank?", wo: "Meine Schichten → Krank melden" },
+  { frage: "Wie tausche ich einen Dienst?", wo: "Tauschbörse · Handbuch" },
+];
+export function HilfeHaeufig({ gehZu }) {
+  return (
+    <div className="uv-k dunkel uv-liste">
+      <UebersichtStil />
+      <div className="uv-kopf">
+        <span className="uv-chip" aria-hidden="true"><Icon n="info" size={18} /></span>
+        <h2>Häufig gefragt</h2>
+      </div>
+      {HILFE_HAEUFIG.map((f) => (
+        <button key={f.frage} type="button" className="uv-eintrag dunkel" onClick={() => gehZu("handbuch")}>
+          <span><b>{f.frage}</b><small>{f.wo}</small></span>
         </button>))}
     </div>);
 }
@@ -165,4 +188,61 @@ export function PlanWoche({ m, woche, heuteD, blaettern, waehle, fest }) {
           </button>);
       })}
     </div>);
+}
+
+/* ------------------------------ 31 Lenkzeiten --------------------------- */
+/** Die Grenzen aus fahrzeit.js (GRENZEN) als Regeln mit Fundstelle — derselbe Inhalt wie der bisherige Textkasten. */
+export const LENKZEIT_REGELN = [
+  { titel: "Täglich 9 h, zweimal 10 h", text: "je Woche · Art. 6 Abs. 1" },
+  { titel: "56 h je Woche, 90 h in zwei Wochen", text: "Art. 6 Abs. 2, 3" },
+  { titel: "Nach 4,5 h: 45 Min. Pause", text: "teilbar in 15 + 30, nicht umgekehrt · Art. 7" },
+  { titel: "11 h tägliche Ruhe", text: "dreimal 9 h erlaubt zwischen zwei Wochenruhezeiten · Art. 8" },
+];
+/** Seitenkarte mit Regelzeilen (Referenz 31 „Wonach gerechnet wird“). */
+export function RegelKarte({ titel, regeln, fuss }) {
+  return (
+    <section className="uv uv-k uv-regeln" aria-label={titel}>
+      <UebersichtStil />
+      <Kopf icon="info" ton="warn" titel={titel} />
+      {regeln.map((r) => (
+        <div key={r.titel} className="uv-regel"><b>{r.titel}</b><small>{r.text}</small></div>))}
+      {fuss && <p className="uv-fuss">{fuss}</p>}
+    </section>);
+}
+
+/* ---------------------------- 33 Belastbarkeit -------------------------- */
+/** Rotes Band über der Seite: erste Woche ohne Reserve; „Im Plan ansehen“ öffnet den schwächsten Tag. */
+export function ReserveBand({ band, oeffneTag }) {
+  if (!band) return null;
+  return (
+    <div className="uv uv-band rot" role="status">
+      <UebersichtStil />
+      <span className="uv-chip rot"><Icon n="warnung" size={18} /></span>
+      <div className="text"><b>{band.titel}</b><small>{band.text}</small></div>
+      <button type="button" className="uv-knopf voll" onClick={() => oeffneTag(band.tag)}>Im Plan ansehen</button>
+    </div>);
+}
+
+/** Krankheitswelle als dunkle Karte: eine Durchrechnung groß, Auswahl der vier Anteile; Zahlen aus ausfallSzenario. */
+export function WelleKarte({ szenarien, wahl, setWahl }) {
+  const s = szenarien.find((x) => x.anteil === wahl) || szenarien[0];
+  if (!s) return null;
+  const t = welleText(s);
+  return (
+    <section className="uv uv-k dunkel uv-welle" aria-label="Krankheitswelle">
+      <UebersichtStil />
+      <Kopf icon="krank" titel="Krankheitswelle" sub={t.titel} />
+      <div className="uv-welle-wahl" role="group" aria-label="Anteil, der ausfällt">
+        {szenarien.map((x) => (
+          <button key={x.anteil} type="button" aria-pressed={x === s} className={x === s ? "an" : ""}
+            onClick={() => setWahl(x.anteil)}>{Math.round(x.anteil * 100)} %</button>))}
+      </div>
+      <div className="uv-zahl gross">{t.gross}</div>
+      <p className="uv-welle-satz">{t.text}</p>
+      <div className="uv-welle-fakten">
+        <span><small>Ergebnis</small><b>{s.haltbar ? "hält" : "reißt"}</b></span>
+        <span><small>Unterbesetzte Dienste</small><b>{s.unter}</b></span>
+        <span><small>Ganz ohne Besetzung</small><b>{s.leer}</b></span>
+      </div>
+    </section>);
 }

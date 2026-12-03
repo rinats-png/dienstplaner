@@ -11,8 +11,8 @@ import { Kennzahlen, Leitraster } from "../gestalt/ansichten.jsx";
 import { n1 } from "../lib/format.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
-import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { LenkzeitDiagramm } from "../komponenten/uebersichten.jsx";
+import { RegelKarte, LENKZEIT_REGELN } from "../komponenten/uebersichten-3.jsx";
 
 /* ==========================================================================
    PFLEGEPERSONALUNTERGRENZEN
@@ -180,18 +180,9 @@ export function Lenkzeiten({ sitz, akt }) {
             </Card>
           </>}
           seite={
-            <Erklaerkasten>
-              <b style={{ color: C.text }}>Wonach gerechnet wird.</b>{" "}
-              Täglich neun Stunden am Steuer, höchstens zweimal je Woche zehn (Art. 6 Abs. 1).
-              56 Stunden je Woche, 90 in zwei aufeinanderfolgenden Wochen (Art. 6 Abs. 2, 3).
-              Nach viereinhalb Stunden 45 Minuten Unterbrechung — teilbar in 15 und danach
-              30 Minuten, nicht umgekehrt (Art. 7). Elf Stunden tägliche Ruhe, dreimal
-              zwischen zwei Wochenruhezeiten neun (Art. 8).
-              <div style={{ marginTop: 10 }}>
-                Diese Ansicht ersetzt kein Kontrollgerät. Sie plant und dokumentiert; im
-                Streitfall gilt die Aufzeichnung des Tachografen.
-              </div>
-            </Erklaerkasten>} />
+            /* Referenz 31: Regeln als Einzelzeilen (Inhalt wie der bisherige Textkasten, Grenzen aus fahrzeit.js). */
+            <RegelKarte titel="Wonach gerechnet wird" regeln={LENKZEIT_REGELN}
+              fuss="Diese Ansicht ersetzt kein Kontrollgerät. Sie plant und dokumentiert; im Streitfall gilt die Aufzeichnung des Tachografen." />} />
       </>)}
     </div>);
 }

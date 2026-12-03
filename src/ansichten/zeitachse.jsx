@@ -94,8 +94,9 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
   return (
     <div>
       <H1 rubrik="Belegung"
-        sub={modus === "tag" ? "Wann gearbeitet wird, nicht nur ob. Die Stundenachse steht links, überlappende Dienste nebeneinander."
-          : "Wann gearbeitet wird, nicht nur ob. Je Tag eine Zeile — Übergaben werden sichtbar."}
+        sub={`${modus === "tag" ? fLang(datum) : `Woche ab ${fDatum(montag(datum))}`} · ${modus === "tag"
+          ? "Wann gearbeitet wird, nicht nur ob. Die Stundenachse steht links, überlappende Dienste nebeneinander."
+          : "Wann gearbeitet wird, nicht nur ob. Je Tag eine Zeile — Übergaben werden sichtbar."}`}
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <Seg value={modus} onChange={setModus} options={[{ id: "tag", label: "Tag" },
             { id: "woche", label: "Woche" }, { id: "personen", label: "Personen" }]} />
@@ -103,7 +104,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
             onHeute={() => setDatum(heute())}
             onWeiter={() => setDatum(addDays(datum, modus === "tag" ? 1 : 7))} />
         </div>}>
-        {modus === "tag" ? fLang(datum) : `Woche ab ${fDatum(montag(datum))}`}</H1>
+        Zeitachse</H1>{/* W3-Abgleich (Referenz 07): Titel fest, der Zeitraum steht vorn in der Unterzeile. */}
 
       {modus === "personen" ? (
         <Card style={{ overflowX: "auto" }}>

@@ -98,6 +98,24 @@ export function zustandsVerzeichnis() {
  * Ist der Zustand nutzbar? Für /gesund und das Startprotokoll; nennt keine Werte, nur den Befund.
  * @returns {Promise<{stufe: "ok"|"warnung", text?: string}>}
  */
+/**
+ * Ist das Zustandsverzeichnis für den Dienst nutzbar? Ohne es ist nicht nur kein Sicherungsschlüssel gültig: Auch die
+ * Widerrufbücher (widerrufbuch.mjs, kontowiderrufbuch.mjs) liegen hier und schließen fail-closed — kein Zugangscode,
+ * kein Konto-Zugang, kein einlösbarer Bestätigungslink. Deshalb „kritisch“ (gesund.mjs: HTTP 503), nicht „warnung“.
+ * Befund 2026-12-03: Probecontainer ohne /zustand-Mount lief still weiter und verschickte unbrauchbare Links.
+ * @returns {Promise<{stufe: "ok"|"kritisch", text?: string}>}
+ */
+export async function zustandsVerzeichnisPruefen() {
+  let verz;
+  try { verz = zustandsVerzeichnis(); } catch { return { stufe: "kritisch", text: "Zustandsverzeichnis liegt in der Ablage" }; }
+  try { await access(verz, constants.R_OK | constants.W_OK | constants.X_OK); return { stufe: "ok" }; }
+  catch (e) {
+    if (/** @type {any} */ (e).code !== "ENOENT") return { stufe: "kritisch", text: "Zustandsverzeichnis nicht schreibbar" };
+    try { await access(path.dirname(verz), constants.W_OK | constants.X_OK); return { stufe: "ok", text: "noch nicht angelegt" }; }
+    catch { return { stufe: "kritisch", text: "Zustandsverzeichnis fehlt und lässt sich nicht anlegen" }; }
+  }
+}
+
 export async function zustandPruefen() {
   let verz;
   try { verz = zustandsVerzeichnis(); } catch { return { stufe: "warnung", text: "Zustandsverzeichnis liegt in der Ablage" }; }

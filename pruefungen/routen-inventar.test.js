@@ -66,7 +66,7 @@ export const INVENTAR = {
   "/api/krankmeldung": ["rb2-krankmeldung.test.js"],                // RB-2: melden, vorläufig (SV), endgültig (Planung/Leitung)
   "/api/wachbuch": ["wachbuch-endpunkt.test.js", "wachbuch-endpunkt-registry.test.js"],   // WB-1: nur anhängen; LT/PL/MA mit Posten am Tag; Modul „geplant“ → 403
   "/api/selbstauskunft-entscheiden": ["rollen-failclosed.test.js", "selbstauskunft.test.js"],   // WP-15
-  "/api/bereichsprotokoll-archivieren": ["modul-bereichsplan-archiv.test.js"],   // WP-19.4 E7: nur Leitung, frisch, nach Export (Prüfsumme)
+  "/api/bereichsprotokoll-archivieren": ["modul-bereichsplan-archiv.test.js", "modul-bereichsplan-archiv-sperre.test.js"],   // WP-19.4 E7: nur Leitung, frisch, nach Export (Prüfsumme); Entfernen gesperrt (423), solange ARCHIV_ENTFERNEN_FREIGEGEBEN nicht true
   "/api/planer-vorschlag": ["intelligence-planer-uebernahme-aktion.test.js"],     // WP-I7 Stufe 2: nur Leitung/Planung; Notschalter PLANER_AN aus → planer-nicht-freigegeben
   "/api/planer-uebernahme": ["intelligence-planer-uebernahme-aktion.test.js"],    // WP-I7 Stufe 2: Patch nur abweichungen, ein Schreiben, 409 bei Konflikt
   "/api/planer-rueckgaengig": ["intelligence-planer-uebernahme-aktion.test.js"],  // WP-I7 Stufe 2: einmalig, nur Rechte (C-4)
@@ -76,6 +76,9 @@ export const INVENTAR = {
   "/api/planer-verbessern-rueckgaengig": ["intelligence-planer-verbessern-aktion.test.js"], // WP-I9 PR-B: einmalig, beide Schlüssel unverändert
   "/api/planer-verbessern-ablehnen": ["intelligence-planer-verbessern-aktion.test.js"],     // WP-I9 PR-B: Ablehnung protokolliert, Liste entwertet
   "/api/planer-verbessern-rueckgaengig-liste": ["intelligence-planer-verbessern-rueckliste.test.js"], // WP-I9 PR-C: nur lesen, nur Leitung/Planung, eigener Betrieb, Sichtbarkeitssperre je Eintrag
+  "/api/plan-entwurf": ["entwuerfe-p18-routen-sonde.test.js"],          // P18-7, dunkel: ENTWURFSMODELL_AN false → wie unbekannter Weg (404); an: plan.edit.all voll / plan.edit.unit Einheit
+  "/api/plan-veroeffentlichen": ["entwuerfe-p18-routen-sonde.test.js"], // P18-3/4, dunkel: wie plan-entwurf; an: nur darfPlanFreigeben (Leitung, Planung)
+  "/api/plan-sofort": ["entwuerfe-p18-routen-sonde.test.js"],          // P18-8, dunkel wie plan-entwurf; an: Rechte wie plan-entwurf, Bereichsregel SV und Frische (fachlich entwuerfe-p18-8a-sofort.test.js)
   "/api/planer-auftrag": ["intelligence-planer-auftrag.test.js"],                           // B-4 Schritt 2: Stand/Abbruch nur für den eigenen Auftrag, fremd 404
   "/api/monatsabschluss": ["rollen-failclosed.test.js"],   // WP-16: abschliessen staff.edit, wiederoeffnen/lohnexport org.edit; Matrixzeile §2
   "/api/zeit-bestaetigen": ["rollen-failclosed.test.js", "zeiterfassung.test.js"],   // stempel-datenschutz: nur Kommentar (S4)

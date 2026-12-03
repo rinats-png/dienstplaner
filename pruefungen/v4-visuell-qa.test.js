@@ -66,9 +66,13 @@ describe("Rolle Beschäftigte (Telefonschale)", () => {
     expect(VISUELL_BESCHAEFTIGTE_BREITEN.map((b) => b.w)).toEqual([375, 1024]);
     const quelle = lies("src/ansichten/mobil.jsx");
     expect(VISUELL_BESCHAEFTIGTE_ANSICHTEN.length).toBeGreaterThanOrEqual(3);
+    /* Zugänglicher Name je Reiter aus M_TABS: vor + label (aria-label), sonst label (d70f2496: „Mein Plan“, sichtbar „Plan“). */
+    const tabs = quelle.slice(quelle.indexOf("export const M_TABS"), quelle.indexOf("];", quelle.indexOf("export const M_TABS")));
+    expect(tabs.length, "M_TABS gefunden").toBeGreaterThan(20);
+    const namen = [...tabs.matchAll(/\{ id: "[^"]+", label: "([^"]+)"(?:, vor: "([^"]*)")?/g)].map((m) => `${m[2] || ""}${m[1]}`);
     for (const [flaeche, reiter] of VISUELL_BESCHAEFTIGTE_ANSICHTEN) {
       expect(flaeche, flaeche).toMatch(/^beschaeftigte-/);
-      expect(quelle, reiter).toContain(`label: "${reiter}"`);
+      expect(namen, reiter).toContain(reiter);
     }
   });
   it("Flächennamen der Beschäftigten sind eigen (kollidieren nicht mit der Leitung)", () => {

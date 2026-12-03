@@ -2,8 +2,8 @@
 import { useState, useMemo } from "react";
 import { belastbarkeit, ausfallSzenario, RESERVE_STUFEN } from "../lib/fachlogik.js";
 import { C } from "../farben.js";
-import { H1, Seg, Card, CardHead, Lab, klickbar, Rubrik, Pill } from "../ui/bausteine.jsx";
-import { Hinweisband, Kennzahlen, Leitraster, Seitenkarte } from "../gestalt/ansichten.jsx";
+import { H1, Seg, Card, CardHead, Lab, klickbar } from "../ui/bausteine.jsx";
+import { Hinweisband, Kennzahlen, Leitraster } from "../gestalt/ansichten.jsx";
 import { fKurz } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
 import { Zelle } from "../ui/leisten.jsx";
@@ -11,6 +11,8 @@ import { zahl, n1 } from "../lib/format.js";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { belastbarkeitSatz } from "../lib/fachlogik.js";
 import { ReserveDiagramm } from "../komponenten/uebersichten.jsx";
+import { ReserveBand, WelleKarte } from "../komponenten/uebersichten-3.jsx";
+import { reserveBand } from "../komponenten/uebersichten-daten.js";
 
 /* ==========================================================================
    BELASTBARKEIT
@@ -21,6 +23,7 @@ export function Belastbarkeit({ sitz, akt, oeffneTag }) {
   const m = sitz.mandant;
   const [wochen, setWochen] = useState(8);
   const [gewaehlt, setGewaehlt] = useState(null);
+  const [welle, setWelle] = useState(0.05);
   const bl = useMemo(() => belastbarkeit(m, wochen), [m, wochen]);
   const szenarien = useMemo(() => [0.05, 0.1, 0.2, 0.3].map((a) => ausfallSzenario(m, a, 14)), [m]);
   const kritisch = bl.filter((w) => w.stufe === "ohne Reserve");
@@ -31,6 +34,8 @@ export function Belastbarkeit({ sitz, akt, oeffneTag }) {
   const flaeche = (stufe) => stufe === "robust" ? C.okLight : stufe === "knapp" ? C.warnLight : C.dangerLight;
 
   const befund = belastbarkeitSatz(bl, grenze);
+  /* Ohne Reserve (Referenz 33): rotes Band mit KW und Sprung in den Plan; sonst das Hinweisband wie bisher. */
+  const band = reserveBand(bl);
 
   return (
     <div>
@@ -42,8 +47,9 @@ export function Belastbarkeit({ sitz, akt, oeffneTag }) {
         Belastbarkeit</H1>
 
       {/* Der Befund in Worten, bevor die erste Zahl kommt. */}
-      <Hinweisband ton={befund.ton === "danger" ? "danger" : befund.ton === "warn" ? "warn" : "ok"}
-        titel={befund.satz}>{befund.dazu}</Hinweisband>
+      {band ? <ReserveBand band={band} oeffneTag={oeffneTag} /> : (
+        <Hinweisband ton={befund.ton === "danger" ? "danger" : befund.ton === "warn" ? "warn" : "ok"}
+          titel={befund.satz}>{befund.dazu}</Hinweisband>)}
 
       <Kennzahlen kacheln={[
         { label: "Wochen ohne Reserve", wert: kritisch.length, ton: kritisch.length ? "danger" : "ok",
@@ -149,35 +155,8 @@ export function Belastbarkeit({ sitz, akt, oeffneTag }) {
 
         </>}
         seite={<>
-          <Seitenkarte titel="Was passiert bei einer Krankheitswelle"
-            sub={'Vier Durchrechnungen für die nächsten vierzehn Tage: Was bricht, wenn 5, 10, 20 oder 30 Prozent der Belegschaft gleichzeitig krank werden? „Hält" heißt, dass keine Schicht ganz unbesetzt bliebe und kaum neue Regelverstöße entstünden.'}>
-            <div style={{ display: "grid", gap: 10 }}>
-              {szenarien.map((s) => (
-                <div key={s.anteil} className="karte-still" style={{ padding: "14px 16px",
-                  borderColor: s.haltbar ? undefined : C.danger }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                    <Rubrik>{Math.round(s.anteil * 100)} % fallen aus</Rubrik>
-                    <Pill size="sm" tone={s.haltbar ? "ok" : "danger"}>{s.haltbar ? "hält" : "reißt"}</Pill>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-                    <span style={{ fontSize: 28, fontWeight: 400, letterSpacing: "-.04em", ...NUM,
-                      color: s.haltbar ? C.text : C.danger }}>{s.neu < 0 ? "−" : "+"}{Math.abs(s.neu)}</span>
-                    <span style={{ fontSize: 12.5, color: C.dim }}>zusätzliche Regelverstöße gegenüber heute</span>
-                  </div>
-                  <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${C.lineSoft}`,
-                    display: "grid", gap: 4, fontSize: 12.5 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <span style={{ color: C.dim }}>Betroffene</span><span style={NUM}>{s.betroffen} Personen</span></div>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <span style={{ color: C.dim }}>Unterbesetzte Dienste</span>
-                      <span style={{ ...NUM, color: s.unter ? C.warn : C.dim }}>{s.unter}</span></div>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <span style={{ color: C.dim }}>Ganz ohne Besetzung</span>
-                      <span style={{ ...NUM, color: s.leer ? C.danger : C.dim }}>{s.leer}</span></div>
-                  </div>
-                </div>))}
-            </div>
-          </Seitenkarte>
+          {/* Krankheitswelle als dunkle Karte (Referenz 33): eine Durchrechnung groß, die vier Anteile wählbar. */}
+          <WelleKarte szenarien={szenarien} wahl={welle} setWahl={setWelle} />
           <Erklaerkasten>
             Gerechnet über die nächsten vierzehn Tage. Der Ausfall wird gleichmäßig über die Belegschaft
             verteilt, nicht zufällig — ein Zufallsergebnis wäre bei jedem Aufruf anders und damit

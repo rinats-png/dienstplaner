@@ -7,7 +7,14 @@
      npx playwright test -c e2e/live/playwright.live.config.mjs
    Optional: CENTRIC_LIVE_BASIS (Vorgabe https://app.centric-dienstplanung.de), CENTRIC_LIVE_NEU=1 (neue Prüfbetriebe statt
    der zwischengespeicherten; der Selbststart erlaubt drei je Stunde und Herkunft), CENTRIC_LIVE_ABSTAND_MS (Vorgabe 1500).
-   Ergebnis: <AUSGABE>/befunde.md und befunde.jsonl, Bilder unter <AUSGABE>/bilder. */
+   Ergebnis: <AUSGABE>/befunde.md und befunde.jsonl, Bilder unter <AUSGABE>/bilder.
+   Dateien: produktion.live.mjs (L0–L10), funktionen.live.mjs (F1–F12), querschnitt.live.mjs (Q1–Q11) und
+   ablaeufe.live.mjs (A1–A10, zwei Rollen: R7–R9, B2, S4/S5, P9–P11, P20; W9); die drei letzten arbeiten nur im
+   Prüfbetrieb A aus der Zugangsdatei (nie Selbststart), Regeln: docs/acc45/LIVEPRUEFLISTE.md.
+   Lokal (ohne Produktion): CENTRIC_LIVE_BASIS=http://127.0.0.1:<port> CENTRIC_LIVE_BESTAETIGT=127.0.0.1 gegen server.mjs mit
+   eigenem CENTRIC_DATEN; Anleitung und Vorbedingungen in docs/acc45/W9-BEFUNDE-2026-12-03.md.
+   Einzeln: Dateinamen anhängen, etwa „… e2e/live/funktionen.live.mjs e2e/live/querschnitt.live.mjs“ mit
+   CENTRIC_LIVE_OHNE_SELBSTSTART=1. */
 import { defineConfig } from "@playwright/test";
 import path from "node:path";
 import { BASIS, vorbedingungen } from "./live-umgebung.mjs";

@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useEffect, useMemo } from "react";
 import { C } from "../farben.js";
-import { Card, CardHead, Rubrik, Btn, Inp, Sel, Field, H1, Pill } from "../ui/bausteine.jsx";
+import { Card, CardHead, Rubrik, Btn, Inp, Field, H1, Pill, Seg } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { heute, fLang, fKurz } from "../lib/datum.js";
 import { Fortschritt } from "../gestalt/bausteine.jsx";
@@ -26,7 +26,8 @@ export function Schichtuebergabe({ sitz, akt }) {
   const [dienstId, setDienstId] = useState(m.dienstarten.find((d) => !d.posten) ?.id || "");
   const [f, setF] = useState({ lage: "", offen: "", vorkommnis: "", material: "" });
   const [einheitId, setEinheitId] = useState(() => (waehltEinheit(sitz) ? null : eigeneEinheitVon(sitz)));
-  const offeneListe = useMemo(() => offeneUebergaben(m, 3, einheitId), [m, einheitId]);
+  /* W3-Abgleich (Referenz 04): fehlende Übergaben der letzten sieben Tage (vorher drei). */
+  const offeneListe = useMemo(() => offeneUebergaben(m, 7, einheitId), [m, einheitId]);
   const vorhanden = uebergabeAm(m, datum, dienstId, einheitId);
   const b = dienstId ? besetzung(m, datum)[dienstId] : null;
   const da = m.dienstarten.find((x) => x.id === dienstId);
@@ -48,9 +49,9 @@ export function Schichtuebergabe({ sitz, akt }) {
         right={<div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           {waehltEinheit(sitz) && <EinheitWahl m={m} wert={einheitId} setWert={setEinheitId} />}
           <Inp type="date" value={datum} onChange={(e) => setDatum(e.target.value)} style={{ width: 160 }} />
-          <Sel value={dienstId} onChange={(e) => setDienstId(e.target.value)} style={{ width: 170 }}>
-            {m.dienstarten.filter((d) => !d.posten && d.form !== "ruf")
-              .map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Sel>
+          {/* W3-Abgleich (Referenz 04): Dienst als Umschalter (Früh/Spät/Nacht …) statt Auswahlliste. */}
+          <Seg value={dienstId} onChange={setDienstId}
+            options={m.dienstarten.filter((d) => !d.posten && d.form !== "ruf").map((d) => ({ id: d.id, label: d.name }))} />
         </div>}>
         {begriff(m, "uebergabe")}</H1>
 

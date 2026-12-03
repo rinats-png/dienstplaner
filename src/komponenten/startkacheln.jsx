@@ -13,8 +13,8 @@ import { Icon } from "../gestalt/icons.jsx";
 import { Btn } from "../ui/bausteine.jsx";
 import { addDays, dow } from "../regelwerk.js";
 import { DOW, fLang, fKurz } from "../lib/datum.js";
-import { besetzung, pruefen, abwesenheitAm, belastbarkeit, aktive, ausgleichPruefen, ersatzVorschlaege } from "../lib/fachlogik.js";
-import { imDienst } from "../../server/lib/fachpruefung.mjs";
+import { besetzung, pruefen, abwesenheitAm, belastbarkeit, aktive, ausgleichPruefen, ersatzVorschlaege, eigeneEinheitVon } from "../lib/fachlogik.js";
+import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { darf } from "../lib/berechtigung.js";
 import { ansichtErlaubt } from "../app/navigation.js";
 import { planerZustand } from "../lib/planer-oberflaeche.js";
@@ -242,7 +242,7 @@ export function DieseWoche({ sitz, d0, gehZu }) {
 /** Ausgleichszeitraum (§ 3 ArbZG, ausgleichPruefen): der höchste Durchschnitt je Werktag im Team, als Wochenwert (× 6
  *  Werktage) gegen die Grenze 48 h. Nur Personen mit verfügbaren Ist-Daten; ohne sie null (dann kein Halbkreis). */
 export function ausgleichSpitze(m, d0) {
-  /* Ohne alle Ist-Daten (sichtIstDaten, wie bei den Stempeln oben) wäre „höchster Wert im Team“ nur der eigene. */
+  /* Ohne alle Ist-Daten (sichtIstDaten, wie bei den Stempeln oben) wäre „höchster Wert in deiner Sicht“ nur der eigene. Gerechnet wird über die Sitzungssicht (I-2). */
   if (m.sichtIstDaten) return null;
   let spitze = null;
   for (const p of aktive(m, d0)) {
@@ -282,7 +282,7 @@ export function PruefungKachel({ sitz, d0, gehZu }) {
   const ausgl = ausgleichSpitze(m, d0);
   return (
     <section className="st-k st-pruefung" aria-label="Prüfung">
-      <Kopf icon="schild" ton="orange" titel="Prüfung" sub={ausgl ? "Ausgleichszeitraum, höchster Wert im Team" : "Dieser Monat bis heute"}
+      <Kopf icon="schild" ton="orange" titel="Prüfung" sub={ausgl ? "Ausgleichszeitraum, höchster Wert in deiner Sicht" : "Dieser Monat bis heute"}
         weg={darfPruef ? () => gehZu("pruef") : undefined} wegName="Prüfung öffnen" />
       {ausgl ? <Halbkreis wert={ausgl.woche} grenze={ausgl.grenze} warn={!ausgl.eingehalten} /> : (
       <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
@@ -298,16 +298,28 @@ export function PruefungKachel({ sitz, d0, gehZu }) {
     </section>);
 }
 
-/** Nächste Lücke ab heute (sieben Tage) mit den zwei bestgeeigneten Personen aus ersatzVorschlaege (Regeln des Betriebs). */
-export function naechsterVorschlag(m, d0) {
+/** Nächste Lücke ab heute (sieben Tage) mit den zwei bestgeeigneten Personen aus ersatzVorschlaege (Regeln des Betriebs).
+ *  Mit `einheit` (Schichtverantwortung ohne plan.edit.all) nur Personen dieser Einheit am Tag; die erste Lücke, für die es
+ *  dort jemanden gibt, sonst die erste Lücke mit leerer Liste. */
+export function naechsterVorschlag(m, d0, einheit = null) {
+  let erste = null;
   for (let i = 0; i < 7; i++) {
     const d = addDays(d0, i);
-    const luecke = Object.values(besetzung(m, d)).find((b) => b.soll > 0 && b.diff < 0);
-    if (!luecke) continue;
-    const personen = ersatzVorschlaege(m, d, luecke.da.id).filter((x) => x.moeglich).slice(0, 2);
-    return { d, da: luecke.da, personen };
+    for (const luecke of Object.values(besetzung(m, d)).filter((b) => b.soll > 0 && b.diff < 0)) {
+      const personen = ersatzVorschlaege(m, d, luecke.da.id).filter((x) => x.moeglich
+        && (!einheit || einheitAm(x.person, d) === einheit)).slice(0, 2);
+      const v = { d, da: luecke.da, personen };
+      if (personen.length || !einheit) return v;
+      if (!erste) erste = v;
+    }
   }
-  return null;
+  return erste;
+}
+
+/** Einheit, auf die sich die Ersatzsuche beschränkt: null mit plan.edit.all (betriebsweit), sonst die eigene
+ *  (eigeneEinheitVon, wie beim Server). */
+export function vorschlagEinheit(sitz) {
+  return darf(sitz, "plan.edit.all") ? null : eigeneEinheitVon(sitz) || null;
 }
 
 /** „Intelligence“ (Referenz 00): nur, wenn der Planer in diesem Betrieb wirksam ist (Freigabe, Hauptschalter, keine Pause —
@@ -316,8 +328,8 @@ export function intelligenceSichtbar(sitz) {
   if (!darf(sitz, "plan.edit.unit")) return false;
   try { return planerZustand((sitz.mandant || {}).einstellungen).wirksam !== "aus"; } catch { return false; }
 }
-export function IntelligenceKachel({ sitz, d0, oeffneTag, gehZu }) {
-  const v = naechsterVorschlag(sitz.mandant, d0);
+export function IntelligenceKachel({ sitz, d0, oeffneTag, gehZu, einheit = vorschlagEinheit(sitz) }) {
+  const v = naechsterVorschlag(sitz.mandant, d0, einheit);
   return (
     <section className="st-k st-intelligence" aria-label="Intelligence">
       <Kopf icon="stern" ton="gruen" titel="Intelligence" sub={v ? `Vorschlag für ${DOW[dow(v.d)]}, ${v.da.name}` : "Keine Lücke in den nächsten sieben Tagen"}
@@ -332,7 +344,7 @@ export function IntelligenceKachel({ sitz, d0, oeffneTag, gehZu }) {
               <span className={`st-pill${i === 0 ? " gruen" : ""}`}>Vorschlag {i + 1}</span>
             </button>))}
         </div></>)}
-      {v && v.personen.length === 0 && <p className="st-leise" style={{ margin: 0 }}>Niemand verfügbar, der Ruhezeit und Einschränkungen einhält.</p>}
+      {v && v.personen.length === 0 && <p className="st-leise" style={{ margin: 0 }}>{einheit ? "Niemand aus deiner Einheit verfügbar" : "Niemand verfügbar"}, der Ruhezeit und Einschränkungen einhält.</p>}
       <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>Begründung nur aus Ihren Regeln</p>
     </section>);
 }

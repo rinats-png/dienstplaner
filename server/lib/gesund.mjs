@@ -49,7 +49,7 @@
    ========================================================================== */
 
 import { statfs, readFile, writeFile, mkdir, unlink, open, readdir, stat } from "node:fs/promises";
-import { zustandPruefen } from "./schluesselepoche.mjs";
+import { zustandPruefen, zustandsVerzeichnisPruefen } from "./schluesselepoche.mjs";
 import { widerrufbuchLage } from "./widerrufbuch.mjs";
 import { kontoWiderrufbuchLage } from "./kontowiderrufbuch.mjs";
 import { widerrufbuchSicherungPruefen } from "./widerrufbuchsicherung.mjs";
@@ -305,6 +305,9 @@ async function pruefenAlle(g, jetzt) {
     /* Wiederherstellungsschutz der Sicherungsschlüssel: Warnung (nicht kritisch), wenn CENTRIC_ZUSTAND nicht nutzbar
        ist; dann gilt kein Sicherungsschlüssel, der übrige Dienst ist nicht gestört. */
     schluessel: await zustandPruefen().catch(() => ({ stufe: "warnung", text: "nicht prüfbar" })),
+    /* Befund 2026-12-03: Das Zustandsverzeichnis selbst (nicht schreibbar, fehlt und nicht anlegbar, in der Ablage) ist
+       kritisch und stört den Dienst — dort liegen die Widerrufbücher; ohne sie gilt kein Zugang (fail-closed). */
+    zustand: await zustandsVerzeichnisPruefen().catch(() => ({ stufe: "kritisch", text: "nicht prüfbar" })),
     /* E-M6 (widerrufbuch.mjs): Buch nicht prüfbar (kein Zugangscode gilt) oder ein Widerruf noch nicht im Buch. */
     widerrufbuch: widerrufbuchLage(),
     /* BE-1 (kontowiderrufbuch.mjs): Buch nicht prüfbar (kein Konto-Zugang) oder eine Sperre/ein Entzug nicht im Buch. */
@@ -326,10 +329,11 @@ export function zustandVergessen() { letzte = null; }
     /gesund 503 und den Container unhealthy (Review N1). Eine kritisch volle
     Platte alarmiert als „kritisch“, nach außen aber „warnung“ mit 200: ein
     Neustart schafft keinen Platz, und ein R0 im Deploy wäre die falsche
-    Antwort darauf. */
-const STOERT_DIENST = ["sperre", "ablage"];
+    Antwort darauf. Das Zustandsverzeichnis gehört dazu (2026-12-03): Ohne
+    es gilt kein Zugang, und ein falscher Mount ist mit Neustart/R0 behebbar. */
+const STOERT_DIENST = ["sperre", "ablage", "zustand"];
 
-/** Was nach außen geht: nur die Stufe. HTTP 503 nur bei kritischer Sperre oder Ablage. */
+/** Was nach außen geht: nur die Stufe. HTTP 503 nur bei kritischer Sperre, Ablage oder Zustandsverzeichnis. */
 export function oeffentlich(ergebnis) {
   const p = ergebnis.pruefungen || {};
   const dienstKritisch = STOERT_DIENST.some((n) => p[n] && p[n].stufe === "kritisch");

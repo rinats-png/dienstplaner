@@ -2533,14 +2533,17 @@ export function tagesaufgaben(sitz) {
       titel: `${boerse.length} Tauschgesuch${boerse.length > 1 ? "e" : ""} mit Meldung`, text: "Zuteilung steht aus" });
   }
 
-  if (darf(sitz, "plan.view.unit")) {
+  /* W8 (Nachabnahme 43, 2026-12-03): nur wer die Besetzung ändern kann (plan.edit.unit). Vorher reichte plan.view.unit —
+     das haben auch Beschäftigte und Betriebsrat; sie sahen „Heute 10× unterbesetzt“ als ihre Aufgabe. Die Prüfbefunde
+     führen in die Prüfung und stehen deshalb nur da, wo die Ansicht offen ist (plan.view.all), sonst tote Verknüpfung. */
+  if (darf(sitz, "plan.edit.unit")) {
     const kommend = befundeFuer(sitz, pruefen(m, d0, addDays(d0, 13)));
     const heuteOffen = kommend.filter((b) => b.datum === d0 && (b.art === "besetzung" || b.art === "qualifikation"));
     if (heuteOffen.length) push({ art: "besetzung", dringend: true, ziel: "lage",
       titel: `Heute ${heuteOffen.length}× unterbesetzt`, text: heuteOffen.map((b) => b.titel).slice(0, 2).join(" · "),
       anzahl: heuteOffen.length });
     const kritisch = kommend.filter((b) => b.schwere === "danger" && b.datum !== d0);
-    if (kritisch.length) push({ art: "pruefung", dringend: false, ziel: "pruef",
+    if (kritisch.length && darf(sitz, "plan.view.all")) push({ art: "pruefung", dringend: false, ziel: "pruef",
       titel: `${kritisch.length} kritische Befunde in 14 Tagen`, text: kritisch[0].titel, anzahl: kritisch.length });
   }
 
@@ -3006,14 +3009,47 @@ export function bereitschaftsplan(m, ab, tage = 14) {
  * Eine Suche über alles: Ansichten, Personen, Daten, Aktionen.
  * Bei vielen Ansichten ist Tippen schneller als Klicken.
  */
+/* Suchwörter der Schnellsuche je Sprungziel (klein geschrieben, Wortanfang zählt). */
+export const SUCHWOERTER = {
+  antraege: ["urlaub", "abwesenheit", "antrag", "freizeitausgleich", "überstundenabbau", "sonderurlaub"],
+  meine: ["krank", "krankmeldung", "meine dienste", "stundenkonto", "zeiten bestätigen"],
+  boerse: ["tausch", "tauschen", "dienst tauschen", "abgeben"],
+  offene: ["lücke", "unbesetzt", "einspringen"],
+  plan: ["dienstplan", "schichtplan", "plan"],
+  jahr: ["urlaubsplanung", "jahresplan", "abwesenheiten"],
+  wuensche: ["wunsch", "sperrdienst", "frei wünschen"],
+  pruef: ["arbzg", "arbeitszeitgesetz", "ruhezeit", "höchstarbeitszeit", "verstoß"],
+  nachweise: ["zertifikat", "schulung", "bescheinigung"],
+  quals: ["qualifikation", "abdeckung"],
+  personal: ["mitarbeiter", "mitarbeitende", "beschäftigte"],
+  buch: ["vorkommnis", "notiz"],
+  uebergabe: ["schichtübergabe", "postenübergabe"],
+  selbstplan: ["eintragen", "selbst planen"],
+  nachweis: ["stundenzettel", "arbeitszeitnachweis"],
+  abrechnung: ["lohn", "zuschläge"],
+  einstellungen: ["benachrichtigung"],
+  aushang: ["aushang", "brett", "mitteilung"],
+};
+
 export function kommandoSuche(sitz, nav, frage) {
   const m = sitz.mandant;
   const q = frage.trim().toLowerCase();
   const treffer = [];
   const passt = (t) => !q || String(t).toLowerCase().includes(q);
 
-  for (const [id, label] of nav) if (passt(label))
-    treffer.push({ art: "ansicht", id, titel: label, unter: "Ansicht öffnen", punkte: label.toLowerCase().startsWith(q) ? 100 : 60 });
+  for (const [id, label] of nav) {
+    if (passt(label)) {
+      treffer.push({ art: "ansicht", id, titel: label, unter: "Ansicht öffnen", punkte: label.toLowerCase().startsWith(q) ? 100 : 60 });
+      continue;
+    }
+    /* W1-Livelauf: „Urlaub“ fand nichts, „Anträge“ schon. Suchwörter führen zur Ansicht, die es erledigt — nur unter
+       den Ansichten in nav (also den erlaubten); ab zwei Buchstaben, damit ein Buchstabe nur im Titel sucht. */
+    /* AB-1 (W9, D17): je näher das Suchwort an der Eingabe, desto weiter vorn — „Urlaub“ trifft „urlaub“ (Anträge)
+       vor „urlaubsplanung“ (Jahresansicht), unabhängig von der Reihenfolge in nav; bleibt unter Titeltreffern (60). */
+    const wort = q.length >= 2 && (SUCHWOERTER[id] || []).filter((w) => w.startsWith(q)).sort((a, b) => a.length - b.length)[0];
+    if (wort) treffer.push({ art: "ansicht", id, titel: label, unter: `Ansicht öffnen · ${wort[0].toUpperCase()}${wort.slice(1)}`,
+      punkte: 50 + 5 * q.length / wort.length });
+  }
 
   if (q.length >= 2 && darf(sitz, "staff.view")) {
     for (const p of m.personen) {

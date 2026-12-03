@@ -8,13 +8,14 @@
    ========================================================================== */
 
 export const uebersichtStil = () => `
-.uv{--uv-ok:var(--v4-ok, var(--c-ok)); --uv-ok-h:var(--v4-ok-light, var(--c-ok-light));
+.uv, .uv-k, .uv-schichtring, .uv-ringzeile{--uv-ok:var(--v4-ok, var(--c-ok)); --uv-ok-h:var(--v4-ok-light, var(--c-ok-light));
   --uv-warn:var(--v4-warn, var(--c-warn)); --uv-warn-h:var(--v4-warn-light, var(--c-warn-light));
   --uv-rot:var(--v4-danger, var(--c-danger)); --uv-rot-h:var(--v4-danger-light, var(--c-danger-light));
-  --uv-info-h:var(--v4-info-light, var(--st-still));
-  display:grid; gap:16px; margin:0 0 16px; color:var(--st-text);}
+  --uv-info-h:var(--v4-info-light, var(--st-still));}
+.uv{display:grid; gap:16px; margin:0 0 16px; color:var(--st-text);}
 .uv-3{grid-template-columns:repeat(3, minmax(0, 1fr));}
 .uv-4{grid-template-columns:repeat(4, minmax(0, 1fr));}
+.uv-6{grid-template-columns:repeat(6, minmax(0, 1fr));}   /* 01 Ablauf: sechs Schritte in einer Reihe (W3-Abgleich) */
 .uv-pruef{grid-template-columns:repeat(3, minmax(0, 1fr));}
 .uv-pruef .uv-befunde{grid-column:3; grid-row:1 / span 2;}
 .uv-sp{grid-template-columns:minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); align-items:start;}
@@ -103,7 +104,7 @@ button.uv-zelle{cursor:pointer;}
 .uv-saeule{flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; gap:6px; height:100%;}
 .uv-saeule .w{font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap;}
 .uv-saeule .w.leise{font-weight:500; color:var(--st-dim);}
-.uv-saeule .flaeche{flex:1; width:100%; display:flex; align-items:flex-end; justify-content:center; position:relative;}
+.uv-saeule .flaeche{flex:none; width:100%; display:flex; align-items:flex-end; justify-content:center; position:relative;}
 .uv-saeule .balken{display:block; width:100%; max-width:40px; border-radius:var(--v4-r-mittel); background:var(--st-akzent); min-height:3px;}
 .uv-saeule .balken.warn{background:var(--uv-warn);} .uv-saeule .balken.rot{background:var(--uv-rot);}
 .uv-saeule .balken.ok{background:var(--uv-ok);} .uv-saeule .balken.blass{background:var(--st-akzent-h);}
@@ -183,7 +184,6 @@ button.uv-zelle{cursor:pointer;}
 .uv-ueb-felder{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:18px; padding:20px;}
 .uv-ueb-felder > *{grid-column:1 / -1;}
 .uv-ueb-felder > :nth-child(2), .uv-ueb-felder > :nth-child(3){grid-column:auto;}
-.uv-ueb-felder textarea.inp{background:var(--st-still);}
 .uv-ueb-fuss{display:flex; gap:12px; align-items:center; justify-content:flex-end; flex-wrap:wrap;}
 .uv-ueb-fuss small{flex:1; min-width:200px;}
 .uv-ueb-besetzung{gap:8px;}
@@ -192,6 +192,29 @@ button.uv-zelle{cursor:pointer;}
 .uv-ueb-person{display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:var(--v4-r-mittel);
   background:var(--st-still); font-size:13.5px;}
 .uv-ueb-person b{flex:1; font-weight:600;}
+
+/* Fünfter Auftrag: 31 Lenkzeiten (Regelkarte) */
+.uv-regeln{gap:10px;}
+.uv-regel{display:block; padding:12px 14px; border-radius:var(--v4-r-mittel); background:var(--st-still);}
+.uv-regel b{display:block; font-size:14px; font-weight:600;} .uv-regel small{display:block; font-size:12.5px; color:var(--st-dim); margin-top:2px;}
+.uv-regeln .uv-fuss{font-size:12.5px; line-height:1.55; color:var(--st-dim); margin:4px 0 0;}
+
+/* Fünfter Auftrag: 33 Belastbarkeit */
+.uv-band{display:flex; align-items:center; gap:14px; padding:14px 18px; margin-bottom:16px; border-radius:var(--v4-r-gross);
+  background:var(--st-kachel); border:2px solid var(--uv-rot);}
+.uv-band{flex-wrap:wrap;} .uv-band .text{flex:1; min-width:200px;} .uv-band .text b{display:block; font-size:14.5px; font-weight:650;}
+.uv-band .text small{display:block; font-size:13px; color:var(--st-dim); margin-top:2px;}
+.uv-band .uv-knopf{width:auto; flex:none;}
+.uv-welle{gap:14px; min-height:100%;}
+.uv-welle .uv-zahl.gross{font-size:64px; color:var(--st-hero-ink);}
+.uv-welle-satz{margin:0; font-size:14px; line-height:1.55; color:var(--st-hero-leise);}
+.uv-welle-wahl{display:flex; gap:6px; flex-wrap:wrap;}
+.uv-welle-wahl button{border:0; border-radius:var(--v4-r-pille); padding:6px 12px; font-family:inherit; font-size:12.5px;
+  font-weight:600; cursor:pointer; background:var(--st-hero-fl); color:var(--st-hero-ink);}
+.uv-welle-wahl button.an{background:var(--st-hero-ink); color:var(--st-hero);}
+.uv-welle-fakten{display:grid; gap:8px; margin-top:auto; padding-top:12px; border-top:1px solid var(--st-hero-an);}
+.uv-welle-fakten span{display:flex; justify-content:space-between; gap:10px; font-size:13px;}
+.uv-welle-fakten small{color:var(--st-hero-leise); font-size:13px;} .uv-welle-fakten b{font-variant-numeric:tabular-nums;}
 
 /* Dritter Auftrag: 02, 03, 07, 39, 44 */
 .uv-weg{border:0; text-align:left; font-family:inherit; cursor:pointer; gap:18px;}
@@ -239,6 +262,7 @@ button.uv-zelle{cursor:pointer;}
   background:color-mix(in srgb, var(--f) 18%, var(--st-kachel));}
 
 @media (max-width: 1180px){
+  .uv-6{grid-template-columns:repeat(3, minmax(0, 1fr));}
   .uv-spalten3{grid-template-columns:repeat(2, minmax(0, 1fr));}
   .handbuchraster.uv-hbraster{grid-template-columns:minmax(0, 1fr) minmax(0, 1.25fr);}
   .uv-daten{grid-template-columns:minmax(0, 1fr);}
@@ -247,6 +271,7 @@ button.uv-zelle{cursor:pointer;}
   .uv-4{grid-template-columns:repeat(2, minmax(0, 1fr));}
 }
 @media (max-width: 760px){
+  .uv-6{grid-template-columns:repeat(2, minmax(0, 1fr));}
   .uv-ueb-felder{grid-template-columns:minmax(0, 1fr); padding:16px;}
   .uv-ueb-felder > :nth-child(2), .uv-ueb-felder > :nth-child(3){grid-column:1 / -1;}
   .uv-3, .uv-4, .uv-pruef, .uv-sp, .uv-2-1{grid-template-columns:minmax(0, 1fr);}
