@@ -32,10 +32,12 @@ import { createHash } from "node:crypto";
 
 /** Felder, die je Monat abgelegt werden. Alle tragen Schlüssel der
     Form "personId|JJJJ-MM-TT". */
-export const MONATSFELDER = ["abweichungen", "erfassung", "einstempeln", "istEingefroren"];
+export const MONATSFELDER = ["abweichungen", "erfassung", "einstempeln", "istEingefroren", "entwurfAbweichungen"];
 /** Erst mit dem Monatsabschluss entstanden (WP-16, Review H1: das eingefrorene Ist je Person und Tag).
-    Ein Betrieb ohne dieses Feld bekommt es beim Zusammensetzen nur, wenn eine Scherbe Einträge trägt. */
-const SPAETE_FELDER = new Set(["istEingefroren"]);
+    Ein Betrieb ohne dieses Feld bekommt es beim Zusammensetzen nur, wenn eine Scherbe Einträge trägt.
+    entwurfAbweichungen (P18-2, WP-23 Option C): Entwurfszellen je Person und Tag, nur über Serverwege
+    (server/lib/entwurfsmodell.mjs); als spätes Feld ändert es weder Abdruck noch Form eines Bestands ohne Entwurf. */
+const SPAETE_FELDER = new Set(["istEingefroren", "entwurfAbweichungen"]);
 
 /* Ziffer 0–9 (wie \d ohne u-Flag) und Bindestrich, über den Zeichencode. */
 const ziffer = (c) => c >= 48 && c <= 57;

@@ -56,6 +56,9 @@ const gueltigerTag = (d) => {
   const t = typeof d === "string" ? TAG.exec(d) : null;
   return !!t && Number(t[3]) >= 1 && Number(t[3]) <= tageImMonat(Number(t[1]), Number(t[2]));
 };
+/** Kennungen der Dienstarten des Betriebs. @param {any} m */
+const dienstartenVon = (m) => new Set((istObjekt(m) && Array.isArray(m.dienstarten) ? m.dienstarten : [])
+  .filter((d) => istObjekt(d) && typeof d.id === "string" && DIENST.test(d.id) && d.id !== "-").map((d) => d.id));
 const vonOk = (v) => v === null || (typeof v === "string" && KENNUNG.test(v));
 const nurFelder = (o, erlaubt) => Object.keys(o).every((k) => erlaubt.includes(k));
 
@@ -66,7 +69,16 @@ const nurFelder = (o, erlaubt) => Object.keys(o).every((k) => erlaubt.includes(k
  * @param {any} [an]
  */
 export function entwurfsmodellAktiv(m, an = ENTWURFSMODELL_AN) {
-  if (an !== true || !istObjekt(m) || !istObjekt(m.einstellungen)) return false;
+  return an === true && betriebMarkiert(m);
+}
+
+/**
+ * Trägt der Betrieb die Marke einstellungen.entwurfsmodell.aktiv === true? Ohne Schalter — Aufrufer prüfen
+ * ENTWURFSMODELL_AN selbst vorher (plan-veroeffentlichen.mjs).
+ * @param {any} m
+ */
+export function betriebMarkiert(m) {
+  if (!istObjekt(m) || !istObjekt(m.einstellungen)) return false;
   const e = m.einstellungen.entwurfsmodell;
   return istObjekt(e) && e.aktiv === true;
 }
@@ -119,12 +131,15 @@ function pruefeEntwurf(ym, e) {
   return null;
 }
 
-function pruefeZelle(k, z) {
+function pruefeZelle(k, z, dienste) {
   const wo = `Entwurfszelle ${String(k).slice(0, 40)}`;
   const teile = String(k).split("|");
   if (teile.length !== 2 || !KENNUNG.test(teile[0]) || !gueltigerTag(teile[1])) return `${wo}: Schlüssel „Person|JJJJ-MM-TT“.`;
   if (!istObjekt(z) || !nurFelder(z, ZELLE_FELDER) || !hat(z, "wert") || !hat(z, "basis")) return `${wo}: Felder wert, basis, herkunft, am, von.`;
-  for (const f of ["wert", "basis"]) if (z[f] !== null && !(typeof z[f] === "string" && DIENST.test(z[f]))) return `${wo}: ${f} ungültig.`;
+  /* Nur eine Dienstart des Betriebs oder "-" (frei), nie eine Abwesenheitsart (Review W6b L-1): sonst stünde eine
+     Abwesenheit im veröffentlichten Inhalt, den der Kopf ausdrücklich ohne Abwesenheiten bestimmt. */
+  for (const f of ["wert", "basis"])
+    if (z[f] !== null && !(typeof z[f] === "string" && (z[f] === "-" || dienste.has(z[f])))) return `${wo}: ${f} ist keine Dienstart des Betriebs.`;
   if (!ENTWURF_HERKUNFT.includes(z.herkunft)) return `${wo}: Herkunft unbekannt.`;
   if (typeof z.am !== "string" || !ZEIT.test(z.am)) return `${wo}: Zeitpunkt ungültig.`;
   if (!vonOk(z.von)) return `${wo}: nur eine Personenkennung, kein Name.`;
@@ -152,7 +167,8 @@ export function pruefeEntwurfsmodell(m) {
     const eintraege = Object.entries(m.entwurfAbweichungen);
     const grenze = Math.max(1, Array.isArray(m.personen) ? m.personen.length : 0) * 31 * ENTWURF_MONATE_HOECHSTENS;
     if (eintraege.length > grenze) return `Entwurfsmodell: höchstens ${grenze} Entwurfszellen.`;
-    for (const [k, z] of eintraege) { const g = pruefeZelle(k, z); if (g) return g; }
+    const dienste = dienstartenVon(m);
+    for (const [k, z] of eintraege) { const g = pruefeZelle(k, z, dienste); if (g) return g; }
   }
   return null;
 }
@@ -197,6 +213,22 @@ export function planInhaltHash(aufgeloest) {
 }
 
 /**
+ * Entwurf-Hash eines Monats: SHA-256 über die kanonisch sortierten Entwurfszellen des Monats (Schlüssel, wert, basis).
+ * Herkunft, Zeit und Urheber zählen nicht — sie ändern nicht, was veröffentlicht würde. Ohne Zellen: Hash der leeren Liste.
+ * @param {any} m
+ * @param {string} ym
+ */
+export function entwurfZellenHash(m, ym) {
+  const zellen = istObjekt(m) && istObjekt(m.entwurfAbweichungen) ? m.entwurfAbweichungen : {};
+  const wert = (x) => (typeof x === "string" ? x : null);
+  const paare = typeof ym === "string" && MONAT.test(ym)
+    ? Object.keys(zellen).filter((k) => (String(k).split("|")[1] || "").startsWith(`${ym}-`)).sort()
+      .map((k) => [k, istObjekt(zellen[k]) ? wert(zellen[k].wert) : null, istObjekt(zellen[k]) ? wert(zellen[k].basis) : null])
+    : [];
+  return `sha256:${sha256Hex(JSON.stringify(paare))}`;
+}
+
+/**
  * Veröffentlicht ⊕ Entwurf: ein neuer Betrieb, dessen `abweichungen` die Entwurfszellen des Monats tragen
  * (wert null → Abweichung entfernt, die Schichtfolge greift). Andere Monate bleiben unberührt; die Eingabe bleibt unverändert.
  * @param {any} m
@@ -206,11 +238,12 @@ export function entwurfUeberlagert(m, ym) {
   const abw = { ...(istObjekt(m) && istObjekt(m.abweichungen) ? m.abweichungen : {}) };
   const zellen = istObjekt(m) && istObjekt(m.entwurfAbweichungen) ? m.entwurfAbweichungen : {};
   if (typeof ym === "string" && MONAT.test(ym)) {
+    const dienste = dienstartenVon(m);
     for (const [k, z] of Object.entries(zellen)) {
       const tag = String(k).split("|")[1] || "";
       if (!tag.startsWith(`${ym}-`) || !istObjekt(z)) continue;
       if (z.wert === null) delete abw[k];
-      else if (typeof z.wert === "string" && DIENST.test(z.wert)) abw[k] = z.wert;
+      else if (typeof z.wert === "string" && (z.wert === "-" || dienste.has(z.wert))) abw[k] = z.wert;
     }
   }
   return { ...(istObjekt(m) ? m : {}), abweichungen: abw };

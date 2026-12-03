@@ -49,7 +49,7 @@ export function Verteilung({ sitz, ym }) {
             options={[{ id: "diagramm", label: "Diagramm" }, { id: "tabelle", label: "Tabelle" }]} />}
           <Seg value={zeitraum} onChange={setZeitraum}
             options={[{ id: "90", label: "90 Tage" }, { id: "180", label: "6 Monate" }, { id: "365", label: "12 Monate" }]} /></div>}>
-        Belastungsverteilung</H1>
+        Verteilung</H1>
 
       <Kennzahlen kacheln={[
         { label: "Planungssicherheit", wert: `${100 - sicher.anteil} %`,

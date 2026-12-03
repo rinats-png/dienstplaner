@@ -19,6 +19,7 @@ import { personenAngleichen } from "../server/lib/gestalt.mjs";
 import { besetzung, pruefen, istStunden, sollStunden, ersatzVorschlaege } from "../src/lib/fachlogik.js";
 import * as S from "../src/komponenten/startkacheln.jsx";
 import { darf } from "../src/lib/berechtigung.js";
+import { einheitAm } from "../server/lib/fachpruefung.mjs";
 import { n1 } from "../src/lib/format.js";
 import { startStil } from "../src/app/start-stil.js";
 import { ansichtErlaubt } from "../src/app/navigation.js";
@@ -116,6 +117,28 @@ describe("Startseite (Rechner, Referenz 00)", () => {
       for (const x of v.personen) expect(html).toContain(`${x.person.vorname} ${x.person.nachname}`);
     }
   });
+  /* I-1 (W6b-Review 0ed91cc): Schichtverantwortung ohne plan.edit.all sucht Ersatz nur in der eigenen Einheit — der Server
+     nähme das Eintragen woanders ohnehin nicht an. Leitung und Planung: betriebsweit. */
+  it("Intelligence: Schichtverantwortung schlägt nur Personen der eigenen Einheit vor", () => {
+    const leitung = sitzFuer(betrieb(), "leitung"), sv = sitzFuer(betrieb(), "subplaner");
+    expect(S.vorschlagEinheit(leitung)).toBeNull();
+    expect(darf(sv, "plan.edit.all")).toBe(false);
+    const eid = S.vorschlagEinheit(sv);
+    expect(eid).toBeTruthy();
+    const m = leitung.mandant;
+    const v = S.naechsterVorschlag(m, HEUTE, eid);
+    if (v) for (const x of v.personen) expect(einheitAm(x.person, v.d)).toBe(eid);
+    const fremd = S.naechsterVorschlag(m, HEUTE, "gibt-es-nicht");
+    if (fremd) expect(fremd.personen).toEqual([]);
+    if (fremd) expect(renderToStaticMarkup(h(S.IntelligenceKachel, { sitz: { ...leitung, person: { ...leitung.person } }, d0: HEUTE, oeffneTag: () => {}, gehZu: () => {}, einheit: "gibt-es-nicht" })))
+      .toContain("Niemand aus deiner Einheit verfügbar");
+  });
+  /* I-2: Der Halbkreis rechnet über die Sitzungssicht, nicht zwingend über das ganze Team. */
+  it("Prüfung: Unterzeile „höchster Wert in deiner Sicht“", () => {
+    const t = start(sitzFuer(betrieb(), "leitung"));
+    expect(t).toContain("Ausgleichszeitraum, höchster Wert in deiner Sicht");
+    expect(t).not.toContain("höchster Wert im Team");
+  });
   it("Datenschutz: fremde Stempel nur mit allen Ist-Daten", () => {
     const m = betrieb();
     const leitung = start(sitzFuer(m, "leitung"));
@@ -177,6 +200,61 @@ describe("Telefon „Heute“ (Referenz 43)", () => {
     m.anfragen = [{ id: "t1", typ: "tausch", status: "offen", personId: "planer", von: HEUTE, bis: HEUTE, erstellt: "2026-11-01" }];
     const t = text(h(A.MHeute, { sitz: sitzFuer(m, "mitarbeiter"), akt, setTab: () => {}, oeffnen: () => {} }));
     expect(t).toContain("1 Kollegin oder Kollege sucht Tausch");
+  });
+});
+
+/* W4-Abnahme 24–46 (Zusatz des Koordinators an W3): Telefon 43/44/45 und Titel 27 näher an der Referenz. */
+describe("Telefon nach W4-Abnahme (Referenzen 43, 44, 45) und Titel 27", () => {
+  let M, V;
+  beforeAll(async () => { M = await import("../src/ansichten/mobil.jsx"); V = await import("../src/ansichten/verteilung.jsx"); });
+  const plan = (s) => renderToStaticMarkup(h(M.MPlan, { sitz: s, akt, oeffnen: () => {} }));
+  const anliegen = (s) => renderToStaticMarkup(h(M.MAnliegen, { sitz: s, akt, oeffnen: () => {} }));
+  it("43: Gruß „Hallo, Vorname“ halbfett wie die Referenz", () => {
+    const html = telefonHtml(sitzFuer(betrieb(), "mitarbeiter"));
+    expect(html).toMatch(/<h1>Hallo, Test<\/h1>/);
+    expect(startStil()).toMatch(/\.th-kopf h1\{[^}]*font-weight:600/);
+  });
+  it("43: ohne Dienst heute zeigt die dunkle Karte den nächsten Dienst, ohne Stempelknopf", () => {
+    const m = betrieb();
+    m.abweichungen = { "mitarbeiter|2026-11-06": "F" };
+    m.einstempeln = {};
+    m.freigaben = { "2026-11": { stand: 1 } };
+    const html = telefonHtml(sitzFuer(m, "mitarbeiter"));
+    expect(html).toContain('class="th-held"');
+    expect(html).toContain("Nächster Dienst");
+    expect(html).not.toContain("Einstempeln");
+    expect(html.indexOf('class="th-held"')).toBeLessThan(html.indexOf('aria-label="Diese Woche"'));
+  });
+  it("43: offener Dienst von gestern steht unter der dunklen Karte, Stempeln nur dort", () => {
+    const m = betrieb();
+    m.einstempeln = { "mitarbeiter|2026-11-03": { start: "21:30", startAm: uhr("2026-11-03", "21:30").toISOString() } };
+    const html = telefonHtml(sitzFuer(m, "mitarbeiter"));
+    const held = html.indexOf('class="th-held"'), gestern = html.indexOf("Offener Dienst von gestern");
+    expect(held).toBeGreaterThanOrEqual(0);
+    expect(gestern).toBeGreaterThan(held);
+    expect(html.slice(held, gestern)).not.toContain("stempeln");
+  });
+  it("44: Mein Plan beginnt mit der Woche (KW-Tageskarten), Filterpillen klein", () => {
+    const html = plan(sitzFuer(betrieb(), "mitarbeiter"));
+    expect(html).toMatch(/aria-selected="true"[^>]*>Woche</);
+    expect(html).toContain("KW");
+    expect(html).toContain('class="m-filter');
+    expect(startStil()).toMatch(/\.m-filter\{[^}]*font-size:13px/);
+  });
+  it("45: „Frei beantragen“ dunkel, „Krank melden“ neutral", () => {
+    const html = anliegen(sitzFuer(betrieb(), "mitarbeiter"));
+    expect(html).toMatch(/class="btn btn-plain m-tinte[^"]*"[^>]*>Frei beantragen/);
+    expect(html).toMatch(/class="btn btn-plain m-neutral[^"]*"[^>]*>[\s\S]{0,400}Krank melden/);
+    expect(html).not.toMatch(/btn-danger[^>]*>Krank melden/);
+    expect(startStil()).toMatch(/\.m-tinte\{[^}]*background:var\(--v4-text\)[^}]*color:var\(--v4-flaeche\)/);
+  });
+  it("Telefon-Seitentitel halbfett (MTitel)", () => {
+    const html = anliegen(sitzFuer(betrieb(), "mitarbeiter"));
+    expect(html).toMatch(/<h1 style="[^"]*font-weight:600/);
+  });
+  it("27: Titel „Verteilung“", () => {
+    const html = renderToStaticMarkup(h(V.Verteilung, { sitz: sitzFuer(betrieb(), "leitung"), ym: HEUTE.slice(0, 7) }));
+    expect(html).toMatch(/<h1[^>]*>Verteilung<\/h1>/);
   });
 });
 

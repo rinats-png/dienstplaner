@@ -68,6 +68,8 @@ export const NUR_SERVER = Object.freeze([
   "adressAenderungen",
   /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2): nur die eigene Server-Aktion (planer-aktion.mjs) */
   "planerRueckgaengig",
+  /* Entwurfsmodell (P18-2, WP-23 Option C): Versionen, Entwürfe und Entwurfszellen nur über die eigenen Serverwege */
+  "veroeffentlichung", "entwuerfe", "entwurfAbweichungen",
 ]);
 
 /** Kernfelder, die der Teilweg annimmt: der Positivkatalog (sicht.mjs BETRIEB) ohne Monats- und Serverfelder. */

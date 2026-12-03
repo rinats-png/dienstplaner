@@ -130,7 +130,7 @@ import {
   emailBestaetigen, tokenNrErhoehen, passwortSetzen, profilPruefen,
 } from "./accounts.mjs";
 import { vorgang } from "./schreibhalt.mjs";
-import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
+import { kontoZugangImBuch, kontobuchGeprueft } from "./kontowiderrufbuch.mjs";
 import { imHintergrund } from "./passwortzuruecksetzen.mjs";
 
 /**
@@ -302,6 +302,20 @@ async function bestaetigungSenden(store, konto, { jetzt = Date.now, versand = se
 /** BE-1 (Auflage 2): Eine Sperre im Konto-Widerrufbuch gilt auch hier, selbst wenn eine zurückgespielte Ablage das
     Konto nicht „gesperrt“ zeigt. Fail-closed: Ist das Buch nicht prüfbar, gewährt dieser Weg nichts.
     `null`: frei, sonst die fertige Absage. */
+/**
+ * Ist das Konto-Widerrufbuch prüfbar? Unabhängig von Adresse und Token — verrät also nichts über den Bestand.
+ * Befund 2026-12-03 (Probecontainer ohne /zustand): Ohne prüfbares Buch kann kein Bestätigungslink je gelten
+ * (buchAbsage, fail-closed). Dann soll weder ein Konto noch ein Link entstehen, und ein schon verschickter Link wird
+ * nicht verbraucht, solange das Buch nicht prüfbar ist.
+ * @returns {Promise<boolean>}
+ */
+async function buchPruefbar(store) {
+  try { await kontobuchGeprueft(store); return true; } catch { return false; }
+}
+
+const BUCH_NICHT_PRUEFBAR = { ok: false, grund: "nicht-pruefbar",
+  hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." };
+
 async function buchAbsage(store, accountId) {
   try {
     if (await kontoZugangImBuch(store, accountId))
@@ -342,6 +356,9 @@ export async function registrierungStarten(store, { email, vorname, nachname,
       hinweis: HINWEISE_PROFIL[gepruef.grund] || "Bitte prüfe deine Angaben.",
       protokoll: { fall: `profil:${gepruef.grund}` } };
   }
+
+  /* Vor jedem Lesen des Bestands: gleiche Absage für jede Adresse. */
+  if (!(await buchPruefbar(store))) return { ...BUCH_NICHT_PRUEFBAR, protokoll: { fall: "buch-nicht-pruefbar" } };
 
   const vorhanden = await accountLesenPerMail(store, emailNorm);
 
@@ -406,6 +423,7 @@ export async function verifizierungErneutSenden(store, { email, jetzt = Date.now
     return { ok: false, grund: "adresse", hinweis: "Diese E-Mail-Adresse sieht nicht gültig aus.",
       protokoll: { fall: "adresse" } };
   }
+  if (!(await buchPruefbar(store))) return { ...BUCH_NICHT_PRUEFBAR, protokoll: { fall: "buch-nicht-pruefbar" } };
   const konto = await accountLesenPerMail(store, emailNorm);
   if (!konto) {
     return { ok: true, hinweis: HINWEIS_GENERISCH, protokoll: { fall: "unbekannt" } };
@@ -450,6 +468,9 @@ export async function emailVerifizieren(store, { token, jetzt = Date.now } = {})
   /* Eingelöst wird ohne Laufnummern: Welche gelten, weiß erst der Account,
      und den nennt der Eintrag. token.mjs verbraucht den Eintrag dabei, ehe
      es urteilt — ein zweiter Klick findet nichts mehr vor. */
+  /* Erst das Buch, dann das Token: Ist das Buch nicht prüfbar, scheiterte der Link sicher — er bleibt dann unverbraucht
+     und gilt nach der Behebung. Die Prüfung hängt nicht am Token, verrät also nichts über ihn. */
+  if (!(await buchPruefbar(store))) return absage("nicht-pruefbar");
   const { eintrag, grund } = await tokenEinloesen(store, token, { zweck: ZWECK, jetzt });
   if (!eintrag) return absage(grund || "unbekannt");
   if (!eintrag.accountId) return absage("ohne-konto");
@@ -462,7 +483,8 @@ export async function emailVerifizieren(store, { token, jetzt = Date.now } = {})
   if (konto.id !== eintrag.accountId) return absage("konto-fremd");
   if (eintrag.emailNorm && konto.emailNorm !== eintrag.emailNorm) return absage("adresse-fremd");
   if (konto.status === "gesperrt") return absage("gesperrt");
-  if (await buchAbsage(store, konto.id)) return absage("gesperrt");
+  const gebucht = await buchAbsage(store, konto.id);
+  if (gebucht) return absage(gebucht.grund);
   /* Die Laufnummer: Ein neuerer Link hat diesen entwertet. Gezählt wird mit
      derselben Funktion, die die Nummern schreibt (token.mjs). */
   if (laufnummer(konto.tokenNr, ZWECK) !== (Number(eintrag.nr) || 0)) return absage("entwertet");

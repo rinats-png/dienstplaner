@@ -7,7 +7,8 @@ import { ereignis } from "../lib/gesund-zaehler.mjs";
 import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT } from "../lib/bestandgroesse.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
-  wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht } from "../lib/rechte.mjs";
+  wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht,
+  entwurfsmodellVerwerfen } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
 import { fachpruefungUebermittlungAsync, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
@@ -68,6 +69,8 @@ import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE } f
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
+import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
+import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen } from "../lib/schichtzuordnung.mjs";
@@ -894,9 +897,10 @@ async function behandeln(req, context, ctx) {
       /* Moduleinstellungen (Schalter, Bestätigungen, Regelwerte, Modulprotokoll) bringt kein
          Inhalt mit — jeder Betrieb beginnt ohne (G1/G2/G6, WP-19.0 Nachtrag). */
       const angeglichen0 = bestandOhneModuleinstellungen(personenAngleichen(roh));
-      /* Auch die Intelligence-Steuerung (WP-I16) bringt kein Inhalt mit. */
+      /* Auch die Intelligence-Steuerung (WP-I16) bringt kein Inhalt mit, ebenso wenig das Entwurfsmodell
+         (Marke einstellungen.entwurfsmodell und Serverfelder; P18, Review M-1). */
       const angeglichen = angeglichen0 && Array.isArray(angeglichen0.mandanten)
-        ? { ...angeglichen0, mandanten: angeglichen0.mandanten.map(kiSteuerungVerwerfen) } : angeglichen0;
+        ? { ...angeglichen0, mandanten: angeglichen0.mandanten.map((m) => entwurfsmodellVerwerfen(kiSteuerungVerwerfen(m))) } : angeglichen0;
       /* Monatsabschluss und eingefrorenes Ist entstehen nur auf dem Server (POST /api/monatsabschluss) — aus
          einem übermittelten Inhalt werden sie verworfen (WP-16, Nachtrag N4), nie ungeprüft übernommen. */
       let neuerBestand = angeglichen && Array.isArray(angeglichen.mandanten)
@@ -3287,6 +3291,18 @@ async function behandeln(req, context, ctx) {
       const eP = await planerAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kP, eP.ausgang, eP.spur, wer);
       return antwort(eP.daten, eP.status);
+    }
+
+    /* ------ Plan veröffentlichen (WP-23 Option C, P18-3: nur Prüfmodus) ------
+       Dunkel: Ohne ENTWURFSMODELL_AN === true gibt es den Pfad nicht (Antwort wie ein unbekannter Pfad). Rechte, Rumpf und
+       Zahlen in server/lib/plan-veroeffentlichen.mjs; erst die Bremse, dann die Spur (ohne Person, Tag oder Dienst). */
+    if (ENTWURFSMODELL_AN === true && pfad === "plan-veroeffentlichen" && req.method === "POST") {
+      const kV = kennung(req, s);
+      const bV = await bremse("schreiben", kV);
+      if (!bV.frei) return zuVielAntwort(bV.wartet);
+      const eV = await veroeffentlichenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kV, eV.ausgang, eV.spur, wer);
+      return antwort(eV.daten, eV.status);
     }
 
     /* ------ Verbessern: Änderungsliste, Übernahme, Rücknahme, Ablehnung, Liste der Rücknahmen (WP-I9 PR-B, PR-C) ------

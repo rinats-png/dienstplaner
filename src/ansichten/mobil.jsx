@@ -34,7 +34,7 @@ import { urlaubAntragFehler } from "../lib/antragpruefung.js";
 import { Fehlerband } from "../gestalt/ansichten.jsx";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx";
-import { TelefonKopf, TelefonWoche, TelefonKacheln } from "../komponenten/telefon-heute.jsx";
+import { TelefonKopf, TelefonWoche, TelefonKacheln, naechsterDienst } from "../komponenten/telefon-heute.jsx";
 import { MehrListe } from "../komponenten/uebersichten-2.jsx";
 import { PlanWoche } from "../komponenten/uebersichten-3.jsx";
 import { planWoche, wocheAb } from "../komponenten/uebersichten-daten.js";
@@ -75,7 +75,7 @@ export const MTitel = ({ children, rubrik, rechts }) => (
     gap: 12, marginBottom: 18 }}>
     <div>
       {rubrik && <Rubrik style={{ marginBottom: 6 }}>{rubrik}</Rubrik>}
-      <h1 style={{ fontSize: 27, fontWeight: 300, letterSpacing: "-.035em", margin: 0, lineHeight: 1.15 }}>
+      <h1 style={{ fontSize: 27, fontWeight: 600, letterSpacing: "-.035em", margin: 0, lineHeight: 1.15 }}>
         {children}</h1>
     </div>
     {rechts}
@@ -109,13 +109,31 @@ export function MHeute({ sitz, akt, setTab, oeffnen }) {
   const morgenDa = morgen.dienstId && map[morgen.dienstId];
   const aufgaben = useMemo(() => tagesaufgaben(sitz).filter((a) => a.art !== "stempel"), [m, p.id]);
   const wichtig = (m.aushang || []).filter((x) => x.wichtig && (!x.bis || x.bis >= d0));
+  const ungeplant = istUngeplant((m.erfassung || {})[`${p.id}|${d0}`]);
+  const naechster = da ? null : naechsterDienst(m, p, d0);   // W3 (W4-Abnahme 43): nächster veröffentlichter Dienst
 
   return (
     <div>
       <TelefonKopf p={p} d0={d0} />
 
-      {/* Der Dienst des Tages — die wichtigste Karte. Ein offener Dienst von
-          gestern (über Mitternacht) geht vor: zuerst ausstempeln. */}
+      {/* Der Dienst des Tages — die wichtigste Karte, immer oben (Referenz 43). Ohne Dienst heute zeigt sie den nächsten
+          veröffentlichten Dienst (ohne Stempeln). Ein offener Dienst von gestern (über Mitternacht) steht darunter und
+          trägt dann allein das Stempeln: zuerst ausstempeln. */}
+      {da ? (
+        <section className="th-held" aria-label="Dein Dienst heute">
+          <div className="th-oben"><span className="th-rubrik">Dein Dienst heute</span><span className="th-marke">{da.name}</span></div>
+          <div className="th-zeit">{da.start} – {da.ende}</div>
+          <div className="th-ort">{n1(dauer(da))} h{da.ort ? ` · ${da.ort}` : ""}</div>
+          {festEingeplant(m, p.id, d0) && <MFest />}
+          {!vorgang.vortag && <div className="th-stempel"><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>}
+        </section>
+      ) : naechster && !vorgang.offen ? (
+        <section className="th-held" aria-label="Nächster Dienst">
+          <div className="th-oben"><span className="th-rubrik">Nächster Dienst</span><span className="th-marke">{naechster.da.name}</span></div>
+          <div className="th-zeit">{naechster.da.start} – {naechster.da.ende}</div>
+          <div className="th-ort">{DOW[dow(naechster.d)]}, {fKurz(naechster.d)} · {n1(dauer(naechster.da))} h{naechster.da.ort ? ` · ${naechster.da.ort}` : ""}</div>
+        </section>
+      ) : null}
       {vorgang.vortag ? (
         <MKarte style={{ padding: 22 }}>
           <Rubrik>Offener Dienst von gestern</Rubrik>
@@ -123,15 +141,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen }) {
             {vorgang.st ? `Eingestempelt gestern ${vorgang.st.start}` : "Nachtdienst von gestern ohne Einstempeln"}</div>
           <div style={{ marginTop: 18 }}><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>
         </MKarte>
-      ) : da ? (
-        <section className="th-held" aria-label="Dein Dienst heute">
-          <div className="th-oben"><span className="th-rubrik">Dein Dienst heute</span><span className="th-marke">{da.name}</span></div>
-          <div className="th-zeit">{da.start} – {da.ende}</div>
-          <div className="th-ort">{n1(dauer(da))} h{da.ort ? ` · ${da.ort}` : ""}</div>
-          {festEingeplant(m, p.id, d0) && <MFest />}
-          <div className="th-stempel"><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>
-        </section>
-      ) : vorgang.offen ? (
+      ) : da || (naechster && !t.abwesenheit && !vorgang.offen && !ungeplant) ? null : vorgang.offen ? (
         /* Eingestempelt, aber heute kein Dienst (mehr) im Plan — etwa nach
            einer Planänderung. Der Beginn bleibt sichtbar und beendbar. */
         <MKarte style={{ padding: 22 }}>
@@ -140,7 +150,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen }) {
             Eingestempelt {vorgang.st.start}</div>
           <div style={{ marginTop: 18 }}><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>
         </MKarte>
-      ) : istUngeplant((m.erfassung || {})[`${p.id}|${d0}`]) ? (
+      ) : ungeplant ? (
         <MKarte style={{ padding: 22 }}><UngeplantHinweis m={m} p={p} d={d0} /></MKarte>
       ) : (
         <MKarte style={{ padding: 22, textAlign: "center" }}>
@@ -255,7 +265,7 @@ export function MStempel({ sitz, akt, vorgang }) {
 /* =============================== MEIN PLAN ============================== */
 export function MPlan({ sitz, akt, oeffnen }) {
   const m = sitz.mandant, ich = sitz.person;
-  const [ansicht, setAnsicht] = useState("liste");
+  const [ansicht, setAnsicht] = useState("woche");   // W3 (W4-Abnahme 44): Woche mit KW-Tageskarten zuerst, wie Referenz
   const [schnell, setSchnell] = useState("alle");
   const [ym, setYm] = useState(heute().slice(0, 7));
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
@@ -294,10 +304,8 @@ export function MPlan({ sitz, akt, oeffnen }) {
       <div className="reiterreihe reiterreihe-umbruch" style={{ marginBottom: 16 }}>
         {[["alle", "Alle"], ["dienst", "Nur Dienste"], ["frei", "Nur frei"],
           ["nacht", "Nachtdienste"], ["we", "Wochenende"]].map(([id, l]) => (
-          <button key={id} onClick={() => setSchnell(id)} className="btn btn-sm"
-            style={{ background: schnell === id ? C.accent : C.flaeche,
-              borderColor: schnell === id ? C.accent : C.line,
-              color: schnell === id ? C.aufAkzent : C.dim, fontWeight: schnell === id ? 650 : 500 }}>
+          <button key={id} onClick={() => setSchnell(id)} aria-pressed={schnell === id}
+            className={`m-filter${schnell === id ? " an" : ""}`}>
             {l}</button>))}
       </div>
 
@@ -444,10 +452,10 @@ export function MAnliegen({ sitz, akt, oeffnen }) {
       <MTitel rubrik="Deine Vorgänge">Anliegen</MTitel>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 20 }}>
-        <Btn kind="primary" style={{ height: 52, borderRadius: "var(--v4-r-gross)", fontSize: 15 }}
+        <Btn className="m-tinte" style={{ height: 52, borderRadius: "var(--v4-r-gross)", fontSize: 15 }}
           onClick={() => akt.oeffneAntrag(null)}>Frei beantragen</Btn>
-        <Btn kind="danger" style={{ height: 52, borderRadius: "var(--v4-r-gross)", fontSize: 15 }}
-          onClick={() => akt.oeffneKrankmeldung(ich.id)}>Krank melden</Btn>
+        <Btn className="m-neutral" style={{ height: 52, borderRadius: "var(--v4-r-gross)", fontSize: 15 }}
+          onClick={() => akt.oeffneKrankmeldung(ich.id)}><Icon n="krank" size={16} />Krank melden</Btn>
       </div>
       {/* RB-2: Status der eigenen Krankmeldung (eingegangen / vorläufig bestätigt). */}
       <KrankmeldungenOffen sitz={sitz} akt={akt} />

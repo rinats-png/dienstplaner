@@ -42,7 +42,8 @@ test.describe("V4-3b: Telefonschale mit Radiusstufen", () => {
       let mitStufe = 0;
       for (const r of REITER) {
         await geheZu(page, r);
-        await expect(page.locator(".m-tabs button.on"), `${wo}: Reiter ${r} aktiv`).toHaveAccessibleName(new RegExp(`^${r}`));
+        /* Zugänglicher Name statt sichtbarer Text (Reiter „Plan“ heißt „Mein Plan“); am Reiter „Mehr“ darf „<n> ungelesen“ folgen. */
+        await expect(page.locator(".m-tabs button.on"), `${wo}: Reiter ${r} aktiv`).toHaveAccessibleName(new RegExp(`^${r}(?:\\s+\\d+\\s+ungelesen)?$`));
         for (const x of await tokenRadien(page)) {
           if (!x.stufe) continue;
           mitStufe++;
