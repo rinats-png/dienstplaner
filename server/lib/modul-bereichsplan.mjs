@@ -524,7 +524,7 @@ export async function bereichsprotokollArchivieren(einstellungen, angabe, { am, 
       + "Nichts entfernt — bitte den Betreiber ansprechen." };
   const ex = bereichsprotokollExport(e, { anzahl: a.anzahl });
   if (ex.anzahl !== a.anzahl || ex.bytes !== a.bytes || (await bereichsprotokollPruefsumme(ex.text)) !== a.pruefsumme)
-    return { status: 409, grund: "Archivieren: Der Export passt nicht zum gespeicherten Änderungsprotokoll (inzwischen archiviert oder unvollständig). "
+    return { status: 409, grund: "Archivieren: Der Export passt nicht zum gespeicherten Änderungsprotokoll (inzwischen archiviert, unvollständig oder nach einer Löschung bzw. Anonymisierung pseudonymisiert). "
       + "Nichts entfernt — bitte neu exportieren." };
   const zeit = (x) => (typeof x.am === "string" ? x.am.slice(0, 40) : null);
   const vermerk = { art: BEREICH_ARCHIV_ART, modul: "bereichsplan", am, von: von === undefined ? null : von, anzahl: ex.anzahl, bytes: ex.bytes,

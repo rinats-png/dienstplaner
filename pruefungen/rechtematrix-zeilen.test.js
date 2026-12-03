@@ -123,7 +123,10 @@ const bestand = () => ({
   protokoll: [{ id: "bp", zeit: "1", text: M("BETREIBERPROTOKOLL") }], selbststarts: [{ raum: M("SELBSTSTART") }],
   unbekanntOben: M("UNBEKANNT-OBEN"),
   mandanten: [{
-    id: "m1", name: "Haus", einheiten: [{ id: "e1", bereiche: [{ id: "be1", name: M("BEREICH-NAME-E1"), soll: { F: 1 } }] }, { id: "e2" }, { id: "pool", pool: true }],
+    id: "m1", name: "Haus", einheiten: [{ id: "e1", bereiche: [{ id: "be1", name: M("BEREICH-NAME-E1"), soll: { F: 1 } }],
+      /* E-15: Bedarf je Einheit — die Dienstart-Kennung trägt den Marker (e1 = Einheit der Schichtverantwortung). */
+      bedarf: { [M("BEDARF-E1")]: { mo_do: 1, fr: 1, sa: 1, so: 1 } } },
+    { id: "e2", bedarf: { [M("BEDARF-E2")]: { mo_do: 2, fr: 2, sa: 2, so: 2 } } }, { id: "pool", pool: true }],
     /* Branchenmodule (WP-19): Objekte mit Posten, Einteilung auf Posten, Zuordnung zu Bereichen. m0 (e1), a1 (e1), b1 (e2). */
     objekte: [
       { id: "ob1", name: M("OBJEKT-EIGEN-M0"), posten: [{ id: "po1", name: "Pforte", soll: { F: 2 }, qualifikationen: ["pfk"] }] },
@@ -132,6 +135,8 @@ const bestand = () => ({
       { id: "ob4", name: M("OBJEKT-OHNE-EINTEILUNG"), posten: [] }],
     postenPlan: { [`m0|${tag(1)}`]: "po1", [`b1|${tag(1)}`]: "po2", [`a1|${tag(1)}`]: "po3" },
     bereichsPlan: { [`m0|${tag(1)}`]: "be1", [`b1|${tag(1)}`]: "be9", [`a1|${tag(1)}`]: "be1" },
+    /* E-15: Tageszuordnung zum Einsatzbereich — m0 in die Einheit der Schichtverantwortung (e1), a1 (e1) und b1 nach e2. */
+    einsatzbereiche: { [`m0|${tag(1)}`]: "e1", [`a1|${tag(1)}`]: "e2", [`b1|${tag(1)}`]: "e2" },
     /* Branchenmodule (WP-19, Rechte): Wachbuch, Bereitschaft, Funktionsdienst, Rotation, Pflegeniveaus. s1 ist die Schichtverantwortung (e1). */
     wachbuch: {
       [`w-m0|${tag(1)}`]: { id: "w-m0", vonId: "m0", einheitId: "e1", text: M("WACHBUCH-EIGEN-M0") },
@@ -446,6 +451,12 @@ const ZEILEN = {
       expect(mk("NOTRUF-BEREICH")(s), "aus dem Bereich").toBe(true);
     } } },
   "Bereiche an der Einheit (`einheiten[].bereiche`: Name, Soll je Dienstart; Branchenmodul Bereichsplan)": { sonden: [mk("BEREICH-NAME-E1")] },
+  "Bedarf je Einheit (`einheiten[].bedarf`: Tageswerte je Dienstart; E-15, `server/lib/einheitsbedarf.mjs`)": {
+    sonden: [mk("BEDARF-E1"), mk("BEDARF-E2")],
+    bedingt: { "nur eigene Einheit": (s) => {
+      expect(mk("BEDARF-E1")(s), "eigene Einheit").toBe(true);
+      expect(mk("BEDARF-E2")(s), "fremde Einheit").toBe(false);
+    } } },
   "Objekte und Posten (`objekte`: Name, Sollbesetzung, verlangte Qualifikationen; Branchenmodul Posten) — Sicht der Beschäftigten fachlich offen": {
     sonden: [mk("OBJEKT-EIGEN-M0"), mk("OBJEKT-FREMD-B1"), mk("OBJEKT-BEREICH-A1"), mk("OBJEKT-OHNE-EINTEILUNG")],
     bedingt: {
@@ -461,6 +472,13 @@ const ZEILEN = {
     } },
   "Einteilung auf Posten (`postenPlan`; Branchenmodul Posten)": planZeile("postenPlan"),
   "Zuordnung zu Bereichen (`bereichsPlan`; Branchenmodul Bereichsplan)": planZeile("bereichsPlan"),
+  "Tageszuordnung zum Einsatzbereich (`einsatzbereiche`: Person und Tag → Einheit; E-15, außerhalb des Entwurfsmodells)": (() => {
+    const z = planZeile("einsatzbereiche");
+    const [m0, a1, b1] = z.sonden;
+    return { sonden: z.sonden, bedingt: { "nur eigene": z.bedingt["nur eigene"],
+      "nur eigene Einheit": (s) => { expect(m0(s), "in die eigene Einheit").toBe(true); expect(a1(s), "Kollegin, anderswo eingesetzt").toBe(false);
+        expect(b1(s), "fremd").toBe(false); } } };
+  })(),
   /* WP-19 Rechte: Wachbuch, Bereitschaft, Funktionsdienst, Rotation, Pflegeniveaus. */
   "Wachbuch (`wachbuch`: Einträge mit Objekt, Uhrzeit, Art, Text; Branchenmodul Wachbuch) — Sicht fachlich offen (WB-2)": {
     sonden: [mk("WACHBUCH-EIGEN-M0"), mk("WACHBUCH-BEREICH-A1"), mk("WACHBUCH-FREMD-B1"), mk("WACHBUCH-OHNE-EINHEIT")],

@@ -52,6 +52,7 @@
    ========================================================================== */
 
 import { raeumen, vorschau, berichtstext, aufbewahrungFehler, stichtage } from "./aufbewahrung.mjs";
+import { bereichsprotokollAnonymePseudonymisieren } from "./modulschreibwege.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { kontingent, sicherungAnlegen } from "./sicherungen.mjs";
 import { protokoll, spurAufraeumen } from "./schutz.mjs";
@@ -190,7 +191,16 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
               mandanten.push(m);
               continue;
             }
-            const { mandant, bericht } = raeumen(m, heute);
+            const geraeumt = raeumen(m, heute);
+            /* Anonymisierte Personen: Personenbezug im Bereichsprotokoll nur noch pseudonym (Art. 17, A4 bleibt). */
+            const ps = bereichsprotokollAnonymePseudonymisieren(geraeumt.mandant);
+            const mandant = ps.mandant, bericht = geraeumt.bericht;
+            /* L-12: ohne Serverschlüssel kein Pseudonym (auflösbar) — nichts geändert, als Befund gemeldet (nur die Zahl). */
+            if (ps.offen) {
+              const grund = `Bereichsprotokoll: ${ps.offen} Stellen anonymisierter Personen nicht pseudonymisiert — CENTRIC_PFEFFER fehlt`;
+              vermerk.fehler.push({ raum, betrieb: m.id, grund });
+              await protokoll("loeschlauf", "system", "fehler", `${raum}/${m.id}: ${grund}`);
+            }
             berichte.push({ m, mandant, bericht });
             mandanten.push(mandant);
           }

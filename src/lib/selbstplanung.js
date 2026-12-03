@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { pad, addDays, dim_, dauer, fenster, ruhezeitWirksam } from "../regelwerk.js";
-import { heute } from "./datum.js";
+import { heute, MON } from "./datum.js";
 import { sperrtArt, ruhezeitStufe } from "../warnstufen.js";
 import { mindestFuer } from "../../server/lib/isteinfrieren.mjs";
 import { sollStunden, hindernisBefunde } from "./fachlogik.js";
@@ -43,6 +43,21 @@ export function ruhezeitVerletzt(m, davor, danach, datumDavor) {
   const [start2] = fenster(d2, danach);
   const ruhe = (start2 - ende1) / 60;
   return ruhe < ruhezeitWirksam((m.einstellungen || {}).ruhezeit);   // nie unter 11 h (regelwerk.mjs)
+}
+
+/**
+ * Darf für diesen Monat eine Runde geöffnet werden? null oder die Meldung (W9-B5, 2026-12-03).
+ * Annahme (nicht in den Unterlagen belegt): eine Runde je Monat. Nach einer geschlossenen oder übernommenen Runde
+ * gibt es keine zweite für denselben Monat — sonst stünden „läuft“ und „geschlossen“ nebeneinander, und Einträge der
+ * zweiten Runde träfen auf einen schon verteilten Monat. Lücken danach gehen über „Offene Schichten“.
+ */
+export function rundeSperre(m, monat) {
+  const r = (Array.isArray(m && m.selbstplanung) ? m.selbstplanung : []).find((x) => x && x.monat === monat && x.status !== "offen");
+  if (!r) return null;
+  const name = `${MON[Number(monat.slice(5)) - 1]} ${monat.slice(0, 4)}`;
+  const stand = (SELBSTPLAN_STATUS[r.status] || { label: r.status }).label;
+  return `Für ${name} gab es schon eine Runde (${stand}). Eine zweite Runde für denselben Monat ist nicht vorgesehen — `
+    + "einzelne Dienste kannst du über „Offene Schichten“ ausschreiben.";
 }
 
 /** Die laufende Selbstplanungsrunde, falls es eine gibt. */

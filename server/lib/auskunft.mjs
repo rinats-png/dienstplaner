@@ -194,6 +194,11 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
   const postenzuordnungen = Object.entries(m.postenPlan || {}).filter(([k]) => eigenerSchluessel(pid)(k))
     .map(([k, v]) => ({ datum: String(k).split("|")[1], posten: v }))
     .sort((a, b) => a.datum.localeCompare(b.datum));
+  /* Tageszuordnung zum Einsatzbereich (E-15, einsatzbereiche.mjs): nur die eigenen Einträge. */
+  const einsatzbereiche = Object.entries(m.einsatzbereiche && typeof m.einsatzbereiche === "object" ? m.einsatzbereiche : {})
+    .filter(([k]) => eigenerSchluessel(pid)(k))
+    .map(([k, v]) => ({ datum: String(k).split("|").pop(), einheit: v }))
+    .sort((a, b) => a.datum.localeCompare(b.datum));
   /* Zuordnung zu Bereichen (WP-19, modul-bereichsplan.mjs): nur die eigenen Einträge. */
   const bereichszuordnungen = Object.entries(m.bereichsPlan || {}).filter(([k]) => eigenerSchluessel(pid)(k))
     .map(([k, v]) => ({ datum: String(k).split("|")[1], bereich: v }))
@@ -286,6 +291,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
       + "entwurf null heißt: die Schichtfolge gilt." } : {}),
     ...(postenzuordnungen.length ? { postenzuordnungen } : {}),
     ...(bereichszuordnungen.length ? { bereichszuordnungen } : {}),
+    ...(einsatzbereiche.length ? { einsatzbereiche } : {}),
     ...(wachbucheintraege.length ? { wachbucheintraege, wachbuchHinweis: "Der Text der Wachbucheinträge ist nicht enthalten, weil er Angaben zu Dritten tragen kann (Art. 15 Abs. 4 DSGVO); die Leitung gibt ihn nach Prüfung heraus." } : {}),
     ...(bereitschaftsdienste.length ? { bereitschaftsdienste } : {}),
     ...(funktionszuordnungen.length ? { funktionszuordnungen } : {}),
