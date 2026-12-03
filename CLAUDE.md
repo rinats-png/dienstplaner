@@ -1,7 +1,7 @@
 # CENTRIC – Projektinformationen
 
 Dienstplanungs-SaaS (Schichtplanung, Personaleinsatz, Abwesenheiten, Arbeitszeitprüfung nach ArbZG, Branchenmodule). Diese Datei enthält nur sachliche
-Projektinformationen. Aufträge kommen im Gespräch.
+Projektinformationen. Aufträge kommen im Gespräch; der laufende Betreiberauftrag liegt in `docs/CENTRIC-AUFTRAG.md`, der Arbeitsstand in `docs/CENTRIC-STAND.md`.
 
 ## Architektur
 - **Frontend:** React 18 + Vite (`src/`, Einstieg `src/main.jsx`, App `src/App.jsx`). Navigation in `src/app/navigation.js`. Design-Tokens in `src/v4/`.
