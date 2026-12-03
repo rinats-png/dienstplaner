@@ -305,9 +305,35 @@ export async function fallEroeffnen(store, { traeger, faktorKennung, ms = Date.n
    Freigeben und Ablehnen
    -------------------------------------------------------------------------- */
 
-/** I.11: Hat der Träger von der Eröffnung erfahren können? `{traegerBenachrichtigt}`; leer bei Fällen ohne Vermerk. */
+/**
+ * I.11 / G-3 (Betreiberentscheidung 2026-12-03): Wurde der Träger über einen bestätigten Weg von der Eröffnung
+ * benachrichtigt? Zählt nur eine tatsächliche Zustellung (`zugestellt`, fallZustellungVermerken) — dass ein Kanal
+ * bekannt war, genügt nicht; ein Trockenlauf oder ein Versandfehler ist keine Benachrichtigung. Noch kein Vermerk:
+ * nicht benachrichtigt (fail-closed). `{traegerBenachrichtigt}`; leer bei Fällen ohne jeden Vermerk.
+ */
 const benachrichtigt = (f) => (f && f.benachrichtigung && Array.isArray(f.benachrichtigung.eroeffnet)
-  ? { traegerBenachrichtigt: f.benachrichtigung.eroeffnet.length > 0 } : {});
+  ? { traegerBenachrichtigt: Array.isArray(f.benachrichtigung.zugestellt) && f.benachrichtigung.zugestellt.length > 0 }
+  : {});
+
+/**
+ * G-3: Die Kanäle, über die die Nachricht zur Eröffnung tatsächlich zugestellt wurde, im Fall vermerken (nur
+ * hinzufügen). Unter der Sperre des Trägers; nur für den laufenden Fall dieses Trägers. Wirft bei einem Lesefehler.
+ * @param {any} store @param {{traegerId: string, fall: string, kanaele: string[]}} a
+ * @returns {Promise<{ok: boolean}>}
+ */
+export async function fallZustellungVermerken(store, { traegerId, fall, kanaele }) {
+  const neu = (Array.isArray(kanaele) ? kanaele : []).filter((k) => k === "mail" || k === "push");
+  if (!neu.length || leer(traegerId)) return { ok: false };
+  return unterSperre(traegerId, async () => {
+    const f = await fallLesen(store, fall);
+    if (!f || !f.traeger || f.traeger.id !== traegerId || !f.benachrichtigung) return { ok: false };
+    const da = Array.isArray(f.benachrichtigung.zugestellt) ? f.benachrichtigung.zugestellt : [];
+    const alle = [...new Set([...da, ...neu])];
+    if (alle.length !== da.length)
+      await store.setJSON(FALL(f.fall), { ...f, benachrichtigung: { ...f.benachrichtigung, zugestellt: alle } });
+    return { ok: true };
+  });
+}
 
 /** H1: Wurde der Faktor (ms) vor der Eröffnung des Falls aktiviert? Unbekannt: nein (fail-closed). */
 export const faktorVorEroeffnung = (aktiviertMs, f) =>

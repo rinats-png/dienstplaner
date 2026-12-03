@@ -115,6 +115,17 @@
    Anmeldung, auch nicht im Altbild); die betroffene Person setzt ihr
    Passwort neu. Es wird nie ein Eintrag entfernt: auch nicht, wenn das Konto
    fehlt (eine ältere Sicherung kann es samt altem Prüfwert zurückbringen).
+
+   E7-1 (Betreiberentscheidung 2026-12-03), Abschnitt `abgeloest`: abgelöste
+   oder widerrufene zweite Faktoren (Gerätewechsel, Abschalten, Ersatz nach
+   einem Verlustfall, Übergabe) und abgelöste Sätze von
+   Wiederherstellungscodes — für Konto-Faktoren UND Faktoren der Zugangscodes.
+   Kennung: HMAC über die Stelle (Faktor-id, zufällige
+   Einrichtungsgeneration, Satz), nie über ein Geheimnis. Schreiben und Prüfen
+   in zweifaktor.mjs (Ablösebuch). Nicht einsammelbar (die Ablage kennt den
+   abgelösten Faktor danach nicht mehr): Reihenfolge Ablage, dann Buch;
+   scheitert das Buch, Nachtrag wie oben. Prüfen: Buch nicht prüfbar → kein
+   Faktor gilt (fail-closed).
    ========================================================================== */
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -134,7 +145,9 @@ export const WHVERBRAUCHT = "whverbraucht";
 /** BE-1 Rest: abgelöste Passwort-Prüfwerte (nur HMAC-Kennungen). */
 export const PASSWOERTER = "passwoerter";
 /** Abschnitte gleicher Gestalt { <Kennung>: { am, grund } }: nur hinzufügen, im Nachtrag mitgeführt. */
-const ABSCHNITTE = [FAKTORPFLICHT, WHVERBRAUCHT, PASSWOERTER];
+/** E7-1: abgelöste oder widerrufene zweite Faktoren und Sätze von Wiederherstellungscodes (zweifaktor.mjs). */
+export const ABGELOEST = "abgeloest";
+const ABSCHNITTE = [FAKTORPFLICHT, WHVERBRAUCHT, PASSWOERTER, ABGELOEST];
 /** BE-2 A1: Ablageschlüssel des Faktors (zweifaktor.mjs) — hier wiederholt wie die Präfixe oben (kontofaktor.mjs lädt dieses Modul). */
 export const FAKTOR_PRAEFIX = "zweifaktor:";
 /** Wie kontofaktor.mjs `kontoFaktorId` (Gleichheit belegt die Prüfung be2-a1). @param {string} accountId */
@@ -190,6 +203,13 @@ export const whCodeKennung = (accountId, { bindung, generation, sel }, pfeffer) 
  */
 export const passwortKennung = (accountId, pruefwert, pfeffer) =>
   createHmac("sha256", kennungsSchluessel(pfeffer)).update(`passwort|${String(accountId)}|${String(pruefwert)}`).digest("hex");
+/**
+ * E7-1: Kennung eines abgelösten Faktors oder Codesatzes — HMAC über seine Stelle (Faktor-id, Einrichtungsgeneration,
+ * Satz), nie über ein Geheimnis oder einen Code. Den Teil bildet zweifaktor.mjs (abloeseTeile).
+ * @param {string} teil @param {string} [pfeffer]
+ */
+export const abloeseKennung = (teil, pfeffer) =>
+  createHmac("sha256", kennungsSchluessel(pfeffer)).update(`abgeloest|${String(teil)}`).digest("hex");
 /** Trägt das Konto einen Prüfwert im heutigen Format (wie accountanmeldung.mjs)? */
 const hatPruefwert = (a) => istMap(a) && typeof a.passwort === "string" && a.passwort.startsWith("s1$");
 
@@ -546,7 +566,7 @@ async function vermerken(p, { schreibt = false } = {}) {
 
 /** Nachtrag im Speicher (falls schon das Schreiben von N scheiterte). */
 const imSpeicher = { konten: new Set(), mitglieder: /** @type {Map<string, number>} */ (new Map()),
-  [FAKTORPFLICHT]: new Set(), [WHVERBRAUCHT]: new Set(), [PASSWOERTER]: new Set() };
+  [FAKTORPFLICHT]: new Set(), [WHVERBRAUCHT]: new Set(), [PASSWOERTER]: new Set(), [ABGELOEST]: new Set() };
 
 let zwischen = /** @type {{marke: string, buch: any}|null} */ (null);
 
@@ -814,6 +834,33 @@ export async function passwortAbloesungVermerken(store, accountId, alterPruefwer
     return { geschrieben: true };
   } catch {
     await nachtragAufnehmen(store, { abschnitte: { [PASSWOERTER]: [h] } });
+    return { geschrieben: false };
+  }
+}
+
+/**
+ * E7-1: Steht einer dieser Teile (Faktor oder Codesatz, zweifaktor.mjs) im Buch als abgelöst? Wirft, wenn das Buch
+ * nicht prüfbar ist (fehlt, beschädigt, gehört nicht zur Ablage) — fail-closed: der Aufrufer gewährt nichts.
+ * @param {any} store @param {string[]} teile
+ */
+export async function abgeloestImBuch(store, teile) {
+  const b = await kontobuchGeprueft(store);
+  return teile.some((t) => imAbschnitt(b, ABGELOEST, abloeseKennung(t)));
+}
+
+/**
+ * E7-1: Nach dem Ablösen oder Widerrufen (die Ablage ist schon geschrieben): die Teile ins Buch. Wirft nie; scheitert
+ * das Buch, hält der Nachtrag (Ablage und Speicher) sie fest und /gesund warnt.
+ * @param {any} store @param {string[]} teile @param {string} grund
+ * @returns {Promise<{geschrieben: boolean}>}
+ */
+export async function abloesungVermerken(store, teile, grund) {
+  const h = teile.map((t) => abloeseKennung(t));
+  try {
+    await fortschreiben(store, (b) => abschnittEintragen(b, ABGELOEST, h, grund) > 0);
+    return { geschrieben: true };
+  } catch {
+    await nachtragAufnehmen(store, { abschnitte: { [ABGELOEST]: h } });
     return { geschrieben: false };
   }
 }

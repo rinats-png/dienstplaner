@@ -99,7 +99,9 @@ beforeAll(async () => {
   delete process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT;
   delete process.env.CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT;
   process.env.CENTRIC_KONTOWIEDERHERSTELLUNG = "1";
-  globalThis.__w6Post = async (kanal, an, titel, text) => { post.push({ kanal, an, titel, text }); return { ok: true, trocken: true }; };
+  /* G-3 (2026-12-03): Nur eine echte Zustellung benachrichtigt den Träger — die Attrappe meldet deshalb „zugestellt“
+     ({ ok: true }), nicht den Trockenlauf; Trockenlauf und Fehler prüft e7-abschluss.test.js. */
+  globalThis.__w6Post = async (kanal, an, titel, text) => { post.push({ kanal, an, titel, text }); return { ok: true }; };
   const { getStore } = await import("../server/lib/ablage.mjs");
   laden = () => getStore({ name: "centric", consistency: "strong" });
   const SCHUTZ = await import("../server/lib/schutz.mjs");
@@ -219,6 +221,7 @@ describe("I.11: Benachrichtigung des Trägers", () => {
 
   it("Einlösen: zweite Mail „Faktor ersetzt“ — ohne Geheimnis, ohne otpauth, ohne Token", async () => {
     const r = await melden("T1");
+    await ZR.hintergrundAbwarten();   // G-3: die Zustellung steht erst nach dem Versand im Fall
     const a = await freigeben("L1", r.fall, "T1");
     expect(a.traegerBenachrichtigt).toBe(true);
     const b = await freigeben("L2", r.fall, "T1");

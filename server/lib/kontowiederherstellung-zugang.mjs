@@ -46,7 +46,7 @@ import { wirksameRolle, eigenerMandant, einheitAm } from "./rechte.mjs";
 import { bremse, entlasten, protokoll, zuVielAntwort, GRENZEN } from "./schutz.mjs";
 import { zweifaktorStand, zweifaktorPruefen, zweifaktorNachVerlustNeu } from "./zweifaktor.mjs";
 import { kanaeleDesTraegers, kanalNamen, verlustBenachrichtigen } from "./verlustbenachrichtigung.mjs";
-import { fallEroeffnen, fallFreigeben, fallAblehnen, fallZurueckziehen, fallEinloesen, laufenderFall,
+import { fallEroeffnen, fallFreigeben, fallAblehnen, fallZurueckziehen, fallEinloesen, laufenderFall, fallZustellungVermerken,
   fallKennungLesen, VERFAHREN, ABLEHNUNGSGRUENDE, AKTENZEICHEN_MUSTER, FREIGABE_ROLLE } from "./kontowiederherstellung.mjs";
 
 /**
@@ -244,7 +244,9 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     }
     await codeRichtig();
     const kn = kanalNamen(kanaele);
-    verlustBenachrichtigen(kanaele, "eroeffnet", r.fall);
+    /* G-3: Erst eine echte Zustellung (kein Trockenlauf, kein Fehler) gilt als Benachrichtigung — sie steht im Fall. */
+    verlustBenachrichtigen(kanaele, "eroeffnet", r.fall, {
+      zugestellt: (kanal) => fallZustellungVermerken(store, { traegerId: id, fall: r.fall, kanaele: kanal }) });
     await protokoll("zweifaktor", k, "warnung", `Verlust · Fall eröffnet ${r.fall} · ${pseud} · `
       + `${beendet.beendet} Sitzungen beendet · ${kn.length ? `benachrichtigt über ${kn.join("+")}` : "ohne Benachrichtigung (kein Kanal)"}`);
     return json({ ok: true, fall: r.fall, gueltigBis: new Date(r.bisMs).toISOString(),
@@ -300,7 +302,7 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     }
     const p = await zweifaktorPruefen(store, id, { code, nachweisErlaubt: false, ms });
     if (!p.ok || p.art !== "totp") {
-      if (p.grund === "pfeffer") return nichtPruefbar();
+      if (p.grund === "pfeffer" || p.grund === "buch") return nichtPruefbar();
       await warten();
       await protokoll("zweifaktor", k, "abgewiesen", `Verlust · Freigabe · ${p.grund}`);
       return json({ fehler: p.grund === "wiederholt" ? "Dieser Code wurde schon verwendet. Bitte den nächsten abwarten."
@@ -333,8 +335,8 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
       await protokoll("zweifaktor", k, "abgewiesen", `Verlust · ${ablehnen ? "Ablehnung" : "Freigabe"} · ${pseud} · ${r.grund}`);
       /* G-3: Erst nach Authentifizierung UND passender Personalnummer erreichbar — eine klare Absage verrät nichts. */
       if (r.grund === "verfahren-ohne-benachrichtigung")
-        return json({ fehler: "Der Träger konnte nicht benachrichtigt werden. Dann gilt nur eine Identitätsprüfung persönlich "
-          + "oder per Rückruf über die hinterlegte Telefonnummer, nicht schriftlich.", verlust: "verfahren" }, 403);
+        return json({ fehler: "Der Träger wurde nicht benachrichtigt (keine nachweisliche Zustellung). Dann gilt nur eine Identitätsprüfung "
+          + "persönlich oder per Rückruf über die hinterlegte Telefonnummer, nicht schriftlich.", verlust: "verfahren" }, 403);
       return json(NEIN, 403);
     }
     await entlastenAlle("verlust", kennungenV);
@@ -342,13 +344,15 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
       await protokoll("zweifaktor", k, "warnung", `Verlust · Fall abgelehnt ${fall} · ${pseud} · ${grund}`);
       return json({ ok: true, stand: "abgelehnt", traeger: merk.anzeige });
     }
-    await protokoll("zweifaktor", k, "erfolg", `Verlust · Fall ${r.stand} ${fall} · ${pseud} · ${verfahren}`
-      + `${aktenzeichen ? ` · Az. ${aktenzeichen}` : ""}`);
+    /* G-3: die Prüfart, ohne Personendaten — das Aktenzeichen (Freitext) bleibt im Fall, nicht im Protokoll. */
+    await protokoll("zweifaktor", k, "erfolg", `Verlust · Fall ${r.stand} ${fall} · ${pseud} · Prüfart ${verfahren}`
+      + `${aktenzeichen ? " · Az. im Fall" : ""}`);
     /* Erst nach Authentifizierung UND passender Personalnummer: wessen Fall es ist (zur Kontrolle). */
     /* I.11: Die Freigebende erfährt, ob der Träger von der Eröffnung benachrichtigt werden konnte. */
     const ohne = r.traegerBenachrichtigt === false;
-    const warnung = ohne ? "Der Träger wurde nicht benachrichtigt (kein Konto, keine Push-Anmeldung). Identität bitte "
-      + "zusätzlich über die hinterlegte Telefonnummer prüfen (Rückruf), nicht über eine vom Anwesenden genannte. " : "";
+    const warnung = ohne ? "Der Träger wurde nicht benachrichtigt (keine nachweisliche Zustellung über ein bestätigtes Konto "
+      + "oder eine Push-Anmeldung). Identität deshalb nur persönlich oder per Rückruf über die hinterlegte Telefonnummer "
+      + "prüfen, nicht über eine vom Anwesenden genannte und nicht schriftlich. " : "";
     if (r.stand === "teilfreigegeben") return json({ ok: true, stand: "teilfreigegeben", traeger: merk.anzeige,
       traegerBenachrichtigt: r.traegerBenachrichtigt, ...(ohne ? { hinweis: warnung.trim() } : {}) });
     return json({ ok: true, stand: "freigegeben", traeger: merk.anzeige, freigabe: r.token, gueltigBis: new Date(r.bisMs).toISOString(),

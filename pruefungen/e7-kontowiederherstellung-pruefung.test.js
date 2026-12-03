@@ -308,6 +308,11 @@ describe("G-3: Verfahren bei nicht benachrichtigtem Träger", () => {
     const KW = await import("../server/lib/kontowiederherstellung.mjs");
     const s = speicherG3();
     const f = await fall(KW, s, ["mail"]);
+    /* G-3 (Betreiberentscheidung 2026-12-03): benachrichtigt heißt zugestellt — ein bekannter Kanal genügt nicht. */
+    const vorher = await KW.fallFreigeben(s, { fall: f, freigebender: L(1), verfahren: "schriftlich", ms: T + 30000,
+      nochGueltig: ja, identitaetPassend: ja });
+    expect(vorher).toEqual({ ok: false, grund: "verfahren-ohne-benachrichtigung" });
+    expect(await KW.fallZustellungVermerken(s, { traegerId: TR.id, fall: f, kanaele: ["mail"] })).toEqual({ ok: true });
     const a = await KW.fallFreigeben(s, { fall: f, freigebender: L(1), verfahren: "schriftlich", ms: T + 60000,
       nochGueltig: ja, identitaetPassend: ja });
     expect(a.ok && a.stand).toBe("teilfreigegeben");

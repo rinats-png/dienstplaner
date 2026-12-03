@@ -514,6 +514,11 @@ describe("WR-3 Kern: W6-H1 — nur Faktoren, die vor der Eröffnung aktiviert wu
     expect((await frei(s, ohne.fall, leitung(1), T0 + MIN)).traegerBenachrichtigt).toBe(false);
     const s2 = speicher();
     const mit = await KW.fallEroeffnen(s2, { traeger: TRAEGER, faktorKennung: "g:gen1:x", ms: T0, benachrichtigung: ["mail"] });
+    /* G-3 (2026-12-03): ein bekannter Kanal allein ist keine Benachrichtigung, erst die vermerkte Zustellung. */
+    const s3 = speicher();
+    const nurKanal = await KW.fallEroeffnen(s3, { traeger: TRAEGER, faktorKennung: "g:gen1:x", ms: T0, benachrichtigung: ["mail"] });
+    expect((await frei(s3, nurKanal.fall, leitung(1), T0 + MIN)).traegerBenachrichtigt).toBe(false);
+    expect(await KW.fallZustellungVermerken(s2, { traegerId: TRAEGER.id, fall: mit.fall, kanaele: ["mail"] })).toEqual({ ok: true });
     expect((await frei(s2, mit.fall, leitung(1), T0 + MIN)).traegerBenachrichtigt).toBe(true);
     expect(await frei(s2, mit.fall, leitung(2), T0 + 2 * MIN)).toMatchObject({ stand: "freigegeben", traegerBenachrichtigt: true });
   });

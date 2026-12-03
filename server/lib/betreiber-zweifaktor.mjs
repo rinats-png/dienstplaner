@@ -332,6 +332,11 @@ async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel
     }
     const gebremst = await bremsen(); if (gebremst) return gebremst;
     const p = await zweifaktorPruefen(store, id, { code, nachweisErlaubt: false });
+    /* E7-1: Ablösebuch nicht prüfbar — keine Sitzung, kein Durchlass (503). */
+    if (!p.ok && p.grund === "buch") {
+      await protokoll("zweifaktor", k, "fehler", `${E} · Ablösebuch nicht prüfbar`);
+      return nichtPruefbar();
+    }
     if (!p.ok) {
       await new Promise((r) => setTimeout(r, 400));
       await protokoll("zweifaktor", k, "abgewiesen", `${E} · ${p.grund}`);
@@ -517,7 +522,7 @@ async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel
     }
     let r;
     try { r = await wiederherstellungNeu(store, id, code); } catch { return { antwort: nichtPruefbar() }; }
-    if (!r.ok && (r.fehler === "pfeffer" || r.fehler === "epoche")) return { antwort: nichtPruefbar() };
+    if (!r.ok && (r.fehler === "pfeffer" || r.fehler === "epoche" || r.fehler === "buch")) return { antwort: nichtPruefbar() };
     if (!r.ok) {
       await new Promise((res) => setTimeout(res, 400));
       await protokoll("zweifaktor", k, "abgewiesen", `${E} · Neugenerierung · ${r.fehler}`);
@@ -650,6 +655,7 @@ export async function betreiberFaktorFrisch({ store, k, sitzung, code }) {
     if (b.fehler && GRENZEN.zweifaktor.failClosed) return { antwort: nichtPruefbar() };
   }
   const p = await zweifaktorPruefen(store, id, { code: eingabe, nachweisErlaubt: false });
+  if (!p.ok && p.grund === "buch") return { antwort: nichtPruefbar() };
   if (!p.ok) {
     await new Promise((r) => setTimeout(r, 400));
     await protokoll("zweifaktor", k, "abgewiesen", `Betreiber · frischer Code · ${p.grund}`);
@@ -733,6 +739,7 @@ export async function rollenFaktorFrisch({ store, k, sitzung, code }) {
     if (b.fehler && GRENZEN.zweifaktor.failClosed) return nein(503, nichtPruefbarT, "bremse nicht lesbar");
   }
   const p = await zweifaktorPruefen(store, id, { code: eingabe, nachweisErlaubt: false });
+  if (!p.ok && p.grund === "buch") return nein(503, nichtPruefbarT, "ablösebuch nicht prüfbar");
   if (!p.ok) {
     await new Promise((r) => setTimeout(r, 400));
     await protokoll("zweifaktor", k, "abgewiesen", `Zugang · frischer Code · ${p.grund}`);
