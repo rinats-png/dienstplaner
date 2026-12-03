@@ -459,7 +459,8 @@ export function versionNachWiederherstellung(alt, neu, { am, heute, sitzung, bef
     if (!MONAT.test(ym) || !istObjekt(v) || !ganz(v.version, 1)) continue;
     if (hat(altF, ym)) freigaben[ym] = altF[ym]; else delete freigaben[ym];
     const [j, mo] = ym.split("-").map(Number);
-    if (`${ym}-${String(tageImMonat(j, mo)).padStart(2, "0")}` <= heute) continue;
+    /* Review W10 M-16: ist heute der Monatsletzte, zählt der Monat noch (heute wird gepinnt, sonst neue Version). */
+    if (`${ym}-${String(tageImMonat(j, mo)).padStart(2, "0")}` < heute) continue;
     const vorher = aufgeloesterMonat(alt, ym);
     let nachher = aufgeloesterMonat({ ...out, abweichungen }, ym);
     if (planInhaltHash(vorher) === planInhaltHash(nachher)) continue;

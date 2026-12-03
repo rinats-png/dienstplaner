@@ -217,3 +217,62 @@ describe("Speicher und Komponente", () => {
     expect(app.match(/<EntwurfAnsicht /g)).toHaveLength(1);
   });
 });
+
+/* Review W10 zu 8c247717: L-40 (Schritt 2 an den geprüften Stand gebunden), L-41 (ab 500 oder leer: Ausgang unklar), I-w (abgemeldet). */
+describe("Review W10 L-40, L-41, I-w", () => {
+  it("Pflicht-Mutation L-40: Schritt 2 sendet genau den geprüften Stand, auch wenn inzwischen ein anderer geladen ist", async () => {
+    const k = kontext(betrieb(ZELLEN));
+    SPM.planVeroeffentlichenSenden.mockResolvedValueOnce({ status: 200, daten: { ok: true, aenderungen: 2, betroffene: 1, konflikte: 0, befunde: { sperrend: 0, warnend: 0 } } });
+    const p = await A.veroeffentlichungPruefen(k, YM);
+    expect(p.stand).toEqual({ basisVersion: 3, entwurf: HASH });
+    /* Inzwischen geladen: Entwurf geändert und neue Version. */
+    const neu = betrieb(ZELLEN);
+    neu.entwuerfe[YM] = { ...neu.entwuerfe[YM], entwurf: "b".repeat(64) };
+    neu.freigaben[YM] = { ...neu.freigaben[YM], stand: 4 };
+    k.ref.current = { mandanten: [neu], session: { mandantId: "m1" } };
+    expect(A.pruefungGilt(p, neu, YM)).toBe(false);
+    expect(A.pruefungGilt(p, betrieb(ZELLEN), YM)).toBe(true);
+    const nurEntwurf = betrieb(ZELLEN);
+    nurEntwurf.entwuerfe[YM] = { ...nurEntwurf.entwuerfe[YM], entwurf: "c".repeat(64) };
+    expect(A.pruefungGilt(p, nurEntwurf, YM)).toBe(false);
+    const nurVersion = betrieb(ZELLEN);
+    nurVersion.freigaben[YM] = { ...nurVersion.freigaben[YM], stand: 5 };
+    expect(A.pruefungGilt(p, nurVersion, YM)).toBe(false);
+    expect(A.pruefungGilt(null, neu, YM)).toBe(false);
+    expect(A.pruefungGilt({ ...p, stand: undefined }, betrieb(ZELLEN), YM)).toBe(false);
+    SPM.planVeroeffentlichenSenden.mockResolvedValueOnce({ status: 409, daten: { ok: false, code: "entwurf-geaendert" } });
+    await A.veroeffentlichen(k, YM, undefined, p.stand);
+    expect(SPM.planVeroeffentlichenSenden.mock.calls[1][0]).toEqual({ ym: YM, basisVersion: 3, entwurf: HASH, bestaetigt: true });
+  });
+  it("L-40: die Komponente hält den Stand der Prüfung, sendet ihn und setzt die Prüfung bei geändertem Stand zurück", () => {
+    const q = readFileSync(path.join(WURZEL, "src/komponenten/entwurfsansicht.jsx"), "utf8");
+    expect(q).toContain("const gilt = pruefungGilt(pruefung, m, ym);");
+    expect(q).toContain("useEffect(() => { if (pruefung && !gilt) { setPruefung(null); setLage(null); } }, [pruefung, gilt]);");
+    expect(q).toContain("await veroeffentlichen(kontext, ym, best, pruefung.stand);");
+    expect(q).toContain("{pruefung && gilt && (");
+  });
+  it("Pflicht-Mutation L-41: 504 oder 500 — Ausgang unklar, neu laden, kein Erfolg; ebenso leere Daten", async () => {
+    for (const antwort of [{ status: 504, daten: {} }, { status: 500, daten: { ok: false, code: "schreiben-unklar" } }, { status: 200, daten: {} }, { status: 200 }]) {
+      const k = kontext(betrieb(ZELLEN));
+      SPM.planVeroeffentlichenSenden.mockResolvedValueOnce(antwort);
+      expect(await A.veroeffentlichen(k, YM), JSON.stringify(antwort)).toEqual({ ok: false });
+      expect(k.melde.mock.calls[0][0]).toMatch(/unklar/);
+      expect(k.serverstandNachladen).toHaveBeenCalled();
+    }
+    const k = kontext(betrieb(ZELLEN));
+    SPM.planEntwurfSenden.mockResolvedValueOnce({ status: 504, daten: {} });
+    expect(await A.entwurfVerwerfen(k, YM, null)).toBe(false);
+    expect(k.melde.mock.calls[0][0]).toMatch(/unklar/);
+    SPM.planVeroeffentlichenSenden.mockResolvedValueOnce({ status: 502, daten: {} });
+    expect(await A.veroeffentlichungPruefen(k, YM)).toBeNull();
+    expect(k.serverstandNachladen).toHaveBeenCalledTimes(2);
+  });
+  it("Pflicht-Mutation I-w: abgemeldet eigens gemeldet — nichts geschrieben, kein „unklar“, kein Nachladen", async () => {
+    const k = kontext(betrieb(ZELLEN));
+    SPM.planVeroeffentlichenSenden.mockRejectedValueOnce(new Error("nicht-angemeldet"));
+    expect(await A.veroeffentlichen(k, YM)).toEqual({ ok: false });
+    expect(k.melde.mock.calls[0][0]).toMatch(/neu anmelden.*nichts geschrieben/);
+    expect(k.melde.mock.calls[0][0]).not.toMatch(/unklar/);
+    expect(k.serverstandNachladen).not.toHaveBeenCalled();
+  });
+});
