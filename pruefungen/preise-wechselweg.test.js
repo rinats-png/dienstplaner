@@ -1,0 +1,103 @@
+/* ==========================================================================
+   POST /api/preisversion — der eigene Weg für den Wechsel der Preisversion (W14 M-2, Betreiberentscheidung P-7)
+
+   Über die echten Handler (synthetischer Raum): nur der Betreiber, nur mit Zustimmung (wer), Datum vom Server,
+   Liste der Zustimmungen; Leitung und Planung abgewiesen; PUT danach ändert die Felder nicht.
+   ========================================================================== */
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const WIRT = "127.0.0.1:3000";
+const RAUM = "preiswechselweg";
+let wurzel, laden, daten, B, P, PS;
+const TOKEN = {};
+let nr = 0;
+
+const anfrage = async (pfad, { methode = "POST", rumpf, token } = {}) => {
+  nr += 1;
+  const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": `10.62.${Math.floor(nr / 250) % 250}.${nr % 250}` };
+  if (methode !== "GET") kopf["content-type"] = "application/json";
+  if (token) kopf.authorization = `Bearer ${token}`;
+  const a = await daten(new Request(`http://${WIRT}${pfad}`, { method: methode, headers: kopf,
+    ...(methode === "GET" ? {} : { body: JSON.stringify(rumpf || {}) }) }), {});
+  const text = await a.text();
+  let d = {}; try { d = JSON.parse(text); } catch { /* leer */ }
+  return { status: a.status, roh: text, ...d };
+};
+const gespeichert = async () => (await B.bestandLesen(laden(), RAUM)).bestand.mandanten[0];
+const person = (id, rolle) => ({ id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: "ALLE",
+  status: "aktiv", geburtstag: "1980-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
+const grundstand = () => ({ version: 9, mandanten: [{ id: "m1", name: "Testbetrieb (synthetisch)", status: "aktiv", tarif: "pro", pakete: [],
+  einstellungen: { ruhezeit: 11 }, einheiten: [{ id: "e1", name: "WB 1" }], dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00" }],
+  personen: [person("l1", "leitung"), person("p1", "planer")],
+  abweichungen: {}, einstempeln: {}, erfassung: {}, anfragen: [], nachrichten: [], abwesenheiten: [] }] });
+
+beforeAll(async () => {
+  wurzel = await mkdtemp(path.join(tmpdir(), "centric-preiswechsel-"));
+  process.env.CENTRIC_DATEN = wurzel;
+  process.env.CENTRIC_ABLAGE = "dateien";
+  process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+  const { getStore } = await import("../server/lib/ablage.mjs");
+  laden = () => getStore({ name: "centric", consistency: "strong" });
+  const schutz = await import("../server/lib/schutz.mjs");
+  for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
+  daten = (await import("../server/funktionen/daten.mjs")).default;
+  const { kontoSchreiben } = await import("../server/lib/konten.mjs");
+  const { ablageSchluessel } = await import("../server/lib/codes.mjs");
+  B = await import("../server/lib/bestand.mjs");
+  P = await import("../server/lib/preise.mjs");
+  PS = await import("../server/lib/paketstand.mjs");
+  await B.bestandSchreiben(laden(), RAUM, grundstand(), { durch: "Pruefung" });
+  let i = 0;
+  for (const [wer, rolle, pid] of [["LT", "leitung", "l1"], ["PL", "planer", "p1"], ["BE", "betreiber", null]]) {
+    i += 1;
+    const code = `PVW-${String(i).padStart(4, "0")}-0001`;
+    await kontoSchreiben(laden(), ablageSchluessel(code), { name: `${wer}`, bestand: RAUM, rolle, person: pid, betrieb: 0,
+      mandantId: rolle === "betreiber" ? null : "m1", angelegt: "2026-01-01T00:00:00.000Z" });
+    const a = await anfrage("/api/anmelden", { rumpf: { zugangscode: code } });
+    expect(a.token, `${wer}: ${a.roh}`).toBeTruthy();
+    TOKEN[wer] = a.token;
+  }
+}, 120000);
+afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
+
+describe("POST /api/preisversion", () => {
+  it("Leitung und Planung: 403, nichts geändert", async () => {
+    for (const wer of ["LT", "PL"]) {
+      const r = await anfrage("/api/preisversion", { token: TOKEN[wer], rumpf: { mandantId: "m1", von: "Leitung" } });
+      expect(r.status, `${wer}: ${r.roh}`).toBe(403);
+    }
+    const m = await gespeichert();
+    expect(m.preisversion).toBeUndefined();
+    expect(P.preisversionFuer(m)).toBe(P.ALTE_PREISVERSION);
+  });
+  it("Betreiber ohne Zustimmung: 400; mit Zustimmung: 200, Datum vom Server, Liste", async () => {
+    const ohne = await anfrage("/api/preisversion", { token: TOKEN.BE, rumpf: { mandantId: "m1", von: "  " } });
+    expect(ohne.status, ohne.roh).toBe(400);
+    const fremd = await anfrage("/api/preisversion", { token: TOKEN.BE, rumpf: { mandantId: "gibtsnicht", von: "Leitung" } });
+    expect(fremd.status).toBe(404);
+    const r = await anfrage("/api/preisversion", { token: TOKEN.BE, rumpf: { mandantId: "m1", von: "Leitung Haus (synthetisch)", datum: "1999-01-01" } });
+    expect(r.status, r.roh).toBe(200);
+    const m = await gespeichert();
+    expect(m.preisversion).toBe(P.AKTUELLE_PREISVERSION);
+    expect(m.preisversionZustimmungen).toEqual([{ von: "Leitung Haus (synthetisch)", datum: PS.paketTag(),
+      von_version: P.ALTE_PREISVERSION, zu_version: P.AKTUELLE_PREISVERSION }]);
+    /* noch einmal: schon aktuell */
+    const nochmal = await anfrage("/api/preisversion", { token: TOKEN.BE, rumpf: { mandantId: "m1", von: "Leitung" } });
+    expect(nochmal.status).toBe(400);
+  });
+  it("PUT des Betreibers danach: Felder unverändert", async () => {
+    const g = await anfrage("/api/bestand", { methode: "GET", token: TOKEN.BE });
+    expect(g.status, g.roh).toBe(200);
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    b.mandanten[0].preisversion = P.ALTE_PREISVERSION;
+    b.mandanten[0].preisversionZustimmungen = [];
+    const r = await anfrage("/api/bestand", { methode: "PUT", token: TOKEN.BE, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } });
+    expect(r.status, r.roh).toBe(200);
+    const m = await gespeichert();
+    expect(m.preisversion).toBe(P.AKTUELLE_PREISVERSION);
+    expect(m.preisversionZustimmungen).toHaveLength(1);
+  });
+});

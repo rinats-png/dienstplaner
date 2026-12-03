@@ -34,6 +34,7 @@ import { branchenmoduleZusammen, moduleinstellungenVerwerfen } from "./branchenm
 import { kiSteuerungZusammen, kiSteuerungVerwerfen, kiPauseDurchBetriebsrat, betriebsratKontenSperre } from "./ki-steuerung.mjs";
 import { kiBetriebsratPauseAn } from "./schalter.mjs";
 import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
+import { preisfelderNeu, preisfelderAusGespeichert } from "./preise.mjs";
 import { modulSchreibwegeAnwenden, bereichsprotokollPseudonymisieren, anonymeKennungen } from "./modulschreibwege.mjs";
 import { vorgabenZusammen } from "./vorgaben.mjs";
 import { anheftenZusammen } from "./anheften.mjs";
@@ -641,7 +642,7 @@ const KAUFMAENNISCHE_FELDER = ["name", "branche", "status", "tarif", "seit",
 export const BETREIBERSTAMM = ["kontakt", "kontaktName", "anschrift", "ustId", "notiz", "raum", "lohnarten"];
 
 /** Was Leitung und Kundenrolle zur Preisanzeige lesen (B2) — nur lesend. */
-const PREISGRUNDLAGE = ["tarif", "preisgestaltung", "rabattGrund"];
+const PREISGRUNDLAGE = ["tarif", "preisgestaltung", "rabattGrund", "preisversion", "preisversionZustimmungen"];
 
 /* G9 (Review F1, Nachtrag 2): Pakete lassen sich unter Zustand 5 nur in einem Betrieb mit Pilot
    zubuchen; Pilot, Zustimmungen und Grundlagen mit Servertag, nur für gebuchte Pakete. Die Regel
@@ -1908,6 +1909,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = kiSt.mandant;
       /* Entwurfsmodell (P18, Review M-1): die Marke nur aus dem gespeicherten Stand, nie vom Client. */
       geschickt = entwurfsmodellAusGespeichert(ort.betrieb, geschickt);
+      /* Preisversion (W14 M-2): Serverfelder, nur über POST /api/preisversion — hier immer aus dem gespeicherten Stand. */
+      geschickt = preisfelderAusGespeichert(ort.betrieb, geschickt);
       /* Anlagen (WP-19): Form von Mindestbesetzung und Laufzeit an Betriebsmitteln der Art „anlage“. */
       const anlagen = anlagenZusammen(geschickt, ort.betrieb);
       if (anlagen.grund) return { verweigert: anlagen.grund };
@@ -2137,7 +2140,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
               return ohne;
             });
           /* Entwurfsmodell (P18, Review M-1): weder Marke noch Versionen, Entwürfe oder Entwurfszellen. */
-          return paketeGeprueft(entwurfsmodellVerwerfen(kiSteuerungVerwerfen(neuerBetrieb)), null);
+          /* Preisversion (W14 M-2): ein neuer Vertrag hat die aktuelle Version, keine Wechsel — nie, was der Client schickt. */
+          return paketeGeprueft(preisfelderNeu(entwurfsmodellVerwerfen(kiSteuerungVerwerfen(neuerBetrieb))), null);
         }
         const zusammen = { ...alt };
         for (const feld of KAUFMAENNISCHE_FELDER) {

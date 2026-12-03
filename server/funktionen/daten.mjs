@@ -52,6 +52,8 @@ import { istWiderrufen, widerrufen as widerrufbuchEintragen, gesperrtesKonto, ke
 import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_STANDARD_TAGE, SK_WARNUNG_PASSWORT, grundAusPruefung, raumIndex,
   schluesselDerZugaenge, schluesselWiderrufen, schluesselWiderrufenWenn, widerrufText } from "../lib/sicherungsschluessel.mjs";
 import { paketfelderGeprueft } from "../lib/paketstand.mjs";
+import { paketTag } from "../lib/paketstand.mjs";
+import { preisfelderNeu, versionWechseln } from "../lib/preise.mjs";
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
 import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
@@ -944,6 +946,8 @@ async function behandeln(req, context, ctx) {
          Die Demo bringt ihre Beispielpakete mit (demoGestaltPruefen). */
       if (vorlage === undefined && Array.isArray(neuerBestand.mandanten))
         neuerBestand.mandanten = neuerBestand.mandanten.map((m) => paketfelderGeprueft(m, null));
+      /* Preisversion (W14 M-2): jeder neue Raum (Vorlage, Demo, eigener Inhalt/Import) beginnt mit der aktuellen Version. */
+      if (Array.isArray(neuerBestand.mandanten)) neuerBestand.mandanten = neuerBestand.mandanten.map(preisfelderNeu);
       const formA = pruefeGestalt(neuerBestand);
       if (!formA.ok) return antwort({ fehler: "Der Bestand ist ungültig.", text: formA.grund }, 422);
       /* Dienstarten (A-4): jede Dienstart braucht eine gültige Mindestbesetzung (ganze Zahlen ab 0) — sonst 422. */
@@ -3312,6 +3316,42 @@ async function behandeln(req, context, ctx) {
        mit erwartetem Stand unter der Raumsperre (fail-closed). Der volle Weg leert das Protokoll weiterhin nicht.
        Sperre (ARCHIV_ENTFERNEN_FREIGEGEBEN, Ablauf E8/E10/E11 offen): ohne `=== true` nach Rolle, Frische und Bremse 423
        `archiv-entfernen-nicht-freigegeben` — vor jedem Lesen und Schreiben des Bestands; Spur ohne Personendaten. */
+    /* ------ Preisversion wechseln (Betreiberentscheidung 03.12.2026 P-7, W14 M-2) ------
+       Der einzige Weg, auf dem sich preisversion/preisversionZustimmungen eines Betriebs ändern: nur der Betreiber, nur mit
+       ausdrücklicher Zustimmung (wer), Datum vom Server. Der Wechsel wirkt ab dem Folgemonat (preisversionFuer). Keine Buchung,
+       keine Zahlung. Spur ohne Namen. */
+    if (pfad === "preisversion" && req.method === "POST") {
+      const kP = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo) {
+        await protokoll("schreiben", kP, "abgewiesen", `Preisversion wechseln · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Die Preisversion eines Vertrags ändert nur der Betreiber.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      const bP = await bremse("schreiben", kP);
+      if (!bP.frei) return zuVielAntwort(bP.wartet);
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitP = await bestandLesenStreng(store, s.bestand);
+        if (!mitP) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const liste = Array.isArray(mitP.bestand.mandanten) ? mitP.bestand.mandanten : [];
+        const mP = liste.find((x) => x && typeof x === "object" && x.id === (rumpf && rumpf.mandantId));
+        if (!mP) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const w = versionWechseln(mP, rumpf && rumpf.von, paketTag());
+        if (!w.ok) {
+          await protokoll("schreiben", kP, "abgewiesen", "Preisversion wechseln: ungültig", wer);
+          return antwort({ fehler: w.grund }, 400);
+        }
+        const ergP = await bestandSchreiben(store, s.bestand,
+          { ...mitP.bestand, mandanten: liste.map((x) => (x === mP ? { ...mP, ...w.felder } : x)) },
+          { erwarteterStand: mitP.stand, durch: s.name || "Preisversion" });
+        if (!ergP.ok) {
+          await protokoll("schreiben", kP, "konflikt", "Preisversion wechseln", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
+        }
+        await protokoll("schreiben", kP, "erfolg", `Preisversion gewechselt auf ${w.felder.preisversion}`, wer);
+        return antwort({ ok: true, preisversion: w.felder.preisversion, preisversionZustimmungen: w.felder.preisversionZustimmungen, etag: ergP.stand || null });
+      });
+    }
+
     if (pfad === "bereichsprotokoll-archivieren" && req.method === "POST") {
       const kA = kennung(req, s);
       if (s.rolle !== "leitung" || s.demo) {

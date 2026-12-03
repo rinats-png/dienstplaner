@@ -64,6 +64,8 @@ export const NUR_SERVER = Object.freeze([
   "tarif", "seit", "bis", "testTage", "selbstAngelegt", "preisgestaltung", "rabattGrund",
   "kontakt", "kontaktName", "anschrift", "ustId", "notiz", "raum",
   "pakete", "status", "stichtag", "laeuftAb",
+  /* Preisversion des Vertrags (W14 M-2): nur über POST /api/preisversion */
+  "preisversion", "preisversionZustimmungen",
   /* gehört dem Betreiber */
   "adressAenderungen",
   /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2): nur die eigene Server-Aktion (planer-aktion.mjs) */
