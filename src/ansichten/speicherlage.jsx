@@ -264,7 +264,7 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null })
           {laeuft ? "Wird gesendet …" : "Noch einmal senden"}</Btn>}
         {l.neuAnmelden && (<>
           <Inp value={code} onChange={(e) => setCode(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !laeuft) anmeldenUndSenden(); }}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && !laeuft) anmeldenUndSenden(); }}
             placeholder="Zugangscode" aria-label="Zugangscode"
             style={{ width: 190, textTransform: "uppercase", letterSpacing: ".05em" }} />
           <Btn kind="primary" size="sm" disabled={laeuft || !code.trim()} onClick={anmeldenUndSenden}>

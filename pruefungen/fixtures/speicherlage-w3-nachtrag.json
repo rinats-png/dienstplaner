@@ -6,5 +6,9 @@
  [
   "  /* W1-Livelauf 2026-12-03: 403 MODUL_WIRKT_NICHT — das Branchenmodul ist im Betrieb nicht aktiv, nicht die Rolle. */\n  modulAus: {\n    titel: \"Modul in diesem Betrieb nicht aktiv — die Änderung ist nicht gespeichert\",\n    text: \"Die Änderung betrifft Daten eines Branchenmoduls, das in diesem Betrieb nicht wirkt (nicht gebucht, ausgeschaltet, \"\n      + \"in Vorbereitung oder ohne Bestätigung der Mitbestimmung). Das liegt nicht an deiner Rolle. Gespeichert wurde nichts, \"\n      + \"auch keine andere Änderung seit dem letzten Speichern. Der Grund steht unten. Die Leitung kann das Modul unter \"\n      + \"Branchenmodule einschalten. Sonst: die nicht gespeicherten Änderungen verwerfen und neu laden; vorher bei Bedarf als \"\n      + \"Datei sichern.\",\n    verwerfen: true,\n  },\n",
   ""
+ ],
+ [
+  "onKeyDown={(e) => { if (e.key === \"Enter\" && !e.nativeEvent.isComposing && e.keyCode !== 229 && !laeuft) anmeldenUndSenden(); }}",
+  "onKeyDown={(e) => { if (e.key === \"Enter\" && !laeuft) anmeldenUndSenden(); }}"
  ]
 ]

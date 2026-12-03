@@ -28,6 +28,12 @@ export const RAHMEN_APP_ZEILEN = Object.freeze([
 
 /** [neu, alt] je Datei. */
 export const RAHMEN_NACHTRAG = Object.freeze({
+  /* W3 IME-sicheres Enter (Koordinator 2026-12-03, Guide ime-safe-enter-submit): Enter, das eine IME-Komposition bestätigt,
+     sichert keine Ansicht. Nur die Bedingung, kein Stil; Inhalt: pruefungen/w3-abgleich.test.js („IME-Komposition“). */
+  "src/ansichten/ansichtleiste.jsx": Object.freeze([
+    ['if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && name.trim()) {',
+      'if (e.key === "Enter" && name.trim()) {'],
+  ]),
   "src/gestalt/rahmen.jsx": Object.freeze([
     ['const BEREICH_ICON = { heute: "haus", planung: "kalender", anliegen: "haken", team: "personen",\n'
       + '  auswertung: "schild", verwaltung: "regler", betreiber: "zahnrad" };',

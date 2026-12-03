@@ -616,3 +616,58 @@ describe("Lohnhinweise der Monatskorrektur", () => {
   });
 });
 
+/* IME-sicheres Enter (Koordinator 2026-12-03, Guide ime-safe-enter-submit): Ein Enter, das eine IME-Komposition bestätigt
+   (isComposing bzw. keyCode 229), darf weder eine Ansicht sichern noch die Anmeldung samt Senden auslösen. Ohne jsdom: React
+   gespiegelt (useState mit vorgegebenen Werten), Komponente als Funktion aufgerufen, onKeyDown im Elementbaum gesucht. */
+describe("Enter während der IME-Komposition löst nichts aus", () => {
+  const finde = (el, pred) => {
+    if (!el || typeof el !== "object") return null;
+    if (Array.isArray(el)) { for (const x of el) { const t = finde(x, pred); if (t) return t; } return null; }
+    if (el.props && pred(el.props)) return el;
+    return el.props ? finde(el.props.children, pred) : null;
+  };
+  const taste = (over) => ({ key: "Enter", keyCode: 13, nativeEvent: { isComposing: false }, preventDefault: () => {}, ...over });
+  const mitZustand = async (werte, datei, extra = {}) => {
+    vi.resetModules();
+    const vorgabe = [...werte];
+    vi.doMock("react", async (original) => {
+      const R = await original();
+      return { ...R, useState: (v) => [vorgabe.length ? vorgabe.shift() : v, () => {}], useEffect: () => {}, useRef: (v) => ({ current: v }) };
+    });
+    for (const [pfad, fab] of Object.entries(extra)) vi.doMock(pfad, fab);
+    return import(datei);
+  };
+  const aufraeumen = (pfade) => { vi.doUnmock("react"); for (const p of pfade) vi.doUnmock(p); vi.resetModules(); };
+
+  it("AnsichtLeiste: Komposition sichert nicht, normales Enter sichert", async () => {
+    try {
+      const A = await mitZustand([true, "Frühdienst"], "../src/ansichten/ansichtleiste.jsx");
+      const speichere = vi.fn();
+      const baum = A.AnsichtLeiste({ sitz: { mandant: { ansichten: [] }, person: { id: "p1" } }, akt: { speichereAnsicht: speichere },
+        bereich: "plan", aktuell: { filter: 1 }, anwenden: () => {} });
+      const feld = finde(baum, (p) => p.placeholder === "Name der Ansicht");
+      feld.props.onKeyDown(taste({ nativeEvent: { isComposing: true } }));
+      feld.props.onKeyDown(taste({ keyCode: 229 }));
+      expect(speichere).not.toHaveBeenCalled();
+      feld.props.onKeyDown(taste());
+      expect(speichere).toHaveBeenCalledTimes(1);
+    } finally { aufraeumen([]); }
+  });
+
+  it("NichtGespeichert: Komposition im Zugangscode meldet nicht an, normales Enter schon", async () => {
+    const anmelden = vi.fn(async () => {});
+    try {
+      const S = await mitZustand([false, "abc123"], "../src/ansichten/speicherlage.jsx", {
+        "../src/speicher.js": async (original) => ({ ...(await original()), anmelden, nochmalSchreiben: async () => ({ ok: true }), wirdGemerkt: () => false }) });
+      const baum = S.NichtGespeichert({ lage: { art: "abgemeldet" }, melde: () => {}, aufGeloest: () => {} });
+      const feld = finde(baum, (p) => p["aria-label"] === "Zugangscode");
+      feld.props.onKeyDown(taste({ nativeEvent: { isComposing: true } }));
+      feld.props.onKeyDown(taste({ keyCode: 229 }));
+      expect(anmelden).not.toHaveBeenCalled();
+      feld.props.onKeyDown(taste());
+      await new Promise((r) => setTimeout(r, 0));
+      expect(anmelden).toHaveBeenCalledTimes(1);
+    } finally { aufraeumen(["../src/speicher.js"]); }
+  });
+});
+
