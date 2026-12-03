@@ -39,8 +39,9 @@ nicht belegt; die Quelle nennt nur `.com`.
 Regeln: Fehlt eine der vier Pflichtangaben oder ist `RESEND_API_KEY` zugleich gesetzt, meldet der Versand einen
 Konfigurationsfehler (Klasse `konfiguration`, keine Empfängersperre, später erneut) — kein stilles Umschalten. Die
 Zertifikatsprüfung ist immer an und nicht abschaltbar; ohne STARTTLS-Angebot des Servers wird nicht herabgestuft.
-`CENTRIC_PRUEFLINK` wirkt bei gewähltem SMTP-Weg nie. Die Statusanzeigen (`/einrichten/umgebung`, `/zustellung/schluessel`)
-zeigen nur `smtp: aus | konfiguriert | fehlerhaft`, nie einen Wert; das Passwort steht in keinem Fehlertext.
+`CENTRIC_PRUEFLINK` wirkt bei gewähltem SMTP-Weg nie. Die Verwalterkonsole (`/einrichten/umgebung`) zeigt nur
+`smtp: aus | konfiguriert | fehlerhaft`, `GET /zustellung/schluessel` (angemeldet) nur `mail: true|false`; nie einen
+Wert, das Passwort steht in keinem Fehlertext.
 
 ## 3. DNS für die Absender-Domain (Aufgabe des DNS-Verwalters)
 
@@ -56,6 +57,12 @@ Welche Einträge IONOS konkret verlangt, steht im IONOS-Kundenbereich; hier sind
 1. Lokal: `npx vitest run pruefungen/post-smtp.test.js` — Fake-SMTP-Server auf 127.0.0.1 über eine injizierbare
    Verbindungsfabrik (Erfolg, Auth-Fehler, ungültiger Empfänger, Zeitüberschreitung, Zeilenumbruch-Einschleusung,
    Dot-Stuffing, UTF-8, Schalterlogik, kein Passwort in Ausgaben). Der Produktionsweg nutzt immer geprüftes TLS.
+   Ende-zu-Ende ohne Versand (2026-12-03 so geprüft): echter Server (`node server.mjs`, `NODE_ENV=production`) mit
+   `CENTRIC_MAIL_WEG=smtp`, `CENTRIC_SMTP_HOST=localhost`, Port eines lokalen TLS-SMTP-Empfängers (eigenes Zertifikat
+   für `localhost`, z. B. mit `openssl req -x509 … -addext subjectAltName=DNS:localhost`), und `NODE_EXTRA_CA_CERTS=<zertifikat>`
+   nur für diesen Prozess — so bleibt die Zertifikatsprüfung an. Geprüft: Registrierung (Link, Bestätigung, erstes
+   Passwort, Anmeldung), Mailbestätigung (E-9), Benachrichtigung über die Zustellkette, je mit `tls` und `starttls`, AUTH
+   PLAIN und LOGIN; falsches Passwort und nicht vertrautes Zertifikat ergeben keine Mail und keinen Passwortrest im Protokoll.
 2. Später Staging mit einem eigenen Testpostfach (nicht dem Betriebspostfach) und einem Empfänger, den der Betreiber selbst
    kontrolliert. Erst danach über Produktion entscheiden.
 

@@ -78,9 +78,15 @@ export async function sendePush(anmeldung, titel, text, ziel, opt = {}) {
   if (!bib) return { ok: false, erloschen: false, klasse: "konfiguration", fehler: "push-modul" };
   /** @type {any} */
   let wecker;
+  /* W5: setVapidDetails prüft Kontakt (mailto:/https:) und Schlüssellängen und wirft vor jeder Verbindung.
+     Ein solcher Fehler liegt an der .env, nicht am Netz: Konfiguration, ohne den Text der Bibliothek. */
   try {
     bib.setVapidDetails(
       process.env.VAPID_KONTAKT || "mailto:kein-kontakt@example.invalid", oeff, priv);
+  } catch {
+    return { ok: false, erloschen: false, klasse: "konfiguration", fehler: "vapid" };
+  }
+  try {
     const zeitUm = new Promise((_, nein) => {
       wecker = setTimeout(() => nein(Object.assign(new Error("zeitueberschreitung"), { zeitUm: true })), PUSH_FRIST_MS + 1000);
     });
