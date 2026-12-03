@@ -448,9 +448,12 @@ export function grundlageGueltigText(g) {
 function grenzeFehler(mod, schema, wert, grundlage) {
   const gs = /** @type {{ gesetzMax: number, gesetzText: string, bezeichnung: string }} */ (schema.grundlage);
   const wo = `Branchenmodul ${mod.name}, ${gs.bezeichnung}`;
+  /* Review W13 (Low): Eine mitgeschickte Grundlage wird immer geprüft, auch beim Vorgabewert — sonst ließe sich
+     beliebiger Inhalt speichern. (Ein unveränderter Stand kommt hier nicht an.) */
+  if (grundlage !== undefined) { const fg = pruefeGrenzGrundlage(grundlage); if (fg) return `${wo}: ${fg}`; }
   if (wert === undefined || Object.is(wert, schema.standard)) return null;
   if (typeof wert === "number" && wert > gs.gesetzMax)
-    return `${wo}: Zwingendes Gesetz lässt sich nicht unterschreiten — ${gs.gesetzText}.`;
+    return `${wo}: Das gesetzliche Schutzniveau darf nicht unterschritten werden — ${gs.gesetzText}.`;
   if (grundlage === undefined) return `${wo}: Ohne Grundlage (Tarifvertrag oder Betriebsvereinbarung mit Fundstelle und Gültigkeit) keine Abweichung von der Vorgabe.`;
   const f = pruefeGrenzGrundlage(grundlage);
   return f ? `${wo}: ${f}` : null;

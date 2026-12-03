@@ -80,6 +80,19 @@ describe("1/2 Form: Grundlage Pflicht, Gesetz nie unterschritten", () => {
     expect(pruefeModulEinstellung("geteilterdienst", geteilt(12, { ...TV, extra: 1 }))).toMatch(/unbekannt/);
     expect(pruefeModulEinstellung("geteilterdienst", { ...geteilt(12, TV), grundlagen: { gibtsNicht: TV } })).toMatch(/unbekannt|keine Grundlage/);
   });
+  it("Review W13 (Low): eine mitgeschickte Grundlage wird auch beim Vorgabewert geprüft; unverändert Gespeichertes nicht", () => {
+    expect(pruefeModulEinstellung("geteilterdienst", geteilt(0, { art: "x", bezeichnung: "", fundstelle: "" }))).toMatch(/Grundlage/);
+    expect(pruefeModulEinstellung("geteilterdienst", { an: true, grundlagen: { hoechstSpanneStunden: { ...TV, extra: "<script>" } } })).toMatch(/unbekannt/);
+    expect(pruefeModulEinstellung("geteilterdienst", { an: true, grundlagen: { hoechstSpanneStunden: "Müll" } })).toMatch(/Grundlage fehlt/);
+    expect(pruefeModulEinstellung("geteilterdienst", geteilt(0, TV))).toBeNull();
+    const altMuell = { an: true, grundlagen: { hoechstSpanneStunden: "Müll" } };
+    expect(pruefeModulEinstellung("geteilterdienst", { ...altMuell, an: false }, undefined, altMuell)).toBeNull();
+    expect(bestandGrenzenFehler(null, { mandanten: [mitGeteilt({ an: true, grundlagen: { hoechstSpanneStunden: "Müll" } })] }))
+      .toMatchObject({ grund: expect.stringMatching(/Grundlage/) });
+  });
+  it("Wortlaut beim Überschreiten: „Das gesetzliche Schutzniveau darf nicht unterschritten werden“", () => {
+    expect(pruefeModulEinstellung("geteilterdienst", geteilt(14, TV))).toMatch(/^Branchenmodul Geteilte Dienste, Höchstspanne geteilter Dienste: Das gesetzliche Schutzniveau darf nicht unterschritten werden — /);
+  });
   it("über der gesetzlichen Obergrenze nie, auch mit Grundlage (13 h Spanne, 48 h je Woche)", () => {
     expect(pruefeModulEinstellung("geteilterdienst", geteilt(13, TV))).toBeNull();
     expect(pruefeModulEinstellung("geteilterdienst", geteilt(13.5, TV))).toMatch(/§ 5 Abs\. 1 ArbZG/);
