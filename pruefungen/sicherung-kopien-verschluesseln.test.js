@@ -1,3 +1,4 @@
+// zeit-ok: Dateialter gegen die echte Uhr des Shell-Skripts (find -mmin/-mtime), eine Fake-Uhr in Node erreicht es nicht.
 /* ==========================================================================
    S-6 (Betreiberentscheidung Datensicherung 2026-12-03): lokale Sicherungskopien und Rückwegkopien verschlüsselt,
    Schlüssel getrennt vom Inhalt (~/.config/centric-sicherung, Modus 600). deploy/sicherung/kopien-verschluesseln.sh.

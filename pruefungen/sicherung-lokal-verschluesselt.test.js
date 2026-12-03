@@ -1,3 +1,4 @@
+// zeit-ok: Dateialter gegen die echte Uhr des Shell-Skripts (find -mmin/-mtime), eine Fake-Uhr in Node erreicht es nicht.
 /* ==========================================================================
    S-6 / W14 L-4: sicherung-ausser-haus.sh Ende zu Ende mit LOKAL_VERSCHLUESSELN=ja — gegen Stubs für docker
    (ablage-sicherung: sichern/pruefen) und restic (cat config, backup, forget, check). Geprüft wird der Ablauf des

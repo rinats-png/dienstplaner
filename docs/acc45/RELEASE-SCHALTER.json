@@ -93,6 +93,10 @@
       ],
       "quelle": "server/lib/aufbewahrung.mjs (Vorgabe vorschau; an löscht)"
     },
+    "CENTRIC_LOESCHBUCH": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/widerrufbuchsicherung.mjs (S-4: Löschbuch; Anwenden nach Wiederherstellung folgt mit lib/loeschbuch.mjs)"
+    },
     "CENTRIC_ABLOESEBUCH": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/zweifaktor.mjs (E7-1: Prüfung des Ablösebuchs; eingetragen wird immer)"
