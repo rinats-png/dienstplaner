@@ -3,7 +3,10 @@
    Lohnzeilen, exportierte Revisionen, Korrekturfassungen oder das eingefrorene Ist eines exportierten Monats
    (fail-safe). Die Frist ist je Betrieb einstellbar, ohne erfundenen Gesetzeswert als Vorgabe, und trägt den
    Status „Rechtsprüfung offen“. Alle Daten erfunden. */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
@@ -59,6 +62,13 @@ describe("Lohnunterlagen: eigene Aufbewahrungsklasse, fail-safe bis zur Rechtspr
     expect(AUF.aufbewahrungFehler({ lohnunterlagenMonate: null })).toBeNull();
     expect(AUF.aufbewahrungFehler({ lohnunterlagenMonate: 1.5 })).toMatch(/lohnunterlagenMonate/);
     expect(AUF.aufbewahrungFehler({ lohnunterlagenMonate: 601 })).toMatch(/lohnunterlagenMonate/);
+    /* W14 L-2: nur Zahl oder Ziffernfolge — true, [24], „1e1“ sind keine Frist (weder beim Lesen noch beim Speichern). */
+    for (const w of [true, [24], "1e1", " 24", {}]) {
+      expect(AUF.fristen(betrieb({ lohnunterlagenMonate: w })).lohnunterlagenMonate, JSON.stringify(w)).toBeUndefined();
+      expect(AUF.fristen(betrieb({ plandatenMonate: w })).plandatenMonate, JSON.stringify(w)).toBe(AUF.VORGABE.plandatenMonate);
+      expect(AUF.aufbewahrungFehler({ lohnunterlagenMonate: w }), JSON.stringify(w)).toMatch(/lohnunterlagenMonate/);
+    }
+    expect(AUF.fristen(betrieb({ lohnunterlagenMonate: "96" })).lohnunterlagenMonate).toBe(96);
     const m = betrieb({ plandatenMonate: 30 });
     const gesetzt = AUF.aufbewahrungSetzen(m, "lohnunterlagenMonate", 96);
     expect(gesetzt.aufbewahrung).toMatchObject({ plandatenMonate: 30, lohnunterlagenMonate: 96 });
@@ -83,6 +93,8 @@ describe("Lohnunterlagen: eigene Aufbewahrungsklasse, fail-safe bis zur Rechtspr
       expect(bericht.lohnunterlagenZurueckgehalten).toBe(6);
       expect(bericht.plandaten.istEingefroren).toBe(3);
       expect(bericht.pruefhinweis).toMatch(/Rechtsprüfung offen/);
+      /* W14 I-1: der Hinweis nennt die Mindestfrist. */
+      expect(bericht.pruefhinweis).toMatch(new RegExp(`mindestens ${AUF.PLANDATEN_MINDEST} Monate \\(Mindestfrist der Plandaten\\)`));
       expect(AUF.berichtstext(bericht)).toMatch(/Rechtsprüfung offen/);
     }
   });
@@ -123,6 +135,13 @@ describe("Lohnunterlagen: eigene Aufbewahrungsklasse, fail-safe bis zur Rechtspr
     expect(lang.mandant.monatsabschluss[LOHNMONAT]).toEqual(m.monatsabschluss[LOHNMONAT]);
     const kurz = AUF.vorschau(betrieb({ lohnunterlagenMonate: 1 }), HEUTE, { regeln: { lohnunterlagen: GEPRUEFT } });
     expect(kurz.lohnStichtag).toBe(AUF.minusMonate(HEUTE, AUF.PLANDATEN_MINDEST));
+    /* W14 L-1: die eigene Frist allein (ohne die Plandatenfrist im Lauf) nie kürzer als die Untergrenze. */
+    for (const monate of [1, 2, 12, 23, 24]) {
+      const st = AUF.lohnStichtag(betrieb({ lohnunterlagenMonate: monate }), HEUTE, GEPRUEFT);
+      expect(st, String(monate)).toBe(AUF.minusMonate(HEUTE, AUF.PLANDATEN_MINDEST));
+      expect(st <= AUF.minusMonate(HEUTE, 24), String(monate)).toBe(true);
+    }
+    expect(AUF.lohnStichtag(betrieb({ lohnunterlagenMonate: 36 }), HEUTE, GEPRUEFT)).toBe(AUF.minusMonate(HEUTE, 36));
   });
 
   it("Server-Wege (Löschlauf, Datenschutzlauf, Sicherungen) rufen raeumen ohne Regel-Übersteuerung", () => {
@@ -150,5 +169,81 @@ describe("Datenschutz-Ansicht: Lohnunterlagen mit eigener Frist und „Rechtspr�
     const mit = text(h(Datenschutz, { sitz: sitz(voll({ lohnunterlagenMonate: 120 })), akt }));
     expect(mit).toMatch(/120 Monate/);
     expect(mit).toContain("Rechtsprüfung offen");
+  });
+});
+
+/* W14 M-1 (bestand schon vor W9-Lohn 1): Aufbewahrungsfristen schreibt nur org.edit — auf jedem Weg über zusammenfuehren. */
+describe("Handler: die Planung ändert keine Aufbewahrungsfrist", { timeout: 120000 }, () => {
+  const WIRT = "127.0.0.1:3000";
+  let wurzel, daten, B, sitzungAnlegen, A, VERSION;
+  beforeAll(async () => {
+    wurzel = await mkdtemp(path.join(tmpdir(), "centric-w9-aufb-"));
+    process.env.CENTRIC_DATEN = wurzel;
+    process.env.CENTRIC_ABLAGE = "dateien";
+    process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+    const schutz = await import("../server/lib/schutz.mjs");
+    for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
+    daten = (await import("../server/funktionen/daten.mjs")).default;
+    B = await import("../server/lib/bestand.mjs");
+    ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
+    A = await import("../src/App.jsx");
+    ({ VERSION } = await import("../src/migration.js"));
+  }, 120000);
+  afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
+
+  const ROLLEN = { l1: "leitung", p1: "planer", a1: "mitarbeiter" };
+  let nr = 0;
+  const anfrage = async (pfad, { methode = "POST", rumpf, token } = {}) => {
+    nr += 1;
+    const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": `10.31.${Math.floor(nr / 250) % 250}.${nr % 250}`,
+      authorization: `Bearer ${token}` };
+    if (methode !== "GET") kopf["content-type"] = "application/json";
+    const a = await daten(new Request(`http://${WIRT}/api/${pfad}`, { method: methode, headers: kopf,
+      ...(methode === "GET" ? {} : { body: JSON.stringify(rumpf || {}) }) }), {});
+    const roh = await a.text();
+    let d = {}; try { d = JSON.parse(roh); } catch { /* leer */ }
+    return { status: a.status, roh, ...d };
+  };
+  const token = async (id, raum) => (await sitzungAnlegen({ bestand: raum, name: `V ${id}`, rolle: ROLLEN[id], person: id,
+    betrieb: 0, mandantId: "m1", einheit: null }, 3600 * 1000)).token;
+  const gespeichert = async (raum) => (await B.bestandLesen((await import("../server/lib/ablage.mjs")).getStore({ name: "centric", consistency: "strong" }), raum)).bestand.mandanten[0];
+  const anlegen = async (raum) => {
+    const m = A.leererMandant("Aufbewahrung (erfunden)", "pflege");
+    const e1 = m.einheiten[0].id;
+    m.id = "m1";
+    m.personen = Object.keys(ROLLEN).map((id, i) => ({ ...A.zugangsPerson(ROLLEN[id], e1, i + 1), id, vorname: "V", nachname: id.toUpperCase(),
+      rolle: ROLLEN[id], eintritt: "2020-01-01" }));
+    m.aufbewahrung = { plandatenMonate: 30, stammdatenMonate: 6, gruendeMonate: 3 };
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    await B.bestandSchreiben(getStore({ name: "centric", consistency: "strong" }), raum, { version: VERSION, mandanten: [m] }, { durch: "Pruefung" });
+  };
+  const aendern = async (t, aufbewahrung) => {
+    const g = await anfrage("bestand", { methode: "GET", token: t });
+    expect(g.status, g.roh).toBe(200);
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    b.mandanten[0].aufbewahrung = aufbewahrung;
+    return anfrage("bestand", { methode: "PUT", token: t, rumpf: { bestand: b, etag: g.etag } });
+  };
+
+  it("Planung: lohnunterlagenMonate und plandatenMonate gesetzt, gelöscht — der gespeicherte Stand bleibt", async () => {
+    const raum = "w9-aufb-planung";
+    await anlegen(raum);
+    const tP = await token("p1", raum);
+    const vorher = (await gespeichert(raum)).aufbewahrung;
+    for (const neu of [{ ...vorher, lohnunterlagenMonate: 12, plandatenMonate: 24 }, null, {}]) {
+      const r = await aendern(tP, neu);
+      expect(r.status, r.roh).toBe(200);
+      expect((await gespeichert(raum)).aufbewahrung, JSON.stringify(neu)).toEqual(vorher);
+    }
+  });
+
+  it("Leitung (org.edit): die Frist wird gespeichert", async () => {
+    const raum = "w9-aufb-leitung";
+    await anlegen(raum);
+    const tL = await token("l1", raum);
+    const vorher = (await gespeichert(raum)).aufbewahrung;
+    const r = await aendern(tL, { ...vorher, lohnunterlagenMonate: 120 });
+    expect(r.status, r.roh).toBe(200);
+    expect((await gespeichert(raum)).aufbewahrung).toEqual({ ...vorher, lohnunterlagenMonate: 120 });
   });
 });

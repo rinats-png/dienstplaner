@@ -103,8 +103,10 @@ export const LOHNUNTERLAGEN_AUFBEWAHRUNG = Object.freeze({ regelId: "AUFB-LOHN-0
   quelle: null, fundstelle: null, fassung: null,
   stand: `${LOHNUNTERLAGEN_RECHTSSTATUS} — Frist je Betrieb, keine Vorgabe; bis zur Bestätigung löscht kein Lauf` });
 /** Hinweis, wenn Lohnunterlagen jenseits der Plandatenfrist liegen und deshalb zurückgehalten werden. */
-const LOHN_HINWEIS = `${LOHNUNTERLAGEN_RECHTSSTATUS}: Lohnunterlagen (Lohnzeilen, exportierte Revisionen, Korrekturfassungen und `
-  + "das eingefrorene Ist exportierter Monate) haben eine eigene Aufbewahrungsfrist. Bis sie rechtlich bestätigt ist, wird daraus nichts gelöscht.";
+/* Kurz gehalten: der Bericht steht gekürzt (400 Zeichen) im Serverprotokoll. W14 I-1: nennt die Mindestfrist. */
+const LOHN_HINWEIS = `${LOHNUNTERLAGEN_RECHTSSTATUS}: Lohnunterlagen (Lohnzeilen, exportierte Revisionen, Korrekturfassungen, `
+  + `eingefrorenes Ist exportierter Monate) haben eine eigene Frist, mindestens ${PLANDATEN_MINDEST} Monate (Mindestfrist der Plandaten). `
+  + "Bis sie rechtlich bestätigt ist, wird daraus nichts gelöscht.";
 
 /** Monate (JJJJ-MM), deren Unterlagen Lohnunterlagen sind: Lohnexport bestätigt, Revision abgelegt oder Korrektur. */
 export function lohnMonate(m) {
@@ -208,7 +210,7 @@ export function aufbewahrungFehler(a) {
   for (const f of FRIST_FELDER) {
     const w = a[f];
     if (w === undefined || w === null || w === 0 || w === "") continue;
-    const n = typeof w === "number" || typeof w === "string" ? Number(w) : NaN;
+    const n = typeof w === "number" || (typeof w === "string" && /^\d+$/.test(w)) ? Number(w) : NaN;
     if (!Number.isInteger(n) || n < FRIST_GRENZEN.min || n > FRIST_GRENZEN.max)
       return `Aufbewahrung: ${f} muss eine ganze Zahl von ${FRIST_GRENZEN.min} bis ${FRIST_GRENZEN.max} Monaten sein.`;
   }
@@ -226,6 +228,8 @@ export function fristen(m) {
      gerechnet. Gelöscht wird mit ihm nie: Der Lauf überspringt einen
      Betrieb mit ungültiger Angabe und meldet ihn (aufbewahrungFehler). */
   const gueltig = (w) => {
+    /* Nur eine Zahl oder eine Ziffernfolge (W14 L-2): true, [24] oder „1e1“ sind keine Frist. */
+    if (typeof w !== "number" && !(typeof w === "string" && /^\d+$/.test(w))) return null;
     const n = Number(w);
     return Number.isInteger(n) && n >= FRIST_GRENZEN.min && n <= FRIST_GRENZEN.max ? n : null;
   };

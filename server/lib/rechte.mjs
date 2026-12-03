@@ -854,6 +854,18 @@ export function orgFelderGeaendert(altM, neuM) {
   }
   return null;
 }
+/**
+ * Aufbewahrungsfristen (W14 M-1 zu W9-Lohn 1): Plandaten-, Stammdaten-, Gründe- und Lohnunterlagenfrist setzt nur org.edit.
+ * Ohne org.edit kommt `aufbewahrung` immer aus dem gespeicherten Stand — gesetzt, verändert oder gelöscht: wirkungslos.
+ * Gilt für jeden Weg über zusammenfuehren (PUT voll, Teilweg, Import).
+ * @param {any} altM gespeicherter Betrieb @param {any} neuM übermittelter Betrieb
+ */
+export function aufbewahrungAusGespeichert(altM, neuM) {
+  if (!istObjekt(neuM)) return neuM;
+  const aus = { ...neuM };
+  if (istObjekt(altM) && hat(altM, "aufbewahrung")) aus.aufbewahrung = altM.aufbewahrung; else delete aus.aufbewahrung;
+  return aus;
+}
 /** @param {any} altM @param {any} neuM @returns {any} */
 export function orgFelderAusGespeichert(altM, neuM) {
   if (!neuM || typeof neuM !== "object") return neuM;
@@ -1833,6 +1845,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const orgGrund = orgFelderGeaendert(ort.betrieb, geschickt);
       if (orgGrund) return { verweigert: orgGrund };
       geschickt = orgFelderAusGespeichert(ort.betrieb, geschickt);
+      /* W14 M-1: Aufbewahrungsfristen nur mit org.edit (aufbewahrungAusGespeichert). */
+      geschickt = aufbewahrungAusGespeichert(ort.betrieb, geschickt);
     }
 
     /* Bedarf je Einheit (E-15): wie die Mindestbesetzung nur mit org.edit oder pattern.edit. Fehlt das Feld oder ist es
