@@ -1602,18 +1602,22 @@ export async function hilfeFrage(frage) {
 }
 
 /** Was steht zur Verfügung? Push braucht einen Schlüssel, Mail einen Dienst. */
+/* Befund W1-L2 (2026-12-03): mit Sitzung — der Server beantwortet /zustellung/schluessel nur angemeldet (401 sonst). */
 export async function zustellwerte() {
   try {
-    const a = await fetch("/zustellung/schluessel");
-    if (!a.ok) return { vapid: null, mail: false };
+    const a = await fetch("/zustellung/schluessel", { headers: kopf() });
+    if (!a.ok) return { vapid: null, mail: false, mailbestaetigung: false };
     return await a.json();
-  } catch { return { vapid: null, mail: false }; }
+  } catch { return { vapid: null, mail: false, mailbestaetigung: false }; }
 }
 
 /* E-9: Bestätigung der eigenen E-Mail-Adresse (Server: lib/mailbestaetigung.mjs).
-   Ohne Schalter antwortet der Server 404 — dann zeigt die Oberfläche nichts. */
+   Ohne Schalter antwortet der Server 404 — dann zeigt die Oberfläche nichts.
+   Befund W1-L2 (2026-12-03): Gefragt wird nur, wenn /zustellung/schluessel „mailbestaetigung: true“ meldet; ein 404
+   stünde sonst in jeder Sitzung als Konsolenfehler (der Browser meldet ihn, gleich wie das Skript ihn behandelt). */
 /** @returns {Promise<{modus: string, adresse: boolean, bestaetigt: boolean, ausstehend: boolean}|null>} */
 export async function mailBestaetigungStand() {
+  if ((await zustellwerte()).mailbestaetigung !== true) return null;
   try {
     const a = await fetch("/zustellung/mailbestaetigung", { headers: kopf() });
     if (!a.ok) return null;

@@ -3,9 +3,10 @@ import { randomBytes } from "node:crypto";
 import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { ablageSchluessel } from "../lib/codes.mjs";
 import { kontoSchreiben } from "../lib/konten.mjs";
-import { testbetriebAnlegen, selbststartVermerken } from "../lib/provisionierung.mjs";
+import { testbetriebAnlegen, selbststartVermerken, selbststartPersonen } from "../lib/provisionierung.mjs";
 import { TESTTAGE } from "../lib/aufraeumen.mjs";
-import { erstleitungVermerk } from "../lib/erstleitung.mjs";
+import { erstleitungMarkeSchluessel } from "../lib/erstleitung.mjs";
+import { ersteinrichtungAbschliessen } from "../lib/widerrufbuch.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 
 /* ==========================================================================
@@ -126,30 +127,46 @@ export default async (req) => {
        damit verloren.
 
        Kennung, leerer Betrieb, Kollisionsprüfung und die dreißig Tage
-       kommen aus dem gemeinsamen Kern. Ohne `personenBauen` bleibt der
-       Betrieb leer — wie bisher. */
+       kommen aus dem gemeinsamen Kern.
+
+       Befund W1-L1 (Live-Prüfung 2026-12-03): Je Zugang entsteht eine Person
+       mit fester Rollenbezeichnung, im selben Schreibvorgang wie der Betrieb
+       (provisionierung.mjs, selbststartPersonen). Vorher blieb der Betrieb
+       leer, nur der Leitungscode war ein Erstanmeldecode, und die übrigen
+       Codes öffneten in der Oberfläche nichts. Kein Code legt mehr bei der
+       Anmeldung eine Person an (E-D1 bleibt gewahrt): Alle Personen schreibt
+       der Server hier, bevor es einen Code gibt. */
     const erstellt = await testbetriebAnlegen(store(), {
       name, branche: br, email, land: bl, durch: "Selbststart",
+      personenBauen: (m) => selbststartPersonen(m.einheiten[0].id, alle),
     });
     if (!erstellt.ok)
       return antwort({ fehler: "Bitte noch einmal versuchen." }, 409);
-    const { raum, laeuftAb, angelegt, mandantId } = erstellt;
+    const { raum, laeuftAb, angelegt, mandantId, personen } = erstellt;
+    if (personen.length !== alle.length) throw new Error("Selbststart: Personen unvollständig");
+
+    /* E-D2 (erstleitung.mjs): Die Erstanmeldung dieses Betriebs ist mit der Leitungsperson festgelegt — eine eigene,
+       einmal anlegbare Marke außerhalb des Bestands, dann das Widerrufbuch. Ohne Marke ist der Betrieb durch seine
+       Personen eingerichtet; die Marke hält das auch dann fest, wenn die Personen später fehlen. Scheitert die Marke,
+       entstehen keine Codes (500). Scheitert nur das Buch: Nachtrag offen, eingesammelt beim nächsten Mal. */
+    await store().setJSONWennNeu(erstleitungMarkeSchluessel(raum, mandantId),
+      { personId: personen[0].id, am: angelegt });
+    try { await ersteinrichtungAbschliessen(store(), raum, mandantId, personen[0].id); } catch { /* Nachtrag offen */ }
 
     /* Zugänge erzeugen */
     const alphabet = "ACDEFGHJKLMNPQRTUVWXY34679";
     const block = () => Array.from(randomBytes(4))
       .map((x) => alphabet[x % alphabet.length]).join("");
     const zugaenge = [];
-    for (const rolle of alle) {
+    for (const [i, rolle] of alle.entries()) {
       const code = `${block()}-${block()}-${block()}`;
+      /* Befund W1-L1: jeder Code an seine eigene Person (gleiche Position wie in `alle`), im eigenen Betrieb. Kein
+         Erstanmeldevermerk mehr — der Leitungscode ist ein gewöhnlicher, personengebundener Code. */
       await kontoSchreiben(store(), ablageSchluessel(code), {
         name: String(name).trim(), bestand: raum, rolle,
-        person: null, betrieb: 0, mandantId, demo: false, gruppe: null, hinweis: null,
+        person: personen[i].id, betrieb: 0, mandantId, demo: false, gruppe: null, hinweis: null,
         selbstAngelegt: true, laeuftAb,
         angelegt,
-        /* A-3 (lib/erstleitung.mjs): Der Leitungscode des eben angelegten, leeren Betriebs ist sein Erstanmeldecode —
-           er allein legt bei der ersten Anmeldung die Leitungsperson an. Die übrigen Codes legen nie eine Person an. */
-        ...(rolle === "leitung" ? { erstleitung: erstleitungVermerk(mandantId) } : {}),
       });
       zugaenge.push({ rolle, code });
     }

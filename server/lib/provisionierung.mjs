@@ -241,6 +241,56 @@ export function leitungsperson(profil, einheitId) {
 }
 
 /* --------------------------------------------------------------------------
+   PERSONEN HINTER DEN SELBSTSTART-CODES (Befund W1-L1, Live-Prüfung 2026-12-03)
+
+   Der öffentliche Selbststart (funktionen/starten.mjs) gibt Codes für Leitung,
+   Planung und auf Wunsch Schichtverantwortung, Beschäftigte, Betriebsrat aus.
+   Bis 2026-12 trug nur der Leitungscode eine Person (als Erstanmeldecode,
+   erstleitung.mjs); die übrigen öffneten in der Oberfläche nichts („Ihr Zugang
+   ist keiner Person zugeordnet“). Jetzt entsteht je Code eine Person — im
+   selben Schreibvorgang wie der Betrieb, wie die Leitungsperson des
+   Accountwegs oben.
+
+   Datenschutz: keine erfundenen Klarnamen. Nachname ist eine feste
+   Bezeichnung der Rolle („… (bitte umbenennen)“), Vorname und E-Mail bleiben
+   leer; die Kontaktadresse des Betriebs wird nie übernommen. Die Leitung
+   benennt die Personen unter „Personal“ um oder ersetzt sie. Platzhalter
+   stehen nicht im Schichtdienst, damit kein Plan sie verplant.
+   -------------------------------------------------------------------------- */
+
+/** Feste Bezeichnung je Rolle — der Leitung ohne Zusatz, wie die Erstanmeldung (erstleitung.mjs, BEZEICHNUNG). */
+export const SELBSTSTART_BEZEICHNUNG = Object.freeze({
+  leitung: "Organisationsleitung",
+  planer: "Planung (bitte umbenennen)",
+  subplaner: "Schichtverantwortung (bitte umbenennen)",
+  mitarbeiter: "Beschäftigte (bitte umbenennen)",
+  betriebsrat: "Betriebsrat (bitte umbenennen)",
+});
+
+/**
+ * Je Rolle eine Person für den neuen Betrieb, in der Reihenfolge der Rollen. Unbekannte Rollen: keine Person.
+ * Bereich: Leitung, Planung und Betriebsrat „ALLE“ (wie die Oberfläche sie vergibt), Schichtverantwortung und
+ * Beschäftigte die einzige Einheit (rechte.mjs, eigeneEinheit: „ALLE“ zählt dort nicht als Bereich).
+ * @param {string} einheitId
+ * @param {string[]} rollen
+ */
+export function selbststartPersonen(einheitId, rollen) {
+  const vergeben = new Set();
+  return rollen.filter((r) => Object.prototype.hasOwnProperty.call(SELBSTSTART_BEZEICHNUNG, r)).map((rolle) => {
+    /* Ohne `einfuehrung`: wie die Person der bisherigen Erstanmeldung (erstleitung.mjs, erstleitungPerson) — die
+       Oberfläche öffnet sonst bei jeder Rolle den Einführungsassistenten der Leitung über der Anwendung. */
+    const p = leitungsperson({ vorname: "", nachname: SELBSTSTART_BEZEICHNUNG[rolle] }, einheitId);
+    delete p.einfuehrung;
+    /* Doppelte Kennungen sind bei 28 Bit Zufall unwahrscheinlich — ausgeschlossen werden sie trotzdem. */
+    while (vergeben.has(p.id)) p.id = neuePersonId();
+    vergeben.add(p.id);
+    const funktion = rolle === "leitung" ? p.funktion : SELBSTSTART_BEZEICHNUNG[rolle];
+    const bereich = rolle === "subplaner" || rolle === "mitarbeiter" ? einheitId : "ALLE";
+    return { ...p, funktion, rolle, bereich };
+  });
+}
+
+/* --------------------------------------------------------------------------
    EINE REIHE JE ACCOUNT
 
    Achte Aufrufe für denselben Menschen dürfen nicht acht Betriebe ergeben.
