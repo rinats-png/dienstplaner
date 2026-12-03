@@ -1001,17 +1001,33 @@ export function platzhalterEntfernen(mandant, platzhalter) {
   return aus;
 }
 
-/** Felder, die im vollen Schreibumfang nur wachsen (anhängen): Übergaben (E-11), Dienstbuch, Bestätigungsprotokoll (WP-10 d.1),
-    Planänderungen und Protokoll (Revisionsspur), Notrufe. Geprüft und bewusst nicht hier (Planung und Leitung ändern und
-    entfernen dort Einträge, ein fehlendes Feld ist wie bisher eine leere Liste): anfragen, nachrichten, einspruenge,
-    wuensche, notizen, abweichungen. */
-export const WACHSENDE_FELDER = Object.freeze(["uebergaben", "dienstbuch", "bestaetigungen", "aenderungen", "protokoll", "notrufe"]);
-/** H-2: Fehlt ein wachsendes Feld in der Übermittlung, kommt es aus dem gespeicherten Stand. */
-export function wachsendeFelderAusGespeichert(altM, neuM) {
-  if (!altM || !neuM || typeof neuM !== "object") return neuM;
-  let aus = neuM;
-  for (const f of WACHSENDE_FELDER)
-    if (hat(altM, f) && !hat(neuM, f)) aus = { ...aus, [f]: altM[f] };
+/* --------------------------------------------------------------------------
+   FEHLEND HEISST NICHT LEER (H-2, Review W10 zu E-11; W13: generisch für den Vollweg)
+
+   Bis hierher übernahm der volle PUT (Planung, Leitung, Kundenrolle; ebenso Teilweg und Import, dieselbe Kette) den
+   Betrieb im Ganzen: Ein sichtbares Feld, das in der Übermittlung ganz fehlte, war danach gelöscht — `abweichungen`,
+   `uebergaben`, `dienstbuch`, `bestaetigungen` und jedes andere. Jetzt gilt für JEDES gespeicherte Feld des Betriebs:
+   fehlt es, bleibt der gespeicherte Stand. Löschen geht nur ausdrücklich (leerer Wert, wo das Feld ihn erlaubt) oder
+   über die eigenen Wege. Kein Client lässt heute ein Feld weg, um es zu löschen (geprüft: src/, auch teilkonflikt.js
+   aufloesen — dort fehlt ein Kernfeld nur, wenn es auch im gespeicherten Stand fehlt).
+
+   Ausnahmen (begründet):
+   - Löschlauf (optionen.loeschlauf, POST /api/loeschlauf): entfernt nach Frist, die Regel greift dort nicht.
+   - Anonymisierung und Datenschutzlauf: eigene Serverwege (datenschutzlauf.mjs, aufbewahrung.mjs), nicht über diese Kette.
+   - Wiederherstellen: eigener Weg (sicherungen.mjs betriebWiederherstellen), nicht über diese Kette.
+
+   Die Felder, die nur wachsen, behalten zusätzlich ihre strengere Regel (WACHSENDE_FELDER): Übergaben (E-11,
+   uebergabenVoll), Bestätigungsprotokoll (bestaetigungenZusammen), Planänderungen und Protokoll (nur vom Server).
+   -------------------------------------------------------------------------- */
+export const WACHSENDE_FELDER = Object.freeze(["uebergaben", "dienstbuch", "bestaetigungen", "aenderungen", "protokoll"]);
+/** Jedes gespeicherte Feld, das in der Übermittlung ganz fehlt, kommt aus dem gespeicherten Stand — in der gespeicherten
+    Reihenfolge der Felder (wie vollRueckfuellen: eine bloß andere Reihenfolge wäre für die Monatsscherben eine Änderung). */
+export function fehlendeFelderAusGespeichert(altM, neuM) {
+  if (!altM || typeof altM !== "object" || !neuM || typeof neuM !== "object" || Array.isArray(neuM)) return neuM;
+  if (Object.keys(altM).every((f) => hat(neuM, f))) return neuM;
+  const aus = {};
+  for (const [f, v] of Object.entries(altM)) aus[f] = hat(neuM, f) ? neuM[f] : v;
+  for (const [f, v] of Object.entries(neuM)) if (!hat(aus, f)) aus[f] = v;
   return aus;
 }
 
@@ -1666,6 +1682,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = Object.prototype.hasOwnProperty.call(ort.betrieb, "krankmeldungen")
         ? { ...ohneFaelle, krankmeldungen: ort.betrieb.krankmeldungen } : ohneFaelle;
     }
+    /* H-2 (Review W10 zu E-11, W13): Im vollen Schreibumfang heißt ein ganz fehlendes Feld des Betriebs „unverändert“, nicht
+       „leer“ — vor jeder Prüfung, damit alle Prüfungen den gespeicherten Wert sehen. Ausnahmen bei fehlendeFelderAusGespeichert. */
+    if (umfang === SCHREIBEN_VOLL && optionen.loeschlauf !== true) geschickt = fehlendeFelderAusGespeichert(ort.betrieb, geschickt);
     /* Schichtverantwortung: Kennungen von Einträgen, die ihre Sicht nicht zeigt, gelten als unbekannt — vor jedem
        kennungsabhängigen Schritt (auch mitteilungenVorfiltern). Siehe schichtVerborgenAlsUnbekannt. */
     let svPlatzhalter = null, svSicht = null;
@@ -1705,9 +1724,6 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     /* Planung und Leitung: verborgene Felder aus dem gespeicherten Stand. */
     if (umfang === SCHREIBEN_VOLL) {
       geschickt = vollRueckfuellen(ort.betrieb, geschickt, sitzung);
-      /* H-2 (Review W10 zu E-11): Ein Feld, das nur wächst, fehlt in der Übermittlung — dann gilt der gespeicherte Stand
-         (fehlend heißt nicht leer). Ausgenommen der Löschlauf, der Einträge nach Frist entfernt. */
-      if (optionen.loeschlauf !== true) geschickt = wachsendeFelderAusGespeichert(ort.betrieb, geschickt);
       /* Monatsabschluss (WP-16): abgeschlossen und wiedergeöffnet wird nur über POST /api/monatsabschluss —
          mitgeschickt ist er wirkungslos (auch eine veraltete Kopie überschreibt ihn nicht). */
       geschickt = abschlussAusGespeichert(ort.betrieb, geschickt);
@@ -1891,7 +1907,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     geschickt = krankmeldungMitteilungen(ort.betrieb, geschickt, sitzung.person);
     /* … und die an die Leitung zu bewusst bestätigten Rechtsverstößen (WP-10 d.4). */
     geschickt = bestaetigungMitteilungen(ort.betrieb, geschickt, sitzung.person);
-    const rw = rollenwechselErlaubt(gespeichert, uebermittelt, sitzung);
+    /* H-2: dieselbe Regel für die Rollenprüfung — fehlen die Personen ganz, gelten die gespeicherten (kein Wechsel). */
+    const rw = rollenwechselErlaubt(gespeichert, umfang === SCHREIBEN_VOLL && optionen.loeschlauf !== true
+      ? { ...uebermittelt, mandanten: uebermittelt.mandanten.map((x) => (x && x.id === ort.betrieb.id ? fehlendeFelderAusGespeichert(ort.betrieb, x) : x)) }
+      : uebermittelt, sitzung);
     if (!rw.ok) return { verweigert: rw.grund };
 
     /* Verlorenes ergänzen wie bisher — dann den einen Betrieb an seine

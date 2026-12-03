@@ -301,21 +301,52 @@ describe("E-11: Übergaben unveränderlich", () => {
     expect(w.verweigert).toBeFalsy();
     expect(w.bestand.mandanten[0].uebergaben).toEqual(jetzt.mandanten[0].uebergaben);
   });
-  it("H-2 (W10): ein voller PUT ohne die Felder, die nur wachsen, löscht nichts — es gilt der gespeicherte Stand", () => {
+  /* H-2 (W10, W13): fehlend heißt nicht leer — für JEDES Feld des Betriebs im Vollweg. */
+  const vollerBetrieb = () => {
     const g = bestand();
     const m0 = g.mandanten[0];
+    m0.abweichungen = { [`a1|${D}`]: "F", [`b1|${D}`]: "S" };
     m0.bestaetigungen = [{ id: "b1", personId: "a1", datum: D, dienstId: "F", aktion: "einteilen", stufe: "achtung", befunde: [], gelesen: false }];
     m0.notrufe = [{ id: "nr1", datum: D, text: "x" }];
     m0.protokoll = [{ id: "p1", zeit: "z", text: "x" }];
-    const FELDER = ["uebergaben", "dienstbuch", "bestaetigungen", "aenderungen", "protokoll", "notrufe"];
-    for (const s of [PL, LT, KD]) for (const f of FELDER) {
-      const r = schreibe(s, (mm) => { delete mm[f]; }, JSON.parse(JSON.stringify(g)));
-      expect(r.e.verweigert, `${s.rolle} ${f}`).toBeFalsy();
-      expect(r.m[f], `${s.rolle} ${f}`).toEqual(g.mandanten[0][f]);
+    m0.aenderungen = [{ id: "c1", text: "x" }];
+    m0.nachrichten = [{ id: "n1", text: "x", an: "a1" }];
+    m0.anfragen = [{ id: "an1", typ: "urlaub", personId: "a1", status: "offen", von: D, bis: D }];
+    m0.notizen = { [`tag|${D}`]: [{ id: "t1", text: "x", einheitId: null }] };
+    m0.wuensche = [{ id: "w1", personId: "a1", datum: D }];
+    return g;
+  };
+  it("H-2 (W10, W13): voller PUT ohne ein Feld — je Feld und Rolle bleibt der gespeicherte Stand (auch alle zugleich)", () => {
+    const g = vollerBetrieb();
+    for (const s of [PL, LT, KD]) {
+      const felder = Object.keys(bestandFuerRolle(g, s).mandanten[0]).filter((f) => f !== "id");
+      expect(felder).toEqual(expect.arrayContaining(["abweichungen", "uebergaben", "dienstbuch", "bestaetigungen", "anfragen", "nachrichten", "dienstarten", "einheiten"]));
+      for (const f of felder) {
+        const r = schreibe(s, (mm) => { delete mm[f]; }, JSON.parse(JSON.stringify(g)));
+        expect(r.e.verweigert, `${s.rolle} ${f}`).toBeFalsy();
+        expect(r.m[f], `${s.rolle} ${f}`).toEqual(g.mandanten[0][f]);
+        expect(Object.keys(r.m), `${s.rolle} ${f}: Reihenfolge der Felder`).toEqual(Object.keys(schreibe(s, () => {}, JSON.parse(JSON.stringify(g))).m));
+      }
+      const alle = schreibe(s, (mm) => { for (const f of felder) if (f !== "personen") delete mm[f]; }, JSON.parse(JSON.stringify(g)));
+      expect(alle.e.verweigert, s.rolle).toBeFalsy();
+      for (const f of felder) expect(alle.m[f], `${s.rolle} alle: ${f}`).toEqual(g.mandanten[0][f]);
     }
-    /* alle zugleich (Repro W10: delete uebergaben und dienstbuch) */
-    const alle = schreibe(PL, (mm) => { for (const f of FELDER) delete mm[f]; }, JSON.parse(JSON.stringify(g)));
-    for (const f of FELDER) expect(alle.m[f], f).toEqual(g.mandanten[0][f]);
+  });
+  it("H-2: ausdrückliches Leeren wirkt weiter, wo es erlaubt ist; die wachsenden Felder bleiben streng", () => {
+    const g = vollerBetrieb();
+    const ab = schreibe(PL, (mm) => { mm.abweichungen = {}; }, JSON.parse(JSON.stringify(g)));
+    expect(ab.e.verweigert).toBeFalsy();
+    expect(ab.m.abweichungen).toEqual({});
+    const an = schreibe(PL, (mm) => { mm.anfragen = []; mm.nachrichten = []; mm.wuensche = []; }, JSON.parse(JSON.stringify(g)));
+    expect(an.e.verweigert).toBeFalsy();
+    expect([an.m.anfragen, an.m.nachrichten, an.m.wuensche]).toEqual([[], [], []]);
+    expect(schreibe(PL, (mm) => { mm.uebergaben = []; }, JSON.parse(JSON.stringify(g))).e.verweigert).toMatch(/unveränderlich/);
+    /* Löschlauf: die Regel greift nicht (er entfernt nach Frist). */
+    const gelesen = JSON.parse(JSON.stringify(bestandFuerRolle(g, LT)));
+    delete gelesen.mandanten[0].wuensche;
+    const l = zusammenfuehren(JSON.parse(JSON.stringify(g)), gelesen, LT, { loeschlauf: true });
+    expect(l.verweigert).toBeFalsy();
+    expect(l.mandanten[0].wuensche).toBeUndefined();
   });
   it("L-15 (W10): ohne Person in der Sitzung zeichnet die Rolle — nie `von` des Absenders, nie die Autorin der Übergabe", () => {
     const g = bestand(); finde(g.mandanten[0].uebergaben, "u-B").von = "Autorin A";
