@@ -231,6 +231,7 @@ button.uv-zelle{cursor:pointer;}
 .uv-za-achse .skala{position:relative; height:18px; font-size:11.5px; color:var(--st-dim); font-variant-numeric:tabular-nums;}
 .uv-za-achse .skala span{position:absolute; top:0; transform:translateX(-50%);}
 .uv-za-achse .skala span:first-child{transform:none;} .uv-za-achse .skala span:last-child{transform:translateX(-100%);}
+.uv-za-tag .datum, .uv-za-achse > span:first-child{position:sticky; left:0; z-index:2; background:var(--st-kachel);}
 .uv-za-tag .datum small{display:block; font-size:12px; color:var(--st-dim);}
 .uv-za-tag .datum b{display:block; font-size:19px; font-weight:600; font-variant-numeric:tabular-nums;}
 .uv-za-tag .spur{position:relative; border-radius:var(--v4-r-gross); background:var(--st-still);}
@@ -239,7 +240,7 @@ button.uv-zelle{cursor:pointer;}
 .uv-za-band{position:absolute; height:40px; margin-top:2px; border:0; border-radius:var(--v4-r-mittel); padding:0 10px;
   background:color-mix(in srgb, var(--f) 18%, var(--st-kachel)); font-family:inherit; font-size:12.5px; font-weight:600;
   text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer;}
-.uv-za-band.weiter{background:color-mix(in srgb, var(--f) 9%, var(--st-kachel));}
+.uv-za-band.weiter{background:color-mix(in srgb, var(--f) 12%, var(--st-kachel)); border:1px dashed color-mix(in srgb, var(--f) 60%, transparent);}
 .uv-za-band.rot{background:var(--uv-rot-h); color:var(--uv-rot) !important; box-shadow:inset 0 0 0 1.5px var(--uv-rot);}
 .uv-za-band.warn{box-shadow:inset 0 0 0 1.5px var(--uv-warn);}
 .uv-za-jetzt{position:absolute; top:-4px; bottom:-4px; width:2px; margin-left:-1px; background:var(--uv-rot); pointer-events:none;}

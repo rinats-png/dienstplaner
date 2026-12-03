@@ -22,7 +22,7 @@ import * as PUF from "./stempelpuffer.js";
 import { mitEinmaligerAngabe } from "./module/ausnahmeweg.js";
 import { teilwegStart } from "./app/teilkonflikt.js";
 import { schichtmodellPflegeSetzen } from "./lib/schichtmodell-schalter.js";
-import { RUHEZEIT_UNGUELTIG_CODE } from "./regelwerk.js";
+import { RUHEZEIT_UNGUELTIG_CODE, REGEL_SPERRE_CODE } from "./regelwerk.js";
 import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen, stichtagGueltig, schichtfolgeServerSetzen, schichtfolgeServerAktiv } from "../server/lib/fachpruefung.mjs";
 import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig as teilRuhig } from "./app/teilweg-steuerung.js";
 
@@ -1035,6 +1035,9 @@ function fehlerart(e, status) {
      sondern ein veralteter Bestand. Der Rat ist „neu laden", nicht „Rolle prüfen". */
   if (status === 403 && e && e.code === "STEMPEL_UNVERAENDERLICH") return "stempelStand";
   if (status === 403 && e && istSchichtmodellCode(e.code)) return "schichtmodell";
+  /* Befund 5 (W1-Livelauf 2026-12-03): Eine sperrende Regel (Ruhezeit, Schutz …) ist kein Rollenproblem. Erkannt nur am
+     Code; ohne ihn (älterer Server) bleibt es „keinRecht“ mit Begründung. */
+  if (status === 403 && e && e.code === REGEL_SPERRE_CODE) return "regel";
   if (status === 403) return "keinRecht";
   if (status === 413) return "zuGross";
   /* P2-12 (Folgepunkt (1) Review #344): Ein Eintrag mit einem Kalendertag, den es nicht gibt (2026-02-30) — keine
@@ -1472,6 +1475,9 @@ async function schreibenAusfuehren(beimSchliessen) {
       : art === "schichtmodell"
         ? { art, text: String(e.text || e.grund || e.message), status, zeit: new Date().toISOString(),
           feld: typeof e.feld === "string" ? e.feld : null, bereich: "Schichtmodelle" }
+      /* Befund 5: Regelsperre — der Grund des Servers ist der Text der Leiste (speicherlage.jsx „regel“). */
+      : art === "regel"
+        ? { art, text: String(e.grund || e.message), status, zeit: new Date().toISOString() }
       /* WP-22 (Review B zu #631): Einstellung Ruhezeit abgewiesen (422 RUHEZEIT_EINSTELLUNG_UNGUELTIG). Die Leiste
          (speicherlage.jsx, V4-3b-Schnitt eingefroren) kennt die Lage noch nicht und zeigt die allgemeine; der
          verständliche Grund des Servers steht als „Begründung“ darunter (nie der Code). Eigene Leiste: offener Punkt. */
@@ -2083,6 +2089,17 @@ export async function einladungAusstellen(personId, bestaetigung) {
   const d = await a.json().catch(() => ({}));
   /* B1: 403 mit `bestaetigung` heißt „frische Bestätigung nötig" — die Ansicht fragt danach. */
   if (!a.ok) throw Object.assign(new Error(d.fehler || "Die Einladung konnte nicht ausgestellt werden."),
+    { status: a.status, bestaetigung: d.bestaetigung || null });
+  return d;
+}
+
+/* E-16: Ersteinrichtungscode für den zweiten Faktor am Konto einer Person des Betriebs (nie für sich selbst; der
+   Server entscheidet). Frische Bestätigung wie beim Einladen (B1). Der Code erscheint nur in dieser Antwort. */
+export async function faktorcodeAusstellen(personId, bestaetigung) {
+  const a = await fetch("/api/einladung/faktorcode", { method: "POST", headers: kopf(), body: JSON.stringify({ personId,
+    ...(bestaetigung ? { bestaetigung } : {}) }) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) throw Object.assign(new Error(d.fehler || "Der Code konnte nicht ausgestellt werden."),
     { status: a.status, bestaetigung: d.bestaetigung || null });
   return d;
 }

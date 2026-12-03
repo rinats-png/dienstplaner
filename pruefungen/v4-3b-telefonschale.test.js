@@ -244,7 +244,9 @@ const NACHTRAG_W8_MEHR = [
  *  allein mit Stempeln; „Mein Plan“ (44) beginnt mit „Woche“, Filterpillen als Klasse m-filter (−1 Inline-Stil);
  *  „Anliegen“ (45) „Frei beantragen“ dunkel (m-tinte), „Krank melden“ neutral (m-neutral). Aussehen in start-stil.js (nur
  *  Tokens). Kein Radius geändert. Die Paare (fixtures/telefon-w3-abnahme.json, [neu, alt]) werden als Erstes, vor der
- *  Radiustabelle, wörtlich zurückgenommen (jedes genau einmal). Prüfung des Inhalts: pruefungen/startseite.test.js. */
+ *  Radiustabelle, wörtlich zurückgenommen (jedes genau einmal). Prüfung des Inhalts: pruefungen/startseite.test.js.
+ *  Design-Abgleich nach Kennzahl (W3, 2026-12-03): die ersten zwei Paare — Import von heldOrt und die Zeile unter der
+ *  Uhrzeit der Dienstkarte (Bereich, Zeit bis Dienstbeginn); je eine Zeile ersetzt, kein Stil (w3-abgleich.test.js). */
 const NACHTRAG_W3_ABNAHME = JSON.parse(lies("pruefungen/fixtures/telefon-w3-abnahme.json"));
 
 /** Bewusste Abweichung (W9-B2, 2026-12-03, Auftrag des Koordinators): „Mehr → Kalender abonnieren“ öffnet das Abo-Blatt

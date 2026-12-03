@@ -1,12 +1,14 @@
 # CENTRIC – Arbeitsstand
 
-Stand: 2026-12-03 09:10 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
+Stand: 2026-12-03 12:17 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Versionen
-- Entwicklung: `acc45/steuerung-archiv` @ `1350351a`
-- App live: `centric-dp:5b590d9` (Image-ID `sha256:e9c6c88e14e5…`), healthy, umgestellt 2026-12-03 09:17 UTC. Neu: Säulendiagramme und uv-Warn-/Rotfarben repariert (W8), 33 Belastbarkeit, 30/31 angeglichen (W8), 27/32/35 (W4), Telefon 43–45 + I-1/I-2 (W3), /gesund 503 bei nicht schreibbarem Zustand (W2), P18-1 bis P18-3b dunkel (ENTWURFSMODELL_AN=false; Reviews W6b ohne Restbefund). SMTP live (seit 08:12 UTC); alle Mailabläufe im isolierten Probecontainer Ende zu Ende grün (Registrierung, Rücksetzen, Mailbestätigung, Benachrichtigung). Öffentliche Registrierung weiter AUS (wartet auf Erneuerung der Betreiberzugänge). Kennzahlen 10:17: Funktionen 65,0 %, Design 74,2 % (mit Abnahme), gesamt 67,5 %. P18-4 wegen H-1 (Fachprüfung umgangen) nicht integriert, Fix 01e07d25 in Nachprüfung.
+- Entwicklung: `acc45/steuerung-archiv` @ `45a85ee0` plus Verdrahtung e9. Integriert, noch nicht live: E-13 (Mitteilungen und Bestätigungsaufgabe), E-15 Schritte 1–3 (mit Review-Fixes), E-9/M-6 (Wirkungsbeginn je Betrieb), E-1/E-4 Wachbuch, E-16/E-7 Serverfixes, Art.-17-Pseudonymisierung mit H-1/L-12-Fix, Barrierefreiheit AB-2/AB-3, W9-B5/B6, P18-10a Lesesicht mit Marke (dunkel). Offene Vormonate ändern Plan- und Kontostunden bei geteilten Diensten (gewollte Korrektur, abgeschlossene Monate eingefroren; nach Integration von D-1).
+- App live: `centric-dp:4f73ac9` (`sha256:60bc75076e68…`), healthy seit 2026-12-03 11:41 MEZ. Neu: Kalenderfix W9-B1 (live geprüft durch W1: Datei und Feed, Winter-/Sommerzeit, Mitternacht, Jahreswechsel, fremde Gerätezone), E-2-Serversperre (nur manuelle Entfernung; gesetzlicher Löschlauf unberührt), E-12, Suche AB-1. Kennzahlen 12:03: Funktionen 73,6 %, Design 81,6 %, gesamt 75,8 %. Vorher: `5b590d9`.
 - Website live: Release `20261203T080556600104308Z-3279282`, Quellstand unverändert seit 7fdcb2d, 26/26 öffentlich byte-gleich (geprüft 08:44 UTC)
-- Rückweg App: `centric-dp:0ed91cc` (davor `7fdcb2d`, `1688493`), Anker `*.vor-<ST>` im App-Verzeichnis (`~/letzte-umstellung.txt`)
+- Rückweg App: `centric-dp:5b590d9` (`sha256:e9c6c88e14e5…`; davor `0ed91cc`), Anker `*.vor-<ST>` im App-Verzeichnis (`~/letzte-umstellung.txt`)
+- E-9-Vorprüfung auf Sicherungskopie (Snapshot 03.12. 10:41 UTC, Wegwerfverzeichnis gelöscht): 5 Räume, 7 Betriebe, frühester zulässiger Stichtag 2027-02-01 (Januar 2027 in Prüfbetrieb A freigegeben), 0 Personen mit Änderung an geschützten Tagen, D-1: 0 betroffene Altabschlüsse.
+- Zugangserneuerung (E-8): verwaistes Skript aus alter Termius-Sitzung beendet (wartete nur auf Eingabe, keine Zugangsdatei geändert). Durchführung mit Betreiber-Mitwirkung offen; vorübergehender Ursprungsschlüssel noch in der .env.
 - Rückweg Website: `website-zurueck.sh 20261203T071640980677226Z-3259029` mit `WEB_DIR_HOST=/opt/proxy/sites/centric-website-a`
 - Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 08:05 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
 - Bau: Docker auf dem Lenovo für `p15` gesperrt (keine Gruppe `docker`); Images werden auf dem VPS aus dem gepushten Commit gebaut.

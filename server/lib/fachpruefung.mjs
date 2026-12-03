@@ -174,8 +174,9 @@ export function teilzeitDienst(m, p, datum, plan) {
    Ist sie an, gilt für jede Person und jeden Tag das zugeordnete Modell
    (schichtmodell-kern.mjs, anzuwendendesModell):
      Betriebsmodell (auch implizit: keine Zuordnung) → Schichtfolge der Einheit wie bisher
-     eigenes Modell → Zyklustag ab „Gültig ab“ mit Versatz (Kalendertage), Teilzeit über
-                      die Zyklustage des Modells (teilzeitModell)
+     eigenes Modell → Zyklustag ab „Gültig ab“ mit Versatz (Kalendertage); Teilzeit nur als
+                      feste Wochentage — eine Quote gilt nicht zusätzlich, das Modell IST die
+                      Teilzeit (P2-28 Variante B, E-9; teilzeitModell)
      „keine“ (Lücke, Q5) → kein Dienst aus einem Modell, nie still das Betriebsmodell
      mehrdeutig → „uneindeutig“: kein Dienst, nie still ein Modell gewählt (Klärung)
      ungültig → kein Dienst (Klärung)
@@ -219,20 +220,74 @@ export function stichtagGueltig(s) {
   const t = new Date(Date.UTC(y, m - 1, d));
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
-let stichtagQuelle = () => null;
-/** Quelle des Stichtags setzen: eine Funktion (bei jedem Aufruf gelesen) oder ein Wert; ungültig = kein Stichtag. */
+let stichtagQuelle = (/** @type {any} */ _m) => null;
+/**
+ * Quelle des Stichtags setzen: eine Funktion (bei jedem Aufruf gelesen, sie bekommt den Betrieb — E-9: der Server
+ * rechnet den Wirkungsbeginn je Betrieb, schichtmodell-wirkung.mjs) oder ein Wert; ungültig = kein Stichtag.
+ * M-6 (je Betrieb fail-closed): `false` von der Quelle heißt „für diesen Betrieb keine Wirkung“ (gesperrt); ebenso
+ * eine werfende Quelle und ein Wert, der weder null noch ein Kalendertag ist. Nur null/undefined heißt „keine Grenze“.
+ */
 export function schichtmodellStichtagSetzen(quelle) {
   stichtagQuelle = typeof quelle === "function" ? quelle : (() => quelle);
 }
-/** Der Stichtag (JJJJ-MM-TT) oder null; eine werfende Quelle oder ein ungültiger Wert gilt als null. */
-export function schichtmodellStichtag() {
-  try { const v = stichtagQuelle(); return stichtagGueltig(v) ? v : null; } catch { return null; }
+/** Der Stichtag (JJJJ-MM-TT) für diesen Betrieb (ohne: allgemein) oder null; eine werfende Quelle oder ein ungültiger Wert gilt als null. */
+export function schichtmodellStichtag(m) {
+  try { const v = stichtagQuelle(m); return stichtagGueltig(v) ? v : null; } catch { return null; }
 }
-/** Wirkt die Planwirkung an diesem Tag? An UND (kein Stichtag ODER Tag ≥ Stichtag). Ein ungültiger Tag: nein. */
-export function schichtmodellWirkungAm(d) {
+/** M-6: Ist die Planwirkung für diesen Betrieb gesperrt (Quelle false, ungültig oder werfend)? */
+export function schichtmodellGesperrt(m) {
+  try { const v = stichtagQuelle(m); return !(v === null || v === undefined || stichtagGueltig(v)); } catch { return true; }
+}
+/** Wirkt die Planwirkung an diesem Tag (in diesem Betrieb)? An UND nicht gesperrt UND (kein Stichtag ODER Tag ≥ Stichtag). Ein ungültiger Tag: nein. */
+export function schichtmodellWirkungAm(d, m) {
   if (!schichtmodellWirkungAktiv()) return false;
-  const ab = schichtmodellStichtag();
+  if (schichtmodellGesperrt(m)) return false;
+  const ab = schichtmodellStichtag(m);
   return ab === null || (typeof d === "string" && d >= ab);
+}
+
+/* ------------------------------------------------------------------------
+   WIRKUNGSBEGINN JE BETRIEB (Betreiberentscheidung E-9, 2026-12-03, mit Nachtrag zur Laufzeitsperre)
+
+   Geschützt ist ein Monat, der abgeschlossen (Monatsabschluss), freigegeben (m.freigaben) oder veröffentlicht
+   (P18, m.veroeffentlichung) ist. Der Wirkungsbeginn eines Betriebs ist der spätere von Stichtag und dem Ersten des
+   Monats nach seinem letzten geschützten Monat — M-6 (W10 zu d47ced57): und frühestens der Erste des Monats nach dem
+   Tag, an dem die Wirkung zum ersten Mal beobachtet wird (`beobachtet`). Der Server schreibt ihn bei der ersten
+   Beobachtung fest (WIRKUNG_AB_FELD, schichtmodell-sperre.mjs). Rein: „heute“ kommt nur als Argument herein.
+   ------------------------------------------------------------------------ */
+/** Das Feld am Betrieb, in dem der Server den Wirkungsbeginn festschreibt (nie aus einer Anfrage). */
+export const WIRKUNG_AB_FELD = "schichtmodellWirkungAb";
+const MONAT_FORM_G = /^\d{4}-(0[1-9]|1[0-2])$/;
+const objektG = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+/**
+ * Die geschützten Monate eines Betriebs mit Art (abgeschlossen, freigegeben, veroeffentlicht), aufsteigend.
+ * @returns {{ monat: string, arten: string[] }[]}
+ */
+export function geschuetzteMonate(m) {
+  /** @type {Map<string, string[]>} */ const aus = new Map();
+  if (!objektG(m)) return [];
+  const dazu = (mon, art) => { if (!MONAT_FORM_G.test(mon)) return; if (!aus.has(mon)) aus.set(mon, []); /** @type {string[]} */ (aus.get(mon)).push(art); };
+  const a = objektG(m.monatsabschluss) ? m.monatsabschluss : {};
+  for (const mon of Object.keys(a)) if (objektG(a[mon]) && a[mon].abgeschlossen === true) dazu(mon, "abgeschlossen");
+  const f = objektG(m.freigaben) ? m.freigaben : {};
+  for (const mon of Object.keys(f)) if (f[mon]) dazu(mon, "freigegeben");
+  const v = objektG(m.veroeffentlichung) ? m.veroeffentlichung : {};
+  for (const mon of Object.keys(v)) if (objektG(v[mon])) dazu(mon, "veroeffentlicht");
+  return [...aus.keys()].sort().map((monat) => ({ monat, arten: /** @type {string[]} */ (aus.get(monat)) }));
+}
+const folgemonatG = (mon) => { const y = Number(mon.slice(0, 4)), n = Number(mon.slice(5, 7)); return n === 12 ? `${y + 1}-01` : `${y}-${String(n + 1).padStart(2, "0")}`; };
+/**
+ * Wirkungsbeginn eines Betriebs: max(Stichtag, Erster des Monats nach dem letzten geschützten Monat, Erster des Monats
+ * nach dem Beobachtungstag). Ohne gültigen Beobachtungstag nur die ersten beiden.
+ * @param {any} m @param {string} stichtag @param {string | null} [beobachtet] JJJJ-MM-TT
+ */
+export function wirkungsbeginnBetrieb(m, stichtag, beobachtet = null) {
+  const g = geschuetzteMonate(m);
+  let ab = stichtag;
+  const nach = g.length ? `${folgemonatG(g[g.length - 1].monat)}-01` : null;
+  if (nach !== null && nach > ab) ab = nach;
+  if (stichtagGueltig(beobachtet)) { const b = `${folgemonatG(/** @type {string} */ (beobachtet).slice(0, 7))}-01`; if (b > ab) ab = b; }
+  return ab;
 }
 
 /**
@@ -260,23 +315,38 @@ export function schichtmodellLageAm(m, p, d) {
     nummer: l.nummer, index: l.index, laenge: l.tage.length };
 }
 
-/** Teilzeit im eigenen Modell: dieselbe Regel wie teilzeitDienst, gezählt über die Zyklustage des Modells ab „Gültig ab“. */
-function teilzeitModell(m, p, datum, plan, l) {
+/**
+ * Teilzeit im eigenen Modell (ENTSCHEIDUNGSLISTE P2-28, Betreiberentscheidung E-9 2026-12-03: Variante B).
+ * Das eigene Modell IST die Teilzeitregelung: eine Quote (teilzeit.modus „quote“) dünnt es nicht zusätzlich aus.
+ * Feste Wochentage (modus „wochentage“) gelten weiter, wie in der Betriebsfolge. Das Betriebsmodell rechnet
+ * unverändert über teilzeitDienst (mit Quote). Vor dem Stichtag gilt ohnehin die Betriebsfolge (planDienst).
+ */
+function teilzeitModell(p, datum, plan) {
   const tz = p.teilzeit;
   if (!tz || !tz.aktiv || !plan) return plan;
   if (tz.modus === "wochentage") return (tz.wochentage || []).includes(dow(datum)) ? plan : null;
-  const soll = (m.einstellungen && m.einstellungen.sollWochenstunden) || 40;
-  const quote = Math.max(0.05, Math.min(1, (p.wochenstunden || soll) / soll));
-  if (quote >= 0.999) return plan;
-  const len = l.tage.length;
-  let gesamt = 0;
-  for (const t of l.tage) if (t && t !== "-") gesamt++;
-  if (!gesamt) return plan;
-  let vor = 0;
-  for (let i = 0; i < l.index; i++) { const t = l.tage[i]; if (t && t !== "-") vor++; }
-  const nr = Math.floor(l.nummer / len) * gesamt + vor;
-  const versatz = (idStreu(p.id) % 997) / 997;
-  return Math.floor((nr + 1 + versatz) * quote) > Math.floor((nr + versatz) * quote) ? plan : null;
+  return plan;
+}
+
+/**
+ * Teilzeitprofil nach dem eigenen Modell (Review #431 Befund 4): wirkt die Planwirkung an diesem Tag und gilt dort
+ * ein eigenes Modell, die Dienste je Modellzyklus — sonst null (dann rechnet der Aufrufer wie bisher über m.zyklus).
+ * gesamt = Diensttage des Modells; dienste = alle (Quote, Variante B) bzw. die an den Wochentagen über einen Zyklus ab d.
+ * @returns {null | { modell: string, gesamt: number, dienste: number }}
+ */
+export function teilzeitImModell(m, p, d) {
+  if (!schichtmodellWirkungAm(d, m)) return null;
+  const l = schichtmodellLageAm(m, p, d);
+  if (l.art !== "dienst" || l.quelle !== "zuordnung") return null;
+  const tage = modellVerzeichnisGemerkt(m).get(l.modellId).tage;
+  const dienst = (t) => !!t && t !== "-";
+  const gesamt = tage.filter(dienst).length;
+  const tz = p.teilzeit;
+  if (!tz || !tz.aktiv || tz.modus !== "wochentage") return { modell: l.modellId, gesamt, dienste: gesamt };
+  let dienste = 0, t = d;
+  for (let i = 0; i < tage.length; i++, t = addDays(t, 1))
+    if (dienst(tage[(l.index + i) % tage.length]) && (tz.wochentage || []).includes(dow(t))) dienste++;
+  return { modell: l.modellId, gesamt, dienste };
 }
 
 /**
@@ -289,7 +359,7 @@ function teilzeitModell(m, p, datum, plan, l) {
  * @param {any} [eid] Einheit der Person an diesem Tag (Vorgabe einheitAm)
  */
 export function planDienst(m, p, d, eid = einheitAm(p, d)) {
-  if (!schichtmodellWirkungAm(d)) {                                         // AUS oder vor dem Stichtag (P2-27)
+  if (!schichtmodellWirkungAm(d, m)) {                                         // AUS oder vor dem Stichtag (P2-27)
     /* Teilrollen (Vorbedingung 1 vor AN): Dienst des Servers, nur wenn speicher.js ihn aus der Antwort gesetzt hat. */
     const s = serverFolgeAm(p, d);
     if (s) return s.plan;
@@ -298,7 +368,7 @@ export function planDienst(m, p, d, eid = einheitAm(p, d)) {
   const l = schichtmodellLageAm(m, p, d);
   if (l.art !== "dienst" || !l.dienstId) return null;
   if (l.quelle === "betrieb") return teilzeitDienst(m, p, d, l.dienstId);
-  return teilzeitModell(m, p, d, l.dienstId, { nummer: l.nummer, index: l.index, tage: modellVerzeichnisGemerkt(m).get(l.modellId).tage });
+  return teilzeitModell(p, d, l.dienstId);
 }
 
 /**
@@ -315,7 +385,7 @@ export function planDienst(m, p, d, eid = einheitAm(p, d)) {
  * @param {() => any} alt bisheriger Ausdruck
  */
 export function schichtfolgeAm(m, p, d, alt) {
-  if (!schichtmodellWirkungAm(d)) {                                         // AUS oder vor dem Stichtag (P2-27)
+  if (!schichtmodellWirkungAm(d, m)) {                                         // AUS oder vor dem Stichtag (P2-27)
     const s = serverFolgeAm(p, d);                                            // Teilrollen: Dienst des Servers (sonst nie gesetzt)
     return s ? s.roh : alt();
   }
@@ -426,7 +496,7 @@ export function abweichendVomBetriebsmodell(m, eid, tage) {
   for (const p of liste(m.personen)) {
     if (!Array.isArray(p[ZUORDNUNG_FELD]) || !p[ZUORDNUNG_FELD].length) continue;            // implizit: Betriebsmodell
     for (const d of tage) {
-      if (!schichtmodellWirkungAm(d) || !imDienst(p, d) || einheitAm(p, d) !== eid) continue;   // vor dem Stichtag: Betriebsmodell
+      if (!schichtmodellWirkungAm(d, m) || !imDienst(p, d) || einheitAm(p, d) !== eid) continue;   // vor dem Stichtag: Betriebsmodell
       const l = schichtmodellLageAm(m, p, d);
       if (l.art === "ohne" || (l.art === "dienst" && l.quelle === "betrieb")) continue;
       n++;
@@ -446,8 +516,9 @@ const KLAERUNG_TAGE_MAX = 3700;
  * beginnt deshalb frühestens am Stichtag (`ab`, Vorgabe der gesetzte Stichtag; null = keine Grenze).
  * @returns {{ faelle: { personId: string, datum: string, art: string, zuordnungIds?: any[], grund?: string }[], begrenzt: boolean }}
  */
-export function schichtmodellKlaerungen(m, von, bis, grenze = 500, ab = schichtmodellStichtag()) {
+export function schichtmodellKlaerungen(m, von, bis, grenze = 500, ab = schichtmodellStichtag(m)) {
   const faelle = [];
+  if (schichtmodellGesperrt(m)) return { faelle, begrenzt: false };   // M-6: gesperrter Betrieb — keine Wirkung, nichts zu klären
   if (stichtagGueltig(ab) && typeof von === "string" && von < ab) von = ab;
   for (const p of liste(m && m.personen)) {
     if (!Array.isArray(p[ZUORDNUNG_FELD]) || !p[ZUORDNUNG_FELD].length) continue;      // implizit: nie Klärung
@@ -475,6 +546,37 @@ export function imDienst(p, d) {
   if (p.eintritt && d < p.eintritt) return false;
   if (p.austritt && d > p.austritt) return false;
   return p.status !== "gesperrt";
+}
+/**
+ * Beschäftigt an irgendeinem Tag von–bis (beide einschließlich)? Dieselben Regeln wie imDienst: ohne Eintritt (null/leer)
+ * nie, gesperrt nie, Eintritt unbekannt (undefined, Altbestand) von Anfang an. Für Zeitraumansichten (Jahr, Monat):
+ * Eintritt oder Austritt mitten im Zeitraum gehören dazu (W1-Livelauf 2026-12-03, Befunde 3/4).
+ * @param {any} p @param {string} von @param {string} bis
+ */
+export function imDienstZeitraum(p, von, bis) {
+  if (p.eintritt === null || p.eintritt === "") return false;
+  if (p.eintritt && p.eintritt > bis) return false;
+  if (p.austritt && p.austritt < von) return false;
+  return p.status !== "gesperrt";
+}
+/**
+ * Einheiten, denen die Person an einem Beschäftigungstag im Zeitraum angehört (einheitAm am ersten Beschäftigungstag,
+ * dazu jeder Wechsel bis zum letzten). Ohne Beschäftigung im Zeitraum: leer.
+ * @param {any} p @param {string} von @param {string} bis @returns {string[]}
+ */
+export function einheitenImZeitraum(p, von, bis) {
+  if (!imDienstZeitraum(p, von, bis)) return [];
+  const anfang = p.eintritt && p.eintritt > von ? p.eintritt : von;
+  const ende = p.austritt && p.austritt < bis ? p.austritt : bis;
+  const ids = new Set();
+  const erste = einheitAm(p, anfang);
+  if (erste) ids.add(erste);
+  if (Array.isArray(p.zugehoerigkeit)) {
+    for (const z of p.zugehoerigkeit) {
+      if (z && typeof z === "object" && z.ab && z.ab > anfang && z.ab <= ende && z.einheitId) ids.add(z.einheitId);
+    }
+  }
+  return [...ids];
 }
 /**
  * Der Dienst einer Person an einem Tag aus Sicht des Servers: Abweichung,

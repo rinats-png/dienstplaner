@@ -101,10 +101,14 @@ export const INVENTAR = {
   "/api/registrierung": ["registrierung-http.test.js", "si-p5-sonden.test.js"],
   "/api/registrierung/verifizieren": ["registrierung-http.test.js", "si-p5-sonden.test.js"],
   "/api/registrierung/passwort": ["passwort-http.test.js", "si-p5-sonden.test.js"],
+  /* E-10 Kontaktformular der Website (öffentlich, Schalter CENTRIC_KONTAKTFORMULAR, Vorgabe aus). */
+  "/api/kontakt": ["kontakt-formular.test.js"],
+  "/api/kontakt/marke": ["kontakt-formular.test.js"],
   "/einrichten": ["server.test.js"],
   "/einrichten/verwalter": ["zweifaktor.test.js"],
   "/einrichten/umgebung": ["zweifaktor.test.js"],
   "/einrichten/uebersicht": ["zweifaktor.test.js"],
+  "/einrichten/wirkungsbeginn": ["zweifaktor.test.js"],   // M-6 (E-9): Wirkungsbeginn der Schichtmodelle je Betrieb, nur lesend
   "/einrichten/bindung": ["altcodes.test.js"],
   "/einrichten/zweifaktor": ["zweifaktor.test.js"],
   "/kalender/einrichten": ["kalender-rechte.test.js"],

@@ -26,7 +26,7 @@
    ========================================================================== */
 import { ENTWURFSMODELL_AN, betriebMarkiert, aufgeloesterMonat, entwurfZellenHash, entwurfUeberlagert,
   pruefeEntwurfsmodell, laeuftNochVomVortag, planInhaltHash, NACHTRAG, verlaufBegrenzen } from "./entwurfsmodell.mjs";
-import { darf, schreibumfang, SCHREIBEN_VOLL, SCHREIBEN_EINHEIT, eigenerMandant, eigeneEinheit, einheitAm } from "./rechte.mjs";
+import { darf, schreibumfang, SCHREIBEN_VOLL, SCHREIBEN_EINHEIT, eigenerMandant, schichtBereich } from "./rechte.mjs";
 import { fachpruefungUebermittlungAsync } from "./schutzdurchsetzung.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
@@ -223,36 +223,43 @@ function berechnen(m, r, { sitzung, heute, am }, an) {
   if (pruefeEntwurfsmodell(m)) return { absage: nein("entwurf-unstimmig") };
   if (gespeichert && entwurfZellenHash(m, ym) !== gespeichert) return { absage: nein("entwurf-unstimmig") };
 
-  const { mandant: frisch, zahl: verfallen } = verfalleneEntfernen(m, heute);
+  /* Review W13 L-2/L-3: Bereich der Schichtverantwortung (dieselbe Regel wie der PUT, rechte.mjs schichtBereich). */
+  const imBereich = umfang === SCHREIBEN_EINHEIT ? schichtBereich(m, sitzung) : null;
+  const sichtbar = (k) => !imBereich || imBereich(k.slice(0, k.lastIndexOf("|")), tagDes(k));
+  const { mandant: frisch } = verfalleneEntfernen(m, heute);
+  const nachVerfall = istObjekt(frisch.entwurfAbweichungen) ? frisch.entwurfAbweichungen : {};
+  const verfallen = Object.keys(istObjekt(m.entwurfAbweichungen) ? m.entwurfAbweichungen : {})
+    .filter((k) => !(k in nachVerfall) && sichtbar(k)).length;
   /* Veröffentlichter Wert je Person und Tag im Dienst, auf dem vollen gespeicherten Stand (I-3). */
   const veroeffentlicht = aufgeloesterMonat(frisch, ym);
   const dienste = new Set((Array.isArray(frisch.dienstarten) ? frisch.dienstarten : []).filter((d) => istObjekt(d) && typeof d.id === "string").map((d) => d.id));
   const personen = new Map((Array.isArray(frisch.personen) ? frisch.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
-  const eigene = umfang === SCHREIBEN_EINHEIT ? eigeneEinheit(frisch, ich) : null;
   const zellen = { ...(istObjekt(frisch.entwurfAbweichungen) ? frisch.entwurfAbweichungen : {}) };
   for (const z of r.zellen) {
     if (!z.tag.startsWith(`${ym}-`)) return { absage: nein("anfrage-ungueltig") };
     if (z.tag <= heute) return { absage: nein("vergangen") };
+    /* L-3: der Bereich zuerst — sonst verriete die Absage, ob es die Person gibt (Existenzorakel). */
+    if (imBereich && !imBereich(z.person, z.tag)) return { absage: nein("keine-berechtigung") };
     const p = personen.get(z.person);
     const k = `${z.person}|${z.tag}`;
     if (!p || p.anonym === true || typeof veroeffentlicht[k] !== "string") return { absage: nein("anfrage-ungueltig") };
     if (!(z.wert === null || z.wert === "-" || (z.wert !== "" && dienste.has(z.wert)))) return { absage: nein("anfrage-ungueltig") };
-    if (umfang === SCHREIBEN_EINHEIT && z.person !== ich.id && !(eigene && einheitAm(p, z.tag) === eigene))
-      return { absage: nein("keine-berechtigung") };
     const basis = veroeffentlicht[k];
     if (z.wert === null || z.wert === basis) delete zellen[k];
     else zellen[k] = { wert: z.wert, basis, herkunft: "mensch", am, von: ich.id };
   }
   let mandant = { ...frisch, entwurfAbweichungen: zellen };
   const imMonat = Object.keys(zellen).filter((k) => tagDes(k).startsWith(`${ym}-`)).length;
+  const imMonatSichtbar = Object.keys(zellen).filter((k) => tagDes(k).startsWith(`${ym}-`) && sichtbar(k)).length;
   const entwuerfe = { ...(istObjekt(mandant.entwuerfe) ? mandant.entwuerfe : {}) };
   if (imMonat) entwuerfe[ym] = { status: "offen", basisVersion: version, entwurf: entwurfZellenHash(mandant, ym), geaendertAm: am, zurPruefung: null };
   else delete entwuerfe[ym];
   mandant = { ...mandant, entwuerfe };
-  /* Prüfkandidat für den Hinweis: veröffentlichter Stand ⊕ künftige Zellen des Monats. */
-  const kuenftig = Object.fromEntries(Object.entries(zellen).filter(([k]) => tagDes(k).startsWith(`${ym}-`) && tagDes(k) > heute));
+  /* Prüfkandidat für den Hinweis: veröffentlichter Stand ⊕ künftige Zellen des Monats — für die Schichtverantwortung nur
+     die ihres Bereichs, geprüft mit ihrem Bereich (L-2, W6b I-12): die Zahlen verraten nichts über fremde Zellen. */
+  const kuenftig = Object.fromEntries(Object.entries(zellen).filter(([k]) => tagDes(k).startsWith(`${ym}-`) && tagDes(k) > heute && sichtbar(k)));
   const kandidat = entwurfUeberlagert({ ...m, entwurfAbweichungen: kuenftig }, ym);
-  return { mandant, ym, verfallen, zellen: imMonat, marke: imMonat ? entwurfMarke(mandant, ym) : null, kandidat };
+  return { mandant, ym, verfallen, zellen: imMonatSichtbar, marke: imMonat ? entwurfMarke(mandant, ym) : null, kandidat, imBereich };
 }
 
 function eigenerBetrieb(mit, sitzung) {
@@ -283,7 +290,7 @@ export async function entwurfSchreibenAktion({ store, sitzung, rumpf, jetzt }, a
     /* Hinweis, nie Sperre: die verbindliche Fachprüfung macht das Veröffentlichen. */
     let hinweise = null;
     try {
-      const fach = await fachpruefungUebermittlungAsync(m, b.kandidat, heute);
+      const fach = await fachpruefungUebermittlungAsync(m, b.kandidat, heute, b.imBereich ? { imBereich: b.imBereich } : {});
       hinweise = fach && fach.zeitbudget ? null
         : { sperrend: fach && fach.sperre ? 1 : 0, warnend: fach && fach.warnungen ? fach.warnungen.length : 0 };
     } catch { hinweise = null; }

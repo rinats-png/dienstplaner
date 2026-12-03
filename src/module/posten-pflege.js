@@ -13,7 +13,8 @@
                    eine Person ist: Die Felder stehen nur dort, wo die Namen
                    ohnehin sichtbar sind; der Server prüft jeden Schreibweg.
    PostenPflege    Objekte und Posten pflegen (Name, Soll je Dienstart,
-                   Qualifikationen, Alleinarbeit), Posten-Dienstarten des
+                   Qualifikationen, Alleinarbeit, Einheit für das Wachbuch —
+                   E-1, 2026-12-03), Posten-Dienstarten des
                    Bestands als Vorschlag. Gearbeitet wird an einem Entwurf;
                    erst „Änderungen übernehmen" schreibt, und nur wenn
                    pruefeObjekte nichts beanstandet.
@@ -35,6 +36,22 @@ const ZEILE = { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" 
 
 const personName = (p) => `${(p && p.vorname) || ""} ${(p && p.nachname) || ""}`.trim() || "?";
 const knopf = (text, onClick, extra = {}) => h("button", { type: "button", onClick, ...extra }, text);
+/** Datensatz mit gesetzter oder (leer) entfernter Einheitenzuordnung. */
+const mitEinheit = (x, id) => { const { einheitId: _alt, ...rest } = x; return id ? { ...rest, einheitId: id } : rest; };
+
+/**
+ * Auswahl der Einheit (E-1 Wachbuch): Die Einheit eines Wachbucheintrags leitet der Server aus dem Posten ab, sonst aus dem
+ * Objekt. „— keine —“ beim Posten heißt: die Einheit des Objekts gilt. Ein Verweis auf eine nicht mehr vorhandene Einheit bleibt
+ * sichtbar („unbekannte Einheit“), bis er geändert wird (der Server nimmt keinen neuen solchen Verweis an).
+ */
+function EinheitWahl({ text, wert, einheiten, leer, setze }) {
+  const bekannt = einheiten.some((e) => e.id === wert);
+  return h("label", { style: FELD }, text,
+    h("select", { value: wert || "", style: EINGABE, onChange: (e) => setze(e.target.value) },
+      h("option", { value: "" }, leer),
+      wert && !bekannt && h("option", { value: wert }, "unbekannte Einheit"),
+      einheiten.map((e) => h("option", { key: e.id, value: e.id }, e.name || e.id))));
+}
 
 /**
  * Der Schreibweg der Posten-Oberfläche aus dem Kontext der Moduloberflächen (kern.jsx):
@@ -88,7 +105,7 @@ export function PostenEinteilung({ m, datum, personenImDienst, schreibe }) {
     fehler && h("p", { role: "alert", style: { margin: 0 } }, fehler));
 }
 
-function PostenFeld({ objekt, posten, dienstarten, qualifikationen, setze, entferne }) {
+function PostenFeld({ objekt, posten, dienstarten, qualifikationen, einheiten, setze, ersetze, entferne }) {
   const quals = Array.isArray(posten.qualifikationen) ? posten.qualifikationen : [];
   return h("fieldset", { style: { ...RAHMEN, display: "grid", gap: 8, margin: 0 } },
     h("legend", null, `Posten ${posten.name}`),
@@ -110,6 +127,8 @@ function PostenFeld({ objekt, posten, dienstarten, qualifikationen, setze, entfe
     posten.alleinarbeit === true && h("label", { style: FELD }, "Verweis auf die Gefährdungsbeurteilung (Dokument oder Nummer, keine Namen)",
       h("input", { value: posten.gefaehrdungsbeurteilung || "", maxLength: POSTEN_GRENZEN.textMax, style: EINGABE,
         onChange: (e) => setze({ gefaehrdungsbeurteilung: e.target.value }) })),
+    einheiten.length > 0 && h(EinheitWahl, { text: "Einheit für das Wachbuch (Posten)", wert: posten.einheitId, einheiten,
+      leer: "— wie das Objekt —", setze: (id) => ersetze(mitEinheit(posten, id)) }),
     h("div", null, knopf(`Posten ${posten.name} entfernen`, () => entferne(objekt.id, posten.id))));
 }
 
@@ -121,6 +140,7 @@ export function PostenPflege({ m, schreibe }) {
   if (!schreibe) return h("p", null, "Objekte und Posten pflegt die Leitung oder die Planung.");
   const dienstarten = (Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => d && d.id && !d.posten);
   const qualifikationen = (Array.isArray(m.qualifikationen) ? m.qualifikationen : []).filter((q) => q && q.id);
+  const einheiten = (Array.isArray(m.einheiten) ? m.einheiten : []).filter((e) => e && e.id);
   const fehler = pruefeObjekte(entwurf);
   const geaendert = JSON.stringify(entwurf) !== JSON.stringify(gespeichert);
   /* Entfernen prüft gegen den gespeicherten Postenplan: ein eingeteilter Posten bleibt, bis die Einteilung gelöst ist. */
@@ -132,8 +152,11 @@ export function PostenPflege({ m, schreibe }) {
       h("label", { style: FELD }, "Name des Objekts",
         h("input", { value: o.name, maxLength: POSTEN_GRENZEN.textMax, style: EINGABE,
           onChange: (e) => setEntwurf(entwurf.map((x) => (x.id === o.id ? { ...x, name: e.target.value } : x))) })),
-      (o.posten || []).map((p) => h(PostenFeld, { key: p.id, objekt: o, posten: p, dienstarten, qualifikationen,
+      einheiten.length > 0 && h(EinheitWahl, { text: "Einheit für das Wachbuch (Objekt)", wert: o.einheitId, einheiten,
+        leer: "— keine (Einträge ohne Einheit) —", setze: (id) => setEntwurf(entwurf.map((x) => (x.id === o.id ? mitEinheit(x, id) : x))) }),
+      (o.posten || []).map((p) => h(PostenFeld, { key: p.id, objekt: o, posten: p, dienstarten, qualifikationen, einheiten,
         setze: (patch) => setEntwurf(postenAendern(entwurf, o.id, p.id, patch)),
+        ersetze: (neu) => setEntwurf(entwurf.map((x) => (x.id === o.id ? { ...x, posten: (x.posten || []).map((y) => (y.id === p.id ? neu : y)) } : x))),
         entferne: (oid, pid) => ersetze(postenEntfernen(stand, pid)) })),
       h("div", { style: ZEILE },
         knopf("Posten hinzufügen", () => setEntwurf(postenHinzufuegen(entwurf, o.id, ""))),
