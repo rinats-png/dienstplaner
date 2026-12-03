@@ -123,3 +123,48 @@ Unverändert seit 12:17:
 Neu:
 - **Freigabevorlage Sicherungen (S-2) mit Variantenwahl.** Kommt, sobald W5 D-1/D-2 nachgezogen hat und die Löschvorschau auf dem VPS gelaufen ist.
 - **Kopienschlüssel.** Erst bei Aktivierung der Verschlüsselung: den Kopienschlüssel zusätzlich in deiner Passwortverwaltung ablegen.
+
+## Nachtrag 14:55: Kontingent, Tokenverbrauch, RTK / Context Mode / ccusage
+
+Anlass: Laut Betreiber reicht das Wochenkontingent beim derzeitigen Verbrauch voraussichtlich bis Samstagabend; zurückgesetzt wird Dienstagmittag. Eine weitere Erhöhung der Workerzahl ist ausgeschlossen, und ab jetzt gilt kontingentoptimierter Dauerbetrieb.
+
+**Cron d8d6b32c:**
+- Er ist aktiv (`47 7,9,…,5 * * *` in der Sitzungszeit). Um 14:17 hat er ausgelöst, der Bericht wurde geschrieben.
+- Er lag nur lokal: Gepusht wird nach Regel erst nach einem grünen Volllauf, und der Lauf des integrierten Stands war noch nicht fertig.
+- Ab jetzt werden Berichte unabhängig davon sofort als eigener Doku-Commit auf `origin` gepusht. Dieser hier ist `e9194a67`.
+
+**Tokenverbrauch 03.12. bis 14:00 MEZ, gemessen:**
+- Methode: Auswertung der lokalen Claude-Code-Protokolle (`~/.claude/projects/…/*.jsonl`, 25 Dateien: Koordinator und alle Worker), dedupliziert nach Nachrichten- und Request-ID. Das ist dieselbe Datenquelle, die ccusage liest.
+- Wie viel davon auf das Wochenkontingent angerechnet wird, legt Anthropic nicht offen. Die Zahlen sind Rohtokens, keine Kontingentprozente.
+
+| Modell | Anfragen | Ausgabe | Cache geschrieben | Cache gelesen | Eingabe ungecacht |
+|---|---|---|---|---|---|
+| Sonnet 5.5 | 11 438 | 8,12 Mio. | 42,2 Mio. | 2 801 Mio. | 24 462 |
+| Opus 5.5 | 6 275 | 4,69 Mio. | 29,3 Mio. | 1 458 Mio. | 13 224 |
+
+- Modellquote nach Ausgabe: Sonnet 63 %, Opus 37 %.
+- Ausgabe je Stunde (UTC):
+  - 03–07 Uhr: 0,04 bis 1,2 Mio.
+  - Spitze 10–12 Uhr: 2,1 bzw. 2,5 Mio.
+  - 13 Uhr: 0,9 Mio.
+- Befund: Rund 98 % aller verarbeiteten Tokens sind **Cache-Lesezugriffe**. Jede Runde eines Workers liest seinen ganzen bisherigen Kontext erneut. Der Verbrauch hängt also vor allem an der **Zahl gleichzeitig laufender Worker × Länge ihres Kontexts × Zahl ihrer Runden**. Die Ausgabelänge spielt dagegen kaum eine Rolle.
+
+**RTK, Context Mode, ccusage: tatsächlicher Einsatz (ehrlich):**
+
+| Werkzeug | Installiert | Eingesetzt | Gemessene Einsparung | Grund |
+|---|---|---|---|---|
+| RTK | nein | nein | 0 (nicht gemessen) | Der Einsatz braucht einen Hook in den globalen Claude-Code-Einstellungen. Globale Einstellungen ändern ist untersagt. |
+| Context Mode | nein | nein | 0 (nicht gemessen) | Es braucht Node ≥ 24.15 und eine MCP-Registrierung, also eine Konfigurationsänderung. Bisher kein Einsatz. |
+| ccusage | nein | nein, ersetzt durch eigene Auswertung derselben Protokolle | – | Die Messung oben liefert dieselben Rohdaten ohne Installation. |
+
+Damit gibt es **keine messbare Einsparung durch diese Werkzeuge**. Bisherige Berichte führten sie unter „nicht eingesetzt“; das bleibt so.
+
+Hinzu kommt: RTK und Context Mode setzen bei der Shell- bzw. Tool-Ausgabe an, also beim ungecachten Eingabeanteil. Der ist hier mit unter 0,1 % verschwindend klein. Auch richtig eingesetzt wäre ihr Hebel klein gegenüber dem Cache-Lesen langer Worker-Kontexte. Das ist eine Abschätzung, keine Messung.
+
+**Kontingentoptimierter Dauerbetrieb, ab sofort:**
+1. **Aktive Worker 14 → 6.** Es bleiben W3 (App/P18-Einhängen), W5 (Sicherung), W7 (P18), W9 (Lohn), W11 (E7-1/S-4) und W12 (Pakete). Alle laufen mit Sonnet.
+2. **Pausiert:** W1, W2, W4 (nach dem laufenden a11y-Lauf), W6b, W8 und W13. Sie bekommen keine neuen Aufträge, nur nach Bedarf einzelne.
+3. **Reviews:** Es gibt nur noch einen Opus-Reviewer im Wechsel (W10, W14 beendet seinen laufenden Review). Reviews werden gebündelt statt je Commit, nur bei Sicherheits-, Daten- und Geldwirkung. Reine Pin- und Text-Nachzüge prüft der Koordinator selbst.
+4. **Worker arbeiten Punkt für Punkt** mit einer kurzen Meldung je Hash. Sie warten nicht mit Abfrageschleifen auf eigene Testläufe, und ihre Zusammenfassungen werden nicht wiederholt.
+5. **Koordinator:** Integration in größeren Blöcken, weniger Zwischennachrichten. Die Zweistundenberichte bleiben, aber kompakt.
+6. **Vorrang bis Samstagabend:** Grünen Stand pushen und deployen. Nach Prüfung live gehen: Intelligence-Stufe-2 dunkel, S-7, Rechtsprüfungsbündel, Preise mit Stufenhinweis (App und Website). Dazu W1 einmal für die Live-Prüfung. Alles, was danach offen bleibt, steht in `CENTRIC-STAND.md`, damit es nach der Zurücksetzung am Dienstag ohne Neuplanung weitergeht.
