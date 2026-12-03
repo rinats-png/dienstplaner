@@ -5,7 +5,9 @@
      A. Kalenderdatei — „Kalender abonnieren“ am Telefon (exportICS) und „Meine
         Schichten → Kalender“ (kalenderAbo): RFC 5545 (maskierte TEXT-Werte,
         DTSTAMP in jedem VEVENT, gefaltete Zeilen ≤ 75 Oktette, kein
-        „undefined“, 24:00 als Mitternacht des Folgetags).
+        „undefined“, 24:00 als Mitternacht des Folgetags). W9-B1: DTSTART/DTEND
+        exakt (Berlin → UTC, Zeitumstellung, Nacht, Jahreswechsel) für Datei
+        und Serverfeed aus einer Tabelle, Gegenprobe Datei gegen Feed.
      B. CSV — Monatsplan, Zuschläge, Lohnausgabe (DATEV), Datenmitnahme: BOM
         (Excel liest UTF-8), Umlaute unverändert, Formelschutz für Freitext,
         nur Personen des eigenen Betriebs; Dateinamen behalten Umlaute.
@@ -17,7 +19,7 @@
         Betrieb → nichts), UTF-8.
      F. Aushang: nur maskierte Werte, keine Personen.
    ========================================================================== */
-// zeit-ok: Kalenderdateien umfassen Tage ab heute bzw. den laufenden Monat; geprüft werden Form und Textfelder, keine Daten. Der Serverteil stempelt Auskünfte mit der Wanduhr.
+// zeit-ok: Kalenderdateien umfassen Tage ab heute bzw. den laufenden Monat; dort geprüft werden Form und Textfelder. Die exakten Zeiten (W9-B1) prüfen feste Tage 2026/2027 bzw. eine gestellte Uhr. Der Serverteil stempelt Auskünfte mit der Wanduhr.
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -111,6 +113,103 @@ describe("A. Kalenderdatei", () => {
     const t = letzter().inhalt;
     icsForm(t);
     expect(entfaltet(t)).toContain(`X-WR-CALNAME:Dienstplan Zoë ${m.personen[1].nachname}\r\n`);
+  });
+
+  /* W9-B1 (2026-12-03): Die Kalenderdatei rechnete mit fenster(), also Minuten seit 2000-01-01, ab dem Tag selbst —
+     ein Frühdienst am 02.12.2026 stand im Jahr 2053. Geprüft wird jetzt jede Zeit exakt, für alle Wege mit derselben
+     Tabelle: Datei (kalenderDatei, „Kalender abonnieren“/exportICS, „Meine Schichten → Kalender“/kalenderAbo) in UTC,
+     Abo (Serverfeed, server/funktionen/kalender.mjs) als Ortszeit mit TZID=Europe/Berlin. Fälle: Winter- und Sommerzeit,
+     Dienste in den Umstellungsnächten (29.03. und 25.10.2026), Nacht über Mitternacht, „24:00“, über den Jahreswechsel,
+     Januar des Folgejahres — unabhängig von der Zeitzone des Geräts. */
+  const N = { id: "N", name: "Nacht", kurz: "N", start: "22:00", ende: "06:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } };
+  const U = { id: "U", name: "Umstellung", kurz: "U", start: "01:00", ende: "05:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } };
+  /* [Tag, Dienst, DTSTART UTC, DTEND UTC, DTSTART Berlin, DTEND Berlin] */
+  const FAELLE = [
+    ["2026-03-28", "N", "20260328T210000Z", "20260329T040000Z", "20260328T220000", "20260329T060000"], // Umstellungsnacht: 22 MEZ – 6 MESZ (7 h)
+    ["2026-03-29", "U", "20260329T000000Z", "20260329T030000Z", "20260329T010000", "20260329T050000"], // über 02:00 → 03:00 (3 h)
+    ["2026-03-30", "F", "20260330T040000Z", "20260330T120000Z", "20260330T060000", "20260330T140000"], // erster voller Sommerzeittag
+    ["2026-07-15", "N", "20260715T200000Z", "20260716T040000Z", "20260715T220000", "20260716T060000"], // Sommer, über Mitternacht
+    ["2026-10-24", "N", "20261024T200000Z", "20261025T050000Z", "20261024T220000", "20261025T060000"], // Umstellungsnacht: 22 MESZ – 6 MEZ (9 h)
+    ["2026-10-25", "U", "20261024T230000Z", "20261025T040000Z", "20261025T010000", "20261025T050000"], // über 03:00 → 02:00 (5 h)
+    ["2026-10-26", "F", "20261026T050000Z", "20261026T130000Z", "20261026T060000", "20261026T140000"], // erster voller Winterzeittag
+    ["2026-12-02", "F", "20261202T050000Z", "20261202T130000Z", "20261202T060000", "20261202T140000"], // live: stand im Jahr 2053
+    ["2026-12-30", "S", "20261230T150000Z", "20261230T230000Z", "20261230T160000", "20261231T000000"], // 16–24 Uhr: Ende Mitternacht
+    ["2026-12-31", "N", "20261231T210000Z", "20270101T050000Z", "20261231T220000", "20270101T060000"], // über den Jahreswechsel
+    ["2027-01-15", "F", "20270115T050000Z", "20270115T130000Z", "20270115T060000", "20270115T140000"], // Januar des Folgejahres
+  ];
+  const ERWARTET_UTC = Object.fromEntries(FAELLE.map(([d, , a, b]) => [d, [a, b]]));
+  const ERWARTET_ORT = Object.fromEntries(FAELLE.map(([d, , , , a, b]) => [d, [a, b]]));
+  const tagPlus = (i) => new Date(Date.UTC(2026, 2, 1 + i)).toISOString().slice(0, 10);   // ab 01.03.2026
+  const mitFaellen = () => { const m = betrieb(); m.dienstarten.push(N, U);
+    /* Nur die Fälle der Tabelle sind Dienste, alle übrigen Tage frei. */
+    m.abweichungen = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`a1|${tagPlus(i - 90)}`, "-"]));
+    for (const [d, id] of FAELLE) m.abweichungen[`a1|${d}`] = id;
+    return m; };
+  const zeiten = (t) => Object.fromEntries(ereignisse(t).map((e) => [/UID:a1-(\d{4}-\d{2}-\d{2})@/.exec(e)[1],
+    [/\r\nDTSTART:(\S+)\r\n/.exec(e)[1], /\r\nDTEND:(\S+)\r\n/.exec(e)[1]]]));
+  const feedZeiten = (t) => Object.fromEntries(ereignisse(t).filter((e) => /UID:d-a1-/.test(e)).map((e) => [/UID:d-a1-(\d{4}-\d{2}-\d{2})@/.exec(e)[1],
+    [/\r\nDTSTART;TZID=Europe\/Berlin:(\d{8}T\d{6})\r\n/.exec(e)[1], /\r\nDTEND;TZID=Europe\/Berlin:(\d{8}T\d{6})\r\n/.exec(e)[1]]]));
+  const inZone = (tz, f) => { const vorher = process.env.TZ; process.env.TZ = tz;
+    try { return f(); } finally { if (vorher === undefined) delete process.env.TZ; else process.env.TZ = vorher; } };
+  /** Unabhängiges Orakel: Ortszeit Berlin → UTC über Intl (nicht über den Code der Kalenderdatei). */
+  const versatzMin = (ms) => { const teil = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Berlin", timeZoneName: "shortOffset" })
+    .formatToParts(new Date(ms)).find((x) => x.type === "timeZoneName").value;            // „GMT+1“ / „GMT+2“
+    return Number(/GMT([+-]\d+)/.exec(teil)[1]) * 60; };
+  const ortNachUTC = (s) => { const naiv = Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(9, 11), +s.slice(11, 13));
+    let utc = naiv - versatzMin(naiv - 3600000) * 60000; utc = naiv - versatzMin(utc) * 60000;
+    return new Date(utc).toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z"; };
+  const feed = async (m) => { const { feedTermine } = await import("../server/lib/kalenderfeed.mjs");
+    const { baueICS } = await import("../server/funktionen/kalender.mjs");
+    return baueICS(m.name, feedTermine(m, "a1", "2026-03-01", 330), new Date(Date.UTC(2026, 11, 3))); };
+
+  it("W9-B1: Tabelle — Tabellenwerte selbst: Berliner Ortszeit und UTC passen zueinander (Intl-Orakel)", () => {
+    for (const [d, , a, b, oa, ob] of FAELLE) expect([ortNachUTC(oa), ortNachUTC(ob)], d).toEqual([a, b]);
+  });
+
+  it("W9-B1: Tabelle — Datei (kalenderDatei) exakt in UTC, in jeder Gerätezeitzone", () => {
+    const m = mitFaellen();
+    for (const tz of ["UTC", "Europe/Berlin", "America/New_York", "Asia/Tokyo", "Australia/Sydney"]) {
+      const z = inZone(tz, () => zeiten(KD.kalenderDatei(m, m.personen[0], FAELLE.map((f) => f[0]), { stempel: new Date(Date.UTC(2026, 11, 3)) })));
+      expect(z, tz).toEqual(ERWARTET_UTC);
+    }
+  });
+
+  it("W9-B1: Tabelle — Datei über beide Einstiege: „Kalender abonnieren“ (exportICS je Monat) und „Meine Schichten → Kalender“ (kalenderAbo)", () => {
+    const m = mitFaellen();
+    const telefon = {};
+    for (const monat of [...new Set(FAELLE.map((f) => f[0].slice(0, 7)))]) {
+      A(kontext(m, { ym: monat }).k).exportICS("a1");
+      Object.assign(telefon, zeiten(letzter().inhalt));
+    }
+    expect(telefon).toEqual(ERWARTET_UTC);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-03-15T12:00:00Z"));                 // Fenster −30 … +364 Tage umfasst alle Fälle
+      B(kontext(m).k).kalenderAbo("a1");
+    } finally { vi.useRealTimers(); }
+    expect(zeiten(letzter().inhalt)).toEqual(ERWARTET_UTC);
+  });
+
+  it("W9-B1: Tabelle — Abo (Serverfeed) mit TZID=Europe/Berlin exakt, VTIMEZONE mit den EU-Regeln", async () => {
+    const t = await feed(mitFaellen());
+    expect(feedZeiten(t)).toEqual(ERWARTET_ORT);
+    const e = entfaltet(t);
+    expect(e).toContain("BEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\n");
+    expect(e).toContain("TZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nTZNAME:CEST\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\n");
+    expect(e).toContain("TZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nTZNAME:CET\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\n");
+  });
+
+  it("W9-B1: Gegenprobe — Datei und Feed nennen für dieselben Dienste dieselben Zeitpunkte (ganzer Zeitraum, Schichtfolge plus Nächte)", async () => {
+    const m = mitFaellen();
+    /* Schichtfolge (Früh/Spät) an den übrigen Tagen, dazu jeden dritten Tag Nacht. */
+    for (let i = 0; i < 331; i++) { const d = tagPlus(i);
+      if (!FAELLE.some((f) => f[0] === d)) { if (i % 3 === 0) m.abweichungen[`a1|${d}`] = "N"; else delete m.abweichungen[`a1|${d}`]; } }
+    const tage = Array.from({ length: 331 }, (_, i) => tagPlus(i));
+    const datei = zeiten(KD.kalenderDatei(m, m.personen[0], tage));
+    const ausFeed = Object.fromEntries(Object.entries(feedZeiten(await feed(m))).map(([d, [a, b]]) => [d, [ortNachUTC(a), ortNachUTC(b)]]));
+    expect(Object.keys(ausFeed).length).toBeGreaterThan(250);
+    expect(datei).toEqual(ausFeed);
+    for (const [d] of FAELLE) expect(datei[d], d).toEqual(ERWARTET_UTC[d]);
   });
 
   it("Faltung trennt nie ein Zeichen (Umlaute, mehrbyte)", () => {
