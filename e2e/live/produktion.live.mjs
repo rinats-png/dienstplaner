@@ -338,6 +338,14 @@ test.describe("Live-Prüfung Produktion", () => {
         const dunkel = await page.evaluate(() => getComputedStyle(document.body).backgroundColor).catch(() => "");
         const ziele = await navZiele(page);
         beo.nehmen();
+        /* Befund W1-L3: Beschäftigte (im Schichtdienst) bekommen die Telefonansicht mit Reitern, alle anderen Rollen den
+           Rahmen (Pillen breit, Menü schmal) — unabhängig von der Breite. */
+        if (schema === "light" && ziele.length) {
+          const art = ziele[0].art, soll = rolle === "mitarbeiter" ? "reiter" : vp.width >= 900 ? "breit" : "schmal";
+          probe({ bereich: "Navigation", route: "(Form der Navigation)", rolle, viewport: vp.id, schema, erwartet: soll,
+            tatsaechlich: `${art}: ${ziele.map((z) => z.name.split(" › ")[0]).filter((n, k, a) => a.indexOf(n) === k).join(", ").slice(0, 160)}`,
+            ok: art === soll });
+        }
         if (!ziele.length) probe({ bereich: "Navigation", route: "(Navigation)", rolle, viewport: vp.id, schema, erwartet: "mindestens ein Bereich", tatsaechlich: "keine Navigation gefunden", ok: false });
         for (let i = 0; i < ziele.length; i++) {
           const ziel = ziele[i];
