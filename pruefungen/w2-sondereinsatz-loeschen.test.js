@@ -88,6 +88,17 @@ describe("Ansicht", () => {
     const t = renderToStaticMarkup(h(SE.Sondereinsaetze, { sitz: sitzVon({ ...m, sondereinsaetze: [SE1({})] }, "mitarbeiter"), akt }));
     expect(t).not.toMatch(/löschen"/);
   });
+  /* Koordinator 2026-12-03 (freigegeben): Anlegen und Löschen wie Server und RECHTEMATRIX — die Schichtverantwortung
+     (plan.edit.unit) hat kein Schreibrecht an sondereinsaetze (einheitZusammen: „der Leitung vorbehalten“); Planung und
+     Leitung (plan.edit.all) schon. */
+  it("Schichtverantwortung: weder „Anlegen“ noch „Löschen“; Planung: beides", () => {
+    const m = m0();
+    const roh = (rolle) => renderToStaticMarkup(h(SE.Sondereinsaetze, { sitz: sitzVon({ ...m, sondereinsaetze: [SE1({})] }, rolle), akt }));
+    const sv = roh("subplaner"), pl = roh("planer");
+    expect(sv).not.toMatch(/löschen"/);
+    expect(sv).not.toMatch(/Einsatz anlegen|Ersten Einsatz anlegen|Neuer Einsatz/);
+    expect(pl).toContain('aria-label="Sondereinsatz „Stadtfest Süd“ am 10.11.2026 löschen"');
+  });
   it("Bestätigung: nennt Einsatz, Tag und entfallende Zuteilungen; „Löschen“ ruft die Aktion, „Abbrechen“ nicht", () => {
     const aufrufe = [];
     const el = h(SE.SonderLoeschenFrage, { s: SE1({ zugeteilt: ["a", "b"] }),

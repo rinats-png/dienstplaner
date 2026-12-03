@@ -34,7 +34,9 @@ export function SonderLoeschenFrage({ s, onLoeschen, onAbbrechen }) {
 
 export function Sondereinsaetze({ sitz, akt }) {
   const m = sitz.mandant;
-  const darfAendern = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all");
+  /* Wie Server und RECHTEMATRIX: sondereinsaetze schreiben nur Planung und Leitung (plan.edit.all); die Schichtverantwortung
+     (plan.edit.unit) weist der Server ab („der Leitung vorbehalten“) — Freigabe Koordinator 2026-12-03. */
+  const darfAendern = darf(sitz, "plan.edit.all");
   const [von, setVon] = useState(addDays(heute(), -30));
   const [bis, setBis] = useState(addDays(heute(), 60));
   const [neu, setNeu] = useState(false);
