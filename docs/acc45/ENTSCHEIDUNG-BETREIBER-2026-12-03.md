@@ -47,7 +47,7 @@ Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live
 | E-6 | in Umsetzung | W12 (neu) | |
 | E-7 | in Umsetzung (Sicherheitsprüfung, Grenzwertvorlage) | W6b | |
 | E-8 | in Umsetzung | Koordinator | Server vorbereitet (vorübergehender Ursprungsschlüssel in der .env, nicht ausgegeben). Ein verwaistes Erneuerungsskript aus einer alten Sitzung (wartete nur auf Eingabe, keine Zugangsänderung erfolgt) am 03.12. beendet. Durchführung mit Mitwirkung des Betreibers offen; Doku folgt nach Abschluss |
-| E-9 | in Umsetzung (Vorprüfung auf Datenkopie) | W1 | |
+| E-9 | implementiert (acc45, Review W10 ohne Befund über Low, M-6 Laufzeitsperre je Betrieb), noch nicht live; Vorprüfung auf Sicherungskopie erledigt (03.12. 12:05 MEZ: frühester zulässiger Stichtag 2027-02-01, 0 Personen mit Änderungen an geschützten Tagen) | W1, Review W10 | Stichtag nur Monatserster ≥ 2027-01-01 (sonst AUS); Wirkungsbeginn je Betrieb festgeschrieben bei erster Beobachtung, fail-closed; P2-28 B gebaut; L-16 offen (W1) |
 | E-10 | in Umsetzung | W4 | |
 | E-11 | in Umsetzung | W3 | |
 | E-12 | live (4f73ac9), Live-Sichtprüfung offen | W3 | |

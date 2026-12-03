@@ -286,16 +286,14 @@ describe("N. Nachtschicht über Mitternacht am Wechseltag, Ruhezeit, Zeitumstell
 
 /* ======================================================================== */
 describe("T. Teilzeit", () => {
-  it("Quote 50 % im eigenen Modell: genau die Hälfte der Modell-Dienste über viele Zyklen (± 1), nur an Modell-Diensttagen", () => {
+  it("Quote 50 % im eigenen Modell (P2-28 Variante B, E-9): keine zusätzliche Ausdünnung — alle Modell-Dienste, gleich der Referenz", () => {
     const p = person("a1", [zu("a", "fsn", "2027-01-01", null, 0)], { wochenstunden: 20, teilzeit: { aktiv: true, modus: "quote" } });
     const m = betrieb([p], { einstellungen: { ruhezeit: 11, sollWochenstunden: 40 } });
     an();
     const tage = tageVon("2027-01-01", tagNach("2027-01-01", 8 * 30 - 1));                  // 30 Zyklen à 8 Tage, 6 Dienste
     const dienste = tage.map((d) => FP.dienstAm(m, p, d));
-    const voll = tage.map((d) => referenz(m, p, d).dienst);
-    expect(dienste.every((x, i) => x === null || x === voll[i])).toBe(true);
-    const n = dienste.filter(Boolean).length;
-    expect(Math.abs(n - 90)).toBeLessThanOrEqual(1);
+    expect(dienste).toEqual(tage.map((d) => referenz(m, p, d).dienst));
+    expect(dienste.filter(Boolean).length).toBe(180);
     for (const d of tage) gleichDrei(m, p, d, FP.dienstAm(m, p, d), d);
   });
   it("Wochentage-Modus: nur an den genannten Wochentagen, sonst frei", () => {
@@ -662,9 +660,12 @@ describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunde
        Sicht), src/speicher.js setzt den Merker allein aus dieser Antwort. Jede weitere Stelle macht diese Prüfung rot. */
     /* P2-27 (bewusst eingeordnet): der Server fragt schichtmodellWirkungWirksam (Schalter UND Stichtag); schalter.mjs
        definiert es aus schichtmodellWirkungAn, einrichten.mjs liest den Schalter nur für die Warnung „Stichtag fehlt“. */
+    /* E-9/M-6 (bewusst eingeordnet): schichtmodell-sperre.mjs fragt schichtmodellWirkungWirksam nur, um den Wirkungsbeginn
+       je Betrieb festzuschreiben und für /einrichten anzuzeigen — sie setzt die Quelle nicht (kein schichtmodellWirkungSetzen). */
     const treffer = [...dateien("server"), ...dateien("src")].filter((r) => /schichtmodellWirkungSetzen|schichtmodellWirkung(An|Wirksam)\s*\(/.test(readFileSync(path.join(wurzel, r), "utf8")));
     expect(treffer.sort()).toEqual(["server/funktionen/daten.mjs", "server/funktionen/einrichten.mjs", "server/lib/fachpruefung.mjs",
-      "server/lib/schalter.mjs", "server/lib/schichtmodell-wirkung.mjs", "src/speicher.js"]);
+      "server/lib/schalter.mjs", "server/lib/schichtmodell-sperre.mjs", "server/lib/schichtmodell-wirkung.mjs", "src/speicher.js"]);
+    expect(readFileSync(path.join(wurzel, "server/lib/schichtmodell-sperre.mjs"), "utf8")).not.toMatch(/schichtmodellWirkungSetzen/);
     expect(readFileSync(path.join(wurzel, "server/lib/schalter.mjs"), "utf8")).toContain("export const schichtmodellWirkungAn = () => process.env.CENTRIC_SCHICHTMODELL_WIRKUNG === \"true\"");
     expect(readFileSync(path.join(wurzel, "server/lib/fachpruefung.mjs"), "utf8").match(/schichtmodellWirkungSetzen\(/g)).toHaveLength(1);
     expect(readFileSync(path.join(wurzel, "server/lib/schichtmodell-wirkung.mjs"), "utf8").match(/schichtmodellWirkungSetzen\(/g)).toEqual(["schichtmodellWirkungSetzen("]);
@@ -784,13 +785,14 @@ describe("ST. Stichtag der Planwirkung (P2-27 Variante B, Betreiberentscheidung 
     const v = { w: process.env.CENTRIC_SCHICHTMODELL_WIRKUNG, ab: process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB };
     try {
       process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true";
-      for (const ab of [undefined, "", "2027-02-30", "10.01.2027", "2027-01-10T00:00:00Z"]) {
+      /* E-9 (2026-12-03): nur der Erste eines Monats, frühestens 2027-01-01 (pruefungen/e9-schichtmodell-wirkungsbeginn.test.js). */
+      for (const ab of [undefined, "", "2027-02-30", "10.01.2027", "2027-01-10T00:00:00Z", AB, "2026-12-01"]) {
         if (ab === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = ab;
         expect(S.schichtmodellWirkungAb(), String(ab)).toBeNull();
         expect(S.schichtmodellWirkungWirksam(), String(ab)).toBe(false);
       }
-      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = " 2027-01-10\n";
-      expect(S.schichtmodellWirkungAb()).toBe(AB);
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = " 2027-02-01\n";
+      expect(S.schichtmodellWirkungAb()).toBe("2027-02-01");
       expect(S.schichtmodellWirkungWirksam()).toBe(true);
       process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "TRUE";
       expect(S.schichtmodellWirkungWirksam()).toBe(false);

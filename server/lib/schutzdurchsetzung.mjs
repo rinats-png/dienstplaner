@@ -208,7 +208,7 @@ function* planrechner(m, personen, zeitUm = () => false, weiter = () => {}) {
       else {
         const eid = einheitAm(p, d);
         /* IMP-6 Planwirkung (Vorgabe aus): je Person das zugeordnete Modell (planDienst); aus wörtlich wie bisher. */
-        basis = wirkung && schichtmodellWirkungAm(d) ? planDienst(m, p, d, eid)   // vor dem Stichtag (P2-27): wie AUS
+        basis = wirkung && schichtmodellWirkungAm(d, m) ? planDienst(m, p, d, eid)   // vor dem Stichtag (P2-27): wie AUS
           : eid && !p.springer && p.imSchichtdienst !== false ? teilzeitDienst(m, p, d, folgeAm(eid, d)) : null;
       }
       const ab2 = basis ? fehlt.get(pid) : undefined;

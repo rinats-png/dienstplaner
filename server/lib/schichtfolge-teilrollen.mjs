@@ -72,7 +72,7 @@ export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER)
     const reihe = [];
     for (let d = von; d <= bis; d = addDays(d, 1)) {
       const l = schichtmodellLageAm(roh, p, d);
-      if (!schichtmodellWirkungAm(d) || betriebsLage(l)) { reihe.push(null); continue; }   // vor dem Stichtag (P2-27): Betriebsmodell
+      if (!schichtmodellWirkungAm(d, roh) || betriebsLage(l)) { reihe.push(null); continue; }   // vor dem Stichtag (P2-27): Betriebsmodell
       const r = l.art === "dienst" && l.dienstId ? String(l.dienstId) : "-";
       const plan = planDienst(roh, p, d);
       const pl = plan ? String(plan) : "-";
@@ -118,7 +118,7 @@ export function abweichungenTeilrollen(bestand, { roh, sicht, rolle, person, heu
     /* B1: nur, was die Rolle sieht und schreiben darf, im Fenster — sonst unverändert an die Rechteprüfung */
     if (!sichtbar.has(pid) || tag < von || tag > bis || einheitAmRechte(p, tag) !== eigene) continue;
     const l = schichtmodellLageAm(roh, p, tag);
-    if (!schichtmodellWirkungAm(tag) || betriebsLage(l)) continue;             // Betriebsmodell oder vor dem Stichtag (P2-27): wie bisher
+    if (!schichtmodellWirkungAm(tag, roh) || betriebsLage(l)) continue;             // Betriebsmodell oder vor dem Stichtag (P2-27): wie bisher
     const modell = l.art === "dienst" && l.dienstId ? String(l.dienstId) : "-";
     if (neuAb[k] === undefined) {
       if (basisServer) continue;                                               // Plan des Clients = Modelldienst

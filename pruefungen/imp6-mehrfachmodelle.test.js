@@ -953,8 +953,8 @@ describe("10. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG am Server (IMP-6 Planwirkun
       delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB;
       expect(FP.schichtmodellWirkungAktiv()).toBe(false);
       for (const k of Object.keys(token)) expect((await anfrage("/api/bestand", { token: token[k] })).schichtmodellWirkung, `ohne AB ${k}`).toBeUndefined();
-      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2000-01-01";
-      for (const k of ["LT", "KU", "PL"]) expect((await anfrage("/api/bestand", { token: token[k] })).schichtmodellWirkungAb, k).toBe("2000-01-01");
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-01-01";
+      for (const k of ["LT", "KU", "PL"]) expect((await anfrage("/api/bestand", { token: token[k] })).schichtmodellWirkungAb, k).toBe("2027-01-01");
       /* Der Server-Einstieg (daten.mjs → schichtmodell-wirkung.mjs) hat die Quelle gesetzt: die Planrechnung des Servers folgt. */
       expect(FP.schichtmodellWirkungAktiv()).toBe(true);
       for (const k of ["LT", "KU", "PL"]) expect((await anfrage("/api/bestand", { token: token[k] })).schichtmodellWirkung, k).toBe(true);

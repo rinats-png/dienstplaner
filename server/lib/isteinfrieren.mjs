@@ -150,7 +150,7 @@ export function postenBesatzung(m, eid, d, pid, merk = new Map()) {
     .sort((a, b) => (a.id < b.id ? -1 : 1));
   if (!pool.length) { merk.set(k, out); return out; }
   const start = Math.abs(between(m.anker, d)) % pool.length;
-  const wirkung = schichtmodellWirkungAm(d);                                // AUS oder vor dem Stichtag (P2-27): wie bisher
+  const wirkung = schichtmodellWirkungAm(d, m);                                // AUS oder vor dem Stichtag (P2-27): wie bisher
   let n = 0;
   for (let i = 0; i < pool.length && n < rest; i++) {
     const p = pool[(start + i) % pool.length];
