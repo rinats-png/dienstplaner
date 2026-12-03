@@ -11,7 +11,7 @@
    Rechte und Mandantentrennung über den echten Handler: entwuerfe-p18-11m-migration-handler.test.js. Alles synthetisch.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { migrationAktion, migrationRueckwegAktion, migrationsplan, MIGRATION_RUECKWEG_TAGE } from "../server/lib/entwurfsmodell-migration.mjs";
@@ -40,6 +40,24 @@ async function raum(m) {
 }
 const lesen = async (r) => (await B.bestandLesenStreng(laden(), r)).bestand.mandanten[0];
 const stand = async (r) => (await B.bestandLesenStreng(laden(), r)).stand;
+/* Byte-Abbild aller Dateien des Raums in der Ablage (Kern, Scherben, Journal, Stand). */
+async function abbild(r) {
+  const dir = path.join(wurzel, "centric");
+  const out = {};
+  for (const n of (await readdir(dir)).sort()) if (n.includes(r + "%") || n.includes(r + ":") || n.includes(encodeURIComponent(r)))
+    out[n] = (await readFile(path.join(dir, n))).toString("base64");
+  expect(Object.keys(out).length, `Abbild ${r}`).toBeGreaterThan(0);
+  return out;
+}
+/* Abweisung: genau dieser Code (und Status), danach ist der Raum byte-gleich. */
+async function abgewiesen(r, aufruf, code, status = 409) {
+  const vorher = await abbild(r);
+  const e = await aufruf();
+  expect([e.status, e.daten.code], JSON.stringify(e.daten)).toEqual([status, code]);
+  expect(e.daten.monate).toBeUndefined();
+  expect(await abbild(r)).toEqual(vorher);
+  return e;
+}
 const migrieren = (r, rumpf = {}, sitz, jetzt = JETZT) => migrationAktion({ store: laden(), sitzung: sitz || S(r), rumpf, jetzt }, true);
 const zurueck = (r, rumpf = { bestaetigt: true }, sitz, jetzt = JETZT) => migrationRueckwegAktion({ store: laden(), sitzung: sitz || S(r), rumpf, jetzt }, true);
 /* Trockenlauf, dann Bestätigung mit den gesehenen Monaten. */
@@ -63,14 +81,14 @@ afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
 describe("a) Trockenlauf: lesend, Horizont nach ENTWURF-E-3", () => {
   it("ohne Planfreigabe: laufender Monat bis letzter Monat mit Einteilungen, je Monat Personen und Tage; nichts geschrieben", async () => {
     const r = await raum(betrieb());
-    const vorher = await stand(r);
+    const vorher = await abbild(r);
     const t = await migrieren(r);
     expect(t.status, JSON.stringify(t.daten)).toBe(200);
     expect(t.daten).toMatchObject({ ok: true, art: "ohne-planfreigabe", sperre: null, unsichtbar: [] });
     expect(t.daten.monate).toEqual([{ ym: "2099-05", personen: 2, tage: 2 }, { ym: "2099-06", personen: 0, tage: 0 },
       { ym: "2099-07", personen: 0, tage: 0 }, { ym: "2099-08", personen: 1, tage: 1 }]);
     expect(t.daten.horizont).toMatchObject({ von: "2099-05", bis: "2099-08", grundBis: "2099-08", fensterBis: "2100-05" });
-    expect(await stand(r)).toBe(vorher);
+    expect(await abbild(r)).toEqual(vorher);
     expect(t.spur).not.toMatch(/Va1|Na1|a1\|/);
   });
   it("mindestens der ganze Folgemonat; die Leitung kann erweitern, nicht über das Fenster", async () => {
@@ -79,7 +97,7 @@ describe("a) Trockenlauf: lesend, Horizont nach ENTWURF-E-3", () => {
     expect((await migrieren(r, { bis: "2099-09" })).daten.monate.map((x) => x.ym)).toEqual(["2099-05", "2099-06", "2099-07", "2099-08", "2099-09"]);
     /* Ein kürzeres bis kürzt den Grundhorizont nie. */
     expect((await migrieren(r, { bis: "2099-05" })).daten.monate.map((x) => x.ym)).toEqual(["2099-05", "2099-06"]);
-    for (const bis of ["2100-06", "2099-04", "2099-13", 5]) expect((await migrieren(r, { bis })).daten.code, String(bis)).toBe("anfrage-ungueltig");
+    for (const bis of ["2100-06", "2099-04", "2099-13", 5]) await abgewiesen(r, () => migrieren(r, { bis }), "anfrage-ungueltig", 400);
   });
   it("sichtbare Pläne werden nie unsichtbar: Schichtfolge im Fenster erweitert den Horizont selbst", async () => {
     /* a1 fährt die Schichtfolge bis 2099-09-15, danach ausgetreten: sichtbar bis September. */
@@ -97,14 +115,11 @@ describe("a) Trockenlauf: lesend, Horizont nach ENTWURF-E-3", () => {
     const jenseits = betrieb({ abweichungen: { "a1|2100-07-01": "F" } });   // Fenster 2099-05 bis 2100-05 (13 Monate)
     for (const [name, m, ym] of [["Schichtfolge", ohneEnde, "2100-06"], ["Einteilung", jenseits, "2100-07"]]) {
       const r = await raum(m);
-      const vorher = await stand(r);
       const t = await migrieren(r);
       expect(t.daten.sperre, name).toBe("horizont-grenze");
       expect(t.daten.unsichtbar.map((x) => x.ym), name).toContain(ym);
       expect(t.daten.monate.at(-1).ym, name).toBe("2100-05");
-      const b = await migrieren(r, { bestaetigt: true, monate: t.daten.monate.map((x) => x.ym) });
-      expect([b.status, b.daten.code], name).toEqual([409, "horizont-grenze"]);
-      expect(await stand(r), name).toBe(vorher);
+      await abgewiesen(r, () => migrieren(r, { bestaetigt: true, monate: t.daten.monate.map((x) => x.ym) }), "horizont-grenze");
     }
   });
   it("mit Planfreigabe (3.2): die freigegebenen Monate, nichts wird unsichtbar, kein Erweitern", async () => {
@@ -112,23 +127,19 @@ describe("a) Trockenlauf: lesend, Horizont nach ENTWURF-E-3", () => {
     const t = await migrieren(r);
     expect(t.daten).toMatchObject({ art: "planfreigabe", sperre: null, unsichtbar: [], horizont: null });
     expect(t.daten.monate.map((x) => x.ym)).toEqual(["2099-04", "2099-05"]);
-    expect((await migrieren(r, { bis: "2099-09" })).daten.code).toBe("anfrage-ungueltig");
+    await abgewiesen(r, () => migrieren(r, { bis: "2099-09" }), "anfrage-ungueltig", 400);
   });
   it("fremder Betrieb an der Aktion: betrieb-unbekannt, nichts gelesen ausgegeben, nichts geschrieben", async () => {
     const r = await raum(betrieb());
-    const vorher = await stand(r);
-    for (const rumpf of [{}, { bestaetigt: true, monate: ["2099-05", "2099-06", "2099-07", "2099-08"] }]) {
-      const e = await migrieren(r, rumpf, S(r, "leitung", "l1", { mandantId: "m-fremd" }));
-      expect([e.status, e.daten.code, e.daten.monate]).toEqual([404, "betrieb-unbekannt", undefined]);
-    }
-    expect((await zurueck(r, undefined, S(r, "leitung", "l1", { mandantId: "m-fremd" }))).daten.code).toBe("betrieb-unbekannt");
-    expect(await stand(r)).toBe(vorher);
+    for (const rumpf of [{}, { bestaetigt: true, monate: ["2099-05", "2099-06", "2099-07", "2099-08"] }])
+      await abgewiesen(r, () => migrieren(r, rumpf, S(r, "leitung", "l1", { mandantId: "m-fremd" })), "betrieb-unbekannt", 404);
+    await abgewiesen(r, () => zurueck(r, undefined, S(r, "leitung", "l1", { mandantId: "m-fremd" })), "betrieb-unbekannt", 404);
   });
   it("ohne Aktivierung lesbar, aber gesperrt (nicht-aktiv)", async () => {
     const r = await raum(betrieb({ einstellungen: {} }));
     const t = await migrieren(r);
     expect([t.status, t.daten.sperre]).toEqual([200, "nicht-aktiv"]);
-    expect((await migrieren(r, { bestaetigt: true, monate: t.daten.monate.map((x) => x.ym) })).daten.code).toBe("nicht-aktiv");
+    await abgewiesen(r, () => migrieren(r, { bestaetigt: true, monate: t.daten.monate.map((x) => x.ym) }), "nicht-aktiv");
   });
   it("reiner Plan: der Trockenlauf rechnet auf einer Kopie", () => {
     const m = betrieb();
@@ -141,7 +152,7 @@ describe("a) Trockenlauf: lesend, Horizont nach ENTWURF-E-3", () => {
 describe("b) Bestätigung", () => {
   it("Pflicht-Mutation „Migration ohne Bestätigung“: ohne bestaetigt: true wird nichts geschrieben, auch nicht mit Monaten", async () => {
     const r = await raum(betrieb());
-    const vorher = await stand(r);
+    const vorher = await abbild(r);
     const t = await migrieren(r);
     const monate = t.daten.monate.map((x) => x.ym);
     for (const rumpf of [{}, { monate }, { monate, bestaetigt: "ja" }, { monate, bestaetigt: 1 }]) {
@@ -149,17 +160,16 @@ describe("b) Bestätigung", () => {
       expect(e.daten.migriert, JSON.stringify(rumpf)).not.toBe(true);
       expect(e.ausgang, JSON.stringify(rumpf)).not.toBe("entwurfsmodell-migriert");
     }
-    expect(await stand(r)).toBe(vorher);
+    expect(await abbild(r)).toEqual(vorher);
     const m = await lesen(r);
     expect(m.veroeffentlichung).toBeUndefined();
     expect(m.einstellungen.entwurfsmodell.migration).toBeUndefined();
   });
   it("die Bestätigung ist an den gesehenen Trockenlauf gebunden", async () => {
     const r = await raum(betrieb());
-    const vorher = await stand(r);
     for (const monate of [undefined, [], ["2099-05", "2099-06"], ["2099-05", "2099-06", "2099-07", "2099-08", "2099-09"]])
-      expect((await migrieren(r, { bestaetigt: true, monate })).daten.code, JSON.stringify(monate)).toBe(monate === undefined ? "anfrage-ungueltig" : "trockenlauf-geaendert");
-    expect(await stand(r)).toBe(vorher);
+      await abgewiesen(r, () => migrieren(r, { bestaetigt: true, monate }), monate === undefined ? "anfrage-ungueltig" : "trockenlauf-geaendert",
+        monate === undefined ? 400 : 409);
   });
   it("ohne Planfreigabe (3.3): je Monat des Horizonts Version 1 migration, Pflicht an, keine Mitteilung, Protokoll", async () => {
     const r = await raum(betrieb());
@@ -187,7 +197,9 @@ describe("b) Bestätigung", () => {
     expect(istEntwurfstag(m, "2099-09-01", HEUTE)).toBe(true);
     expect(Object.values(aufgeloesterMonat(vor, "2099-09")).filter((x) => x !== "-")).toEqual([]);
     /* Zweimal geht nicht. */
-    expect((await bestaetigen(r)).daten.code).toBe("schon-migriert");
+    const t2 = await migrieren(r);
+    expect(t2.daten.sperre).toBe("schon-migriert");
+    await abgewiesen(r, () => migrieren(r, { bestaetigt: true, monate: t2.daten.monate.map((x) => x.ym) }), "schon-migriert");
   });
   it("mit Planfreigabe (3.2): datenneutral — Freigaben, Pflicht und Plan unverändert, Version = Stand", async () => {
     const freigaben = { "2099-04": { stand: 3, zeit: "x", durch: "Vl1 Nl1" }, "2099-05": { stand: 1, zeit: "y", durch: null } };
@@ -217,10 +229,9 @@ describe("b) Bestätigung", () => {
   it("B-3: nur eine aktive Person der Leitung; ausgetreten oder anonymisiert: keine-berechtigung, nichts geschrieben", async () => {
     for (const l1 of [person("l1", "leitung", { austritt: "2099-04-30" }), person("l1", "leitung", { anonym: true })]) {
       const r = await raum(betrieb({ personen: [l1, person("a1", "mitarbeiter")] }));
-      const vorher = await stand(r);
-      expect((await migrieren(r, { bestaetigt: true, monate: ["2099-05", "2099-06", "2099-07", "2099-08"] })).daten.code).toBe("keine-berechtigung");
-      expect((await migrieren(r)).daten.code).toBe("keine-berechtigung");
-      expect(await stand(r)).toBe(vorher);
+      await abgewiesen(r, () => migrieren(r, { bestaetigt: true, monate: ["2099-05", "2099-06", "2099-07", "2099-08"] }), "keine-berechtigung", 403);
+      await abgewiesen(r, () => migrieren(r), "keine-berechtigung", 403);
+      await abgewiesen(r, () => zurueck(r), "keine-berechtigung", 403);
     }
   });
 });
@@ -241,14 +252,14 @@ describe("c) Rückweg", () => {
     expect(m.einstellungen.entwurfsmodell.verlauf.map((x) => x.aktion)).toEqual(["aktiviert", "migriert", "migration-zurueckgenommen"]);
     expect(m.einstellungen.entwurfsmodell.aktiv).toBe(true);
     /* Ein zweiter Rückweg findet nichts mehr; eine neue Migration ist wieder möglich. */
-    expect((await zurueck(r)).daten.code).toBe("nicht-migriert");
+    await abgewiesen(r, () => zurueck(r), "nicht-migriert");
     expect((await bestaetigen(r)).status).toBe(200);
   });
   it("nach 14 Kalendertagen zu", async () => {
     const r = await raum(betrieb());
     await bestaetigen(r);
     const spaeter = new Date(JETZT.getTime() + (MIGRATION_RUECKWEG_TAGE + 1) * 86400000);
-    expect((await zurueck(r, undefined, undefined, spaeter)).daten.code).toBe("rueckweg-zu");
+    await abgewiesen(r, () => zurueck(r, undefined, undefined, spaeter), "rueckweg-zu");
   });
   it("Pflicht-Mutation „Rückweg nach Version 2“: eine neue Version sperrt den Rückweg, nichts wird zurückgebaut", async () => {
     const r = await raum(betrieb());
@@ -260,11 +271,39 @@ describe("c) Rückweg", () => {
     const v2 = { ...v1, version: 2, art: "sofortaenderung", verlauf: [...v1.verlauf, { ...v1.verlauf[0], version: 2, art: "sofortaenderung", geaendert: 1 }] };
     const neu = { ...mit.bestand, mandanten: [{ ...m, veroeffentlichung: { ...m.veroeffentlichung, "2099-06": v2 }, freigaben: { ...m.freigaben, "2099-06": { ...m.freigaben["2099-06"], stand: 2 } } }] };
     expect((await B.bestandSchreiben(laden(), r, neu, { erwarteterStand: mit.stand, durch: "Pruefung" })).ok).toBe(true);
-    const vorher = await stand(r);
-    const e = await zurueck(r);
-    expect([e.status, e.daten.code]).toEqual([409, "rueckweg-zu"]);
-    expect(await stand(r)).toBe(vorher);
+    await abgewiesen(r, () => zurueck(r), "rueckweg-zu");
     expect(Object.keys((await lesen(r)).veroeffentlichung)).toHaveLength(4);
+  });
+  /* Nachgeschärft (Koordinator, Mutation „Rückweg nach Version 2“): Fälle, in denen NUR die Prüfung auf eine Version nach
+     der Migration den Rückweg sperrt — keine angelegte Freigabe geändert, kein Entwurf, Pflicht unverändert. */
+  /** Version nach der Migration in Monat `ym` schreiben, wie eine Veröffentlichung: Version, Verlauf, gespiegelte Freigabe. */
+  async function veroeffentlichen(r, ym, version) {
+    const mit = await B.bestandLesenStreng(laden(), r);
+    const m = mit.bestand.mandanten[0];
+    const basis = Object.values(m.veroeffentlichung)[0];
+    const alt = m.veroeffentlichung[ym];
+    const eintrag = { version, art: "veroeffentlichung", am: "2099-05-11T09:00:00.000Z", von: "l1", inhalt: basis.inhalt, geaendert: 1, empfaenger: 1 };
+    const v = { ...basis, version, art: "veroeffentlichung", am: eintrag.am, verlauf: [...(alt ? alt.verlauf : []), eintrag] };
+    const neu = { ...mit.bestand, mandanten: [{ ...m, veroeffentlichung: { ...m.veroeffentlichung, [ym]: v },
+      freigaben: { ...m.freigaben, [ym]: { stand: version, zeit: eintrag.am, durch: null } } }] };
+    expect((await B.bestandSchreiben(laden(), r, neu, { erwarteterStand: mit.stand, durch: "Pruefung" })).ok).toBe(true);
+  }
+  it("Monat B neu veröffentlicht, Monat A unverändert: genau rueckweg-zu, Raum byte-gleich, keine Teilrücknahme von A", async () => {
+    const r = await raum(betrieb());
+    await bestaetigen(r);
+    await veroeffentlichen(r, "2099-09", 1);                       // B: erster Monat nach dem Horizont, neu veröffentlicht
+    const a = (await lesen(r)).veroeffentlichung["2099-05"];      // A: migriert, unverändert
+    await abgewiesen(r, () => zurueck(r), "rueckweg-zu");
+    expect((await lesen(r)).veroeffentlichung["2099-05"]).toEqual(a);
+  });
+  it("mit Planfreigabe (3.2): Version nach der migrierten (Stand 3 → 4) sperrt mit genau rueckweg-zu, Raum byte-gleich", async () => {
+    const freigaben = { "2099-04": { stand: 3, zeit: "x", durch: "Vl1 Nl1" }, "2099-05": { stand: 1, zeit: "y", durch: null } };
+    const r = await raum(betrieb({ freigaben, einstellungen: { entwurfsmodell: AKTIV, planFreigabePflicht: true } }));
+    await bestaetigen(r);
+    await veroeffentlichen(r, "2099-04", 4);
+    const a = (await lesen(r)).veroeffentlichung["2099-05"];
+    await abgewiesen(r, () => zurueck(r), "rueckweg-zu");
+    expect((await lesen(r)).veroeffentlichung["2099-05"]).toEqual(a);
   });
   it("entgegenstehende Änderungen sperren: Entwurf auf der migrierten Version, Pflicht geändert, neue Veröffentlichung", async () => {
     const faelle = {
@@ -279,11 +318,7 @@ describe("c) Rückweg", () => {
       const mit = await B.bestandLesenStreng(laden(), r);
       const neu = { ...mit.bestand, mandanten: [aendern(mit.bestand.mandanten[0])] };
       expect((await B.bestandSchreiben(laden(), r, neu, { erwarteterStand: mit.stand, durch: "Pruefung" })).ok, name).toBe(true);
-      const vorher = await stand(r);
-      const e = await zurueck(r);
-      expect(e.status, name).toBe(409);
-      expect(["aenderung-entgegen", "rueckweg-zu"], name).toContain(e.daten.code);
-      expect(await stand(r), name).toBe(vorher);
+      await abgewiesen(r, () => zurueck(r), name === "veroeffentlicht" ? "rueckweg-zu" : "aenderung-entgegen");
     }
   });
   it("mit Planfreigabe (3.2): Freigaben bleiben, nur die Versionen der Migration gehen", async () => {
@@ -298,9 +333,9 @@ describe("c) Rückweg", () => {
   });
   it("nur mit bestaetigt: true; ohne Migration nicht-migriert", async () => {
     const r = await raum(betrieb());
-    expect((await zurueck(r)).daten.code).toBe("nicht-migriert");
+    await abgewiesen(r, () => zurueck(r), "nicht-migriert");
     await bestaetigen(r);
-    for (const rumpf of [{}, { bestaetigt: "ja" }, { bestaetigt: true, extra: 1 }]) expect((await zurueck(r, rumpf)).daten.code).toBe("anfrage-ungueltig");
+    for (const rumpf of [{}, { bestaetigt: "ja" }, { bestaetigt: true, extra: 1 }]) await abgewiesen(r, () => zurueck(r, rumpf), "anfrage-ungueltig", 400);
   });
 });
 

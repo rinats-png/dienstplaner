@@ -89,18 +89,20 @@ describe("Rechte und Mandantentrennung serverseitig", () => {
     const r = await raum("p18-11m-h-rechte", [betrieb()]);
     const vorher = await zustand(r);
     const faelle = {
-      planer: [await token(r, "planer", "p1"), 403],
-      subplaner: [await token(r, "subplaner", "s1"), 403],
-      mitarbeiter: [await token(r, "mitarbeiter", "a1"), 403],
-      betriebsrat: [await token(r, "betriebsrat", "r1"), 403],
-      betreiber: [await token(r, "betreiber", null), 403],
-      "leitung ohne zweiten Faktor": [await token(r, "leitung", "l1", { zweifaktor: false }), 403],
+      planer: [await token(r, "planer", "p1"), 403, "keine-berechtigung"],
+      subplaner: [await token(r, "subplaner", "s1"), 403, "keine-berechtigung"],
+      mitarbeiter: [await token(r, "mitarbeiter", "a1"), 403, "keine-berechtigung"],
+      betriebsrat: [await token(r, "betriebsrat", "r1"), 403, "keine-berechtigung"],
+      betreiber: [await token(r, "betreiber", null), 403, "keine-berechtigung"],
+      "leitung ohne zweiten Faktor": [await token(r, "leitung", "l1", { zweifaktor: false }), 403, "zweiter-faktor-noetig"],
     };
-    for (const [name, [tok, status]] of Object.entries(faelle)) {
+    for (const [name, [tok, status, code]] of Object.entries(faelle)) {
       for (const [weg, rumpf] of [["/api/entwurfsmodell-migration", {}], ["/api/entwurfsmodell-migration", { bestaetigt: true, monate: MONATE }],
         ["/api/entwurfsmodell-migration-rueckweg", { bestaetigt: true }]]) {
+        const vorherEinzeln = await zustand(r);
         const a = await anfrage(weg, { token: tok, rumpf });
-        expect(a.status, `${name} ${weg} ${JSON.stringify(a.json)}`).toBe(status);
+        expect([a.status, a.json && a.json.code], `${name} ${weg} ${JSON.stringify(a.json)}`).toEqual([status, code]);
+        expect(await zustand(r), `${name} ${weg}`).toBe(vorherEinzeln);
         expect(a.json && a.json.monate, `${name} ${weg}: kein Trockenlauf`).toBeUndefined();
       }
     }
@@ -109,8 +111,10 @@ describe("Rechte und Mandantentrennung serverseitig", () => {
   });
 
   it("ohne Sitzung 401", async () => {
-    for (const weg of ["/api/entwurfsmodell-migration", "/api/entwurfsmodell-migration-rueckweg"])
-      expect((await anfrage(weg, { rumpf: { bestaetigt: true } })).status, weg).toBe(401);
+    for (const weg of ["/api/entwurfsmodell-migration", "/api/entwurfsmodell-migration-rueckweg"]) {
+      const x = await anfrage(weg, { rumpf: { bestaetigt: true } });
+      expect([x.status, x.json && x.json.fehler], weg).toEqual([401, "Nicht angemeldet."]);
+    }
   });
 
   it("fremder Mandant: eine Sitzung mit fremder Betriebskennung erreicht den Betrieb nicht; ein anderer Raum bleibt unberührt", async () => {
@@ -123,7 +127,8 @@ describe("Rechte und Mandantentrennung serverseitig", () => {
     for (const [weg, rumpf] of [["/api/entwurfsmodell-migration", {}], ["/api/entwurfsmodell-migration", { bestaetigt: true, monate: MONATE }],
       ["/api/entwurfsmodell-migration-rueckweg", { bestaetigt: true }]]) {
       const x = await anfrage(weg, { token: fremd, rumpf });
-      expect(x.status, `${weg} ${JSON.stringify(x.json)}`).toBe(401);
+      expect([x.status, x.json && x.json.fehler], `${weg} ${JSON.stringify(x.json)}`).toEqual([401, "Nicht angemeldet."]);
+      expect(await zustand(a), weg).toBe(vorherA);
       expect(x.json && x.json.monate).toBeUndefined();
     }
     /* Die Leitung von Raum B migriert ihren Betrieb — Raum A bleibt, wie er war. */
@@ -138,10 +143,12 @@ describe("Rechte und Mandantentrennung serverseitig", () => {
     const alt = (await sitzungAnlegen({ bestand: r, name: "V Nl1", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", zweifaktor: true },
       3600 * 1000, { jetzt: () => Date.now() - 30 * 60 * 1000 })).token;
     expect((await anfrage("/api/entwurfsmodell-migration", { token: alt })).status).toBe(200);
+    const vorher = await zustand(r);
     const b = await anfrage("/api/entwurfsmodell-migration", { token: alt, rumpf: { bestaetigt: true, monate: MONATE } });
     expect([b.status, b.json.neuAnmelden]).toEqual([403, true]);
     const z = await anfrage("/api/entwurfsmodell-migration-rueckweg", { token: alt, rumpf: { bestaetigt: true } });
     expect([z.status, z.json.neuAnmelden]).toEqual([403, true]);
+    expect(await zustand(r)).toBe(vorher);
     expect((await B.bestandLesenStreng(laden(), r)).bestand.mandanten[0].veroeffentlichung).toBeUndefined();
   });
 });

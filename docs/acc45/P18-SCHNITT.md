@@ -655,9 +655,16 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     Frische). Kein Lade-Haken in `e2e/`, keine E2E mit Schalter. Keine Oberfläche: Für Migration und Aktivierung gibt es
     unter `design/` keine Referenz.
   - **Pflicht-Mutationen (nicht committet, zurückgesetzt):** „Migration ohne Bestätigung“ (der Trockenlauf schreibt, sobald
-    `monate` mitkommen) macht 1 von 21 Tests rot. „Rückweg nach Version 2“ (Prüfung auf eine Version nach der Migration
-    entfernt) macht 2 von 21 Tests rot: Bei Version 2 sperrt nur noch die geänderte Freigabe mit dem falschen Grund, und
-    eine neue Veröffentlichung in einem weiteren Monat würde zurückgebaut.
+    `monate` mitkommen) macht 1 von 23 Tests rot. „Rückweg nach Version 2“ (Prüfung auf eine Version nach der Migration
+    entfernt) machte zuerst nur 2 von 21 Tests rot, einen davon nur über die Freigabeprüfung mit falschem Grund.
+  - **Nachgeschärft (Koordinator):** Jede Abweisung prüft jetzt den genauen Code und Status. Danach muss der Raum
+    byte-gleich sein; verglichen werden alle Dateien des Raums in der Ablage. Im Handler-Test sind Code und Stand je
+    Aufruf geprüft. Zwei neue Fälle, in denen nur die Versionsprüfung sperrt: (1) Monat B (2099-09) wird nach der
+    Migration neu veröffentlicht, Monat A bleibt unverändert. Erwartet: genau `rueckweg-zu`, Raum byte-gleich, A nicht
+    teilweise zurückgenommen. (2) Betrieb mit Planfreigabe, Version 4 nach der migrierten Version 3: ebenso.
+    Erneute Mutation: **4 von 23 rot**. Drei davon sind rot, weil der Rückweg dann tatsächlich durchläuft (200 statt
+    `rueckweg-zu`): die beiden neuen Fälle und „neue Veröffentlichung“ unter den entgegenstehenden Änderungen. Der
+    Fall „Version 2“ ist rot, weil `aenderung-entgegen` statt `rueckweg-zu` kommt. Die Mutation ist zurückgesetzt.
 - **Review W10 I-m, Baustein gebaut:** `entwurfsmodell.mjs migrationVermerken(m, ym, { am, von, rolle })` ist der
   Baustein für b).
   - Hat der Monat schon eine Veröffentlichung, bleibt sie unverändert. Sonst entsteht Version 1 `migration` mit
