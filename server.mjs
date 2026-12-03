@@ -43,7 +43,7 @@ import { zustand, oeffentlich, detailErlaubt, ueberwachungStarten } from "./serv
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
 import { ereignis } from "./server/lib/gesund-zaehler.mjs";
 import { voruebergehend } from "./server/lib/bestand.mjs";
-import { bindungErneuern, zustandPruefen, zustandsVerzeichnis } from "./server/lib/schluesselepoche.mjs";
+import { bindungErneuern, zustandPruefen, zustandsVerzeichnis, zustandsVerzeichnisPruefen } from "./server/lib/schluesselepoche.mjs";
 import { widerrufbuchStart, buchGeprueft } from "./server/lib/widerrufbuch.mjs";
 import { kontobuchStart, kontobuchGeprueft } from "./server/lib/kontowiderrufbuch.mjs";
 import { verlustbuchPruefen, befundText } from "./server/lib/verlustbuch.mjs";
@@ -578,8 +578,13 @@ const bindungTakt = () => bindungErneuern({ nurWennVorhanden: true }).then(() =>
   if (!bindungFehlerGemeldet) console.error("Sicherungsschlüssel: Schlüsselepoche nicht prüfbar, Schlüssel gelten nicht:", e && e.message ? e.message : e);
   bindungFehlerGemeldet = true;
 });
+/* Befund 2026-12-03: Ohne nutzbares Zustandsverzeichnis gilt auch kein Zugang (Widerrufbücher fail-closed) und kein
+   Bestätigungslink — /gesund meldet dann 503 (Prüfung „zustand“), die Registrierung nimmt nichts an. */
+zustandsVerzeichnisPruefen().then((z) => {
+  if (z.stufe !== "ok") console.error(`KRITISCH Zustandsverzeichnis: ${z.text} (CENTRIC_ZUSTAND). Kein Zugang, keine Registrierung, /gesund 503 — Mount prüfen (BEREITSTELLUNG.md §5.4).`);
+}, () => {});
 zustandPruefen().then((z) => {
-  if (z.stufe !== "ok") console.error(`WARNUNG Sicherungsschlüssel: ${z.text} (CENTRIC_ZUSTAND). Bis zur Behebung gilt kein Sicherungsschlüssel; alles andere läuft.`);
+  if (z.stufe !== "ok") console.error(`WARNUNG Sicherungsschlüssel: ${z.text} (CENTRIC_ZUSTAND). Bis zur Behebung gilt kein Sicherungsschlüssel.`);
   else console.log(`Sicherungsschlüssel: Zustandsverzeichnis nutzbar${z.text ? ` (${z.text})` : ""}`);
 }, () => {});
 bindungTakt();
