@@ -205,10 +205,11 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
    w4-kopf-und-verwaltung.test.js); im Dunkelthema ist text hell, die Pille also hell. Knöpfe in Karten bleiben Akzent.
    Getroffen wird die Knopfgruppe rechts neben dem Titelblock von H1 (src/ui/bausteine.jsx: div mit h1.titel, daneben die
    Gruppe); nur H1 rendert h1.titel. Über :has statt einer Klasse, damit bausteine.jsx byte-gleich zur Basis der
-   Radius-Pins bleibt (v4-3b-querschnitt-2). „+“ nur bei Anlegen-Knöpfen (mit-plus); der Ersatztext "" hält es aus dem
+   Radius-Pins bleibt (v4-3b-querschnitt-2). Ausnahme kopf-akzent: Wo die Referenz den Kopfknopf im Akzent zeigt
+   (06 Lagebild, „Krankmeldung erfassen“), bleibt er Akzent. „+“ nur bei Anlegen-Knöpfen (mit-plus); der Ersatztext "" hält es aus dem
    zugänglichen Namen. */
-:root[data-v4-app] div:has(> h1.titel) + div .btn-primary{background:var(--v4-text); border-color:var(--v4-text); color:var(--v4-flaeche);}
-:root[data-v4-app] div:has(> h1.titel) + div .btn-primary:hover{background:var(--v4-dim); border-color:var(--v4-dim); color:var(--v4-flaeche);}
+:root[data-v4-app] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent){background:var(--v4-text); border-color:var(--v4-text); color:var(--v4-flaeche);}
+:root[data-v4-app] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover{background:var(--v4-dim); border-color:var(--v4-dim); color:var(--v4-flaeche);}
 :root[data-v4-app] div:has(> h1.titel) + div .btn-primary.mit-plus::before{content:"+" / ""; font-size:1.25em; font-weight:500; line-height:1; margin-right:8px;}
 
 /* 36 Zuschlagsregeln kompakt, 38 Dienstarten (Stift, Platzhalterkarte), 42 Rechtstexte als Karten. Nur Tokens. */
