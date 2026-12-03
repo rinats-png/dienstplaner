@@ -79,11 +79,9 @@ Gebaut hinter `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG`. Er schaltet nur bei g
 3. **Nur „persönlich“ oder „Rückruf“** gilt im Vertretungsfall für alle Freigebenden, auch für die Leitung.
 4. **Benennen, bevor etwas verloren geht.** Die Benennung muss vor der Eröffnung wirksam sein, also bestätigt, 72 h alt
    und ohne Widerspruch. Ebenso muss der Faktor der Vertretung vor der Eröffnung bestehen (H1 wie bei Leitungen).
-5. **Vertragsadresse** ist `kontakt` im Betreiberstamm. Die Leitung kann sie nicht ändern (`BETREIBERSTAMM` in
-   `rechte.mjs`). Ohne gültige Adresse gibt es keine Benennung (409). Die Bestätigung muss **innerhalb** der 72 h
-   kommen, sonst verfällt die Benennung. Die Mail enthält einen Bestätigungscode. Bestätigt wird nur per POST, nie per
-   GET-Link, weil Mailscanner Links vorab aufrufen. Die offene Frage oben bleibt für die Koordination: Der Rückruf über
-   eine Telefonnummer aus dem Vertrag ist nicht gebaut.
+5. **Bestätigung nur per verifiziertem Rückruf** (Betreiberentscheidung 03.12.2026 abends, ersetzt den früheren
+   Bestätigungscode per Mail an die Vertragsadresse; siehe Abschnitt „Umbau auf den verifizierten Rückruf“ unten). Die
+   Vertragsadresse (`kontakt`) erhält nur noch die Nachricht bei Eröffnung eines Vertretungsfalls.
 6. **Widerspruch** ist jederzeit möglich, nicht nur während der 72 h, denn er nimmt nur etwas weg. Ohne Kennung trifft er
    alle Benennungen des Betriebs. Danach zählt die Vertretung nie mehr; eine neue Benennung ist nötig.
 7. **Höchstens zwei** nicht widersprochene Benennungen je Betrieb, denn mehr als zwei braucht der Fall n = 0 nicht.
@@ -102,10 +100,78 @@ Gebaut hinter `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG`. Er schaltet nur bei g
 
 ### Grenzen, die bleiben
 
-- Den Code der Vertretung sieht die benennende Leitung einmal. Eine einzige Leitung, die zugleich die Vertragsadresse
-  liest, kann sich selbst als Vertretung eintragen. Das Verfahren verhindert das nicht. Es macht es nur sichtbar: Mail
-  an die Vertragsadresse, 72 h Widerspruchsfrist, Protokoll, im Fall eine Wartefrist von 24 h mit Nachricht an Träger
-  und Vertragsadresse. Ob das genügt, gehört zur offenen Frage oben.
+- Den Code der Vertretung sieht die benennende Leitung einmal. Dass sie sich damit selbst als Vertretung einträgt,
+  verhindert seit dem Umbau der Rückruf: Wirksam wird die Benennung nur, wenn eine andere, unabhängig hinterlegte
+  Person sie am Telefon bestätigt hat (siehe unten). Die Leitung allein kommt nicht mehr über ihr eigenes Postfach durch.
 - Eine Oberfläche für Benennen, Bestätigen und Widersprechen gibt es noch nicht. Die Wege sind dunkel und nur über die
   Schnittstelle erreichbar.
 - Eine Liste der Benennungen für die Leitung ist nicht gebaut. Ein Widerspruch ohne Kennung trifft alle.
+
+## Umbau auf den verifizierten Rückruf (W20, 2026-12-03 abends, Branch `w20/e7w-rueckruf`; dunkel, Schalter aus)
+
+Grundlage: ENTSCHEIDUNG-BETREIBER-2026-12-03.md, „Nachtrag 03.12.2026, abends“. Bestätigt wird nur per verifiziertem
+Rückruf über einen unabhängig bestätigten, bereits hinterlegten Kontaktweg zu einer tatsächlich berechtigten anderen
+Person. Eine Selbstfreigabe über ein Postfach der antragstellenden Leitung gibt es nicht. Ist keine unabhängige
+Identitätsprüfung möglich, gibt es keine Freigabe.
+
+**Analyse: wo die Sicherheit an der Vertragsadresse hing**
+
+- Benennen/Bestätigen: Der Bestätigungscode ging per Mail an `kontakt`. Wer dieses Postfach liest, oft die einzige
+  Leitung selbst, konnte die eigene Benennung bestätigen. `kontakt` ist außerdem eine Rechnungsangabe, die der Betreiber
+  ändern kann (`KAUFMAENNISCHE_FELDER`). Laut WIEDERHERSTELLUNG-GESTRANDETE-BETRIEBE.md (A-4, E-D4) ist sie ausdrücklich
+  kein Bestätigungsweg.
+- Freigabe im Fall: Die Vertretung zählte, sobald ihre Benennung über die Vertragsadresse bestätigt war. Die
+  Nachricht an `kontakt` bei Eröffnung ist nur ein Hinweis, keine Prüfung.
+- Art „Rückruf“ bei `verlust-freigeben`: Das war eine Behauptung ohne Angabe, über welchen Weg zurückgerufen wurde.
+- Hinterlegte, unabhängig bestätigte Kontaktwege im Modell: Mailadressen von Konten (`emailVerifiziertAm`) bestätigt
+  nur die Person selbst, also nicht unabhängig, und eine Vertretung hat kein Konto. Telefonnummern stehen im Bestand
+  (`telefon`, `mobil`). Die Leitung kann sie ändern, und sie sind nicht bestätigt. Einen geeigneten Weg gab es also
+  nicht.
+
+**Gebaut**
+
+- Rückrufweg (`rueckrufweg:<id>`, `lib/kontowiederherstellung-vertretung.mjs`):
+  - Nur Telefon. Gespeichert wird keine Nummer, sondern nur ein Bezug in die Vertragsunterlagen und eine pseudonyme
+    Kennung der angerufenen Person.
+  - Ein Weg wird hinterlegt und dann von einer **zweiten** Person bestätigt.
+  - Geeignet ist er nur, wenn er vor der Benennung (im Fall: vor der Eröffnung) hinterlegt und bestätigt war, nicht
+    widerrufen ist, nach der Bestätigung nicht geändert wurde und aus derselben Epoche stammt. Die antragstellende
+    Leitung (im Fall: Träger und Freigebende) darf weder die angerufene Person sein noch den Weg hinterlegt, bestätigt
+    oder geändert haben.
+- Benennen ohne geeigneten Weg: 409 `kein-rueckrufweg` (fail-closed). Es gibt keinen Bestätigungscode und keine Mail
+  mehr. `POST /api/vertretung/bestaetigen` antwortet immer 409 `rueckruf-erforderlich`.
+- Rückrufvermerk (`benennungRueckrufVermerken`):
+  - Erfasst wird, wer wann über welchen Weg verifiziert hat und wer gegengezeichnet hat.
+  - Es braucht zwei verschiedene Personen; keine davon ist die Leitung oder die angerufene Person.
+  - Der Vermerk ist einmalig und nur innerhalb von 72 h ab der Benennung möglich, nicht nach einem Widerspruch.
+- Wirksamkeit wird bei jeder Freigabe frisch geprüft, auch der Weg (`benennungWirksamPruefen`). Ein Widerruf des Wegs
+  lässt auch eine schon erteilte Teilfreigabe verfallen.
+- Im Vertretungsfall zählt `verfahren: "rueckruf"` nur mit `rueckrufweg` und nur, wenn der Weg die Bedingungen oben
+  erfüllt. Sonst antwortet der Weg mit 403 `rueckruf-ohne-weg`; „persönlich“ bleibt möglich. Der Weg wird in der
+  Freigabe festgehalten.
+- Unverändert:
+  - 72 h für die Benennung, 24 h und 48 h für den Vertretungsfall
+  - Epoche
+  - Zählregel
+  - Widerspruch sperrt den Code
+  - Schalter nur bei genau `true`
+  - Betreiber ohne Weg zur Benennung und ohne Freigabe
+
+**Offene Entscheidungsfrage (fail-closed, bis entschieden)**
+
+Wer darf einen Rückrufweg hinterlegen und bestätigen, und wer darf den Rückruf durchführen und vermerken? Die Doku legt
+das für E7-W nicht fest. Nach E7-W ist der Betreiber nie Freigebender. Für gestrandete Betriebe (A-4 b) ruft dagegen der
+Betreiber über die im Vertrag hinterlegte Nummer zurück. Bis zur Entscheidung gibt es dafür keinen HTTP-Weg. Damit gibt
+es keine wirksame Benennung und keinen „Rückruf“ im Vertretungsfall. Vorschlag:
+
+- Der Betreiber hinterlegt den Rückrufweg aus den Vertragsunterlagen, also die vertretungsberechtigte Person des Kunden
+  laut Vertrag.
+- Ein zweites, personengebundenes Betreiberkonto bestätigt ihn. Bis I.5 entschieden ist (es gibt nur ein Betreiberkonto),
+  bleibt der Weg dadurch gesperrt.
+- Der Betreiber führt den Rückruf durch und vermerkt ihn mit frischem zweitem Faktor; ein zweites Betreiberkonto
+  zeichnet gegen. Der Betreiber sieht dabei keinen Code und gibt nie selbst einen Fall frei.
+- Ein eigener Weg kommt dafür in die Betreiberkonsole, mit Protokoll und ohne Nummer in der Ablage.
+
+Zusatzfrage: Soll „Rückruf“ als Identitätsprüfung des Trägers im Vertretungsfall über einen solchen Weg überhaupt
+zulässig sein, oder nur „persönlich“? Vorschlag: zulässig wie gebaut, nur über einen vorab bestätigten Weg zu einer
+anderen Person als dem Träger.
