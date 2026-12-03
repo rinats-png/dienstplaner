@@ -34,7 +34,7 @@ import { urlaubAntragFehler } from "../lib/antragpruefung.js";
 import { Fehlerband } from "../gestalt/ansichten.jsx";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx";
-import { TelefonKopf, TelefonWoche, TelefonKacheln, naechsterDienst } from "../komponenten/telefon-heute.jsx";
+import { TelefonKopf, TelefonWoche, TelefonKacheln, naechsterDienst, heldOrt } from "../komponenten/telefon-heute.jsx";
 import { MehrListe } from "../komponenten/uebersichten-2.jsx";
 import { KalenderAbo, kalenderAboErlaubt } from "../komponenten/kalender-abo.jsx";
 import { PlanWoche } from "../komponenten/uebersichten-3.jsx";
@@ -124,7 +124,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen }) {
         <section className="th-held" aria-label="Dein Dienst heute">
           <div className="th-oben"><span className="th-rubrik">Dein Dienst heute</span><span className="th-marke">{da.name}</span></div>
           <div className="th-zeit">{da.start} – {da.ende}</div>
-          <div className="th-ort">{n1(dauer(da))} h{da.ort ? ` · ${da.ort}` : ""}</div>
+          <div className="th-ort">{heldOrt(m, p, d0, da)}</div>
           {festEingeplant(m, p.id, d0) && <MFest />}
           {!vorgang.vortag && <div className="th-stempel"><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>}
         </section>

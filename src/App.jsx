@@ -278,7 +278,7 @@ import { MHeute, MStempel, MobilSchale, verknuepfungFuer } from "./ansichten/mob
 import { aktionenBetreiber } from "./app/aktionen/betreiber.js";
 import { aktionenBetrieb } from "./app/aktionen/betrieb.js";
 import { aktionenPlan } from "./app/aktionen/plan.js";
-import { aktionenStammdaten } from "./app/aktionen/stammdaten.js";
+import { aktionenStammdaten, uebergabenGeaendert } from "./app/aktionen/stammdaten.js";
 import { aktionenPlanung } from "./app/aktionen/planung.js";
 import { aktionenEinstellungen } from "./app/aktionen/einstellungen.js";
 import { aktionenAusschreibung } from "./app/aktionen/ausschreibung.js";
@@ -1451,7 +1451,7 @@ function AppInnen() {
       } catch { return 5; }
     };
     const upd = (fn) => setDb((s) => { if (!s) return s; verlauf.current = [s, ...verlauf.current].slice(0, verlaufTiefe(s));
-      const next = fn(s); return next === s ? s : { ...next, stand: (s.stand || 0) + 1 }; });
+      const next = fn(s); if (uebergabenGeaendert(s, next)) verlauf.current = []; return next === s ? s : { ...next, stand: (s.stand || 0) + 1 }; });
     /** Ändert den aktuellen Mandanten und schreibt einen Protokolleintrag. */
     const mUpd = (fn, text) => upd((s) => {
       const mid = s.session.mandantId;

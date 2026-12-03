@@ -21,6 +21,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 import { pruefeGestalt, uebergabenAngleichen } from "../server/lib/gestalt.mjs";
+import { betriebWiederherstellen } from "../server/lib/sicherungen.mjs";
+import { teileAnwenden, teileVersionen } from "../server/lib/teilweg.mjs";
 
 const D = "2026-10-15";
 const person = (id, rolle, einheit) => ({ id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: einheit,
@@ -33,7 +35,7 @@ const bestand = (ich = person("s1", "subplaner", "eA")) => ({
   version: 9, stand: 1, session: null,
   mandanten: [{
     id: "m1", name: "Haus", einheiten: [{ id: "eA", name: "A" }, { id: "eB", name: "B" }, { id: "ePool", name: "Pool", pool: true }],
-    dienstarten: [{ id: "F", name: "Früh" }, { id: "S", name: "Spät" }],
+    dienstarten: [{ id: "F", name: "Früh", start: "06:00" }, { id: "S", name: "Spät", start: "14:00" }],
     personen: [ich, person("a1", "mitarbeiter", "eA"), person("b1", "mitarbeiter", "eB"), person("p1", "mitarbeiter", "ePool"),
       person("pl", "planer", "ALLE"), person("l1", "leitung", "ALLE"), person("r1", "betriebsrat", "ALLE")],
     abweichungen: {}, aenderungen: [], nachrichten: [], anfragen: [],
@@ -46,6 +48,7 @@ const MA = { rolle: "mitarbeiter", person: "a1", betrieb: 0 };
 const BR = { rolle: "betriebsrat", person: "r1", betrieb: 0 };
 const PL = { rolle: "planer", person: "pl", betrieb: 0 };
 const LT = { rolle: "leitung", person: "l1", betrieb: 0 };
+const KD = { rolle: "kunde", person: null, betrieb: 0 };
 
 const sicht = (s, g = bestand()) => bestandFuerRolle(g, s).mandanten[0];
 const ids = (l) => (l || []).map((e) => e.id);
@@ -210,5 +213,156 @@ describe("Leerer Betrieb: uebergaben ist eine Liste", () => {
     expect(angeglichen.mandanten[0].uebergaben).toEqual([]);
     expect(pruefeGestalt(angeglichen).ok).toBe(true);
     expect(uebergabenAngleichen(b).mandanten[0].uebergaben).toEqual({ x: 1 });         // Inhalt wird nicht verworfen
+  });
+});
+
+/* ==========================================================================
+   E-11 (Betreiberentscheidung 2026-12-03): Abgeschlossene Übergaben sind unveränderlich — auf allen Wegen (PUT voll und
+   Einheit, Teilweg, Wiederherstellen, Rückgängig, Import). Ergänzungen nur anhängen, Wer und Wann vom Server. Die
+   empfangende Dienstart („an") ist die tatsächlich folgende Schicht. Löschen nur über den Löschlauf.
+   ========================================================================== */
+describe("E-11: Übergaben unveränderlich", () => {
+  const UNV = /unveränderlich/;
+  it("PUT voll (Planung, Leitung): Inhalt ändern, Einheit umhängen, löschen, Feld ersetzen — abgewiesen", () => {
+    for (const s of [PL, LT]) {
+      expect(schreibe(s, (mm) => { finde(mm.uebergaben, "u-N").lage = "anders"; }).e.verweigert).toMatch(UNV);
+      expect(schreibe(s, (mm) => { finde(mm.uebergaben, "u-B").einheitId = "eA"; }).e.verweigert).toMatch(UNV);
+      expect(schreibe(s, (mm) => { finde(mm.uebergaben, "u-L").an = "Nacht"; }).e.verweigert).toMatch(UNV);
+      expect(schreibe(s, (mm) => { mm.uebergaben = mm.uebergaben.filter((u) => u.id !== "u-B"); }).e.verweigert).toMatch(UNV);
+      expect(schreibe(s, (mm) => { mm.uebergaben = []; }).e.verweigert).toMatch(UNV);
+      expect(schreibe(s, (mm) => { mm.uebergaben = {}; }).e.verweigert).toMatch(UNV);
+    }
+  });
+  it("PUT voll: Ergänzung anhängen — Wer und Wann vom Server, frühere Ergänzungen bleiben byte-gleich", () => {
+    const g = bestand(); finde(g.mandanten[0].uebergaben, "u-B").ergaenzungen = [{ zeit: "z", von: "Vl1 Nl1", text: "alt" }];
+    const { e, m } = schreibe(PL, (mm) => { finde(mm.uebergaben, "u-B").ergaenzungen.push({ text: "Nachtrag", von: "Fremd", zeit: "x" }); }, g);
+    expect(e.verweigert).toBeFalsy();
+    const u = finde(m.uebergaben, "u-B");
+    expect(u.ergaenzungen).toEqual([{ zeit: "z", von: "Vl1 Nl1", text: "alt" }, { zeit: expect.any(String), von: "Vpl Npl", text: "Nachtrag" }]);
+    expect(u.ergaenzungen[1].zeit).not.toBe("x");
+    expect({ ...u, ergaenzungen: [] }).toEqual({ ...finde(roh().uebergaben, "u-B"), ergaenzungen: [] });
+    /* frühere Ergänzung ändern oder entfernen: abgewiesen */
+    expect(schreibe(PL, (mm) => { finde(mm.uebergaben, "u-B").ergaenzungen[0].text = "anders"; }, g).e.verweigert).toMatch(UNV);
+    expect(schreibe(PL, (mm) => { finde(mm.uebergaben, "u-B").ergaenzungen = []; }, g).e.verweigert).toMatch(UNV);
+    expect(schreibe(PL, (mm) => { finde(mm.uebergaben, "u-B").ergaenzungen.push({ text: "  " }); }, g).e.verweigert).toBeTruthy();
+  });
+  it("neue Übergabe: \"an\" ist die folgende Schicht (nicht die Angabe des Absenders), ohne Ergänzungen", () => {
+    const p = schreibe(PL, (mm) => { mm.uebergaben.unshift({ ...ue("u-neu", "S", "eB"), an: "Quatsch", ergaenzungen: [{ text: "vorab" }] }); });
+    expect(p.e.verweigert).toBeFalsy();
+    expect(finde(p.m.uebergaben, "u-neu")).toMatchObject({ an: "Früh", ergaenzungen: [] });
+    const s = schreibe(SUB, (mm) => { mm.uebergaben.unshift({ ...ue("u-neu2", "S", "eA"), an: "Quatsch" }); });
+    expect(s.e.verweigert).toBeFalsy();
+    expect(finde(s.m.uebergaben, "u-neu2").an).toBe("Früh");
+    const g = bestand(); g.mandanten[0].dienstarten = [{ id: "F", name: "Früh", start: "06:00" }, { id: "S", name: "Spät", start: "14:00" },
+      { id: "N", name: "Nacht", start: "22:00" }, { id: "R", name: "Ruf", start: "07:00", form: "ruf" }, { id: "P", name: "Posten", start: "08:00", posten: true }];
+    const n = schreibe(PL, (mm) => { mm.uebergaben.unshift({ ...ue("u-neu3", "S", "eB"), an: null }); }, g);
+    expect(finde(n.m.uebergaben, "u-neu3").an).toBe("Nacht");
+    const n2 = schreibe(PL, (mm) => { mm.uebergaben.unshift({ ...ue("u-neu4", "S", "eB"), dienstId: "N", an: null }); }, g);
+    expect(finde(n2.m.uebergaben, "u-neu4").an).toBe("Früh");
+  });
+  it("PUT Einheit (Schichtverantwortung): eigene Übergabe löschen — auch die älteste am Listenende — abgewiesen", () => {
+    const g = bestand(); g.mandanten[0].uebergaben.push(ue("u-A0", "S", "eA"));
+    expect(schreibe(SUB, (mm) => { mm.uebergaben = mm.uebergaben.filter((u) => u.id !== "u-A0"); }, g).e.verweigert).toBeTruthy();
+    expect(schreibe(SUB, (mm) => { mm.uebergaben = []; }, g).e.verweigert).toBeTruthy();
+  });
+  it("Rückgängig nach dem Abschluss: der frühere Stand ohne die neue Übergabe wird abgewiesen", () => {
+    const erst = schreibe(PL, (mm) => { mm.uebergaben.unshift({ ...ue("u-neu", "S", "eB") }); });
+    expect(erst.e.verweigert).toBeFalsy();
+    const vorher = JSON.parse(JSON.stringify(bestandFuerRolle(bestand(), PL)));
+    const z = zusammenfuehren(erst.e, vorher, PL);
+    expect(z.verweigert).toMatch(UNV);
+  });
+  it("Löschlauf (kontrolliertes Verfahren): darf entfernen", () => {
+    const gelesen = JSON.parse(JSON.stringify(bestandFuerRolle(bestand(), LT)));
+    gelesen.mandanten[0].uebergaben = gelesen.mandanten[0].uebergaben.filter((u) => u.id !== "u-B");
+    const e = zusammenfuehren(bestand(), gelesen, LT, { loeschlauf: true });
+    expect(e.verweigert).toBeFalsy();
+    expect(ids(e.mandanten[0].uebergaben)).not.toContain("u-B");
+  });
+  it("Teilweg: dasselbe wie der Voll-PUT", () => {
+    const g = bestand();
+    const sichtPL = bestandFuerRolle(g, PL);
+    const basis = teileVersionen(sichtPL, "m1")["kern:uebergaben"];
+    const wert = JSON.parse(JSON.stringify(sichtPL.mandanten[0].uebergaben));
+    finde(wert, "u-N").lage = "anders";
+    const t = teileAnwenden(sichtPL, "m1", { kern: { uebergaben: { basis, wert } } });
+    expect(t.virtuell).toBeTruthy();
+    expect(zusammenfuehren(g, t.virtuell, PL).verweigert).toMatch(UNV);
+  });
+  it("Wiederherstellen: Übergaben bleiben, wie sie heute sind (keine geänderte, keine entfernte, keine zurückgeholte)", () => {
+    const jetzt = bestand();
+    finde(jetzt.mandanten[0].uebergaben, "u-A").ergaenzungen = [{ zeit: "z", von: "V", text: "heute" }];
+    const sicherung = bestand();
+    const ms = sicherung.mandanten[0];
+    finde(ms.uebergaben, "u-A").lage = "aus der Sicherung";
+    ms.uebergaben = ms.uebergaben.filter((u) => u.id !== "u-B");
+    ms.uebergaben.push(ue("u-geloescht", "S", "eB"));
+    const w = betriebWiederherstellen(jetzt, sicherung, LT, { marke: "t1", datenschutz: "aus" });
+    expect(w.verweigert).toBeFalsy();
+    expect(w.bestand.mandanten[0].uebergaben).toEqual(jetzt.mandanten[0].uebergaben);
+  });
+  /* H-2 (W10, W13): fehlend heißt nicht leer — für JEDES Feld des Betriebs im Vollweg. */
+  const vollerBetrieb = () => {
+    const g = bestand();
+    const m0 = g.mandanten[0];
+    m0.abweichungen = { [`a1|${D}`]: "F", [`b1|${D}`]: "S" };
+    m0.bestaetigungen = [{ id: "b1", personId: "a1", datum: D, dienstId: "F", aktion: "einteilen", stufe: "achtung", befunde: [], gelesen: false }];
+    m0.notrufe = [{ id: "nr1", datum: D, text: "x" }];
+    m0.protokoll = [{ id: "p1", zeit: "z", text: "x" }];
+    m0.aenderungen = [{ id: "c1", text: "x" }];
+    m0.nachrichten = [{ id: "n1", text: "x", an: "a1" }];
+    m0.anfragen = [{ id: "an1", typ: "urlaub", personId: "a1", status: "offen", von: D, bis: D }];
+    m0.notizen = { [`tag|${D}`]: [{ id: "t1", text: "x", einheitId: null }] };
+    m0.wuensche = [{ id: "w1", personId: "a1", datum: D }];
+    return g;
+  };
+  it("H-2 (W10, W13): voller PUT ohne ein Feld — je Feld und Rolle bleibt der gespeicherte Stand (auch alle zugleich)", () => {
+    const g = vollerBetrieb();
+    for (const s of [PL, LT, KD]) {
+      const felder = Object.keys(bestandFuerRolle(g, s).mandanten[0]).filter((f) => f !== "id");
+      expect(felder).toEqual(expect.arrayContaining(["abweichungen", "uebergaben", "dienstbuch", "bestaetigungen", "anfragen", "nachrichten", "dienstarten", "einheiten"]));
+      for (const f of felder) {
+        const r = schreibe(s, (mm) => { delete mm[f]; }, JSON.parse(JSON.stringify(g)));
+        expect(r.e.verweigert, `${s.rolle} ${f}`).toBeFalsy();
+        expect(r.m[f], `${s.rolle} ${f}`).toEqual(g.mandanten[0][f]);
+        expect(Object.keys(r.m), `${s.rolle} ${f}: Reihenfolge der Felder`).toEqual(Object.keys(schreibe(s, () => {}, JSON.parse(JSON.stringify(g))).m));
+      }
+      const alle = schreibe(s, (mm) => { for (const f of felder) if (f !== "personen") delete mm[f]; }, JSON.parse(JSON.stringify(g)));
+      expect(alle.e.verweigert, s.rolle).toBeFalsy();
+      for (const f of felder) expect(alle.m[f], `${s.rolle} alle: ${f}`).toEqual(g.mandanten[0][f]);
+    }
+  });
+  it("H-2: ausdrückliches Leeren wirkt weiter, wo es erlaubt ist; die wachsenden Felder bleiben streng", () => {
+    const g = vollerBetrieb();
+    const ab = schreibe(PL, (mm) => { mm.abweichungen = {}; }, JSON.parse(JSON.stringify(g)));
+    expect(ab.e.verweigert).toBeFalsy();
+    expect(ab.m.abweichungen).toEqual({});
+    const an = schreibe(PL, (mm) => { mm.anfragen = []; mm.nachrichten = []; mm.wuensche = []; }, JSON.parse(JSON.stringify(g)));
+    expect(an.e.verweigert).toBeFalsy();
+    expect([an.m.anfragen, an.m.nachrichten, an.m.wuensche]).toEqual([[], [], []]);
+    expect(schreibe(PL, (mm) => { mm.uebergaben = []; }, JSON.parse(JSON.stringify(g))).e.verweigert).toMatch(/unveränderlich/);
+    /* Löschlauf: die Regel greift nicht (er entfernt nach Frist). */
+    const gelesen = JSON.parse(JSON.stringify(bestandFuerRolle(g, LT)));
+    delete gelesen.mandanten[0].wuensche;
+    const l = zusammenfuehren(JSON.parse(JSON.stringify(g)), gelesen, LT, { loeschlauf: true });
+    expect(l.verweigert).toBeFalsy();
+    expect(l.mandanten[0].wuensche).toBeUndefined();
+  });
+  it("L-15 (W10): ohne Person in der Sitzung zeichnet die Rolle — nie `von` des Absenders, nie die Autorin der Übergabe", () => {
+    const g = bestand(); finde(g.mandanten[0].uebergaben, "u-B").von = "Autorin A";
+    const r = schreibe(KD, (mm) => { finde(mm.uebergaben, "u-B").ergaenzungen.push({ text: "Nachtrag", von: "Fremd" }); }, g);
+    expect(r.e.verweigert).toBeFalsy();
+    expect(finde(r.m.uebergaben, "u-B").ergaenzungen[0].von).toBe("Kundenrolle");
+    const n = schreibe(KD, (mm) => { mm.uebergaben.unshift({ ...ue("u-kd", "S", "eB"), von: "Fremd" }); });
+    expect(finde(n.m.uebergaben, "u-kd").von).toBe("Kundenrolle");
+    const l = schreibe({ ...LT, person: null }, (mm) => { finde(mm.uebergaben, "u-B").ergaenzungen.push({ text: "N", von: "Fremd" }); }, bestand());
+    expect(finde(l.m.uebergaben, "u-B").ergaenzungen[0].von).toBe("Leitung");
+  });
+  it("Import: läuft über denselben Schreibweg (zusammenfuehren) und schreibt keine Übergaben selbst", async () => {
+    for (const f of ["server/lib/import/uebernahme.mjs", "server/lib/import/schichtuebernahme.mjs"]) {
+      const q = await readFile(path.join(process.cwd(), f), "utf8");
+      expect(q, f).toMatch(/zusammenfuehren\(/);
+      expect(q.replace(/uebergabenAngleichen/g, ""), f).not.toMatch(/uebergaben/);
+    }
   });
 });

@@ -11,7 +11,7 @@ import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { Zeitwahl } from "../gestalt/ansichten.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { ZeitachseWoche } from "../komponenten/uebersichten-3.jsx";
-import { wochenBand } from "../komponenten/uebersichten-daten.js";
+import { wochenBand, tagMitVortag } from "../komponenten/uebersichten-daten.js";
 
 
 
@@ -28,7 +28,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
   const ZH = 30;                                // Höhe einer Stunde in Pixeln
 
   const spuren = useMemo(() => {
-    const roh = modus === "tag" ? [{ d: datum, b: tagesband(m, datum) }]
+    const roh = modus === "tag" ? [{ d: datum, b: tagMitVortag(tagesband(m, datum), tagesband(m, addDays(datum, -1))) }]
       : woche.map((d) => ({ d, b: tagesband(m, d) }));
     const s2 = suche.trim().toLowerCase();
     if (!s2) return roh;
@@ -45,7 +45,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
     const namen = s.personen.slice(0, 3).map((p) => p.nachname).join(", ");
     return (
       <div {...klickbar(() => oeffneTag(tag),
-        `${s.da.name} ${s.da.start}–${s.da.ende}, ${s.bedarfOffen ? besetztText(s) : `${s.anzahl} von ${s.soll} besetzt`}${namen ? ` · ${namen}` : ""}`)}
+        `${s.da.name} ${s.da.start}–${s.da.ende}${s.fortsetzung ? " (vom Vortag)" : ""}, ${s.bedarfOffen ? besetztText(s) : `${s.anzahl} von ${s.soll} besetzt`}${namen ? ` · ${namen}` : ""}`)}
         title={`${s.da.name} ${s.da.start}–${s.da.ende} · ${besetztText(s)}${namen ? ` · ${namen}` : ""}`}
         style={{ position: "absolute", top: oben, height: hoehe,
           left: `calc(${index * breite}% + 2px)`, width: `calc(${breite}% - 4px)`,
@@ -200,7 +200,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
 
       {modus === "tag" && (
       <Card style={{ padding: "20px 20px 14px", overflowX: "auto" }}>
-        <div style={{ minWidth: modus === "woche" ? 820 : 340 }}>
+        <div style={{ minWidth: 340 }}>
           {/* Kopfzeile mit den Tagen */}
           <div style={{ display: "flex", marginBottom: 10 }}>
             <div style={{ width: 58, flexShrink: 0 }} />
@@ -258,7 +258,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
                   <div key={d} style={{ flex: 1, position: "relative", opacity: aus ? .22 : 1,
                     background: d === heute() ? C.flaecheStill : "transparent", borderRadius: "var(--v4-r-klein)" }}>
                     {lagen.map((lage, li) => lage.map((sp) => (
-                      <Balken key={`${d}${sp.da.id}`} s={sp} spalten={anzahlLagen} index={li} tag={d} />)))}
+                      <Balken key={`${d}${sp.da.id}${sp.fortsetzung ? "-v" : ""}`} s={sp} spalten={anzahlLagen} index={li} tag={d} />)))}
                   </div>);
               })}
             </div>
@@ -273,9 +273,9 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
               borderLeft: `3px solid ${d.farbe}` }} />
             <span style={{ fontSize: 13, color: C.dim, ...NUM }}>{d.name} · {d.start}–{d.ende}</span>
           </div>))}
-        <span style={{ fontSize: 12.5, color: C.dimmer, marginLeft: "auto" }}>
+        {modus === "tag" && <span style={{ fontSize: 12.5, color: C.dimmer, marginLeft: "auto" }}>
           Dienste über Mitternacht enden an der unteren Kante und beginnen am Folgetag oben.
-        </span>
+        </span>}
       </div>
     </div>);
 }
