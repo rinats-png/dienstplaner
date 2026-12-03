@@ -3,12 +3,14 @@
 
    docs/acc45/E7-W-EINE-LEITUNG-ENTWURF.md. Ende zu Ende mit dem echten Anmeldeweg (funktionen/daten.mjs) und den
    Wegen aus funktionen/vertretung.mjs:
-     - Benennen (Leitung, frische Bestätigung) → Mail an die Vertragsadresse → Bestätigen ohne Sitzung → 72 h
+     - Benennen (Leitung, frische Bestätigung) nur mit hinterlegtem, bestätigtem Rückrufweg → verifizierter Rückruf
+       (vermerkt über die Bibliothek: wer ihn vermerken darf, ist offen, dafür gibt es keinen HTTP-Weg) → 72 h.
+       Betreiberentscheidung 03.12.2026 abends: kein Bestätigungscode an die Vertragsadresse, /bestaetigen immer 409
      - der Code der Vertretung: nur Faktor einrichten und freigeben/ablehnen, NIE eine Sitzung, kein eigener Fall
      - Betrieb mit einer weiteren Leitung: Leitung + Vertretung, frühestens 24 h nach Eröffnung, nie schriftlich
      - Träger einzige Leitung: zwei Vertretungen
      - Widerspruch: die Vertretung zählt nie (auch eine Teilfreigabe nach der Eröffnung verfällt); ohne
-       Vertragsadresse keine Benennung
+       Rückrufweg keine Benennung; Rückrufweg widerrufen: die Vertretung zählt nicht mehr
      - Betreiber: kein Weg; Schalter aus (fehlt, „1", „TRUE"): Wege 404, Code unbekannt (403) wie vor E7-W
    Jeder Test baut seinen eigenen Raum (Betrieb, Leitungen, Faktoren) und rechnet seine Zeitpunkte ab der Uhr beim
    Start — die Reihenfolge der Tests spielt keine Rolle. Die Uhr läuft nur vorwärts (vi.setSystemTime); Mail über
@@ -25,7 +27,7 @@ const WIRT = "127.0.0.1:3000";
 const T0 = Date.UTC(2026, 10, 10, 9, 0, 15);
 const H = 60 * 60 * 1000;
 
-let wurzel, laden, daten, vertretungWeg, B, K, CODES;
+let wurzel, laden, daten, vertretungWeg, B, K, CODES, V;
 let nr = 0;
 let jetzt = T0;
 const uhr = (ms) => { jetzt = ms; vi.setSystemTime(ms); };
@@ -45,7 +47,8 @@ const weg = async (pfad, rumpf, token = null) => { nr += 1;
 /* Die Absagen, deren Grund geprüft wird (nicht nur der Status). */
 const NUR_FREIGABE = { status: 403, zweifaktor: "nur-freigabe" };
 const NEIN = { status: 403, verlust: "nein" };
-const BESTAETIGUNG_UNGUELTIG = { status: 403, fehler: "Diese Bestätigung ist ungültig, abgelaufen oder wurde schon verwendet." };
+const RUECKRUF_ERFORDERLICH = { status: 409, vertretung: "rueckruf-erforderlich" };
+const KEIN_RUECKRUFWEG = { status: 409, vertretung: "kein-rueckrufweg" };
 const NUR_LEITUNG = { status: 403, fehler: "Eine Vertretung benennt oder widerspricht nur die Organisationsleitung." };
 const UNBEKANNT = { status: 403, fehler: "Dieser Zugang ist nicht nutzbar." };
 const ZURUECKGEZOGEN = { status: 403, fehler: "Dieser Zugang wurde zurückgezogen." };
@@ -84,43 +87,52 @@ async function sitzung(z) {
 
 let raumNr = 0;
 /**
- * Ein eigener Raum mit einem Betrieb „m1": Träger `t` (Leitung), `weitere` Leitungen l1…ln, eine Mitarbeiterin;
- * Zugänge der Leitungen mit eingerichtetem Faktor. Antwort { raum, adresse, T, L: [...] }.
- * @param {{weitere?: number, kontakt?: boolean|string, personen?: any[]}} [o]
+ * Ein hinterlegter Rückrufweg des Betriebs zur Person „vertragspartner-gf", hinterlegt und von einer zweiten Person
+ * bestätigt VOR jetzt (Attrappe: nur ein Bezug in die Vertragsunterlagen, keine Nummer, niemand wird angerufen).
  */
-async function betrieb({ weitere = 1, kontakt = true, personen = null } = {}) {
+async function rueckrufweg(raum, { person: wer = "vertragspartner-gf", von = "betreiber-b1", bestaetigtVon = "betreiber-b2" } = {}) {
+  const w = await V.rueckrufwegHinterlegen(laden(), { raum, mandantId: "m1", betrieb: 0, art: "telefon", bezug: "VERTRAG-E7W",
+    person: wer, von, ms: jetzt - 2 * H });
+  expect(w.ok, JSON.stringify(w)).toBe(true);
+  expect(await V.rueckrufwegBestaetigen(laden(), { id: w.id, von: bestaetigtVon, ms: jetzt - H })).toMatchObject({ ok: true });
+  return w.id;
+}
+/**
+ * Ein eigener Raum mit einem Betrieb „m1": Träger `t` (Leitung), `weitere` Leitungen l1…ln, eine Mitarbeiterin;
+ * Zugänge der Leitungen mit eingerichtetem Faktor; ein Rückrufweg (abschaltbar). Antwort { raum, adresse, weg, T, L: [...] }.
+ * @param {{weitere?: number, kontakt?: boolean|string, personen?: any[], weg?: boolean}} [o]
+ */
+async function betrieb({ weitere = 1, kontakt = true, personen = null, weg: mitWeg = true } = {}) {
   raumNr += 1;
   const raum = `e7w-probe-${raumNr}`;
   const adresse = typeof kontakt === "string" ? kontakt : kontakt ? `vertrag@r${raumNr}.test` : null;
   const liste = personen || [person("t", "leitung"),
     ...Array.from({ length: weitere }, (_, i) => person(`l${i + 1}`, "leitung")), person("ma", "mitarbeiter")];
   await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [mandant("m1", liste, adresse)] }, { durch: "E7-W" });
-  const z = { raum, adresse, T: await zugang(raum, "leitung", "t"), L: [] };
+  const z = { raum, adresse, weg: mitWeg ? await rueckrufweg(raum) : null, T: await zugang(raum, "leitung", "t"), L: [] };
   for (let i = 0; i < weitere; i += 1) z.L.push(await zugang(raum, "leitung", `l${i + 1}`));
   await einrichten(z.T);
   for (const l of z.L) await einrichten(l);
+  for (const l of [z.T, ...z.L]) l.weg = z.weg;
   return z;
 }
 
-/** Benennen durch die Leitung `l`; die Mail an die Vertragsadresse wird abgefangen, das Token daraus gelesen. */
+/** Benennen durch die Leitung `l`. */
 async function benennen(l) {
   const t = await sitzung(l);
   weiter();
   const r = await weg("/api/vertretung/benennen", { bestaetigung: { zweifaktor: totp(l.geheimnis) } }, t);
   if (r.status !== 200) return { r };
-  const v = { code: r.zugangscode, id: r.id };
-  await new Promise((x) => setTimeout(x, 20));
-  const mail = POST.filter((p) => p.text.includes(r.id)).at(-1);
-  v.bestaetigung = mail && /(B-[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{43})/.exec(mail.text)[1];
-  v.an = mail && mail.to[0];
-  return { r, v };
+  return { r, v: { code: r.zugangscode, id: r.id, weg: l.weg } };
 }
-const bestaetigen = (v) => { weiter(); return weg("/api/vertretung/bestaetigen", { bestaetigung: v.bestaetigung }); };
-/** Benannt, bestätigt, Faktor eingerichtet — wirksam erst 72 h nach der Benennung. */
+/** Der verifizierte Rückruf (menschlicher Schritt), vermerkt über die Bibliothek — vier Augen, Attrappen-Personen. */
+const rueckruf = (v, extra = {}) => { weiter(); return V.benennungRueckrufVermerken(laden(), { id: v.id, rueckrufweg: v.weg,
+  verifiziertVon: "betreiber-b1", zweitesAugeVon: "betreiber-b2", ms: jetzt, ...extra }); };
+/** Benannt, per Rückruf bestätigt, Faktor eingerichtet — wirksam erst 72 h nach der Benennung. */
 async function vertretungBereit(l) {
   const { r, v } = await benennen(l);
   expect(r.status, r.roh).toBe(200);
-  expect(await bestaetigen(v)).toMatchObject({ status: 200, ok: true });
+  expect(await rueckruf(v)).toMatchObject({ ok: true });
   await einrichten(v);
   return v;
 }
@@ -156,6 +168,7 @@ beforeAll(async () => {
   B = await import("../server/lib/bestand.mjs");
   K = await import("../server/lib/konten.mjs");
   CODES = await import("../server/lib/codes.mjs");
+  V = await import("../server/lib/kontowiederherstellung-vertretung.mjs");
 }, 300000);
 afterAll(async () => {
   vi.unstubAllGlobals();
@@ -166,33 +179,45 @@ afterAll(async () => {
 });
 
 describe("E7-W über HTTP (Schalter an)", () => {
-  it("Benennen: Code der Rolle freigabe, Bestätigung an die Vertragsadresse (nicht an die Leitung)", async () => {
+  it("Benennen: Code der Rolle freigabe; keine Mail, kein Bestätigungscode (auch nicht an die Vertragsadresse)", async () => {
+    /* Betreiberentscheidung 03.12. abends: ersetzt die frühere Prüfung „genau eine Mail mit Bestätigungscode an die
+       Vertragsadresse" — die Vertragsadresse ist kein Bestätigungsweg mehr. */
     const z = await betrieb({ weitere: 1, kontakt: "vertrag@m1.test" });
     const vorher = POST.length;
-    const { r, v } = await benennen(z.L[0]);
+    const { r } = await benennen(z.L[0]);
     expect(r.status, r.roh).toBe(200);
     expect(r.zugangscode).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
     expect(r.roh).not.toMatch(/B-[A-Za-z0-9_-]{16}\./);
-    expect(v.an).toBe("vertrag@m1.test");
-    expect(v.bestaetigung).toBeTruthy();
-    /* Genau eine Mail, genau an die Vertragsadresse — an keine andere (weder Leitung noch Vertretung). Der
-       Bestätigungscode steht in keiner anderen Nachricht, der Zugangscode der Vertretung in keiner. */
-    const neu = POST.slice(vorher);
-    expect(neu.map((p) => p.to)).toEqual([["vertrag@m1.test"]]);
-    expect(neu.flatMap((p) => [p.cc, p.bcc, p.reply_to]).filter(Boolean)).toEqual([]);
-    expect(POST.filter((p) => p.text.includes(v.bestaetigung))).toHaveLength(1);
-    expect(POST.some((p) => p.text.includes(r.zugangscode))).toBe(false);
+    expect(r.hinweis).toMatch(/Rückruf/);
+    await new Promise((x) => setTimeout(x, 20));
+    expect(POST.slice(vorher)).toEqual([]);
     const konto = await K.kontoLesen(laden(), CODES.ablageSchluessel(r.zugangscode));
     expect(konto).toMatchObject({ rolle: "freigabe", person: null, mandantId: "m1", vertretung: r.id });
+    const b = await V.benennungLesen(laden(), r.id);
+    expect(b).toMatchObject({ rueckruf: null, widerspruch: null });
+    expect(b.bestaetigung).toBeUndefined();
   });
 
-  it("höchstens zwei Benennungen je Betrieb; ohne Vertragsadresse keine", async () => {
+  it("höchstens zwei Benennungen je Betrieb; ohne Rückrufweg keine — eine Vertragsadresse allein reicht nicht", async () => {
     const z = await betrieb({ weitere: 0 });
     expect((await benennen(z.T)).r).toMatchObject({ status: 200 });
     expect((await benennen(z.T)).r).toMatchObject({ status: 200 });
     expect((await benennen(z.T)).r).toMatchObject({ status: 409, vertretung: "hoechstzahl" });
-    const ohne = await betrieb({ weitere: 0, kontakt: false });
-    expect((await benennen(ohne.T)).r).toMatchObject({ status: 409, vertretung: "keine-vertragsadresse" });
+    const ohne = await betrieb({ weitere: 0, kontakt: "vertrag@ohne-weg.test", weg: false });
+    const r = (await benennen(ohne.T)).r;
+    expect(r).toMatchObject(KEIN_RUECKRUFWEG);
+    expect(r.fehler).toMatch(/Rückrufweg/);
+  });
+
+  it("Rückrufweg der benennenden Leitung selbst oder von ihr hinterlegt: zählt nicht (409)", async () => {
+    const a = await betrieb({ weitere: 1, weg: false });
+    await rueckrufweg(a.raum, { person: "l1" });
+    expect((await benennen(a.L[0])).r).toMatchObject(KEIN_RUECKRUFWEG);
+    const b = await betrieb({ weitere: 1, weg: false });
+    await rueckrufweg(b.raum, { von: "l1" });
+    expect((await benennen(b.L[0])).r).toMatchObject(KEIN_RUECKRUFWEG);
+    /* Für die andere Leitung ist derselbe Weg geeignet. */
+    expect((await benennen(b.T)).r).toMatchObject({ status: 200 });
   });
 
   it("Benennen ohne frische Bestätigung oder ohne Sitzung: nein", async () => {
@@ -204,17 +229,43 @@ describe("E7-W über HTTP (Schalter an)", () => {
     expect(await weg("/api/vertretung/benennen", {})).toMatchObject({ status: 401, fehler: "Nicht angemeldet." });
   });
 
-  it("Bestätigen ohne Sitzung; falsch oder zweimal: 403; nach Widerspruch: 403", async () => {
+  it("/bestaetigen: immer 409 (kein Bestätigungscode mehr); ohne Rückruf wird die Benennung nie wirksam", async () => {
+    /* Betreiberentscheidung 03.12. abends: ersetzt „Bestätigen ohne Sitzung mit dem Code aus der Mail: 200". */
     const z = await betrieb({ weitere: 1 });
     const a = (await benennen(z.L[0])).v;
+    for (const rumpf of [{}, { bestaetigung: `${a.id}.${"A".repeat(43)}` }, { bestaetigung: a.id }])
+      expect(await weg("/api/vertretung/bestaetigen", rumpf)).toMatchObject(RUECKRUF_ERFORDERLICH);
+    await einrichten(a);
+    uhr(jetzt + 73 * H);
+    const m = await melden(z.T);
+    expect(m).toMatchObject({ status: 200, vertretung: true });
+    const eroeffnet = jetzt;
+    expect(await freigeben(z.L[0], m.fall, "t")).toMatchObject({ status: 200, stand: "teilfreigegeben" });
+    uhr(eroeffnet + 25 * H);
+    /* benannt, Faktor da, aber nie per Rückruf bestätigt: die Vertretung gibt nicht frei */
+    expect(await freigeben(a, m.fall, "t")).toMatchObject(NEIN);
+  });
+
+  it("Rückruf nach einem Widerspruch: nicht mehr möglich", async () => {
+    const z = await betrieb({ weitere: 1 });
     const b = (await benennen(z.L[0])).v;
-    expect(await bestaetigen(a)).toMatchObject({ status: 200, ok: true });
-    expect(await bestaetigen(a)).toMatchObject(BESTAETIGUNG_UNGUELTIG);
-    expect(await weg("/api/vertretung/bestaetigen", { bestaetigung: `${b.id}.${"A".repeat(43)}` }))
-      .toMatchObject(BESTAETIGUNG_UNGUELTIG);
     const t = await sitzung(z.T);
     expect(await weg("/api/vertretung/widersprechen", { id: b.id }, t)).toMatchObject({ status: 200, widersprochen: 1 });
-    expect(await bestaetigen(b)).toMatchObject(BESTAETIGUNG_UNGUELTIG);
+    expect(await rueckruf(b)).toMatchObject({ ok: false, grund: "stand" });
+  });
+
+  it("Rückrufweg nach der Eröffnung widerrufen: die Teilfreigabe der Vertretung verfällt, sie gibt nicht mehr frei", async () => {
+    const z = await betrieb({ weitere: 0 });
+    const w1 = await vertretungBereit(z.T);
+    const w2 = await vertretungBereit(z.T);
+    uhr(jetzt + 73 * H);
+    const m = await melden(z.T);
+    expect(m).toMatchObject({ status: 200, vertretung: true });
+    const eroeffnet = jetzt;
+    expect(await freigeben(w1, m.fall, "t")).toMatchObject({ status: 200, stand: "teilfreigegeben" });
+    expect(await V.rueckrufwegWiderrufen(laden(), { id: z.weg, von: "betreiber-b1", ms: jetzt })).toMatchObject({ ok: true });
+    uhr(eroeffnet + 25 * H);
+    expect(await freigeben(w2, m.fall, "t")).toMatchObject(NEIN);
   });
 
   it("L2: Widerspruch sperrt den Code der Vertretung — kein Faktor mehr einrichten, nicht freigeben", async () => {

@@ -51,7 +51,7 @@ export const INVENTAR = {
   "/api/einladung/widerrufen": ["einladungen.test.js"], // WP-18 (B2): sperrt dauerhaft, Einlösen danach 410
   "/api/einladung/faktorcode": ["e16-zweifaktor-pflicht.test.js"], // E-16: Ersteinrichtungscode für ein Konto des Betriebs
   "/api/vertretung/benennen": ["e7w-vertretung-http.test.js"],      // E7-W: Leitung benennt eine Vertretung (Schalter aus: 404)
-  "/api/vertretung/bestaetigen": ["e7w-vertretung-http.test.js"],   // E7-W: ohne Sitzung, Code aus der Mail an die Vertragsadresse
+  "/api/vertretung/bestaetigen": ["e7w-vertretung-http.test.js"],   // E7-W: immer 409 — nur verifizierter Rückruf (Betreiberentscheidung 03.12. abends)
   "/api/vertretung/widersprechen": ["e7w-vertretung-http.test.js"], // E7-W: jede Leitung des Betriebs; Betreiber 403
   "/einladung": ["einladungen-oberflaeche.test.js"],    // WP-18 (B4): Einlöseseite, Referrer-Policy no-referrer
   "/api/bestand-anlegen": ["rechte.mjs"],

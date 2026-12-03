@@ -8,44 +8,68 @@
    Rolle `freigabe` (kontowiederherstellung.mjs, VERTRETUNG_ROLLE), der nur den
    Verlustweg öffnet — nie eine Sitzung.
 
-     benannt ──Bestätigung über die Vertragsadresse (≤ 72 h)──▶ bestätigt
-        │                                                          │ 72 h ab Benennung
+     benannt ──verifizierter Rückruf (≤ 72 h, vier Augen)──▶ bestätigt
+        │                                                     │ 72 h ab Benennung
         └── Widerspruch jeder Leitung (jederzeit) ──▶ nie wirksam   ▼ wirksam
 
-   - Wirksam erst, wenn (a) über die Vertragsadresse des Betriebs bestätigt
-     (`kontakt` im Betreiberstamm, nur vom Betreiber gepflegt) UND (b) 72 h
-     seit der Benennung vergangen sind UND (c) niemand widersprochen hat.
-   - Das Bestätigungstoken (256 bit) steht nur als SHA-256 in der Ablage,
-     gilt einmal und nur bis 72 h nach der Benennung.
-   - Höchstens BENENNUNGEN_HOECHSTENS Benennungen je Betrieb, die noch wirksam
-     werden können (n = 0 braucht zwei Vertretungen; mehr braucht niemand).
-     Widersprochene, unbestätigt verfallene und epochenfremde zählen nicht (L3).
-   - Gebunden an die Schlüsselepoche (zweifaktor.mjs, faktorEpoche): Nach einer
-     zurückgespielten Sicherung gilt keine Benennung (fail-closed; ein später
-     ausgesprochener Widerspruch kann so nicht verloren gehen).
-   - Der Betreiber legt nichts an und sieht keinen Code.
+   Betreiberentscheidung 03.12.2026 abends (ENTSCHEIDUNG-BETREIBER-2026-12-03.md, Nachtrag): bestätigt wird NUR per
+   verifiziertem Rückruf über einen unabhängig bestätigten, bereits hinterlegten Kontaktweg zu einer tatsächlich
+   berechtigten anderen Person. Keine Selbstfreigabe über ein Postfach, das die antragstellende Leitung kontrolliert;
+   ohne unabhängige Identitätsprüfung keine Freigabe. Der frühere Bestätigungscode per Mail an die Vertragsadresse ist
+   entfernt.
 
-   Diese Datei ist Ablage und Regel, ohne HTTP und ohne Schalter; der Schalter
-   CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG wird an den Wegen geprüft
-   (funktionen/vertretung.mjs, kontowiederherstellung-zugang.mjs).
+   - Rückrufweg (`rueckrufweg:<id>`): ein Telefonweg (nur `telefon` — ein Postfach kann die Leitung selbst lesen) zu
+     einer berechtigten Person des Kunden, hinterlegt von einer Person und von einer ZWEITEN bestätigt. Gespeichert
+     wird keine Nummer, nur ein Bezug in die Vertragsunterlagen (`bezug`, Muster wie ein Aktenzeichen) und eine
+     pseudonyme Kennung der angerufenen Person. Jede Änderung wird vermerkt (`aenderungen`); ein widerrufener Weg zählt
+     nie mehr.
+   - Geeignet für eine Benennung ist ein Weg nur, wenn er (a) zum selben Betrieb gehört, (b) VOR der Benennung
+     hinterlegt UND bestätigt war, (c) nicht widerrufen und aus der jetzigen Schlüsselepoche ist und (d) die
+     benennende Leitung weder die angerufene Person ist noch den Weg hinterlegt, bestätigt oder geändert hat.
+   - Der Rückruf selbst ist ein menschlicher Schritt. Hier wird nur vermerkt, WER ihn WANN über WELCHEN Weg verifiziert
+     hat und wer gegengezeichnet hat (vier Augen: zwei verschiedene Personen, keine davon die benennende Leitung
+     oder die angerufene Person). Es gibt keine automatische Identitätsprüfung.
+   - Wirksam erst, wenn (a) ein solcher Rückruf innerhalb von 72 h ab Benennung vermerkt ist UND (b) 72 h seit der
+     Benennung vergangen sind UND (c) niemand widersprochen hat UND (d) der Weg jetzt noch geeignet ist
+     (benennungWirksamPruefen).
+   - Höchstens BENENNUNGEN_HOECHSTENS Benennungen je Betrieb, die noch wirksam werden können (n = 0 braucht zwei
+     Vertretungen; mehr braucht niemand). Widersprochene, unbestätigt verfallene und epochenfremde zählen nicht (L3).
+   - Gebunden an die Schlüsselepoche (zweifaktor.mjs, faktorEpoche): Nach einer zurückgespielten Sicherung gilt keine
+     Benennung und kein Rückrufweg (fail-closed; ein später ausgesprochener Widerspruch kann so nicht verloren gehen).
+   - Der Betreiber legt keine Benennung an und sieht keinen Code.
+
+   OFFEN (Entscheidungsfrage, siehe E7-W-EINE-LEITUNG-ENTWURF.md): WER einen Rückrufweg hinterlegen und bestätigen und
+   WER einen Rückruf vermerken darf, ist nicht festgelegt. Deshalb gibt es dafür KEINEN HTTP-Weg — ohne ihn gibt es
+   keinen geeigneten Weg, also keine Benennung (fail-closed). Diese Datei ist Ablage und Regel, ohne HTTP und ohne
+   Schalter; der Schalter CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG wird an den Wegen geprüft (funktionen/vertretung.mjs,
+   kontowiederherstellung-zugang.mjs).
    ========================================================================== */
 
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { vorgang } from "./schreibhalt.mjs";
 import { faktorEpoche } from "./zweifaktor.mjs";
 
-/** Wartefrist ab Benennung; innerhalb dieser Zeit muss bestätigt werden, danach erst wirksam. */
+/** Wartefrist ab Benennung; innerhalb dieser Zeit muss der Rückruf vermerkt sein, danach erst wirksam. */
 export const BENENNUNG_WARTEFRIST_MS = 72 * 60 * 60 * 1000;
 /** So viele Benennungen, die noch wirksam werden können (benennungBelegtPlatz), hat ein Betrieb höchstens. */
 export const BENENNUNGEN_HOECHSTENS = 2;
+/** Die Arten eines Rückrufwegs: nur Telefon (ein Postfach kann die Leitung selbst kontrollieren). */
+export const RUECKRUFWEG_ARTEN = Object.freeze(["telefon"]);
 /** Die Pseudo-Person einer Vertretung (sie steht nicht im Dienstplan). */
 export const vertretungsPerson = (id) => `vertretung:${id}`;
 
 const PREFIX = "vertretung:";
 const SCHLUESSEL = (id) => `${PREFIX}${id}`;
 const ID_MUSTER = /^B-[A-Za-z0-9_-]{16}$/;
+const WEG_PREFIX = "rueckrufweg:";
+const WEG_SCHLUESSEL = (id) => `${WEG_PREFIX}${id}`;
+const WEG_ID_MUSTER = /^R-[A-Za-z0-9_-]{16}$/;
+/** Bezug in die Vertragsunterlagen (keine Nummer, keine Personendaten) — wie AKTENZEICHEN_MUSTER im Kern. */
+const BEZUG_MUSTER = /^[A-Za-z0-9._/-]{1,40}$/;
+/** Pseudonyme Kennung einer Person (kein Name). */
+const PERSON_MUSTER = /^[A-Za-z0-9:._-]{1,64}$/;
 const leer = (v) => v === null || v === undefined || v === "";
-const hash = (id, geheim) => createHash("sha256").update(`vertretung-bestaetigung|${id}|${String(geheim)}`).digest();
+const kennungOk = (v) => typeof v === "string" && PERSON_MUSTER.test(v);
 
 /* Eine Sperre je Betrieb (wie unterSperre in kontowiederherstellung.mjs; ein Prozess je Ablage). */
 /** @type {Map<string, Promise<any>>} */
@@ -67,16 +91,122 @@ function unterSperre(id, arbeit) {
 const betriebKennung = (raum, mandantId, betrieb) => `${raum}|${mandantId}|${Number(betrieb ?? 0)}`;
 const gleicherBetrieb = (b, raum, mandantId, betrieb) => !!b && b.raum === raum && b.mandantId === mandantId
   && Number(b.betrieb ?? 0) === Number(betrieb ?? 0);
+const epocheFremd = (x, ep) => !!(ep && ep.gebunden && (!ep.epoche || x.epoche !== ep.epoche));
 
 /**
- * Die Vertragsadresse eines Betriebs: `kontakt` aus dem Betreiberstamm (rechte.mjs, BETREIBERSTAMM — nur der Betreiber
- * pflegt sie). Ohne gültige Adresse: null (dann gibt es keine Benennung).
+ * Die Vertragsadresse eines Betriebs: `kontakt` aus dem Betreiberstamm (rechte.mjs, BETREIBERSTAMM). Seit der
+ * Betreiberentscheidung 03.12. abends NUR noch Empfängerin der Nachricht im Vertretungsfall — kein Bestätigungsweg.
+ * Ohne gültige Adresse: null.
  * @param {any} m  der Betrieb
  */
 export function vertragsadresse(m) {
   const a = m && typeof m.kontakt === "string" ? m.kontakt.trim().toLowerCase() : "";
   return /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(a) ? a : null;
 }
+
+/* --------------------------------------------------------------------------
+   Rückrufwege
+   -------------------------------------------------------------------------- */
+
+/** Einen Rückrufweg lesen; unbekannt oder unstimmig: null. Ein Lesefehler wirft. */
+export async function rueckrufwegLesen(store, id) {
+  if (typeof id !== "string" || !WEG_ID_MUSTER.test(id)) return null;
+  const w = await store.get(WEG_SCHLUESSEL(id), { type: "json" });
+  return w && w.id === id ? w : null;
+}
+
+async function rueckrufwegeDesBetriebs(store, raum, mandantId, betrieb) {
+  const { blobs } = await store.list({ prefix: WEG_PREFIX });
+  const aus = [];
+  for (const { key } of blobs) {
+    const w = await rueckrufwegLesen(store, key.slice(WEG_PREFIX.length));
+    if (gleicherBetrieb(w, raum, mandantId, betrieb)) aus.push(w);
+  }
+  return aus;
+}
+
+/**
+ * Ist der Rückrufweg für diesen Betrieb geeignet? Rein. Nur ein Telefonweg desselben Betriebs, aus der jetzigen
+ * Epoche, nicht widerrufen, hinterlegt und von einer ZWEITEN Person bestätigt — beides strikt vor `vorMs` —, und keine
+ * der `ausgeschlossen` (die benennende bzw. antragstellende Leitung …) ist die angerufene Person oder hat den Weg
+ * hinterlegt, bestätigt oder geändert. Eine Änderung nach der Bestätigung macht ihn ungeeignet.
+ * @param {any} w @param {{raum: string, mandantId: string, betrieb: number, vorMs: number, ausgeschlossen: string[],
+ *   ep?: {gebunden: boolean, epoche?: string|null}}} a
+ */
+export function rueckrufwegGeeignet(w, { raum, mandantId, betrieb, vorMs, ausgeschlossen, ep }) {
+  if (!w || typeof w !== "object" || w.widerrufen || !gleicherBetrieb(w, raum, mandantId, betrieb)) return false;
+  if (!RUECKRUFWEG_ARTEN.includes(w.art) || epocheFremd(w, ep)) return false;
+  if (!Number.isFinite(w.hinterlegtMs) || !Number.isFinite(w.bestaetigtMs) || !Number.isFinite(vorMs)) return false;
+  if (!(w.hinterlegtMs <= w.bestaetigtMs && w.bestaetigtMs < vorMs)) return false;
+  if (!kennungOk(w.person) || !kennungOk(w.hinterlegtVon) || !kennungOk(w.bestaetigtVon) || w.hinterlegtVon === w.bestaetigtVon)
+    return false;
+  const aend = Array.isArray(w.aenderungen) ? w.aenderungen : [];
+  if (aend.some((x) => !x || !Number.isFinite(x.ms) || x.ms >= w.bestaetigtMs)) return false;
+  const aus = new Set((ausgeschlossen || []).filter((x) => !leer(x)).map(String));
+  if ([w.person, w.hinterlegtVon, w.bestaetigtVon, ...aend.map((x) => x && x.von)].some((x) => aus.has(String(x))))
+    return false;
+  return true;
+}
+
+/**
+ * Einen Rückrufweg hinterlegen (unbestätigt). Kein HTTP-Weg: wer das darf, ist eine offene Betreiberentscheidung.
+ * @param {any} store
+ * @param {{raum: string, mandantId: string, betrieb: number, art: string, bezug: string, person: string, von: string,
+ *   ms?: number}} a
+ * @returns {Promise<{ok: true, id: string}|{ok: false, grund: string}>}
+ */
+export async function rueckrufwegHinterlegen(store, { raum, mandantId, betrieb, art, bezug, person, von, ms = Date.now() }) {
+  if (leer(raum) || leer(mandantId) || !RUECKRUFWEG_ARTEN.includes(art) || typeof bezug !== "string"
+    || !BEZUG_MUSTER.test(bezug) || !kennungOk(person) || !kennungOk(von)) return { ok: false, grund: "angaben" };
+  const ep = await faktorEpoche();
+  if (ep.gebunden && !ep.epoche) return { ok: false, grund: "epoche" };
+  return unterSperre(betriebKennung(raum, mandantId, betrieb), async () => {
+    const id = `R-${randomBytes(12).toString("base64url")}`;
+    await store.setJSON(WEG_SCHLUESSEL(id), { v: 1, id, raum, mandantId, betrieb: Number(betrieb ?? 0), art, bezug, person,
+      hinterlegtVon: von, hinterlegtMs: ms, hinterlegt: new Date(ms).toISOString(), ...(ep.gebunden ? { epoche: ep.epoche } : {}),
+      bestaetigtVon: null, bestaetigtMs: null, aenderungen: [], widerrufen: null });
+    return { ok: true, id };
+  });
+}
+
+/**
+ * Einen Rückrufweg bestätigen — durch eine ZWEITE Person (nicht die, die ihn hinterlegt hat), einmalig.
+ * @param {any} store @param {{id: string, von: string, ms?: number}} a
+ * @returns {Promise<{ok: true}|{ok: false, grund: string}>}
+ */
+export async function rueckrufwegBestaetigen(store, { id, von, ms = Date.now() }) {
+  if (!kennungOk(von)) return { ok: false, grund: "angaben" };
+  const vorab = await rueckrufwegLesen(store, id);
+  if (!vorab) return { ok: false, grund: "unbekannt" };
+  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId, vorab.betrieb), async () => {
+    const w = await rueckrufwegLesen(store, id);
+    if (!w || w.widerrufen || w.bestaetigtMs !== null) return { ok: false, grund: "stand" };
+    if (w.hinterlegtVon === von) return { ok: false, grund: "vier-augen" };
+    if (!(ms >= w.hinterlegtMs)) return { ok: false, grund: "zeit" };
+    await store.setJSON(WEG_SCHLUESSEL(id), { ...w, bestaetigtVon: von, bestaetigtMs: ms, bestaetigt: new Date(ms).toISOString() });
+    return { ok: true };
+  });
+}
+
+/**
+ * Einen Rückrufweg widerrufen (nimmt nur etwas weg). Danach zählt er nie mehr — auch nicht für Benennungen, deren
+ * Rückruf schon über ihn vermerkt ist (benennungWirksamPruefen).
+ * @param {any} store @param {{id: string, von: string, ms?: number}} a
+ */
+export async function rueckrufwegWiderrufen(store, { id, von, ms = Date.now() }) {
+  const vorab = await rueckrufwegLesen(store, id);
+  if (!vorab) return { ok: false, grund: "unbekannt" };
+  return unterSperre(betriebKennung(vorab.raum, vorab.mandantId, vorab.betrieb), async () => {
+    const w = await rueckrufwegLesen(store, id);
+    if (!w) return { ok: false, grund: "unbekannt" };
+    if (!w.widerrufen) await store.setJSON(WEG_SCHLUESSEL(id), { ...w, widerrufen: { von: String(von), ms, am: new Date(ms).toISOString() } });
+    return { ok: true };
+  });
+}
+
+/* --------------------------------------------------------------------------
+   Benennungen
+   -------------------------------------------------------------------------- */
 
 /** Eine Benennung lesen; unbekannt oder unstimmig: null. Ein Lesefehler wirft. */
 export async function benennungLesen(store, id) {
@@ -95,82 +225,113 @@ async function benennungenDesBetriebs(store, raum, mandantId, betrieb) {
   return aus;
 }
 
+/** Ist der Rückruf der Benennung fristgerecht vermerkt (innerhalb der 72 h ab Benennung)? Rein. */
+const rueckrufFristgerecht = (b) => !!(b && b.rueckruf && typeof b.rueckruf === "object" && Number.isFinite(b.rueckruf.ms)
+  && Number.isFinite(b.benanntMs) && b.rueckruf.ms >= b.benanntMs && b.rueckruf.ms < b.benanntMs + BENENNUNG_WARTEFRIST_MS);
+
 /**
- * Ab wann ist die Benennung wirksam — und ist sie es jetzt? Zahl (ms) nur, wenn bestätigt, nicht widersprochen,
- * Epoche passend und die 72 h ab Benennung vorbei sind; sonst null. Rein.
+ * Ab wann ist die Benennung wirksam — und ist sie es jetzt? Zahl (ms) nur, wenn per Rückruf fristgerecht bestätigt,
+ * nicht widersprochen, Epoche passend und die 72 h ab Benennung vorbei sind; sonst null. Rein — ob der Rückrufweg
+ * JETZT noch geeignet ist, prüft benennungWirksamPruefen.
  * @param {any} b @param {number} ms @param {{gebunden: boolean, epoche?: string|null}} ep
  */
 export function benennungWirksamAb(b, ms, ep) {
-  if (!b || typeof b !== "object" || b.widerspruch || !Number.isFinite(b.benanntMs) || !Number.isFinite(b.bestaetigtMs))
-    return null;
-  if (ep && ep.gebunden && (!ep.epoche || b.epoche !== ep.epoche)) return null;
+  if (!b || typeof b !== "object" || b.widerspruch || !Number.isFinite(b.benanntMs) || !rueckrufFristgerecht(b)) return null;
+  if (epocheFremd(b, ep)) return null;
   const ab = b.benanntMs + BENENNUNG_WARTEFRIST_MS;
-  if (!(b.bestaetigtMs >= b.benanntMs && b.bestaetigtMs < ab)) return null;
   return Number.isFinite(ms) && ms >= ab ? ab : null;
 }
 
 /**
+ * Wie benennungWirksamAb, und zusätzlich frisch: Der Rückrufweg, über den bestätigt wurde, ist JETZT noch geeignet
+ * (nicht widerrufen, nicht geändert, gleiche Epoche, vor der Benennung hinterlegt und bestätigt, nicht von der
+ * benennenden Leitung). Ein Lesefehler wirft.
+ * @param {any} store @param {any} b @param {number} ms @param {{gebunden: boolean, epoche?: string|null}} ep
+ * @returns {Promise<number|null>}
+ */
+export async function benennungWirksamPruefen(store, b, ms, ep) {
+  const ab = benennungWirksamAb(b, ms, ep);
+  if (ab === null) return null;
+  const w = await rueckrufwegLesen(store, b.rueckruf.rueckrufweg);
+  if (!rueckrufwegGeeignet(w, { raum: b.raum, mandantId: b.mandantId, betrieb: b.betrieb, vorMs: b.benanntMs,
+    ausgeschlossen: [b.von], ep })) return null;
+  if (w.person !== b.rueckruf.person) return null;
+  return ab;
+}
+
+/**
  * L3 (Review E7-W): Belegt die Benennung einen der BENENNUNGEN_HOECHSTENS Plätze? Nur, solange sie noch etwas werden
- * kann: nicht widersprochen, aus der jetzigen Schlüsselepoche, und entweder noch bestätigbar (unbestätigt, innerhalb
- * der 72 h ab Benennung) oder fristgerecht bestätigt (wirksam oder auf dem Weg dahin). Unbestätigt verfallene und
- * epochenfremde Benennungen werden nie wirksam und blockieren deshalb keinen Platz. Rein.
+ * kann: nicht widersprochen, aus der jetzigen Schlüsselepoche, und entweder noch bestätigbar (ohne Rückruf, innerhalb
+ * der 72 h ab Benennung) oder fristgerecht per Rückruf bestätigt. Rein.
  * @param {any} b @param {number} ms @param {{gebunden: boolean, epoche?: string|null}} ep
  */
 export function benennungBelegtPlatz(b, ms, ep) {
   if (!b || typeof b !== "object" || b.widerspruch || !Number.isFinite(b.benanntMs)) return false;
-  if (ep && ep.gebunden && (!ep.epoche || b.epoche !== ep.epoche)) return false;
-  const bis = b.benanntMs + BENENNUNG_WARTEFRIST_MS;
-  if (Number.isFinite(b.bestaetigtMs)) return b.bestaetigtMs >= b.benanntMs && b.bestaetigtMs < bis;
-  return ms < bis;
+  if (epocheFremd(b, ep)) return false;
+  if (b.rueckruf) return rueckrufFristgerecht(b);
+  return ms < b.benanntMs + BENENNUNG_WARTEFRIST_MS;
+}
+
+/** Gibt es für diesen Betrieb einen geeigneten Rückrufweg (vor `vorMs`, ohne `ausgeschlossen`)? Ein Lesefehler wirft. */
+async function geeigneterWegDa(store, { raum, mandantId, betrieb, vorMs, ausgeschlossen, ep }) {
+  return (await rueckrufwegeDesBetriebs(store, raum, mandantId, betrieb))
+    .some((w) => rueckrufwegGeeignet(w, { raum, mandantId, betrieb, vorMs, ausgeschlossen, ep }));
 }
 
 /**
  * Eine Benennung anlegen (die Leitung; Rechte und frische Bestätigung prüft der Weg). `kennung` ist der
- * Ablageschlüssel des Zugangscodes der Vertretung. Antwort mit dem Bestätigungstoken — genau einmal, für die Mail an
- * die Vertragsadresse, nie für die Leitung.
+ * Ablageschlüssel des Zugangscodes der Vertretung. Ohne geeigneten Rückrufweg (vor jetzt hinterlegt und bestätigt,
+ * nicht von `von`): keine Benennung (`kein-rueckrufweg`, fail-closed). Kein Token, keine Mail.
  * @param {any} store
  * @param {{raum: string, mandantId: string, betrieb: number, kennung: string, von: string, ms?: number}} a
- * @returns {Promise<{ok: true, id: string, token: string, wirksamFruehestensMs: number}|{ok: false, grund: string}>}
+ * @returns {Promise<{ok: true, id: string, wirksamFruehestensMs: number}|{ok: false, grund: string}>}
  */
 export async function benennungAnlegen(store, { raum, mandantId, betrieb, kennung, von, ms = Date.now() }) {
   if (leer(raum) || leer(mandantId) || leer(kennung) || leer(von)) return { ok: false, grund: "angaben" };
   const ep = await faktorEpoche();
   if (ep.gebunden && !ep.epoche) return { ok: false, grund: "epoche" };
   return unterSperre(betriebKennung(raum, mandantId, betrieb), async () => {
+    if (!(await geeigneterWegDa(store, { raum, mandantId, betrieb, vorMs: ms, ausgeschlossen: [String(von)], ep })))
+      return { ok: false, grund: "kein-rueckrufweg" };
     const da = (await benennungenDesBetriebs(store, raum, mandantId, betrieb)).filter((b) => benennungBelegtPlatz(b, ms, ep));
     if (da.length >= BENENNUNGEN_HOECHSTENS) return { ok: false, grund: "hoechstzahl" };
     const id = `B-${randomBytes(12).toString("base64url")}`;
-    const geheim = randomBytes(32).toString("base64url");
-    await store.setJSON(SCHLUESSEL(id), { v: 1, id, raum, mandantId, betrieb: Number(betrieb ?? 0), kennung: String(kennung),
+    await store.setJSON(SCHLUESSEL(id), { v: 2, id, raum, mandantId, betrieb: Number(betrieb ?? 0), kennung: String(kennung),
       von: String(von), benanntMs: ms, benannt: new Date(ms).toISOString(), ...(ep.gebunden ? { epoche: ep.epoche } : {}),
-      bestaetigung: hash(id, geheim).toString("hex"), bestaetigtMs: null, widerspruch: null });
-    return { ok: true, id, token: `${id}.${geheim}`, wirksamFruehestensMs: ms + BENENNUNG_WARTEFRIST_MS };
+      rueckruf: null, widerspruch: null });
+    return { ok: true, id, wirksamFruehestensMs: ms + BENENNUNG_WARTEFRIST_MS };
   });
 }
 
 /**
- * Über die Vertragsadresse bestätigen (ohne Sitzung; das Token ist der Nachweis). Einmalig, nur innerhalb der 72 h,
- * nicht nach einem Widerspruch. Jede Absage antwortet gleich.
- * @param {any} store @param {{token: unknown, ms?: number}} a
+ * Den verifizierten Rückruf vermerken (menschlicher Schritt; hier nur das Protokoll). Einmalig, nur innerhalb der 72 h
+ * ab Benennung, nicht nach einem Widerspruch. Vier Augen: `verifiziertVon` und `zweitesAugeVon` sind zwei verschiedene
+ * Personen; keine davon ist die benennende Leitung oder die angerufene Person. Der Weg muss für die Benennung geeignet
+ * sein (rueckrufwegGeeignet, vor der Benennung). Kein HTTP-Weg: wer vermerken darf, ist eine offene
+ * Betreiberentscheidung.
+ * @param {any} store
+ * @param {{id: string, rueckrufweg: string, verifiziertVon: string, zweitesAugeVon: string, ms?: number}} a
  * @returns {Promise<{ok: true, id: string, wirksamFruehestensMs: number}|{ok: false, grund: string}>}
  */
-export async function benennungBestaetigen(store, { token, ms = Date.now() }) {
-  const t = typeof token === "string" ? token.trim() : "";
-  const m = /^(B-[A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{43})$/.exec(t);
-  if (!m) return { ok: false, grund: "form" };
+export async function benennungRueckrufVermerken(store, { id, rueckrufweg, verifiziertVon, zweitesAugeVon, ms = Date.now() }) {
+  if (!kennungOk(verifiziertVon) || !kennungOk(zweitesAugeVon) || verifiziertVon === zweitesAugeVon)
+    return { ok: false, grund: "vier-augen" };
   const ep = await faktorEpoche();
   if (ep.gebunden && !ep.epoche) return { ok: false, grund: "epoche" };
-  const vorab = await benennungLesen(store, m[1]);
+  const vorab = await benennungLesen(store, id);
   if (!vorab) return { ok: false, grund: "unbekannt" };
   return unterSperre(betriebKennung(vorab.raum, vorab.mandantId, vorab.betrieb), async () => {
-    const b = await benennungLesen(store, m[1]);
-    if (!b || b.widerspruch || b.bestaetigtMs !== null) return { ok: false, grund: "stand" };
-    if (ep.gebunden && b.epoche !== ep.epoche) return { ok: false, grund: "stand" };
+    const b = await benennungLesen(store, id);
+    if (!b || b.widerspruch || b.rueckruf) return { ok: false, grund: "stand" };
+    if (epocheFremd(b, ep)) return { ok: false, grund: "stand" };
     if (!(ms >= b.benanntMs && ms < b.benanntMs + BENENNUNG_WARTEFRIST_MS)) return { ok: false, grund: "frist" };
-    const soll = Buffer.from(String(b.bestaetigung || ""), "hex");
-    const ist = hash(b.id, m[2]);
-    if (soll.length !== ist.length || !timingSafeEqual(soll, ist)) return { ok: false, grund: "token" };
-    await store.setJSON(SCHLUESSEL(b.id), { ...b, bestaetigung: null, bestaetigtMs: ms, bestaetigt: new Date(ms).toISOString() });
+    if ([verifiziertVon, zweitesAugeVon].includes(b.von)) return { ok: false, grund: "selbst" };
+    const w = await rueckrufwegLesen(store, rueckrufweg);
+    if (w && [verifiziertVon, zweitesAugeVon].includes(w.person)) return { ok: false, grund: "selbst" };
+    if (!rueckrufwegGeeignet(w, { raum: b.raum, mandantId: b.mandantId, betrieb: b.betrieb, vorMs: b.benanntMs,
+      ausgeschlossen: [b.von], ep })) return { ok: false, grund: "kein-rueckrufweg" };
+    await store.setJSON(SCHLUESSEL(b.id), { ...b, rueckruf: { rueckrufweg: w.id, person: w.person, verifiziertVon,
+      zweitesAugeVon, ms, am: new Date(ms).toISOString() } });
     return { ok: true, id: b.id, wirksamFruehestensMs: b.benanntMs + BENENNUNG_WARTEFRIST_MS };
   });
 }
@@ -190,29 +351,9 @@ export async function benennungWidersprechen(store, { raum, mandantId, betrieb, 
     const alle = await benennungenDesBetriebs(store, raum, mandantId, betrieb);
     const ziel = alle.filter((b) => !b.widerspruch && (id === null || id === undefined || b.id === id));
     for (const b of ziel)
-      await store.setJSON(SCHLUESSEL(b.id), { ...b, bestaetigung: null,
-        widerspruch: { von: String(von), ms, am: new Date(ms).toISOString() } });
+      await store.setJSON(SCHLUESSEL(b.id), { ...b, widerspruch: { von: String(von), ms, am: new Date(ms).toISOString() } });
     const auswahl = alle.filter((b) => id === null || id === undefined || b.id === id);
     return { ok: true, widersprochen: ziel.length, kennungen: ziel.map((b) => b.kennung),
       gesperrtSoll: auswahl.map((b) => b.kennung) };
   });
-}
-
-/**
- * Die Mail an die Vertragsadresse: wer (Betrieb), was (Benennung einer Vertretung), der Bestätigungscode und der
- * Hinweis auf Widerspruch und Wartefrist. Nie der Zugangscode der Vertretung.
- * @param {{id: string, token: string, betrieb: string}} a
- */
-export function benennungsNachricht({ id, token, betrieb }) {
-  return {
-    titel: "CENTRIC: Vertretung für Freigaben benannt — bitte bestätigen",
-    text: `Für den Betrieb „${betrieb}“ wurde eine Vertretung für Freigaben im Verlustweg benannt (Kennung ${id}).\n\n`
-      + "Die Vertretung kann zusammen mit der Leitung freigeben, dass der zweite Faktor einer Person ersetzt wird, die "
-      + "Gerät und Wiederherstellungscodes verloren hat.\n\n"
-      + "Wenn Sie diese Benennung veranlasst haben, bestätigen Sie sie mit diesem Code in der Anwendung "
-      + `(Vertretung bestätigen):\n\n${token}\n\n`
-      + "Die Benennung wird frühestens 72 Stunden nach der Benennung wirksam und nur, wenn sie innerhalb dieser Zeit "
-      + "bestätigt wird. Bis dahin kann jede Leitung widersprechen. Haben Sie nichts veranlasst, bestätigen Sie nicht "
-      + "und informieren Sie Ihre Leitung.",
-  };
 }

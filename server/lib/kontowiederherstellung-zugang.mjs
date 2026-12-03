@@ -49,7 +49,7 @@ import { kanaeleDesTraegers, kanalNamen, verlustBenachrichtigen, verlustNachrich
 import { fallEroeffnen, fallFreigeben, fallAblehnen, fallZurueckziehen, fallEinloesen, laufenderFall, fallZustellungVermerken,
   fallKennungLesen, VERFAHREN, ABLEHNUNGSGRUENDE, AKTENZEICHEN_MUSTER, FREIGABE_ROLLE, VERTRETUNG_ROLLE,
   vertretungenErlaubt } from "./kontowiederherstellung.mjs";
-import { benennungLesen, benennungWirksamAb, vertretungsPerson, vertragsadresse } from "./kontowiederherstellung-vertretung.mjs";
+import { benennungLesen, benennungWirksamPruefen, vertretungsPerson, vertragsadresse } from "./kontowiederherstellung-vertretung.mjs";
 import { kontowiederherstellungVertretungSchalter } from "./schalter.mjs";
 import { sendeMail } from "./post.mjs";
 import { imHintergrund } from "./passwortzuruecksetzen.mjs";
@@ -189,7 +189,8 @@ function handelnder(kontext, ms) {
 
 /**
  * E7-W: Gilt die Vertretung (Zugang der Rolle `freigabe`) noch? Schalter an, Zugang nutzbar, Benennung zu genau diesem
- * Zugang und Betrieb, bestätigt, nicht widersprochen, wirksam (72 h), Faktor aktiv. Ein Lesefehler wirft.
+ * Zugang und Betrieb, per verifiziertem Rückruf bestätigt (der Rückrufweg JETZT noch geeignet), nicht widersprochen,
+ * wirksam (72 h), Faktor aktiv. Ein Lesefehler wirft.
  * @returns {Promise<false|{einheiten: string[], faktorAktiviertMs: number, vertretungWirksamAbMs: number}>}
  */
 async function vertretungNochGueltig(store, faktorIdFuer, ms, fr, e) {
@@ -198,7 +199,7 @@ async function vertretungNochGueltig(store, faktorIdFuer, ms, fr, e) {
   const b = await benennungLesen(store, e.vertretung);
   if (!b || b.kennung !== fr.schluessel || b.raum !== fr.raum || b.mandantId !== fr.mandantId
     || Number(b.betrieb ?? 0) !== Number(fr.betrieb ?? 0)) return false;
-  const ab = benennungWirksamAb(b, ms, await faktorEpoche());
+  const ab = await benennungWirksamPruefen(store, b, ms, await faktorEpoche());
   if (ab === null) return false;
   const fid = faktorIdFuer(fr.kennung);
   const st = await zweifaktorStand(store, fid);

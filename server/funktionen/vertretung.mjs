@@ -10,12 +10,9 @@ import { einladungRechtePruefen, frischeBestaetigung, _neuerCode } from "../lib/
 import { kontoLesenStreng, kontoSchreiben, kontoAendern } from "../lib/konten.mjs";
 import { gesperrtesKonto } from "../lib/widerrufbuch.mjs";
 import { ablageSchluessel } from "../lib/codes.mjs";
-import { sendeMail } from "../lib/post.mjs";
-import { imHintergrund } from "../lib/passwortzuruecksetzen.mjs";
 import { vertretungswegAn } from "../lib/kontowiederherstellung-zugang.mjs";
 import { VERTRETUNG_ROLLE } from "../lib/kontowiederherstellung.mjs";
-import { benennungAnlegen, benennungBestaetigen, benennungWidersprechen, benennungsNachricht, vertragsadresse }
-  from "../lib/kontowiederherstellung-vertretung.mjs";
+import { benennungAnlegen, benennungWidersprechen } from "../lib/kontowiederherstellung-vertretung.mjs";
 
 /* ==========================================================================
    E7-W: HINTERLEGTE VERTRETUNG — WEGE (Schalter CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG, Vorgabe aus: 404)
@@ -23,21 +20,28 @@ import { benennungAnlegen, benennungBestaetigen, benennungWidersprechen, benennu
      POST /api/vertretung/benennen      Leitung (roles.assign) mit frischer Bestätigung (wie Einladungen):
                                         { bestaetigung } → { id, zugangscode, wirksamFruehestens }
                                         Legt einen Zugangscode der Rolle `freigabe` (ohne Person, nur Verlustweg) und
-                                        die Benennung an. Die Bestätigung geht per Mail an die Vertragsadresse des
-                                        Betriebs (`kontakt` im Betreiberstamm); ohne Adresse keine Benennung (409).
-     POST /api/vertretung/bestaetigen   ohne Sitzung: { bestaetigung: "<Code aus der Mail>" } → { ok, wirksamFruehestens }
+                                        die Benennung an. Nur, wenn für den Betrieb ein hinterlegter, von einer zweiten
+                                        Person bestätigter Rückrufweg zu einer anderen Person als der Leitung besteht
+                                        (lib/kontowiederherstellung-vertretung.mjs); sonst 409 `kein-rueckrufweg`.
+     POST /api/vertretung/bestaetigen   immer 409 `rueckruf-erforderlich` (Betreiberentscheidung 03.12.2026 abends):
+                                        Ein Bestätigungscode an die Vertragsadresse genügt nicht mehr. Wirksam wird eine
+                                        Benennung nur nach einem protokollierten, verifizierten Rückruf; wer ihn
+                                        vermerken darf, ist offen — dafür gibt es noch keinen Weg (fail-closed).
      POST /api/vertretung/widersprechen Leitung (roles.assign): { id? } → { ok, widersprochen } — ohne id alle des Betriebs
 
    Der Betreiber erreicht keinen Weg (keine Rollenvergabe im Betrieb) und sieht keinen Code. Fachlogik:
    lib/kontowiederherstellung-vertretung.mjs; Zählregel und Wartefristen im Kern (lib/kontowiederherstellung.mjs).
-   Protokolliert werden Kennung der Benennung und Ereignis, nie Code, Token oder Adresse.
+   Protokolliert werden Kennung der Benennung und Ereignis, nie Code oder Kontaktdaten.
    ========================================================================== */
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 const RUMPF_MAX = 4096;
-const warten = () => new Promise((r) => setTimeout(r, 400));
+const KEIN_RUECKRUFWEG = "Für diesen Betrieb ist kein unabhängig bestätigter Rückrufweg zu einer anderen berechtigten Person "
+  + "hinterlegt. Ohne ihn lässt sich keine Vertretung bestätigen, deshalb ist keine Benennung möglich.";
+const RUECKRUF_ERFORDERLICH = "Eine Vertretung wird nur nach einem verifizierten Rückruf über einen vorab hinterlegten Kontaktweg "
+  + "wirksam. Ein Bestätigungscode genügt nicht.";
 const nichtLesbar = () => antwort({ fehler: "Der Betrieb lässt sich gerade nicht lesen. Bitte später erneut versuchen." }, 503);
 
 async function rumpfLesen(req) {
@@ -102,12 +106,6 @@ export default async (req) => {
         await protokoll("vertretung", k, "abgewiesen", `benennen: ${f.grund}`, wer);
         return antwort({ fehler: f.fehler, ...("bestaetigung" in f ? { bestaetigung: f.bestaetigung } : {}) }, f.status);
       }
-      const an = vertragsadresse(m);
-      if (!an) {
-        await protokoll("vertretung", k, "abgewiesen", "benennen: keine Vertragsadresse", wer);
-        return antwort({ fehler: "Für diesen Betrieb ist keine Vertragsadresse hinterlegt. Die Bestätigung einer Vertretung "
-          + "läuft über sie — bitte beim Betreiber hinterlegen lassen.", vertretung: "keine-vertragsadresse" }, 409);
-      }
       const betrieb = bestand.mandanten.indexOf(m);
       let code = null;
       for (let i = 0; i < 5 && !code; i += 1) {
@@ -121,6 +119,8 @@ export default async (req) => {
       if (!b.ok) {
         if (b.grund === "epoche") return antwort({ fehler: "Gerade nicht möglich. Bitte später erneut versuchen." }, 503);
         await protokoll("vertretung", k, "abgewiesen", `benennen: ${b.grund}`, wer);
+        if (b.grund === "kein-rueckrufweg")
+          return antwort({ fehler: KEIN_RUECKRUFWEG, vertretung: "kein-rueckrufweg" }, 409);
         return antwort({ fehler: "Es sind bereits zwei Vertretungen benannt. Erst einer widersprechen, dann neu benennen.",
           vertretung: "hoechstzahl" }, 409);
       }
@@ -134,28 +134,18 @@ export default async (req) => {
         await protokoll("vertretung", k, "fehler", `benennen: Zugang nicht angelegt · ${b.id}`, wer);
         return antwort({ fehler: "Der Zugang ließ sich gerade nicht anlegen. Bitte erneut versuchen." }, 503);
       }
-      const n = benennungsNachricht({ id: b.id, token: b.token, betrieb: m.name || s.bestand });
-      imHintergrund(sendeMail(an, n.titel, n.text));
-      await protokoll("vertretung", k, "warnung", `benannt · ${b.id} · Bestätigung an die Vertragsadresse`, wer);
+      await protokoll("vertretung", k, "warnung", `benannt · ${b.id} · wartet auf verifizierten Rückruf`, wer);
       return antwort({ ok: true, id: b.id, zugangscode: code, wirksamFruehestens: new Date(b.wirksamFruehestensMs).toISOString(),
         hinweis: "Der Zugangscode erscheint genau einmal; bitte der Vertretung persönlich übergeben. Sie richtet damit sofort "
-          + "ihren zweiten Faktor ein. Wirksam wird die Benennung erst, wenn sie über die Vertragsadresse bestätigt ist und "
-          + "72 Stunden vergangen sind. Bis dahin kann jede Leitung widersprechen." });
+          + "ihren zweiten Faktor ein. Wirksam wird die Benennung erst nach einem verifizierten Rückruf über einen vorab "
+          + "hinterlegten Kontaktweg zu einer anderen berechtigten Person (innerhalb von 72 Stunden) und frühestens 72 Stunden "
+          + "nach der Benennung. Bis dahin kann jede Leitung widersprechen." });
     }
 
     if (pfad === "/api/vertretung/bestaetigen") {
-      const k = kennung(req, null);
-      const b = await bremse("verlust", `vb:${k}`);
-      if (!b.frei) { await protokoll("vertretung", k, "gebremst", b.grund); return zuVielAntwort(b.wartet); }
-      const e = await benennungBestaetigen(ablage, { token: rumpf.bestaetigung });
-      if (!e.ok) {
-        if (e.grund === "epoche") return antwort({ fehler: "Gerade nicht möglich. Bitte später erneut versuchen." }, 503);
-        await warten();
-        await protokoll("vertretung", k, "abgewiesen", `bestaetigen: ${e.grund}`);
-        return antwort({ fehler: "Diese Bestätigung ist ungültig, abgelaufen oder wurde schon verwendet." }, 403);
-      }
-      await protokoll("vertretung", k, "warnung", `bestätigt · ${e.id}`);
-      return antwort({ ok: true, wirksamFruehestens: new Date(e.wirksamFruehestensMs).toISOString() });
+      /* Betreiberentscheidung 03.12.2026 abends: kein Bestätigungscode mehr — fail-closed, ohne etwas zu lesen. */
+      await protokoll("vertretung", kennung(req, null), "abgewiesen", "bestaetigen: nur per verifiziertem Rückruf");
+      return antwort({ fehler: RUECKRUF_ERFORDERLICH, vertretung: "rueckruf-erforderlich" }, 409);
     }
 
     if (pfad === "/api/vertretung/widersprechen") {
