@@ -167,7 +167,10 @@ describe("E-1: sperrend > 0 — zurückgespielte Plandaten als Entwurf, veröffe
     const roh = spielen(jetzt, betrieb({ "a1|2099-05-20": "F" }, 2)).bestand.mandanten[0];
     const r = await wiederherstellungsPruefung(jetzt, roh, "2099-05-10");
     expect(r.sperrendeOrte).toEqual([{ person: "a1", tag: "2099-05-20" }]);
-    expect(JSON.stringify(r.bericht)).not.toContain("a1");
+    /* QS-5: keine Kurzliterale — die Person als ganzes Wort, dazu Tag und Name. */
+    expect(JSON.stringify(r.bericht)).not.toMatch(/\ba1\b/);
+    expect(JSON.stringify(r.bericht)).not.toContain("2099-05-20");
+    expect(JSON.stringify(r.bericht)).not.toContain("Va1 Na1");
   });
   it("ohne Befunde (erster Durchgang vor der Prüfung): wie bisher, ohne Feld", () => {
     const w = spielen(betrieb({}, 5), betrieb({ "a1|2099-05-20": "F" }, 2));
