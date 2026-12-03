@@ -77,7 +77,7 @@ export const STUFEN = [
   { id: "pro", name: "Business", grund: 159, planerInklusive: 3, standorteInklusive: 2,
     paketeFrei: 0,
     leistungen: ["Alles aus Basis", "Qualifikationen mit Ablauf", "Arbeitszeitprüfung",
-      "Belastbarkeitsanalyse", "Lohnausgabe — ein Klick zur Lohnbuchhaltung"] },
+      "Belastbarkeitsanalyse", "Lohnexport als CSV für die Lohnvorbereitung"] },
   { id: "enterprise", name: "Enterprise", grund: 279, planerInklusive: 8, standorteInklusive: 4,
     paketeFrei: 2,
     leistungen: ["Alles aus Business", branchenpaketeZeile(),
