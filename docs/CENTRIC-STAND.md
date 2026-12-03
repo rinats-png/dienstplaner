@@ -1,14 +1,14 @@
 # CENTRIC – Arbeitsstand
 
-Stand: 2026-12-03 08:05 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
+Stand: 2026-12-03 08:10 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Versionen
-- Entwicklung: `acc45/steuerung-archiv` @ `3f96696`
-- App live: `centric-dp:3f96696` (Image-ID `sha256:bf8397dbbaf6…`), healthy, umgestellt 2026-12-03 07:00 UTC. Neu ggü. ccdf15e: Startseiten nach Referenz 00 (Heldenkachel Heute im Dienst, Woche, Prüfung) und Telefon-Heute nach Referenz 43, Pillen exakt mittig, Rahmen auf W4-Tokens (W3); Schichtfarben F/S/N und Avatar-Akzente der Referenz, Planer-Panels als Karten, Inter vollständig entfernt (W4). Davor: Selbststart-Codes/-Härtung, Navigation, Push-Reparatur, neues Design.
+- Entwicklung: `acc45/steuerung-archiv` @ `609780b`
+- App live: `centric-dp:609780b` (Image-ID `sha256:f1cae5660c23…`), healthy, umgestellt 2026-12-03 07:07 UTC. Neu ggü. 3f96696: Push-Klickziel öffnet die Ansicht, Push umschalten nur über /zustellung (kein Ganzspeichern, kein Konflikt), nach Import auf „Personal“, Verwaltung robust ohne optionale Listen, „Importieren“ nach derselben Regel wie der Server (W5; Review W6b ohne Befund). Startseiten, Schichtfarben usw. seit 3f96696.
 - Website live: Fassung aus `fcf7195` (neues Design, Instrument Sans), `/opt/proxy/sites/centric-website-a/releases/20261203T061831488452588Z-3234264`; alle 26 Dateien öffentlich byte-gleich geprüft
-- Rückweg App: `centric-dp:ccdf15e` (davor `0db7ee1`, `722d247`, `d6556c8`, `fcf7195`, `35e335f`), Anker `*.vor-<ST>` im App-Verzeichnis
+- Rückweg App: `centric-dp:3f96696` (davor `ccdf15e`, `0db7ee1`, `722d247`, `d6556c8`, `fcf7195`), Anker `*.vor-<ST>` im App-Verzeichnis
 - Rückweg Website: `website-zurueck.sh 20261203T061831488452588Z-3234264` mit `WEB_DIR_HOST=/opt/proxy/sites/centric-website-a`
-- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 07:00 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
+- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 07:07 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
 - Bau: Docker auf dem Lenovo für `p15` gesperrt (keine Gruppe `docker`); Images werden auf dem VPS aus dem gepushten Commit gebaut.
 
 ## Schalter live
@@ -26,8 +26,8 @@ Zurückgenommen (Befund Worker 2, 2026-12-03 06:05):
 | 2 | opus | Playwright-Volllauf lokal (Vitest-Volllauf: 17 431 grün, 1 Umgebungsfall) | läuft |
 | 3 | sonnet | v4-visuell Beschäftigte (nurLeser), Monatsplan KPI + Aktionsleiste nach Referenz 08 | läuft |
 | 4 | sonnet | Website gegen Referenz, vorschau.png neu | läuft |
-| 5 | sonnet | Folgepunkte Push/Import (Klickziel, Umschaltkonflikt, Importrechte) | läuft |
-| 6b | opus | wartet auf W5-Push-Umbau zum Review (Review heute: kein Befund) | wartet |
+| 5 | sonnet | Mail-Abläufe für SMTP-Freigabe vorbereiten (lokaler TLS-Empfänger, Live-Schrittliste) | läuft |
+| 6b | opus | frei (Reviews heute ohne Befund: Zusammenführungen, Selbststart, W5-Push/Import) | wartet |
 Produktionsänderungen: nur der Koordinator.
 
 ## Funktionsübersicht
