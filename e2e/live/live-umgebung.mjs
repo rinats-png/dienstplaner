@@ -83,14 +83,21 @@ export const betriebName = (kennung) => `${PRAEFIX} ${heuteIso()} ${kennung}`;
 
 /** Zwischengespeicherte Prüfbetriebe (A, B) oder {}. CENTRIC_LIVE_NEU=1 verwirft sie. */
 export function zugaengeLesen() {
-  if (process.env.CENTRIC_LIVE_NEU === "1" || !existsSync(ZUGANGSDATEI())) return {};
+  if (!existsSync(ZUGANGSDATEI())) return {};
+  /* CENTRIC_LIVE_NEU=1: nur, was in DIESEM Lauf angelegt wurde (Beginn aus der Konfiguration); ohne Beginn nichts. */
+  const neu = process.env.CENTRIC_LIVE_NEU === "1";
+  const ab = Date.parse(process.env.CENTRIC_LIVE_LAUFSTART || "");
+  if (neu && !Number.isFinite(ab)) return {};
   try {
     const z = JSON.parse(readFileSync(ZUGANGSDATEI(), "utf8"));
     const frisch = {};
     for (const [k, v] of Object.entries(z)) {
-      if (v && v.angelegt && (Date.now() - Date.parse(v.angelegt)) < WIEDERVERWENDUNG_TAGE * 86400000) frisch[k] = v;
+      const t = v && v.angelegt ? Date.parse(v.angelegt) : NaN;
+      if (!Number.isFinite(t) || (Date.now() - t) >= WIEDERVERWENDUNG_TAGE * 86400000) continue;
+      if (neu && t < ab) continue;
+      frisch[k] = v;
     }
-    for (const v of Object.values(frisch)) for (const c of Object.values(v.codes || {})) merkeGeheim(c);
+    for (const v of Object.values(frisch)) for (const c of [...Object.values(v.codes || {}), ...Object.values(v.personen || {})]) merkeGeheim(c);
     return frisch;
   } catch { return {}; }
 }

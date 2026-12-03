@@ -13,6 +13,9 @@ import path from "node:path";
 import { BASIS, vorbedingungen } from "./live-umgebung.mjs";
 
 const AUSGABE = vorbedingungen();
+/* Beginn des Laufs, einmal im Hauptprozess: Mit CENTRIC_LIVE_NEU=1 verwirft ein nach einem Fehlschlag neu gestarteter
+   Arbeiter nur Prüfbetriebe von FRÜHEREN Läufen, nicht die eben angelegten. */
+process.env.CENTRIC_LIVE_LAUFSTART ||= new Date().toISOString();
 
 export default defineConfig({
   testDir: ".",

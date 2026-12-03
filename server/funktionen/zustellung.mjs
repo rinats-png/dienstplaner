@@ -84,10 +84,14 @@ export default async (req) => {
        Opus-Review (B7): nur mit Sitzung und bekannter Rolle — wie jeder
        Pfad unter /zustellung/ (RECHTEMATRIX). Die Oberfläche fragt ihn nur
        beim Einschalten der Gerätemitteilungen ab (src/speicher.js), also
-       angemeldet. Ob Mail eingerichtet ist, bleibt ein Ja/Nein. */
+       angemeldet. Ob Mail eingerichtet ist, bleibt ein Ja/Nein.
+       Befund W1-L2 (2026-12-03): ebenso, ob die Mailbestätigung angeboten wird. Ausgeschaltet antwortet ihr Weg
+       weiter 404 (Schalterklasse unverändert); die Oberfläche fragt ihn nur bei „ja“ — sonst stünde in jeder
+       Sitzung ein Konsolenfehler, den kein Skript unterdrücken kann. */
     if (pfad === "schluessel" && req.method === "GET")
       return antwort({ vapid: process.env.VAPID_PUBLIC || null,
-        mail: !!process.env.RESEND_API_KEY || smtpStatus() === "konfiguriert" });
+        mail: !!process.env.RESEND_API_KEY || smtpStatus() === "konfiguriert",
+        mailbestaetigung: mailbestaetigungModus() !== "aus" });
 
     /* --------------------------- Zustellen ---------------------------- */
     if (pfad === "senden" && req.method === "POST") {

@@ -14,8 +14,9 @@
      - Auslöser ist allein ein ausdrücklich so ausgestellter Erstanmeldecode:
        ein Leitungscode ohne Person, ausgestellt für einen Betrieb OHNE
        Personen im Fenster der Ersteinrichtung (kundenraumschutz.mjs: „neu“
-       oder „fenster“) bzw. vom Selbststart für den eben angelegten Betrieb.
-       Er trägt den Vermerk `erstleitung: { mandantId, angelegt }`. Kein
+       oder „fenster“). (Der Selbststart stellte bis 2026-12-03 ebenfalls einen
+       aus; seit Befund W1-L1 legt er alle Personen beim Anlegen an, setzt die
+       Marke unten selbst und bindet jeden Code an seine Person.) Er trägt den Vermerk `erstleitung: { mandantId, angelegt }`. Kein
        anderer Code legt je eine Person an — kein Demozugang, kein Code einer
        anderen Rolle, kein gewöhnlicher Leitungscode, kein Code mit Person.
      - Der Vermerk ist an Raum UND Betrieb gebunden (Kennung, Position) und

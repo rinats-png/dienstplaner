@@ -246,13 +246,25 @@ test.describe("Live-Prüfung Produktion", () => {
     probe({ bereich: "Anmeldung", route: "/ Anmeldung (Erstanmeldung)", rolle: "leitung", viewport: "1440", schema: "light",
       erwartet: `Anwendung öffnet, Betriebsname ${PRAEFIX} …`, tatsaechlich: ok ? `geöffnet, Kopf: ${text(name).slice(0, 80)}` : "Anmeldung fehlgeschlagen",
       ok: ok && name.includes(PRAEFIX), bild, details: beo.nehmen() });
-    /* Die übrigen Codes aus dem Selbststart: öffnet die Anwendung im Browser? */
+    /* Die übrigen Codes aus dem Selbststart: öffnet die Anwendung im Browser? (Befund W1-L1: seit dem Fix trägt jeder
+       Code eine Platzhalterperson „… (bitte umbenennen)“.) Gemerkt wird, welche Codes öffnen — L4 nimmt dann sie. */
+    const ui = {};
     for (const rolle of ROLLEN.filter((r) => r !== "leitung" && Z.A.codes[r])) {
       let erg = "ok";
       try { await anmeldenUI(page, Z.A.codes[rolle]); } catch (e) { erg = maskieren(e.message).slice(0, 220); }
+      let bildR = null;
+      if (erg === "ok") {
+        ui[rolle] = true;
+        const platzhalter = await page.getByText("(bitte umbenennen)").count().catch(() => 0);
+        erg = `ok, Platzhalterperson sichtbar: ${platzhalter ? "ja" : "nein"}`;
+        bildR = bildPfad(`L3-${rolle}-selbststartcode-1440-light`);
+        await page.screenshot({ path: bildR });
+      }
       probe({ bereich: "Anmeldung", route: "/ Anmeldung mit Code aus dem Selbststart", rolle, viewport: "1440", schema: "light",
-        erwartet: "Anwendung öffnet für die Rolle", tatsaechlich: erg, ok: erg === "ok", details: beo.nehmen() });
+        erwartet: "Anwendung öffnet für die Rolle", tatsaechlich: erg, ok: erg.startsWith("ok"), bild: bildR, details: beo.nehmen() });
     }
+    Z.A.ui = ui;
+    zugangSpeichern("A", Z.A);
     await ctx.close();
     for (const rolle of ROLLEN) {
       if (!Z.A.codes[rolle]) continue;
@@ -260,15 +272,18 @@ test.describe("Live-Prüfung Produktion", () => {
       try {
         const t = await token(Z.A.codes[rolle]);
         const g = await api("/api/bestand", { token: t });
-        okR = g.status === 200 && typeof g.etag === "string" && betriebGeprueft(g.bestand);
-        st = `Bestand ${g.status}, ETag ${typeof g.etag === "string" ? "ja" : "nein"}, Rolle laut Server ${g.rolle}, Person ${g.person ?? "keine"}`;
+        /* Befund W1-L1: Jeder Selbststart-Code trägt eine Person (vorher nur die Leitung nach der Erstanmeldung). */
+        okR = g.status === 200 && typeof g.etag === "string" && betriebGeprueft(g.bestand) && g.person != null;
+        st = `Bestand ${g.status}, ETag ${typeof g.etag === "string" ? "ja" : "nein"}, Rolle laut Server ${g.rolle}, Person ${g.person != null ? "ja" : "keine"}`;
       } catch (e) { st = maskieren(e.message); }
-      probe({ bereich: "Anmeldung", route: "POST /api/anmelden + GET /api/bestand", rolle, erwartet: "200, eigener Prüfbetrieb mit ETag", tatsaechlich: st, ok: okR });
+      probe({ bereich: "Anmeldung", route: "POST /api/anmelden + GET /api/bestand", rolle, erwartet: "200, eigener Prüfbetrieb mit ETag, Sitzung mit Person", tatsaechlich: st, ok: okR });
     }
   });
 
   test("L3b Personengebundene Zugänge: Leitung legt je Rolle eine Person an und lädt sie ein", async () => {
     test.skip(!Z.A, "Betrieb A fehlt");
+    /* Nur nötig, solange Selbststart-Codes die Anwendung nicht öffnen (Stand vor Befund W1-L1). */
+    test.skip(!!Z.A.ui && ROLLEN.filter((r) => r !== "leitung").every((r) => Z.A.ui[r]), "Selbststart-Codes öffnen die Anwendung (L3)");
     if (Z.A.personen && ROLLEN.filter((r) => r !== "leitung").every((r) => Z.A.personen[r])) {
       probe({ bereich: "Einladung", route: "POST /api/einladung + /annehmen", erwartet: "Codes je Rolle", tatsaechlich: "aus früherem Lauf wiederverwendet", ok: true });
       return;
@@ -306,7 +321,9 @@ test.describe("Live-Prüfung Produktion", () => {
 
   for (const rolle of ROLLEN) for (const vp of VIEWPORTS) {
     test(`L4 Navigation ${rolle} @ ${vp.id} (hell/dunkel)`, async ({ browser }) => {
-      const code = rolle === "leitung" ? Z.A && Z.A.codes.leitung : Z.A && Z.A.personen && Z.A.personen[rolle];
+      /* Vorrang: der Code aus dem Selbststart, wenn er in L3 die Anwendung geöffnet hat; sonst der eingeladene (L3b). */
+      const code = !Z.A ? null : rolle === "leitung" ? Z.A.codes.leitung
+        : Z.A.ui && Z.A.ui[rolle] ? Z.A.codes[rolle] : Z.A.personen && Z.A.personen[rolle];
       test.skip(!code, `kein Zugang ${rolle}`);
       const { ctx, page, beo } = await neuerKontext(browser, vp, "light");
       try { await anmeldenUI(page, code); }
