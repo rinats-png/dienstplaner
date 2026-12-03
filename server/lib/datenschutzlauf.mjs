@@ -193,7 +193,14 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
             }
             const geraeumt = raeumen(m, heute);
             /* Anonymisierte Personen: Personenbezug im Bereichsprotokoll nur noch pseudonym (Art. 17, A4 bleibt). */
-            const mandant = bereichsprotokollAnonymePseudonymisieren(geraeumt.mandant).mandant, bericht = geraeumt.bericht;
+            const ps = bereichsprotokollAnonymePseudonymisieren(geraeumt.mandant);
+            const mandant = ps.mandant, bericht = geraeumt.bericht;
+            /* L-12: ohne Serverschlüssel kein Pseudonym (auflösbar) — nichts geändert, als Befund gemeldet (nur die Zahl). */
+            if (ps.offen) {
+              const grund = `Bereichsprotokoll: ${ps.offen} Stellen anonymisierter Personen nicht pseudonymisiert — CENTRIC_PFEFFER fehlt`;
+              vermerk.fehler.push({ raum, betrieb: m.id, grund });
+              await protokoll("loeschlauf", "system", "fehler", `${raum}/${m.id}: ${grund}`);
+            }
             berichte.push({ m, mandant, bericht });
             mandanten.push(mandant);
           }

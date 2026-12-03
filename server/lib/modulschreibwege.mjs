@@ -183,18 +183,20 @@ export function personPseudonym(mandantId, personId, geheim = loeschvermerkSchlu
  *             (Anonymisierung der Person);
  *   paare     „Person|Tag“ — nur die Zeilen dieses Tages (Ausnahmeweg Art. 17 auf den Bereichsplan; `von` bleibt).
  * Wiederholbar: Ein Pseudonym wird nie erneut verarbeitet. Unverändert → dasselbe Objekt.
+ * L-12 (W10): Ohne Serverschlüssel (CENTRIC_PFEFFER) wäre das Pseudonym ein ungeschlüsselter Hash über Betrieb und Kennung und durch
+ * Durchprobieren auflösbar. Dann ändert die Funktion nichts und meldet in `offen`, wie viele Stellen zu pseudonymisieren wären (Befund).
  * @param {any} m Betrieb
  * @param {{ personen?: Iterable<any>, paare?: Iterable<string> }} o
  * @param {Buffer | null} [geheim]
- * @returns {{ mandant: any, anzahl: number }}
+ * @returns {{ mandant: any, anzahl: number, offen: number }}
  */
 export function bereichsprotokollPseudonymisieren(m, { personen = [], paare = [] } = {}, geheim = loeschvermerkSchluessel()) {
   const e = istObjekt(m) && istObjekt(m.einstellungen) ? m.einstellungen : null;
-  if (!e || !Array.isArray(e.modulprotokoll)) return { mandant: m, anzahl: 0 };
+  if (!e || !Array.isArray(e.modulprotokoll)) return { mandant: m, anzahl: 0, offen: 0 };
   const ps = new Set([...personen].map(String).filter((p) => p && !p.startsWith(PSEUDONYM_PRAEFIX)));
   const pt = new Set([...paare].map(String));
-  if (!ps.size && !pt.size) return { mandant: m, anzahl: 0 };
-  const pseudonym = (p) => personPseudonym(m.id, p, geheim);
+  if (!ps.size && !pt.size) return { mandant: m, anzahl: 0, offen: 0 };
+  const pseudonym = (p) => (geheim ? personPseudonym(m.id, p, geheim) : PSEUDONYM_PRAEFIX);
   let anzahl = 0;
   const liste = e.modulprotokoll.map((x) => {
     if (!istObjekt(x) || !BEREICH_ARTEN_PS.has(x.art)) return x;
@@ -213,8 +215,18 @@ export function bereichsprotokollPseudonymisieren(m, { personen = [], paare = []
     }
     return neu;
   });
-  if (!anzahl) return { mandant: m, anzahl: 0 };
-  return { mandant: { ...m, einstellungen: { ...e, modulprotokoll: liste } }, anzahl };
+  if (!anzahl) return { mandant: m, anzahl: 0, offen: 0 };
+  if (!geheim) return { mandant: m, anzahl: 0, offen: anzahl };
+  return { mandant: { ...m, einstellungen: { ...e, modulprotokoll: liste } }, anzahl, offen: 0 };
+}
+
+/**
+ * Kennungen der Personen, die in diesem Stand anonymisiert sind (`anonym: true`). Für den Schreibweg immer aus dem GESPEICHERTEN
+ * Stand lesen, nie aus der Übermittlung (H-1, W10: ein im Rumpf gesetztes `anonym` darf nichts unumkehrbar pseudonymisieren).
+ * @param {any} m @returns {string[]}
+ */
+export function anonymeKennungen(m) {
+  return istObjekt(m) && Array.isArray(m.personen) ? m.personen.filter((p) => istObjekt(p) && p.anonym === true).map((p) => String(p.id)) : [];
 }
 
 /**
@@ -223,8 +235,7 @@ export function bereichsprotokollPseudonymisieren(m, { personen = [], paare = []
  * @param {any} m @param {Buffer | null} [geheim]
  */
 export function bereichsprotokollAnonymePseudonymisieren(m, geheim = loeschvermerkSchluessel()) {
-  const anonyme = istObjekt(m) && Array.isArray(m.personen) ? m.personen.filter((p) => istObjekt(p) && p.anonym === true).map((p) => p.id) : [];
-  return bereichsprotokollPseudonymisieren(m, { personen: anonyme }, geheim);
+  return bereichsprotokollPseudonymisieren(m, { personen: anonymeKennungen(m) }, geheim);
 }
 
 /** Zeitpunkt in Millisekunden oder null (unbekannt/unlesbar). */
@@ -456,8 +467,12 @@ export function moduldatenZusammen(altM, neuM, liste = BRANCHENMODULE, { darfOrg
       ...ereignisse.map((x) => ({ ...x, grund: ausnahme.grund, ...az, am, von }))],
       moduldatenLoeschvermerke: [...altV, ...vermerke.map((v) => ({ ...v, am }))] } };
     /* Art. 17 auf den Bereichsplan: die gelöschten Person|Tag auch im Bereichsprotokoll nur noch pseudonym (Nachweis bleibt). */
-    if (ausnahme.art === "loeschung" && ausnahme.modul === "bereichsplan" && istObjekt(ausnahme.eintraege) && Array.isArray(ausnahme.eintraege.bereichsPlan))
-      aus = bereichsprotokollPseudonymisieren(aus, { paare: ausnahme.eintraege.bereichsPlan }).mandant;
+    if (ausnahme.art === "loeschung" && ausnahme.modul === "bereichsplan" && istObjekt(ausnahme.eintraege) && Array.isArray(ausnahme.eintraege.bereichsPlan)) {
+      const ps = bereichsprotokollPseudonymisieren(aus, { paare: ausnahme.eintraege.bereichsPlan });
+      /* L-12: ohne Serverschlüssel kein auflösbares Pseudonym — die Löschung wird abgewiesen (fail-closed), nichts geschrieben. */
+      if (ps.offen) return { grund: "Löschung nach Art. 17: Der Personenbezug im Bereichsprotokoll kann ohne Serverschlüssel (CENTRIC_PFEFFER) nicht sicher pseudonymisiert werden — bitte den Betreiber verständigen." };
+      aus = ps.mandant;
+    }
   }
   return { mandant: aus };
 }

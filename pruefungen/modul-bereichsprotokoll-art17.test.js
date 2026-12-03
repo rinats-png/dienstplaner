@@ -11,8 +11,14 @@
      P3  Ausnahmeweg Art. 17 über den echten Schreibweg (zusammenfuehren): Zeilen des gelöschten Person|Tag pseudonym, Rest gleich.
      P4  Anonymisieren einer Person durch die Leitung (voller Schreibweg): alle ihre Zeilen und ihr `von` pseudonym.
      P5  Datenschutzlauf: nach raeumen dieselbe Funktion (statisch belegt).
+     P6  H-1 (W10, 2026-12-03): Maßgeblich ist der GESPEICHERTE Stand. Ein im Rumpf gesetztes `anonym: true` pseudonymisiert nichts;
+         Planung darf `anonym` gar nicht setzen (abgewiesen), Leitung und Kundenrolle (org.edit) schon — die Pseudonymisierung
+         folgt erst beim nächsten vollen Speichern.
+     P7  Der Wechsel anonym true → false wird abgewiesen (jede Rolle).
+     P8  L-12: Ohne CENTRIC_PFEFFER kein (durch Durchprobieren auflösbares) Pseudonym: Die Funktion lässt alles stehen und meldet
+         `offen`; der Ausnahmeweg Art. 17 auf den Bereichsplan wird abgewiesen (fail-closed).
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { bereichsprotokollPseudonymisieren, personPseudonym, PSEUDONYM_PRAEFIX } from "../server/lib/modulschreibwege.mjs";
 import { BRANCHENMODULE, BEREICH_PROTOKOLL_ART, BEREICH_ARCHIV_ART, BEREICH_LUECKE_ART } from "../server/lib/branchenmodule.mjs";
@@ -35,6 +41,11 @@ const PROTOKOLL = Object.freeze([
     pruefsumme: "0".repeat(64), erster: "2026-11-01T08:00:00.000Z", letzter: "2026-11-01T08:00:00.000Z" },
 ]);
 const betrieb = (id = "m1") => ({ id, einstellungen: { modulprotokoll: kopie(PROTOKOLL) } });
+
+/* Synthetischer Serverschlüssel nur für diese Datei (ohne ihn pseudonymisiert der Server nicht, P8). */
+const PFEFFER_VORHER = process.env.CENTRIC_PFEFFER;
+beforeAll(() => { process.env.CENTRIC_PFEFFER = "pruef-pfeffer-synthetisch-art17"; });
+afterAll(() => { if (PFEFFER_VORHER === undefined) delete process.env.CENTRIC_PFEFFER; else process.env.CENTRIC_PFEFFER = PFEFFER_VORHER; });
 
 describe("Bereichsprotokoll: Personenbezug bei Löschung (Art. 17)", () => {
   it("P1: Personen — Zeilen und `von` pseudonym, Nachweis bleibt, andere unverändert, wiederholbar", () => {
@@ -88,13 +99,17 @@ describe("Bereichsprotokoll: Personenbezug bei Löschung (Art. 17)", () => {
     expect(l.at(-1)).toMatchObject({ art: "moduldaten-loeschung", modul: "bereichsplan", feld: "bereichsPlan", anzahl: 1 });
   });
 
-  it("P4: Leitung anonymisiert eine Person (voller Schreibweg) — alle ihre Zeilen und ihr `von` pseudonym", () => {
+  it("P4: Leitung anonymisiert eine Person (voller Schreibweg) — beim nächsten vollen Speichern alle ihre Zeilen und ihr `von` pseudonym", () => {
     const g = branchenbestand({ pakete: ["pflege"], branchenmodule: { bereichsplan: { an: true } } });
     g.mandanten[0].einstellungen.modulprotokoll = kopie(PROTOKOLL);
     const s = kopie(bestandFuerRolle(g, SITZUNGEN.LT));
     const p = s.mandanten[0].personen.find((x) => x.id === "a1");
     Object.assign(p, { vorname: "", nachname: "Ausgeschieden a1", anonym: true });
-    const r = zusammenfuehren(g, s, SITZUNGEN.LT, { liste: AKTIV });
+    const r0 = zusammenfuehren(g, s, SITZUNGEN.LT, { liste: AKTIV });
+    expect(r0.verweigert, r0.verweigert).toBeFalsy();
+    expect(r0.mandanten[0].personen.find((x) => x.id === "a1").anonym).toBe(true);
+    expect(r0.mandanten[0].einstellungen.modulprotokoll).toEqual(kopie(PROTOKOLL));   // erst gespeichert, dann pseudonym
+    const r = zusammenfuehren(r0, kopie(bestandFuerRolle(r0, SITZUNGEN.LT)), SITZUNGEN.LT, { liste: AKTIV });
     expect(r.verweigert, r.verweigert).toBeFalsy();
     const l = r.mandanten[0].einstellungen.modulprotokoll;
     const ps = personPseudonym("m1", "a1");
@@ -111,5 +126,57 @@ describe("Bereichsprotokoll: Personenbezug bei Löschung (Art. 17)", () => {
   it("P5: der Datenschutzlauf wendet nach raeumen dieselbe Funktion an", () => {
     const t = readFileSync("server/lib/datenschutzlauf.mjs", "utf8");
     expect(t).toMatch(/bereichsprotokollAnonymePseudonymisieren\(/);
+  });
+
+  it("P6: H-1 — nur gespeichertes `anonym` zählt; Planung darf es nicht setzen, Leitung und Kundenrolle schon", () => {
+    const g = branchenbestand({ pakete: ["pflege"], branchenmodule: { bereichsplan: { an: true } } });
+    g.mandanten[0].einstellungen.modulprotokoll = kopie(PROTOKOLL);
+    const nurFlag = (sitz) => {
+      const s = kopie(bestandFuerRolle(g, sitz));
+      s.mandanten[0].personen.find((x) => x.id === "a1").anonym = true;
+      return zusammenfuehren(g, s, sitz, { liste: AKTIV });
+    };
+    const rp = nurFlag(SITZUNGEN.PL);
+    expect(rp.verweigert).toMatch(/anonym/i);
+    for (const sitz of [SITZUNGEN.LT, SITZUNGEN.KD]) {
+      const r = nurFlag(sitz);
+      expect(r.verweigert, `${sitz.rolle}: ${r.verweigert}`).toBeFalsy();
+      expect(r.mandanten[0].einstellungen.modulprotokoll, sitz.rolle).toEqual(kopie(PROTOKOLL));
+    }
+  });
+
+  it("P7: anonym true → false wird abgewiesen (jede Rolle)", () => {
+    const g = branchenbestand({ pakete: ["pflege"], branchenmodule: { bereichsplan: { an: true } } });
+    g.mandanten[0].personen.find((x) => x.id === "a1").anonym = true;
+    for (const sitz of [SITZUNGEN.LT, SITZUNGEN.KD, SITZUNGEN.PL]) {
+      for (const wert of [false, undefined]) {
+        const s = kopie(bestandFuerRolle(g, sitz));
+        const p = s.mandanten[0].personen.find((x) => x.id === "a1");
+        if (wert === undefined) delete p.anonym; else p.anonym = wert;
+        const r = zusammenfuehren(g, s, sitz, { liste: AKTIV });
+        expect(r.verweigert, `${sitz.rolle} ${String(wert)}`).toMatch(/anonym/i);
+      }
+    }
+  });
+
+  it("P8: L-12 — ohne Serverschlüssel kein Pseudonym (offen gemeldet), Ausnahmeweg Art. 17 abgewiesen", () => {
+    const r = bereichsprotokollPseudonymisieren(betrieb(), { personen: ["a1"] }, null);
+    expect(r.anzahl).toBe(0);
+    expect(r.offen).toBe(5);
+    expect(r.mandant.einstellungen.modulprotokoll).toEqual(kopie(PROTOKOLL));
+    const vorher = process.env.CENTRIC_PFEFFER;
+    delete process.env.CENTRIC_PFEFFER;
+    try {
+      const g = branchenbestand({ pakete: ["pflege"], branchenmodule: { bereichsplan: { an: false, eingeschaltetAm: "2026-10-01T08:00:00.000Z",
+        geaendertAm: "2026-10-01T08:00:00.000Z", geaendertVon: "l1" } } });
+      const m = g.mandanten[0];
+      m.einheiten = [{ id: "e1", versatzTage: 0, bereiche: [{ id: "b1", name: "Nord" }, { id: "b2", name: "Süd" }] }];
+      m.bereichsPlan = { [`a1|${MO}`]: "b1" };
+      m.einstellungen.modulprotokoll = kopie(PROTOKOLL);
+      const s = kopie(bestandFuerRolle(g, SITZUNGEN.LT));
+      delete s.mandanten[0].bereichsPlan[`a1|${MO}`];
+      s.mandanten[0].moduldatenAusnahme = { modul: "bereichsplan", art: "loeschung", grund: "art17", eintraege: { bereichsPlan: [`a1|${MO}`] } };
+      expect(zusammenfuehren(g, s, SITZUNGEN.LT, { liste: AKTIV }).verweigert).toMatch(/CENTRIC_PFEFFER|Serverschlüssel/);
+    } finally { process.env.CENTRIC_PFEFFER = vorher; }
   });
 });
