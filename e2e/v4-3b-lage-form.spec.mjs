@@ -56,6 +56,20 @@ test.describe("V4-3b: Lage/Dashboard mit Radiusstufen aus den Tokens", () => {
         .toBeGreaterThanOrEqual(1);
 
       await geheZu(page, "Zeitachse");
+      /* Seit acfe7e40 (W8, Designreferenz 07) ist „Woche“ die waagerechte Wochenansicht mit Klassen statt Inline-Stil:
+         Spur Stufe gross, Dienstband Stufe mittel (uebersichten-stil.js) — beides hier berechnet geprüft. Die Inline-
+         Radien (Dienstbalken, Tagesspalte, Stufe klein) stehen in der Ansicht „Tag“. */
+      await page.getByRole("tab", { name: "Woche" }).click();
+      await expect(page.getByRole("tab", { name: "Woche" }), `${breite.width} px Zeitachse: Woche`).toHaveAttribute("aria-selected", "true");
+      await expect(page.locator("main .uv-za-tag .spur"), `${breite.width} px Zeitachse Woche: Tageszeilen`).toHaveCount(7);
+      const woche = await page.evaluate(() => ({
+        spur: [...document.querySelectorAll("main .uv-za-tag .spur")].map((e) => getComputedStyle(e).borderTopLeftRadius),
+        band: [...document.querySelectorAll("main .uv-za-band")].map((e) => getComputedStyle(e).borderTopLeftRadius) }));
+      expect(woche.spur.length, `${breite.width} px Zeitachse Woche: Tageszeilen`).toBe(7);
+      for (const r of woche.spur) expect(r, `${breite.width} px Zeitachse Woche: Spur --v4-r-gross`).toBe(V4_RADIEN.gross);
+      for (const r of woche.band) expect(r, `${breite.width} px Zeitachse Woche: Band --v4-r-mittel`).toBe(V4_RADIEN.mittel);
+      await page.getByRole("tab", { name: "Tag" }).click();
+      await expect(page.getByRole("tab", { name: "Tag" })).toHaveAttribute("aria-selected", "true");
       const z = await pruefeStufen(page, "main", 1, `${breite.width} px Zeitachse`);
       expect(z.filter((r) => r.stufe === "klein").length, `${breite.width} px Zeitachse: Balken/Tagesspalte`)
         .toBeGreaterThanOrEqual(1);
