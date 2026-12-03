@@ -12,13 +12,14 @@
      GET  /api/account/mitgliedschaften    welche Arbeitsbereiche?
      POST /api/account/betrieb             einen davon öffnen → Arbeitsmerkmal
      POST /api/account/abmelden            Kontositzung beenden
-
-   Ein Passwort-Zurücksetzen per Mail bietet der Server nicht an; deshalb gibt
-   es hier auch keinen solchen Weg.
+     POST /api/account/passwort-vergessen     Link zum Zurücksetzen anfordern (immer gleiche Antwort)
+     POST /api/account/passwort-zuruecksetzen Link-Token + neues Passwort (keine Sitzung)
    ========================================================================== */
 
 /** Pfad des Bestätigungslinks aus der Mail — derselbe Wert wie VERIFIZIERUNGSPFAD in server/lib/registrierung.mjs. */
 export const VERIFIZIERUNGSPFAD = "/verifizieren";
+/** Pfad des Rücksetzlinks aus der Mail — derselbe Wert wie ZURUECKSETZPFAD in server/lib/passwortzuruecksetzen.mjs. */
+export const ZURUECKSETZPFAD = "/zuruecksetzen";
 /** Ablageschlüssel des Arbeitsmerkmals — derselbe Wert wie SCHLUESSEL in src/speicher.js. */
 export const TOKEN_SCHLUESSEL = "centric:token";
 /** Mindestlänge des Passworts — derselbe Wert wie MINDESTLAENGE in server/lib/passwoerter.mjs (Anzeige; prüfen tut der Server). */
@@ -91,6 +92,17 @@ export async function anmelden(email, passwort, zweifaktor, f) {
     { rumpf: zweifaktor ? { email, passwort, zweifaktor } : { email, passwort }, f }));
 }
 
+/** Link zum Zurücksetzen anfordern. Die Antwort sagt nie, ob es das Konto gibt. */
+export async function passwortVergessen(email, f) {
+  return erfolg(await rufe("/api/account/passwort-vergessen", { rumpf: { email }, f }));
+}
+
+/** Neues Passwort mit dem Token aus dem Rücksetzlink setzen. Keine Sitzung: danach anmelden. */
+export async function passwortZuruecksetzen(token, passwort, f) {
+  return erfolg(await rufe("/api/account/passwort-zuruecksetzen", { rumpf: { token, passwort }, f }),
+    "Dieser Link ist nicht mehr gültig. Fordere bitte einen neuen an.");
+}
+
 /** @returns {Promise<{angemeldet: boolean, email?: string}>} — nie ein Fehler für „nicht angemeldet“. */
 export async function sitzung(f) {
   const r = await rufe("/api/account/sitzung", { methode: "GET", f });
@@ -123,6 +135,9 @@ export function tokenAusFragment(hash) {
 
 /** Ist dies die Adresse des Bestätigungslinks? */
 export const istVerifizierungsAdresse = (pfad) => String(pfad || "").replace(/\/+$/, "") === VERIFIZIERUNGSPFAD;
+
+/** Ist dies die Adresse des Rücksetzlinks? */
+export const istZuruecksetzAdresse = (pfad) => String(pfad || "").replace(/\/+$/, "") === ZURUECKSETZPFAD;
 
 /**
  * Das Arbeitsmerkmal aus /api/account/betrieb für diesen Reiter ablegen — dort liest src/speicher.js es beim

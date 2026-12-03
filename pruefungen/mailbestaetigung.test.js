@@ -422,7 +422,7 @@ describe("Folgepunkt N4: Anonymisieren räumt die Bestätigung sofort", () => {
 });
 
 describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen nie an person.email", () => {
-  it("nur registrierung.mjs (Konto-Adresse), versand.mjs (Hinweis ohne Geheimnis) und mailbestaetigung.mjs verschicken Mail", async () => {
+  it("nur registrierung.mjs und passwortzuruecksetzen.mjs (Konto-Adresse), versand.mjs (Hinweis ohne Geheimnis) und mailbestaetigung.mjs verschicken Mail", async () => {
     const dateien = [];
     const sammeln = async (dir) => {
       for (const e of await readdir(path.join(WURZEL, dir), { withFileTypes: true })) {
@@ -437,9 +437,14 @@ describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen 
       if (/import\s*\{[^}]*\bsendeMail\b[^}]*\}\s*from\s*["'][^"']*post\.mjs["']/.test(t) || /\bsendeSmtp\b/.test(t) && !d.endsWith("post.mjs") && !d.endsWith("post-smtp.mjs"))
         nutzer.push(d);
     }
-    expect(nutzer.sort()).toEqual(["server/lib/mailbestaetigung.mjs", "server/lib/registrierung.mjs", "server/lib/versand.mjs"]);
+    expect(nutzer.sort()).toEqual(["server/lib/mailbestaetigung.mjs", "server/lib/passwortzuruecksetzen.mjs",
+      "server/lib/registrierung.mjs", "server/lib/versand.mjs"]);
     const reg = await readFile(path.join(WURZEL, "server/lib/registrierung.mjs"), "utf8");
     expect(reg).not.toMatch(/\bpersonen\b|\bperson\.email\b|\bp\.email\b/);
+    /* Passwort zurücksetzen: nur an die Adresse des Kontos, nie an eine Person eines Betriebs. */
+    const zr = await readFile(path.join(WURZEL, "server/lib/passwortzuruecksetzen.mjs"), "utf8");
+    expect(zr).not.toMatch(/\bpersonen\b|\bperson\.email\b|\bp\.email\b/);
+    expect([...zr.matchAll(/await versand\(\s*([^,]+),/g)].map((x) => x[1])).toEqual(["konto.email || konto.emailNorm"]);
     const mb = await readFile(path.join(WURZEL, "server/lib/mailbestaetigung.mjs"), "utf8");
     expect([...mb.matchAll(/sendeMail\(\s*([A-Za-z_]+)/g)].map((x) => x[1])).toEqual(["an"]);
     expect(mb).toMatch(/const an = personAdresse\(p\);/);

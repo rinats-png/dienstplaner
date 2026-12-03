@@ -141,9 +141,11 @@ const ATTRIBUTE_BASIS = {
  *  zurückgerechneten Neustands. Die Fixture bleibt unverändert, damit die Git-Gegenprobe (Fixture = git show Basis) gültig bleibt. */
 /* Pin-Neubasierung 2026-12-03 (W5, Auftrag des Koordinators: Oberfläche für Registrierung und Konto-Anmeldung):
    main.jsx bedient den Bestätigungslink /verifizieren und bindet KontoEinstieg/VerifizierenSeite aus src/konto.jsx ein.
-   Nur Logik und Einbindung — keine Form-/Farbwerte, keine neuen Inline-Stile, Attributliste unverändert (39). */
+   Nur Logik und Einbindung — keine Form-/Farbwerte, keine neuen Inline-Stile, Attributliste unverändert (39).
+   Pin-Neubasierung 2026-12-03 (W6b, Passwort zurücksetzen): main.jsx bedient zusätzlich den Rücksetzlink /zuruecksetzen
+   (ZuruecksetzenSeite aus src/konto.jsx) an derselben Stelle — nur Logik, keine Form-/Farbwerte, keine Inline-Stile. */
 const NEUBASIS_SHA256 = {
-  "src/main.jsx": "9809afa719cddd1018e99a15b5632a7a8c10a1ad3cbfe1f1198cfe02a24f28ac",
+  "src/main.jsx": "c3f0024cb2cba34f60f93c2a6c784ce2262aba65db6d5110e57ddeadb3c6d44c",
   "src/betreiber-2fa.jsx": "3817b4a46cbd05d50d3dfefb0a443833ef8f25244daabfb07469edc812002ac8",
 };
 

@@ -435,6 +435,13 @@ export const GRENZEN = {
      Versuche je zehn Minuten lassen Raum für Tippfehler in einer
      Passwortregel und nicht mehr. */
   "passwort-setzen": { versuche: 10, fenster: 600, sperre: 600 },
+  /* Passwort vergessen (lib/passwortzuruecksetzen.mjs): jede Anfrage kann eine Mail auslösen — wie die Registrierung
+     ein mögliches Werkzeug gegen fremde Postfächer. Je Herkunft 5 je Stunde, steigend; dazu je Adresse (Prüfwert) und
+     gesamt (WEITERE). failClosed: Ausfall der Zählerablage → 503, keine Mail. */
+  "passwort-vergessen": { versuche: 5, fenster: 3600, sperre: 3600, steigend: true, max: 86400, failClosed: true },
+  /* Passwort zurücksetzen (Einlösen): Das Token hat 256 bit, gebremst wird die Rechenzeit (scrypt je Versuch) — wie
+     „passwort-setzen", aber failClosed. */
+  "passwort-zuruecksetzen": { versuche: 10, fenster: 600, sperre: 600, failClosed: true },
   /* Anmeldung mit E-Mail und Passwort. Strenger als alles andere, weil
      hier zwei Dinge gleichzeitig auf dem Spiel stehen: ein erratbares
      Geheimnis und ein scrypt-Durchlauf je Versuch (rund 32 MB und
@@ -523,6 +530,9 @@ export const WEITERE = {
      Adresse, nie die Adresse selbst. */
   registrierung: { ziel: { versuche: 5, fenster: 3600 },
     gesamt: { versuche: 60, fenster: 3600 } },
+  /* Passwort vergessen: dieselbe Adresse aus vielen Herkünften ist ein Angriff auf ein Postfach (3 Mails je Stunde
+     und Adresse); die Gesamtgrenze deckelt den verteilten Versuch. */
+  "passwort-vergessen": { ziel: { versuche: 3, fenster: 3600 }, gesamt: { versuche: 60, fenster: 3600 } },
   /* Zwei weitere Dimensionen für die Account-Anmeldung. Das Ziel ist der
      Ablageschlüssel der Adresse — ein gepfefferter Prüfwert, nie die
      Adresse selbst: Ein Angriff auf EIN Postfach fällt damit auf, auch
