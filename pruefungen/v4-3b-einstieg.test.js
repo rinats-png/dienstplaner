@@ -163,11 +163,26 @@ const ATTRIBUTE_BASIS = {
    Pin-Neubasierung 2026-12-03 (W11, Review W14 I-1/I-2): verlustweg.jsx nur Text im bestehenden Hinweis „nicht
    benachrichtigt“ — „vom Anbieter angenommen“ statt „kein Konto, keine Push-Anmeldung“ und ein Satz für Altfälle
    (Fragment ohne Attribute). Keine Form-/Farbwerte, keine Inline-Stile, Attributliste unverändert (51). Prüfung des
-   Inhalts: pruefungen/verlustweg-oberflaeche.test.js, pruefungen/e7-abschluss.test.js (I-2). */
+   Inhalts: pruefungen/verlustweg-oberflaeche.test.js, pruefungen/e7-abschluss.test.js (I-2).
+   Pin-Neubasierung 2026-12-03 (W12, W14 M-2, Koordinator: öffentliche Preisanzeigen gleich): der App-Rechner zeigt den
+   Stufenhinweis aus FREIGABE_STAND/websitePreise (oeffentlicherPreishinweis aus stufen.js) — ein Absatz <p><strong> ohne
+   Inline-Stil und ohne Attribut; Import um einen Namen erweitert. Keine Form-/Farbwerte, Inline-Stile (290) und
+   Attributliste (39) unverändert. Prüfung des Inhalts: pruefungen/preise-verdrahtung.test.js.
+   Pin-Neubasierung 2026-12-03 (W12, Koordinator: App und Website widersprechen sich nicht, CP-717-C2): der App-Rechner gibt
+   vor der Rechtsfreigabe von Vertrag und AGB keine Zusagen mehr (Gratis-Zugänge, Kündigungsfrist, Einrichtungsgebühr,
+   Export, Testzeit) — nur Wortlaut in vorhandenen Texten, keine Form-/Farbwerte, Inline-Stile und Attributliste
+   unverändert. Prüfung des Inhalts: pruefungen/app-rechner-zusagen.test.js.
+   Pin-Neubasierung 2026-12-03 (W12, Koordinator: Testzeitraum aus der Quelle, die der Server durchsetzt): Selbststart und
+   Einstieg zeigen {TESTTAGE} (server/lib/testbetrieb.mjs über stufen.js) statt des Literals 30; Import um einen Namen
+   erweitert. Nur Text, Inline-Stile und Attributliste unverändert. Prüfung: pruefungen/app-rechner-zusagen.test.js.
+   Pin-Neubasierung 2026-12-03 (W12, W14 M-2/M-3): jeder Betrag im Rechner trägt die Kennzeichnung aus FREIGABE_STAND
+   (<Kennz>, nur className, kein Inline-Stil), die Summe heißt „Geplanter Monatsbetrag“, Staffel „0 €“ statt „kostenlos“,
+   Testbetrieb „<TESTTAGE> Tage, 0 €“ aus der Quelle, „zahlt dafür nie mehr“ neutralisiert. Keine Form-/Farbwerte;
+   Inline-Stile (290) und Attributliste (39) unverändert. Prüfung: pruefungen/app-rechner-zusagen.test.js (Sentinel je Betrag). */
 const NEUBASIS_SHA256 = {
   "src/rechtstexte.jsx": "2cd7505ee231774d6cdeb592db7bbce929b224b68c20bda0fdffd57cafb82a09",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
-  "src/main.jsx": "f4fedcb30877a2ee615bfa9a520b5a89098d80ec4198327af15924e0943cc32d",
+  "src/main.jsx": "28a3e5c4aa9eb0c54ac5d2640ed3ffef5d32fa71295f45c30e5410cb5988846c",
   "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
 };
 

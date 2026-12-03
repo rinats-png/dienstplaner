@@ -8,6 +8,8 @@ import { fDatum } from "../lib/datum.js";
 import { ROLLEN } from "../lib/rollen.js";
 import { lesbar, NUM } from "../ui/thema.js";
 import { MandantAnlegen } from "../ansichten/mandantanlegen.jsx";
+import { stufenFuer } from "../stufen.js";
+import { preisversionFuer } from "../../server/lib/preise.mjs";
 
 /* ==========================================================================
    BETREIBERANSICHT
@@ -54,7 +56,7 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
                   <Sel value={s.status} onChange={(e) => akt.setzeStatus(s.id, e.target.value)} style={{ width: 146 }}>
                     {STATUS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</Sel>
                   <Sel value={s.tarif} onChange={(e) => akt.setzeTarif(s.id, e.target.value)} style={{ width: 152 }}>
-                    {db.tarife.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel>
+                    {stufenFuer(preisversionFuer(s)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel>
                   <Btn size="sm" onClick={() => oeffne(s.id)}>Details</Btn>
                 </div>
               </div>

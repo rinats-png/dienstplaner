@@ -65,6 +65,12 @@ describe("PUT: beide Felder aus dem gespeicherten Stand, für jede schreibende R
 });
 
 describe("Teilweg, Wiederherstellen, Raum anlegen, Selbstregistrierung", () => {
+  it("eingeschränktes Schreiben (Leitung, Planung): eigene Schutzzeile in rechte.mjs (Quelltext)", () => {
+    /* Redundant zu Katalog und Rückfüllung (der PUT-Test oben bleibt auch ohne die Zeile grün, Mutationsprobe W14):
+       bewusste zweite Sicherung wie bei entwurfsmodellAusGespeichert. Gepinnt, damit sie nicht still entfällt;
+       die Funktion selbst prüft preise-quelle.test.js. */
+    expect(lies("server/lib/rechte.mjs")).toMatch(/geschickt = entwurfsmodellAusGespeichert\(ort\.betrieb, geschickt\);[^\n]*\n(?:\s*\/\*[^\n]*\*\/\n)?\s*geschickt = preisfelderAusGespeichert\(ort\.betrieb, geschickt\);/);
+  });
   it("Teilweg: beide Felder sind NUR_SERVER", () => {
     expect(NUR_SERVER).toEqual(expect.arrayContaining(["preisversion", "preisversionZustimmungen"]));
   });

@@ -11,6 +11,8 @@ import { n2, eur0, zahl, n1 } from "../lib/format.js";
 import { ModellVorschau } from "../ui/diagramme.jsx";
 import { EBENEN, BEZUEGE } from "../regelwerk.js";
 import { Schrittleiste } from "./schrittleiste.jsx";
+import { STUFEN } from "../stufen.js";
+import { testbetriebRegeln } from "../../server/lib/preise.mjs";
 
 /* ==========================================================================
    MANDANT ANLEGEN — vollständig konfigurierbar
@@ -22,7 +24,8 @@ export function MandantAnlegen({ db, akt, onClose }) {
   const [schritt, setSchritt] = useState(0);
   const [f, setF] = useState(() => ({
     name: "", branche: "sicherheit", einheitLabel: "Schichtgruppe",
-    tarif: "pro", status: "test", testTage: 90,
+    /* Testbetrieb (P-6): höchstens 30 Tage, ohne Zahlungsdaten, ohne automatische Verlängerung, ohne Kosten. */
+    tarif: "pro", status: "test", testTage: 30,
     kontakt: "", kontaktName: "", anschrift: "", ustId: "",
     standorte: [{ name: "Hauptstandort", land: "HE", radius: 200 }],
     wochenstunden: 40, ruhezeit: 11, maxFolge: 6, ausgleichGrenze: 40,
@@ -39,7 +42,8 @@ export function MandantAnlegen({ db, akt, onClose }) {
     ],
   }));
   const modell = MODELLE.find((x) => x.id === f.modellId);
-  const tarif = db.tarife.find((t) => t.id === f.tarif) || db.tarife[0];
+  /* Preisquelle (P-1): ein neuer Vertrag bekommt die aktuelle Preisversion — die gespeicherte Tarifkopie bestimmt nichts. */
+  const tarif = STUFEN.find((t) => t.id === f.tarif) || STUFEN[0];
   const SCHRITTE = ["Betrieb", "Standorte", "Schichtmodell", "Regelwerk", "Abschluss"];
   const setz = (k, v) => setF((x) => ({ ...x, [k]: v }));
 
@@ -279,12 +283,12 @@ export function MandantAnlegen({ db, akt, onClose }) {
           <Card style={{ padding: 18, marginBottom: 20 }}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 13 }}>
               <Field label="Tarif"><Sel value={f.tarif} onChange={(e) => setz("tarif", e.target.value)}>
-                {db.tarife.map((t) => <option key={t.id} value={t.id}>{t.name} — {eur0(t.grund)}</option>)}</Sel></Field>
+                {STUFEN.map((t) => <option key={t.id} value={t.id}>{t.name} — {eur0(t.grund)}</option>)}</Sel></Field>
               <Field label="Status"><Sel value={f.status} onChange={(e) => setz("status", e.target.value)}>
                 <option value="test">Testphase</option><option value="aktiv">Aktiv</option></Sel></Field>
               {f.status === "test" && (
-                <Field label="Testphase in Tagen" hint="In dieser Zeit wird nicht abgerechnet.">
-                  <Inp type="number" value={f.testTage} onChange={(e) => setz("testTage", Number(e.target.value))} /></Field>)}
+                <Field label="Testphase in Tagen" hint={`Höchstens ${testbetriebRegeln().tage} Tage. Keine Kosten, keine Zahlungsdaten, keine automatische Verlängerung.`}>
+                  <Inp type="number" min={1} max={testbetriebRegeln().tage} value={f.testTage} onChange={(e) => setz("testTage", Number(e.target.value))} /></Field>)}
             </div>
             <div style={{ marginTop: 16, paddingTop: 14, borderTop: `1px solid ${C.lineSoft}` }}>
               <Lab style={{ marginBottom: 9 }}>Was der Betrieb zahlen wird</Lab>

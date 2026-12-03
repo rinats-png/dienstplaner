@@ -105,35 +105,38 @@ export function klartext(html) {
 
 /** Alle Preise, die die Website nennt, aus preise.html und assets/site.js (Rechner). Reiner Textabgleich, keine Rechnung. */
 export function websitePreise(wurzel) {
+  /* Seit der Preisquelle (W4/W12, 03.12.2026) kommen alle Beträge aus website/preise.json. Fehlt einer (oder der Rechner),
+     steht hier null bzw. ein leeres Objekt; die Prüfung entscheidet, ob das erlaubt ist. */
   const html = readFileSync(path.join(wurzel, "preise.html"), "utf8");
   const text = klartext(html);
   const js = readFileSync(path.join(wurzel, "assets", "site.js"), "utf8");
-  const zahl = (re, was) => {
+  const zahl = (re) => {
     const m = re.exec(text);
-    if (!m) throw new Error(`Preis nicht gefunden: ${was}`);
-    return Number(m[1]);
+    return m ? Number(m[1]) : null;
   };
   const stufen = Object.fromEntries([["Basis", "basis"], ["Business", "pro"], ["Enterprise", "enterprise"]]
-    .map(([name, id]) => [id, zahl(new RegExp(`${name} (\\d+) € je Monat`), `Stufe ${name}`)]));
-  const baender = [...text.matchAll(/(bis 14 Personen kostenlos|(\d+) – (\d+) Personen \+ (\d+) €|über 150 Personen \+ (\d+) €)/g)]
+    .map(([name, id]) => [id, zahl(new RegExp(`${name} (\\d+) € je Monat`))]).filter(([, v]) => v !== null));
+  const baender = [...text.matchAll(/(bis 14 Personen (?:kostenlos|0 €)|(\d+) – (\d+) Personen \+ (\d+) €|über 150 Personen \+ (\d+) €)/g)]
     .map((m) => (m[2] ? { bis: Number(m[3]), zuschlag: Number(m[4]) } : m[5] ? { bis: null, zuschlag: Number(m[5]) } : { bis: 14, zuschlag: 0 }));
-  /* Nur Pakete, bei denen die Website einen Preis nennt (WEBSITE-W4: Pakete unter Zustand 5 haben keinen Preis, also keinen Eintrag). */
+  /* Nur Pakete, bei denen die Website einen Preis nennt. */
   const pakete = Object.fromEntries([["sicherheit", "Sicherheitsdienst"], ["pflege", "Pflege"], ["klinik", "Klinik"], ["industrie", "Industrie und Anlagen"]]
     .map(([id, name]) => [id, new RegExp(`${name} \\+ ?(\\d+) €`).exec(text)])
     .filter(([, m]) => m).map(([id, m]) => [id, Number(m[1])]));
-  const zusatzPlaner = zahl(/Planer-Zugang kostet (\d+) € im Monat/, "Zusatz-Planer");
+  const zusatzPlaner = zahl(/Planer-Zugang kostet (\d+) € im Monat/);
   const rechnerStufen = /var STUFEN = (\[[^\n]*\]);/.exec(js);
   const rechnerBaender = /var BAENDER = (\[[^\n]*\]);/.exec(js);
   const rechnerZusatz = /var ZUSATZ_PLANER = (\d+);/.exec(js);
-  if (!rechnerStufen || !rechnerBaender || !rechnerZusatz) throw new Error("Rechner-Konstanten in assets/site.js nicht gefunden");
   /* Die Rechner-Konstanten sind ein JS-Literal mit unquotierten Schlüsseln (kein Ausdruck, keine Funktionen). */
   const lit = (s) => JSON.parse(s.replace(/([{,])([A-Za-z]+):/g, '$1"$2":'));
+  const rechner = rechnerStufen && rechnerBaender && rechnerZusatz
+    ? { stufen: lit(rechnerStufen[1]), baender: lit(rechnerBaender[1]), zusatzPlaner: Number(rechnerZusatz[1]) }
+    : null;
   return {
-    stufen, baender, pakete, zusatzPlaner,
+    stufen, baender, pakete, zusatzPlaner, rechner,
+    rechnerFormular: html.includes('id="preisrechner"'),
+    paketSchalter: Object.fromEntries([...html.matchAll(/value="(\w+)" data-preis="(\d+)"/g)].map((m) => [m[1], Number(m[2])])),
     paketeInVorbereitung: /in Vorbereitung/i.test(text),
     testTage: [...text.matchAll(/(\d+) Tage testen/g)].map((m) => Number(m[1])),
-    rechner: { stufen: lit(rechnerStufen[1]), baender: lit(rechnerBaender[1]), zusatzPlaner: Number(rechnerZusatz[1]),
-      paketPreise: Object.fromEntries([...html.matchAll(/value="(\w+)" data-preis="(\d+)"/g)].map((m) => [m[1], Number(m[2])])) },
   };
 }
 

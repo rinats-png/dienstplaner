@@ -1,0 +1,215 @@
+{
+  "_hinweis": "Erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs (websitePreise, FREIGABE_STAND, Paketzustand, Leistungszeilen). Nicht von Hand ändern.",
+  "version": "2026-12-03",
+  "gueltigAb": "2026-12-03",
+  "tarife": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "liste": [
+      {
+        "id": "basis",
+        "name": "Basis",
+        "grund": 69,
+        "planerInklusive": 1,
+        "standorteInklusive": 1,
+        "paketeInklusive": 0
+      },
+      {
+        "id": "pro",
+        "name": "Business",
+        "grund": 159,
+        "planerInklusive": 3,
+        "standorteInklusive": 2,
+        "paketeInklusive": 0
+      },
+      {
+        "id": "enterprise",
+        "name": "Enterprise",
+        "grund": 299,
+        "planerInklusive": 8,
+        "standorteInklusive": 4,
+        "paketeInklusive": 1
+      }
+    ]
+  },
+  "leistungen": {
+    "basis": [
+      {
+        "text": "Dienstplanung mit Rotationsmodellen",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Anträge und Tauschbörse",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Arbeitszeit- und Ruhezeitgrundprüfung",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Kalender-Feed und Weckzeiten",
+        "inVorbereitung": true
+      },
+      {
+        "text": "Mobile Ansicht",
+        "inVorbereitung": true
+      },
+      {
+        "text": "Export in offenen Formaten",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Auftragsverarbeitungsvertrag nach Art. 28 DSGVO",
+        "inVorbereitung": false
+      }
+    ],
+    "pro": [
+      {
+        "text": "Alles aus Basis",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Qualifikationen mit Ablauf",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Belastbarkeitsanalyse",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Lohnausgabe — ein Klick zur Lohnbuchhaltung",
+        "inVorbereitung": false
+      }
+    ],
+    "enterprise": [
+      {
+        "text": "Alles aus Business",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Ein Branchenpaket nach Wahl inklusive – sobald buchbar",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Leistungsnachweis für Auftraggeber",
+        "inVorbereitung": false
+      },
+      {
+        "text": "Supportleistungen nach Vereinbarung",
+        "inVorbereitung": false
+      }
+    ]
+  },
+  "pakete": {
+    "liste": [
+      {
+        "stufe": "technisch verfügbar",
+        "alsPreis": false,
+        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+        "id": "sicherheit",
+        "preis": 79,
+        "enthaelt": []
+      },
+      {
+        "stufe": "technisch verfügbar",
+        "alsPreis": false,
+        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+        "id": "pflege",
+        "preis": 39,
+        "enthaelt": []
+      },
+      {
+        "stufe": "technisch verfügbar",
+        "alsPreis": false,
+        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+        "id": "klinik",
+        "preis": 129,
+        "enthaelt": [
+          "pflege"
+        ]
+      },
+      {
+        "stufe": "technisch verfügbar",
+        "alsPreis": false,
+        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+        "id": "industrie",
+        "preis": 59,
+        "enthaelt": []
+      }
+    ]
+  },
+  "zusatzPlaner": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "preis": 25
+  },
+  "standortStaffel": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "liste": [
+      {
+        "bis": 14,
+        "zuschlag": 0,
+        "label": "bis 14 Personen"
+      },
+      {
+        "bis": 40,
+        "zuschlag": 29,
+        "label": "15 – 40 Personen"
+      },
+      {
+        "bis": 80,
+        "zuschlag": 49,
+        "label": "41 – 80 Personen"
+      },
+      {
+        "bis": 150,
+        "zuschlag": 79,
+        "label": "81 – 150 Personen"
+      },
+      {
+        "bis": null,
+        "zuschlag": 119,
+        "label": "über 150 Personen"
+      }
+    ]
+  },
+  "individuellAb": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "planer": 16,
+    "zuschlagspflichtigeStandorte": 9
+  },
+  "rabatte": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "jahresvorauszahlungProzent": 10,
+    "pilot": {
+      "prozent": 20,
+      "monate": 12
+    },
+    "kumulierbar": false
+  },
+  "einrichtung": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "selbst": 0,
+    "persoenlichAb": 199,
+    "migration": "nach Angebot"
+  },
+  "testbetrieb": {
+    "stufe": "technisch verfügbar",
+    "alsPreis": false,
+    "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+    "tage": 30,
+    "zahlungsdaten": false,
+    "automatischeVerlaengerung": false,
+    "kosten": 0
+  }
+}

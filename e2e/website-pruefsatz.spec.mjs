@@ -214,35 +214,48 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
     for (const p of PFLICHT) expect(klartext(readFileSync(path.join(wurzel, p), "utf8")).length, p).toBeGreaterThan(500);
   });
 
-  test("Preise der Website = src/stufen.js und src/standorte.js (Stufen, Zusatz-Planer, Standortbänder); keine Testzeit-Zusage", () => {
+  /* W4 (Koordinator 03.12.2026, Preisquelle von W12): Die Website rechnet aus website/preise.json = websitePreise() der
+     Preisquelle. Ihre Beträge sind die der App (STUFEN, ZUSATZ_PLANER, STANDORT_BAENDER); solange ein Block nicht
+     „buchbar“ ist, tragen sie die Kennzeichnung „<Stufe> – noch nicht buchbar“, und der Rechner nennt einen
+     „geplanten Monatsbetrag“. */
+  test("Preise der Website = Preisquelle = src/stufen.js und src/standorte.js, mit Stufenkennzeichnung; keine Testzeit-Zusage", () => {
     const w = websitePreise(wurzel);
-    const app = Object.fromEntries(STUFEN.map((s) => [s.id, s.grund]));
-    expect(w.stufen, "Grundgebühren Basis/Business/Enterprise").toEqual(app);
-    expect(w.zusatzPlaner, "Zusatz-Planer (Text)").toBe(ZUSATZ_PLANER);
-    expect(w.rechner.zusatzPlaner, "Zusatz-Planer (Rechner)").toBe(ZUSATZ_PLANER);
+    const q = JSON.parse(readFileSync(path.join(HIER, "..", "website", "preise.json"), "utf8"));
+    const buchbar = (b) => b && b.stufe === "buchbar" && b.alsPreis === true;
     const baender = STANDORT_BAENDER.map((b) => ({ bis: Number.isFinite(b.bis) ? b.bis : null, zuschlag: b.zuschlag }));
-    expect(w.baender, "Standortzuschläge (Text)").toEqual(baender);
+    expect(w.stufen, "Grundgebühren").toEqual(Object.fromEntries(STUFEN.map((s) => [s.id, s.grund])));
+    expect(w.zusatzPlaner, "Zusatz-Planer").toBe(ZUSATZ_PLANER);
+    expect(w.baender, "Standortzuschläge").toEqual(baender);
+    expect(w.rechner.zusatzPlaner, "Zusatz-Planer (Rechner)").toBe(ZUSATZ_PLANER);
     expect(w.rechner.baender, "Standortzuschläge (Rechner)").toEqual(baender);
     expect(w.rechner.stufen.map((s) => ({ id: s.id, grund: s.grund, planerInkl: s.planerInkl, standorteInkl: s.standorteInkl, paketeFrei: s.paketeFrei })))
       .toEqual(STUFEN.map((s) => ({ id: s.id, grund: s.grund, planerInkl: s.planerInklusive, standorteInkl: s.standorteInklusive, paketeFrei: s.paketeFrei })));
+    const text = klartext(readFileSync(path.join(wurzel, "preise.html"), "utf8"));
+    for (const k of ["tarife", "zusatzPlaner", "standortStaffel"]) {
+      if (buchbar(q[k])) continue;
+      const st = q[k].stufe;
+      expect(text, `${k}: Kennzeichnung`).toContain(`${st[0].toUpperCase()}${st.slice(1)} – noch nicht buchbar`);
+      expect(text, `${k}: Hinweis`).toContain(q[k].hinweis);
+    }
+    if (![q.tarife, q.zusatzPlaner, q.standortStaffel].every(buchbar)) expect(text).toContain("Geplanter Monatsbetrag");
     /* Betreiberentscheidung CP-717-C2 (2026-12-01): vor der Markteinführung keine Testzeit-Zusage auf der Website, auch nicht
        die TESTTAGE der Anwendung (server/lib/aufraeumen.mjs, Aufbewahrung selbst angelegter Testbetriebe). */
     expect(w.testTage, "keine „N Tage testen“-Zusage").toEqual([]);
   });
 
-  /* WEBSITE-W4 (Betreiberentscheidung 2026-11-24, P2-39 Option A; Befund F1 erledigt): Nach G9 bewirbt und berechnet die App
-     nur Pakete im Zustand 5 (buchbar); aktuell ist keines buchbar (server/lib/paketstand.mjs, PAKET_FREIGABEN = {}). Die Website
-     nennt für ein Paket unter Zustand 5 weder Preis noch Schalter und sagt „In Vorbereitung“. Wird ein Paket freigegeben, muss die
-     Website bewusst nachziehen: dieser Test wird dann rot und verlangt Preis und Schalter = Zielpreis der App. */
-  test("Preise: Branchenpakete folgen dem Paketzustand der App (unter Zustand 5: kein Preis, kein Schalter, „In Vorbereitung“)", () => {
+  /* WEBSITE-W4 (P2-39 Option A, G9): Schalter nur für buchbare Pakete; Betrag = Preis der App, gekennzeichnet bis „buchbar“. */
+  test("Preise: Branchenpakete folgen Paketzustand und Preisstufe der App (heute: Betrag gekennzeichnet, kein Schalter, „In Vorbereitung“)", () => {
     const w = websitePreise(wurzel);
+    const q = JSON.parse(readFileSync(path.join(HIER, "..", "website", "preise.json"), "utf8"));
     const ziele = Object.fromEntries(PAKETE_ROH.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis]));
+    const mitPreis = q.pakete.liste.filter((p) => Number.isFinite(p.preis)).map((p) => p.id);
     const buchbar = paketeAngebot().filter((p) => p.buchbar).map((p) => p.id);
-    const erwartet = Object.fromEntries(buchbar.map((id) => [id, ziele[id]]));
-    expect(w.pakete, "Paketpreise der Website nur für buchbare Pakete, = Zielpreis der App").toEqual(erwartet);
-    expect(w.rechner.paketPreise, "Rechner-Schalter nur für buchbare Pakete, = Zielpreis der App").toEqual(erwartet);
+    expect(w.pakete, "Paketpreise der Website = Preis der App").toEqual(Object.fromEntries(mitPreis.map((id) => [id, ziele[id]])));
+    expect(w.paketSchalter, "Rechner-Schalter nur für buchbare Pakete").toEqual(Object.fromEntries(buchbar.map((id) => [id, ziele[id]])));
     expect(buchbar, "heute ist kein Paket buchbar (PAKET_FREIGABEN leer)").toEqual([]);
     expect(w.paketeInVorbereitung, "preise.html sagt „In Vorbereitung“").toBe(true);
+    const text = klartext(readFileSync(path.join(wurzel, "preise.html"), "utf8"));
+    for (const p of q.pakete.liste.filter((x) => x.stufe !== "buchbar")) expect(text, p.id).toContain(p.hinweis);
   });
 });
 

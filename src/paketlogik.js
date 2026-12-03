@@ -17,6 +17,7 @@
    ========================================================================== */
 import { PAKETE, paketkosten } from "./stufen.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
+import { preisversion, preisversionImMonat } from "../server/lib/preise.mjs";
 import { kannMerkmal } from "../server/lib/paketliste.mjs";
 import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, TEXT_GRENZE, merkmalNutzbar, paketBuchbar, pilotAktiv, pilotImZeitraum,
   paketZubuchenErlaubt, abrechnungsGrund, paketTag, folgemonatsanfang } from "../server/lib/paketstand.mjs";
@@ -28,8 +29,8 @@ export const monatsanfang = (tag) => `${String(tag).slice(0, 7)}-01`;
 
 /** Die gebuchten Pakete — nur eine echte Liste zählt (Review N3: keine Zeichenkette, kein Objekt). */
 const gebucht = (m) => (m && Array.isArray(m.pakete) ? m.pakete : []);
-/** Der aktuelle Aufpreis eines Pakets (Zielpreis aus stufen.js). */
-const aufpreisVon = (id) => (PAKETE.find((p) => p.id === id) || {}).aufpreis;
+/** Der Aufpreis eines Pakets nach der Preisversion des Vertrags in dem Monat, für den gerechnet wird (P-7, W14 L-4). */
+const aufpreisVon = (m, id, stichtag) => preisversion(preisversionImMonat(m, String(stichtag).slice(0, 7))).pakete[id];
 const text = (x) => typeof x === "string" && x.trim() !== "" && x.trim().length <= TEXT_GRENZE;
 
 /* kannMerkmal steht seit WP-I12b in server/lib/paketliste.mjs (gemeinsame Quelle mit dem Rechenkern). */
@@ -47,8 +48,9 @@ export { kannMerkmal };
 export function mandantPaketkosten(m, paketeFrei = 0, liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN,
   stichtag = monatsanfang(paketTag())) {
   const pilot = pilotImZeitraum(m, stichtag);
+  const versionId = preisversionImMonat(m, String(stichtag).slice(0, 7));
   const k = paketkosten(gebucht(m), paketeFrei || 0, liste, freigaben, pilot,
-    (id) => abrechnungsGrund(m, id, stichtag, aufpreisVon(id)) !== null);
+    (id) => abrechnungsGrund(m, id, stichtag, aufpreisVon(m, id, stichtag)) !== null, versionId);
   const ohneGrund = pilot ? [] : k.nichtBerechnet.filter((p) => paketBuchbar(p.id, liste, freigaben));
   return { ...k, ohneGrund, pilot };
 }
@@ -68,7 +70,9 @@ export function zustimmungErfassen(m, paketId, tag, von, liste = BRANCHENMODULE,
   if (!paketBuchbar(paketId, liste, freigaben)) return { ok: false, grund: "Dieses Paket ist noch nicht buchbar." };
   if (!gebucht(m).includes(paketId)) return { ok: false, grund: "Das Paket ist nicht gebucht." };
   if (!text(von)) return { ok: false, grund: `Es fehlt, wer zugestimmt hat (höchstens ${TEXT_GRENZE} Zeichen).` };
-  return { ok: true, eintrag: { paket: paketId, datum: tag, preis: p.aufpreis, intervall: ZUSTIMMUNG_INTERVALL, von: von.trim() } };
+  /* Der Preis, zu dem zugestimmt wird: der des Vertrags ab dem Folgemonat (ab dann zählt die Zustimmung). */
+  return { ok: true, eintrag: { paket: paketId, datum: tag, preis: aufpreisVon(m, paketId, folgemonatsanfang(tag)),
+    intervall: ZUSTIMMUNG_INTERVALL, von: von.trim() } };
 }
 
 /**
@@ -104,6 +108,8 @@ export function paketPositionen(p, eur = (x) => x) {
   for (const pk of p.pakete || []) {
     const frei = (p.paketeFrei || []).some((x) => x.id === pk.id);
     if ((p.paketeNichtBerechnet || []).some((x) => x.id === pk.id)) continue;
+    /* P-4: in einem berechneten Paket enthalten (Klinik → Pflege) — keine eigene Position, kein Preis. */
+    if ((p.paketeEnthalten || []).some((x) => x.id === pk.id)) continue;
     /* MODINERT-L4: paketId (und frei) prüft der Server beim Speichern (server/lib/rechnungsausgang.mjs). */
     out.push({
       text: `Branchenpaket ${pk.name}${frei ? " (in der Stufe enthalten)" : ""}`,

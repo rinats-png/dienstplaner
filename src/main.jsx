@@ -10,7 +10,8 @@ import Startbild from "./startbild.jsx";
 import { ANWENDUNG_URL } from "./kontakt.js";
 import Ringregler from "./ringregler.jsx";
 import { Icon } from "./gestalt/icons.jsx";
-import { STUFEN, paketeAngebot, buchbareAuswahl, preisFuer, passendeStufe, branchenpaketeHinweis, leistungenAnzeige } from "./stufen.js";
+import { STUFEN, paketeAngebot, buchbareAuswahl, preisFuer, passendeStufe, branchenpaketeHinweis, leistungenAnzeige,
+  oeffentlicherPreishinweis, TESTTAGE, preisKennzeichnung } from "./stufen.js";
 import { STANDORT_BAENDER } from "./standorte.js";
 import { ZweifaktorFeld, ZugangZweifaktor, anmeldeFaktorLage } from "./betreiber-2fa.jsx";
 import { CODEFELD } from "./lib/eingabefelder.js";
@@ -124,7 +125,13 @@ const startBereit = Promise.all([schriftenBereit, demosBereit]);
  * viele Personen zentral mitplanen, wie viele eigenständige, große
  * Standorte er führt.
  */
+/** Kennzeichnung am Betrag (W14 M-2): „<Stufe> – noch nicht buchbar“ aus FREIGABE_STAND, wie auf der Website. */
+function Kennz({ t }) {
+  return t ? <span className="preis-kennz"> · {t}</span> : null;
+}
+
 function Preise({ onZurueck, onStarten }) {
+  const K = preisKennzeichnung();
   const [planer, setPlaner] = useState(1);
   const [standorte, setStandorte] = useState([25]);
   const [pakete, setPakete] = useState([]);
@@ -173,14 +180,14 @@ function Preise({ onZurueck, onStarten }) {
         Was CENTRIC kostet</h1>
       <p style={{ fontSize: 15.5, color: C.dim, lineHeight: 1.6, margin: "0 0 8px",
         maxWidth: 560 }}>
-        Bezahlt wird, wer plant. <b style={{ color: C.text }}>Wer geplant wird, kostet
-        nichts</b> — Beschäftigte, Sub-Planer, Betriebsrat und Standorte innerhalb des
-        Kontingents sind unbegrenzt und kostenfrei.
+        Bezahlt wird, wer plant. <b style={{ color: C.text }}>Der Preis richtet sich nach
+        Planer-Zugängen und Standorten</b> — Beschäftigte, Sub-Planer, Betriebsrat und Standorte
+        innerhalb des Kontingents gehen nicht in diesen Preis ein.
       </p>
       <p style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, margin: "0 0 32px",
         maxWidth: 560 }}>
-        Alle Preise monatlich, netto, monatlich kündbar. Keine Einrichtungsgebühr,
-        keine Mindestlaufzeit.
+        Alle Preise monatlich, netto. Vertragsbedingungen nach Vereinbarung; vor der Freigabe
+        von Vertrag und AGB gelten keine Zusagen.
       </p>
 
       {/* ------------------------- Der Rechner ------------------------- */}
@@ -189,6 +196,8 @@ function Preise({ onZurueck, onStarten }) {
         <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: ".09em",
           textTransform: "uppercase", color: C.accent, marginBottom: 20 }}>
           Dein Preis</div>
+        {/* Freigabestand (W14 M-2): derselbe Stufenhinweis wie auf der Website, aus FREIGABE_STAND. */}
+        {oeffentlicherPreishinweis() && <p><strong>{oeffentlicherPreishinweis()}</strong></p>}
 
         {/* Drei Ringe statt Schieber und Zahlenfelder — dieselbe Darstellung
             wie im Preisrechner der Website. Ein Ring zeigt Wert und Skala in
@@ -203,12 +212,12 @@ function Preise({ onZurueck, onStarten }) {
           <Ringregler
             beschriftung="Standorte" einheit="Standorte"
             min={1} max={30} schritt={1} wert={standorte.length} onChange={setzeAnzahl}
-            hinweis="Eigenständige Einsatzorte mit eigenem Plan. Innerhalb des Kontingents kosten sie nichts." />
+            hinweis="Eigenständige Einsatzorte mit eigenem Plan. Innerhalb des Kontingents gehen sie nicht in den Preis ein." />
           <Ringregler
             beschriftung="Personen je Standort" einheit="Personen"
             min={5} max={300} schritt={5} wert={leitgroesse} onChange={setzeGroesse}
             hinweis={gleichGross
-              ? "Nur für die Einstufung der Standorte über dem Kontingent — die Zahl der Beschäftigten selbst kostet nichts."
+              ? "Nur für die Einstufung der Standorte über dem Kontingent — die Zahl der Beschäftigten selbst geht nicht in den Preis ein."
               : "Die Standorte unten sind unterschiedlich groß; der Ring zeigt den größten. Wer ihn bewegt, setzt alle auf dieselbe Größe."} />
         </div>
 
@@ -270,7 +279,7 @@ function Preise({ onZurueck, onStarten }) {
                   {/* G9: Was nicht nutzbar ist, wird nicht angeboten und trägt keinen Preis. */}
                   {p.buchbar
                     ? <span style={{ fontSize: 12.5, fontVariantNumeric: "tabular-nums",
-                        color: an ? C.accent : C.dim }}>+{p.aufpreis} €</span>
+                        color: an ? C.accent : C.dim }}>+{p.aufpreis} €<Kennz t={K.paket(p.id)} /></span>
                     : <span style={{ fontSize: 12.5, color: C.dim }}>{p.preisText} – nicht buchbar</span>}
                   {p.inVorbereitung.length > 0 && (
                     <span style={{ flexBasis: "100%", fontSize: 12, color: C.dim, lineHeight: 1.5 }}>
@@ -288,32 +297,32 @@ function Preise({ onZurueck, onStarten }) {
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: C.dim }}>Grundgebühr {passend.stufe.name}</span>
               <span style={{ fontVariantNumeric: "tabular-nums" }}>
-                {eur(passend.stufe.grund)}</span>
+                {eur(passend.stufe.grund)}<Kennz t={K.tarife} /></span>
             </div>
             {passend.zusatzPlaner > 0 && (
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: C.dim }}>
                   {passend.zusatzPlaner} zusätzliche{passend.zusatzPlaner === 1 ? "r" : ""} Planer</span>
                 <span style={{ fontVariantNumeric: "tabular-nums" }}>
-                  {eur(passend.summePlaner)}</span>
+                  {eur(passend.summePlaner)}<Kennz t={K.zusatzPlaner} /></span>
               </div>)}
             {passend.zuschlaege.posten.length > 0 && (
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: C.dim }}>
                   {passend.zuschlaege.posten.length} Standort{passend.zuschlaege.posten.length === 1 ? "" : "e"} über dem Kontingent</span>
                 <span style={{ fontVariantNumeric: "tabular-nums" }}>
-                  {eur(passend.zuschlaege.summe)}</span>
+                  {eur(passend.zuschlaege.summe)}<Kennz t={K.standortStaffel} /></span>
               </div>)}
             {passend.pakete.zahlend.map((p) => (
               <div key={p.id} style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: C.dim }}>Branchenpaket {p.name}</span>
                 <span style={{ fontVariantNumeric: "tabular-nums" }}>
-                  {eur(p.aufpreis)}</span>
+                  {eur(p.aufpreis)}<Kennz t={K.paket(p.id)} /></span>
               </div>))}
             {passend.pakete.frei.map((p) => (
               <div key={p.id} style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: C.dim }}>Branchenpaket {p.name} — in {passend.stufe.name} enthalten</span>
-                <span style={{ fontVariantNumeric: "tabular-nums", color: C.ok }}>0,00 €</span>
+                <span style={{ fontVariantNumeric: "tabular-nums", color: C.ok }}>0,00 €<Kennz t={K.paket(p.id)} /></span>
               </div>))}
           </div>
 
@@ -322,13 +331,14 @@ function Preise({ onZurueck, onStarten }) {
           ) : (
             <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between",
               flexWrap: "wrap", gap: 14 }}>
-              <Zahl wert={eur(passend.gesamt)} einheit="im Monat" gross />
+              <span>{K.summeName}</span>
+              <Zahl wert={eur(passend.gesamt)} einheit="im Monat" gross /><Kennz t={K.summe} />
             </div>)}
 
           <div style={{ marginTop: 14, fontSize: 13, color: C.dim, lineHeight: 1.5 }}>
             {passend.stufe.name} enthält {passend.stufe.planerInklusive} Planer-Zug{passend.stufe.planerInklusive === 1 ? "ang" : "änge"} und {passend.stufe.standorteInklusive} Standort
             {passend.stufe.standorteInklusive === 1 ? "" : "e"} beliebiger Größe. Beschäftigte, Sub-Planer und
-            Betriebsrat sind unbegrenzt und immer kostenfrei — ihre Zahl ändert diesen Preis nicht.
+            Betriebsrat gehen nicht in diesen Preis ein — ihre Zahl ändert ihn nicht.
           </div>
         </div>
       </div>
@@ -345,7 +355,7 @@ function Preise({ onZurueck, onStarten }) {
               <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: ".09em",
                 textTransform: "uppercase", color: an ? C.accent : C.dim,
                 marginBottom: 12 }}>{a.stufe.name}</div>
-              <Zahl wert={a.stufe.grund + " €"} einheit="/ Monat" />
+              <Zahl wert={a.stufe.grund + " €"} einheit="/ Monat" /><Kennz t={K.tarife} />
               <div style={{ fontSize: 13, color: C.dim, marginTop: 8, marginBottom: 18 }}>
                 {a.stufe.planerInklusive} Planer-Zug{a.stufe.planerInklusive === 1 ? "ang" : "änge"},
                 {" "}{a.stufe.standorteInklusive} Standort{a.stufe.standorteInklusive === 1 ? "" : "e"} inklusive
@@ -368,9 +378,9 @@ function Preise({ onZurueck, onStarten }) {
         <div style={{ fontSize: 16, fontWeight: 640, marginBottom: 8 }}>Standortzuschlag</div>
         <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, marginBottom: 18 }}>
           Gilt nur für Standorte über dem Kontingent der Stufe — die größten zählen
-          automatisch dazu, unabhängig von ihrer Größe. Ein Betrieb, der an einem Ort
-          wächst, zahlt dafür nie mehr; erst ein weiterer, eigenständiger Standort ab
-          fünfzehn Personen macht einen Unterschied.
+          automatisch dazu, unabhängig von ihrer Größe. Maßgeblich sind Zahl und
+          Größe der Standorte über dem Kontingent, nicht das Wachstum an einem Ort; erst ein
+          weiterer, eigenständiger Standort ab fünfzehn Personen macht einen Unterschied.
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           {STANDORT_BAENDER.map((b, i) => (
@@ -379,21 +389,22 @@ function Preise({ onZurueck, onStarten }) {
               <div style={{ fontSize: 12.5, color: C.dim }}>{b.label}</div>
               <div style={{ fontSize: 19, fontWeight: 600, marginTop: 4,
                 fontVariantNumeric: "tabular-nums",
-                color: b.zuschlag ? C.accent : C.dim }}>{b.zuschlag ? `+${b.zuschlag} €` : "kostenlos"}</div>
+                color: b.zuschlag ? C.accent : C.dim }}>{b.zuschlag ? `+${b.zuschlag} €` : "0 €"}<Kennz t={K.standortStaffel} /></div>
             </div>))}
         </div>
       </div>
 
       {/* ------------------------ Was dazukommt ------------------------ */}
       <div style={{ display: "grid", gap: 16, marginBottom: 36 }}>
-        {[["Der Betriebsrat zahlt nichts",
-          "Ein lesender Zugang für die Mitbestimmung ist kostenfrei. Mitbestimmung darf nicht am Preis scheitern."],
-          ["Wer geplant wird, kostet nichts",
-            "Beschäftigte und Sub-Planer sind unbegrenzt und kostenfrei — ob fünf oder fünfhundert, das ändert am Preis nichts."],
-          ["Datenmitnahme jederzeit",
-            "Sieben Tabellen als CSV, ohne Gebühr, ohne Kündigungsfrist. Eine Dienstplanung ist betriebskritisch — die Frage, wie man wieder herauskommt, gehört an den Anfang."],
-          ["30 Tage testen",
-            "Ohne Zahlungsdaten, ohne automatische Verlängerung. Danach meldest du dich — oder eben nicht."]].map(
+        {[["Betriebsrat",
+          "Ein lesender Zugang für die Mitbestimmung ist vorgesehen; er geht nicht in den Preis dieses Rechners ein."],
+          ["Wer geplant wird",
+            "Beschäftigte und Sub-Planer gehen nicht in den Preis dieses Rechners ein — ob fünf oder fünfhundert."],
+          ["Export in offenen Formaten",
+            "Sieben Tabellen als CSV. Eine Dienstplanung ist betriebskritisch — die Frage, wie man wieder herauskommt, gehört an den Anfang."],
+          ["Testbetrieb",
+            `${K.testTage} Tage, ${K.testKosten} € — ohne Zahlungsdaten, ohne automatische Verlängerung.`
+              + (K.testbetrieb ? ` ${K.testbetrieb}.` : "")]].map(
           ([titel, text], i) => (
           <div key={i} style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
             <span style={{ color: C.accent, flexShrink: 0, display: "flex", marginTop: 2 }}><Icon n="haken" size={17} /></span>
@@ -411,7 +422,7 @@ function Preise({ onZurueck, onStarten }) {
           cursor: "pointer", marginBottom: 14 }}>
         Betrieb anlegen und testen</button>
       <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginBottom: 24 }}>
-        Kostenlos · Keine Zahlungsdaten · 30 Tage
+        Keine Zahlungsdaten · {K.testTage} Tage, {K.testKosten} €<Kennz t={K.testbetrieb} />
       </div>
 
       <button onClick={onZurueck}
@@ -609,7 +620,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
           {laeuft ? "Wird angelegt …" : "Betrieb anlegen"}</button>
 
         <div style={{ fontSize: 12, color: C.dim, textAlign: "center", lineHeight: 1.5 }}>
-          Kostenlos · Keine Zahlungsdaten · 30 Tage Testzeitraum
+          Kostenlos · Keine Zahlungsdaten · {TESTTAGE} Tage Testzeitraum
         </div>
       </div>
 
@@ -782,7 +793,7 @@ function Einstieg() {
                   fontFamily: "inherit", cursor: "pointer" }}>
                 Selbst starten</button>
               <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginTop: 11 }}>
-                Kostenlos · 30 Tage Testzeitraum
+                Kostenlos · {TESTTAGE} Tage Testzeitraum
               </div>
               <button onClick={() => setPreise(true)}
                 style={{ display: "flex", alignItems: "center", gap: 6, margin: "14px auto 0", border: "none",

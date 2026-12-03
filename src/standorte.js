@@ -23,6 +23,7 @@
    Die Frage „darf ich diesen Standort anlegen" stellt sich nicht mehr —
    ein leerer Standort kostet nichts, also gibt es nichts zu bestätigen.
    ========================================================================== */
+import { preisversion, AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
 
 /* --------------------------------------------------------------------------
    ZUSCHLAG
@@ -36,13 +37,9 @@
    ein Notfallquartier. Erst darüber lohnt es, von einem zweiten Standort
    im wirtschaftlichen Sinn zu sprechen.
    ========================================================================== */
-export const STANDORT_BAENDER = [
-  { bis: 14, zuschlag: 0, label: "bis 14 Personen" },
-  { bis: 40, zuschlag: 29, label: "15 – 40 Personen" },
-  { bis: 80, zuschlag: 49, label: "41 – 80 Personen" },
-  { bis: 150, zuschlag: 79, label: "81 – 150 Personen" },
-  { bis: Infinity, zuschlag: 119, label: "über 150 Personen" },
-];
+/* Aus der Preisquelle (server/lib/preise.mjs, aktuelle Version, P-5); `bis: null` dort heißt hier Infinity. */
+export const STANDORT_BAENDER = preisversion(AKTUELLE_PREISVERSION).standortStaffel
+  .map((b) => ({ bis: b.bis === null ? Infinity : b.bis, zuschlag: b.zuschlag, label: b.label }));
 
 /** Der Zuschlag für einen zusätzlichen Standort dieser Größe. */
 export function standortZuschlag(personen) {

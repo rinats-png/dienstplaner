@@ -73,7 +73,9 @@ import { tokenAufraeumen } from "./token.mjs";
 import { unbestaetigteSelbstregistrierungenLoeschen } from "./accounts.mjs";
 import { registrierungVortag } from "./registrierung-lage.mjs";
 
-export const TESTTAGE = 30;
+/* Laufzeit des Testbetriebs: eine Quelle für Server, Preisquelle und Oberfläche (server/lib/testbetrieb.mjs). */
+import { TESTTAGE } from "./testbetrieb.mjs";
+export { TESTTAGE };
 export const AUFBEWAHRUNG_TAGE = 90;
 const SPERRE = "aufraeumen:sperre";
 export const LOESCHMARKE = (raum) => `loeschung:${raum}`;

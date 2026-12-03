@@ -635,15 +635,16 @@ const ZEILEN = {
   /* Dazu die eingefrorenen Lohnarten im Verzeichnis „*|JJJJ-MM“ (`la`, WP-16 Nachtrag vierter Review N-4). */
   "Lohnarten": { sonden: [mk("LOHNART"), mk("FREEZE-LA")] },
   "Betriebsprotokoll": { sonden: [mk("BETRIEBSPROTOKOLL")] },
-  "Billing: Preisgrundlage des eigenen Betriebs (`tarif`, `preisgestaltung`, `rabattGrund`; oben nur der eigene Tarifeintrag) — nur lesend, für die Kostenanzeige (B2)": {
-    sonden: [mk("KONDITION"), mk("RABATTGRUND"), mk("PREISLISTE-EIGEN"),
+  "Billing: Preisgrundlage des eigenen Betriebs (`tarif`, `preisgestaltung`, `rabattGrund`, `preisversion`, `preisversionZustimmungen`; keine Tarifkopie, W14 I-1) — nur lesend, für die Kostenanzeige (B2)": {
+    sonden: [mk("KONDITION"), mk("RABATTGRUND"),
       Object.assign((s) => hat(s.betrieb, "tarif"), { titel: "tarif" })] },
   "Billing: Zustimmungen und Grundlagen zu Paketen (`paketZustimmungen`, `paketGrundlage`) — nur Betreiber; Leitung und Kundenrolle bekommen vom Pilot nur `seit`/`bis`": {
     sonden: [mk("ZUSTIMMUNG-VON"), mk("GRUNDLAGE-NOTIZ"), mk("PILOT-GRUND"), mk("PILOT-VON")] },
   "Billing: übriger Vertrag, Rechnungsangaben, USt-ID": {
     sonden: [mk("USTID"), mk("KONTAKT"), mk("KONTAKTNAME"), mk("FIRMENANSCHRIFT")] },
   "Betreiberfelder: Raumkennung, Firmenstamm, Preisliste, Selbststarts": {
-    sonden: [mk("RAUMKENNUNG"), mk("BETREIBERSTAMM"), mk("PREISLISTE-ANDERE"), mk("SELBSTSTART")] },
+    /* W14 I-1: auch der Eintrag des eigenen Tarifs geht nur noch an den Betreiber (die Kopie bestimmt keinen Preis). */
+    sonden: [mk("RAUMKENNUNG"), mk("BETREIBERSTAMM"), mk("PREISLISTE-ANDERE"), mk("PREISLISTE-EIGEN"), mk("SELBSTSTART")] },
   "Betriebsnotiz `notiz` (keine Oberfläche liest sie)": { sonden: [mk("BETRIEBSNOTIZ")] },
   "`session` ganz oben im Bestand — Legacy-Feld, kein Bestandsfeld mehr": { sonden: [mk("SESSION-OBEN")] },
   "`session` am Betrieb (`mandanten[].session`) — Legacy-Feld, kein Bestandsfeld mehr": { sonden: [mk("SESSION-BETRIEB")] },

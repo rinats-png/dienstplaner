@@ -20,7 +20,8 @@ Dieses Repository enthält nur die **Quelle**:
 
 | Pfad | Inhalt |
 |---|---|
-| `build.py` | der Generator — Inhalte, Preise, CSS, JavaScript und die WebGL-Halle in einer Datei |
+| `build.py` | der Generator — Inhalte, CSS, JavaScript und die WebGL-Halle in einer Datei |
+| `preise.json` | Preise, Preisstufen und Hinweise, erzeugt aus der Preisquelle der Anwendung (`node werkzeug/website-preise.mjs`, Ableitung `websitePreise()` in `server/lib/preise.mjs`); nicht von Hand ändern. Ein Betrag erscheint nur bei `alsPreis` |
 | `assets/fonts/` | Jura, Instrument Sans, Geist Mono (OFL) |
 | `assets/vendor/` | Drei.js r143 (MIT) |
 

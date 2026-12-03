@@ -9,7 +9,8 @@ import { planFreigabeAktiv } from "../../server/lib/planfreigabe.mjs";
 import { vergebbareRollen, RANG as ROLLEN_RANG } from "../../server/lib/rollenvergabe.mjs";
 import { orgSchluessel, orgAnzeigeName, orgNameMerken, orgAnlegen } from "../../server/lib/import/org.mjs";
 import { VERSION as BESTAND_VERSION } from "../migration.js";
-import { STUFEN, stufeVon, ZUSATZ_PLANER, KONTAKT_AB_PLANER, KONTAKT_AB_ZUSCHLAGSSTANDORTE } from "../stufen.js";
+import { STUFEN, stufenFuer as tarifstufenFuer, kontaktEmpfohlenFuer } from "../stufen.js";
+import { preisversion, preisversionImMonat } from "../../server/lib/preise.mjs";
 import { eingefrorenerMonat, abschlussLuecke, freezeStatus, feiertagFuer, zuschlagTagAddieren, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
   ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT, mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig, mindestFeldStatus } from "../../server/lib/isteinfrieren.mjs";
 /* A-4: Mindestbesetzung robust lesen, ohne den Bestand zu verändern. Ein Altstand ohne mindest rechnet als 0
@@ -917,15 +918,22 @@ export function planerZugaenge(m) {
  * Näher begründet in `standorte.js`.
  */
 export function preis(db, m, ym = null) {
-  const st = stufeVon(m.tarif);
-  const gewaehlt = (db.tarife || []).find((x) => x.id === m.tarif) || st;
+  /* Preisquelle (P-1, P-7): Zahlen nur aus server/lib/preise.mjs, in der Version des Vertrags für den berechneten
+     Monat (W14 L-4: Monat Pflicht; im Wechselmonat noch die alte). Die db.tarife-Kopie bestimmt keinen Preis mehr
+     (nur lesbar, Migrationshinweis in der Betreiberkonsole). */
+  const heuteD = heute();
+  const monat = ym || heuteD.slice(0, 7);
+  const versionId = preisversionImMonat(m, monat);
+  const stufen = tarifstufenFuer(versionId);
+  const st = stufen.find((s) => s.id === m.tarif) || stufen[0];
+  const gewaehlt = st;
 
   const planerGesamt = planerZugaenge(m);
   const zusatzPlaner = Math.max(0, planerGesamt - gewaehlt.planerInklusive);
-  const summePlaner = zusatzPlaner * ZUSATZ_PLANER;
+  const zusatzPlanerPreis = preisversion(versionId).zusatzPlaner;
+  const summePlaner = zusatzPlaner * zusatzPlanerPreis;
 
   const standorte = (m.standorte || []).length ? m.standorte : [{ id: "s1", name: m.name }];
-  const heuteD = heute();
   const standortPersonen = aufstellungJeStandort(m, heuteD).map((z) => z.personen);
   const zuschlaege = standortzuschlaege(standortPersonen, gewaehlt.standorteInklusive);
   const summeStandorte = zuschlaege.summe;
@@ -953,13 +961,12 @@ export function preis(db, m, ym = null) {
   const personen = aktive(m, heuteD).length;
   /* Jenseits dieser Größe rechnet die Formel zwar weiter, aber die
      Oberfläche zeigt statt einer Zahl „Sprich uns an" — siehe STUFEN. */
-  const kontaktEmpfohlen = planerGesamt > KONTAKT_AB_PLANER
-    || zuschlaege.posten.length > KONTAKT_AB_ZUSCHLAGSSTANDORTE;
-  return { t: gewaehlt, stufe: st, planerGesamt, zusatzPlaner, summePlaner,
+  const kontaktEmpfohlen = kontaktEmpfohlenFuer(planerGesamt, zuschlaege.posten, versionId);
+  return { t: gewaehlt, stufe: st, preisversion: versionId, zusatzPlanerPreis, planerGesamt, zusatzPlaner, summePlaner,
     standorte: standorte.length, standortzuschlaege: zuschlaege, summeStandorte,
     pakete, paketeFrei: paketkosten_.frei, paketeZahlend: paketkosten_.zahlend,
     /* G9: gebucht, aber ohne nutzbare Funktion — nicht berechnet. */
-    paketeNichtBerechnet: paketkosten_.nichtBerechnet, paketeOhneGrund: paketkosten_.ohneGrund, pilot,
+    paketeNichtBerechnet: paketkosten_.nichtBerechnet, paketeEnthalten: paketkosten_.enthalten, paketeOhneGrund: paketkosten_.ohneGrund, pilot,
     summePakete, grund: gewaehlt.grund, gesamt, tarifwert, gestaltung: g,
     zahlt, wirksam: zahlt ? gesamt : 0, personen, kontaktEmpfohlen,
     jeKopf: personen ? Math.round((gesamt / personen) * 100) / 100 : 0 };
@@ -1143,7 +1150,7 @@ export function baueRechnung(db, m, monatISO) {
       einzel: eur(p.grund), betrag: eur(Math.round(p.grund * p.anteil * 100) / 100) });
     if (p.zusatzPlaner > 0)
       positionen.push({ text: `${zahl(p.zusatzPlaner)} zusätzliche${p.zusatzPlaner === 1 ? "r" : ""} Planer-Zugang${p.zusatzPlaner === 1 ? "" : "änge"}`,
-        menge: "", einzel: eur(ZUSATZ_PLANER),
+        menge: "", einzel: eur(p.zusatzPlanerPreis),
         betrag: eur(Math.round(p.summePlaner * p.anteil * 100) / 100) });
     /* Je zuschlagspflichtigem Standort eine Zeile — der Kunde sieht, wofür
        er zahlt. Die kostenlosen, im Kontingent enthaltenen Standorte

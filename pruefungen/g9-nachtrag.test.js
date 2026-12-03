@@ -28,7 +28,10 @@ const ABNAHME = { datum: "2026-12-01", nachweis: "docs/acc45/abnahme-test.md" };
 const PAKET_IDS = ["sicherheit", "pflege", "klinik", "industrie"];
 const PILOT = { seit: "2026-11-03", von: "Betreiber", grund: "Pilotkunde, Kernfunktionen kostenlos" };
 const ST = "2027-01-01";   // Beginn des berechneten Zeitraums
+/* Zielpreise der Version 2026-11-24: Betriebe dieser Prüfung tragen keine Preisversion und rechnen damit (Live-Preise
+   der Bestände bleiben, P-7). Das Angebot (PAKETE, Rechner) zeigt die Version 2026-12-03 (ANGEBOT). */
 const ZIEL = { sicherheit: 79, pflege: 89, klinik: 129, industrie: 59 };
+const ANGEBOT = { sicherheit: 79, pflege: 39, klinik: 129, industrie: 59 };   // Betreiberentscheidung 03.12.2026 P-2/P-4 (Preisquelle server/lib/preise.mjs)
 /** Zustimmungen des Kunden (vor dem Stichtag) zu den genannten Paketen. */
 const zust = (ids, datum = "2026-12-20") => ({ paketZustimmungen: ids.map((paket) => ({ paket, datum, preis: ZIEL[paket], intervall: "monatlich", von: "Kunde" })) });
 const FG = (stufe) => ({ stufe, datum: "2026-12-15", von: "Betreiber", nachweis: "docs/acc45/freigabe-test.md" });
@@ -272,7 +275,7 @@ describe("F3: Rechnung und Preis — Verhalten statt Quelltext", () => {
     expect(preisFuer(stufeVon("pro"), 1, [10], ["klinik"], liste, freigaben, true).summePakete).toBe(0);
     expect(preisFuer(stufeVon("enterprise"), 1, [10], ["klinik"], liste, freigaben).summePakete).toBe(0);
     expect(Object.fromEntries(PAKETE.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis])))
-      .toEqual({ sicherheit: 79, pflege: 89, klinik: 129, industrie: 59 });
+      .toEqual(ANGEBOT);
   });
 });
 
@@ -360,8 +363,9 @@ describe("F2: Werbung folgt dem Zustand — kein „enthalten“ unter Zustand 5
     for (const id of PAKET_IDS) expect(paketZustand(id)).toBe(3);
     const ent = STUFEN.find((s) => s.id === "enterprise");
     expect(ent.leistungen.join(" | ")).not.toMatch(/enthalten/);
-    expect(ent.leistungen).toContain("Zwei Branchenpakete – sobald verfügbar");
-    expect(branchenpaketeZeile()).toBe("Zwei Branchenpakete – sobald verfügbar");
+    /* Betreiberentscheidung 03.12.2026 P-2/P-4 (Preisquelle server/lib/preise.mjs): Enterprise enthält ein Paket; Wortlaut „sobald buchbar“ (Zustand 5). */
+    expect(ent.leistungen).toContain("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
+    expect(branchenpaketeZeile()).toBe("Ein Branchenpaket nach Wahl inklusive – sobald buchbar");
     expect(branchenpaketeHinweis()).not.toMatch(/enthalten/);
     expect(branchenpaketeHinweis()).toMatch(/in Vorbereitung/);
     for (const s of STUFEN) expect(s.leistungen.join(" | "), s.id).not.toMatch(/Branchenpakete? enthalten/);
@@ -369,15 +373,17 @@ describe("F2: Werbung folgt dem Zustand — kein „enthalten“ unter Zustand 5
 
   it("ein älterer gespeicherter Tariftext wird bei der Anzeige angeglichen", () => {
     const alt = ["Alles aus Business", "Zwei Branchenpakete enthalten", "Bevorzugter Rückruf"];
-    expect(leistungenAnzeige(alt)).toEqual(["Alles aus Business", "Zwei Branchenpakete – sobald verfügbar", "Bevorzugter Rückruf"]);
+    expect(leistungenAnzeige(alt)).toEqual(["Alles aus Business", "Ein Branchenpaket nach Wahl inklusive – sobald buchbar", "Bevorzugter Rückruf"]);
     expect(leistungenAnzeige(undefined)).toEqual([]);
   });
 
   it("sobald ein Paket Zustand 5 hat, steht es wie bisher da", () => {
     const { liste, freigaben } = z5("pflege");
-    expect(branchenpaketeZeile(liste, freigaben)).toBe("Zwei Branchenpakete enthalten");
-    expect(branchenpaketeHinweis(liste, freigaben)).toMatch(/In Enterprise sind zwei Pakete enthalten/);
-    expect(leistungenAnzeige(["Zwei Branchenpakete – sobald verfügbar"], liste, freigaben)).toEqual(["Zwei Branchenpakete enthalten"]);
+    expect(branchenpaketeZeile(liste, freigaben)).toBe("Ein Branchenpaket nach Wahl inklusive");
+    expect(branchenpaketeHinweis(liste, freigaben)).toMatch(/In Enterprise ist ein Paket enthalten/);
+    expect(leistungenAnzeige(["Zwei Branchenpakete – sobald verfügbar"], liste, freigaben)).toEqual(["Ein Branchenpaket nach Wahl inklusive"]);
+    /* Version 2026-11-24 (zwei Inklusivpakete): Zeile mit zwei */
+    expect(branchenpaketeZeile(liste, freigaben, 2)).toBe("Zwei Branchenpakete nach Wahl inklusive");
   });
 
   it("die Oberflächen rendern die Zeile über die Anzeigefunktion; kein fester „enthalten“-Text mehr in main.jsx/App.jsx", () => {
@@ -433,7 +439,7 @@ describe("F6: Pilot-Wortlaut — Pilot ist ein Paket-Nullsatz, keine Gesamtkoste
     const regulaer = preisFuer(stufeVon("basis"), 2, [20], ["klinik"], liste, freigaben);
     const imPilot = preisFuer(stufeVon("basis"), 2, [20], ["klinik"], liste, freigaben, true);
     expect(imPilot.gesamt).toBe(regulaer.gesamt - 129);
-    expect(imPilot.stufe.grund).toBe(89);
+    expect(imPilot.stufe.grund).toBe(69);   // Betreiberentscheidung 03.12.2026 P-2/P-4 (Preisquelle server/lib/preise.mjs)
   });
 });
 
@@ -568,7 +574,8 @@ describe("Abrechnung nur mit Zustand 5 UND Abrechnungsgrund (Zustimmung oder Ver
     expect(app).not.toMatch(/\bpaketkosten\(/);
     expect(app).not.toMatch(/paketBuchbar\(p\.id\)\)\s*\.reduce/);
     expect(quelle("../src/pruefung.jsx")).not.toMatch(/\bpaketkosten\(/);
-    expect(quelle("../src/paketlogik.js")).toMatch(/\(id\) => abrechnungsGrund\(m, id, stichtag, aufpreisVon\(id\)\) !== null/);
+    /* Preis des Abrechnungsgrunds: Vertragsversion im berechneten Monat (P-7, W14 L-4). */
+    expect(quelle("../src/paketlogik.js")).toMatch(/\(id\) => abrechnungsGrund\(m, id, stichtag, aufpreisVon\(m, id, stichtag\)\) !== null/);
   });
 });
 
@@ -616,7 +623,7 @@ describe("Eine verbindliche Freigabequelle für alle Pfade (PAKET_FREIGABEN, ser
   it("Verhalten: eine injizierte Freigabe wirkt in Angebot, Auswahl, Kosten, Zubuchen und Serverregel gleich", () => {
     const { liste, freigaben } = z5("pflege");
     const m = { pakete: [], ...zust(["pflege"]) };
-    expect(paketeAngebot(liste, freigaben).find((p) => p.id === "pflege")).toMatchObject({ buchbar: true, aufpreis: 89 });
+    expect(paketeAngebot(liste, freigaben).find((p) => p.id === "pflege")).toMatchObject({ buchbar: true, aufpreis: ANGEBOT.pflege });
     expect(buchbareAuswahl(["pflege", "klinik"], liste, freigaben)).toEqual(["pflege"]);
     expect(paketSchalten(m, "pflege", true, liste, freigaben).ok).toBe(true);
     expect(paketSchalten(m, "klinik", true, liste, freigaben).ok).toBe(false);
