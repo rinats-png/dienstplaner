@@ -288,8 +288,10 @@ export function aktionenPlan(k) {
           melde("Antrag gestellt — die Leitung entscheidet. Dein Stempel bleibt unverändert.");
           return true;
         } catch (e) {
-          melde(e.message || "Der Antrag ließ sich nicht stellen.");
-          return false;
+          /* W9-B6: die Begründung auch zurück ins Formular (am Feld), nicht nur in die Statuszeile. */
+          const fehler = (e && e.message) || "Der Antrag ließ sich nicht stellen.";
+          melde(fehler);
+          return { fehler };
         }
       },
       korrekturEntscheiden: async (pid, datum, antragId, entscheidung, begruendung) => {

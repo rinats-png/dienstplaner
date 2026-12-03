@@ -1,5 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { monatAbgeschlossen } from "../../server/lib/monatsabschluss.mjs";
+import { ENDE_ZUKUNFT, endeInZukunft } from "../../server/lib/korrekturworkflow.mjs";
 import { useState, useId } from "react";
 import { C } from "../farben.js";
 import { Inp, Btn, Card, Rubrik, Pill, CardHead, Lab } from "../ui/bausteine.jsx";
@@ -40,31 +41,47 @@ export const ANTRAG_STATUS_TEXT = { offen: "offen", genehmigt: "genehmigt", abge
    -------------------------------------------------------------------------- */
 /** Ist der Monat dieses Tages abgeschlossen? Dieselbe Regel wie der Server (lib/monatsabschluss.mjs). */
 export const monatGesperrt = (m, datum) => monatAbgeschlossen(m, datum);
-/** Prüfung vor dem Senden (WP-40 Befund 2): null oder der Fehlertext, der am Feld erscheint. */
-export function zeitFormularFehler(v) {
-  if (!UHR_FORMAT.test(v.start || "") || !UHR_FORMAT.test(v.ende || "")) return "Bitte Beginn und Ende als Uhrzeit angeben.";
-  if ((v.grund || "").trim().length < 10) return "Bitte einen Grund mit mindestens 10 Zeichen angeben.";
+export { ENDE_ZUKUNFT };
+const ZEIT_FEHLER = "Bitte Beginn und Ende als Uhrzeit angeben.";
+const GRUND_FEHLER = "Bitte einen Grund mit mindestens 10 Zeichen angeben.";
+/** Prüfung vor dem Senden (WP-40 Befund 2): null oder der Fehlertext, der am Feld erscheint.
+ *  W9-B6: Mit dem Tag (`datum`, nur beim Antrag) auch die Regel des Servers „Ende in der Zukunft“ (endeInZukunft). */
+export function zeitFormularFehler(v, { datum, jetzt = new Date() } = {}) {
+  if (!UHR_FORMAT.test(v.start || "") || !UHR_FORMAT.test(v.ende || "")) return ZEIT_FEHLER;
+  if (datum && endeInZukunft(datum, v.start, v.ende, jetzt)) return ENDE_ZUKUNFT;
+  if ((v.grund || "").trim().length < 10) return GRUND_FEHLER;
   return null;
+}
+/** An welchem Feld steht ein Fehler? "zeit" (Beginn und Ende), "ende", "grund" oder null (nur der Hinweis im Formular). */
+export function fehlerFeld(f) {
+  return f === ZEIT_FEHLER ? "zeit" : f === ENDE_ZUKUNFT ? "ende" : f === GRUND_FEHLER ? "grund" : null;
+}
+/** Prüfen und senden (W9-B6): Vorabfehler → nichts senden; antwortet onSenden mit { fehler }, kommt dessen Text zurück. */
+export async function sendenGeprueft(v, onSenden, kontext) {
+  const f = zeitFormularFehler(v, kontext);
+  if (f) return f;
+  const r = await onSenden(v);
+  return r && typeof r === "object" && typeof r.fehler === "string" ? r.fehler : null;
 }
 
 /** Beginn, Ende, Pause und Grund — für Antrag und direkte Korrektur.
  *  WP-40 Befund 2 (WCAG 3.3.1/3.3.3): Der Knopf bleibt bedienbar; die Bedingung steht als Hinweis am Grund-Feld
  *  (aria-describedby), ein Senden ohne gültige Angaben sendet nichts und zeigt den Fehler (role="alert", aria-invalid). */
-export function ZeitFormular({ start = "", ende = "", pause = "", knopf, onSenden, onAbbrechen, grundHilfe = "Grund (mindestens 10 Zeichen)" }) {
+export function ZeitFormular({ datum, start = "", ende = "", pause = "", knopf, onSenden, onAbbrechen, grundHilfe = "Grund (mindestens 10 Zeichen)", fehlerVorgabe = null }) {
   const [v, setV] = useState({ start, ende, pause: pause === undefined || pause === null ? "" : String(pause), grund: "" });
-  const [fehler, setFehler] = useState(null);
+  const [fehler, setFehler] = useState(fehlerVorgabe);
   const id = useId();
   const hinweisId = `${id}-grund-hinweis`, fehlerId = `${id}-fehler`;
   const set = (f) => (e) => { setFehler(null); setV((x) => ({ ...x, [f]: e.target.value })); };
-  const senden = () => { const f = zeitFormularFehler(v); if (f) setFehler(f); else onSenden(v); };
-  const zeitFehler = fehler && fehler.startsWith("Bitte Beginn");
-  const grundFehler = fehler && !zeitFehler;
+  const senden = async () => { const f = await sendenGeprueft(v, onSenden, { datum }); if (f) setFehler(f); };
+  const feld = fehlerFeld(fehler);
+  const zeitFehler = feld === "zeit", endeFehler = zeitFehler || feld === "ende", grundFehler = feld === "grund";
   return (
     <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", padding: "8px 0" }}>
       <label style={{ fontSize: 12, color: C.dim }}>Beginn<br /><Inp type="time" value={v.start} onChange={set("start")} aria-label="Beginn" style={{ width: 110 }}
         aria-invalid={zeitFehler ? "true" : undefined} aria-describedby={zeitFehler ? fehlerId : undefined} /></label>
       <label style={{ fontSize: 12, color: C.dim }}>Ende<br /><Inp type="time" value={v.ende} onChange={set("ende")} aria-label="Ende" style={{ width: 110 }}
-        aria-invalid={zeitFehler ? "true" : undefined} aria-describedby={zeitFehler ? fehlerId : undefined} /></label>
+        aria-invalid={endeFehler ? "true" : undefined} aria-describedby={endeFehler ? fehlerId : undefined} /></label>
       <label style={{ fontSize: 12, color: C.dim }}>Pause (min)<br /><Inp type="number" min="0" max="180" value={v.pause} onChange={set("pause")} aria-label="Pause in Minuten" style={{ width: 90 }} /></label>
       <label style={{ fontSize: 12, color: C.dim, flex: 1, minWidth: 220 }}>Grund<br /><Inp value={v.grund} onChange={set("grund")} aria-label="Grund" placeholder={grundHilfe} style={{ width: "100%" }}
         aria-invalid={grundFehler ? "true" : undefined} aria-describedby={grundFehler ? `${hinweisId} ${fehlerId}` : hinweisId} />
@@ -123,9 +140,9 @@ export function KorrekturKarte({ sitz, akt }) {
             {letzter && letzter.status === "abgelehnt" && letzter.entschieden && (
               <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>Abgelehnt: {letzter.entschieden.begruendung}</div>)}
             {offen === datum && (
-              <ZeitFormular start={e.start || ""} ende={e.ende || ""} pause={ist && ist.pause !== undefined ? ist.pause : ""} knopf="Antrag stellen"
+              <ZeitFormular datum={datum} start={e.start || ""} ende={e.ende || ""} pause={ist && ist.pause !== undefined ? ist.pause : ""} knopf="Antrag stellen"
                 onAbbrechen={() => setOffen(null)}
-                onSenden={async (v) => { if (await akt.korrekturBeantragen(datum, v.start, v.ende, v.pause, v.grund)) setOffen(null); }} />)}
+                onSenden={async (v) => { const r = await akt.korrekturBeantragen(datum, v.start, v.ende, v.pause, v.grund); if (r === true) setOffen(null); else return r; }} />)}
           </div>);
       })}
     </Card>);
