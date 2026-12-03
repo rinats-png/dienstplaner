@@ -39,7 +39,9 @@ import { importAn } from "../lib/schalter.mjs";
 import { bremse, kennung, herkunft, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { eigenerMandant, wirksameRolle, sitzungsRolleBekannt, darf, schreibumfang, SCHREIBEN_VOLL } from "../lib/rechte.mjs";
+import { eigenerMandant, wirksameRolle, darf } from "../lib/rechte.mjs";
+/* W5: eine Regel mit der Oberfläche (Knopf „Importieren“) — deckungsgleich mit Matrix und Schreibumfang (import-recht-w5.test.js). */
+import { importRolleErlaubt, schichtImportRolleErlaubt } from "../lib/import-recht.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import { parseDatei, STANDARD_GRENZEN } from "../lib/import/parser.mjs";
 import { analysieren, planen, datumAnzeige } from "../lib/import/personen.mjs";
@@ -138,7 +140,7 @@ export default async (req) => {
     wer = { ...wer, rolle: s.rolle, person: s.person ?? null, mandantId: eigener ? eigener.id : null };
     /* Auflage (IMP-3-Review): Betreiber und die alte Rückfallrolle „kunde" (Zugang ohne Person/Rolle) importieren nie —
        Personaldaten gehören dem Betrieb und werden nur von Leitung und Planung mit Person übernommen. */
-    if (s.rolle === "betreiber" || s.rolle === "kunde" || !sitzungsRolleBekannt(s.rolle) || !darf(s.rolle, "staff.edit") || schreibumfang(s.rolle) !== SCHREIBEN_VOLL) {
+    if (!importRolleErlaubt(s.rolle)) {
       await protokoll("import", k, "abgewiesen", "Rolle ohne Importrecht", wer);
       return fehlerAntwort(403, "KEINE_BERECHTIGUNG", "Den Import dürfen nur Leitung und Planung verwenden.");
     }
@@ -285,7 +287,7 @@ export default async (req) => {
         }
         /* A2: Mit Zeitraum: arbeitszeitrechtliche Prüfung (im Faden), Plan und Bestätigung. Schichtmodelle schreibt, wer sie
            auch über PUT /api/bestand pflegen dürfte (org.edit oder pattern.edit, dazu staff.edit; rechte.mjs). */
-        if (!darf(s.rolle, "org.edit") && !darf(s.rolle, "pattern.edit")) {
+        if (!schichtImportRolleErlaubt(s.rolle)) {
           await protokoll("import", k, "abgewiesen", "Schichtmodelle ohne org.edit/pattern.edit", wer);
           return fehlerAntwort(403, "KEINE_BERECHTIGUNG", "Schichtmodelle übernehmen nur Leitung und Planung.");
         }
@@ -384,7 +386,7 @@ export default async (req) => {
 
     /* --------------------- Übernahme Schichtmodelle (A2) --------------------- */
     async function schichtUebernahme() {
-      if (!darf(s.rolle, "org.edit") && !darf(s.rolle, "pattern.edit")) {
+      if (!schichtImportRolleErlaubt(s.rolle)) {
         await protokoll("import", k, "abgewiesen", "Schichtmodelle ohne org.edit/pattern.edit", wer);
         return fehlerAntwort(403, "KEINE_BERECHTIGUNG", "Schichtmodelle übernehmen nur Leitung und Planung.");
       }

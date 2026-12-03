@@ -327,7 +327,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
             </Zeile>);
         })}
         {Object.entries(ZUSTELLARTEN).map(([id, a]) => {
-          const w = zustellwege(p, id);
+          const w = zustellwege(p, id, SP.pushAktiv());
           return (
             <Zeile key={id} titel={a.titel} text={a.text}>
               <div style={{ display: "flex", gap: 8 }}>

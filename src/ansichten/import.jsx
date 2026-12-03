@@ -13,6 +13,8 @@ import { darf } from "../lib/berechtigung.js";
 import { IMPORT_DATEI_AKTIV, erzeugeImportSchnittstelle } from "../lib/import-schnittstelle.js";
 import { ImportDatei } from "./import-datei.jsx";
 import { ImportSchicht } from "./import-schicht.jsx";
+import { verknuepfungsAdresse } from "../verknuepfung.js";
+import { schichtImportErlaubt } from "../lib/import-recht.js";
 
 
 /* ===================== ABRECHNUNGSDATEN: ZUSCHLÄGE UND KONTEN ============ */
@@ -58,9 +60,11 @@ export function Import({ sitz, akt, onClose }) {
       zu, herkunft: { ...pruef.herkunft, [feld]: "hand" }, daten: pruef.daten });
   };
 
+  /* W5: Der Server hat übernommen; neu laden — und wieder bei „Personal“ landen, nicht auf „Start“ (Verknüpfung, src/verknuepfung.js). */
+  const nachUebernahme = () => window.location.assign(verknuepfungsAdresse("personal"));
   if (datei && schnittstelle)
-    return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={() => window.location.reload()} />;
-  if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={() => window.location.reload()} />;
+    return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} />;
+  if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} />;
 
   return (
     <Sheet open onClose={onClose} titel="Personal importieren" width={860}>
@@ -78,7 +82,7 @@ export function Import({ sitz, akt, onClose }) {
             <div style={{ display: "flex", gap: 10 }}>
               <Btn kind="quiet" onClick={() => setText(IMPORT_BEISPIEL)}>Beispiel einfügen</Btn>
               {schnittstelle && <Btn kind="quiet" onClick={() => setDatei(true)}>Datei hochladen</Btn>}
-              {schnittstelle && (darf(sitz, "org.edit") || darf(sitz, "pattern.edit")) && <Btn kind="quiet" onClick={() => setSchicht(true)}>Schichtmodelle aus Datei</Btn>}
+              {schnittstelle && schichtImportErlaubt(sitz) && <Btn kind="quiet" onClick={() => setSchicht(true)}>Schichtmodelle aus Datei</Btn>}
             </div>
             <div style={{ display: "flex", gap: 10 }}>
               <Btn kind="quiet" onClick={onClose}>Abbrechen</Btn>

@@ -336,7 +336,10 @@ describe("SI-04 Push-Klick öffnet nur eigene Adressen", () => {
     expect(b).toMatch(/\.url\.startsWith\(self\.location\.origin \+ "\/"\)/);
     /* auch beim Anzeigen schon gefiltert */
     const p = sw.slice(sw.indexOf("addEventListener(\"push\""), i);
-    expect(p).toMatch(/ziel: eigenerPfad\(d\.ziel\)/);
+    /* W5 (2026-12-03, Klickziel): ein Stichwort wird zur Verknüpfungsadresse, alles andere geht weiter durch eigenerPfad
+       (klickziel in sw.js; pruefungen/push-klickziel-w5.test.js). */
+    expect(p).toMatch(/ziel: klickziel\(d\.ziel\)/);
+    expect(sw).toMatch(/const klickziel = \(z\) => \(typeof z === "string" && STICHWORT\.test\(z\) \? "\/\?ansicht=" \+ z : eigenerPfad\(z\)\);/);
   });
   it("die Prüfung selbst: //fremd, /\\fremd und Fremd-URLs fallen auf /", async () => {
     const sw = await quelle("public/sw.js");

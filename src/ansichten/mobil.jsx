@@ -4,7 +4,7 @@ import * as SP from "../speicher.js";
 import { istUngeplant } from "../istdaten.js";
 import { positionHolen, stempelVorgang, geoPruefungAn, MARKIERUNG_TEXT, koordMitGrund } from "../stempelvorgang.js";
 import { nachtschwelle, nachtAnteil, einheitAm } from "../../server/lib/fachpruefung.mjs";
-import { verknuepfungAnwenden } from "../verknuepfung.js";
+import { verknuepfungAnwenden, reiterHoeren } from "../verknuepfung.js";
 import { pad, addDays, dow, between, dim_, dauer } from "../regelwerk.js";
 import { C, dunkelAktiv } from "../farben.js";
 import { klickbar, Rubrik, Schalter, Btn, Inp, Sel, Field, Seg, Pill } from "../ui/bausteine.jsx";
@@ -616,6 +616,7 @@ export function verknuepfungFuer(sitz, ziel) {
 export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, hinweise }) {
   const [tab, setTab] = useState(startTab || "heute");
   useEffect(() => { if (startTab) setTab(startTab); }, [startTab]);   // Verknüpfung (WP-37)
+  useEffect(() => reiterHoeren(setTab), []);   // Klick auf eine Push-Mitteilung bei offenem Fenster (W5)
   const [blatt, setBlatt] = useState(null);
   const [antrag, setAntrag] = useState(null);
   const [antragFehler, setAntragFehler] = useState("");
@@ -1010,7 +1011,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
         <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: ".09em",
           textTransform: "uppercase", color: C.dim, margin: "22px 0 12px" }}>Wobei</div>
         {Object.entries(ZUSTELLARTEN).map(([id, a]) => {
-          const w = zustellwege(p, id);
+          const w = zustellwege(p, id, SP.pushAktiv());
           return (
             <MKarte key={id} style={{ marginBottom: 10 }}>
               <div style={{ fontSize: 15, fontWeight: 600 }}>{a.titel}</div>

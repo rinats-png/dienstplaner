@@ -122,17 +122,14 @@ export function aktionenAusschreibung(k) {
         const pid = (ref.current.session || {}).personId;
         if (!pid) return;
         try {
+          /* Die Anmeldung liegt nur im Push-Register des Servers (/zustellung/anmelden, -abmelden: Person, Betrieb und Raum
+             aus der Sitzung). W5: kein Merker mehr über das Ganzspeichern des Bestands — eine Geräteeinstellung löste bei
+             veraltetem Stand sonst „Gleichzeitig bearbeitet“ aus. Die Anzeige liest den Stand dieses Geräts (SP.pushAktiv). */
           if (ein) {
-            /* Die Anmeldung selbst liegt nur im Push-Register des Servers;
-               an der Person steht ein Merker (Commit 4). */
             await SP.pushEinschalten(pid);
-            mUpd((m) => ({ ...m, personen: m.personen.map((p) =>
-              p.id === pid ? { ...p, pushSchluessel: true } : p) }), null);
             melde("Mitteilungen eingeschaltet.");
           } else {
             await SP.pushAusschalten(pid);
-            mUpd((m) => ({ ...m, personen: m.personen.map((p) =>
-              p.id === pid ? { ...p, pushSchluessel: null } : p) }), null);
             melde("Mitteilungen ausgeschaltet.");
           }
         } catch (e) { melde(e.message); }

@@ -43,13 +43,13 @@ const MINDEST = {
   "pruefung:hilfe-assistent": 3,
   "pruefung:imp6-mehrfachmodelle": 8,
   "pruefung:import-endpunkt": 3,
-  "pruefung:import-oberflaeche": 7,   // 2026-12-03 W5: Importgrenze 10 MB vor dem Senden (I-1)
+  "pruefung:import-oberflaeche": 8,   // 2026-12-03 W5: Importgrenze 10 MB vor dem Senden (I-1); Import-Recht aus einer Quelle
   "pruefung:import-parser": 2,
   "pruefung:intelligence": 2,
   "pruefung:kontowiederherstellung-verlust": 5,   // 2026-12-03 W6b: Verlustbuch (O1); W6c: Benachrichtigung I.11, Faktoralter H1
   "pruefung:branchschutz": 1,
   "pruefung:mail-push-anbieter": 2,
-  "pruefung:mail-push-handler": 5,   // 2026-12-03 W5: Push-Schlüssel mit Sitzung, Schalterstand (P-1, P-2); W1: Abfrage Mailbestätigung nur bei Schalter
+  "pruefung:mail-push-handler": 7,   // 2026-12-03 W5: Push-Schlüssel mit Sitzung, Schalterstand (P-1, P-2); Klickziel, Umschalten ohne Ganzspeichern; W1: Abfrage Mailbestätigung nur bei Schalter
   "pruefung:modulabnahme": 2,
   "pruefung:modulaktiv": 3,
   "pruefung:person-eintritt": 4,
@@ -59,7 +59,7 @@ const MINDEST = {
   "pruefung:rechtematrix": 3,
   "pruefung:rechtstexte": 4,
   "pruefung:registrierung-http": 10,   // Registrierung, Konto-Oberfläche, Konto-Testbetrieb, zweiter Faktor, Faktor-Selbstbedienung (W5), Passwort zurücksetzen, Herunterfahren (W6b); Missbrauch Mailweg, verwalter-erneuern.py (W6d); Anspruch je Postfach, Tagesgrenze, unbestätigte Konten (W6e)
-  "pruefung:render": 3,
+  "pruefung:render": 4,   // 2026-12-03 W5: Verwaltung ohne optionale Listen
   "pruefung:schichtverantwortung": 2,
   "pruefung:schreibhalt": 5,
   "pruefung:schutz-eine": 3,

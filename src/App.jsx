@@ -936,8 +936,8 @@ function Betrieb({ sitz, akt }) {
       <Card style={{ marginTop: 16 }}>
         <CardHead>Protokoll</CardHead>
         <div style={{ maxHeight: 300, overflowY: "auto" }}>
-          {m.protokoll.length === 0 && <div style={{ padding: 26, fontSize: 13.5, color: C.dimmer }}>Noch keine Änderungen.</div>}
-          {m.protokoll.map((l) => (
+          {(m.protokoll || []).length === 0 && <div style={{ padding: 26, fontSize: 13.5, color: C.dimmer }}>Noch keine Änderungen.</div>}
+          {(m.protokoll || []).map((l) => (
             <div key={l.id} style={{ display: "flex", gap: 16, padding: "11px 22px", borderBottom: `1px solid ${C.lineSoft}` }}>
               <span style={{ fontSize: 12, color: C.dimmer, minWidth: 136, ...NUM }}>{l.zeit}</span>
               <span style={{ fontSize: 13.5, color: C.dim }}>{l.text}</span></div>))}
