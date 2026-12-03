@@ -5,8 +5,9 @@
    unverändert herausgelöst. Die Frage „ist dieses Merkmal gebucht und nutzbar?“ (Pakete) steht in server/lib/paketliste.mjs; der
    Rechenkern nutzt sie als Vorgabe und lässt sie über einen Haken ersetzen (merkmalPruefungSetzen / mitMerkmalen).
    ========================================================================== */
-import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, fenster, uhrversatz, alterAm, pauseGenuegt, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ } from "../regelwerk.mjs";
+import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, fenster, uhrversatz, alterAm, pauseGenuegt, pausenAnwesenheit, pausenLuecke, brutto, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ } from "../regelwerk.mjs";
 import { kannMerkmal } from "../paketliste.mjs";
+import { geteiltInaktivZusammenfassung } from "../modul-geteilterdienst.mjs";
 import { addMonate } from "../regelbaukasten.mjs";
 import { n1 } from "./textformat.mjs";
 import { fKurz } from "./textformat.mjs";
@@ -169,11 +170,14 @@ export function pruefen(m, von, bis) {
         /* Jugendliche: § 11 JArbSchG (WP-16) — dieselbe Rechnung wie Stempeln und Korrektur. */
         const jungAm = alterAm(p.geburtstag, d) !== null && alterAm(p.geburtstag, d) < 18;
         if (!pauseGenuegt(ist, jungAm)) {
-          const anwesend = bruttoAm(d, ist);
+          /* W13 L-2: dieselbe Anwesenheit wie die Prüfung (beide Abschnitte eines geteilten Dienstes); die Korrektur der
+             Zeitumstellung aus bruttoAm bleibt. Eine Lücke ab 15 min zählt als Pause und wird genannt. */
+          const anwesend = pausenAnwesenheit(ist) + bruttoAm(d, ist) - brutto(ist);
+          const luecke = pausenLuecke(ist);
           const noetig = pausePflicht(anwesend - (ist.pause || 0) / 60, jungAm);
           push({ art: "pause", schwere: "danger", datum: d, ref: `${p.id}|pause`, personId: p.id,
             titel: `Ruhepause zu kurz — ${p.nachname}`,
-            text: `${da.name}: ${ist.pause || 0} min eingetragen, nötig sind ${noetig} min bei ${n1(anwesend)} h Anwesenheit` });
+            text: `${da.name}: ${ist.pause || 0} min eingetragen${luecke ? ` und ${luecke} min Lücke` : ""}, nötig sind ${noetig} min bei ${n1(anwesend)} h Anwesenheit` });
         }
 
         const std = tz ? tz.idn.std : istDauer(m, p, d, da).std;
@@ -334,6 +338,10 @@ export function pruefen(m, von, bis) {
           push({ art: "ueberlappung", schwere: "danger", datum: l[j].von > von ? l[j].von : von, ref: `${p.id}|${i}|${j}`, personId: p.id,
             titel: `Überlappende Abwesenheiten — ${p.nachname}`,
             text: `${abwArt(l[i].art).label} und ${abwArt(l[j].art).label} überschneiden sich` });
+      /* Geteilter Dienst ohne wirkendes Modul (W13 M-1 c): ein Hinweis je Person und Zeitraum, nicht je Tag. */
+      const gi = geteiltInaktivZusammenfassung(m, p, von, bis, (x, t) => personTag(m, x, t).dienstId || null);
+      if (gi) push({ art: "geteilt", schwere: "info", datum: gi.erster, ref: `${p.id}|geteilt`, personId: p.id,
+        titel: `Geteilter Dienst ohne wirkendes Modul — ${p.nachname}`, text: gi.text });
     }
     /* --- Besondere Personengruppen ---
 

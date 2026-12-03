@@ -12,7 +12,8 @@
    ========================================================================== */
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
-import { dauer, pauseGenuegt } from "../server/lib/regelwerk.mjs";
+import { dauer, pauseGenuegt, pausenAnwesenheit } from "../server/lib/regelwerk.mjs";
+import { pruefen } from "../server/lib/engine/befunde.mjs";
 import { istZeitFuer } from "../server/lib/istdaten.mjs";
 import { geteilterdienstBefunde, geteilteDiensteKuenftig, GETEILT_WARN_TAGE } from "../server/lib/modul-geteilterdienst.mjs";
 import { pruefeRegel } from "../server/lib/regelbaukasten.mjs";
@@ -117,13 +118,76 @@ describe("W13 L-1: Lücke unter 15 Minuten ist keine Ruhepause (§ 4 ArbZG)", ()
     expect(pauseGenuegt(kurz)).toBe(false);
     expect(pauseGenuegt({ ...kurz, pause: 30 })).toBe(true);
   });
-  it("Lücke ab 15 Minuten zählt als Pause: zwei Abschnitte zu je vier Stunden brauchen keine weitere Pause", () => {
-    expect(pauseGenuegt({ start: "06:00", ende: "10:00", pause: 0, zweiterAbschnitt: { start: "10:15", ende: "14:15" } })).toBe(true);
+  /* W13 L-3: Arbeitszeit sind beide Abschnitte; als Pause zählt die eingetragene plus die Lücke (diese nur ab 15 min).
+     „Zwei Abschnitte zu je vier Stunden brauchen keine weitere Pause“ gilt nur, wenn die Lücke die nötigen 30 min deckt. */
+  it("Lücke ab 15 Minuten zählt als Pause, aber nur in ihrer Länge: 15 min reichen für 8 h nicht, 30 min schon", () => {
+    expect(pauseGenuegt({ start: "06:00", ende: "10:00", pause: 0, zweiterAbschnitt: { start: "10:15", ende: "14:15" } })).toBe(false);
+    expect(pauseGenuegt({ start: "06:00", ende: "10:00", pause: 15, zweiterAbschnitt: { start: "10:15", ende: "14:15" } })).toBe(true);
+    expect(pauseGenuegt({ start: "06:00", ende: "10:00", pause: 0, zweiterAbschnitt: { start: "10:30", ende: "14:30" } })).toBe(true);
     expect(pauseGenuegt(GET)).toBe(true);
+  });
+  it("W13 L-3 Repro: 06:00–10:00 und 10:20–16:30 ohne Pause (≈ 10,2 h Arbeit, 20 min Lücke) verlangt 45 min", () => {
+    const da = { start: "06:00", ende: "10:00", pause: 0, zweiterAbschnitt: { start: "10:20", ende: "16:30" } };
+    expect(pausenAnwesenheit(da)).toBeCloseTo(10.17, 2);
+    expect(pauseGenuegt(da)).toBe(false);
+    expect(pauseGenuegt({ ...da, pause: 20 })).toBe(false);        // 20 + 20 = 40 < 45
+    expect(pauseGenuegt({ ...da, pause: 25 })).toBe(true);         // 25 + 20 = 45
   });
   it("14-min-Lücke mit 9,5 h Arbeit: 45 min nötig (Spanne zählt zusammenhängend)", () => {
     const lang = { start: "06:00", ende: "11:00", pause: 30, zweiterAbschnitt: { start: "11:14", ende: "15:44" } };
     expect(pauseGenuegt(lang)).toBe(false);
     expect(pauseGenuegt({ ...lang, pause: 45 })).toBe(true);
+  });
+});
+
+/** Planprüfung (pruefen) braucht die Grundfelder eines Betriebs; der Branchenbestand führt sie nicht alle. */
+function fuerPlanpruefung(m) {
+  m.qualifikationen = m.qualifikationen || [];
+  m.personen = m.personen.map((p) => ({ qualifikationen: [], ...p }));
+  return m;
+}
+
+describe("W13 L-2: Befundtext der Planprüfung rechnet wie die Prüfung (beide Abschnitte)", () => {
+  const plan = (zweiter, pause = 0) => {
+    const m = betrieb({ an: true });
+    m.dienstarten = [{ id: "G", name: "Geteilt", kurz: "G", start: "06:00", ende: "10:00", pause, zweiterAbschnitt: zweiter }];
+    m.einstellungen = { ...m.einstellungen, maxFolge: 6 };
+    m.abweichungen = { "a1|2026-11-03": "G" };
+    return fuerPlanpruefung(m);
+  };
+  it("Repro: 06:00–10:00 und 10:20–16:30 ohne Pause — Befund nennt 10,2 h Anwesenheit und 45 min", () => {
+    const b = pruefen(plan({ start: "10:20", ende: "16:30" }), "2026-11-03", "2026-11-03").filter((x) => x.art === "pause");
+    expect(b).toHaveLength(1);
+    expect(b[0].text).toMatch(/nötig sind 45 min bei 10,2 h Anwesenheit/);
+    expect(b[0].text).toMatch(/20 min Lücke/);
+  });
+  it("Lücke unter 15 min: Lücke zählt als Anwesenheit, nicht als Pause", () => {
+    const b = pruefen(plan({ start: "10:10", ende: "14:10" }), "2026-11-03", "2026-11-03").filter((x) => x.art === "pause");
+    expect(b).toHaveLength(1);
+    expect(b[0].text).toMatch(/nötig sind 30 min bei 8,2 h Anwesenheit/);
+    expect(b[0].text).not.toMatch(/Lücke/);
+  });
+  it("genügende Lücke: kein Pausenbefund", () => {
+    expect(pruefen(plan({ start: "15:00", ende: "19:00" }), "2026-11-03", "2026-11-03").filter((x) => x.art === "pause")).toEqual([]);
+  });
+});
+
+describe("W13 Info: Hinweis „Modul wirkt nicht“ in der Planprüfung einmal je Person und Zeitraum", () => {
+  const plan = (an) => {
+    const m = betrieb({ an });
+    m.einstellungen = { ...m.einstellungen, maxFolge: 6 };
+    m.abweichungen = { "a1|2026-11-03": "G", "a1|2026-11-04": "G", "a1|2026-11-06": "G", "p1|2026-11-05": "G" };
+    return fuerPlanpruefung(m);
+  };
+  it("Modul aus: genau ein Befund je Person mit Zahl und Zeitraum, nicht je Tag", () => {
+    const b = pruefen(plan(false), "2026-11-02", "2026-11-08").filter((x) => x.art === "geteilt");
+    expect(b.map((x) => x.personId).sort()).toEqual(["a1", "p1"]);
+    const a1 = b.find((x) => x.personId === "a1");
+    expect(a1.schwere).toBe("info");
+    expect(a1.text).toMatch(/3 Dienste vom 03\.11\. bis 06\.11\./);
+    expect(a1.text).toMatch(/zählt weiter/);
+  });
+  it("Modul wirkt: kein solcher Befund", () => {
+    expect(pruefen(plan(true), "2026-11-02", "2026-11-08").filter((x) => x.art === "geteilt")).toEqual([]);
   });
 });

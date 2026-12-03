@@ -227,6 +227,29 @@ export function geteilteDiensteKuenftig(m, ab, dienstAm, tage = GETEILT_WARN_TAG
 }
 
 /**
+ * Planprüfung (W13, Zusammenfassung zu M-1 c): Wirkt „Geteilte Dienste“ nicht, ein Hinweis je Person und Zeitraum statt je
+ * Tag — Zahl der Dienste mit gespeichertem zweiten Abschnitt, erster und letzter Tag. Wirkt das Modul oder gibt es keinen
+ * solchen Dienst: null. Der Aufrufer (server/lib/engine/befunde.mjs) fragt kein Modul selbst ab (G10).
+ * @param {any} m Betrieb @param {any} p Person @param {string} von @param {string} bis
+ * @param {(p: any, d: string) => any} dienstAm Dienstart-Id der Person am Tag oder null
+ * @returns {{ anzahl: number, erster: string, letzter: string, text: string } | null}
+ */
+export function geteiltInaktivZusammenfassung(m, p, von, bis, dienstAm, module = BRANCHENMODULE) {
+  if (modulAktiv(m, "geteilterdienst", module) || typeof dienstAm !== "function") return null;
+  const geteilt = new Set((Array.isArray(m && m.dienstarten) ? m.dienstarten : []).filter(istGeteilt).map((x) => String(x.id)));
+  if (!geteilt.size) return null;
+  const tage = [];
+  for (let d = von; d <= bis; d = addTage(d, 1)) { const id = dienstAm(p, d); if (id !== null && id !== undefined && geteilt.has(String(id))) tage.push(d); }
+  if (!tage.length) return null;
+  const kurz = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}.`;
+  const erster = tage[0], letzter = tage[tage.length - 1];
+  const zeit = tage.length === 1 ? `1 Dienst am ${kurz(erster)}` : `${tage.length} Dienste vom ${kurz(erster)} bis ${kurz(letzter)}`;
+  return { anzahl: tage.length, erster, letzter,
+    text: `${zeit} mit gespeichertem zweiten Abschnitt; das Modul „Geteilte Dienste“ wirkt nicht (aus oder Paket nicht gebucht). `
+      + "Der zweite Abschnitt zählt weiter als geplante Arbeitszeit; Ruhezeit ab seinem Ende und Spanne werden nicht geprüft." };
+}
+
+/**
  * Rückfrage beim Abschalten (W13 M-1 b): Wird „Geteilte Dienste“ von an auf nicht-an gesetzt und haben künftige Dienste einen
  * zweiten Abschnitt, der Text der Rückfrage mit ihrer Zahl — sonst null. Der Aufrufer (Kernaktion branchenmoduleSetzen) fragt
  * kein Modul selbst ab (G10, pruefungen/modul-kern-nachtrag.test.js N7).

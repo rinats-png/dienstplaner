@@ -235,24 +235,42 @@ export function pausePflicht(arbeitsstunden, jugendlich = false) {
 export function pauseGenuegt(d, jugendlich = false) {
   const anwesend = pausenAnwesenheit(d);
   const noetig = pausePflicht(anwesend - (d.pause || 0) / 60, jugendlich);
-  return (d.pause || 0) >= noetig;
+  return (d.pause || 0) + pausenLuecke(d) >= noetig;
+}
+
+/** Lage des gültigen zweiten Abschnitts relativ zum ersten: { s1, e1, von, bis } in Minuten, sonst null. */
+function geteiltLage(d) {
+  const z = zweiterAbschnittLage(d);
+  if (!z) return null;
+  const s1 = toMin(d.start);
+  let e1 = toMin(d.ende);
+  if (e1 <= s1) e1 += 1440;
+  return { s1, e1, von: z.von, bis: z.bis };
+}
+
+/**
+ * Lücke eines geteilten Dienstes, die als Ruhepause zählt (W13 L-3): ihre Länge in Minuten, wenn sie mindestens
+ * 15 Minuten lang ist, sonst 0 (dann ist sie Arbeitszeit, W13 L-1). Ohne zweiten Abschnitt 0.
+ */
+export function pausenLuecke(d) {
+  const g = geteiltLage(d);
+  if (!g) return 0;
+  const luecke = g.von - g.e1;
+  return luecke >= GETEILT_LUECKE_PAUSE_MIN ? luecke : 0;
 }
 
 /** Lücke eines geteilten Dienstes, ab der sie als Ruhepause zählt (§ 4 ArbZG: Ruhepausen von mindestens 15 Minuten). */
 export const GETEILT_LUECKE_PAUSE_MIN = 15;
 
 /**
- * Anwesenheit für die Pausenpflicht (W13 L-1). Ohne gültigen zweiten Abschnitt: brutto (erster Abschnitt). Mit einem
- * zweiten Abschnitt nach einer Lücke unter 15 Minuten ist die Lücke keine Ruhepause: beide Abschnitte samt Lücke gelten
- * als zusammenhängende Arbeitszeit. Ab 15 Minuten zählt die Lücke als Pause — gerechnet wird wie bisher (erster Abschnitt).
+ * Anwesenheit für die Pausenpflicht in Stunden (W13 L-1, L-3). Ohne gültigen zweiten Abschnitt: brutto. Mit zweitem
+ * Abschnitt zählen immer beide Abschnitte. Eine Lücke unter 15 Minuten ist keine Ruhepause und zählt mit (beide Abschnitte
+ * samt Lücke); ab 15 Minuten zählt sie nicht als Anwesenheit, sondern als Pause (pausenLuecke).
  */
 export function pausenAnwesenheit(d) {
-  const z = zweiterAbschnittLage(d);
-  if (!z) return brutto(d);
-  const s1 = toMin(d.start);
-  let e1 = toMin(d.ende);
-  if (e1 <= s1) e1 += 1440;
-  return z.von - e1 < GETEILT_LUECKE_PAUSE_MIN ? (z.bis - s1) / 60 : brutto(d);
+  const g = geteiltLage(d);
+  if (!g) return brutto(d);
+  return pausenLuecke(d) > 0 ? (g.e1 - g.s1 + g.bis - g.von) / 60 : (g.bis - g.s1) / 60;
 }
 
 /* --------------------------------------------------------------------------
