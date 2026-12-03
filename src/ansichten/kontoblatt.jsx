@@ -80,7 +80,10 @@ export function Kontoblatt({ m, verlauf, jetzt, trend }) {
       {ueber && (
         <div style={{ marginTop: 20, paddingTop: 18, borderTop: `1px solid ${C.line}`,
           fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
-          Dein Konto liegt über der vereinbarten Grenze. Sprich mit der Planung über Freizeitausgleich.
+          {/* W29-B1: Die Grenze gilt in beide Richtungen; Freizeitausgleich baut nur Plusstunden ab. */}
+          {jetzt > 0
+            ? "Dein Konto liegt über der vereinbarten Grenze. Sprich mit der Planung über Freizeitausgleich."
+            : "Dein Konto liegt unter der vereinbarten Grenze (Minusstunden). Sprich mit der Planung darüber, wie du sie ausgleichst."}
         </div>)}
     </div>);
 }
