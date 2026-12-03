@@ -8,7 +8,9 @@
      dann das Abbild (Blob, mandantengebunden, inhaltsadressiert) und EIN bestandSchreiben mit
      erwartetem Stand: künftige Entwurfszellen nach `abweichungen`, Entwurf des Monats leer (verfallene
      Zellen werden nie wirksam), Version + Verlauf, freigaben[ym] gespiegelt (durch: null).
-     Wiederholung nach Erfolg: 409 bereits-veroeffentlicht. Mitteilungen: P18-5.
+     Wiederholung nach Erfolg: 409 bereits-veroeffentlicht.
+   Mitteilungen (P18-5, plan-mitteilungen.mjs): im selben Schreiben an die Betroffenen; die Aktion nennt dem Aufrufer
+     die neuen Kennungen (`zustellen`, nie in der Antwort), daten.mjs stellt sie nach dem Schreiben zu.
    Die frische Sitzung für das Schreiben verlangt daten.mjs (Review W6b I-6).
    Fachprüfung (Review W6b H-1): Prüfmodus und Schreiben laufen durch dieselbe serverseitige Fachprüfung wie
    PUT /api/bestand (fachpruefungUebermittlungAsync: ArbZG-Ruhezeit, Schutz- und Einsatzregeln, Qualifikation,
@@ -38,6 +40,7 @@ import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import { veroeffentlichungsMitteilungen, mitteilungenAnhaengen } from "./plan-mitteilungen.mjs";
 
 /** Codes und ihr Status. */
 export const VEROEFFENTLICHEN_STATUS = Object.freeze({
@@ -157,19 +160,21 @@ export function veroeffentlichungPruefen(m, r, { sitzung, heute }, an = ENTWURFS
     betroffene: new Set(b.diff.map((d) => d.person)).size, konflikte: b.konflikte, stammdatenGeaendert: b.stammdatenGeaendert } };
 }
 
-/** Der Betrieb nach der Veröffentlichung (rein). */
-function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand }) {
+/** Der Betrieb nach der Veröffentlichung (rein), mit den Mitteilungen (P18-5); `neue` sind deren Kennungen. */
+function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute }) {
   const ym = b.ym, neu = b.version + 1;
   const inhalt = planInhaltHash(b.nachher);
-  const betroffene = new Set(b.diff.map((d) => d.person)).size;
+  const mitteilungen = veroeffentlichungsMitteilungen(m, { ym, version: neu, diff: b.diff, nachher: b.nachher, heute, am,
+    von: sitzung.person, erste: b.version === 0 });
+  const betroffene = mitteilungen.length;
   const alt = b.v && Array.isArray(b.v.verlauf) ? b.v.verlauf : [];
   const verlauf = [...alt, { version: neu, art: "veroeffentlichung", am, von: sitzung.person, inhalt, geaendert: b.diff.length, empfaenger: betroffene }]
     .slice(-VERLAUF_HOECHSTENS);
   const zellen = istObjekt(m.entwurfAbweichungen) ? m.entwurfAbweichungen : {};
   const entwuerfe = { ...(istObjekt(m.entwuerfe) ? m.entwuerfe : {}) };
   delete entwuerfe[ym];
-  return {
-    ...m,
+  const mandant = {
+    ...mitteilungenAnhaengen(m, mitteilungen),
     abweichungen: b.abweichungen,
     entwurfAbweichungen: Object.fromEntries(Object.entries(zellen).filter(([k]) => !tagDes(k).startsWith(`${ym}-`))),
     entwuerfe,
@@ -178,6 +183,7 @@ function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand }) {
         ...(Number.isInteger(basisStand) && basisStand >= 0 ? { basisStand } : {}), verlauf } },
     freigaben: { ...(istObjekt(m.freigaben) ? m.freigaben : {}), [ym]: { stand: neu, zeit: am, durch: null } },
   };
+  return { mandant, neue: mitteilungen.map((n) => n.id) };
 }
 
 /** Den eigenen Betrieb aus dem Rohstand; trägt die Sitzung eine Mandantenkennung, muss sie passen. */
@@ -212,7 +218,7 @@ async function fachlich(m, neuM, rumpf, sitzung, heute, { pruefmodus }) {
  * Die Aktion hinter POST /api/plan-veroeffentlichen.
  * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} a
  * @param {any} [an] Schalter — nur für Prüfungen
- * @returns {Promise<{ status: number, daten: any, ausgang: string, spur: string }>}
+ * @returns {Promise<{ status: number, daten: any, ausgang: string, spur: string, zustellen?: string[] }>}
  */
 export async function veroeffentlichenAktion({ store, sitzung, rumpf, jetzt }, an = ENTWURFSMODELL_AN) {
   const rolle = istObjekt(sitzung) && typeof sitzung.rolle === "string" ? sitzung.rolle : "?";
@@ -227,7 +233,7 @@ export async function veroeffentlichenAktion({ store, sitzung, rumpf, jetzt }, a
     const e = veroeffentlichungPruefen(m, rumpf, { sitzung, heute }, an);
     if (e.status !== 200) return ab(e);
     const b = berechnen(m, rumpf, { sitzung, heute }, an);
-    const f = await fachlich(m, veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand: null }), rumpf, sitzung, heute, { pruefmodus: true });
+    const f = await fachlich(m, veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand: null, heute }).mandant, rumpf, sitzung, heute, { pruefmodus: true });
     if (f.absage) return ab(f.absage);
     const d = { ...e.daten, befunde: f.befunde };
     return { status: 200, daten: d, ausgang: "erfolg",
@@ -241,7 +247,8 @@ export async function veroeffentlichenAktion({ store, sitzung, rumpf, jetzt }, a
     if (b.absage) return ab(b.absage);
     if (b.konflikte > 0) return ab(nein("entwurf-konflikt", { konflikte: b.konflikte }));
     const basisStand = /^\d+$/.test(String(mit.stand)) ? Number(mit.stand) : null;
-    const f = await fachlich(m, veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand }), rumpf, sitzung, heute, { pruefmodus: false });
+    const vb = veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute });
+    const f = await fachlich(m, vb.mandant, rumpf, sitzung, heute, { pruefmodus: false });
     if (f.absage) return ab(f.absage);
     const neuM = f.mandant;
     if (pruefeEntwurfsmodell(neuM)) return ab(nein("entwurf-unstimmig"));
@@ -277,9 +284,11 @@ export async function veroeffentlichenAktion({ store, sitzung, rumpf, jetzt }, a
       }
     }
     const betroffene = new Set(b.diff.map((d) => d.person)).size;
+    const mitteilungen = vb.neue.length;
     const neueBest = Array.isArray(neuM.bestaetigungen) ? neuM.bestaetigungen.length - (Array.isArray(m.bestaetigungen) ? m.bestaetigungen.length : 0) : 0;
     return { status: 200, ausgang: "erfolg",
-      spur: `Plan veröffentlicht · Monat ${b.ym} · Version ${v.version} · Rolle ${rolle} · Änderungen ${b.diff.length} · Betroffene ${betroffene} · Bestätigungen ${neueBest}`,
-      daten: { ok: true, geschrieben: true, ym: b.ym, version: v.version, aenderungen: b.diff.length, betroffene, konflikte: 0 } };
+      spur: `Plan veröffentlicht · Monat ${b.ym} · Version ${v.version} · Rolle ${rolle} · Änderungen ${b.diff.length} · Betroffene ${betroffene} · Bestätigungen ${neueBest} · Mitteilungen ${mitteilungen}`,
+      daten: { ok: true, geschrieben: true, ym: b.ym, version: v.version, aenderungen: b.diff.length, betroffene, konflikte: 0, mitteilungen },
+      zustellen: vb.neue };
   });
 }

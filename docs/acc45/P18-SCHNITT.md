@@ -113,6 +113,33 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   Mitteilung an die Person darf keine Dienstpflicht suggerieren (abwesende Tage auslassen oder als wirkungslos kennzeichnen);
   in Mitteilungen an andere erscheinen Abwesenheiten nie.
 - **Hängt an:** P18-4.
+- **Gebaut (2026-12-03):** `server/lib/plan-mitteilungen.mjs` (rein), angebunden in `plan-veroeffentlichen.mjs`.
+  - Empfänger: aktive Personen mit eigener Änderung an einem Tag nach heute im Monat. Text: Tag, Dienst alt → neu (höchstens
+    sechs Tage, dann „und n weitere Tage“), Zeitpunkt (Europe/Berlin), Verweis auf den eigenen Plan; kein Grund, keine
+    andere Person, die veröffentlichende Person nur in `quelle.von`. Art `planGeaendert`, Ziel `plan`. Mail und Push
+    bleiben neutral (`zustellregeln.mjs` liest nur die Art); veröffentlichte Tage sind keine Entwurfstage (Freigabe gespiegelt).
+  - Abwesende Tage fehlen; bleibt kein Tag, keine Mitteilung. `verlauf[].empfaenger` ist jetzt die Zahl der Mitteilungen.
+  - Kennung `n-pub-` + 24 Hex aus SHA-256(Mandant|Monat|Version|Person); vorhandene Servermitteilungen werden übersprungen,
+    eine gleichnamige ohne Serverquelle (vom Client vorab angelegt) ersetzt. `nurVomServer` bleibt unverändert (keine
+    Wirkung bei aus).
+  - Zustellung: Die Aktion gibt `zustellen` (Kennungen) nur dem Aufrufer; die Route in `daten.mjs` stellt nach dem Schreiben
+    aus dem gespeicherten Stand zu (wie beim PUT). Antwort und Spur nur mit der Zahl `mitteilungen`.
+  - Erste Version (`planFreigegeben`, ohne Tagesliste, nur Eingeplante) liegt als Zweig bereit; über den Serverweg nicht
+    erreichbar, weil ein Entwurf Basisversion ab 1 braucht — die erste Version kommt mit der Migration (P18-8, ohne Mitteilung).
+  - `HINWEIS_MITWIRKUNG` (Wortlaut vorläufig) ist exportiert und wird nicht ausgegeben (8a offen).
+  - Wiederherstellung, Prüfmodus und Absagen erzeugen keine Mitteilung.
+  - Review W6b zu P18-5, L-2 (umgesetzt): `n-pub-` steht im reservierten Präfix-Muster von `nurVomServer`
+    (`mitteilungen.mjs`); eine neue Mitteilung mit dieser Kennung vom Client wird verworfen. Die Ersetzung beim
+    Veröffentlichen bleibt als zweite Schicht. Wirkung auch bei aus: Clients legen keine `n-pub-`-Kennung an (kein Treffer in `src/`).
+  - **Offene Entscheidung I-10 (Review W6b):** Die Art `planGeaendert` (dringend, Mail und Push) darf heute jede Rolle mit
+    Mitteilungsrecht anlegen; nur `planFreigegeben` ist nach RB-1 auf `darfPlanFreigeben` beschränkt. Mit eingeschaltetem
+    Modell bekommt `planGeaendert` eine amtliche Bedeutung. Zu entscheiden: bei an wie `planFreigegeben` nur
+    `darfPlanFreigeben`? Nicht vorweggenommen.
+  - **Offene Entscheidung I-11 (Review W6b, für P18-8):** Der Zweig „erste Version“ vergleicht gegen Version 0; wer im Monat
+    nur unveränderte Dienste hat, stünde nicht in der Differenz. Mit der Migration (P18-8) fachlich zu klären, ob und an wen
+    eine erste Version mitgeteilt wird (heute: Migration ohne Mitteilung).
+  - Review W6b zu P18-6, I-8 (zur Kenntnis): Nach einer Wiederherstellung passt der gespeicherte `inhalt` eines ganz
+    vergangenen Monats nicht mehr zu dessen Inhalt. Kein Vergleich baut darauf: `berechnen` weist vergangene Monate vorher ab.
 
 ### P18-6 Sicherung, Wiederherstellung, Export, Auskunft, Aufbewahrung (T6) — 2–3 PT
 
@@ -139,9 +166,11 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     ist (`MONATS_PLAN_FELDER`); unlesbare Schlüssel bleiben. Der Datenschutzlauf räumt die Abbilder nach der Frist ihres
     Betriebs und die Abbilder eines Betriebs, den es im Raum nicht mehr gibt (Vermerk `abbilderFaellig`/`abbilderGeloescht`).
   - Wiederherstellung (`versionNachWiederherstellung`): Version, Entwürfe, Entwurfszellen und für Monate mit Version auch
-    `freigaben[ym]` aus dem jetzigen Stand — für jede Rolle, auch mit `plan.publish` (strenger als die Vorlage: kein Entwurf
-    aus einer Sicherung). Ändert das Zurückspielen den veröffentlichten Inhalt eines Monats mit künftigen Tagen: neue Version
-    `wiederherstellung` ohne Empfänger (keine Mitteilung), `freigaben[ym]` gespiegelt.
+    `freigaben[ym]` aus dem jetzigen Stand — für jede Rolle, auch mit `plan.publish`. **Abweichung von der Vorlage** (2.2:
+    „nur für `plan.publish` aus der Sicherung“), vom Koordinator am 2026-12-03 bestätigt. Begründung: Ein Rückweg setzt
+    veröffentlichte Stände nicht blind zurück. Aus der Sicherung liefe sonst die Version zurück (dieselbe Nummer bezeichnete
+    zwei Inhalte), und ein alter Entwurf mit veralteter Basis käme zurück.
+  - Ändert das Zurückspielen den veröffentlichten Inhalt eines Monats mit künftigen Tagen: neue Version `wiederherstellung` ohne Empfänger (keine Mitteilung), `freigaben[ym]` gespiegelt.
   - Noch offen: Export (Leitung vollständig) und die Auskunft der Leitung über andere (mit P18-10 a).
 
 ### P18-7 Entwurfs-Schreibweg am Server (T3, Teil 1) — 1,5–3 PT
@@ -154,6 +183,34 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   - Tageswechsel: Entwurfszellen mit Tag ≤ heute verfallen (Zahl ins Protokoll). Monatsabschluss entfernt Reste.
 - **Pflicht-Mutationen:** verfallene Entwurfszelle wird wirksam; direkter Schreibvorgang in einen Monat mit Version geht durch.
 - **Hängt an:** P18-2.
+- **Gebaut (2026-12-03):** `server/lib/plan-entwurf.mjs`, Route `POST /api/plan-entwurf` und PUT-Sperre in `daten.mjs`
+  (beide nur mit `ENTWURFSMODELL_AN === true`).
+  - Rumpf `{ ym, basisVersion, entwurf, zellen: [{ person, tag, wert }] }`, höchstens 200 Zellen; `wert` Dienstart oder
+    "-" setzt, `null` verwirft; der veröffentlichte Wert entfernt die Zelle. `basis`, `von`, `herkunft` ("mensch"), `am`
+    setzt der Server; ein Client-Feld dafür ist `anfrage-ungueltig`.
+  - Auflagen: I-1 `von` = aktive Person der Sitzung im Betrieb (nicht anonymisiert, kein Austritt vor heute); I-3 `basis`
+    aus `aufgeloesterMonat` auf dem frisch gelesenen vollen Stand unter der Raumsperre. Erneutes Setzen führt `basis` auf
+    den heutigen veröffentlichten Wert nach (bewusste Entscheidung der Person).
+  - Nur Monate mit Version (`keine-version`), Basisversion und Entwurf-Hash müssen passen, nur Tage nach heute, nie ein
+    abgeschlossener Monat. Jedes Schreiben setzt den Entwurf auf `offen` (ein Prüfvermerk entfällt).
+  - Rechte: `plan.edit.all` mit vollem Schreibumfang; Schichtverantwortung (`plan.edit.unit`) nur Personen ihrer Einheit
+    am Tag und sich selbst. Nie Demo, Sicherungsschlüssel, Intelligence.
+  - Fachprüfung nur als Hinweis: `hinweise { sperrend, warnend }` (Zahlen), nie eine Absage; bei Zeitbudget `null`.
+  - Verfall: Zellen mit Tag ≤ heute oder in einem abgeschlossenen Monat entfallen bei jedem Entwurfsschreiben, Hashes der
+    betroffenen Monate nachgeführt, leere Monate ohne Entwurf; Zahl in Antwort und Spur. **Abweichung:** kein eigener
+    täglicher Lauf und kein Eingriff in den Monatsabschluss-Weg (der segmentweise Abschluss schreibt nur Kern und Monat);
+    verfallene Zellen wirken nie (Veröffentlichen übernimmt nur künftige), Reste räumt das nächste Entwurfsschreiben oder
+    die Aufbewahrung (P18-3b).
+  - PUT-Sperre (`direkteAenderungGesperrt`): im aktivierten Betrieb jede Änderung an `abweichungen` in einem Monat mit
+    Version → 409 `entwurf-noetig`, nichts geschrieben; vor der Fachprüfung, auf dem gespeicherten Betrieb. Gilt für alle
+    Tage des Monats (auch vergangene) bis P18-8 den Sofortweg bringt. Andere Serverwege, die `abweichungen` ändern
+    (Tausch, Krankmeldung, Planer-Übernahme), sind nicht gesperrt: P18-8. Als Zwischenstand vom Koordinator bestätigt
+    (2026-12-03), ebenso der Verfall ohne eigenen Lauf und das Neusetzen mit nachgeführter `basis`.
+  - **Harte Einschaltbedingung (Koordinator 2026-12-03):** Vor dem Einschalten muss P18-8 den Sofortweg bringen und klären,
+    wie Korrekturen an vergangenen und heutigen Tagen laufen (Ist-Erfassung, nachträgliche Korrektur), und ebenso Tausch,
+    Krankmeldung und Planer-Übernahme in Monaten mit Version. Bis dahin sperrt die PUT-Sperre alle Tage des Monats.
+  - Tests `pruefungen/entwuerfe-p18-7-entwurf-schreiben.test.js`; Mutationen (beide Pflicht, dazu I-1, I-3, Hinweis statt
+    Sperre, Einheitsgrenze, Client-Felder, erwarteter Stand, Tag heute, abgeschlossener Monat) rot.
 
 ### P18-8 Sofortänderung (T3, Teil 2) — 1,5–2,5 PT
 

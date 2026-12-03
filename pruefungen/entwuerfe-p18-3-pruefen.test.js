@@ -176,7 +176,7 @@ describe("P18-3 Aktion mit Ablage", () => {
 
   it("Schalter aus: entwurfsmodell-aus, ohne die Ablage zu lesen", async () => {
     const store = { get: () => { throw new Error("gelesen"); }, getWithMetadata: () => { throw new Error("gelesen"); } };
-    const e = await veroeffentlichenAktion({ store, sitzung: PL, rumpf: {}, jetzt: new Date() });
+    const e = await veroeffentlichenAktion({ store, sitzung: PL, rumpf: {}, jetzt: new Date("2099-05-10T10:00:00Z") });
     expect(e).toMatchObject({ status: 409, daten: { ok: false, code: "entwurfsmodell-aus" }, ausgang: "abgewiesen" });
   });
 

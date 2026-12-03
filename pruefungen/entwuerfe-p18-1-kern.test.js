@@ -94,8 +94,9 @@ describe("P18-1 verhaltensneutral: niemand liest den Kern", () => {
       /* Nur echte Importe zählen (statisch oder dynamisch); ein Verweis im Kommentar (scherben.mjs seit P18-2) liest nichts. */
       .filter((p) => /(from\s*|import\s*\(\s*)["'][^"']*entwurfsmodell\.mjs["']/.test(readFileSync(p, "utf8")));
     /* P18-6: sicherungen.mjs (versionNachWiederherstellung) — wirkt nur auf Betriebe mit Version; ohne Felder unverändert (Test p18-6). */
-    expect(leser.map((p) => path.relative(WURZEL, p)).sort()).toEqual(["server/funktionen/daten.mjs", "server/lib/plan-veroeffentlichen.mjs",
-      "server/lib/sicherungen.mjs"]);
+    /* P18-7: plan-entwurf.mjs (dunkle Route und PUT-Sperre, beide nur mit der Konstante). */
+    expect(leser.map((p) => path.relative(WURZEL, p)).sort()).toEqual(["server/funktionen/daten.mjs", "server/lib/plan-entwurf.mjs",
+      "server/lib/plan-veroeffentlichen.mjs", "server/lib/sicherungen.mjs"]);
   });
 });
 
