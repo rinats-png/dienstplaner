@@ -22,8 +22,18 @@ Ablauf (nur über die HTTP-Schnittstelle, Origin = Basisadresse):
 Ausgabe: nur Zeilen „JA …“ / „NEIN …“ und am Ende „GESAMT JA|NEIN“ (Exit 0|1). Nie Passwort, Token, Code, Geheimnis.
 Das IMAP-Passwort wird NUR zur Laufzeit aus der .env gelesen (CENTRIC_SMTP_PASSWORT), nie ausgegeben.
 
+Schutz vor der Produktion (Review W14 M-1, 2026-12-03) — „nur localhost“ reicht nicht, die Produktion ist auf dem VPS
+auch unter 127.0.0.1 erreichbar:
+  - Der Probecontainer muss CENTRIC_PROBECONTAINER=ja gesetzt haben; der Server meldet das in /gesund
+    ("probecontainer": true). Ohne diese Meldung bricht die Probe ab, bevor sie irgendetwas anlegt.
+  - Der bekannte Produktionsport (3000) und Adressen ohne Port werden verweigert.
+  - Es gibt keine Vorgabe für --env; die Produktions-.env (/opt/apps/centric-dienstplanung/.env) wird verweigert.
+    Für IMAP eine eigene .env des Probecontainers angeben (nur CENTRIC_SMTP_BENUTZER/CENTRIC_SMTP_PASSWORT nötig).
+  Hinweis (L-1): Die Probe meldet sich mit dem Passwort des Postfachs info@ am IMAP-Server an — dasselbe Passwort, mit
+  dem die Produktion Mail versendet (BETRIEBSHANDBUCH, Abschnitt Mailprobe).
+
 Aufruf auf dem VPS:
-  python3 werkzeug/mailprobe-funktionen.py --basis http://127.0.0.1:3999 --env /opt/apps/centric-dienstplanung/.env
+  python3 werkzeug/mailprobe-funktionen.py --basis http://127.0.0.1:3999 --env /pfad/zur/probe.env
 Lokaler Trockenlauf (keine echte Mail; Mails liegen als .eml in einem Verzeichnis, z. B. von einem lokalen
 SMTP-Empfänger):
   python3 werkzeug/mailprobe-funktionen.py --basis http://127.0.0.1:PORT --postfach /pfad/zum/verzeichnis
@@ -247,6 +257,49 @@ def warte_auf(postfach, gesehen, passt, frist):
     return None
 
 
+# ----------------------------------------------------------------- Schutz vor der Produktion (W14 M-1)
+
+PRODUKTIONSPORTS = {3000}
+PRODUKTIONS_ENV = "/opt/apps/centric-dienstplanung/.env"
+
+
+def basis_pruefen(basis):
+    """Grund der Ablehnung oder None. Nur 127.0.0.1/localhost mit ausdrücklichem Port, nie der Produktionsport."""
+    m = re.match(r"^http://(127\.0\.0\.1|localhost):(\d+)/?$", basis or "")
+    if not m:
+        return "Basisadresse ist lokal mit Port (nur http://127.0.0.1:PORT oder http://localhost:PORT)"
+    if int(m.group(2)) in PRODUKTIONSPORTS:
+        return "Basisadresse ist nicht der Produktionsport (%s)" % ", ".join(str(p) for p in sorted(PRODUKTIONSPORTS))
+    return None
+
+
+def env_pruefen(pfad, postfach):
+    """Grund der Ablehnung oder None. Ohne Trockenlauf ist --env Pflicht und nie die Produktions-.env."""
+    if postfach:
+        return None
+    if not pfad:
+        return "--env angegeben (eigene .env des Probecontainers; keine Vorgabe)"
+    if os.path.realpath(pfad) == os.path.realpath(PRODUKTIONS_ENV):
+        return "--env ist nicht die Produktions-.env (%s)" % PRODUKTIONS_ENV
+    return None
+
+
+def gesund(basis):
+    """(HTTP-Status, probecontainer) von /gesund. probecontainer nur bei ausdrücklichem true."""
+    try:
+        r = urllib.request.urlopen(basis.rstrip("/") + "/gesund", timeout=10)
+        status, roh = r.status, r.read()
+    except urllib.error.HTTPError as e:
+        status, roh = e.code, b""
+    except Exception:
+        return 0, False
+    try:
+        d = json.loads(roh.decode("utf-8")) if roh else {}
+    except ValueError:
+        d = {}
+    return status, isinstance(d, dict) and d.get("probecontainer") is True
+
+
 # ----------------------------------------------------------------- Probe
 
 def probe(a):
@@ -258,11 +311,10 @@ def probe(a):
     an_uns = lambda m: EMPFAENGER in m["an"].lower()
     geheim = []  # Werte, die in keiner Ausgabe und in keiner Benachrichtigungsmail stehen dürfen
 
-    try:
-        g = urllib.request.urlopen(a.basis.rstrip("/") + "/gesund", timeout=10).status
-    except Exception:
-        g = 0
+    g, probecontainer = gesund(a.basis)
     if not zeile(g == 200, "Server erreichbar (%s/gesund)" % a.basis.rstrip("/")):
+        return
+    if not zeile(probecontainer, "Server ist ein Probecontainer (/gesund meldet probecontainer; CENTRIC_PROBECONTAINER=ja)"):
         return
 
     # Postfach öffnen (vor der ersten Mail, damit nur Neues zählt)
@@ -409,13 +461,15 @@ def probe(a):
 def main():
     ap = argparse.ArgumentParser(description="Mailprobe Mailbestätigung und Benachrichtigung (nur Probecontainer).")
     ap.add_argument("--basis", default="http://127.0.0.1:3999")
-    ap.add_argument("--env", default="/opt/apps/centric-dienstplanung/.env")
+    ap.add_argument("--env", help="eigene .env des Probecontainers mit CENTRIC_SMTP_* (Pflicht ohne --postfach; nie die Produktions-.env)")
     ap.add_argument("--postfach", help="Trockenlauf: Verzeichnis mit .eml-Dateien statt IMAP")
     ap.add_argument("--frist", type=int, default=180, help="Sekunden je Mail")
     a = ap.parse_args()
-    if not re.match(r"^http://(127\.0\.0\.1|localhost)(:\d+)?/?$", a.basis):
-        print("NEIN Basisadresse ist lokal (nur 127.0.0.1/localhost: Probecontainer, nie die Produktion)")
-        sys.exit(1)
+    for grund in (basis_pruefen(a.basis), env_pruefen(a.env, a.postfach)):
+        if grund:
+            print("NEIN " + grund)
+            print("GESAMT NEIN")
+            sys.exit(1)
     try:
         probe(a)
     except Exception as e:

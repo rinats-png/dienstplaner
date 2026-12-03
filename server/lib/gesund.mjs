@@ -329,12 +329,15 @@ export function zustandVergessen() { letzte = null; }
     Antwort darauf. */
 const STOERT_DIENST = ["sperre", "ablage"];
 
-/** Was nach außen geht: nur die Stufe. HTTP 503 nur bei kritischer Sperre oder Ablage. */
-export function oeffentlich(ergebnis) {
+/** Was nach außen geht: nur die Stufe. HTTP 503 nur bei kritischer Sperre oder Ablage.
+ *  Probecontainer (Review W14 M-1, werkzeug/mailprobe-funktionen.py): nur mit CENTRIC_PROBECONTAINER=ja zusätzlich
+ *  `probecontainer: true` — die Mailprobe läuft nur gegen einen Server, der das meldet, nie gegen die Produktion. */
+export function oeffentlich(ergebnis, env = process.env) {
   const p = ergebnis.pruefungen || {};
+  const probe = env && env.CENTRIC_PROBECONTAINER === "ja" ? { probecontainer: true } : {};
   const dienstKritisch = STOERT_DIENST.some((n) => p[n] && p[n].stufe === "kritisch");
-  if (dienstKritisch) return { status: 503, inhalt: { status: "kritisch" } };
-  return { status: 200, inhalt: { status: ergebnis.stufe === "ok" ? "ok" : "warnung" } };
+  if (dienstKritisch) return { status: 503, inhalt: { status: "kritisch", ...probe } };
+  return { status: 200, inhalt: { status: ergebnis.stufe === "ok" ? "ok" : "warnung", ...probe } };
 }
 
 /** Darf diese Anfrage die Einzelheiten sehen? Nur direkt von der eigenen Maschine. */

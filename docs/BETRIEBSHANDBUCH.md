@@ -122,10 +122,19 @@ steht in [.env.example](../.env.example). Werte mit Geheimnischarakter stehen ni
 | `CENTRIC_TESTRAUM_MAIL` | `ja`: Mail auch aus Test- und Demoräumen (Raum `t-…`/`demo-…` oder selbst angelegter Betrieb) — nur mit Freigabe des Betreibers; sonst gehen von dort keine Mails hinaus (Grund „testraum“), Push bleibt (SI-P3) | aus | ja (auskommentiert) |
 | `CENTRIC_TESTRAUM_MAIL_TAG_MAX` | bei Freigabe: höchstens so viele Mails je Test-/Demoraum und Tag (1–1000; darüber „testraum-grenze“) | 20 | ja (auskommentiert) |
 | `CENTRIC_TESTRAUM_MAIL_GESAMT_MAX` | bei Freigabe: höchstens so viele Mails je Tag über alle Test-/Demoräume zusammen (1–100000) | 200 | ja (auskommentiert) |
+| `CENTRIC_PROBECONTAINER` | `ja`: `/gesund` meldet zusätzlich `"probecontainer": true`. Nur im isolierten Probecontainer der Mailprobe setzen, **nie in der Produktion** — die Probe läuft nur gegen einen Server, der das meldet | aus | nein |
 | `CENTRIC_ZUSTELL_TAKT` | `aus` stellt den Takt der Zustell-Warteschlange ab (nur Wartung) | an | ja (auskommentiert) |
 | `CENTRIC_GESUND_ZUSTELLUNG_WARNUNG` | Warnung, wenn so viele Zustellungen je Kanal in einer Stunde endgültig fehlschlagen und mehr als gelingen | 3 | ja (auskommentiert) |
 
 Einrichtung Schritt für Schritt (DNS, Anbieter, VAPID, Zustelltest, Fehlersuche): [MAIL-PUSH-EINRICHTUNG.md](MAIL-PUSH-EINRICHTUNG.md).
+
+**Mailprobe** (`werkzeug/mailprobe-funktionen.py`, Ende-zu-Ende-Probe von Registrierung, Mailbestätigung und Benachrichtigung):
+nur gegen einen frisch angelegten, isolierten Probecontainer mit `CENTRIC_PROBECONTAINER=ja` (die Probe prüft das über
+`/gesund` und bricht sonst ab), nie gegen den Produktionsport 3000, nie mit der Produktions-`.env` (`--env` ist Pflicht und
+darf nicht `/opt/apps/centric-dienstplanung/.env` sein). **Achtung:** Die Probe meldet sich per IMAP am Postfach
+`info@centric-dienstplanung.de` an — mit demselben Passwort (`CENTRIC_SMTP_PASSWORT`), mit dem die Produktion Mail versendet.
+Das Passwort wird nur zur Laufzeit gelesen und nie ausgegeben; die `.env` des Probecontainers ist deshalb wie die der
+Produktion zu schützen (Rechte 600, nach der Probe löschen). Ein Wechsel des Passworts betrifft Produktion und Probe.
 | `REDIS_REST_URL`, `REDIS_REST_TOKEN` | atomare Bremse über Instanzen | aus (Ablage + Prozess) | ja |
 
 ### Überwachung (WP-05, [BETRIEB-UEBERWACHUNG.md](BETRIEB-UEBERWACHUNG.md))
