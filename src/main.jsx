@@ -12,7 +12,7 @@ import Ringregler from "./ringregler.jsx";
 import { Icon } from "./gestalt/icons.jsx";
 import { STUFEN, paketeAngebot, buchbareAuswahl, preisFuer, passendeStufe, branchenpaketeHinweis, leistungenAnzeige } from "./stufen.js";
 import { STANDORT_BAENDER } from "./standorte.js";
-import { ZweifaktorFeld, ZugangZweifaktor } from "./betreiber-2fa.jsx";
+import { ZweifaktorFeld, ZugangZweifaktor, anmeldeFaktorLage } from "./betreiber-2fa.jsx";
 import { CODEFELD } from "./lib/eingabefelder.js";
 import { useVerlustSperre } from "./verlustweg.jsx";
 import { halter as verlustHalter } from "./lib/verlustweg-halter.js";
@@ -689,8 +689,12 @@ function Einstieg() {
     setLaeuft(true); setFehler(null);
     versprechen
       .then((d) => { verlustHalter.leeren(); setBegruessung(d); setTimeout(() => setAn(true), 800); })
-      .catch((e) => { setFehler(e.message); setLaeuft(false);
-        if (e && e.zweifaktor) { setZfNoetig(true); setZfCode(""); } });
+      .catch((e) => {
+        /* W3: Pflicht ohne eingerichteten Faktor — Einrichtung aufklappen statt eines Codefelds ohne Code (anmeldeFaktorLage). */
+        const lage = anmeldeFaktorLage(e);
+        setFehler(lage.text); setLaeuft(false);
+        if (lage.codeFeld) { setZfNoetig(true); setZfCode(""); }
+        if (lage.einrichtungOffen) setZfVerwalten(true); });
   };
   const senden = () => { if (code.trim() && !laeuft)
     oeffne(SP.anmelden(code.trim().toUpperCase(), merken, zfNoetig ? zfCode.trim() : undefined)); };

@@ -50,6 +50,29 @@ async function betreiberRufen(aktion, zugangscode, code) {
       ...(code ? { zweifaktor: code } : {}) }) }));
 }
 
+/**
+ * Was die Anmeldemaske nach einer Absage mit zweitem Faktor zeigt (W3, 2026-12-03). `zweifaktor: "einrichten"` heißt: Pflicht, aber
+ * noch nicht eingerichtet — dann gibt es keinen Code aus der App; die Einrichtung wird aufgeklappt und der Text erklärt die Schritte
+ * (der Servertext nennt Parameter der Schnittstelle). Jede andere Angabe (erforderlich, falsch, wiederholt …): Codefeld wie bisher.
+ * @param {any} fehler  der Fehler aus SP.anmelden (message, zweifaktor)
+ * @returns {{ codeFeld: boolean, einrichtungOffen: boolean, text: string }}
+ */
+export function anmeldeFaktorLage(fehler) {
+  const text = fehler && typeof fehler.message === "string" ? fehler.message : "";
+  if (!fehler || !fehler.zweifaktor) return { codeFeld: false, einrichtungOffen: false, text };
+  if (fehler.zweifaktor === "einrichten")
+    return { codeFeld: false, einrichtungOffen: true, text: "Für diesen Zugang ist ein zweiter Faktor Pflicht und noch nicht eingerichtet. "
+      + "Unten einrichten: Code eingeben, „Stand abfragen“, „Einrichten“, das Geheimnis in die Authenticator-App übernehmen und mit dem "
+      + "ersten Code bestätigen. Danach hier mit dem nächsten Code aus der App anmelden." };
+  return { codeFeld: true, einrichtungOffen: false, text };
+}
+
+/** Stand nach „Mit Code bestätigen“: aktiv, und die eben ausgegebenen Wiederherstellungscodes zählen (vorher stand „0 übrig“). */
+export function standNachBestaetigung(stand, antwort) {
+  const codes = antwort && Array.isArray(antwort.wiederherstellung) ? antwort.wiederherstellung.length : 0;
+  return { ...(stand || {}), aktiv: true, ausstehend: false, wiederherstellungUebrig: codes };
+}
+
 function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText, erneuern = false }) {
   const [ausweis, setAusweis] = useState("");
   const [code, setCode] = useState("");
@@ -71,7 +94,7 @@ function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText, erneuern 
   const beginnen = schritt("beginnen", (a) => { setEinrichtung({ geheimnis: a.geheimnis, otpauth: a.otpauth }); setWiederherstellung(null); });
   const bestaetigen = schritt("bestaetigen", (a) => {
     setEinrichtung(null); setWiederherstellung(a.wiederherstellung || []);
-    setStand((s) => ({ ...(s || {}), aktiv: true, ausstehend: false }));
+    setStand((s) => standNachBestaetigung(s, a));
   });
   const neueCodes = schritt("wiederherstellung-neu", (a) => {
     setWiederherstellung(a.wiederherstellung || []); setMeldung("Neue Wiederherstellungscodes erzeugt; die alten gelten nicht mehr.");
