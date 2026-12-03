@@ -424,6 +424,10 @@ export const GRENZEN = {
      Sperre verdoppelt sich wie beim Anmelden. */
   registrierung: { versuche: 5, fenster: 3600, sperre: 3600, steigend: true, max: 86400,
     failClosed: true },
+  /* E-10 Kontaktformular der Website (server/funktionen/kontakt.mjs): Jede Anfrage ist eine Mail an das Postfach
+     des Betreibers. Fünf je Stunde und Herkunft reichen für Korrekturen; die Sperre verdoppelt sich. Fail closed:
+     Ein Plattenfehler am Sperreintrag lässt niemanden ungezählt Post verschicken. Gesamtgrenze in WEITERE. */
+  kontakt: { versuche: 5, fenster: 3600, sperre: 3600, steigend: true, max: 86400, failClosed: true },
   /* Ein Bestätigungslink wird auch von Mailprogrammen vorab geladen und von
      Menschen mehrfach angeklickt. Deshalb großzügiger: Das Raten eines
      256-Bit-Tokens verhindert seine Länge, nicht diese Bremse. Sie hält nur
@@ -530,6 +534,8 @@ export const WEITERE = {
      Adresse, nie die Adresse selbst. */
   registrierung: { ziel: { versuche: 5, fenster: 3600 },
     gesamt: { versuche: 60, fenster: 3600 } },
+  /* E-10: Ein verteilter Ansturm auf das Kontaktformular füllt höchstens 60 Mails je Stunde ins Postfach. */
+  kontakt: { gesamt: { versuche: 60, fenster: 3600 } },
   /* Passwort vergessen: dieselbe Adresse aus vielen Herkünften ist ein Angriff auf ein Postfach (3 Mails je Stunde
      und Adresse); die Gesamtgrenze deckelt den verteilten Versuch. */
   "passwort-vergessen": { ziel: { versuche: 3, fenster: 3600 }, gesamt: { versuche: 60, fenster: 3600 } },
@@ -1292,7 +1298,7 @@ export async function spurLesen(tage) {
   for (let i = 0; i < (tage || 7); i++) {
     const d = new Date(heute.getTime() - i * 86400000).toISOString().slice(0, 10);
     for (const art of ["anmelden", "demo", "einrichten", "schreiben", "zustellen", "sicherung",
-      "zugaenge", "starten", "fehler", "registrierung", "verifizieren"]) {
+      "zugaenge", "starten", "fehler", "registrierung", "verifizieren", "kontakt"]) {
       try {
         /* Altbestand: ein Array je Tag und Art. */
         const z = await spur().get(`${d}/${art}`, { type: "json" });

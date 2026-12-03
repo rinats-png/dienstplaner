@@ -99,6 +99,9 @@ export const INVENTAR = {
   "/api/registrierung": ["registrierung-http.test.js", "si-p5-sonden.test.js"],
   "/api/registrierung/verifizieren": ["registrierung-http.test.js", "si-p5-sonden.test.js"],
   "/api/registrierung/passwort": ["passwort-http.test.js", "si-p5-sonden.test.js"],
+  /* E-10 Kontaktformular der Website (öffentlich, Schalter CENTRIC_KONTAKTFORMULAR, Vorgabe aus). */
+  "/api/kontakt": ["kontakt-formular.test.js"],
+  "/api/kontakt/marke": ["kontakt-formular.test.js"],
   "/einrichten": ["server.test.js"],
   "/einrichten/verwalter": ["zweifaktor.test.js"],
   "/einrichten/umgebung": ["zweifaktor.test.js"],

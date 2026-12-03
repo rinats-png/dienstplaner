@@ -1,0 +1,241 @@
+/* ==========================================================================
+   E-10 KONTAKTFORMULAR DER WEBSITE — Serverweg POST /api/kontakt
+
+   Betreiberentscheidung E-10 (docs/acc45/ENTSCHEIDUNG-BETREIBER-2026-12-03.md): Kontaktanfrage und Anfrage einer
+   Produktvorführung, Prüfung im Client und am Server, Missbrauchsschutz ohne Drittdienst (Honigtopf, Zeitmarke,
+   Bremse), datensparsam (nichts gespeichert außer einer Protokollzeile ohne Inhalt), Zustellung über den
+   vorhandenen Mailweg (server/lib/post.mjs) an das Postfach aus CENTRIC_KONTAKT_POSTFACH.
+
+   Keine echte Mail: Der Handler bekommt einen Prüfversand (kontaktHandler({ senden })), der nur mitschreibt;
+   ohne Mailkonfiguration liefe der vorhandene Weg ohnehin trocken. Alle Adressen sind synthetisch (example.org).
+   ========================================================================== */
+
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+let wurzel, getStore, K, handler;
+const gesendet = [];
+let versandErgebnis = { ok: true, id: "pruef-1" };
+
+const WEBSITE = "https://centric-dienstplanung.de";
+const POSTFACH = "anfragen@example.org";
+
+beforeAll(async () => {
+  wurzel = await mkdtemp(path.join(tmpdir(), "centric-kontakt-"));
+  process.env.CENTRIC_DATEN = wurzel;
+  process.env.CENTRIC_ABLAGE = "dateien";
+  process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+  delete process.env.RESEND_API_KEY;
+  delete process.env.CENTRIC_MAIL_WEG;
+  delete process.env.CENTRIC_KONTAKT_HERKUNFT;
+  process.env.CENTRIC_KONTAKTFORMULAR = "true";
+  process.env.CENTRIC_KONTAKT_POSTFACH = POSTFACH;
+  ({ getStore } = await import("../server/lib/ablage.mjs"));
+  K = await import("../server/lib/kontakt.mjs");
+  const F = await import("../server/funktionen/kontakt.mjs");
+  handler = F.kontaktHandler({ senden: async (an, betreff, text) => { gesendet.push({ an, betreff, text }); return versandErgebnis; } });
+});
+
+afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
+
+beforeEach(async () => {
+  gesendet.length = 0;
+  versandErgebnis = { ok: true, id: "pruef-1" };
+  process.env.CENTRIC_KONTAKTFORMULAR = "true";
+  process.env.CENTRIC_KONTAKT_POSTFACH = POSTFACH;
+  delete process.env.CENTRIC_KONTAKT_HERKUNFT;
+  const s = getStore({ name: "centric-takt", consistency: "strong" });
+  const { blobs } = await s.list({});
+  for (const b of blobs) await s.delete(b.key).catch(() => {});
+});
+
+let zaehler = 0;
+const eigeneHerkunft = () => `10.7.${Math.floor(++zaehler / 250) + 1}.${(zaehler % 250) + 1}`;
+
+/** Eine Zeitmarke, wie GET /api/kontakt/marke sie ausgibt, aber `vorMs` alt. */
+const marke = (vorMs = 10_000) => K.markeAusstellen(Date.now() - vorMs);
+
+const KONTAKT = { anliegen: "kontakt", name: "Rina Probe", mail: "rina@example.org",
+  nachricht: "Wir planen 40 Personen im Wechseldienst und hätten Fragen.", einwilligung: true };
+const VORFUEHRUNG = { anliegen: "vorfuehrung", name: "Rina Probe", betrieb: "Wachdienst Probe", mail: "rina@example.org",
+  tel: "+49 170 0000000", branche: "Sicherheitsdienst", standorte: 3, termin: "Dienstags vormittags", einwilligung: true };
+
+async function anfrage(rumpf, { methode = "POST", pfad = "/api/kontakt", origin = WEBSITE, herkunft = null, roh = null } = {}) {
+  const kopf = { "content-type": "application/json", "x-forwarded-for": herkunft || eigeneHerkunft() };
+  if (origin) kopf.origin = origin;
+  const req = new Request(`http://127.0.0.1:3000${pfad}`, { method: methode, headers: kopf,
+    ...(methode === "GET" || methode === "OPTIONS" ? {} : { body: roh !== null ? roh : JSON.stringify(rumpf) }) });
+  const a = await handler(req);
+  let daten = null;
+  try { daten = await a.clone().json(); } catch { /* 204 */ }
+  return { a, status: a.status, daten };
+}
+
+const senden = (felder, o) => anfrage({ ...felder, marke: marke(), website: "" }, o);
+
+describe("E-10 Kontakt: Schalter, Herkunft, CORS", () => {
+  it("Schalter aus (Vorgabe): 404 auf allen Wegen, keine Mail", async () => {
+    for (const w of [undefined, "1", "TRUE", "yes", ""]) {
+      if (w === undefined) delete process.env.CENTRIC_KONTAKTFORMULAR; else process.env.CENTRIC_KONTAKTFORMULAR = w;
+      expect((await senden(KONTAKT)).status, String(w)).toBe(404);
+      expect((await anfrage(null, { methode: "GET", pfad: "/api/kontakt/marke" })).status).toBe(404);
+    }
+    expect(gesendet).toHaveLength(0);
+  });
+
+  it("ohne Postfach in der Umgebung: 503, keine Mail", async () => {
+    delete process.env.CENTRIC_KONTAKT_POSTFACH;
+    const r = await senden(KONTAKT);
+    expect(r.status).toBe(503);
+    expect(r.daten.hinweis).toMatch(/derzeit nicht/);
+    expect(gesendet).toHaveLength(0);
+  });
+
+  it("fremde oder fehlende Herkunft: 403, kein CORS-Kopf", async () => {
+    for (const origin of ["https://boese.example", "https://centric-dienstplanung.de.boese.example", "null", null]) {
+      const r = await senden(KONTAKT, { origin });
+      expect(r.status, String(origin)).toBe(403);
+      expect(r.a.headers.get("access-control-allow-origin")).toBeNull();
+    }
+    expect(gesendet).toHaveLength(0);
+  });
+
+  it("Website-Herkunft: CORS genau für diese Herkunft, Vorabanfrage 204 ohne Cookies", async () => {
+    const r = await senden(KONTAKT);
+    expect(r.status).toBe(200);
+    expect(r.a.headers.get("access-control-allow-origin")).toBe(WEBSITE);
+    expect(r.a.headers.get("vary")).toMatch(/Origin/);
+    expect(r.a.headers.get("access-control-allow-credentials")).toBeNull();
+    const v = await anfrage(null, { methode: "OPTIONS" });
+    expect(v.status).toBe(204);
+    expect(v.a.headers.get("access-control-allow-origin")).toBe(WEBSITE);
+    expect(v.a.headers.get("access-control-allow-methods")).toBe("GET, POST");
+    expect(v.a.headers.get("access-control-allow-headers")).toBe("content-type");
+    const f = await anfrage(null, { methode: "OPTIONS", origin: "https://boese.example" });
+    expect(f.a.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  it("CENTRIC_KONTAKT_HERKUNFT ersetzt die Vorgabe (kommagetrennt, ohne Schrägstrich am Ende)", async () => {
+    process.env.CENTRIC_KONTAKT_HERKUNFT = "https://staging.example.org/, https://www.example.org";
+    expect((await senden(KONTAKT, { origin: "https://staging.example.org" })).status).toBe(200);
+    expect((await senden(KONTAKT)).status).toBe(403);
+  });
+
+  it("nur GET /api/kontakt/marke und POST /api/kontakt", async () => {
+    expect((await anfrage(null, { methode: "GET" })).status).toBe(405);
+    expect((await anfrage(KONTAKT, { pfad: "/api/kontakt/marke" })).status).toBe(405);
+    expect((await anfrage(KONTAKT, { pfad: "/api/kontakt/anders" })).status).toBe(404);
+  });
+});
+
+describe("E-10 Kontakt: Prüfung der Eingaben", () => {
+  it("Kontaktanfrage und Vorführung gehen an das Postfach, Antwort ohne Inhalt", async () => {
+    const r1 = await senden(KONTAKT);
+    expect(r1.status).toBe(200);
+    expect(r1.daten).toEqual({ ok: true, hinweis: K.HINWEIS_ERFOLG });
+    const r2 = await senden(VORFUEHRUNG);
+    expect(r2.status).toBe(200);
+    expect(gesendet.map((g) => g.an)).toEqual([POSTFACH, POSTFACH]);
+    expect(gesendet[0].betreff).toBe("Website: Kontaktanfrage von Rina Probe");
+    expect(gesendet[1].betreff).toBe("Website: Produktvorführung für Wachdienst Probe");
+    expect(gesendet[1].text).toContain("Telefon: +49 170 0000000");
+    expect(gesendet[1].text).toContain("Standorte: 3");
+    expect(gesendet[1].text).toContain("Terminwunsch: Dienstags vormittags");
+    expect(gesendet[0].text).toContain("Antwort an: rina@example.org");
+  });
+
+  it("fehlende oder falsche Felder: 400 mit Feldhinweisen, keine Mail", async () => {
+    const r = await senden({ anliegen: "kontakt", name: "R", mail: "kein-at", nachricht: "kurz", einwilligung: false });
+    expect(r.status).toBe(400);
+    expect(Object.keys(r.daten.felder).sort()).toEqual(["einwilligung", "mail", "nachricht", "name"]);
+    for (const t of Object.values(r.daten.felder)) expect(typeof t).toBe("string");
+    const v = await senden({ ...VORFUEHRUNG, betrieb: "", standorte: 0 });
+    expect(Object.keys(v.daten.felder).sort()).toEqual(["betrieb", "standorte"]);
+    const a = await senden({ ...KONTAKT, anliegen: "werbung" });
+    expect(Object.keys(a.daten.felder)).toEqual(["anliegen"]);
+    expect(gesendet).toHaveLength(0);
+  });
+
+  it("Zeilenumbrüche und Steuerzeichen im Betreff sind unmöglich; Längen gedeckelt", async () => {
+    expect(K.pruefen({ ...KONTAKT, name: "Rina\r\nBcc: x@example.org" }).felder.name).toBeTruthy();
+    expect(K.pruefen({ ...KONTAKT, nachricht: "x".repeat(K.GRENZEN.nachricht + 1) }).felder.nachricht).toBeTruthy();
+    expect(K.pruefen({ ...KONTAKT, tel: "<script>" }).felder.tel).toBeTruthy();
+    expect(K.pruefen({ ...VORFUEHRUNG, branche: "Erfunden" }).felder.branche).toBeTruthy();
+    expect(K.pruefen({ ...KONTAKT, name: 42 }).felder.name).toBeTruthy();
+  });
+
+  it("kaputter oder zu großer Rumpf: 400/413", async () => {
+    expect((await anfrage(null, { roh: "{kaputt" })).status).toBe(400);
+    expect((await anfrage(null, { roh: "[]" })).status).toBe(400);
+    expect((await anfrage(null, { roh: JSON.stringify({ ...KONTAKT, nachricht: "x".repeat(20_000) }) })).status).toBe(413);
+  });
+});
+
+describe("E-10 Kontakt: Missbrauchsschutz ohne Drittdienst", () => {
+  it("Honigtopf gefüllt: dieselbe Erfolgsantwort, aber keine Mail", async () => {
+    const r = await anfrage({ ...KONTAKT, marke: marke(), website: "https://spam.example" });
+    expect(r.status).toBe(200);
+    expect(r.daten).toEqual({ ok: true, hinweis: K.HINWEIS_ERFOLG });
+    expect(gesendet).toHaveLength(0);
+  });
+
+  it("Zeitmarke: zu schnell, zu alt, gefälscht oder fehlend → still verworfen", async () => {
+    for (const m of [marke(500), marke(K.MARKE_HOECHST_MS + 60_000), "123.abc", `${Date.now() - 10_000}.${"0".repeat(64)}`, undefined]) {
+      const r = await anfrage({ ...KONTAKT, marke: m, website: "" });
+      expect(r.status, String(m)).toBe(200);
+      expect(r.daten.ok).toBe(true);
+    }
+    expect(gesendet).toHaveLength(0);
+  });
+
+  it("GET /api/kontakt/marke gibt eine prüfbare Marke aus, die erst nach der Mindestzeit gilt", async () => {
+    const r = await anfrage(null, { methode: "GET", pfad: "/api/kontakt/marke" });
+    expect(r.status).toBe(200);
+    expect(r.a.headers.get("cache-control")).toBe("no-store");
+    expect(K.markePruefen(r.daten.marke, Date.now())).toBe("zu-schnell");
+    expect(K.markePruefen(r.daten.marke, Date.now() + K.MARKE_MINDEST_MS + 10)).toBe("gut");
+  });
+
+  it("Bremse je Herkunft: nach der Grenze 429 mit CORS-Kopf, keine weitere Mail", async () => {
+    const herkunft = "10.9.9.9";
+    const grenze = (await import("../server/lib/schutz.mjs")).GRENZEN.kontakt.versuche;
+    for (let i = 0; i < grenze; i++) expect((await senden(KONTAKT, { herkunft })).status).toBe(200);
+    const r = await senden(KONTAKT, { herkunft });
+    expect(r.status).toBe(429);
+    expect(r.a.headers.get("access-control-allow-origin")).toBe(WEBSITE);
+    expect(r.a.headers.get("retry-after")).toMatch(/^\d+$/);
+    expect(gesendet).toHaveLength(grenze);
+  });
+
+  it("Versandfehler: 502 mit verständlichem Hinweis und Ausweichweg", async () => {
+    versandErgebnis = { ok: false, klasse: "temporaer", fehler: "x" };
+    const r = await senden(KONTAKT);
+    expect(r.status).toBe(502);
+    expect(r.daten.hinweis).toMatch(/nicht zugestellt/);
+  });
+});
+
+describe("E-10 Kontakt: Datensparsamkeit", () => {
+  it("nichts mit Inhalt auf der Platte: nur Protokollzeilen ohne Name, Adresse, Text", async () => {
+    await senden({ ...VORFUEHRUNG, name: "Unverwechselbar Namensprobe", mail: "spurprobe@example.org", termin: "Spurtext-Termin" });
+    const dateien = [];
+    const gehe = async (d) => { for (const e of await readdir(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name); if (e.isDirectory()) await gehe(p); else dateien.push(p); } };
+    await gehe(wurzel);
+    let protokoll = 0;
+    for (const p of dateien) {
+      const t = await readFile(p, "utf8").catch(() => "");
+      expect(t, p).not.toMatch(/Unverwechselbar|spurprobe|Spurtext|Wachdienst Probe|170 0000000/);
+      if (t.includes('"art":"kontakt"') && t.includes('"ausgang":"zugestellt"')) protokoll++;
+    }
+    expect(protokoll).toBeGreaterThanOrEqual(1);
+  });
+
+  it("der Mailtext nennt Herkunft und Löschregel, aber keine Kennung der Herkunft", async () => {
+    await senden(KONTAKT);
+    expect(gesendet[0].text).toMatch(/Kontaktformular der Website/);
+    expect(gesendet[0].text).not.toMatch(/10\.7\./);
+  });
+});
