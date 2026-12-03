@@ -204,7 +204,11 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   - PUT-Sperre (`direkteAenderungGesperrt`): im aktivierten Betrieb jede Änderung an `abweichungen` in einem Monat mit
     Version → 409 `entwurf-noetig`, nichts geschrieben; vor der Fachprüfung, auf dem gespeicherten Betrieb. Gilt für alle
     Tage des Monats (auch vergangene) bis P18-8 den Sofortweg bringt. Andere Serverwege, die `abweichungen` ändern
-    (Tausch, Krankmeldung, Planer-Übernahme), sind nicht gesperrt: P18-8.
+    (Tausch, Krankmeldung, Planer-Übernahme), sind nicht gesperrt: P18-8. Als Zwischenstand vom Koordinator bestätigt
+    (2026-12-03), ebenso der Verfall ohne eigenen Lauf und das Neusetzen mit nachgeführter `basis`.
+  - **Harte Einschaltbedingung (Koordinator 2026-12-03):** Vor dem Einschalten muss P18-8 den Sofortweg bringen und klären,
+    wie Korrekturen an vergangenen und heutigen Tagen laufen (Ist-Erfassung, nachträgliche Korrektur), und ebenso Tausch,
+    Krankmeldung und Planer-Übernahme in Monaten mit Version. Bis dahin sperrt die PUT-Sperre alle Tage des Monats.
   - Tests `pruefungen/entwuerfe-p18-7-entwurf-schreiben.test.js`; Mutationen (beide Pflicht, dazu I-1, I-3, Hinweis statt
     Sperre, Einheitsgrenze, Client-Felder, erwarteter Stand, Tag heute, abgeschlossener Monat) rot.
 
