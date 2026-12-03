@@ -22,7 +22,7 @@ Grundlage: [BEREITSTELLUNG.md 5.4](../BEREITSTELLUNG.md) (Werkzeug `ablage-siche
 | 2a | `plausibilitaet`: Abbruch bei 0 Dateien, leerem Store `centric`, Rückgang der Dateizahl gegenüber dem letzten Erfolg um mehr als `SCHWUND_GRENZE_PROZENT` (20 %), oder wenn das Werkzeug keinen Pfeffer sah | 〃 |
 | 3 | `pruefen`: `ablage-sicherung pruefen` | 〃 |
 | 4 | `restic-backup`: Tags `centric`, `datum=JJJJ-MM-TT`, `bild=sha256:…` | 〃 |
-| 5 | `restic-forget`: `--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune` (Host-Kennung `centric`, Tag `centric`, gruppiert nur nach Host) | 〃 |
+| 5 | `restic-forget`: `--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune` (Host-Kennung `centric`, Tag `centric`, gruppiert nur nach Host); mit `RESTIC_AUFBEWAHRUNG=hoechstalter` stattdessen `--keep-within-daily 14d --keep-within-weekly 60d` (S-2, 2.11) | 〃 |
 | 6 | `restic-check`: `--read-data-subset 5%` | 〃 |
 | 6a | `lokal-verschluesseln` (nur `LOKAL_VERSCHLUESSELN=ja`, S-6): die neue lokale Kopie mit `kopien-verschluesseln.sh` zu `centric-sicherung-<UTC>.tar.gpg` verschlüsseln; ihr Klartext fällt erst nach bestandener Gegenprobe | 〃 (Klartext bleibt dann liegen) |
 | 7 | `lokal-ausduennen`: lokale Kopien bis auf `LOKAL_BEHALTEN` (2) löschen — Klartext-Verzeichnisse und `.tar.gpg` je für sich | 〃 |
@@ -148,29 +148,40 @@ nur als Datei, nie als Argument; eigenes kurzlebiges GNUPGHOME, kein Zwischenspe
    keine Kopie mit ihm mehr existiert.
 3. Täglicher Lauf: in der Konfiguration `LOKAL_VERSCHLUESSELN=ja` (Vorgabe `nein`). Ab dann liegt jede neue lokale Kopie nur
    noch verschlüsselt; restic sichert vorher unverändert den Klartext-Pfad (die Probe hängt daran). Scheitert das
-   Verschlüsseln (Schritt 6a), bleibt die Sicherung außer Haus gültig: Warnung im Log und im Erfolgs-Ping, `status.json`
-   `"lokal":"fehler-verschluesselung"` (sonst `verschluesselt` bzw. `klartext`), der Klartext dieser Kopie bleibt, Schritt 7
-   dünnt trotzdem aus (Klartext-Verzeichnisse und `.tar.gpg` je auf `LOKAL_BEHALTEN`). Nach einer solchen Warnung den
-   Schlüssel prüfen (Modus 600, Länge) und die Klartextkopie nach dem nächsten guten Lauf von Hand entfernen.
-4. Rückwegkopien vor Deployments: der Rückwegsatz (`data`, `zustand`, `.env`, `compose.override.yml` falls vorhanden) bei
+   Verschlüsseln (Schritt 6a), bleibt die Sicherung außer Haus gültig (Exit 0, `letzte-erfolgreiche.json` wird
+   geschrieben), aber der Lauf meldet kein „ok“: `status.json` `"ergebnis":"warnung"`, `"lokal":"fehler-verschluesselung"`
+   (sonst `verschluesselt` bzw. `klartext`) und ein Ping an `<URL>/fail` mit „warnung“ im Text. Der Klartext dieser Kopie
+   bleibt, Schritt 7 dünnt trotzdem aus (Klartext-Verzeichnisse und `.tar.gpg` je auf `LOKAL_BEHALTEN`). Nach einer
+   solchen Warnung den Schlüssel prüfen (`kopien-verschluesseln.sh schluessel-pruefen --ziel ~/sicherung/lokal`) und die
+   Klartextkopie nach dem nächsten guten Lauf von Hand entfernen.
+4. Rückwegkopien vor Deployments: der Rückwegsatz (`data`, `zustand`, `.env`, compose.override.yml falls vorhanden) bei
    gestopptem Dienst mit `deploy/rueckweg-sichern.sh` statt `cp -a`:
 
        <deploy>/rueckweg-sichern.sh sichern            # gibt den Stempel aus, z. B. 20261203T140000Z
        # → data.vor-<ST>.tar.gpg, zustand.vor-<ST>.tar.gpg, .env.vor-<ST>.tar.gpg, compose.override.yml.vor-<ST>.tar.gpg
 
-   `<deploy>` ist das Verzeichnis mit den Deploy-Skripten. Das Werkzeug wird neben dem Skript unter
-   `sicherung/kopien-verschluesseln.sh` erwartet; liegt es woanders (z. B. `~/centric-sicherung/`), setzt man
-   `CENTRIC_KOPIEN_WERKZEUG` auf seinen Pfad (gilt auch für `deploy.sh`). Jeder Teil hat seine Gegenprobe; scheitert einer, entfernt der Lauf alle Teile dieses Stempels (Originale unberührt, nie
-   überschrieben). `deploy.sh` legt seine `.env.vor-deploy-<UTC>` verschlüsselt als `.tar.gpg` an, sobald
-   `CENTRIC_KOPIEN_SCHLUESSEL` gesetzt ist (leer: Klartext wie bisher).
-   **Rückweg** — entpacken in ein NEUES Verzeichnis, dann tauschen (Dienst gestoppt):
+   `<deploy>` ist das Verzeichnis mit den Deploy-Skripten. Das Werkzeug wird neben dem Skript unter `sicherung/`
+   erwartet (`deploy/sicherung/kopien-verschluesseln.sh`); liegt es woanders (z. B. `~/centric-sicherung/`), setzt man
+   `CENTRIC_KOPIEN_WERKZEUG` auf seinen Pfad (gilt auch für `deploy/deploy.sh`). Alle Teile entstehen zuerst in
+   `.unfertig-<ST>-…/` und bekommen erst nach dem letzten Teil ihre Namen, jeder mit Gegenprobe; scheitert einer oder kommt
+   ein Abbruchsignal, bleibt von diesem Lauf nichts (Originale unberührt, nie überschrieben, Stempel wieder frei).
+   `deploy/deploy.sh` legt seine `.env.vor-deploy-<UTC>` verschlüsselt als `.tar.gpg` an, sobald
+   `CENTRIC_KOPIEN_SCHLUESSEL` gesetzt ist (leer: Klartext wie bisher); den Schlüssel prüft es in der Vorprüfung
+   (Schritt 3), also vor dem Stop — ist er unbrauchbar, bricht es ab, ohne etwas anzufassen (Exit 4).
+   **Rückweg** — entpacken in ein NEUES Verzeichnis, dann tauschen (Dienst gestoppt). **zustand wird nie zurückgetauscht**
+   (Schlüsselepoche, eingelöste Verlustcodes, Ablösebuch — `docs/RESTORE-ANLEITUNG.md` Abschnitt 3 und „Zustand nie zurückspielen“
+   im Projektüberblick; ein alter Stand dort hebt Löschungen und Sperren auf):
+   `entpacken` legt ihn nur als `zustand.nur-ansehen` ab, zum Vergleichen.
 
        <deploy>/rueckweg-sichern.sh entpacken --stempel <ST> --nach /opt/apps/centric-dienstplanung/rueckweg-<ST>
        cd /opt/apps/centric-dienstplanung
-       mv data data.defekt-<UTC> && mv rueckweg-<ST>/data data          # ebenso zustand, .env, compose.override.yml
-       docker compose up -d && rmdir rueckweg-<ST>                       # .defekt-* erst nach Prüfung entfernen
+       mv data data.defekt-<UTC> && mv rueckweg-<ST>/data data          # ebenso .env und compose.override.yml
+       docker compose up -d                                              # .defekt-* erst nach Prüfung entfernen
+       rm -rf rueckweg-<ST>                                              # samt zustand.nur-ansehen
 
-   Einzelne Datei (z. B. die `.env` aus `deploy.sh`): `kopien-verschluesseln.sh entschluesseln <kopie>.tar.gpg <neues-verz>`.
+   Scheitert `entpacken`, das neue Verzeichnis verwerfen (`rm -rf rueckweg-<ST>`) und nichts daraus tauschen — es kann
+   unvollständig sein.
+   Einzelne Datei (z. B. die `.env` aus `deploy/deploy.sh`): `kopien-verschluesseln.sh entschluesseln <kopie>.tar.gpg <neues-verz>`.
    Rotation (Vorschlag, Konzept S-1): die jüngsten 3 je Art, höchstens 14 Tage —
    `kopien-verschluesseln.sh aufraeumen --verzeichnis /opt/apps/centric-dienstplanung --muster 'data.vor-*.tar.gpg'
    --behalten 3 --hoechstalter-tage 14` (Vorschau; löschen nur mit `--ausfuehren`, erst nach Freigabe).
@@ -185,6 +196,44 @@ Rotation nur mit `--ausfuehren`, NUL-getrennt), `pruefungen/sicherung-lokal-vers
 gegen Stubs, auch der Fehlerpfad), `pruefungen/rueckweg-sichern.test.js` (Rückwegsatz sichern/entpacken),
 `pruefungen/deploy-automatik.test.js` (verschlüsselte `.env`-Kopie), CI `deploy/sicherung/ci/ende-zu-ende.sh` T19 (echtes
 Bild und restic).
+
+**2.11 Kürzere restic-Aufbewahrung, vorbereitet (S-2, Betreiberentscheidung Datensicherung 2026-12-03)**
+
+Gesamtkonzept und 60-Tage-Rechnung: `docs/BETRIEB-SICHERUNG-KONZEPT.md`. Hier nur das Werkzeug.
+
+- **Regel umschaltbar, Vorgabe unverändert.** In der Konfiguration `RESTIC_AUFBEWAHRUNG=ist` (Vorgabe, heute: 7 täglich,
+  4 wöchentlich, 12 monatlich, bis rund 12 Monate) oder `hoechstalter`: `--keep-within-daily <RESTIC_TAEGLICH_TAGE>d
+  --keep-within-weekly <RESTIC_HOECHSTALTER_TAGE>d` (Vorgabe 14 und 60). Höchstalter statt Anzahl; täglich für die
+  jüngsten Tage, danach je Woche einer — so bleibt auch ein spät erkannter Schaden (bis zum Höchstalter) zurückholbar.
+  `keep-within` zählt vom jüngsten Snapshot aus: Fallen Sicherungen wochenlang aus, entfällt kein Punkt.
+  Die Werte prüft `gemeinsam.sh` (ganze Tage, täglich ≤ Höchstalter ≤ 400, sonst Exit 78).
+- **Nicht umstellen ohne Freigabe** (S-2/S-10). Der erste Lauf mit der neuen Regel entfernt alle älteren Punkte endgültig
+  (`--prune`). Die Rechtstexte (AVV, Löschkonzept) nennen heute 7/4/12 und müssen zugleich angepasst werden (S-9).
+- **Löschvorschau** (ändert nichts; nur `forget --dry-run`, nie `--prune`; gleiche Sperre wie der tägliche Lauf):
+
+      ~/centric-sicherung/restic-loeschvorschau.sh                       # vorgeschlagene Regel (60/14)
+      ~/centric-sicherung/restic-loeschvorschau.sh --regel hoechstalter --hoechstalter-tage 46 --taeglich-tage 14
+      ~/centric-sicherung/restic-loeschvorschau.sh --regel ist           # zum Vergleich: heutige Regel
+
+  Ausgabe: Zahl der Snapshots, bleibende und entfallende (Zeit, Kurzkennung), ältester bleibender, letzte
+  Wiederherstellungsprobe und ob ihr Snapshot bliebe — die Zahlen für die Freigabevorlage.
+- **Integrität und Wiederherstellbarkeit** bleiben wie bisher und sind Teil der Freigabe: täglich
+  `restic check --read-data-subset 5%` (`CHECK_ANTEIL`), monatlich die Wiederherstellungsprobe des jüngsten Snapshots
+  (`wiederherstellung-probe.sh`, `probe-status.json`). Vor der ersten Umstellung einmal `restic check --read-data`
+  (alles lesen) und eine Probe auf dem ältesten **bleibenden** Snapshot (`wiederherstellung-probe.sh --snapshot <ID>`).
+- **Manipulationsschutz (Bewertung):** restic kennt keine Schlüssel mit eingeschränkten Rechten — jeder Schlüssel mit
+  Schreibzugang zum Speicher kann Snapshots löschen; ein eigener Schlüssel nur für `prune` schützt deshalb nicht. Schutz
+  gibt es nur auf der Speicherseite: (a) S3 mit Versionierung, dem Host per Richtlinie `DeleteObjectVersion` und
+  Änderungen an Versionierung, Lifecycle und Richtlinie verboten (`s3-policy-ablage.json.beispiel`), alte Versionen per
+  Lifecycle nach `<TAGE_NICHT_AKTUELL>` Tagen entfernt (`s3-lifecycle.json.beispiel`) — empfohlen, weil es zum
+  60-Tage-Ziel passt; **die Versionsfrist zählt zum Gesamthöchstalter** (Konzept); (b) Object Lock — stärker, aber eine
+  feste Sperrfrist, die auch rechtmäßige Löschung verhindert; nur innerhalb des 60-Tage-Budgets; (c) `rest-server
+  --append-only` mit `prune` von einem zweiten Rechner — braucht einen zweiten Server, heute nicht vorhanden. Ob (a)
+  beim heutigen Ziel eingerichtet ist, ist auf dem VPS nicht sichtbar und wird vom Betreiber im Speicherkonto bestätigt.
+
+Nachweis: `pruefungen/sicherung-restic-aufbewahrung.test.js` (Regeln und Wertprüfung, täglicher Lauf nimmt die Regel aus der
+Konfiguration, Vorschau nur mit `--dry-run`, Zahlen und Probe, Sperre), CI `ende-zu-ende.sh` T20 (Vorschau gegen ein echtes
+Repository verändert keinen Snapshot).
 
 ## 3. Alarm erhalten — was tun
 

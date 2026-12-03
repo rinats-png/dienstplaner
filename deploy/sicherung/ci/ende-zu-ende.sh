@@ -27,8 +27,10 @@
 #    T17 hängender Container → Zeitgrenze, Fail-Ping
 #    T18 keine Geheimnisse in Kommandozeilen und docker inspect
 #    T19 S-6: LOKAL_VERSCHLUESSELN=ja — zwei Läufe: nur .tar.gpg, Klartext weg,
-#        entschlüsselbar mit FERTIG; Schlüssel unbrauchbar → Lauf ok, Warnung,
-#        lokal=fehler-verschluesselung, Klartext bleibt
+#        entschlüsselbar mit FERTIG; Schlüssel unbrauchbar → Exit 0, ergebnis
+#        warnung, Ping /fail, lokal=fehler-verschluesselung, Klartext bleibt
+#    T20 S-2: restic-loeschvorschau.sh gegen das echte Repository — ändert
+#        nichts (gleiche Snapshots vorher/nachher), Zahlen stimmen
 #    T10 keine Geheimnisse in Logs und Ausgaben, Pfeffer-Temp-Datei gelöscht
 #  Die Haupt-Konfiguration nutzt eine .env mit Pfeffer in Anführungszeichen.
 # =====================================================================
@@ -379,13 +381,26 @@ printf 'kurz\n' >"$T/gpg-schluessel/kurz.schluessel"
 chmod 600 "$T/gpg-schluessel/kurz.schluessel"
 konfig "$T/konfig-gpg-kaputt.env" "$T/restic-pw" "$T/prod.env" "STATUS_VERZEICHNIS=$T/status-gpg" \
   "LOKAL_VERSCHLUESSELN=ja" "KOPIEN_SCHLUESSEL=$T/gpg-schluessel/kurz.schluessel"
+FAIL_VOR_T19="$(grep -c "^POST /ping/$PING_ID/fail " "$PINGS" || true)"
 lauf t19-gpg-kaputt 0 "$SICH/sicherung-ausser-haus.sh" "$T/konfig-gpg-kaputt.env"
+[[ "$(status_feld "$T/status-gpg/status.json" ergebnis)" == "warnung" ]] || fehl "T19: ergebnis nicht warnung"
+[[ "$(grep -c "^POST /ping/$PING_ID/fail " "$PINGS" || true)" -eq $((FAIL_VOR_T19 + 1)) ]] || fehl "T19: Warn-Ping (/fail) fehlt"
 grep -q "WARNUNG: lokale Kopie nicht verschlüsselt" "$AUS/t19-gpg-kaputt.txt" || fehl "T19: Warnung fehlt"
 [[ "$(status_feld "$T/status-gpg/status.json" lokal)" == "fehler-verschluesselung" ]] || fehl "T19: Fehler nicht in status.json"
 [[ -n "$(find "$T/status-gpg/lokal" -mindepth 1 -maxdepth 1 -type d -name 'centric-sicherung-*' -print -quit)" ]] ||
   fehl "T19: Klartext nach gescheiterter Verschlüsselung fehlt"
 rm -rf -- "$T/gpg-zurueck"
-ok "T19 LOKAL_VERSCHLUESSELN=ja: nur .tar.gpg (2), entschlüsselbar mit FERTIG; Schlüssel unbrauchbar → Lauf ok, Warnung, Klartext bleibt"
+ok "T19 LOKAL_VERSCHLUESSELN=ja: nur .tar.gpg (2), entschlüsselbar mit FERTIG; Schlüssel unbrauchbar → Exit 0, ergebnis warnung, Ping /fail, Klartext bleibt"
+
+# === T20 S-2: Löschvorschau ändert nichts =====================================
+SNAPS_VORHER="$(snapshots_json | grep -o '"id":"[0-9a-f]\{64\}"' | sort)"
+lauf t20-vorschau 0 "$SICH/restic-loeschvorschau.sh" "$KONFIG" --regel hoechstalter --hoechstalter-tage 20 --taeglich-tage 5
+SNAPS_NACHHER="$(snapshots_json | grep -o '"id":"[0-9a-f]\{64\}"' | sort)"
+[[ "$SNAPS_VORHER" == "$SNAPS_NACHHER" ]] || fehl "T20: Löschvorschau hat Snapshots verändert"
+grep -q "Nichts gelöscht" "$AUS/t20-vorschau.txt" || fehl "T20: Abschlusszeile fehlt"
+ANZ_VORSCHAU="$(sed -n 's/^Snapshots: \([0-9]*\) · .*/\1/p' "$AUS/t20-vorschau.txt")"
+[[ "$ANZ_VORSCHAU" -eq "$(printf '%s\n' "$SNAPS_VORHER" | grep -c .)" ]] || fehl "T20: Zahl der Snapshots weicht ab"
+ok "T20 Löschvorschau (Höchstalter 20/5 Tage): $ANZ_VORSCHAU Snapshots bewertet, keiner verändert"
 
 # === T10 keine Geheimnisse in Logs/Ausgaben ==================================
 [[ -z "$(find "$T"/status* -name '.pfeffer-*' -print -quit)" ]] || fehl "T10: gefilterte Pfeffer-Datei nicht gelöscht"

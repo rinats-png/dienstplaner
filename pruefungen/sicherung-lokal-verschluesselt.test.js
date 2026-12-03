@@ -10,48 +10,18 @@
      E3  nein (Vorgabe): wie bisher, Klartext bleibt, lokal=klartext, keine .tar.gpg.
    ========================================================================== */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, chmodSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { stubsAnlegen } from "./hilfen/sicherung-stubs.mjs";
 
 const SKRIPT = path.resolve("deploy/sicherung/sicherung-ausser-haus.sh");
 const WERKZEUG = path.resolve("deploy/sicherung/kopien-verschluesseln.sh");
 const GPG = spawnSync("bash", ["-c", "command -v gpg && command -v flock"]).status === 0;
+/* W14 Info: in der CI nie still überspringen. */
+if (!GPG && process.env.CI) throw new Error("gpg oder flock fehlt in der CI — S-6-Proben würden still übersprungen");
 const BILD = `sha256:${"a".repeat(64)}`;
-
-/* docker-Stub: nur `run … --entrypoint node <bild> werkzeug/ablage-sicherung.mjs sichern|pruefen`. */
-const DOCKER = `#!/usr/bin/env bash
-ziel=""; befehl=""; nach_bild=0; args=()
-while (($#)); do
-  case "$1" in
-    -v) [[ "$2" == *:/sicherungen || "$2" == *:/sicherungen:ro ]] && ziel="\${2%%:/sicherungen*}"; shift 2 ;;
-    --entrypoint) shift 3; nach_bild=1 ;;
-    *) if ((nach_bild)); then args+=("$1"); fi; shift ;;
-  esac
-done
-befehl="\${args[1]:-}"
-case "$befehl" in
-  sichern)
-    n=$(( $(cat "$STUB/zaehler" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/zaehler"
-    name="centric-sicherung-2026120\${n}T000000Z"
-    mkdir -p "$ziel/$name/centric"
-    printf '{"probe":%d}' "$n" > "$ziel/$name/centric/kern-x.json"
-    : > "$ziel/$name/FERTIG"
-    echo "Sicherung vollständig: /sicherungen/$name"
-    echo "  2 Dateien, 20 Bytes"
-    echo "  centric (A): 1 Dateien" ;;
-  pruefen) echo "geprüft" ;;
-  *) echo "docker-stub: unerwartet $*" >&2; exit 9 ;;
-esac
-`;
-const RESTIC = `#!/usr/bin/env bash
-case "$1" in
-  cat|forget|check) exit 0 ;;
-  backup) echo '{"message_type":"summary","data_added":20,"snapshot_id":"'"$(printf '%064d' 1 | tr 0 b)"'"}' ;;
-  *) echo "restic-stub: unerwartet $*" >&2; exit 9 ;;
-esac
-`;
 
 let tmp, stub, lokal, status, temp, schl;
 const konfig = (zeilen) => {
@@ -76,10 +46,9 @@ beforeEach(() => {
   lokal = path.join(tmp, "status", "lokal");
   status = path.join(tmp, "status");
   temp = path.join(tmp, "tmp");
-  for (const d of [stub, path.join(tmp, "daten", "centric"), temp]) mkdirSync(d, { recursive: true });
+  for (const d of [path.join(tmp, "daten", "centric"), temp]) mkdirSync(d, { recursive: true });
   mkdirSync(path.join(tmp, "cfg"), { mode: 0o700 });
-  writeFileSync(path.join(stub, "docker"), DOCKER); chmodSync(path.join(stub, "docker"), 0o755);
-  writeFileSync(path.join(stub, "restic"), RESTIC); chmodSync(path.join(stub, "restic"), 0o755);
+  stubsAnlegen(stub);
   writeFileSync(path.join(tmp, "prod.env"), "CENTRIC_PFEFFER=nur-probe\n", { mode: 0o600 });
   writeFileSync(path.join(tmp, "pw"), "nur-probe-passwort\n", { mode: 0o600 });
   schl = path.join(tmp, "cfg", "kopien.schluessel");
@@ -107,15 +76,25 @@ describe.skipIf(!GPG)("sicherung-ausser-haus.sh mit LOKAL_VERSCHLUESSELN (Stubs)
   });
 
   it("E2: Fehler in 6a → Lauf ok mit Warnung, Klartext dieser Kopie bleibt, Schritt 7 dünnt trotzdem aus", () => {
+    /* W14 L-3: kein „ok“-Ping — ergebnis warnung und Ping an /fail mit „warnung“ im Text. curl-Stub protokolliert. */
+    const bin = path.join(tmp, "bin");
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, "curl"), `#!/usr/bin/env bash\nurl="$(cat)"; daten=""\nwhile (($#)); do [[ "$1" == --data-raw ]] && daten="$2"; shift; done\nprintf '%s | %s\\n' "$url" "$daten" >> "${stub}/pings.log"\n`, { mode: 0o755 });
     mkdirSync(lokal, { recursive: true, mode: 0o700 });
     for (const n of ["centric-sicherung-20261101T000000Z", "centric-sicherung-20261102T000000Z", "centric-sicherung-20261103T000000Z"])
       writeFileSync(path.join(lokal, `${n}.tar.gpg`), "alt");
     const kaputt = path.join(tmp, "cfg", "kurz.schluessel");
     writeFileSync(kaputt, "kurz\n", { mode: 0o600 });                 // Modus passt (Konfigprüfung), Länge nicht (Werkzeug: 78)
-    const r = lauf(konfig(["LOKAL_VERSCHLUESSELN=ja", `KOPIEN_SCHLUESSEL=${kaputt}`]));
+    const k = konfig(["LOKAL_VERSCHLUESSELN=ja", `KOPIEN_SCHLUESSEL=${kaputt}`, "ALARM_PING_URL=http://127.0.0.1:9/ping/probe"]);
+    const r0 = spawnSync("bash", [SKRIPT, k], { encoding: "utf8", env: { ...process.env, STUB: stub, TMPDIR: temp, PATH: `${bin}:${process.env.PATH}` } });
+    const r = { code: r0.status, aus: `${r0.stdout}${r0.stderr}` };
     expect(r.code, r.aus).toBe(0);
     expect(r.aus).toMatch(/WARNUNG: lokale Kopie nicht verschlüsselt/);
-    expect(statusJson()).toMatchObject({ ergebnis: "ok", schritt: "fertig", lokal: "fehler-verschluesselung" });
+    expect(statusJson()).toMatchObject({ ergebnis: "warnung", schritt: "fertig", lokal: "fehler-verschluesselung" });
+    const pings = readFileSync(path.join(stub, "pings.log"), "utf8").trim().split("\n");
+    expect(pings.at(-1)).toMatch(/\/ping\/probe\/fail" \| centric-sicherung warnung: /);
+    expect(pings.filter((z) => /\/ping\/probe" \|/.test(z))).toEqual([]);          // kein Erfolgs-Ping
+    expect(existsSync(path.join(status, "letzte-erfolgreiche.json"))).toBe(true);     // die Sicherung außer Haus gilt
     expect(inhalt()).toEqual(["centric-sicherung-20261102T000000Z.tar.gpg", "centric-sicherung-20261103T000000Z.tar.gpg",
       "centric-sicherung-20261201T000000Z"]);
     expect(existsSync(path.join(lokal, "centric-sicherung-20261201T000000Z", "FERTIG"))).toBe(true);

@@ -239,6 +239,20 @@ describe.skipIf(!BASH)("deploy.sh gegen Docker-Stub", { timeout: 180000 }, () =>
     expect(readdirSync(verz).filter((f) => f.startsWith(".unfertig"))).toEqual([]);
   });
 
+  it("S-6 (W14 L-2): unbrauchbarer Kopienschlüssel (Modus 644) → Abbruch in der Vorprüfung, vor dem Stop", () => {
+    const cfg = path.join(tmp, "cfg");
+    mkdirSync(cfg, { mode: 0o700 });
+    const schl = path.join(cfg, "kopien.schluessel");
+    expect(spawnSync(BASH, [path.join(DEPLOY, "sicherung", "kopien-verschluesseln.sh"), "schluessel-anlegen", schl]).status).toBe(0);
+    chmodSync(schl, 0o644);
+    const r = lauf([A], { CENTRIC_KOPIEN_SCHLUESSEL: p(schl) });
+    expect(r.code, r.alles).toBe(4);
+    expect(aufrufe()).not.toMatch(/ stop /);
+    expect(env()).toBe(ENV_START);
+    expect(kopien()).toEqual([]);
+    expect(containerStatus()).toBe("running");
+  });
+
   it("fehlt das Bild lokal: genau EIN Pull, und zwar per Digest", () => {
     rmSync(path.join(stubDir, "bilder", A.slice(7)), { recursive: true });
     bild("ziehbar", A, ID_A, COMMIT_A);

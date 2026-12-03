@@ -222,4 +222,17 @@ describe("K7 — Einbindung in sicherung-ausser-haus.sh", () => {
     expect(s).toMatch(/centric-sicherung-\*\.tar\.gpg/);
     await chmod(SKRIPT, 0o755).catch(() => {});
   });
+  it("K8 (W14 L-2): schluessel-pruefen — Modus, Eigentümer, Länge, Lage zum Zielverzeichnis, gpg; ändert nichts", async () => {
+    expect(lauf("schluessel-pruefen", "--schluessel", schluessel, "--ziel", wurzel).code).toBe(0);
+    const offen = path.join(konfig, "config", "k8-offen.schluessel");
+    expect(lauf("schluessel-anlegen", offen).code).toBe(0);
+    await chmod(offen, 0o644);
+    expect(lauf("schluessel-pruefen", "--schluessel", offen, "--ziel", wurzel).code).toBe(78);
+    const zv = path.join(wurzel, "k8-ziel");
+    await mkdir(zv, { mode: 0o700 });
+    const drin = path.join(zv, "k.schluessel");
+    expect(lauf("schluessel-anlegen", drin).code).toBe(0);
+    expect(lauf("schluessel-pruefen", "--schluessel", drin, "--ziel", zv).code).toBe(78);
+    expect(lauf("schluessel-pruefen", "--schluessel", path.join(konfig, "fehlt"), "--ziel", wurzel).code).toBe(78);
+  });
 });

@@ -10,6 +10,9 @@
 #    kopien-verschluesseln.sh verschluesseln  [--schluessel DATEI] QUELLE ZIEL.tar.gpg
 #    kopien-verschluesseln.sh entschluesseln  [--schluessel DATEI] KOPIE.tar.gpg NEUES_VERZEICHNIS
 #    kopien-verschluesseln.sh pruefen         [--schluessel DATEI] KOPIE.tar.gpg
+#    kopien-verschluesseln.sh schluessel-pruefen [--schluessel DATEI] --ziel ZIELVERZEICHNIS
+#                                         (nur prüfen: Modus, Eigentümer, Länge, nicht im Ziel, gpg da — für
+#                                         Vorprüfungen wie deploy.sh Schritt 3; ändert nichts)
 #    kopien-verschluesseln.sh aufraeumen --verzeichnis V --muster 'data.vor-*.tar.gpg' \
 #                                         --behalten N --hoechstalter-tage D [--ausfuehren]
 #
@@ -175,6 +178,19 @@ entschluesseln() {
   log "entschlüsselt nach $ziel"
 }
 
+schluessel_pruefen_befehl() {
+  optionen_schluessel "$@"
+  [[ ${#ARGS[@]} -eq 2 && "${ARGS[0]}" == --ziel ]] || abbruch "$CODE_AUFRUF" "schluessel-pruefen [--schluessel DATEI] --ziel ZIELVERZEICHNIS"
+  local zielverz="${ARGS[1]}"
+  [[ -d "$zielverz" ]] || abbruch 1 "Zielverzeichnis fehlt: $zielverz"
+  schluessel_pruefen "$SCHLUESSEL"
+  if innerhalb "$SCHLUESSEL" "$zielverz"; then
+    abbruch "$CODE_KONFIG" "Der Schlüssel liegt im Zielverzeichnis — getrennt halten: $SCHLUESSEL"
+  fi
+  command -v gpg >/dev/null || abbruch "$CODE_KONFIG" "gpg nicht gefunden"
+  log "Schlüssel brauchbar: $SCHLUESSEL (Ziel $zielverz)"
+}
+
 pruefen() {
   optionen_schluessel "$@"
   [[ ${#ARGS[@]} -eq 1 ]] || abbruch "$CODE_AUFRUF" "pruefen [--schluessel DATEI] KOPIE.tar.gpg"
@@ -233,6 +249,7 @@ case "$befehl" in
   verschluesseln) verschluesseln "$@" ;;
   entschluesseln) entschluesseln "$@" ;;
   pruefen) pruefen "$@" ;;
+  schluessel-pruefen) schluessel_pruefen_befehl "$@" ;;
   aufraeumen) aufraeumen "$@" ;;
   *) abbruch "$CODE_AUFRUF" "Aufruf: $0 schluessel-anlegen|verschluesseln|entschluesseln|pruefen|aufraeumen …" ;;
 esac

@@ -224,6 +224,9 @@ KOPIEN_WERKZEUG="${CENTRIC_KOPIEN_WERKZEUG:-$FREIGABE_SKRIPT_VERZ/sicherung/kopi
 if [[ -n "$KOPIEN_SCHLUESSEL" ]]; then
   env_kopie="$envdatei.vor-deploy-$stempel.tar.gpg"
   [[ -f "$KOPIEN_WERKZEUG" ]] || abbruch 4 "CENTRIC_KOPIEN_SCHLUESSEL gesetzt, aber Werkzeug fehlt: $KOPIEN_WERKZEUG"
+  # Vor dem Stop (W14 L-2): Modus, Eigentümer, Länge, nicht im App-Verzeichnis, gpg vorhanden.
+  bash "$KOPIEN_WERKZEUG" schluessel-pruefen --schluessel "$KOPIEN_SCHLUESSEL" --ziel "$CENTRIC_VERZ" ||
+    abbruch 4 "CENTRIC_KOPIEN_SCHLUESSEL unbrauchbar (Modus 600, eigener Besitz, außerhalb $CENTRIC_VERZ, gpg) — nichts angefasst"
 else
   env_kopie="$envdatei.vor-deploy-$stempel"
 fi

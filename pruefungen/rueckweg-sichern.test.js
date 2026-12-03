@@ -9,7 +9,7 @@
    ========================================================================== */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, rmSync, existsSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -73,7 +73,9 @@ describe("rueckweg-sichern.sh", { timeout: 120000 }, () => {
     const e = lauf("entpacken", "--verz", app, "--schluessel", schl, "--stempel", ST, "--nach", ziel);
     expect(e.code, e.aus).toBe(0);
     expect(baum(path.join(ziel, "data"))).toEqual(baum(path.join(app, "data")));
-    expect(baum(path.join(ziel, "zustand"))).toEqual(baum(path.join(app, "zustand")));
+    /* W14 M-1: zustand nie zurücktauschen — nur zum Ansehen, nie unter dem Namen zustand. */
+    expect(existsSync(path.join(ziel, "zustand"))).toBe(false);
+    expect(baum(path.join(ziel, "zustand.nur-ansehen"))).toEqual(baum(path.join(app, "zustand")));
     expect(readFileSync(path.join(ziel, ".env"), "utf8")).toContain(GEHEIM);
     expect(readFileSync(path.join(ziel, "compose.override.yml"), "utf8")).toBe("services: {}\n");
     /* Nur in ein neues Verzeichnis. */
@@ -88,6 +90,38 @@ describe("rueckweg-sichern.sh", { timeout: 120000 }, () => {
     const ziel = path.join(tmp, "ohne-override");
     expect(lauf("entpacken", "--verz", app, "--schluessel", schl, "--stempel", ST, "--nach", ziel).code).toBe(0);
     expect(existsSync(path.join(ziel, "compose.override.yml"))).toBe(false);
+  });
+
+  it("R4 (W14 L-1): scheitert ein mittlerer Teil, bleibt von diesem Lauf nichts — auch kein .unfertig-Verzeichnis", () => {
+    const gesperrt = path.join(app, "zustand", "gesperrt.json");
+    writeFileSync(gesperrt, "{}", { mode: 0o000 });                  // tar kann sie nicht lesen → Teil zustand scheitert
+    const r = lauf("sichern", "--verz", app, "--schluessel", schl, "--stempel", ST);
+    expect(r.code, r.aus).not.toBe(0);
+    expect(readdirSync(app).filter((n) => n.includes(".vor-") || n.startsWith(".unfertig"))).toEqual([]);
+    rmSync(gesperrt, { force: true });
+    expect(lauf("sichern", "--verz", app, "--schluessel", schl, "--stempel", ST).code).toBe(0);   // Stempel nicht blockiert
+  });
+
+  it("R5 (W14 L-1): SIGTERM mitten im Lauf → nichts bleibt, Stempel frei", async () => {
+    for (let i = 0; i < 40; i++) writeFileSync(path.join(app, "data", "centric", `f${i}.json`), "x".repeat(20000));
+    const kind = spawn("bash", [SKRIPT, "sichern", "--verz", app, "--schluessel", schl, "--stempel", ST],
+      { env: { ...process.env, CENTRIC_KOPIEN_WERKZEUG: WERKZEUG, TMPDIR: temp }, stdio: "ignore" });
+    const ende = new Promise((ok) => { kind.on("exit", ok); });
+    for (let i = 0; i < 200 && !readdirSync(app).some((n) => n.startsWith(".unfertig")); i++) await new Promise((ok) => { setTimeout(ok, 25); });
+    kind.kill("SIGTERM");
+    await ende;
+    expect(readdirSync(app).filter((n) => n.includes(".vor-") || n.startsWith(".unfertig"))).toEqual([]);
+    expect(lauf("sichern", "--verz", app, "--schluessel", schl, "--stempel", ST).code).toBe(0);
+  });
+
+  it("Doku (W14 M-1): die Tauschanweisung nennt zustand nicht; nach gescheitertem entpacken verwerfen", () => {
+    const kopf = readFileSync(SKRIPT, "utf8").split("\n").filter((z) => /mv .*data\.defekt|tauschen/.test(z));
+    const doku = readFileSync(path.resolve("docs/BETRIEB-SICHERUNG.md"), "utf8");
+    const tausch = doku.split("\n").filter((z) => /^\s*mv data data\.defekt/.test(z) || /ebenso .*compose\.override/.test(z));
+    expect(tausch.length).toBeGreaterThan(0);
+    for (const z of [...kopf, ...tausch]) expect(z, z).not.toMatch(/zustand(?!\.nur-ansehen)/);
+    expect(doku).toMatch(/zustand wird nie zurückgetauscht/);
+    expect(doku).toMatch(/Scheitert `entpacken`, das neue Verzeichnis verwerfen/);
   });
 
   it("R3: fehlender Pflichtteil, vorhandener Stempel oder ungültiger Stempel → Abbruch ohne Reste", () => {

@@ -13,11 +13,12 @@
 #       über SCHWUND_GRENZE_PROZENT, Pfeffer vom Werkzeug gesehen
 #    3. ablage-sicherung pruefen
 #    4. restic backup (Tags: centric, datum=…, bild=sha256:…)
-#    5. restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune
+#    5. restic forget <Regel> --prune — RESTIC_AUFBEWAHRUNG: ist (Vorgabe) = --keep-daily 7 --keep-weekly 4
+#       --keep-monthly 12; hoechstalter = --keep-within-daily 14d --keep-within-weekly 60d (S-2, nach Freigabe)
 #    6. restic check --read-data-subset 5%
 #    6a lokale Kopie verschlüsseln (S-6, nur mit LOKAL_VERSCHLUESSELN=ja; Klartext erst nach Gegenprobe weg)
 #    7. lokale Kopien bis auf LOKAL_BEHALTEN löschen (Verzeichnisse und .tar.gpg je für sich)
-#    8. status.json schreiben, Erfolgs-Ping
+#    8. status.json schreiben, Erfolgs-Ping (nach einem Fehler in 6a: ergebnis warnung, Ping an /fail)
 #  Jeder Fehler (auch Zeitüberschreitung): status.json mit ergebnis=fehler
 #  und Ping an <URL>/fail.
 #
@@ -76,6 +77,7 @@ status_schreiben() {
 }
 
 konfig_pruefen
+aufbewahrung_optionen
 STATUS_DATEI="$STATUS_VERZEICHNIS/status.json"
 LETZTE_DATEI="$STATUS_VERZEICHNIS/letzte-erfolgreiche.json"
 
@@ -171,7 +173,7 @@ log "restic-Snapshot $SNAPSHOT_ID angelegt ($DATEN_HINZU Bytes neu im Repository
 # bei jedem Lauf und dürfen keine eigenen Gruppen bilden.
 SCHRITT="restic-forget"
 restic_lauf forget --host "$RESTIC_HOST" --tag centric --group-by host \
-  --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune
+  "${AUFBEWAHRUNG_OPTS[@]}" --prune
 
 # --- 6. Stichprobe der Daten im Repository ------------------------------
 SCHRITT="restic-check"
@@ -182,7 +184,8 @@ restic_lauf check --read-data-subset "$CHECK_ANTEIL"
 # Die Gegenprobe macht kopien-verschluesseln.sh; nur wenn sie besteht, fällt der Klartext dieser Kopie.
 # Ältere Klartext-Kopien bleiben bis zur Freigabe (S-6/S-10) und unterliegen weiter LOKAL_BEHALTEN.
 # Scheitert das Verschlüsseln (W14 L-4), ist die Sicherung außer Haus trotzdem gültig: Warnung, status.json „lokal“:
-# „fehler-verschluesselung“, der Klartext dieser Kopie bleibt, Schritt 7 läuft weiter.
+# „fehler-verschluesselung“, der Klartext dieser Kopie bleibt, Schritt 7 läuft weiter. Am Ende kein „ok“
+# (W14 L-3): ergebnis „warnung“ und Ping an <URL>/fail mit „warnung“ im Text — es braucht einen Handgriff.
 if [[ "$LOKAL_VERSCHLUESSELN" == "ja" ]]; then
   SCHRITT="lokal-verschluesseln"
   if bash "$SICHERUNG_VERZ/kopien-verschluesseln.sh" verschluesseln --schluessel "$KOPIEN_SCHLUESSEL" \
@@ -218,10 +221,15 @@ fi
 # --- 8. Status und Erfolgs-Ping ------------------------------------------
 SCHRITT="fertig"
 ERGEBNIS="ok"
-status_schreiben "ok"
+if [[ "$LOKAL_STAND" == "fehler-verschluesselung" ]]; then status_schreiben "warnung"; else status_schreiben "ok"; fi
 status_ablegen "$LETZTE_DATEI" "$(printf '{"zeit":"%s","dateien":%d,"bytes":%d,"snapshot_id":"%s"}' \
   "$START_ISO" "$DATEIEN" "$BYTES" "$SNAPSHOT_ID")"
 log "Sicherung außer Haus vollständig: $SICHERUNG_NAME, $DATEIEN Dateien, $BYTES Bytes, Snapshot $SNAPSHOT_ID, $(($(date +%s) - START_S)) s"
-ping_senden "$ALARM_PING_URL" "" "centric-sicherung ok: $DATEIEN dateien, $BYTES bytes, snapshot $SNAPSHOT_ID, lokal $LOKAL_STAND" ||
-  log "WARNUNG: Erfolgs-Ping fehlgeschlagen — der Totmannschalter wird Alarm geben"
+if [[ "$LOKAL_STAND" == "fehler-verschluesselung" ]]; then
+  ping_senden "$ALARM_PING_URL" "/fail" "centric-sicherung warnung: sicherung ausser haus ok (snapshot $SNAPSHOT_ID), lokale kopie NICHT verschluesselt — schluessel pruefen, klartext $SICHERUNG_NAME entfernen" ||
+    log "WARNUNG: Warn-Ping fehlgeschlagen"
+else
+  ping_senden "$ALARM_PING_URL" "" "centric-sicherung ok: $DATEIEN dateien, $BYTES bytes, snapshot $SNAPSHOT_ID, lokal $LOKAL_STAND" ||
+    log "WARNUNG: Erfolgs-Ping fehlgeschlagen — der Totmannschalter wird Alarm geben"
+fi
 exit 0

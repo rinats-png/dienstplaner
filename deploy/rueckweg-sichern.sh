@@ -15,11 +15,14 @@
 #  --stempel jetzt (UTC, JJJJMMTTTHHMMSSZ). Werkzeug: CENTRIC_KOPIEN_WERKZEUG oder das daneben liegende.
 #
 #  sichern bei gestopptem Dienst (wie bisher cp -a), sonst ist data kein fester Stand.
-#  Scheitert ein Teil, entfernt der Lauf die Teile, die er selbst angelegt hat; vorhandene Kopien
-#  mit demselben Stempel werden nie überschrieben (dann Abbruch vor dem ersten Teil).
+#  Alle Teile entstehen zuerst in .unfertig-<ST>-XXXXXX/ und werden erst nach dem letzten Teil an
+#  ihre Namen gelegt. Scheitert ein Teil oder kommt SIGTERM/SIGINT, entfernt der Lauf alles, was er
+#  angelegt hat (W14 L-1); vorhandene Kopien mit demselben Stempel werden nie überschrieben.
 #
 #  Rückweg (docs/BETRIEB-SICHERUNG.md 2.10): entpacken in ein NEUES Verzeichnis, dann tauschen —
-#    mv data data.defekt-<ST2> && mv <neu>/data data   (ebenso zustand, .env, compose.override.yml)
+#    mv data data.defekt-<ST2> && mv <neu>/data data   (ebenso .env, compose.override.yml)
+#  Die Schlüsselepoche wird NIE zurückgetauscht (W14 M-1, BETRIEB-SICHERUNG §8): entpacken legt sie
+#  nur als <neu>/zustand.nur-ansehen ab — zum Vergleichen, nie an ihre Stelle.
 #
 #  Exit-Codes: 0 gut · 1 Fehler · 2 Aufruf · 78 Konfiguration (Schlüssel)
 # =====================================================================
@@ -64,20 +67,34 @@ case "$befehl" in
     for t in "${teile[@]}"; do
       [[ -e "$VERZ/$t.vor-$STEMPEL.tar.gpg" ]] && abbruch 1 "Kopie mit diesem Stempel existiert schon: $t.vor-$STEMPEL.tar.gpg — nichts angelegt"
     done
+    # Fallen zuerst, dann das Bauverzeichnis: ein Signal dazwischen hinterlässt nichts.
+    bau=""
     angelegt=()
+    fertig=0
     # shellcheck disable=SC2317,SC2329
-    zurueckrollen() {
+    aufraeumen() {
       local a
-      for a in "${angelegt[@]+"${angelegt[@]}"}"; do rm -f -- "$a"; done
+      if ((fertig == 0)); then
+        for a in "${angelegt[@]+"${angelegt[@]}"}"; do rm -f -- "$a"; done
+      fi
+      if [[ -n "$bau" ]]; then rm -rf -- "$bau"; fi
     }
+    trap aufraeumen EXIT
+    trap 'log "abgebrochen (Signal) — Teile dieses Laufs werden entfernt"; exit 143' TERM INT HUP
+    bau="$(mktemp -d "$VERZ/.unfertig-$STEMPEL-XXXXXX")"
+    chmod 700 "$bau"
+    for t in "${teile[@]}"; do
+      bash "$WERKZEUG" verschluesseln --schluessel "$SCHLUESSEL" "$VERZ/$t" "$bau/$t.vor-$STEMPEL.tar.gpg" ||
+        abbruch 1 "Teil $t scheiterte — von diesem Lauf bleibt nichts, Originale unberührt"
+    done
     for t in "${teile[@]}"; do
       ziel="$VERZ/$t.vor-$STEMPEL.tar.gpg"
-      if ! bash "$WERKZEUG" verschluesseln --schluessel "$SCHLUESSEL" "$VERZ/$t" "$ziel"; then
-        zurueckrollen
-        abbruch 1 "Teil $t scheiterte — die Teile dieses Laufs sind entfernt, Originale unberührt"
-      fi
+      mv -nT -- "$bau/$t.vor-$STEMPEL.tar.gpg" "$ziel"
+      [[ ! -e "$bau/$t.vor-$STEMPEL.tar.gpg" && -f "$ziel" && ! -L "$ziel" ]] ||
+        abbruch 1 "Ziel ist inzwischen entstanden, nichts überschrieben: $ziel"
       angelegt+=("$ziel")
     done
+    fertig=1
     log "Rückwegsatz $STEMPEL verschlüsselt: ${teile[*]} (je Gegenprobe bestanden)"
     printf '%s\n' "$STEMPEL"
     ;;
@@ -91,12 +108,14 @@ case "$befehl" in
       kopie="$VERZ/$t.vor-$STEMPEL.tar.gpg"
       [[ -f "$kopie" ]] || { [[ " ${OPTIONAL[*]} " == *" $t "* ]] && continue; abbruch 1 "Teil fehlt: $kopie"; }
       zw="$NACH/.teil-$t"
-      bash "$WERKZEUG" entschluesseln --schluessel "$SCHLUESSEL" "$kopie" "$zw" || abbruch 1 "Teil $t nicht entschlüsselbar"
-      mv -nT -- "$zw/$t" "$NACH/$t"
+      bash "$WERKZEUG" entschluesseln --schluessel "$SCHLUESSEL" "$kopie" "$zw" || abbruch 1 "Teil $t nicht entschlüsselbar — $NACH verwerfen"
+      name="$t"
+      [[ "$t" == zustand ]] && name="zustand.nur-ansehen"     # nie unter dem Namen zustand (M-1)
+      mv -nT -- "$zw/$t" "$NACH/$name"
       [[ ! -e "$zw/$t" ]] || abbruch 1 "Teil $t: Ziel im neuen Verzeichnis existiert schon"
       rmdir -- "$zw"
     done
-    log "Rückwegsatz $STEMPEL entpackt nach $NACH — jetzt tauschen (docs/BETRIEB-SICHERUNG.md 2.10)"
+    log "Rückwegsatz $STEMPEL entpackt nach $NACH — data, .env, compose.override.yml tauschen; zustand.nur-ansehen NIE (docs/BETRIEB-SICHERUNG.md 2.10)"
     ;;
   *) abbruch 2 "Aufruf: $0 sichern|entpacken [--verz DIR] [--schluessel DATEI] [--stempel ST] [--nach DIR]" ;;
 esac
