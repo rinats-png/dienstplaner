@@ -28,6 +28,16 @@ describe("W4 Abnahme 24–46", () => {
   });
   /* Design-Abgleich 35 (W4, 2026-12-03): Kopieren/Herunterladen im Seitenkopf (Herunterladen als Kopfpille mit Symbol),
      Vorschau als Blatt mit Titelzeile; Inhalt bleibt alsText (dieselbe Datei wie beim Herunterladen). */
+  /* Design-Abgleich 40 (W4, 2026-12-03, Koordinator: nur Ansichtsdatei und app-stil.js, kein W8-Bausatz):
+     Sicherung unter der dunklen Karte über ein eigenes Raster um DatenKacheln; „Alles herunterladen“ im Akzent. */
+  it("40 Datenmitnahme: Sicherung im Raster unter „Alles auf einmal“, W8-Bausatz unverändert eingebunden", () => {
+    const q = lies("src/ansichten/datenmitnahme.jsx");
+    expect(q).toMatch(/<div className="dm-raster">\s*<DatenKacheln tabellen=\{tabellen\} namen=\{namen\} akt=\{akt\} \/>\s*<div className="dm-sicherung"><SicherungAusserHaus/);
+    expect(q).not.toContain("Leitraster");
+    const stil = lies("src/v4/app-stil.js");
+    expect(stil).toContain(":root[data-v4-app] .dm-raster > .uv-daten{display:contents;}");
+    expect(stil).toContain(":root[data-v4-app] .dm-raster .uv-k.dunkel .uv-knopf.voll{background:var(--v4-accent); color:var(--v4-auf-akzent);}");
+  });
   it("35 Leistungsnachweis: Aktionen im Kopf, Vorschau als Blatt aus demselben Text", () => {
     const q = lies("src/ansichten/auftraggeberbericht.jsx");
     const h1 = q.slice(q.indexOf("<H1"), q.indexOf("</H1>"));

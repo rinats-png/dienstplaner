@@ -244,6 +244,19 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
   background:var(--v4-flaeche-still); min-width:0;}
 :root[data-v4-app] .nachweis-blatt h3{margin:0 0 8px; font-size:16px; font-weight:640; letter-spacing:-.01em;}
 @media (max-width: 600px){ :root[data-v4-app] .nachweis-blatt{margin:14px; padding:18px;} }
+/* 40 Datenmitnahme (W4): ab 1181 px (Umbruch des W8-Rasters .uv-daten) steht „Sicherung außer Haus“ unter der dunklen
+   Karte, das Kachelraster rechts über beide Zeilen. Der Bausatz bleibt unverändert: .uv-daten gibt seine Kinder per
+   display:contents an .dm-raster ab. „Alles herunterladen“ im Akzent wie die Referenz (Paar accent/auf-akzent wie
+   .btn-primary, >= 4,5:1). */
+:root[data-v4-app] .dm-sicherung{margin-bottom:16px; min-width:0;}
+:root[data-v4-app] .dm-raster .uv-k.dunkel .uv-knopf.voll{background:var(--v4-accent); color:var(--v4-auf-akzent);}
+@media (min-width: 1181px){
+  :root[data-v4-app] .dm-raster{display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 2fr); gap:16px; align-items:start; margin-bottom:16px;}
+  :root[data-v4-app] .dm-raster > .uv-daten{display:contents;}
+  :root[data-v4-app] .dm-raster .uv-alles{grid-column:1; grid-row:1;}
+  :root[data-v4-app] .dm-raster > .uv-daten > .uv-innen{grid-column:2; grid-row:1 / span 2;}
+  :root[data-v4-app] .dm-raster > .dm-sicherung{grid-column:1; grid-row:2; margin:0;}
+}
 :root[data-v4-app] .dienstart-neu .symbolfeld{width:56px; height:56px; background:var(--v4-accent-light); color:var(--v4-accent-deep);}
 :root[data-v4-app] .rechtsraster-karten{display:grid; grid-template-columns:minmax(280px, 400px) 1fr; gap:16px; align-items:start;}
 :root[data-v4-app] .rechtsinhalt{min-width:0; padding:28px 32px 34px;}
