@@ -90,6 +90,11 @@ html[data-v4-app] .inp,
 html[data-v4-app] .sel,
 html[data-v4-app] textarea.inp{background:var(--v4-flaeche); border:1px solid var(--v4-steuer);
   border-radius:var(--v4-r-mittel); color:var(--v4-text);}
+/* Aufklapppfeil für Sel (W9-Befund 41): Die Kurzschreibweise background oben löschte das Pfeilbild aus App.jsx in
+   jeder V4-Auswahl. Der Pfeil kommt aus zwei Verläufen in --v4-dim (passt in hell und dunkel, ohne Bilddatei). */
+html[data-v4-app] .sel{padding-right:34px; background-repeat:no-repeat;
+  background-image:linear-gradient(45deg, transparent 50%, var(--v4-dim) 50%), linear-gradient(135deg, var(--v4-dim) 50%, transparent 50%);
+  background-position:right 18px center, right 13px center; background-size:5px 5px, 5px 5px;}
 html[data-v4-app] .inp:focus,
 html[data-v4-app] .sel:focus,
 html[data-v4-app] textarea.inp:focus{outline:var(--v4-fokus-breite) solid var(--v4-focus);
@@ -223,6 +228,8 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 :root[data-v4-app] .ds-raster{display:grid; gap:18px; min-width:0;}
 :root[data-v4-app] .ds-zwei{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:18px; align-items:start;}
 :root[data-v4-app] .ds-notiz{margin:-6px 2px 0; font-size:12.5px; line-height:1.5; color:var(--v4-dim); max-width:90ch;}
+/* 41 (W9-Befund): Personenauswahl als graues Feld wie die Referenz; nur die Grundfarbe, der Pfeil bleibt. */
+:root[data-v4-app] .ds-zwei .sel{background-color:var(--v4-flaeche-still);}
 @media (max-width: 1100px){ :root[data-v4-app] .ds-zwei{grid-template-columns:minmax(0, 1fr);} }
 :root[data-v4-app] .zuschlag-pille{display:inline-flex; align-items:center; padding:3px 11px; border-radius:var(--v4-r-pille);
   background:var(--v4-flaeche); border:1px solid var(--v4-line); font-size:13px; font-weight:620; color:var(--v4-text);
@@ -239,6 +246,29 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 /* 38 Abgleich (W4): Löschen in der Dienstartkarte als leiser Textknopf (Gefahrfarbe auf Kartenfläche, >= 4,5:1). */
 :root[data-v4-app] .btn.loeschen-leise{background:transparent; border-color:transparent;}
 :root[data-v4-app] .btn.loeschen-leise:hover{background:var(--v4-danger-light); border-color:var(--v4-danger-light);}
+/* 35 Leistungsnachweis (W4): Vorschau als Blatt auf eingelassener Fläche, Titelzeile halbfett. */
+:root[data-v4-app] .nachweis-blatt{margin:18px var(--pad-x) 22px; padding:26px 30px; border-radius:var(--v4-r-kachel);
+  background:var(--v4-flaeche-still); min-width:0;}
+:root[data-v4-app] .nachweis-blatt h3{margin:0 0 8px; font-size:16px; font-weight:640; letter-spacing:-.01em;}
+@media (max-width: 600px){ :root[data-v4-app] .nachweis-blatt{margin:14px; padding:18px;} }
+/* 40 Datenmitnahme (W4): ab 1181 px (Umbruch des W8-Rasters .uv-daten) steht „Sicherung außer Haus“ unter der dunklen
+   Karte, das Kachelraster rechts über beide Zeilen. Der Bausatz bleibt unverändert: .uv-daten gibt seine Kinder per
+   display:contents an .dm-raster ab. „Alles herunterladen“ im Akzent wie die Referenz (Paar accent/auf-akzent wie
+   .btn-primary, >= 4,5:1). */
+:root[data-v4-app] .dm-sicherung{margin-bottom:16px; min-width:0;}
+:root[data-v4-app] .dm-raster .uv-k.dunkel .uv-knopf.voll{background:var(--v4-accent); color:var(--v4-auf-akzent);}
+@media (min-width: 1181px){
+  :root[data-v4-app] .dm-raster{display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 2fr); gap:16px; align-items:start; margin-bottom:16px;}
+  :root[data-v4-app] .dm-raster > .uv-daten{display:contents;}
+  :root[data-v4-app] .dm-raster .uv-alles{grid-column:1; grid-row:1;}
+  :root[data-v4-app] .dm-raster > .uv-daten > .uv-innen{grid-column:2; grid-row:1 / span 2;}
+  :root[data-v4-app] .dm-raster > .dm-sicherung{grid-column:1; grid-row:2; margin:0;}
+}
+/* 37 Tarifwerk (W4, mit W3 abgestimmt): Vorlagen als getönte Zeilen ohne Schatten; die aktive mit Akzentrand. Die
+   gewählte Vorlage (Vorschau offen) setzt ihren Rand weiter inline (borderColor). */
+:root[data-v4-app] .tarif-zeile{background:var(--v4-flaeche-still); border:2px solid transparent;}
+:root[data-v4-app] .tarif-zeile.an{border-color:var(--v4-accent);}
+:root[data-v4-app] .tarif-zeile .btn-plain{background:var(--v4-flaeche); border-color:var(--v4-flaeche);}
 :root[data-v4-app] .dienstart-neu .symbolfeld{width:56px; height:56px; background:var(--v4-accent-light); color:var(--v4-accent-deep);}
 :root[data-v4-app] .rechtsraster-karten{display:grid; grid-template-columns:minmax(280px, 400px) 1fr; gap:16px; align-items:start;}
 :root[data-v4-app] .rechtsinhalt{min-width:0; padding:28px 32px 34px;}

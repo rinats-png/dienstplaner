@@ -60,9 +60,26 @@ export function Auftraggeberbericht({ sitz, akt }) {
     ].filter((x) => x !== null).join("\n");
   };
 
+  const kopieren = () => {
+    try { navigator.clipboard.writeText(alsText()); } catch { /* egal */ }
+  };
+  const herunterladen = () => {
+    const blob = new Blob([alsText()], { type: "text/plain;charset=utf-8" });
+    const u = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = u; a.download = `leistungsnachweis-${von}-${bis}.txt`; a.click();
+    setTimeout(() => URL.revokeObjectURL(u), 1000);
+  };
+  const blatt = b ? alsText().split("\n") : [];
+
+  /* Designreferenz 35 (W4-Abgleich): Kopieren und Herunterladen im Seitenkopf (Herunterladen als dunkle Kopfpille mit
+     Symbol), Vorschau als Blatt mit Titelzeile. Der Text ist derselbe wie beim Kopieren und Herunterladen (alsText). */
   return (
     <div>
       <H1 rubrik="Auswertung"
+        right={b && <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <Btn onClick={kopieren}>Kopieren</Btn>
+          <Btn kind="primary" onClick={herunterladen}><Icon n="export" size={16} />Herunterladen</Btn></div>}
         sub="Ein Blatt zum Weitergeben an den Auftraggeber: Wie zuverlässig war die Besetzung im Zeitraum, und was ist vorgefallen? Ohne Namen, ohne interne Aufgaben, ohne Krankmeldungen — ein Auftraggeber bekommt Nachweis, keine Personalakte.">
         Leistungsnachweis</H1>
 
@@ -82,9 +99,9 @@ export function Auftraggeberbericht({ sitz, akt }) {
 
       {b && (<>
         <Kennzahlen min={180} kacheln={[
-          { label: "Zeitraum", wert: `${zahl(b.tage)} Tage`, sub: `${fKurz(b.von)} bis ${fKurz(b.bis)}` },
-          { label: "Vollständig besetzt", wert: `${zahl(b.vollstaendig)}`, ton: "ok",
-            sub: `von ${zahl(b.tage)} Tagen${b.betriebsweit ? " · Betrieb gesamt" : ""}` },
+          { label: "Zeitraum", wert: zahl(b.tage), einheit: "Tage", sub: `${fKurz(b.von)} bis ${fKurz(b.bis)}` },
+          { label: "Vollständig besetzt", wert: `${zahl(b.vollstaendig)}`, einheit: `/ ${zahl(b.tage)}`, ton: "ok",
+            sub: `Tage${b.betriebsweit ? " · Betrieb gesamt" : ""}` },
           { label: "Deckungsquote", wert: b.quote === null ? "—" : `${b.quote} %`,
             ton: b.quote === null ? undefined : b.quote >= 95 ? "ok" : "warn",
             sub: (b.quote !== null && b.quote >= 98 ? "sehr gut" : b.quote >= 95 ? "gut" : "mit Lücken")
@@ -97,21 +114,12 @@ export function Auftraggeberbericht({ sitz, akt }) {
         <Leitraster seiteBreite={370}
           haupt={<>
         <Card>
-          <CardHead right={<div style={{ display: "flex", gap: 9 }}>
-            <Btn size="sm" onClick={() => {
-              try { navigator.clipboard.writeText(alsText()); } catch { /* egal */ }
-            }}>Kopieren</Btn>
-            <Btn size="sm" onClick={() => {
-              const blob = new Blob([alsText()], { type: "text/plain;charset=utf-8" });
-              const u = URL.createObjectURL(blob);
-              const a = document.createElement("a");
-              a.href = u; a.download = `leistungsnachweis-${von}-${bis}.txt`; a.click();
-              setTimeout(() => URL.revokeObjectURL(u), 1000);
-            }}>Herunterladen</Btn>
-          </div>}>Vorschau</CardHead>
-          <pre style={{ margin: 0, padding: "20px var(--pad-x)", fontSize: 13,
-            lineHeight: 1.65, whiteSpace: "pre-wrap", fontFamily: "inherit",
-            color: C.text }}>{alsText()}</pre>
+          <CardHead right={<span className="zuschlag-pille">Textblatt</span>}>Vorschau</CardHead>
+          <div className="nachweis-blatt">
+            <h3>{blatt[0]}</h3>
+            <pre style={{ margin: 0, fontSize: 13, lineHeight: 1.65, whiteSpace: "pre-wrap", fontFamily: "inherit",
+              color: C.text }}>{blatt.slice(1).join("\n").replace(/^\n+/, "")}</pre>
+          </div>
         </Card>
 
           </>}
