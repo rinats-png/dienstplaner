@@ -178,8 +178,23 @@ describe("P18-5 Mitteilungen im selben Schreiben", () => {
       mitteilungKennung("m1", YM, 5, "a1"), mitteilungKennung("m1", YM, 4, "b1")]) expect(anders).not.toBe(k);
   });
 
-  /* Über den Serverweg ist Version 1 nicht erreichbar (ein Entwurf braucht Basisversion ab 1; die erste Version kommt mit
-     der Migration P18-8, und die ist ohne Mitteilung). Der Zweig liegt für P18-8 bereit und ist hier rein geprüft. */
+  /* Korrektur (P18-8a): Version 1 IST über den Serverweg erreichbar — ein Monat ohne Version und ohne Entwurf wird mit
+     { basisVersion: 0, entwurf: null } veröffentlicht (Inhalt = heutige Abweichungen). Ein Entwurf braucht dagegen
+     Basisversion ab 1. Der Fall läuft unten auch über die Aktion. */
+  it("erste Version über die Aktion: Monat ohne Version und ohne Entwurf, Mitteilung an die Eingeplanten", async () => {
+    const m0 = betrieb({ erste: true, zellen: {} });
+    m0.entwuerfe = {};
+    const r = await raum([m0]);
+    const e = await veroeffentlichenAktion({ store: laden(), sitzung: PL(r), rumpf: { ym: YM, basisVersion: 0, entwurf: null, bestaetigt: true }, jetzt: JETZT }, true);
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    expect(e.daten.version).toBe(1);
+    const m = (await lesen(r)).bestand.mandanten[0];
+    expect(m.veroeffentlichung[YM].art).toBe("veroeffentlichung");
+    const ids = pub(m).map((n) => n.personId);
+    expect(ids).toContain("a1");
+    expect(pub(m).every((n) => n.art === "planFreigegeben")).toBe(true);
+  });
+
   it("erste Version: an die im Monat Eingeplanten, ohne Tagesliste; wer nur frei hat, bekommt keine", () => {
     const m0 = betrieb({ erste: true });
     const diff = [{ person: "a1", tag: "2099-05-12", vorher: null, nachher: "S" }, { person: "a1", tag: "2099-05-13", vorher: null, nachher: "F" },
@@ -317,10 +332,10 @@ describe("P18-5 Quelltext und Hinweis zur CENTRIC-Mitwirkung (8a offen)", () => 
     expect(block).toMatch(/zustellen\(store, \{ raum: s\.bestand/);
   });
 
-  it("nur plan-veroeffentlichen.mjs importiert die Mitteilungen", () => {
+  it("nur Veröffentlichen und Sofortänderung (P18-8a) importieren die Mitteilungen", () => {
     /* Nur echte Importe zählen; ein Verweis im Kommentar (mitteilungen.mjs seit L-2) liest nichts. */
     const treffer = execSync("git grep -l plan-mitteilungen -- server src", { cwd: WURZEL, encoding: "utf8" }).trim().split("\n")
       .filter((f) => /from\s*["'][^"']*plan-mitteilungen\.mjs["']/.test(readFileSync(path.join(WURZEL, f), "utf8"))).sort();
-    expect(treffer).toEqual(["server/lib/plan-veroeffentlichen.mjs"]);
+    expect(treffer).toEqual(["server/lib/plan-sofort.mjs", "server/lib/plan-veroeffentlichen.mjs"]);
   });
 });

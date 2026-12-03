@@ -1,0 +1,181 @@
+/* ==========================================================================
+   SOFORTÄNDERUNG — Serverweg (WP-23 Option C, P18-8a, E-2 a)
+
+   docs/acc45/P18-SCHNITT.md (P18-8); Entscheidungsvorlage 2.4–2.6, E-2 (a) entschieden 2026-11-29:
+   Menschliche Sofortänderungen an veröffentlichten künftigen Tagen (Ersatz, Tausch, Vergabe, Einzeländerung der Planung)
+   wirken direkt — als neue Version `sofortaenderung` mit eigener Mitteilung an die Betroffenen. Die Version vergibt nur
+   der Server, deshalb dieser Weg.
+   POST /api/plan-sofort { ym, basisVersion, zellen: [{ person, tag, wert }], bestaetigungen? }
+   - wert: Dienstart des Betriebs oder "-" setzt die Abweichung; null entfernt sie (die Schichtfolge greift).
+   - Nur Tage nach heute eines Monats mit Version, nie abgeschlossen; Basisversion = aktuelle Version.
+   - Rechte wie die Planbearbeitung (plan-entwurf.mjs umfangDer: plan.edit.all voll, Schichtverantwortung nur Personen
+     ihrer Einheit am Tag und sich selbst); `von` = aktive Person der Sitzung im Betrieb (Review W6b I-1). Aufgelöst wird
+     nur auf dem frisch gelesenen vollen Stand unter der Raumsperre (I-3).
+   - Fachprüfung verbindlich, derselbe Weg wie Veröffentlichen und PUT (plan-veroeffentlichen.mjs fachlich): sperrend →
+     409 befund-sperrt; warnend → nur mit Bestätigungen im Rumpf, sonst 409 bestaetigung-noetig.
+   - Im selben Schreiben: neue `abweichungen`, Version + Verlauf (art sofortaenderung), freigaben[ym] gespiegelt,
+     Mitteilungen (plan-mitteilungen.mjs, quelle sofortaenderung; abwesende Tage ausgelassen). Abbild der Version vorher,
+     ein neu angelegtes geht wieder, wenn das Schreiben scheitert.
+   - Entwürfe bleiben unberührt: eine Entwurfszelle desselben Tages trägt ihre alte `basis` und wird beim Veröffentlichen
+     zum Konflikt (2.5) — die Planung entscheidet.
+   - Antwort und Spur nur Zahlen; die Kennungen der Mitteilungen gehen als `zustellen` an den Aufrufer (daten.mjs stellt zu).
+
+   Dunkel: Ohne ENTWURFSMODELL_AN === true antwortet die Aktion entwurfsmodell-aus, ohne zu lesen; daten.mjs leitet den
+   Pfad dann gar nicht hierher. Der Schalter-Parameter ist nur für Prüfungen.
+   ========================================================================== */
+import { ENTWURFSMODELL_AN, VERLAUF_HOECHSTENS, betriebMarkiert, aufgeloesterMonat, planInhaltHash, planDifferenz,
+  pruefeEntwurfsmodell } from "./entwurfsmodell.mjs";
+import { umfangDer, aktivePerson } from "./plan-entwurf.mjs";
+import { fachlich, eigenerBetrieb, abbildSchluessel } from "./plan-veroeffentlichen.mjs";
+import { veroeffentlichungsMitteilungen, mitteilungenAnhaengen } from "./plan-mitteilungen.mjs";
+import { SCHREIBEN_EINHEIT, eigeneEinheit, einheitAm } from "./rechte.mjs";
+import { BESTAETIGUNGEN_JE_SPEICHERN } from "./bestaetigungen.mjs";
+import { monatAbgeschlossen } from "./monatsabschluss.mjs";
+import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
+import { pruefeGestalt } from "./gestalt.mjs";
+import { betriebstag } from "./betriebszeit.mjs";
+
+/** Codes und ihr Status. */
+export const SOFORT_STATUS = Object.freeze({
+  "keine-berechtigung": 403, "benutzerkennung-fehlt": 409, "anfrage-ungueltig": 400, "entwurfsmodell-aus": 409,
+  "betrieb-unbekannt": 404, "monat-abgeschlossen": 409, "vergangen": 409, "keine-version": 409,
+  "veroeffentlichung-geaendert": 409, "keine-aenderung": 409, "entwurf-unstimmig": 409, "konflikt": 409,
+  "bestand-grenze": 422, "schreiben-fehlgeschlagen": 503, "schreiben-unklar": 500,
+  "befund-sperrt": 409, "bestaetigung-noetig": 409, "bestaetigung-ungueltig": 422, "pruefung-zu-lang": 503,
+});
+/** Höchstens so viele Zellen je Sofortänderung (Ersatz, Tausch, Vergabe: wenige Tage). */
+export const SOFORT_ZELLEN_JE_ANFRAGE = 31;
+
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const MONAT = /^(\d{4})-(0[1-9]|1[0-2])$/;
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const KENNUNG = /^[A-Za-z0-9_.-]{1,64}$/;
+const RUMPF_FELDER = ["ym", "basisVersion", "zellen", "bestaetigungen"];
+const ZELLE_FELDER = ["person", "tag", "wert"];
+const nein = (code, mehr = {}) => ({ status: SOFORT_STATUS[code], daten: { ok: false, code, ...mehr } });
+
+function rumpfOk(r) {
+  if (!istObjekt(r) || !Object.keys(r).every((k) => RUMPF_FELDER.includes(k))) return false;
+  if (typeof r.ym !== "string" || !MONAT.test(r.ym)) return false;
+  if (!Number.isInteger(r.basisVersion) || r.basisVersion < 1) return false;
+  if (r.bestaetigungen !== undefined && !(Array.isArray(r.bestaetigungen) && r.bestaetigungen.length <= BESTAETIGUNGEN_JE_SPEICHERN)) return false;
+  if (!Array.isArray(r.zellen) || r.zellen.length < 1 || r.zellen.length > SOFORT_ZELLEN_JE_ANFRAGE) return false;
+  return r.zellen.every((z) => istObjekt(z) && Object.keys(z).every((k) => ZELLE_FELDER.includes(k))
+    && typeof z.person === "string" && KENNUNG.test(z.person) && typeof z.tag === "string" && TAG.test(z.tag)
+    && (z.wert === null || typeof z.wert === "string"));
+}
+
+/** Rechnung (rein) auf dem vollen Stand: { absage } oder { mandant, ym, version, diff, neueIds }. */
+function berechnen(m, r, { sitzung, heute, am }, an) {
+  if (an !== true) return { absage: nein("entwurfsmodell-aus") };
+  const umfang = umfangDer(sitzung);
+  if (!umfang) return { absage: nein("keine-berechtigung") };
+  if (!istObjekt(m)) return { absage: nein("betrieb-unbekannt") };
+  const ich = aktivePerson(m, sitzung.person, heute);
+  if (!ich) return { absage: nein("benutzerkennung-fehlt") };
+  if (!rumpfOk(r)) return { absage: nein("anfrage-ungueltig") };
+  if (!betriebMarkiert(m)) return { absage: nein("entwurfsmodell-aus") };
+  const ym = r.ym;
+  if (monatAbgeschlossen(m, ym)) return { absage: nein("monat-abgeschlossen") };
+  const v = istObjekt(m.veroeffentlichung) && istObjekt(m.veroeffentlichung[ym]) ? m.veroeffentlichung[ym] : null;
+  const version = v && Number.isInteger(v.version) ? v.version : 0;
+  if (version < 1) return { absage: nein("keine-version") };
+  if (r.basisVersion !== version) return { absage: nein("veroeffentlichung-geaendert") };
+  if (pruefeEntwurfsmodell(m)) return { absage: nein("entwurf-unstimmig") };
+
+  const vorher = aufgeloesterMonat(m, ym);
+  const dienste = new Set((Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => istObjekt(d) && typeof d.id === "string").map((d) => d.id));
+  const personen = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+  const eigene = umfang === SCHREIBEN_EINHEIT ? eigeneEinheit(m, ich) : null;
+  const abweichungen = { ...(istObjekt(m.abweichungen) ? m.abweichungen : {}) };
+  for (const z of r.zellen) {
+    if (!z.tag.startsWith(`${ym}-`)) return { absage: nein("anfrage-ungueltig") };
+    if (z.tag <= heute) return { absage: nein("vergangen") };
+    const p = personen.get(z.person);
+    const k = `${z.person}|${z.tag}`;
+    if (!p || p.anonym === true || typeof vorher[k] !== "string") return { absage: nein("anfrage-ungueltig") };
+    if (!(z.wert === null || z.wert === "-" || (z.wert !== "" && dienste.has(z.wert)))) return { absage: nein("anfrage-ungueltig") };
+    if (umfang === SCHREIBEN_EINHEIT && z.person !== ich.id && !(eigene && einheitAm(p, z.tag) === eigene))
+      return { absage: nein("keine-berechtigung") };
+    if (z.wert === null) delete abweichungen[k];
+    else abweichungen[k] = z.wert;
+  }
+  const geaendert = { ...m, abweichungen };
+  const nachher = aufgeloesterMonat(geaendert, ym);
+  const diff = planDifferenz(vorher, nachher, { nachTag: heute });
+  if (!diff.length) return { absage: nein("keine-aenderung") };
+
+  const neu = version + 1;
+  const inhalt = planInhaltHash(nachher);
+  const mitteilungen = veroeffentlichungsMitteilungen(m, { ym, version: neu, diff, nachher, heute, am, von: ich.id, erste: false,
+    quelleArt: "sofortaenderung" });
+  const verlauf = [...(Array.isArray(v.verlauf) ? v.verlauf : []),
+    { version: neu, art: "sofortaenderung", am, von: ich.id, inhalt, geaendert: diff.length, empfaenger: mitteilungen.length }]
+    .slice(-VERLAUF_HOECHSTENS);
+  const mandant = {
+    ...mitteilungenAnhaengen(geaendert, mitteilungen),
+    veroeffentlichung: { ...m.veroeffentlichung,
+      [ym]: { version: neu, inhalt, am, von: ich.id, rolle: sitzung.rolle, art: "sofortaenderung", verlauf } },
+    freigaben: { ...(istObjekt(m.freigaben) ? m.freigaben : {}), [ym]: { stand: neu, zeit: am, durch: null } },
+  };
+  return { mandant, ym, version: neu, inhalt, nachher, diff, neueIds: mitteilungen.map((n) => n.id) };
+}
+
+/**
+ * Die Aktion hinter POST /api/plan-sofort.
+ * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} a
+ * @param {any} [an] Schalter — nur für Prüfungen
+ * @returns {Promise<{ status: number, daten: any, ausgang: string, spur: string, zustellen?: string[] }>}
+ */
+export async function sofortAktion({ store, sitzung, rumpf, jetzt }, an = ENTWURFSMODELL_AN) {
+  const rolle = istObjekt(sitzung) && typeof sitzung.rolle === "string" ? sitzung.rolle : "?";
+  const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `Sofortänderung · Rolle ${rolle} · ${e.daten.code}` });
+  if (an !== true) return ab(nein("entwurfsmodell-aus"));
+  if (!umfangDer(sitzung)) return ab(nein("keine-berechtigung"));
+  const heute = betriebstag(jetzt);
+  const am = jetzt.toISOString();
+  const raum = String(sitzung.bestand);
+  return await unterRaumsperre(raum, async () => {
+    const mit = await bestandLesenStreng(store, sitzung.bestand);
+    const m = eigenerBetrieb(mit, sitzung);
+    const b = berechnen(m, rumpf, { sitzung, heute, am }, an);
+    if (b.absage) return ab(b.absage);
+    const f = await fachlich(m, b.mandant, rumpf, sitzung, heute, { pruefmodus: false });
+    if (f.absage) return ab(f.absage);
+    const neuM = f.mandant;
+    if (pruefeEntwurfsmodell(neuM)) return ab(nein("entwurf-unstimmig"));
+    const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
+    if (!pruefeGestalt(neu, { vorher: mit.bestand }).ok) return ab(nein("bestand-grenze"));
+    /* Abbild wie beim Veröffentlichen: nach allen Prüfungen, vor dem Bestand, inhaltsadressiert. */
+    const schluessel = abbildSchluessel(raum, String(m.id), b.ym, b.inhalt);
+    let neuAngelegt = false;
+    try {
+      const da = await store.getMetadata(schluessel).catch(() => null);
+      if (!da) {
+        await store.setJSON(schluessel, { mandantId: String(m.id), ym: b.ym, version: b.version, inhalt: b.inhalt, plan: b.nachher });
+        neuAngelegt = true;
+      }
+    } catch {
+      return ab(nein("schreiben-fehlgeschlagen"));
+    }
+    const abbildWeg = async () => { if (neuAngelegt) await store.delete(schluessel).catch(() => {}); };
+    try {
+      const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: "Sofortänderung" });
+      if (!erg.ok) { await abbildWeg(); return ab(nein("konflikt")); }
+    } catch {
+      try {
+        const nach = eigenerBetrieb(await bestandLesenStreng(store, sitzung.bestand), sitzung);
+        const x = nach && istObjekt(nach.veroeffentlichung) ? nach.veroeffentlichung[b.ym] : null;
+        if (!(istObjekt(x) && x.version === b.version && x.inhalt === b.inhalt && x.am === am)) { await abbildWeg(); return ab(nein("schreiben-fehlgeschlagen")); }
+      } catch {
+        return ab(nein("schreiben-unklar"));
+      }
+    }
+    const betroffene = new Set(b.diff.map((d) => d.person)).size;
+    const neueBest = Array.isArray(neuM.bestaetigungen) ? neuM.bestaetigungen.length - (Array.isArray(m.bestaetigungen) ? m.bestaetigungen.length : 0) : 0;
+    return { status: 200, ausgang: "erfolg",
+      spur: `Sofortänderung · Monat ${b.ym} · Version ${b.version} · Rolle ${rolle} · Änderungen ${b.diff.length} · Betroffene ${betroffene} · Bestätigungen ${neueBest} · Mitteilungen ${b.neueIds.length}`,
+      daten: { ok: true, geschrieben: true, ym: b.ym, version: b.version, aenderungen: b.diff.length, betroffene, mitteilungen: b.neueIds.length },
+      zustellen: b.neueIds };
+  });
+}

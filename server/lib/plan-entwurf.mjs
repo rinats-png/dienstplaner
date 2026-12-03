@@ -53,8 +53,8 @@ const nein = (code, mehr = {}) => ({ status: ENTWURF_SCHREIBEN_STATUS[code], dat
 const letzterTag = (ym) => { const [y, mo] = ym.split("-").map(Number); return `${ym}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, "0")}`; };
 const tagDes = (k) => String(k).split("|")[1] || "";
 
-/** Darf die Sitzung Entwürfe schreiben (ohne Betrieb)? Voll: plan.edit.all; Einheit: plan.edit.unit. */
-function umfangDer(sitzung) {
+/** Darf die Sitzung den Plan bearbeiten (ohne Betrieb)? Voll: plan.edit.all; Einheit: plan.edit.unit. Auch P18-8. */
+export function umfangDer(sitzung) {
   if (!istObjekt(sitzung) || sitzung.nurSicherung === true || sitzung.demo === true || sitzung.intelligence === true) return null;
   const r = sitzung.rolle;
   if (typeof r !== "string") return null;
@@ -63,7 +63,8 @@ function umfangDer(sitzung) {
   return null;
 }
 
-function aktivePerson(m, id, heute) {
+/** Aktive Person des Betriebs (I-1) oder null. Auch P18-8. */
+export function aktivePerson(m, id, heute) {
   if (typeof id !== "string") return null;
   const p = (Array.isArray(m.personen) ? m.personen : []).find((x) => istObjekt(x) && x.id === id);
   if (!p || p.anonym === true) return null;

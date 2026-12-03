@@ -187,7 +187,7 @@ function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute }) {
 }
 
 /** Den eigenen Betrieb aus dem Rohstand; trägt die Sitzung eine Mandantenkennung, muss sie passen. */
-function eigenerBetrieb(mit, sitzung) {
+export function eigenerBetrieb(mit, sitzung) {
   const roh = mit && mit.bestand ? eigenerMandant(mit.bestand, sitzung) : null;
   return istObjekt(roh) && (sitzung.mandantId === undefined || sitzung.mandantId === null || String(roh.id) === String(sitzung.mandantId)) ? roh : null;
 }
@@ -197,7 +197,7 @@ function eigenerBetrieb(mit, sitzung) {
  * { absage } oder { mandant } (Bestätigungen angehängt, Sammelanzahl und Konfliktmitteilungen gesetzt) oder für den
  * Prüfmodus { befunde }.
  */
-async function fachlich(m, neuM, rumpf, sitzung, heute, { pruefmodus }) {
+export async function fachlich(m, neuM, rumpf, sitzung, heute, { pruefmodus }) {
   let kandidat = neuM;
   if (rumpf.bestaetigungen !== undefined) {
     const best = bestaetigungenZusammen(m, rumpf.bestaetigungen, sitzung, null);

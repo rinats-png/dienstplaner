@@ -124,8 +124,10 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     Wirkung bei aus).
   - Zustellung: Die Aktion gibt `zustellen` (Kennungen) nur dem Aufrufer; die Route in `daten.mjs` stellt nach dem Schreiben
     aus dem gespeicherten Stand zu (wie beim PUT). Antwort und Spur nur mit der Zahl `mitteilungen`.
-  - Erste Version (`planFreigegeben`, ohne Tagesliste, nur Eingeplante) liegt als Zweig bereit; über den Serverweg nicht
-    erreichbar, weil ein Entwurf Basisversion ab 1 braucht — die erste Version kommt mit der Migration (P18-8, ohne Mitteilung).
+  - Erste Version (`planFreigegeben`, ohne Tagesliste, nur Eingeplante). **Korrektur 2026-12-03 (P18-8a):** Der Fall ist
+    erreichbar — ein Monat ohne Version und ohne Entwurf wird mit `{ basisVersion: 0, entwurf: null }` veröffentlicht
+    (Inhalt = heutige Abweichungen); nur ein Entwurf braucht Basisversion ab 1. Test über die Aktion in P18-5. Die Migration
+    (P18-11 b, Version 1 `migration`) bleibt ohne Mitteilung. Damit ist I-11 eine Frage an einen echten Weg.
   - `HINWEIS_MITWIRKUNG` (Wortlaut vorläufig) ist exportiert und wird nicht ausgegeben (8a offen).
   - Wiederherstellung, Prüfmodus und Absagen erzeugen keine Mitteilung.
   - Review W6b zu P18-5, L-2 (umgesetzt): `n-pub-` steht im reservierten Präfix-Muster von `nurVomServer`
@@ -223,6 +225,30 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   (MITTEILUNG-E-2).
 - **Pflicht-Mutation:** Sofortänderung ohne neue Version oder ohne Mitteilung.
 - **Hängt an:** P18-4, P18-5, P18-7.
+- **Schnitt (Koordinator 2026-12-03: einzeln liefern):**
+  - **8a Sofortweg am Server** (gebaut, siehe unten).
+  - **8b Korrekturen an vergangenen und heutigen Tagen** in Monaten mit Version (Ist-Erfassung, nachträgliche Korrektur):
+    heute sperrt die PUT-Sperre (P18-7) alle Tage. Vorschlag zur Entscheidung: Tage ≤ heute gehen weiter über PUT (keine
+    Version, keine Mitteilung — der veröffentlichte Inhalt zählt nur künftige Tage, Vorlage 2.6); die PUT-Sperre gilt nur
+    für Tage nach heute. Offen: ob „heute“ (laufende Schicht, Krank-Ersatz) als Sofortänderung mit Mitteilung laufen soll.
+  - **8c Tausch, Krankmeldung, Planer-Übernahme** in Monaten mit Version: Tausch und Vergabe als Sofortänderung über
+    8a (Client-Umstellung `assistenz.js`, `ausschreibung.js` mit P18-9); Krankmeldung legt nur die Abwesenheit an (keine
+    Abweichung, keine Sperre, Hinweis in der Prüfansicht, Vorlage 2.5); Planer-Übernahme (Intelligence) schreibt in den
+    Entwurf (Entscheidung 28.11., P18-12) — bis dahin im aktivierten Betrieb in Monaten mit Version abweisen.
+  - **Erste Version:** Migration ohne Mitteilung ist P18-11 b. Die Mitteilung zur ersten Veröffentlichung eines Monats
+    (Zweig `erste`) bleibt wie gebaut; I-11 als Option vermerkt, nicht vorweggenommen.
+- **Gebaut 8a (2026-12-03):** `server/lib/plan-sofort.mjs`, Route `POST /api/plan-sofort` (nur mit `ENTWURFSMODELL_AN`).
+  - Rumpf `{ ym, basisVersion, zellen: [{ person, tag, wert }] (höchstens 31), bestaetigungen? }`; `wert` Dienstart oder "-"
+    setzt die Abweichung, `null` entfernt sie. Nur Tage nach heute, Monat mit Version, nicht abgeschlossen, Basisversion =
+    aktuelle Version; ohne Wirkung auf künftige Tage `keine-aenderung`.
+  - Rechte wie die Planbearbeitung (Schichtverantwortung nur eigene Einheit am Tag und sich selbst), I-1, I-3.
+  - Fachprüfung verbindlich (dieselbe wie Veröffentlichen/PUT): sperrend Absage, warnend nur mit Bestätigung im Rumpf.
+  - Ein Schreiben: Abweichungen, Version `sofortaenderung` mit Verlauf (`empfaenger` = Zahl der Mitteilungen),
+    `freigaben[ym]` gespiegelt, Mitteilungen `n-pub-` (quelle `sofortaenderung`, Text „sofort wirksam“, abwesende Tage
+    ausgelassen). Abbild wie beim Veröffentlichen. Entwürfe unberührt (Konflikt beim Veröffentlichen, 2.5).
+  - Zustellung nach dem Schreiben in der Route; Antwort und Spur nur Zahlen.
+  - Tests `pruefungen/entwuerfe-p18-8a-sofort.test.js`; Mutationen (Pflicht: ohne neue Version, ohne Mitteilung; dazu Tag
+    heute, ohne Fachprüfung, Einheitsgrenze, Freigabe, Art, Abbild, keine-aenderung, Basisversion) rot.
 
 ### P18-9 Client-Schreibwege auf den Entwurf (T3, Teil 3) — 1–2,5 PT
 
