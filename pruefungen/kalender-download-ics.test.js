@@ -47,7 +47,10 @@ describe("Kalenderdatei: TEXT-Werte nach RFC 5545 maskiert", () => {
   it("jede Zeile ist eine Eigenschaft — kein Wert beginnt eine neue Zeile", () => {
     const t = datei();
     expect(t.replace(/\r\n/g, ""), "kein einzelnes CR oder LF in einem Wert").not.toMatch(/[\r\n]/);
-    const zeilen = t.split("\r\n");
+    /* Anforderungsänderung W5 (Exportwege, 2026-12-03, src/lib/kalenderdatei.js): Die Datei endet jetzt mit CRLF (RFC 5545
+       §3.1: jede Inhaltszeile endet mit CRLF), und lange Zeilen werden gefaltet (Fortsetzung beginnt mit Leerzeichen).
+       Geprüft wird deshalb die entfaltete Datei ohne das leere Element hinter dem letzten CRLF. */
+    const zeilen = t.replace(/\r\n[ \t]/g, "").split("\r\n").filter((z, i, a) => i < a.length - 1 || z !== "");
     expect(zeilen.length).toBeGreaterThan(10);
     for (const z of zeilen) expect(z, z).toMatch(/^[A-Z][A-Z-]*[;:]/);
   });

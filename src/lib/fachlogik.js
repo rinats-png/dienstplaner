@@ -47,6 +47,7 @@ export { SCHUTZ_QUELLE_NEUTRAL, SCHUTZ_QUELLE_EINSCHRAENKUNG, einschr, nachtJahr
 import { SCHUTZ_QUELLE_NEUTRAL, nachtJahr, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege, regelIdHakenSetzen, verdraengt, folgeVorwaerts, planbefundeNeu, PLANBEFUND_GRENZE } from "../../server/lib/engine/einsatz.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../../server/lib/vorgabenwirkung.mjs";
 import { krankSchrittErlaubt } from "../../server/lib/krankmeldung.mjs";
+import { dateiTeil } from "./dateiname.js";
 regelIdHakenSetzen(regelIdFuerBefund);
 
 /* Bundesländer, in denen Feiertage von der Gemeinde abhängen.
@@ -3424,7 +3425,7 @@ export function lohnexportStand(m, ym) {
 /** Dateiname der Lohnausgabe: im abgeschlossenen Monat mit Revision und Prüfsumme (die Datei selbst bleibt im Format). */
 export function lohnausgabeDateiname(m, ym, endung) {
   const s = lohnexportStand(m, ym);
-  return `lohnausgabe_${String(m.name || "").replace(/\W+/g, "_")}_${ym}${s && s.abdruck ? `_${s.revision > 1 ? "korrektur_" : ""}r${s.revision}_${String(s.abdruck).slice(0, 12)}` : ""}.${endung}`;
+  return `lohnausgabe_${dateiTeil(m.name || "")}_${ym}${s && s.abdruck ? `_${s.revision > 1 ? "korrektur_" : ""}r${s.revision}_${String(s.abdruck).slice(0, 12)}` : ""}.${endung}`;
 }
 
 /** Kategorien der Überstimmung offener oder geänderter Vormonate beim Lohnexport — dieselbe Liste wie der Server. */
@@ -3905,7 +3906,13 @@ export function rangGruende(m, x, datum, dienstId) {
    wieder herauskommen. Das ist kein Zugeständnis, sondern Voraussetzung für
    Vertrauen — und beantwortet die Frage nach der Abhängigkeit vom Anbieter.
    ========================================================================== */
-export function vollExport(m) {
+export function vollExport(m0) {
+  /* W5 (Exportwege): Optionale Listen können im Bestand fehlen (Altbestand, Sicht einer Rolle) — die Datenmitnahme
+     bricht daran nicht ab, sie gibt eine leere Tabelle aus. Nur eine Kopie wird ergänzt, der Bestand bleibt unberührt. */
+  const liste = (x) => (Array.isArray(x) ? x : []);
+  const m = { ...m0, personen: liste(m0.personen).map((p) => ({ ...p, qualifikationen: liste(p.qualifikationen) })),
+    einheiten: liste(m0.einheiten), dienstarten: liste(m0.dienstarten), qualifikationen: liste(m0.qualifikationen),
+    abwesenheiten: liste(m0.abwesenheiten), anfragen: liste(m0.anfragen) };
   const ym = heute().slice(0, 7);
   const jahr = Number(ym.slice(0, 4));
   const tabellen = {};

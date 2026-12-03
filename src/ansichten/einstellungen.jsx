@@ -285,7 +285,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
         <CardHead>Deine Daten</CardHead>
         <Zeile titel="Auskunft nach Artikel 15"
           text="Alles, was über dich gespeichert ist, als Datei.">
-          <Btn size="sm" onClick={() => { akt.auskunftErzeugen(p.id); melde("Auskunft erzeugt."); }}>
+          <Btn size="sm" onClick={() => akt.auskunftErzeugen(p.id)}>
             Erzeugen</Btn>
         </Zeile>
         <Zeile titel="Was gespeichert wird"
