@@ -106,7 +106,7 @@ export function protokollZeilen(m, liste = BRANCHENMODULE) {
       else if (typeof x.modul === "string" && x.modul) teile.push(x.modul);
       let was = typeof x.art === "string" && x.art ? (ART[x.art] || x.art) : "Eintrag";
       if ((x.art === "moduldaten-loeschung" || x.art === "moduldaten-berichtigung") && Number.isInteger(x.anzahl))
-        was += ` von ${x.anzahl} ${x.anzahl === 1 ? "Datensatz" : "Datensätzen"}`;
+        was += ` (${x.anzahl} ${x.anzahl === 1 ? "Datensatz" : "Datensätze"})`;
       if (regel) was += ` „${regel.bezeichnung}“`;
       else if (typeof x.regelId === "string" && x.regelId) was += ` (${x.regelId})`;
       const zusatz = [STUFE[x.stufe] ? `Stufe ${STUFE[x.stufe]}` : "", PRUEFSTATUS[x.pruefstatus] || ""].filter(Boolean).join(", ");

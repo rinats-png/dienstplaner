@@ -78,7 +78,7 @@ describe("Inhalt an der echten Serversicht des Betriebsrats", () => {
   });
   it("Modulprotokoll lesbar, neueste zuerst, ohne Grund und Aktenzeichen des Ausnahmewegs", () => {
     expect(html).toMatch(/Modulprotokoll/);
-    expect(html).toMatch(/02\.12\.2026[^<]*Wachbuch[^<]*Datenschutz-Ausnahmeweg: Löschung von 2 Datensätzen/);
+    expect(html).toMatch(/02\.12\.2026[^<]*Wachbuch[^<]*Datenschutz-Ausnahmeweg: Löschung \(2 Datensätze\)/);
     expect(html.indexOf("02.12.2026")).toBeLessThan(html.indexOf("30.11.2026"));
     expect(html).toMatch(/30\.11\.2026[^<]*Objektbezogene Posten[^<]*eingeschaltet[^<]*von V Nl1/);
     expect(html).not.toMatch(/DS-2026-014|art17|moduldaten-/);

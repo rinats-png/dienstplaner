@@ -131,6 +131,9 @@ export const HILFE_KORPUS = Object.freeze([
   { id: "h-bereiche-zuordnen", titel: "Personen Bereichen zuordnen", recht: "plan.edit.unit", modell: true,
     schlagworte: "bereich bereiche bereichsplan zuordnen zuordnung wachabteilung tageseinsatz einheit station",
     text: "Mit dem Modul Bereichsplan ordnet die Schichtverantwortung unter „Heute“, „Branchenmodule“ Personen, die am Tag zur eigenen Einheit gehören, den Bereichen der eigenen Einheit zu: Tag und Dienst wählen, dann je Person den Bereich. Leitung und Planung ordnen unter „Verwaltung“, „Betrieb“ in allen Einheiten zu. Die Bereiche selbst pflegen Leitung und Planung." },
+  { id: "h-module-betriebsrat", titel: "Branchenmodule als Betriebsrat prüfen", recht: "audit.view", modell: true,
+    schlagworte: "betriebsrat branchenmodul branchenmodule modul eingeschaltet mitbestimmung bestaetigt bestaetigung grundlage modulprotokoll technische einrichtung 87",
+    text: "Unter „Prüfung“, „Branchenmodule“ siehst du als Betriebsrat, welche Module der gebuchten Pakete eingeschaltet sind, wer wann geschaltet und die Mitbestimmung bestätigt hat, mit der angegebenen Grundlage, und das Modulprotokoll, die neuesten Einträge zuerst. Die Ansicht ist nur lesen; ein- und ausschalten kann nur die Organisationsleitung. Grund und Aktenzeichen eines Datenschutz-Ausnahmewegs stehen dort nicht, nur Art und Anzahl der Datensätze." },
 ]);
 
 /**
