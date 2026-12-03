@@ -137,7 +137,7 @@
     "pruefung:registrierung": "vitest run pruefungen/registrierung.test.js",
     "pruefung:starten": "vitest run pruefungen/starten.test.js pruefungen/selbststart-platzhalter-angriff.test.js pruefungen/selbststart-abbruch.test.js",
     "pruefung:provisionierung": "vitest run pruefungen/provisionierung.test.js",
-    "pruefung:registrierung-http": "vitest run pruefungen/registrierung-http.test.js pruefungen/konto-oberflaeche.test.js pruefungen/konto-testbetrieb-http.test.js pruefungen/passwort-zuruecksetzen.test.js pruefungen/konto-testbetrieb-faktor.test.js pruefungen/herunterfahren-hintergrund.test.js pruefungen/konto-faktor-selbstbedienung.test.js pruefungen/registrierung-missbrauch.test.js pruefungen/verwalter-erneuern.test.js pruefungen/konto-anspruch-aufraeumen.test.js pruefungen/zugaenge-erneuern.test.js pruefungen/registrierung-bereit.test.js",
+    "pruefung:registrierung-http": "vitest run pruefungen/registrierung-http.test.js pruefungen/kontakt-formular.test.js pruefungen/konto-oberflaeche.test.js pruefungen/konto-testbetrieb-http.test.js pruefungen/passwort-zuruecksetzen.test.js pruefungen/konto-testbetrieb-faktor.test.js pruefungen/herunterfahren-hintergrund.test.js pruefungen/konto-faktor-selbstbedienung.test.js pruefungen/registrierung-missbrauch.test.js pruefungen/verwalter-erneuern.test.js pruefungen/konto-anspruch-aufraeumen.test.js pruefungen/zugaenge-erneuern.test.js pruefungen/registrierung-bereit.test.js",
     "pruefung:registrierung-schalter": "vitest run pruefungen/registrierung-schalter.test.js",
     "pruefung:selbststart-schalter": "vitest run pruefungen/selbststart-schalter.test.js",
     "pruefung:demo-schalter": "vitest run pruefungen/demo-schalter.test.js",
