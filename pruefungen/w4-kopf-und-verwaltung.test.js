@@ -110,6 +110,18 @@ describe("38 Dienstarten", () => {
     expect(ma).not.toContain("dienstart-neu");
     expect(ma).not.toMatch(/aria-label="[^"]+ bearbeiten"/);
   });
+
+  /* Design-Abgleich 38 (W4, 2026-12-03): drei Spalten bei 1440 px (Mindestbreite 380), Löschen als leiser Textknopf. */
+  it("Raster mit Mindestbreite 380 px; Löschen leise (ohne Fläche), Name bleibt „… löschen“", async () => {
+    const { Dienstarten } = await import("../src/ansichten/dienstarten.jsx");
+    const m = lindenhof();
+    const html = renderToStaticMarkup(h(Dienstarten, { sitz: sitzVon(m, "leitung"), akt }));
+    expect(html).toContain("minmax(min(100%,380px),1fr)");
+    const knoepfe = html.match(/<button[^>]*loeschen-leise[^>]*>/g) || [];
+    expect(knoepfe).toHaveLength(m.dienstarten.length);
+    for (const k of knoepfe) expect(k).toMatch(/aria-label="[^"]+ löschen"/);
+    expect(lies("src/v4/app-stil.js")).toContain(".btn.loeschen-leise{background:transparent; border-color:transparent;}");
+  });
 });
 
 describe("41 Datenschutz", () => {

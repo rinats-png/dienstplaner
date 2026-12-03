@@ -124,7 +124,9 @@ export function Dienstarten({ sitz, akt }) {
       <H1 sub="Dienstarten sind vollständig frei gestaltbar: Zeiten, Pause, Farbe, Ort, Mindestbesetzung je Wochentag und geforderte Qualifikationen. Ein Außenposten wird automatisch aus der Einheit besetzt, die den Quelldienst fährt."
         right={editierbar && <Btn kind="primary" className="mit-plus" onClick={() => oeffnen(null)}>Dienstart anlegen</Btn>}>Dienstarten</H1>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,320px),1fr))", gap: 16 }}>
+      {/* Designreferenz 38 (W4-Abgleich): drei Spalten bei 1440 px (Mindestbreite 380 statt 320), damit Kopf und Pillen
+          einer Karte nicht umbrechen. */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,380px),1fr))", gap: 16 }}>
         {m.dienstarten.map((d) => {
           const verwendet = m.zyklus.tage.filter((t) => t === d.id).length
             + Object.values(m.abweichungen).filter((v) => v === d.id).length;
@@ -163,8 +165,9 @@ export function Dienstarten({ sitz, akt }) {
               <div style={{ display: "flex", gap: 9, marginTop: 18, alignItems: "center" }}>
                 <span style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>
                   {verwendet > 0 ? `${verwendet}× verwendet` : "nicht verwendet"}</span>
-                {/* Löschen bleibt (in der Referenz nicht gezeigt, Abweichung in design.json). */}
-                {editierbar && <Btn size="sm" kind="danger" style={{ marginLeft: "auto" }}
+                {/* Löschen bleibt (in der Referenz nicht gezeigt, Abweichung in design.json), aber leise: Text in der
+                    Gefahrfarbe ohne Fläche (loeschen-leise), damit die Karte wie in der Referenz ruhig bleibt. */}
+                {editierbar && <Btn size="sm" kind="danger" className="loeschen-leise" style={{ marginLeft: "auto" }}
                   aria-label={`${d.name} löschen`} onClick={() => akt.loescheDienstart(d.id)}>Löschen</Btn>}
               </div>
             </Card>);
