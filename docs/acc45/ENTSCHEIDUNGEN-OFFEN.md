@@ -98,6 +98,8 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
 - Die Maske (`wachbuch-eintrag.js`) hat keinen Nachtragsbezug. Korrekturen sind heute neue Einträge, der Hinweis in der Maske sagt das.
 - Der Schreibweg für Beschäftigte ist **schon offen** (WB-1, Betreiberentscheidung 2026-11-30): `WACHBUCH_EINTRAG_ROLLEN` =
   Leitung, Planung, Beschäftigte, jeweils nur mit Posten-Einteilung am Tag (R-2), nur heute oder gestern (`WACHBUCH_RUECKTAGE = 1`).
+  Nachträge: bis einschließlich 7 Kalendertage nach dem Ursprung, danach nur die Leitung mit Pflichtbegründung — verbindlich
+  entschieden (Betreiber 2026-12-03, `ENTSCHEIDUNG-ABSCHLUSS-2026-12-03.md` §2), fest ohne Schalter, beide Schreibwege.
   Der Hinweis gegen Gesundheitsdaten (Art. 9) steht schon an der Maske (`WACHBUCH_FREITEXT_HINWEIS`).
 - Offen ist nur der Nachtragsbezug in der Maske. Dazu gehört die Frage, ob ein Nachtrag an dieselbe Frist (heute/gestern) gebunden ist:
   Heute gilt die Frist für das Datum des Nachtrags, nicht für den Ursprungseintrag.

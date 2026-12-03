@@ -49,7 +49,7 @@ Zusätzlich für **alle** eintragenden Rollen:
 | keine `einheitId` über diesen Weg (→ 400); Einträge ohne Einheit | Befund M-WB1 (frei gewählte Einheit legt Freitext einer fremden Schichtverantwortung offen), R-10 offen; W4 a („nie Einträge ohne Einheit“ für SV) → Frage F-2 |
 | nur anhängen; gespeicherte Einträge byte-gleich; Löschung nur über den Ausnahmeweg Art. 17 (`PUT /api/bestand` mit `moduldatenAusnahme`, unverändert) | W2 a, R-7, R-9 |
 | Nachtrag nur zu einem Eintrag, den die Rolle sieht (Beschäftigte nur eigene, sonst „unbekannt“) | W4 b (Beschäftigte nur eigene Einträge, keine Offenlegung anderer) |
-| nur heute oder gestern (Europe/Berlin) | keine Entscheidung vorhanden → konservativ, Frage F-4 |
+| nur heute oder gestern (Europe/Berlin) | entschieden (Betreiber 2026-12-03, `ENTSCHEIDUNG-ABSCHLUSS-2026-12-03.md` §2): gewöhnliche Einträge heute/gestern; Nachträge bis 7 Tage nach dem Ursprung, danach nur die Leitung mit Begründung |
 | Mandant nur aus der Sitzung (`eigenerMandant`); jedes Feld außer den sieben erlaubten → 400 | R-8 |
 | Rumpf ≤ 8 KB (413), Text ≤ 1000 Zeichen (422), Wachbuch ≤ 20 000 Einträge | `WACHBUCH_GRENZEN` |
 | Bremse „schreiben“ vor jedem Protokolleintrag; Raumsperre + erwarteter Stand | Muster `POST /api/krankmeldung` (RB-2), WP-02/WP-45 |

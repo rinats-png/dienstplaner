@@ -74,7 +74,8 @@ describe("Formular", () => {
     expect(tagEintragbar("2026-11-29", HEUTE)).toBe(true);
     expect(tagEintragbar("2026-11-28", HEUTE)).toBe(false);
     expect(tagEintragbar("2026-12-01", HEUTE)).toBe(false);
-    expect(html(k({ datum: "2026-11-28" }))).toContain("nur für heute oder gestern");
+    /* Älter als gestern: nur Nachtrag (bis 7 Tage, Betreiberentscheidung 2026-12-03 §2); älter als 7 Tage: nur der Hinweis. */
+    expect(html(k({ datum: "2026-11-20" }))).toContain("nur für heute oder gestern");
   });
   it("Hinweis zum Freitext und zur Unveränderlichkeit; keine Feldwerte für Verfasser oder Zeit", () => {
     const t = html(k());

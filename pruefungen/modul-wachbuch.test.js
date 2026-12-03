@@ -26,7 +26,7 @@ const NEU = (extra = {}) => { const { einheitId: _e, ...rest } = EINTRAG(extra);
 /** Die gespeicherte Form { "Kennung|Tag": Eintrag } (Löschlauf- und Ausnahmeweg-Form). */
 const K = (liste) => Object.fromEntries(liste.map((e) => [`${e.id}|${e.datum}`, e]));
 const JETZT = "2026-11-02T09:00:00.000Z";
-const ktx = (extra = {}) => ({ person: "p1", jetzt: JETZT, darfEintragen: () => true, ...extra });
+const ktx = (extra = {}) => ({ person: "p1", jetzt: JETZT, darfEintragen: () => true, heute: DATUM, ...extra });
 
 describe("Registry und Katalog", () => {
   it("Modul registriert, Sicherheit, „vorlaeufig“ (Live-Aktivierung), Personenfeld, Kontrollintervall-Vorgabe 0 (aus)", () => {
