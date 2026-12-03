@@ -183,6 +183,30 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   - Tageswechsel: Entwurfszellen mit Tag ≤ heute verfallen (Zahl ins Protokoll). Monatsabschluss entfernt Reste.
 - **Pflicht-Mutationen:** verfallene Entwurfszelle wird wirksam; direkter Schreibvorgang in einen Monat mit Version geht durch.
 - **Hängt an:** P18-2.
+- **Gebaut (2026-12-03):** `server/lib/plan-entwurf.mjs`, Route `POST /api/plan-entwurf` und PUT-Sperre in `daten.mjs`
+  (beide nur mit `ENTWURFSMODELL_AN === true`).
+  - Rumpf `{ ym, basisVersion, entwurf, zellen: [{ person, tag, wert }] }`, höchstens 200 Zellen; `wert` Dienstart oder
+    "-" setzt, `null` verwirft; der veröffentlichte Wert entfernt die Zelle. `basis`, `von`, `herkunft` ("mensch"), `am`
+    setzt der Server; ein Client-Feld dafür ist `anfrage-ungueltig`.
+  - Auflagen: I-1 `von` = aktive Person der Sitzung im Betrieb (nicht anonymisiert, kein Austritt vor heute); I-3 `basis`
+    aus `aufgeloesterMonat` auf dem frisch gelesenen vollen Stand unter der Raumsperre. Erneutes Setzen führt `basis` auf
+    den heutigen veröffentlichten Wert nach (bewusste Entscheidung der Person).
+  - Nur Monate mit Version (`keine-version`), Basisversion und Entwurf-Hash müssen passen, nur Tage nach heute, nie ein
+    abgeschlossener Monat. Jedes Schreiben setzt den Entwurf auf `offen` (ein Prüfvermerk entfällt).
+  - Rechte: `plan.edit.all` mit vollem Schreibumfang; Schichtverantwortung (`plan.edit.unit`) nur Personen ihrer Einheit
+    am Tag und sich selbst. Nie Demo, Sicherungsschlüssel, Intelligence.
+  - Fachprüfung nur als Hinweis: `hinweise { sperrend, warnend }` (Zahlen), nie eine Absage; bei Zeitbudget `null`.
+  - Verfall: Zellen mit Tag ≤ heute oder in einem abgeschlossenen Monat entfallen bei jedem Entwurfsschreiben, Hashes der
+    betroffenen Monate nachgeführt, leere Monate ohne Entwurf; Zahl in Antwort und Spur. **Abweichung:** kein eigener
+    täglicher Lauf und kein Eingriff in den Monatsabschluss-Weg (der segmentweise Abschluss schreibt nur Kern und Monat);
+    verfallene Zellen wirken nie (Veröffentlichen übernimmt nur künftige), Reste räumt das nächste Entwurfsschreiben oder
+    die Aufbewahrung (P18-3b).
+  - PUT-Sperre (`direkteAenderungGesperrt`): im aktivierten Betrieb jede Änderung an `abweichungen` in einem Monat mit
+    Version → 409 `entwurf-noetig`, nichts geschrieben; vor der Fachprüfung, auf dem gespeicherten Betrieb. Gilt für alle
+    Tage des Monats (auch vergangene) bis P18-8 den Sofortweg bringt. Andere Serverwege, die `abweichungen` ändern
+    (Tausch, Krankmeldung, Planer-Übernahme), sind nicht gesperrt: P18-8.
+  - Tests `pruefungen/entwuerfe-p18-7-entwurf-schreiben.test.js`; Mutationen (beide Pflicht, dazu I-1, I-3, Hinweis statt
+    Sperre, Einheitsgrenze, Client-Felder, erwarteter Stand, Tag heute, abgeschlossener Monat) rot.
 
 ### P18-8 Sofortänderung (T3, Teil 2) — 1,5–2,5 PT
 
