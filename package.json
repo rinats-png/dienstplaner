@@ -180,7 +180,7 @@
     "sicherheit:geheimnisse": "node werkzeug/sicherheit/geheimnisse.mjs",
     "sicherheit:wiederherstellung": "node werkzeug/sicherheit/wiederherstellung-uebung.mjs",
     "pruefung:vergleich": "node pruefungen/vergleich.mjs",
-    "pruefung:g9": "vitest run pruefungen/g9-nachtrag.test.js pruefungen/g9-nachtrag2.test.js pruefungen/g9-nachtrag3.test.js pruefungen/g9-verkauf.test.js pruefungen/preise-quelle.test.js pruefungen/preise-serverfelder.test.js pruefungen/preise-wechselweg.test.js pruefungen/preise-verdrahtung.test.js pruefungen/leistungen-werbung.test.js pruefungen/app-rechner-zusagen.test.js pruefungen/preisgestaltung.test.js pruefungen/stufen.test.js",
+    "pruefung:g9": "vitest run pruefungen/g9-nachtrag.test.js pruefungen/g9-nachtrag2.test.js pruefungen/g9-nachtrag3.test.js pruefungen/g9-verkauf.test.js pruefungen/preise-quelle.test.js pruefungen/preise-serverfelder.test.js pruefungen/preise-wechselweg.test.js pruefungen/preise-verdrahtung.test.js pruefungen/leistungen-werbung.test.js pruefungen/app-rechner-zusagen.test.js pruefungen/tarifkopie-pruefen.test.js pruefungen/preisgestaltung.test.js pruefungen/stufen.test.js",
     "pruefung:rechtstexte": "vitest run pruefungen/rechtstexte.test.js pruefungen/rechtstexte-entwurf.test.js pruefungen/social-vorschau.test.js pruefungen/art9-katalog.test.js",
     "pruefung:selbstauskunft-ui": "vitest run pruefungen/selbstauskunft.test.js pruefungen/selbstauskunft-oberflaeche.test.js pruefungen/einbindung-korrektur-selbstauskunft.test.js",
     "pruefung:wp16c-messung": "vitest run pruefungen/wp16c-messung.test.js --testTimeout=120000",

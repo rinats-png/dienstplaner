@@ -100,11 +100,12 @@ const NACHTRAG_PILOT = {
 /* Nachtrag Preisquelle (Betreiberentscheidung 03.12.2026 P-1/P-7, W12 Schritt 2): Die Tarifansicht ist nur noch lesbar
    (Zahlen aus server/lib/preise.mjs, Migrationshinweis zur db.tarife-Kopie) — eine Neufassung der Datei ohne Radius- und
    Farbstellen, daher nicht als Einzelersetzung zurückrechenbar. Gepinnt wird stattdessen der neue Stand per Prüfsumme;
-   die Basis-Prüfsumme der Fixture bleibt unverändert und wird mitgeprüft. Jede weitere Änderung braucht einen neuen Nachtrag. */
+   die Basis-Prüfsumme der Fixture bleibt unverändert und wird mitgeprüft. Jede weitere Änderung braucht einen neuen Nachtrag.
+   Nachtrag W14 L-1: KOPIE_FELDER um paketeFrei ergänzt (eine Kommentarzeile, ein Feld) — neuer Stand neu gepinnt. */
 const NACHTRAG_PREISQUELLE = {
   datei: "src/ansichten/betreiber-tarife.jsx",
   basis: "687503d0f43b3639706872606c85c3154a51ccc3605db7f0bed53654382199ac",
-  neu: "7b94c01c123323744ff44ada5069566087efc0af71222a2b5f697c00178acd60",
+  neu: "0fd333151d1082ddd200926a0fcc002335fe872e03b68ce7a4083369f89ccb4a",
 };
 
 /* Nachtrag Preisquelle in der Mandantenanlage (P-1, P-6): Tarifliste aus der Preisquelle statt db.tarife, Testbetrieb

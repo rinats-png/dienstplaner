@@ -11,7 +11,8 @@ import { eur } from "../lib/format.js";
 import { STANDORT_BAENDER } from "../standorte.js";
 import { AKTUELLE_PREISVERSION, ALTE_PREISVERSION, preisversion } from "../../server/lib/preise.mjs";
 
-const KOPIE_FELDER = ["grund", "planerInklusive", "standorteInklusive"];
+/* W14 L-1: auch paketeFrei (Enterprise: Altversion 2, aktuell 1) — gleiche Felder wie werkzeug/tarifkopie-pruefen.mjs. */
+const KOPIE_FELDER = ["grund", "planerInklusive", "standorteInklusive", "paketeFrei"];
 
 /** Weicht die gespeicherte Kopie db.tarife von der Version ab, die für Bestände ohne Versionsangabe gilt? */
 const kopieWeichtAb = (tarife) => {
