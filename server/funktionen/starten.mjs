@@ -85,7 +85,16 @@ export default async (req) => {
       return zuVielAntwort(b.wartet);
     }
 
-    const rumpf = await req.json();
+    /* Befund W1-1 (2026-12-03): Ein leerer oder kaputter Rumpf ist ein Fehler des Aufrufers (400), kein Serverfehler.
+       Gelesen wird erst nach Herkunft, Schalter und Bremse — ein kaputter Rumpf zählt also weiter in der Bremse.
+       Leer gilt wie {} (wie rumpfLesen in einladung.mjs): Dann fehlt der Name, und die Namensprüfung unten antwortet. */
+    let text;
+    try { text = await req.text(); } catch { text = ""; }
+    let rumpf;
+    try { rumpf = JSON.parse(text.trim() === "" ? "{}" : text); }
+    catch { return antwort({ fehler: "Der Rumpf ist kein gültiges JSON." }, 400); }
+    if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf))
+      return antwort({ fehler: "Der Rumpf muss ein JSON-Objekt sein." }, 400);
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);   /* WP-19.5 Nachtrag (Review #505 A1): Tiefendeckel vor jeder Verwendung des Rumpfs. */
     const { name, branche, email, rollen, land } = rumpf;
     if (!name || String(name).trim().length < 3)
