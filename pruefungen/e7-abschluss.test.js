@@ -446,6 +446,42 @@ describe("E7-1: kein abgelöster Faktor und kein abgelöster Code lebt nach eine
     F.P1 = e.geheimnis;
   }, 120000);
 
+  /* O1 (CENTRIC-STAND Z10): genau der Weg „Sicherung VOR dem Verlustfall, Rücksprung NACH dem Einlösen“. Der Faktor
+     des verlorenen Geräts wurde vorher nicht anderweitig abgelöst — allein das Einlösen muss ihn ins Ablösebuch tragen. */
+  it("O1: sichern → Verlustfall einlösen → alte Sicherung zurückspielen → der ersetzte Faktor bleibt abgelehnt", async () => {
+    weiter(7200);
+    const ALT = F.Q3;
+    weiter(30);
+    expect((await anmelden("Q3", totp(ALT))).status).toBe(200);
+    const sicherung = `${wurzel}-sicherung-o1`;
+    await cp(wurzel, sicherung, { recursive: true });
+    try {
+      const m = await melden("Q3");
+      expect(m.status, m.roh).toBe(200);
+      await ZR.hintergrundAbwarten();
+      const a = await freigeben("Q1", m.fall, "persoenlich", { personalnummer: "PN-q3" });
+      expect(a.status, a.roh).toBe(200);
+      const b = await freigeben("Q2", m.fall, "rueckruf", { personalnummer: "PN-q3" });
+      expect(b.stand, b.roh).toBe("freigegeben");
+      const e = await anfrage({ zugangscode: Z.Q3.code, zweifaktorAktion: "verlust-einloesen", freigabe: b.freigabe });
+      expect(e.status, e.roh).toBe(200);
+      weiter(30);
+      const best = await anfrage({ zugangscode: Z.Q3.code, zweifaktorAktion: "bestaetigen", zweifaktor: totp(e.geheimnis) });
+      expect(best.status, best.roh).toBe(200);
+      weiter(30);
+      expect((await anmelden("Q3", totp(ALT))).status).toBe(401);
+
+      await rm(wurzel, { recursive: true, force: true });
+      await cp(sicherung, wurzel, { recursive: true });
+
+      weiter(30);
+      const alt = await anmelden("Q3", totp(ALT));
+      expect(alt.status, alt.roh).toBe(401);
+      expect(alt.sitzung).toBeUndefined();
+      expect(await spur()).toMatch(/abgeloest/);
+    } finally { await rm(sicherung, { recursive: true, force: true }); }
+  }, 120000);
+
   it("fehlt das Buch, gilt kein Faktor (503), mit Buch wieder", async () => {
     const datei = path.join(`${wurzel}-zustand`, KB.KONTOBUCH_DATEI);
     await rename(datei, `${datei}.weg`);
