@@ -46,6 +46,8 @@ import { voruebergehend } from "./server/lib/bestand.mjs";
 import { bindungErneuern, zustandPruefen, zustandsVerzeichnis } from "./server/lib/schluesselepoche.mjs";
 import { widerrufbuchStart, buchGeprueft } from "./server/lib/widerrufbuch.mjs";
 import { kontobuchStart, kontobuchGeprueft } from "./server/lib/kontowiderrufbuch.mjs";
+import { verlustbuchPruefen, befundText } from "./server/lib/verlustbuch.mjs";
+import { hintergrundAbwarten, HINTERGRUND_FRIST_MS } from "./server/lib/passwortzuruecksetzen.mjs";
 import { kanalStarten, haltObergrenze, HALT_ORDNER } from "./server/lib/schreibhalt.mjs";
 import { vertrauteListe, herkunftBestimmen, xffOhneVertrauenMelden, adresseFuersProtokoll } from "./server/lib/schutz.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; je Aufruf gelesen). */
@@ -583,6 +585,19 @@ zustandPruefen().then((z) => {
 bindungTakt();
 setInterval(bindungTakt, 60_000).unref();
 
+/* O1 (W6-Review, server/lib/verlustbuch.mjs): Nach einer Wiederherstellung kann ein eingelöster Verlustfall in der
+   Ablage fehlen — und der damals ersetzte zweite Faktor wieder gelten. Beim Start prüfen und MELDEN; nichts wird
+   zurückgesetzt (Rückweg: docs/RESTORE-ANLEITUNG.md, werkzeug/verlustfaelle-pruefen.mjs). */
+verlustbuchPruefen(getStore({ name: "centric", consistency: "strong" })).then((p) => {
+  if (p.befunde.length) {
+    console.error(`WARNUNG Verlustbuch: ${p.befunde.length} eingelöste Verlustfälle fehlen nach einer Wiederherstellung, `
+      + "der ersetzte zweite Faktor gilt wieder.");
+    for (const b of p.befunde) console.error(`WARNUNG Verlustbuch: ${befundText(b)}`);
+  } else if (p.geprueft || p.kaputt) {
+    console.log(`Verlustbuch: ${p.geprueft} eingelöste Fälle geprüft, kein Befund${p.kaputt ? `, ${p.kaputt} unlesbare Zeilen` : ""}`);
+  }
+}, (e) => console.error("WARNUNG Verlustbuch: nicht prüfbar:", e && e.message ? e.message : e));
+
 /* Regelmäßige Zustandsprüfung mit Alarm (WP-05). Vorgabe: prüfen und im Log
    vermerken; ein Alarmkanal erst mit CENTRIC_ALARM_WEBHOOK. */
 if ((process.env.CENTRIC_UEBERWACHUNG || "an").trim().toLowerCase() !== "aus") ueberwachungStarten();
@@ -688,7 +703,13 @@ function beenden(signal) {
      erkannt wird. Bei SIGKILL oder Absturz fehlt dieser Schritt; dann bleibt der Minutentakt. */
   const bindungFertig = bindungErneuern({ nurWennVorhanden: true }).catch((e) =>
     console.error("Sicherungsschlüssel: Bindung beim Beenden nicht erneuert:", e && e.message ? e.message : e));
-  server.close(() => { bindungFertig.finally(() => process.exit(0)); });
+  /* Arbeit nach der Antwort (Passwort vergessen/zurücksetzen: Ablage, Mail) zu Ende kommen lassen — höchstens
+     HINTERGRUND_FRIST_MS, unter dem erzwungenen Ende unten. */
+  const hintergrund = hintergrundAbwarten({ frist: HINTERGRUND_FRIST_MS }).then((h) => {
+    if (h.fertig) console.log("Hintergrund: alle Arbeiten abgeschlossen");
+    else console.warn(`Hintergrund: nach ${HINTERGRUND_FRIST_MS} ms noch ${h.offen} offen — Beenden trotzdem`);
+  }, () => {});
+  server.close(() => { Promise.allSettled([bindungFertig, hintergrund]).then(() => process.exit(0)); });
   if (typeof server.closeIdleConnections === "function") server.closeIdleConnections();
   setTimeout(() => { console.warn("Beenden erzwungen"); process.exit(0); }, 8_000).unref();
 }

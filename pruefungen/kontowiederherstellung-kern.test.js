@@ -20,10 +20,18 @@
    server/lib/kontowiederherstellung.mjs und zweifaktorNachVerlustNeu fehlen.
    ========================================================================== */
 
-import { describe, it, expect, beforeAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 const PFEFFER = "pfeffer-wr-3-kern-0123456789abcdef";
 process.env.CENTRIC_PFEFFER = PFEFFER;
+/* O1 (verlustbuch.mjs): Mit gebundener Epoche vermerkt das Einlösen den Fall im Zustandsverzeichnis — eigenes, leeres. */
+const TMP = mkdtempSync(path.join(tmpdir(), "centric-wr3-kern-"));
+process.env.CENTRIC_DATEN = path.join(TMP, "daten");
+process.env.CENTRIC_ZUSTAND = path.join(TMP, "zustand");
+afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 
 let KW, ZF;
 beforeAll(async () => {

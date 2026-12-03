@@ -40,6 +40,12 @@
      nur das Passwort. Wer danach anmeldet, braucht weiter den Code aus der
      App; ein Faktor-Rücksprungsperre (BE-2 A1) bleibt bestehen.
    - Keine Sitzung, kein Cookie. Danach meldet sich der Mensch an.
+   - Danach eine Benachrichtigung „Passwort wurde geändert" an die Adresse
+     des Kontos (geaendertMail): ohne Link, ohne Token, mit Hinweis, was zu
+     tun ist. Wie die Anfrage nach der Antwort (imHintergrund).
+
+   Herunterfahren: server.mjs wartet bei SIGTERM mit hintergrundAbwarten
+   höchstens HINTERGRUND_FRIST_MS auf diese Arbeiten, dann ist Schluss.
 
    Ein Konto im Zustand „eingeladen" bekommt keinen Link: Sein Weg zum
    Passwort ist die Einladung bzw. die Adressbestätigung. Ein aktives Konto
@@ -93,6 +99,31 @@ export function zuruecksetzMail(token) {
   return { betreff, text };
 }
 
+/**
+ * Benachrichtigung nach dem Zurücksetzen (Restrisiko 3): an die Adresse des Kontos, OHNE Link und OHNE Token — sie
+ * öffnet nichts, sie sagt nur, was geschehen ist und was zu tun ist, wenn man es nicht selbst war.
+ */
+export function geaendertMail() {
+  const betreff = "CENTRIC: Dein Passwort wurde geändert";
+  const text = [
+    "Das Passwort deines CENTRIC-Kontos wurde eben über den Link zum Zurücksetzen",
+    "neu festgelegt. Alle Geräte dieses Kontos wurden dabei abgemeldet.",
+    "",
+    "Warst du das? Dann ist nichts weiter zu tun.",
+    "",
+    "Warst du es nicht?",
+    "1. Lege sofort ein neues Passwort fest: auf der Anmeldeseite von CENTRIC",
+    "   „Mit E-Mail und Passwort anmelden“ und dann „Passwort vergessen?“ wählen.",
+    "2. Sichere dein E-Mail-Postfach (eigenes Passwort ändern) — wer dein Passwort",
+    "   zurücksetzen konnte, hatte Zugriff auf diese Mails.",
+    "3. Richte den zweiten Faktor für dein Konto ein, falls noch nicht geschehen,",
+    "   und informiere deine Organisationsleitung.",
+    "",
+    "Diese E-Mail enthält bewusst keinen Link.",
+  ].join("\n");
+  return { betreff, text };
+}
+
 /* --------------------------------------------------------------------------
    HINTERGRUND — die Antwort wartet nicht auf Ablage und Versand
    -------------------------------------------------------------------------- */
@@ -111,9 +142,26 @@ export function imHintergrund(arbeit) {
   return p;
 }
 
-/** Für Prüfungen und geordnetes Herunterfahren: wartet, bis alle Hintergrundarbeiten fertig sind. */
-export async function hintergrundAbwarten() {
-  while (laufend.size) await Promise.allSettled([...laufend]);
+/** Obergrenze beim Herunterfahren (server.mjs, SIGTERM): unter dem erzwungenen Ende nach 8 s und den 10 s von Docker. */
+export const HINTERGRUND_FRIST_MS = 5000;
+
+/**
+ * Für Prüfungen und geordnetes Herunterfahren: wartet, bis alle Hintergrundarbeiten fertig sind — höchstens `frist`
+ * Millisekunden (ohne Frist: unbegrenzt). Auch was während des Wartens hinzukommt, wird abgewartet.
+ * @param {{frist?: number}} [o]
+ * @returns {Promise<{fertig: boolean, offen: number}>}
+ */
+export async function hintergrundAbwarten({ frist = Infinity } = {}) {
+  const ende = Date.now() + frist;
+  while (laufend.size) {
+    const rest = ende - Date.now();
+    if (rest <= 0) return { fertig: false, offen: laufend.size };
+    let wecker;
+    const zeit = Number.isFinite(rest) ? new Promise((r) => { wecker = setTimeout(r, rest); }) : null;
+    await Promise.race([Promise.allSettled([...laufend]), ...(zeit ? [zeit] : [])]);
+    if (wecker) clearTimeout(wecker);
+  }
+  return { fertig: true, offen: 0 };
 }
 
 /* --------------------------------------------------------------------------
@@ -194,10 +242,10 @@ async function unpassend(store, e, konto, ep) {
  * einlösen und erst danach schreiben.
  *
  * @param {object} store
- * @param {{token?: unknown, passwort?: unknown, jetzt?: () => number}} [o]
+ * @param {{token?: unknown, passwort?: unknown, jetzt?: () => number, versand?: Function}} [o]
  * @returns {Promise<{ok: boolean, grund?: string, hinweis?: string, sitzungen?: {beendet: number, fehler: number}}>}
  */
-export async function passwortZuruecksetzen(store, { token, passwort, jetzt = Date.now } = {}) {
+export async function passwortZuruecksetzen(store, { token, passwort, jetzt = Date.now, versand = sendeMail } = {}) {
   const absage = (grund) => ({ ok: false, grund, hinweis: HINWEIS_LINK });
   const nichtPruefbar = () => ({ ok: false, grund: "nicht-pruefbar",
     hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." });
@@ -240,6 +288,9 @@ export async function passwortZuruecksetzen(store, { token, passwort, jetzt = Da
     if (!stand.emailVerifiziertAm) await emailBestaetigen(store, stand.id).catch(() => null);
     /* Die Epoche ist schon erhöht (jede Sitzung ungültig); zusätzlich wegräumen. */
     const weg = await ueberallAbmelden(stand.id).catch(() => ({ ok: true, beendet: 0, fehler: 1 }));
+    /* Restrisiko 3: Benachrichtigung an die Adresse des Kontos (nie an eine Person eines Betriebs), nach der Antwort. */
+    const { betreff, text } = geaendertMail();
+    imHintergrund(Promise.resolve().then(() => versand(stand.email || stand.emailNorm, betreff, text)));
     return { ok: true, sitzungen: { beendet: weg.beendet, fehler: weg.fehler } };
   });
 }

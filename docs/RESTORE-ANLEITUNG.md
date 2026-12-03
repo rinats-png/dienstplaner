@@ -44,6 +44,24 @@ Immer gilt: **erst proben, dann zurückspielen** (`wiederherstellung-probe.sh --
 - Was seit der Sicherung geschah, ist zurückgenommen — auch Zugangsentzüge, Passwortänderungen, Sperren. Diese
   Liste (aus Protokollen) nach dem Start **erneut ausführen**.
 - Derselbe `CENTRIC_PFEFFER` ist Pflicht; ohne ihn ist keine Sicherung gegenprüfbar.
+- **Eingelöste Verlustfälle (Betriebsauflage O1, Kontowiederherstellung WR-3):** Wurde nach dem Sicherungsstand ein
+  Verlustfall eingelöst, steht in der zurückgespielten Ablage wieder der **alte** zweite Faktor dieses Zugangscodes —
+  das Geheimnis des verlorenen Geräts gilt wieder. Das Einlösen vermerkt jeden Fall außerhalb der Ablage
+  (`<CENTRIC_ZUSTAND>/verlust-eingeloest.jsonl`, nur Fall, Faktorkennung und Prüfwert, kein Geheimnis;
+  `server/lib/verlustbuch.mjs`). Das Zustandsverzeichnis nie zurückspielen, nie löschen.
+  - **Erkennen:** Der Server prüft beim Start und schreibt je Befund
+    `WARNUNG Verlustbuch: Verlustfall F-… (eingelöst …) fehlt nach einer Wiederherstellung …` ins Protokoll
+    (`docker compose logs centric-dp-web | grep Verlustbuch`). Ohne Befund: `Verlustbuch: N eingelöste Fälle geprüft,
+    kein Befund` (nur wenn es Einträge gibt). Auf dem Host, nur lesend und auch bei laufendem Server:
+    `CENTRIC_DATEN=… CENTRIC_ZUSTAND=… node werkzeug/verlustfaelle-pruefen.mjs` (Ausgang 0 kein Befund, 2 Befund,
+    1 nicht prüfbar; Quellstand in der Fassung des laufenden Bildes — das Werkzeug liegt nicht im Bild).
+  - **Nichts wird automatisch zurückgesetzt.** Je Befund entscheidet die Leitung des Betriebs (Fall-ID aus der
+    Meldung, Träger aus dem Protokoll des Verlustfalls): neuer Zugangscode für die Person (der alte wird gesperrt,
+    der zweite Faktor wird neu eingerichtet) — oder ein neuer Verlustfall mit Vier-Augen-Freigabe. Bis dahin den
+    Zugang als gefährdet behandeln. Danach den Befund vermerken:
+    `node werkzeug/verlustfaelle-pruefen.mjs --erledigt F-…` (schreibt nur ins Verlustbuch, nie in die Ablage). Richtet
+    derselbe Zugangscode einen neuen Faktor ein, endet der Befund ohnehin.
+  - Ist das Verlustbuch nicht schreibbar, wird kein Verlustfall eingelöst (503, fail-closed).
 
 ## 4. Probe-Restore-Routine
 

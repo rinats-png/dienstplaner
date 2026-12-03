@@ -201,6 +201,64 @@ describe("Wirkung", () => {
   }, LIMIT);
 });
 
+describe("Benachrichtigung „Passwort geändert“ (Restrisiko 3)", () => {
+  it("nach dem Zurücksetzen: Mail an die Kontoadresse, ohne Link, ohne Token, mit Hinweis", async () => {
+    const email = adresse("benach"); await konto(email);
+    await vergessen(email);
+    const t = letzterLink();
+    post = [];
+    expect((await setzen(t, NEU)).status).toBe(200);
+    await ZR.hintergrundAbwarten();
+    expect(post.map((m) => m.an)).toEqual([email]);
+    const m = post[0];
+    expect(m.betreff).toMatch(/Passwort wurde geändert/);
+    expect(m.text).not.toMatch(/https?:\/\//);
+    expect(m.text).not.toContain(t);
+    expect(m.text).not.toContain(NEU);
+    expect(m.text).toMatch(/Passwort vergessen/);          // was zu tun ist, wenn man es nicht war
+    expect(m.text).toMatch(/abgemeldet/);
+  }, LIMIT);
+
+  it("kein Zurücksetzen, keine Benachrichtigung (Regelfehler, ungültiger Link, Replay)", async () => {
+    const email = adresse("keinebenach"); await konto(email);
+    await vergessen(email);
+    const t = letzterLink();
+    post = [];
+    expect((await setzen(t, "kurz")).status).toBe(400);
+    expect((await setzen("C".repeat(43), NEU)).status).toBe(400);
+    await ZR.hintergrundAbwarten();
+    expect(post).toEqual([]);
+    expect((await setzen(t, NEU)).status).toBe(200);
+    expect((await setzen(t, NEU)).status).toBe(400);
+    await ZR.hintergrundAbwarten();
+    expect(post).toHaveLength(1);
+  }, LIMIT);
+
+  it("die Antwort wartet nicht auf die Benachrichtigung", async () => {
+    const email = adresse("benach-lauf"); await konto(email);
+    await vergessen(email);
+    const t = letzterLink();
+    let frei; haltPost = new Promise((r) => { frei = r; });
+    expect((await setzen(t, NEU)).status).toBe(200);
+    frei();
+    await ZR.hintergrundAbwarten();
+    expect(post.at(-1).betreff).toMatch(/geändert/);
+  }, LIMIT);
+});
+
+describe("Hintergrund mit Obergrenze (Restrisiko 1)", () => {
+  it("hintergrundAbwarten({ frist }) kehrt nach der Frist zurück und nennt, was offen ist", async () => {
+    let frei;
+    ZR.imHintergrund(new Promise((r) => { frei = r; }));
+    const t0 = Date.now();
+    const e = await ZR.hintergrundAbwarten({ frist: 200 });
+    expect(e).toEqual({ fertig: false, offen: 1 });
+    expect(Date.now() - t0).toBeLessThan(1500);
+    frei();
+    expect(await ZR.hintergrundAbwarten({ frist: 1000 })).toEqual({ fertig: true, offen: 0 });
+  }, LIMIT);
+});
+
 describe("Replay, Ablauf, Entwertung, Rücksprung", () => {
   it("ein Link gilt genau einmal — auch bei gleichzeitigen Versuchen", async () => {
     const email = adresse("einmal"); await konto(email);

@@ -93,6 +93,9 @@ COPY werkzeug/staging-smoke.mjs werkzeug/staging-geo.mjs werkzeug/staging-aufrae
 # WP-32d: Betreiber-2FA. Die Wiederherstellung am Server (Datenordner, Pfeffer und Betreibercode noetig; docs/acc45/wp32d-nachweis.md)
 # und der Vorlauf, mit dem die Gate-Proben den zweiten Faktor ueber die API einrichten (nur die Proben laden ihn).
 COPY werkzeug/betreiber-2fa-zuruecksetzen.mjs werkzeug/betreiber-faktor-vorlauf.mjs ./werkzeug/
+# O1 (Verlustweg): Nach einer Wiederherstellung prüfen, ob ein ersetzter Rollenfaktor wieder gilt (docs/RESTORE-ANLEITUNG.md §3).
+# Liest die Ablage nur; --erledigt schreibt ausschließlich ins Verlustbuch unter CENTRIC_ZUSTAND.
+COPY werkzeug/verlustfaelle-pruefen.mjs ./werkzeug/
 
 # Datenverzeichnis gehört dem unprivilegierten Benutzer `node` (uid 1000).
 # Im Betrieb wird es durch einen Bind-Mount ersetzt (./data:/data).
