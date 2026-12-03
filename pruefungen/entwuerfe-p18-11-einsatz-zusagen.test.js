@@ -1,5 +1,5 @@
 /* ==========================================================================
-   P18 Entscheidung 4 — POST /api/einsatz-zusagen (WP-23 Option C), dunkel
+   P18 Entscheidung 4 — POST /api/einsatz-zusagen (WP-23 Option C); versionsbezogener Teil dunkel (M-12 (a): 11d)
 
    Eine offene Einsatzanfrage der Planung an GENAU die Person der Sitzung für GENAU diese Zelle ist die Berechtigung (kein
    plan.edit). Die Zusage wirkt über den Kern der Sofortänderung: neue Version sofortaenderung, Mitteilung, Abbild,
@@ -120,9 +120,7 @@ describe("Einsatz zusagen", () => {
   it("nur heute und künftig, Monat mit Version, aktivierter Betrieb, nicht abgeschlossen", async () => {
     const r = await raum([betrieb()]);
     expect((await zusagen(r, "r4")).daten.code).toBe("vergangen");
-    expect((await zusagen(r, "r6")).daten.code).toBe("keine-version");
-    const r2 = await raum([betrieb({ extra: { einstellungen: {} } })]);
-    expect((await zusagen(r2, "r1")).daten.code).toBe("entwurfsmodell-aus");
+    /* Monat ohne Version und nicht aktivierter Betrieb: seit M-12 (a) direkt — entwuerfe-p18-11d. */
     const r3 = await raum([betrieb({ extra: { monatsabschluss: { [YM]: { abgeschlossen: true, am: "2099-05-02T08:00:00Z", wer: "p1", verlauf: [] } } } })]);
     expect((await zusagen(r3, "r1")).daten.code).toBe("monat-abgeschlossen");
   });
@@ -162,32 +160,7 @@ describe("Einsatz zusagen", () => {
     expect(ZUSAGE_STATUS["angebot-unbekannt"]).toBe(404);
   });
 
-  it("dunkel: ohne Schalter entwurfsmodell-aus, ohne zu lesen", async () => {
-    const falle = new Proxy({}, { get: () => () => { throw new Error("gelesen"); } });
-    for (const an of [false, undefined, "true", 1])
-      expect((await zusagenAktion({ store: falle, sitzung: MA("x"), rumpf: { anfrage: "r1" }, jetzt: JETZT }, an)).daten.code).toBe("entwurfsmodell-aus");
-  });
-
-  it("dunkel über den echten Handler: der Weg antwortet wie ein unbekannter, nichts geschrieben", async () => {
-    const r = await raum([betrieb()]);
-    const stand = (await lesen(r)).stand;
-    const token = (await sitzungAnlegen({ bestand: r, name: "Va1 Na1", rolle: "mitarbeiter", person: "a1", betrieb: 0, mandantId: "m1" }, 3600 * 1000)).token;
-    let nr = 0;
-    const frage = async (pfad, methode) => {
-      nr += 1;
-      const kopf = { host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000", "x-forwarded-for": `10.19.0.${nr}`, authorization: `Bearer ${token}` };
-      if (methode !== "GET") kopf["content-type"] = "application/json";
-      const a = await daten(new Request(`http://127.0.0.1:3000${pfad}`, { method: methode, headers: kopf,
-        ...(methode === "GET" ? {} : { body: JSON.stringify({ anfrage: "r1" }) }) }), {});
-      return { status: a.status, text: await a.text() };
-    };
-    for (const methode of ["POST", "GET", "PUT"]) {
-      const unbekannt = await frage("/api/gibt-es-nicht-p18-11", methode);
-      expect(unbekannt.status).toBe(404);
-      expect(await frage("/api/einsatz-zusagen", methode), methode).toEqual(unbekannt);
-    }
-    expect((await lesen(r)).stand).toBe(stand);
-  });
+  /* Ohne Schalter und über den echten Handler: seit M-12 (a) erreichbar — entwuerfe-p18-11d. */
 });
 
 describe("Review W10 H-3: Herkunftsmarke des Angebots", () => {
@@ -313,7 +286,7 @@ describe("Review W10 Nachträge: Low 2, Info 1, Info 3", () => {
   });
 });
 
-describe("Einsatz absagen (POST /api/einsatz-absagen), dunkel", () => {
+describe("Einsatz absagen (POST /api/einsatz-absagen)", () => {
   it("Pflicht-Mutation: die angebotene Person sagt ab — Status abgelehnt, Vermerk für die Planung, keine neue Version, ein Schreiben", async () => {
     const r = await raum([betrieb()]);
     const vorher = await lesen(r);
@@ -341,43 +314,21 @@ describe("Einsatz absagen (POST /api/einsatz-absagen), dunkel", () => {
     }
     expect((await lesen(r)).stand).toBe(stand);
   });
-  it("Rumpf, Sitzung und Schalter wie die Zusage: vor jedem Lesen abgewiesen", async () => {
+  it("Rumpf und Sitzung wie die Zusage: vor jedem Lesen abgewiesen", async () => {
     const falle = new Proxy({}, { get: () => () => { throw new Error("gelesen"); } });
-    const mit = (sitzung, rumpf = { anfrage: "r1" }, an = true) => absagenAktion({ store: falle, sitzung, rumpf, jetzt: JETZT }, an);
+    const mit = (sitzung, rumpf = { anfrage: "r1" }) => absagenAktion({ store: falle, sitzung, rumpf, jetzt: JETZT });
     for (const rumpf of [{}, { anfrage: 1 }, { anfrage: "r1", grund: "x" }, null]) expect((await mit(MA("x"), rumpf)).daten.code).toBe("anfrage-ungueltig");
     for (const s of [MA("x", null), MA("x", "a1", { demo: true }), MA("x", "a1", { nurSicherung: true }), MA("x", "a1", { intelligence: true })])
       expect((await mit(s)).daten.code).toBe("keine-berechtigung");
-    for (const an of [false, null, "true", 1]) expect((await mit(MA("x"), { anfrage: "r1" }, an)).daten.code).toBe("entwurfsmodell-aus");
   });
-  it("dunkel über den echten Handler: der Weg antwortet wie ein unbekannter, nichts geschrieben", async () => {
-    const r = await raum([betrieb()]);
-    const stand = (await lesen(r)).stand;
-    const token = (await sitzungAnlegen({ bestand: r, name: "Va1 Na1", rolle: "mitarbeiter", person: "a1", betrieb: 0, mandantId: "m1" }, 3600 * 1000)).token;
-    const frage = async (pfad, nr) => {
-      const a = await daten(new Request(`http://127.0.0.1:3000${pfad}`, { method: "POST", headers: { host: "127.0.0.1:3000",
-        origin: "http://127.0.0.1:3000", "x-forwarded-for": `10.19.1.${nr}`, authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({ anfrage: "r1" }) }), {});
-      return { status: a.status, text: await a.text() };
-    };
-    expect(await frage("/api/einsatz-absagen", 1)).toEqual(await frage("/api/gibt-es-nicht-p18-11a", 2));
-    expect((await lesen(r)).stand).toBe(stand);
-  });
-  it("Quelltext: Weg nur mit der Konstante, frische Sitzung vor der Bremse", () => {
-    const s = readFileSync(path.join(WURZEL, "server/funktionen/daten.mjs"), "utf8");
-    const i = s.indexOf('if (ENTWURFSMODELL_AN === true && pfad === "einsatz-absagen" && req.method === "POST") {');
-    expect(i).toBeGreaterThan(0);
-    const block = s.slice(i, s.indexOf("return antwort(eA.daten, eA.status);", i));
-    expect(block.indexOf("if (!frisch(s)) return neuAnmelden();")).toBeGreaterThan(0);
-    expect(block.indexOf("if (!frisch(s)) return neuAnmelden();")).toBeLessThan(block.indexOf("bremse("));
-    expect(s.split('pfad === "einsatz-absagen"').length).toBe(2);
-  });
+  /* Handler und Quelltext des Wegs: entwuerfe-p18-11d (seit M-12 (a) ohne Schalter erreichbar). */
 });
 
 describe("Quelltext", () => {
   const q = (d) => readFileSync(path.join(WURZEL, d), "utf8");
-  it("daten.mjs: Weg nur mit der Konstante, frische Sitzung vor der Bremse, Zustellung wie plan-sofort", () => {
+  it("daten.mjs: frische Sitzung vor der Bremse, Zustellung wie plan-sofort", () => {
     const s = q("server/funktionen/daten.mjs");
-    const i = s.indexOf('if (ENTWURFSMODELL_AN === true && pfad === "einsatz-zusagen" && req.method === "POST") {');
+    const i = s.indexOf('if (pfad === "einsatz-zusagen" && req.method === "POST") {');
     expect(i).toBeGreaterThan(0);
     const block = s.slice(i, s.indexOf("return antwort(eZ.daten, eZ.status);", i));
     expect(block.indexOf("if (!frisch(s)) return neuAnmelden();")).toBeGreaterThan(0);

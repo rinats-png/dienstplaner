@@ -3366,11 +3366,12 @@ async function behandeln(req, context, ctx) {
       return antwort(eS.daten, eS.status);
     }
 
-    /* ------ Einsatz zusagen (WP-23 Option C, Entscheidung 4) ------
-       Dunkel: Ohne ENTWURFSMODELL_AN === true gibt es den Pfad nicht. Die Berechtigung ist das offene Angebot der Planung an
+    /* ------ Einsatz zusagen (WP-23 Option C, Entscheidung 4; Review W10 M-12 (a)) ------
+       Ohne Schalter erreichbar (der bisherige PUT war für Beschäftigte wirkungslos); dunkel bleibt nur der
+       versionsbezogene Teil in der Aktion. Die Berechtigung ist das offene Angebot der Planung an
        genau die Person der Sitzung (server/lib/einsatz-zusagen.mjs); derselbe Kern wie die Sofortänderung, deshalb wie dort
        eine frische Sitzung, erst die Bremse, dann die Spur (nur Zahlen), danach die Zustellung. */
-    if (ENTWURFSMODELL_AN === true && pfad === "einsatz-zusagen" && req.method === "POST") {
+    if (pfad === "einsatz-zusagen" && req.method === "POST") {
       if (!frisch(s)) return neuAnmelden();
       const kZ = kennung(req, s);
       const bZ = await bremse("schreiben", kZ);
@@ -3390,9 +3391,9 @@ async function behandeln(req, context, ctx) {
     }
 
     /* ------ Einsatz absagen (Koordinator, 2026-12-03) ------
-       Dunkel wie die Zusage: Die angebotene Person lehnt ein markiertes Angebot ab (server/lib/einsatz-zusagen.mjs
+       Ohne Schalter erreichbar wie die Zusage (M-12 (a)): Die angebotene Person lehnt ein markiertes Angebot ab (server/lib/einsatz-zusagen.mjs
        absagenAktion) — frische Sitzung, erst die Bremse, dann die Spur (nur Rolle und Ausgang). Kein Plan, keine Zustellung. */
-    if (ENTWURFSMODELL_AN === true && pfad === "einsatz-absagen" && req.method === "POST") {
+    if (pfad === "einsatz-absagen" && req.method === "POST") {
       if (!frisch(s)) return neuAnmelden();
       const kA = kennung(req, s);
       const bA = await bremse("schreiben", kA);

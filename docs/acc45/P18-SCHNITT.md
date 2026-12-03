@@ -469,6 +469,29 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     einer beschäftigten Person über den PUT bleibt wirkungslos (Status „abgelehnt“ setzen Beschäftigte nicht; seit H-3
     bleibt ein Angebot unverändert) — eine Absage über den Server wäre ein eigener kleiner Weg.
     Tests `pruefungen/entwuerfe-p18-11c-zusage-client.test.js`; zwölf Mutationen rot.
+  - **Review W10 Nachträge (ec4e5305):** Low 2 — ein abgelehntes oder verfallenes Angebot, das wieder „offen“ wird, bekommt
+    die Marke neu (Person der Sitzung, Zeit). Info 3 — eigene Einsatzanfragen löschen Beschäftigte nicht durch Weglassen im
+    PUT. Info 1 — kein Angebot an sich selbst (`angebotVon === personId` gilt nicht; vier Augen). Ablehnen: POST
+    /api/einsatz-absagen (`absagenAktion`), Status „abgelehnt“ mit Vermerk für die Planung (`antwort`, `abgesagtAm`), kein
+    Plan, kein Orakel, frische Sitzung vor der Bremse.
+  - **Review W10 M-12 (Medium, live auf dem bisherigen Weg), Variante (a):** Die Zusage über den PUT war für Beschäftigte
+    wirkungslos (Status und Abweichung verworfen, ein verwaister Einspringer-Eintrag blieb), die Oberfläche meldete
+    „eingeteilt“. Jetzt:
+    - POST /api/einsatz-zusagen und /api/einsatz-absagen sind **ohne Schalter** erreichbar. Dunkel bleibt nur der
+      versionsbezogene Teil (neue Version über den Sofortweg: Schalter an, Betrieb aktiviert, Monat mit Version).
+    - Sonst `direktZusagen`: dieselben Prüfungen (Angebot mit Marke, nicht an sich selbst, nicht abgeschlossen, nicht
+      vergangen, Lücke besteht, Fachprüfung über die eigene Zelle; Warnung → planung-entscheidet), die Zelle direkt in
+      `abweichungen`, Angebot „genehmigt“, Einspringer-Eintrag und übrige Angebote der Lücke vom Server, ohne Version.
+    - `rechte.mjs ohneEinsatzEinspruenge`: einen neuen eigenen Einspringer-Eintrag zu Tag und Dienst einer eigenen
+      Einsatzanfrage übergeht der Server (Test über den Serverbefund des Beschäftigten-PUT in p18-11d).
+    - Oberfläche: `beantworteEinsatz` geht immer über `entwurfsweg.js einsatzBeantworten` (Zusage oder Absage), nie über den
+      PUT; Erfolg nur bei 200 mit `ok` und `geschrieben`. `angebot-unbekannt` (auch Altangebote ohne Marke): „Bitte die
+      Planung um ein neues Angebot“.
+    - Tests `entwuerfe-p18-11d-einsatz-live.test.js`, `entwuerfe-p18-11c`; Hinweis an W8: beide Wege sind nicht mehr dunkel.
+  - **Review W10 L-25:** Fällt der Sofortweg einer Runde (`vergangen`) auf den PUT zurück, vermerkt dieser die Bestätigungen
+    dieser Zellen mit demselben Filter (`rundeUmleiten`, Test p18-9b4).
+  - **Entscheidung 1 (Koordinator):** Ohne festgelegten Bedarf bleibt die Zusage erlaubt — das markierte Angebot ist die
+    Entscheidung der Planung (`bedarfOffen` sperrt nicht).
 
 ### P18-10 Oberfläche (T8) — 4–7 PT, in drei Lieferungen
 

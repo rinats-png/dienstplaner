@@ -8,7 +8,7 @@ import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz, heute, MON } from "../../lib/datum.js";
 import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
-import { einsatzZusagen, zelleSetzen } from "../../lib/entwurfsweg.js";
+import { einsatzBeantworten, zelleSetzen } from "../../lib/entwurfsweg.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
 import { monatText } from "../../../server/lib/monatsabschluss.mjs";
 
@@ -437,22 +437,9 @@ export function aktionenPlan(k) {
           erstellt: jetzt(), antwort: "", ...a }, ...m.anfragen] }), "Antrag gestellt");
         melde("Antrag abgesendet."); },
       zieheAntragZurueck: (id) => mUpd((m) => ({ ...m, anfragen: m.anfragen.filter((a) => a.id !== id) }), "Antrag zurückgezogen"),
-      /* Entscheidung 4: die Zusage (ja) eines markierten Angebots im aktivierten Betrieb über POST /api/einsatz-zusagen;
-         die Absage und alles andere wie bisher. */
-      beantworteEinsatz: (id, ja) => einsatzZusagen(k, ja ? id : null, () => mUpd((m) => {
-        const a = m.anfragen.find((x) => x.id === id); if (!a) return m;
-        let next = { ...m, anfragen: m.anfragen.map((x) => x.id === id ? { ...x, status: ja ? "genehmigt" : "abgelehnt" } : x) };
-        if (ja) {
-          next = { ...next, abweichungen: { ...next.abweichungen, [`${a.personId}|${a.von}`]: a.dienstId },
-            einspruenge: [{ id: uid("s"), personId: a.personId, datum: a.von, dienstId: a.dienstId,
-              zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) }, ...(next.einspruenge || [])] };
-          // Übrige Anfragen für dieselbe Lücke verfallen
-          next = { ...next, anfragen: next.anfragen.map((x) => (x.typ === "einsatz" && x.von === a.von
-            && x.dienstId === a.dienstId && x.id !== id && x.status === "offen") ? { ...x, status: "abgelehnt", antwort: "anderweitig besetzt" } : x) };
-        }
-        melde(ja ? "Zusage erfasst, du bist eingeteilt." : "Absage erfasst.");
-        return next;
-      }, "Einsatzanfrage beantwortet")),
+      /* Review W10 M-12 (a): Zusage und Absage über den Server (POST /api/einsatz-zusagen bzw. -absagen), nie über den
+         PUT — der verwarf sie für Beschäftigte still. Status, Abweichung und Einspringer-Eintrag setzt der Server. */
+      beantworteEinsatz: (id, ja) => einsatzBeantworten(k, id, ja === true),
       entscheideAntrag: (id, ja, text) => mUpd((m) => {
         const a = m.anfragen.find((x) => x.id === id); if (!a) return m;
         const wer = `${sitz.person.vorname} ${sitz.person.nachname}`;

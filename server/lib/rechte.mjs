@@ -489,6 +489,19 @@ function notrufeZusammen(alt, neu, ich, personen) {
   return [...neue, ...gespeichert];
 }
 
+/* Review W10 M-12: Einspringer-Einträge zu einer Einsatzanfrage setzt der Server (POST /api/einsatz-zusagen). Ein neuer
+   eigener Eintrag zu Tag und Dienst einer eigenen Einsatzanfrage wird still übergangen — sonst bliebe nach dem
+   wirkungslosen PUT ein verwaister Eintrag. */
+function ohneEinsatzEinspruenge(alt, neu, ich) {
+  if (!Array.isArray(neu)) return neu;
+  const einsatz = new Set((Array.isArray(alt.anfragen) ? alt.anfragen : [])
+    .filter((a) => a && a.typ === "einsatz" && eigenerEintrag(a, ich) && typeof a.von === "string" && typeof a.dienstId === "string")
+    .map((a) => `${a.von}|${a.dienstId}`));
+  if (!einsatz.size) return neu;
+  const bekannt = new Set((Array.isArray(alt.einspruenge) ? alt.einspruenge : []).filter(Boolean).map((e) => String(e.id)));
+  return neu.filter((e) => !(e && eigenerEintrag(e, ich) && !bekannt.has(String(e.id)) && einsatz.has(`${e.datum}|${e.dienstId}`)));
+}
+
 /** Die eigenen Felder einer beschäftigten Person, personenbezogen gefiltert. */
 export function eigenesZusammen(alt, geschickt, ich) {
   const hat = (f) => Object.prototype.hasOwnProperty.call(geschickt, f);
@@ -497,7 +510,7 @@ export function eigenesZusammen(alt, geschickt, ich) {
      POST /api/zeit-bestaetigen (zeiterfassung.mjs), Kopien werden übergangen. */
   if (hat("erfassung")) aus.erfassung = erfassungZusammen(alt, geschickt.erfassung, ich).erfassung;
   if (hat("wuensche")) aus.wuensche = eigeneEintraege(alt.wuensche, geschickt.wuensche, ich);
-  if (hat("einspruenge")) aus.einspruenge = eigeneEintraege(alt.einspruenge, geschickt.einspruenge, ich);
+  if (hat("einspruenge")) aus.einspruenge = eigeneEintraege(alt.einspruenge, ohneEinsatzEinspruenge(alt, geschickt.einspruenge, ich), ich);
   if (hat("anfragen")) aus.anfragen = anfragenZusammen(alt.anfragen, geschickt.anfragen, ich);
   if (hat("nachrichten")) aus.nachrichten = nachrichtenZusammen(alt.nachrichten, geschickt.nachrichten, ich);
   if (hat("ausschreibungen")) aus.ausschreibungen = ausschreibungenZusammen(alt.ausschreibungen, geschickt.ausschreibungen, ich);
