@@ -8,11 +8,22 @@ import { dunkelAktiv } from "../farben.js";
 
 const HEX6 = /^#[0-9a-f]{6}$/i;
 
+/* Geprüft wird nicht nur gegen `grund`, sondern gegen die eigene Tönung der Farbe darüber (Deckkraft 0x22/255, die
+   kräftigste Tönung, auf der Karten und Zellen eine Dienstfarbe als Schrift tragen, etwa `${farbe}0E` … `${farbe}22`).
+   Anlass (W2-Volllauf, Basis 515db26c): „Dein Dienst heute“ stand als lesbar(#7C3AED) = #7a39e8 auf der Karte
+   `${farbe}0E` über dem Grund und erreichte dort nur 4,21:1, obwohl die Farbe auf dem reinen Grund 4,5:1 erreichte.
+   Die Tönung ist immer dunkler als der helle Grund, die Prüfung also strenger. */
+const TOENUNG = 0x22 / 255;
+const mische = (farbe, grund, a) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(farbe.slice(i, i + 2), 16) * a
+  + parseInt(grund.slice(i, i + 2), 16) * (1 - a)).toString(16).padStart(2, "0")).join("");
+
 export function abdunkelnBis(farbe, grund, mindest = 4.5) {
-  if (!HEX6.test(farbe) || !HEX6.test(grund) || kontrastVon(farbe, grund) >= mindest) return farbe;
+  if (!HEX6.test(farbe) || !HEX6.test(grund)) return farbe;
+  const unten = mische(farbe, grund, TOENUNG);
+  if (kontrastVon(farbe, unten) >= mindest) return farbe;
   const f = [1, 3, 5].map((i) => parseInt(farbe.slice(i, i + 2), 16));
   const hex = (t) => "#" + f.map((v) => Math.round(v * (1 - t)).toString(16).padStart(2, "0")).join("");
-  for (let t = 0.02; t < 1; t += 0.02) { const c = hex(t); if (kontrastVon(c, grund) >= mindest) return c; }
+  for (let t = 0.02; t < 1; t += 0.02) { const c = hex(t); if (kontrastVon(c, unten) >= mindest) return c; }
   return hex(1);
 }
 

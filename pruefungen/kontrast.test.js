@@ -331,7 +331,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { C } from "../src/farben.js";
 import { V4_FARBEN } from "../src/v4/tokens.js";
 import { Planzelle } from "../src/ui/bausteine.jsx";
-import { dunkelSetzen } from "../src/ui/thema.js";
+import { dunkelSetzen, lesbar } from "../src/ui/thema.js";
 /* Eigene Gegenrechnung (unabhängig von der Umsetzung): Tönung `farbe` mit Deckkraft `a` über `grund`. */
 const ueberFlaeche = (farbe, grund, a) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(farbe.slice(i, i + 2), 16) * a + parseInt(grund.slice(i, i + 2), 16) * (1 - a)).toString(16).padStart(2, "0")).join("");
 
@@ -395,6 +395,22 @@ describe("V4-3d-B1 Planzelle: Schrift auf der Tönung ≥ 4,5:1 (alle Dienstfarb
     mitThema(false, () => {
       expect(zellenSchrift("#8A5309").toLowerCase()).not.toBe("#8a5309");
       expect(renderToStaticMarkup(hEl(Planzelle, { da: { kurz: "RB", name: "RB", farbe: "#8A5309" } }))).toContain("background:#8A53091C");
+    });
+  });
+  /* Befund W2-Volllauf (Basis 515db26c, axe „Beschäftigte · Heute“): lesbar(#7C3AED) = #7a39e8 auf der Karte `${farbe}0E`
+     über dem hellen Grund nur 4,21:1. lesbar() muss als Schrift auch auf der eigenen Tönung (0x0E … 0x22) über jeder hellen
+     Fläche 4,5:1 halten (src/lib/abdunkeln.js). */
+  it("hell: lesbar(farbe) trägt auf der eigenen Tönung (0x0E … 0x22) über Grund, Karte und Kartengrund 4,5:1", () => {
+    mitThema(false, () => {
+      for (const farbe of [...DIENSTFARBEN, "#7C3AED"]) {
+        const schrift = lesbar(farbe);
+        for (const grund of [C.bg, C.flaeche, C.flaecheStill]) {
+          for (const a of [0x0E, 0x12, 0x1C, 0x22]) {
+            const k = kontrastVon(schrift, ueberFlaeche(farbe, grund, a / 255));
+            expect(k, `${farbe} -> ${schrift} auf ${a.toString(16)} über ${grund}: ${k.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      }
     });
   });
   it("Standard-Schichtfarben erscheinen in den Schichttönen der Referenz (hell und dunkel)", () => {
