@@ -293,6 +293,18 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 html[data-v4-app] .karte .btn-plain{background:var(--v4-flaeche-still); border-color:var(--v4-flaeche-still);}
 html[data-v4-app] .karte .btn-plain:hover{background:var(--v4-line-soft); border-color:var(--v4-line);}
 
+/* W36 Bildabgleich (Referenz 15–42, gemessen 1440×1024 hell): Untertitel des Seitenkopfs einzeilig wie die Referenz, wo
+   der Text es zulässt (vorher 680 px, die Referenz setzt ihn bis gut 720 px). Kennzahlen halbfett wie in allen
+   Referenzansichten (36 „362,5 h“, 41 „24 Monate“). Platzhalterkarten „Neue Dienstart“ (38) und „Neuer Aushang“ (20) ohne
+   gestrichelten Rand wie die Referenz; der Rand bleibt durchsichtig (gleiche Maße), Fokus und Hover unverändert.
+   Aushänge (20) in Karten wie die Referenz: drei Spalten bei 1440 px, gleich hoch. Fristzahlen (41) groß. Nur Tokens. */
+html[data-v4-app] .untertitel{max-width:820px;}
+:root[data-v4-app] .kachel-wert .zahl{font-weight:640;}
+:root[data-v4-app] .dienstart-neu, :root[data-v4-app] .aushang-neu{border-color:transparent;}
+:root[data-v4-app] .kartenraster.aushangraster{grid-template-columns:repeat(auto-fill, minmax(min(100%, 400px), 1fr)); align-items:stretch;}
+:root[data-v4-app] .aushangraster > .kachel-karte{min-height:360px;}
+:root[data-v4-app] .uv-frist .uv-zahl{font-size:40px;}
+
 /* Bewegung und Transparenz: reduziert, ohne Glas */
 @media (prefers-reduced-motion: reduce){
   html[data-v4-app] .btn, html[data-v4-app] .slink{transition:none;}

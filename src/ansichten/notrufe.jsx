@@ -57,7 +57,7 @@ export function Notrufe({ sitz, akt }) {
         <Card><Leer titel="Keine Notrufe"
           text="Beschäftigte im Alleindienst können über die Telefonansicht Hilfe anfordern. Die Meldung geht zuerst an die Schichtverantwortung, dann an die Planung." /></Card>
       ) : (
-        <Leitraster seiteBreite={340}
+        <Leitraster seiteBreite={480}
           haupt={<>
             {offen.length > 0 && (
               <Card className="karte-alarm" style={{ marginBottom: 16 }}>

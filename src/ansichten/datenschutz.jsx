@@ -97,7 +97,6 @@ export function Datenschutz({ sitz, akt }) {
         sobald der Zweck entfällt. Drei Fristen, drei verschiedene Eingriffe —
         und alle drei sind hier nachrechenbar, bevor etwas geschieht.
       </p>
-      <LohnFrist wert={f.lohnunterlagenMonate} zurueck={v.lohnunterlagenZurueckgehalten} akt={akt} />
       {v.warnung && <Hinweisband ton="danger" style={{ boxShadow: "none", marginBottom: 0 }}>{v.warnung}</Hinweisband>}
 
       <div className="ds-zwei">
@@ -156,5 +155,8 @@ export function Datenschutz({ sitz, akt }) {
         </div>
       </Card>
       </div>
+      {/* W36 (Referenz 41): Löschlauf und Auskunft stehen wie in der Referenz direkt unter den Fristen; die Lohnunterlagen
+          (eigene Aufbewahrungsklasse, in der Referenz nicht gezeigt) folgen darunter. Inhalt und Aufruf unverändert. */}
+      <LohnFrist wert={f.lohnunterlagenMonate} zurueck={v.lohnunterlagenZurueckgehalten} akt={akt} />
     </div>);
 }
