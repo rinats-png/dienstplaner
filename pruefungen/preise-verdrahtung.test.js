@@ -18,6 +18,10 @@ import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { preis } from "../src/lib/fachlogik.js";
 import { mandantPaketkosten, paketPositionen, zustimmungErfassen } from "../src/paketlogik.js";
 import { rechnungenPruefen } from "../server/lib/rechnungsausgang.mjs";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BetreiberDetail } from "../src/ansichten/betreiberdetail.jsx";
+import { demobestand } from "../src/lib/fachlogik.js";
 
 const lies = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const V = preisversion(AKTUELLE_PREISVERSION);
@@ -157,6 +161,32 @@ describe("Betreiberkonsole: Tarife nur lesbar, Migrationshinweis; Testbetrieb 30
     expect(w.tarife.liste.map((t) => [t.id, t.grund])).toEqual(STUFEN.map((s) => [s.id, s.grund]));
     expect(w.zusatzPlaner.preis).toBe(ZUSATZ_PLANER);
     expect(w.pakete.liste.map((p) => [p.id, p.preis])).toEqual(PAKETE_ROH.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis]));
-    expect(w.tarife.alsPreis).toBe(false);
+    expect(w.tarife.alsPreis).toBe(true);   // FREIGABE_STAND: heutige Live-Tarife freigegeben (Koordinator 03.12.)
+    expect(websitePreise({}).tarife.alsPreis).toBe(false);
+  });
+});
+
+describe("Kundenverwaltung: Vertragsversion nur lesend (Koordinator 03.12.)", () => {
+  const zeige = (aendern) => {
+    const b = demobestand();
+    aendern(b.mandanten[0]);
+    return renderToStaticMarkup(h(BetreiberDetail, { db: b, akt: {}, mandantId: b.mandanten[0].id, zurueck: () => {} }));
+  };
+  it("Bestand ohne Version: Altversion, ohne vereinbarten Wechsel", () => {
+    const x = zeige((m) => { delete m.preisversion; delete m.preisversionZustimmungen; });
+    expect(x).toContain(`Preisversion ${ALTE_PREISVERSION}`);
+    expect(x).not.toContain("vereinbart");
+  });
+  it("Wechsel heute zugestimmt: im laufenden Monat die alte, die neue als vereinbart ab dem Folgemonat", () => {
+    const heute = new Date().toISOString().slice(0, 10);
+    const x = zeige((m) => { m.preisversion = AKTUELLE_PREISVERSION; m.preisversionZustimmungen = [Z(heute)]; });
+    expect(x).toContain(`Preisversion ${ALTE_PREISVERSION}`);
+    expect(x).toContain(`vereinbart ${AKTUELLE_PREISVERSION}, gilt ab dem Folgemonat`);
+  });
+  it("neuer Vertrag: aktuelle Version; die Ansicht hat kein Eingabefeld dafür und die Datei keinen Schreibweg", () => {
+    const x = zeige((m) => { m.preisversion = AKTUELLE_PREISVERSION; m.preisversionZustimmungen = []; });
+    expect(x).toContain(`Preisversion ${AKTUELLE_PREISVERSION}`);
+    expect(x).not.toContain("vereinbart");
+    expect(lies("src/ansichten/betreiberdetail.jsx")).not.toMatch(/setzeMandantFeld\([^)]*preisversion/);
   });
 });

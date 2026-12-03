@@ -9,6 +9,7 @@ import { LinienDiagramm } from "../ui/diagramme.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { paketAnzeige, leistungenAnzeige } from "../stufen.js";
+import { preisversionFuer } from "../../server/lib/preise.mjs";
 import { StandorteSpiegel } from "../ansichten/standortespiegel.jsx";
 import { Balken } from "../ui/leisten.jsx";
 import { Preisgestaltung } from "./preisgestaltung.jsx";
@@ -163,6 +164,9 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
                 </div>);
               })}
               <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${C.lineSoft}` }}>
+                {/* Preisquelle (P-1, P-7): Version des Vertrags, nur lesbar — gewechselt wird nur über POST /api/preisversion. */}
+                <div style={{ fontSize: 13.5, color: C.dim, marginBottom: 14, ...NUM }}>Preisversion {p.preisversion}
+                  {preisversionFuer(m) !== p.preisversion ? ` · vereinbart ${preisversionFuer(m)}, gilt ab dem Folgemonat` : ""}</div>
                 <Lab style={{ marginBottom: 10 }}>Im Tarif enthalten</Lab>
                 {leistungenAnzeige(p.t.leistungen).map((f) => <div key={f} style={{ fontSize: 13.5, color: C.dim, marginBottom: 7 }}>
                   <span style={{ color: C.ok, marginRight: 9, display: "inline-flex", verticalAlign: "-2px" }}><Icon n="haken" size={14} strokeWidth={2.2} /></span>{f}</div>)}

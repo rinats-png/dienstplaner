@@ -41,6 +41,7 @@ import { PAKET_MERKMALE, PAKET_FREIGABEN, PAKET_ZUSTAENDE, merkmalNutzbar, merkm
 
 import { PAKETE_ROH, PAKETE, paketVon, mitModulstand, inVorbereitungModule } from "../server/lib/paketliste.mjs";
 import { preisversion, AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
+import { paketZeilen, tarifLeistungen, leistungsZeile } from "../server/lib/leistungen.mjs";
 export { PAKETE, paketVon, inVorbereitungModule };
 
 /* Interne Vorgaben (WP-I4, E-21): aktive Vorgaben je Stufe — Basis 5, Business 25, Enterprise unbegrenzt (server/lib/vorgaben.mjs). */
@@ -52,12 +53,7 @@ export { paketNutzbar, merkmalNutzbar, merkmaleInVorbereitung, paketZustand, pak
 /* Werbung folgt dem Zustand (G9, Review F2): „inklusive" nur, solange mindestens ein
    Branchenpaket Zustand 5 hat. Sonst steht dort, was stimmt: erst, sobald buchbar.
    Enterprise enthält seit der Preisversion 2026-12-03 EIN Paket nach Wahl (P-2, P-4); ältere
-   Verträge behalten ihre zwei (Version des Vertrags). */
-const ZAHLWORT = ["Kein", "Ein", "Zwei", "Drei", "Vier"];
-const paketZeilen = (n) => {
-  const kopf = n === 1 ? "Ein Branchenpaket nach Wahl" : `${ZAHLWORT[n] || n} Branchenpakete nach Wahl`;
-  return { enthalten: `${kopf} inklusive`, bald: `${kopf} inklusive – sobald buchbar` };
-};
+   Verträge behalten ihre zwei (Version des Vertrags). Die Zeilentexte stehen in server/lib/leistungen.mjs. */
 /* Gespeicherte Tariftexte älterer Stände (db.tarife-Kopie) — werden in der Anzeige durch die passende Zeile ersetzt. */
 const ALTE_PAKETZEILEN = ["Zwei Branchenpakete enthalten", "Zwei Branchenpakete – sobald verfügbar"];
 const einPaketBuchbar = (liste, freigaben) => Object.keys(PAKET_MERKMALE)
@@ -76,24 +72,16 @@ export const branchenpaketeHinweis = (liste = BRANCHENMODULE, freigaben = PAKET_
       + "gehört in Enterprise ein Paket dazu — angerechnet wird dann das teuerste. "
       + "Kein Paket wird ohne Ihre ausdrückliche Auswahl gebucht.";
 
-/** Leistungsliste für die Anzeige: auch ein gespeicherter älterer Tariftext folgt dem Paketstand. */
+/** Leistungsliste für die Anzeige: auch ein gespeicherter älterer Tariftext folgt dem Paketstand, und eine nicht
+ *  werbefähige Leistung trägt „– in Vorbereitung“ (server/lib/leistungen.mjs). */
 export const leistungenAnzeige = (leistungen, liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN, n = 1) =>
-  (leistungen || []).map((z) => (istPaketzeile(z) ? branchenpaketeZeile(liste, freigaben, n) : z));
-
-/* Leistungstexte (Betreiberwortlaut P-2/P-3, Tarifzuordnung W8 docs/acc45/TARIFZUORDNUNG-VORSCHLAG.md, Koordinator
-   03.12.): Arbeitszeit- und Ruhezeitgrundprüfung und Auftragsverarbeitungsvertrag in jedem Tarif. */
-const LEISTUNGEN = {
-  basis: () => ["Dienstplanung mit Rotationsmodellen", "Anträge und Tauschbörse", "Arbeitszeit- und Ruhezeitgrundprüfung",
-    "Kalender-Feed und Weckzeiten", "Mobile Ansicht", "Datenmitnahme jederzeit", "Auftragsverarbeitungsvertrag nach Art. 28 DSGVO"],
-  pro: () => ["Alles aus Basis", "Qualifikationen mit Ablauf", "Belastbarkeitsanalyse", "Lohnausgabe — ein Klick zur Lohnbuchhaltung"],
-  enterprise: (n) => ["Alles aus Business", branchenpaketeZeile(BRANCHENMODULE, PAKET_FREIGABEN, n),
-    "Leistungsnachweis für Auftraggeber", "Bevorzugter Rückruf"],
-};
+  (leistungen || []).map((z) => (istPaketzeile(z) ? branchenpaketeZeile(liste, freigaben, n) : leistungsZeile(z)));
 
 /** Die Stufen einer Preisversion (Zahlen nur aus server/lib/preise.mjs). */
 export const stufenFuer = (versionId = AKTUELLE_PREISVERSION) => preisversion(versionId).tarife.map((t) => ({
   id: t.id, name: t.name, grund: t.grund, planerInklusive: t.planerInklusive, standorteInklusive: t.standorteInklusive,
-  paketeFrei: t.paketeInklusive, preisversion: versionId, leistungen: LEISTUNGEN[t.id](t.paketeInklusive) }));
+  paketeFrei: t.paketeInklusive, preisversion: versionId,
+  leistungen: tarifLeistungen(t.id, t.paketeInklusive, einPaketBuchbar(BRANCHENMODULE, PAKET_FREIGABEN)) }));
 
 /** Angebot und Rechner: die aktuelle Preisversion. */
 export const STUFEN = stufenFuer(AKTUELLE_PREISVERSION);

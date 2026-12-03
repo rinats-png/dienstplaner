@@ -12,6 +12,9 @@
    Beides reicht der Aufrufer als `berechenbar` herein; Test- und Pilotbetrieb lösen nie Kosten aus.
    ========================================================================== */
 
+import { tarifLeistungen, leistungFuerWebsite } from "./leistungen.mjs";
+import { paketZustand } from "./paketstand.mjs";
+
 const tief = (o) => {
   if (o && typeof o === "object") { for (const v of Object.values(o)) tief(v); Object.freeze(o); }
   return o;
@@ -287,22 +290,35 @@ const mitStufe = (stufe, inhalt) => ({ stufe, alsPreis: ALS_PREIS.includes(stufe
 const stufeOder = (x) => (PREISSTUFEN.includes(x) ? x : "geplant");
 
 /**
+ * Heutiger Freigabestand der Website-Blöcke — die eine zentrale Konstante (Koordinator 03.12.2026): Die Grundtarife der
+ * aktuellen Version sind die heutigen Live-Tarife (neue Verträge, Rechner, Mandantenanlage rechnen damit) und gelten als
+ * „freigegeben“ — als Preis angezeigt, aber ohne Buchungs- oder Zahlungsweg (nicht „buchbar“). Intelligence und das
+ * Credit-Zusatzpaket sind „geplant“ (W14 Info). Branchenpakete: Stufe aus paketZustand (server/lib/paketstand.mjs).
+ * Eine Änderung hier ist eine Betreiberentscheidung.
+ */
+export const FREIGABE_STAND = Object.freeze({ grundtarife: "freigegeben", intelligence: "geplant", creditZusatzpaket: "geplant" });
+
+/**
  * Ableitung für die Website (W4): nur Daten, JSON-fest, aus der aktuellen Version; jeder Block trägt seine Stufe (W14 L-3),
  * `alsPreis` (erst ab „freigegeben") und darunter einen Stufenhinweis.
  * Grundtarife und alles Übrige bleiben „geplant", bis der Betreiber die Vertrags- und AGB-Texte freigibt
  * (`freigabe.grundtarife`); Intelligence und das Credit-Zusatzpaket haben eigene Stufen (`freigabe.intelligence`,
  * `freigabe.creditZusatzpaket`, Vorgabe „geplant"). Pakete: Stufe aus dem Paketzustand.
  * Interne Größen gehen nicht hinaus: API-Budget, Rabattauslegung (gilt), Zahl der Pilotplätze.
- * @param {{ grundtarife?: string, intelligence?: string, creditZusatzpaket?: string }} [freigabe]
- * @param {(paketId: string) => number} [zustand] Vorgabe: Zustand 3 (Stand 03.12.)
+ * Leistungen je Tarif (Koordinator 03.12.): `{ text, inVorbereitung }` — beworben wird nur, was nach
+ * docs/kennzahlen/funktionen.json nachgewiesen ist (server/lib/leistungen.mjs); die Paketzeile folgt dem Paketzustand.
+ * @param {{ grundtarife?: string, intelligence?: string, creditZusatzpaket?: string }} [freigabe] Vorgabe: FREIGABE_STAND
+ * @param {(paketId: string) => number} [zustand] Vorgabe: paketZustand (heutiger Paketstand)
  */
-export function websitePreise(freigabe = {}, zustand = () => 3) {
+export function websitePreise(freigabe = FREIGABE_STAND, zustand = (id) => paketZustand(id)) {
   const v = preisversion(AKTUELLE_PREISVERSION);
   const stufe = stufeOder(freigabe.grundtarife);
   const block = (inhalt) => mitStufe(stufe, inhalt);
   return JSON.parse(JSON.stringify({
     version: v.id, gueltigAb: v.gueltigAb,
     tarife: block({ liste: v.tarife }),
+    leistungen: Object.fromEntries(v.tarife.map((t) => [t.id,
+      tarifLeistungen(t.id, t.paketeInklusive, Object.keys(v.pakete).some((id) => zustand(id) >= 5)).map((z) => leistungFuerWebsite(z))])),
     pakete: { liste: Object.entries(v.pakete).map(([id, preis]) => mitStufe(preisstufe(zustand(id)), { id, preis, enthaelt: v.paketEnthaelt[id] || [] })) },
     zusatzPlaner: block({ preis: v.zusatzPlaner }),
     standortStaffel: block({ liste: v.standortStaffel }),

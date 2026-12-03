@@ -5,9 +5,10 @@
    Intelligence-Tarife, Rabatte, Testbetrieb und Einrichtung. Ein Vertrag behält seine Preisversion (keine Rückwirkung).
    ========================================================================== */
 import { describe, it, expect } from "vitest";
+import { paketZustand } from "../server/lib/paketstand.mjs";
 import {
   PREISVERSIONEN, AKTUELLE_PREISVERSION, ALTE_PREISVERSION, preisversion, preisversionFuer, preisRechnen,
-  standortZuschlagFuer, pilotrabattZulaessig, testbetriebRegeln, preisstufe, PREISSTUFEN, websitePreise, versionWechseln, datumGueltig,
+  standortZuschlagFuer, pilotrabattZulaessig, testbetriebRegeln, preisstufe, PREISSTUFEN, websitePreise, FREIGABE_STAND, versionWechseln, datumGueltig,
   preisversionImMonat, preisfelderAusGespeichert,
 } from "../server/lib/preise.mjs";
 
@@ -188,8 +189,8 @@ describe("P-7: Stufen der Darstellung", () => {
 });
 
 describe("Ableitung für die Website (W4)", () => {
-  it("websitePreise: jeder Block mit Stufe; Grundtarife und Intelligence „geplant“ bis zur Freigabe; JSON-fest (W14 L-3)", () => {
-    const w = websitePreise();
+  it("websitePreise: jeder Block mit Stufe; ohne Freigabe alles „geplant“; JSON-fest (W14 L-3)", () => {
+    const w = websitePreise({}, () => 3);
     expect(w.version).toBe(AKTUELLE_PREISVERSION);
     expect(JSON.parse(JSON.stringify(w))).toEqual(w);
     expect(w.tarife.stufe).toBe("geplant");
@@ -204,6 +205,17 @@ describe("Ableitung für die Website (W4)", () => {
   it("ohne interne Größen: kein apiBudget, keine Rabattauslegung (gilt), keine Pilotkundenzahl", () => {
     const t = JSON.stringify(websitePreise());
     expect(t).not.toMatch(/apiBudget|"gilt"|hoechstKunden/);
+  });
+  it("Vorgabe = FREIGABE_STAND: heutige Live-Tarife „freigegeben“ (als Preis, nicht buchbar), Intelligence/Credits „geplant“, Pakete nach paketZustand (Koordinator 03.12.)", () => {
+    expect(FREIGABE_STAND).toEqual({ grundtarife: "freigegeben", intelligence: "geplant", creditZusatzpaket: "geplant" });
+    expect(Object.isFrozen(FREIGABE_STAND)).toBe(true);
+    const w = websitePreise();
+    for (const k of ["tarife", "zusatzPlaner", "standortStaffel", "rabatte", "einrichtung", "testbetrieb", "individuellAb"])
+      expect(w[k], k).toMatchObject({ stufe: "freigegeben", alsPreis: true });
+    expect(w.tarife.liste.map((t) => t.grund)).toEqual([69, 159, 299]);
+    expect(w.intelligence).toMatchObject({ stufe: "geplant", alsPreis: false });
+    expect(w.creditZusatzpaket).toMatchObject({ stufe: "geplant", alsPreis: false });
+    for (const p of w.pakete.liste) expect(p.stufe, p.id).toBe(preisstufe(paketZustand(p.id)));
   });
   it("mit Freigabe der Grundtarife (AGB) wird die Stufe übernommen", () => {
     expect(websitePreise({ grundtarife: "freigegeben" }).tarife.stufe).toBe("freigegeben");
