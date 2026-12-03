@@ -33,6 +33,7 @@ import { pflegeZusammen, pflegeQualAenderung } from "./modul-pflegequal.mjs";
 import { BRANCHENMODULE, modulAktiv, gleich } from "./branchenmodule.mjs";
 import { postenIdsVon } from "./modul-posten.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import { aktivePerson } from "./personengueltig.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 /* AU-3 (Review #491): `gleich` ist unabhängig von der Schlüsselreihenfolge — ein unverändert, nur umsortiert gesendetes
@@ -100,9 +101,11 @@ const wachbuchWeg = weg("wachbuch", { wachbuch: "planung" }, (altM, neuM, ktx) =
   if (person === undefined || person === null || person === "") return { grund: "Wachbuch: ohne angemeldete Person kein Eintrag." };
   /* Ein gespeicherter Eintrag wird nie entfernt: Fehlt das Feld in der Übermittlung, gilt es als leer (→ Abweisung). */
   const vorlage = neuM.wachbuch === undefined && !leer(altM && altM.wachbuch) ? { ...neuM, wachbuch: {} } : neuM;
+  const heute = betriebstag();
   const r = wachbuchZusammen(altM, vorlage, { person: String(person), jetzt: new Date().toISOString(), darfEintragen: darfEintragen(altM),
     geloescht: ktx.geloescht, einheiten: Array.isArray(vorlage.einheiten) ? vorlage.einheiten : [],
-    heute: betriebstag(), rolle: ktx.sitzung && ktx.sitzung.rolle });
+    heute, rolle: ktx.sitzung && ktx.sitzung.rolle,
+    demo: !!(ktx.sitzung && ktx.sitzung.demo), personAktiv: !!aktivePerson(altM, person, heute) });
   return r.grund ? { grund: r.grund } : { mandant: r.mandant === vorlage ? neuM : r.mandant };
 });
 

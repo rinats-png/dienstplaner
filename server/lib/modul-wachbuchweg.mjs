@@ -44,7 +44,7 @@
    Die Prüfung der Form, des Objekts und des Nachtragsbezugs ist dieselbe wie im
    Voll-Schreibweg (pruefeWachbuchEintrag, wachbuchZusammen).
    ========================================================================== */
-import { wachbuchTagGrund } from "./modul-wachbuch.mjs";
+import { wachbuchTagGrund, wachbuchOhnePostenbindung } from "./modul-wachbuch.mjs";
 import { pruefeWachbuchEintrag, wachbuchZusammen, wachbuchListe, wachbuchSicht, WACHBUCH_ZUGRIFF, WACHBUCH_GRENZEN }
   from "./modul-wachbuch.mjs";
 import { darfEintragen } from "./modul-wege.mjs";
@@ -158,8 +158,9 @@ export function wachbuchAnhaengen(m, akteur, rumpf, { jetzt, id, heute, liste = 
   const form = pruefeWachbuchEintrag(mitServer, { objekte: Array.isArray(m.objekte) ? m.objekte : [], liste: sichtbar });
   if (form) return nein(422, WB.FORM, form);
 
-  /* Posten-Bindung am GESPEICHERTEN Postenplan (R-2, R-10). */
-  if (!darfEintragen(m)(neu.objektId, neu.datum, personId))
+  /* Posten-Bindung am GESPEICHERTEN Postenplan (R-2, R-10) — außer beim Nachtrag der Leitung (wachbuchOhnePostenbindung). */
+  const ausnahme = { rolle, demo: !!(akteur && akteur.demo), personAktiv: true };   // aktive Person oben geprüft (WB.PERSON)
+  if (!wachbuchOhnePostenbindung(rumpf, ausnahme) && !darfEintragen(m)(neu.objektId, neu.datum, personId))
     return nein(403, WB.POSTEN, "Eintragen kann nur, wer an diesem Tag auf einem Posten des Objekts eingeteilt ist.");
 
   if (liste_.length + 1 > WACHBUCH_GRENZEN.eintraege)
@@ -168,7 +169,7 @@ export function wachbuchAnhaengen(m, akteur, rumpf, { jetzt, id, heute, liste = 
   /* Derselbe Zusammenführer wie im Voll-Schreibweg: alles Gespeicherte byte-gleich, das Neue mit vonId/erfasst vom Server. */
   const r = wachbuchZusammen(m, { ...m, wachbuch: { ...alt, [schluessel]: neu } },
     { person: personId, jetzt, darfEintragen: darfEintragen(m), geloescht: [], einheiten: Array.isArray(m.einheiten) ? m.einheiten : [],
-      heute, rolle });
+      heute, ...ausnahme });
   if (r.grund) return nein(422, WB.FORM, r.grund);
   return { mandant: r.mandant, eintrag: r.mandant.wachbuch[schluessel], schluessel, wiederholt: false };
 }

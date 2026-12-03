@@ -160,6 +160,20 @@ export function wachbuchTagGrund(e, { heute, rolle } = {}) {
   return null;
 }
 
+/** Wer beim Nachtrag nicht an den Posten am Tag gebunden ist (Serverrolle; nicht Demo, nicht die Altrolle Kundenrolle). */
+export const WACHBUCH_NACHTRAG_OHNE_POSTEN_ROLLEN = Object.freeze(["leitung"]);
+/**
+ * Ausnahme von der Posten-Bindung (R-2) — gemeinsames Prädikat beider Postenprüfungen (POST vor WB.POSTEN, wachbuchZusammen vor
+ * ktx.darfEintragen). Koordinator/W13 2026-12-03 zu §2: nur Nachträge (Bezug auf einen bestehenden, sichtbaren Ursprung) der
+ * Leitung, innerhalb wie außerhalb der Frist (außerhalb nur mit Begründung: wachbuchTagGrund). Nur Rolle `leitung`, keine
+ * Demo-Leitung, aktive Person. Rahmen bleibt ihre Sicht: Datum und Objekt des Ursprungs (pruefeWachbuchEintrag), Einheit vom
+ * Ursprung (wachbuchEinheit). Gewöhnliche Einträge der Leitung bleiben postengebunden; Beschäftigte und Planung immer.
+ * @param {any} e @param {{ rolle?: string, demo?: boolean, personAktiv?: boolean }} o
+ */
+export const wachbuchOhnePostenbindung = (e, { rolle, demo = false, personAktiv = false } = {}) => !!e
+  && e.nachtragZu !== undefined && e.nachtragZu !== null && demo !== true && personAktiv === true
+  && WACHBUCH_NACHTRAG_OHNE_POSTEN_ROLLEN.includes(String(rolle));
+
 /**
  * Schreibweg: neue Einträge anhängen, gespeicherte unverändert lassen.
  * Verfasser und Erfassungszeit setzt der Server (ktx.person, ktx.jetzt).
@@ -168,11 +182,12 @@ export function wachbuchTagGrund(e, { heute, rolle } = {}) {
  * @param {any} altM
  * @param {any} neuM
  * @param {{ person: string, jetzt: string, darfEintragen: (objektId: string, datum: string, person: string) => boolean,
- *   geloescht?: readonly string[], einheiten?: any[], heute?: string, rolle?: string }} ktx
+ *   geloescht?: readonly string[], einheiten?: any[], heute?: string, rolle?: string, demo?: boolean, personAktiv?: boolean }} ktx
  *   geloescht: Schlüssel, die der geprüfte Ausnahmeweg (Art. 17) entfernt hat — nur sie dürfen fehlen.
  *   einheiten: Einheiten des Betriebs; ein Eintrag nennt nur eine davon.
  *   heute: Betriebstag der Serveruhr — Pflicht für jeden neuen Eintrag (fehlt er: Absage, fail-closed); rolle: Serverrolle der
- *   Sitzung (Nachtrag nach Ablauf der Frist, wachbuchTagGrund).
+ *   Sitzung (Nachtrag nach Ablauf der Frist, wachbuchTagGrund); demo, personAktiv: Sitzung bzw. aktive Person des Betriebs
+ *   (Nachtrag der Leitung ohne Posten-Bindung, wachbuchOhnePostenbindung).
  * @returns {{ mandant: any, grund?: undefined } | { grund: string, mandant?: undefined }}
  */
 export function wachbuchZusammen(altM, neuM, ktx) {
@@ -209,13 +224,16 @@ export function wachbuchZusammen(altM, neuM, ktx) {
     const einheit = ursprungNeu
       ? wachbuchEinheit(basis, { objektId: ursprungNeu.objektId, datum: ursprungNeu.datum, person: ktx.person })
       : wachbuchEinheit(basis, { objektId: e.objektId, datum: e.datum, person: ktx.person, nachtragZu: e.nachtragZu, liste });
-    const mit = { ...e, vonId: ktx.person, erfasst: ktx.jetzt, ...(einheit ? { einheitId: einheit } : {}) };
+    /* Begründung getrimmt wie im POST-Weg (W13 Info a). */
+    const mit = { ...e, ...(typeof e.begruendung === "string" ? { begruendung: e.begruendung.trim() } : {}),
+      vonId: ktx.person, erfasst: ktx.jetzt, ...(einheit ? { einheitId: einheit } : {}) };
     if (k !== `${mit.id}|${mit.datum}`) return { grund: "Wachbuch: der Schlüssel passt nicht zu Kennung und Datum." };
     const f = pruefeWachbuchEintrag(mit, { objekte, liste });
     if (f) return { grund: f };
     if (Array.isArray(ktx.einheiten) && mit.einheitId !== undefined && mit.einheitId !== null
       && !ktx.einheiten.some((x) => istObjekt(x) && x.id === mit.einheitId)) return { grund: `Wachbuch ${String(mit.id).slice(0, 20)}: Einheit unbekannt.` };
-    if (!ktx.darfEintragen(mit.objektId, mit.datum, ktx.person))
+    if (!wachbuchOhnePostenbindung(e, { rolle: ktx.rolle, demo: ktx.demo, personAktiv: ktx.personAktiv })
+      && !ktx.darfEintragen(mit.objektId, mit.datum, ktx.person))
       return { grund: "Wachbuch: eintragen kann nur, wer an diesem Tag im Dienst für das Objekt steht." };
     ausgabe[k] = mit;
   }
