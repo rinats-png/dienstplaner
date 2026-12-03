@@ -76,8 +76,8 @@ Hat der neue Schlüssel noch keinen Faktor, sperrt das Skript nichts.
 
 ### 6. Schritt 5: Neuer Betreibercode
 
-- Raum: Enter für `betreiber`, oder den Raum des bisherigen Betreibercodes eintragen, falls er anders
-  heißt.
+- Raum: **`demo-schau`** eintippen (nicht nur Enter). Dort liegt der bisherige Betreibercode (geprüft am
+  2026-12-03); nur dann findet Schritt 7 weitere alte Codes, und die Kontrolle zählt richtig.
 - Der **neue Betreibercode** erscheint genau einmal. In den Passwortmanager kopieren („CENTRIC
   Betreibercode neu“) und `ja` eingeben.
 
@@ -103,7 +103,7 @@ Es erscheinen zwei Zeilen, beide sollen mit **JA** beginnen:
 
 ```
 JA   Verwalter: 1 aktiv, mit Faktor
-JA   Betreiber (betreiber): 1 aktiv
+JA   Betreiber (demo-schau): 1 aktiv
 ```
 
 ### 10. Aufräumen
