@@ -31,7 +31,7 @@ export function Sondereinsaetze({ sitz, akt }) {
     <div>
       <H1 rubrik="Planung"
         sub="Einsätze außerhalb des Regelplans: Veranstaltungen, zusätzlicher Objektschutz, Begleitungen. Mit eigener Kostenstelle, weil sie gesondert berechnet werden."
-        right={darfAendern && <Btn kind="primary" onClick={() => setNeu(true)}>
+        right={darfAendern && <Btn kind="primary" className="mit-plus" onClick={() => setNeu(true)}>
           Einsatz anlegen</Btn>}>
         Sondereinsätze</H1>
 
