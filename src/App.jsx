@@ -279,7 +279,7 @@ import { MHeute, MStempel, MobilSchale, verknuepfungFuer } from "./ansichten/mob
 import { aktionenBetreiber } from "./app/aktionen/betreiber.js";
 import { aktionenBetrieb } from "./app/aktionen/betrieb.js";
 import { aktionenPlan } from "./app/aktionen/plan.js";
-import { aktionenStammdaten, uebergabenGeaendert } from "./app/aktionen/stammdaten.js";
+import { aktionenStammdaten } from "./app/aktionen/stammdaten.js"; import { uebergabenGeaendert } from "./app/verlauf-grenze.js";
 import { aktionenPlanung } from "./app/aktionen/planung.js";
 import { aktionenEinstellungen } from "./app/aktionen/einstellungen.js";
 import { aktionenAusschreibung } from "./app/aktionen/ausschreibung.js";

@@ -1,6 +1,6 @@
 [
  [
-  "import { aktionenStammdaten, uebergabenGeaendert } from \"./app/aktionen/stammdaten.js\";\n",
+  "import { aktionenStammdaten } from \"./app/aktionen/stammdaten.js\"; import { uebergabenGeaendert } from \"./app/verlauf-grenze.js\";\n",
   "import { aktionenStammdaten } from \"./app/aktionen/stammdaten.js\";\n"
  ],
  [

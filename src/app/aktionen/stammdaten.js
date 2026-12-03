@@ -11,13 +11,6 @@ import { exportWarnung } from "../../istdaten.js";
 import { ZUSCHLAGSBASIS_HINWEIS } from "../../../server/lib/monatsabschluss.mjs";
 import { folgeDienst } from "../../komponenten/uebersichten-daten.js";
 
-/** E-11 (Betreiber 2026-12-03): Hat dieser Schritt Übergaben abgeschlossen oder ergänzt? Dann endet der Verlauf für
-    „Rückgängig“ (App.jsx, upd): Eine abgeschlossene Übergabe ist unveränderlich, der Server weist das Zurückdrehen ab.
-    M-8: ebenso das Dienstbuch (append-only; Korrektur als Berichtigung). */
-export const uebergabenGeaendert = (s, n) => !!s && !!n && Array.isArray(s.mandanten) && Array.isArray(n.mandanten)
-  && n.mandanten.some((m, i) => !!m && !!s.mandanten[i]
-    && (m.uebergaben !== s.mandanten[i].uebergaben || m.dienstbuch !== s.mandanten[i].dienstbuch));
-
 export function aktionenStammdaten(k) {
   const { mUpd, melde, setAusgabe, setImp, sitz } = k;
   return {

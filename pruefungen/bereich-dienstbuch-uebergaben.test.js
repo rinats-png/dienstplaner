@@ -470,7 +470,7 @@ describe("M-8: Dienstbuch append-only auf dem Vollweg", () => {
     const { createElement: h } = await import("react");
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { Dienstbuch } = await import("../src/ansichten/dienstbuch.jsx");
-    const { uebergabenGeaendert } = await import("../src/app/aktionen/stammdaten.js");
+    const { uebergabenGeaendert } = await import("../src/app/verlauf-grenze.js");
     const m = { ...roh(), dienstbuch: [{ id: "db-ber", datum: H, art: "berichtigung", bezug: "db-A", text: "Richtig: Flur 2", zeit: "10:00", durch: "Planung" },
       { ...db("db-A", "eA"), datum: H }] };
     const p = m.personen.find((x) => x.id === "pl");
@@ -621,6 +621,90 @@ describe("Modul wirkt nicht: eigener Code statt Rechtefehler", () => {
     expect(html).not.toMatch(/mit deiner Rolle nicht zulässig/);
     expect(html).toContain(t);
     expect(html).not.toContain("Noch einmal senden");
+  });
+});
+
+/* W14 L-1 (zu ee00dde7): Personenzeilen im Monatsplan nur, was die Server-Sicht der Rolle hergibt. Eine Person mit dem
+   Servermerker sichtbereich „fremd“ (sicht.mjs, umfangVon) erscheint nicht — auch wenn ihre Zugehörigkeit im angezeigten
+   Monat noch in der eigenen Einheit lag. plan.edit.unit ohne plan.view.all verlangt eine echte eigene Einheit („ALLE“ nur
+   zusammen mit plan.view.all). Geprüft über die gerenderte Ansicht mit dem Bestand, den der Server der SV schickt. */
+describe("L-1: Personenzeilen nach der Server-Sicht (sichtbereich „fremd“, eigene Einheit)", () => {
+  const umzug = () => {
+    const g = bestand();
+    g.mandanten[0].abwesenheiten = [];
+    g.mandanten[0].personen.push({ ...person("x1", "mitarbeiter", "eB"),
+      zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "eA" }, { ab: "2026-07-01", einheitId: "eB" }] });
+    return g;
+  };
+  const juni = Array.from({ length: 30 }, (_, i) => `2026-06-${String(i + 1).padStart(2, "0")}`);
+  const rendere = async (m, sitz, e) => {
+    const PZ = await import("../src/ansichten/monatsplan-personen.jsx");
+    const { createElement: h } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const personen = PZ.personenDerEinheit(m, sitz, e, juni);
+    const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
+    return renderToStaticMarkup(h("table", null, h("tbody", null, h(PZ.Personenzeilen, { m, e, personen, tage: juni, map,
+      d0: H, oeffneTag() {}, ym: "2026-06", stunden: false }))));
+  };
+  it("SV: die Server-Sicht markiert x1 als „fremd“ — die Ansicht zeigt x1 nicht unter der eigenen Einheit, a1 und s1 schon", async () => {
+    const m = sicht(SUB, umzug());
+    expect(finde(m.personen, "x1").sichtbereich).toBe("fremd");
+    const sitz = { rolle: "subplaner", mandant: m, person: finde(m.personen, "s1") };
+    const html = await rendere(m, sitz, finde(m.einheiten, "eA"));
+    expect(html).toContain("Va1 Na1");
+    expect(html).toContain("Vs1 Ns1");
+    expect(html).not.toContain("Vx1 Nx1");
+    expect(await rendere(m, sitz, finde(m.einheiten, "eB"))).not.toContain("mk-person");
+  });
+  it("Planung (plan.view.all, kein Merker): x1 steht im Juni unter A", async () => {
+    const m = sicht(PL, umzug());
+    expect(finde(m.personen, "x1").sichtbereich).toBeUndefined();
+    const html = await rendere(m, { rolle: "planer", mandant: m, person: finde(m.personen, "pl") }, finde(m.einheiten, "eA"));
+    expect(html).toContain("Vx1 Nx1");
+  });
+  it("plan.edit.unit ohne plan.view.all: „ALLE“ oder kein Bereich gibt keine Personenzeilen; mit plan.view.all schon", async () => {
+    const PZ = await import("../src/ansichten/monatsplan-personen.jsx");
+    const m = sicht(SUB);
+    const sv = (bereich) => ({ rolle: "subplaner", mandant: m, person: { ...finde(m.personen, "s1"), bereich } });
+    for (const e of m.einheiten) {
+      expect(PZ.personenSichtbar(sv("ALLE"), e.id), e.id).toBe(false);
+      expect(PZ.personenSichtbar(sv(undefined), e.id), e.id).toBe(false);
+      expect(PZ.personenSichtbar(sv(""), e.id), e.id).toBe(false);
+    }
+    expect(PZ.personenSichtbar(sv("eA"), "eA")).toBe(true);
+    const mp = sicht(PL);
+    expect(PZ.personenSichtbar({ rolle: "planer", mandant: mp, person: finde(mp.personen, "pl") }, "eB")).toBe(true);
+  });
+});
+
+/* W14 L-2 (zu a59fb1ee): MODUL_WIRKT_NICHT direkt an den vier Quellen gesetzt wie REGEL_SPERRE_CODE, ohne Textabgleich. */
+describe("L-2: MODUL_WIRKT_NICHT an den Quellen", () => {
+  it("modul-altwege (altmodulWache), modul-wege (über den Schreibweg), Regelwerte (branchenmodule), Wachbuchweg", async () => {
+    const { MODUL_WIRKT_NICHT_CODE } = await import("../server/lib/regelwerk.mjs");
+    const { altmodulWache } = await import("../server/lib/modul-altwege.mjs");
+    const { WB } = await import("../server/lib/modul-wachbuchweg.mjs");
+    const { branchenbestand, schreibeAls, schalterAn } = await import("./hilfen/branchenbetrieb.mjs");
+    const w = altmodulWache({ pakete: [] }, { objekte: [{ id: "o1", name: "Objekt" }] });
+    expect(w.grund).toMatch(/wirkt in diesem Betrieb nicht/);
+    expect(w.code).toBe(MODUL_WIRKT_NICHT_CODE);
+    expect(WB.MODUL).toBe(MODUL_WIRKT_NICHT_CODE);
+    const GET = { id: "G", name: "Geteilt", start: "06:00", ende: "10:00", zweiterAbschnitt: { start: "15:00", ende: "19:00" } };
+    expect(schreibeAls(branchenbestand({ pakete: ["klinik"], branchenmodule: {} }), "LT",
+      (m) => { m.dienstarten = [...m.dienstarten, GET]; }).code).toBe(MODUL_WIRKT_NICHT_CODE);
+    const RW = { quelle: "Betriebsvereinbarung", fundstelle: "§ 4", version: "2026-10", gueltigAb: "2026-01-01", gueltigBis: null,
+      pruefstatus: "geprueft", stufe: "achtung" };
+    const rw = schreibeAls(branchenbestand({ pakete: ["sicherheit"] }), "LT", (m) => { m.einstellungen.regelwerte = { "POSTEN-QUAL-01": { ...RW } }; });
+    expect(rw.verweigert).toMatch(/Modul der Regel wirkt in diesem Betrieb nicht/);
+    expect(rw.code).toBe(MODUL_WIRKT_NICHT_CODE);
+    expect(schalterAn).toBeTypeOf("function");
+  });
+  it("kein Textabgleich mehr: rechte.mjs leitet den Code nicht aus dem Wortlaut ab", async () => {
+    const q = await readFile(path.resolve("server/lib/rechte.mjs"), "utf8");
+    expect(q).not.toMatch(/modulWirktNichtCode/);
+    const r = await import("../server/lib/regelwerk.mjs");
+    expect(r.modulWirktNichtCode).toBeUndefined();
+    for (const [d, n] of [["server/lib/modul-wege.mjs", 1], ["server/lib/modul-altwege.mjs", 1], ["server/lib/branchenmodule.mjs", 1]])
+      expect((await readFile(path.resolve(d), "utf8")).match(/code: MODUL_WIRKT_NICHT_CODE/g) || [], d).toHaveLength(n);
   });
 });
 

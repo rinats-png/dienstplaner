@@ -7,8 +7,8 @@
 
    Sicht: nur was die Rolle sehen darf.
    - Wer alle Pläne sieht (plan.view.all), sieht alle Gruppen. Wer nur die eigene Einheit plant (plan.edit.unit, etwa die
-     Schichtverantwortung), sieht nur die Personen des eigenen Bereichs. Beschäftigte und alle übrigen: keine
-     Personenzeilen.
+     Schichtverantwortung), sieht nur die Personen des eigenen Bereichs (eine echte Einheit, nicht „ALLE“) und keine
+     Person, die der Server als „fremd“ markiert. Beschäftigte und alle übrigen: keine Personenzeilen.
    - Entwurfstage nimmt personTag selbst heraus (quelle „entwurf“, m.sichtEntwuerfe des Servers).
    - Die Stundenspalte nur mit account.view.all; der Wert ist die vorhandene Monatssumme istStunden (dort mit eigenem
      Rollenschutz, sonst „–“).
@@ -29,12 +29,13 @@ import { fKurz } from "../lib/datum.js";
 import { n1 } from "../lib/format.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 
-/** Darf die Sitzung die Personen dieser Einheit im Monatsplan sehen? */
+/** Darf die Sitzung die Personen dieser Einheit im Monatsplan sehen? W14 L-1: plan.edit.unit ohne plan.view.all verlangt
+ *  eine echte eigene Einheit — „ALLE“ (oder kein Bereich) zählt nur zusammen mit plan.view.all. */
 export function personenSichtbar(sitz, einheitId) {
   if (darf(sitz, "plan.view.all")) return true;
   if (!darf(sitz, "plan.edit.unit")) return false;
   const b = sitz.person && sitz.person.bereich;
-  return b === "ALLE" || String(b) === String(einheitId);
+  return typeof b === "string" && b !== "" && b !== "ALLE" && b === String(einheitId);
 }
 
 /** Stundenspalte: nur mit Einsicht in alle Konten (die Monatssumme gibt es schon: istStunden). */
@@ -49,6 +50,9 @@ export function personenDerEinheit(m, sitz, e, tage, suche = "") {
   const von = tage[0], bis = tage[tage.length - 1];
   const s = suche.trim().toLowerCase();
   return aktiveImZeitraum(m, von, bis)
+    /* W14 L-1: der Servermerker „fremd“ (sicht.mjs, umfangVon) — außerhalb der Sicht der Rolle, auch wenn die
+       Zugehörigkeit im angezeigten Monat noch in dieser Einheit lag. */
+    .filter((p) => p.sichtbereich !== "fremd")
     .filter((p) => einheitenImZeitraum(p, von, bis).includes(e.id))
     .filter((p) => !s || `${nameVon(p)} ${p.funktion || ""}`.toLowerCase().includes(s));
 }

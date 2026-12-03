@@ -34,6 +34,7 @@ import { BRANCHENMODULE, modulAktiv, gleich } from "./branchenmodule.mjs";
 import { postenIdsVon } from "./modul-posten.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
+import { MODUL_WIRKT_NICHT_CODE } from "./regelwerk.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 /* AU-3 (Review #491): `gleich` ist unabhängig von der Schlüsselreihenfolge — ein unverändert, nur umsortiert gesendetes
@@ -66,7 +67,7 @@ function weg(modul, rechte, pruefen) {
          die vom Ausnahmeweg geprüfte Löschung (Art. 17), die der Leitung auch nach dem Abschalten bleibt. */
       const loesch = loeschung(ktx, modul);
       if (!loesch && !modulAktiv({ ...neuM, pakete: istObjekt(altM) ? altM.pakete : undefined }, modul, ktx.liste || BRANCHENMODULE))
-        return { grund: `Branchenmodul ${modul} wirkt in diesem Betrieb nicht (nicht gebucht, aus, in Vorbereitung oder ohne Mitbestimmungsbestätigung) — seine Daten sind nicht änderbar.` };
+        return { grund: `Branchenmodul ${modul} wirkt in diesem Betrieb nicht (nicht gebucht, aus, in Vorbereitung oder ohne Mitbestimmungsbestätigung) — seine Daten sind nicht änderbar.`, code: MODUL_WIRKT_NICHT_CODE };
       for (const f of feld) {
         if (rechte[f] === "leitung" ? !leitung(ktx) : !planung(ktx))
           return { grund: text(rechte[f] === "leitung" ? NUR_LEITUNG : NUR_PLANUNG, f) };

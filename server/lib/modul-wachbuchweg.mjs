@@ -50,6 +50,7 @@ import { pruefeWachbuchEintrag, wachbuchZusammen, wachbuchListe, wachbuchSicht, 
 import { darfEintragen } from "./modul-wege.mjs";
 import { modulAktiv, BRANCHENMODULE } from "./branchenmodule.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
+import { MODUL_WIRKT_NICHT_CODE } from "./regelwerk.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -70,7 +71,8 @@ export { WACHBUCH_RUECKTAGE, WACHBUCH_NACHTRAG_FRIST_TAGE, WACHBUCH_BEGRUENDUNG 
 
 /** Absagecodes (stabil, für Oberfläche und Prüfungen). */
 export const WB = Object.freeze({
-  ROLLE: "WACHBUCH_ROLLE", MODUL: "WACHBUCH_MODUL_WIRKT_NICHT", FORM: "WACHBUCH_FORM", SERVERFELD: "WACHBUCH_SERVERFELD",
+  /* W14 L-2: dieselbe Kennung wie der Schreibweg (regelwerk.mjs MODUL_WIRKT_NICHT_CODE). */
+  ROLLE: "WACHBUCH_ROLLE", MODUL: MODUL_WIRKT_NICHT_CODE, FORM: "WACHBUCH_FORM", SERVERFELD: "WACHBUCH_SERVERFELD",
   PERSON: "WACHBUCH_PERSON", TAG: "WACHBUCH_TAG", POSTEN: "WACHBUCH_NICHT_EINGETEILT", VORHANDEN: "WACHBUCH_KENNUNG_VERGEBEN",
   GROESSE: "WACHBUCH_ZU_GROSS",
 });

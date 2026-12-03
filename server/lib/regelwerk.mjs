@@ -349,13 +349,10 @@ export const eintragFestFehler = (code) => (typeof code === "string" && Object.p
 
 /* W1-Livelauf 2026-12-03 (Muster wie oben): Ein Branchenmodul wirkt im Betrieb nicht (nicht gebucht, aus, in Vorbereitung,
    ohne Mitbestimmungsbestätigung). Die Absage ist keine Rechtefrage; eigener Code, damit die Oberfläche sie nicht als
-   „keinRecht“ zeigt. Erkannt am gemeinsamen Wortlaut der Modulwege (modul-wege.mjs, modul-altwege.mjs nichtWirkend,
-   Regelwerte in branchenmodule.mjs). */
+   „keinRecht“ zeigt. W14 L-2: die vier Quellen setzen ihn selbst (modul-wege.mjs, modul-altwege.mjs, Regelwerte in
+   branchenmodule.mjs, modul-wachbuchweg.mjs WB.MODUL), wie REGEL_SPERRE_CODE — kein Abgleich am Wortlaut. */
 export const MODUL_WIRKT_NICHT_CODE = "MODUL_WIRKT_NICHT";
 export const MODUL_WIRKT_NICHT_FEHLER = "Modul in diesem Betrieb nicht aktiv.";
-/** Code einer Absage, deren Grund ein nicht wirkendes Modul ist; sonst null. */
-export const modulWirktNichtCode = (grund) => (typeof grund === "string" && /wirkt in diesem Betrieb nicht/.test(grund)
-  ? MODUL_WIRKT_NICHT_CODE : null);
 
 /**
  * Grund, warum ein zu schreibender Wert der Einstellung Ruhezeit unzulässig ist, sonst null.

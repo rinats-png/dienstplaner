@@ -240,14 +240,15 @@ describe("E-11 (Betreiber 2026-12-03): Übergabe abgeschlossen — kein Rückgä
     }
   });
   it("Abschluss und Ergänzung sperren das Rückgängig (der Verlauf endet dort, der Hinweis zeigt keinen Knopf)", async () => {
-    const { uebergabenGeaendert } = await import("../src/app/aktionen/stammdaten.js");
+    const { uebergabenGeaendert } = await import("../src/app/verlauf-grenze.js");
     const m = betrieb();
     const s = { mandanten: [m] };
     expect(uebergabenGeaendert(s, { mandanten: [{ ...m, abweichungen: { x: 1 } }] })).toBe(false);
     expect(uebergabenGeaendert(s, { mandanten: [{ ...m, uebergaben: [{ id: "u1" }] }] })).toBe(true);
     const app = lies("src/App.jsx");
     expect(app).toMatch(/const next = fn\(s\); if \(uebergabenGeaendert\(s, next\)\) verlauf\.current = \[\];/);
-    expect(app).toMatch(/import \{ aktionenStammdaten, uebergabenGeaendert \} from "\.\/app\/aktionen\/stammdaten\.js";/);
+    /* Pin nachgeführt (WP-39, Koordinator 2026-12-03): der Helfer steht nicht mehr im Fabrikordner src/app/aktionen/. */
+    expect(app).toMatch(/import \{ aktionenStammdaten \} from "\.\/app\/aktionen\/stammdaten\.js"; import \{ uebergabenGeaendert \} from "\.\/app\/verlauf-grenze\.js";/);
     /* Der Knopf „Rückgängig“ im Hinweis hängt weiter allein am Verlauf. */
     expect(app).toMatch(/\{verlauf\.current\.length > 0 && \(<>\s*<button onClick=\{\(\) => \{ akt\.zurueck\(\); setHinweis\(null\); \}\}>Rückgängig<\/button>/);
   });

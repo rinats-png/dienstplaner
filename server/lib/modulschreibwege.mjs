@@ -494,7 +494,7 @@ export function modulSchreibwegeAnwenden(altM, neuM, { wege = MODUL_SCHREIBWEGE,
   if (wache) return wache;
   for (const w of wege) {
     const r = w.zusammen(altM, aus, { ...ktx, liste });
-    if (!r || r.grund) return { grund: (r && r.grund) || `Branchenmodul ${w.modul}: Schreibweg ohne Ergebnis.` };
+    if (!r || r.grund) return { grund: (r && r.grund) || `Branchenmodul ${w.modul}: Schreibweg ohne Ergebnis.`, ...(r && r.code ? { code: r.code } : {}) };
     aus = r.mandant;
   }
   return { mandant: aus };

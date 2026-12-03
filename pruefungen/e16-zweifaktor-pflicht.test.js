@@ -193,7 +193,9 @@ describe("E-16 G1/G1b/G5: Planung, Unterplanung und Kunde mit Konto richten den 
     expect(w.daten.fehler).toBe("zweifaktor-pflicht");
     expect(w.daten.zweifaktor).toBe("einrichten");
     expect(w.daten.hinweis).toMatch(/Ersteinrichtungscode/);
-    expect(w.daten.hinweis).toMatch(/Organisationsleitung/);
+    /* Nachgeführt (Koordinator 2026-12-03, betriebsauswahl M1): die Absage nennt den Weg zum Code, aber keine Rollenbezeichnung. */
+    expect(w.daten.hinweis).toMatch(/Verwaltung des Betriebs/);
+    expect(w.daten.hinweis).not.toMatch(/leitung/i);
     expect(w.daten.token).toBeUndefined();
     const b = await anfrage({ rumpf: { email: M.email, passwort: GUT, zweifaktorAktion: "beginnen" } });
     expect(b.status).toBe(403);
