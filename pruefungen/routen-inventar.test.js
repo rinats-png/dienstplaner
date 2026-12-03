@@ -49,6 +49,7 @@ export const INVENTAR = {
   "/api/einladung/annehmen": ["einladungen.test.js"],   // WP-18: ohne Sitzung, einmalig
   "/api/einladung/liste": ["einladungen.test.js"],      // WP-18 (B2): nur Metadaten, nie das Token
   "/api/einladung/widerrufen": ["einladungen.test.js"], // WP-18 (B2): sperrt dauerhaft, Einlösen danach 410
+  "/api/einladung/faktorcode": ["e16-zweifaktor-pflicht.test.js"], // E-16: Ersteinrichtungscode für ein Konto des Betriebs
   "/einladung": ["einladungen-oberflaeche.test.js"],    // WP-18 (B4): Einlöseseite, Referrer-Policy no-referrer
   "/api/bestand-anlegen": ["rechte.mjs"],
   "/api/demos": ["demozugang.mjs"],

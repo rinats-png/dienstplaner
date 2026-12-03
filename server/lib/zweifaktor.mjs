@@ -523,6 +523,66 @@ export async function zweifaktorBestaetigen(store, id, code, ms = Date.now()) {
   });
 }
 
+/**
+ * E-16, Gerätewechsel: Ein NEUES Geheimnis neben dem aktiven Faktor vormerken. Verlangt einen frischen TOTP-Code des
+ * jetzigen Faktors (sechs Ziffern; kein Wiederherstellungscode, kein Nachweis — Entscheidungen 8 und 9), geprüft unter
+ * der Sperre je id; der Zeitschritt ist danach verbraucht. Der aktive Faktor bleibt unverändert gültig, bis der Wechsel
+ * mit einem Code aus dem neuen Gerät bestätigt ist (zweifaktorWechselBestaetigen) — es gibt keinen Zwischenstand ohne
+ * Faktor und keine Aussperrung durch einen abgebrochenen Wechsel. Ein neuer Wechsel ersetzt einen offenen.
+ * @returns {Promise<{ok: true, geheimnis: string, otpauth: string}|{ok: false, fehler: string}>}
+ */
+export async function zweifaktorWechselBeginnen(store, id, konto, code, ms = Date.now()) {
+  if (!zweifaktorMoeglich()) return { ok: false, fehler: "pfeffer" };
+  return unterSperre(id, async () => {
+    const e = await store.get(SCHLUESSEL(id), { type: "json" });
+    if (!e || e.stand !== "aktiv" || e.ruecksprungSperre === true) return { ok: false, fehler: "nicht-aktiv" };
+    const c = String(code ?? "").replace(/\s/g, "");
+    if (!/^\d{6}$/.test(c)) return { ok: false, fehler: "code" };
+    const roh = entschluesseln(e.geheimnis, id);
+    if (!roh) return { ok: false, fehler: "pfeffer" };
+    const p = codePruefen(roh, c, ms, e.letzterSchritt ?? -1);
+    if (!p.ok) return { ok: false, fehler: p.wiederholt ? "wiederholt" : "code" };
+    const neu = randomBytes(20);
+    await store.setJSON(SCHLUESSEL(id), { ...e, letzterSchritt: p.schritt, geheimnis: kapselNeu(e.geheimnis, roh, id),
+      wechsel: { geheimnis: verschluesseln(neu, id), begonnen: new Date(ms).toISOString(), generation: e.generation || null } });
+    const b32 = base32Kodieren(neu);
+    return { ok: true, geheimnis: b32, otpauth: otpauthAdresse(b32, konto) };
+  });
+}
+
+/**
+ * E-16, Gerätewechsel abschließen: Code aus dem NEUEN Gerät (innerhalb von EINRICHTUNG_FRIST_MS nach dem Beginn, an die
+ * Generation gebunden, die beim Beginn aktiv war). Dann in EINEM Schreibvorgang unter der Sperre: neues Geheimnis,
+ * neue Generation (alle Nachweise und Verlustfälle des alten Faktors werden wertlos), neue Wiederherstellungscodes —
+ * keiner der alten gilt mehr. Die Codes verlassen den Server genau hier, einmal.
+ * @returns {Promise<{ok: true, wiederherstellung: string[]}|{ok: false, fehler: string}>}
+ */
+export async function zweifaktorWechselBestaetigen(store, id, code, ms = Date.now()) {
+  const ep = await whEpoche();
+  if (ep.gebunden && !ep.epoche) return { ok: false, fehler: "epoche" };
+  return unterSperre(id, async () => {
+    const e = await store.get(SCHLUESSEL(id), { type: "json" });
+    if (!e || e.stand !== "aktiv" || e.ruecksprungSperre === true) return { ok: false, fehler: "nicht-aktiv" };
+    const w = e.wechsel;
+    const offen = !!(w && typeof w === "object" && w.geheimnis
+      && Number.isFinite(Date.parse(w.begonnen)) && Date.parse(w.begonnen) + EINRICHTUNG_FRIST_MS > ms
+      && (w.generation || null) === (e.generation || null));
+    if (!offen) return { ok: false, fehler: "kein-wechsel" };
+    const roh = entschluesseln(w.geheimnis, id);
+    if (!roh) return { ok: false, fehler: "pfeffer" };
+    const p = codePruefen(roh, String(code ?? "").replace(/\s/g, ""), ms, -1);
+    if (!p.ok) return { ok: false, fehler: "code" };
+    const generation = randomBytes(16).toString("hex");
+    const wh = await wiederherstellungErzeugen(id, 1, generation);
+    const rest = { ...e };
+    delete rest.wechsel;
+    await store.setJSON(SCHLUESSEL(id), { ...rest, stand: "aktiv", letzterSchritt: p.schritt,
+      geheimnis: kapselNeu(w.geheimnis, roh, id), wiederherstellung: whStruktur(wh, 1, ms, ep),
+      aktiviert: new Date(ms).toISOString(), generation, gewechselt: new Date(ms).toISOString() });
+    return { ok: true, wiederherstellung: wh.klar };
+  });
+}
+
 /** Abgelaufene Nachweise entfernen — beim Ausstellen und Prüfen, nebenbei. */
 async function nachweiseRaeumen(store, ms) {
   const jetzt = Math.floor(ms / 1000);

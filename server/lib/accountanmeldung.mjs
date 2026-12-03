@@ -111,6 +111,7 @@ import { arbeitssitzungenBeenden } from "./arbeitssitzung.mjs";
 import {
   kontoFaktorId, kontoFaktorStand, kontoFaktorBeginnen, kontoFaktorVorpruefen,
   kontoFaktorBestaetigen, kontoFaktorPruefen, kontoFaktorAktiv, kontoWiederherstellungNeu,
+  kontoFaktorWechselBeginnen, kontoFaktorWechselBestaetigen,
 } from "./kontofaktor.mjs";
 import {
   ersteinrichtungFuerKonto, ersteinrichtungEinloesen, ersteinrichtungFehlversuch,
@@ -121,7 +122,8 @@ import {
     Diesen Satz sieht nur, wer das Passwort kennt; er sagt nicht, ob ein Code
     fehlte, abgelaufen, verbraucht, gesperrt oder fremd war. */
 export const HINWEIS_ERSTEINRICHTUNG =
-  "Für die Einrichtung des zweiten Faktors ist der gültige Ersteinrichtungscode dieses Kontos nötig.";
+  "Für die Einrichtung des zweiten Faktors ist der gültige Ersteinrichtungscode dieses Kontos nötig. Ihn stellt die "
+  + "Organisationsleitung in der Anwendung aus (oder, für die Leitung selbst, der Betreiber); er gilt 72 Stunden.";
 /** OPT-1-F, Befund 3: Der Faktor ist aktiv, aber nicht jede frühere Sitzung
     ließ sich wegräumen. Sie gelten trotzdem nicht mehr (Sitzung ohne Faktor
     bei aktivem Faktor); es entsteht keine Sitzung. */
@@ -353,7 +355,9 @@ export async function anmelden(store, { email, passwort, zweifaktor = undefined,
     Verlust gehören zur Wiederherstellung (WR-3 bis WR-9), nicht hierher.
     `wiederherstellung-neu` (WR-2): neue Wiederherstellungscodes, nur mit
     Adresse, Passwort UND frischem Code aus der App. */
-export const KONTO_FAKTOR_AKTIONEN = Object.freeze(["stand", "beginnen", "bestaetigen", "wiederherstellung-neu"]);
+export const KONTO_FAKTOR_AKTIONEN = Object.freeze(["stand", "beginnen", "bestaetigen", "wiederherstellung-neu",
+  /* E-16: Gerätewechsel — Adresse, Passwort und frischer Code des alten Geräts; Bestätigung mit dem neuen. */
+  "wechsel-beginnen", "wechsel-bestaetigen"]);
 
 /** WR-2: Neugenerierung nur mit dem aktuellen Code aus der App (kein Wiederherstellungscode). */
 export const HINWEIS_NEU_NUR_TOTP =
@@ -445,6 +449,63 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
     return { ok: true, daten: { wiederherstellung: r.wiederherstellung,
       hinweis: "Neue Wiederherstellungscodes. Sie erscheinen genau einmal; jeder gilt einmal. Alle bisherigen "
         + "Wiederherstellungscodes gelten nicht mehr." } };
+  }
+
+  /* E-16, Gerätewechsel (neues Telefon, neue App): Adresse und Passwort (oben) UND ein frischer Code aus der JETZIGEN
+     App — kein Wiederherstellungscode, kein Ersteinrichtungscode (Entscheidungen 8 und 9: der Faktor ändert sich nie
+     über einen online eingegebenen Wiederherstellungscode; wer das alte Gerät nicht mehr hat, geht den Verlustweg
+     WR-3 bis WR-9). Gebremst wie die Anmeldung. Bis zur Bestätigung mit dem ersten Code des NEUEN Geräts gilt der alte
+     Faktor unverändert — ein abgebrochener Wechsel sperrt niemanden aus. Die Bestätigung beendet alle Sitzungen,
+     erhöht die Epoche und liefert neue Wiederherstellungscodes (einmal); keiner der alten gilt mehr. */
+  if (a === "wechsel-beginnen" || a === "wechsel-bestaetigen") {
+    if (!stand.aktiv) return nein("faktor-nichts", "Für dieses Konto ist kein zweiter Faktor eingerichtet.");
+    const code = typeof zweifaktor === "string" ? zweifaktor.trim() : "";
+    if (!code) return nein("zweifaktor-erforderlich", a === "wechsel-beginnen"
+      ? "Bitte den aktuellen Code aus der bisherigen App angeben." : "Bitte den ersten Code aus der neuen App angeben.");
+    if (!/^\d{6}$/.test(code.replace(/\s/g, ""))) return nein("zweifaktor-falsch", HINWEIS_NEU_NUR_TOTP);
+    if (faktorTor) {
+      const t = await faktorTor(kontoFaktorId(id));
+      if (t && t.nichtPruefbar) return nichtPruefbar("faktor-bremse");
+      if (t) return { ...nein("zweifaktor-gebremst", HINWEIS_FAKTOR_FALSCH), wartet: Number(t.wartet) || 0 };
+    }
+    if (a === "wechsel-beginnen") {
+      let w;
+      try { w = await kontoFaktorWechselBeginnen(store, id, code); } catch { return nichtPruefbar("faktor-lesen"); }
+      if (!w.ok) {
+        const g = "grund" in w ? w.grund : "";
+        if (g === "pfeffer") return nichtPruefbar("faktor-pfeffer");
+        if (g === "nicht-aktiv") return nein("faktor-nichts", "Für dieses Konto ist kein zweiter Faktor eingerichtet.");
+        return nein(g === "wiederholt" ? "zweifaktor-wiederholt" : "zweifaktor-falsch", HINWEIS_FAKTOR_FALSCH);
+      }
+      return { ok: true, daten: { geheimnis: /** @type {any} */ (w).geheimnis, otpauth: /** @type {any} */ (w).otpauth,
+        hinweis: "Geheimnis und Adresse für das NEUE Gerät erscheinen genau einmal. Bis zur Bestätigung mit dem ersten "
+          + "Code aus der neuen App (innerhalb von 15 Minuten) gilt das bisherige Gerät weiter." } };
+    }
+    /* wechsel-bestaetigen: Sitzungen zuerst beenden (scheitert das: nichts gewechselt), dann wechseln, dann Epoche. */
+    const vorher = await ueberallAbmelden(id, { sitzungsAblage }).catch(() => ({ beendet: 0, fehler: 1 }));
+    if (vorher.fehler) return nichtPruefbar("sitzungen");
+    let r;
+    try { r = await kontoFaktorWechselBestaetigen(store, id, code); } catch { return nichtPruefbar("faktor-lesen"); }
+    if (!r.ok) {
+      const g = "grund" in r ? r.grund : "";
+      if (g === "pfeffer") return nichtPruefbar("faktor-pfeffer");
+      if (g === "epoche") return nichtPruefbar("faktor-epoche");
+      if (g === "kein-wechsel" || g === "nicht-aktiv")
+        return nein("faktor-nichts", "Es ist kein Gerätewechsel begonnen (oder er ist älter als 15 Minuten).");
+      return nein("zweifaktor-falsch", HINWEIS_FAKTOR_FALSCH);
+    }
+    const neueEpoche = await (async () => {
+      const k = await accountLesenPerId(store, id);
+      if (!k) return false;
+      const x = await accountAendern(store, id, { epoche: (Number(k.epoche) || 1) + 1 });
+      return !!(x && x.ok);
+    })().catch(() => false);
+    const danach = await ueberallAbmelden(id, { sitzungsAblage }).catch(() => ({ beendet: 0, fehler: 1 }));
+    if (!neueEpoche || danach.fehler) return nein("sitzungen", HINWEIS_FAKTOR_AKTIV_NEU_ANMELDEN);
+    return { ok: true, sitzungenBeendet: vorher.beendet + danach.beendet,
+      daten: { aktiv: true, gewechselt: true, wiederherstellung: /** @type {any} */ (r).wiederherstellung,
+        hinweis: "Das neue Gerät ist eingerichtet; das alte gilt nicht mehr. Neue Wiederherstellungscodes erscheinen "
+          + "genau einmal; alle bisherigen gelten nicht mehr. Bitte mit Passwort und Code aus der neuen App neu anmelden." } };
   }
 
   /* OPT-1-F, Option A (Befund 1): Ein aktiver Faktor wird nie neu eingerichtet — das ist keine Auskunft über den Code
