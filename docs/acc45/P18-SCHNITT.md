@@ -766,6 +766,19 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
 B3-1 Inventur, B3-2 Hinweis und Assistent, B3-3 Selbststart ohne personenlosen Planungscode (entschieden), B3-4 Übergang
 60 Tage je Betrieb (entschieden). Muss vor P18-11 b fertig sein.
 
+**Stand 2026-12-03 (W34, Zweig `w34/b3` auf `acc45/steuerung-archiv`):**
+
+| Schritt | Stand | Beleg |
+|---|---|---|
+| B3-1 Inventur | gebaut, lesend, ohne Schalter (nur Betreiber). `/lage` trägt `zugangsinventur`: Zugangscodes ohne Person je Raum/Betriebskennung und Rolle, offene Erstanmeldecodes getrennt; Demo, gesperrt, abgelaufen, Betreiber, Sicherung nur als Zahl. Keine Codes, Prüfsummen, Namen, Personenkennungen. Kein neuer Weg. | `server/lib/zugangsinventur.mjs`, `pruefungen/b3-1-zugangsinventur.test.js` (Betreiber 200; Leitung, Planung, Beschäftigte, Betriebsrat, fremde Leitung, Code ohne Person 403; ohne Sitzung 401; Konten unverändert) |
+| B3-3 Selbststart | gebaut hinter `CENTRIC_SELBSTSTART_PERSONENGEBUNDEN` (Vorgabe aus, RELEASE-SCHALTER `schalter-aus`). An: nur der Leitungscode, an die Leitungsperson gebunden; keine Planungs- oder Zusatzcodes; Antwort `einladen: true` mit Hinweis. Aus: unverändert. Bestehende Codes bleiben gültig. Oberfläche (`src/main.jsx`) noch nicht angepasst: Rollenauswahl bleibt sichtbar, Hinweis wird nicht gezeigt (keine Designreferenz). | `pruefungen/b3-3-selbststart-personengebunden.test.js` |
+| B3-2 Hinweis und Assistent | offen. Für die Oberfläche fehlt eine Designreferenz unter `design/`; Sperren eines gemeinsamen Codes durch die Leitung gibt es schon (`/api/zugang-sperren`), Einladungen ebenso (WP-18). Fehlt: eine Leseansicht der eigenen Codes ohne Person für die Leitung und der Assistent. | — |
+| B3-4 Übergang 60 Tage | offen. Die neuen Wege (Veröffentlichen, Sofortweg, Entwurf, Planer-Übernahme) verlangen schon heute eine aktive Person (`benutzerkennung-fehlt`); was am Tag 61 zusätzlich gelten soll, ist offen (Frage an den Betreiber). | — |
+
+Hinweis: Auf `acc45/steuerung-archiv` bindet der Selbststart schon seit W1-L1 (`a45a5582`) jeden Code an eine
+Platzhalterperson („Planung“, „Beschäftigte“ …); auf `main` entsteht der Planungscode noch mit `person: null`. Ein
+Platzhaltercode ist technisch personengebunden, aber gemeinsam nutzbar; B3-1 zählt ihn unter `mitPerson`.
+
 ## 3. Reihenfolge und Parallelität
 
 ```
