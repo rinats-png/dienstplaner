@@ -34,6 +34,7 @@
 import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, nachtAnteil, nachtschwelle, eintrittFehlt,
   planDienst, schichtmodellWirkungAm } from "./fachpruefung.mjs";
 import { between, dow, addDays, toMin, fenster, uhrversatz, dim_, pad, dauerAm } from "./regelwerk.mjs";
+import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "./lohnrechnung.mjs";
 import { zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 import { feiertag } from "./feiertage.mjs";
@@ -313,14 +314,21 @@ export function zuschlagStand(m, mon) {
 
 /** Nacht-, Sonn-, Feiertags- und Samstagsanteile eines Diensttages auf r aufaddieren (zuschlagStunden). */
 export function zuschlagTagAddieren(m, p, d, da, r, stand = RECHEN_STAND) {
-  r.nacht += nachtAnteilAm(d, da, m.einstellungen);
-  for (const teil of tagesanteile(d, da, stand)) {
-    const std = teil.minuten / 60;
-    const w = dow(teil.datum);
-    if (feiertagFuer(m, teil.datum, p)) r.feiertag += std;
-    else if (w === 6) r.sonntag += std;
-    else if (w === 5) r.samstag += std;
-  }
+  const abschnitt = (tag, x) => {
+    r.nacht += nachtAnteilAm(tag, x, m.einstellungen);
+    for (const teil of tagesanteile(tag, x, stand)) {
+      const std = teil.minuten / 60;
+      const w = dow(teil.datum);
+      if (feiertagFuer(m, teil.datum, p)) r.feiertag += std;
+      else if (w === 6) r.sonntag += std;
+      else if (w === 5) r.samstag += std;
+    }
+  };
+  abschnitt(d, da);
+  /* Geteilter Dienst (E-6 D-1b): der zweite Abschnitt mit eigener Lage, ab dem heutigen Rechenstand. Altabschlüsse
+     rechnen mit dem Stand ihres Abschlusses (zuschlagStand) und bleiben unverändert; Schema 2 liest ohnehin z. */
+  const z = stand >= RECHEN_STAND ? zweiterAbschnittLage(da) : null;
+  if (z) abschnitt(z.von >= 1440 ? addDays(d, 1) : d, { start: da.zweiterAbschnitt.start, ende: da.zweiterAbschnitt.ende, pause: 0 });
 }
 
 /* --------------------------------------------------------------------------
