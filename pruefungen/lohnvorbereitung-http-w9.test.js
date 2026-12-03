@@ -1057,6 +1057,56 @@ describe("W9-Lohn 7: veraltete Folgemonate", { timeout: 300000 }, () => {
     expect((await mandant("w9-folge-dez-an")).monatsabschluss[DEZ].abgeschlossen).toBe(true);
   });
 
+  it("S7: Oktober-Korrektur ändert nur das (negative) Konto, keine Lohnzeile — der exportierte November ist trotzdem veraltet", async () => {
+    process.env.CENTRIC_LOHN_FOLGEMONATE = "true";
+    /* a1 ohne Übertrag: Konto Ende Oktober negativ (keine Zeile 1200), November mit vielen Diensten positiv (Zeile 1200). */
+    const m = mitKonto();
+    m.personen = m.personen.map((p) => (p.id === "a1" ? { ...p, stundenuebertrag: 0 } : p));
+    for (const t of ["02", "03", "04", "05", "06", "09", "10", "11", "12", "13", "16", "17"]) {
+      m.abweichungen[`a1|${NOV}-${t}`] = "F";
+      m.erfassung[`a1|${NOV}-${t}`] = { start: null, ende: null, bestaetigt: true, grund: "" };
+    }
+    const raum = "s7-folge-konto";
+    await raumMit(raum, m);
+    const [tL1] = [await token("l1", raum)];
+    await zuUndExport(tL1, OKT);
+    await zuUndExport(tL1, NOV);
+    const MA = await import("../server/lib/monatsabschluss.mjs");
+    const vor = await mandant(raum);
+    expect(MA.exportZeilenFuer(vor, OKT).zeilen.some((z) => z.personalnummer === "P4" && z.lohnart === "1200"), "Oktober ohne 1200").toBe(false);
+    const nov1200 = MA.exportZeilenFuer(vor, NOV).zeilen.find((z) => z.personalnummer === "P4" && z.lohnart === "1200");
+    expect(nov1200, "November mit 1200").toBeTruthy();
+    /* Korrektur: a1 hat am Dienstag, 06.10., nicht gearbeitet (kein Zuschlag) — nur das Konto sinkt. */
+    expect((await post(tL1, OKT, { aktion: "korrektur-beginnen", anlass: "fehler", grund: "Dienst am 06.10. war nicht geleistet" })).status).toBe(200);
+    const g = await anfrage("bestand", { methode: "GET", token: tL1 });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    delete b.mandanten[0].abweichungen["a1|2026-10-06"];
+    delete b.mandanten[0].erfassung["a1|2026-10-06"];
+    expect((await anfrage("bestand", { methode: "PUT", token: tL1, rumpf: { bestand: b, etag: g.etag } })).status).toBe(200);
+    const z = await post(tL1, OKT, { aktion: "abschliessen", trotzPrueffaellen: true });
+    expect(z.status, z.roh).toBe(200);
+    expect(z.ereignis.differenz.n, "keine Lohnzeile geändert, keine Freigabe nötig").toBe(0);
+    const n = await mandant(raum);
+    expect(n.monatsabschluss[NOV].kontoVeraltet).toEqual([expect.objectContaining({ durch: OKT, revision: 2 })]);
+    expect(MA.veralteteFolgemonate(n).map((x) => x.monat)).toEqual([NOV]);
+    /* Der bestätigte November-Export bleibt unverändert (nur gekennzeichnet). */
+    expect(n.monatsabschluss[NOV].lohnexport).toEqual(vor.monatsabschluss[NOV].lohnexport);
+  });
+
+  it("S7: Korrektur ohne Kontoänderung und ohne Lohnzeile — kein Vermerk am November", async () => {
+    process.env.CENTRIC_LOHN_FOLGEMONATE = "true";
+    const raum = "s7-folge-nichts";
+    await raumMit(raum, mitKonto());
+    const tL1 = await token("l1", raum);
+    await zuUndExport(tL1, OKT);
+    await zuUndExport(tL1, NOV);
+    expect((await post(tL1, OKT, { aktion: "korrektur-beginnen", anlass: "sonstiges", grund: "Nur prüfen, keine Änderung" })).status).toBe(200);
+    const z = await post(tL1, OKT, { aktion: "abschliessen", trotzPrueffaellen: true });
+    expect(z.status, z.roh).toBe(200);
+    expect(z.ereignis.differenz.n).toBe(0);
+    expect((await mandant(raum)).monatsabschluss[NOV].kontoVeraltet).toBeUndefined();
+  });
+
   it("Schalter an, November mit Mehrarbeit als Zuwachs: kein Vermerk (Ist − Soll hängt nicht am Oktober)", async () => {
     process.env.CENTRIC_LOHN_FOLGEMONATE = "true";
     process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL = "true";

@@ -111,6 +111,8 @@ Die übrigen P18-Teile (Sofortweg, Einsatzzusagen, Runden) sind in Arbeit bei W7
 
 Stark ist der Korrekturkern (WP-16/16c: Freeze, Prüfsummen, Differenzexport, Zweitperson bei Korrekturen). Es fehlt vor allem die Konfiguration (Lohnarten, 1200, Zuschlagsbasis, Quellen).
 
+Nachtrag S7 (W21, 03.12.2026; A-5 ersetzt E-29): Storno/Neubuchung (W9-Lohn 6, `CENTRIC_LOHN_STORNO`), gespeicherter Vermerk an exportierten Folgemonaten mit Übersicht `veralteteFolgemonate` (W9-Lohn 7, `CENTRIC_LOHN_FOLGEMONATE`) und zweite Freigabe beim ersten Export (W9-Lohn 5, `CENTRIC_LOHN_ZWEITE_FREIGABE`) sind gebaut, alle drei Schalter stehen aus. Bei Korrekturen ist die zweite Freigabe (andere Person als Beginn und Mitwirkende) ohne Schalter Standard. S7 ergänzt: Folgemonate werden auch gekennzeichnet, wenn eine Korrektur nur Kontostände ändert, ohne eine Lohnzeile zu ändern; Eigenschaftstests der Korrekturrechnung (`pruefungen/korrektur-eigenschaften-s7.test.js`). Offen bleiben Entscheidungen: die drei Schalter als Standard und der Ausnahmeweg für gesetzliche Berichtigungen bei Korrekturen.
+
 ## A-6 Arbeitnehmervertretungen
 
 | Punkt | Status | Beleg | Was fehlt |

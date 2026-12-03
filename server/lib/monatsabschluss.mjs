@@ -517,7 +517,14 @@ export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
        (Übertrag wird gepflegt), deshalb nur ein nicht sperrender Hinweis je Person, kein Vermerk am Januar. */
     const uebertrag = opt.folgemonate === true ? uebertragFolgejahr(mandantNeu, monat, alt) : [];
     if (uebertrag.length) ereignis.uebertragFolgejahr = { n: uebertrag.length, summe: rund2(uebertrag.reduce((a, x) => a + x.delta, 0)) };
-    const mitFolge = opt.folgemonate === true && differenz.n > 0 ? folgemonateKennzeichnen(mandantNeu, monat, eintrag.revision, ereignis) : mandantNeu;
+    /* S7 (A-5): Veraltet ist ein Folgemonat auch, wenn sich nur das Konto des korrigierten Monats ändert, ohne dass eine
+       Lohnzeile sich ändert (Kontostand ≤ 0 vor und nach der Korrektur: keine Zeile 1200, die Folgemonate rechnen aber
+       weiter damit). Grundlage sind die bei korrektur-beginnen abgelegten Kontostände — nur Korrekturen, die mit dieser
+       Version begonnen wurden; ältere ohne Ablage wie bisher nur über die Differenz. */
+    const kontoGeaendert = opt.folgemonate === true && kontenGeaendert(mandantNeu, monat, alt);
+    if (kontoGeaendert) ereignis.kontoGeaendert = true;
+    const mitFolge = opt.folgemonate === true && (differenz.n > 0 || kontoGeaendert)
+      ? folgemonateKennzeichnen(mandantNeu, monat, eintrag.revision, ereignis) : mandantNeu;
     return { ereignis, eintrag, differenz, mandant: mitFolge, ...(uebertrag.length ? { hinweise: uebertrag.map((x) => x.text) } : {}) };
   }
   return { ereignis, eintrag, mandant: mandantNeu };
@@ -556,6 +563,19 @@ function kontenDesMonats(m, monat) {
     if (mon === monat && pid !== "*" && objekt(e) && Number.isFinite(e.k)) aus[pid] = e.k;
   }
   return aus;
+}
+/** S7: Weicht ein Kontostand des neu abgeschlossenen Monats von der abgelegten Revision ab (ab 0,01 h; auch eine Person, die
+    nur in einer der beiden Fassungen ein rechenbares Konto hat)? Ohne abgelegte Kontostände: false. */
+function kontenGeaendert(m, monat, alt) {
+  const rev = alt && Array.isArray(alt.revisionen) && alt.revisionen.length ? alt.revisionen[alt.revisionen.length - 1] : null;
+  if (!rev || !objekt(rev.konten)) return false;
+  const neu = kontenDesMonats(m, monat);
+  for (const pid of new Set([...Object.keys(rev.konten), ...Object.keys(neu)])) {
+    const a = Number(rev.konten[pid]), b = neu[pid];
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return true;
+    if (Math.abs(rund2(b - a)) >= 0.01) return true;
+  }
+  return false;
 }
 export const UEBERTRAG_FOLGEJAHR_TEXT = "Übertrag ins Folgejahr prüfen";
 /** Personen, deren Kontostand zum Dezemberende sich mit der Korrektur geändert hat: Δ in Stunden und Hinweistext. */
@@ -875,6 +895,17 @@ function stornoNeubuchung(basis, neu, m, mon, revision) {
 }
 
 /**
+ * S7 (A-5): Die Korrekturzeilen einer Revision gegenüber der abgelegten Fassung `basis` — „storno“ (Storno und Neubuchung)
+ * oder sonst die Differenz ±. Die eine Rechnung hinter exportZeilenFuer (Server und Oberfläche); Eigenschaften in
+ * pruefungen/korrektur-eigenschaften-s7.test.js.
+ * @param {{revision: number, zeilen?: any[], bez?: object}} basis  @param {any[]} neu  die volle Korrekturfassung
+ * @param {any} m  @param {string} mon  @param {number} revision  @param {string} [exportform]
+ */
+export function korrekturZeilen(basis, neu, m, mon, revision, exportform) {
+  return exportform === "storno" ? stornoNeubuchung(basis, neu, m, mon, revision) : zeilenDifferenz(basis, neu, m, mon, revision);
+}
+
+/**
  * Die Zeilen, die für den Monat ausgegeben werden: Revision 1 die vollen Lohnzeilen aus dem Freeze; ab Revision 2 nur
  * die Differenz zur zuletzt exportierten Revision (Korrekturexport). Server (Bestätigen) und Oberfläche (Datei) rechnen
  * mit dieser einen Funktion.
@@ -889,8 +920,8 @@ export function exportZeilenFuer(m, mon) {
   /* W9-Lohn 6: die bei korrektur-beginnen gewählte Form dieser Revision (eingefroren; ohne Wahl die Differenz). */
   const kor = objekt(e.korrektur) && e.korrektur.vonRevision === basis.revision ? e.korrektur : null;
   if (kor && kor.exportform === "storno")
-    return { zeilen: stornoNeubuchung(basis, voll, m, mon, revision), revision, korrekturZu: basis.revision, exportform: "storno" };
-  return { zeilen: zeilenDifferenz(basis, voll, m, mon, revision), revision, korrekturZu: basis.revision };
+    return { zeilen: korrekturZeilen(basis, voll, m, mon, revision, "storno"), revision, korrekturZu: basis.revision, exportform: "storno" };
+  return { zeilen: korrekturZeilen(basis, voll, m, mon, revision, "differenz"), revision, korrekturZu: basis.revision };
 }
 
 /** Kurzfassung der Differenz für Antworten und Verlauf — Zahlen und Prüfsumme, keine Personen. */
@@ -957,9 +988,9 @@ export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
   const snap = { revision, stand: alt.stand ?? null, abdruck: alt.abdruck, am: alt.am ?? null, wer: alt.wer ?? null,
     lohnexport: alt.lohnexport, schema: alt.schema ?? null, ...zeilenKompakt(voll), zeilenN: voll.length,
     ...(ex.korrekturZu !== null ? { korrekturZu: ex.korrekturZu } : {}),
-    /* W9-Lohn 7 Nachtrag: im Dezember (nur mit Schalter) die Kontostände der exportierten Revision — für den Hinweis
-       „Übertrag ins Folgejahr prüfen“ beim Abschluss der Korrektur. */
-    ...(opt.konten === true && String(monat).slice(5, 7) === "12" ? { konten: kontenDesMonats(m, monat) } : {}) };
+    /* W9-Lohn 7 Nachtrag / S7 (nur mit Schalter): die Kontostände der exportierten Revision — im Dezember für den Hinweis
+       „Übertrag ins Folgejahr prüfen“, in jedem Monat für die Kennzeichnung der Folgemonate, wenn sich nur das Konto ändert. */
+    ...(opt.konten === true ? { konten: kontenDesMonats(m, monat) } : {}) };
   /* istNeu: so viele Personentage rechnen nach dem Verwerfen des Freeze anders (Plan, Vertrags-/Tarifparameter seit
      dem Abschluss geändert) — ohne Personen; die Differenz der Lohnzeilen zeigt es beim Abschluss. */
   const istNeu = istAbweichungen(m, monat);
