@@ -69,6 +69,8 @@ import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE } f
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
+import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
+import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen } from "../lib/schichtzuordnung.mjs";
@@ -3289,6 +3291,18 @@ async function behandeln(req, context, ctx) {
       const eP = await planerAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kP, eP.ausgang, eP.spur, wer);
       return antwort(eP.daten, eP.status);
+    }
+
+    /* ------ Plan veröffentlichen (WP-23 Option C, P18-3: nur Prüfmodus) ------
+       Dunkel: Ohne ENTWURFSMODELL_AN === true gibt es den Pfad nicht (Antwort wie ein unbekannter Pfad). Rechte, Rumpf und
+       Zahlen in server/lib/plan-veroeffentlichen.mjs; erst die Bremse, dann die Spur (ohne Person, Tag oder Dienst). */
+    if (ENTWURFSMODELL_AN === true && pfad === "plan-veroeffentlichen" && req.method === "POST") {
+      const kV = kennung(req, s);
+      const bV = await bremse("schreiben", kV);
+      if (!bV.frei) return zuVielAntwort(bV.wartet);
+      const eV = await veroeffentlichenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kV, eV.ausgang, eV.spur, wer);
+      return antwort(eV.daten, eV.status);
     }
 
     /* ------ Verbessern: Änderungsliste, Übernahme, Rücknahme, Ablehnung, Liste der Rücknahmen (WP-I9 PR-B, PR-C) ------

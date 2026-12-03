@@ -66,6 +66,12 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
 - **Pflicht-Mutationen:** Sicht liefert eine Entwurfszelle an Beschäftigte; Client schreibt `veroeffentlichung` durch.
 - **Abstimmen mit:** WP-48 (Teilspeicherung, IN_PROGRESS) wegen `teilweg.mjs`.
 - **Lieferbar, weil:** die Felder sind leer und nicht schreibbar.
+- **Gebaut (2026-12-03), abweichend vom Plan oben:** Die Felder bleiben reine Serverfelder nach dem Muster
+  `planerRueckgaengig`: in keinem Sichtkatalog, also für keine Rolle lesbar und über `PUT /api/bestand` nie schreibbar
+  (Leitung und Planung: immer aus dem gespeicherten Stand; übrige Rollen: Absage oder verworfen). Gebaut sind nur
+  `MONATSFELDER` (spätes Feld, Abdruck eines Bestands ohne Entwurf unverändert) und `NUR_SERVER` im Teilweg. Die
+  gestufte Lesesicht (Betriebsrat ganz, Schichtverantwortung eigene Einheit, Planung/Leitung ganz, Beschäftigte nur
+  Version ohne `von`) kommt mit P18-10 a, zusammen mit der dann nötigen Schreibsperre im Vollpfad.
 
 ### P18-3 Veröffentlichen, Prüfmodus (T2, Teil 1) — 1–1,5 PT
 
@@ -84,6 +90,8 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   (Vorlage 2.5). Wiederholung nach Erfolg → 409 `bereits-veroeffentlicht`.
 - **Pflicht-Mutationen:** ohne Basisprüfung; ohne Entwurf-Hash; Abbild eines fremden Mandanten lesbar; zweites Schreiben
   statt eines.
+- `von` aus der Sitzung, abgeglichen mit einer vorhandenen Person des Betriebs (Review W6b I-1); `aufgeloesterMonat` nur
+  auf dem vollen, frisch gelesenen Stand, nie auf einer Sicht (I-3). Gilt ebenso für P18-7.
 - **Lieferbar, weil:** ohne P18-7 gibt es keinen Entwurf; mit Konstante aus 409.
 
 ### P18-5 Mitteilungen (T4) — 2–3 PT
@@ -105,7 +113,11 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   - Export: Leitung vollständig.
   - `auskunft.mjs`: eigene Entwurfszellen gekennzeichnet „Entwurf, nicht veröffentlicht“, ohne `von`.
   - `aufbewahrung.mjs`: `PLAN_FELDER` um `entwurfAbweichungen`; Abbilder und Verlauf mit der Frist der Plandaten.
-- **Pflicht-Mutation:** Wiederherstellung übernimmt einen Entwurf ohne `plan.publish`.
+- Seit P18-2 sind die drei Felder reine Serverfelder (in keinem Sichtkatalog): Eine Wiederherstellung übernimmt sie heute
+  **aus dem jetzigen Stand** (Feld außerhalb `VOLL_BETRIEB`), die Marke `einstellungen.entwurfsmodell` ebenso (P18-1b).
+  P18-6 braucht eine bewusste Regel, damit die veröffentlichte Version nie zurückläuft (Version nur aufsteigend; eine
+  zurückgespielte ältere Plandatenlage wird eine neue Version `wiederherstellung`, Review W6b).
+- **Pflicht-Mutation:** Wiederherstellung übernimmt einen Entwurf ohne `plan.publish`; Version läuft zurück.
 - **Hängt an:** P18-2. Kann parallel zu P18-3 bis P18-5 laufen.
 
 ### P18-7 Entwurfs-Schreibweg am Server (T3, Teil 1) — 1,5–3 PT
