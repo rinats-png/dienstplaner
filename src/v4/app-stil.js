@@ -239,6 +239,11 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 /* 38 Abgleich (W4): Löschen in der Dienstartkarte als leiser Textknopf (Gefahrfarbe auf Kartenfläche, >= 4,5:1). */
 :root[data-v4-app] .btn.loeschen-leise{background:transparent; border-color:transparent;}
 :root[data-v4-app] .btn.loeschen-leise:hover{background:var(--v4-danger-light); border-color:var(--v4-danger-light);}
+/* 35 Leistungsnachweis (W4): Vorschau als Blatt auf eingelassener Fläche, Titelzeile halbfett. */
+:root[data-v4-app] .nachweis-blatt{margin:18px var(--pad-x) 22px; padding:26px 30px; border-radius:var(--v4-r-kachel);
+  background:var(--v4-flaeche-still); min-width:0;}
+:root[data-v4-app] .nachweis-blatt h3{margin:0 0 8px; font-size:16px; font-weight:640; letter-spacing:-.01em;}
+@media (max-width: 600px){ :root[data-v4-app] .nachweis-blatt{margin:14px; padding:18px;} }
 :root[data-v4-app] .dienstart-neu .symbolfeld{width:56px; height:56px; background:var(--v4-accent-light); color:var(--v4-accent-deep);}
 :root[data-v4-app] .rechtsraster-karten{display:grid; grid-template-columns:minmax(280px, 400px) 1fr; gap:16px; align-items:start;}
 :root[data-v4-app] .rechtsinhalt{min-width:0; padding:28px 32px 34px;}

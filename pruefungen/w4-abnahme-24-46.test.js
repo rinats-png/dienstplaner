@@ -26,4 +26,16 @@ describe("W4 Abnahme 24–46", () => {
     expect(q.slice(Math.max(0, i - 600), i)).toContain('className="uv-k dunkel"');
     expect(q).toContain("keine einzige Übergabe");
   });
+  /* Design-Abgleich 35 (W4, 2026-12-03): Kopieren/Herunterladen im Seitenkopf (Herunterladen als Kopfpille mit Symbol),
+     Vorschau als Blatt mit Titelzeile; Inhalt bleibt alsText (dieselbe Datei wie beim Herunterladen). */
+  it("35 Leistungsnachweis: Aktionen im Kopf, Vorschau als Blatt aus demselben Text", () => {
+    const q = lies("src/ansichten/auftraggeberbericht.jsx");
+    const h1 = q.slice(q.indexOf("<H1"), q.indexOf("</H1>"));
+    expect(h1).toContain("<Btn onClick={kopieren}>Kopieren</Btn>");
+    expect(h1).toContain('<Btn kind="primary" onClick={herunterladen}><Icon n="export" size={16} />Herunterladen</Btn>');
+    expect(q).toContain('const blatt = b ? alsText().split("\\n") : [];');
+    expect(q).toContain('<div className="nachweis-blatt">');
+    expect(q).toContain("navigator.clipboard.writeText(alsText())");
+    expect(lies("src/v4/app-stil.js")).toContain(":root[data-v4-app] .nachweis-blatt{");
+  });
 });
