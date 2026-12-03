@@ -88,6 +88,25 @@ describe("B3-3 Selbststart, Schalter aus: unverändert", () => {
   });
 });
 
+describe("B3-1 mit Platzhaltern aus dem Selbststart (Schalter aus, W1-L1)", () => {
+  it("Planung und Zusatzrollen zählen unter mitPlatzhalter, die Leitung unter mitPerson; keine Namen in der Antwort", async () => {
+    const st = await starte({ name: "B3 Platzhalter GmbH", branche: "pflege", rollen: ["mitarbeiter", "betriebsrat"] });
+    const token = (await sitzungAnlegen({ bestand: st.raum, name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0 }, 600000)).token;
+    const a = await lage(new Request("http://127.0.0.1:3000/lage?tage=1", {
+      headers: { authorization: `Bearer ${token}`, "x-forwarded-for": herkunft() } }), {});
+    expect(a.status).toBe(200);
+    const roh = await a.text();
+    const b = JSON.parse(roh).zugangsinventur.betriebe.find((x) => x.raum === st.raum);
+    expect(b).toEqual({ raum: st.raum, betrieb: (await mandant(st.raum)).id, ohnePerson: 0, mitPerson: 1, mitPlatzhalter: 3, erstanmeldung: 0,
+      rollen: { leitung: { ohnePerson: 0, mitPerson: 1, mitPlatzhalter: 0 }, planer: { ohnePerson: 0, mitPerson: 0, mitPlatzhalter: 1 },
+        mitarbeiter: { ohnePerson: 0, mitPerson: 0, mitPlatzhalter: 1 }, betriebsrat: { ohnePerson: 0, mitPerson: 0, mitPlatzhalter: 1 } } });
+    /* Nur das Inventurfeld: die Nachfassliste `selbststarts` derselben Antwort trägt den Betriebsnamen schon heute. */
+    const inv = JSON.stringify(JSON.parse(roh).zugangsinventur);
+    expect(inv).not.toMatch(/umbenennen|B3 Platzhalter/);
+    for (const p of (await mandant(st.raum)).personen) expect(roh).not.toContain(p.id);
+  });
+});
+
 describe("B3-3 Selbststart, Schalter an: nur die Leitung, die Leitung lädt ein", () => {
   it("genau ein Code, der der Leitung, an die Leitungsperson gebunden — auch wenn Rollen verlangt werden", async () => {
     process.env[SCHALTER] = "true";
@@ -130,7 +149,7 @@ describe("B3-3 Selbststart, Schalter an: nur die Leitung, die Leitung lädt ein"
     expect(a.status).toBe(200);
     const inv = (await a.json()).zugangsinventur;
     const b = inv.betriebe.find((x) => x.raum === st.raum);
-    expect(b).toMatchObject({ ohnePerson: 0, mitPerson: 1, rollen: { leitung: { ohnePerson: 0, mitPerson: 1 } } });
+    expect(b).toMatchObject({ ohnePerson: 0, mitPerson: 1, mitPlatzhalter: 0, rollen: { leitung: { ohnePerson: 0, mitPerson: 1, mitPlatzhalter: 0 } } });
   });
 
   it("bestehende Codes bleiben gültig: ein Betrieb von vorher behält alle Codes, wenn der Schalter an geht", async () => {

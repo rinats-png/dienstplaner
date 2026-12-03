@@ -121,13 +121,13 @@ describe("B3-1 zugangsInventur (rein)", () => {
 
   it("zählt je Betrieb und Rolle, trennt mit und ohne Person und zählt Ausgenommenes nur als Zahl", () => {
     const inv = zugangsInventur(ROH, { jetzt: JETZT });
-    expect(inv.summe).toEqual({ ohnePerson: 3, mitPerson: 1, erstanmeldung: 0 });
+    expect(inv.summe).toEqual({ ohnePerson: 3, mitPerson: 1, mitPlatzhalter: 0, erstanmeldung: 0 });
     expect(inv.ausgenommen).toEqual({ demo: 1, gesperrt: 1, abgelaufen: 1, betreiber: 1, sicherung: 1, unlesbar: 2 });
     expect(inv.betriebe).toEqual([
-      { raum: "r1", betrieb: "m1", ohnePerson: 2, mitPerson: 1, erstanmeldung: 0,
-        rollen: { planer: { ohnePerson: 2, mitPerson: 0 }, mitarbeiter: { ohnePerson: 0, mitPerson: 1 } } },
-      { raum: "r1", betrieb: "#2", ohnePerson: 1, mitPerson: 0, erstanmeldung: 0,
-        rollen: { subplaner: { ohnePerson: 1, mitPerson: 0 } } },
+      { raum: "r1", betrieb: "m1", ohnePerson: 2, mitPerson: 1, mitPlatzhalter: 0, erstanmeldung: 0,
+        rollen: { planer: { ohnePerson: 2, mitPerson: 0, mitPlatzhalter: 0 }, mitarbeiter: { ohnePerson: 0, mitPerson: 1, mitPlatzhalter: 0 } } },
+      { raum: "r1", betrieb: "#2", ohnePerson: 1, mitPerson: 0, mitPlatzhalter: 0, erstanmeldung: 0,
+        rollen: { subplaner: { ohnePerson: 1, mitPerson: 0, mitPlatzhalter: 0 } } },
     ]);
     expect(inv.stand).toBe(new Date(JETZT).toISOString());
   });
@@ -137,6 +137,23 @@ describe("B3-1 zugangsInventur (rein)", () => {
     expect(text).not.toMatch(/Planung"/);
     expect(text).not.toMatch(/"h\d+"/);
     expect(text).not.toMatch(/p1/);
+  });
+
+  it("Platzhalter (W1-L1): Selbststart-Code einer Nicht-Leitungsrolle mit Person zählt unter mitPlatzhalter, nicht mitPerson", () => {
+    /* Merkmal: am ZUGANG `selbstAngelegt === true` (nur POST /starten setzt es), Rolle nicht `leitung`, Person gesetzt.
+       Die Person selbst trägt kein Merkmal; der Name („… (bitte umbenennen)“) zählt nicht. */
+    const inv = zugangsInventur({
+      a: { bestand: "r5", mandantId: "m5", rolle: "planer", person: "p_a", selbstAngelegt: true, name: "Planung (bitte umbenennen)" },
+      b: { bestand: "r5", mandantId: "m5", rolle: "mitarbeiter", person: "p_b", selbstAngelegt: true },
+      c: { bestand: "r5", mandantId: "m5", rolle: "leitung", person: "p_c", selbstAngelegt: true },
+      d: { bestand: "r5", mandantId: "m5", rolle: "planer", person: null, selbstAngelegt: true },
+      e: { bestand: "r5", mandantId: "m5", rolle: "planer", person: "p_e", name: "Planung (bitte umbenennen)" },
+    }, { jetzt: JETZT });
+    expect(inv.betriebe).toEqual([{ raum: "r5", betrieb: "m5", ohnePerson: 1, mitPerson: 2, mitPlatzhalter: 2, erstanmeldung: 0,
+      rollen: { planer: { ohnePerson: 1, mitPerson: 1, mitPlatzhalter: 1 }, mitarbeiter: { ohnePerson: 0, mitPerson: 0, mitPlatzhalter: 1 },
+        leitung: { ohnePerson: 0, mitPerson: 1, mitPlatzhalter: 0 } } }]);
+    expect(inv.summe).toEqual({ ohnePerson: 1, mitPerson: 2, mitPlatzhalter: 2, erstanmeldung: 0 });
+    expect(JSON.stringify(inv)).not.toMatch(/umbenennen|p_a|p_b/);
   });
 
   it("verändert die übergebenen Zugänge nicht", () => {
@@ -149,7 +166,7 @@ describe("B3-1 zugangsInventur (rein)", () => {
     for (const e of [{}, null, undefined, []]) {
       const inv = zugangsInventur(e, { jetzt: JETZT });
       expect(inv.betriebe).toEqual([]);
-      expect(inv.summe).toEqual({ ohnePerson: 0, mitPerson: 0, erstanmeldung: 0 });
+      expect(inv.summe).toEqual({ ohnePerson: 0, mitPerson: 0, mitPlatzhalter: 0, erstanmeldung: 0 });
     }
   });
 });
@@ -162,17 +179,17 @@ describe("B3-1 über den echten Handler /lage", () => {
     expect(inv).toBeTruthy();
     const a = inv.betriebe.find((b) => b.raum === "raum-a" && b.betrieb === "m-a");
     expect(a.rollen).toEqual({
-      planer: { ohnePerson: 2, mitPerson: 1 },
-      mitarbeiter: { ohnePerson: 1, mitPerson: 1 },
-      betriebsrat: { ohnePerson: 1, mitPerson: 0 },
-      leitung: { ohnePerson: 1, mitPerson: 0 },
+      planer: { ohnePerson: 2, mitPerson: 1, mitPlatzhalter: 0 },
+      mitarbeiter: { ohnePerson: 1, mitPerson: 1, mitPlatzhalter: 0 },
+      betriebsrat: { ohnePerson: 1, mitPerson: 0, mitPlatzhalter: 0 },
+      leitung: { ohnePerson: 1, mitPerson: 0, mitPlatzhalter: 0 },
     });
     expect(a.ohnePerson).toBe(5);
     const c = inv.betriebe.find((b) => b.raum === "raum-c");
     expect(c).toMatchObject({ betrieb: "#1", ohnePerson: 1 });
     const b = inv.betriebe.find((x) => x.raum === "raum-b");
     expect(b).toMatchObject({ betrieb: "m-b", ohnePerson: 0, erstanmeldung: 1 });
-    expect(inv.summe).toEqual({ ohnePerson: 6, mitPerson: 2, erstanmeldung: 1 });
+    expect(inv.summe).toEqual({ ohnePerson: 6, mitPerson: 2, mitPlatzhalter: 0, erstanmeldung: 1 });
     expect(inv.ausgenommen).toMatchObject({ demo: 1, gesperrt: 1, abgelaufen: 1, betreiber: 1, sicherung: 1 });
     for (const code of Object.values(CODES)) {
       expect(r.roh).not.toContain(code);

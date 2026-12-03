@@ -16,6 +16,15 @@
    Erstanmeldecode (erstleitung.mjs) bindet bei der Erstanmeldung eine Person;
    er steht getrennt unter `erstanmeldung`, nicht unter `ohnePerson`.
 
+   Platzhalter (W1-L1): Seit 2026-12-03 bindet der Selbststart jeden Code an
+   eine eigens angelegte Person („Planung (bitte umbenennen)“ …). Solche Codes
+   sind formal personengebunden, aber gemeinsam nutzbar; sie stehen unter
+   `mitPlatzhalter`, nicht unter `mitPerson`. Erkannt am ZUGANG, nicht am Namen:
+   `selbstAngelegt === true` (setzt nur POST /starten), Rolle nicht `leitung`
+   (der Leitungscode ist der persönliche Code der Person, die gestartet hat),
+   Person gesetzt. Die Person selbst trägt kein Merkmal — eine Umbenennung
+   ändert die Zählung daher nicht; ein Code ohne Person bleibt `ohnePerson`.
+
    Kontozugänge (E-Mail und Passwort) tragen immer eine Person und liegen
    nicht im Kontenspeicher der Codes; sie sind hier nicht enthalten.
    ========================================================================== */
@@ -25,6 +34,9 @@ import { erstleitungOffen } from "./erstleitung.mjs";
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const ohnePerson = (p) => p === null || p === undefined || p === "";
 const ROLLE = /^[a-z]{2,24}$/;
+
+/** Selbststart-Code einer Nicht-Leitungsrolle mit Person (W1-L1) — Merkmal am Zugang, nie der Name. */
+export const platzhalterZugang = (k) => istObjekt(k) && k.selbstAngelegt === true && k.rolle !== "leitung" && !ohnePerson(k.person);
 
 /**
  * @param {Record<string, any>|null|undefined} konten  Prüfsumme → Zugang (alleKonten)
@@ -47,17 +59,21 @@ export function zugangsInventur(konten, { jetzt = Date.now() } = {}) {
     const schluessel = `${k.bestand}\u0000${betrieb}`;
     let b = betriebe.get(schluessel);
     if (!b) {
-      b = { raum: k.bestand, betrieb, ohnePerson: 0, mitPerson: 0, erstanmeldung: 0, rollen: {} };
+      b = { raum: k.bestand, betrieb, ohnePerson: 0, mitPerson: 0, mitPlatzhalter: 0, erstanmeldung: 0, rollen: {} };
       betriebe.set(schluessel, b);
     }
     if (erstleitungOffen(k, jetzt)) { b.erstanmeldung += 1; continue; }
-    const r = b.rollen[rolle] || (b.rollen[rolle] = { ohnePerson: 0, mitPerson: 0 });
+    const r = b.rollen[rolle] || (b.rollen[rolle] = { ohnePerson: 0, mitPerson: 0, mitPlatzhalter: 0 });
     if (ohnePerson(k.person)) { b.ohnePerson += 1; r.ohnePerson += 1; }
+    else if (platzhalterZugang(k)) { b.mitPlatzhalter += 1; r.mitPlatzhalter += 1; }
     else { b.mitPerson += 1; r.mitPerson += 1; }
   }
   const liste = [...betriebe.values()].sort((x, y) => y.ohnePerson - x.ohnePerson
     || x.raum.localeCompare(y.raum) || x.betrieb.localeCompare(y.betrieb));
-  const summe = { ohnePerson: 0, mitPerson: 0, erstanmeldung: 0 };
-  for (const b of liste) { summe.ohnePerson += b.ohnePerson; summe.mitPerson += b.mitPerson; summe.erstanmeldung += b.erstanmeldung; }
+  const summe = { ohnePerson: 0, mitPerson: 0, mitPlatzhalter: 0, erstanmeldung: 0 };
+  for (const b of liste) {
+    summe.ohnePerson += b.ohnePerson; summe.mitPerson += b.mitPerson; summe.mitPlatzhalter += b.mitPlatzhalter;
+    summe.erstanmeldung += b.erstanmeldung;
+  }
   return { stand: new Date(jetzt).toISOString(), summe, ausgenommen, betriebe: liste };
 }
