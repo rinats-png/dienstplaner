@@ -166,6 +166,30 @@ Nach der Erhebung des Koordinators vom 03.12.2026, nur lesend (`docs/acc45/SICHE
 - Q5.1 Welche Aufbewahrungspflichten gelten für die **Lohnvorbereitung** in CENTRIC (§ 41 EStG, § 147 AO, § 257 HGB, § 28f SGB IV)? Liegen sie beim Kunden als Arbeitgeber oder auch bei CENTRIC als Auftragsverarbeiter?
 - Q5.2 Dürfen Daten mit gesetzlicher Aufbewahrungspflicht in **Sicherungen** länger liegen als im Produktivbestand, oder umgekehrt nur dort?
 - Q5.3 Ist die Untergrenze von 24 Monaten für Plan- und Zeitdaten richtig hergeleitet? Ist sie zugleich eine Höchstgrenze?
+- Q5.4 **Anonymisierung gegen unveränderte Lohnunterlagen** (Nachtrag W9, I-2). Wer hat Vorrang?
+  - **Ist (Repo):** Beim Anonymisieren nach der Stammdatenfrist schreibt der Löschlauf `nm` (Personalnummer, Name) auch im eingefrorenen Ist bereits lohnexportierter Monate um (`server/lib/aufbewahrung.mjs:570-580`).
+  - **Folge:**
+    - Die heute erzeugten Lohnzeilen weichen von der bestätigten Ausgabe ab.
+    - Eine Korrektur dieses Monats ist gesperrt: 409 `KORREKTUR_BASIS_ABWEICHEND` (`server/lib/monatsabschluss.mjs:738-745`).
+  - **Ist (Betrieb):** Der Löschlauf steht live nicht auf „an“ (Abschnitt 2). Der Fall tritt deshalb heute noch nicht ein; er tritt ein, sobald der Lauf eingeschaltet ist (S-8).
+  - **Frage:** Müssen diese Angaben als Lohnunterlagen bis zum Ablauf ihrer noch offenen Frist unverändert bleiben? Oder hat die Anonymisierung nach Art. 17 DSGVO Vorrang?
+    - Bei Vorrang der Aufbewahrung: Ist die Anonymisierung für diese Monate bis zum Fristende zurückzustellen?
+    - Bei Vorrang der Anonymisierung: Genügt es, dass eine Korrektur nach der Anonymisierung ausgeschlossen ist?
+
+## 5a. Kontaktformular: Pflicht-Häkchen oder Hinweistext (Nachtrag W4)
+
+**Ist (Repo):**
+- Beide Formulare der Website verlangen ein Pflicht-Häkchen „Ich habe die Datenschutzerklärung gelesen“: `website/build.py:1573-1574` (mailto-Formular) und `:3304-3306` (Serverformular, `name="einwilligung"`).
+- Das Serverformular lehnt eine Anfrage ohne `einwilligung: true` ab (`server/lib/kontakt.mjs:104`).
+- Die Rechtsgrundlage im Text ist Art. 6 Abs. 1 lit. b bzw. f DSGVO (`website/build.py:3332-3334`), nicht eine Einwilligung. Das Feld heißt trotzdem `einwilligung`.
+
+**Ist (Betrieb):**
+- Das Serverformular ist dunkel (E-10).
+- Ausgeliefert wird die mailto-Vorgabe, ebenfalls mit Pflicht-Häkchen.
+
+**Fragen an die Rechtsprüfung:**
+- Q5a.1 Ist ein Pflicht-Häkchen „Datenschutzhinweise gelesen“ nötig, oder genügt ein Hinweistext mit Link (Art. 13 DSGVO)?
+- Q5a.2 Erweckt ein Pflicht-Häkchen den Eindruck einer Einwilligung (Art. 7 DSGVO), obwohl die Verarbeitung auf lit. b/f gestützt ist? Wäre das irreführend?
 
 ## 6. Vertragliche Löschzusagen
 
