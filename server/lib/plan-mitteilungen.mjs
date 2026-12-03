@@ -60,10 +60,10 @@ function dienstName(m, id) {
  * Die Mitteilungen einer Veröffentlichung (rein).
  * @param {any} m Betrieb VOR der Veröffentlichung (Personen, Dienstarten, Abwesenheiten, vorhandene Mitteilungen)
  * @param {{ ym: string, version: number, diff: Array<{person: string, tag: string, vorher: string|null, nachher: string|null}>,
- *   nachher: any, heute: string, am: string, von: string, erste: boolean, quelleArt?: "veroeffentlichung"|"sofortaenderung" }} o
+ *   nachher: any, heute: string, am: string, von: string, erste: boolean, quelleArt?: "veroeffentlichung"|"sofortaenderung", abTag?: string }} o
  * @returns {any[]} neue Mitteilungen (ohne die schon vorhandenen Kennungen)
  */
-export function veroeffentlichungsMitteilungen(m, { ym, version, diff, heute, am, von, erste, quelleArt = "veroeffentlichung" }) {
+export function veroeffentlichungsMitteilungen(m, { ym, version, diff, heute, am, von, erste, quelleArt = "veroeffentlichung", abTag = heute }) {
   const sofort = quelleArt === "sofortaenderung";
   if (!istObjekt(m) || !Array.isArray(diff)) return [];
   const personen = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
@@ -72,8 +72,8 @@ export function veroeffentlichungsMitteilungen(m, { ym, version, diff, heute, am
   /** @type {Map<string, any[]>} */
   const je = new Map();
   for (const d of diff) {
-    /* Veröffentlichen: nur Tage nach heute; Sofortänderung (P18-8b): auch heute. */
-    if (!istObjekt(d) || typeof d.tag !== "string" || !TAG.test(d.tag) || (sofort ? d.tag < heute : d.tag <= heute)
+    /* Veröffentlichen: nur Tage nach heute; Sofortänderung (P18-8b): ab heute, mit laufender Nacht von gestern ab gestern (M-3). */
+    if (!istObjekt(d) || typeof d.tag !== "string" || !TAG.test(d.tag) || (sofort ? d.tag < abTag : d.tag <= heute)
       || !d.tag.startsWith(`${ym}-`)) continue;
     const pid = String(d.person);
     if (!aktiv(personen.get(pid), heute) || abwesend(m, pid, d.tag)) continue;
