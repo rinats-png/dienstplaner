@@ -92,6 +92,12 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   statt eines.
 - `von` aus der Sitzung, abgeglichen mit einer vorhandenen Person des Betriebs (Review W6b I-1); `aufgeloesterMonat` nur
   auf dem vollen, frisch gelesenen Stand, nie auf einer Sicht (I-3). Gilt ebenso für P18-7.
+- Auflagen aus dem Review von P18-3 (W6b): frische Sitzung (`frisch(s)`) wie Wiederherstellen und Sperre (I-6); unter
+  `unterRaumsperre` frisch lesen und Basisversion und Entwurf-Hash vergleichen und setzen (I-6); nur eine aktive Person
+  (kein `austritt` vor heute, nicht `anonym`, I-7); Quelltexttest, dass kein Intelligence-Weg die Route aufruft (I-5 —
+  `sitzung.intelligence` setzt heute niemand, der Riegel ist nur Vorsorge).
+- **Reihenfolge (Koordinatorentscheidung 2026-12-03):** P18-4 wird erst integriert, wenn P18-3b (Löschfrist,
+  Selbstauskunft) drin ist, und erst eingeschaltet, wenn P18-6 (Auskunft vollständig, Wiederherstellungsregel) fertig ist.
 - **Lieferbar, weil:** ohne P18-7 gibt es keinen Entwurf; mit Konstante aus 409.
 
 ### P18-5 Mitteilungen (T4) — 2–3 PT
@@ -111,8 +117,11 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     veröffentlichte künftige Tage ändert, erzeugt die Version `wiederherstellung` **ohne** Mitteilung; Mitteilungen erst nach
     Prüfung durch die Planung (MITTEILUNG-E-2). Rückgängig-Datensätze verfallen.
   - Export: Leitung vollständig.
-  - `auskunft.mjs`: eigene Entwurfszellen gekennzeichnet „Entwurf, nicht veröffentlicht“, ohne `von`.
-  - `aufbewahrung.mjs`: `PLAN_FELDER` um `entwurfAbweichungen`; Abbilder und Verlauf mit der Frist der Plandaten.
+  - `auskunft.mjs`: eigene Entwurfszellen gekennzeichnet „Entwurf, nicht veröffentlicht“, ohne `von`. **Vorgezogen in
+    P18-3b** für die Selbstauskunft. Offen für P18-6: Die Auskunft, die die Leitung über eine andere Person erstellt, baut
+    auf der Sicht der Leitung, und dort fehlen die Felder bis P18-10 a; dann dieselbe Ausgabe auch dort.
+  - `aufbewahrung.mjs`: `PLAN_FELDER` um `entwurfAbweichungen` (**vorgezogen in P18-3b**, Review W6b I-4); Abbilder und
+    Verlauf mit der Frist der Plandaten (bleibt P18-6).
 - Seit P18-2 sind die drei Felder reine Serverfelder (in keinem Sichtkatalog): Eine Wiederherstellung übernimmt sie heute
   **aus dem jetzigen Stand** (Feld außerhalb `VOLL_BETRIEB`), die Marke `einstellungen.entwurfsmodell` ebenso (P18-1b).
   P18-6 braucht eine bewusste Regel, damit die veröffentlichte Version nie zurückläuft (Version nur aufsteigend; eine

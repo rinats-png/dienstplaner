@@ -183,6 +183,13 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
   const abweichungen = Object.entries(m.abweichungen || {}).filter(([k]) => eigenerSchluessel(pid)(k))
     .map(([k, v]) => ({ datum: String(k).split("|")[1], dienst: v }))
     .sort((a, b) => a.datum.localeCompare(b.datum));
+  /* Entwurfszellen (WP-23 Option C, P18-3b): nur die eigenen, gekennzeichnet „Entwurf, nicht veröffentlicht“, ohne `von`
+     (Angabe über eine andere Person, wie PR-B uebernommenVon). wert null = Abweichung entfernen, die Schichtfolge greift. */
+  const zk = (x) => (typeof x === "string" ? x : null);
+  const entwurfszellen = Object.entries(m.entwurfAbweichungen && typeof m.entwurfAbweichungen === "object" ? m.entwurfAbweichungen : {})
+    .filter(([k, z]) => eigenerSchluessel(pid)(k) && z && typeof z === "object" && !Array.isArray(z))
+    .map(([k, z]) => ({ datum: String(k).split("|")[1], entwurf: zk(z.wert), veroeffentlicht: zk(z.basis), herkunft: zk(z.herkunft), am: zk(z.am) }))
+    .sort((a, b) => a.datum.localeCompare(b.datum));
   /* Einteilungen auf Posten (WP-19, modul-posten.mjs): nur die eigenen Einträge. */
   const postenzuordnungen = Object.entries(m.postenPlan || {}).filter(([k]) => eigenerSchluessel(pid)(k))
     .map(([k, v]) => ({ datum: String(k).split("|")[1], posten: v }))
@@ -274,6 +281,9 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     istEingefrorenLegende: IST_EINGEFROREN_LEGENDE,
     abgewieseneStempel: abgewieseneStempel(m.monatsabschluss, pid),
     planabweichungen: abweichungen,
+    ...(entwurfszellen.length ? { entwurfszellen, entwurfHinweis: "Entwurf, nicht veröffentlicht: Diese Einteilungen hat die Planung "
+      + "vorbereitet; sie gelten erst, wenn der Plan veröffentlicht wird. „veroeffentlicht“ ist der Stand beim Anlegen des Entwurfs; "
+      + "entwurf null heißt: die Schichtfolge gilt." } : {}),
     ...(postenzuordnungen.length ? { postenzuordnungen } : {}),
     ...(bereichszuordnungen.length ? { bereichszuordnungen } : {}),
     ...(wachbucheintraege.length ? { wachbucheintraege, wachbuchHinweis: "Der Text der Wachbucheinträge ist nicht enthalten, weil er Angaben zu Dritten tragen kann (Art. 15 Abs. 4 DSGVO); die Leitung gibt ihn nach Prüfung heraus." } : {}),
