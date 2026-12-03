@@ -228,6 +228,10 @@ describe("G. Sicht: GET /api/bestand liefert den Teilrollen den gerechneten Dien
       umgebung(w);
       for (const k of [...VOLLE, ...TEIL]) expect((await anfrage("/api/bestand", { token: token[k] })).schichtfolgeServer, `${w} ${k}`).toBeUndefined();
     }
+    /* M-6 (E-9): Die erste Anfrage unter Wirkung schreibt den Wirkungsbeginn je Betrieb fest (neuer Stand, neuer ETag).
+       Diese erste Beobachtung geschieht vorab; der Vergleich unten bleibt vollständig (auch ETag). */
+    umgebung("true");
+    expect((await anfrage("/api/bestand", { token: token[TEIL[0]] })).status).toBe(200);
     for (const k of TEIL) {
       umgebung(undefined);
       const aus = await anfrage("/api/bestand", { token: token[k] });

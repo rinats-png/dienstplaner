@@ -10,6 +10,7 @@ import { bremse, entlasten, kennung, herkunftErlaubt, zuVielAntwort,
 import { ablageSchluessel } from "../lib/codes.mjs";
 import { kontoSchreiben, kontoAendern, alleKonten, raumUebersicht } from "../lib/konten.mjs";
 import { bestandLesen } from "../lib/bestand.mjs";
+import { wirkungsbeginnUebersicht } from "../lib/schichtmodell-sperre.mjs";
 import { ROLLEN_VERGEBBAR, rolleVergebbar } from "../lib/rechte.mjs";
 import { betriebFuerNeuenCode, bindungsVorschau } from "../lib/erstbefuellung.mjs";
 import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEXT } from "../lib/kundenraumschutz.mjs";
@@ -40,7 +41,7 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d, null, 2),
 export default async (req) => {
   const url = new URL(req.url);
   const pfad = url.pathname.replace(/^\/einrichten\/?/, "");
-  if (!["", "verwalter", "umgebung", "uebersicht", "bindung", "zweifaktor"].includes(pfad))
+  if (!["", "verwalter", "umgebung", "uebersicht", "wirkungsbeginn", "bindung", "zweifaktor"].includes(pfad))
     return antwort({ fehler: "Unbekannter Pfad." }, 404);
   if (pfad === "" && req.method !== "POST") return antwort({ fehler: "Nur POST." }, 405);
 
@@ -443,6 +444,18 @@ export default async (req) => {
 
      Hier stehen die Zugänge eines Raums und die Selbststarts — ohne Codes
      und ohne Prüfsummen. Die gekürzte Kennung genügt zum Sperren.        */
+  /* M-6 (E-9): Wirkungsbeginn der Schichtmodelle je Betrieb eines Raums — festgeschrieben, offen (noch nicht beobachtet,
+     mit Vorschau bei Wirkung) oder ungültig (gesperrt). Nur lesend: /einrichten beobachtet nicht und schreibt nichts fest. */
+  if (pfad === "wirkungsbeginn") {
+    if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);
+    const raum = url.searchParams.get("bestand") || "";
+    if (!/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raum))
+      return antwort({ fehler: "Kein gültiger Raumname." }, 400);
+    const gelesenW = await bestandLesen(s0, raum);
+    if (!gelesenW || !gelesenW.bestand) return antwort({ fehler: "Raum nicht gefunden." }, 404);
+    return antwort({ bestand: raum, schalter: schichtmodellWirkungAn(), stichtag: schichtmodellWirkungAb(),
+      betriebe: wirkungsbeginnUebersicht(gelesenW.bestand) });
+  }
   if (pfad === "uebersicht") {
     if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);
     const raum = url.searchParams.get("bestand") || "";

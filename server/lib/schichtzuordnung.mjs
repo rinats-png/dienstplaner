@@ -29,7 +29,7 @@
    Rein: keine Ablage, keine Uhr (heute wird übergeben). Kein node:-Modul —
    die Datei erreicht über rechte.mjs auch das Oberflächenbündel.
    ========================================================================== */
-import { einheitAm, einheitDienst, imDienst, schichtmodellLageAm, schichtmodellStichtag } from "./fachpruefung.mjs";
+import { einheitAm, einheitDienst, imDienst, schichtmodellLageAm, schichtmodellStichtag, geschuetzteMonate, wirkungsbeginnBetrieb } from "./fachpruefung.mjs";
 import { abgeschlosseneMonate, monatText } from "./monatsabschluss.mjs";
 import { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, gueltigesDatum, plusTage, modellVerzeichnis, IMPLIZIT, zuordnungenVon,
   anzuwendendesModell, modellLage } from "./schichtmodell-kern.mjs";
@@ -411,7 +411,7 @@ export function modellKuerzungFehlerBestand(neuB, altB) {
  * @param {{ maxTage?: number, ab?: string | null }} [o] höchstens so viele Tage je Person (Vorgabe 3700), danach `begrenzt`
  * @returns {{ personen: { personId: string, tage: number, vergangen: number, freigegeben: string[], abgeschlossen: string[], von: string, bis: string }[], begrenzt: boolean }}
  */
-export function wirkungsVorpruefung(m, heute, { maxTage = 3700, ab = schichtmodellStichtag() } = {}) {
+export function wirkungsVorpruefung(m, heute, { maxTage = 3700, ab = schichtmodellStichtag(m) } = {}) {
   const aus = []; let begrenzt = false;
   if (!istObjekt(m) || !gueltigesDatum(heute)) return { personen: aus, begrenzt };
   const geschlossen = new Set(abgeschlosseneMonate(m)), frei = new Set(freigegebeneMonate(m));
@@ -465,7 +465,6 @@ export function wirkungsVorpruefung(m, heute, { maxTage = 3700, ab = schichtmode
    -------------------------------------------------------------------------- */
 /** Untergrenze aus E-9 (gleich SCHICHTMODELL_WIRKUNG_FRUEHESTENS in server/lib/schalter.mjs; die Prüfung vergleicht). */
 export const WIRKUNG_FRUEHESTENS = "2027-01-01";
-const MONAT_FORM = /^\d{4}-(0[1-9]|1[0-2])$/;
 const folgemonat = (mon) => { const y = Number(mon.slice(0, 4)), m = Number(mon.slice(5, 7)); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; };
 
 /** Ist s als Stichtag zulässig: Kalendertag, Erster eines Monats, nicht vor 2027-01-01? */
@@ -473,20 +472,9 @@ export function stichtagZulaessig(s) {
   return gueltigesDatum(s) && /** @type {string} */ (s).endsWith("-01") && /** @type {string} */ (s) >= WIRKUNG_FRUEHESTENS;
 }
 
-/**
- * Die geschützten Monate eines Betriebs mit Art (abgeschlossen, freigegeben, veroeffentlicht), aufsteigend.
- * @returns {{ monat: string, arten: string[] }[]}
- */
-export function geschuetzteMonate(m) {
-  /** @type {Map<string, string[]>} */ const aus = new Map();
-  const dazu = (mon, art) => { if (!MONAT_FORM.test(mon)) return; if (!aus.has(mon)) aus.set(mon, []); aus.get(mon).push(art); };
-  if (!istObjekt(m)) return [];
-  for (const mon of abgeschlosseneMonate(m)) dazu(mon, "abgeschlossen");
-  for (const mon of freigegebeneMonate(m)) dazu(mon, "freigegeben");
-  const v = istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {};
-  for (const mon of Object.keys(v)) if (istObjekt(v[mon])) dazu(mon, "veroeffentlicht");
-  return [...aus.keys()].sort().map((monat) => ({ monat, arten: /** @type {string[]} */ (aus.get(monat)) }));
-}
+/* Die geschützten Monate (abgeschlossen, freigegeben, veröffentlicht) und der Wirkungsbeginn je Betrieb stehen in
+   fachpruefung.mjs (dieselbe Regel für Planrechnung, Laufzeitsperre und Vorprüfung). */
+export { geschuetzteMonate, wirkungsbeginnBetrieb };
 
 /**
  * Frühester zulässiger Stichtag für einen Betrieb: der Erste des spätesten der Monate
@@ -498,9 +486,7 @@ export function geschuetzteMonate(m) {
 export function wirkungsbeginn(m, heute, { boden = WIRKUNG_FRUEHESTENS } = {}) {
   let mon = boden.slice(0, 7);
   if (gueltigesDatum(heute) && folgemonat(heute.slice(0, 7)) > mon) mon = folgemonat(heute.slice(0, 7));
-  const g = geschuetzteMonate(m);
-  if (g.length && folgemonat(g[g.length - 1].monat) > mon) mon = folgemonat(g[g.length - 1].monat);
-  return `${mon}-01`;
+  return wirkungsbeginnBetrieb(m, `${mon}-01`);
 }
 
 /** Wirkungsbeginn für einen ganzen Bestand (Liste der Betriebe): der späteste Beginn aller Betriebe. */

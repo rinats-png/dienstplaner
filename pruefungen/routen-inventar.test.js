@@ -103,6 +103,7 @@ export const INVENTAR = {
   "/einrichten/verwalter": ["zweifaktor.test.js"],
   "/einrichten/umgebung": ["zweifaktor.test.js"],
   "/einrichten/uebersicht": ["zweifaktor.test.js"],
+  "/einrichten/wirkungsbeginn": ["zweifaktor.test.js"],   // M-6 (E-9): Wirkungsbeginn der Schichtmodelle je Betrieb, nur lesend
   "/einrichten/bindung": ["altcodes.test.js"],
   "/einrichten/zweifaktor": ["zweifaktor.test.js"],
   "/kalender/einrichten": ["kalender-rechte.test.js"],

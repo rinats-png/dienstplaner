@@ -40,6 +40,7 @@ import { protokoll } from "./schutz.mjs";
 import { unterRaumsperre, sperreGehalten, sperrKontext, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "./raumsperre.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { schreibKontext } from "./schreibkontext.mjs";
+import { wirkungsbeginnFestschreiben } from "./schichtmodell-sperre.mjs";
 import { korrekturFingerabdruck, korrekturMitwirkendeEintragen, hatLaufendeKorrektur, laufendeKorrekturMonate } from "./monatsabschluss.mjs";
 
 /* Für Endpunkte, die Lesen, Prüfen und Schreiben gemeinsam schützen müssen
@@ -622,6 +623,15 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   /* Korrekturrevision (WP-16c): Für JEDEN Schreibweg — hat der Schreibvorgang in einem Monat mit offener Korrektur etwas
      Lohnrelevantes geändert, wird die handelnde Person (Schreibkontext) als Mitwirkende vermerkt. Nur mit Kontext (Anfrage)
      und nur, wenn eine offene Korrektur existiert; sonst kein zusätzliches Lesen. */
+  /* Wirkungsbeginn der Schichtmodelle je Betrieb (E-9, schichtmodell-sperre.mjs): aus dem GESPEICHERTEN Stand
+     übernommen oder, falls noch nicht beobachtet (M-6, wirkungsbeginnBeobachten), beim ersten Schreiben unter Wirkung
+     aus ihm und dem heutigen Tag festgeschrieben — für JEDEN Schreibweg, was immer die
+     Anfrage mitbringt. Der gespeicherte Kern trägt alle dafür nötigen Felder (Abschluss, Freigaben, Veröffentlichung).
+     Bewusst frisch aus der Ablage gelesen, nie aus dem `gelesen` des Aufrufers (den er verändert haben könnte). */
+  if (kernMeta && neuerBestand && Array.isArray(neuerBestand.mandanten)) {
+    const kernAlt = await streng("Kern", () => store.get(kernSchluessel(raum), { type: "json" }));
+    neuerBestand = wirkungsbeginnFestschreiben(kernAlt, neuerBestand);
+  } else neuerBestand = wirkungsbeginnFestschreiben(null, neuerBestand);
   let zNeu = zerlegen(neuerBestand);
   let abdNeu = abdrueckeVon(zNeu, info);
 
@@ -1033,6 +1043,25 @@ export function teileSchreiben(store, raum, teile, opt = /** @type {any} */ ({})
   return unterRaumsperre(raum, () => teileSchreibenGesperrt(store, raum, teile, opt));
 }
 
+/**
+ * M-6 (E-9, schichtmodell-sperre.mjs): Die erste Beobachtung der Planwirkung schreibt den Wirkungsbeginn je Betrieb
+ * fest — ohne sonst etwas zu ändern (Teilweg mit dem gespeicherten Kern, neuer Stand). Hat jeder Betrieb seinen Wert,
+ * oder wirkt die Planwirkung nicht, wird nichts geschrieben. Kein Kern (Altbestand), liegendes Journal oder ein
+ * unpassender Zeiger: nichts geschrieben (der Betrieb bleibt gesperrt, bis ein Schreibvorgang ihn festschreibt).
+ * @returns {Promise<{ geschrieben: boolean, stand?: string, offen?: boolean }>} offen: nötig, aber nicht geschrieben
+ */
+export function wirkungsbeginnBeobachten(store, raum) {
+  return unterRaumsperre(raum, async () => {
+    let kernRoh;
+    try { kernRoh = await store.getWithMetadata(kernSchluessel(raum), { type: "json" }); } catch (e) { throw unlesbar(raum, "Kern", e); }
+    if (!kernRoh || !istObjekt(kernRoh.data)) return { geschrieben: false };
+    if (wirkungsbeginnFestschreiben(kernRoh.data, kernRoh.data) === kernRoh.data) return { geschrieben: false };
+    const r = await teileSchreibenGesperrt(store, raum, {}, { erwarteterStand: kernRoh.metadata?.stand,
+      erwarteteEpoche: kernRoh.metadata?.epoche, durch: "Wirkungsbeginn der Schichtmodelle (erste Beobachtung)" });
+    return r && r.ok ? { geschrieben: true, stand: r.stand } : { geschrieben: false, offen: true };
+  });
+}
+
 async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erwarteteEpoche, durch = "unbekannt" }) {
   const streng = async (was, arbeit) => {
     try { return await arbeit(); } catch (e) { throw unlesbar(raum, was, e); }
@@ -1064,7 +1093,8 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   const { kern, scherben } = teileGeprueft(teile, kernRoh.data);
   const neuerStand = stand + 1;
   const zeit = new Date().toISOString();
-  const kernNeu = kern || kernRoh.data;
+  /* Wirkungsbeginn je Betrieb (E-9): wie im vollen Weg aus dem gespeicherten Kern übernommen oder festgeschrieben. */
+  const kernNeu = wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data);
   const abdNeu = { ...abd, kern: kernAbdruck(kernNeu) };
   let geschrieben = abdNeu.kern !== abd.kern ? 1 : 0;
   /** @type {Array<{art: "setzen"|"loeschen", schluessel: string, wert?: any, metadata?: object}>} */

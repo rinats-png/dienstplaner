@@ -660,9 +660,12 @@ describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunde
        Sicht), src/speicher.js setzt den Merker allein aus dieser Antwort. Jede weitere Stelle macht diese Prüfung rot. */
     /* P2-27 (bewusst eingeordnet): der Server fragt schichtmodellWirkungWirksam (Schalter UND Stichtag); schalter.mjs
        definiert es aus schichtmodellWirkungAn, einrichten.mjs liest den Schalter nur für die Warnung „Stichtag fehlt“. */
+    /* E-9/M-6 (bewusst eingeordnet): schichtmodell-sperre.mjs fragt schichtmodellWirkungWirksam nur, um den Wirkungsbeginn
+       je Betrieb festzuschreiben und für /einrichten anzuzeigen — sie setzt die Quelle nicht (kein schichtmodellWirkungSetzen). */
     const treffer = [...dateien("server"), ...dateien("src")].filter((r) => /schichtmodellWirkungSetzen|schichtmodellWirkung(An|Wirksam)\s*\(/.test(readFileSync(path.join(wurzel, r), "utf8")));
     expect(treffer.sort()).toEqual(["server/funktionen/daten.mjs", "server/funktionen/einrichten.mjs", "server/lib/fachpruefung.mjs",
-      "server/lib/schalter.mjs", "server/lib/schichtmodell-wirkung.mjs", "src/speicher.js"]);
+      "server/lib/schalter.mjs", "server/lib/schichtmodell-sperre.mjs", "server/lib/schichtmodell-wirkung.mjs", "src/speicher.js"]);
+    expect(readFileSync(path.join(wurzel, "server/lib/schichtmodell-sperre.mjs"), "utf8")).not.toMatch(/schichtmodellWirkungSetzen/);
     expect(readFileSync(path.join(wurzel, "server/lib/schalter.mjs"), "utf8")).toContain("export const schichtmodellWirkungAn = () => process.env.CENTRIC_SCHICHTMODELL_WIRKUNG === \"true\"");
     expect(readFileSync(path.join(wurzel, "server/lib/fachpruefung.mjs"), "utf8").match(/schichtmodellWirkungSetzen\(/g)).toHaveLength(1);
     expect(readFileSync(path.join(wurzel, "server/lib/schichtmodell-wirkung.mjs"), "utf8").match(/schichtmodellWirkungSetzen\(/g)).toEqual(["schichtmodellWirkungSetzen("]);

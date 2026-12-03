@@ -111,7 +111,7 @@ describe("W. Server-Einstieg: die Quelle der Planwirkung ist CENTRIC_SCHICHTMODE
     expect(quelle("../server/funktionen/daten.mjs")).toMatch(/import "\.\.\/lib\/schichtmodell-wirkung\.mjs";/);
     const q = quelle("../server/lib/schichtmodell-wirkung.mjs");
     expect(q).toContain("schichtmodellWirkungSetzen(schichtmodellWirkungWirksam)");
-    expect(q).toContain("schichtmodellStichtagSetzen(schichtmodellWirkungAb)");
+    expect(q).toContain("schichtmodellStichtagSetzen(stichtagJeBetrieb)");   // E-9: Wirkungsbeginn je Betrieb (schichtmodell-sperre.mjs)
     expect(q).not.toMatch(/schichtmodellWirkungSetzen\(\s*true/);           // nie fest eingeschaltet
   });
   it("W3 Vorgabe bleibt AUS: .env.example nur auskommentiert, kein Workflow setzt den Schalter", () => {

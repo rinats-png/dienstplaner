@@ -334,3 +334,270 @@ describe("K. Vorprüfwerkzeug auf einer synthetischen Datenkopie", () => {
     expect((await lauf([basis, "--ab"])).code).toBe(1);
   });
 });
+
+/* ======================================================================== */
+describe("F. Laufzeitsperre: Wirkungsbeginn je Betrieb, beim ersten Wirksamwerden festgeschrieben (E-9 Nachtrag)", () => {
+  let SW, B, A, basis;
+  const FELD = "schichtmodellWirkungAb";
+  const env = { w: undefined, ab: undefined, daten: undefined };
+  const wirksam = (an, ab = "2027-01-01") => {
+    if (an) { process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true"; process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = ab; }
+    else { delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; }
+  };
+  beforeAll(async () => {
+    env.w = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; env.ab = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; env.daten = process.env.CENTRIC_DATEN;
+    basis = await mkdtemp(path.join(tmpdir(), "centric-e9f-"));
+    process.env.CENTRIC_ABLAGE = "dateien"; process.env.CENTRIC_PFEFFER = "pfeffer-e9-wirkungsbeginn-0123456789";
+    process.env.CENTRIC_DATEN = basis;
+    SW = await import("../server/lib/schichtmodell-wirkung.mjs");
+    B = await import("../server/lib/bestand.mjs");
+    A = await import("../server/lib/ablage.mjs");
+    SW.wirkungsbeginnHeuteSetzen(() => "2026-12-03");   // M-6: Beobachtungstag fest (sonst hinge das Ergebnis vom Kalender ab)
+  });
+  afterEach(() => { wirksam(false); if (SW) SW.schichtmodellWirkungVerbinden(); });
+  afterAll(async () => {
+    for (const [k, x] of [["CENTRIC_SCHICHTMODELL_WIRKUNG", env.w], ["CENTRIC_SCHICHTMODELL_WIRKUNG_AB", env.ab], ["CENTRIC_DATEN", env.daten]])
+      if (x === undefined) delete process.env[k]; else process.env[k] = x;
+    if (basis) await rm(basis, { recursive: true, force: true });
+    if (SW) SW.wirkungsbeginnHeuteSetzen(null);
+  });
+  const mit = (id, extra) => ({ ...betrieb([person(`${id}p`, [zu("a", "fsn", "2027-01-01")])]), id, ...extra });
+  const ohneMonatsfelder = (x) => { const { abweichungen: _a, ...r } = x; return r; };   // Kern im Teilweg: ohne Monatsdaten
+
+  it("Bibliothek: die Quelle des Stichtags bekommt den Betrieb; planDienst und schichtmodellWirkungAm rechnen je Betrieb", () => {
+    FP.schichtmodellWirkungSetzen(true);
+    FP.schichtmodellStichtagSetzen((m) => (m && m.id === "spaet" ? "2027-03-01" : "2027-01-01"));
+    expect(FP.schichtmodellWirkungAm("2027-02-01")).toBe(true);
+    expect(FP.schichtmodellWirkungAm("2027-02-01", { id: "frueh" })).toBe(true);
+    expect(FP.schichtmodellWirkungAm("2027-02-01", { id: "spaet" })).toBe(false);
+    expect(FP.schichtmodellWirkungAm("2027-03-01", { id: "spaet" })).toBe(true);
+    const p = person("a1", [zu("a", "frueh1", "2027-01-01")]);
+    const m = { ...betrieb([p]), id: "spaet" };
+    /* frueh1 = jeden Tag F; die Betriebsfolge F S N - hat an einem von zwei Folgetagen etwas anderes. */
+    const tage = ["2027-02-02", "2027-02-03"];
+    expect(tage.some((d) => FP.planDienst(m, p, d) !== "F")).toBe(true);
+    expect(tage.every((d) => FP.planDienst({ ...m, id: "frueh" }, p, d) === "F")).toBe(true);
+  });
+
+  it("wirkungsbeginnBetrieb: Stichtag oder der Monat nach dem letzten geschützten Monat dieses Betriebs (ohne Bezug auf heute)", () => {
+    expect(FP.wirkungsbeginnBetrieb(mit("b", {}), "2027-01-01")).toBe("2027-01-01");
+    expect(FP.wirkungsbeginnBetrieb(mit("b", { freigaben: { "2027-02": { stand: 1 } } }), "2027-01-01")).toBe("2027-03-01");
+    expect(FP.wirkungsbeginnBetrieb(mit("b", { veroeffentlichung: { "2027-04": { version: 1 } } }), "2027-02-01")).toBe("2027-05-01");
+    expect(FP.wirkungsbeginnBetrieb(mit("b", { monatsabschluss: { "2026-11": { abgeschlossen: true } } }), "2027-01-01")).toBe("2027-01-01");
+  });
+
+  it("Server: ein festgeschriebener Wirkungsbeginn gilt, auch wenn später Monate freigegeben wurden; ohne ihn (oder ungültig) gesperrt (M-6)", () => {
+    expect(SW.wirkungsbeginnServer(mit("b", { freigaben: { "2027-05": { stand: 1 } }, [FELD]: "2027-02-01" }), "2027-01-01")).toBe("2027-02-01");
+    /* M-6 (W10 zu d47ced57): je Betrieb fail-closed — noch nicht festgeschrieben oder unlesbar heißt keine Wirkung (false),
+       nie ein still berechneter Wert. Festgeschrieben wird bei der ersten Beobachtung (Abschnitt M). */
+    expect(SW.wirkungsbeginnServer(mit("b", { freigaben: { "2027-05": { stand: 1 } } }), "2027-01-01")).toBe(false);
+    expect(SW.wirkungsbeginnServer(mit("b", { freigaben: { "2027-05": { stand: 1 } }, [FELD]: "kaputt" }), "2027-01-01")).toBe(false);
+    expect(SW.wirkungsbeginnServer(mit("b", { [FELD]: null }), "2027-01-01")).toBe(false);
+    expect(SW.wirkungsbeginnServer(undefined, "2027-01-01")).toBe("2027-01-01");
+    expect(SW.wirkungsbeginnServer(mit("b", {}), null)).toBeNull();
+  });
+
+  it("festschreiben (rein): aus dem ALTEN Stand; unveränderlich; ohne Wirkung nie neu gesetzt; Eingaben unverändert", () => {
+    const opt = { wirksam: true, stichtag: "2027-01-01", heute: "2026-12-03" };
+    const alt = { mandanten: [mit("b1", { freigaben: { "2027-02": { stand: 1 } } }), mit("b2", { [FELD]: "2027-04-01" }), mit("b3", {})] };
+    /* Zwischen Kopie und Einschalten gibt b1 den März frei; der Client schickt erfundene Werte für b2 und b3. */
+    const neu = { mandanten: [mit("b1", { freigaben: { "2027-02": { stand: 1 }, "2027-03": { stand: 1 } } }),
+      mit("b2", { [FELD]: "2027-01-01" }), mit("b3", { [FELD]: "2027-01-01", freigaben: { "2027-01": { stand: 1 } } }),
+      mit("b4", { freigaben: { "2027-06": { stand: 1 } } })] };
+    const vorher = JSON.stringify([alt, neu]);
+    const aus = SW.wirkungsbeginnFestschreiben(alt, neu, opt);
+    expect(JSON.stringify([alt, neu])).toBe(vorher);
+    expect(aus.mandanten.map((x) => x[FELD])).toEqual(["2027-03-01", "2027-04-01", "2027-01-01", "2027-07-01"]);
+    /* Wirkung aus: ein festgeschriebener Wert bleibt, ein fehlender entsteht nicht, ein mitgeschickter fällt weg. */
+    const aus2 = SW.wirkungsbeginnFestschreiben(alt, { mandanten: [mit("b1", { [FELD]: "2027-01-01" }), mit("b2", {}), mit("b3", {})] },
+      { wirksam: false, stichtag: null });
+    expect(aus2.mandanten.map((x) => FELD in x)).toEqual([false, true, false]);
+    expect(aus2.mandanten[1][FELD]).toBe("2027-04-01");
+    /* Betrieb ohne alten Stand (Rücksicherung in einen leeren Raum): ein gültiger mitgebrachter Wert bleibt. */
+    const aus3 = SW.wirkungsbeginnFestschreiben(null, { mandanten: [mit("b9", { [FELD]: "2027-02-01", freigaben: { "2027-05": { stand: 1 } } })] }, opt);
+    expect(aus3.mandanten[0][FELD]).toBe("2027-02-01");
+    /* Nichts zu tun: derselbe Bestand (keine Kopie). */
+    const fest = { mandanten: [mit("b2", { [FELD]: "2027-04-01" })] };
+    expect(SW.wirkungsbeginnFestschreiben(fest, fest, opt)).toBe(fest);
+  });
+
+  it("Schreibwege (voller Weg und Teilweg): festgeschrieben beim ersten Schreiben unter Wirkung, danach nicht mehr änderbar", async () => {
+    const store = A.getStore({ name: "centric", consistency: "strong" });
+    const raum = "e9f-raum";
+    const lies = async () => (await B.bestandLesenStreng(store, raum)).bestand.mandanten[0];
+    /* Vor dem Einschalten: Januar freigegeben (erster Schreibvorgang des Raums); danach ein mitgeschickter Wert — nicht gespeichert. */
+    let e = await B.bestandSchreiben(store, raum, { mandanten: [mit("b1", { freigaben: { "2027-01": { stand: 1 } } })] }, { durch: "P" });
+    expect(e.ok).toBe(true);
+    e = await B.bestandSchreiben(store, raum, { mandanten: [mit("b1", { freigaben: { "2027-01": { stand: 1 } }, [FELD]: "2027-01-01" })] },
+      { erwarteterStand: e.stand, durch: "P" });
+    expect(FELD in await lies()).toBe(false);
+    /* Eingeschaltet: Der erste Schreibvorgang gibt Februar frei — festgeschrieben wird aus dem Stand davor (nur Januar). */
+    wirksam(true);
+    e = await B.bestandSchreiben(store, raum, { mandanten: [mit("b1", { freigaben: { "2027-01": { stand: 1 }, "2027-02": { stand: 1 } } })] },
+      { erwarteterStand: e.stand, durch: "P" });
+    expect(e.ok).toBe(true);
+    expect((await lies())[FELD]).toBe("2027-02-01");
+    /* PUT mit anderem Wert: unverändert. */
+    e = await B.bestandSchreiben(store, raum, { mandanten: [mit("b1", { [FELD]: "2027-01-01" })] }, { erwarteterStand: e.stand, durch: "P" });
+    expect((await lies())[FELD]).toBe("2027-02-01");
+    /* Abgeschaltet und ohne Feld geschrieben (Rücksicherung eines älteren Stands): unverändert. */
+    wirksam(false);
+    e = await B.bestandSchreiben(store, raum, { mandanten: [mit("b1", {})] }, { erwarteterStand: e.stand, durch: "Rücksicherung" });
+    expect((await lies())[FELD]).toBe("2027-02-01");
+    /* Teilweg mit einem Kern, der den Wert ändert: unverändert. */
+    const kern = { mandanten: [ohneMonatsfelder({ ...mit("b1", {}), [FELD]: "2027-01-01" })] };
+    const t = await B.teileSchreiben(store, raum, { kern }, { erwarteterStand: e.stand, erwarteteEpoche: e.epoche, durch: "T" });
+    expect(t.ok).toBe(true);
+    expect((await lies())[FELD]).toBe("2027-02-01");
+  });
+
+  it("Teilweg als erster Schreibvorgang unter Wirkung: festgeschrieben aus dem Stand davor", async () => {
+    const store = A.getStore({ name: "centric", consistency: "strong" });
+    const raum = "e9f-teilweg";
+    const e = await B.bestandSchreiben(store, raum, { mandanten: [mit("b1", { freigaben: { "2027-03": { stand: 1 } } })] }, { durch: "P" });
+    wirksam(true);
+    const kern = { mandanten: [ohneMonatsfelder(mit("b1", { freigaben: { "2027-03": { stand: 1 }, "2027-04": { stand: 1 } } }))] };
+    const t = await B.teileSchreiben(store, raum, { kern }, { erwarteterStand: e.stand, erwarteteEpoche: e.epoche, durch: "T" });
+    expect(t.ok).toBe(true);
+    expect((await B.bestandLesenStreng(store, raum)).bestand.mandanten[0][FELD]).toBe("2027-04-01");
+  });
+
+  it("nicht nach außen und nicht über fremde Wege: kein Feld der Sicht, Teilweg NUR_SERVER, Raum und Betrieb anlegen verwerfen es; GET nennt den eigenen Beginn", async () => {
+    const S2 = await import("../server/lib/sicht.mjs");
+    const T = await import("../server/lib/teilweg.mjs");
+    expect(Object.keys(S2.BETRIEB)).not.toContain(FELD);
+    expect(T.NUR_SERVER).toContain(FELD);
+    const daten = await readFile(path.resolve(import.meta.dirname, "../server/funktionen/daten.mjs"), "utf8");
+    const rechte = await readFile(path.resolve(import.meta.dirname, "../server/lib/rechte.mjs"), "utf8");
+    expect(daten).toMatch(/schichtmodellWirkungAb: _wa/);
+    expect(rechte).toMatch(/delete neuerBetrieb\.schichtmodellWirkungAb/);
+    expect(daten).toMatch(/schichtmodellWirkungAb: wirkungsbeginnServer\(/);
+  });
+});
+
+/* ======================================================================== */
+describe("M. M-6 (W10 zu d47ced57): je Betrieb fail-closed, erster Beobachtungstag, festgeschrieben bei der ersten Beobachtung, /einrichten", () => {
+  let SW, B, A, basis;
+  const FELD = "schichtmodellWirkungAb";
+  const env = { w: undefined, ab: undefined, daten: undefined };
+  const wirksam = (an, ab = "2027-01-01") => {
+    if (an) { process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true"; process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = ab; }
+    else { delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; }
+  };
+  beforeAll(async () => {
+    env.w = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; env.ab = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; env.daten = process.env.CENTRIC_DATEN;
+    basis = await mkdtemp(path.join(tmpdir(), "centric-e9m-"));
+    process.env.CENTRIC_ABLAGE = "dateien"; process.env.CENTRIC_PFEFFER = "pfeffer-e9-wirkungsbeginn-0123456789";
+    process.env.CENTRIC_DATEN = basis;
+    SW = await import("../server/lib/schichtmodell-wirkung.mjs");
+    B = await import("../server/lib/bestand.mjs");
+    A = await import("../server/lib/ablage.mjs");
+  });
+  afterEach(() => { wirksam(false); if (SW) { SW.schichtmodellWirkungVerbinden(); SW.wirkungsbeginnHeuteSetzen(null); } });
+  afterAll(async () => {
+    for (const [k, x] of [["CENTRIC_SCHICHTMODELL_WIRKUNG", env.w], ["CENTRIC_SCHICHTMODELL_WIRKUNG_AB", env.ab], ["CENTRIC_DATEN", env.daten]])
+      if (x === undefined) delete process.env[k]; else process.env[k] = x;
+    if (basis) await rm(basis, { recursive: true, force: true });
+  });
+  const mit = (id, extra) => ({ ...betrieb([person(`${id}p`, [zu("a", "fsn", "2027-01-01")])]), id, ...extra });
+
+  it("Bibliothek: Beobachtungstag — frühestens der Erste des Monats NACH dem Tag (auch wenn der Tag ein Monatserster ist)", () => {
+    expect(FP.wirkungsbeginnBetrieb(mit("b", {}), "2027-01-01", "2027-02-15")).toBe("2027-03-01");
+    expect(FP.wirkungsbeginnBetrieb(mit("b", {}), "2027-01-01", "2027-02-01")).toBe("2027-03-01");
+    expect(FP.wirkungsbeginnBetrieb(mit("b", {}), "2027-01-01", "2026-12-03")).toBe("2027-01-01");
+    expect(FP.wirkungsbeginnBetrieb(mit("b", { freigaben: { "2027-05": { stand: 1 } } }), "2027-01-01", "2027-02-15")).toBe("2027-06-01");
+    expect(FP.wirkungsbeginnBetrieb(mit("b", {}), "2027-01-01", "kaputt")).toBe("2027-01-01");
+  });
+
+  it("Bibliothek: eine Quelle mit false (oder ungültig, oder werfend) sperrt genau diesen Betrieb; null bleibt „keine Grenze“", () => {
+    FP.schichtmodellWirkungSetzen(true);
+    FP.schichtmodellStichtagSetzen((m) => (m && m.id === "zu" ? false : "2027-01-01"));
+    expect(FP.schichtmodellWirkungAm("2027-06-01", { id: "zu" })).toBe(false);
+    expect(FP.schichtmodellWirkungAm("2027-06-01", { id: "auf" })).toBe(true);
+    expect(FP.schichtmodellGesperrt({ id: "zu" })).toBe(true);
+    const p = person("a1", [zu("a", "frueh1", "2027-01-01")]);
+    const tage = ["2027-02-02", "2027-02-03"];
+    /* gesperrt: wie AUS (Betriebsfolge), offen: das Modell (jeden Tag F) */
+    expect(tage.some((d) => FP.planDienst({ ...betrieb([p]), id: "zu" }, p, d) !== "F")).toBe(true);
+    expect(tage.every((d) => FP.planDienst({ ...betrieb([p]), id: "auf" }, p, d) === "F")).toBe(true);
+    expect(FP.schichtmodellKlaerungen({ ...betrieb([p]), id: "zu" }, "2027-01-01", "2027-01-31").faelle).toEqual([]);
+    for (const q of ["kaputt", 20270101, () => { throw new Error("x"); }]) {
+      FP.schichtmodellStichtagSetzen(typeof q === "function" ? q : () => q);
+      expect(FP.schichtmodellWirkungAm("2027-06-01", { id: "x" }), String(q)).toBe(false);
+    }
+    FP.schichtmodellStichtagSetzen(null);
+    expect(FP.schichtmodellWirkungAm("2027-06-01", { id: "x" })).toBe(true);
+  });
+
+  it("Server-Quelle: festgeschrieben gilt; fehlend oder ungültig sperrt den Betrieb (Planrechnung wie AUS)", () => {
+    wirksam(true);
+    SW.schichtmodellWirkungVerbinden();
+    const p = person("a1", [zu("a", "frueh1", "2027-01-01")]);
+    const offen = { ...betrieb([p]), id: "o" };
+    const fest = { ...betrieb([p]), id: "f", [FELD]: "2027-01-01" };
+    const kaputt = { ...betrieb([p]), id: "k", [FELD]: "2027-13-01" };
+    const tage = ["2027-02-02", "2027-02-03"];
+    expect(tage.every((d) => FP.planDienst(fest, p, d) === "F")).toBe(true);
+    expect(tage.some((d) => FP.planDienst(offen, p, d) !== "F")).toBe(true);
+    expect(tage.some((d) => FP.planDienst(kaputt, p, d) !== "F")).toBe(true);
+  });
+
+  it("festschreiben: Beobachtungstag zählt; ein gespeicherter ungültiger Wert bleibt (gesperrt, nie neu berechnet)", () => {
+    const opt = { wirksam: true, stichtag: "2027-01-01", heute: "2027-02-15" };
+    const alt = { mandanten: [mit("b1", {}), mit("b2", { [FELD]: "kaputt" }), mit("b3", { freigaben: { "2027-04": { stand: 1 } } })] };
+    const neu = { mandanten: [mit("b1", {}), mit("b2", { [FELD]: "2027-01-01" }), mit("b3", { freigaben: { "2027-04": { stand: 1 } } })] };
+    expect(SW.wirkungsbeginnFestschreiben(alt, neu, opt).mandanten.map((x) => x[FELD])).toEqual(["2027-03-01", "kaputt", "2027-05-01"]);
+    /* Wirkung aus: auch der ungültige bleibt — kein Schreibweg ändert ein gespeichertes Feld. */
+    expect(SW.wirkungsbeginnFestschreiben(alt, neu, { wirksam: false, stichtag: null }).mandanten.map((x) => x[FELD]))
+      .toEqual([undefined, "kaputt", undefined]);
+  });
+
+  it("erste Beobachtung (GET): schreibt fest, ohne Inhalt zu ändern; danach kein Schreiben mehr; AUS: nichts", async () => {
+    const store = A.getStore({ name: "centric", consistency: "strong" });
+    const raum = "e9m-beob";
+    const e = await B.bestandSchreiben(store, raum, { mandanten: [mit("b1", { freigaben: { "2027-02": { stand: 1 } } }), mit("b2", {})] }, { durch: "P" });
+    expect(e.ok).toBe(true);
+    /* AUS: nichts geschrieben */
+    expect((await B.wirkungsbeginnBeobachten(store, raum)).geschrieben).toBe(false);
+    wirksam(true);
+    SW.wirkungsbeginnHeuteSetzen(() => "2027-03-10");
+    const vorher = (await B.bestandLesenStreng(store, raum)).bestand;
+    const r = await B.wirkungsbeginnBeobachten(store, raum);
+    expect(r.geschrieben).toBe(true);
+    const nach = await B.bestandLesenStreng(store, raum);
+    expect(nach.bestand.mandanten.map((x) => x[FELD])).toEqual(["2027-04-01", "2027-04-01"]);
+    /* sonst unverändert */
+    const ohne = (b) => JSON.stringify(b.mandanten.map((x) => { const { [FELD]: _w, ...rest } = x; return rest; }));
+    expect(ohne(nach.bestand)).toBe(ohne(vorher));
+    /* Ein späterer Beobachtungstag ändert nichts mehr, und es wird nicht erneut geschrieben. */
+    SW.wirkungsbeginnHeuteSetzen(() => "2027-08-10");
+    expect((await B.wirkungsbeginnBeobachten(store, raum)).geschrieben).toBe(false);
+    expect((await B.bestandLesenStreng(store, raum)).stand).toBe(nach.stand);
+    /* Abschalten und wieder einschalten: der Wert bleibt (beim ERSTEN Einschalten festgeschrieben). */
+    wirksam(false);
+    let w = await B.bestandSchreiben(store, raum, { mandanten: [mit("b1", {}), mit("b2", {})] }, { erwarteterStand: nach.stand, durch: "P" });
+    wirksam(true);
+    w = await B.bestandSchreiben(store, raum, { mandanten: [mit("b1", { [FELD]: "2027-01-01" }), mit("b2", {})] }, { erwarteterStand: w.stand, durch: "P" });
+    expect(w.ok).toBe(true);
+    expect((await B.bestandLesenStreng(store, raum)).bestand.mandanten.map((x) => x[FELD])).toEqual(["2027-04-01", "2027-04-01"]);
+  });
+
+  it("GET /api/bestand beobachtet vor dem Lesen; die Antwort nennt nur einen festgeschriebenen Beginn (sonst null)", async () => {
+    const daten = await readFile(path.resolve(import.meta.dirname, "../server/funktionen/daten.mjs"), "utf8");
+    expect(daten).toMatch(/await wirkungsbeginnBeobachtenEinmal\(/);
+    expect(daten).toMatch(/schichtmodellWirkungAb: wirkungsbeginnServer\([^)]*\)\) \|\| null/);
+  });
+
+  it("/einrichten zeigt den Wirkungsbeginn je Betrieb (Stand festgeschrieben, offen mit Vorschau, ungültig)", async () => {
+    const st = SW.wirkungsbeginnUebersicht({ mandanten: [mit("b1", { name: "Eins", [FELD]: "2027-02-01" }), mit("b2", { name: "Zwei" }),
+      mit("b3", { name: "Drei", [FELD]: "x" })] }, { wirksam: true, stichtag: "2027-01-01", heute: "2027-01-20" });
+    expect(st).toEqual([
+      { id: "b1", name: "Eins", stand: "festgeschrieben", wirkungsbeginn: "2027-02-01" },
+      { id: "b2", name: "Zwei", stand: "offen", wirkungsbeginn: null, vorschau: "2027-02-01" },
+      { id: "b3", name: "Drei", stand: "ungueltig", wirkungsbeginn: null },
+    ]);
+    const ein = await readFile(path.resolve(import.meta.dirname, "../server/funktionen/einrichten.mjs"), "utf8");
+    expect(ein).toMatch(/pfad === "wirkungsbeginn"/);
+    expect(ein).toMatch(/wirkungsbeginnUebersicht\(/);
+  });
+});
