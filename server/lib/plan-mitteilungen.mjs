@@ -30,6 +30,8 @@ const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const WOCHENTAGE = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const TAGE_HOECHSTENS = 6;
+/** Quellen der Mitteilungen dieses Moduls: Veröffentlichung (P18-5) und Sofortänderung (P18-8a, E-2 a). */
+const QUELLEN = ["veroeffentlichung", "sofortaenderung"];
 
 /** Kennung der Mitteilung an eine Person zu einer Version. */
 export const mitteilungKennung = (mandantId, ym, version, personId) =>
@@ -58,18 +60,21 @@ function dienstName(m, id) {
  * Die Mitteilungen einer Veröffentlichung (rein).
  * @param {any} m Betrieb VOR der Veröffentlichung (Personen, Dienstarten, Abwesenheiten, vorhandene Mitteilungen)
  * @param {{ ym: string, version: number, diff: Array<{person: string, tag: string, vorher: string|null, nachher: string|null}>,
- *   nachher: any, heute: string, am: string, von: string, erste: boolean }} o
+ *   nachher: any, heute: string, am: string, von: string, erste: boolean, quelleArt?: "veroeffentlichung"|"sofortaenderung", abTag?: string }} o
  * @returns {any[]} neue Mitteilungen (ohne die schon vorhandenen Kennungen)
  */
-export function veroeffentlichungsMitteilungen(m, { ym, version, diff, heute, am, von, erste }) {
+export function veroeffentlichungsMitteilungen(m, { ym, version, diff, heute, am, von, erste, quelleArt = "veroeffentlichung", abTag = heute }) {
+  const sofort = quelleArt === "sofortaenderung";
   if (!istObjekt(m) || !Array.isArray(diff)) return [];
   const personen = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
   const vorhanden = new Set((Array.isArray(m.nachrichten) ? m.nachrichten : [])
-    .filter((n) => istObjekt(n) && istObjekt(n.quelle) && n.quelle.art === "veroeffentlichung").map((n) => String(n.id)));
+    .filter((n) => istObjekt(n) && istObjekt(n.quelle) && QUELLEN.includes(n.quelle.art)).map((n) => String(n.id)));
   /** @type {Map<string, any[]>} */
   const je = new Map();
   for (const d of diff) {
-    if (!istObjekt(d) || typeof d.tag !== "string" || !TAG.test(d.tag) || d.tag <= heute || !d.tag.startsWith(`${ym}-`)) continue;
+    /* Veröffentlichen: nur Tage nach heute; Sofortänderung (P18-8b): ab heute, mit laufender Nacht von gestern ab gestern (M-3). */
+    if (!istObjekt(d) || typeof d.tag !== "string" || !TAG.test(d.tag) || (sofort ? d.tag < abTag : d.tag <= heute)
+      || !d.tag.startsWith(`${ym}-`)) continue;
     const pid = String(d.person);
     if (!aktiv(personen.get(pid), heute) || abwesend(m, pid, d.tag)) continue;
     if (erste && (typeof d.nachher !== "string" || d.nachher === "-")) continue;   // erste Version: nur Eingeplante
@@ -90,10 +95,10 @@ export function veroeffentlichungsMitteilungen(m, { ym, version, diff, heute, am
       const liste = tage.slice(0, TAGE_HOECHSTENS).map((d) => `${tagText(d.tag)}: ${dienstName(m, d.vorher)} → ${dienstName(m, d.nachher)}`);
       const rest = tage.length - liste.length;
       art = "planGeaendert"; titel = "Dienstplan geändert";
-      text = `Dein Dienstplan für ${monatText(ym)} wurde geändert (veröffentlicht am ${zeit} Uhr): ${liste.join("; ")}`
+      text = `Dein Dienstplan für ${monatText(ym)} wurde geändert (${sofort ? "sofort wirksam" : "veröffentlicht"} am ${zeit} Uhr): ${liste.join("; ")}`
         + `${rest > 0 ? `; und ${rest} weitere Tage` : ""}. Die Einzelheiten stehen in deinem Dienstplan.`;
     }
-    out.push(servermitteilung({ id, personId: pid, art, titel, text, ziel: "plan", quelle: { art: "veroeffentlichung", ym, version, von } }));
+    out.push(servermitteilung({ id, personId: pid, art, titel, text, ziel: "plan", quelle: { art: sofort ? "sofortaenderung" : "veroeffentlichung", ym, version, von } }));
   }
   return out;
 }

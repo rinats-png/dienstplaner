@@ -71,7 +71,9 @@ import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENT
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
 import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
 import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
-import { entwurfSchreibenAktion, direkteAenderungGesperrt } from "../lib/plan-entwurf.mjs";
+import { entwurfSchreibenAktion, direkteAenderungGesperrt, nachtragVermerken } from "../lib/plan-entwurf.mjs";
+import { betriebstag } from "../lib/betriebszeit.mjs";
+import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen } from "../lib/schichtzuordnung.mjs";
@@ -1991,10 +1993,14 @@ async function behandeln(req, context, ctx) {
         }
 
         /* Entwurfsmodell (P18-7): Im aktivierten Betrieb gehen Änderungen an `abweichungen` in Monaten mit Version nur über
-           Entwurf und Veröffentlichung (Sofortweg: P18-8). Maßgeblich ist der gespeicherte Betrieb. Dunkel ohne die Konstante. */
+           Entwurf und Veröffentlichung (Sofortweg: P18-8). Maßgeblich ist der gespeicherte Betrieb. Dunkel ohne die Konstante.
+           Auch der Löschlauf der Leitung läuft durch die Sperre (Review W10 L-2): das fristgerechte Löschen lässt
+           direkteAenderungGesperrt selbst durch (Review W6b L-3), alles andere nicht. */
+        const jetztE = new Date();
         if (ENTWURFSMODELL_AN === true) {
           for (const x of Array.isArray(zuSchreiben.mandanten) ? zuSchreiben.mandanten : []) {
-            const gE = x && typeof x === "object" ? direkteAenderungGesperrt(altNachId.get(x.id) || null, x, ENTWURFSMODELL_AN) : null;
+            /* Review W10 M-3: mit Zeitpunkt — ein laufender Nachtdienst von gestern zählt wie heute. */
+            const gE = x && typeof x === "object" ? direkteAenderungGesperrt(altNachId.get(x.id) || null, x, ENTWURFSMODELL_AN, betriebstag(jetztE), jetztE) : null;
             if (gE) {
               await protokoll("schreiben", ks, "abgewiesen", `Entwurfsmodell: ${gE.code}`, wer);
               return antwort({ fehler: "Dieser Monat ist veröffentlicht.", code: gE.code,
@@ -2033,6 +2039,16 @@ async function behandeln(req, context, ctx) {
             `${geloescht} Stempel nach Ablauf der Aufbewahrungsfrist gelöscht`, wer);
           if (stempelVerworfen) await protokoll("schreiben", ks, "stempel-verworfen",
             `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist aus einer älteren Kopie nicht übernommen`, wer);
+        }
+
+        /* Entwurfsmodell, Nachweis (Review W10 I-3, Koordinator 2026-12-03): Rückwirkende Änderungen an veröffentlichten Tagen
+           (vor heute, über den PUT frei) hängen an die Version einen Verlaufseintrag „nachtrag“ — gleiche Version, keine
+           Mitteilung, nur Zahl und Tage. Nach der offenen Fachprüfung (WeakMap, oben), wie die Stempelsicherung. */
+        if (ENTWURFSMODELL_AN === true) {
+          zuSchreiben = { ...zuSchreiben, mandanten: (zuSchreiben.mandanten || []).map((x) => (x && typeof x === "object"
+            ? nachtragVermerken(altNachId.get(x.id) || null, x, ENTWURFSMODELL_AN,
+              { heute: betriebstag(jetztE), am: jetztE.toISOString(), von: s.person ?? null })
+            : x)) };
         }
 
         /* Fachprüfung (WP-22) in Häppchen, damit eine große Nachrechnung keinen
@@ -3280,7 +3296,7 @@ async function behandeln(req, context, ctx) {
           freigegeben: ARCHIV_ENTFERNEN_FREIGEGEBEN });
         if ("status" in rA) {
           await protokoll("schreiben", kA, "abgewiesen", `Bereichsprotokoll archivieren: ${rA.status}`, wer);
-          return antwort({ fehler: rA.grund, ...(rA.code ? { code: rA.code } : {}) }, rA.status);
+          return antwort({ ...(rA.code ? { ok: false, code: rA.code } : {}), fehler: rA.grund }, rA.status);   // 423 gleich geformt wie oben
         }
         const ergA = await bestandSchreiben(store, s.bestand,
           { ...mitA.bestand, mandanten: mitA.bestand.mandanten.map((x) => (x === mA ? { ...mA, einstellungen: rA.einstellungen } : x)) },
@@ -3324,6 +3340,29 @@ async function behandeln(req, context, ctx) {
       const eE = await entwurfSchreibenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kE, eE.ausgang, eE.spur, wer);
       return antwort(eE.daten, eE.status);
+    }
+
+    /* ------ Sofortänderung (WP-23 Option C, P18-8a, E-2 a) ------
+       Dunkel: Ohne ENTWURFSMODELL_AN === true gibt es den Pfad nicht. Neue Version `sofortaenderung` mit Mitteilung im selben
+       Schreiben (server/lib/plan-sofort.mjs); erst die Bremse, dann die Spur (nur Zahlen), danach die Zustellung aus dem
+       gespeicherten Stand wie beim Veröffentlichen. */
+    if (ENTWURFSMODELL_AN === true && pfad === "plan-sofort" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();   // I-6 (Koordinator): wirkt sofort und verschickt Mitteilungen
+      const kS = kennung(req, s);
+      const bS = await bremse("schreiben", kS);
+      if (!bS.frei) return zuVielAntwort(bS.wartet);
+      const eS = await sofortAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kS, eS.ausgang, eS.spur, wer);
+      if (Array.isArray(eS.zustellen) && eS.zustellen.length) {
+        try {
+          const danach = await bestandLesen(store, s.bestand);
+          const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
+          if (mD) await zustellen(store, { raum: s.bestand, bestand: danach.bestand, m: mD, ids: eS.zustellen });
+        } catch (e) {
+          await protokoll("fehler", kS, "zustellung", String(e && e.message || e).slice(0, 200)).catch(() => {});
+        }
+      }
+      return antwort(eS.daten, eS.status);
     }
 
     /* ------ Plan veröffentlichen (WP-23 Option C, P18-3 Prüfmodus, P18-4 Schreiben) ------

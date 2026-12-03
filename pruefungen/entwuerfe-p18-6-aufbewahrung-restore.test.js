@@ -14,6 +14,7 @@
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
+import { execSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { raeumen, vorschau, stichtage } from "../server/lib/aufbewahrung.mjs";
@@ -119,6 +120,26 @@ describe("P18-6 Abbilder im Datenschutzlauf", () => {
     expect(v.abbilderGeloescht).toBeGreaterThanOrEqual(2);
     expect(await vorhanden("p18-6-an")).toEqual([schl[1], schl[3]].sort());
   });
+
+  it("Review W10 L-1: Abbilder dürfen lückenhaft sein — nur Anlegen und Räumen kennen den Präfix, kein Leser verlässt sich darauf", () => {
+    const wo = execSync("git grep -l -F '`veroeffentlicht:${' -- server src", { cwd: path.join(import.meta.dirname, ".."), encoding: "utf8" })
+      .trim().split("\n").sort();
+    expect(wo).toEqual(["server/lib/datenschutzlauf.mjs", "server/lib/plan-veroeffentlichen.mjs", "server/lib/raumloeschung.mjs"]);
+  });
+
+  it("Review W10 I-1: ein Fehler beim Räumen der Abbilder steht im Vermerk, der übrige Lauf geht weiter", async () => {
+    await anlegen("p18-6-fehler");
+    const echt = laden();
+    const store = new Proxy(echt, { get(z, k) {
+      if (k === "list") return (o) => (o && String(o.prefix).startsWith("veroeffentlicht:p18-6-fehler:")
+        ? Promise.reject(new Error("Abbildliste nicht lesbar")) : z.list(o));
+      const w = z[k];
+      return typeof w === "function" ? w.bind(z) : w;
+    } });
+    const v = await D.datenschutzLauf(store, { jetzt: JETZT, spur: false, modus: "an" });
+    expect(v.fehler).toContainEqual({ raum: "p18-6-fehler", grund: "abbilder: Abbildliste nicht lesbar" });
+    expect(v.raeume).toBeGreaterThanOrEqual(1);
+  });
 });
 
 /* ---------------------------------------------------------------- Wiederherstellung */
@@ -183,6 +204,25 @@ describe("P18-6 Wiederherstellung", () => {
     const m = spielen(j, damals({ "a1|2099-05-20": "S" }));
     expect(m.veroeffentlichung).toEqual(j.veroeffentlichung);
     expect(m.freigaben[YM]).toEqual(j.freigaben[YM]);
+  });
+
+  it("Review W10 M-1: Datenschutz „an“ — die Frist räumt auch die aus dem jetzigen Stand übernommenen Felder (kein Wiedereinsetzen)", () => {
+    const ALT = "2097-03";   // ganz vor dem Plan-Stichtag (mindestens 24 Monate vor 2099-05-10)
+    const j = jetzt({ entwurfAbweichungen: { "b1|2099-05-21": zelle("-", "F"), [`a1|${ALT}-02`]: zelle("S", "F") } });
+    j.veroeffentlichung = { ...j.veroeffentlichung, [ALT]: version(j, ALT, 3) };
+    j.entwuerfe = { ...j.entwuerfe, [ALT]: { status: "offen", basisVersion: 3, entwurf: entwurfZellenHash(j, ALT), geaendertAm: "2097-03-01T08:00:00Z", zurPruefung: null } };
+    j.entwuerfe[YM] = { ...j.entwuerfe[YM], entwurf: entwurfZellenHash(j, YM) };
+    const w = betriebWiederherstellen({ version: 9, stand: 1, session: null, mandanten: [j] },
+      { centric: "sicherung", fassung: 2, umfang: "betrieb", mandantId: "m1", mandant: damals({ "a1|2099-05-20": "S" }) }, LT,
+      { marke: "2099-05-10-08-00-00", heute: HEUTE, datenschutz: "an" });
+    expect(w.verweigert, w.verweigert).toBeFalsy();
+    const m = w.bestand.mandanten[0];
+    expect(Object.keys(m.veroeffentlichung)).toEqual([YM]);
+    expect(Object.keys(m.entwuerfe)).toEqual([YM]);
+    expect(Object.keys(m.entwurfAbweichungen)).toEqual(["b1|2099-05-21"]);
+    expect(m.veroeffentlichung[YM].version).toBe(5);      // junge Felder bleiben aus dem jetzigen Stand
+    expect(w.fristen.geloescht).toBe(true);
+    expect(pruefeEntwurfsmodell(m)).toBeNull();
   });
 
   it("ohne Veröffentlichung (Schalter aus, kein Feld): kein neues Feld", () => {

@@ -584,6 +584,17 @@ export async function planerWegSenden(weg, rumpf) {
   return { status, daten: daten || {} };
 }
 /**
+ * P18-9a (WP-23 Option C): Sofortänderung — POST /api/plan-sofort (Rumpf: Monat, Basisversion, Zellen, neue Bestätigungen;
+ * nur Kennungen). Status und Antwort unverändert; die Deutung steht in src/lib/sofortweg.js. Ohne Anmeldung (401) wirft es.
+ * Nur im aktivierten Betrieb erreichbar (ENTWURFSMODELL_AN, Marke).
+ * @param {{ ym: string, basisVersion: number, zellen: Array<{person: string, tag: string, wert: any}>, bestaetigungen?: any[] }} rumpf
+ * @returns {Promise<{ status: number, daten: any }>}
+ */
+export async function planSofortSenden(rumpf) {
+  const { status, daten } = await ruf("plan-sofort", { method: "POST", body: JSON.stringify(rumpf) });
+  return { status, daten: daten || {} };
+}
+/**
  * B-4 Schritt 2: Stand eines Planer-Auftrags abfragen (GET /api/planer-auftrag/<id>) oder ihn abbrechen (POST …/abbrechen). Nur die Kennung des
  * Servers (pa-…) in der Adresse, nie Personen oder Namen; sonst wie planerWegSenden.
  * @param {string} auftragId @param {{ abbrechen?: boolean }} [o]

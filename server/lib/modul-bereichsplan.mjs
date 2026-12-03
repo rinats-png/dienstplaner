@@ -18,7 +18,8 @@
    BEREICH-BESETZUNG-01), nie eine Sperre; nur bei aktivem Modul.
    Rein: keine Ablage, keine Uhr.
    ========================================================================== */
-import { modulAktiv, BRANCHENMODULE, BEREICH_PROTOKOLL_ART, BEREICH_ARCHIV_ART, BEREICH_LUECKE_ART, AKTENZEICHEN_MUSTER } from "./branchenmodule.mjs";
+import { modulAktiv, BRANCHENMODULE, BEREICH_PROTOKOLL_ART, BEREICH_ARCHIV_ART, BEREICH_LUECKE_ART, AKTENZEICHEN_MUSTER, ARCHIV_ENTFERNEN_FREIGEGEBEN }
+  from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 
 export const BEREICH_GRENZEN = Object.freeze({ bereicheJeEinheit: 50, planEintraege: 200_000, aenderungenSchicht: 500, tageSpanne: 731,
@@ -460,14 +461,9 @@ export const bereichsprotokollLueckeHoechstzahl = (liste) =>
    Server rechnen dasselbe (WebCrypto). Das Archiv ist das Exportpaket der Leitung; eine Serverablage gibt es nicht (E8). */
 export { BEREICH_ARCHIV_ART };
 
-/**
- * Das ENTFERNEN aus dem Live-Protokoll ist nicht freigegeben (Betreiberentscheidung 2026-11-26: Ablauf und Freigaben E8/E10/E11
- * offen). Eine Quelle der Wahrheit für Server UND Oberfläche (src/module/bereichsplan-archiv.js importiert sie) — Muster
- * ENTWURFSMODELL_AN/PLANER_AN: nur die Konstante im Code, kein Umgebungsschalter. Ohne `=== true` weisen Route und
- * bereichsprotokollArchivieren mit `archiv-entfernen-nicht-freigegeben` ab, bevor irgendetwas geschrieben wird. Der Export entfernt
- * nichts und bleibt erlaubt.
- */
-export const ARCHIV_ENTFERNEN_FREIGEGEBEN = false;
+/** Das ENTFERNEN aus dem Live-Protokoll ist nicht freigegeben — die Konstante steht in branchenmodule.mjs (eine Quelle der Wahrheit,
+ *  auch für die Fälligkeit nach der Aufbewahrungsfrist); hier weitergereicht für Route und Oberfläche. */
+export { ARCHIV_ENTFERNEN_FREIGEGEBEN };
 /** Absagecode, solange das Entfernen nicht freigegeben ist. */
 export const ARCHIV_ENTFERNEN_GESPERRT = "archiv-entfernen-nicht-freigegeben";
 

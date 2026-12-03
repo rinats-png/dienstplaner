@@ -124,8 +124,10 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     Wirkung bei aus).
   - Zustellung: Die Aktion gibt `zustellen` (Kennungen) nur dem Aufrufer; die Route in `daten.mjs` stellt nach dem Schreiben
     aus dem gespeicherten Stand zu (wie beim PUT). Antwort und Spur nur mit der Zahl `mitteilungen`.
-  - Erste Version (`planFreigegeben`, ohne Tagesliste, nur Eingeplante) liegt als Zweig bereit; über den Serverweg nicht
-    erreichbar, weil ein Entwurf Basisversion ab 1 braucht — die erste Version kommt mit der Migration (P18-8, ohne Mitteilung).
+  - Erste Version (`planFreigegeben`, ohne Tagesliste, nur Eingeplante). **Korrektur 2026-12-03 (P18-8a):** Der Fall ist
+    erreichbar — ein Monat ohne Version und ohne Entwurf wird mit `{ basisVersion: 0, entwurf: null }` veröffentlicht
+    (Inhalt = heutige Abweichungen); nur ein Entwurf braucht Basisversion ab 1. Test über die Aktion in P18-5. Die Migration
+    (P18-11 b, Version 1 `migration`) bleibt ohne Mitteilung. Damit ist I-11 eine Frage an einen echten Weg.
   - `HINWEIS_MITWIRKUNG` (Wortlaut vorläufig) ist exportiert und wird nicht ausgegeben (8a offen).
   - Wiederherstellung, Prüfmodus und Absagen erzeugen keine Mitteilung.
   - Review W6b zu P18-5, L-2 (umgesetzt): `n-pub-` steht im reservierten Präfix-Muster von `nurVomServer`
@@ -171,6 +173,16 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     veröffentlichte Stände nicht blind zurück. Aus der Sicherung liefe sonst die Version zurück (dieselbe Nummer bezeichnete
     zwei Inhalte), und ein alter Entwurf mit veralteter Basis käme zurück.
   - Ändert das Zurückspielen den veröffentlichten Inhalt eines Monats mit künftigen Tagen: neue Version `wiederherstellung` ohne Empfänger (keine Mitteilung), `freigaben[ym]` gespiegelt.
+  - Review W10 M-1 (behoben): Mit Datenschutz „an“ setzte die Übernahme aus dem jetzigen Stand die eben nach den Fristen
+    geräumten Felder (`veroeffentlichung`, `entwuerfe`, `entwurfAbweichungen`) wieder ein, der Bericht meldete sie als
+    gelöscht. `versionNachWiederherstellung` läuft jetzt vor dem Fristenblock (`sicherungen.mjs`).
+  - Review W10 L-1 (festgehalten): Eine Version `wiederherstellung` legt kein Abbild an. **Abbilder dürfen lückenhaft
+    sein**: sie sind Nachweis, nicht Quelle; maßgeblich bleiben Version und `inhalt` im Betrieb. Heute kennen nur Anlegen
+    (`plan-veroeffentlichen.mjs`, auch für den Sofortweg) und Räumen (`datenschutzlauf.mjs`, `raumloeschung.mjs`) den
+    Präfix (Prüfung im P18-6-Test). Wer später Abbilder liest (P18-10), muss ein fehlendes Abbild als „nicht vorhanden“
+    behandeln.
+  - Review W10 I-1 (behoben): Das Räumen der Abbilder im Datenschutzlauf hat einen eigenen Fehlerweg (`vermerk.fehler`,
+    Grund `abbilder: …`); die übrigen Schritte des Raums laufen weiter.
   - Noch offen: Export (Leitung vollständig) und die Auskunft der Leitung über andere (mit P18-10 a).
 
 ### P18-7 Entwurfs-Schreibweg am Server (T3, Teil 1) — 1,5–3 PT
@@ -203,9 +215,17 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     die Aufbewahrung (P18-3b).
   - PUT-Sperre (`direkteAenderungGesperrt`): im aktivierten Betrieb jede Änderung an `abweichungen` in einem Monat mit
     Version → 409 `entwurf-noetig`, nichts geschrieben; vor der Fachprüfung, auf dem gespeicherten Betrieb. Gilt für alle
-    Tage des Monats (auch vergangene) bis P18-8 den Sofortweg bringt. Andere Serverwege, die `abweichungen` ändern
+    Tage des Monats (auch vergangene) bis P18-8 den Sofortweg bringt — seit 8b nur noch heute und künftige Tage. Andere Serverwege, die `abweichungen` ändern
     (Tausch, Krankmeldung, Planer-Übernahme), sind nicht gesperrt: P18-8. Als Zwischenstand vom Koordinator bestätigt
     (2026-12-03), ebenso der Verfall ohne eigenen Lauf und das Neusetzen mit nachgeführter `basis`.
+  - Review W6b L-3 (behoben): Der Löschlauf der Leitung (`loeschweg`) ist von der PUT-Sperre ausgenommen, und
+    `direkteAenderungGesperrt` lässt das Löschen einer Abweichung vor dem Stichtag der Plandatenfrist durch (auch über den
+    gewöhnlichen PUT); Ändern bleibt gesperrt.
+  - Review W10 L-2 (behoben): Die Pauschalausnahme `!loeschweg` ist gestrichen; auch der Löschlauf geht durch die Sperre,
+    die das fristgerechte Löschen selbst durchlässt.
+  - Review W6b I-12 (zur Kenntnis, offen): Die Hinweiszahlen rechnen über alle künftigen Entwurfszellen des Monats, für eine
+    Schichtverantwortung also auch fremde Einheiten (nur Zahlen). Sauberer: Kandidat nur aus den Zellen der Anfrage oder
+    dem Bereich — mit P18-10 (Sicht) zu entscheiden.
   - **Harte Einschaltbedingung (Koordinator 2026-12-03):** Vor dem Einschalten muss P18-8 den Sofortweg bringen und klären,
     wie Korrekturen an vergangenen und heutigen Tagen laufen (Ist-Erfassung, nachträgliche Korrektur), und ebenso Tausch,
     Krankmeldung und Planer-Übernahme in Monaten mit Version. Bis dahin sperrt die PUT-Sperre alle Tage des Monats.
@@ -223,6 +243,69 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   (MITTEILUNG-E-2).
 - **Pflicht-Mutation:** Sofortänderung ohne neue Version oder ohne Mitteilung.
 - **Hängt an:** P18-4, P18-5, P18-7.
+- **Schnitt (Koordinator 2026-12-03: einzeln liefern):**
+  - **8a Sofortweg am Server** (gebaut, siehe unten).
+  - **8b Korrekturen an vergangenen und heutigen Tagen — entschieden (Koordinator 2026-12-03), bestätigter Zwischenstand,
+    fachliche Abnahme erst mit H-32/H-33:** Tage VOR heute (Korrekturen, Ist) weiter über den PUT, ohne neue Version und
+    ohne Mitteilung. HEUTE und danach: PUT-Sperre. Heute läuft über den Sofortweg mit Mitteilung („sofort wirksam“), weil
+    Betroffene eine Änderung am selben Tag erfahren müssen; Abwesenheitsauflage wie gehabt. Krank-Ersatz am selben Tag
+    ebenso über den Sofortweg.
+  - **Gebaut 8b (2026-12-03):** `direkteAenderungGesperrt` lässt Tage vor heute durch (das deckt auch L-3: Löschlauf und
+    fristgerechtes Löschen betreffen nur Vergangenes; die Fristausnahme aus P18-7b ist damit entfallen; der Löschlauf geht
+    seit W10 L-2 ohne Pauschalausnahme durch die Sperre). `plan-sofort.mjs` nimmt heute an (gestern: `vergangen`), die Differenz zählt ab heute, die
+    Mitteilungen der Sofortänderung schließen heute ein (Veröffentlichen weiter nur Tage nach heute). Tests in P18-7 und
+    P18-8a (heute, heute abwesend, Krank-Ersatz am selben Tag); sechs Mutationen rot.
+  - **Review W10 M-3, entschieden (Koordinator 2026-12-03), gebaut:** Ein Dienst von gestern, der über Mitternacht noch
+    läuft, zählt wie heute: Sofortweg mit Mitteilung, PUT gesperrt, bis er endet. Genaue Dienstzeit (Ende ≤ Beginn = Ende am
+    Folgetag, Betriebszone, `entwurfsmodell.mjs laeuftNochVomVortag`), alter oder neuer Wert der Zelle; kein pauschales
+    „bis 12 Uhr“. Die PUT-Sperre bekommt den Zeitpunkt der Anfrage (`daten.mjs`); ohne Zeitpunkt rechnet sie mit 12:00 des
+    Tages. Der Sofortweg nimmt die laufende Nacht von gestern an, Differenz und Mitteilungen ab diesem Tag. Tests um 00:30
+    und 02:30 Berlin und nach Dienstende (`pruefungen/entwuerfe-p18-8b2-nacht-nachtrag.test.js`).
+  - **Nachweis „nachtrag“ (Review W10 I-3, Koordinator 2026-12-03), gebaut:** Ändert ein PUT im aktivierten Betrieb Tage vor
+    heute in einem Monat mit Version, hängt der Verlauf der Version einen Eintrag `art: "nachtrag"` an — gleiche Version,
+    keine Mitteilung, nur Zahl (`geaendert`) und Tage (`tage`), keine Gründe; `inhalt` ist der Plan nach dem Nachtrag.
+    Derselbe Betriebstag und dieselbe Person: ein Eintrag (Tage vereinigt, Zahl addiert). Formprüfung: `nachtrag` nur zur
+    selben Version, `tage` nur dort, nie Art einer Version. Im PUT nach der offenen Fachprüfung. Zur Kenntnis (W10 I-3): Der
+    Plan in einem abgeschlossenen Monat bleibt über den PUT änderbar wie vor P18 (das Ist bleibt eingefroren); der Nachtrag
+    macht das sichtbar. Die nächste Sofortversion übernimmt solche Änderungen in ihren Inhalt, ohne sie zu zählen.
+  - **Review W10 L-4 (Koordinator 2026-12-03), gebaut:** Die Dienstzeit für die laufende Nacht kommt aus der Version des
+    Monats, nicht aus den jetzigen Dienstarten (sonst: erst Dienstart kürzen, dann Zelle ändern). Jede Version
+    (`veroeffentlichung`, `sofortaenderung`, `wiederherstellung`) trägt `dienstzeiten` ({ id: { start, ende } }) aus dem
+    Stand ihrer Entstehung; fehlen sie (ältere Version, unbekannte Dienstart), gilt fail-closed: jeder Dienst von gestern
+    zählt bis 12:00 wie heute. Die Oberfläche kennt die Version nicht (Serverfeld) und rechnet deshalb immer fail-closed
+    bis 12:00; der Server entscheidet genau.
+  - **Ende „24:00“:** zulässig (Zeiterfassung, `uebernacht`), in `dienstzeiten` angenommen. Ein Dienst bis 24:00 endet um
+    Mitternacht und läuft danach nicht mehr — er zählt nach 00:00 nicht wie heute (gemeldet, Koordinator).
+  - **Review W10 L-5, gebaut:** Höchstens 100 Einträge `nachtrag` je Monat (`NACHTRAG_HOECHSTENS`); die ältesten fallen
+    zuerst weg, Versionseinträge werden nicht verdrängt (`verlaufBegrenzen`, für alle Schreiber des Verlaufs). Test mit
+    1000 abwechselnden PUTs.
+  - **Zur Kenntnis (W10, Koordinator):** Die Wiederherstellung schreibt für Tage vor heute keinen `nachtrag`; ändert sie den
+    veröffentlichten Inhalt, entsteht die eigene Version `wiederherstellung`, die das abdeckt.
+  - W10 I-2 (Zeitgrenze um Mitternacht, fail-closed): Die Oberfläche lenkt bei `vergangen` auf den PUT um (P18-9a).
+  - **8c Tausch, Krankmeldung, Planer-Übernahme** in Monaten mit Version: Tausch und Vergabe als Sofortänderung über
+    8a (Client-Umstellung `assistenz.js`, `ausschreibung.js` mit P18-9); Krankmeldung legt nur die Abwesenheit an (keine
+    Abweichung, keine Sperre, Hinweis in der Prüfansicht, Vorlage 2.5); Planer-Übernahme (Intelligence) schreibt in den
+    Entwurf (Entscheidung 28.11., P18-12) — bis dahin im aktivierten Betrieb in Monaten mit Version abweisen.
+  - **Erste Version:** Migration ohne Mitteilung ist P18-11 b. Die Mitteilung zur ersten Veröffentlichung eines Monats
+    (Zweig `erste`) bleibt wie gebaut; I-11 als Option vermerkt, nicht vorweggenommen.
+- **Gebaut 8a (2026-12-03):** `server/lib/plan-sofort.mjs`, Route `POST /api/plan-sofort` (nur mit `ENTWURFSMODELL_AN`).
+  - Rumpf `{ ym, basisVersion, zellen: [{ person, tag, wert }] (höchstens 31), bestaetigungen? }`; `wert` Dienstart oder "-"
+    setzt die Abweichung, `null` entfernt sie. Nur Tage nach heute, Monat mit Version, nicht abgeschlossen, Basisversion =
+    aktuelle Version; ohne Wirkung auf künftige Tage `keine-aenderung`.
+  - Rechte wie die Planbearbeitung (Schichtverantwortung nur eigene Einheit am Tag und sich selbst), I-1, I-3.
+  - Fachprüfung verbindlich (dieselbe wie Veröffentlichen/PUT): sperrend Absage, warnend nur mit Bestätigung im Rumpf.
+  - Ein Schreiben: Abweichungen, Version `sofortaenderung` mit Verlauf (`empfaenger` = Zahl der Mitteilungen),
+    `freigaben[ym]` gespiegelt, Mitteilungen `n-pub-` (quelle `sofortaenderung`, Text „sofort wirksam“, abwesende Tage
+    ausgelassen). Abbild wie beim Veröffentlichen. Entwürfe unberührt (Konflikt beim Veröffentlichen, 2.5).
+  - Zustellung nach dem Schreiben in der Route; Antwort und Spur nur Zahlen.
+  - Tests `pruefungen/entwuerfe-p18-8a-sofort.test.js`; Mutationen (Pflicht: ohne neue Version, ohne Mitteilung; dazu Tag
+    heute, ohne Fachprüfung, Einheitsgrenze, Freigabe, Art, Abbild, keine-aenderung, Basisversion) rot.
+  - Review W10 M-2 (behoben): Die Schichtverantwortung konnte im Sofortweg Bestätigungen außerhalb ihres Bereichs anlegen
+    (`fachlich` rief `bestaetigungenZusammen` ohne Bereich). `fachlich` nimmt jetzt `imBereich`; der Sofortweg übergibt für
+    die Schichtverantwortung `schichtBereich` (rechte.mjs, dieselbe Regel wie der PUT) an Bestätigungen und Fachprüfung.
+    Fremde Einzel- und jede Sammelbestätigung → 422 `bestaetigung-ungueltig`. Veröffentlichen bleibt ohne (nur `plan.publish`).
+  - **Entscheidung I-6 (Koordinator 2026-12-03):** Der Sofortweg verlangt eine frische Sitzung wie das Veröffentlichen
+    (wirkt sofort, verschickt Mitteilungen): `if (!frisch(s)) return neuAnmelden();` vor Bremse und Aktion.
 
 ### P18-9 Client-Schreibwege auf den Entwurf (T3, Teil 3) — 1–2,5 PT
 
@@ -231,6 +314,20 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   `begleitung.js`, `src/ansichten/einsatzplan.jsx`, `src/lib/planer-oberflaeche.js`, `planer-aktionen.js`. Die Liste zuerst als
   Inventurtest festhalten (neue Schreiber fallen auf). Im nicht aktivierten Betrieb bleibt alles wie heute.
 - **Hängt an:** P18-7, P18-8. Größte Aufwandsunsicherheit (Vorlage 6.1).
+- **Schnitt (2026-12-03):** 9a Tausch und Vergabe über den Sofortweg (Koordinator), 9b die übrigen Schreiber auf den
+  Entwurf (P18-7).
+- **Gebaut 9a (2026-12-03):** `src/lib/sofortweg.js`, `speicher.js planSofortSenden`; `tauschZuteilen` (assistenz.js) und
+  `vergibSchicht` (ausschreibung.js) gehen über `sofortOderKlassisch`. Ohne `ENTWURFSMODELL_AN` ruft das nur den bisherigen
+  Weg, synchron, ohne den Stand zu lesen. Mit Schalter, Marke und Version (gespiegelt in `freigaben[ym].stand`; das
+  Serverfeld `veroeffentlichung` sieht die Oberfläche nicht, P18-2) für heute und künftige Tage, für gestern fail-closed bis
+  12:00 (L-4): POST /api/plan-sofort mit den Zellen und nur den neuen Bestätigungen; danach Stand nachladen (lokal stehen
+  die Zellen gespiegelt) und der Rest wie bisher (Status, Änderungsprotokoll, Antwort an die übrigen) — ohne eigene
+  `planGeaendert`, die schickt der Server. `keine-version` und `vergangen` (W10 I-2): bisheriger Weg. Absagen mit Text,
+  frische Anmeldung (I-6) mit dem Text des Servers, Netzfehler: nachladen und „Ausgang unklar“. Vergabe an eine abwesende
+  Person: erst die Abwesenheit aufheben und speichern, dann vergeben (nicht in einem Zug über zwei Wege).
+  - Inventurtest der Oberfläche (`abweichungen`, 16 Dateien, mit Zuordnung); Pins in warnen.test.js und review-wp10.test.js
+    auf die neue Kopfzeile nachgezogen (Sperrprüfung vor der Bestätigung unverändert).
+  - Tests `pruefungen/entwuerfe-p18-9a-sofortweg-client.test.js`; elf Mutationen rot.
 
 ### P18-10 Oberfläche (T8) — 4–7 PT, in drei Lieferungen
 

@@ -3059,8 +3059,11 @@ export function kommandoSuche(sitz, nav, frage) {
     }
     /* W1-Livelauf: „Urlaub“ fand nichts, „Anträge“ schon. Suchwörter führen zur Ansicht, die es erledigt — nur unter
        den Ansichten in nav (also den erlaubten); ab zwei Buchstaben, damit ein Buchstabe nur im Titel sucht. */
-    const wort = q.length >= 2 && (SUCHWOERTER[id] || []).find((w) => w.startsWith(q));
-    if (wort) treffer.push({ art: "ansicht", id, titel: label, unter: `Ansicht öffnen · ${wort[0].toUpperCase()}${wort.slice(1)}`, punkte: 55 });
+    /* AB-1 (W9, D17): je näher das Suchwort an der Eingabe, desto weiter vorn — „Urlaub“ trifft „urlaub“ (Anträge)
+       vor „urlaubsplanung“ (Jahresansicht), unabhängig von der Reihenfolge in nav; bleibt unter Titeltreffern (60). */
+    const wort = q.length >= 2 && (SUCHWOERTER[id] || []).filter((w) => w.startsWith(q)).sort((a, b) => a.length - b.length)[0];
+    if (wort) treffer.push({ art: "ansicht", id, titel: label, unter: `Ansicht öffnen · ${wort[0].toUpperCase()}${wort.slice(1)}`,
+      punkte: 50 + 5 * q.length / wort.length });
   }
 
   if (q.length >= 2 && darf(sitz, "staff.view")) {

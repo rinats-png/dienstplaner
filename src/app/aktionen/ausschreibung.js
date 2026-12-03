@@ -7,6 +7,7 @@ import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz } from "../../lib/datum.js";
 import { REGELSTAND } from "../../regelwerk.js";
 import * as SP from "../../speicher.js";
+import { sofortOderKlassisch } from "../../lib/sofortweg.js";
 
 export function aktionenAusschreibung(k) {
   const { mUpd, melde, ref, sitz, wer } = k;
@@ -62,7 +63,8 @@ export function aktionenAusschreibung(k) {
           : { ...x, bewerbungen: (x.bewerbungen || []).filter((b) => b.personId !== pid) }) };
       }, "Bewerbung zurückgezogen"),
 
-      vergibSchicht: (asId, personId, best) => mUpd((m0) => {
+      /* P18-9a: im aktivierten Betrieb über den Sofortweg (src/lib/sofortweg.js); sonst unverändert. */
+      vergibSchicht: (asId, personId, best) => sofortOderKlassisch(k, "vergabe", { asId, personId, best }, () => mUpd((m0) => {
         let m = m0;
         const a = (m.ausschreibungen || []).find((x) => x.id === asId);
         if (!a) { melde("Ausschreibung nicht gefunden."); return m; }
@@ -101,7 +103,7 @@ export function aktionenAusschreibung(k) {
           ausschreibungen: m.ausschreibungen.map((x) => x.id !== asId ? x
             : { ...x, status: "vergeben", vergebenAn: personId, vergebenZeit: jetzt }),
           nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
-      }, "Offene Schicht vergeben"),
+      }, "Offene Schicht vergeben")),
 
       ziehAusschreibungZurueck: (asId) => mUpd((m) => {
         melde("Ausschreibung zurückgezogen.");

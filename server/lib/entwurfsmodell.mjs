@@ -23,6 +23,7 @@
 import { personTag } from "./engine/plan.mjs";
 import { imDienst } from "./fachpruefung.mjs";
 import { sha256Hex } from "./monatsabschluss.mjs";
+import { betriebstag, zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 
 /** Schalter des Entwurfsmodells. Nur hier; Gate G3 (werkzeug/release-pruefung.mjs) prüft den Sollwert false. */
 export const ENTWURFSMODELL_AN = false;
@@ -37,6 +38,8 @@ export const ENTWURF_STATUS = Object.freeze(["offen", "zur-pruefung"]);
 export const ENTWURF_MONATE_HOECHSTENS = 13;
 /** Einträge im Verlauf je Monat. */
 export const VERLAUF_HOECHSTENS = 1000;
+/** Review W10 L-5: höchstens so viele Einträge `nachtrag` je Monat; die ältesten fallen zuerst weg, Versionseinträge nie. */
+export const NACHTRAG_HOECHSTENS = 100;
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -50,6 +53,8 @@ const KENNUNG = /^[A-Za-z0-9_.-]{1,64}$/;
 /** Wert einer Zelle: Dienstkennung oder "-" (frei). */
 const DIENST = /^(-|[A-Za-z0-9_.-]{1,40})$/;
 const ROLLE = /^[a-z]{1,20}$/;
+const UHR = /^([01]\d|2[0-3]):[0-5]\d$/;
+const UHR_ENDE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;   // „24:00“ wie in der Zeiterfassung (uebernacht)
 
 const tageImMonat = (y, mo) => new Date(Date.UTC(y, mo, 0)).getUTCDate();
 const gueltigerTag = (d) => {
@@ -77,14 +82,64 @@ export function entwurfsmodellAktiv(m, an = ENTWURFSMODELL_AN) {
  * ENTWURFSMODELL_AN selbst vorher (plan-veroeffentlichen.mjs).
  * @param {any} m
  */
+/**
+ * Review W10 M-3 (Koordinator 2026-12-03): Läuft der Dienst `dienstId` des Tages `tag` zum Zeitpunkt `jetzt` noch, weil er
+ * über Mitternacht geht und `tag` der Vortag des Betriebstags ist? Genaue Dienstzeit (Ende ≤ Beginn: Ende am Folgetag),
+ * Betriebszone. Solange er läuft, zählt der Tag wie heute (Sofortweg mit Mitteilung, PUT gesperrt).
+ * @param {any} m Betrieb (Dienstarten) @param {any} dienstId @param {string} tag JJJJ-MM-TT @param {Date} jetzt
+ */
+export function laeuftNochVomVortag(m, dienstId, tag, jetzt) {
+  if (typeof dienstId !== "string" || dienstId === "-" || typeof tag !== "string" || !gueltigerTag(tag)) return false;
+  if (!(jetzt instanceof Date) || Number.isNaN(jetzt.getTime())) return false;
+  const heute = betriebstag(jetzt);
+  const vortag = new Date(Date.parse(`${heute}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  if (tag !== vortag) return false;
+  /* Review W10 L-4: Die Dienstzeit kommt aus der Version des Monats (Stand bei ihrer Entstehung), nicht aus den jetzigen
+     Dienstarten — sonst ließe sich die Sperre durch Kürzen der Dienstart umgehen. Fehlt sie: fail-closed bis 12:00. */
+  const v = istObjekt(m) && istObjekt(m.veroeffentlichung) ? m.veroeffentlichung[tag.slice(0, 7)] : null;
+  const z = istObjekt(v) && istObjekt(v.dienstzeiten) && hat(v.dienstzeiten, dienstId) ? v.dienstzeiten[dienstId] : null;
+  if (!istObjekt(z) || typeof z.start !== "string" || typeof z.ende !== "string" || !UHR.test(z.start) || !UHR_ENDE.test(z.ende))
+    return jetzt.getTime() < zeitpunktAusWanduhr(heute, 12 * 60);
+  if (z.ende === "24:00") return false;                        // endet um Mitternacht: nach 00:00 vorbei
+  if (z.ende > z.start) return false;                          // endet am selben Tag
+  const [h, mi] = z.ende.split(":").map(Number);
+  return jetzt.getTime() < zeitpunktAusWanduhr(heute, h * 60 + mi);
+}
+
+/** Dienstzeiten des Betriebs für eine Version (L-4): { id: { start, ende } }, nur gültige Angaben. @param {any} m */
+export function dienstzeitenVon(m) {
+  /** @type {Record<string, { start: string, ende: string }>} */
+  const out = {};
+  for (const d of istObjekt(m) && Array.isArray(m.dienstarten) ? m.dienstarten : [])
+    if (istObjekt(d) && typeof d.id === "string" && DIENST.test(d.id) && d.id !== "-" && typeof d.start === "string" && typeof d.ende === "string"
+      && UHR.test(d.start) && UHR_ENDE.test(d.ende)) out[d.id] = { start: d.start, ende: d.ende };
+  return out;
+}
+
+/** Verlauf begrenzen (L-5): höchstens NACHTRAG_HOECHSTENS `nachtrag` (die ältesten fallen zuerst weg); über
+    VERLAUF_HOECHSTENS fallen weitere Nachträge vor den Versionseinträgen. @param {any[]} verlauf */
+export function verlaufBegrenzen(verlauf) {
+  let nt = verlauf.filter((z) => istObjekt(z) && z.art === NACHTRAG).length;
+  let ueber = Math.max(nt - NACHTRAG_HOECHSTENS, verlauf.length - VERLAUF_HOECHSTENS, 0);
+  const out = [];
+  for (const z of verlauf) {
+    if (ueber > 0 && nt > 0 && istObjekt(z) && z.art === NACHTRAG) { ueber--; nt--; continue; }
+    out.push(z);
+  }
+  return out.slice(-VERLAUF_HOECHSTENS);
+}
+
 export function betriebMarkiert(m) {
   if (!istObjekt(m) || !istObjekt(m.einstellungen)) return false;
   const e = m.einstellungen.entwurfsmodell;
   return istObjekt(e) && e.aktiv === true;
 }
 
-const VERSION_FELDER = ["version", "inhalt", "am", "von", "rolle", "art", "basisStand", "verlauf"];
-const VERLAUF_FELDER = ["version", "art", "am", "von", "inhalt", "geaendert", "empfaenger"];
+const VERSION_FELDER = ["version", "inhalt", "am", "von", "rolle", "art", "basisStand", "verlauf", "dienstzeiten"];
+const VERLAUF_FELDER = ["version", "art", "am", "von", "inhalt", "geaendert", "empfaenger", "tage"];
+/** Verlaufsart ohne eigene Version (Review W10 I-3, Koordinator 2026-12-03): rückwirkende PUT-Änderung an veröffentlichten
+    Tagen — gleiche Version, keine Mitteilung, nur Zahl (`geaendert`) und Tage (`tage`). Nie die Art einer Version. */
+export const NACHTRAG = "nachtrag";
 const ENTWURF_FELDER = ["status", "basisVersion", "entwurf", "geaendertAm", "zurPruefung"];
 const ZELLE_FELDER = ["wert", "basis", "herkunft", "am", "von"];
 
@@ -98,13 +153,26 @@ function pruefeVersion(ym, v) {
   if (v.rolle !== undefined && v.rolle !== null && !(typeof v.rolle === "string" && ROLLE.test(v.rolle))) return `${wo}: Rolle ungültig.`;
   if (!VEROEFFENTLICHUNG_ARTEN.includes(v.art)) return `${wo}: Art unbekannt.`;
   if (v.basisStand !== undefined && v.basisStand !== null && !ganz(v.basisStand, 0)) return `${wo}: Basisstand ungültig.`;
+  if (v.dienstzeiten !== undefined) {
+    if (!istObjekt(v.dienstzeiten) || Object.keys(v.dienstzeiten).length > 500) return `${wo}: Dienstzeiten ungültig.`;
+    for (const [id, z] of Object.entries(v.dienstzeiten))
+      if (!DIENST.test(id) || id === "-" || !istObjekt(z) || !nurFelder(z, ["start", "ende"]) || !UHR.test(z.start) || !UHR_ENDE.test(z.ende))
+        return `${wo}: Dienstzeiten ungültig.`;
+  }
   if (!Array.isArray(v.verlauf) || v.verlauf.length < 1 || v.verlauf.length > VERLAUF_HOECHSTENS)
     return `${wo}: Verlauf mit 1 bis ${VERLAUF_HOECHSTENS} Einträgen.`;
   let vorher = 0;
   for (const z of v.verlauf) {
     if (!istObjekt(z) || !nurFelder(z, VERLAUF_FELDER)) return `${wo}: Verlaufseintrag mit unbekannten Feldern.`;
-    if (!ganz(z.version, 1) || z.version <= vorher) return `${wo}: Verlauf nicht aufsteigend.`;
-    if (!VEROEFFENTLICHUNG_ARTEN.includes(z.art)) return `${wo}: Verlauf mit unbekannter Art.`;
+    if (z.art === NACHTRAG) {
+      if (!ganz(z.version, 1) || (vorher !== 0 && z.version !== vorher)) return `${wo}: Nachtrag nur zur selben Version.`;
+      if (!Array.isArray(z.tage) || z.tage.length < 1 || z.tage.length > 31 || !z.tage.every((t) => typeof t === "string" && gueltigerTag(t)))
+        return `${wo}: Nachtrag mit ungültigen Tagen.`;
+    } else {
+      if (!ganz(z.version, 1) || z.version <= vorher) return `${wo}: Verlauf nicht aufsteigend.`;
+      if (!VEROEFFENTLICHUNG_ARTEN.includes(z.art)) return `${wo}: Verlauf mit unbekannter Art.`;
+      if (z.tage !== undefined) return `${wo}: Tage nur beim Nachtrag.`;
+    }
     if (typeof z.am !== "string" || !ZEIT.test(z.am)) return `${wo}: Verlauf mit ungültigem Zeitpunkt.`;
     if (!vonOk(z.von)) return `${wo}: Verlauf nur mit Personenkennung, kein Name.`;
     if (typeof z.inhalt !== "string" || !HASH.test(z.inhalt)) return `${wo}: Verlauf mit ungültigem Inhalt.`;
@@ -299,9 +367,8 @@ export function versionNachWiederherstellung(alt, neu, { am, heute, sitzung }) {
     if (planInhaltHash(vorher) === planInhaltHash(nachher)) continue;
     const version = v.version + 1, inhalt = planInhaltHash(nachher);
     const geaendert = planDifferenz(vorher, nachher, { nachTag: heute }).length;
-    const verlauf = [...(Array.isArray(v.verlauf) ? v.verlauf : []), { version, art: "wiederherstellung", am, von, inhalt, geaendert }]
-      .slice(-VERLAUF_HOECHSTENS);
-    veroeffentlichung[ym] = { version, inhalt, am, von, rolle, art: "wiederherstellung", verlauf };
+    const verlauf = verlaufBegrenzen([...(Array.isArray(v.verlauf) ? v.verlauf : []), { version, art: "wiederherstellung", am, von, inhalt, geaendert }]);
+    veroeffentlichung[ym] = { version, inhalt, am, von, rolle, art: "wiederherstellung", dienstzeiten: dienstzeitenVon(out), verlauf };
     freigaben[ym] = { stand: version, zeit: am, durch: null };
   }
   return { ...out, veroeffentlichung, freigaben };

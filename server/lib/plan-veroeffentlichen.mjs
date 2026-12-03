@@ -31,7 +31,7 @@
    kein Austritt vor heute); nie Demo, nie Sicherungsschlüssel, nie Intelligence.
    Antwort und Spur ohne Person, Tag oder Dienst.
    ========================================================================== */
-import { ENTWURFSMODELL_AN, VERLAUF_HOECHSTENS, betriebMarkiert, aufgeloesterMonat, planInhaltHash, entwurfUeberlagert,
+import { ENTWURFSMODELL_AN, verlaufBegrenzen, dienstzeitenVon, betriebMarkiert, aufgeloesterMonat, planInhaltHash, entwurfUeberlagert,
   entwurfZellenHash, planDifferenz, pruefeEntwurfsmodell } from "./entwurfsmodell.mjs";
 import { darfPlanFreigeben, eigenerMandant, bestaetigungenZusammen, sammelAnzahlSetzen } from "./rechte.mjs";
 import { fachpruefungUebermittlungAsync } from "./schutzdurchsetzung.mjs";
@@ -168,8 +168,7 @@ function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute }) {
     von: sitzung.person, erste: b.version === 0 });
   const betroffene = mitteilungen.length;
   const alt = b.v && Array.isArray(b.v.verlauf) ? b.v.verlauf : [];
-  const verlauf = [...alt, { version: neu, art: "veroeffentlichung", am, von: sitzung.person, inhalt, geaendert: b.diff.length, empfaenger: betroffene }]
-    .slice(-VERLAUF_HOECHSTENS);
+  const verlauf = verlaufBegrenzen([...alt, { version: neu, art: "veroeffentlichung", am, von: sitzung.person, inhalt, geaendert: b.diff.length, empfaenger: betroffene }]);
   const zellen = istObjekt(m.entwurfAbweichungen) ? m.entwurfAbweichungen : {};
   const entwuerfe = { ...(istObjekt(m.entwuerfe) ? m.entwuerfe : {}) };
   delete entwuerfe[ym];
@@ -180,14 +179,14 @@ function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute }) {
     entwuerfe,
     veroeffentlichung: { ...(istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {}),
       [ym]: { version: neu, inhalt, am, von: sitzung.person, rolle: sitzung.rolle, art: "veroeffentlichung",
-        ...(Number.isInteger(basisStand) && basisStand >= 0 ? { basisStand } : {}), verlauf } },
+        ...(Number.isInteger(basisStand) && basisStand >= 0 ? { basisStand } : {}), dienstzeiten: dienstzeitenVon(m), verlauf } },
     freigaben: { ...(istObjekt(m.freigaben) ? m.freigaben : {}), [ym]: { stand: neu, zeit: am, durch: null } },
   };
   return { mandant, neue: mitteilungen.map((n) => n.id) };
 }
 
 /** Den eigenen Betrieb aus dem Rohstand; trägt die Sitzung eine Mandantenkennung, muss sie passen. */
-function eigenerBetrieb(mit, sitzung) {
+export function eigenerBetrieb(mit, sitzung) {
   const roh = mit && mit.bestand ? eigenerMandant(mit.bestand, sitzung) : null;
   return istObjekt(roh) && (sitzung.mandantId === undefined || sitzung.mandantId === null || String(roh.id) === String(sitzung.mandantId)) ? roh : null;
 }
@@ -195,16 +194,18 @@ function eigenerBetrieb(mit, sitzung) {
 /**
  * Fachprüfung des veröffentlichten Betriebs gegen den gespeicherten (wie PUT /api/bestand), mit den Bestätigungen des Rumpfs.
  * { absage } oder { mandant } (Bestätigungen angehängt, Sammelanzahl und Konfliktmitteilungen gesetzt) oder für den
- * Prüfmodus { befunde }.
+ * Prüfmodus { befunde }. `imBereich` (Review W10 M-2): Schreibumfang der Schichtverantwortung wie im PUT (rechte.mjs
+ * schichtBereich) — Einzelbestätigungen nur im eigenen Bereich, keine Sammelbestätigung, neue Befunde außerhalb sperren.
+ * Veröffentlichen übergibt keinen (nur plan.publish), der Sofortweg für die Schichtverantwortung schon.
  */
-async function fachlich(m, neuM, rumpf, sitzung, heute, { pruefmodus }) {
+export async function fachlich(m, neuM, rumpf, sitzung, heute, { pruefmodus, imBereich = null }) {
   let kandidat = neuM;
   if (rumpf.bestaetigungen !== undefined) {
-    const best = bestaetigungenZusammen(m, rumpf.bestaetigungen, sitzung, null);
+    const best = bestaetigungenZusammen(m, rumpf.bestaetigungen, sitzung, imBereich);
     if (best.grund) return { absage: nein("bestaetigung-ungueltig", { text: best.grund }) };
     kandidat = bestaetigungMitteilungen(m, { ...kandidat, bestaetigungen: best.liste }, sitzung.person);
   }
-  const fach = await fachpruefungUebermittlungAsync(m, kandidat, heute);
+  const fach = await fachpruefungUebermittlungAsync(m, kandidat, heute, { imBereich: imBereich || undefined });
   if (fach && fach.zeitbudget) return { absage: nein("pruefung-zu-lang") };
   if (pruefmodus) return { befunde: { sperrend: fach && fach.sperre ? 1 : 0, warnend: fach && fach.warnungen ? fach.warnungen.length : 0 } };
   if (fach && fach.sperre) return { absage: nein("befund-sperrt", { text: fach.sperre }) };
