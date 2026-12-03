@@ -548,6 +548,37 @@ export function imDienst(p, d) {
   return p.status !== "gesperrt";
 }
 /**
+ * Beschäftigt an irgendeinem Tag von–bis (beide einschließlich)? Dieselben Regeln wie imDienst: ohne Eintritt (null/leer)
+ * nie, gesperrt nie, Eintritt unbekannt (undefined, Altbestand) von Anfang an. Für Zeitraumansichten (Jahr, Monat):
+ * Eintritt oder Austritt mitten im Zeitraum gehören dazu (W1-Livelauf 2026-12-03, Befunde 3/4).
+ * @param {any} p @param {string} von @param {string} bis
+ */
+export function imDienstZeitraum(p, von, bis) {
+  if (p.eintritt === null || p.eintritt === "") return false;
+  if (p.eintritt && p.eintritt > bis) return false;
+  if (p.austritt && p.austritt < von) return false;
+  return p.status !== "gesperrt";
+}
+/**
+ * Einheiten, denen die Person an einem Beschäftigungstag im Zeitraum angehört (einheitAm am ersten Beschäftigungstag,
+ * dazu jeder Wechsel bis zum letzten). Ohne Beschäftigung im Zeitraum: leer.
+ * @param {any} p @param {string} von @param {string} bis @returns {string[]}
+ */
+export function einheitenImZeitraum(p, von, bis) {
+  if (!imDienstZeitraum(p, von, bis)) return [];
+  const anfang = p.eintritt && p.eintritt > von ? p.eintritt : von;
+  const ende = p.austritt && p.austritt < bis ? p.austritt : bis;
+  const ids = new Set();
+  const erste = einheitAm(p, anfang);
+  if (erste) ids.add(erste);
+  if (Array.isArray(p.zugehoerigkeit)) {
+    for (const z of p.zugehoerigkeit) {
+      if (z && typeof z === "object" && z.ab && z.ab > anfang && z.ab <= ende && z.einheitId) ids.add(z.einheitId);
+    }
+  }
+  return [...ids];
+}
+/**
  * Der Dienst einer Person an einem Tag aus Sicht des Servers: Abweichung,
  * sonst Schichtfolge der Einheit mit Teilzeit; an einem Tag mit Abwesenheit
  * oder außerhalb des Beschäftigungsverhältnisses keiner. Posten (Dienstarten,

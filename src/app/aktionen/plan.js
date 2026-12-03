@@ -413,7 +413,13 @@ export function aktionenPlan(k) {
         const r = eintrittUebernehmen(p, roh);
         if (!r.ok) { melde(r.fehler); return m; }
         if (r.wert === (p.eintritt === undefined ? null : p.eintritt)) return m;
-        return { ...m, personen: m.personen.map((x) => (x.id === pid ? { ...x, eintritt: r.wert } : x)) };
+        /* W9-B3: Ein vorverlegter Eintritt verlegt den Beginn der ersten Zugehörigkeit mit, wenn sie später begann — sonst gehört die
+           Person dazwischen keiner Schichtgruppe an (Selbststart: Zugehörigkeit ab Starttag). Spätere Abschnitte bleiben. */
+        const zug = Array.isArray(p.zugehoerigkeit) ? p.zugehoerigkeit : null;
+        const erste = zug && zug.length ? zug.reduce((a, z) => (String(z.ab || "") < String(a.ab || "") ? z : a)) : null;
+        const zugehoerigkeit = r.wert && erste && erste.ab && erste.ab > r.wert
+          ? zug.map((z) => (z === erste ? { ...z, ab: r.wert } : z)) : p.zugehoerigkeit;
+        return { ...m, personen: m.personen.map((x) => (x.id === pid ? { ...x, eintritt: r.wert, ...(zug ? { zugehoerigkeit } : {}) } : x)) };
       }, "Eintritt geändert"),
       setzeRolle: (pid, r) => mUpd((m) => {
         const p = m.personen.find((x) => x.id === pid);

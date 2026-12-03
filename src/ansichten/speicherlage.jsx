@@ -125,6 +125,17 @@ export const SPEICHERLAGE = {
       + "gesendet und sind verworfen. Nach dem Neuladen siehst du den Stand dieses Zugangs.",
     neuladen: true, automatischNeuladen: true,
   },
+  /* W2 (W1-Livelauf 2026-12-03, Befund 5): 403 REGEL_SPERRE — eine sperrende Regel, nicht die Rolle. Ein zweiter
+     Versuch schickte denselben Stand. Der Grund des Servers steht darunter (Datum und Regel). */
+  regel: {
+    titel: "Eine Regel lässt diese Änderung nicht zu — sie ist nicht gespeichert",
+    text: "Der Server hat die Einteilung geprüft und abgewiesen, weil sie gegen eine sperrende Regel verstößt (etwa die "
+      + "Ruhezeit nach § 5 ArbZG). Das liegt nicht an deiner Rolle. Gespeichert wurde nichts, auch keine andere Änderung seit "
+      + "dem letzten Speichern. Plane die Einteilung so um, dass die Regel eingehalten ist — das nächste Speichern nimmt "
+      + "dann alle Änderungen mit. Sonst: die nicht gespeicherten Änderungen verwerfen und neu laden; vorher bei Bedarf als "
+      + "Datei sichern.",
+    verwerfen: true,
+  },
   unbekannt: {
     titel: "Die letzten Änderungen sind nicht gespeichert",
     text: "Woran es lag, ist von hier aus nicht zu erkennen. Ein zweiter Versuch ist "

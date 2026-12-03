@@ -191,7 +191,9 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget) {
     const p = m.personen.find((x) => x.id === e.personId);
     const da = m.dienstarten.find((x) => x.id === e.dienstId);
     const k = `${e.personId}|${e.datum}`;
-    if (!p || !da || !stand || !stand.abweichungen || stand.abweichungen[k] !== e.dienstId || anheftungSperrt(anh, e.personId, e.datum)) { durch = false; continue; }
+    /* Befund 8: wer nicht im Schichtdienst ist, wird nicht automatisch eingeteilt (wie ersatzVorschlaege). */
+    if (!p || !da || !stand || !stand.abweichungen || stand.abweichungen[k] !== e.dienstId || anheftungSperrt(anh, e.personId, e.datum)
+      || p.imSchichtdienst === false) { durch = false; continue; }
     const ohne = { ...stand, abweichungen: { ...stand.abweichungen } };
     if (hat.call(basis, k)) ohne.abweichungen[k] = basis[k]; else delete ohne.abweichungen[k];
     if (personTag(ohne, p, e.datum).dienstId) { durch = false; continue; }

@@ -7,7 +7,7 @@
    Das Tagesdatum kommt aus ./zeit.mjs (heute) und ist für Gegenrechnungen festlegbar.
    ========================================================================== */
 import { ABW_WEITERE, entgeltStatus } from "./abwesenheitsarten.mjs";
-import { imDienst, einheitAm, planDienst, nachtschwelle, nachweisStand as fpNachweisStand, qualGueltig as fpQualGueltig } from "../fachpruefung.mjs";
+import { imDienst, imDienstZeitraum, einheitAm, planDienst, nachtschwelle, nachweisStand as fpNachweisStand, qualGueltig as fpQualGueltig } from "../fachpruefung.mjs";
 import { postenBesatzung as postenBesatzungRechnen, mindestFuer, mindestTagOffen, eingefrorenerMonat, abschlussLuecke, freezeStatus, sollMonat, nachtAnteilAm, eingefrorenerTag, eingefrorenerDienst } from "../isteinfrieren.mjs";
 import { istEntwurfstag } from "../planfreigabe.mjs";
 import { dim_, pad, addDays, istNachtdienst } from "../regelwerk.mjs";
@@ -42,6 +42,8 @@ export function absIdx(m) {
 }
 /* einheitAm und imDienst: server/lib/fachpruefung.mjs (WP-22). */
 export const aktive = (m, d) => memo(m, `akt|${d}`, () => m.personen.filter((p) => imDienst(p, d)));
+/** Beschäftigt an irgendeinem Tag von–bis (Zeitraumansichten: Jahr, Monat; W1-Livelauf 2026-12-03). */
+export const aktiveImZeitraum = (m, von, bis) => memo(m, `aktz|${von}|${bis}`, () => m.personen.filter((p) => imDienstZeitraum(p, von, bis)));
 export function abwesenheitAm(m, pid, d) {
   const l = absIdx(m).get(pid); if (!l) return null;
   let best = null;
