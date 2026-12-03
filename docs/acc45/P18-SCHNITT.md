@@ -139,7 +139,7 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     Mitteilungsrecht anlegen; nur `planFreigegeben` ist nach RB-1 auf `darfPlanFreigeben` beschränkt. Mit eingeschaltetem
     Modell bekommt `planGeaendert` eine amtliche Bedeutung. Zu entscheiden: bei an wie `planFreigegeben` nur
     `darfPlanFreigeben`? Nicht vorweggenommen.
-  - **Offene Entscheidung I-11 (Review W6b, für P18-8):** Der Zweig „erste Version“ vergleicht gegen Version 0; wer im Monat
+  - **I-11 (Review W6b, für P18-8; gelöst durch P18-5 b unten):** Der Zweig „erste Version“ vergleicht gegen Version 0; wer im Monat
     nur unveränderte Dienste hat, stünde nicht in der Differenz. Mit der Migration (P18-8) fachlich zu klären, ob und an wen
     eine erste Version mitgeteilt wird (heute: Migration ohne Mitteilung).
   - **P18-5 b (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03 §4, löst I-11):** Als erste Veröffentlichung gilt die, vor der der Monat
@@ -228,7 +228,12 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     behandeln.
   - Review W10 I-1 (behoben): Das Räumen der Abbilder im Datenschutzlauf hat einen eigenen Fehlerweg (`vermerk.fehler`,
     Grund `abbilder: …`); die übrigen Schritte des Raums laufen weiter.
-  - Noch offen: Export (Leitung vollständig) und die Auskunft der Leitung über andere (mit P18-10 a).
+  - Gebaut (2026-12-03, dunkel): Export und Auskunft der Leitung.
+    - Die Vollausgabe der Leitung trägt `veroeffentlichung`, `entwuerfe` und `entwurfAbweichungen`
+      (`sicherungen.mjs EXPORT_ENTWURFSMODELL`); der Sicherungsschlüssel trägt sie nie.
+    - Die Auskunft der Leitung über eine andere Person nimmt die Entwurfszellen aus ihrer Lesesicht
+      (`auskunft.mjs auskunftQuelleLeitung`, sicht.mjs `entwurfLesesicht`): gekennzeichnet, ohne `von`, nie für die Altrolle „kunde“.
+    - Test `pruefungen/entwuerfe-p18-6d-auskunft-export.test.js`.
 
 ### P18-7 Entwurfs-Schreibweg am Server (T3, Teil 1) — 1,5–3 PT
 
@@ -268,7 +273,7 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     gewöhnlichen PUT); Ändern bleibt gesperrt.
   - Review W10 L-2 (behoben): Die Pauschalausnahme `!loeschweg` ist gestrichen; auch der Löschlauf geht durch die Sperre,
     die das fristgerechte Löschen selbst durchlässt.
-  - Review W6b I-12 (zur Kenntnis, offen): Die Hinweiszahlen rechnen über alle künftigen Entwurfszellen des Monats, für eine
+  - Review W6b I-12 (erledigt mit Review W13 L-2, siehe unten: Kandidat nur aus den Zellen des Bereichs): Die Hinweiszahlen rechnen über alle künftigen Entwurfszellen des Monats, für eine
     Schichtverantwortung also auch fremde Einheiten (nur Zahlen). Sauberer: Kandidat nur aus den Zellen der Anfrage oder
     dem Bereich — mit P18-10 (Sicht) zu entscheiden.
   - **Harte Einschaltbedingung (Koordinator 2026-12-03):** Vor dem Einschalten muss P18-8 den Sofortweg bringen und klären,

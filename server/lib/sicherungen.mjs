@@ -24,7 +24,7 @@ import { heuteBerlin } from "./zeiterfassung.mjs";
 import { planFreigabeAktiv } from "./planfreigabe.mjs";
 import { MODULEINSTELLUNGEN_FELDER } from "./branchenmodule.mjs";
 import { KI_FELD } from "./ki-steuerung.mjs";
-import { versionNachWiederherstellung, PRUEFUNG, NACHARBEIT_HINWEIS } from "./entwurfsmodell.mjs";
+import { versionNachWiederherstellung, PRUEFUNG, NACHARBEIT_HINWEIS, ENTWURFSMODELL_AN, betriebMarkiert } from "./entwurfsmodell.mjs";
 export { NACHARBEIT_HINWEIS };
 import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
 import { RUECKGAENGIG_FELD } from "./planer-rueckgaengig.mjs";
@@ -444,10 +444,16 @@ export const EXPORT_PERSON = {
 const nimmNur = (o, felder) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => felder.includes(k)));
 
 /** Der Betrieb im Umfang des Exports. modus: "leitung" oder "sicherung". */
-export function exportBetrieb(m, { modus }) {
+/** P18-6 „Export: Leitung vollständig“: die Serverfelder des Entwurfsmodells, nur in der Vollausgabe der Leitung (dunkel). */
+export const EXPORT_ENTWURFSMODELL = Object.freeze(["veroeffentlichung", "entwuerfe", "entwurfAbweichungen"]);
+export function exportBetrieb(m, { modus, an = ENTWURFSMODELL_AN }) {
   const personFelder = EXPORT_PERSON[modus];
   if (!personFelder) throw new Error(`Unbekannter Exportumfang: ${modus}`);
   const aus = nimmNur(m, EXPORT_BETRIEB);
+  /* Nur die Leitung, nur mit Schalter und Marke; der Sicherungsschlüssel nie (die Wiederherstellung nimmt die Felder ohnehin aus
+     dem jetzigen Stand, P18-2). */
+  if (modus === "leitung" && an === true && betriebMarkiert(m))
+    for (const f of EXPORT_ENTWURFSMODELL) if (Object.prototype.hasOwnProperty.call(m, f)) aus[f] = m[f];
   if (Array.isArray(m.personen)) aus.personen = m.personen.map((p) => (p && typeof p === "object" ? nimmNur(p, personFelder) : p));
   return aus;
 }

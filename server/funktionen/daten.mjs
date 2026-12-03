@@ -64,7 +64,7 @@ import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
-import { auskunftBauen, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
+import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE } from "../lib/branchenmodule.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT } from "../lib/modul-bereichsplan.mjs";
@@ -3568,7 +3568,8 @@ async function behandeln(req, context, ctx) {
       /* Die Person selbst bekommt ihren vollständigen Datensatz; die Leitung
          den Betrieb in ihrer eigenen Sicht — keine Erweiterung der Rechte. */
       const quelle = selbst ? mitA.bestand : bestandFuerRolle(mitA.bestand, s);
-      const mA = eigenerMandant(quelle, s);
+      /* P18-6 (mit P18-10 a): die Leitung bekommt die Entwurfszellen der Person in ihrer Lesesicht dazu (dunkel). */
+      const mA = selbst ? eigenerMandant(quelle, s) : auskunftQuelleLeitung(eigenerMandant(quelle, s), eigenerMandant(mitA.bestand, s), s);
       if (!mA) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
       const pid = selbst ? s.person : angefragt;
       const personA = (mA.personen || []).find((x) => x && String(x.id) === String(pid));
