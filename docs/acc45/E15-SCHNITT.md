@@ -46,3 +46,19 @@ entwurfsfähig wird, entscheidet sich nach P18; bis dahin wird nichts umgebaut.
 Summe etwa 5–5,5 PT. Reihenfolge 1 → 2 → 3 → 4 → 5; nach jedem Schritt Push auf `w11/bereiche` (vorher Merge von
 `origin/acc45/steuerung-archiv`), Review W10. Koordination: W3 (Startseite, Schritt 4), W8 (`fachlogik.js`, nur neue
 Exporte am Ende, keine Änderungen an `tagesaufgaben`).
+
+## Stand
+
+| Nr. | Stand | Nachweis |
+|---|---|---|
+| 1 | umgesetzt (`server/lib/einheitsbedarf.mjs`; Schreibweg in `rechte.mjs`, `daten.mjs`, `gestalt.mjs`; Sicht in `sicht.mjs`) | `pruefungen/e15-einheitsbedarf.test.js`, `rechtematrix-zeilen.test.js` |
+| 2 | umgesetzt (`server/lib/engine/bereich.mjs`) | `pruefungen/e15-bereichsrechnung.test.js` |
+| 3 | umgesetzt (`server/lib/einsatzbereiche.mjs`; Löschlauf `aufbewahrung.mjs` PLAN_FELDER, Selbstauskunft `auskunft.mjs`) | `pruefungen/e15-einsatzbereiche.test.js`, `rechtematrix-zeilen.test.js` |
+
+Festlegungen aus der Umsetzung:
+- Prüfung je Einheit: Fachkraftquote, Qualifikation je Dienst und vorbehaltene Aufgaben hängen am betriebsweiten Dienst
+  (`mindestQual`, `aufgaben`) und erscheinen in der Bereichsansicht nicht. Personenbezogene Befunde (Ruhezeit, Folge,
+  Dienst trotz Abwesenheit …) zählen in der Einheit, in der die Person am Befundtag eingesetzt ist.
+- Dokumentierte Unterschreitung je Einheit: `unterschreitungen[]` mit `einheitId` macht aus dem Befund einen Hinweis.
+- Anonymisierung (Art. 17 über den Löschlauf) lässt Schlüssel in `einsatzbereiche` pseudonym, wie in `abweichungen`;
+  nach der Plandatenfrist löscht der Löschlauf die Einträge.

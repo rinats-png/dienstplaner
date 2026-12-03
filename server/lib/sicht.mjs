@@ -21,6 +21,7 @@
    ========================================================================== */
 
 import { einheitenOhneBedarf, einheitenBedarfNurEigene } from "./einheitsbedarf.mjs";
+import { einsatzbereicheSchichtSicht } from "./einsatzbereiche.mjs";
 import { planungsregelnAbleiten } from "./planungsregeln.mjs";
 import { meldendePerson } from "./krankmeldung.mjs";
 import { RUNDENKOPF, nichtUebernommenNormal } from "./selbstplanung.mjs";
@@ -76,7 +77,7 @@ const nimm = (o, felder) => {
    Oberfläche greift an vielen Stellen ungeprüft zu. */
 const OBJEKT_SAMMLUNGEN = new Set(["erfassung", "einstempeln", "fahrzeiten", "checks",
   "notizen", "tagesnotizen", "belegung", "therapie", "planstaende", "freigaben",
-  "abweichungen", "postenPlan", "bereichsPlan"]);
+  "abweichungen", "postenPlan", "bereichsPlan", "einsatzbereiche"]);
 
 /* ------------------------------------------------------------------------
    PERSONEN
@@ -749,6 +750,9 @@ export const BETRIEB = {
   postenPlan: [R(eigenOhneEntwurf), WEG],
   /* Bereichsplan (WP-19, modul-bereichsplan.mjs): wie postenPlan. Die Bereiche selbst stehen an der Einheit (einheiten). */
   bereichsPlan: [R(eigenOhneEntwurf), WEG],
+  /* Tageszuordnung zum Einsatzbereich (E-15, einsatzbereiche.mjs): Beschäftigte die eigenen, der Betriebsrat wie den Plan
+     (abweichungen), die Schichtverantwortung die Einträge ihrer Einheit (SCHICHT). Außerhalb des Entwurfsmodells (P18). */
+  einsatzbereiche: [NUR_EIGENE, VOLL],
   /* Wachbuch (WP-19, modul-wachbuch.mjs, W4 a+b): Beschäftigte nur die selbst verfassten Einträge (keine Namen Dritter),
      die Schichtverantwortung nur Einträge der eigenen Einheit (SCHICHT unten), der Betriebsrat nichts; Planung und Leitung alles. */
   wachbuch: [R(wachbuchEigene), WEG],
@@ -1107,6 +1111,7 @@ export const SCHICHT = Object.fromEntries(Object.entries(BETRIEB).map(([feld, [m
 Object.assign(SCHICHT, {
   personen: "personen",
   einheiten: R((w, c) => einheitenBedarfNurEigene(w, c.eigene)),
+  einsatzbereiche: R(einsatzbereicheSchichtSicht),
   abwesenheiten: R(schichtAbwesenheiten),
   /* RB-2: eigene Fälle wie Beschäftigte; Fälle von Personen ihres Bereichs (an den Tagen der Meldung) nur
      Zeitraum und Status — keine Anmerkung, kein Verlauf; alle anderen nicht. Das ist genau, was sie zum

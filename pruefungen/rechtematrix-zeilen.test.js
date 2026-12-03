@@ -135,6 +135,8 @@ const bestand = () => ({
       { id: "ob4", name: M("OBJEKT-OHNE-EINTEILUNG"), posten: [] }],
     postenPlan: { [`m0|${tag(1)}`]: "po1", [`b1|${tag(1)}`]: "po2", [`a1|${tag(1)}`]: "po3" },
     bereichsPlan: { [`m0|${tag(1)}`]: "be1", [`b1|${tag(1)}`]: "be9", [`a1|${tag(1)}`]: "be1" },
+    /* E-15: Tageszuordnung zum Einsatzbereich — m0 in die Einheit der Schichtverantwortung (e1), a1 (e1) und b1 nach e2. */
+    einsatzbereiche: { [`m0|${tag(1)}`]: "e1", [`a1|${tag(1)}`]: "e2", [`b1|${tag(1)}`]: "e2" },
     /* Branchenmodule (WP-19, Rechte): Wachbuch, Bereitschaft, Funktionsdienst, Rotation, Pflegeniveaus. s1 ist die Schichtverantwortung (e1). */
     wachbuch: {
       [`w-m0|${tag(1)}`]: { id: "w-m0", vonId: "m0", einheitId: "e1", text: M("WACHBUCH-EIGEN-M0") },
@@ -470,6 +472,13 @@ const ZEILEN = {
     } },
   "Einteilung auf Posten (`postenPlan`; Branchenmodul Posten)": planZeile("postenPlan"),
   "Zuordnung zu Bereichen (`bereichsPlan`; Branchenmodul Bereichsplan)": planZeile("bereichsPlan"),
+  "Tageszuordnung zum Einsatzbereich (`einsatzbereiche`: Person und Tag → Einheit; E-15, außerhalb des Entwurfsmodells)": (() => {
+    const z = planZeile("einsatzbereiche");
+    const [m0, a1, b1] = z.sonden;
+    return { sonden: z.sonden, bedingt: { "nur eigene": z.bedingt["nur eigene"],
+      "nur eigene Einheit": (s) => { expect(m0(s), "in die eigene Einheit").toBe(true); expect(a1(s), "Kollegin, anderswo eingesetzt").toBe(false);
+        expect(b1(s), "fremd").toBe(false); } } };
+  })(),
   /* WP-19 Rechte: Wachbuch, Bereitschaft, Funktionsdienst, Rotation, Pflegeniveaus. */
   "Wachbuch (`wachbuch`: Einträge mit Objekt, Uhrzeit, Art, Text; Branchenmodul Wachbuch) — Sicht fachlich offen (WB-2)": {
     sonden: [mk("WACHBUCH-EIGEN-M0"), mk("WACHBUCH-BEREICH-A1"), mk("WACHBUCH-FREMD-B1"), mk("WACHBUCH-OHNE-EINHEIT")],

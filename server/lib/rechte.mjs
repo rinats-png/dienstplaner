@@ -44,6 +44,7 @@ import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
 import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen } from "./modul-posten.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
 import { bedarfGeaendert } from "./einheitsbedarf.mjs";
+import { einsatzbereicheSchicht } from "./einsatzbereiche.mjs";
 import { bereichsplanZusammen, bereichsPlanSchicht, bereichsprotokollEintrag, bereichsprotokollAnhaengen, bereichsprotokollVoll } from "./modul-bereichsplan.mjs";
 import { createHash } from "node:crypto";
 import { fallAusAbwesenheit, svZustaendig, krankSchrittErlaubt, krankmeldungMitteilungen } from "./krankmeldung.mjs";
@@ -2469,6 +2470,20 @@ export function einheitZusammen(altM, neuM, sitzung) {
           aus.einstellungen = prot.einstellungen;
         }
         aus.bereichsPlan = urteil.plan;
+        break;
+      }
+
+      /* --- Tageszuordnung zum Einsatzbereich (E-15 Schritt 3): nur in die eigene Einheit, nur Personen des eigenen
+             Bereichs am Tag oder aus dem Springerpool. Fremde Einträge hat die Rückfüllung schon wieder eingesetzt. --- */
+      case "einsatzbereiche": {
+        const pool = new Set((altM.einheiten || []).filter((x) => x && x.pool).map((x) => String(x.id)));
+        const urteil = einsatzbereicheSchicht(a, n, { eigene: String(eigene), personErlaubt: (pid, tag) => {
+          const p = personen.get(String(pid));
+          if (!p || !eigeneNutzbar) return false;
+          return imBereich(pid, tag) || p.springer === true || pool.has(String(einheitAm(p, tag)));
+        } });
+        if (urteil.ok === false) return nein(urteil.grund);
+        aus.einsatzbereiche = urteil.plan;
         break;
       }
 
