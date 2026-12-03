@@ -53,7 +53,7 @@ Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live
 | E-12 | live geprüft (W1 live, W9 lokal: helles Quadrat, dunkles C, Punkt in Markenfarbe; Symbole unverändert) | W3 | |
 | E-13 | live (d0c5345), Live-Prüfung W1 läuft; Anbindung an Sofortweg/Veröffentlichen (W7) offen | W8, W7, Review W10 | `planGeaendert` nur mit Planfreigaberecht, sonst `planVorlaeufig` (Mail und Push, nicht dringend) plus Aufgabe für Leitung/Planung (POST /api/plan-mitteilung-bestaetigen); die Altrolle `kunde` (ohne `plan.publish`) wird ebenfalls herabgestuft — Folge von RB-1/RB-3, Koordinator 03.12.2026 |
 | E-14 | implementiert (W8), Review W13: M-1 Mehrfachversand über Client-Marke, L-1, L-2 – Fix bei W8, nicht integriert | W8 (nach E-13) | |
-| E-15 | Schritt 1–3 live (d0c5345); Schritt 4 Review W14 ok (L-1); Fixes 0935dafa bei W13; Schritt 5 läuft | W11 (neu) | größter Restaufwand, kritischer Weg |
+| E-15 | Schritte 1–5 fertig und live (Schritt 4 4a208ab4, Schritt 5 09bb0fa8, Review-Fixes einschließlich 0935dafa enthalten; live seit fff3cbf8, Live-Prüfung W1 ok). Nachprüfung W26 03.12. abends: kein offener Codeschritt | – | abgeschlossen; offen nur Bildabgleich Ansicht 00 nach E-15 und Entwurfsfähigkeit der Tageszuordnung (nach P18) |
 | E-16 | Oberfläche live (d0c5345); Pflicht-Aktivierung erst nach Zugangserneuerung | W6b → Review W10 | |
 
 ## Nachtrag 03.12.2026, abends (Betreiber, wörtlich zusammengefasst)
