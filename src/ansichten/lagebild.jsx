@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { heute, fLang, DOW, fKurz } from "../lib/datum.js";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { besetzung, befundeFuer, pruefen, simulation, aktive, abwesenheitAm, kontoSichtbar, stundenkonto, darfEinheit, personTag, sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { addDays, dow, pad, pISO } from "../regelwerk.js";
 import { zeitraumBisMonat, istVerfuegbar, ISTDATEN_TEXT } from "../istdaten.js";
@@ -18,13 +18,45 @@ import { n2, n1 } from "../lib/format.js";
 import { darf } from "../lib/berechtigung.js";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { SchichtRing } from "../komponenten/uebersichten-2.jsx";
+import { StartBereich, bereichsAuswahl, bereichAusWahl } from "../komponenten/startkacheln.jsx";
+import { besetzungsVerlaufEinheit, pruefenEinheit, einheitVon } from "../../server/lib/engine/bereich.mjs";
+
+/** Befunde eines Zeitraums für die Sitzung — mit Einheit (E-15) die Bereichsprüfung, sonst wie bisher. */
+export function befundeImBereich(sitz, m, einheit, von, bis) {
+  return befundeFuer(sitz, einheit ? pruefenEinheit(m, einheit, von, bis) : pruefen(m, von, bis));
+}
+
+/** Besetzungsverlauf einer Einheit (E-15): je Tag Ist gegen den Bedarf der Einheit; ohne Bedarf „kein Bedarf hinterlegt“. */
+export function BereichsVerlauf({ m, einheit, d0, tage = 14 }) {
+  const e = einheitVon(m, einheit);
+  const name = (e && e.name) || einheit;
+  const v = besetzungsVerlaufEinheit(m, einheit, d0, tage);
+  return (
+    <Seitenkarte titel={`Besetzungsverlauf ${name}`} sub="Nur Bedarf und Besetzung dieses Bereichs, Einsatzbereich am Tag.">
+      <table aria-label={`Besetzungsverlauf ${name}`} style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, ...NUM }}>
+        <thead><tr><th style={{ textAlign: "left" }}>Tag</th><th style={{ textAlign: "left" }}>Besetzt</th><th style={{ textAlign: "left" }}>Lücken</th></tr></thead>
+        <tbody>
+          {v.map((x) => (
+            <tr key={x.datum}>
+              <td style={{ padding: "4px 0" }}>{DOW[dow(x.datum)]} {fKurz(x.datum)}</td>
+              <td>{x.soll === null ? <span className="leise">kein Bedarf hinterlegt ({x.ist} eingeteilt)</span> : `${x.ist} von ${x.soll}`}</td>
+              <td>{x.soll === null ? "–" : x.luecken ? <Pill size="sm" tone="danger">{x.luecken}</Pill> : "keine"}</td>
+            </tr>))}
+        </tbody>
+      </table>
+    </Seitenkarte>);
+}
 
 /* ============================== LAGEBILD ================================= */
 export function Lagebild({ sitz, oeffneTag, akt }) {
   const m = sitz.mandant;
   const d0 = heute();
   const bes = useMemo(() => besetzung(m, d0), [m]);
-  const kommend = useMemo(() => befundeFuer(sitz, pruefen(m, d0, addDays(d0, 13))), [m, sitz]);
+  /* Bereichsumschalter (E-15): wie auf der Startseite. */
+  const auswahl = bereichsAuswahl(sitz);
+  const [bereichWahl, setBereich] = useState(null);
+  const bereich = bereichAusWahl(auswahl, bereichWahl);
+  const kommend = useMemo(() => befundeImBereich(sitz, m, bereich, d0, addDays(d0, 13)), [m, sitz, bereich]);
   const sim = useMemo(() => simulation(m), [m]);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const aktiv = aktive(m, d0);
@@ -68,6 +100,8 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
         <Btn kind="primary" className="kopf-akzent" onClick={() => akt.oeffneKrankmeldung(null)}>Krankmeldung erfassen</Btn>}>Lagebild</H1>
       {/* RB-2: eingegangene und vorläufig bestätigte Krankmeldungen mit dem Schritt, den diese Rolle gehen darf. */}
       <KrankmeldungenOffen sitz={sitz} akt={akt} oeffneTag={oeffneTag} />
+      <StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />
+      {bereich && <BereichsVerlauf m={m} einheit={bereich} d0={d0} />}
 
       <Abschnittskopf titel="Besetzung heute"
         rechts={<Btn size="sm" onClick={() => oeffneTag(d0)}>Tag öffnen</Btn>} />

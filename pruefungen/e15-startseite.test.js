@@ -89,6 +89,27 @@ describe("Umschalter nach Recht", () => {
   });
 });
 
+/* W14 L-1: Eine Schichtverantwortung ohne gültige eigene Einheit (Pool oder keine am Tag) fällt nicht auf die
+   betriebsweite Startansicht zurück — betriebsweiter Bedarf gegen ihre eingeschränkte Sicht wäre genau das, was E-15
+   ausschließt. Stattdessen „Kein Bereich zugeordnet“, ohne Kacheln für Bedarf und Besetzung. */
+describe("Schichtverantwortung ohne eigene Einheit (W14 L-1)", () => {
+  const ohneEinheit = (ziel) => {
+    const m = betrieb();
+    const sv = m.personen.find((p) => p.id === "subplaner");
+    Object.assign(sv, { bereich: ziel, zugehoerigkeit: (sv.zugehoerigkeit || []).map((z) => ({ ...z, einheitId: ziel })) });
+    return sitzFuer(m, "subplaner");
+  };
+  for (const ziel of ["pool", "gibt-es-nicht"]) it(`eigene Einheit „${ziel}“: kein Umschalter, kein Bedarf, keine Besetzung`, () => {
+    const s = ohneEinheit(ziel);
+    expect(S.bereichsAuswahl(s)).toEqual({ alle: false, einheiten: [], ohneBereich: true });
+    const html = start(s);
+    expect(text(html)).toContain("Kein Bereich zugeordnet");
+    for (const k of ["Plätzen besetzt", 'aria-label="Heute im Dienst"', 'aria-label="Diese Woche"', 'aria-label="Prüfung"',
+      'aria-label="Intelligence"', "Alle Bereiche"]) expect(html, k).not.toContain(k);
+    expect(html).toContain('aria-label="Heute zu erledigen"');
+  });
+});
+
 describe("Kacheln je Einheit", () => {
   it("Heute im Dienst: Ring aus dem Bedarf der Einheit, Springer im Einsatzbereich zählt mit; nie der Betriebswert", () => {
     const m = betrieb();
