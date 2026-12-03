@@ -1,56 +1,70 @@
 /* ==========================================================================
-   INTELLIGENCE-GATEWAY — LIMITS, KONTINGENT, KOSTENZÄHLER (WP-I15, nur Speicher)
+   INTELLIGENCE-GATEWAY — LIMITS, CREDITS, HARTES API-BUDGET (WP-I15; Stufe 1 Credits)
 
    Alles im Prozessspeicher, einfädig (kein Await zwischen Prüfen und Buchen):
    Prüfen und Reservieren geschehen in einem Zug, sonst ließen sich Limits
-   durch Gleichzeitigkeit umgehen. Persistenz (append-only mit Rollup) ist
-   NICHT Teil dieses Stands (offener Rest von WP-I15); nach einem Neustart
-   beginnen die Zähler bei 0 — für Entwicklung mit Attrappe unkritisch, vor
-   einem Live-Anbieter zu ersetzen (wpI-offene-fragen.md).
+   durch Gleichzeitigkeit umgehen. Dauerhaft werden die Zähler über die Senke
+   (zaehlerspeicher.mjs: append-only Ereignisse plus Rollup); nach einem
+   Neustart lädt `ladeStand` den Rollup.
 
-   Quelle der Startwerte: docs/intelligence/CENTRIC-INTELLIGENCE.md 7.2–7.5.
-   Alle Werte sind KONFIGURATION (Aufrufer). Pflichtangaben: betriebKontingentIE,
-   gesamtTagesIE, gesamtHartTagesIE (positive endliche Zahlen, hart >= Tag);
-   sonst wirft der Konstruktor: ohne Kostendeckel gibt es kein Gateway.
+   Währung: CREDITS (credits.mjs, Betreiberentscheidung 03.12.2026, I-2/I-3) — sie
+   ersetzen die früheren Intelligence-Einheiten (IE), keine zweite Währung. Daneben
+   das HARTE API-BUDGET je Betrieb und Monat in Mikroeuro (ganze Zahlen).
 
-   Einheiten: Intelligence-Einheiten (IE): klein 1, mittel 3, groß 7. Es werden
-   KEINE Geldbeträge, Token-Preise oder Modellnamen gezählt (Preise ungeklärt).
+   Konfiguration (Aufrufer): `tarifFuer(betrieb) → "intelligence"|"plus"|"max"|null`
+   (Pflicht), `gesamtTagesCredits`, `gesamtHartTagesCredits` (Plattform; hart ≥ Tag).
+   Ohne diese Werte wirft der Konstruktor: ohne Kostendeckel gibt es kein Gateway.
+   Die alten IE-Schlüssel (betriebKontingentIE, gesamtTagesIE, …) werden abgelehnt.
 
    INVARIANTEN
    B1  Kein Aufruf ohne erfolgreiche Reservierung; Reservierung vor dem Anbieteraufruf.
-   B2  Eine Aktion zählt einmal (IE), unabhängig von der Zahl der Stufen.
-   B3  Sicherheitslimits (Rate je Person, gleiche Anfrage, parallele Vorgänge je
-       Betrieb, Größe) gelten für JEDE Klasse, auch A.
-   B4  Geschäftslimits (Monatskontingent, Tageslimit, Tagesbudget gesamt) sperren
-       Klasse A nie (Spez. 7.4/7.5: A bleibt) — A trägt nur den Hinweis
-       `ueberKontingent`. Das absolute Tagesdach `gesamtHartTagesIE` sperrt auch A
-       (Notbremse bei Zählfehler).
+   B2  Eine Aktion zählt einmal: gebucht werden die Credits der höchsten erreichten Stufe
+       (Anhebung mit `anheben`, nie Summe der Stufen).
+   B3  Sicherheitslimits (Rate je Person, gleiche Anfrage, parallele Vorgänge je Betrieb,
+       Größe) gelten für JEDE Klasse, auch A.
+   B4  STRENG (Koordination 03.12., C1 in credits.mjs): Monatskontingent, Tagesanteil,
+       Stundengrenze, hartes Budget und Plattform-Tagesbudget sperren JEDE Klasse —
+       keine Überschreitung, keine Reserve, keine Ausnahme für Klasse A. Nur eine
+       Reservierung mit 0 Credits und 0 Kosten (lokale Funktion) ist davon frei.
    B5  Zähler je Person liegen nur im Speicher, ohne Klarnamen (Schlüssel = Hash),
        und werden nicht ausgegeben (kein Personenreport).
-   B7  Ab dem ersten tatsächlichen Anbieteraufruf gilt die Aktion als verbraucht (auch bei Zeitüberschreitung/
-       Fehler): keine Rückbuchung, auch nicht beim harten Tagesdach. Zurück gehen die IE nur, wenn nie ein
-       Aufruf stattfand (Abbruch vor dem Anbieter).
-   B8  Ein Adapter, der Frist/Abbruch überlebt, hält seinen Platz (laufend), bis er wirklich endet, höchstens haltenMaxMs.
-   B10 (I15) Optional `betriebJeStundeIE`: Obergrenze je Betrieb und gleitender Stunde (nur Nicht-A; Zeit unlesbar → gesperrt).
-       Nicht persistent (nach Neustart leer); Monatskontingent und Tagesdach bleiben die dauerhaften Deckel.
    B6  Zeitfehler (NaN, rückwärtslaufende Uhr) sperren (fail closed).
+   B7  Ab dem ersten tatsächlichen Anbieteraufruf gilt die Aktion als verbraucht (auch bei
+       Zeitüberschreitung/Fehler). Zurück gehen Credits und reservierte Kosten nur, wenn nie
+       ein Aufruf stattfand.
+   B8  Ein Adapter, der Frist/Abbruch überlebt, hält seinen Platz (laufend), bis er wirklich
+       endet, höchstens haltenMaxMs.
+   B9  Budget: reserviert wird der HÖCHSTWERT (konservative Preise), abgerechnet der
+       tatsächliche Wert; ist er unbekannt, bleibt der Höchstwert gebucht.
+   B10 Optional `betriebJeStundeCredits`: Obergrenze je Betrieb und gleitender Stunde
+       (nicht persistent; Zeit unlesbar → gesperrt).
+   B11 Monat = Kalendermonat in UTC; am Monatsanfang beginnt der Betrieb bei 0, ohne Übertrag.
+   B12 Warnungen 70/90/100 % (der höhere Anteil aus Credits und Budget) je Betrieb und
+       Monat genau einmal (`warnungen`).
    ========================================================================== */
 
 import { createHash } from "node:crypto";
 import { GatewayFehler } from "./codes.mjs";
+import { TARIFE, tarifGueltig, warnstufe, vorabanzeige, WARNSTUFEN } from "./credits.mjs";
 
-export const IE_JE_GROESSE = Object.freeze({ klein: 1, mittel: 3, gross: 7 });
-/** Eingabegrenzen je Vorgang in Token (Spez. 7.2): klein 20.000, mittel 60.000, groß 150.000. */
+/** Eingabegrenzen je Vorgang in Token (Spez. 7.2): Sicherheitsgrenze der Eingabe, kein Preis mehr. */
 export const EINGABE_GRENZEN = Object.freeze({ klein: 20000, mittel: 60000, gross: 150000 });
 
 const STUNDE = 3600_000;
-const STUNDE_RESERVE = 16;   // Puffer des Stundenfensters: Grenze + Reserve (Review I15)
+const STUNDE_RESERVE = 16;
 const TAG = 24 * STUNDE;
 const ZEHN_MIN = 10 * 60_000;
 const MAX_SCHLUESSEL = 5000;
+/** Obergrenzen je Buchung (Plausibilität; größere Werte sind Programmfehler). */
+const MAX_CREDITS = 1000;
+const MAX_KOSTEN = 100 * 1_000_000;
 
 const pos = (n) => typeof n === "number" && Number.isFinite(n) && n > 0;
+const ganz = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
 const h = (...teile) => createHash("sha256").update(teile.join("\u0001")).digest("hex").slice(0, 16);
+
+/** Schlüssel eines Betriebs im Zähler (Hash, nie Klartext). */
+export const betriebSchluessel = (betrieb) => h("b", betrieb);
 
 /** Größenklasse aus geschätzten Eingabetoken; null = über der Grenze (nie kürzen, E-8). */
 export function groesseAusTokens(tokens) {
@@ -61,13 +75,15 @@ export function groesseAusTokens(tokens) {
   return null;
 }
 
+const ALTE_SCHLUESSEL = ["betriebKontingentIE", "gesamtTagesIE", "gesamtHartTagesIE", "betriebJeStundeIE"];
+
 export class Limits {
   /**
    * @param {{
    *   jetzt?: () => number,
-   *   betriebKontingentIE: number,
-   *   gesamtTagesIE: number,
-   *   gesamtHartTagesIE: number,
+   *   tarifFuer: (betrieb: string) => string|null,
+   *   gesamtTagesCredits: number,
+   *   gesamtHartTagesCredits: number,
    *   personJeStunde?: Record<string, number>,
    *   personJeTag?: Record<string, number>,
    *   klasseAJeStunde?: number,
@@ -75,23 +91,24 @@ export class Limits {
    *   parallelJeBetrieb?: number,
    *   gleicheAnfrageJe10Min?: number,
    *   haltenMaxMs?: number,
-   *   betriebJeStundeIE?: number,
-   *   senke?: (e: { t: number, b: string, tag: string, monat: string, ie: number }) => Promise<void>|void,
+   *   betriebJeStundeCredits?: number,
+   *   senke?: (e: { t: number, b: string, tag: string, monat: string, cr: number, k: number, n?: number }) => Promise<void>|void,
    * }} k
    */
   constructor(k) {
-    if (!k || !pos(k.betriebKontingentIE) || !pos(k.gesamtTagesIE) || !pos(k.gesamtHartTagesIE)
-      || k.gesamtHartTagesIE < k.gesamtTagesIE)
+    if (!k || ALTE_SCHLUESSEL.some((s) => Object.prototype.hasOwnProperty.call(k, s)))
+      throw new GatewayFehler("KI_KONTINGENT", "Limits mit alter IE-Konfiguration (Credits gelten).");
+    if (typeof k.tarifFuer !== "function" || !pos(k.gesamtTagesCredits) || !pos(k.gesamtHartTagesCredits)
+      || k.gesamtHartTagesCredits < k.gesamtTagesCredits)
       throw new GatewayFehler("KI_KONTINGENT", "Limits ohne gültigen Kostendeckel.");
-    if (k.betriebJeStundeIE !== undefined && !pos(k.betriebJeStundeIE))
+    if (k.betriebJeStundeCredits !== undefined && !pos(k.betriebJeStundeCredits))
       throw new GatewayFehler("KI_KONTINGENT", "Ungültige Stundenobergrenze je Betrieb.");
     this.k = {
       jetzt: k.jetzt || (() => Date.now()),
-      betriebKontingentIE: k.betriebKontingentIE,
-      gesamtTagesIE: k.gesamtTagesIE,
-      gesamtHartTagesIE: k.gesamtHartTagesIE,
-      /* Startwerte Spez. 7.3. Nur Rollen mit Eintrag dürfen überhaupt
-         (Mitarbeiter/F9: Wert ungeklärt → gesperrt, bis entschieden). */
+      tarifFuer: k.tarifFuer,
+      gesamtTagesCredits: k.gesamtTagesCredits,
+      gesamtHartTagesCredits: k.gesamtHartTagesCredits,
+      /* Startwerte Spez. 7.3. Nur Rollen mit Eintrag dürfen überhaupt. */
       personJeStunde: { leitung: 30, planer: 30, ...(k.personJeStunde || {}) },
       personJeTag: { leitung: 200, planer: 200, ...(k.personJeTag || {}) },
       klasseAJeStunde: k.klasseAJeStunde ?? 60,
@@ -99,14 +116,13 @@ export class Limits {
       parallelJeBetrieb: k.parallelJeBetrieb ?? 2,
       gleicheAnfrageJe10Min: k.gleicheAnfrageJe10Min ?? 5,
       haltenMaxMs: k.haltenMaxMs ?? 300_000,
-      /* I15: optionale Obergrenze je Betrieb und gleitender Stunde in IE (nur Nicht-A, B4). undefined = nicht begrenzt. */
-      betriebJeStundeIE: k.betriebJeStundeIE,
+      betriebJeStundeCredits: k.betriebJeStundeCredits,
       senke: typeof k.senke === "function" ? k.senke : null,
     };
     this.person = new Map();
     this.gleich = new Map();
     this.betrieb = new Map();
-    this.gesamt = { tag: "", ie: 0 };
+    this.gesamt = { tag: "", credits: 0 };
     this.letzteZeit = 0;
   }
 
@@ -117,6 +133,17 @@ export class Limits {
     return t;
   }
 
+  /** Tarif des Betriebs (Klartextkennung, nur hier gelesen); unbekannt → null. */
+  _tarif(betrieb) {
+    let t = null;
+    try { t = tarifGueltig(this.k.tarifFuer(betrieb)); } catch { t = null; }
+    return t ? TARIFE[t] : null;
+  }
+
+  static _neu(monat, tag) {
+    return { monat, tag, creditsMonat: 0, creditsTag: 0, kostenMonat: 0, laufend: 0, stunde: [], gewarnt: 0, gewarntMonat: monat };
+  }
+
   _betriebsStand(key, t) {
     const iso = new Date(t).toISOString();
     const monat = iso.slice(0, 7);
@@ -124,12 +151,13 @@ export class Limits {
     let s = this.betrieb.get(key);
     if (!s) {
       if (this.betrieb.size >= MAX_SCHLUESSEL) throw new GatewayFehler("KI_LIMIT", "Zu viele Betriebe im Zähler.");
-      s = { monat, tag, ieMonat: 0, ieTag: 0, laufend: 0, stunde: [] };
+      s = Limits._neu(monat, tag);
       this.betrieb.set(key, s);
     }
-    if (s.monat !== monat) { s.monat = monat; s.ieMonat = 0; }
-    if (s.tag !== tag) { s.tag = tag; s.ieTag = 0; }
-    if (this.gesamt.tag !== tag) { this.gesamt.tag = tag; this.gesamt.ie = 0; }
+    /* B11: neuer Monat → 0, kein Übertrag. */
+    if (s.monat !== monat) { s.monat = monat; s.creditsMonat = 0; s.kostenMonat = 0; }
+    if (s.tag !== tag) { s.tag = tag; s.creditsTag = 0; }
+    if (this.gesamt.tag !== tag) { this.gesamt.tag = tag; this.gesamt.credits = 0; }
     return s;
   }
 
@@ -141,24 +169,27 @@ export class Limits {
   /**
    * Prüft ALLE Limits und bucht erst, wenn alle bestehen. Gibt einen Beleg zurück,
    * der mit `abschliessen` genau einmal einzulösen ist.
-   * @param {{ betrieb: string, person: string, rolle: string, klasse: string, tokens: number, fingerprint: string }} a
-   * @returns {{ ok: true, beleg: any, ueberKontingent: boolean } | { ok: false, code: string, grund: string }}
+   * @param {{ betrieb: string, person: string, rolle: string, klasse: string, tokens: number, fingerprint: string,
+   *   credits: number, kostenMaxMikroEuro?: number }} a
+   * @returns {{ ok: true, beleg: any } | { ok: false, code: string, grund: string }}
    */
   reservieren(a) {
     const nein = (code, grund) => ({ ok: false, code, grund });
+    if (!ganz(a.credits, MAX_CREDITS)) return nein("KI_LIMIT", "credits_ungueltig");
+    const kosten = a.kostenMaxMikroEuro === undefined ? 0 : a.kostenMaxMikroEuro;
+    if (!ganz(kosten, MAX_KOSTEN)) return nein("KI_LIMIT", "kosten_ungueltig");
     let t;
     try { t = this._zeit(); } catch { return nein("KI_LIMIT", "zeit"); }
-    const groesse = groesseAusTokens(a.tokens ?? 0);
-    if (!groesse) return nein("KI_GROESSE", "eingabe_zu_gross");
-    const ie = IE_JE_GROESSE[groesse];
+    if (!groesseAusTokens(a.tokens ?? 0)) return nein("KI_GROESSE", "eingabe_zu_gross");
     const klasseA = a.klasse === "A";
 
     const proStunde = this.k.personJeStunde[a.rolle];
     const proTag = this.k.personJeTag[a.rolle];
     if (!pos(proStunde) || !pos(proTag)) return nein("KI_LIMIT", "rolle_ohne_limit");
 
+    const bKey = betriebSchluessel(a.betrieb);
     let bs;
-    try { bs = this._betriebsStand(h("b", a.betrieb), t); } catch (e) { return nein(e.code || "KI_LIMIT", "zaehler"); }
+    try { bs = this._betriebsStand(bKey, t); } catch (e) { return nein(e.code || "KI_LIMIT", "zaehler"); }
     const pKey = h("p", a.betrieb, a.person);
     const pz = this.person.get(pKey) || { zeiten: [] };
     const gKey = h("g", a.betrieb, a.person, a.fingerprint);
@@ -173,12 +204,11 @@ export class Limits {
     if (!klasseA && pz.zeiten.length >= proTag) return nein("KI_LIMIT", "person_tag");
     if (Limits._zaehle(gz, t - ZEHN_MIN) >= this.k.gleicheAnfrageJe10Min) return nein("KI_LIMIT", "gleiche_anfrage");
 
-    /* Geschäftslimits — Klasse A bleibt (B4). */
-    const g = this._geschaeft(bs, a.klasse, ie, t);
+    /* Geschäftslimits — streng, für jede Klasse (B4). */
+    const tarif = this._tarif(a.betrieb);
+    const g = this._geschaeft(bs, tarif, a.credits, kosten, t);
     if (!g.ok) return nein(g.code, g.grund);
-    const ueber = g.ueber;
 
-    /* Platz in den Zählern? Erst dann buchen. */
     if (!this.person.has(pKey) && this.person.size >= MAX_SCHLUESSEL) this._aufraeumen(t);
     if (!this.person.has(pKey) && this.person.size >= MAX_SCHLUESSEL) return nein("KI_LIMIT", "zu_viele_personen");
     if (!this.gleich.has(gKey) && this.gleich.size >= MAX_SCHLUESSEL) this._aufraeumen(t);
@@ -186,59 +216,74 @@ export class Limits {
 
     pz.zeiten.push(t); this.person.set(pKey, pz);
     gz.push(t); this.gleich.set(gKey, gz);
-    bs.laufend++; bs.ieMonat += ie; bs.ieTag += ie; this.gesamt.ie += ie;
-    const std = { t, ie };
-    /* Review I15: nur füllen, wenn die Stundengrenze gesetzt ist, und hart beschränken (jeder Eintrag zählt >= 1 IE;
-       ältester Eintrag fällt zuerst heraus). */
-    if (this.k.betriebJeStundeIE !== undefined) {
+    bs.laufend++;
+    this._addieren(bs, a.credits, kosten);
+    const std = { t, credits: a.credits };
+    if (this.k.betriebJeStundeCredits !== undefined) {
       bs.stunde.push(std);
-      const maxEintraege = Math.ceil(this.k.betriebJeStundeIE) + STUNDE_RESERVE;
+      const maxEintraege = Math.ceil(this.k.betriebJeStundeCredits) + STUNDE_RESERVE;
       while (bs.stunde.length > maxEintraege) bs.stunde.shift();
     }
-    const beleg = { std, bKey: h("b", a.betrieb), ie, klasse: a.klasse, offen: true, tag: bs.tag, monat: bs.monat, dauer: [] };
-    this._ereignis(beleg, ie);
-    return { ok: true, ueberKontingent: ueber, beleg };
+    const beleg = { std, bKey, betrieb: a.betrieb, credits: a.credits, kostenMax: kosten, offen: true, tag: bs.tag, monat: bs.monat, dauer: [] };
+    this._ereignis(beleg, a.credits, kosten);
+    return { ok: true, beleg };
   }
 
-  /** Geschäftslimits für `ie` zusätzliche Einheiten (B4). */
-  _geschaeft(bs, klasse, ie, t) {
-    const kont = this.k.betriebKontingentIE;
-    const gesamtNach = this.gesamt.ie + ie;
-    if (gesamtNach > this.k.gesamtHartTagesIE) return { ok: false, code: "KI_KONTINGENT", grund: "gesamt_hart" };
-    if (klasse === "A") return { ok: true, ueber: bs.ieMonat + ie > kont * 1.5 || gesamtNach > this.k.gesamtTagesIE };
-    const monatNach = bs.ieMonat + ie;
-    if (monatNach > kont * 1.1) return { ok: false, code: "KI_KONTINGENT", grund: "betrieb_pause" };
-    if (monatNach > kont && klasse === "D") return { ok: false, code: "KI_KONTINGENT", grund: "betrieb_reserve" };
-    if (bs.ieTag + ie > kont * this.k.tageslimitAnteil) return { ok: false, code: "KI_KONTINGENT", grund: "betrieb_tag" };
-    if (this.k.betriebJeStundeIE !== undefined) {
-      if (!Number.isFinite(t)) return { ok: false, code: "KI_LIMIT", grund: "zeit" };   // fail closed
+  _addieren(bs, credits, kosten) {
+    bs.creditsMonat += credits; bs.creditsTag += credits; bs.kostenMonat += kosten; this.gesamt.credits += credits;
+  }
+
+  /** Geschäftslimits für zusätzliche Credits und Kosten (B4, streng). 0/0 ist eine lokale Funktion und frei. */
+  _geschaeft(bs, tarif, credits, kosten, t) {
+    const nein = (code, grund) => ({ ok: false, code, grund });
+    if (credits === 0 && kosten === 0) return { ok: true };
+    if (!tarif) return nein("KI_KONTINGENT", "kein_tarif");
+    const gesamtNach = this.gesamt.credits + credits;
+    if (gesamtNach > this.k.gesamtHartTagesCredits) return nein("KI_KONTINGENT", "gesamt_hart");
+    if (bs.creditsMonat + credits > tarif.credits) return nein("KI_KONTINGENT", "credits");
+    if (bs.kostenMonat + kosten > tarif.budgetMikroEuro) return nein("KI_KONTINGENT", "budget");
+    if (bs.creditsTag + credits > tarif.credits * this.k.tageslimitAnteil) return nein("KI_KONTINGENT", "betrieb_tag");
+    if (this.k.betriebJeStundeCredits !== undefined) {
+      if (!Number.isFinite(t)) return nein("KI_LIMIT", "zeit");
       while (bs.stunde.length && bs.stunde[0].t <= t - STUNDE) bs.stunde.shift();
-      const imFenster = bs.stunde.reduce((summe, e) => summe + e.ie, 0);
-      if (imFenster + ie > this.k.betriebJeStundeIE) return { ok: false, code: "KI_KONTINGENT", grund: "betrieb_stunde" };
+      const imFenster = bs.stunde.reduce((summe, e) => summe + e.credits, 0);
+      if (imFenster + credits > this.k.betriebJeStundeCredits) return nein("KI_KONTINGENT", "betrieb_stunde");
     }
-    if (gesamtNach > this.k.gesamtTagesIE) return { ok: false, code: "KI_KONTINGENT", grund: "gesamt_tag" };
-    return { ok: true, ueber: false };
+    if (gesamtNach > this.k.gesamtTagesCredits) return nein("KI_KONTINGENT", "gesamt_tag");
+    return { ok: true };
+  }
+
+  /** Die Eingabegröße steht erst nach dem Faktenpaket fest: nur noch die Sicherheitsgrenze (kein Preis mehr). */
+  erweitern(beleg, tokens) {
+    if (!beleg || beleg.offen !== true) return { ok: false, code: "KI_LIMIT", grund: "beleg" };
+    if (!groesseAusTokens(tokens)) return { ok: false, code: "KI_GROESSE", grund: "eingabe_zu_gross" };
+    return { ok: true };
   }
 
   /**
-   * Die Eingabegröße steht erst nach dem Faktenpaket fest: der Beleg wird auf die wirkliche
-   * Größenklasse angehoben (oder abgelehnt). Verringert nie.
+   * Eskalation (B2): den Beleg auf die Credits bzw. den Kostenhöchstwert einer höheren Stufe anheben — streng geprüft,
+   * nie verringert.
+   * @param {any} beleg @param {{ credits: number, kostenMaxMikroEuro?: number }} ziel
    * @returns {{ ok: true } | { ok: false, code: string, grund: string }}
    */
-  erweitern(beleg, tokens) {
+  anheben(beleg, ziel) {
     if (!beleg || beleg.offen !== true) return { ok: false, code: "KI_LIMIT", grund: "beleg" };
-    const groesse = groesseAusTokens(tokens);
-    if (!groesse) return { ok: false, code: "KI_GROESSE", grund: "eingabe_zu_gross" };
-    const neu = IE_JE_GROESSE[groesse];
-    if (neu <= beleg.ie) return { ok: true };
+    const zc = ziel && ziel.credits;
+    const zk = ziel && ziel.kostenMaxMikroEuro !== undefined ? ziel.kostenMaxMikroEuro : beleg.kostenMax;
+    if (!ganz(zc, MAX_CREDITS) || !ganz(zk, MAX_KOSTEN)) return { ok: false, code: "KI_LIMIT", grund: "credits_ungueltig" };
+    const dc = Math.max(0, zc - beleg.credits);
+    const dk = Math.max(0, zk - beleg.kostenMax);
+    if (!dc && !dk) return { ok: true };
+    let t;
+    try { t = this._zeit(); } catch { return { ok: false, code: "KI_LIMIT", grund: "zeit" }; }
     const bs = this.betrieb.get(beleg.bKey);
     if (!bs || bs.monat !== beleg.monat || bs.tag !== beleg.tag) return { ok: false, code: "KI_LIMIT", grund: "zaehler" };
-    const delta = neu - beleg.ie;
-    const g = this._geschaeft(bs, beleg.klasse, delta, this.letzteZeit);
+    const g = this._geschaeft(bs, this._tarif(beleg.betrieb), dc, dk, t);
     if (!g.ok) return g;
-    bs.ieMonat += delta; bs.ieTag += delta; this.gesamt.ie += delta; beleg.ie = neu;
-    if (beleg.std) beleg.std.ie = neu;
-    this._ereignis(beleg, delta);
+    this._addieren(bs, dc, dk);
+    beleg.credits += dc; beleg.kostenMax += dk;
+    if (beleg.std) beleg.std.credits = beleg.credits;
+    this._ereignis(beleg, dc, dk);
     return { ok: true };
   }
 
@@ -247,14 +292,15 @@ export class Limits {
     for (const [k, v] of this.gleich) if (!v.some((z) => z > t - ZEHN_MIN)) this.gleich.delete(k);
   }
 
-  /** Vorgang beendet. `verbraucht=false`: der Anbieter hat nichts geliefert → die IE gehen zurück. */
-  abschliessen(beleg, { verbraucht, spaeter }) {
+  /**
+   * Vorgang beendet. `verbraucht=false`: kein Anbieteraufruf → Credits und Kostenreservierung zurück (B7).
+   * `kostenMikroEuro`: tatsächliche Kosten (B9); fehlt der Wert, bleibt der reservierte Höchstwert gebucht.
+   */
+  abschliessen(beleg, { verbraucht, spaeter, kostenMikroEuro } = /** @type {any} */ ({})) {
     if (!beleg || beleg.offen !== true) return;
     beleg.offen = false;
     const s = this.betrieb.get(beleg.bKey);
     if (!s) return;
-    /* B8: Läuft ein Adapter nach Frist/Abbruch noch (spaeter), bleibt sein Platz belegt, bis er wirklich
-       endet — höchstens haltenMaxMs (danach gilt er als verloren, sonst blockierte er den Betrieb für immer). */
     const freigeben = () => { s.laufend = Math.max(0, s.laufend - 1); };
     if (spaeter && typeof spaeter.then === "function") {
       let frei = false;
@@ -263,35 +309,44 @@ export class Limits {
       const t = setTimeout(einmalFrei, this.k.haltenMaxMs);
       if (t.unref) t.unref();
     } else freigeben();
+    const gleicherMonat = s.monat === beleg.monat;
     if (!verbraucht) {
-      if (beleg.std) beleg.std.ie = 0;
-      if (s.monat === beleg.monat) s.ieMonat = Math.max(0, s.ieMonat - beleg.ie);
-      if (s.tag === beleg.tag) {
-        s.ieTag = Math.max(0, s.ieTag - beleg.ie);
-        if (this.gesamt.tag === beleg.tag) this.gesamt.ie = Math.max(0, this.gesamt.ie - beleg.ie);
+      if (beleg.std) beleg.std.credits = 0;
+      if (gleicherMonat) {
+        s.creditsMonat = Math.max(0, s.creditsMonat - beleg.credits);
+        s.kostenMonat = Math.max(0, s.kostenMonat - beleg.kostenMax);
       }
-      this._ereignis(beleg, -beleg.ie);
+      if (s.tag === beleg.tag) {
+        s.creditsTag = Math.max(0, s.creditsTag - beleg.credits);
+        if (this.gesamt.tag === beleg.tag) this.gesamt.credits = Math.max(0, this.gesamt.credits - beleg.credits);
+      }
+      this._ereignis(beleg, -beleg.credits, -beleg.kostenMax);
+      return;
+    }
+    if (kostenMikroEuro !== undefined && ganz(kostenMikroEuro, MAX_KOSTEN) && kostenMikroEuro !== beleg.kostenMax) {
+      const delta = kostenMikroEuro - beleg.kostenMax;
+      if (gleicherMonat) s.kostenMonat = Math.max(0, s.kostenMonat + delta);
+      this._ereignis(beleg, 0, delta);
     }
   }
 
-  /** I15 Persistenz: jede Änderung als Ereignis an die Senke (append-only, zaehlerspeicher.mjs). Z4: das Ergebnis wird im Beleg gesammelt. */
-  _ereignis(beleg, ie) {
-    if (!this.k.senke || ie === 0) return;
-    beleg.folge = (beleg.folge || 0) + 1;      // laufende Folgenummer je Beleg: Buchung vor Rückbuchung auch bei gleichem t
-    const e = { t: this.letzteZeit, b: beleg.bKey, tag: beleg.tag, monat: beleg.monat, ie, n: beleg.folge };
-    /* Z9: Eine Rückbuchung wird nur geschrieben, wenn ALLE früheren Ereignisse des Belegs dauerhaft sind — sonst stünde
+  /** Persistenz: jede Änderung als Ereignis an die Senke (append-only, zaehlerspeicher.mjs). */
+  _ereignis(beleg, cr, k) {
+    if (!this.k.senke || (cr === 0 && k === 0)) return;
+    beleg.folge = (beleg.folge || 0) + 1;
+    const e = { t: this.letzteZeit, b: beleg.bKey, tag: beleg.tag, monat: beleg.monat, cr, k, n: beleg.folge };
+    /* Z9: Eine Minderung wird nur geschrieben, wenn ALLE früheren Ereignisse des Belegs dauerhaft sind — sonst stünde
        eine Rückbuchung ohne Buchung im Rollup (negativer Drift). Ist eine Buchung verloren, bleibt die Verbrauchsspur
        stehen (zu viel gezählt statt zu wenig; fail closed). */
     const vorher = [...beleg.dauer];
     const schreiben = () => Promise.resolve().then(() => this.k.senke(e)).then(() => true);
-    const p = (ie < 0 ? Promise.all(vorher).then((a) => (a.every(Boolean) ? schreiben() : true)) : schreiben()).catch(() => false);
+    const p = (cr < 0 || k < 0 ? Promise.all(vorher).then((a) => (a.every(Boolean) ? schreiben() : true)) : schreiben()).catch(() => false);
     beleg.dauer.push(p);
   }
 
-  /** Alle Ereignisse dieses Belegs dauerhaft geschrieben? (false bei Speicherfehler.) */
+  /** Alle Ereignisse dieses Belegs dauerhaft geschrieben? (false bei Speicherfehler oder nach der Frist.) */
   async dauerhaft(beleg, fristMs = 2000) {
     if (!beleg || !Array.isArray(beleg.dauer)) return true;
-    /* Ein hängender Zählerspeicher darf den Vorgang nicht ewig aufhalten: nach der Frist gilt „nicht dauerhaft“. */
     let uhr;
     const frist = new Promise((r) => { uhr = setTimeout(() => r(false), Math.max(1, fristMs)); if (uhr.unref) uhr.unref(); });
     try { return await Promise.race([Promise.all(beleg.dauer).then((a) => a.every(Boolean)), frist]); } finally { clearTimeout(uhr); }
@@ -299,25 +354,72 @@ export class Limits {
 
   /** Stand aus dem Rollup laden (nach einem Neustart, vor dem ersten Gebrauch). */
   ladeStand(stand) {
-    if (this.betrieb.size || this.gesamt.ie) throw new GatewayFehler("KI_LIMIT", "Zähler schon in Gebrauch.");
-    const ok = (v) => Number.isFinite(v) && v >= 0 && v <= 1e9;
+    if (this.betrieb.size || this.gesamt.credits) throw new GatewayFehler("KI_LIMIT", "Zähler schon in Gebrauch.");
+    const ok = (v) => Number.isFinite(v) && v >= 0 && v <= 1e12;
     for (const [key, b] of Object.entries((stand && stand.betriebe) || {})) {
-      if (!/^[0-9a-f]{16}$/.test(key) || !b || !ok(b.ieMonat) || !ok(b.ieTag) || typeof b.monat !== "string" || typeof b.tag !== "string") continue;
-      this.betrieb.set(key, { monat: b.monat, tag: b.tag, ieMonat: b.ieMonat, ieTag: b.ieTag, laufend: 0, stunde: [] });
+      if (!/^[0-9a-f]{16}$/.test(key) || !b || !ok(b.creditsMonat) || !ok(b.creditsTag) || !ok(b.kostenMonat)
+        || typeof b.monat !== "string" || typeof b.tag !== "string") continue;
+      /* Warnungen sind nicht persistent: nach einem Neustart kann eine schon erreichte Stufe einmal erneut gemeldet werden. */
+      const s = { ...Limits._neu(b.monat, b.tag), creditsMonat: b.creditsMonat, creditsTag: b.creditsTag, kostenMonat: b.kostenMonat };
+      this.betrieb.set(key, s);
     }
     const g = stand && stand.gesamt;
-    if (g && typeof g.tag === "string" && ok(g.ie)) this.gesamt = { tag: g.tag, ie: g.ie };
+    if (g && typeof g.tag === "string" && ok(g.credits)) this.gesamt = { tag: g.tag, credits: g.credits };
   }
 
-  /** Für Alarme (alarme.mjs): Kontingent und Tagesbudgets als Zahlen. */
-  konfig() { return { kontingentIE: this.k.betriebKontingentIE, tagesIE: this.k.gesamtTagesIE, hartTagesIE: this.k.gesamtHartTagesIE }; }
+  /** Für Alarme (alarme.mjs): Plattform-Tagesbudgets. */
+  konfig() { return { tagesCredits: this.k.gesamtTagesCredits, hartTagesCredits: this.k.gesamtHartTagesCredits }; }
+
+  /** Stand des Betriebs für den aktuellen Monat (ohne Zähler zu verändern). */
+  _lesen(betrieb) {
+    const t = this.k.jetzt();
+    const iso = Number.isFinite(t) ? new Date(t).toISOString() : "";
+    const monat = iso.slice(0, 7);
+    const tag = iso.slice(0, 10);
+    const s = this.betrieb.get(betriebSchluessel(betrieb));
+    const aktuell = s && s.monat === monat;
+    return { s, monat, creditsMonat: aktuell ? s.creditsMonat : 0, kostenMonat: aktuell ? s.kostenMonat : 0,
+      creditsTag: s && s.tag === tag ? s.creditsTag : 0, laufend: s ? s.laufend : 0 };
+  }
 
   /** Nur Summen je Betrieb, nie je Person (B5). */
   stand(betrieb) {
-    const s = this.betrieb.get(h("b", betrieb));
-    return s ? { ieMonat: s.ieMonat, ieTag: s.ieTag, laufend: s.laufend, anteilMonat: s.ieMonat / this.k.betriebKontingentIE }
-      : { ieMonat: 0, ieTag: 0, laufend: 0, anteilMonat: 0 };
+    const tarif = this._tarif(betrieb);
+    const l = this._lesen(betrieb);
+    const gesamt = tarif ? tarif.credits : 0;
+    const budget = tarif ? tarif.budgetMikroEuro : 0;
+    const anteilCredits = gesamt ? l.creditsMonat / gesamt : (l.creditsMonat ? 1 : 0);
+    const anteilBudget = budget ? l.kostenMonat / budget : (l.kostenMonat ? 1 : 0);
+    return {
+      credits: { verbraucht: l.creditsMonat, gesamt, rest: Math.max(0, gesamt - l.creditsMonat), anteil: anteilCredits },
+      budget: { verbrauchtMikroEuro: l.kostenMonat, gesamtMikroEuro: budget, restMikroEuro: Math.max(0, budget - l.kostenMonat), anteil: anteilBudget },
+      warnstufe: warnstufe(Math.max(anteilCredits, anteilBudget)),
+      creditsTag: l.creditsTag,
+      laufend: l.laufend,
+    };
   }
 
-  gesamtStand() { return { ieTag: this.gesamt.ie }; }
+  /** Vorabanzeige (I-3) aus dem Stand des Betriebs; bucht nichts. */
+  vorab(betrieb, credits, kostenMaxMikroEuro = 0) {
+    let tarif = null;
+    try { tarif = tarifGueltig(this.k.tarifFuer(betrieb)); } catch { tarif = null; }
+    const l = this._lesen(betrieb);
+    return vorabanzeige({ tarif, verbrauchtCredits: l.creditsMonat, verbrauchtMikroEuro: l.kostenMonat, credits, kostenMaxMikroEuro });
+  }
+
+  /**
+   * B12: neu erreichte Warnstufen dieses Monats (je Stufe einmal). Nach dem Melden gelten sie als gemeldet.
+   * @returns {number[]}
+   */
+  warnungen(betrieb) {
+    const l = this._lesen(betrieb);
+    if (!l.s) return [];
+    const st = this.stand(betrieb);
+    if (l.s.gewarntMonat !== l.monat) { l.s.gewarntMonat = l.monat; l.s.gewarnt = 0; }
+    const neu = WARNSTUFEN.filter((w) => w > l.s.gewarnt && w <= st.warnstufe);
+    if (neu.length) l.s.gewarnt = neu[neu.length - 1];
+    return neu;
+  }
+
+  gesamtStand() { return { creditsTag: this.gesamt.credits }; }
 }

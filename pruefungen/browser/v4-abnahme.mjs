@@ -902,7 +902,7 @@ window.__bereit = true;
     const { Limits } = await import(pathToFileURL(path.join(WT, "server/lib/intelligence/gateway/limits.mjs")).href);
     const { erzeugeAudit } = await import(pathToFileURL(path.join(WT, "server/lib/intelligence/gateway/audit.mjs")).href);
     const antwort = (modus) => erzeugeGateway({ anbieter: erzeugeAttrappe({ modus }), ladeBestand: () => fix.bestand(), schluesselbund: fix.schluesselbundTest(), registry: fix.registryTest(), versionen: fix.VERSIONEN,
-      limits: new Limits({ betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000 }), audit: erzeugeAudit({ senke: () => {} }),
+      limits: new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 }), audit: erzeugeAudit({ senke: () => {} }),
       schalter: { prozess: () => "an", laufzeit: () => "an" }, betriebAktiv: () => true, funktionenFreigegeben: ["F2"], faktenquelle: fix.vollQuelle,
       zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0 }, schlafen: () => Promise.resolve() }).ausfuehren(fix.S.leitung, { funktion: "F2", eingabe: { zeitraum: fix.ZR } });
     const ok = await antwort("ok"), rueck = await antwort("fehler"), inj = await antwort("injektion");

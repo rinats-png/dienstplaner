@@ -240,7 +240,7 @@ describe("Im Gateway: Treffer statt Anbieteraufruf", () => {
     const uhr = { t: T0 };
     const sp = erzeugeErgebnisSpeicher({ schluesselbund: schluesselbundTest(), store, jetzt: () => uhr.t, ...(o.zufallId ? { zufallId: o.zufallId } : {}) });
     const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-    const limits = new Limits({ jetzt: () => uhr.t, betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000 });
+    const limits = new Limits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
     const ereignisse = [];
     const gw = erzeugeGateway({ anbieter, ladeBestand: o.ladeBestand || (() => bestand()), schluesselbund: schluesselbundTest({ alias: o.schluessel || SCHLUESSEL }), registry: registryTest(), versionen: o.versionen || VERSIONEN, limits,
       audit: erzeugeAudit({ senke: (e) => ereignisse.push(e) }), schalter: { prozess: () => "an", laufzeit: () => "an" }, betriebAktiv: () => true,
@@ -258,7 +258,7 @@ describe("Im Gateway: Treffer statt Anbieteraufruf", () => {
     expect(a.status).toBe("fertig"); expect(b.status).toBe("fertig");
     expect(t.anbieter.aufrufe.length).toBe(1);
     expect(b.ergebnis).toEqual(a.ergebnis);
-    expect(t.limits.stand("raum-a|0").ieMonat).toBe(1);       // nur der erste Vorgang kostete
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(1);       // nur der erste Vorgang kostete
     expect(a.ctxId).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
     expect(b.ctxId).not.toBe(a.ctxId);
     expect(t.ereignisse.find((e) => e.art === "ki.ende" && e.treffer === true)).toBeTruthy();
@@ -386,7 +386,7 @@ describe("Im Gateway: Treffer statt Anbieteraufruf", () => {
   it("Speicher ohne Versionsangaben → Gateway lässt sich nicht bauen", () => {
     const store = speicherStore();
     expect(() => erzeugeGateway({ anbieter: erzeugeAttrappe(), ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN,
-      limits: new Limits({ betriebKontingentIE: 1, gesamtTagesIE: 1, gesamtHartTagesIE: 1 }), audit: erzeugeAudit({}), ergebnisSpeicher: erzeugeErgebnisSpeicher({ schluesselbund: schluesselbundTest(), store }) })).toThrow();
+      limits: new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1, gesamtHartTagesCredits: 1 }), audit: erzeugeAudit({}), ergebnisSpeicher: erzeugeErgebnisSpeicher({ schluesselbund: schluesselbundTest(), store }) })).toThrow();
   });
   it("paketHash ist deterministisch und reihenfolgeunabhängig", () => {
     expect(paketHash({ a: 1, b: [1, { c: 2, d: 3 }] })).toBe(paketHash({ b: [1, { d: 3, c: 2 }], a: 1 }));

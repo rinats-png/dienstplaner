@@ -33,6 +33,9 @@ import { VERSIONEN, ZR, bestand, S, vollQuelle, schluesselbundTest, registryTest
 
 const AN = { prozess: () => "an", laufzeit: () => "an" };
 const anfrage = (funktion = "F2") => ({ funktion, eingabe: { zeitraum: ZR } });
+/* Nachtrag Stufe 1 (Credits): Eskalation nur bis zur ausdrücklichen Freigabe (C3); F3 startet bei Stufe 2 (8 Credits)
+   und braucht deshalb schon für den Start eine Freigabe (Bestätigung ab 8 Credits). */
+const freigegeben = (funktion = "F2", credits = 40) => ({ ...anfrage(funktion), creditsFreigabe: credits });
 const fehlerVon = (f) => { try { f(); return null; } catch (e) { return e; } };
 const hex = () => randomBytes(32).toString("hex");
 const ROH = "ROHINHALT Anna Weberknecht 99999 boese.example";
@@ -41,7 +44,7 @@ let nr = 0;
 function bauen(o = {}) {
   const ereignisse = [];
   const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-  const limits = new Limits({ betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000 });
+  const limits = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
   const opts = {
     anbieter, ladeBestand: () => bestand(), versionen: VERSIONEN, limits, audit: erzeugeAudit({ senke: (e) => ereignisse.push(e) }),
     schalter: AN, betriebAktiv: () => true, funktionenFreigegeben: ["F1", "F2", "F3"], faktenquelle: vollQuelle,
@@ -71,12 +74,12 @@ describe("A — Registry ist Pflicht; Modellkennung und Ausgabegrenze gehen an d
   });
   it("Modellkennung je Stufe kommt aus registry.modellFuer(stufe) (Eskalation 1→2→3 bei Prüferfehler)", async () => {
     const t = bauen({ modus: "falsche_zahl" });
-    await t.gw.ausfuehren(S.leitung, anfrage("F2"));
+    await t.gw.ausfuehren(S.leitung, freigegeben("F2"));
     expect(t.anbieter.aufrufe.map((e) => [e.stufe, e.modellKennung])).toEqual([[1, "platzhalter-stufe-1"], [2, "platzhalter-stufe-2"], [3, "platzhalter-stufe-3"]]);
   });
   it("andere Registry → andere Kennungen; F3 startet bei Stufe 2 mit deren Kennung; Registry deckelt die Kette", async () => {
     const t = bauen({ modus: "falsche_zahl", extra: { registry: registryTest({ 1: "platzhalter-a", 2: "platzhalter-b" }) } });
-    await t.gw.ausfuehren(S.leitung, anfrage("F3"));
+    await t.gw.ausfuehren(S.leitung, freigegeben("F3"));
     expect(t.anbieter.aufrufe.map((e) => [e.stufe, e.modellKennung])).toEqual([[2, "platzhalter-b"]]);
   });
   it("Ausgabegrenze: Vorgabe 8000, sonst aus der Konfiguration (ausgabeTokenMax) als maxAusgabeTokens an den Adapter", async () => {
@@ -331,7 +334,7 @@ describe("D — jede Fehlerklasse des Adapters → fester Rückfall, nie Rohinha
     it(`Klasse ${k} (Attrappe) → Rückfall ${code}, nur Stufe 1, kein Rohinhalt in Antwort oder Protokoll`, async () => {
       for (const funktion of ["F2", "F3"]) {
         const t = bauen({ modus: "skript", skript: () => { throw new ANB.AnbieterFehler(k, ROH); } });
-        const r = await t.gw.ausfuehren(S.leitung, anfrage(funktion));
+        const r = await t.gw.ausfuehren(S.leitung, freigegeben(funktion));
         expect(r, `${k}/${funktion}`).toMatchObject({ status: "rueckfall", rueckfall: { code } });
         expect(r.ergebnis).toBeUndefined();
         const start = funktion === "F3" ? 2 : 1;

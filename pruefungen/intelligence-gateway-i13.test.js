@@ -41,7 +41,7 @@ let nr = 0;
 function bauen(o = {}) {
   const ereignisse = [];
   const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-  const limits = new Limits({ betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000 });
+  const limits = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
   const extra = {};
   if ("namenspolitik" in o) extra.namenspolitik = o.namenspolitik;
   extra.registry = "registry" in o ? o.registry : registryTest();   // WP-I18: Registry Pflicht
@@ -60,7 +60,7 @@ describe("Bedingung 5: F7A bleibt gesperrt — auch ohne Fremdtext und auch, wen
     const t = bauen({ namenspolitik: POLITIK, freigegeben: ["F7A"] });
     expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F7A")))).toBe("KI_FUNKTION");
     expect(t.anbieter.aufrufe.length).toBe(0);
-    expect(t.limits.stand("raum-a|0").ieMonat).toBe(0);
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
   });
   it("Kontrolle: F7A mit Fremdtext bleibt KI_FUNKTION", async () => {
     const t = bauen({ namenspolitik: POLITIK });
@@ -74,7 +74,7 @@ describe("Bedingung 6: Namenspolitik vor Freitext-Funktionen", () => {
     const t = bauen();
     expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F5", { fremdtext: ["Entwurf einer kurzen Nachricht bitte"] })))).toBe("KI_FUNKTION");
     expect(t.anbieter.aufrufe.length).toBe(0);
-    expect(t.limits.stand("raum-a|0").ieMonat).toBe(0);
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
     expect(t.ereignisse.some((e) => e.art === "ki.abgelehnt" && e.grund === "namenspolitik")).toBe(true);
   });
   it("ohne Namenspolitik: jede Freitext-Funktion (F5, F6, F9, F16) wird vor dem Anbieter verweigert", async () => {
@@ -239,7 +239,8 @@ describe("Bedingung 2: getrennte Schlüssel (Alias, MAC der Karte) mit Rotation"
 describe("Kette gegen die Attrappe (deterministisch; Bedingungen 3 und 4)", () => {
   const lauf = async (o) => {
     const t = bauen({ namenspolitik: POLITIK, ...o });
-    const r = await t.gw.ausfuehren(S.leitung, anfrage("F2"));
+    /* Nachtrag Stufe 1 (Credits): Eskalation nur bis zur ausdrücklichen Credit-Freigabe (C3); die Kette gibt 40 frei. */
+    const r = await t.gw.ausfuehren(S.leitung, { ...anfrage("F2"), creditsFreigabe: 40 });
     return { r, stufen: t.anbieter.aufrufe.map((e) => e.stufe), t };
   };
   it("ok → fertig, gekennzeichnet als Entwurf, nicht veröffentlicht; gleicher Auftragskontext → gleiche Antwort", async () => {

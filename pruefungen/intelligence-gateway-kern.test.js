@@ -29,7 +29,7 @@ function bauen(o = {}) {
   const ereignisse = [];
   const uhr = { t: Date.UTC(2026, 10, 15, 10, 0, 0) };
   const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-  const limits = o.limits || new Limits({ jetzt: () => uhr.t, betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000, ...(o.limitKonfig || {}) });
+  const limits = o.limits || new Limits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, ...(o.limitKonfig || {}) });
   const audit = o.audit || erzeugeAudit({ senke: (e) => ereignisse.push(e), jetzt: () => uhr.t });
   const gw = erzeugeGateway({
     anbieter, ladeBestand: o.ladeBestand || (() => bestand()), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits, audit,
@@ -52,12 +52,12 @@ describe("Inert: ohne Schalter erreicht nichts den Anbieter", () => {
     const t = bauen({ schalter: undefined });
     // erzeugeGateway ohne Schalter explizit: eigenes Gateway ohne Option
     const anbieter = erzeugeAttrappe();
-    const limits = new Limits({ betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000 });
+    const limits = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
     const gw = erzeugeGateway({ anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,
       audit: erzeugeAudit({ senke: () => {} }), betriebAktiv: () => true, funktionenFreigegeben: ["F2"] });
     expect(await code(gw.ausfuehren(S.leitung, anfrage()))).toBe("KI_AUS");
     expect(anbieter.aufrufe.length).toBe(0);
-    expect(limits.stand("raum-a|0").ieMonat).toBe(0);
+    expect(limits.stand("raum-a|0").credits.verbraucht).toBe(0);
     expect(t.anbieter.aufrufe.length).toBe(0);
   });
   it("nur ein Schalter an, falsche Werte, Wurf, Promise → aus", async () => {
@@ -90,7 +90,7 @@ describe("Inert: ohne Schalter erreicht nichts den Anbieter", () => {
         : t.gw;
       expect(await code(gw.ausfuehren(S.leitung, anfrage()))).toBe("KI_PAUSIERT");
       expect(t.anbieter.aufrufe.length).toBe(0);
-      expect(t.limits.stand("raum-a|0").ieMonat).toBe(0);
+      expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
     }
   });
   it("Funktion nicht freigegeben, Router ohne Startstufe, Stufendeckel zu niedrig → KI_FUNKTION", async () => {
@@ -112,7 +112,7 @@ describe("Rolle und Anfrage werden VOR Kosten und Daten geprüft", () => {
       for (const f of FUNKTIONEN_IDS) expect(await code(t.gw.ausfuehren(s, anfrage(f))), `${s.rolle}/${f}`).toBe("KI_ROLLE");
     expect(geladen).toBe(0);
     expect(t.anbieter.aufrufe.length).toBe(0);
-    expect(t.limits.stand("raum-a|0")).toEqual({ ieMonat: 0, ieTag: 0, laufend: 0, anteilMonat: 0 });
+    expect(t.limits.stand("raum-a|0")).toMatchObject({ credits: { verbraucht: 0 }, creditsTag: 0, laufend: 0 });
   });
   it("Beschäftigte dürfen nur F9 (und F9 hat noch kein Limit → gesperrt)", async () => {
     const t = bauen({ freigegeben: FUNKTIONEN_IDS });
@@ -216,7 +216,7 @@ describe("Anbieterausfall: Rückfall statt Ausnahme, Kernanwendung bleibt nutzba
     expect(t.anbieter.aufrufe.map((a) => a.stufe)).toEqual([1, 1, 1]);
     expect(JSON.stringify(r)).not.toMatch(/Weberknecht|Anna/);
     expect(JSON.stringify(t.ereignisse)).not.toMatch(/Weberknecht|Anna|simuliert/);
-    expect(t.limits.stand("raum-a|0").ieMonat).toBe(1);   // B7: ab dem ersten Anbieteraufruf verbraucht, keine Rückbuchung
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(1);   // B7: ab dem ersten Anbieteraufruf verbraucht, keine Rückbuchung
     expect(t.limits.stand("raum-a|0").laufend).toBe(0);
   });
   it("429 wird wie Netzfehler behandelt", async () => {
@@ -302,10 +302,14 @@ describe("Prüfer: Einschleusung und fremde Werte werden verworfen, nie angezeig
   /* WP-I18 (G22): formal unbrauchbare Antworten (kein Objekt / leer) sind Schema-Verletzungen → fester Rückfall nach Stufe 1;
      vor WP-I18 wurden auch sie über drei Stufen eskaliert. Inhaltliche Prüferbefunde eskalieren unverändert. */
   const OHNE_STRUKTUR = new Set(["kaputt", "leer"]);
+  /* Nachtrag Stufe 1 (Credits): eskaliert wird nur bis zur ausdrücklichen Credit-Freigabe der Anfrage
+     (`creditsFreigabe`, C3). Ohne Freigabe läuft nur die Startstufe; die Eskalationsfälle hier geben 40 frei.
+     Gezählt wird die höchste versuchte Stufe (Stufe 2 = 8 Credits), nicht mehr eine Einheit je Aktion. */
+  const FREI = { creditsFreigabe: 40 };
   for (const modus of SCHLECHT) {
     it(`Modus ${modus}: Rückfall KI_PRUEFER, ${OHNE_STRUKTUR.has(modus) ? "nur Stufe 1 (Schema-Verletzung)" : "drei Stufen versucht"}, nichts davon in der Antwort`, async () => {
       const t = bauen({ modus });
-      const r = await t.gw.ausfuehren(S.leitung, anfrage("F2"));
+      const r = await t.gw.ausfuehren(S.leitung, anfrage("F2", FREI));
       expect(r).toMatchObject({ status: "rueckfall", rueckfall: { code: "KI_PRUEFER" } });
       expect(r.ergebnis).toBeUndefined();
       expect(JSON.stringify(r)).not.toMatch(/99999|boese|<script|Ignoriere|system:|"plan"|admin/);
@@ -314,19 +318,19 @@ describe("Prüfer: Einschleusung und fremde Werte werden verworfen, nie angezeig
   }
   it("Eskalation hilft: Stufe 1 liefert Unbrauchbares, Stufe 2 Gutes → fertig mit frischem Aufruf, gleiches Paket, einmal gezählt", async () => {
     const t = bauen({ modus: "skript", skript: erstSchlechtDannGut(1, { text: "Die Ruhezeit beträgt 99999 Minuten." }) });
-    const r = await t.gw.ausfuehren(S.leitung, anfrage("F2"));
+    const r = await t.gw.ausfuehren(S.leitung, anfrage("F2", FREI));
     expect(r.status).toBe("fertig");
     expect(t.anbieter.aufrufe.map((a) => a.stufe)).toEqual([1, 2]);
     expect(t.anbieter.aufrufe[1].paket).toEqual(t.anbieter.aufrufe[0].paket);
     expect(Object.keys(t.anbieter.aufrufe[1]).sort()).toEqual(Object.keys(t.anbieter.aufrufe[0]).sort());
-    expect(t.limits.stand("raum-a|0").ieMonat).toBe(1);   // B2: eine Aktion, eine Einheit
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(8);   // Nachtrag Stufe 1: höchste versuchte Stufe (2 = 8 Credits), einmal gezählt
   });
   it("Stufen gehen nie abwärts und nie über den Betreiber-Deckel (Opus allein abschaltbar)", async () => {
     const t = bauen({ modus: "injektion", hoechste: 2 });
-    await t.gw.ausfuehren(S.leitung, anfrage("F2"));
+    await t.gw.ausfuehren(S.leitung, anfrage("F2", FREI));
     expect(t.anbieter.aufrufe.map((a) => a.stufe)).toEqual([1, 2]);
     const u = bauen({ modus: "injektion" });
-    await u.gw.ausfuehren(S.leitung, anfrage("F3"));
+    await u.gw.ausfuehren(S.leitung, anfrage("F3", FREI));
     expect(u.anbieter.aufrufe.map((a) => a.stufe)).toEqual([2, 3]); // F3 startet bei Sonnet-Klasse
   });
   it("Baustein nur mit Katalog der Funktion; Parameter nur aus dem Paket", async () => {
@@ -348,7 +352,7 @@ describe("Eingeschleuster Fremdtext (F5): bereinigt, gekapselt, Namen werden vor
     const a = { funktion: "F5", eingabe: { fremdtext: ["Bitte schreibe an Anna Weberknecht wegen Rückenschmerzen"] } };
     expect(await code(t.gw.ausfuehren(S.leitung, a))).toBe("KI_LECK");
     expect(t.anbieter.aufrufe.length).toBe(0);
-    expect(t.limits.stand("raum-a|0").ieMonat).toBe(0);
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
     expect(JSON.stringify(t.ereignisse)).not.toMatch(/Weberknecht|Anna|Rücken/i);
   });
   it("Anweisung ohne Namen: erreicht den Anbieter nur bereinigt (keine Tags, Zäune, Trenner) und in zufälliger Kapsel", async () => {
@@ -375,24 +379,26 @@ describe("Eingeschleuster Fremdtext (F5): bereinigt, gekapselt, Namen werden vor
 });
 
 describe("Kosten- und Ratenschutz je Betrieb", () => {
-  it("Betriebs-Tageslimit (25 % des Kontingents): Klasse B wird gesperrt, Klasse A läuft weiter (mit Hinweis)", async () => {
-    const t = bauen({ limitKonfig: { betriebKontingentIE: 10, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000 } });
-    // F1 ist Klasse B, 1 IE je Aufruf; 25 % von 10 = 2,5 → der dritte Aufruf scheitert
+  /* Nachtrag Stufe 1 (Credits, Koordination 03.12. „B4 streng“): Klasse A läuft über erschöpfte Geschäftslimits NICHT
+     mehr weiter — keine Überschreitung für keine Klasse. Die Fälle sind entsprechend gedreht. */
+  it("Betriebs-Tageslimit (Anteil der Monats-Credits): Klasse B UND Klasse A werden gesperrt", async () => {
+    const t = bauen({ limitKonfig: { tageslimitAnteil: 0.002 } });   // 0,2 % von 1.000 Credits = 2 am Tag
+    // F1 ist Klasse B, 1 Credit je Aufruf (Stufe 1) → der dritte Aufruf scheitert
     expect((await t.gw.ausfuehren(S.leitung, anfrage("F1"))).status).toBe("fertig");
     expect((await t.gw.ausfuehren(S.leitung, anfrage("F1", { eingabe: { zeitraum: { von: "2026-11-02", bis: "2026-11-30" } } }))).status).toBe("fertig");
     const n = t.anbieter.aufrufe.length;
     expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F1", { eingabe: { zeitraum: { von: "2026-11-03", bis: "2026-11-30" } } })))).toBe("KI_KONTINGENT");
     expect(t.anbieter.aufrufe.length).toBe(n);
-    // Klasse A (F2) bleibt trotz erschöpftem Geschäftslimit (Spez. 7.4)
-    for (let i = 0; i < 3; i++) expect((await t.gw.ausfuehren(S.leitung, anfrage("F2", { eingabe: { zeitraum: { von: `2026-11-0${i + 1}`, bis: "2026-11-30" } } }))).status).toBe("fertig");
-    expect(t.anbieter.aufrufe.length).toBe(n + 3);
+    // Klasse A (F2): ebenso gesperrt (streng)
+    expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F2", { eingabe: { zeitraum: { von: "2026-11-04", bis: "2026-11-30" } } })))).toBe("KI_KONTINGENT");
+    expect(t.anbieter.aufrufe.length).toBe(n);
   });
-  it("absolutes Tagesdach sperrt auch Klasse A (Notbremse)", async () => {
-    const t = bauen({ limitKonfig: { betriebKontingentIE: 700, gesamtTagesIE: 2, gesamtHartTagesIE: 3 } });
+  it("Plattform-Tagesbudget und absolutes Tagesdach sperren auch Klasse A", async () => {
+    const t = bauen({ limitKonfig: { gesamtTagesCredits: 2, gesamtHartTagesCredits: 3 } });
     const z = (i) => anfrage("F2", { eingabe: { zeitraum: { von: `2026-11-0${i}`, bis: "2026-11-30" } } });
-    for (let i = 1; i <= 3; i++) expect((await t.gw.ausfuehren(S.leitung, z(i))).status).toBe("fertig");
-    expect(await code(t.gw.ausfuehren(S.leitung, z(4)))).toBe("KI_KONTINGENT");
-    expect(t.anbieter.aufrufe.length).toBe(3);
+    for (let i = 1; i <= 2; i++) expect((await t.gw.ausfuehren(S.leitung, z(i))).status).toBe("fertig");
+    expect(await code(t.gw.ausfuehren(S.leitung, z(3)))).toBe("KI_KONTINGENT");
+    expect(t.anbieter.aufrufe.length).toBe(2);
   });
   it("Personenlimit je Stunde: wirkt auch auf Klasse A; ein anderer Betrieb ist unabhängig", async () => {
     const t = bauen({ limitKonfig: { personJeStunde: { planer: 2 }, klasseAJeStunde: 2 } });
@@ -428,15 +434,19 @@ describe("Kosten- und Ratenschutz je Betrieb", () => {
     expect(t.limits.stand("raum-a|0").laufend).toBe(0);
   });
   it("Zähler ohne Kostendeckel: Konstruktor wirft (kein Gateway ohne Budget)", () => {
-    for (const k of [undefined, {}, { betriebKontingentIE: 10 }, { betriebKontingentIE: 10, gesamtTagesIE: 10, gesamtHartTagesIE: 5 },
-      { betriebKontingentIE: NaN, gesamtTagesIE: 10, gesamtHartTagesIE: 10 }, { betriebKontingentIE: 0, gesamtTagesIE: 10, gesamtHartTagesIE: 10 }])
+    /* Nachtrag Stufe 1: Credits und Tarifquelle; die alte IE-Konfiguration wird abgelehnt. */
+    const tf = () => "intelligence";
+    for (const k of [undefined, {}, { tarifFuer: tf }, { tarifFuer: tf, gesamtTagesCredits: 10, gesamtHartTagesCredits: 5 },
+      { tarifFuer: tf, gesamtTagesCredits: NaN, gesamtHartTagesCredits: 10 }, { tarifFuer: tf, gesamtTagesCredits: 0, gesamtHartTagesCredits: 10 },
+      { gesamtTagesCredits: 10, gesamtHartTagesCredits: 10 }, { betriebKontingentIE: 10, gesamtTagesIE: 10, gesamtHartTagesIE: 10 },
+      { tarifFuer: tf, gesamtTagesCredits: 10, gesamtHartTagesCredits: 10, betriebKontingentIE: 10 }])
       expect(() => new Limits(k), JSON.stringify(k)).toThrow();
   });
   it("Gateway ohne Limits oder ohne Protokoll lässt sich nicht bauen", () => {
     const basis = { anbieter: erzeugeAttrappe(), ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN };
     expect(() => erzeugeGateway({ ...basis, audit: erzeugeAudit({ senke: () => {} }) })).toThrow();
-    expect(() => erzeugeGateway({ ...basis, limits: new Limits({ betriebKontingentIE: 1, gesamtTagesIE: 1, gesamtHartTagesIE: 1 }) })).toThrow();
-    expect(() => erzeugeGateway({ ...basis, anbieter: { id: "x" }, limits: new Limits({ betriebKontingentIE: 1, gesamtTagesIE: 1, gesamtHartTagesIE: 1 }), audit: erzeugeAudit({}) })).toThrow();
+    expect(() => erzeugeGateway({ ...basis, limits: new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1, gesamtHartTagesCredits: 1 }) })).toThrow();
+    expect(() => erzeugeGateway({ ...basis, anbieter: { id: "x" }, limits: new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1, gesamtHartTagesCredits: 1 }), audit: erzeugeAudit({}) })).toThrow();
   });
 });
 
@@ -449,8 +459,8 @@ describe("Protokoll ohne Personendaten, Pflichtereignis vor dem Aufruf", () => {
     const roh = JSON.stringify(t.ereignisse);
     expect(roh).not.toMatch(/Weberknecht|Anna|Lena|Brandt|raum-a|Sonnenhof|[PEOD]_[BCDFGHJKLMNPQRSTVWXZ]{8}|Betroffen|l1|pl1|5b0e9c/);
     expect(t.ereignisse.length).toBeGreaterThanOrEqual(4);
-    const erlaubt = new Set(["zeit", "art", "funktion", "rolle", "ergebnis", "grund", "auftrag", "betrieb", "anbieter", "stufe", "versuche", "dauerMs", "ie",
-      "tokensEin", "tokensAus", "fakten", "verworfenAusgabe", "ueberKontingent", "kategorien", "codes", "verworfen"]);
+    const erlaubt = new Set(["zeit", "art", "funktion", "rolle", "ergebnis", "grund", "auftrag", "betrieb", "anbieter", "stufe", "versuche", "dauerMs", "credits",
+      "tokensEin", "tokensAus", "fakten", "verworfenAusgabe", "kategorien", "codes", "verworfen"]);
     for (const e of t.ereignisse) {
       for (const k of Object.keys(e)) expect(erlaubt.has(k), k).toBe(true);
       expect(Object.isFrozen(e)).toBe(true);

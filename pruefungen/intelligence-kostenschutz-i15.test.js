@@ -2,6 +2,10 @@
    WP-I15 — Lücken im Kostenschutz: Stundenobergrenze je Betrieb, Ausgabegrenze,
    Zeitkonfiguration (fail closed), degradierter Modus bei Limit-Überschreitung.
    Alles gegen die Attrappe; keine Kosten, kein Anbieter.
+
+   Nachtrag Stufe 1 (Credits, Koordination 03.12. „B4 streng“): `betriebJeStundeIE` heißt `betriebJeStundeCredits`;
+   die Kosten einer Anfrage stehen als Credits im Aufruf (nicht mehr aus der Größenklasse). Klasse A wird durch
+   Geschäftslimits jetzt ebenfalls gesperrt — keine Überschreitung für keine Klasse; frei bleibt nur 0 Credits / 0 €.
    ========================================================================== */
 
 import { describe, it, expect } from "vitest";
@@ -16,58 +20,62 @@ const T0 = Date.UTC(2026, 10, 15, 10, 0, 0);
 const STD = 3600_000;
 const neu = (o = {}) => {
   const uhr = { t: T0 };
-  const l = new Limits({ jetzt: () => uhr.t, betriebKontingentIE: 1000, gesamtTagesIE: 5000, gesamtHartTagesIE: 9000, parallelJeBetrieb: 1000,
-    personJeStunde: { planer: 1000 }, personJeTag: { planer: 1000 }, ...o });
+  const l = new Limits({ jetzt: () => uhr.t, tarifFuer: () => "max", tageslimitAnteil: 1, gesamtTagesCredits: 50000, gesamtHartTagesCredits: 90000, parallelJeBetrieb: 1000,
+    personJeStunde: { planer: 1000 }, personJeTag: { planer: 1000 }, klasseAJeStunde: 1000, ...o });
   return { l, uhr };
 };
 let n = 0;
-const R = (o = {}) => ({ betrieb: "b1", person: "p1", rolle: "planer", klasse: "B", tokens: 30000, fingerprint: `f${++n}`, ...o });   // mittel = 3 IE
+const R = (o = {}) => ({ betrieb: "b1", person: "p1", rolle: "planer", klasse: "B", tokens: 30000, fingerprint: `f${++n}`, credits: 3, ...o });
 
-describe("Stundenobergrenze je Betrieb (Klasse A bleibt)", () => {
+describe("Stundenobergrenze je Betrieb (streng, alle Klassen)", () => {
   it("ohne Angabe: keine Stundenbegrenzung (bisheriges Verhalten)", () => {
     const { l } = neu();
     for (let i = 0; i < 20; i++) expect(l.reservieren(R()).ok).toBe(true);
   });
-  it("Obergrenze 7 IE/h: zwei Aufrufe à 3 IE gehen, der dritte nicht; nach einer Stunde wieder", () => {
-    const { l, uhr } = neu({ betriebJeStundeIE: 7 });
+  it("Obergrenze 7 Credits/h: zwei Aufrufe à 3 Credits gehen, der dritte nicht; nach einer Stunde wieder", () => {
+    const { l, uhr } = neu({ betriebJeStundeCredits: 7 });
     expect(l.reservieren(R()).ok).toBe(true);
     expect(l.reservieren(R()).ok).toBe(true);
     expect(l.reservieren(R())).toMatchObject({ ok: false, code: "KI_KONTINGENT", grund: "betrieb_stunde" });
-    expect(l.stand("b1").ieMonat).toBe(6);
+    expect(l.stand("b1").credits.verbraucht).toBe(6);
     uhr.t += STD + 1;
     expect(l.reservieren(R()).ok).toBe(true);
   });
   it("ein anderer Betrieb ist nicht betroffen", () => {
-    const { l } = neu({ betriebJeStundeIE: 3 });
+    const { l } = neu({ betriebJeStundeCredits: 3 });
     expect(l.reservieren(R()).ok).toBe(true);
     expect(l.reservieren(R()).ok).toBe(false);
     expect(l.reservieren(R({ betrieb: "b2" })).ok).toBe(true);
   });
-  it("Klasse A wird dadurch nie gesperrt (B4)", () => {
-    const { l } = neu({ betriebJeStundeIE: 3 });
+  /* Nachtrag Stufe 1: früher „Klasse A wird dadurch nie gesperrt“ — jetzt streng (B4). Frei bleibt nur 0/0. */
+  it("Klasse A wird ebenso gesperrt (B4 streng); eine lokale Funktion (0 Credits, 0 €) bleibt möglich", () => {
+    const { l } = neu({ betriebJeStundeCredits: 3 });
     expect(l.reservieren(R()).ok).toBe(true);
-    expect(l.reservieren(R({ klasse: "A" })).ok).toBe(true);
+    expect(l.reservieren(R({ klasse: "A" }))).toMatchObject({ ok: false, code: "KI_KONTINGENT", grund: "betrieb_stunde" });
+    expect(l.reservieren(R({ klasse: "A", credits: 0 })).ok).toBe(true);
   });
   it("nichts geliefert: die Einheiten gehen auch aus dem Stundenfenster zurück", () => {
-    const { l } = neu({ betriebJeStundeIE: 3 });
+    const { l } = neu({ betriebJeStundeCredits: 3 });
     const r = l.reservieren(R());
     l.abschliessen(r.beleg, { verbraucht: false });
     expect(l.reservieren(R()).ok).toBe(true);
   });
-  it("erweitern zählt die angehobene Größe im Stundenfenster mit", () => {
-    const { l } = neu({ betriebJeStundeIE: 5 });
-    const r = l.reservieren(R({ tokens: 0 }));          // klein = 1 IE
-    expect(l.erweitern(r.beleg, 70000)).toMatchObject({ ok: false, code: "KI_KONTINGENT" });   // groß = 7 > 5
-    expect(l.erweitern(r.beleg, 30000)).toEqual({ ok: true });                                  // mittel = 3
-    expect(l.reservieren(R({ tokens: 0 })).ok).toBe(true);                                      // 3 + 1 <= 5
-    expect(l.reservieren(R({ tokens: 0 })).ok).toBe(true);                                      // 4 + 1 <= 5
-    expect(l.reservieren(R({ tokens: 0 })).ok).toBe(false);                                     // 5 + 1 > 5
+  /* Nachtrag Stufe 1: der Preis hängt an der Stufe (anheben), nicht mehr an der Größe (erweitern prüft nur die Grenze). */
+  it("anheben zählt die angehobenen Credits im Stundenfenster mit", () => {
+    const { l } = neu({ betriebJeStundeCredits: 5 });
+    const r = l.reservieren(R({ credits: 1 }));
+    expect(l.anheben(r.beleg, { credits: 8 })).toMatchObject({ ok: false, code: "KI_KONTINGENT" });   // 8 > 5
+    expect(l.anheben(r.beleg, { credits: 3 })).toEqual({ ok: true });                                 // 3
+    expect(l.reservieren(R({ credits: 1 })).ok).toBe(true);                                           // 3 + 1 <= 5
+    expect(l.reservieren(R({ credits: 1 })).ok).toBe(true);                                           // 4 + 1 <= 5
+    expect(l.reservieren(R({ credits: 1 })).ok).toBe(false);                                          // 5 + 1 > 5
   });
   it("ungültige Angabe (0, negativ, NaN, Text) → Konstruktor wirft (fail closed)", () => {
-    for (const v of [0, -1, NaN, Infinity, "5", null]) expect(() => neu({ betriebJeStundeIE: v }), String(v)).toThrow();
+    for (const v of [0, -1, NaN, Infinity, "5", null]) expect(() => neu({ betriebJeStundeCredits: v }), String(v)).toThrow();
+    expect(() => neu({ betriebJeStundeIE: 5 })).toThrow();   // alter Schlüssel wird abgelehnt
   });
   it("rückwärtslaufende Uhr sperrt wie bisher", () => {
-    const { l, uhr } = neu({ betriebJeStundeIE: 7 });
+    const { l, uhr } = neu({ betriebJeStundeCredits: 7 });
     expect(l.reservieren(R()).ok).toBe(true);
     uhr.t -= 5000;
     expect(l.reservieren(R()).ok).toBe(false);
@@ -81,7 +89,7 @@ let zaehler = 0;
 function bauen(o = {}) {
   const uhr = { t: T0 };
   const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-  const limits = new Limits({ jetzt: () => uhr.t, betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000, ...(o.limitKonfig || {}) });
+  const limits = new Limits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, ...(o.limitKonfig || {}) });
   const ereignisse = [];
   const gw = erzeugeGateway({
     anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,   // WP-I18: G19/G20/G21 Pflicht
@@ -104,7 +112,7 @@ describe("Ausgabegrenze (Token)", () => {
     expect(r.rueckfall.code).toBe("KI_GROESSE");
     expect(r.ergebnis).toBeUndefined();
     expect(pruefeAntwort(r).ok).toBe(true);
-    expect(t.limits.stand("raum-a|0").ieMonat).toBeGreaterThan(0);   // Anbieter hat geliefert: B7
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBeGreaterThan(0);   // Anbieter hat geliefert: B7
   });
   it("Ausgabe genau an der Grenze besteht", async () => {
     const t = bauen({ modus: "skript", skript: mitAusgabe(1000), gw: { ausgabeTokenMax: 1000 } });
@@ -140,14 +148,14 @@ describe("Ausgabegrenze (Token)", () => {
 /* Review-Befund 3: Das Stundenfenster wächst nie unbegrenzt. */
 const stundenPuffer = (l) => Math.max(0, ...[...l.betrieb.values()].map((b) => b.stunde.length));
 describe("Stundenfenster ist beschränkt", () => {
-  it("ohne betriebJeStundeIE wächst der Puffer nicht", () => {
+  it("ohne betriebJeStundeCredits wächst der Puffer nicht", () => {
     const { l, uhr } = neu();
     for (let i = 0; i < 50; i++) { l.reservieren(R({ person: `p${i}` })); uhr.t += 10; }
     expect(stundenPuffer(l)).toBe(0);
   });
-  it("mit betriebJeStundeIE bleibt der Puffer hart beschränkt (Grenze + kleine Reserve)", () => {
-    const { l, uhr } = neu({ betriebJeStundeIE: 7 });
-    for (let i = 0; i < 500; i++) { l.reservieren(R({ person: `p${i}`, klasse: "A", tokens: 0 })); uhr.t += 10; }   // Klasse A wird nie gesperrt
+  it("mit betriebJeStundeCredits bleibt der Puffer hart beschränkt (Grenze + kleine Reserve)", () => {
+    const { l, uhr } = neu({ betriebJeStundeCredits: 7 });
+    for (let i = 0; i < 500; i++) { l.reservieren(R({ person: `p${i}`, klasse: "A", credits: 1 })); uhr.t += 10; }   // gesperrte Versuche wachsen den Puffer nicht
     expect(stundenPuffer(l)).toBeLessThanOrEqual(7 + 16);
   });
 });
@@ -163,14 +171,14 @@ describe("Zeitkonfiguration (Deadline) fail closed", () => {
 });
 
 describe("Degradierter Modus bei Limit-Überschreitung", () => {
-  const überschritten = { limitKonfig: { betriebKontingentIE: 100, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000 } };
+  const überschritten = { limitKonfig: { tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 } };
   it("ausfuehren wirft weiterhin (bisheriger Vertrag)", async () => {
     const t = bauen({ ...überschritten, limitKonfig: { ...überschritten.limitKonfig, personJeStunde: { leitung: 1 } } });
     await t.gw.ausfuehren(S.leitung, anfrage());
     await expect(t.gw.ausfuehren(S.leitung, anfrage("F1"))).rejects.toMatchObject({ code: "KI_LIMIT" });
   });
   it("ausfuehrenDegradiert: Limit → Rückfall-Antwort statt Ausnahme, schema-gültig, Anbieter nicht erneut gerufen", async () => {
-    const t = bauen({ limitKonfig: { betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000, personJeStunde: { leitung: 1 } } });
+    const t = bauen({ limitKonfig: { tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, personJeStunde: { leitung: 1 } } });
     await t.gw.ausfuehren(S.leitung, anfrage());
     const vorher = t.anbieter.aufrufe.length;
     const r = await t.gw.ausfuehrenDegradiert(S.leitung, anfrage("F1"));
@@ -182,7 +190,7 @@ describe("Degradierter Modus bei Limit-Überschreitung", () => {
     expect(t.anbieter.aufrufe.length).toBe(vorher);
   });
   it("Kontingent erschöpft → Rückfall KI_KONTINGENT", async () => {
-    const t = bauen({ limitKonfig: { betriebKontingentIE: 4, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000 } });   // Tageslimit 1 IE
+    const t = bauen({ limitKonfig: { tageslimitAnteil: 0.001 } });   // Tageslimit 1 Credit (0,1 % von 1.000)
     await t.gw.ausfuehren(S.leitung, anfrage());
     const r = await t.gw.ausfuehrenDegradiert(S.planer, anfrage("F1"));
     expect(r.rueckfall.code).toBe("KI_KONTINGENT");
@@ -199,7 +207,7 @@ describe("Degradierter Modus bei Limit-Überschreitung", () => {
     await expect(t.gw.ausfuehrenDegradiert(S.leitung, { funktion: "gibtEsNicht" })).rejects.toBeTruthy();
   });
   it("kein Personenbezug im Rückfalltext oder im Protokoll", async () => {
-    const t = bauen({ limitKonfig: { betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000, personJeStunde: { leitung: 1 } } });
+    const t = bauen({ limitKonfig: { tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, personJeStunde: { leitung: 1 } } });
     await t.gw.ausfuehren(S.leitung, anfrage());
     const r = await t.gw.ausfuehrenDegradiert(S.leitung, anfrage("F1"));
     expect(JSON.stringify([r, t.ereignisse])).not.toMatch(/Weberknecht|Brandt|Sonnenhof/);

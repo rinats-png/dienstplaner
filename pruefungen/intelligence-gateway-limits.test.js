@@ -1,30 +1,41 @@
 /* ==========================================================================
    INTELLIGENCE-GATEWAY — LIMITS, KONTINGENT, PROTOKOLL, SCHALTER, ROUTER (WP-I15)
 
-   Einheiten gegen Spez. 7.2–7.5: Eingabegrenzen, IE je Größe, Tageslimit 25 %,
-   Pause ab 110 %, Reserve 100–110 % nur für B und C, Klasse A bleibt,
-   Notbremse, Rate je Person, Wiederholungsschutz, Parallelität, Zeitfehler,
-   Rückgabe der Belege. Dazu Weißliste des Protokolls, Notschalter, Router.
+   Einheiten gegen Spez. 7.2–7.5: Eingabegrenzen, Tageslimit 25 %, Notbremse, Rate je Person,
+   Wiederholungsschutz, Parallelität, Zeitfehler, Rückgabe der Belege. Dazu Weißliste des
+   Protokolls, Notschalter, Router.
+
+   Nachtrag Stufe 1 (Credits, Betreiberentscheidung 03.12.2026; Koordination 03.12. „B4 streng“):
+   Die IE (klein 1 / mittel 3 / groß 7) und die Kontingentstufen 100/110/150 % mit Reserve und
+   Klasse-A-Ausnahme gibt es nicht mehr. Gezählt wird in Credits je Tarif (credits.mjs); jedes
+   Geschäftslimit sperrt JEDE Klasse, nur 0 Credits (lokal) bleiben frei. Die Fälle unten sind auf
+   Credits umgestellt; die alten Erwartungen (Reserve für B/C, A über dem Kontingent, Hinweis
+   `ueberKontingent`) sind bewusst ins Gegenteil gedreht. Die eigentlichen Credit-Regeln prüft
+   pruefungen/intelligence-credits.test.js.
    ========================================================================== */
 
 import { describe, it, expect } from "vitest";
-import { Limits, groesseAusTokens, IE_JE_GROESSE, EINGABE_GRENZEN } from "../server/lib/intelligence/gateway/limits.mjs";
+import { Limits, groesseAusTokens, EINGABE_GRENZEN } from "../server/lib/intelligence/gateway/limits.mjs";
+import * as LIMITS from "../server/lib/intelligence/gateway/limits.mjs";
 import { erzeugeAudit, ereignisBereinigen, betriebKennung } from "../server/lib/intelligence/gateway/audit.mjs";
 import { gatewayAn, schalterAn, modusAusUmgebung, SCHALTER_AUS } from "../server/lib/intelligence/gateway/schalter.mjs";
 import { startstufe, stufenKette, STARTSTUFE } from "../server/lib/intelligence/gateway/router.mjs";
 import { FUNKTIONEN_IDS } from "../server/lib/intelligence/schemas.mjs";
 
 const T0 = Date.UTC(2026, 10, 15, 10, 0, 0);
+/** Tarif je Betrieb: „ohne“ hat keinen, b2 ist Plus, alle anderen Intelligence (1.000 Credits, Tag 25 % = 250). */
+const tarifFuer = (b) => (b === "ohne" ? null : b === "b2" ? "plus" : "intelligence");
 const neu = (o = {}) => {
   const uhr = { t: T0 };
-  const l = new Limits({ jetzt: () => uhr.t, betriebKontingentIE: 100, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000, parallelJeBetrieb: 1000, ...o });
+  const l = new Limits({ jetzt: () => uhr.t, tarifFuer, gesamtTagesCredits: 100000, gesamtHartTagesCredits: 200000, parallelJeBetrieb: 1000, ...o });
   return { l, uhr };
 };
-const R = (o = {}) => ({ betrieb: "b1", person: "p1", rolle: "planer", klasse: "B", tokens: 100, fingerprint: "f0", ...o });
+const R = (o = {}) => ({ betrieb: "b1", person: "p1", rolle: "planer", klasse: "B", tokens: 100, fingerprint: "f0", credits: 1, ...o });
 let n = 0;
 const frisch = (o = {}) => R({ fingerprint: `f${++n}`, ...o });
+const VIEL = { personJeStunde: { planer: 1000 }, personJeTag: { planer: 1000 }, klasseAJeStunde: 1000 };
 
-describe("Größen und Einheiten (Spez. 7.2/7.4)", () => {
+describe("Größen (Spez. 7.2) — Sicherheitsgrenze, kein Preis mehr", () => {
   it("Grenzen 20.000 / 60.000 / 150.000 Token; darüber wird abgelehnt, nie gekürzt", () => {
     expect(EINGABE_GRENZEN).toEqual({ klein: 20000, mittel: 60000, gross: 150000 });
     expect(groesseAusTokens(0)).toBe("klein");
@@ -33,92 +44,91 @@ describe("Größen und Einheiten (Spez. 7.2/7.4)", () => {
     expect(groesseAusTokens(60001)).toBe("gross");
     expect(groesseAusTokens(150000)).toBe("gross");
     for (const x of [150001, -1, NaN, Infinity]) expect(groesseAusTokens(x), String(x)).toBeNull();
-    expect(IE_JE_GROESSE).toEqual({ klein: 1, mittel: 3, gross: 7 });
+    expect(LIMITS.IE_JE_GROESSE).toBeUndefined();   // Nachtrag Stufe 1: keine IE je Größe mehr
   });
   it("zu große Eingabe → KI_GROESSE, nichts gebucht", () => {
     const { l } = neu();
     expect(l.reservieren(frisch({ tokens: 200000 }))).toMatchObject({ ok: false, code: "KI_GROESSE" });
-    expect(l.stand("b1")).toEqual({ ieMonat: 0, ieTag: 0, laufend: 0, anteilMonat: 0 });
+    expect(l.stand("b1").credits.verbraucht).toBe(0);
+    expect(l.stand("b1").laufend).toBe(0);
   });
-  it("erweitern hebt die Klasse an (klein → groß), prüft das Kontingent mit und verringert nie", () => {
-    const { l } = neu({ betriebKontingentIE: 100 });   // Tageslimit 25 IE
+  it("erweitern prüft nur noch die Größe und bucht nichts nach (Nachtrag Stufe 1)", () => {
+    const { l } = neu();
     const r = l.reservieren(frisch({ tokens: 0 }));
     expect(l.erweitern(r.beleg, 70000)).toEqual({ ok: true });
-    expect(l.stand("b1").ieMonat).toBe(7);
-    expect(l.erweitern(r.beleg, 10)).toEqual({ ok: true });
-    expect(l.stand("b1").ieMonat).toBe(7);
+    expect(l.stand("b1").credits.verbraucht).toBe(1);
     expect(l.erweitern(r.beleg, 999999)).toMatchObject({ ok: false, code: "KI_GROESSE" });
-    const klein = neu({ betriebKontingentIE: 4 });   // Tageslimit 1 IE
-    const k = klein.l.reservieren(frisch({ tokens: 0 }));
-    expect(klein.l.erweitern(k.beleg, 30000)).toMatchObject({ ok: false, code: "KI_KONTINGENT" });
-    expect(klein.l.stand("b1").ieMonat).toBe(1);          // unverändert
+    expect(l.stand("b1").credits.verbraucht).toBe(1);
   });
 });
 
-describe("Kontingent: Stufen und Klasse A", () => {
-  it("Tageslimit: höchstens 25 % des Monatskontingents am Tag (ohne Klasse A)", () => {
-    const { l } = neu({ betriebKontingentIE: 40 });   // 10 IE am Tag
-    for (let i = 0; i < 10; i++) expect(l.reservieren(frisch()).ok, String(i)).toBe(true);
-    expect(l.reservieren(frisch())).toMatchObject({ ok: false, code: "KI_KONTINGENT", grund: "betrieb_tag" });
-    expect(l.reservieren(frisch({ klasse: "A" })).ok).toBe(true);
+describe("Kontingent in Credits: streng für jede Klasse (Nachtrag Stufe 1)", () => {
+  it("Tageslimit: höchstens 25 % der Monats-Credits am Tag — auch für Klasse A; lokal bleibt", () => {
+    const { l } = neu(VIEL);
+    for (let i = 0; i < 6; i++) expect(l.reservieren(frisch({ credits: 40 })).ok, String(i)).toBe(true);   // 240
+    expect(l.reservieren(frisch({ credits: 40 }))).toMatchObject({ ok: false, code: "KI_KONTINGENT", grund: "betrieb_tag" });
+    expect(l.reservieren(frisch({ credits: 40, klasse: "A" }))).toMatchObject({ ok: false, grund: "betrieb_tag" });
+    expect(l.reservieren(frisch({ credits: 0, klasse: "A" })).ok).toBe(true);
   });
   it("neuer Tag: Tageszähler zurück, Monatszähler bleibt", () => {
-    const { l, uhr } = neu({ betriebKontingentIE: 40, personJeStunde: { planer: 100 }, personJeTag: { planer: 1000 } });
-    for (let i = 0; i < 10; i++) l.reservieren(frisch());
+    const { l, uhr } = neu(VIEL);
+    for (let i = 0; i < 6; i++) l.reservieren(frisch({ credits: 40 }));
     uhr.t += 24 * 3600_000;
-    expect(l.stand("b1").ieMonat).toBe(10);
-    expect(l.reservieren(frisch()).ok).toBe(true);
-    expect(l.stand("b1")).toMatchObject({ ieMonat: 11, ieTag: 1 });
+    expect(l.stand("b1").credits.verbraucht).toBe(240);
+    expect(l.reservieren(frisch({ credits: 40 })).ok).toBe(true);
+    expect(l.stand("b1")).toMatchObject({ credits: { verbraucht: 280 }, creditsTag: 40 });
   });
-  it("Monatswechsel setzt den Monatszähler zurück", () => {
-    const { l, uhr } = neu({ betriebKontingentIE: 40, personJeStunde: { planer: 100 }, personJeTag: { planer: 1000 } });
+  it("Monatswechsel setzt den Monatszähler zurück (kein Übertrag)", () => {
+    const { l, uhr } = neu(VIEL);
     for (let i = 0; i < 3; i++) l.reservieren(frisch());
     uhr.t = Date.UTC(2026, 11, 2, 10, 0, 0);
     l.reservieren(frisch());
-    expect(l.stand("b1").ieMonat).toBe(1);
+    expect(l.stand("b1").credits.verbraucht).toBe(1);
   });
-  it("ab 100 % ist D angehalten, B/C laufen bis 110 % (Reserve), danach nur noch A", () => {
-    const { l } = neu({ betriebKontingentIE: 100, tageslimitAnteil: 10, personJeStunde: { planer: 1000 }, personJeTag: { planer: 1000 }, parallelJeBetrieb: 1000 });
-    for (let i = 0; i < 99; i++) l.reservieren(frisch({ tokens: 0 }));                      // 99 IE
-    expect(l.reservieren(frisch({ klasse: "D", tokens: 30000 }))).toMatchObject({ ok: false, grund: "betrieb_reserve" });   // 102 > 100
-    expect(l.reservieren(frisch({ klasse: "C", tokens: 30000 })).ok).toBe(true);            // 102 ≤ 110
-    for (let i = 0; i < 8; i++) l.reservieren(frisch({ klasse: "C", tokens: 0 }));          // 110
-    expect(l.reservieren(frisch({ klasse: "B", tokens: 0 }))).toMatchObject({ ok: false, grund: "betrieb_pause" });
-    expect(l.reservieren(frisch({ klasse: "C", tokens: 0 }))).toMatchObject({ ok: false, grund: "betrieb_pause" });
-    const a = l.reservieren(frisch({ klasse: "A", tokens: 0 }));
-    expect(a.ok).toBe(true);
+  it("bei 100 % ist für B, C, D UND A Schluss — keine Reserve, keine Pause-Stufe", () => {
+    const { l } = neu({ ...VIEL, tageslimitAnteil: 1 });
+    for (let i = 0; i < 25; i++) expect(l.reservieren(frisch({ credits: 40 })).ok).toBe(true);   // 1000
+    for (const klasse of ["D", "C", "B", "A"])
+      expect(l.reservieren(frisch({ klasse })), klasse).toMatchObject({ ok: false, code: "KI_KONTINGENT", grund: "credits" });
   });
-  it("Klasse A meldet den Hinweis ueberKontingent ab 150 % des Kontingents, wird aber nicht gesperrt", () => {
-    const { l } = neu({ betriebKontingentIE: 10, personJeStunde: { planer: 1000 }, personJeTag: { planer: 1000 }, klasseAJeStunde: 1000, parallelJeBetrieb: 1000 });
-    let ueber = false;
-    for (let i = 0; i < 20; i++) { const r = l.reservieren(frisch({ klasse: "A", tokens: 0 })); expect(r.ok).toBe(true); ueber ||= r.ueberKontingent; }
-    expect(ueber).toBe(true);
+  it("Klasse A trägt keinen Hinweis `ueberKontingent` mehr und wird am Kontingent gesperrt", () => {
+    const { l } = neu({ ...VIEL, tageslimitAnteil: 1 });
+    let gesperrt = 0;
+    for (let i = 0; i < 30; i++) {
+      const r = l.reservieren(frisch({ klasse: "A", credits: 40 }));
+      expect("ueberKontingent" in r).toBe(false);
+      if (!r.ok) gesperrt++;
+    }
+    expect(gesperrt).toBe(5);
   });
-  it("absolutes Tagesdach sperrt auch A; das weiche Tagesbudget der Plattform nur Nicht-A", () => {
-    const { l } = neu({ betriebKontingentIE: 1000, gesamtTagesIE: 2, gesamtHartTagesIE: 4, tageslimitAnteil: 1, parallelJeBetrieb: 100, personJeStunde: { planer: 100 } });
+  it("Plattform: das Tagesbudget sperrt jede Klasse; das harte Dach ebenso", () => {
+    const { l } = neu({ gesamtTagesCredits: 2, gesamtHartTagesCredits: 3, tageslimitAnteil: 1, parallelJeBetrieb: 100, personJeStunde: { planer: 100 } });
     expect(l.reservieren(frisch()).ok).toBe(true);
     expect(l.reservieren(frisch()).ok).toBe(true);
     expect(l.reservieren(frisch())).toMatchObject({ ok: false, grund: "gesamt_tag" });
-    expect(l.reservieren(frisch({ klasse: "A" })).ok).toBe(true);
-    expect(l.reservieren(frisch({ klasse: "A" })).ok).toBe(true);
-    expect(l.reservieren(frisch({ klasse: "A" }))).toMatchObject({ ok: false, grund: "gesamt_hart" });
+    expect(l.reservieren(frisch({ klasse: "A" }))).toMatchObject({ ok: false, grund: "gesamt_tag" });
+    const hart = neu({ gesamtTagesCredits: 2, gesamtHartTagesCredits: 2, tageslimitAnteil: 1 }).l;
+    hart.reservieren(frisch()); hart.reservieren(frisch());
+    expect(hart.reservieren(frisch({ klasse: "A" }))).toMatchObject({ ok: false, grund: "gesamt_hart" });
   });
-  it("ein Betrieb kann den anderen nicht aufbrauchen (Kontingent je Betrieb)", () => {
-    const { l } = neu({ betriebKontingentIE: 4 });
-    expect(l.reservieren(frisch({ betrieb: "b1" })).ok).toBe(true);
+  it("ein Betrieb kann den anderen nicht aufbrauchen (Kontingent je Betrieb); ohne Tarif nichts", () => {
+    const { l } = neu({ ...VIEL, tageslimitAnteil: 1 });
+    for (let i = 0; i < 25; i++) l.reservieren(frisch({ credits: 40 }));
     expect(l.reservieren(frisch({ betrieb: "b1" })).ok).toBe(false);
-    expect(l.reservieren(frisch({ betrieb: "b2" })).ok).toBe(true);
+    expect(l.reservieren(frisch({ betrieb: "b3" })).ok).toBe(true);
+    expect(l.reservieren(frisch({ betrieb: "ohne" }))).toMatchObject({ ok: false, grund: "kein_tarif" });
   });
 });
 
 describe("Sicherheitslimits (gelten für jede Klasse)", () => {
+  const GROSS = { tarifFuer: () => "max", gesamtTagesCredits: 1e6, gesamtHartTagesCredits: 2e6, tageslimitAnteil: 1, parallelJeBetrieb: 1e6 };
   it("Rolle ohne Limit-Eintrag (Beschäftigte/F9, noch ungeklärt) → gesperrt", () => {
     const { l } = neu();
     for (const rolle of ["mitarbeiter", "betriebsrat", "betreiber", "x"]) expect(l.reservieren(frisch({ rolle })), rolle).toMatchObject({ ok: false, grund: "rolle_ohne_limit" });
     expect(l.reservieren(frisch({ rolle: "mitarbeiter" })).ok).toBe(false);
   });
   it("Person: 30/h und 200/Tag (Planer, Leitung); Klasse A bis 60/h", () => {
-    const { l, uhr } = neu({ betriebKontingentIE: 1e6, gesamtTagesIE: 1e6, gesamtHartTagesIE: 2e6, tageslimitAnteil: 1, parallelJeBetrieb: 1e6 });
+    const { l, uhr } = neu(GROSS);
     const buche = (o) => { const r = l.reservieren(frisch(o)); if (r.ok) l.abschliessen(r.beleg, { verbraucht: true }); return r; };
     for (let i = 0; i < 30; i++) expect(buche({ klasse: "A" }).ok).toBe(true);
     for (let i = 0; i < 30; i++) expect(buche({ klasse: "A" }).ok, `a${i}`).toBe(true);   // Klasse A: 60 je Stunde
@@ -128,7 +138,7 @@ describe("Sicherheitslimits (gelten für jede Klasse)", () => {
     expect(buche({})).toMatchObject({ ok: false, grund: "person_stunde" });
   });
   it("Tageslimit je Person (200) für Nicht-A", () => {
-    const { l, uhr } = neu({ betriebKontingentIE: 1e6, gesamtTagesIE: 1e6, gesamtHartTagesIE: 2e6, tageslimitAnteil: 1, parallelJeBetrieb: 1e6 });
+    const { l, uhr } = neu(GROSS);
     for (let h = 0; h < 7; h++) {
       for (let i = 0; i < 30; i++) { const r = l.reservieren(frisch()); if (r.ok) l.abschliessen(r.beleg, { verbraucht: true }); }
       uhr.t += 3600_001;
@@ -153,21 +163,21 @@ describe("Sicherheitslimits (gelten für jede Klasse)", () => {
     expect(l.reservieren(frisch()).ok).toBe(true);
     l.abschliessen(b.beleg, { verbraucht: true });
   });
-  it("nichts geliefert → Einheiten zurück (einmal); geliefert → bleiben", () => {
+  it("nichts geliefert → Credits zurück (einmal); geliefert → bleiben", () => {
     const { l } = neu();
-    const a = l.reservieren(frisch({ tokens: 30000 }));
-    expect(l.stand("b1").ieMonat).toBe(3);
+    const a = l.reservieren(frisch({ credits: 8 }));
+    expect(l.stand("b1").credits.verbraucht).toBe(8);
     l.abschliessen(a.beleg, { verbraucht: false });
     l.abschliessen(a.beleg, { verbraucht: false });
-    expect(l.stand("b1")).toMatchObject({ ieMonat: 0, ieTag: 0, laufend: 0 });
-    expect(l.gesamtStand().ieTag).toBe(0);
-    const b = l.reservieren(frisch({ tokens: 30000 }));
+    expect(l.stand("b1")).toMatchObject({ credits: { verbraucht: 0 }, creditsTag: 0, laufend: 0 });
+    expect(l.gesamtStand().creditsTag).toBe(0);
+    const b = l.reservieren(frisch({ credits: 8 }));
     l.abschliessen(b.beleg, { verbraucht: true });
-    expect(l.stand("b1").ieMonat).toBe(3);
+    expect(l.stand("b1").credits.verbraucht).toBe(8);
   });
   it("Zeitfehler (NaN, rückwärts) sperrt (fail closed)", () => {
     let t = T0;
-    const l = new Limits({ jetzt: () => t, betriebKontingentIE: 100, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000 });
+    const l = new Limits({ jetzt: () => t, tarifFuer, gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
     expect(l.reservieren(frisch()).ok).toBe(true);
     t = T0 - 1;
     expect(l.reservieren(frisch())).toMatchObject({ ok: false, code: "KI_LIMIT", grund: "zeit" });
@@ -178,7 +188,7 @@ describe("Sicherheitslimits (gelten für jede Klasse)", () => {
     const { l } = neu();
     l.reservieren(frisch({ person: "Anna Weberknecht" }));
     expect(JSON.stringify(l.stand("b1"))).not.toMatch(/Anna|p1/);
-    expect(Object.keys(l.stand("b1")).sort()).toEqual(["anteilMonat", "ieMonat", "ieTag", "laufend"]);
+    expect(Object.keys(l.stand("b1")).sort()).toEqual(["budget", "credits", "creditsTag", "laufend", "warnstufe"]);
     expect([...l.person.keys()].join("")).not.toMatch(/Anna/);
   });
   it("Zähler sind in der Größe begrenzt (kein unbegrenztes Wachstum bei vielen Betrieben)", () => {
@@ -203,11 +213,14 @@ describe("Protokoll: Weißliste", () => {
   });
   it("gültige Werte kommen durch; Listen werden kopiert und eingefroren", () => {
     const k = ["STRUKTUR", "KLARNAME"];
-    const e = ereignisBereinigen({ art: "ki.abgelehnt", ergebnis: "KI_LECK", kategorien: k, betrieb: "0123456789ab", ie: 3, ueberKontingent: true }, zeit);
+    const e = ereignisBereinigen({ art: "ki.abgelehnt", ergebnis: "KI_LECK", kategorien: k, betrieb: "0123456789ab", credits: 3, ueberKontingent: true }, zeit);
     expect(e.kategorien).toEqual(k);
     expect(e.kategorien).not.toBe(k);
     expect(Object.isFrozen(e.kategorien)).toBe(true);
-    expect(e.ueberKontingent).toBe(true);
+    /* Nachtrag Stufe 1: Credits statt IE; `ueberKontingent` gibt es nicht mehr (keine Überschreitung) → verworfen. */
+    expect(e.credits).toBe(3);
+    expect(e.ueberKontingent).toBeUndefined();
+    expect(e.verworfen).toBe(1);
   });
   it("Betrieb erscheint nur als 12-stelliger Hash, ohne Raum und Kennung im Klartext", () => {
     const b = betriebKennung("raum-a", "m1");

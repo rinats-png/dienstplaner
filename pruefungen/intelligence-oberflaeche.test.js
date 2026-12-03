@@ -29,7 +29,7 @@ const html = (props) => renderToStaticMarkup(h(KiEntwurf, props));
 
 async function echteAntwort(modus = "ok", skript) {
   const gw = erzeugeGateway({ anbieter: erzeugeAttrappe({ modus, skript }), ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN,
-    limits: new Limits({ betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000 }), audit: erzeugeAudit({ senke: () => {} }),
+    limits: new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 }), audit: erzeugeAudit({ senke: () => {} }),
     schalter: { prozess: () => "an", laufzeit: () => "an" }, betriebAktiv: () => true, funktionenFreigegeben: ["F2"], faktenquelle: vollQuelle,
     zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0 }, schlafen: () => Promise.resolve() });
   return gw.ausfuehren(S.leitung, { funktion: "F2", eingabe: { zeitraum: ZR } });
