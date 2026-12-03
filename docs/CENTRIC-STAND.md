@@ -27,7 +27,9 @@ Zurückgenommen (Befund Worker 2, 2026-12-03 06:05):
 | 3 | sonnet | v4-visuell Beschäftigte (nurLeser), Monatsplan KPI + Aktionsleiste nach Referenz 08 | läuft |
 | 4 | sonnet | Website gegen Referenz, vorschau.png neu | läuft |
 | 5 | sonnet | Mail-Abläufe für SMTP-Freigabe vorbereiten (lokaler TLS-Empfänger, Live-Schrittliste) | läuft |
-| 6b | opus | frei (Reviews heute ohne Befund: Zusammenführungen, Selbststart, W5-Push/Import) | wartet |
+| 6b | opus | Vorrang: geführtes Skript + Smartphone-Anleitung zur Erneuerung aller Betreiberzugänge; danach Registrierungs-Freischaltprüfung | läuft |
+| 7 | sonnet | Branchenmodule Ende zu Ende, Fehler beheben | läuft |
+| 8 | sonnet | Funktions- und Designinventur (Kennzahlen für Berichte) | läuft |
 Produktionsänderungen: nur der Koordinator.
 
 ## Funktionsübersicht
@@ -41,3 +43,15 @@ Produktionsänderungen: nur der Koordinator.
 
 ## Berichte
 Nächster Zweistundenbericht: Job `d8d6b32c`, Termin 08:17.
+
+## Berichtsvorgaben (Betreiber, 2026-12-03 ~08:20, verbindlich ab dem nächsten Zweistundenbericht)
+
+Jeder Bericht in `docs/berichte/JJJJ-MM-TT/HHmm-FORTSCHRITT.md` enthält zusätzlich:
+1. Gesamtzahl der Funktionen, je Funktion Entwicklungs-, Live- und Prüfstatus (Quelle: `docs/kennzahlen/funktionen.json`, W8).
+2. Prozentualer Gesamtfortschritt mit offengelegter Berechnungsgrundlage (`werkzeug/kennzahlen.mjs`).
+3. Fertigstellungsprognose mit Zeitbereichen und voraussichtlichem Abschlussdatum.
+4. Designfortschritt anhand aller Referenzansichten in `design/referenz/ansichten/` (`docs/kennzahlen/design.json`).
+5. Tatsächlicher Einsatz der externen Repositories (Auftrag §9) und deren Nutzen – ehrlich, auch „nicht eingesetzt“.
+6. Tokenverbrauch, Modellverteilung und Modellquoten, soweit messbar (Agent-Nutzungsangaben).
+7. Veränderung der Prognose gegenüber dem vorherigen Bericht.
+Kapazität alle zwei Stunden prüfen; Parallelität schrittweise erhöhen, wenn der Durchsatz steigt (seit 08:25: acht Worker).
