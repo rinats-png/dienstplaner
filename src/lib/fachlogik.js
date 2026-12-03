@@ -2533,14 +2533,17 @@ export function tagesaufgaben(sitz) {
       titel: `${boerse.length} Tauschgesuch${boerse.length > 1 ? "e" : ""} mit Meldung`, text: "Zuteilung steht aus" });
   }
 
-  if (darf(sitz, "plan.view.unit")) {
+  /* W8 (Nachabnahme 43, 2026-12-03): nur wer die Besetzung ändern kann (plan.edit.unit). Vorher reichte plan.view.unit —
+     das haben auch Beschäftigte und Betriebsrat; sie sahen „Heute 10× unterbesetzt“ als ihre Aufgabe. Die Prüfbefunde
+     führen in die Prüfung und stehen deshalb nur da, wo die Ansicht offen ist (plan.view.all), sonst tote Verknüpfung. */
+  if (darf(sitz, "plan.edit.unit")) {
     const kommend = befundeFuer(sitz, pruefen(m, d0, addDays(d0, 13)));
     const heuteOffen = kommend.filter((b) => b.datum === d0 && (b.art === "besetzung" || b.art === "qualifikation"));
     if (heuteOffen.length) push({ art: "besetzung", dringend: true, ziel: "lage",
       titel: `Heute ${heuteOffen.length}× unterbesetzt`, text: heuteOffen.map((b) => b.titel).slice(0, 2).join(" · "),
       anzahl: heuteOffen.length });
     const kritisch = kommend.filter((b) => b.schwere === "danger" && b.datum !== d0);
-    if (kritisch.length) push({ art: "pruefung", dringend: false, ziel: "pruef",
+    if (kritisch.length && darf(sitz, "plan.view.all")) push({ art: "pruefung", dringend: false, ziel: "pruef",
       titel: `${kritisch.length} kritische Befunde in 14 Tagen`, text: kritisch[0].titel, anzahl: kritisch.length });
   }
 
