@@ -25,6 +25,9 @@ import { betriebWiederherstellen } from "../server/lib/sicherungen.mjs";
 import { teileAnwenden, teileVersionen } from "../server/lib/teilweg.mjs";
 
 const D = "2026-10-15";
+/* M-8: neue Dienstbucheinträge im Vollweg nur von heute bis 7 Tage zurück (Europe/Berlin). */
+const tagBerlin = (minus = 0) => new Date(Date.now() - minus * 864e5).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+const H = tagBerlin();
 const person = (id, rolle, einheit) => ({ id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: einheit,
   zugehoerigkeit: [{ ab: "2020-01-01", einheitId: einheit }] });
 const db = (id, einheitId) => ({ id, datum: D, art: "hinweis", text: `DB-${id}`, zeit: "07:00", durch: "Planung",
@@ -128,12 +131,12 @@ describe("Dienstbuch schreiben", () => {
     expect(schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ id: "db-x", datum: D, art: "hinweis", text: "t" }); }, g).e.verweigert).toBeTruthy();
   });
   it("Planung: Einheit B oder betriebsweit — unbekannte Einheit abgewiesen; vonId vom Server", () => {
-    const b = schreibe(PL, (mm) => { mm.dienstbuch.unshift({ id: "db-pl", datum: D, art: "hinweis", text: "t", einheitId: "eB", vonId: "s1" }); });
+    const b = schreibe(PL, (mm) => { mm.dienstbuch.unshift({ id: "db-pl", datum: H, art: "hinweis", text: "t", einheitId: "eB", vonId: "s1" }); });
     expect(b.e.verweigert).toBeFalsy();
     expect(finde(b.m.dienstbuch, "db-pl")).toMatchObject({ einheitId: "eB", vonId: "pl" });
-    const n = schreibe(LT, (mm) => { mm.dienstbuch.unshift({ id: "db-lt", datum: D, art: "hinweis", text: "t", einheitId: null }); });
+    const n = schreibe(LT, (mm) => { mm.dienstbuch.unshift({ id: "db-lt", datum: H, art: "hinweis", text: "t", einheitId: null }); });
     expect(finde(n.m.dienstbuch, "db-lt").einheitId).toBeNull();
-    expect(schreibe(PL, (mm) => { mm.dienstbuch.unshift({ id: "db-x", datum: D, art: "hinweis", text: "t", einheitId: "eX" }); }).e.verweigert).toBeTruthy();
+    expect(schreibe(PL, (mm) => { mm.dienstbuch.unshift({ id: "db-x", datum: H, art: "hinweis", text: "t", einheitId: "eX" }); }).e.verweigert).toBeTruthy();
     expect(schreibe(PL, (mm) => { finde(mm.dienstbuch, "db-L").einheitId = "eFremd"; }).e.verweigert).toBeTruthy();
   });
 });
@@ -364,5 +367,95 @@ describe("E-11: Übergaben unveränderlich", () => {
       expect(q, f).toMatch(/zusammenfuehren\(/);
       expect(q.replace(/uebergabenAngleichen/g, ""), f).not.toMatch(/uebergaben/);
     }
+  });
+});
+
+/* M-8 (Review W10, Entscheidung Koordinator 2026-12-03): Das Dienstbuch ist auf dem Vollweg append-only — nach dem Muster
+   uebergabenVoll. Bestehende Einträge bleiben byte-gleich; Korrekturen nur als angehängte „Berichtigung“ mit Bezug;
+   durch, vonId und zeit vom Server (ohne Person neutral die Rolle, wie L-15); Datum von heute bis 7 Tage zurück;
+   Entfernen nur im Löschlauf (und im Datenschutzlauf, eigener Weg). */
+describe("M-8: Dienstbuch append-only auf dem Vollweg", () => {
+  const ROLLEN = [[PL, "Vpl Npl", "pl"], [LT, "Vl1 Nl1", "l1"], [KD, "Kundenrolle", null]];
+  it("bestehende Einträge ändern oder entfernen: je Rolle abgewiesen, gespeichert bleibt alles byte-gleich", () => {
+    for (const [s] of ROLLEN) {
+      for (const f of [(mm) => { finde(mm.dienstbuch, "db-B").text = "anders"; },
+        (mm) => { finde(mm.dienstbuch, "db-N").durch = "Gefälscht"; },
+        (mm) => { finde(mm.dienstbuch, "db-A").datum = "2026-10-01"; },
+        (mm) => { mm.dienstbuch = mm.dienstbuch.filter((x) => x.id !== "db-B"); },
+        (mm) => { mm.dienstbuch = mm.dienstbuch.filter((x) => x.id !== "db-L"); },
+        (mm) => { mm.dienstbuch = []; },
+        (mm) => { mm.dienstbuch = {}; }]) {
+        const r = schreibe(s, f);
+        expect(r.e.verweigert, `${s.rolle} ${f}`).toMatch(/Dienstbuch/);
+      }
+    }
+  });
+  it("neuer Eintrag: durch, vonId und zeit setzt der Server (Kundenrolle ohne Person: Rolle, nie vonId des Absenders)", () => {
+    for (const [s, name, von] of ROLLEN) {
+      const r = schreibe(s, (mm) => { mm.dienstbuch.unshift({ id: "db-neu", datum: H, art: "vorkommnis", text: "Sturz",
+        einheitId: "eA", durch: "Gefälscht", vonId: "a1", zeit: "99:99", extra: "x" }); });
+      expect(r.e.verweigert, s.rolle).toBeFalsy();
+      const e = finde(r.m.dienstbuch, "db-neu");
+      expect(e, s.rolle).toMatchObject({ datum: H, art: "vorkommnis", text: "Sturz", einheitId: "eA", durch: name, vonId: von });
+      expect(e.zeit, s.rolle).toMatch(/^\d{2}:\d{2}$/);
+      expect(e.zeit).not.toBe("99:99");
+      expect(e.extra).toBeUndefined();
+      expect(r.m.dienstbuch.slice(1), s.rolle).toEqual(roh().dienstbuch);
+    }
+  });
+  it("Datum nur von heute bis 7 Tage zurück; Art und Text geprüft", () => {
+    for (const [s] of ROLLEN) {
+      const neu = (x) => schreibe(s, (mm) => { mm.dienstbuch.unshift({ id: "db-neu", art: "hinweis", text: "t", datum: H, ...x }); }).e.verweigert;
+      expect(neu({ datum: tagBerlin(7) }), s.rolle).toBeFalsy();
+      expect(neu({ datum: tagBerlin(8) }), s.rolle).toMatch(/Dienstbuch/);
+      expect(neu({ datum: tagBerlin(-1) }), s.rolle).toMatch(/Dienstbuch/);
+      expect(neu({ datum: "gestern" }), s.rolle).toMatch(/Dienstbuch/);
+      expect(neu({ art: "erfunden" }), s.rolle).toMatch(/Dienstbuch/);
+      expect(neu({ text: "  " }), s.rolle).toMatch(/Dienstbuch/);
+    }
+  });
+  it("Berichtigung: angehängt mit Bezug auf einen bestehenden Eintrag; das Original bleibt", () => {
+    for (const [s, name] of ROLLEN) {
+      const r = schreibe(s, (mm) => { mm.dienstbuch.unshift({ id: "db-ber", datum: H, art: "berichtigung", bezug: "db-B",
+        text: "Richtig ist: Flur 2", einheitId: "eB" }); });
+      expect(r.e.verweigert, s.rolle).toBeFalsy();
+      expect(finde(r.m.dienstbuch, "db-ber"), s.rolle).toMatchObject({ art: "berichtigung", bezug: "db-B", durch: name });
+      expect(finde(r.m.dienstbuch, "db-B")).toEqual(finde(roh().dienstbuch, "db-B"));
+      const ohneBezug = schreibe(s, (mm) => { mm.dienstbuch.unshift({ id: "db-ber", datum: H, art: "berichtigung", text: "t" }); });
+      expect(ohneBezug.e.verweigert, s.rolle).toMatch(/Dienstbuch/);
+      const fremd = schreibe(s, (mm) => { mm.dienstbuch.unshift({ id: "db-ber", datum: H, art: "berichtigung", bezug: "db-gibtsnicht", text: "t" }); });
+      expect(fremd.e.verweigert, s.rolle).toMatch(/Dienstbuch/);
+    }
+  });
+  it("ein früherer Stand („Rückgängig“) ohne den neuesten Eintrag wird abgewiesen", () => {
+    const g = bestand();
+    const r = schreibe(PL, (mm) => { mm.dienstbuch = mm.dienstbuch.slice(1); }, g);
+    expect(r.e.verweigert).toMatch(/Dienstbuch/);
+  });
+  it("Oberfläche: „Berichtigen“ je Eintrag, Berichtigung unter dem Original; Rückgängig endet nach einem Eintrag", async () => {
+    const { createElement: h } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { Dienstbuch } = await import("../src/ansichten/dienstbuch.jsx");
+    const { uebergabenGeaendert } = await import("../src/app/aktionen/stammdaten.js");
+    const m = { ...roh(), dienstbuch: [{ id: "db-ber", datum: H, art: "berichtigung", bezug: "db-A", text: "Richtig: Flur 2", zeit: "10:00", durch: "Planung" },
+      { ...db("db-A", "eA"), datum: H }] };
+    const p = m.personen.find((x) => x.id === "pl");
+    const html = renderToStaticMarkup(h(Dienstbuch, { sitz: { rolle: "planer", mandant: m, person: p }, akt: {} }));
+    expect(html).toContain("Berichtigen");
+    expect(html).toContain("Berichtigt ");
+    expect(html).toContain("Richtig: Flur 2");
+    const vorher = { mandanten: [m] };
+    expect(uebergabenGeaendert(vorher, { mandanten: [{ ...m, dienstbuch: [...m.dienstbuch] }] })).toBe(true);
+    expect(uebergabenGeaendert(vorher, { mandanten: [{ ...m, name: "x" }] })).toBe(false);
+    const quelle = await readFile(path.resolve("src/ansichten/dienstbuch.jsx"), "utf8");
+    expect(quelle).toMatch(/akt\.dienstbuchEintrag\(heute\(\), "berichtigung", text, [^)]*, bezug\.id\)/);
+  });
+  it("Ausnahme Löschlauf: entfernt Einträge nach Frist", () => {
+    const g = bestand();
+    const gelesen = JSON.parse(JSON.stringify(bestandFuerRolle(g, LT)));
+    gelesen.mandanten[0].dienstbuch = gelesen.mandanten[0].dienstbuch.filter((x) => x.id !== "db-B");
+    const l = zusammenfuehren(JSON.parse(JSON.stringify(g)), gelesen, LT, { loeschlauf: true });
+    expect(l.verweigert).toBeFalsy();
+    expect(ids(l.mandanten[0].dienstbuch)).not.toContain("db-B");
   });
 });
