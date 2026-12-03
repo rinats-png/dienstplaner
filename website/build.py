@@ -119,11 +119,17 @@ def hinweis(b):
 
 
 def kennz_html(b, klasse="stufen-kennz"):
-    """Die sichtbare Kennzeichnung samt Hinweis — leer für einen buchbaren Block."""
+    """Die sichtbare Kennzeichnung eines Betrags — leer für einen buchbaren Block. Der Hinweistext der Quelle steht
+    nicht an jedem Betrag, sondern einmal je Seite (hinweis_satz), damit der Stand nicht doppelt dasteht."""
     if buchbar(b):
         return ""
-    return (f'<p class="{klasse}"><strong>{kennzeichnung(b)}</strong> '
-            f'<span>{hinweis(b)}</span></p>')
+    return f'<p class="{klasse}">{kennzeichnung(b)}</p>'
+
+
+def hinweis_satz(*bloecke, vorne="Stand der Beträge:"):
+    """Die Hinweistexte der genannten Blöcke einmal, ohne Wiederholung (leer, wenn alle buchbar sind)."""
+    h = " ".join(dict.fromkeys(hinweis(b) for b in bloecke if isinstance(b, dict) and hinweis(b)))
+    return f'<p class="stand-satz"><strong>{vorne}</strong> {h}</p>' if h else ""
 
 
 def zahl(x):
@@ -566,13 +572,13 @@ NAV = [("funktionen.html", "Funktionen"), ("branchen.html", "Branchen"),
 FOOTER = [
     ("Produkt", [("funktionen.html", "Funktionen"), ("branchen.html", "Branchen"),
                  ("preise.html", "Preise"), ("preise.html#rechner", "Preisrechner"),
-                 ("sicherheit.html", "Sicherheit und Datenschutz")]),
+                 ("sicherheit.html", "Sicherheit")]),
     ("Unternehmen", [("ueber-uns.html", "Über uns"), ("wissen.html", "Wissen"),
                      ("kontakt.html", "Kontakt"), ("kontakt.html#demo", "Vorführung buchen"),
-                     ("ueber-uns.html#arbeiten", "Arbeiten bei CENTRIC")]),
+                     ("ueber-uns.html#arbeiten", "Arbeiten bei uns")]),
     ("Hilfe", [("faq.html", "Häufige Fragen"), ("funktionen.html#einrichtung", "Einrichtung"),
                ("kontakt.html#support", "Support"), ("sicherheit.html#av", "AV-Vertrag"),
-               ("wissen.html", "Handbuch und Leitfäden")]),
+               ("wissen.html", "Leitfäden")]),
     ("Rechtliches", [("impressum.html", "Impressum"), ("datenschutz.html", "Datenschutz"),
                      ("agb.html", "AGB"), ("barrierefreiheit.html", "Barrierefreiheit"),
                      ("datenschutz.html#cookies", "Cookies")]),
@@ -828,6 +834,11 @@ seiten["index.html"] = dict(
         <a class="link-pfeil" href="funktionen.html">Funktionen ansehen</a>
       </div>
     </div>
+    <div class="hero-branchen">
+      <p class="hb-titel">Ein Rechenkern, vier Branchenpakete</p>
+      <ul>{"".join(f'<li><a href="branchen.html#{p["id"]}">{p["name"]}</a><span>{p["kurz"].split(";")[0].split(",")[0]}</span></li>' for p in PAKETE)}</ul>
+      <p class="hb-fuss">Die Branchenpakete sind noch nicht buchbar.</p>
+    </div>
     <div class="instrument" data-loop>
       <div class="instrument-leiste">
         <div class="i-stand">
@@ -842,14 +853,14 @@ seiten["index.html"] = dict(
           <button type="button" data-spring="3650">+10 Jahre</button>
         </div>
       </div>
+      <p class="i-wisch" aria-hidden="true">Seitlich wischen für weitere Tage <span>→</span></p>
       {hero_plan()}
       <div class="i-fuss">
         <ul class="i-legende" aria-label="Legende">
           <li><i class="m f"></i> Früh</li><li><i class="m s"></i> Spät</li>
           <li><i class="m n"></i> Nacht</li><li><i class="m o"></i> frei</li>
         </ul>
-        <p class="i-regel">Zyklus 24 Tage, sechs Gruppen, Versatz vier Tage.<span class="i-wisch">
-          Seitlich wischen für weitere Tage.</span></p>
+        <p class="i-regel">Zyklus 24 Tage, sechs Gruppen, Versatz vier Tage.</p>
         <button class="i-pause" type="button" data-loop-toggle aria-pressed="false">Anhalten</button>
       </div>
     </div>
@@ -948,7 +959,11 @@ seiten["index.html"] = dict(
                 f"{len(PAKETE)} Pakete statt fünfzig einzelner Schalter.") +
       '<ul class="pakete-liste">' + "".join(
           f'<li><h3><a href="branchen.html#{p["id"]}">{p["name"]}</a></h3><p>{p["kurz"]}</p>'
-          f'<p class="pl-preis">Paketpreis: {paket_status(p)}</p></li>'
+          + (f'<p class="pl-preis"><span class="pl-betrag">+ {euro(paket_preis(p))}</span>'
+             f'<span class="pl-kennz">je Monat und Betrieb</span>'
+             f'<span class="pl-kennz pl-stufe">{paket_kennz(p) or "Buchbar"}</span></p>'
+             if paket_preis(p) is not None else f'<p class="pl-preis"><span class="pl-kennz">{PAKET_VORB}</span></p>')
+          + '</li>'
           for p in PAKETE) + "</ul>" + f'<p class="pl-stand">Stand der Pakete: {PAKET_STAND_SATZ}.</p>',
       "", "branchen-start")}
 
@@ -1123,7 +1138,8 @@ branchen_body = [sect(kopfzeile(
     "Stundenkonten, Qualifikationen, Auswertungen. Was darüber hinaus fachlich nötig ist, "
     "kommt als Paket. Die Branchenpakete sind noch nicht buchbar: "
     "Ein genannter Betrag ist der Preis der Anwendung mit seiner Stufe, kein Angebot; gebucht "
-    "werden kann ein Paket erst, wenn es freigegeben und buchbar ist.", tag="h1"), "sect-titel")]
+    "werden kann ein Paket erst, wenn es freigegeben und buchbar ist.", tag="h1")
+    + hinweis_satz(*[paket_info(p["id"]) for p in PAKETE], vorne="Stand der Paketpreise:"), "sect-titel")]
 
 
 def paket_abschnitt(i, p):
@@ -1139,7 +1155,7 @@ def paket_abschnitt(i, p):
   <div class="paket-kopf">
     <h2>{p["name"]}</h2>
     <p class="paket-preis">Paketpreis: {paket_status(p)}</p>
-    <p class="paket-stand">{stand}. {paket_hinweis(p) if not paket_buchbar(p) else ""}</p>
+    <p class="paket-stand">{stand}.</p>
   </div>
   <div class="paket-umfang">
     <p class="lead">{p["kurz"]}</p>
@@ -1192,8 +1208,7 @@ def tarif_tafel():
         f'<a class="btn {"btn-primary" if s["id"] == "pro" else ""} btn-voll" '
         f'href="kontakt.html#demo">Angebot anfragen</a></div>'
         for s in STUFEN)
-    unten = (f'<p class="klein tf-fuss">Alle Beträge je Monat und Betrieb, zuzüglich Umsatzsteuer. '
-             f'{hinweis(TARIFE)}</p>' if kz else "")
+    unten = '<p class="klein tf-fuss">Alle Beträge je Monat und Betrieb, zuzüglich Umsatzsteuer.</p>'
     return f'<div class="tarif-tafel">{sp}</div>{unten}'
 
 def rechner_abschnitt():
@@ -1245,7 +1260,10 @@ seiten["preise.html"] = dict(
                 "ein; die Konditionen werden individuell vereinbart. Den Preis bestimmen zwei "
                 "Organisationsentscheidungen: wie viele Personen zentral mitplanen, und wie "
                 "viele eigenständige Standorte der Betrieb führt. Alle Preise zuzüglich "
-                "Umsatzsteuer.", tag="h1"), "sect-titel")}
+                "Umsatzsteuer.", tag="h1")
+      + hinweis_satz(TARIFE, STAFFEL, PLANER_BLOCK, RECHNER_BLOCK,
+                     *[b for b, _w, _x in konditionen_zeilen()], *[paket_info(p["id"]) for p in PAKETE]),
+      "sect-titel")}
 
 {sect(tarif_tafel() +
       ('<p class="klein mitte"><strong>Vorläufige Preise.</strong> CENTRIC ist noch nicht '
@@ -1284,8 +1302,7 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
 <tbody>{"".join(f"<tr><td>{was}</td><td><strong>{wert}</strong></td><td>{kennzeichnung(b) or 'buchbar'}</td></tr>"
                for b, was, wert in konditionen_zeilen())}</tbody>
 </table></div>
-<p class="klein">{" ".join(dict.fromkeys(hinweis(b) for b, _w, _x in konditionen_zeilen() if hinweis(b)))}
-Was im Einzelfall gilt, steht im Vertrag.</p>''')}
+<p class="klein">Was im Einzelfall gilt, steht im Vertrag.</p>''')}
 
 {sect(f'''{kopfzeile("Pakete", "Branchenpakete: Preis je Paket",
       f"Stand der Pakete: {PAKET_STAND_SATZ}.")}
@@ -2098,6 +2115,7 @@ __TOKENS_HELL__
   --pad:clamp(16px,4vw,40px);
   --spalt:clamp(24px,4vw,56px);
   --mass:62ch;
+  --abschnitt:clamp(64px,8vw,112px);
   --r-klein:4px; --r-mittel:8px; --r-gross:12px;
   --ziel:44px;
   --schrift:"Instrument Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
@@ -2123,8 +2141,8 @@ html{-webkit-text-size-adjust:100%; scroll-behavior:smooth; scroll-padding-top:8
 }
 
 body{margin:0; overflow-x:clip; background:var(--grund); color:var(--text); font-family:var(--schrift);
-  font-size:1.0625rem; font-weight:400; line-height:1.6; -webkit-font-smoothing:antialiased;
-  font-variant-numeric:tabular-nums}
+  font-size:1.0625rem; font-weight:400; line-height:1.6; -webkit-font-smoothing:antialiased}
+.tab,.ra-zeilen,.p-tag,.p-lab{font-variant-numeric:tabular-nums}
 
 img,svg{max-width:100%}
 p{margin:0 0 1em}
@@ -2152,9 +2170,10 @@ main p a:not(.btn),main li a:not(.btn),main dd a:not(.btn),main label a,.fuss-ad
 
 .lead{font-size:clamp(1.125rem,1.05rem + .35vw,1.3125rem); line-height:1.5; color:var(--text-dim);
   max-width:60ch; margin-bottom:0}
-.klein{font-size:.875rem; line-height:1.6; color:var(--text-schwach); max-width:var(--mass)}
-.klein.mitte{text-align:center; margin-inline:auto}
+.klein{font-size:.875rem; line-height:1.6; color:var(--text-schwach); max-width:52ch}
+.klein.mitte{text-align:left}
 .mehr{margin:32px 0 0}
+.sect>.wrap>:last-child{margin-bottom:0}
 
 /* ── Hinweis vor der Markteinführung: eine ruhige Zeile über dem Kopf ── */
 .hinweis-band{margin:0; background:var(--warn-flaeche); color:var(--text); font-size:.875rem; line-height:1.5}
@@ -2213,7 +2232,7 @@ main p a:not(.btn),main li a:not(.btn),main dd a:not(.btn),main label a,.fuss-ad
 .burger[aria-expanded="true"] span:last-child{transform:translateY(-3px) rotate(-45deg)}
 
 /* ══ Abschnitte ═══════════════════════════════════════════════════════ */
-.sect{padding:clamp(56px,7vw,112px) 0; background:var(--grund); color:var(--text); position:relative}
+.sect{padding-block:var(--abschnitt); background:var(--grund); color:var(--text); position:relative}
 .sect+.sect:not(.sect-hell):not(.dunkel):not(.sect-cta){border-top:1px solid var(--linie)}
 .sect-kopf{max-width:64ch; margin-bottom:clamp(32px,4vw,56px)}
 .sect-kopf>h1,.sect-kopf>h2{margin-bottom:.3em}
@@ -2227,11 +2246,27 @@ __TOKENS_BAND__
 .sect-titel .sect-kopf{margin-bottom:0}
 .sect-titel+.sect{padding-top:clamp(40px,4vw,64px); border-top:0!important}
 .sect-titel .lead{margin-top:16px}
-.sect-band{padding:clamp(32px,3vw,40px) 0}
 
 /* ══ Kopf der Startseite ═══════════════════════════════════════════════ */
-.hero{padding:clamp(48px,8vw,120px) 0 clamp(48px,6vw,96px)}
+.hero{padding-block:var(--abschnitt)}
+.hero>.wrap{display:grid; grid-template-columns:minmax(0,1fr); column-gap:var(--spalt)}
 .hero-text{max-width:44rem}
+.hero-branchen{display:none}
+@media (min-width:60rem){
+  .hero>.wrap{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); align-items:end}
+  .instrument{grid-column:1/-1}
+  .hero-branchen{display:block; border-top:1px solid var(--linie-stark); padding-top:16px}
+}
+.hb-titel{font-size:.9375rem; font-weight:600; margin:0 0 4px}
+.hero-branchen ul{list-style:none; margin:0; padding:0}
+.hero-branchen li{display:grid; grid-template-columns:minmax(0,auto) minmax(0,1fr); gap:4px 16px; align-items:baseline;
+  padding:8px 0; border-bottom:1px solid var(--linie)}
+main .hero-branchen a{font-weight:600; color:var(--text); text-decoration:none; min-height:var(--ziel); display:inline-flex;
+  align-items:center}
+.hero-branchen a::after{content:"\\2192"; margin-left:8px; color:var(--akzent)}
+.hero-branchen a:hover{color:var(--akzent)}
+.hero-branchen span{font-size:.875rem; color:var(--text-dim); text-align:right}
+.hb-fuss{font-size:.8125rem; color:var(--text-dim); margin:12px 0 0}
 .hero h1{max-width:14ch; margin-bottom:.3em}
 .hero .lead{max-width:40ch; color:var(--text-dim)}
 .hero-akt{display:flex; gap:16px 24px; flex-wrap:wrap; align-items:center; margin-top:32px}
@@ -2282,7 +2317,8 @@ __TOKENS_BAND__
 .i-legende li{display:inline-flex; align-items:center; gap:8px}
 .i-legende .m{width:10px; height:16px}
 .i-regel{margin:0; color:var(--text-schwach)}
-.i-wisch{display:block}
+.i-wisch{display:block; margin:0; padding:12px 16px 0; font-size:.8125rem; color:var(--text-dim)}
+.i-wisch span{color:var(--akzent); font-weight:600}
 .i-pause{display:none; margin-left:auto; font-family:var(--schrift); font-size:.875rem; font-weight:600;
   min-height:var(--ziel); padding:0 16px; border:1px solid var(--steuer); border-radius:var(--r-mittel);
   background:transparent; color:var(--text); cursor:pointer}
@@ -2335,9 +2371,16 @@ __TOKENS_BAND__
 .pakete-liste li{display:grid; grid-template-columns:minmax(0,14rem) minmax(0,1fr) auto; gap:4px var(--spalt);
   align-items:baseline; padding:20px 0; border-bottom:1px solid var(--linie)}
 .pakete-liste h3{margin:0; font-size:1.1875rem}
-.pakete-liste h3 a{color:var(--text)}
+main .pakete-liste h3 a{color:var(--text); text-decoration:none}
+.pakete-liste h3 a::after{content:"\\2192"; margin-left:8px; color:var(--akzent)}
+main .pakete-liste h3 a:hover{color:var(--akzent)}
 .pakete-liste p{margin:0; color:var(--text-dim)}
-.pakete-liste .pl-preis{font-size:.875rem; color:var(--text); text-align:right; max-width:22rem}
+.pakete-liste .pl-preis{display:grid; gap:4px; justify-items:end; text-align:right; min-width:14rem}
+.pl-betrag{font-size:1.125rem; font-weight:600; white-space:nowrap; color:var(--text)}
+.pl-kennz{font-size:.8125rem; line-height:1.4; color:var(--text-dim)}
+.pl-stufe{white-space:nowrap}
+.stand-satz{margin:24px 0 0; font-size:.875rem; line-height:1.5; color:var(--text-dim); max-width:52ch}
+.stand-satz strong{color:var(--text)}
 .pl-stand{margin:20px 0 0; font-size:.875rem; color:var(--text-schwach); max-width:var(--mass)}
 
 /* ══ Branchenseite: ein Paket je Abschnitt ═══════════════════════════ */
@@ -2385,12 +2428,12 @@ h2.tf-name{margin:0 0 12px; font-size:1.375rem}
 .tf-preis{display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; margin:0 0 8px}
 .tf-preis b{font-weight:600; font-size:clamp(2.5rem,2rem + 2vw,3.25rem); line-height:1; letter-spacing:-.03em; color:var(--text)}
 .tf-preis span{font-size:.875rem; line-height:1.45; color:var(--text-schwach)}
-.tf-hinweis,.stufen-kennz,.ra-kennz{font-size:.8125rem; line-height:1.5; margin:0 0 16px; color:var(--text-schwach)}
+.tf-hinweis,.stufen-kennz,.ra-kennz{font-size:.8125rem; line-height:1.5; margin:0 0 16px; color:var(--text-dim); max-width:65ch}
 .tf-hinweis strong,.stufen-kennz strong,.ra-kennz strong{font-weight:600; color:var(--text)}
 .ra-kennz{color:inherit; margin-top:12px}
 .tf-claim{color:var(--text); font-size:1rem; margin-bottom:12px}
 .tf-grenze{font-size:.875rem; color:var(--text-schwach); border-top:1px solid var(--linie); padding-top:12px; margin:16px 0 0}
-.tf-sp .tick{flex:1; margin-top:8px}
+.tf-sp .tick{flex:1; align-content:start; margin-top:8px}
 
 .preis-teaser{border-top:1px solid var(--linie-stark)}
 .pt-zeile{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 20px; padding:16px 0;
@@ -2402,11 +2445,10 @@ h2.tf-name{margin:0 0 12px; font-size:1.375rem}
 .pt-kennz{display:block; font-size:.75rem; font-weight:400; line-height:1.3; color:var(--text-schwach); letter-spacing:0}
 
 /* ══ Rechner ═══════════════════════════════════════════════════════════ */
-.rechner{display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr); align-items:start;
-  border:1px solid var(--linie); border-radius:var(--r-gross)}
-.rechner-ein{background:var(--flaeche); padding:28px 24px; display:grid;
-  grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:32px var(--spalt); align-content:start;
-  border-radius:var(--r-gross) 0 0 var(--r-gross)}
+.rechner{display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr); align-items:start; column-gap:var(--spalt);
+  border-top:1px solid var(--linie-stark)}
+.rechner-ein{padding:28px 0; display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:32px var(--spalt); align-content:start}
 .feld{display:grid; gap:8px}
 .feld-voll{grid-column:1/-1}
 .feld label,.feld legend{font-size:.9375rem; font-weight:600; color:var(--text); padding:0}
@@ -2455,8 +2497,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   color:var(--text); cursor:pointer}
 .check input{margin-top:.25em; accent-color:var(--akzent); width:18px; height:18px; flex-shrink:0}
 
-.rechner-aus{background:var(--grund); color:var(--text); padding:28px 24px; border-radius:0 var(--r-gross) var(--r-gross) 0;
-  align-self:stretch}
+.rechner-aus{background:var(--grund); color:var(--text); padding:28px 24px; margin-top:28px; align-self:start}
 .ra-lab{font-size:.9375rem; font-weight:600; color:var(--text); margin:0}
 .ra-stufe{font-size:.875rem; color:var(--text-dim); margin:4px 0 16px}
 .ra-summe{font-weight:600; font-size:clamp(2.75rem,2rem + 3vw,4rem); line-height:1; letter-spacing:-.03em;
@@ -2465,11 +2506,11 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
 .ra-zeilen{margin:0 0 16px; padding-top:16px; border-top:1px solid var(--linie); display:grid;
   grid-template-columns:minmax(0,1fr) auto; gap:8px 16px; font-size:.9375rem}
 .ra-zeilen dt{color:var(--text-dim)}
-.ra-zeilen dd{margin:0; text-align:right; color:var(--text); font-weight:600}
+.ra-zeilen dd{margin:0; text-align:right; color:var(--text); font-weight:600; white-space:nowrap}
 .ra-kopf{font-size:.875rem; line-height:1.55; color:var(--text-dim); margin:0 0 20px}
 .rechner-aus .btn-voll{margin-top:0}
 .rechner+p,.rechner+.klein,.tarif-tafel+.klein{margin-top:24px}
-@media (min-width:60rem){ .rechner-aus>.ra-innen{position:sticky; top:96px} }
+@media (min-width:60rem){ .rechner-aus{position:sticky; top:96px} }
 
 /* ══ Fragen ════════════════════════════════════════════════════════════ */
 .faq{border-top:1px solid var(--linie-stark)}
@@ -2494,7 +2535,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   border-radius:2px; background:var(--akzent); transition:transform .2s,opacity .2s}
 .faq details[open] summary::before{transform:scaleY(0); opacity:0}
 .faq-a{padding:0 0 20px; color:var(--text-dim); max-width:68ch}
-.sect h2+.faq{margin-bottom:48px}
+.faq+h2{margin-top:48px}
 
 /* ══ Zahlen ════════════════════════════════════════════════════════════ */
 .zahlen strong{display:block; font-weight:600; font-size:clamp(2.5rem,1.8rem + 2.4vw,3.25rem); line-height:1;
@@ -2539,7 +2580,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
 .band li::before{content:""; width:8px; height:12px; border-radius:2px; background:var(--akzent)}
 .band-mitte{justify-content:center}
 
-.sect-cta{padding:clamp(56px,6vw,96px) 0; background:var(--still); color:var(--text); --text-schwach:var(--text-dim)}
+.sect-cta{background:var(--grund); color:var(--text)}
 .cta{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:24px var(--spalt); align-items:end}
 .cta h2{margin-bottom:.25em}
 .cta p{color:var(--text-dim); max-width:56ch; margin:0}
@@ -2595,8 +2636,6 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
 @media (max-width:1040px){
   .split,.rechner,.kontakt,.paket{grid-template-columns:minmax(0,1fr)}
   .split.umgekehrt>div:first-child{order:0}
-  .rechner-ein{border-radius:var(--r-gross) var(--r-gross) 0 0}
-  .rechner-aus{border-radius:0 0 var(--r-gross) var(--r-gross)}
   .fuss-oben{grid-template-columns:minmax(0,1fr)}
   .ring{max-width:400px; margin-inline:auto}
 }
@@ -2610,7 +2649,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   .burger{display:inline-flex}
   .kopf-akt{margin-left:auto}
   .pakete-liste li{grid-template-columns:minmax(0,1fr)}
-  .pakete-liste .pl-preis{text-align:left; max-width:none}
+  .pakete-liste .pl-preis{text-align:left; justify-items:start; min-width:0}
   .cta{grid-template-columns:minmax(0,1fr); align-items:start}
 }
 @media (max-width:600px){
@@ -2622,13 +2661,47 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   .plan-buehne{--pitch:28px; grid-template-columns:40px minmax(0,1fr); padding-left:12px}
   .i-fuss{padding:16px}
   .hero-akt .btn{width:100%}
-  .rechner-ein,.rechner-aus{padding:24px 16px}
-  .ra-zeilen{grid-template-columns:minmax(0,1fr)}
-  .ra-zeilen dd{text-align:left; margin-bottom:8px}
+  .p-lauf{-webkit-mask-image:linear-gradient(to right,var(--text) calc(100% - 40px),transparent);
+    mask-image:linear-gradient(to right,var(--text) calc(100% - 40px),transparent)}
+  .plan-buehne{--pitch:30px}
+  /* Rechner: je Wert eine Zeile, Bezeichnung links, Stepper rechts */
+  .rechner-ein{padding:8px 0 24px; gap:0}
+  .ringfeld{grid-template-columns:minmax(0,1fr) var(--ziel) 56px var(--ziel); align-items:center; gap:0 4px;
+    min-height:56px; padding:8px 0; border-bottom:1px solid var(--linie)}
+  .ringfeld .ring{display:contents}
+  .ring-lab{grid-column:1; grid-row:1; min-height:0}
+  .rr-tasten span{grid-column:1; grid-row:2; text-align:left}
+  .rr-tasten button:first-child{grid-column:2; grid-row:1/3}
+  .rr-tasten button:last-child{grid-column:4; grid-row:1/3}
+  .rr-scheibe{grid-column:3; grid-row:1/3; width:56px; height:var(--ziel); aspect-ratio:auto; border-radius:var(--r-mittel);
+    display:flex; align-items:center; justify-content:center; pointer-events:none}
+  .rr-scheibe .ring-svg-regler{display:none}
+  .rr-scheibe::after{content:attr(aria-valuenow); font-size:1.25rem; font-weight:600; font-variant-numeric:tabular-nums}
+  .feld-voll{padding-top:16px}
+  .rechner-aus{padding:20px 16px; margin-top:0}
+  .ra-summe{font-size:2.5rem; margin-bottom:16px}
+  .ra-stufe{margin-bottom:8px}
+  /* Tafeln: jede Zeile ein Block, die Kennzeichnung klein unter dem Betrag */
+  .tabelle-w{overflow:visible}
+  .tab{min-width:0}
+  .tab thead{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+  .tab,.tab tbody{display:block}
+  .tab tr{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 16px; padding:12px 0; border-bottom:1px solid var(--linie)}
+  .tab td{border:0; padding:0}
+  .tab td:nth-child(2){text-align:right; max-width:60vw}
+  .tab td:nth-child(3){grid-column:1/-1; font-size:.8125rem; color:var(--text-dim); margin-top:4px}
+  /* Fuß: zwei Spalten, Zeilen 44 px */
+  .fuss-spalten{grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px 16px}
+  .fuss-spalten a{white-space:normal}
 }
 @media (max-width:359px){
-  .wortmarke .wm{display:none!important}
-  .btn-kopf{padding:0 12px}
+  :root{--pad:12px}
+  .kopf-in{gap:8px}
+  .kopf-akt{gap:0}
+  .wortmarke{gap:8px}
+  .wortmarke .bildmarke{width:24px; height:24px}
+  .kopf .wortmarke .wm{height:11px}
+  .btn-kopf{padding:0 8px; font-size:.8125rem}
 }
 """
 
@@ -2700,7 +2773,8 @@ def _token_werte(thema, grund=None):
         ("grund", grund or f["bg"]), ("flaeche", f["flaeche"]), ("still", f["flaecheStill"]),
         # Auf den dunklen Bändern trägt `aus` nicht 4,5:1; dort steht die leise Schrift in `dim`.
         ("text", f["text"]), ("text-dim", f["dim"]), ("text-schwach", f["dim"] if grund else f["aus"]),
-        ("linie", f["line"]), ("linie-weich", f["lineSoft"]), ("linie-stark", f["lineStark"]),
+        # Trennlinien tragen 3:1 gegen den Grund (WCAG 1.4.11): der Steuer-Ton statt der feinen V4-Linie.
+        ("linie", f["steuer"]), ("linie-weich", f["line"]), ("linie-stark", f["steuer"]),
         ("steuer", f["steuer"]),
         ("akzent", f["accent"]), ("akzent-hell", f["accentHi"]), ("akzent-tief", f["accentDeep"]),
         ("akzent-flaeche", f["accentLight"]), ("auf-akzent", f["aufAkzent"]),
@@ -2723,7 +2797,6 @@ def token_roh(einzug="  "):
     z = []
     for p, kw in _ROH:
         z += [f"{einzug}--{p}-{k}:{w};" for k, w in _token_werte(**kw)]
-    z.append(f"{einzug}--b-tief:{V4_FARBEN['dunkel']['sidebarTief']};")
     return "\n".join(z)
 
 
@@ -2739,10 +2812,7 @@ def css_bauen():
               .replace("__TOKENS_HELL__", token_css("h"))
               .replace("__TOKENS_DUNKEL__", token_css("d", einzug="    "))
               .replace("__TOKENS_BAND__", token_css("b")))
-    # Im dunklen Erscheinungsbild liegen die Bänder eine Stufe tiefer als der Seitengrund
-    css += ("\n@media (prefers-color-scheme:dark){\n"
-            "  :root:not([data-thema=\"hell\"]) .dunkel{--grund:var(--b-tief)}\n}\n"
-            ":root[data-thema=\"dunkel\"] .dunkel{--grund:var(--b-tief)}\n")
+    # Die Bänder tragen in beiden Erscheinungsbildern Petrol (Seitenleiste der Anwendung).
     return kontakt_css(css)
 
 
