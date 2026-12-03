@@ -9,7 +9,17 @@ export function Scrollbereich({ label, children, style, hinweis = true }) {
   const [ragt, setRagt] = useState(false);
   useEffect(() => {
     const el = ref.current; if (!el) return undefined;
-    const messen = () => setRagt(scrollHinweisNoetig(el.scrollWidth, el.clientWidth));
+    /* W35 (WCAG 2.4.11): Klebt die erste Spalte links (Personenspalte), rollt der Browser ein Fokusziel sonst unter sie.
+       Der Abstand links ist die gemessene Breite dieser Spalte; ohne klebende Spalte bleibt er leer. */
+    const kante = () => {
+      const z = el.querySelector("tr > :first-child");
+      return z && getComputedStyle(z).position === "sticky" ? Math.ceil(z.getBoundingClientRect().width) : 0;
+    };
+    const messen = () => {
+      setRagt(scrollHinweisNoetig(el.scrollWidth, el.clientWidth));
+      const k = kante();
+      el.style.scrollPaddingLeft = k ? `${k}px` : "";
+    };
     messen();
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(messen) : null;
     if (ro) { ro.observe(el); if (el.firstElementChild) ro.observe(el.firstElementChild); }

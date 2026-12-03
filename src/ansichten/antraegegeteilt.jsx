@@ -131,7 +131,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                           Vorlesen ist der Inhaltsbereich die eigene Schaltfläche, Kästchen und
                           Entscheidungsknöpfe stehen als Geschwister daneben, nicht als Kinder. */}
                       <div {...klickbar(() => setZeiger(i))} aria-current={amZeiger ? "true" : undefined}
-                        style={{ flex: 1, minWidth: 0 }}>
+                        style={{ flex: "1 1 180px", minWidth: 0 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
                           {p && <Avatar person={p} size="sm" style={{ width: 24, height: 24, fontSize: 10 }} />}
                           <span style={{ fontSize: 13.5, fontWeight: 600 }}>
