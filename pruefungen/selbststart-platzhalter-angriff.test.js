@@ -90,7 +90,10 @@ describe("Selbststart-Platzhalter: Angriffe", () => {
       gesehen.add(p.id);
       expect(p.rolle).toBe(z.rolle);
       expect(p.bereich).toBe(z.rolle === "subplaner" || z.rolle === "mitarbeiter" ? einheit : "ALLE");
-      expect(p.imSchichtdienst).toBe(false);
+      /* W1-L3 (e2c5d892, Live-Befund 2026-12-03): Nur der Platzhalter „Beschäftigte“ steht im Schichtdienst — sonst
+       *  bekommt er nie die Telefonschale (App.jsx nurMitarbeiter verlangt Schichtdienst). Alle anderen bleiben außerhalb.
+       *  Kein Rechtethema: Rolle und Bereich oben bleiben unverändert geprüft. */
+      expect(p.imSchichtdienst).toBe(z.rolle === "mitarbeiter");
       expect(p.email).toBe("");
     }
   });
