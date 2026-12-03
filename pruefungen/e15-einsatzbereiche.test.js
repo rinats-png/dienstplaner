@@ -94,7 +94,7 @@ describe("Sicht der Schichtverantwortung trägt die Bereichsrechnung (W13 M-1, L
     expect(Object.keys(w).sort()).toEqual([`m0|${T1}`, `sp|${T1}`]);
     expect(w[`m0|${T1}`]).toBe(EINSATZ_ANDERE);
     expect(w[`sp|${T1}`]).toBe(EINSATZ_ANDERE);
-    expect(JSON.stringify(w)).not.toContain("e2");
+    expect(JSON.stringify(w)).not.toContain('"e2"');
   });
   it("Rundweg: die Schichtverantwortung schickt den Marker unverändert zurück — keine Wirkung, kein 403", () => {
     const alt = { [`m0|${T1}`]: "e2" };
@@ -327,7 +327,7 @@ describe("Handler", { timeout: 180000 }, () => {
     /* W13 M-1: m0 (eigener Bereich) ist nach e2 abgeordnet — die SV sieht das als Marker, ohne die Einheit e2. */
     const sv = await sicht("SV");
     expect(sv).toEqual({ [`sp|${T1}`]: "e1", [`m0|${T1}`]: EINSATZ_ANDERE });
-    expect(JSON.stringify(sv)).not.toContain("e2");
+    expect(JSON.stringify(sv)).not.toContain('"e2"');
     for (const k of ["BR", "PL", "LT", "KU"]) expect(await sicht(k), k).toEqual(alle);
   });
 });

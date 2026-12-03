@@ -303,6 +303,7 @@ describe("Wiederherstellen und Anlegen", { timeout: 120000 }, () => {
   it("Wiederherstellen bringt den Bedarf der Sicherung zurück (Leitung)", async () => {
     const { raum, token } = await neuerRaum();
     const { markeNeu } = await import("../server/lib/sicherungen.mjs");
+    // zeit-ok: Marke und metadata.zeit sind nur der Zeitstempel der synthetischen Sicherung (Datenwert); kein Datumsfenster hängt daran
     const marke = markeNeu(new Date());
     await laden().setJSON(`sicherung:${raum}:${marke}`, await roh(raum), { metadata: { zeit: new Date().toISOString(), durch: "Leitung" } });
     expect((await putEinheiten(token.LT, (e) => { e[0].bedarf = { F: S0 }; })).status).toBe(200);

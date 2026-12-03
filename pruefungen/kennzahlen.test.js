@@ -161,8 +161,9 @@ describe("Blocker nach Art", () => {
     expect(fehler).toContain("(3): blockerArt ohne Blocker");
     expect(fehler).toContain("(4): blockerArt umsetzung genau dann");
     expect(fehler).toContain("(5): blockerArt umsetzung genau dann");
-    expect(fehler).not.toContain("(6)");
-    expect(fehler).not.toContain("(7)");
+    /* Jeder Fehler beginnt mit `funktionen[i] (nr): ` — „(n):“ trifft jeden Fehler der Zeile n, sonst nichts. */
+    expect(fehler).not.toContain("(6):");
+    expect(fehler).not.toContain("(7):");
     expect(fehler).toContain("(8): blockerArt umsetzung genau dann");
     expect(fehler).toContain("(9): blockerArt umsetzung genau dann");
   });
