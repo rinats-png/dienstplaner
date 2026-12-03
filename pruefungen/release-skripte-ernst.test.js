@@ -48,7 +48,7 @@ const MINDEST = {
   "pruefung:intelligence": 2,
   "pruefung:kontowiederherstellung-verlust": 5,   // 2026-12-03 W6b: Verlustbuch (O1); W6c: Benachrichtigung I.11, Faktoralter H1
   "pruefung:branchschutz": 1,
-  "pruefung:mail-push-anbieter": 2,
+  "pruefung:mail-push-anbieter": 3,   // 2026-12-03 W5: jede Mail-Art einmal echt über einen lokalen TLS-SMTP-Empfänger (Live-Vorbereitung)
   "pruefung:mail-push-handler": 7,   // 2026-12-03 W5: Push-Schlüssel mit Sitzung, Schalterstand (P-1, P-2); Klickziel, Umschalten ohne Ganzspeichern; W1: Abfrage Mailbestätigung nur bei Schalter
   "pruefung:modulabnahme": 2,
   "pruefung:modulaktiv": 3,

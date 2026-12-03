@@ -160,7 +160,7 @@
     "pruefung:post": "vitest run pruefungen/post.test.js",
     "pruefung:mail-push-produktion": "vitest run pruefungen/mail-push-produktion.test.js --testTimeout=60000",
     "pruefung:testraum-mail": "vitest run pruefungen/testraum-mail.test.js",
-    "pruefung:mail-push-anbieter": "vitest run pruefungen/mail-push-anbieter.test.js pruefungen/webpush-echt.test.js",
+    "pruefung:mail-push-anbieter": "vitest run pruefungen/mail-push-anbieter.test.js pruefungen/webpush-echt.test.js pruefungen/mail-ablaeufe-smtp-w5.test.js",
     "pruefung:mail-push-handler": "vitest run pruefungen/mail-push-handler.test.js pruefungen/w1-mailbestaetigung-abfrage.test.js pruefungen/mailbestaetigung.test.js pruefungen/e9-abmelden-geraet.test.js pruefungen/push-oberflaeche-w5.test.js pruefungen/push-klickziel-w5.test.js pruefungen/push-umschalten-w5.test.js",
     "pruefung:selbst": "vitest run pruefungen/selbsttest.test.js pruefungen/selbsttest-datumsstabil.test.js --testTimeout=300000",
     "pruefung:branchen": "vitest run pruefungen/branchen.test.js",

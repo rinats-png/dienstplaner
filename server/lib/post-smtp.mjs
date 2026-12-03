@@ -161,6 +161,9 @@ export function baueNachricht({ von, an, betreff, text, jetzt = new Date(), id =
     `Subject: ${kodiereKopfzeile(betreff)}`,
     `Date: ${jetzt.toUTCString().replace("GMT", "+0000")}`,
     `Message-ID: ${messageId}`,
+    /* W5 (Live-Vorbereitung): Jede Mail dieses Wegs ist eine Systemmail. Gekennzeichnet nach RFC 3834, damit
+       Abwesenheitsassistenten der Empfänger nicht an das Absenderpostfach (info@) antworten. */
+    "Auto-Submitted: auto-generated",
     "MIME-Version: 1.0",
     "Content-Type: text/plain; charset=UTF-8",
     "Content-Transfer-Encoding: quoted-printable",
