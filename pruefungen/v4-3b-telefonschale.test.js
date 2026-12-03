@@ -247,11 +247,27 @@ const NACHTRAG_W8_MEHR = [
  *  Radiustabelle, wörtlich zurückgenommen (jedes genau einmal). Prüfung des Inhalts: pruefungen/startseite.test.js. */
 const NACHTRAG_W3_ABNAHME = JSON.parse(lies("pruefungen/fixtures/telefon-w3-abnahme.json"));
 
+/** Bewusste Abweichung (W9-B2, 2026-12-03, Auftrag des Koordinators): „Mehr → Kalender abonnieren“ öffnet das Abo-Blatt
+ *  (KalenderAbo, src/komponenten/kalender-abo.jsx; Serverfeed wie in den Einstellungen, gleiche Rechte über
+ *  kalenderAboErlaubt) statt nur die Monatsdatei zu laden. Ein Import, der Eintrag und ein Blatt; kein Radius, keine Farbe,
+ *  kein Inline-Stil in mobil.jsx. Jede Stelle wird genau einmal wörtlich zurückgenommen, als Erstes.
+ *  Prüfung des Inhalts: pruefungen/kalender-telefon-w9.test.js. */
+const NACHTRAG_W9_KALENDER = [
+  ["import { KalenderAbo, kalenderAboErlaubt } from \"../komponenten/kalender-abo.jsx\";\n", ""],
+  ["          kalenderAboErlaubt(sitz) && { key: \"ics\", icon: \"export\", titel: \"Kalender abonnieren\", unten: \"Dienste im Telefonkalender, aktualisiert sich von selbst\", onClick: () => oeffnen(\"kalender\") },   // W9-B2: Abo statt Monatsdatei\n",
+   "          { key: \"ics\", icon: \"export\", titel: \"Kalender abonnieren\", unten: \"Dienste im Telefonkalender\", onClick: () => akt.exportICS(p.id) },\n"],
+  ["      <MBlatt offen={blatt === \"kalender\" && kalenderAboErlaubt(sitz)} onClose={() => setBlatt(null)} titel=\"Kalender abonnieren\">\n        <KalenderAbo p={p} akt={akt} melde={akt.melde} />\n      </MBlatt>\n\n", ""],
+];
+
 /** Heutiger mobil.jsx-Quelltext mit den alten Werten der Tabelle zurückgesetzt (und dem Nachtrag zurückgenommen). */
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
   let roh = lies(MOBIL);
+  for (const [neu, alt] of NACHTRAG_W9_KALENDER) {
+    if (roh.split(neu).length !== 2) throw new Error("Nachtrag W9 Kalender nicht genau einmal: " + neu.slice(0, 60));
+    roh = roh.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_W3_ABNAHME) {
     if (roh.split(neu).length !== 2) throw new Error("Nachtrag W3 Abnahme nicht genau einmal: " + neu.slice(0, 60));
     roh = roh.replace(neu, () => alt);
@@ -317,7 +333,7 @@ describe("V4-3b Telefonschale: Messung", () => {
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 241, V4-3d). */
     expect(e.voll).toBe(1);
     expect(e.inlineStil).toBe(229);  /* W3 (NACHTRAG_W3_ABNAHME): −1 Inline-Stil (Filterpillen in „Mein Plan“, jetzt Klasse m-filter); vorher 230. W8 (NACHTRAG_W8_MEHR): −2 Inline-Stile unter „Mehr“ (Kartenrahmen, Haken der Checkliste), jetzt MehrListe; vorher 232. W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
-    expect(e.dialog).toBe(14);   /* W3 (2026-12-03): +1 Blatt „Wachbuch“ (NACHTRAG_WACHBUCH); vorher 13 */
+    expect(e.dialog).toBe(15);   /* W9-B2 (2026-12-03): +1 Blatt „Kalender abonnieren“ (NACHTRAG_W9_KALENDER); vorher 14. W3 (2026-12-03): +1 Blatt „Wachbuch“ (NACHTRAG_WACHBUCH); vorher 13 */
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei)).toEqual([MOBIL]);
   }, 60000);
 

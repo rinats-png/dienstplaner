@@ -39,7 +39,8 @@ describe("Kopfknopf (H1)", () => {
   });
   it("Primärknopf im Kopf: Tinte auf Fläche, „+“ nur mit mit-plus und nicht im zugänglichen Namen; Karten bleiben Akzent", () => {
     const s = stil();
-    expect(s).toMatch(/div:has\(> h1\.titel\) \+ div \.btn-primary\{background:var\(--v4-text\); border-color:var\(--v4-text\); color:var\(--v4-flaeche\);/);
+    /* Ausnahme kopf-akzent (Referenz 06): w4-akte-kapazitaet.test.js. */
+    expect(s).toMatch(/div:has\(> h1\.titel\) \+ div \.btn-primary:not\(\.kopf-akzent\)\{background:var\(--v4-text\); border-color:var\(--v4-text\); color:var\(--v4-flaeche\);/);
     expect(s).toMatch(/div:has\(> h1\.titel\) \+ div \.btn-primary\.mit-plus::before\{content:"\+" \/ "";/);
     expect(s).toContain("html[data-v4-app] .btn-primary{background:var(--v4-accent); border-color:var(--v4-accent); color:var(--v4-auf-akzent);}");
     for (const t of ["hell", "dunkel"]) {

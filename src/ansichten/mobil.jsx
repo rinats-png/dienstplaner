@@ -36,6 +36,7 @@ import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx";
 import { TelefonKopf, TelefonWoche, TelefonKacheln, naechsterDienst } from "../komponenten/telefon-heute.jsx";
 import { MehrListe } from "../komponenten/uebersichten-2.jsx";
+import { KalenderAbo, kalenderAboErlaubt } from "../komponenten/kalender-abo.jsx";
 import { PlanWoche } from "../komponenten/uebersichten-3.jsx";
 import { planWoche, wocheAb } from "../komponenten/uebersichten-daten.js";
 
@@ -566,7 +567,7 @@ export function MMehr({ sitz, akt, oeffnen, aufRechner }) {
           { key: "post", icon: "brief", titel: "Mitteilungen", unten: ungelesen ? `${ungelesen} ungelesen` : "keine neuen",
             rechts: ungelesen > 0 ? <Pill size="sm" tone="danger">{ungelesen}</Pill> : undefined, onClick: () => oeffnen("post") },
           { key: "melden", icon: "glocke", ton: "blau", titel: "Benachrichtigungen", unten: "E-Mail und Gerät einstellen", onClick: () => oeffnen("melden") },
-          { key: "ics", icon: "export", titel: "Kalender abonnieren", unten: "Dienste im Telefonkalender", onClick: () => akt.exportICS(p.id) },
+          kalenderAboErlaubt(sitz) && { key: "ics", icon: "export", titel: "Kalender abonnieren", unten: "Dienste im Telefonkalender, aktualisiert sich von selbst", onClick: () => oeffnen("kalender") },   // W9-B2: Abo statt Monatsdatei
         ];
       })()} />
 
@@ -1014,6 +1015,10 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
               </div>
             </MKarte>);
         })}
+      </MBlatt>
+
+      <MBlatt offen={blatt === "kalender" && kalenderAboErlaubt(sitz)} onClose={() => setBlatt(null)} titel="Kalender abonnieren">
+        <KalenderAbo p={p} akt={akt} melde={akt.melde} />
       </MBlatt>
 
       <MBlatt offen={blatt === "nachweise"} onClose={() => setBlatt(null)} titel="Meine Nachweise">
