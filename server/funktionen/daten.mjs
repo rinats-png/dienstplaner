@@ -3293,10 +3293,12 @@ async function behandeln(req, context, ctx) {
       return antwort(eP.daten, eP.status);
     }
 
-    /* ------ Plan veröffentlichen (WP-23 Option C, P18-3: nur Prüfmodus) ------
-       Dunkel: Ohne ENTWURFSMODELL_AN === true gibt es den Pfad nicht (Antwort wie ein unbekannter Pfad). Rechte, Rumpf und
-       Zahlen in server/lib/plan-veroeffentlichen.mjs; erst die Bremse, dann die Spur (ohne Person, Tag oder Dienst). */
+    /* ------ Plan veröffentlichen (WP-23 Option C, P18-3 Prüfmodus, P18-4 Schreiben) ------
+       Dunkel: Ohne ENTWURFSMODELL_AN === true gibt es den Pfad nicht (Antwort wie ein unbekannter Pfad). Rechte, Rumpf,
+       Raumsperre und Zahlen in server/lib/plan-veroeffentlichen.mjs; das Schreiben (bestaetigt) nur mit frischer Sitzung
+       wie Wiederherstellen und Sperre (Review W6b I-6); erst die Bremse, dann die Spur (ohne Person, Tag oder Dienst). */
     if (ENTWURFSMODELL_AN === true && pfad === "plan-veroeffentlichen" && req.method === "POST") {
+      if (rumpf && rumpf.bestaetigt === true && !frisch(s)) return neuAnmelden();
       const kV = kennung(req, s);
       const bV = await bremse("schreiben", kV);
       if (!bV.frei) return zuVielAntwort(bV.wartet);

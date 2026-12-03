@@ -121,7 +121,9 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     P18-3b** für die Selbstauskunft. Offen für P18-6: Die Auskunft, die die Leitung über eine andere Person erstellt, baut
     auf der Sicht der Leitung, und dort fehlen die Felder bis P18-10 a; dann dieselbe Ausgabe auch dort.
   - `aufbewahrung.mjs`: `PLAN_FELDER` um `entwurfAbweichungen` (**vorgezogen in P18-3b**, Review W6b I-4); Abbilder und
-    Verlauf mit der Frist der Plandaten (bleibt P18-6).
+    Verlauf mit der Frist der Plandaten (bleibt P18-6). **Pflicht vor dem Einschalten** (Koordinator 2026-12-03): Aufbewahrung
+    auch für `veroeffentlichung` (Verlauf mit `von`), `entwuerfe` und die Abbild-Blobs `veroeffentlicht:<raum>:…` (seit P18-4;
+    die Raumlöschung nimmt sie schon mit).
 - Seit P18-2 sind die drei Felder reine Serverfelder (in keinem Sichtkatalog): Eine Wiederherstellung übernimmt sie heute
   **aus dem jetzigen Stand** (Feld außerhalb `VOLL_BETRIEB`), die Marke `einstellungen.entwurfsmodell` ebenso (P18-1b).
   P18-6 braucht eine bewusste Regel, damit die veröffentlichte Version nie zurückläuft (Version nur aufsteigend; eine
