@@ -98,6 +98,29 @@ export const startStil = () => `
 /* Intelligence (Referenz 00) — nur bei wirksamem Planer (startkacheln.jsx); daneben wird „Prüfung“ schmaler. */
 .st-intelligence{grid-column:span 4;} .st-bento.mit-intelligence .st-pruefung{grid-column:span 3;}
 .st-intelligence .st-ava{margin-left:0; flex:none; background:var(--st-still); color:var(--st-text); box-shadow:none;}
+/* Betrieb (Referenz 37, src/komponenten/betrieb-ueberblick.jsx): links dunkle Betriebskarte und Einheiten, rechts Tarifwerk. */
+.bt-raster{display:grid; grid-template-columns:minmax(0,560px) minmax(0,1fr); gap:16px; align-items:start; margin-bottom:28px;}
+@media (max-width: 1024px){ .bt-raster{grid-template-columns:minmax(0,1fr);} }
+.bt-links{display:flex; flex-direction:column; gap:16px; min-width:0;}
+.bt-held{grid-column:auto; grid-row:auto;}
+.bt-held .st-kk b{display:block; font-size:16px; font-weight:600;}
+.bt-werte{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;}
+.bt-rubrik{margin:6px 0 -4px; font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--st-dim);}
+.bt-liste{list-style:none; margin:0; padding:0; display:grid; gap:12px;}
+.bt-einheit{display:flex; align-items:center; gap:14px; padding:16px 18px; background:var(--st-kachel); border-radius:var(--st-r);
+  box-shadow:var(--schatten); color:var(--st-text);}
+.bt-einheit b{display:block; font-weight:600;} .bt-einheit small{display:block; color:var(--st-dim); font-size:13px; margin-top:1px;}
+.bt-rechts{min-width:0;}
+.st-chip.gruen{background:var(--v4-ok-light, var(--c-ok-light)); color:var(--v4-ok, var(--c-ok));}
+.st-chip.violett{background:var(--v4-violet-light, var(--st-still)); color:var(--v4-violet, var(--c-violet));}
+/* Monatsknopf im Seitenkopf (Referenz 34, src/komponenten/monatsknopf.jsx) */
+.mk-monat{display:inline-flex; align-items:center; gap:4px;}
+.mk-monat button{display:inline-flex; align-items:center; gap:8px; height:40px; border:0; cursor:pointer; font:inherit;
+  background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten); border-radius:var(--v4-r-pille);}
+.mk-monat-pfeil{width:40px; justify-content:center; padding:0;}
+.mk-monat-knopf{padding:0 18px; font-size:14.5px; font-weight:600;}
+.mk-monat-knopf:disabled{cursor:default;}
+.mk-monat button:hover:not(:disabled){background:var(--st-still);}
 /* Prüfung: Halbkreis des Ausgleichszeitraums (Referenz 00) */
 .st-halb{position:relative; width:220px; max-width:100%; margin:0 auto;}
 .st-halb svg{display:block; width:100%; height:auto;}

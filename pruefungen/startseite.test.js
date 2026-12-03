@@ -233,3 +233,42 @@ describe("Monatsplan (Referenz 08)", () => {
     expect(plan(sitzFuer(betrieb(), "leitung"), { schmal: true })).not.toContain('class="mk-umschalter"');
   });
 });
+
+/* Betrieb nach Referenz 37 und Monatsknopf nach Referenz 34 (Auftrag des Koordinators, W3). */
+describe("Betrieb (Referenz 37) und Planstand-Monatsknopf (Referenz 34)", () => {
+  it("Betriebskarte und Einheiten nur aus dem Bestand; Tarifwerk als rechte Spalte", async () => {
+    const { BetriebUeberblick, betriebKennzahlen } = await import("../src/komponenten/betrieb-ueberblick.jsx");
+    const s = sitzFuer(betrieb(), "leitung");
+    const m = s.mandant;
+    const k = betriebKennzahlen(m, HEUTE);
+    expect(k.personen).toBe(ROLLEN.length);
+    expect(k.einheiten.map((e) => e.id)).toEqual(m.einheiten.map((e) => e.id));
+    expect(k.einheiten.reduce((a, e) => a + e.personen, 0)).toBeLessThanOrEqual(k.personen);
+    expect(k.hoechst).toBe(10);
+    const html = renderToStaticMarkup(h(BetriebUeberblick, { m, tarifwerk: h("div", { id: "tw" }, "Tarifwerk") }));
+    const t = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(t).toContain(m.name);
+    expect(t).toMatch(new RegExp(`Personen ${k.personen}\\b`));
+    if (k.woche !== null) expect(t).toContain(`Wochenarbeitszeit ${n1(k.woche)} h`);
+    for (const e of m.einheiten) expect(t).toContain(e.name);
+    expect(html).toContain('<div class="bt-rechts"><div id="tw">Tarifwerk</div></div>');
+    expect(html).not.toMatch(/<(input|select|textarea)\b/);
+  });
+  it("Monatsknopf: Monat zurück, laufender Monat, Monat vor; Jahreswechsel", async () => {
+    const { MonatsKnopf, monatVersetzt } = await import("../src/komponenten/monatsknopf.jsx");
+    expect(monatVersetzt("2026-01", -1)).toBe("2025-12");
+    expect(monatVersetzt("2026-12", 1)).toBe("2027-01");
+    expect(monatVersetzt("2026-10", 0)).toBe("2026-10");
+    const html = renderToStaticMarkup(h(MonatsKnopf, { ym: "2026-10", setYm: () => {} }));
+    expect(html).toContain("Oktober 2026");
+    expect(html).toContain('aria-label="Monat zurück"');
+    expect(html).toContain('aria-label="Monat vor"');
+    const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
+    expect(app).toContain('<H1 rubrik="Planung" right={<MonatsKnopf ym={ym} setYm={setYm} />}');
+    expect(app).toContain("<BetriebUeberblick m={m} tarifwerk={<Tarifwerk sitz={sitz} akt={akt} />} />");
+  });
+  it("Komponenten ohne Farbliterale", () => {
+    for (const f of ["src/komponenten/betrieb-ueberblick.jsx", "src/komponenten/monatsknopf.jsx"])
+      expect(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), f).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+  });
+});
