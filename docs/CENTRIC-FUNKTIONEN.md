@@ -98,7 +98,7 @@ Gemeinsam für M1–M12: Register `server/lib/branchenmodule.mjs` (`BRANCHENMODU
 |---|---|---|---|---|---|---|---|---|---|
 | M1 | Posten (Sicherheit) | `server/lib/modul-posten.mjs`; `src/module/posten.jsx`, `posten-pflege.js`, `posten-wechsel.js` | OL, PL (Pflege), Nutzung nach Rollenmatrix | Paket `sicherheit` | ja | ja | nein | ungeprüft | WP-19.1 IN_PROGRESS |
 | M2 | Wachbuch | `server/lib/modul-wachbuch.mjs`, `modul-wachbuchweg.mjs`, `POST /api/wachbuch` (`daten.mjs:2944`); `src/module/wachbuch.jsx`, `wachbuch-eintrag.js` | Eintrag laut `wachbuchEintragRolle` | Paket `sicherheit`, Mitbestimmung bestätigt | ja | ja | nein | ungeprüft | WP-19.2 BLOCKED |
-| M3 | Objektbericht | `server/lib/modul-objektbericht.mjs`; `src/module/objektbericht.jsx` | OL, PL | Paket `sicherheit`, Mitbestimmung, Modul `posten` | teilweise (Vorschau; CSV-Ausgabe gebaut, nicht eingehängt: `objektbericht.jsx` Kopf) | ja | nein | ungeprüft | WP-19.3 BLOCKED |
+| M3 | Objektbericht | `server/lib/modul-objektbericht.mjs`; `src/module/objektbericht.jsx`, `objektbericht-ausgabe.js` | OL, PL | Paket `sicherheit`, Mitbestimmung, Modul `posten` | ja (Vorschau; CSV-Ausgabe je Objekt und Zeitraum eingehängt, `pruefungen/objektbericht-ausgabe.test.js`) | ja | nein | ungeprüft | WP-19.3 BLOCKED |
 | M4 | Bereichs- und Wachabteilungsplanung | `server/lib/modul-bereichsplan.mjs`, `POST /api/bereichsprotokoll-archivieren` (`daten.mjs:3236`); `src/module/bereichsplan.jsx`, `bereichsplan-pflege.js`, `bereichsplan-archiv.js` | OL, PL, SP (Zuordnung) | Paket `pflege` | ja | ja | nein | ungeprüft | WP-19.4 BLOCKED |
 | M5 | Pflegequalifikationen | `server/lib/modul-pflegequal.mjs`; `src/module/pflegequal.jsx`, `pflegequal-pflege.js` | OL, PL | Paket `pflege` | ja | ja | nein | ungeprüft | WP-19.5 BLOCKED (u. a. M-PQ1) |
 | M6 | Bereitschaftsdienst und Rufbereitschaft mit Anrechnung | `server/lib/modul-bereitschaftsdienst.mjs`; `src/module/bereitschaftsdienst.jsx`, `bereitschaft-pflege.js` | OL, PL | Paket `klinik` | ja | ja | nein | ungeprüft | WP-19.6 BLOCKED |
@@ -192,7 +192,7 @@ Gemeinsam für M1–M12: Register `server/lib/branchenmodule.mjs` (`BRANCHENMODU
 
 | Spalte | ja | teilweise | nein | sonst |
 |---|---|---|---|---|
-| implementiert | 96 | 23 | 3 | – |
+| implementiert | 97 | 22 | 3 | – |
 | integriert | 114 | 1 | 6 | 1 („–“, Host-Sicherung ist Betrieb) |
 | produktiv konfiguriert | 67 | 7 | 44 | 4 („unklar“, Website) |
 | live geprüft | 0 | – | – | 122 ungeprüft |
