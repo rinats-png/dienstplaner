@@ -594,10 +594,12 @@ export const ARCHIV_ENTFERNEN_FREIGEGEBEN = false;
 const BEREICH_VERMERK_ARTEN = Object.freeze([BEREICH_ARCHIV_ART, BEREICH_LUECKE_ART]);
 /** Bytegrenze der gemeinsamen Einträge (Review #590 B-1), zusätzlich zur Zahl MODULPROTOKOLL_GRENZE: Die Zahl allein begrenzt die Größe
     nicht (Mitbestimmung mit Grundlage bis GRUNDLAGE_MAX Zeichen, 3 Byte je Zeichen ≈ 3 KB je Eintrag → 2000 Einträge ≈ 6 MiB > RUMPF_MAX).
-    Summe der eigenen Grenzen: gemeinsam 512 KiB + SV 1 MiB + Leitung/Planung 1 MiB + Lückenvermerke (≤ 500) — WP19-MODULPLAN.md 17.1 L6. */
+    Summe der eigenen Grenzen: gemeinsam 512 KiB + SV 1 MiB + Leitung/Planung 1 MiB + Lückenvermerke (≤ 500) + Archivvermerke (≤ 500,
+    zusammen ≤ 256 KiB; Review W10 L-6) — WP19-MODULPLAN.md 17.1 L6. */
 export const MODULPROTOKOLL_BYTES = 512 * 1024;
-/** Einträge mit eigenen Grenzen (Zuordnungen, Lückenvermerke) zählen nicht zur gemeinsamen Grenze. */
-const eigeneGrenze = (x) => istObjekt(x) && (x.art === BEREICH_PROTOKOLL_ART || x.art === BEREICH_LUECKE_ART);
+/** Einträge mit eigenen Grenzen (Zuordnungen, Lücken- und Archivvermerke) zählen nicht zur gemeinsamen Grenze. Die Vermerke sind nach
+    A4 dauerhaft und nie fristfällig — in der gemeinsamen Grenze belegten sie sonst mit jeder Archivierung dauerhaft Platz (W10 L-6). */
+const eigeneGrenze = (x) => istObjekt(x) && (x.art === BEREICH_PROTOKOLL_ART || x.art === BEREICH_LUECKE_ART || x.art === BEREICH_ARCHIV_ART);
 /** Belegte Plätze der gemeinsamen Grenze (MODULPROTOKOLL_GRENZE): ohne Einträge der Art BEREICH_PROTOKOLL_ART — die haben eigene
     Grenzen (BEREICH_GRENZEN in modul-bereichsplan.mjs) und verdrängen oder sperren nie Schalter, Regelwerte oder Vorgaben (Review #578 B-1). */
 export const modulprotokollBelegt = (liste) => (Array.isArray(liste) ? liste : []).filter((x) => !eigeneGrenze(x)).length;
