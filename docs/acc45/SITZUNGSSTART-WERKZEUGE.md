@@ -12,18 +12,18 @@ Betreibervorgabe 03.12.: Context Mode, Serena und geeignete Ponytail-/ECC-Plugin
 | ECC | v2.2.3, MIT | Plugin-Marktplatz `affaan-m/ECC` | Nur Skills und Befehle. Die Hooks (`hooks.json`, `memory-persistence`) bleiben aus: Vorgabe „keine zweite Memory“. |
 
 Vorbereitete Dateien:
-- `.werkzeuge/sitzungsstart/settings.local.json`: Hooks für Context Mode (PreToolUse, PostToolUse, SessionStart) und die Freigabe genau der zwei MCP-Server.
-- `.werkzeuge/sitzungsstart/mcp.json`: MCP-Server `context-mode` und `serena`.
+- `.werkzeuge/sitzungsstart/einhaengen.py`: Einhängen und Aushängen (`an`, `aus`, `zeigen`).
+- `.werkzeuge/sitzungsstart/settings.local.json` (Vorlage, wird nicht kopiert, sondern ergänzt): Hooks für Context Mode (PreToolUse, PostToolUse, SessionStart) und die Freigabe genau der zwei MCP-Server.
+- `.werkzeuge/sitzungsstart/mcp.json` (Vorlage, wird ergänzt): MCP-Server `context-mode` und `serena`.
 - `.werkzeuge/sitzungsstart/cm-hook.sh`: Hook-Starter (Node 24, feste Version).
 
 ## Ablauf beim nächsten Start (vor der ersten Aufgabe, etwa 5 Minuten)
 
-1. Vor dem Start, im Projektordner:
-   ```
-   cp .werkzeuge/sitzungsstart/settings.local.json .claude/settings.local.json
-   cp .werkzeuge/sitzungsstart/mcp.json .mcp.json
-   ```
-   `.claude/settings.local.json` ist lokal und wird nicht eingecheckt. `.mcp.json` wird in `.git/info/exclude` eingetragen, damit CI und andere Klone unberührt bleiben.
+1. Vor dem Start, im Projektordner: `python3 .werkzeuge/sitzungsstart/einhaengen.py an`.
+   - Vorhandene `.claude/settings.local.json`, `.mcp.json` und `.git/info/exclude` werden byte-gleich nach `.werkzeuge/sitzungsstart/sicherung/<Zeitstempel>/` kopiert.
+   - Danach wird nur ergänzt, was fehlt: die drei Context-Mode-Hooks, die Freigaben `context-mode` und `serena`, die beiden Server und `/.mcp.json` in `.git/info/exclude`. Erkannt wird am Hook-Befehl bzw. am Namen.
+   - Hat ein gleichnamiger Server schon anderen Inhalt, bricht das Skript ab, ohne etwas zu ändern.
+   - Was ergänzt wurde, steht in `protokoll.json`, mit der Prüfsumme des Ergebnisses. `einhaengen.py zeigen` zeigt den Stand.
 2. Claude Code starten und die Server-Freigabe für `context-mode` und `serena` bestätigen.
 3. Plugins nur projektlokal installieren (Scope `local`), nach Lesen der Hook-Dateien:
    - `ponytail@ponytail` aus Marktplatz `DietrichGebert/ponytail` (v5.3.3);
@@ -31,7 +31,11 @@ Vorbereitete Dateien:
 4. **Pflichtprobe vollständige Fehlerausgabe:** einen absichtlich roten Einzeltest laufen lassen, zum Beispiel einen vitest-Lauf mit einem falschen Erwartungswert in einer Kopie. Die vollständige Fehlermeldung samt Stack muss abrufbar bleiben, direkt oder über `ctx`-Abruf. Bleibt sie es nicht, wird der PostToolUse-Hook für `Bash` aus dem Matcher genommen.
 5. Messung: Cache-Lesen und Ausgabe je Stunde vor und nach der Aktivierung, Auswertung wie im Bericht (Abschnitt 6).
 
-Rückweg: `.claude/settings.local.json` und `.mcp.json` entfernen, Plugins deinstallieren. Nichts davon berührt globale Einstellungen.
+Rückweg: `python3 .werkzeuge/sitzungsstart/einhaengen.py aus`, danach die Plugins deinstallieren.
+- Ist eine Datei seit dem Einhängen unverändert, wird die Sicherung byte-gleich zurückgelegt. War sie vorher nicht da, wird sie entfernt.
+- Wurde sie inzwischen geändert, werden nur die protokollierten Ergänzungen herausgenommen; spätere eigene Änderungen bleiben.
+- Erprobt in einer Projekt-Attrappe mit vier Fällen: unverändert byte-gleich zurück, geändert nur Ergänzungen entfernt, ohne Ausgangsdateien alles wieder weg, Namenskonflikt ohne Änderung abgebrochen.
+- Nichts davon berührt globale Einstellungen.
 
 ## Cua Driver: lokale Erprobung nach der Kontingentzurücksetzung (Dienstag)
 
