@@ -170,7 +170,7 @@ Grundlagen: `docs/legal/BACKUP-AUFBEWAHRUNG-ENTSCHEIDUNG.md` (Vorlage vom 07.11.
 
 ## 8. Markierte Zusagen in bestehenden Rechtstexten
 
-Die Stellen sind nicht geändert; Änderungen an `rechtliches/` und an der Website gehören in den jeweiligen Textstrang. **Markierung:**
+Die Stellen waren bei der Markierung nicht geändert (Richtigstellungen in 8.1); Änderungen an `rechtliches/` und an der Website gehören in den jeweiligen Textstrang. **Markierung:**
 - **[NICHT NACHGEWIESEN]:** Frist oder Löschung wird zugesagt oder als wirksam dargestellt, ohne technischen Nachweis.
 - **[WIDERSPRICHT IST]:** Die Aussage passt nicht zum belegten Repository-Stand.
 - **[ORGANISATORISCH]:** Die Zusage ist eine Arbeitsanweisung, technisch nicht erzwungen.
@@ -205,6 +205,27 @@ Die Stellen sind nicht geändert; Änderungen an `rechtliches/` und an der Websi
 | `rechtliches/agb.md:125` | Zusage „Sicherungskopien binnen 60 Tagen“ wird nicht gegeben | – (richtig) | Nach S-1 sind 60 Tage künftig **Ziel**; die Formulierung bleibt der Rechtsprüfung überlassen (Q6.1). |
 | `rechtliches/data-act-wechsel-export.md:36` | „Löschung nach Export und Ablauf der vereinbarten Frist, einschließlich Sicherungen“ | [NICHT NACHGEWIESEN] | Die Löschung in Sicherungen folgt nur der Rotation. Ein gezieltes Löschen eines Betriebs aus restic-Ständen ist nicht vorgesehen. |
 | `rechtliches/tom-register.md:15` (T-02) | Verschlüsselung ruhender Daten, Status OFFEN | – (richtig) | Verweis auf Abschnitt 4. |
+
+
+### 8.1 Richtigstellungen (W4, 2026-12-03, Betreiberentscheidung S-9)
+
+Nur die Stellen mit [WIDERSPRICHT IST] oder [NICHT NACHGEWIESEN] sind sachlich richtiggestellt; [ZU_KLAEREN]- und [ORGANISATORISCH]-Stellen ohne diese Markierung sind unverändert. Zielwerte stehen als „vorgesehen“, ohne Zusage. Die Rechtstexte bleiben unter dem Vorbehalt der Rechtsprüfung; die Fundstellen oben nennen die Zeilen vor der Korrektur.
+
+| Fundstelle (vorher) | Neu | Grund |
+|---|---|---|
+| `website/build.py:1154-1155` | Sicherungen „auf diesem Server und zusätzlich verschlüsselt außer Haus“ | Ist: Sicherung außer Haus vorhanden. Anbieter und Ort sind nicht genannt, weil im Betrieb noch nicht belegt (S-1). |
+| `website/build.py:1169-1171` | „Löschfristen einstellbar“: 24 Monate Plan- und Zeitdaten, 6 Monate Stammdaten nach Austritt, Anonymisierung „vorgesehen“; Löschlauf „vorbereitet und noch nicht eingeschaltet“ | Vorgabe „vorschau“; die Fristen wurden vorher verwechselt. |
+| `website/build.py:1186` | „Löschkonzept (Entwurf); ein Nachweis der Löschung ist in Vorbereitung“ | Nachweis nur teilweise gebaut. |
+| `website/build.py:1651` | Serverprotokolle: „ihre Aufbewahrungsfrist ist noch nicht festgelegt“ | Frist im Repository nicht belegt. |
+| `website/build.py:1671-1674` | Löschung des Testbetriebs „vorgesehen“; Kopien in Sicherungen bleiben bis zu deren Ablauf | Betriebszustand nicht belegt; „vollständig“ galt nicht für Sicherungen. |
+| `website/build.py:1682-1684` | Löschung der gekürzten IP-Prüfsumme nach 30 Tagen „vorgesehen“ | Bereinigung nur im Modus „an“. |
+| `website/build.py:1693-1696` | Anonymisierung „vorgesehen“; automatische Löschung erst bei eingeschaltetem Lauf, „derzeit nicht der Fall“ | [NICHT NACHGEWIESEN], gleiche Begründung wie oben. |
+| `website/build.py:1772-1774` (AGB § 9) | Löschung nach Vertragsende „vorgesehen“; Verfahren und Bestätigung „regelt der Vertrag“; Kopien in Sicherungen bis zu deren Ablauf | Es gibt keinen Vertragsende-Vorgang; Sicherungen bestehen fort. |
+| `rechtliches/datenschutz.md:94` | In-App-Sicherungen bis 90 Tage ausgedünnt, die 20 neuesten auch darüber hinaus; Ausdünnen nur im Modus „an“ | [WIDERSPRICHT IST] |
+| `rechtliches/auftragsverarbeitung.md:119` | Erneute Löschung nur nach Wiederherstellung aus der Anwendung; für die Sicherung außer Haus „gibt es diesen Weg noch nicht“ | [NICHT NACHGEWIESEN] |
+| `rechtliches/loeschkonzept.md:60` | Zusatz „(Ziel; technisch bisher nur … im Modus `an`, Nachweis steht aus)“ | [NICHT NACHGEWIESEN] |
+| `rechtliches/loeschkonzept.md:68`, `:72` | RET-003, RET-007 mit „(Sollfall, Nachweis offen.)“ | Prüffälle, kein Ergebnis (S-5). |
+| `rechtliches/data-act-wechsel-export.md:36` | In Sicherungen entfallen die Daten erst mit der Rotation; gezieltes Löschen aus Sicherungen „nicht vorgesehen“ | [NICHT NACHGEWIESEN] |
 
 ## 9. Was diese Unterlage nicht tut
 

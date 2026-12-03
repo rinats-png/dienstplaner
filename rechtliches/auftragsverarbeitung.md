@@ -116,7 +116,7 @@ Mit der Verarbeitung befasste Personen sind zur Vertraulichkeit verpflichtet ode
 
 (2) Herausgabe- und Löschfristen: [ZU_KLAEREN: Fristen entscheiden. Der Altbestand sah 30 Tage Herausgabe und 60 Tage bis zur Löschung einschließlich Sicherungskopien vor; zusagen nur, wenn die Löschung technisch belegt ist (`loeschkonzept.md`). Wechselrechte nach Data Act sind zu beachten. Eine Zusage „Sicherungskopien binnen 60 Tagen“ ist mit der Aufbewahrung der Sicherung außer Haus (bis zu 12 monatliche Stände) nicht vereinbar und wird deshalb nicht gegeben, solange Technik und Zusage nicht übereinstimmen.]
 
-(3) Sicherungskopien folgen dem dokumentierten Lebenszyklus. Das Zurückspielen einer Sicherung kann bereits gelöschte Angaben wiederherstellen, solange der automatische Löschlauf nicht eingeschaltet ist (bekannte, im Quelltext dokumentierte Grenze); der Auftragsverarbeiter weist darauf hin und stellt bei eingeschaltetem Lauf die Löschung nach Wiederherstellung wieder her.
+(3) Sicherungskopien folgen dem dokumentierten Lebenszyklus. Das Zurückspielen einer Sicherung kann bereits gelöschte Angaben wiederherstellen, solange der automatische Löschlauf nicht eingeschaltet ist (bekannte, im Quelltext dokumentierte Grenze); der Auftragsverarbeiter weist darauf hin. Bei eingeschaltetem Lauf wird die Löschung nach einer Wiederherstellung aus der Anwendung erneut angewendet; für das Zurückspielen der Sicherung außer Haus gibt es diesen Weg noch nicht.
 
 (4) Auf Anfrage bestätigt der Auftragsverarbeiter durchgeführte Löschungen in Textform und nennt begründete Ausnahmen.
 

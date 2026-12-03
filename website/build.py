@@ -1151,8 +1151,9 @@ seiten["sicherheit.html"] = dict(
 
 {sect(karten([
     dict(icon="schloss", h="Server in der EU",
-         t="Betrieb auf einem virtuellen Server der IONOS SE in Spanien (EU); Sicherungen "
-           "liegen auf demselben Server. Übertragung ausschließlich über TLS."),
+         t="Betrieb auf einem virtuellen Server der IONOS SE in Spanien (EU). Sicherungen "
+           "liegen auf diesem Server und zusätzlich verschlüsselt außer Haus. Übertragung "
+           "ausschließlich über TLS."),
     dict(icon="auge", h="Gestaffelte Zugriffstiefe",
          t="Sechs Rollen mit getrennten Rechten. Ein Sub-Planer sieht die eigene Einheit, "
            "nicht den Betrieb. Rechte sind je Betrieb anpassbar."),
@@ -1166,9 +1167,11 @@ seiten["sicherheit.html"] = dict(
     dict(icon="brief", h="Auskunft nach Artikel 15",
          t="Für eine einzelne Person auf Knopfdruck erzeugbar: alle zu ihr gespeicherten "
            "Daten in lesbarer Form."),
-    dict(icon="export", h="Löschfristen automatisch",
-         t="Die Aufbewahrungsfrist nach Austritt ist einstellbar, voreingestellt sind "
-           "24 Monate. Nach Ablauf werden alte Daten anonymisiert."),
+    dict(icon="export", h="Löschfristen einstellbar",
+         t="Aufbewahrungsfristen sind je Betrieb einstellbar; voreingestellt sind 24 Monate "
+           "für Plan- und Zeitdaten und 6 Monate für Stammdaten nach Austritt, danach ist die "
+           "Anonymisierung vorgesehen. Der automatische Löschlauf ist vorbereitet und noch "
+           "nicht eingeschaltet."),
 ], tag="h2"))}
 
 {sect(f'''<div class="split split-eng">
@@ -1183,7 +1186,7 @@ seiten["sicherheit.html"] = dict(
       <li>Verzeichnis der technischen und organisatorischen Maßnahmen</li>
       <li>Liste der Unterauftragsverarbeiter mit Sitz und Zweck</li>
       <li>Meldewege und Fristen bei Vorfällen</li>
-      <li>Löschkonzept und Nachweis der Löschung</li>
+      <li>Löschkonzept (Entwurf); ein Nachweis der Löschung ist in Vorbereitung</li>
     </ul>
     <a class="btn btn-primary" href="kontakt.html#av">AV-Unterlagen anfordern</a>
   </div>
@@ -1648,7 +1651,7 @@ vertreten durch Rinat Schmidt,
 (IP-Adresse, Zeitpunkt, aufgerufene Seite, übermittelter Verweis, Browserkennung). Die
 Verarbeitung erfolgt zur Auslieferung der Seite und zur Abwehr von Angriffen auf Grundlage
 von Artikel 6 Absatz 1 Buchstabe f DSGVO. Diese Daten stehen in den Protokollen des
-Servers und werden nach kurzer Frist gelöscht.</p>
+Servers; ihre Aufbewahrungsfrist ist noch nicht festgelegt.</p>
 
 <h2 id="cookies">3. Cookies und Reichweitenmessung</h2>
 <p>Diese Website setzt keine Cookies, bindet keine externen Schriften, Karten oder Videos
@@ -1670,8 +1673,9 @@ Buchstabe b DSGVO (vorvertragliche Maßnahme). Für diese Verarbeitung sind wir
 Verantwortlicher.</p>
 <p>Ein selbst angelegter Testbetrieb kann dreißig Tage genutzt werden. Nach Ablauf ist
 keine Anmeldung mehr möglich; die Daten bleiben weitere neunzig Tage gespeichert, damit ein
-Vertragsschluss oder eine Rückfrage noch möglich ist. Kommt kein Vertrag zustande, werden
-Testbetrieb und Inhalt anschließend im täglichen Bereinigungslauf vollständig gelöscht.</p>
+Vertragsschluss oder eine Rückfrage noch möglich ist. Kommt kein Vertrag zustande, ist
+vorgesehen, Testbetrieb und Inhalt anschließend im täglichen Bereinigungslauf zu löschen.
+Kopien in Sicherungen bleiben bis zum Ablauf dieser Sicherungen erhalten.</p>
 
 <h2>6. Die Anwendung CENTRIC</h2>
 <p>Innerhalb der Anwendung verarbeiten wir personenbezogene Daten von Beschäftigten
@@ -1680,8 +1684,8 @@ der Betrieb; Grundlage ist ein Vertrag zur Auftragsverarbeitung nach Artikel 28 
 Betroffene Personen wenden sich mit ihren Rechten an ihren Arbeitgeber.</p>
 <p>Die Anwendung setzt keine Cookies. Die Anmeldung erfolgt über einen Zugangscode ohne
 Benutzernamen; gespeichert wird eine Prüfsumme des Codes, nie der Code selbst, sowie eine
-gekürzte Prüfsumme der IP-Adresse zur Abwehr automatisierter Versuche, die nach dreißig
-Tagen gelöscht wird. Das Sitzungsmerkmal behält der Browser nur auf ausdrücklichen Wunsch
+gekürzte Prüfsumme der IP-Adresse zur Abwehr automatisierter Versuche; ihre Löschung
+nach dreißig Tagen ist vorgesehen. Das Sitzungsmerkmal behält der Browser nur auf ausdrücklichen Wunsch
 („Zugang auf diesem Gerät merken") über das Schließen hinaus; Sitzungen enden nach dreißig
 Minuten ohne Eingabe von selbst. Die Betreibersicht enthält ausschließlich Kennzahlen und
 keine personenbezogenen Daten.</p>
@@ -1692,8 +1696,9 @@ in ein Drittland geprüft und diese Erklärung ergänzt.</p>
 
 <h2>7. Aufbewahrung und Löschung</h2>
 <p>Aufbewahrungsfristen sind je Betrieb einstellbar. Voreingestellt: Plan- und Zeitdaten
-24 Monate, Stammdaten 6 Monate nach Austritt (danach Anonymisierung), Abwesenheitsgründe
-3 Monate.</p>
+24 Monate, Stammdaten 6 Monate nach Austritt (danach ist die Anonymisierung vorgesehen),
+Abwesenheitsgründe 3 Monate. Automatisch gelöscht wird nach diesen Fristen erst, wenn der
+Löschlauf eingeschaltet ist; das ist derzeit nicht der Fall.</p>
 
 <h2>8. Empfänger und Hosting</h2>
 <p>Die Anwendung CENTRIC läuft auf einem virtuellen Server, den wir bei der IONOS SE
@@ -1770,8 +1775,9 @@ Parteien vor Beginn der Verarbeitung einen Vertrag nach Artikel 28 DSGVO.</p>
 
 <h2>§ 9 Datenmitnahme</h2>
 <p>Der Kunde kann seine Daten jederzeit vollständig in offenen Formaten exportieren. Nach
-Vertragsende löschen wir die Daten nach Ablauf einer vereinbarten Frist und bestätigen die
-Löschung.</p>
+Vertragsende ist die Löschung der Daten nach Ablauf einer vereinbarten Frist vorgesehen;
+Verfahren und Bestätigung der Löschung regelt der Vertrag. Kopien in Sicherungen bleiben bis
+zum Ablauf dieser Sicherungen erhalten.</p>
 
 <h2>§ 10 Haftung</h2>
 <p>Wir haften unbeschränkt bei Vorsatz und grober Fahrlässigkeit sowie bei Verletzung von

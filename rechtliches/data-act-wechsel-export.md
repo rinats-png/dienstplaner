@@ -33,5 +33,5 @@
 
 - Vollständigkeit: Export eines Testbetriebs enthält alle Datenarten aller aktiven Module und lässt sich maschinell einlesen.
 - Rollen: Leitung erhält den Katalog „leitung“, Sicherungsschlüssel den Katalog „sicherung“, Demo erhält nichts.
-- Löschung nach Export und Ablauf der vereinbarten Frist, einschließlich Sicherungen.
+- Löschung nach Export und Ablauf der vereinbarten Frist. In Sicherungen entfallen die Daten erst mit deren Rotation; ein gezieltes Löschen eines Betriebs aus Sicherungen ist nicht vorgesehen.
 - Kollision mit Aufbewahrungspflichten des Kunden wird vor Löschung gemeldet.

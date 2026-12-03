@@ -57,7 +57,7 @@ Spalte „Ist“ nennt den Quelltext; „Vorschlag“ ist keine Entscheidung.
 2. Tagesläufe zunächst als Vorschau; Bericht ohne Klarnamen; Prüfung durch Betreiber und Kunde.
 3. Kontrollierte Aktivierung (`an`) nach Freigabe; ein einziger Rechenweg für Vorschau und Löschung.
 4. Fehler sichtbar protokollieren, keine Teilverschluckung; ungeprüfte Fachfelder nicht pauschal löschen.
-5. Nach Wiederherstellung einer Sicherung Löschung erneut anwenden, bevor der Stand für Nutzer sichtbar wird.
+5. Nach Wiederherstellung einer Sicherung Löschung erneut anwenden, bevor der Stand für Nutzer sichtbar wird (Ziel; technisch bisher nur bei Wiederherstellung aus der Anwendung und im Modus `an`, Nachweis steht aus).
 6. Auskunfts- und Löschbegehren, gesetzliche Aufbewahrungsgründe und Sperrung getrennt dokumentieren.
 7. Vertragsende: Ausgabe nach `data-act-wechsel-export.md`, dann Löschung nach Weisung; Abrechnungsdaten separat.
 
@@ -65,9 +65,9 @@ Spalte „Ist“ nennt den Quelltext; „Vorschlag“ ist keine Entscheidung.
 
 - RET-001: Aufzeichnung nach § 16 Abs. 2 ArbZG bleibt mindestens zwei Jahre erhalten.
 - RET-002: BewachV-Aufzeichnung (Entstehung 01.01.2026, Regelfrist) wird nicht vor Ablauf des 31.12.2029 gelöscht; Sonderanknüpfungen an Vertrags- und Beschäftigungsende separat testen.
-- RET-003: Gelöschte Freitextgründe erscheinen weder in API, Export, Auskunft, Audit noch nach Sicherungswiederherstellung.
+- RET-003: Gelöschte Freitextgründe erscheinen weder in API, Export, Auskunft, Audit noch nach Sicherungswiederherstellung. (Sollfall, Nachweis offen.)
 - RET-004: Ungültige oder ungeprüfte Fachregel führt zu keiner Löschung, aber zu einem sichtbaren Fehler.
 - RET-005: Modus `vorschau` verändert kein Byte des Bestands.
 - RET-006: Test-, Demo- und Echtbetrieb werden nie in einem Lauf verwechselt.
-- RET-007: Wiederherstellung bringt gelöschte Gesundheits- und Austrittsangaben nicht dauerhaft zurück.
+- RET-007: Wiederherstellung bringt gelöschte Gesundheits- und Austrittsangaben nicht dauerhaft zurück. (Sollfall, Nachweis offen.)
 - RET-008: Anbieterwechsel-Export und Vertragsende-Löschung kollidieren nicht.
