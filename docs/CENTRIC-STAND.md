@@ -6,6 +6,7 @@ Stand: 2026-12-03 16:45 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung
 - Entwicklung: `acc45/steuerung-archiv` lokal integriert (Push nach grünem Volllauf): W12-Rotfix 28f08abe (B-5), W4 fb9ff448 + S-7 8c1d9652, W3 a8090e44, W8 00fc15f8 (Rechtsprüfungsbündel) + 9d90c6fb (A-4-Routen), W6b 679f8410 (Intelligence Stufe 2), W11 28f2ef38 (E7-1, Schalter aus), W5 804d62d0 (S-1/S-2/S-6). Offen vor Integration: W9 w9/lohn (M-15, L-37), W7 w7/module (M-16, L-38), W12 dbb93097 (M-1, App-Rechner-Zusagen), W3 Pins (inventur-konsole, schutzkonflikte, oberflaeche-selbstservice).
 - App live: `centric-dp:fff3cbf8` (acc45 fff3cbf8), healthy seit 2026-12-03 15:22 MEZ, live geprüft (W1, 5/5). Neu gegenüber ba1ceff: Preise P-1–P-7 in App und Betreiberkonsole mit Stufenkennzeichnung (W12; W14 M-1–M-3, I-1), Löschregeln bestätigt/vorläufig und Spur datensparsam (W5 S-8/S-9; Review M1 behoben), Deploy-Altersgrenze (W5), Freigabeleiste/Lohnhinweise/IME-Enter (W3), P18-Rest (W7, ohne I-10 – E-13 deckt es ab), Löschbuch S-4/S-5 (W11, aus), M-15/M-16 (W9/W7). Tarifkopie gegen Altversion: keine Abweichung. Rückweg: `.vor-20261203T142106Z`, ALT in `~/letzte-umstellung.txt`. Vorher: `ba1ceff`.
 - Website live: Release `20261203T152814973306027Z-3391781` (Quelle fff3cbf8, vom Betreiber 16:28 MEZ ausgeliefert), 26/26 öffentlich byte-gleich mit DIST-SHA256. Live geprüft (Koordinator 16:40): 14 Seiten Desktop und 390 px mit Status 200, ohne Überlauf, axe 0, keine Konsolenfehler; Preise 69/159/299 und Pakete 79/39/129/59 mit 23 Stufenkennzeichnungen; Rechner bedient (Stufenwahl, Standortzuschlag, Summe gekennzeichnet); www→Hauptdomain (308/301, Pfad bleibt). Betreiberblocker Website-Auslieferung erledigt.
+- Website bereit (nicht live): Hallmark-Überarbeitung, Quelle 813555b9, Paket auf dem VPS unter `~/build/website-813555b9/dist` (26/26 = DIST-SHA256). Auslieferung: `cd ~/build/813555b9/deploy/website && sudo -E ./website-ausliefern.sh ~/build/website-813555b9/dist`.
 - Rückweg App: `centric-dp:d0c5345` (`sha256:99b3f6d4e091…`; davor `4f73ac9`), Anker `*.vor-20261203T114911Z` im App-Verzeichnis (`~/letzte-umstellung.txt`); Sicherung vor und nach der Umstellung ok, `CENTRIC_PROD_IMAGE` als Digest-Referenz `centric-dp@sha256:9518e748…`
 - E-9-Vorprüfung auf Sicherungskopie (Snapshot 03.12. 10:41 UTC, Wegwerfverzeichnis gelöscht): 5 Räume, 7 Betriebe, frühester zulässiger Stichtag 2027-02-01 (Januar 2027 in Prüfbetrieb A freigegeben), 0 Personen mit Änderung an geschützten Tagen, D-1: 0 betroffene Altabschlüsse.
 - Zugangserneuerung (E-8): verwaistes Skript aus alter Termius-Sitzung beendet (wartete nur auf Eingabe, keine Zugangsdatei geändert). Durchführung mit Betreiber-Mitwirkung offen; vorübergehender Ursprungsschlüssel noch in der .env.
@@ -22,16 +23,15 @@ Zurückgenommen (Befund Worker 2, 2026-12-03 06:05):
 - `CENTRIC_HILFE_ASSISTENT=suche` statt `an` – kein Antwortdienst (Gateway) vorhanden.
 
 ## Zuständigkeiten (Worker)
+Rahmen seit 03.12. 16:45 (Betreiber): ein dauerhaft arbeitender Sonnet-Worker, bei Bedarf ein zweiter, höchstens zwei gleichzeitig einschließlich Reviewer; Opus nur gezielt für anspruchsvolle Reviews.
+
 | Nr | Modell | Auftrag | Status |
 |---|---|---|---|
-| 1 | sonnet | Live-Suite A2 gegen ccdf15e (0db7ee1-Lauf: 12 grün, Befund W1-L3 behoben) | läuft |
-| 2 | opus | Playwright-Volllauf lokal (Vitest-Volllauf: 17 431 grün, 1 Umgebungsfall) | läuft |
-| 3 | sonnet | Rahmenabweichungen aller Ansichten (Rubrik, H1-Größe, Kopfknöpfe, Telefon-Kopf), Start Intelligence/Halbkreis, Monatsplan Filter/Besetzung | läuft |
-| 4 | sonnet | (Kontrast, Radius-Spec, Website fertig) – Folgeauftrag | läuft |
-| 5 | sonnet | Exportwege Ende zu Ende (Mail-Ablaufprüfung fertig) | läuft |
-| 6b | opus | Laufendes Sicherheitsreview der Design-Integrationen (W3/W4/W8) | läuft |
-| 7 | sonnet | Branchenmodule Ende zu Ende, Fehler beheben | läuft |
-| 8 | sonnet | Offene Referenzansichten 29/30/11/12 + Diagramme (Inventur fertig: 127 Funktionen, 13/47 Ansichten) | läuft |
+| 15 | sonnet | E-6-Rest: Moduleinstellungen, Anlagen, Kennzahlen | fertig, im Hauptstand |
+| 16 | sonnet | Website-Überarbeitung mit Hallmark (drei Reviewrunden) | fertig, im Hauptstand (813555b9), Auslieferung wartet auf Betreiber-sudo |
+| 17 | sonnet | E7-W Low L1–L4 und Testschwächen | fertig, Zweig `w17/e7w-nachbesserung`, dunkel, wartet auf Betreiberentscheidung |
+| 18 | sonnet | Z10-Sperrgründe | fertig, im Hauptstand; WR-4 braucht Entscheidung |
+| – | opus | E7-W-Sicherheitsreview, Designreview mit Nachprüfung | fertig |
 Produktionsänderungen: nur der Koordinator.
 
 ## Funktionsübersicht
@@ -47,7 +47,7 @@ Produktionsänderungen: nur der Koordinator.
 - Geteilte Dienste (E-6 D-1 bis D-1d, W12): Offene Vormonate ändern Plan- und Kontostunden bei geteilten Diensten, weil jetzt beide Abschnitte zählen. Das ist eine gewollte Korrektur. Geschlossene Monate bleiben eingefroren (Rechenstand 3 nennt sich in der Lohnausgabe, neue Abschlüsse Rechenstand 4).
 
 ## Berichte
-Letzter Bericht: `docs/berichte/2026-12-03/1617-FORTSCHRITT.md`. Nächster: Job `d8d6b32c`, 18:17.
+Letzter Bericht: `docs/berichte/2026-12-03/1817-FORTSCHRITT.md`. Nächster: Job `d8d6b32c`, 20:17.
 
 ## Berichtsvorgaben (Betreiber, 2026-12-03 ~08:20, verbindlich ab dem nächsten Zweistundenbericht)
 
