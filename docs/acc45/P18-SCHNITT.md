@@ -441,6 +441,21 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     Version.
   - Routeninventar, RECHTEMATRIX und INVENTAR macht W8; der Client (beantworteEinsatz für Beschäftigte) folgt.
   - Tests `pruefungen/entwuerfe-p18-11-einsatz-zusagen.test.js` (auch dunkel über den echten Handler); 17 Mutationen rot.
+  - **Nacharbeit Review W10 H-3 (High) und L-24 (Koordinator 2026-12-03):** Beschäftigte konnten per PUT selbst eine
+    offene Einsatzanfrage an sich anlegen und sie dann zusagen. Jetzt:
+    - Anlegen: anfragenZusammen (Beschäftigte) übergeht neue eigene Einsatzanfragen, Typwechsel zu „einsatz“ und jede
+      Änderung an einem Angebot still; einheitZusammen weist eine neue Einsatzanfrage ohne plan.edit ab.
+    - Herkunftsmarke `angebotVon`/`angebotAm` (server/lib/einsatzangebot.mjs): setzt zusammenfuehren für jede Rolle nach
+      dem Zusammenführen — nur für neue (oder im Kern geänderte) Einsatzanfragen einer Sitzung mit plan.edit.all oder
+      plan.edit.unit; ein Client-Wert zählt nie, eine gespeicherte Marke bleibt bei gleichem Kern (Art, Person, Tag, Dienst).
+    - Endpunkt: nur Angebote mit Marke, sonst `angebot-unbekannt` (404).
+    - L-24: Die Lücke muss noch bestehen (`besetzung` des Tages, Dienst unterbesetzt), sonst 409 `luecke-geschlossen`;
+      ohne festgelegten Bedarf entscheidet das Angebot. Offene Angebote, deren Zelle sich ändert, verfallen („abgelehnt“,
+      Antwort „Plan geändert“) — im PUT, in der Sofortänderung und beim Veröffentlichen.
+    - Warnung (Entscheidung): `planung-entscheidet` (409) mit Hinweistext „Die Planung muss entscheiden …“, ohne
+      Befunde; die Oberfläche zeigt das als Hinweis, nicht als Fehler (Client folgt).
+    - Differenztest antrag-kapern-orakel: Referenzkopie um die bewusste H-3-Regel ergänzt. Offen bei W8:
+      routen-inventar (neuer Weg), RECHTEMATRIX-Wortlaut. 15 Mutationen rot.
 
 ### P18-10 Oberfläche (T8) — 4–7 PT, in drei Lieferungen
 

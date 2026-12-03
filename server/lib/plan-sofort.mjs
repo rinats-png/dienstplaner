@@ -34,6 +34,7 @@ import { BESTAETIGUNGEN_JE_SPEICHERN } from "./bestaetigungen.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
+import { angeboteVerfallen } from "./einsatzangebot.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 
 /** Codes und ihr Status. */
@@ -120,7 +121,8 @@ export function sofortKern(m, { ym, v, version, zellen, ich, rolle, heute, am, j
     if (z.wert === null) delete abweichungen[k];
     else abweichungen[k] = z.wert;
   }
-  const geaendert = { ...m, abweichungen };
+  /* L-24: offene Einsatzangebote zu geänderten Zellen verfallen im selben Schreiben. */
+  const geaendert = angeboteVerfallen(m, { ...m, abweichungen });
   const nachher = aufgeloesterMonat(geaendert, ym);
   const diff = planDifferenz(vorher, nachher, { nachTag: vortag(ab) });   // heute zählt (8b), laufende Nacht von gestern (M-3)
   if (!diff.length) return { absage: nein("keine-aenderung") };

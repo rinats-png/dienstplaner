@@ -24,6 +24,7 @@ import { mitteilungenVorfiltern, mitteilungenErzeugen, NOTRUF_ARTEN as NOTRUF_NA
 import { ABWEICHUNG_GRUENDE, bestaetigungMitteilungen, BEFUND_KATALOG, sperrtBefund,
   BESTAETIGUNGEN_JE_SPEICHERN, BESTAETIGUNGEN_GESAMT, BESTAETIGUNGEN_JE_TAG, schutzKonfliktMitteilungen, schutzEntferntMitteilungen } from "./bestaetigungen.mjs";
 import { nichtUebernommenNormal } from "./selbstplanung.mjs";
+import { angebotsmarken, angeboteVerfallen } from "./einsatzangebot.mjs";
 import { freigegebeneMonate, planFreigabePflicht } from "./planfreigabe.mjs";
 import { fachpruefungUebermittlung, sperrendeBefunde, letzteLaufzeit } from "./schutzdurchsetzung.mjs";
 import { EINWILLIGUNG_ARTEN } from "./schutzpruefung.mjs";
@@ -288,6 +289,11 @@ function anfragenZusammen(alt, neu, ich) {
          andere unzulässige Änderungen; dieselbe Antwort wie für eine Kennung, die es nicht gibt. Kein neuer Antrag
          unter anderer Kennung (ein zweiter, nicht bestellter Vorgang); so halten es Krankmeldung und Notruf schon. */
       if (vorher) uebergangen.add(a.id);   // gleiche Schreibung: unten zurückgelegt; sonst bleibt er ohnehin
+    } else if (eigenerEintrag(a, ich) && (a.typ === "einsatz" || (vorher && vorher.typ === "einsatz"))) {
+      /* Review W10 H-3: Einsatzanfragen legt die Planung an; Beschäftigte legen keine an, machen keinen Antrag dazu und
+         ändern ein Angebot nicht (Zusage über POST /api/einsatz-zusagen). Still übergangen wie andere unzulässige
+         Änderungen. */
+      if (vorher) aus.push(vorher);
     } else if (eigenerEintrag(a, ich)) {
       /* Eigener Antrag: anlegen, ändern, zurückziehen — aber nicht entscheiden. */
       const status = ANTRAGSTATUS_SELBST.includes(a.status) ? a.status
@@ -1572,11 +1578,35 @@ export function zusammenfuehren(gespeichert, uebermitteltRoh, sitzung, optionen 
      auf beiden Seiten dieselbe Entfernung: Ohne Wirkung bleibt ein abgeleitetes Feld jetzt auch im Altinhalt;
      der nächste Schreibvorgang räumt es weg. Keine Rechteprüfung ändert sich — verglichen wird nur Gleiches mit Gleichem. */
   const aus = zusammenfuehrenKern(ohneBetriebsSession(abgeleiteteEntfernen(gespeichert)), ohneBetriebsSession(uebermitteltRoh), sitzung, optionen);
-  const ergebnis = aus && typeof aus === "object" && !Array.isArray(aus) && !aus.verweigert
+  const ergebnis0 = aus && typeof aus === "object" && !Array.isArray(aus) && !aus.verweigert
     ? { ...ohneBetriebsSession(aus), session: null } : aus;
+  const ergebnis = angeboteNachziehen(gespeichert, ergebnis0, sitzung);
   if (offenePruefung && ergebnis && typeof ergebnis === "object" && !ergebnis.verweigert) OFFENE_PRUEFUNG.set(ergebnis, offenePruefung);
   offenePruefung = null;
   return ergebnis;
+}
+
+/* Review W10 H-3, L-24 (einsatzangebot.mjs): Herkunftsmarke der Einsatzanfragen (nur Sitzungen mit plan.edit, nie vom
+   Client) und Verfall offener Angebote, deren Zelle sich geändert hat — für jede Rolle nach dem Zusammenführen. */
+function angeboteNachziehen(gespeichert, ergebnis, sitzung) {
+  if (!ergebnis || typeof ergebnis !== "object" || ergebnis.verweigert || !Array.isArray(ergebnis.mandanten)) return ergebnis;
+  const rolle = sitzung && typeof sitzung.rolle === "string" ? sitzung.rolle : null;
+  const darfAnbieten = !!rolle && (darf(rolle, "plan.edit.all") || darf(rolle, "plan.edit.unit"));
+  const alt = new Map((gespeichert && Array.isArray(gespeichert.mandanten) ? gespeichert.mandanten : [])
+    .filter((m) => m && typeof m === "object").map((m) => [String(m.id), m]));
+  const am = new Date().toISOString();
+  let anders = false;
+  const mandanten = ergebnis.mandanten.map((m) => {
+    if (!m || typeof m !== "object") return m;
+    const altM = alt.get(String(m.id)) || null;
+    const n = angeboteVerfallen(altM, angebotsmarken(altM, m, { darfAnbieten, von: sitzung ? sitzung.person : null, am }));
+    if (n !== m) anders = true;
+    return n;
+  });
+  if (!anders) return ergebnis;
+  const neu = { ...ergebnis, mandanten };
+  if (OFFENE_PRUEFUNG.has(ergebnis)) OFFENE_PRUEFUNG.set(neu, OFFENE_PRUEFUNG.get(ergebnis));
+  return neu;
 }
 
 /* Fachprüfung außerhalb (Review B2): Mit { fachpruefung: "aussen" } prüft
@@ -2662,6 +2692,9 @@ export function einheitZusammen(altM, neuM, sitzung) {
             if (!eigen(x.personId) && !imBereich(x.personId, x.von)) return nein(fremdText(x.personId, x.von));
             if ((x.status || "offen") !== "offen")
               return nein("Ein neuer Antrag ist offen — entschieden wird er danach.");
+            /* Review W10 H-3: Einsatzanfragen nur mit plan.edit (die Marke setzt zusammenfuehren). */
+            if (x.typ === "einsatz" && !(darf(sitzung.rolle, "plan.edit.unit") || darf(sitzung.rolle, "plan.edit.all")))
+              return nein("Einsatzanfragen stellt die Planung.");
             ergebnis.push({ ...x, status: "offen", freigaben: undefined, entschieden: undefined, durch: undefined });
             continue;
           }

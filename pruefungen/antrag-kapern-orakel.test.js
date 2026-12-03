@@ -234,7 +234,11 @@ function altAnfragenZusammen(alt, neu, ich) {
   const aus = [];
   for (const a of neueNachId.values()) {
     const vorher = alteNachId.get(a.id);
-    if (eigenerEintrag(a, ich)) {
+    /* Review W10 H-3 (bewusste Änderung, nachgezogen): eine eigene Einsatzanfrage legen Beschäftigte nicht an und ändern
+       sie nicht — die gespeicherte bleibt, eine neue fällt weg. */
+    if (eigenerEintrag(a, ich) && (a.typ === "einsatz" || (vorher && vorher.typ === "einsatz"))) {
+      if (vorher) aus.push(vorher);
+    } else if (eigenerEintrag(a, ich)) {
       const status = ANTRAGSTATUS_SELBST.includes(a.status) ? a.status
         : (vorher ? vorher.status : "offen");
       aus.push(vorher

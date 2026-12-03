@@ -13,8 +13,11 @@
      keine-version / vergangen / monat-abgeschlossen. Basisversion ist die aktuelle (der Server liest sie unter der Sperre).
    - Im selben Schreiben wie bisher beantworteEinsatz (plan.js): das Angebot „genehmigt“, ein Einspringer-Eintrag, die
      übrigen offenen Angebote derselben Lücke (Tag und Dienst) „abgelehnt“ mit „anderweitig besetzt“.
+   - Nur Angebote mit der Herkunftsmarke des Servers (einsatzangebot.mjs, Review W10 H-3): selbst angelegte Anfragen
+     zählen nie. Die Lücke muss noch bestehen (L-24: Dienst am Tag unterbesetzt, sonst luecke-geschlossen; ohne
+     festgelegten Bedarf entscheidet das Angebot).
    - Fachprüfung verbindlich, nur über die eigene Zelle (Bereich: die Person selbst): sperrend → befund-sperrt; warnend →
-     bestaetigung-noetig (Beschäftigte bestätigen nicht — die Planung entscheidet). Hat die Person den Dienst schon, wirkt
+     planung-entscheidet mit Hinweistext, ohne Befunde (Beschäftigte bestätigen nicht — die Planung entscheidet). Hat die Person den Dienst schon, wirkt
      die Zusage ohne neue Version (nur das Angebot und der Einspringer-Eintrag).
    - Antwort und Spur nur Zahlen; die Kennungen der Mitteilungen gehen als `zustellen` an den Aufrufer.
 
@@ -30,6 +33,8 @@ import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand
 import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { randomBytes } from "node:crypto";
+import { hatAngebotsmarke } from "./einsatzangebot.mjs";
+import { besetzung } from "./engine/plan.mjs";
 
 /** Codes und ihr Status. */
 export const ZUSAGE_STATUS = Object.freeze({
@@ -37,8 +42,10 @@ export const ZUSAGE_STATUS = Object.freeze({
   "angebot-unbekannt": 404, "monat-abgeschlossen": 409, "vergangen": 409, "keine-version": 409, "entwurf-unstimmig": 409,
   "konflikt": 409, "bestand-grenze": 422, "schreiben-fehlgeschlagen": 503, "schreiben-unklar": 500,
   "befund-sperrt": 409, "bestaetigung-noetig": 409, "bestaetigung-ungueltig": 422, "pruefung-zu-lang": 503,
-  "veroeffentlichung-geaendert": 409, "keine-aenderung": 409,
+  "veroeffentlichung-geaendert": 409, "keine-aenderung": 409, "luecke-geschlossen": 409, "planung-entscheidet": 409,
 });
+/** Entscheidung des Koordinators (H-3, 4.): Warnungen bestätigen Beschäftigte nicht — die Planung entscheidet. */
+export const PLANUNG_ENTSCHEIDET = "Die Regelprüfung meldet einen Hinweis zu diesem Einsatz. Die Planung muss entscheiden — deine Zusage ist noch nicht eingetragen.";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -56,6 +63,8 @@ export function offenesAngebot(m, id, ich) {
   if (!istObjekt(m) || !ich || !Array.isArray(m.anfragen)) return null;
   const a = m.anfragen.find((x) => istObjekt(x) && x.id === id);
   if (!a || a.typ !== "einsatz" || a.status !== "offen" || String(a.personId) !== String(ich.id)) return null;
+  /* Review W10 H-3: nur mit der Herkunftsmarke des Servers (angelegt von einer Sitzung mit plan.edit). */
+  if (!hatAngebotsmarke(a)) return null;
   if (typeof a.von !== "string" || !TAG.test(a.von) || a.bis !== a.von || typeof a.dienstId !== "string") return null;
   const dienst = (Array.isArray(m.dienstarten) ? m.dienstarten : []).some((d) => istObjekt(d) && d.id === a.dienstId);
   return dienst ? a : null;
@@ -106,6 +115,9 @@ export async function zusagenAktion({ store, sitzung, rumpf, jetzt }, an = ENTWU
     const version = v && Number.isInteger(v.version) ? v.version : 0;
     if (version < 1) return ab(nein("keine-version"));
     if (pruefeEntwurfsmodell(m)) return ab(nein("entwurf-unstimmig"));
+    /* L-24: die Lücke muss noch bestehen (Dienst am Tag unterbesetzt); ohne festgelegten Bedarf entscheidet das Angebot. */
+    const bes = besetzung(m, a.von)[a.dienstId];
+    if (bes && !bes.bedarfOffen && Number.isFinite(bes.soll) && bes.diff >= 0) return ab(nein("luecke-geschlossen"));
 
     const vermerkt = zusageVermerken(m, a, am);
     const zellen = [{ person: String(ich.id), tag: a.von, wert: a.dienstId }];
@@ -126,6 +138,8 @@ export async function zusagenAktion({ store, sitzung, rumpf, jetzt }, an = ENTWU
     }
     if (b.absage) return ab(b.absage);
     const f = await fachlich(m, b.mandant, {}, sitzung, heute, { pruefmodus: false, imBereich });
+    /* Warnung: kein Fehler, sondern „Planung muss entscheiden“ — ohne die Befunde (sie können andere betreffen). */
+    if (f.absage && f.absage.daten.code === "bestaetigung-noetig") return ab(nein("planung-entscheidet", { text: PLANUNG_ENTSCHEIDET }));
     if (f.absage) return ab(f.absage);
     const w = await sofortSchreiben({ store, sitzung, raum, mit, m, neuM: f.mandant, b, am, durch: "Einsatz zugesagt" });
     if (w) return ab(w);
