@@ -65,6 +65,8 @@ export function offenesAngebot(m, id, ich) {
   if (!a || a.typ !== "einsatz" || a.status !== "offen" || String(a.personId) !== String(ich.id)) return null;
   /* Review W10 H-3: nur mit der Herkunftsmarke des Servers (angelegt von einer Sitzung mit plan.edit). */
   if (!hatAngebotsmarke(a)) return null;
+  /* Review W10 Info 1: kein Angebot an sich selbst — vier Augen bei der Zusage. */
+  if (String(a.angebotVon) === String(a.personId)) return null;
   if (typeof a.von !== "string" || !TAG.test(a.von) || a.bis !== a.von || typeof a.dienstId !== "string") return null;
   const dienst = (Array.isArray(m.dienstarten) ? m.dienstarten : []).some((d) => istObjekt(d) && d.id === a.dienstId);
   return dienst ? a : null;
@@ -82,6 +84,45 @@ function zusageVermerken(m, a, am) {
   const einspruenge = [{ id: `s${randomBytes(6).toString("hex")}`, personId: a.personId, datum: a.von, dienstId: a.dienstId, zeit },
     ...(Array.isArray(m.einspruenge) ? m.einspruenge : [])];
   return { ...m, anfragen, einspruenge };
+}
+
+/**
+ * Die Aktion hinter POST /api/einsatz-absagen (Koordinator, 2026-12-03): Die angebotene Person lehnt ein markiertes
+ * offenes Angebot ab. Dunkel, gleiche Sitzungs- und Rumpfprüfung wie die Zusage, kein Existenzorakel (angebot-unbekannt).
+ * Wirkung: Status „abgelehnt“, Antwort und `abgesagtAm` als Vermerk für die Planung — kein Plan, keine Version. Gilt
+ * unabhängig von Monat, Version und Aktivierung des Betriebs (der Plan bleibt unberührt).
+ * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} a
+ * @param {any} [an] Schalter — nur für Prüfungen
+ * @returns {Promise<{ status: number, daten: any, ausgang: string, spur: string }>}
+ */
+export async function absagenAktion({ store, sitzung, rumpf, jetzt }, an = ENTWURFSMODELL_AN) {
+  const rolle = istObjekt(sitzung) && typeof sitzung.rolle === "string" ? sitzung.rolle : "?";
+  const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `Einsatz abgesagt · Rolle ${rolle} · ${e.daten.code}` });
+  if (an !== true) return ab(nein("entwurfsmodell-aus"));
+  if (!sitzungKannZusagen(sitzung)) return ab(nein("keine-berechtigung"));
+  if (!istObjekt(rumpf) || Object.keys(rumpf).some((k) => k !== "anfrage") || typeof rumpf.anfrage !== "string" || !KENNUNG.test(rumpf.anfrage))
+    return ab(nein("anfrage-ungueltig"));
+  const heute = betriebstag(jetzt);
+  const am = jetzt.toISOString();
+  const raum = String(sitzung.bestand);
+  return await unterRaumsperre(raum, async () => {
+    const mit = await bestandLesenStreng(store, sitzung.bestand);
+    const m = eigenerBetrieb(mit, sitzung);
+    if (!istObjekt(m)) return ab(nein("betrieb-unbekannt"));
+    const a = offenesAngebot(m, rumpf.anfrage, aktivePerson(m, sitzung.person, heute));
+    if (!a) return ab(nein("angebot-unbekannt"));
+    const vermerkt = { ...m, anfragen: m.anfragen.map((x) => (x === a
+      ? { ...x, status: "abgelehnt", antwort: "Von der angefragten Person abgesagt", abgesagtAm: am } : x)) };
+    const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? vermerkt : x)) };
+    if (!pruefeGestalt(neu, { vorher: mit.bestand }).ok) return ab(nein("bestand-grenze"));
+    try {
+      const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: "Einsatz abgesagt" });
+      if (!erg.ok) return ab(nein("konflikt"));
+    } catch {
+      return ab(nein("schreiben-unklar"));
+    }
+    return { status: 200, ausgang: "erfolg", spur: `Einsatz abgesagt · Rolle ${rolle} · erfolg`, daten: { ok: true, geschrieben: true } };
+  });
 }
 
 /**

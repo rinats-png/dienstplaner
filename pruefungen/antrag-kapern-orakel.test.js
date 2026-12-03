@@ -254,7 +254,7 @@ function altAnfragenZusammen(alt, neu, ich) {
     }
   }
   for (const v of alteNachId.values())
-    if (!neueNachId.has(v.id) && !eigenerEintrag(v, ich)) aus.push(v);
+    if (!neueNachId.has(v.id) && (!eigenerEintrag(v, ich) || v.typ === "einsatz")) aus.push(v);   // Review W10 Info 3 (nachgezogen)
   return aus;
 }
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);

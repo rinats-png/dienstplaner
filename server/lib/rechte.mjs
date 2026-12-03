@@ -317,9 +317,10 @@ function anfragenZusammen(alt, neu, ich) {
     }
     /* Neuer fremder Antrag: verworfen. */
   }
-  /* Fremde Anträge, die nicht mehr mitgeschickt wurden, bleiben. */
+  /* Fremde Anträge, die nicht mehr mitgeschickt wurden, bleiben — ebenso eigene Einsatzanfragen: ein Angebot der Planung
+     löschen Beschäftigte nicht durch Weglassen (Review W10 Info 3). */
   for (const v of alteNachId.values())
-    if ((!neueNachId.has(v.id) || uebergangen.has(v.id)) && !eigenerEintrag(v, ich)) aus.push(v);
+    if ((!neueNachId.has(v.id) || uebergangen.has(v.id)) && (!eigenerEintrag(v, ich) || v.typ === "einsatz")) aus.push(v);
   return aus;
 }
 

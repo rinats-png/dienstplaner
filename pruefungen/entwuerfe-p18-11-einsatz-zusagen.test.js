@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { aufgeloesterMonat, planInhaltHash, pruefeEntwurfsmodell } from "../server/lib/entwurfsmodell.mjs";
-import { zusagenAktion, ZUSAGE_STATUS } from "../server/lib/einsatz-zusagen.mjs";
+import { zusagenAktion, absagenAktion, ZUSAGE_STATUS } from "../server/lib/einsatz-zusagen.mjs";
 import { abbildSchluessel } from "../server/lib/plan-veroeffentlichen.mjs";
 import { zusammenfuehren } from "../server/lib/rechte.mjs";
 import { sofortAktion } from "../server/lib/plan-sofort.mjs";
@@ -60,6 +60,7 @@ async function raum(mandanten) {
 }
 const lesen = async (r) => B.bestandLesen(laden(), r);
 const zusagen = (r, anfrage, sitz) => zusagenAktion({ store: laden(), sitzung: sitz || MA(r), rumpf: { anfrage }, jetzt: JETZT }, true);
+const absagen = (r, anfrage, sitz) => absagenAktion({ store: laden(), sitzung: sitz || MA(r), rumpf: { anfrage }, jetzt: JETZT }, true);
 
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-p18-11-"));
@@ -266,6 +267,109 @@ describe("Review W10 H-3: Herkunftsmarke des Angebots", () => {
     const m = (await lesen(r)).bestand.mandanten[0];
     expect(m.anfragen.find((a) => a.id === "r1")).toMatchObject({ status: "abgelehnt", antwort: "Plan geändert" });
     expect((await zusagen(r, "r1")).daten.code).toBe("angebot-unbekannt");
+  });
+});
+
+describe("Review W10 Nachträge: Low 2, Info 1, Info 3", () => {
+  const S = (rolle, person, extra = {}) => ({ rolle, person, betrieb: 0, mandantId: "m1", ...extra });
+  const put = (sitz, aendere, m = betrieb()) => {
+    const alt = { version: 9, stand: 1, mandanten: [m] };
+    const neu = JSON.parse(JSON.stringify(alt));
+    aendere(neu.mandanten[0]);
+    const e = zusammenfuehren(alt, neu, sitz);
+    expect(e && e.verweigert, JSON.stringify(e && e.verweigert)).toBeFalsy();
+    return e.mandanten[0];
+  };
+  it("Low 2: wieder auf „offen“ gesetzt, bekommt ein abgelehntes oder verfallenes Angebot die Marke neu (Person der Sitzung, Zeit)", () => {
+    const m = put(S("subplaner", "s1", { einheit: "e1" }), (x) => { x.anfragen.find((a) => a.id === "r5").status = "offen"; });
+    const r5 = m.anfragen.find((a) => a.id === "r5");
+    expect(r5.angebotVon).toBe("s1");
+    expect(r5.angebotAm).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(r5.angebotAm).not.toBe("2099-05-01T08:00:00.000Z");
+    /* Unverändert offen: die Marke bleibt. */
+    expect(m.anfragen.find((a) => a.id === "r1")).toMatchObject({ angebotVon: "p1", angebotAm: "2099-05-01T08:00:00.000Z" });
+    /* Verfallen („Plan geändert“) und wieder geöffnet: ebenso neu. */
+    const m2 = put(S("planer", "p1"), (x) => { x.anfragen.find((a) => a.id === "r5").status = "offen"; },
+      betrieb({ extra: { anfragen: [angebot("r5", "a1", "2099-05-12", "M", { status: "abgelehnt", antwort: "Plan geändert" })] } }));
+    expect(m2.anfragen[0].angebotAm).not.toBe("2099-05-01T08:00:00.000Z");
+  });
+  it("Low 2: ohne plan.edit kein Wiederöffnen mit Marke (angebotsmarken rein)", () => {
+    const alt = { anfragen: [angebot("r5", "a1", "2099-05-12", "M", { status: "abgelehnt" })] };
+    const neu = { anfragen: [{ ...alt.anfragen[0], status: "offen" }] };
+    expect(angebotsmarken(alt, neu, { darfAnbieten: false, von: "x", am: "2099-05-10T10:00:00.000Z" }).anfragen[0].angebotVon).toBeUndefined();
+  });
+  it("Info 3: Beschäftigte löschen ein an sie gerichtetes Angebot nicht durch Weglassen; eigene Anträge ziehen sie weiter so zurück", () => {
+    const m = put(S("mitarbeiter", "a1"), (x) => { x.anfragen = x.anfragen.filter((a) => a.personId !== "a1"); });
+    const ids = m.anfragen.map((a) => a.id).sort();
+    expect(ids).toEqual(["r1", "r2", "r3", "r4", "r5", "r6"]);
+    expect(m.anfragen.find((a) => a.id === "r1")).toMatchObject({ status: "offen", angebotVon: "p1" });
+  });
+  it("Info 1: ein Angebot an sich selbst ist kein Angebot (vier Augen) — zusagen und absagen antworten angebot-unbekannt", async () => {
+    const r = await raum([betrieb({ extra: { anfragen: [angebot("r1", "p1", "2099-05-12", "M", { angebotVon: "p1" })] } })]);
+    const stand = (await lesen(r)).stand;
+    expect((await zusagen(r, "r1", MA(r, "p1", { rolle: "planer" }))).daten.code).toBe("angebot-unbekannt");
+    expect((await absagen(r, "r1", MA(r, "p1", { rolle: "planer" }))).daten.code).toBe("angebot-unbekannt");
+    expect((await lesen(r)).stand).toBe(stand);
+  });
+});
+
+describe("Einsatz absagen (POST /api/einsatz-absagen), dunkel", () => {
+  it("Pflicht-Mutation: die angebotene Person sagt ab — Status abgelehnt, Vermerk für die Planung, keine neue Version, ein Schreiben", async () => {
+    const r = await raum([betrieb()]);
+    const vorher = await lesen(r);
+    const e = await absagen(r, "r1");
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    expect(e.daten).toEqual({ ok: true, geschrieben: true });
+    const nach = await lesen(r);
+    expect(Number(nach.stand)).toBe(Number(vorher.stand) + 1);
+    const m = nach.bestand.mandanten[0];
+    expect(m.anfragen.find((a) => a.id === "r1")).toMatchObject({ status: "abgelehnt", antwort: "Von der angefragten Person abgesagt",
+      abgesagtAm: JETZT.toISOString(), angebotVon: "p1" });
+    expect(m.anfragen.filter((a) => a.id !== "r1")).toEqual(vorher.bestand.mandanten[0].anfragen.filter((a) => a.id !== "r1"));
+    expect(m.veroeffentlichung).toEqual(vorher.bestand.mandanten[0].veroeffentlichung);
+    expect(m.abweichungen).toEqual({});
+    expect(e.spur).toBe("Einsatz abgesagt · Rolle mitarbeiter · erfolg");
+    expect((await absagen(r, "r1")).daten.code).toBe("angebot-unbekannt");
+    expect((await zusagen(r, "r1")).daten.code).toBe("angebot-unbekannt");
+  });
+  it("kein Existenzorakel: fremdes, beantwortetes, unbekanntes, anderer Typ, ohne Marke — dieselbe Antwort, nichts geschrieben", async () => {
+    const r = await raum([betrieb({ extra: { anfragen: [...betrieb().anfragen, angebot("r8", "a1", "2099-05-14", "M", { angebotVon: undefined, angebotAm: undefined })] } })]);
+    const stand = (await lesen(r)).stand;
+    for (const id of ["r2", "r5", "gibt-es-nicht", "r7", "r8"]) {
+      const e = await absagen(r, id);
+      expect({ status: e.status, daten: e.daten }, id).toEqual({ status: 404, daten: { ok: false, code: "angebot-unbekannt" } });
+    }
+    expect((await lesen(r)).stand).toBe(stand);
+  });
+  it("Rumpf, Sitzung und Schalter wie die Zusage: vor jedem Lesen abgewiesen", async () => {
+    const falle = new Proxy({}, { get: () => () => { throw new Error("gelesen"); } });
+    const mit = (sitzung, rumpf = { anfrage: "r1" }, an = true) => absagenAktion({ store: falle, sitzung, rumpf, jetzt: JETZT }, an);
+    for (const rumpf of [{}, { anfrage: 1 }, { anfrage: "r1", grund: "x" }, null]) expect((await mit(MA("x"), rumpf)).daten.code).toBe("anfrage-ungueltig");
+    for (const s of [MA("x", null), MA("x", "a1", { demo: true }), MA("x", "a1", { nurSicherung: true }), MA("x", "a1", { intelligence: true })])
+      expect((await mit(s)).daten.code).toBe("keine-berechtigung");
+    for (const an of [false, null, "true", 1]) expect((await mit(MA("x"), { anfrage: "r1" }, an)).daten.code).toBe("entwurfsmodell-aus");
+  });
+  it("dunkel über den echten Handler: der Weg antwortet wie ein unbekannter, nichts geschrieben", async () => {
+    const r = await raum([betrieb()]);
+    const stand = (await lesen(r)).stand;
+    const token = (await sitzungAnlegen({ bestand: r, name: "Va1 Na1", rolle: "mitarbeiter", person: "a1", betrieb: 0, mandantId: "m1" }, 3600 * 1000)).token;
+    const frage = async (pfad, nr) => {
+      const a = await daten(new Request(`http://127.0.0.1:3000${pfad}`, { method: "POST", headers: { host: "127.0.0.1:3000",
+        origin: "http://127.0.0.1:3000", "x-forwarded-for": `10.19.1.${nr}`, authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ anfrage: "r1" }) }), {});
+      return { status: a.status, text: await a.text() };
+    };
+    expect(await frage("/api/einsatz-absagen", 1)).toEqual(await frage("/api/gibt-es-nicht-p18-11a", 2));
+    expect((await lesen(r)).stand).toBe(stand);
+  });
+  it("Quelltext: Weg nur mit der Konstante, frische Sitzung vor der Bremse", () => {
+    const s = readFileSync(path.join(WURZEL, "server/funktionen/daten.mjs"), "utf8");
+    const i = s.indexOf('if (ENTWURFSMODELL_AN === true && pfad === "einsatz-absagen" && req.method === "POST") {');
+    expect(i).toBeGreaterThan(0);
+    const block = s.slice(i, s.indexOf("return antwort(eA.daten, eA.status);", i));
+    expect(block.indexOf("if (!frisch(s)) return neuAnmelden();")).toBeGreaterThan(0);
+    expect(block.indexOf("if (!frisch(s)) return neuAnmelden();")).toBeLessThan(block.indexOf("bremse("));
+    expect(s.split('pfad === "einsatz-absagen"').length).toBe(2);
   });
 });
 

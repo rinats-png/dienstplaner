@@ -74,7 +74,7 @@ import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
 import { entwurfSchreibenAktion, direkteAenderungGesperrt, nachtragVermerken } from "../lib/plan-entwurf.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
-import { zusagenAktion } from "../lib/einsatz-zusagen.mjs";
+import { zusagenAktion, absagenAktion } from "../lib/einsatz-zusagen.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen } from "../lib/schichtzuordnung.mjs";
@@ -3387,6 +3387,19 @@ async function behandeln(req, context, ctx) {
         }
       }
       return antwort(eZ.daten, eZ.status);
+    }
+
+    /* ------ Einsatz absagen (Koordinator, 2026-12-03) ------
+       Dunkel wie die Zusage: Die angebotene Person lehnt ein markiertes Angebot ab (server/lib/einsatz-zusagen.mjs
+       absagenAktion) — frische Sitzung, erst die Bremse, dann die Spur (nur Rolle und Ausgang). Kein Plan, keine Zustellung. */
+    if (ENTWURFSMODELL_AN === true && pfad === "einsatz-absagen" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();
+      const kA = kennung(req, s);
+      const bA = await bremse("schreiben", kA);
+      if (!bA.frei) return zuVielAntwort(bA.wartet);
+      const eA = await absagenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kA, eA.ausgang, eA.spur, wer);
+      return antwort(eA.daten, eA.status);
     }
 
     /* ------ Plan veröffentlichen (WP-23 Option C, P18-3 Prüfmodus, P18-4 Schreiben) ------

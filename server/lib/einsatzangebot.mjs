@@ -6,6 +6,7 @@
    `angebotAm` (Zeit). Die Marke ist ein Serverfeld — vom Client weder setzbar noch änderbar:
    - Ein mitgeschickter Wert zählt nie. Ein bestehendes Angebot behält die gespeicherte Marke, solange Art, Person,
      Tag und Dienst gleich bleiben.
+   - Wieder auf „offen“ gesetzt (vorher abgelehnt oder verfallen) gilt es als neu angelegt (Review W10 Low 2).
    - Neu angelegt (oder im Kern geändert) bekommt eine Einsatzanfrage die Marke nur von einer Sitzung mit plan.edit
      (plan.edit.all oder plan.edit.unit); sonst keine.
    Verfall (L-24): Ändert sich die Zelle eines offenen Angebots (abweichungen[person|tag]), verfällt es — Status
@@ -35,8 +36,10 @@ export function angebotsmarken(altM, neuM, { darfAnbieten, von, am }) {
     if (!istObjekt(x)) return x;
     const v = alt.get(String(x.id));
     let marke = null;
-    if (v && hatAngebotsmarke(v) && gleichKern(v, x)) marke = { angebotVon: v.angebotVon, angebotAm: v.angebotAm };
-    else if (x.typ === "einsatz" && darfAnbieten && von !== undefined && von !== null && (!v || !gleichKern(v, x)))
+    /* Review W10 Low 2: ein abgelehntes oder verfallenes Angebot, das wieder „offen“ wird, ist ein neues Angebot. */
+    const wiederOffen = !!v && v.status !== "offen" && x.status === "offen";
+    if (v && hatAngebotsmarke(v) && gleichKern(v, x) && !wiederOffen) marke = { angebotVon: v.angebotVon, angebotAm: v.angebotAm };
+    else if (x.typ === "einsatz" && darfAnbieten && von !== undefined && von !== null && (!v || !gleichKern(v, x) || wiederOffen))
       marke = { angebotVon: String(von), angebotAm: am };
     const ohne = { ...x };
     for (const f of ANGEBOT_MARKE) delete ohne[f];
