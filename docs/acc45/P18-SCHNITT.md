@@ -1,0 +1,214 @@
+# P18 Planfreigabe (WP-23 Option C): Umsetzungsschnitt
+
+Stand 2026-12-03 (W7). Nur Planung, kein Code gebaut. Grundlage:
+- `ENTSCHEIDUNGSVORLAGE-VEROEFFENTLICHUNG-ENTWURF.md` (kurz „Vorlage“), Abschnitt ENTSCHIEDEN 2026-11-29 und Abschnitte 1 bis 6
+- `BETREIBERAUFGABEN.md` (Entscheidungen ENTWURF-E-3, KENNUNG-E-5, MITTEILUNG-E-2; H-32, H-33)
+- `work-packages.json` (WP-23, WP-48, WP-I7, WP-I9) und `RELEASE-UNFERTIG.json`
+- der Code auf `acc45/steuerung-archiv` @ `35f776b9`
+
+Schätzungen in Personentagen (PT). Sie sind wie in der Vorlage geschätzt und nicht gemessen.
+
+## 0. Was sich seit der Vorlage geändert hat
+
+| Punkt | Vorlage (29.11.) | Code heute | Folge für den Schnitt |
+|---|---|---|---|
+| T0 Sichtbarkeitsriegel der Planvorschlag-Übernahme (S7) | offen, „sofort“ | gebaut: `planer-aktion.mjs` weist sichtbare Tage mit `monat-veroeffentlicht` bzw. `plan-sichtbar` ab (Zeilen 233–251) | entfällt als Paket; bleibt Pflicht-Regressionstest |
+| PR-B Verbessern (#623) | nicht integriert | integriert (`planer-verbessern-aktion.mjs`, gleiche Sperren und `benutzerkennung-fehlt`) | T5 setzt auf PR-B auf |
+| `PLANER_AN`, `PLANER_AGGREGATE_AN` | AUS | `true` seit 2026-11-30 (Testrelease, synthetische Betriebe; `RELEASE-UNFERTIG.json` „planer“) | Der Planer schreibt heute nur in nie veröffentlichte Monate. Erst T5 macht ihn in laufenden Monaten nützlich. Daher T5 früher einplanen als in Vorlage 6.2. |
+| ENTWURF-E-3 Horizont und Rückweg | FREIGABE OFFEN | ENTSCHIEDEN (Option A): laufender Monat bis letzter Monat mit Einteilungen, mindestens der ganze Folgemonat; Leitung kann im Trockenlauf erweitern; sichtbare Pläne nie unsichtbar; Rückweg 14 Kalendertage nur ohne neue Veröffentlichung | P18-11 kann mit festen Werten gebaut werden |
+| KENNUNG-E-5 | FREIGABE OFFEN | ENTSCHIEDEN: 60 Tage je Betrieb ab Aktivierung; Selbststart ohne personenlosen Planungscode (B3-3) | B-3 ist baubar, Voraussetzung für P18-11 b |
+| MITTEILUNG-E-2 Inhalt und Empfänger | Entwurf | ENTSCHIEDEN: nur Betroffene; Tag, Dienst alt/neu, Zeitpunkt, Verweis auf eigenen Plan; keine Gründe, keine Dritten; Push datensparsam. Wiederherstellung: kontrollierter Abgleich, Mitteilungen erst nach Prüfung. Stammdaten nicht pauschal sperren. Sondereinsätze/Ausschreibungen: Vorbereitung an Entwurfstagen ja, verbindlich erst mit Veröffentlichung | P18-5, P18-6, P18-8 folgen dem |
+| MITTEILUNG-E-2 Hinweis auf CENTRIC-Mitwirkung | offen | EXTERNE BESTÄTIGUNG OFFEN (8a) | Text in P18-5 vorbereiten, aber nicht ausgeben |
+| H-32 (BetrVG, KI-VO, DSFA) und H-33 (produktive Aktivierung) | offen | offen | blockieren nur das Einschalten, nicht den Bau |
+
+Zeilenangaben der Vorlage stimmen nicht mehr überall. Jedes Paket prüft seine Stellen vorher mit
+`git grep -n -E "freigaben|planFreigabeAktiv|freigegebeneMonate|istEntwurfstag|planstaende"` neu.
+
+## 1. Regeln für jedes Paket
+
+1. **Dunkel ausliefern.** Code-Konstante `ENTWURFSMODELL_AN = false` (P18-1). Jedes Paket ist mit der Konstante aus
+   verhaltensneutral und kann einzeln integriert werden. Mit `false` gilt das heutige Freigabemodell unverändert.
+   Kein Paket schaltet die Konstante um; das ist H-33 (Betreiber).
+2. **Fail-closed bei Konstante aus.** Neue Felder (`veroeffentlichung`, `entwuerfe`, `entwurfAbweichungen`) werden über
+   `PUT /api/bestand` abgewiesen, neue Routen antworten `entwurfsmodell-aus` (409) ohne zu lesen oder zu schreiben.
+3. **Test-first.** Jedes Paket nennt seine Pflicht-Mutationen aus Vorlage 5.4. Jede ist einzeln rot, bevor der Code kommt.
+4. **Keine neuen Rechte** für Betriebsrat, Schichtverantwortung und Beschäftigte (Vorlage 2.7).
+5. **Keine Klarnamen** in Version, Verlauf oder Protokoll; nur Personenkennung, Zahlen, Monat.
+6. **Dateibesitz.** `App.jsx`, `navigation.js`, `rahmen.jsx`, `mobil.jsx` gehören W3. P18-10 liefert Komponenten und eine
+   Einhängestelle, W3 hängt ein (wie bei der Betriebsrat-Modulsicht).
+
+## 2. Pakete
+
+Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel laufen (Abschnitt 3).
+
+### P18-1 Schalter und reiner Kern (T1, Teil 1) — 1–1,5 PT
+
+- **Inhalt:** neue Datei `server/lib/entwurfsmodell.mjs`, nur reine Funktionen, keine Route, keine Ablage:
+  - `ENTWURFSMODELL_AN = false`; `entwurfsmodellAktiv(m)` = Konstante UND `einstellungen.entwurfsmodell.aktiv === true`
+  - Formprüfung der drei neuen Strukturen (Vorlage 2.2), Grenzen nach Betriebsgröße
+  - `aufgeloesterMonat(m, ym)` über `engine/plan.mjs` `personTag`, kanonisch sortiert; `planInhaltHash` (SHA-256)
+  - `entwurfUeberlagert(m, ym)` (veröffentlicht ⊕ Überlagerung) und `planDifferenz(vorher, nachher, { nachTag })` im
+    Differenzformat (nur Person, Tag, vorher, nachher)
+  - Eintrag in `RELEASE-UNFERTIG.json` mit Sollwert `false`
+- **Tests:** Schalter über Umgebung, Kopf oder Abfrage nicht umgehbar; Hash gleich bei gleicher Bedeutung und anders bei
+  einer Zelle; Differenz ohne Grund und Herkunft; Konstante aus → `entwurfsmodellAktiv` immer falsch.
+- **Lieferbar, weil:** niemand ruft die Funktionen auf.
+
+### P18-2 Speicher, Sicht und Abweisung (T1, Teil 2) — 2–3 PT
+
+- **Inhalt:**
+  - `entwurfAbweichungen` in `scherben.mjs` `MONATSFELDER`; in `teilweg.mjs` als `NUR_SERVER` führen (Entscheidung T1 der
+    Vorlage; Empfehlung: `NUR_SERVER`, weil der Entwurf nur über Serverwege entsteht, P18-7). `gestalt.mjs` nachziehen.
+  - `sicht.mjs` Katalog: `entwurfAbweichungen` und `entwuerfe` nie an Beschäftigte und Kunde-ohne-Recht; Schichtverantwortung
+    nur eigene Einheit (wie `abweichungen` heute); Betriebsrat voll (Vorlage 2.7). `veroeffentlichung` an alle ohne `von`.
+  - `rechte.mjs`: `veroeffentlichung`, `entwuerfe`, `entwurfAbweichungen` über `PUT /api/bestand` immer abweisen (Muster
+    `planstaende` nur mit `plan.publish`); Spiegel `freigaben[ym]` im aktivierten Betrieb nur vom Server.
+- **Pflicht-Mutationen:** Sicht liefert eine Entwurfszelle an Beschäftigte; Client schreibt `veroeffentlichung` durch.
+- **Abstimmen mit:** WP-48 (Teilspeicherung, IN_PROGRESS) wegen `teilweg.mjs`.
+- **Lieferbar, weil:** die Felder sind leer und nicht schreibbar.
+
+### P18-3 Veröffentlichen, Prüfmodus (T2, Teil 1) — 1–1,5 PT
+
+- **Inhalt:** `POST /api/plan-veroeffentlichen { ym, basisVersion, entwurf }` **ohne** `bestaetigt`: Rechte
+  (`plan.publish` und Personenkennung, sonst `benutzerkennung-fehlt`; nie Demo-Fremdraum, Sicherungsschlüssel, Intelligence),
+  Basis- und Entwurf-Hash, nur Tage nach heute, Monat nicht abgeschlossen, Befunde über `bestaetigungen.mjs`. Antwort: nur
+  Zahlen (Änderungen, Betroffene, Konflikte). Bremse und Spur wie die Planer-Routen.
+- **Tests:** 409 `veroeffentlichung-geaendert`, `entwurf-geaendert`, `entwurfsmodell-aus`; keine Person|Tag in der Spur.
+- **Lieferbar, weil:** schreibt nichts; mit Konstante aus sofort 409.
+
+### P18-4 Veröffentlichen, Schreiben (T2, Teil 2) — 2–3,5 PT
+
+- **Inhalt:** mit `bestaetigt: true` unter der Raumsperre: Abbild-Blob `veroeffentlicht:<raum>:<mandant>:<ym>:<sha256>` vor
+  dem Bestand; dann **ein** `bestandSchreiben` mit erwartetem Stand: Überlagerung nach `abweichungen`, Entwurf leeren,
+  Version und Verlauf, `freigaben[ym]` spiegeln (`durch: null`), Protokoll `plan-veroeffentlicht`. Konfliktmodell je Zelle
+  (Vorlage 2.5). Wiederholung nach Erfolg → 409 `bereits-veroeffentlicht`.
+- **Pflicht-Mutationen:** ohne Basisprüfung; ohne Entwurf-Hash; Abbild eines fremden Mandanten lesbar; zweites Schreiben
+  statt eines.
+- **Lieferbar, weil:** ohne P18-7 gibt es keinen Entwurf; mit Konstante aus 409.
+
+### P18-5 Mitteilungen (T4) — 2–3 PT
+
+- **Inhalt:** Empfänger aus der Differenz (nur Tage nach heute); Inhalt nach MITTEILUNG-E-2 (Tag, Dienst alt/neu, Zeitpunkt,
+  Verweis auf den eigenen Plan); Kennung `n-pub-` + Hash(Mandant, Monat, Version, Person); Mitteilungen im selben Schreiben
+  wie P18-4; Zustellung über `zustellregeln.mjs`. Erste Version an die im Monat Eingeplanten; Migration ohne Mitteilung;
+  Entwurfsänderungen nie. Der Satz zur CENTRIC-Mitwirkung liegt als Konstante bereit und wird nicht ausgegeben (8a offen).
+- **Pflicht-Mutationen:** Mitteilung an Person ohne eigene Änderung; mit Grund oder fremder Person; zweite Mitteilung bei
+  Wiederholung.
+- **Hängt an:** P18-4.
+
+### P18-6 Sicherung, Wiederherstellung, Export, Auskunft, Aufbewahrung (T6) — 2–3 PT
+
+- **Inhalt:**
+  - `sicherungen.mjs`: neue Felder nur mit `plan.publish` aus der Sicherung (Muster RB-1). Eine Wiederherstellung, die
+    veröffentlichte künftige Tage ändert, erzeugt die Version `wiederherstellung` **ohne** Mitteilung; Mitteilungen erst nach
+    Prüfung durch die Planung (MITTEILUNG-E-2). Rückgängig-Datensätze verfallen.
+  - Export: Leitung vollständig.
+  - `auskunft.mjs`: eigene Entwurfszellen gekennzeichnet „Entwurf, nicht veröffentlicht“, ohne `von`.
+  - `aufbewahrung.mjs`: `PLAN_FELDER` um `entwurfAbweichungen`; Abbilder und Verlauf mit der Frist der Plandaten.
+- **Pflicht-Mutation:** Wiederherstellung übernimmt einen Entwurf ohne `plan.publish`.
+- **Hängt an:** P18-2. Kann parallel zu P18-3 bis P18-5 laufen.
+
+### P18-7 Entwurfs-Schreibweg am Server (T3, Teil 1) — 1,5–3 PT
+
+- **Inhalt:**
+  - Serverweg für Entwurfszellen (Zelle setzen oder verwerfen, mit `basis`), Rechte wie die Planbearbeitung heute
+    (`plan.edit.all`; Schichtverantwortung nur eigene Einheit).
+  - Im aktivierten Betrieb weist `PUT /api/bestand` direkte Änderungen an `abweichungen` in Monaten mit Version ab,
+    außer über den Sofortweg (P18-8).
+  - Tageswechsel: Entwurfszellen mit Tag ≤ heute verfallen (Zahl ins Protokoll). Monatsabschluss entfernt Reste.
+- **Pflicht-Mutationen:** verfallene Entwurfszelle wird wirksam; direkter Schreibvorgang in einen Monat mit Version geht durch.
+- **Hängt an:** P18-2.
+
+### P18-8 Sofortänderung (T3, Teil 2) — 1,5–2,5 PT
+
+- **Inhalt:** Ersatz, Tausch und Vergabe (heute Client, `assistenz.js`, `ausschreibung.js`) und Einzeländerung der Planung an
+  veröffentlichten künftigen Tagen: direkt wirksam als neue Version `sofortaenderung` mit eigener Mitteilung an die
+  betroffene Person (E-2 a). Dafür ein Serverweg, weil die Version nur der Server vergibt.
+- Die Krankmeldung (`POST /api/krankmeldung`) legt nur die Abwesenheit an, keine Abweichung. Sie ändert den aufgelösten
+  Plan trotzdem (wie Stammdaten, Befund S3). Nach MITTEILUNG-E-2 keine pauschale Sperre; die Prüfansicht zeigt die
+  Abweichung zum Abbild als Hinweis (Vorlage 2.5, letzte Zeile). Ausschreibung und Sondereinsätze an Entwurfstagen: nur Vorbereitung; verbindlich erst mit der Veröffentlichung
+  (MITTEILUNG-E-2).
+- **Pflicht-Mutation:** Sofortänderung ohne neue Version oder ohne Mitteilung.
+- **Hängt an:** P18-4, P18-5, P18-7.
+
+### P18-9 Client-Schreibwege auf den Entwurf (T3, Teil 3) — 1–2,5 PT
+
+- **Inhalt:** Die Schreiber von `abweichungen` in der Oberfläche richten sich im aktivierten Betrieb nach dem Entwurfsweg
+  (P18-7) oder dem Sofortweg (P18-8). Heute: `src/app/aktionen/plan.js`, `planung.js`, `assistenz.js`, `ausschreibung.js`,
+  `begleitung.js`, `src/ansichten/einsatzplan.jsx`, `src/lib/planer-oberflaeche.js`, `planer-aktionen.js`. Die Liste zuerst als
+  Inventurtest festhalten (neue Schreiber fallen auf). Im nicht aktivierten Betrieb bleibt alles wie heute.
+- **Hängt an:** P18-7, P18-8. Größte Aufwandsunsicherheit (Vorlage 6.1).
+
+### P18-10 Oberfläche (T8) — 4–7 PT, in drei Lieferungen
+
+- **a) Lesen (1–2 PT):** Umschalter „Veröffentlicht vN / Entwurf“ im Monatsplan, Markierung geänderter Zellen. Hängt an P18-2.
+- **b) Handeln (2–3 PT):** Differenzliste, Verwerfen, Veröffentlichen-Dialog mit Prüfmodus (P18-3), Konfliktauflösung je
+  Zelle. Hängt an P18-4 und P18-7.
+- **c) Beschäftigte (1–2 PT):** „Stand vom … (Version N)“ in Meine Schichten, Mobil und Offline-Hinweis (`sw.js`). Einhängen
+  in `mobil.jsx` durch W3.
+- Je Lieferung Browserprobe 1440/390 hell/dunkel mit axe.
+
+### P18-11 Migration (T7) — 3–5 PT, in drei Lieferungen
+
+- **a) Trockenlauf (1–1,5 PT):** lesend, nur Leitung. Zeigt Monate des Horizonts nach ENTWURF-E-3 (laufender Monat bis letzter
+  Monat mit Einteilungen, mindestens ganzer Folgemonat) und was danach unsichtbar würde. Sichtbare Pläne dürfen nicht
+  unsichtbar werden: Der Trockenlauf erweitert den Horizont dann selbst oder sperrt die Bestätigung.
+- **b) Bestätigung (1,5–2,5 PT):** Leitung mit Person (`org.edit` + `plan.publish`). Betriebe mit Planfreigabe datenneutral
+  (Vorlage 3.2), ohne Planfreigabe nach 3.3. Version 1 `migration`, keine Mitteilung, Protokoll `entwurfsmodell-migriert`.
+  Setzt voraus: mindestens eine Leitungs- oder Planungsperson mit persönlichem Zugang (B-3).
+- **c) Rückweg (0,5–1 PT):** 14 Kalendertage, nur ohne Version > 1 und ohne entgegenstehende Änderungen; eigener Serverweg.
+- **Pflicht-Mutationen:** Migration ohne Bestätigung; Rückweg nach Version 2.
+
+### P18-12 Intelligence-Anbindung (T5, mit WP-I9 PR-C) — 2–4 PT, außerhalb des WP-23-Budgets
+
+- **Inhalt:** Übernahme und Verbessern schreiben in Monaten mit Version in `entwurfAbweichungen`; Rückgängig-Ziel
+  `entwurf`/`bestand`; Basis-Fingerprint um `entwuerfe[ym].entwurf`; `monat-veroeffentlicht` bleibt für jeden Versuch, den
+  veröffentlichten Stand zu schreiben.
+- **Pflicht-Mutationen:** Intelligence schreibt `abweichungen` in einem Monat mit Version; Rückgängig greift nach Veröffentlichung.
+- **Hängt an:** P18-7. Wegen `PLANER_AN = true` direkt nach P18-7 einplanen, nicht erst nach P18-10.
+
+### P18-13 E2E isoliert und Mutationslauf (T9) — 2–4 PT, außerhalb des WP-23-Budgets
+
+- Isoliert wie #622: zwei synthetische Betriebe, Rollen Leitung/Planung/SV/BR/Beschäftigte. Abläufe: Wiederöffnen ohne
+  Sichtverlust, Konflikt mit Sofortänderung, Offline-Anzeige, axe. Die Konstante wird nur im Testprozess umgestellt, nie in `e2e/` des Bildes.
+- Gesamter Mutationslauf aus Vorlage 5.4.
+
+### Daneben: B-3 personengebundene Zugänge (WP-18/WP-44) — 4–8 PT
+
+B3-1 Inventur, B3-2 Hinweis und Assistent, B3-3 Selbststart ohne personenlosen Planungscode (entschieden), B3-4 Übergang
+60 Tage je Betrieb (entschieden). Muss vor P18-11 b fertig sein.
+
+## 3. Reihenfolge und Parallelität
+
+```
+P18-1 → P18-2 ─┬→ P18-3 → P18-4 → P18-5 ─┐
+               ├→ P18-6                   ├→ P18-8 → P18-9 → P18-10 b ─┐
+               ├→ P18-7 ──────────────────┘                            ├→ P18-11 a/b/c → P18-13
+               │         └→ P18-12 (mit WP-I9 PR-C)                    │
+               └→ P18-10 a                       P18-10 c ─────────────┘
+B-3 (parallel ab sofort) ─────────────────────────────────────────────→ vor P18-11 b
+```
+
+Kritischer Pfad: P18-1, P18-2, P18-3, P18-4, P18-5, P18-8, P18-9, P18-10 b, P18-11, P18-13.
+
+## 4. Summe
+
+| Teil der Vorlage | Pakete | PT |
+|---|---|---|
+| T1 | P18-1, P18-2 | 3–4,5 |
+| T2 | P18-3, P18-4 | 3–5 |
+| T3 | P18-7, P18-8, P18-9 | 4–8 |
+| T4 | P18-5 | 2–3 |
+| T6 | P18-6 | 2–3 |
+| T7 | P18-11 | 3–5 |
+| T8 | P18-10 | 4–7 |
+| **WP-23 (restPT)** | | **21–35,5** (Vorlage: 21–36) |
+| T5, T9 | P18-12, P18-13 | 4–8 |
+| B-3 | WP-18/WP-44 | 4–8 |
+
+## 5. Vor dem Einschalten (nicht Teil des Baus)
+
+- H-32 Rechtsprüfung (BetrVG § 87 Abs. 1 Nr. 2 und 6, KI-VO, DSFA) und 8a (Hinweis auf CENTRIC-Mitwirkung).
+- Lastgrenzen aus PR #626 (ENTSCHIEDEN Nr. 6) für Abbildgröße und Differenz.
+- H-33: Konstante `ENTWURFSMODELL_AN` umstellen und Migration je Betrieb freigeben, mit Trockenlauf, Wiederherstellung und
+  Rückwärtskompatibilität je Migration (ENTSCHIEDEN Nr. 2).
