@@ -605,6 +605,14 @@ export async function planMitteilungEntscheiden(id, entscheidung) {
   return { status, daten: daten || {} };
 }
 /**
+ * P18-9b-2: Entwurfszellen schreiben (POST /api/plan-entwurf, P18-7) — Rumpf { ym, basisVersion, marke, zellen }.
+ * @param {any} rumpf @returns {Promise<{ status: number, daten: any }>}
+ */
+export async function planEntwurfSenden(rumpf) {
+  const { status, daten } = await ruf("plan-entwurf", { method: "POST", body: JSON.stringify(rumpf) });
+  return { status, daten: daten || {} };
+}
+/**
  * B-4 Schritt 2: Stand eines Planer-Auftrags abfragen (GET /api/planer-auftrag/<id>) oder ihn abbrechen (POST …/abbrechen). Nur die Kennung des
  * Servers (pa-…) in der Adresse, nie Personen oder Namen; sonst wie planerWegSenden.
  * @param {string} auftragId @param {{ abbrechen?: boolean }} [o]

@@ -7,10 +7,18 @@ import { waehltEinheit, eigeneEinheitVon, vorlauf, abwArt, briefingText, tagesau
 import { addDays, REGELSTAND } from "../../regelwerk.js";
 import { einheitAm, einheitDienst, schichtfolgeAm, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
+import { zellenSetzen, FOLGE_MEHRFACH } from "../../lib/entwurfsweg.js";
 
 /* W5: Die Kalenderdatei (TEXT-Werte nach RFC 5545 §3.3.11 maskiert, Zeilen gefaltet) baut src/lib/kalenderdatei.js. */
 import { kalenderDatei } from "../../lib/kalenderdatei.js";
 import { dateiTeil } from "../../lib/dateiname.js";
+
+/* P18-9b-3: die Zellen einer Mehrfachänderung (Personen × Tage), Reihenfolge wie im bisherigen Rumpf. */
+const mehrfachZellen = (ids, von, bis, dienstId) => ids.flatMap((pid) => {
+  const z = [];
+  for (let d = von; d <= bis; d = addDays(d, 1)) z.push({ person: pid, tag: d, wert: dienstId });
+  return z;
+});
 
 export function aktionenBegleitung(k) {
   const { mUpd, melde, ref, setAntragVon, setAusgabe, setEinf, setKmd, setMehrfach, setNotizDlg, setWunschDlg, sitz } = k;
@@ -79,12 +87,13 @@ export function aktionenBegleitung(k) {
         einarbeitung: (m.einarbeitung || []).filter((x) => !(x.personId === pid && x.von === von)) }), "Einarbeitung beendet"),
 
       /* --- Mehrfachbearbeitung --- */
-      mehrfachDienst: (ids, von, bis, dienstId) => mUpd((m) => {
+      mehrfachDienst: (ids, von, bis, dienstId) => zellenSetzen(k, mehrfachZellen(ids, von, bis, dienstId), (nur) => mUpd((m) => {
         const ab = { ...m.abweichungen };
         const aend = []; const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
         for (const pid of ids) {
           const p = m.personen.find((x) => x.id === pid); if (!p) continue;
           for (let d = von; d <= bis; d = addDays(d, 1)) {
+            if (nur && !nur.has(`${pid}|${d}`)) continue;   // P18-9b-3: nur die Zellen dieses Wegs
             const eid = einheitAm(p, d);
             const plan = schichtfolgeAm(m, p, d, () => (eid && p.imSchichtdienst !== false ? einheitDienst(m, eid, d) : null));   // IMP-6: AUS wie bisher
             const k = `${pid}|${d}`;
@@ -98,7 +107,7 @@ export function aktionenBegleitung(k) {
         }
         melde(`${aend.length} Einträge geändert.`);
         return { ...m, abweichungen: ab, aenderungen: [...aend, ...(m.aenderungen || [])].slice(0, 1200) };
-      }, "Mehrere Tage geändert"),
+      }, "Mehrere Tage geändert"), FOLGE_MEHRFACH),
       mehrfachAbwesenheit: (ids, von, bis, art) => mUpd((m) => {
         const neu = ids.map((pid) => ({ id: uid("a"), personId: pid, art, von, bis, notiz: "Sammeleintrag" }));
         melde(`${neu.length}× ${abwArt(art).label} eingetragen.`);

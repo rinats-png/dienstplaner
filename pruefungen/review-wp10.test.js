@@ -71,7 +71,7 @@ describe("K1: Rundenkopf der Selbstplanung", () => {
     expect(sicht("BR").selbstplanung || []).toEqual([]);
   });
   it("die Oberfläche speichert den Grund als Kennung, nie den Befundtext", () => {
-    const u = aktion("rundeUebernehmen: (id, best) => mUpd((m0) => {");
+    const u = aktion("rundeUebernehmen: (id, best) => rundeUmleiten(k, id, (umleiten) => mUpd((m0) => {");
     expect(u).not.toMatch(/grund: (sperre|ernst\[0\])\.text/);
     expect(u).not.toMatch(/nicht\.push\(\{ \.\.\.e,/);
     expect(u).toContain("grundKennung(");
@@ -147,7 +147,7 @@ describe("H1: was sperrt, steht an einer Stelle und ist streng", () => {
     for (const k of ["vergibSchicht: (asId, personId, best) => sofortOderKlassisch(k, \"vergabe\", { asId, personId, best }, () => mUpd((m0) => {", "setzeEinsprung: (pid, d, dienstId, best) => sofortOderKlassisch(k, \"einsprung\", { pid, d, dienstId, best }, () => mUpd((m0) => {",
       "tauschZuteilen: (id, interessentId, best) => sofortOderKlassisch(k, \"tausch\", { id, interessentId, best }, () => mUpd((m0) => {"])
       expect(aktion(k), k).toMatch(/schutzSperre\(/);
-    expect(aktion("rundeUebernehmen: (id, best) => mUpd((m0) => {")).toContain("bef.find((b) => b.sperrt)");
+    expect(aktion("rundeUebernehmen: (id, best) => rundeUmleiten(k, id, (umleiten) => mUpd((m0) => {")).toContain("bef.find((b) => b.sperrt)");
     expect(APP).toContain("const schutzSperre = (m, p, d, da) => (p && da && hindernisBefunde(m, p, d, da).find((b) => b.sperrt)) || null;");
   });
 });
