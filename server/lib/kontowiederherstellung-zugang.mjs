@@ -38,7 +38,7 @@
    ========================================================================== */
 
 import { createHash, timingSafeEqual } from "node:crypto";
-import { kontoLesenStreng } from "./konten.mjs";
+import { kontoLesenStreng, alleKontenStreng } from "./konten.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { bestandLesenStreng } from "./bestand.mjs";
 import { codeBindung } from "./erstbefuellung.mjs";
@@ -77,10 +77,57 @@ export const vertretungswegAn = (env = process.env) => verlustwegAn(env) && kont
  * @param {any} bestand @param {{mandantId: string, betrieb: number, person: string}} t
  */
 export function leitungenAusserTraeger(bestand, t) {
+  const p = leitungsPersonen(bestand, t);
+  return p ? p.size : NaN;
+}
+/** Die Personen hinter leitungenAusserTraeger (Menge der Kennungen) oder null. */
+function leitungsPersonen(bestand, t) {
   const m = eigenerMandant(bestand, { betrieb: t.betrieb ?? 0 });
-  if (!m || String(m.id) !== String(t.mandantId) || !Array.isArray(m.personen)) return NaN;
-  return m.personen.filter((p) => p && p.rolle === FREIGABE_ROLLE && p.anonym !== true
-    && String(p.id) !== String(t.person)).length;
+  if (!m || String(m.id) !== String(t.mandantId) || !Array.isArray(m.personen)) return null;
+  return new Set(m.personen.filter((p) => p && p.rolle === FREIGABE_ROLLE && p.anonym !== true
+    && String(p.id) !== String(t.person)).map((p) => String(p.id)));
+}
+
+/**
+ * L1 (Review E7-W): die Personen hinter den Zugangscodes des Betriebs, die nach DERSELBEN Regel freigeben dürften wie
+ * in nochGueltigFuer — nicht gesperrt, nicht abgelaufen, mit Person, an diesen Raum, Betrieb und Mandanten gebunden,
+ * wirksame Rolle Leitung (die auf die Coderolle zurückfällt, wenn die Person fehlt). Ohne den Träger. Rein.
+ * @param {Record<string, any>} konten @param {any} bestand
+ * @param {{raum: string, mandantId: string, betrieb: number, person: string}} t @param {number} ms
+ * @returns {Set<string>}
+ */
+function leitungscodePersonen(konten, bestand, t, ms) {
+  const aus = new Set();
+  for (const e of Object.values(konten || {})) {
+    if (!e || typeof e !== "object" || e.gesperrt || e.rolle === "betreiber" || e.rolle === VERTRETUNG_ROLLE) continue;
+    if (e.bestand !== t.raum || leer(e.person) || String(e.person) === String(t.person)) continue;
+    if (e.laeuftAb && new Date(e.laeuftAb).getTime() < ms) continue;
+    if (Number(e.betrieb ?? 0) !== Number(t.betrieb ?? 0)) continue;
+    const b = codeBindung(bestand, e);
+    if (!b.ok || leer(b.mandantId) || String(b.mandantId) !== String(t.mandantId)) continue;
+    const rolle = wirksameRolle({ rolle: e.rolle, person: e.person, betrieb: e.betrieb ?? 0, mandantId: b.mandantId }, bestand);
+    if (rolle === FREIGABE_ROLLE) aus.add(String(e.person));
+  }
+  return aus;
+}
+/** Zahl der Personen aus leitungscodePersonen (für Prüfungen). */
+export const leitungscodesAusserTraeger = (konten, bestand, t, ms = Date.now()) =>
+  leitungscodePersonen(konten, bestand, t, ms).size;
+
+/**
+ * E7-W Zählung n für die Zählregel, frisch aus der Ablage: die Vereinigung aus Leitungen im Bestand
+ * (leitungenAusserTraeger) und Personen mit freigabeberechtigtem Code (leitungscodesAusserTraeger) — so kann eine
+ * Leitung, deren Person entfernt oder anonymisiert wurde, deren Code aber noch freigibt, n nicht senken (fail-closed:
+ * eher zu viele). Betrieb nicht eindeutig: NaN. Ein Lesefehler wirft.
+ * @param {any} store @param {{raum: string, mandantId: string, betrieb: number, person: string}} t @param {number} ms
+ */
+export async function leitungenZaehlen(store, t, ms) {
+  const g = await bestandLesenStreng(store, t.raum);
+  const bestand = g && g.bestand;
+  const personen = leitungsPersonen(bestand, t);
+  if (!personen) return NaN;
+  for (const p of leitungscodePersonen(await alleKontenStreng(store), bestand, t, ms)) personen.add(p);
+  return personen.size;
 }
 
 /** Die Aktionen dieses Wegs (zweifaktorAktion). */
@@ -283,15 +330,17 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
        eröffnet (verlustbenachrichtigung.mjs, Begründung dort), vermerkt und den Freigebenden gezeigt. */
     const kanaele = await kanaeleDesTraegers(store, { raum: t.raum, mandantId: t.mandantId, betrieb: t.betrieb, person: t.person });
     /* E7-W: Weniger als zwei Leitungen außer dem Träger (Schalter an) → Vertretungsfall (48 h, Freigabe frühestens nach
-       24 h, Nachricht auch an die Vertragsadresse). Gezählt aus dem frisch gelesenen Bestand. */
+       24 h, Nachricht auch an die Vertragsadresse). Gezählt frisch aus Bestand und Codes (L1, leitungenZaehlen). */
     let vertretungsfall = false;
     /** @type {string|null} */
     let vertragsAn = null;
     if (vertretungswegAn()) {
-      const g = await bestandLesenStreng(store, t.raum);
-      const n = leitungenAusserTraeger(g && g.bestand, { mandantId: t.mandantId, betrieb: t.betrieb, person: t.person });
+      const n = await leitungenZaehlen(store, { raum: t.raum, mandantId: t.mandantId, betrieb: t.betrieb, person: t.person }, ms);
       vertretungsfall = vertretungenErlaubt(n) > 0;
-      if (vertretungsfall) vertragsAn = vertragsadresse(eigenerMandant(g && g.bestand, { betrieb: t.betrieb }));
+      if (vertretungsfall) {
+        const g = await bestandLesenStreng(store, t.raum);
+        vertragsAn = vertragsadresse(eigenerMandant(g && g.bestand, { betrieb: t.betrieb }));
+      }
     }
     /* M1 (Review #191): erst eröffnen, dann Sitzungen beenden — ein Aufruf, der keinen Fall eröffnet (offen,
        gesperrt, Epoche), beendet keine Sitzung. */
@@ -404,11 +453,8 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
     /* E7-W: Wirksamkeit der Benennung (für den Kern: vor der Eröffnung?). */
     if (typeof selbst === "object" && "vertretungWirksamAbMs" in selbst)
       /** @type {any} */ (w).vertretungWirksamAbMs = selbst.vertretungWirksamAbMs;
-    /* E7-W: Zählung nur mit Schalter — frisch aus dem Bestand des Falls. Aus: null, der Kern wie bisher. */
-    const vertretung = vertretungswegAn() ? { leitungen: async (/** @type {any} */ f) => {
-      const g = await bestandLesenStreng(store, f.traeger.raum);
-      return leitungenAusserTraeger(g && g.bestand, f.traeger);
-    } } : null;
+    /* E7-W: Zählung nur mit Schalter — frisch aus Bestand und Codes (L1, leitungenZaehlen). Aus: null, der Kern wie bisher. */
+    const vertretung = vertretungswegAn() ? { leitungen: (/** @type {any} */ f) => leitungenZaehlen(store, f.traeger, ms) } : null;
     /* H1 (W6): Wann wurde der Faktor der Handelnden aktiviert? Der Kern lässt nur einen zählen, der vor der Eröffnung bestand. */
     /** @type {any} */ (w).faktorAktiviertMs = stand.aktiviertMs;
     const merk = { anzeige: null };

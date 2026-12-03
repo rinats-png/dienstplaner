@@ -288,6 +288,32 @@ describe("E7-W über HTTP (Schalter an)", () => {
     expect(Date.parse(m.gueltigBis)).toBe(jetzt + 24 * H);
   });
 
+  it("L1: eine Leitung ohne Person im Bestand, deren Code noch gilt, zählt mit — kein Vertretungsfall", async () => {
+    /* Person l2 entfernt, ihr Leitungscode ist noch nutzbar (wirksame Rolle fällt auf die Coderolle zurück). */
+    const z = await betrieb({ weitere: 1 });
+    await zugang(z.raum, "leitung", "l2");
+    const m = await melden(z.T);
+    expect(m.status, m.roh).toBe(200);
+    expect(m.vertretung).toBeUndefined();
+    expect(Date.parse(m.gueltigBis)).toBe(jetzt + 24 * H);
+  });
+
+  it("L1: anonymisierte Leitung mit nutzbarem Code zählt mit — die Vertretung gibt nicht frei", async () => {
+    const z = await betrieb({ personen: [person("t", "leitung"), { ...person("l9", "leitung"), anonym: true },
+      person("ma", "mitarbeiter")], weitere: 0 });
+    await zugang(z.raum, "leitung", "l9");
+    const w1 = await vertretungBereit(z.T);
+    const w2 = await vertretungBereit(z.T);
+    uhr(jetzt + 73 * H);
+    const m = await melden(z.T);
+    /* n = 1 (l9 über den Code) statt 0: ein Vertretungsfall, aber nur EINE Vertretung zählt. */
+    expect(m).toMatchObject({ status: 200, vertretung: true });
+    const eroeffnet = jetzt;
+    expect(await freigeben(w1, m.fall, "t")).toMatchObject({ status: 200, stand: "teilfreigegeben" });
+    uhr(eroeffnet + 25 * H);
+    expect(await freigeben(w2, m.fall, "t")).toMatchObject(NEIN);
+  });
+
   it("Betreiber: kein Weg zur Benennung", async () => {
     const betr = await zugang("betreiber-e7w", "betreiber", null, { mandantId: null });
     const a = await anmelden({ zugangscode: betr.code });
@@ -342,5 +368,21 @@ describe("E7-W Zählung der Leitungen (leitungenAusserTraeger)", () => {
     expect(leitungenAusserTraeger(b, { mandantId: "m1", betrieb: 0, person: "p1" })).toBe(2);
     expect(leitungenAusserTraeger(b, { mandantId: "mX", betrieb: 0, person: "t1" })).toBeNaN();
     expect(leitungenAusserTraeger(null, { mandantId: "m1", betrieb: 0, person: "t1" })).toBeNaN();
+  });
+  it("L1: Codes mit wirksamer Rolle Leitung zählen nach der Regel der Freigabeberechtigung (rein)", async () => {
+    const { leitungscodesAusserTraeger } = await import("../server/lib/kontowiederherstellung-zugang.mjs");
+    const b = { mandanten: [{ id: "m1", personen: [person("t1", "leitung"), person("l1", "leitung"),
+      person("p1", "planer")] }, { id: "m2", personen: [] }] };
+    const t = { raum: "r", mandantId: "m1", betrieb: 0, person: "t1" };
+    const c = (person, extra = {}) => ({ bestand: "r", rolle: "leitung", person, betrieb: 0, mandantId: "m1", ...extra });
+    const ms = Date.UTC(2026, 10, 10);
+    const konten = {
+      a: c("t1"), b: c("l1"), b2: c("l1"), d: c("weg"), e: c("p1"), f: c("x1", { gesperrt: true }),
+      g: c("x2", { laeuftAb: "2026-01-01T00:00:00.000Z" }), h: c("x3", { bestand: "anders" }), i: c("x4", { betrieb: 1, mandantId: "m2" }),
+      j: c(null), k: c("x5", { rolle: "freigabe" }), l: c("x6", { rolle: "betreiber" }), m: c("x7", { rolle: "planer" }),
+    };
+    /* l1 (einmal, zwei Codes) und „weg" (Person entfernt, Coderolle Leitung); p1 ist im Bestand Planer. */
+    expect(leitungscodesAusserTraeger(konten, b, t, ms)).toBe(2);
+    expect(leitungscodesAusserTraeger({}, b, t, ms)).toBe(0);
   });
 });
