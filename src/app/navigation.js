@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { kann } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
+import { arbeitsplatzModule } from "../module/zugriff.js";
 
 /* Navigation der Anwendung (aus dem Abschnitt ANWENDUNG in src/App.jsx). */
 export const SPEICHER = "schichtwerk:v5";
@@ -26,6 +27,9 @@ export const BEREICHE = [
     ["meine", "Meine Schichten", "SCHICHT"],
     ["lage", "Lagebild", "plan.view.unit"],
     ["zeitachse", "Zeitachse", "plan.view.unit"],
+    /* W3 (2026-12-03): Wachbuch und Bereiche für Beschäftigte und Schichtverantwortung (src/module/arbeitsplatz.js) — nur mit
+       wirkendem Modul und nur im Umfang von zugriff.js und Server; Leitung und Planung arbeiten in „Betrieb“. */
+    ["module", "Branchenmodule", "MODULARBEIT"],
   ]},
   { id: "planung", label: "Planen", views: [
     ["plan", "Monatsplan", "plan.view.all"],
@@ -116,6 +120,7 @@ export function ansichtErlaubt(sitz, recht) {
     return sitz.person.rolle !== "betriebsrat" && sitz.zugangRolle !== "kunde" && darf(sitz, recht.slice(14));
   if (recht === "SCHICHT") return sitz.person.imSchichtdienst !== false;   // Geschäftszimmer fährt keine Schicht
   if (recht === "BETRIEB") return betriebAnsichtErlaubt(sitz);
+  if (recht === "MODULARBEIT") return arbeitsplatzModule(sitz).length > 0;
   if (recht && recht.startsWith("PAKET:")) {
     const [paket, zusatz] = recht.slice(6).split("|");
     return kann(sitz.mandant, paket) && (!zusatz || darf(sitz, zusatz));

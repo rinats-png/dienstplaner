@@ -17,6 +17,7 @@
 import { WACHBUCH_ZUGRIFF } from "../../server/lib/modul-wachbuch.mjs";
 import { qualGueltig } from "../../server/lib/fachpruefung.mjs";
 import { nachweiseVollstaendigFuer } from "../../server/lib/modul-maschinenqual.mjs";
+import { BRANCHENMODULE, modulAktiv } from "../../server/lib/branchenmodule.mjs";
 
 /** Serverrolle → Kürzel der Zugriffstabellen. */
 export const ROLLE_KUERZEL = Object.freeze({ leitung: "LT", planer: "PL", subplaner: "SV", mitarbeiter: "MA", betriebsrat: "BR" });
@@ -89,6 +90,45 @@ export function sitzungsRolle(sitz) {
   if (!sitz) return null;
   if (typeof sitz.zugangRolle === "string" && sitz.zugangRolle) return sitz.zugangRolle;
   return typeof sitz.rolle === "string" ? sitz.rolle : null;
+}
+
+/**
+ * Wirkt ein Modul laut der Sicht, die der Server dieser Rolle liefert? Beschäftigte und Schichtverantwortung bekommen die
+ * Moduleinstellungen gekürzt (moduleinstellungenSicht: Mitbestimmung nur mit `bestaetigtAm`, ohne Grundlage). modulAktiv
+ * verlangt die Grundlage und meldete ein bestätigtes Wachbuch dort als aus. Hier zählt ein vom Server gelieferter
+ * Bestätigungszeitpunkt als Bestätigung; den setzt nur der Server, und nur zusammen mit der Grundlage. Nur Anzeige (welche
+ * Oberfläche erscheint); die ergänzte Kopie wird nie gespeichert, der Server prüft jeden Schreibweg mit dem vollen Stand.
+ * @param {any} m @param {string} id @param {readonly any[]} [liste]
+ */
+export function modulWirktLautSicht(m, id, liste = BRANCHENMODULE) {
+  if (modulAktiv(m, id, liste)) return true;
+  const bm = istObjekt(m) && istObjekt(m.einstellungen) && istObjekt(m.einstellungen.branchenmodule) ? m.einstellungen.branchenmodule : null;
+  if (!bm) return false;
+  const ergaenzt = Object.fromEntries(Object.entries(bm).map(([k, e]) => {
+    const b = istObjekt(e) && istObjekt(e.mitbestimmung) ? e.mitbestimmung : null;
+    return [k, b && typeof b.bestaetigtAm === "string" && b.bestaetigtAm && !("grundlage" in b)
+      ? { ...e, mitbestimmung: { ...b, grundlage: "(laut Server bestätigt)" } } : e];
+  }));
+  return modulAktiv({ ...m, einstellungen: { ...m.einstellungen, branchenmodule: ergaenzt } }, id, liste);
+}
+
+/**
+ * Module der Ansicht „Branchenmodule“ (src/module/arbeitsplatz.js) für Beschäftigte und Schichtverantwortung — genau der
+ * Umfang, den Zugriffstabellen und Server ihnen geben: Wachbuch (Beschäftigte: eigene Einträge und Eintragen; Schicht-
+ * verantwortung: eigene Einheit, lesen) und Bereichszuordnung (nur Schichtverantwortung, eigene Einheit). Leitung und Planung
+ * arbeiten in „Betrieb“; alle anderen Rollen, der Betreiber und Unbekanntes: leer (fail-closed). Nur wirkende Module.
+ * @param {any} sitz @param {readonly any[]} [liste]
+ * @returns {("wachbuch" | "bereichsplan")[]}
+ */
+export function arbeitsplatzModule(sitz, liste = BRANCHENMODULE) {
+  if (!istObjekt(sitz) || sitz.rolle === "betreiber" || !istObjekt(sitz.mandant) || !istObjekt(sitz.person)) return [];
+  const rolle = sitzungsRolle(sitz);
+  if (rolle !== "mitarbeiter" && rolle !== "subplaner") return [];
+  /** @type {("wachbuch" | "bereichsplan")[]} */
+  const aus = [];
+  if (wachbuchZugriffFuer(rolle) !== "keiner" && modulWirktLautSicht(sitz.mandant, "wachbuch", liste)) aus.push("wachbuch");
+  if (bereichSchreibenFuer(rolle) === "einheit" && modulWirktLautSicht(sitz.mandant, "bereichsplan", liste)) aus.push("bereichsplan");
+  return aus;
 }
 
 /**

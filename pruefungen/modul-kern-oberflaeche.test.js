@@ -114,7 +114,11 @@ describe("G10 — bestehende Funktionen hängen an keinem Modul", () => {
   });
   it("App.jsx bindet die Moduloberflächen nur über den Kern ein — kein direkter Import eines Moduls", () => {
     const importe = [...APP.matchAll(/from "\.\/module\/([^"]+)"/g)].map((x) => x[1]);
-    expect(importe).toEqual(["kern.jsx"]);
+    /* W3 (2026-12-03, offener Punkt 1): zweiter Einhängeort für Beschäftigte und Schichtverantwortung (arbeitsplatz.js) —
+       liest dieselbe eine Liste (index.js MODUL_OBERFLAECHEN) und bindet selbst kein Modul direkt ein. */
+    expect(importe).toEqual(["kern.jsx", "arbeitsplatz.js"]);
+    const ap = readFileSync(new URL("../src/module/arbeitsplatz.js", import.meta.url), "utf8");
+    expect([...ap.matchAll(/from "\.\/([^"]+)"/g)].map((x) => x[1]).sort()).toEqual(["index.js", "zugriff.js"]);
     expect((APP.match(/<BranchenModule\b/g) || []).length).toBe(2);         // Planung und Leitung, eine Komponente
   });
 });

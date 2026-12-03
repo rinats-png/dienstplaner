@@ -104,6 +104,16 @@ const NACHTRAG_FEST = [
   ["                {festEingeplant(m, ich.id, gewaehlt.datum) && <MFest />}\n", ""],
 ];
 
+/** Bewusste Abweichung (W3, 2026-12-03, offener Punkt 1, Auftrag des Koordinators): Wachbuch für Beschäftigte am Telefon —
+ *  ein Import, eine Zeile unter „Mehr“ (nur mit wirkendem Modul, ansichtErlaubt MODULARBEIT) und ein Blatt (+1 Dialogstelle)
+ *  mit src/module/arbeitsplatz.js. Kein Radius, keine Farbe, kein Inline-Stil. Die Rückrechnung nimmt genau diese Stellen
+ *  wörtlich zurück (jede genau einmal). Prüfung des Inhalts: pruefungen/modul-arbeitsplatz.test.js. */
+const NACHTRAG_WACHBUCH = [
+  ['import { ModulArbeitsplatz } from "../module/arbeitsplatz.js";\n', ""],
+  ['        {ansichtErlaubt(sitz, "MODULARBEIT") && <MZeile links="Wachbuch" unten="Deine Einträge, Eintragen am eingeteilten Posten" onClick={() => oeffnen("module")} />}\n', ""],
+  ['      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel="Wachbuch"><ModulArbeitsplatz sitz={sitz} akt={akt} /></MBlatt>\n\n', ""],
+];
+
 /** Heutiger mobil.jsx-Quelltext mit den alten Werten der Tabelle zurückgesetzt (und dem Nachtrag zurückgenommen). */
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
@@ -115,6 +125,7 @@ function rueckgerechnetMobil() {
   });
   let nachtrag = 0;
   for (const [neu, alt] of NACHTRAG_FEST) if (text.split(neu).length === 2) { text = text.replace(neu, () => alt); nachtrag++; }
+  for (const [neu, alt] of NACHTRAG_WACHBUCH) if (text.split(neu).length === 2) text = text.replace(neu, () => alt);
   return { text, ersetzt: i, nachtrag };
 }
 
@@ -150,7 +161,7 @@ describe("V4-3b Telefonschale: Messung", () => {
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 241, V4-3d). */
     expect(e.voll).toBe(1);
     expect(e.inlineStil).toBe(241);
-    expect(e.dialog).toBe(13);
+    expect(e.dialog).toBe(14);   /* W3 (2026-12-03): +1 Blatt „Wachbuch“ (NACHTRAG_WACHBUCH); vorher 13 */
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei)).toEqual([MOBIL]);
   }, 60000);
 
