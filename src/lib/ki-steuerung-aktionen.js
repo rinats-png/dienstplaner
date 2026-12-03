@@ -90,10 +90,16 @@ export function kiSteuerungAktionen(k) {
       if (!s || !s.session || !s.mandanten) return;
       const neu = (d) => ({ ...d, mandanten: d.mandanten.map((m) => (m.id === d.session.mandantId
         ? mitSteuerung(m, (st) => ({ ...st, pauseVerlangen: { status: "offen", nr: Number.isInteger(nr) && nr >= 0 ? nr : 0 } })) : m)) });
+      /* Review High: Lehnt der Server ab, nimmt die Oberfläche den vorab gezeigten Zustand zurück (kein „liegt der Leitung vor“). */
+      const m0 = s.mandanten.find((m) => m.id === s.session.mandantId);
+      const ks0 = m0 && m0.einstellungen && m0.einstellungen.kiSteuerung && typeof m0.einstellungen.kiSteuerung === "object" ? m0.einstellungen.kiSteuerung : {};
+      const hatte = Object.prototype.hasOwnProperty.call(ks0, "pauseVerlangen"), vorher = ks0.pauseVerlangen;
+      const zurueck = () => upd((d) => ({ ...d, mandanten: d.mandanten.map((m) => (m.id === d.session.mandantId
+        ? mitSteuerung(m, (st) => { const { pauseVerlangen: _weg, ...rest } = st; return hatte ? { ...rest, pauseVerlangen: vorher } : rest; }) : m)) })); // eslint-disable-line no-unused-vars
       upd((d) => neu(d));
       SP.schreib(neu(s), { durch: "Betriebsrat", sofort: true,
-        onFehler: () => melde("Das Verlangen konnte nicht gespeichert werden."),
-        onKonflikt: () => melde("Der Betrieb wurde zwischenzeitlich geändert. Bitte neu laden."),
+        onFehler: () => { zurueck(); melde("Das Verlangen konnte nicht gespeichert werden."); },
+        onKonflikt: () => { zurueck(); melde("Der Betrieb wurde zwischenzeitlich geändert. Bitte neu laden."); },
         onGespeichert: () => melde("Die Leitung ist benachrichtigt. Bis zu ihrer Entscheidung läuft alles unverändert.") });
     },
   };

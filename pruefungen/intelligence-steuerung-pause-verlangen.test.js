@@ -8,7 +8,8 @@
    - die Leitung (nicht Demo) entscheidet „pausiert“ (nur mit tatsächlich gesetzter Pause) oder „abgelehnt“, Compare-and-set auf `nr`;
    - Mitteilung an die Leitung nur über den vorhandenen Weg (Server-Mitteilung in `nachrichten`, Zustellung durch den Server);
      ein Client kann sie weder fälschen noch unterdrücken;
-   - Protokoll des Betriebs und Betriebsprotokoll ohne Person; Sichten ohne Personenkennung des Betriebsratsmitglieds.
+   - Betriebsprotokoll ohne Person; die Sichten zeigen die Personenkennung des Mitglieds nicht (gespeichert und in der Serverspur
+     steht sie wie bei der Pause selbst und allen Betriebsrat-Aktionen).
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { zusammenfuehren, bestandFuerRolle } from "../server/lib/rechte.mjs";
@@ -124,6 +125,21 @@ describe("A-6: Pausierung bei der Leitung verlangen (Schalter CENTRIC_KI_BR_PAUS
     const nachher = schreibe("betriebsrat", verlangen(1), b);
     expect(KI(nachher.bestand).pauseVerlangen.nr).toBe(1);
     expect(nachher.bestand.mandanten[0].nachrichten.filter((n) => n.art === "kiPauseVerlangt")).toHaveLength(2);
+  });
+
+  it("Review Low 1: bei laufender Pause (Leitung oder Betriebsrat) lehnt der Server ein neues Verlangen ab; ohne Pause wieder möglich", () => {
+    const b = schreibe("leitung", setze({ leitungPause: { aktiv: true } }), bereit()).bestand;
+    const r = schreibe("betriebsrat", verlangen(), b);
+    expect(r.abgewiesen).toBe(true);
+    expect(KI(r.bestand).pauseVerlangen).toBeUndefined();
+    expect(r.bestand.mandanten[0].nachrichten.filter((n) => n.art === "kiPauseVerlangt")).toEqual([]);
+    const lp = KI(b).leitungPause;
+    const frei = schreibe("leitung", setze({ leitungPause: { aktiv: false, am: lp.am, nr: lp.nr } }), b).bestand;
+    expect(KI(schreibe("betriebsrat", verlangen(), frei).bestand).pauseVerlangen.status).toBe("offen");
+    /* ein bloßes Rücksenden (kein neues Verlangen) bleibt bei laufender Pause ohne Absage */
+    const echo = schreibe("betriebsrat", setze({ pauseVerlangen: { status: "abgelehnt", nr: 0 } }), b);
+    expect(echo.abgewiesen).toBe(true);                        // ohne Änderung: wie bisher kein Schreibrecht (null)
+    expect(echo.grund).toBeFalsy();
   });
 
   it("nur der Betriebsrat (nicht Demo) verlangt — Leitung, Planung, Kundenrolle, Schichtverantwortung, Beschäftigte, Betreiber nie", () => {

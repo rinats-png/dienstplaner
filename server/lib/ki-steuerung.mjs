@@ -403,11 +403,14 @@ export function kiSteuerungAnwenden(alt, absicht, sitzung, jetzt) {
     const bisher = stand.pauseVerlangen;
     const offen = !!bisher && bisher.status === "offen";
     const gesehen = hat(v, "nr") ? v.nr === nrVon(bisher) : !bisher;
+    const pausiert = (!!stand.leitungPause && stand.leitungPause.aktiv === true) || (!!stand.pause && stand.pause.aktiv === true)
+      || (!!stand.systemSperre && stand.systemSperre.aktiv === true);
     if (v.status === "offen" && darfRecht("pauseVerlangen") && !offen && gesehen) {
+      /* Review Low 1: Ist Intelligence schon pausiert, gibt es nichts zu verlangen (keine Mitteilung an die Leitung). */
+      if (pausiert) return { grund: "Intelligence ist bereits pausiert; ein Verlangen ist nicht nötig." };
       stand.pauseVerlangen = { status: "offen", nr: nrVon(bisher) + 1, ...stempel };
       ereignisse.push({ art: "pause-verlangt", ziel: "betrieb", wert: "offen", ...stempel });
     } else if ((v.status === "pausiert" || v.status === "abgelehnt") && darfRecht("verlangenEntscheiden") && offen && hat(v, "nr") && gesehen) {
-      const pausiert = (!!stand.leitungPause && stand.leitungPause.aktiv === true) || (!!stand.pause && stand.pause.aktiv === true);
       if (v.status === "pausiert" && !pausiert)
         return { grund: "Intelligence-Steuerung: „Pausiert“ gilt erst, wenn die Leitung die Pause selbst gesetzt hat." };
       stand.pauseVerlangen = { status: v.status, nr: nrVon(bisher) + 1, ...stempel };

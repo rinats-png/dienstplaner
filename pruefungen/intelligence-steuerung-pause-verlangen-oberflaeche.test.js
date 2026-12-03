@@ -105,4 +105,23 @@ describe("A-6 Oberfläche: Pausierung bei der Leitung verlangen", () => {
     expect(geschrieben[0].o).toMatchObject({ sofort: true });
     vi.doUnmock("../src/speicher.js");
   });
+  it("Review High: lehnt der Server ab (403/Konflikt), nimmt die Oberfläche den vorab gezeigten Zustand zurück — kein „liegt vor“", async () => {
+    for (const fall of ["onFehler", "onKonflikt"]) {
+      for (const vorherPv of [undefined, { status: "abgelehnt", nr: 3, am: "2026-12-02T08:00:00.000Z", vonRolle: "leitung" }]) {
+        vi.resetModules();
+        vi.doMock("../src/speicher.js", () => ({ schreib: (d, o) => { o[fall](); }, liesZumVergleich: async () => ({}) }));
+        const { kiSteuerungAktionen } = await import("../src/lib/ki-steuerung-aktionen.js");
+        const ks = { ...BASIS, ...(vorherPv ? { pauseVerlangen: vorherPv } : {}) };
+        let d = { session: { mandantId: "m1" }, mandanten: [{ id: "m1", einstellungen: { kiSteuerung: ks } }] };
+        const ref = { current: d };
+        const a = kiSteuerungAktionen({ melde: () => {}, ref, upd: (fn) => { d = fn(d); ref.current = d; } });
+        a.verlangeKiPause(vorherPv ? 3 : 0);
+        const pv = d.mandanten[0].einstellungen.kiSteuerung.pauseVerlangen;
+        expect(pv, `${fall} ${JSON.stringify(vorherPv)}`).toEqual(vorherPv);
+        const html = renderToStaticMarkup(h(KiSteuerung, { sitz: sitz("betriebsrat", d.mandanten[0].einstellungen), akt: AKT, prozess: "an" }));
+        expect(html).not.toContain(T.verlangenOffen);
+        vi.doUnmock("../src/speicher.js");
+      }
+    }
+  });
 });
