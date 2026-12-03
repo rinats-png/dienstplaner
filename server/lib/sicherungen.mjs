@@ -24,6 +24,7 @@ import { heuteBerlin } from "./zeiterfassung.mjs";
 import { planFreigabeAktiv } from "./planfreigabe.mjs";
 import { MODULEINSTELLUNGEN_FELDER } from "./branchenmodule.mjs";
 import { KI_FELD } from "./ki-steuerung.mjs";
+import { versionNachWiederherstellung } from "./entwurfsmodell.mjs";
 import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
 import { RUECKGAENGIG_FELD } from "./planer-rueckgaengig.mjs";
 
@@ -388,6 +389,9 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
       text: plan.gesamt ? `Nach den Fristen fällig, aber nicht gelöscht (Datenschutzlauf „${datenschutz}"): ${berichtstext(plan)}`
         : berichtstext(plan) };
   }
+  /* Entwurfsmodell (WP-23 Option C, P18-6): Version, Entwürfe und Entwurfszellen aus dem jetzigen Stand — die Version läuft
+     nie zurück; ein geänderter veröffentlichter Inhalt wird eine neue Version „wiederherstellung“ (ohne Mitteilung). */
+  ergebnis = versionNachWiederherstellung(alt, ergebnis, { am: heute.toISOString(), heute: heuteIso, sitzung });
   const neu = { ...jetzt, mandanten: jetzt.mandanten.map((m, i) => (i === ort.index ? ergebnis : m)) };
   const rw = rollenwechselErlaubt(jetzt, neu, sitzung);
   if (!rw.ok) return { verweigert: rw.grund, status: 403 };

@@ -114,6 +114,15 @@ const hatStandort = (e) => !!e && typeof e === "object" && STANDORT_FELDER.some(
     abgeschlossener Monate (WP-16, Review H1); entwurfAbweichungen: Entwurfszellen des Entwurfsmodells
     (WP-23 Option C, P18-3b, Review W6b I-4) — keine Entwurfsangabe über eine Person ohne Löschfrist. */
 export const PLAN_FELDER = Object.freeze(["abweichungen", "erfassung", "einstempeln", "istEingefroren", "entwurfAbweichungen"]);
+/** Monatsfelder des Entwurfsmodells (WP-23 Option C, P18-6): Schlüssel JJJJ-MM; Version samt Verlauf (mit `von`) und Entwurf
+    gehen mit der Plandatenfrist, wenn der ganze Monat aus der Frist ist. Späte Felder wie unten. */
+export const MONATS_PLAN_FELDER = Object.freeze(["veroeffentlichung", "entwuerfe"]);
+/** Letzter Tag eines Monatsschlüssels JJJJ-MM, sonst null (unlesbar: bleibt liegen). */
+const monatsEnde = (k) => {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(k))) return null;
+  const [j, mo] = String(k).split("-").map(Number);
+  return new Date(Date.UTC(j, mo, 0)).toISOString().slice(0, 10);
+};
 /** Späte Felder: fehlt das Feld im Betrieb, entsteht weder ein Schlüssel im Betrieb noch eine Zeile im Bericht. */
 const PLAN_FELDER_SPAET = new Set(["istEingefroren", "entwurfAbweichungen"]);
 
@@ -389,6 +398,14 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {} } =
     plandaten[feld] = n;
     planSumme += n;
   }
+  for (const feld of MONATS_PLAN_FELDER) {
+    if (!(feld in m)) continue;
+    const inhalt = m[feld];
+    let n = 0;
+    if (inhalt && typeof inhalt === "object") for (const k of Object.keys(inhalt)) { const e = monatsEnde(k); if (e && e < st.plan) n++; }
+    plandaten[feld] = n;
+    planSumme += n;
+  }
 
   /* Standort-Ergebnisse an Stempeln, die älter als die kurze Frist, aber noch nicht als Ganzes fällig sind. */
   let standort = 0;
@@ -532,6 +549,12 @@ export function raeumen(m, heuteIso, { module = BRANCHENMODULE, regeln = {} } = 
       neu[k] = v;
     }
     gekuerzt[feld] = neu;
+  }
+  for (const feld of MONATS_PLAN_FELDER) {
+    if (!(feld in m)) continue;
+    const inhalt = m[feld];
+    if (!inhalt || typeof inhalt !== "object" || Array.isArray(inhalt)) { gekuerzt[feld] = inhalt; continue; }
+    gekuerzt[feld] = Object.fromEntries(Object.entries(inhalt).filter(([k]) => { const e = monatsEnde(k); return !(e && e < st.plan); }));
   }
   /* Anheften (WP-I7 Teil 6, Review #602 B-1/C1): Die Karte „Person|Tag“ geht mit der Plandatenfrist wie die Einteilung selbst (nur nach
      Datum; Anonymisierung lässt den Schlüssel pseudonym, wie in abweichungen). Eine unlesbare Karte bleibt liegen (nie still löschen). */

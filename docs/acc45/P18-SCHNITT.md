@@ -108,6 +108,10 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   Entwurfsänderungen nie. Der Satz zur CENTRIC-Mitwirkung liegt als Konstante bereit und wird nicht ausgegeben (8a offen).
 - **Pflicht-Mutationen:** Mitteilung an Person ohne eigene Änderung; mit Grund oder fremder Person; zweite Mitteilung bei
   Wiederholung.
+- **Abwesenheiten (Review W6b zu P18-4b):** Der veröffentlichte Inhalt trägt bewusst keine Abwesenheiten; er kann also einen
+  Dienst an einem Tag zeigen, an dem die Person abwesend ist (die Planrechnung zählt die Einteilung dann nirgends). Die
+  Mitteilung an die Person darf keine Dienstpflicht suggerieren (abwesende Tage auslassen oder als wirkungslos kennzeichnen);
+  in Mitteilungen an andere erscheinen Abwesenheiten nie.
 - **Hängt an:** P18-4.
 
 ### P18-6 Sicherung, Wiederherstellung, Export, Auskunft, Aufbewahrung (T6) — 2–3 PT
@@ -130,6 +134,15 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   zurückgespielte ältere Plandatenlage wird eine neue Version `wiederherstellung`, Review W6b).
 - **Pflicht-Mutation:** Wiederherstellung übernimmt einen Entwurf ohne `plan.publish`; Version läuft zurück.
 - **Hängt an:** P18-2. Kann parallel zu P18-3 bis P18-5 laufen.
+- **Gebaut (2026-12-03, nach P18-4b):**
+  - Aufbewahrung: `veroeffentlichung[ym]` und `entwuerfe[ym]` gehen mit der Plandatenfrist, wenn der ganze Monat aus der Frist
+    ist (`MONATS_PLAN_FELDER`); unlesbare Schlüssel bleiben. Der Datenschutzlauf räumt die Abbilder nach der Frist ihres
+    Betriebs und die Abbilder eines Betriebs, den es im Raum nicht mehr gibt (Vermerk `abbilderFaellig`/`abbilderGeloescht`).
+  - Wiederherstellung (`versionNachWiederherstellung`): Version, Entwürfe, Entwurfszellen und für Monate mit Version auch
+    `freigaben[ym]` aus dem jetzigen Stand — für jede Rolle, auch mit `plan.publish` (strenger als die Vorlage: kein Entwurf
+    aus einer Sicherung). Ändert das Zurückspielen den veröffentlichten Inhalt eines Monats mit künftigen Tagen: neue Version
+    `wiederherstellung` ohne Empfänger (keine Mitteilung), `freigaben[ym]` gespiegelt.
+  - Noch offen: Export (Leitung vollständig) und die Auskunft der Leitung über andere (mit P18-10 a).
 
 ### P18-7 Entwurfs-Schreibweg am Server (T3, Teil 1) — 1,5–3 PT
 

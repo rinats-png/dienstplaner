@@ -268,3 +268,41 @@ export function planDifferenz(vorher, nachher, { nachTag } = {}) {
   }
   return out.sort((x, y) => (x.person < y.person ? -1 : x.person > y.person ? 1 : x.tag < y.tag ? -1 : x.tag > y.tag ? 1 : 0));
 }
+
+/**
+ * Wiederherstellung (P18-6, Vorlage 2.2): Version, Entwürfe und Entwurfszellen kommen aus dem jetzigen Stand — die
+ * veröffentlichte Version läuft nie zurück, und eine Sicherung bringt keinen Entwurf an `plan.publish` vorbei. Für Monate
+ * mit Version gilt auch freigaben[ym] wie heute. Ändert das Zurückspielen den veröffentlichten Inhalt eines Monats mit
+ * künftigen Tagen, entsteht die Version `wiederherstellung` (ohne Empfänger — keine Mitteilung, MITTEILUNG-E-2), mit der
+ * Zahl der geänderten künftigen Einteilungen; freigaben[ym] gespiegelt. Ohne die Felder im jetzigen Stand: unverändert.
+ * @param {any} alt jetziger Betrieb @param {any} neu zurückgespielter Betrieb
+ * @param {{ am: string, heute: string, sitzung: any }} o
+ */
+export function versionNachWiederherstellung(alt, neu, { am, heute, sitzung }) {
+  if (!istObjekt(neu)) return neu;
+  const out = { ...neu };
+  for (const f of ["veroeffentlichung", "entwuerfe", "entwurfAbweichungen"]) {
+    if (istObjekt(alt) && hat(alt, f)) out[f] = alt[f]; else delete out[f];
+  }
+  if (!istObjekt(out.veroeffentlichung)) return out;
+  const altF = istObjekt(alt.freigaben) ? alt.freigaben : {};
+  const freigaben = { ...(istObjekt(out.freigaben) ? out.freigaben : {}) };
+  const veroeffentlichung = { ...out.veroeffentlichung };
+  const von = istObjekt(sitzung) && typeof sitzung.person === "string" && KENNUNG.test(sitzung.person) ? sitzung.person : null;
+  const rolle = istObjekt(sitzung) && typeof sitzung.rolle === "string" && ROLLE.test(sitzung.rolle) ? sitzung.rolle : null;
+  for (const [ym, v] of Object.entries(veroeffentlichung)) {
+    if (!MONAT.test(ym) || !istObjekt(v) || !ganz(v.version, 1)) continue;
+    if (hat(altF, ym)) freigaben[ym] = altF[ym]; else delete freigaben[ym];
+    const [j, mo] = ym.split("-").map(Number);
+    if (`${ym}-${String(tageImMonat(j, mo)).padStart(2, "0")}` <= heute) continue;
+    const vorher = aufgeloesterMonat(alt, ym), nachher = aufgeloesterMonat(out, ym);
+    if (planInhaltHash(vorher) === planInhaltHash(nachher)) continue;
+    const version = v.version + 1, inhalt = planInhaltHash(nachher);
+    const geaendert = planDifferenz(vorher, nachher, { nachTag: heute }).length;
+    const verlauf = [...(Array.isArray(v.verlauf) ? v.verlauf : []), { version, art: "wiederherstellung", am, von, inhalt, geaendert }]
+      .slice(-VERLAUF_HOECHSTENS);
+    veroeffentlichung[ym] = { version, inhalt, am, von, rolle, art: "wiederherstellung", verlauf };
+    freigaben[ym] = { stand: version, zeit: am, durch: null };
+  }
+  return { ...out, veroeffentlichung, freigaben };
+}
