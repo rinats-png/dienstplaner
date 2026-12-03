@@ -10,6 +10,8 @@ import { zahl, n2 } from "../lib/format.js";
 import { NUM } from "../ui/thema.js";
 import { mehrarbeitNr } from "../lib/fachlogik.js";
 import { ZUSCHLAGSBASIS_HINWEIS } from "../../server/lib/monatsabschluss.mjs";
+import { LohnartenEditor } from "../komponenten/lohnvorbereitung.jsx";
+import { darf } from "../lib/berechtigung.js";
 
 
 
@@ -120,5 +122,7 @@ export function Lohnausgabe({ sitz, ym, akt }) {
           </div>
         </div>
       </Card>
+      {/* W9-Lohn 2: nur mit Schalter und für die Leitung (org.edit), sonst nichts. */}
+      <LohnartenEditor key={m.id} m={m} akt={akt} darf={darf(sitz, "org.edit")} />
     </div>);
 }

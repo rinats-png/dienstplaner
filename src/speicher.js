@@ -22,6 +22,7 @@ import * as PUF from "./stempelpuffer.js";
 import { mitEinmaligerAngabe } from "./module/ausnahmeweg.js";
 import { teilwegStart } from "./app/teilkonflikt.js";
 import { schichtmodellPflegeSetzen } from "./lib/schichtmodell-schalter.js";
+import { lohnSchalterSetzen } from "./lib/lohn-schalter.js";
 import { wachbuchNachtragFristSetzen } from "./lib/wachbuch-nachtrag-frist.js";
 import { RUHEZEIT_UNGUELTIG_CODE, REGEL_SPERRE_CODE, eintragFestFehler } from "./regelwerk.js";
 import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen, stichtagGueltig, schichtfolgeServerSetzen, schichtfolgeServerAktiv } from "../server/lib/fachpruefung.mjs";
@@ -387,6 +388,8 @@ export async function lies() {
   etag = daten.etag;
   /* IMP-6/P2-24 B: Pflege der Schichtmodelle nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
   schichtmodellPflegeSetzen(daten.schichtmodellPflege === true);
+  /* W9-Lohn: Lohnschalter nur, wenn der Server sie meldet (fehlt die Angabe: alle aus). */
+  lohnSchalterSetzen(daten.lohn);
   /* Wachbuch: Nachtrag zu älteren Einträgen nur, wenn der Server die Frist meldet (CENTRIC_WACHBUCH_NACHTRAG_ALT; fehlt sie: 0). */
   wachbuchNachtragFristSetzen(daten.wachbuchNachtragTage);
   /* IMP-6 Planwirkung (Vorgabe aus): Die Planrechnung der Oberfläche folgt den Schichtmodellen nur, wenn der Server es
@@ -2031,6 +2034,18 @@ export async function monatsabschluss(aktion, monat, { grund = "", trotzPrueffae
     f.code = d.code || null; f.offen = d.offen || null; f.vormonate = d.vormonate || null; f.differenz = d.differenz || null;
     throw f;
   }
+  return d;
+}
+
+/**
+ * Lohnarten des Betriebs setzen (W9-Lohn 2, nur mit Schalter CENTRIC_LOHNARTEN_EDITOR). Antwort: die gespeicherten
+ * Lohnarten samt Verlauf (den schreibt nur der Server).
+ */
+export async function lohnartenSetzen(lohnarten) {
+  const a = await fetch("/api/lohnarten", { method: "POST", headers: kopf(), body: JSON.stringify({ lohnarten }) });
+  let d = {};
+  try { d = await a.json(); } catch { /* keine Antwort */ }
+  if (!a.ok) throw new Error(d.text || d.fehler || "Die Lohnarten ließen sich nicht speichern.");
   return d;
 }
 

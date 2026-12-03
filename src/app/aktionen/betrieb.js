@@ -18,6 +18,21 @@ import { nameGueltig } from "../../../server/lib/rollenvergabe.mjs";
 export function aktionenBetrieb(k) {
   const { mUpd, melde, ref, sitz, serverstandNachladen } = k;
   return {
+      /* W9-Lohn 2 (Schalter CENTRIC_LOHNARTEN_EDITOR): Lohnarten über den Server; übernommen wird, was er gespeichert hat
+         (samt Verlauf). Rückgabe: die Antwort oder null. */
+      lohnartenSpeichern: async (entwurf) => {
+        try {
+          const erg = await SP.lohnartenSetzen(entwurf);
+          const neu = (s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+            : { ...m, lohnarten: erg.lohnarten }) });
+          if (typeof serverstandNachladen === "function") await serverstandNachladen(neu);
+          melde(`Lohnarten gespeichert (${erg.geaendert.length} geändert).`);
+          return erg;
+        } catch (e) {
+          melde(e.message || "Die Lohnarten ließen sich nicht speichern.");
+          return null;
+        }
+      },
       /* --- Betrieb --- */
       setzeFeld: (k, v) => mUpd((m) => ({ ...m, [k]: v }), null),
       setzeBranche: (b) => mUpd((m) => ({ ...m, branche: b, einheitLabel: brancheEinheit(b) }),

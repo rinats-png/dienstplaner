@@ -189,3 +189,29 @@ export const wachbuchNachtragRuecktage = (env = process.env) => {
   const n = typeof roh === "string" && /^\d{1,2}$/.test(roh) ? Number(roh) : NaN;
   return n >= 2 && n <= 31 ? n : 7;
 };
+
+/* --------------------------------------------------------------------------
+   LOHNVORBEREITUNG (W9-Lohn, Betreiberentscheidung 03.12. §5, Abgleich A-5) — Vorgabe jeweils AUS
+
+   Jeder Schritt, der Verhalten ändert, hat einen eigenen Schalter. Nur genau `true` schaltet ein. Eingeschaltet wird
+   erst nach fachlicher Abnahme und Betreiberfreigabe. Gespeicherte Angaben (etwa eine Lohnart mit Quelle) bleiben bei
+   AUS im Bestand und wirken weiter, wo sie eingefroren sind — der Schalter steuert nur, ob sie sich neu setzen lassen.
+
+   CENTRIC_LOHNARTEN_EDITOR  Editor der Lohnarten je Betrieb mit Quelle, Gültigkeit und Änderungshistorie
+                 (POST /api/lohnarten, lib/lohnarten.mjs). Aus: 404, Lohnarten bleiben Betreiberstamm.
+   -------------------------------------------------------------------------- */
+export const lohnartenEditorAn = () => process.env.CENTRIC_LOHNARTEN_EDITOR === "true";
+
+/**
+ * Was GET /api/bestand der Oberfläche über die Lohnschalter sagt — nur die eingeschalteten, sonst null (keine Angabe).
+ * Nur für Leitung, Planung und Kundenrolle; die übrigen sehen Lohnarten und Abschlussaktionen ohnehin nicht.
+ * @param {string} rolle
+ * @returns {Record<string, true> | null}
+ */
+export function lohnSchalterFuer(rolle) {
+  if (!["leitung", "planer", "kunde"].includes(String(rolle))) return null;
+  /** @type {Record<string, true>} */
+  const aus = {};
+  if (lohnartenEditorAn()) aus.lohnartenEditor = true;
+  return Object.keys(aus).length ? aus : null;
+}

@@ -28,7 +28,8 @@ import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
 import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
-  wachbuchNachtragAltAn, wachbuchNachtragRuecktage } from "../lib/schalter.mjs";
+  wachbuchNachtragAltAn, wachbuchNachtragRuecktage, lohnartenEditorAn, lohnSchalterFuer } from "../lib/schalter.mjs";
+import { lohnartenSetzen } from "../lib/lohnarten.mjs";
 import { wirkungsbeginnServer } from "../lib/schichtmodell-sperre.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
@@ -1615,6 +1616,8 @@ async function behandeln(req, context, ctx) {
         merkenErlaubt: merkenErlaubt([s0.rolle, s.rolle], s0.zweifaktor === true), erstleitungStreng: strengG,
         /* IMP-6/P2-24 B: Anzeige der Schichtmodell-Pflege nur mit Schalter (Vorgabe aus); fehlt die Angabe, bleibt sie aus. */
         ...(schichtmodellPflegeAn() ? { schichtmodellPflege: true } : {}),
+        /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
+        ...(lohnSchalterFuer(s.rolle) ? { lohn: lohnSchalterFuer(s.rolle) } : {}),
         /* IMP-6 Planwirkung (Vorgabe aus): Die Oberfläche rechnet nur mit den Modellen, wenn sie ALLE Zuordnungen sieht —
            Rollen, die sie pflegen und vollständig lesen (Vollschreibrecht, org.edit oder pattern.edit, staff.edit; wie
            rechte.mjs). Teilsichten (Beschäftigte, Schichtverantwortung, Betriebsrat) rechneten sonst für andere still das
@@ -3056,6 +3059,43 @@ async function behandeln(req, context, ctx) {
         }
         await protokoll("schreiben", kW, "erfolg", `Wachbuch ${r.eintrag.id}: angehängt · Rolle ${s.rolle}`, wer);
         return antwort({ ok: true, eintrag: r.eintrag, schluessel: r.schluessel, etag: ergW.stand || null });
+      });
+    }
+
+    /* ------------------------ Lohnarten je Betrieb (W9-Lohn 2) ------------------------
+       Schalter CENTRIC_LOHNARTEN_EDITOR (Vorgabe aus): aus → 404, bevor irgendetwas gelesen wird. Recht wie der
+       Lohnexport (org.edit: Leitung, Kundenrolle). Prüfung und Verlauf in lib/lohnarten.mjs; unter der Raumsperre am
+       frischen Stand, ein Schreibvorgang. Der allgemeine Schreibweg behandelt lohnarten weiter als Betreiberstamm. */
+    if (pfad === "lohnarten" && req.method === "POST") {
+      if (!lohnartenEditorAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kL = kennung(req, s);
+      if (!abschlussRecht(s.rolle, "lohnexport")) {
+        await protokoll("schreiben", kL, "abgewiesen", `Lohnarten · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Schreibberechtigung.", text: "Lohnarten pflegt die Leitung." }, 403);
+      }
+      const bL = await bremse("schreiben", kL);
+      if (!bL.frei) return zuVielAntwort(bL.wartet);
+      const werL = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitL = await bestandLesenStreng(store, s.bestand);
+        if (!mitL) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const mL = eigenerMandant(mitL.bestand, s);
+        if (!mL) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const r = lohnartenSetzen(mL, { lohnarten: rumpf && rumpf.lohnarten }, werL, new Date());
+        if ("status" in r) {
+          await protokoll("schreiben", kL, "abgewiesen", `Lohnarten: ${spurGrund(r.grund)}`, wer);
+          return antwort({ fehler: r.grund }, r.status);
+        }
+        const ergL = await bestandSchreiben(store, s.bestand,
+          { ...mitL.bestand, mandanten: mitL.bestand.mandanten.map((x) => (x === mL ? r.mandant : x)) },
+          { erwarteterStand: mitL.stand, durch: s.name || "Lohnarten" });
+        if (!ergL.ok) {
+          await protokoll("schreiben", kL, "konflikt", "Lohnarten", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
+        }
+        /* Spur: nur die Schlüssel, keine Nummern oder Quellen. */
+        await protokoll("schreiben", kL, "erfolg", `Lohnarten geändert: ${r.geaendert.join(", ")}`, wer);
+        return antwort({ ok: true, lohnarten: r.mandant.lohnarten, geaendert: r.geaendert, etag: ergL.stand || null });
       });
     }
 
