@@ -137,6 +137,41 @@ describe("P18-8a Sofortänderung", () => {
   });
 });
 
+describe("P18-8b heute über den Sofortweg (Koordinator 2026-12-03)", () => {
+  it("heute wirkt als Sofortänderung mit Mitteilung „sofort wirksam“", async () => {
+    const m0 = betrieb();
+    const r = await raum([m0]);
+    const e = await sofort(r, [{ person: "a1", tag: "2099-05-10", wert: "S" }]);
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    expect(e.daten).toMatchObject({ version: 4, aenderungen: 1, mitteilungen: 1 });
+    const m = (await lesen(r)).bestand.mandanten[0];
+    expect(m.abweichungen).toEqual({ "a1|2099-05-10": "S" });
+    const [n] = pub(m);
+    expect(n.text).toContain("So 10.05.: Früh → Spät");
+    expect(n.text).toContain("sofort wirksam");
+    expect(m.veroeffentlichung[YM].verlauf.at(-1)).toMatchObject({ art: "sofortaenderung", geaendert: 1, empfaenger: 1 });
+  });
+
+  it("heute abwesend: Änderung wirkt, keine Mitteilung (Auflage W6b)", async () => {
+    const m0 = betrieb({ extra: { abwesenheiten: [{ id: "abw-h", personId: "a1", von: "2099-05-10", bis: "2099-05-10", art: "krank" }] } });
+    const r = await raum([m0]);
+    const e = await sofort(r, [{ person: "a1", tag: "2099-05-10", wert: "S" }]);
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    expect(e.daten.mitteilungen).toBe(0);
+    expect(pub((await lesen(r)).bestand.mandanten[0])).toEqual([]);
+  });
+
+  it("Krank-Ersatz am selben Tag: b1 übernimmt heute für die abwesende a1, nur b1 wird benachrichtigt", async () => {
+    const m0 = betrieb({ extra: { abwesenheiten: [{ id: "abw-k", personId: "a1", von: "2099-05-10", bis: "2099-05-10", art: "krank" }] } });
+    const r = await raum([m0]);
+    const e = await sofort(r, [{ person: "b1", tag: "2099-05-10", wert: "S" }]);
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    const ns = pub((await lesen(r)).bestand.mandanten[0]);
+    expect(ns.map((n) => n.personId)).toEqual(["b1"]);
+    expect(JSON.stringify(ns)).not.toMatch(/a1|Va1|krank/i);
+  });
+});
+
 describe("P18-8a Fachprüfung verbindlich", () => {
   it("sperrender Befund (Ruhezeit): Absage, nichts geschrieben, kein Abbild", async () => {
     const m0 = betrieb({ spaet: ["14:00", "22:00"] });
@@ -161,7 +196,6 @@ describe("P18-8a Absagen ohne Schreiben", () => {
       expect(e.zustellen).toBeUndefined();
       expect((await lesen(r)).stand).toBe(vorher.stand);
     });
-  nichts("Tag heute", "vergangen", { zellen: [{ person: "a1", tag: "2099-05-10", wert: "S" }] });
   nichts("Tag gestern", "vergangen", { zellen: [{ person: "a1", tag: "2099-05-09", wert: "S" }] });
   nichts("Basisversion veraltet", "veroeffentlichung-geaendert", { extra: { basisVersion: 2 } });
   nichts("Monat ohne Version", "keine-version", { extra: { ym: "2099-06" }, zellen: [{ person: "a1", tag: "2099-06-12", wert: "S" }] });

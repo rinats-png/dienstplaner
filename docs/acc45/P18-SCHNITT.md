@@ -215,7 +215,7 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     die Aufbewahrung (P18-3b).
   - PUT-Sperre (`direkteAenderungGesperrt`): im aktivierten Betrieb jede Änderung an `abweichungen` in einem Monat mit
     Version → 409 `entwurf-noetig`, nichts geschrieben; vor der Fachprüfung, auf dem gespeicherten Betrieb. Gilt für alle
-    Tage des Monats (auch vergangene) bis P18-8 den Sofortweg bringt. Andere Serverwege, die `abweichungen` ändern
+    Tage des Monats (auch vergangene) bis P18-8 den Sofortweg bringt — seit 8b nur noch heute und künftige Tage. Andere Serverwege, die `abweichungen` ändern
     (Tausch, Krankmeldung, Planer-Übernahme), sind nicht gesperrt: P18-8. Als Zwischenstand vom Koordinator bestätigt
     (2026-12-03), ebenso der Verfall ohne eigenen Lauf und das Neusetzen mit nachgeführter `basis`.
   - Review W6b L-3 (behoben): Der Löschlauf der Leitung (`loeschweg`) ist von der PUT-Sperre ausgenommen, und
@@ -245,10 +245,16 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
 - **Hängt an:** P18-4, P18-5, P18-7.
 - **Schnitt (Koordinator 2026-12-03: einzeln liefern):**
   - **8a Sofortweg am Server** (gebaut, siehe unten).
-  - **8b Korrekturen an vergangenen und heutigen Tagen** in Monaten mit Version (Ist-Erfassung, nachträgliche Korrektur):
-    heute sperrt die PUT-Sperre (P18-7) alle Tage. Vorschlag zur Entscheidung: Tage ≤ heute gehen weiter über PUT (keine
-    Version, keine Mitteilung — der veröffentlichte Inhalt zählt nur künftige Tage, Vorlage 2.6); die PUT-Sperre gilt nur
-    für Tage nach heute. Offen: ob „heute“ (laufende Schicht, Krank-Ersatz) als Sofortänderung mit Mitteilung laufen soll.
+  - **8b Korrekturen an vergangenen und heutigen Tagen — entschieden (Koordinator 2026-12-03), bestätigter Zwischenstand,
+    fachliche Abnahme erst mit H-32/H-33:** Tage VOR heute (Korrekturen, Ist) weiter über den PUT, ohne neue Version und
+    ohne Mitteilung. HEUTE und danach: PUT-Sperre. Heute läuft über den Sofortweg mit Mitteilung („sofort wirksam“), weil
+    Betroffene eine Änderung am selben Tag erfahren müssen; Abwesenheitsauflage wie gehabt. Krank-Ersatz am selben Tag
+    ebenso über den Sofortweg.
+  - **Gebaut 8b (2026-12-03):** `direkteAenderungGesperrt` lässt Tage vor heute durch (das deckt auch L-3: Löschlauf und
+    fristgerechtes Löschen betreffen nur Vergangenes; die Fristausnahme aus P18-7b ist damit entfallen; der Löschlauf geht
+    seit W10 L-2 ohne Pauschalausnahme durch die Sperre). `plan-sofort.mjs` nimmt heute an (gestern: `vergangen`), die Differenz zählt ab heute, die
+    Mitteilungen der Sofortänderung schließen heute ein (Veröffentlichen weiter nur Tage nach heute). Tests in P18-7 und
+    P18-8a (heute, heute abwesend, Krank-Ersatz am selben Tag); sechs Mutationen rot.
   - **8c Tausch, Krankmeldung, Planer-Übernahme** in Monaten mit Version: Tausch und Vergabe als Sofortänderung über
     8a (Client-Umstellung `assistenz.js`, `ausschreibung.js` mit P18-9); Krankmeldung legt nur die Abwesenheit an (keine
     Abweichung, keine Sperre, Hinweis in der Prüfansicht, Vorlage 2.5); Planer-Übernahme (Intelligence) schreibt in den

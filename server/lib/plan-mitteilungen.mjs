@@ -72,7 +72,9 @@ export function veroeffentlichungsMitteilungen(m, { ym, version, diff, heute, am
   /** @type {Map<string, any[]>} */
   const je = new Map();
   for (const d of diff) {
-    if (!istObjekt(d) || typeof d.tag !== "string" || !TAG.test(d.tag) || d.tag <= heute || !d.tag.startsWith(`${ym}-`)) continue;
+    /* Veröffentlichen: nur Tage nach heute; Sofortänderung (P18-8b): auch heute. */
+    if (!istObjekt(d) || typeof d.tag !== "string" || !TAG.test(d.tag) || (sofort ? d.tag < heute : d.tag <= heute)
+      || !d.tag.startsWith(`${ym}-`)) continue;
     const pid = String(d.person);
     if (!aktiv(personen.get(pid), heute) || abwesend(m, pid, d.tag)) continue;
     if (erste && (typeof d.nachher !== "string" || d.nachher === "-")) continue;   // erste Version: nur Eingeplante

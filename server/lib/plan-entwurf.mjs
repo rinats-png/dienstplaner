@@ -31,7 +31,6 @@ import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
-import { stichtage } from "./aufbewahrung.mjs";
 
 /** Codes und ihr Status. */
 export const ENTWURF_SCHREIBEN_STATUS = Object.freeze({
@@ -118,10 +117,11 @@ export function verfalleneEntfernen(m, heute) {
 
 /**
  * Sperre im PUT (rein): Im aktivierten Betrieb ist jede Änderung an `abweichungen` in einem Monat mit Version
- * abzuweisen. Maßgeblich sind Marke und Versionen des GESPEICHERTEN Betriebs. Ausgenommen (Review W6b L-3): das Löschen
- * einer Abweichung, deren Tag vor dem Stichtag der Plandatenfrist liegt (Löschlauf der Leitung, Art. 5 Abs. 1 lit. e DSGVO).
+ * abzuweisen — für HEUTE und künftige Tage (P18-8b, Koordinator 2026-12-03: heute läuft über den Sofortweg). Tage VOR heute
+ * (Korrekturen, Ist, Löschlauf der Leitung — deckt Review W6b L-3) bleiben frei, ohne Version und ohne Mitteilung.
+ * Maßgeblich sind Marke und Versionen des GESPEICHERTEN Betriebs.
  * @param {any} altM gespeicherter Betrieb @param {any} neuM zu schreibender Betrieb @param {any} an Schalter
- * @param {string} [heute] JJJJ-MM-TT, Bezug der Plandatenfrist
+ * @param {string} [heute] JJJJ-MM-TT (Betriebstag)
  * @returns {{ code: string } | null}
  */
 export function direkteAenderungGesperrt(altM, neuM, an, heute = betriebstag(new Date())) {
@@ -131,10 +131,9 @@ export function direkteAenderungGesperrt(altM, neuM, an, heute = betriebstag(new
   if (!monate.size) return null;
   const a = istObjekt(altM.abweichungen) ? altM.abweichungen : {};
   const n = istObjekt(neuM) && istObjekt(neuM.abweichungen) ? neuM.abweichungen : {};
-  const frist = stichtage(altM, heute).plan;
   for (const k of new Set([...Object.keys(a), ...Object.keys(n)])) {
     if (JSON.stringify(a[k]) === JSON.stringify(n[k])) continue;
-    if (n[k] === undefined && tagDes(k) < frist) continue;   // fristgerecht gelöscht (L-3)
+    if (tagDes(k) < heute) continue;   // vor heute: Korrektur, Ist, Löschlauf (8b)
     if (monate.has(tagDes(k).slice(0, 7))) return { code: "entwurf-noetig" };
   }
   return null;

@@ -3,11 +3,12 @@
 
    docs/acc45/P18-SCHNITT.md (P18-8); Entscheidungsvorlage 2.4–2.6, E-2 (a) entschieden 2026-11-29:
    Menschliche Sofortänderungen an veröffentlichten künftigen Tagen (Ersatz, Tausch, Vergabe, Einzeländerung der Planung)
-   wirken direkt — als neue Version `sofortaenderung` mit eigener Mitteilung an die Betroffenen. Die Version vergibt nur
+   wirken direkt — als neue Version `sofortaenderung` mit eigener Mitteilung an die Betroffenen. P18-8b (Koordinator
+   2026-12-03): auch HEUTE (Krank-Ersatz am selben Tag, laufende Schicht); Tage vor heute gehen über den PUT. Die Version vergibt nur
    der Server, deshalb dieser Weg.
    POST /api/plan-sofort { ym, basisVersion, zellen: [{ person, tag, wert }], bestaetigungen? }
    - wert: Dienstart des Betriebs oder "-" setzt die Abweichung; null entfernt sie (die Schichtfolge greift).
-   - Nur Tage nach heute eines Monats mit Version, nie abgeschlossen; Basisversion = aktuelle Version.
+   - Nur heute und künftige Tage eines Monats mit Version, nie abgeschlossen; Basisversion = aktuelle Version.
    - Rechte wie die Planbearbeitung (plan-entwurf.mjs umfangDer: plan.edit.all voll, Schichtverantwortung nur Personen
      ihrer Einheit am Tag und sich selbst); `von` = aktive Person der Sitzung im Betrieb (Review W6b I-1). Aufgelöst wird
      nur auf dem frisch gelesenen vollen Stand unter der Raumsperre (I-3).
@@ -53,6 +54,7 @@ const KENNUNG = /^[A-Za-z0-9_.-]{1,64}$/;
 const RUMPF_FELDER = ["ym", "basisVersion", "zellen", "bestaetigungen"];
 const ZELLE_FELDER = ["person", "tag", "wert"];
 const nein = (code, mehr = {}) => ({ status: SOFORT_STATUS[code], daten: { ok: false, code, ...mehr } });
+const vortag = (d) => new Date(Date.parse(`${d}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
 
 function rumpfOk(r) {
   if (!istObjekt(r) || !Object.keys(r).every((k) => RUMPF_FELDER.includes(k))) return false;
@@ -90,7 +92,7 @@ function berechnen(m, r, { sitzung, heute, am }, an) {
   const abweichungen = { ...(istObjekt(m.abweichungen) ? m.abweichungen : {}) };
   for (const z of r.zellen) {
     if (!z.tag.startsWith(`${ym}-`)) return { absage: nein("anfrage-ungueltig") };
-    if (z.tag <= heute) return { absage: nein("vergangen") };
+    if (z.tag < heute) return { absage: nein("vergangen") };
     const p = personen.get(z.person);
     const k = `${z.person}|${z.tag}`;
     if (!p || p.anonym === true || typeof vorher[k] !== "string") return { absage: nein("anfrage-ungueltig") };
@@ -102,7 +104,7 @@ function berechnen(m, r, { sitzung, heute, am }, an) {
   }
   const geaendert = { ...m, abweichungen };
   const nachher = aufgeloesterMonat(geaendert, ym);
-  const diff = planDifferenz(vorher, nachher, { nachTag: heute });
+  const diff = planDifferenz(vorher, nachher, { nachTag: vortag(heute) });   // heute zählt (8b)
   if (!diff.length) return { absage: nein("keine-aenderung") };
 
   const neu = version + 1;
