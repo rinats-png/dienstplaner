@@ -65,6 +65,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { vorgang } from "./schreibhalt.mjs";
 import { faktorEpoche, WIEDERHERSTELLUNG_ALPHABET } from "./zweifaktor.mjs";
 import { verlustVermerken } from "./verlustbuch.mjs";
+import { VERTRETUNG_ROLLE } from "./rechte.mjs";
 
 /** Ein Antrag ist höchstens so lange offen (ab Eröffnung). */
 export const ANTRAG_FRIST_MS = 24 * 60 * 60 * 1000;
@@ -95,8 +96,8 @@ export const AKTENZEICHEN_MUSTER = /^[A-Za-z0-9._/-]{1,40}$/;
    kontowiederherstellung-vertretung.mjs) UND der Fall bei der Eröffnung als Vertretungsfall vermerkt wurde
    (`vertretung: true`). Sonst ist die Rolle `freigabe` ein „rolle"-Nein wie jede fremde Rolle — unverändert.
    -------------------------------------------------------------------------- */
-/** Die Rolle der hinterlegten Vertretung: öffnet nur den Verlustweg. */
-export const VERTRETUNG_ROLLE = "freigabe";
+/** Die Rolle der hinterlegten Vertretung (rechte.mjs): öffnet nur den Verlustweg. */
+export { VERTRETUNG_ROLLE };
 /** Ein Vertretungsfall wird frühestens so lange nach der Eröffnung freigegeben (Token). */
 export const VERTRETUNG_WARTEFRIST_MS = 24 * 60 * 60 * 1000;
 /** Ein Vertretungsfall ist so lange offen (Wartefrist + 24 h für die Freigabe). */

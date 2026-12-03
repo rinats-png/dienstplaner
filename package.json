@@ -220,7 +220,7 @@
     "pruefung:konto-wiederherstellung": "vitest run pruefungen/konto-wiederherstellung-kern.test.js --testTimeout=60000",
     "pruefung:wiederherstellung-neu": "vitest run pruefungen/wiederherstellung-neu.test.js --testTimeout=120000",
     "pruefung:konto-faktor-pflicht": "vitest run pruefungen/konto-faktor-pflicht.test.js pruefungen/e16-zweifaktor-pflicht.test.js pruefungen/e16-zweifaktor-oberflaeche.test.js --testTimeout=120000",
-    "pruefung:kontowiederherstellung-verlust": "vitest run pruefungen/kontowiederherstellung-kern.test.js pruefungen/kontowiederherstellung-http.test.js pruefungen/kontowiederherstellung-angriffe.test.js pruefungen/verlustbuch-ruecksprung.test.js pruefungen/kontowiederherstellung-benachrichtigung.test.js pruefungen/e7-kontowiederherstellung-pruefung.test.js pruefungen/e7w-vertretung-kern.test.js pruefungen/e7w-vertretung-benennung.test.js --testTimeout=120000",
+    "pruefung:kontowiederherstellung-verlust": "vitest run pruefungen/kontowiederherstellung-kern.test.js pruefungen/kontowiederherstellung-http.test.js pruefungen/kontowiederherstellung-angriffe.test.js pruefungen/verlustbuch-ruecksprung.test.js pruefungen/kontowiederherstellung-benachrichtigung.test.js pruefungen/e7-kontowiederherstellung-pruefung.test.js pruefungen/e7w-vertretung-kern.test.js pruefungen/e7w-vertretung-benennung.test.js pruefungen/e7w-vertretung-http.test.js --testTimeout=120000",
     "pruefung:verlustweg-oberflaeche": "vitest run pruefungen/verlustweg-oberflaeche.test.js --testTimeout=120000",
     "pruefung:verlustweg-browser": "node pruefungen/browser/verlustweg-wr6.mjs",
     "pruefung:import-schichtmodelle": "vitest run pruefungen/import-schichtmodelle-imp6.test.js",

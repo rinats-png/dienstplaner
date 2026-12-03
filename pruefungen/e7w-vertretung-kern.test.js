@@ -229,3 +229,28 @@ describe("E7-W Kern: Vertretung bei zwei Leitungen und weitere Bremsen", () => {
     expect(r).toMatchObject({ ok: false, grund: "rolle" });
   });
 });
+
+describe("E7-W Rolle `freigabe` im Rechtemodell (wörtliche Sonde)", () => {
+  it("keine bekannte, keine vergebbare Rolle, kein Recht, kein Schreiben", async () => {
+    const R = await import("../server/lib/rechte.mjs");
+    expect(R.VERTRETUNG_ROLLE).toBe("freigabe");
+    expect(KW.VERTRETUNG_ROLLE).toBe(R.VERTRETUNG_ROLLE);
+    expect(R.VERTRETUNG_RECHTE).toEqual([]);
+    expect(R.rolleBekannt("freigabe")).toBe(false);
+    expect(R.sitzungsRolleBekannt("freigabe")).toBe(false);
+    expect(R.rolleVergebbar("freigabe")).toBe(false);
+    expect(Object.keys(R.MATRIX)).not.toContain("freigabe");
+    for (const recht of ["plan.view.own", "plan.view.all", "staff.view", "org.edit", "roles.assign", "plan.publish", "audit.view"])
+      expect(R.darf("freigabe", recht)).toBe(false);
+    expect(R.schreibumfang("freigabe")).toBe(R.SCHREIBEN_NEIN);
+    expect(R.darfPlanFreigeben("freigabe")).toBe(false);
+  });
+  it("RECHTEMATRIX.md trägt die Zeilen wörtlich", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { fileURLToPath } = await import("node:url");
+    const text = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "RECHTEMATRIX.md"), "utf8");
+    expect(text).toContain("| Rolle `freigabe` (Zugangscode der Vertretung, über `POST /api/anmelden`) |");
+    for (const w of ["/api/vertretung/benennen", "/api/vertretung/bestaetigen", "/api/vertretung/widersprechen"])
+      expect(text).toContain(`\`POST ${w}\``);
+  });
+});
