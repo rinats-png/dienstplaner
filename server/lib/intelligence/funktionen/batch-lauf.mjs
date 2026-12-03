@@ -13,7 +13,8 @@
       Rolle ist leitung oder planer (Batch ist ein Planungswerkzeug), Funktion freigegeben → KI_FUNKTION/KI_ROLLE.
    4  Idempotenz: gleicher Schlüssel + gleiche Spec (im selben Bestand/Betrieb/Person) → derselbe Auftrag, keine
       zweite Ausführung; gleicher Schlüssel + andere Spec → KI_EINGABE.
-   5  Kontingent VOR dem Start: reicht der Rest der Monats-Credits und des Tagesanteils für die Mindestkosten (1 Credit je Eintrag)
+   5  Kontingent VOR dem Start: reicht der Rest der Monats-Credits, des Tagesanteils je Betrieb, des Plattform-Tagesbudgets
+      und des €-Budgets (kostenMaxJeStufe(1) je Eintrag, Pflicht) für die Mindestkosten (1 Credit je Eintrag)
       nicht, startet nichts (status "kontingent_zu_knapp", null Gateway-Aufrufe); ebenso vor JEDEM Eintrag.
    6  Ausführung: Einträge in Reihenfolge, höchstens `parallel` gleichzeitig. Jeder Eintrag läuft für sich: sein
       Fehler landet nur in seinem Ergebnis (Fehlercode, nie Text), nie in einem anderen.
@@ -110,14 +111,26 @@ export function erzeugeBatchLauf(o = {}) {
   const mandant = (s) => hash([s.bestand, String(s.betrieb ?? "")]);
   const person = (s) => hash([s.bestand, String(s.betrieb ?? ""), s.person]);
 
-  /** Verbleibende Credits nach Monatskontingent, Tagesanteil je Betrieb und Plattform-Tagesbudget (streng, keine Überschreitung; fehlt ein Wert → 0). */
+  /** Stufe 2: Mindestkosten je Eintrag in Mikroeuro = kostenMaxJeStufe(1) (Pflicht wie im Gateway); unbrauchbar → null. */
+  const kostenJeEintrag = () => {
+    if (typeof o.kostenMaxJeStufe !== "function") return null;
+    let v;
+    try { v = o.kostenMaxJeStufe(1); } catch { return null; }
+    return Number.isInteger(v) && v >= 0 ? v : null;
+  };
+  /** Verbleibende Credits nach Monatskontingent, Tagesanteil je Betrieb, €-Restbudget und Plattform-Tagesbudget
+      (streng, keine Überschreitung; fehlt ein Wert → 0). */
   function restCredits(s) {
     try {
       const k = limits.konfig();
       const st = limits.stand(betriebKey(s));
       const g = limits.gesamtStand();
+      const kosten = kostenJeEintrag();
+      const budget = st.budget && st.budget.restMikroEuro;
+      if (kosten === null || !Number.isFinite(budget)) return 0;
+      const nachBudget = kosten === 0 ? Infinity : Math.floor(budget / kosten) * MIN_CREDITS_JE_EINTRAG;
       const werte = [st.credits.rest, st.tagesRest, k.tagesCredits - g.creditsTag];   // Stufe 2: auch der Tagesanteil je Betrieb
-      return werte.every(Number.isFinite) ? Math.min(...werte) : 0;
+      return werte.every(Number.isFinite) ? Math.min(...werte, nachBudget) : 0;
     } catch { return 0; }     // fail closed
   }
   const verbrauchtMonat = (s) => { try { const v = limits.stand(betriebKey(s)).credits.verbraucht; return Number.isFinite(v) ? v : null; } catch { return null; } };
