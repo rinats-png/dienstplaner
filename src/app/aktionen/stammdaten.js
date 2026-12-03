@@ -5,6 +5,7 @@ import { RADIUS_VORGABE, EINSATZORT_RADIUS_VORGABE } from "../../../server/lib/g
 import { waehltEinheit, eigeneEinheitVon, uebergabeAm, besetzung, uebergabenVon, tabelleCSV, vollExport, lohnWarnung, datevCSV, datevSaetze, lohnexportStand, EXPORT_STAND, lohnausgabeDateiname, lohnausgabeText, importGegenBestand, importOrgAufloesen } from "../../lib/fachlogik.js";
 import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
+import { dateiTeil } from "../../lib/dateiname.js";
 import { darf } from "../../lib/berechtigung.js";
 import { exportWarnung } from "../../istdaten.js";
 import { ZUSCHLAGSBASIS_HINWEIS } from "../../../server/lib/monatsabschluss.mjs";
@@ -151,8 +152,9 @@ export function aktionenStammdaten(k) {
       /* --- Datenmitnahme --- */
       exportTabelle: (name, zeilen) => {
         const inhalt = tabelleCSV(zeilen);
-        const datei = `${sitz.mandant.name.replace(/\W+/g, "_")}_${name}.csv`;
-        if (lade(datei, inhalt, "text/csv")) melde(`${zeilen.length} Zeilen ausgegeben.`);
+        /* W5 (Exportwege): Dateiname mit Umlauten (dateiTeil), Zeichensatz ausdrücklich. */
+        const datei = `${dateiTeil(sitz.mandant.name)}_${name}.csv`;
+        if (lade(datei, inhalt, "text/csv;charset=utf-8")) melde(`${zeilen.length} Zeilen ausgegeben.`);
         else setAusgabe({ titel: name, inhalt });
       },
       exportAlles: () => {
@@ -160,7 +162,7 @@ export function aktionenStammdaten(k) {
         let n = 0;
         for (const [k, zeilen] of Object.entries(t)) {
           if (!zeilen.length) continue;
-          lade(`${sitz.mandant.name.replace(/\W+/g, "_")}_${k}.csv`, tabelleCSV(zeilen), "text/csv");
+          lade(`${dateiTeil(sitz.mandant.name)}_${k}.csv`, tabelleCSV(zeilen), "text/csv;charset=utf-8");
           n++;
         }
         melde(`${n} Dateien ausgegeben — der vollständige Datenbestand.`);
@@ -180,7 +182,7 @@ export function aktionenStammdaten(k) {
         /* Den Stand der ausgegebenen Datei merken (WP-16, Nachtrag dritter Review H-2): Bestätigt wird genau er. */
         const stand = lohnexportStand(sitz.mandant, ym);
         if (stand) EXPORT_STAND.set(`${sitz.mandant.id}|${ym}`, stand); else EXPORT_STAND.delete(`${sitz.mandant.id}|${ym}`);
-        if (lade(lohnausgabeDateiname(sitz.mandant, ym, "csv"), inhalt, "text/csv"))
+        if (lade(lohnausgabeDateiname(sitz.mandant, ym, "csv"), inhalt, "text/csv;charset=utf-8"))
           melde(`${z} Lohnartensätze ausgegeben. ${ZUSCHLAGSBASIS_HINWEIS}`);
         else setAusgabe({ titel: `Lohnausgabe — ${ZUSCHLAGSBASIS_HINWEIS}`, inhalt });
       },

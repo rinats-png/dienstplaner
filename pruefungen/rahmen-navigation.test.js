@@ -163,7 +163,7 @@ describe("Telefonblatt „Wachbuch“ ohne doppelte Überschrift", () => {
     expect(sv({ posten: { an: true }, bereichsplan: { an: true }, wachbuch: wb }).titel).toBe("Wachbuch und Bereiche");
     expect(sv({ posten: { an: true }, bereichsplan: { an: true } })).toEqual({ titel: "Bereiche", unten: "Zuordnung deiner Einheit" });
     expect(sv({ posten: { an: true }, wachbuch: wb })).toEqual({ titel: "Wachbuch", unten: "Einträge deiner Einheit (nur lesen)" });
-    expect(lies("src/ansichten/mobil.jsx")).toContain("<MZeile links={modulArbeitBeschriftung(sitz).titel} unten={modulArbeitBeschriftung(sitz).unten}");
+    expect(lies("src/ansichten/mobil.jsx")).toContain("titel: modulArbeitBeschriftung(sitz).titel,\n            unten: modulArbeitBeschriftung(sitz).unten, onClick: () => oeffnen(\"module\")");
   });
 });
 

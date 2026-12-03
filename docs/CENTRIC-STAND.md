@@ -1,14 +1,14 @@
 # CENTRIC – Arbeitsstand
 
-Stand: 2026-12-03 08:40 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
+Stand: 2026-12-03 09:10 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Versionen
-- Entwicklung: `acc45/steuerung-archiv` @ `1688493`
-- App live: `centric-dp:1688493` (Image-ID `sha256:51704ace2eb9…`), healthy, umgestellt 2026-12-03 07:31 UTC. Neu ggü. a580994: Werkzeug `registrierung-bereit.mjs` und Registrierungs-Lage in `/lage` (W6b). Bereitschaft live: NICHT bereit, einziger NEIN-Punkt Verwalterschlüssel ohne zweiten Faktor (wird mit `~/zugaenge-erneuern.py` behoben, Skript-Fassung eebfab73 auf dem VPS, Raum demo-schau = Demoraum geprüft). Hinweis: „Mailweg konfiguriert“ prüft nur die Konfiguration; die IONOS-Anmeldung (535) bleibt offen.
-- Website live: Fassung aus `cb6700b` (Schichtfarben der Referenz in den Grafiken, aktive Navigation als Pille), `/opt/proxy/sites/centric-website-a/releases/20261203T071640980677226Z-3259029`; 26/26 Dateien öffentlich byte-gleich geprüft
-- Rückweg App: `centric-dp:a580994` (davor `cab6404`, `cb6700b`), Anker `*.vor-<ST>` im App-Verzeichnis
+- Entwicklung: `acc45/steuerung-archiv` @ `7fdcb2d`
+- App live: `centric-dp:7fdcb2d` (Image-ID `sha256:7c4d4ca5f0fe…`), healthy, umgestellt 2026-12-03 08:05 UTC. Neu: Startseiten-Fixes (W3), Ansichten 01/06/10/11/12/15/16/18–22/25–34/40/41/46 nach Referenz (W4, W8), Branchenmodule V4-Stil, Art.-17-Beschriftung, Nur-Lesen-Masken, Modultexte/Hilfe (W7), Exportwege, Auskunft vom Server, Schalterplan (W5), Angriffstest Modulrechte (W6b). Design laut Kennzahlen 38+/47 umgesetzt. SMTP: Passwort erneut übernommen 08:01 UTC, aber identisch mit vorher → weiter 535 (Postfachpasswort beim Betreiber offen); Datei geshreddert.
+- Website live: Release `20261203T080556600104308Z-3279282` (Stand 7fdcb2d: Kopf als Pille, Betriebsrat-Aussagen korrigiert), 26/26 öffentlich byte-gleich
+- Rückweg App: `centric-dp:1688493` (davor `a580994`, `cab6404`), Anker `*.vor-<ST>` im App-Verzeichnis
 - Rückweg Website: `website-zurueck.sh 20261203T071640980677226Z-3259029` mit `WEB_DIR_HOST=/opt/proxy/sites/centric-website-a`
-- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 07:31 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
+- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 08:05 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
 - Bau: Docker auf dem Lenovo für `p15` gesperrt (keine Gruppe `docker`); Images werden auf dem VPS aus dem gepushten Commit gebaut.
 
 ## Schalter live

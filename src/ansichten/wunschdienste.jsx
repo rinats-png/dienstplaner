@@ -9,7 +9,7 @@ import { wunschAm, WUNSCH_ARTEN, personTag } from "../lib/fachlogik.js";
 import { NUM, lesbar } from "../ui/thema.js";
 import { Sheet } from "../ui/leisten.jsx";
 import { Leitraster, Seitenkarte } from "../gestalt/ansichten.jsx";
-import { Fortschritt } from "../gestalt/bausteine.jsx";
+import { UebersichtStil, Ring } from "../komponenten/uebersichten.jsx";
 
 /* ============================== WUNSCHDIENSTE ========================= */
 export function Wunschdienste({ sitz, akt, personId, onClose }) {
@@ -58,17 +58,16 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
           const da = t.dienstId && map[t.dienstId];
           const vergangen = d < heute();
           return (
-            <button key={d} disabled={vergangen} onClick={() => akt.setzeWunsch(p.id, d)}
-               style={{ padding: "8px 4px", borderRadius: "var(--v4-r-mittel)", border: "none",
-                cursor: vergangen ? "default" : "pointer", textAlign: "center", opacity: vergangen ? .38 : 1,
-                background: art ? `${art.farbe}1C` : C.bg,
-                outline: art ? `1.5px solid ${art.farbe}66` : "none" }}>
-              <div style={{ fontSize: 12.5, fontWeight: 600, color: art ? art.farbe : C.dim, ...NUM }}>
-                {Number(d.slice(8))}</div>
-              <div style={{ fontSize: 10.5, marginTop: 2, color: da ? da.farbe : "transparent", ...NUM }}>
-                {da ? da.kurz : "·"}</div>
-              <div style={{ fontSize: 14, fontWeight: 800, color: art ? art.farbe : "transparent", lineHeight: 1 }}>
-                {art ? art.zeichen : "·"}</div>
+            /* Referenz 19: Tageskachel links oben mit Tag, darunter der Wunsch in Worten (Fläche und Rand im Ton der Art). */
+            <button key={d} type="button" disabled={vergangen} onClick={() => akt.setzeWunsch(p.id, d)}
+              aria-label={`${Number(d.slice(8))}. ${MON[mo - 1]}${art ? `, ${art.label}` : ""}${da ? `, im Plan ${da.name}` : ""}`}
+              className="wunschtag" style={{ opacity: vergangen ? .45 : 1, borderRadius: "var(--v4-r-mittel)",
+                background: art ? `${art.farbe}1C` : undefined,
+                boxShadow: art ? `inset 0 0 0 1.5px ${lesbar(art.farbe)}` : undefined }}>
+              <span style={{ display: "flex", justifyContent: "space-between", gap: 4 }}>
+                <b style={{ fontSize: 13.5, ...NUM }}>{Number(d.slice(8))}</b>
+                {da && <span style={{ fontSize: 11, color: lesbar(da.farbe), ...NUM }}>{da.kurz}</span>}</span>
+              {art && <span className="wunschtag-art" style={{ color: lesbar(art.farbe) }}>{art.label.toLowerCase()}</span>}
             </button>);
         })}
       </div>
@@ -106,23 +105,34 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
       <H1 sub="Wünsche sind keine Anträge — die Planung berücksichtigt sie, soweit die Besetzung es zulässt.">{titel}</H1>
       <Leitraster seiteBreite={360}
         haupt={<Card style={{ padding: 22 }}>{kern}</Card>}
-        seite={bilanz.length > 0 ? (
-          <Seitenkarte titel="Wünsche und Plan" rechts={<span style={{ fontSize: 12.5, color: C.dim }}>{MON[mo - 1]} {y}</span>}
-            sub={`${treffer} von ${bilanz.length} Wünschen trifft der Plan`}>
-            <Fortschritt wert={(treffer / bilanz.length) * 100} hoehe={7} label="Anteil der getroffenen Wünsche" />
-            <div style={{ marginTop: 10 }}>
+        seite={bilanz.length > 0 ? (<>
+          {/* Referenz 19: „Wünsche erfüllt“ als dunkle Karte mit Ring (Bausteine aus komponenten/uebersichten.jsx),
+              darunter „Wünsche und Plan“ als Zeilenkacheln. Gezählt wird nur, was im Plan steht. */}
+          <UebersichtStil />
+          <div className="uv-k dunkel" style={{ marginBottom: 16 }}>
+            <div className="uv-kopf">
+              <span className="uv-chip" aria-hidden="true"><Icon n="stern" size={18} /></span>
+              <div><h2>Wünsche erfüllt</h2><small>{MON[mo - 1]} {y}</small></div>
+            </div>
+            <div style={{ display: "flex", justifyContent: "center" }}>
+              <Ring anteil={treffer / bilanz.length} gross={`${treffer}/${bilanz.length}`} klein="erfüllt"
+                label={`${treffer} von ${bilanz.length} Wünschen trifft der Plan`} groesse={150} />
+            </div>
+          </div>
+          <Seitenkarte titel="Wünsche und Plan" sub={`${treffer} von ${bilanz.length} Wünschen trifft der Plan`}>
+            <div style={{ display: "grid", gap: 8 }}>
               {bilanz.map(({ w, da, art, getroffen }) => (
-                <div key={w.datum} className="listenzeile" style={{ padding: "9px 0", gap: 10 }}>
-                  <span style={{ width: 24, height: 24, borderRadius: "var(--v4-r-klein)", flexShrink: 0, display: "flex",
-                    alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 13,
-                    background: `${art.farbe}1C`, color: lesbar(art.farbe) }}>{art.zeichen}</span>
+                <div key={w.datum} className="zeilenkachel" style={{ flexWrap: "nowrap" }}>
+                  <span className={`symbolfeld klein ${w.art === "moechte" ? "a5" : "a3"}`} aria-hidden="true"
+                    style={{ borderRadius: "var(--v4-r-klein)" }}>
+                    <Icon n={w.art === "moechte" ? "plus" : "x"} size={15} /></span>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 550 }}>{fKurz(w.datum)}</div>
+                    <div style={{ fontSize: 13.5, fontWeight: 620 }}>{fKurz(w.datum)}</div>
                     <div style={{ fontSize: 12, color: C.dim }}>{art.label} · im Plan {da ? da.name : "frei"}</div>
                   </div>
                   <Pill size="sm" tone={getroffen ? "ok" : "warn"}>{getroffen ? "erfüllt" : "nicht erfüllt"}</Pill>
                 </div>))}
             </div>
-          </Seitenkarte>) : null} />
+          </Seitenkarte></>) : null} />
     </div>);
 }

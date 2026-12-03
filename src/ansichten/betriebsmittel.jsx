@@ -2,11 +2,11 @@
 import { useState } from "react";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { C } from "../farben.js";
-import { Leer, Card, Lab, Btn, Inp, Sel, Field, H1, Pill } from "../ui/bausteine.jsx";
+import { Leer, Card, CardHead, Lab, Btn, Inp, Sel, Field, H1, Pill, Avatar } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { heute, fKurz } from "../lib/datum.js";
 import { Icon } from "../gestalt/icons.jsx";
-import { Kennzahlen } from "../gestalt/ansichten.jsx";
+import { Leitraster } from "../gestalt/ansichten.jsx";
 import { Ziehbar, Ablage } from "../ui/ziehen.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { darf } from "../lib/berechtigung.js";
@@ -33,13 +33,40 @@ export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) 
         right={darfPflegen && <Btn kind="primary" onClick={() => setNeu(true)}>Betriebsmittel anlegen</Btn>}>
         Betriebsmittel</H1>
 
-      <Kennzahlen min={160} kacheln={[
-        { label: "Erfasst", wert: liste.length },
-        { label: "Ausgegeben", wert: ausgegeben, ton: ausgegeben ? "accent" : undefined,
-          sub: `${liste.length - ausgegeben} im Bestand` },
-        ...MITTEL_ARTEN.slice(0, 3).map(([id, l]) => ({ label: l, wert: jeArt[id] || 0 }))]} />
+      {/* Referenz 28: je Art eine Kategoriekachel (Symbol, Name, ausgegeben von erfasst); Sonstiges nur, wenn erfasst. */}
+      <div className="kategorieraster">
+        {MITTEL_ARTEN.filter(([id]) => id !== "sonstiges" || jeArt[id]).map(([id, l], i) => (
+          <div key={id} className="karte kachel-karte">
+            <span className={`symbolfeld a${[3, 2, 4, 5, 1][i]}`} aria-hidden="true"><Icon n={{ schluessel: "schluessel", fahrzeug: "fahrzeug", geraet: "zahnrad", kleidung: "person" }[id] || "raster"} size={18} /></span>
+            <h2 style={{ fontSize: 16, fontWeight: 660, margin: 0 }}>{l}</h2>
+            <div className="kategorie-wert" style={NUM}><b>{liste.filter((x) => x.art === id && x.personId).length}</b><span> / {jeArt[id] || 0} ausgegeben</span></div>
+          </div>))}
+      </div>
+
+      <Leitraster seiteBreite={420}
+        haupt={<>
+      <Card>
+        <CardHead right={<Lab>{ausgegeben} von {liste.length}</Lab>}>Ausgegeben</CardHead>
+        {ausgegeben === 0
+          ? <Leer titel="Nichts ausgegeben" text="Ausgegebene Schlüssel, Fahrzeuge und Geräte stehen hier mit Person und Datum." />
+          : <div className="zeilenkacheln">
+            {liste.filter((x) => x.personId).sort((a, b) => String(b.seit || "").localeCompare(String(a.seit || ""))).map((x) => {
+              const p = m.personen.find((y) => y.id === x.personId);
+              return (
+                <div key={x.id} className="zeilenkachel">
+                  {p && <Avatar person={p} />}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 14, fontWeight: 620 }}>{p ? `${p.vorname} ${p.nachname}` : "—"}</div>
+                    <div style={{ fontSize: 12.5, color: C.dim }}>{x.name}{x.kennung ? ` · ${x.kennung}` : ""}</div>
+                  </div>
+                  {x.seit && <span style={{ fontSize: 12.5, fontWeight: 600, ...NUM }}>seit {fKurz(x.seit)}</span>}
+                </div>);
+            })}
+          </div>}
+      </Card>
 
       <Card>
+        <CardHead right={<Lab>{liste.length} erfasst</Lab>}>Alle Betriebsmittel</CardHead>
         {liste.length === 0
           ? <Leer titel="Noch nichts erfasst" text="Lege Schlüssel, Fahrzeuge oder Geräte an und weise sie Personen zu." />
           : liste.map((x, i) => {
@@ -76,10 +103,11 @@ export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) 
               </Ziehbar>);
           })}
       </Card>
-
-      {darfPflegen && (<>
-        <Lab style={{ margin: "24px 0 11px" }}>Ausgabe per Ziehen</Lab>
-        <div style={{ fontSize: 12.5, color: C.dimmer, marginBottom: 12, lineHeight: 1.5 }}>
+        </>}
+        seite={darfPflegen && (<>
+      <Card style={{ padding: 22 }}>
+        <h2 style={{ fontSize: 16, fontWeight: 660, margin: "0 0 4px" }}>Ausgabe per Ziehen</h2>
+        <div style={{ fontSize: 12.5, color: C.dim, marginBottom: 14, lineHeight: 1.5 }}>
           Ein Betriebsmittel aus der Liste oben auf eine Person ziehen gibt es aus.
           Auf „Zurück in den Bestand" ziehen nimmt es zurück.
         </div>
@@ -99,7 +127,8 @@ export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) 
               </div>
             </Ablage>))}
         </div>
-      </>)}
+      </Card>
+      </>)} />
 
       <Sheet open={neu} onClose={() => setNeu(false)} titel="Betriebsmittel anlegen" width={520}>
         <div style={{ display: "grid", gap: 16 }}>
