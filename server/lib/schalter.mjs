@@ -203,6 +203,8 @@ export const wachbuchNachtragRuecktage = (env = process.env) => {
 export const lohnartenEditorAn = () => process.env.CENTRIC_LOHNARTEN_EDITOR === "true";
 /** W9-Lohn 3: Lohnart 1200 (Mehrarbeit) wahlweise als Monatszuwachs statt Kontostand. Aus: immer Kontostand. */
 export const mehrarbeitWahlAn = () => process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL === "true";
+/** W9-Lohn 4: Zuschlagsbasis je Zuschlagsart (Anwesenheit, Arbeitszeit, belegter Tarif). Aus: Anwesenheit wie bisher. */
+export const zuschlagsbasisAn = () => process.env.CENTRIC_LOHN_ZUSCHLAGSBASIS === "true";
 
 /**
  * Was GET /api/bestand der Oberfläche über die Lohnschalter sagt — nur die eingeschalteten, sonst null (keine Angabe).
@@ -216,5 +218,6 @@ export function lohnSchalterFuer(rolle) {
   const aus = {};
   if (lohnartenEditorAn()) aus.lohnartenEditor = true;
   if (mehrarbeitWahlAn()) aus.mehrarbeitWahl = true;
+  if (zuschlagsbasisAn()) aus.zuschlagsbasis = true;
   return Object.keys(aus).length ? aus : null;
 }

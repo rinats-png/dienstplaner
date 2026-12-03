@@ -33,6 +33,19 @@ export function aktionenBetrieb(k) {
           return null;
         }
       },
+      zuschlagsbasisSpeichern: async (entwurf) => {
+        try {
+          const erg = await SP.zuschlagsbasisSetzen(entwurf);
+          const neu = (s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+            : { ...m, zuschlagsbasis: erg.zuschlagsbasis }) });
+          if (typeof serverstandNachladen === "function") await serverstandNachladen(neu);
+          melde(`Zuschlagsbasis gespeichert (${erg.geaendert.length} geändert).`);
+          return erg;
+        } catch (e) {
+          melde(e.message || "Die Zuschlagsbasis ließ sich nicht speichern.");
+          return null;
+        }
+      },
       /* --- Betrieb --- */
       setzeFeld: (k, v) => mUpd((m) => ({ ...m, [k]: v }), null),
       setzeBranche: (b) => mUpd((m) => ({ ...m, branche: b, einheitLabel: brancheEinheit(b) }),

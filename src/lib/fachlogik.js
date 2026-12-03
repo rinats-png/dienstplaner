@@ -24,6 +24,7 @@ export const besetztText = (b) => (b && b.bedarfOffen ? `${b.anzahl} eingeteilt,
 import { istVerfuegbar, zeitraumMonat, zurPruefung, ISTDATEN_TEXT, pruefHinweis, pruefFallText, istUngeplant, UNGEPLANT_TEXT, istZeitFuer, PAUSE_ANWESENHEIT_TEXT } from "../istdaten.js";
 import { LOHNARTEN_STD } from "../../server/lib/lohnrechnung.mjs";
 import { lohnSchalter } from "./lohn-schalter.js";
+import { zuschlagsbasisRechnung, zuschlagsbasisZeilen } from "../../server/lib/zuschlagsbasis.mjs";
 import { UNGUELTIGER_KALENDERTAG } from "../../server/lib/betriebszeit.mjs";
 import { rechtsquelleTabelle, regelIdFuerBefund } from "../regelregister.js";
 import { darf, krankRolle } from "./berechtigung.js";
@@ -1409,6 +1410,12 @@ export function preisAnteilig(db, m, ym) {
  * als Samstags- und als Sonntagsarbeit.
  */
 /* tagesanteile und zuschlagTagAddieren: server/lib/isteinfrieren.mjs (WP-16, Nachtrag M-neu-2). */
+/** Die Zuschlagsbasis eines Monats (W9-Lohn 4): eingefroren oder, offen und mit Lohnschalter, die des Betriebs; sonst null. */
+export function zuschlagsbasisFuer(m, ym) {
+  const fb = eingefrorenerBetrieb(m, ym);
+  if (fb) return fb.zb && typeof fb.zb === "object" ? fb.zb : null;
+  return lohnSchalter("zuschlagsbasis") ? zuschlagsbasisRechnung(m) : null;
+}
 /** Zuschlagsrelevante Stunden einer Person in einem Monat. */
 export function zuschlagStunden(m, p, ym) {
   const ohneIst = !istVerfuegbar(m, p, zeitraumMonat(ym));
@@ -1418,6 +1425,8 @@ export function zuschlagStunden(m, p, ym) {
     const r = { nacht: 0, sonntag: 0, feiertag: 0, samstag: 0, gesamt: 0 };
     /* ZEIT-E (E6, Z47): offen mit heutigem Rechenstand (Zeitumstellung), abgeschlossen mit dem des Abschlusses. */
     const stand = zuschlagStand(m, ym);
+    /* W9-Lohn 4: abgeschlossen die eingefrorene Zuschlagsbasis, offen die des Betriebs — nur mit dem Lohnschalter. */
+    const zb = zuschlagsbasisFuer(m, ym);
     try {
       for (let i = 1; i <= n; i++) {
         const d = `${ym}-${pad(i)}`;
@@ -1427,7 +1436,7 @@ export function zuschlagStunden(m, p, ym) {
         if (!da) continue;
         const gearbeitet = t.idn.std;
         r.gesamt += gearbeitet;
-        zuschlagTagAddieren(m, p, d, da, r, stand);
+        zuschlagTagAddieren(m, p, d, da, r, stand, zb);
       }
     } catch (e) {
       /* P2-12 (Variante B): Ein Kalendertag, den es nicht gibt, wirft in zeitpunktAusWanduhr. Die Oberfläche bricht
@@ -3752,6 +3761,8 @@ export function lohnausgabeText(m, ym) {
     ...(st ? [`Abschluss: Revision ${st.revision} · Prüfsumme ${st.abdruck} · Zeilen-Prüfsumme ${st.zeilen}`]
       : ["Monat nicht abgeschlossen — vorläufige Ausgabe, nicht als Lohnexport bestätigbar."]),
     ZUSCHLAGSBASIS_HINWEIS,
+    /* W9-Lohn 4: abweichende Zuschlagsbasis je Art (eingefroren oder, offen, mit Lohnschalter); sonst nichts. */
+    ...zuschlagsbasisZeilen(zuschlagsbasisFuer(m, ym)).map((z) => `Zuschlagsbasis ${z}`),
     "",
     ...lohnPruefZeilen(m, ym),
     "Summen je Lohnart",

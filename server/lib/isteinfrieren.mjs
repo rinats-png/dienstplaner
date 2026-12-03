@@ -38,6 +38,7 @@ import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "./lohnrechnung.mjs";
 import { zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 import { feiertag } from "./feiertage.mjs";
+import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
 import { istZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
 
 export const IST_EINGEFROREN = "istEingefroren";
@@ -314,16 +315,23 @@ export function zuschlagStand(m, mon) {
   return Number.isInteger(rv) && rv >= 3 && rv <= RECHEN_STAND ? rv : RECHEN_STAND_WANDUHR;
 }
 
-/** Nacht-, Sonn-, Feiertags- und Samstagsanteile eines Diensttages auf r aufaddieren (zuschlagStunden). */
-export function zuschlagTagAddieren(m, p, d, da, r, stand = RECHEN_STAND) {
+/**
+ * Nacht-, Sonn-, Feiertags- und Samstagsanteile eines Diensttages auf r aufaddieren (zuschlagStunden).
+ * W9-Lohn 4: `zb` (Zuschlagsbasis, zuschlagsbasis.mjs) — Arten mit Arbeitszeit bekommen den Tagesanteil mal
+ * (Dauer − Pause) / Dauer. Ohne `zb` (Vorgabe) die Anwesenheit wie bisher, ohne jede Umrechnung.
+ */
+export function zuschlagTagAddieren(m, p, d, da, r, stand = RECHEN_STAND, zb = null) {
+  const t = zb ? { nacht: 0, sonntag: 0, feiertag: 0, samstag: 0 } : r;
+  let minuten = 0;
   const abschnitt = (tag, x) => {
-    r.nacht += nachtAnteilAm(tag, x, m.einstellungen);
+    t.nacht += nachtAnteilAm(tag, x, m.einstellungen);
     for (const teil of tagesanteile(tag, x, stand)) {
+      minuten += teil.minuten;
       const std = teil.minuten / 60;
       const w = dow(teil.datum);
-      if (feiertagFuer(m, teil.datum, p)) r.feiertag += std;
-      else if (w === 6) r.sonntag += std;
-      else if (w === 5) r.samstag += std;
+      if (feiertagFuer(m, teil.datum, p)) t.feiertag += std;
+      else if (w === 6) t.sonntag += std;
+      else if (w === 5) t.samstag += std;
     }
   };
   abschnitt(d, da);
@@ -331,6 +339,9 @@ export function zuschlagTagAddieren(m, p, d, da, r, stand = RECHEN_STAND) {
      rechnen mit dem Stand ihres Abschlusses (zuschlagStand) und bleiben unverändert; Schema 2 liest ohnehin z. */
   const z = stand >= RECHEN_STAND_GETEILT ? zweiterAbschnittLage(da) : null;
   if (z) abschnitt(z.von >= 1440 ? addDays(d, 1) : d, { start: da.zweiterAbschnitt.start, ende: da.zweiterAbschnitt.ende, pause: 0 });
+  if (!zb) return;
+  const anteil = arbeitszeitAnteil(minuten, da.pause);
+  for (const k of ["nacht", "sonntag", "feiertag", "samstag"]) r[k] += mitArbeitszeit(zb, k) ? t[k] * anteil : t[k];
 }
 
 /* --------------------------------------------------------------------------
@@ -440,7 +451,9 @@ export function istEinfrieren(m, monat) {
     /* Die wirksamen Lohnarten (WP-16, Nachtrag dritter Review M-1/N-d): ohne eigene die Standardnummern — nie null,
        sonst griffen später angelegte Lohnarten rückwirkend. Zuschlagsregeln ohne Regeln: [] statt null. */
     la: objekt(m.lohnarten) ? m.lohnarten : LOHNARTEN_STD, zs: Array.isArray(m.zuschlaege) ? m.zuschlaege : [],
-    rv: RECHEN_STAND, ...(vo.length ? { vo } : {}), ...(Object.keys(vs).length ? { vs } : {}) };
+    rv: RECHEN_STAND, ...(vo.length ? { vo } : {}), ...(Object.keys(vs).length ? { vs } : {}),
+    /* W9-Lohn 4: nur mit abweichender Zuschlagsbasis (sonst byte-gleich wie bisher). */
+    ...(ctx.zb ? { zb: ctx.zb } : {}) };
   aus[betriebsSchluessel(monat)] = b;
   /* Zweiter Gang: Summen aus genau den eingefrorenen Tagen (dieselbe Rechnung wie die Oberfläche im abgeschlossenen
      Monat) und das Konto zum Monatsende. */
@@ -491,7 +504,9 @@ function kontoZuwachs(m, w, p, monat, konto, ue) {
 function einfrierKontext(m) {
   return { da: new Map(liste(m.dienstarten).map((x) => [x.id, x])),
     /* Das Einfrieren rechnet immer mit allen Ist-Daten (kein Rollenschutz). */
-    voll: { ...m, sichtIstDaten: undefined }, einst: m.einstellungen || {} };
+    voll: { ...m, sichtIstDaten: undefined }, einst: m.einstellungen || {},
+    /* W9-Lohn 4: die Zuschlagsbasis des Betriebs (null = Anwesenheit, wie bisher). */
+    zb: zuschlagsbasisRechnung(m) };
 }
 
 /** Die Tage und der Monatseintrag (Soll, Zuschläge, Zugehörigkeit) einer Person — null, wenn nie im Dienst. */
@@ -514,7 +529,7 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
     if (!x) continue;
     const i = istZeitFuer(ctx.voll, p, d, x);
     tageAus[k] = { d: ref(x), std: i.std, ...(i.erfasst ? { e: 1 } : {}), ...(i.zurPruefung ? { p: 1 } : {}), ...uT };
-    zuschlagTagAddieren(m, p, d, x, z);
+    zuschlagTagAddieren(m, p, d, x, z, RECHEN_STAND, ctx.zb);
     if (nachtAnteilAm(d, x, ctx.einst) >= nachtschwelle(ctx.einst)) naechte++;
   }
   if (!im) return null;

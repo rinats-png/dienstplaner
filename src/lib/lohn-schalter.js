@@ -5,7 +5,7 @@
    /api/bestand meldet `lohn: { … }` nur mit eingeschalteten Schaltern; src/speicher.js (lies) setzt sie hier. Fehlt
    die Angabe, bleibt alles aus (fail-closed). Die Merker steuern nur die Anzeige — prüfen und rechnen tut der Server.
    ========================================================================== */
-const BEKANNT = ["lohnartenEditor", "mehrarbeitWahl"];
+const BEKANNT = ["lohnartenEditor", "mehrarbeitWahl", "zuschlagsbasis"];
 /** @type {Record<string, boolean>} */
 let stand = {};
 /** Nur aus src/speicher.js (Antwort des Servers) und aus Prüfungen. @param {unknown} wert */

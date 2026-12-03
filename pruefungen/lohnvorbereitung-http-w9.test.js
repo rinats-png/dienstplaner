@@ -9,7 +9,7 @@ import { LOHNARTEN_STD } from "../server/lib/lohnrechnung.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-11-05T09:00:00Z";
-const SCHALTER = ["CENTRIC_LOHNARTEN_EDITOR", "CENTRIC_LOHN_MEHRARBEIT_WAHL"];
+const SCHALTER = ["CENTRIC_LOHNARTEN_EDITOR", "CENTRIC_LOHN_MEHRARBEIT_WAHL", "CENTRIC_LOHN_ZUSCHLAGSBASIS"];
 let wurzel, laden, daten, B, sitzungAnlegen, A, F;
 
 beforeAll(async () => {
@@ -306,6 +306,12 @@ describe("W14 I-4: Lohnarten auf den Betreiberwegen", { timeout: 120000 }, () =>
     const la = (await mandant("w9-anlegen-ok")).lohnarten;
     expect(la.grund).toEqual({ nr: "1000", text: "Gehalt", quelle: "Lohnartenschlüssel Lohnbüro (erfunden)" });
     expect(la.mehrarbeit.form).toBeUndefined();
+    /* W9-Lohn 4: eine mitgebrachte Zuschlagsbasis wird verworfen (nur POST /api/zuschlagsbasis). */
+    const mitZb = mit(null);
+    mitZb.mandanten[0].zuschlagsbasis = { sonntag: { basis: "arbeitszeit", verlauf: [] } };
+    const zb = await anfrage("bestand-anlegen", { token: tb, rumpf: { bestand: "w9-anlegen-zb", inhalt: mitZb } });
+    expect(zb.status, zb.roh.slice(0, 200)).toBe(200);
+    expect("zuschlagsbasis" in (await mandant("w9-anlegen-zb"))).toBe(false);
     const leer = await anfrage("bestand-anlegen", { token: tb, rumpf: { bestand: "w9-anlegen-null", inhalt: mit(null) } });
     expect(leer.status, leer.roh.slice(0, 200)).toBe(200);
     expect((await mandant("w9-anlegen-null")).lohnarten ?? null).toBeNull();
@@ -318,11 +324,73 @@ describe("W14 I-4: Lohnarten auf den Betreiberwegen", { timeout: 120000 }, () =>
     const g = { version: VERSION, mandanten: [alt] };
     const u = JSON.parse(JSON.stringify(g));
     u.mandanten[0].lohnarten = voll({ grund: { nr: "9999" } });
-    u.mandanten.push({ ...betrieb(), id: "m2", lohnarten: voll({ mehrarbeit: { form: "zuwachs" } }) });
+    u.mandanten.push({ ...betrieb(), id: "m2", lohnarten: voll({ mehrarbeit: { form: "zuwachs" } }), zuschlagsbasis: { nacht: { basis: "arbeitszeit" } } });
     const e = zusammenfuehren(g, u, { rolle: "betreiber", person: null, betrieb: 0 });
     expect(e.verweigert).toBeFalsy();
     expect(e.mandanten[0].lohnarten).toEqual(alt.lohnarten);
     expect(e.mandanten[1].id).toBe("m2");
     expect("lohnarten" in e.mandanten[1]).toBe(false);
+    expect("zuschlagsbasis" in e.mandanten[1]).toBe(false);
+  });
+});
+
+/* W9-Lohn 4: Zuschlagsbasis je Art. Fixture: Frühdienst 06:00–14:00, Pause 30, am Sonntag 18.10. und Samstag 31.10. */
+describe("W9-Lohn 4: POST /api/zuschlagsbasis und Abschluss", { timeout: 180000 }, () => {
+  const OKT = "2026-10";
+  const post = (t, rumpf) => anfrage("monatsabschluss", { token: t, rumpf });
+  const zbSetzen = (t, zuschlagsbasis) => anfrage("zuschlagsbasis", { token: t, rumpf: { zuschlagsbasis } });
+
+  it("Schalter aus: 404; der allgemeine Schreibweg setzt keine Zuschlagsbasis; Abschluss wie bisher", async () => {
+    const raum = "w9-zb-aus";
+    await raumMit(raum);
+    const tL = await token("l1", raum);
+    expect((await zbSetzen(tL, { sonntag: { basis: "arbeitszeit" } })).status).toBe(404);
+    const g = await anfrage("bestand", { methode: "GET", token: tL });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    b.mandanten[0].zuschlagsbasis = { sonntag: { basis: "arbeitszeit" } };
+    b.mandanten[0].notizen = { "2026-11-05": "x" };
+    const put = await anfrage("bestand", { methode: "PUT", token: tL, rumpf: { bestand: b, etag: g.etag } });
+    expect(put.status, put.roh).toBe(200);
+    expect((await mandant(raum)).zuschlagsbasis).toBeUndefined();
+    expect((await post(tL, { aktion: "abschliessen", monat: OKT, trotzPrueffaellen: true })).status).toBe(200);
+    const m = await mandant(raum);
+    expect(m.istEingefroren[`*|${OKT}`].zb).toBeUndefined();
+    expect(m.istEingefroren[`a1|${OKT}`].z).toEqual([0, 8, 0, 8]);
+  });
+
+  it("Schalter an: Rechte, Beleg für Tarif; Sonntag nach Arbeitszeit — eingefroren, auch nach dem Abschalten", async () => {
+    process.env.CENTRIC_LOHN_ZUSCHLAGSBASIS = "true";
+    const raum = "w9-zb-an";
+    await raumMit(raum);
+    const [tL, tP] = [await token("l1", raum), await token("p1", raum)];
+    expect((await anfrage("bestand", { methode: "GET", token: tL })).lohn).toEqual({ zuschlagsbasis: true });
+    expect((await zbSetzen(tP, { sonntag: { basis: "arbeitszeit" } })).status).toBe(403);
+    expect((await zbSetzen(tL, { sonntag: { basis: "tarif", rechnet: "arbeitszeit" } })).status).toBe(422);
+    const r = await zbSetzen(tL, { sonntag: { basis: "arbeitszeit" } });
+    expect(r.status, r.roh).toBe(200);
+    expect(r.zuschlagsbasis.sonntag.verlauf[0].geaendertVon.personId).toBe("l1");
+    expect((await post(tL, { aktion: "abschliessen", monat: OKT, trotzPrueffaellen: true })).status).toBe(200);
+    const m = await mandant(raum);
+    expect(m.istEingefroren[`*|${OKT}`].zb).toEqual({ sonntag: { basis: "arbeitszeit" } });
+    expect(m.istEingefroren[`a1|${OKT}`].z).toEqual([0, 7.5, 0, 8]);
+    delete process.env.CENTRIC_LOHN_ZUSCHLAGSBASIS;
+    const FL = await import("../src/lib/fachlogik.js");
+    expect(FL.lohnausgabeText(await mandant(raum), OKT)).toContain("Zuschlagsbasis Sonntag: Arbeitszeit (Pause anteilig");
+    const zeilen = F.datevAusFreeze(await mandant(raum), OKT).filter((z) => z.personalnummer === "P4");
+    expect(zeilen.map((z) => [z.lohnart, z.stunden])).toEqual([[LOHNARTEN_STD.sonntag.nr, 7.5], [LOHNARTEN_STD.samstag.nr, 8]]);
+  });
+
+  it("Schalter aus beim Abschluss, Basis gespeichert: Anwesenheit; die Basis bleibt am Betrieb", async () => {
+    process.env.CENTRIC_LOHN_ZUSCHLAGSBASIS = "true";
+    const raum = "w9-zb-dunkel";
+    await raumMit(raum);
+    const tL = await token("l1", raum);
+    expect((await zbSetzen(tL, { sonntag: { basis: "arbeitszeit" } })).status).toBe(200);
+    delete process.env.CENTRIC_LOHN_ZUSCHLAGSBASIS;
+    expect((await post(tL, { aktion: "abschliessen", monat: OKT, trotzPrueffaellen: true })).status).toBe(200);
+    const m = await mandant(raum);
+    expect(m.zuschlagsbasis.sonntag.basis).toBe("arbeitszeit");
+    expect(m.istEingefroren[`*|${OKT}`].zb).toBeUndefined();
+    expect(m.istEingefroren[`a1|${OKT}`].z).toEqual([0, 8, 0, 8]);
   });
 });

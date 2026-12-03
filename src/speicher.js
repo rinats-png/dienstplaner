@@ -2049,6 +2049,15 @@ export async function lohnartenSetzen(lohnarten) {
   return d;
 }
 
+/** W9-Lohn 4: Zuschlagsbasis je Zuschlagsart (POST /api/zuschlagsbasis, nur mit Schalter). */
+export async function zuschlagsbasisSetzen(zuschlagsbasis) {
+  const a = await fetch("/api/zuschlagsbasis", { method: "POST", headers: kopf(), body: JSON.stringify({ zuschlagsbasis }) });
+  let d = {};
+  try { d = await a.json(); } catch { /* keine Antwort */ }
+  if (!a.ok) throw new Error(d.text || d.fehler || "Die Zuschlagsbasis ließ sich nicht speichern.");
+  return d;
+}
+
 /**
  * Einen Korrekturantrag entscheiden (WP-14): "genehmigt" und "abgelehnt" (Leitung, Planung;
  * Ablehnung mit Begründung) oder "zurueckgezogen" (die antragstellende Person).

@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { lohnartenWirksam, LOHNART_SCHLUESSEL, STARTWERT_TEXT } from "../../server/lib/lohnarten.mjs";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
+import { zuschlagsbasisWirksam, ZUSCHLAGSARTEN } from "../../server/lib/zuschlagsbasis.mjs";
 import { Card, CardHead, Inp, Btn, Sel } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
@@ -70,5 +71,55 @@ export function LohnartenEditor({ m, akt, darf }) {
         </div>)}
       <div style={{ padding: "10px 20px 14px", fontSize: 12, color: C.dim }}>{STARTWERT_TEXT}. Lohnart {wirksam.mehrarbeit.nr} (Mehrarbeit) ist {
         wirksam.mehrarbeit.form === "zuwachs" && zuwachsWaehlbar() ? "der Zuwachs des Kontos im Monat" : "der Kontostand zum Monatsende"}.</div>
+    </Card>);
+}
+
+/* W9-Lohn 4: Zuschlagsbasis je Zuschlagsart — nur mit Schalter CENTRIC_LOHN_ZUSCHLAGSBASIS und org.edit. Tarif nur mit
+   Beleg (Quelle, Fundstelle) und der Angabe, was er vorschreibt; CENTRIC kennt keine Tarifinhalte. */
+const ZB_NAMEN = { nacht: "Nacht", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
+const zbEntwurfVon = (m) => Object.fromEntries(Object.entries(zuschlagsbasisWirksam(m)).map(([k, e]) =>
+  [k, { basis: e.basis, rechnet: e.rechnet || "anwesenheit", quelle: e.quelle || "", fundstelle: e.fundstelle || "" }]));
+const zbSenden = (e) => Object.fromEntries(Object.entries(e).map(([k, x]) => [k, x.basis === "tarif" ? x : { basis: x.basis }]));
+
+export function ZuschlagsbasisEditor({ m, akt, darf }) {
+  const [entwurf, setEntwurf] = useState(() => zbEntwurfVon(m));
+  if (!lohnSchalter("zuschlagsbasis") || !darf) return null;
+  const setze = (k, f, v) => setEntwurf((e) => ({ ...e, [k]: { ...e[k], [f]: v } }));
+  return (
+    <Card style={{ marginTop: 18 }}>
+      <CardHead right={<Btn size="sm" kind="primary" onClick={async () => {
+        const ok = await akt.zuschlagsbasisSpeichern(zbSenden(entwurf));
+        if (ok && ok.zuschlagsbasis) setEntwurf(zbEntwurfVon({ zuschlagsbasis: ok.zuschlagsbasis }));
+      }}>Zuschlagsbasis speichern</Btn>}>Zuschlagsbasis je Zuschlagsart</CardHead>
+      <div style={{ padding: "10px 20px 0", fontSize: 12.5, color: C.dim, lineHeight: 1.55 }}>
+        Anwesenheit zählt Beginn bis Ende. Arbeitszeit zieht die Pause des Dienstes anteilig über die Dienstzeit ab — ihre
+        Lage erfasst CENTRIC nicht. Tarif nur mit Quelle und Fundstelle des Belegs. Gilt ab dem nächsten Abschluss.
+      </div>
+      <table className="raster">
+        <thead><tr>{["Zuschlag", "Basis", "Tarif schreibt vor", "Quelle", "Fundstelle"].map((t) => <th key={t} style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>
+        <tbody>
+          {ZUSCHLAGSARTEN.map((k) => {
+            const e = entwurf[k];
+            const tarif = e.basis === "tarif";
+            return (
+              <tr key={k}>
+                <td>{ZB_NAMEN[k]}</td>
+                <td><Sel value={e.basis} aria-label={`${ZB_NAMEN[k]}: Basis`} onChange={(ev) => setze(k, "basis", ev.target.value)}>
+                  <option value="anwesenheit">Anwesenheit</option>
+                  <option value="arbeitszeit">Arbeitszeit</option>
+                  <option value="tarif">Tarif (mit Beleg)</option>
+                </Sel></td>
+                <td>{tarif ? <Sel value={e.rechnet} aria-label={`${ZB_NAMEN[k]}: Tarif schreibt vor`} onChange={(ev) => setze(k, "rechnet", ev.target.value)}>
+                  <option value="anwesenheit">Anwesenheit</option>
+                  <option value="arbeitszeit">Arbeitszeit</option>
+                </Sel> : <span style={{ color: C.dim }}>—</span>}</td>
+                <td>{tarif ? <Inp value={e.quelle} style={{ width: 220 }} aria-label={`${ZB_NAMEN[k]}: Quelle`} onChange={(ev) => setze(k, "quelle", ev.target.value)} />
+                  : <span style={{ color: C.dim }}>—</span>}</td>
+                <td>{tarif ? <Inp value={e.fundstelle} style={{ width: 160 }} aria-label={`${ZB_NAMEN[k]}: Fundstelle`} onChange={(ev) => setze(k, "fundstelle", ev.target.value)} />
+                  : <span style={{ color: C.dim }}>—</span>}</td>
+              </tr>);
+          })}
+        </tbody>
+      </table>
     </Card>);
 }

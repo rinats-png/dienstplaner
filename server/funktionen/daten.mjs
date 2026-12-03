@@ -28,8 +28,9 @@ import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
 import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
-  wachbuchNachtragAltAn, wachbuchNachtragRuecktage, lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn } from "../lib/schalter.mjs";
+  wachbuchNachtragAltAn, wachbuchNachtragRuecktage, lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn } from "../lib/schalter.mjs";
 import { lohnartenSetzen, mehrarbeitFormDunkel, lohnartenEinlass } from "../lib/lohnarten.mjs";
+import { zuschlagsbasisSetzen, zuschlagsbasisDunkel } from "../lib/zuschlagsbasis.mjs";
 import { wirkungsbeginnServer } from "../lib/schichtmodell-sperre.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
@@ -945,7 +946,8 @@ async function behandeln(req, context, ctx) {
         const laE = neuerBestand.mandanten.map((x) => lohnartenEinlass(x));
         const laF = laE.findIndex((x) => "grund" in x);
         if (laF >= 0) return antwort({ fehler: "Der Bestand ist ungültig.", text: laE[laF].grund, feld: `mandanten[${laF}].lohnarten` }, 422);
-        neuerBestand = { ...neuerBestand, mandanten: laE.map((x) => x.mandant) };
+        /* W9-Lohn 4: die Zuschlagsbasis (mit Verlauf) entsteht nur über POST /api/zuschlagsbasis — aus dem Inhalt verworfen. */
+        neuerBestand = { ...neuerBestand, mandanten: laE.map((x) => zuschlagsbasisDunkel(x.mandant)) };
       }
       /* G9 (Review N3): eigener Inhalt durchläuft dieselbe Paketregel wie der Betreiber-PUT —
          Pakete unter Zustand 5 nur mit Pilot, Pilot/Zustimmungen/Grundlagen mit Servertag.
@@ -3106,6 +3108,41 @@ async function behandeln(req, context, ctx) {
       });
     }
 
+    /* ------------------------ Zuschlagsbasis je Zuschlagsart (W9-Lohn 4) ------------------------
+       Schalter CENTRIC_LOHN_ZUSCHLAGSBASIS (Vorgabe aus): aus → 404, bevor irgendetwas gelesen wird. Recht wie der
+       Lohnexport. Prüfung und Verlauf in lib/zuschlagsbasis.mjs; der allgemeine Schreibweg ändert das Feld nie. */
+    if (pfad === "zuschlagsbasis" && req.method === "POST") {
+      if (!zuschlagsbasisAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kZ = kennung(req, s);
+      if (!abschlussRecht(s.rolle, "lohnexport")) {
+        await protokoll("schreiben", kZ, "abgewiesen", `Zuschlagsbasis · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Schreibberechtigung.", text: "Die Zuschlagsbasis legt die Leitung fest." }, 403);
+      }
+      const bZ = await bremse("schreiben", kZ);
+      if (!bZ.frei) return zuVielAntwort(bZ.wartet);
+      const werZ = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitZ = await bestandLesenStreng(store, s.bestand);
+        if (!mitZ) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const mZ = eigenerMandant(mitZ.bestand, s);
+        if (!mZ) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const r = zuschlagsbasisSetzen(mZ, { zuschlagsbasis: rumpf && rumpf.zuschlagsbasis }, werZ, new Date());
+        if ("status" in r) {
+          await protokoll("schreiben", kZ, "abgewiesen", `Zuschlagsbasis: ${spurGrund(r.grund)}`, wer);
+          return antwort({ fehler: r.grund }, r.status);
+        }
+        const ergZ = await bestandSchreiben(store, s.bestand,
+          { ...mitZ.bestand, mandanten: mitZ.bestand.mandanten.map((x) => (x === mZ ? r.mandant : x)) },
+          { erwarteterStand: mitZ.stand, durch: s.name || "Zuschlagsbasis" });
+        if (!ergZ.ok) {
+          await protokoll("schreiben", kZ, "konflikt", "Zuschlagsbasis", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
+        }
+        await protokoll("schreiben", kZ, "erfolg", `Zuschlagsbasis geändert: ${r.geaendert.join(", ")}`, wer);
+        return antwort({ ok: true, zuschlagsbasis: r.mandant.zuschlagsbasis, geaendert: r.geaendert, etag: ergZ.stand || null });
+      });
+    }
+
     /* ------------------------ Monatsabschluss (WP-16) -----------------------
        Abschließen: Leitung, Planung, Kundenrolle (staff.edit, Vollschreibrecht).
        Wiederöffnen: nur Leitung und Kundenrolle (org.edit), mit Grund. Beides
@@ -3143,12 +3180,18 @@ async function behandeln(req, context, ctx) {
       const rumpfM = {};
       for (const f of MONATSABSCHLUSS_RUMPF) if (rumpf && Object.prototype.hasOwnProperty.call(rumpf, f)) rumpfM[f] = rumpf[f];
       const idM = `ma-${randomBytes(6).toString("hex")}`;
-      /* W9-Lohn 3: Ohne CENTRIC_LOHN_MEHRARBEIT_WAHL rechnet jede Abschlussaktion die Mehrarbeit als Kontostand
-         (mehrarbeitFormDunkel); der gespeicherte Betrieb behält seine Lohnarten (dieselbe Referenz, Betreiberstamm). */
+      /* W9-Lohn 3/4: Ohne CENTRIC_LOHN_MEHRARBEIT_WAHL rechnet jede Abschlussaktion die Mehrarbeit als Kontostand
+         (mehrarbeitFormDunkel), ohne CENTRIC_LOHN_ZUSCHLAGSBASIS die Zuschläge nach Anwesenheit (zuschlagsbasisDunkel).
+         Der gespeicherte Betrieb behält seine Lohnarten und seine Zuschlagsbasis (dieselben Referenzen). */
       const rechnenM = (m0) => {
-        const m = mehrarbeitWahlAn() ? m0 : mehrarbeitFormDunkel(m0);
+        const m1 = mehrarbeitWahlAn() ? m0 : mehrarbeitFormDunkel(m0);
+        const m = zuschlagsbasisAn() ? m1 : zuschlagsbasisDunkel(m1);
         const r = rechnenRoh(m);
-        return m !== m0 && r && r.mandant ? { ...r, mandant: { ...r.mandant, lohnarten: m0.lohnarten } } : r;
+        if (m === m0 || !r || !r.mandant) return r;
+        const zurueck = { ...r.mandant, lohnarten: m0.lohnarten };
+        if (Object.prototype.hasOwnProperty.call(m0, "zuschlagsbasis")) zurueck.zuschlagsbasis = m0.zuschlagsbasis;
+        if (!Object.prototype.hasOwnProperty.call(m0, "lohnarten")) delete zurueck.lohnarten;
+        return { ...r, mandant: zurueck };
       };
       const rechnenRoh = (m) => (aktionM === "abschliessen"
         ? abschliessen(m, rumpfM, werM, new Date(), idM, heuteBerlin())

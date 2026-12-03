@@ -866,6 +866,13 @@ export function aufbewahrungAusGespeichert(altM, neuM) {
   if (istObjekt(altM) && hat(altM, "aufbewahrung")) aus.aufbewahrung = altM.aufbewahrung; else delete aus.aufbewahrung;
   return aus;
 }
+/** W9-Lohn 4: `zuschlagsbasis` immer aus dem gespeicherten Stand (eigener Serverweg mit Verlauf). */
+export function zuschlagsbasisAusGespeichert(altM, neuM) {
+  if (!istObjekt(neuM)) return neuM;
+  const aus = { ...neuM };
+  if (istObjekt(altM) && hat(altM, "zuschlagsbasis")) aus.zuschlagsbasis = altM.zuschlagsbasis; else delete aus.zuschlagsbasis;
+  return aus;
+}
 /** @param {any} altM @param {any} neuM @returns {any} */
 export function orgFelderAusGespeichert(altM, neuM) {
   if (!neuM || typeof neuM !== "object") return neuM;
@@ -1815,6 +1822,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
         ? { ...ohneFaelle, krankmeldungen: ort.betrieb.krankmeldungen } : ohneFaelle;
       /* P18-10a: Entwurf, Entwurfszellen und Version gehören dem Server (entwurfsfelderAusGespeichert). */
       geschickt = entwurfsfelderAusGespeichert(ort.betrieb, geschickt);
+      /* W9-Lohn 4: Die Zuschlagsbasis setzt nur POST /api/zuschlagsbasis — mitgeschickt wirkungslos, für jede Rolle. */
+      geschickt = zuschlagsbasisAusGespeichert(ort.betrieb, geschickt);
     }
     /* H-2 (Review W10 zu E-11, W13): Im vollen Schreibumfang heißt ein ganz fehlendes Feld des Betriebs „unverändert“, nicht
        „leer“ — vor jeder Prüfung, damit alle Prüfungen den gespeicherten Wert sehen. Ausnahmen bei fehlendeFelderAusGespeichert. */
@@ -2145,6 +2154,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
           /* Lohnarten (W14 I-4 zu W9-Lohn 2/3): mit Verlauf und Mehrarbeitswahl nur über POST /api/lohnarten — ein neuer Betrieb
              beginnt mit den Startwerten, nie mit übermittelten Nummern, Verläufen oder Wahlen. */
           delete neuerBetrieb.lohnarten;
+          /* Zuschlagsbasis (W9-Lohn 4) ebenso: nur über POST /api/zuschlagsbasis. */
+          delete neuerBetrieb.zuschlagsbasis;
           /* Schichtmodelle und Zuordnungen (IMP-6 Teil 2) ebenso: nur über schichtzuordnungZusammen (Planung, Leitung). */
           delete neuerBetrieb.schichtmodelle;
           if (Array.isArray(neuerBetrieb.personen))
