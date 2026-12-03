@@ -13,7 +13,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { aufgeloesterMonat, planInhaltHash, pruefeEntwurfsmodell, laeuftNochVomVortag } from "../server/lib/entwurfsmodell.mjs";
+import { aufgeloesterMonat, planInhaltHash, pruefeEntwurfsmodell, laeuftNochVomVortag, dienstzeitenVon, NACHTRAG_HOECHSTENS } from "../server/lib/entwurfsmodell.mjs";
 import { direkteAenderungGesperrt, nachtragVermerken } from "../server/lib/plan-entwurf.mjs";
 import { sofortAktion } from "../server/lib/plan-sofort.mjs";
 
@@ -38,9 +38,14 @@ function betrieb(extra = {}) {
     entwurfAbweichungen: {}, entwuerfe: {}, ...extra };
   const inhalt = planInhaltHash(aufgeloesterMonat(m, YM));
   m.veroeffentlichung = { [YM]: { version: 3, inhalt, am: "2099-05-01T08:00:00Z", von: "p1", rolle: "planer", art: "veroeffentlichung",
+    dienstzeiten: dienstzeitenVon(m),
     verlauf: [{ version: 3, art: "veroeffentlichung", am: "2099-05-01T08:00:00Z", von: "p1", inhalt, geaendert: 0 }] } };
   return m;
 }
+const ohneZeiten = (m) => ({ ...m, veroeffentlichung: { [YM]: (({ dienstzeiten: _d, ...v }) => v)(m.veroeffentlichung[YM]) } });
+const UM_0130 = new Date("2099-05-09T23:30:00Z");   // 10.05. 01:30 Berlin
+const UM_1159 = new Date("2099-05-10T09:59:00Z");   // 10.05. 11:59 Berlin
+const UM_1200 = new Date("2099-05-10T10:00:00Z");   // 10.05. 12:00 Berlin
 const mit = (m, abw) => ({ ...m, abweichungen: abw });
 const ERSATZ = { "a1|2099-05-09": "-", "b1|2099-05-09": "N" };
 
@@ -67,7 +72,37 @@ describe("M-3 laeuftNochVomVortag (rein, genaue Dienstzeit)", () => {
     expect(laeuftNochVomVortag(m, "-", "2099-05-09", UM_0230)).toBe(false);
     expect(laeuftNochVomVortag(m, "N", "2099-05-08", UM_0230)).toBe(false);
     expect(laeuftNochVomVortag(m, "N", "2099-05-10", UM_0230)).toBe(false);
-    expect(laeuftNochVomVortag(m, "X", "2099-05-09", UM_0230)).toBe(false);
+    expect(laeuftNochVomVortag(m, "X", "2099-05-09", UM_0230)).toBe(true);      // nicht in der Version: fail-closed bis 12:00
+    expect(laeuftNochVomVortag(m, "X", "2099-05-09", UM_1200)).toBe(false);
+  });
+
+  it("Review W10 L-4: die Dienstzeit kommt aus der Version, nicht aus den jetzigen Dienstarten", () => {
+    const gekuerzt = { ...m, dienstarten: m.dienstarten.map((d) => (d.id === "N" ? { ...d, ende: "23:00" } : d)) };
+    expect(laeuftNochVomVortag(gekuerzt, "N", "2099-05-09", UM_0130)).toBe(true);
+    /* Zwei Schritte (erst Dienstart kürzen, dann Zelle ändern): die Sperre hält. */
+    expect(direkteAenderungGesperrt(gekuerzt, mit(gekuerzt, ERSATZ), true, "2099-05-10", UM_0130)).toEqual({ code: "entwurf-noetig" });
+  });
+
+  it("Review W10 L-4: Version ohne Dienstzeiten — fail-closed bis 12:00 für jeden Dienst von gestern", () => {
+    const o = ohneZeiten(m);
+    expect(laeuftNochVomVortag(o, "N", "2099-05-09", UM_0630)).toBe(true);
+    expect(laeuftNochVomVortag(o, "F", "2099-05-09", UM_1159)).toBe(true);
+    expect(laeuftNochVomVortag(o, "N", "2099-05-09", UM_1200)).toBe(false);
+    expect(laeuftNochVomVortag(o, "-", "2099-05-09", UM_0230)).toBe(false);
+    expect(laeuftNochVomVortag(ohneZeiten(m), "N", "2099-05-08", UM_0230)).toBe(false);
+  });
+
+  it("Ende „24:00“ (zulässig, zeiterfassung uebernacht): Ende um Mitternacht — nach 00:00 läuft der Dienst nicht mehr", () => {
+    const s24 = { ...m, veroeffentlichung: { [YM]: { ...m.veroeffentlichung[YM], dienstzeiten: { ...m.veroeffentlichung[YM].dienstzeiten,
+      S2: { start: "16:00", ende: "24:00" } } } } };
+    expect(pruefeEntwurfsmodell(s24)).toBeNull();
+    const kaputt = (z) => ({ ...m, veroeffentlichung: { [YM]: { ...m.veroeffentlichung[YM], dienstzeiten: z } } });
+    expect(pruefeEntwurfsmodell(kaputt({ N: { start: "22:00", ende: "25:00" } }))).not.toBeNull();
+    expect(pruefeEntwurfsmodell(kaputt({ N: { start: "24:00", ende: "06:00" } }))).not.toBeNull();
+    expect(pruefeEntwurfsmodell(kaputt({ N: { start: "22:00", ende: "06:00", name: "Nacht" } }))).not.toBeNull();
+    expect(pruefeEntwurfsmodell(kaputt([]))).not.toBeNull();
+    expect(laeuftNochVomVortag(s24, "S2", "2099-05-09", UM_0030)).toBe(false);
+    expect(laeuftNochVomVortag(s24, "S2", "2099-05-09", new Date("2099-05-09T21:59:00Z"))).toBe(false);   // 23:59 am 09.: noch kein Vortag
   });
 });
 
@@ -185,6 +220,26 @@ describe("Nachweis „nachtrag“ (Low): rückwirkende PUT-Änderungen an veröf
     expect(pruefeEntwurfsmodell(mitV({ ...v, verlauf: [{ ...z3, version: 2 }, { ...nt, version: 2 }, z3] }))).toBeNull();
     expect(pruefeEntwurfsmodell(mitV({ ...v, verlauf: [{ ...v.verlauf[0], tage: ["2099-05-05"] }] }))).not.toBeNull();   // tage nur bei nachtrag
   });
+  it("Review W10 L-5: 1000 abwechselnde PUTs — höchstens NACHTRAG_HOECHSTENS nachtrag je Monat, die ältesten zuerst; Versionseinträge bleiben", () => {
+    expect(NACHTRAG_HOECHSTENS).toBe(100);
+    let alt = m;
+    for (let i = 0; i < 1000; i++) {
+      const tag = `2099-05-0${(i % 8) + 1}`;
+      const neu = mit(alt, { ...alt.abweichungen, [`a1|${tag}`]: alt.abweichungen[`a1|${tag}`] === "F" ? "-" : "F" });
+      alt = nachtragVermerken(alt, neu, true, { heute: "2099-05-10", am: `2099-05-10T08:${String(i % 60).padStart(2, "0")}:00.000Z`, von: i % 2 ? "l1" : "p1" });
+    }
+    const verlauf = alt.veroeffentlichung[YM].verlauf;
+    expect(verlauf.filter((z) => z.art === "nachtrag")).toHaveLength(100);
+    expect(verlauf[0]).toEqual(m.veroeffentlichung[YM].verlauf[0]);                 // die Version bleibt
+    expect(verlauf.at(-1).von).toBe("l1");                                          // der jüngste Nachtrag ist da
+    expect(pruefeEntwurfsmodell(alt)).toBeNull();
+  });
+
+  it("Versionen haben die Dienstzeiten ihres Stands (Quelle für die laufende Nacht, L-4)", () => {
+    for (const f of ["server/lib/plan-veroeffentlichen.mjs", "server/lib/plan-sofort.mjs", "server/lib/entwurfsmodell.mjs"])
+      expect(readFileSync(path.join(WURZEL, f), "utf8"), f).toMatch(/dienstzeiten: dienstzeitenVon\(/);
+  });
+
   it("daten.mjs: der PUT vermerkt den Nachtrag nach der offenen Fachprüfung (WeakMap) und nur mit der Konstante", () => {
     const d = readFileSync(path.join(WURZEL, "server/funktionen/daten.mjs"), "utf8");
     const i = d.indexOf("nachtragVermerken(");

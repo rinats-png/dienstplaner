@@ -268,6 +268,19 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     selben Version, `tage` nur dort, nie Art einer Version. Im PUT nach der offenen Fachprüfung. Zur Kenntnis (W10 I-3): Der
     Plan in einem abgeschlossenen Monat bleibt über den PUT änderbar wie vor P18 (das Ist bleibt eingefroren); der Nachtrag
     macht das sichtbar. Die nächste Sofortversion übernimmt solche Änderungen in ihren Inhalt, ohne sie zu zählen.
+  - **Review W10 L-4 (Koordinator 2026-12-03), gebaut:** Die Dienstzeit für die laufende Nacht kommt aus der Version des
+    Monats, nicht aus den jetzigen Dienstarten (sonst: erst Dienstart kürzen, dann Zelle ändern). Jede Version
+    (`veroeffentlichung`, `sofortaenderung`, `wiederherstellung`) trägt `dienstzeiten` ({ id: { start, ende } }) aus dem
+    Stand ihrer Entstehung; fehlen sie (ältere Version, unbekannte Dienstart), gilt fail-closed: jeder Dienst von gestern
+    zählt bis 12:00 wie heute. Die Oberfläche kennt die Version nicht (Serverfeld) und rechnet deshalb immer fail-closed
+    bis 12:00; der Server entscheidet genau.
+  - **Ende „24:00“:** zulässig (Zeiterfassung, `uebernacht`), in `dienstzeiten` angenommen. Ein Dienst bis 24:00 endet um
+    Mitternacht und läuft danach nicht mehr — er zählt nach 00:00 nicht wie heute (gemeldet, Koordinator).
+  - **Review W10 L-5, gebaut:** Höchstens 100 Einträge `nachtrag` je Monat (`NACHTRAG_HOECHSTENS`); die ältesten fallen
+    zuerst weg, Versionseinträge werden nicht verdrängt (`verlaufBegrenzen`, für alle Schreiber des Verlaufs). Test mit
+    1000 abwechselnden PUTs.
+  - **Zur Kenntnis (W10, Koordinator):** Die Wiederherstellung schreibt für Tage vor heute keinen `nachtrag`; ändert sie den
+    veröffentlichten Inhalt, entsteht die eigene Version `wiederherstellung`, die das abdeckt.
   - W10 I-2 (Zeitgrenze um Mitternacht, fail-closed): Die Oberfläche lenkt bei `vergangen` auf den PUT um (P18-9a).
   - **8c Tausch, Krankmeldung, Planer-Übernahme** in Monaten mit Version: Tausch und Vergabe als Sofortänderung über
     8a (Client-Umstellung `assistenz.js`, `ausschreibung.js` mit P18-9); Krankmeldung legt nur die Abwesenheit an (keine

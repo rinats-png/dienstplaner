@@ -24,7 +24,7 @@
    Pfad dann gar nicht hierher und prüft die Sperre nicht. Der Schalter-Parameter ist nur für Prüfungen.
    ========================================================================== */
 import { ENTWURFSMODELL_AN, betriebMarkiert, aufgeloesterMonat, entwurfZellenHash, entwurfUeberlagert,
-  pruefeEntwurfsmodell, laeuftNochVomVortag, planInhaltHash, NACHTRAG, VERLAUF_HOECHSTENS } from "./entwurfsmodell.mjs";
+  pruefeEntwurfsmodell, laeuftNochVomVortag, planInhaltHash, NACHTRAG, verlaufBegrenzen } from "./entwurfsmodell.mjs";
 import { darf, schreibumfang, SCHREIBEN_VOLL, SCHREIBEN_EINHEIT, eigenerMandant, eigeneEinheit, einheitAm } from "./rechte.mjs";
 import { fachpruefungUebermittlungAsync } from "./schutzdurchsetzung.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
@@ -192,7 +192,7 @@ export function nachtragVermerken(altM, neuM, an, { heute, am, von }) {
     const tage = [...new Set([...(zusammen ? letzter.tage : []), ...e.tage])].sort().slice(0, 31);
     const eintrag = { version: alt.version, art: NACHTRAG, am, von: wer, inhalt, geaendert: (zusammen ? letzter.geaendert : 0) + e.zahl, tage };
     const verlauf = zusammen ? [...alt.verlauf.slice(0, -1), eintrag] : [...alt.verlauf, eintrag];
-    veroeffentlichung[ym] = { ...alt, verlauf: verlauf.slice(-VERLAUF_HOECHSTENS) };
+    veroeffentlichung[ym] = { ...alt, verlauf: verlaufBegrenzen(verlauf) };
   }
   return { ...neuM, veroeffentlichung };
 }
