@@ -216,6 +216,9 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 :root[data-v4-app] .zuschlag-zeile{display:flex; align-items:center; gap:10px; padding:10px 14px; border-radius:var(--v4-r-mittel);
   background:var(--v4-flaeche-still); min-width:0; flex-wrap:wrap; margin-bottom:8px;}
 :root[data-v4-app] .zuschlag-zeile.aus{color:var(--v4-dim);}
+/* Kartenkopf mit Symbolfeld, Titel und Unterzeile (Referenz 36 „Je Person“, „Zuschlagsregeln“). */
+:root[data-v4-app] .kartenkopf{display:flex; align-items:center; gap:12px; min-width:0;}
+:root[data-v4-app] .kartenkopf small{display:block; margin-top:2px; font-size:12.5px; font-weight:400; letter-spacing:0; color:var(--v4-dim);}
 :root[data-v4-app] .zuschlag-pille{display:inline-flex; align-items:center; padding:3px 11px; border-radius:var(--v4-r-pille);
   background:var(--v4-flaeche); border:1px solid var(--v4-line); font-size:13px; font-weight:620; color:var(--v4-text);
   font-variant-numeric:tabular-nums;}

@@ -79,6 +79,24 @@ describe("36 Abrechnungsdaten: Zuschlagsregeln", () => {
   });
 });
 
+/* Design-Abgleich 36 (W4, 2026-12-03, Auftrag Koordinator): Titel ohne Monat (Monat führt die Unterzeile an), Export als
+   Kopfknopf (dunkle Pille, Symbol; Name bleibt „Export“ für e2e), Kartenköpfe mit Symbolfeld und Unterzeile, Kennzahlen
+   ohne Farbpunkt wie die Referenz. */
+describe("36 Abrechnungsdaten: Kopf und Kartenköpfe wie Referenz", () => {
+  it("Titel, Unterzeile mit Monat, Export primär, Kartenköpfe mit Unterzeile", async () => {
+    const { Abrechnungsdaten } = await import("../src/ansichten/abrechnungsdaten.jsx");
+    const m = lindenhof();
+    const html = renderToStaticMarkup(h(Abrechnungsdaten, { sitz: sitzVon(m, "leitung"), ym: "2026-11", akt }));
+    expect(html).toMatch(/<h1[^>]*>Abrechnungsdaten<\/h1>/);
+    expect(text(html)).toContain("November 2026 · Was die Lohnstelle braucht");
+    expect(html).toMatch(/class="btn btn-primary[^"]*"[^>]*><svg[^>]*aria-hidden="true"[\s\S]*?<\/svg>Export<\/button>/);
+    expect((html.match(/class="kartenkopf"/g) || []).length).toBe(2);
+    expect(text(html)).toMatch(/Zuschlagswert in Stunden · \d+ Person/);
+    expect(text(html)).toMatch(/\d+ von \d+ berücksichtigt/);
+    expect(html).not.toContain('class="punkt');
+  });
+});
+
 describe("38 Dienstarten", () => {
   it("Stift je Karte, Platzhalterkarte „Neue Dienstart“ nur für Berechtigte, Löschen bleibt", async () => {
     const { Dienstarten } = await import("../src/ansichten/dienstarten.jsx");
