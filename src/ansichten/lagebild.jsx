@@ -18,11 +18,13 @@ import { n2, n1 } from "../lib/format.js";
 import { darf } from "../lib/berechtigung.js";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { SchichtRing } from "../komponenten/uebersichten-2.jsx";
-import { StartBereich, bereichsAuswahl, bereichAusWahl } from "../komponenten/startkacheln.jsx";
+import { StartBereich, bereichsAuswahl, bereichAusWahl, KeinBereich } from "../komponenten/startkacheln.jsx";
 import { besetzungsVerlaufEinheit, pruefenEinheit, einheitVon } from "../../server/lib/engine/bereich.mjs";
 
-/** Befunde eines Zeitraums für die Sitzung — mit Einheit (E-15) die Bereichsprüfung, sonst wie bisher. */
-export function befundeImBereich(sitz, m, einheit, von, bis) {
+/** Befunde eines Zeitraums für die Sitzung — mit Einheit (E-15) die Bereichsprüfung, sonst wie bisher; ohne gültigen
+ *  eigenen Bereich (W14 L-3) keine. */
+export function befundeImBereich(sitz, m, einheit, von, bis, { ohneBereich = false } = {}) {
+  if (ohneBereich) return [];
   return befundeFuer(sitz, einheit ? pruefenEinheit(m, einheit, von, bis) : pruefen(m, von, bis));
 }
 
@@ -56,7 +58,8 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
   const auswahl = bereichsAuswahl(sitz);
   const [bereichWahl, setBereich] = useState(null);
   const bereich = bereichAusWahl(auswahl, bereichWahl);
-  const kommend = useMemo(() => befundeImBereich(sitz, m, bereich, d0, addDays(d0, 13)), [m, sitz, bereich]);
+  const ohneBereich = !!(auswahl && auswahl.ohneBereich);
+  const kommend = useMemo(() => befundeImBereich(sitz, m, bereich, d0, addDays(d0, 13), { ohneBereich }), [m, sitz, bereich, ohneBereich]);
   const sim = useMemo(() => simulation(m), [m]);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const aktiv = aktive(m, d0);
@@ -93,6 +96,14 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
     return je.filter((g) => g.personen.length);
   }, [m]);
   const summeImDienst = imDienstHeute.reduce((a, g) => a + g.personen.length, 0);
+
+  /* W14 L-3: ohne gültige eigene Einheit weder betriebsweite Besetzung noch Ausblick (wie die Startseite, W14 L-1). */
+  if (ohneBereich) return (
+    <div>
+      <H1 sub={fLang(d0)}>Lagebild</H1>
+      <KrankmeldungenOffen sitz={sitz} akt={akt} oeffneTag={oeffneTag} />
+      <KeinBereich was="Das Lagebild" />
+    </div>);
 
   return (
     <div>
