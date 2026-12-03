@@ -1,14 +1,14 @@
 # CENTRIC – Arbeitsstand
 
-Stand: 2026-12-03 06:25 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
+Stand: 2026-12-03 06:45 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Versionen
-- Entwicklung: `acc45/steuerung-archiv` @ `4729d7b5`
-- App live: `centric-dp:4729d7b` (Image-ID `sha256:39437c1cd475…`, über `compose.override.yml`), healthy, umgestellt 2026-12-03 05:18 UTC. Enthält Registrierungs-/Konto-Oberfläche (Schalter weiter aus), Sicherheitsfixes S1/S2 Verlustweg, Stichtag P2-27 (`CENTRIC_SCHICHTMODELL_WIRKUNG_AB`), Auskunft P2-25.
+- Entwicklung: `acc45/steuerung-archiv` @ `cefb6191`
+- App live: `centric-dp:cefb619` (Image-ID `sha256:674af14e416e…`), healthy, umgestellt 2026-12-03 05:42 UTC. Neu: Passwort zurücksetzen (ohne Schalter; ohne Mailweg geht keine Mail raus), Konto-Testbetrieb und Konto-2FA (hinter `CENTRIC_PUBLIC_REGISTRATION`), Vorprüfung ab Stichtag, Oberflächenfixes W3 (Schnellsuche, Modulstand, Betreiber-2FA-Anmeldung).
 - Website live: Fassung aus `a8609474`, `/opt/proxy/sites/centric-website-a/releases/20261203T050747081449229Z-3211513`, öffentlich byte-gleich geprüft
-- Rückweg App: `centric-dp:a860947` (davor `3085d90`, `053e668`), Anker `data/zustand/.env/compose.override.yml.vor-<ST>` im App-Verzeichnis (ST in `~/letzte-umstellung.txt`)
+- Rückweg App: `centric-dp:4729d7b` (davor `a860947`, `3085d90`, `053e668`), Anker `*.vor-<ST>` im App-Verzeichnis (ST in `~/letzte-umstellung.txt`)
 - Rückweg Website: `website-zurueck.sh 20261203T050747081449229Z-3211513` mit `WEB_DIR_HOST=/opt/proxy/sites/centric-website-a`
-- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 05:18 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
+- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 05:42 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
 - Bau: Docker auf dem Lenovo für `p15` gesperrt (keine Gruppe `docker`); Images werden auf dem VPS aus dem gepushten Commit gebaut.
 
 ## Schalter live
@@ -23,17 +23,18 @@ Zurückgenommen (Befund Worker 2, 2026-12-03 06:05):
 | Nr | Modell | Auftrag | Status |
 |---|---|---|---|
 | 1 | sonnet | Live-Prüfsuite (Selbststart-Prüfbetrieb, alle Rollen/Bereiche, Mandantengrenze) | läuft |
-| 2 | opus | Vorprüfung ab Stichtag; Altfehler inventur/import/intelligence | läuft |
-| 3 | sonnet | Pakete/Module freischaltbar, Erreichbarkeit je Rolle; Schreiber App.jsx/navigation.js | läuft |
+| 2 | opus | Vitest-Volllauf auf dem Lenovo, rote Dateien beheben | läuft |
+| 3 | sonnet | Modulwege für Mitarbeiter/Subplaner, Pilot-Anzeige | läuft |
 | 4 | sonnet | Referenz-Tokens, Instrument Sans, Website im neuen Design; Schreiber Tokens/Schrift/website | läuft |
-| 5 | sonnet | Testbetrieb für registrierte Konten | läuft |
-| 6b | opus | Passwort-Zurücksetzen per Mail | läuft |
+| 5 | sonnet | Neue Wiederherstellungscodes am Konto, Ersatz Ersteinrichtungscode | läuft |
+| 6b | opus | Restrisiken Passwort-Reset (Herunterfahren, Änderungsmail), Prüfwerkzeug O1 | läuft |
 Produktionsänderungen: nur der Koordinator.
 
 ## Funktionsübersicht
 `docs/CENTRIC-FUNKTIONEN.md` (122 Zeilen; Stand vor Live-Prüfung: alle „ungeprüft“).
 
 ## Blocker
+- Paketbeschreibungen (`server/lib/paketliste.mjs`) nennen weniger Module als nutzbar: Betreiberentscheidung offen.
 - Mailweg: SMTP-Postfach (IONOS) fehlt in der Produktions-`.env` → Registrierung, Mailbestätigung, Mail-Benachrichtigungen.
 - Hilfe-Assistent „an“: kein Antwortdienst/Anbieter (Entscheidung E-25/E-26).
 
