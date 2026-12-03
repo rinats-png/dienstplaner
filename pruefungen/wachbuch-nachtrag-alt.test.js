@@ -273,6 +273,23 @@ describe("F5 — Oberfläche", () => {
     expect(html(kk("a1", tag(3), { m: (() => { const x = betrieb(); x.postenPlan = {}; return x; })() }))).toMatch(/auf einem Posten/);
   });
 
+  it("Maske heute/gestern: Leitung ohne Posten bekommt den Nachtragsmodus (Objekte mit Ursprung, kein neuer Eintrag); mit Posten wie bisher", () => {
+    const m = betrieb();
+    m.postenPlan = Object.fromEntries(Object.entries(m.postenPlan).filter(([key]) => !key.startsWith("l1|")));
+    const t0 = html(kk("l1", HEUTE, { m, wachbuchNachtragSpaet: true }));
+    expect(t0).toContain("Nachtrag zu einem Eintrag");
+    expect(t0).toMatch(/<option value="" selected="">— Eintrag wählen —<\/option>/);
+    expect(t0).not.toMatch(/— neuer Eintrag —/);
+    expect(t0).toMatch(/<option value="o1"[^>]*>Objekt Nord<\/option>/);
+    /* Gestern ohne Ursprung am Tag: nur der Posten-Hinweis. */
+    expect(html(kk("l1", tag(1), { m, wachbuchNachtragSpaet: true }))).toMatch(/auf einem Posten/);
+    /* Mit Posten: gewöhnlicher Eintrag wie bisher. */
+    expect(html(kk("l1", HEUTE, { wachbuchNachtragSpaet: true }))).toContain("Neuer Eintrag");
+    /* Planung ohne Posten: kein Nachtragsmodus. */
+    const mp = betrieb(); mp.postenPlan = {};
+    expect(html(kk("p1", HEUTE, { m: mp }))).toMatch(/auf einem Posten/);
+  });
+
   it("wachbuchAngabe: Begründung nur mit Bezug und Wert", () => {
     const basis = { id: "wb-abcdef01", datum: tag(8), uhrzeit: "09:00", objektId: "o1", art: "hinweis", text: "t" };
     expect(wachbuchAngabe({ ...basis, nachtragZu: "wb-x00001", begruendung: ` ${BEGR} ` }).begruendung).toBe(BEGR);
