@@ -11,7 +11,7 @@
        „freigegeben" UND eine Abnahme { datum, nachweis } laut Statusvertrag
        `pruefeModulStatus` (WP-19.13).
 
-   Ein Paket ohne ein einziges nutzbares Merkmal (heute: Industrie) wird weder
+   Ein Paket ohne ein einziges nutzbares Merkmal wird weder
    berechnet noch neu zugebucht, noch zur Buchung angeboten. Ein bereits
    gebuchtes Paket bleibt im Bestand unverändert (nichts wird gelöscht).
 
@@ -28,6 +28,33 @@ export const PAKET_MERKMALE = Object.freeze({
   klinik: Object.freeze(["bereitschaftsdienst", "geteilterdienst", "funktionsdienst", "rotation", "uebergabe", "fachkraftquote"]),
   industrie: Object.freeze(["anlagen", "maschinenqual", "kontimodelle"]),
 });
+
+/** Namen der Merkmale, die kein Branchenmodul sind (Anzeige; Modul-Merkmale heißen wie ihr Modul in der Registry). */
+export const MERKMAL_NAMEN = Object.freeze({
+  plan: "Dienstplanung", antraege: "Anträge", zeiten: "Zeiterfassung", konten: "Stundenkonten", qualifikationen: "Qualifikationen",
+  export: "Export", sperreGesetz: "Gesetzliche Vorgaben", sperreEigen: "Eigene Vorgaben", geofence: "Standortprüfung beim Stempeln",
+  fachkraftquote: "Fachkraftquote je Dienst", uebergabe: "Übergabeprotokoll",
+});
+
+/** Lesbarer Name eines Merkmals: Modulname aus der Registry, sonst MERKMAL_NAMEN, sonst die Kennung (nichts erfunden). */
+export function merkmalName(merkmal, liste = BRANCHENMODULE) {
+  const mod = liste.find((x) => x && x.merkmal === merkmal);
+  if (mod) return mod.name;
+  return typeof merkmal === "string" && Object.hasOwn(MERKMAL_NAMEN, merkmal) ? MERKMAL_NAMEN[merkmal] : String(merkmal);
+}
+
+/**
+ * Zustandstext eines Pakets unter Zustand 5 in der Betreiberansicht (src/ansichten/pakete.jsx). Ohne Pilot nicht buchbar;
+ * im Pilot zubuchbar („freigeschaltet, nicht berechnet“, paketZubuchenErlaubt) — gebucht heißt dann „Im Pilot gebucht“.
+ * Berechnet wird unter Zustand 5 nie.
+ * @param {number} zustand @param {{ an?: boolean, pilot?: boolean }} [o]
+ */
+export function paketZustandText(zustand, { an = false, pilot = false } = {}) {
+  const stand = `Zustand ${zustand}: ${PAKET_ZUSTAENDE[zustand] || "unbekannt"}`;
+  if (pilot && an) return `Im Pilot gebucht – ${stand}. Wird nicht berechnet.`;
+  if (pilot) return `In Vorbereitung – ${stand}. Im Pilot zubuchbar, wird nicht berechnet.`;
+  return `In Vorbereitung – ${stand}. Nicht buchbar, wird nicht berechnet.`;
+}
 
 /** Ist das ein bekanntes Paket? Nur eigene Schlüssel (Review N1: kein „constructor“, „toString“, „__proto__“). */
 export const paketBekannt = (paketId) => typeof paketId === "string" && Object.hasOwn(PAKET_MERKMALE, paketId);
@@ -306,8 +333,8 @@ export function paketAnzeige(paketId, { pilot = false, zustimmungFehlt = false, 
   if (z === 5 && !pilot) return zustimmungFehlt ? "Zustimmung erforderlich – nicht berechnet." : "";
   const offen = merkmaleInVorbereitung(paketId, liste);
   if (pilot) {
-    const nutzbar = merkmaleVon(paketId).filter((x) => !offen.includes(x));
-    const namen = offen.map((x) => (liste.find((y) => y.merkmal === x) || { name: x }).name);
+    const nutzbar = merkmaleVon(paketId).filter((x) => !offen.includes(x)).map((x) => merkmalName(x, liste));
+    const namen = offen.map((x) => merkmalName(x, liste));
     return `Pilot – freigeschaltet, nicht berechnet (eingeschränkter Umfang): nutzbar: ${nutzbar.join(", ") || "nichts"}; in Vorbereitung: ${namen.join(", ") || "nichts"}.`;
   }
   return `In Vorbereitung (Zustand ${z}: ${PAKET_ZUSTAENDE[z]}). Berechnung ausgesetzt, bis das Paket freigegeben ist.`;

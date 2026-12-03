@@ -4172,7 +4172,7 @@ const BEFEHLE = [
   { id: "konto", worte: ["konto", "stunden", "stundenkonto", "überstunden"],
     braucht: [], titel: "Stundenkonten", ziel: "verteilung" },
   { id: "pruefung", worte: ["prüfung", "verstöße", "befunde", "probleme"],
-    braucht: [], titel: "Prüfung öffnen", ziel: "pruefung" },
+    braucht: [], titel: "Prüfung öffnen", ziel: "pruef" },
   { id: "belastbar", worte: ["belastbarkeit", "reserve", "puffer", "ausfall"],
     braucht: [], titel: "Belastbarkeit", ziel: "belastbarkeit" },
   { id: "uebergabe", worte: ["übergabe", "schichtübergabe"],

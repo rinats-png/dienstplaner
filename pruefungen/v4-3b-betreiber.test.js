@@ -83,6 +83,20 @@ const altMisch = (a, grund) => {
   return "#" + [43, 52, 64].map((c, i) => Math.round(c * a + g[i] * (1 - a)).toString(16).padStart(2, "0")).join("");
 };
 
+/** W3 (2026-12-03, offener Punkt 3 der Belegfahrt, Auftrag des Koordinators): Pilot-Anzeige in pakete.jsx — Merkmalnamen statt
+ *  Kennungen und Zustandstext aus paketZustandText („Im Pilot gebucht“ statt „Nicht buchbar“). Nur Text und Import, kein Radius,
+ *  keine Farbe, kein neuer Inline-Stil. Die Rückrechnung nimmt genau diese Stellen wörtlich zurück (jede genau einmal); danach
+ *  muss der Text byte-gleich die Basis ergeben. Prüfung des Inhalts: pruefungen/pilot-anzeige.test.js. */
+const NACHTRAG_PILOT = {
+  datei: "src/ansichten/pakete.jsx",
+  stellen: [
+    ["paketAnzeige, merkmalName, paketZustandText } from \"../stufen.js\";", "PAKET_ZUSTAENDE, paketAnzeige } from \"../stufen.js\";"],
+    ["{merkmalNutzbar(x) ? merkmalName(x) : `${merkmalName(x)} (in Vorbereitung)`}", "{merkmalNutzbar(x) ? x : `${x} (in Vorbereitung)`}"],
+    ["color: C.dim }}>{paketZustandText(zustand, { an, pilot })}\n",
+      "color: C.dim }}>In Vorbereitung – Zustand {zustand}:\n                            {\" \"}{PAKET_ZUSTAENDE[zustand]}. Nicht buchbar, wird nicht berechnet.\n"],
+  ],
+};
+
 /** Heutiger Quelltext mit den alten Werten der Tabelle (und dem alten Farbliteral) zurückgesetzt. */
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
@@ -93,6 +107,8 @@ function rueckgerechnet(datei) {
     return `borderRadius: ${s.alt}`;
   });
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
+  if (datei === NACHTRAG_PILOT.datei)
+    for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   return { text: t, ersetzt: i };
 }
 

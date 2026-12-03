@@ -33,7 +33,7 @@
 import { standortzuschlaege } from "./standorte.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { PAKET_MERKMALE, PAKET_FREIGABEN, PAKET_ZUSTAENDE, merkmalNutzbar, merkmaleInVorbereitung,
-  paketNutzbar, paketZustand, paketBuchbar, paketAnzeige, pilotAktiv }
+  paketNutzbar, paketZustand, paketBuchbar, paketAnzeige, pilotAktiv, merkmalName, paketZustandText }
   from "../server/lib/paketstand.mjs";
 
 import { PAKETE_ROH, PAKETE, paketVon, mitModulstand, inVorbereitungModule } from "../server/lib/paketliste.mjs";
@@ -43,7 +43,7 @@ export { PAKETE, paketVon, inVorbereitungModule };
 export { VORGABEN_STUFENGRENZE, vorgabenGrenze } from "../server/lib/vorgaben.mjs";
 
 export { paketNutzbar, merkmalNutzbar, merkmaleInVorbereitung, paketZustand, paketBuchbar,
-  paketAnzeige, pilotAktiv, PAKET_ZUSTAENDE };
+  paketAnzeige, pilotAktiv, PAKET_ZUSTAENDE, merkmalName, paketZustandText };
 
 /* Werbung folgt dem Zustand (G9, Review F2): „enthalten" nur, solange mindestens ein
    Branchenpaket Zustand 5 hat. Sonst steht dort, was stimmt: noch nicht verfügbar. */

@@ -69,9 +69,12 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Ruhezeit-Befund und Rufstunden der Selbsttest-Kopie nehmen nur noch Form „ruf“ aus bzw. zählen nur sie (zwei
  *  Zeilen ersetzt, wie ruhezeitAusgenommen in server/lib/regelwerk.mjs und fachlogik.js; Zeilenzahl unverändert,
  *  zeilenMehr -18 bleibt); Prüfsumme a2508984… → 2787a399….
+ *  Fünfte bewusste Abweichung (W3, 2026-12-03, offener Punkt 5 der Belegfahrt): die Kopie des Schnellsuche-Befehls
+ *  „Prüfung öffnen“ zielt auf die Ansicht „pruef“ statt auf das nicht vorhandene „pruefung“ (wie src/lib/fachlogik.js seit
+ *  58ccdec5; ein Wort in einer Zeile, Zeilenzahl unverändert, zeilenMehr -18 bleibt); Prüfsumme 2787a399… → 264924df….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "2787a3994bd681d075ee0530da3c48f408f70f3a7ade95855331de8f6c691a8d", zeilenMehr: -18 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "264924df446c2a6b03b26e1dae49683314b971d8f4f7cc75828b18a04956e6ac", zeilenMehr: -18 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */

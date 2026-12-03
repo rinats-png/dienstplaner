@@ -212,13 +212,14 @@ describe("Pilot: kostenlos, eingeschränkter Umfang, keine Rechnungspositionen",
 
   it("die Pilotanzeige nennt nutzbare und nicht nutzbare Funktionen und suggeriert keinen vollen Umfang", () => {
     // heute (alle Module vorläufig aktiviert): alles nutzbar, nichts in Vorbereitung, weiterhin nicht berechnet
-    expect(paketAnzeige("klinik", { pilot: true })).toMatch(/^Pilot – freigeschaltet, nicht berechnet \(eingeschränkter Umfang\): nutzbar: .*bereitschaftsdienst.*; in Vorbereitung: nichts\.$/);
-    expect(paketAnzeige("industrie", { pilot: true })).toMatch(/nutzbar: anlagen.*; in Vorbereitung: nichts/);
+    /* W3 (2026-12-03): Namen statt Merkmal-Kennungen (merkmalName; pruefungen/pilot-anzeige.test.js). */
+    expect(paketAnzeige("klinik", { pilot: true })).toMatch(/^Pilot – freigeschaltet, nicht berechnet \(eingeschränkter Umfang\): nutzbar: .*Bereitschaftsdienst.*; in Vorbereitung: nichts\.$/);
+    expect(paketAnzeige("industrie", { pilot: true })).toMatch(/nutzbar: Anlagenbindung.*; in Vorbereitung: nichts/);
     expect(paketAnzeige("industrie")).toBe("In Vorbereitung (Zustand 3: getestet und abgenommen). Berechnung ausgesetzt, bis das Paket freigegeben ist.");
     expect(paketAnzeige("kern")).toBe("");
     // Fixture (alle Module „geplant“): eingeschränkter Umfang
     const t = paketAnzeige("klinik", { pilot: true, liste: GEPLANT });
-    expect(t).toMatch(/^Pilot – freigeschaltet, nicht berechnet \(eingeschränkter Umfang\): nutzbar: .*fachkraftquote.*; in Vorbereitung: .*Bereitschaftsdienst/);
+    expect(t).toMatch(/^Pilot – freigeschaltet, nicht berechnet \(eingeschränkter Umfang\): nutzbar: .*Fachkraftquote.*; in Vorbereitung: .*Bereitschaftsdienst/);
     expect(paketAnzeige("industrie", { pilot: true, liste: GEPLANT })).toMatch(/nutzbar: nichts; in Vorbereitung: .*Anlagenbindung/);
     expect(paketAnzeige("industrie", { liste: GEPLANT })).toBe("In Vorbereitung (Zustand 1: geplant). Berechnung ausgesetzt, bis das Paket freigegeben ist.");
   });
@@ -332,7 +333,8 @@ describe("Pfadliste: jede Stelle prüft den Zustand (Quelltext)", () => {
     expect(app).toMatch(/eur0\(paketAufpreisSumme\(m\)\)/);
     expect(app).toMatch(/paketSchalten\(m, paket, an\)/);
     expect(app).toMatch(/setzePilot: \(mid, an\)/);
-    expect(app).toMatch(/merkmalNutzbar\(x\) \? x : `\$\{x\} \(in Vorbereitung\)`/);
+    /* W3 (2026-12-03): Merkmale mit Namen (merkmalName), Kennzeichnung „in Vorbereitung“ unverändert. */
+    expect(app).toMatch(/merkmalNutzbar\(x\) \? merkmalName\(x\) : `\$\{merkmalName\(x\)\} \(in Vorbereitung\)`/);
   });
 
   it("Rechnung: keine Position für nicht berechnete Pakete; Vertragsübersicht: 0 € mit Zustandsanzeige", () => {

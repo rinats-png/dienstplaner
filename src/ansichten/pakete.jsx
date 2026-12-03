@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { H1, Card, CardHead, klickbar, Pill, Schalter, Btn, Rubrik } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
-import { paketVon, PAKETE, paketZustand, pilotAktiv, merkmalNutzbar, PAKET_ZUSTAENDE, paketAnzeige } from "../stufen.js";
+import { paketVon, PAKETE, paketZustand, pilotAktiv, merkmalNutzbar, paketAnzeige, merkmalName, paketZustandText } from "../stufen.js";
 import { NUM } from "../ui/thema.js";
 import { eur0 } from "../lib/format.js";
 import { mandantPaketkosten, folgemonatsanfang, paketTag, paketAufpreisSumme } from "../paketlogik.js";
@@ -67,13 +67,12 @@ export function Pakete({ db, akt }) {
                         {p.beschreibung}</div>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 11 }}>
                         {p.merkmale.map((x) => <Pill key={x} size="sm">
-                          {merkmalNutzbar(x) ? x : `${x} (in Vorbereitung)`}</Pill>)}
+                          {merkmalNutzbar(x) ? merkmalName(x) : `${merkmalName(x)} (in Vorbereitung)`}</Pill>)}
                       </div>
                     </div>
                     <div style={{ textAlign: "right", minWidth: 130 }}>
                       {!nutzbar
-                        ? <div style={{ fontSize: 13, color: C.dim }}>In Vorbereitung – Zustand {zustand}:
-                            {" "}{PAKET_ZUSTAENDE[zustand]}. Nicht buchbar, wird nicht berechnet.
+                        ? <div style={{ fontSize: 13, color: C.dim }}>{paketZustandText(zustand, { an, pilot })}
                             {an && pilot && <div>{paketAnzeige(p.id, { pilot: true })}</div>}</div>
                         : p.aufpreis
                         ? <div style={{ fontSize: 19, fontWeight: 650, ...NUM }}>+{eur0(p.aufpreis)}
