@@ -37,9 +37,10 @@ Stand `docs/CENTRIC-FUNKTIONEN.md`, 127 Funktionen:
 - Der Art.-17-Weg pseudonymisiert Protokollzeilen. Dabei gab es einen schweren Befund: Die Pseudonymisierung ließ sich vom Client auslösen. Er ist behoben und nachgeprüft.
 - Offen bleibt nur die Frist FN-32. Sie steht als Vorlage V-FRIST bereit.
 
-**Integriert (acc45), noch nicht live,** alles geprüft und gepusht, Kopf `782dfeab` plus laufende Integration:
+**Integriert (acc45), noch nicht live,** alles geprüft und gepusht, Kopf `45a85ee0`:
 - E-13 Planänderungsmitteilungen: Die Schichtverantwortung schickt nur vorläufige Mitteilungen. Leitung bzw. Planung bestätigen über eine eigene Aufgabe.
-- E-15 Bereichsumschalter, Schritte 1–3: Bedarf je Einheit, Rechnung je Einheit, Tageszuordnung.
+- E-15 Bereichsumschalter, Schritte 1–3: Bedarf je Einheit, Rechnung je Einheit, Tageszuordnung, mit den Review-Fixes M-1/M-2.
+- E-9 Wirkungsbeginn je Betrieb (M-6) und E-1/E-4 Wachbuch (Einheit vom Server, Nachträge), beide ohne Befund über Low freigegeben.
 - E-16/E-7, Serverteil: Faktor-Code nie für die eigene Person, Benachrichtigung ohne Geheimnis, Gerätewechsel erst nach Vorprüfung.
 - Barrierefreiheit:
   - Sprunglink und Fokus in der Telefonschale;
@@ -49,7 +50,7 @@ Stand `docs/CENTRIC-FUNKTIONEN.md`, 127 Funktionen:
 - W9-B5/B6: Die zweite Selbstplanungsrunde ist mit klarer Meldung gesperrt. Der Fehler „Ende in der Zukunft“ steht am Feld.
 - P18-10a Lesesicht der Entwürfe (dunkel): Die Schichtverantwortung bekommt statt des Inhaltshashes eine undurchsichtige Marke. Der Inhaltshash hätte ein Erraten fremder Zellen erlaubt.
 
-**Nächste Auslieferung:** Sie kommt, sobald die Integration grün ist. Ein Strukturtest (G10) wurde durch E-15 rot und ist von W11 behoben, die Integration läuft gerade. Danach baut W1 das Image, ich probe es im Container und stelle um.
+**Nächste Auslieferung:** Die Integration ist grün, auch der Strukturtest G10, den E-15 rot gemacht hatte. Als Nächstes baue ich das Image aus `acc45`, probe es im Container und stelle um. Danach folgt die Live-Prüfung durch W1.
 
 ## 2. Gesamtfortschritt
 
@@ -113,7 +114,7 @@ Keine eingesetzt, daher auch kein Nutzen. Werkzeugerprobung W5: Für unsere Grö
 | W11 | E-15 | Sonnet | 244k |
 | W12 | E-6 | Sonnet | – |
 | W13 | Review (neu 11:30) | Opus | 301k |
-| W14 | Review (neu 12:10) | Opus | – |
+| W14 | Review (neu 12:02) | Opus | – |
 
 - Modellverteilung: 5 Opus (W2, W6b, W10, W13, W14), 9 Sonnet, dazu der Koordinator.
 
@@ -136,8 +137,8 @@ Keine eingesetzt, daher auch kein Nutzen. Werkzeugerprobung W5: Für unsere Grö
 | Stand | Entscheidungen |
 |---|---|
 | live | E-2 (Sperre), E-12 |
-| implementiert (acc45, nicht live) | E-13, E-15 (Schritte 1–3), E-16 bzw. E-7 Server |
-| im Review | E-1/E-4, E-5/E-11 (W3, nach H-2-Fix), E-9 (freigegeben, Integration läuft), E-10, E-14, E-6 D-1 |
+| implementiert (acc45, nicht live) | E-1, E-4, E-9, E-13, E-15 (Schritte 1–3), E-16 bzw. E-7 Server |
+| im Review bzw. in Nacharbeit | E-5/E-11 (W3, nach H-2-Fix), E-10 (M-1 in Arbeit), E-14, E-6 D-1 (M-1/L-1 in Arbeit) |
 | in Arbeit | E-3, E-6 E6-2…, E-15 Schritt 4, E-16 UI, E-8 |
 
 **Live geprüft:** Kalender (W9-B1, P20). E-2 und E-12 prüft W1 gerade live.
@@ -158,18 +159,22 @@ Keine eingesetzt, daher auch kein Nutzen. Werkzeugerprobung W5: Für unsere Grö
 
 ## Workerleistung um 12:17 (Auftrag: prüfen, bei Nutzen auf 14 erhöhen)
 
-**Messung 10:17 bis 12:10:**
-- 65 Arbeitscommits auf acc45 integriert. Von 08:25 bis 10:17 waren es 59.
-- Dazu 38 Merges und 26 Reviews bzw. Nachprüfungen, darunter zwei schwere Befunde (H-1, H-2), beide behoben.
+**Messung 10:17 bis 12:05** (W8, Quelle git und `kennzahlen.mjs`):
+- 95 Arbeitscommits auf allen Zweigen, davon 65 in acc45 integriert. Von 08:25 bis 10:17 waren es 59.
+- 41 Merges.
+- 36 Befunde mit Bezug in Commits: 5 High, 7 Medium, 19 Low, 5 Info. Alle High sind behoben, keiner ist offen in acc45.
+- Live geprüft ja: von 9 auf 41.
+- Die stärksten Zweige: W7 mit 27 Commits und +5205 Zeilen, W2 mit 12 und +4456, E-15/E-6 lokal mit 16 Commits.
+- Tests wachsen mit: rund 12 000 neue Testzeilen, 53 neue Testdateien.
 
 **Engpass:**
 - Um 11:45 warteten 6 Stände gleichzeitig auf W10.
 - W13 (Opus, ab 11:30) hat in 45 Minuten drei Reviews geliefert. Dabei hat er je einen Medium-Befund in E-15 und im geteilten Dienst sowie das Entwurfs-Hash-Leck gefunden.
-- Der Nutzen ist damit belegt. Deshalb kam um 12:10 **W14** als dritter Reviewer dazu: **14 Worker**.
+- Der Nutzen ist damit belegt. Deshalb kam um 12:02 **W14** als dritter Reviewer dazu: **14 Worker**.
 
 **Rechner:**
 - Die Last lag um 11:30 bei 50–55 auf 14 logischen Prozessoren. Ursache waren gleichzeitige Vollläufe der Testsuite mit vielen 5-s-Zeitüberschreitungen.
-- Seit der Anweisung „nur gezielte Testläufe“ liegt die Last bei 14–30, und die Zeitüberschreitungen sind fast verschwunden.
+- Seit der Anweisung „nur gezielte Testläufe“ ist die Last gesunken: 12:03 waren es 5,2 / 13,2 / 27,1 (1/5/15 min). Die CPU war zu 33 % frei, belegt waren 5 von 48 GB RAM, Swap 0. Die Zeitüberschreitungen sind fast verschwunden.
 
 **Weitere Erhöhung:**
 - Weitere Entwickler-Worker brächten derzeit nichts. Der Engpass ist Review → Integration → Auslieferung.
