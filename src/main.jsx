@@ -622,6 +622,9 @@ function SelbstStarten({ onZurueck, onFertig }) {
 
 /* WP-18: Einlösen einer Einladung auf der Anmeldeseite (hier statt oben, fern der Kopfzeilen anderer Arbeit). */
 import { EinladungEinstieg } from "./ansichten/einladungen.jsx";
+/* W5: Konto mit E-Mail und Passwort (Registrierung, Bestätigungslink, erstes Passwort, Arbeitsbereich) — src/konto.jsx. */
+import { KontoEinstieg, VerifizierenSeite } from "./konto.jsx";
+import { istVerifizierungsAdresse } from "./lib/konto-api.js";
 
 function Einstieg() {
   const [an, setAn] = useState(SP.angemeldet());
@@ -652,6 +655,9 @@ function Einstieg() {
   const [selbst, setSelbst] = useState(false);
   const [preise, setPreise] = useState(false);
   const [merken, setMerken] = useState(SP.wirdGemerkt());
+  /* W5: Bestätigungslink aus der Mail (CENTRIC_BASIS + /verifizieren#token=…) — eigene Seite vor allem anderen. */
+  const [verifizieren, setVerifizieren] = useState(() => istVerifizierungsAdresse(window.location.pathname));
+  const [kontoStart, setKontoStart] = useState(null);
   /* WP-32b: Betreibercode mit zweitem Faktor — erst nach Rückfrage des Servers sichtbar. */
   const [zfNoetig, setZfNoetig] = useState(false);
   const [zfCode, setZfCode] = useState("");
@@ -690,7 +696,7 @@ function Einstieg() {
      Sie ist damit fertig, sobald die Sequenz hochfährt — der Sinn der
      Übung: die zwei Sekunden gehören der Marke, nicht dem Warten. */
   const seite = (() => {
-  if (an) return <App />;
+  if (an && !verifizieren) return <App />;
 
   if (preise) return (
     <div style={SEITE}>
@@ -728,7 +734,11 @@ function Einstieg() {
 
         <Markenzeile />
 
-        {begruessung ? (
+        {verifizieren ? (
+          <VerifizierenSeite F={C} onFertig={() => {
+            try { window.history.replaceState(null, "", "/"); } catch { /* egal */ }
+            setVerifizieren(false); setKontoStart("anmelden"); }} />
+        ) : begruessung ? (
           <div style={{ ...KARTE, padding: "48px 32px", textAlign: "center" }}>
             <div style={{ color: C.ok, marginBottom: 14, display: "flex", justifyContent: "center" }}><Icon n="kreis-haken" size={40} /></div>
             <div style={{ fontSize: 19, fontWeight: 640, marginBottom: 7 }}>{begruessung.name}</div>
@@ -911,13 +921,14 @@ function Einstieg() {
           Bitte auch keine echten Personaldaten eingeben.
         </p>
         {/* WP-18: Einladung der Organisationsleitung einlösen → persönlicher Zugangscode. */}
-        {!begruessung && <EinladungEinstieg F={C} />}
+        {!begruessung && !verifizieren && <EinladungEinstieg F={C} />}
+        {!begruessung && !verifizieren && <KontoEinstieg key={kontoStart || "zu"} F={C} start={kontoStart} />}
 
         {/* Der Betreiberzugang steht bewusst nicht bei den Testzugängen: Wer
             Datenräume anlegen kann, darf nicht mit einem Antippen erreichbar
             sein. Der Verweis hier führt nur zum Codefeld — ohne gültigen Code
             geht nichts. */}
-        {!begruessung && (
+        {!begruessung && !verifizieren && (
           <div style={{ marginTop: 26, paddingTop: 20, borderTop: `1px solid ${C.line}` }}>
             <button onClick={() => { setMitCode(true); setBetreiber(true); setFehler(null); }}
               style={{ border: "none", background: "transparent", color: C.dim,
