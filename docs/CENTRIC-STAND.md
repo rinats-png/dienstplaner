@@ -1,14 +1,14 @@
 # CENTRIC – Arbeitsstand
 
-Stand: 2026-12-03 07:05 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
+Stand: 2026-12-03 07:25 Europe/Berlin · Koordinator: lokale Claude-Code-Sitzung auf dem Lenovo (`DESKTOP-TO0I59E`)
 
 ## Versionen
-- Entwicklung: `acc45/steuerung-archiv` @ `35e335f1`
-- App live: `centric-dp:35e335f` (Image-ID `sha256:dcc79c30e0e2…`), healthy, umgestellt 2026-12-03 06:04 UTC. Neu seit cefb619: Herunterfahren wartet auf Mailversand, Änderungsmail, Verlustbuch O1 + Werkzeug, Konto-Wiederherstellungscodes, Betreiberwerkzeug Ersteinrichtungscode, Trägerbenachrichtigung I.11 / H1, Modulwege Mitarbeiter/Subplaner, Pilot-Anzeige.
-- Website live: Fassung aus `a8609474`, `/opt/proxy/sites/centric-website-a/releases/20261203T050747081449229Z-3211513`, öffentlich byte-gleich geprüft
-- Rückweg App: `centric-dp:cefb619` (davor `4729d7b`, `a860947`, `3085d90`, `053e668`), Anker `*.vor-<ST>` im App-Verzeichnis
-- Rückweg Website: `website-zurueck.sh 20261203T050747081449229Z-3211513` mit `WEB_DIR_HOST=/opt/proxy/sites/centric-website-a`
-- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 06:04 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
+- Entwicklung: `acc45/steuerung-archiv` @ `fcf7195`
+- App live: `centric-dp:fcf7195` (Image-ID `sha256:7c10e6900f4a…`), healthy, umgestellt 2026-12-03 06:18 UTC. Neu: Referenz-Tokens V2 + Instrument Sans (W4), Härtung Registrierung R1–R3 (W6b), Live-Suite e2e/live (W1).
+- Website live: Fassung aus `fcf7195` (neues Design, Instrument Sans), `/opt/proxy/sites/centric-website-a/releases/20261203T061831488452588Z-3234264`; alle 26 Dateien öffentlich byte-gleich geprüft
+- Rückweg App: `centric-dp:35e335f` (davor `cefb619`, `4729d7b`, `a860947`, `3085d90`, `053e668`), Anker `*.vor-<ST>` im App-Verzeichnis
+- Rückweg Website: `website-zurueck.sh 20261203T061831488452588Z-3234264` mit `WEB_DIR_HOST=/opt/proxy/sites/centric-website-a`
+- Sicherung: `CENTRIC_PROD_IMAGE` zeigt auf das laufende Bild; Lauf 06:18 UTC ok; Ablage-Prüfung auf Datenkopie ohne Befund
 - Bau: Docker auf dem Lenovo für `p15` gesperrt (keine Gruppe `docker`); Images werden auf dem VPS aus dem gepushten Commit gebaut.
 
 ## Schalter live
@@ -22,12 +22,12 @@ Zurückgenommen (Befund Worker 2, 2026-12-03 06:05):
 ## Zuständigkeiten (Worker)
 | Nr | Modell | Auftrag | Status |
 |---|---|---|---|
-| 1 | sonnet | Live-Prüfsuite (Selbststart-Prüfbetrieb, alle Rollen/Bereiche, Mandantengrenze) | läuft |
+| 1 | sonnet | Befunde Live-Suite: Selbststart-Zusatzcodes, 404 Rechtliches | läuft |
 | 2 | opus | Vitest-Volllauf auf dem Lenovo, rote Dateien beheben | läuft |
 | 3 | sonnet | App-Rahmen und Navigation nach Designreferenz | läuft |
-| 4 | sonnet | Referenz-Tokens, Instrument Sans, Website im neuen Design; Schreiber Tokens/Schrift/website | läuft |
+| 4 | sonnet | (Tokens/Schrift/Website fertig) – Folgeauftrag | läuft |
 | 5 | sonnet | Push und Import Ende-zu-Ende | läuft |
-| 6b | opus | (I.11/H1 fertig) – frei | wartet |
+| 6b | opus | Ablauf unbestätigter Konten, Testbetrieb-Anspruch normalisieren | läuft |
 Produktionsänderungen: nur der Koordinator.
 
 ## Funktionsübersicht
