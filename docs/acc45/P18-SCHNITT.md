@@ -369,8 +369,18 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   Katalogs (P18-2).
   - Planung und Leitung: `entwuerfe` und `entwurfAbweichungen` ganz.
   - Schichtverantwortung: die Zellen von Personen ihres Bereichs am Tag der Zelle (tagesgenau, fail-closed) und je Monat
-    der Entwurfsstand ohne Prüfvermerk (Status, Basisversion, Hash, Zeitpunkt). Der Hash umfasst den ganzen Monat; er
-    verrät keine Zelle, erlaubt aber den Abgleich einer Vermutung über den ganzen Monatsentwurf.
+    nur Status und Basisversion, dazu die Entwurfsmarke (siehe unten) — kein Inhaltshash, kein Zeitpunkt, kein Prüfvermerk.
+  - **Entwurfsmarke statt Inhaltshash (Review Koordinator 2026-12-03, „Hash-Leck“):** Mit dem Monatshash ließen sich
+    Einzeländerungen in fremden Einheiten offline durchprobieren (die SV kennt den veröffentlichten Stand; rund
+    Personen × Tage × Dienstarten Versuche). Jetzt `entwurfsmarke.mjs`: `em1:` + HMAC-SHA256 mit einem aus
+    `CENTRIC_PFEFFER` abgeleiteten Schlüssel über Betrieb, Monat, gespeicherten Hash, `geaendertAm` und Basisversion.
+    Gleicher Inhalt in anderem Zustand gibt eine andere Marke. Alle drei lesenden Rollen tragen sie je Monat als `marke`.
+    POST /api/plan-entwurf verlangt `marke` statt `entwurf` (der Inhaltshash ist kein Anfragefeld mehr, auch nicht
+    zusätzlich) und antwortet mit `marke`; der Server vergleicht mit der Marke des gespeicherten Stands (I-3 bleibt) und
+    prüft den gespeicherten Hash weiter selbst gegen die Zellen. Ohne Pfeffer (fehlend oder < 16 Zeichen) keine Marke in
+    der Sicht und `einrichtung-fehlt` (503) auf dem Weg — fail-closed, nie ein reiner Hash. Das Veröffentlichen (nur
+    Planung/Leitung, die den Hash ohnehin sehen) bleibt beim Hash. Tests `entwuerfe-p18-10a` (Offline-Probe über 63
+    Kandidaten, gleicher Inhalt/anderer Zustand, falscher/fehlender Pfeffer) und `entwuerfe-p18-7`; 12 Mutationen, alle rot.
   - Beschäftigte nie; die Altrolle „kunde“ nicht (kein plan.publish); Betreiber und unbekannte Rollen nicht.
   - **Betriebsrat vorerst nicht — OFFEN, „Betriebsratsrechte“:** Die Vorlage (2.7) sah den Entwurf für den Betriebsrat
     ganz vor (Mitbestimmung bei Beginn, Ende und Verteilung der Arbeitszeit vor der Freigabe). Ob und in welchem Umfang

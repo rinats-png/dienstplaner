@@ -23,7 +23,7 @@ const WIRT = "127.0.0.1:3000";
 const R = "p18-10a-raum";
 const HASH = `sha256:${"c".repeat(64)}`;
 const HASH2 = `sha256:${"d".repeat(64)}`;
-let wurzel, laden, daten, sitzungAnlegen, B, rechte, S;
+let wurzel, laden, daten, sitzungAnlegen, B, rechte, S, EM, MK;
 
 let nr = 0;
 const anfrage = async (pfad, { methode = "GET", rumpf, token } = {}) => {
@@ -69,7 +69,10 @@ beforeAll(async () => {
   B = await import("../server/lib/bestand.mjs");
   rechte = await import("../server/lib/rechte.mjs");
   S = await import("../server/lib/sicht.mjs");
+  EM = await import("../server/lib/entwurfsmodell.mjs");
+  MK = await import("../server/lib/entwurfsmarke.mjs");
 }, 60000);
+const MARKE_FORM = /^em1:[0-9a-f]{64}$/;
 afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
 
 describe("P18-10a Lesesicht (rein): entwurfLesesicht", () => {
@@ -79,14 +82,18 @@ describe("P18-10a Lesesicht (rein): entwurfLesesicht", () => {
   it("Pflicht-Mutation: Planung und Leitung sehen Entwürfe und Entwurfszellen ganz — nie die Version", () => {
     for (const [rolle, pid] of [["planer", "p1"], ["leitung", "l1"]]) {
       const v = an(rolle, pid);
-      expect(v, rolle).toEqual({ entwuerfe: ENTWUERFE, entwurfAbweichungen: ZELLEN });
+      /* Dazu die Entwurfsmarke (undurchsichtig, für den Entwurfsweg) — dieselbe für alle Rollen. */
+      expect(v, rolle).toEqual({ entwuerfe: { "2099-05": { ...ENTWUERFE["2099-05"], marke: MK.entwurfMarke(betrieb(), "2099-05") } },
+        entwurfAbweichungen: ZELLEN });
+      expect(v.entwuerfe["2099-05"].marke).toMatch(MARKE_FORM);
     }
   });
   it("Pflicht-Mutation: die Schichtverantwortung sieht nur die Zellen ihres Bereichs am Tag der Zelle, den Stand ohne Prüfvermerk", () => {
     const v = an("subplaner", "s1");
     expect(Object.keys(v.entwurfAbweichungen).sort()).toEqual(["a1|2099-05-10", "w1|2099-05-12"]);
     expect(v.entwurfAbweichungen["a1|2099-05-10"]).toEqual(ZELLEN["a1|2099-05-10"]);
-    expect(v.entwuerfe).toEqual({ "2099-05": { status: "offen", basisVersion: 1, entwurf: HASH2, geaendertAm: "2099-04-30T09:00:00Z" } });
+    /* Review Koordinator (Hash-Leck): kein Inhaltshash, kein Zeitpunkt — nur Status, Basisversion und die Marke. */
+    expect(v.entwuerfe).toEqual({ "2099-05": { status: "offen", basisVersion: 1, marke: MK.entwurfMarke(betrieb(), "2099-05") } });
   });
   it("Pflicht-Mutation: Beschäftigte nie; Betriebsrat vorerst nicht; Kundenrolle, Betreiber, unbekannte Rolle nicht", () => {
     for (const [rolle, pid] of [["mitarbeiter", "a1"], ["betriebsrat", "r1"], ["kunde", "l1"], ["betreiber", null], ["gast", "a1"]])
@@ -117,7 +124,7 @@ describe("P18-10a Antwort: bestandFuerAntwort", () => {
   it("mit Schalter: Planung ganz, Schichtverantwortung ihr Bereich, Beschäftigte und Betriebsrat nichts; nie die Version", () => {
     const p = rechte.bestandFuerAntwort(b(), SITZ("planer", "p1"), true).mandanten[0];
     expect(p.entwurfAbweichungen).toEqual(ZELLEN);
-    expect(p.entwuerfe).toEqual(ENTWUERFE);
+    expect(p.entwuerfe["2099-05"]).toEqual({ ...ENTWUERFE["2099-05"], marke: MK.entwurfMarke(betrieb(), "2099-05") });
     expect(p.veroeffentlichung).toBeUndefined();
     const s = rechte.bestandFuerAntwort(b(), SITZ("subplaner", "s1"), true).mandanten[0];
     expect(Object.keys(s.entwurfAbweichungen).sort()).toEqual(["a1|2099-05-10", "w1|2099-05-12"]);
@@ -175,4 +182,62 @@ describe("P18-10a Schreibsperre im Vollpfad", () => {
       expect(m.entwuerfe).toEqual(ENTWUERFE);
       expect(m.veroeffentlichung).toEqual(VEROEFF);
     });
+});
+
+describe("Review Koordinator: kein Inhaltshash an die Schichtverantwortung (Entwurfsmarke)", () => {
+  /* Ein echter Entwurf: Hash passt zu den Zellen. Die SV kennt den veröffentlichten Stand und ihre eigenen Zellen. */
+  const echt = (zellen, geaendertAm = "2099-04-30T09:00:00Z") => {
+    const m = betrieb({ entwurfAbweichungen: zellen });
+    m.entwuerfe = { "2099-05": { status: "offen", basisVersion: 1, entwurf: EM.entwurfZellenHash(m, "2099-05"), geaendertAm, zurPruefung: null } };
+    return m;
+  };
+  const svSicht = (m) => S.entwurfLesesicht(m, SITZ("subplaner", "s1"), true, S.schichtKontext(m, SITZ("subplaner", "s1"), "e1", "2099-05-10"));
+
+  it("Pflicht-Mutation: offline durchprobiert — kein Kandidat für eine fremde Änderung findet seinen Hash in der Sicht", () => {
+    const geheim = { "a1|2099-05-10": zelle("S"), "x1|2099-05-21": zelle("F") };    // x1: fremde Einheit
+    const m = echt(geheim);
+    const json = JSON.stringify(svSicht(m));
+    expect(json).not.toContain(m.entwuerfe["2099-05"].entwurf.slice(7));
+    let versuche = 0;
+    for (let t = 11; t <= 31; t++) for (const wert of ["F", "S", "-"]) {
+      const kand = { "a1|2099-05-10": zelle("S"), [`x1|2099-05-${String(t).padStart(2, "0")}`]: zelle(wert) };
+      const h = EM.entwurfZellenHash(echt(kand), "2099-05");
+      versuche += 1;
+      expect(json.includes(h.slice(7)), `Kandidat ${t} ${wert}`).toBe(false);
+    }
+    expect(versuche).toBe(63);
+  });
+  it("gleicher Inhalt in verschiedenen Zuständen: verschiedene Marken (die Marke ist keine Funktion des Inhalts)", () => {
+    const z = { "a1|2099-05-10": zelle("S") };
+    const a = MK.entwurfMarke(echt(z, "2099-04-30T09:00:00Z"), "2099-05");
+    const b = MK.entwurfMarke(echt(z, "2099-04-30T09:05:00Z"), "2099-05");
+    expect(a).toMatch(MARKE_FORM);
+    expect(b).toMatch(MARKE_FORM);
+    expect(a).not.toBe(b);
+  });
+  it("ohne den Serverschlüssel nicht nachrechenbar: mit anderem Pfeffer eine andere Marke; ohne Pfeffer keine (fail-closed)", () => {
+    const m = echt({ "a1|2099-05-10": zelle("S"), "x1|2099-05-21": zelle("F") });
+    const richtig = MK.entwurfMarke(m, "2099-05");
+    expect(MK.entwurfMarke(m, "2099-05", "geraten-0123456789abcdef")).not.toBe(richtig);
+    expect(MK.entwurfMarke(m, "2099-05", "")).toBeUndefined();
+    expect(MK.entwurfMarke(m, "2099-05", "kurz")).toBeUndefined();
+    /* Ohne Pfeffer: die Sicht trägt keine Marke (und nie den Hash). */
+    const alt = process.env.CENTRIC_PFEFFER;
+    try {
+      delete process.env.CENTRIC_PFEFFER;
+      const v = svSicht(m);
+      expect(v.entwuerfe["2099-05"]).toEqual({ status: "offen", basisVersion: 1 });
+      expect(S.entwurfLesesicht(m, SITZ("planer", "p1"), true).entwuerfe["2099-05"].marke).toBeUndefined();
+    } finally { process.env.CENTRIC_PFEFFER = alt; }
+  });
+  it("kein Entwurf im Monat: null; ungültige Form: null", () => {
+    expect(MK.entwurfMarke(betrieb({ entwuerfe: {} }), "2099-05")).toBeNull();
+    expect(MK.entwurfMarke(betrieb({ entwuerfe: { "2099-05": { entwurf: "x" } } }), "2099-05")).toBeNull();
+    expect(MK.entwurfMarke(null, "2099-05")).toBeNull();
+  });
+  it("die Marke hängt am Betrieb und am Monat", () => {
+    const m = echt({ "a1|2099-05-10": zelle("S") });
+    const n = { ...m, id: "m2" };
+    expect(MK.entwurfMarke(m, "2099-05")).not.toBe(MK.entwurfMarke(n, "2099-05"));
+  });
 });

@@ -34,6 +34,7 @@ import { anheftungenLesen } from "./engine/anheften.mjs";
 import { postenIdsVon } from "./modul-posten.mjs";
 import { KLEINGRUPPE_K, kleingruppeK } from "./kleingruppe.mjs";
 import { ENTWURFSMODELL_AN, betriebMarkiert } from "./entwurfsmodell.mjs";
+import { entwurfMarke } from "./entwurfsmarke.mjs";
 
 /* Die vier Entscheidungen. Reduziert heißt: Die Regel ist eine Funktion. */
 export const VOLL = "voll";
@@ -1366,15 +1367,17 @@ export const SICHT_ROLLEN = ["mitarbeiter", "betriebsrat"];
    Faktenpaket. Gestuft:
    - Planung und Leitung: beide Felder ganz.
    - Schichtverantwortung: die Zellen von Personen ihres Bereichs am Tag der Zelle (eigen oder Bereich, tagesgenau
-     wie Einsprünge und Wünsche; Zellen ohne gültigen Tag nie) und je Monat der Entwurfsstand ohne Prüfvermerk
-     (Status, Basisversion, Hash, Zeitpunkt — den Hash verlangt der Entwurfsweg, I-3).
+     wie Einsprünge und Wünsche; Zellen ohne gültigen Tag nie) und je Monat nur Status, Basisversion und die
+     Entwurfsmarke — nie den Inhaltshash, den Zeitpunkt oder den Prüfvermerk (Review Koordinator: mit dem Hash ließen
+     sich fremde Zellen offline durchprobieren; entwurfsmarke.mjs).
+   - Die Entwurfsmarke (undurchsichtig, für den Entwurfsweg, I-3) tragen alle drei Rollen; ohne Serverschlüssel keine.
    - Beschäftigte nie. Betriebsrat vorerst nicht: offene Rechtsfrage „Betriebsratsrechte“ (P18-SCHNITT). Die Altrolle
      „kunde“ nicht (kein plan.publish). Betreiber und unbekannte Rollen nicht.
    `veroeffentlichung` bleibt reines Serverfeld (die Version steht gespiegelt in freigaben[ym].stand).
    Dunkel: ohne ENTWURFSMODELL_AN genau `true` oder ohne Marke des Betriebs: nichts.
    Geschrieben werden die Felder nie über PUT /api/bestand (rechte.mjs entwurfsfelderAusGespeichert).
    ------------------------------------------------------------------------ */
-const ENTWURF_STAND_SCHICHT = ["status", "basisVersion", "entwurf", "geaendertAm"];
+const ENTWURF_STAND_SCHICHT = ["status", "basisVersion"];
 /**
  * @param {any} m gespeicherter Betrieb @param {any} sitzung @param {any} [an] Schalter — nur für Prüfungen
  * @param {any} [schichtCtx] Kontext der Schichtverantwortung (schichtKontext); fehlt er, wird er nicht erraten: nichts
@@ -1385,14 +1388,16 @@ export function entwurfLesesicht(m, sitzung, an = ENTWURFSMODELL_AN, schichtCtx 
   const e = istObj(m.entwuerfe) ? m.entwuerfe : null;
   const z = istObj(m.entwurfAbweichungen) ? m.entwurfAbweichungen : null;
   const aus = {};
+  const mitMarke = (ym, v) => { const mk = entwurfMarke(m, ym); return typeof mk === "string" ? { ...v, marke: mk } : v; };
   if (sitzung.rolle === "planer" || sitzung.rolle === "leitung") {
-    if (e) aus.entwuerfe = e;
+    if (e) aus.entwuerfe = Object.fromEntries(Object.entries(e).map(([ym, v]) => [ym, istObj(v) ? mitMarke(ym, v) : v]));
     if (z) aus.entwurfAbweichungen = z;
     return aus;
   }
   if (sitzung.rolle !== "subplaner" || !istObj(schichtCtx)) return {};
   const c = schichtRegelKontext(m, schichtCtx);
-  if (e) aus.entwuerfe = Object.fromEntries(Object.entries(e).filter(([, v]) => istObj(v)).map(([ym, v]) => [ym, nimm(v, ENTWURF_STAND_SCHICHT)]));
+  if (e) aus.entwuerfe = Object.fromEntries(Object.entries(e).filter(([, v]) => istObj(v))
+    .map(([ym, v]) => [ym, mitMarke(ym, nimm(v, ENTWURF_STAND_SCHICHT))]));
   /* imScopeAm ist fail-closed: ein Schlüssel ohne gültigen Tag liegt in keinem Bereich. */
   if (z) aus.entwurfAbweichungen = Object.fromEntries(Object.entries(z)
     .filter(([k]) => imScopeAm(c, schluesselPerson(k), schluesselTag(k), schluesselTag(k), ["eigen", "bereich"])));
