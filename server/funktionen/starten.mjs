@@ -11,6 +11,7 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { sitzungsSpeicher } from "../lib/sitzungen.mjs";
+import { selbststartPersonengebundenAn } from "../lib/schalter.mjs";
 
 /* ==========================================================================
    SELBST STARTEN
@@ -62,6 +63,10 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
    Gelesen wird bei jeder Anfrage, nicht beim Laden.
    -------------------------------------------------------------------------- */
 export const selbststartAn = () => process.env.CENTRIC_SELBSTSTART === "true";
+
+/* B3-3: Was die Antwort sagt, wenn nur der Leitungscode entsteht. */
+const EINLADEN_HINWEIS =
+  "Weitere Personen lädt die Organisationsleitung nach der Anmeldung persönlich ein.";
 
 const NICHT_FREIGESCHALTET =
   "Der Selbststart ist derzeit nicht freigeschaltet. Zugang nur mit Zugangscode.";
@@ -120,7 +125,10 @@ export default async (req) => {
     const erlaubteRollen = ["subplaner", "mitarbeiter", "betriebsrat"];
     const zusatz = Array.isArray(rollen)
       ? rollen.filter((r) => erlaubteRollen.includes(r)).slice(0, 3) : [];
-    const alle = ["leitung", "planer", ...zusatz];
+    /* B3-3 (KENNUNG-E-5, Option A): Mit CENTRIC_SELBSTSTART_PERSONENGEBUNDEN entsteht nur der Leitungscode; die
+       Leitung lädt alle weiteren Personen persönlich ein (WP-18). Gelesen je Anfrage (lib/schalter.mjs). */
+    const personengebunden = selbststartPersonengebundenAn();
+    const alle = personengebunden ? ["leitung"] : ["leitung", "planer", ...zusatz];
 
     /* Den Betrieb anlegen, bevor die Zugänge entstehen.
 
@@ -191,7 +199,8 @@ export default async (req) => {
     await protokoll("starten", k, "erfolg", `${br} · ${alle.length} Zugänge`);
 
     return antwort({ ok: true, raum, zugaenge, branche: br,
-      laeuftAb, testtage: TESTTAGE });
+      laeuftAb, testtage: TESTTAGE,
+      ...(personengebunden ? { einladen: true, hinweis: EINLADEN_HINWEIS } : {}) });
     } catch (e) {
       let rueck = "Raum entfernt";
       try {

@@ -56,3 +56,12 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<host>/starten \
 
 Mail geht nur aus `registrierung` (Schalter), `einrichten` (Verwaltungsschlüssel) und
 `zustellung` (Sitzung) hinaus.
+
+## B3-3: Selbststart nur mit Leitungscode (`CENTRIC_SELBSTSTART_PERSONENGEBUNDEN`)
+
+Entscheidung KENNUNG-E-5 (Option A): neue Betriebe ohne gemeinsamen Planungscode; die Leitung lädt Personen ein.
+Zusätzlicher Schalter, Standard aus, an nur bei genau `true` (`server/lib/schalter.mjs`). An: `POST /starten` legt nur
+die Leitungsperson an und gibt genau einen, an sie gebundenen Code aus; verlangte Zusatzrollen werden nicht angelegt; die
+Antwort trägt `einladen: true` und einen Hinweis. Aus: unverändert. Wirkt nur beim Anlegen, bestehende Codes bleiben.
+Prüfung: `pruefungen/b3-3-selbststart-personengebunden.test.js`. Die Oberfläche (`src/main.jsx`, Selbststart) zeigt die
+Codeliste unverändert an; Rollenauswahl und Einladehinweis sind dort noch nicht angepasst (Designreferenz fehlt).

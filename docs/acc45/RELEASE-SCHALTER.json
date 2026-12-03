@@ -10,6 +10,10 @@
       "klasse": "schalter-aus",
       "quelle": "docs/SELBSTSTART-SCHALTER.md"
     },
+    "CENTRIC_SELBSTSTART_PERSONENGEBUNDEN": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (B3-3, KENNUNG-E-5 Option A: Selbststart nur mit Leitungscode; nur genau true)"
+    },
     "CENTRIC_PUBLIC_REGISTRATION": {
       "klasse": "schalter-aus",
       "quelle": "BEREITSTELLUNG.md 5.8"
