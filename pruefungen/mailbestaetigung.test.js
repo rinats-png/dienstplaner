@@ -421,23 +421,65 @@ describe("Folgepunkt N4: Anonymisieren räumt die Bestätigung sofort", () => {
   });
 });
 
+/** Alle .mjs-Dateien unter server/ (relativ zur Wurzel). */
+async function serverDateien() {
+  const dateien = [];
+  const sammeln = async (dir) => {
+    for (const e of await readdir(path.join(WURZEL, dir), { withFileTypes: true })) {
+      const p = `${dir}/${e.name}`;
+      if (e.isDirectory()) await sammeln(p); else if (e.name.endsWith(".mjs")) dateien.push(p);
+    }
+  };
+  await sammeln("server");
+  return dateien;
+}
+
+/** Versendet eine Quelldatei Mail? Jeder Import aus post.mjs oder post-smtp.mjs zählt, außer den reinen Hilfen ohne
+ *  Versand (Adresse der Anwendung, Linkprüfung, Fehlerklassen, Status). Auch Sammel-, Vorgabe- und dynamische Importe
+ *  sowie ein direkter Weg zum Anbieter zählen; so fällt jeder neue Versandweg auf. */
+const OHNE_VERSAND = new Set(["anwendungsAdresse", "pruefLinkErlaubt", "mailKlasse", "mailFehler", "smtpStatus", "smtpKonfig"]);
+function versendetMail(t) {
+  if (/api\.resend\.com|\bsendeSmtp\b|\bbaueNachricht\b/.test(t)) return true;
+  /* Eigene Verbindung (SMTP am Mailweg vorbei); reine Adressprüfungen wie BlockList/isIP zählen nicht. */
+  for (const m of t.matchAll(/import\s+([^;]*?)\s+from\s*["']node:(net|tls)["']/g))
+    if (!/^\{[^}]*\}$/.test(m[1].trim()) || /\b(connect|createConnection|Socket|TLSSocket)\b/.test(m[1])) return true;
+  if (/import\s*\(\s*["'][^"']*post(-smtp)?\.mjs["']\s*\)/.test(t)) return true;
+  for (const m of t.matchAll(/import\s+([^;]*?)\s+from\s*["'][^"']*\/?post(-smtp)?\.mjs["']/g)) {
+    const benannt = /^\{([^}]*)\}$/.exec(m[1].trim());
+    if (!benannt) return true;                                   // Vorgabe- oder Sammelimport
+    const namen = benannt[1].split(",").map((x) => x.trim().split(/\s+as\s+/)[0]).filter(Boolean);
+    if (namen.some((n) => !OHNE_VERSAND.has(n))) return true;
+  }
+  return false;
+}
+
+describe("Wächter: Erkennung eines Versandwegs", () => {
+  it("erkennt benannte, umbenannte, Sammel-, Vorgabe- und dynamische Importe sowie den Anbieter direkt", () => {
+    for (const t of ['import { sendeMail } from "./post.mjs";', 'import { sendeMail as m } from "../lib/post.mjs";',
+      'import * as post from "./post.mjs";', 'import post from "./post.mjs";', 'const p = await import("./post.mjs");',
+      'import { sendeSmtp } from "./post-smtp.mjs";', 'fetch("https://api.resend.com/emails")', 'import net from "node:net";', 'import { connect } from "node:tls";',
+      'import { anwendungsAdresse, sendeMail } from "./post.mjs";'])
+      expect(versendetMail(t), t).toBe(true);
+    for (const t of ['import { smtpStatus } from "./post-smtp.mjs";', 'import { anwendungsAdresse } from "./post.mjs";',
+      'import { bremse } from "./schutz.mjs";', 'import { BlockList, isIP } from "node:net";'])
+      expect(versendetMail(t), t).toBe(false);
+  });
+});
+
 describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen nie an person.email", () => {
-  it("nur registrierung.mjs, passwortzuruecksetzen.mjs und verlustbenachrichtigung.mjs (Konto-Adresse, auch Benachrichtigung ohne Link), versand.mjs (Hinweis ohne Geheimnis) und mailbestaetigung.mjs verschicken Mail", async () => {
-    const dateien = [];
-    const sammeln = async (dir) => {
-      for (const e of await readdir(path.join(WURZEL, dir), { withFileTypes: true })) {
-        const p = `${dir}/${e.name}`;
-        if (e.isDirectory()) await sammeln(p); else if (e.name.endsWith(".mjs")) dateien.push(p);
-      }
-    };
-    await sammeln("server");
+  it("nur registrierung.mjs, passwortzuruecksetzen.mjs und verlustbenachrichtigung.mjs (Konto-Adresse, auch Benachrichtigung ohne Link), versand.mjs (Hinweis ohne Geheimnis), mailbestaetigung.mjs, kontofaktor-benachrichtigung.mjs (bestätigte Kontoadresse, ohne Code) und funktionen/kontakt.mjs (nur das eigene Postfach) verschicken Mail", async () => {
+    const dateien = await serverDateien();
     const nutzer = [];
     for (const d of dateien) {
-      const t = await readFile(path.join(WURZEL, d), "utf8");
-      if (/import\s*\{[^}]*\bsendeMail\b[^}]*\}\s*from\s*["'][^"']*post\.mjs["']/.test(t) || /\bsendeSmtp\b/.test(t) && !d.endsWith("post.mjs") && !d.endsWith("post-smtp.mjs"))
-        nutzer.push(d);
+      if (d === "server/lib/post.mjs" || d === "server/lib/post-smtp.mjs") continue;
+      if (versendetMail(await readFile(path.join(WURZEL, d), "utf8"))) nutzer.push(d);
     }
-    expect(nutzer.sort()).toEqual(["server/lib/mailbestaetigung.mjs", "server/lib/passwortzuruecksetzen.mjs",
+    /* Jede weitere Datei mit Mailversand macht diese Liste rot. Aufnehmen erst nach Prüfung: Empfänger nur eine
+       bestätigte Adresse oder das eigene Postfach, kein Geheimnis und kein Code im Text, keine Kopfzeile aus
+       ungeprüfter Eingabe, Drosselung. Die Begründung je Weg steht unten als eigene Prüfung.
+       W4 (Auftrag Koordinator 03.12.): kontakt.mjs (E-10) und kontofaktor-benachrichtigung.mjs (E-16) aufgenommen. */
+    expect(nutzer.sort()).toEqual(["server/funktionen/kontakt.mjs", "server/lib/kontofaktor-benachrichtigung.mjs",
+      "server/lib/mailbestaetigung.mjs", "server/lib/passwortzuruecksetzen.mjs",
       "server/lib/registrierung.mjs", "server/lib/verlustbenachrichtigung.mjs", "server/lib/versand.mjs"]);
     /* W6 I.11 Verlustfall: nur an die bestätigte Adresse eines Kontos der Person, nie person.email; ohne Link/Code. */
     const vb = await readFile(path.join(WURZEL, "server/lib/verlustbenachrichtigung.mjs"), "utf8");
@@ -467,5 +509,65 @@ describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen 
     const mb = await readFile(path.join(WURZEL, "server/lib/mailbestaetigung.mjs"), "utf8");
     expect([...mb.matchAll(/sendeMail\(\s*([A-Za-z_]+)/g)].map((x) => x[1])).toEqual(["an"]);
     expect(mb).toMatch(/const an = personAdresse\(p\);/);
+  });
+
+  it("kontofaktor-benachrichtigung.mjs (E-16): nur an die bestätigte Adresse eines aktiven Kontos, fester Text ohne Code und Link, nur nach gedrosselten oder faktorgeprüften Schritten", async () => {
+    const kf = await readFile(path.join(WURZEL, "server/lib/kontofaktor-benachrichtigung.mjs"), "utf8");
+    const kfCode = kf.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(kfCode).not.toMatch(/\bpersonen\b|\bperson\.email\b|\bp\.email\b|\bbestand\b/);
+    expect(kfCode).not.toMatch(/\bsendeMail\(/);                          // nur über den Parameter `mail`
+    expect([...kfCode.matchAll(/const an = ([^;]+);/g)].map((x) => x[1])).toEqual(["await bestaetigteAdresse(store, accountId)"]);
+    expect(kfCode).toMatch(/k\.status !== "aktiv" \|\| !k\.emailVerifiziertAm/);
+    /* Betreff und Text fest im Modul (keine Eingabe in einer Kopfzeile), ohne Link, Code oder Namen. */
+    expect([...kfCode.matchAll(/await mail\(([^)]*)\)/g)].map((x) => x[1])).toEqual(["an, n.titel, n.text"]);
+    const { kontofaktorNachricht } = await import("../server/lib/kontofaktor-benachrichtigung.mjs");
+    for (const art of ["code", "eingerichtet", "gewechselt"]) {
+      const n = kontofaktorNachricht(/** @type {any} */ (art));
+      for (const t of [n.titel, n.text]) expect(t).not.toMatch(/https?:\/\/|#token=|otpauth:|[A-Z0-9]{4}-[A-Z0-9]{4}|\d{6}/);
+      expect(n.titel).not.toMatch(/[\r\n]/);
+    }
+    /* Auslöser abschließend: Code nur aus dem gedrosselten Einladungsweg (Bremse „einladung“, dann frische Bestätigung),
+       Einrichten und Wechsel nur nach Passwort und gültigem Faktorcode (Anmeldeweg). Ein neuer Auslöser macht das rot. */
+    const ausloeser = [];
+    for (const d of await serverDateien()) {
+      const t = await readFile(path.join(WURZEL, d), "utf8");
+      for (const m of t.matchAll(/kontofaktorBenachrichtigen\(\s*[^,()]+,\s*[^,()]+,\s*"([a-z]+)"/g)) ausloeser.push(`${d}:${m[1]}`);
+    }
+    expect(ausloeser.sort()).toEqual(["server/lib/accountanmeldung.mjs:eingerichtet", "server/lib/accountanmeldung.mjs:gewechselt",
+      "server/lib/einladungen.mjs:code"]);
+    const ein = await readFile(path.join(WURZEL, "server/funktionen/einladung.mjs"), "utf8");
+    const iB = ein.indexOf('bremse("einladung", k)'), iF = ein.indexOf("frischeBestaetigung(ablage"),
+      iC = ein.indexOf("faktorcodeAusstellen(ablage");
+    expect(iB).toBeGreaterThan(0);
+    expect(iF).toBeGreaterThan(iB);
+    expect(iC).toBeGreaterThan(iF);
+  });
+
+  it("funktionen/kontakt.mjs (E-10): nur an das eigene Postfach, Kopfzeile nur aus geprüften Einzeilern, gedrosselt, kein Geheimnis", async () => {
+    const kt = await readFile(path.join(WURZEL, "server/funktionen/kontakt.mjs"), "utf8");
+    const ktCode = kt.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(ktCode).not.toMatch(/\bsendeMail\(/);                          // nur über den Parameter `senden`
+    expect([...ktCode.matchAll(/\bsenden\(\s*([^,]+),/g)].map((x) => x[1])).toEqual(["postfach"]);
+    expect([...ktCode.matchAll(/const postfach = ([^;]+);/g)].map((x) => x[1]))
+      .toEqual(['String(process.env.CENTRIC_KONTAKT_POSTFACH || "").trim()']);
+    expect(ktCode).not.toMatch(/\bpersonen\b|\bbestand\b|\bzugangscode\b|\btoken\b|\bgeheimnis\b|\bpfeffer\b/i);
+    /* Drosselung: Bremse je Herkunft vor dem Versand, Zeitmarke einmalig, Gesamtgrenze unmittelbar davor. */
+    const iB = ktCode.indexOf('bremse("kontakt"'), iE = ktCode.indexOf("markeEinloesen("),
+      iG = ktCode.indexOf('gesamtGrenze("kontakt")'), iS = ktCode.indexOf("senden(postfach");
+    expect(iB).toBeGreaterThan(0);
+    expect(iE).toBeGreaterThan(iB);
+    expect(iG).toBeGreaterThan(iE);
+    expect(iS).toBeGreaterThan(iG);
+    /* Kopfzeilen-Einschleusung: Einzeiler mit Zeilenumbruch werden abgewiesen; der Betreff bleibt einzeilig. */
+    const K = await import("../server/lib/kontakt.mjs");
+    const gut = { anliegen: "kontakt", name: "Rina Probe", mail: "rina@example.org",
+      nachricht: "Wir planen 40 Personen im Wechseldienst und hätten Fragen.", einwilligung: true };
+    const ok = /** @type {any} */ (K.pruefen(gut));
+    expect(ok.ok).toBe(true);
+    for (const feld of ["name", "mail", "betrieb"])
+      expect(K.pruefen({ ...gut, [feld]: "Probe\r\nBcc: x@example.org" }).ok, feld).toBe(false);
+    const { betreff, text } = K.nachrichtBauen(ok.daten);
+    expect(betreff).not.toMatch(/[\r\n]/);
+    expect(text).not.toMatch(/#token=|otpauth:|\/zuruecksetzen/);
   });
 });
