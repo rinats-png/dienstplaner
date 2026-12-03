@@ -27,8 +27,9 @@
                serverseitige Ableitung ist offen). Konservativ: Einträge ohne Einheit
                (die Schichtverantwortung sieht sie nicht, W4 a: nie ohne Einheit).
      Tag       nur heute oder gestern (Europe/Berlin): kein Eintrag für die Zukunft, ein
-               Nachtdienst über Mitternacht bleibt möglich. Vorläufig — Frage an den
-               Betreiber, wie weit ein Eintrag zurückreichen darf.
+               Nachtdienst über Mitternacht bleibt möglich. Ein NACHTRAG (nachtragZu) mit
+               Schalter CENTRIC_WACHBUCH_NACHTRAG_ALT bis N Tage zurück (Vorgabe 7, dem
+               Betreiber vorgeschlagen, Bestätigung offen — Schalter AUS).
      Nachtrag  nur zu einem Eintrag, den die Rolle sieht (W4: Beschäftigte nur eigene;
                ein fremder gilt wie unbekannt — kein Orakel).
      Anhängen  ein gespeicherter Eintrag wird nie geändert oder entfernt (W2 a). Die Kennung
@@ -64,6 +65,9 @@ export const WACHBUCH_RUMPF_MAX = 8 * 1024;
 export const WACHBUCH_ID_MUSTER = /^wb-[A-Za-z0-9_-]{6,40}$/;
 /** Wie viele Tage ein Eintrag zurückliegen darf (0 = heute, 1 = auch gestern). Vorläufig. */
 export const WACHBUCH_RUECKTAGE = 1;
+/** Nachträge zu älteren Einträgen (Schalter CENTRIC_WACHBUCH_NACHTRAG_ALT, server/lib/schalter.mjs; Vorgabe AUS): so viele Tage
+ *  zurück, wenn CENTRIC_WACHBUCH_NACHTRAG_TAGE nichts Gültiges sagt. Dem Betreiber vorgeschlagen, Bestätigung offen. */
+export const WACHBUCH_NACHTRAG_TAGE_VORGABE = 7;
 
 /** Absagecodes (stabil, für Oberfläche und Prüfungen). */
 export const WB = Object.freeze({
@@ -102,12 +106,13 @@ const nein = (status, code, grund) => ({ status, code, grund });
  * @param {any} m gespeicherter Betrieb (frisch gelesen)
  * @param {{ personId: any, rolle: string, demo?: boolean }} akteur aus der Sitzung, nie aus dem Rumpf
  * @param {any} rumpf
- * @param {{ jetzt: string, id: string, heute: string, liste?: readonly any[] }} o
+ * @param {{ jetzt: string, id: string, heute: string, liste?: readonly any[], nachtragRuecktage?: number }} o
  *   jetzt: ISO-Zeit der Serveruhr; id: vom Server erzeugte Kennung (falls der Rumpf keine trägt); heute: Betriebstag (Berlin);
- *   liste: die Registry (der Handler übergibt BRANCHENMODULE).
+ *   liste: die Registry (der Handler übergibt BRANCHENMODULE); nachtragRuecktage: wie weit ein NACHTRAG zurückreichen darf
+ *   (Handler: wachbuchNachtragRuecktage() aus schalter.mjs; Vorgabe und bei Schalter aus: WACHBUCH_RUECKTAGE).
  * @returns {{ status: number, code: string, grund: string } | { mandant: any, eintrag: any, schluessel: string, wiederholt: boolean }}
  */
-export function wachbuchAnhaengen(m, akteur, rumpf, { jetzt, id, heute, liste = BRANCHENMODULE }) {
+export function wachbuchAnhaengen(m, akteur, rumpf, { jetzt, id, heute, liste = BRANCHENMODULE, nachtragRuecktage = WACHBUCH_RUECKTAGE }) {
   const rolle = akteur && akteur.rolle;
   if (!wachbuchEintragRolle(rolle, { demo: !!(akteur && akteur.demo) }))
     return nein(403, WB.ROLLE, "Ins Wachbuch tragen Leitung, Planung und Beschäftigte ein, die an dem Tag auf einem Posten des Objekts eingeteilt sind.");
@@ -124,8 +129,13 @@ export function wachbuchAnhaengen(m, akteur, rumpf, { jetzt, id, heute, liste = 
   if (rumpf.id !== undefined && (typeof rumpf.id !== "string" || !WACHBUCH_ID_MUSTER.test(rumpf.id))) return nein(400, WB.FORM, "Kennung des Eintrags ungültig.");
   if (typeof id !== "string" || !WACHBUCH_ID_MUSTER.test(id)) return nein(500, WB.FORM, "Der Eintrag konnte nicht angelegt werden. Bitte erneut versuchen.");
   const vorschlag = rumpf.id === undefined ? id : wachbuchKennungAus(rumpf.id, personId);
-  if (typeof rumpf.datum !== "string" || rumpf.datum > heute || rumpf.datum < tagMinus(heute, WACHBUCH_RUECKTAGE))
-    return nein(422, WB.TAG, "Eingetragen wird nur für heute oder gestern.");
+  const istNachtrag = rumpf.nachtragZu !== undefined && rumpf.nachtragZu !== null;
+  const nachtragTage = Number.isInteger(nachtragRuecktage) && nachtragRuecktage > WACHBUCH_RUECKTAGE ? nachtragRuecktage : WACHBUCH_RUECKTAGE;
+  const ruecktage = istNachtrag ? nachtragTage : WACHBUCH_RUECKTAGE;
+  if (typeof rumpf.datum !== "string" || rumpf.datum > heute || rumpf.datum < tagMinus(heute, ruecktage))
+    return nein(422, WB.TAG, nachtragTage > WACHBUCH_RUECKTAGE
+      ? `Neue Einträge nur für heute oder gestern; ein Nachtrag zu einem Eintrag bis ${nachtragTage} Tage zurück.`
+      : "Eingetragen wird nur für heute oder gestern.");
 
   const inhalt = { datum: rumpf.datum, uhrzeit: rumpf.uhrzeit, objektId: rumpf.objektId, art: rumpf.art, text: rumpf.text,
     ...(rumpf.nachtragZu === undefined || rumpf.nachtragZu === null ? {} : { nachtragZu: rumpf.nachtragZu }) };
