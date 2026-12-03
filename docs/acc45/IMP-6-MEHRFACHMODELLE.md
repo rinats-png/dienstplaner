@@ -309,6 +309,10 @@ entschieden sind:
    weiter mit den Modellen, bis er wieder online liest. Vor AN klären: gemerkte Antwort nicht als Quelle des Merkers nehmen
    (oder beim Abschalten den Speicher verwerfen). Gilt ebenso für `schichtfolgeServer` (Teilrollen, unten): `lies` übernimmt
    es wie den Merker auch aus der gemerkten Antwort — bewusst gleich behandelt, die Lösung gehört zu diesem Punkt.
+   **Erledigt (2026-12-03, Branch `w2/server`):** `lies` übernimmt beide Angaben nur noch aus einer echten Antwort
+   (`!ausSpeicher`); eine gemerkte Antwort ändert nichts, Kaltstart offline = aus. Ohne Serverdienst fehlt das Kennzeichen
+   beim Schreiben, der Server nimmt die Betriebsfolge als gesehenen Plan (`abweichungenTeilrollen`). Prüfung:
+   `pruefungen/imp6-offline-merker.test.js`.
 
 ## Teilrollen: vom Server gerechneter Dienst (Vorbedingung 1, Branch `acc45/imp6/teilrollen-serverdienst`, 2026-11-20)
 
