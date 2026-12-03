@@ -8,7 +8,7 @@ import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz, heute, MON } from "../../lib/datum.js";
 import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
-import { zelleSetzen } from "../../lib/entwurfsweg.js";
+import { einsatzZusagen, zelleSetzen } from "../../lib/entwurfsweg.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
 import { monatText } from "../../../server/lib/monatsabschluss.mjs";
 
@@ -437,7 +437,9 @@ export function aktionenPlan(k) {
           erstellt: jetzt(), antwort: "", ...a }, ...m.anfragen] }), "Antrag gestellt");
         melde("Antrag abgesendet."); },
       zieheAntragZurueck: (id) => mUpd((m) => ({ ...m, anfragen: m.anfragen.filter((a) => a.id !== id) }), "Antrag zurückgezogen"),
-      beantworteEinsatz: (id, ja) => mUpd((m) => {
+      /* Entscheidung 4: die Zusage (ja) eines markierten Angebots im aktivierten Betrieb über POST /api/einsatz-zusagen;
+         die Absage und alles andere wie bisher. */
+      beantworteEinsatz: (id, ja) => einsatzZusagen(k, ja ? id : null, () => mUpd((m) => {
         const a = m.anfragen.find((x) => x.id === id); if (!a) return m;
         let next = { ...m, anfragen: m.anfragen.map((x) => x.id === id ? { ...x, status: ja ? "genehmigt" : "abgelehnt" } : x) };
         if (ja) {
@@ -450,7 +452,7 @@ export function aktionenPlan(k) {
         }
         melde(ja ? "Zusage erfasst, du bist eingeteilt." : "Absage erfasst.");
         return next;
-      }, "Einsatzanfrage beantwortet"),
+      }, "Einsatzanfrage beantwortet")),
       entscheideAntrag: (id, ja, text) => mUpd((m) => {
         const a = m.anfragen.find((x) => x.id === id); if (!a) return m;
         const wer = `${sitz.person.vorname} ${sitz.person.nachname}`;

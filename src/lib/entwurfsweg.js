@@ -33,7 +33,7 @@
    ========================================================================== */
 import { ENTWURFSMODELL_AN, betriebMarkiert } from "../../server/lib/entwurfsmodell.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
-import { einheitAm, einheitDienst, schichtfolgeAm, schichtfolgeOffen, planDienst } from "../../server/lib/fachpruefung.mjs";
+import { einheitAm, schichtfolgeOffen, planDienst } from "../../server/lib/fachpruefung.mjs";
 import { bestaetigungVermerken, darfEinheit, personTag, vorlauf } from "./fachlogik.js";
 import { uid } from "./format.js";
 import { REGELSTAND } from "../regelwerk.js";
@@ -64,16 +64,15 @@ export const ENTWURF_ZELLEN_JE = 5000;
 export const SOFORT_ZELLEN_JE = 1000;
 
 /* L-17: Entfernt der bisherige Rumpf hier die Abweichung? Genau seine Regel, außer die Folge ist der Oberfläche
-   unbekannt: setzeAbweichung vergleicht mit dem Plan der Person (planDienst, Review W10 L-22), mehrfachDienst mit seinem
-   bisherigen Ausdruck (rohe Folge, ohne Gruppendienst nur für imSchichtdienst === false). */
-function wieFolge(m, p, d, wert, mehrfach) {
+   unbekannt: setzeAbweichung und mehrfachDienst vergleichen mit dem Plan der Person (planDienst, Review W10 L-22 und
+   Entscheidung des Koordinators). */
+function wieFolge(m, p, d, wert) {
   if (schichtfolgeOffen(p, d)) return false;
-  const eid = einheitAm(p, d);
-  const plan = mehrfach ? schichtfolgeAm(m, p, d, () => (eid && p.imSchichtdienst !== false ? einheitDienst(m, eid, d) : null)) : planDienst(m, p, d, eid);
+  const plan = planDienst(m, p, d, einheitAm(p, d));
   return (wert === "-" && !plan) || wert === plan;
 }
 /** Regel von mehrfachDienst (begleitung.js) für zellenSetzen. */
-export const FOLGE_MEHRFACH = Object.freeze({ folge: (m, p, d, wert) => wieFolge(m, p, d, wert, true) });
+export const FOLGE_MEHRFACH = Object.freeze({ folge: (m, p, d, wert) => wieFolge(m, p, d, wert) });
 const hatAbweichung = (m, key) => istObjekt(m.abweichungen) && typeof m.abweichungen[key] === "string";
 /* Zelle für die Anfrage: Entwurf `folge: true`, Sofortweg `wert: null`. */
 const fuerEntwurf = (z) => (z.folge ? { person: z.person, tag: z.tag, folge: true } : { person: z.person, tag: z.tag, wert: z.wert });
@@ -114,7 +113,7 @@ export function zelleSetzen(k, args, klassisch, an = ENTWURFSMODELL_AN) {
   if (!darfEinheit({ db: k.ref.current, mandant: m, person: k.sitz.person, rolle: "kunde" }, einheitAm(p, args.d))) return klassisch();
   if (!args.zurueck && typeof args.wert !== "string") return klassisch();
   /* M-9/L-17: Abweichung entfernen ausdrücklich, nie ein geratener Wert. */
-  const folge = args.zurueck === true || wieFolge(m, p, args.d, args.wert, false);
+  const folge = args.zurueck === true || wieFolge(m, p, args.d, args.wert);
   const einzel = { pid: args.pid, d: args.d, wert: folge ? null : args.wert, nach: folge ? planDienst(m, p, args.d) || "-" : args.wert };
   const zellen = [fuerEntwurf({ person: args.pid, tag: args.d, wert: args.wert, folge })];
   const weg = entwurfswegFuer(m, zellen, new Date(), an);
@@ -189,10 +188,44 @@ function rundeNachtragen(k, id, zellen) {
   }) }), null);
 }
 
+const ZUSAGE_TEXTE = {
+  "luecke-geschlossen": () => "Die Lücke ist inzwischen besetzt — danke für die Bereitschaft.",
+  "angebot-unbekannt": () => "Dieses Angebot gilt nicht mehr. Der aktuelle Stand ist geladen.",
+};
+
+/**
+ * Zusage auf ein Einsatzangebot der Planung (Entscheidung 4): Im aktivierten Betrieb geht die Zusage eines markierten
+ * Angebots (angebotVon/angebotAm, Review W10 H-3) über POST /api/einsatz-zusagen — kein PUT. Danach nachladen und eine
+ * Meldung; „planung-entscheidet“ ist ein Hinweis mit dem Text des Servers. keine-version → bisheriger Weg. Ohne Schalter,
+ * im nicht aktivierten Betrieb oder ohne Marke: `klassisch()`, synchron.
+ * @param {any} k @param {string} id Kennung des Angebots @param {() => any} klassisch @param {any} [an] Schalter
+ */
+export function einsatzZusagen(k, id, klassisch, an = ENTWURFSMODELL_AN) {
+  if (an !== true) return klassisch();
+  const m = betriebDer(k);
+  const a = m && Array.isArray(m.anfragen) ? m.anfragen.find((x) => istObjekt(x) && x.id === id) : null;
+  if (!m || !betriebMarkiert(m) || !a || a.typ !== "einsatz" || typeof a.angebotVon !== "string" || typeof a.angebotAm !== "string")
+    return klassisch();
+  return (async () => {
+    let r;
+    try { r = await SP.einsatzZusagen({ anfrage: id }); }
+    catch { await k.serverstandNachladen((s) => s); k.melde(UNKLAR); return; }
+    const d = r && istObjekt(r.daten) ? r.daten : {};
+    if (d.neuAnmelden === true) { k.melde(String(d.text || d.fehler || "Bitte neu anmelden.")); return; }
+    if (r.status === 409 && d.code === "keine-version") { klassisch(); return; }
+    await k.serverstandNachladen((s) => s);
+    if (r.status === 200 && d.ok === true) { k.melde("Zusage erfasst, du bist eingeteilt."); return; }
+    /* planung-entscheidet: der Hinweistext des Servers (grundText nimmt d.text). */
+    const t = ZUSAGE_TEXTE[d.code];
+    k.melde(t ? t() : grundText(d));
+  })();
+}
+
 /**
  * Übernahme einer Selbstplanungsrunde: `klassisch(umleiten)` ist der bisherige Rumpf; `umleiten(pid, tag, wert)` sagt, ob
- * ein übernommener Eintrag umgeleitet (nicht in `abweichungen` geschrieben) wird, und merkt ihn vor. Ohne Schalter oder
- * im nicht aktivierten Betrieb `klassisch(null)`, synchron.
+ * ein übernommener Eintrag umgeleitet (nicht in `abweichungen` geschrieben) wird — false, "entwurf" oder "sofort" — und
+ * merkt ihn vor. Die Bestätigungen der Sofortweg-Zellen gehen nur mit dem Sofortweg (eine je Befund und Zelle). Ohne
+ * Schalter oder im nicht aktivierten Betrieb `klassisch(null)`, synchron.
  * @param {any} k @param {string} id Runde
  * @param {(umleiten: ((pid: string, tag: string, wert: string) => boolean) | null) => any} klassisch
  * @param {any} [best] Auswahl und Bestätigung aus dem Warndialog (L-23: gehen mit dem Sofortweg)
@@ -212,7 +245,8 @@ export function rundeUmleiten(k, id, klassisch, best = null, an = ENTWURFSMODELL
   klassisch((pid, tag, wert) => {
     if (typeof tag !== "string" || !umzuleiten(m, tag, heute)) return false;
     vorgemerkt.set(`${pid}|${tag}`, { person: pid, tag, wert });
-    return true;
+    /* Entscheidung 3 (Koordinator): der Weg, damit der Rumpf die Bestätigungen des Sofortwegs nicht auch im PUT vermerkt. */
+    return tag > heute ? "entwurf" : "sofort";
   });
   if (!kandidaten) return;
   return (async () => {

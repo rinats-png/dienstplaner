@@ -598,6 +598,12 @@ export async function planSofortSenden(rumpf) {
  * P18-9b-2: Entwurfszellen schreiben (POST /api/plan-entwurf, P18-7) — Rumpf { ym, basisVersion, marke, zellen }.
  * @param {any} rumpf @returns {Promise<{ status: number, daten: any }>}
  */
+/** POST /api/einsatz-zusagen (Entscheidung 4, dunkel): Zusage auf ein Einsatzangebot der Planung. */
+export async function einsatzZusagen(rumpf) {
+  const { status, daten } = await ruf("einsatz-zusagen", { method: "POST", body: JSON.stringify(rumpf) });
+  return { status, daten: daten || {} };
+}
+
 export async function planEntwurfSenden(rumpf) {
   const { status, daten } = await ruf("plan-entwurf", { method: "POST", body: JSON.stringify(rumpf) });
   return { status, daten: daten || {} };

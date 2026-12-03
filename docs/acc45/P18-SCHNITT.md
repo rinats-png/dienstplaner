@@ -456,6 +456,19 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
       Befunde; die Oberfläche zeigt das als Hinweis, nicht als Fehler (Client folgt).
     - Differenztest antrag-kapern-orakel: Referenzkopie um die bewusste H-3-Regel ergänzt. Offen bei W8:
       routen-inventar (neuer Weg), RECHTEMATRIX-Wortlaut. 15 Mutationen rot.
+  - **Entscheidungen des Koordinators (2026-12-03):** Ohne festgelegten Bedarf bleibt die Zusage erlaubt (das markierte
+    Angebot ist die Entscheidung der Planung). mehrfachDienst vergleicht ebenfalls mit `planDienst` (bisheriger Rumpf und
+    „wie Folge“ im Entwurfsweg; Positivliste `einheitDienst(` ohne begleitung.js und entwurfsweg.js). Bestätigungen einer
+    Runde: eine je Befund und Zelle — `umleiten` sagt den Weg („entwurf“/„sofort“), und der Rumpf vermerkt die Bestätigungen
+    der Sofortweg-Zellen nicht auch im PUT (Schlüssel Person|Tag|Regel eindeutig, Test p18-9b4).
+  - **Oberfläche (dunkel):** `beantworteEinsatz` (plan.js) sagt ein markiertes Angebot im aktivierten Betrieb über
+    `entwurfsweg.js einsatzZusagen` → `speicher.js einsatzZusagen` (POST /api/einsatz-zusagen) zu, kein PUT; danach
+    nachladen und Meldung. `planung-entscheidet` erscheint als Hinweis mit dem Text des Servers; luecke-geschlossen und
+    angebot-unbekannt mit eigenem Text; keine-version → bisheriger Weg; Netzfehler → „Ausgang unklar“. Absage, Angebot
+    ohne Marke, nicht aktivierter Betrieb und ohne Schalter: der bisherige Weg, synchron (Test p18-9a). Offen: Die Absage
+    einer beschäftigten Person über den PUT bleibt wirkungslos (Status „abgelehnt“ setzen Beschäftigte nicht; seit H-3
+    bleibt ein Angebot unverändert) — eine Absage über den Server wäre ein eigener kleiner Weg.
+    Tests `pruefungen/entwuerfe-p18-11c-zusage-client.test.js`; zwölf Mutationen rot.
 
 ### P18-10 Oberfläche (T8) — 4–7 PT, in drei Lieferungen
 

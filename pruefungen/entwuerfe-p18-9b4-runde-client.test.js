@@ -103,6 +103,13 @@ describe("P18-9b-4 rundeUebernehmen", () => {
     expect(rumpf.bestaetigungen).toHaveLength(1);
     expect(rumpf.bestaetigungen[0]).toMatchObject({ personId: "a2", datum: "2099-05-10", dienstId: "S", aktion: "selbstplanung", grundArt: "betrieb" });
     expect(SPM.planEntwurfSenden.mock.calls[0][0].bestaetigungen).toBeUndefined();
+    /* Koordinator (Entscheidung 3): eine Bestätigung je Befund und Zelle — die Zelle des Sofortwegs steht nicht auch im
+       PUT der Runde (Schlüssel Person|Tag|Regel). */
+    const imPut = mand(k).bestaetigungen;
+    const schluessel = (e) => e.befunde.map((b) => `${e.personId}|${e.datum}|${b.regel}`);
+    const alle = [...imPut.flatMap(schluessel), ...rumpf.bestaetigungen.flatMap(schluessel)];
+    expect(new Set(alle).size).toBe(alle.length);
+    expect(imPut.map((e) => e.personId)).toEqual(["a0"]);
   });
   it("W10 M-11: Updater aufgeschoben (wie React) — trotzdem gesendet", async () => {
     const k = kontext(betrieb());
@@ -169,7 +176,7 @@ describe("P18-9b-4 Quelltext", () => {
   it("planung.js: rundeUebernehmen geht über rundeUmleiten, der Rumpf leitet nur übernommene Einträge um", () => {
     const s = readFileSync(path.join(WURZEL, "src/app/aktionen/planung.js"), "utf8");
     expect(s).toContain("rundeUebernehmen: (id, best) => rundeUmleiten(k, id, (umleiten) => mUpd((m0) => {");
-    const i = s.indexOf("if (umleiten && umleiten(e.personId, e.datum, e.dienstId)) { uebernommen++; return; }");
+    const i = s.indexOf("const weg = umleiten ? umleiten(e.personId, e.datum, e.dienstId) : false;");
     expect(i).toBeGreaterThan(s.indexOf("if (!nehmen)"));
     expect(i).toBeGreaterThan(s.indexOf("abwesenheitTagAufheben(m, e.personId, e.datum)"));
     expect(i).toBeLessThan(s.indexOf("neu[`${e.personId}|${e.datum}`] = e.dienstId;"));

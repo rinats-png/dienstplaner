@@ -356,6 +356,15 @@ describe("P18-9a dunkel: bei ENTWURFSMODELL_AN = false unverändert", () => {
     const unberuehrt = { get ref() { throw new Error("gelesen"); }, get sitz() { throw new Error("gelesen"); } };
     expect(zellenSetzen(unberuehrt, [{ person: "a1", tag: "2099-05-13", wert: "S" }], (nur) => (nur === null ? "klassisch" : "falsch"))).toBe("klassisch");
   });
+  it("Entscheidung 4: beantworteEinsatz (Zusage, markiertes Angebot) schreibt synchron über mUpd wie bisher, nichts gesendet", async () => {
+    const { aktionenPlan } = await import("../src/app/aktionen/plan.js");
+    const k = kontext(betrieb({ extra: { anfragen: [{ id: "r1", personId: "a1", typ: "einsatz", status: "offen", von: "2099-05-16", bis: "2099-05-16",
+      dienstId: "F", angebotVon: "p1", angebotAm: "2099-05-01T08:00:00.000Z" }] } }));
+    expect(aktionenPlan(k).beantworteEinsatz("r1", true)).toBeUndefined();
+    expect(k.mUpd).toHaveBeenCalledTimes(1);
+    expect(mand(k).anfragen[0].status).toBe("genehmigt");
+    expect(mand(k).abweichungen["a1|2099-05-16"]).toBe("F");
+  });
   it("9b-4: rundeUebernehmen schreibt synchron über mUpd wie bisher", async () => {
     const { aktionenPlanung } = await import("../src/app/aktionen/planung.js");
     const k = kontext(betrieb({ extra: { selbstplanung: [{ id: "r1", status: "geschlossen", eintraege: [{ personId: "a1", datum: "2099-05-16", dienstId: "F" }] }] } }));
