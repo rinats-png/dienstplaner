@@ -98,25 +98,26 @@ describe("Zähler (4, 5)", () => {
   it("4 Buchung nicht dauerhaft → die Rückbuchung wird NICHT geschrieben (kein negativer Drift)", async () => {
     const s = mkStore(); const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: sperre });
     let n = 0;
-    const L = new Limits({ betriebKontingentIE: 100, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000, jetzt: () => 1762400000000, parallelJeBetrieb: 10,
+    const L = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, jetzt: () => 1762400000000, parallelJeBetrieb: 10,
       senke: (e) => { if (++n === 1) throw new Error("Platte kurz weg"); return z.senke(e); } });
-    const r = L.reservieren({ betrieb: "b", person: "p", rolle: "planer", klasse: "B", tokens: 0, fingerprint: "x" });
+    const r = L.reservieren({ betrieb: "b", person: "p", rolle: "planer", klasse: "B", tokens: 0, fingerprint: "x", credits: 1 });
     L.abschliessen(r.beleg, { verbraucht: false });
     expect(await L.dauerhaft(r.beleg)).toBe(false);               // die Buchung ging verloren …
     expect([...s.m.keys()].filter((k) => k.includes(":ev:")).length).toBe(0);   // … und die Rückbuchung wurde gar nicht erst gesendet
-    const r2 = L.reservieren({ betrieb: "b", person: "p", rolle: "planer", klasse: "B", tokens: 30000, fingerprint: "y" });
+    const r2 = L.reservieren({ betrieb: "b", person: "p", rolle: "planer", klasse: "B", tokens: 30000, fingerprint: "y", credits: 3 });   // Nachtrag Stufe 1: Credits im Aufruf
     await L.dauerhaft(r2.beleg);
-    expect((await z.laden()).betriebe[Object.keys((await z.laden()).betriebe)[0]].ieMonat).toBe(3);   // nur die echte Buchung zählt
+    expect((await z.laden()).betriebe[Object.keys((await z.laden()).betriebe)[0]].creditsMonat).toBe(3);   // nur die echte Buchung zählt
   });
   it("4 Buchung dauerhaft, Rückbuchung folgt → beides wird geschrieben und gleicht sich aus", async () => {
     const s = mkStore(); const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: sperre });
-    const L = new Limits({ betriebKontingentIE: 100, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000, jetzt: () => 1762400000000, senke: z.senke });
-    const r = L.reservieren({ betrieb: "b", person: "p", rolle: "planer", klasse: "B", tokens: 0, fingerprint: "x" });
+    const L = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, jetzt: () => 1762400000000, senke: z.senke });
+    const r = L.reservieren({ betrieb: "b", person: "p", rolle: "planer", klasse: "B", tokens: 0, fingerprint: "x", credits: 1 });
     L.abschliessen(r.beleg, { verbraucht: false });
     expect(await L.dauerhaft(r.beleg)).toBe(true);
     expect([...s.m.keys()].filter((k) => k.includes(":ev:")).length).toBe(2);
-    expect(Object.values((await z.laden()).betriebe)[0].ieMonat).toBe(0);
+    expect(Object.values((await z.laden()).betriebe)[0].creditsMonat).toBe(0);
   });
+  /* Nachtrag Stufe 1: `ok` ist ein Rollup v1 (IE); er wird lesbar überführt (1 IE = 1 Credit) und muss streng gültig sein. */
   it("5 ein strenger Rollup: jede Abweichung wirft und lässt Rollup und Ereignisse unangetastet", async () => {
     const ok = { v: 1, betriebe: { [B]: { monat: "2026-11", tag: "2026-11-06", ieMonat: 1, ieTag: 1 } }, gesamt: { tag: "2026-11-06", ie: 1 }, gefaltet: [] };
     const schlecht = [
@@ -130,7 +131,7 @@ describe("Zähler (4, 5)", () => {
     for (const roll of schlecht) {
       const s = mkStore(); const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: sperre });
       if (roll !== null) s.m.set(ROLLUP_SCHLUESSEL, roll);
-      await z.senke({ t: 2, b: B, tag: "2026-11-06", monat: "2026-11", ie: 999, n: 1 });
+      await z.senke({ t: 2, b: B, tag: "2026-11-06", monat: "2026-11", cr: 999, k: 0, n: 1 });
       if (roll === null) { await expect(z.laden(), "null = fehlend, beginnt leer").resolves.toBeTruthy(); continue; }
       await expect(z.laden(), JSON.stringify(roll).slice(0, 80)).rejects.toThrow();
       expect(s.m.get(ROLLUP_SCHLUESSEL)).toEqual(roll);
@@ -138,15 +139,15 @@ describe("Zähler (4, 5)", () => {
     }
     const s = mkStore(); const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: sperre });
     s.m.set(ROLLUP_SCHLUESSEL, ok);
-    await z.senke({ t: 2, b: B, tag: "2026-11-06", monat: "2026-11", ie: 5, n: 1 });
-    expect((await z.laden()).betriebe[B].ieMonat).toBe(6);
+    await z.senke({ t: 2, b: B, tag: "2026-11-06", monat: "2026-11", cr: 5, k: 0, n: 1 });
+    expect((await z.laden()).betriebe[B].creditsMonat).toBe(6);
   });
 });
 
 describe("Notschalter-Takt (7)", () => {
   function bauen(betriebAktiv, zeiten = {}) {
     const anbieter = erzeugeAttrappe({ modus: "zeitueberschreitung" });
-    const limits = new Limits({ betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000, parallelJeBetrieb: 5 });
+    const limits = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, parallelJeBetrieb: 5 });
     const gw = erzeugeGateway({ anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits, audit: erzeugeAudit({ senke: () => {} }),
       schalter: { prozess: () => "an", laufzeit: () => "an" }, betriebAktiv, funktionenFreigegeben: ["F2"], faktenquelle: vollQuelle,
       zeiten: { stufeMs: 10_000, deadlineMs: 30_000, maxWiederholungen: 0, minRestMs: 0, schalterTaktMs: 15, schalterFristMs: 60, ...zeiten }, schlafen: () => Promise.resolve() });

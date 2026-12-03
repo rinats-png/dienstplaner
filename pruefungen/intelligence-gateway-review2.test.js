@@ -33,22 +33,22 @@ function mkStore() {
     async list({ prefix = "" } = {}) { return { blobs: [...m.keys()].filter((k) => k.startsWith(prefix)).sort().map((key) => ({ key })), directories: [] }; } };
 }
 const sperre = async (_r, f) => f();
-const ev = (o = {}) => ({ t: 1, b: B, tag: "2026-11-06", monat: "2026-11", ie: 50, ...o });
+const ev = (o = {}) => ({ t: 1, b: B, tag: "2026-11-06", monat: "2026-11", cr: 50, k: 0, ...o });   // Nachtrag Stufe 1: Credits (cr) und Kosten (k) statt IE
 
 describe("Befund 1/2: Zähler-Persistenz ist fail closed", () => {
   it("Lesefehler am Rollup: wirft, schreibt nichts, löscht nichts — Zähler werden nicht auf 0 gesetzt", async () => {
     const s = mkStore(); const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: sperre });
     await z.senke(ev());
-    expect((await z.zusammenfassen()).betriebe[B].ieMonat).toBe(50);
+    expect((await z.zusammenfassen()).betriebe[B].crMonat).toBe(50);
     const vorher = JSON.stringify(s.m.get(ROLLUP_SCHLUESSEL));
-    await z.senke(ev({ t: 2, ie: 5 }));
+    await z.senke(ev({ t: 2, cr: 5 }));
     s.setFail(ROLLUP_SCHLUESSEL);
     await expect(z.zusammenfassen()).rejects.toThrow();
     await expect(z.laden()).rejects.toThrow();
     s.setFail(null);
     expect(JSON.stringify(s.m.get(ROLLUP_SCHLUESSEL))).toBe(vorher);
     expect([...s.m.keys()].filter((k) => k.includes(":ev:")).length).toBe(1);        // das Ereignis ist nicht gelöscht
-    expect((await z.zusammenfassen()).betriebe[B].ieMonat).toBe(55);                  // danach stimmt alles
+    expect((await z.zusammenfassen()).betriebe[B].crMonat).toBe(55);                  // danach stimmt alles
   });
   it("beschädigter oder fremder Rollup: wirft und bleibt unangetastet (statt leer überschrieben zu werden)", async () => {
     for (const schlecht of [{ v: 9, betriebe: 5 }, "kaputt", { v: 1, betriebe: {}, gefaltet: "x", gesamt: {} }, { v: 1, betriebe: { [B]: { monat: 1 } }, gefaltet: [], gesamt: { tag: "x", ie: 0 } }, 42]) {
@@ -62,63 +62,64 @@ describe("Befund 1/2: Zähler-Persistenz ist fail closed", () => {
   });
   it("kein Rollup vorhanden (erster Start): beginnt leer — das ist der einzige Fall", async () => {
     const s = mkStore(); const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: sperre });
-    await z.senke(ev({ ie: 3 }));
-    expect((await z.zusammenfassen()).betriebe[B].ieMonat).toBe(3);
+    await z.senke(ev({ cr: 3 }));
+    expect((await z.zusammenfassen()).betriebe[B].crMonat).toBe(3);
   });
   it("E/A-Fehler beim Lesen eines Ereignisses: Abbruch, das Ereignis bleibt liegen und zählt später", async () => {
     const s = mkStore(); const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: sperre });
-    await z.senke(ev({ ie: 7 }));
+    await z.senke(ev({ cr: 7 }));
     s.setFail("ki:zaehler:ev:");
     await expect(z.zusammenfassen()).rejects.toThrow();
     s.setFail(null);
     expect([...s.m.keys()].filter((k) => k.includes(":ev:")).length).toBe(1);
     expect(s.m.has(ROLLUP_SCHLUESSEL)).toBe(false);
-    expect((await z.zusammenfassen()).betriebe[B].ieMonat).toBe(7);
+    expect((await z.zusammenfassen()).betriebe[B].crMonat).toBe(7);
   });
   it("nur wirklich ungültiger (gelesener) Inhalt wird gelöscht; ein verschwundener Schlüssel wird übersprungen", async () => {
     const s = mkStore(); const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: sperre });
-    await z.senke(ev({ ie: 2 }));
+    await z.senke(ev({ cr: 2 }));
     s.m.set("ki:zaehler:ev:2026-11-06:0000000000009-000000-bad", { v: 1, kaputt: true });
     const orig = s.list.bind(s);
     s.list = async (o) => { const r = await orig(o); r.blobs.push({ key: "ki:zaehler:ev:2026-11-06:0000000000010-000000-weg" }); return r; };
-    expect((await z.zusammenfassen()).betriebe[B].ieMonat).toBe(2);
+    expect((await z.zusammenfassen()).betriebe[B].crMonat).toBe(2);
     expect(s.m.has("ki:zaehler:ev:2026-11-06:0000000000009-000000-bad")).toBe(false);
   });
 });
 
 describe("Befund 3: Buchung und Rückbuchung zur selben Zeit", () => {
-  it("200 Läufe: nach Buchung + Rückbuchung (gleiches t) bleibt der Rollup bei 0, nie bei den gebuchten IE", async () => {
+  it("200 Läufe: nach Buchung + Rückbuchung (gleiches t) bleibt der Rollup bei 0, nie bei den gebuchten Credits", async () => {
     let aufgeblaeht = 0;
     for (let i = 0; i < 200; i++) {
       const s = mkStore(); const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: sperre });
-      const L = new Limits({ betriebKontingentIE: 100, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000, jetzt: () => 1762400000000, senke: z.senke });
-      const r = L.reservieren({ betrieb: "raum|0", person: "p", rolle: "planer", klasse: "B", tokens: 0, fingerprint: "x" });
+      const L = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, jetzt: () => 1762400000000, senke: z.senke });
+      const r = L.reservieren({ betrieb: "raum|0", person: "p", rolle: "planer", klasse: "B", tokens: 0, fingerprint: "x", credits: 1 });
       L.abschliessen(r.beleg, { verbraucht: false });
       await L.dauerhaft(r.beleg);
       const roll = await z.zusammenfassen();
-      if (Object.values(roll.betriebe)[0].ieMonat !== 0) aufgeblaeht++;
-      expect((await z.laden()).gesamt.ie).toBe(0);
+      if (Object.values(roll.betriebe)[0].crMonat !== 0) aufgeblaeht++;
+      expect((await z.laden()).gesamt.credits).toBe(0);
     }
     expect(aufgeblaeht).toBe(0);
   });
   it("Ereignisse eines Belegs tragen eine laufende Folgenummer im Schlüssel (Buchung vor Rückbuchung)", async () => {
     const s = mkStore(); const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: sperre });
-    const L = new Limits({ betriebKontingentIE: 100, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000, jetzt: () => 1762400000000, senke: z.senke });
-    const r = L.reservieren({ betrieb: "b", person: "p", rolle: "planer", klasse: "B", tokens: 0, fingerprint: "x" });
-    L.erweitern(r.beleg, 30000); L.abschliessen(r.beleg, { verbraucht: false });
+    const L = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, jetzt: () => 1762400000000, senke: z.senke });
+    const r = L.reservieren({ betrieb: "b", person: "p", rolle: "planer", klasse: "B", tokens: 0, fingerprint: "x", credits: 1 });
+    /* Nachtrag Stufe 1: der Aufpreis entsteht durch anheben (Stufe), nicht mehr durch erweitern (Größe). */
+    L.anheben(r.beleg, { credits: 3 }); L.abschliessen(r.beleg, { verbraucht: false });
     await L.dauerhaft(r.beleg);
     const keys = [...s.m.keys()].sort();
     expect(keys.map((k) => k.split(":").pop().split("-")[1])).toEqual(["000001", "000002", "000003"]);
-    expect(keys.map((k) => s.m.get(k).ie)).toEqual([1, 2, -3]);
+    expect(keys.map((k) => s.m.get(k).cr)).toEqual([1, 2, -3]);
   });
   it("eine Rückbuchung vor ihrer Buchung (langsamer Schreibvorgang) wird nicht gekappt, sondern später ausgeglichen", async () => {
     const s = mkStore(); const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: sperre });
-    await z.senke(ev({ ie: -3, n: 2 }));
-    expect((await z.laden()).betriebe[B].ieMonat).toBe(0);      // gekappt erst beim Laden
-    await z.senke(ev({ ie: 3, n: 1 }));
-    expect((await z.laden()).betriebe[B].ieMonat).toBe(0);
-    await z.senke(ev({ ie: 4, n: 1, t: 2 }));
-    expect((await z.laden()).betriebe[B].ieMonat).toBe(4);
+    await z.senke(ev({ cr: -3, n: 2 }));
+    expect((await z.laden()).betriebe[B].creditsMonat).toBe(0);      // gekappt erst beim Laden
+    await z.senke(ev({ cr: 3, n: 1 }));
+    expect((await z.laden()).betriebe[B].creditsMonat).toBe(0);
+    await z.senke(ev({ cr: 4, n: 1, t: 2 }));
+    expect((await z.laden()).betriebe[B].creditsMonat).toBe(4);
   });
 });
 
@@ -156,7 +157,7 @@ describe("Gateway-Befunde", () => {
     const store = o.store || mkStore(); const uhr = { t: T0 };
     const sp = o.speicher || erzeugeErgebnisSpeicher({ schluesselbund: schluesselbundTest(), store, jetzt: () => uhr.t, modus: o.modus });
     const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.attrappe || "ok", skript: o.skript });
-    const limits = o.limits || new Limits({ jetzt: () => uhr.t, betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000, parallelJeBetrieb: 5, ...(o.limitKonfig || {}) });
+    const limits = o.limits || new Limits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, parallelJeBetrieb: 5, ...(o.limitKonfig || {}) });
     let schalter = o.schalter || { prozess: () => "an", laufzeit: () => "an" };
     const gw = erzeugeGateway({ anbieter, ladeBestand: () => (o.bestand ? o.bestand() : bestand()), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,
       audit: erzeugeAudit({ senke: () => {} }), schalter, betriebAktiv: o.betriebAktiv || (() => true), funktionenFreigegeben: ["F1", "F2", "F5"], faktenquelle: vollQuelle, namenspolitik: NAMENSPOLITIK_TEST,   // WP-I13 G18
@@ -202,10 +203,11 @@ describe("Gateway-Befunde", () => {
     expect(jetzt.length).toBe(2);                                    // nur die neuen
   });
 
-  it("9 hängender Zählerspeicher: nach der Frist gilt „nicht dauerhaft“ — Nicht-A läuft nicht, A läuft", async () => {
+  /* Nachtrag Stufe 1 (B4 streng, Koordination 03.12.): ohne dauerhafte Buchung läuft auch Klasse A nicht mehr. */
+  it("9 hängender Zählerspeicher: nach der Frist gilt „nicht dauerhaft“ — weder Nicht-A noch A läuft", async () => {
     const haengt = () => new Promise(() => {});
-    const limits = new Limits({ betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000, senke: haengt, parallelJeBetrieb: 5 });
-    const r = limits.reservieren({ betrieb: "b", person: "p", rolle: "planer", klasse: "B", tokens: 0, fingerprint: "x" });
+    const limits = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, senke: haengt, parallelJeBetrieb: 5 });
+    const r = limits.reservieren({ betrieb: "b", person: "p", rolle: "planer", klasse: "B", tokens: 0, fingerprint: "x", credits: 1 });
     /* Vorgetäuschte Uhr statt Wandzeit (QS-2; frühere Grenze „< 400 ms“ war auf einem gestörten Runner nicht reproduzierbar):
        Die Frist von 40 ms Uhrzeit gilt genau, und danach ist die Antwort „nicht dauerhaft“, ohne auf den hängenden Speicher zu warten. */
     vi.useFakeTimers();
@@ -218,7 +220,7 @@ describe("Gateway-Befunde", () => {
       expect(antwort).toBe(false);
       await dauer;
     } finally { vi.useRealTimers(); }
-    const t = bauen({ limits: new Limits({ betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000, senke: haengt, parallelJeBetrieb: 5 }), zeiten: { zaehlerMs: 30 } });
+    const t = bauen({ limits: new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, senke: haengt, parallelJeBetrieb: 5 }), zeiten: { zaehlerMs: 30 } });
     /* Vorgetäuschte Uhr statt Wandzeit (QS-2, Mittelpaket; frühere Grenze „< 1500 ms“ bei einer Frist von 30 ms):
        Die Zählerfrist (30 ms Uhrzeit) wird nicht verkürzt, und danach kommt KI_LIMIT, ohne auf den hängenden Speicher zu warten. */
     vi.useFakeTimers();
@@ -232,7 +234,8 @@ describe("Gateway-Befunde", () => {
       await lauf;
     } finally { vi.useRealTimers(); }
     expect(t.anbieter.aufrufe.length).toBe(0);
-    expect((await t.gw.ausfuehren(S.leitung, anf())).status).toBe("fertig");
+    expect(await code(t.gw.ausfuehren(S.leitung, anf()))).toBe("KI_LIMIT");
+    expect(t.anbieter.aufrufe.length).toBe(0);
   });
 
   it("10 Der Notschalter bricht einen laufenden Anbieteraufruf ab (zyklische Prüfung, AbortSignal)", async () => {

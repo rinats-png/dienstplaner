@@ -34,7 +34,7 @@ function bauen(o = {}) {
   const ereignisse = [];
   const uhr = { t: Date.UTC(2026, 10, 15, 10, 0, 0) };
   const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-  const limits = o.limits || new Limits({ jetzt: () => uhr.t, betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000, ...(o.limitKonfig || {}) });
+  const limits = o.limits || new Limits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, ...(o.limitKonfig || {}) });
   const audit = o.audit || erzeugeAudit({ senke: (e) => ereignisse.push(e), jetzt: () => uhr.t });
   const gw = erzeugeGateway({
     anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits, audit,
@@ -93,12 +93,12 @@ describe("Befund 2: Notschalter und Pause gelten auch während des Vorgangs", ()
   it("Schalter fällt, bevor der Vorgang die Bestandsdaten fertig geladen hat → kein Anbieteraufruf", async () => {
     let modus = "an";
     const anbieter = erzeugeAttrappe();
-    const limits = new Limits({ betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000 });
+    const limits = new Limits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
     const gw = erzeugeGateway({ anbieter, ladeBestand: async () => { modus = "aus"; return bestand(); }, schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,
       audit: erzeugeAudit({ senke: () => {} }), schalter: { prozess: () => modus, laufzeit: () => "an" }, betriebAktiv: () => true, funktionenFreigegeben: ["F2"] });
     expect(await code(gw.ausfuehren(S.leitung, anfrage()))).toBe("KI_AUS");
     expect(anbieter.aufrufe.length).toBe(0);
-    expect(limits.stand("raum-a|0").ieMonat).toBe(0);     // nie ein Anbieteraufruf → Einheiten zurück
+    expect(limits.stand("raum-a|0").credits.verbraucht).toBe(0);     // nie ein Anbieteraufruf → Einheiten zurück
   });
 });
 
@@ -157,19 +157,19 @@ describe("Befund 7: Kosten nach dem ersten tatsächlichen Anbieteraufruf", () =>
     for (const modus of ["zeitueberschreitung", "fehler"]) {
       const t = bauen({ modus, zeiten: { stufeMs: 30, deadlineMs: 1500 } });
       await t.gw.ausfuehren(S.leitung, anfrage());
-      expect(t.limits.stand("raum-a|0").ieMonat, modus).toBe(1);
-      expect(t.limits.gesamtStand().ieTag, modus).toBe(1);
+      expect(t.limits.stand("raum-a|0").credits.verbraucht, modus).toBe(1);
+      expect(t.limits.gesamtStand().creditsTag, modus).toBe(1);   // Nachtrag Stufe 1: Credits statt IE
     }
   });
   it("das absolute Tagesdach ist durch wiederholte Zeitüberschreitungen erreichbar (kein Zurückbuchen)", async () => {
-    const t = bauen({ modus: "zeitueberschreitung", zeiten: { stufeMs: 20, deadlineMs: 1000 }, limitKonfig: { gesamtTagesIE: 2, gesamtHartTagesIE: 2 } });
+    const t = bauen({ modus: "zeitueberschreitung", zeiten: { stufeMs: 20, deadlineMs: 1000 }, limitKonfig: { gesamtTagesCredits: 2, gesamtHartTagesCredits: 2 } });
     for (let i = 1; i <= 2; i++) expect((await t.gw.ausfuehren(S.leitung, anfrage("F2", tag(i)))).status).toBe("rueckfall");
     expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F2", tag(3))))).toBe("KI_KONTINGENT");
   });
   it("kam es nie zu einem Aufruf (Abbruch vorher), gehen die Einheiten zurück", async () => {
     const t = bauen({ betriebAktiv: (() => { let n = 0; return () => ++n < 2; })() });
     expect(await code(t.gw.ausfuehren(S.leitung, anfrage()))).toBe("KI_PAUSIERT");
-    expect(t.limits.stand("raum-a|0").ieMonat).toBe(0);
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
   });
 });
 
@@ -230,7 +230,7 @@ describe("Befund 9: Pflicht-Startprotokoll mit Pflichtfeldern", () => {
     const t = bauen({ zufallId: () => "x" });
     expect(await code(t.gw.ausfuehren(S.leitung, anfrage()))).toBe("KI_AUDIT");
     expect(t.anbieter.aufrufe.length).toBe(0);
-    expect(t.limits.stand("raum-a|0")).toMatchObject({ laufend: 0, ieMonat: 0 });
+    expect(t.limits.stand("raum-a|0")).toMatchObject({ laufend: 0, credits: { verbraucht: 0 } });
   });
 });
 
@@ -254,7 +254,7 @@ describe("Befund 11: kein Belegleck, wenn zufallId() wirft", () => {
   it("zufallId vor der Reservierung — nichts reserviert, nichts hängt", async () => {
     const t = bauen({ zufallId: () => { throw new Error("kaputt"); } });
     for (let i = 0; i < 5; i++) await t.gw.ausfuehren(S.leitung, anfrage("F2", tag(i + 1))).catch(() => {});
-    expect(t.limits.stand("raum-a|0")).toEqual({ ieMonat: 0, ieTag: 0, laufend: 0, anteilMonat: 0 });
+    expect(t.limits.stand("raum-a|0")).toMatchObject({ credits: { verbraucht: 0 }, creditsTag: 0, laufend: 0 });
     expect(t.anbieter.aufrufe.length).toBe(0);
   });
 });

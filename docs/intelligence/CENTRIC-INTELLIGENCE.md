@@ -668,6 +668,23 @@ Die Grenzen sind **Sicherheitsnetze**, keine Sparziele. Sie liegen weit über de
 
 ### 7.4 Ebene 3 – je Betrieb (Kontingent)
 
+> **Nachtrag Stufe 1 (Betreiberentscheidung 03.12.2026, I-2/I-3; Koordination „B4 streng“) — ersetzt die IE-Regeln dieses Abschnitts.**
+> Umgesetzt in `server/lib/intelligence/gateway/credits.mjs` und `limits.mjs`, geprüft in `pruefungen/intelligence-credits.test.js`.
+> - **Credits statt IE.** Tarife: Intelligence 19 € / 1.000 Credits / 8 € API-Budget, Plus 39 € / 2.500 / 20 €, Max 89 € / 5.000 / 35 €.
+>   Credits je Art: lokal 0, einfach 1 (Stufe 1), erweitert 8 (Stufe 2), Tiefenanalyse 40 (Stufe 3). Gezählt wird die höchste versuchte Stufe, einmal je Aktion.
+> - **Hartes €-Budget je Betrieb** zusätzlich zu den Credits (Mikroeuro; reserviert wird der Höchstbetrag, abgerechnet der tatsächliche).
+> - **Monatlich neu, kein Übertrag, keine Überziehung.** Die frühere Kulanzreserve (100–110 %) und die Ausnahme für Klasse A (bis 150 %)
+>   entfallen: **jedes Geschäftslimit sperrt jede Klasse**, frei bleiben nur lokale Funktionen (0 Credits, 0 €). Fällt die dauerhafte
+>   Zählung aus, wird ebenfalls jede Klasse abgelehnt (vor dem Anbieteraufruf).
+> - **Warnstufen 70 / 90 / 100 %** (Credits und Budget getrennt), je Stufe einmal im Monat; keine 110-%-Stufe mehr.
+> - **Vorabanzeige** (`gateway.vorab`): Credits der Aktion, Rest davor und danach, Warnstufe danach; ab 8 Credits ist eine ausdrückliche
+>   Bestätigung nötig (`creditsFreigabe` in der Anfrage, sonst `KI_BESTAETIGUNG`). Eskaliert wird nur bis zur freigegebenen Credit-Zahl.
+> - **Zusatzpaket** 500 Credits / 15 € (Budgeterhöhung +4 €, noch unbestätigt): nur vorbereitet, **nicht buchbar**; eine Buchung gibt es nur mit ausdrücklicher
+>   Zustimmung des Kunden, nie automatisch.
+> - **Überführung der Altzähler:** 1 IE = 1 Credit, Kosten 0 €; Rollup und Ereignisse v1 werden lesbar übernommen, keine zweite Währung.
+>
+> Die folgenden IE-Werte und die Kulanzregeln sind damit historisch.
+
 Grundlage sind die Werte der Spezifikation (D-08, D-10, D-27). Sie bleiben Hypothesen bis zum Markttest.
 
 **Intelligence-Einheiten (IE):**
