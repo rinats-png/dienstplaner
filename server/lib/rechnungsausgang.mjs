@@ -208,6 +208,12 @@ function paketFehler(r, feld, mandant, o) {
     const stichtag = `${r.monat}-01`;
     if (pilotImZeitraum(mandant, stichtag)) return fehler(RECHNUNG_CODE.PAKET, "Im Pilotzeitraum wird kein Paket berechnet.", pf);
     if (p.frei === true) continue;   // in der Stufe enthalten: buchbar und ohne Pilot genügt, kein Preis
+    /* P-4 serverseitig (W14 M-1): ein Paket, das ein anderes Paket derselben Rechnung nach der Version im Monat enthält
+       (Klinik enthält Pflege), wird nicht zusätzlich berechnet — auch nicht neben einer in der Stufe enthaltenen Klinik. */
+    const enthaelt = preisversion(preisversionImMonat(mandant, r.monat)).paketEnthaelt || {};
+    if (r.positionen.some((q, k) => k !== j && typeof q.paketId === "string" && q.paketId !== p.paketId
+      && Array.isArray(enthaelt[q.paketId]) && enthaelt[q.paketId].includes(p.paketId)))
+      return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket ist in einem anderen Paket der Rechnung enthalten und wird nicht zusätzlich berechnet.", pf);
     /* Preis aus der Preisversion des Vertrags im Rechnungsmonat (P-7, W14 L-4); eine übergebene Liste (Prüfung) geht vor. */
     const preis = Array.isArray(o.pakete) ? (o.pakete.find((x) => x.id === p.paketId) || {}).aufpreis
       : preisversion(preisversionImMonat(mandant, r.monat)).pakete[p.paketId];

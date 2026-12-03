@@ -17,7 +17,7 @@ import { PAKETE_ROH } from "../server/lib/paketliste.mjs";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { preis } from "../src/lib/fachlogik.js";
 import { mandantPaketkosten, paketPositionen, zustimmungErfassen } from "../src/paketlogik.js";
-import { rechnungenPruefen } from "../server/lib/rechnungsausgang.mjs";
+import { rechnungenPruefen, RECHNUNG_CODE } from "../server/lib/rechnungsausgang.mjs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BetreiberDetail } from "../src/ansichten/betreiberdetail.jsx";
@@ -204,5 +204,55 @@ describe("W14 M-2: öffentlicher App-Rechner und Website aus derselben Freigabe-
     const i = src.indexOf("Dein Preis</div>");
     expect(i).toBeGreaterThan(0);
     expect(src.slice(i, i + 400)).toContain("{oeffentlicherPreishinweis() && <p><strong>{oeffentlicherPreishinweis()}</strong></p>}");
+  });
+});
+
+describe("W14 M-1/L-3: P-4 serverseitig — ein enthaltenes Paket wird nicht zusätzlich berechnet (rechnungenPruefen)", () => {
+  const HEUTE = "2027-02-10";
+  const ZUST = (paket, preis) => ({ paket, datum: "2026-12-20", preis, intervall: "monatlich", von: "Kunde (synthetisch)" });
+  const neu = (m = {}) => betrieb({ pakete: ["klinik", "pflege"], preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [],
+    paketZustimmungen: [ZUST("klinik", 129), ZUST("pflege", 39)], ...m });
+  const POS = { klinik: { text: "Branchenpaket Klinik", menge: "", einzel: "129,00 €", betrag: "129,00 €", paketId: "klinik" },
+    pflege: { text: "Branchenpaket Pflege", menge: "", einzel: "39,00 €", betrag: "39,00 €", paketId: "pflege" } };
+  const rg = (positionen, netto) => {
+    const steuer = Math.round(netto * 19) / 100;
+    return { nummer: "202701-SYN1", datum: HEUTE, faellig: "2027-02-24", zeitraum: "Januar 2027", monat: "2027-01",
+      mandantId: "m1", mandant: "Haus", positionen, netto, rabattBetrag: 0, rabattText: "", steuersatz: 19,
+      steuer, brutto: Math.round((netto + steuer) * 100) / 100 };
+  };
+  const pruefe = (r, m) => rechnungenPruefen([r], [], { mandanten: [m], heute: HEUTE, jetzt: "2027-02-10T10:00:00.000Z",
+    liste: BRANCHENMODULE, freigaben: FREI });
+  const code = (e) => ("fehler" in e ? e.fehler.code : "ok");
+
+  it("Klinik@129 + Pflege@39 auf einer Rechnung: abgelehnt (Pflege ist in Klinik enthalten)", () => {
+    const e = pruefe(rg([POS.klinik, POS.pflege], 168), neu());
+    expect(code(e)).toBe(RECHNUNG_CODE.PAKET);
+    expect(e.fehler.feld).toMatch(/positionen\[1\]/);
+    expect(e.fehler.grund).toMatch(/enthalten/);
+  });
+  it("Gegenprobe: Klinik allein und Pflege allein werden angenommen", () => {
+    expect(code(pruefe(rg([POS.klinik], 129), neu()))).toBe("ok");
+    expect(code(pruefe(rg([POS.pflege], 39), neu()))).toBe("ok");
+  });
+  it("auch eine in der Stufe enthaltene (frei) Klinik enthält Pflege: Pflege@39 daneben abgelehnt", () => {
+    const frei = { ...POS.klinik, einzel: "0,00 €", betrag: "0,00 €", frei: true };
+    expect(code(pruefe(rg([frei, POS.pflege], 39), neu()))).toBe(RECHNUNG_CODE.PAKET);
+    expect(code(pruefe(rg([frei], 0), neu()))).toBe("ok");
+  });
+  it("Altversion (ohne paketEnthaelt): Klinik und Pflege einzeln berechnet bleibt zulässig (Live-Preise unverändert)", () => {
+    const alt = betrieb({ pakete: ["klinik", "pflege"], paketZustimmungen: [ZUST("klinik", ALT.pakete.klinik), ZUST("pflege", ALT.pakete.pflege)] });
+    expect(code(pruefe(rg([POS.klinik, POS.pflege], ALT.pakete.klinik + ALT.pakete.pflege), alt))).toBe("ok");
+  });
+});
+
+describe("W14 L-2: Zustimmung im Wechselmonat", () => {
+  it("Wechsel auf 2026-12-03 am 2026-12-10, Paketzustimmung am selben Tag: Preis 39 (Version ab dem Folgemonat)", () => {
+    const m = betrieb({ pakete: ["pflege"], preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [Z("2026-12-10")] });
+    const e = zustimmungErfassen(m, "pflege", "2026-12-10", "Kunde", BRANCHENMODULE, FREI);
+    expect(e.eintrag.preis).toBe(39);
+    const mit = { ...m, paketZustimmungen: [e.eintrag] };
+    /* I-2 (fail-safe, gewollt): im Wechselmonat gilt noch die Altversion, ihr Preis ist nicht zugestimmt — nichts berechnet */
+    expect(mandantPaketkosten(mit, 0, BRANCHENMODULE, FREI, "2026-12-15").summe).toBe(0);
+    expect(mandantPaketkosten(mit, 0, BRANCHENMODULE, FREI, "2027-01-01").summe).toBe(39);
   });
 });
