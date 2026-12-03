@@ -72,12 +72,17 @@ function vergabePlan(m, { asId, personId, best }) {
 }
 
 /* P18-9b-2: Einzeländerung der Planbearbeitung (setzeAbweichung/loescheAbweichung) für heute und gestern. */
-function einzelPlan(m, { pid, d, wert }) {
+function einzelPlan(m, { pid, d, wert, nach }) {
   const p = m.personen.find((x) => x.id === pid);
-  if (!p || typeof d !== "string" || typeof wert !== "string") return null;
+  if (!p || typeof d !== "string" || !(wert === null || typeof wert === "string")) return null;
   const vorher = personTag(m, p, d).dienstId || "-";
+  /* Review W10 M-9/L-17: wert null entfernt die veröffentlichte Abweichung — ohne sie gibt es nichts zu tun. */
+  if (wert === null) {
+    const abw = m.abweichungen && typeof m.abweichungen[`${pid}|${d}`] === "string";
+    return abw ? { zellen: [{ person: pid, tag: d, wert: null }], aktion: "plan", vorher, nach: typeof nach === "string" ? nach : "-" } : null;
+  }
   if (vorher === wert) return null;
-  return { zellen: [{ person: pid, tag: d, wert }], aktion: "plan", vorher };
+  return { zellen: [{ person: pid, tag: d, wert }], aktion: "plan", vorher, nach: wert };
 }
 
 function einsprungPlan(m, { pid, d, dienstId, best }) {
@@ -140,9 +145,9 @@ function einsprungDanach(k, { pid, d, dienstId }, { vorher }) {
   }, "Ersatz eingeteilt");
 }
 
-function einzelDanach(k, { pid, d, wert }, { vorher }) {
+function einzelDanach(k, { pid, d }, { vorher, nach }) {
   k.mUpd((m) => ({ ...m,
-    aenderungen: [{ id: uid("c"), personId: pid, datum: d, von: vorher, nach: wert,
+    aenderungen: [{ id: uid("c"), personId: pid, datum: d, von: vorher, nach,
       zeit: jetztText(), regelstand: REGELSTAND.version, vorlauf: vorlauf(d) }, ...(m.aenderungen || [])].slice(0, 800) }), null);
   k.melde("Sofort wirksam gespeichert — die betroffene Person wird benachrichtigt.");
 }

@@ -115,7 +115,7 @@ export function aktionenPlanung(k) {
           ? { ...r, status: "geschlossen", geschlossen: new Date().toISOString() } : r) }),
         "Selbstplanung geschlossen"),
 
-      rundeUebernehmen: (id, best) => rundeUmleiten(k, (umleiten) => mUpd((m0) => {
+      rundeUebernehmen: (id, best) => rundeUmleiten(k, id, (umleiten) => mUpd((m0) => {
         let m = m0;
         const r = (m.selbstplanung || []).find((x) => x.id === id);
         if (!r) return m;

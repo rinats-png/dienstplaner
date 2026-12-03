@@ -199,7 +199,7 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
 - **Hängt an:** P18-2.
 - **Gebaut (2026-12-03):** `server/lib/plan-entwurf.mjs`, Route `POST /api/plan-entwurf` und PUT-Sperre in `daten.mjs`
   (beide nur mit `ENTWURFSMODELL_AN === true`).
-  - Rumpf `{ ym, basisVersion, entwurf, zellen: [{ person, tag, wert }] }`, höchstens 200 Zellen; `wert` Dienstart oder
+  - Rumpf `{ ym, basisVersion, entwurf, zellen: [{ person, tag, wert }] }`, höchstens 200 Zellen (seit W10 L-18: 5000); `wert` Dienstart oder
     "-" setzt, `null` verwirft; der veröffentlichte Wert entfernt die Zelle. `basis`, `von`, `herkunft` ("mensch"), `am`
     setzt der Server; ein Client-Feld dafür ist `anfrage-ungueltig`.
   - Auflagen: I-1 `von` = aktive Person der Sitzung im Betrieb (nicht anonymisiert, kein Austritt vor heute); I-3 `basis`
@@ -291,7 +291,7 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   - **Erste Version:** Migration ohne Mitteilung ist P18-11 b. Die Mitteilung zur ersten Veröffentlichung eines Monats
     (Zweig `erste`) bleibt wie gebaut; I-11 als Option vermerkt, nicht vorweggenommen.
 - **Gebaut 8a (2026-12-03):** `server/lib/plan-sofort.mjs`, Route `POST /api/plan-sofort` (nur mit `ENTWURFSMODELL_AN`).
-  - Rumpf `{ ym, basisVersion, zellen: [{ person, tag, wert }] (höchstens 31), bestaetigungen? }`; `wert` Dienstart oder "-"
+  - Rumpf `{ ym, basisVersion, zellen: [{ person, tag, wert }] (höchstens 31, seit W10 L-18: 1000), bestaetigungen? }`; `wert` Dienstart oder "-"
     setzt die Abweichung, `null` entfernt sie. Nur Tage nach heute, Monat mit Version, nicht abgeschlossen, Basisversion =
     aktuelle Version; ohne Wirkung auf künftige Tage `keine-aenderung`.
   - Rechte wie die Planbearbeitung (Schichtverantwortung nur eigene Einheit am Tag und sich selbst), I-1, I-3.
@@ -382,6 +382,30 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   gestern eine Bestätigung, nennt die Meldung das (diese Tage einzeln ändern). Pins in warnen.test.js und
   review-wp10.test.js auf die neue Kopfzeile nachgezogen (Sperrprüfung unverändert). Tests
   `pruefungen/entwuerfe-p18-9b4-runde-client.test.js` und Dunkelfall in p18-9a; acht Mutationen rot.
+- **Nacharbeit Review W10 zu 067d8315, a4f840ae und 969a9a28 (Koordinator 2026-12-03):**
+  - **M-9:** „Zurück zur Schichtfolge“ riet einen Wert aus der rohen Folge (Springer, nicht im Schichtdienst und Teilzeit
+    bekamen ein ausdrückliches „F“). Jetzt ausdrücklich: Entwurfszelle `{ person, tag, folge: true }` (neuer Marker in
+    `plan-entwurf.mjs`; nicht zusammen mit `wert`; der Server speichert `wert: null` mit Basis, ohne veröffentlichte
+    Abweichung fällt die Zelle weg), im Sofortweg `wert: null` (nur wenn es eine veröffentlichte Abweichung gibt). Das
+    Änderungsprotokoll nennt als neuen Wert `planDienst` (Folge mit Springer, Teilzeit, Schichtdienst).
+  - **L-17:** Ein Wert gleich der Folge (dieselbe Regel wie der bisherige Rumpf: plan.js ohne, mehrfachDienst mit
+    `imSchichtdienst !== false`) entfernt die Abweichung, statt sie ausdrücklich zu setzen (`FOLGE_MEHRFACH`).
+  - **L-18:** Grenzen am Server angehoben, damit ein Monat in einer Anfrage geht: `ZELLEN_JE_ANFRAGE` 5000,
+    `SOFORT_ZELLEN_JE_ANFRAGE` 1000 (der Rumpf bleibt unter `RUMPF_MAX`). Client mit denselben Grenzen (Test vergleicht);
+    gestern und heute in einem Stück; bei „vergangen“ geht gestern über den PUT und heute noch einmal über den Sofortweg.
+    Bleibt ein Monat dennoch halb (Absage nach einem gelungenen Stück, nur bei mehr als 5000 Zellen möglich), sagt die
+    Meldung „Achtung: JJJJ-MM nur teilweise gespeichert“.
+  - **L-19:** Der PUT der übrigen Zellen läuft erst nach allen POSTs und dem Nachladen (kein Wettlauf im selben Monat);
+    Test mit Ereignisfolge.
+  - **Info:** Die Hinweiszahlen aller Entwurfsstücke stehen summiert in der Meldung.
+  - **M-10:** Nicht Gespeichertes einer Runde (Speichern gescheitert, Absage, Netzfehler) steht mit der neuen Kennung
+    `nichtgespeichert` („nicht gespeichert — bitte erneut übernehmen“, `NICHT_UEBERNOMMEN_GRUENDE`) in `nichtUebernommen`;
+    `uebernommen`/`verworfen` werden korrigiert und die Runde ist wieder „geschlossen“, damit der Knopf „Übernehmen“
+    erscheint. Ein neuer Versuch prüft die Runde neu; bereits Übernommenes ist dabei ohne Wirkung (gleiche Werte).
+  - **M-11:** `rundeUmleiten(k, id, …)` stellt aus dem Stand vor dem Updater fest, ob es Kandidaten gibt, und liest die
+    vorgemerkten Zellen erst nach dem Speichern (der Updater kann aufgeschoben laufen). Test mit aufgeschobenem `mUpd`.
+  - **Info:** Die Meldung der Runde lautet „Runde: n im Entwurf, n sofort wirksam …“.
+  - Pins: warnen.test.js, review-wp10.test.js (neue Kopfzeile `rundeUmleiten(k, id, …)`). 23 Mutationen rot.
 - **Nacharbeit L-7 (Review W10, Koordinator 2026-12-03):** Ein Umweg in drei Schritten (Dienstart per PUT kürzen, dann eine
   Sofortänderung, dann ein PUT auf die laufende Nacht) übernahm die gekürzte Dienstzeit in die neue Version, und die
   PUT-Sperre fiel. `dienstzeitenFuerVersion(m, vorVersion)` (entwurfsmodell.mjs) führt beim Anlegen einer Version je Kennung

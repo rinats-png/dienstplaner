@@ -8,26 +8,32 @@
      mit der Veröffentlichung. Danach Stand nachladen; steht lokal etwas aus, nur die neue Marke spiegeln.
    - Heute und gestern: der Sofortweg (sofortweg.js, Art „einzel“); gestern bei „vergangen“ der PUT (9a-1).
    - Vorgestern und früher, Monat ohne Version, Betrieb nicht aktiviert: der bisherige Weg.
-   loescheAbweichung („zurück zur Schichtfolge“) setzt im Entwurf den Wert der Schichtfolge ohne Abweichung; ist er der
-   Oberfläche unbekannt (Teilrolle außerhalb des Fensters), der bisherige Weg (der Server entscheidet).
+   „Abweichung entfernen“ (loescheAbweichung, und nach Review W10 L-17 jeder Wert gleich der Folge — dieselbe Regel wie
+   der bisherige Rumpf) geht ausdrücklich: im Entwurf als Zelle `folge: true`, im Sofortweg als `wert: null` (Review W10
+   M-9: nie ein geratener Folgewert — Springer, nicht im Schichtdienst, Teilzeit). Ohne veröffentlichte Abweichung gibt
+   es im Sofortweg nichts zu entfernen.
    Antworten: keine-version → bisheriger Weg; vergangen (Mitternacht dazwischen) → Sofortweg; entwurf-geaendert und
    veroeffentlichung-geaendert → nachladen und Hinweis; Netzfehler → nachladen und „Ausgang unklar“.
    P18-9b-3 — zellenSetzen (mehrfachDienst, begleitung.js): dieselbe Aufteilung für viele Zellen, je Monat mit Version:
-   Tage nach heute in den Entwurf (Stücke zu höchstens 200 Zellen, die Marke der Antwort geht ins nächste Stück), heute
-   und gestern über den Sofortweg (Stücke zu höchstens 31, gestern und heute getrennt; unveränderte Zellen nicht; die
-   Version der Antwort geht ins nächste Stück und in den Entwurf des Monats; danach das Änderungsprotokoll; „vergangen“
-   für gestern → PUT), alles andere über den PUT (nur diese Zellen). Scheitert ein Stück, hält der Monat an (auch sein
-   Entwurf); am Ende nachladen und eine Meldung mit den Zahlen und dem Grund.
+   heute und gestern über den Sofortweg (ein Stück je Monat, W10 L-18; unveränderte Zellen nicht; „vergangen“ → gestern
+   über den PUT, heute noch einmal über den Sofortweg), Tage nach heute in den Entwurf (ein Stück je Monat, mit der
+   Version aus dem Sofortweg), alles andere über den PUT (nur diese Zellen) — und zwar ERST NACH den POSTs (W10 L-19:
+   kein Wettlauf zwischen PUT und Sofortweg). Größere Monate als die Grenzen des Servers gehen in Stücken; scheitert ein
+   Stück, hält der Monat an, und die Meldung sagt, dass er nur teilweise gespeichert ist. Am Ende nachladen, das
+   Änderungsprotokoll der Sofortzellen und eine Meldung mit den Zahlen, den Hinweiszahlen des Entwurfs und dem Grund.
    P18-9b-4 — rundeUmleiten (rundeUebernehmen, planung.js): Der bisherige Rumpf speichert die Runde wie bisher (Status,
    nicht Übernommenes, aufgehobene Abwesenheiten, Bestätigungen), leitet aber übernommene Einträge in Monaten mit Version ab
-   gestern um, statt sie in `abweichungen` zu schreiben. Nach dem Speichern (Muster L-8) gehen sie über zellenSetzen;
-   scheitert das Speichern, wird nichts gesendet.
+   gestern um, statt sie in `abweichungen` zu schreiben. Nach dem Speichern (Muster L-8) gehen sie über zellenSetzen —
+   erst dann, denn der Rumpf läuft im Zustands-Updater, den React aufschieben kann (Review W10 M-11). Scheitert das
+   Speichern, wird nichts gesendet. Was nicht gespeichert ist (Speichern gescheitert, Absage, Netzfehler), steht danach
+   mit Grund „nichtgespeichert“ an der Runde, die Zähler stimmen, und die Runde ist wieder „geschlossen“ — der Knopf
+   „Übernehmen“ erscheint erneut (Review W10 M-10; ein neuer Versuch ist für bereits Übernommenes ohne Wirkung).
    Bei ENTWURFSMODELL_AN = false rufen zelleSetzen, zellenSetzen und rundeUmleiten nur den bisherigen Weg, synchron, ohne
    den Stand zu lesen.
    ========================================================================== */
 import { ENTWURFSMODELL_AN, betriebMarkiert } from "../../server/lib/entwurfsmodell.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
-import { einheitAm, einheitDienst, schichtfolgeAm, schichtfolgeOffen } from "../../server/lib/fachpruefung.mjs";
+import { einheitAm, einheitDienst, schichtfolgeAm, schichtfolgeOffen, planDienst } from "../../server/lib/fachpruefung.mjs";
 import { darfEinheit, personTag, vorlauf } from "./fachlogik.js";
 import { uid } from "./format.js";
 import { REGELSTAND } from "../regelwerk.js";
@@ -53,12 +59,24 @@ export function entwurfswegFuer(m, zellen, jetzt, an = ENTWURFSMODELL_AN) {
   return { ym, basisVersion, marke: e && typeof e.marke === "string" ? e.marke : null };
 }
 
-/* Wert der Schichtfolge ohne Abweichung (wie setzeAbweichung rechnet); undefined, wenn der Oberfläche unbekannt. */
-function folgeWert(m, p, d) {
-  if (schichtfolgeOffen(p, d)) return undefined;
+/** Grenzen je Anfrage — gleich den Grenzen des Servers (plan-entwurf.mjs, plan-sofort.mjs; Test p18-9b3). */
+export const ENTWURF_ZELLEN_JE = 5000;
+export const SOFORT_ZELLEN_JE = 1000;
+
+/* L-17: Entfernt der bisherige Rumpf hier die Abweichung? Genau seine Regel: der Wert ist der der rohen Schichtfolge
+   (frei, wenn keine), außer die Folge ist der Oberfläche unbekannt. `schichtdienst`: Ausdruck von mehrfachDienst. */
+function wieFolge(m, p, d, wert, schichtdienst) {
+  if (schichtfolgeOffen(p, d)) return false;
   const eid = einheitAm(p, d);
-  return schichtfolgeAm(m, p, d, () => (eid ? einheitDienst(m, eid, d) : null)) || "-";
+  const plan = schichtfolgeAm(m, p, d, () => (eid && (!schichtdienst || p.imSchichtdienst !== false) ? einheitDienst(m, eid, d) : null));
+  return (wert === "-" && !plan) || wert === plan;
 }
+/** Regel von mehrfachDienst (begleitung.js) für zellenSetzen. */
+export const FOLGE_MEHRFACH = Object.freeze({ folge: (m, p, d, wert) => wieFolge(m, p, d, wert, true) });
+const hatAbweichung = (m, key) => istObjekt(m.abweichungen) && typeof m.abweichungen[key] === "string";
+/* Zelle für die Anfrage: Entwurf `folge: true`, Sofortweg `wert: null`. */
+const fuerEntwurf = (z) => (z.folge ? { person: z.person, tag: z.tag, folge: true } : { person: z.person, tag: z.tag, wert: z.wert });
+const fuerSofort = (z) => ({ person: z.person, tag: z.tag, wert: z.folge ? null : z.wert });
 
 const TEXTE = {
   "befund-sperrt": (d) => `Eine Regel sperrt: ${String(d.text || "").replace(/\.$/, "") || "Prüfung"}.`,
@@ -93,10 +111,11 @@ export function zelleSetzen(k, args, klassisch, an = ENTWURFSMODELL_AN) {
   if (!p || typeof args.d !== "string") return klassisch();
   /* Bereich wie im bisherigen Weg (er meldet „Keine Berechtigung“); der Server prüft ohnehin. */
   if (!darfEinheit({ db: k.ref.current, mandant: m, person: k.sitz.person, rolle: "kunde" }, einheitAm(p, args.d))) return klassisch();
-  const wert = args.zurueck ? folgeWert(m, p, args.d) : args.wert;
-  if (typeof wert !== "string") return klassisch();
-  const einzel = { pid: args.pid, d: args.d, wert };
-  const zellen = [{ person: args.pid, tag: args.d, wert }];
+  if (!args.zurueck && typeof args.wert !== "string") return klassisch();
+  /* M-9/L-17: Abweichung entfernen ausdrücklich, nie ein geratener Wert. */
+  const folge = args.zurueck === true || wieFolge(m, p, args.d, args.wert, false);
+  const einzel = { pid: args.pid, d: args.d, wert: folge ? null : args.wert, nach: folge ? planDienst(m, p, args.d) || "-" : args.wert };
+  const zellen = [fuerEntwurf({ person: args.pid, tag: args.d, wert: args.wert, folge })];
   const weg = entwurfswegFuer(m, zellen, new Date(), an);
   if (!weg) return sofortOderKlassisch(k, "einzel", einzel, klassisch, an);
   return entwurfSenden(k, m.id, { ...weg, zellen }, () => sofortOderKlassisch(k, "einzel", einzel, klassisch, an), klassisch);
@@ -154,19 +173,38 @@ async function gespeichert() {
   return !(SP.schreibenAusstehend() || SP.ausstehend());
 }
 const RUNDE_NICHT = "Die Runde ist nicht gespeichert — nichts in Entwurf oder Plan übernommen. Bitte nach dem Speichern erneut versuchen.";
+const NICHT_GESPEICHERT = "nichtgespeichert";
+
+/* M-10: nicht Gespeichertes an der Runde nachtragen, Zähler korrigieren, Runde wieder öffnen (neuer Versuch). */
+function rundeNachtragen(k, id, zellen) {
+  if (!zellen.length) return;
+  const keys = new Set(zellen.map(schluessel));
+  k.mUpd((x) => ({ ...x, selbstplanung: (x.selbstplanung || []).map((r) => {
+    if (r.id !== id) return r;
+    const bisher = (Array.isArray(r.nichtUebernommen) ? r.nichtUebernommen : []).filter((e) => !keys.has(`${e.personId}|${e.datum}`));
+    const dazu = zellen.map((z) => ({ personId: z.person, datum: z.tag, dienstId: z.wert, grund: NICHT_GESPEICHERT }));
+    return { ...r, status: "geschlossen", uebernommen: Math.max(0, (Number(r.uebernommen) || 0) - zellen.length),
+      verworfen: (Number(r.verworfen) || 0) + zellen.length, nichtUebernommen: [...bisher, ...dazu] };
+  }) }), null);
+}
 
 /**
  * Übernahme einer Selbstplanungsrunde: `klassisch(umleiten)` ist der bisherige Rumpf; `umleiten(pid, tag, wert)` sagt, ob
  * ein übernommener Eintrag umgeleitet (nicht in `abweichungen` geschrieben) wird, und merkt ihn vor. Ohne Schalter oder
  * im nicht aktivierten Betrieb `klassisch(null)`, synchron.
- * @param {any} k @param {(umleiten: ((pid: string, tag: string, wert: string) => boolean) | null) => any} klassisch
+ * @param {any} k @param {string} id Runde
+ * @param {(umleiten: ((pid: string, tag: string, wert: string) => boolean) | null) => any} klassisch
  * @param {any} [an] Schalter — nur für Prüfungen
  */
-export function rundeUmleiten(k, klassisch, an = ENTWURFSMODELL_AN) {
+export function rundeUmleiten(k, id, klassisch, an = ENTWURFSMODELL_AN) {
   if (an !== true) return klassisch(null);
   const m = betriebDer(k);
   if (!m || !betriebMarkiert(m)) return klassisch(null);
   const heute = betriebstag(new Date());
+  /* M-11: ob es etwas umzuleiten gibt, steht VOR dem Updater fest (aus dem Stand, nicht aus dem Rumpf) — der Rumpf
+     selbst läuft womöglich erst später. Gesendet wird, was der Rumpf vorgemerkt hat, nach dem Speichern. */
+  const runde = (m.selbstplanung || []).find((r) => r && r.id === id);
+  const kandidaten = !!runde && (runde.eintraege || []).some((e) => e && typeof e.datum === "string" && umzuleiten(m, e.datum, heute));
   /* Je Zelle einmal (der Rumpf kann im Zustands-Updater zweimal laufen). */
   const vorgemerkt = new Map();
   klassisch((pid, tag, wert) => {
@@ -174,12 +212,17 @@ export function rundeUmleiten(k, klassisch, an = ENTWURFSMODELL_AN) {
     vorgemerkt.set(`${pid}|${tag}`, { person: pid, tag, wert });
     return true;
   });
+  if (!kandidaten) return;
   return (async () => {
-    if (!vorgemerkt.size) return;
-    if (!(await gespeichert())) { k.melde(RUNDE_NICHT); return; }
+    const ok = await gespeichert();
     const zellen = [...vorgemerkt.values()];
-    await zellenSetzen(k, zellen, (nur) => k.mUpd((x) => ({ ...x, abweichungen: { ...(x.abweichungen || {}),
-      ...Object.fromEntries(zellen.filter((z) => !nur || nur.has(schluessel(z))).map((z) => [schluessel(z), z.wert])) } }), null), true);
+    if (!zellen.length) return;
+    if (!ok) { rundeNachtragen(k, id, zellen); k.melde(RUNDE_NICHT); return; }
+    const aus = await zellenSetzen(k, zellen, (nur) => k.mUpd((x) => ({ ...x, abweichungen: { ...(x.abweichungen || {}),
+      ...Object.fromEntries(zellen.filter((z) => !nur || nur.has(schluessel(z))).map((z) => [schluessel(z), z.wert])) } }), null),
+    { titel: "Runde" }, true);
+    const nicht = aus && aus.nicht instanceof Set ? aus.nicht : new Set();
+    rundeNachtragen(k, id, zellen.filter((z) => nicht.has(schluessel(z))));
   })();
 }
 
@@ -187,9 +230,13 @@ export function rundeUmleiten(k, klassisch, an = ENTWURFSMODELL_AN) {
  * Viele Zellen setzen (mehrfachDienst): im aktivierten Betrieb aufgeteilt auf Entwurf, Sofortweg und PUT, sonst
  * `klassisch(null)` (alle Zellen, bisheriger Weg). `klassisch(nur)` schreibt nur die Zellen mit Schlüssel in `nur`.
  * @param {any} k @param {Array<{ person: string, tag: string, wert: string }>} zellen
- * @param {(nur: Set<string> | null) => any} klassisch @param {any} [an] Schalter — nur für Prüfungen
+ * @param {(nur: Set<string> | null) => any} klassisch
+ * @param {{ folge?: (m: any, p: any, d: string, wert: string) => boolean, titel?: string }} [opt] folge: Regel, nach der
+ *   der bisherige Rumpf die Abweichung entfernt (L-17); ohne sie wird jeder Wert ausdrücklich gesetzt (Selbstplanung).
+ *   titel: Anfang der Meldung („Mehrere Tage“, „Runde“). Ergebnis: `{ nicht }` — Schlüssel der nicht gespeicherten Zellen.
+ * @param {any} [an] Schalter — nur für Prüfungen
  */
-export function zellenSetzen(k, zellen, klassisch, an = ENTWURFSMODELL_AN) {
+export function zellenSetzen(k, zellen, klassisch, opt = {}, an = ENTWURFSMODELL_AN) {
   if (an !== true) return klassisch(null);
   const m = betriebDer(k);
   if (!m || !betriebMarkiert(m)) return klassisch(null);
@@ -199,70 +246,92 @@ export function zellenSetzen(k, zellen, klassisch, an = ENTWURFSMODELL_AN) {
   /** @type {Map<string, any[]>} */ const entwurf = new Map();
   /** @type {Map<string, any[]>} */ const sofort = new Map();
   const rest = [];
-  for (const z of zellen) {
-    const ym = z.tag.slice(0, 7);
-    if (!versionIm(m, ym) || z.tag < gestern) rest.push(z);
-    else if (z.tag > heute) dazu(entwurf, ym, z);
-    else dazu(sofort, `${ym}|${z.tag === heute ? "heute" : "gestern"}`, z);
+  const personen = new Map((m.personen || []).map((p) => [p.id, p]));
+  for (const z0 of zellen) {
+    const ym = z0.tag.slice(0, 7);
+    if (!versionIm(m, ym) || z0.tag < gestern) { rest.push(z0); continue; }
+    const p = personen.get(z0.person);
+    const z = p && opt && typeof opt.folge === "function" && opt.folge(m, p, z0.tag, z0.wert) ? { ...z0, folge: true } : z0;
+    if (z.tag > heute) dazu(entwurf, ym, z);
+    else dazu(sofort, ym, z);
   }
   if (!entwurf.size && !sofort.size) return klassisch(null);
-  return zellenSenden(k, m, { entwurf, sofort, rest }, klassisch);
+  return zellenSenden(k, m, { entwurf, sofort, rest, heute, titel: (opt && opt.titel) || "Mehrere Tage" }, klassisch);
 }
 
-async function zellenSenden(k, m, { entwurf, sofort, rest }, klassisch) {
+async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel }, klassisch) {
   const zahl = { entwurf: 0, sofort: 0, direkt: 0, nicht: 0 };
+  const hinweise = { sperrend: 0, warnend: 0 };
   const gruende = [];
   const angehalten = new Set();
+  const teilweise = new Set();
   const version = new Map();
   const protokoll = [];
   const abw = {};
   const marken = new Map();
+  const spaeterDirekt = [...rest];
+  /** @type {Set<string>} */ const nichtGespeichert = new Set();
+  const nichtMerken = (zs) => { for (const z of zs) nichtGespeichert.add(schluessel(z)); };
   let unklar = false;
-  const direkt = (liste) => { if (liste.length) { klassisch(new Set(liste.map(schluessel))); zahl.direkt += liste.length; } };
   const personen = new Map((m.personen || []).map((p) => [p.id, p]));
-  direkt(rest);
+  const scheitern = (ym, n, d) => {
+    if (zahl.entwurf + zahl.sofort > 0 && (version.has(ym) || marken.has(ym))) teilweise.add(ym);
+    angehalten.add(ym); zahl.nicht += n; gruende.push(grundText(d));
+  };
+  const nichtZaehlen = (zs) => { zahl.nicht += zs.length; nichtMerken(zs); };
 
-  /* Sofortweg: gestern vor heute (die Version läuft weiter). */
-  const sofortGruppen = [...sofort.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([g, l]) => [g.split("|")[0], g.endsWith("gestern"), l]);
-  for (const [ym, istGestern, liste] of sofortGruppen) {
-    if (unklar || angehalten.has(ym)) { zahl.nicht += liste.length; continue; }
-    const geaendert = liste.map((z) => ({ z, vorher: personen.get(z.person) ? personTag(m, personen.get(z.person), z.tag).dienstId || "-" : null }))
-      .filter((x) => x.vorher !== null && x.vorher !== x.z.wert);
-    for (const teil of stuecke(geaendert, 31)) {
-      if (unklar || angehalten.has(ym)) { zahl.nicht += teil.length; continue; }
-      const basis = version.get(ym) || versionIm(m, ym);
+  /* Sofortweg: je Monat gestern und heute in einem Stück; nur Zellen, die etwas ändern. */
+  const sofortSenden = async (ym, liste) => {
+    for (const teil of stuecke(liste, SOFORT_ZELLEN_JE)) {
+      if (unklar || angehalten.has(ym)) { nichtZaehlen(teil.map((x) => x.z)); continue; }
       let r;
-      try { r = await SP.planSofortSenden({ ym, basisVersion: basis, zellen: teil.map((x) => x.z) }); }
-      catch { unklar = true; continue; }
+      try { r = await SP.planSofortSenden({ ym, basisVersion: version.get(ym) || versionIm(m, ym), zellen: teil.map((x) => fuerSofort(x.z)) }); }
+      catch { unklar = true; nichtMerken(teil.map((x) => x.z)); continue; }
       const d = r && istObjekt(r.daten) ? r.daten : {};
       if (r.status === 200 && d.ok === true) {
         if (Number.isInteger(d.version)) version.set(ym, d.version);
         zahl.sofort += teil.length;
-        for (const x of teil) { abw[schluessel(x.z)] = x.z.wert; protokoll.push(x); }
-      } else if (r.status === 409 && d.code === "vergangen" && istGestern) direkt(teil.map((x) => x.z));
-      else { angehalten.add(ym); zahl.nicht += teil.length; gruende.push(grundText(d)); }
+        for (const x of teil) { abw[schluessel(x.z)] = x.z.folge ? null : x.z.wert; protokoll.push(x); }
+      } else if (r.status === 409 && d.code === "vergangen" && teil.some((x) => x.z.tag < heute)) {
+        /* Gestern ist vorbei: gestern über den PUT (nach den POSTs), heute noch einmal über den Sofortweg. */
+        spaeterDirekt.push(...teil.filter((x) => x.z.tag < heute).map((x) => x.z));
+        const heuteTeil = teil.filter((x) => x.z.tag >= heute);
+        if (heuteTeil.length) await sofortSenden(ym, heuteTeil);
+      } else { scheitern(ym, teil.length, d); nichtMerken(teil.map((x) => x.z)); }
     }
+  };
+  for (const [ym, liste] of sofort) {
+    const geaendert = liste.map((z) => {
+      const p = personen.get(z.person);
+      if (!p) return null;
+      const vorher = personTag(m, p, z.tag).dienstId || "-";
+      if (z.folge) return hatAbweichung(m, schluessel(z)) ? { z, vorher, nach: planDienst(m, p, z.tag) || "-" } : null;
+      return vorher !== z.wert ? { z, vorher, nach: z.wert } : null;
+    }).filter(Boolean);
+    await sofortSenden(ym, geaendert);
   }
-  /* Entwurf: je Monat, Marke und Version aus der vorigen Antwort. */
+  /* Entwurf: je Monat ein Stück (größere in Stücken), Version aus dem Sofortweg, Marke aus der vorigen Antwort. */
   for (const [ym, liste] of entwurf) {
-    let basis = version.get(ym) || versionIm(m, ym);
+    const basis = version.get(ym) || versionIm(m, ym);
     let marke = markeIm(m, ym);
-    for (const teil of stuecke(liste, 200)) {
-      if (unklar || angehalten.has(ym)) { zahl.nicht += teil.length; continue; }
+    for (const teil of stuecke(liste, ENTWURF_ZELLEN_JE)) {
+      if (unklar || angehalten.has(ym)) { nichtZaehlen(teil); continue; }
       let r;
-      try { r = await SP.planEntwurfSenden({ ym, basisVersion: basis, marke, zellen: teil }); }
-      catch { unklar = true; continue; }
+      try { r = await SP.planEntwurfSenden({ ym, basisVersion: basis, marke, zellen: teil.map(fuerEntwurf) }); }
+      catch { unklar = true; nichtMerken(teil); continue; }
       const d = r && istObjekt(r.daten) ? r.daten : {};
       if (r.status === 200 && d.ok === true) {
         marke = typeof d.marke === "string" ? d.marke : null;
         marken.set(ym, { marke, basis });
         zahl.entwurf += teil.length;
-      } else { angehalten.add(ym); zahl.nicht += teil.length; gruende.push(grundText(d)); }
+        if (istObjekt(d.hinweise)) { hinweise.sperrend += Number(d.hinweise.sperrend) || 0; hinweise.warnend += Number(d.hinweise.warnend) || 0; }
+      } else { scheitern(ym, teil.length, d); nichtMerken(teil); }
     }
   }
   await k.serverstandNachladen((s) => ({ ...s, mandanten: s.mandanten.map((x) => {
     if (x.id !== m.id) return x;
-    const abweichungen = { ...(x.abweichungen || {}), ...abw };
+    const abweichungen = { ...(x.abweichungen || {}) };
+    for (const [key, wert] of Object.entries(abw)) { if (wert === null) delete abweichungen[key]; else abweichungen[key] = wert; }
     const entwuerfe = { ...(istObjekt(x.entwuerfe) ? x.entwuerfe : {}) };
     for (const [ym, { marke, basis }] of marken) {
       if (marke) entwuerfe[ym] = { ...(istObjekt(entwuerfe[ym]) ? entwuerfe[ym] : {}), status: "offen", basisVersion: basis, marke };
@@ -270,16 +339,25 @@ async function zellenSenden(k, m, { entwurf, sofort, rest }, klassisch) {
     }
     return { ...x, abweichungen, entwuerfe };
   }) }));
+  /* L-19: der PUT erst jetzt, nach allen POSTs und dem Nachladen. */
+  if (spaeterDirekt.length) { klassisch(new Set(spaeterDirekt.map(schluessel))); zahl.direkt += spaeterDirekt.length; }
   if (protokoll.length) {
     const zeit = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
-    k.mUpd((x) => ({ ...x, aenderungen: [...protokoll.map(({ z, vorher }) => ({ id: uid("c"), personId: z.person, datum: z.tag, von: vorher, nach: z.wert,
+    k.mUpd((x) => ({ ...x, aenderungen: [...protokoll.map(({ z, vorher, nach }) => ({ id: uid("c"), personId: z.person, datum: z.tag, von: vorher, nach,
       zeit, regelstand: REGELSTAND.version, vorlauf: vorlauf(z.tag) })), ...(x.aenderungen || [])].slice(0, 1200) }), null);
   }
-  if (unklar) { k.melde(UNKLAR); return; }
+  if (unklar) { k.melde(UNKLAR); return { nicht: nichtGespeichert }; }
   const teile = [];
   if (zahl.entwurf) teile.push(`${zahl.entwurf} im Entwurf`);
   if (zahl.sofort) teile.push(`${zahl.sofort} sofort wirksam`);
   if (zahl.direkt) teile.push(`${zahl.direkt} direkt geändert`);
-  const satz = teile.length ? `Mehrere Tage: ${teile.join(", ")}.` : "Mehrere Tage: nichts geändert.";
-  k.melde(zahl.nicht ? `${satz} ${zahl.nicht} nicht gespeichert: ${gruende[0] || "unbekannt"}` : satz);
+  let satz = teile.length ? `${titel}: ${teile.join(", ")}.` : `${titel}: nichts geändert.`;
+  const befunde = [];
+  if (hinweise.sperrend) befunde.push(`${hinweise.sperrend} sperrende${hinweise.sperrend === 1 ? "r Befund" : " Befunde"}`);
+  if (hinweise.warnend) befunde.push(`${hinweise.warnend} Warnung${hinweise.warnend === 1 ? "" : "en"}`);
+  if (befunde.length) satz += ` Die Prüfung des Entwurfs meldet ${befunde.join(" und ")}.`;
+  if (zahl.nicht) satz += ` ${zahl.nicht} nicht gespeichert: ${gruende[0] || "unbekannt"}`;
+  if (teilweise.size) satz += ` Achtung: ${[...teilweise].sort().join(", ")} nur teilweise gespeichert.`;
+  k.melde(satz);
+  return { nicht: nichtGespeichert };
 }

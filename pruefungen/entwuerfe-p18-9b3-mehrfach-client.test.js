@@ -14,9 +14,10 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-const SPM = { planSofortSenden: vi.fn(), planEntwurfSenden: vi.fn() };
+const SPM = { planSofortSenden: vi.fn(), planEntwurfSenden: vi.fn(), log: [] };
 vi.mock("../src/speicher.js", async (original) => ({ ...(await original()),
-  planSofortSenden: (...a) => SPM.planSofortSenden(...a), planEntwurfSenden: (...a) => SPM.planEntwurfSenden(...a),
+  planSofortSenden: (...a) => { SPM.log.push("sofort"); return SPM.planSofortSenden(...a); },
+  planEntwurfSenden: (...a) => { SPM.log.push("entwurf"); return SPM.planEntwurfSenden(...a); },
   schreibenAusstehend: () => false, schreibenAbschliessen: async () => {}, ausstehend: () => null }));
 vi.mock("../server/lib/entwurfsmodell.mjs", async (original) => ({ ...(await original()), ENTWURFSMODELL_AN: true }));
 
@@ -25,15 +26,18 @@ const YM = "2099-05";
 const MARKE = `em1:${"a".repeat(64)}`;
 const M2 = `em1:${"b".repeat(64)}`;
 const M3 = `em1:${"c".repeat(64)}`;
-let B;
+let B, EW, PE, PS;
 
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2099-05-10T10:00:00Z"));     // 12:00 Berlin, heute 10.
   ({ aktionenBegleitung: B } = await import("../src/app/aktionen/begleitung.js"));
+  EW = await import("../src/lib/entwurfsweg.js");
+  PE = await import("../server/lib/plan-entwurf.mjs");
+  PS = await import("../server/lib/plan-sofort.mjs");
 });
 afterAll(() => { vi.useRealTimers(); });
-beforeEach(() => { SPM.planSofortSenden.mockReset(); SPM.planEntwurfSenden.mockReset(); });
+beforeEach(() => { SPM.planSofortSenden.mockReset(); SPM.planEntwurfSenden.mockReset(); SPM.log = []; });
 
 const person = (id, rolle = "mitarbeiter") => ({ id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: "e1",
   eintritt: "2020-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
@@ -53,7 +57,7 @@ function betrieb({ markiert = true, stand = 3, marke = MARKE, extra = {} } = {})
 const PLANER = { person: { id: "p1", rolle: "planer", bereich: "ALLE" }, rolle: "planer", mandant: {} };
 function kontext(m) {
   const k = { ref: { current: { mandanten: [m], session: { mandantId: "m1" } } }, melde: vi.fn(), wer: () => "Vp1 Np1", sitz: PLANER,
-    mUpd: vi.fn((fn) => { const s = k.ref.current; k.ref.current = { ...s, mandanten: s.mandanten.map((x) => (x.id === "m1" ? fn(x) : x)) }; }),
+    mUpd: vi.fn((fn) => { SPM.log.push("put"); const s = k.ref.current; k.ref.current = { ...s, mandanten: s.mandanten.map((x) => (x.id === "m1" ? fn(x) : x)) }; }),
     serverstandNachladen: vi.fn(async (spiegeln) => { k.ref.current = spiegeln(k.ref.current); }) };
   return k;
 }
@@ -79,7 +83,9 @@ describe("P18-9b-3 mehrfachDienst", () => {
     expect(mand(k).entwuerfe[YM].marke).toBe(M2);
     expect(k.melde.mock.calls.at(-1)[0]).toMatch(/6 im Entwurf/);
   });
-  it("mehr als 200 Zellen: Stücke, die Marke der Antwort geht ins nächste Stück", async () => {
+  it("W10 L-18: ein Monat in einem Stück (210 Zellen, ein Request); Grenzen wie am Server", async () => {
+    expect(EW.ENTWURF_ZELLEN_JE).toBe(PE.ZELLEN_JE_ANFRAGE);
+    expect(EW.SOFORT_ZELLEN_JE).toBe(PS.SOFORT_ZELLEN_JE_ANFRAGE);
     const k = kontext(betrieb());
     SPM.planEntwurfSenden.mockResolvedValueOnce(entwurfOk(M2, 200)).mockResolvedValueOnce(entwurfOk(M3, 168));
     B(k).mehrfachDienst(Array.from({ length: 8 }, (_, i) => `a${i}`), "2099-05-11", "2099-05-31", "S");   // 8 × 21 = 168
@@ -87,14 +93,11 @@ describe("P18-9b-3 mehrfachDienst", () => {
     expect(SPM.planEntwurfSenden).toHaveBeenCalledTimes(1);   // 168 ≤ 200: ein Stück
     SPM.planEntwurfSenden.mockReset();
     const k2 = kontext(betrieb({ extra: { personen: [...Array.from({ length: 10 }, (_, i) => person(`a${i}`)), person("p1", "planer")] } }));
-    SPM.planEntwurfSenden.mockResolvedValueOnce(entwurfOk(M2, 200)).mockResolvedValueOnce(entwurfOk(M3, 210));
+    SPM.planEntwurfSenden.mockResolvedValueOnce(entwurfOk(M3, 210));
     B(k2).mehrfachDienst(Array.from({ length: 10 }, (_, i) => `a${i}`), "2099-05-11", "2099-05-31", "S");   // 10 × 21 = 210
     await fertig();
-    expect(SPM.planEntwurfSenden).toHaveBeenCalledTimes(2);
-    expect(SPM.planEntwurfSenden.mock.calls[0][0].zellen).toHaveLength(200);
-    expect(SPM.planEntwurfSenden.mock.calls[0][0].marke).toBe(MARKE);
-    expect(SPM.planEntwurfSenden.mock.calls[1][0].zellen).toHaveLength(10);
-    expect(SPM.planEntwurfSenden.mock.calls[1][0].marke).toBe(M2);
+    expect(SPM.planEntwurfSenden).toHaveBeenCalledTimes(1);
+    expect(SPM.planEntwurfSenden.mock.calls[0][0].zellen).toHaveLength(210);
     expect(mand(k2).entwuerfe[YM].marke).toBe(M3);
   });
   it("Monat ohne Version: diese Zellen über den PUT (nur sie), der Monat mit Version in den Entwurf", async () => {
@@ -107,19 +110,22 @@ describe("P18-9b-3 mehrfachDienst", () => {
     expect(k.mUpd).toHaveBeenCalledTimes(1);
     expect(Object.keys(mand(k).abweichungen).sort()).toEqual(["a0|2099-06-01", "a0|2099-06-02", "a1|2099-06-01", "a1|2099-06-02"]);
   });
-  it("vorgestern bis künftig: vorgestern PUT, gestern/heute Sofortweg, danach Entwurf mit der neuen Version", async () => {
+  it("vorgestern bis künftig: gestern/heute Sofortweg (ein Stück), Entwurf mit der neuen Version, ZULETZT der PUT (L-19)", async () => {
     const k = kontext(betrieb());
-    SPM.planSofortSenden.mockResolvedValueOnce(sofortOk(4)).mockResolvedValueOnce(sofortOk(5));
+    SPM.planSofortSenden.mockResolvedValueOnce(sofortOk(4));
     SPM.planEntwurfSenden.mockResolvedValue(entwurfOk(M2, 2));
     B(k).mehrfachDienst(IDS, "2099-05-08", "2099-05-11", "S");
     await fertig();
     /* PUT nur für den 8. */
     expect(Object.keys(mand(k).abweichungen).filter((x) => x.endsWith("-08")).sort()).toEqual(["a0|2099-05-08", "a1|2099-05-08"]);
-    /* Gestern und heute getrennt (bei „vergangen“ geht nur gestern über den PUT); die Version läuft weiter. */
+    /* Gestern und heute in EINEM Stück (W10 L-18); die Version läuft in den Entwurf weiter. */
     expect(SPM.planSofortSenden.mock.calls.map((c) => c[0])).toEqual([
-      { ym: YM, basisVersion: 3, zellen: [{ person: "a0", tag: "2099-05-09", wert: "S" }, { person: "a1", tag: "2099-05-09", wert: "S" }] },
-      { ym: YM, basisVersion: 4, zellen: [{ person: "a0", tag: "2099-05-10", wert: "S" }, { person: "a1", tag: "2099-05-10", wert: "S" }] }]);
-    expect(SPM.planEntwurfSenden).toHaveBeenCalledWith({ ym: YM, basisVersion: 5, marke: MARKE, zellen: [
+      { ym: YM, basisVersion: 3, zellen: [{ person: "a0", tag: "2099-05-09", wert: "S" }, { person: "a0", tag: "2099-05-10", wert: "S" },
+        { person: "a1", tag: "2099-05-09", wert: "S" }, { person: "a1", tag: "2099-05-10", wert: "S" }] }]);
+    /* W10 L-19: der PUT erst nach den POSTs (kein Wettlauf im selben Monat). */
+    expect(SPM.log.indexOf("put")).toBeGreaterThan(SPM.log.lastIndexOf("entwurf"));
+    expect(SPM.log.indexOf("put")).toBeGreaterThan(SPM.log.lastIndexOf("sofort"));
+    expect(SPM.planEntwurfSenden).toHaveBeenCalledWith({ ym: YM, basisVersion: 4, marke: MARKE, zellen: [
       { person: "a0", tag: "2099-05-11", wert: "S" }, { person: "a1", tag: "2099-05-11", wert: "S" }] });
     const m = mand(k);
     /* Sofort: gespiegelt und protokolliert (von F nach S); keine eigene planGeaendert. */
@@ -136,13 +142,34 @@ describe("P18-9b-3 mehrfachDienst", () => {
     await fertig();
     expect(SPM.planSofortSenden).not.toHaveBeenCalled();
   });
-  it("Sofortweg „vergangen“ für gestern: diese Zellen über den PUT", async () => {
+  it("Sofortweg „vergangen“: gestern über den PUT, heute erneut über den Sofortweg", async () => {
     const k = kontext(betrieb());
-    SPM.planSofortSenden.mockResolvedValue({ status: 409, daten: { ok: false, code: "vergangen" } });
-    B(k).mehrfachDienst(["a0"], "2099-05-09", "2099-05-09", "S");
+    SPM.planSofortSenden.mockResolvedValueOnce({ status: 409, daten: { ok: false, code: "vergangen" } }).mockResolvedValueOnce(sofortOk(4));
+    B(k).mehrfachDienst(["a0"], "2099-05-09", "2099-05-10", "S");
     await fertig();
-    expect(SPM.planSofortSenden).toHaveBeenCalledTimes(1);
+    expect(SPM.planSofortSenden).toHaveBeenCalledTimes(2);
+    expect(SPM.planSofortSenden.mock.calls[1][0].zellen).toEqual([{ person: "a0", tag: "2099-05-10", wert: "S" }]);
     expect(mand(k).abweichungen["a0|2099-05-09"]).toBe("S");
+    expect(mand(k).abweichungen["a0|2099-05-10"]).toBe("S");
+  });
+  it("W10 L-17: Wert gleich der Folge → folge: true im Entwurf, wert null im Sofortweg (nur mit veröffentlichter Abweichung)", async () => {
+    const k = kontext(betrieb({ extra: { abweichungen: { "a0|2099-05-13": "S", "a0|2099-05-10": "S" } } }));
+    SPM.planSofortSenden.mockResolvedValue(sofortOk(4));
+    SPM.planEntwurfSenden.mockResolvedValue(entwurfOk(M2, 3));
+    B(k).mehrfachDienst(["a0"], "2099-05-09", "2099-05-13", "F");
+    await fertig();
+    /* 09. F = Folge, keine Abweichung: unverändert, nicht gesendet; 10. F = Folge, Abweichung S: entfernen. */
+    expect(SPM.planSofortSenden.mock.calls[0][0].zellen).toEqual([{ person: "a0", tag: "2099-05-10", wert: null }]);
+    expect(SPM.planEntwurfSenden.mock.calls[0][0].zellen).toEqual([
+      { person: "a0", tag: "2099-05-11", wert: "F" }, { person: "a0", tag: "2099-05-12", wert: "F" }, { person: "a0", tag: "2099-05-13", folge: true }]);
+    expect(mand(k).abweichungen["a0|2099-05-10"]).toBeUndefined();
+  });
+  it("Info: die Hinweiszahlen des Entwurfs stehen in der Meldung", async () => {
+    const k = kontext(betrieb());
+    SPM.planEntwurfSenden.mockResolvedValue({ status: 200, daten: { ...entwurfOk(M2, 2).daten, hinweise: { sperrend: 1, warnend: 2 } } });
+    B(k).mehrfachDienst(IDS, "2099-05-12", "2099-05-12", "S");
+    await fertig();
+    expect(k.melde.mock.calls.at(-1)[0]).toMatch(/1 sperrender Befund und 2 Warnungen/);
   });
   it("scheitert ein Stück: der Monat hält an, nachladen, die Meldung nennt den Grund", async () => {
     const k = kontext(betrieb({ extra: { personen: [...Array.from({ length: 10 }, (_, i) => person(`a${i}`)), person("p1", "planer")] } }));

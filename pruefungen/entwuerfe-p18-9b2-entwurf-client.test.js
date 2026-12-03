@@ -230,20 +230,46 @@ describe("P18-9b-2 setzeAbweichung heute, gestern, früher", () => {
 });
 
 describe("P18-9b-2 loescheAbweichung", () => {
-  it("künftiger Tag: setzt die Entwurfszelle auf den Wert der Schichtfolge (ohne Abweichung)", async () => {
+  /* Review W10 M-9: „zurück zur Schichtfolge“ als Marker (folge: true), nie ein geratener Wert. */
+  it("künftiger Tag: Entwurfszelle mit folge: true (die Abweichung entfällt mit der Veröffentlichung)", async () => {
     const k = kontext(betrieb());
     SPM.planEntwurfSenden.mockResolvedValue(entwurfOk());
     P(k).loescheAbweichung("b1", "2099-05-14");                        // veröffentlicht S, Folge F
     await fertig();
-    expect(SPM.planEntwurfSenden).toHaveBeenCalledWith({ ym: YM, basisVersion: 3, marke: MARKE, zellen: [{ person: "b1", tag: "2099-05-14", wert: "F" }] });
+    expect(SPM.planEntwurfSenden).toHaveBeenCalledWith({ ym: YM, basisVersion: 3, marke: MARKE, zellen: [{ person: "b1", tag: "2099-05-14", folge: true }] });
     expect(mand(k).abweichungen).toEqual({ "b1|2099-05-14": "S" });
   });
-  it("Folge frei: \"-\"", async () => {
+  /* M-9: Springer, nicht im Schichtdienst, Teilzeit — die rohe Folge wäre „F“, der Plan ist es nicht. */
+  for (const [name, extra] of [["Springer", { springer: true }], ["nicht im Schichtdienst", { imSchichtdienst: false }],
+    ["Teilzeit (Wochentage)", { teilzeit: { aktiv: true, modus: "wochentage", wochentage: [6] } }]]) {
+    it(`M-9 ${name}: künftig folge: true, heute wert null an den Sofortweg (nie ein explizites „F“)`, async () => {
+      const personen = [person("a1"), person("b1", "mitarbeiter", "e1"), person("p1", "planer")].map((x) => (x.id === "b1" ? { ...x, ...extra } : x));
+      const k = kontext(betrieb({ extra: { personen, abweichungen: { "b1|2099-05-14": "S", "b1|2099-05-10": "S" } } }));
+      SPM.planEntwurfSenden.mockResolvedValue(entwurfOk());
+      SPM.planSofortSenden.mockResolvedValue({ status: 200, daten: { ok: true, version: 4 } });
+      const akt = P(k);
+      akt.loescheAbweichung("b1", "2099-05-14");
+      await fertig();
+      akt.loescheAbweichung("b1", "2099-05-10");
+      await fertig();
+      expect(SPM.planEntwurfSenden.mock.calls[0][0].zellen).toEqual([{ person: "b1", tag: "2099-05-14", folge: true }]);
+      expect(SPM.planSofortSenden.mock.calls[0][0].zellen).toEqual([{ person: "b1", tag: "2099-05-10", wert: null }]);
+      expect(mand(k).abweichungen["b1|2099-05-10"]).toBeUndefined();   // gespiegelt: entfernt
+    });
+  }
+  it("Folge frei (15.): ebenso folge: true, kein Wert", async () => {
     const k = kontext(betrieb({ extra: { abweichungen: { "b1|2099-05-15": "S" } } }));
     SPM.planEntwurfSenden.mockResolvedValue(entwurfOk());
     P(k).loescheAbweichung("b1", "2099-05-15");
     await fertig();
-    expect(SPM.planEntwurfSenden.mock.calls[0][0].zellen).toEqual([{ person: "b1", tag: "2099-05-15", wert: "-" }]);
+    expect(SPM.planEntwurfSenden.mock.calls[0][0].zellen).toEqual([{ person: "b1", tag: "2099-05-15", folge: true }]);
+  });
+  it("heute ohne veröffentlichte Abweichung: nichts zu entfernen, nichts gesendet", async () => {
+    const k = kontext(betrieb());
+    P(k).loescheAbweichung("a1", "2099-05-10");
+    await fertig();
+    expect(SPM.planSofortSenden).not.toHaveBeenCalled();
+    expect(SPM.planEntwurfSenden).not.toHaveBeenCalled();
   });
   it("vorgestern: der PUT wie bisher", async () => {
     const k = kontext(betrieb({ extra: { abweichungen: { "b1|2099-05-08": "S" } } }));
@@ -251,6 +277,31 @@ describe("P18-9b-2 loescheAbweichung", () => {
     await fertig();
     expect(SPM.planEntwurfSenden).not.toHaveBeenCalled();
     expect(mand(k).abweichungen).toEqual({});
+  });
+});
+
+describe("P18-9b-2 L-17: Wert gleich der Folge → Abweichung entfernen (wie der bisherige Weg)", () => {
+  it("künftig: folge: true statt „F“", async () => {
+    const k = kontext(betrieb({ extra: { abweichungen: { "a1|2099-05-13": "S" } } }));
+    SPM.planEntwurfSenden.mockResolvedValue(entwurfOk());
+    P(k).setzeAbweichung("a1", "2099-05-13", "F");                    // Folge 13.: F
+    await fertig();
+    expect(SPM.planEntwurfSenden.mock.calls[0][0].zellen).toEqual([{ person: "a1", tag: "2099-05-13", folge: true }]);
+  });
+  it("frei an einem freien Folgetag: folge: true", async () => {
+    const k = kontext(betrieb({ extra: { abweichungen: { "a1|2099-05-15": "S" } } }));
+    SPM.planEntwurfSenden.mockResolvedValue(entwurfOk());
+    P(k).setzeAbweichung("a1", "2099-05-15", "-");                    // Folge 15.: frei
+    await fertig();
+    expect(SPM.planEntwurfSenden.mock.calls[0][0].zellen).toEqual([{ person: "a1", tag: "2099-05-15", folge: true }]);
+  });
+  it("heute: wert null an den Sofortweg", async () => {
+    const k = kontext(betrieb({ extra: { abweichungen: { "a1|2099-05-10": "S" } } }));
+    SPM.planSofortSenden.mockResolvedValue({ status: 200, daten: { ok: true, version: 4 } });
+    P(k).setzeAbweichung("a1", "2099-05-10", "F");
+    await fertig();
+    expect(SPM.planSofortSenden.mock.calls[0][0].zellen).toEqual([{ person: "a1", tag: "2099-05-10", wert: null }]);
+    expect(mand(k).aenderungen.map((a) => [a.von, a.nach])).toEqual([["S", "F"]]);
   });
 });
 

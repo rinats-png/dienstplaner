@@ -10,8 +10,9 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { NICHT_UEBERNOMMEN_GRUENDE } from "../server/lib/selbstplanung.mjs";
 
-const SPM = { planSofortSenden: vi.fn(), planEntwurfSenden: vi.fn(), offen: false, gescheitert: null,
+const SPM = { planSofortSenden: vi.fn(), planEntwurfSenden: vi.fn(), offen: false, gescheitert: null, aufschieben: false,
   schreibenAbschliessen: vi.fn(async () => { if (!SPM.gescheitert) SPM.offen = false; }) };
 vi.mock("../src/speicher.js", async (original) => ({ ...(await original()),
   planSofortSenden: (...a) => SPM.planSofortSenden(...a), planEntwurfSenden: (...a) => SPM.planEntwurfSenden(...a),
@@ -30,7 +31,7 @@ beforeAll(async () => {
   ({ aktionenPlanung: P } = await import("../src/app/aktionen/planung.js"));
 });
 afterAll(() => { vi.useRealTimers(); });
-beforeEach(() => { SPM.planSofortSenden.mockReset(); SPM.planEntwurfSenden.mockReset(); SPM.schreibenAbschliessen.mockClear(); SPM.offen = false; SPM.gescheitert = null; });
+beforeEach(() => { SPM.planSofortSenden.mockReset(); SPM.planEntwurfSenden.mockReset(); SPM.schreibenAbschliessen.mockClear(); SPM.offen = false; SPM.gescheitert = null; SPM.aufschieben = false; });
 
 const person = (id, rolle = "mitarbeiter") => ({ id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: "e1",
   eintritt: "2020-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
@@ -56,7 +57,11 @@ function betrieb({ markiert = true, extra = {} } = {}) {
 const PLANER = { person: { id: "p1", rolle: "planer", bereich: "ALLE" }, rolle: "planer", mandant: {} };
 function kontext(m) {
   const k = { ref: { current: { mandanten: [m], session: { mandantId: "m1" } } }, melde: vi.fn(), wer: () => "Vp1 Np1", sitz: PLANER,
-    mUpd: vi.fn((fn) => { SPM.offen = true; const s = k.ref.current; k.ref.current = { ...s, mandanten: s.mandanten.map((x) => (x.id === "m1" ? fn(x) : x)) }; }),
+    mUpd: vi.fn((fn) => {
+      /* Wie React: der Updater läuft erst beim nächsten Rendern (M-11), danach steht das Speichern aus. */
+      const anwenden = () => { const s = k.ref.current; k.ref.current = { ...s, mandanten: s.mandanten.map((x) => (x.id === "m1" ? fn(x) : x)) }; SPM.offen = true; };
+      if (SPM.aufschieben) setTimeout(anwenden, 20); else anwenden();
+    }),
     serverstandNachladen: vi.fn(async (spiegeln) => { k.ref.current = spiegeln(k.ref.current); }) };
   return k;
 }
@@ -83,14 +88,52 @@ describe("P18-9b-4 rundeUebernehmen", () => {
     expect(m.abweichungen).toEqual({ "a3|2099-05-08": "F", "a4|2099-06-02": "F", "a2|2099-05-10": "S" });   // a2 gespiegelt (Sofortweg)
     expect(m.abweichungen["a0|2099-05-12"]).toBeUndefined();     // Entwurf
     expect(m.entwuerfe[YM].marke).toBe(M2);
+    /* Info W10: die Meldung spricht von der Runde. */
+    expect(k.melde.mock.calls.map((c) => c[0])).toContain("Runde: 1 im Entwurf, 1 sofort wirksam.");   // (Zeile 79 ruft den Rumpf erneut)
   });
-  it("scheitert das Speichern der Runde: nichts gesendet, Hinweis", async () => {
+  it("W10 M-11: Updater aufgeschoben (wie React) — trotzdem gesendet", async () => {
+    const k = kontext(betrieb());
+    SPM.aufschieben = true;
+    SPM.planSofortSenden.mockResolvedValue(sofortOk(4));
+    SPM.planEntwurfSenden.mockResolvedValue(entwurfOk(M2));
+    await P(k).rundeUebernehmen("r1", ALLE);
+    expect(SPM.planSofortSenden).toHaveBeenCalledTimes(1);
+    expect(SPM.planEntwurfSenden).toHaveBeenCalledTimes(1);
+    expect(mand(k).selbstplanung[0]).toMatchObject({ status: "uebernommen", uebernommen: 4 });
+  });
+  it("scheitert das Speichern der Runde: nichts gesendet, Hinweis; die Einträge stehen als nicht gespeichert, neuer Versuch möglich (M-10)", async () => {
     const k = kontext(betrieb());
     SPM.gescheitert = { lage: { art: "netz" } };
     await P(k).rundeUebernehmen("r1", ALLE);
     expect(SPM.planSofortSenden).not.toHaveBeenCalled();
     expect(SPM.planEntwurfSenden).not.toHaveBeenCalled();
     expect(k.melde.mock.calls.at(-1)[0]).toMatch(/Runde ist nicht gespeichert/);
+    const r = mand(k).selbstplanung[0];
+    expect(r).toMatchObject({ status: "geschlossen", uebernommen: 2, verworfen: 2 });
+    expect(r.nichtUebernommen).toEqual([
+      { personId: "a0", datum: "2099-05-12", dienstId: "F", grund: "nichtgespeichert" },
+      { personId: "a2", datum: "2099-05-10", dienstId: "S", grund: "nichtgespeichert" }]);
+  });
+  it("W10 M-10: scheitert der Entwurf (befund-sperrt), steht der Eintrag mit Grund an der Runde; Zähler korrigiert, neuer Versuch möglich", async () => {
+    const k = kontext(betrieb());
+    SPM.planSofortSenden.mockResolvedValue(sofortOk(4));
+    SPM.planEntwurfSenden.mockResolvedValue({ status: 409, daten: { ok: false, code: "befund-sperrt", text: "Ruhezeit." } });
+    await P(k).rundeUebernehmen("r1", ALLE);
+    const r = mand(k).selbstplanung[0];
+    expect(r).toMatchObject({ status: "geschlossen", uebernommen: 3, verworfen: 1 });
+    expect(r.nichtUebernommen).toEqual([{ personId: "a0", datum: "2099-05-12", dienstId: "F", grund: "nichtgespeichert" }]);
+    expect(mand(k).abweichungen["a2|2099-05-10"]).toBe("S");          // der Sofortweg ging durch
+    expect(k.melde.mock.calls.at(-1)[0]).toMatch(/^Runde: 1 sofort wirksam\. 1 nicht gespeichert: Eine Regel sperrt: Ruhezeit\./);
+    /* Neuer Versuch: der Knopf erscheint bei „geschlossen“ (selbstplanung.jsx). */
+    expect(NICHT_UEBERNOMMEN_GRUENDE.nichtgespeichert).toMatch(/erneut/);
+  });
+  it("W10 M-10: Netzfehler beim Senden — alle nicht bestätigten Einträge an der Runde", async () => {
+    const k = kontext(betrieb());
+    SPM.planSofortSenden.mockRejectedValue(new Error("netz"));
+    await P(k).rundeUebernehmen("r1", ALLE);
+    const r = mand(k).selbstplanung[0];
+    expect(r).toMatchObject({ status: "geschlossen", uebernommen: 2, verworfen: 2 });
+    expect(r.nichtUebernommen.map((e) => e.personId).sort()).toEqual(["a0", "a2"]);
   });
   it("nichts umzuleiten (alles vor gestern bzw. ohne Version): kein Senden", async () => {
     const k = kontext(betrieb({ extra: { selbstplanung: [{ id: "r1", status: "geschlossen", eintraege: [EINTRAEGE[2], EINTRAEGE[3]] }] } }));
@@ -112,7 +155,7 @@ describe("P18-9b-4 rundeUebernehmen", () => {
 describe("P18-9b-4 Quelltext", () => {
   it("planung.js: rundeUebernehmen geht über rundeUmleiten, der Rumpf leitet nur übernommene Einträge um", () => {
     const s = readFileSync(path.join(WURZEL, "src/app/aktionen/planung.js"), "utf8");
-    expect(s).toContain("rundeUebernehmen: (id, best) => rundeUmleiten(k, (umleiten) => mUpd((m0) => {");
+    expect(s).toContain("rundeUebernehmen: (id, best) => rundeUmleiten(k, id, (umleiten) => mUpd((m0) => {");
     const i = s.indexOf("if (umleiten && umleiten(e.personId, e.datum, e.dienstId)) { uebernommen++; return; }");
     expect(i).toBeGreaterThan(s.indexOf("if (!nehmen)"));
     expect(i).toBeGreaterThan(s.indexOf("abwesenheitTagAufheben(m, e.personId, e.datum)"));

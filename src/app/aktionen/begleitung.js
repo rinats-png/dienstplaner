@@ -7,7 +7,7 @@ import { waehltEinheit, eigeneEinheitVon, vorlauf, abwArt, briefingText, tagesau
 import { addDays, REGELSTAND } from "../../regelwerk.js";
 import { einheitAm, einheitDienst, schichtfolgeAm, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
-import { zellenSetzen } from "../../lib/entwurfsweg.js";
+import { zellenSetzen, FOLGE_MEHRFACH } from "../../lib/entwurfsweg.js";
 
 /* W5: Die Kalenderdatei (TEXT-Werte nach RFC 5545 §3.3.11 maskiert, Zeilen gefaltet) baut src/lib/kalenderdatei.js. */
 import { kalenderDatei } from "../../lib/kalenderdatei.js";
@@ -107,7 +107,7 @@ export function aktionenBegleitung(k) {
         }
         melde(`${aend.length} Einträge geändert.`);
         return { ...m, abweichungen: ab, aenderungen: [...aend, ...(m.aenderungen || [])].slice(0, 1200) };
-      }, "Mehrere Tage geändert")),
+      }, "Mehrere Tage geändert"), FOLGE_MEHRFACH),
       mehrfachAbwesenheit: (ids, von, bis, art) => mUpd((m) => {
         const neu = ids.map((pid) => ({ id: uid("a"), personId: pid, art, von, bis, notiz: "Sammeleintrag" }));
         melde(`${neu.length}× ${abwArt(art).label} eingetragen.`);
