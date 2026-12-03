@@ -95,6 +95,7 @@
    ein fremdes Blatt es nicht mit.
    ========================================================================== */
 
+import { kontofaktorBenachrichtigen } from "./kontofaktor-benachrichtigung.mjs";
 import { randomBytes } from "node:crypto";
 import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { passwortPruefen, passwortAblegen } from "./passwoerter.mjs";
@@ -111,7 +112,7 @@ import { arbeitssitzungenBeenden } from "./arbeitssitzung.mjs";
 import {
   kontoFaktorId, kontoFaktorStand, kontoFaktorBeginnen, kontoFaktorVorpruefen,
   kontoFaktorBestaetigen, kontoFaktorPruefen, kontoFaktorAktiv, kontoWiederherstellungNeu,
-  kontoFaktorWechselBeginnen, kontoFaktorWechselBestaetigen,
+  kontoFaktorWechselBeginnen, kontoFaktorWechselBestaetigen, kontoFaktorWechselVorpruefen,
 } from "./kontofaktor.mjs";
 import {
   ersteinrichtungFuerKonto, ersteinrichtungEinloesen, ersteinrichtungFehlversuch,
@@ -121,6 +122,12 @@ import {
     verlangt neben Adresse und Passwort den Ersteinrichtungscode dieses Kontos.
     Diesen Satz sieht nur, wer das Passwort kennt; er sagt nicht, ob ein Code
     fehlte, abgelaufen, verbraucht, gesperrt oder fremd war. */
+/** E-16 (Review W10 L-13): Der Gerätewechsel gilt, aber Epoche oder Abmelden danach scheiterten — die neuen
+    Wiederherstellungscodes gingen nicht hinaus. */
+export const HINWEIS_WECHSEL_NEU_ANMELDEN =
+  "Das neue Gerät gilt, das alte nicht mehr. Nicht alle bisherigen Sitzungen ließen sich beenden; sie gelten trotzdem "
+  + "nicht mehr. Die neuen Wiederherstellungscodes konnten nicht angezeigt werden: Bitte mit Passwort und Code aus der "
+  + "neuen App anmelden und die Wiederherstellungscodes neu erzeugen (WR-2).";
 export const HINWEIS_ERSTEINRICHTUNG =
   "Für die Einrichtung des zweiten Faktors ist der gültige Ersteinrichtungscode dieses Kontos nötig. Ihn stellt die "
   + "Organisationsleitung in der Anwendung aus (oder, für die Leitung selbst, der Betreiber); er gilt 72 Stunden.";
@@ -481,7 +488,18 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
         hinweis: "Geheimnis und Adresse für das NEUE Gerät erscheinen genau einmal. Bis zur Bestätigung mit dem ersten "
           + "Code aus der neuen App (innerhalb von 15 Minuten) gilt das bisherige Gerät weiter." } };
     }
-    /* wechsel-bestaetigen: Sitzungen zuerst beenden (scheitert das: nichts gewechselt), dann wechseln, dann Epoche. */
+    /* wechsel-bestaetigen. Review W10 L-13: ZUERST offenen Wechsel und Code vorprüfen (unter der Sperre, nichts
+       gespeichert) — erst wer den Code des neuen Geräts hat, beendet Sitzungen. Dann Sitzungen beenden (scheitert das:
+       nichts gewechselt), dann wechseln, dann Epoche. */
+    const wechselNichts = () => nein("faktor-nichts", "Es ist kein Gerätewechsel begonnen (oder er ist älter als 15 Minuten).");
+    let vp;
+    try { vp = await kontoFaktorWechselVorpruefen(store, id, code); } catch { return nichtPruefbar("faktor-lesen"); }
+    if (!vp.ok) {
+      const g = "grund" in vp ? vp.grund : "";
+      if (g === "pfeffer") return nichtPruefbar("faktor-pfeffer");
+      if (g === "kein-wechsel" || g === "nicht-aktiv") return wechselNichts();
+      return nein("zweifaktor-falsch", HINWEIS_FAKTOR_FALSCH);
+    }
     const vorher = await ueberallAbmelden(id, { sitzungsAblage }).catch(() => ({ beendet: 0, fehler: 1 }));
     if (vorher.fehler) return nichtPruefbar("sitzungen");
     let r;
@@ -490,10 +508,11 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
       const g = "grund" in r ? r.grund : "";
       if (g === "pfeffer") return nichtPruefbar("faktor-pfeffer");
       if (g === "epoche") return nichtPruefbar("faktor-epoche");
-      if (g === "kein-wechsel" || g === "nicht-aktiv")
-        return nein("faktor-nichts", "Es ist kein Gerätewechsel begonnen (oder er ist älter als 15 Minuten).");
+      if (g === "kein-wechsel" || g === "nicht-aktiv") return wechselNichts();
       return nein("zweifaktor-falsch", HINWEIS_FAKTOR_FALSCH);
     }
+    /* M-7: Der Inhaber erfährt es an seiner bestätigten Adresse (ohne Code, ohne Link). */
+    kontofaktorBenachrichtigen(store, id, "gewechselt");
     const neueEpoche = await (async () => {
       const k = await accountLesenPerId(store, id);
       if (!k) return false;
@@ -501,7 +520,8 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
       return !!(x && x.ok);
     })().catch(() => false);
     const danach = await ueberallAbmelden(id, { sitzungsAblage }).catch(() => ({ beendet: 0, fehler: 1 }));
-    if (!neueEpoche || danach.fehler) return nein("sitzungen", HINWEIS_FAKTOR_AKTIV_NEU_ANMELDEN);
+    /* L-13: Der Wechsel gilt schon — die Antwort muss das sagen, auch ohne die neuen Codes. */
+    if (!neueEpoche || danach.fehler) return nein("sitzungen", HINWEIS_WECHSEL_NEU_ANMELDEN);
     return { ok: true, sitzungenBeendet: vorher.beendet + danach.beendet,
       daten: { aktiv: true, gewechselt: true, wiederherstellung: /** @type {any} */ (r).wiederherstellung,
         hinweis: "Das neue Gerät ist eingerichtet; das alte gilt nicht mehr. Neue Wiederherstellungscodes erscheinen "
@@ -612,6 +632,8 @@ export async function kontoFaktorAktion(store, { email, passwort, aktion, zweifa
   })().catch(() => false);
   /* Aufgeräumt wird in jedem Fall, auch wenn die Epoche nicht stieg. */
   const danach = await ueberallAbmelden(id, { sitzungsAblage }).catch(() => ({ beendet: 0, fehler: 1 }));
+  /* M-7: Der Faktor ist aktiv — der Inhaber erfährt es an seiner bestätigten Adresse (auch wenn unten etwas scheitert). */
+  kontofaktorBenachrichtigen(store, id, "eingerichtet");
   if (!neueEpoche || danach.fehler) return nein("sitzungen", HINWEIS_FAKTOR_AKTIV_NEU_ANMELDEN);
   return { ok: true, sitzungenBeendet: vorher.beendet + danach.beendet,
     daten: { aktiv: true, wiederherstellung: e.wiederherstellung,

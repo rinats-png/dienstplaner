@@ -91,6 +91,7 @@ import { passwortAbgeloestImBuch } from "./kontowiderrufbuch.mjs";
 import { kontoFaktorAktiv, kontoFaktorPruefen, kontoFaktorId } from "./kontofaktor.mjs";
 import { bremse, entlasten, protokoll, GRENZEN } from "./schutz.mjs";
 import { mitgliedschaftenDesRaums } from "./accounts.mjs";
+import { kontofaktorBenachrichtigen } from "./kontofaktor-benachrichtigung.mjs";
 import { ERSTEINRICHTUNG_ROLLEN, ersteinrichtungscodeAnlegen, ersteinrichtungscodesDesKontosWiderrufen }
   from "./zugangscode-ersteinrichtung.mjs";
 
@@ -394,12 +395,13 @@ export async function faktorcodeAusstellen(store, { sitzung: s, bestand, personI
   if (!p) return nein(404, "Diese Person gibt es in deinem Betrieb nicht (oder sie ist nicht aktiv).", "person unbekannt");
   if (!ERSTEINRICHTUNG_ROLLEN.includes(p.rolle))
     return nein(409, "Für diese Rolle ist kein zweiter Faktor vorgesehen.", `rolle ohne faktor (${p.rolle})`);
-  /* Die eigene Person darf sich selbst einen Code ausstellen (ohne Pflicht: freiwilliger Faktor am eigenen Konto); für
-     andere gilt dieselbe Grenze wie beim Einladen — nur Rollen unterhalb der eigenen. */
-  if (String(p.id) !== String(s.person)) {
-    const urteil = darfVergeben(vergeber, p.rolle, null);
-    if (!urteil.ok) return nein(403, urteil.grund, `rolle nicht vergebbar (${p.rolle})`);
-  }
+  /* Review W10 M-7: kein Code für sich selbst. Ohne Pflicht genügte dafür das Passwort einer Kontositzung — wer es
+     stiehlt, bände sein eigenes Gerät an das Konto und sperrte den Inhaber dauerhaft aus. Den Code der Leitung stellt
+     der Betreiber aus (werkzeug/ersteinrichtungscode-neu.mjs). Für andere: nur Rollen unterhalb der eigenen. */
+  if (s.person !== null && s.person !== undefined && String(p.id) === String(s.person))
+    return nein(403, "Den eigenen Code stellt der Betreiber aus, nicht die Anwendung.", "selbst");
+  const urteil = darfVergeben(vergeber, p.rolle, null);
+  if (!urteil.ok) return nein(403, urteil.grund, `rolle nicht vergebbar (${p.rolle})`);
   const raum = String(s.bestand);
   const betrieb = bestand.mandanten.findIndex((x) => x && x.id === m.id);
   let mitglieder;
@@ -416,21 +418,40 @@ export async function faktorcodeAusstellen(store, { sitzung: s, bestand, personI
   if (passend.length > 1)
     return nein(409, "Für diese Person gibt es mehrere Konten. Bitte den Betreiber fragen.", "mehrere konten");
   const accountId = String(passend[0].accountId);
-  let aktiv;
-  try { aktiv = await kontoFaktorAktiv(store, accountId); } catch { return nein(503, NICHT_LESBAR, "faktor nicht lesbar"); }
-  if (aktiv)
-    return nein(409, "Am Konto ist der zweite Faktor schon eingerichtet. Ein neues Gerät richtet die Person am Konto selbst ein "
-      + "(Passwort und aktueller Code); bei Verlust gilt das Wiederherstellungsverfahren.", "faktor aktiv");
-  try { await ersteinrichtungscodesDesKontosWiderrufen(store, { accountId, raum }); }
-  catch { return nein(503, NICHT_LESBAR, "alte codes nicht widerrufbar"); }
-  let ec;
-  try {
-    ec = await ersteinrichtungscodeAnlegen(store, { raum, mandantId: m.id, betrieb, person: String(p.id),
-      name: personName(p), accountId, rolle: p.rolle, jetzt });
-  } catch { ec = { ok: false, grund: "ablage" }; }
-  if (!ec.ok || !ec.code || !ec.bis) return nein(503, "Der Code ließ sich gerade nicht ausstellen. Bitte später erneut versuchen.",
-    `anlegen: ${ec.grund || "?"}`);
-  return { ok: true, code: ec.code, bis: ec.bis, person: { id: String(p.id), name: personName(p) }, rolle: p.rolle };
+  /* Review W10 L-14: Prüfen, Widerrufen und Ausstellen je Konto nacheinander — zwei gleichzeitige Aufrufe ergeben
+     genau einen gültigen Code (der spätere widerruft den früheren). */
+  const r = await jeKonto(accountId, async () => {
+    let aktiv;
+    try { aktiv = await kontoFaktorAktiv(store, accountId); } catch { return nein(503, NICHT_LESBAR, "faktor nicht lesbar"); }
+    if (aktiv)
+      return nein(409, "Am Konto ist der zweite Faktor schon eingerichtet. Ein neues Gerät richtet die Person am Konto selbst ein "
+        + "(Passwort und aktueller Code); bei Verlust gilt das Wiederherstellungsverfahren.", "faktor aktiv");
+    try { await ersteinrichtungscodesDesKontosWiderrufen(store, { accountId, raum }); }
+    catch { return nein(503, NICHT_LESBAR, "alte codes nicht widerrufbar"); }
+    let ec;
+    try {
+      ec = await ersteinrichtungscodeAnlegen(store, { raum, mandantId: m.id, betrieb, person: String(p.id),
+        name: personName(p), accountId, rolle: p.rolle, jetzt });
+    } catch { ec = { ok: false, grund: "ablage" }; }
+    if (!ec.ok || !ec.code || !ec.bis) return nein(503, "Der Code ließ sich gerade nicht ausstellen. Bitte später erneut versuchen.",
+      `anlegen: ${ec.grund || "?"}`);
+    return { ok: /** @type {true} */ (true), code: ec.code, bis: ec.bis };
+  });
+  if (!r.ok) return r;
+  /* M-7: Der Inhaber erfährt es an seiner bestätigten Adresse — ohne Code, ohne Link. */
+  kontofaktorBenachrichtigen(store, accountId, "code");
+  return { ok: true, code: r.code, bis: r.bis, person: { id: String(p.id), name: personName(p) }, rolle: p.rolle };
+}
+
+/* L-14: Eine Reihe je Konto (ein Serverprozess, Prozesssperre in server.mjs). */
+const kontoReihen = new Map();
+function jeKonto(accountId, arbeit) {
+  const vorher = kontoReihen.get(accountId) || Promise.resolve();
+  const lauf = vorher.catch(() => {}).then(arbeit);
+  const ende = lauf.catch(() => {});
+  kontoReihen.set(accountId, ende);
+  ende.then(() => { if (kontoReihen.get(accountId) === ende) kontoReihen.delete(accountId); });
+  return lauf;
 }
 
 /* --------------------------------------------------------------------------

@@ -39,9 +39,14 @@ Auf der Basis sind 12 Prüfungen rot und 2 übersprungen, weil das Modul fehlt. 
 **Bedingungen für `POST /api/einladung/faktorcode`:**
 
 - **Wer ausstellt:** eine Leitung mit Rollenvergabe und frischer Bestätigung. Unter Pflicht ist das ein Code aus der eigenen App.
+- **Nie für sich selbst** (Review W10 M-7): Ohne Pflicht genügte das Passwort einer Kontositzung, und ein Passwortdieb
+  hätte sein eigenes Gerät an das Konto gebunden. Den Code der Leitung stellt der Betreiber aus
+  (`werkzeug/ersteinrichtungscode-neu.mjs`).
+- **Benachrichtigung** (M-7): bei Codeausstellung, Faktoreinrichtung und Gerätewechsel eine Mail an die bestätigte
+  Kontoadresse, ohne Code, Geheimnis und Link (`server/lib/kontofaktor-benachrichtigung.mjs`).
+- **Ein Code je Konto** (L-14): Prüfen, Widerrufen und Ausstellen laufen je Konto nacheinander.
 - **Für wen:**
-  - Für eine aktive Person des eigenen Betriebs, und nur für Rollen unterhalb der eigenen. Für sich selbst ist es erlaubt; ohne Pflicht entsteht so ein
-    freiwilliger Faktor am Konto.
+  - Für eine aktive Person des eigenen Betriebs, und nur für Rollen unterhalb der eigenen.
   - Gebunden an genau das Konto mit aktiver Mitgliedschaft dieser Person in dieser Rolle.
 - **Absagen:**
   - 404, wenn es kein Konto gibt oder die Person fremd oder unbekannt ist.
@@ -56,7 +61,10 @@ Auf der Basis sind 12 Prüfungen rot und 2 übersprungen, weil das Modul fehlt. 
 1. `wechsel-beginnen` braucht Adresse, Passwort und einen frischen Code aus der bisherigen App. Ein Wiederherstellungscode genügt nicht (Entscheidungen
    8 und 9). Danach wird das neue Geheimnis neben dem aktiven Faktor vorgemerkt.
 2. Der alte Faktor gilt unverändert weiter, bis der Wechsel bestätigt ist. Ein abgebrochener Wechsel sperrt also niemanden aus.
-3. `wechsel-bestaetigen` braucht den ersten Code aus der neuen App, höchstens 15 Minuten nach dem Beginn.
+3. `wechsel-bestaetigen` braucht den ersten Code aus der neuen App, höchstens 15 Minuten nach dem Beginn. Offener Wechsel
+   und Code werden zuerst unter der Sperre vorgeprüft; erst dann enden Sitzungen (Review W10 L-13: sonst meldete das
+   Passwort allein den Inhaber überall ab). Scheitern Epoche oder Abmelden danach, sagt die Antwort: Das neue Gerät gilt,
+   die Wiederherstellungscodes bitte über WR-2 neu erzeugen.
 4. Die Bestätigung ersetzt Geheimnis, Generation und Wiederherstellungscodes in einem Schreibvorgang. Sie beendet alle Sitzungen und erhöht die Epoche.
 5. Danach gilt das alte Gerät nicht mehr, und keiner der alten Wiederherstellungscodes gilt mehr.
 
@@ -71,7 +79,7 @@ Option A bleibt bindend.
 | Verwalter (`/einrichten`) | Schlüssel und TOTP, Pflicht in der Produktion | beim Anlegen | wie Betreiber | Schlüssel erneuern | Betreiber |
 | Leitung, Planung, Unterplanung, Kunde mit **Zugangscode** | Code und TOTP; ohne Faktor 403 `einrichten` | mit dem Code allein (`beginnen`/`bestaetigen`); eine laufende Einrichtung lässt sich nicht überschreiben | einmal, neu nur mit TOTP | neuer Zugangscode durch Leitung oder Betreiber | WR-3 (Schalter `CENTRIC_KONTOWIEDERHERSTELLUNG`, siehe E-7) oder neuer Code |
 | Leitung mit **Konto** | Passwort und TOTP; ohne Faktor 403 `zweifaktor-pflicht` mit `einrichten` | Adresse, Passwort und Ersteinrichtungscode (Testbetrieb, Betreiber offline) | einmal, neu nur mit TOTP | **neu:** `wechsel-*` | **kein Weg** (siehe 5.2) |
-| Planung, Unterplanung mit **Konto** | wie Leitung | **neu:** Code von der Leitung (`/api/einladung/faktorcode`) | wie Leitung | **neu:** `wechsel-*` | **kein Weg** (siehe 5.2) |
+| Planung, Unterplanung mit **Konto** | wie Leitung | **neu:** Code von der Leitung (`/api/einladung/faktorcode`, nie für sich selbst) | wie Leitung | **neu:** `wechsel-*` | **kein Weg** (siehe 5.2) |
 | Mitarbeiter, Schichtverantwortung, Betriebsrat | ohne Pflicht | Zugangscode: freiwillig mit dem Code; Konto: kein Weg zum freiwilligen Faktor (`faktorcode` antwortet 409, E-16 verlangt ihn nicht) | wie oben | wie oben | wie oben |
 
 **Negativfälle in der neuen Prüfung:**
@@ -139,6 +147,12 @@ node werkzeug/zweifaktor-bereitschaft.mjs --sicherung <Ordner>        # oder: --
      der Entscheidungen 8 und 9 und OPT-1-F.
 
 **Weitere Grenzen:**
+
+- **Pflicht ist kontoweit (OPT-4):** Jeder Ersteinrichtungscode setzt `faktorPflicht` am Konto, und ein einmal
+  aktivierter Faktor bleibt Pflicht (Konto-Widerrufbuch, BE-2 A1). Ein Code aus Betrieb A macht den Faktor damit für
+  dasselbe Konto auch in Betrieb B zur Pflicht (dort für Leitungs-, Planungs- und Kundenrollen; die Anmeldung verlangt
+  ihn dann ohnehin bei jedem Login). Gewollt: ein Faktor je Person, nicht je Betrieb. Hinweis für die Leitung von B:
+  Ein Mitglied, das in A einen Faktor eingerichtet hat, meldet sich auch in B nur mit dem Code aus der App an.
 
 - `kunde` ist keine Mitgliedschaftsrolle. Kunden kommen nur über Zugangscodes und sind dort abgedeckt.
 - Bei einem Rücksprung der Ablage lebt nach einem Gerätewechsel das alte Gerät wieder auf. Das gilt genauso für `wiederherstellung-neu`. Die Pflicht

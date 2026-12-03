@@ -557,17 +557,38 @@ export async function zweifaktorWechselBeginnen(store, id, konto, code, ms = Dat
  * keiner der alten gilt mehr. Die Codes verlassen den Server genau hier, einmal.
  * @returns {Promise<{ok: true, wiederherstellung: string[]}|{ok: false, fehler: string}>}
  */
+/**
+ * E-16 (Review W10 L-13): Würde dieser Code den offenen Wechsel bestätigen? Prüft unter der Sperre, speichert nichts —
+ * damit der Aufrufer erst DANACH alle Sitzungen beendet (sonst meldete schon das Passwort allein den Inhaber überall ab).
+ * @returns {Promise<{ok: boolean, fehler?: string}>}
+ */
+export async function zweifaktorWechselVorpruefen(store, id, code, ms = Date.now()) {
+  return unterSperre(id, async () => {
+    const e = await store.get(SCHLUESSEL(id), { type: "json" });
+    if (!e || e.stand !== "aktiv" || e.ruecksprungSperre === true) return { ok: false, fehler: "nicht-aktiv" };
+    const w = wechselOffen(e, ms);
+    if (!w) return { ok: false, fehler: "kein-wechsel" };
+    const roh = entschluesseln(w.geheimnis, id);
+    if (!roh) return { ok: false, fehler: "pfeffer" };
+    return codePruefen(roh, String(code ?? "").replace(/\s/g, ""), ms, -1).ok ? { ok: true } : { ok: false, fehler: "code" };
+  });
+}
+
+/** Der offene, noch gültige Wechsel am aktiven Eintrag (an die Generation beim Beginn gebunden), sonst null. */
+function wechselOffen(e, ms) {
+  const w = e && e.wechsel;
+  return w && typeof w === "object" && w.geheimnis && Number.isFinite(Date.parse(w.begonnen))
+    && Date.parse(w.begonnen) + EINRICHTUNG_FRIST_MS > ms && (w.generation || null) === (e.generation || null) ? w : null;
+}
+
 export async function zweifaktorWechselBestaetigen(store, id, code, ms = Date.now()) {
   const ep = await whEpoche();
   if (ep.gebunden && !ep.epoche) return { ok: false, fehler: "epoche" };
   return unterSperre(id, async () => {
     const e = await store.get(SCHLUESSEL(id), { type: "json" });
     if (!e || e.stand !== "aktiv" || e.ruecksprungSperre === true) return { ok: false, fehler: "nicht-aktiv" };
-    const w = e.wechsel;
-    const offen = !!(w && typeof w === "object" && w.geheimnis
-      && Number.isFinite(Date.parse(w.begonnen)) && Date.parse(w.begonnen) + EINRICHTUNG_FRIST_MS > ms
-      && (w.generation || null) === (e.generation || null));
-    if (!offen) return { ok: false, fehler: "kein-wechsel" };
+    const w = wechselOffen(e, ms);
+    if (!w) return { ok: false, fehler: "kein-wechsel" };
     const roh = entschluesseln(w.geheimnis, id);
     if (!roh) return { ok: false, fehler: "pfeffer" };
     const p = codePruefen(roh, String(code ?? "").replace(/\s/g, ""), ms, -1);

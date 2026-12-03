@@ -36,7 +36,7 @@ import { createHash } from "node:crypto";
 import {
   zweifaktorStand, zweifaktorBeginnen, zweifaktorBestaetigenVorpruefen,
   zweifaktorBestaetigen, zweifaktorPruefen, wiederherstellungNeu,
-  zweifaktorWechselBeginnen, zweifaktorWechselBestaetigen,
+  zweifaktorWechselBeginnen, zweifaktorWechselBestaetigen, zweifaktorWechselVorpruefen,
 } from "./zweifaktor.mjs";
 import { kontoFaktorPflichtVermerken, whCodeImBuch, whCodeVerbrauchVermerken } from "./kontowiderrufbuch.mjs";
 
@@ -192,4 +192,14 @@ export async function kontoFaktorWechselBestaetigen(store, accountId, code) {
   if (!r.ok) return { ok: false, grund: /** @type {{fehler: string}} */ (r).fehler || "code" };
   await kontoFaktorPflichtVermerken(store, accountId).catch(() => null);
   return { ok: true, wiederherstellung: r.wiederherstellung };
+}
+
+/**
+ * E-16 (L-13): Würde dieser Code den offenen Gerätewechsel bestätigen? Speichert nichts.
+ * @returns {Promise<{ok: boolean, grund?: string}>}
+ */
+export async function kontoFaktorWechselVorpruefen(store, accountId, code) {
+  if (!brauchbar(accountId)) return { ok: false, grund: "kontokennung" };
+  const v = await zweifaktorWechselVorpruefen(store, kontoFaktorId(accountId), String(code || ""));
+  return v.ok ? { ok: true } : { ok: false, grund: v.fehler || "code" };
 }

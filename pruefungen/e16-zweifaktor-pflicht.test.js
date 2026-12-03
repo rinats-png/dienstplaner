@@ -435,3 +435,89 @@ describe("E-16 D: Bereitschaftsnachweis", () => {
     expect(r.daten.code).toBeUndefined();
   });
 });
+
+/* --------------------------------------------------------------------------
+   Review W10 zu 9e5b3c36: M-7, L-13, L-14 (rot vor der Behebung)
+   -------------------------------------------------------------------------- */
+describe("Review W10: M-7 kein Selbst-Code, Benachrichtigung; L-13 kein Abmelden ohne Code; L-14 ein Code", () => {
+  /** @type {any} */ let L;
+  /** @type {any[]} */ let briefe;
+  let KB;
+  beforeAll(async () => {
+    KB = await import("../server/lib/kontofaktor-benachrichtigung.mjs");
+    briefe = [];
+    KB.kontofaktorMailWeg(async (an, betreff, text) => { briefe.push({ an, betreff, text }); return { ok: true, trocken: true }; });
+    L = await leitungMitFaktor("w10");
+  });
+  afterAll(() => { if (KB) KB.kontofaktorMailWeg(undefined); });
+  const an = (email) => briefe.filter((b) => b.an === email);
+
+  it("M-7: die Leitung stellt sich selbst keinen Code aus (auch mit gültigem App-Code)", async () => {
+    const r = await faktorcode(L.token, L.person, { zweifaktor: totp(L.F.geheimnis) });
+    expect(r.status, r.text).toBe(403);
+    expect(r.daten.code).toBeUndefined();
+    expect(r.daten.fehler).toMatch(/Betreiber/);
+    weiter();
+  });
+
+  it("M-7: Benachrichtigung an die bestätigte Adresse bei Code, Einrichtung und Gerätewechsel — ohne Code und Geheimnis", async () => {
+    const M = await mitglied(L, "p_w10_post", "planer");
+    const fc = await faktorcode(L.token, M.person, { zweifaktor: totp(L.F.geheimnis) });
+    expect(fc.status).toBe(200);
+    weiter();
+    await vi.waitFor(() => expect(an(M.email).length).toBe(1));
+    const G = await faktorEinrichten(M, fc.daten.code);
+    await vi.waitFor(() => expect(an(M.email).length).toBe(2));
+    const b = await anfrage({ rumpf: { email: M.email, passwort: GUT, zweifaktorAktion: "wechsel-beginnen", zweifaktor: totp(G.geheimnis) } });
+    expect(b.status).toBe(200);
+    weiter();
+    const ok = await anfrage({ rumpf: { email: M.email, passwort: GUT, zweifaktorAktion: "wechsel-bestaetigen",
+      zweifaktor: totp(b.daten.geheimnis) } });
+    expect(ok.status).toBe(200);
+    await vi.waitFor(() => expect(an(M.email).length).toBe(3));
+    const texte = an(M.email).map((x) => `${x.betreff}\n${x.text}`);
+    expect(texte[0]).toMatch(/Code zur Einrichtung/);
+    expect(texte[1]).toMatch(/eingerichtet/);
+    expect(texte[2]).toMatch(/gewechselt/);
+    for (const t of texte) {
+      for (const geheim of [fc.daten.code, G.geheimnis, b.daten.geheimnis, ...G.codes, ...ok.daten.wiederherstellung])
+        expect(t).not.toContain(geheim);
+      expect(t).not.toMatch(/https?:\/\//);
+    }
+    /* Eine falsche Wechselbestätigung benachrichtigt nicht. */
+    weiter();
+    await anfrage({ rumpf: { email: M.email, passwort: GUT, zweifaktorAktion: "wechsel-bestaetigen", zweifaktor: "000000" } });
+    expect(an(M.email).length).toBe(3);
+  });
+
+  it("L-13: wechsel-bestaetigen ohne offenen Wechsel oder mit falschem Code beendet keine Sitzung", async () => {
+    const K = await mitErsteinrichtung("w10-l13");
+    const F = await faktorEinrichten(K);
+    const keks = await angemeldet(K.email, { zweifaktor: totp(F.geheimnis) });
+    expect((await waehlen(keks, K.raum)).status).toBe(200);
+    const ohne = await anfrage({ rumpf: { email: K.email, passwort: GUT, zweifaktorAktion: "wechsel-bestaetigen", zweifaktor: "123456" } });
+    expect(ohne.status).toBe(409);
+    expect((await waehlen(keks, K.raum)).status, "nach Bestätigung ohne Wechsel").toBe(200);
+    const b = await anfrage({ rumpf: { email: K.email, passwort: GUT, zweifaktorAktion: "wechsel-beginnen", zweifaktor: totp(F.geheimnis) } });
+    expect(b.status).toBe(200);
+    weiter();
+    const falsch = await anfrage({ rumpf: { email: K.email, passwort: GUT, zweifaktorAktion: "wechsel-bestaetigen",
+      zweifaktor: totp(F.geheimnis) } });
+    expect(falsch.status).toBe(401);
+    expect((await waehlen(keks, K.raum)).status, "nach falschem Code").toBe(200);
+  });
+
+  it("L-14: zwei gleichzeitige Ausstellungen für dasselbe Konto ergeben genau einen gültigen Code", async () => {
+    const E = await import("../server/lib/einladungen.mjs");
+    const M = await mitglied(L, "p_w10_rennen", "planer");
+    const g = await B.bestandLesen(laden(), L.raum);
+    const s = { rolle: "leitung", person: L.person, mandantId: L.mandantId, bestand: L.raum, betrieb: 0 };
+    const [a, b] = await Promise.all([E.faktorcodeAusstellen(laden(), { sitzung: s, bestand: g.bestand, personId: M.person }),
+      E.faktorcodeAusstellen(laden(), { sitzung: s, bestand: g.bestand, personId: M.person })]);
+    expect(a.ok && b.ok, JSON.stringify([a, b])).toBe(true);
+    const gueltig = [];
+    for (const c of [a.code, b.code])
+      if ((await ZE.ersteinrichtungFuerKonto(laden(), { code: c, accountId: M.accountId })).ok) gueltig.push(c);
+    expect(gueltig.length).toBe(1);
+  });
+});
