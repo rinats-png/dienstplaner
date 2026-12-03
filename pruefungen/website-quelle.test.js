@@ -365,6 +365,23 @@ describe("website-quelle W4: Pakete unter Zustand 5 ohne Preis und Schalter, fai
 describe("website-quelle W5: V4-Marke, Tokens und Schrift = Anwendung", () => {
   const q = () => readFileSync(join(WEB, "build.py"), "utf8");
 
+  /* V4-Tokens Version 3 (Designreferenz 2026-12-03): Früh/Spät/Nacht der Website in den Schichttönen der Referenz wie die
+     Anwendung; als nicht-textliche Grafik (Punkte, Balken, Ring) >= 3:1 auf Kachel, Kachelgrund, Seitengrund und dem
+     dunklen Band (WCAG 1.4.11). */
+  it("Schichttöne der Website: frueh/spaet/nacht aus den Tokens, >= 3:1 auf allen Flächen", async () => {
+    const T = await import("../src/v4/tokens.js");
+    const { kontrastVon } = await import("../src/gestalt/lesbar.js");
+    expect(q()).toContain('"hell": {"fruh": "frueh", "spat": "spaet", "nachtm": "nacht", "frei": "lineStark"}');
+    expect(q()).toContain('"dunkel": {"fruh": "frueh", "spat": "spaet", "nachtm": "nacht", "frei": "lineStark"}');
+    for (const thema of ["hell", "dunkel"]) {
+      const f = T.V4_FARBEN[thema];
+      const flaechen = thema === "hell" ? [f.flaeche, f.flaecheStill, f.bg] : [f.flaeche, f.flaecheStill, f.bg, f.sidebar, f.sidebarTief];
+      for (const s of ["frueh", "spaet", "nacht"]) {
+        for (const g of flaechen) expect(kontrastVon(f[s], g), `${thema} ${s} auf ${g}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
   it("V4_FARBEN, V4_GLAS und V4_VERLAUF in build.py = src/v4/tokens.js (jeder Schlüssel, beide Erscheinungsbilder)", async () => {
     const T = await import("../src/v4/tokens.js");
     const block = /\nV4_FARBEN = \{\n([\s\S]*?)\n\}\n/.exec(q());
