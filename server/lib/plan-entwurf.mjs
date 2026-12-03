@@ -2,14 +2,15 @@
    ENTWURF SCHREIBEN — Serverweg (WP-23 Option C, P18-7)
 
    docs/acc45/P18-SCHNITT.md (P18-7), Entscheidungsvorlage 2.3.
-   POST /api/plan-entwurf { ym, basisVersion, entwurf, zellen: [{ person, tag, wert }] }
+   POST /api/plan-entwurf { ym, basisVersion, marke, zellen: [{ person, tag, wert }] }
    - wert: Dienstart des Betriebs oder "-" (frei) setzt die Entwurfszelle; null verwirft sie. Ist der Wert der
      veröffentlichte, fällt die Zelle weg (keine Änderung). Hat der Monat danach keine Zelle, fällt auch entwuerfe[ym].
    - `basis` setzt der Server: der veröffentlichte Wert, aufgelöst auf dem vollen, frisch gelesenen Stand (Review W6b
      I-3); bei erneutem Setzen der heutige veröffentlichte Wert. `von` aus der Sitzung, nur eine aktive Person des
      Betriebs (I-1); `herkunft` "mensch", `am` vom Server. Ein Client setzt keines dieser Felder.
-   - Nur Monate mit Version (die Basisversion eines Entwurfs ist ab 1, 2.2); Basisversion und Entwurf-Hash der Anfrage
-     müssen zum gespeicherten Stand passen. Nur Tage nach heute, nie in einem abgeschlossenen Monat.
+   - Nur Monate mit Version (die Basisversion eines Entwurfs ist ab 1, 2.2); Basisversion und Entwurfsmarke der Anfrage
+     müssen zum gespeicherten Stand passen. Die Marke ist undurchsichtig (entwurfsmarke.mjs, Review Koordinator
+     „Hash-Leck“); der Inhaltshash geht weder in die Anfrage noch in die Antwort. Ohne Serverschlüssel: einrichtung-fehlt. Nur Tage nach heute, nie in einem abgeschlossenen Monat.
    - Rechte wie die Planbearbeitung: plan.edit.all mit vollem Schreibumfang, die Schichtverantwortung (plan.edit.unit)
      nur für Personen ihrer Einheit am Tag und sich selbst. Nie Demo, Sicherungsschlüssel, Intelligence.
    - Fachprüfung nur als Hinweis (Koordinator 2026-12-03): Zahlen sperrend/warnend; verbindlich prüft das Veröffentlichen.
@@ -25,19 +26,20 @@
    ========================================================================== */
 import { ENTWURFSMODELL_AN, betriebMarkiert, aufgeloesterMonat, entwurfZellenHash, entwurfUeberlagert,
   pruefeEntwurfsmodell, laeuftNochVomVortag, planInhaltHash, NACHTRAG, verlaufBegrenzen } from "./entwurfsmodell.mjs";
-import { darf, schreibumfang, SCHREIBEN_VOLL, SCHREIBEN_EINHEIT, eigenerMandant, eigeneEinheit, einheitAm } from "./rechte.mjs";
+import { darf, schreibumfang, SCHREIBEN_VOLL, SCHREIBEN_EINHEIT, eigenerMandant, schichtBereich } from "./rechte.mjs";
 import { fachpruefungUebermittlungAsync } from "./schutzdurchsetzung.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag, zeitpunktAusWanduhr } from "./betriebszeit.mjs";
+import { entwurfMarke, MARKE } from "./entwurfsmarke.mjs";
 
 /** Codes und ihr Status. */
 export const ENTWURF_SCHREIBEN_STATUS = Object.freeze({
   "keine-berechtigung": 403, "benutzerkennung-fehlt": 409, "anfrage-ungueltig": 400, "entwurfsmodell-aus": 409,
   "betrieb-unbekannt": 404, "monat-abgeschlossen": 409, "vergangen": 409, "keine-version": 409,
   "veroeffentlichung-geaendert": 409, "entwurf-geaendert": 409, "entwurf-unstimmig": 409, "konflikt": 409,
-  "bestand-grenze": 422, "schreiben-unklar": 500,
+  "bestand-grenze": 422, "schreiben-unklar": 500, "einrichtung-fehlt": 503,
 });
 /** Höchstens so viele Zellen je Anfrage. */
 export const ZELLEN_JE_ANFRAGE = 200;
@@ -45,9 +47,8 @@ export const ZELLEN_JE_ANFRAGE = 200;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const MONAT = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
-const HASH = /^sha256:[0-9a-f]{64}$/;
 const KENNUNG = /^[A-Za-z0-9_.-]{1,64}$/;
-const RUMPF_FELDER = ["ym", "basisVersion", "entwurf", "zellen"];
+const RUMPF_FELDER = ["ym", "basisVersion", "marke", "zellen"];
 const ZELLE_FELDER = ["person", "tag", "wert"];
 const nein = (code, mehr = {}) => ({ status: ENTWURF_SCHREIBEN_STATUS[code], daten: { ok: false, code, ...mehr } });
 const letzterTag = (ym) => { const [y, mo] = ym.split("-").map(Number); return `${ym}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, "0")}`; };
@@ -75,7 +76,7 @@ function rumpfOk(r) {
   if (!istObjekt(r) || !Object.keys(r).every((k) => RUMPF_FELDER.includes(k))) return false;
   if (typeof r.ym !== "string" || !MONAT.test(r.ym)) return false;
   if (!Number.isInteger(r.basisVersion) || r.basisVersion < 1) return false;
-  if (!(r.entwurf === null || (typeof r.entwurf === "string" && HASH.test(r.entwurf)))) return false;
+  if (!(r.marke === null || (typeof r.marke === "string" && MARKE.test(r.marke)))) return false;
   if (!Array.isArray(r.zellen) || r.zellen.length < 1 || r.zellen.length > ZELLEN_JE_ANFRAGE) return false;
   return r.zellen.every((z) => istObjekt(z) && Object.keys(z).every((k) => ZELLE_FELDER.includes(k))
     && typeof z.person === "string" && KENNUNG.test(z.person) && typeof z.tag === "string" && TAG.test(z.tag)
@@ -216,40 +217,49 @@ function berechnen(m, r, { sitzung, heute, am }, an) {
   if (r.basisVersion !== version) return { absage: nein("veroeffentlichung-geaendert") };
   const e = istObjekt(m.entwuerfe) && istObjekt(m.entwuerfe[ym]) ? m.entwuerfe[ym] : null;
   const gespeichert = e && typeof e.entwurf === "string" ? e.entwurf : null;
-  if (r.entwurf !== gespeichert) return { absage: nein("entwurf-geaendert") };
+  const marke = entwurfMarke(m, ym);
+  if (marke === undefined) return { absage: nein("einrichtung-fehlt") };
+  if (r.marke !== marke) return { absage: nein("entwurf-geaendert") };
   if (pruefeEntwurfsmodell(m)) return { absage: nein("entwurf-unstimmig") };
   if (gespeichert && entwurfZellenHash(m, ym) !== gespeichert) return { absage: nein("entwurf-unstimmig") };
 
-  const { mandant: frisch, zahl: verfallen } = verfalleneEntfernen(m, heute);
+  /* Review W13 L-2/L-3: Bereich der Schichtverantwortung (dieselbe Regel wie der PUT, rechte.mjs schichtBereich). */
+  const imBereich = umfang === SCHREIBEN_EINHEIT ? schichtBereich(m, sitzung) : null;
+  const sichtbar = (k) => !imBereich || imBereich(k.slice(0, k.lastIndexOf("|")), tagDes(k));
+  const { mandant: frisch } = verfalleneEntfernen(m, heute);
+  const nachVerfall = istObjekt(frisch.entwurfAbweichungen) ? frisch.entwurfAbweichungen : {};
+  const verfallen = Object.keys(istObjekt(m.entwurfAbweichungen) ? m.entwurfAbweichungen : {})
+    .filter((k) => !(k in nachVerfall) && sichtbar(k)).length;
   /* Veröffentlichter Wert je Person und Tag im Dienst, auf dem vollen gespeicherten Stand (I-3). */
   const veroeffentlicht = aufgeloesterMonat(frisch, ym);
   const dienste = new Set((Array.isArray(frisch.dienstarten) ? frisch.dienstarten : []).filter((d) => istObjekt(d) && typeof d.id === "string").map((d) => d.id));
   const personen = new Map((Array.isArray(frisch.personen) ? frisch.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
-  const eigene = umfang === SCHREIBEN_EINHEIT ? eigeneEinheit(frisch, ich) : null;
   const zellen = { ...(istObjekt(frisch.entwurfAbweichungen) ? frisch.entwurfAbweichungen : {}) };
   for (const z of r.zellen) {
     if (!z.tag.startsWith(`${ym}-`)) return { absage: nein("anfrage-ungueltig") };
     if (z.tag <= heute) return { absage: nein("vergangen") };
+    /* L-3: der Bereich zuerst — sonst verriete die Absage, ob es die Person gibt (Existenzorakel). */
+    if (imBereich && !imBereich(z.person, z.tag)) return { absage: nein("keine-berechtigung") };
     const p = personen.get(z.person);
     const k = `${z.person}|${z.tag}`;
     if (!p || p.anonym === true || typeof veroeffentlicht[k] !== "string") return { absage: nein("anfrage-ungueltig") };
     if (!(z.wert === null || z.wert === "-" || (z.wert !== "" && dienste.has(z.wert)))) return { absage: nein("anfrage-ungueltig") };
-    if (umfang === SCHREIBEN_EINHEIT && z.person !== ich.id && !(eigene && einheitAm(p, z.tag) === eigene))
-      return { absage: nein("keine-berechtigung") };
     const basis = veroeffentlicht[k];
     if (z.wert === null || z.wert === basis) delete zellen[k];
     else zellen[k] = { wert: z.wert, basis, herkunft: "mensch", am, von: ich.id };
   }
   let mandant = { ...frisch, entwurfAbweichungen: zellen };
   const imMonat = Object.keys(zellen).filter((k) => tagDes(k).startsWith(`${ym}-`)).length;
+  const imMonatSichtbar = Object.keys(zellen).filter((k) => tagDes(k).startsWith(`${ym}-`) && sichtbar(k)).length;
   const entwuerfe = { ...(istObjekt(mandant.entwuerfe) ? mandant.entwuerfe : {}) };
   if (imMonat) entwuerfe[ym] = { status: "offen", basisVersion: version, entwurf: entwurfZellenHash(mandant, ym), geaendertAm: am, zurPruefung: null };
   else delete entwuerfe[ym];
   mandant = { ...mandant, entwuerfe };
-  /* Prüfkandidat für den Hinweis: veröffentlichter Stand ⊕ künftige Zellen des Monats. */
-  const kuenftig = Object.fromEntries(Object.entries(zellen).filter(([k]) => tagDes(k).startsWith(`${ym}-`) && tagDes(k) > heute));
+  /* Prüfkandidat für den Hinweis: veröffentlichter Stand ⊕ künftige Zellen des Monats — für die Schichtverantwortung nur
+     die ihres Bereichs, geprüft mit ihrem Bereich (L-2, W6b I-12): die Zahlen verraten nichts über fremde Zellen. */
+  const kuenftig = Object.fromEntries(Object.entries(zellen).filter(([k]) => tagDes(k).startsWith(`${ym}-`) && tagDes(k) > heute && sichtbar(k)));
   const kandidat = entwurfUeberlagert({ ...m, entwurfAbweichungen: kuenftig }, ym);
-  return { mandant, ym, verfallen, zellen: imMonat, entwurf: imMonat ? entwuerfe[ym].entwurf : null, kandidat };
+  return { mandant, ym, verfallen, zellen: imMonatSichtbar, marke: imMonat ? entwurfMarke(mandant, ym) : null, kandidat, imBereich };
 }
 
 function eigenerBetrieb(mit, sitzung) {
@@ -280,7 +290,7 @@ export async function entwurfSchreibenAktion({ store, sitzung, rumpf, jetzt }, a
     /* Hinweis, nie Sperre: die verbindliche Fachprüfung macht das Veröffentlichen. */
     let hinweise = null;
     try {
-      const fach = await fachpruefungUebermittlungAsync(m, b.kandidat, heute);
+      const fach = await fachpruefungUebermittlungAsync(m, b.kandidat, heute, b.imBereich ? { imBereich: b.imBereich } : {});
       hinweise = fach && fach.zeitbudget ? null
         : { sperrend: fach && fach.sperre ? 1 : 0, warnend: fach && fach.warnungen ? fach.warnungen.length : 0 };
     } catch { hinweise = null; }
@@ -290,12 +300,12 @@ export async function entwurfSchreibenAktion({ store, sitzung, rumpf, jetzt }, a
       const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: "Entwurf" });
       if (!erg.ok) return ab(nein("konflikt"));
     } catch {
-      /* Unklar, ob geschrieben: die Oberfläche liest neu (der Entwurf-Hash zeigt, was gilt). */
+      /* Unklar, ob geschrieben: die Oberfläche liest neu (die Entwurfsmarke zeigt, was gilt). */
       return ab(nein("schreiben-unklar"));
     }
     const h = hinweise ? `sperrend ${hinweise.sperrend} warnend ${hinweise.warnend}` : "nicht geprüft";
     return { status: 200, ausgang: "erfolg",
       spur: `Entwurf gespeichert · Monat ${b.ym} · Rolle ${rolle} · Zellen ${b.zellen} · Verfallen ${b.verfallen} · Hinweise ${h}`,
-      daten: { ok: true, geschrieben: true, ym: b.ym, entwurf: b.entwurf, zellen: b.zellen, verfallen: b.verfallen, hinweise } };
+      daten: { ok: true, geschrieben: true, ym: b.ym, marke: b.marke, zellen: b.zellen, verfallen: b.verfallen, hinweise } };
   });
 }

@@ -25,7 +25,7 @@ import { createElement as h, Fragment } from "react";
 import { BRANCHENMODULE, modulVon, modulAktiv, modulNurLesen } from "../../server/lib/branchenmodule.mjs";
 import { PostenUebersicht } from "./posten.jsx";
 import { PostenErgaenzung } from "./posten-pflege.js";
-import { WachbuchTages } from "./wachbuch.jsx";
+import { WachbuchTagesVoll } from "./wachbuch-ansicht.js";
 import { WachbuchEintrag } from "./wachbuch-eintrag.js";
 import { ObjektberichtVorschau } from "./objektbericht.jsx";
 import { ObjektberichtAusgabe } from "./objektbericht-ausgabe.js";
@@ -63,7 +63,7 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
   /* Darunter das Eintragen über den eigenen Schreibweg (WB-1, wachbuch-eintrag.js) — nur für berechtigte, eingeteilte Personen. */
   { modul: "wachbuch", ort: "tag", titel: "Wachbuch",
     ansicht: (k) => h(Fragment, null,
-      h(WachbuchTages, { m: k.m, datum: k.datum, zugriff: k.wachbuchZugriff || "keiner", person: k.person || null, eigeneEinheit: k.eigeneEinheit || null }),
+      h(WachbuchTagesVoll, { m: k.m, datum: k.datum, zugriff: k.wachbuchZugriff || "keiner", person: k.person || null, eigeneEinheit: k.eigeneEinheit || null }),
       h(WachbuchEintrag, { k })) },
   /* Darunter die Ausgabe als CSV für Objekt und Zeitraum (objektbericht-ausgabe.js, O4 b) — nur Planung und Leitung, nur bei wirkendem Modul. */
   { modul: "objektbericht", ort: "betrieb", titel: "Objektbericht (Vorschau)",

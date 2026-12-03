@@ -331,6 +331,10 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
       if (r.grund === "epoche") return nichtPruefbar();
       await warten();
       await protokoll("zweifaktor", k, "abgewiesen", `Verlust · ${ablehnen ? "Ablehnung" : "Freigabe"} · ${pseud} · ${r.grund}`);
+      /* G-3: Erst nach Authentifizierung UND passender Personalnummer erreichbar — eine klare Absage verrät nichts. */
+      if (r.grund === "verfahren-ohne-benachrichtigung")
+        return json({ fehler: "Der Träger konnte nicht benachrichtigt werden. Dann gilt nur eine Identitätsprüfung persönlich "
+          + "oder per Rückruf über die hinterlegte Telefonnummer, nicht schriftlich.", verlust: "verfahren" }, 403);
       return json(NEIN, 403);
     }
     await entlastenAlle("verlust", kennungenV);

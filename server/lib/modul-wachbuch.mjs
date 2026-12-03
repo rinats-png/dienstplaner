@@ -23,6 +23,8 @@
    Rein: keine Ablage, keine Uhr (die Zeit kommt als Argument).
    ========================================================================== */
 
+import { postenIdsVon } from "./modul-posten.mjs";
+
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const ZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -82,6 +84,35 @@ export function pruefeWachbuchEintrag(e, { objekte = [], liste = [] } = {}) {
 }
 
 /**
+ * Einheit eines neuen Eintrags (E-1, Betreiberentscheidung 2026-12-03, Variante A) — nur der Server leitet sie ab, aus dem
+ * GESPEICHERTEN Betrieb (Objekte, Posten, Postenplan, Einheiten), nie aus der Übermittlung:
+ *   - Nachtrag: die Einheit seines Ursprungseintrags (dieselbe Sichtbarkeit; ohne Einheit bleibt er ohne).
+ *   - sonst die Posten des Objekts, auf denen die Person an dem Tag eingeteilt ist: deren Einheit (Posten-Zuordnung vor
+ *     Objekt-Zuordnung). Springer und Fremdeinsatz: maßgeblich ist der Posten, nicht die Stammeinheit der Person.
+ *     Ergeben die Posten des Tages genau eine Einheit, gilt sie; sonst die Einheit des Objekts; sonst keine.
+ *   - Nur Einheiten, die der Betrieb hat (ein veralteter Verweis gilt als keiner).
+ * @param {any} m gespeicherter Betrieb
+ * @param {{ objektId: any, datum: string, person: any, nachtragZu?: any, liste?: any[] }} o
+ * @returns {string | null}
+ */
+export function wachbuchEinheit(m, { objektId, datum, person, nachtragZu = null, liste = [] }) {
+  if (nachtragZu !== undefined && nachtragZu !== null) {
+    const ziel = (Array.isArray(liste) ? liste : []).find((x) => istObjekt(x) && x.id === nachtragZu);
+    return ziel && typeof ziel.einheitId === "string" && ziel.einheitId ? ziel.einheitId : null;
+  }
+  const einheiten = new Set((Array.isArray(m && m.einheiten) ? m.einheiten : []).filter(istObjekt).map((e) => String(e.id)));
+  const gueltig = (x) => (x !== undefined && x !== null && einheiten.has(String(x)) ? String(x) : null);
+  const o = (Array.isArray(m && m.objekte) ? m.objekte : []).find((x) => istObjekt(x) && x.id === objektId);
+  if (!o) return null;
+  const plan = istObjekt(m.postenPlan) ? m.postenPlan : {};
+  const ids = postenIdsVon(plan[`${person}|${datum}`]);
+  const aus = new Set((Array.isArray(o.posten) ? o.posten : []).filter((p) => istObjekt(p) && ids.includes(p.id))
+    .map((p) => gueltig(p.einheitId) ?? gueltig(o.einheitId)).filter((x) => x !== null));
+  if (aus.size === 1) return [...aus][0];
+  return gueltig(o.einheitId);
+}
+
+/**
  * Schreibweg: neue Einträge anhängen, gespeicherte unverändert lassen.
  * Verfasser und Erfassungszeit setzt der Server (ktx.person, ktx.jetzt).
  * `darfEintragen(objektId, datum, person)` entscheidet, wer am Tag im Dienst
@@ -115,7 +146,16 @@ export function wachbuchZusammen(altM, neuM, ktx) {
     const e = neu[k];
     if (Object.prototype.hasOwnProperty.call(alt, k)) { ausgabe[k] = e; continue; }
     if (!istObjekt(e)) return { grund: "Wachbuch: erwartet wird ein Eintrag." };
-    const mit = { ...e, vonId: ktx.person, erfasst: ktx.jetzt };
+    /* E-1: Die Einheit setzt nur der Server (abgeleitet aus Objekt bzw. Posten), nie der Client. */
+    if (e.einheitId !== undefined) return { grund: `Wachbuch ${String(e.id).slice(0, 20)}: Die Einheit leitet der Server aus Objekt bzw. Posten ab — nicht mitschicken.` };
+    /* Nachtrag zu einem Ursprung derselben Übermittlung: dessen Einheit erst ableiten (der Client darf keine mitschicken). */
+    const ursprungNeu = e.nachtragZu !== undefined && e.nachtragZu !== null
+      && !wachbuchListe(alt).some((x) => x.id === e.nachtragZu) ? liste.find((x) => x.id === e.nachtragZu) : null;
+    const basis = istObjekt(altM) ? altM : {};
+    const einheit = ursprungNeu
+      ? wachbuchEinheit(basis, { objektId: ursprungNeu.objektId, datum: ursprungNeu.datum, person: ktx.person })
+      : wachbuchEinheit(basis, { objektId: e.objektId, datum: e.datum, person: ktx.person, nachtragZu: e.nachtragZu, liste });
+    const mit = { ...e, vonId: ktx.person, erfasst: ktx.jetzt, ...(einheit ? { einheitId: einheit } : {}) };
     if (k !== `${mit.id}|${mit.datum}`) return { grund: "Wachbuch: der Schlüssel passt nicht zu Kennung und Datum." };
     const f = pruefeWachbuchEintrag(mit, { objekte, liste });
     if (f) return { grund: f };

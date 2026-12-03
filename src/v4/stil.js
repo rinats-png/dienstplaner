@@ -139,6 +139,14 @@ html[data-v4-aktiv] :focus-visible,
 @media (prefers-reduced-motion: reduce){
   .v4-knopf{transition:none;}
 }
+
+/* AB-3 (W9, WCAG 2.5.8): Die Textknöpfe der Anmeldeseite („Ich habe eine Einladung", „Mit E-Mail und Passwort
+   anmelden", „Konto registrieren", „Betreiberkonsole") tragen ihre Form inline (transparent, ohne Rand). Ihre
+   Trefferfläche wird hier auf mindestens 24 px gehoben, ohne main.jsx, konto.jsx oder einladungen.jsx anzufassen
+   (Byte-Pins v4-3b-einstieg/querschnitt). Gilt nur im Einstieg (data-v4-aktiv) und nur für Knöpfe ohne Klasse — das
+   sind dort genau die inline gestalteten; alle anderen sind ohnehin höher, min-height ändert sie nicht. Nicht über das
+   style-Attribut ausgewählt: Der Browser schreibt „background: transparent“ als „background: none“ um. */
+html[data-v4-aktiv] button:not([class]){min-height:24px;}
 `;
 
 export const v4Stil = () => v4Variablen() + v4Komponenten();

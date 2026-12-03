@@ -8,12 +8,14 @@ import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
   wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht,
-  entwurfsmodellVerwerfen } from "../lib/rechte.mjs";
+  entwurfsmodellVerwerfen, darfPlanFreigeben } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
 import { fachpruefungUebermittlungAsync, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
 import { pruefeGestalt, schrumpfung, SICHERUNGSSCHWELLE, mandantenKennungenGeprueft, uebergabenAngleichen,
   personenAngleichen, personenFehler, dienstartenFehler, dienstartenAngleichen, kalendertagFehler, erfassungPauseFehler } from "../lib/gestalt.mjs";
+import { einheitenBedarfAngleichen, einheitenBedarfFehler } from "../lib/einheitsbedarf.mjs";
+import { einsatzbereicheAngleichen } from "../lib/einsatzbereiche.mjs";
 import { ablageSchluessel, altHash } from "../lib/codes.mjs";
 import { betreiberZweifaktor, betreiberFaktorFrisch, rollenZweifaktor, zweifaktorRolle, merkenErlaubt,
   rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
@@ -25,7 +27,8 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
-import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam, schichtmodellWirkungAb } from "../lib/schalter.mjs";
+import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam } from "../lib/schalter.mjs";
+import { wirkungsbeginnServer } from "../lib/schichtmodell-sperre.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
 import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen } from "../lib/schichtfolge-teilrollen.mjs";
@@ -33,7 +36,7 @@ import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, absch
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung } from "../lib/loeschlauf.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionen, sichtBetrieb, beruehrteVersionen, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
-  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR } from "../lib/bestand.mjs";
+  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
 import { personalnummerKonflikt, personalnummerText } from "../lib/personalnummer.mjs";
 import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE } from "../lib/regelwerk.mjs";
@@ -74,6 +77,7 @@ import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
 import { entwurfSchreibenAktion, direkteAenderungGesperrt, nachtragVermerken } from "../lib/plan-entwurf.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
+import { aufgabeEntscheidenAktion } from "../lib/plan-vorlaeufig-aktion.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen } from "../lib/schichtzuordnung.mjs";
@@ -359,6 +363,21 @@ export default async (req, context) => {
   }
   return a;
 };
+
+/* M-6 (E-9, schichtmodell-sperre.mjs): Die erste Anfrage GET /api/bestand eines Raums unter Planwirkung ist die erste
+   Beobachtung — vor dem Lesen schreibt der Server den Wirkungsbeginn je Betrieb fest. Räume, in denen jeder Betrieb
+   seinen Wert hat, merkt sich der Prozess (nur eine Abkürzung: Neue Betriebe und Rücksicherungen schreiben ihn im
+   Schreibweg fest). Scheitert das Festschreiben, bleibt der Betrieb gesperrt (keine Wirkung) und der nächste Abruf
+   versucht es erneut. @returns {Promise<boolean>} ob geschrieben wurde */
+const wirkungBeobachtet = new Set();
+async function wirkungsbeginnBeobachtenEinmal(store, raum) {
+  if (wirkungBeobachtet.has(raum)) return false;
+  try {
+    const r = await wirkungsbeginnBeobachten(store, raum);
+    if (!r.offen) wirkungBeobachtet.add(raum);
+    return r.geschrieben === true;
+  } catch { return false; }
+}
 
 async function behandeln(req, context, ctx) {
   const url = new URL(req.url);
@@ -909,9 +928,10 @@ async function behandeln(req, context, ctx) {
       let neuerBestand = angeglichen && Array.isArray(angeglichen.mandanten)
         ? { ...angeglichen, mandanten: angeglichen.mandanten.map((x) => {
           if (!x || typeof x !== "object") return x;
-          /* Ebenso die Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2, nur die Server-Aktion planer-aktion.mjs). */
-          const { monatsabschluss: _ma, istEingefroren: _ie, planerRueckgaengig: _pr, ...rest } = x;
-          void _ma; void _ie; void _pr;
+          /* Ebenso die Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2, nur die Server-Aktion planer-aktion.mjs)
+             und der Wirkungsbeginn der Schichtmodelle (E-9, nur der Server schreibt ihn fest: schichtmodell-sperre.mjs). */
+          const { monatsabschluss: _ma, istEingefroren: _ie, planerRueckgaengig: _pr, schichtmodellWirkungAb: _wa, ...rest } = x;
+          void _ma; void _ie; void _pr; void _wa;
           return rest;
         }) }
         : angeglichen;
@@ -1557,6 +1577,8 @@ async function behandeln(req, context, ctx) {
       const bg = await bremse("lesen-raum", kennungRaum(s.bestand), undefined,
         { versuche: lesenGrenze(raumBytes.get(String(s.bestand))?.bytes) });
       if (!bg.frei) return zuVielAntwort(bg.wartet);
+      if (schichtmodellWirkungWirksam() && s.rolle !== "betreiber" && !s.nurSicherung
+        && await wirkungsbeginnBeobachtenEinmal(store, s.bestand)) bestandGelesen = undefined;   // M-6: frisch lesen
       const mit = await bestandJetzt();
       if (mit) groesseMerken(s.bestand, mit.bestand);
       const bytesG = mit ? bytesMerken(s.bestand, mit) : null;
@@ -1594,7 +1616,9 @@ async function behandeln(req, context, ctx) {
            rechte.mjs). Teilsichten (Beschäftigte, Schichtverantwortung, Betriebsrat) rechneten sonst für andere still das
            Betriebsmodell (Q4/Q5); sie bekommen stattdessen den vom Server gerechneten Dienst (unten). */
         ...(schichtmodellWirkungWirksam() && vollsichtSchichtmodelle(s.rolle)
-          ? { schichtmodellWirkung: true, schichtmodellWirkungAb: schichtmodellWirkungAb() } : {}),   // P2-27: Stichtag mit
+          /* P2-27/E-9/M-6: der festgeschriebene Wirkungsbeginn des eigenen Betriebs; ohne ihn null — die Oberfläche
+             schaltet die Wirkung dann nicht ein (je Betrieb fail-closed, schichtmodell-sperre.mjs). */
+          ? { schichtmodellWirkung: true, schichtmodellWirkungAb: wirkungsbeginnServer(eigenerMandant(angeglichenG, s)) || null } : {}),
         /* Teilrollen (Vorbedingung 1 vor AN): der vom Server gerechnete Dienst der Personen ihrer Sicht, nie Modelle oder
            Zuordnungen anderer (lib/schichtfolge-teilrollen.mjs). AUS: keine Angabe. */
         ...(() => {
@@ -1961,6 +1985,17 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${daS.grund}`, wer);
           return antwort({ fehler: "Die Dienstart ist unvollständig.",
             text: `${daS.grund} Es wurde nichts geändert.`, feld: daS.feld }, 422);
+        }
+        /* Bedarf je Einheit (E-15): fehlt er an einer gespeicherten Einheit (oder null), bleibt der gespeicherte Stand;
+           neu oder geändert muss er gültig sein (einheitsbedarf.mjs). Voll- und Teilweg, nach der Rechteprüfung. */
+        einheitenBedarfAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null);
+        /* Tageszuordnung (E-15, W10 H-2): fehlt das Feld ganz oder ist es null, bleibt der gespeicherte Stand. */
+        einsatzbereicheAngleichen(zuSchreiben, jetzt ? jetzt.bestand : null);
+        const ebS = einheitenBedarfFehler(zuSchreiben, jetzt ? jetzt.bestand : null);
+        if (ebS) {
+          await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${ebS.grund}`, wer);
+          return antwort({ fehler: "Der Bedarf je Einheit ist ungültig.",
+            text: `${ebS.grund} Es wurde nichts geändert.`, feld: ebS.feld }, 422);
         }
         /* P2-12 (Variante B, Betreiberentscheidung 2026-11-18): Ein NEU eingeführter oder GEÄNDERTER Eintrag in
            erfassung/abweichungen/abwesenheiten/anfragen/ausschreibungen/krankmeldungen mit einem Kalendertag, den es nicht
@@ -3365,6 +3400,29 @@ async function behandeln(req, context, ctx) {
       return antwort(eS.daten, eS.status);
     }
 
+    /* ------ E-13: vorläufige Planänderung bestätigen oder die Mitteilung verwerfen ------
+       Nicht dunkel (gilt im heutigen Modell). Nur Rollen mit Planfreigaberecht (darfPlanFreigeben), nur die eigene Aufgabe,
+       immer frische Sitzung (verschickt eine verbindliche Mitteilung). server/lib/plan-vorlaeufig.mjs; erst die Bremse, dann die
+       Spur (ohne Person, Tag oder Text), danach die Zustellung aus dem gespeicherten Stand wie beim Veröffentlichen. */
+    if (pfad === "plan-mitteilung-bestaetigen" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();
+      const kM = kennung(req, s);
+      const bM = await bremse("schreiben", kM);
+      if (!bM.frei) return zuVielAntwort(bM.wartet);
+      const eM = await aufgabeEntscheidenAktion({ store, sitzung: s, rumpf, jetzt: new Date(), darfFreigeben: darfPlanFreigeben });
+      await protokoll("schreiben", kM, eM.ausgang, eM.spur, wer);
+      if (Array.isArray(eM.zustellen) && eM.zustellen.length) {
+        try {
+          const danach = await bestandLesen(store, s.bestand);
+          const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
+          if (mD) await zustellen(store, { raum: s.bestand, bestand: danach.bestand, m: mD, ids: eM.zustellen });
+        } catch (e) {
+          await protokoll("fehler", kM, "zustellung", String(e && e.message || e).slice(0, 200)).catch(() => {});
+        }
+      }
+      return antwort(eM.daten, eM.status);
+    }
+
     /* ------ Plan veröffentlichen (WP-23 Option C, P18-3 Prüfmodus, P18-4 Schreiben) ------
        Dunkel: Ohne ENTWURFSMODELL_AN === true gibt es den Pfad nicht (Antwort wie ein unbekannter Pfad). Rechte, Rumpf,
        Raumsperre und Zahlen in server/lib/plan-veroeffentlichen.mjs; das Schreiben (bestaetigt) nur mit frischer Sitzung
@@ -3919,6 +3977,10 @@ async function behandeln(req, context, ctx) {
           return { ende: antwort({ fehler: "Wiederherstellung nicht möglich.", text: w.verweigert }, w.status) };
         }
         w.bestand = personenAngleichen(uebergabenAngleichen(w.bestand));
+        /* E-15, W10 H-2: Eine Sicherung ohne Bedarf je Einheit oder ohne Tageszuordnung (älter als E-15) löscht den
+           heutigen Stand nicht still; ausdrücklich Geleertes steht in der Sicherung als {} und kommt so zurück. */
+        einheitenBedarfAngleichen(w.bestand, jetztGelesen.bestand);
+        einsatzbereicheAngleichen(w.bestand, jetztGelesen.bestand);
         const form = pruefeGestalt(w.bestand, { vorher: jetztGelesen.bestand });
         if (!form.ok)
           return { ende: antwort({ fehler: "Diese Sicherung ist unbrauchbar.", text: form.grund }, 422) };

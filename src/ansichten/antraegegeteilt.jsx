@@ -10,7 +10,7 @@ import { sgnIst } from "../lib/format.js";
 import { Urlaubsrunde } from "./urlaubsrunde.jsx";
 import { abwArt, urlaubskonto, stundenkonto, darfEntscheiden, auslastung, genehmigungsStand, darfStufe } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
-import { wochenKapazitaet } from "../lib/planhilfen.js";
+import { wochenKapazitaet, wochenQuote, abwesendText } from "../lib/planhilfen.js";
 
 
 export function AntraegeGeteilt({ sitz, akt }) {
@@ -59,6 +59,9 @@ export function AntraegeGeteilt({ sitz, akt }) {
     return wochen.filter((w) => a.von <= w.bis && a.bis >= w.von).map((w) => w.kw);
   };
   const markiert = aktueller ? betroffen(aktueller) : [];
+  /* Offener markierter Antrag, der noch nicht angehakt ist: Probe zusätzlich mit ihm (nur für die Zahl in seinen Wochen). */
+  const mitMarkiert = aktueller && aktueller.typ === "abwesenheit" && aktueller.status === "offen"
+    && !probe.some((a) => a.id === aktueller.id) ? [...probe, aktueller] : null;
 
   return (
     <div>
@@ -187,8 +190,11 @@ export function AntraegeGeteilt({ sitz, akt }) {
                         <div style={{ width: `${Math.min(100, w.quote)}%`, height: "100%",
                           background: `${farbe}2E`, borderRight: `2px solid ${farbe}`,
                           transition: "width .25s" }} />
+                        {/* Hervorgehobene Woche: zusätzlich der Wert MIT dem markierten Antrag — die Zahl davor
+                            rechnet nur mit angehakten Anträgen und zeigte sonst „0 %“ in genau der Woche des Antrags. */}
                         <span style={{ position: "absolute", left: 8, top: 3, fontSize: 11.5,
-                          color: C.dim, ...NUM }}>{w.quote} % abwesend</span>
+                          color: C.dim, ...NUM }}>{abwesendText(w)} abwesend
+                          {hervor && mitMarkiert && ` · mit Antrag ${abwesendText(wochenQuote(m, w.von, mitMarkiert))}`}</span>
                       </div>
                       <span style={{ minWidth: 66, textAlign: "right", fontSize: 12, fontWeight: 600,
                         color: w.stand === "kippt" ? C.danger : w.stand === "eng" ? C.warn : C.dim, ...NUM }}>

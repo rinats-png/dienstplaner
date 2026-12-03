@@ -91,7 +91,8 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
       <Lab style={{ marginBottom: 11 }}>Qualifikationen</Lab>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 22 }}>
         {m.qualifikationen.map((q) => { const an = p.qualifikationen.includes(q.id);
-          return (<button key={q.id} disabled={!editierbar} onClick={() => akt.toggleQual(p.id, q.id)} className="btn btn-sm"
+          /* aria-pressed: Umschalter sagen ihren Zustand, nicht nur über Farbe und Haken (WCAG 4.1.2). */
+          return (<button key={q.id} type="button" aria-pressed={an} disabled={!editierbar} onClick={() => akt.toggleQual(p.id, q.id)} className="btn btn-sm"
             style={{ background: an ? `${q.farbe}1C` : C.bg, color: an ? q.farbe : C.dimmer, fontWeight: 600 }}>
             {an && <Icon n="haken" size={13} strokeWidth={2.4} />}{q.name}</button>); })}
       </div>
@@ -210,7 +211,9 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
                 <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
                   {p.springer
                     ? "Springer folgen keiner Schichtfolge. Sie werden gezielt eingeteilt und stehen in der Ersatzsuche ganz oben."
-                    : prof.teilzeit
+                    : prof.modell
+                      ? `Eigenes Schichtmodell: ${prof.dienste} von ${prof.gesamt} Diensten je Modellzyklus.${prof.teilzeit && prof.modus !== "wochentage" ? " Die Teilzeit steckt im Modell; eine Quote dünnt es nicht zusätzlich aus." : ""}`
+                      : prof.teilzeit
                       ? `Leistet ${prof.dienste} von ${prof.gesamt} Diensten je Zyklus — das entspricht ${Math.round(prof.quote * 100)} Prozent. Die Dienste werden gleichmäßig über den Zyklus verteilt.`
                       : "Volle Rotation nach der Schichtfolge der Einheit."}
                 </div>); })()}
