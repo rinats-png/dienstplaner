@@ -7,8 +7,9 @@
    sich wie eine Verbesserung anfühlt.
 
    Deshalb stehen hier auch Zusagen, die man so nicht neu bauen würde: Der
-   Endpunkt liefert die Zugangscodes im Klartext in der Antwort, er räumt
-   nach einem Teilfehler nichts auf, und der Raumname enthält den
+   Endpunkt liefert die Zugangscodes im Klartext in der Antwort (nach einem
+   Teilfehler seit W6 keine, und der eben angelegte Raum wird wieder
+   entfernt: selbststart-abbruch.test.js), und der Raumname enthält den
    Betriebsnamen. Das ist der Bestand, nicht die Empfehlung.
 
    Geprüft wird der echte Handler — derselbe Standardexport, den server.mjs

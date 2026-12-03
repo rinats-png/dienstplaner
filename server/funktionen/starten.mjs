@@ -8,6 +8,9 @@ import { TESTTAGE } from "../lib/aufraeumen.mjs";
 import { erstleitungMarkeSchluessel } from "../lib/erstleitung.mjs";
 import { ersteinrichtungAbschliessen } from "../lib/widerrufbuch.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { raumLoeschen } from "../lib/raumloeschung.mjs";
+import { unterRaumsperre } from "../lib/raumsperre.mjs";
+import { sitzungsSpeicher } from "../lib/sitzungen.mjs";
 
 /* ==========================================================================
    SELBST STARTEN
@@ -143,14 +146,24 @@ export default async (req) => {
     if (!erstellt.ok)
       return antwort({ fehler: "Bitte noch einmal versuchen." }, 409);
     const { raum, laeuftAb, angelegt, mandantId, personen } = erstellt;
+
+    /* W6 (Review W1-L1, Punkt 2): Ab hier steht der Raum. Scheitert danach etwas (Marke, ein Code, die Nachfassliste),
+       wird GENAU DIESER, eben angelegte Raum wieder entfernt — raumLoeschen unter seiner Raumsperre, samt schon
+       geschriebener Codes und Marken. Die Kennung kommt aus testbetriebAnlegen (Zufallsanhang, Kollisionsprüfung), nie
+       aus dem Rumpf; ein fremder Raum ist damit nicht erreichbar. Gelingt das Entfernen nicht, bleibt der Raum mit
+       seinem Ablauf in 30 Tagen für den Aufräumlauf stehen (Protokoll ohne Codes). Die Antwort trägt nie Codes. */
+    try {
     if (personen.length !== alle.length) throw new Error("Selbststart: Personen unvollständig");
 
     /* E-D2 (erstleitung.mjs): Die Erstanmeldung dieses Betriebs ist mit der Leitungsperson festgelegt — eine eigene,
        einmal anlegbare Marke außerhalb des Bestands, dann das Widerrufbuch. Ohne Marke ist der Betrieb durch seine
        Personen eingerichtet; die Marke hält das auch dann fest, wenn die Personen später fehlen. Scheitert die Marke,
        entstehen keine Codes (500). Scheitert nur das Buch: Nachtrag offen, eingesammelt beim nächsten Mal. */
-    await store().setJSONWennNeu(erstleitungMarkeSchluessel(raum, mandantId),
-      { personId: personen[0].id, am: angelegt });
+    /* W6 (Review W1-L1, Punkt 1): Die Marke ist nur einmal anlegbar — false heißt, es gibt sie schon. Dann ist die
+       Erstanmeldung dieses Betriebs nicht die unsere: keine Codes. */
+    if (!(await store().setJSONWennNeu(erstleitungMarkeSchluessel(raum, mandantId),
+      { personId: personen[0].id, am: angelegt })))
+      throw new Error("Selbststart: Marke der Erstanmeldung schon vorhanden");
     try { await ersteinrichtungAbschliessen(store(), raum, mandantId, personen[0].id); } catch { /* Nachtrag offen */ }
 
     /* Zugänge erzeugen */
@@ -179,6 +192,16 @@ export default async (req) => {
 
     return antwort({ ok: true, raum, zugaenge, branche: br,
       laeuftAb, testtage: TESTTAGE });
+    } catch (e) {
+      let rueck = "Raum entfernt";
+      try {
+        const weg = await unterRaumsperre(raum, () => raumLoeschen(store(), sitzungsSpeicher(), raum));
+        if (!weg.vollstaendig) rueck = `Raum nicht vollständig entfernt (${weg.fehler.length}), Ablauf ${laeuftAb}`;
+      } catch { rueck = `Raum nicht entfernt, Ablauf ${laeuftAb}`; }
+      await protokoll("starten", k, "fehler",
+        `Abbruch nach Anlage: ${String((e && e.message) || e).slice(0, 80)} · ${rueck}`, { weg: raum }).catch(() => {});
+      return antwort({ fehler: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
+    }
   } catch {
     return antwort({ fehler: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
   }
