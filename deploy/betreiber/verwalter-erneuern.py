@@ -12,6 +12,8 @@ Optional: CENTRIC_APP=https://app.centric-dienstplanung.de (Vorgabe)
   sicher abgelegt ist, werden die alten Schlüssel gesperrt – mit dem NEUEN Schlüssel.
 - Der eigene (neue) Schlüssel wird nie gesperrt; bei Fehlern bricht das Skript ab, ohne
   weitere Schlüssel zu sperren.
+- W6d: nur https:// (sonst Abbruch, bevor ein Schlüssel abgefragt wird), und keine
+  Weiterleitung wird verfolgt – urllib nähme den Authorization-Kopf sonst zu jedem Ziel mit.
 """
 import datetime
 import getpass
@@ -25,6 +27,16 @@ APP = os.environ.get("CENTRIC_APP", "https://app.centric-dienstplanung.de").rstr
 URL = APP + "/einrichten/verwalter"
 
 
+class _KeineWeiterleitung(urllib.request.HTTPRedirectHandler):
+    """Jede Weiterleitung wird als Antwort zurückgegeben, nie verfolgt (der Schlüssel bleibt beim Ziel)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OEFFNER = urllib.request.build_opener(_KeineWeiterleitung)
+
+
 def aufruf(methode, schluessel, code, rumpf=None):
     daten = json.dumps(rumpf).encode() if rumpf is not None else None
     req = urllib.request.Request(URL, data=daten, method=methode)
@@ -35,7 +47,7 @@ def aufruf(methode, schluessel, code, rumpf=None):
     if code:
         req.add_header("x-centric-zweifaktor", code)
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with _OEFFNER.open(req, timeout=30) as r:
             return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
         try:
@@ -55,6 +67,8 @@ def abbruch(text, status=None, antwort=None):
 
 
 def main():
+    if not APP.startswith("https://"):
+        abbruch(f"CENTRIC_APP muss mit https:// beginnen (ist: {APP!r}) – der Schlüssel geht nie unverschlüsselt hinaus")
     print(f"Verwalterschlüssel erneuern für {APP}\n")
     alt = getpass.getpass("Bisheriger Verwalterschlüssel (Betreibercode, verdeckt): ").strip()
     if not alt:

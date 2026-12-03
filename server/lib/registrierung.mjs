@@ -131,6 +131,7 @@ import {
 } from "./accounts.mjs";
 import { vorgang } from "./schreibhalt.mjs";
 import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
+import { imHintergrund } from "./passwortzuruecksetzen.mjs";
 
 /**
  * Der Absagegrund eines Ergebnisses — oder eine leere Zeichenkette.
@@ -164,6 +165,42 @@ export const HINWEISE_PROFIL = {
   vorname: "Bitte einen Vornamen angeben (höchstens 80 Zeichen).",
   nachname: "Bitte einen Nachnamen angeben (höchstens 80 Zeichen).",
   betriebsname: "Bitte den Namen des Betriebs angeben — drei bis 80 Zeichen.",
+};
+
+/* --------------------------------------------------------------------------
+   W6d (Review vor CENTRIC_PUBLIC_REGISTRATION): Missbrauch des Mailwegs
+
+   R1  Die Antwortzeit verriet den Bestand: Ein aktives oder gesperrtes Konto
+       bekommt keine Mail und antwortete sofort, eine neue oder wartende Adresse
+       erst nach dem Mailanbieter. Deshalb: Versand nach der Antwort
+       (versandNachAntwort) und eine Mindestdauer jeder Startantwort
+       (START_MINDESTDAUER_MS, durchgesetzt in funktionen/registrierung.mjs).
+   R2  Je Adresse bremste nur ein Stundenfenster — mit wechselnden Herkünften
+       bis zu 120 Mails am Tag an eine fremde Adresse. Deshalb: höchstens
+       BESTAETIGUNGEN_JE_TAG Bestätigungsmails je Konto in 24 Stunden, gezählt
+       in der Ablage am Konto (nicht je Herkunft). Darüber: still nichts, die
+       Antwort bleibt dieselbe, der zuletzt verschickte Link gilt weiter.
+   -------------------------------------------------------------------------- */
+
+/** Höchstzahl der Bestätigungsmails je Konto in 24 Stunden (Vorschlag W6d; Betreiber kann anpassen). */
+export const BESTAETIGUNGEN_JE_TAG = 5;
+const TAG_MS = 24 * 60 * 60 * 1000;
+/** Mindestdauer jeder Antwort auf POST /api/registrierung (ms), damit die Dauer nichts über den Bestand sagt. */
+export const START_MINDESTDAUER_MS = 400;
+const versandBuch = (accountId) => `regversand:${accountId}`;
+
+/**
+ * Versandfunktion für die Endpunktschicht: schickt nach der Antwort (imHintergrund — das Herunterfahren wartet
+ * darauf) und meldet sofort Erfolg. Scheitert der Versand, ruft sie `melden(ergebnis)` (Protokoll); der Mensch fordert
+ * einen neuen Link an. Die Antwort kann so nicht vom Mailanbieter abhängen (R1).
+ * @param {(e: any) => unknown} [melden]
+ */
+export const versandNachAntwort = (melden = () => {}) => (an, betreff, text) => {
+  imHintergrund(Promise.resolve().then(() => sendeMail(an, betreff, text)).then((e) => {
+    if (!e || !e.ok) return melden(e);
+    return null;
+  }, (e) => melden({ ok: false, fehler: String((e && e.message) || e) })));
+  return { ok: true, hintergrund: true };
 };
 
 /** Der Weg, den der Link nimmt. Das Token steht im Fragment. */
@@ -218,6 +255,20 @@ export function verifizierungsMail(token) {
  * @param {{jetzt?: () => number, versand?: Function}} [o]
  */
 async function bestaetigungSenden(store, konto, { jetzt = Date.now, versand = sendeMail } = {}) {
+  /* R2: Deckel je Konto und Tag — vor der neuen Laufnummer, damit der zuletzt verschickte Link gültig bleibt. In der
+     Reihe des Kontos, damit gleichzeitige Starts den Deckel nicht gemeinsam überspringen. Nicht lesbar: kein Versand
+     (fail-closed). */
+  const frei = await jeKonto(`rv:${konto.id}`, async () => {
+    const t = jetzt();
+    let buch;
+    try { buch = await store.get(versandBuch(konto.id), { type: "json" }); } catch { return false; }
+    const zeiten = (buch && Array.isArray(buch.zeiten) ? buch.zeiten : [])
+      .filter((z) => Number.isFinite(z) && z > t - TAG_MS && z <= t + 60000);
+    if (zeiten.length >= BESTAETIGUNGEN_JE_TAG) return false;
+    try { await store.setJSON(versandBuch(konto.id), { zeiten: [...zeiten, t] }); } catch { return false; }
+    return true;
+  });
+  if (!frei) return { ok: true, gedeckelt: true };
   const gezaehlt = await tokenNrErhoehen(store, konto.id, ZWECK);
   if (!gezaehlt.ok) return { ok: false, grund: "zaehler" };
 

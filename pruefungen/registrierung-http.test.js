@@ -342,8 +342,12 @@ describe("POST /api/registrierung", () => {
     process.env.RESEND_API_KEY = "nur-zum-pruefen";
     try {
       const e = await starten({ email: "versand@example.org" });
-      expect(e.status).toBe(500);
-      expect(e.daten.fehler).toBe("nicht-moeglich");
+      /* W6d R1: Der Versand läuft nach der Antwort. Ein Versandfehler kann nur eine neue oder wartende Adresse
+         treffen — als 500 wäre er selbst eine Auskunft über den Bestand. Die Antwort ist deshalb die gewöhnliche;
+         der Fehlschlag steht im Protokoll. */
+      expect(e.status).toBe(200);
+      expect(e.daten).toEqual({ ok: true, hinweis: R.HINWEIS_GENERISCH });
+      await (await import("../server/lib/passwortzuruecksetzen.mjs")).hintergrundAbwarten();
       /* Kein interner Grund nach außen. */
       expect(e.text).not.toContain("versand");
       const konto = await A.accountLesenPerMail(laden(), "versand@example.org");
@@ -543,6 +547,9 @@ describe("Routing und Protokoll", () => {
     expect(importe.sort()).toEqual([
       "HINWEISE_PROFIL aus ../lib/registrierung.mjs",
       "HINWEIS_GENERISCH aus ../lib/registrierung.mjs",
+      /* W6d R1: Versand nach der Antwort und Mindestdauer — beides aus lib/, keine Registrierungslogik. */
+      "START_MINDESTDAUER_MS aus ../lib/registrierung.mjs",
+      "versandNachAntwort aus ../lib/registrierung.mjs",
       "accountSchluessel aus ../lib/accounts.mjs",
       "bremse aus ../lib/schutz.mjs",
       "emailVerifizieren aus ../lib/registrierung.mjs",

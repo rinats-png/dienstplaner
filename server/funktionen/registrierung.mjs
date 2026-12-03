@@ -5,7 +5,7 @@ import { mailNormieren } from "../lib/adressen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import {
   registrierungStarten, emailVerifizieren, passwortMitNachweisSetzen,
-  HINWEIS_GENERISCH, HINWEISE_PROFIL,
+  HINWEIS_GENERISCH, HINWEISE_PROFIL, versandNachAntwort, START_MINDESTDAUER_MS,
 } from "../lib/registrierung.mjs";
 
 /* ==========================================================================
@@ -177,7 +177,14 @@ export default async (req) => {
   const k = kennung(req, null);
 
   try {
-    if (pfad === "/api/registrierung") return await starten(req, k);
+    if (pfad === "/api/registrierung") {
+      /* W6d R1: Jede Startantwort — neu, wartend, aktiv, gesperrt, Eingabefehler, Bremse — dauert mindestens
+         START_MINDESTDAUER_MS. Die Mail geht nach der Antwort (versandNachAntwort); was bleibt, sind Ablagezugriffe
+         von wenigen Millisekunden, und die verdeckt die Mindestdauer. */
+      const bis = Date.now() + START_MINDESTDAUER_MS;
+      try { return await starten(req, k); }
+      finally { const rest = bis - Date.now(); if (rest > 0) await new Promise((r) => setTimeout(r, rest)); }
+    }
     if (pfad === "/api/registrierung/verifizieren") return await verifizieren(req, k);
     return await erstesPasswort(req, k);
   } catch {
@@ -213,6 +220,9 @@ async function starten(req, k) {
   const e = await registrierungStarten(store(), {
     email: feld(email), vorname: feld(vorname), nachname: feld(nachname),
     betriebsname: feld(betriebsname),
+    /* R1: Versand nach der Antwort; ein Fehlschlag steht nur im Protokoll. */
+    versand: versandNachAntwort((f) => protokoll("registrierung", k, "fehler",
+      `Versand: ${String((f && (f.klasse || f.fehler)) || "unbekannt").slice(0, 40)}`)),
   });
 
   if (!e.ok) {
