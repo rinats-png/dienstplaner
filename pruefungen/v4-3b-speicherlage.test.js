@@ -30,7 +30,8 @@ import { TeilwegLeiste } from "../src/ansichten/teilkonflikt.jsx";
 import { V4_RADIEN } from "../src/v4/tokens.js";
 import { ohneW2Nachtrag } from "./w2-nachtrag.mjs";   // W2 Befund 5 (Lage „regel“), bewusste Abweichung
 /** Bewusste Abweichung (W3, W1-Livelauf 2026-12-03, Auftrag des Koordinators wie W2-Befund 5): genau ein Eintrag
- *  „eintragFest“ in SPEICHERLAGE (403 UEBERGABE_UNVERAENDERLICH / DIENSTBUCH_…: der Eintrag ist fest, nicht die Rolle).
+ *  „eintragFest“ in SPEICHERLAGE (403 UEBERGABE_UNVERAENDERLICH / DIENSTBUCH_…: der Eintrag ist fest, nicht die Rolle), dazu
+ *  (W1-Livelauf, zweites Paar) genau ein Eintrag „modulAus“ (403 MODUL_WIRKT_NICHT: das Modul wirkt nicht, nicht die Rolle).
  *  Reine Daten (Titel, Text, verwerfen), kein Markup, kein Stil. Das Paar [neu, alt] wird vor dem W2-Nachtrag wörtlich
  *  zurückgenommen (genau einmal). Inhalt: pruefungen/bereich-dienstbuch-uebergaben.test.js. */
 const NACHTRAG_W3_LAGE = JSON.parse(readFileSync(new URL("./fixtures/speicherlage-w3-nachtrag.json", import.meta.url), "utf8"));

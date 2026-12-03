@@ -22,7 +22,7 @@ import * as PUF from "./stempelpuffer.js";
 import { mitEinmaligerAngabe } from "./module/ausnahmeweg.js";
 import { teilwegStart } from "./app/teilkonflikt.js";
 import { schichtmodellPflegeSetzen } from "./lib/schichtmodell-schalter.js";
-import { RUHEZEIT_UNGUELTIG_CODE, REGEL_SPERRE_CODE, eintragFestFehler } from "./regelwerk.js";
+import { RUHEZEIT_UNGUELTIG_CODE, REGEL_SPERRE_CODE, eintragFestFehler, MODUL_WIRKT_NICHT_CODE } from "./regelwerk.js";
 import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen, stichtagGueltig, schichtfolgeServerSetzen, schichtfolgeServerAktiv } from "../server/lib/fachpruefung.mjs";
 import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig as teilRuhig } from "./app/teilweg-steuerung.js";
 
@@ -1057,6 +1057,7 @@ function fehlerart(e, status) {
   if (status === 403 && e && e.code === REGEL_SPERRE_CODE) return "regel";
   /* W1-Livelauf: abgeschlossene Übergabe (E-11) oder Dienstbuch (M-8) — der Eintrag ist fest, nicht die Rolle fehlt. */
   if (status === 403 && e && eintragFestFehler(e.code)) return "eintragFest";
+  if (status === 403 && e && e.code === MODUL_WIRKT_NICHT_CODE) return "modulAus";
   if (status === 403) return "keinRecht";
   if (status === 413) return "zuGross";
   /* P2-12 (Folgepunkt (1) Review #344): Ein Eintrag mit einem Kalendertag, den es nicht gibt (2026-02-30) — keine
@@ -1535,7 +1536,7 @@ async function schreibenAusfuehren(beimSchliessen) {
         ? { art, text: String(e.text || e.grund || e.message), status, zeit: new Date().toISOString(),
           feld: typeof e.feld === "string" ? e.feld : null, bereich: "Schichtmodelle" }
       /* Befund 5: Regelsperre — der Grund des Servers ist der Text der Leiste (speicherlage.jsx „regel“). */
-      : art === "regel" || art === "eintragFest"
+      : art === "regel" || art === "eintragFest" || art === "modulAus"
         ? { art, text: String(e.grund || e.message), status, zeit: new Date().toISOString(), ziel: e.ziel || null }
       /* WP-22 (Review B zu #631): Einstellung Ruhezeit abgewiesen (422 RUHEZEIT_EINSTELLUNG_UNGUELTIG). Die Leiste
          (speicherlage.jsx, V4-3b-Schnitt eingefroren) kennt die Lage noch nicht und zeigt die allgemeine; der

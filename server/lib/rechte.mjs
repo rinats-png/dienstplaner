@@ -46,7 +46,7 @@ import { rotationEinheitenSchutz } from "./modul-rotation.mjs";
 import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
 import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen, objektEinheitenSchutz } from "./modul-posten.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
-import { REGEL_SPERRE_CODE } from "./regelwerk.mjs";
+import { REGEL_SPERRE_CODE, modulWirktNichtCode } from "./regelwerk.mjs";
 import { bedarfGeaendert } from "./einheitsbedarf.mjs";
 import { einsatzbereicheSchicht, einsatzbereicheVerborgenGeschickt } from "./einsatzbereiche.mjs";
 import { bereichsplanZusammen, bereichsPlanSchicht, bereichsprotokollEintrag, bereichsprotokollAnhaengen, bereichsprotokollVoll } from "./modul-bereichsplan.mjs";
@@ -1677,7 +1677,9 @@ export function zusammenfuehren(gespeichert, uebermitteltRoh, sitzung, optionen 
      der nächste Schreibvorgang räumt es weg. Keine Rechteprüfung ändert sich — verglichen wird nur Gleiches mit Gleichem. */
   const aus = zusammenfuehrenKern(ohneBetriebsSession(abgeleiteteEntfernen(gespeichert)), ohneBetriebsSession(uebermitteltRoh), sitzung, optionen);
   const ergebnis = aus && typeof aus === "object" && !Array.isArray(aus) && !aus.verweigert
-    ? { ...ohneBetriebsSession(aus), session: null } : aus;
+    ? { ...ohneBetriebsSession(aus), session: null }
+    /* W1-Livelauf: ein nicht wirkendes Modul ist keine Rechtefrage — eigener Code (regelwerk.mjs). */
+    : aus && aus.verweigert && !aus.code && modulWirktNichtCode(aus.verweigert) ? { ...aus, code: modulWirktNichtCode(aus.verweigert) } : aus;
   if (offenePruefung && ergebnis && typeof ergebnis === "object" && !ergebnis.verweigert) OFFENE_PRUEFUNG.set(ergebnis, offenePruefung);
   offenePruefung = null;
   return ergebnis;

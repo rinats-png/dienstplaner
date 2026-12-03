@@ -570,3 +570,57 @@ describe("Eigener Code für feste Einträge statt Rechtefehler", () => {
   });
 });
 
+/* W1-Livelauf 2026-12-03 (Muster „eintragFest“): Die Absage „Branchenmodul … wirkt in diesem Betrieb nicht“ kam ohne Code mit
+   `fehler` „Keine Schreibberechtigung.“ — die Oberfläche zeigte einen Rechtefehler. Jetzt Code MODUL_WIRKT_NICHT und eine
+   eigene Lage „modulAus“. Geprüft über den echten Schreibweg (zusammenfuehren) mit einem Branchenbetrieb, kein Orakel. */
+describe("Modul wirkt nicht: eigener Code statt Rechtefehler", () => {
+  it("Server: zusammenfuehren trägt MODUL_WIRKT_NICHT, `fehler` ist der Modultext, nicht „Schreibberechtigung“", async () => {
+    const { branchenbestand, schreibeAls, schalterAn } = await import("./hilfen/branchenbetrieb.mjs");
+    const { MODUL_WIRKT_NICHT_CODE, MODUL_WIRKT_NICHT_FEHLER, eintragFestFehler } = await import("../server/lib/regelwerk.mjs");
+    const GET = { id: "G", name: "Geteilt", start: "06:00", ende: "10:00", zweiterAbschnitt: { start: "15:00", ende: "19:00" } };
+    const neu = (m) => { m.dienstarten = [...m.dienstarten, GET]; };
+    const aus = schreibeAls(branchenbestand({ pakete: ["klinik"], branchenmodule: {} }), "LT", neu);
+    expect(aus.verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
+    expect(aus.code).toBe("MODUL_WIRKT_NICHT");
+    expect(MODUL_WIRKT_NICHT_CODE).toBe("MODUL_WIRKT_NICHT");
+    expect(eintragFestFehler("MODUL_WIRKT_NICHT")).toBeNull();   // eigener Code, kein „fester Eintrag“
+    expect(MODUL_WIRKT_NICHT_FEHLER).toBe("Modul in diesem Betrieb nicht aktiv.");
+    /* Ohne Paket ebenso; mit wirkendem Modul keine Absage, also kein Code. */
+    expect(schreibeAls(branchenbestand({ pakete: [], branchenmodule: schalterAn("geteilterdienst") }), "LT", neu).code).toBe("MODUL_WIRKT_NICHT");
+    const an = schreibeAls(branchenbestand({ pakete: ["klinik"], branchenmodule: schalterAn("geteilterdienst") }), "LT", neu);
+    expect(an.verweigert).toBeFalsy();
+    /* Eine Rechteabsage bleibt ohne diesen Code. */
+    const recht = schreibe(KD, (mm) => { mm.uebergaben = mm.uebergaben.filter((x) => x.id !== "u-A"); }).e;
+    expect(recht.code).not.toBe("MODUL_WIRKT_NICHT");
+    const q = await readFile(path.resolve("server/funktionen/daten.mjs"), "utf8");
+    expect(q).toMatch(/zuSchreiben\.code === MODUL_WIRKT_NICHT_CODE \? MODUL_WIRKT_NICHT_FEHLER/);
+  });
+  it("Oberfläche: 403 MODUL_WIRKT_NICHT → Lage „modulAus“ mit Hinweis „Modul in diesem Betrieb nicht aktiv“; ohne Code „keinRecht“", async () => {
+    const SP = await import("../src/speicher.js");
+    const L = await import("../src/ansichten/speicherlage.jsx");
+    const lageZu = async (status, d) => {
+      const vorher = globalThis.fetch;
+      globalThis.fetch = async () => ({ status, headers: { get: () => null }, json: async () => d });
+      try {
+        let lage = null;
+        await SP.schreib({ version: 9, mandanten: [] }, { durch: "Test", sofort: true, onFehler: (l) => { lage = l; } });
+        return lage;
+      } finally { SP.ausstehendVerwerfen(); globalThis.fetch = vorher; }
+    };
+    const t = "Branchenmodul geteilterdienst wirkt in diesem Betrieb nicht (nicht gebucht, aus, in Vorbereitung oder ohne Mitbestimmungsbestätigung) — seine Daten sind nicht änderbar.";
+    const a = await lageZu(403, { fehler: "Modul in diesem Betrieb nicht aktiv.", code: "MODUL_WIRKT_NICHT", text: t });
+    expect(a.art).toBe("modulAus");
+    expect(a.text).toBe(t);
+    expect((await lageZu(403, { fehler: "Keine Schreibberechtigung.", text: t })).art).toBe("keinRecht");
+    expect(L.SPEICHERLAGE.modulAus).toMatchObject({ verwerfen: true });
+    const { createElement: h } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const html = renderToStaticMarkup(h(L.NichtGespeichert, { lage: { art: "modulAus", text: t, status: 403, zeit: "2026-12-03T10:00:00Z" },
+      melde: () => {}, aufGeloest: () => {} }));
+    expect(html).toContain("Modul in diesem Betrieb nicht aktiv");
+    expect(html).not.toMatch(/mit deiner Rolle nicht zulässig/);
+    expect(html).toContain(t);
+    expect(html).not.toContain("Noch einmal senden");
+  });
+});
+
