@@ -10,7 +10,7 @@
      der gespeicherte Entwurf-Hash muss zu den gespeicherten Zellen passen (entwurf-unstimmig).
    - Nur Monate mit einem Tag nach heute, nicht abgeschlossen.
    - Antwort nur Zahlen (Änderungen, Betroffene, Konflikte nach 2.5); Spur ohne Person und Tag.
-   - bestaetigt: true kommt erst mit P18-4 (409 veroeffentlichen-nicht-gebaut), es wird nichts geschrieben.
+   - bestaetigt: true schreibt seit P18-4 (pruefungen/entwuerfe-p18-4-schreiben.test.js); die reine Prüfung schreibt nie.
    Dunkel: Mit ENTWURFSMODELL_AN = false gibt es die Route nicht (dieselbe Antwort wie ein
    unbekannter Pfad); die Aktion antwortet entwurfsmodell-aus, ohne zu lesen.
    Alles synthetisch.
@@ -127,7 +127,7 @@ describe("P18-3 Prüfung: Absagen", () => {
   fall("Monat ungültig", "anfrage-ungueltig", 400, m, rumpf(m, { ym: "2099-13" }));
   fall("Basisversion keine Zahl", "anfrage-ungueltig", 400, m, rumpf(m, { basisVersion: "3" }));
   fall("Entwurf kein Hash", "anfrage-ungueltig", 400, m, rumpf(m, { entwurf: "abc" }));
-  fall("bestätigt (erst P18-4)", "veroeffentlichen-nicht-gebaut", 409, m, rumpf(m, { bestaetigt: true }));
+  fall("bestätigt kein Wahrheitswert", "anfrage-ungueltig", 400, m, rumpf(m, { bestaetigt: "ja" }));
   fall("Betrieb nicht aktiviert", "entwurfsmodell-aus", 409, betrieb({ einstellungen: {} }), rumpf(m));
   fall("Monat abgeschlossen", "monat-abgeschlossen", 409, betrieb({ extra: { monatsabschluss: { [YM]: { abgeschlossen: true } } } }), rumpf(m));
   fall("kein Tag nach heute", "vergangen", 409, m, rumpf(m), PL, "2099-05-31");
@@ -167,7 +167,7 @@ describe("P18-3 Aktion mit Ablage", () => {
     expect(e.status).toBe(200);
     expect(e.daten).toMatchObject({ ok: true, aenderungen: 2, konflikte: 0 });
     expect(e.ausgang).toBe("erfolg");
-    expect(e.spur).toBe(`Plan veröffentlichen geprüft · Monat ${YM} · Rolle planer · Änderungen 2 · Konflikte 0`);
+    expect(e.spur).toBe(`Plan veröffentlichen geprüft · Monat ${YM} · Rolle planer · Änderungen 2 · Konflikte 0 · Befunde sperrend 1 warnend 0`);   // Spät 14–22 vor Früh: Ruhezeit (Review H-1)
     expect(e.spur).not.toMatch(/a1|b1|p1|2099-05-1/);
     const nachher = await B.bestandLesen(laden(), R);
     expect(nachher.stand).toBe(vorher.stand);

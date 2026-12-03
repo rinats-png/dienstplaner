@@ -2254,7 +2254,7 @@ const kurzText = (t, max) => typeof t === "string" && t.length <= max;
  * @param {null | ((pid: any, tag: string) => boolean)} imBereich nur für die Schichtverantwortung
  * @returns {{liste?: any[], grund?: string}}
  */
-function bestaetigungenZusammen(altM, n, sitzung, imBereich) {
+export function bestaetigungenZusammen(altM, n, sitzung, imBereich) {
   const personen = new Map((Array.isArray(altM.personen) ? altM.personen : []).filter(Boolean).map((p) => [String(p.id), p]));
   const dienste = new Set((Array.isArray(altM.dienstarten) ? altM.dienstarten : []).filter(Boolean).map((d) => String(d.id)));
   const ich = sitzung.person === null || sitzung.person === undefined ? null : personen.get(String(sitzung.person));
