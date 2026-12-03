@@ -543,3 +543,30 @@ describe("P18-10: EntwurfAnsicht im Monatsplan eingehängt", () => {
   });
 });
 
+/* Freigabeleiste (Koordinator 2026-12-03, Befund der P18-10-Browserprobe): Die Serverwege des Entwurfsmodells
+   (plan-veroeffentlichen, plan-sofort, Migration) schreiben freigaben[ym] = { zeit: ISO, durch: null }. Angezeigt wurde
+   „Veröffentlicht 2026-12-01T08:00:00.000Z durch null“. Jetzt: ISO-Zeit wie der klassische Weg (de-DE, Europe/Berlin),
+   ohne Urheber „—“. Klassische Altdaten (Ortszeit-Text, Name) bleiben byte-gleich. */
+describe("Freigabeleiste: Zeit formatiert, ohne Urheber „—“", () => {
+  const leiste = async (freigabe) => {
+    const FL = await import("../src/ansichten/freigabeleiste.jsx");
+    const m = { ...lindenhof(), freigaben: { "2026-11": freigabe } };
+    return renderToStaticMarkup(h(FL.Freigabeleiste, { sitz: sitzVon(m, "leitung"), ym: "2026-11", akt: {}, ohneKnopf: true }));
+  };
+  it("Serverweg (ISO, durch null): formatiert und „—“", async () => {
+    const html = await leiste({ stand: 2, zeit: "2026-12-01T08:00:00.000Z", durch: null });
+    expect(html).toContain("Veröffentlicht 1.12.2026, 09:00:00 durch —.");
+    expect(html).not.toContain("null");
+    expect(html).not.toContain("T08:00");
+  });
+  it("ohne durch und ohne zeit: „—“ statt undefined", async () => {
+    const html = await leiste({ stand: 1 });
+    expect(html).toContain("Veröffentlicht — durch —.");
+    expect(html).not.toContain("undefined");
+  });
+  it("klassische Altdaten bleiben wörtlich (Ortszeit-Text, Name)", async () => {
+    const html = await leiste({ stand: 3, zeit: "3.11.2026, 10:15:00", durch: "Anna Beispiel" });
+    expect(html).toContain("Veröffentlicht 3.11.2026, 10:15:00 durch Anna Beispiel. Änderungen danach");
+  });
+});
+
