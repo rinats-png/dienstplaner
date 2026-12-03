@@ -19,7 +19,7 @@ import { describe, it, expect } from "vitest";
 import { appQuelle } from "./app-quelle.js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
+import { bestandFuerRolle, zusammenfuehren, fehlendeFelderAusGespeichert } from "../server/lib/rechte.mjs";
 import { pruefeGestalt, uebergabenAngleichen } from "../server/lib/gestalt.mjs";
 import { betriebWiederherstellen } from "../server/lib/sicherungen.mjs";
 import { teileAnwenden, teileVersionen } from "../server/lib/teilweg.mjs";
@@ -334,6 +334,19 @@ describe("E-11: Übergaben unveränderlich", () => {
       expect(alle.e.verweigert, s.rolle).toBeFalsy();
       for (const f of felder) expect(alle.m[f], `${s.rolle} alle: ${f}`).toEqual(g.mandanten[0][f]);
     }
+  });
+  /* W13 zu aebd42e8: Ein gespeichertes Alt-moduldatenAusnahme darf H-2 nicht zurückkopieren — es gälte sonst wieder als
+     Angabe der Anfrage (jedes volle Speichern in solchen Räumen 403). Die Angabe gilt nur aus der rohen Übermittlung. */
+  it("H-2: moduldatenAusnahme kommt nie aus dem gespeicherten Stand", () => {
+    const alt = { id: "m1", name: "Haus", moduldatenAusnahme: { modul: "posten", grund: "alt" }, abweichungen: { x: 1 } };
+    const aus = fehlendeFelderAusGespeichert(alt, { id: "m1" });
+    expect(aus).toEqual({ id: "m1", name: "Haus", abweichungen: { x: 1 } });
+    expect(Object.keys(aus)).not.toContain("moduldatenAusnahme");
+    const mit = fehlendeFelderAusGespeichert(alt, { id: "m1", moduldatenAusnahme: { modul: "anlagen" } });
+    expect(mit.moduldatenAusnahme).toEqual({ modul: "anlagen" });
+    /* Nur das ausgenommene Feld fehlt: nichts zu ergänzen, die Übermittlung bleibt, wie sie ist. */
+    const nur = { id: "m1", name: "Haus", abweichungen: { x: 1 } };
+    expect(fehlendeFelderAusGespeichert(alt, nur)).toBe(nur);
   });
   it("H-2: ausdrückliches Leeren wirkt weiter, wo es erlaubt ist; die wachsenden Felder bleiben streng", () => {
     const g = vollerBetrieb();

@@ -385,11 +385,17 @@ describe("Teil E1 — Leitung und Planung (Betreiberentscheidung 2026-11-26; Inv
     const liste = bereichsprotokollEintrag(g.mandanten[0].bereichsPlan, r.mandanten[0].bereichsPlan, { am: "x", von: "l1", einheit: null }).zuordnungen;
     expect(e.pruefsumme).toBe(createHash("sha256").update(JSON.stringify(liste), "utf8").digest("hex"));
     expect(JSON.stringify(e)).not.toMatch(/a1\||"tag"|"zuordnungen"|"vorher"/);
-    /* Alles gelöscht (die Leitung lässt bereichsPlan weg, Modul wirkt): eine Änderung je Zuordnung, verdichtet. */
-    const weg = schreibeAls(r, "PL", (m) => { delete m.bereichsPlan; });
+    /* Alles gelöscht (die Planung leert bereichsPlan ausdrücklich, Modul wirkt): eine Änderung je Zuordnung, verdichtet.
+       H-2 (aebd42e8): Im Vollweg heißt ein weggelassenes Feld „unverändert“ — gelöscht wird nur ausdrücklich mit {}. */
+    const weg = schreibeAls(r, "PL", (m) => { m.bereichsPlan = {}; });
     expect(weg.verweigert).toBeFalsy();
-    expect(weg.mandanten[0].bereichsPlan).toBeUndefined();
+    expect(weg.mandanten[0].bereichsPlan).toEqual({});
     expect(vollEintraege(weg).at(-1)).toMatchObject({ rolle: "planung", anzahl: J + 1, verdichtet: true });
+    /* Weglassen = unverändert: der gespeicherte Plan bleibt, kein neuer Protokolleintrag. */
+    const ohne = schreibeAls(r, "PL", (m) => { delete m.bereichsPlan; });
+    expect(ohne.verweigert).toBeFalsy();
+    expect(ohne.mandanten[0].bereichsPlan).toEqual(r.mandanten[0].bereichsPlan);
+    expect(vollEintraege(ohne)).toEqual(vollEintraege(r));
   });
 
   it("L6: SV-Art voll (2000 SV-Einträge) → SV abgewiesen, Leitung und Planung speichern und protokollieren weiter", () => {
