@@ -471,3 +471,74 @@ Diese Punkte sind beobachtet, nicht geändert; die Tabellen oben beschreiben das
 - Der Kommentar im Quelltext (`import-schnittstelle.js`) beschreibt den Endpunkt als noch nicht integriert; er ist integriert und über `CENTRIC_IMPORT_AKTIV` geschaltet (6.1).
 - Die Codes des Endpunkts (6.7, zweite Tabelle) stehen nicht im Parser-Vertrag §9; maßgeblich ist `server/funktionen/import.mjs` mit
   `IMP-3-NACHWEIS.md`.
+
+## 7. Öffentliche Registrierung einschalten, prüfen, Notaus (W6f)
+
+Schalter `CENTRIC_PUBLIC_REGISTRATION`, Vorgabe aus. Er ist nur bei genau `true` an und gilt bei jeder Anfrage. Eine
+Änderung an der `.env` braucht trotzdem eine Neuerzeugung des Containers.
+
+**Vor dem Einschalten prüfen.** Das Werkzeug liest nur und gibt nie einen Wert aus der Umgebung aus, nur gesetzt oder
+ungesetzt:
+
+```
+docker exec centric-dp-web node werkzeug/registrierung-bereit.mjs --erneuert-ab JJJJ-MM-TT
+```
+
+Es gibt je Punkt `JA` oder `NEIN` aus und endet mit `Ergebnis: bereit` (Ausgang 0) oder `NICHT bereit` (Ausgang 2).
+Ausgang 1 heißt: nicht prüfbar. Geprüft wird:
+
+- **Mailweg:** SMTP ist konfiguriert, oder `RESEND_API_KEY` ist gesetzt und die Absenderadresse ist eine eigene (nicht
+  `@resend.dev`).
+- **Umgebung:** `CENTRIC_PFEFFER` und `CENTRIC_BASIS` sind gesetzt.
+- **Grenzen:** Konto-Testbetriebe je Tag höchstens 50, unbestätigte Konten werden nach höchstens 7 Tagen gelöscht.
+  Strengere Werte sind in Ordnung.
+- **Ablaufjob:** Der tägliche Aufräumlauf ist an (`CENTRIC_AUFRAEUMEN` nicht `aus`) und hat in den letzten 26 Stunden
+  einen Vermerk geschrieben.
+- **Ursprungsschlüssel:** `CENTRIC_ADMIN` ist nicht gesetzt.
+- **Betreiber-Faktor:** Der zweite Faktor für Betreibercodes ist Pflicht (`NODE_ENV=production`).
+- **Verwalterschlüssel und Betreibercodes:** Jeder aktive hat einen zweiten Faktor und ist höchstens 90 Tage alt. Mit
+  `--erneuert-ab` muss er außerdem an oder nach diesem Tag angelegt sein (Erneuerung:
+  [BETREIBER-ZUGAENGE-ERNEUERN.md](BETREIBER-ZUGAENGE-ERNEUERN.md)).
+
+Die erste Zeile nennt den Stand des Schalters, nur zur Auskunft.
+
+**Einschalten:**
+
+1. Die Prüfung meldet `bereit`.
+2. In der `.env` die Zeile `CENTRIC_PUBLIC_REGISTRATION=true` setzen.
+3. `docker compose up -d --force-recreate centric-dp-web` ausführen.
+4. Die Prüfung wiederholen. Die erste Zeile meldet jetzt „an“.
+5. Mit einer eigenen Testadresse einmal registrieren und bestätigen.
+
+**Überwachen.** Diese Zahlen gibt es nur als Zahlen, ohne Kennungen:
+
+```
+docker exec centric-dp-web node werkzeug/registrierung-bereit.mjs --lage
+```
+
+Je Tag (heute und gestern) erscheinen:
+
+- Registrierungen: erfolgreich, gebremst (429) und Fehler;
+- Bestätigungen;
+- Konto-Testbetriebe gegen die Tagesgrenze (`testbetriebe-tag`);
+- wie oft die Tagesgrenze abgewiesen hat.
+
+Dieselben Zahlen stehen in der Betreiber-Lage (`/lage`, Feld `registrierung`).
+
+**Warnschwellen** (fest in `server/lib/registrierung-lage.mjs`):
+
+- Konto-Testbetriebe bei mindestens 80 % der Tagesgrenze oder bei der Grenze selbst;
+- mindestens 25 gebremste Registrierungen an einem Tag;
+- mindestens 5 Registrierungsfehler an einem Tag, etwa durch den Mailweg.
+
+Der tägliche Lauf rechnet den Vortag und legt die Zahlen in seinen Vermerk `aufraeumen:letzter`. Bei einer Warnung
+schreibt er zusätzlich eine Zeile `registrierung` / `warnung` ins Betriebsprotokoll; sie ist in der Betreiber-Lage
+sichtbar. Es gibt keinen externen Dienst.
+
+**Notaus:**
+
+1. In der `.env` `CENTRIC_PUBLIC_REGISTRATION=false` setzen oder die Zeile entfernen.
+2. `docker compose up -d --force-recreate centric-dp-web` ausführen.
+3. Mit dem Werkzeug prüfen. Die erste Zeile meldet „aus“.
+
+Registrierungen, die schon bestehen, bleiben erhalten. Unbestätigte Konten löscht der tägliche Lauf nach Ablauf der Frist.

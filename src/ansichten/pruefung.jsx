@@ -13,6 +13,7 @@ import { darf } from "../lib/berechtigung.js";
 import { protokollFuellstand, WARNSTUFEN, befundText, ABWEICHUNG_GRUENDE } from "../warnstufen.js";
 import { Hinweisband, Kennzahlen, Leitraster, Punkt, Seitenkarte } from "../gestalt/ansichten.jsx";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
+import { PruefUebersicht } from "../komponenten/uebersichten.jsx";
 
 export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
   const m = sitz.mandant;
@@ -72,6 +73,10 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
             </div>
           </Card>);
       })()}
+
+      {/* Übersicht nach der Designreferenz (Ansicht 29): Gesamtbild, Ausgleichszeitraum, Befunde, Untergrenzen,
+          Belastung je Person — dieselben Befunde wie unten, keine eigene Rechnung. */}
+      <PruefUebersicht sitz={sitz} befunde={befunde} von={von} bis={bis} oeffneTag={oeffneTag} />
 
       {/* --- § 3 Arbeitszeitgesetz --- */}
       <Card style={{ marginBottom: 20, borderLeft: `3px solid ${ohneIstAusgleich ? C.line : ausgleich.length ? C.danger : C.ok}` }}>
@@ -187,7 +192,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag }) {
         { label: "Betroffene Tage", wert: new Set(befunde.map((b) => b.datum)).size, sub: `von ${dim_(y, mo - 1)}` }]} />
       <Leitraster seiteBreite={340}
         haupt={<>
-          <div className="seg" role="group" aria-label="Befunde filtern" style={{ flexWrap: "wrap" }}>
+          <div id="pruef-befunde" className="seg" role="group" aria-label="Befunde filtern" style={{ flexWrap: "wrap" }}>
             {arten.map(([id, l]) => { const n = id === "alle" ? befunde.length : befunde.filter((b) => b.art === id).length;
               return <button key={id} type="button" className={f === id ? "on" : ""} aria-pressed={f === id}
                 onClick={() => setF(id)}>{l}{n > 0 ? ` · ${n}` : ""}</button>; })}

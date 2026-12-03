@@ -128,7 +128,10 @@ const NACHTRAG_REITER = [
     + '  { id: "plan", label: "Mein Plan", icon: "kalender" },\n'
     + '  { id: "anliegen", label: "Anliegen", icon: "stift" },\n'
     + '  { id: "mehr", label: "Mehr", icon: "menue" },\n'],
-  ['<Icon n={t.icon} size={22} />{t.vor && <span className="nurLeser">{t.vor}</span>}{t.label}', "<Icon n={t.icon} size={22} />{t.label}"],
+  /* Name „Mein Plan“ als aria-label am Reiter statt eines versteckten Spans (.nurLeser): den meldete die Wache
+     „abgeschnitten“ in e2e/v4-visuell (overflow:hidden, Inhalt breiter als 1 px). WCAG 2.5.3 bleibt erfüllt. */
+  [' aria-current={tab === t.id ? "page" : undefined} aria-label={t.vor ? `${t.vor}${t.label}` : undefined}>\n',
+    ' aria-current={tab === t.id ? "page" : undefined}>\n'],
 ];
 /** Bewusste Abweichung (W3, 2026-12-03, vierter Auftrag des Koordinators: Telefon-Heute nach der Designreferenz,
  *  Ansicht 43): Kopf mit Datum, Gruß und Kürzel (TelefonKopf), der Dienst des Tages als Heldenkachel (Klassen th-…, ohne

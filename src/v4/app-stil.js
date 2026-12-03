@@ -17,7 +17,7 @@
 
 /** Klassen, die diese Schicht überschreibt. Der Test prüft, dass jede davon im App-Stil vorkommt. */
 export const V4_APP_KLASSEN = [
-  "seitenleiste", "slink", "karte", "karte-still", "karte-hover", "noprint", "btn", "btn-primary", "btn-sm", "inp", "sel", "blatt", "sheet-back", "toast", "seg", "suchknopf", "inhalt",
+  "seitenleiste", "slink", "karte", "karte-still", "untertitel", "btn-ok", "karte-hover", "noprint", "btn", "btn-primary", "btn-sm", "inp", "sel", "blatt", "sheet-back", "toast", "seg", "suchknopf", "inhalt",
 ];
 
 export const v4AppStil = () => `
@@ -118,6 +118,31 @@ html[data-v4-app] .suchknopf{background:var(--v4-flaeche); border-color:var(--v4
    ("Belastungsverteilung": 336 px Text in 310 px Platz) über den Rand und schob die ganze Seite 26 px nach rechts. Ein zu
    langes Wort bricht jetzt (mit Trennung, wo lang="de" sie kennt); kurze Wörter bleiben unverändert. */
 html[data-v4-app] h1.titel{overflow-wrap:break-word; hyphens:auto;}
+
+/* Version 3 — Seiten der Bereiche Entscheiden, Team und Prüfung nach den Referenzansichten 15–36 (design/referenz,
+   hell und dunkel): nur Tokens, keine eigenen Farben oder Radien.
+   Seitenkopf: Titel halbfett statt dünn (Referenz „Anträge“, „Prüfung“: 32 px, 600), Untertitel 15 px in dim. */
+html[data-v4-app] h1.titel{font-size:clamp(26px, 1.2vw + 15px, 32px); font-weight:640; letter-spacing:-.03em; line-height:1.12;
+  margin:0 0 6px;}
+html[data-v4-app] h1.titel b{font-weight:640;}
+html[data-v4-app] .untertitel{font-size:15px; line-height:1.5;}
+/* Umschalter (Offen/Genehmigt/…; Woche/Monat): eine Glas-Pille mit Kartenschatten, darin die Einträge ohne Rand; der
+   gewählte Eintrag als graue Pille (Referenz) — zusätzlich halbfett und mit Innenrand in steuer (>= 3:1, WCAG 1.4.11),
+   damit die Wahl nicht nur an einem Flächenton hängt. */
+html[data-v4-app] .seg{gap:2px; padding:4px; background:var(--v4-glas); border-radius:var(--v4-r-pille);
+  box-shadow:var(--v4-schatten);}
+html[data-v4-app] .seg button{border-color:transparent; background:transparent; color:var(--v4-text);
+  border-radius:var(--v4-r-pille);}
+html[data-v4-app] .seg button:hover{background:var(--v4-flaeche-still); border-color:transparent;}
+html[data-v4-app] .seg button.on{background:var(--v4-flaeche-still); color:var(--v4-text); border-color:transparent;
+  box-shadow:inset 0 0 0 1px var(--v4-steuer); font-weight:660;}
+/* Zustimmen (Genehmigen, Mitzeichnen): Akzent wie in der Referenz statt Grün; aufAkzent auf accent >= 4,5:1. */
+html[data-v4-app] .btn-ok{background:var(--v4-accent); border-color:var(--v4-accent); color:var(--v4-auf-akzent);}
+html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var(--v4-accent-hi); color:var(--v4-auf-akzent);
+  filter:none;}
+/* Einfache Knöpfe in Karten: graue Pille ohne Rand (Referenz .knopf.grau, „Ablehnen“). */
+html[data-v4-app] .karte .btn-plain{background:var(--v4-flaeche-still); border-color:var(--v4-flaeche-still);}
+html[data-v4-app] .karte .btn-plain:hover{background:var(--v4-line-soft); border-color:var(--v4-line);}
 
 /* Bewegung und Transparenz: reduziert, ohne Glas */
 @media (prefers-reduced-motion: reduce){

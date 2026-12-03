@@ -2,7 +2,7 @@
    (docs/acc45/V4-IST-STAND-2026-11-20.md, Nachtrag V4-3b Branchenmodule). Geprüft im Browser (computed style), je bei
    390 px und 1024 px, hell, angemeldet als Leitung (Zugangspool, hilfen.mjs anmelden):
      - Ansicht „Betrieb“, Bereich „Branchenmodule“ (src/module/kern.jsx): je Modul eine Modulzeile (article, RAHMEN) mit
-       Stufe --v4-r-klein im Inline-Stil und 8 px berechnet; Rahmenfarbe currentColor unverändert; kein waagrechtes
+       Stufe --v4-r-klein im Inline-Stil und 8 px berechnet; Rahmenfarbe Token --v4-line (seit W7-2); kein waagrechtes
        Scrollen.
    Die Moduloberflächen (Karten in anlagen.jsx, posten.jsx, wachbuch.jsx …) erscheinen nur mit einem eingeschalteten
    Modul; die Registry (server/lib/branchenmodule.mjs) steht auf „geplant“, also nie im Browser. Sie sind über Render-Test
@@ -38,13 +38,17 @@ test.describe("V4-3b: Branchenmodule mit Radiusstufen", () => {
         /* Rahmen 1px solid currentColor: Chrome kürzt e.style.border auf "1px solid" (currentcolor ist Vorgabe);
            deshalb berechnet: Breite, Art und Rahmenfarbe = Textfarbe. */
         rahmen: `${getComputedStyle(e).borderTopWidth} ${getComputedStyle(e).borderTopStyle}`,
-        farbeGleich: getComputedStyle(e).borderTopColor === getComputedStyle(e).color })));
+        /* W7-2 (2026-12-03, bewusste Änderung, pruefungen/modul-stil-v4.test.js): Die Stilschicht src/module/stil.js setzt die
+           Rahmenfarbe auf das Token --v4-line (vorher Textfarbe: im Dunkeln weiße Linien, Bruch zur Designreferenz). Geprüft wird
+           jetzt die Gleichheit mit dem Token (Probe-Element mit border-color:var(--v4-line) im selben Bereich). */
+        farbeGleich: (() => { const p = document.createElement("i"); p.style.borderTopColor = "var(--v4-line)"; e.appendChild(p);
+          const soll = getComputedStyle(p).borderTopColor; p.remove(); return getComputedStyle(e).borderTopColor === soll; })() })));
       for (const [i, x] of r.entries()) {
         expect(x.inline, `${wo}: Modulzeile ${i + 1} Stufe im Inline-Stil`).toBe("var(--v4-r-klein)");
         expect(x.oben, `${wo}: Modulzeile ${i + 1} Radius klein`).toBe(V4_RADIEN.klein);
         expect(x.unten, `${wo}: Modulzeile ${i + 1} Radius klein (unten)`).toBe(V4_RADIEN.klein);
         expect(x.rahmen, `${wo}: Modulzeile ${i + 1} Rahmen`).toBe("1px solid");
-        expect(x.farbeGleich, `${wo}: Modulzeile ${i + 1} Rahmenfarbe = Textfarbe (currentColor)`).toBe(true);
+        expect(x.farbeGleich, `${wo}: Modulzeile ${i + 1} Rahmenfarbe = Token --v4-line (W7-2)`).toBe(true);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${wo}: kein waagrechtes Scrollen`)
         .toBe(true);

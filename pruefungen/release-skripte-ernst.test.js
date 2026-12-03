@@ -23,10 +23,10 @@ const WORKFLOWS = ["pruefung.yml", "deploy.yml", "sicherheit.yml", "staging-gate
 const MINDEST = {
   "pruefung:abnahme-ab": 2,
   "pruefung:abnahme-c": 3,
-  "pruefung:acc45-werkzeuge": 12,
+  "pruefung:acc45-werkzeuge": 13,   // 2026-12-03 W8: kennzahlen.test.js
   "pruefung:be1-konto-widerrufbuch": 2,
   "pruefung:betreiber-zweifaktor": 4,
-  "pruefung:branchenmodule": 4,
+  "pruefung:branchenmodule": 7,   // 2026-12-03 W7: Ausnahmeweg lesbar (W7-1); modul-stil-v4 über den Präfix modul- (W7-2)
   "pruefung:bremse-wp47": 2,
   "pruefung:ci-abdeckung": 2,
   "pruefung:datenintegritaet": 12,
@@ -59,7 +59,7 @@ const MINDEST = {
   "pruefung:querschnitt": 40,
   "pruefung:rechtematrix": 3,
   "pruefung:rechtstexte": 4,
-  "pruefung:registrierung-http": 10,   // Registrierung, Konto-Oberfläche, Konto-Testbetrieb, zweiter Faktor, Faktor-Selbstbedienung (W5), Passwort zurücksetzen, Herunterfahren (W6b); Missbrauch Mailweg, verwalter-erneuern.py (W6d); Anspruch je Postfach, Tagesgrenze, unbestätigte Konten (W6e)
+  "pruefung:registrierung-http": 12,   // Registrierung, Konto-Oberfläche, Konto-Testbetrieb, zweiter Faktor, Faktor-Selbstbedienung (W5), Passwort zurücksetzen, Herunterfahren (W6b); Missbrauch Mailweg, verwalter-erneuern.py (W6d); Anspruch je Postfach, Tagesgrenze, unbestätigte Konten (W6e); zugaenge-erneuern.py gegen production (W6g); Freischalt-Prüfung und Überwachung (W6f)
   "pruefung:render": 4,   // 2026-12-03 W5: Verwaltung ohne optionale Listen
   "pruefung:schichtverantwortung": 2,
   "pruefung:schreibhalt": 5,

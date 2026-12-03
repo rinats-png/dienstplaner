@@ -1,5 +1,175 @@
 # CENTRIC – Funktionsübersicht mit Belegen (Stand 2026-12-03)
 
+## 0. Aktueller Stand (Produktion `centric-dp:609780b`) und Kennzahlen
+
+Maßgeblich für Status und Zählung ist dieser Abschnitt; er wird aus `docs/kennzahlen/funktionen.json` erzeugt
+(`node werkzeug/kennzahlen.mjs schreiben`, geprüft von `pruefungen/kennzahlen.test.js`). Bericht für den Zweistundenbericht:
+`node werkzeug/kennzahlen.mjs` (Funktionen, Design aus `docs/kennzahlen/design.json`, Gesamtfortschritt mit Formel).
+
+Änderungen gegenüber der Fassung `b4c347a3` unten:
+- *live* = im Image `609780b` und produktiv konfiguriert. Neu wirksam: Selbststart, Demo, Teilspeicherung, Abschluss segmentweise/ohne Sperre,
+  Import, Schichtmodell-Pflege, Hilfe-Suche, Web-Push (VAPID), Planer/Intelligence-Steuerung (`KI_STEUERUNG_PROZESS = "an"`), Betrieb für die Planung,
+  persönliche Wirkung. Weiter aus: Schichtmodell-Wirkung, Kontowiederherstellung, öffentliche Registrierung; Mail konfiguriert, aber IONOS lehnt
+  die Anmeldung ab (SMTP 535) → *nein*. Branchenmodule und Pakete: nur im Pilot je Mandant → *teilweise*.
+- *live geprüft* nur mit Beleg am laufenden Produkt (Live-Suite `e2e/live`, Selbststart, Anmeldung aller fünf Rollen, Navigation hell/dunkel,
+  Rechtliches ohne 404; Website byte-gleich; Gesundheit; Sicherungslauf). Lokale Ende-zu-Ende-Prüfungen (Push, Import) stehen nur im Beleg.
+- Neu in der Liste: Z20 Passwort zurücksetzen, Z21 Konto-Testbetrieb, Z22 zweiter Faktor am Konto, D16 Navigation, D17 Schnellsuche. Die Verweiszeilen
+  P7, T9, S9 (ohne eigenen Status) entfallen.
+- Die Tabellen ab Abschnitt 1 bleiben als Fundstellenverzeichnis (Ort im Code, Rollen, Schalter); ihre Statusspalten sind vom Stand `b4c347a3`.
+
+<!-- KENNZAHLEN:ANFANG (erzeugt: node werkzeug/kennzahlen.mjs schreiben; nicht von Hand ändern) -->
+
+Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion `centric-dp:609780b` · Quelle `docs/kennzahlen/funktionen.json`
+
+| Spalte | ja | teilweise | nein |
+|---|---|---|---|
+| entwickelt | 103 | 23 | 1 |
+| live (Image und produktiv konfiguriert) | 90 | 26 | 11 |
+| live geprüft | 7 | 7 | 113 |
+
+127 Funktionen · blockiert 67 · fehlerhaft 0 · Funktionsfortschritt 62,9 % · Design 19/47 umgesetzt (70,2 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 64,9 %
+
+- Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.
+- Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.
+- Designansicht: umgesetzt = 1, teilweise = 0,5, offen = 0; „nicht zutreffend“ fällt aus dem Nenner.
+- Gesamtfortschritt = (Summe Funktionswerte + Summe Ansichtswerte) / (Funktionen + zutreffende Ansichten).
+
+| Nr | Bereich | Funktion | entwickelt | live | live geprüft | Blocker | Beleg |
+|---|---|---|---|---|---|---|---|
+| W1 | Website | Inhaltsseiten (Start, Funktionen, Branchen, Sicherheit, Über uns, Wissen, Rotation, FAQ, 404) | ja | ja | ja |  | 26/26 Dateien öffentlich byte-gleich (CENTRIC-STAND.md, Release 20261203T061831…) |
+| W2 | Website | Preise und Preisrechner | teilweise | ja | teilweise | Pakete Zustand 3, kein Preis (WEBSITE-W4/W7) | ausgeliefert byte-gleich; Rechner nicht bedient |
+| W3 | Website | Kontakt, Vorführung/Test anfragen | teilweise | ja | teilweise | nur mailto, kein Server-Formular | ausgeliefert byte-gleich |
+| W4 | Website | Rechtsseiten (Impressum, Datenschutz, AGB, Barrierefreiheit) | teilweise | ja | ja | Rechtsfreigabe fehlt (WP-36, E-18) | ausgeliefert, ohne 404 |
+| W5 | Website | Website im neuen Design (Referenz) | ja | ja | teilweise |  | fcf7195 live, Instrument Sans; Referenzabgleich/vorschau.png läuft (W4) |
+| Z1 | Zugang | Anmeldung per Zugangscode | ja | ja | ja |  | Live-Suite L3: alle fünf Rollen |
+| Z2 | Zugang | Abmelden, Sitzungsende | ja | ja | nein |  |  |
+| Z3 | Zugang | Konto-Anmeldung mit E-Mail und Passwort (Oberfläche und Server) | ja | teilweise | nein | ohne Registrierung keine Konten in Produktion | Oberfläche seit 0f561751 |
+| Z4 | Zugang | Öffentliche Registrierung | ja | nein | nein | CENTRIC_PUBLIC_REGISTRATION aus; Mailweg (IONOS SMTP 535) | Oberfläche 0f561751, Härtung ea3c52e7/a6b4cf02 |
+| Z5 | Zugang | Selbststart (Testbetrieb anlegen) | ja | ja | ja |  | Live-Suite L1 (Oberfläche), L2 (POST /starten) |
+| Z6 | Zugang | Öffentlicher Demozugang | ja | ja | nein |  | L0/L9 in der Live-Suite; Ergebnis für 609780b nicht belegt |
+| Z7 | Zugang | Einladungen (einladen, Liste, Widerruf, Einlösen) | ja | ja | teilweise | ABN-S2-b | L3b: Einladen und Einlösen je Rolle für die Rollenanmeldung; Liste/Widerruf nicht |
+| Z8 | Zugang | Zweiter Faktor für Leitung/Planung (TOTP, Wiederherstellungscodes) | ja | teilweise | nein | Pflicht-Schalter nicht gesetzt (OPT-2) |  |
+| Z9 | Zugang | Betreiber-Anmeldung mit 2FA und Ersteinrichtung | ja | teilweise | nein | Betreiber hat noch keinen Faktor eingerichtet; Verwalterschlüssel erneuern | 77c15042 |
+| Z10 | Zugang | Kontowiederherstellung Zugangscode (Vier-Augen) | teilweise | nein | nein | CENTRIC_KONTOWIEDERHERSTELLUNG aus; WR-4 offen, Mailweg | I.11 und H1 gebaut (375101db) |
+| Z11 | Zugang | Betreiber-Wiederherstellung | nein | nein | nein | WR-BETREIBER, Betreiberentscheidung |  |
+| Z12 | Zugang | Einrichtung Verwalterschlüssel, Übersicht, Bindung | ja | ja | nein |  |  |
+| Z13 | Zugang | Umgebungsbericht mit „betriebsbereit“ | ja | ja | nein |  |  |
+| Z14 | Zugang | Zugangscodes erzeugen, Übersicht, sperren | ja | ja | nein | WP-44/E-15 Code-Rotation |  |
+| Z15 | Zugang | Betreiberkonsole: Mandanten, Neuer Mandant, Selbststarts, Demozugänge, Adressänderungen | ja | ja | nein |  |  |
+| Z16 | Zugang | Betreiber: Rechnungen, Tarife, Rechner | ja | ja | nein |  |  |
+| Z17 | Zugang | Betreiber: Pakete zubuchen | ja | teilweise | nein | PAKET_FREIGABEN leer: nur im Pilot je Mandant |  |
+| Z18 | Zugang | Datenraum löschen | ja | ja | nein |  |  |
+| Z19 | Zugang | Bestätigung der Mailadresse | ja | nein | nein | CENTRIC_MAILBESTAETIGUNG nicht gesetzt; Mailweg (SMTP 535) |  |
+| Z20 | Zugang | Passwort zurücksetzen für Konten (Anfrage, Mail-Link, Einlösen) | ja | nein | nein | Mailweg (SMTP 535); keine Konten ohne Registrierung | cf24dd44 (neu seit b4c347a3) |
+| Z21 | Zugang | Konto ohne Betrieb: Testbetrieb anlegen | ja | nein | nein | keine Konten ohne Registrierung | a8331cc6 (neu) |
+| Z22 | Zugang | Zweiter Faktor am Konto in der Oberfläche, neue Wiederherstellungscodes | teilweise | nein | nein | OPT-4; keine Konten ohne Registrierung | c7d0605b, 8833b9be (neu) |
+| P1 | Planung | Monatsplan | ja | ja | nein |  | in L4 nur geöffnet |
+| P2 | Planung | Jahresansicht | ja | ja | nein |  |  |
+| P3 | Planung | Personaleinsatz | ja | ja | nein |  |  |
+| P4 | Planung | Schichtfolge (Schichtmodell des Betriebs) | ja | ja | nein |  |  |
+| P5 | Planung | Schichtmodelle je Person (Pflege) | ja | ja | nein |  | CENTRIC_SCHICHTMODELL_PFLEGE an |
+| P6 | Planung | Planwirkung der Schichtmodelle je Person | teilweise | nein | nein | CENTRIC_SCHICHTMODELL_WIRKUNG aus: Vorprüfung ab Stichtag, P2-28, Betreiberfreigabe Stichtag | Stichtag gebaut (8cdae4b4) |
+| P8 | Planung | Bereitschaft (Ansicht) | ja | ja | nein |  |  |
+| P9 | Planung | Selbstplanung | ja | ja | nein |  |  |
+| P10 | Planung | Sondereinsätze | ja | ja | nein |  |  |
+| P11 | Planung | Offene Schichten | ja | ja | nein |  |  |
+| P12 | Planung | Tauschbörse | ja | ja | nein |  |  |
+| P13 | Planung | Wunschdienste | ja | ja | nein |  |  |
+| P14 | Planung | Anträge, Urlaubsrunde, Kapazitätsvorschau | ja | ja | nein |  | Abwesenheit speichern in L5 (Ergebnis für 609780b nicht belegt) |
+| P15 | Planung | Abwesenheiten, Krankmeldung mit Lücke und Ersatzvorschlag | ja | ja | nein | Benachrichtigung per Mail fehlt (SMTP 535) |  |
+| P16 | Planung | Notrufe | ja | ja | nein |  | Push mit VAPID live |
+| P17 | Planung | Meine Schichten | ja | ja | nein |  |  |
+| P18 | Planung | Planfreigabe, Entwürfe nicht an Beschäftigte | teilweise | ja | nein | WP-23 IN_PROGRESS |  |
+| P19 | Planung | Dienstarten | ja | ja | nein |  |  |
+| P20 | Planung | Kalender-Feed (ICS) | ja | ja | nein | WP-24b (Altfeeds) |  |
+| P21 | Planung | Ausgleich planen | ja | ja | nein |  |  |
+| T1 | Team | Personal, Personalakte, Einwilligungen | ja | ja | nein |  | Personal speichern in L5 (Ergebnis für 609780b nicht belegt) |
+| T2 | Team | Qualifikationen (Matrix) | ja | ja | nein |  |  |
+| T3 | Team | Nachweise und Nachweispflege | ja | ja | nein |  |  |
+| T4 | Team | Kompetenzen | ja | ja | nein |  |  |
+| T5 | Team | Einarbeitung | ja | ja | nein |  |  |
+| T6 | Team | Betriebsmittel | ja | ja | nein |  |  |
+| T7 | Team | Verteilung der Belastung je Person | ja | ja | nein |  |  |
+| T8 | Team | Betrieb: Einheiten, Standorte, Einsatzorte, Jugendschutz, Geo-Schalter | ja | ja | nein |  |  |
+| T10 | Team | Personalimport aus Datei | ja | ja | nein |  | CENTRIC_IMPORT_AKTIV an; lokal Ende zu Ende geprüft (W5, 1ef869a3/c85d520f), live L6 nicht belegt |
+| T11 | Team | Schichtzyklus-Import | ja | teilweise | nein | Planwirkung braucht CENTRIC_SCHICHTMODELL_WIRKUNG (aus) |  |
+| M1 | Branchenmodule | Posten (Sicherheit) | ja | teilweise | nein | Paket nur im Pilot; Status vorläufig, Fachabnahme FN offen (WP-19.1) |  |
+| M2 | Branchenmodule | Wachbuch | ja | teilweise | nein | Paket nur im Pilot; Mitbestimmung; WP-19.2 | für Beschäftigte erreichbar (b1746c92) |
+| M3 | Branchenmodule | Objektbericht | ja | teilweise | nein | Paket nur im Pilot; WP-19.3 | CSV-Ausgabe c9cc28c8 |
+| M4 | Branchenmodule | Bereichs- und Wachabteilungsplanung | ja | teilweise | nein | Paket nur im Pilot; WP-19.4 |  |
+| M5 | Branchenmodule | Pflegequalifikationen | ja | teilweise | nein | Paket nur im Pilot; WP-19.5 |  |
+| M6 | Branchenmodule | Bereitschaftsdienst und Rufbereitschaft mit Anrechnung | ja | teilweise | nein | Paket nur im Pilot; WP-19.6 |  |
+| M7 | Branchenmodule | Geteilte Dienste | ja | teilweise | nein | Paket nur im Pilot; WP-19.7 |  |
+| M8 | Branchenmodule | Funktionsdienste | ja | teilweise | nein | Paket nur im Pilot; WP-19.8 |  |
+| M9 | Branchenmodule | Rotationen | ja | teilweise | nein | Paket nur im Pilot; WP-19.9 |  |
+| M10 | Branchenmodule | Anlagenbindung | ja | teilweise | nein | Paket nur im Pilot; WP-19.10 |  |
+| M11 | Branchenmodule | Maschinenqualifikationen | ja | teilweise | nein | Paket nur im Pilot; WP-19.11 |  |
+| M12 | Branchenmodule | Kontischichtmodelle mit Stufenversatz | ja | teilweise | nein | Paket nur im Pilot; WP-19.12 |  |
+| K1 | Branchenmodule | Paket Sicherheit | teilweise | teilweise | nein | Zustand 3, PAKET_FREIGABEN leer; Paketbeschreibung (Betreiberentscheidung) |  |
+| K2 | Branchenmodule | Paket Pflege | teilweise | teilweise | nein | wie K1 |  |
+| K3 | Branchenmodule | Paket Klinik | teilweise | teilweise | nein | wie K1 |  |
+| K4 | Branchenmodule | Paket Industrie | teilweise | teilweise | nein | wie K1 |  |
+| R1 | Prüfung und Planer | Prüfung (ArbZG, Schutzvorschriften, Ruhezeit) | ja | ja | nein | RB-P217 |  |
+| R2 | Prüfung und Planer | Untergrenzen (PpUGV, PPP-RL, Therapieminuten) | ja | ja | nein |  |  |
+| R3 | Prüfung und Planer | Lenkzeiten | ja | ja | nein |  |  |
+| R4 | Prüfung und Planer | Belastung, Belastbarkeit | ja | ja | nein |  |  |
+| R5 | Prüfung und Planer | Besetzung: Lagebild, Zeitachse, Start/Prioritäten, Planstand | ja | ja | nein |  |  |
+| R6 | Prüfung und Planer | Auswertung für den Betriebsrat | ja | ja | nein | E-30 Rechtsprüfung |  |
+| R7 | Prüfung und Planer | Zeiterfassung: Stempeln, Puffer, Offline, Standortprüfung | ja | ja | nein | E-4, E-6 |  |
+| R8 | Prüfung und Planer | Stempelkorrektur, Korrekturanträge, Zeit bestätigen | ja | ja | nein | WP-14c, WP-07b REVIEW |  |
+| R9 | Prüfung und Planer | Selbstauskunft mit Freigabe | ja | ja | nein | WP-15 REVIEW |  |
+| R10 | Prüfung und Planer | Regelwerk, interne Vorgaben, Tarifwerk | teilweise | ja | nein | WP-I4 |  |
+| R11 | Prüfung und Planer | Planungsassistent (regelbasiert) | ja | ja | nein |  |  |
+| R12 | Prüfung und Planer | Planer: Planvorschlag, Übernahme, Rücknahme | ja | ja | nein | RECHENPOOL_FREIGABE vorläufig; WP-I7 | KI_STEUERUNG_PROZESS = "an" im Image (Bedienweg vorhanden) |
+| R13 | Prüfung und Planer | Planer: Verbessern | teilweise | ja | nein | WP-I9 |  |
+| R14 | Prüfung und Planer | Planer-Aggregate (Vorgabenbudgets) | ja | ja | nein | fachliche Abnahme offen |  |
+| R15 | Prüfung und Planer | Intelligence-Steuerung (Hauptschalter, Frage zur Vertretung, Pause, Transparenz) | teilweise | ja | nein | WP-I16; CENTRIC_KI_BR_PAUSE rechtlich nicht freigegeben |  |
+| R16 | Prüfung und Planer | Intelligence-Funktionen mit Sprachmodell (F3, F5, F6, F7A, F15, Batch) | teilweise | nein | nein | kein Anbieter/Gateway (E-25…E-28), nicht eingehängt |  |
+| R17 | Prüfung und Planer | Hilfe-Suche und Hilfe-Assistent | teilweise | teilweise | nein | „an“ ohne Antwortdienst (E-25/E-26) | CENTRIC_HILFE_ASSISTENT=suche |
+| S1 | Daten und Abschluss | Speichern des Bestands (Voll-PUT mit Konfliktschutz) | ja | ja | nein | WP-48-GB | L5 in der Live-Suite; Ergebnis für 609780b nicht belegt |
+| S2 | Daten und Abschluss | Teilspeicherung je Segment | ja | ja | nein | Messung WP-48.9 | CENTRIC_TEILSPEICHERUNG an |
+| S3 | Daten und Abschluss | Löschlauf der Leitung als eigener Weg | ja | ja | nein |  | über Teilspeicherung |
+| S4 | Daten und Abschluss | Monatsabschluss und Wiederöffnen | ja | ja | nein | WP-16 REVIEW |  |
+| S5 | Daten und Abschluss | Abschluss segmentweise / ohne Sperre | ja | ja | nein | Messung WP-48.9 | beide Schalter an |
+| S6 | Daten und Abschluss | Lohnexport | teilweise | ja | nein | WP16C-Q10, LOHN-A-6; kein amtliches DATEV-Format |  |
+| S7 | Daten und Abschluss | Korrekturrevisionen nach bestätigtem Lohnexport | teilweise | ja | nein | E-29 externe Prüfung |  |
+| S8 | Daten und Abschluss | Abrechnungsdaten (Zuschläge, Stunden, CSV) | ja | ja | nein |  |  |
+| S10 | Daten und Abschluss | Exporte (Plan, Auswertungen, Zuschlags-CSV) | ja | ja | nein |  | L7 in der Live-Suite; Ergebnis für 609780b nicht belegt |
+| S11 | Daten und Abschluss | Leistungsnachweis für Auftraggeber | ja | ja | nein |  |  |
+| D1 | Kommunikation und Oberfläche | Dienstbuch | ja | ja | nein |  |  |
+| D2 | Kommunikation und Oberfläche | Schwarzes Brett | ja | ja | nein |  |  |
+| D3 | Kommunikation und Oberfläche | Schichtübergabe | ja | teilweise | nein | Paket pflege/klinik nur im Pilot |  |
+| D4 | Kommunikation und Oberfläche | Mitteilungen in der Anwendung | ja | ja | nein |  |  |
+| D5 | Kommunikation und Oberfläche | Mailzustellung | ja | nein | nein | CENTRIC_MAIL_WEG=smtp gesetzt, IONOS lehnt Anmeldung ab (SMTP 535): Betreiber prüft Postfachpasswort |  |
+| D6 | Kommunikation und Oberfläche | Web-Push | ja | ja | nein |  | VAPID gesetzt; lokal Ende zu Ende geprüft (W5, c85d520f), live nicht |
+| D7 | Kommunikation und Oberfläche | Hilfe (feste Texte) | ja | ja | nein |  |  |
+| D8 | Kommunikation und Oberfläche | Handbuch | ja | ja | nein |  |  |
+| D9 | Kommunikation und Oberfläche | Geführte Tour je Rolle | ja | ja | nein |  |  |
+| D10 | Kommunikation und Oberfläche | Einstellungen inkl. persönliche Wirkung | ja | ja | nein |  |  |
+| D11 | Kommunikation und Oberfläche | Mobile Ansicht (Telefonschale) | teilweise | ja | teilweise | WP-21, E-2/E-3/E-5 | L4: Telefonreiter der Beschäftigten (Befund W1-L3 behoben und live) |
+| D12 | Kommunikation und Oberfläche | PWA, Offline-Lesestand | ja | ja | nein | E-2/E-3 |  |
+| D13 | Kommunikation und Oberfläche | Rechtliches in der Anwendung | teilweise | ja | ja | Platzhalter, WP-36 | live ohne 404 |
+| D14 | Kommunikation und Oberfläche | Neues Design der Anwendung (Referenz, 47 Ansichten) | teilweise | teilweise | teilweise | Ansichtsinhalte offen, siehe docs/kennzahlen/design.json | Tokens V3, Rahmen, Startseiten live; L4 hell/dunkel |
+| D15 | Kommunikation und Oberfläche | Barrierefreiheit WCAG 2.2 AA | teilweise | teilweise | nein | WP-40 |  |
+| D16 | Kommunikation und Oberfläche | Navigation in sechs Bereichen (Pillen, Unterreiter, Telefonreiter) | ja | ja | ja |  | L4: alle fünf Rollen, hell/dunkel, jede Ansicht öffnet ohne Fehlerseite (neu seit 4f142b3a) |
+| D17 | Kommunikation und Oberfläche | Schnellsuche mit Sprungzielen | ja | ja | nein |  | 58ccdec5 (neu in der Liste) |
+| B1 | Datenschutz und Betrieb | Datenschutz: Aufbewahrungsfristen, Löschlauf-Vorschau | ja | teilweise | nein | Löschen (an) nur mit Betreiberentscheidung |  |
+| B2 | Datenschutz und Betrieb | Auskunft nach Art. 15 | ja | ja | nein | WP-19-B6 |  |
+| B3 | Datenschutz und Betrieb | Datenmitnahme (Vollausgabe) | ja | ja | nein |  |  |
+| B4 | Datenschutz und Betrieb | Sicherung außer Haus mit Sicherungsschlüssel | ja | ja | nein |  |  |
+| B5 | Datenschutz und Betrieb | Server-Sicherungen im Produkt | ja | ja | nein | WP-28b |  |
+| B6 | Datenschutz und Betrieb | Host-Sicherung des Servers (täglich, Wiederherstellungsprobe) | ja | ja | teilweise | BE-3 | Lauf 07:07 UTC ok, Ablage-Prüfung auf Datenkopie ohne Befund; Wiederherstellungsprobe heute nicht |
+| B7 | Datenschutz und Betrieb | Gesundheitsendpunkt | ja | ja | ja |  | Container healthy, L0 GET /gesund |
+| B8 | Datenschutz und Betrieb | Überwachung mit externem Alarm | teilweise | nein | nein | Alarm-Webhook nicht belegt (E-8) |  |
+| B9 | Datenschutz und Betrieb | Betriebslage für den Betreiber | ja | ja | nein |  |  |
+| B10 | Datenschutz und Betrieb | Speicherlage/Bestandsgröße | ja | ja | nein |  |  |
+
+<!-- KENNZAHLEN:ENDE -->
+
+---
+
+## Fassung `b4c347a3` (Fundstellen; Statusspalten veraltet)
+
 **Geprüfter Stand:** Commit `b4c347a3` (Zweig `acc45/steuerung-archiv`). Produktion laut `docs/UEBERGABE-STAND-2026-12-03.md` §2: Image `centric-dp:053e668`, `.env` nur mit Basisvariablen, **keine Feature-Schalter, kein Mailweg, keine VAPID-Schlüssel**. Die Produktion wurde für diese Übersicht nicht angesehen (kein Zugriff).
 **Methode:** nur Lesen von Code und Doku. Jede Zeile nennt die Fundstelle. Es liefen keine Tests. Code-Unterschied Produktion → dieser Commit: `git diff --stat 053e668 b4c347a3 -- src server server.mjs website/build.py public` (29 Dateien, u. a. Modulstatus, Modulmasken, Betreiber-2FA, persönliche Einstellungen, Import-Hinweise, Website-Texte).
 

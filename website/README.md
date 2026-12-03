@@ -42,6 +42,10 @@ Zeilenenden-Umbau, auch nicht durch `core.autocrlf`.
 ## Pruefsummen
 
 `DIST-SHA256` hat das Format `<sha256>  <pfad>` (zwei Leerzeichen, sortiert).
+Nachtrag (V4-Tokens Version 3): nur `assets/style.css` neu — Früh/Spät/Nacht in den Schichttönen der Referenz
+wie im Monatsplan der Anwendung, aktiver Navigationseintrag als dunkle (hell) bzw. helle (dunkel) Pille wie die
+Pillen-Navigation der Anwendung. Inhalte unveraendert.
+
 Stand 2026-12-03 (Designreferenz des Betreibers, V4-Tokens Version 2): 26 Dateien, alle mit neuen
 Bytes; die drei Inter-Dateien sind durch Instrument Sans ersetzt (`assets/fonts/instrument-sans-*.woff2`,
 `assets/fonts/InstrumentSans-OFL.txt`). Inhalte und Funktionen unveraendert.

@@ -28,7 +28,7 @@ import { BRANCHENMODULE, modulEinstellung, modulZustand, modulNurLesen, MITBESTI
   pruefeRegelwert, regelwertMigrieren } from "../../server/lib/branchenmodule.mjs";
 import { REGELN_BRANCHEN } from "../../server/lib/branchenkatalog.mjs";
 import { oberflaechenFuer, hatModuldaten, moduldatenExport } from "./index.js";
-import { AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, ausnahmeAngabe, eintraegeListe, leeresFormular } from "./ausnahmeweg.js";
+import { AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, ausnahmeAngabe, eintraegeListe, leeresFormular, datensatzObjektText } from "./ausnahmeweg.js";
 import { modulKontext } from "./zugriff.js";
 import { objektberichtDienstzeit } from "./dienstzeit.js";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
@@ -86,7 +86,7 @@ function MitbestimmungEinschalten({ mod, onEinschalten }) {
 
 /** Anzeige eines Datensatzes: Personenfelder „Person, Tag: Wert", Listen nach Name oder Kennung. */
 function datensatzText(m, x) {
-  if (x.wert && typeof x.wert === "object") return String(x.wert.name || x.wert.titel || x.schluessel);
+  if (x.wert && typeof x.wert === "object") return datensatzObjektText(m, x, nameVon, datum);
   const [pid, tag] = String(x.schluessel).split("|");
   const wer = nameVon(m, pid) || pid;
   return `${wer}${tag ? `, ${datum(tag) || tag}` : ""}: ${String(x.wert)}`;

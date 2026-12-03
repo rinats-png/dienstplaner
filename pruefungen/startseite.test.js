@@ -20,6 +20,7 @@ import { besetzung, pruefen, istStunden, sollStunden } from "../src/lib/fachlogi
 import { darf } from "../src/lib/berechtigung.js";
 import { n1 } from "../src/lib/format.js";
 import { startStil } from "../src/app/start-stil.js";
+import { ansichtErlaubt } from "../src/app/navigation.js";
 import { readFileSync } from "node:fs";
 
 const HEUTE = "2026-11-04";
@@ -126,13 +127,22 @@ describe("Telefon „Heute“ (Referenz 43)", () => {
     expect(html).toContain('aria-current="date"');
     const ist = istStunden(s.mandant, s.person, "2026-11"), soll = sollStunden(s.mandant, s.person, "2026-11");
     expect(ist.nichtVerfuegbar).toBeFalsy();
-    expect(html).toContain(`Stunden im Monat: ${n1(ist.gesamt)} von ${n1(soll)}`);
+    /* WCAG 2.5.3 (axe label-content-name-mismatch, abnahme-b): Namen aus dem sichtbaren Inhalt, kein abweichendes aria-label. */
+    const ohneTags = html.replace(/<[^>]+>/g, "");
+    expect(ohneTags).toContain(`${n1(ist.gesamt)} von ${n1(soll)} Stunden im Monat`);
+    expect(html).not.toMatch(/class="th-k mitte"[^>]*aria-label/);
+    const tage = html.match(/<button[^>]*class="th-tag[^"]*"[^>]*>[\s\S]*?<\/button>/g);
+    expect(tage).toHaveLength(7);
+    for (const t of tage) {
+      expect(t).not.toContain("aria-label");
+      expect(t.replace(/<[^>]+>/g, "")).toMatch(/^(Mo|Di|Mi|Do|Fr|Sa|So) \d{1,2}\. – .+$/);
+    }
   });
   it("Ohne Ist-Daten (Betriebsrat) nur das Soll, keine 0", () => {
     const s = sitzFuer(betrieb(), "betriebsrat");
     const html = telefonHtml(s);
     expect(html).toContain("Soll-Stunden im Monat");
-    expect(html).toMatch(/aria-label="Stunden im Monat: Soll [\d,]+"/);
+    expect(html.replace(/<[^>]+>/g, "")).toMatch(/[\d,]+ Soll-Stunden im Monat/);
     expect(html).not.toContain('class="th-ring"');
   });
   it("Tauschkachel zählt offene Anfragen anderer ohne Partner", () => {
@@ -153,7 +163,46 @@ describe("Gestalt: nur Tokens", () => {
     expect(css).toContain("--st-r:var(--rahmen-r-kachel)");
   });
   it("Komponenten ohne Farbliterale", () => {
-    for (const f of ["src/komponenten/startkacheln.jsx", "src/komponenten/telefon-heute.jsx"])
+    for (const f of ["src/komponenten/startkacheln.jsx", "src/komponenten/telefon-heute.jsx", "src/komponenten/monatskopf.jsx"])
       expect(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), f).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+  });
+});
+
+/* Monatsplan nach Referenz 08: Kennzahlen über dem Plan, Aktionsleiste mit Woche/Monat und der Freigabe rechts. */
+describe("Monatsplan (Referenz 08)", () => {
+  let MP; beforeAll(async () => { ({ Monatsplan: MP } = await import("../src/ansichten/monatsplan.jsx")); });
+  const plan = (s, extra = {}) => renderToStaticMarkup(h(MP, { sitz: s, ym: "2026-11", setYm() {}, oeffneTag() {}, akt, ...extra }));
+  it("Kennzahlen aus besetzung, planungssicherheit und pruefen; Prüfung nur mit plan.view.all", async () => {
+    const { monatsBesetzung } = await import("../src/komponenten/monatskopf.jsx");
+    for (const rolle of ROLLEN) {
+      const s = sitzFuer(betrieb(), rolle);
+      if (!darf(s, "plan.view.own")) continue;
+      const html = plan(s);
+      expect(html, rolle).toContain('aria-label="Kennzahlen des Monats"');
+      expect(html, rolle).toContain('aria-label="Tage voll besetzt"');
+      expect(html, rolle).toContain('aria-label="Änderungen im Monat"');
+      expect(html.includes('aria-label="Prüfung"'), rolle).toBe(ansichtErlaubt(s, "plan.view.all"));
+    }
+    const s = sitzFuer(betrieb(), "leitung");
+    const tage = Array.from({ length: 30 }, (_, i) => `2026-11-${String(i + 1).padStart(2, "0")}`);
+    const mb = monatsBesetzung(s.mandant, tage, Object.fromEntries(tage.map((d) => [d, besetzung(s.mandant, d)])));
+    const t = text(h("div", { dangerouslySetInnerHTML: { __html: plan(s) } }));
+    if (mb.mitBedarf) expect(t).toContain(`Tage voll besetzt ${mb.voll} / ${mb.mitBedarf}`);
+    else expect(t).toContain("Für diesen Monat ist kein Bedarf festgelegt.");
+    const b = pruefen(s.mandant, "2026-11-01", "2026-11-30");
+    const v = b.filter((x) => x.schwere === "danger").length, w = b.filter((x) => x.schwere === "warn").length;
+    expect(t).toMatch(new RegExp(`Prüfung ${v || w} (Verstoß|Verstöße|Hinweis|Hinweise)`));
+  });
+  it("Freigabe genau einmal, rechts in der Aktionsleiste, nur mit plan.publish; Woche/Monat umschaltbar", () => {
+    for (const rolle of ROLLEN) {
+      const s = sitzFuer(betrieb(), rolle);
+      const html = plan(s);
+      const n = (html.match(/Plan freigeben|Erneut freigeben/g) || []).length;
+      expect(n, rolle).toBe(darf(s, "plan.publish") ? 1 : 0);
+      if (n) expect(html.indexOf("Plan freigeben"), rolle).toBeLessThan(html.indexOf('aria-label="Kennzahlen des Monats"'));
+      expect(html, rolle).toContain('class="mk-umschalter"');
+      expect(html, rolle).toMatch(/role="tab" aria-selected="true" class="on">Monat</);
+    }
+    expect(plan(sitzFuer(betrieb(), "leitung"), { schmal: true })).not.toContain('class="mk-umschalter"');
   });
 });

@@ -1983,7 +1983,9 @@ main p a:not(.btn),main li a:not(.btn),main dd a:not(.btn),main label a,.fuss-ad
 .nav a{font-size:.94rem; font-weight:500; color:var(--text-dim); padding:9px 12px;
   border-radius:var(--r-pille); min-height:var(--ziel); display:inline-flex; align-items:center}
 .nav a:hover{color:var(--text); background:var(--still); text-decoration:none}
-.nav a[aria-current]{color:var(--akzent); background:var(--akzent-flaeche); font-weight:600}
+/* Aktiver Eintrag wie die Pillen-Navigation der Anwendung (Referenz: dunkle Pille hell, helle Pille dunkel) */
+.nav a[aria-current]{color:var(--flaeche); background:var(--text); font-weight:600}
+.nav a[aria-current]:hover{color:var(--flaeche); background:var(--text)}
 .kopf-akt{display:flex; align-items:center; gap:8px}
 
 /* ── Knöpfe: Pille, mindestens 44 px hoch ── */
@@ -2474,6 +2476,7 @@ V4_FARBEN = {
         "warn": "#955410", "warnLight": "#ffebd6",
         "focus": "#ac670e",
         "sidebar": "#06363d", "sidebarTief": "#042a30",
+        "frueh": "#1f4e99", "spaet": "#8a420c", "nacht": "#463696",
     },
     "dunkel": {
         "bg": "#0b1418", "flaeche": "#121e23", "flaecheStill": "#18262c",
@@ -2486,6 +2489,7 @@ V4_FARBEN = {
         "warn": "#f0b060", "warnLight": "#2a2013",
         "focus": "#ffd77b",
         "sidebar": "#0f3238", "sidebarTief": "#070f12",
+        "frueh": "#a2c3f6", "spaet": "#f2b784", "nacht": "#beb2f6",
     },
 }
 V4_GLAS = {"hell": "rgba(255,255,255,.82)", "dunkel": "rgba(18,30,35,.82)"}
@@ -2501,9 +2505,12 @@ V4_SCHATTEN_KARTE = {
 # Schichtarten in den Grafiken (Website-eigene Zuordnung aus den V4-Tönen):
 # Helligkeit fällt zur Nacht hin; „frei“ tritt als Umriss zurück. Die Grafiken
 # tragen zusätzlich Beschriftungen, die Farbe allein unterscheidet nichts.
+# V4-Tokens Version 3 (Designreferenz 2026-12-03): Früh/Spät/Nacht in den Schichttönen der Referenz (--f/--s/--n),
+# wie im Monatsplan der Anwendung; vorher drei Türkis-/Grautöne. Nicht-textlich (Punkte, Balken, Ring): >= 3:1 auf
+# Kachel und Grund in beiden Erscheinungsbildern (website-quelle.test.js).
 SCHICHT_TOENE = {
-    "hell": {"fruh": "akzentAufDunkel", "spat": "accent", "nachtm": "text", "frei": "lineStark"},
-    "dunkel": {"fruh": "accentHi", "spat": "accent", "nachtm": "steuer", "frei": "lineStark"},
+    "hell": {"fruh": "frueh", "spat": "spaet", "nachtm": "nacht", "frei": "lineStark"},
+    "dunkel": {"fruh": "frueh", "spat": "spaet", "nachtm": "nacht", "frei": "lineStark"},
 }
 
 

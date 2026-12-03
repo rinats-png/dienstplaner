@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Verwalterschlüssel (Betreibercode) erneuern: neuen Schlüssel ausstellen, alte sperren.
 
+ABGELÖST durch zugaenge-erneuern.py: In der Auslieferung (NODE_ENV=production) verlangt /einrichten
+für jeden Aufruf außer /einrichten/zweifaktor einen eingerichteten Faktor – dieses Skript scheitert
+dann beim ersten POST, wenn der Schlüssel noch keinen hat. Anleitung: docs/BETREIBER-ZUGAENGE-ERNEUERN.md
+
 Aufruf auf dem VPS (interaktiv):  python3 ~/verwalter-erneuern.py
 Optional: CENTRIC_APP=https://app.centric-dienstplanung.de (Vorgabe)
 

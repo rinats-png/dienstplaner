@@ -66,9 +66,9 @@ export const startStil = () => `
   color:var(--st-hero-leise);}
 .st-status b{display:block; font-size:22px; font-weight:600; letter-spacing:-.02em; line-height:1.2; margin-top:6px;}
 .st-zeilen{display:grid; gap:8px;}
-.st-zeile{display:flex; align-items:center; gap:12px; padding:12px 16px; border-radius:var(--v4-r-gross); background:var(--st-hero-fl);
+.st-zeile{display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:12px 16px; border-radius:var(--v4-r-gross); background:var(--st-hero-fl);
   min-width:0;}
-.st-zeile .name{font-weight:600;} .st-zeile .zeit{color:var(--st-hero-leise); font-variant-numeric:tabular-nums;}
+.st-zeile .name{font-weight:600; min-width:0; overflow-wrap:anywhere;} .st-zeile .zeit{color:var(--st-hero-leise); font-variant-numeric:tabular-nums;}
 .st-punkt{width:8px; height:8px; border-radius:50%; flex:none;}
 .st-leute{margin-left:auto; display:flex; padding-left:6px;}
 .st-ava{width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font-size:11px; font-weight:600;
@@ -137,4 +137,20 @@ button.th-k{cursor:pointer;}
 .th-ring .spur{stroke:var(--st-still);} .th-ring .wert{stroke:var(--st-akzent);}
 .th-ring div{position:absolute; inset:0; display:grid; place-content:center; text-align:center;}
 .th-ring b{font-size:22px;} .th-ring small{font-size:12px;}
+
+/* ---------------------- Monatsplan (Referenz 08) ------------------------ */
+/* Kennzahlen über dem Plan (src/komponenten/monatskopf.jsx): .raster mit .k.kz der Referenz. */
+.mk-kacheln{display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:16px; margin:0 0 16px;}
+.mk-k{display:flex; flex-direction:column; gap:6px; padding:18px 20px; background:var(--st-kachel); border-radius:var(--st-r);
+  box-shadow:var(--schatten); color:var(--st-text); min-width:0;}
+.mk-l{display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--st-dim);}
+.mk-w{font-size:32px; font-weight:600; letter-spacing:-.035em; line-height:1.05; font-variant-numeric:tabular-nums;}
+.mk-w small{font-size:15px; font-weight:500; color:var(--st-dim); margin-left:4px; letter-spacing:0;}
+.mk-u{font-size:12.5px; color:var(--st-dim);}
+.mk-punkt{width:8px; height:8px; border-radius:50%; background:var(--v4-ok, var(--c-ok));}
+.mk-punkt.warn{background:var(--v4-warn, var(--c-warn));} .mk-punkt.krit{background:var(--v4-danger, var(--c-danger));}
+/* Woche/Monat in der Aktionsleiste: Segment als Pille wie .seg der Referenz (aktiv in Schriftfarbe gefüllt). */
+.mk-umschalter .seg{gap:2px; padding:4px; background:var(--st-kachel); border-radius:var(--v4-r-pille); box-shadow:var(--schatten);}
+.mk-umschalter .seg button{border-color:transparent; background:transparent;}
+.mk-umschalter .seg button.on{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift); border-color:transparent;}
 `;

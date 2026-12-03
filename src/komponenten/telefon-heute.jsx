@@ -40,9 +40,10 @@ export function TelefonWoche({ m, p, d0, onPlan }) {
     <nav className="th-woche" aria-label="Diese Woche">
       {tage.map(({ d, i, da }) => (
         <button key={d} type="button" className={`th-tag${d === d0 ? " heute" : ""}`} onClick={onPlan}
-          aria-label={`${DOW[i]} ${Number(d.slice(8))}.: ${da ? da.name : "kein Dienst"}`}
           aria-current={d === d0 ? "date" : undefined}>
-          <small>{DOW[i]}</small><b>{Number(d.slice(8))}</b>
+          {/* WCAG 2.5.3: Name aus dem Inhalt („Mo 9. – Frühdienst“), nicht aus einem aria-label, das vom sichtbaren „Mo“ „9“
+              abwich (axe label-content-name-mismatch). Das Leerzeichen trennt die Wörter; im Flex-Stapel bleibt es unsichtbar. */}
+          <small>{DOW[i]}</small>{" "}<b>{Number(d.slice(8))}</b><span className="nurLeser">. – {da ? da.name : "kein Dienst"}</span>
           <i className="th-punkt" style={da ? { background: da.farbe } : { visibility: "hidden" }} aria-hidden="true" />
         </button>))}
     </nav>);
@@ -51,13 +52,13 @@ export function TelefonWoche({ m, p, d0, onPlan }) {
 function Ring({ anteil, oben, unten }) {
   const r = 40, u = 2 * Math.PI * r;
   return (
-    <div className="th-ring" aria-hidden="true">
-      <svg width="96" height="96" viewBox="0 0 96 96">
+    <div className="th-ring">
+      <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true">
         <circle className="spur" cx="48" cy="48" r={r} fill="none" strokeWidth="9" />
         <circle className="wert" cx="48" cy="48" r={r} fill="none" strokeWidth="9" strokeLinecap="round"
           strokeDasharray={`${u * Math.max(0, Math.min(1, anteil))} ${u}`} />
       </svg>
-      <div><b>{oben}</b><small>{unten}</small></div>
+      <div><b>{oben}</b>{" "}<small>{unten}</small></div>
     </div>);
 }
 
@@ -69,12 +70,13 @@ export function TelefonKacheln({ m, p, d0, setTab }) {
   const tausch = (m.anfragen || []).filter((a) => a.typ === "tausch" && a.status === "offen" && !a.partnerId && a.personId !== p.id).length;
   return (
     <div className="th-paar">
-      <button type="button" className="th-k mitte" onClick={() => setTab("plan")}
-        aria-label={mitIst ? `Stunden im Monat: ${n1(ist.gesamt)} von ${n1(soll)}` : `Stunden im Monat: Soll ${n1(soll)}`}>
+      {/* WCAG 2.5.3: Name aus dem sichtbaren Inhalt („151,5 von 160 Stunden im Monat“) statt eines aria-labels in anderer
+          Reihenfolge (axe label-content-name-mismatch). Nur der Kreis selbst ist Schmuck. */}
+      <button type="button" className="th-k mitte" onClick={() => setTab("plan")}>
         {mitIst
           ? <Ring anteil={ist.gesamt / soll} oben={n1(ist.gesamt)} unten={`von ${n1(soll)}`} />
           : <b style={{ fontSize: 22 }}>{n1(soll)}</b>}
-        <small>{mitIst ? "Stunden im Monat" : "Soll-Stunden im Monat"}</small>
+        {" "}<small>{mitIst ? "Stunden im Monat" : "Soll-Stunden im Monat"}</small>
       </button>
       <button type="button" className="th-k" onClick={() => setTab("anliegen")}>
         <small>Tausch</small>
