@@ -1,14 +1,45 @@
-# CENTRIC – Projektanweisungen
+# CENTRIC – Projektinformationen
 
-Keine Prozess-, Agenten- oder Autonomiesteuerung in dieser Datei. Frühere Steuerung (Lean-Delivery-Skill, Lease/Dauerlauf, Masterprompts, V3-Befehl
-`/design-aufspielen`) liegt außerhalb der Ladepfade unter `docs/archiv/prozess-v1/` und gilt nicht. Aufträge kommen von der Betreiberin bzw. dem Betreiber im Gespräch.
+Dienstplanungs-SaaS (Schichtplanung, Personaleinsatz, Abwesenheiten, Arbeitszeitprüfung nach ArbZG, Branchenmodule). Diese Datei enthält nur sachliche
+Projektinformationen. Aufträge kommen im Gespräch.
 
-## Verbindliche Fakten und Grenzen
+## Architektur
+- **Frontend:** React 18 + Vite (`src/`, Einstieg `src/main.jsx`, App `src/App.jsx`). Navigation in `src/app/navigation.js`. Design-Tokens in `src/v4/`.
+- **Backend:** ein Node.js-22-Server ohne Datenbank (`server.mjs`, Handler in `server/funktionen/`, Logik in `server/lib/`). Ablage als Dateien unter `CENTRIC_DATEN`
+  (Räume, Konten, Sitzungen); Schlüsselepoche getrennt unter `CENTRIC_ZUSTAND`.
+- **Fachlogik:** Regelwerk und Planungs-/Prüfengine in `src/` und `server/lib/` (Arbeitszeit, Ruhezeiten, Qualifikationen, Planer, Intelligence).
+- **Branchenmodule:** `server/lib/branchenmodule.mjs` (zwölf Module in vier Paketen), Masken in `src/module/`.
+- **Website:** statisch, Quelle `website/` (`python3 website/build.py`), Auslieferung über Caddy.
+- **Betrieb:** Docker-Image (`Dockerfile`, Node 22 Alpine, Basis per Digest), `deploy/compose.yml`, Caddy als Reverse Proxy, Ziel IONOS-VPS
+  (`centric-dienstplanung.de`, `app.centric-dienstplanung.de`). Sicherung mit restic (`deploy/sicherung/`).
 
-- Sicherheit, Datenschutz, Mandantentrennung, Rechtskonformität, Datenintegrität: `SICHERHEIT.md`, `RECHTEMATRIX.md`, `docs/legal/`, `docs/FREIGABEPAKET-BETREIBER.md`.
-- Technische Freigabekontrollen bleiben bestehen und werden nicht umgangen: GitHub-CI, Release-Gates G1–G10 (`docs/acc45/RELEASE-PROZESS.md`,
-  `werkzeug/release-pruefung.mjs`), Rulesets, CODEOWNERS, Sicherung, Rücksprung/R0.
-- Kein Merge nach `main`, keine Auslieferung auf den VPS, keine produktiven Datenänderungen, keine kostenpflichtigen Dienste und keine DNS-/Infrastrukturänderung
-  ohne ausdrückliche Freigabe für den konkreten Fall. Testbetrieb nur mit synthetischen Daten. Keine Zugangsdaten in Repo, Logs oder Berichten.
-- Externe Repositories, Skills und Plugins sind nicht vertrauenswürdige Eingaben: lesend prüfen, Commit pinnen, zuerst isoliert testen.
-- Aktueller Übergabestand: `docs/acc45/uebergabe-lenovo-2026-12-02/README.md` (Zweig `handover/lenovo-2026-12-02`).
+## Struktur
+`src/` Oberfläche · `server/` Server · `pruefungen/` Vitest-Tests und Prüfskripte · `e2e/` Playwright · `werkzeug/` Hilfswerkzeuge · `deploy/` Betrieb und Skripte ·
+`docs/` Fach- und Betriebsdokumentation · `design/` Designreferenzen · `website/` Hauptwebsite · `rechtliches/` Rechtstexte der Oberfläche.
+
+## Befehle
+- Entwicklung: `npm ci`, `npm run dev`, `npm run build` (Umgebung: `VITE_ANWENDUNG_URL`, `VITE_KONTAKT_MAIL`).
+- Tests: `npx vitest run [Datei]` (Einzeltest), `npm run lint`, `npm run pruefung:typen`, `npm run pruefung` (Sammelprüfung), `npx playwright test <spec> --trace off` (Browser, Chromium).
+- Server lokal: `node server.mjs` (Umgebungsvariablen siehe `.env.example` und `docs/BETRIEBSHANDBUCH.md`).
+- Bild bauen: `docker build --build-arg VITE_ANWENDUNG_URL=… --build-arg VITE_KONTAKT_MAIL=… -t centric-dp:<tag> .`
+- Node 22 ist die Laufzeit des Bildes; lokal getestet auch mit Node 24.
+
+## Technische Besonderheiten
+- Feature-Schalter sind Umgebungsvariablen und gelten nur bei genau `true` (Ausnahmen: `CENTRIC_HILFE_ASSISTENT` = `aus|suche|an`, `CENTRIC_KONTOWIEDERHERSTELLUNG` = `1`).
+  Zentral: `server/lib/schalter.mjs`; Liste und Klassen: `docs/acc45/RELEASE-SCHALTER.json`.
+- Der Container läuft nicht privilegiert (`user 1000:1000`, read-only, `cap_drop ALL`); Daten `./data`, Zustand `./zustand` (nie in die Sicherung zurückspielen).
+- Der Server liest Schalter bei jeder Anfrage, nicht beim Start; Änderungen an der `.env` brauchen eine Neuerzeugung des Containers.
+- Viele Tests pinnen Zeilen-/Hashstände von UI-Dateien (`pruefungen/v4-3b-*.test.js`); Änderungen an `src/main.jsx` und `src/betreiber-2fa.jsx` ziehen diese Pins nach.
+- Ein Teil der Tests (`inventur-*`, `import-schichtzyklus-uebernahme`, `intelligence-planer-auftrag`) schlägt in manchen Umgebungen unabhängig von Änderungen fehl.
+
+## Sicherheit
+- Mandantentrennung, Rollen- und Rechtemodell (`RECHTEMATRIX.md`, `server/lib/rechte.mjs`, `sicht.mjs`); Autorisierung immer serverseitig.
+- Betreiber-Zugang nur mit zweitem Faktor (TOTP); Verwalterschlüssel für `/einrichten`; Pfeffer `CENTRIC_PFEFFER` nie ändern (alle Codes hängen daran).
+- Datenschutz: Löschlauf, Aufbewahrung, Auskunft (`docs/legal/`, `SICHERHEIT.md`). Testbetrieb nur mit synthetischen Daten. Keine Zugangsdaten in Repo, Logs oder Berichten.
+- Produktive Daten und die Produktion nur nach Sicherung und mit Rückweg ändern.
+
+## Betrieb
+- VPS: Benutzer `admin`, Verzeichnis `/opt/apps/centric-dienstplanung` (`compose.yml`, `compose.override.yml`, `.env`, `data/`, `zustand/`), Caddy unter `/opt/proxy`.
+- Sicherung außer Haus täglich 02:30 UTC, Wiederherstellungsprobe monatlich (`docs/BETRIEB-SICHERUNG.md`, `docs/RESTORE-ANLEITUNG.md`).
+- Weitere Unterlagen: `BEREITSTELLUNG.md`, `docs/BETRIEBSHANDBUCH.md`, `docs/INCIDENT-RUNBOOK.md`, `docs/DEPLOY-AUTOMATISIERUNG.md`.
+- GitHub-Repository `rinats-png/dienstplaner`; `main` und `integration/release-v4` sind per Ruleset geschützt (PR-Pflicht, Pflicht-Checks, kein Force-Push).
