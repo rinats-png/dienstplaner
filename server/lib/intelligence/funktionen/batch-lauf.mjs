@@ -110,13 +110,13 @@ export function erzeugeBatchLauf(o = {}) {
   const mandant = (s) => hash([s.bestand, String(s.betrieb ?? "")]);
   const person = (s) => hash([s.bestand, String(s.betrieb ?? ""), s.person]);
 
-  /** Verbleibende Credits nach Monatskontingent und Plattform-Tagesbudget (streng, keine Überschreitung). */
+  /** Verbleibende Credits nach Monatskontingent, Tagesanteil je Betrieb und Plattform-Tagesbudget (streng, keine Überschreitung; fehlt ein Wert → 0). */
   function restCredits(s) {
     try {
       const k = limits.konfig();
       const st = limits.stand(betriebKey(s));
       const g = limits.gesamtStand();
-      const werte = [st.credits.rest, k.tagesCredits - g.creditsTag];
+      const werte = [st.credits.rest, st.tagesRest, k.tagesCredits - g.creditsTag];   // Stufe 2: auch der Tagesanteil je Betrieb
       return werte.every(Number.isFinite) ? Math.min(...werte) : 0;
     } catch { return 0; }     // fail closed
   }

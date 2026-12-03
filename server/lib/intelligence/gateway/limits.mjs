@@ -395,6 +395,8 @@ export class Limits {
       budget: { verbrauchtMikroEuro: l.kostenMonat, gesamtMikroEuro: budget, restMikroEuro: Math.max(0, budget - l.kostenMonat), anteil: anteilBudget },
       warnstufe: warnstufe(Math.max(anteilCredits, anteilBudget)),
       creditsTag: l.creditsTag,
+      /** Rest des Tagesanteils je Betrieb (B4: creditsTag + credits ≤ Tarif-Credits × tageslimitAnteil). */
+      tagesRest: Math.max(0, Math.floor(gesamt * this.k.tageslimitAnteil) - l.creditsTag),
       laufend: l.laufend,
     };
   }
