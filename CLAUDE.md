@@ -30,7 +30,7 @@ Projektinformationen. Aufträge kommen im Gespräch; der laufende Betreiberauftr
 - Der Container läuft nicht privilegiert (`user 1000:1000`, read-only, `cap_drop ALL`); Daten `./data`, Zustand `./zustand` (nie in die Sicherung zurückspielen).
 - Der Server liest Schalter bei jeder Anfrage, nicht beim Start; Änderungen an der `.env` brauchen eine Neuerzeugung des Containers.
 - Viele Tests pinnen Zeilen-/Hashstände von UI-Dateien (`pruefungen/v4-3b-*.test.js`); Änderungen an `src/main.jsx` und `src/betreiber-2fa.jsx` ziehen diese Pins nach.
-- Ein Teil der Tests (`inventur-*`, `import-schichtzyklus-uebernahme`, `intelligence-planer-auftrag`) schlägt in manchen Umgebungen unabhängig von Änderungen fehl.
+- `inventur-*`, `import-schicht*` und `intelligence-*` schlugen in einer Cloud-Umgebung unabhängig von Änderungen fehl; auf dem Lenovo (WSL2) laufen sie grün.
 
 ## Sicherheit
 - Mandantentrennung, Rollen- und Rechtemodell (`RECHTEMATRIX.md`, `server/lib/rechte.mjs`, `sicht.mjs`); Autorisierung immer serverseitig.

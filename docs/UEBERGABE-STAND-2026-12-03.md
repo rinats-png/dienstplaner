@@ -21,8 +21,8 @@ Inhalt von `acc45/volle-aktivierung` gegenüber der Produktion:
 - Tests an den neuen Modulstatus angepasst (Fixture-Listen für den Zustand „geplant“); `website/build.py` Paketzustand 3.
 
 Prüfstand: Lint 0 Fehler, Typprüfung ok, Modul-Browsertests lokal 30 bestanden. Ein vollständiger Testlauf auf `acc45/steuerung-archiv` auf dem Lenovo steht aus.
-Schon auf `053e668` fehlschlagend (Umgebung/unabhängig): `inventur-install`, `inventur-konsole`, `inventur-phase2`, `import-schichtzyklus-uebernahme`, `intelligence-planer-auftrag`,
-`intelligence-rechenpool-planer`, `intelligence-planer-uebernahme-ui`, `import-schicht-oberflaeche`, `rst5-migrationsprobe-lauf`; `koordination.test` ist inzwischen archiviert.
+Die in einer Cloud-Sitzung (2026-12-02) auch auf `053e668` roten Dateien `inventur-install`, `inventur-konsole`, `inventur-phase2`, `import-schichtzyklus-uebernahme`,
+`intelligence-*`, `import-schicht-oberflaeche` sind auf dem Lenovo grün (Node 22 und 24, Nachtrag 2026-12-03); `rst5-migrationsprobe-lauf` war ein echter Testfehler (fehlende Zeitgrenze, behoben in `9a6869da`). `koordination.test` ist archiviert.
 
 ## 2. Tatsächlicher Produktionsstand (gelesen 2026-12-03)
 - VPS `srv-prod-01` (IONOS), Verzeichnis `/opt/apps/centric-dienstplanung`. Container `centric-dp-web` (healthy, seit 2026-12-02 16:05 UTC), `caddy` (healthy), `centric-staging-web` (healthy, isoliert, eigener Datenpfad).
