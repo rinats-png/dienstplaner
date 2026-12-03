@@ -57,6 +57,9 @@ steht in [.env.example](../.env.example). Werte mit Geheimnischarakter stehen ni
 | `CENTRIC_ZUSTAND` | Schlüsselepoche der Sicherungsschlüssel (Wiederherstellungsschutz), AUSSERHALB von `CENTRIC_DATEN`, nie sichern oder zurückspielen; nicht nutzbar (nicht schreibbar, fehlt und nicht anlegbar, in der Ablage) → `/gesund` 503 (`zustand`), kein Zugang, keine Registrierung, keine Sicherungsschlüssel (BEREITSTELLUNG 5.4, BETRIEB-UEBERWACHUNG) | `<CENTRIC_DATEN>-zustand` (compose: `/zustand`) | ja |
 | `CENTRIC_SCHREIBHALT_MAX_MS` | längster Schreib-Halt für die Sicherung unter Last (WP-28c, `server/lib/schreibhalt.mjs`): Die nächtliche Sicherung bittet über `<CENTRIC_ZUSTAND>/schreibhalt` (Dateikanal, kein Netz) um einen kurzen Halt neuer Schreibvorgänge; danach läuft immer alles weiter. Ganze Millisekunden, höchstens `10000`; `0` schaltet den Kanal ab (Sicherung dann nur mit Ruhezeit); Unlesbares → Vorgabe. Nie gehalten: Lesen, Sitzungs- und Bremsdaten, Einmal-Token-Einträge selbst, Schlüsselepoche/`skbindung`. Kurz verzögert (bis zur Freigabe, höchstens bis zur Frist), nie abgewiesen: alles, was gesicherte Daten schreibt oder eine der Reihen betritt — u. a. Stempel, Speichern, Einlösen von Einladungs-/Rücksetz-Token (token.mjs), Zwei-Faktor-Einrichtung und -Anmeldung auch der Betreiber (zweifaktor.mjs), Protokolleinträge (`centric-spur`). **Release-Hinweis (Betreiberfreigabe):** nach der Auslieferung sofort aktiv; während eines Halts (typisch 0,1–0,5 s, höchstens die Frist) dauern Stempel und Speichern entsprechend länger (BETRIEB-SICHERUNG §5) | `3000` | ja |
 | `CENTRIC_BASIS` | öffentliche Adresse; Herkunftsprüfung, Links in Mails, Cookie | Adresse der Anwendung | ja |
+| `CENTRIC_KONTAKTFORMULAR` | Kontaktformular der Website `POST /api/kontakt` (E-10, `server/funktionen/kontakt.mjs`); an nur bei genau `true`, sonst 404 vor allem anderen (kein Rumpf, keine Bremse, kein Protokoll) | aus | nein |
+| `CENTRIC_KONTAKT_POSTFACH` | Zieladresse der Kontaktanfragen; Pflicht, wenn das Formular an ist (sonst 503) | – | nur mit Formular |
+| `CENTRIC_KONTAKT_HERKUNFT` | zulässige Herkunft(en) des Formulars, kommagetrennt; nur von dort nimmt der Weg Anfragen an | `https://centric-dienstplanung.de` | nein |
 | `CENTRIC_PFEFFER` | Pfeffer für Code- und Konten-Prüfsummen, Schlüssel für Zwei-Faktor-Geheimnisse; **nie ändern** | — (Pflicht) | ja |
 | `CENTRIC_VERTRAUTE_PROXYS` | wem X-Forwarded-For geglaubt wird: **nur Caddys feste Adresse** (das Subnetz ist nicht empfohlen); leer = niemandem, und `deploy.sh` liefert nicht aus; ungültig = kein Start | leer | ja |
 | `CENTRIC_ADMIN` | Ursprungsschlüssel für das erste Verwalterkonto. **Produktion:** nach dem ersten benannten Verwalterkonto entfernen. **Staging:** die Gate-Proben brauchen ihn — nur für deren Dauer setzen | — | ja |
@@ -122,10 +125,19 @@ steht in [.env.example](../.env.example). Werte mit Geheimnischarakter stehen ni
 | `CENTRIC_TESTRAUM_MAIL` | `ja`: Mail auch aus Test- und Demoräumen (Raum `t-…`/`demo-…` oder selbst angelegter Betrieb) — nur mit Freigabe des Betreibers; sonst gehen von dort keine Mails hinaus (Grund „testraum“), Push bleibt (SI-P3) | aus | ja (auskommentiert) |
 | `CENTRIC_TESTRAUM_MAIL_TAG_MAX` | bei Freigabe: höchstens so viele Mails je Test-/Demoraum und Tag (1–1000; darüber „testraum-grenze“) | 20 | ja (auskommentiert) |
 | `CENTRIC_TESTRAUM_MAIL_GESAMT_MAX` | bei Freigabe: höchstens so viele Mails je Tag über alle Test-/Demoräume zusammen (1–100000) | 200 | ja (auskommentiert) |
+| `CENTRIC_PROBECONTAINER` | `ja`: `/gesund` meldet zusätzlich `"probecontainer": true`. Nur im isolierten Probecontainer der Mailprobe setzen, **nie in der Produktion** — die Probe läuft nur gegen einen Server, der das meldet | aus | nein |
 | `CENTRIC_ZUSTELL_TAKT` | `aus` stellt den Takt der Zustell-Warteschlange ab (nur Wartung) | an | ja (auskommentiert) |
 | `CENTRIC_GESUND_ZUSTELLUNG_WARNUNG` | Warnung, wenn so viele Zustellungen je Kanal in einer Stunde endgültig fehlschlagen und mehr als gelingen | 3 | ja (auskommentiert) |
 
 Einrichtung Schritt für Schritt (DNS, Anbieter, VAPID, Zustelltest, Fehlersuche): [MAIL-PUSH-EINRICHTUNG.md](MAIL-PUSH-EINRICHTUNG.md).
+
+**Mailprobe** (`werkzeug/mailprobe-funktionen.py`, Ende-zu-Ende-Probe von Registrierung, Mailbestätigung und Benachrichtigung):
+nur gegen einen frisch angelegten, isolierten Probecontainer mit `CENTRIC_PROBECONTAINER=ja` (die Probe prüft das über
+`/gesund` und bricht sonst ab), nie gegen den Produktionsport 3000, nie mit der Produktions-`.env` (`--env` ist Pflicht und
+darf nicht `/opt/apps/centric-dienstplanung/.env` sein). **Achtung:** Die Probe meldet sich per IMAP am Postfach
+`info@centric-dienstplanung.de` an — mit demselben Passwort (`CENTRIC_SMTP_PASSWORT`), mit dem die Produktion Mail versendet.
+Das Passwort wird nur zur Laufzeit gelesen und nie ausgegeben; die `.env` des Probecontainers ist deshalb wie die der
+Produktion zu schützen (Rechte 600, nach der Probe löschen). Ein Wechsel des Passworts betrifft Produktion und Probe.
 | `REDIS_REST_URL`, `REDIS_REST_TOKEN` | atomare Bremse über Instanzen | aus (Ablage + Prozess) | ja |
 
 ### Überwachung (WP-05, [BETRIEB-UEBERWACHUNG.md](BETRIEB-UEBERWACHUNG.md))
@@ -283,6 +295,59 @@ Alle Variablen stehen in `.env.example` (die optionalen auskommentiert, Prüf-Va
 
 Der Verlust eines Codes ist kein Notfall: zurückziehen, neu anlegen. Der Verlust des Pfeffers ist einer:
 ohne ihn ist keine Sicherung mehr gegenprüfbar und kein Code mehr gültig.
+
+### 5.1 Konto-Faktor: Gerät und Wiederherstellungscodes verloren (Entscheidung 4, Option A)
+
+Wann: Ein **Konto** (Anmeldung mit Adresse und Passwort) hat den zweiten Faktor eingerichtet, die Person hat aber das
+Gerät **und** alle Wiederherstellungscodes verloren. Gilt auch, wenn der Faktor nach einer Wiederherstellung fehlt und
+die Anmeldung „ruecksprung“ meldet (gesperrter Platzhalter, BE-2 A1). Zugangscodes haben den Verlustweg in der
+Anwendung (WR-3); für ein Konto ohne eingerichteten Faktor gilt der Ersteinrichtungscode (Leitung bzw.
+`werkzeug/ersteinrichtungscode-neu.mjs`).
+
+Das Werkzeug setzt **nicht** auf „kein Faktor“ zurück: Ein einmal aktiver Kontofaktor bleibt Pflicht
+(Konto-Widerrufbuch, unverändert). Es schreibt einen **neuen aktiven Faktor**, markiert „übergeben“: Mit ihm gibt es
+keine Sitzung, nur den Gerätewechsel. Erst der Wechsel erzeugt ein Geheimnis, das nur die Person kennt.
+
+1. **Identität prüfen** — persönlich mit amtlichem Lichtbildausweis oder per Rückruf über die beim Betrieb
+   hinterlegte Telefonnummer, nie allein per Mail. Bei einer Person mit Leitungsrolle zusätzlich Rücksprache mit einer
+   zweiten Leitung oder dem Vertragspartner des Betriebs. Bei Zweifel: abbrechen. Vorgang mit Datum, Prüfweg und
+   Prüfendem außerhalb der Anwendung festhalten (keine Codes).
+2. **Server stoppen** und das Werkzeug aufrufen (nur mit Serverzugang; ohne `--ja` geschieht nichts):
+
+       docker compose -f deploy/compose.yml stop centric-dp-web
+       CENTRIC_DATEN=/pfad/zu/data CENTRIC_ZUSTAND=/pfad/zu/zustand \
+         node --env-file=/opt/apps/centric-dienstplanung/.env \
+         werkzeug/kontofaktor-uebergeben.mjs --email adresse@example.org --ja
+       docker compose -f deploy/compose.yml start centric-dp-web
+
+   Den Pfeffer nie in die Befehlszeile schreiben (Shell-History, Prozessliste): `--env-file` liest ihn aus der `.env`,
+   ohne sie als Shellcode auszuführen (die `.env` nie mit `source` bzw. `.` laden). Voraussetzungen:
+   - Node ≥ 20.6 (`--env-file`; das Bild bringt Node 22 mit).
+   - Das Präfix `CENTRIC_DATEN=…` ist Pflicht (bei `kontofaktor-uebergeben` auch `CENTRIC_ZUSTAND=…`): Vorangestellte
+     Werte gelten vor denen der `.env`, und die `.env` nennt die Pfade im Container, nicht die auf dem Host.
+   - Der Pfeffer steht in der `.env` ohne `$` und ohne Leerzeichen und ist einheitlich gequotet (alle Werte gleich, z. B.
+     ohne Anführungszeichen): Docker Compose und `--env-file` lesen Anführungszeichen und `$` sonst verschieden.
+
+   Das gilt für alle Werkzeuge, die den Pfeffer brauchen (`kontofaktor-uebergeben`, `ersteinrichtungscode-neu`,
+   `testbetrieb-anlegen`, `betreiber-2fa-zuruecksetzen`). Jedes prüft den Pfeffer vor dem ersten Schreiben gegen die
+   vorhandenen zweiten Faktoren; passt er nicht, bricht es mit „Pfeffer passt nicht zum Betrieb“ ab und schreibt nichts.
+   Gibt es noch keinen Faktor, sagt das Werkzeug, dass es den Pfeffer nicht gegenprüfen konnte.
+
+   Wirkung: alle Sitzungen des Kontos enden, die Epoche steigt, der alte Faktor samt Codes gilt nicht mehr. Geheimnis
+   und zehn Wiederherstellungscodes stehen **einmal** auf dem Terminal, nicht in einer Datei und nicht im Protokoll.
+   Im Protokoll steht eine Zeile `Konto-Faktor · offline übergeben (Werkzeug)` (Art `anmelden-konto`) ohne Geheimnis
+   und ohne Adresse.
+3. **Persönlich übergeben:** Geheimnis (bzw. die `otpauth`-Adresse als QR-Code auf einem Gerät des Betreibers, nicht
+   gespeichert) direkt in die App der Person eintragen lassen. Nichts mailen, nichts fotografieren, das Terminal danach
+   leeren. Die Codes von hier verlieren mit dem Wechsel ihre Gültigkeit.
+4. **Gerätewechsel erzwingen:** Die Person meldet sich an; der Server antwortet `zweifaktor: "wechseln"`, die
+   Anmeldeseite öffnet „Gerät für den zweiten Faktor wechseln“. Mit dem nächsten Code aus der App beginnen, in der App
+   einen neuen Eintrag anlegen, mit dessen erstem Code bestätigen. Danach gelten nur das neue Geheimnis und die neuen
+   Wiederherstellungscodes; die Person meldet sich normal an.
+5. Hat die Person den Wechsel nicht innerhalb eines Tages abgeschlossen, nachfragen. Bis dahin gibt es keine Sitzung.
+
+Restrisiko nach einer Wiederherstellung: siehe [RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md) §3 (Gerätewechsel seit der
+Sicherung werden zurückgenommen; eine Übergabe seit der Sicherung ebenso — dann wiederholen).
 
 ## 6. Import von Personal- und Schichtdaten aus Dateien (Funktion bleibt aus)
 

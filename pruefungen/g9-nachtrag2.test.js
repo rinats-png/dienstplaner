@@ -410,7 +410,9 @@ describe("N5/N6: Texte und Nachweis", () => {
   it("N5: Selbststart Sicherheit bewirbt Nutzbares „nach Freischaltung“ wie Pflege und Klinik", () => {
     const z = quelle("../src/main.jsx").split("\n").find((x) => /^\s*\["sicherheit", "/.test(x));
     expect(z).toMatch(/nach Freischaltung/);
-    expect(z).toMatch(/in Vorbereitung/);
+    /* E-6 E6-2: das Wachbuch ist technisch fertig (Pilot) — nicht mehr „in Vorbereitung“. */
+    expect(z).toMatch(/Wachbuch/);
+    expect(z).not.toMatch(/in Vorbereitung/);
   });
 
   it("N6: Nachweis §7.1 nennt fünf kann-Aufrufer, nicht „die einzigen zwei“", () => {

@@ -71,6 +71,7 @@ function erfolg({ status, d }, vorgabe) {
   /** @type {any} */ (e).status = status;
   /** @type {any} */ (e).fehler = d && d.fehler;
   /** @type {any} */ (e).zweifaktor = d && d.zweifaktor;
+  /** @type {any} */ (e).gewechselt = !!(d && d.gewechselt === true);
   throw e;
 }
 

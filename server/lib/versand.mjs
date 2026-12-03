@@ -86,6 +86,7 @@ import { bestandLesenStreng as bestandLesen } from "./bestand.mjs";
 import { hinweis, pushZiel, betrifftEntwurf, backoffPlan, versucheMax, naechsterVersuch,
   kontingente, kontingentTag, naechsterKontingentTag, kanalAus, einzeilig } from "./zustellregeln.mjs";
 import { zustellEreignis } from "./zustellzaehler.mjs";
+import { resturlaubHinweisNieHinaus } from "./resturlaub-hinweise.mjs";
 import { istTestOderDemoraum, testraumMailFrei, testraumMailTagMax, testraumMailGesamtMax } from "./testraum.mjs";
 import { mailbestaetigungModus, adresseBestaetigt, bestaetigungEntfernen } from "./mailbestaetigung.mjs";
 
@@ -468,6 +469,9 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
   if (!gewuenscht(p, n.art)[kanal] || kanalAus(p, kanal)) return status("uebersprungen", { grund: "aus" });
   if (p.anonym === true) return status("uebersprungen", { grund: "keinWeg" });
   if (betrifftEntwurf(m, n, p)) return status("uebersprungen", { grund: "entwurf" });
+  /* E-14: Resturlaub-Hinweise aus Demo- und Prüfbetrieben gehen nie hinaus (Mail und Push), auch nicht mit
+     CENTRIC_TESTRAUM_MAIL — keine Nachricht an echte Personen (resturlaub-hinweise.mjs). */
+  if (resturlaubHinweisNieHinaus(raum, m, n)) return status("uebersprungen", { grund: "testraum" });
 
   let an = null, anmeldung = null;
   if (kanal === "mail") {

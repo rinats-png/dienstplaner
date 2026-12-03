@@ -271,7 +271,7 @@ function Preise({ onZurueck, onStarten }) {
                   {p.buchbar
                     ? <span style={{ fontSize: 12.5, fontVariantNumeric: "tabular-nums",
                         color: an ? C.accent : C.dim }}>+{p.aufpreis} €</span>
-                    : <span style={{ fontSize: 12.5, color: C.dim }}>in Vorbereitung – nicht buchbar</span>}
+                    : <span style={{ fontSize: 12.5, color: C.dim }}>{p.preisText} – nicht buchbar</span>}
                   {p.inVorbereitung.length > 0 && (
                     <span style={{ flexBasis: "100%", fontSize: 12, color: C.dim, lineHeight: 1.5 }}>
                       In Vorbereitung: {p.inVorbereitung.join(", ")}</span>)}
@@ -431,11 +431,12 @@ function SelbstStarten({ onZurueck, onFertig }) {
   const [fertig, setFertig] = useState(null);
 
   const BRANCHEN = [
-    /* G9: nur Nutzbares wird beschrieben, Geplantes steht als „in Vorbereitung". */
-    ["sicherheit", "Sicherheitsdienst", "Objektschutz, Sachkunde nach § 34a, Geofence nach Freischaltung (Wachbuch in Vorbereitung)"],
-    ["pflege", "Pflege", "Fachkraftquote, Übergabe im Pilot nach Freischaltung durch den Betreiber (Wohnbereichsplanung in Vorbereitung)"],
-    ["klinik", "Klinik", "Fachkraftquote, Übergabe im Pilot nach Freischaltung durch den Betreiber (Bereitschaft, Rufbereitschaft, geteilte Dienste in Vorbereitung)"],
-    ["industrie", "Produktion", "Die Grundfunktionen (Kontischicht, Anlagen, Maschinenqualifikationen in Vorbereitung)"],
+    /* G9: nur Nutzbares wird beschrieben. E-6 E6-2: alle Module sind technisch fertig und im Testbetrieb nach Freischaltung
+       durch den Betreiber nutzbar (Pilot, fachliche Abnahme offen) — nichts mehr „in Vorbereitung“. */
+    ["sicherheit", "Sicherheitsdienst", "Objektschutz, Sachkunde nach § 34a; Geofence, Posten, Wachbuch, Objektbericht im Pilot nach Freischaltung durch den Betreiber"],
+    ["pflege", "Pflege", "Fachkraftquote, Übergabe, Bereichsplanung, Pflegequalifikationen im Pilot nach Freischaltung durch den Betreiber"],
+    ["klinik", "Klinik", "Fachkraftquote, Übergabe, Bereitschaft und Rufbereitschaft, geteilte Dienste, Funktionsdienste, Rotationen im Pilot nach Freischaltung durch den Betreiber"],
+    ["industrie", "Produktion", "Die Grundfunktionen; Anlagen, Maschinenqualifikationen, Kontischicht im Pilot nach Freischaltung durch den Betreiber"],
     ["sonstige", "Etwas anderes", "Die Grundfunktionen ohne Branchenzusatz"],
   ];
   const ROLLENNAMEN = { leitung: "Organisationsleitung", planer: "Planung",

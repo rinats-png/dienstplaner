@@ -6,6 +6,7 @@
    zurück (jede genau einmal, sonst Fehler) und prüft danach weiter byte-gleich zur Basis. Getrennt von
    v4-rahmen-nachtrag.mjs (W3), damit sich die Nachträge zweier Worker nicht berühren.
      - src/ansichten/hilfe.jsx (03 Hilfe): siehe NACHTRAG_W8_HILFE;
+     - src/App.jsx (E-14 Resturlaub-Hinweise): Import, Schalter, Weiche, Band — siehe Eintrag dort;
      - src/ansichten/handbuch.jsx (02 Handbuch): Kapitel als Kachelraster HandbuchKacheln (Vorgabe) oder wie bisher als Liste (HandbuchForm)
        (src/komponenten/uebersichten-3.jsx; Aussehen nur Tokens in uebersichten-stil.js). Nur eingefügt: ein Import, ein
        Zustand, der Umschalter, die Weiche um die unveränderte Kapitelliste und die Klasse „uv-hbraster“ am Raster.
@@ -41,6 +42,21 @@ export const W8_NACHTRAG = Object.freeze({
   ]),
   /* 03 Hilfe: mit W3 abgestimmt (2026-12-03), eigene Liste NACHTRAG_W8_HILFE statt v4-rahmen-nachtrag.mjs. */
   "src/ansichten/hilfe.jsx": NACHTRAG_W8_HILFE,
+  /* E-14 Resturlaub-Hinweise (W8, Betreiberentscheidung 03.12.2026): Import, Betriebsschalter, Weiche des stillen Laufs,
+     Band „Jetzt verschicken“; kein Radius, keine Farbe, kein Inline-Stil in App.jsx (Band und Schalter in
+     src/ansichten/resturlaub-hinweise.jsx). */
+  "src/App.jsx": Object.freeze([
+    ["import { urlaubshinweiseFaellig, urlaubshinweisAblauf, zustellungAusstehend } from \"./lib/zustellung.js\";\nimport { ResturlaubBand, ResturlaubSchalter } from \"./ansichten/resturlaub-hinweise.jsx\";\n",
+     "import { urlaubshinweiseFaellig, zustellungAusstehend } from \"./lib/zustellung.js\";\n"],
+    ["      <OfflineSchalter sitz={sitz} akt={akt} />\n\n      <ResturlaubSchalter sitz={sitz} akt={akt} />\n",
+     "      <OfflineSchalter sitz={sitz} akt={akt} />\n"],
+    ["    /* E-14: Nur im Modus „automatisch“ still beim Öffnen; „nach Bestätigung“ zeigt das Band, „aus“ nichts. */\n    if (!urlaubshinweisAblauf({ darfAnlegen: true, demo: SP.zugangsdaten()?.demo === true, faellig: faellig.length, m }).automatisch) return;\n",
+     "    if (!faellig.length) return;\n"],
+    ["  /* E-14: Band „N Hinweise fällig – Jetzt verschicken“ (Modus „nach Bestätigung“, Vorgabe). Verschickt erst auf Klick. */\n  const resturlaubBand = useMemo(() => {\n    if (!db || !sitz || !sitz.mandant || !urlaubshinweiseAnlegen(sitz, SP.zugangsdaten())) return 0;\n    let n = 0;\n    try { n = urlaubshinweiseFaellig(sitz.mandant, heute()).length; } catch { return 0; }\n    return urlaubshinweisAblauf({ darfAnlegen: true, demo: SP.zugangsdaten()?.demo === true, faellig: n, m: sitz.mandant }).band ? n : 0;\n  }, [db, sitz]);\n  const resturlaubVerschicken = () => {\n    const m = sitz.mandant;\n    const n = resturlaubBand;\n    setDb((s2) => {\n      const erg = urlaubshinweiseAnwenden(s2, m.id, heute());\n      return erg ? erg.bestand : s2;\n    });\n    melde(`${n} ${n === 1 ? \"Hinweis\" : \"Hinweise\"} zum Resturlaub verschickt.`);\n  };\n\n",
+     ""],
+    ["          {!istBetreiber && <ResturlaubBand anzahl={resturlaubBand} onVerschicken={resturlaubVerschicken} />}\n",
+     ""],
+  ]),
 });
 
 /** Nimmt die W8-Stellen einer Datei zurück; jede Stelle muss genau einmal vorkommen. */

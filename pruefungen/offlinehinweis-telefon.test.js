@@ -31,7 +31,9 @@ describe("B-P2: Offline-Hinweis auch in der Telefonschale", () => {
     expect(app).toMatch(/<main className="bereich"[\s\S]*?<Offlineleiste lage=\{offline\} \/>/);
     const mobil = lies("../src/ansichten/mobil.jsx");
     expect(mobil).toMatch(/export function MobilSchale\(\{[^}]*\bhinweise\b[^}]*\}\)/);
-    expect(mobil).toMatch(/<main style=\{\{ padding: "20px 18px 10px" \}\}>\s*\{\/\*[^*]*\*\/\}\s*\{hinweise\}/);
+    /* W4 AB-2 (de05d2d9): main ist Ziel des Sprunglinks (id="m-inhalt", ref, tabIndex=-1). Die Erwartung nennt die
+       Attribute genau; geprüft wird weiter, dass die Hinweise als Erstes im Hauptbereich stehen. */
+    expect(mobil).toMatch(/<main id="m-inhalt" ref=\{inhalt\} tabIndex=\{-1\} style=\{\{ padding: "20px 18px 10px" \}\}>\s*\{\/\*[^*]*\*\/\}\s*\{hinweise\}/);
   });
 
   it("Render: MobilSchale zeigt die Leiste (role=status) im Hauptbereich, ohne Leiste nichts davon", () => {

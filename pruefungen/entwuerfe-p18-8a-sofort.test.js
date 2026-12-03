@@ -205,6 +205,9 @@ describe("P18-8a Absagen ohne Schreiben", () => {
     zellen: [{ person: "b1", tag: "2099-05-12", wert: "S" }] });
   nichts("unbekannte Dienstart", "anfrage-ungueltig", { zellen: [{ person: "a1", tag: "2099-05-12", wert: "U" }] });
   nichts("Client-Feld von", "anfrage-ungueltig", { zellen: [{ person: "a1", tag: "2099-05-12", wert: "S", von: "l1" }] });
+  it("W10 L-18: höchstens 1000 Zellen je Anfrage (gestern und heute eines Monats in einem Stück)", () => {
+    expect(SOFORT_ZELLEN_JE_ANFRAGE).toBe(1000);
+  });
   nichts("zu viele Zellen", "anfrage-ungueltig", { zellen: Array.from({ length: SOFORT_ZELLEN_JE_ANFRAGE + 1 }, () => ({ person: "a1", tag: "2099-05-12", wert: "S" })) });
   nichts("Betrieb nicht aktiviert", "entwurfsmodell-aus", { m0: () => betrieb({ extra: { einstellungen: {} } }) });
 

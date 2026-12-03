@@ -15,8 +15,9 @@
 
      docker compose -f deploy/compose.yml stop centric-dp-web
      printf '%s\n' 'BETREIBER-CODE' | \
-       CENTRIC_DATEN=/pfad/zu/data CENTRIC_PFEFFER=... \
-       node werkzeug/betreiber-2fa-zuruecksetzen.mjs --ja
+       CENTRIC_DATEN=/pfad/zu/data \
+       node --env-file=/opt/apps/centric-dienstplanung/.env \
+       werkzeug/betreiber-2fa-zuruecksetzen.mjs --ja
      docker compose -f deploy/compose.yml start centric-dp-web
 
    (Den Code per Pipe/Eingabe geben, nicht als Argument — Argumente stehen in
@@ -63,6 +64,11 @@ async function main() {
     const { getStore } = await imp("server/lib/ablage.mjs");
     const { betreiberZweifaktorZuruecksetzen } = await imp("server/lib/betreiber-zweifaktor.mjs");
     const store = getStore({ name: "centric", consistency: "strong" });
+    /* Review W13 L-1: Pfeffer gegen die vorhandenen Faktor-Kapseln prüfen, bevor irgendetwas geschrieben wird. */
+    const { pfefferGegenpruefen, NICHT_PRUEFBAR } = await imp("werkzeug/pfeffer-pruefen.mjs");
+    const pp = await pfefferGegenpruefen(store, process.env.CENTRIC_PFEFFER);
+    if (!pp.ok) ab(pp.text);
+    if (!pp.pruefbar) process.stderr.write(`${NICHT_PRUEFBAR}\n`);
     const r = await betreiberZweifaktorZuruecksetzen({ store, code });
     if (!r.ok) ab(`${r.grund}. Nichts geändert.`);
     process.stdout.write([

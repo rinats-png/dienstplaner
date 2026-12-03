@@ -10,7 +10,7 @@
    ohne Mailkonfiguration liefe der vorhandene Weg ohnehin trocken. Alle Adressen sind synthetisch (example.org).
    ========================================================================== */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -23,6 +23,9 @@ const WEBSITE = "https://centric-dienstplanung.de";
 const POSTFACH = "anfragen@example.org";
 
 beforeAll(async () => {
+  /* QS-2/QS-4: Marken sind relativ zur Uhr (Mindest- und Höchstalter) — feste Uhr (nur Date) für Test und Server im selben Prozess. */
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-03T10:00:00Z"));
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-kontakt-"));
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
@@ -38,7 +41,7 @@ beforeAll(async () => {
   handler = F.kontaktHandler({ senden: async (an, betreff, text) => { gesendet.push({ an, betreff, text }); return versandErgebnis; } });
 });
 
-afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
+afterAll(async () => { vi.useRealTimers(); await rm(wurzel, { recursive: true, force: true }); });
 
 beforeEach(async () => {
   gesendet.length = 0;
@@ -262,6 +265,29 @@ describe("E-10 Kontakt: Befunde W13", () => {
     expect(r.status).toBe(200);
     expect(r.daten).toEqual({ ok: true, hinweis: K.HINWEIS_ERFOLG });
     expect(gesendet).toHaveLength(1);
+  });
+
+  it("M-1 (Nachprüfung): parallele Wiederholung EINER Marke zählt global höchstens einmal", async () => {
+    const S = await import("../server/lib/schutz.mjs");
+    const gesamt = S.WEITERE.kontakt.gesamt.versuche;
+    const m = marke();
+    const antworten = await Promise.all(Array.from({ length: gesamt + 10 }, () => anfrage({ ...KONTAKT, marke: m, website: "" })));
+    for (const r of antworten) expect(r.status).toBe(200);
+    expect(gesendet).toHaveLength(1);
+    const s = getStore({ name: "centric-takt", consistency: "strong" });
+    const { blobs } = await s.list({ prefix: "v:kontakt:gesamt:" });
+    expect(blobs.length).toBe(1);
+    expect((await senden(KONTAKT)).status).toBe(200);
+    expect(gesendet).toHaveLength(2);
+  });
+
+  it("M-1 (Nachprüfung): erschöpfte Gesamtgrenze gibt die Marke wieder frei", async () => {
+    const S = await import("../server/lib/schutz.mjs");
+    const gesamt = S.WEITERE.kontakt.gesamt.versuche;
+    for (let i = 0; i < gesamt; i++) await senden(KONTAKT);
+    const m = marke();
+    expect((await anfrage({ ...KONTAKT, marke: m, website: "" })).status).toBe(503);
+    expect(K.markePruefen(m)).toBe("gut");
   });
 
   it("L-1: zwei Marken aus derselben Millisekunde sind verschieden", () => {

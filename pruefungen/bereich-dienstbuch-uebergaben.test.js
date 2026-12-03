@@ -15,16 +15,21 @@
    Dienstart und Einheit.
    ========================================================================== */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterAll } from "vitest";
 import { appQuelle } from "./app-quelle.js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
+import { bestandFuerRolle, zusammenfuehren, fehlendeFelderAusGespeichert } from "../server/lib/rechte.mjs";
 import { pruefeGestalt, uebergabenAngleichen } from "../server/lib/gestalt.mjs";
 import { betriebWiederherstellen } from "../server/lib/sicherungen.mjs";
 import { teileAnwenden, teileVersionen } from "../server/lib/teilweg.mjs";
 
 const D = "2026-10-15";
+/* QS-2/QS-4: Das Dienstbuchfenster (M-8: heute bis 7 Tage zurück) hängt am heutigen Tag — feste Uhr für die ganze Datei,
+   gesetzt vor H (Modulebene); der Server rechnet im selben Prozess mit derselben Uhr. */
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(new Date("2026-12-03T10:00:00Z"));
+afterAll(() => { vi.useRealTimers(); });
 /* M-8: neue Dienstbucheinträge im Vollweg nur von heute bis 7 Tage zurück (Europe/Berlin). */
 const tagBerlin = (minus = 0) => new Date(Date.now() - minus * 864e5).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
 const H = tagBerlin();
@@ -296,7 +301,7 @@ describe("E-11: Übergaben unveränderlich", () => {
     gelesen.mandanten[0].uebergaben = gelesen.mandanten[0].uebergaben.filter((u) => u.id !== "u-B");
     const e = zusammenfuehren(bestand(), gelesen, LT, { loeschlauf: true });
     expect(e.verweigert).toBeFalsy();
-    expect(ids(e.mandanten[0].uebergaben)).not.toContain("u-B");
+    expect(ids(e.mandanten[0].uebergaben)).not.toContain("u-B"); // kollision-ok: fester Wert, Vergleich je Element einer Kennungsliste (keine Teilzeichenkette)
   });
   it("Teilweg: dasselbe wie der Voll-PUT", () => {
     const g = bestand();
@@ -350,6 +355,19 @@ describe("E-11: Übergaben unveränderlich", () => {
       expect(alle.e.verweigert, s.rolle).toBeFalsy();
       for (const f of felder) expect(alle.m[f], `${s.rolle} alle: ${f}`).toEqual(g.mandanten[0][f]);
     }
+  });
+  /* W13 zu aebd42e8: Ein gespeichertes Alt-moduldatenAusnahme darf H-2 nicht zurückkopieren — es gälte sonst wieder als
+     Angabe der Anfrage (jedes volle Speichern in solchen Räumen 403). Die Angabe gilt nur aus der rohen Übermittlung. */
+  it("H-2: moduldatenAusnahme kommt nie aus dem gespeicherten Stand", () => {
+    const alt = { id: "m1", name: "Haus", moduldatenAusnahme: { modul: "posten", grund: "alt" }, abweichungen: { x: 1 } };
+    const aus = fehlendeFelderAusGespeichert(alt, { id: "m1" });
+    expect(aus).toEqual({ id: "m1", name: "Haus", abweichungen: { x: 1 } });
+    expect(Object.keys(aus)).not.toContain("moduldatenAusnahme");
+    const mit = fehlendeFelderAusGespeichert(alt, { id: "m1", moduldatenAusnahme: { modul: "anlagen" } });
+    expect(mit.moduldatenAusnahme).toEqual({ modul: "anlagen" });
+    /* Nur das ausgenommene Feld fehlt: nichts zu ergänzen, die Übermittlung bleibt, wie sie ist. */
+    const nur = { id: "m1", name: "Haus", abweichungen: { x: 1 } };
+    expect(fehlendeFelderAusGespeichert(alt, nur)).toBe(nur);
   });
   it("H-2: ausdrückliches Leeren wirkt weiter, wo es erlaubt ist; die wachsenden Felder bleiben streng", () => {
     const g = vollerBetrieb();

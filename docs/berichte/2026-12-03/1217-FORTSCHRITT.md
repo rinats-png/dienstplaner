@@ -218,3 +218,22 @@ Keine eingesetzt, daher auch kein Nutzen. Werkzeugerprobung W5: Für unsere Grö
 4. **Neu:**
    - Wachbuch-Nachträge sind bisher nur zu Einträgen von heute oder gestern möglich, weil die Nachtragsfrist am Datum des Ursprungs hängt. Soll ein Nachtrag auch zu älteren Einträgen möglich sein? Meine Empfehlung: bis 7 Tage, ältere nur durch die Leitung.
    - Das Kontaktformular (E-10) ist fertig gebaut und abgeschaltet. Es geht erst live, wenn der Datenschutzabschnitt rechtlich freigegeben ist. Der Entwurf liegt in `docs/legal/KONTAKTFORMULAR-DATENSCHUTZ-ENTWURF.md`.
+
+## Nachtrag 12:20 MEZ (gleicher Cron-Slot, kein neuer Bericht)
+
+Der Cron-Aufruf für diesen Slot kam erst um 12:20 an. Damit es keinen Doppelbericht gibt, steht der Stand hier als Nachtrag.
+
+- **Produktion umgestellt:** Seit 12:12 MEZ läuft `centric-dp:d0c5345` (acc45 d0c53455), healthy; App und Website antworten mit 200. Der Rückweg ist `4f73ac9`, die Anker heißen `*.vor-20261203T111217Z`. Die Sicherung lief vorher und nachher.
+  - Korrektur: `CENTRIC_PROD_IMAGE` stand nach der Umstellung kurz als Tag statt als Digest; die Sicherung brach deshalb ab. Jetzt steht dort `centric-dp@sha256:99b3f6d4…`, und die Sicherung ist ok.
+- **Neu live, Live-Prüfung W1 läuft:** E-1/E-4, E-9 (Stichtag frühestens 2027-02-01, fail-closed), E-11, E-13, E-15 Schritt 1–3, E-5, E-16-Oberfläche, W2-Befunde, W9-B5/B6, Kontaktformular (aus).
+- **Neue Betreiberentscheidung** zu Preisen, Geschäftsmodell und Intelligence (`docs/acc45/ENTSCHEIDUNG-PREISE-INTELLIGENCE-2026-12-03.md`):
+  - Preisquelle: W12. Website: W4, sobald die Preisquelle steht. Intelligence: W6b, Review W10.
+  - Der übermittelte Text endet in Teil D Nr. 20; die Fortsetzung ist angefragt.
+- **Regression in Untersuchung:** Auf acc45 sind 6 Modultests rot (modul-inert, modul-kern-nachtrag2, modul-integritaet-quer, modul-bereichsplan-protokoll); das betrifft auch das live laufende d0c53455. Auf dem W12-Stand 16bcff15 sind sie grün. Die Bisektion läuft. Ob ein Rückweg nötig ist, entscheidet sich nach dem Befund.
+- **Lenovo:** Last 31/25/24 bei 24 Threads, RAM 8,7 von 48 GB belegt, Swap 0, Platte 2 %, 65 Vitest- und 8 Browserprozesse. Die Last ist hoch, aber es wird nicht geswappt.
+  - Entscheidung zur Workerzahl (§8): Es bleiben 14. Die Reviewer W13 und W14 waren zeitweise ohne Reihe, ein weiterer Worker bringt also keinen Nutzen.
+- **VPS:** Last 0,03, 1,5 von 7,9 GB belegt, Platte 10 %.
+- **Reviews seit 12:17:**
+  - Ohne High: W11 Schritt 4 und Fixes, W12 E6-2 und D-1, W4 E-10 M-1-Rest, W1 L-16, W5 importzyklen.
+  - Mit offenem Medium, nicht integriert: W8 E-14 (behoben, Nachprüfung W13), W7 P18-9b-2/-4 (M-9, M-10, M-11) und W5 Mailprobe (M-1).
+- Nächster Bericht: 14:17 MEZ.

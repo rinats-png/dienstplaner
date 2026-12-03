@@ -45,7 +45,7 @@ export const SOFORT_STATUS = Object.freeze({
   "befund-sperrt": 409, "bestaetigung-noetig": 409, "bestaetigung-ungueltig": 422, "pruefung-zu-lang": 503,
 });
 /** Höchstens so viele Zellen je Sofortänderung (Ersatz, Tausch, Vergabe: wenige Tage). */
-export const SOFORT_ZELLEN_JE_ANFRAGE = 31;
+export const SOFORT_ZELLEN_JE_ANFRAGE = 1000;   // Review W10 L-18: gestern und heute eines Monats in einem Stück
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const MONAT = /^(\d{4})-(0[1-9]|1[0-2])$/;

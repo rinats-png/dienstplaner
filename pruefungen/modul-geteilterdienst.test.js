@@ -140,13 +140,25 @@ describe("Befunde (Hinweis, sperrt nie; inaktiv: keine)", () => {
   it("kein geteilter Dienst: keine Befunde", () => {
     expect(geteilterdienstBefunde(betrieb(), FRUEH, MO, { ...opts(), person: {}, dienstAm: dienstAmMit("F") })).toEqual([]);
   });
-  it("inaktives Modul erzeugt keine Befunde — geplant, ausgeschaltet, ohne Paket", () => {
+  /* W13 M-1 (Koordinatorentscheidung 2026-12-03): Ein inaktives Modul prüft nichts (keine Ruhezeit-, keine Spannenbefunde);
+     ein gespeicherter zweiter Abschnitt bleibt aber nicht unsichtbar — genau ein offener Hinweis, dass er weiter zählt
+     (pruefungen/modul-geteilterdienst-modulaus.test.js). */
+  it("inaktives Modul prüft nichts — geplant, ausgeschaltet, ohne Paket: nur der Hinweis auf den gespeicherten Abschnitt", () => {
     const spaet = { ...GET, zweiterAbschnitt: { start: "15:00", ende: "23:00" } };
     const art = (m, module) => geteilterdienstBefunde({ ...m, dienstarten: [spaet, FRUEH] }, spaet, MO, { auswerten: pruefeRegel, module, person: {}, dienstAm: dienstAmMit("F") });
-    expect(art(betrieb(), GEPLANT)).toEqual([]);
-    expect(art(betrieb(), undefined).length).toBeGreaterThan(0);          // echte Registry (vorlaeufig): wirkt
-    expect(art(betrieb({ an: false }), AKTIV)).toEqual([]);
-    expect(art(betrieb({ pakete: [] }), AKTIV)).toEqual([]);
+    const nurHinweis = (b) => {
+      expect(b).toHaveLength(1);
+      expect(b[0]).toMatchObject({ stufe: "hinweis", offen: true });
+      expect(b[0].text).toMatch(/wirkt nicht/);
+      expect(b[0].text).not.toMatch(/Ruhezeit \d/);
+    };
+    nurHinweis(art(betrieb(), GEPLANT));
+    expect(art(betrieb(), undefined).some((b) => /Ruhezeit \d/.test(b.text))).toBe(true);   // echte Registry (vorlaeufig): wirkt
+    nurHinweis(art(betrieb({ an: false }), AKTIV));
+    nurHinweis(art(betrieb({ pakete: [] }), AKTIV));
+    /* ohne zweiten Abschnitt bei inaktivem Modul: nichts */
+    expect(geteilterdienstBefunde({ ...betrieb({ an: false }), dienstarten: [FRUEH] }, FRUEH, MO,
+      { auswerten: pruefeRegel, module: AKTIV, person: {}, dienstAm: dienstAmMit("F") })).toEqual([]);
   });
 });
 

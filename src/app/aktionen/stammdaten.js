@@ -58,6 +58,10 @@ export function aktionenStammdaten(k) {
         if (an) e.geoPruefungBestaetigt = true; else delete e.geoPruefungBestaetigt;
         return { ...m, einstellungen: e };
       }, an ? "Standortprüfung beim Stempeln eingeschaltet" : "Standortprüfung beim Stempeln ausgeschaltet"),
+      /* Resturlaub-Hinweise (E-14): nur org.edit; wann und von wem, setzt der Server. */
+      setzeResturlaubModus: (modus) => mUpd((m) => ({ ...m,
+        einstellungen: { ...(m.einstellungen || {}), resturlaubHinweise: modus } }),
+        `Resturlaub-Hinweise: ${modus === "aus" ? "ausgeschaltet" : modus === "automatisch" ? "automatisch" : "nach Bestätigung"}`),
       /* Offline-Stempel vertrauen (WP-07): nur org.edit; wann und von wem, setzt der Server. */
       setzeOfflineVertrauen: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), offlineStempelVertrauen: !!an } }),

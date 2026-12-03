@@ -1,0 +1,94 @@
+/* ==========================================================================
+   E-6 (Koordinator 2026-12-03): PAKETE_ROH.aufpreis ist ein Platzhalter.
+
+   Er erscheint in keiner Ausgabe als Preis, bevor der Betreiber ihn bestätigt; Zustand 5 („buchbar") setzt nur der Betreiber
+   über die Freigabeliste im Code (PAKET_FREIGABEN, server/lib/paketstand.mjs), nie ein Betrieb über seine Daten.
+   Geprüft je Ausgabestelle: Angebot (Rechner), Paketkosten und Preis eines Betriebs (gebucht, mit und ohne Pilot, mit
+   Zustimmung im Bestand), Rechnungspositionen, Zustimmung, Rechnungsausgang des Servers, Anzeigetexte. Gegenprobe mit
+   einer Freigabe „buchbar" beweist, dass die Prüfung rot werden kann.
+   ========================================================================== */
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { PAKETE_ROH } from "../server/lib/paketliste.mjs";
+import { PAKET_FREIGABEN, paketZustand, paketBuchbar, paketAnzeige, paketZustandText, PREIS_NICHT_FESTGELEGT } from "../server/lib/paketstand.mjs";
+import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
+import { paketeAngebot, paketkosten, preisFuer, STUFEN } from "../src/stufen.js";
+import { mandantPaketkosten, paketPositionen, zustimmungErfassen } from "../src/paketlogik.js";
+
+const lies = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+const PAKETE = PAKETE_ROH.filter((p) => !p.pflicht);
+const IDS = PAKETE.map((p) => p.id);
+/** Jeder Platzhalter als Zahl im Text (79, 89, 129, 59 — mit Wortgrenzen). */
+const preisIn = (text) => PAKETE.filter((p) => new RegExp(`(^|\\D)${p.aufpreis}(\\D|$)`).test(String(text))).map((p) => p.id);
+/** Freigabe „buchbar" — nur für die Gegenprobe; im Code ist die Liste leer. */
+const FREI = Object.freeze({ sicherheit: { stufe: "buchbar", datum: "2026-12-01", von: "Betreiber (Gegenprobe)", nachweis: "Gegenprobe im Test" } });
+
+describe("aufpreis ist Platzhalter: keine Ausgabe als Preis vor Zustand 5", () => {
+  it("Zustand 5 setzt nur die Betreiberfreigabe im Code: PAKET_FREIGABEN ist leer und eingefroren, kein Paket buchbar", () => {
+    expect(PAKET_FREIGABEN).toEqual({});
+    expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
+    for (const id of IDS) {
+      expect(paketZustand(id), id).toBeLessThan(5);
+      expect(paketBuchbar(id), id).toBe(false);
+    }
+    /* Die Zustandsrechnung kennt keinen Betrieb: Es gibt keinen Weg, über Bestandsdaten Zustand 5 zu erreichen. */
+    expect(paketZustand.length).toBeLessThanOrEqual(3);
+  });
+
+  it("Angebot (Rechner): kein Aufpreis, Preistext „Preis nicht festgelegt“ ohne Zahl", () => {
+    for (const p of paketeAngebot()) {
+      expect(p.aufpreis, p.id).toBeNull();
+      expect(p.preisText, p.id).toBe(PREIS_NICHT_FESTGELEGT);
+      expect(preisIn(p.preisText), p.id).toEqual([]);
+    }
+  });
+
+  it("Paketkosten und Preis: alle Pakete gewählt — Summe 0, keine zahlenden, alle „nicht berechnet“ (mit und ohne Pilot)", () => {
+    for (const pilot of [false, true]) {
+      const k = paketkosten(IDS, 0, BRANCHENMODULE, PAKET_FREIGABEN, pilot);
+      expect(k.summe).toBe(0);
+      expect(k.zahlend).toEqual([]);
+      expect(k.nichtBerechnet.map((p) => p.id).sort()).toEqual([...IDS].sort());
+      const st = STUFEN.find((s) => s.id === "enterprise") || STUFEN[STUFEN.length - 1];
+      const ohne = preisFuer(st, 1, [20], [], BRANCHENMODULE, PAKET_FREIGABEN, pilot);
+      const mit = preisFuer(st, 1, [20], IDS, BRANCHENMODULE, PAKET_FREIGABEN, pilot);
+      expect(mit.gesamt, `pilot ${pilot}`).toBe(ohne.gesamt);
+      expect(mit.summePakete).toBe(0);
+    }
+  });
+
+  it("Betrieb mit gebuchten Paketen und Zustimmung im Bestand: nichts berechnet, keine Rechnungsposition, Zustimmung verweigert", () => {
+    const m = { id: "m1", pakete: [...IDS],
+      paketZustimmungen: IDS.map((id) => ({ paket: id, datum: "2026-11-01", preis: 1, intervall: "monatlich", von: "Kunde (synthetisch)" })) };
+    const k = mandantPaketkosten(m, 0);
+    expect(k.summe).toBe(0);
+    expect(k.zahlend).toEqual([]);
+    const pos = paketPositionen({ pakete: k.gewaehlt, paketeFrei: k.frei, paketeNichtBerechnet: k.nichtBerechnet, anteil: 1 });
+    expect(pos).toEqual([]);
+    for (const id of IDS) expect(zustimmungErfassen(m, id, "2026-12-03", "Kunde (synthetisch)").ok, id).toBe(false);
+  });
+
+  it("Anzeigetexte (Betreiber, Paketseite, Pilot) nennen keinen Platzhalter", () => {
+    for (const id of IDS) {
+      for (const o of [{}, { pilot: true }, { pilot: true, zustimmungFehlt: true }]) expect(preisIn(paketAnzeige(id, o)), `${id} ${JSON.stringify(o)}`).toEqual([]);
+      for (const o of [{}, { an: true }, { pilot: true }, { an: true, pilot: true }]) expect(preisIn(paketZustandText(paketZustand(id), o)), id).toEqual([]);
+    }
+  });
+
+  it("Oberfläche: der rohe Aufpreis wird nur hinter Zustand 5 bzw. „buchbar“ oder „berechnet“ gedruckt", () => {
+    expect(lies("src/ansichten/pakete.jsx")).toMatch(/const nutzbar = zustand === 5;/);
+    expect(lies("src/ansichten/pakete.jsx")).toMatch(/!nutzbar\s*\n?\s*\? <div[^]*?: p\.aufpreis/);
+    expect(lies("src/main.jsx")).toMatch(/\{p\.buchbar\s*\n\s*\? <span[^]*?\+\{p\.aufpreis\} €<\/span>\s*\n\s*: <span[^>]*>\{p\.preisText\} – nicht buchbar<\/span>\}/);
+    expect(lies("src/main.jsx")).toMatch(/passend\.pakete\.zahlend\.map\(\(p\) =>/);
+    expect(lies("src/ansichten/betreiberdetail.jsx")).toMatch(/\(p\.paketeNichtBerechnet \|\| \[\]\)\.some\(\(x\) => x\.id === pk\.id\) \? eur\(0\) : eur\(pk\.aufpreis\)/);
+  });
+
+  it("Gegenprobe: mit Betreiberfreigabe „buchbar“ erscheint der Aufpreis (die Prüfung kann rot werden)", () => {
+    expect(paketZustand("sicherheit", BRANCHENMODULE, FREI)).toBe(5);
+    const a = paketeAngebot(BRANCHENMODULE, FREI).find((p) => p.id === "sicherheit");
+    expect(preisIn(a.preisText)).toEqual(["sicherheit"]);
+    expect(paketkosten(["sicherheit"], 0, BRANCHENMODULE, FREI, false).summe).toBe(PAKETE.find((p) => p.id === "sicherheit").aufpreis);
+    /* … aber nie im Pilot. */
+    expect(paketkosten(["sicherheit"], 0, BRANCHENMODULE, FREI, true).summe).toBe(0);
+  });
+});

@@ -28,7 +28,7 @@ Die Kontowiederherstellung (Grenzwerte I.12) fehlt hier mit Absicht: Ihre Vorlag
 | V-RT | Rechtstexte-Freigabe (Ablauf) | Gestuft freigeben: zuerst die Texte für den Pilot, dann die AGB vor der ersten bezahlten Buchung. Der Ablauf hat acht Schritte und für jede Freigabe eine Nachweiszeile. | echte Nutzer (E-18), Website-Auslieferung (P2-44) |
 | V-ALARM | Externer Alarmierungsdienst | Ein externer Uptime-Check außerhalb des VPS mit EU-Sitz und kostenlosem oder kleinem Tarif. Als Ausweichweg ein selbst betriebener Check bei einem zweiten Anbieter. Nur `CENTRIC_ALARM_WEBHOOK` setzen. | Betriebsabnahme 3.5 (H-21) |
 | V-PREIS | Preisvorlage E-6 (nur Aktualitätsprüfung) | Die Zahlen sind in App und Website gleich. Die Empfehlung der Vorlage ist durch E-6 überholt. Vier kleine Abweichungen sind nachzuziehen (Abschnitt 7). | — |
-| V-FRIST | Aufbewahrungsfrist des Modulprotokolls (FN-32) | 24 Monate für Einträge mit Personenbezug, Vermerke ohne Personenbezug für die Dauer der Modulnutzung. Jede Fristlöschung hinterlässt einen Fristvermerk ohne Personenbezug. Bestätigung über die Kanzlei, bis dahin wird nichts gelöscht. | Löschlauf im Modulprotokoll (Status „geprueft“) |
+| V-FRIST | Aufbewahrungsfrist des Modulprotokolls (FN-32) | 24 Monate für Einträge mit Personenbezug, Vermerke ohne Personenbezug für die Dauer der Modulnutzung. Jede Fristlöschung hinterlässt einen Fristvermerk ohne Personenbezug. Bestätigung über die Kanzlei, bis dahin wird nichts gelöscht. Kandidat dazu: Klarnamen in Mitteilungstexten nach Anonymisierung (Review W10, Info 2 zu E-13; Abschnitt 8). | Löschlauf im Modulprotokoll (Status „geprueft“) |
 
 ---
 
@@ -468,6 +468,26 @@ Reihenfolge:
 Bis dahin gilt D: Es wird nichts gelöscht. In der Betriebsübersicht sollte sichtbar sein, wie voll das Bereichsprotokoll ist, damit E7 nicht überraschend greift.
 
 Option C nur, wenn die Kanzlei eine kürzere Frist für Personenbezug verlangt.
+
+### Kandidat für die Löschlauf-Nacharbeit: Klarnamen in Mitteilungstexten (Review W10, Info 2 zu E-13, 03.12.2026)
+
+**Status:** Kandidat. Noch nicht entschieden, noch nicht gebaut.
+
+**Befund:** Mitteilungen tragen Namen als freien Text in `titel` und `text`. Wird eine Person gelöscht oder anonymisiert, bleibt ihr Name in Mitteilungen an **andere** Personen stehen. Beispiele:
+- Tausch: „Du übernimmst den Dienst von …“ (`src/app/assistenz.js`).
+- Vergabe und Ausschreibung (`src/app/ausschreibung.js`).
+- Bestätigungsaufgabe E-13: Der Aufgabentext lautet „Schichtverantwortung → Person: …“, dazu kommen `quelle.titel` und `quelle.text` (`server/lib/plan-vorlaeufig.mjs`).
+
+**Was schon greift:**
+- Die Bestätigungsaufgaben selbst fallen weg, sobald die betroffene Person (`quelle.personId`) nicht mehr im Betrieb ist (Art. 17, `vorlaeufigAufgaben`).
+- Nicht erfasst sind die Namen in Mitteilungen an Dritte und der Name der Schichtverantwortung, die eine Änderung angelegt hat.
+
+**Zu entscheiden (mit V-FRIST):**
+1. Werden Namen in Mitteilungstexten bei Anonymisierung ersetzt? Etwa durch das Pseudonym aus der Pseudonymisierung (W5 2d38d079, nach H-1) oder durch „ehemalige beschäftigte Person“.
+2. Oder werden Mitteilungen mit Bezug auf die Person entfernt? Gelesene sofort, ungelesene nach einer Frist.
+3. Oder gilt für Mitteilungen eine kurze eigene Aufbewahrungsfrist, z. B. 3 bis 6 Monate nach dem Lesen? Damit erledigt sich der Rest über den Löschlauf.
+
+**Bauhinweis:** Freitext lässt sich nur sicher bereinigen, wenn die Erzeuger den Namen nicht mehr als Text einsetzen, sondern als Bezug (`personId`) mitgeben und die Oberfläche ihn beim Anzeigen auflöst. Ein Ersetzen im fertigen Text erfasst Schreibvarianten nicht sicher. Der Aufwand ist klein bis mittel: drei Erzeuger, Anzeige im Postfach, Migration bestehender Texte im Löschlauf. Das ist Teil der Kanzleifrage zu V-FRIST (Abschnitt 9, Teil 5).
 
 ---
 

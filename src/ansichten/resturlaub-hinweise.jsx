@@ -1,0 +1,53 @@
+/* E-14 (Betreiberentscheidung 03.12.2026): Resturlaub-Hinweise — Band für Berechtigte und Betriebseinstellung.
+   Die Regeln stehen in src/lib/zustellung.js (urlaubshinweisAblauf) und am Server in server/lib/resturlaub-hinweise.mjs. */
+import { darf } from "../lib/berechtigung.js";
+import { Card, CardHead, Pill, Btn } from "../ui/bausteine.jsx";
+import { C } from "../farben.js";
+import { NUM } from "../ui/thema.js";
+import { fDatum } from "../lib/datum.js";
+import { resturlaubModus, RESTURLAUB_AUS_HINWEIS } from "../lib/zustellung.js";
+
+/** Band „N Hinweise fällig – Jetzt verschicken“ (Modus „nach Bestätigung“). Verschickt erst auf Klick. */
+export function ResturlaubBand({ anzahl, onVerschicken }) {
+  if (!anzahl) return null;
+  return (
+    <Card style={{ padding: 16, marginBottom: 20, background: C.accentLight, display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
+      <div style={{ flex: 1, minWidth: 240, fontSize: 13.5, lineHeight: 1.5 }}>
+        <strong>{anzahl} {anzahl === 1 ? "Hinweis" : "Hinweise"} zum Resturlaub fällig.</strong>{" "}
+        Beschäftigte mit offenem Urlaub müssen rechtzeitig auf den Verfall hingewiesen werden.
+      </div>
+      <Btn kind="primary" size="sm" onClick={onVerschicken}>Jetzt verschicken</Btn>
+    </Card>);
+}
+
+const TEXT = {
+  bestaetigung: "Nach Bestätigung: Leitung und Planung sehen ein Band mit den fälligen Hinweisen und verschicken sie selbst.",
+  automatisch: "Automatisch: Beim Öffnen durch Leitung oder Planung gehen fällige Hinweise ohne Rückfrage hinaus (je Person einmal im Jahr).",
+  aus: RESTURLAUB_AUS_HINWEIS,
+};
+const NAME = { bestaetigung: "nach Bestätigung", automatisch: "automatisch", aus: "aus" };
+
+/** Betriebseinstellung „Resturlaub-Hinweise“: schalten nur mit org.edit; Wann und Wer setzt der Server. */
+export function ResturlaubSchalter({ sitz, akt }) {
+  const e = sitz.mandant.einstellungen || {};
+  const modus = resturlaubModus(sitz.mandant);
+  const darfSchalten = darf(sitz, "org.edit");
+  const durch = e.resturlaubHinweiseVon
+    ? (sitz.mandant.personen.find((x) => String(x.id) === String(e.resturlaubHinweiseVon)) || {}) : null;
+  return (
+    <Card style={{ marginBottom: 20 }}>
+      <CardHead right={<Pill tone={modus === "aus" ? "warn" : "ok"}>{NAME[modus]}</Pill>}>Resturlaub-Hinweise</CardHead>
+      <div style={{ padding: 22, fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760 }}>
+        Ab Oktober weist CENTRIC Beschäftigte mit offenem Urlaub auf den Verfall zum Jahresende hin.
+        <div style={{ marginTop: 10, color: modus === "aus" ? C.warn : C.dim }}>{TEXT[modus]}</div>
+        {e.resturlaubHinweiseAm && (
+          <div style={{ marginTop: 10, ...NUM }}>Zuletzt geändert am {fDatum(String(e.resturlaubHinweiseAm).slice(0, 10))}
+            {durch && (durch.vorname || durch.nachname) ? ` von ${`${durch.vorname || ""} ${durch.nachname || ""}`.trim()}` : ""}.</div>)}
+        {darfSchalten && (
+          <div style={{ marginTop: 14, display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {["bestaetigung", "automatisch", "aus"].filter((x) => x !== modus).map((x) => (
+              <Btn key={x} onClick={() => akt.setzeResturlaubModus(x)}>{`Auf „${NAME[x]}“ stellen`}</Btn>))}
+          </div>)}
+      </div>
+    </Card>);
+}
