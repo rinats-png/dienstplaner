@@ -521,3 +521,130 @@ describe("Review W10: M-7 kein Selbst-Code, Benachrichtigung; L-13 kein Abmelden
     expect(gueltig.length).toBe(1);
   });
 });
+
+/* --------------------------------------------------------------------------
+   Entscheidung (4), Option A (Koordination 2026-12-03): Offline-Übergabe eines neuen Kontofaktors
+   (werkzeug/kontofaktor-uebergeben.mjs). BE-2 A1 bleibt unberührt: Der Faktor ist danach AKTIV (neue Generation,
+   neue Codes), aber „übergeben“ — bis zum Gerätewechsel gibt es keine Sitzung, nur den Wechselweg.
+   -------------------------------------------------------------------------- */
+describe("Offline-Übergabe eines Kontofaktors (Entscheidung 4, Option A)", () => {
+  /** @type {any} */ let W;
+  beforeAll(async () => { W = await import("../werkzeug/kontofaktor-uebergeben.mjs"); });
+  const env = () => ({ ...process.env });
+  const lauf = (argv) => W.ausfuehren(argv, env());
+  const buchDatei = async () => {
+    const { zustandsVerzeichnis } = await import("../server/lib/schluesselepoche.mjs");
+    const { KONTOBUCH_DATEI } = await import("../server/lib/kontowiderrufbuch.mjs");
+    const { readFile } = await import("node:fs/promises");
+    return readFile(path.join(zustandsVerzeichnis(), KONTOBUCH_DATEI)).then((b) => b.toString("base64"), () => null);
+  };
+  const ausText = (text, re) => (re.exec(text) || [])[1];
+  /** @type {any} */ let KFM;
+  const fKey = async (accountId) => { KFM = KFM || await import("../server/lib/kontofaktor.mjs"); return `zweifaktor:${KFM.kontoFaktorId(accountId)}`; };
+
+  it("ohne --ja, ohne Adresse, unbekanntes Konto, Konto ohne Faktor: nichts", async () => {
+    const K = await mitErsteinrichtung("ue-nein");
+    expect((await lauf(["--email", K.email])).ok).toBe(false);
+    expect((await lauf(["--ja"])).ok).toBe(false);
+    expect((await lauf(["--email", "niemand-ue@example.org", "--ja"])).text).toMatch(/kein Konto/);
+    const r = await lauf(["--email", K.email, "--ja"]);
+    expect(r.ok).toBe(false);
+    expect(r.text).toMatch(/Ersteinrichtungscode/);
+    const KF = await import("../server/lib/kontofaktor.mjs");
+    expect((await KF.kontoFaktorStand(laden(), K.accountId)).aktiv).toBe(false);
+  });
+
+  it("schreibt einen aktiven Faktor (neue Generation), beendet alle Sitzungen; Anmeldung nur zum Wechsel; danach normal; Buch unverändert", async () => {
+    const K = await mitErsteinrichtung("ue-voll");
+    const F = await faktorEinrichten(K);
+    const keks = await angemeldet(K.email, { zweifaktor: totp(F.geheimnis) });
+    expect((await waehlen(keks, K.raum)).status).toBe(200);
+    const vorEintrag = await laden().get(await fKey(K.accountId), { type: "json" });
+    const buchVor = await buchDatei();
+    expect(buchVor).not.toBe(null);
+
+    const r = await lauf(["--email", K.email, "--ja"]);
+    expect(r.ok, r.text).toBe(true);
+    const geheimnis = ausText(r.text, /^ {2}([A-Z2-7]{16,})$/m);
+    expect(geheimnis).toBeTruthy();
+    expect(r.text).toMatch(/otpauth:\/\/totp\//);
+    const codes = r.text.match(/^ {2}[A-Z0-9]{4}(?:-[A-Z0-9]{4}){3}$/mg) || [];
+    expect(codes.length).toBe(10);
+    expect(r.text).toMatch(/nur hier|nur jetzt/i);
+    expect(r.text).toMatch(/persönlich/);
+    expect(r.text).not.toContain(K.email);
+
+    const nach = await laden().get(await fKey(K.accountId), { type: "json" });
+    expect(nach.stand).toBe("aktiv");
+    expect(typeof nach.uebergeben).toBe("string");
+    expect(nach.generation).toBeTruthy();
+    expect(nach.generation).not.toBe(vorEintrag.generation);
+    expect(nach.ruecksprungSperre).toBeUndefined();
+    expect(await buchDatei(), "Konto-Widerrufbuch unverändert").toBe(buchVor);
+
+    /* Sitzungen beendet; das alte Gerät gilt nicht mehr. */
+    expect((await waehlen(keks, K.raum)).status).toBe(401);
+    weiter();
+    expect((await anfrage({ rumpf: { email: K.email, passwort: GUT, zweifaktor: totp(F.geheimnis) } })).status).toBe(401);
+    /* Mit dem übergebenen Faktor: keine Sitzung, nur der Wechselweg. */
+    weiter();
+    const an = await anfrage({ rumpf: { email: K.email, passwort: GUT, zweifaktor: totp(geheimnis) } });
+    expect(an.status, an.text).toBe(403);
+    expect(an.daten.zweifaktor).toBe("wechseln");
+    expect(keksWert(an.antwort.headers.get("set-cookie")) || "").toBe("");
+    weiter();
+    const wc = await anfrage({ rumpf: { email: K.email, passwort: GUT, zweifaktor: codes[0].trim() } });
+    expect(wc.status).toBe(403);
+    expect(wc.daten.zweifaktor).toBe("wechseln");
+    weiter();
+    const wh = await anfrage({ rumpf: { email: K.email, passwort: GUT, zweifaktorAktion: "wiederherstellung-neu",
+      zweifaktor: totp(geheimnis) } });
+    expect(wh.status).toBe(403);
+    weiter();
+    const b = await anfrage({ rumpf: { email: K.email, passwort: GUT, zweifaktorAktion: "wechsel-beginnen", zweifaktor: totp(geheimnis) } });
+    expect(b.status, b.text).toBe(200);
+    weiter();
+    const ok = await anfrage({ rumpf: { email: K.email, passwort: GUT, zweifaktorAktion: "wechsel-bestaetigen",
+      zweifaktor: totp(b.daten.geheimnis) } });
+    expect(ok.status, ok.text).toBe(200);
+    const fertig = await laden().get(await fKey(K.accountId), { type: "json" });
+    expect(fertig.uebergeben).toBeUndefined();
+    /* Danach normal: Anmeldung mit dem neuen Gerät, Betrieb öffnet; der übergebene Seed gilt nicht mehr. */
+    weiter();
+    expect((await anfrage({ rumpf: { email: K.email, passwort: GUT, zweifaktor: totp(geheimnis) } })).status).toBe(401);
+    weiter();
+    const k2 = await angemeldet(K.email, { zweifaktor: totp(b.daten.geheimnis) });
+    expect((await waehlen(k2, K.raum)).status).toBe(200);
+    expect(await buchDatei(), "Konto-Widerrufbuch nach dem Wechsel nur durch den Wechsel berührt").not.toBe(null);
+  });
+
+  it("auch über den gesperrten Platzhalter nach einem Rücksprung (Pflicht im Buch bleibt)", async () => {
+    const K = await mitErsteinrichtung("ue-platz");
+    await faktorEinrichten(K);
+    const { sperrFaktor } = await import("../server/lib/kontowiderrufbuch.mjs");
+    await laden().setJSON(await fKey(K.accountId), sperrFaktor(new Date().toISOString()));
+    const r = await lauf(["--email", K.email, "--ja"]);
+    expect(r.ok, r.text).toBe(true);
+    const e = await laden().get(await fKey(K.accountId), { type: "json" });
+    expect([e.stand, !!e.uebergeben, e.ruecksprungSperre]).toEqual(["aktiv", true, undefined]);
+  });
+
+  it("eine Protokollzeile ohne Geheimnis und ohne Adresse; das Werkzeug schreibt keine Datei", async () => {
+    const K = await mitErsteinrichtung("ue-spur");
+    await faktorEinrichten(K);
+    const r = await lauf(["--email", K.email, "--ja"]);
+    expect(r.ok).toBe(true);
+    /* Die Zeile liegt unter der Art „anmelden-konto“ wie die übrigen Konto-Faktor-Zeilen. */
+    const spur = getStore({ name: "centric-spur" });
+    const { blobs } = await spur.list({ prefix: `${new Date().toISOString().slice(0, 10)}/anmelden-konto/` });
+    const zeilen = JSON.stringify(await Promise.all(blobs.map((b) => spur.get(b.key, { type: "json" }))));
+    expect(zeilen).toMatch(/Konto-Faktor · offline übergeben/);
+    const geheimnis = ausText(r.text, /^ {2}([A-Z2-7]{16,})$/m);
+    expect(zeilen).not.toContain(geheimnis);
+    expect(zeilen).not.toContain(K.email);
+    const { readFileSync } = await import("node:fs");
+    const q = readFileSync(new URL("../werkzeug/kontofaktor-uebergeben.mjs", import.meta.url), "utf8");
+    expect(q).not.toMatch(/writeFile|appendFile|createWriteStream|console\.log/);
+    expect(q).toContain("ablageBelegen");
+  });
+});

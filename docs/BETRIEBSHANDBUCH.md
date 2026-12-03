@@ -284,6 +284,45 @@ Alle Variablen stehen in `.env.example` (die optionalen auskommentiert, Prüf-Va
 Der Verlust eines Codes ist kein Notfall: zurückziehen, neu anlegen. Der Verlust des Pfeffers ist einer:
 ohne ihn ist keine Sicherung mehr gegenprüfbar und kein Code mehr gültig.
 
+### 5.1 Konto-Faktor: Gerät und Wiederherstellungscodes verloren (Entscheidung 4, Option A)
+
+Wann: Ein **Konto** (Anmeldung mit Adresse und Passwort) hat den zweiten Faktor eingerichtet, die Person hat aber das
+Gerät **und** alle Wiederherstellungscodes verloren. Gilt auch, wenn der Faktor nach einer Wiederherstellung fehlt und
+die Anmeldung „ruecksprung“ meldet (gesperrter Platzhalter, BE-2 A1). Zugangscodes haben den Verlustweg in der
+Anwendung (WR-3); für ein Konto ohne eingerichteten Faktor gilt der Ersteinrichtungscode (Leitung bzw.
+`werkzeug/ersteinrichtungscode-neu.mjs`).
+
+Das Werkzeug setzt **nicht** auf „kein Faktor“ zurück: Ein einmal aktiver Kontofaktor bleibt Pflicht
+(Konto-Widerrufbuch, unverändert). Es schreibt einen **neuen aktiven Faktor**, markiert „übergeben“: Mit ihm gibt es
+keine Sitzung, nur den Gerätewechsel. Erst der Wechsel erzeugt ein Geheimnis, das nur die Person kennt.
+
+1. **Identität prüfen** — persönlich mit amtlichem Lichtbildausweis oder per Rückruf über die beim Betrieb
+   hinterlegte Telefonnummer, nie allein per Mail. Bei einer Person mit Leitungsrolle zusätzlich Rücksprache mit einer
+   zweiten Leitung oder dem Vertragspartner des Betriebs. Bei Zweifel: abbrechen. Vorgang mit Datum, Prüfweg und
+   Prüfendem außerhalb der Anwendung festhalten (keine Codes).
+2. **Server stoppen** und das Werkzeug aufrufen (nur mit Serverzugang; ohne `--ja` geschieht nichts):
+
+       docker compose -f deploy/compose.yml stop centric-dp-web
+       CENTRIC_DATEN=/pfad/zu/data CENTRIC_ZUSTAND=/pfad/zu/zustand CENTRIC_PFEFFER=... \
+         node werkzeug/kontofaktor-uebergeben.mjs --email adresse@example.org --ja
+       docker compose -f deploy/compose.yml start centric-dp-web
+
+   Wirkung: alle Sitzungen des Kontos enden, die Epoche steigt, der alte Faktor samt Codes gilt nicht mehr. Geheimnis
+   und zehn Wiederherstellungscodes stehen **einmal** auf dem Terminal, nicht in einer Datei und nicht im Protokoll.
+   Im Protokoll steht eine Zeile `Konto-Faktor · offline übergeben (Werkzeug)` (Art `anmelden-konto`) ohne Geheimnis
+   und ohne Adresse.
+3. **Persönlich übergeben:** Geheimnis (bzw. die `otpauth`-Adresse als QR-Code auf einem Gerät des Betreibers, nicht
+   gespeichert) direkt in die App der Person eintragen lassen. Nichts mailen, nichts fotografieren, das Terminal danach
+   leeren. Die Codes von hier verlieren mit dem Wechsel ihre Gültigkeit.
+4. **Gerätewechsel erzwingen:** Die Person meldet sich an; der Server antwortet `zweifaktor: "wechseln"`, die
+   Anmeldeseite öffnet „Gerät für den zweiten Faktor wechseln“. Mit dem nächsten Code aus der App beginnen, in der App
+   einen neuen Eintrag anlegen, mit dessen erstem Code bestätigen. Danach gelten nur das neue Geheimnis und die neuen
+   Wiederherstellungscodes; die Person meldet sich normal an.
+5. Hat die Person den Wechsel nicht innerhalb eines Tages abgeschlossen, nachfragen. Bis dahin gibt es keine Sitzung.
+
+Restrisiko nach einer Wiederherstellung: siehe [RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md) §3 (Gerätewechsel seit der
+Sicherung werden zurückgenommen; eine Übergabe seit der Sicherung ebenso — dann wiederholen).
+
 ## 6. Import von Personal- und Schichtdaten aus Dateien (Funktion bleibt aus)
 
 Stand 2026-11-12. Maßgeblich sind der Parser-Vertrag [acc45/IMPORT-VERTRAG.md](acc45/IMPORT-VERTRAG.md), die Testmatrix
