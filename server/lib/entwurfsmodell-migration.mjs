@@ -13,7 +13,11 @@
         `migrationVermerken` (Version 1 bzw. der Freigabestand, art `migration`, keine Mitteilung); 3.3 setzt dazu
         planFreigabePflicht. Vermerk in einstellungen.entwurfsmodell.migration, Verlaufseintrag „migriert“; Spur und
         Protokoll `entwurfsmodell-migriert` nur mit Zahlen.
-   c) Rückweg: folgt (eigener Serverweg).
+   POST /api/entwurfsmodell-migration-rueckweg { bestaetigt: true }
+     c) eigener Serverweg (nicht über das Einrasten in rechte.mjs): binnen MIGRATION_RUECKWEG_TAGE nach der Migration, nur
+        solange keine Version nach der Migration entstand (Version 2 o. ä., neue Veröffentlichung) und nichts entgegensteht
+        (Entwurf auf einer migrierten Version, Pflicht oder angelegte Freigabe geändert). Entfernt genau, was die
+        Migration angelegt hat, setzt die Pflicht auf den Vorwert und hängt „migration-zurueckgenommen“ an.
 
    Horizont (3.3) und Fenster: Die Schichtfolge ist ohne Ende sichtbar. Der Trockenlauf prüft deshalb ein Fenster von
    ENTWURF_MONATE_HOECHSTENS Monaten ab dem laufenden Monat und erweitert den Horizont selbst bis zum letzten Monat im
@@ -36,6 +40,7 @@ import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand
 import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 
+export const MIGRATION_RUECKWEG_TAGE = 14;
 const STATUS = Object.freeze({ "keine-berechtigung": 403, "zweiter-faktor-noetig": 403, "entwurfsmodell-aus": 409, "betrieb-unbekannt": 404,
   "anfrage-ungueltig": 400, "nicht-aktiv": 409, "schon-migriert": 409, "horizont-grenze": 409, "trockenlauf-geaendert": 409,
   "nicht-migriert": 409, "rueckweg-zu": 409, "aenderung-entgegen": 409, "konflikt": 409, "bestand-grenze": 422, "schreiben-unklar": 500 });
@@ -182,5 +187,74 @@ export async function migrationAktion({ store, sitzung, rumpf, jetzt }, an = ENT
       entwurfsmodell: { ...e, migration, verlauf: [...(Array.isArray(e.verlauf) ? e.verlauf : []), { aktion: "migriert", am, von, monate: yms.length }] } };
     return { mandant: { ...neu, einstellungen }, ausgang: "entwurfsmodell-migriert", spur: `Entwurfsmodell migriert · ${zahl}`,
       daten: { migriert: true, art: plan.art, monate: yms } };
+  });
+}
+
+/**
+ * Grund, warum der Rückweg zu ist, oder null (rein). `rueckweg-zu`: Frist oder eine Version nach der Migration;
+ * `aenderung-entgegen`: Entwurf auf einer migrierten Version, Pflicht oder angelegte Freigabe geändert.
+ * @param {any} m @param {any} mig einstellungen.entwurfsmodell.migration @param {Date} jetzt
+ */
+export function rueckwegFehler(m, mig, jetzt) {
+  const seit = Date.parse(typeof mig.am === "string" ? mig.am : "");
+  if (!Number.isFinite(seit) || jetzt.getTime() - seit > MIGRATION_RUECKWEG_TAGE * 86400000) return "rueckweg-zu";
+  /* Keine neue Veröffentlichung: dieselben Monate mit denselben Versionen wie nach der Migration, die angelegten
+     Versionen noch genau die der Migration (ein Verlaufseintrag). */
+  const v = istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {};
+  const soll = istObjekt(mig.versionen) ? mig.versionen : {};
+  if (Object.keys(v).length !== Object.keys(soll).length) return "rueckweg-zu";
+  for (const [ym, x] of Object.entries(v)) if (!hat(soll, ym) || !istObjekt(x) || x.version !== soll[ym]) return "rueckweg-zu";
+  for (const ym of Array.isArray(mig.angelegt) ? mig.angelegt : [])
+    if (!istObjekt(v[ym]) || v[ym].art !== "migration" || !Array.isArray(v[ym].verlauf) || v[ym].verlauf.length !== 1) return "rueckweg-zu";
+  /* Entgegenstehende Änderungen. */
+  const angelegt = new Set(Array.isArray(mig.angelegt) ? mig.angelegt : []);
+  if (istObjekt(m.entwuerfe) && Object.keys(m.entwuerfe).some((ym) => angelegt.has(ym))) return "aenderung-entgegen";
+  if (istObjekt(m.entwurfAbweichungen) && Object.keys(m.entwurfAbweichungen).some((k) => angelegt.has(String(k).split("|")[1]?.slice(0, 7))))
+    return "aenderung-entgegen";
+  const f = istObjekt(m.freigaben) ? m.freigaben : {};
+  for (const ym of Array.isArray(mig.freigabenAngelegt) ? mig.freigabenAngelegt : [])
+    if (!istObjekt(f[ym]) || f[ym].stand !== 1 || f[ym].zeit !== mig.am || f[ym].durch !== null) return "aenderung-entgegen";
+  const pflicht = istObjekt(m.einstellungen) ? m.einstellungen.planFreigabePflicht : undefined;
+  if (mig.art === "ohne-planfreigabe" && pflicht !== true) return "aenderung-entgegen";
+  return null;
+}
+
+/**
+ * POST /api/entwurfsmodell-migration-rueckweg { bestaetigt: true }.
+ * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} a @param {any} [an] Schalter — nur für Prüfungen
+ */
+export async function migrationRueckwegAktion({ store, sitzung, rumpf, jetzt }, an = ENTWURFSMODELL_AN) {
+  const durch = "Entwurfsmodell Migration Rückweg";
+  const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `${durch} · ${e.daten.code}` });
+  if (an !== true) return ab(nein("entwurfsmodell-aus"));
+  const sf = sitzungFehler(sitzung);
+  if (sf) return ab(nein(sf));
+  if (!istObjekt(rumpf) || rumpf.bestaetigt !== true || !nurFelder(rumpf, ["bestaetigt"])) return ab(nein("anfrage-ungueltig"));
+  const heute = betriebstag(jetzt);
+  const am = jetzt.toISOString();
+  const von = String(sitzung.person);
+  return mitBetrieb({ store, sitzung, heute, ab, durch }, (m) => {
+    const ein = istObjekt(m.einstellungen) ? m.einstellungen : {};
+    const e = istObjekt(ein.entwurfsmodell) ? ein.entwurfsmodell : {};
+    const mig = istObjekt(e.migration) && !istObjekt(e.migration.zurueckgenommen) ? e.migration : null;
+    if (!mig) return { absage: nein("nicht-migriert") };
+    const grund = rueckwegFehler(m, mig, jetzt);
+    if (grund) return { absage: nein(grund) };
+    const veroeffentlichung = { ...(istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {}) };
+    for (const ym of mig.angelegt) delete veroeffentlichung[ym];
+    const freigaben = { ...(istObjekt(m.freigaben) ? m.freigaben : {}) };
+    for (const ym of mig.freigabenAngelegt) delete freigaben[ym];
+    const einstellungen = { ...ein };
+    if (mig.art === "ohne-planfreigabe") {
+      if (mig.pflichtVorher === null) delete einstellungen.planFreigabePflicht;
+      else einstellungen.planFreigabePflicht = mig.pflichtVorher;
+    }
+    einstellungen.entwurfsmodell = { ...e, migration: { ...mig, zurueckgenommen: { am, von } },
+      verlauf: [...(Array.isArray(e.verlauf) ? e.verlauf : []), { aktion: "migration-zurueckgenommen", am, von }] };
+    const neu = { ...m, freigaben, einstellungen };
+    if (Object.keys(veroeffentlichung).length) neu.veroeffentlichung = veroeffentlichung;
+    else delete neu.veroeffentlichung;
+    return { mandant: neu, ausgang: "entwurfsmodell-migration-zurueckgenommen",
+      spur: `Entwurfsmodell Migration zurückgenommen · Monate ${mig.angelegt.length}`, daten: { zurueckgenommen: true } };
   });
 }

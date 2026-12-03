@@ -7,14 +7,14 @@
    sichtbare Pläne werden nie unsichtbar; Rückweg 14 Kalendertage nur ohne neue Veröffentlichung oder entgegenstehende
    Änderungen.
 
-   Pflicht-Mutation (SCHNITT): „Migration ohne Bestätigung“ — ein Test hier.
+   Pflicht-Mutationen (SCHNITT): „Migration ohne Bestätigung“ und „Rückweg nach Version 2“ — je ein Test hier.
    Rechte und Mandantentrennung über den echten Handler: entwuerfe-p18-11m-migration-handler.test.js. Alles synthetisch.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { migrationAktion, migrationsplan } from "../server/lib/entwurfsmodell-migration.mjs";
+import { migrationAktion, migrationRueckwegAktion, migrationsplan, MIGRATION_RUECKWEG_TAGE } from "../server/lib/entwurfsmodell-migration.mjs";
 import { aufgeloesterMonat } from "../server/lib/entwurfsmodell.mjs";
 import { istEntwurfstag } from "../server/lib/planfreigabe.mjs";
 
@@ -41,6 +41,7 @@ async function raum(m) {
 const lesen = async (r) => (await B.bestandLesenStreng(laden(), r)).bestand.mandanten[0];
 const stand = async (r) => (await B.bestandLesenStreng(laden(), r)).stand;
 const migrieren = (r, rumpf = {}, sitz, jetzt = JETZT) => migrationAktion({ store: laden(), sitzung: sitz || S(r), rumpf, jetzt }, true);
+const zurueck = (r, rumpf = { bestaetigt: true }, sitz, jetzt = JETZT) => migrationRueckwegAktion({ store: laden(), sitzung: sitz || S(r), rumpf, jetzt }, true);
 /* Trockenlauf, dann Bestätigung mit den gesehenen Monaten. */
 async function bestaetigen(r, extra = {}, sitz, jetzt = JETZT) {
   const t = await migrieren(r, extra, sitz, jetzt);
@@ -120,6 +121,7 @@ describe("a) Trockenlauf: lesend, Horizont nach ENTWURF-E-3", () => {
       const e = await migrieren(r, rumpf, S(r, "leitung", "l1", { mandantId: "m-fremd" }));
       expect([e.status, e.daten.code, e.daten.monate]).toEqual([404, "betrieb-unbekannt", undefined]);
     }
+    expect((await zurueck(r, undefined, S(r, "leitung", "l1", { mandantId: "m-fremd" }))).daten.code).toBe("betrieb-unbekannt");
     expect(await stand(r)).toBe(vorher);
   });
   it("ohne Aktivierung lesbar, aber gesperrt (nicht-aktiv)", async () => {
@@ -223,12 +225,92 @@ describe("b) Bestätigung", () => {
   });
 });
 
+describe("c) Rückweg", () => {
+  it("binnen 14 Kalendertagen: Versionen, angelegte Freigaben und Pflicht wie vorher; Verlauf hängt an", async () => {
+    const r = await raum(betrieb());
+    const vor = await lesen(r);
+    expect((await bestaetigen(r)).status).toBe(200);
+    const e = await zurueck(r, undefined, undefined, new Date(JETZT.getTime() + MIGRATION_RUECKWEG_TAGE * 86400000));
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    expect(e.ausgang).toBe("entwurfsmodell-migration-zurueckgenommen");
+    const m = await lesen(r);
+    expect(m.veroeffentlichung ?? {}).toEqual({});
+    expect(m.freigaben).toEqual(vor.freigaben);
+    expect(Object.prototype.hasOwnProperty.call(m.einstellungen, "planFreigabePflicht")).toBe(false);
+    expect(m.abweichungen).toEqual(vor.abweichungen);
+    expect(m.einstellungen.entwurfsmodell.verlauf.map((x) => x.aktion)).toEqual(["aktiviert", "migriert", "migration-zurueckgenommen"]);
+    expect(m.einstellungen.entwurfsmodell.aktiv).toBe(true);
+    /* Ein zweiter Rückweg findet nichts mehr; eine neue Migration ist wieder möglich. */
+    expect((await zurueck(r)).daten.code).toBe("nicht-migriert");
+    expect((await bestaetigen(r)).status).toBe(200);
+  });
+  it("nach 14 Kalendertagen zu", async () => {
+    const r = await raum(betrieb());
+    await bestaetigen(r);
+    const spaeter = new Date(JETZT.getTime() + (MIGRATION_RUECKWEG_TAGE + 1) * 86400000);
+    expect((await zurueck(r, undefined, undefined, spaeter)).daten.code).toBe("rueckweg-zu");
+  });
+  it("Pflicht-Mutation „Rückweg nach Version 2“: eine neue Version sperrt den Rückweg, nichts wird zurückgebaut", async () => {
+    const r = await raum(betrieb());
+    await bestaetigen(r);
+    /* Version 2 wie nach einer Sofortänderung (synthetisch eingetragen). */
+    const mit = await B.bestandLesenStreng(laden(), r);
+    const m = mit.bestand.mandanten[0];
+    const v1 = m.veroeffentlichung["2099-06"];
+    const v2 = { ...v1, version: 2, art: "sofortaenderung", verlauf: [...v1.verlauf, { ...v1.verlauf[0], version: 2, art: "sofortaenderung", geaendert: 1 }] };
+    const neu = { ...mit.bestand, mandanten: [{ ...m, veroeffentlichung: { ...m.veroeffentlichung, "2099-06": v2 }, freigaben: { ...m.freigaben, "2099-06": { ...m.freigaben["2099-06"], stand: 2 } } }] };
+    expect((await B.bestandSchreiben(laden(), r, neu, { erwarteterStand: mit.stand, durch: "Pruefung" })).ok).toBe(true);
+    const vorher = await stand(r);
+    const e = await zurueck(r);
+    expect([e.status, e.daten.code]).toEqual([409, "rueckweg-zu"]);
+    expect(await stand(r)).toBe(vorher);
+    expect(Object.keys((await lesen(r)).veroeffentlichung)).toHaveLength(4);
+  });
+  it("entgegenstehende Änderungen sperren: Entwurf auf der migrierten Version, Pflicht geändert, neue Veröffentlichung", async () => {
+    const faelle = {
+      entwurf: (m) => ({ ...m, entwuerfe: { "2099-06": { status: "offen", basisVersion: 1, entwurf: `sha256:${"c".repeat(64)}`, geaendertAm: "2099-05-10T11:00:00.000Z" } } }),
+      pflicht: (m) => ({ ...m, einstellungen: { ...m.einstellungen, planFreigabePflicht: false } }),
+      veroeffentlicht: (m) => ({ ...m, veroeffentlichung: { ...m.veroeffentlichung, "2099-09": { ...m.veroeffentlichung["2099-08"], art: "veroeffentlichung",
+        verlauf: [{ ...m.veroeffentlichung["2099-08"].verlauf[0], art: "veroeffentlichung" }] } } }),
+    };
+    for (const [name, aendern] of Object.entries(faelle)) {
+      const r = await raum(betrieb());
+      await bestaetigen(r);
+      const mit = await B.bestandLesenStreng(laden(), r);
+      const neu = { ...mit.bestand, mandanten: [aendern(mit.bestand.mandanten[0])] };
+      expect((await B.bestandSchreiben(laden(), r, neu, { erwarteterStand: mit.stand, durch: "Pruefung" })).ok, name).toBe(true);
+      const vorher = await stand(r);
+      const e = await zurueck(r);
+      expect(e.status, name).toBe(409);
+      expect(["aenderung-entgegen", "rueckweg-zu"], name).toContain(e.daten.code);
+      expect(await stand(r), name).toBe(vorher);
+    }
+  });
+  it("mit Planfreigabe (3.2): Freigaben bleiben, nur die Versionen der Migration gehen", async () => {
+    const freigaben = { "2099-04": { stand: 3, zeit: "x", durch: "Vl1 Nl1" } };
+    const r = await raum(betrieb({ freigaben, einstellungen: { entwurfsmodell: AKTIV, planFreigabePflicht: true } }));
+    await bestaetigen(r);
+    expect((await zurueck(r)).status).toBe(200);
+    const m = await lesen(r);
+    expect(m.freigaben).toEqual(freigaben);
+    expect(m.einstellungen.planFreigabePflicht).toBe(true);
+    expect(m.veroeffentlichung ?? {}).toEqual({});
+  });
+  it("nur mit bestaetigt: true; ohne Migration nicht-migriert", async () => {
+    const r = await raum(betrieb());
+    expect((await zurueck(r)).daten.code).toBe("nicht-migriert");
+    await bestaetigen(r);
+    for (const rumpf of [{}, { bestaetigt: "ja" }, { bestaetigt: true, extra: 1 }]) expect((await zurueck(r, rumpf)).daten.code).toBe("anfrage-ungueltig");
+  });
+});
+
 describe("dunkel: ohne Schalter antwortet keine Aktion, ohne zu lesen", () => {
-  it("entwurfsmodell-aus für Trockenlauf und Bestätigung", async () => {
+  it("entwurfsmodell-aus für Trockenlauf, Bestätigung und Rückweg", async () => {
     const falle = new Proxy({}, { get: () => () => { throw new Error("gelesen"); } });
     for (const an of [false, undefined]) {
       expect((await migrationAktion({ store: falle, sitzung: S("x"), rumpf: {}, jetzt: JETZT }, an)).daten.code).toBe("entwurfsmodell-aus");
       expect((await migrationAktion({ store: falle, sitzung: S("x"), rumpf: { bestaetigt: true, monate: [] }, jetzt: JETZT }, an)).daten.code).toBe("entwurfsmodell-aus");
+      expect((await migrationRueckwegAktion({ store: falle, sitzung: S("x"), rumpf: { bestaetigt: true }, jetzt: JETZT }, an)).daten.code).toBe("entwurfsmodell-aus");
     }
   });
 });

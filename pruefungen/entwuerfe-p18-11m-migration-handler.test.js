@@ -3,10 +3,11 @@
    entwuerfe-p18-13-m2b-kalenderfeed.test.js; kein Lade-Haken in e2e/, keine E2E mit Schalter).
 
    POST /api/entwurfsmodell-migration          ohne bestaetigt: Trockenlauf (lesend); mit bestaetigt: true die Migration
+   POST /api/entwurfsmodell-migration-rueckweg  Rückweg (eigener Serverweg)
 
    Rechte und Mandantentrennung gelten serverseitig: nur die Leitung (org.edit und plan.publish) mit aktiver Person und
    zweitem Faktor; Planung, Schichtverantwortung, Beschäftigte, Betriebsrat und Betreiber nie; ein fremder Betrieb nie.
-   Die Bestätigung nur mit frischer Sitzung. Alles synthetisch.
+   Bestätigung und Rückweg nur mit frischer Sitzung. Alles synthetisch.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -66,7 +67,7 @@ afterAll(async () => {
   if (wurzel) await rm(wurzel, { recursive: true, force: true });
 });
 
-describe("Leitung mit zweitem Faktor: Trockenlauf und Bestätigung", () => {
+describe("Leitung mit zweitem Faktor: Trockenlauf, Bestätigung, Rückweg", () => {
   it("der ganze Ablauf über den Handler", async () => {
     const r = await raum("p18-11m-h-ablauf", [betrieb()]);
     const t = await token(r, "leitung", "l1");
@@ -77,6 +78,9 @@ describe("Leitung mit zweitem Faktor: Trockenlauf und Bestätigung", () => {
     expect(b.status, JSON.stringify(b.json)).toBe(200);
     const m = (await B.bestandLesenStreng(laden(), r)).bestand.mandanten[0];
     expect(Object.keys(m.veroeffentlichung).sort()).toEqual(MONATE);
+    const z = await anfrage("/api/entwurfsmodell-migration-rueckweg", { token: t, rumpf: { bestaetigt: true } });
+    expect(z.status, JSON.stringify(z.json)).toBe(200);
+    expect((await B.bestandLesenStreng(laden(), r)).bestand.mandanten[0].veroeffentlichung ?? {}).toEqual({});
   });
 });
 
@@ -93,7 +97,8 @@ describe("Rechte und Mandantentrennung serverseitig", () => {
       "leitung ohne zweiten Faktor": [await token(r, "leitung", "l1", { zweifaktor: false }), 403],
     };
     for (const [name, [tok, status]] of Object.entries(faelle)) {
-      for (const [weg, rumpf] of [["/api/entwurfsmodell-migration", {}], ["/api/entwurfsmodell-migration", { bestaetigt: true, monate: MONATE }]]) {
+      for (const [weg, rumpf] of [["/api/entwurfsmodell-migration", {}], ["/api/entwurfsmodell-migration", { bestaetigt: true, monate: MONATE }],
+        ["/api/entwurfsmodell-migration-rueckweg", { bestaetigt: true }]]) {
         const a = await anfrage(weg, { token: tok, rumpf });
         expect(a.status, `${name} ${weg} ${JSON.stringify(a.json)}`).toBe(status);
         expect(a.json && a.json.monate, `${name} ${weg}: kein Trockenlauf`).toBeUndefined();
@@ -104,7 +109,8 @@ describe("Rechte und Mandantentrennung serverseitig", () => {
   });
 
   it("ohne Sitzung 401", async () => {
-    expect((await anfrage("/api/entwurfsmodell-migration", { rumpf: { bestaetigt: true } })).status).toBe(401);
+    for (const weg of ["/api/entwurfsmodell-migration", "/api/entwurfsmodell-migration-rueckweg"])
+      expect((await anfrage(weg, { rumpf: { bestaetigt: true } })).status, weg).toBe(401);
   });
 
   it("fremder Mandant: eine Sitzung mit fremder Betriebskennung erreicht den Betrieb nicht; ein anderer Raum bleibt unberührt", async () => {
@@ -114,7 +120,8 @@ describe("Rechte und Mandantentrennung serverseitig", () => {
     const fremd = await token(a, "leitung", "l1", { mandantId: "m-fremd" });
     /* Die Sitzungsprüfung weist die fremde Betriebskennung schon ab (401), vor der Aktion; deren eigene Absage
        (betrieb-unbekannt, eigenerBetrieb) prüft entwuerfe-p18-11m-migration.test.js. */
-    for (const [weg, rumpf] of [["/api/entwurfsmodell-migration", {}], ["/api/entwurfsmodell-migration", { bestaetigt: true, monate: MONATE }]]) {
+    for (const [weg, rumpf] of [["/api/entwurfsmodell-migration", {}], ["/api/entwurfsmodell-migration", { bestaetigt: true, monate: MONATE }],
+      ["/api/entwurfsmodell-migration-rueckweg", { bestaetigt: true }]]) {
       const x = await anfrage(weg, { token: fremd, rumpf });
       expect(x.status, `${weg} ${JSON.stringify(x.json)}`).toBe(401);
       expect(x.json && x.json.monate).toBeUndefined();
@@ -126,13 +133,15 @@ describe("Rechte und Mandantentrennung serverseitig", () => {
     expect((await B.bestandLesenStreng(laden(), a)).bestand.mandanten[0].veroeffentlichung).toBeUndefined();
   });
 
-  it("Bestätigung nur mit frischer Sitzung; der Trockenlauf auch mit älterer", async () => {
+  it("Bestätigung und Rückweg nur mit frischer Sitzung; der Trockenlauf auch mit älterer", async () => {
     const r = await raum("p18-11m-h-frisch", [betrieb()]);
     const alt = (await sitzungAnlegen({ bestand: r, name: "V Nl1", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", zweifaktor: true },
       3600 * 1000, { jetzt: () => Date.now() - 30 * 60 * 1000 })).token;
     expect((await anfrage("/api/entwurfsmodell-migration", { token: alt })).status).toBe(200);
     const b = await anfrage("/api/entwurfsmodell-migration", { token: alt, rumpf: { bestaetigt: true, monate: MONATE } });
     expect([b.status, b.json.neuAnmelden]).toEqual([403, true]);
+    const z = await anfrage("/api/entwurfsmodell-migration-rueckweg", { token: alt, rumpf: { bestaetigt: true } });
+    expect([z.status, z.json.neuAnmelden]).toEqual([403, true]);
     expect((await B.bestandLesenStreng(laden(), r)).bestand.mandanten[0].veroeffentlichung).toBeUndefined();
   });
 });

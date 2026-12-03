@@ -627,7 +627,7 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   Setzt voraus: mindestens eine Leitungs- oder Planungsperson mit persönlichem Zugang (B-3).
 - **c) Rückweg (0,5–1 PT):** 14 Kalendertage, nur ohne Version > 1 und ohne entgegenstehende Änderungen; eigener Serverweg.
 - **Pflicht-Mutationen:** Migration ohne Bestätigung; Rückweg nach Version 2.
-- **Stand 2026-12-03 (W33, Zweig `w33/p18-11`):** a) und b) gebaut, dunkel; c) folgt. `server/lib/entwurfsmodell-migration.mjs`,
+- **Stand 2026-12-03 (W33, Zweig `w33/p18-11`):** a) bis c) gebaut, dunkel. `server/lib/entwurfsmodell-migration.mjs`,
   Routen in `daten.mjs` nur mit `ENTWURFSMODELL_AN === true`; Rechtematrix, Routeninventar und Routensonde nachgeführt.
   - a) `POST /api/entwurfsmodell-migration` ohne `bestaetigt`: Trockenlauf, lesend, auch vor der Aktivierung (Sperre
     `nicht-aktiv`). Art 3.2 (`planfreigabe`: die freigegebenen Monate, kein Erweitern) oder 3.3 (`ohne-planfreigabe`);
@@ -643,13 +643,21 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     Aktivierung) mit angelegten Versionen und Freigaben, Pflicht-Vorwert und Versionsstand; Verlaufseintrag `migriert`;
     Protokoll `entwurfsmodell-migriert` (Art, Zahl Monate). B-3: die handelnde Leitung muss eine aktive, nicht
     anonymisierte Person sein; eine Inventur personenloser Zugänge (B3-1) gibt es noch nicht.
+  - c) `POST /api/entwurfsmodell-migration-rueckweg { bestaetigt: true }`, eigener Weg, frische Sitzung: 14 Kalendertage;
+    `rueckweg-zu` bei jeder Version nach der Migration (Version 2, neue Veröffentlichung, auch in einem neuen Monat);
+    `aenderung-entgegen` bei Entwurf auf einer migrierten Version, geänderter Pflicht oder angelegter Freigabe. Entfernt
+    genau, was die Migration angelegt hat, Pflicht auf den Vorwert; die Aktivierung bleibt. Im Betrieb mit Planfreigabe
+    trägt die migrierte Version den Freigabestand (z. B. 3); „Version > 1“ heißt deshalb hier „eine Version nach der
+    migrierten“.
   - Tests `pruefungen/entwuerfe-p18-11m-migration.test.js` (fachlich, an der Aktion) und
     `pruefungen/entwuerfe-p18-11m-migration-handler.test.js` (echter Handler, Konstante per `vi.mock` nur in dieser Datei:
     Leitung, Planung, Schichtverantwortung, Beschäftigte, Betriebsrat, Betreiber, ohne zweiten Faktor, fremder Mandant,
     Frische). Kein Lade-Haken in `e2e/`, keine E2E mit Schalter. Keine Oberfläche: Für Migration und Aktivierung gibt es
     unter `design/` keine Referenz.
-  - **Pflicht-Mutation (nicht committet, zurückgesetzt):** „Migration ohne Bestätigung“ (der Trockenlauf schreibt, sobald
-    `monate` mitkommen) macht 1 von 15 Tests rot.
+  - **Pflicht-Mutationen (nicht committet, zurückgesetzt):** „Migration ohne Bestätigung“ (der Trockenlauf schreibt, sobald
+    `monate` mitkommen) macht 1 von 21 Tests rot. „Rückweg nach Version 2“ (Prüfung auf eine Version nach der Migration
+    entfernt) macht 2 von 21 Tests rot: Bei Version 2 sperrt nur noch die geänderte Freigabe mit dem falschen Grund, und
+    eine neue Veröffentlichung in einem weiteren Monat würde zurückgebaut.
 - **Review W10 I-m, Baustein gebaut:** `entwurfsmodell.mjs migrationVermerken(m, ym, { am, von, rolle })` ist der
   Baustein für b).
   - Hat der Monat schon eine Veröffentlichung, bleibt sie unverändert. Sonst entsteht Version 1 `migration` mit
