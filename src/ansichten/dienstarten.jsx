@@ -88,6 +88,93 @@ export function MindestFelder({ werte, onChange, neu, ohneMindest, versucht }) {
     </div>);
 }
 
+/* =================== BEDARF JE EINHEIT (E-15, einheiten[].bedarf) ===================
+   Je Einheit und Dienstart vier Tageswerte wie die Mindestbesetzung. Alle vier leer heißt „kein Bedarf hinterlegt“ —
+   die Dienstart fehlt dann im Bedarf, nie 0. Der Springerpool trägt keinen Bedarf. Schreiben wie die Mindestbesetzung
+   (org.edit oder pattern.edit); der Server prüft dasselbe (server/lib/einheitsbedarf.mjs, 422/403). */
+const BEDARF_MAX = 999;
+
+/** Formularwerte { [dienstart]: { mo_do, fr, sa, so } } (Text) → { bedarf } oder { fehler: { [dienstart]: Text } }. */
+export function bedarfZumSpeichern(werte) {
+  const bedarf = {}, fehler = {};
+  for (const [da, w] of Object.entries(werte || {})) {
+    const roh = MINDEST_TAGE.map(([k]) => (w && w[k] !== undefined && w[k] !== null ? String(w[k]).trim() : ""));
+    if (roh.every((x) => x === "")) continue;
+    if (roh.some((x) => !/^\d{1,3}$/.test(x) || Number(x) > BEDARF_MAX)) {
+      fehler[da] = `Bitte alle vier Werte als ganze Zahl von 0 bis ${BEDARF_MAX} angeben — oder alle leer lassen (kein Bedarf).`;
+      continue;
+    }
+    bedarf[da] = Object.fromEntries(MINDEST_TAGE.map(([k], i) => [k, Number(roh[i])]));
+  }
+  return Object.keys(fehler).length ? { fehler } : { bedarf };
+}
+
+const bedarfText = (s) => MINDEST_TAGE.map(([k, l]) => `${l} ${s[k]}`).join(" · ");
+
+/** Pflege des Bedarfs je Einheit (Dienstarten-Ansicht). */
+export function BedarfJeEinheit({ sitz, akt }) {
+  const m = sitz.mandant;
+  const editierbar = darf(sitz, "org.edit") || darf(sitz, "pattern.edit");
+  const [offen, setOffen] = useState(null);
+  const [werte, setWerte] = useState({});
+  const [fehler, setFehler] = useState({});
+  const einheiten = (m.einheiten || []).filter((e) => e && e.pool !== true);
+  if (!einheiten.length) return null;
+  const oeffnen = (e) => {
+    const b = e.bedarf && typeof e.bedarf === "object" ? e.bedarf : {};
+    setWerte(Object.fromEntries(m.dienstarten.map((d) => [d.id,
+      Object.fromEntries(MINDEST_TAGE.map(([k]) => [k, b[d.id] && b[d.id][k] !== undefined ? String(b[d.id][k]) : ""]))])));
+    setFehler({}); setOffen(e.id);
+  };
+  const speichern = () => {
+    const r = bedarfZumSpeichern(werte);
+    if (r.fehler) { setFehler(r.fehler); return; }
+    akt.setzeEinheitBedarf(offen, r.bedarf);
+    setOffen(null);
+  };
+  return (
+    <section className="abschnitt" aria-label="Bedarf je Einheit">
+      <h2 className="abschnitt-titel">Bedarf je {m.einheitLabel || "Einheit"}</h2>
+      <p className="abschnitt-sub">Wie viele Personen eine Einheit je Dienst braucht. Daraus rechnet der Bereichsumschalter
+        auf der Startseite; ohne Angabe steht dort „kein Bedarf hinterlegt“. Die Mindestbesetzung oben gilt weiter für den ganzen Betrieb.</p>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,320px),1fr))", gap: 16 }}>
+        {einheiten.map((e) => {
+          const b = e.bedarf && typeof e.bedarf === "object" ? e.bedarf : {};
+          const mit = m.dienstarten.filter((d) => b[d.id]);
+          return (
+            <Card key={e.id} style={{ padding: 22 }}>
+              <div style={{ fontSize: 16.5, fontWeight: 620 }}>{e.name || e.id}</div>
+              {offen === e.id ? (
+                <div style={{ marginTop: 12, display: "grid", gap: 12 }}>
+                  {m.dienstarten.map((d) => (
+                    <div key={d.id}>
+                      <Lab style={{ marginBottom: 6 }}>{d.name}</Lab>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8 }}>
+                        {MINDEST_TAGE.map(([k, l]) => (
+                          <Field key={k} label={l}><Inp type="number" min={0} max={BEDARF_MAX} value={(werte[d.id] || {})[k] || ""}
+                            aria-label={`${e.name || e.id}, ${d.name}, ${l}`}
+                            onChange={(ev) => setWerte({ ...werte, [d.id]: { ...(werte[d.id] || {}), [k]: ev.target.value } })} /></Field>))}
+                      </div>
+                      {fehler[d.id] && <div role="alert" style={{ fontSize: 12.5, color: C.danger, marginTop: 6 }}>{fehler[d.id]}</div>}
+                    </div>))}
+                  <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+                    <Btn kind="quiet" onClick={() => setOffen(null)}>Abbrechen</Btn>
+                    <Btn kind="primary" onClick={speichern}>Speichern</Btn>
+                  </div>
+                </div>
+              ) : (<>
+                <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 6, ...NUM }}>
+                  {mit.length ? mit.map((d) => <div key={d.id}>{d.name}: {bedarfText(b[d.id])}</div>)
+                    : <span data-bedarf="offen">kein Bedarf hinterlegt</span>}
+                </div>
+                {editierbar && <div style={{ marginTop: 12 }}><Btn size="sm" onClick={() => oeffnen(e)}>Bedarf bearbeiten</Btn></div>}
+              </>)}
+            </Card>);
+        })}
+      </div>
+    </section>);
+}
+
 export function Dienstarten({ sitz, akt }) {
   const m = sitz.mandant;
   const [bearbeitet, setBearbeitet] = useState(null);
@@ -176,6 +263,8 @@ export function Dienstarten({ sitz, akt }) {
             <small style={{ fontSize: 12.5, color: C.dim }}>z. B. Zwischendienst 10–18 Uhr</small>
           </button>)}
       </div>
+
+      <BedarfJeEinheit sitz={sitz} akt={akt} />
 
       <Sheet open={!!bearbeitet} onClose={() => setBearbeitet(null)}
         titel={bearbeitet === "neu" ? "Neue Dienstart" : "Dienstart bearbeiten"} width={640}>

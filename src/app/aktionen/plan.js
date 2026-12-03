@@ -378,6 +378,9 @@ export function aktionenPlan(k) {
         return { ...m, dienstarten: [...m.dienstarten, { ...f, id }] };
       }, `Dienstart „${f.name}" angelegt`),
       aendereDienstart: (id, f) => mUpd((m) => ({ ...m, dienstarten: m.dienstarten.map((d) => d.id === id ? { ...f, id } : d) }), `Dienstart „${f.name}" geändert`),
+      /* E-15: Bedarf je Einheit ({} = kein Bedarf hinterlegt; der Server prüft Form und Recht, einheitsbedarf.mjs). */
+      setzeEinheitBedarf: (eid, bedarf) => mUpd((m) => ({ ...m, einheiten: (m.einheiten || []).map((e) => (e && e.id === eid ? { ...e, bedarf } : e)) }),
+        "Bedarf je Einheit geändert"),
       loescheDienstart: (id) => mUpd((m) => {
         const n = m.zyklus.tage.filter((t) => t === id).length + Object.values(m.abweichungen).filter((v) => v === id).length;
         if (n > 0) { melde(`Dienstart wird noch ${n}× verwendet.`); return m; }

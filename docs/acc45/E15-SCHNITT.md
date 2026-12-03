@@ -54,6 +54,7 @@ Exporte am Ende, keine Änderungen an `tagesaufgaben`).
 | 1 | umgesetzt (`server/lib/einheitsbedarf.mjs`; Schreibweg in `rechte.mjs`, `daten.mjs`, `gestalt.mjs`; Sicht in `sicht.mjs`) | `pruefungen/e15-einheitsbedarf.test.js`, `rechtematrix-zeilen.test.js` |
 | 2 | umgesetzt (`server/lib/engine/bereich.mjs`) | `pruefungen/e15-bereichsrechnung.test.js` |
 | 3 | umgesetzt (`server/lib/einsatzbereiche.mjs`; Löschlauf `aufbewahrung.mjs` PLAN_FELDER, Selbstauskunft `auskunft.mjs`) | `pruefungen/e15-einsatzbereiche.test.js`, `rechtematrix-zeilen.test.js` |
+| 4 | umgesetzt: Umschalter `StartBereich`/`bereichsAuswahl`, Kacheln je Einheit (`einheitsLage`, `DieseWoche`, `PruefungKachel`, `IntelligenceKachel` mit `einheit`/`bereich`) in `src/komponenten/startkacheln.jsx`, Zustand in `src/ansichten/prioritaeten.jsx`; Bedarfspflege `BedarfJeEinheit` in `src/ansichten/dienstarten.jsx` (Aktion `setzeEinheitBedarf`) | `pruefungen/e15-startseite.test.js`; `startseite.test.js` (Schichtverantwortung: Prüfzahl jetzt aus ihrer Einheit, begründet im Test) |
 
 Festlegungen aus der Umsetzung:
 - Prüfung je Einheit: Fachkraftquote, Qualifikation je Dienst und vorbehaltene Aufgaben hängen am betriebsweiten Dienst
@@ -81,3 +82,9 @@ Festlegungen aus der Umsetzung:
   - L-3: Der Urlaubsbefund einer Einheit (`ref` = Einheit) erscheint in deren Bereichsprüfung.
   - L-4: `bereichsLageTag` liefert ohne Bedarf `soll` und `ist` als null, nie 0.
   - Info: Die Schichtverantwortung ordnet ab heute zu (auch Löschen); Vergangenes bleibt der Planung.
+- Startseite (Schritt 4): Leitung und Planung (`plan.view.all`) beginnen mit „Alle Bereiche“ (betriebsweit wie bisher) und
+  wählen jede Einheit außer dem Springerpool; die Schichtverantwortung sieht nur ihre Einheit, ohne „Alle Bereiche“;
+  Beschäftigte und Betriebsrat ohne `plan.view.all` haben keinen Umschalter (Startseite unverändert). Mit Einheit fehlen
+  betriebsweite Werte (Belastbarkeit/Puffer); ohne Bedarf steht „Für diesen Bereich ist kein Bedarf hinterlegt.“ ohne Ring.
+  „Heute zu erledigen“ bleibt eine Aufgabenliste der Rolle und ist kein Bereichswert. Das fehlende Bedarf je Einheit ist kein
+  Befund (`data-bedarf="offen"`, nicht `data-befund`): Betriebe ohne Bedarf bleiben ohne Hinweis.

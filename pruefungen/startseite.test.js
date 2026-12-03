@@ -16,7 +16,8 @@ import { berlinZeitpunkt } from "../server/lib/zeiterfassung.mjs";
 import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { migriere } from "../src/migration.js";
 import { personenAngleichen } from "../server/lib/gestalt.mjs";
-import { besetzung, pruefen, istStunden, sollStunden, ersatzVorschlaege } from "../src/lib/fachlogik.js";
+import { besetzung, pruefen, istStunden, sollStunden, ersatzVorschlaege, eigeneEinheitVon } from "../src/lib/fachlogik.js";
+import { pruefenEinheit } from "../server/lib/engine/bereich.mjs";
 import * as S from "../src/komponenten/startkacheln.jsx";
 import { darf } from "../src/lib/berechtigung.js";
 import { einheitAm } from "../server/lib/fachpruefung.mjs";
@@ -102,7 +103,11 @@ describe("Startseite (Rechner, Referenz 00)", () => {
     const sv = sitzFuer(betrieb(), "subplaner");
     if (!darf(sv, "plan.view.unit")) return;
     expect(S.ausgleichSpitze(sv.mandant, HEUTE)).toBeNull();
-    const befunde = pruefen(sv.mandant, "2026-11-01", HEUTE).length;
+    /* E-15 (Betreiberentscheidung 2026-12-03): Die Schichtverantwortung sieht auf der Startseite nur ihre Einheit —
+       die Zahl kommt jetzt aus der Bereichsprüfung ihrer Einheit (pruefenEinheit), nicht mehr betriebsweit. */
+    const eid = S.bereichsAuswahl(sv).einheiten[0].id;
+    expect(eid).toBe(eigeneEinheitVon(sv));
+    const befunde = pruefenEinheit(sv.mandant, eid, "2026-11-01", HEUTE).length;
     expect(start(sv)).toMatch(new RegExp(`Prüfung Dieser Monat bis heute ${befunde} Befund`));
   });
   it("Intelligence nur bei wirksamem Planer; Personen aus ersatzVorschlaege", () => {
