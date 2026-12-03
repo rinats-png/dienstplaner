@@ -149,6 +149,18 @@ const NACHTRAG_DETAIL = {
   ],
 };
 
+/* Nachtrag W14 I-1 (Betreibermandanten): die Tarifauswahl kommt aus der Preisquelle (Stufen der Vertragsversion),
+   nicht aus der db.tarife-Kopie. Nur Import und Datenquelle, kein Radius, keine Farbe. */
+const NACHTRAG_MANDANTEN = {
+  datei: "src/ansichten/betreibermandanten.jsx",
+  stellen: [
+    ["import { MandantAnlegen } from \"../ansichten/mandantanlegen.jsx\";\nimport { stufenFuer } from \"../stufen.js\";\nimport { preisversionFuer } from \"../../server/lib/preise.mjs\";\n",
+      "import { MandantAnlegen } from \"../ansichten/mandantanlegen.jsx\";\n"],
+    ["{stufenFuer(preisversionFuer(s)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel>",
+      "{db.tarife.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel>"],
+  ],
+};
+
 /** Heutiger Quelltext mit den alten Werten der Tabelle (und dem alten Farbliteral) zurückgesetzt. */
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
@@ -161,7 +173,7 @@ function rueckgerechnet(datei) {
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL]) if (datei === n.datei)
+  for (const n of [NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   return { text: t, ersetzt: i };
 }

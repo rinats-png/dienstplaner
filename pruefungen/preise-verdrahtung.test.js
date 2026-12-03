@@ -274,3 +274,12 @@ describe("W14 M-2: Kennzeichnung am Betrag (App wie Website)", () => {
     expect(preisKennzeichnung().paket("gibtsnicht")).toBe("Geplant – noch nicht buchbar");
   });
 });
+
+describe("W14 I-1: kein Leseweg mehr über die Tarifkopie", () => {
+  it("rechte.mjs gibt der Leitung keinen Tarifeintrag; die Tarifauswahl der Betreiberkonsole kommt aus stufenFuer", () => {
+    expect(lies("server/lib/rechte.mjs")).not.toMatch(/eigenerTarif|aus\.tarife\s*=/);
+    const m = lies("src/ansichten/betreibermandanten.jsx");
+    expect(m).toContain("{stufenFuer(preisversionFuer(s)).map((t) =>");
+    expect(m).not.toMatch(/db\.tarife/);
+  });
+});

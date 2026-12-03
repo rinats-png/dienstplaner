@@ -764,9 +764,8 @@ function bestandFuerRolleKern(bestand, sitzung) {
     if (eigenerV && aus.mandanten && darf(rolle, "billing.view")) {
       for (const feld of PREISGRUNDLAGE) if (hat(eigenerV, feld))
         aus.mandanten[0][feld] = feld === "preisgestaltung" ? preisgestaltungFuerKunde(eigenerV[feld]) : eigenerV[feld];
-      const eigenerTarif = Array.isArray(bestand.tarife)
-        ? bestand.tarife.filter((t) => t && typeof t === "object" && t.id === eigenerV.tarif) : [];
-      if (eigenerTarif.length) aus.tarife = eigenerTarif;
+      /* W14 I-1: die Tarifkopie (bestand.tarife) geht nicht mehr mit — der Preis kommt seit der Preisquelle
+         (server/lib/preise.mjs, Version des Vertrags) nicht mehr aus ihr; der Leseweg war tot. */
     }
     return aus;
   }
