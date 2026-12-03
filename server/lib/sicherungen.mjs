@@ -24,8 +24,8 @@ import { heuteBerlin } from "./zeiterfassung.mjs";
 import { planFreigabeAktiv } from "./planfreigabe.mjs";
 import { MODULEINSTELLUNGEN_FELDER } from "./branchenmodule.mjs";
 import { KI_FELD } from "./ki-steuerung.mjs";
-import { versionNachWiederherstellung } from "./entwurfsmodell.mjs";
-import { fachpruefungUebermittlung } from "./schutzdurchsetzung.mjs";
+import { versionNachWiederherstellung, PRUEFUNG, NACHARBEIT_HINWEIS } from "./entwurfsmodell.mjs";
+export { NACHARBEIT_HINWEIS };
 import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
 import { RUECKGAENGIG_FELD } from "./planer-rueckgaengig.mjs";
 
@@ -165,25 +165,6 @@ export function listenEintrag(marke, meta, eigeneId) {
     durch: m.mandantId || automatisch ? (m.durch || null) : null };
 }
 
-/** P18-6 b: neue Versionen `wiederherstellung` prüfen und das Ergebnis vermerken (rein). */
-function wiederherstellungPruefen(alt, neu, heuteIso) {
-  const ob = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-  const altV = ob(alt) && ob(alt.veroeffentlichung) ? alt.veroeffentlichung : {};
-  const neuV = ob(neu) && ob(neu.veroeffentlichung) ? neu.veroeffentlichung : {};
-  const neue = Object.keys(neuV).filter((ym) => ob(neuV[ym]) && neuV[ym].art === "wiederherstellung"
-    && !(ob(altV[ym]) && altV[ym].version === neuV[ym].version));
-  if (!neue.length) return { mandant: neu, pruefung: null };
-  const fach = fachpruefungUebermittlung(alt, neu, heuteIso);
-  const pruefung = { sperrend: fach && fach.sperre ? 1 : 0, warnend: fach && Array.isArray(fach.warnungen) ? fach.warnungen.length : 0 };
-  const veroeffentlichung = { ...neuV };
-  for (const ym of neue) {
-    const v = neuV[ym];
-    const verlauf = Array.isArray(v.verlauf) ? v.verlauf : [];
-    veroeffentlichung[ym] = { ...v, verlauf: verlauf.map((z, i) => (i === verlauf.length - 1 ? { ...z, befunde: { ...pruefung } } : z)) };
-  }
-  return { mandant: { ...neu, veroeffentlichung }, pruefung };
-}
-
 /**
  * Den eigenen Betrieb aus einer Sicherung zurückspielen.
  *
@@ -209,11 +190,13 @@ function wiederherstellungPruefen(alt, neu, heuteIso) {
  * @param {any} jetzt
  * @param {any} sicherung
  * @param {any} sitzung
- * @param {{ marke?: string, sicherungsZeit?: (string|null), automatisch?: boolean, zeitquelle?: (string|null), heute?: Date, datenschutz?: string }} [o]
+ * @param {{ marke?: string, sicherungsZeit?: (string|null), automatisch?: boolean, zeitquelle?: (string|null), heute?: Date, datenschutz?: string,
+ *   befunde?: ({ sperrend: number, warnend: number }|null) }} [o]
+ *   befunde: Ergebnis der vorher (budgetiert, asynchron) gerechneten Fachprüfung (P18-6 b, M-13) — nur Entwurfsmodell
  *   datenschutz: Modus des Datenschutzlaufs („an" löscht nach Fristen, sonst nur melden)
  */
 export function betriebWiederherstellen(jetzt, sicherung, sitzung,
-  { marke, sicherungsZeit, automatisch = false, zeitquelle = null, heute = new Date(), datenschutz = datenschutzModus() } = {}) {
+  { marke, sicherungsZeit, automatisch = false, zeitquelle = null, heute = new Date(), datenschutz = datenschutzModus(), befunde = null } = {}) {
   const ort = eigenerBetrieb(jetzt, sitzung);
   if (!ort) return { verweigert: "Zu dieser Sitzung gehört kein gespeicherter Betrieb.", status: 409 };
   const alt = ort.betrieb;
@@ -397,11 +380,11 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      nie zurück; ein geänderter veröffentlichter Inhalt wird eine neue Version „wiederherstellung“ (ohne Mitteilung).
      VOR den Fristen (Review W10 M-1): sonst setzte die Übernahme aus dem jetzigen Stand die eben geräumten Felder wieder ein,
      und der Bericht meldete sie trotzdem als gelöscht. */
-  const mitVersionRoh = versionNachWiederherstellung(alt, stempelProtokoll, { am: heute.toISOString(), heute: heuteIso, sitzung });
-  /* P18-6 b (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03 §4): eine neue Version `wiederherstellung` ist eine geprüfte Fassung —
-     dieselbe Fachprüfung wie beim Schreiben (heutiger gegen zurückgespielten Stand). Das Ergebnis steht im
-     Verlaufseintrag und in der Antwort; es blockiert die Wiederherstellung nicht (Notfallweg). */
-  const { mandant: mitVersion, pruefung } = wiederherstellungPruefen(alt, mitVersionRoh, heuteIso);
+  /* P18-6 b (§4, Koordinator E-1, M-13): Die Befunde rechnet die Route einmal vor der Raumsperre (budgetiert, asynchron)
+     und reicht sie herein. sperrend = 0: neue Version `wiederherstellung` mit den Befunden im Verlauf. sperrend > 0: die
+     künftigen Plandaten kommen als Entwurf; veröffentlicht bleibt der heutige Plan (Notweg, keine Daten verloren). */
+  const mitVersion = versionNachWiederherstellung(alt, stempelProtokoll, { am: heute.toISOString(), heute: heuteIso, sitzung, befunde });
+  const pruefung = mitVersion && mitVersion[PRUEFUNG] ? mitVersion[PRUEFUNG] : null;
   const mitFristen = { ...mitVersion, aufbewahrung: alt.aufbewahrung ?? mitVersion.aufbewahrung };
   const ungueltig = aufbewahrungFehler(mitFristen.aufbewahrung);
   let ergebnis = mitFristen;

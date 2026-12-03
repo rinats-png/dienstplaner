@@ -181,13 +181,20 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   P18-6 braucht eine bewusste Regel, damit die veröffentlichte Version nie zurückläuft (Version nur aufsteigend; eine
   zurückgespielte ältere Plandatenlage wird eine neue Version `wiederherstellung`, Review W6b).
 - **Pflicht-Mutation:** Wiederherstellung übernimmt einen Entwurf ohne `plan.publish`; Version läuft zurück.
-- **P18-6 b (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03 §4, „Wiederherstellung als neue geprüfte Fassung“):** Eine neue Version
-  `wiederherstellung` läuft durch dieselbe Fachprüfung wie das Schreiben: der heutige gegen den zurückgespielten Stand,
-  über `fachpruefungUebermittlung` in `sicherungen.mjs`.
-  - Das Ergebnis steht im Verlaufseintrag als `befunde: { sperrend, warnend }`; die Form ist in `pruefeEntwurfsmodell`
-    geprüft, nur bei `wiederherstellung`.
-  - Die Antwort von `betriebWiederherstellen` trägt es als `pruefung`.
-  - Die Wiederherstellung wird dadurch nicht blockiert (Notfallweg); die Planung sieht, was nachzuarbeiten ist.
+- **P18-6 b (ENTSCHEIDUNG-ABSCHLUSS-2026-12-03 §4, „Wiederherstellung als neue geprüfte Fassung“; Koordinator E-1 und
+  Review W10 M-13 zu 7e7821ac):** Nur für Monate im Entwurfsmodell; P2-21 bleibt für das alte Modell unverändert.
+  - Geprüft wird einmal: die budgetierte, asynchrone Fachprüfung der Route (`wiederherstellungsPruefung`, P2-21) vor der
+    Raumsperre. Unter der Sperre gehen ihre Zahlen bei gleichem Stand als Parameter `befunde` an `betriebWiederherstellen`
+    (keine zweite, synchrone Prüfung in `sicherungen.mjs`).
+  - `sperrend = 0`: neue Version `wiederherstellung` als gültiger Plan; `befunde: { sperrend, warnend }` im Verlaufseintrag
+    (Form in `pruefeEntwurfsmodell`, nur bei `wiederherstellung`).
+  - `sperrend > 0`: Der Restore wird nicht abgelehnt (Notweg, keine Daten verloren). Die zurückgespielten künftigen
+    Plandaten eines Monats kommen als Entwurf (`entwurfAbweichungen`, Herkunft `wiederherstellung`, Basis = heutiger
+    veröffentlichter Wert); der veröffentlichte Plan bleibt der heutige. Ändern Tage bis heute den Inhalt, entsteht dafür
+    wie bisher eine Version `wiederherstellung` (mit den Befunden), und der Entwurf baut auf ihr auf.
+  - Veröffentlicht wird nur über den normalen Weg. Dort wird gegen den veröffentlichten Plan geprüft; der Verstoß ist neu
+    und sperrt, bis er behoben ist.
+  - Die Leitung sieht die Befunde und den Hinweis auf die Nacharbeit in der Antwort (`entwurfsmodellPruefung`).
   - Mitteilungen gibt es weiterhin keine. Der Verlauf wird nur angehängt.
   - Test `pruefungen/entwuerfe-p18-6b-wiederherstellung-geprueft.test.js`.
 - **Hängt an:** P18-2. Kann parallel zu P18-3 bis P18-5 laufen.
@@ -604,6 +611,10 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   `entwurf`/`bestand`; Basis-Fingerprint um `entwuerfe[ym].entwurf`; `monat-veroeffentlicht` bleibt für jeden Versuch, den
   veröffentlichten Stand zu schreiben.
 - **Pflicht-Mutationen:** Intelligence schreibt `abweichungen` in einem Monat mit Version; Rückgängig greift nach Veröffentlichung.
+- **Review W10 I-o:** Die Herkunft (`centric-vorschlag`, `centric-verbessern`) setzt der Server, nie der Client. Der
+  Entwurfsweg (`POST /api/plan-entwurf`) setzt heute immer `mensch`; P18-12 braucht dafür einen eigenen Serverweg (Übernahme
+  oder Verbessern schreibt die Zellen selbst). Ein vom Client mitgeschicktes Herkunftsfeld bleibt wirkungslos (PUT:
+  Review W10 L-32; derselbe Wert erneut lässt die Herkunft stehen: L-31).
 - **Hängt an:** P18-7. Wegen `PLANER_AN = true` direkt nach P18-7 einplanen, nicht erst nach P18-10.
 
 ### P18-13 E2E isoliert und Mutationslauf (T9) — 2–4 PT, außerhalb des WP-23-Budgets

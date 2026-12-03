@@ -122,7 +122,8 @@ describe("P18-1 Formprüfung (Vorlage 2.2)", () => {
 
   it("Arten und Herkunft sind abschließend", () => {
     expect([...VEROEFFENTLICHUNG_ARTEN].sort()).toEqual(["migration", "sofortaenderung", "veroeffentlichung", "wiederherstellung"]);
-    expect([...ENTWURF_HERKUNFT].sort()).toEqual(["centric-verbessern", "centric-vorschlag", "mensch"]);
+    /* P18-6 b (Koordinator E-1): zurückgespielte Plandaten mit sperrendem Befund kommen als Entwurf mit Herkunft wiederherstellung. */
+    expect([...ENTWURF_HERKUNFT].sort()).toEqual(["centric-verbessern", "centric-vorschlag", "mensch", "wiederherstellung"]);
   });
 
   it.each([

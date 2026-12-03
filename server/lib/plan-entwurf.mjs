@@ -256,6 +256,8 @@ function berechnen(m, r, { sitzung, heute, am }, an) {
       continue;
     }
     if (z.wert === null || z.wert === basis) delete zellen[k];
+    /* Review W10 L-31: derselbe Wert erneut — die Zelle bleibt samt Herkunft, Zeit und Person. */
+    else if (istObjekt(zellen[k]) && zellen[k].wert === z.wert && zellen[k].basis === basis) continue;
     else zellen[k] = { wert: z.wert, basis, herkunft: "mensch", am, von: ich.id };
   }
   let mandant = { ...frisch, entwurfAbweichungen: zellen };

@@ -31,7 +31,7 @@ export const ENTWURFSMODELL_AN = false;
 /** Arten einer Version (Vorlage 2.2). */
 export const VEROEFFENTLICHUNG_ARTEN = Object.freeze(["migration", "veroeffentlichung", "sofortaenderung", "wiederherstellung"]);
 /** Herkunft einer Entwurfszelle. */
-export const ENTWURF_HERKUNFT = Object.freeze(["mensch", "centric-vorschlag", "centric-verbessern"]);
+export const ENTWURF_HERKUNFT = Object.freeze(["mensch", "centric-vorschlag", "centric-verbessern", "wiederherstellung"]);
 /** Zustände eines Entwurfs (Vorlage 2.3). */
 export const ENTWURF_STATUS = Object.freeze(["offen", "zur-pruefung"]);
 /** Monate, die ein Betrieb höchstens mit Entwurfszellen führt (Mengengrenze je Person × 31 Tage). */
@@ -150,10 +150,14 @@ export function migrationVermerken(m, ym, { am, von, rolle }) {
   const alt = istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {};
   if (hat(alt, ym)) return m;
   const inhalt = planInhaltHash(aufgeloesterMonat(m, ym));
-  const v = { version: 1, inhalt, am, von, rolle, art: "migration", dienstzeiten: dienstzeitenFuerVersion(m, null),
-    verlauf: [{ version: 1, art: "migration", am, von, inhalt, geaendert: 0 }] };
-  return { ...m, veroeffentlichung: { ...alt, [ym]: v },
-    freigaben: { ...(istObjekt(m.freigaben) ? m.freigaben : {}), [ym]: { stand: 1, zeit: am, durch: null } } };
+  /* Review W10 I-p: Eine Freigabe des alten Modells bleibt, wie sie ist; die Version übernimmt ihren Stand. */
+  const freigaben = { ...(istObjekt(m.freigaben) ? m.freigaben : {}) };
+  const bisher = istObjekt(freigaben[ym]) && ganz(freigaben[ym].stand, 1) ? freigaben[ym] : null;
+  const version = bisher ? bisher.stand : 1;
+  const v = { version, inhalt, am, von, rolle, art: "migration", dienstzeiten: dienstzeitenFuerVersion(m, null),
+    verlauf: [{ version, art: "migration", am, von, inhalt, geaendert: 0 }] };
+  if (!bisher) freigaben[ym] = { stand: 1, zeit: am, durch: null };
+  return { ...m, veroeffentlichung: { ...alt, [ym]: v }, freigaben };
 }
 
 /** Verlauf begrenzen (L-5): höchstens NACHTRAG_HOECHSTENS `nachtrag` (die ältesten fallen zuerst weg); über
@@ -403,8 +407,19 @@ export function planDifferenz(vorher, nachher, { nachTag } = {}) {
  * @param {any} alt jetziger Betrieb @param {any} neu zurückgespielter Betrieb
  * @param {{ am: string, heute: string, sitzung: any }} o
  */
-export function versionNachWiederherstellung(alt, neu, { am, heute, sitzung }) {
+/** P18-6 b (E-1): Hinweis an die Leitung, wenn zurückgespielte Plandaten als Entwurf kamen. */
+export const NACHARBEIT_HINWEIS = "Die Wiederherstellung hat sperrende Befunde. Die zurückgespielten künftigen Einteilungen stehen "
+  + "als Entwurf im Monat; veröffentlicht bleibt der bisherige Plan. Bitte die Befunde beheben und den Entwurf auf dem "
+  + "normalen Weg veröffentlichen.";
+/** Schlüssel des nicht aufzählbaren Prüfergebnisses am Ergebnis von versionNachWiederherstellung. */
+export const PRUEFUNG = Symbol("wiederherstellungPruefung");
+export function versionNachWiederherstellung(alt, neu, { am, heute, sitzung, befunde = null }) {
   if (!istObjekt(neu)) return neu;
+  /* P18-6 b / Koordinator E-1: Mit sperrenden Befunden der (vorher, budgetiert gerechneten) Prüfung kommen die künftigen
+     Plandaten eines Monats im Entwurfsmodell als Entwurf zurück; veröffentlicht bleibt der heutige Plan. */
+  const mitBefunden = istObjekt(befunde) && ganz(befunde.sperrend, 0) && ganz(befunde.warnend, 0)
+    ? { sperrend: befunde.sperrend, warnend: befunde.warnend } : null;
+  const alsEntwurf = !!mitBefunden && mitBefunden.sperrend > 0;
   const out = { ...neu };
   for (const f of ["veroeffentlichung", "entwuerfe", "entwurfAbweichungen"]) {
     if (istObjekt(alt) && hat(alt, f)) out[f] = alt[f]; else delete out[f];
@@ -413,6 +428,12 @@ export function versionNachWiederherstellung(alt, neu, { am, heute, sitzung }) {
   const altF = istObjekt(alt.freigaben) ? alt.freigaben : {};
   const freigaben = { ...(istObjekt(out.freigaben) ? out.freigaben : {}) };
   const veroeffentlichung = { ...out.veroeffentlichung };
+  const entwurfZellen = { ...(istObjekt(out.entwurfAbweichungen) ? out.entwurfAbweichungen : {}) };
+  const entwuerfe = { ...(istObjekt(out.entwuerfe) ? out.entwuerfe : {}) };
+  let abweichungen = istObjekt(out.abweichungen) ? { ...out.abweichungen } : {};
+  const altAbw = istObjekt(alt.abweichungen) ? alt.abweichungen : {};
+  const dienste = new Set((Array.isArray(out.dienstarten) ? out.dienstarten : []).map((d) => istObjekt(d) && d.id).filter(Boolean));
+  let zuEntwurf = 0, geaendertIrgendwo = false;
   const von = istObjekt(sitzung) && typeof sitzung.person === "string" && KENNUNG.test(sitzung.person) ? sitzung.person : null;
   const rolle = istObjekt(sitzung) && typeof sitzung.rolle === "string" && ROLLE.test(sitzung.rolle) ? sitzung.rolle : null;
   for (const [ym, v] of Object.entries(veroeffentlichung)) {
@@ -420,13 +441,53 @@ export function versionNachWiederherstellung(alt, neu, { am, heute, sitzung }) {
     if (hat(altF, ym)) freigaben[ym] = altF[ym]; else delete freigaben[ym];
     const [j, mo] = ym.split("-").map(Number);
     if (`${ym}-${String(tageImMonat(j, mo)).padStart(2, "0")}` <= heute) continue;
-    const vorher = aufgeloesterMonat(alt, ym), nachher = aufgeloesterMonat(out, ym);
+    const vorher = aufgeloesterMonat(alt, ym);
+    let nachher = aufgeloesterMonat({ ...out, abweichungen }, ym);
     if (planInhaltHash(vorher) === planInhaltHash(nachher)) continue;
-    const version = v.version + 1, inhalt = planInhaltHash(nachher);
-    const geaendert = planDifferenz(vorher, nachher, { nachTag: heute }).length;
-    const verlauf = verlaufBegrenzen([...(Array.isArray(v.verlauf) ? v.verlauf : []), { version, art: "wiederherstellung", am, von, inhalt, geaendert }]);
-    veroeffentlichung[ym] = { version, inhalt, am, von, rolle, art: "wiederherstellung", dienstzeiten: dienstzeitenFuerVersion(out, v), verlauf };
-    freigaben[ym] = { stand: version, zeit: am, durch: null };
+    let neueZellen = 0;
+    if (alsEntwurf) {
+      /* Künftige Tage: zurück auf den veröffentlichten Stand, der zurückgespielte Wert als Entwurfszelle. */
+      /** @type {Record<string, string>} */
+      const zurueck = {};
+      for (const k of Object.keys({ ...vorher, ...nachher })) {
+        const tag = k.split("|")[1] || "";
+        if (tag <= heute || vorher[k] === nachher[k]) continue;
+        zurueck[k] = nachher[k];
+        if (hat(altAbw, k)) abweichungen[k] = altAbw[k]; else delete abweichungen[k];
+      }
+      nachher = aufgeloesterMonat({ ...out, abweichungen }, ym);
+      for (const [k, wert] of Object.entries(zurueck)) {
+        /* Ändern geänderte Stammdaten den Tag trotzdem, hält eine Abweichung den veröffentlichten Wert fest. */
+        if (nachher[k] !== vorher[k] && typeof vorher[k] === "string") abweichungen[k] = vorher[k];
+        if (typeof wert !== "string" || !(wert === "-" || dienste.has(wert)) || !hat(vorher, k)) continue;
+        entwurfZellen[k] = { wert, basis: vorher[k], herkunft: "wiederherstellung", am, von };
+        neueZellen++;
+      }
+      nachher = aufgeloesterMonat({ ...out, abweichungen }, ym);
+    }
+    let basisVersion = v.version;
+    if (planInhaltHash(vorher) !== planInhaltHash(nachher)) {
+      const version = v.version + 1, inhalt = planInhaltHash(nachher);
+      const geaendert = planDifferenz(vorher, nachher, { nachTag: heute }).length;
+      const eintrag = { version, art: "wiederherstellung", am, von, inhalt, geaendert, ...(mitBefunden ? { befunde: { ...mitBefunden } } : {}) };
+      const verlauf = verlaufBegrenzen([...(Array.isArray(v.verlauf) ? v.verlauf : []), eintrag]);
+      veroeffentlichung[ym] = { version, inhalt, am, von, rolle, art: "wiederherstellung", dienstzeiten: dienstzeitenFuerVersion(out, v), verlauf };
+      freigaben[ym] = { stand: version, zeit: am, durch: null };
+      basisVersion = version;
+      geaendertIrgendwo = true;
+    }
+    if (neueZellen > 0) {
+      zuEntwurf += neueZellen;
+      entwuerfe[ym] = { status: "offen", basisVersion, entwurf: null, geaendertAm: am, zurPruefung: null };
+    }
   }
-  return { ...out, veroeffentlichung, freigaben };
+  /** @type {any} */
+  const erg = { ...out, abweichungen, veroeffentlichung, freigaben };
+  if (hat(out, "entwurfAbweichungen") || zuEntwurf) erg.entwurfAbweichungen = entwurfZellen;
+  if (hat(out, "entwuerfe") || zuEntwurf) erg.entwuerfe = entwuerfe;
+  for (const [ym, e] of Object.entries(entwuerfe)) if (istObjekt(e) && e.entwurf === null) entwuerfe[ym] = { ...e, entwurf: entwurfZellenHash(erg, ym) };
+  if (!mitBefunden || (!geaendertIrgendwo && !zuEntwurf)) return erg;
+  /* Die Antwort an die Leitung (nicht Teil des Bestands): Befunde und, wenn Zellen als Entwurf kamen, der Hinweis. */
+  Object.defineProperty(erg, PRUEFUNG, { value: { ...mitBefunden, entwurf: zuEntwurf, ...(zuEntwurf ? { hinweis: NACHARBEIT_HINWEIS } : {}) }, enumerable: false });
+  return erg;
 }
