@@ -121,6 +121,21 @@ export function lohnartenSetzen(m, r, wer, jetzt, opt = {}) {
 }
 
 /**
+ * Lohnarten aus einem Betreiberweg (W14 I-4: Anlegen mit eigenem Inhalt). Ohne Lohnarten (fehlt, null) unverändert;
+ * sonst geprüft wie der Editor (lohnartenFehler) und nur mit Nummer, Bezeichnung, Quelle und Gültigkeit übernommen —
+ * Verlauf und Mehrarbeitswahl entstehen nur über POST /api/lohnarten. Rückgabe { mandant } oder { grund }.
+ */
+export function lohnartenEinlass(m) {
+  if (!objekt(m) || m.lohnarten === undefined || m.lohnarten === null) return { mandant: m };
+  const fehler = lohnartenFehler(m.lohnarten);
+  if (fehler) return { grund: fehler };
+  return { mandant: { ...m, lohnarten: Object.fromEntries(LOHNART_SCHLUESSEL.map((k) => {
+    const { form: _f, startwert: _s, ...rest } = kern(m.lohnarten[k]); // eslint-disable-line no-unused-vars
+    return [k, rest];
+  })) } };
+}
+
+/**
  * Der Betrieb, wie der Abschluss ihn ohne den Schalter CENTRIC_LOHN_MEHRARBEIT_WAHL sieht: Mehrarbeit als Kontostand.
  * Nur für die Rechnung (Einfrieren) — der gespeicherte Betrieb behält seine Wahl. Ohne Wahl derselbe Gegenstand.
  */

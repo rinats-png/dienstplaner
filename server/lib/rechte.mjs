@@ -2142,6 +2142,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
              eine erfundene Exportmarke dürfte sonst eine Korrekturrevision auf erfundener Grundlage freischalten (wie funktionen/daten.mjs, Raum anlegen). */
           delete neuerBetrieb.monatsabschluss;
           delete neuerBetrieb.istEingefroren;
+          /* Lohnarten (W14 I-4 zu W9-Lohn 2/3): mit Verlauf und Mehrarbeitswahl nur über POST /api/lohnarten — ein neuer Betrieb
+             beginnt mit den Startwerten, nie mit übermittelten Nummern, Verläufen oder Wahlen. */
+          delete neuerBetrieb.lohnarten;
           /* Schichtmodelle und Zuordnungen (IMP-6 Teil 2) ebenso: nur über schichtzuordnungZusammen (Planung, Leitung). */
           delete neuerBetrieb.schichtmodelle;
           if (Array.isArray(neuerBetrieb.personen))

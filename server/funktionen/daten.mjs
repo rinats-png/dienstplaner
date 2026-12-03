@@ -29,7 +29,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
   from "../lib/konten.mjs";
 import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   wachbuchNachtragAltAn, wachbuchNachtragRuecktage, lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn } from "../lib/schalter.mjs";
-import { lohnartenSetzen, mehrarbeitFormDunkel } from "../lib/lohnarten.mjs";
+import { lohnartenSetzen, mehrarbeitFormDunkel, lohnartenEinlass } from "../lib/lohnarten.mjs";
 import { wirkungsbeginnServer } from "../lib/schichtmodell-sperre.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
@@ -940,6 +940,13 @@ async function behandeln(req, context, ctx) {
         : angeglichen;
       /* Review N-D: die Demo bringt Beispielpakete, aber keinen Abrechnungsgrund und keinen Pilot mit. */
       if (vorlage === "demo") neuerBestand = demoOhneVertrag(neuerBestand);
+      /* W14 I-4: Lohnarten aus dem Inhalt geprüft wie im Editor, ohne Verlauf und ohne Mehrarbeitswahl (lohnartenEinlass). */
+      if (Array.isArray(neuerBestand && neuerBestand.mandanten)) {
+        const laE = neuerBestand.mandanten.map((x) => lohnartenEinlass(x));
+        const laF = laE.findIndex((x) => "grund" in x);
+        if (laF >= 0) return antwort({ fehler: "Der Bestand ist ungültig.", text: laE[laF].grund, feld: `mandanten[${laF}].lohnarten` }, 422);
+        neuerBestand = { ...neuerBestand, mandanten: laE.map((x) => x.mandant) };
+      }
       /* G9 (Review N3): eigener Inhalt durchläuft dieselbe Paketregel wie der Betreiber-PUT —
          Pakete unter Zustand 5 nur mit Pilot, Pilot/Zustimmungen/Grundlagen mit Servertag.
          Die Demo bringt ihre Beispielpakete mit (demoGestaltPruefen). */

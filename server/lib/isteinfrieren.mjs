@@ -454,28 +454,37 @@ export function istEinfrieren(m, monat) {
     const ue = p.stundenuebertrag || 0;
     const konto = kontoBis(m, p, monat, { ig: t.ig, s: aus[k].s }, merk, ctx, ue);
     aus[k] = { ...aus[k], g: t.g, gg: t.gg, ig: t.ig, br: t.br, ue, k: konto,
-      ...(zuwachs ? { kz: kontoZuwachs(m, w, p.id, monat, konto, ue) } : {}),
+      ...(zuwachs ? { kz: kontoZuwachs(m, w, p, monat, konto, ue) } : {}),
       nm: [p.personalnummer || p.id, p.nachname ?? null, p.vorname ?? null] };
   }
   return aus;
 }
 
 /**
- * Zuwachs des Kontos im Monat (W9-Lohn 3): Konto zum Monatsende minus Konto zum Ende des Vormonats — im Januar minus
- * Übertrag; sonst das EINGEFRORENE Konto des abgeschlossenen Vormonats. Ist der Vormonat offen oder sein Konto nicht
- * rechenbar, null (Prüffall zuwachsFehlt) — kein Wert aus dem heutigen Stand, kein erfundener.
+ * Zuwachs des Kontos im Monat (W9-Lohn 3): Konto zum Monatsende minus Konto zum Ende des Vormonats.
+ *
+ * Bedeutung (W14 I-5): Das Konto rechnet „Übertrag + alle Monate des Kalenderjahres“ (kontoBis); der Übertrag ist
+ * damit der Stand zum Jahresbeginn. Der Zuwachs ist Ist − Soll des Monats (mit den Vormonaten, wie sie beim Abschluss
+ * galten). Im Januar ist er Konto − Übertrag — das ist Ist − Soll des Januars, gleich ob der Übertrag jährlich gepflegt
+ * oder ein einmaliger Startwert ist (der Übertrag hebt sich auf). In den übrigen Monaten das EINGEFRORENE Konto des
+ * abgeschlossenen Vormonats; wurde der Übertrag seit dessen Abschluss geändert (anderes `ue`), stünde die Änderung im
+ * Zuwachs — dann null (Prüffall), kein falscher Wert.
+ * Eintritt im Monat (W14 I-6): ohne Übertrag und ohne Konto eines Vormonats ist der Vorstand eindeutig 0 — Zuwachs ab
+ * Eintritt. Sonst (Vormonat offen oder ohne Konto, Übertrag bei Eintritt) null (Prüffall zuwachsFehlt).
  */
-function kontoZuwachs(m, w, pid, monat, konto, ue) {
+function kontoZuwachs(m, w, p, monat, konto, ue) {
   if (!Number.isFinite(konto)) return null;
   const vm = vormonate(monat);
-  let vorher;
-  if (!vm.length) vorher = ue;
-  else {
-    const v = vm[vm.length - 1];
-    const e = abgeschlossenerEintrag(m, v) ? w[`${pid}|${v}`] : null;
-    vorher = objekt(e) && Number.isFinite(e.k) ? e.k : null;
+  const zuwachs = (vorher) => Math.round((konto - vorher) * 100) / 100;
+  if (!vm.length) return zuwachs(ue);
+  const v = vm[vm.length - 1];
+  const e = abgeschlossenerEintrag(m, v) ? w[`${p.id}|${v}`] : null;
+  if (objekt(e) && Number.isFinite(e.k)) {
+    if (Number.isFinite(e.ue) && e.ue !== ue) return null;
+    return zuwachs(e.k);
   }
-  return Number.isFinite(vorher) ? Math.round((konto - vorher) * 100) / 100 : null;
+  const eintrittImMonat = typeof p.eintritt === "string" && p.eintritt.slice(0, 7) === monat;
+  return eintrittImMonat && ue === 0 && !objekt(e) ? zuwachs(0) : null;
 }
 
 /** Was das Einfrieren je Betrieb einmal braucht. */

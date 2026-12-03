@@ -230,3 +230,99 @@ describe("W9-Lohn 3: Mehrarbeit als Kontostand oder Zuwachs", { timeout: 180000 
     expect(F.datevHinweise(m, OKT).zuwachsFehlt).toBeUndefined();
   });
 });
+
+/* W14 zu 8609f337: L-5 (Januar mit Übertrag), I-5 (Übertrag geändert → Prüffall), I-6 (Eintritt im Monat: ab Eintritt). */
+describe("W9-Lohn 3 Nachtrag: Januar, Übertrag, Eintritt", { timeout: 180000 }, () => {
+  const JAN = "2026-01", FEB = "2026-02", OKT = "2026-10";
+  const mitZuwachs = (m) => ({ ...m, lohnarten: voll({ mehrarbeit: { form: "zuwachs" } }) });
+  const januarBetrieb = () => {
+    const m = betrieb();
+    m.personen = m.personen.map((p) => (p.id === "a1" ? { ...p, wochenstunden: 2, stundenuebertrag: 50 } : p));
+    for (const t of ["05", "06", "07", "08", "09", "12", "13"]) {
+      m.abweichungen[`a1|${JAN}-${t}`] = "F";
+      m.erfassung[`a1|${JAN}-${t}`] = { start: null, ende: null, bestaetigt: true, grund: "" };
+    }
+    return m;
+  };
+
+  it("L-5: Januar — Zuwachs = Konto − Übertrag (Übertrag 50 ≠ 0); kein Vormonat nötig", () => {
+    const w = F.istEinfrieren(mitZuwachs(januarBetrieb()), JAN);
+    const e = w[`a1|${JAN}`];
+    expect(e.ue).toBe(50);
+    expect(Number.isFinite(e.k)).toBe(true);
+    expect(e.kz).toBe(Math.round((e.k - 50) * 100) / 100);
+    expect(e.kz).not.toBe(e.k);
+  });
+
+  it("I-5: Übertrag nach dem Abschluss des Vormonats geändert → kein Zuwachs, Prüffall (sonst stünde die Änderung im Zuwachs)", async () => {
+    process.env.CENTRIC_LOHNARTEN_EDITOR = "true";
+    process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL = "true";
+    const post = (t, rumpf) => anfrage("monatsabschluss", { token: t, rumpf });
+    for (const [raum, neuUe] of [["w9-zuwachs-ue-gleich", 50], ["w9-zuwachs-ue-anders", 80]]) {
+      await raumMit(raum, januarBetrieb());
+      const tL = await token("l1", raum);
+      expect((await anfrage("lohnarten", { token: tL, rumpf: { lohnarten: voll({ mehrarbeit: { form: "zuwachs" } }) } })).status).toBe(200);
+      expect((await post(tL, { aktion: "abschliessen", monat: JAN, trotzPrueffaellen: true })).status).toBe(200);
+      const m = await mandant(raum);
+      m.personen = m.personen.map((p) => (p.id === "a1" ? { ...p, stundenuebertrag: neuUe } : p));
+      await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [m] }, { durch: "Pruefung" });
+      expect((await post(tL, { aktion: "abschliessen", monat: FEB, trotzPrueffaellen: true })).status).toBe(200);
+      const n = await mandant(raum);
+      const jan = n.istEingefroren[`a1|${JAN}`], feb = n.istEingefroren[`a1|${FEB}`];
+      if (neuUe === 50) expect(feb.kz).toBe(Math.round((feb.k - jan.k) * 100) / 100);
+      else {
+        expect(feb.kz).toBeNull();
+        expect(F.datevHinweise(n, FEB).zuwachsFehlt.map((x) => x.personId)).toContain("a1");
+      }
+    }
+  });
+
+  it("I-6: Eintritt im Monat ohne Übertrag → Zuwachs ab Eintritt (Vorstand 0); mit Übertrag bleibt der Prüffall", () => {
+    const m = mitZuwachs(betrieb());
+    m.personen = m.personen.map((p) => (p.id === "a2" ? { ...p, eintritt: "2026-10-05", zugehoerigkeit: [{ ab: "2026-10-05", einheitId: p.zugehoerigkeit[0].einheitId }] } : p));
+    const w = F.istEinfrieren(m, OKT);
+    expect(w[`a2|${OKT}`].kz).toBe(w[`a2|${OKT}`].k);
+    expect(w[`a1|${OKT}`].kz).toBeNull();
+    const mUe = { ...m, personen: m.personen.map((p) => (p.id === "a2" ? { ...p, stundenuebertrag: 5 } : p)) };
+    expect(F.istEinfrieren(mUe, OKT)[`a2|${OKT}`].kz).toBeNull();
+  });
+});
+
+/* W14 I-4: Betreiberwege übernehmen Lohnarten nicht ungeprüft. Anlegen mit eigenem Inhalt: geprüft (lohnartenFehler,
+   sonst 422), ohne Verlauf und ohne Mehrarbeitswahl (beides entsteht nur über POST /api/lohnarten). Betreiber-PUT
+   eines neuen Betriebs: Lohnarten verworfen (Startwerte), wie Monatsabschluss und eingefrorenes Ist. */
+describe("W14 I-4: Lohnarten auf den Betreiberwegen", { timeout: 120000 }, () => {
+  it("bestand-anlegen mit Inhalt: ungültig 422; gültig ohne Verlauf und Wahl gespeichert; null bleibt null", async () => {
+    const tb = (await sitzungAnlegen({ bestand: "w9-betreiber", name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0 },
+      2 * 3600 * 1000)).token;
+    const mit = (lohnarten) => { const m = betrieb(); m.lohnarten = lohnarten; return { version: VERSION, mandanten: [m] }; };
+    const f = await anfrage("bestand-anlegen", { token: tb, rumpf: { bestand: "w9-anlegen-kaputt", inhalt: mit(voll({ grund: { quelle: "" } })) } });
+    expect(f.status, f.roh.slice(0, 200)).toBe(422);
+    expect(f.text || f.fehler).toMatch(/Quelle/);
+    const gefaelscht = voll({ mehrarbeit: { form: "zuwachs" } });
+    gefaelscht.grund.verlauf = [{ nr: "0", text: "erfunden", bis: "2000-01-01T00:00:00.000Z" }];
+    const ok = await anfrage("bestand-anlegen", { token: tb, rumpf: { bestand: "w9-anlegen-ok", inhalt: mit(gefaelscht) } });
+    expect(ok.status, ok.roh.slice(0, 200)).toBe(200);
+    const la = (await mandant("w9-anlegen-ok")).lohnarten;
+    expect(la.grund).toEqual({ nr: "1000", text: "Gehalt", quelle: "Lohnartenschlüssel Lohnbüro (erfunden)" });
+    expect(la.mehrarbeit.form).toBeUndefined();
+    const leer = await anfrage("bestand-anlegen", { token: tb, rumpf: { bestand: "w9-anlegen-null", inhalt: mit(null) } });
+    expect(leer.status, leer.roh.slice(0, 200)).toBe(200);
+    expect((await mandant("w9-anlegen-null")).lohnarten ?? null).toBeNull();
+  });
+
+  it("Betreiber-PUT eines neuen Betriebs: Lohnarten verworfen; bestehender Betrieb unverändert (Betreiberstamm)", async () => {
+    const { zusammenfuehren } = await import("../server/lib/rechte.mjs");
+    const alt = betrieb();
+    alt.lohnarten = voll();
+    const g = { version: VERSION, mandanten: [alt] };
+    const u = JSON.parse(JSON.stringify(g));
+    u.mandanten[0].lohnarten = voll({ grund: { nr: "9999" } });
+    u.mandanten.push({ ...betrieb(), id: "m2", lohnarten: voll({ mehrarbeit: { form: "zuwachs" } }) });
+    const e = zusammenfuehren(g, u, { rolle: "betreiber", person: null, betrieb: 0 });
+    expect(e.verweigert).toBeFalsy();
+    expect(e.mandanten[0].lohnarten).toEqual(alt.lohnarten);
+    expect(e.mandanten[1].id).toBe("m2");
+    expect("lohnarten" in e.mandanten[1]).toBe(false);
+  });
+});
