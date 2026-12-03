@@ -31,7 +31,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@a10bdb9f` · Produktion 
 | live (Image und produktiv konfiguriert) | 92 | 25 | 10 |
 | live geprüft | 35 | 23 | 69 |
 
-127 Funktionen · blockiert 66 · fehlerhaft 0 · Funktionsfortschritt 72,0 % · Design 47/47 umgesetzt, abgenommen deckungsgleich 12 · gering 13 · Abweichung 14 · nicht vergleichbar 8 · nicht abgenommen 0 (Designfortschritt 76,9 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 73,4 %
+127 Funktionen · blockiert 66 · fehlerhaft 0 · Funktionsfortschritt 72,0 % · Design 47/47 umgesetzt, abgenommen deckungsgleich 12 · gering 18 · Abweichung 11 · nicht vergleichbar 6 · nicht abgenommen 0 (Designfortschritt 80,1 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 74,2 %
 
 - Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.
 - Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.
@@ -84,7 +84,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@a10bdb9f` · Produktion 
 | P15 | Planung | Abwesenheiten, Krankmeldung mit Lücke und Ersatzvorschlag | ja | ja | teilweise | Mailbenachrichtigung live nicht geprüft (Mailweg seit 0ed91cc live) | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), F4: Krankmeldung am Telefon, Lücke und Ersatzvorschlag im Lagebild, Rückzug durch die Person (Plan unverändert); endgültige Bestätigung nur lokal belegt; Mail fehlt |
 | P16 | Planung | Notrufe | ja | ja | ja |  | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), F8: Hilfe anfordern (Technischer Ausfall) an die drei Empfänger des Prüfbetriebs (ohne Mail/Push-Abo), „Übernehme ich“, Quittung für die meldende Person sichtbar |
 | P17 | Planung | Meine Schichten | ja | ja | nein |  |  |
-| P18 | Planung | Planfreigabe, Entwürfe nicht an Beschäftigte | teilweise | ja | ja | WP-23 IN_PROGRESS | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), F1: Entwurf für Beschäftigte unsichtbar, Monat im Prüfbetrieb freigegeben, danach sichtbar (API und Mein Plan am Telefon) |
+| P18 | Planung | Planfreigabe, Entwürfe nicht an Beschäftigte | teilweise | ja | ja | WP-23 IN_PROGRESS | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), F1: Entwurf für Beschäftigte unsichtbar, Monat im Prüfbetrieb freigegeben, danach sichtbar (API und Mein Plan am Telefon). Entwurfsmodell (WP-23 Option C), dunkel hinter Schalter: P18-1 bis P18-4 und P18-6 auf acc45 (a99f9cd3, 053d33eb/71c3ef51, 0de85435, 72f90dde/e9d5bb1f, 0f48345e/01e07d25, 2f2b511f), P18-5 Mitteilungen auf w7/module (2f19a096, P18-5b ca0b7f8d mit L-2 behoben, noch nicht auf acc45); Reviews W6b ohne offenen Befund außer L-2 (in P18-5b behoben); offen P18-7 bis P18-13 (Schreibweg Entwurf, Sofortänderung, Oberfläche, Migration, E2E) sowie Entscheidungen I-10/I-11 (E-13) |
 | P19 | Planung | Dienstarten | ja | ja | nein |  |  |
 | P20 | Planung | Kalender-Feed (ICS) | ja | ja | nein | WP-24b (Altfeeds) |  |
 | P21 | Planung | Ausgleich planen | ja | ja | nein |  |  |
