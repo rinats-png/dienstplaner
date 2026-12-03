@@ -150,15 +150,21 @@ describe("Blocker nach Art", () => {
     expect(f.blockiertNachArt).toEqual({ extern: 1, umsetzung: 2, intern: 1 });
     expect(Object.keys(BLOCKER_ARTEN)).toEqual(["extern", "umsetzung", "intern"]);
   });
-  it("Prüfung: Art Pflicht bei Blocker, keine Art ohne Blocker, „umsetzung“ genau bei „entschieden E-n“", () => {
+  it("Prüfung: Art Pflicht bei Blocker, keine Art ohne Blocker, „umsetzung“ genau bei „entschieden E-n“ oder „entschieden P-n“", () => {
     const fehler = funktionenPruefen([mit("1", "X"), mit("2", "X", "irgendwas"), mit("3", "", "extern"),
-      mit("4", "entschieden E-6: x", "extern"), mit("5", "WP-15 REVIEW", "umsetzung"), mit("6", "entschieden E-6: x", "umsetzung")]).join("\n");
+      mit("4", "entschieden E-6: x", "extern"), mit("5", "WP-15 REVIEW", "umsetzung"), mit("6", "entschieden E-6: x", "umsetzung"),
+      /* Preisentscheidung des Betreibers (P-1 bis P-7, 03.12.2026) zählt wie E-n (Koordinator 03.12.) */
+      mit("7", "entschieden P-1…P-7 (Betreiber 03.12.2026): x", "umsetzung"), mit("8", "entschieden P-2: x", "extern"),
+      mit("9", "entschieden I-2: x", "umsetzung")]).join("\n");
     expect(fehler).toContain("(1): blockerArt = undefined");
     expect(fehler).toContain("(2): blockerArt = \"irgendwas\"");
     expect(fehler).toContain("(3): blockerArt ohne Blocker");
     expect(fehler).toContain("(4): blockerArt umsetzung genau dann");
     expect(fehler).toContain("(5): blockerArt umsetzung genau dann");
     expect(fehler).not.toContain("(6)");
+    expect(fehler).not.toContain("(7)");
+    expect(fehler).toContain("(8): blockerArt umsetzung genau dann");
+    expect(fehler).toContain("(9): blockerArt umsetzung genau dann");
   });
   it("ohne Formeländerung: der Fortschritt ist mit und ohne blockerArt gleich", () => {
     const q = quellenLesen();
@@ -166,12 +172,12 @@ describe("Blocker nach Art", () => {
     expect(funktionenAuswerten(ohne).fortschritt).toBe(funktionenAuswerten(q.funktionen).fortschritt);
     expect(funktionenAuswerten(ohne).punkte).toBe(funktionenAuswerten(q.funktionen).punkte);
   });
-  it("echte Quellen: die 30 Betreiberentscheidungen vom 03.12.2026 stehen als „entschieden, in Umsetzung“; Bericht und Doku nennen die Aufteilung", () => {
+  it("echte Quellen: die 31 Blocker mit Betreiberentscheidung vom 03.12.2026 (30 E-n, W2 mit P-1…P-7) stehen als „entschieden, in Umsetzung“; Bericht und Doku nennen die Aufteilung", () => {
     const q = quellenLesen();
     const f = funktionenAuswerten(q.funktionen);
-    expect(f.blockiertNachArt.umsetzung).toBe(30);
+    expect(f.blockiertNachArt.umsetzung).toBe(31);
     expect(f.blockiertNachArt.extern + f.blockiertNachArt.umsetzung + f.blockiertNachArt.intern).toBe(f.blockiert);
-    expect(berichtText(kennzahlen(q))).toMatch(/blockiert nach Art: extern bzw\. Betreiber offen \d+ · entschieden, in Umsetzung 30 · interne Arbeit oder Prüfung offen \d+/);
-    expect(dokuBlock(q)).toContain("entschieden, in Umsetzung 30");
+    expect(berichtText(kennzahlen(q))).toMatch(/blockiert nach Art: extern bzw\. Betreiber offen \d+ · entschieden, in Umsetzung 31 · interne Arbeit oder Prüfung offen \d+/);
+    expect(dokuBlock(q)).toContain("entschieden, in Umsetzung 31");
   });
 });

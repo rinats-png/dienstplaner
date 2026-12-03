@@ -77,6 +77,15 @@ Davon sind 120 nicht ja/ja/ja. 66 Funktionen haben einen Blocker. Die Klassen si
 > - interne Arbeit oder Prüfung offen: 19.
 >
 > Der Fortschritt bleibt davon unberührt. Die Tabelle unten ist der Stand von 10:17.
+>
+> Nachtrag für den Bericht 14:17 (acc45 296da32a, Preisentscheidung P-1 bis P-7): Die Zählung ist jetzt
+> 16 extern · 31 in Umsetzung · 19 intern, zusammen weiter 66.
+> - W2 (Preise) ist entschieden (P-1 bis P-7) und wechselt von extern zu „in Umsetzung“. Die Regel lautet jetzt
+>   „entschieden E-n“ oder „entschieden P-n“.
+> - Z17 und K1 bis K4: Der Teil „Preise weiter offen“ entfällt (P-4); die Art bleibt.
+> - E-14, E-15 Schritt 4–5, M-8, E-2 (vorbereitet, dunkel) und W9-B7 sind integriert, aber nicht live. Keiner dieser Stände
+>   war ein Blocker in `funktionen.json`, keine Zählung ändert sich. Mit der nächsten Auslieferung ändern sie Belege,
+>   nicht Blocker. P18 (WP-23) bleibt in Arbeit.
 
 | Klasse | Anzahl | Nr |
 |---|---|---|

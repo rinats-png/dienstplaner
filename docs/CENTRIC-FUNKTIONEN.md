@@ -23,7 +23,7 @@ Maßgeblich für Status und Zählung ist dieser Abschnitt; er wird aus `docs/ken
 
 <!-- KENNZAHLEN:ANFANG (erzeugt: node werkzeug/kennzahlen.mjs schreiben; nicht von Hand ändern) -->
 
-Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@d0c53455` · Produktion `centric-dp:d0c5345 (11:12 UTC)` · Quelle `docs/kennzahlen/funktionen.json`
+Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@296da32a` · Produktion `centric-dp:d0c5345 (11:12 UTC)` · Quelle `docs/kennzahlen/funktionen.json`
 
 | Spalte | ja | teilweise | nein |
 |---|---|---|---|
@@ -31,7 +31,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@d0c53455` · Produktion 
 | live (Image und produktiv konfiguriert) | 92 | 25 | 10 |
 | live geprüft | 42 | 31 | 54 |
 
-127 Funktionen · blockiert 66 (extern bzw. Betreiber offen 17 · entschieden, in Umsetzung 30 · interne Arbeit oder Prüfung offen 19) · fehlerhaft 0 · Funktionsfortschritt 74,6 % · Design 47/47 umgesetzt, abgenommen deckungsgleich 12 · gering 23 · Abweichung 6 · nicht vergleichbar 6 · nicht abgenommen 0 (Designfortschritt 82,7 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 76,8 %
+127 Funktionen · blockiert 66 (extern bzw. Betreiber offen 16 · entschieden, in Umsetzung 31 · interne Arbeit oder Prüfung offen 19) · fehlerhaft 0 · Funktionsfortschritt 74,6 % · Design 47/47 umgesetzt, abgenommen deckungsgleich 12 · gering 23 · Abweichung 6 · nicht vergleichbar 6 · nicht abgenommen 0 (Designfortschritt 82,7 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 76,8 %
 
 - Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.
 - Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.
@@ -42,7 +42,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@d0c53455` · Produktion 
 | Nr | Bereich | Funktion | entwickelt | live | live geprüft | Blocker | Beleg |
 |---|---|---|---|---|---|---|---|
 | W1 | Website | Inhaltsseiten (Start, Funktionen, Branchen, Sicherheit, Über uns, Wissen, Rotation, FAQ, 404) | ja | ja | ja |  | 26/26 Dateien öffentlich byte-gleich (CENTRIC-STAND.md, Release 20261203T061831…) |
-| W2 | Website | Preise und Preisrechner | teilweise | ja | teilweise | Preise und Buchungsbedingungen weiter offen (Betreiber); Paketbeschreibungen entschieden E-6 (Betreiber 03.12.2026) | ausgeliefert byte-gleich; Rechner nicht bedient |
+| W2 | Website | Preise und Preisrechner | teilweise | ja | teilweise | entschieden P-1…P-7 (Betreiber 03.12.2026): Preise, Pakete, Rabatte; eine versionierte Preisquelle für Website, Rechner, Konsole und Abrechnung (W12), Website aus der Preisquelle (W4); öffentlich erst mit Rechtsfreigabe der Vertrags-/AGB-Texte, bis dahin mit Stufenhinweis | ausgeliefert byte-gleich; Rechner nicht bedient |
 | W3 | Website | Kontakt, Vorführung/Test anfragen | teilweise | ja | teilweise | entschieden E-10 (Betreiber 03.12.2026): Serverformular im Image, dunkel bis CENTRIC_KONTAKTFORMULAR und Postfach gesetzt sind (dce37e59, 5547e0ed) | ausgeliefert byte-gleich; Live-Prüfung W1 gegen centric-dp:d0c5345 (2026-12-03 11:21–11:29 UTC, Prüfbetrieb A, erfundene Daten, e2e/live/abnahme-d0c5345.live.mjs), E-10: Kontaktformular aus — POST/GET /api/kontakt und /api/kontakt/marke auf app.centric-dienstplanung.de und centric-dienstplanung.de je 404 |
 | W4 | Website | Rechtsseiten (Impressum, Datenschutz, AGB, Barrierefreiheit) | teilweise | ja | ja | Rechtsfreigabe fehlt (WP-36, E-18) | ausgeliefert, ohne 404 |
 | W5 | Website | Website im neuen Design (Referenz) | ja | ja | teilweise |  | fcf7195 live, Instrument Sans; Referenzabgleich/vorschau.png läuft (W4) |
@@ -62,7 +62,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@d0c53455` · Produktion 
 | Z14 | Zugang | Zugangscodes erzeugen, Übersicht, sperren | ja | ja | ja | WP-44/E-15 Code-Rotation | Live-Suite gegen centric-dp:0ed91cc (2026-12-03, Prüfbetrieb A gum3g, ohne Selbststart), Q2: Einladung (nur Link) → persönlicher Code → Anmeldung 200; Sperre dieses Codes (API der Leitung) → Anmeldung 403, alte Sitzung 401 |
 | Z15 | Zugang | Betreiberkonsole: Mandanten, Neuer Mandant, Selbststarts, Demozugänge, Adressänderungen | ja | ja | nein |  |  |
 | Z16 | Zugang | Betreiber: Rechnungen, Tarife, Rechner | ja | ja | nein |  |  |
-| Z17 | Zugang | Betreiber: Pakete zubuchen | ja | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): Freischaltung für autorisierte Testbetriebe getrennt von der Buchung bauen (W12); Preise weiter offen |  |
+| Z17 | Zugang | Betreiber: Pakete zubuchen | ja | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): Freischaltung für autorisierte Testbetriebe getrennt von der Buchung bauen (W12); Preise entschieden P-4 (Betreiber 03.12.2026) |  |
 | Z18 | Zugang | Datenraum löschen | ja | ja | nein |  |  |
 | Z19 | Zugang | Bestätigung der Mailadresse | ja | nein | nein | entschieden E-16 (Betreiber 03.12.2026): CENTRIC_MAILBESTAETIGUNG mit der Registrierung einschalten und live prüfen; Mailweg erledigt |  |
 | Z20 | Zugang | Passwort zurücksetzen für Konten (Anfrage, Mail-Link, Einlösen) | ja | nein | nein | entschieden E-16 (Betreiber 03.12.2026): keine Konten, bis die Registrierung eingeschaltet ist (Z4); Mailweg erledigt | cf24dd44 (neu seit b4c347a3); Mailweg SMTP live (0ed91cc); Registrierungs- und Rücksetzmail Ende zu Ende im isolierten Probecontainer mit gleicher Konfiguration geprüft (Koordinator 2026-12-03) |
@@ -110,7 +110,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@d0c53455` · Produktion 
 | M10 | Branchenmodule | Anlagenbindung | ja | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): Modul für Testbetriebe freischaltbar (W12); WP-19.10 |  |
 | M11 | Branchenmodule | Maschinenqualifikationen | ja | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): Modul für Testbetriebe freischaltbar (W12); WP-19.11 |  |
 | M12 | Branchenmodule | Kontischichtmodelle mit Stufenversatz | ja | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): Modul für Testbetriebe freischaltbar (W12); WP-19.12 |  |
-| K1 | Branchenmodule | Paket Sicherheit | teilweise | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): Paket technisch vollständig, Freischaltung für Testbetriebe, sachliche Beschreibung (W12); Preise weiter offen |  |
+| K1 | Branchenmodule | Paket Sicherheit | teilweise | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): Paket technisch vollständig, Freischaltung für Testbetriebe, sachliche Beschreibung (W12); Paketpreise entschieden P-4 (Betreiber 03.12.2026) |  |
 | K2 | Branchenmodule | Paket Pflege | teilweise | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): wie K1 |  |
 | K3 | Branchenmodule | Paket Klinik | teilweise | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): wie K1 |  |
 | K4 | Branchenmodule | Paket Industrie | teilweise | teilweise | nein | entschieden E-6 (Betreiber 03.12.2026): wie K1 |  |
