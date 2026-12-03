@@ -164,6 +164,13 @@ export const startStil = () => `
 .qa-chip{width:36px; height:36px; border-radius:var(--v4-r-mittel); display:grid; place-items:center; flex:none;
   background:var(--st-still); color:var(--st-akzent);}
 @media (max-width: 900px){ .qa-raster{grid-template-columns:minmax(0, 1fr);} }
+/* E-12 (Betreiberentscheidung 2026-12-03): Im dunklen Seitenkopf trägt die Bildmarke ein helles Markenquadrat mit dunklem C;
+   der Akzentpunkt bleibt in der Markenfarbe. Wie die HTML-Referenz: Quadrat in der Schriftfarbe (--v4-text), C in der Kartenfläche
+   (--v4-flaeche), nur Tokens (startseite.test.js). Nur .kopf-marke: Favicon, App-Symbol, Anmeldung und die Startsequenz (Canvas, Ziel in main.jsx) bleiben.
+   Der Übergang glättet den Themenwechsel (nur Farbe, keine Größe, kein Neuaufbau). */
+:root[data-thema="dunkel"] .kopf-marke svg rect{fill:var(--v4-text);}
+:root[data-thema="dunkel"] .kopf-marke svg path{stroke:var(--v4-flaeche);}
+@media (prefers-reduced-motion: no-preference){ .kopf-marke svg rect, .kopf-marke svg path{transition:fill .2s ease, stroke .2s ease;} }
 /* W3-Abgleich 14: Zyklusraster breiter als „Vorlagen und Versatz“, schmal untereinander. */
 .sf-raster{display:grid; grid-template-columns:minmax(0, 1.6fr) minmax(0, 1fr); gap:16px; align-items:start;}
 .sf-raster > *{min-width:0;}
