@@ -51,7 +51,7 @@
    datenschutzlauf:letzter.
    ========================================================================== */
 
-import { raeumen, vorschau, berichtstext, aufbewahrungFehler } from "./aufbewahrung.mjs";
+import { raeumen, vorschau, berichtstext, aufbewahrungFehler, stichtage } from "./aufbewahrung.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { kontingent, sicherungAnlegen } from "./sicherungen.mjs";
 import { protokoll, spurAufraeumen } from "./schutz.mjs";
@@ -145,7 +145,7 @@ export async function datenschutzLauf(store, { jetzt = new Date(), spur = true, 
     /* T-15: In-App-Sicherungen älter als SICHERUNGS_PLAN.hoechstalterTage (90) — gezählt in jedem Modus;
        davon behalten, weil sie zu den neuesten ihres Kontingents gehören. Nur Anzeige. */
     sicherungenAelterHoechstalter: 0, sicherungenAelterHoechstalterBehalten: 0,
-    feeddatenGeloescht: 0, feeddatenFaellig: 0, fehler: [] };
+    feeddatenGeloescht: 0, feeddatenFaellig: 0, abbilderGeloescht: 0, abbilderFaellig: 0, fehler: [] };
   if (modus === "aus") return { ...vermerk, uebersprungen: true };
   if (laeuft) return { ...vermerk, uebersprungen: true };
   laeuft = true;
@@ -227,6 +227,11 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
             }
           }
         }
+        /* 1b. Abbilder veröffentlichter Planversionen (WP-23 Option C, P18-6): mit der Plandatenfrist ihres Betriebs (ganzer Monat
+              aus der Frist); Abbilder eines Betriebs, den es im Raum nicht mehr gibt, ebenfalls. Unlesbare Schlüssel und Betriebe
+              mit ungültiger Frist bleiben liegen (nie still löschen). Vorschau: nur zählen. */
+        await abbilderRaeumen(store, raum, g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : null,
+          heute, { loeschen, vermerk });
         /* 2. In-App-Sicherungen nach festem Plan */
         const { blobs } = await store.list({ prefix: `sicherung:${raum}:` });
         const eintraege = [];
@@ -268,6 +273,27 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
 }
 
 /** feeddaten:* zählen (Vorschau) oder löschen (an). Ein Fehler beim Auflisten oder Löschen wird gemeldet, nie verschluckt. */
+/** Abbilder eines Raums nach Frist räumen (P18-6). Ohne lesbaren Bestand: nichts (fail-closed). */
+async function abbilderRaeumen(store, raum, mandanten, heute, { loeschen, vermerk }) {
+  if (!mandanten) return;
+  const { blobs } = await store.list({ prefix: `veroeffentlicht:${raum}:` });
+  if (!blobs.length) return;
+  const weg = [];
+  for (const b of blobs) {
+    const teile = String(b.key).slice(`veroeffentlicht:${raum}:`.length).split(":");
+    if (teile.length !== 3 || !/^\d{4}-(0[1-9]|1[0-2])$/.test(teile[1])) continue;
+    const m = mandanten.find((x) => x && typeof x === "object" && String(x.id) === teile[0]);
+    if (!m) { weg.push(b.key); continue; }
+    if (aufbewahrungFehler(m.aufbewahrung)) continue;
+    const [j, mo] = teile[1].split("-").map(Number);
+    const ende = new Date(Date.UTC(j, mo, 0)).toISOString().slice(0, 10);
+    if (ende < stichtage(m, heute).plan) weg.push(b.key);
+  }
+  if (!loeschen) { vermerk.abbilderFaellig += weg.length; return; }
+  for (const k of weg) { await store.delete(k); vermerk.abbilderGeloescht += 1; }
+  if (weg.length) await protokoll("loeschlauf", "system", "erfolg", `${raum}: ${weg.length} Abbild(er) veröffentlichter Planversionen entfernt`);
+}
+
 export async function feeddatenRaeumen(store, { loeschen, vermerk }) {
   let schluessel = [];
   try { schluessel = (await store.list({ prefix: "feeddaten:" })).blobs.map((b) => b.key); }
