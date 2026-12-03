@@ -104,6 +104,12 @@ und im Eintrag „wiederhergestellt“ des Betriebsprotokolls; je Modell-/Zuordn
 `schichtmodell`, nur Kennungen). Prüfung: `pruefungen/p2-26-wiederherstellen-zuordnungen.test.js`. Variante B (geschützte
 Abschnitte aus dem jetzigen Stand behalten) bleibt Ziel, nicht gebaut.
 
+**Auskunft (P2-25, Betreiberentscheidung 2026-11-25: Variante C, gebaut 2026-12-03, `w2/server`):** `server/lib/auskunft.mjs`
+gibt die Definition der Modelle der eigenen Zuordnungen mit (`schichtmodelle`: Kennung, Name, Zyklustage; wie
+`MODELL_FELDER_EIGEN`). In der eigenen Auskunft steht an einer Zuordnung statt `geaendertVon` nur `geaendertVonRolle` (Rolle
+aus dem Personendatensatz; unbekannt: weggelassen). Die Auskunft durch die Leitung bleibt beim gespeicherten Datensatz.
+Prüfung: `pruefungen/imp6-planwirkung.test.js` Q7.
+
 ## Offene Fragen an den Betreiber
 
 1. Gilt „ab morgen“ als frühester Wechsel, oder darf ein Wechsel für **heute** gelten (laufende Schichten)?

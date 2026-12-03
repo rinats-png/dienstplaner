@@ -38,7 +38,7 @@
 import { fristen } from "./aufbewahrung.mjs";
 import { geplanterDienst, tagePlus } from "./zeiterfassung.mjs";
 import { accountLesenPerId } from "./accounts.mjs";
-import { BESTAETIGUNG_FELDER, wachbuchEigene } from "./sicht.mjs";
+import { BESTAETIGUNG_FELDER, wachbuchEigene, MODELL_FELDER_EIGEN } from "./sicht.mjs";
 import { modulprotokollPositiv } from "./branchenmodule.mjs";
 /* Eingefrorenes Ist mit aufgelöster Dienstart (Schema 2 verweist auf das Verzeichnis des Monats, WP-16 Nachtrag). */
 import { eingefrorenFuerPerson } from "./isteinfrieren.mjs";
@@ -140,6 +140,33 @@ const LUECKEN_SELBST = [
 const BESTAETIGUNG_SELBST = BESTAETIGUNG_FELDER.filter((f) => f !== "durch" && f !== "durchId");
 const felder = (o, liste) => Object.fromEntries(liste.filter((f) => f in o).map((f) => [f, o[f]]));
 
+/* Schichtmodelle je Person (IMP-6, ENTSCHEIDUNGSLISTE P2-25, Betreiberentscheidung 2026-11-25: Variante C).
+   - Die Definition (Kennung, Name, Zyklustage — wie die Sicht der Beschäftigten, MODELL_FELDER_EIGEN) der Modelle, die
+     eine eigene Zuordnung nennt, steht in der Auskunft: ohne sie ist die Zuordnung nicht verständlich.
+   - In der eigenen Auskunft steht an einer Zuordnung statt der Kennung der handelnden Person (`geaendertVon`) nur
+     deren Rolle (`geaendertVonRolle`, aus dem Personendatensatz; unbekannt: weggelassen) — wie bei den Bestätigungen
+     (N-2). Die Auskunft durch die Leitung bleibt beim gespeicherten Datensatz (die Leitung sieht ihn ohnehin). */
+const ZUORDNUNGEN = "schichtmodellZuordnungen";
+const eintrag = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+function schichtmodelleDerPerson(m, p) {
+  const ids = new Set(liste(p && p[ZUORDNUNGEN]).filter(eintrag).map((z) => z.modellId)
+    .filter((id) => (typeof id === "string" || typeof id === "number") && String(id) !== "betrieb").map(String));
+  return liste(m.schichtmodelle).filter((x) => eintrag(x) && ids.has(String(x.id))).map((x) => felder(x, MODELL_FELDER_EIGEN));
+}
+function zuordnungenOhneKennungDritter(m, p) {
+  if (!eintrag(p) || !Array.isArray(p[ZUORDNUNGEN])) return p;
+  const rolleVon = (id) => {
+    const x = liste(m.personen).find((q) => eintrag(q) && gleich(q.id, id));
+    return x && typeof x.rolle === "string" && x.rolle ? x.rolle : null;
+  };
+  return { ...p, [ZUORDNUNGEN]: p[ZUORDNUNGEN].map((z) => {
+    if (!eintrag(z) || !("geaendertVon" in z)) return z;
+    const { geaendertVon, ...rest } = z;
+    const r = rolleVon(geaendertVon);
+    return r ? { ...rest, geaendertVonRolle: r } : rest;
+  }) };
+}
+
 /**
  * Baut die Auskunft.
  * @param {object} m  der Betrieb (vollständig bzw. in der Sicht der anfragenden Leitung)
@@ -236,7 +263,8 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
       abwesenheitsgruendeMonate: f.gruendeMonate, letzterLoeschlauf: f.zuletztGeraeumt,
       protokollTage: PROTOKOLL_TAGE,
     },
-    person,
+    person: selbst ? zuordnungenOhneKennungDritter(m, person) : person,
+    ...(schichtmodelleDerPerson(m, person).length ? { schichtmodelle: schichtmodelleDerPerson(m, person) } : {}),
     stempel: nachTag(m.einstempeln, pid),
     istZeiten: nachTag(m.erfassung, pid),
     /* Monatsabschluss (WP-16): das eingefrorene Ist abgeschlossener Monate (Review H1) und die nach dem

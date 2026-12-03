@@ -678,19 +678,43 @@ describe("S. Schalter CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe AUS; PR 2: verbunde
 });
 
 /* ======================================================================== */
-describe("Q7. Selbstauskunft (Art. 15 DSGVO) für schichtmodellZuordnungen — festgehaltener Stand", () => {
-  it("die eigene Auskunft enthält die Zuordnungen vollständig (mit Wann/Wer/Version), nicht aber die Modelldefinition", async () => {
+describe("Q7. Selbstauskunft (Art. 15 DSGVO) für schichtmodellZuordnungen — P2-25 Variante C (Betreiberentscheidung 2026-11-25)", () => {
+  const stempel = { geaendertAm: "2026-12-01T00:00:00.000Z", geaendertVon: "l1", version: 3 };
+  const mitLeitung = (p) => betrieb([p, person("l1", null, { rolle: "leitung" }), person("x9", [{ ...zu("zx", "len5", "2027-01-01"), ...stempel }])]);
+  it("eigene Auskunft: Zuordnungen vollständig, Modelldefinition (Kennung, Name, Zyklustage) dabei, statt der Kennung der handelnden Person nur deren Rolle", async () => {
     const { auskunftBauen } = await import("../server/lib/auskunft.mjs");
-    const p = person("a1", [{ ...zu("z1", "fsn", "2027-01-01", null, 2), geaendertAm: "2026-12-01T00:00:00.000Z", geaendertVon: "l1", version: 3 }]);
-    const m = betrieb([p]);
+    const p = person("a1", [{ ...zu("z1", "fsn", "2027-01-01", null, 2), ...stempel }, zu("z0", "betrieb", null, "2026-12-31")]);
+    const m = mitLeitung(p);
     const a = auskunftBauen(m, p, { raum: "r", erstellt: "2027-01-10T10:00:00.000Z", umfang: "selbst" });
-    expect(a.person.schichtmodellZuordnungen).toEqual(p.schichtmodellZuordnungen);
-    expect(JSON.stringify(a.person.schichtmodellZuordnungen)).toContain("geaendertVon");
-    expect("schichtmodelle" in a).toBe(false);
-    expect(JSON.stringify(a)).not.toContain("FSN frei");                 // Name und Zyklustage des Modells fehlen
+    expect(a.person.schichtmodellZuordnungen).toEqual([
+      { ...zu("z1", "fsn", "2027-01-01", null, 2), geaendertAm: stempel.geaendertAm, version: 3, geaendertVonRolle: "leitung" },
+      zu("z0", "betrieb", null, "2026-12-31")]);
+    expect(JSON.stringify(a.person)).not.toContain("geaendertVon\"");
+    expect(JSON.stringify(a)).not.toMatch(/"l1"/);
+    /* nur die eigenen Modelle (nicht len5 einer anderen Person, nicht das Betriebsmodell), ohne Stempel */
+    expect(a.schichtmodelle).toEqual([{ id: "fsn", name: "FSN frei", tage: ["F", "F", "S", "S", "N", "N", "-", "-"] }]);
+    /* gespeicherter Datensatz unverändert */
+    expect(p.schichtmodellZuordnungen[0].geaendertVon).toBe("l1");
     /* Der Plan der Auskunft folgt der Planrechnung: mit Wirkung das Modell (fsn ab Index 2: S am 01.01.2027). */
     an();
     const mit = auskunftBauen(m, p, { raum: "r", erstellt: "2027-01-10T10:00:00.000Z", umfang: "selbst" });
     expect(mit.plan.find((x) => x.datum === "2027-01-01")).toEqual({ datum: "2027-01-01", dienst: "S" });
   });
+  it("unbekannte handelnde Person: keine Rolle, keine Kennung; ohne Zuordnungen kein Feld schichtmodelle", async () => {
+    const { auskunftBauen } = await import("../server/lib/auskunft.mjs");
+    const p = person("a1", [{ ...zu("z1", "fsn", "2027-01-01"), ...stempel, geaendertVon: "weg" }]);
+    const a = auskunftBauen(betrieb([p]), p, { raum: "r", erstellt: "2027-01-10T10:00:00.000Z", umfang: "selbst" });
+    expect(a.person.schichtmodellZuordnungen[0]).not.toHaveProperty("geaendertVon");
+    expect(a.person.schichtmodellZuordnungen[0]).not.toHaveProperty("geaendertVonRolle");
+    const q = person("a2", null);
+    expect("schichtmodelle" in auskunftBauen(betrieb([q]), q, { raum: "r", erstellt: "2027-01-10T10:00:00.000Z", umfang: "selbst" })).toBe(false);
+  });
+  it("Auskunft durch die Leitung: Zuordnungen wie gespeichert (die Leitung sieht sie ohnehin), Modelldefinition dabei", async () => {
+    const { auskunftBauen } = await import("../server/lib/auskunft.mjs");
+    const p = person("a1", [{ ...zu("z1", "fsn", "2027-01-01"), ...stempel }]);
+    const a = auskunftBauen(mitLeitung(p), p, { raum: "r", erstellt: "2027-01-10T10:00:00.000Z", umfang: "leitung" });
+    expect(a.person.schichtmodellZuordnungen).toEqual(p.schichtmodellZuordnungen);
+    expect(a.schichtmodelle.map((x) => x.id)).toEqual(["fsn"]);
+  });
 });
+
