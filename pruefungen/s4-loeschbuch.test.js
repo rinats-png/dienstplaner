@@ -10,7 +10,7 @@
 // zeit-ok: Tage werden fest übergeben; die Uhr bestimmt nur Zeitstempel als Datenwert.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -177,3 +177,63 @@ describe("S-4 Schalter, Freigabe, Ausnahme", () => {
       .toEqual({ ok: false, grund: "begruendung" });
   });
 });
+
+describe("S-4 Ausnahmeweg mit gültigem Betreibercode und TOTP (Fixture wie betreiber-zweifaktor.test.js)", () => {
+  const CODE = "BTR4-LOES-CH01";
+  async function alleDateien(dir) {
+    const aus = [];
+    for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const q = path.join(dir, e.name);
+      if (e.isDirectory()) aus.push(await alleDateien(q)); else aus.push(await readFile(q, "utf8"));
+    }
+    return aus.join("\n");
+  }
+
+  it("wirkt genau für diesen Raum, wird protokolliert; derselbe Code kein zweites Mal; ein fremder Raum bleibt gesperrt", async () => {
+    process.env.CENTRIC_LOESCHBUCH = "true";
+    const st = laden();
+    const { kontoSchreiben } = await import("../server/lib/konten.mjs");
+    const { ablageSchluessel } = await import("../server/lib/codes.mjs");
+    const Z = await import("../server/lib/zweifaktor.mjs");
+    const { betreiberZweifaktorId } = await import("../server/lib/betreiber-zweifaktor.mjs");
+    const b = await L.loeschbuchGeprueft(st);
+    try {
+      await kontoSchreiben(st, ablageSchluessel(CODE), { name: "Betreiber Probe", bestand: "betreiber-probe",
+        rolle: "betreiber", person: null, betrieb: 0, mandantId: null, angelegt: "2026-01-01T00:00:00.000Z" });
+      const id = betreiberZweifaktorId(ablageSchluessel(CODE));
+      const t0 = Date.now();
+      const ein = await Z.zweifaktorBeginnen(st, id, { name: "Betreiber Probe" });
+      const code = (ms) => Z.hotp(Z.base32Dekodieren(ein.geheimnis), Z.schrittZu(ms));
+      expect((await Z.zweifaktorBestaetigen(st, id, code(t0), t0)).ok ?? true).toBeTruthy();
+
+      /* Buch gehört nicht zu dieser Ablage → beide Räume gesperrt. */
+      await st.setJSON(L.LOESCHBUCH_ANKER, { id: "e".repeat(32) });
+      L.loeschbuchVergessen();
+      const ms = t0 + 60_000;
+      expect(await L.raumFreigabe(st, "raum-ausnahme", { ms })).toEqual({ frei: false, grund: "buch" });
+      expect(await L.raumFreigabe(st, "raum-fremd", { ms })).toEqual({ frei: false, grund: "buch" });
+
+      const c = code(ms);
+      const g = "Wiederanlauf nach Plattenschaden, Vorgang S4-Probe";
+      const a = await L.ausnahmeFreigeben({ store: st, raum: "raum-ausnahme", betreiberCode: CODE, zweifaktor: c, grund: g, stunden: 2, ms });
+      expect(a).toEqual({ ok: true, bisMs: ms + 2 * 3600_000 });
+      expect(await L.raumFreigabe(st, "raum-ausnahme", { ms: ms + 1000 })).toEqual({ frei: true, angewandt: 0, ausnahme: true });
+      expect(await L.raumFreigabe(st, "raum-fremd", { ms: ms + 1000 })).toEqual({ frei: false, grund: "buch" });
+      expect(await L.raumFreigabe(st, "raum-ausnahme", { ms: ms + 2 * 3600_000 + 1 })).toEqual({ frei: false, grund: "buch" });
+      /* derselbe Code noch einmal (auch für einen anderen Raum): abgelehnt */
+      expect(await L.ausnahmeFreigeben({ store: st, raum: "raum-fremd", betreiberCode: CODE, zweifaktor: c, grund: g, ms: ms + 2000 }))
+        .toEqual({ ok: false, grund: "zweifaktor" });
+      expect(await L.raumFreigabe(st, "raum-fremd", { ms: ms + 3000 })).toEqual({ frei: false, grund: "buch" });
+      /* protokolliert, ohne Raumnamen */
+      const spur = await alleDateien(wurzel);
+      expect(spur).toContain("Ausnahme: Raum ohne prüfbares Löschbuch freigegeben");
+      const datei = await readFile(path.join(zustand, L.AUSNAHME_DATEI), "utf8");
+      expect(datei).not.toContain("raum-ausnahme");
+    } finally {
+      await st.setJSON(L.LOESCHBUCH_ANKER, { id: b.id });
+      L.loeschbuchVergessen();
+      delete process.env.CENTRIC_LOESCHBUCH;
+    }
+  });
+});
+
