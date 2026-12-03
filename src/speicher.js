@@ -1604,7 +1604,8 @@ export async function hilfeFrage(frage) {
 /** Was steht zur Verfügung? Push braucht einen Schlüssel, Mail einen Dienst. */
 export async function zustellwerte() {
   try {
-    const a = await fetch("/zustellung/schluessel");
+    /* W5 P-1: Seit Nachtrag B7 verlangt der Server hier eine Sitzung — ohne Kopf kam immer 401, also nie ein Schlüssel. */
+    const a = await fetch("/zustellung/schluessel", { headers: kopf() });
     if (!a.ok) return { vapid: null, mail: false };
     return await a.json();
   } catch { return { vapid: null, mail: false }; }
@@ -1753,6 +1754,9 @@ export const pushMoeglich = () =>
   typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window;
 export const pushErlaubt = () =>
   typeof Notification !== "undefined" && Notification.permission === "granted";
+/** W5 P-2: Ist DIESES Gerät angemeldet? Erlaubnis allein reicht nicht (sie bleibt nach dem Ausschalten bestehen und
+    kann ohne je eine Anmeldung erteilt sein). Maßgeblich ist der Merker der Anmeldung (geraetMerken). */
+export const pushAktiv = () => pushErlaubt() && !!gemerkterEndpunkt();
 
 /* --------------------------------------------------------------------------
    BETREIBER

@@ -104,6 +104,11 @@ const NACHTRAG_FEST = [
   ["                {festEingeplant(m, ich.id, gewaehlt.datum) && <MFest />}\n", ""],
 ];
 
+/** Zweite bewusste Abweichung (W5, Befund P-2 des Push-Browsernachweises 2026-12-03, pruefungen/push-oberflaeche-w5.test.js):
+ *  Die Karte „Mitteilungen auf diesem Gerät“ zeigt den Stand der Anmeldung dieses Geräts (SP.pushAktiv()) statt der bloßen
+ *  Browser-Erlaubnis (SP.pushErlaubt()). Genau diese fünf Aufrufe werden zurückgenommen; sonst nichts. */
+const NACHTRAG_PUSH = ["SP.pushAktiv()", "SP.pushErlaubt()", 5];
+
 /** Heutiger mobil.jsx-Quelltext mit den alten Werten der Tabelle zurückgesetzt (und dem Nachtrag zurückgenommen). */
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
@@ -115,6 +120,7 @@ function rueckgerechnetMobil() {
   });
   let nachtrag = 0;
   for (const [neu, alt] of NACHTRAG_FEST) if (text.split(neu).length === 2) { text = text.replace(neu, () => alt); nachtrag++; }
+  if (text.split(NACHTRAG_PUSH[0]).length === NACHTRAG_PUSH[2] + 1) text = text.split(NACHTRAG_PUSH[0]).join(NACHTRAG_PUSH[1]);
   return { text, ersetzt: i, nachtrag };
 }
 

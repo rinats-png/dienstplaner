@@ -981,17 +981,17 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
               <div style={{ fontSize: 13.5, color: C.dim, marginTop: 5, lineHeight: 1.5 }}>
                 {!SP.pushMoeglich()
                   ? "Dieses Gerät unterstützt keine Mitteilungen. Auf dem iPhone muss CENTRIC dafür auf dem Startbildschirm liegen."
-                  : SP.pushErlaubt()
+                  : SP.pushAktiv()
                     ? "Eingeschaltet. Du wirst bei kurzfristigen Änderungen unterrichtet."
                     : "Ausgeschaltet. Du erfährst von Änderungen erst beim nächsten Öffnen."}
               </div>
               {SP.pushMoeglich() && (
-                <button onClick={() => akt.pushUmschalten(!SP.pushErlaubt())}
+                <button onClick={() => akt.pushUmschalten(!SP.pushAktiv())}
                   style={{ marginTop: 12, padding: "11px 18px", borderRadius: "var(--v4-r-mittel)", border: "none",
-                    background: SP.pushErlaubt() ? C.flaecheStill : C.accent,
-                    color: SP.pushErlaubt() ? C.text : C.aufAkzent, fontFamily: "inherit",
+                    background: SP.pushAktiv() ? C.flaecheStill : C.accent,
+                    color: SP.pushAktiv() ? C.text : C.aufAkzent, fontFamily: "inherit",
                     fontSize: 14.5, fontWeight: 600, cursor: "pointer", minHeight: 48 }}>
-                  {SP.pushErlaubt() ? "Ausschalten" : "Einschalten"}</button>)}
+                  {SP.pushAktiv() ? "Ausschalten" : "Einschalten"}</button>)}
             </div>
           </div>
         </MKarte>
