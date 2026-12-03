@@ -85,6 +85,14 @@ export const stufenFuer = (versionId = AKTUELLE_PREISVERSION) => preisversion(ve
   paketeFrei: t.paketeInklusive, preisversion: versionId,
   leistungen: tarifLeistungen(t.id, t.paketeInklusive, einPaketBuchbar(BRANCHENMODULE, PAKET_FREIGABEN)) }));
 
+/** Review L4: Tarifauswahl der Betreiberkonsole — liegt der gespeicherte Tarif nicht in der Preisversion des Betriebs,
+ *  eine zusätzliche, gekennzeichnete Option für den aktuellen Wert (sonst springt die Auswahl still auf den ersten Tarif).
+ *  null, wenn der Tarif in der Version liegt. */
+export const tarifAusserhalb = (tarifId, versionId = AKTUELLE_PREISVERSION) =>
+  (stufenFuer(versionId).some((t) => t.id === tarifId) ? null
+    : { id: typeof tarifId === "string" ? tarifId : "",
+      name: `${typeof tarifId === "string" && tarifId ? tarifId : "ohne Tarif"} (nicht in dieser Preisversion)` });
+
 /** Angebot und Rechner: die aktuelle Preisversion. */
 export const STUFEN = stufenFuer(AKTUELLE_PREISVERSION);
 

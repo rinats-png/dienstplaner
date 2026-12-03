@@ -166,11 +166,18 @@ const NACHTRAG_DETAIL = {
 };
 
 /* Nachtrag W14 I-1 (Betreibermandanten): die Tarifauswahl kommt aus der Preisquelle (Stufen der Vertragsversion),
-   nicht aus der db.tarife-Kopie. Nur Import und Datenquelle, kein Radius, keine Farbe. */
+   nicht aus der db.tarife-Kopie. Nur Import und Datenquelle, kein Radius, keine Farbe.
+   Nachtrag W12b (Review L4): liegt der gespeicherte Tarif nicht in der Preisversion, steht er als zusätzliche, gekennzeichnete
+   (deaktivierte) Option vorn (stufen.js tarifAusserhalb) — kein stiller Sprung auf den ersten Tarif. Nur Import, eine Option und
+   `s.tarif ?? ""`; kein Radius, keine Farbe, kein neuer Inline-Stil. Prüfung des Inhalts: pruefungen/preise-verdrahtung.test.js (L4). */
 const NACHTRAG_MANDANTEN = {
   datei: "src/ansichten/betreibermandanten.jsx",
   stellen: [
-    ["import { MandantAnlegen } from \"../ansichten/mandantanlegen.jsx\";\nimport { stufenFuer } from \"../stufen.js\";\nimport { preisversionFuer } from \"../../server/lib/preise.mjs\";\n",
+    ["<Sel value={s.tarif ?? \"\"} onChange={(e) => akt.setzeTarif(s.id, e.target.value)} style={{ width: 152 }}>\n"
+      + "                    {tarifAusserhalb(s.tarif, preisversionFuer(s)) && <option value={tarifAusserhalb(s.tarif, preisversionFuer(s)).id} disabled>\n"
+      + "                      {tarifAusserhalb(s.tarif, preisversionFuer(s)).name}</option>}\n",
+      "<Sel value={s.tarif} onChange={(e) => akt.setzeTarif(s.id, e.target.value)} style={{ width: 152 }}>\n"],
+    ["import { MandantAnlegen } from \"../ansichten/mandantanlegen.jsx\";\nimport { stufenFuer, tarifAusserhalb } from \"../stufen.js\";\nimport { preisversionFuer } from \"../../server/lib/preise.mjs\";\n",
       "import { MandantAnlegen } from \"../ansichten/mandantanlegen.jsx\";\n"],
     ["{stufenFuer(preisversionFuer(s)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel>",
       "{db.tarife.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel>"],

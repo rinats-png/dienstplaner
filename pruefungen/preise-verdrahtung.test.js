@@ -310,4 +310,13 @@ describe("W14 I-1: kein Leseweg mehr über die Tarifkopie", () => {
     expect(m).toContain("{stufenFuer(preisversionFuer(s)).map((t) =>");
     expect(m).not.toMatch(/db\.tarife/);
   });
+  it("L4: ein Tarif außerhalb der Preisversion bleibt als gekennzeichnete Option sichtbar (kein stiller Sprung)", async () => {
+    const { tarifAusserhalb } = await import("../src/stufen.js");
+    expect(tarifAusserhalb("pro", AKTUELLE_PREISVERSION)).toBeNull();
+    expect(tarifAusserhalb("premium", AKTUELLE_PREISVERSION)).toEqual({ id: "premium", name: "premium (nicht in dieser Preisversion)" });
+    expect(tarifAusserhalb(undefined, AKTUELLE_PREISVERSION)).toEqual({ id: "", name: "ohne Tarif (nicht in dieser Preisversion)" });
+    const m = lies("src/ansichten/betreibermandanten.jsx");
+    expect(m).toContain("{tarifAusserhalb(s.tarif, preisversionFuer(s)) && <option value={tarifAusserhalb(s.tarif, preisversionFuer(s)).id} disabled>");
+    expect(m).toContain("<Sel value={s.tarif ?? \"\"}");
+  });
 });
