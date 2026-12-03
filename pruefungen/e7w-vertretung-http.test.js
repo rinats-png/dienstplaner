@@ -86,12 +86,12 @@ let raumNr = 0;
 /**
  * Ein eigener Raum mit einem Betrieb „m1": Träger `t` (Leitung), `weitere` Leitungen l1…ln, eine Mitarbeiterin;
  * Zugänge der Leitungen mit eingerichtetem Faktor. Antwort { raum, adresse, T, L: [...] }.
- * @param {{weitere?: number, kontakt?: boolean, personen?: any[]}} [o]
+ * @param {{weitere?: number, kontakt?: boolean|string, personen?: any[]}} [o]
  */
 async function betrieb({ weitere = 1, kontakt = true, personen = null } = {}) {
   raumNr += 1;
   const raum = `e7w-probe-${raumNr}`;
-  const adresse = kontakt ? `vertrag@r${raumNr}.test` : null;
+  const adresse = typeof kontakt === "string" ? kontakt : kontakt ? `vertrag@r${raumNr}.test` : null;
   const liste = personen || [person("t", "leitung"),
     ...Array.from({ length: weitere }, (_, i) => person(`l${i + 1}`, "leitung")), person("ma", "mitarbeiter")];
   await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [mandant("m1", liste, adresse)] }, { durch: "E7-W" });
@@ -167,13 +167,21 @@ afterAll(async () => {
 
 describe("E7-W über HTTP (Schalter an)", () => {
   it("Benennen: Code der Rolle freigabe, Bestätigung an die Vertragsadresse (nicht an die Leitung)", async () => {
-    const z = await betrieb({ weitere: 1 });
+    const z = await betrieb({ weitere: 1, kontakt: "vertrag@m1.test" });
+    const vorher = POST.length;
     const { r, v } = await benennen(z.L[0]);
     expect(r.status, r.roh).toBe(200);
     expect(r.zugangscode).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
     expect(r.roh).not.toMatch(/B-[A-Za-z0-9_-]{16}\./);
-    expect(v.an).toBe(z.adresse);
+    expect(v.an).toBe("vertrag@m1.test");
     expect(v.bestaetigung).toBeTruthy();
+    /* Genau eine Mail, genau an die Vertragsadresse — an keine andere (weder Leitung noch Vertretung). Der
+       Bestätigungscode steht in keiner anderen Nachricht, der Zugangscode der Vertretung in keiner. */
+    const neu = POST.slice(vorher);
+    expect(neu.map((p) => p.to)).toEqual([["vertrag@m1.test"]]);
+    expect(neu.flatMap((p) => [p.cc, p.bcc, p.reply_to]).filter(Boolean)).toEqual([]);
+    expect(POST.filter((p) => p.text.includes(v.bestaetigung))).toHaveLength(1);
+    expect(POST.some((p) => p.text.includes(r.zugangscode))).toBe(false);
     const konto = await K.kontoLesen(laden(), CODES.ablageSchluessel(r.zugangscode));
     expect(konto).toMatchObject({ rolle: "freigabe", person: null, mandantId: "m1", vertretung: r.id });
   });
