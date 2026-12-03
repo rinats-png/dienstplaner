@@ -195,7 +195,7 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
      - Für diese Rollen wird die Art auf eine nicht dringende Form herabgestuft, zum Beispiel `planGeaendert` ohne Mail;
      - verbindlich mitgeteilt wird erst mit der Veröffentlichung (P18-5).
      Empfohlen wird die Variante, sobald das Entwurfsmodell eingeschaltet ist. Vorher reicht Punkt 1.
-  2. Die Ablehnung eines Antrags (`plan.js` Z. 474) auf `antragEntschieden` umstellen. Diese Art ist auch nicht als dringend
+  2. **Erledigt (W8, 2026-12-03, `pruefungen/w8-antrag-abgelehnt.test.js`):** Die Ablehnung eines Antrags (`plan.js` Z. 474) auf `antragEntschieden` umstellen. Diese Art ist auch nicht als dringend
      eingestuft. Klein, W3/W8.
   3. Die Spiegelliste `ZUSTELLARTEN` in `src/pruefung.jsx` bleibt unverändert. `pruefungen/zustellung-rechte.test.js` sichert den Gleichstand.
 
