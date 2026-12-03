@@ -421,3 +421,58 @@ describe("(d) Mandantentrennung mit wirksamem Z10", () => {
     expect(e.status, e.roh).toBe(200);
   }, LIMIT);
 });
+
+describe("Low-1 (Opus-Review zu c36e2c92): /einrichten zeigt Z10 nur als bereit, wenn der Weg wirklich offen ist", () => {
+  const ADMIN = "z10-verwalter-nur-pruefung-0815";
+  const umgebung = async () => {
+    nr += 1;
+    const einrichten = (await import("../server/funktionen/einrichten.mjs")).default;
+    const a = await einrichten(new Request(`http://${WIRT}/einrichten/umgebung`, { method: "GET",
+      headers: { host: WIRT, origin: `http://${WIRT}`, authorization: `Bearer ${ADMIN}`,
+        "x-forwarded-for": `10.82.${Math.floor(nr / 250) % 250}.${nr % 250}` } }), {});
+    expect(a.status).toBe(200);
+    return a.json();
+  };
+  it("dieselbe Prüfung wie der Weg (abloesebuchWirksam): nicht gebunden und nicht prüfbar je mit eigener Warnung", async () => {
+    const vorher = { admin: process.env.CENTRIC_ADMIN, key: process.env.RESEND_API_KEY, ab: process.env.CENTRIC_ABSENDER };
+    process.env.CENTRIC_ADMIN = ADMIN;
+    process.env.RESEND_API_KEY = "nur-pruefung";                      // Mailweg „bereit“ (kein echter Schlüssel)
+    process.env.CENTRIC_ABSENDER = "probe@example.org";
+    SCHUTZ.WEITERE.einrichten = { gesamt: { versuche: 100000, fenster: 600 } };
+    const z10 = (u) => u.betriebsbereit.kontowiederherstellung;
+    const warnZ10 = (u) => u.warnungen.filter((w) => /Kontowiederherstellung/.test(w)).join(" | ");
+    try {
+      const gut = await umgebung();
+      expect(gut.betriebsbereit.mailweg).toBe(true);
+      expect(z10(gut)).toEqual({ schalterAn: true, betriebsbereit: true });
+      expect(warnZ10(gut)).toBe("");
+
+      ZF.abloesebuchQuelle(null);
+      try {
+        const u = await umgebung();
+        expect(z10(u).betriebsbereit).toBe(false);
+        expect(warnZ10(u)).toMatch(/nicht gebunden/);
+      } finally { ZF.abloesebuchQuelle(ZF.ABLOESEBUCH_VORGABE); }
+
+      const status = process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS;
+      delete process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS;
+      try {
+        const u = await umgebung();
+        expect(z10(u).betriebsbereit).toBe(false);
+        expect(warnZ10(u)).toMatch(/nicht prüfbar/);
+      } finally { process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS = status; KB.zustandRuecksprungSetzen(0, { ms: 0 }); }
+
+      delete process.env.CENTRIC_ABLOESEBUCH;
+      try {
+        const u = await umgebung();
+        expect(z10(u).betriebsbereit).toBe(false);
+        expect(warnZ10(u)).toMatch(/CENTRIC_ABLOESEBUCH=true fehlt/);
+      } finally { process.env.CENTRIC_ABLOESEBUCH = "true"; }
+
+      expect(z10(await umgebung()).betriebsbereit).toBe(true);
+    } finally {
+      for (const [k, v] of [["CENTRIC_ADMIN", vorher.admin], ["RESEND_API_KEY", vorher.key], ["CENTRIC_ABSENDER", vorher.ab]])
+        if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }, LIMIT);
+});

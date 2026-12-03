@@ -231,11 +231,12 @@ Z10 ist der Verlustweg für Zugangscodes (Leitung, Planung, Kunde) über `/api/a
 | (c) Eintrag beim Einlösen, HMAC-Kennungen, Siegel; Rücksprung der Ablage belebt den ersetzten Faktor nicht | „Einlösen trägt den ersetzten Faktor ein …“ | grün |
 | (c) Keine Geheimnisse im Buch (Geheimnisse alt/neu, Token, Wiederherstellungscodes, Zugangscodes, Pfeffer, Personalnummer, Name, Fallkennung) | ebenda | grün |
 | (c) Unveränderlich: entfernter Eintrag ohne neues Siegel | „Unveränderlich …“ | grün: Anmeldung und Verlustweg 503 (fail-closed), nach Wiederherstellen des Buchs wieder 200 |
+| Low-1 (Opus-Review): `/einrichten` meldet Z10 nur bereit, wenn der Weg offen ist | „Low-1 …: /einrichten zeigt Z10 nur als bereit …“ | **war rot (bereit trotz ungebundenem Buch)**, nach Fix grün: dieselbe Prüfung `abloesebuchWirksam`, Warnung „nicht gebunden“ bzw. „nicht prüfbar“ |
 | (d) Leitungen anderer Mandanten (selber Raum) und anderer Räume: Freigabe, Ablehnung, Einlösen | „Leitungen anderer Mandanten und Räume …“ | grün: dieselbe Absage wie ein unbekannter Fall (byte-gleich), keine Trägerdaten, Token nur für den Träger |
 
 **Fix (nur fail-closed):** `verlustwegAn` verlangt zusätzlich `CENTRIC_ABLOESEBUCH=true`; `verlustAktion` prüft vor jeder
 Wirkung `abloesebuchWirksam` (zweifaktor.mjs): nicht gebunden → 403, nicht prüfbar → 503. `/einrichten` meldet
-Z10 nur mit Ablösebuch als betriebsbereit und warnt sonst. Bestehende Z10-Prüfungen stellen das Ablösebuch jetzt wie im
+Z10 nur mit wirksamem Ablösebuch (dieselbe Prüfung) als betriebsbereit und warnt sonst. Bestehende Z10-Prüfungen stellen das Ablösebuch jetzt wie im
 Betrieb her (Vorbedingung, keine Assertion gelockert); K5 prüft zusätzlich „ohne Ablösebuch: aus“.
 
 **Einschaltbereit nach Code und Tests: ja**, mit diesem Stand (nicht mit älteren Bildern) und den Betriebsschritten unten.
