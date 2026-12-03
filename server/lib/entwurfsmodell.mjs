@@ -69,7 +69,16 @@ const nurFelder = (o, erlaubt) => Object.keys(o).every((k) => erlaubt.includes(k
  * @param {any} [an]
  */
 export function entwurfsmodellAktiv(m, an = ENTWURFSMODELL_AN) {
-  if (an !== true || !istObjekt(m) || !istObjekt(m.einstellungen)) return false;
+  return an === true && betriebMarkiert(m);
+}
+
+/**
+ * Trägt der Betrieb die Marke einstellungen.entwurfsmodell.aktiv === true? Ohne Schalter — Aufrufer prüfen
+ * ENTWURFSMODELL_AN selbst vorher (plan-veroeffentlichen.mjs).
+ * @param {any} m
+ */
+export function betriebMarkiert(m) {
+  if (!istObjekt(m) || !istObjekt(m.einstellungen)) return false;
   const e = m.einstellungen.entwurfsmodell;
   return istObjekt(e) && e.aktiv === true;
 }
@@ -200,6 +209,22 @@ export function aufgeloesterMonat(m, ym) {
 export function planInhaltHash(aufgeloest) {
   const paare = Object.keys(istObjekt(aufgeloest) ? aufgeloest : {}).sort()
     .map((k) => [k, typeof aufgeloest[k] === "string" ? aufgeloest[k] : null]);
+  return `sha256:${sha256Hex(JSON.stringify(paare))}`;
+}
+
+/**
+ * Entwurf-Hash eines Monats: SHA-256 über die kanonisch sortierten Entwurfszellen des Monats (Schlüssel, wert, basis).
+ * Herkunft, Zeit und Urheber zählen nicht — sie ändern nicht, was veröffentlicht würde. Ohne Zellen: Hash der leeren Liste.
+ * @param {any} m
+ * @param {string} ym
+ */
+export function entwurfZellenHash(m, ym) {
+  const zellen = istObjekt(m) && istObjekt(m.entwurfAbweichungen) ? m.entwurfAbweichungen : {};
+  const wert = (x) => (typeof x === "string" ? x : null);
+  const paare = typeof ym === "string" && MONAT.test(ym)
+    ? Object.keys(zellen).filter((k) => (String(k).split("|")[1] || "").startsWith(`${ym}-`)).sort()
+      .map((k) => [k, istObjekt(zellen[k]) ? wert(zellen[k].wert) : null, istObjekt(zellen[k]) ? wert(zellen[k].basis) : null])
+    : [];
   return `sha256:${sha256Hex(JSON.stringify(paare))}`;
 }
 

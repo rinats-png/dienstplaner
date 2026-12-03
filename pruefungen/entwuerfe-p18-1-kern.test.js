@@ -85,13 +85,15 @@ describe("P18-1 verhaltensneutral: niemand liest den Kern", () => {
     const p = path.join(dir, n);
     return statSync(p).isDirectory() ? (n === "node_modules" ? [] : dateien(p)) : /\.(m?js|jsx)$/.test(n) ? [p] : [];
   });
-  it("kein Modul in server/, src/, server.mjs oder public/ importiert entwurfsmodell.mjs", () => {
+  /* Seit P18-3 nur die dunkle Route: daten.mjs (Pfad nur mit ENTWURFSMODELL_AN === true) und ihre Aktion. Jeder weitere Leser
+     braucht ein eigenes Paket mit Beleg, dass er bei aus nichts ändert. */
+  it("nur die dunkle Veröffentlichungsroute importiert entwurfsmodell.mjs (server/, src/, server.mjs, public/)", () => {
     const leser = [...dateien(path.join(WURZEL, "server")), ...dateien(path.join(WURZEL, "src")), ...dateien(path.join(WURZEL, "public")),
       path.join(WURZEL, "server.mjs")]
       .filter((p) => !p.endsWith(path.join("server", "lib", "entwurfsmodell.mjs")))
       /* Nur echte Importe zählen (statisch oder dynamisch); ein Verweis im Kommentar (scherben.mjs seit P18-2) liest nichts. */
       .filter((p) => /(from\s*|import\s*\(\s*)["'][^"']*entwurfsmodell\.mjs["']/.test(readFileSync(p, "utf8")));
-    expect(leser.map((p) => path.relative(WURZEL, p))).toEqual([]);
+    expect(leser.map((p) => path.relative(WURZEL, p)).sort()).toEqual(["server/funktionen/daten.mjs", "server/lib/plan-veroeffentlichen.mjs"]);
   });
 });
 
