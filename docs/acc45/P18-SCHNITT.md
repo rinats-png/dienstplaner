@@ -173,6 +173,16 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     veröffentlichte Stände nicht blind zurück. Aus der Sicherung liefe sonst die Version zurück (dieselbe Nummer bezeichnete
     zwei Inhalte), und ein alter Entwurf mit veralteter Basis käme zurück.
   - Ändert das Zurückspielen den veröffentlichten Inhalt eines Monats mit künftigen Tagen: neue Version `wiederherstellung` ohne Empfänger (keine Mitteilung), `freigaben[ym]` gespiegelt.
+  - Review W10 M-1 (behoben): Mit Datenschutz „an“ setzte die Übernahme aus dem jetzigen Stand die eben nach den Fristen
+    geräumten Felder (`veroeffentlichung`, `entwuerfe`, `entwurfAbweichungen`) wieder ein, der Bericht meldete sie als
+    gelöscht. `versionNachWiederherstellung` läuft jetzt vor dem Fristenblock (`sicherungen.mjs`).
+  - Review W10 L-1 (festgehalten): Eine Version `wiederherstellung` legt kein Abbild an. **Abbilder dürfen lückenhaft
+    sein**: sie sind Nachweis, nicht Quelle; maßgeblich bleiben Version und `inhalt` im Betrieb. Heute kennen nur Anlegen
+    (`plan-veroeffentlichen.mjs`, auch für den Sofortweg) und Räumen (`datenschutzlauf.mjs`, `raumloeschung.mjs`) den
+    Präfix (Prüfung im P18-6-Test). Wer später Abbilder liest (P18-10), muss ein fehlendes Abbild als „nicht vorhanden“
+    behandeln.
+  - Review W10 I-1 (behoben): Das Räumen der Abbilder im Datenschutzlauf hat einen eigenen Fehlerweg (`vermerk.fehler`,
+    Grund `abbilder: …`); die übrigen Schritte des Raums laufen weiter.
   - Noch offen: Export (Leitung vollständig) und die Auskunft der Leitung über andere (mit P18-10 a).
 
 ### P18-7 Entwurfs-Schreibweg am Server (T3, Teil 1) — 1,5–3 PT
@@ -211,6 +221,8 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   - Review W6b L-3 (behoben): Der Löschlauf der Leitung (`loeschweg`) ist von der PUT-Sperre ausgenommen, und
     `direkteAenderungGesperrt` lässt das Löschen einer Abweichung vor dem Stichtag der Plandatenfrist durch (auch über den
     gewöhnlichen PUT); Ändern bleibt gesperrt.
+  - Review W10 L-2 (behoben): Die Pauschalausnahme `!loeschweg` ist gestrichen; auch der Löschlauf geht durch die Sperre,
+    die das fristgerechte Löschen selbst durchlässt.
   - Review W6b I-12 (zur Kenntnis, offen): Die Hinweiszahlen rechnen über alle künftigen Entwurfszellen des Monats, für eine
     Schichtverantwortung also auch fremde Einheiten (nur Zahlen). Sauberer: Kandidat nur aus den Zellen der Anfrage oder
     dem Bereich — mit P18-10 (Sicht) zu entscheiden.
@@ -255,6 +267,12 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   - Zustellung nach dem Schreiben in der Route; Antwort und Spur nur Zahlen.
   - Tests `pruefungen/entwuerfe-p18-8a-sofort.test.js`; Mutationen (Pflicht: ohne neue Version, ohne Mitteilung; dazu Tag
     heute, ohne Fachprüfung, Einheitsgrenze, Freigabe, Art, Abbild, keine-aenderung, Basisversion) rot.
+  - Review W10 M-2 (behoben): Die Schichtverantwortung konnte im Sofortweg Bestätigungen außerhalb ihres Bereichs anlegen
+    (`fachlich` rief `bestaetigungenZusammen` ohne Bereich). `fachlich` nimmt jetzt `imBereich`; der Sofortweg übergibt für
+    die Schichtverantwortung `schichtBereich` (rechte.mjs, dieselbe Regel wie der PUT) an Bestätigungen und Fachprüfung.
+    Fremde Einzel- und jede Sammelbestätigung → 422 `bestaetigung-ungueltig`. Veröffentlichen bleibt ohne (nur `plan.publish`).
+  - **Entscheidung I-6 (Koordinator 2026-12-03):** Der Sofortweg verlangt eine frische Sitzung wie das Veröffentlichen
+    (wirkt sofort, verschickt Mitteilungen): `if (!frisch(s)) return neuAnmelden();` vor Bremse und Aktion.
 
 ### P18-9 Client-Schreibwege auf den Entwurf (T3, Teil 3) — 1–2,5 PT
 

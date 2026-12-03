@@ -189,6 +189,31 @@ describe("P18-8a Absagen ohne Schreiben", () => {
   });
 });
 
+describe("Review W10 M-2: Schichtverantwortung bestätigt im Sofortweg nur im eigenen Bereich", () => {
+  const SV = (r) => PL(r, { rolle: "subplaner", person: "s1" });
+  const fremd = async (bestaetigung) => {
+    const m0 = betrieb();
+    const r = await raum([m0]);
+    const vorher = await lesen(r);
+    const e = await sofort(r, [{ person: "a1", tag: "2099-05-12", wert: "S" }], { sitz: SV(r), extra: { bestaetigungen: [bestaetigung] } });
+    expect(e.status, JSON.stringify(e.daten)).toBe(422);
+    expect(e.daten.code).toBe("bestaetigung-ungueltig");
+    expect((await lesen(r)).stand).toBe(vorher.stand);
+  };
+  it("Einzelbestätigung für eine Person der fremden Einheit: 422, nichts geschrieben", () =>
+    fremd({ id: "w10-einzel-1", personId: "b1", datum: "2099-05-20", dienstId: "F", aktion: "einteilen", befunde: [{ regel: "folge" }] }));
+  it("Sammelbestätigung (nur im vollen Schreibumfang): 422, nichts geschrieben", () =>
+    fremd({ id: "w10-sammel-1", art: "sammel", regel: "untergrenze", von: "2099-05-11", bis: "2099-05-31", einheitId: "e2", aktion: "einteilen" }));
+  it("die Fachprüfung bekommt den Bereich (wie der PUT, Review B4); Veröffentlichen bleibt ohne (nur plan.publish)", () => {
+    const q = readFileSync(path.join(WURZEL, "server/lib/plan-sofort.mjs"), "utf8");
+    expect(q).toMatch(/fachlich\(m, b\.mandant, rumpf, sitzung, heute, \{ pruefmodus: false, imBereich: umfangDer\(sitzung\) === SCHREIBEN_EINHEIT \? schichtBereich\(m, sitzung\) : null \}\)/);
+    const v = readFileSync(path.join(WURZEL, "server/lib/plan-veroeffentlichen.mjs"), "utf8");
+    expect(v).toMatch(/bestaetigungenZusammen\(m, rumpf\.bestaetigungen, sitzung, imBereich\)/);
+    expect(v).toMatch(/fachpruefungUebermittlungAsync\(m, kandidat, heute, \{ imBereich: imBereich \|\| undefined \}\)/);
+    expect(v.match(/fachlich\(m, [^\n]*\{ pruefmodus: (true|false) \}\)/g)).toHaveLength(2);   // Veröffentlichen: ohne Bereich
+  });
+});
+
 describe("P18-8a Quelltext", () => {
   const d = readFileSync(path.join(WURZEL, "server/funktionen/daten.mjs"), "utf8");
   it("Route nur mit der Konstante, mit Bremse, Spur und Zustellung nach dem Schreiben", () => {
@@ -200,6 +225,11 @@ describe("P18-8a Quelltext", () => {
     expect(block).toMatch(/sofortAktion\(/);
     expect(block).toMatch(/protokoll\("schreiben"/);
     expect(block).toMatch(/zustellen\(store, \{ raum: s\.bestand/);
+  });
+  it("I-6 (Koordinator): der Sofortweg verlangt eine frische Sitzung, vor Bremse und Aktion", () => {
+    const i = d.indexOf('pfad === "plan-sofort"');
+    const block = d.slice(i, d.indexOf("\n    }\n", i));
+    expect(block).toMatch(/^pfad === "plan-sofort" && req\.method === "POST"\) \{\s*if \(!frisch\(s\)\) return neuAnmelden\(\);/);
   });
   it("Schreiben unter der Raumsperre mit erwartetem Stand", () => {
     const q = readFileSync(path.join(WURZEL, "server/lib/plan-sofort.mjs"), "utf8");

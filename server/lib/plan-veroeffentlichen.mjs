@@ -195,16 +195,18 @@ export function eigenerBetrieb(mit, sitzung) {
 /**
  * Fachprüfung des veröffentlichten Betriebs gegen den gespeicherten (wie PUT /api/bestand), mit den Bestätigungen des Rumpfs.
  * { absage } oder { mandant } (Bestätigungen angehängt, Sammelanzahl und Konfliktmitteilungen gesetzt) oder für den
- * Prüfmodus { befunde }.
+ * Prüfmodus { befunde }. `imBereich` (Review W10 M-2): Schreibumfang der Schichtverantwortung wie im PUT (rechte.mjs
+ * schichtBereich) — Einzelbestätigungen nur im eigenen Bereich, keine Sammelbestätigung, neue Befunde außerhalb sperren.
+ * Veröffentlichen übergibt keinen (nur plan.publish), der Sofortweg für die Schichtverantwortung schon.
  */
-export async function fachlich(m, neuM, rumpf, sitzung, heute, { pruefmodus }) {
+export async function fachlich(m, neuM, rumpf, sitzung, heute, { pruefmodus, imBereich = null }) {
   let kandidat = neuM;
   if (rumpf.bestaetigungen !== undefined) {
-    const best = bestaetigungenZusammen(m, rumpf.bestaetigungen, sitzung, null);
+    const best = bestaetigungenZusammen(m, rumpf.bestaetigungen, sitzung, imBereich);
     if (best.grund) return { absage: nein("bestaetigung-ungueltig", { text: best.grund }) };
     kandidat = bestaetigungMitteilungen(m, { ...kandidat, bestaetigungen: best.liste }, sitzung.person);
   }
-  const fach = await fachpruefungUebermittlungAsync(m, kandidat, heute);
+  const fach = await fachpruefungUebermittlungAsync(m, kandidat, heute, { imBereich: imBereich || undefined });
   if (fach && fach.zeitbudget) return { absage: nein("pruefung-zu-lang") };
   if (pruefmodus) return { befunde: { sperrend: fach && fach.sperre ? 1 : 0, warnend: fach && fach.warnungen ? fach.warnungen.length : 0 } };
   if (fach && fach.sperre) return { absage: nein("befund-sperrt", { text: fach.sperre }) };

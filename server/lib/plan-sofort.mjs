@@ -28,7 +28,7 @@ import { ENTWURFSMODELL_AN, VERLAUF_HOECHSTENS, betriebMarkiert, aufgeloesterMon
 import { umfangDer, aktivePerson } from "./plan-entwurf.mjs";
 import { fachlich, eigenerBetrieb, abbildSchluessel } from "./plan-veroeffentlichen.mjs";
 import { veroeffentlichungsMitteilungen, mitteilungenAnhaengen } from "./plan-mitteilungen.mjs";
-import { SCHREIBEN_EINHEIT, eigeneEinheit, einheitAm } from "./rechte.mjs";
+import { SCHREIBEN_EINHEIT, eigeneEinheit, einheitAm, schichtBereich } from "./rechte.mjs";
 import { BESTAETIGUNGEN_JE_SPEICHERN } from "./bestaetigungen.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
@@ -140,7 +140,8 @@ export async function sofortAktion({ store, sitzung, rumpf, jetzt }, an = ENTWUR
     const m = eigenerBetrieb(mit, sitzung);
     const b = berechnen(m, rumpf, { sitzung, heute, am }, an);
     if (b.absage) return ab(b.absage);
-    const f = await fachlich(m, b.mandant, rumpf, sitzung, heute, { pruefmodus: false });
+    /* Review W10 M-2: Bestätigungen und Fachprüfung im Bereich der Schichtverantwortung, wie der PUT. */
+    const f = await fachlich(m, b.mandant, rumpf, sitzung, heute, { pruefmodus: false, imBereich: umfangDer(sitzung) === SCHREIBEN_EINHEIT ? schichtBereich(m, sitzung) : null });
     if (f.absage) return ab(f.absage);
     const neuM = f.mandant;
     if (pruefeEntwurfsmodell(neuM)) return ab(nein("entwurf-unstimmig"));
