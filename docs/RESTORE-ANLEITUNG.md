@@ -62,6 +62,21 @@ Immer gilt: **erst proben, dann zurückspielen** (`wiederherstellung-probe.sh --
     `node werkzeug/verlustfaelle-pruefen.mjs --erledigt F-…` (schreibt nur ins Verlustbuch, nie in die Ablage). Richtet
     derselbe Zugangscode einen neuen Faktor ein, endet der Befund ohnehin.
   - Ist das Verlustbuch nicht schreibbar, wird kein Verlustfall eingelöst (503, fail-closed).
+- **Gerätewechsel und neue Wiederherstellungscodes (E-16, WR-2; Restrisiko, Entscheidung 2026-12-03):** Was seit dem
+  Sicherungsstand am zweiten Faktor geändert wurde, ist zurückgenommen — ein **Gerätewechsel am Konto**
+  (`wechsel-bestaetigen`) ebenso wie eine **Neuerzeugung der Wiederherstellungscodes** (`wiederherstellung-neu`, Konto
+  und Zugangscode). Danach gilt wieder das **alte** Gerät, und die **alten**, damals unverbrauchten
+  Wiederherstellungscodes gelten wieder (verbrauchte bleiben für Konten über das Konto-Widerrufbuch verbraucht, BE-2 A1);
+  das neue Gerät und die neuen Codes gelten nicht. Die Pflicht selbst bleibt (Konto-Widerrufbuch). Kein Verlustbuch
+  deckt das ab — bewusst hingenommen wie E7-1.
+  - **Erkennen:** im Protokoll seit dem Sicherungszeitpunkt die Zeilen `Konto-Faktor · Gerät gewechselt` und
+    `Konto-Faktor · Wiederherstellungscodes neu erzeugt` (Kategorie `anmelden-konto`) bzw. `Wiederherstellungscodes neu`
+    beim Zugangscode (`zweifaktor`) suchen. Die Zeilen enthalten keine Person; die Zuordnung kommt über Zeit und Herkunft
+    aus den Rückmeldungen der Betriebe.
+  - **Handeln:** die betroffenen Betriebe informieren (Leitung), die Personen bitten, den Wechsel bzw. die Neuerzeugung
+    zu **wiederholen** — der Wechsel braucht dafür das alte Gerät; wer es nicht mehr hat, geht den Verlustweg (Zugangscode)
+    bzw. das Offline-Zurücksetzen des Kontofaktors durch den Betreiber. Gilt ein altes Gerät als verloren oder fremd,
+    den Zugang bis dahin als gefährdet behandeln.
 
 ## 4. Probe-Restore-Routine
 

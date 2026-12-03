@@ -19,6 +19,7 @@ import { erfassungZusammen, heuteBerlin } from "./zeiterfassung.mjs";
 import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
+import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
 import { mitteilungenVorfiltern, mitteilungenErzeugen, NOTRUF_ARTEN as NOTRUF_NAMEN, TITEL_MAX,
   TEXT_MAX as MITTEILUNG_TEXT_MAX } from "./mitteilungen.mjs";
 import { ABWEICHUNG_GRUENDE, bestaetigungMitteilungen, BEFUND_KATALOG, sperrtBefund,
@@ -31,7 +32,7 @@ import { branchenmoduleZusammen, moduleinstellungenVerwerfen } from "./branchenm
 import { kiSteuerungZusammen, kiSteuerungVerwerfen, kiPauseDurchBetriebsrat, betriebsratKontenSperre } from "./ki-steuerung.mjs";
 import { kiBetriebsratPauseAn } from "./schalter.mjs";
 import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
-import { modulSchreibwegeAnwenden } from "./modulschreibwege.mjs";
+import { modulSchreibwegeAnwenden, bereichsprotokollPseudonymisieren, anonymeKennungen } from "./modulschreibwege.mjs";
 import { vorgabenZusammen } from "./vorgaben.mjs";
 import { anheftenZusammen } from "./anheften.mjs";
 import { anheftungenLesen } from "./engine/anheften.mjs";
@@ -50,7 +51,8 @@ import { createHash } from "node:crypto";
 import { fallAusAbwesenheit, svZustaendig, krankSchrittErlaubt, krankmeldungMitteilungen } from "./krankmeldung.mjs";
 import { klaerungFuerRolle, KLAERUNG_ROLLEN } from "./klaerung.mjs";
 import { ausschreibungDerEinheit, eintragDerEinheit, bestandSichtBetreiber, bestandSicht, SICHT_ROLLEN, schichtKontext, schichtPersonSicht, betriebSichtSchicht, OBEN_FELDER,
-  betriebSichtVoll, VOLL_BETRIEB, PERSONENFELDER, VOLL_PERSON, zugehoerigkeitsAbschnitte } from "./sicht.mjs";
+  betriebSichtVoll, VOLL_BETRIEB, PERSONENFELDER, VOLL_PERSON, zugehoerigkeitsAbschnitte, entwurfLesesicht } from "./sicht.mjs";
+import { ENTWURFSMODELL_AN } from "./entwurfsmodell.mjs";
 
 /* Die Rechtetabelle. Wortgleich zu MATRIX_STD in src/App.jsx — Änderungen
    dort müssen hier nachgezogen werden. */
@@ -87,6 +89,26 @@ export const MATRIX = {
   kunde: ALLE_RECHTE.filter((r) => !KUNDE_OHNE.includes(r)),
 };
 
+/**
+ * H-1 (W10, 2026-12-03): `anonym` an Personen. Eine gespeichert anonymisierte Person bleibt anonymisiert (true → false/fehlend:
+ * abgewiesen, jede Rolle). Neu setzen darf es nur, wer das Datenschutzrecht hat (org.edit). Personen, die im Rumpf fehlen, prüft
+ * dieser Schritt nicht. Rein.
+ * @param {any} altM gespeicherter Betrieb @param {any} neuM übermittelter Betrieb @param {string} rolle
+ * @returns {string | null}
+ */
+export function anonymWechselFehler(altM, neuM, rolle) {
+  if (!neuM || !Array.isArray(neuM.personen)) return null;
+  const alt = new Map((altM && Array.isArray(altM.personen) ? altM.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+  for (const p of neuM.personen) {
+    if (!p || typeof p !== "object") continue;
+    const vorher = alt.get(String(p.id));
+    const warAnonym = !!vorher && vorher.anonym === true;
+    if (warAnonym && p.anonym !== true) return "Eine anonymisierte Person bleibt anonymisiert — die Anonymisierung lässt sich nicht zurücknehmen.";
+    if (!warAnonym && p.anonym === true && !darf(rolle, "org.edit")) return "Anonymisieren darf nur die Leitung (Datenschutz).";
+  }
+  return null;
+}
+
 export function darf(rolle, recht) {
   const rechte = MATRIX[rolle] || [];
   if (!rechte.includes(recht)) return false;
@@ -110,6 +132,26 @@ export function darf(rolle, recht) {
 export function darfPlanFreigeben(rolle) {
   return typeof rolle === "string" && rolleBekannt(rolle) && darf(rolle, "plan.publish")
     && schreibumfang(rolle) === SCHREIBEN_VOLL;
+}
+
+/**
+ * E-13 (Betreiberentscheidung 03.12.2026, deckt P18 I-10): In welcher Stufe darf diese Sitzung eine Planänderung
+ * mitteilen? Die eine Quelle für alle Wege — den PUT (mitteilungenVorfiltern, planGeaendertVerbindlich) und die
+ * Server-Erzeuger (plan-veroeffentlichen, plan-sofort, W7).
+ * - "verbindlich": Planfreigaberecht (darfPlanFreigeben) → `planGeaendert`, dringend, Mail und Push.
+ * - "vorlaeufig": jede andere bekannte Rolle, auch die Schichtverantwortung bei einer sofort wirksamen Änderung →
+ *   `planVorlaeufig` über alsVorlaeufig (mitteilungen.mjs): nicht dringend, Mail und Push, „Dienstplan geändert
+ *   (vorläufig)“, ohne Plandetails; dazu die Bestätigungsaufgabe (plan-vorlaeufig.mjs). Auch die Altrolle „kunde“ (ohne
+ *   plan.publish) ist „vorlaeufig“ — Folge von RB-1/RB-3, vom Koordinator bestätigt. Kein Verlust: wer bisher eine Mitteilung bekam, bekommt diese.
+ * - null: keine bekannte Rolle (keine Mitteilung).
+ * `m` und `kontext` sind für spätere Regeln je Betrieb oder Weg vorgesehen und gehen heute nicht ein.
+ * @param {any} m @param {{rolle?: string}|null|undefined} sitzung @param {object} [kontext]
+ * @returns {"verbindlich"|"vorlaeufig"|null}
+ */
+export function planMitteilungStufe(m, sitzung, kontext = {}) {
+  const rolle = sitzung && sitzung.rolle;
+  if (typeof rolle !== "string" || !rolleBekannt(rolle)) return null;
+  return darfPlanFreigeben(rolle) ? "verbindlich" : "vorlaeufig";
 }
 
 /* --------------------------------------------------------------------------
@@ -650,14 +692,17 @@ export function bestandFuerRolle(bestand, sitzung) {
     Planung, Leitung und die Schichtverantwortung (ihr Bereich; nicht die Kundenrolle) — die abgeleitete Markierung
     „Besetzung klärungsbedürftig“ (RB-5, klaerung.mjs) als `klaerung` am eigenen Betrieb. Nie gespeichert
     (abgeleiteteEntfernen), nicht in Auskunft, Import oder Faktenpaket (die lesen bestandFuerRolle). */
-export function bestandFuerAntwort(bestand, sitzung) {
+export function bestandFuerAntwort(bestand, sitzung, entwurfsmodellAn = ENTWURFSMODELL_AN) {
   const aus = bestandFuerRolle(bestand, sitzung);
   if (!sitzung || !KLAERUNG_ROLLEN.includes(sitzung.rolle) || !aus || !Array.isArray(aus.mandanten) || aus.mandanten.length !== 1) return aus;
   const sicht = aus.mandanten[0];
   const roh = eigenerMandant(ohneBetriebsSession(bestand), sitzung);
   if (!sicht || typeof sicht !== "object" || !roh || String(roh.id) !== String(sicht.id)) return aus;
   const klaerung = klaerungFuerRolle(roh, sitzung, sicht.krankmeldungen);
-  return klaerung ? { ...aus, mandanten: [{ ...sicht, klaerung }] } : aus;
+  /* P18-10a (Leseteil): der Entwurf, gestuft und dunkel (sicht.mjs entwurfLesesicht) — nur in der Antwort. */
+  const entwurf = entwurfLesesicht(roh, sitzung, entwurfsmodellAn,
+    sitzung.rolle === "subplaner" ? schichtSichtKontext(roh, sitzung) : null);
+  return klaerung || Object.keys(entwurf).length ? { ...aus, mandanten: [{ ...sicht, ...entwurf, ...(klaerung ? { klaerung } : {}) }] } : aus;
 }
 
 function bestandFuerRolleKern(bestand, sitzung) {
@@ -794,6 +839,20 @@ export function entwurfsmodellAusGespeichert(altM, neuM) {
   if (hat(altE, ENTWURFSMODELL_MARKE)) e[ENTWURFSMODELL_MARKE] = altE[ENTWURFSMODELL_MARKE];
   else delete e[ENTWURFSMODELL_MARKE];
   return { ...neuM, einstellungen: e };
+}
+/**
+ * Schreibsperre im Vollpfad (P18-10a, mit der Lesesicht): Über PUT /api/bestand kommen die Serverfelder des
+ * Entwurfsmodells für jede schreibende Rolle aus dem gespeicherten Stand — mitgeschickt (auch die gekürzte Kopie aus der
+ * Sicht der Schichtverantwortung), verändert oder weggelassen: wirkungslos. Muster `krankmeldungen`.
+ * @param {any} altM gespeicherter Betrieb @param {any} neuM übermittelter Betrieb
+ */
+export function entwurfsfelderAusGespeichert(altM, neuM) {
+  if (!istObjekt(neuM)) return neuM;
+  const aus = { ...neuM };
+  for (const f of ENTWURFSMODELL_SERVERFELDER) {
+    if (istObjekt(altM) && hat(altM, f) && altM[f] !== undefined) aus[f] = altM[f]; else delete aus[f];
+  }
+  return aus;
 }
 /** Neuer Betrieb, neuer Raum: ohne Marke und ohne Serverfelder des Entwurfsmodells. @param {any} m */
 export function entwurfsmodellVerwerfen(m) {
@@ -1653,6 +1712,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const { krankmeldungen: _weg, ...ohneFaelle } = geschickt; // eslint-disable-line no-unused-vars
       geschickt = Object.prototype.hasOwnProperty.call(ort.betrieb, "krankmeldungen")
         ? { ...ohneFaelle, krankmeldungen: ort.betrieb.krankmeldungen } : ohneFaelle;
+      /* P18-10a: Entwurf, Entwurfszellen und Version gehören dem Server (entwurfsfelderAusGespeichert). */
+      geschickt = entwurfsfelderAusGespeichert(ort.betrieb, geschickt);
     }
     /* Schichtverantwortung: Kennungen von Einträgen, die ihre Sicht nicht zeigt, gelten als unbekannt — vor jedem
        kennungsabhängigen Schritt (auch mitteilungenVorfiltern). Siehe schichtVerborgenAlsUnbekannt. */
@@ -1692,13 +1753,18 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
        und nur dem Modulschreibweg übergeben, gespeichert wird sie nie. */
     const moduldatenAusnahme = geschickt && typeof geschickt === "object" && hat(geschickt, "moduldatenAusnahme")
       ? geschickt.moduldatenAusnahme : undefined;
-    const vorgefiltert = mitteilungenVorfiltern(ort.betrieb, geschickt, { planFreigegebenErlaubt: darfPlanFreigeben(rolle) });
+    const vorgefiltert = mitteilungenVorfiltern(ort.betrieb, geschickt, { planFreigegebenErlaubt: darfPlanFreigeben(rolle),
+      planGeaendertVerbindlich: darfPlanFreigeben(rolle) }); /* E-13 */
     if (vorgefiltert.grund) return { verweigert: vorgefiltert.grund };
+    const vorlaeufigeMitteilungen = vorgefiltert.vorlaeufig || [];
     geschickt = vorgefiltert.mandant;
 
     /* Planung und Leitung: verborgene Felder aus dem gespeicherten Stand. */
     if (umfang === SCHREIBEN_VOLL) {
       geschickt = vollRueckfuellen(ort.betrieb, geschickt, sitzung);
+      /* H-1 (W10, 2026-12-03): Anonymisieren ist unumkehrbar und nur mit Datenschutzrecht (org.edit: Leitung, Kundenrolle). */
+      const anonymFehler = anonymWechselFehler(ort.betrieb, geschickt, rolle);
+      if (anonymFehler) return { verweigert: anonymFehler };
       /* Monatsabschluss (WP-16): abgeschlossen und wiedergeöffnet wird nur über POST /api/monatsabschluss —
          mitgeschickt ist er wirkungslos (auch eine veraltete Kopie überschreibt ihn nicht). */
       geschickt = abschlussAusGespeichert(ort.betrieb, geschickt);
@@ -1854,6 +1920,13 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       geschickt = bereichsprotokollVoll(ort.betrieb, geschickt, { am: new Date().toISOString(), von: sitzung.person ?? null, rolle,
         pruefsumme: (t) => createHash("sha256").update(t, "utf8").digest("hex") }).mandant;
     }
+    /* Art. 17 / Anonymisierung (E-2-Klarstellung 2026-12-03): Kennungen anonymisierter Personen im Bereichsprotokoll nur noch
+       pseudonym — Einträge und Vermerke bleiben als Nachweis (A4). Zustandsbasiert, wiederholbar; nur der volle Weg.
+       H-1 (W10): Welche Personen anonym sind, kommt aus dem GESPEICHERTEN Stand, nie aus der Übermittlung — ein im Rumpf gesetztes
+       `anonym` wirkt erst, wenn es gespeichert ist (beim nächsten vollen Speichern oder im Datenschutzlauf). Ohne Serverschlüssel
+       pseudonymisiert die Funktion nichts (L-12). */
+    if (umfang === SCHREIBEN_VOLL)
+      geschickt = bereichsprotokollPseudonymisieren(geschickt, { personen: anonymeKennungen(ort.betrieb) }).mandant;
     /* Harte Schutzregeln setzt der Server selbst durch (WP-11, B2): Eine neue
        oder geänderte Einteilung, die schutzEinsatz sperrt, wird abgewiesen —
        nicht nur im Warndialog der Oberfläche. */
@@ -1882,6 +1955,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     geschickt = krankmeldungMitteilungen(ort.betrieb, geschickt, sitzung.person);
     /* … und die an die Leitung zu bewusst bestätigten Rechtsverstößen (WP-10 d.4). */
     geschickt = bestaetigungMitteilungen(ort.betrieb, geschickt, sitzung.person);
+    /* E-13: zu jeder herabgestuften Planänderung eine Bestätigungsaufgabe für die Rollen mit Planfreigaberecht. */
+    geschickt = vorlaeufigAufgaben(ort.betrieb, geschickt, vorlaeufigeMitteilungen, sitzung.person, { darfFreigeben: darfPlanFreigeben });
     const rw = rollenwechselErlaubt(gespeichert, uebermittelt, sitzung);
     if (!rw.ok) return { verweigert: rw.grund };
 

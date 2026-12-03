@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { entwurfZellenHash, aufgeloesterMonat, planInhaltHash, pruefeEntwurfsmodell } from "../server/lib/entwurfsmodell.mjs";
 import { entwurfSchreibenAktion, verfalleneEntfernen, direkteAenderungGesperrt, ZELLEN_JE_ANFRAGE } from "../server/lib/plan-entwurf.mjs";
+import { entwurfMarke } from "../server/lib/entwurfsmarke.mjs";
 import { veroeffentlichenAktion } from "../server/lib/plan-veroeffentlichen.mjs";
 
 const WURZEL = path.resolve(import.meta.dirname, "..");
@@ -51,8 +52,9 @@ function betrieb({ zellen = {}, extra = {}, mitEntwurf = true, spaet = ["10:00",
     m.entwuerfe[ym] = { status: "offen", basisVersion: 3, entwurf: entwurfZellenHash(m, ym), geaendertAm: "2099-05-01T09:00:00Z", zurPruefung: null };
   return m;
 }
-const hashVon = (m) => (m.entwuerfe && m.entwuerfe[YM] ? m.entwuerfe[YM].entwurf : null);
-const rumpf = (m, zellen, extra = {}) => ({ ym: YM, basisVersion: 3, entwurf: hashVon(m), zellen, ...extra });
+/* Review Koordinator (Hash-Leck): die Route verlangt die undurchsichtige Entwurfsmarke, nicht den Inhaltshash. */
+const markeVon = (m) => entwurfMarke(m, YM);
+const rumpf = (m, zellen, extra = {}) => ({ ym: YM, basisVersion: 3, marke: markeVon(m), zellen, ...extra });
 const PL = (raum, extra = {}) => ({ rolle: "planer", person: "p1", bestand: raum, betrieb: 0, mandantId: "m1", ...extra });
 
 async function raum(mandanten) {
@@ -90,7 +92,7 @@ describe("P18-7 Zelle setzen und verwerfen", () => {
     expect(m.abweichungen).toEqual({});                                 // der veröffentlichte Plan bleibt
     expect(m.veroeffentlichung).toEqual(m0.veroeffentlichung);
     expect(pruefeEntwurfsmodell(m)).toBeNull();
-    expect(e.daten).toEqual({ ok: true, geschrieben: true, ym: YM, entwurf: entwurfZellenHash(m, YM), zellen: 1, verfallen: 0,
+    expect(e.daten).toEqual({ ok: true, geschrieben: true, ym: YM, marke: entwurfMarke(m, YM), zellen: 1, verfallen: 0,
       hinweise: { sperrend: 0, warnend: 0 } });
     expect(e.spur).toBe(`Entwurf gespeichert · Monat ${YM} · Rolle planer · Zellen 1 · Verfallen 0 · Hinweise sperrend 0 warnend 0`);
     expect(e.spur).not.toMatch(/a1|p1|2099-05-12/);
@@ -111,7 +113,7 @@ describe("P18-7 Zelle setzen und verwerfen", () => {
     const m = (await lesen(r)).bestand.mandanten[0];
     expect(m.entwurfAbweichungen).toEqual({});
     expect(m.entwuerfe).toEqual({});
-    expect(e.daten).toMatchObject({ entwurf: null, zellen: 0 });
+    expect(e.daten).toMatchObject({ marke: null, zellen: 0 });
   });
 
   it("erneut gesetzt: basis wird auf den heutigen veröffentlichten Wert nachgeführt", async () => {
@@ -158,7 +160,29 @@ describe("P18-7 Absagen ohne Schreiben", () => {
   nichts("Tag heute (verfallen)", "vergangen", { zellen: [{ person: "a1", tag: "2099-05-10", wert: "S" }] });
   nichts("zu viele Zellen", "anfrage-ungueltig", { zellen: Array.from({ length: ZELLEN_JE_ANFRAGE + 1 }, () => ({ person: "a1", tag: "2099-05-12", wert: "S" })) });
   nichts("Basisversion veraltet", "veroeffentlichung-geaendert", { extra: { basisVersion: 2 } });
-  nichts("Entwurf-Hash veraltet", "entwurf-geaendert", { m0: () => betrieb({ zellen: { "a1|2099-05-13": zelle("S", "F") } }), extra: { entwurf: `sha256:${"e".repeat(64)}` } });
+  nichts("Entwurf-Hash veraltet", "entwurf-geaendert", { m0: () => betrieb({ zellen: { "a1|2099-05-13": zelle("S", "F") } }), extra: { marke: `em1:${"e".repeat(64)}` } });
+  /* Review Koordinator (Hash-Leck): der Inhaltshash ist kein Feld der Anfrage mehr — auch nicht der richtige. */
+  nichts("Inhaltshash statt Marke", "anfrage-ungueltig", { m0: () => betrieb({ zellen: { "a1|2099-05-13": zelle("S", "F") } }),
+    extra: { marke: undefined, entwurf: `sha256:${"e".repeat(64)}` } });
+  nichts("Inhaltshash zusätzlich zur gültigen Marke", "anfrage-ungueltig", { m0: () => betrieb({ zellen: { "a1|2099-05-13": zelle("S", "F") } }),
+    extra: { entwurf: `sha256:${"e".repeat(64)}` } });
+  nichts("Marke in falscher Form", "anfrage-ungueltig", { extra: { marke: `sha256:${"e".repeat(64)}` } });
+  it("ohne Serverschlüssel (Pfeffer) fail-closed: einrichtung-fehlt, nichts geschrieben", async () => {
+    const m0 = betrieb({ zellen: { "a1|2099-05-13": zelle("S", "F") } });
+    const r = await raum([m0]);
+    const vorher = await lesen(r);
+    const marke = entwurfMarke(m0, YM);
+    const alt = process.env.CENTRIC_PFEFFER;
+    let e;
+    try {
+      delete process.env.CENTRIC_PFEFFER;
+      e = await entwurfSchreibenAktion({ store: laden(), sitzung: PL(r), rumpf: { ym: YM, basisVersion: 3, marke,
+        zellen: [{ person: "a1", tag: "2099-05-12", wert: "S" }] }, jetzt: JETZT }, true);
+    } finally { process.env.CENTRIC_PFEFFER = alt; }
+    expect(e.status).toBe(503);
+    expect(e.daten.code).toBe("einrichtung-fehlt");
+    expect((await lesen(r)).stand).toBe(vorher.stand);
+  });
   nichts("Monat ohne Version", "keine-version", { m0: () => betrieb({ mitEntwurf: false }), extra: { ym: "2099-06" }, zellen: [{ person: "a1", tag: "2099-06-12", wert: "S" }] });
   nichts("Betrieb nicht aktiviert", "entwurfsmodell-aus", { m0: () => betrieb({ mitEntwurf: false, extra: { einstellungen: {} } }) });
 

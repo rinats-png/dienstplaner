@@ -20,28 +20,40 @@ import { abwesenheitAm, personTag, stundenkonto, pruefen, wochenStundenGeplant, 
    in dem der Betreiber eine Größe durchspielt, bevor es sie gibt, und
    für den öffentlichen Rechner vor der Anmeldung. */
 
+const mitProbeAnfragen = (m, probeAnfragen) => (probeAnfragen && probeAnfragen.length
+  ? { ...m, abwesenheiten: [...m.abwesenheiten, ...probeAnfragen.map((a) => ({
+      id: `p_${a.id}`, personId: a.personId, art: a.art, von: a.von, bis: a.bis, notiz: "Probe" }))] }
+  : m);
+
+/** Auslastungsgrad der Woche ab `von`: wie viele Personen im Schichtdienst sind an mindestens einem Tag abwesend
+ *  (mit den Probe-Anträgen)? { abwesend, gesamt, quote } — quote gerundet in Prozent. */
+export function wochenQuote(m, von, probeAnfragen) {
+  const mitProbe = mitProbeAnfragen(m, probeAnfragen);
+  let abw = 0, gesamt = 0;
+  for (const p of m.personen) {
+    if (!imDienst(p, von) || p.imSchichtdienst === false) continue;
+    gesamt++;
+    for (let i = 0; i < 7; i++) if (abwesenheitAm(mitProbe, p.id, addDays(von, i))) { abw++; break; }
+  }
+  return { abwesend: abw, gesamt, quote: gesamt ? Math.round((abw / gesamt) * 100) : 0 };
+}
+
+/** Quote als Text: „unter 1 %“, solange jemand fehlt — eine gerundete 0 läse sich wie „niemand“. */
+export const abwesendText = ({ quote, abwesend }) => (abwesend > 0 && quote === 0 ? "unter 1 %" : `${quote} %`);
+
 /** Kapazität einer Woche mit und ohne die ausgewählten Anträge. */
 export function wochenKapazitaet(m, wochen, probeAnfragen) {
   const start = montag(heute());
-  const mitProbe = probeAnfragen && probeAnfragen.length
-    ? { ...m, abwesenheiten: [...m.abwesenheiten, ...probeAnfragen.map((a) => ({
-        id: `p_${a.id}`, personId: a.personId, art: a.art, von: a.von, bis: a.bis, notiz: "Probe" }))] }
-    : m;
+  const mitProbe = mitProbeAnfragen(m, probeAnfragen);
   const out = [];
   for (let w = 0; w < wochen; w++) {
     const von = addDays(start, w * 7), bis = addDays(von, 6);
     const jetzt = pruefen(m, von, bis).filter((x) => x.art === "besetzung" || x.art === "qualifikation");
     const dann = pruefen(mitProbe, von, bis).filter((x) => x.art === "besetzung" || x.art === "qualifikation");
     // Auslastungsgrad: wie viele Personen sind in dieser Woche abwesend?
-    let abw = 0, gesamt = 0;
-    for (const p of m.personen) {
-      if (!imDienst(p, von) || p.imSchichtdienst === false) continue;
-      gesamt++;
-      for (let i = 0; i < 7; i++) if (abwesenheitAm(mitProbe, p.id, addDays(von, i))) { abw++; break; }
-    }
+    const { abwesend, quote } = wochenQuote(m, von, probeAnfragen);
     out.push({ kw: w, von, bis, jetzt: jetzt.length, dann: dann.length,
-      neu: Math.max(0, dann.length - jetzt.length),
-      quote: gesamt ? Math.round((abw / gesamt) * 100) : 0,
+      neu: Math.max(0, dann.length - jetzt.length), quote, abwesend,
       stand: dann.length > jetzt.length ? "kippt" : dann.length ? "eng" : "frei" });
   }
   return out;

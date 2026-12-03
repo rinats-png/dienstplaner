@@ -4,6 +4,18 @@ import { Leer, Btn } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 
+/** E-13: Hinweis am Knopf „Verwerfen“ — wörtlich wie VERWERFEN_HINWEIS in server/lib/plan-vorlaeufig.mjs. */
+export const VERWERFEN_HINWEIS = "Mitteilung verwerfen – die Planänderung selbst bleibt, bitte ggf. im Plan korrigieren.";
+
+/** E-13: Ist eine Bestätigungsaufgabe noch offen? Wie aufgabeOffen am Server: erledigt durch Entscheidung, oder von
+    selbst, wenn ihr Tag bei der Anlage Entwurf war und der Monat inzwischen freigegeben ist. */
+export function aufgabeOffen(n, m) {
+  const q = n && n.art === "planBestaetigen" && n.quelle && n.quelle.art === "vorlaeufig" ? n.quelle : null;
+  if (!q || q.erledigt) return false;
+  const ym = typeof q.tag === "string" ? q.tag.slice(0, 7) : "";
+  return !(q.entwurf === true && ym && m && m.freigaben && m.freigaben[ym]);
+}
+
 /* ============================== NACHRICHTEN ============================== */
 export function Nachrichten({ sitz, akt, onClose }) {
   const m = sitz.mandant;
@@ -23,6 +35,12 @@ export function Nachrichten({ sitz, akt, onClose }) {
                 <span style={{ fontSize: 11.5, color: C.dimmer, whiteSpace: "nowrap", ...NUM }}>{n.zeit}</span>
               </div>
               <div style={{ fontSize: 13, color: C.dim, marginTop: 5, lineHeight: 1.45 }}>{n.text}</div>
+              {aufgabeOffen(n, m) && akt.planMitteilungEntscheiden && (
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, alignItems: "center" }}>
+                  <Btn size="sm" onClick={() => akt.planMitteilungEntscheiden(n.id, "bestaetigen")}>Bestätigen und verbindlich mitteilen</Btn>
+                  <Btn size="sm" kind="quiet" title={VERWERFEN_HINWEIS} onClick={() => akt.planMitteilungEntscheiden(n.id, "verwerfen")}>Mitteilung verwerfen</Btn>
+                  <span style={{ fontSize: 12, color: C.dimmer }}>{VERWERFEN_HINWEIS}</span>
+                </div>)}
             </div>))}
         </>)}
     </Sheet>);

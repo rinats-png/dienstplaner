@@ -7,7 +7,7 @@ import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { einladungAusstellen, einladungEinloesen, einladungenListe, einladungWiderrufen, frischeBestaetigung,
-  einladungRechtePruefen } from "../lib/einladungen.mjs";
+  einladungRechtePruefen, faktorcodeAusstellen } from "../lib/einladungen.mjs";
 
 /* ==========================================================================
    EINLADUNGEN (WP-18)
@@ -21,6 +21,10 @@ import { einladungAusstellen, einladungEinloesen, einladungenListe, einladungWid
                                      → { einladungen: [{ id, person, rolle, ausgestellt, bis, status, am? }],
                                          neuEingeloest }
      POST /api/einladung/widerrufen  Leitung: { id } → { ok, widerrufen: true }; danach Einlösen 410
+     POST /api/einladung/faktorcode  Leitung (E-16): Ersteinrichtungscode für das KONTO einer Person des eigenen
+                                     Betriebs (Leitung, Planung, Kunde), damit sie den zweiten Faktor am Konto
+                                     einrichten kann. { personId, bestaetigung } → { code, bis, person, rolle };
+                                     dieselbe Rechteprüfung, frische Bestätigung und Bremse wie das Ausstellen
      POST /api/einladung/annehmen    ohne Sitzung: Einladung einlösen
                                      { einladung } → { zugangscode, rolle, name }
 
@@ -67,7 +71,8 @@ async function rumpfLesen(req) {
 /* Ein Lesefehler am Bestand ist kein „gibt es nicht": 503, nichts wird angelegt. */
 const nichtLesbar = () => antwort({ fehler: "Der Betrieb lässt sich gerade nicht lesen. Bitte später erneut versuchen." }, 503);
 
-const SITZUNGSWEGE = new Set(["/api/einladung", "/api/einladung/liste", "/api/einladung/widerrufen"]);
+const SITZUNGSWEGE = new Set(["/api/einladung", "/api/einladung/liste", "/api/einladung/widerrufen",
+  "/api/einladung/faktorcode"]);
 
 /**
  * Sitzung, Bremse, Bestand und M1 für die Wege der Leitung.
@@ -110,13 +115,14 @@ export default async (req) => {
     if (SITZUNGSWEGE.has(pfad)) {
       /* ABN-A2 (docs/acc45/SICHERHEITSBEWERTUNG-ABN-A2-S2.md): Ausstellen zählt VOR der Rollenprüfung nur gegen
          `schreiben` je PERSON (Lastgrenze, keine Gesamtgrenze) — wer ohne Recht hämmert, bremst nur sich selbst. */
-      const bremsArt = pfad === "/api/einladung" ? "schreiben" : pfad === "/api/einladung/liste" ? "lesen" : "schreiben";
-      const l = await leitungSitzung(req, ablage, pfad.slice(5), bremsArt, pfad === "/api/einladung");
+      const ausstellen = pfad === "/api/einladung" || pfad === "/api/einladung/faktorcode";
+      const bremsArt = pfad === "/api/einladung/liste" ? "lesen" : "schreiben";
+      const l = await leitungSitzung(req, ablage, pfad.slice(5), bremsArt, ausstellen);
       if ("antwort" in l) return l.antwort;
       const { s, k, bestand, wer } = l;
 
       /* ------------------------- Einladung ausstellen ------------------------ */
-      if (pfad === "/api/einladung") {
+      if (ausstellen) {
         /* N-1 (Sicherheitsreview): zuerst die Rechte. Eine Sitzung ohne Rollenvergabe bekommt immer dieselbe Antwort —
            ob Passwort oder Zugangscode stimmen, erfährt sie hier nicht (kein Prüforakel, keine Wartezeit als Signal). */
         const v = einladungRechtePruefen(s, bestand);
@@ -167,6 +173,18 @@ export default async (req) => {
           await protokoll("einladung", k, "abgewiesen", f.grund, wer);
           return antwort({ fehler: f.fehler, ...("bestaetigung" in f ? { bestaetigung: f.bestaetigung } : {}) },
             f.status);
+        }
+        if (pfad === "/api/einladung/faktorcode") {
+          /* E-16: Ersteinrichtungscode für ein Konto. Der Klartext nur in der Antwort (no-store), nie im Protokoll. */
+          const fc = await faktorcodeAusstellen(ablage, { sitzung: s, bestand, personId: rumpf.personId });
+          if (!fc.ok) {
+            await protokoll("einladung", k, "abgewiesen", `faktorcode: ${fc.grund}`, wer);
+            return antwort({ fehler: fc.fehler }, fc.status);
+          }
+          await protokoll("einladung", k, "erfolg", `faktorcode ausgestellt (${fc.rolle})`, wer);
+          return antwort({ ok: true, code: fc.code, bis: fc.bis, person: fc.person, rolle: fc.rolle,
+            hinweis: "Der Code erscheint genau einmal und gilt 72 Stunden. Die Person richtet damit, mit ihrer Adresse "
+              + "und ihrem Passwort, den zweiten Faktor am Konto ein. Persönlich übergeben, nicht per E-Mail." });
         }
         const e = await einladungAusstellen(ablage, { sitzung: s, bestand,
           personId: rumpf.personId, rolle: rumpf.rolle });
@@ -234,4 +252,4 @@ export default async (req) => {
 };
 
 export const config = { path: ["/api/einladung", "/api/einladung/liste", "/api/einladung/widerrufen",
-  "/api/einladung/annehmen"] };
+  "/api/einladung/faktorcode", "/api/einladung/annehmen"] };
