@@ -14,6 +14,8 @@ Erhoben vom Koordinator, nur lesend per SSH, ohne Werte von Zugangsdaten. Grundl
 | Bauverzeichnisse | `~/build/` (3,1 GB) | Quellarchive und Bauordner | – | keine | Nur Code, keine Ablagedaten. Speicherplatz aufräumen; kein Datenschutzthema. |
 | Wiederherstellungsprobe | `~/sicherung/probe/` | leer (die Probe räumt selbst auf) | – | monatlich am 3. um 04:15 UTC | in Ordnung |
 
+Datenschutzlauf: `CENTRIC_DATENSCHUTZLAUF` steht in der produktiven `.env` nicht (geprüft 03.12. per `grep`). Es gilt also die Vorgabe, nicht „an“: Es gibt keine automatische Fristlöschung und keine Wiederanwendung von Löschungen nach einem Restore.
+
 ## Löschvorschau (Stand heute, nichts ausgeführt)
 
 - restic außer Haus: Mit einer Regel „täglich 14 Tage, wöchentlich bis 60 Tage“ würde heute **kein** Snapshot entfernt; 8 Punkte bleiben. Erst wenn die Regel dauerhaft gilt, fällt der 22.11. nach dem 21.01.2027 weg.
