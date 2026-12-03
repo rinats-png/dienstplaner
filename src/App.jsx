@@ -1806,7 +1806,7 @@ function AppInnen() {
           hinweise={<><Offlineleiste lage={offline} />{nichtGespeichertLeiste}</>}
           aufRechner={() => setRechnerAnsicht(true)} />
       </div>
-      {konfliktBlock}
+      {konfliktBlock}{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}
     </div>);
 
   return (

@@ -18,5 +18,9 @@
  [
   "              && <Einladungen sitz={sitz} />}\n            {aktiveView === \"planstand\" && <div><H1 rubrik=\"Planung\" right={<MonatsKnopf ym={ym} setYm={setYm} />}\n              sub=\"Jede Änderung nach der Freigabe, im Vergleich zum damaligen Stand.\">\n              Planstand</H1>\n              <Planstand sitz={sitz} ym={ym} akt={akt} /></div>}\n",
   "              && <Einladungen sitz={sitz} />}\n            {aktiveView === \"planstand\" && <div><H1 rubrik=\"Planung\"\n              sub=\"Jede Änderung nach der Freigabe im Vergleich zum damaligen Stand. Beantwortet die häufigste Frage im Schichtbetrieb.\">\n              Planstand · {MON[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}</H1>\n              <Planstand sitz={sitz} ym={ym} akt={akt} /></div>}\n"
+ ],
+ [
+  "          aufRechner={() => setRechnerAnsicht(true)} />\n      </div>\n      {konfliktBlock}{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}",
+  "          aufRechner={() => setRechnerAnsicht(true)} />\n      </div>\n      {konfliktBlock}"
  ]
 ]

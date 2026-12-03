@@ -3006,14 +3006,44 @@ export function bereitschaftsplan(m, ab, tage = 14) {
  * Eine Suche über alles: Ansichten, Personen, Daten, Aktionen.
  * Bei vielen Ansichten ist Tippen schneller als Klicken.
  */
+/* Suchwörter der Schnellsuche je Sprungziel (klein geschrieben, Wortanfang zählt). */
+export const SUCHWOERTER = {
+  antraege: ["urlaub", "abwesenheit", "antrag", "freizeitausgleich", "überstundenabbau", "sonderurlaub"],
+  meine: ["krank", "krankmeldung", "meine dienste", "stundenkonto", "zeiten bestätigen"],
+  boerse: ["tausch", "tauschen", "dienst tauschen", "abgeben"],
+  offene: ["lücke", "unbesetzt", "einspringen"],
+  plan: ["dienstplan", "schichtplan", "plan"],
+  jahr: ["urlaubsplanung", "jahresplan", "abwesenheiten"],
+  wuensche: ["wunsch", "sperrdienst", "frei wünschen"],
+  pruef: ["arbzg", "arbeitszeitgesetz", "ruhezeit", "höchstarbeitszeit", "verstoß"],
+  nachweise: ["zertifikat", "schulung", "bescheinigung"],
+  quals: ["qualifikation", "abdeckung"],
+  personal: ["mitarbeiter", "mitarbeitende", "beschäftigte"],
+  buch: ["vorkommnis", "notiz"],
+  uebergabe: ["schichtübergabe", "postenübergabe"],
+  selbstplan: ["eintragen", "selbst planen"],
+  nachweis: ["stundenzettel", "arbeitszeitnachweis"],
+  abrechnung: ["lohn", "zuschläge"],
+  einstellungen: ["benachrichtigung"],
+  aushang: ["aushang", "brett", "mitteilung"],
+};
+
 export function kommandoSuche(sitz, nav, frage) {
   const m = sitz.mandant;
   const q = frage.trim().toLowerCase();
   const treffer = [];
   const passt = (t) => !q || String(t).toLowerCase().includes(q);
 
-  for (const [id, label] of nav) if (passt(label))
-    treffer.push({ art: "ansicht", id, titel: label, unter: "Ansicht öffnen", punkte: label.toLowerCase().startsWith(q) ? 100 : 60 });
+  for (const [id, label] of nav) {
+    if (passt(label)) {
+      treffer.push({ art: "ansicht", id, titel: label, unter: "Ansicht öffnen", punkte: label.toLowerCase().startsWith(q) ? 100 : 60 });
+      continue;
+    }
+    /* W1-Livelauf: „Urlaub“ fand nichts, „Anträge“ schon. Suchwörter führen zur Ansicht, die es erledigt — nur unter
+       den Ansichten in nav (also den erlaubten); ab zwei Buchstaben, damit ein Buchstabe nur im Titel sucht. */
+    const wort = q.length >= 2 && (SUCHWOERTER[id] || []).find((w) => w.startsWith(q));
+    if (wort) treffer.push({ art: "ansicht", id, titel: label, unter: `Ansicht öffnen · ${wort[0].toUpperCase()}${wort.slice(1)}`, punkte: 55 });
+  }
 
   if (q.length >= 2 && darf(sitz, "staff.view")) {
     for (const p of m.personen) {
