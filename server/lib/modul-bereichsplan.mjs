@@ -460,6 +460,17 @@ export const bereichsprotokollLueckeHoechstzahl = (liste) =>
    Server rechnen dasselbe (WebCrypto). Das Archiv ist das Exportpaket der Leitung; eine Serverablage gibt es nicht (E8). */
 export { BEREICH_ARCHIV_ART };
 
+/**
+ * Das ENTFERNEN aus dem Live-Protokoll ist nicht freigegeben (Betreiberentscheidung 2026-11-26: Ablauf und Freigaben E8/E10/E11
+ * offen). Eine Quelle der Wahrheit für Server UND Oberfläche (src/module/bereichsplan-archiv.js importiert sie) — Muster
+ * ENTWURFSMODELL_AN/PLANER_AN: nur die Konstante im Code, kein Umgebungsschalter. Ohne `=== true` weisen Route und
+ * bereichsprotokollArchivieren mit `archiv-entfernen-nicht-freigegeben` ab, bevor irgendetwas geschrieben wird. Der Export entfernt
+ * nichts und bleibt erlaubt.
+ */
+export const ARCHIV_ENTFERNEN_FREIGEGEBEN = false;
+/** Absagecode, solange das Entfernen nicht freigegeben ist. */
+export const ARCHIV_ENTFERNEN_GESPERRT = "archiv-entfernen-nicht-freigegeben";
+
 /** Archivieren nur bei wirkendem Modul (A8; die Abfrage bleibt im Modul, G10). @param {any} m @param {readonly any[]} [module] */
 export const bereichsprotokollArchivierbar = (m, module = BRANCHENMODULE) => modulAktiv(m, "bereichsplan", module);
 const PRUEFSUMME = /^[0-9a-f]{64}$/;
@@ -491,10 +502,13 @@ export async function bereichsprotokollPruefsumme(text) {
  * Grenzen bleiben, wie sie sind (A10); der Vermerk wird auch an der gemeinsamen Grenze geschrieben (wie Ausschalten, Art. 16/17).
  * @param {any} einstellungen gespeicherte Einstellungen des Betriebs (frisch gelesen)
  * @param {any} angabe { anzahl, bytes, pruefsumme, exportGespeichert: true, aktenzeichen? } (E9: optional, nur AKTENZEICHEN_MUSTER, kein Freitext)
- * @param {{ am: string, von: any }} k
- * @returns {Promise<{ einstellungen: any, vermerk: any } | { status: 400 | 409, grund: string }>}
+ * @param {{ am: string, von: any, freigegeben?: unknown }} k `freigegeben` (Standard ARCHIV_ENTFERNEN_FREIGEGEBEN): nur bei genau `true`
+ *   wird entfernt; sonst 423 `archiv-entfernen-nicht-freigegeben`, die Eingabe bleibt unverändert.
+ * @returns {Promise<{ einstellungen: any, vermerk: any } | { status: 400 | 409 | 423, grund: string, code?: string }>}
  */
-export async function bereichsprotokollArchivieren(einstellungen, angabe, { am, von }) {
+export async function bereichsprotokollArchivieren(einstellungen, angabe, { am, von, freigegeben = ARCHIV_ENTFERNEN_FREIGEGEBEN }) {
+  if (freigegeben !== true)
+    return { status: 423, code: ARCHIV_ENTFERNEN_GESPERRT, grund: "Das Entfernen aus dem Änderungsprotokoll ist noch nicht freigegeben. Es wurde nichts entfernt." };
   const a = istObjekt(angabe) ? angabe : {};
   if (a.exportGespeichert !== true)
     return { status: 400, grund: "Archivieren: Erst den Export herunterladen und bestätigen, dass er gespeichert ist." };

@@ -67,7 +67,7 @@ import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBerein
 import { auskunftBauen, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE } from "../lib/branchenmodule.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
-import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar } from "../lib/modul-bereichsplan.mjs";
+import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
 import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
 import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
@@ -3251,7 +3251,9 @@ async function behandeln(req, context, ctx) {
        Betreiberentscheidung 2026-11-26 (WP19-MODULPLAN.md 17.1, A1–A12): nur die Leitung, frisch angemeldet, nur der eigene Betrieb
        und nur bei wirkendem Modul. Voraussetzung ist ihr Export (aus ihrer Sicht): Anzahl, Bytes und Prüfsumme müssen zu den ältesten
        Einträgen dieser Art im frisch gelesenen Stand passen — sonst 409, nichts entfernt. Entfernen und Vermerk in EINEM Schreiben
-       mit erwartetem Stand unter der Raumsperre (fail-closed). Der volle Weg leert das Protokoll weiterhin nicht. */
+       mit erwartetem Stand unter der Raumsperre (fail-closed). Der volle Weg leert das Protokoll weiterhin nicht.
+       Sperre (ARCHIV_ENTFERNEN_FREIGEGEBEN, Ablauf E8/E10/E11 offen): ohne `=== true` nach Rolle, Frische und Bremse 423
+       `archiv-entfernen-nicht-freigegeben` — vor jedem Lesen und Schreiben des Bestands; Spur ohne Personendaten. */
     if (pfad === "bereichsprotokoll-archivieren" && req.method === "POST") {
       const kA = kennung(req, s);
       if (s.rolle !== "leitung" || s.demo) {
@@ -3261,6 +3263,10 @@ async function behandeln(req, context, ctx) {
       if (!frisch(s)) return neuAnmelden();
       const bA = await bremse("schreiben", kA);
       if (!bA.frei) return zuVielAntwort(bA.wartet);
+      if (ARCHIV_ENTFERNEN_FREIGEGEBEN !== true) {
+        await protokoll("schreiben", kA, "abgewiesen", "Bereichsprotokoll archivieren: Entfernen nicht freigegeben", wer);
+        return antwort({ ok: false, code: ARCHIV_ENTFERNEN_GESPERRT, fehler: "Das Entfernen aus dem Änderungsprotokoll ist noch nicht freigegeben. Es wurde nichts entfernt." }, 423);
+      }
       return await unterRaumsperre(s.bestand, async () => {
         const mitA = await bestandLesenStreng(store, s.bestand);
         if (!mitA) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
@@ -3270,10 +3276,11 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kA, "abgewiesen", "Bereichsprotokoll archivieren: Modul wirkt nicht", wer);
           return antwort({ fehler: "Archivieren geht nur, solange der Bereichsplan im Betrieb wirkt (gebucht, verfügbar, eingeschaltet)." }, 403);
         }
-        const rA = await bereichsprotokollArchivieren(mA.einstellungen, rumpf, { am: new Date().toISOString(), von: s.person ?? null });
+        const rA = await bereichsprotokollArchivieren(mA.einstellungen, rumpf, { am: new Date().toISOString(), von: s.person ?? null,
+          freigegeben: ARCHIV_ENTFERNEN_FREIGEGEBEN });
         if ("status" in rA) {
           await protokoll("schreiben", kA, "abgewiesen", `Bereichsprotokoll archivieren: ${rA.status}`, wer);
-          return antwort({ fehler: rA.grund }, rA.status);
+          return antwort({ fehler: rA.grund, ...(rA.code ? { code: rA.code } : {}) }, rA.status);
         }
         const ergA = await bestandSchreiben(store, s.bestand,
           { ...mitA.bestand, mandanten: mitA.bestand.mandanten.map((x) => (x === mA ? { ...mA, einstellungen: rA.einstellungen } : x)) },

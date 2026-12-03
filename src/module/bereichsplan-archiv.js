@@ -12,7 +12,7 @@
      JSON-Paket herunterladen, optional mit Aktenzeichen (E9, vorhandenes Muster, kein Freitext).
      Der Export ENTFERNT NICHTS. Der Download allein ist kein Nachweis der Archivierung; die
      Ablage gehört in das DMS bzw. an einen geeigneten Ort des Kunden (E8), nicht auf den Server.
-   - ENTFERNEN aus dem Live-Protokoll: in der Oberfläche GESPERRT (ARCHIV_ENTFERNEN_FREIGEGEBEN),
+   - ENTFERNEN aus dem Live-Protokoll: GESPERRT (ARCHIV_ENTFERNEN_FREIGEGEBEN, server/lib/modul-bereichsplan.mjs; wirkt auch am Server),
      solange Ablauf (E8, E10, E11) und Freigaben nicht geklärt sind (Betreiberentscheidung
      2026-11-26). Die Sperre sitzt im Auslöser selbst (bereichsArchivEntfernen), nicht nur an
      der Schaltfläche; ohne Freigabe geht nie eine Anfrage hinaus.
@@ -22,14 +22,15 @@
 import { createElement as h, useState } from "react";
 import {
   bereichsprotokollExport, bereichsprotokollPruefsumme, bereichsprotokollLueckeOffen, bereichsprotokollLueckeHoechstzahl,
-  BEREICH_PROTOKOLL_ART, BEREICH_ARCHIV_ART,
+  BEREICH_PROTOKOLL_ART, BEREICH_ARCHIV_ART, ARCHIV_ENTFERNEN_FREIGEGEBEN,
 } from "../../server/lib/modul-bereichsplan.mjs";
 import { AKTENZEICHEN_MUSTER } from "../../server/lib/branchenmodule.mjs";
 import { lade } from "../lib/download.js";
 import { bereichsprotokollArchivierenSenden } from "../speicher.js";
 
-/** Das Entfernen aus dem Live-Protokoll ist nicht freigegeben (Ablauf und Freigaben offen). Erst der Betreiber ändert das — hier, an einer Stelle. */
-export const ARCHIV_ENTFERNEN_FREIGEGEBEN = false;
+/** Das Entfernen aus dem Live-Protokoll ist nicht freigegeben (Ablauf und Freigaben offen). Eine Stelle für Oberfläche UND Server:
+ *  server/lib/modul-bereichsplan.mjs — dort wirkt die Sperre auch gegen direkte Anfragen (423 archiv-entfernen-nicht-freigegeben). */
+export { ARCHIV_ENTFERNEN_FREIGEGEBEN };
 
 const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere" };
 const ZEILE = { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" };
