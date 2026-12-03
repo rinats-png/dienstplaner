@@ -128,3 +128,23 @@ unten als E-1 bis E-4. E-5 betrifft die Zeitachse 07 (D14).
 **E-10 Kontaktformular auf der Website (W3).**
 - Empfehlung: Bei `mailto` bleiben, bis der Mailweg steht. Ein Serverformular braucht Spamschutz und Speicherfristen, ist also eine neue
   Datenverarbeitung mit eigener Datenschutzangabe. Erst danach bauen.
+
+**E-11 Übergabe: „unveränderlich“ und trotzdem „Rückgängig“ (gefunden in der Sichtprobe 04, 2026-12-03).**
+- **Was man sieht:** Nach „Übergabe abschließen“ meldet die App „Übergabe abgeschlossen. Sie ist ab jetzt unveränderlich.“
+  Daneben steht im Hinweis der Knopf „Rückgängig“.
+- **Fundstellen:**
+  - `src/app/aktionen/stammdaten.js` Z. 123–137: `uebergabeSpeichern` schreibt über `mUpd` und ruft `melde(…)` auf.
+  - `src/App.jsx` Z. 1453: `upd` legt vor jeder Änderung den ganzen Bestand auf den Stapel `verlauf` (Tiefe 3–20).
+  - `src/App.jsx` Z. 1605–1606: `akt.zurueck` setzt den letzten Stand zurück.
+  - `src/App.jsx` Z. 2126–2132: Jeder Hinweis zeigt „Rückgängig“, sobald der Stapel nicht leer ist, also nach jeder Änderung.
+- **Was Rückgängig technisch tut (gelesen, nicht im Browser nachgestellt):**
+  - Es stellt den Bestand von vor dem Abschluss wieder her. Die Übergabe ist damit lokal weg.
+  - Beim nächsten Speichern geht der Bestand ohne sie an den Server.
+  - Der Server lehnt nur doppelte Übergaben ab (gleicher Tag, Dienst und Einheit; `server/lib/rechte.mjs` `einheitsbezugVoll`, Z. 2058–2091). Das Entfernen oder Ändern einer gespeicherten Übergabe lehnt er dort nicht ab.
+  - Die Unveränderlichkeit sichert heute also nur die Oberfläche (Felder gesperrt), nicht der Server.
+- **Nebenbefund:** Der Server speichert als Empfänger `an` die erste andere Dienstart (`stammdaten.js` Z. 129). Die Ansicht nennt
+  seit W8 die nächste Schicht nach Beginn (`folgeDienst`). Bei mehr als zwei Dienstarten können die beiden auseinanderfallen.
+- **Empfehlung:**
+  1. Beim Abschluss einer Übergabe kein „Rückgängig“ anbieten: ein Hinweis ohne Rücknahme, wie bei anderen endgültigen Schritten. Kleiner Bau in `App.jsx`/`stammdaten.js` (W3, etwa 0,5 PT).
+  2. Serverseitig nur Anhängen zulassen: Felder bestehender Übergaben unveränderlich, nur `ergaenzungen` dürfen wachsen. Ausnahme ist allein der Löschlauf bzw. Art. 17 über den Ausnahmeweg. Etwa 1 PT, mit Test (W6b/Sicherheit). Die Ausnahme muss der Betreiber festlegen.
+  3. Den Empfänger `an` mit `folgeDienst` berechnen, damit Anzeige und gespeicherter Wert übereinstimmen (W8, klein).
