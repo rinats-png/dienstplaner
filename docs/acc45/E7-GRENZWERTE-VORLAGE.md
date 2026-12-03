@@ -55,6 +55,7 @@ Das ist kein Zahlenwert, aber eine Schwelle des Missbrauchsschutzes, die die I.1
   - WR-3-NACHWEIS §10
 - **Risiko:** Gerade Zugangscodes ohne Konto, also der Regelfall, werden nie benachrichtigt. Der Schutz hängt dann allein an der Identitätsprüfung
   durch zwei Leitungen. Eine Freigabe mit `schriftlich` ist dabei am leichtesten zu täuschen.
+- **Umgesetzt (Koordination 2026-12-03, vorbehaltlich Betreiberentscheidung):** `fallFreigeben` weist `schriftlich` ab, wenn der Träger nicht benachrichtigt wurde oder der Fall keinen Vermerk trägt (fail-closed), erst nach der Identitätsbindung; HTTP 403 `verlust: "verfahren"` mit klarem Text. Prüfung: `e7-kontowiederherstellung-pruefung.test.js` „G-3“.
 - **Empfehlung:** Ohne zugestellte Benachrichtigung nur `persoenlich` oder `rueckruf` zulassen und `schriftlich` mit 403 abweisen. Das ist eine kleine
   Codeänderung am Ende von `freigeben` (vor `fallFreigeben`), mit Test. Die Alternative ist, es beim Hinweis zu belassen.
 
@@ -110,7 +111,7 @@ Das ist kein Zahlenwert, aber eine Schwelle des Missbrauchsschutzes, die die I.1
 
 | Nr | Schwere | Befund | Stelle | Vorschlag |
 |---|---|---|---|---|
-| E7-1 | Mittel (offen, bekannt) | Spielt jemand die Ablage nach einem eingelösten Fall zurück, lebt der ersetzte Faktor eines Zugangscodes wieder auf. Das Konto-Widerrufbuch deckt nur Konto-Faktoren. | WR-3-NACHWEIS §9 | vor dem Einschalten: Kennung des ersetzten Faktors außerhalb der Ablage festhalten (BE-2-Erweiterung) oder als Restrisiko annehmen |
+| E7-1 | Mittel (bekannt, erkannt) | Spielt jemand die Ablage nach einem eingelösten Fall zurück, lebt der ersetzte Faktor eines Zugangscodes wieder auf. Erkannt wird das über das Verlustbuch außerhalb der Ablage (Betriebsauflage O1, `server/lib/verlustbuch.mjs`: Warnung beim Start, `werkzeug/verlustfaelle-pruefen.mjs`); zurückgesetzt wird nichts automatisch. | WR-3-NACHWEIS §9, RESTORE-ANLEITUNG §3 | Verfahren nach RESTORE-ANLEITUNG; als Restrisiko hingenommen (Koordination 2026-12-03) |
 | E7-2 | Niedrig (Entwurf) | Wer nur den Zugangscode kennt, kann Fälle eröffnen. Das beendet Sitzungen und benachrichtigt den Träger, gebremst durch G-1. Die Anmeldung mit TOTP zieht den Fall zurück. | `kontowiederherstellung-zugang.mjs:206` | keiner; Code ersetzen (Interimsweg) |
 | E7-3 | Niedrig | Ohne zustellbaren Kanal ist der Schutz allein organisatorisch. | `kontowiederherstellung-zugang.mjs:345` | G-3 |
 | E7-4 | Hinweis (Verfahren) | Eine Person ohne Personalnummer im Bestand ist nie freigebbar (fail-closed). Dann bleibt nur der Interimsweg. | `kontowiederherstellung-zugang.mjs:152` | Verfahrensvorgabe ins Betriebshandbuch (WR-3 offene Punkte 1 und 2) |

@@ -260,3 +260,61 @@ describe("E-7 K5: Schalter nur bei genau „1“", () => {
     for (const w of ["01", "1.0", "yes", "true", "", undefined]) expect(verlustwegAn({ CENTRIC_KONTOWIEDERHERSTELLUNG: w })).toBe(false);
   });
 });
+
+/* --------------------------------------------------------------------------
+   G-3 (Entscheidung Koordination 2026-12-03): Ohne zugestellte Benachrichtigung des Trägers zählt eine schriftliche
+   Identitätsprüfung nicht — nur persönlich oder Rückruf. Kern ohne HTTP, eigene Ablage im Speicher.
+   -------------------------------------------------------------------------- */
+describe("G-3: Verfahren bei nicht benachrichtigtem Träger", () => {
+  const speicherG3 = () => {
+    const m = new Map();
+    return {
+      async get(k) { return m.has(k) ? JSON.parse(m.get(k)) : null; },
+      async setJSON(k, v) { m.set(k, JSON.stringify(v)); },
+      async delete(k) { m.delete(k); },
+      async list({ prefix = "" } = {}) { return { blobs: [...m.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }; },
+    };
+  };
+  const T = Date.UTC(2026, 10, 10, 8, 0, 0);
+  const TR = { id: "g3-traeger", kennung: "k-t", schluessel: "s-t", person: "t1", raum: "r1", mandantId: "m1", betrieb: 0, rolle: "leitung" };
+  const L = (n) => ({ kennung: `k-l${n}`, schluessel: `s-l${n}`, person: `l${n}`, raum: "r1", mandantId: "m1", betrieb: 0,
+    rolle: "leitung", einheiten: [`e${n}`], faktorAktiviertMs: Date.UTC(2026, 0, 1) });
+  const ja = async () => true;
+  const fall = async (KW, s, benachrichtigung) => {
+    const r = await KW.fallEroeffnen(s, { traeger: TR, faktorKennung: "g:gen1:x", ms: T,
+      ...(benachrichtigung === undefined ? {} : { benachrichtigung }) });
+    expect(r.ok).toBe(true);
+    return r.fall;
+  };
+
+  it("nicht benachrichtigt oder unbekannt: „schriftlich“ abgewiesen; persönlich und Rückruf gehen", async () => {
+    const KW = await import("../server/lib/kontowiederherstellung.mjs");
+    for (const b of [[], undefined]) {
+      const s = speicherG3();
+      const f = await fall(KW, s, b);
+      const nein = await KW.fallFreigeben(s, { fall: f, freigebender: L(1), verfahren: "schriftlich", ms: T + 60000,
+        nochGueltig: ja, identitaetPassend: ja });
+      expect(nein, JSON.stringify(b)).toEqual({ ok: false, grund: "verfahren-ohne-benachrichtigung" });
+      const a = await KW.fallFreigeben(s, { fall: f, freigebender: L(1), verfahren: "persoenlich", ms: T + 120000,
+        nochGueltig: ja, identitaetPassend: ja });
+      expect(a.ok && a.stand).toBe("teilfreigegeben");
+      const c = await KW.fallFreigeben(s, { fall: f, freigebender: L(2), verfahren: "rueckruf", ms: T + 180000,
+        nochGueltig: ja, identitaetPassend: ja });
+      expect(c.ok && c.stand).toBe("freigegeben");
+    }
+  });
+
+  it("benachrichtigt: „schriftlich“ bleibt zulässig; ohne passende Identität kommt die G-3-Absage nie (kein Orakel)", async () => {
+    const KW = await import("../server/lib/kontowiederherstellung.mjs");
+    const s = speicherG3();
+    const f = await fall(KW, s, ["mail"]);
+    const a = await KW.fallFreigeben(s, { fall: f, freigebender: L(1), verfahren: "schriftlich", ms: T + 60000,
+      nochGueltig: ja, identitaetPassend: ja });
+    expect(a.ok && a.stand).toBe("teilfreigegeben");
+    const s2 = speicherG3();
+    const f2 = await fall(KW, s2, []);
+    const r = await KW.fallFreigeben(s2, { fall: f2, freigebender: L(1), verfahren: "schriftlich", ms: T + 60000,
+      nochGueltig: ja, identitaetPassend: async () => false });
+    expect(r).toEqual({ ok: false, grund: "identitaet" });
+  });
+});
