@@ -1,0 +1,133 @@
+/* ==========================================================================
+   KONTO — Aufrufe der Kontowege für die Anmeldeseite
+
+   Die Serverwege stehen schon (server/funktionen/registrierung.mjs,
+   server/funktionen/anmeldung.mjs); hier nur die Aufrufe und verständliche
+   Meldungen dazu. Entschieden wird nichts im Browser:
+     POST /api/registrierung               Adresse und Profil angeben
+     POST /api/registrierung/verifizieren  Link aus der Mail einlösen
+     POST /api/registrierung/passwort      erstes Passwort setzen
+     POST /api/account/anmelden            E-Mail und Passwort → Cookie (HttpOnly)
+     GET  /api/account/sitzung             gilt die Kontositzung noch?
+     GET  /api/account/mitgliedschaften    welche Arbeitsbereiche?
+     POST /api/account/betrieb             einen davon öffnen → Arbeitsmerkmal
+     POST /api/account/abmelden            Kontositzung beenden
+
+   Ein Passwort-Zurücksetzen per Mail bietet der Server nicht an; deshalb gibt
+   es hier auch keinen solchen Weg.
+   ========================================================================== */
+
+/** Pfad des Bestätigungslinks aus der Mail — derselbe Wert wie VERIFIZIERUNGSPFAD in server/lib/registrierung.mjs. */
+export const VERIFIZIERUNGSPFAD = "/verifizieren";
+/** Ablageschlüssel des Arbeitsmerkmals — derselbe Wert wie SCHLUESSEL in src/speicher.js. */
+export const TOKEN_SCHLUESSEL = "centric:token";
+/** Mindestlänge des Passworts — derselbe Wert wie MINDESTLAENGE in server/lib/passwoerter.mjs (Anzeige; prüfen tut der Server). */
+export const PASSWORT_MIN = 12;
+
+const NETZ = "Keine Verbindung zum Server. Bitte prüfe die Verbindung und versuche es erneut.";
+const ALLGEMEIN = "Das hat nicht geklappt. Bitte versuch es später noch einmal.";
+
+/**
+ * Die Meldung für einen Menschen — aus Status und Antwort des Servers.
+ * @param {number} status
+ * @param {any} d
+ * @param {string} [vorgabe]
+ */
+export function meldung(status, d, vorgabe = ALLGEMEIN) {
+  const x = d && typeof d === "object" ? d : {};
+  if (status === 429) return x.text || "Zu viele Versuche. Bitte warte einen Moment und versuche es dann erneut.";
+  if (x.fehler === "fremde-herkunft") return "Diese Anfrage kam nicht von der Anwendung. Bitte lade die Seite neu.";
+  if (typeof x.hinweis === "string" && x.hinweis) return x.hinweis;
+  if (status === 404 && x.fehler === "nicht-verfuegbar") return "Die Registrierung ist derzeit nicht verfügbar.";
+  return vorgabe;
+}
+
+/**
+ * @param {string} pfad
+ * @param {{methode?: string, rumpf?: any, f?: typeof fetch}} [o]
+ * @returns {Promise<{status: number, d: any}>}
+ */
+async function rufe(pfad, { methode = "POST", rumpf, f = fetch } = {}) {
+  let a;
+  try {
+    a = await f(pfad, { method: methode, credentials: "same-origin",
+      headers: methode === "GET" ? {} : { "content-type": "application/json" },
+      ...(methode === "GET" ? {} : { body: JSON.stringify(rumpf || {}) }) });
+  } catch {
+    const e = new Error(NETZ);
+    /** @type {any} */ (e).status = 0;
+    throw e;
+  }
+  let d = null;
+  try { d = await a.json(); } catch { /* leere Antwort */ }
+  return { status: a.status, d };
+}
+
+/** Wirft mit verständlicher Meldung, wenn die Antwort kein Erfolg ist. */
+function erfolg({ status, d }, vorgabe) {
+  if (status >= 200 && status < 300 && d && d.ok === true) return d;
+  const e = new Error(meldung(status, d, vorgabe));
+  /** @type {any} */ (e).status = status;
+  /** @type {any} */ (e).fehler = d && d.fehler;
+  /** @type {any} */ (e).zweifaktor = d && d.zweifaktor;
+  throw e;
+}
+
+export async function registrieren({ email, vorname, nachname, betriebsname }, f) {
+  return erfolg(await rufe("/api/registrierung", { rumpf: { email, vorname, nachname, betriebsname }, f }));
+}
+
+export async function verifizieren(token, f) {
+  return erfolg(await rufe("/api/registrierung/verifizieren", { rumpf: { token }, f }),
+    "Dieser Bestätigungslink ist nicht mehr gültig. Fordere bitte einen neuen an.");
+}
+
+export async function erstesPasswort(fortsetzung, passwort, f) {
+  return erfolg(await rufe("/api/registrierung/passwort", { rumpf: { fortsetzung, passwort }, f }));
+}
+
+export async function anmelden(email, passwort, zweifaktor, f) {
+  return erfolg(await rufe("/api/account/anmelden",
+    { rumpf: zweifaktor ? { email, passwort, zweifaktor } : { email, passwort }, f }));
+}
+
+/** @returns {Promise<{angemeldet: boolean, email?: string}>} — nie ein Fehler für „nicht angemeldet“. */
+export async function sitzung(f) {
+  const r = await rufe("/api/account/sitzung", { methode: "GET", f });
+  if (r.status === 200 && r.d && r.d.angemeldet === true) return { angemeldet: true, email: r.d.email };
+  if (r.status === 401) return { angemeldet: false };
+  return erfolg(r);
+}
+
+/** @returns {Promise<Array<{raum: string, name: string}>>} */
+export async function mitgliedschaften(f) {
+  const d = erfolg(await rufe("/api/account/mitgliedschaften", { methode: "GET", f }),
+    "Die Sitzung ist abgelaufen. Bitte melde dich neu an.");
+  return Array.isArray(d.mitgliedschaften) ? d.mitgliedschaften : [];
+}
+
+export async function betriebOeffnen(raum, f) {
+  return erfolg(await rufe("/api/account/betrieb", { rumpf: { raum }, f }));
+}
+
+export async function abmelden(f) {
+  return erfolg(await rufe("/api/account/abmelden", { f }),
+    "Die Sitzung konnte nicht vollständig beendet werden. Bitte versuche es noch einmal.");
+}
+
+/** Das Token aus dem Fragment des Bestätigungslinks (`#token=…`), sonst null. */
+export function tokenAusFragment(hash) {
+  const m = /^#?(?:.*&)?token=([A-Za-z0-9_-]{10,400})(?:&|$)/.exec(String(hash || ""));
+  return m ? m[1] : null;
+}
+
+/** Ist dies die Adresse des Bestätigungslinks? */
+export const istVerifizierungsAdresse = (pfad) => String(pfad || "").replace(/\/+$/, "") === VERIFIZIERUNGSPFAD;
+
+/**
+ * Das Arbeitsmerkmal aus /api/account/betrieb für diesen Reiter ablegen — dort liest src/speicher.js es beim
+ * nächsten Laden (nur sessionStorage: nach dem Schließen des Reiters ist es weg, „merken“ gibt es auf diesem Weg nicht).
+ */
+export function arbeitssitzungAblegen(token, ablage = sessionStorage) {
+  ablage.setItem(TOKEN_SCHLUESSEL, token);
+}

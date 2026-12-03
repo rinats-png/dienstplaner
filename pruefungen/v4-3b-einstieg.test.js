@@ -139,8 +139,11 @@ const ATTRIBUTE_BASIS = {
 /** Pin-Neubasierung 2026-12-02: Betreiber-Ersteinrichtung des zweiten Faktors in der Anmeldemaske (Betreiberentscheidung),
  *  nur Logik, keine Form-/Farbwerte. Für genau diese zwei Dateien gilt statt des Basis-Hashes b9ab081a der Hash des
  *  zurückgerechneten Neustands. Die Fixture bleibt unverändert, damit die Git-Gegenprobe (Fixture = git show Basis) gültig bleibt. */
+/* Pin-Neubasierung 2026-12-03 (W5, Auftrag des Koordinators: Oberfläche für Registrierung und Konto-Anmeldung):
+   main.jsx bedient den Bestätigungslink /verifizieren und bindet KontoEinstieg/VerifizierenSeite aus src/konto.jsx ein.
+   Nur Logik und Einbindung — keine Form-/Farbwerte, keine neuen Inline-Stile, Attributliste unverändert (39). */
 const NEUBASIS_SHA256 = {
-  "src/main.jsx": "0d4bf167b45c614a83af37e75fa7f483f75e6125bafcdd219c85da1b53ab972b",
+  "src/main.jsx": "9809afa719cddd1018e99a15b5632a7a8c10a1ad3cbfe1f1198cfe02a24f28ac",
   "src/betreiber-2fa.jsx": "3817b4a46cbd05d50d3dfefb0a443833ef8f25244daabfb07469edc812002ac8",
 };
 
