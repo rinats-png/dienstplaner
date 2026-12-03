@@ -314,6 +314,20 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   `begleitung.js`, `src/ansichten/einsatzplan.jsx`, `src/lib/planer-oberflaeche.js`, `planer-aktionen.js`. Die Liste zuerst als
   Inventurtest festhalten (neue Schreiber fallen auf). Im nicht aktivierten Betrieb bleibt alles wie heute.
 - **Hängt an:** P18-7, P18-8. Größte Aufwandsunsicherheit (Vorlage 6.1).
+- **Schnitt (2026-12-03):** 9a Tausch und Vergabe über den Sofortweg (Koordinator), 9b die übrigen Schreiber auf den
+  Entwurf (P18-7).
+- **Gebaut 9a (2026-12-03):** `src/lib/sofortweg.js`, `speicher.js planSofortSenden`; `tauschZuteilen` (assistenz.js) und
+  `vergibSchicht` (ausschreibung.js) gehen über `sofortOderKlassisch`. Ohne `ENTWURFSMODELL_AN` ruft das nur den bisherigen
+  Weg, synchron, ohne den Stand zu lesen. Mit Schalter, Marke und Version (gespiegelt in `freigaben[ym].stand`; das
+  Serverfeld `veroeffentlichung` sieht die Oberfläche nicht, P18-2) für heute und künftige Tage, für gestern fail-closed bis
+  12:00 (L-4): POST /api/plan-sofort mit den Zellen und nur den neuen Bestätigungen; danach Stand nachladen (lokal stehen
+  die Zellen gespiegelt) und der Rest wie bisher (Status, Änderungsprotokoll, Antwort an die übrigen) — ohne eigene
+  `planGeaendert`, die schickt der Server. `keine-version` und `vergangen` (W10 I-2): bisheriger Weg. Absagen mit Text,
+  frische Anmeldung (I-6) mit dem Text des Servers, Netzfehler: nachladen und „Ausgang unklar“. Vergabe an eine abwesende
+  Person: erst die Abwesenheit aufheben und speichern, dann vergeben (nicht in einem Zug über zwei Wege).
+  - Inventurtest der Oberfläche (`abweichungen`, 16 Dateien, mit Zuordnung); Pins in warnen.test.js und review-wp10.test.js
+    auf die neue Kopfzeile nachgezogen (Sperrprüfung vor der Bestätigung unverändert).
+  - Tests `pruefungen/entwuerfe-p18-9a-sofortweg-client.test.js`; elf Mutationen rot.
 
 ### P18-10 Oberfläche (T8) — 4–7 PT, in drei Lieferungen
 

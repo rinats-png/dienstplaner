@@ -8,6 +8,7 @@ import { uid } from "../../lib/format.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
 import { aushangHtml } from "../../lib/aushang.js";
 import { stufeRang } from "../../warnstufen.js";
+import { sofortOderKlassisch } from "../../lib/sofortweg.js";
 
 export function aktionenAssistenz(k) {
   const { mUpd, melde, ref, setAssist, setAusgabe, setAusgl, setEskal, setSchnell, setWarnung, setWizard, sitz, wer } = k;
@@ -41,7 +42,8 @@ export function aktionenAssistenz(k) {
       }, "Meldung auf Tauschgesuch"),
       tauschAbmelden: (id) => mUpd((m) => ({ ...m, anfragen: m.anfragen.map((x) => x.id === id
         ? { ...x, interessenten: (x.interessenten || []).filter((p) => p !== sitz.person.id) } : x) }), null),
-      tauschZuteilen: (id, interessentId, best) => mUpd((m0) => {
+      /* P18-9a: im aktivierten Betrieb über den Sofortweg (src/lib/sofortweg.js); sonst unverändert. */
+      tauschZuteilen: (id, interessentId, best) => sofortOderKlassisch(k, "tausch", { id, interessentId, best }, () => mUpd((m0) => {
         const a0 = m0.anfragen.find((x) => x.id === id); if (!a0) return m0;
         /* Harte Schutzbefunde sperren auch beim Tausch (Kette B), in beide Richtungen. */
         const pA = m0.personen.find((x) => x.id === a0.personId), pI = m0.personen.find((x) => x.id === interessentId);
@@ -65,7 +67,7 @@ export function aktionenAssistenz(k) {
             baueMitteilung(m, a.personId, "antragEntschieden", `Tausch am ${fKurz(a.von)} bestätigt`, `Getauscht mit ${namen(interessentId)}.`, "meine"),
             baueMitteilung(m, interessentId, "planGeaendert", `Tausch am ${fKurz(a.von)} bestätigt`, `Du übernimmst den Dienst von ${namen(a.personId)}.`, "meine"),
             ...(m.nachrichten || [])].slice(0, 400) };
-      }, "Tausch zugeteilt"),
+      }, "Tausch zugeteilt")),
 
       /* --- Einrichtungsassistent --- */
       assistentUebernehmen: (e) => mUpd((m) => {
