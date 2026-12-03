@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import * as K from "../src/lib/konto-api.js";
 import { VERIFIZIERUNGSPFAD } from "../server/lib/registrierung.mjs";
 import { MINDESTLAENGE } from "../server/lib/passwoerter.mjs";
+import { ZURUECKSETZPFAD } from "../server/lib/passwortzuruecksetzen.mjs";
 
 const quelle = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 /** Attrappe für fetch: hält die Aufrufe fest, antwortet mit status/rumpf. */
@@ -37,9 +38,16 @@ describe("Gleichlauf mit Server und Speicher", () => {
     expect(K.istVerifizierungsAdresse("/verifizieren/")).toBe(true);
     expect(K.istVerifizierungsAdresse("/")).toBe(false);
   });
-  it("kein Passwort-Zurücksetzen, das der Server nicht hat", () => {
-    expect(quelle("../src/konto.jsx")).not.toMatch(/\/api\/[a-z/]*zuruecksetz/);
-    expect(quelle("../src/lib/konto-api.js")).not.toMatch(/fetch\([^)]*zuruecksetz/);
+  it("Passwort zurücksetzen: Pfad des Links wie im Server, Landeseite in main.jsx, Verweis in der Anmeldung", () => {
+    expect(K.ZURUECKSETZPFAD).toBe(ZURUECKSETZPFAD);
+    const m = quelle("../src/main.jsx");
+    expect(m).toContain("istZuruecksetzAdresse(window.location.pathname)");
+    expect(m).toContain("<ZuruecksetzenSeite");
+    expect(quelle("../src/konto.jsx")).toContain("Passwort vergessen?");
+    expect(quelle("../src/konto.jsx")).not.toMatch(/Zurücksetzen per E-Mail gibt es noch nicht/);
+    expect(K.istZuruecksetzAdresse("/zuruecksetzen")).toBe(true);
+    expect(K.istZuruecksetzAdresse("/zuruecksetzen/")).toBe(true);
+    expect(K.istZuruecksetzAdresse("/verifizieren")).toBe(false);
   });
 });
 
@@ -83,6 +91,17 @@ describe("Aufrufe", () => {
     expect(JSON.parse(aufrufe[3].o.body)).toEqual({ email: "a@b.example", passwort: "pw" });
     expect(JSON.parse(aufrufe[5].o.body)).toEqual({ raum: "r1" });
     for (const a of aufrufe) expect(a.o.credentials).toBe("same-origin");
+  });
+  it("Passwort vergessen und zurücksetzen: richtige Wege, nur die nötigen Felder", async () => {
+    const { f, aufrufe } = attrappe(200, { ok: true, hinweis: "h" });
+    await K.passwortVergessen("a@b.example", f);
+    await K.passwortZuruecksetzen("tok", "lange passphrase hier", f);
+    expect(aufrufe.map((a) => `${a.o.method} ${a.url}`)).toEqual([
+      "POST /api/account/passwort-vergessen", "POST /api/account/passwort-zuruecksetzen"]);
+    expect(JSON.parse(aufrufe[0].o.body)).toEqual({ email: "a@b.example" });
+    expect(JSON.parse(aufrufe[1].o.body)).toEqual({ token: "tok", passwort: "lange passphrase hier" });
+    await expect(K.passwortZuruecksetzen("x", "y", attrappe(400, { ok: false, fehler: "passwort", hinweis: "zu kurz" }).f))
+      .rejects.toMatchObject({ fehler: "passwort", message: "zu kurz" });
   });
   it("Sitzung: 401 heißt nicht angemeldet, kein Fehler", async () => {
     expect(await K.sitzung(attrappe(401, { ok: false, angemeldet: false }).f)).toEqual({ angemeldet: false });

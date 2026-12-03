@@ -58,6 +58,7 @@ const MINDEST = {
   "pruefung:querschnitt": 40,
   "pruefung:rechtematrix": 3,
   "pruefung:rechtstexte": 4,
+  "pruefung:registrierung-http": 3,   // 2026-12-03 W6b: Passwort zurücksetzen (Angriffsprüfungen)
   "pruefung:render": 3,
   "pruefung:schichtverantwortung": 2,
   "pruefung:schreibhalt": 5,

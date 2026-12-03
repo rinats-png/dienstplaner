@@ -623,8 +623,8 @@ function SelbstStarten({ onZurueck, onFertig }) {
 /* WP-18: Einlösen einer Einladung auf der Anmeldeseite (hier statt oben, fern der Kopfzeilen anderer Arbeit). */
 import { EinladungEinstieg } from "./ansichten/einladungen.jsx";
 /* W5: Konto mit E-Mail und Passwort (Registrierung, Bestätigungslink, erstes Passwort, Arbeitsbereich) — src/konto.jsx. */
-import { KontoEinstieg, VerifizierenSeite } from "./konto.jsx";
-import { istVerifizierungsAdresse } from "./lib/konto-api.js";
+import { KontoEinstieg, VerifizierenSeite, ZuruecksetzenSeite } from "./konto.jsx";
+import { istVerifizierungsAdresse, istZuruecksetzAdresse } from "./lib/konto-api.js";
 
 function Einstieg() {
   const [an, setAn] = useState(SP.angemeldet());
@@ -656,7 +656,10 @@ function Einstieg() {
   const [preise, setPreise] = useState(false);
   const [merken, setMerken] = useState(SP.wirdGemerkt());
   /* W5: Bestätigungslink aus der Mail (CENTRIC_BASIS + /verifizieren#token=…) — eigene Seite vor allem anderen. */
-  const [verifizieren, setVerifizieren] = useState(() => istVerifizierungsAdresse(window.location.pathname));
+  const [verifizieren, setVerifizieren] = useState(() => istVerifizierungsAdresse(window.location.pathname)
+    || istZuruecksetzAdresse(window.location.pathname));
+  /* Rücksetzlink aus der Mail (CENTRIC_BASIS + /zuruecksetzen#token=…) — dieselbe Stelle, eigene Seite. */
+  const [zuruecksetzen] = useState(() => istZuruecksetzAdresse(window.location.pathname));
   const [kontoStart, setKontoStart] = useState(null);
   /* WP-32b: Betreibercode mit zweitem Faktor — erst nach Rückfrage des Servers sichtbar. */
   const [zfNoetig, setZfNoetig] = useState(false);
@@ -734,10 +737,14 @@ function Einstieg() {
 
         <Markenzeile />
 
-        {verifizieren ? (
-          <VerifizierenSeite F={C} onFertig={() => {
+        {verifizieren ? (zuruecksetzen ? (
+          <ZuruecksetzenSeite F={C} onFertig={() => {
             try { window.history.replaceState(null, "", "/"); } catch { /* egal */ }
             setVerifizieren(false); setKontoStart("anmelden"); }} />
+        ) : (
+          <VerifizierenSeite F={C} onFertig={() => {
+            try { window.history.replaceState(null, "", "/"); } catch { /* egal */ }
+            setVerifizieren(false); setKontoStart("anmelden"); }} />)
         ) : begruessung ? (
           <div style={{ ...KARTE, padding: "48px 32px", textAlign: "center" }}>
             <div style={{ color: C.ok, marginBottom: 14, display: "flex", justifyContent: "center" }}><Icon n="kreis-haken" size={40} /></div>

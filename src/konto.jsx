@@ -1,7 +1,7 @@
 /* ==========================================================================
    KONTO AUF DER ANMELDESEITE — Registrierung, Bestätigungslink, erstes
-   Passwort, Anmeldung mit E-Mail und Passwort, Arbeitsbereich wählen,
-   Abmelden. Nur Oberfläche: Aufrufe in src/lib/konto-api.js, entschieden
+   Passwort, Anmeldung mit E-Mail und Passwort, Passwort vergessen und
+   zurücksetzen, Arbeitsbereich wählen, Abmelden. Nur Oberfläche: Aufrufe in src/lib/konto-api.js, entschieden
    wird im Server.
    ========================================================================== */
 import { useState, useEffect } from "react";
@@ -63,9 +63,41 @@ export function Registrieren({ F = C, api = K, onAnmelden }) {
     </form>);
 }
 
+/* ------------------------------ Passwort vergessen ------------------------------ */
+/** Adresse angeben → Link per Mail. Die Antwort ist immer dieselbe — sie sagt nicht, ob es das Konto gibt. */
+export function PasswortVergessen({ F = C, api = K, emailVorgabe = "", onZurueck }) {
+  const [email, setEmail] = useState(emailVorgabe);
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState(null);
+  const [fertig, setFertig] = useState(null);
+  const senden = async (e) => {
+    if (e) e.preventDefault();
+    if (!email.trim() || laeuft) return;
+    setLaeuft(true); setFehler(null);
+    try { const d = await api.passwortVergessen(email.trim()); setFertig(d.hinweis || "E-Mail ist unterwegs."); }
+    catch (x) { setFehler(x.message); }
+    finally { setLaeuft(false); }
+  };
+  if (fertig) return (<div data-passwort-vergessen="gesendet">
+    <Hinweis F={F}><span data-konto-hinweis="">{fertig}</span> Der Link ist 30 Minuten gültig und nur einmal.</Hinweis>
+    <button type="button" style={verweisStil(F)} onClick={onZurueck}>Zur Anmeldung</button>
+  </div>);
+  return (
+    <form onSubmit={senden} noValidate data-passwort-vergessen="">
+      <p style={{ fontSize: 13.5, color: F.dim, lineHeight: 1.6, margin: "10px 0 0" }}>
+        Gib die Adresse deines Kontos an. Du bekommst eine E-Mail mit einem Link, über den du ein neues Passwort festlegst.</p>
+      <Feld id="vergessen-email" label="E-Mail-Adresse" F={F} type="email" autoComplete="email" value={email}
+        onChange={(e) => setEmail(e.target.value)} />
+      <Fehler text={fehler} F={F} />
+      <button type="submit" disabled={!email.trim() || laeuft} style={knopfStil(F, email.trim() && !laeuft)}>
+        {laeuft ? "Wird gesendet …" : "Link anfordern"}</button>
+      <button type="button" style={verweisStil(F)} onClick={onZurueck}>Zurück zur Anmeldung</button>
+    </form>);
+}
+
 /* ------------------------- Anmeldung und Arbeitsbereich ------------------------- */
 export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.location.replace("/") }) {
-  const [stand, setStand] = useState({ art: "pruefen" });   // pruefen | maske | angemeldet
+  const [stand, setStand] = useState({ art: "pruefen" });   // pruefen | maske | vergessen | angemeldet
   const [email, setEmail] = useState("");
   const [passwort, setPasswort] = useState("");
   const [zf, setZf] = useState(null);                      // null | "" | Code
@@ -112,6 +144,8 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
     finally { setLaeuft(false); }
   };
 
+  if (stand.art === "vergessen")
+    return <PasswortVergessen F={F} api={api} emailVorgabe={email.trim()} onZurueck={() => setStand({ art: "maske" })} />;
   if (stand.art === "pruefen") return <div aria-busy="true" style={{ marginTop: 12, fontSize: 13, color: F.dim }}>Einen Moment …</div>;
   if (stand.art === "angemeldet") return (
     <div data-konto-angemeldet="">
@@ -144,9 +178,9 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
       <Fehler text={fehler} F={F} />
       <button type="submit" disabled={!email.trim() || !passwort || laeuft} style={knopfStil(F, email.trim() && passwort && !laeuft)}>
         {laeuft ? "Wird geprüft …" : "Anmelden"}</button>
-      <div style={{ fontSize: 12, color: F.dim, marginTop: 10, lineHeight: 1.5 }}>
-        Passwort vergessen? Ein Zurücksetzen per E-Mail gibt es noch nicht — bitte wende dich an deine Organisationsleitung
-        oder melde dich mit deinem Zugangscode an.</div>
+      <button type="button" style={verweisStil(F)} data-passwort-vergessen-verweis=""
+        onClick={() => { setFehler(null); setPasswort(""); setZf(null); setStand({ art: "vergessen" }); }}>
+        Passwort vergessen?</button>
     </form>);
 }
 
@@ -244,6 +278,66 @@ export function VerifizierenSeite({ F = C, api = K, onFertig }) {
       {(schritt === "fertig" || schritt === "bestaetigt") && (<>
         <Hinweis F={F}>{schritt === "fertig" ? "Dein Passwort ist gespeichert. Du kannst dich jetzt mit E-Mail und Passwort anmelden."
           : "Deine Adresse ist bestätigt. Du kannst dich mit E-Mail und Passwort anmelden."}</Hinweis>
+        <button type="button" onClick={onFertig} style={knopfStil(F, true)}>Zur Anmeldung</button>
+      </>)}
+      {schritt === "ohne" && (<>
+        {!fehler && <p style={{ fontSize: 14, color: F.dim, lineHeight: 1.6, margin: 0 }}>
+          Dieser Link ist unvollständig. Bitte öffne den Link aus der E-Mail vollständig oder fordere einen neuen an.</p>}
+        <Fehler text={fehler} F={F} />
+        <button type="button" onClick={onFertig} style={knopfStil(F, true)}>Zur Anmeldeseite</button>
+      </>)}
+    </div>);
+}
+
+/* ------------------------ Landeseite des Rücksetzlinks ------------------------ */
+/**
+ * /zuruecksetzen#token=… — wie /verifizieren: Das Token steht im Fragment, wird beim Öffnen aus der Adresszeile
+ * genommen und erst mit dem Speichern des neuen Passworts eingelöst (Knopfdruck). Ein Mailprogramm, das Links vorab
+ * öffnet, verbraucht den Link nicht. Danach sind alle Geräte abgemeldet; ein zweiter Faktor bleibt bestehen.
+ */
+export function ZuruecksetzenSeite({ F = C, api = K, onFertig }) {
+  const [token, setToken] = useState(() => K.tokenAusFragment(typeof window !== "undefined" ? window.location.hash : ""));
+  useEffect(() => {
+    try { if (window.location.hash) window.history.replaceState(null, "", K.ZURUECKSETZPFAD); } catch { /* egal */ }
+  }, []);
+  const [schritt, setSchritt] = useState(token ? "passwort" : "ohne");   // passwort | fertig | ohne
+  const [p1, setP1] = useState("");
+  const [p2, setP2] = useState("");
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState(null);
+
+  const speichern = async (e) => {
+    if (e) e.preventDefault();
+    if (laeuft || !token) return;
+    if ([...p1].length < K.PASSWORT_MIN) { setFehler(`Mindestens ${K.PASSWORT_MIN} Zeichen — gern eine Wortfolge mit Leerzeichen.`); return; }
+    if (p1 !== p2) { setFehler("Die beiden Eingaben stimmen nicht überein."); return; }
+    setLaeuft(true); setFehler(null);
+    try { await api.passwortZuruecksetzen(token, p1); setP1(""); setP2(""); setToken(null); setSchritt("fertig"); }
+    catch (x) { setFehler(x.message); if (x.fehler !== "passwort" && x.status !== 429) { setToken(null); setSchritt("ohne"); } }
+    finally { setLaeuft(false); }
+  };
+
+  return (
+    <div style={{ background: F.flaeche || F.bg, border: `1px solid ${F.line}`, borderRadius: "var(--v4-r-gross)", padding: 32, maxWidth: 430 }}
+      data-zuruecksetzen={schritt}>
+      <h1 style={{ fontSize: 26, fontWeight: 300, letterSpacing: "-.04em", margin: "0 0 10px" }}>
+        {schritt === "fertig" ? "Fertig" : "Neues Passwort festlegen"}</h1>
+      {schritt === "passwort" && (
+        <form onSubmit={speichern} noValidate>
+          <p style={{ fontSize: 14, color: F.dim, lineHeight: 1.6, margin: 0 }}>
+            Lege ein neues Passwort fest (mindestens {K.PASSWORT_MIN} Zeichen). Danach sind alle Geräte von diesem Konto
+            abgemeldet; ein eingerichteter zweiter Faktor bleibt bestehen.</p>
+          <Feld id="zr-neu" label="Neues Passwort" F={F} type="password" autoComplete="new-password" value={p1}
+            onChange={(e) => setP1(e.target.value)} fehler={!!fehler} />
+          <Feld id="zr-wdh" label="Passwort wiederholen" F={F} type="password" autoComplete="new-password" value={p2}
+            onChange={(e) => setP2(e.target.value)} />
+          <Fehler text={fehler} F={F} />
+          <button type="submit" disabled={!p1 || !p2 || laeuft} style={knopfStil(F, p1 && p2 && !laeuft)}>
+            {laeuft ? "Wird gespeichert …" : "Passwort speichern"}</button>
+        </form>)}
+      {schritt === "fertig" && (<>
+        <Hinweis F={F}>Dein neues Passwort ist gespeichert, alle Geräte sind abgemeldet. Du kannst dich jetzt mit E-Mail und
+          neuem Passwort anmelden.</Hinweis>
         <button type="button" onClick={onFertig} style={knopfStil(F, true)}>Zur Anmeldung</button>
       </>)}
       {schritt === "ohne" && (<>

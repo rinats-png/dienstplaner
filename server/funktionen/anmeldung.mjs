@@ -10,6 +10,9 @@ import {
   HINWEIS_SPEICHERN,
 } from "../lib/accountanmeldung.mjs";
 import { DAUER } from "../lib/accountsitzungen.mjs";
+import {
+  passwortVergessen, passwortZuruecksetzen, imHintergrund, HINWEIS_ANFRAGE, HINWEIS_LINK,
+} from "../lib/passwortzuruecksetzen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import {
   mitgliedschaftenFuerAuswahl, betriebWaehlen,
@@ -23,6 +26,8 @@ import {
      POST /api/account/abmelden          Sitzung widerrufen, Cookie löschen
      GET  /api/account/mitgliedschaften  Welche Betriebe kann ich anwählen?
      POST /api/account/betrieb           Genau einen davon öffnen
+     POST /api/account/passwort-vergessen     Link zum Zurücksetzen anfordern (immer gleiche Antwort)
+     POST /api/account/passwort-zuruecksetzen Link-Token + neues Passwort (keine Sitzung)
 
    Diese Datei entscheidet nichts über Identität und Recht. Sie liest einen
    Rumpf oder ein Cookie, prüft Herkunft und Bremse und gibt weiter an
@@ -198,7 +203,8 @@ const SERVERFEHLER = new Set(["speichern"]);
 
 const PFADE = ["/api/account/anmelden", "/api/account/sitzung",
   "/api/account/abmelden", "/api/account/mitgliedschaften",
-  "/api/account/betrieb"];
+  "/api/account/betrieb", "/api/account/passwort-vergessen",
+  "/api/account/passwort-zuruecksetzen"];
 
 /** Die eine Absage für jeden Betrieb, der sich nicht öffnen lässt: Es gibt
     ihn nicht, es gibt keine Mitgliedschaft, sie ist entzogen, ihr fehlt die
@@ -244,6 +250,8 @@ export default async (req) => {
     }
     if (req.method !== "POST")
       return antwort({ ok: false, fehler: "nur-post" }, 405, { allow: "POST" });
+    if (pfad === "/api/account/passwort-vergessen") return await vergessen(req, k);
+    if (pfad === "/api/account/passwort-zuruecksetzen") return await zuruecksetzen(req, k);
     return await abmeldung(req, k);
   } catch (e) {
     /* BE-1 (kontowiderrufbuch.mjs): Konto-Widerrufbuch nicht prüfbar — kein Konto-Zugang, vorübergehend (503), nichts
@@ -642,7 +650,74 @@ async function betriebOeffnen(req, k) {
     betrieb: e.betrieb });
 }
 
+/* --------------------------------------------------------------------------
+   PASSWORT VERGESSEN / ZURÜCKSETZEN (lib/passwortzuruecksetzen.mjs)
+
+   Anfrage: immer dieselbe Antwort (200, HINWEIS_ANFRAGE) — unbekannte, aktive,
+   gesperrte, eingeladene Adresse, unbrauchbare Eingabe. Gebremst je Herkunft,
+   je Adresse (Prüfwert, nie Klartext) und gesamt, VOR jedem Lesen; ein Ausfall
+   der Zählerablage ist ein Nein (503, fail-closed, keine Mail). Die Arbeit
+   (Ablage, Versand) läuft NACH der Antwort: Die Antwortzeit hängt nicht davon
+   ab, ob es das Konto gibt.
+
+   Einlösen: Token aus dem Rumpf (nie aus der Adresse), neues Passwort; je
+   Herkunft gebremst (scrypt je Versuch), fail-closed. Zwei Klassen nach außen:
+   Passwortregel (400 `passwort`, der Link bleibt gültig) — sonst ein Satz.
+   Keine Sitzung, kein Cookie, keine Kennung, kein Kontozustand.
+   -------------------------------------------------------------------------- */
+
+const LINK_ABSAGE = { ok: false, fehler: "ungueltiger-oder-abgelaufener-link", hinweis: HINWEIS_LINK };
+const NICHT_MOEGLICH = { ok: false, fehler: "nicht-moeglich",
+  hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." };
+
+async function vergessen(req, k) {
+  const gelesen = await rumpfLesen(req);
+  if (!gelesen.ok) return gelesen.antwort;
+  const { email } = gelesen.daten;
+  const norm = mailNormieren(typeof email === "string" ? email.slice(0, 320) : "");
+  const ziel = mailBrauchbar(norm) ? accountSchluessel(norm) : null;
+  const b = await bremse("passwort-vergessen", k, ziel);
+  if (!b.frei) {
+    await protokoll("passwort-vergessen", k, "gebremst", `${b.grund}${b.dimension ? ` (${b.dimension})` : ""}`);
+    return zuVielAntwort(b.wartet);
+  }
+  if (b.fehler) {
+    await protokoll("passwort-vergessen", k, "fehler", "Bremse nicht prüfbar");
+    return antwort(NICHT_MOEGLICH, 503);
+  }
+  imHintergrund(passwortVergessen(store(), { email: typeof email === "string" ? email.slice(0, 320) : null })
+    .then((e) => protokoll("passwort-vergessen", k, e.fall.startsWith("gesendet") ? "erfolg" : "abgewiesen", e.fall),
+      () => protokoll("passwort-vergessen", k, "fehler", "ablage")));
+  return antwort({ ok: true, hinweis: HINWEIS_ANFRAGE });
+}
+
+async function zuruecksetzen(req, k) {
+  const gelesen = await rumpfLesen(req);
+  if (!gelesen.ok) return gelesen.antwort;
+  const { token, passwort } = gelesen.daten;
+  const b = await bremse("passwort-zuruecksetzen", k);
+  if (!b.frei) {
+    await protokoll("passwort-zuruecksetzen", k, "gebremst", b.grund);
+    return zuVielAntwort(b.wartet);
+  }
+  if (b.fehler) {
+    await protokoll("passwort-zuruecksetzen", k, "fehler", "Bremse nicht prüfbar");
+    return antwort(NICHT_MOEGLICH, 503);
+  }
+  const e = await passwortZuruecksetzen(store(), { token: typeof token === "string" ? token : null, passwort });
+  if (!e.ok) {
+    await protokoll("passwort-zuruecksetzen", k, "abgewiesen", String(e.grund || "").slice(0, 30));
+    if (e.grund === "regel") return antwort({ ok: false, fehler: "passwort", hinweis: e.hinweis }, 400);
+    if (e.grund === "nicht-pruefbar" || e.grund === "speichern") return antwort(NICHT_MOEGLICH, 503);
+    return antwort(LINK_ABSAGE, 400);
+  }
+  await protokoll("passwort-zuruecksetzen", k, "erfolg",
+    `Sitzungen beendet: ${e.sitzungen ? e.sitzungen.beendet : 0}${e.sitzungen && e.sitzungen.fehler ? " (unvollständig)" : ""}`);
+  return antwort({ ok: true });
+}
+
 export const config = {
   path: ["/api/account/anmelden", "/api/account/sitzung", "/api/account/abmelden",
-    "/api/account/mitgliedschaften", "/api/account/betrieb"],
+    "/api/account/mitgliedschaften", "/api/account/betrieb", "/api/account/passwort-vergessen",
+    "/api/account/passwort-zuruecksetzen"],
 };

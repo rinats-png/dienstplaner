@@ -90,6 +90,8 @@ export const INVENTAR = {
   "/api/account/abmelden": ["anmeldung-http.test.js"],
   "/api/account/mitgliedschaften": ["betriebsauswahl.test.js"],
   "/api/account/betrieb": ["betriebsauswahl.test.js"],
+  "/api/account/passwort-vergessen": ["passwort-zuruecksetzen.test.js"],    // ohne Sitzung, immer gleiche Antwort
+  "/api/account/passwort-zuruecksetzen": ["passwort-zuruecksetzen.test.js"], // ohne Sitzung, Einmal-Token
   "/api/registrierung": ["registrierung-http.test.js", "si-p5-sonden.test.js"],
   "/api/registrierung/verifizieren": ["registrierung-http.test.js", "si-p5-sonden.test.js"],
   "/api/registrierung/passwort": ["passwort-http.test.js", "si-p5-sonden.test.js"],
