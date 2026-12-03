@@ -8,7 +8,7 @@
    Oberfläche: src/komponenten/uebersichten.jsx. Test: pruefungen/w8-uebersichten.test.js.
    ========================================================================== */
 import { addDays, dow, montag, pad, dim_, DURCHSCHNITT_TAG, AUSGLEICH_WOCHEN } from "../regelwerk.js";
-import { aktive, personTag, besetzung, wochenStundenGeplant, ausgleichPruefen, istStunden, besetztText } from "../lib/fachlogik.js";
+import { aktive, aktiveImZeitraum, aktiveImAusgleich, personTag, besetzung, wochenStundenGeplant, ausgleichPruefen, istStunden, besetztText } from "../lib/fachlogik.js";
 import { istVerfuegbar, zeitraumJahr } from "../istdaten.js";
 import { selbstplanLage } from "../lib/selbstplanung.js";
 
@@ -51,7 +51,7 @@ export function pruefGesamtbild(m, befunde, von, bis) {
 export function ausgleichTeam(m, bis) {
   if (m.sichtIstDaten && m.sichtIstDaten.umfang === "keine") return null;
   const werte = [];
-  for (const p of aktive(m, bis)) {
+  for (const p of aktiveImAusgleich(m, bis)) {   // auch wer im Zeitraum ausgetreten ist (Folgeauftrag zu Befund 3/4)
     const e = ausgleichPruefen(m, p, bis);
     if (!e.nichtVerfuegbar && Number.isFinite(e.durchschnitt)) werte.push(e.durchschnitt);
   }
@@ -77,7 +77,8 @@ export function besetzungRaster(m, mo) {
 export function belastungJePerson(m, von, bis, anzahl = 7) {
   const montage = [];
   for (let d = montag(von); d <= bis; d = addDays(d, 7)) montage.push(d);
-  const leute = aktive(m, bis).filter((p) => p.sichtbereich !== "fremd" && p.imSchichtdienst !== false);
+  /* Wer im Zeitraum irgendwann beschäftigt war (Austritt mitten im Zeitraum zählt; W1-Livelauf 2026-12-03). */
+  const leute = aktiveImZeitraum(m, von, bis).filter((p) => p.sichtbereich !== "fremd" && p.imSchichtdienst !== false);
   return leute.map((p) => ({ person: p, kuerzel: kuerzelVon(p),
     schnitt: montage.reduce((a, mo) => a + wochenStundenGeplant(m, p, mo), 0) / montage.length }))
     .filter((x) => x.schnitt > 0)

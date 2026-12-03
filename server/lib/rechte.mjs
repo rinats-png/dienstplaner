@@ -44,6 +44,7 @@ import { rotationEinheitenSchutz } from "./modul-rotation.mjs";
 import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
 import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen, objektEinheitenSchutz } from "./modul-posten.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
+import { REGEL_SPERRE_CODE } from "./regelwerk.mjs";
 import { bedarfGeaendert } from "./einheitsbedarf.mjs";
 import { einsatzbereicheSchicht } from "./einsatzbereiche.mjs";
 import { bereichsplanZusammen, bereichsPlanSchicht, bereichsprotokollEintrag, bereichsprotokollAnhaengen, bereichsprotokollVoll } from "./modul-bereichsplan.mjs";
@@ -1859,7 +1860,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Bestätigungsprotokoll (WP-10 d.1): nur anhängen, Wer und Zeit vom Server. */
       if (hat(geschickt, "bestaetigungen")) {
         const best = bestaetigungenZusammen(ort.betrieb, geschickt.bestaetigungen, sitzung, null);
-        if (best.grund) return { verweigert: best.grund };
+        if (best.grund) return { verweigert: best.grund, ...(best.code ? { code: best.code } : {}) };
         geschickt = { ...geschickt, bestaetigungen: best.liste };
       }
       /* Selbstplanung, „nicht übernommen" (Review K1): nur Person, Tag, Dienst
@@ -1887,7 +1888,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Monatsabschluss (WP-16): immer der gespeicherte Stand — die verkürzte Form der Sicht ist keine Änderung. */
       geschickt = abschlussAusGespeichert(ort.betrieb, geschickt);
       const urteil = einheitZusammen(ort.betrieb, geschickt, sitzung);
-      if (!urteil.ok) return { verweigert: urteil.grund };
+      if (!urteil.ok) return { verweigert: urteil.grund, ...(urteil.code ? { code: urteil.code } : {}) };
       /* Bestanden: Einträge unter Platzhalter-Kennung still übergangen, der verborgene Eintrag bleibt byte-gleich. */
       geschickt = platzhalterEntfernen(urteil.mandant, svPlatzhalter);
     }
@@ -2340,7 +2341,7 @@ const kurzText = (t, max) => typeof t === "string" && t.length <= max;
  * @param {any} n übermittelte Liste
  * @param {any} sitzung
  * @param {null | ((pid: any, tag: string) => boolean)} imBereich nur für die Schichtverantwortung
- * @returns {{liste?: any[], grund?: string}}
+ * @returns {{liste?: any[], grund?: string, code?: string}}
  */
 export function bestaetigungenZusammen(altM, n, sitzung, imBereich) {
   const personen = new Map((Array.isArray(altM.personen) ? altM.personen : []).filter(Boolean).map((p) => [String(p.id), p]));
@@ -2432,7 +2433,7 @@ export function bestaetigungenZusammen(altM, n, sitzung, imBereich) {
        ist wirkungslos — das Protokoll ändert sich nur durch Anhängen. */
     if (bekannt.has(id)) continue;
     const sauber = neuerEintrag(e);
-    if (sauber === SPERRT) return { grund: "bestaetigungen: Ein sperrender Befund (Schutz, Einschränkung, gesetzliche Qualifikation, Einweisung, Ruhezeit unter 11 Stunden, Bestand) lässt sich nicht bestätigen." };
+    if (sauber === SPERRT) return { grund: "bestaetigungen: Ein sperrender Befund (Schutz, Einschränkung, gesetzliche Qualifikation, Einweisung, Ruhezeit unter 11 Stunden, Bestand) lässt sich nicht bestätigen.", code: REGEL_SPERRE_CODE };
     if (!sauber) return { grund: "bestaetigungen: Dieser Eintrag ist über diesen Zugang nicht möglich." };
     neue.push(sauber);
     if (neue.length > BESTAETIGUNGEN_JE_SPEICHERN) return { grund: `bestaetigungen: höchstens ${BESTAETIGUNGEN_JE_SPEICHERN} neue Einträge je Speichern.` };
@@ -2466,7 +2467,7 @@ const ANTRAG_STATUS = ["offen", "genehmigt", "abgelehnt", "zurueckgezogen"];
 
 /**
  * Führt den Betrieb einer einheitsgebundenen Rolle zusammen.
- * @returns {{ok: boolean, mandant?: any, grund?: string}}
+ * @returns {{ok: boolean, mandant?: any, grund?: string, code?: string}}
  */
 export function einheitZusammen(altM, neuM, sitzung) {
   const nein = (grund) => ({ ok: false, grund });
@@ -2998,7 +2999,7 @@ export function einheitZusammen(altM, neuM, sitzung) {
              des eigenen Bereichs am Tag; Wer und Zeit setzt der Server. --- */
       case "bestaetigungen": {
         const r = bestaetigungenZusammen(altM, n, sitzung, imBereich);
-        if (r.grund) return nein(r.grund);
+        if (r.grund) return { ...nein(r.grund), ...(r.code ? { code: r.code } : {}) };
         aus.bestaetigungen = r.liste;
         break;
       }

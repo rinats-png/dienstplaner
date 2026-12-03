@@ -257,6 +257,9 @@ describe("4 Kette A beim Speichern über HTTP", LANG, () => {
       stufe: "recht", befunde: [{ regel: "ruhezeitGesetz", stufe: "recht" }] }); });
     expect(r.status).toBe(403);
     expect(r.text).toMatch(/sperrender Befund/);
+    /* W2 Befund 5: eine Regel, nicht die Rolle — stabiler Code, Text nennt die Regel. */
+    expect(r.code).toBe("REGEL_SPERRE");
+    expect(r.fehler).toBe("Eine Regel lässt diese Änderung nicht zu.");
     expect(m(await gespeichert()).bestaetigungen).toEqual(vorher);
   });
   it("Schichtverantwortung: Bestätigung für eine Person außerhalb des Bereichs abgewiesen", async () => {

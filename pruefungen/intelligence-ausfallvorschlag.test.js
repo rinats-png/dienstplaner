@@ -23,7 +23,9 @@ const AN = { prozess: () => "an", laufzeit: () => "an" };
 const HEUTE = "2026-11-02";
 const TAG = "2026-11-04";
 
-const P = (id, vn, nn, extra = {}) => ({ id, vorname: vn, nachname: nn, rolle: "mitarbeiter", bereich: "e1", wochenstunden: 38, imSchichtdienst: false,
+/* W2 Befund 8 (2026-12-03): Beschäftigte sind im Schichtdienst; Leitung, Planung und Betriebsrat nicht — die Engine schlägt sie
+   seitdem nicht mehr vor (ersatzVorschlaege: „nicht im Schichtdienst“). Bis dahin stand hier imSchichtdienst: false für alle. */
+const P = (id, vn, nn, extra = {}) => ({ id, vorname: vn, nachname: nn, rolle: "mitarbeiter", bereich: "e1", wochenstunden: 38, imSchichtdienst: true,
   qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], ...extra });
 /* x1 fällt aus (Früh am 4.11.). k1 direkt; k2 Near-Miss (Spät am Vortag); k3 krank (Abwesenheit mit Grund und Diagnose);
    k4 offener Krankmeldungsfall ohne Abwesenheit; br1 Betriebsrat; l1/pl1 Leitung/Planung. */
@@ -32,9 +34,9 @@ const betrieb = (id = "m1") => ({
   einstellungen: { ruhezeit: 11, maxFolge: 6 }, qualifikationen: [],
   dienstarten: [{ id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00", mindest: { mo_do: 2, fr: 2, sa: 2, so: 2 } },
     { id: "S", kurz: "S", name: "Spät", start: "14:00", ende: "22:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } }],
-  personen: [P("l1", "Lena", "Brandt", { rolle: "leitung" }), P("pl1", "Piotr", "Kowalski", { rolle: "planer" }), P("x1", "Xaver", "Ausfall"),
+  personen: [P("l1", "Lena", "Brandt", { rolle: "leitung", imSchichtdienst: false }), P("pl1", "Piotr", "Kowalski", { rolle: "planer", imSchichtdienst: false }), P("x1", "Xaver", "Ausfall"),
     P("k1", "Karla", "Direkt"), P("k2", "Kurt", "Nahe"), P("k3", "Kira", "Krank"), P("k4", "Karl", "Offenerfall"),
-    P("br1", "Gerda", "Rat", { rolle: "betriebsrat" })],
+    P("br1", "Gerda", "Rat", { rolle: "betriebsrat", imSchichtdienst: false })],
   abweichungen: { [`x1|${TAG}`]: "F", "k2|2026-11-03": "S" },
   abwesenheiten: [{ id: "ab1", personId: "k3", von: TAG, bis: "2026-11-05", art: "krank", grund: "Grippe", anmerkung: "Diagnose J11" }],
   krankmeldungen: [{ id: "km1", personId: "k4", von: TAG, bis: TAG, status: "eingegangen", verlauf: [], notiz: "Magen-Darm" }],
@@ -60,8 +62,8 @@ const ERWARTET = {
   ergebnisse: [{
     personId: "x1", datum: TAG, hinweis: F3_HINWEIS, name: "Xaver Ausfall", status: "ok",
     dienst: { id: "F", kurz: "F", beginn: "06:00", ende: "14:00" },
-    direkt: [{ personId: "br1", name: "Gerda Rat", punkte: 8, ruheIstMin: null }, { personId: "k1", name: "Karla Direkt", punkte: 8, ruheIstMin: null }, { personId: "l1", name: "Lena Brandt", punkte: 8, ruheIstMin: null },
-      { personId: "pl1", name: "Piotr Kowalski", punkte: 8, ruheIstMin: null }],
+    /* Leitung, Planung, Betriebsrat (nicht im Schichtdienst) sind wie in der Engine keine Kandidaten (W2 Befund 8). */
+    direkt: [{ personId: "k1", name: "Karla Direkt", punkte: 8, ruheIstMin: null }],
     nahe: [{ personId: "k2", name: "Kurt Nahe", punkte: -8, hinderung: "ruhezeitGesetz", spielraumMin: 180, ruheIstMin: 480 }],
   }],
 };
@@ -137,7 +139,7 @@ describe("Anfrage und Grenzen", () => {
     b.personen = [...b.personen, ...Array.from({ length: 15 }, (_, i) => P(`z${String(i).padStart(2, "0")}`, "Z", `P${i}`))];
     const r = await lauf({ ladeBestand: async () => bestand(b) }).ruf();
     expect(r.ergebnisse[0].direkt).toHaveLength(10);
-    expect(r.ergebnisse[0].direkt.map((k) => k.personId)).toEqual(["br1", "k1", "l1", "pl1", "z00", "z01", "z02", "z03", "z04", "z05"]);
+    expect(r.ergebnisse[0].direkt.map((k) => k.personId)).toEqual(["k1", "z00", "z01", "z02", "z03", "z04", "z05", "z06", "z07", "z08"]);
   });
 });
 
