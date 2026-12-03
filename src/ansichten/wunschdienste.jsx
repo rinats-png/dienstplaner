@@ -102,10 +102,11 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
   const treffer = bilanz.filter((x) => x.getroffen).length;
   return (
     <div>
-      <H1 sub="Wünsche sind keine Anträge — die Planung berücksichtigt sie, soweit die Besetzung es zulässt.">{titel}</H1>
+      {/* W3-Abgleich (Referenz 19): als Seite immer die eigenen Wünsche, daher der Titel ohne Namen. */}
+      <H1 sub="Wünsche sind keine Anträge — die Planung berücksichtigt sie, soweit die Besetzung es zulässt.">Wunschdienste</H1>
       <Leitraster seiteBreite={360}
         haupt={<Card style={{ padding: 22 }}>{kern}</Card>}
-        seite={bilanz.length > 0 ? (<>
+        seite={(<>
           {/* Referenz 19: „Wünsche erfüllt“ als dunkle Karte mit Ring (Bausteine aus komponenten/uebersichten.jsx),
               darunter „Wünsche und Plan“ als Zeilenkacheln. Gezählt wird nur, was im Plan steht. */}
           <UebersichtStil />
@@ -114,12 +115,13 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
               <span className="uv-chip" aria-hidden="true"><Icon n="stern" size={18} /></span>
               <div><h2>Wünsche erfüllt</h2><small>{MON[mo - 1]} {y}</small></div>
             </div>
-            <div style={{ display: "flex", justifyContent: "center" }}>
-              <Ring anteil={treffer / bilanz.length} gross={`${treffer}/${bilanz.length}`} klein="erfüllt"
-                label={`${treffer} von ${bilanz.length} Wünschen trifft der Plan`} groesse={150} />
-            </div>
+            {bilanz.length > 0 ? (
+              <div style={{ display: "flex", justifyContent: "center" }}>
+                <Ring anteil={treffer / bilanz.length} gross={`${treffer}/${bilanz.length}`} klein="erfüllt"
+                  label={`${treffer} von ${bilanz.length} Wünschen trifft der Plan`} groesse={150} />
+              </div>) : <p className="uv-text">Noch keine Wünsche für {MON[mo - 1]}. Tippe links einen Tag an.</p>}
           </div>
-          <Seitenkarte titel="Wünsche und Plan" sub={`${treffer} von ${bilanz.length} Wünschen trifft der Plan`}>
+          <Seitenkarte titel="Wünsche und Plan" sub={bilanz.length ? `${treffer} von ${bilanz.length} Wünschen trifft der Plan` : "Noch keine Wünsche in diesem Monat"}>
             <div style={{ display: "grid", gap: 8 }}>
               {bilanz.map(({ w, da, art, getroffen }) => (
                 <div key={w.datum} className="zeilenkachel" style={{ flexWrap: "nowrap" }}>
@@ -133,6 +135,6 @@ export function Wunschdienste({ sitz, akt, personId, onClose }) {
                   <Pill size="sm" tone={getroffen ? "ok" : "warn"}>{getroffen ? "erfüllt" : "nicht erfüllt"}</Pill>
                 </div>))}
             </div>
-          </Seitenkarte></>) : null} />
+          </Seitenkarte></>)} />
     </div>);
 }

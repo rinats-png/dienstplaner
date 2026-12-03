@@ -3,7 +3,8 @@ import { useState } from "react";
 import { C } from "../farben.js";
 import { Leer, Card, CardHead, Lab, Btn, Inp, H1 } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
-import { heute, fLang } from "../lib/datum.js";
+import { heute, fLang, fKurz } from "../lib/datum.js";
+import { addDays, dow } from "../regelwerk.js";
 import { Leitraster, Seitenkarte } from "../gestalt/ansichten.jsx";
 import { UebersichtStil, Saeulen } from "../komponenten/uebersichten.jsx";
 import { EinheitWahl } from "./einheitwahl.jsx";
@@ -19,6 +20,9 @@ export function Dienstbuch({ sitz, akt }) {
   const [art, setArt] = useState("uebergabe");
   const arten = [["uebergabe", "Übergabe"], ["vorkommnis", "Vorkommnis"], ["hinweis", "Hinweis"]];
   const eintraege = (m.dienstbuch || []).filter((e) => e.datum === datum);
+  /* W3-Abgleich (Referenz 21): „Einträge nach Art“ über die Woche (Mo–So) des gewählten Tags. */
+  const mo = addDays(datum, -dow(datum)), so = addDays(mo, 6);
+  const woche = (m.dienstbuch || []).filter((e) => e.datum >= mo && e.datum <= so);
   const darfSchreiben = darf(sitz, "plan.view.unit");
   const [einheitId, setEinheitId] = useState(null);
 
@@ -71,13 +75,13 @@ export function Dienstbuch({ sitz, akt }) {
             </div>))}</div>}
       </Card>
         </>}
-        seite={eintraege.length > 0 ? (
-          <Seitenkarte titel="Einträge nach Art" sub={fLang(datum)}>
+        seite={(
+          <Seitenkarte titel="Einträge nach Art" sub={`diese Woche · ${fKurz(mo)}–${fKurz(so)}`}>
             <UebersichtStil />
             <div className="uv saeulen-fest">
-            <Saeulen hoehe={140} beschriftung={arten.map(([id, l]) => `${l} ${eintraege.filter((x) => x.art === id).length}`).join(", ")}
-              werte={arten.map(([id, l]) => { const n = eintraege.filter((x) => x.art === id).length;
+            <Saeulen hoehe={140} beschriftung={arten.map(([id, l]) => `${l} ${woche.filter((x) => x.art === id).length}`).join(", ")}
+              werte={arten.map(([id, l]) => { const n = woche.filter((x) => x.art === id).length;
                 return { key: id, label: l, wert: n, text: String(n), ton: id === "vorkommnis" ? "rot" : id === "hinweis" ? "warn" : "" }; })} /></div>
-          </Seitenkarte>) : null} />
+          </Seitenkarte>)} />
     </div>);
 }

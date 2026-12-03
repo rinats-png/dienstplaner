@@ -63,3 +63,95 @@ describe("01 Ablauf: Schrittkacheln einreihig, dunkle Karte darunter", () => {
     expect(stil).toMatch(/\.uv-6\{grid-template-columns:repeat\(2, minmax\(0, 1fr\)\);\}/);   // Telefon: 2 + 2 + 2
   });
 });
+
+describe("Block 2: 07 Titel, 19 rechte Spalte, 21 Einträge nach Art, 23 Abdeckung als Karten", () => {
+  const akt = new Proxy({}, { get: () => () => undefined });
+  let V;
+  beforeAll(async () => {
+    V = {
+      ...(await import("../src/ansichten/zeitachse.jsx")), ...(await import("../src/ansichten/wunschdienste.jsx")),
+      ...(await import("../src/ansichten/dienstbuch.jsx")), ...(await import("../src/ansichten/qualifikationsmatrix.jsx")),
+    };
+  });
+  const h1 = (html) => (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || [])[1];
+  it("07: Titel „Zeitachse“, Zeitraum in der Unterzeile", () => {
+    const m = lindenhof(), sitz = sitzVon(m, "leitung");
+    const html = renderToStaticMarkup(h(V.Zeitachse, { sitz, oeffneTag() {}, akt }));
+    expect(h1(html)).toBe("Zeitachse");
+    expect(html).toMatch(/Woche ab \d\d\.\d\d\.\d{4}/);
+  });
+  it("19: Titel „Wunschdienste“; rechte Spalte auch ohne Wünsche", () => {
+    const m = lindenhof(), sitz = sitzVon(m, "mitarbeiter");
+    m.wuensche = [];
+    const html = renderToStaticMarkup(h(V.Wunschdienste, { sitz, akt }));
+    expect(h1(html)).toBe("Wunschdienste");
+    expect(html).toContain("Wünsche erfüllt");
+    expect(html).toContain("Wünsche und Plan");
+    expect(html).toContain("Noch keine Wünsche");
+    m.wuensche = [{ personId: sitz.person.id, datum: "2026-11-20", art: "moechte" }];
+    const mit = renderToStaticMarkup(h(V.Wunschdienste, { sitz, akt }));
+    expect(mit).toContain("Wünsche erfüllt");
+    expect(mit).not.toContain("Noch keine Wünsche");
+  });
+  it("21: „Einträge nach Art“ immer, gezählt über die Woche des gewählten Tags", () => {
+    const m = lindenhof(), sitz = sitzVon(m, "leitung");
+    m.dienstbuch = [];
+    const leer = renderToStaticMarkup(h(V.Dienstbuch, { sitz, akt }));
+    expect(leer).toContain("Einträge nach Art");
+    expect(leer).toContain("diese Woche");
+    m.dienstbuch = [{ id: "a", datum: "2026-11-02", art: "vorkommnis", text: "x", zeit: "08:00", durch: "T" },
+      { id: "b", datum: "2026-11-04", art: "hinweis", text: "y", zeit: "09:00", durch: "T" },
+      { id: "c", datum: "2026-11-09", art: "hinweis", text: "z", zeit: "09:00", durch: "T" }];
+    /* 02.–08.11. (Woche des 04.11.): ein Vorkommnis, ein Hinweis; der Hinweis vom 09.11. zählt nicht. */
+    expect(renderToStaticMarkup(h(V.Dienstbuch, { sitz, akt }))).toContain('aria-label="Übergabe 0, Vorkommnis 1, Hinweis 1"');
+  });
+  it("04: Band „n Übergaben fehlen“ über sieben Tage, Dienst als Umschalter im Kopf", async () => {
+    const { Schichtuebergabe } = await import("../src/ansichten/schichtuebergabe.jsx");
+    const m = lindenhof(), sitz = sitzVon(m, "leitung");
+    const html = renderToStaticMarkup(h(Schichtuebergabe, { sitz, akt }));
+    const dienste = m.dienstarten.filter((d) => !d.posten && d.form !== "ruf");
+    const seg = html.match(/<div class="seg" role="tablist">([\s\S]*?)<\/div>/);
+    expect(seg, "Umschalter der Dienste").toBeTruthy();
+    for (const d of dienste) expect(seg[1]).toContain(`>${d.name}</button>`);
+    expect(html).not.toMatch(/<select[^>]*>\s*<option[^>]*>[^<]*dienst/i);
+    const sieben = F.offeneUebergaben(m, 7, null);
+    if (sieben.length) expect(html).toContain(sieben.length === 1 ? "1 Übergabe fehlt" : `${sieben.length} Übergaben fehlen`);
+    expect(lies("src/ansichten/schichtuebergabe.jsx")).toContain("offeneUebergaben(m, 7, einheitId)");
+  });
+  it("23: Abdeckung je Qualifikation als Karte im Zweierraster", () => {
+    const m = lindenhof(), sitz = sitzVon(m, "leitung");
+    const html = renderToStaticMarkup(h(V.Qualifikationsmatrix, { sitz, akt }));
+    expect(html).toContain('class="qa-raster"');
+    const karten = html.match(/class="karte qa-karte"/g) || [];
+    expect(karten.length).toBe(F.qualMatrix(m).spalten.length);
+    const stil = lies("src/app/start-stil.js");
+    expect(stil).toMatch(/\.qa-raster\{display:grid; grid-template-columns:repeat\(2, minmax\(0, 1fr\)\)/);
+    expect(stil).toMatch(/\.qa-raster\{grid-template-columns:minmax\(0, 1fr\);\}/);
+  });
+});
+
+describe("Befunde aus W1s Livelauf (5b590d9): Schnellsuche-Suchwörter und Rundgang am Telefon", () => {
+  const nav = [["meine", "Meine Schichten"], ["antraege", "Anträge"], ["boerse", "Tauschbörse"], ["pruef", "Prüfung"], ["plan", "Monatsplan"]];
+  const ziele = (sitz, q) => F.kommandoSuche(sitz, nav, q).filter((t) => t.art === "ansicht").map((t) => t.id);
+  it("„Urlaub“, „Abwesenheit“, „Krank“, „Tausch“ finden ihr Sprungziel (nur unter den erlaubten Ansichten)", () => {
+    const m = lindenhof(), sitz = sitzVon(m, "mitarbeiter");
+    expect(ziele(sitz, "Urlaub")).toContain("antraege");
+    expect(ziele(sitz, "urla")).toContain("antraege");
+    expect(ziele(sitz, "Abwesenheit")).toContain("antraege");
+    expect(ziele(sitz, "krank")).toContain("meine");
+    expect(ziele(sitz, "Tausch")).toContain("boerse");
+    expect(ziele(sitz, "Dienstplan")).toContain("plan");
+    expect(ziele(sitz, "Ruhezeit")).toContain("pruef");
+    expect(ziele(sitz, "Anträge")[0]).toBe("antraege");          // Titeltreffer bleibt vorn
+    /* nicht freigegebene Ansicht (fehlt in nav) wird auch über ein Suchwort nicht gefunden */
+    expect(F.kommandoSuche(sitz, [["meine", "Meine Schichten"]], "Urlaub").filter((t) => t.art === "ansicht")).toEqual([]);
+    expect(ziele(sitz, "u")).not.toContain("antraege");           // ein Buchstabe sucht nur im Titel
+  });
+  it("Telefonschale: „Mehr › Rundgang wiederholen“ öffnet den Rundgang (App rendert ihn auch im Telefonzweig)", () => {
+    const app = lies("src/App.jsx");
+    const a = app.indexOf("if (zeigeMobil) return (");
+    const telefon = app.slice(a, app.indexOf("\n  return (", a));
+    expect(telefon).toMatch(/\{einf && !istBetreiber && \(?\s*<Einfuehrung /);
+    expect(lies("src/ansichten/mobil.jsx")).toMatch(/links="Rundgang wiederholen"[\s\S]{0,120}onClick=\{akt\.starteEinfuehrung\}/);
+  });
+});
