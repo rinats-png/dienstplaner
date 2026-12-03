@@ -35,6 +35,18 @@ const finde = (n, text) => {
 const LEITUNG = { rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1" };
 
 describe("A-6 Oberfläche: Pausierung bei der Leitung verlangen", () => {
+  it("Betriebsrat: Schalter aus (Merkmal false oder fehlt) — nur „verlangen“ und der Satz, dass die Leitung entscheidet; an — beide Knöpfe", () => {
+    for (const e of [mit({}), mit({ brPauseWirkt: false }), mit({ brPauseWirkt: "true" })]) {
+      const html = rendere("betriebsrat", e);
+      expect(knoepfe(html)).toEqual([T.verlangen]);
+      expect(html).toContain(T.verlangenNurLeitung);
+      expect(html).not.toContain(T.pauseHinweisBetriebsrat);
+    }
+    const an = rendere("betriebsrat", mit({ brPauseWirkt: true }));
+    expect(knoepfe(an)).toEqual([T.pauseSetzen, T.verlangen]);
+    expect(an).toContain(T.pauseHinweisBetriebsrat);
+    expect(an).not.toContain(T.verlangenNurLeitung);
+  });
   it("Betriebsrat ohne Verlangen: Knopf „verlangen“ mit Hinweis, dass nichts sofort pausiert", () => {
     const html = rendere("betriebsrat", mit({}));
     expect(knoepfe(html)).toContain(T.verlangen);

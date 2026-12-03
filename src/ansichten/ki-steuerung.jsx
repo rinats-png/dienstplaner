@@ -61,6 +61,7 @@ export const KI_STEUERUNG_TEXTE = Object.freeze({
   verlangenPausiert: "Verlangen der Vertretung: Die Leitung hat pausiert",
   verlangenAbgelehnt: "Verlangen der Vertretung: Die Leitung hat abgelehnt",
   verlangenLeitung: "Die Arbeitnehmervertretung verlangt, die Intelligence-Funktionen zu pausieren. Sie entscheiden; ohne Ihre Entscheidung pausiert nichts.",
+  verlangenNurLeitung: "Über die Pausierung entscheidet die Leitung.",
   verlangenPausieren: "Pausieren",
   verlangenAblehnen: "Ablehnen",
 });
@@ -100,6 +101,10 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
   const gelesen = kiSteuerungLesen(m.einstellungen);
   const pv = gelesen && gelesen.pauseVerlangen ? gelesen.pauseVerlangen : null;   // A-6: Verlangen der Vertretung
   const pvOffen = !!pv && pv.status === "offen";
+  /* Koordinator 03.12.: Nur wenn der Server sagt, dass die eigene Pause des Betriebsrats wirkt (genau true), gibt es ihren Knopf;
+     sonst endete er immer mit 403. Entschieden wird weiter am Server. */
+  const kiRoh = m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen.kiSteuerung : null;
+  const brPauseWirkt = !!kiRoh && typeof kiRoh === "object" && kiRoh.brPauseWirkt === true;
   return (<Card style={{ marginBottom: 20 }}>
       <CardHead right={<Pill tone={t.betrieb.an && !pausiert ? "ok" : "warn"}>
         {pausiert ? T.pauseAktiv : t.betrieb.an ? T.an : T.aus}</Pill>}>{T.titel}</CardHead>
@@ -130,8 +135,8 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
         <section aria-label={T.pause} style={{ marginBottom: 18 }}>
           <div><strong style={{ color: C.text }}>{T.pause}: {pausiert ? T.pauseAktiv : T.pauseAus}</strong></div>
           <div style={NUM}>{wer(lp || t.pause)}</div>
-          <div>{br ? T.pauseHinweisBetriebsrat : leitung ? T.pauseHinweisLeitung : T.pauseHinweisAndere}</div>
-          {br && !t.pause.aktiv && (
+          <div>{br ? (brPauseWirkt ? T.pauseHinweisBetriebsrat : T.verlangenNurLeitung) : leitung ? T.pauseHinweisLeitung : T.pauseHinweisAndere}</div>
+          {br && brPauseWirkt && !t.pause.aktiv && (
             <div style={{ marginTop: 8 }}>
               <Btn style={ZIEL} onClick={() => akt.setzeKiPause(true)}>{T.pauseSetzen}</Btn>
             </div>)}

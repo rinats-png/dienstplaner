@@ -581,19 +581,26 @@ export function kiSteuerungVerwerfen(m) {
  * (der Plan nennt für sie nichts; die Mitarbeiterinformation ist ein eigenes Paket).
  * @param {any} e einstellungen @param {string} rolle
  */
-export function kiSteuerungSicht(e, rolle) {
+export function kiSteuerungSicht(e, rolle, o = {}) {
+  /* Koordinator 03.12.2026 (A-6): Der Betriebsrat bekommt genau EINEN Wahrheitswert `brPauseWirkt` — ob seine eigene Pause wirkt
+     (Aufrufer reicht CENTRIC_KI_BR_PAUSE genau „true“ durch) —, damit die Oberfläche keinen Knopf zeigt, der immer mit 403 endet. Nichts
+     sonst über die Konfiguration; nie gespeichert (standFuerAblage kennt das Feld nicht). Die Prüfung bleibt in kiPauseDurchBetriebsrat. */
+  const mitMerkmal = istObjekt(o) && hat(o, "brPauseWirkt");   // nur wenn der Aufrufer (sicht.mjs) den Schalter durchreicht
+  const merkmal = mitMerkmal ? { brPauseWirkt: o.brPauseWirkt === true } : {};
+  /* Ohne gespeicherte Steuerung bleibt die Sicht unverändert (Golden-Hash der Rollensichten); die Oberfläche liest ein fehlendes Merkmal
+     als „wirkt nicht“ (fail closed) und zeigt dann nur das Verlangen. */
   if (!istObjekt(e) || !hat(e, KI_FELD)) return e;
   const rest = Object.fromEntries(Object.entries(e).filter(([k]) => k !== KI_FELD));
   if (rolle !== "betriebsrat") return rest;
   const s2 = kiSteuerungLesen(e);
-  if (!s2) return rest;
+  if (!s2) return mitMerkmal ? { ...rest, [KI_FELD]: merkmal } : rest;
   const ohnePerson = (x) => (x ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== "vonPerson")) : x);
-  return { ...rest, [KI_FELD]: standFuerAblage({
+  return { ...rest, [KI_FELD]: { ...merkmal, ...standFuerAblage({
     betrieb: ohnePerson(s2.betrieb),
     funktionen: Object.fromEntries(Object.entries(s2.funktionen).map(([k, v]) => [k, ohnePerson(v)])),
     betriebsratFrage: ohnePerson(s2.betriebsratFrage), pause: ohnePerson(s2.pause), leitungPause: ohnePerson(s2.leitungPause),
     planerModus: ohnePerson(s2.planerModus), planerSchalter: ohnePerson(s2.planerSchalter), systemSperre: ohnePerson(s2.systemSperre),
-    pauseVerlangen: ohnePerson(s2.pauseVerlangen), protokoll: s2.protokoll.map(ohnePerson) }) };
+    pauseVerlangen: ohnePerson(s2.pauseVerlangen), protokoll: s2.protokoll.map(ohnePerson) }) } };
 }
 
 /**

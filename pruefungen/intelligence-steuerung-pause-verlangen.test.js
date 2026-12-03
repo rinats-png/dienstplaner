@@ -203,4 +203,39 @@ describe("A-6: Pausierung bei der Leitung verlangen (Schalter CENTRIC_KI_BR_PAUS
     const brZurueck = JSON.parse(JSON.stringify(bestandFuerRolle(b, SITZ.betriebsrat)));
     expect(zusammenfuehren(b, brZurueck, SITZ.betriebsrat)).toBeNull();
   });
+
+  /* Koordinator 03.12.: Der Betriebsrat erfährt genau einen Wahrheitswert — ob seine eigene Pause wirkt (CENTRIC_KI_BR_PAUSE genau
+     „true“) —, damit die Oberfläche keinen Knopf zeigt, der immer mit 403 endet. Nichts sonst über die Konfiguration; nie gespeichert. */
+  it("Sicht des Betriebsrats: Merkmal brPauseWirkt (nur genau „true“), sonst nichts; andere Rollen sehen es nicht; es wird nie gespeichert", () => {
+    const merkmal = (wert, b = bereit()) => {
+      const v = process.env[SCHALTER];
+      if (wert === undefined) delete process.env[SCHALTER]; else process.env[SCHALTER] = wert;
+      try { return bestandFuerRolle(b, SITZ.betriebsrat).mandanten[0].einstellungen.kiSteuerung; } finally {
+        if (v === undefined) delete process.env[SCHALTER]; else process.env[SCHALTER] = v;
+      }
+    };
+    expect(merkmal(undefined).brPauseWirkt).toBe(false);
+    expect(merkmal("true").brPauseWirkt).toBe(true);
+    for (const w of ["TRUE", "1", "ja", " true", ""]) expect(merkmal(w).brPauseWirkt, w).toBe(false);
+    /* ohne gespeicherte Steuerung bleibt die Sicht unverändert (Golden-Hash der Rollensichten); die Oberfläche liest „fehlt“ als „wirkt nicht“ */
+    const leer = { version: 9, stand: 1, mandanten: [betrieb("m1")] };
+    expect(merkmal("true", leer)).toBeUndefined();
+    /* das Merkmal ist der einzige Zusatz: ohne es gleicht die Sicht der bisherigen */
+    const gleicherStand = bereit();
+    const mitW = merkmal("true", gleicherStand); const ohneW = merkmal(undefined, gleicherStand);
+    const { brPauseWirkt: _a, ...restA } = mitW; const { brPauseWirkt: _b, ...restB } = ohneW;   // eslint-disable-line no-unused-vars
+    expect(restA).toEqual(restB);
+    const b = bereit();
+    for (const k of ["leitung", "planer", "kunde"]) {
+      const s = bestandFuerRolle(b, SITZ[k]).mandanten[0].einstellungen.kiSteuerung;
+      expect(s && Object.hasOwn(s, "brPauseWirkt"), k).toBe(false);
+    }
+    /* Rücksenden mit Merkmal: kein Schreibrecht, nichts gespeichert; ein mitgeschicktes Merkmal der Leitung bleibt wirkungslos. */
+    const zurueck = JSON.parse(JSON.stringify(bestandFuerRolle(b, SITZ.betriebsrat)));
+    expect(zusammenfuehren(b, zurueck, SITZ.betriebsrat)).toBeNull();
+    const r = schreibe("leitung", setze({ brPauseWirkt: true }), b);
+    expect(Object.hasOwn(KI(r.bestand), "brPauseWirkt")).toBe(false);
+    const v = schreibe("betriebsrat", setze({ pauseVerlangen: { status: "offen" }, brPauseWirkt: true }), b);
+    expect(Object.hasOwn(KI(v.bestand), "brPauseWirkt")).toBe(false);
+  });
 });
