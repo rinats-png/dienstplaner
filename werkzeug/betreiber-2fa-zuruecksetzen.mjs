@@ -15,8 +15,9 @@
 
      docker compose -f deploy/compose.yml stop centric-dp-web
      printf '%s\n' 'BETREIBER-CODE' | \
-       CENTRIC_DATEN=/pfad/zu/data CENTRIC_PFEFFER=... \
-       node werkzeug/betreiber-2fa-zuruecksetzen.mjs --ja
+       CENTRIC_DATEN=/pfad/zu/data \
+       node --env-file=/opt/apps/centric-dienstplanung/.env \
+       werkzeug/betreiber-2fa-zuruecksetzen.mjs --ja
      docker compose -f deploy/compose.yml start centric-dp-web
 
    (Den Code per Pipe/Eingabe geben, nicht als Argument — Argumente stehen in

@@ -109,6 +109,8 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
   const [faktor, setFaktor] = useState(null);
   const [faktorFehlt, setFaktorFehlt] = useState(false);
   const [meldung, setMeldung] = useState(null);
+  /* Entscheidung (4): Der Betreiber hat den Faktor übergeben — vor jeder Sitzung das Gerät wechseln. */
+  const [wechselPflicht, setWechselPflicht] = useState(false);
 
   /* `zweifaktor`: die Kontositzung entstand mit bestandenem Faktor (W5: dann gibt es „Neue Wiederherstellungscodes“). */
   const bereiche = async (adresse, zweifaktor = false) => {
@@ -135,6 +137,7 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
     } catch (x) {
       setFehler(x.message);
       if (x.zweifaktor === "erforderlich" || x.zweifaktor === "falsch") setZf((v) => (v === null ? "" : v));
+      if (x.zweifaktor === "wechseln") setWechselPflicht(true);
     } finally { setLaeuft(false); }
   };
   const oeffnen = async (raum) => {
@@ -195,12 +198,15 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
       {faktorFehlt && <EinrichtungsWeg F={F} onEinrichten={() => setFaktor({})} onAnmelden={neuMitCode} />}
       {stand.zweifaktor && <WiederherstellungNeu F={F} api={api} email={stand.email} />}
       {stand.zweifaktor && <GeraetWechseln F={F} api={api} email={stand.email}
-        onFertig={() => faktorFertig("Das Gerät ist gewechselt. Bitte melde dich jetzt mit Passwort und dem Code aus der neuen App an.")} />}
+        onFertig={(t) => faktorFertig(t || "Das Gerät ist gewechselt. Bitte melde dich jetzt mit Passwort und dem Code aus der neuen App an.")} />}
       <button type="button" style={verweisStil(F)} onClick={abmelden} disabled={laeuft}>Vom Konto abmelden</button>
     </div>);
   return (
     <form onSubmit={anmelden} noValidate>
       {meldung && <Hinweis F={F}><span data-konto-faktor-fertig="">{meldung}</span></Hinweis>}
+      {wechselPflicht && <GeraetWechseln F={F} api={api} email={email.trim()} offenVorgabe
+        onFertig={(t) => { setWechselPflicht(false); setFehler(null); setPasswort(""); setZf("");
+          setMeldung(t || "Das Gerät ist gewechselt. Bitte melde dich jetzt mit Passwort und dem Code aus der neuen App an."); }} />}
       <Feld id="konto-email" label="E-Mail-Adresse" F={F} type="email" autoComplete="username" value={email}
         onChange={(e) => setEmail(e.target.value)} />
       <Feld id="konto-passwort" label="Passwort" F={F} type="password" autoComplete="current-password" value={passwort}
@@ -364,6 +370,8 @@ export function EinrichtungsWeg({ F = C, onEinrichten, onAnmelden }) {
    bisherigen App, dann das neue Geheimnis einmal, dann der erste Code aus der
    neuen App (höchstens 15 Minuten). Danach gelten nur das neue Gerät und die
    neuen Wiederherstellungscodes (einmal gezeigt); alle Sitzungen sind beendet. */
+/** Review W14 L-4: Der Wechsel gilt, aber Sitzungen/Epoche danach scheiterten — keine Codes angezeigt. */
+const WECHSEL_OHNE_CODES = "Gerät gewechselt; bitte neu anmelden und danach neue Wiederherstellungscodes erzeugen.";
 export function GeraetWechseln({ F = C, api = K, email, offenVorgabe = false, onFertig }) {
   const [offen, setOffen] = useState(offenVorgabe);
   const [schritt, setSchritt] = useState("ausweis");   // ausweis | app | codes
@@ -386,7 +394,12 @@ export function GeraetWechseln({ F = C, api = K, email, offenVorgabe = false, on
     setNeu({ geheimnis: d.geheimnis, otpauth: d.otpauth }); setAppCode(""); setSchritt("app");
   }); };
   const bestaetigen = (e) => { if (e) e.preventDefault(); return lauf(async () => {
-    const d = await api.faktorWechselBestaetigen(email, passwort, neuCode.trim());
+    let d;
+    try { d = await api.faktorWechselBestaetigen(email, passwort, neuCode.trim()); }
+    catch (x) {
+      if (x && x.gewechselt === true) { onFertig(WECHSEL_OHNE_CODES); return; }
+      throw x;
+    }
     setCodes(Array.isArray(d.wiederherstellung) ? d.wiederherstellung : []);
     setNeu(null); setPasswort(""); setNeuCode(""); setSchritt("codes");
   }); };
@@ -398,7 +411,8 @@ export function GeraetWechseln({ F = C, api = K, email, offenVorgabe = false, on
       <div style={{ fontWeight: 600, fontSize: 14.5 }}>Gerät für den zweiten Faktor wechseln</div>
       {schritt === "ausweis" && (<form onSubmit={beginnen} noValidate>
         <div style={{ color: F.dim, marginTop: 6 }}>Du brauchst dein bisheriges Gerät noch einmal: Bestätige mit Passwort und
-          dem aktuellen Code aus der bisherigen App. Bis der Wechsel bestätigt ist, gilt das bisherige Gerät weiter.</div>
+          dem aktuellen Code aus der bisherigen App (eben schon benutzt? dann den nächsten Code abwarten). Bis der Wechsel
+          bestätigt ist, gilt das bisherige Gerät weiter.</div>
         <Feld id="konto-wechsel-passwort" label="Dein Passwort" F={F} {...AUSWEISFELD}
           value={passwort} onChange={(e) => setPasswort(e.target.value)} />
         <Feld id="konto-wechsel-code" label="Aktueller Code aus der bisherigen App (sechs Ziffern)" F={F} {...CODEFELD}
@@ -429,7 +443,7 @@ export function GeraetWechseln({ F = C, api = K, email, offenVorgabe = false, on
         <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
           <input type="checkbox" checked={abgelegt} onChange={(e) => setAbgelegt(e.target.checked)} />
           Ich habe die neuen Wiederherstellungscodes sicher abgelegt.</label>
-        <button type="button" disabled={!abgelegt} onClick={onFertig} style={knopfStil(F, abgelegt)}>Weiter zur Anmeldung</button>
+        <button type="button" disabled={!abgelegt} onClick={() => onFertig()} style={knopfStil(F, abgelegt)}>Weiter zur Anmeldung</button>
       </div>)}
     </div>);
 }

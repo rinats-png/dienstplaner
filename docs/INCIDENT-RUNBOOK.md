@@ -159,3 +159,22 @@ ungewöhnliche Lesezugriffe, fremde Änderungen an Rollen.
   `server/lib/schutz.mjs` (`GRENZEN`, `stempelDeckel`) mit dem Nachweis `docs/acc45/wp28-nachweis.md` prüfen — nicht
   vor Ort ändern; die Grenzen schützen die Rechenleistung des einen Prozesses.
 - **Nachbereitung:** Zähler fällt nach 15 min.
+
+## 13. Konto ohne zweiten Faktor ausgesperrt (Gerät und Codes verloren, „ruecksprung“)
+
+- **Erkennen:** Eine Person meldet, dass sie sich mit Passwort nicht mehr anmelden kann, weil Gerät und
+  Wiederherstellungscodes fehlen; oder die Anmeldung antwortet `zweifaktor: "ruecksprung"` (nach einer
+  Wiederherstellung). Kein Systemalarm — die Meldung kommt von der Person oder ihrer Leitung.
+- **Sofortmaßnahme:** Nichts in der Anwendung ändern. **Identität prüfen**, bevor irgendetwas geschieht: persönlich mit
+  Lichtbildausweis oder Rückruf über die beim Betrieb hinterlegte Nummer, nie allein per Mail; bei einer Leitung
+  zusätzlich eine zweite Leitung oder den Vertragspartner. Anfragen unter Zeitdruck oder über ungewohnte Wege sind ein
+  Warnzeichen (Social Engineering) — dann §10 prüfen.
+- **Diagnose (lesend):** Gibt es ein Konto zu der Adresse, ist es aktiv? War der Faktor eingerichtet? (Sonst gilt der
+  Ersteinrichtungscode, nicht dieser Weg.) Gab es kürzlich eine Wiederherstellung ([RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md) §3)?
+- **Behebung:** Ablauf [BETRIEBSHANDBUCH.md](BETRIEBSHANDBUCH.md) §5.1 — Server stoppen,
+  `werkzeug/kontofaktor-uebergeben.mjs --email … --ja`, Server starten, Geheimnis **persönlich** übergeben; die Person
+  muss bei der ersten Anmeldung sofort das Gerät wechseln (vorher keine Sitzung).
+- **Nachbereitung:** Vorgang festhalten (Datum, Prüfweg, Prüfender, Protokollzeile `Konto-Faktor · offline übergeben`),
+  keine Codes oder Geheimnisse notieren. Abschluss des Gerätewechsels bestätigen lassen (Protokollzeile `Konto-Faktor ·
+  Gerät gewechselt`).
+
