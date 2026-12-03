@@ -20,6 +20,10 @@
      planung-entscheidet mit Hinweistext, ohne Befunde (Beschäftigte bestätigen nicht — die Planung entscheidet). Hat die Person den Dienst schon, wirkt
      die Zusage ohne neue Version (nur das Angebot und der Einspringer-Eintrag).
    - Antwort und Spur nur Zahlen; die Kennungen der Mitteilungen gehen als `zustellen` an den Aufrufer.
+   - Review W10 I-d: Ist ein Bedarf von 2 oder mehr offen, verfallen die übrigen Angebote derselben Lücke nur, wenn die
+     Lücke nach der Zusage wirklich geschlossen ist (ohne festgelegten Bedarf wie bisher: sie verfallen).
+   - Review W10 I-e: Jede Zusage erzeugt eine kurze Mitteilung an die anbietende Person der Planung (reservierte Kennung
+     „n-einsatz-<Anfrage>“, nur vom Server; nur an eine aktive Person), zugestellt über den Aufrufer wie beim Sofortweg.
 
    Review W10 M-12, Entscheidung Variante (a): Der bisherige Weg (PUT) war für Beschäftigte wirkungslos — der Server
    verwarf Status und Abweichung. Deshalb sind Zusage und Absage unabhängig von ENTWURFSMODELL_AN erreichbar; nur der
@@ -38,6 +42,7 @@ import { betriebstag } from "./betriebszeit.mjs";
 import { randomBytes } from "node:crypto";
 import { hatAngebotsmarke, angeboteVerfallen } from "./einsatzangebot.mjs";
 import { besetzung } from "./engine/plan.mjs";
+import { servermitteilung } from "./mitteilungen.mjs";
 
 /** Codes und ihr Status. */
 export const ZUSAGE_STATUS = Object.freeze({
@@ -75,11 +80,20 @@ export function offenesAngebot(m, id, ich) {
   return dienst ? a : null;
 }
 
-/* Wie beantworteEinsatz (plan.js): Angebot genehmigt, Einspringer-Eintrag, übrige offene Angebote der Lücke verfallen. */
+/* I-d: Ist die Lücke nach der Zusage geschlossen? Ohne festgelegten Bedarf: ja (das Angebot war die Entscheidung). */
+function schliesstLuecke(m, a) {
+  const nach = { ...m, abweichungen: { ...(istObjekt(m.abweichungen) ? m.abweichungen : {}), [`${a.personId}|${a.von}`]: a.dienstId } };
+  const bes = besetzung(nach, a.von)[a.dienstId];
+  return !bes || bes.bedarfOffen === true || !Number.isFinite(bes.soll) || bes.diff >= 0;
+}
+
+/* Wie beantworteEinsatz (plan.js): Angebot genehmigt, Einspringer-Eintrag, übrige offene Angebote der Lücke verfallen
+   (I-d: nur, wenn die Lücke danach geschlossen ist). */
 function zusageVermerken(m, a, am) {
+  const zu = schliesstLuecke(m, a);
   const anfragen = m.anfragen.map((x) => {
     if (x.id === a.id) return { ...x, status: "genehmigt" };
-    if (istObjekt(x) && x.typ === "einsatz" && x.von === a.von && x.dienstId === a.dienstId && x.status === "offen")
+    if (zu && istObjekt(x) && x.typ === "einsatz" && x.von === a.von && x.dienstId === a.dienstId && x.status === "offen")
       return { ...x, status: "abgelehnt", antwort: "anderweitig besetzt" };
     return x;
   });
@@ -87,6 +101,20 @@ function zusageVermerken(m, a, am) {
   const einspruenge = [{ id: `s${randomBytes(6).toString("hex")}`, personId: a.personId, datum: a.von, dienstId: a.dienstId, zeit },
     ...(Array.isArray(m.einspruenge) ? m.einspruenge : [])];
   return { ...m, anfragen, einspruenge };
+}
+
+/* I-e: kurze Mitteilung an die anbietende Person (Planung), sofern aktiv und nicht schon vorhanden. */
+function planungMitteilen(m, a, ich, heute) {
+  const an = aktivePerson(m, String(a.angebotVon), heute);
+  const id = `n-einsatz-${a.id}`;
+  const alt = Array.isArray(m.nachrichten) ? m.nachrichten : [];
+  if (!an || String(an.id) === String(ich.id) || alt.some((n) => istObjekt(n) && n.id === id)) return { mandant: m, ids: [] };
+  const d = m.dienstarten.find((x) => istObjekt(x) && x.id === a.dienstId);
+  const name = [ich.vorname, ich.nachname].filter((x) => typeof x === "string" && x).join(" ") || "Eine Person";
+  const n = servermitteilung({ id, personId: String(an.id), art: "einspringen", titel: "Einsatz zugesagt",
+    text: `${name} hat den Einsatz am ${a.von.slice(8, 10)}.${a.von.slice(5, 7)}. (${d && typeof d.name === "string" ? d.name : a.dienstId}) zugesagt.`,
+    ziel: "plan", quelle: { art: "einsatzzusage", anfrage: a.id } });
+  return { mandant: { ...m, nachrichten: [n, ...alt] }, ids: [id] };
 }
 
 /**
@@ -137,7 +165,8 @@ async function direktZusagen({ store, sitzung, raum, mit, m, a, ich, ym, rolle, 
   const f = await fachlich(m, kandidat, {}, sitzung, heute, { pruefmodus: false, imBereich });
   if (f.absage && f.absage.daten.code === "bestaetigung-noetig") return ab(nein("planung-entscheidet", { text: PLANUNG_ENTSCHEIDET }));
   if (f.absage) return ab(f.absage);
-  const neuM = angeboteVerfallen(m, f.mandant);
+  const mt = planungMitteilen(angeboteVerfallen(m, f.mandant), a, ich, heute);
+  const neuM = mt.mandant;
   const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
   if (!pruefeGestalt(neu, { vorher: mit.bestand }).ok) return ab(nein("bestand-grenze"));
   try {
@@ -147,7 +176,7 @@ async function direktZusagen({ store, sitzung, raum, mit, m, a, ich, ym, rolle, 
     return ab(nein("schreiben-unklar"));
   }
   return { status: 200, ausgang: "erfolg", spur: `Einsatz zugesagt · Monat ${ym} · ohne Version · Rolle ${rolle}`,
-    daten: { ok: true, geschrieben: true, ym, version: 0, aenderungen: Object.is(alt[k], a.dienstId) ? 0 : 1, mitteilungen: 0 }, zustellen: [] };
+    daten: { ok: true, geschrieben: true, ym, version: 0, aenderungen: Object.is(alt[k], a.dienstId) ? 0 : 1, mitteilungen: mt.ids.length }, zustellen: mt.ids };
 }
 
 /**
@@ -192,7 +221,8 @@ export async function zusagenAktion({ store, sitzung, rumpf, jetzt }, an = ENTWU
     const b = sofortKern(vermerkt, { ym, v, version, zellen, ich, rolle, heute, am, jetzt });
     if (b.absage && b.absage.daten.code === "keine-aenderung") {
       /* Die Person hat den Dienst schon: nur das Angebot und der Einspringer-Eintrag, keine neue Version. */
-      const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? vermerkt : x)) };
+      const mt = planungMitteilen(vermerkt, a, ich, heute);
+      const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? mt.mandant : x)) };
       if (!pruefeGestalt(neu, { vorher: mit.bestand }).ok) return ab(nein("bestand-grenze"));
       try {
         const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: "Einsatz zugesagt" });
@@ -201,18 +231,20 @@ export async function zusagenAktion({ store, sitzung, rumpf, jetzt }, an = ENTWU
         return ab(nein("schreiben-unklar"));
       }
       return { status: 200, ausgang: "erfolg", spur: `Einsatz zugesagt · Monat ${ym} · ohne neue Version · Rolle ${rolle}`,
-        daten: { ok: true, geschrieben: true, ym, version, aenderungen: 0, mitteilungen: 0 }, zustellen: [] };
+        daten: { ok: true, geschrieben: true, ym, version, aenderungen: 0, mitteilungen: mt.ids.length }, zustellen: mt.ids };
     }
     if (b.absage) return ab(b.absage);
     const f = await fachlich(m, b.mandant, {}, sitzung, heute, { pruefmodus: false, imBereich });
     /* Warnung: kein Fehler, sondern „Planung muss entscheiden“ — ohne die Befunde (sie können andere betreffen). */
     if (f.absage && f.absage.daten.code === "bestaetigung-noetig") return ab(nein("planung-entscheidet", { text: PLANUNG_ENTSCHEIDET }));
     if (f.absage) return ab(f.absage);
-    const w = await sofortSchreiben({ store, sitzung, raum, mit, m, neuM: f.mandant, b, am, durch: "Einsatz zugesagt" });
+    const mt = planungMitteilen(f.mandant, a, ich, heute);
+    const w = await sofortSchreiben({ store, sitzung, raum, mit, m, neuM: mt.mandant, b, am, durch: "Einsatz zugesagt" });
     if (w) return ab(w);
+    const ids = [...b.neueIds, ...mt.ids];
     return { status: 200, ausgang: "erfolg",
-      spur: `Einsatz zugesagt · Monat ${ym} · Version ${b.version} · Rolle ${rolle} · Änderungen ${b.diff.length} · Mitteilungen ${b.neueIds.length}`,
-      daten: { ok: true, geschrieben: true, ym, version: b.version, aenderungen: b.diff.length, mitteilungen: b.neueIds.length },
-      zustellen: b.neueIds };
+      spur: `Einsatz zugesagt · Monat ${ym} · Version ${b.version} · Rolle ${rolle} · Änderungen ${b.diff.length} · Mitteilungen ${ids.length}`,
+      daten: { ok: true, geschrieben: true, ym, version: b.version, aenderungen: b.diff.length, mitteilungen: ids.length },
+      zustellen: ids };
   });
 }

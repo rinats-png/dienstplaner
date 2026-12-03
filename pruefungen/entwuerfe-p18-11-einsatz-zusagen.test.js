@@ -83,7 +83,8 @@ describe("Einsatz zusagen", () => {
     const vorher = await lesen(r);
     const e = await zusagen(r, "r1");
     expect(e.status, JSON.stringify(e.daten)).toBe(200);
-    expect(e.daten).toEqual({ ok: true, geschrieben: true, ym: YM, version: 4, aenderungen: 1, mitteilungen: 1 });
+    /* I-e: an die Person (Sofortweg) und an die Planung. */
+    expect(e.daten).toEqual({ ok: true, geschrieben: true, ym: YM, version: 4, aenderungen: 1, mitteilungen: 2 });
     const nach = await lesen(r);
     expect(Number(nach.stand)).toBe(Number(vorher.stand) + 1);                 // ein Schreiben
     const m = nach.bestand.mandanten[0];
@@ -99,9 +100,9 @@ describe("Einsatz zusagen", () => {
     expect(m.einspruenge[0]).toMatchObject({ personId: "a1", datum: "2099-05-12", dienstId: "M" });
     const pub = m.nachrichten.filter((n) => String(n.id).startsWith("n-pub-"));
     expect(pub.map((n) => n.personId)).toEqual(["a1"]);
-    expect(e.zustellen).toEqual([pub[0].id]);
+    expect(e.zustellen).toEqual([pub[0].id, "n-einsatz-r1"]);   // I-e: dazu die Mitteilung an die Planung
     expect(await laden().get(abbildSchluessel(r, "m1", YM, inhalt), { type: "json" })).toMatchObject({ version: 4, inhalt });
-    expect(e.spur).toBe(`Einsatz zugesagt · Monat ${YM} · Version 4 · Rolle mitarbeiter · Änderungen 1 · Mitteilungen 1`);
+    expect(e.spur).toBe(`Einsatz zugesagt · Monat ${YM} · Version 4 · Rolle mitarbeiter · Änderungen 1 · Mitteilungen 2`);
     expect(e.spur).not.toMatch(/\ba1\b|2099-05-12|\bMitte\b/);
     /* Zweimal: das Angebot ist beantwortet. */
     expect((await zusagen(r, "r1")).daten.code).toBe("angebot-unbekannt");
@@ -142,7 +143,7 @@ describe("Einsatz zusagen", () => {
     const r = await raum([betrieb({ extra: { anfragen: [angebot("r1", "a1", "2099-05-13", "F")] } })]);   // Folge 13.: F
     const e = await zusagen(r, "r1");
     expect(e.status, JSON.stringify(e.daten)).toBe(200);
-    expect(e.daten).toMatchObject({ version: 3, aenderungen: 0, mitteilungen: 0 });
+    expect(e.daten).toMatchObject({ version: 3, aenderungen: 0, mitteilungen: 1 });   // I-e: an die Planung
     const m = (await lesen(r)).bestand.mandanten[0];
     expect(m.veroeffentlichung[YM].version).toBe(3);
     expect(m.anfragen[0].status).toBe("genehmigt");
