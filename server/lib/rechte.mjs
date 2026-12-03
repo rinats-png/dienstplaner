@@ -1082,13 +1082,19 @@ export function platzhalterEntfernen(mandant, platzhalter) {
    uebergabenVoll), Bestätigungsprotokoll (bestaetigungenZusammen), Planänderungen und Protokoll (nur vom Server).
    -------------------------------------------------------------------------- */
 export const WACHSENDE_FELDER = Object.freeze(["uebergaben", "dienstbuch", "bestaetigungen", "aenderungen", "protokoll"]);
+/** Nie aus dem gespeicherten Stand ergänzt: Angaben, die nur als Teil der Anfrage gelten (W13 zu aebd42e8) — ein
+    gespeicherter Altstand von `moduldatenAusnahme` würde sonst bei jedem vollen Speichern wieder als Angabe gelten. */
+export const NIE_AUS_GESPEICHERT = Object.freeze(["moduldatenAusnahme"]);
 /** Jedes gespeicherte Feld, das in der Übermittlung ganz fehlt, kommt aus dem gespeicherten Stand — in der gespeicherten
     Reihenfolge der Felder (wie vollRueckfuellen: eine bloß andere Reihenfolge wäre für die Monatsscherben eine Änderung). */
 export function fehlendeFelderAusGespeichert(altM, neuM) {
   if (!altM || typeof altM !== "object" || !neuM || typeof neuM !== "object" || Array.isArray(neuM)) return neuM;
-  if (Object.keys(altM).every((f) => hat(neuM, f))) return neuM;
+  if (Object.keys(altM).every((f) => hat(neuM, f) || NIE_AUS_GESPEICHERT.includes(f))) return neuM;
   const aus = {};
-  for (const [f, v] of Object.entries(altM)) aus[f] = hat(neuM, f) ? neuM[f] : v;
+  for (const [f, v] of Object.entries(altM)) {
+    if (hat(neuM, f)) aus[f] = neuM[f];
+    else if (!NIE_AUS_GESPEICHERT.includes(f)) aus[f] = v;
+  }
   for (const [f, v] of Object.entries(neuM)) if (!hat(aus, f)) aus[f] = v;
   return aus;
 }
@@ -1735,6 +1741,12 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     const abweichung = einzigerEigenerBetrieb(uebermittelt, ort.betrieb.id);
     if (abweichung) return { verweigert: abweichung };
     let geschickt = uebermittelt.mandanten[0];
+    /* Ausnahmeweg Art. 16/17 DSGVO für Daten ausgeschalteter Branchenmodule (modulschreibwege.mjs): Die Angabe ist kein
+       Betriebsfeld (die Rückfüllung unten verwirft sie) — sie gilt nur aus der rohen Übermittlung, gelesen vor H-2
+       (fehlendeFelderAusGespeichert), damit ein gespeicherter Altstand nie als Angabe der Anfrage zählt (W13 zu aebd42e8).
+       Gemerkt und nur dem Modulschreibweg übergeben, gespeichert wird sie nie. */
+    const moduldatenAusnahme = geschickt && typeof geschickt === "object" && hat(geschickt, "moduldatenAusnahme")
+      ? geschickt.moduldatenAusnahme : undefined;
     /* RB-2: Die Fälle der zweistufigen Krankmeldung (`krankmeldungen`) gehören dem Server. Ihren Status ändert
        nur POST /api/krankmeldung; mitgeschickt ist das Feld für jede Rolle wirkungslos (auch eine veraltete
        oder gekürzte Kopie aus der Sicht). Neue Fälle entstehen hier nur aus einer Krankmeldung der
@@ -1782,11 +1794,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     /* Mitteilungen: Notruf- und Tauschmitteilungen des Clients verworfen,
        Zustellwege und -status aus dem gespeicherten Stand, Grenzen für
        Titel und Text (Commit 4, mitteilungen.mjs). */
-    /* Ausnahmeweg Art. 16/17 DSGVO für Daten ausgeschalteter Branchenmodule (modulschreibwege.mjs):
-       Die Angabe ist kein Betriebsfeld (die Rückfüllung unten verwirft sie) — sie wird hier gemerkt
-       und nur dem Modulschreibweg übergeben, gespeichert wird sie nie. */
-    const moduldatenAusnahme = geschickt && typeof geschickt === "object" && hat(geschickt, "moduldatenAusnahme")
-      ? geschickt.moduldatenAusnahme : undefined;
+    /* moduldatenAusnahme: oben aus der rohen Übermittlung gelesen (vor H-2). */
     const vorgefiltert = mitteilungenVorfiltern(ort.betrieb, geschickt, { planFreigegebenErlaubt: darfPlanFreigeben(rolle),
       planGeaendertVerbindlich: darfPlanFreigeben(rolle) }); /* E-13 */
     if (vorgefiltert.grund) return { verweigert: vorgefiltert.grund };
