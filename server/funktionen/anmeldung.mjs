@@ -197,7 +197,10 @@ const SITZUNG_ABSAGE = { ok: false, angemeldet: false, hinweis: HINWEIS_SITZUNG 
 const ZWEIFAKTOR_PFLICHT_ABSAGE = { ok: false, fehler: "zweifaktor-pflicht",
   hinweis: "Für diesen Arbeitsbereich ist ein zweiter Faktor Pflicht. Bitte mit Passwort und dem Code aus "
     + "der App anmelden (zweiten Faktor am Konto mit dem Ersteinrichtungscode einrichten) oder mit dem Zugangscode "
-    + "und dem Code aus der App." };
+    + "und dem Code aus der App. Den Ersteinrichtungscode stellt die Organisationsleitung aus (für die Leitung selbst "
+    + "der Betreiber).",
+  /* E-16: maschinenlesbar, damit die Oberfläche den Einrichtungsweg anbietet. Kein Hinweis auf Rolle oder Konto. */
+  zweifaktor: "einrichten" };
 
 /* Was ein Fehler nach außen sagen darf: „speichern" ist kein Anmeldefehler,
    sondern ein Fehler des Servers, und ihn als falsche Zugangsdaten
@@ -502,6 +505,17 @@ async function faktorAktion(k, b, tor, { email, passwort, zweifaktor, zweifaktor
     await protokoll("anmelden-konto", k, "erfolg", `Konto-Faktor eingerichtet · ${e.sitzungenBeendet || 0} Sitzungen beendet`);
     /* Alle Sitzungen des Kontos sind beendet — auch die dieses Geräts. */
     return antwort({ ok: true, ...e.daten }, 200, { "set-cookie": keksWeg() });
+  }
+  if (zweifaktorAktion === "wechsel-bestaetigen") {
+    /* E-16: Gerät gewechselt — alle Sitzungen des Kontos beendet, auch die dieses Geräts. Codes nur in der Antwort. */
+    await tor.entlasten();
+    await protokoll("anmelden-konto", k, "erfolg", `Konto-Faktor · Gerät gewechselt · ${e.sitzungenBeendet || 0} Sitzungen beendet`);
+    return antwort({ ok: true, ...e.daten }, 200, { "set-cookie": keksWeg() });
+  }
+  if (zweifaktorAktion === "wechsel-beginnen") {
+    await tor.entlasten();
+    await protokoll("anmelden-konto", k, "erfolg", "Konto-Faktor · Gerätewechsel begonnen");
+    return antwort({ ok: true, ...e.daten });
   }
   if (zweifaktorAktion === "wiederherstellung-neu") {
     /* WR-2: Passwort und frischer Code aus der App stimmten. Die Codes stehen nur in der Antwort, nie im Protokoll. */
