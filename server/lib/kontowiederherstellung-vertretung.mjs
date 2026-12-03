@@ -17,8 +17,9 @@
      seit der Benennung vergangen sind UND (c) niemand widersprochen hat.
    - Das Bestätigungstoken (256 bit) steht nur als SHA-256 in der Ablage,
      gilt einmal und nur bis 72 h nach der Benennung.
-   - Höchstens BENENNUNGEN_HOECHSTENS nicht widersprochene Benennungen je
-     Betrieb (n = 0 braucht zwei Vertretungen; mehr braucht niemand).
+   - Höchstens BENENNUNGEN_HOECHSTENS Benennungen je Betrieb, die noch wirksam
+     werden können (n = 0 braucht zwei Vertretungen; mehr braucht niemand).
+     Widersprochene, unbestätigt verfallene und epochenfremde zählen nicht (L3).
    - Gebunden an die Schlüsselepoche (zweifaktor.mjs, faktorEpoche): Nach einer
      zurückgespielten Sicherung gilt keine Benennung (fail-closed; ein später
      ausgesprochener Widerspruch kann so nicht verloren gehen).
@@ -35,7 +36,7 @@ import { faktorEpoche } from "./zweifaktor.mjs";
 
 /** Wartefrist ab Benennung; innerhalb dieser Zeit muss bestätigt werden, danach erst wirksam. */
 export const BENENNUNG_WARTEFRIST_MS = 72 * 60 * 60 * 1000;
-/** So viele nicht widersprochene Benennungen hat ein Betrieb höchstens. */
+/** So viele Benennungen, die noch wirksam werden können (benennungBelegtPlatz), hat ein Betrieb höchstens. */
 export const BENENNUNGEN_HOECHSTENS = 2;
 /** Die Pseudo-Person einer Vertretung (sie steht nicht im Dienstplan). */
 export const vertretungsPerson = (id) => `vertretung:${id}`;
@@ -109,6 +110,21 @@ export function benennungWirksamAb(b, ms, ep) {
 }
 
 /**
+ * L3 (Review E7-W): Belegt die Benennung einen der BENENNUNGEN_HOECHSTENS Plätze? Nur, solange sie noch etwas werden
+ * kann: nicht widersprochen, aus der jetzigen Schlüsselepoche, und entweder noch bestätigbar (unbestätigt, innerhalb
+ * der 72 h ab Benennung) oder fristgerecht bestätigt (wirksam oder auf dem Weg dahin). Unbestätigt verfallene und
+ * epochenfremde Benennungen werden nie wirksam und blockieren deshalb keinen Platz. Rein.
+ * @param {any} b @param {number} ms @param {{gebunden: boolean, epoche?: string|null}} ep
+ */
+export function benennungBelegtPlatz(b, ms, ep) {
+  if (!b || typeof b !== "object" || b.widerspruch || !Number.isFinite(b.benanntMs)) return false;
+  if (ep && ep.gebunden && (!ep.epoche || b.epoche !== ep.epoche)) return false;
+  const bis = b.benanntMs + BENENNUNG_WARTEFRIST_MS;
+  if (Number.isFinite(b.bestaetigtMs)) return b.bestaetigtMs >= b.benanntMs && b.bestaetigtMs < bis;
+  return ms < bis;
+}
+
+/**
  * Eine Benennung anlegen (die Leitung; Rechte und frische Bestätigung prüft der Weg). `kennung` ist der
  * Ablageschlüssel des Zugangscodes der Vertretung. Antwort mit dem Bestätigungstoken — genau einmal, für die Mail an
  * die Vertragsadresse, nie für die Leitung.
@@ -121,7 +137,7 @@ export async function benennungAnlegen(store, { raum, mandantId, betrieb, kennun
   const ep = await faktorEpoche();
   if (ep.gebunden && !ep.epoche) return { ok: false, grund: "epoche" };
   return unterSperre(betriebKennung(raum, mandantId, betrieb), async () => {
-    const da = (await benennungenDesBetriebs(store, raum, mandantId, betrieb)).filter((b) => !b.widerspruch);
+    const da = (await benennungenDesBetriebs(store, raum, mandantId, betrieb)).filter((b) => benennungBelegtPlatz(b, ms, ep));
     if (da.length >= BENENNUNGEN_HOECHSTENS) return { ok: false, grund: "hoechstzahl" };
     const id = `B-${randomBytes(12).toString("base64url")}`;
     const geheim = randomBytes(32).toString("base64url");

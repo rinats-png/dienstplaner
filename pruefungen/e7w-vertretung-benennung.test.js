@@ -112,6 +112,47 @@ describe("E7-W Benennung", () => {
     expect(await anlegen(s, T0 + 2 * H)).toMatchObject({ ok: true });
   });
 
+  it("L3: nicht binnen 72 h bestätigte Benennungen belegen keinen Platz mehr", async () => {
+    const s = speicher();
+    const a = await anlegen(s);
+    await anlegen(s);
+    expect(await anlegen(s, T0 + 72 * H - 1)).toMatchObject({ ok: false, grund: "hoechstzahl" });
+    /* Ab 72 h: die unbestätigten sind verfallen — zwei neue Plätze. */
+    expect(await anlegen(s, T0 + 72 * H)).toMatchObject({ ok: true });
+    expect(await anlegen(s, T0 + 72 * H)).toMatchObject({ ok: true });
+    expect(await anlegen(s, T0 + 72 * H)).toMatchObject({ ok: false, grund: "hoechstzahl" });
+    /* Eine bestätigte (wirksame) Benennung belegt ihren Platz dauerhaft. */
+    const t = speicher();
+    const b = await anlegen(t);
+    expect(await V.benennungBestaetigen(t, { token: b.token, ms: T0 + H })).toMatchObject({ ok: true });
+    await anlegen(t);
+    expect(await anlegen(t, T0 + 500 * H)).toMatchObject({ ok: true });
+    expect(await anlegen(t, T0 + 500 * H)).toMatchObject({ ok: false, grund: "hoechstzahl" });
+    expect(a.ok).toBe(true);
+  });
+
+  it("L3: Benennungen aus einer anderen Schlüsselepoche belegen keinen Platz", async () => {
+    const Z = await import("../server/lib/zweifaktor.mjs");
+    Z.wiederherstellungEpocheQuelle(async () => "epoche-jetzt");
+    try {
+    const s = speicher();
+    const a = await anlegen(s);
+    const b = await anlegen(s);
+    expect(await V.benennungBestaetigen(s, { token: a.token, ms: T0 + H })).toMatchObject({ ok: true });
+    expect(await V.benennungBestaetigen(s, { token: b.token, ms: T0 + H })).toMatchObject({ ok: true });
+    expect(await anlegen(s, T0 + 2 * H)).toMatchObject({ ok: false, grund: "hoechstzahl" });
+    /* Wie nach einer zurückgespielten Sicherung: die gespeicherten Benennungen tragen eine fremde Epoche. */
+    for (const id of [a.id, b.id]) {
+      const roh = JSON.parse(s.m.get(`vertretung:${id}`));
+      s.m.set(`vertretung:${id}`, JSON.stringify({ ...roh, epoche: "fremde-epoche" }));
+    }
+    expect(await Z.faktorEpoche()).toEqual({ gebunden: true, epoche: "epoche-jetzt" });
+    expect(await anlegen(s, T0 + 3 * H)).toMatchObject({ ok: true });
+    expect(await anlegen(s, T0 + 3 * H)).toMatchObject({ ok: true });
+    expect(await anlegen(s, T0 + 3 * H)).toMatchObject({ ok: false, grund: "hoechstzahl" });
+    } finally { Z.wiederherstellungEpocheQuelle(undefined); }
+  });
+
   it("andere Schlüsselepoche: nicht wirksam (zurückgespielte Sicherung)", async () => {
     const s = speicher();
     const a = await anlegen(s);
