@@ -120,6 +120,19 @@ describe("41 Datenschutz", () => {
     expect(html).not.toContain('type="number"');
     expect(lies("src/ansichten/datenschutz.jsx")).toContain("akt.setzeAufbewahrung(schluessel, Number(e.target.value))");
   });
+
+  /* Design-Abgleich 41 (W4, 2026-12-03): Fristen über die volle Breite, darunter Löschlauf und Auskunft als zwei gleich
+     breite Karten mit Symbolfeld; die Auswahl behält ihren Namen (e2e exportwege-w5, live/ablaeufe). */
+  it("Aufbau wie Referenz: Fristen oben, darunter zwei Karten mit Kartenkopf; Auskunft mit Feld „Person“", async () => {
+    const { Datenschutz } = await import("../src/ansichten/datenschutz.jsx");
+    const html = renderToStaticMarkup(h(Datenschutz, { sitz: sitzVon(lindenhof(), "leitung"), akt }));
+    expect(html.indexOf("uv-frist")).toBeLessThan(html.indexOf('class="ds-zwei"'));
+    expect((html.match(/class="kartenkopf"/g) || []).length).toBe(2);
+    expect(html).toContain('aria-label="Person für die Datenauskunft"');
+    expect(text(html)).toContain("Artikel 17 DSGVO verlangt");
+    expect(html).toMatch(/<svg[^>]*aria-hidden="true"[\s\S]*?<\/svg>Auskunft erzeugen<\/button>/);
+    expect(html).not.toContain("seitenkarte");
+  });
 });
 
 describe("42 Rechtliches", () => {

@@ -219,6 +219,11 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 /* Kartenkopf mit Symbolfeld, Titel und Unterzeile (Referenz 36 „Je Person“, „Zuschlagsregeln“). */
 :root[data-v4-app] .kartenkopf{display:flex; align-items:center; gap:12px; min-width:0;}
 :root[data-v4-app] .kartenkopf small{display:block; margin-top:2px; font-size:12.5px; font-weight:400; letter-spacing:0; color:var(--v4-dim);}
+/* 41 Datenschutz: Fristen über die volle Breite, darunter Löschlauf und Auskunft gleich breit (unter 1100 px untereinander). */
+:root[data-v4-app] .ds-raster{display:grid; gap:18px; min-width:0;}
+:root[data-v4-app] .ds-zwei{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:18px; align-items:start;}
+:root[data-v4-app] .ds-notiz{margin:-6px 2px 0; font-size:12.5px; line-height:1.5; color:var(--v4-dim); max-width:90ch;}
+@media (max-width: 1100px){ :root[data-v4-app] .ds-zwei{grid-template-columns:minmax(0, 1fr);} }
 :root[data-v4-app] .zuschlag-pille{display:inline-flex; align-items:center; padding:3px 11px; border-radius:var(--v4-r-pille);
   background:var(--v4-flaeche); border:1px solid var(--v4-line); font-size:13px; font-weight:620; color:var(--v4-text);
   font-variant-numeric:tabular-nums;}
