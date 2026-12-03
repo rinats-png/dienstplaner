@@ -116,7 +116,7 @@ export function websitePreise(wurzel) {
   };
   const stufen = Object.fromEntries([["Basis", "basis"], ["Business", "pro"], ["Enterprise", "enterprise"]]
     .map(([name, id]) => [id, zahl(new RegExp(`${name} (\\d+) € je Monat`))]).filter(([, v]) => v !== null));
-  const baender = [...text.matchAll(/(bis 14 Personen kostenlos|(\d+) – (\d+) Personen \+ (\d+) €|über 150 Personen \+ (\d+) €)/g)]
+  const baender = [...text.matchAll(/(bis 14 Personen (?:kostenlos|0 €)|(\d+) – (\d+) Personen \+ (\d+) €|über 150 Personen \+ (\d+) €)/g)]
     .map((m) => (m[2] ? { bis: Number(m[3]), zuschlag: Number(m[4]) } : m[5] ? { bis: null, zuschlag: Number(m[5]) } : { bis: 14, zuschlag: 0 }));
   /* Nur Pakete, bei denen die Website einen Preis nennt. */
   const pakete = Object.fromEntries([["sicherheit", "Sicherheitsdienst"], ["pflege", "Pflege"], ["klinik", "Klinik"], ["industrie", "Industrie und Anlagen"]]

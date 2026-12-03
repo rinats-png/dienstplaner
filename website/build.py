@@ -69,8 +69,9 @@ def schreibe(pfad, text):
 # sichtbar die Kennzeichnung „<Stufe> – noch nicht buchbar“ und den Hinweis der
 # Quelle, damit nichts wie ein buchbares Angebot wirkt. Intelligence und das
 # Credit-Paket stehen nicht in preise.json und erscheinen nicht.
-# Fail-closed: Fehlt ein Block, eine Stufe oder ein Betrag, gilt der Block als
-# „geplant“; ein fehlender oder ungültiger Betrag erscheint nicht.
+# Fail-closed (W14): Fehlt ein Block oder trägt er eine unbekannte Stufe, bricht
+# der Bau mit Fehler ab (rc ≠ 0) — eine Seite mit erratener Stufe geht nicht
+# hinaus. Ein fehlender oder ungültiger Betrag erscheint nicht.
 # ════════════════════════════════════════════════════════════════════════════
 with open(os.path.join(QUELLE, "preise.json"), encoding="utf-8") as _datei:
     PREISQUELLE = json.load(_datei)
@@ -79,15 +80,20 @@ STUFEN_NAMEN = ("geplant", "technisch verfügbar", "freigegeben", "buchbar")
 
 
 def block(name):
-    """Ein Block der Ableitung; fehlt er, ist er „geplant“."""
+    """Ein Block der Ableitung; fehlt er oder hat er keine bekannte Stufe, bricht der Bau ab (fail-closed)."""
     b = PREISQUELLE.get(name)
-    return b if isinstance(b, dict) else {"stufe": "geplant", "alsPreis": False}
+    if not isinstance(b, dict):
+        raise SystemExit(f"preise.json: Block {name!r} fehlt — node werkzeug/website-preise.mjs")
+    stufe_von(b, name)
+    return b
 
 
-def stufe_von(b):
-    """Stufe eines Blocks; unbekannt = „geplant“, „buchbar“ ohne echtes alsPreis ebenso (widersprüchlich)."""
-    st = b.get("stufe")
-    if st not in STUFEN_NAMEN or (st == "buchbar" and b.get("alsPreis") is not True):
+def stufe_von(b, wo="Block"):
+    """Stufe eines Blocks; eine unbekannte Stufe bricht den Bau ab, „buchbar“ ohne echtes alsPreis gilt als „geplant“."""
+    st = b.get("stufe") if isinstance(b, dict) else None
+    if st not in STUFEN_NAMEN:
+        raise SystemExit(f"preise.json: {wo}: unbekannte Stufe {st!r} — erlaubt {', '.join(STUFEN_NAMEN)}")
+    if st == "buchbar" and b.get("alsPreis") is not True:
         return "geplant"
     return st
 
@@ -189,7 +195,12 @@ RECHNER_BUCHBAR = all(buchbar(x) for x in _RB)
 # der Stufe da; sonst nur der Hinweis. Ein Paket, das in der Quelle fehlt
 # (neues Modul), ist fail-closed: kein Preis, kein Schalter, „In Vorbereitung".
 # ════════════════════════════════════════════════════════════════════════════
-PAKET_DATEN = {x["id"]: x for x in block("pakete").get("liste", []) if isinstance(x, dict) and "id" in x}
+_PAKETE = PREISQUELLE.get("pakete")
+if not isinstance(_PAKETE, dict) or not isinstance(_PAKETE.get("liste"), list):
+    raise SystemExit("preise.json: Block 'pakete' fehlt — node werkzeug/website-preise.mjs")
+PAKET_DATEN = {x["id"]: x for x in _PAKETE["liste"] if isinstance(x, dict) and "id" in x}
+for _p in PAKET_DATEN.values():
+    stufe_von(_p, f"Paket {_p['id']}")
 PAKET_VORB = "In Vorbereitung – noch nicht buchbar"
 _PAKET_FEHLT = {"stufe": "geplant", "alsPreis": False, "hinweis": "In Vorbereitung."}
 
@@ -262,6 +273,18 @@ def konditionen_zeilen():
                   + (", ohne Zahlungsdaten" if t.get("zahlungsdaten") is False else "")
                   + (", endet ohne automatische Verlängerung" if t.get("automatischeVerlaengerung") is False else "")))
     return z
+
+
+def testbetrieb_satz():
+    """Der Testbetrieb wie in der Konditionen-Tabelle (W14: FAQ angleichen) — aus der Quelle, gekennzeichnet."""
+    t = block("testbetrieb")
+    tt, tk = zahl(t.get("tage")), zahl(t.get("kosten"))
+    if tt is None or tk is None:
+        return "Einen Testzugang fragen Sie über das Kontaktformular an."
+    return (f"Der Testbetrieb: {tt:g} Tage, {euro(tk)}"
+            + (", ohne Zahlungsdaten" if t.get("zahlungsdaten") is False else "")
+            + (", endet ohne automatische Verlängerung" if t.get("automatischeVerlaengerung") is False else "")
+            + (f" ({kennzeichnung(t)})." if kennzeichnung(t) else "."))
 
 
 def mehrzahl(n, eins, viele):
@@ -910,7 +933,9 @@ seiten["index.html"] = dict(
   </div>
   <div class="preis-teaser">
     {"".join(f'<div class="pt-zeile"><span>{s["name"]}</span><span class="pt-preis">'
-             f'{euro(s["grund"]) if s["grund"] is not None else ""}</span><span class="pt-bis">'
+             f'{euro(s["grund"]) if s["grund"] is not None else ""}'
+             f'{f" <small class=\"pt-kennz\">{TARIF_KENNZ}</small>" if TARIF_KENNZ and s["grund"] is not None else ""}'
+             f'</span><span class="pt-bis">'
              f'{mehrzahl(s["planer_inkl"], "Planer", "Planer")} · '
              f'{mehrzahl(s["standorte_inkl"], "Standort", "Standorte")}'
              f'</span></div>' for s in STUFEN)}
@@ -1182,11 +1207,11 @@ seiten["preise.html"] = dict(
       "nichts. Was darüber hinausgeht, wird nach der Personenzahl dieses einen Standorts "
       "eingestuft, nicht nach der des ganzen Betriebs.")}
 <div class="tabelle-w" tabindex="0" role="region" aria-label="Tabelle, seitlich verschiebbar"><table class="tab">
-<thead><tr><th>Größe des zusätzlichen Standorts</th><th>Zuschlag je Monat</th></tr></thead>
+<thead><tr><th>Größe des zusätzlichen Standorts</th><th>Zuschlag je Monat</th><th>Stufe</th></tr></thead>
 <tbody>{"".join(
     f"<tr><td>{lab}</td><td><strong>"
-    + ((f"+ {euro(zu)}" if zu else "kostenlos") if zu is not None else "nicht angegeben")
-    + "</strong></td></tr>"
+    + ((f"+ {euro(zu)}" if zu else euro(0)) if zu is not None else "nicht angegeben")
+    + f"</strong></td><td>{kennzeichnung(STAFFEL) or 'buchbar'}</td></tr>"
     for _, zu, lab in STANDORT_BAENDER)}</tbody>
 </table></div>
 {kennz_html(STAFFEL)}
@@ -1253,10 +1278,9 @@ Was im Einzelfall gilt, steht im Vertrag.</p>''')}
            + "Die größten Standorte zählen dabei automatisch ins Kontingent — auswählen "
            "müssen Sie nichts."),
           ("Gibt es eine Mindestlaufzeit?",
-           "Laufzeit, Kündigung und eine mögliche Testphase werden individuell vereinbart. "
+           "Laufzeit und Kündigung werden individuell vereinbart. " + testbetrieb_satz() + " "
            "CENTRIC ist vor der Markteinführung und noch nicht allgemein buchbar; für die "
-           "Vorveröffentlichung gelten keine Zusagen. Einen Testzugang fragen Sie über das "
-           "Kontaktformular an."),
+           "Vorveröffentlichung gelten keine Zusagen."),
           ("Wie wird abgerechnet?",
            "Monatlich per Rechnung an den Betrieb, mit getrennt ausgewiesenen Posten für "
            "Grundgebühr, zusätzliche Planer-Zugänge, Standortzuschläge und Branchenpakete (noch nicht buchbar). "
@@ -1644,7 +1668,7 @@ seiten["faq.html"] = dict(
      "mitplanen, und wie viele eigenständige Standorte er führt. Beides ist im "
      "Kontingent der Stufe enthalten; nur was darüber liegt, kostet extra."),
     ("Gibt es eine Mindestlaufzeit?",
-     "Laufzeit, Kündigung und eine mögliche Testphase werden individuell vereinbart. "
+     "Laufzeit und Kündigung werden individuell vereinbart. " + testbetrieb_satz() + " "
      "Noch ist CENTRIC nicht allgemein buchbar; für die Vorveröffentlichung gelten keine "
      "Zusagen."),
     ("Gibt es einen Zugang für den Betriebsrat?",
@@ -2373,6 +2397,7 @@ __TOKENS_BAND__
 .pt-preis{font-weight:700; font-size:1.6rem; line-height:1; letter-spacing:-.02em; color:var(--text)}
 .pt-bis{grid-column:1/-1; font-size:.86rem; color:var(--text-schwach)}
 .preis-teaser .klein{margin:12px 0 0}
+.pt-kennz{display:block; font-size:.78rem; font-weight:600; line-height:1.3}
 
 /* ══ Rechner ═══════════════════════════════════════════════════════════ */
 .rechner{display:grid; grid-template-columns:1.1fr .9fr; overflow:hidden;

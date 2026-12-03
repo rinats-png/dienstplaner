@@ -161,7 +161,7 @@ describe("website-quelle: Bau", () => {
    werkzeug/website-preise.mjs; Intelligence und das Credit-Zusatzpaket stehen nicht darin und erscheinen nicht.
    Beträge erscheinen mit ihrem Stufenhinweis: Solange ein Block nicht „buchbar“ ist, steht nahe jedem Betrag die
    Kennzeichnung „<Stufe> – noch nicht buchbar“, damit nichts wie ein buchbares Angebot wirkt. Schalter im Rechner und
-   „inklusive“ nur für ein buchbares Paket (P2-39, G9). Fail-closed: fehlender Block oder unbekannte Stufe = „geplant“;
+   „inklusive“ nur für ein buchbares Paket (P2-39, G9). Fail-closed: fehlender Block oder unbekannte Stufe bricht den Bau ab (W14);
    ein Betrag, der keine Zahl ist, erscheint nicht; ein Paket ohne Eintrag hat keinen Preis.
    --------------------------------------------------------------------------------------------------------------------- */
 const VORB = /in vorbereitung/i;
@@ -346,17 +346,19 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
     }
   });
 
-  bauprobe("fail-closed: Paket ohne Eintrag, unechte Werte („true“, „79“), unbekannte Stufe und fehlende Blöcke", () => {
+  /* W14 (Koordinator 03.12.): fehlender Block und unbekannte Stufe brechen den Bau jetzt ab — geprüft unten in
+     „website-quelle W14“ (auch „Buchbar“ statt „buchbar“). Hier bleiben die Fälle, die der Bau übersteht. */
+  bauprobe("fail-closed: Paket ohne Eintrag, unechte Werte („true“, „79“), „buchbar“ ohne echtes alsPreis, fehlender Betrag", () => {
     const r = bauenMitQuelle(
       (roh) => roh.replace("\nROLLEN = [", '\nPAKETE.append(dict(id="neumodul", name="Neues Modul", band="x", kurz="Kurz", punkte=["P"]))\n\nROLLEN = ['),
       (d) => {
         const p = (id) => d.pakete.liste.find((x) => x.id === id);
         Object.assign(p("sicherheit"), { stufe: "buchbar", alsPreis: "true", preis: 97301 });
         Object.assign(p("pflege"), { stufe: "buchbar", alsPreis: true, preis: "97302" });
-        Object.assign(p("industrie"), { stufe: "Buchbar", alsPreis: true, preis: 97304 });
-        d.tarife.stufe = "verkauft";
-        d.tarife.alsPreis = true;
-        delete d.zusatzPlaner;
+        Object.assign(p("industrie"), { stufe: "buchbar", alsPreis: 1, preis: 97304 });
+        d.tarife.stufe = "buchbar";
+        d.tarife.alsPreis = "true";
+        delete d.zusatzPlaner.preis;
         return d;
       });
     try {
@@ -364,7 +366,7 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
       for (const id of ["neumodul", "sicherheit", "pflege", "industrie", "klinik"]) expect(paketSchalter(r.wurzel, id), id).toEqual([]);
       expect(treffer(r.wurzel, "97302"), "Preis, der keine Zahl ist").toEqual([]);
       for (const z of ["97301", "97304"]) expect(ohneKennzeichnung(r.seiten, z), z).toEqual([]);
-      expect(klartext(r.seiten["preise.html"]), "unbekannte Stufe = geplant").toMatch(/Geplant – noch nicht buchbar/);
+      expect(klartext(r.seiten["preise.html"]), "buchbar ohne echtes alsPreis = geplant").toMatch(/Geplant – noch nicht buchbar/);
       expect(r.seiten["preise.html"].includes('id="preisrechner"'), "ohne Planerpauschale kein Rechner").toBe(false);
       expect(r.seiten["preise.html"].includes("data-preis")).toBe(false);
     } finally {
@@ -561,6 +563,81 @@ describe("website-quelle CP-717-C2: keine unbelegten kommerziellen Zusagen", () 
       } finally {
         r.aufraeumen();
       }
+    }
+  });
+});
+
+/* W14 Website-Low (Koordinator 03.12.): fail-closed im Bau, Kennzeichnung direkt am Betrag in Teaser und Staffel,
+   FAQ zum Testbetrieb wie die Konditionen-Tabelle. */
+function bauRc(preisAenderung) {
+  const q = tmp("web-fc-q-");
+  const o = tmp("web-fc-o-");
+  try {
+    cpSync(WEB, q, { recursive: true });
+    const pj = join(q, "preise.json");
+    const d = JSON.parse(readFileSync(pj, "utf8"));
+    writeFileSync(pj, JSON.stringify(preisAenderung(d) || d));
+    const env = { ...process.env, CENTRIC_OUT: o, PYTHONDONTWRITEBYTECODE: "1" };
+    const r = spawnSync(PY, ["-B", "-I", join(q, "build.py")], { env, cwd: tmpdir(), encoding: "utf8" });
+    return { status: r.status, text: `${r.stdout}\n${r.stderr}` };
+  } finally {
+    rmSync(q, { recursive: true, force: true });
+    rmSync(o, { recursive: true, force: true });
+  }
+}
+
+describe("website-quelle W14: fail-closed, Kennzeichnung am Betrag, FAQ Testbetrieb", () => {
+  bauprobe("fail-closed: fehlender Block oder unbekannte Stufe bricht den Bau ab (rc ≠ 0), Gegenprobe rc 0", () => {
+    const faelle = [
+      ["Block tarife fehlt", (d) => { delete d.tarife; }],
+      ["Block testbetrieb fehlt", (d) => { delete d.testbetrieb; }],
+      ["Block pakete fehlt", (d) => { delete d.pakete; }],
+      ["unbekannte Stufe Tarife", (d) => { d.tarife.stufe = "fast fertig"; }],
+      ["Stufe fehlt Staffel", (d) => { delete d.standortStaffel.stufe; }],
+      ["unbekannte Stufe Paket", (d) => { d.pakete.liste[0].stufe = "bald"; }],
+      ["Schreibweise „Buchbar“", (d) => { d.pakete.liste.at(-1).stufe = "Buchbar"; }],
+      ["Block zusatzPlaner fehlt", (d) => { delete d.zusatzPlaner; }],
+    ];
+    for (const [was, f] of faelle) {
+      const r = bauRc(f);
+      expect(r.status, `${was}: ${r.text.slice(-300)}`).not.toBe(0);
+      expect(r.text, was).toMatch(/preise\.json: /);
+    }
+    expect(bauRc(() => {}).status, "unverändert").toBe(0);
+  });
+
+  bauprobe("Teaser (index.html) und Staffeltabelle (preise.html): jeder Betrag trägt die Kennzeichnung direkt daneben", () => {
+    const a = tmp("web-w14-");
+    try {
+      bauen(WEB, a);
+      const idx = readFileSync(join(a, "index.html"), "utf8");
+      const teaser = [...idx.matchAll(/<span class="pt-preis">([^<]*)(<small class="pt-kennz">([^<]*)<\/small>)?<\/span>/g)];
+      expect(teaser.length).toBe(3);
+      for (const m of teaser) expect(m[3], `Teaser ${m[1]}`).toMatch(KENNZ);
+      const pr = readFileSync(join(a, "preise.html"), "utf8");
+      const tab = pr.slice(pr.indexOf("<th>Größe des zusätzlichen Standorts</th>"));
+      const zeilen = [...tab.slice(0, tab.indexOf("</tbody>")).matchAll(/<tr><td>[^<]*<\/td><td><strong>([^<]*)<\/strong><\/td><td>([^<]*)<\/td><\/tr>/g)];
+      expect(zeilen.length).toBe(5);
+      for (const m of zeilen) expect(m[2], `Staffel ${m[1]}`).toMatch(KENNZ);
+      expect(zeilen[0][1]).toBe("0 €");
+      expect(klartext(tab.slice(0, tab.indexOf("</table>")))).not.toMatch(/kostenlos/i);
+    } finally {
+      rmSync(a, { recursive: true, force: true });
+    }
+  });
+
+  bauprobe("FAQ (preise.html, faq.html): Testbetrieb wie die Konditionen-Tabelle, nicht „individuell vereinbart“", () => {
+    const a = tmp("web-w14f-");
+    try {
+      bauen(WEB, a);
+      for (const f of ["preise.html", "faq.html"]) {
+        const t = klartext(readFileSync(join(a, f), "utf8"));
+        expect(t, f).not.toMatch(/mögliche Testphase werden individuell vereinbart/);
+        expect(t, f).toMatch(/Der Testbetrieb: 30 Tage, 0 €, ohne Zahlungsdaten, endet ohne automatische Verlängerung \((Geplant|Technisch verfügbar|Freigegeben) – noch nicht buchbar\)\./);
+      }
+      expect(klartext(readFileSync(join(a, "preise.html"), "utf8"))).toMatch(/Testbetrieb 30 Tage, 0 €, ohne Zahlungsdaten/);
+    } finally {
+      rmSync(a, { recursive: true, force: true });
     }
   });
 });
