@@ -14,8 +14,9 @@
      gleich  Statuscodes, Antwortrümpfe, angelegte/geänderte/entfernte
              Ablagedateien (Bestand, Zugänge, Sitzungen, Protokoll, Marken,
              Sicherungen) müssen der Basis entsprechen — bis auf die unten
-             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4;
-             B-4 = Fachprüfungsbericht der Wiederherstellung, P2-21/PR #419).
+             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4, B-5;
+             B-4 = Fachprüfungsbericht der Wiederherstellung, P2-21/PR #419;
+             B-5 = Preisversion neuer Betriebe, Preisentscheidung 03.12.2026).
      kipp    die Vorgänge, die einen Betrieb auf das strenge Regime stellen,
              werden ausdrücklich geprüft (Marke, Wirkung).
    Dazu B-3 (Oberfläche, ohne Server): der bisherige Ablauf für die erste
@@ -97,8 +98,26 @@ function fachpruefungsbericht(szenario, x) {
   delete x.p21;
 }
 
+/** B-5 (Preisentscheidung 03.12.2026 P-7, W14 M-2): Ein neu angelegter Betrieb trägt die Serverfelder `preisversion`
+ *  (aktuelle Version) und `preisversionZustimmungen` (leer). Der Lauf nimmt beide vor dem Maskieren heraus
+ *  (preisfelderHerausnehmen); hier wird geprüft, dass es GENAU diese Werte waren — nie eine andere Version, nie eine
+ *  Zustimmung, die der Server nicht selbst geschrieben hätte. */
+/** Genau zwei Formen: der gespeicherte Betrieb und die Sicht mit Preisgrundlage (Betreiber, Leitung) tragen beide Werte;
+ *  die Sicht ohne Preisgrundlage (Planung, Beschäftigte, Betriebsrat …) bekommt nach der Katalogregel WEG nur die leere
+ *  Liste und keine Version (sicht.mjs, wie die übrigen Vertragslisten). Jede andere Form oder ein anderer Wert ist rot. */
+const B5_VOLL = { preisversion: "2026-12-03", preisversionZustimmungen: [] };
+const B5_WEG = { preisversionZustimmungen: [] };   // nach der Kopie (JSON) ohne den Schlüssel preisversion
+function preisfelder(szenario, x) {
+  for (const f of x.b5 || []) {
+    const form = f.preisversion === undefined ? B5_WEG : B5_VOLL;
+    expect(f, `${szenario}: B-5 Preisfelder`).toStrictEqual(form);
+  }
+  delete x.b5;
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
+  preisfelder(szenario, x);
   ohneStrengAngabe(szenario, x);
   bindungBeimUmschluesseln(szenario, x);
   fachpruefungsbericht(szenario, x);
@@ -110,6 +129,7 @@ const schritt = (e, name) => { const s = e.schritte.find((x) => x.schritt === na
 /** Für die Kipp-Szenarien: die bekannte Marke, Vermerk und Kennzeichen herausnehmen — der Rest muss der Basis gleichen. */
 function ohneRegime(x) {
   const y = kopie(x);
+  preisfelder("kipp", y);
   fachpruefungsbericht("kipp", y);                                          // B-4: in den Kipp-Szenarien ohne Wiederherstellung leer
   y.ablage = y.ablage.filter((a) => !/^centric\/erstleitung-regime:/.test(a.schluessel)).map((a) => {
     if (a.wert && a.wert.daten && a.wert.daten.erstleitung) { const c = kopie(a); delete c.wert.daten.erstleitung; return c; }

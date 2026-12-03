@@ -227,6 +227,28 @@ export function p21Herausnehmen(schritte, ablage) {
   return aus;
 }
 
+/* Preisversion (W14 M-2, Preisentscheidung 03.12.2026 P-7; dokumentierte Abweichung B-5 in
+   erstleitung-bestand-differenz.test.js): Jeder NEU angelegte Betrieb (Raum anlegen, Import eigenen Inhalts,
+   Selbstregistrierung, neuer Betrieb im Betreiber-PUT) trägt seither die Serverfelder `preisversion` und
+   `preisversionZustimmungen`. Beide werden hier VOR dem Maskieren herausgenommen und mit ihren Werten gezählt; der Test
+   prüft die Werte ausdrücklich. Bestandsbetriebe ohne die Felder ändern sich nicht. In der Basis gibt es sie nicht. */
+export function preisfelderHerausnehmen(schritte, ablage) {
+  const aus = [];
+  const geh = (y) => {
+    if (Array.isArray(y)) { for (const v of y) geh(v); return; }
+    if (!istObjekt(y)) return;
+    if (Object.prototype.hasOwnProperty.call(y, "preisversion") || Object.prototype.hasOwnProperty.call(y, "preisversionZustimmungen")) {
+      aus.push({ preisversion: y.preisversion, preisversionZustimmungen: y.preisversionZustimmungen });
+      delete y.preisversion;
+      delete y.preisversionZustimmungen;
+    }
+    for (const v of Object.values(y)) geh(v);
+  };
+  geh(ablage);
+  for (const st of schritte) geh(st.rumpf);
+  return aus;
+}
+
 export function maskieren(x, register, tage = tagesangaben(), anker = wochenanker()) {
   const geh = (y) => {
     if (typeof y === "string") return maskeText(y, register, tage);
@@ -458,11 +480,12 @@ export async function lauf({ wurzel, schalter, meldung = () => {} }) {
       const nachher = await abbild(daten);
       const ablage = abbildDifferenz(vorher, nachher);
       const p21 = p21Herausnehmen(schritte, ablage);
+      const b5 = preisfelderHerausnehmen(schritte, ablage);
       const m = maskieren({ schritte, ablage }, register);
       const uhr = m.ablage.filter(uhrgetrieben).length;
       if (uhr) meldung(`    ${uhr} Schreibvorgang/-vorgänge nach der Uhr herausgenommen (UHRGETRIEBEN)`);
       m.ablage = m.ablage.filter((e) => !uhrgetrieben(e)).map((e) => JSON.stringify(e)).sort().map((e) => JSON.parse(e));
-      ergebnis[name] = { klasse, ...m, p21 };
+      ergebnis[name] = { klasse, ...m, p21, b5 };
     }
 
     /* ---------------- Betreiber der Konsole (eigener Raum) ---------------- */

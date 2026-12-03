@@ -134,7 +134,9 @@ describe("M-1: einstellungen.entwurfsmodell nie vom Client", () => {
 
   it("neuer Betrieb (rechte.mjs) und neuer Raum (daten.mjs) verwerfen beides", () => {
     const r = readFileSync(path.join(WURZEL, "server/lib/rechte.mjs"), "utf8");
-    expect(r).toMatch(/paketeGeprueft\(entwurfsmodellVerwerfen\(kiSteuerungVerwerfen\(neuerBetrieb\)\), null\)/);
+    /* Seit W14 M-2 (Preisentscheidung 03.12.2026) setzt preisfelderNeu außen die Preisversion des neuen Vertrags;
+       das Verwerfen von Entwurfsmodell und KI-Steuerung steht unverändert innen. */
+    expect(r).toMatch(/paketeGeprueft\(preisfelderNeu\(entwurfsmodellVerwerfen\(kiSteuerungVerwerfen\(neuerBetrieb\)\)\), null\)/);
     const d = readFileSync(path.join(WURZEL, "server/funktionen/daten.mjs"), "utf8");
     expect(d).toMatch(/mandanten\.map\(\(m\) => entwurfsmodellVerwerfen\(kiSteuerungVerwerfen\(m\)\)\)/);
   });
