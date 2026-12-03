@@ -183,7 +183,6 @@ button.uv-zelle{cursor:pointer;}
 .uv-ueb-felder{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:18px; padding:20px;}
 .uv-ueb-felder > *{grid-column:1 / -1;}
 .uv-ueb-felder > :nth-child(2), .uv-ueb-felder > :nth-child(3){grid-column:auto;}
-.uv-ueb-felder textarea.inp{background:var(--st-still);}
 .uv-ueb-fuss{display:flex; gap:12px; align-items:center; justify-content:flex-end; flex-wrap:wrap;}
 .uv-ueb-fuss small{flex:1; min-width:200px;}
 .uv-ueb-besetzung{gap:8px;}
