@@ -2290,9 +2290,12 @@ function dienstbuchVoll(altM, neu, sitzung) {
       einheitId: e.einheitId === undefined ? null : e.einheitId, ...(berichtigung ? { bezug: String(e.bezug) } : {}) };
   } });
   if (!r.grund) return r;
-  return { grund: /Bestehende Einträge/.test(r.grund) ? DIENSTBUCH_UNVERAENDERLICH
-    : /nicht möglich/.test(r.grund) ? DIENSTBUCH_NEU_UNGUELTIG : r.grund.replace(/^dienstbuch:/, "Dienstbuch:") };
+  return { grund: dienstbuchGrund(r.grund) };
 }
+/** Grund aus `anhaengen` für das Dienstbuch auf die festen Texte (und damit die festen Codes) abbilden — Vollweg und
+    Schichtverantwortung gleich (I-1, W14). */
+const dienstbuchGrund = (grund) => (/Bestehende Einträge/.test(grund) ? DIENSTBUCH_UNVERAENDERLICH
+  : /nicht möglich/.test(grund) ? DIENSTBUCH_NEU_UNGUELTIG : grund.replace(/^dienstbuch:/, "Dienstbuch:"));
 
 /** Planung und Leitung: neue oder umgehängte Einträge nur mit bekannter
     einheitId oder null; neue Dienstbucheinträge und Tagesnotizen bekommen
@@ -2757,7 +2760,7 @@ export function einheitZusammen(altM, neuM, sitzung) {
             zeit: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }),
             durch: meinName, vonId: ich.id, einheitId: eigene, ...(berichtigung ? { bezug: String(e.bezug) } : {}) };
         } });
-        if (r.grund) return nein(r.grund);
+        if (r.grund) return nein(dienstbuchGrund(r.grund));   // I-1: feste Codes auch auf dem SV-Weg
         aus.dienstbuch = r.liste;
         break;
       }

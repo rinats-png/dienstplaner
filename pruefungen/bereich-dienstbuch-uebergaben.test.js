@@ -511,6 +511,18 @@ describe("Eigener Code für feste Einträge statt Rechtefehler", () => {
     const q = await readFile(path.resolve("server/funktionen/daten.mjs"), "utf8");
     expect(q).toMatch(/eintragFestFehler\(zuSchreiben\.code\) \|\| "Keine Schreibberechtigung\."/);
   });
+  it("I-1 (W14): auch auf dem SV-Weg tragen Dienstbuch-Absagen die festen Codes (nicht „keinRecht“)", async () => {
+    const { DIENSTBUCH_UNVERAENDERLICH } = await import("../server/lib/rechte.mjs");
+    const geaendert = schreibe(SUB, (mm) => { finde(mm.dienstbuch, "db-A").text = "anders"; }).e;
+    expect(geaendert.code).toBe("DIENSTBUCH_UNVERAENDERLICH");
+    expect(geaendert.verweigert).toBe(DIENSTBUCH_UNVERAENDERLICH);
+    const geloescht = schreibe(SUB, (mm) => { mm.dienstbuch = mm.dienstbuch.filter((x) => x.id !== "db-A"); }).e;
+    expect(geloescht.code).toBe("DIENSTBUCH_UNVERAENDERLICH");
+    const alt = schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ id: "db-neu", datum: tagBerlin(8), art: "hinweis", text: "t" }); }).e;
+    expect(alt.code).toBe("DIENSTBUCH_EINTRAG_UNGUELTIG");
+    const fremd = schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ id: "db-ber", datum: H, art: "berichtigung", bezug: "db-B", text: "t" }); }).e;
+    expect(fremd.code).toBe("DIENSTBUCH_EINTRAG_UNGUELTIG");
+  });
   it("Oberfläche: Lage „eintragFest“ statt „keinRecht“; ohne Code bleibt es „keinRecht“", async () => {
     const SP = await import("../src/speicher.js");
     const L = await import("../src/ansichten/speicherlage.jsx");
