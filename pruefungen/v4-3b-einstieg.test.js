@@ -143,10 +143,13 @@ const ATTRIBUTE_BASIS = {
    main.jsx bedient den Bestätigungslink /verifizieren und bindet KontoEinstieg/VerifizierenSeite aus src/konto.jsx ein.
    Nur Logik und Einbindung — keine Form-/Farbwerte, keine neuen Inline-Stile, Attributliste unverändert (39).
    Pin-Neubasierung 2026-12-03 (W6b, Passwort zurücksetzen): main.jsx bedient zusätzlich den Rücksetzlink /zuruecksetzen
-   (ZuruecksetzenSeite aus src/konto.jsx) an derselben Stelle — nur Logik, keine Form-/Farbwerte, keine Inline-Stile. */
+   (ZuruecksetzenSeite aus src/konto.jsx) an derselben Stelle — nur Logik, keine Form-/Farbwerte, keine Inline-Stile.
+   Pin-Neubasierung 2026-12-03 (W3, Belegfahrt Betreiber-Anmeldemaske): main.jsx und betreiber-2fa.jsx neu gemessen — nur Logik
+   (anmeldeFaktorLage: unter Pflicht ohne Faktor Einrichtung aufklappen statt Codefeld; standNachBestaetigung: Zahl der
+   Wiederherstellungscodes), keine Form-/Farbwerte, Attributliste unverändert (Test unten). */
 const NEUBASIS_SHA256 = {
-  "src/main.jsx": "c3f0024cb2cba34f60f93c2a6c784ce2262aba65db6d5110e57ddeadb3c6d44c",
-  "src/betreiber-2fa.jsx": "3817b4a46cbd05d50d3dfefb0a443833ef8f25244daabfb07469edc812002ac8",
+  "src/main.jsx": "a0fe7cda390e567c7addc16e1cadde440aa07124cc09e823e9cc164a600d76de",
+  "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
 };
 
 /** Basis b9ab081a: Anzahl „transition“ je Datei (ohne Kommentare). */
