@@ -37,7 +37,7 @@ import { einheitAm, schichtfolgeOffen, planDienst } from "../../server/lib/fachp
 import { bestaetigungVermerken, darfEinheit, personTag, vorlauf } from "./fachlogik.js";
 import { uid } from "./format.js";
 import { REGELSTAND } from "../regelwerk.js";
-import { sofortOderKlassisch, betriebDer } from "./sofortweg.js";
+import { sofortOderKlassisch, betriebDer, eigenesSpeichernAbschliessen } from "./sofortweg.js";
 import * as SP from "../speicher.js";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -127,10 +127,8 @@ export function zelleSetzen(k, args, klassisch, an = ENTWURFSMODELL_AN) {
    Änderung). Steht danach noch etwas aus (Konflikt mit einer anderen Person, Netz), geht nichts in den Entwurf — die
    Konflikterkennung bleibt unberührt. */
 export const EIGENES_OFFEN = "Eine eigene Änderung ist noch nicht gespeichert — nicht in den Entwurf übernommen. Bitte zuerst die Speicherlage klären, dann erneut versuchen.";
-export async function eigenesSpeichernAbschliessen() {
-  await SP.schreibenAbschliessen();
-  return !(SP.schreibenAusstehend() || SP.ausstehend());
-}
+/* Die Vorstufe selbst steht in sofortweg.js (dort ebenfalls gebraucht; entwurfsweg.js importiert sofortweg.js, nicht umgekehrt). */
+export { eigenesSpeichernAbschliessen };
 
 async function entwurfSenden(k, mandantId, rumpf, sofort, klassisch) {
   if (!(await eigenesSpeichernAbschliessen())) { k.melde(EIGENES_OFFEN); return; }

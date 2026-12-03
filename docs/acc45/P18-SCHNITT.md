@@ -725,15 +725,20 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     (Meldung). Der Server ist unverändert; echte gleichzeitige Bearbeitung ergibt weiter 409.
     Test: `pruefungen/entwuerfe-p18-13-f1-speicherwarteschlange.test.js` (echter Client gegen echten Handler; vorher 3 von 4 rot).
     Der Seed setzt keine erledigte Tour mehr; die E2E ist ohne den Umweg grün (ohne Behebung rot mit „Gleichzeitig bearbeitet“).
-    Offen: Der Sofortweg (`sofortweg.js senden`, Einzelaktionen) schließt die Warteschlange nur nach „Abwesenheit aufheben“ ab;
-    derselbe Fall ist dort möglich. Ein Rest bleibt, wenn während des POST eine neue Eingabe entsteht (dann wird gespiegelt).
+    Sofortweg (Entscheidung Koordinator): `sofortweg.js senden` hat dieselbe Vorstufe (`eigenesSpeichernAbschliessen` steht
+    jetzt dort, `entwurfsweg.js` reicht sie weiter); nach „Abwesenheit aufheben“ nur einmal. Test im selben F-1-Testfile
+    (`/api/plan-sofort`, vorher 2 von 2 rot; zwei Personen weiter 409 `kernBetroffen`).
+    **Bekanntes Restrisiko (nicht behoben, Entscheidung Koordinator):** Entsteht WÄHREND des POST (Entwurf oder Sofortweg) eine
+    neue eigene Eingabe, wird die Antwort nur lokal gespiegelt; deren PUT geht mit dem ETag von vor dem POST hinaus und kann
+    weiter mit 409 enden.
   - **E2E ergänzt (W25), grün 9/9:** 2b Betriebsrat (Zugang `br1`): API ohne Entwurfsfelder, Entwurf schreiben und Veröffentlichen
     403, Monatsplan ohne Entwurfsleiste, axe `entwurf-betriebsrat`. 4b Offline-Anzeige der Beschäftigten („Keine Verbindung“ mit
     „Veröffentlichter Plan: Stand vom … (Version 2)“), axe `entwurf-offline`. 7 zweiter Betrieb `m-entwurf-2` im selben Raum
     (Planung `pl2`): nur eigene Sicht, eigene Version 1 nach der Freigabe des ersten, Schreibprobe auf Personen des ersten ≠ 200.
-    Offen: „Konflikt mit einer Sofortänderung“. Der Sofortweg gilt nur für heute und gestern, der Entwurf nur für Tage danach;
-    ein Konflikt auf derselben Zelle braucht einen Tageswechsel im Testserver (Uhr `e2e/uhr-vorlauf.mjs`) — Vorschlag: eigener
-    Raum mit Entwurfszelle für morgen und Vorlauf der Serveruhr um einen Tag, oder Prüfung nur auf Ebene der Einzeltests.
+    „Konflikt mit einer Sofortänderung“ nur in Einzeltests (Entscheidung Koordinator, keine verstellte Serveruhr in der E2E):
+    `entwuerfe-p18-8a-sofort.test.js` „Entwürfe bleiben; dieselbe Zelle im Entwurf wird beim Veröffentlichen zum Konflikt
+    (2.5)“ (derselbe Tag) und, neu (W25), „Sofortänderung am Vortag einer Entwurfszelle: kein Konflikt, Veröffentlichen auf der
+    neuen Version“ (Folgetag).
   - Der Dateikopf von `src/komponenten/entwurfsansicht.jsx` ist korrigiert („eingehängt“, Zeilenzahl gleich). Kein
     `v4-3b`-Pin erfasst die Datei; alle `v4-3b`-Tests sind grün.
 

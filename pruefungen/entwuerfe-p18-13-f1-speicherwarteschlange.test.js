@@ -191,3 +191,42 @@ describe("F-1 eigener wartender PUT und Entwurfsweg", { timeout: 120000 }, () =>
     expect(pl.meldungen.at(-1)).toMatch(/nicht in den Entwurf/);
   });
 });
+
+/* Koordinator 2026-12-03: dieselbe Lücke im Sofortweg (sofortweg.js senden, POST /api/plan-sofort schreibt Version und
+   Abweichungen) — dieselbe Vorstufe. Heute ist der Abnahmetag (2026-11-14), der Sofortweg gilt für heute. */
+const HEUTE = "2026-11-14";
+describe("F-1 im Sofortweg", { timeout: 120000 }, () => {
+  it("Tour schließen (PUT wartet), dann Sofortänderung heute: kein 409, beides gespeichert, Version 2", async () => {
+    await neuerRaum();
+    const pl = await reiter("PL");
+    await pl.tourSchliessen();
+    expect(pl.SP.schreibenAusstehend()).toBe(true);
+    await pl.W.zelleSetzen(pl.k, { pid: "a1", d: HEUTE, wert: "F" }, () => { throw new Error("bisheriger Weg"); });
+    await pl.SP.schreibenAbschliessen();
+    expect(pl.konflikt, "kein „Gleichzeitig bearbeitet“ gegen die eigene Änderung").toEqual([]);
+    expect(pl.SP.ausstehend()).toBeNull();
+    const m = await gespeichert();
+    expect(m.personen.find((p) => p.id === "pl1").tour).toEqual({ fertig: true });
+    expect(m.abweichungen[`a1|${HEUTE}`]).toBe("F");
+    expect(m.freigaben[seed.ENTWURF_YM].stand).toBe(2);
+  });
+
+  it("echte gleichzeitige Bearbeitung: Leitung ändert den Kern, eigener PUT 409; keine Sofortänderung", async () => {
+    await neuerRaum();
+    const pl = await reiter("PL");
+    const lt = await reiter("LT");
+    lt.db = { ...lt.db, mandanten: lt.db.mandanten.map((x) => ({ ...x, name: "Testhaus Leitung" })) };
+    await lt.SP.schreib(lt.db, { ...lt.opt, sofort: true });
+    expect(lt.konflikt).toEqual([]);
+    await pl.tourSchliessen();
+    await pl.W.zelleSetzen(pl.k, { pid: "a1", d: HEUTE, wert: "F" }, () => { throw new Error("bisheriger Weg"); });
+    await pl.SP.schreibenAbschliessen();
+    expect(pl.konflikt).toHaveLength(1);
+    expect(pl.konflikt[0]).toMatchObject({ kernBetroffen: true });
+    const m = await gespeichert();
+    expect(m.name).toBe("Testhaus Leitung");
+    expect(m.abweichungen[`a1|${HEUTE}`], "keine Sofortänderung, solange der Konflikt offen ist").toBeUndefined();
+    expect(m.freigaben[seed.ENTWURF_YM].stand).toBe(1);
+    expect(pl.meldungen.at(-1)).toMatch(/noch nicht gespeichert/);
+  });
+});

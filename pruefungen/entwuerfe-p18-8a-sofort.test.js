@@ -127,6 +127,23 @@ describe("P18-8a Sofortänderung", () => {
     expect(p.daten).toMatchObject({ code: "entwurf-konflikt", konflikte: 1 });
   });
 
+  /* W25 (Koordinator, Offen 3): Sofortänderung am Tag VOR einer Entwurfszelle — kein Konflikt; die Zelle des Folgetags
+     wird mit der neuen Version veröffentlicht, die Sofortänderung bleibt. */
+  it("Sofortänderung am Vortag einer Entwurfszelle: kein Konflikt, Veröffentlichen auf der neuen Version", async () => {
+    const m0 = betrieb({ zellen: { "a1|2099-05-13": zelle("S", "F") } });
+    const r = await raum([m0]);
+    const e = await sofort(r, [{ person: "a1", tag: "2099-05-12", wert: "S" }]);
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    const m = (await lesen(r)).bestand.mandanten[0];
+    expect(m.entwurfAbweichungen).toEqual(m0.entwurfAbweichungen);
+    const p = await veroeffentlichenAktion({ store: laden(), sitzung: PL(r),
+      rumpf: { ym: YM, basisVersion: 4, entwurf: m.entwuerfe[YM].entwurf, bestaetigt: true }, jetzt: JETZT }, true);
+    expect(p.daten.code, JSON.stringify(p.daten).slice(0, 300)).toBeUndefined();
+    expect(p.daten).toMatchObject({ ok: true, geschrieben: true, version: 5 });
+    const n = (await lesen(r)).bestand.mandanten[0];
+    expect([n.abweichungen["a1|2099-05-12"], n.abweichungen["a1|2099-05-13"]]).toEqual(["S", "S"]);
+  });
+
   it("abwesender Tag: Änderung wirkt, aber keine Mitteilung an die Person (Auflage W6b)", async () => {
     const m0 = betrieb({ extra: { abwesenheiten: [{ id: "abw-1", personId: "a1", von: "2099-05-12", bis: "2099-05-12", art: "urlaub" }] } });
     const r = await raum([m0]);
