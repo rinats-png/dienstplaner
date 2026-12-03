@@ -19,14 +19,14 @@ const text = (id) => {
   const t = HILFE_KORPUS.find((x) => x.id === id);
   return t ? `${t.titel} ${t.text}` : "";
 };
-const MODUL_IDS = ["h-module-schalten", "h-module-planung", "h-wachbuch", "h-bereiche-zuordnen"];
+const MODUL_IDS = ["h-module-schalten", "h-module-planung", "h-wachbuch", "h-bereiche-zuordnen", "h-module-betriebsrat"];
 const SIE = /\b(Sie|Ihnen|Ihre?[nmrs]?)\b/;
 
 describe("Hilfe-Korpus: Branchenmodule", () => {
-  it("vier Texte mit Rechten aus der Rechtetabelle", () => {
+  it("fünf Texte mit Rechten aus der Rechtetabelle", () => {
     const recht = Object.fromEntries(HILFE_KORPUS.filter((x) => MODUL_IDS.includes(x.id)).map((x) => [x.id, x.recht]));
     expect(recht).toEqual({ "h-module-schalten": "org.edit", "h-module-planung": "plan.edit.all", "h-wachbuch": "req.create",
-      "h-bereiche-zuordnen": "plan.edit.unit" });
+      "h-bereiche-zuordnen": "plan.edit.unit", "h-module-betriebsrat": "audit.view" });
   });
   it("Rollen: Schalten nur Leitung, Planungstext Leitung und Planung, Wachbuch nicht für den Betriebsrat", () => {
     const hat = (rolle, id) => korpusFuerRolle(rolle).some((x) => x.id === id);
@@ -38,6 +38,17 @@ describe("Hilfe-Korpus: Branchenmodule", () => {
     expect(hat("betriebsrat", "h-wachbuch")).toBe(false);
     expect(hat("subplaner", "h-bereiche-zuordnen")).toBe(true);
     for (const r of ["mitarbeiter", "betriebsrat"]) expect(hat(r, "h-bereiche-zuordnen"), r).toBe(false);
+  });
+  it("Betriebsrat (nach der Einhängung durch W3): Lesesicht unter „Prüfung“, nur lesen, ohne Grund und Aktenzeichen", () => {
+    expect(korpusFuerRolle("betriebsrat").some((x) => x.id === "h-module-betriebsrat")).toBe(true);
+    for (const r of ["mitarbeiter", "subplaner"]) expect(korpusFuerRolle(r).some((x) => x.id === "h-module-betriebsrat"), r).toBe(false);
+    const t = text("h-module-betriebsrat");
+    expect(t).toMatch(/„Prüfung“, „Branchenmodule“/);
+    expect(t).toMatch(/Modulprotokoll/);
+    expect(t).toMatch(/nur lesen/i);
+    expect(t).toMatch(/Grund und Aktenzeichen/);
+    expect((suchen("Welche Branchenmodule sind eingeschaltet und wer hat die Mitbestimmung bestätigt?", korpusFuerRolle("betriebsrat"))[0] || {}).id)
+      .toBe("h-module-betriebsrat");
   });
   it("findbar über typische Fragen", () => {
     const erster = (rolle, frage) => (suchen(frage, korpusFuerRolle(rolle))[0] || {}).id;
@@ -104,7 +115,8 @@ describe("In-App-Handbuch: Kapitel Branchenmodule", () => {
   });
   it("dieselben geprüften Aussagen wie im Korpus", () => {
     for (const muster of [/§ 87 Abs\. 1 Nr\. 6 BetrVG/, /ersetzt keine Mitbestimmung/, /geprüften Aufbewahrungsregel/, /Art\. 16, 17 oder 18 DSGVO/,
-      /heute oder gestern/, /als neuen Eintrag/, /Bereiche selbst pflegen Leitung und Planung/])
+      /heute oder gestern/, /als neuen Eintrag/, /Bereiche selbst pflegen Leitung und Planung/, /„Prüfung“ → „Branchenmodule“/,
+      /Grund und Aktenzeichen eines Datenschutz-Ausnahmewegs stehen dort nicht/])
       expect(alles).toMatch(muster);
     expect(alles).not.toMatch(/Nachtrag/);
     expect(alles).not.toMatch(SIE);

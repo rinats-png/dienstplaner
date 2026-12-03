@@ -482,6 +482,15 @@ export const HANDBUCH = [
           "Andere Personen nur nennen, soweit es für den Vorfall nötig ist.",
         ],
       },
+      {
+        titel: "Für den Betriebsrat",
+        text: "Unter „Prüfung“ → „Branchenmodule“ steht, was der Betriebsrat für die Mitbestimmung bei technischen Einrichtungen braucht. Die Ansicht ist nur lesen.",
+        schritte: [
+          "Je Modul der gebuchten Pakete: der Stand, wann und von wem geschaltet wurde, und die Bestätigung der Mitbestimmung mit ihrer Grundlage.",
+          "Das Modulprotokoll, die neuesten Einträge zuerst.",
+          "Grund und Aktenzeichen eines Datenschutz-Ausnahmewegs stehen dort nicht, nur Art und Anzahl der Datensätze.",
+        ],
+      },
     ],
   },
 
