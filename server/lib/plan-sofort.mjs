@@ -29,7 +29,9 @@ import { ENTWURFSMODELL_AN, verlaufBegrenzen, dienstzeitenFuerVersion, betriebMa
 import { umfangDer, aktivePerson } from "./plan-entwurf.mjs";
 import { fachlich, eigenerBetrieb, abbildSchluessel } from "./plan-veroeffentlichen.mjs";
 import { veroeffentlichungsMitteilungen, mitteilungenAnhaengen } from "./plan-mitteilungen.mjs";
-import { SCHREIBEN_EINHEIT, eigeneEinheit, einheitAm, schichtBereich } from "./rechte.mjs";
+import { SCHREIBEN_EINHEIT, eigeneEinheit, einheitAm, schichtBereich, planMitteilungStufe, darfPlanFreigeben } from "./rechte.mjs";
+import { alsVorlaeufig } from "./mitteilungen.mjs";
+import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
 import { BESTAETIGUNGEN_JE_SPEICHERN } from "./bestaetigungen.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
@@ -93,16 +95,22 @@ function berechnen(m, r, { sitzung, heute, am, jetzt }, an) {
     if (umfang === SCHREIBEN_EINHEIT && z.person !== ich.id && !(eigene && einheitAm(p, z.tag) === eigene))
       return { absage: nein("keine-berechtigung") };
   }
-  return sofortKern(m, { ym, v, version, zellen: r.zellen, ich, rolle: sitzung.rolle, heute, am, jetzt });
+  /* E-13: verbindlich mitteilen nur mit Planfreigaberecht (rechte.mjs planMitteilungStufe, dieselbe Quelle wie der PUT). */
+  return sofortKern(m, { ym, v, version, zellen: r.zellen, ich, rolle: sitzung.rolle, heute, am, jetzt,
+    stufe: planMitteilungStufe(m, sitzung) });
 }
 
 /**
  * Kern der Sofortänderung (rein, auch POST /api/einsatz-zusagen): die Zellen auf dem vollen Stand anwenden, neue Version
  * `sofortaenderung` mit Verlauf, Spiegel und Mitteilungen. Rechte prüft der Aufrufer. { absage } oder
  * { mandant, ym, version, inhalt, nachher, diff, neueIds }.
- * @param {any} m @param {{ ym: string, v: any, version: number, zellen: any[], ich: any, rolle: any, heute: string, am: string, jetzt?: Date }} a
+ * E-13 (W22): `stufe` aus rechte.mjs planMitteilungStufe. Nur "verbindlich" ergibt `planGeaendert` mit Plandetails;
+ * sonst (auch ohne Angabe, fail-closed) `planVorlaeufig` (alsVorlaeufig) und je Mitteilung eine Bestätigungsaufgabe für
+ * die Personen mit Planfreigaberecht (plan-vorlaeufig.mjs), mit dem ursprünglichen Inhalt nur für sie.
+ * @param {any} m @param {{ ym: string, v: any, version: number, zellen: any[], ich: any, rolle: any, heute: string, am: string, jetzt?: Date,
+ *   stufe?: "verbindlich"|"vorlaeufig"|null }} a
  */
-export function sofortKern(m, { ym, v, version, zellen, ich, rolle, heute, am, jetzt }) {
+export function sofortKern(m, { ym, v, version, zellen, ich, rolle, heute, am, jetzt, stufe = "vorlaeufig" }) {
   const vorher = aufgeloesterMonat(m, ym);
   const dienste = new Set((Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => istObjekt(d) && typeof d.id === "string").map((d) => d.id));
   const personen = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
@@ -129,16 +137,24 @@ export function sofortKern(m, { ym, v, version, zellen, ich, rolle, heute, am, j
 
   const neu = version + 1;
   const inhalt = planInhaltHash(nachher);
-  const mitteilungen = veroeffentlichungsMitteilungen(m, { ym, version: neu, diff, nachher, heute, am, von: ich.id, erste: false,
+  const roh = veroeffentlichungsMitteilungen(m, { ym, version: neu, diff, nachher, heute, am, von: ich.id, erste: false,
     quelleArt: "sofortaenderung", abTag: ab });
+  const verbindlich = stufe === "verbindlich";
+  const mitteilungen = verbindlich ? roh : roh.map(alsVorlaeufig);
   const verlauf = verlaufBegrenzen([...(Array.isArray(v.verlauf) ? v.verlauf : []),
     { version: neu, art: "sofortaenderung", am, von: ich.id, inhalt, geaendert: diff.length, empfaenger: mitteilungen.length }]);
-  const mandant = {
+  let mandant = {
     ...mitteilungenAnhaengen(geaendert, mitteilungen),
     veroeffentlichung: { ...m.veroeffentlichung,
       [ym]: { version: neu, inhalt, am, von: ich.id, rolle, art: "sofortaenderung", dienstzeiten: dienstzeitenFuerVersion(m, v), verlauf } },
     freigaben: { ...(istObjekt(m.freigaben) ? m.freigaben : {}), [ym]: { stand: neu, zeit: am, durch: null } },
   };
+  if (!verbindlich && roh.length) {
+    /* Der Tag der Aufgabe: der früheste geänderte Tag der Person (für Anzeige und Entwurfsregel; der Monat ist gespiegelt). */
+    const ersterTag = (pid) => diff.filter((d) => String(d.person) === String(pid) && d.tag >= ab).map((d) => d.tag).sort()[0];
+    const originale = roh.map((n) => ({ id: String(n.id), personId: n.personId, titel: n.titel, text: n.text, tag: ersterTag(n.personId) }));
+    mandant = vorlaeufigAufgaben(m, mandant, originale, ich.id, { darfFreigeben: darfPlanFreigeben, heute, jetzt: jetzt || new Date(am) });
+  }
   return { mandant, ym, version: neu, inhalt, nachher, diff, neueIds: mitteilungen.map((n) => n.id) };
 }
 

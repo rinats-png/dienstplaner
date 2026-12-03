@@ -356,6 +356,13 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
     Fremde Einzel- und jede Sammelbestätigung → 422 `bestaetigung-ungueltig`. Veröffentlichen bleibt ohne (nur `plan.publish`).
   - **Entscheidung I-6 (Koordinator 2026-12-03):** Der Sofortweg verlangt eine frische Sitzung wie das Veröffentlichen
     (wirkt sofort, verschickt Mitteilungen): `if (!frisch(s)) return neuAnmelden();` vor Bremse und Aktion.
+  - **E-13 im Sofortweg (W22, 2026-12-03):** `sofortKern` nimmt `stufe` aus `rechte.mjs planMitteilungStufe`. Ohne
+    Planfreigaberecht (Schichtverantwortung) gehen die `n-pub-`-Mitteilungen als `planVorlaeufig` (alsVorlaeufig, ohne
+    Plandetails, nicht dringend) hinaus, und je Mitteilung entsteht im selben Schreiben die Aufgabe `planBestaetigen` für
+    Planung und Leitung (`vorlaeufigAufgaben`, Tag = frühester geänderter Tag). Ohne Angabe gilt fail-closed „vorläufig“;
+    `einsatz-zusagen.mjs` gibt „verbindlich“ ausdrücklich (die Mitteilung geht nur an die zusagende Person selbst).
+    Vorher legte der Sofortweg für die Schichtverantwortung eine dringende `planGeaendert` mit Diensten an.
+    Test `pruefungen/entwuerfe-p18-e13-sofortweg.test.js`; vier Mutationen rot.
 
 ### P18-9 Client-Schreibwege auf den Entwurf (T3, Teil 3) — 1–2,5 PT
 
