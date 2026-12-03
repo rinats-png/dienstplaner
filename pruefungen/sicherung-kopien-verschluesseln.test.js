@@ -206,6 +206,48 @@ describe("K6 — Aufräumen der Rückwegkopien", () => {
     expect(nl.aus).toMatch(/Zeilenumbruch/);
     expect((await readdir(v3)).length).toBe(4);
   });
+
+  it("K6b (W13 K-2): --juengste-hoechstens-tage X — hartes Höchstalter auch für die N neuesten; nur die jüngste bis X Tage", async () => {
+    const jetzt = Date.now();
+    const anlegen = async (verz, alter) => {
+      await mkdir(verz);
+      const namen = [];
+      for (const [i, tage] of alter.entries()) {
+        const n = `data.vor-${i}.tar.gpg`;
+        namen.push(n);
+        await writeFile(path.join(verz, n), "x");
+        spawnSync("touch", ["-d", new Date(jetzt - tage * 86400000).toISOString(), path.join(verz, n)]);
+      }
+      return namen;
+    };
+    const hart = (verz, x, ...mehr) => lauf("aufraeumen", "--verzeichnis", verz, "--muster", "data.vor-*.tar.gpg", "--behalten", "3",
+      "--hoechstalter-tage", "14", "--juengste-hoechstens-tage", x, ...mehr);
+    /* Drei Kopien, alle unter den N=3 neuesten: 10, 20, 30 Tage. Hart: 20 und 30 fallen (älter als D), 10 bleibt. */
+    const a = path.join(wurzel, "hart-a");
+    const na = await anlegen(a, [10, 20, 30]);
+    const vor = hart(a, "21");
+    expect(vor.code, vor.aus).toBe(0);
+    expect((await readdir(a)).length).toBe(3);                           // Vorschau ändert nichts
+    expect(hart(a, "21", "--ausfuehren").code).toBe(0);
+    expect(await readdir(a)).toEqual([na[0]]);
+    /* Nur noch alte Kopien (18, 25 Tage): die jüngste bleibt, solange sie höchstens X alt ist … */
+    const b = path.join(wurzel, "hart-b");
+    const nb = await anlegen(b, [18, 25]);
+    expect(hart(b, "21", "--ausfuehren").code).toBe(0);
+    expect(await readdir(b)).toEqual([nb[0]]);
+    /* … danach fällt auch sie. */
+    const c = path.join(wurzel, "hart-c");
+    await anlegen(c, [22, 25]);
+    expect(hart(c, "21", "--ausfuehren").code).toBe(0);
+    expect(await readdir(c)).toEqual([]);
+    /* Mehr als N junge Kopien: auch hart höchstens N. */
+    const d = path.join(wurzel, "hart-d");
+    const nd = await anlegen(d, [1, 2, 3, 4]);
+    expect(hart(d, "21", "--ausfuehren").code).toBe(0);
+    expect((await readdir(d)).sort()).toEqual(nd.slice(0, 3).sort());
+    /* X < D, kein Wert oder über drei Ziffern → 78. */
+    for (const x of ["13", "0", "x", "1000"]) expect(hart(d, x).code, x).toBe(78);
+  });
 });
 
 describe("K7 — Einbindung in sicherung-ausser-haus.sh", () => {

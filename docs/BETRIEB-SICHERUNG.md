@@ -25,7 +25,7 @@ Grundlage: [BEREITSTELLUNG.md 5.4](../BEREITSTELLUNG.md) (Werkzeug `ablage-siche
 | 5 | `restic-forget`: `--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune` (Host-Kennung `centric`, Tag `centric`, gruppiert nur nach Host); mit `RESTIC_AUFBEWAHRUNG=hoechstalter` stattdessen `--keep-within-daily 14d --keep-within-weekly 60d` (S-2, 2.11) | 〃 |
 | 6 | `restic-check`: `--read-data-subset 5%` | 〃 |
 | 6a | `lokal-verschluesseln` (nur `LOKAL_VERSCHLUESSELN=ja`, S-6): die neue lokale Kopie mit `kopien-verschluesseln.sh` zu `centric-sicherung-<UTC>.tar.gpg` verschlüsseln; ihr Klartext fällt erst nach bestandener Gegenprobe | 〃 (Klartext bleibt dann liegen) |
-| 7 | `lokal-ausduennen`: lokale Kopien bis auf `LOKAL_BEHALTEN` (2) löschen — Klartext-Verzeichnisse und `.tar.gpg` je für sich | 〃 |
+| 7 | `lokal-ausduennen`: lokale Kopien bis auf `LOKAL_BEHALTEN` (2) löschen — Klartext-Verzeichnisse und `.tar.gpg` je für sich; mit `LOKAL_HOECHSTALTER_TAGE` (Vorgabe leer = aus, W13 K-2) zusätzlich jede ältere Kopie außer der dieses Laufs, auch unter den neuesten | 〃 |
 | 8 | `fertig`: `~/sicherung/status.json` und `letzte-erfolgreiche.json`, Erfolgs-Ping | — |
 
 `status.json`: `zeit, ergebnis (ok|fehler), schritt, sicherung, dateien, bytes, snapshot_id, daten_hinzugefuegt, dauer_s, bild`. Log je Lauf: `~/sicherung/log/sicherung-<UTC>.log` (60 Tage).
@@ -182,9 +182,12 @@ nur als Datei, nie als Argument; eigenes kurzlebiges GNUPGHOME, kein Zwischenspe
    Scheitert `entpacken`, das neue Verzeichnis verwerfen (`rm -rf rueckweg-<ST>`) und nichts daraus tauschen — es kann
    unvollständig sein.
    Einzelne Datei (z. B. die `.env` aus `deploy/deploy.sh`): `kopien-verschluesseln.sh entschluesseln <kopie>.tar.gpg <neues-verz>`.
-   Rotation (Vorschlag, Konzept S-1): die jüngsten 3 je Art, höchstens 14 Tage —
+   Rotation (Vorschlag, Konzept S-1): höchstens die jüngsten 3 je Art, hart höchstens 14 Tage, auch die jüngste
+   (W13 K-2; ein Rückweg dient nur kurz nach einer Auslieferung) —
    `kopien-verschluesseln.sh aufraeumen --verzeichnis /opt/apps/centric-dienstplanung --muster 'data.vor-*.tar.gpg'
-   --behalten 3 --hoechstalter-tage 14` (Vorschau; löschen nur mit `--ausfuehren`, erst nach Freigabe).
+   --behalten 3 --hoechstalter-tage 14 --juengste-hoechstens-tage 14` (Vorschau; löschen nur mit `--ausfuehren`, erst
+   nach Freigabe). Ohne `--juengste-hoechstens-tage` bleiben die jüngsten N unabhängig vom Alter — das ist kein
+   Höchstalter.
 5. Probe-Restore auf einer Kopie: `kopien-verschluesseln.sh pruefen <kopie>.tar.gpg`, dann `entschluesseln` in ein leeres
    Verzeichnis unter `~/sicherung/probe` und mit dem Original vergleichen (`diff -r`); danach das Probeverzeichnis löschen.
 6. **Unverschlüsselte Altkopien** (`~/sicherung/lokal/centric-sicherung-*`, `~/sicherungen-h8`, `*.vor-*`) bleiben, bis ihr

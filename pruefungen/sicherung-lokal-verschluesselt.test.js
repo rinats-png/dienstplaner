@@ -8,6 +8,8 @@
      E2  Fehler im Schritt 6a (Schlüssel unbrauchbar): Lauf trotzdem ok (Sicherung außer Haus gültig), Warnung,
          status.json lokal=fehler-verschluesselung, Klartext dieser Kopie bleibt, Schritt 7 dünnt trotzdem aus.
      E3  nein (Vorgabe): wie bisher, Klartext bleibt, lokal=klartext, keine .tar.gpg.
+     E4  W13 K-2: LOKAL_HOECHSTALTER_TAGE (Vorgabe leer = aus) — hartes Höchstalter auch für Kopien unter den
+         LOKAL_BEHALTEN neuesten; die Kopie dieses Laufs bleibt immer; ungültiger Wert → 78 vor jedem Schritt.
    ========================================================================== */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from "node:fs";
@@ -107,5 +109,54 @@ describe.skipIf(!GPG)("sicherung-ausser-haus.sh mit LOKAL_VERSCHLUESSELN (Stubs)
     expect(r.code, r.aus).toBe(0);
     expect(statusJson()).toMatchObject({ ergebnis: "ok", lokal: "klartext" });
     expect(inhalt()).toEqual(["centric-sicherung-20261201T000000Z"]);
+  });
+});
+
+describe("Schritt 7 mit LOKAL_HOECHSTALTER_TAGE (W13 K-2, Stubs, ohne gpg)", { timeout: 120000 }, () => {
+  it("E4: hart nach Alter, auch unter den N neuesten; Kopie des Laufs bleibt; Vorgabe aus", () => {
+    const tmp2 = mkdtempSync(path.join(tmpdir(), "centric-k2-"));
+    try {
+      const stub2 = path.join(tmp2, "stub"), status2 = path.join(tmp2, "status"), lokal2 = path.join(status2, "lokal");
+      mkdirSync(path.join(tmp2, "daten", "centric"), { recursive: true });
+      stubsAnlegen(stub2);
+      writeFileSync(path.join(tmp2, "prod.env"), "CENTRIC_PFEFFER=nur-probe\n", { mode: 0o600 });
+      writeFileSync(path.join(tmp2, "pw"), "nur-probe-passwort\n", { mode: 0o600 });
+      const k = (zeilen) => {
+        const d = path.join(tmp2, "konfig.env");
+        writeFileSync(d, [`CENTRIC_PROD_IMAGE=${BILD}`, `CENTRIC_DATEN_PFAD=${path.join(tmp2, "daten")}`,
+          `CENTRIC_ENV_DATEI=${path.join(tmp2, "prod.env")}`, `RESTIC_REPOSITORY=${path.join(tmp2, "repo")}`,
+          `RESTIC_PASSWORD_FILE=${path.join(tmp2, "pw")}`, `RESTIC_BIN=${path.join(stub2, "restic")}`,
+          `DOCKER_BIN=${path.join(stub2, "docker")}`, `STATUS_VERZEICHNIS=${status2}`, `LOKAL_ZIEL=${lokal2}`,
+          "LOKAL_BEHALTEN=5", ...zeilen, ""].join("\n"), { mode: 0o600 });
+        return d;
+      };
+      const alt = (name, tage, datei = false) => {
+        const p = path.join(lokal2, name);
+        if (datei) writeFileSync(p, "alt"); else { mkdirSync(p); writeFileSync(path.join(p, "FERTIG"), "ok\n"); }
+        spawnSync("touch", ["-d", new Date(Date.now() - tage * 86400000).toISOString(), p]);
+      };
+      const lauf2 = (d) => spawnSync("bash", [SKRIPT, d], { encoding: "utf8", env: { ...process.env, STUB: stub2 } });
+      mkdirSync(lokal2, { recursive: true, mode: 0o700 });
+      alt("centric-sicherung-20261101T000000Z", 10);
+      alt("centric-sicherung-20261102T000000Z.tar.gpg", 9, true);
+      alt("centric-sicherung-20261103T000000Z", 3);
+      /* Vorgabe (aus): nur nach Anzahl (5) — die 10 Tage alte bleibt. Der Stub zählt den Namen je Lauf hoch (1201, 1202, …). */
+      const r0 = lauf2(k([]));
+      expect(r0.status, r0.stdout + r0.stderr).toBe(0);
+      expect(readdirSync(lokal2).sort()).toEqual(["centric-sicherung-20261101T000000Z", "centric-sicherung-20261102T000000Z.tar.gpg",
+        "centric-sicherung-20261103T000000Z", "centric-sicherung-20261201T000000Z"]);
+      /* Hart 7 Tage: 10 und 9 Tage alt fallen, obwohl unter den N neuesten; 3 Tage und die Kopie des Laufs bleiben. */
+      const r1 = lauf2(k(["LOKAL_HOECHSTALTER_TAGE=7"]));
+      expect(r1.status, r1.stdout + r1.stderr).toBe(0);
+      expect(readdirSync(lokal2).sort()).toEqual(["centric-sicherung-20261103T000000Z", "centric-sicherung-20261201T000000Z",
+        "centric-sicherung-20261202T000000Z"]);
+      expect(r1.stdout + r1.stderr).toMatch(/älter als 7 Tage entfernt: centric-sicherung-20261101T000000Z/);
+      /* Auch die jüngeren Kopien früherer Läufe fallen nach Alter; die Kopie dieses Laufs bleibt. */
+      for (const n of ["centric-sicherung-20261201T000000Z", "centric-sicherung-20261202T000000Z"])
+        spawnSync("touch", ["-d", new Date(Date.now() - 30 * 86400000).toISOString(), path.join(lokal2, n)]);
+      expect(lauf2(k(["LOKAL_HOECHSTALTER_TAGE=7"])).status).toBe(0);
+      expect(readdirSync(lokal2).sort()).toEqual(["centric-sicherung-20261103T000000Z", "centric-sicherung-20261203T000000Z"]);
+      for (const w of ["0", "x", "1000", "07"]) expect(lauf2(k([`LOKAL_HOECHSTALTER_TAGE=${w}`])).status, w).toBe(78);
+    } finally { rmSync(tmp2, { recursive: true, force: true }); }
   });
 });

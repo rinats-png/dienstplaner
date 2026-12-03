@@ -17,7 +17,8 @@
 #       --keep-monthly 12; hoechstalter = --keep-within-daily 14d --keep-within-weekly 60d (S-2, nach Freigabe)
 #    6. restic check --read-data-subset 5%
 #    6a lokale Kopie verschlüsseln (S-6, nur mit LOKAL_VERSCHLUESSELN=ja; Klartext erst nach Gegenprobe weg)
-#    7. lokale Kopien bis auf LOKAL_BEHALTEN löschen (Verzeichnisse und .tar.gpg je für sich)
+#    7. lokale Kopien bis auf LOKAL_BEHALTEN löschen (Verzeichnisse und .tar.gpg je für sich);
+#       mit LOKAL_HOECHSTALTER_TAGE zusätzlich alles Ältere (außer der Kopie dieses Laufs)
 #    8. status.json schreiben, Erfolgs-Ping (nach einem Fehler in 6a: ergebnis warnung, Ping an /fail)
 #  Jeder Fehler (auch Zeitüberschreitung): status.json mit ergebnis=fehler
 #  und Ping an <URL>/fail.
@@ -216,6 +217,16 @@ if ((${#VERSCHLUESSELT[@]} > LOKAL_BEHALTEN)); then
     rm -f -- "${LOKAL_ZIEL:?}/$alt"
     log "verschlüsselte lokale Kopie entfernt: $alt"
   done
+fi
+# W13 K-2: hartes Höchstalter (LOKAL_HOECHSTALTER_TAGE, Vorgabe leer = aus) — auch für Kopien unter den
+# LOKAL_BEHALTEN neuesten (Änderungszeit). Die Kopie dieses Laufs bleibt immer.
+if [[ -n "${LOKAL_HOECHSTALTER_TAGE:-}" ]]; then
+  while IFS= read -r -d '' alt; do
+    [[ "$alt" == "$SICHERUNG_NAME" || "$alt" == "$SICHERUNG_NAME.tar.gpg" ]] && continue
+    rm -rf -- "${LOKAL_ZIEL:?}/$alt"
+    log "lokale Kopie älter als $LOKAL_HOECHSTALTER_TAGE Tage entfernt: $alt"
+  done < <(find "$LOKAL_ZIEL" -mindepth 1 -maxdepth 1 \( -type d -name 'centric-sicherung-*' -o -type f -name 'centric-sicherung-*.tar.gpg' \) \
+    -mmin +$((LOKAL_HOECHSTALTER_TAGE * 1440)) -printf '%f\0')
 fi
 
 # --- 8. Status und Erfolgs-Ping ------------------------------------------

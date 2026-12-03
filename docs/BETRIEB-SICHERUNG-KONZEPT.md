@@ -18,53 +18,89 @@ Grundsätze aus der Entscheidung:
 ## 1. Die Rechnung: Verschachtelung
 
 Eine Sicherung, die in einer anderen Sicherung steckt, lebt so lange wie **beide zusammen**: Eine In-App-Sicherung,
-die am Tag 0 schon 30 Tage alt ist, liegt im restic-Snapshot dieses Tages; bleibt der Snapshot 21 Tage, ist ihr
-Inhalt am Ende 51 Tage alt. Für jede Kette gilt deshalb:
+die am Tag 0 schon 30 Tage alt ist, liegt im restic-Snapshot dieses Tages; bleibt der Snapshot 18 Tage, ist ihr
+Inhalt am Ende 48 Tage alt. Für jede Kette gilt deshalb:
 
-**Gesamthöchstalter = Höchstalter in der Quelle + Höchstalter jeder Hülle, in der sie steckt ≤ 60 Tage.**
+**Gesamthöchstalter = Σ (Höchstalter + Laufzeitzuschlag) über Quelle und jede Hülle, in der sie steckt ≤ 60 Tage.**
 
-| Kurzzeichen | Größe | Ist | Ziel (Vorschlag, Abschnitt 4) |
-|---|---|---|---|
-| I | In-App-Sicherungen in der Ablage | **ohne Grenze** (Abschnitt 2, Nr. 4) | 30 |
-| P | Spur `centric-spur` (Protokoll) in der Ablage | 30, aber nicht durchgesetzt (Abschnitt 3) | 30, täglich durchgesetzt (S-8) |
-| VL | Sicherungen vor dem Datenschutzlauf | 7 (S-3, seit 0ff4aa0c) | 7 |
-| R | restic-Snapshots außer Haus | bis ~12 Monate | 21 |
-| V | alte Objektversionen im Speicher (Versionierung, Manipulationsschutz) | unbekannt | 7 |
-| L | lokale Kopien auf dem VPS | 7 Stück, kein Alter | 7 Tage |
-| W | Rückwegkopien vor Deployments | keine Rotation | 14 |
-| A | Acronis/IONOS-Sicherung des VPS | unbekannt | ≤ 30 |
+**Laufzeitzuschläge (W13 K-3).** Ein Höchstalter wird nur beim nächsten Lauf durchgesetzt; bis dahin liegt die
+Kopie länger. Eingerechnet werden je Glied: restic (R) +2 Tage (tägliches `forget`, Zählung ab dem jüngsten
+Snapshot), In-App (I) und Spur (P) +1 (täglicher Datenschutzlauf), Objektversionen (V) +2 (der Lifecycle läuft beim
+Anbieter etwa täglich, nicht auf die Stunde), lokale Kopien (L), Rückwegkopien (W), Vorlauf (VL) und Acronis (A) je +1.
 
-Ketten (Ziel, Vorschlag):
+**Glieder und Hüllen.** In restic stecken die Ablage mit In-App-Sicherungen, Spur und Vorlauf. In den alten
+Objektversionen steckt restic. **Acronis umhüllt alles auf dem VPS** (W13 K-1): die Ablage selbst, die lokalen
+Kopien, die Rückwegkopien, die Deploy-Sicherungen und den lokalen Arbeitsstand des Widerrufbuchs.
+
+| Kurzzeichen | Größe | Ist | Ziel Variante 1 | mit Zuschlag |
+|---|---|---|---|---|
+| I | In-App-Sicherungen in der Ablage | **ohne Grenze** (Abschnitt 2, Nr. 4) | 30 | 31 |
+| P | Spur `centric-spur` in der Ablage | 30, nicht durchgesetzt (Abschnitt 3) | 30, täglich durchgesetzt (S-8) | 31 |
+| VL | Sicherungen vor dem Datenschutzlauf | 7 (S-3, seit 0ff4aa0c) | 7 | 8 |
+| R | restic-Snapshots außer Haus | bis ~12 Monate | täglich 14, wöchentlich bis 18 | 20 |
+| V | alte Objektversionen im Speicher | unbekannt | 5 | 7 |
+| L | lokale Kopien auf dem VPS | nur Anzahl, **kein Höchstalter** | hart 7 (`LOKAL_HOECHSTALTER_TAGE`) | 8 |
+| W | Rückwegkopien und Deploy-Sicherungen | keine Rotation bzw. nur Anzahl | hart 14 (`--juengste-hoechstens-tage 14`) | 15 |
+| A | Acronis/IONOS-Sicherung des VPS | unbekannt | ≤ 13, oder ≤ 28 mit ausgenommenen Pfaden | ≤ 14 bzw. ≤ 29 |
+
+Ketten in Variante 1 (mit Zuschlägen):
 
 | Kette | Rechnung | Ergebnis |
 |---|---|---|
-| Ablage → restic → Versionen | 0 + R + V = 0 + 21 + 7 | 28 |
-| In-App → restic → Versionen | I + R + V = 30 + 21 + 7 | **58** |
-| Spur → restic → Versionen | P + R + V = 30 + 21 + 7 | **58** |
-| Vorlauf → restic → Versionen | VL + R + V = 7 + 21 + 7 | 35 |
-| In-App → lokale Kopie | I + L = 30 + 7 | 37 |
-| In-App → Rückwegkopie | I + W = 30 + 14 | 44 |
-| In-App → Acronis | I + A ≤ 30 + 30 | ≤ 60 |
+| Ablage → restic → Versionen | 0 + 20 + 7 | 27 |
+| In-App bzw. Spur → restic → Versionen | 31 + 20 + 7 | **58** |
+| Vorlauf → restic → Versionen | 8 + 20 + 7 | 35 |
+| In-App bzw. Spur → Acronis | 31 + 14 | 45 |
+| In-App → lokale Kopie → Acronis | 31 + 8 + 14 | 53 |
+| In-App → Rückwegkopie bzw. Deploy-Sicherung → Acronis | 31 + 15 + 14 | **60** |
+
+**Acronis (W13 K-1).** Ohne Ausnahme bestimmt die längste Kette über Acronis die Grenze: Bei I = 30 und W = 14 darf
+Acronis höchstens 13 Tage halten (mit Zuschlag 14). Lässt der IONOS-Plan zu, die Pfade `~/sicherung/`,
+`~/sicherungen-h8/`, `/opt/apps/centric-dienstplanung/*.vor-*` und `deploy-sicherungen/` vom Acronis-Plan
+auszunehmen, bleibt nur die Kette In-App → Acronis: A ≤ 28. Das ist eine Frage an den Betreiber (Abschnitt 5).
+
+**prune-Rest (W13 K-3).** `forget --prune` entfernt die Daten vergessener Snapshots nicht vollständig: restic lässt
+standardmäßig bis zu 5 % ungenutzte Daten in Paketen stehen (`--max-unused 5%`), bis ein späterer prune sie umpackt.
+Solche Reste können älter sein als jedes Glied der Kette. Bei der Freigabe einmal mit `restic prune --dry-run`
+messen, wie viel ungenutzt bliebe; ist es nennenswert, `--max-unused 0` für den täglichen Lauf vorsehen (mehr
+Umpacken, mehr Übertragung).
 
 **Folge für S-2:** Die Vorgabe `RESTIC_HOECHSTALTER_TAGE=60` des Werkzeugs entspricht dem Beispiel der Entscheidung,
 hält die 60 Tage aber **nur**, wenn nichts in restic verschachtelt ist. Das ist nie der Fall (In-App, Spur). Bei der
-Freigabe ist der Wert aus der gewählten Variante einzutragen, im Vorschlag `RESTIC_HOECHSTALTER_TAGE=21`,
+Freigabe ist der Wert aus der gewählten Variante einzutragen, in Variante 1 `RESTIC_HOECHSTALTER_TAGE=18`,
 `RESTIC_TAEGLICH_TAGE=14`.
 
 **Keine harte Obergrenze:** restic zählt `keep-within` vom jüngsten Snapshot aus. Fallen Sicherungen aus, entfällt
 kein Punkt, und das Budget wird um die Dauer des Ausfalls überschritten. Das ist gewollt (kein Totalverlust bei
 Ausfall); der Totmannschalter meldet den Ausfall nach einem Tag, die Behebung ist Betriebspflicht.
 
+**Höchstalter statt Anzahl (W13 K-2).** Lokale Kopien, Rückwegkopien und Deploy-Sicherungen werden heute nach Anzahl
+gelöscht. „Die N neuesten bleiben immer“ ist kein Höchstalter: Ohne neue Läufe bleiben sie beliebig lange. Die
+Werkzeuge haben dafür eine dunkle Option mit hartem Alter, auch für die N neuesten:
+`LOKAL_HOECHSTALTER_TAGE` (Schritt 7 des täglichen Laufs; die Kopie des laufenden Tages bleibt immer) und
+`kopien-verschluesseln.sh aufraeumen … --juengste-hoechstens-tage X` (Rückwegkopien; die jüngste darf höchstens
+X ≥ D Tage alt werden, Vorschlag X = D = 14, täglich aufgerufen). Für `deploy-sicherungen/` (`deploy/deploy.sh`, die
+5 jüngsten plus die der letzten erfolgreichen Auslieferung) fehlt das noch; bis dahin gilt dort „Anzahl, kein
+Höchstalter“.
+
 ### Varianten (Entscheidung des Betreibers)
 
-| Variante | I | P | R (täglich/wöchentlich) | V | längste Kette | Was sie kostet |
-|---|---|---|---|---|---|---|
-| **1 (Vorschlag)** | 30 | 30 | 14 / 21 | 7 | 58 | Server-Rückgriff nur 3 Wochen; die Leitung kann 30 Tage selbst zurückholen |
-| 2 | 14 | 14 | 14 / 39 | 7 | 60 | längerer Server-Rückgriff; In-App und Spur nur 2 Wochen (Spur unter den heute genannten 30 Tagen) |
-| 3 | 7 | 7 | 14 / 46 | 7 | 60 | längster Server-Rückgriff; In-App-Rücksprung nur eine Woche |
+Ziele ohne Zuschlag; die Spalte „längste Kette“ rechnet die Zuschläge ein.
+
+| Variante | I | P | R (täglich/wöchentlich) | V | L / W | A | längste Kette | Was sie kostet |
+|---|---|---|---|---|---|---|---|---|
+| **1 (Vorschlag)** | 30 | 30 | 14 / 18 | 5 | 7 / 14 | ≤ 13 (≤ 28 mit ausgenommenen Pfaden) | 60 | Server-Rückgriff nur gut 2½ Wochen; die Leitung kann 30 Tage selbst zurückholen |
+| 2 | 14 | 14 | 14 / 36 | 5 | 7 / 14 | ≤ 29 | 60 | längerer Server-Rückgriff; In-App und Spur nur 2 Wochen (Spur unter den heute genannten 30 Tagen) |
+| 3 | 7 | 7 | 14 / 43 | 5 | 7 / 14 | ≤ 30 | 60 | längster Server-Rückgriff; In-App-Rücksprung nur eine Woche |
+
+Rechnung Variante 2: In-App → restic → Versionen 15 + 38 + 7 = 60; In-App → Rückweg → Acronis 15 + 15 + 30 = 60.
+Variante 3: 8 + 45 + 7 = 60; 8 + 15 + 31 = 54.
 
 Variante 1 wird empfohlen: Spätfehler im Plan bemerkt meist die Leitung, und sie holt sie aus der In-App-Sicherung
-selbst zurück; der Server-Rückgriff (restic) dient dem Totalverlust, für den drei Wochen reichen.
+selbst zurück; der Server-Rückgriff (restic) dient dem Totalverlust, für den gut zwei Wochen reichen. Ihr Preis ist
+ein kurzer Acronis-Plan, falls IONOS keine Pfade ausnehmen lässt.
+
+**Widerrufbuch (W13 K-4)** steht außerhalb dieser Rechnung, als begründete Ausnahme (Abschnitt 2, Nr. 3).
 
 ---
 
@@ -72,14 +108,15 @@ selbst zurück; der Server-Rückgriff (restic) dient dem Totalverlust, für den 
 
 | Nr. | Art | Ort | Höchstalter heute | Verschlüsselt | Wer löscht | Befund zum Ziel |
 |---|---|---|---|---|---|---|
-| 1 | restic außer Haus | `RESTIC_REPOSITORY` (S3), täglich 02:30 UTC | `--keep-daily 7 --keep-weekly 4 --keep-monthly 12`, bis ~12 Monate; 8 Snapshots, ältester 22.11. | ja (restic) | `sicherung-ausser-haus.sh`, jeder Lauf `forget --prune` | überschreitet; die neue Regel würde heute 0 Snapshots entfernen |
+| 1 | restic außer Haus | `RESTIC_REPOSITORY` (S3), täglich 02:30 UTC | `--keep-daily 7 --keep-weekly 4 --keep-monthly 12`, bis ~12 Monate; 8 Snapshots, ältester 22.11. | ja (restic) | `sicherung-ausser-haus.sh`, jeder Lauf `forget --prune` | überschreitet; nach der neuen Regel entfiele heute errechnet kein Snapshot (alle jünger als 18 Tage; eine Löschvorschau lief noch nicht) |
 | 2 | alte Objektversionen im Speicher | Bucket des restic-Repositorys | **unbekannt** (ob Versionierung und Lifecycle eingerichtet sind, ist auf dem VPS nicht sichtbar) | ja (restic-Inhalt) | Lifecycle des Speichers | Betreiber sieht im Speicherkonto nach |
-| 3 | restic Widerrufbuch | eigenes Repository, stündlich | `--keep-last 200 --keep-daily 90` | ja | `widerrufbuch-sicherung.sh` | 90 Tage, aber fast nur HMAC-Werte; Ausnahme `betriebe[].person` (zufällige Personenkennung) im Klartext; Zuschnitt in S-4 (W11) |
+| 3 | restic Widerrufbuch | eigenes Repository, stündlich | `--keep-last 200 --keep-daily 90` | ja | `widerrufbuch-sicherung.sh` | 90 Tage, über dem Ziel. **Begründete Ausnahme (Vorschlag, W13 K-4):** Das Widerrufbuch ist eine Sperrliste. Es hält fest, welche Codes und Konten widerrufen sind, damit ein Restore keinen Widerruf rückgängig macht. Inhalt fast nur HMAC-Werte, dazu `betriebe[].person` als zufällige Personenkennung (pseudonym), keine Namen. Eine kürzere Frist schwächt genau diesen Zweck. Frage an die Rechtsprüfung (S-9): Trägt die Ausnahme? Zuschnitt in S-4 (W11) |
+| 3a | lokaler Arbeitsstand des Widerrufbuchs | `STATUS_VERZEICHNIS/widerrufbuch/` (Stufe; die Vergleichsstände `vorher`/`nachher` entfernt das Skript am Ende; bei W13 „widerrufbuch-letzte“) | jeweils der letzte Stand, überschrieben | nein | `widerrufbuch-sicherung.sh` | liegt unter Acronis (A); Inhalt wie Nr. 3 |
 | 4 | In-App-Sicherungen | Ablage `sicherung:<raum>:<marke>` (in restic, lokalen Kopien, Rückwegkopien, Acronis mitgesichert) | beim Anlegen 20 neueste je Kontingent + je älterem Tag die jüngste, **ohne Höchstalter** (`auszuduennen`, `server/funktionen/daten.mjs`); 90 Tage (`SICHERUNGS_PLAN`) **nur im Datenschutzlauf-Modus „an“**, und auch dann **außer den 20 neuesten je Kontingent und Sicherungen ohne Zeitangabe** — das gilt auch für manuelle Sicherungen | wie die Ablage (Klartext auf der Platte) | die App beim Anlegen; der Datenschutzlauf nur in „an“ (heute „vorschau“) | **kein wirksames Höchstalter** |
 | 5 | Sicherungen vor dem Datenschutzlauf | Ablage, Kontingent „vorlauf“ | 7 Tage, eigene Kategorie, nur der betroffene Betrieb (S-3) | wie die Ablage | Datenschutzlauf | entstehen nur im täglichen Datenschutzlauf, nur im Modus „an“ und nur, wenn etwas fällig ist — nicht im Löschlauf der Leitung; heute also keine |
-| 5a | „automatisch vor Verlust“ | Ablage, Kontingent „automatisch“ | wie Nr. 4 | wie die Ablage | wie Nr. 4 | entsteht beim Speichern, wenn ein Bestand auffällig schrumpft (`server/funktionen/daten.mjs`) |
-| 6 | Acronis (IONOS) | Agent auf dem VPS (`aakore`, `acronis_mms`) | **unbekannt** | laut IONOS | IONOS-Plan | Plan und Aufbewahrung im IONOS-Kundenbereich nachsehen (Betreiber); bis dahin keine Zusage |
-| 7 | lokale Kopien des Sicherungslaufs | `~/sicherung/lokal/` | 7 Stück (`LOKAL_BEHALTEN=7`), kein Alter | **nein** | `sicherung-ausser-haus.sh` Schritt 7 (Anzahl) | Verschlüsselung bereit (S-6, `LOKAL_VERSCHLUESSELN`), nicht eingeschaltet |
+| 5a | automatische Sicherungen „vor Verlust“, „vor Wiederherstellung“, `vor-zerlegung` | Ablage | wie Nr. 4; `vor-zerlegung` ist ein fester Schlüssel, der nie ersetzt wird (`server/lib/bestand.mjs`) | wie die Ablage | wie Nr. 4 | „vor Verlust“ entsteht beim Speichern, wenn ein Bestand auffällig schrumpft, „vor Wiederherstellung“ vor dem Zurückspielen (beide `server/funktionen/daten.mjs`), `vor-zerlegung` einmal bei der Zerlegung eines Altbestands |
+| 6 | Acronis (IONOS) | Agent auf dem VPS (`aakore`, `acronis_mms`); umhüllt alles auf dem VPS | **unbekannt** | **unbekannt** | IONOS-Plan | Plan, Aufbewahrung, Verschlüsselung und ausnehmbare Pfade im IONOS-Kundenbereich nachsehen (Betreiber); bis dahin keine Zusage |
+| 7 | lokale Kopien des Sicherungslaufs | `~/sicherung/lokal/` | 7 Stück (`LOKAL_BEHALTEN=7`), kein Höchstalter | **nein** | `sicherung-ausser-haus.sh` Schritt 7 (Anzahl) | Verschlüsselung (S-6, `LOKAL_VERSCHLUESSELN`) und hartes Alter (`LOKAL_HOECHSTALTER_TAGE`) bereit, beides nicht eingeschaltet |
 | 7a | Altkopien H8 | `~/sicherungen-h8/` | 3 Kopien (02.11., 02.11., 22.11.), keine Rotation | **nein** | niemand | überschreitet bald; Entfernung nach Freigabe |
 | 8 | Rückwegkopien vor Deployments | `/opt/apps/centric-dienstplanung/*.vor-*` | 22× `data.vor-`, 22× `zustand.vor-`, 28× `.env.vor-`, 22× `compose.override.yml.vor-`, dazu `data.vor-rc-20261011…` (~80 Tage) und 3× `compose.yml.vor-*`; **keine Rotation** | **nein** (0600/0700) | niemand | überschreitet; `.env.vor-*` und `zustand.vor-*` tragen Geheimnisse bzw. die Schlüsselepoche |
 | 8a | Deploy-Sicherungen | `deploy-sicherungen/` (`deploy/deploy.sh`) | die 5 jüngsten vollständigen + die der letzten erfolgreichen Auslieferung, kein Alter | nein | `deploy/deploy.sh` (Anzahl) | Bestand auf dem VPS nicht erhoben |
@@ -128,16 +165,16 @@ selbst zurück; der Server-Rückgriff (restic) dient dem Totalverlust, für den 
 
 | Nr. | Art | Höchstalter (Ziel) | Ort | Verschlüsselung | Wer löscht | Weg | Stand |
 |---|---|---|---|---|---|---|---|
-| 1 | restic außer Haus | 21 Tage (täglich 14, wöchentlich bis 21), gemessen am jüngsten Snapshot | S3 | restic | `sicherung-ausser-haus.sh` (`RESTIC_AUFBEWAHRUNG=hoechstalter`) | S-2 | bereit; Löschvorschau `restic-loeschvorschau.sh`, Freigabe offen |
-| 2 | alte Objektversionen | 7 Tage | S3 (Lifecycle) | restic | Lifecycle (`s3-lifecycle.json.beispiel`) | S-2 | Betreiber richtet ein bzw. bestätigt; Löschungen innerhalb der Frist erkennen |
-| 3 | Widerrufbuch | nach S-4 | eigenes Repository | restic | `widerrufbuch-sicherung.sh` | S-4 (W11) | offen |
-| 4 | In-App-Sicherungen | 30 Tage, ohne Ausnahme für die 20 neuesten über dem Höchstalter | Ablage | wie die Ablage | Datenschutzlauf (Plan) | S-8 | offen: `SICHERUNGS_PLAN` anpassen, erst mit Modus „an“ wirksam |
+| 1 | restic außer Haus | 18 Tage (täglich 14, wöchentlich bis 18), gemessen am jüngsten Snapshot; prune-Rest messen | S3 | restic | `sicherung-ausser-haus.sh` (`RESTIC_AUFBEWAHRUNG=hoechstalter`) | S-2 | bereit; Löschvorschau `restic-loeschvorschau.sh`, Freigabe offen |
+| 2 | alte Objektversionen | 5 Tage | S3 (Lifecycle) | restic | Lifecycle (`s3-lifecycle.json.beispiel`) | S-2 | Betreiber richtet ein bzw. bestätigt; Löschungen innerhalb der Frist erkennen |
+| 3 | Widerrufbuch | 90 Tage als begründete Ausnahme (Vorschlag), sonst nach S-4 | eigenes Repository | restic | `widerrufbuch-sicherung.sh` | S-4 (W11) | offen |
+| 4 | In-App-Sicherungen (mit 5a) | 30 Tage, ohne Ausnahme für die 20 neuesten über dem Höchstalter; Sicherungen ohne erkennbares Alter (`ohneAlter`, heute immer behalten) werden gemeldet und nach Freigabe entfernt; `vor-zerlegung` nach Prüfung entfernen | Ablage | wie die Ablage | Datenschutzlauf (Plan) | S-8 | offen: `SICHERUNGS_PLAN` anpassen, erst mit Modus „an“ wirksam |
 | 5 | vor dem Datenschutzlauf | 7 Tage | Ablage | wie die Ablage | Datenschutzlauf | S-3 | umgesetzt (0ff4aa0c) |
-| 6 | Acronis | ≤ 30 Tage (I + A ≤ 60) | IONOS | laut IONOS | IONOS-Plan | Betreiber | offen: Plan nachsehen, ggf. anpassen |
-| 7 | lokale Kopien | 7 Tage | `~/sicherung/lokal` | gpg AES256, Schlüssel getrennt | Schritt 7 (Anzahl) | S-6 | bereit (`LOKAL_VERSCHLUESSELN=ja`) |
+| 6 | Acronis | ≤ 13 Tage, oder ≤ 28 mit ausgenommenen Pfaden (Abschnitt 1) | IONOS | laut IONOS | IONOS-Plan | Betreiber | offen: Plan nachsehen, ggf. anpassen |
+| 7 | lokale Kopien | hart 7 Tage | `~/sicherung/lokal` | gpg AES256, Schlüssel getrennt | Schritt 7 (Anzahl und `LOKAL_HOECHSTALTER_TAGE=7`) | S-6 | bereit (`LOKAL_VERSCHLUESSELN=ja`, `LOKAL_HOECHSTALTER_TAGE=7`) |
 | 7a | Altkopien H8 | entfallen | – | – | Betreiber nach Freigabe | S-6/S-10 | nach geprüftem Ersatz |
-| 8 | Rückwegkopien | 14 Tage, je Art die jüngsten 3; `zustand` wird nie zurückgetauscht | App-Verzeichnis | gpg (`deploy/rueckweg-sichern.sh`) | `kopien-verschluesseln.sh aufraeumen` | S-6 | bereit; Rotation nach Freigabe |
-| 8a | Deploy-Sicherungen | 14 Tage | `deploy-sicherungen/` | offen (Vorschlag: wie Nr. 8) | `deploy/deploy.sh` | S-6 | offen |
+| 8 | Rückwegkopien | hart 14 Tage, höchstens die jüngsten 3 je Art; `zustand` wird nie zurückgetauscht | App-Verzeichnis | gpg (`deploy/rueckweg-sichern.sh`) | `kopien-verschluesseln.sh aufraeumen --juengste-hoechstens-tage 14`, täglich | S-6 | bereit; Rotation nach Freigabe |
+| 8a | Deploy-Sicherungen | hart 14 Tage (heute nur Anzahl) | `deploy-sicherungen/` | offen (Vorschlag: wie Nr. 8) | `deploy/deploy.sh` | S-6 | offen |
 | 9 | temporäre Kopien | Ende des Vorgangs | 0700-Ordner | – | Werkzeug bzw. Betreiber | – | Restore-Anleitung: Handkopien nach Abschluss löschen |
 | 10 | Protokolle | Spur 30 Tage (täglich durchgesetzt); Sicherungslogs 60 Tage | wie heute | – | App bzw. Skripte | S-8 | offen (Spur) |
 
@@ -145,13 +182,14 @@ selbst zurück; der Server-Rückgriff (restic) dient dem Totalverlust, für den 
 
 ## 5. Freigaben und Reihenfolge
 
-1. **Betreiber nachsehen:** Acronis-Plan (Nr. 6); Versionierung und Lifecycle-Frist des restic-Buckets (Nr. 2);
+1. **Betreiber nachsehen:** Acronis-Plan (Nr. 6: Aufbewahrung, Verschlüsselung, ob sich Pfade ausnehmen lassen);
+   Versionierung und Lifecycle-Frist des restic-Buckets (Nr. 2);
    zweite Ablage des Kopienschlüssels (S-6, `docs/BETRIEB-SICHERUNG.md` 2.10).
 2. **Variante wählen** (Abschnitt 1). Danach die Rechtstexte (AVV, Löschkonzept, heute 7/4/12) zusammen mit der
    Umstellung ändern (S-9).
 3. **Verschlüsselung einschalten** (S-6): `LOKAL_VERSCHLUESSELN=ja`, Rückwegsatz mit `rueckweg-sichern.sh`.
-4. **Löschfreigabe vorlegen** (Koordinator): restic-Löschvorschau (Zahl der entfallenden Snapshots, bleibende Punkte,
-   letzte Probe), Altkopien (H8, `*.vor-*`, `data.vor-rc`) nach geprüftem verschlüsseltem Ersatz.
+4. **Löschfreigabe vorlegen** (Koordinator): restic-Löschvorschau mit den Werten der Variante (Zahl der entfallenden
+   Snapshots, bleibende Punkte, letzte Probe), `restic prune --dry-run` (prune-Rest), Altkopien (H8, `*.vor-*`, `data.vor-rc`) nach geprüftem verschlüsseltem Ersatz.
 5. **Datenschutzlauf** (S-8): Zählvorschau auf einer Kopie, dann Modus „an“ — erst damit greifen Nr. 4 und die
    Wiederanwendung beim In-App-Zurückspielen.
 6. **Restore-Wiederanwendung** für den Server-Restore (S-4, S-5, W11).

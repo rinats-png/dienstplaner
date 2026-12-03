@@ -14,7 +14,8 @@
 #                                         (nur prüfen: Modus, Eigentümer, Länge, nicht im Ziel, gpg da — für
 #                                         Vorprüfungen wie deploy.sh Schritt 3; ändert nichts)
 #    kopien-verschluesseln.sh aufraeumen --verzeichnis V --muster 'data.vor-*.tar.gpg' \
-#                                         --behalten N --hoechstalter-tage D [--ausfuehren]
+#                                         --behalten N --hoechstalter-tage D
+#                                         [--juengste-hoechstens-tage X] [--ausfuehren]
 #
 #  Schlüssel: Vorgabe ~/.config/centric-sicherung/kopien.schluessel, Modus 600 (oder 400), dem
 #  ausführenden Benutzer gehörig, nie innerhalb von Quelle oder Zielverzeichnis. Er geht nur als
@@ -33,6 +34,10 @@
 #
 #  aufraeumen: Vorschau ist die Vorgabe. Nur mit --ausfuehren wird gelöscht; die jüngsten N Kopien
 #  des Musters bleiben immer, von den übrigen fällt, was älter als D Tage ist (Änderungszeit).
+#  Mit --juengste-hoechstens-tage X (W13 K-2, hartes Höchstalter): Es bleibt nur, was unter den N
+#  jüngsten UND höchstens D Tage alt ist; einzige Ausnahme ist die jüngste Kopie, solange sie
+#  höchstens X Tage alt ist (X ≥ D, damit nach einer Pause nicht jeder Rückweg fehlt). Älter als X
+#  bleibt nichts. Ohne die Angabe gilt das bisherige Verhalten.
 #  Das Muster muss auf .tar.gpg enden — Klartext räumt dieses Skript nie.
 #
 #  Exit-Codes: 0 gut · 1 Fehler · 2 Aufruf · 78 Konfiguration (Schlüssel, Modus, Ort)
@@ -205,13 +210,14 @@ pruefen() {
 }
 
 aufraeumen() {
-  local verz="" muster="" behalten="" tage="" ausfuehren=0
+  local verz="" muster="" behalten="" tage="" juengste="" ausfuehren=0
   while (($#)); do
     case "$1" in
       --verzeichnis) verz="${2:-}"; shift 2 ;;
       --muster) muster="${2:-}"; shift 2 ;;
       --behalten) behalten="${2:-}"; shift 2 ;;
       --hoechstalter-tage) tage="${2:-}"; shift 2 ;;
+      --juengste-hoechstens-tage) juengste="${2:-}"; [[ -n "$juengste" ]] || juengste="leer"; shift 2 ;;
       --ausfuehren) ausfuehren=1; shift ;;
       *) abbruch "$CODE_AUFRUF" "unbekannte Angabe: $1" ;;
     esac
@@ -219,9 +225,13 @@ aufraeumen() {
   [[ -d "$verz" ]] || abbruch "$CODE_AUFRUF" "--verzeichnis fehlt oder ist kein Verzeichnis"
   [[ "$muster" == *.tar.gpg && "$muster" != */* ]] || abbruch "$CODE_KONFIG" "--muster muss auf .tar.gpg enden (Klartext räumt dieses Skript nie): $muster"
   if ! [[ "$behalten" =~ ^[1-9][0-9]*$ ]]; then abbruch "$CODE_KONFIG" "--behalten mindestens 1"; fi
-  if ! [[ "$tage" =~ ^[1-9][0-9]*$ ]]; then abbruch "$CODE_KONFIG" "--hoechstalter-tage mindestens 1"; fi
-  local grenze jetzt zeile name zeit i=0 weg=()
+  if ! [[ "$tage" =~ ^[1-9][0-9]{0,2}$ ]]; then abbruch "$CODE_KONFIG" "--hoechstalter-tage 1 bis 999"; fi
+  if [[ -n "$juengste" ]] && ! [[ "$juengste" =~ ^[1-9][0-9]{0,2}$ && "$juengste" -ge "$tage" ]]; then
+    abbruch "$CODE_KONFIG" "--juengste-hoechstens-tage muss eine Zahl von $tage bis 999 sein"
+  fi
+  local grenze grenze_juengste=0 jetzt zeile name zeit i=0 weg=()
   jetzt="$(date +%s)"; grenze=$((jetzt - tage * 86400))
+  [[ -n "$juengste" ]] && grenze_juengste=$((jetzt - juengste * 86400))
   # Neueste zuerst (Änderungszeit).
   # NUL-getrennt (W14 L-3); Namen mit Zeilenumbruch: Abbruch, nichts entfernt.
   local -a eintraege=()
@@ -232,6 +242,12 @@ aufraeumen() {
   for zeile in "${eintraege[@]+"${eintraege[@]}"}"; do
     zeit="${zeile%% *}"; name="${zeile#* }"
     i=$((i + 1))
+    if [[ -n "$juengste" ]]; then
+      # Hart: bleibt nur unter den N jüngsten und höchstens D Tage alt — oder als jüngste höchstens X Tage alt.
+      if ((i == 1 && ${zeit%.*} >= grenze_juengste)); then continue; fi
+      if ((i <= behalten && ${zeit%.*} >= grenze)); then continue; fi
+      weg+=("$name"); continue
+    fi
     if ((i <= behalten)); then continue; fi
     if ((${zeit%.*} < grenze)); then weg+=("$name"); fi
   done
