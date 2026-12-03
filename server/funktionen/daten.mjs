@@ -74,6 +74,7 @@ import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
 import { entwurfSchreibenAktion, direkteAenderungGesperrt, nachtragVermerken } from "../lib/plan-entwurf.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
+import { zusagenAktion } from "../lib/einsatz-zusagen.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen } from "../lib/schichtzuordnung.mjs";
@@ -3363,6 +3364,29 @@ async function behandeln(req, context, ctx) {
         }
       }
       return antwort(eS.daten, eS.status);
+    }
+
+    /* ------ Einsatz zusagen (WP-23 Option C, Entscheidung 4) ------
+       Dunkel: Ohne ENTWURFSMODELL_AN === true gibt es den Pfad nicht. Die Berechtigung ist das offene Angebot der Planung an
+       genau die Person der Sitzung (server/lib/einsatz-zusagen.mjs); derselbe Kern wie die Sofortänderung, deshalb wie dort
+       eine frische Sitzung, erst die Bremse, dann die Spur (nur Zahlen), danach die Zustellung. */
+    if (ENTWURFSMODELL_AN === true && pfad === "einsatz-zusagen" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();
+      const kZ = kennung(req, s);
+      const bZ = await bremse("schreiben", kZ);
+      if (!bZ.frei) return zuVielAntwort(bZ.wartet);
+      const eZ = await zusagenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kZ, eZ.ausgang, eZ.spur, wer);
+      if (Array.isArray(eZ.zustellen) && eZ.zustellen.length) {
+        try {
+          const danach = await bestandLesen(store, s.bestand);
+          const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
+          if (mD) await zustellen(store, { raum: s.bestand, bestand: danach.bestand, m: mD, ids: eZ.zustellen });
+        } catch (e) {
+          await protokoll("fehler", kZ, "zustellung", String(e && e.message || e).slice(0, 200)).catch(() => {});
+        }
+      }
+      return antwort(eZ.daten, eZ.status);
     }
 
     /* ------ Plan veröffentlichen (WP-23 Option C, P18-3 Prüfmodus, P18-4 Schreiben) ------

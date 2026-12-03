@@ -417,6 +417,24 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   verbliebenen Nachtrag (die Zähler der weggefallenen werden mitgenommen). Formprüfung: nur am Nachtrag, ganze Zahl ≥ 1.
   Vierzehn Mutationen (L-7, 9a-1, L-5) rot.
 
+- **Gebaut (2026-12-03): POST /api/einsatz-zusagen (Entscheidung 4), dunkel.** `server/lib/einsatz-zusagen.mjs`, Route in
+  `daten.mjs` nur mit `ENTWURFSMODELL_AN === true` (sonst 404 wie ein unbekannter Weg).
+  - Rumpf `{ anfrage }` (Kennung). Berechtigung ist das Angebot: eine offene Einsatzanfrage (`typ "einsatz"`, von = bis,
+    Dienstart des Betriebs) an genau die aktive Person der Sitzung; kein `plan.edit`. Jede Rolle mit Person; nie
+    Sicherungsschlüssel, Demo, Intelligence (vor jedem Lesen). Fremdes, beantwortetes, unbekanntes Angebot und Sitzung ohne
+    aktive Person: dieselbe Antwort `angebot-unbekannt` (404), kein Existenzorakel.
+  - Am Weg frische Sitzung (wie plan-sofort, wirkt sofort und teilt mit), Bremse „schreiben“, Spur nur Zahlen, Zustellung.
+  - Derselbe Kern wie die Sofortänderung (`sofortKern`, `sofortSchreiben` aus plan-sofort.mjs, ausgelagert ohne
+    Verhaltensänderung): Raumsperre, voller Stand, neue Version `sofortaenderung`, Verlauf, Spiegel, Mitteilung, Abbild,
+    erwarteter Stand. Im selben Schreiben wie bisher beantworteEinsatz: Angebot „genehmigt“, Einspringer-Eintrag, übrige
+    offene Angebote der Lücke „abgelehnt“ („anderweitig besetzt“).
+  - Nur heute und künftig, Monat mit Version, aktivierter Betrieb, nicht abgeschlossen. Fachprüfung nur über die eigene
+    Zelle: sperrend `befund-sperrt`, warnend `bestaetigung-noetig` (Beschäftigte bestätigen nicht; offen für den
+    Koordinator, ob die Planung die Bestätigung beim Angebot mitgibt). Hat die Person den Dienst schon: Zusage ohne neue
+    Version.
+  - Routeninventar, RECHTEMATRIX und INVENTAR macht W8; der Client (beantworteEinsatz für Beschäftigte) folgt.
+  - Tests `pruefungen/entwuerfe-p18-11-einsatz-zusagen.test.js` (auch dunkel über den echten Handler); 17 Mutationen rot.
+
 ### P18-10 Oberfläche (T8) — 4–7 PT, in drei Lieferungen
 
 - **a) Lesen (1–2 PT):** Umschalter „Veröffentlicht vN / Entwurf“ im Monatsplan, Markierung geänderter Zellen. Hängt an P18-2.
