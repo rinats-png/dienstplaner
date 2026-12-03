@@ -396,3 +396,96 @@ describe("Wortmarke im Kopf wie die Referenz (Versalhöhe 10 px, bereitgestellte
   });
 });
 
+/* 08 Monatsplan, Annäherung im Aufbau (Koordinator 2026-12-03): Personenzeilen unter den Gruppenzeilen. Die Gruppenzeile
+   bleibt Kopf mit allen bisherigen Angaben; Sicht wie heute; Pfeiltasten und WCAG wie in den übrigen Rasterzeilen. */
+describe("08 Monatsplan: Personenzeilen unter den Gruppenzeilen (Referenz: Zeilen je Person)", () => {
+  let PZ, MP;
+  beforeAll(async () => {
+    PZ = await import("../src/ansichten/monatsplan-personen.jsx");
+    MP = await import("../src/ansichten/monatsplan.jsx");
+  });
+  const ym = HEUTE.slice(0, 7);
+  const tageVon = () => Array.from({ length: 30 }, (_, i) => `${ym}-${String(i + 1).padStart(2, "0")}`);
+  const zeilen = (m, sitz, e, extra = {}) => {
+    const tage = tageVon();
+    const personen = PZ.personenDerEinheit(m, sitz, e, tage, extra.suche || "");
+    const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
+    return { personen, html: renderToStaticMarkup(h("table", null, h("tbody", null, h(PZ.Personenzeilen, { m, e, personen, tage, map,
+      d0: HEUTE, oeffneTag() {}, ym, stunden: PZ.stundenSichtbar(sitz) })))) };
+  };
+
+  it("Leitung: je Person eine Zeile mit Name, Funktion · Rolle; Tageszellen sind Rasterzellen, Name beginnt mit dem Kürzel", () => {
+    const m = lindenhof(), sitz = sitzVon(m, "leitung"), e = m.einheiten.find((x) => !x.pool) || m.einheiten[0];
+    const { personen, html } = zeilen(m, sitz, e);
+    expect(personen.length).toBeGreaterThan(1);
+    expect(html.match(/<tr class="row mk-person"/g)).toHaveLength(personen.length);
+    const p = personen[0];
+    expect(html).toContain(`${p.vorname} ${p.nachname}`);
+    expect(html).toContain('<th scope="row"');
+    /* Pfeiltasten: jede Tageszelle ist eine Rasterzelle (data-zelle, role gridcell, ein Tabulatorziel je Raster). */
+    expect(html.match(/data-zelle="ja"/g)).toHaveLength(personen.length * 30);
+    expect(html).not.toMatch(/tabindex="0"/);
+    /* WCAG 2.5.3: Name beginnt mit dem sichtbaren Kürzel, sonst mit dem Namen der Person. */
+    for (const m2 of html.matchAll(/aria-label="([^"]*)"/g)) expect(m2[1]).toMatch(/^([A-Za-zÄÖÜäöü]{1,3} · )?[^·]+ am /);
+    /* Stunden: Leitung hat account.view.all — eine Zelle je Person mit der vorhandenen Monatssumme (oder „–“). */
+    expect(PZ.stundenSichtbar(sitz)).toBe(true);
+    expect(html.match(/ h<\/td>|>–<\/span><\/td>/g)).toHaveLength(personen.length);
+  });
+
+  it("Sicht: SV nur eigener Bereich, Beschäftigte keine Personenzeilen, Betriebsrat ohne Stundenspalte", () => {
+    const m = lindenhof();
+    const sv = sitzVon(m, "subplaner");
+    expect(sv.person.bereich).not.toBe("ALLE");
+    for (const e of m.einheiten) {
+      expect(PZ.personenSichtbar(sv, e.id), e.id).toBe(String(e.id) === String(sv.person.bereich));
+      expect(PZ.personenSichtbar(sitzVon(m, "mitarbeiter"), e.id)).toBe(false);
+      expect(PZ.personenDerEinheit(m, sitzVon(m, "mitarbeiter"), e, tageVon())).toEqual([]);
+    }
+    const br = sitzVon(m, "betriebsrat");
+    expect(PZ.personenSichtbar(br, m.einheiten[0].id)).toBe(true);
+    expect(PZ.stundenSichtbar(br)).toBe(false);
+    expect(PZ.stundenSichtbar(sv)).toBe(true);
+  });
+
+  it("Entwurf: was der Server als Entwurf verbirgt, zeigt keine Personenzeile als Dienst", () => {
+    const m = { ...lindenhof() };
+    m.sichtEntwuerfe = { heute: HEUTE };
+    m.freigaben = {};
+    const e = m.einheiten.find((x) => !x.pool) || m.einheiten[0];
+    const { html } = zeilen(m, sitzVon(m, "leitung"), e);
+    expect(html).toMatch(/am [^"]*: Entwurf, nicht sichtbar/);
+  });
+
+  it("Suche filtert Personen nach Name; die Gruppe bleibt als Kopf", () => {
+    const m = lindenhof(), sitz = sitzVon(m, "leitung"), e = m.einheiten.find((x) => !x.pool) || m.einheiten[0];
+    const alle = PZ.personenDerEinheit(m, sitz, e, tageVon());
+    const p = alle[1];
+    const treffer = PZ.personenDerEinheit(m, sitz, e, tageVon(), p.nachname);
+    expect(treffer.map((x) => x.id)).toContain(p.id);
+    expect(treffer.length).toBeLessThan(alle.length);
+  });
+
+  it("Monatsplan: Schalter „Personen zeigen“ (ab 1440 an), Gruppenzeile unverändert davor; Telefon unverändert (Wochenliste)", () => {
+    const q = lies("src/ansichten/monatsplan.jsx");
+    expect(q).toContain('window.matchMedia("(min-width: 1440px)").matches');
+    expect(q).toContain("Personen zeigen</span></label>");
+    expect(q).toContain("{schmal || woche ? <Wochenliste");
+    const a = q.indexOf("<Planzelle da={da}"), b = q.indexOf("<Personenzeilen ");
+    expect(a).toBeGreaterThan(0);
+    expect(b).toBeGreaterThan(a);
+    /* Pin-Paare: jede neue Stelle genau einmal im Quelltext, ihre Rücknahme ebenso genau einmal zurück. */
+    const paare = JSON.parse(lies("pruefungen/fixtures/monatsplan-w3-personen.json"));
+    expect(paare).toHaveLength(8);
+    let t = q;
+    for (const [neu, alt] of paare) { expect(t.split(neu).length, neu.slice(0, 60)).toBe(2); t = t.replace(neu, () => alt); }
+    expect(t.split("\n").length).toBe(q.split("\n").length - 10);
+    expect(t).not.toContain("Personenzeilen");
+    /* Unter 1440 (und ohne Fenster, etwa im Server-Rendern) aus: die Gruppenzeilen wie bisher. */
+    const m = lindenhof();
+    const html = renderToStaticMarkup(h(MP.Monatsplan, { sitz: sitzVon(m, "leitung"), ym, setYm() {}, oeffneTag() {},
+      akt: new Proxy({}, { get: () => () => undefined }), schmal: false }));
+    expect(html).toContain("Personen zeigen");
+    expect(html).not.toContain("mk-person");
+  });
+});
+
