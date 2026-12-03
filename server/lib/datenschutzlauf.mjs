@@ -230,8 +230,13 @@ async function lauf(store, { jetzt, spur, modus, vermerk }) {
         /* 1b. Abbilder veröffentlichter Planversionen (WP-23 Option C, P18-6): mit der Plandatenfrist ihres Betriebs (ganzer Monat
               aus der Frist); Abbilder eines Betriebs, den es im Raum nicht mehr gibt, ebenfalls. Unlesbare Schlüssel und Betriebe
               mit ungültiger Frist bleiben liegen (nie still löschen). Vorschau: nur zählen. */
-        await abbilderRaeumen(store, raum, g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : null,
-          heute, { loeschen, vermerk });
+        /* Eigener Fehlerweg (Review W10 I-1): ein Fehler hier steht im Vermerk und hält die übrigen Schritte des Raums nicht auf. */
+        try {
+          await abbilderRaeumen(store, raum, g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : null,
+            heute, { loeschen, vermerk });
+        } catch (e) {
+          vermerk.fehler.push({ raum, grund: `abbilder: ${String((e && e.message) || e).slice(0, 160)}` });
+        }
         /* 2. In-App-Sicherungen nach festem Plan */
         const { blobs } = await store.list({ prefix: `sicherung:${raum}:` });
         const eintraege = [];

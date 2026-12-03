@@ -1571,7 +1571,7 @@ let offenePruefung = null;
 export const fachpruefungOffen = (ergebnis) => (ergebnis && typeof ergebnis === "object" ? OFFENE_PRUEFUNG.get(ergebnis) || null : null);
 
 /** Der Schreibumfang der Schichtverantwortung für die Fachprüfung (Review B4): eigene Person oder eigener Bereich am Tag. */
-function schichtBereich(altM, sitzung) {
+export function schichtBereich(altM, sitzung) {
   const personen = new Map((Array.isArray(altM.personen) ? altM.personen : []).filter(Boolean).map((p) => [String(p.id), p]));
   const ich = sitzung.person === null || sitzung.person === undefined ? null : personen.get(String(sitzung.person));
   const eigene = ich ? eigeneEinheit(altM, ich) : null;

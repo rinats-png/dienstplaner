@@ -373,7 +373,12 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      dann wird nur gemeldet, was nach den Fristen fällig wäre. Eine ungültige
      Fristangabe löscht nie (fail-closed, wie im Lauf). */
   const heuteIso = heuteBerlin(heute);
-  const mitFristen = { ...stempelProtokoll, aufbewahrung: alt.aufbewahrung ?? stempelProtokoll.aufbewahrung };
+  /* Entwurfsmodell (WP-23 Option C, P18-6): Version, Entwürfe und Entwurfszellen aus dem jetzigen Stand — die Version läuft
+     nie zurück; ein geänderter veröffentlichter Inhalt wird eine neue Version „wiederherstellung“ (ohne Mitteilung).
+     VOR den Fristen (Review W10 M-1): sonst setzte die Übernahme aus dem jetzigen Stand die eben geräumten Felder wieder ein,
+     und der Bericht meldete sie trotzdem als gelöscht. */
+  const mitVersion = versionNachWiederherstellung(alt, stempelProtokoll, { am: heute.toISOString(), heute: heuteIso, sitzung });
+  const mitFristen = { ...mitVersion, aufbewahrung: alt.aufbewahrung ?? mitVersion.aufbewahrung };
   const ungueltig = aufbewahrungFehler(mitFristen.aufbewahrung);
   let ergebnis = mitFristen;
   let fristen;
@@ -389,9 +394,6 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
       text: plan.gesamt ? `Nach den Fristen fällig, aber nicht gelöscht (Datenschutzlauf „${datenschutz}"): ${berichtstext(plan)}`
         : berichtstext(plan) };
   }
-  /* Entwurfsmodell (WP-23 Option C, P18-6): Version, Entwürfe und Entwurfszellen aus dem jetzigen Stand — die Version läuft
-     nie zurück; ein geänderter veröffentlichter Inhalt wird eine neue Version „wiederherstellung“ (ohne Mitteilung). */
-  ergebnis = versionNachWiederherstellung(alt, ergebnis, { am: heute.toISOString(), heute: heuteIso, sitzung });
   const neu = { ...jetzt, mandanten: jetzt.mandanten.map((m, i) => (i === ort.index ? ergebnis : m)) };
   const rw = rollenwechselErlaubt(jetzt, neu, sitzung);
   if (!rw.ok) return { verweigert: rw.grund, status: 403 };

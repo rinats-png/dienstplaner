@@ -72,6 +72,7 @@ import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "..
 import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
 import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
 import { entwurfSchreibenAktion, direkteAenderungGesperrt } from "../lib/plan-entwurf.mjs";
+import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { verbessernAktion, VERBESSERN_WEGE } from "../lib/planer-verbessern-aktion.mjs";
 import { auftragAbrufen, auftragAbbrechen } from "../lib/planer-auftrag.mjs";
 import { schichtzuordnungProtokollZeilen, modellKuerzungFehlerBestand, wiederherstellungZuordnungen } from "../lib/schichtzuordnung.mjs";
@@ -1991,7 +1992,9 @@ async function behandeln(req, context, ctx) {
         }
 
         /* Entwurfsmodell (P18-7): Im aktivierten Betrieb gehen Änderungen an `abweichungen` in Monaten mit Version nur über
-           Entwurf und Veröffentlichung (Sofortweg: P18-8). Maßgeblich ist der gespeicherte Betrieb. Dunkel ohne die Konstante. */
+           Entwurf und Veröffentlichung (Sofortweg: P18-8). Maßgeblich ist der gespeicherte Betrieb. Dunkel ohne die Konstante.
+           Auch der Löschlauf der Leitung läuft durch die Sperre (Review W10 L-2): das fristgerechte Löschen lässt
+           direkteAenderungGesperrt selbst durch (Review W6b L-3), alles andere nicht. */
         if (ENTWURFSMODELL_AN === true) {
           for (const x of Array.isArray(zuSchreiben.mandanten) ? zuSchreiben.mandanten : []) {
             const gE = x && typeof x === "object" ? direkteAenderungGesperrt(altNachId.get(x.id) || null, x, ENTWURFSMODELL_AN) : null;
@@ -3324,6 +3327,29 @@ async function behandeln(req, context, ctx) {
       const eE = await entwurfSchreibenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kE, eE.ausgang, eE.spur, wer);
       return antwort(eE.daten, eE.status);
+    }
+
+    /* ------ Sofortänderung (WP-23 Option C, P18-8a, E-2 a) ------
+       Dunkel: Ohne ENTWURFSMODELL_AN === true gibt es den Pfad nicht. Neue Version `sofortaenderung` mit Mitteilung im selben
+       Schreiben (server/lib/plan-sofort.mjs); erst die Bremse, dann die Spur (nur Zahlen), danach die Zustellung aus dem
+       gespeicherten Stand wie beim Veröffentlichen. */
+    if (ENTWURFSMODELL_AN === true && pfad === "plan-sofort" && req.method === "POST") {
+      if (!frisch(s)) return neuAnmelden();   // I-6 (Koordinator): wirkt sofort und verschickt Mitteilungen
+      const kS = kennung(req, s);
+      const bS = await bremse("schreiben", kS);
+      if (!bS.frei) return zuVielAntwort(bS.wartet);
+      const eS = await sofortAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("schreiben", kS, eS.ausgang, eS.spur, wer);
+      if (Array.isArray(eS.zustellen) && eS.zustellen.length) {
+        try {
+          const danach = await bestandLesen(store, s.bestand);
+          const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
+          if (mD) await zustellen(store, { raum: s.bestand, bestand: danach.bestand, m: mD, ids: eS.zustellen });
+        } catch (e) {
+          await protokoll("fehler", kS, "zustellung", String(e && e.message || e).slice(0, 200)).catch(() => {});
+        }
+      }
+      return antwort(eS.daten, eS.status);
     }
 
     /* ------ Plan veröffentlichen (WP-23 Option C, P18-3 Prüfmodus, P18-4 Schreiben) ------

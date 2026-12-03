@@ -53,8 +53,8 @@ const nein = (code, mehr = {}) => ({ status: ENTWURF_SCHREIBEN_STATUS[code], dat
 const letzterTag = (ym) => { const [y, mo] = ym.split("-").map(Number); return `${ym}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, "0")}`; };
 const tagDes = (k) => String(k).split("|")[1] || "";
 
-/** Darf die Sitzung Entwürfe schreiben (ohne Betrieb)? Voll: plan.edit.all; Einheit: plan.edit.unit. */
-function umfangDer(sitzung) {
+/** Darf die Sitzung den Plan bearbeiten (ohne Betrieb)? Voll: plan.edit.all; Einheit: plan.edit.unit. Auch P18-8. */
+export function umfangDer(sitzung) {
   if (!istObjekt(sitzung) || sitzung.nurSicherung === true || sitzung.demo === true || sitzung.intelligence === true) return null;
   const r = sitzung.rolle;
   if (typeof r !== "string") return null;
@@ -63,7 +63,8 @@ function umfangDer(sitzung) {
   return null;
 }
 
-function aktivePerson(m, id, heute) {
+/** Aktive Person des Betriebs (I-1) oder null. Auch P18-8. */
+export function aktivePerson(m, id, heute) {
   if (typeof id !== "string") return null;
   const p = (Array.isArray(m.personen) ? m.personen : []).find((x) => istObjekt(x) && x.id === id);
   if (!p || p.anonym === true) return null;
@@ -116,11 +117,14 @@ export function verfalleneEntfernen(m, heute) {
 
 /**
  * Sperre im PUT (rein): Im aktivierten Betrieb ist jede Änderung an `abweichungen` in einem Monat mit Version
- * abzuweisen. Maßgeblich sind Marke und Versionen des GESPEICHERTEN Betriebs.
+ * abzuweisen — für HEUTE und künftige Tage (P18-8b, Koordinator 2026-12-03: heute läuft über den Sofortweg). Tage VOR heute
+ * (Korrekturen, Ist, Löschlauf der Leitung — deckt Review W6b L-3) bleiben frei, ohne Version und ohne Mitteilung.
+ * Maßgeblich sind Marke und Versionen des GESPEICHERTEN Betriebs.
  * @param {any} altM gespeicherter Betrieb @param {any} neuM zu schreibender Betrieb @param {any} an Schalter
+ * @param {string} [heute] JJJJ-MM-TT (Betriebstag)
  * @returns {{ code: string } | null}
  */
-export function direkteAenderungGesperrt(altM, neuM, an) {
+export function direkteAenderungGesperrt(altM, neuM, an, heute = betriebstag(new Date())) {
   if (an !== true || !istObjekt(altM) || !betriebMarkiert(altM)) return null;
   const v = istObjekt(altM.veroeffentlichung) ? altM.veroeffentlichung : {};
   const monate = new Set(Object.keys(v).filter((ym) => istObjekt(v[ym])));
@@ -129,6 +133,7 @@ export function direkteAenderungGesperrt(altM, neuM, an) {
   const n = istObjekt(neuM) && istObjekt(neuM.abweichungen) ? neuM.abweichungen : {};
   for (const k of new Set([...Object.keys(a), ...Object.keys(n)])) {
     if (JSON.stringify(a[k]) === JSON.stringify(n[k])) continue;
+    if (tagDes(k) < heute) continue;   // vor heute: Korrektur, Ist, Löschlauf (8b)
     if (monate.has(tagDes(k).slice(0, 7))) return { code: "entwurf-noetig" };
   }
   return null;
