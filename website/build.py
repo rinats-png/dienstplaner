@@ -2948,9 +2948,12 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
     var mehr = document.createElement("button");
     var spanne = document.createElement("span");
     spanne.textContent = min + " bis " + max;
+    /* Knopfname mit Feld (WCAG 2.4.6): sonst hört ein Screenreader dreimal nur „Erhöhen“. */
+    var labEl = el.dataset.lab ? document.getElementById(el.dataset.lab) : null;
+    var feld = labEl ? labEl.textContent.trim() : "";
     [weniger, mehr].forEach(function (t, n) {
-      t.type = "button"; t.textContent = n ? "+" : "\u2212";
-      t.setAttribute("aria-label", (n ? "Erhöhen" : "Verringern"));
+      t.type = "button"; t.textContent = n ? "+" :"\u2212";
+      t.setAttribute("aria-label", (feld ? feld + ": " : "") + (n ? "erhöhen" : "verringern"));
     });
     tasten.appendChild(weniger); tasten.appendChild(spanne); tasten.appendChild(mehr);
 
