@@ -1,4 +1,4 @@
-import { schichtmodellWirkungAn, schichtmodellWirkungAb } from "../lib/schalter.mjs";
+import { schichtmodellWirkungAn, schichtmodellWirkungAb, schichtmodellWirkungAbRoh, SCHICHTMODELL_WIRKUNG_FRUEHESTENS } from "../lib/schalter.mjs";
 import { smtpStatus } from "../lib/post-smtp.mjs";
 import { getStore } from "../lib/ablage.mjs";
 import { randomBytes } from "node:crypto";
@@ -402,7 +402,10 @@ export default async (req) => {
       warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber der Mailweg funktioniert nicht: nicht betriebsbereit.");
     /* P2-27 (Variante B): Planwirkung nur mit gültigem Stichtag — sonst wirkt der Schalter nicht (fail-closed). */
     if (schichtmodellWirkungAn() && schichtmodellWirkungAb() === null)
-      warnungen.push("CENTRIC_SCHICHTMODELL_WIRKUNG ist gesetzt, aber CENTRIC_SCHICHTMODELL_WIRKUNG_AB fehlt oder ist kein Kalendertag (JJJJ-MM-TT): die Planwirkung ist AUS.");
+      warnungen.push(schichtmodellWirkungAbRoh() === null
+        ? "CENTRIC_SCHICHTMODELL_WIRKUNG ist gesetzt, aber CENTRIC_SCHICHTMODELL_WIRKUNG_AB fehlt oder ist kein Kalendertag (JJJJ-MM-TT): die Planwirkung ist AUS."
+        /* E-9 (2026-12-03): nur der Erste eines Monats, frühestens SCHICHTMODELL_WIRKUNG_FRUEHESTENS. */
+        : `CENTRIC_SCHICHTMODELL_WIRKUNG_AB muss der Erste eines Monats sein, frühestens ${SCHICHTMODELL_WIRKUNG_FRUEHESTENS} (Betreiberentscheidung E-9): die Planwirkung ist AUS.`);
     /* SI-P4, Review-Auflage N4: Der Schalter kennt nur „1“. Ein anderer Wert schaltet die Pflicht NICHT ein. */
     if (rollenPflichtUnerwartet())
       warnungen.push("CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT hat einen unerwarteten Wert. Nur „1“ schaltet die Pflicht "

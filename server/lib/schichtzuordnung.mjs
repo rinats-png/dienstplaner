@@ -454,6 +454,69 @@ export function wirkungsVorpruefung(m, heute, { maxTage = 3700, ab = schichtmode
 }
 
 /* --------------------------------------------------------------------------
+   WIRKUNGSBEGINN (Betreiberentscheidung E-9, 2026-12-03)
+
+   Die Planwirkung gilt nur zukünftig, frühestens ab 2027-01-01, ab dem ersten geeigneten Monat: weder abgeschlossen
+   (Monatsabschluss) noch freigegeben (m.freigaben) noch veröffentlicht (P18, m.veroeffentlichung). Ein Stichtag gilt
+   für den ganzen Server (CENTRIC_SCHICHTMODELL_WIRKUNG_AB) — der Vorschlag für einen Bestand ist deshalb der späteste
+   Beginn aller Betriebe. Ab dem Stichtag darf KEIN Monat geschützt sein (auch nicht nach einer Lücke): sonst rechnete
+   ein schon freigegebener oder abgeschlossener Plan nach dem Einschalten anders. Monate, die erst nach dem Einschalten
+   freigegeben werden, sind schon nach dem Modell geplant und ändern sich nicht. Rein, für Server, Werkzeug und Prüfung.
+   -------------------------------------------------------------------------- */
+/** Untergrenze aus E-9 (gleich SCHICHTMODELL_WIRKUNG_FRUEHESTENS in server/lib/schalter.mjs; die Prüfung vergleicht). */
+export const WIRKUNG_FRUEHESTENS = "2027-01-01";
+const MONAT_FORM = /^\d{4}-(0[1-9]|1[0-2])$/;
+const folgemonat = (mon) => { const y = Number(mon.slice(0, 4)), m = Number(mon.slice(5, 7)); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; };
+
+/** Ist s als Stichtag zulässig: Kalendertag, Erster eines Monats, nicht vor 2027-01-01? */
+export function stichtagZulaessig(s) {
+  return gueltigesDatum(s) && /** @type {string} */ (s).endsWith("-01") && /** @type {string} */ (s) >= WIRKUNG_FRUEHESTENS;
+}
+
+/**
+ * Die geschützten Monate eines Betriebs mit Art (abgeschlossen, freigegeben, veroeffentlicht), aufsteigend.
+ * @returns {{ monat: string, arten: string[] }[]}
+ */
+export function geschuetzteMonate(m) {
+  /** @type {Map<string, string[]>} */ const aus = new Map();
+  const dazu = (mon, art) => { if (!MONAT_FORM.test(mon)) return; if (!aus.has(mon)) aus.set(mon, []); aus.get(mon).push(art); };
+  if (!istObjekt(m)) return [];
+  for (const mon of abgeschlosseneMonate(m)) dazu(mon, "abgeschlossen");
+  for (const mon of freigegebeneMonate(m)) dazu(mon, "freigegeben");
+  const v = istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {};
+  for (const mon of Object.keys(v)) if (istObjekt(v[mon])) dazu(mon, "veroeffentlicht");
+  return [...aus.keys()].sort().map((monat) => ({ monat, arten: /** @type {string[]} */ (aus.get(monat)) }));
+}
+
+/**
+ * Frühester zulässiger Stichtag für einen Betrieb: der Erste des spätesten der Monate
+ * Untergrenze (2027-01), Folgemonat von heute, Folgemonat des spätesten geschützten Monats.
+ * @param {any} m Betrieb
+ * @param {string} heute JJJJ-MM-TT (Europe/Berlin)
+ * @param {{ boden?: string }} [opt]
+ */
+export function wirkungsbeginn(m, heute, { boden = WIRKUNG_FRUEHESTENS } = {}) {
+  let mon = boden.slice(0, 7);
+  if (gueltigesDatum(heute) && folgemonat(heute.slice(0, 7)) > mon) mon = folgemonat(heute.slice(0, 7));
+  const g = geschuetzteMonate(m);
+  if (g.length && folgemonat(g[g.length - 1].monat) > mon) mon = folgemonat(g[g.length - 1].monat);
+  return `${mon}-01`;
+}
+
+/** Wirkungsbeginn für einen ganzen Bestand (Liste der Betriebe): der späteste Beginn aller Betriebe. */
+export function wirkungsbeginnBestand(mandanten, heute, opt = {}) {
+  let ab = wirkungsbeginn(null, heute, opt);
+  for (const m of Array.isArray(mandanten) ? mandanten : []) if (istObjekt(m)) { const x = wirkungsbeginn(m, heute, opt); if (x > ab) ab = x; }
+  return ab;
+}
+
+/** Die geschützten Monate ab dem Monat des Stichtags — Konflikte eines gewählten Stichtags (leer = passt). */
+export function wirkungsbeginnKonflikte(m, ab) {
+  const mon = String(ab).slice(0, 7);
+  return geschuetzteMonate(m).filter((x) => x.monat >= mon);
+}
+
+/* --------------------------------------------------------------------------
    WIEDERHERSTELLEN (P2-26, Betreiberentscheidung 2026-11-25: A — dulden, mit Bericht und Protokoll)
    -------------------------------------------------------------------------- */
 /**

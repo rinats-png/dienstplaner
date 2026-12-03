@@ -47,7 +47,7 @@ Stufen: entschieden → in Umsetzung → implementiert (acc45) → live → live
 | E-6 | in Umsetzung | W12 (neu) | |
 | E-7 | in Umsetzung (Sicherheitsprüfung, Grenzwertvorlage) | W6b | |
 | E-8 | in Umsetzung | Koordinator | Erneuerung läuft; Doku folgt nach Abschluss |
-| E-9 | in Umsetzung (Vorprüfung auf Datenkopie) | W1 | |
+| E-9 | gebaut lokal (w1/schichtmodell), Review W10; Vorprüfung synthetisch grün, auf Sicherungskopie offen | W1 | Stichtag nur Monatserster ≥ 2027-01-01 (sonst AUS); `werkzeug/schichtmodell-wirkungsbeginn.mjs` nennt den frühesten zulässigen Stichtag (abgeschlossen/freigegeben/veröffentlicht); P2-28 B gebaut |
 | E-10 | in Umsetzung | W4 | |
 | E-11 | in Umsetzung | W3 | |
 | E-12 | in Umsetzung | W3 | |

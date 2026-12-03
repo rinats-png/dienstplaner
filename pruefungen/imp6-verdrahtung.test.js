@@ -89,15 +89,16 @@ describe("W. Server-Einstieg: die Quelle der Planwirkung ist CENTRIC_SCHICHTMODE
       }
       process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true";
       /* P2-27 (Variante B): ohne gültigen Stichtag wirkt „true“ nicht (fail-closed). */
-      for (const ab of [undefined, "", "2027-02-30", "2027-1-5", "morgen", "2027-01-10T00:00"]) {
+      /* E-9 (2026-12-03): auch ein Tag mitten im Monat oder vor 2027-01-01 ist kein zulässiger Stichtag. */
+      for (const ab of [undefined, "", "2027-02-30", "2027-1-5", "morgen", "2027-01-10T00:00", "2027-01-10", "2026-12-01"]) {
         if (ab === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = ab;
         expect(FP.schichtmodellWirkungAktiv(), String(ab)).toBe(false);
       }
-      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = " 2027-01-10 ";
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = " 2027-02-01 ";
       expect(FP.schichtmodellWirkungAktiv()).toBe(true);
-      expect(FP.schichtmodellStichtag()).toBe("2027-01-10");
-      expect(FP.schichtmodellWirkungAm("2027-01-09")).toBe(false);
-      expect(FP.schichtmodellWirkungAm("2027-01-10")).toBe(true);
+      expect(FP.schichtmodellStichtag()).toBe("2027-02-01");
+      expect(FP.schichtmodellWirkungAm("2027-01-31")).toBe(false);
+      expect(FP.schichtmodellWirkungAm("2027-02-01")).toBe(true);
       delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG;
       expect(FP.schichtmodellWirkungAktiv()).toBe(false);                   // ohne Neustart wieder aus
     } finally {

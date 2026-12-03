@@ -174,8 +174,9 @@ export function teilzeitDienst(m, p, datum, plan) {
    Ist sie an, gilt für jede Person und jeden Tag das zugeordnete Modell
    (schichtmodell-kern.mjs, anzuwendendesModell):
      Betriebsmodell (auch implizit: keine Zuordnung) → Schichtfolge der Einheit wie bisher
-     eigenes Modell → Zyklustag ab „Gültig ab“ mit Versatz (Kalendertage), Teilzeit über
-                      die Zyklustage des Modells (teilzeitModell)
+     eigenes Modell → Zyklustag ab „Gültig ab“ mit Versatz (Kalendertage); Teilzeit nur als
+                      feste Wochentage — eine Quote gilt nicht zusätzlich, das Modell IST die
+                      Teilzeit (P2-28 Variante B, E-9; teilzeitModell)
      „keine“ (Lücke, Q5) → kein Dienst aus einem Modell, nie still das Betriebsmodell
      mehrdeutig → „uneindeutig“: kein Dienst, nie still ein Modell gewählt (Klärung)
      ungültig → kein Dienst (Klärung)
@@ -260,23 +261,38 @@ export function schichtmodellLageAm(m, p, d) {
     nummer: l.nummer, index: l.index, laenge: l.tage.length };
 }
 
-/** Teilzeit im eigenen Modell: dieselbe Regel wie teilzeitDienst, gezählt über die Zyklustage des Modells ab „Gültig ab“. */
-function teilzeitModell(m, p, datum, plan, l) {
+/**
+ * Teilzeit im eigenen Modell (ENTSCHEIDUNGSLISTE P2-28, Betreiberentscheidung E-9 2026-12-03: Variante B).
+ * Das eigene Modell IST die Teilzeitregelung: eine Quote (teilzeit.modus „quote“) dünnt es nicht zusätzlich aus.
+ * Feste Wochentage (modus „wochentage“) gelten weiter, wie in der Betriebsfolge. Das Betriebsmodell rechnet
+ * unverändert über teilzeitDienst (mit Quote). Vor dem Stichtag gilt ohnehin die Betriebsfolge (planDienst).
+ */
+function teilzeitModell(p, datum, plan) {
   const tz = p.teilzeit;
   if (!tz || !tz.aktiv || !plan) return plan;
   if (tz.modus === "wochentage") return (tz.wochentage || []).includes(dow(datum)) ? plan : null;
-  const soll = (m.einstellungen && m.einstellungen.sollWochenstunden) || 40;
-  const quote = Math.max(0.05, Math.min(1, (p.wochenstunden || soll) / soll));
-  if (quote >= 0.999) return plan;
-  const len = l.tage.length;
-  let gesamt = 0;
-  for (const t of l.tage) if (t && t !== "-") gesamt++;
-  if (!gesamt) return plan;
-  let vor = 0;
-  for (let i = 0; i < l.index; i++) { const t = l.tage[i]; if (t && t !== "-") vor++; }
-  const nr = Math.floor(l.nummer / len) * gesamt + vor;
-  const versatz = (idStreu(p.id) % 997) / 997;
-  return Math.floor((nr + 1 + versatz) * quote) > Math.floor((nr + versatz) * quote) ? plan : null;
+  return plan;
+}
+
+/**
+ * Teilzeitprofil nach dem eigenen Modell (Review #431 Befund 4): wirkt die Planwirkung an diesem Tag und gilt dort
+ * ein eigenes Modell, die Dienste je Modellzyklus — sonst null (dann rechnet der Aufrufer wie bisher über m.zyklus).
+ * gesamt = Diensttage des Modells; dienste = alle (Quote, Variante B) bzw. die an den Wochentagen über einen Zyklus ab d.
+ * @returns {null | { modell: string, gesamt: number, dienste: number }}
+ */
+export function teilzeitImModell(m, p, d) {
+  if (!schichtmodellWirkungAm(d)) return null;
+  const l = schichtmodellLageAm(m, p, d);
+  if (l.art !== "dienst" || l.quelle !== "zuordnung") return null;
+  const tage = modellVerzeichnisGemerkt(m).get(l.modellId).tage;
+  const dienst = (t) => !!t && t !== "-";
+  const gesamt = tage.filter(dienst).length;
+  const tz = p.teilzeit;
+  if (!tz || !tz.aktiv || tz.modus !== "wochentage") return { modell: l.modellId, gesamt, dienste: gesamt };
+  let dienste = 0, t = d;
+  for (let i = 0; i < tage.length; i++, t = addDays(t, 1))
+    if (dienst(tage[(l.index + i) % tage.length]) && (tz.wochentage || []).includes(dow(t))) dienste++;
+  return { modell: l.modellId, gesamt, dienste };
 }
 
 /**
@@ -298,7 +314,7 @@ export function planDienst(m, p, d, eid = einheitAm(p, d)) {
   const l = schichtmodellLageAm(m, p, d);
   if (l.art !== "dienst" || !l.dienstId) return null;
   if (l.quelle === "betrieb") return teilzeitDienst(m, p, d, l.dienstId);
-  return teilzeitModell(m, p, d, l.dienstId, { nummer: l.nummer, index: l.index, tage: modellVerzeichnisGemerkt(m).get(l.modellId).tage });
+  return teilzeitModell(p, d, l.dienstId);
 }
 
 /**
