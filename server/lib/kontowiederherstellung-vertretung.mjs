@@ -164,7 +164,10 @@ export async function benennungBestaetigen(store, { token, ms = Date.now() }) {
  * Betriebs. Eine Benennung eines anderen Betriebs bleibt unberührt (Antwort: 0, ohne Auskunft über Existenz).
  * @param {any} store
  * @param {{raum: string, mandantId: string, betrieb: number, id?: string|null, von: string, ms?: number}} a
- * @returns {Promise<{ok: true, widersprochen: number, kennungen: string[]}>}
+ * `kennungen`: die Codes der eben widersprochenen Benennungen; `gesperrtSoll` (L2): die Codes ALLER widersprochenen
+ * Benennungen dieser Auswahl, auch früher widersprochener — der Weg sperrt sie (idempotent, holt ein früher
+ * gescheitertes Sperren nach).
+ * @returns {Promise<{ok: true, widersprochen: number, kennungen: string[], gesperrtSoll: string[]}>}
  */
 export async function benennungWidersprechen(store, { raum, mandantId, betrieb, id = null, von, ms = Date.now() }) {
   return unterSperre(betriebKennung(raum, mandantId, betrieb), async () => {
@@ -173,7 +176,9 @@ export async function benennungWidersprechen(store, { raum, mandantId, betrieb, 
     for (const b of ziel)
       await store.setJSON(SCHLUESSEL(b.id), { ...b, bestaetigung: null,
         widerspruch: { von: String(von), ms, am: new Date(ms).toISOString() } });
-    return { ok: true, widersprochen: ziel.length, kennungen: ziel.map((b) => b.kennung) };
+    const auswahl = alle.filter((b) => id === null || id === undefined || b.id === id);
+    return { ok: true, widersprochen: ziel.length, kennungen: ziel.map((b) => b.kennung),
+      gesperrtSoll: auswahl.map((b) => b.kennung) };
   });
 }
 

@@ -7,7 +7,8 @@ import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { einladungRechtePruefen, frischeBestaetigung, _neuerCode } from "../lib/einladungen.mjs";
-import { kontoLesenStreng, kontoSchreiben } from "../lib/konten.mjs";
+import { kontoLesenStreng, kontoSchreiben, kontoAendern } from "../lib/konten.mjs";
+import { gesperrtesKonto } from "../lib/widerrufbuch.mjs";
 import { ablageSchluessel } from "../lib/codes.mjs";
 import { sendeMail } from "../lib/post.mjs";
 import { imHintergrund } from "../lib/passwortzuruecksetzen.mjs";
@@ -164,7 +165,22 @@ export default async (req) => {
       const id = typeof rumpf.id === "string" && rumpf.id ? rumpf.id : null;
       const e = await benennungWidersprechen(ablage, { raum: s.bestand, mandantId: m.id, betrieb: bestand.mandanten.indexOf(m),
         id, von: String(s.person ?? k) });
-      await protokoll("vertretung", k, "warnung", `widersprochen · ${e.widersprochen}${id ? ` · ${id}` : " · alle"}`, wer);
+      /* L2 (Review E7-W): Der Zugangscode der widersprochenen Vertretung wird gesperrt (wie jede andere Sperre:
+         `gesperrt` am Konto, frisch unter der Kontosperre) — er richtet keinen Faktor mehr ein und gibt nicht frei.
+         Nur Codes der Rolle `freigabe` zu genau dieser Benennung. Scheitert das Sperren, bleibt der Widerspruch
+         (die Benennung zählt nie mehr); die Antwort sagt es (503), ein erneuter Widerspruch holt es nach (gesperrtSoll
+         enthält auch früher widersprochene Benennungen). */
+      let offen = 0;
+      for (const kennungV of e.gesperrtSoll) {
+        try {
+          await kontoAendern(ablage, kennungV, (alt) => (alt && alt.rolle === VERTRETUNG_ROLLE && !alt.gesperrt
+            ? gesperrtesKonto(alt, "vertretung-widerspruch") : undefined));
+        } catch { offen += 1; }
+      }
+      await protokoll("vertretung", k, offen ? "fehler" : "warnung",
+        `widersprochen · ${e.widersprochen}${id ? ` · ${id}` : " · alle"}${offen ? ` · ${offen} Zugang nicht gesperrt` : ""}`, wer);
+      if (offen) return antwort({ fehler: "Widersprochen, aber der Zugang der Vertretung ließ sich gerade nicht sperren. "
+        + "Bitte erneut widersprechen.", widersprochen: e.widersprochen }, 503);
       return antwort({ ok: true, widersprochen: e.widersprochen });
     }
     return antwort({ fehler: "Unbekannter Weg." }, 404);

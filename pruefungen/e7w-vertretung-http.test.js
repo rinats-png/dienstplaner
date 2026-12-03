@@ -48,6 +48,7 @@ const NEIN = { status: 403, verlust: "nein" };
 const BESTAETIGUNG_UNGUELTIG = { status: 403, fehler: "Diese Bestätigung ist ungültig, abgelaufen oder wurde schon verwendet." };
 const NUR_LEITUNG = { status: 403, fehler: "Eine Vertretung benennt oder widerspricht nur die Organisationsleitung." };
 const UNBEKANNT = { status: 403, fehler: "Dieser Zugang ist nicht nutzbar." };
+const ZURUECKGEZOGEN = { status: 403, fehler: "Dieser Zugang wurde zurückgezogen." };
 
 const PN = (p) => `PN-${p}`;
 const person = (id, rolle) => ({ id, vorname: "V", nachname: `N${id}`, rolle, bereich: "ALLE", status: "aktiv",
@@ -208,6 +209,20 @@ describe("E7-W über HTTP (Schalter an)", () => {
     expect(await bestaetigen(b)).toMatchObject(BESTAETIGUNG_UNGUELTIG);
   });
 
+  it("L2: Widerspruch sperrt den Code der Vertretung — kein Faktor mehr einrichten, nicht freigeben", async () => {
+    const z = await betrieb({ weitere: 1 });
+    const v1 = await vertretungBereit(z.L[0]);
+    const v2 = (await benennen(z.L[0])).v;
+    const t = await sitzung(z.T);
+    expect(await weg("/api/vertretung/widersprechen", {}, t)).toMatchObject({ status: 200, widersprochen: 2 });
+    weiter();
+    expect(await anmelden({ zugangscode: v2.code, zweifaktorAktion: "beginnen" })).toMatchObject(ZURUECKGEZOGEN);
+    expect(await anmelden({ zugangscode: v1.code, zweifaktorAktion: "beginnen" })).toMatchObject(ZURUECKGEZOGEN);
+    expect(await freigeben(v1, "F-AAAAAAAAAAAAAAAA", "t")).toMatchObject(ZURUECKGEZOGEN);
+    for (const v of [v1, v2])
+      expect(await K.kontoLesen(laden(), CODES.ablageSchluessel(v.code))).toMatchObject({ gesperrt: true });
+  });
+
   it("der Code der Vertretung: Faktor einrichten ja, Sitzung nie, kein eigener Fall", async () => {
     const z = await betrieb({ weitere: 1 });
     const { v } = await benennen(z.L[0]);
@@ -238,8 +253,8 @@ describe("E7-W über HTTP (Schalter an)", () => {
     expect(POST.some((p) => p.to[0] === z.adresse && p.text.includes(m.fall))).toBe(true);
     expect(await freigeben(z.L[0], m.fall, "t", { verfahren: "schriftlich" })).toMatchObject({ status: 403, verlust: "verfahren" });
     expect(await freigeben(z.L[0], m.fall, "t")).toMatchObject({ status: 200, stand: "teilfreigegeben" });
-    /* widersprochene Vertretung: zählt nie */
-    expect(await freigeben(v2, m.fall, "t")).toMatchObject(NEIN);
+    /* widersprochene Vertretung: zählt nie — ihr Code ist gesperrt (L2) */
+    expect(await freigeben(v2, m.fall, "t")).toMatchObject(ZURUECKGEZOGEN);
     uhr(eroeffnet + 7 * H);
     expect(await freigeben(v1, m.fall, "t")).toMatchObject({ status: 403, verlust: "wartefrist" });
     uhr(eroeffnet + 24 * H + 60 * 1000);
