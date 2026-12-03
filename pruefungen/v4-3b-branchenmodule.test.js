@@ -106,6 +106,13 @@ const WP191_RUECK = {
     ["Aktenzeichen (optional — keine Namen; Ziffern, wahlweise mit 2 bis 5 Großbuchstaben davor, z. B. DS-2026-014)",
       "Aktenzeichen (optional — keine Namen; 2 bis 5 Großbuchstaben, dann Ziffern, z. B. DS-2026-014)"],
   ],
+  /* Bewusste Abweichung W5 (2026-12-03, Commit 675fef98): Der Kopfkommentar von wachbuch.jsx sagte, Eintragen sei nicht freigeschaltet;
+     seit WB-1 läuft es über POST /api/wachbuch (Formular in wachbuch-eintrag.js). Nur Kommentar, drei Zeilen, Zeilenzahl unverändert;
+     Fachlogik, Rollen, Namen und Attribute unverändert; Basis-Fixture unverändert. */
+  [M("wachbuch")]: [
+    ["   die Ausgabe (wachbuchAusgabe). Eintragen läuft über den eigenen Schreibweg\n   (WB-1, POST /api/wachbuch, Rechte in RECHTEMATRIX.md); das Formular steht in\n   wachbuch-eintrag.js, nicht hier. Keine feste Breite (360 px).",
+      "   die Ausgabe (wachbuchAusgabe). Eintragen ist noch nicht freigeschaltet:\n   der Schreibweg und die Zeile in RECHTEMATRIX.md sind offen, deshalb steht\n   hier kein Formular. Keine feste Breite (360 px)."],
+  ],
 };
 /** Setzt die WP-19.1-Stellen zurück; jede muss genau einmal vorkommen (sonst bleibt der Text, die Prüfsumme fällt auf). */
 function ohneWp191(datei, text) {
