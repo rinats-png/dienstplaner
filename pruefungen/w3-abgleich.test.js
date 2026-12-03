@@ -253,6 +253,31 @@ describe("E-11 (Betreiber 2026-12-03): Übergabe abgeschlossen — kein Rückgä
   });
 });
 
+describe("Design-Abgleich nach Kennzahl, 43 Telefon Heute (Referenz 390, hell und dunkel)", () => {
+  const m = { einheiten: [{ id: "e2", name: "Wohnbereich 2" }], dienstarten: [] };
+  const p = { id: "a1", bereich: "e2", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e2" }] };
+  const S = { id: "S", name: "Spät", start: "14:00", ende: "22:00", pause: 30 };
+  it("Zeile unter der Uhrzeit: Bereich und die Zeit bis Dienstbeginn (sonst die Dauer)", async () => {
+    const { heldOrt } = await import("../src/komponenten/telefon-heute.jsx");
+    expect(heldOrt(m, p, "2026-12-03", S, new Date(2026, 11, 3, 11, 20))).toBe("Wohnbereich 2 · in 2 Std. 40 Min.");
+    expect(heldOrt(m, p, "2026-12-03", S, new Date(2026, 11, 3, 12, 0))).toBe("Wohnbereich 2 · in 2 Std.");
+    expect(heldOrt(m, p, "2026-12-03", S, new Date(2026, 11, 3, 13, 35))).toBe("Wohnbereich 2 · in 25 Min.");
+    expect(heldOrt(m, p, "2026-12-03", S, new Date(2026, 11, 3, 15, 0))).toBe("Wohnbereich 2 · 7,5 h");
+    expect(heldOrt({ einheiten: [] }, p, "2026-12-03", { ...S, ort: "Haus A" }, new Date(2026, 11, 3, 15, 0))).toBe("Haus A · 7,5 h");
+    expect(lies("src/ansichten/mobil.jsx")).toContain('<div className="th-ort">{heldOrt(m, p, d0, da)}</div>');
+  });
+  it("Wochenleiste: Punkt an jedem Tag (Dienstfarbe oder grau), Tauschkachel mit Symbolfeld, Einstempeln direkt auf der dunklen Karte", async () => {
+    const q = lies("src/komponenten/telefon-heute.jsx");
+    expect(q).toContain('style={da ? { background: da.farbe } : undefined}');
+    expect(q).not.toContain('visibility: "hidden"');
+    expect(q).toMatch(/<span className="th-chip" aria-hidden="true"><Icon n="tausch" size=\{18\} \/><\/span>/);
+    const { startStil } = await import("../src/app/start-stil.js");
+    const css = startStil();
+    expect(css).toContain(".th-stempel:has(> .btn-primary:only-child){padding:0; background:none;}");
+    expect(css).toMatch(/\.th-chip\{[^}]*background:var\(--st-akzent-h\); color:var\(--st-akzent\);/);
+  });
+});
+
 describe("E-5 (Betreiber 2026-12-03): Zeitachse wie die Referenz — Woche waagerecht, Tag senkrecht, kein Umschalter der Ausrichtung", () => {
   it("Tag senkrecht: der Nachtdienst vom Vortag steht oben (0 Uhr bis Ende), wie die Fußnote verspricht", async () => {
     const { tagMitVortag } = await import("../src/komponenten/uebersichten-daten.js");

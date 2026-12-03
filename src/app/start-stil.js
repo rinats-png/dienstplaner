@@ -184,6 +184,7 @@ export const startStil = () => `
 /* Stempelfläche: eigene Kachelfläche in der Heldenkachel — die Bausteine darin (MStempel, Pausenfeld, Puffer) setzen
    ihre Schriftfarben für die Kachel, nicht für die dunkle Fläche. */
 .th-stempel{margin-top:16px; padding:12px; border-radius:var(--v4-r-gross); background:var(--st-kachel); color:var(--st-text);}
+.th-stempel:has(> .btn-primary:only-child){padding:0; background:none;}
 .th-woche{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:6px; margin:0 0 12px;}
 .th-tag{display:flex; flex-direction:column; align-items:center; gap:2px; padding:8px 0 9px; border:0; border-radius:var(--v4-r-gross);
   background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten); font-family:inherit; cursor:pointer; min-width:0;}
@@ -195,6 +196,7 @@ export const startStil = () => `
   background:var(--st-kachel); color:var(--st-text); box-shadow:var(--schatten); font-family:inherit; font-size:14px; text-align:left;
   min-width:0;}
 button.th-k{cursor:pointer;}
+.th-chip{display:flex; align-items:center; justify-content:center; width:40px; height:40px; border-radius:var(--v4-r-mittel); background:var(--st-akzent-h); color:var(--st-akzent);}
 .th-k.mitte{align-items:center; text-align:center;}
 .th-k b{font-size:16px; font-weight:600; line-height:1.25;} .th-k small{color:var(--st-dim); font-size:13px;}
 .th-ring{position:relative; width:96px; height:96px;}
