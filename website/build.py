@@ -460,7 +460,7 @@ def kopf_markup(nav):
     </div>
   </div>
 </header>
-<div class="hinweis-band" role="note"><div class="wrap">{HINWEIS_VORABFASSUNG}</div></div>"""
+<aside class="hinweis-band" aria-label="Hinweis zur Vorabfassung"><div class="wrap">{HINWEIS_VORABFASSUNG}</div></aside>"""
 
 
 def fuss_markup(cols):
@@ -2552,10 +2552,19 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
   var burger = document.getElementById("burger");
   var nav = document.getElementById("nav");
   if (burger && nav) {
-    burger.addEventListener("click", function () {
-      var offen = nav.classList.toggle("offen");
+    var menue = function (offen) {
+      nav.classList.toggle("offen", offen);
       burger.setAttribute("aria-expanded", String(offen));
       burger.setAttribute("aria-label", offen ? "Navigation schließen" : "Navigation öffnen");
+    };
+    burger.addEventListener("click", function () {
+      menue(!nav.classList.contains("offen"));
+    });
+    /* Escape schließt das offene Menü; der Fokus kehrt zum Knopf zurück. */
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape" || !nav.classList.contains("offen")) return;
+      menue(false);
+      burger.focus();
     });
   }
 
