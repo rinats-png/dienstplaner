@@ -95,6 +95,9 @@ export function layoutMessen() {
     const cs = getComputedStyle(e);
     if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
     const r = e.getBoundingClientRect();
+    /* Nur für Bildschirmleser (.nurLeser, src/App.jsx): 1×1 px und weggeschnitten. Absichtlich unsichtbar, kein Layoutfehler;
+       seit 4f142b3a liegt so ein Vorsatz („Mein “) in den Telefonreitern (.m-tabs *). */
+    if (r.width <= 1 && r.height <= 1 && (String(cs.clip).startsWith("rect(0") || String(cs.clipPath).startsWith("inset(50%"))) return false;
     return r.width > 0 && r.height > 0;
   };
   /* Ein Vorfahr, der waagerecht blättert, ist die beabsichtigte Lösung für breite Inhalte (Plantabelle). */
