@@ -197,8 +197,9 @@ const SITZUNG_ABSAGE = { ok: false, angemeldet: false, hinweis: HINWEIS_SITZUNG 
 const ZWEIFAKTOR_PFLICHT_ABSAGE = { ok: false, fehler: "zweifaktor-pflicht",
   hinweis: "Für diesen Arbeitsbereich ist ein zweiter Faktor Pflicht. Bitte mit Passwort und dem Code aus "
     + "der App anmelden (zweiten Faktor am Konto mit dem Ersteinrichtungscode einrichten) oder mit dem Zugangscode "
-    + "und dem Code aus der App. Den Ersteinrichtungscode stellt die Organisationsleitung aus (für die Leitung selbst "
-    + "der Betreiber).",
+    + "und dem Code aus der App. Den Ersteinrichtungscode für dieses Konto gibt es in der Anwendung bei der "
+    + "Verwaltung des Betriebs (für den ersten Zugang eines Betriebs beim Betreiber).",
+  /* W12/W3 (betriebsauswahl M1): der Text nennt keine Rollenbezeichnung — auch nicht als Beispiel. */
   /* E-16: maschinenlesbar, damit die Oberfläche den Einrichtungsweg anbietet. Kein Hinweis auf Rolle oder Konto. */
   zweifaktor: "einrichten" };
 

@@ -470,7 +470,7 @@ describe("M-8: Dienstbuch append-only auf dem Vollweg", () => {
     const { createElement: h } = await import("react");
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { Dienstbuch } = await import("../src/ansichten/dienstbuch.jsx");
-    const { uebergabenGeaendert } = await import("../src/app/aktionen/stammdaten.js");
+    const { uebergabenGeaendert } = await import("../src/app/verlauf-grenze.js");
     const m = { ...roh(), dienstbuch: [{ id: "db-ber", datum: H, art: "berichtigung", bezug: "db-A", text: "Richtig: Flur 2", zeit: "10:00", durch: "Planung" },
       { ...db("db-A", "eA"), datum: H }] };
     const p = m.personen.find((x) => x.id === "pl");
