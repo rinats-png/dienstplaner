@@ -64,8 +64,10 @@ export function pruefen(roh) {
   if (name.fehler) felder.name = "Bitte geben Sie Ihren Namen an (2 bis 100 Zeichen).";
   else daten.name = name.wert;
 
-  const betrieb = zeile(r.betrieb, GRENZEN.betrieb, { pflicht: vorf, min: 2 });
-  if (betrieb.fehler) felder.betrieb = vorf ? "Für eine Vorführung brauchen wir den Namen Ihres Betriebs." : "Der Betriebsname ist zu lang.";
+  /* Betreiberentscheidung 03.12. §9: Pflicht sind Name, E-Mail und Anliegen (Art und Beschreibung); alles Weitere ist
+     freiwillig, auch der Betrieb bei einer Vorführung. */
+  const betrieb = zeile(r.betrieb, GRENZEN.betrieb);
+  if (betrieb.fehler) felder.betrieb = "Der Betriebsname ist zu lang (höchstens 120 Zeichen).";
   else daten.betrieb = betrieb.wert;
 
   const mail = zeile(r.mail, GRENZEN.mail, { pflicht: true });
@@ -97,7 +99,7 @@ export function pruefen(roh) {
   else {
     const t = String(n || "").replace(/\r\n?/g, "\n").trim();
     if (STEUER_AUSSER_ZEILE.test(t) || t.length > GRENZEN.nachricht) felder.nachricht = `Die Nachricht ist zu lang (höchstens ${GRENZEN.nachricht} Zeichen).`;
-    else if (!vorf && t.length < NACHRICHT_MIN) felder.nachricht = "Bitte beschreiben Sie Ihr Anliegen in mindestens einem kurzen Satz.";
+    else if (t.length < NACHRICHT_MIN) felder.nachricht = "Bitte beschreiben Sie Ihr Anliegen in mindestens einem kurzen Satz.";
     else daten.nachricht = t;
   }
 
@@ -109,7 +111,7 @@ export function pruefen(roh) {
 /** Betreff und Text der Mail an das Postfach. Nur aus geprüften Daten (pruefen), daher ohne Steuerzeichen. */
 export function nachrichtBauen(d) {
   const vorf = d.anliegen === "vorfuehrung";
-  const betreff = vorf ? `Website: Produktvorführung für ${d.betrieb}` : `Website: Kontaktanfrage von ${d.name}`;
+  const betreff = vorf ? `Website: Produktvorführung für ${d.betrieb || d.name}` : `Website: Kontaktanfrage von ${d.name}`;
   const zeilen = [
     `Anliegen: ${ANLIEGEN[d.anliegen]}`,
     `Name: ${d.name}`,

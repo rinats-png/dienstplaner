@@ -1550,8 +1550,8 @@ seiten["kontakt.html"] = dict(
       selbst senden.</p>
     <div class="feld"><label for="k-name">Name *</label>
       <input id="k-name" name="name" type="text" required autocomplete="name"></div>
-    <div class="feld"><label for="k-betrieb">Betrieb *</label>
-      <input id="k-betrieb" name="betrieb" type="text" required autocomplete="organization"></div>
+    <div class="feld"><label for="k-betrieb">Betrieb</label>
+      <input id="k-betrieb" name="betrieb" type="text" autocomplete="organization"></div>
     <div class="feld"><label for="k-mail">E-Mail *</label>
       <input id="k-mail" name="mail" type="email" required autocomplete="email"></div>
     <div class="feld"><label for="k-tel">Telefon</label>
@@ -3275,7 +3275,7 @@ KONTAKT_FORM_SERVER = f'''  <form class="k-form" id="kform" novalidate data-kont
     <div class="feld"><label for="k-name">Name *</label>
       <input id="k-name" name="name" type="text" required maxlength="100" autocomplete="name"
         aria-describedby="k-name-fehler">{_fehlerzeile("k-name")}</div>
-    <div class="feld"><label for="k-betrieb">Betrieb <span data-nur="vorfuehrung">*</span></label>
+    <div class="feld"><label for="k-betrieb">Betrieb</label>
       <input id="k-betrieb" name="betrieb" type="text" maxlength="120" autocomplete="organization"
         aria-describedby="k-betrieb-fehler">{_fehlerzeile("k-betrieb")}</div>
     <div class="feld"><label for="k-mail">E-Mail *</label>
@@ -3296,8 +3296,8 @@ KONTAKT_FORM_SERVER = f'''  <form class="k-form" id="kform" novalidate data-kont
       <input id="k-termin" name="termin" type="text" maxlength="200"
         placeholder="Zum Beispiel: dienstags vormittags, ab der zweiten Januarwoche"
         aria-describedby="k-termin-fehler">{_fehlerzeile("k-termin")}</div>
-    <div class="feld feld-voll"><label for="k-text">Ihre Nachricht <span data-nur="kontakt">*</span></label>
-      <textarea id="k-text" name="nachricht" rows="5" maxlength="4000" aria-describedby="k-text-fehler"
+    <div class="feld feld-voll"><label for="k-text">Ihr Anliegen *</label>
+      <textarea id="k-text" name="nachricht" rows="5" maxlength="4000" required aria-describedby="k-text-fehler"
         placeholder="Zum Beispiel: 24-Tage-Zyklus, sechs Gruppen, Versatz vier Tage, drei Objekte."></textarea>{_fehlerzeile("k-text")}</div>
     <div class="k-honig" aria-hidden="true"><label for="k-website">Dieses Feld bitte leer lassen</label>
       <input id="k-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
@@ -3368,7 +3368,7 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
     var TEXTE = {
       anliegen: "Bitte wählen Sie, worum es geht.",
       name: "Bitte geben Sie Ihren Namen an (2 bis 100 Zeichen).",
-      betrieb: "Für eine Vorführung brauchen wir den Namen Ihres Betriebs.",
+      betrieb: "Der Betriebsname ist zu lang (höchstens 120 Zeichen).",
       mail: "Bitte geben Sie eine gültige E-Mail-Adresse an.",
       tel: "Bitte nur Ziffern, Leerzeichen und + ( ) / - . verwenden.",
       standorte: "Bitte eine Zahl von 1 bis 9999 angeben.",
@@ -3391,8 +3391,6 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
       var a = art();
       var teile = kform.querySelectorAll("[data-nur]");
       for (var i = 0; i < teile.length; i++) teile[i].hidden = teile[i].getAttribute("data-nur") !== a;
-      document.getElementById("k-betrieb").required = a === "vorfuehrung";
-      document.getElementById("k-text").required = a === "kontakt";
     }
     if (location.hash === "#demo") document.getElementById("k-art-vorfuehrung").checked = true;
     artZeigen();
@@ -3423,11 +3421,11 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
       var e = {};
       if (w.anliegen !== "kontakt" && w.anliegen !== "vorfuehrung") e.anliegen = TEXTE.anliegen;
       if (w.name.length < 2 || w.name.length > 100) e.name = TEXTE.name;
-      if (w.anliegen === "vorfuehrung" && w.betrieb.length < 2) e.betrieb = TEXTE.betrieb;
+      if (w.betrieb.length > 120) e.betrieb = TEXTE.betrieb;
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(w.mail) || /\.$/.test(w.mail)) e.mail = TEXTE.mail;
       if (w.tel && !/^[+0-9 ()\/.\-]{5,40}$/.test(w.tel)) e.tel = TEXTE.tel;
       if (w.standorte && !(/^\d{1,4}$/.test(w.standorte) && +w.standorte >= 1)) e.standorte = TEXTE.standorte;
-      if (w.anliegen === "kontakt" && w.nachricht.length < 10) e.nachricht = TEXTE.nachricht;
+      if (w.nachricht.length < 10) e.nachricht = TEXTE.nachricht;
       if (!w.einwilligung) e.einwilligung = TEXTE.einwilligung;
       return e;
     }
