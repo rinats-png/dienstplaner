@@ -69,6 +69,7 @@ import { protokoll } from "./schutz.mjs";
 import { raumLoeschen } from "./raumloeschung.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
 import { sitzungenAufraeumen } from "./sitzungsaufraeumen.mjs";
+import { tokenAufraeumen } from "./token.mjs";
 
 export const TESTTAGE = 30;
 export const AUFBEWAHRUNG_TAGE = 90;
@@ -182,7 +183,7 @@ async function kontenLesen(store, fehler) {
 export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Date(), aufbewahrungTage = AUFBEWAHRUNG_TAGE } = {}) {
   const t = jetzt instanceof Date ? jetzt.getTime() : Number(jetzt);
   /** @type {{zeit: string, geprueft: number, geloescht: string[], fehler: any[],
-   *   uebersprungen: boolean, sitzungen?: any}} */
+   *   uebersprungen: boolean, sitzungen?: any, token?: number}} */
   const vermerk = { zeit: new Date(t).toISOString(), geprueft: 0, geloescht: [], fehler: [],
     uebersprungen: false };
 
@@ -260,6 +261,15 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
       if (n > 0) await protokoll("loeschlauf", "system", "erfolg", `Sitzungen und Zähler: ${n} Dateien entfernt`);
     } catch (e) {
       vermerk.fehler.push({ raum: null, grund: `Sitzungen: ${String(e && e.message || e).slice(0, 120)}` });
+    }
+    /* W6d R3: abgelaufene Token (Bestätigung, Einladung, Rücksetzen, Einrichten) samt Code- und Sperrvermerken —
+       nur, was laut `bis` abgelaufen ist; ein abgelaufener Eintrag lässt ohnehin niemanden herein. Ohne diesen
+       Aufruf wuchs die Ablage mit jeder Registrierung. */
+    try {
+      vermerk.token = await tokenAufraeumen(store, { jetzt: () => t });
+      if (vermerk.token > 0) await protokoll("loeschlauf", "system", "erfolg", `Token: ${vermerk.token} abgelaufene entfernt`);
+    } catch (e) {
+      vermerk.fehler.push({ raum: null, grund: `Token: ${String(e && e.message || e).slice(0, 120)}` });
     }
     await vermerkSchreiben(store, vermerk);
     await store.delete(SPERRE).catch(() => {});
