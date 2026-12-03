@@ -3304,6 +3304,17 @@ async function behandeln(req, context, ctx) {
       if (!bV.frei) return zuVielAntwort(bV.wartet);
       const eV = await veroeffentlichenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kV, eV.ausgang, eV.spur, wer);
+      /* P18-5: die Mitteilungen der Veröffentlichung nach dem Schreiben zustellen, aus dem gespeicherten Stand (wie beim
+         PUT). Ein Versandfehler ändert nichts an der Veröffentlichung und nichts an der Antwort. */
+      if (Array.isArray(eV.zustellen) && eV.zustellen.length) {
+        try {
+          const danach = await bestandLesen(store, s.bestand);
+          const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
+          if (mD) await zustellen(store, { raum: s.bestand, bestand: danach.bestand, m: mD, ids: eV.zustellen });
+        } catch (e) {
+          await protokoll("fehler", kV, "zustellung", String(e && e.message || e).slice(0, 200)).catch(() => {});
+        }
+      }
       return antwort(eV.daten, eV.status);
     }
 

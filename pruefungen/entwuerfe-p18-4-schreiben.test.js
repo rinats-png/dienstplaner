@@ -12,7 +12,7 @@
    Wiederholung nach Erfolg: 409 bereits-veroeffentlicht mit der neuen Version.
    Auflagen W6b: I-5 (kein Intelligence-Weg ruft die Route), I-6 (frische Sitzung, Raumsperre,
    Vergleichen-und-Setzen), I-7 (nur aktive Person).
-   Mitteilungen kommen mit P18-5. Dunkel wie P18-3 (Route nur mit der Konstante).
+   Mitteilungen: P18-5 (entwuerfe-p18-5-mitteilungen.test.js). Dunkel wie P18-3 (Route nur mit der Konstante).
    Alles synthetisch.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -79,7 +79,7 @@ describe("P18-4 Schreiben", () => {
     const vorher = await lesen(r);
     const e = await los(r, m0);
     expect(e.status, JSON.stringify(e.daten)).toBe(200);
-    expect(e.daten).toEqual({ ok: true, geschrieben: true, ym: YM, version: 4, aenderungen: 2, betroffene: 2, konflikte: 0 });
+    expect(e.daten).toEqual({ ok: true, geschrieben: true, ym: YM, version: 4, aenderungen: 2, betroffene: 2, konflikte: 0, mitteilungen: 2 });
     const nach = await lesen(r);
     /* Pflicht-Mutation „zweites Schreiben statt eines“: genau ein Stand weiter. */
     expect(Number(nach.stand)).toBe(Number(vorher.stand) + 1);
@@ -94,7 +94,7 @@ describe("P18-4 Schreiben", () => {
     expect(v.verlauf[1]).toEqual({ version: 4, art: "veroeffentlichung", am: JETZT.toISOString(), von: "p1", inhalt, geaendert: 2, empfaenger: 2 });
     expect(m.freigaben[YM]).toEqual({ stand: 4, zeit: JETZT.toISOString(), durch: null });
     expect(pruefeEntwurfsmodell(m)).toBeNull();
-    expect(e.spur).toBe(`Plan veröffentlicht · Monat ${YM} · Version 4 · Rolle planer · Änderungen 2 · Betroffene 2 · Bestätigungen 0`);
+    expect(e.spur).toBe(`Plan veröffentlicht · Monat ${YM} · Version 4 · Rolle planer · Änderungen 2 · Betroffene 2 · Bestätigungen 0 · Mitteilungen 2`);
     expect(e.spur).not.toMatch(/a1|b1|p1|2099-05-1/);
   });
 
@@ -228,7 +228,7 @@ describe("P18-4b Fachprüfung beim Veröffentlichen (Review W6b H-1)", () => {
     expect(ok.status, JSON.stringify(ok.daten)).toBe(200);
     const m = (await lesen(r)).bestand.mandanten[0];
     expect(m.bestaetigungen.map((b) => [b.id, b.durchId, b.rolle])).toEqual(bestaetigungen.map((b) => [b.id, "p1", "planer"]));
-    expect(ok.spur).toMatch(/Bestätigungen 1$/);
+    expect(ok.spur).toMatch(/Bestätigungen 1 · Mitteilungen \d+$/);
   });
 
   it("sperrender Befund lässt sich nicht bestätigen", async () => {

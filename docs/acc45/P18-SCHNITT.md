@@ -113,6 +113,23 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   Mitteilung an die Person darf keine Dienstpflicht suggerieren (abwesende Tage auslassen oder als wirkungslos kennzeichnen);
   in Mitteilungen an andere erscheinen Abwesenheiten nie.
 - **Hängt an:** P18-4.
+- **Gebaut (2026-12-03):** `server/lib/plan-mitteilungen.mjs` (rein), angebunden in `plan-veroeffentlichen.mjs`.
+  - Empfänger: aktive Personen mit eigener Änderung an einem Tag nach heute im Monat. Text: Tag, Dienst alt → neu (höchstens
+    sechs Tage, dann „und n weitere Tage“), Zeitpunkt (Europe/Berlin), Verweis auf den eigenen Plan; kein Grund, keine
+    andere Person, die veröffentlichende Person nur in `quelle.von`. Art `planGeaendert`, Ziel `plan`. Mail und Push
+    bleiben neutral (`zustellregeln.mjs` liest nur die Art); veröffentlichte Tage sind keine Entwurfstage (Freigabe gespiegelt).
+  - Abwesende Tage fehlen; bleibt kein Tag, keine Mitteilung. `verlauf[].empfaenger` ist jetzt die Zahl der Mitteilungen.
+  - Kennung `n-pub-` + 24 Hex aus SHA-256(Mandant|Monat|Version|Person); vorhandene Servermitteilungen werden übersprungen,
+    eine gleichnamige ohne Serverquelle (vom Client vorab angelegt) ersetzt. `nurVomServer` bleibt unverändert (keine
+    Wirkung bei aus).
+  - Zustellung: Die Aktion gibt `zustellen` (Kennungen) nur dem Aufrufer; die Route in `daten.mjs` stellt nach dem Schreiben
+    aus dem gespeicherten Stand zu (wie beim PUT). Antwort und Spur nur mit der Zahl `mitteilungen`.
+  - Erste Version (`planFreigegeben`, ohne Tagesliste, nur Eingeplante) liegt als Zweig bereit; über den Serverweg nicht
+    erreichbar, weil ein Entwurf Basisversion ab 1 braucht — die erste Version kommt mit der Migration (P18-8, ohne Mitteilung).
+  - `HINWEIS_MITWIRKUNG` (Wortlaut vorläufig) ist exportiert und wird nicht ausgegeben (8a offen).
+  - Wiederherstellung, Prüfmodus und Absagen erzeugen keine Mitteilung.
+  - Review W6b zu P18-6, I-8 (zur Kenntnis): Nach einer Wiederherstellung passt der gespeicherte `inhalt` eines ganz
+    vergangenen Monats nicht mehr zu dessen Inhalt. Kein Vergleich baut darauf: `berechnen` weist vergangene Monate vorher ab.
 
 ### P18-6 Sicherung, Wiederherstellung, Export, Auskunft, Aufbewahrung (T6) — 2–3 PT
 
