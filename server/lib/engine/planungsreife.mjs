@@ -164,6 +164,18 @@ export function planungsreife(daten, optionen = {}) {
   const ohneEintritt = kandidaten.filter((x) => !istTag(x.eintritt)).map((x) => String(x.id ?? "?"));
   if (ohneEintritt.length) luecke(p.personal, `Bei ${n(ohneEintritt.length, "Person", "Personen")} fehlt der Eintritt.`, ohneEintritt, true,
     "Eintrittsdatum in der Personalakte eintragen (Personal → Person → Eintrittsdatum). Bis dahin wird die Person nicht eingeplant und nicht abgerechnet.");
+  /* Review W14 L-2: Ein Eintritt vor dem Beginn der ersten Zugehörigkeit (Import, voller Schreibweg) lässt die Person
+     dazwischen ohne Einheit — sie wird dort nicht eingeplant. Der Server verlegt nichts still (ein freigegebener Monat
+     verlangt eine Rückfrage, siehe setzeEintritt); die Planungsreife nennt die Lücke mit Behebung, ohne zu blockieren. */
+  const vorZugehoerigkeit = planbar.filter((x) => {
+    const z = (liste(x.zugehoerigkeit) || []).filter((e) => e && istTag(e.ab)).map((e) => e.ab).sort();
+    if (!z.length || !istTag(x.eintritt) || !(z[0] > x.eintritt)) return false;
+    return x.eintritt <= o.bis && z[0] > o.von;   // die Lücke [Eintritt, erste Zugehörigkeit) schneidet den Zeitraum
+  }).map((x) => String(x.id ?? "?"));
+  if (vorZugehoerigkeit.length) luecke(p.personal,
+    `Bei ${n(vorZugehoerigkeit.length, "Person", "Personen")} beginnt die erste Zugehörigkeit erst nach dem Eintritt — dazwischen ohne Einheit, dort nicht eingeplant.`,
+    vorZugehoerigkeit, true,
+    "In der Personalakte das Eintrittsdatum erneut übernehmen (verlegt die erste Zugehörigkeit mit) oder eine Versetzung ab dem Eintritt eintragen.");
   const ohneEinheit = idsOhne((x) => !einheitDerPerson(x, o.bis) && !x.bereich);
   if (ohneEinheit.length) luecke(p.personal, `Bei ${n(ohneEinheit.length, "Person", "Personen")} fehlt die Einheit.`, ohneEinheit);
 

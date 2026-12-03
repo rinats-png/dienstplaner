@@ -2083,6 +2083,27 @@ export function eintrittUebernehmen(person, roh) {
   return r.ok ? r : { ...r, wert: bisher };
 }
 
+/**
+ * W9-B3 / Review W14 L-1: Verlegt ein neuer Eintritt den Beginn der ersten Zugehörigkeit nach vorn? Dann { von (bisheriger
+ * Beginn), auf (neuer Eintritt), freigegeben (Monate „JJJJ-MM“ zwischen auf und dem Tag vor von mit freigegebenem Plan) },
+ * sonst null. Dieselbe Regel wie setzeEintritt: nur die früheste Zugehörigkeit, nur wenn sie später beginnt.
+ * @param {any} person
+ * @param {string | null} neu neuer Eintritt (JJJJ-MM-TT)
+ * @param {Record<string, any>} [freigaben] m.freigaben
+ */
+export function eintrittVerlegung(person, neu, freigaben = {}) {
+  const zug = person && Array.isArray(person.zugehoerigkeit) ? person.zugehoerigkeit : [];
+  if (!neu || !zug.length) return null;
+  const erste = zug.reduce((a, z) => (String(z.ab || "") < String(a.ab || "") ? z : a));
+  if (!erste.ab || !(erste.ab > neu)) return null;
+  const f = freigaben && typeof freigaben === "object" ? freigaben : {};
+  const bisMonat = addDays(erste.ab, -1).slice(0, 7);
+  const freigegeben = [];
+  for (let ym = neu.slice(0, 7); ym <= bisMonat; ym = addDays(`${ym}-28`, 7).slice(0, 7))
+    if (Object.prototype.hasOwnProperty.call(f, ym) && f[ym]) freigegeben.push(ym);
+  return { von: erste.ab, auf: neu, freigegeben };
+}
+
 /* IMP-1 Auflagen C/D/E/F: Hilfen der Importprüfung. */
 /** Rollen, die ein Anwender über den Import vergeben darf — abgeleitet aus vergebbareRollen() in
  *  server/lib/rollenvergabe.mjs (Datenreview PR #130: keine Kopie der Liste mehr; niemand vergibt die eigene
