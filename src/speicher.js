@@ -2135,6 +2135,17 @@ export async function einladungAusstellen(personId, bestaetigung) {
   return d;
 }
 
+/* E-16: Ersteinrichtungscode für den zweiten Faktor am Konto einer Person des Betriebs (nie für sich selbst; der
+   Server entscheidet). Frische Bestätigung wie beim Einladen (B1). Der Code erscheint nur in dieser Antwort. */
+export async function faktorcodeAusstellen(personId, bestaetigung) {
+  const a = await fetch("/api/einladung/faktorcode", { method: "POST", headers: kopf(), body: JSON.stringify({ personId,
+    ...(bestaetigung ? { bestaetigung } : {}) }) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) throw Object.assign(new Error(d.fehler || "Der Code konnte nicht ausgestellt werden."),
+    { status: a.status, bestaetigung: d.bestaetigung || null });
+  return d;
+}
+
 /* WP-18 (B2): Liste der Einladungen des eigenen Betriebs — nur Metadaten, nie das Token. */
 export async function einladungenListe() {
   const a = await fetch("/api/einladung/liste", { method: "POST", headers: kopf(), body: "{}" });

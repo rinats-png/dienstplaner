@@ -569,7 +569,11 @@ Einschalten führt deshalb nie zu einer Neuberechnung.
 
 Je Betrieb fail-closed: Solange ein Betrieb keinen festgeschriebenen Wert hat oder der gespeicherte Wert ungültig ist, wirken die
 Modelle in diesem Betrieb nicht. Die Planung rechnet dann wie bei abgeschalteter Wirkung. Einen Ersatzwert berechnet der Server
-nie still. Ein ungültiger Wert bleibt so stehen, bis er auf dem Rückweg (Sicherung) bereinigt wird.
+nie still. Ein ungültiger Wert bleibt so stehen, bis er auf dem Rückweg (Sicherung) bereinigt wird. Räume mit einem noch
+unzerlegten Altbestand (`bestand:<Raum>`, ohne Kern) kann die erste Beobachtung nicht festschreiben (I-1). Sie bleiben deshalb
+fail-closed gesperrt, bis zum ersten Schreibvorgang im Raum. Dieser zerlegt den Bestand und schreibt den Wirkungsbeginn aus dem
+Altbestand fest; ein mitgeschickter Wert zählt dabei nicht (L-16). `/einrichten/wirkungsbeginn` zeigt solche Betriebe als
+`offen`.
 
 **Anzeige je Betrieb.** `GET /einrichten/wirkungsbeginn?bestand=<Raum>` (mit Verwalterschlüssel) nennt je Betrieb Kennung, Name
 und Stand:
