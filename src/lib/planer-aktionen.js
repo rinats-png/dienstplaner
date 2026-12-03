@@ -80,8 +80,17 @@ export const KI_GRUNDLAGEN_TEILE = Object.freeze(["betriebsratFrage", "betrieb",
  * Stand davor zurückgehen; `gestempelt`: Teile, die lokal bis zur Bestätigung den Stempel „ausstehend“ tragen (der Server ignoriert
  * mitgeschickte Stempel). Pausen werden NICHT gestempelt: ihr Aufheben braucht den gesehenen Stempel (`am`, `nr`) als Compare-and-set.
  */
+/* W31-B1 (Live-Prüfung 03.12.2026): Zwei Änderungen der Steuerung dürfen nicht überlappen. Sonst setzt die Bestätigung der ersten die
+   lokale Steuerung auf einen älteren Serverstand zurück (die zweite geht verloren und das automatische Speichern schreibt die Rücknahme
+   im Namen der Leitung), und die zweite wartet bis PLANER_WARTEZEIT auf eine Rückmeldung. Eine für die ganze Seite (beide Flächen). */
+let steuerungUnterwegs = false;
+const NOCH_UNTERWEGS = "Eine andere Änderung der Steuerung wird noch gespeichert. Bitte warten, bis sie bestätigt ist, und dann erneut versuchen.";
+
 function steuerungSchreiben(k, s, absicht, felder, gestempelt, textOk) {
   const { melde, upd } = k;
+  if (steuerungUnterwegs) { melde(NOCH_UNTERWEGS); return Promise.resolve({ ok: false, text: NOCH_UNTERWEGS }); }
+  steuerungUnterwegs = true;
+  const frei = (r) => { steuerungUnterwegs = false; return r; };
   const id = s.session.mandantId;
   const rolle = sitzRolle(k.sitz) || "leitung";
   /* Vorläufige Anzeige: lesbar (mit Stempel „ausstehend“), bis der Serverstand zurückgelesen ist. Der Server ignoriert den Stempel. */
@@ -95,7 +104,7 @@ function steuerungSchreiben(k, s, absicht, felder, gestempelt, textOk) {
     return aus;
   }));
   const mitServer = (stand) => (d) => ersetzeMandant(d, id, (m) => mitSteuerung(m, () => stand));
-  upd(neu);
+  try { upd(neu); } catch (e) { frei(null); throw e; }
   return schreibenBestaetigt({
     neu: neu(s), id, durch: sitzRolleText(k.sitz), melde,
     bestaetigt: (m) => kiSteuerungBestaetigt(absicht, m.einstellungen ? m.einstellungen.kiSteuerung : null),
@@ -105,7 +114,7 @@ function steuerungSchreiben(k, s, absicht, felder, gestempelt, textOk) {
       abgelehnt: (m) => upd(m && m.einstellungen && m.einstellungen.kiSteuerung ? mitServer(m.einstellungen.kiSteuerung) : stelleHer),
       zurueck: () => upd(stelleHer),
     },
-  });
+  }).then(frei, (e) => { frei(null); throw e; });
 }
 
 /**
