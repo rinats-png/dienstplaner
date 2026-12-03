@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useEffect, useMemo } from "react";
 import { C } from "../farben.js";
-import { Leer, Card, CardHead, Rubrik, Btn, Inp, Sel, Field, H1, Pill } from "../ui/bausteine.jsx";
+import { Card, CardHead, Rubrik, Btn, Inp, Sel, Field, H1, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { heute, fLang, fKurz } from "../lib/datum.js";
 import { Fortschritt } from "../gestalt/bausteine.jsx";
@@ -9,6 +9,10 @@ import { Leitraster, Hinweisband } from "../gestalt/ansichten.jsx";
 import { EinheitWahl } from "./einheitwahl.jsx";
 import { besetzung, darfEinheit, eigeneEinheitVon, waehltEinheit, kann, begriff, fachkraftLage, UEBERGABE_FELDER, uebergabeAm, offeneUebergaben } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
+import { Icon } from "../gestalt/icons.jsx";
+import { UebersichtStil } from "../komponenten/uebersichten.jsx";
+import { UebergabeBesetzung } from "../komponenten/uebersichten-3.jsx";
+import { folgeDienst } from "../komponenten/uebersichten-daten.js";
 
 
 /* ==========================================================================
@@ -26,6 +30,8 @@ export function Schichtuebergabe({ sitz, akt }) {
   const vorhanden = uebergabeAm(m, datum, dienstId, einheitId);
   const b = dienstId ? besetzung(m, datum)[dienstId] : null;
   const da = m.dienstarten.find((x) => x.id === dienstId);
+  const folge = folgeDienst(m, dienstId);
+  const einheit = m.einheiten.find((e) => e.id === (einheitId || sitz.person.bereich));
   const darfSchreiben = darfEinheit(sitz, sitz.person.bereich) || darf(sitz, "plan.edit.unit");
 
   useEffect(() => {
@@ -51,10 +57,12 @@ export function Schichtuebergabe({ sitz, akt }) {
       {offeneListe.length > 0 && (
         <Hinweisband ton="warn"
           titel={`${offeneListe.length} ${offeneListe.length === 1 ? "Übergabe fehlt" : "Übergaben fehlen"}`}>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+          <UebersichtStil />
+          <div className="uv uv-ueb-marken">
             {offeneListe.slice(0, 8).map((x, i) => (
-              <Btn key={i} size="sm" onClick={() => { setDatum(x.datum); setDienstId(x.dienstart.id); }}>
-                {fKurz(x.datum)} · {x.dienstart.kurz}</Btn>))}
+              <button key={i} type="button" className="uv-pill warn"
+                onClick={() => { setDatum(x.datum); setDienstId(x.dienstart.id); }}>
+                {fKurz(x.datum)} · {x.dienstart.kurz}</button>))}
           </div>
         </Hinweisband>)}
 
@@ -64,8 +72,12 @@ export function Schichtuebergabe({ sitz, akt }) {
           <CardHead right={vorhanden
             ? <Pill tone="ok">erfasst {vorhanden.zeit}</Pill>
             : <Pill tone="warn">offen</Pill>}>
-            {da ? da.name : ""} · {fLang(datum)}</CardHead>
-          <div style={{ padding: 20, display: "grid", gap: 18 }}>
+            <span className="uv uv-zeile-k uv-ueb-kopf">
+              <span className="uv-chip blau" aria-hidden="true"><Icon n="stift" size={18} /></span>
+              <span><b>{da ? da.name : ""} · {fLang(datum)}</b>
+                <small className="uv-leise">{einheit ? `${einheit.name} · ` : ""}Übergabe an die Folgeschicht{folge ? `: ${folge.name}` : ""}</small></span>
+            </span></CardHead>
+          <div className="uv uv-ueb-felder">
             {UEBERGABE_FELDER.map((feld) => (
               <Field key={feld.id} label={feld.label + (feld.pflicht ? " *" : "")} hint={feld.hinweis}>
                 <textarea className="inp" rows={feld.id === "lage" ? 4 : 2} value={f[feld.id]}
@@ -91,7 +103,8 @@ export function Schichtuebergabe({ sitz, akt }) {
                       setF({ ...f, nachtrag: "" }); }}>Anhängen</Btn>
                 </div>)}
             </>) : darfSchreiben && (
-              <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+              <div className="uv-ueb-fuss">
+                <small className="uv-leise">Nach dem Abschließen nicht mehr änderbar. Ergänzungen werden angehängt.</small>
                 <Btn kind="primary" disabled={!f.lage.trim()}
                   onClick={() => akt.uebergabeSpeichern(datum, dienstId, f, einheitId)}>
                   Übergabe abschließen</Btn>
@@ -99,16 +112,7 @@ export function Schichtuebergabe({ sitz, akt }) {
           </div>
         </Card>}
         seite={<>
-          <Card>
-            <CardHead>Besetzung dieser Schicht</CardHead>
-            {b && b.personen.length ? b.personen.map((p) => (
-              <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 11, padding: "10px 18px",
-                borderBottom: `1px solid ${C.lineSoft}` }}>
-                <span style={{ fontSize: 13.5, flex: 1 }}>{p.nachname}, {p.vorname}</span>
-                <span style={{ fontSize: 12, color: C.dim }}>{p.funktion}</span>
-              </div>))
-              : <Leer titel="Niemand eingeteilt" />}
-          </Card>
+          <UebergabeBesetzung b={b} />
 
           {kann(m, "fachkraftquote") && (() => {
             const fl = fachkraftLage(m, datum, dienstId);

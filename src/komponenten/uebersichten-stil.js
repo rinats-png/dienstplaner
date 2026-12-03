@@ -174,6 +174,25 @@ button.uv-zelle{cursor:pointer;}
 .uv-mehr-k .text small{display:block; font-size:12.5px; color:var(--st-dim); margin-top:2px;}
 .uv-mehr-k .rechts{font-size:13px; font-weight:600; font-variant-numeric:tabular-nums;}
 
+/* Vierter Auftrag: 04 Übergabe */
+.uv-ueb-marken{display:flex; gap:8px; flex-wrap:wrap; margin-top:6px;}
+.uv-ueb-marken .uv-pill{border:0; font-family:inherit; font-weight:600; cursor:pointer;}
+.uv-ueb-marken .uv-pill::before{display:none;}
+.uv-ueb-kopf{gap:12px; justify-content:flex-start;}
+.uv-ueb-kopf b{display:block;} .uv-ueb-kopf small{display:block; font-weight:400;}
+.uv-ueb-felder{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:18px; padding:20px;}
+.uv-ueb-felder > *{grid-column:1 / -1;}
+.uv-ueb-felder > :nth-child(2), .uv-ueb-felder > :nth-child(3){grid-column:auto;}
+.uv-ueb-felder textarea.inp{background:var(--st-still);}
+.uv-ueb-fuss{display:flex; gap:12px; align-items:center; justify-content:flex-end; flex-wrap:wrap;}
+.uv-ueb-fuss small{flex:1; min-width:200px;}
+.uv-ueb-besetzung{gap:8px;}
+.uv-ueb-besetzung .uv-zeile-k{justify-content:flex-start; gap:12px; margin-bottom:6px;}
+.uv-ueb-besetzung .titel{display:block;} .uv-ueb-besetzung .uv-zeile-k small{display:block;}
+.uv-ueb-person{display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:var(--v4-r-mittel);
+  background:var(--st-still); font-size:13.5px;}
+.uv-ueb-person b{flex:1; font-weight:600;}
+
 /* Dritter Auftrag: 02, 03, 07, 39, 44 */
 .uv-weg{border:0; text-align:left; font-family:inherit; cursor:pointer; gap:18px;}
 .uv-pfeil.klein{width:36px; height:36px; box-shadow:none; background:var(--st-still);}
@@ -228,6 +247,8 @@ button.uv-zelle{cursor:pointer;}
   .uv-4{grid-template-columns:repeat(2, minmax(0, 1fr));}
 }
 @media (max-width: 760px){
+  .uv-ueb-felder{grid-template-columns:minmax(0, 1fr); padding:16px;}
+  .uv-ueb-felder > :nth-child(2), .uv-ueb-felder > :nth-child(3){grid-column:1 / -1;}
   .uv-3, .uv-4, .uv-pruef, .uv-sp, .uv-2-1{grid-template-columns:minmax(0, 1fr);}
   .uv-k{padding:18px;}
   .uv-zahl.gross{font-size:44px;}

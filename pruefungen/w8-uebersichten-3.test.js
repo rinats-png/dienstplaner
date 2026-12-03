@@ -15,6 +15,9 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
+import { migriere } from "../src/migration.js";
+import { bestandFuerRolle } from "../server/lib/rechte.mjs";
+import { personenAngleichen } from "../server/lib/gestalt.mjs";
 
 const HEUTE = "2026-11-04";
 let F, D, U3, HB;
@@ -175,5 +178,55 @@ describe("44 Telefon Mein Plan (Woche)", () => {
     expect(q).toContain('const [ansicht, setAnsicht] = useState("liste");');
     expect(q).toContain('{ id: "woche", label: "Woche" }');
     expect(q).toContain("<PlanWoche");
+  });
+});
+
+/* ------------------- 04 Übergabe (vierter Auftrag, D14) ------------------- */
+function sitzLindenhof(rolle) {
+  const m0 = lindenhof();
+  const mig = migriere({ version: 5, stand: 1, mandanten: [m0] });
+  if (!mig.ok) throw new Error(`Migration: ${mig.grund}`);
+  const roh = personenAngleichen(mig.bestand);
+  const p0 = roh.mandanten[0].personen.find((p) => p.rolle === rolle);
+  const ms = bestandFuerRolle(roh, { rolle, person: p0.id, betrieb: 0 }).mandanten[0];
+  const person = ms.personen.find((p) => p.id === p0.id);
+  return { rolle: "kunde", db: { mandanten: [ms], session: { mandantId: ms.id, personId: person.id, rolle } }, mandant: ms, person };
+}
+
+describe("04 Übergabe", () => {
+  it("folgeDienst: die nächste Schicht nach Beginn (ohne Posten und Ruf), nach der letzten wieder die erste", () => {
+    const m = lindenhof();
+    const reihe = m.dienstarten.filter((d) => !d.posten && d.form !== "ruf").slice().sort((a, b) => a.start.localeCompare(b.start));
+    expect(reihe.length).toBeGreaterThan(1);
+    expect(D.folgeDienst(m, reihe[0].id).id).toBe(reihe[1].id);
+    expect(D.folgeDienst(m, reihe[reihe.length - 1].id).id).toBe(reihe[0].id);
+    expect(D.folgeDienst(m, "gibt-es-nicht")).toBe(null);
+  });
+
+  it("Besetzung: je Person eine Zeile mit Kürzel, Name, Funktion; Kopf „n Personen · vollständig“ bzw. „x fehlen“", () => {
+    const personen = [{ id: "a", vorname: "Miriam", nachname: "Berger", funktion: "PFK" },
+      { id: "b", vorname: "Jonas", nachname: "Thiel", funktion: "PHK" }];
+    const voll = renderToStaticMarkup(h(U3.UebergabeBesetzung, { b: { personen, anzahl: 2, soll: 2 } }));
+    expect(voll.match(/class="uv-ueb-person"/g)).toHaveLength(2);
+    expect(voll).toContain(">MB<");
+    expect(voll).toContain("Miriam Berger");
+    expect(text(h(U3.UebergabeBesetzung, { b: { personen, anzahl: 2, soll: 2 } }))).toContain("2 Personen · vollständig");
+    expect(text(h(U3.UebergabeBesetzung, { b: { personen, anzahl: 2, soll: 3 } }))).toContain("2 Personen · 1 fehlt");
+    expect(text(h(U3.UebergabeBesetzung, { b: null }))).toContain("Niemand eingeteilt");
+  });
+
+  it("Ansicht: Kopf mit Symbol und „Übergabe an …“, Felder im Raster, Hinweis am Fuß; Handlungen wie bisher", async () => {
+    const { Schichtuebergabe } = await import("../src/ansichten/schichtuebergabe.jsx");
+    const sitz = sitzLindenhof("leitung");
+    const html = renderToStaticMarkup(h(Schichtuebergabe, { sitz, akt: new Proxy({}, { get: () => () => {} }) }));
+    expect(html).toContain("uv-ueb-felder");
+    expect(html).toMatch(/Übergabe an (den|die|das) /);
+    expect(html).toContain("Nach dem Abschließen nicht mehr änderbar. Ergänzungen werden angehängt.");
+    expect(html).toContain("Übergabe abschließen");
+    expect(html.match(/<textarea/g)).toHaveLength(4);
+    const q = lies("src/ansichten/schichtuebergabe.jsx");
+    expect(q).toContain("akt.uebergabeSpeichern(datum, dienstId, f, einheitId)");
+    expect(q).toContain("akt.uebergabeErgaenzen(datum, dienstId, f.nachtrag, einheitId)");
+    expect(q).toContain("<UebergabeBesetzung b={b} />");
   });
 });

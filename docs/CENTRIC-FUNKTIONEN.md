@@ -27,7 +27,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | live (Image und produktiv konfiguriert) | 90 | 26 | 11 |
 | live geprüft | 9 | 14 | 104 |
 
-127 Funktionen · blockiert 67 · fehlerhaft 0 · Funktionsfortschritt 64,3 % · Design 45/47 umgesetzt (97,9 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 73,4 %
+127 Funktionen · blockiert 67 · fehlerhaft 0 · Funktionsfortschritt 64,3 % · Design 46/47 umgesetzt (98,9 %, `docs/kennzahlen/design.json`) · Gesamtfortschritt 73,7 %
 
 - Wert je Spalte: ja = 1, teilweise = 0,5, nein = 0.
 - Funktion = 0,4 · entwickelt + 0,3 · live + 0,3 · live geprüft; Funktionsfortschritt = Mittel über alle Funktionen.
@@ -37,8 +37,8 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | Nr | Bereich | Funktion | entwickelt | live | live geprüft | Blocker | Beleg |
 |---|---|---|---|---|---|---|---|
 | W1 | Website | Inhaltsseiten (Start, Funktionen, Branchen, Sicherheit, Über uns, Wissen, Rotation, FAQ, 404) | ja | ja | ja |  | 26/26 Dateien öffentlich byte-gleich (CENTRIC-STAND.md, Release 20261203T061831…) |
-| W2 | Website | Preise und Preisrechner | teilweise | ja | teilweise | Pakete Zustand 3, kein Preis (WEBSITE-W4/W7) | ausgeliefert byte-gleich; Rechner nicht bedient |
-| W3 | Website | Kontakt, Vorführung/Test anfragen | teilweise | ja | teilweise | nur mailto, kein Server-Formular | ausgeliefert byte-gleich |
+| W2 | Website | Preise und Preisrechner | teilweise | ja | teilweise | Pakete Zustand 3, kein Preis (WEBSITE-W4/W7); Entscheidung E-6 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md | ausgeliefert byte-gleich; Rechner nicht bedient |
+| W3 | Website | Kontakt, Vorführung/Test anfragen | teilweise | ja | teilweise | nur mailto, kein Server-Formular; Entscheidung E-10 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md | ausgeliefert byte-gleich |
 | W4 | Website | Rechtsseiten (Impressum, Datenschutz, AGB, Barrierefreiheit) | teilweise | ja | ja | Rechtsfreigabe fehlt (WP-36, E-18) | ausgeliefert, ohne 404 |
 | W5 | Website | Website im neuen Design (Referenz) | ja | ja | teilweise |  | fcf7195 live, Instrument Sans; Referenzabgleich/vorschau.png läuft (W4) |
 | Z1 | Zugang | Anmeldung per Zugangscode | ja | ja | ja |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L3: alle fünf Rollen in der Oberfläche und über die API (Sitzung mit Person) |
@@ -50,8 +50,8 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | Z7 | Zugang | Einladungen (einladen, Liste, Widerruf, Einlösen) | ja | ja | teilweise | ABN-S2-b | L3b: Einladen und Einlösen je Rolle für die Rollenanmeldung; Liste/Widerruf nicht |
 | Z8 | Zugang | Zweiter Faktor für Leitung/Planung (TOTP, Wiederherstellungscodes) | ja | teilweise | nein | Pflicht-Schalter nicht gesetzt (OPT-2) |  |
 | Z9 | Zugang | Betreiber-Anmeldung mit 2FA und Ersteinrichtung | ja | teilweise | nein | Betreiber hat noch keinen Faktor eingerichtet; Verwalterschlüssel erneuern | 77c15042 |
-| Z10 | Zugang | Kontowiederherstellung Zugangscode (Vier-Augen) | teilweise | nein | nein | CENTRIC_KONTOWIEDERHERSTELLUNG aus; WR-4 offen, Mailweg | I.11 und H1 gebaut (375101db) |
-| Z11 | Zugang | Betreiber-Wiederherstellung | teilweise | nein | nein | WR-BETREIBER, Betreiberentscheidung I.5/I.6 (Fragen B1/B2 in docs/acc45/SCHALTERPLAN.md §6) | Servernaher Rückweg für den zweiten Faktor vorhanden (werkzeug/betreiber-2fa-zuruecksetzen.mjs, WP-32d, pruefungen/betreiber-zweifaktor-pflicht.test.js, docs/BETREIBER-ZUGAENGE-ERNEUERN.md); Wiederherstellung über das Netz bewusst nicht gebaut |
+| Z10 | Zugang | Kontowiederherstellung Zugangscode (Vier-Augen) | teilweise | nein | nein | CENTRIC_KONTOWIEDERHERSTELLUNG aus; WR-4 offen, Mailweg; Entscheidung E-7 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md | I.11 und H1 gebaut (375101db) |
+| Z11 | Zugang | Betreiber-Wiederherstellung | teilweise | nein | nein | WR-BETREIBER, Betreiberentscheidung I.5/I.6 (Fragen B1/B2 in docs/acc45/SCHALTERPLAN.md §6); Entscheidung E-8 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md | Servernaher Rückweg für den zweiten Faktor vorhanden (werkzeug/betreiber-2fa-zuruecksetzen.mjs, WP-32d, pruefungen/betreiber-zweifaktor-pflicht.test.js, docs/BETREIBER-ZUGAENGE-ERNEUERN.md); Wiederherstellung über das Netz bewusst nicht gebaut |
 | Z12 | Zugang | Einrichtung Verwalterschlüssel, Übersicht, Bindung | ja | ja | nein |  |  |
 | Z13 | Zugang | Umgebungsbericht mit „betriebsbereit“ | ja | ja | nein |  |  |
 | Z14 | Zugang | Zugangscodes erzeugen, Übersicht, sperren | ja | ja | nein | WP-44/E-15 Code-Rotation |  |
@@ -68,7 +68,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | P3 | Planung | Personaleinsatz | ja | ja | teilweise |  | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L5: gespeicherte Einteilung nach Neuladen im Personaleinsatz sichtbar; Bearbeiten nicht geprüft |
 | P4 | Planung | Schichtfolge (Schichtmodell des Betriebs) | ja | ja | nein |  |  |
 | P5 | Planung | Schichtmodelle je Person (Pflege) | ja | ja | nein |  | CENTRIC_SCHICHTMODELL_PFLEGE an |
-| P6 | Planung | Planwirkung der Schichtmodelle je Person | teilweise | nein | nein | CENTRIC_SCHICHTMODELL_WIRKUNG aus: Vorprüfung ab Stichtag, P2-28, Betreiberfreigabe Stichtag | Stichtag gebaut (8cdae4b4) |
+| P6 | Planung | Planwirkung der Schichtmodelle je Person | teilweise | nein | nein | CENTRIC_SCHICHTMODELL_WIRKUNG aus: Vorprüfung ab Stichtag, P2-28, Betreiberfreigabe Stichtag; Entscheidung E-9 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md | Stichtag gebaut (8cdae4b4) |
 | P8 | Planung | Bereitschaft (Ansicht) | ja | ja | nein |  |  |
 | P9 | Planung | Selbstplanung | ja | ja | nein |  |  |
 | P10 | Planung | Sondereinsätze | ja | ja | nein |  |  |
@@ -105,10 +105,10 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | M10 | Branchenmodule | Anlagenbindung | ja | teilweise | nein | Paket nur im Pilot; WP-19.10 |  |
 | M11 | Branchenmodule | Maschinenqualifikationen | ja | teilweise | nein | Paket nur im Pilot; WP-19.11 |  |
 | M12 | Branchenmodule | Kontischichtmodelle mit Stufenversatz | ja | teilweise | nein | Paket nur im Pilot; WP-19.12 |  |
-| K1 | Branchenmodule | Paket Sicherheit | teilweise | teilweise | nein | Zustand 3, PAKET_FREIGABEN leer; Paketbeschreibung (Betreiberentscheidung) |  |
-| K2 | Branchenmodule | Paket Pflege | teilweise | teilweise | nein | wie K1 |  |
-| K3 | Branchenmodule | Paket Klinik | teilweise | teilweise | nein | wie K1 |  |
-| K4 | Branchenmodule | Paket Industrie | teilweise | teilweise | nein | wie K1 |  |
+| K1 | Branchenmodule | Paket Sicherheit | teilweise | teilweise | nein | Zustand 3, PAKET_FREIGABEN leer; Paketbeschreibung (Betreiberentscheidung); Entscheidung E-6 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md |  |
+| K2 | Branchenmodule | Paket Pflege | teilweise | teilweise | nein | wie K1; Entscheidung E-6 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md |  |
+| K3 | Branchenmodule | Paket Klinik | teilweise | teilweise | nein | wie K1; Entscheidung E-6 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md |  |
+| K4 | Branchenmodule | Paket Industrie | teilweise | teilweise | nein | wie K1; Entscheidung E-6 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md |  |
 | R1 | Prüfung und Planer | Prüfung (ArbZG, Schutzvorschriften, Ruhezeit) | ja | ja | nein | RB-P217 |  |
 | R2 | Prüfung und Planer | Untergrenzen (PpUGV, PPP-RL, Therapieminuten) | ja | ja | nein |  |  |
 | R3 | Prüfung und Planer | Lenkzeiten | ja | ja | nein |  |  |
@@ -149,7 +149,7 @@ Stand 2026-12-03 · Entwicklung `acc45/steuerung-archiv@e9f397b7` · Produktion 
 | D11 | Kommunikation und Oberfläche | Mobile Ansicht (Telefonschale) | teilweise | ja | teilweise | WP-21, E-2/E-3/E-5 | Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L4: Beschäftigte bei 1440 und 390 mit Reitern Heute, Plan, Anliegen, Mehr; alle Ansichten hell/dunkel ohne Fehler (Befund W1-L3 behoben) |
 | D12 | Kommunikation und Oberfläche | PWA, Offline-Lesestand | ja | ja | nein | E-2/E-3 |  |
 | D13 | Kommunikation und Oberfläche | Rechtliches in der Anwendung | teilweise | ja | ja | Platzhalter, WP-36 | live ohne 404 |
-| D14 | Kommunikation und Oberfläche | Neues Design der Anwendung (Referenz, 47 Ansichten) | teilweise | teilweise | teilweise | Ansichtsinhalte offen, siehe docs/kennzahlen/design.json und docs/acc45/SCHALTERPLAN.md §6 | Tokens V3, Rahmen, Startseiten live; L4 hell/dunkel; W5 2026-12-03: Ansicht 13 Sondereinsätze (pruefungen/w5-sondereinsaetze-13.test.js) |
+| D14 | Kommunikation und Oberfläche | Neues Design der Anwendung (Referenz, 47 Ansichten) | teilweise | teilweise | teilweise | 37 Betrieb offen (W3); Zeitachse-Bestätigung E-5 in docs/acc45/ENTSCHEIDUNGEN-OFFEN.md | Tokens V3, Rahmen, Startseiten live; L4 hell/dunkel; W5 2026-12-03: Ansicht 13 Sondereinsätze (pruefungen/w5-sondereinsaetze-13.test.js); W8 2026-12-03: 02, 03, 07, 39, 44 (acfe7e40) und 04 Übergabe (pruefungen/w8-uebersichten-3.test.js), Design 46/47 |
 | D15 | Kommunikation und Oberfläche | Barrierefreiheit WCAG 2.2 AA | teilweise | teilweise | nein | WP-40 (offene Prüfungen und Betreiberfragen B3–B8 in docs/acc45/SCHALTERPLAN.md §6) | pruefungen/wcag-wp40.test.js, pruefungen/wp40-zugaenglichkeit.test.js, e2e/wcag-320.spec.mjs; W5 2026-12-03: WP-40 Befund 2 behoben (ZeitFormular, pruefungen/korrektur-oberflaeche.test.js) |
 | D16 | Kommunikation und Oberfläche | Navigation in sechs Bereichen (Pillen, Unterreiter, Telefonreiter) | ja | ja | ja |  | L4: alle fünf Rollen, hell/dunkel, jede Ansicht öffnet ohne Fehlerseite (neu seit 4f142b3a); Live-Suite gegen centric-dp:7fdcb2d (2026-12-03, Prüfbetrieb A gum3g), L4: alle fünf Rollen bei 1440/390, hell/dunkel, jede Ansicht ohne Fehlerseite, Konsolen- oder Netzfehler; Form der Navigation je Rolle (Pillen breit, Menü schmal, Reiter Beschäftigte) |
 | D17 | Kommunikation und Oberfläche | Schnellsuche mit Sprungzielen | ja | ja | nein |  | 58ccdec5 (neu in der Liste) |

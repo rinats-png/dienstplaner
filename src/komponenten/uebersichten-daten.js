@@ -224,3 +224,11 @@ export function planWoche(m, p, ab) {
 }
 /** Montag der Woche von datum, um k Wochen verschoben. */
 export const wocheAb = (datum, k = 0) => addDays(montag(datum), 7 * k);
+
+/* ------------------------------ 04 Übergabe ----------------------------- */
+/** Die Schicht, an die übergeben wird: nächste Dienstart nach Beginn (ohne Posten und Ruf), nach der letzten die erste. */
+export function folgeDienst(m, dienstId) {
+  const reihe = m.dienstarten.filter((d) => !d.posten && d.form !== "ruf").slice().sort((a, b) => a.start.localeCompare(b.start));
+  const i = reihe.findIndex((d) => d.id === dienstId);
+  return i < 0 || reihe.length < 2 ? null : reihe[(i + 1) % reihe.length];
+}

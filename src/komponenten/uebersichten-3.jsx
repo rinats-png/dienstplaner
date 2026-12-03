@@ -18,7 +18,7 @@ import { addDays, dow, pad } from "../regelwerk.js";
 import { lesbar } from "../ui/thema.js";
 import { FEST_EINGEPLANT_TEXT } from "../ansichten/anheftungen.jsx";
 import { UebersichtStil } from "./uebersichten.jsx";
-import { handbuchStand } from "./uebersichten-daten.js";
+import { handbuchStand, kuerzelVon } from "./uebersichten-daten.js";
 
 /* -------------------------------- 03 Hilfe ------------------------------ */
 const HILFE_WEGE = [
@@ -105,6 +105,34 @@ export function ZeitachseWoche({ zeilen, heuteD, jetztMin, oeffneTag, aus }) {
           {zeigtJetzt && <span>Rote Linie: jetzt, {uhr(jetztMin)} Uhr</span>}
           <span>Dienste über Mitternacht laufen am Folgetag ab 0 Uhr weiter (blass).</span>
         </div>
+      </div>
+    </div>);
+}
+
+/* ------------------------------ 04 Übergabe ----------------------------- */
+/** b aus besetzung(m, datum)[dienstId]: je Person eine getönte Zeile mit Kürzel, Name und Funktion. */
+export function UebergabeBesetzung({ b }) {
+  const leute = (b && b.personen) || [];
+  const fehlt = b ? Math.max(0, (b.soll || 0) - (b.anzahl || 0)) : 0;
+  return (
+    <div className="uv">
+      <UebersichtStil />
+      <div className="uv-k uv-ueb-besetzung">
+        <div className="uv-zeile-k">
+          <span className="uv-chip ok" aria-hidden="true"><Icon n="personen" size={18} /></span>
+          <div style={{ flex: 1 }}>
+            <b className="titel">Besetzung dieser Schicht</b>
+            {leute.length > 0 && <small className="uv-leise">
+              {leute.length} {leute.length === 1 ? "Person" : "Personen"} · {fehlt ? `${fehlt} ${fehlt === 1 ? "fehlt" : "fehlen"}` : "vollständig"}
+            </small>}
+          </div>
+        </div>
+        {leute.length ? leute.map((p) => (
+          <div key={p.id} className="uv-ueb-person">
+            <span className="uv-ava" aria-hidden="true">{kuerzelVon(p)}</span>
+            <b>{p.vorname} {p.nachname}</b>
+            <small className="uv-leise">{p.funktion}</small>
+          </div>)) : <small className="uv-leise">Niemand eingeteilt</small>}
       </div>
     </div>);
 }
