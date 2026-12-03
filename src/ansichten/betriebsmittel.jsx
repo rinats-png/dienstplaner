@@ -80,7 +80,7 @@ export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) 
                 style={{ display: "flex", alignItems: "center", gap: 16,
                 padding: "14px 22px", borderBottom: i < liste.length - 1 ? `1px solid ${C.lineSoft}` : "none",
                 flexWrap: "wrap" }}>
-                <Pill size="sm">{(MITTEL_ARTEN.find(([id]) => id === x.art) || [])[1]}</Pill>
+                <Pill size="sm">{x.art === "anlage" ? "Anlage" : (MITTEL_ARTEN.find(([id]) => id === x.art) || [])[1]}</Pill>
                 <div style={{ flex: 1, minWidth: 180 }}>
                   <div style={{ fontSize: 14.5, fontWeight: 500 }}>{x.name}</div>
                   {x.kennung && <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{x.kennung}</div>}

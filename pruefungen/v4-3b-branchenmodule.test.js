@@ -106,6 +106,16 @@ const WP191_RUECK = {
     ["Aktenzeichen (optional — keine Namen; Ziffern, wahlweise mit 2 bis 5 Großbuchstaben davor, z. B. DS-2026-014)",
       "Aktenzeichen (optional — keine Namen; 2 bis 5 Großbuchstaben, dann Ziffern, z. B. DS-2026-014)"],
   ],
+  /* Bewusste Abweichung E6-6 (2026-12-03, W15, docs/acc45/E6-MODULSTAND.md, pruefungen/modul-e6-anlagen-text.test.js): Der leere
+     Zustand verwies auf „Betriebsmittel der Art Anlage anlegen“; die Betriebsmittelansicht bietet die Art nicht an (MITTEL_ARTEN).
+     Angelegt wird in der Maske „Anlagen pflegen“ (anlagen-pflege.js). Ein Satz und eine Kommentarzeile, Zeilenzahl unverändert;
+     Fachlogik, Rollen, Namen und Attribute unverändert; Basis-Fixture unverändert. */
+  [M("anlagen")]: [
+    ["Noch keine Anlagen erfasst. Angelegt werden sie unter „Anlagen pflegen“ (Leitung und Planung).",
+      "Noch keine Anlagen erfasst. Lege sie als Betriebsmittel der Art „Anlage“ an."],
+    ["   Maske „Anlagen pflegen“; eingehängt wird diese Übersicht, wenn das Modul",
+      "   Betriebsmittelansicht; eingehängt wird diese Übersicht, wenn das Modul"],
+  ],
   /* Bewusste Abweichung W5 675fef98 (2026-12-03): Kopfkommentar von wachbuch.jsx nach dem Freischalten des Schreibwegs WB-1
      berichtigt. Nur Kommentar, Zeilenzahl unverändert; Fachlogik, Rollen, Namen und Attribute unverändert; Basis-Fixture unverändert. */
   [M("wachbuch")]: [

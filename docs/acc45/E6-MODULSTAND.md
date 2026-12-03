@@ -69,7 +69,7 @@ RECHTEMATRIX, Server = Maske) · **P** Prüfungen (Unit/Handler/E2E) · **F** Fr
 
 | Modul | S | M | R | P | F | Lücken | Aufwand |
 |---|---|---|---|---|---|---|---|
-| anlagen | ✓ Betriebsmittel Art „anlage“, Mindestbesetzung, Laufzeit, Waisenschutz | ✓ `anlagen-pflege.js` | ✓ Leitung/Planung | ✓ + E2E | ✓ | Übersichtstext (`anlagen.jsx:18`, gepinnt) verweist noch auf „Betriebsmittel der Art Anlage anlegen“, den es in der Betriebsmittelansicht nicht gibt. Sachlich falscher Bedienhinweis. Dazu ein fehlendes Artenschild (`betriebsmittel.jsx:17`, gepinnt) | 0,25 PT (Pin-Nachführung) |
+| anlagen | ✓ Betriebsmittel Art „anlage“, Mindestbesetzung, Laufzeit, Waisenschutz | ✓ `anlagen-pflege.js` | ✓ Leitung/Planung | ✓ + E2E | ✓ | keine technischen. Übersichtstext und Artenschild berichtigt (E6-6, `pruefungen/modul-e6-anlagen-text.test.js`) | 0 PT |
 | maschinenqual | ✓ Kompetenzen je Anlage, befähigte Person, M-MQ-1 behoben | ✓ | ✓ | ✓ + E2E | ✓ hängt an anlagen | **[B]** M2 a/M3 a (BetrSichV, TRBS) „zu prüfen“ | 0 PT |
 | kontimodelle | ✓ Rechnung, Übernehmen legt neues Schichtmodell an (nie rückwirkend) | ✓ Assistent + Übernehmen | ✓ `pattern.edit` | ✓ + E2E | ✓ | Parameter `sollWochenstunden`, `stundenJeFreischicht` ohne Maske (Q-E). Der Assistent rechnet immer mit 40 h / 8 h | 0,5 PT (generische Maske) |
 
