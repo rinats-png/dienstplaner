@@ -5,14 +5,34 @@ import { pad, dim_ } from "../regelwerk.js";
 import { Card, Pill, Btn } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 
+const offeneImMonat = (m, ym) => {
+  const [y, mo] = ym.split("-").map(Number);
+  return [...offeneAbweichungen(m, `${ym}-01`, `${ym}-${pad(dim_(y, mo - 1))}`).values()];
+};
+
+/** Die Schaltfläche „Plan freigeben“ / „Erneut freigeben“ — nur mit plan.publish. Seit der Designreferenz (Ansicht 08)
+ *  steht sie im Monatsplan rechts in der Aktionsleiste (FreigabeKnopf), die Leiste darunter zeigt nur noch den Stand. */
+export function FreigabeKnopf({ sitz, ym, akt }) {
+  const m = sitz.mandant;
+  if (!darf(sitz, "plan.publish")) return null;
+  const f = freigabeStand(m, ym);
+  const offen = offeneImMonat(m, ym);
+  const offenRecht = offen.filter((b) => b.stufe === "recht").length;
+  return (
+    <Btn kind={f ? "plain" : "primary"} onClick={() => {
+      if (offen.length && typeof window !== "undefined" && !window.confirm(
+        `Im Plan stehen ${offen.length} bewusst bestätigte Abweichungen${offenRecht ? `, davon ${offenRecht} gegen gesetzliche Vorgaben` : ""}. `
+        + "Sie sind in der Prüfung einzeln aufgeführt. Plan trotzdem freigeben?")) return;
+      akt.freigeben(ym); }}>
+      {f ? "Erneut freigeben" : "Plan freigeben"}</Btn>);
+}
+
 /* =========================== FREIGABE DES PLANS ========================== */
-export function Freigabeleiste({ sitz, ym, akt }) {
+export function Freigabeleiste({ sitz, ym, akt, ohneKnopf }) {
   const m = sitz.mandant;
   const f = freigabeStand(m, ym);
-  const darfFreigeben = darf(sitz, "plan.publish");
   const sicher = planungssicherheit(m, ym);
-  const [y, mo] = ym.split("-").map(Number);
-  const offen = [...offeneAbweichungen(m, `${ym}-01`, `${ym}-${pad(dim_(y, mo - 1))}`).values()];
+  const offen = offeneImMonat(m, ym);
   const offenRecht = offen.filter((b) => b.stufe === "recht").length;
   return (
     <Card style={{ padding: "14px 20px", marginBottom: 18, display: "flex", alignItems: "center",
@@ -32,11 +52,6 @@ export function Freigabeleiste({ sitz, ym, akt }) {
         <Pill tone={offenRecht ? "danger" : "warn"}>
           {offen.length} bestätigte Abweichung{offen.length === 1 ? "" : "en"}{offenRecht ? `, davon ${offenRecht} ${offenRecht === 1 ? "Rechtsverstoß" : "Rechtsverstöße"}` : ""}
         </Pill>)}
-      {darfFreigeben && <Btn kind={f ? "plain" : "primary"} onClick={() => {
-        if (offen.length && typeof window !== "undefined" && !window.confirm(
-          `Im Plan stehen ${offen.length} bewusst bestätigte Abweichungen${offenRecht ? `, davon ${offenRecht} gegen gesetzliche Vorgaben` : ""}. `
-          + "Sie sind in der Prüfung einzeln aufgeführt. Plan trotzdem freigeben?")) return;
-        akt.freigeben(ym); }}>
-        {f ? "Erneut freigeben" : "Plan freigeben"}</Btn>}
+      {!ohneKnopf && <FreigabeKnopf sitz={sitz} ym={ym} akt={akt} />}
     </Card>);
 }
