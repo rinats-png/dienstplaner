@@ -135,6 +135,16 @@ describe("41 Datenschutz", () => {
   });
 });
 
+/* Design-Abgleich 42 (W4, 2026-12-03): nur Stil (rechtstexte.jsx bleibt byte-gleich, Pin v4-3b-einstieg unverändert):
+   Kartenspalte bis 400 px wie die Referenz, Pfeil schräg nach oben. */
+describe("42 Rechtliches: Abgleich nur im Stil", () => {
+  it("Kartenspalte 280–400 px, Pfeil um −45° gedreht", () => {
+    const stil = lies("src/v4/app-stil.js");
+    expect(stil).toContain(".rechtsraster-karten{display:grid; grid-template-columns:minmax(280px, 400px) 1fr;");
+    expect(stil).toContain(".rechtskarte-pfeil svg{transform:rotate(-45deg);}");
+  });
+});
+
 describe("42 Rechtliches", () => {
   it("in der Anwendung Karten mit Symbol und Pfeil; im Rechtsfenster die bisherige Liste", async () => {
     const { Rechtliches } = await import("../src/rechtstexte.jsx");
