@@ -108,6 +108,7 @@ describe("rueckweg-sichern.sh", { timeout: 120000 }, () => {
       { env: { ...process.env, CENTRIC_KOPIEN_WERKZEUG: WERKZEUG, TMPDIR: temp }, stdio: "ignore" });
     const ende = new Promise((ok) => { kind.on("exit", ok); });
     for (let i = 0; i < 200 && !readdirSync(app).some((n) => n.startsWith(".unfertig")); i++) await new Promise((ok) => { setTimeout(ok, 25); });
+    expect(readdirSync(app).some((n) => n.startsWith(".unfertig")), "Lauf war beim Kill unterwegs (sonst trivial grün)").toBe(true);   // W14 I-2
     kind.kill("SIGTERM");
     await ende;
     expect(readdirSync(app).filter((n) => n.includes(".vor-") || n.startsWith(".unfertig"))).toEqual([]);

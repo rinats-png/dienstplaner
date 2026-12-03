@@ -9,7 +9,7 @@
          Wiederherstellungsprobe und ob ihr Snapshot bliebe; Sperre wie der tägliche Lauf (75).
    ========================================================================== */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from "node:fs";
 import { spawnSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -56,7 +56,11 @@ describe("S-2 restic-Aufbewahrung", { timeout: 60000 }, () => {
       .toBe("--keep-within-daily 10d --keep-within-weekly 46d");
     for (const z of [["RESTIC_AUFBEWAHRUNG=kurz"], ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=0"],
       ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=30", "RESTIC_TAEGLICH_TAGE=31"],
-      ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=60d"], ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=401"]])
+      ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=60d"], ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=401"],
+      /* W13 L-1: Überlauf der Bash-Arithmetik (2^64+1 wäre sonst 1). */
+      ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=18446744073709551617"],
+      ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=60", "RESTIC_TAEGLICH_TAGE=18446744073709551617"],
+      ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=060"]])
       expect(optionen(konfig(z)).status, z.join(" ")).toBe(78);
   });
 
@@ -89,12 +93,18 @@ describe("S-2 restic-Aufbewahrung", { timeout: 60000 }, () => {
     expect(r.stdout).toMatch(/entfiele: 2026-09-20T02:30:00Z aaaa1111/);
     expect(r.stdout).toMatch(/letzte Wiederherstellungsprobe: 2026-12-03T04:15:00Z ok, Snapshot cccc3333 bliebe/);
     expect(r.stdout).toMatch(/Nichts gelöscht/);
+    /* W13 L-2: keine JSON-Restdatei. */
+    expect(readdirSync(status).filter((n) => n.startsWith(".loeschvorschau"))).toEqual([]);
 
     const ist = spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), k, "--regel", "ist"], { encoding: "utf8", env: env() });
     expect(ist.status).toBe(0);
     expect(resticLog()).toMatch(/^forget --dry-run --json .*--keep-daily 7 --keep-weekly 4 --keep-monthly 12$/m);
     expect(spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), k, "--prune"], { env: env() }).status).toBe(2);
     expect(spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), k, "--hoechstalter-tage", "x"], { env: env() }).status).toBe(78);
+    /* L-2 auch im Fehlerfall: restic scheitert → keine Restdatei. */
+    writeFileSync(path.join(stub, "forget.json"), "kein json");
+    expect(spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), k], { env: env() }).status).not.toBe(0);
+    expect(readdirSync(status).filter((n) => n.startsWith(".loeschvorschau"))).toEqual([]);
   });
 
   it.skipIf(!FLOCK)("A3: hält ein anderer Lauf die Sperre → 75, kein restic-Aufruf", async () => {

@@ -205,8 +205,10 @@ Gesamtkonzept und 60-Tage-Rechnung: `docs/BETRIEB-SICHERUNG-KONZEPT.md`. Hier nu
   4 wöchentlich, 12 monatlich, bis rund 12 Monate) oder `hoechstalter`: `--keep-within-daily <RESTIC_TAEGLICH_TAGE>d
   --keep-within-weekly <RESTIC_HOECHSTALTER_TAGE>d` (Vorgabe 14 und 60). Höchstalter statt Anzahl; täglich für die
   jüngsten Tage, danach je Woche einer — so bleibt auch ein spät erkannter Schaden (bis zum Höchstalter) zurückholbar.
-  `keep-within` zählt vom jüngsten Snapshot aus: Fallen Sicherungen wochenlang aus, entfällt kein Punkt.
-  Die Werte prüft `gemeinsam.sh` (ganze Tage, täglich ≤ Höchstalter ≤ 400, sonst Exit 78).
+  `keep-within` zählt vom **jüngsten Snapshot** aus, nicht von heute: Fallen Sicherungen aus, entfällt kein Punkt. Das
+  Höchstalter ist deshalb **keine harte Obergrenze** — während eines Ausfalls altern die Punkte weiter, und das
+  60-Tage-Budget wird um die Dauer des Ausfalls überschritten (der Totmannschalter meldet den Ausfall nach einem Tag).
+  Die Werte prüft `gemeinsam.sh` (ganze Tage, höchstens drei Ziffern, täglich ≤ Höchstalter ≤ 400, sonst Exit 78).
 - **Nicht umstellen ohne Freigabe** (S-2/S-10). Der erste Lauf mit der neuen Regel entfernt alle älteren Punkte endgültig
   (`--prune`). Die Rechtstexte (AVV, Löschkonzept) nennen heute 7/4/12 und müssen zugleich angepasst werden (S-9).
 - **Löschvorschau** (ändert nichts; nur `forget --dry-run`, nie `--prune`; gleiche Sperre wie der tägliche Lauf):
@@ -223,10 +225,13 @@ Gesamtkonzept und 60-Tage-Rechnung: `docs/BETRIEB-SICHERUNG-KONZEPT.md`. Hier nu
   (alles lesen) und eine Probe auf dem ältesten **bleibenden** Snapshot (`wiederherstellung-probe.sh --snapshot <ID>`).
 - **Manipulationsschutz (Bewertung):** restic kennt keine Schlüssel mit eingeschränkten Rechten — jeder Schlüssel mit
   Schreibzugang zum Speicher kann Snapshots löschen; ein eigener Schlüssel nur für `prune` schützt deshalb nicht. Schutz
-  gibt es nur auf der Speicherseite: (a) S3 mit Versionierung, dem Host per Richtlinie `DeleteObjectVersion` und
-  Änderungen an Versionierung, Lifecycle und Richtlinie verboten (`s3-policy-ablage.json.beispiel`), alte Versionen per
-  Lifecycle nach `<TAGE_NICHT_AKTUELL>` Tagen entfernt (`s3-lifecycle.json.beispiel`) — empfohlen, weil es zum
-  60-Tage-Ziel passt; **die Versionsfrist zählt zum Gesamthöchstalter** (Konzept); (b) Object Lock — stärker, aber eine
+  gibt es nur auf der Speicherseite: (a) S3 mit Versionierung für den Bucket des restic-Repositorys, dem Host per
+  Richtlinie `DeleteObjectVersion` und Änderungen an Versionierung, Lifecycle und Richtlinie verboten
+  (`s3-policy-ablage.json.beispiel`, gemeint für das restic-Repository der Ablage), alte Versionen per Lifecycle nach
+  `<TAGE_NICHT_AKTUELL>` Tagen entfernt (`s3-lifecycle.json.beispiel`) — empfohlen, weil es zum 60-Tage-Ziel passt.
+  Der Schutz reicht **nur so viele Tage wie diese Frist**: Eine Löschung durch einen Angreifer muss innerhalb der Frist
+  erkannt werden (Snapshot-Zahl in der Löschvorschau bzw. `restic snapshots`, Fail-Ping der nächsten Sicherung oder
+  Probe), sonst sind auch die alten Versionen weg. **Die Versionsfrist zählt zum Gesamthöchstalter** (Konzept); (b) Object Lock — stärker, aber eine
   feste Sperrfrist, die auch rechtmäßige Löschung verhindert; nur innerhalb des 60-Tage-Budgets; (c) `rest-server
   --append-only` mit `prune` von einem zweiten Rechner — braucht einen zweiten Server, heute nicht vorhanden. Ob (a)
   beim heutigen Ziel eingerichtet ist, ist auf dem VPS nicht sichtbar und wird vom Betreiber im Speicherkonto bestätigt.

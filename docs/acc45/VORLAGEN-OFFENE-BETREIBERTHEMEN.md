@@ -494,6 +494,10 @@ Option C nur, wenn die Kanzlei eine kürzere Frist für Personenbezug verlangt.
 
 ## 8a. V-SICH · Sicherungen enthalten Klarkennungen (W5, 2026-12-03; zu T-15, T-16, `docs/legal/BACKUP-AUFBEWAHRUNG-ENTSCHEIDUNG.md`)
 
+> **Entschieden (03.12.2026):** Die Betreiberentscheidung `docs/acc45/ENTSCHEIDUNG-SICHERUNG-2026-12-03.md` (S-1 bis
+> S-10) ersetzt die Optionen unten. Ist, Ziel, 60-Tage-Rechnung und die korrigierten Befunde dieses Abschnitts (W13)
+> stehen in `docs/BETRIEB-SICHERUNG-KONZEPT.md`. Der Text unten bleibt als Stand der Vorlage stehen.
+
 Nur Analyse und Optionen. Kein Code geändert, keine Produktion angesehen; die Belege stammen aus dem Repository.
 
 ### Ausgangsstand (belegt)

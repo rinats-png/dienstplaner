@@ -168,9 +168,10 @@ aufbewahrung_optionen() {
   case "$RESTIC_AUFBEWAHRUNG" in
     ist) AUFBEWAHRUNG_OPTS=(--keep-daily 7 --keep-weekly 4 --keep-monthly 12) ;;
     hoechstalter)
-      [[ "$RESTIC_HOECHSTALTER_TAGE" =~ ^[1-9][0-9]*$ && "$RESTIC_HOECHSTALTER_TAGE" -le 400 ]] ||
+      # Höchstens drei Ziffern (W13 L-1): längere Zahlen liefen in der Bash-Arithmetik über (2^64+1 → 1).
+      [[ "$RESTIC_HOECHSTALTER_TAGE" =~ ^[1-9][0-9]{0,2}$ && "$RESTIC_HOECHSTALTER_TAGE" -le 400 ]] ||
         abbruch_konfig "RESTIC_HOECHSTALTER_TAGE muss 1–400 (Tage, ohne Einheit) sein"
-      [[ "$RESTIC_TAEGLICH_TAGE" =~ ^[1-9][0-9]*$ && "$RESTIC_TAEGLICH_TAGE" -le "$RESTIC_HOECHSTALTER_TAGE" ]] ||
+      [[ "$RESTIC_TAEGLICH_TAGE" =~ ^[1-9][0-9]{0,2}$ && "$RESTIC_TAEGLICH_TAGE" -le "$RESTIC_HOECHSTALTER_TAGE" ]] ||
         abbruch_konfig "RESTIC_TAEGLICH_TAGE muss 1 bis RESTIC_HOECHSTALTER_TAGE sein"
       AUFBEWAHRUNG_OPTS=(--keep-within-daily "${RESTIC_TAEGLICH_TAGE}d" --keep-within-weekly "${RESTIC_HOECHSTALTER_TAGE}d") ;;
     *) abbruch_konfig "RESTIC_AUFBEWAHRUNG muss ist oder hoechstalter sein" ;;

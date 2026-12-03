@@ -1,0 +1,157 @@
+# Sicherungskonzept — Ist und Ziel über alle Sicherungsarten (S-1)
+
+**Stand 03.12.2026.** Grundlage: Betreiberentscheidung `docs/acc45/ENTSCHEIDUNG-SICHERUNG-2026-12-03.md` (S-1 bis S-10)
+und der Ist-Zustand auf dem VPS `docs/acc45/SICHERUNG-IST-2026-12-03.md` (Koordinator, nur lesend). Bedienung der
+Skripte: `docs/BETRIEB-SICHERUNG.md`. Keine Rechtsberatung; die rechtliche Einordnung gehört in die gebündelte
+Rechtsprüfung (S-9).
+
+Grundsätze aus der Entscheidung:
+
+- **60 Tage** sind die vorläufig verbindliche technische **Zielsetzung** für Sicherungskopien — keine gesetzliche
+  Frist und keine Zusage. Zugesagt wird nur, was nachgewiesen ist (S-9).
+- **Ist und Ziel stehen getrennt.** Maßgeblich ist der tatsächliche Betriebszustand, nicht die Doku.
+- **Verschachtelte Sicherungen verlängern die Gesamtaufbewahrung nicht** (Abschnitt 1).
+- Irreversible Löschungen bestehender produktiver Daten oder Sicherungen nur nach der jeweiligen ersten Freigabe (S-10).
+
+---
+
+## 1. Die Rechnung: Verschachtelung
+
+Eine Sicherung, die in einer anderen Sicherung steckt, lebt so lange wie **beide zusammen**: Eine In-App-Sicherung,
+die am Tag 0 schon 30 Tage alt ist, liegt im restic-Snapshot dieses Tages; bleibt der Snapshot 21 Tage, ist ihr
+Inhalt am Ende 51 Tage alt. Für jede Kette gilt deshalb:
+
+**Gesamthöchstalter = Höchstalter in der Quelle + Höchstalter jeder Hülle, in der sie steckt ≤ 60 Tage.**
+
+| Kurzzeichen | Größe | Ist | Ziel (Vorschlag, Abschnitt 4) |
+|---|---|---|---|
+| I | In-App-Sicherungen in der Ablage | **ohne Grenze** (Abschnitt 2, Nr. 4) | 30 |
+| P | Spur `centric-spur` (Protokoll) in der Ablage | 30, aber nicht durchgesetzt (Abschnitt 3) | 30, täglich durchgesetzt (S-8) |
+| VL | Sicherungen vor dem Datenschutzlauf | 7 (S-3, seit 0ff4aa0c) | 7 |
+| R | restic-Snapshots außer Haus | bis ~12 Monate | 21 |
+| V | alte Objektversionen im Speicher (Versionierung, Manipulationsschutz) | unbekannt | 7 |
+| L | lokale Kopien auf dem VPS | 7 Stück, kein Alter | 7 Tage |
+| W | Rückwegkopien vor Deployments | keine Rotation | 14 |
+| A | Acronis/IONOS-Sicherung des VPS | unbekannt | ≤ 30 |
+
+Ketten (Ziel, Vorschlag):
+
+| Kette | Rechnung | Ergebnis |
+|---|---|---|
+| Ablage → restic → Versionen | 0 + R + V = 0 + 21 + 7 | 28 |
+| In-App → restic → Versionen | I + R + V = 30 + 21 + 7 | **58** |
+| Spur → restic → Versionen | P + R + V = 30 + 21 + 7 | **58** |
+| Vorlauf → restic → Versionen | VL + R + V = 7 + 21 + 7 | 35 |
+| In-App → lokale Kopie | I + L = 30 + 7 | 37 |
+| In-App → Rückwegkopie | I + W = 30 + 14 | 44 |
+| In-App → Acronis | I + A ≤ 30 + 30 | ≤ 60 |
+
+**Folge für S-2:** Die Vorgabe `RESTIC_HOECHSTALTER_TAGE=60` des Werkzeugs entspricht dem Beispiel der Entscheidung,
+hält die 60 Tage aber **nur**, wenn nichts in restic verschachtelt ist. Das ist nie der Fall (In-App, Spur). Bei der
+Freigabe ist der Wert aus der gewählten Variante einzutragen, im Vorschlag `RESTIC_HOECHSTALTER_TAGE=21`,
+`RESTIC_TAEGLICH_TAGE=14`.
+
+**Keine harte Obergrenze:** restic zählt `keep-within` vom jüngsten Snapshot aus. Fallen Sicherungen aus, entfällt
+kein Punkt, und das Budget wird um die Dauer des Ausfalls überschritten. Das ist gewollt (kein Totalverlust bei
+Ausfall); der Totmannschalter meldet den Ausfall nach einem Tag, die Behebung ist Betriebspflicht.
+
+### Varianten (Entscheidung des Betreibers)
+
+| Variante | I | P | R (täglich/wöchentlich) | V | längste Kette | Was sie kostet |
+|---|---|---|---|---|---|---|
+| **1 (Vorschlag)** | 30 | 30 | 14 / 21 | 7 | 58 | Server-Rückgriff nur 3 Wochen; die Leitung kann 30 Tage selbst zurückholen |
+| 2 | 14 | 14 | 14 / 39 | 7 | 60 | längerer Server-Rückgriff; In-App und Spur nur 2 Wochen (Spur unter den heute genannten 30 Tagen) |
+| 3 | 7 | 7 | 14 / 46 | 7 | 60 | längster Server-Rückgriff; In-App-Rücksprung nur eine Woche |
+
+Variante 1 wird empfohlen: Spätfehler im Plan bemerkt meist die Leitung, und sie holt sie aus der In-App-Sicherung
+selbst zurück; der Server-Rückgriff (restic) dient dem Totalverlust, für den drei Wochen reichen.
+
+---
+
+## 2. Ist je Sicherungsart (03.12.2026)
+
+| Nr. | Art | Ort | Höchstalter heute | Verschlüsselt | Wer löscht | Befund zum Ziel |
+|---|---|---|---|---|---|---|
+| 1 | restic außer Haus | `RESTIC_REPOSITORY` (S3), täglich 02:30 UTC | `--keep-daily 7 --keep-weekly 4 --keep-monthly 12`, bis ~12 Monate; 8 Snapshots, ältester 22.11. | ja (restic) | `sicherung-ausser-haus.sh`, jeder Lauf `forget --prune` | überschreitet; die neue Regel würde heute 0 Snapshots entfernen |
+| 2 | alte Objektversionen im Speicher | Bucket des restic-Repositorys | **unbekannt** (ob Versionierung und Lifecycle eingerichtet sind, ist auf dem VPS nicht sichtbar) | ja (restic-Inhalt) | Lifecycle des Speichers | Betreiber sieht im Speicherkonto nach |
+| 3 | restic Widerrufbuch | eigenes Repository, stündlich | `--keep-last 200 --keep-daily 90` | ja | `widerrufbuch-sicherung.sh` | 90 Tage, aber fast nur HMAC-Werte; Ausnahme `betriebe[].person` (zufällige Personenkennung) im Klartext; Zuschnitt in S-4 (W11) |
+| 4 | In-App-Sicherungen | Ablage `sicherung:<raum>:<marke>` (in restic, lokalen Kopien, Rückwegkopien, Acronis mitgesichert) | beim Anlegen 20 neueste je Kontingent + je älterem Tag die jüngste, **ohne Höchstalter** (`auszuduennen`, `server/funktionen/daten.mjs`); 90 Tage (`SICHERUNGS_PLAN`) **nur im Datenschutzlauf-Modus „an“**, und auch dann **außer den 20 neuesten je Kontingent und Sicherungen ohne Zeitangabe** — das gilt auch für manuelle Sicherungen | wie die Ablage (Klartext auf der Platte) | die App beim Anlegen; der Datenschutzlauf nur in „an“ (heute „vorschau“) | **kein wirksames Höchstalter** |
+| 5 | Sicherungen vor dem Datenschutzlauf | Ablage, Kontingent „vorlauf“ | 7 Tage, eigene Kategorie, nur der betroffene Betrieb (S-3) | wie die Ablage | Datenschutzlauf | entstehen nur im täglichen Datenschutzlauf, nur im Modus „an“ und nur, wenn etwas fällig ist — nicht im Löschlauf der Leitung; heute also keine |
+| 5a | „automatisch vor Verlust“ | Ablage, Kontingent „automatisch“ | wie Nr. 4 | wie die Ablage | wie Nr. 4 | entsteht beim Speichern, wenn ein Bestand auffällig schrumpft (`server/funktionen/daten.mjs`) |
+| 6 | Acronis (IONOS) | Agent auf dem VPS (`aakore`, `acronis_mms`) | **unbekannt** | laut IONOS | IONOS-Plan | Plan und Aufbewahrung im IONOS-Kundenbereich nachsehen (Betreiber); bis dahin keine Zusage |
+| 7 | lokale Kopien des Sicherungslaufs | `~/sicherung/lokal/` | 7 Stück (`LOKAL_BEHALTEN=7`), kein Alter | **nein** | `sicherung-ausser-haus.sh` Schritt 7 (Anzahl) | Verschlüsselung bereit (S-6, `LOKAL_VERSCHLUESSELN`), nicht eingeschaltet |
+| 7a | Altkopien H8 | `~/sicherungen-h8/` | 3 Kopien (02.11., 02.11., 22.11.), keine Rotation | **nein** | niemand | überschreitet bald; Entfernung nach Freigabe |
+| 8 | Rückwegkopien vor Deployments | `/opt/apps/centric-dienstplanung/*.vor-*` | 22× `data.vor-`, 22× `zustand.vor-`, 28× `.env.vor-`, 22× `compose.override.yml.vor-`, dazu `data.vor-rc-20261011…` (~80 Tage) und 3× `compose.yml.vor-*`; **keine Rotation** | **nein** (0600/0700) | niemand | überschreitet; `.env.vor-*` und `zustand.vor-*` tragen Geheimnisse bzw. die Schlüsselepoche |
+| 8a | Deploy-Sicherungen | `deploy-sicherungen/` (`deploy/deploy.sh`) | die 5 jüngsten vollständigen + die der letzten erfolgreichen Auslieferung, kein Alter | nein | `deploy/deploy.sh` (Anzahl) | Bestand auf dem VPS nicht erhoben |
+| 9 | temporäre Wiederherstellungskopien | `~/sicherung/probe/`, Arbeitsordner der Restore-Anleitung, `.unfertig-*` | Probe räumt selbst auf (heute leer); Werkzeuge entfernen ihre Zwischenordner | – | Skripte; Handkopien der Betreiber | in Ordnung; Handkopien nach einem Restore sind nicht geregelt |
+| 10 | Protokolle | Sicherungslogs `~/sicherung/log` (60 Tage), `cron.log` (gekürzt), Container-Log (10 MB × 3), `centric-spur` in der Ablage (30 Tage), Protokoll des Datenschutzlaufs in der Ablage, `betrieb-protokoll.log` | wie genannt | nein (Spur: in restic ja) | Skripte bzw. App | Spur: Befund Abschnitt 3 |
+
+---
+
+## 3. Befunde (Altpunkte aus V-SICH §8a, mit den Korrekturen von W13)
+
+1. **In-App-Sicherungen altern heute nicht aus.** Das Höchstalter von 90 Tagen gilt nur im Modus „an“ des
+   Datenschutzlaufs, und auch dann bleiben die 20 neuesten je Kontingent und Sicherungen ohne Zeitangabe (auch
+   manuelle). Ein Zurückspielen bringt Gelöschtes zurück, solange der Modus nicht „an“ ist (T-15).
+2. **Die Kopie vor dem Datenschutzlauf** gehört zum täglichen Datenschutzlauf (nur Modus „an“, nur bei Fälligem),
+   nicht zum Löschlauf der Leitung. Sie hielt früher den ganzen Raum bis zu 90 Tage; seit S-3 nur den betroffenen
+   Betrieb, höchstens 7 Tage, ohne Verlängerung durch andere Regeln. Die frühere Lücke galt erst ab Modus „an“.
+   Eine Sicherung nur der gelöschten Datensätze wurde verworfen: Für sie gibt es keinen Rückweg, die
+   Betriebssicherung ist mit `betriebWiederherstellen` zurückspielbar.
+3. **„vor Verlust“** entsteht beim Speichern, wenn ein Bestand auffällig schrumpft (`server/funktionen/daten.mjs`),
+   und gehört zum Kontingent „automatisch“.
+4. **Die Zusage „Sicherungskopien binnen 60 Tagen“** steht im Altbestand von AVV und AGB
+   (`docs/legal/BACKUP-AUFBEWAHRUNG-ENTSCHEIDUNG.md`, Abschnitt 3); der Entwurf `legal/compliance-v1` gibt sie nicht.
+   Heute widerspricht ihr die restic-Regel (bis ~12 Monate) und Nr. 1.
+5. **Der Betriebsname steckt in der Raumkennung** und erscheint in Dateinamen der Ablage, in restic-Pfaden und in den
+   lokalen Kopien. Neue Räume bekommen zufällige Kennungen (S-7, W4); bestehende bleiben.
+6. **Nach einem Voll-Restore** gibt es heute kein Verfahren, Löschungen nachzuziehen; das Löschprotokoll liegt in der
+   Ablage und geht mit zurück. Lösung: getrennter Lösch- und Anonymisierungszustand unter `zustand/` (S-4, S-5, W11).
+7. **`centric-spur`** (im Repository geprüft, nicht auf der Produktion). Eine Zeile trägt:
+   - die Raumkennung (mit Betriebsname), die betriebsinterne Personenkennung, Rolle, Weg und Tag;
+   - das IP-Kürzel als HMAC mit einem Schlüssel aus dem Pfeffer — **ohne Pfeffer als ungesalzener SHA-256**, auf
+     64 Bit gekürzt;
+   - freien Text im Feld `zusatz`;
+   - **Klarnamen** nur in den Zeilen zum zweiten Faktor und zum Verwalter (`server/funktionen/einrichten.mjs`): die
+     Namen der Verwalter bzw. des Betreibers. Namen von Kundenpersonen wurden nicht gefunden.
+
+   Gelöscht wird nach 30 Tagen (`spurAufraeumen`), aber **nur** im Modus „an“ des Datenschutzlaufs oder mit 10 %
+   Wahrscheinlichkeit beim Aufruf der Betreiber-Lage. In restic hält die Spur so lange wie die Sicherung selbst.
+   Ziel (S-8): 30 Tage als fester täglicher Schritt unabhängig vom Modus; ohne Pfeffer die IP verwerfen; `zusatz` nur
+   aus einer festen Liste; Klarnamen durch eine Kennung ersetzen.
+
+---
+
+## 4. Ziel je Sicherungsart
+
+„Bereit“ heißt: Werkzeug und Doku liegen vor, eingeschaltet wird nach Freigabe. Höchstalter nach Variante 1.
+
+| Nr. | Art | Höchstalter (Ziel) | Ort | Verschlüsselung | Wer löscht | Weg | Stand |
+|---|---|---|---|---|---|---|---|
+| 1 | restic außer Haus | 21 Tage (täglich 14, wöchentlich bis 21), gemessen am jüngsten Snapshot | S3 | restic | `sicherung-ausser-haus.sh` (`RESTIC_AUFBEWAHRUNG=hoechstalter`) | S-2 | bereit; Löschvorschau `restic-loeschvorschau.sh`, Freigabe offen |
+| 2 | alte Objektversionen | 7 Tage | S3 (Lifecycle) | restic | Lifecycle (`s3-lifecycle.json.beispiel`) | S-2 | Betreiber richtet ein bzw. bestätigt; Löschungen innerhalb der Frist erkennen |
+| 3 | Widerrufbuch | nach S-4 | eigenes Repository | restic | `widerrufbuch-sicherung.sh` | S-4 (W11) | offen |
+| 4 | In-App-Sicherungen | 30 Tage, ohne Ausnahme für die 20 neuesten über dem Höchstalter | Ablage | wie die Ablage | Datenschutzlauf (Plan) | S-8 | offen: `SICHERUNGS_PLAN` anpassen, erst mit Modus „an“ wirksam |
+| 5 | vor dem Datenschutzlauf | 7 Tage | Ablage | wie die Ablage | Datenschutzlauf | S-3 | umgesetzt (0ff4aa0c) |
+| 6 | Acronis | ≤ 30 Tage (I + A ≤ 60) | IONOS | laut IONOS | IONOS-Plan | Betreiber | offen: Plan nachsehen, ggf. anpassen |
+| 7 | lokale Kopien | 7 Tage | `~/sicherung/lokal` | gpg AES256, Schlüssel getrennt | Schritt 7 (Anzahl) | S-6 | bereit (`LOKAL_VERSCHLUESSELN=ja`) |
+| 7a | Altkopien H8 | entfallen | – | – | Betreiber nach Freigabe | S-6/S-10 | nach geprüftem Ersatz |
+| 8 | Rückwegkopien | 14 Tage, je Art die jüngsten 3; `zustand` wird nie zurückgetauscht | App-Verzeichnis | gpg (`deploy/rueckweg-sichern.sh`) | `kopien-verschluesseln.sh aufraeumen` | S-6 | bereit; Rotation nach Freigabe |
+| 8a | Deploy-Sicherungen | 14 Tage | `deploy-sicherungen/` | offen (Vorschlag: wie Nr. 8) | `deploy/deploy.sh` | S-6 | offen |
+| 9 | temporäre Kopien | Ende des Vorgangs | 0700-Ordner | – | Werkzeug bzw. Betreiber | – | Restore-Anleitung: Handkopien nach Abschluss löschen |
+| 10 | Protokolle | Spur 30 Tage (täglich durchgesetzt); Sicherungslogs 60 Tage | wie heute | – | App bzw. Skripte | S-8 | offen (Spur) |
+
+---
+
+## 5. Freigaben und Reihenfolge
+
+1. **Betreiber nachsehen:** Acronis-Plan (Nr. 6); Versionierung und Lifecycle-Frist des restic-Buckets (Nr. 2);
+   zweite Ablage des Kopienschlüssels (S-6, `docs/BETRIEB-SICHERUNG.md` 2.10).
+2. **Variante wählen** (Abschnitt 1). Danach die Rechtstexte (AVV, Löschkonzept, heute 7/4/12) zusammen mit der
+   Umstellung ändern (S-9).
+3. **Verschlüsselung einschalten** (S-6): `LOKAL_VERSCHLUESSELN=ja`, Rückwegsatz mit `rueckweg-sichern.sh`.
+4. **Löschfreigabe vorlegen** (Koordinator): restic-Löschvorschau (Zahl der entfallenden Snapshots, bleibende Punkte,
+   letzte Probe), Altkopien (H8, `*.vor-*`, `data.vor-rc`) nach geprüftem verschlüsseltem Ersatz.
+5. **Datenschutzlauf** (S-8): Zählvorschau auf einer Kopie, dann Modus „an“ — erst damit greifen Nr. 4 und die
+   Wiederanwendung beim In-App-Zurückspielen.
+6. **Restore-Wiederanwendung** für den Server-Restore (S-4, S-5, W11).

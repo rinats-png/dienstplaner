@@ -49,6 +49,11 @@ aufbewahrung_optionen
 
 if ! sperre_nehmen; then exit "$CODE_GESPERRT"; fi
 
+ANTWORT=""
+BEHALTEN_ANTWORT=0
+# shellcheck disable=SC2317,SC2329
+antwort_weg() { if [[ -n "$ANTWORT" && "$BEHALTEN_ANTWORT" -eq 0 ]]; then rm -f -- "$ANTWORT"; fi; }
+trap antwort_weg EXIT   # W13 L-2: keine Restdatei, auch nicht nach einem Fehler
 ANTWORT="$(mktemp "$STATUS_VERZEICHNIS/.loeschvorschau-XXXXXX.json")"
 chmod 600 "$ANTWORT"
 # Kein --prune: forget --dry-run entfernt weder Snapshots noch Daten.
@@ -56,7 +61,8 @@ restic_lauf forget --dry-run --json --host "$RESTIC_HOST" --tag centric --group-
 
 echo "Löschvorschau restic ($(date -u +%Y-%m-%dT%H:%M:%SZ)), Regel $RESTIC_AUFBEWAHRUNG: ${AUFBEWAHRUNG_OPTS[*]}"
 if ! command -v python3 >/dev/null; then
-  echo "python3 fehlt — Antwort von restic liegt unter $ANTWORT (Modus 600); bitte von Hand auswerten."
+  BEHALTEN_ANTWORT=1
+  echo "python3 fehlt — Antwort von restic liegt unter $ANTWORT (Modus 600); bitte von Hand auswerten und danach löschen."
   echo "Nichts gelöscht (forget --dry-run, kein --prune)."
   exit 0
 fi
@@ -84,5 +90,4 @@ if os.path.exists(sys.argv[2]):
 else:
     print("letzte Wiederherstellungsprobe: keine probe-status.json gefunden")
 PY
-rm -f -- "$ANTWORT"
 echo "Nichts gelöscht (forget --dry-run, kein --prune)."
