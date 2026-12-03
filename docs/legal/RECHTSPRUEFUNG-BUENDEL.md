@@ -4,7 +4,7 @@
 
 - **Zweck:** Die Fragen, die eine Kanzlei bzw. der oder die Datenschutzbeauftragte beantworten soll, stehen hier an einer Stelle (Rechtsprüfung E-18). Die Grundlagen liegen in den verlinkten Dateien.
 - **Anlass dieses Abschnitts:** Betreiberentscheidung S-9 (`docs/acc45/ENTSCHEIDUNG-SICHERUNG-2026-12-03.md`).
-- **Stand und Bearbeiter:** Repository acc45 `c5803e6d`, W8, 03.12.2026.
+- **Stand und Bearbeiter:** Repository acc45 `c5803e6d`, Betriebswerte nach acc45 `48e94071` (`SICHERUNG-IST-2026-12-03.md`), W8, 03.12.2026.
 
 **Regeln dieser Unterlage**
 1. **Ist** und **Ziel** stehen immer getrennt.
@@ -39,11 +39,30 @@ Grundlagen: `docs/legal/BACKUP-AUFBEWAHRUNG-ENTSCHEIDUNG.md` (Vorlage vom 07.11.
 | Anbieter-Snapshots (IONOS/Acronis), lokale VPS-Kopien, Rückwegkopien vor Deployments, temporäre Wiederherstellungskopien | im Repository nicht beschrieben bzw. ohne automatische Löschung | unbekannt | `docs/legal/BACKUP-AUFBEWAHRUNG-ENTSCHEIDUNG.md` §1; `docs/RESTORE-ANLEITUNG.md` (Weg C) |
 | Sicherungsprotokolle | 60 Tage (`sicherung-<UTC>.log`) | Personenbezug nicht geprüft | `docs/BETRIEB-SICHERUNG.md` (laut Vorlage §1) |
 
-**Ist (Betrieb):**
-- Laut Projektinformation läuft die Sicherung außer Haus täglich um 02:30 UTC, mit monatlicher Wiederherstellungsprobe.
-- Den tatsächlichen Bestand (Zahl und Alter der Snapshots, Lifecycle-Regel, Snapshots beim Anbieter, lokale Kopien) erhebt der Koordinator nur lesend (S-1). **Bis dahin unbelegt.**
+**Ist (Betrieb)** (Erhebung des Koordinators vom 03.12.2026, nur lesend (`docs/acc45/SICHERUNG-IST-2026-12-03.md`, acc45 @ `48e94071`)):
 
-**Folge:** Die Gesamtaufbewahrung ist heute **nicht** auf 60 Tage begrenzt. Über restic (12 Monatsstände), die Objektversionen und die In-App-Ausnahme „20 neueste“ kann sie deutlich länger sein. Wie lange genau, ist ohne den Betriebsbefund nicht bestimmbar.
+| Sicherungsart | Bestand am 03.12.2026 | Verschlüsselt | Rotation |
+|---|---|---|---|
+| restic außer Haus (Cron 02:30 UTC) | 8 Snapshots, ältester vom 22.11.2026 | ja (restic) | Regel 7/4/12 bei jedem Lauf; heute ist kein Snapshot älter als 60 Tage |
+| restic Widerrufbuch | nicht erhoben | ja | `--keep-last 200 --keep-daily 90` |
+| IONOS Object Storage: Lifecycle-Regel und Versionierung | **unbelegt** (Anfrage beim Betreiber) | – | – |
+| Lokale Kopien des Sicherungslaufs (`~/sicherung/lokal/`) | 7 Kopien, alle vom 03.12. | **nein** (JSON im Klartext, Verzeichnis 0700) | nach Anzahl (7), kein Höchstalter |
+| Altkopien `~/sicherungen-h8/` | 3 Kopien (02.11., 02.11., 22.11.) | **nein** | **keine** |
+| Rückwegkopien vor Deployments (`*.vor-*`) | je 22 Sätze `data.vor-`/`zustand.vor-`, 28× `.env.vor-`, dazu `data.vor-rc-20261011…` mit Daten vom 14.09.2026 (rund 80 Tage) | **nein** (Dateirechte 0600/0700) | **keine** |
+| In-App-Sicherungen | 23 Dateien, alle vom 03.12.; liegen in der Ablage und damit **verschachtelt** in restic | wie die Ablage | anwendungsseitig, nach Alter nur im Modus „an“ (live nicht „an“, Abschnitt 2) |
+| Acronis (IONOS) | Agent aktiv (`aakore`, `acronis_mms`) | laut IONOS | **Plan und Aufbewahrung unbekannt** (nur im IONOS-Kundenbereich sichtbar) |
+| Wiederherstellungsprobe | monatlich, zuletzt 03.12. 04:15 UTC; räumt selbst auf | – | – |
+
+**Folge:**
+- Die Gesamtaufbewahrung ist heute **nicht** auf 60 Tage begrenzt und **nicht bestimmbar**.
+- Schon heute über dem Ziel: `data.vor-rc` (Daten vom 14.09.2026).
+- Ohne Rotation und deshalb bald über dem Ziel: `~/sicherungen-h8/` (ab 02.11.) und die Rückwegkopien.
+- Nach oben offen sind:
+  - die restic-Regel (bis rund 12 Monate);
+  - die Verschachtelung der In-App-Sicherungen in restic: Gesamthöchstalter = In-App + restic;
+  - die Objektversionen im Object Storage (unbelegt);
+  - Acronis (unbekannt).
+- Eine Regel „täglich 14 Tage, wöchentlich bis 60 Tage“ würde heute **0** restic-Snapshots entfernen (Löschvorschau, nichts ausgeführt).
 
 **Fragen an die Rechtsprüfung:**
 - Q1.1 Genügt eine **vorläufige technische Zielsetzung** von 60 Tagen für Sicherungen, wenn sie im Vertrag als Ziel, nicht als Zusage, steht? Wie ist das zu formulieren, solange der Ist-Zustand länger ist?
@@ -66,7 +85,11 @@ Grundlagen: `docs/legal/BACKUP-AUFBEWAHRUNG-ENTSCHEIDUNG.md` (Vorlage vom 07.11.
 - **Kompletter restic-Restore:** Es fehlt ein Löschverzeichnis für Raumlöschungen und Art.-17-Löschungen. Die Restore-Anleitung verlangt, Zugangsentzüge aus Protokollen zu wiederholen; für Löschungen personenbezogener Daten fehlt diese Anweisung (`docs/legal/BACKUP-AUFBEWAHRUNG-ENTSCHEIDUNG.md` §2).
 - Der 9-Schritte-Nachweis (S-5) ist nicht erbracht; er ist bei W11 beauftragt.
 
-**Ist (Betrieb):** Der produktive Modus von `CENTRIC_DATENSCHUTZLAUF` ist hier nicht belegt (Vorgabe im Quelltext: „vorschau“).
+**Ist (Betrieb)** (Erhebung des Koordinators vom 03.12.2026, nur lesend (`docs/acc45/SICHERUNG-IST-2026-12-03.md`, acc45 @ `48e94071`)):
+- `CENTRIC_DATENSCHUTZLAUF` steht live **nicht** auf „an“.
+- Folge: Eine In-App-Wiederherstellung wendet heute keine Fristen an; fristabgelaufene Daten kämen zurück und würden nur gemeldet.
+- Für den restic-Restore gibt es ohnehin keinen Weg (siehe Ist (Repo)).
+- Die Wiederanwendung von Löschungen nach einem Restore ist damit im Betrieb **auf keinem Weg** gewährleistet.
 
 **Fragen an die Rechtsprüfung:**
 - Q2.1 Genügt die **Wiederanwendung beim Restore** (gelöschte Daten liegen weiter in Sicherungen, werden aber nie wieder wirksam) für Art. 17 DSGVO, solange die Sicherung nicht vorzeitig gelöscht wird?
@@ -85,7 +108,11 @@ Grundlagen: `docs/legal/BACKUP-AUFBEWAHRUNG-ENTSCHEIDUNG.md` (Vorlage vom 07.11.
 - Für Widerrufe gibt es einen getrennten Zustand: `zustand/`, eigene stündliche Sicherung, 200 Stände bzw. 90 Tage (`deploy/sicherung/README.md`).
 - **Für Löschungen und Anonymisierungen gibt es keinen getrennten Zustand.** Das Protokoll des Löschlaufs liegt in der Ablage und wird beim Restore mit zurückgesetzt (`docs/legal/BACKUP-AUFBEWAHRUNG-ENTSCHEIDUNG.md` §2, letzter Punkt).
 
-**Ist (Betrieb):** nicht anwendbar, weil nicht gebaut.
+**Ist (Betrieb):** Ein Löschzustand ist nicht anwendbar, weil er nicht gebaut ist.
+
+Nach der Erhebung des Koordinators vom 03.12.2026, nur lesend (`docs/acc45/SICHERUNG-IST-2026-12-03.md`, acc45 @ `48e94071`) gilt außerdem:
+- Unter `zustand/` liegen heute nur Widerrufbuch und Schlüsselepoche.
+- Davon gibt es 22 unverschlüsselte Rückwegkopien `zustand.vor-*`, ohne Rotation.
 
 **Fragen an die Rechtsprüfung:**
 - Q3.1 Ist die Aufbewahrung gepfefferter Kennungen gelöschter Personen bzw. Konten **erforderlich und zulässig**? Grundlage wäre Art. 17 Abs. 3 bzw. Art. 6 Abs. 1 lit. c/f DSGVO, um die Löschung nach einem Restore durchzusetzen.
@@ -107,7 +134,16 @@ Grundlagen: `docs/legal/BACKUP-AUFBEWAHRUNG-ENTSCHEIDUNG.md` (Vorlage vom 07.11.
 - **Lokale Kopien auf dem VPS** (Rückweg, `deploy-sicherungen/`): keine Verschlüsselung dokumentiert.
 - **Container:** läuft nicht privilegiert, Dateisystem schreibgeschützt (`deploy/compose.yml`).
 
-**Ist (Betrieb):** Bestandsaufnahme der lokalen Kopien und der Datenträgerverschlüsselung beim Anbieter durch den Koordinator (S-6). **Unbelegt.**
+**Ist (Betrieb)** (Erhebung des Koordinators vom 03.12.2026, nur lesend (`docs/acc45/SICHERUNG-IST-2026-12-03.md`, acc45 @ `48e94071`)):
+- **Verschlüsselt** ist nur restic (außer Haus und Widerrufbuch).
+- **Unverschlüsselt** sind:
+  - die 7 lokalen Kopien in `~/sicherung/lokal/` (JSON im Klartext, Verzeichnis 0700);
+  - die 3 Kopien in `~/sicherungen-h8/`;
+  - alle Rückwegkopien (`data.vor-*`, `zustand.vor-*`, `.env.vor-*`, `compose*.vor-*`), Dateirechte 0600/0700.
+- `.env.vor-*` enthalten Geheimnisse, `zustand.vor-*` die Schlüsselepoche.
+- Die Zugriffsbegrenzung beruht heute allein auf den Dateirechten.
+- Acronis: laut IONOS verschlüsselt, **unbelegt**.
+- Datenträgerverschlüsselung beim Anbieter: **unbelegt**.
 
 **Fragen an die Rechtsprüfung:**
 - Q4.1 Genügt für Art. 32 DSGVO eine Verschlüsselung **nur der Sicherungen** (restic, künftig lokale Kopien), wenn die laufende Ablage auf einem Anbieter-Datenträger ohne belegte Verschlüsselung liegt?
@@ -163,6 +199,11 @@ Grundlagen: `docs/legal/BACKUP-AUFBEWAHRUNG-ENTSCHEIDUNG.md` (Vorlage vom 07.11.
   - Automatisch gelöscht werden nur selbst angelegte Testräume, nach 30 + 90 Tagen (`server/lib/aufraeumen.mjs:76-77`).
 - **Zusammenspiel:** Ein gelöschter Raum liegt weiter in allen Sicherungen, bis diese rotieren. Ein restic-Komplett-Restore brächte ihn zurück, weil kein Löschverzeichnis für Raumlöschungen existiert (Abschnitt 2).
 
+**Ist (Betrieb)** (Erhebung des Koordinators vom 03.12.2026, nur lesend (`docs/acc45/SICHERUNG-IST-2026-12-03.md`, acc45 @ `48e94071`)):
+- **Produktivlöschung:** Der Datenschutzlauf ist live nicht „an“; nach Fristen wird nichts gelöscht.
+- **Rotation:** restic rotiert (7/4/12). Die lokalen Kopien rotieren nur nach Anzahl. Altkopien H8 und Rückwegkopien rotieren **nicht**. Acronis ist unbekannt.
+- **Folge:** Ein gelöschter Raum bliebe heute zeitlich unbegrenzt in den Rückwegkopien und den H8-Kopien, bis diese von Hand entfernt werden. Diese Entfernung gehört nach S-6 in die Löschfreigabe.
+
 **Fragen an die Rechtsprüfung:**
 - Q7.1 Ab wann läuft die Frist für **Sicherungskopien** nach Vertragsende: ab Löschung im Produktivbestand oder ab Vertragsende?
 - Q7.2 Ist eine Löschbestätigung zulässig, die ausdrücklich nur den Produktivbestand umfasst und für Sicherungen auf die Rotation verweist?
@@ -179,7 +220,7 @@ Die Stellen sind nicht geändert; Änderungen an `rechtliches/` und an der Websi
 
 | Fundstelle | Aussage (gekürzt) | Markierung | Begründung |
 |---|---|---|---|
-| `website/build.py:1154-1155` | „Sicherungen liegen auf demselben Server.“ | [WIDERSPRICHT IST] | Laut Repository und Projektinformation gibt es eine Sicherung außer Haus (restic, Object Storage). Die Aussage beschreibt nur die In-App-Sicherungen. |
+| `website/build.py:1154-1155` | „Sicherungen liegen auf demselben Server.“ | [WIDERSPRICHT IST] | Belegt am 03.12.: Es gibt eine Sicherung außer Haus (restic, 8 Snapshots) und einen aktiven Acronis-Agenten. Die Aussage beschreibt nur die In-App- und die lokalen Kopien. |
 | `website/build.py:1169-1171` | „Löschfristen automatisch … voreingestellt sind 24 Monate. Nach Ablauf werden alte Daten anonymisiert.“ | [NICHT NACHGEWIESEN] [WIDERSPRICHT IST] | Der automatische Lauf löscht nur im Modus „an“ (Vorgabe „vorschau“). Nach Austritt sind 6 Monate für Stammdaten voreingestellt, 24 Monate gelten für Plan- und Zeitdaten. |
 | `website/build.py:1186` | AV-Unterlagen: „Löschkonzept und Nachweis der Löschung“ | [NICHT NACHGEWIESEN] | Ein Löschnachweis mit Regel, Anzahl, Ergebnis und Fehler ist nur teilweise gebaut (A-8, 8.5). Einen Nachweis über Sicherungen gibt es nicht. |
 | `website/build.py:1209-1211` | „Sicherungen entstehen automatisch … lassen sich aus der Anwendung wiederherstellen.“ | – (keine Frist) | Hinweis: Dass ein Restore gelöschte Daten zurückbringen kann, solange der Lauf nicht „an“ steht, wird nicht erwähnt. |
@@ -211,4 +252,7 @@ Die Stellen sind nicht geändert; Änderungen an `rechtliches/` und an der Websi
 - Sie ändert keine Skripte, Werte, Schalter oder Rechtstexte.
 - Sie löst kein `forget`, `prune` und keinen Löschlauf aus.
 - Sie bewertet nicht, ob eine Frist rechtlich genügt; das ist Sache der Rechtsprüfung.
-- Werte aus dem Betrieb (VPS, Anbieterkonto) trägt der Koordinator nach seiner Bestandsaufnahme (S-1, S-6) nach. Bis dahin steht dort „unbelegt“.
+- Die Werte aus dem Betrieb stammen aus `docs/acc45/SICHERUNG-IST-2026-12-03.md` (03.12.2026). Noch **unbelegt** und beim Betreiber angefragt:
+  - Lifecycle-Regel und Versionierung des Object Storage;
+  - Plan und Aufbewahrung bei Acronis;
+  - Verschlüsselung der Datenträger beim Anbieter.
