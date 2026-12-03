@@ -167,7 +167,7 @@ describe("P18-3 Aktion mit Ablage", () => {
     expect(e.status).toBe(200);
     expect(e.daten).toMatchObject({ ok: true, aenderungen: 2, konflikte: 0 });
     expect(e.ausgang).toBe("erfolg");
-    expect(e.spur).toBe(`Plan veröffentlichen geprüft · Monat ${YM} · Rolle planer · Änderungen 2 · Konflikte 0`);
+    expect(e.spur).toBe(`Plan veröffentlichen geprüft · Monat ${YM} · Rolle planer · Änderungen 2 · Konflikte 0 · Befunde sperrend 1 warnend 0`);   // Spät 14–22 vor Früh: Ruhezeit (Review H-1)
     expect(e.spur).not.toMatch(/a1|b1|p1|2099-05-1/);
     const nachher = await B.bestandLesen(laden(), R);
     expect(nachher.stand).toBe(vorher.stand);

@@ -32,9 +32,10 @@ const person = (id, rolle = "mitarbeiter", extra = {}) => ({ id, vorname: `V${id
   eintritt: "2020-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], ...extra });
 const zelle = (wert, basis) => ({ wert, basis, herkunft: "mensch", am: "2099-05-01T08:00:00Z", von: "p1" });
 /* Folge F F S frei ab 2099-05-01 (12. frei, 13. F). Entwurf: a1 am 12. S, b1 am 13. frei, a1 am 05. (verfallen) S. */
-function betrieb({ id = "m1", zellen, extra = {}, p1 = {} } = {}) {
+/* Spät 10–18 Uhr: 12 h Ruhe bis Früh 6 Uhr — fachlich sauber. spaet: ["14:00","22:00"] gibt die Ruhezeitsperre (Review W6b H-1). */
+function betrieb({ id = "m1", zellen, extra = {}, p1 = {}, spaet = ["10:00", "18:00"] } = {}) {
   const m = { id, name: `Haus ${id}`, einheiten: [{ id: "e1", name: "WB" }],
-    dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00" }, { id: "S", name: "Spät", start: "14:00", ende: "22:00" }],
+    dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00" }, { id: "S", name: "Spät", start: spaet[0], ende: spaet[1] }],
     zyklus: { tage: ["F", "F", "S", "-"] }, anker: "2099-05-01",
     personen: [person("a1"), person("b1"), person("p1", "planer", p1), person("l1", "leitung")],
     abweichungen: {}, abwesenheiten: [], erfassung: {}, einstempeln: {}, anfragen: [], aenderungen: [], nachrichten: [],
@@ -93,7 +94,7 @@ describe("P18-4 Schreiben", () => {
     expect(v.verlauf[1]).toEqual({ version: 4, art: "veroeffentlichung", am: JETZT.toISOString(), von: "p1", inhalt, geaendert: 2, empfaenger: 2 });
     expect(m.freigaben[YM]).toEqual({ stand: 4, zeit: JETZT.toISOString(), durch: null });
     expect(pruefeEntwurfsmodell(m)).toBeNull();
-    expect(e.spur).toBe(`Plan veröffentlicht · Monat ${YM} · Version 4 · Rolle planer · Änderungen 2 · Betroffene 2`);
+    expect(e.spur).toBe(`Plan veröffentlicht · Monat ${YM} · Version 4 · Rolle planer · Änderungen 2 · Betroffene 2 · Bestätigungen 0`);
     expect(e.spur).not.toMatch(/a1|b1|p1|2099-05-1/);
   });
 
@@ -169,6 +170,87 @@ describe("P18-4 Schreiben", () => {
     const store = { get: () => { throw new Error("gelesen"); }, getWithMetadata: () => { throw new Error("gelesen"); }, setJSON: () => { throw new Error("geschrieben"); } };
     const e = await veroeffentlichenAktion({ store, sitzung: PL("x"), rumpf: { bestaetigt: true }, jetzt: JETZT });
     expect(e.daten.code).toBe("entwurfsmodell-aus");
+  });
+});
+
+/* ---------------------------------------------------------------- Review W6b H-1: Fachprüfung */
+describe("P18-4b Fachprüfung beim Veröffentlichen (Review W6b H-1)", () => {
+  const blobs = async (r) => (await laden().list({ prefix: `veroeffentlicht:${r}:` })).blobs;
+  const pruefen = (r, m, extra = {}) => veroeffentlichenAktion({ store: laden(), sitzung: PL(r), rumpf: rumpf(m, { bestaetigt: false, ...extra }), jetzt: JETZT }, true);
+
+  it("Pflicht-Mutation: Spät bis 22 Uhr vor Früh um 6 (Ruhezeit) — Absage befund-sperrt, Stand unverändert, kein Abbild", async () => {
+    const m0 = betrieb({ spaet: ["14:00", "22:00"] });
+    const r = await raum([m0]);
+    const vorher = await lesen(r);
+    const e = await los(r, m0);
+    expect(e).toMatchObject({ status: 409, daten: { ok: false, code: "befund-sperrt" }, ausgang: "abgewiesen" });
+    expect(e.daten.text).toMatch(/Ruhezeit unter 11 Stunden/);
+    expect(e.spur).toBe("Plan veröffentlichen · Rolle planer · befund-sperrt");
+    expect(JSON.stringify((await lesen(r)).bestand)).toBe(JSON.stringify(vorher.bestand));
+    expect(await blobs(r)).toEqual([]);
+  });
+
+  it("Prüfmodus meldet die Befunde als Zahlen", async () => {
+    const m0 = betrieb({ spaet: ["14:00", "22:00"] });
+    const r = await raum([m0]);
+    const e = await pruefen(r, m0);
+    expect(e.status).toBe(200);
+    expect(e.daten.befunde).toEqual({ sperrend: 1, warnend: 0 });
+    const sauber = betrieb();
+    const r2 = await raum([sauber]);
+    expect((await pruefen(r2, sauber)).daten.befunde).toEqual({ sperrend: 0, warnend: 0 });
+  });
+
+  it("Entwurf sauber, danach Sofortänderung im veröffentlichten Plan: die Prüfung beim Veröffentlichen sperrt", async () => {
+    /* Beim Anlegen: a1 am 13. frei → Spät am 12. sauber. Danach (veröffentlicht) Früh am 13. → Ruhezeit. */
+    const m0 = betrieb({ spaet: ["14:00", "22:00"], extra: { abweichungen: { "a1|2099-05-13": "F" } },
+      zellen: { "a1|2099-05-12": zelle("S", "-") } });
+    m0.abweichungen["a1|2099-05-13"] = "F";
+    const r = await raum([m0]);
+    const vorher = await lesen(r);
+    const e = await los(r, m0);
+    expect(e.daten.code).toBe("befund-sperrt");
+    expect((await lesen(r)).stand).toBe(vorher.stand);
+  });
+
+  it("neue Vorgabe nach dem Entwurf (Ruhezeit des Betriebs 13 h): bestaetigung-noetig; mit Bestätigung im selben Schreiben", async () => {
+    const m0 = betrieb({ extra: { einstellungen: { entwurfsmodell: { aktiv: true, am: "2099-04-01T08:00:00Z", von: "l1" }, ruhezeit: 13 } } });
+    const r = await raum([m0]);
+    const vorher = await lesen(r);
+    const e = await los(r, m0);
+    expect(e).toMatchObject({ status: 409, daten: { code: "bestaetigung-noetig" } });
+    expect(e.daten.fachbefunde.length).toBeGreaterThan(0);
+    expect((await lesen(r)).stand).toBe(vorher.stand);
+    expect(await blobs(r)).toEqual([]);
+    const bestaetigungen = e.daten.fachbefunde.map((f, i) => ({ id: `bp-${i + 1}`, personId: f.personId, datum: f.datum, dienstId: f.dienstId,
+      befunde: f.befunde.map((b) => ({ regel: b.regel })), aktion: "veroeffentlichen", gelesen: true }));
+    const ok = await los(r, m0, PL(r), { bestaetigungen });
+    expect(ok.status, JSON.stringify(ok.daten)).toBe(200);
+    const m = (await lesen(r)).bestand.mandanten[0];
+    expect(m.bestaetigungen.map((b) => [b.id, b.durchId, b.rolle])).toEqual(bestaetigungen.map((b) => [b.id, "p1", "planer"]));
+    expect(ok.spur).toMatch(/Bestätigungen 1$/);
+  });
+
+  it("sperrender Befund lässt sich nicht bestätigen", async () => {
+    const m0 = betrieb({ spaet: ["14:00", "22:00"] });
+    const r = await raum([m0]);
+    const e = await los(r, m0, PL(r), { bestaetigungen: [{ id: "bp-1", personId: "a1", datum: "2099-05-12", dienstId: "S",
+      befunde: [{ regel: "ruhezeitGesetz" }], aktion: "veroeffentlichen", gelesen: true }] });
+    expect(e.daten.code).toBe("bestaetigung-ungueltig");
+    expect(await blobs(r)).toEqual([]);
+  });
+
+  it("Abbild erst nach allen Prüfungen: scheitert das Schreiben (Konflikt), bleibt kein neues Abbild liegen", async () => {
+    const m0 = betrieb();
+    const r = await raum([m0]);
+    const store = laden();
+    const umweg = new Proxy(store, { get: (t, k) => (k === "setJSON"
+      ? async (...a) => { const x = await t.setJSON(...a); if (String(a[0]).startsWith("veroeffentlicht:"))
+        await B.bestandSchreiben(t, r, { version: 9, mandanten: [{ ...m0, name: "dazwischen" }] }, { durch: "Pruefung" }); return x; }
+      : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
+    const e = await veroeffentlichenAktion({ store: umweg, sitzung: PL(r), rumpf: rumpf(m0), jetzt: JETZT }, true);
+    expect(e.daten.code).toBe("konflikt");
+    expect(await blobs(r)).toEqual([]);
   });
 });
 

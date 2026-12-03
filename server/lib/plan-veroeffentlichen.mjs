@@ -10,6 +10,14 @@
      Zellen werden nie wirksam), Version + Verlauf, freigaben[ym] gespiegelt (durch: null).
      Wiederholung nach Erfolg: 409 bereits-veroeffentlicht. Mitteilungen: P18-5.
    Die frische Sitzung für das Schreiben verlangt daten.mjs (Review W6b I-6).
+   Fachprüfung (Review W6b H-1): Prüfmodus und Schreiben laufen durch dieselbe serverseitige Fachprüfung wie
+   PUT /api/bestand (fachpruefungUebermittlungAsync: ArbZG-Ruhezeit, Schutz- und Einsatzregeln, Qualifikation,
+   Mindestbesetzung) — auf dem frisch gelesenen Stand, also auch mit allem, was sich seit dem Entwurf geändert hat
+   (Abwesenheit, Schutzstatus, Regelwerte). Sperrend: 409 befund-sperrt, nichts geschrieben. Warnend: nur mit
+   Bestätigungen im Rumpf (`bestaetigungen`, derselbe Weg wie im PUT: rechte.mjs bestaetigungenZusammen, Wer und
+   Zeit vom Server) im selben Schreiben, sonst 409 bestaetigung-noetig. Der Prüfmodus meldet `befunde`
+   { sperrend (0/1: mindestens einer), warnend (Zahl der Einteilungen) }. Das Abbild entsteht erst nach allen
+   Prüfungen; scheitert das Schreiben, wird ein neu angelegtes Abbild wieder entfernt.
 
    Dunkel: Ohne ENTWURFSMODELL_AN === true antwortet die Aktion entwurfsmodell-aus,
    ohne zu lesen; daten.mjs leitet den Pfad dann gar nicht hierher (unbekannter Pfad).
@@ -23,7 +31,9 @@
    ========================================================================== */
 import { ENTWURFSMODELL_AN, VERLAUF_HOECHSTENS, betriebMarkiert, aufgeloesterMonat, planInhaltHash, entwurfUeberlagert,
   entwurfZellenHash, planDifferenz, pruefeEntwurfsmodell } from "./entwurfsmodell.mjs";
-import { darfPlanFreigeben, eigenerMandant } from "./rechte.mjs";
+import { darfPlanFreigeben, eigenerMandant, bestaetigungenZusammen, sammelAnzahlSetzen } from "./rechte.mjs";
+import { fachpruefungUebermittlungAsync } from "./schutzdurchsetzung.mjs";
+import { bestaetigungMitteilungen, schutzKonfliktMitteilungen, BESTAETIGUNGEN_JE_SPEICHERN } from "./bestaetigungen.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
@@ -35,13 +45,14 @@ export const VEROEFFENTLICHEN_STATUS = Object.freeze({
   "betrieb-unbekannt": 404, "monat-abgeschlossen": 409, "vergangen": 409, "veroeffentlichung-geaendert": 409,
   "entwurf-geaendert": 409, "entwurf-unstimmig": 409, "entwurf-konflikt": 409, "bereits-veroeffentlicht": 409,
   "konflikt": 409, "bestand-grenze": 422, "schreiben-fehlgeschlagen": 503, "schreiben-unklar": 500,
+  "befund-sperrt": 409, "bestaetigung-noetig": 409, "bestaetigung-ungueltig": 422, "pruefung-zu-lang": 503,
 });
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const MONAT = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const HASH = /^sha256:[0-9a-f]{64}$/;
-const RUMPF_FELDER = ["ym", "basisVersion", "entwurf", "bestaetigt"];
+const RUMPF_FELDER = ["ym", "basisVersion", "entwurf", "bestaetigt", "bestaetigungen"];
 const nein = (code, mehr = {}) => ({ status: VEROEFFENTLICHEN_STATUS[code], daten: { ok: false, code, ...mehr } });
 const letzterTag = (ym) => { const [y, mo] = ym.split("-").map(Number); return `${ym}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, "0")}`; };
 const tagDes = (k) => String(k).split("|")[1] || "";
@@ -73,6 +84,7 @@ function rumpfOk(r) {
   if (typeof r.ym !== "string" || !MONAT.test(r.ym)) return false;
   if (!Number.isInteger(r.basisVersion) || r.basisVersion < 0) return false;
   if (!(r.entwurf === null || (typeof r.entwurf === "string" && HASH.test(r.entwurf)))) return false;
+  if (r.bestaetigungen !== undefined && !(Array.isArray(r.bestaetigungen) && r.bestaetigungen.length <= BESTAETIGUNGEN_JE_SPEICHERN)) return false;
   return r.bestaetigt === undefined || typeof r.bestaetigt === "boolean";
 }
 
@@ -175,6 +187,28 @@ function eigenerBetrieb(mit, sitzung) {
 }
 
 /**
+ * Fachprüfung des veröffentlichten Betriebs gegen den gespeicherten (wie PUT /api/bestand), mit den Bestätigungen des Rumpfs.
+ * { absage } oder { mandant } (Bestätigungen angehängt, Sammelanzahl und Konfliktmitteilungen gesetzt) oder für den
+ * Prüfmodus { befunde }.
+ */
+async function fachlich(m, neuM, rumpf, sitzung, heute, { pruefmodus }) {
+  let kandidat = neuM;
+  if (rumpf.bestaetigungen !== undefined) {
+    const best = bestaetigungenZusammen(m, rumpf.bestaetigungen, sitzung, null);
+    if (best.grund) return { absage: nein("bestaetigung-ungueltig", { text: best.grund }) };
+    kandidat = bestaetigungMitteilungen(m, { ...kandidat, bestaetigungen: best.liste }, sitzung.person);
+  }
+  const fach = await fachpruefungUebermittlungAsync(m, kandidat, heute);
+  if (fach && fach.zeitbudget) return { absage: nein("pruefung-zu-lang") };
+  if (pruefmodus) return { befunde: { sperrend: fach && fach.sperre ? 1 : 0, warnend: fach && fach.warnungen ? fach.warnungen.length : 0 } };
+  if (fach && fach.sperre) return { absage: nein("befund-sperrt", { text: fach.sperre }) };
+  if (fach && fach.warnungen) return { absage: nein("bestaetigung-noetig", { fachbefunde: fach.warnungen, sammelVorschlag: fach.sammelVorschlag || [] }) };
+  kandidat = sammelAnzahlSetzen(kandidat, fach && fach.sammel, m);
+  if (fach && fach.konflikte) kandidat = schutzKonfliktMitteilungen(m, kandidat, fach.konflikte, sitzung.person);
+  return { mandant: kandidat };
+}
+
+/**
  * Die Aktion hinter POST /api/plan-veroeffentlichen.
  * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} a
  * @param {any} [an] Schalter — nur für Prüfungen
@@ -186,12 +220,18 @@ export async function veroeffentlichenAktion({ store, sitzung, rumpf, jetzt }, a
   if (an !== true) return ab(nein("entwurfsmodell-aus"));
   if (!sitzungDarf(sitzung)) return ab(nein("keine-berechtigung"));
   const heute = betriebstag(jetzt);
+  const am = jetzt.toISOString();
   if (!istObjekt(rumpf) || rumpf.bestaetigt !== true) {
     const mit = await bestandLesenStreng(store, sitzung.bestand);
-    const e = veroeffentlichungPruefen(eigenerBetrieb(mit, sitzung), rumpf, { sitzung, heute }, an);
+    const m = eigenerBetrieb(mit, sitzung);
+    const e = veroeffentlichungPruefen(m, rumpf, { sitzung, heute }, an);
     if (e.status !== 200) return ab(e);
-    const d = e.daten;
-    return { ...e, ausgang: "erfolg", spur: `Plan veröffentlichen geprüft · Monat ${d.ym} · Rolle ${rolle} · Änderungen ${d.aenderungen} · Konflikte ${d.konflikte}` };
+    const b = berechnen(m, rumpf, { sitzung, heute }, an);
+    const f = await fachlich(m, veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand: null }), rumpf, sitzung, heute, { pruefmodus: true });
+    if (f.absage) return ab(f.absage);
+    const d = { ...e.daten, befunde: f.befunde };
+    return { status: 200, daten: d, ausgang: "erfolg",
+      spur: `Plan veröffentlichen geprüft · Monat ${d.ym} · Rolle ${rolle} · Änderungen ${d.aenderungen} · Konflikte ${d.konflikte} · Befunde sperrend ${d.befunde.sperrend} warnend ${d.befunde.warnend}` };
   }
   const raum = String(sitzung.bestand);
   return await unterRaumsperre(String(sitzung.bestand), async () => {
@@ -201,33 +241,45 @@ export async function veroeffentlichenAktion({ store, sitzung, rumpf, jetzt }, a
     if (b.absage) return ab(b.absage);
     if (b.konflikte > 0) return ab(nein("entwurf-konflikt", { konflikte: b.konflikte }));
     const basisStand = /^\d+$/.test(String(mit.stand)) ? Number(mit.stand) : null;
-    const neuM = veroeffentlichterBetrieb(m, b, { am: jetzt.toISOString(), sitzung, basisStand });
+    const f = await fachlich(m, veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand }), rumpf, sitzung, heute, { pruefmodus: false });
+    if (f.absage) return ab(f.absage);
+    const neuM = f.mandant;
     if (pruefeEntwurfsmodell(neuM)) return ab(nein("entwurf-unstimmig"));
     const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
     if (!pruefeGestalt(neu, { vorher: mit.bestand }).ok) return ab(nein("bestand-grenze"));
     const v = neuM.veroeffentlichung[b.ym];
-    /* Abbild VOR dem Bestand (idempotent; ein verwaister Blob ist harmlos, der Kern verweist erst danach über den Inhalt). */
+    /* Abbild erst nach allen Prüfungen, VOR dem Bestand (der Kern verweist erst danach über den Inhalt). Inhaltsadressiert:
+       gab es das Abbild schon (gleicher Inhalt einer früheren Version), bleibt es; ein neu angelegtes geht wieder, wenn das
+       Schreiben scheitert (kein verwaistes Abbild, Review W6b). */
+    const schluessel = abbildSchluessel(raum, String(m.id), b.ym, v.inhalt);
+    let neuAngelegt = false;
     try {
-      await store.setJSON(abbildSchluessel(raum, String(m.id), b.ym, v.inhalt), { mandantId: String(m.id), ym: b.ym, version: v.version, inhalt: v.inhalt, plan: b.nachher });
+      const da = await store.getMetadata(schluessel).catch(() => null);
+      if (!da) {
+        await store.setJSON(schluessel, { mandantId: String(m.id), ym: b.ym, version: v.version, inhalt: v.inhalt, plan: b.nachher });
+        neuAngelegt = true;
+      }
     } catch {
       return ab(nein("schreiben-fehlgeschlagen"));
     }
+    const abbildWeg = async () => { if (neuAngelegt) await store.delete(schluessel).catch(() => {}); };
     try {
       const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: "Plan veröffentlichen" });
-      if (!erg.ok) return ab(nein("konflikt"));
+      if (!erg.ok) { await abbildWeg(); return ab(nein("konflikt")); }
     } catch {
       /* Unklar, ob geschrieben: nachlesen — steht die neue Version mit diesem Inhalt da, war es ein Erfolg. */
       try {
         const nach = eigenerBetrieb(await bestandLesenStreng(store, sitzung.bestand), sitzung);
         const x = nach && istObjekt(nach.veroeffentlichung) ? nach.veroeffentlichung[b.ym] : null;
-        if (!(istObjekt(x) && x.version === v.version && x.inhalt === v.inhalt && x.am === v.am)) return ab(nein("schreiben-fehlgeschlagen"));
+        if (!(istObjekt(x) && x.version === v.version && x.inhalt === v.inhalt && x.am === v.am)) { await abbildWeg(); return ab(nein("schreiben-fehlgeschlagen")); }
       } catch {
         return ab(nein("schreiben-unklar"));
       }
     }
     const betroffene = new Set(b.diff.map((d) => d.person)).size;
+    const neueBest = Array.isArray(neuM.bestaetigungen) ? neuM.bestaetigungen.length - (Array.isArray(m.bestaetigungen) ? m.bestaetigungen.length : 0) : 0;
     return { status: 200, ausgang: "erfolg",
-      spur: `Plan veröffentlicht · Monat ${b.ym} · Version ${v.version} · Rolle ${rolle} · Änderungen ${b.diff.length} · Betroffene ${betroffene}`,
+      spur: `Plan veröffentlicht · Monat ${b.ym} · Version ${v.version} · Rolle ${rolle} · Änderungen ${b.diff.length} · Betroffene ${betroffene} · Bestätigungen ${neueBest}`,
       daten: { ok: true, geschrieben: true, ym: b.ym, version: v.version, aenderungen: b.diff.length, betroffene, konflikte: 0 } };
   });
 }
