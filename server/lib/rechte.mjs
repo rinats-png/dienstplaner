@@ -777,6 +777,33 @@ export function personenRueckfuellen(altM, neuM, sitzung) {
 const gleichJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+/* Entwurfsmodell (WP-23 Option C, P18; Review W6b M-1 zu P18-1): Die Marke einstellungen.entwurfsmodell setzt nur der
+   Migrationsweg (P18-11) — nie ein Client. Bei jedem Client-Schreiben kommt sie aus dem gespeicherten Stand (gesetzt,
+   verändert oder gelöscht: wirkungslos); ein neuer Betrieb oder Raum bringt sie nicht mit, ebenso wenig die Serverfelder
+   des Modells. Ohne diese Regel wäre mit dem Schalter an jeder Betrieb aktiv, in dem jemand die Marke gesetzt hatte. */
+export const ENTWURFSMODELL_SERVERFELDER = Object.freeze(["veroeffentlichung", "entwuerfe", "entwurfAbweichungen"]);
+const ENTWURFSMODELL_MARKE = "entwurfsmodell";
+/** @param {any} altM gespeicherter Betrieb @param {any} neuM übermittelter Betrieb */
+export function entwurfsmodellAusGespeichert(altM, neuM) {
+  if (!istObjekt(neuM) || !istObjekt(neuM.einstellungen)) return neuM;
+  const altE = istObjekt(altM) && istObjekt(altM.einstellungen) ? altM.einstellungen : {};
+  const e = { ...neuM.einstellungen };
+  if (hat(altE, ENTWURFSMODELL_MARKE)) e[ENTWURFSMODELL_MARKE] = altE[ENTWURFSMODELL_MARKE];
+  else delete e[ENTWURFSMODELL_MARKE];
+  return { ...neuM, einstellungen: e };
+}
+/** Neuer Betrieb, neuer Raum: ohne Marke und ohne Serverfelder des Entwurfsmodells. @param {any} m */
+export function entwurfsmodellVerwerfen(m) {
+  if (!istObjekt(m)) return m;
+  const aus = { ...m };
+  for (const f of ENTWURFSMODELL_SERVERFELDER) delete aus[f];
+  if (istObjekt(aus.einstellungen) && hat(aus.einstellungen, ENTWURFSMODELL_MARKE)) {
+    const { [ENTWURFSMODELL_MARKE]: _weg, ...rest } = aus.einstellungen; // eslint-disable-line no-unused-vars
+    aus.einstellungen = rest;
+  }
+  return aus;
+}
 /* Ein einzelner Eintrag, den die Sicht gekürzt hat und der verändert
    zurückkommt: der gespeicherte Eintrag, darauf nur die sichtbar geänderten
    Felder (und mitgeschickte verborgene, über die einheitZusammen urteilt).
@@ -1703,6 +1730,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const kiSt = kiSteuerungZusammen(ort.betrieb, geschickt, sitzung);
       if (kiSt.grund) return { verweigert: kiSt.grund };
       geschickt = kiSt.mandant;
+      /* Entwurfsmodell (P18, Review M-1): die Marke nur aus dem gespeicherten Stand, nie vom Client. */
+      geschickt = entwurfsmodellAusGespeichert(ort.betrieb, geschickt);
       /* Anlagen (WP-19): Form von Mindestbesetzung und Laufzeit an Betriebsmitteln der Art „anlage“. */
       const anlagen = anlagenZusammen(geschickt, ort.betrieb);
       if (anlagen.grund) return { verweigert: anlagen.grund };
@@ -1914,7 +1943,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
               const { schichtmodellZuordnungen: _weg, ...ohne } = x; // eslint-disable-line no-unused-vars
               return ohne;
             });
-          return paketeGeprueft(kiSteuerungVerwerfen(neuerBetrieb), null);
+          /* Entwurfsmodell (P18, Review M-1): weder Marke noch Versionen, Entwürfe oder Entwurfszellen. */
+          return paketeGeprueft(entwurfsmodellVerwerfen(kiSteuerungVerwerfen(neuerBetrieb)), null);
         }
         const zusammen = { ...alt };
         for (const feld of KAUFMAENNISCHE_FELDER) {
