@@ -631,7 +631,12 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   if (kernMeta && neuerBestand && Array.isArray(neuerBestand.mandanten)) {
     const kernAlt = await streng("Kern", () => store.get(kernSchluessel(raum), { type: "json" }));
     neuerBestand = wirkungsbeginnFestschreiben(kernAlt, neuerBestand);
-  } else neuerBestand = wirkungsbeginnFestschreiben(null, neuerBestand);
+  } else {
+    /* L-16 (W10): Ohne Kern kann ein unzerlegter Altbestand (bestand:<raum>) liegen — er ist dann der gespeicherte Stand.
+       Nur ein wirklich leerer Raum (Rücksicherung, erstes Anlegen) behält einen gültigen mitgebrachten Wert. */
+    const altbestand = await streng("Altbestand", () => store.get(ALT(raum), { type: "json" }));
+    neuerBestand = wirkungsbeginnFestschreiben(altbestand || null, neuerBestand);
+  }
   let zNeu = zerlegen(neuerBestand);
   let abdNeu = abdrueckeVon(zNeu, info);
 
