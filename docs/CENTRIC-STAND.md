@@ -43,6 +43,11 @@ Produktionsänderungen: nur der Koordinator.
 - Hilfe-Assistent „an“: kein Antwortdienst/Anbieter (Entscheidung E-25/E-26).
 
 ## Vermerke
+- Nacht 03./04.12. (für den Morgenbericht gesammelt):
+  - R15/A-6 Pause verlangen (W19, b238558a): Opus-Review fand High (Handler-Gate ließ das Verlangen ohne Schalter nie durch) – behoben mit Handler-Test, Rollback der Oberfläche, Verlangen bei laufender Pause abgelehnt. Restlücke bewusst: Schalter an + noch keine gespeicherte Steuerung → „Pause setzen“ fehlt dem Betriebsrat (fail-closed).
+  - E7-W verifizierter Rückruf (W20, `w20/e7w-rueckruf` 0130048b): gebaut, fail-closed, nicht integriert. Offen: wer Rückrufwege hinterlegt/bestätigt und den Rückruf vermerkt. W20 schlug ein zweites Betreiberkonto vor – widerspricht E-8; Vorschlag für den Bericht: Rückruf durch den (einzigen, personengebundenen) Betreiber mit frischem zweiten Faktor, Gegenzeichnung durch eine im Betrieb berechtigte andere Person (Leitung/Freigabe ≠ Träger) statt zweitem Betreiberkonto; bis zur Entscheidung gesperrt.
+  - S7 Korrekturrevisionen (W21, `w21/s7-korrektur` 6cf38d89): Lücke „nur Konto geändert → Folgemonat ohne Vermerk“ behoben. Offen: (1) A-5 „zweite Freigabe als Standard“ – Schalter CENTRIC_LOHN_ZWEITE_FREIGABE, Storno, Folgemonate zur Voreinstellung machen? (2) Ausnahmeweg für Korrekturen bei nur einer Leitung (nur Anlass „gesetzlich“, Pflichtbegründung) übernehmen?
+  - P18 (W22, 32a1d05b): Live-Lücke behoben – `POST /api/plan-sofort` schickte der Schichtverantwortung ohne Planfreigaberecht eine verbindliche `planGeaendert` (Verstoß E-13); jetzt `planVorlaeufig` + Aufgabe `planBestaetigen`. Stand P18 ≈ 75 % (P18-1…9, 10a, 10b gebaut, dunkel hinter ENTWURFSMODELL_AN); offen: Einhängen 10b, 10c, Migration 11a–c, E2E/Mutation P18-13, B-3, Rechtsfreigaben H-32/H-33. Fragen: (1) Selbstauskunft zeigt eigene Entwurfszellen gekennzeichnet (DSGVO) – bestätigen; (2) Mitteilungen ohne Tag im Freigabemodell zurückhalten?
 - Geteilte Dienste (E-6 D-1 bis D-1d, W12): Offene Vormonate ändern Plan- und Kontostunden bei geteilten Diensten, weil jetzt beide Abschnitte zählen. Das ist eine gewollte Korrektur. Geschlossene Monate bleiben eingefroren (Rechenstand 3 nennt sich in der Lohnausgabe, neue Abschlüsse Rechenstand 4).
 
 ## Berichte
