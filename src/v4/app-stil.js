@@ -216,6 +216,14 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 :root[data-v4-app] .zuschlag-zeile{display:flex; align-items:center; gap:10px; padding:10px 14px; border-radius:var(--v4-r-mittel);
   background:var(--v4-flaeche-still); min-width:0; flex-wrap:wrap; margin-bottom:8px;}
 :root[data-v4-app] .zuschlag-zeile.aus{color:var(--v4-dim);}
+/* Kartenkopf mit Symbolfeld, Titel und Unterzeile (Referenz 36 „Je Person“, „Zuschlagsregeln“). */
+:root[data-v4-app] .kartenkopf{display:flex; align-items:center; gap:12px; min-width:0;}
+:root[data-v4-app] .kartenkopf small{display:block; margin-top:2px; font-size:12.5px; font-weight:400; letter-spacing:0; color:var(--v4-dim);}
+/* 41 Datenschutz: Fristen über die volle Breite, darunter Löschlauf und Auskunft gleich breit (unter 1100 px untereinander). */
+:root[data-v4-app] .ds-raster{display:grid; gap:18px; min-width:0;}
+:root[data-v4-app] .ds-zwei{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:18px; align-items:start;}
+:root[data-v4-app] .ds-notiz{margin:-6px 2px 0; font-size:12.5px; line-height:1.5; color:var(--v4-dim); max-width:90ch;}
+@media (max-width: 1100px){ :root[data-v4-app] .ds-zwei{grid-template-columns:minmax(0, 1fr);} }
 :root[data-v4-app] .zuschlag-pille{display:inline-flex; align-items:center; padding:3px 11px; border-radius:var(--v4-r-pille);
   background:var(--v4-flaeche); border:1px solid var(--v4-line); font-size:13px; font-weight:620; color:var(--v4-text);
   font-variant-numeric:tabular-nums;}
@@ -228,8 +236,11 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
   text-align:center; cursor:pointer; color:var(--v4-text); background:transparent; border:1.5px dashed var(--v4-line-stark);
   padding:22px; min-height:200px; border-radius:var(--v4-r-kachel);}
 :root[data-v4-app] .dienstart-neu:hover{background:var(--v4-flaeche-still);}
+/* 38 Abgleich (W4): Löschen in der Dienstartkarte als leiser Textknopf (Gefahrfarbe auf Kartenfläche, >= 4,5:1). */
+:root[data-v4-app] .btn.loeschen-leise{background:transparent; border-color:transparent;}
+:root[data-v4-app] .btn.loeschen-leise:hover{background:var(--v4-danger-light); border-color:var(--v4-danger-light);}
 :root[data-v4-app] .dienstart-neu .symbolfeld{width:56px; height:56px; background:var(--v4-accent-light); color:var(--v4-accent-deep);}
-:root[data-v4-app] .rechtsraster-karten{display:grid; grid-template-columns:minmax(260px, 340px) 1fr; gap:18px; align-items:start;}
+:root[data-v4-app] .rechtsraster-karten{display:grid; grid-template-columns:minmax(280px, 400px) 1fr; gap:16px; align-items:start;}
 :root[data-v4-app] .rechtsinhalt{min-width:0; padding:28px 32px 34px;}
 :root[data-v4-app] .rechtskarten{display:flex; flex-direction:column; gap:10px; position:sticky; top:128px;}
 :root[data-v4-app] .rechtskarte{font:inherit; display:flex; flex-direction:column; gap:6px; text-align:left; cursor:pointer; width:100%;
@@ -244,6 +255,8 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 :root[data-v4-app] .btn.frist-knopf{background:var(--v4-flaeche-still); border-color:var(--v4-flaeche-still); color:var(--v4-text); font-weight:600;}
 :root[data-v4-app] .btn.frist-knopf:hover{background:var(--v4-line-soft); border-color:var(--v4-line-soft);}
 :root[data-v4-app] .rechtskarte .symbolfeld{background:var(--v4-akzent4); font-weight:700;}
+/* 42 Abgleich (W4): Pfeil schräg nach oben wie die Referenz (dasselbe Symbol, gedreht; nur Darstellung, aria-hidden). */
+:root[data-v4-app] .rechtskarte-pfeil svg{transform:rotate(-45deg);}
 @media (max-width: 900px){ :root[data-v4-app] .rechtskarten .rechtskarte{flex:0 0 220px;} }
 
 /* Einfache Knöpfe in Karten: graue Pille ohne Rand (Referenz .knopf.grau, „Ablehnen“). */
