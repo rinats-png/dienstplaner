@@ -10,6 +10,7 @@ import { C } from "../farben.js";
 import { lesbar, NUM } from "../ui/thema.js";
 import { AbweichungsDiagramm } from "../ui/diagramme.jsx";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
+import { Icon } from "../gestalt/icons.jsx";
 
 /* ======================= VERTEILUNGSGERECHTIGKEIT ======================== */
 /* Schichtverantwortung (Betreiberentscheidung 2026-11-29, P1-A): nur Personen des EIGENEN Bereichs (und sie selbst) —
@@ -27,6 +28,8 @@ export function verteilungPersonen(sitz, stichtag) {
 export function Verteilung({ sitz, ym }) {
   const sv = verteilungNurBereich(sitz);
   const [zeitraum, setZeitraum] = useState("90");
+  /* Referenz 27: Umschalter Diagramm/Tabelle — nur Leitung und Planung; die Schichtverantwortung bekommt keine Abweichungsdiagramme (P1-A). */
+  const [darstellung, setDarstellung] = useState("tabelle");
   const bis = heute(), von = addDays(bis, -Number(zeitraum));
   const m = useMemo(() => (sv ? { ...sitz.mandant, personen: verteilungPersonen(sitz, bis) } : sitz.mandant), [sv, sitz, bis]);
   const v = useMemo(() => {
@@ -41,8 +44,11 @@ export function Verteilung({ sitz, ym }) {
   return (
     <div>
       <H1 sub="Gestritten wird nicht über den Plan, sondern über die Verteilung. Solange niemand mitschreibt, gewinnt, wer am lautesten reklamiert."
-        right={<Seg value={zeitraum} onChange={setZeitraum}
-          options={[{ id: "90", label: "90 Tage" }, { id: "180", label: "6 Monate" }, { id: "365", label: "12 Monate" }]} />}>
+        right={<div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          {!sv && <Seg value={darstellung} onChange={setDarstellung}
+            options={[{ id: "diagramm", label: "Diagramm" }, { id: "tabelle", label: "Tabelle" }]} />}
+          <Seg value={zeitraum} onChange={setZeitraum}
+            options={[{ id: "90", label: "90 Tage" }, { id: "180", label: "6 Monate" }, { id: "365", label: "12 Monate" }]} /></div>}>
         Belastungsverteilung</H1>
 
       <Kennzahlen kacheln={[
@@ -64,7 +70,15 @@ export function Verteilung({ sitz, ym }) {
         </Hinweisband>)}
 
       <Leitraster seiteBreite={380}
-        haupt={<>
+        haupt={!sv && darstellung === "diagramm" ? (
+      <Card>
+        <CardHead right={<Lab>Abweichung vom Mittel</Lab>}>Wochenenddienste je Person</CardHead>
+        <div style={{ padding: "22px 24px 18px" }}>
+          <AbweichungsDiagramm wert="abw" name={(z) => z.nm}
+            zeilen={[...v.zeilen].sort((a, b) => b.abw.wochenenden - a.abw.wochenenden).slice(0, 30).map((z) => ({
+              nm: `${z.person.vorname} ${z.person.nachname}`, abw: z.abw.wochenenden }))} />
+        </div>
+      </Card>) : <>
       <Card style={{ overflowX: "auto" }}>
         <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 880 }}>
           <thead><tr>
@@ -100,6 +114,29 @@ export function Verteilung({ sitz, ym }) {
       </div>
           </>}
         seite={sv ? null : <>
+      {(() => {
+        /* Referenz 27, Karte „Ausgleich“: nur aus verteilung() — wer am meisten über, wer am meisten unter dem Mittel liegt
+           (Wochenenddienste). Ein Vorschlag in Worten; eingeteilt wird weiter im Plan. Nicht für die Schichtverantwortung (P1-A). */
+        const sortiert = [...v.zeilen].sort((a, b) => b.abw.wochenenden - a.abw.wochenenden);
+        const oben = sortiert[0], unten = sortiert.filter((z) => z.abw.wochenenden < 0).slice(-2).reverse();
+        const name = (z) => `${z.person.vorname} ${z.person.nachname}`;
+        const text = !oben || oben.abw.wochenenden < 1 || !unten.length
+          ? "Die Wochenenddienste liegen für alle nahe am Mittel. Ein Ausgleich ist zurzeit nicht nötig."
+          : `${name(oben)} hatte ${n1(oben.abw.wochenenden)} Wochenenddienste mehr als der Schnitt. `
+            + `Am wenigsten hatte${unten.length > 1 ? "n" : ""} ${unten.map(name).join(" und ")} (${unten.map((z) => n1(z.abw.wochenenden)).join(" / ")}). `
+            + "Die nächsten Wochenenden an sie zu geben, gleicht das aus.";
+        return (
+          <div className="karte kachel-karte" style={{ marginBottom: 16 }}>
+            <div className="kachel-karte-kopf">
+              <span className="symbolfeld a1" aria-hidden="true"><Icon n="regler" size={18} /></span>
+              <div style={{ minWidth: 0 }}>
+                <h2 style={{ fontSize: 16, fontWeight: 660, margin: 0 }}>Ausgleich</h2>
+                <div style={{ fontSize: 12.5, color: C.dim }}>Vorschlag aus den letzten {zeitraum === "90" ? "90 Tagen" : zeitraum === "180" ? "6 Monaten" : "12 Monaten"}</div>
+              </div>
+            </div>
+            <div style={{ fontSize: 14, lineHeight: 1.55 }}>{text}</div>
+          </div>);
+      })()}
       <Card>
         <CardHead right={<Lab>Abweichung vom Mittel</Lab>}>Wochenendnächte je Person</CardHead>
         <div style={{ padding: "22px 24px 18px", maxHeight: 420, overflowY: "auto" }}>

@@ -49,12 +49,11 @@ export function Tauschboerse({ sitz, akt }) {
 
       <Leitraster seiteBreite={360}
         haupt={<>
-      <Card>
-        <CardHead right={<Pill tone={boerse.length ? "accent" : "neutral"}>{boerse.length} offen</Pill>}>
-          Offene Gesuche</CardHead>
-        {boerse.length === 0
-          ? <Leer titel="Keine offenen Gesuche" text="Sobald jemand einen Dienst zum Tausch anbietet, erscheint er hier für alle sichtbar." />
-          : boerse.map((a, i) => {
+      {/* Referenz 18: jedes offene Gesuch eine eigene Karte (Symbol, Dienst, Meldungen, Anmerkung, Konfliktfeld, Knöpfe). */}
+      {boerse.length === 0
+        ? <Card><Leer titel="Keine offenen Gesuche" text="Sobald jemand einen Dienst zum Tausch anbietet, erscheint er hier für alle sichtbar." /></Card>
+        : <div className="kartenraster" role="list" aria-label={`Offene Gesuche, ${boerse.length} offen`}>
+          {boerse.map((a) => {
             const p = m.personen.find((x) => x.id === a.personId);
             const t = p ? personTag(m, p, a.von) : null;
             const da = t && map[t.dienstId];
@@ -62,21 +61,23 @@ export function Tauschboerse({ sitz, akt }) {
             const schonGemeldet = (a.interessenten || []).includes(ich.id);
             const eigenerDienst = personTag(m, ich, a.von);
             return (
-              <div key={a.id} className="row" style={{ display: "flex", gap: 15, padding: "16px 22px", alignItems: "flex-start",
-                borderBottom: i < boerse.length - 1 ? `1px solid ${C.lineSoft}` : "none", flexWrap: "wrap" }}>
-                <Zelle da={da} size={38} />
-                <div style={{ flex: 1, minWidth: 210 }}>
-                  <div style={{ fontSize: 14.5, fontWeight: 600 }}>
-                    {fLang(a.von)}{da ? ` · ${da.name}` : ""}</div>
-                  <div style={{ fontSize: 12.5, color: C.dim, marginTop: 3 }}>
-                    {p ? `${p.vorname} ${p.nachname}` : "?"} sucht Tausch
-                    {da ? ` · ${da.start}–${da.ende}` : ""}
+              <div key={a.id} role="listitem" className="karte kachel-karte">
+                <div className="kachel-karte-kopf">
+                  <Zelle da={da} size={40} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 15, fontWeight: 640 }}>
+                      {fLang(a.von)}{da ? ` · ${da.name}` : ""}</div>
+                    <div style={{ fontSize: 12.5, color: C.dim, marginTop: 2 }}>
+                      {p ? `${p.vorname} ${p.nachname}` : "?"} sucht Tausch
+                      {da ? ` · ${da.start}–${da.ende}` : ""}
+                    </div>
                   </div>
-                  {a.text && <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 4 }}>„{a.text}"</div>}
-                  <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 4 }}>
-                    eingestellt {a.erstellt}
-                    {(a.interessenten || []).length > 0 && ` · ${a.interessenten.length} Meldung${a.interessenten.length > 1 ? "en" : ""}`}
-                  </div>
+                  <Pill size="sm" tone={(a.interessenten || []).length ? "accent" : "neutral"}>
+                    {(a.interessenten || []).length ? `${a.interessenten.length} Meldung${a.interessenten.length > 1 ? "en" : ""}` : "neu"}</Pill>
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  {a.text && <div style={{ fontSize: 13.5 }}>„{a.text}"</div>}
+                  <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 4 }}>eingestellt {a.erstellt}</div>
                   {(a.interessenten || []).length > 0 && darfEntscheiden(sitz, einheitAm(p, a.von)) && (
                     <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9 }}>
                       {a.interessenten.map((iid) => {
@@ -98,6 +99,12 @@ export function Tauschboerse({ sitz, akt }) {
                       })}
                     </div>)}
                 </div>
+                {!eigen && eigenerDienst.dienstId && (
+                  <div className="hinweisfeld warn">
+                    <Icon n="warnung" size={16} />
+                    <span>Du hast an diesem Tag bereits {(map[eigenerDienst.dienstId] || {}).name} — bei einer
+                    Meldung würden die Dienste getauscht.</span>
+                  </div>)}
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {eigen
                     ? <Btn size="sm" kind="quiet" onClick={() => akt.zieheAntragZurueck(a.id)}>Zurückziehen</Btn>
@@ -106,14 +113,9 @@ export function Tauschboerse({ sitz, akt }) {
                         ? <Btn size="sm" kind="quiet" onClick={() => akt.tauschAbmelden(a.id)}>Meldung zurücknehmen</Btn>
                         : <Btn size="sm" kind="primary" onClick={() => akt.tauschMelden(a.id)}>Ich übernehme</Btn>)}
                 </div>
-                {!eigen && eigenerDienst.dienstId && (
-                  <div style={{ width: "100%", fontSize: 12, color: C.warn }}>
-                    Du hast an diesem Tag bereits {(map[eigenerDienst.dienstId] || {}).name} — bei einer
-                    Meldung würden die Dienste getauscht.
-                  </div>)}
               </div>);
           })}
-      </Card>
+        </div>}
 
         </>}
         seite={<>
@@ -121,18 +123,21 @@ export function Tauschboerse({ sitz, akt }) {
         <Card>
           <CardHead right={fremde ? <Lab>Stand der Entscheidung</Lab> : undefined}>
             {fremde ? "Tauschvorgänge" : "Meine Tauschvorgänge"}</CardHead>
+          <div className="zeilenkacheln">
           {meine.map((a) => {
             const wer = a.personId === ich.id ? null : m.personen.find((x) => x.id === a.personId);
             return (
-              <div key={a.id} className="listenzeile" style={{ padding: "13px 22px", flexWrap: "wrap" }}>
+              <div key={a.id} className="zeilenkachel">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 620, ...NUM }}>
+                    {fKurz(a.von)}{a.partnerId ? ` · mit ${(m.personen.find((x) => x.id === a.partnerId) || {}).nachname}` : " · offenes Gesuch"}</div>
+                  {wer && <div style={{ fontSize: 12.5, color: C.dim }}>{wer.vorname} {wer.nachname}</div>}
+                  {a.antwort && <div style={{ fontSize: 12.5, color: C.dim }}>{a.antwort}</div>}
+                </div>
                 <Pill size="sm" tone={a.status === "offen" ? "warn" : a.status === "genehmigt" ? "ok" : "danger"}>{a.status}</Pill>
-                <span style={{ fontSize: 13.5, flex: 1, minWidth: 160, ...NUM }}>
-                  {fKurz(a.von)}{a.partnerId ? ` · mit ${(m.personen.find((x) => x.id === a.partnerId) || {}).nachname}` : " · offenes Gesuch"}
-                  {wer && <span style={{ color: C.dim }}> · {wer.vorname} {wer.nachname}</span>}
-                </span>
-                {a.antwort && <span style={{ fontSize: 12.5, color: C.dim }}>{a.antwort}</span>}
               </div>);
           })}
+          </div>
         </Card>)}
 
         </>} />

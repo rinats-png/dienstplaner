@@ -1,7 +1,8 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { ALLE_STANDORTE, einheitenAmStandort, personAmStandort, urlaubskonto, stundenkonto, nachtJahr, mehrereStandorte, kontoSichtbar } from "../lib/fachlogik.js";
+import { ALLE_STANDORTE, einheitenAmStandort, personAmStandort, urlaubskonto, stundenkonto, nachtJahr, mehrereStandorte, kontoSichtbar, sollStunden, abwesenheitAm, abwArt, nachweisLage } from "../lib/fachlogik.js";
+import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { useState, useEffect, useMemo } from "react";
-import { heute, fKurz } from "../lib/datum.js";
+import { heute, fKurz, MON as MONATE } from "../lib/datum.js";
 import { darf } from "../lib/berechtigung.js";
 /* W5: „Importieren“ nach derselben Regel wie /api/import (server/lib/import-recht.mjs), nicht nach der Betriebsmatrix. */
 import { importErlaubt } from "../lib/import-recht.js";
@@ -29,6 +30,8 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
   const [q, setQ] = useState(""), [such, setSuch] = useState(""), [filter, setFilter] = useState("alle"), [neu, setNeu] = useState(false);
   /* Fehlermeldung des Dialogs „Person hinzufügen“: nie stumm abweisen. */
   const [neuFehler, setNeuFehler] = useState(null);
+  /* Referenz 22: Liste (Tabelle mit Zugangsart) oder Karten (je Person eine Karte, nur Anzeige und Öffnen). */
+  const [ansicht, setAnsicht] = useState("liste");
   useEffect(() => { const t = setTimeout(() => setSuch(q), 200); return () => clearTimeout(t); }, [q]);
   const jahr = Number(ym.slice(0, 4)), d0 = heute();
   const zeigt = darf(sitz, "account.view.all");
@@ -53,6 +56,22 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
     .filter((p) => such ? `${p.vorname} ${p.nachname}`.toLowerCase().includes(such.toLowerCase()) : true)
     .map((p) => ({ p, url: urlaubskonto(m, p, jahr), kto: stundenkonto(m, p, ym), nacht: nachtJahr(m, p, jahr) })), [m, filter, such, ym, standortId]);
 
+  /* Kennzahlreihe (Referenz 22) — nur aus vorhandenen Daten, über die Personen im Bestand am gewählten Standort.
+     Stunden nur, wo die Konten sichtbar sind (kontoSichtbar, wie in der Tabelle); sonst fehlen die Karten. */
+  const kennzahlen = useMemo(() => {
+    const bestand = m.personen.filter((p) => imDienst(p, d0) && personAmStandort(m, p, standortId, d0));
+    const mitKonto = zeigt ? bestand.filter((p) => kontoSichtbar(sitz, p)) : [];
+    const soll = mitKonto.reduce((s, p) => s + (sollStunden(m, p, ym) || 0), 0);
+    const plus = mitKonto.map((p) => stundenkonto(m, p, ym)).filter((k) => typeof k === "number" && k > 0);
+    const abw = bestand.map((p) => abwesenheitAm(m, p.id, d0)).filter(Boolean);
+    const arten = {};
+    for (const a of abw) { const l = abwArt(a.art).label; arten[l] = (arten[l] || 0) + 1; }
+    const ids = new Set(bestand.map((p) => p.id));
+    const bald = nachweisLage(m).bald.filter((x) => ids.has(x.person.id)).length;
+    const ab = nachweisLage(m).abgelaufen.filter((x) => ids.has(x.person.id)).length;
+    return { mitKonto: mitKonto.length, soll, plus, abw: abw.length, arten, bald, ab };
+  }, [m, ym, standortId, zeigt, sitz, d0]);
+
   /* Zugangsarten kosten nichts mehr — gerechnet wird je Standort.
      Das ist für Betriebe der wichtigste Unterschied: Wer jemanden zur
      Planung befördert, zahlt dafür keinen Aufpreis. */
@@ -69,6 +88,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
         + (mehrereStandorte(m) && standortId !== ALLE_STANDORTE
           ? ` Angezeigt wird ${((m.standorte || []).find((s) => s.id === standortId) || {}).name}.` : "")}
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <Seg value={ansicht} onChange={setAnsicht} options={[{ id: "liste", label: "Liste" }, { id: "karten", label: "Karten" }]} />
           <Standortwahl m={m} wert={standortId} setWert={setStandortId} />
           {importErlaubt(sitz) && <Btn onClick={akt.oeffneImport}>Importieren</Btn>}
           {darf(sitz, "staff.edit") && <Btn kind="primary" onClick={() => setNeu(true)}>Person hinzufügen</Btn>}</div>}>Personal</H1>
@@ -77,6 +97,17 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           und ein Klick führt hinein. */}
       {standortId === ALLE_STANDORTE && (
         <Standortleiste m={m} wert={standortId} setWert={setStandortId} />)}
+
+      <Kennzahlen min={190} style={{ marginBottom: 22 }} kacheln={[
+        kennzahlen.mitKonto > 0 && { label: `Sollstunden ${MONATE[Number(ym.slice(5, 7)) - 1]}`, wert: zahl(Math.round(kennzahlen.soll)), einheit: "h",
+          sub: `${kennzahlen.mitKonto} Personen mit Konto` },
+        { label: "Nachweise laufen ab", ton: kennzahlen.bald || kennzahlen.ab ? "warn" : "ok", wert: kennzahlen.bald,
+          sub: kennzahlen.ab ? `${kennzahlen.ab} abgelaufen` : "in den nächsten Wochen" },
+        { label: "Abwesend heute", wert: kennzahlen.abw,
+          sub: Object.entries(kennzahlen.arten).map(([l, n]) => `${n} ${l}`).join(" · ") || "alle verfügbar" },
+        kennzahlen.mitKonto > 0 && { label: "Mehrarbeit", wert: `+${n1Ist(kennzahlen.plus.reduce((s, k) => s + k, 0))}`, einheit: "h",
+          sub: `auf ${kennzahlen.plus.length} Personen` },
+      ]} />
 
       {darf(sitz, "staff.edit") && m.personen.filter((p) => imDienst(p, d0)).length <= 1 && (
         <Card style={{ padding: 28, marginBottom: 22 }}>
@@ -119,6 +150,34 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           { id: "aus", label: "Ausgetreten" }]} /></div>
       </Filterleiste>
 
+      {ansicht === "karten" ? (
+        <div className="personenraster">
+          {zeilen.map(({ p, url, kto }) => {
+            const e = m.einheiten.find((x) => x.id === einheitAm(p, d0));
+            const konto = zeigt && kontoSichtbar(sitz, p);
+            return (
+              <div key={p.id} className="karte kachel-karte karte-hover" {...klickbar(() => oeffnePerson(p.id))} style={{ cursor: "pointer" }}>
+                <div className="kachel-karte-kopf">
+                  <Avatar person={p} style={{ opacity: p.austritt ? .45 : 1 }} />
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 15, fontWeight: 640 }}>{p.vorname} {p.nachname}</div>
+                    <div style={{ fontSize: 12.5, color: C.dim }}>{p.funktion || rollenName(m, p.rolle)}{p.austritt ? ` · ausgetreten ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? " · Eintritt fehlt" : ""}</div>
+                  </div>
+                  <Pill size="sm">{rollenName(m, p.rolle)}</Pill>
+                </div>
+                <div style={{ fontSize: 13, color: e ? lesbar(e.farbe) : C.dimmer }}>{e ? e.name : "—"}</div>
+                <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                  {p.qualifikationen.map((qid) => { const qq = m.qualifikationen.find((x) => x.id === qid);
+                    return qq ? <Pill key={qid} size="sm">{qq.kurz}</Pill> : null; })}</div>
+                {konto && (
+                  <div className="kachel-karte-werte">
+                    <div><Lab>Resturlaub</Lab><div style={{ fontSize: 15, fontWeight: 600, ...NUM }}>{url.rest} / {url.anspruch}</div></div>
+                    <div><Lab>Stundenkonto</Lab><div style={{ fontSize: 15, fontWeight: 600, color: kto === null || Math.abs(kto) < 12 ? C.text : kto > 0 ? C.warn : C.accent, ...NUM }}>{sgnIst(kto)} h</div></div>
+                  </div>)}
+              </div>);
+          })}
+        </div>
+      ) : (
       <Card>
         <Scrollbereich label="Personal, Tabelle mit Zugangsart, Qualifikationen und Konten">
         <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 980 }}>
@@ -182,7 +241,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
             </tr>); })}</tbody>
         </table>
         </Scrollbereich>
-      </Card>
+      </Card>)}
 
       {darf(sitz, "staff.edit") && (
         <Fussleiste>
