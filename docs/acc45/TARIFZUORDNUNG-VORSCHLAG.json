@@ -1,0 +1,891 @@
+[
+ {
+  "nr": "W1",
+  "name": "Inhaltsseiten (Start, Funktionen, Branchen, Sicherheit, Über uns, Wissen, Rotation, FAQ, 404)",
+  "mindesttarif": "ohne",
+  "begruendung": "Website, kein Leistungsmerkmal eines Tarifs",
+  "werbefaehig": true
+ },
+ {
+  "nr": "W2",
+  "name": "Preise und Preisrechner",
+  "mindesttarif": "ohne",
+  "begruendung": "Website (Preisrechner aus der Preisquelle, P-7)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "W3",
+  "name": "Kontakt, Vorführung/Test anfragen",
+  "mindesttarif": "ohne",
+  "begruendung": "Website, Vertriebsweg",
+  "werbefaehig": false
+ },
+ {
+  "nr": "W4",
+  "name": "Rechtsseiten (Impressum, Datenschutz, AGB, Barrierefreiheit)",
+  "mindesttarif": "ohne",
+  "begruendung": "Website, Rechtstexte",
+  "werbefaehig": false
+ },
+ {
+  "nr": "W5",
+  "name": "Website im neuen Design (Referenz)",
+  "mindesttarif": "ohne",
+  "begruendung": "Website, Design",
+  "werbefaehig": true
+ },
+ {
+  "nr": "Z1",
+  "name": "Anmeldung per Zugangscode",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: sichere Anmeldung",
+  "werbefaehig": true
+ },
+ {
+  "nr": "Z2",
+  "name": "Abmelden, Sitzungsende",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: sichere Anmeldung (Sitzungsende)",
+  "werbefaehig": true
+ },
+ {
+  "nr": "Z3",
+  "name": "Konto-Anmeldung mit E-Mail und Passwort (Oberfläche und Server)",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: sichere Anmeldung",
+  "werbefaehig": false
+ },
+ {
+  "nr": "Z4",
+  "name": "Öffentliche Registrierung",
+  "mindesttarif": "ohne",
+  "begruendung": "Vertriebsweg vor dem Vertrag (P-6), kein Tarifmerkmal",
+  "werbefaehig": false
+ },
+ {
+  "nr": "Z5",
+  "name": "Selbststart (Testbetrieb anlegen)",
+  "mindesttarif": "ohne",
+  "begruendung": "Testbetrieb 30 Tage (P-6), kein Tarifmerkmal",
+  "werbefaehig": true
+ },
+ {
+  "nr": "Z6",
+  "name": "Öffentlicher Demozugang",
+  "mindesttarif": "ohne",
+  "begruendung": "Demo ohne Registrierung (P-6), kein Tarifmerkmal",
+  "werbefaehig": true
+ },
+ {
+  "nr": "Z7",
+  "name": "Einladungen (einladen, Liste, Widerruf, Einlösen)",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: Rechte und sichere Anmeldung; ohne Einladung kein Zugang für Beschäftigte",
+  "werbefaehig": false
+ },
+ {
+  "nr": "Z8",
+  "name": "Zweiter Faktor für Leitung/Planung (TOTP, Wiederherstellungscodes)",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: 2FA",
+  "werbefaehig": false
+ },
+ {
+  "nr": "Z9",
+  "name": "Betreiber-Anmeldung mit 2FA und Ersteinrichtung",
+  "mindesttarif": "ohne",
+  "begruendung": "Betreiberfunktion",
+  "werbefaehig": false
+ },
+ {
+  "nr": "Z10",
+  "name": "Kontowiederherstellung Zugangscode (Vier-Augen)",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: sichere Anmeldung (Wiederherstellung mit Vier-Augen)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "Z11",
+  "name": "Betreiber-Wiederherstellung",
+  "mindesttarif": "ohne",
+  "begruendung": "Betreiberfunktion",
+  "werbefaehig": false
+ },
+ {
+  "nr": "Z12",
+  "name": "Einrichtung Verwalterschlüssel, Übersicht, Bindung",
+  "mindesttarif": "ohne",
+  "begruendung": "Betreiberfunktion (Einrichtung des Servers)",
+  "werbefaehig": true
+ },
+ {
+  "nr": "Z13",
+  "name": "Umgebungsbericht mit „betriebsbereit“",
+  "mindesttarif": "ohne",
+  "begruendung": "Betreiberfunktion",
+  "werbefaehig": true
+ },
+ {
+  "nr": "Z14",
+  "name": "Zugangscodes erzeugen, Übersicht, sperren",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: Rechte und sichere Anmeldung (Zugangscodes sperren)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "Z15",
+  "name": "Betreiberkonsole: Mandanten, Neuer Mandant, Selbststarts, Demozugänge, Adressänderungen",
+  "mindesttarif": "ohne",
+  "begruendung": "Betreiberkonsole",
+  "werbefaehig": true
+ },
+ {
+  "nr": "Z16",
+  "name": "Betreiber: Rechnungen, Tarife, Rechner",
+  "mindesttarif": "ohne",
+  "begruendung": "Betreiberkonsole (Abrechnung)",
+  "werbefaehig": true
+ },
+ {
+  "nr": "Z17",
+  "name": "Betreiber: Pakete zubuchen",
+  "mindesttarif": "ohne",
+  "begruendung": "Betreiberkonsole (Buchung der Pakete)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "Z18",
+  "name": "Datenraum löschen",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: Datenschutz (Löschung des Datenraums)",
+  "werbefaehig": true
+ },
+ {
+  "nr": "Z19",
+  "name": "Bestätigung der Mailadresse",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: sichere Anmeldung",
+  "werbefaehig": false
+ },
+ {
+  "nr": "Z20",
+  "name": "Passwort zurücksetzen für Konten (Anfrage, Mail-Link, Einlösen)",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: sichere Anmeldung",
+  "werbefaehig": false
+ },
+ {
+  "nr": "Z21",
+  "name": "Konto ohne Betrieb: Testbetrieb anlegen",
+  "mindesttarif": "ohne",
+  "begruendung": "Testbetrieb (P-6)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "Z22",
+  "name": "Zweiter Faktor am Konto in der Oberfläche, neue Wiederherstellungscodes",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: 2FA",
+  "werbefaehig": false
+ },
+ {
+  "nr": "P1",
+  "name": "Monatsplan",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Dienst- und Schichtplanung",
+  "werbefaehig": true
+ },
+ {
+  "nr": "P2",
+  "name": "Jahresansicht",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Dienst- und Schichtplanung",
+  "werbefaehig": true
+ },
+ {
+  "nr": "P3",
+  "name": "Personaleinsatz",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Dienst- und Schichtplanung",
+  "werbefaehig": true
+ },
+ {
+  "nr": "P4",
+  "name": "Schichtfolge (Schichtmodell des Betriebs)",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Rotations- und Schichtmodelle",
+  "werbefaehig": true
+ },
+ {
+  "nr": "P5",
+  "name": "Schichtmodelle je Person (Pflege)",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Rotations- und Schichtmodelle (je Person); offen: oder Business „erweiterte Arbeitszeitmodelle“",
+  "werbefaehig": true
+ },
+ {
+  "nr": "P6",
+  "name": "Planwirkung der Schichtmodelle je Person",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: erweiterte Arbeitszeitmodelle (Planwirkung individueller Modelle)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "P8",
+  "name": "Bereitschaft (Ansicht)",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Dienst- und Schichtplanung (Ansicht); Anrechnung ist M6 im Paket",
+  "werbefaehig": true
+ },
+ {
+  "nr": "P9",
+  "name": "Selbstplanung",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: erweiterte Planungs- und Prüfengine (Selbstplanung mit Runden)",
+  "werbefaehig": true
+ },
+ {
+  "nr": "P10",
+  "name": "Sondereinsätze",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: erweiterte Planungs- und Prüfengine",
+  "werbefaehig": true
+ },
+ {
+  "nr": "P11",
+  "name": "Offene Schichten",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Anträge, Wünsche und Schichttausch",
+  "werbefaehig": true
+ },
+ {
+  "nr": "P12",
+  "name": "Tauschbörse",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Anträge, Wünsche und Schichttausch",
+  "werbefaehig": true
+ },
+ {
+  "nr": "P13",
+  "name": "Wunschdienste",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Anträge, Wünsche und Schichttausch",
+  "werbefaehig": true
+ },
+ {
+  "nr": "P14",
+  "name": "Anträge, Urlaubsrunde, Kapazitätsvorschau",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Anträge, Urlaubs- und Abwesenheitsverwaltung",
+  "werbefaehig": true
+ },
+ {
+  "nr": "P15",
+  "name": "Abwesenheiten, Krankmeldung mit Lücke und Ersatzvorschlag",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Urlaubs- und Abwesenheitsverwaltung",
+  "werbefaehig": false
+ },
+ {
+  "nr": "P16",
+  "name": "Notrufe",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Dienst- und Schichtplanung (kurzfristige Besetzung)",
+  "werbefaehig": true
+ },
+ {
+  "nr": "P17",
+  "name": "Meine Schichten",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: mobile Mitarbeiteroberfläche",
+  "werbefaehig": true
+ },
+ {
+  "nr": "P18",
+  "name": "Planfreigabe, Entwürfe nicht an Beschäftigte",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Dienst- und Schichtplanung; Entwürfe nicht an Beschäftigte ist zugleich Datenschutz",
+  "werbefaehig": false
+ },
+ {
+  "nr": "P19",
+  "name": "Dienstarten",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Dienst- und Schichtplanung",
+  "werbefaehig": true
+ },
+ {
+  "nr": "P20",
+  "name": "Kalender-Feed (ICS)",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Kalenderintegration",
+  "werbefaehig": false
+ },
+ {
+  "nr": "P21",
+  "name": "Ausgleich planen",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: erweiterte Arbeitszeitmodelle (Ausgleich)",
+  "werbefaehig": true
+ },
+ {
+  "nr": "T1",
+  "name": "Personal, Personalakte, Einwilligungen",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Personalverwaltung; Einwilligungen zugleich P-3",
+  "werbefaehig": true
+ },
+ {
+  "nr": "T2",
+  "name": "Qualifikationen (Matrix)",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Grundfunktion Qualifikationen (Qualifikationsprüfung ist lokale Fachlogik, Teil D); erweitert siehe T3–T5",
+  "werbefaehig": true
+ },
+ {
+  "nr": "T3",
+  "name": "Nachweise und Nachweispflege",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: erweiterte Qualifikations- und Kompetenzverwaltung (Nachweise mit Ablauf)",
+  "werbefaehig": true
+ },
+ {
+  "nr": "T4",
+  "name": "Kompetenzen",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: erweiterte Qualifikations- und Kompetenzverwaltung",
+  "werbefaehig": true
+ },
+ {
+  "nr": "T5",
+  "name": "Einarbeitung",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: erweiterte Qualifikations- und Kompetenzverwaltung",
+  "werbefaehig": true
+ },
+ {
+  "nr": "T6",
+  "name": "Betriebsmittel",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: erweiterte Administration; offen, kein Wortlaut nennt Betriebsmittel",
+  "werbefaehig": true
+ },
+ {
+  "nr": "T7",
+  "name": "Verteilung der Belastung je Person",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: Belastungs- und Belastbarkeitsanalysen",
+  "werbefaehig": true
+ },
+ {
+  "nr": "T8",
+  "name": "Betrieb: Einheiten, Standorte, Einsatzorte, Jugendschutz, Geo-Schalter",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Personalverwaltung/Betrieb; Jugendschutz zugleich gesetzliche Grundprüfung (P-3); Zahl der Standorte über das Kontingent",
+  "werbefaehig": true
+ },
+ {
+  "nr": "T10",
+  "name": "Personalimport aus Datei",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Datenimport",
+  "werbefaehig": true
+ },
+ {
+  "nr": "T11",
+  "name": "Schichtzyklus-Import",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Datenimport",
+  "werbefaehig": false
+ },
+ {
+  "nr": "M1",
+  "name": "Posten (Sicherheit)",
+  "mindesttarif": "paket:sicherheit",
+  "begruendung": "P-4, Modul des Pakets Sicherheit",
+  "werbefaehig": false
+ },
+ {
+  "nr": "M2",
+  "name": "Wachbuch",
+  "mindesttarif": "paket:sicherheit",
+  "begruendung": "P-4, Modul des Pakets Sicherheit",
+  "werbefaehig": false
+ },
+ {
+  "nr": "M3",
+  "name": "Objektbericht",
+  "mindesttarif": "paket:sicherheit",
+  "begruendung": "P-4, Modul des Pakets Sicherheit",
+  "werbefaehig": false
+ },
+ {
+  "nr": "M4",
+  "name": "Bereichs- und Wachabteilungsplanung",
+  "mindesttarif": "paket:pflege",
+  "begruendung": "P-4, Modul des Pakets Pflege (in Klinik enthalten)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "M5",
+  "name": "Pflegequalifikationen",
+  "mindesttarif": "paket:pflege",
+  "begruendung": "P-4, Modul des Pakets Pflege (in Klinik enthalten)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "M6",
+  "name": "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
+  "mindesttarif": "paket:klinik",
+  "begruendung": "P-4, Modul des Pakets Klinik",
+  "werbefaehig": false
+ },
+ {
+  "nr": "M7",
+  "name": "Geteilte Dienste",
+  "mindesttarif": "paket:klinik",
+  "begruendung": "P-4, Modul des Pakets Klinik",
+  "werbefaehig": false
+ },
+ {
+  "nr": "M8",
+  "name": "Funktionsdienste",
+  "mindesttarif": "paket:klinik",
+  "begruendung": "P-4, Modul des Pakets Klinik",
+  "werbefaehig": false
+ },
+ {
+  "nr": "M9",
+  "name": "Rotationen",
+  "mindesttarif": "paket:klinik",
+  "begruendung": "P-4, Modul des Pakets Klinik",
+  "werbefaehig": false
+ },
+ {
+  "nr": "M10",
+  "name": "Anlagenbindung",
+  "mindesttarif": "paket:industrie",
+  "begruendung": "P-4, Modul des Pakets Industrie",
+  "werbefaehig": false
+ },
+ {
+  "nr": "M11",
+  "name": "Maschinenqualifikationen",
+  "mindesttarif": "paket:industrie",
+  "begruendung": "P-4, Modul des Pakets Industrie",
+  "werbefaehig": false
+ },
+ {
+  "nr": "M12",
+  "name": "Kontischichtmodelle mit Stufenversatz",
+  "mindesttarif": "paket:industrie",
+  "begruendung": "P-4, Modul des Pakets Industrie",
+  "werbefaehig": false
+ },
+ {
+  "nr": "K1",
+  "name": "Paket Sicherheit",
+  "mindesttarif": "paket:sicherheit",
+  "begruendung": "P-4; in Enterprise ein Paket inklusive",
+  "werbefaehig": false
+ },
+ {
+  "nr": "K2",
+  "name": "Paket Pflege",
+  "mindesttarif": "paket:pflege",
+  "begruendung": "P-4; in Enterprise ein Paket inklusive",
+  "werbefaehig": false
+ },
+ {
+  "nr": "K3",
+  "name": "Paket Klinik",
+  "mindesttarif": "paket:klinik",
+  "begruendung": "P-4, enthält Pflege; in Enterprise ein Paket inklusive",
+  "werbefaehig": false
+ },
+ {
+  "nr": "K4",
+  "name": "Paket Industrie",
+  "mindesttarif": "paket:industrie",
+  "begruendung": "P-4; in Enterprise ein Paket inklusive",
+  "werbefaehig": false
+ },
+ {
+  "nr": "R1",
+  "name": "Prüfung (ArbZG, Schutzvorschriften, Ruhezeit)",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: gesetzliche Grundprüfungen; zugleich Basis „Arbeitszeit- und Ruhezeitgrundprüfung“",
+  "werbefaehig": false
+ },
+ {
+  "nr": "R2",
+  "name": "Untergrenzen (PpUGV, PPP-RL, Therapieminuten)",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: erweiterte Prüfengine; offen: als gesetzliche Pflicht für Kliniken auch P-3 vertretbar",
+  "werbefaehig": true
+ },
+ {
+  "nr": "R3",
+  "name": "Lenkzeiten",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: erweiterte Prüfengine; offen: als gesetzliche Pflicht für Fahrdienste auch P-3 vertretbar",
+  "werbefaehig": true
+ },
+ {
+  "nr": "R4",
+  "name": "Belastung, Belastbarkeit",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: Belastungs- und Belastbarkeitsanalysen",
+  "werbefaehig": true
+ },
+ {
+  "nr": "R5",
+  "name": "Besetzung: Lagebild, Zeitachse, Start/Prioritäten, Planstand",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Dienst- und Schichtplanung (Besetzung sehen); standortübergreifendes Lagebild über das Kontingent",
+  "werbefaehig": true
+ },
+ {
+  "nr": "R6",
+  "name": "Auswertung für den Betriebsrat",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: erweiterte Auswertungen; der Zugang des Betriebsrats bleibt in jeder Stufe frei",
+  "werbefaehig": false
+ },
+ {
+  "nr": "R7",
+  "name": "Zeiterfassung: Stempeln, Puffer, Offline, Standortprüfung",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: erweiterte Arbeitszeitmodelle (Zeiterfassung); offen, kein Wortlaut nennt Zeiterfassung",
+  "werbefaehig": false
+ },
+ {
+  "nr": "R8",
+  "name": "Stempelkorrektur, Korrekturanträge, Zeit bestätigen",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: erweiterte Arbeitszeitmodelle (Korrekturen der Zeiterfassung, folgt R7)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "R9",
+  "name": "Selbstauskunft mit Freigabe",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: Datenschutz (Selbstauskunft)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "R10",
+  "name": "Regelwerk, interne Vorgaben, Tarifwerk",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: regelbasierte Kernfunktionen; Grenze aktiver Vorgaben je Stufe bleibt E-21 (5/25/unbegrenzt)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "R11",
+  "name": "Planungsassistent (regelbasiert)",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: regelbasierte Kernfunktionen (Assistent ohne Sprachmodell)",
+  "werbefaehig": true
+ },
+ {
+  "nr": "R12",
+  "name": "Planer: Planvorschlag, Übernahme, Rücknahme",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: erweiterte regelbasierte Planungsassistenz",
+  "werbefaehig": false
+ },
+ {
+  "nr": "R13",
+  "name": "Planer: Verbessern",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: erweiterte regelbasierte Planungsassistenz",
+  "werbefaehig": false
+ },
+ {
+  "nr": "R14",
+  "name": "Planer-Aggregate (Vorgabenbudgets)",
+  "mindesttarif": "enterprise",
+  "begruendung": "P-2 Enterprise: erweiterte standort- und bereichsübergreifende Planung, erweiterte Administration",
+  "werbefaehig": false
+ },
+ {
+  "nr": "R15",
+  "name": "Intelligence-Steuerung (Hauptschalter, Frage zur Vertretung, Pause, Transparenz)",
+  "mindesttarif": "intelligence",
+  "begruendung": "I-2: Intelligence zubuchbar zu jedem Grundtarif; die Steuerung gehört zum Zusatz",
+  "werbefaehig": false
+ },
+ {
+  "nr": "R16",
+  "name": "Intelligence-Funktionen mit Sprachmodell (F3, F5, F6, F7A, F15, Batch)",
+  "mindesttarif": "intelligence",
+  "begruendung": "I-2: Intelligence zubuchbar zu jedem Grundtarif",
+  "werbefaehig": false
+ },
+ {
+  "nr": "R17",
+  "name": "Hilfe-Suche und Hilfe-Assistent",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Standard-Support (Hilfe-Suche, lokal); der Hilfe-Assistent mit Sprachmodell ist Intelligence (I-2)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "S1",
+  "name": "Speichern des Bestands (Voll-PUT mit Konfliktschutz)",
+  "mindesttarif": "alle",
+  "begruendung": "technische Grundlage jedes Tarifs (Speichern mit Konfliktschutz)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "S2",
+  "name": "Teilspeicherung je Segment",
+  "mindesttarif": "alle",
+  "begruendung": "technische Grundlage jedes Tarifs",
+  "werbefaehig": false
+ },
+ {
+  "nr": "S3",
+  "name": "Löschlauf der Leitung als eigener Weg",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: Datenschutz (Löschlauf)",
+  "werbefaehig": true
+ },
+ {
+  "nr": "S4",
+  "name": "Monatsabschluss und Wiederöffnen",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: lohnvorbereitende Exporte (Monatsabschluss ist deren Voraussetzung)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "S5",
+  "name": "Abschluss segmentweise / ohne Sperre",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: lohnvorbereitende Exporte",
+  "werbefaehig": false
+ },
+ {
+  "nr": "S6",
+  "name": "Lohnexport",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: lohnvorbereitende Exporte",
+  "werbefaehig": false
+ },
+ {
+  "nr": "S7",
+  "name": "Korrekturrevisionen nach bestätigtem Lohnexport",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: lohnvorbereitende Exporte",
+  "werbefaehig": false
+ },
+ {
+  "nr": "S8",
+  "name": "Abrechnungsdaten (Zuschläge, Stunden, CSV)",
+  "mindesttarif": "pro",
+  "begruendung": "P-2 Business: lohnvorbereitende Exporte",
+  "werbefaehig": true
+ },
+ {
+  "nr": "S10",
+  "name": "Exporte (Plan, Auswertungen, Zuschlags-CSV)",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Standardexport (Plan, Personalstamm); die Zuschlags-CSV gehört zu S8 (Business)",
+  "werbefaehig": true
+ },
+ {
+  "nr": "S11",
+  "name": "Leistungsnachweis für Auftraggeber",
+  "mindesttarif": "enterprise",
+  "begruendung": "P-2 Enterprise: erweiterte Leistungsnachweise",
+  "werbefaehig": true
+ },
+ {
+  "nr": "D1",
+  "name": "Dienstbuch",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Dienst- und Schichtplanung (Dokumentation des Dienstes)",
+  "werbefaehig": true
+ },
+ {
+  "nr": "D2",
+  "name": "Schwarzes Brett",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: E-Mail- und Push-Benachrichtigungen (Kommunikation im Betrieb)",
+  "werbefaehig": true
+ },
+ {
+  "nr": "D3",
+  "name": "Schichtübergabe",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Dienst- und Schichtplanung (Übergabe)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "D4",
+  "name": "Mitteilungen in der Anwendung",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Benachrichtigungen",
+  "werbefaehig": true
+ },
+ {
+  "nr": "D5",
+  "name": "Mailzustellung",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: E-Mail-Benachrichtigungen",
+  "werbefaehig": true
+ },
+ {
+  "nr": "D6",
+  "name": "Web-Push",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Push-Benachrichtigungen",
+  "werbefaehig": true
+ },
+ {
+  "nr": "D7",
+  "name": "Hilfe (feste Texte)",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Standard-Support",
+  "werbefaehig": true
+ },
+ {
+  "nr": "D8",
+  "name": "Handbuch",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Standard-Support",
+  "werbefaehig": true
+ },
+ {
+  "nr": "D9",
+  "name": "Geführte Tour je Rolle",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Standard-Support",
+  "werbefaehig": true
+ },
+ {
+  "nr": "D10",
+  "name": "Einstellungen inkl. persönliche Wirkung",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Grundfunktion der Oberfläche",
+  "werbefaehig": true
+ },
+ {
+  "nr": "D11",
+  "name": "Mobile Ansicht (Telefonschale)",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: mobile Mitarbeiteroberfläche",
+  "werbefaehig": false
+ },
+ {
+  "nr": "D12",
+  "name": "PWA, Offline-Lesestand",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: mobile Mitarbeiteroberfläche",
+  "werbefaehig": false
+ },
+ {
+  "nr": "D13",
+  "name": "Rechtliches in der Anwendung",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: Datenschutz, AVV, Rechtstexte",
+  "werbefaehig": false
+ },
+ {
+  "nr": "D14",
+  "name": "Neues Design der Anwendung (Referenz, 47 Ansichten)",
+  "mindesttarif": "ohne",
+  "begruendung": "Design der Oberfläche, kein Tarifmerkmal",
+  "werbefaehig": false
+ },
+ {
+  "nr": "D15",
+  "name": "Barrierefreiheit WCAG 2.2 AA",
+  "mindesttarif": "alle",
+  "begruendung": "Barrierefreiheit gilt für alle Nutzer; nicht nach Tarif teilbar",
+  "werbefaehig": false
+ },
+ {
+  "nr": "D16",
+  "name": "Navigation in sechs Bereichen (Pillen, Unterreiter, Telefonreiter)",
+  "mindesttarif": "ohne",
+  "begruendung": "Navigation, kein Tarifmerkmal",
+  "werbefaehig": true
+ },
+ {
+  "nr": "D17",
+  "name": "Schnellsuche mit Sprungzielen",
+  "mindesttarif": "basis",
+  "begruendung": "P-2 Basis: Grundfunktion der Oberfläche",
+  "werbefaehig": true
+ },
+ {
+  "nr": "B1",
+  "name": "Datenschutz: Aufbewahrungsfristen, Löschlauf-Vorschau",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: Datenschutz (Aufbewahrung, Löschlauf)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "B2",
+  "name": "Auskunft nach Art. 15",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: Datenschutz (Art. 15)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "B3",
+  "name": "Datenmitnahme (Vollausgabe)",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: Datenschutz (Datenmitnahme); zugleich Basis „Standardexport“",
+  "werbefaehig": true
+ },
+ {
+  "nr": "B4",
+  "name": "Sicherung außer Haus mit Sicherungsschlüssel",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: Sicherung",
+  "werbefaehig": true
+ },
+ {
+  "nr": "B5",
+  "name": "Server-Sicherungen im Produkt",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: Sicherung",
+  "werbefaehig": false
+ },
+ {
+  "nr": "B6",
+  "name": "Host-Sicherung des Servers (täglich, Wiederherstellungsprobe)",
+  "mindesttarif": "alle",
+  "begruendung": "P-3: Sicherung (Server)",
+  "werbefaehig": false
+ },
+ {
+  "nr": "B7",
+  "name": "Gesundheitsendpunkt",
+  "mindesttarif": "ohne",
+  "begruendung": "Betrieb, kein Tarifmerkmal",
+  "werbefaehig": true
+ },
+ {
+  "nr": "B8",
+  "name": "Überwachung mit externem Alarm",
+  "mindesttarif": "ohne",
+  "begruendung": "Betrieb, kein Tarifmerkmal",
+  "werbefaehig": false
+ },
+ {
+  "nr": "B9",
+  "name": "Betriebslage für den Betreiber",
+  "mindesttarif": "ohne",
+  "begruendung": "Betreiberfunktion",
+  "werbefaehig": true
+ },
+ {
+  "nr": "B10",
+  "name": "Speicherlage/Bestandsgröße",
+  "mindesttarif": "ohne",
+  "begruendung": "Betreiberfunktion",
+  "werbefaehig": true
+ }
+]
