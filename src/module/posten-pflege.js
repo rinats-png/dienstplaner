@@ -26,6 +26,7 @@ import {
   objektEntfernen, postenEntfernen, objekteAusDienstarten, postenIndex, postenAbschnitte, POSTEN_GRENZEN,
 } from "../../server/lib/modul-posten.mjs";
 import { PostenWechsel } from "./posten-wechsel.js";
+import { modulNurLesen } from "../../server/lib/branchenmodule.mjs";
 
 const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere" };
 const FELD = { display: "grid", gap: 4, maxWidth: "100%" };
@@ -44,6 +45,8 @@ const knopf = (text, onClick, extra = {}) => h("button", { type: "button", onCli
 export function postenSchreibeVon(k) {
   const akt = k && k.akt;
   if (!k || k.postenSchreiben !== true || !akt || typeof akt.setzeFeld !== "function") return null;
+  /* W7-5: ausgeschaltet heißt nur lesen (G3) — wie modulSchreibeVon; der Server wiese jede Änderung ab (modul-altwege.mjs). */
+  if (k.m && modulNurLesen(k.m, "posten")) return null;
   return (feld, wert) => { if (feld === "objekte" || feld === "postenPlan") akt.setzeFeld(feld, wert); };
 }
 
