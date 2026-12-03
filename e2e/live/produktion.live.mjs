@@ -24,6 +24,9 @@ import {
 
 const Z = zugaengeLesen();          // { A: {...}, B: {...} } aus einem früheren Lauf, falls frisch
 const LAUF = Date.now().toString(36).slice(-5);   // Kennung dieses Laufs in Prüfnamen
+/* CENTRIC_LIVE_OHNE_SELBSTSTART=1: kein Selbststart in diesem Lauf (Bremse greift, oder es sollen nur vorhandene
+   Prüfbetriebe aus der Zugangsdatei genutzt werden). L1 und ein fehlender Betrieb B werden dann übersprungen. */
+const OHNE_SELBSTSTART = process.env.CENTRIC_LIVE_OHNE_SELBSTSTART === "1";
 const abweichungen = [];            // Abweichungen des laufenden Tests
 
 /** Probe festhalten; eine Abweichung lässt den laufenden Test am Ende scheitern. */
@@ -158,6 +161,7 @@ async function neuerKontext(browser, vp, schema = "light") {
     und L10 versucht es am Ende des Laufs noch einmal. Die Probe „leerer Rumpf“ läuft nur nach einem gelungenen Start (sie
     zählt selbst in der Bremse). */
 async function betriebBAnlegen() {
+  if (OHNE_SELBSTSTART) return;
   await warte(3000);
   const name = betriebName(`B-${LAUF}`);
   const a = await api("/starten", { methode: "POST", rumpf: { name, branche: "sonstige", land: "HE", rollen: [] } });
@@ -207,6 +211,7 @@ test.describe("Live-Prüfung Produktion", () => {
       await ctx.close();
       return;
     }
+    test.skip(OHNE_SELBSTSTART, "CENTRIC_LIVE_OHNE_SELBSTSTART=1 und kein Betrieb A in der Zugangsdatei");
     const name = betriebName(`A-${LAUF}`);
     await page.locator("#betrieb-name").fill(name);
     await page.locator('[role="group"][aria-labelledby="branche-titel"] button').first().click();
@@ -317,6 +322,34 @@ test.describe("Live-Prüfung Produktion", () => {
     }
     Z.A.personen = personen;
     zugangSpeichern("A", Z.A);
+  });
+
+  /* Prüfbetriebe aus Bildern vor e2c5d892 (Befund W1-L3): Der Beschäftigten-Platzhalter steht nicht im Schichtdienst und
+     bekommt deshalb keine Telefon-Reiter. Die Leitung nimmt ihn in den Schichtdienst — eine Fachänderung im eigenen
+     Prüfbetrieb über den Schreibweg der Oberfläche (PUT /api/bestand mit ETag). Die Oberfläche hat dafür kein eigenes
+     Bedienelement. Nur, wenn nötig; neuere Prüfbetriebe haben den Wert schon. */
+  test("L3c Beschäftigten-Platzhalter im Schichtdienst (Leitung, eigener Prüfbetrieb)", async () => {
+    test.skip(!Z.A || !(Z.A.ui && Z.A.ui.mitarbeiter), "kein nutzbarer Beschäftigten-Code aus dem Selbststart");
+    const tM = await token(Z.A.codes.mitarbeiter);
+    const gM = await api("/api/bestand", { token: tM });
+    const pid = gM.person;
+    const t = await token(Z.A.codes.leitung);
+    const g = await api("/api/bestand", { token: t });
+    expect(betriebGeprueft(g.bestand), "Schreibschutz: nur Prüfbetriebe").toBe(true);
+    const p = (g.bestand.mandanten[0].personen || []).find((x) => String(x.id) === String(pid));
+    if (!p || p.imSchichtdienst !== false) {
+      probe({ bereich: "Einrichtung", route: "Beschäftigte im Schichtdienst", rolle: "leitung", erwartet: "Platzhalter im Schichtdienst",
+        tatsaechlich: p ? "steht schon im Schichtdienst" : "Person des Beschäftigten-Codes nicht gefunden", ok: !!p });
+      return;
+    }
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    b.mandanten[0].personen = b.mandanten[0].personen.map((x) => (String(x.id) === String(pid) ? { ...x, imSchichtdienst: true } : x));
+    const put = await api("/api/bestand", { methode: "PUT", token: t, rumpf: { bestand: b, etag: g.etag } });
+    const nach = await api("/api/bestand", { token: t });
+    const jetzt = (nach.bestand.mandanten[0].personen || []).find((x) => String(x.id) === String(pid));
+    probe({ bereich: "Einrichtung", route: "PUT /api/bestand (Beschäftigte in den Schichtdienst)", rolle: "leitung", erwartet: "200, danach imSchichtdienst ≠ false",
+      tatsaechlich: `${put.status}, danach ${jetzt && jetzt.imSchichtdienst !== false ? "im Schichtdienst" : "nicht im Schichtdienst"}`,
+      ok: put.status === 200 && !!jetzt && jetzt.imSchichtdienst !== false });
   });
 
   for (const rolle of ROLLEN) for (const vp of VIEWPORTS) {
