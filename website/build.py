@@ -135,7 +135,7 @@ STUFEN = [
     dict(id="pro", name="Business", grund=159, planer_inkl=3, standorte_inkl=2, pakete_frei=0,
          claim="Der Regelfall: mehrere Planende, geprüfte Arbeitszeit, Lohnübergabe.",
          leistungen=["Alles aus Basis", "Qualifikationen mit Ablauf", "Arbeitszeitprüfung",
-                     "Belastbarkeitsanalyse", "Lohnausgabe — ein Klick zur Lohnbuchhaltung"]),
+                     "Belastbarkeitsanalyse", "Lohnexport als CSV für die Lohnvorbereitung"]),
     dict(id="enterprise", name="Enterprise", grund=279, planer_inkl=8, standorte_inkl=4, pakete_frei=2,
          claim="Verteilte Betriebe, Auftraggeber-Nachweise, Auftragsverarbeitung.",
          leistungen=["Alles aus Business", PAKET_ENTERPRISE_ZEILE,
@@ -916,9 +916,11 @@ seiten["funktionen.html"] = dict(
           dict(icon="konto", h="Stundenkonten",
                t="Soll und Ist je Person, mit Ausgleichsgrenze und Ausgleichsfrist. Offene "
                  "Zeiten bleiben als Hochrechnung erkennbar."),
-          dict(icon="export", h="Lohnausgabe",
-               t="Ein Klick zur Lohnbuchhaltung. Stunden, Zuschlagsarten und Abwesenheiten "
-                 "in der Struktur, die das Lohnprogramm erwartet."),
+          dict(icon="export", h="Lohnvorbereitung",
+               t="Export für die Lohnvorbereitung als CSV im DATEV-nahen Format: Stunden, "
+                 "Zuschlagsarten und Abwesenheiten je Person und Lohnart. Den Import in Ihre "
+                 "Lohnsoftware prüfen wir mit dem Pilotbetrieb; die Abrechnung bleibt bei Ihrer "
+                 "Lohnbuchhaltung."),
           dict(icon="schild", h="Leistungsnachweis",
                t="Für Auftraggeber im Objektgeschäft: geleistete Dienste je Einheit und "
                  "Zeitraum, aus denselben Daten wie der Plan."),
@@ -1524,9 +1526,12 @@ seiten["faq.html"] = dict(
     ("Wo liegen die Daten?",
      "Auf einem virtuellen Server der IONOS SE in Spanien, einem Mitgliedstaat der EU. "
      "Details stehen in den AV-Unterlagen."),
-    ("Gibt es Schnittstellen zur Lohnbuchhaltung?",
-     "Ja, die Lohnausgabe erzeugt die Struktur, die gängige Lohnprogramme erwarten. "
-     "Welches Format Sie brauchen, klären wir vor der Einrichtung."),
+    ("Wie kommen die Daten zur Lohnbuchhaltung?",
+     "CENTRIC bereitet die Lohnabrechnung vor, es rechnet sie nicht. Der Lohnexport erzeugt "
+     "eine CSV-Datei im DATEV-nahen Format mit Stunden je Person und Lohnart; sie ist kein "
+     "amtliches DATEV-Importformat. Den Import in Ihre Lohnsoftware prüfen wir mit dem "
+     "Pilotbetrieb, die Lohnartennummern stimmen wir vor der Einrichtung mit Ihrer "
+     "Lohnbuchhaltung ab."),
 ]))}
 
 {cta("Frage nicht dabei?", "Schreiben Sie uns eine Zeile. Sie bekommen eine Antwort von "
