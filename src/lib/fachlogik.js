@@ -3741,6 +3741,18 @@ export function lohnWarnung(m, ym, w) {
   return w ? `${t}\n\n${w}` : `${t}\n\nTrotzdem jetzt ausgeben?`;
 }
 
+/** W9-Lohn 7: Vermerk „Kontostand veraltet“ (vom Server, nur mit Schalter gesetzt). */
+export const KONTO_VERALTET_TEXT = "Kontostand veraltet";
+export function kontoVeraltetZeilen(m, ym) {
+  const e = m && m.monatsabschluss && m.monatsabschluss[ym];
+  const v = e && Array.isArray(e.kontoVeraltet) ? e.kontoVeraltet : [];
+  return v.map((x) => {
+    const [j, mo] = String(x.durch).split("-");
+    return `HINWEIS: ${KONTO_VERALTET_TEXT}: ${MON[Number(mo) - 1] || x.durch} ${j || ""} wurde nach diesem Export korrigiert (Revision ${x.revision}). `
+      + "Die Mehrarbeit (Kontostand) dieses Monats stimmt nicht mehr; eine Korrekturrevision dieses Monats rechnet sie neu.";
+  });
+}
+
 export function lohnausgabeText(m, ym) {
   const z = datevSaetze(m, ym);
   const [jahr, monat] = ym.split("-");
@@ -3769,6 +3781,7 @@ export function lohnausgabeText(m, ym) {
     ZUSCHLAGSBASIS_HINWEIS,
     /* W9-Lohn 4: abweichende Zuschlagsbasis je Art (eingefroren oder, offen, mit Lohnschalter); sonst nichts. */
     ...zuschlagsbasisZeilen(zuschlagsbasisFuer(m, ym)).map((z) => `Zuschlagsbasis ${z}`),
+    ...kontoVeraltetZeilen(m, ym),
     "",
     ...lohnPruefZeilen(m, ym),
     "Summen je Lohnart",

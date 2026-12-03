@@ -1,6 +1,6 @@
 /* W9-Lohn (Betreiberentscheidung 03.12. §5): die Lohnschritte über den echten Serverweg (server/funktionen/daten.mjs),
    jeweils mit Schalter AUS und AN. Wegwerfablage im Temp-Verzeichnis, erfundene Daten. */
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,7 +9,7 @@ import { LOHNARTEN_STD } from "../server/lib/lohnrechnung.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-11-05T09:00:00Z";
-const SCHALTER = ["CENTRIC_LOHNARTEN_EDITOR", "CENTRIC_LOHN_MEHRARBEIT_WAHL", "CENTRIC_LOHN_ZUSCHLAGSBASIS", "CENTRIC_LOHN_ZWEITE_FREIGABE", "CENTRIC_LOHN_STORNO"];
+const SCHALTER = ["CENTRIC_LOHNARTEN_EDITOR", "CENTRIC_LOHN_MEHRARBEIT_WAHL", "CENTRIC_LOHN_ZUSCHLAGSBASIS", "CENTRIC_LOHN_ZWEITE_FREIGABE", "CENTRIC_LOHN_STORNO", "CENTRIC_LOHN_FOLGEMONATE"];
 let wurzel, laden, daten, B, sitzungAnlegen, A, F;
 
 beforeAll(async () => {
@@ -918,5 +918,111 @@ describe("W9-Lohn 6: Storno und Neubuchung", { timeout: 240000 }, () => {
     const { readFileSync } = await import("node:fs");
     const z = readFileSync(new URL("../docs/BETRIEBSHANDBUCH.md", import.meta.url), "utf8").split("\n").find((x) => x.includes("`CENTRIC_LOHN_STORNO`"));
     expect(z).toMatch(/Storno-Zeilen tragen die heutigen Namen/);
+  });
+});
+
+/* W9-Lohn 7: Folgemonate kennzeichnen, deren Kontostand durch eine spätere Korrektur eines früheren Monats veraltet ist —
+   dunkel hinter CENTRIC_LOHN_FOLGEMONATE. Schließt eine Korrekturrevision von M mit lohnrelevanter Differenz, bekommen die
+   schon exportierten Monate nach M im selben Kalenderjahr (das Konto rechnet ab Januar) mit Mehrarbeit als Kontostand den
+   Vermerk `kontoVeraltet` (durch M, Revision, wann). Zuwachs-Monate nicht (Ist − Soll des Monats hängt nicht an M).
+   Eine eigene Korrektur des Folgemonats rechnet das Konto neu und nimmt den Vermerk weg. Nichts wird still umgerechnet. */
+describe("W9-Lohn 7: veraltete Folgemonate", { timeout: 300000 }, () => {
+  const OKT = "2026-10", NOV = "2026-11";
+  /* November muss vergangen sein, damit er sich abschließen lässt. */
+  beforeEach(() => { vi.setSystemTime(new Date("2026-12-05T09:00:00Z")); });
+  afterEach(() => { vi.setSystemTime(new Date(JETZT)); });
+  const TROTZ = { trotzVormonat: true, vormonatKategorie: "vor_inbetriebnahme", vormonatGrund: "Vormonate ohne Zeitdaten vor dem Start" };
+  const post = (t, monat, rumpf) => anfrage("monatsabschluss", { token: t, rumpf: { monat, ...rumpf } });
+  const sicht = async (t) => (await anfrage("bestand", { methode: "GET", token: t })).bestand.mandanten[0];
+  const zuUndExport = async (t, monat) => {
+    expect((await post(t, monat, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
+    const FL = await import("../src/lib/fachlogik.js");
+    const ex = await post(t, monat, { aktion: "lohnexport", ...FL.lohnexportStand(await sicht(t), monat), ...TROTZ });
+    expect(ex.status, ex.roh).toBe(200);
+  };
+  /** Oktober und November exportiert, dann Oktober korrigiert (a1 hat den 31.10. nicht gearbeitet). */
+  /** a1 führt ein Stundenkonto (Übertrag), damit der November eine Zeile 1200 (Kontostand) hat. */
+  const mitKonto = (m = betrieb()) => { m.personen = m.personen.map((p) => (p.id === "a1" ? { ...p, wochenstunden: 2, stundenuebertrag: 50 } : p)); return m; };
+  const ablauf = async (raum, m = mitKonto()) => {
+    await raumMit(raum, m);
+    const [tL1, tL2] = [await token("l1", raum), await token("l2", raum)];
+    await zuUndExport(tL1, OKT);
+    await zuUndExport(tL1, NOV);
+    expect((await post(tL1, OKT, { aktion: "korrektur-beginnen", anlass: "fehler", grund: "Samstagsdienst war nicht geleistet" })).status).toBe(200);
+    const g = await anfrage("bestand", { methode: "GET", token: tL1 });
+    const b = JSON.parse(JSON.stringify(g.bestand));
+    delete b.mandanten[0].abweichungen["a1|2026-10-31"];
+    delete b.mandanten[0].erfassung["a1|2026-10-31"];
+    expect((await anfrage("bestand", { methode: "PUT", token: tL1, rumpf: { bestand: b, etag: g.etag } })).status).toBe(200);
+    const v = await post(tL2, OKT, { aktion: "korrektur-freigeben" });
+    expect((await post(tL2, OKT, { aktion: "korrektur-freigeben", differenz: v.differenz.abdruck })).status).toBe(200);
+    const z = await post(tL1, OKT, { aktion: "abschliessen", trotzPrueffaellen: true });
+    expect(z.status, z.roh).toBe(200);
+    return { tL1, tL2 };
+  };
+
+  it("Schalter: nur genau „true“; RELEASE-SCHALTER, Betriebshandbuch, .env.example", async () => {
+    const { folgemonateAn } = await import("../server/lib/schalter.mjs");
+    for (const w of [undefined, "", "1", "TRUE"]) {
+      if (w === undefined) delete process.env.CENTRIC_LOHN_FOLGEMONATE; else process.env.CENTRIC_LOHN_FOLGEMONATE = w;
+      expect(folgemonateAn(), String(w)).toBe(false);
+    }
+    const { readFileSync } = await import("node:fs");
+    const j = JSON.parse(readFileSync(new URL("../docs/acc45/RELEASE-SCHALTER.json", import.meta.url), "utf8"));
+    expect(j.variablen.CENTRIC_LOHN_FOLGEMONATE.klasse).toBe("schalter-aus");
+    expect(readFileSync(new URL("../docs/BETRIEBSHANDBUCH.md", import.meta.url), "utf8")).toContain("`CENTRIC_LOHN_FOLGEMONATE`");
+    expect(readFileSync(new URL("../.env.example", import.meta.url), "utf8")).toContain("# CENTRIC_LOHN_FOLGEMONATE=true");
+  });
+
+  it("Schalter aus: kein Vermerk (wie bisher)", async () => {
+    const raum = "w9-folge-aus";
+    await ablauf(raum);
+    expect((await mandant(raum)).monatsabschluss[NOV].kontoVeraltet).toBeUndefined();
+  });
+
+  it("Schalter an: November gekennzeichnet; Übersicht, Blatt und Lohnausgabe nennen es; eigene Korrektur nimmt es weg", async () => {
+    process.env.CENTRIC_LOHN_FOLGEMONATE = "true";
+    const raum = "w9-folge-an";
+    const { tL1, tL2 } = await ablauf(raum);
+    const m = await mandant(raum);
+    expect(m.monatsabschluss[NOV].kontoVeraltet).toEqual([expect.objectContaining({ durch: OKT, revision: 2 })]);
+    expect(m.monatsabschluss[OKT].kontoVeraltet).toBeUndefined();
+    const MA = await import("../server/lib/monatsabschluss.mjs");
+    expect(MA.veralteteFolgemonate(m)).toEqual([{ monat: NOV, durch: [expect.objectContaining({ durch: OKT, revision: 2 })] }]);
+    const FL = await import("../src/lib/fachlogik.js");
+    expect(FL.lohnausgabeText(await sicht(tL1), NOV)).toContain("Kontostand veraltet");
+    expect(FL.lohnausgabeText(await sicht(tL1), OKT)).not.toContain("Kontostand veraltet");
+    const k1 = MA.exportZeilenFuer(m, NOV).zeilen.find((z) => z.personalnummer === "P4" && z.lohnart === "1200");
+    expect(k1, "November R1 mit Kontostand").toBeTruthy();
+    /* Die Korrektur des Novembers rechnet das Konto neu (Differenz in 1200, zweite Person) — der Vermerk entfällt. */
+    expect((await post(tL1, NOV, { aktion: "korrektur-beginnen", anlass: "fehler", grund: "Konto nach Oktober-Korrektur neu rechnen" })).status).toBe(200);
+    const v = await post(tL2, NOV, { aktion: "korrektur-freigeben" });
+    expect(v.code, v.roh).toBe("KORREKTUR_DIFFERENZ_FEHLT");
+    expect((await post(tL2, NOV, { aktion: "korrektur-freigeben", differenz: v.differenz.abdruck })).status).toBe(200);
+    const z = await post(tL1, NOV, { aktion: "abschliessen", trotzPrueffaellen: true });
+    expect(z.status, z.roh).toBe(200);
+    const n = await mandant(raum);
+    expect(MA.exportZeilenFuer(n, NOV).zeilen.some((x) => x.personalnummer === "P4" && x.lohnart === "1200")).toBe(true);
+    expect(n.monatsabschluss[NOV].verlauf.some((x) => x.art === "konto-neu-gerechnet")).toBe(true);
+    expect(n.monatsabschluss[NOV].kontoVeraltet).toBeUndefined();
+    expect(n.monatsabschluss[NOV].verlauf.some((x) => x.art === "konto-veraltet")).toBe(true);
+    expect(MA.veralteteFolgemonate(n)).toEqual([]);
+  });
+
+  it("Oberfläche: Monatsabschluss zeigt den Vermerk aus dem Serverstand", async () => {
+    const { readFileSync } = await import("node:fs");
+    const q = readFileSync(new URL("../src/ansichten/monatsabschluss.jsx", import.meta.url), "utf8");
+    expect(q).toMatch(/data-vermerk="konto-veraltet"/);
+    expect(q).toMatch(/KONTO_VERALTET_TEXT/);
+  });
+
+  it("Schalter an, November mit Mehrarbeit als Zuwachs: kein Vermerk (Ist − Soll hängt nicht am Oktober)", async () => {
+    process.env.CENTRIC_LOHN_FOLGEMONATE = "true";
+    process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL = "true";
+    const m = mitKonto();
+    m.lohnarten = voll({ mehrarbeit: { form: "zuwachs" } });
+    const raum = "w9-folge-zuwachs";
+    await ablauf(raum, m);
+    expect((await mandant(raum)).monatsabschluss[NOV].kontoVeraltet).toBeUndefined();
   });
 });

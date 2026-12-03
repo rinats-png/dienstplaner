@@ -209,6 +209,8 @@ export const zuschlagsbasisAn = () => process.env.CENTRIC_LOHN_ZUSCHLAGSBASIS ==
 export const zweiteFreigabeAn = () => process.env.CENTRIC_LOHN_ZWEITE_FREIGABE === "true";
 /** W9-Lohn 6: Storno und Neubuchung als Form des Korrekturexports. Aus: nur die Differenzkorrektur. */
 export const stornoAn = () => process.env.CENTRIC_LOHN_STORNO === "true";
+/** W9-Lohn 7: Folgemonate mit veraltetem Kontostand nach einer Korrektur kennzeichnen. Nur genau "true". */
+export const folgemonateAn = () => process.env.CENTRIC_LOHN_FOLGEMONATE === "true";
 
 /**
  * Was GET /api/bestand der Oberfläche über die Lohnschalter sagt — nur die eingeschalteten, sonst null (keine Angabe).

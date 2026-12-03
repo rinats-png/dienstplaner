@@ -427,7 +427,7 @@ const werForm = (w) => ({ personId: w && w.personId !== undefined ? w.personId :
  * Einen vergangenen Monat abschließen.
  * @param {any} m gespeicherter Betrieb
  * @param {{monat?: string, grund?: string, trotzPrueffaellen?: boolean}} r
- * @param {{vorschau?: boolean, freigabeBerechtigte?: string[]}} [opt]  NUR intern (korrekturFreigeben) — nie aus dem Rumpf einer Anfrage
+ * @param {{vorschau?: boolean, freigabeBerechtigte?: string[], folgemonate?: boolean}} [opt]  NUR intern (korrekturFreigeben) — nie aus dem Rumpf einer Anfrage
  * @param {{personId: any, name?: string|null, rolle?: string|null}} wer
  * @param {Date} jetzt
  * @param {string} id Kennung des Verlaufseintrags
@@ -505,9 +505,51 @@ export function abschliessen(m, r, wer, jetzt, id, heute, opt = {}) {
     ereignis.differenz = differenz;
     eintrag.korrektur = { ...kor, offen: false, verworfen: false, geschlossenAm: ereignis.am, differenz,
       ...(differenz.n > 0 && !vorschau ? { freigabe: kor.freigabe } : {}) };
-    return { ereignis, eintrag, differenz, mandant: mandantNeu, ...(vorschau ? { differenzZeilen: ex.zeilen } : {}) };
+    if (vorschau) return { ereignis, eintrag, differenz, mandant: mandantNeu, differenzZeilen: ex.zeilen };
+    /* W9-Lohn 7: Die eigene Korrektur rechnet das Konto dieses Monats neu — ein Vermerk „Kontostand veraltet“ entfällt
+       (der Verlauf behält ihn und hält das Entfallen fest). */
+    if (Array.isArray(eintrag.kontoVeraltet)) {
+      eintrag.verlauf = [...eintrag.verlauf, { id: `${id}-konto`, art: "konto-neu-gerechnet", am: ereignis.am, wer: ereignis.wer,
+        revision: eintrag.revision, durch: eintrag.kontoVeraltet.map((x) => x.durch) }];
+      delete eintrag.kontoVeraltet;
+    }
+    const mitFolge = opt.folgemonate === true && differenz.n > 0 ? folgemonateKennzeichnen(mandantNeu, monat, eintrag.revision, ereignis) : mandantNeu;
+    return { ereignis, eintrag, differenz, mandant: mitFolge };
   }
   return { ereignis, eintrag, mandant: mandantNeu };
+}
+
+/**
+ * W9-Lohn 7: Nach einer lohnrelevanten Korrektur von `monat` die schon exportierten Folgemonate desselben Kalenderjahrs
+ * (das Konto rechnet ab Januar) mit Mehrarbeit als Kontostand kennzeichnen. Zuwachs-Monate (Ist − Soll des Monats) hängen
+ * nicht am korrigierten Monat. Nichts wird umgerechnet: Der Vermerk sagt nur, dass der exportierte Kontostand nicht mehr
+ * stimmt; die Korrekturrevision des Folgemonats rechnet neu.
+ */
+function folgemonateKennzeichnen(m, monat, revision, ereignis) {
+  const alle = objekt(m[ABSCHLUSS_FELD]) ? m[ABSCHLUSS_FELD] : {};
+  const fz = objekt(m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {};
+  const neu = { ...alle };
+  for (const [k, e] of Object.entries(alle)) {
+    if (!MONAT.test(k) || !(k > monat) || k.slice(0, 4) !== String(monat).slice(0, 4)) continue;
+    if (!objekt(e) || e.abgeschlossen !== true || !objekt(e.lohnexport)) continue;
+    const b = fz[`*|${k}`];
+    if (objekt(b) && objekt(b.la) && objekt(b.la.mehrarbeit) && b.la.mehrarbeit.form === "zuwachs") continue;
+    const vermerk = { durch: monat, revision, am: ereignis.am };
+    const bisher = Array.isArray(e.kontoVeraltet) ? e.kontoVeraltet.filter((x) => !(objekt(x) && x.durch === monat)) : [];
+    const verlauf = Array.isArray(e.verlauf) ? e.verlauf : [];
+    neu[k] = { ...e, kontoVeraltet: [...bisher, vermerk],
+      verlauf: [...verlauf, { id: `${ereignis.id}-${k}`, art: "konto-veraltet", am: ereignis.am, wer: ereignis.wer, durch: monat, revision }] };
+  }
+  return { ...m, [ABSCHLUSS_FELD]: neu };
+}
+
+/** W9-Lohn 7: die gekennzeichneten Folgemonate, aufsteigend. */
+export function veralteteFolgemonate(m) {
+  const alle = objekt(m && m[ABSCHLUSS_FELD]) ? m[ABSCHLUSS_FELD] : {};
+  return Object.entries(alle)
+    .filter(([k, e]) => MONAT.test(k) && objekt(e) && Array.isArray(e.kontoVeraltet) && e.kontoVeraltet.length)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([monat, e]) => ({ monat, durch: e.kontoVeraltet }));
 }
 
 /** Eine Sammlung „personId|JJJJ-MM-TT" ohne die Einträge eines Monats. */
@@ -1228,5 +1270,8 @@ export function abschlussStatus(w) {
   if (!objekt(w)) return {};
   return Object.fromEntries(Object.entries(w)
     .filter(([mon, e]) => MONAT.test(mon) && objekt(e) && e.abgeschlossen === true)
-    .map(([mon, e]) => [mon, { abgeschlossen: true, ...(objekt(e.lohnexport) ? { lohnexportiert: true } : {}) }]));
+    .map(([mon, e]) => [mon, { abgeschlossen: true, ...(objekt(e.lohnexport) ? { lohnexportiert: true } : {}),
+      /* W9-Lohn 7: nur Monat und Revision der Korrektur, keine Personen */
+      ...(Array.isArray(e.kontoVeraltet) && e.kontoVeraltet.length
+        ? { kontoVeraltet: e.kontoVeraltet.filter(objekt).map((x) => ({ durch: String(x.durch), revision: Number(x.revision) })) } : {}) }]));
 }

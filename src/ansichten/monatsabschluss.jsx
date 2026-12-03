@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState } from "react";
 import { darf } from "../lib/berechtigung.js";
-import { OHNE_ZWEITE_FREIGABE_TEXT, freezeGeloescht, lohnexportRueckfrage, VORMONAT_KATEGORIEN, freezeZeilen, pauseAnwesenheitFaelle } from "../lib/fachlogik.js";
+import { OHNE_ZWEITE_FREIGABE_TEXT, KONTO_VERALTET_TEXT, freezeGeloescht, lohnexportRueckfrage, VORMONAT_KATEGORIEN, freezeZeilen, pauseAnwesenheitFaelle } from "../lib/fachlogik.js";
 import { abschlussLuecken, abschlussLueckeText, ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT } from "../../server/lib/isteinfrieren.mjs";
 import { heute, zeitpunktText, fKurz } from "../lib/datum.js";
 import { C } from "../farben.js";
@@ -66,6 +66,9 @@ export function Monatsabschluss({ sitz, ym, akt }) {
           && <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>freigegeben am {zeitpunktText(e.exportFreigabe.am)}{e.exportFreigabe.wer && e.exportFreigabe.wer.name ? ` von ${e.exportFreigabe.wer.name}` : ""} — bestätigen muss eine andere Person</span>}
         {exportiert && <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>Lohnexport bestätigt am {zeitpunktText(e.lohnexport.am)}{e.lohnexport.wer && e.lohnexport.wer.name ? ` von ${e.lohnexport.wer.name}` : ""}</span>}
         {exportiert && e.lohnexport.ohneZweiteFreigabe === true && <span data-vermerk="ohne-zweite-freigabe" style={{ fontSize: 12.5, color: C.warn }}>{OHNE_ZWEITE_FREIGABE_TEXT}</span>}
+        {/* W9-Lohn 7: vom Server gesetzt (nur mit Schalter) — die eigene Korrekturrevision rechnet das Konto neu. */}
+        {e && Array.isArray(e.kontoVeraltet) && e.kontoVeraltet.length > 0 && <span data-vermerk="konto-veraltet" style={{ fontSize: 12.5, color: C.warn }}>
+          {KONTO_VERALTET_TEXT}: {e.kontoVeraltet.map((x) => `${monatText(x.durch)} korrigiert (Revision ${x.revision})`).join(", ")} — bitte Korrektur dieses Monats beginnen</span>}
       </div>
       {exportiert && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
         Der Lohnexport ist bestätigt — der Abschluss lässt sich nicht mehr einfach wiederöffnen; eine Änderung braucht den Korrekturprozess.</div>}
