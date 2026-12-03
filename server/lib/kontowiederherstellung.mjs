@@ -88,6 +88,40 @@ export const ABLEHNUNGSGRUENDE = Object.freeze(["identitaet-zweifelhaft", "nicht
 /** Aktenzeichen der Identitätsprüfung (Verweis auf eine externe Akte, keine Personendaten). */
 export const AKTENZEICHEN_MUSTER = /^[A-Za-z0-9._/-]{1,40}$/;
 
+/* --------------------------------------------------------------------------
+   E7-W: hinterlegte Vertretung (docs/acc45/E7-W-EINE-LEITUNG-ENTWURF.md)
+
+   Nur wenn der Aufrufer `vertretung` übergibt (Schalter CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG, gelesen in
+   kontowiederherstellung-vertretung.mjs) UND der Fall bei der Eröffnung als Vertretungsfall vermerkt wurde
+   (`vertretung: true`). Sonst ist die Rolle `freigabe` ein „rolle"-Nein wie jede fremde Rolle — unverändert.
+   -------------------------------------------------------------------------- */
+/** Die Rolle der hinterlegten Vertretung: öffnet nur den Verlustweg. */
+export const VERTRETUNG_ROLLE = "freigabe";
+/** Ein Vertretungsfall wird frühestens so lange nach der Eröffnung freigegeben (Token). */
+export const VERTRETUNG_WARTEFRIST_MS = 24 * 60 * 60 * 1000;
+/** Ein Vertretungsfall ist so lange offen (Wartefrist + 24 h für die Freigabe). */
+export const VERTRETUNG_ANTRAG_FRIST_MS = 48 * 60 * 60 * 1000;
+
+/**
+ * Zählregel (E7-W): Bei n freigabeberechtigten Leitungen AUSSER dem Träger zählen höchstens max(0, 2 − n)
+ * Vertretungen. n = 1: genau die Leitung und eine Vertretung; n = 0: zwei Vertretungen; n ≥ 2: keine. Eine unbekannte
+ * oder unstimmige Zahl zählt wie „genug Leitungen" (fail-closed: keine Vertretung).
+ * @param {unknown} n
+ */
+export function vertretungenErlaubt(n) {
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 0) return 0;
+  return Math.max(0, FREIGABEN_NOETIG - n);
+}
+const istVertretung = (w) => !!w && w.rolle === VERTRETUNG_ROLLE;
+/** Die Frist eines Falls: der Vertretungsfall 48 h, sonst 24 h. */
+const fristVon = (f) => (f && f.vertretung === true ? VERTRETUNG_ANTRAG_FRIST_MS : ANTRAG_FRIST_MS);
+/** Wurde die Benennung (ms) vor der Eröffnung wirksam? Unbekannt: nein (fail-closed). */
+const benennungVorEroeffnung = (wirksamAbMs, f) =>
+  Number.isFinite(wirksamAbMs) && Number.isFinite(f && f.eroeffnetMs) && wirksamAbMs < f.eroeffnetMs;
+/** Zählt die Rolle `freigabe` in diesem Fall? Nur mit übergebener Zählung UND im Vertretungsfall. */
+const vertretungImFall = (vertretung, f) => !!(vertretung && typeof vertretung.leitungen === "function"
+  && f && f.vertretung === true);
+
 /** Zustände, die noch etwas bewirken können. */
 const LAUFEND = Object.freeze(["offen", "teilfreigegeben", "freigegeben"]);
 /** Endzustände — unveränderlich. */
@@ -161,7 +195,7 @@ export function wirksamerStand(f, ms, ep) {
   if (ENDZUSTAENDE.includes(f.stand)) return f.stand;
   if (!LAUFEND.includes(f.stand)) return "abgelaufen";
   if (ep.gebunden && (!ep.epoche || f.epoche !== ep.epoche)) return "abgelaufen";
-  if (!innerhalb(f.eroeffnetMs, ANTRAG_FRIST_MS, ms)) return "abgelaufen";
+  if (!innerhalb(f.eroeffnetMs, fristVon(f), ms)) return "abgelaufen";
   if (f.stand === "freigegeben") {
     if (!f.token || !innerhalb(f.token.ausgestelltMs, TOKEN_FRIST_MS, ms) || !(ms < f.token.bisMs)) return "abgelaufen";
   }
@@ -178,13 +212,14 @@ const leer = (v) => v === null || v === undefined || v === "";
  * Reine Regel, ohne Ablage. Gibt den internen Grund zurück (nie nach außen), oder null.
  * @param {any} f  der Fall
  * @param {any} w  der Freigebende {kennung, schluessel, person, raum, mandantId, betrieb, rolle, einheiten}
+ * @param {boolean} [vertretungZulaessig]  E7-W: die Rolle `freigabe` ist hier zulässig (Schalter an, Vertretungsfall)
  */
-export function freigebenderUnzulaessig(f, w) {
+export function freigebenderUnzulaessig(f, w, vertretungZulaessig = false) {
   if (!f || !w) return "fehlt";
   const t = f.traeger || {};
   if (leer(w.raum) || leer(w.mandantId) || w.raum !== t.raum || w.mandantId !== t.mandantId
     || Number(w.betrieb ?? 0) !== Number(t.betrieb ?? 0)) return "mandant";
-  if (w.rolle !== FREIGABE_ROLLE) return "rolle";
+  if (w.rolle !== FREIGABE_ROLLE && !(vertretungZulaessig === true && istVertretung(w))) return "rolle";
   if (leer(w.person) || leer(w.kennung)) return "ohne-person";
   if (w.kennung === t.kennung || (w.schluessel && w.schluessel === t.schluessel)
     || String(w.person) === String(t.person)) return "selbst";
@@ -262,10 +297,11 @@ async function ablaufFesthalten(store, f, ms, st) {
  * @param {any} store
  * @param {{traeger: {id: string, kennung: string, schluessel?: string, person: string, raum: string,
  *   mandantId: string, betrieb: number, rolle: string}, faktorKennung: string|null, ms?: number,
- *   benachrichtigung?: string[]|null}} a
+ *   benachrichtigung?: string[]|null, vertretung?: boolean}} a  `vertretung` (E7-W): als Vertretungsfall eröffnen
  * @returns {Promise<{ok: true, fall: string, bisMs: number}|{ok: false, grund: string}>}
  */
-export async function fallEroeffnen(store, { traeger, faktorKennung, ms = Date.now(), benachrichtigung = null }) {
+export async function fallEroeffnen(store, { traeger, faktorKennung, ms = Date.now(), benachrichtigung = null,
+  vertretung = false }) {
   const t = traeger || /** @type {any} */ ({});
   if (leer(t.id) || leer(t.kennung) || leer(t.person) || leer(t.raum) || leer(t.mandantId))
     return { ok: false, grund: "traeger" };
@@ -294,11 +330,12 @@ export async function fallEroeffnen(store, { traeger, faktorKennung, ms = Date.n
       freigaben: [], token: null, ablehnung: null, ende: null,
       /* I-2: `zugestellt: []` von Anfang an — so ist ein Fall aus der Zeit vor G-3 (ohne das Feld) erkennbar. */
       ...(Array.isArray(benachrichtigung) ? { benachrichtigung: { eroeffnet: [...benachrichtigung], zugestellt: [] } } : {}),
+      ...(vertretung === true ? { vertretung: true } : {}),
     };
     /* Erst der Fall, dann der Verweis: Ohne Verweis ist ein Fall für den Träger nicht einlösbar. */
     await store.setJSON(FALL(fall), f);
     await store.setJSON(TRAEGER(t.id), { fall, ablehnungen });
-    return { ok: true, fall, bisMs: ms + ANTRAG_FRIST_MS };
+    return { ok: true, fall, bisMs: ms + fristVon(f) };
   });
 }
 
@@ -351,12 +388,15 @@ export const faktorVorEroeffnung = (aktiviertMs, f) =>
  * Antwort ohne Grund nach außen: `ok: false` heißt immer dasselbe.
  * @param {any} store
  * @param {{fall: string, freigebender: any, verfahren: string, aktenzeichen?: string|null, ms?: number,
- *   nochGueltig: (f: any) => Promise<boolean|{einheiten?: string[]}>, identitaetPassend: (f: any) => Promise<boolean>}} a
+ *   nochGueltig: (f: any) => Promise<boolean|{einheiten?: string[], vertretungWirksamAbMs?: number}>,
+ *   identitaetPassend: (f: any) => Promise<boolean>,
+ *   vertretung?: {leitungen: (f: any) => Promise<number>}|null}} a  `vertretung` (E7-W, nur bei Schalter an): die Zahl
+ *   der freigabeberechtigten Leitungen außer dem Träger, frisch bestimmt
  * @returns {Promise<{ok: true, stand: "teilfreigegeben"}|{ok: true, stand: "freigegeben", token: string, bisMs: number}
  *   |{ok: false, grund: string}>}
  */
 export async function fallFreigeben(store, { fall, freigebender, verfahren, aktenzeichen = null, ms = Date.now(),
-  nochGueltig, identitaetPassend }) {
+  nochGueltig, identitaetPassend, vertretung = null }) {
   if (!VERFAHREN.includes(verfahren)) return { ok: false, grund: "verfahren" };
   if (aktenzeichen !== null && aktenzeichen !== undefined && !AKTENZEICHEN_MUSTER.test(String(aktenzeichen)))
     return { ok: false, grund: "aktenzeichen" };
@@ -367,6 +407,12 @@ export async function fallFreigeben(store, { fall, freigebender, verfahren, akte
     /* H1 (W6): Nur ein Faktor, der VOR der Eröffnung aktiviert wurde, zählt — wer den Zugangscode einer Leitung kennt,
        richtet sonst „ihren" Faktor selbst ein und gibt frei. */
     if (!faktorVorEroeffnung(freigebender.faktorAktiviertMs, f)) return { ok: false, grund: "faktor-nach-eroeffnung" };
+    /* E7-W: Die Vertretung muss benannt UND wirksam gewesen sein, bevor etwas verloren ging. */
+    const vz = vertretungImFall(vertretung, f);
+    if (istVertretung(freigebender) && !benennungVorEroeffnung(freigebender.vertretungWirksamAbMs, f))
+      return { ok: false, grund: "benennung-nach-eroeffnung" };
+    /* E7-W: Im Vertretungsfall nur „persönlich" oder „Rückruf", nie „schriftlich" — für alle Freigebenden. */
+    if (f.vertretung === true && verfahren === "schriftlich") return { ok: false, grund: "verfahren-vertretung" };
     /* G-3 (Entscheidung Koordination 2026-12-03, E7-GRENZWERTE-VORLAGE): Konnte der Träger von der Eröffnung NICHT
        benachrichtigt werden (oder ist es unbekannt — Fall ohne Vermerk), zählt nur eine Identitätsprüfung persönlich
        oder per Rückruf; „schriftlich" ist dann am leichtesten zu täuschen und wird abgewiesen (fail-closed). Geprüft
@@ -375,40 +421,58 @@ export async function fallFreigeben(store, { fall, freigebender, verfahren, akte
       return { ok: false, grund: "verfahren-ohne-benachrichtigung", ...(benachrichtigt(f).altfall ? { altfall: true } : {}) };
     const bleiben = [];
     for (const fr of Array.isArray(f.freigaben) ? f.freigaben : []) {
-      if (freigebenderUnzulaessig(f, fr)) continue;
+      if (freigebenderUnzulaessig(f, fr, vz)) continue;
       if (!faktorVorEroeffnung(fr.faktorAktiviertMs, f)) continue;
+      if (istVertretung(fr) && !benennungVorEroeffnung(fr.vertretungWirksamAbMs, f)) continue;
       const g = await nochGueltig(fr);
       /* H1: Meldet die Prüfung den JETZIGEN Faktor, muss auch er vor der Eröffnung bestehen — neu eingerichtet: verfällt. */
       if (g && typeof g === "object" && "faktorAktiviertMs" in g && !faktorVorEroeffnung(g.faktorAktiviertMs, f)) continue;
+      /* E7-W: Meldet die Prüfung den JETZIGEN Wirksamkeitszeitpunkt der Benennung, muss auch er vor der Eröffnung liegen. */
+      if (istVertretung(fr) && !(g && typeof g === "object" && benennungVorEroeffnung(g.vertretungWirksamAbMs, f))) continue;
       if (g === true) bleiben.push(fr);
       else if (g && typeof g === "object") bleiben.push({ ...fr, einheiten: Array.isArray(g.einheiten) ? g.einheiten : fr.einheiten });
     }
+    /* E7-W Zählregel, frisch: n Leitungen außer dem Träger → höchstens 2 − n Vertretungen. Zählen jetzt mehr
+       Vertretungen, als erlaubt sind (eine Leitung kam hinzu), verfallen sie alle (fail-closed). */
+    const erlaubtV = vz ? vertretungenErlaubt(await /** @type {any} */ (vertretung).leitungen(f)) : 0;
+    if (bleiben.filter(istVertretung).length > erlaubtV)
+      for (let i = bleiben.length - 1; i >= 0; i -= 1) if (istVertretung(bleiben[i])) bleiben.splice(i, 1);
+    if (istVertretung(freigebender) && bleiben.filter(istVertretung).length + 1 > erlaubtV)
+      return { ok: false, grund: "vertretung-zaehlt-nicht" };
     for (const fr of bleiben) { if (nichtUnabhaengig(fr, freigebender)) return { ok: false, grund: "nicht-unabhaengig" }; }
     const neu = { kennung: freigebender.kennung, schluessel: freigebender.schluessel || null,
       person: String(freigebender.person), rolle: freigebender.rolle, raum: freigebender.raum,
       mandantId: freigebender.mandantId, betrieb: Number(freigebender.betrieb ?? 0),
       einheiten: [...einheitenVon(freigebender)], verfahren, ...(aktenzeichen ? { aktenzeichen: String(aktenzeichen) } : {}),
-      faktorAktiviertMs: freigebender.faktorAktiviertMs, zeit: new Date(ms).toISOString() };
+      faktorAktiviertMs: freigebender.faktorAktiviertMs,
+      ...(istVertretung(freigebender) ? { vertretungWirksamAbMs: freigebender.vertretungWirksamAbMs } : {}),
+      zeit: new Date(ms).toISOString() };
     const freigaben = [...bleiben, neu];
+    /* E7-W: Ein Vertretungsfall wird frühestens 24 h nach der Eröffnung freigegeben — die zweite Freigabe davor wird
+       abgewiesen, nichts geschrieben (eine Teilfreigabe davor ist erlaubt; sie bewirkt nichts). */
+    if (f.vertretung === true && freigaben.length >= FREIGABEN_NOETIG && ms < f.eroeffnetMs + VERTRETUNG_WARTEFRIST_MS)
+      return { ok: false, grund: "wartefrist", abMs: f.eroeffnetMs + VERTRETUNG_WARTEFRIST_MS };
     if (freigaben.length < FREIGABEN_NOETIG) {
       await store.setJSON(FALL(f.fall), { ...f, stand: "teilfreigegeben", freigaben, token: null });
       return { ok: true, stand: "teilfreigegeben", verfallen: (f.freigaben || []).length - bleiben.length, ...benachrichtigt(f) };
     }
     const token = tokenNeu();
-    const bisMs = Math.min(ms + TOKEN_FRIST_MS, f.eroeffnetMs + ANTRAG_FRIST_MS);
+    const bisMs = Math.min(ms + TOKEN_FRIST_MS, f.eroeffnetMs + fristVon(f));
     await store.setJSON(FALL(f.fall), { ...f, stand: "freigegeben", freigaben,
       token: { hash: tokenHash(f.fall, f.traeger.id, f.faktorKennung, token).toString("hex"), ausgestelltMs: ms, bisMs } });
     return { ok: true, stand: "freigegeben", token, bisMs, ...benachrichtigt(f) };
-  }, ["offen", "teilfreigegeben"], identitaetPassend);
+  }, ["offen", "teilfreigegeben"], identitaetPassend, vertretung);
 }
 
 /**
  * Ablehnen (Endzustand). Dieselben Voraussetzungen an den Ablehnenden wie an einen Freigebenden.
  * @param {any} store
- * @param {{fall: string, freigebender: any, grund: string, ms?: number, identitaetPassend: (f: any) => Promise<boolean>}} a
+ * @param {{fall: string, freigebender: any, grund: string, ms?: number, identitaetPassend: (f: any) => Promise<boolean>,
+ *   vertretung?: {leitungen: (f: any) => Promise<number>}|null}} a  `vertretung` (E7-W): wie bei fallFreigeben
  * @returns {Promise<{ok: true, stand: "abgelehnt"}|{ok: false, grund: string}>}
  */
-export async function fallAblehnen(store, { fall, freigebender, grund, ms = Date.now(), identitaetPassend }) {
+export async function fallAblehnen(store, { fall, freigebender, grund, ms = Date.now(), identitaetPassend,
+  vertretung = null }) {
   if (!ABLEHNUNGSGRUENDE.includes(grund)) return { ok: false, grund: "grund" };
   return fallAendern(store, fall, freigebender, ms, async (f, ep) => {
     /* M2: Ablehnung am Verweis des Trägers vermerken (für die Sperre nach zwei verschiedenen Personen). */
@@ -420,7 +484,7 @@ export async function fallAblehnen(store, { fall, freigebender, grund, ms = Date
       ablehnung: { kennung: freigebender.kennung, person: String(freigebender.person), grund, zeit: new Date(ms).toISOString() },
       ende: new Date(ms).toISOString() });
     return { ok: true, stand: "abgelehnt" };
-  }, ["offen", "teilfreigegeben"], identitaetPassend);
+  }, ["offen", "teilfreigegeben"], identitaetPassend, vertretung);
 }
 
 /**
@@ -428,8 +492,9 @@ export async function fallAblehnen(store, { fall, freigebender, grund, ms = Date
  * Trägers frisch lesen, Frist/Epoche/Zustand und die Regeln an den Handelnden prüfen, dann `arbeit`.
  * @param {any} store @param {string} fall @param {any} w @param {number} ms
  * @param {(f: any, ep: any) => Promise<any>} arbeit @param {string[]} erlaubt
+ * @param {any} identitaetPassend @param {any} [vertretung]  E7-W (siehe fallFreigeben)
  */
-async function fallAendern(store, fall, w, ms, arbeit, erlaubt, identitaetPassend) {
+async function fallAendern(store, fall, w, ms, arbeit, erlaubt, identitaetPassend, vertretung = null) {
   /* H1 (Review #191): Ohne Prüfung der Träger-Identität keine Wirkung — fehlt sie, ist das ein Nein. */
   if (typeof identitaetPassend !== "function") return { ok: false, grund: "identitaet" };
   const ep = await faktorEpoche();
@@ -442,7 +507,7 @@ async function fallAendern(store, fall, w, ms, arbeit, erlaubt, identitaetPassen
     if (!f || f.traeger.id !== vorab.traeger.id) return { ok: false, grund: "unbekannt" };
     const st = wirksamerStand(f, ms, ep);
     if (!erlaubt.includes(st)) { await ablaufFesthalten(store, f, ms, st); return { ok: false, grund: `stand:${st}` }; }
-    const unzul = freigebenderUnzulaessig(f, w);
+    const unzul = freigebenderUnzulaessig(f, w, vertretungImFall(vertretung, f));
     if (unzul) return { ok: false, grund: unzul };
     /* Dieselbe Person darf nicht zweimal handeln (auch nicht mit einem zweiten Konto). */
     for (const fr of Array.isArray(f.freigaben) ? f.freigaben : []) {
