@@ -73,6 +73,8 @@ export function WachbuchTagesVoll({ m, datum, zugriff = "keiner", person = null,
                 h("div", { style: KLEIN }, `von ${nameVon(m, e.vonId)}, erfasst ${zeit(e.erfasst)} (UTC) · ${einheitText(m, e.einheitId)}`),
                 (e.nachtraege || []).map((n) => h("div", { key: n.id, style: { ...KLEIN, marginLeft: 12 }, role: "note" },
                   h("div", null, h("strong", null, `Nachtrag zu ${e.uhrzeit} (${artText(e.art)})`), `: ${n.text}`),
-                  h("div", null, `von ${nameVon(m, n.vonId)}, erfasst ${zeit(n.erfasst)} (UTC)`)))))));
+                  h("div", null, `von ${nameVon(m, n.vonId)}, erfasst ${zeit(n.erfasst)} (UTC)`),
+                  /* Nachtrag nach Ablauf der Frist (Leitung): die Begründung steht dabei (Betreiberentscheidung 2026-12-03 §2). */
+                  typeof n.begruendung === "string" && n.begruendung ? h("div", null, `Begründung (nach Ablauf der Frist): ${n.begruendung}`) : null))))));
     }));
 }

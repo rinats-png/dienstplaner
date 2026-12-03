@@ -477,7 +477,7 @@ export const HANDBUCH = [
         titel: "Wachbuch für Beschäftigte",
         text: "Unter „Heute“ → „Branchenmodule“, am Telefon unter „Mehr“, stehen die eigenen Einträge.",
         schritte: [
-          "Eintragen geht für heute oder gestern, wenn du an dem Tag auf einem Posten eingeteilt bist, und nur für die Objekte dieser Posten.",
+          "Eintragen geht für heute oder gestern, wenn du an dem Tag auf einem Posten eingeteilt bist, und nur für die Objekte dieser Posten. Einen Nachtrag zu einem Eintrag schreibst du bis 7 Tage danach; später nur die Leitung, mit Begründung.",
           "Ein gespeicherter Eintrag lässt sich nicht ändern. Eine Korrektur oder Ergänzung trägst du als Nachtrag zu diesem Eintrag ein (Feld „Bezug“); das Original bleibt, wie es ist.",
           "Andere Personen nur nennen, soweit es für den Vorfall nötig ist.",
         ],

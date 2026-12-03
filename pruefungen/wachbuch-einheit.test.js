@@ -103,7 +103,7 @@ describe("E-1 Wachbuch: Einheit aus Objekt bzw. Posten", () => {
 
   it("G5: voller Schreibweg — Einheit vom Client abgewiesen, sonst abgeleitet", () => {
     const alt = betrieb();
-    const ktx = { person: "l1", jetzt: "2026-12-03T09:00:00.000Z", darfEintragen: darfEintragen(alt), geloescht: [], einheiten: alt.einheiten };
+    const ktx = { person: "l1", jetzt: "2026-12-03T09:00:00.000Z", darfEintragen: darfEintragen(alt), geloescht: [], einheiten: alt.einheiten, heute: HEUTE };
     const neu = (e) => ({ ...alt, wachbuch: { [`wb-voll000001|${HEUTE}`]: { id: "wb-voll000001", ...e } } });
     expect(wachbuchZusammen(alt, neu(eintrag({ einheitId: "e1" })), ktx).grund).toMatch(/Einheit/);
     const r = wachbuchZusammen(alt, neu(eintrag()), ktx);
@@ -113,7 +113,7 @@ describe("E-1 Wachbuch: Einheit aus Objekt bzw. Posten", () => {
 
   it("G5b: voller Schreibweg — Ursprung und Nachtrag in einer Übermittlung: der Nachtrag erbt die abgeleitete Einheit", () => {
     const alt = betrieb();
-    const ktx = { person: "l1", jetzt: "2026-12-03T09:00:00.000Z", darfEintragen: darfEintragen(alt), geloescht: [], einheiten: alt.einheiten };
+    const ktx = { person: "l1", jetzt: "2026-12-03T09:00:00.000Z", darfEintragen: darfEintragen(alt), geloescht: [], einheiten: alt.einheiten, heute: HEUTE };
     /* Nachtrag zuerst (Schlüsselreihenfolge darf keine Rolle spielen). */
     const wb = { [`wb-nach000001|${HEUTE}`]: { id: "wb-nach000001", ...eintrag({ text: "Nachtrag (synthetisch)", nachtragZu: "wb-urs0000001" }) },
       [`wb-urs0000001|${HEUTE}`]: { id: "wb-urs0000001", ...eintrag() } };
