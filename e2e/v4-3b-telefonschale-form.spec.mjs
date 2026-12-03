@@ -42,7 +42,8 @@ test.describe("V4-3b: Telefonschale mit Radiusstufen", () => {
       let mitStufe = 0;
       for (const r of REITER) {
         await geheZu(page, r);
-        await expect(page.locator(".m-tabs button.on"), `${wo}: Reiter ${r} aktiv`).toHaveText(r);
+        /* Zugänglicher Name statt sichtbarer Text: seit d70f2496 (W3) zeigt der Reiter „Plan“, heißt aber „Mein Plan“. */
+        await expect(page.locator(".m-tabs button.on"), `${wo}: Reiter ${r} aktiv`).toHaveAccessibleName(r);
         for (const x of await tokenRadien(page)) {
           if (!x.stufe) continue;
           mitStufe++;
