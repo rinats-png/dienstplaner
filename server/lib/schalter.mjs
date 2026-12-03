@@ -171,3 +171,44 @@ export const schichtmodellWirkungAbRoh = () => {
 /** Wirkt die Planwirkung am Server? Schalter genau `true` UND gültiger Stichtag. */
 export const schichtmodellWirkungWirksam = () => schichtmodellWirkungAn() && schichtmodellWirkungAb() !== null;
 
+/* --------------------------------------------------------------------------
+   LOHNVORBEREITUNG (W9-Lohn, Betreiberentscheidung 03.12. §5, Abgleich A-5) — Vorgabe jeweils AUS
+
+   Jeder Schritt, der Verhalten ändert, hat einen eigenen Schalter. Nur genau `true` schaltet ein. Eingeschaltet wird
+   erst nach fachlicher Abnahme und Betreiberfreigabe. Gespeicherte Angaben (etwa eine Lohnart mit Quelle) bleiben bei
+   AUS im Bestand und wirken weiter, wo sie eingefroren sind — der Schalter steuert nur, ob sie sich neu setzen lassen.
+
+   CENTRIC_LOHNARTEN_EDITOR  Editor der Lohnarten je Betrieb mit Quelle, Gültigkeit und Änderungshistorie
+                 (POST /api/lohnarten, lib/lohnarten.mjs). Aus: 404, Lohnarten bleiben Betreiberstamm.
+   -------------------------------------------------------------------------- */
+export const lohnartenEditorAn = () => process.env.CENTRIC_LOHNARTEN_EDITOR === "true";
+/** W9-Lohn 3: Lohnart 1200 (Mehrarbeit) wahlweise als Monatszuwachs statt Kontostand. Aus: immer Kontostand. */
+export const mehrarbeitWahlAn = () => process.env.CENTRIC_LOHN_MEHRARBEIT_WAHL === "true";
+/** W9-Lohn 4: Zuschlagsbasis je Zuschlagsart (Anwesenheit, Arbeitszeit, belegter Tarif). Aus: Anwesenheit wie bisher. */
+export const zuschlagsbasisAn = () => process.env.CENTRIC_LOHN_ZUSCHLAGSBASIS === "true";
+/** W9-Lohn 5: Zweite Freigabe auch beim ersten Lohnexport (Revision 1). Aus: eine Leitung bestätigt wie bisher. */
+export const zweiteFreigabeAn = () => process.env.CENTRIC_LOHN_ZWEITE_FREIGABE === "true";
+/** W9-Lohn 6: Storno und Neubuchung als Form des Korrekturexports. Aus: nur die Differenzkorrektur. */
+export const stornoAn = () => process.env.CENTRIC_LOHN_STORNO === "true";
+/** W9-Lohn 7: Folgemonate mit veraltetem Kontostand nach einer Korrektur kennzeichnen. Nur genau "true". */
+export const folgemonateAn = () => process.env.CENTRIC_LOHN_FOLGEMONATE === "true";
+/** W9-Lohn 8: Klärungsvorgang für nicht reproduzierbare Zeilen. Nur genau "true". */
+export const klaerungAn = () => process.env.CENTRIC_LOHN_KLAERUNG === "true";
+
+/**
+ * Was GET /api/bestand der Oberfläche über die Lohnschalter sagt — nur die eingeschalteten, sonst null (keine Angabe).
+ * Nur für Leitung, Planung und Kundenrolle; die übrigen sehen Lohnarten und Abschlussaktionen ohnehin nicht.
+ * @param {string} rolle
+ * @returns {Record<string, true> | null}
+ */
+export function lohnSchalterFuer(rolle) {
+  if (!["leitung", "planer", "kunde"].includes(String(rolle))) return null;
+  /** @type {Record<string, true>} */
+  const aus = {};
+  if (lohnartenEditorAn()) aus.lohnartenEditor = true;
+  if (mehrarbeitWahlAn()) aus.mehrarbeitWahl = true;
+  if (zuschlagsbasisAn()) aus.zuschlagsbasis = true;
+  if (zweiteFreigabeAn()) aus.zweiteFreigabe = true;
+  if (stornoAn()) aus.storno = true;
+  return Object.keys(aus).length ? aus : null;
+}

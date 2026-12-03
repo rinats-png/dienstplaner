@@ -23,12 +23,16 @@ export const sollAnzeige = (b) => (b && b.bedarfOffen ? "–" : b.soll);
 export const besetztText = (b) => (b && b.bedarfOffen ? `${b.anzahl} eingeteilt, ${BEDARF_OFFEN_TEXT}` : `${b.anzahl} von ${b.soll}`);
 import { istVerfuegbar, zeitraumMonat, zurPruefung, ISTDATEN_TEXT, pruefHinweis, pruefFallText, istUngeplant, UNGEPLANT_TEXT, istZeitFuer, PAUSE_ANWESENHEIT_TEXT } from "../istdaten.js";
 import { LOHNARTEN_STD } from "../../server/lib/lohnrechnung.mjs";
+import { lohnSchalter } from "./lohn-schalter.js";
+import { zuschlagsbasisRechnung, zuschlagsbasisZeilen } from "../../server/lib/zuschlagsbasis.mjs";
 import { UNGUELTIGER_KALENDERTAG } from "../../server/lib/betriebszeit.mjs";
 import { rechtsquelleTabelle, regelIdFuerBefund } from "../regelregister.js";
 import { darf, krankRolle } from "./berechtigung.js";
 import { jeStandort as aufstellungJeStandort, standortzuschlaege } from "../standorte.js";
 import { mandantPaketkosten, monatsanfang, paketTag, paketPositionen, kannMerkmal } from "../paketlogik.js";
 import { monatspreis } from "../preisgestaltung.js";
+/** W9-Lohn 5 Nachtrag: Vermerk am Lohnexport, den die einzige freigabeberechtigte Person selbst bestätigt hat. */
+export const OHNE_ZWEITE_FREIGABE_TEXT = "ohne zweite Freigabe";
 import { monatAbgeschlossen, datevZeilenAbdruck, VORMONAT_KATEGORIEN as VORMONAT_KATEGORIEN_SERVER, monatText, datevReihenfolge, lohnexportVergleich, exportZeilenFuer, ZUSCHLAGSBASIS_HINWEIS } from "../../server/lib/monatsabschluss.mjs";
 import { stufeRang, abwesenheitTagAufheben as abwTagAufheben, bestaetigungsEintraege } from "../warnstufen.js";
 import { useSchutzkonflikte as useSchutzkonflikteBasis } from "../schutzkonflikte-hook.js";
@@ -1408,6 +1412,12 @@ export function preisAnteilig(db, m, ym) {
  * als Samstags- und als Sonntagsarbeit.
  */
 /* tagesanteile und zuschlagTagAddieren: server/lib/isteinfrieren.mjs (WP-16, Nachtrag M-neu-2). */
+/** Die Zuschlagsbasis eines Monats (W9-Lohn 4): eingefroren oder, offen und mit Lohnschalter, die des Betriebs; sonst null. */
+export function zuschlagsbasisFuer(m, ym) {
+  const fb = eingefrorenerBetrieb(m, ym);
+  if (fb) return fb.zb && typeof fb.zb === "object" ? fb.zb : null;
+  return lohnSchalter("zuschlagsbasis") ? zuschlagsbasisRechnung(m) : null;
+}
 /** Zuschlagsrelevante Stunden einer Person in einem Monat. */
 export function zuschlagStunden(m, p, ym) {
   const ohneIst = !istVerfuegbar(m, p, zeitraumMonat(ym));
@@ -1417,6 +1427,8 @@ export function zuschlagStunden(m, p, ym) {
     const r = { nacht: 0, sonntag: 0, feiertag: 0, samstag: 0, gesamt: 0 };
     /* ZEIT-E (E6, Z47): offen mit heutigem Rechenstand (Zeitumstellung), abgeschlossen mit dem des Abschlusses. */
     const stand = zuschlagStand(m, ym);
+    /* W9-Lohn 4: abgeschlossen die eingefrorene Zuschlagsbasis, offen die des Betriebs — nur mit dem Lohnschalter. */
+    const zb = zuschlagsbasisFuer(m, ym);
     try {
       for (let i = 1; i <= n; i++) {
         const d = `${ym}-${pad(i)}`;
@@ -1426,7 +1438,7 @@ export function zuschlagStunden(m, p, ym) {
         if (!da) continue;
         const gearbeitet = t.idn.std;
         r.gesamt += gearbeitet;
-        zuschlagTagAddieren(m, p, d, da, r, stand);
+        zuschlagTagAddieren(m, p, d, da, r, stand, zb);
       }
     } catch (e) {
       /* P2-12 (Variante B): Ein Kalendertag, den es nicht gibt, wirft in zeitpunktAusWanduhr. Die Oberfläche bricht
@@ -3416,6 +3428,8 @@ export function datevSaetze(m, ym) {
   /* Schema 2 ohne Lohnarten (la: null): nicht die heutigen nehmen (Nachtrag dritter Review M-1) — keine Zeilen. */
   if (st && st.schema >= 2 && !(fb && fb.la && typeof fb.la === "object")) return [];
   const la = (fb && "la" in fb ? fb.la : m.lohnarten) || LOHNARTEN_STD;
+  /* W9-Lohn 3: offener Monat mit der Wahl „Zuwachs“ (nur mit dem Schalter) — vorläufig, wie das ganze offene Blatt. */
+  const zuwachs = !fb && lohnSchalter("mehrarbeitWahl") && la.mehrarbeit && la.mehrarbeit.form === "zuwachs";
   const zeilen = [];
   for (const p of m.personen) {
     const fm = eingefrorenerMonat(m, p, ym);
@@ -3450,7 +3464,8 @@ export function datevSaetze(m, ym) {
     }
     eintrag("bereitschaft", ber);
     eintrag("ruf", ruf);
-    if (kto > 0) eintrag("mehrarbeit", kto);
+    const ma = zuwachs ? kontoZuwachsOffen(m, p, ym) : kto;
+    if (Number.isFinite(ma) && ma > 0) eintrag("mehrarbeit", ma);
   }
   return zeilen;
 }
@@ -3492,6 +3507,26 @@ export function lohnexportRueckfrage(m, ym) {
     offen.length ? `Vormonat offen oder beim Abschluss offen: ${offen.map(monatText).join(", ")} — das Konto (Mehrarbeit) ist vorläufig.` : ""].filter(Boolean);
   return { vormonate: teile.length > 0, offen, geaendert, text: teile.join("\n") };
 }
+/** Zuwachs im offenen Monat: Ist − Soll des Monats; null, wenn nicht rechenbar. */
+function kontoZuwachsOffen(m, p, ym) {
+  /* W10 L-34: wie der Abschluss (kontoZuwachs in isteinfrieren.mjs) — Ist − Soll des Monats, ohne Übertrag und Vormonate. */
+  const ist = istStunden(m, p, ym).gesamt, soll = sollStunden(m, p, ym);
+  return Number.isFinite(ist) && Number.isFinite(soll) ? Math.round((ist - soll) * 100) / 100 : null;
+}
+/**
+ * Die Form der Mehrarbeit im Monat (W9-Lohn 3): abgeschlossen die eingefrorene Wahl; offen die gespeicherte, nur mit
+ * dem Lohnschalter. "kontostand" oder "zuwachs".
+ */
+export function mehrarbeitForm(m, ym) {
+  const fb = eingefrorenerBetrieb(m, ym);
+  if (fb) return fb.la && fb.la.mehrarbeit && fb.la.mehrarbeit.form === "zuwachs" ? "zuwachs" : "kontostand";
+  const la = m && m.lohnarten;
+  return lohnSchalter("mehrarbeitWahl") && la && la.mehrarbeit && la.mehrarbeit.form === "zuwachs" ? "zuwachs" : "kontostand";
+}
+export const ZUWACHS_TEXT = "Mehrarbeit = Zuwachs des Stundenkontos in diesem Monat (Ist − Soll dieses Monats; Übertrag und "
+  + "Vormonate zählen nicht) — nur positive Werte; ohne rechenbares Ist oder Soll keine Zeile, sondern ein Prüffall.";
+/** Erklärung der Lohnart Mehrarbeit für den Monat, passend zur Form. */
+export const mehrarbeitText = (m, ym) => (mehrarbeitForm(m, ym) === "zuwachs" ? ZUWACHS_TEXT : KONTOSTAND_TEXT);
 /** Die Lohnartennummer der Mehrarbeit (Kontostand) für einen Monat: im abgeschlossenen Monat aus dem Freeze. */
 export function mehrarbeitNr(m, ym) {
   const fb = eingefrorenerBetrieb(m, ym);
@@ -3648,11 +3683,18 @@ export function freezeZeilen(m, ym) {
     + "nicht mehr im Personalstamm — ihre Zeilen kommen aus dem Abschluss:", ...h.entfernt.map(name), "");
   if (h.kontoFehlt.length) aus.push(`ACHTUNG: Konto zum Abschluss nicht rechenbar (keine Mehrarbeitszeile) für `
     + `${h.kontoFehlt.length === 1 ? "1 Person" : `${h.kontoFehlt.length} Personen`}:`, ...h.kontoFehlt.map(name), "");
+  /* W9-Lohn 3 (W10 L-34): Mehrarbeit als Zuwachs ohne rechenbares Ist − Soll — keine Zeile, kein geschätzter Wert. */
+  if (h.zuwachsFehlt && h.zuwachsFehlt.length) aus.push(`ACHTUNG: Mehrarbeit als Zuwachs nicht rechenbar (Ist oder Soll des Monats fehlt; keine Mehrarbeitszeile) für `
+    + `${h.zuwachsFehlt.length === 1 ? "1 Person" : `${h.zuwachsFehlt.length} Personen`}:`, ...h.zuwachsFehlt.map(name), "");
   if (h.vormonateOffen.length) aus.push(`HINWEIS: Konto vorläufig — Vormonat offen (${h.vormonateOffen.map(monatText).join(", ")}). `
     + "Das Konto dieses Monats ist der Stand zum Abschluss; Änderungen in offenen Vormonaten wirken erst in späteren Monaten.", "");
   if (h.vormonatGeaendert.length) aus.push(`ACHTUNG: Vormonat nach dem Abschluss geändert (${h.vormonatGeaendert.map(monatText).join(", ")}) — `
     + "wiederöffnet und neu abgeschlossen. Das Konto (Mehrarbeit) dieses Monats ist der Stand vor der Änderung und damit veraltet; "
     + "der Lohnexport lässt sich nur mit ausdrücklicher Begründung bestätigen.", "");
+  /* W10 L-37 (b): mit Mehrarbeit als Zuwachs (Ist − Soll des Monats) steht eine Änderung des Übertrags nicht im Zuwachs —
+     nicht sperrender Hinweis mit Δ je Person; kz bleibt, wie es ist. */
+  if (h.uebertragGeaendert.length && mehrarbeitForm(m, ym) === "zuwachs") aus.push("HINWEIS: Mehrarbeit als Zuwachs (Ist − Soll des Monats):",
+    ...h.uebertragGeaendert.map((x) => `${name(x)}: Übertrag geändert: Δ ${Number(x.ue) - Number(x.vorher) > 0 ? "+" : ""}${zahl(Number(x.ue) - Number(x.vorher))} h nicht im Zuwachs`), "");
   if (h.uebertragGeaendert.length) {
     const seit = [...new Set(h.uebertragGeaendert.map((x) => x.seit))].sort();
     for (const s of seit) aus.push(`HINWEIS: Übertrag seit ${monatText(s)} geändert — der Übertrag hat keinen Jahresbezug; `
@@ -3699,6 +3741,32 @@ export function lohnWarnung(m, ym, w) {
   return w ? `${t}\n\n${w}` : `${t}\n\nTrotzdem jetzt ausgeben?`;
 }
 
+/** W9-Lohn 7: Vermerk „Kontostand veraltet“ (vom Server, nur mit Schalter gesetzt). */
+export const KONTO_VERALTET_TEXT = "Kontostand veraltet";
+export function kontoVeraltetZeilen(m, ym) {
+  const e = m && m.monatsabschluss && m.monatsabschluss[ym];
+  const v = e && Array.isArray(e.kontoVeraltet) ? e.kontoVeraltet : [];
+  return v.map((x) => {
+    const [j, mo] = String(x.durch).split("-");
+    return `HINWEIS: ${KONTO_VERALTET_TEXT}: ${MON[Number(mo) - 1] || x.durch} ${j || ""} wurde nach diesem Export korrigiert (Revision ${x.revision}). `
+      + "Die Mehrarbeit (Kontostand) dieses Monats stimmt nicht mehr; eine Korrekturrevision dieses Monats rechnet sie neu.";
+  });
+}
+
+/** W9-Lohn 8: Klärungsvorgang (vom Server; Status, Anlass-Codes, Ergebnis). Keine Werte ergänzt. */
+const KLAERUNG_ANLASS_TEXT = { FREEZE_NICHT_REPRODUZIERBAR: "eingefrorenes Ist nicht reproduzierbar",
+  EXPORT_ABWEICHEND: "Zeilen weichen vom bestätigten Export ab", ZEILEN_FEHLEN: "Zeilen fehlen" };
+export function klaerungZeilen(m, ym) {
+  const e = m && m.monatsabschluss && m.monatsabschluss[ym];
+  const k = e && e.klaerung && typeof e.klaerung === "object" ? e.klaerung : null;
+  if (!k) return [];
+  const an = (Array.isArray(k.anlaesse) ? k.anlaesse : []).map((c) => KLAERUNG_ANLASS_TEXT[c] || c).join(", ");
+  const ergebnis = k.ergebnis === "geklaert" ? "geklärt" : k.ergebnis === "nicht-klaerbar" ? "nicht klärbar" : k.ergebnis;
+  return [k.status === "offen"
+    ? `HINWEIS: Klärungsvorgang offen (${an}) — keine Werte ergänzt; maßgeblich bleibt der bestätigte Export.`
+    : `HINWEIS: Klärungsvorgang geschlossen (${ergebnis}) — Anlass: ${an}; keine Werte ergänzt.`];
+}
+
 export function lohnausgabeText(m, ym) {
   const z = datevSaetze(m, ym);
   const [jahr, monat] = ym.split("-");
@@ -3716,7 +3784,8 @@ export function lohnausgabeText(m, ym) {
   /* Mehrarbeit ist der Kontostand zum Monatsende, kein Monatszuwachs (Nachtrag vierter Review A-6) — im Blatt so benannt. */
   const ma = mehrarbeitNr(m, ym);
   const kontostand = summen.some((l) => String(l.nr) === ma);
-  for (const l of summen) if (String(l.nr) === ma) l.text = `${l.text} (Kontostand)`;
+  const zuw = mehrarbeitForm(m, ym) === "zuwachs";
+  for (const l of summen) if (String(l.nr) === ma) l.text = `${l.text} (${zuw ? "Zuwachs" : "Kontostand"})`;
   return [
     `Lohnausgabe ${m.name}`,
     `Abrechnungsmonat: ${MON[Number(monat) - 1]} ${jahr}`,
@@ -3724,6 +3793,10 @@ export function lohnausgabeText(m, ym) {
     ...(st ? [`Abschluss: Revision ${st.revision} · Prüfsumme ${st.abdruck} · Zeilen-Prüfsumme ${st.zeilen}`]
       : ["Monat nicht abgeschlossen — vorläufige Ausgabe, nicht als Lohnexport bestätigbar."]),
     ZUSCHLAGSBASIS_HINWEIS,
+    /* W9-Lohn 4: abweichende Zuschlagsbasis je Art (eingefroren oder, offen, mit Lohnschalter); sonst nichts. */
+    ...zuschlagsbasisZeilen(zuschlagsbasisFuer(m, ym)).map((z) => `Zuschlagsbasis ${z}`),
+    ...kontoVeraltetZeilen(m, ym),
+    ...klaerungZeilen(m, ym),
     "",
     ...lohnPruefZeilen(m, ym),
     "Summen je Lohnart",
@@ -3737,7 +3810,7 @@ export function lohnausgabeText(m, ym) {
     "",
     `${zahl(z.length)} Lohnartensätze für ${zahl(new Set(z.map((x) => x.personalnummer)).size)} Personen.`,
     "",
-    ...(kontostand ? [`Lohnart ${ma}: ${KONTOSTAND_TEXT}`, ""] : []),
+    ...(kontostand ? [`Lohnart ${ma}: ${mehrarbeitText(m, ym)}`, ""] : []),
     "Ausgewiesen werden Stunden je Lohnart, keine Entgelte. Stundensätze,",
     "Tarifgruppen und Steuerfreibeträge gehören in die Lohnabrechnung.",
   ].join("\n");

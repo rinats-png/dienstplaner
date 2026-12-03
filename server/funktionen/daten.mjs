@@ -7,7 +7,7 @@ import { ereignis } from "../lib/gesund-zaehler.mjs";
 import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT } from "../lib/bestandgroesse.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
-  wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht,
+  wirksameRolle, SCHREIBEN_NEIN, SCHREIBEN_VOLL, eigenerMandant, darf, fachpruefungOffen, sammelAnzahlSetzen, einwilligungsAenderungen, freigabeRuecknahmen, abschlussRecht, freigabeBerechtigte,
   entwurfsmodellVerwerfen, darfPlanFreigeben } from "../lib/rechte.mjs";
 import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaetigungen.mjs";
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
@@ -27,7 +27,10 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
-import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam } from "../lib/schalter.mjs";
+import { kiBetriebsratPauseAn, demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
+  lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, zweiteFreigabeAn, stornoAn, folgemonateAn, klaerungAn } from "../lib/schalter.mjs";
+import { lohnartenSetzen, mehrarbeitFormDunkel, lohnartenEinlass } from "../lib/lohnarten.mjs";
+import { zuschlagsbasisSetzen, zuschlagsbasisDunkel } from "../lib/zuschlagsbasis.mjs";
 import { wirkungsbeginnServer } from "../lib/schichtmodell-sperre.mjs";
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
@@ -62,9 +65,9 @@ import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSc
   krankmeldungMitteilungen, krankBenachrichtigungZeilen } from "../lib/krankmeldung.mjs";
 import { selbstauskunftStellen, selbstauskunftEntscheiden } from "../lib/selbstauskunft.mjs";
 import { schreibKontext } from "../lib/schreibkontext.mjs";
-import { abschlussSperre, abschlussWiderspruch, abschliessen, wiederoeffnen, lohnexportBestaetigen, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
+import { abschlussSperre, abschlussWiderspruch, abschliessen, wiederoeffnen, lohnexportBestaetigen, lohnexportFreigeben, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
   monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur,
-  LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN } from "../lib/monatsabschluss.mjs";
+  LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
@@ -152,7 +155,7 @@ const STEMPEL_WIEDERHOLUNGEN = 3;
    seiner Kennung (mandantId), nicht mit seiner Position (Review L5). */
 /** Die Felder des Rumpfs von POST /api/monatsabschluss, die die Funktionen in lib/monatsabschluss.mjs lesen dürfen. */
 const MONATSABSCHLUSS_RUMPF = Object.freeze(["monat", "grund", "anlass", "trotzPrueffaellen", "abdruck", "zeilen", "stand", "revision",
-  "trotzVormonat", "vormonatKategorie", "vormonatGrund", "differenz"]);
+  "trotzVormonat", "vormonatKategorie", "vormonatGrund", "differenz", "ohneZweiteFreigabe", "ohneZweiteFreigabeGrund", "exportform", "ergebnis"]);
 /* Auflage A3 (Sicherheitsreview 181b4fe): Der Betriebsteil war `mandantId ?? betrieb` — eine Kennung „1" und die
    Position 1 einer Sitzung ohne Kennung ergaben denselben Text (betriebIdGueltig erlaubt Ziffern). Jetzt eindeutig:
    eine Position ist immer eine Ziffernfolge (sonst „z:"), eine Kennung, die selbst nur aus Ziffern besteht oder ein
@@ -942,6 +945,14 @@ async function behandeln(req, context, ctx) {
         : angeglichen;
       /* Review N-D: die Demo bringt Beispielpakete, aber keinen Abrechnungsgrund und keinen Pilot mit. */
       if (vorlage === "demo") neuerBestand = demoOhneVertrag(neuerBestand);
+      /* W14 I-4: Lohnarten aus dem Inhalt geprüft wie im Editor, ohne Verlauf und ohne Mehrarbeitswahl (lohnartenEinlass). */
+      if (Array.isArray(neuerBestand && neuerBestand.mandanten)) {
+        const laE = neuerBestand.mandanten.map((x) => lohnartenEinlass(x));
+        const laF = laE.findIndex((x) => "grund" in x);
+        if (laF >= 0) return antwort({ fehler: "Der Bestand ist ungültig.", text: laE[laF].grund, feld: `mandanten[${laF}].lohnarten` }, 422);
+        /* W9-Lohn 4: die Zuschlagsbasis (mit Verlauf) entsteht nur über POST /api/zuschlagsbasis — aus dem Inhalt verworfen. */
+        neuerBestand = { ...neuerBestand, mandanten: laE.map((x) => zuschlagsbasisDunkel(x.mandant)) };
+      }
       /* G9 (Review N3): eigener Inhalt durchläuft dieselbe Paketregel wie der Betreiber-PUT —
          Pakete unter Zustand 5 nur mit Pilot, Pilot/Zustimmungen/Grundlagen mit Servertag.
          Die Demo bringt ihre Beispielpakete mit (demoGestaltPruefen). */
@@ -1618,6 +1629,8 @@ async function behandeln(req, context, ctx) {
         merkenErlaubt: merkenErlaubt([s0.rolle, s.rolle], s0.zweifaktor === true), erstleitungStreng: strengG,
         /* IMP-6/P2-24 B: Anzeige der Schichtmodell-Pflege nur mit Schalter (Vorgabe aus); fehlt die Angabe, bleibt sie aus. */
         ...(schichtmodellPflegeAn() ? { schichtmodellPflege: true } : {}),
+        /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
+        ...(lohnSchalterFuer(s.rolle) ? { lohn: lohnSchalterFuer(s.rolle) } : {}),
         /* IMP-6 Planwirkung (Vorgabe aus): Die Oberfläche rechnet nur mit den Modellen, wenn sie ALLE Zuordnungen sieht —
            Rollen, die sie pflegen und vollständig lesen (Vollschreibrecht, org.edit oder pattern.edit, staff.edit; wie
            rechte.mjs). Teilsichten (Beschäftigte, Schichtverantwortung, Betriebsrat) rechneten sonst für andere still das
@@ -3062,6 +3075,78 @@ async function behandeln(req, context, ctx) {
       });
     }
 
+    /* ------------------------ Lohnarten je Betrieb (W9-Lohn 2) ------------------------
+       Schalter CENTRIC_LOHNARTEN_EDITOR (Vorgabe aus): aus → 404, bevor irgendetwas gelesen wird. Recht wie der
+       Lohnexport (org.edit: Leitung, Kundenrolle). Prüfung und Verlauf in lib/lohnarten.mjs; unter der Raumsperre am
+       frischen Stand, ein Schreibvorgang. Der allgemeine Schreibweg behandelt lohnarten weiter als Betreiberstamm. */
+    if (pfad === "lohnarten" && req.method === "POST") {
+      if (!lohnartenEditorAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kL = kennung(req, s);
+      if (!abschlussRecht(s.rolle, "lohnexport")) {
+        await protokoll("schreiben", kL, "abgewiesen", `Lohnarten · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Schreibberechtigung.", text: "Lohnarten pflegt die Leitung." }, 403);
+      }
+      const bL = await bremse("schreiben", kL);
+      if (!bL.frei) return zuVielAntwort(bL.wartet);
+      const werL = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitL = await bestandLesenStreng(store, s.bestand);
+        if (!mitL) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const mL = eigenerMandant(mitL.bestand, s);
+        if (!mL) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const r = lohnartenSetzen(mL, { lohnarten: rumpf && rumpf.lohnarten }, werL, new Date(), { mehrarbeitWahl: mehrarbeitWahlAn() });
+        if ("status" in r) {
+          await protokoll("schreiben", kL, "abgewiesen", `Lohnarten: ${spurGrund(r.grund)}`, wer);
+          return antwort({ fehler: r.grund }, r.status);
+        }
+        const ergL = await bestandSchreiben(store, s.bestand,
+          { ...mitL.bestand, mandanten: mitL.bestand.mandanten.map((x) => (x === mL ? r.mandant : x)) },
+          { erwarteterStand: mitL.stand, durch: s.name || "Lohnarten" });
+        if (!ergL.ok) {
+          await protokoll("schreiben", kL, "konflikt", "Lohnarten", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
+        }
+        /* Spur: nur die Schlüssel, keine Nummern oder Quellen. */
+        await protokoll("schreiben", kL, "erfolg", `Lohnarten geändert: ${r.geaendert.join(", ")}`, wer);
+        return antwort({ ok: true, lohnarten: r.mandant.lohnarten, geaendert: r.geaendert, etag: ergL.stand || null });
+      });
+    }
+
+    /* ------------------------ Zuschlagsbasis je Zuschlagsart (W9-Lohn 4) ------------------------
+       Schalter CENTRIC_LOHN_ZUSCHLAGSBASIS (Vorgabe aus): aus → 404, bevor irgendetwas gelesen wird. Recht wie der
+       Lohnexport. Prüfung und Verlauf in lib/zuschlagsbasis.mjs; der allgemeine Schreibweg ändert das Feld nie. */
+    if (pfad === "zuschlagsbasis" && req.method === "POST") {
+      if (!zuschlagsbasisAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kZ = kennung(req, s);
+      if (!abschlussRecht(s.rolle, "lohnexport")) {
+        await protokoll("schreiben", kZ, "abgewiesen", `Zuschlagsbasis · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Schreibberechtigung.", text: "Die Zuschlagsbasis legt die Leitung fest." }, 403);
+      }
+      const bZ = await bremse("schreiben", kZ);
+      if (!bZ.frei) return zuVielAntwort(bZ.wartet);
+      const werZ = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitZ = await bestandLesenStreng(store, s.bestand);
+        if (!mitZ) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const mZ = eigenerMandant(mitZ.bestand, s);
+        if (!mZ) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const r = zuschlagsbasisSetzen(mZ, { zuschlagsbasis: rumpf && rumpf.zuschlagsbasis }, werZ, new Date());
+        if ("status" in r) {
+          await protokoll("schreiben", kZ, "abgewiesen", `Zuschlagsbasis: ${spurGrund(r.grund)}`, wer);
+          return antwort({ fehler: r.grund }, r.status);
+        }
+        const ergZ = await bestandSchreiben(store, s.bestand,
+          { ...mitZ.bestand, mandanten: mitZ.bestand.mandanten.map((x) => (x === mZ ? r.mandant : x)) },
+          { erwarteterStand: mitZ.stand, durch: s.name || "Zuschlagsbasis" });
+        if (!ergZ.ok) {
+          await protokoll("schreiben", kZ, "konflikt", "Zuschlagsbasis", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
+        }
+        await protokoll("schreiben", kZ, "erfolg", `Zuschlagsbasis geändert: ${r.geaendert.join(", ")}`, wer);
+        return antwort({ ok: true, zuschlagsbasis: r.mandant.zuschlagsbasis, geaendert: r.geaendert, etag: ergZ.stand || null });
+      });
+    }
+
     /* ------------------------ Monatsabschluss (WP-16) -----------------------
        Abschließen: Leitung, Planung, Kundenrolle (staff.edit, Vollschreibrecht).
        Wiederöffnen: nur Leitung und Kundenrolle (org.edit), mit Grund. Beides
@@ -3071,7 +3156,10 @@ async function behandeln(req, context, ctx) {
     if (pfad === "monatsabschluss" && req.method === "POST") {
       const kM = kennung(req, s);
       const aktionM = rumpf && rumpf.aktion;
-      if (!["abschliessen", "wiederoeffnen", "lohnexport", "korrektur-beginnen", "korrektur-freigeben", "korrektur-verwerfen"].includes(aktionM))
+      /* W9-Lohn 5: "lohnexport-freigeben" gibt es nur mit CENTRIC_LOHN_ZWEITE_FREIGABE — sonst wie jede unbekannte Aktion 400. */
+      if (!["abschliessen", "wiederoeffnen", "lohnexport", "korrektur-beginnen", "korrektur-freigeben", "korrektur-verwerfen"].includes(aktionM)
+        && !(aktionM === "lohnexport-freigeben" && zweiteFreigabeAn())
+        && !(KLAERUNG_AKTIONEN.includes(aktionM) && klaerungAn()))
         return antwort({ fehler: "aktion: abschliessen, wiederoeffnen, lohnexport, korrektur-beginnen, korrektur-freigeben oder korrektur-verwerfen." }, 400);
       /* Nur ein gültiger Monat JJJJ-MM kommt in die Spur (WP-16, Nachtrag N2) — nie Freitext aus dem Rumpf. */
       const monatM = (rumpf && typeof rumpf.monat === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(rumpf.monat)) ? rumpf.monat : "ungültig";
@@ -3079,7 +3167,7 @@ async function behandeln(req, context, ctx) {
         await protokoll("schreiben", kM, "abgewiesen", `Monatsabschluss ${aktionM} ${monatM} · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Keine Schreibberechtigung.", text: aktionM === "abschliessen"
           ? "Monate schließen Leitung und Planung ab."
-          : aktionM === "lohnexport" ? "Den Lohnexport bestätigt nur die Leitung."
+          : aktionM === "lohnexport" || aktionM === "lohnexport-freigeben" ? "Den Lohnexport geben nur die Leitung frei und bestätigen nur sie."
             : aktionM.startsWith("korrektur-") ? "Eine Korrektur nach dem Lohnexport beginnt und gibt nur die Leitung frei."
               : "Einen abgeschlossenen Monat öffnet nur die Leitung wieder." }, 403);
       }
@@ -3088,7 +3176,7 @@ async function behandeln(req, context, ctx) {
       /* Notschalter (Betreiberentscheidung 2026-11-29: Lohnexport aktiviert, LOHNEXPORT_AN = true): bei false sind Lohnexport und
          Korrektur nach dem Lohnexport nicht freigegeben — erst die Rolle, dann die Bremse, dann Absage mit Spur, ohne den Bestand
          zu lesen oder zu schreiben. Gilt auch für alte Oberflächen und direkte Aufrufe. */
-      if (LOHNEXPORT_AKTIONEN.includes(aktionM) && /** @type {boolean} */ (LOHNEXPORT_AN) !== true) {
+      if ((LOHNEXPORT_AKTIONEN.includes(aktionM) || aktionM === "lohnexport-freigeben") && /** @type {boolean} */ (LOHNEXPORT_AN) !== true) {
         await protokoll("schreiben", kM, "abgewiesen", `Monatsabschluss ${aktionM} ${monatM}: nicht freigegeben`, wer);
         return antwort({ fehler: "Lohnexport und Korrektur nach dem Lohnexport sind in dieser Version nicht freigegeben. Nichts geändert.",
           code: LOHNEXPORT_NICHT_FREIGEGEBEN }, 409);
@@ -3099,10 +3187,26 @@ async function behandeln(req, context, ctx) {
       const rumpfM = {};
       for (const f of MONATSABSCHLUSS_RUMPF) if (rumpf && Object.prototype.hasOwnProperty.call(rumpf, f)) rumpfM[f] = rumpf[f];
       const idM = `ma-${randomBytes(6).toString("hex")}`;
-      const rechnenM = (m) => (aktionM === "abschliessen"
-        ? abschliessen(m, rumpfM, werM, new Date(), idM, heuteBerlin())
-        : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM)
-          : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM)
+      /* W9-Lohn 3/4: Ohne CENTRIC_LOHN_MEHRARBEIT_WAHL rechnet jede Abschlussaktion die Mehrarbeit als Kontostand
+         (mehrarbeitFormDunkel), ohne CENTRIC_LOHN_ZUSCHLAGSBASIS die Zuschläge nach Anwesenheit (zuschlagsbasisDunkel).
+         Der gespeicherte Betrieb behält seine Lohnarten und seine Zuschlagsbasis (dieselben Referenzen). */
+      const rechnenM = (m0) => {
+        const m1 = mehrarbeitWahlAn() ? m0 : mehrarbeitFormDunkel(m0);
+        const m = zuschlagsbasisAn() ? m1 : zuschlagsbasisDunkel(m1);
+        const r = rechnenRoh(m);
+        if (m === m0 || !r || !r.mandant) return r;
+        const zurueck = { ...r.mandant, lohnarten: m0.lohnarten };
+        if (Object.prototype.hasOwnProperty.call(m0, "zuschlagsbasis")) zurueck.zuschlagsbasis = m0.zuschlagsbasis;
+        if (!Object.prototype.hasOwnProperty.call(m0, "lohnarten")) delete zurueck.lohnarten;
+        return { ...r, mandant: zurueck };
+      };
+      const rechnenRoh = (m) => (aktionM === "abschliessen"
+        ? abschliessen(m, rumpfM, werM, new Date(), idM, heuteBerlin(),
+          { ...(zweiteFreigabeAn() ? { freigabeBerechtigte: freigabeBerechtigte(m, heuteBerlin()) } : {}), ...(folgemonateAn() ? { folgemonate: true } : {}) })
+        : aktionM === "lohnexport" ? lohnexportBestaetigen(m, rumpfM, werM, new Date(), idM, { zweiteFreigabe: zweiteFreigabeAn() })
+          : aktionM === "lohnexport-freigeben" ? lohnexportFreigeben(m, rumpfM, werM, new Date(), idM)
+          : KLAERUNG_AKTIONEN.includes(aktionM) ? klaerung(m, rumpfM, aktionM, werM, new Date(), idM)
+          : aktionM === "korrektur-beginnen" ? korrekturBeginnen(m, rumpfM, werM, new Date(), idM, { storno: stornoAn(), ...(folgemonateAn() ? { konten: true } : {}) })
             : aktionM === "korrektur-freigeben" ? korrekturFreigeben(m, rumpfM, werM, new Date(), idM, heuteBerlin())
               : aktionM === "korrektur-verwerfen" ? korrekturVerwerfen(m, rumpfM, werM, new Date(), idM)
               : wiederoeffnen(m, rumpfM, werM, new Date(), idM));
@@ -3125,7 +3229,7 @@ async function behandeln(req, context, ctx) {
                 : aktionM === "korrektur-verwerfen" ? `Monatsabschluss ${monatM} Korrektur verworfen ${r.ereignis.id} · Grund im Verlauf`
                 : `Monatsabschluss ${monatM} wiedergeöffnet ${r.ereignis.id} · Grund im Verlauf`, wer);
         return antwort({ ok: true, monat: monatM, eintrag: r.eintrag, ereignis: r.ereignis, etag: ergM.stand || null,
-          ...(r.differenz ? { differenz: r.differenz } : {}) });
+          ...(r.differenz ? { differenz: r.differenz } : {}), ...(Array.isArray(r.hinweise) && r.hinweise.length ? { hinweise: r.hinweise } : {}) });
       };
       /* WP-48.7 Stufe b (Schalter CENTRIC_ABSCHLUSS_OHNE_SPERRE, nur mit Stufe a): Schnappschuss (Kern + Jahr bis zum Monat,
          Stand, Epoche) OHNE Raumsperre lesen und dort rechnen. Unter der Sperre nur noch: Absage — gilt, wenn der Raum

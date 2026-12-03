@@ -204,7 +204,7 @@ describe("A-2: Rückfrage nennt die Vormonate, Oberfläche überträgt die Über
   });
   it("Oberfläche: Bestätigen schickt die Überstimmung; speicher.js überträgt sie; Fehler tragen die Vormonate", async () => {
     const app = appQuelle();
-    expect(app).toMatch(/SP\.monatsabschluss\("lohnexport", monat, \{ exportStand, trotzVormonat \}\)/);
+    expect(app).toMatch(/SP\.monatsabschluss\("lohnexport", monat, \{ exportStand, trotzVormonat, ohneZweiteFreigabe \}\)/);
     const sp = await readFile(path.join(process.cwd(), "src/speicher.js"), "utf8");
     expect(sp).toMatch(/trotzVormonat: true, vormonatKategorie: trotzVormonat\.kategorie, vormonatGrund: trotzVormonat\.grund/);
     expect(sp).toMatch(/f\.vormonate = d\.vormonate \|\| null/);
@@ -287,7 +287,16 @@ describe("A-3: bestätigte Zeilen-Prüfsumme verglichen; gelöschter Freeze hei�
       bestaetigt: m.monatsabschluss[OKT].lohnexport.zeilen });
     expect(A.freezeZeilen(anonym, OKT).join("\n")).toMatch(/weicht von der bestätigten Ausgabe ab \(Anonymisierung\/Softwarestand\)/);
     expect(A.lohnausgabeText(anonym, OKT)).toMatch(/weicht von der bestätigten Ausgabe ab/);
-    const weg = AUF.raeumen(m, "2031-01-01").mandant;
+    /* W9-Lohn 1: Der Freeze eines exportierten Monats ist Lohnunterlage — ohne rechtlich bestätigte Frist bleibt er. */
+    const bleibt = AUF.raeumen(m, "2031-01-01").mandant;
+    expect(IE.freezeStatus(bleibt, OKT)).not.toMatchObject({ unbekannt: true });
+    expect(Object.keys(bleibt.istEingefroren).filter((k) => k.endsWith(`|${OKT}`)))
+      .toEqual(Object.keys(m.istEingefroren).filter((k) => k.endsWith(`|${OKT}`)));
+    /* Mit geprüfter Regel (nur im Test) und Frist des Betriebs geht er — dann gilt der Weg „nach Frist gelöscht“. */
+    const geprueft = { ...AUF.LOHNUNTERLAGEN_AUFBEWAHRUNG, pruefstatus: "geprueft", quelle: "Testquelle (erfunden)",
+      fundstelle: "Testfundstelle (erfunden)", fassung: "Test", gueltigAb: "2026-01-01", geprueftAm: "2026-11-01T00:00:00.000Z" };
+    const weg = AUF.raeumen({ ...m, aufbewahrung: { ...m.aufbewahrung, lohnunterlagenMonate: 24 } }, "2031-01-01",
+      { regeln: { lohnunterlagen: geprueft } }).mandant;
     expect(IE.freezeStatus(weg, OKT)).toMatchObject({ unbekannt: true, grund: "geloescht" });
     expect(IE.datevHinweise(weg, OKT)).toMatchObject({ unbekannt: true, geloescht: true });
     expect(MA.lohnexportVergleich(weg, OKT, A.datevSaetze(weg, OKT))).toMatchObject({ status: "geloescht" });

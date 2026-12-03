@@ -233,7 +233,7 @@ export function aktionenPlan(k) {
         }
       },
       /* Lohnexport bestätigen (WP-16 Nachtrag, Betreiberentscheidung 2026-11-03): Wann, Wer, Prüfsumme — sperrt einfaches Wiederöffnen. */
-      lohnexportBestaetigen: async (monat, trotzVormonat = null) => {
+      lohnexportBestaetigen: async (monat, trotzVormonat = null, ohneZweiteFreigabe = null) => {
         /* Bestätigt wird genau die ausgegebene Datei (WP-16, Nachtrag dritter Review H-2): Prüfsumme, Abschluss, Revision
            und Zeilen-Prüfsumme des Standes, aus dem sie entstand. Der Server vergleicht mit dem heutigen Abschluss.
            Der ausgegebene Stand gilt nur in dieser Sitzung — nach dem Neuladen erst die Lohnausgabe neu erzeugen
@@ -247,9 +247,10 @@ export function aktionenPlan(k) {
         if (rf.vormonate && !trotzVormonat) { melde(`${rf.text} Bestätigen nur mit Kategorie und Begründung.`); return false; }
         if (!window.confirm(`Lohnexport für ${monatText(monat)} bestätigen (Revision ${exportStand.revision}, Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?`
           + (rf.vormonate ? `\n\n${rf.text}\nBegründung: ${trotzVormonat.grund}` : "")
+          + (ohneZweiteFreigabe ? `\n\nOhne zweite Freigabe (einzige freigabeberechtigte Person). Begründung: ${ohneZweiteFreigabe.grund}` : "")
           + "\n\nDanach lässt sich der Monat nicht mehr einfach wiederöffnen — Änderungen brauchen den Korrekturprozess.")) return false;
         try {
-          const erg = await SP.monatsabschluss("lohnexport", monat, { exportStand, trotzVormonat });
+          const erg = await SP.monatsabschluss("lohnexport", monat, { exportStand, trotzVormonat, ohneZweiteFreigabe });
           EXPORT_STAND.delete(schluessel);
           await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, monatsabschluss: { ...(m.monatsabschluss || {}), [monat]: erg.eintrag } }) }));
@@ -258,6 +259,23 @@ export function aktionenPlan(k) {
         } catch (e) {
           if (e && (e.code === "EXPORTSTAND_ABWEICHEND" || e.code === "FREEZE_NICHT_REPRODUZIERBAR")) EXPORT_STAND.delete(schluessel);
           melde((e && e.message) || "Der Lohnexport ließ sich nicht bestätigen.");
+          return false;
+        }
+      },
+      /* W9-Lohn 5 (CENTRIC_LOHN_ZWEITE_FREIGABE): den ausgegebenen Stand des ersten Lohnexports freigeben — bestätigen muss
+         danach eine andere Person. Der Stand bleibt in der Sitzung, die Freigabe bindet der Server an Prüfsumme und Zeilen. */
+      lohnexportFreigeben: async (monat) => {
+        const exportStand = EXPORT_STAND.get(`${sitz.mandant.id}|${monat}`);
+        if (!exportStand) { melde(`Bitte zuerst die Lohnausgabe für ${monatText(monat)} erzeugen — freigegeben wird genau die ausgegebene Datei.`); return false; }
+        if (!window.confirm(`Lohnexport für ${monatText(monat)} freigeben (Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?\n\nBestätigen muss danach eine andere Person.`)) return false;
+        try {
+          const erg = await SP.monatsabschluss("lohnexport-freigeben", monat, { exportStand });
+          await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+            : { ...m, monatsabschluss: { ...(m.monatsabschluss || {}), [monat]: erg.eintrag } }) }));
+          melde("Lohnexport freigegeben — bestätigen muss eine andere Person.");
+          return true;
+        } catch (e) {
+          melde((e && e.message) || "Der Lohnexport ließ sich nicht freigeben.");
           return false;
         }
       },

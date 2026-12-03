@@ -303,12 +303,12 @@ describe("Regeln und Grenzen", () => {
     const zu2 = abschliessen(b, { monat: OKT }, WER_L1, new Date(JETZT), "ma-2", "2026-11-05").mandant;
     expect(JSON.stringify(abschlussStatus(zu2.monatsabschluss))).not.toMatch(/revision|korrektur|zeilen/);
   });
-  it("Aufbewahrung: abgelegte Lohnzeilen (Personalnummern) gehen mit dem Freeze nach der Plandatenfrist, Kennung/Prüfsumme/Berechtigte bleiben", () => {
+  it("Aufbewahrung: abgelegte Lohnzeilen (Personalnummern) gehen erst mit dem Stichtag der Lohnunterlagen (W9-Lohn 1), Kennung/Prüfsumme/Berechtigte bleiben", () => {
     const m = exportiert(zu(betrieb()));
     const b = beginnen(m).mandant;
-    const frisch = abschlussPersonenRaeumen(b.monatsabschluss, { planStichtag: "2026-01-01" });
+    const frisch = abschlussPersonenRaeumen(b.monatsabschluss, { lohnStichtag: "2026-01-01" });
     expect(frisch.entfernt).toBe(0);
-    const alt = abschlussPersonenRaeumen(b.monatsabschluss, { planStichtag: "2026-12-01" });
+    const alt = abschlussPersonenRaeumen(b.monatsabschluss, { lohnStichtag: "2026-12-01" });
     expect(alt.entfernt).toBe(1);
     const r = alt.wert[OKT].revisionen[0];
     expect(r.zeilen).toBeUndefined();

@@ -6,7 +6,7 @@ import * as SP from "../../speicher.js";
 import { nachSpeichernNachladen } from "../../lib/nachspeichern.js";
 import { anwenden as tarifAnwenden, tarifwerk } from "../../tarifwerke.js";
 import { heute } from "../../lib/datum.js";
-import { fristen as loeschFristen, fristWert } from "../../aufbewahrung.js";
+import { fristen as loeschFristen, fristWert, aufbewahrungSetzen } from "../../aufbewahrung.js";
 import { uid } from "../../lib/format.js";
 import { PALETTE } from "../../lib/fachlogik.js";
 import { einheitAm, imDienst, dienstAm } from "../../../server/lib/fachpruefung.mjs";
@@ -18,6 +18,34 @@ import { nameGueltig } from "../../../server/lib/rollenvergabe.mjs";
 export function aktionenBetrieb(k) {
   const { mUpd, melde, ref, sitz, serverstandNachladen } = k;
   return {
+      /* W9-Lohn 2 (Schalter CENTRIC_LOHNARTEN_EDITOR): Lohnarten über den Server; übernommen wird, was er gespeichert hat
+         (samt Verlauf). Rückgabe: die Antwort oder null. */
+      lohnartenSpeichern: async (entwurf) => {
+        try {
+          const erg = await SP.lohnartenSetzen(entwurf);
+          const neu = (s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+            : { ...m, lohnarten: erg.lohnarten }) });
+          if (typeof serverstandNachladen === "function") await serverstandNachladen(neu);
+          melde(`Lohnarten gespeichert (${erg.geaendert.length} geändert).`);
+          return erg;
+        } catch (e) {
+          melde(e.message || "Die Lohnarten ließen sich nicht speichern.");
+          return null;
+        }
+      },
+      zuschlagsbasisSpeichern: async (entwurf) => {
+        try {
+          const erg = await SP.zuschlagsbasisSetzen(entwurf);
+          const neu = (s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+            : { ...m, zuschlagsbasis: erg.zuschlagsbasis }) });
+          if (typeof serverstandNachladen === "function") await serverstandNachladen(neu);
+          melde(`Zuschlagsbasis gespeichert (${erg.geaendert.length} geändert).`);
+          return erg;
+        } catch (e) {
+          melde(e.message || "Die Zuschlagsbasis ließ sich nicht speichern.");
+          return null;
+        }
+      },
       /* --- Betrieb --- */
       setzeFeld: (k, v) => mUpd((m) => ({ ...m, [k]: v }), null),
       setzeBranche: (b) => mUpd((m) => ({ ...m, branche: b, einheitLabel: brancheEinheit(b) }),
@@ -59,7 +87,8 @@ export function aktionenBetrieb(k) {
           `Tarifwerk angewendet: ${(tarifwerk(id) || {}).name || id}`);
         melde(`${(tarifwerk(id) || {}).name || id} angewendet.`);
       },
-      setzeAufbewahrung: (k, v) => mUpd((m) => ({ ...m,
+      /* W9-Lohn 1: lohnunterlagenMonate über aufbewahrungSetzen — darf leer sein („nicht festgelegt“); die übrigen wie bisher. */
+      setzeAufbewahrung: (k, v) => mUpd((m) => (k === "lohnunterlagenMonate" ? aufbewahrungSetzen(m, k, v) : { ...m,
         aufbewahrung: { ...loeschFristen(m), [k]: fristWert(v) } }), null),
       setzeEinheit: (id, k, v) => mUpd((m) => ({ ...m, einheiten: m.einheiten.map((e) => e.id === id ? { ...e, [k]: v } : e) }), null),
       neueEinheit: () => mUpd((m) => ({ ...m, einheiten: [...m.einheiten, { id: uid("e"),

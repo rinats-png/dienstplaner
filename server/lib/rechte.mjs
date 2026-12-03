@@ -33,7 +33,7 @@ import { fachpruefungUebermittlung, sperrendeBefunde, letzteLaufzeit } from "./s
 import { EINWILLIGUNG_ARTEN } from "./schutzpruefung.mjs";
 import { branchenmoduleZusammen, moduleinstellungenVerwerfen } from "./branchenmodule.mjs";
 import { kiSteuerungZusammen, kiSteuerungVerwerfen, kiPauseDurchBetriebsrat, betriebsratKontenSperre } from "./ki-steuerung.mjs";
-import { kiBetriebsratPauseAn } from "./schalter.mjs";
+import { kiBetriebsratPauseAn, zweiteFreigabeAn } from "./schalter.mjs";
 import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
 import { preisfelderNeu, preisfelderAusGespeichert } from "./preise.mjs";
 import { modulSchreibwegeAnwenden, bereichsprotokollPseudonymisieren, anonymeKennungen } from "./modulschreibwege.mjs";
@@ -266,10 +266,27 @@ export function abschlussRecht(rolle, aktion) {
   if (aktion === "wiederoeffnen") return darf(rolle, "org.edit");
   /* Lohnexport bestätigen (WP-16 Nachtrag, Betreiberentscheidung 2026-11-03): wie das Wiederöffnen — org.edit. */
   if (aktion === "lohnexport") return darf(rolle, "org.edit");
+  /* W9-Lohn 5: die Freigabe des ersten Lohnexports (zweite Person) wie die Bestätigung — org.edit. */
+  if (aktion === "lohnexport-freigeben") return darf(rolle, "org.edit");
   /* Korrekturrevision nach bestätigtem Lohnexport (WP-16c): beginnen und (als zweite Person) freigeben nur Leitung und
      Probierraum (org.edit); den Abschluss der Revision macht wie bisher staff.edit. */
   if (aktion === "korrektur-beginnen" || aktion === "korrektur-freigeben" || aktion === "korrektur-verwerfen") return darf(rolle, "org.edit");
+  /* W9-Lohn 8: Klärungsvorgang für nicht reproduzierbare Zeilen — wie die Korrektur nur org.edit. */
+  if (aktion === "klaerung-oeffnen" || aktion === "klaerung-vermerken" || aktion === "klaerung-schliessen") return darf(rolle, "org.edit");
   return false;
+}
+
+/**
+ * W9-Lohn 5 Nachtrag: Wer im Betrieb den Lohnexport freigeben darf — Personen mit dem Recht der Bestätigung (org.edit),
+ * nicht ausgetreten (Austritt vor heute), nicht anonymisiert. Grundlage des Ausnahmewegs „ohne zweite Freigabe“.
+ * @param {any} m  @param {string} heute "JJJJ-MM-TT"  @returns {string[]}
+ */
+export function freigabeBerechtigte(m, heute) {
+  return (Array.isArray(m && m.personen) ? m.personen : [])
+    .filter((p) => p && typeof p === "object" && p.id !== undefined && p.id !== null && !p.anonym
+      && !(typeof p.austritt === "string" && p.austritt && p.austritt.slice(0, 10) < heute)
+      && abschlussRecht(p.rolle, "lohnexport"))
+    .map((p) => String(p.id));
 }
 
 /* Was eine beschäftigte Person am Betrieb ändern darf: ihre eigenen
@@ -874,6 +891,25 @@ export function orgFelderGeaendert(altM, neuM) {
     }
   }
   return null;
+}
+/**
+ * Aufbewahrungsfristen (W14 M-1 zu W9-Lohn 1): Plandaten-, Stammdaten-, Gründe- und Lohnunterlagenfrist setzt nur org.edit.
+ * Ohne org.edit kommt `aufbewahrung` immer aus dem gespeicherten Stand — gesetzt, verändert oder gelöscht: wirkungslos.
+ * Gilt für jeden Weg über zusammenfuehren (PUT voll, Teilweg, Import).
+ * @param {any} altM gespeicherter Betrieb @param {any} neuM übermittelter Betrieb
+ */
+export function aufbewahrungAusGespeichert(altM, neuM) {
+  if (!istObjekt(neuM)) return neuM;
+  const aus = { ...neuM };
+  if (istObjekt(altM) && hat(altM, "aufbewahrung")) aus.aufbewahrung = altM.aufbewahrung; else delete aus.aufbewahrung;
+  return aus;
+}
+/** W9-Lohn 4: `zuschlagsbasis` immer aus dem gespeicherten Stand (eigener Serverweg mit Verlauf). */
+export function zuschlagsbasisAusGespeichert(altM, neuM) {
+  if (!istObjekt(neuM)) return neuM;
+  const aus = { ...neuM };
+  if (istObjekt(altM) && hat(altM, "zuschlagsbasis")) aus.zuschlagsbasis = altM.zuschlagsbasis; else delete aus.zuschlagsbasis;
+  return aus;
 }
 /** @param {any} altM @param {any} neuM @returns {any} */
 export function orgFelderAusGespeichert(altM, neuM) {
@@ -1678,7 +1714,7 @@ export function rollenwechselErlaubt(gespeichert, uebermittelt, sitzung) {
      am Server ermittelt, nie aus einer Anfrage; fehlt der Vermerk, gilt der Rang. */
   if (sitzung.ersteinrichtungAltweg === true && (!Array.isArray(alt.personen) || alt.personen.length === 0))
     return { ok: true, grund: null };
-  const rv = pruefeRollenwechsel(Array.isArray(alt.personen) ? alt.personen : [], neu.personen, rolle);
+  const rv = pruefeRollenwechsel(Array.isArray(alt.personen) ? alt.personen : [], neu.personen, rolle, { rangStatus: zweiteFreigabeAn() });
   if (!rv.ok) return rv;
   /* WP-I16: Die Rollenvergabe hebelt die Pause des Betriebsrats nicht aus (betriebsratKontenSperre). */
   const sp = betriebsratKontenSperre(alt, neu);
@@ -1851,6 +1887,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
         ? { ...ohneFaelle, krankmeldungen: ort.betrieb.krankmeldungen } : ohneFaelle;
       /* P18-10a: Entwurf, Entwurfszellen und Version gehören dem Server (entwurfsfelderAusGespeichert). */
       geschickt = entwurfsfelderAusGespeichert(ort.betrieb, geschickt);
+      /* W9-Lohn 4: Die Zuschlagsbasis setzt nur POST /api/zuschlagsbasis — mitgeschickt wirkungslos, für jede Rolle. */
+      geschickt = zuschlagsbasisAusGespeichert(ort.betrieb, geschickt);
     }
     /* H-2 (Review W10 zu E-11, W13): Im vollen Schreibumfang heißt ein ganz fehlendes Feld des Betriebs „unverändert“, nicht
        „leer“ — vor jeder Prüfung, damit alle Prüfungen den gespeicherten Wert sehen. Ausnahmen bei fehlendeFelderAusGespeichert. */
@@ -1881,6 +1919,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const orgGrund = orgFelderGeaendert(ort.betrieb, geschickt);
       if (orgGrund) return { verweigert: orgGrund };
       geschickt = orgFelderAusGespeichert(ort.betrieb, geschickt);
+      /* W14 M-1: Aufbewahrungsfristen nur mit org.edit (aufbewahrungAusGespeichert). */
+      geschickt = aufbewahrungAusGespeichert(ort.betrieb, geschickt);
     }
 
     /* Bedarf je Einheit (E-15): wie die Mindestbesetzung nur mit org.edit oder pattern.edit. Fehlt das Feld oder ist es
@@ -2178,6 +2218,11 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
              eine erfundene Exportmarke dürfte sonst eine Korrekturrevision auf erfundener Grundlage freischalten (wie funktionen/daten.mjs, Raum anlegen). */
           delete neuerBetrieb.monatsabschluss;
           delete neuerBetrieb.istEingefroren;
+          /* Lohnarten (W14 I-4 zu W9-Lohn 2/3): mit Verlauf und Mehrarbeitswahl nur über POST /api/lohnarten — ein neuer Betrieb
+             beginnt mit den Startwerten, nie mit übermittelten Nummern, Verläufen oder Wahlen. */
+          delete neuerBetrieb.lohnarten;
+          /* Zuschlagsbasis (W9-Lohn 4) ebenso: nur über POST /api/zuschlagsbasis. */
+          delete neuerBetrieb.zuschlagsbasis;
           /* Schichtmodelle und Zuordnungen (IMP-6 Teil 2) ebenso: nur über schichtzuordnungZusammen (Planung, Leitung). */
           delete neuerBetrieb.schichtmodelle;
           if (Array.isArray(neuerBetrieb.personen))

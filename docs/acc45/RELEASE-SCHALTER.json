@@ -54,6 +54,34 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (IMP-6-Planwirkung, #429; nur genau true)"
     },
+    "CENTRIC_LOHNARTEN_EDITOR": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 2: Lohnarten je Betrieb mit Quelle, Gültigkeit, Verlauf; POST /api/lohnarten; nur genau true)"
+    },
+    "CENTRIC_LOHN_KLAERUNG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 8: Klärungsvorgang für nicht reproduzierbare Zeilen, Aktionen klaerung-*; nur genau true)"
+    },
+    "CENTRIC_LOHN_MEHRARBEIT_WAHL": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 3: Lohnart 1200 wahlweise als Monatszuwachs statt Kontostand; nur genau true)"
+    },
+    "CENTRIC_LOHN_ZUSCHLAGSBASIS": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 4: Zuschlagsbasis je Zuschlagsart, POST /api/zuschlagsbasis; nur genau true)"
+    },
+    "CENTRIC_LOHN_FOLGEMONATE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 7: Folgemonate mit veraltetem Kontostand nach einer Korrektur kennzeichnen; nur genau true)"
+    },
+    "CENTRIC_LOHN_STORNO": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 6: Korrekturexport als Storno und Neubuchung, exportform bei korrektur-beginnen; nur genau true)"
+    },
+    "CENTRIC_LOHN_ZWEITE_FREIGABE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (W9-Lohn 5: zweite Freigabe beim ersten Lohnexport, Aktion lohnexport-freigeben; nur genau true)"
+    },
     "CENTRIC_SCHICHTMODELL_WIRKUNG_AB": {
       "klasse": "konfiguration",
       "quelle": "server/lib/schalter.mjs (Stichtag der Planwirkung, P2-27 B; JJJJ-MM-TT; ohne gültigen Wert wirkt CENTRIC_SCHICHTMODELL_WIRKUNG nicht)"
