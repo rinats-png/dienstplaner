@@ -92,8 +92,11 @@ export const MATRIX = {
 
 /**
  * H-1 (W10, 2026-12-03): `anonym` an Personen. Eine gespeichert anonymisierte Person bleibt anonymisiert (true → false/fehlend:
- * abgewiesen, jede Rolle). Neu setzen darf es nur, wer das Datenschutzrecht hat (org.edit). Personen, die im Rumpf fehlen, prüft
- * dieser Schritt nicht. Rein.
+ * abgewiesen, jede Rolle). Neu setzen darf es nur, wer das Datenschutzrecht hat (org.edit): die Leitung und die Altrolle
+ * Kundenrolle — über PUT /api/bestand (Löschlauf und Einzelanonymisierung der Oberfläche). Der eigene Weg POST /api/loeschlauf
+ * bleibt der Leitung vorbehalten (Review PR #346 M2); die Asymmetrie ist offene Betreiberfrage (ENTSCHEIDUNGEN-OFFEN §3,
+ * Koordinatorentscheidung 2026-12-03: nicht ohne Betreiber einschränken; Pin: pruefungen/anonym-kundenrolle-pin.test.js).
+ * Personen, die im Rumpf fehlen, prüft dieser Schritt nicht. Rein.
  * @param {any} altM gespeicherter Betrieb @param {any} neuM übermittelter Betrieb @param {string} rolle
  * @returns {string | null}
  */
@@ -105,7 +108,7 @@ export function anonymWechselFehler(altM, neuM, rolle) {
     const vorher = alt.get(String(p.id));
     const warAnonym = !!vorher && vorher.anonym === true;
     if (warAnonym && p.anonym !== true) return "Eine anonymisierte Person bleibt anonymisiert — die Anonymisierung lässt sich nicht zurücknehmen.";
-    if (!warAnonym && p.anonym === true && !darf(rolle, "org.edit")) return "Anonymisieren darf nur die Leitung (Datenschutz).";
+    if (!warAnonym && p.anonym === true && !darf(rolle, "org.edit")) return "Anonymisieren darf nur die Leitung (Datenschutzrecht; auch die Altrolle Kundenrolle).";
   }
   return null;
 }
