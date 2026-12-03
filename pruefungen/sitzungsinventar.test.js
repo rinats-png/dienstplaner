@@ -82,6 +82,7 @@ describe("Wer spricht die Sitzungsspeicher an?", () => {
       "server.mjs",                              // Verdrahtung des Löschlaufs
       "server/funktionen/anmeldung.mjs",         // W5 (Konto-Testbetrieb): nur weitergereicht an testbetriebFuerAccountAnlegen — dort allein für das Rollback (raumLoeschen eines halb angelegten Raums); kein eigener Zugriff
       "server/funktionen/daten.mjs",             // sk:-Schlüssel und das Beenden gesperrter Sitzungen
+      "server/funktionen/starten.mjs",           // W6 (951f3912): nur an raumLoeschen weitergereicht — Rückbau eines eben angelegten Raums nach einem Abbruch der Selbststarts; kein eigener Zugriff
       "server/lib/kundenraumschutz.mjs",         // SI-P6: nur LESEN — Kundensitzung im offenen Fenster der Ersteinrichtung schließt das Fenster
       "server/lib/schluesselepoche.mjs",         // Bindung skbindung (Wiederherstellungsschutz der sk:)
       "server/lib/schreibhalt.mjs",              // WP-28c: nur der Name, zur Einordnung „nie halten“ (kein Zugriff)
