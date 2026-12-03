@@ -72,6 +72,8 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   `MONATSFELDER` (spätes Feld, Abdruck eines Bestands ohne Entwurf unverändert) und `NUR_SERVER` im Teilweg. Die
   gestufte Lesesicht (Betriebsrat ganz, Schichtverantwortung eigene Einheit, Planung/Leitung ganz, Beschäftigte nur
   Version ohne `von`) kommt mit P18-10 a, zusammen mit der dann nötigen Schreibsperre im Vollpfad.
+- **Nachtrag (2026-12-03):** Leseteil und Schreibsperre gebaut, abweichend gestuft (Betriebsrat vorerst nicht, Beschäftigte
+  ohne Version) — siehe P18-10.
 
 ### P18-3 Veröffentlichen, Prüfmodus (T2, Teil 1) — 1–1,5 PT
 
@@ -361,6 +363,24 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
 - **c) Beschäftigte (1–2 PT):** „Stand vom … (Version N)“ in Meine Schichten, Mobil und Offline-Hinweis (`sw.js`). Einhängen
   in `mobil.jsx` durch W3.
 - Je Lieferung Browserprobe 1440/390 hell/dunkel mit axe.
+- **Gebaut: Leseteil von a), vorgezogen (Koordinator 2026-12-03, Entscheidung 2; Voraussetzung für den Entwurfsweg der
+  Oberfläche, I-3):** `sicht.mjs entwurfLesesicht`, nur in der Antwort (`rechte.mjs bestandFuerAntwort`, wie `klaerung`),
+  nicht in `bestandFuerRolle` (Auskunft, Import, Faktenpaket). Keine neue GET-Route; die Felder bleiben außerhalb jedes
+  Katalogs (P18-2).
+  - Planung und Leitung: `entwuerfe` und `entwurfAbweichungen` ganz.
+  - Schichtverantwortung: die Zellen von Personen ihres Bereichs am Tag der Zelle (tagesgenau, fail-closed) und je Monat
+    der Entwurfsstand ohne Prüfvermerk (Status, Basisversion, Hash, Zeitpunkt). Der Hash umfasst den ganzen Monat; er
+    verrät keine Zelle, erlaubt aber den Abgleich einer Vermutung über den ganzen Monatsentwurf.
+  - Beschäftigte nie; die Altrolle „kunde“ nicht (kein plan.publish); Betreiber und unbekannte Rollen nicht.
+  - **Betriebsrat vorerst nicht — OFFEN, „Betriebsratsrechte“:** Die Vorlage (2.7) sah den Entwurf für den Betriebsrat
+    ganz vor (Mitbestimmung bei Beginn, Ende und Verteilung der Arbeitszeit vor der Freigabe). Ob und in welchem Umfang
+    er den Entwurf vor der Veröffentlichung sieht, ist eine Rechtsfrage (H-32) und bleibt bis zur Entscheidung zu.
+  - `veroeffentlichung` bleibt reines Serverfeld; die Version liest die Oberfläche aus `freigaben[ym].stand`.
+  - Dunkel: ohne `ENTWURFSMODELL_AN` oder ohne Marke nichts.
+  - **Schreibsperre im Vollpfad:** `rechte.mjs entwurfsfelderAusGespeichert` — über PUT /api/bestand kommen die drei
+    Serverfelder für jede schreibende Rolle aus dem gespeicherten Stand (Muster `krankmeldungen`); auch die gekürzte Kopie
+    aus der Sicht der Schichtverantwortung löscht nichts und führt nicht zur Absage.
+  - Tests `pruefungen/entwuerfe-p18-10a-lesesicht.test.js`; elf Mutationen rot.
 
 ### P18-11 Migration (T7) — 3–5 PT, in drei Lieferungen
 

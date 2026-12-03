@@ -48,7 +48,8 @@ import { createHash } from "node:crypto";
 import { fallAusAbwesenheit, svZustaendig, krankSchrittErlaubt, krankmeldungMitteilungen } from "./krankmeldung.mjs";
 import { klaerungFuerRolle, KLAERUNG_ROLLEN } from "./klaerung.mjs";
 import { ausschreibungDerEinheit, eintragDerEinheit, bestandSichtBetreiber, bestandSicht, SICHT_ROLLEN, schichtKontext, schichtPersonSicht, betriebSichtSchicht, OBEN_FELDER,
-  betriebSichtVoll, VOLL_BETRIEB, PERSONENFELDER, VOLL_PERSON, zugehoerigkeitsAbschnitte } from "./sicht.mjs";
+  betriebSichtVoll, VOLL_BETRIEB, PERSONENFELDER, VOLL_PERSON, zugehoerigkeitsAbschnitte, entwurfLesesicht } from "./sicht.mjs";
+import { ENTWURFSMODELL_AN } from "./entwurfsmodell.mjs";
 
 /* Die Rechtetabelle. Wortgleich zu MATRIX_STD in src/App.jsx — Änderungen
    dort müssen hier nachgezogen werden. */
@@ -648,14 +649,17 @@ export function bestandFuerRolle(bestand, sitzung) {
     Planung, Leitung und die Schichtverantwortung (ihr Bereich; nicht die Kundenrolle) — die abgeleitete Markierung
     „Besetzung klärungsbedürftig“ (RB-5, klaerung.mjs) als `klaerung` am eigenen Betrieb. Nie gespeichert
     (abgeleiteteEntfernen), nicht in Auskunft, Import oder Faktenpaket (die lesen bestandFuerRolle). */
-export function bestandFuerAntwort(bestand, sitzung) {
+export function bestandFuerAntwort(bestand, sitzung, entwurfsmodellAn = ENTWURFSMODELL_AN) {
   const aus = bestandFuerRolle(bestand, sitzung);
   if (!sitzung || !KLAERUNG_ROLLEN.includes(sitzung.rolle) || !aus || !Array.isArray(aus.mandanten) || aus.mandanten.length !== 1) return aus;
   const sicht = aus.mandanten[0];
   const roh = eigenerMandant(ohneBetriebsSession(bestand), sitzung);
   if (!sicht || typeof sicht !== "object" || !roh || String(roh.id) !== String(sicht.id)) return aus;
   const klaerung = klaerungFuerRolle(roh, sitzung, sicht.krankmeldungen);
-  return klaerung ? { ...aus, mandanten: [{ ...sicht, klaerung }] } : aus;
+  /* P18-10a (Leseteil): der Entwurf, gestuft und dunkel (sicht.mjs entwurfLesesicht) — nur in der Antwort. */
+  const entwurf = entwurfLesesicht(roh, sitzung, entwurfsmodellAn,
+    sitzung.rolle === "subplaner" ? schichtSichtKontext(roh, sitzung) : null);
+  return klaerung || Object.keys(entwurf).length ? { ...aus, mandanten: [{ ...sicht, ...entwurf, ...(klaerung ? { klaerung } : {}) }] } : aus;
 }
 
 function bestandFuerRolleKern(bestand, sitzung) {
@@ -792,6 +796,20 @@ export function entwurfsmodellAusGespeichert(altM, neuM) {
   if (hat(altE, ENTWURFSMODELL_MARKE)) e[ENTWURFSMODELL_MARKE] = altE[ENTWURFSMODELL_MARKE];
   else delete e[ENTWURFSMODELL_MARKE];
   return { ...neuM, einstellungen: e };
+}
+/**
+ * Schreibsperre im Vollpfad (P18-10a, mit der Lesesicht): Über PUT /api/bestand kommen die Serverfelder des
+ * Entwurfsmodells für jede schreibende Rolle aus dem gespeicherten Stand — mitgeschickt (auch die gekürzte Kopie aus der
+ * Sicht der Schichtverantwortung), verändert oder weggelassen: wirkungslos. Muster `krankmeldungen`.
+ * @param {any} altM gespeicherter Betrieb @param {any} neuM übermittelter Betrieb
+ */
+export function entwurfsfelderAusGespeichert(altM, neuM) {
+  if (!istObjekt(neuM)) return neuM;
+  const aus = { ...neuM };
+  for (const f of ENTWURFSMODELL_SERVERFELDER) {
+    if (istObjekt(altM) && hat(altM, f) && altM[f] !== undefined) aus[f] = altM[f]; else delete aus[f];
+  }
+  return aus;
 }
 /** Neuer Betrieb, neuer Raum: ohne Marke und ohne Serverfelder des Entwurfsmodells. @param {any} m */
 export function entwurfsmodellVerwerfen(m) {
@@ -1651,6 +1669,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const { krankmeldungen: _weg, ...ohneFaelle } = geschickt; // eslint-disable-line no-unused-vars
       geschickt = Object.prototype.hasOwnProperty.call(ort.betrieb, "krankmeldungen")
         ? { ...ohneFaelle, krankmeldungen: ort.betrieb.krankmeldungen } : ohneFaelle;
+      /* P18-10a: Entwurf, Entwurfszellen und Version gehören dem Server (entwurfsfelderAusGespeichert). */
+      geschickt = entwurfsfelderAusGespeichert(ort.betrieb, geschickt);
     }
     /* Schichtverantwortung: Kennungen von Einträgen, die ihre Sicht nicht zeigt, gelten als unbekannt — vor jedem
        kennungsabhängigen Schritt (auch mitteilungenVorfiltern). Siehe schichtVerborgenAlsUnbekannt. */
