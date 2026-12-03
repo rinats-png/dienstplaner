@@ -33,7 +33,10 @@
                ein fremder gilt wie unbekannt — kein Orakel).
      Anhängen  ein gespeicherter Eintrag wird nie geändert oder entfernt (W2 a). Dieselbe
                Kennung ein zweites Mal: derselbe Inhalt derselben Person → Wiederholung
-               (nichts geschrieben); sonst 409.
+               (nichts geschrieben). Sonst (fremde Person oder anderer Inhalt) gilt die
+               Kennung des Clients als nicht gewählt: Der Eintrag bekommt die Kennung des
+               Servers, die Antwort sieht aus wie bei einer freien Kennung — kein 409, also
+               kein Orakel, ob eine Kennung schon vergeben ist (W13, 2026-12-03).
 
    Die Prüfung der Form, des Objekts und des Nachtragsbezugs ist dieselbe wie im
    Voll-Schreibweg (pruefeWachbuchEintrag, wachbuchZusammen).
@@ -100,25 +103,31 @@ export function wachbuchAnhaengen(m, akteur, rumpf, { jetzt, id, heute, liste = 
   const personId = akteur.personId === null || akteur.personId === undefined ? "" : String(akteur.personId);
   if (!personId || !aktivePerson(m, personId, heute)) return nein(403, WB.PERSON, "Dieser Zugang gehört zu keiner aktiven Person des Betriebs.");
 
-  const kennung = rumpf.id === undefined ? id : rumpf.id;
-  if (typeof kennung !== "string" || !WACHBUCH_ID_MUSTER.test(kennung)) return nein(400, WB.FORM, "Kennung des Eintrags ungültig.");
+  const vorschlag = rumpf.id === undefined ? id : rumpf.id;
+  if (typeof vorschlag !== "string" || !WACHBUCH_ID_MUSTER.test(vorschlag)) return nein(400, WB.FORM, "Kennung des Eintrags ungültig.");
   if (typeof rumpf.datum !== "string" || rumpf.datum > heute || rumpf.datum < tagMinus(heute, WACHBUCH_RUECKTAGE))
     return nein(422, WB.TAG, "Eingetragen wird nur für heute oder gestern.");
 
-  const neu = { id: kennung, datum: rumpf.datum, uhrzeit: rumpf.uhrzeit, objektId: rumpf.objektId, art: rumpf.art, text: rumpf.text,
+  const inhalt = { datum: rumpf.datum, uhrzeit: rumpf.uhrzeit, objektId: rumpf.objektId, art: rumpf.art, text: rumpf.text,
     ...(rumpf.nachtragZu === undefined || rumpf.nachtragZu === null ? {} : { nachtragZu: rumpf.nachtragZu }) };
   const alt = istObjekt(m.wachbuch) ? m.wachbuch : {};
   const liste_ = wachbuchListe(alt);
-  const schluessel = `${kennung}|${neu.datum}`;
 
-  /* Dieselbe Kennung schon vergeben: Wiederholung derselben Person mit demselben Inhalt → nichts schreiben; sonst 409. */
-  const vorhanden = liste_.find((x) => x.id === kennung);
+  /* Vorgeschlagene Kennung schon vergeben: Wiederholung derselben Person mit demselben Inhalt → nichts schreiben.
+     Sonst die Kennung des Servers (W13: kein 409, kein Existenzorakel); die Antwort unterscheidet sich nicht von einer freien. */
+  let kennung = vorschlag;
+  const vorhanden = liste_.find((x) => x.id === vorschlag);
   if (vorhanden) {
-    const gleich = vorhanden.vonId === personId && Object.keys(neu).every((k) => vorhanden[k] === neu[k])
-      && (vorhanden.nachtragZu ?? null) === (neu.nachtragZu ?? null) && Object.prototype.hasOwnProperty.call(alt, schluessel);
-    if (gleich) return { mandant: m, eintrag: alt[schluessel], schluessel, wiederholt: true };
-    return nein(409, WB.VORHANDEN, "Diese Kennung ist schon vergeben. Bitte den Eintrag neu anlegen.");
+    const sk = `${vorschlag}|${inhalt.datum}`;
+    const gleich = vorhanden.vonId === personId && Object.keys(inhalt).every((k) => vorhanden[k] === inhalt[k])
+      && (vorhanden.nachtragZu ?? null) === (inhalt.nachtragZu ?? null) && Object.prototype.hasOwnProperty.call(alt, sk);
+    if (gleich) return { mandant: m, eintrag: alt[sk], schluessel: sk, wiederholt: true };
+    kennung = id;
+    if (typeof kennung !== "string" || !WACHBUCH_ID_MUSTER.test(kennung) || liste_.some((x) => x.id === kennung))
+      return nein(500, WB.FORM, "Der Eintrag konnte nicht angelegt werden. Bitte erneut versuchen.");
   }
+  const neu = { id: kennung, ...inhalt };
+  const schluessel = `${kennung}|${neu.datum}`;
 
   /* Nachtrag nur zu einem Eintrag, den die Rolle sieht (W4); ein unsichtbarer gilt wie unbekannt. */
   const zugriff = WACHBUCH_ZUGRIFF[KUERZEL[rolle]] || "keiner";
