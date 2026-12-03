@@ -118,10 +118,21 @@ Summe W12 ohne E6-8: **4,5–6,5 PT**; mit E6-8: 6,5–9,5 PT.
 | Teil | Stand | Beleg |
 |---|---|---|
 | D-1 Arbeitszeit beider Abschnitte (`dauer`, `dauerAm`): Plan-, Ist ohne Stempel, Konto, Lohnstunden, Wochenstunden, Tageshöchstarbeitszeit | behoben (`78c23f46`) | `pruefungen/modul-geteilterdienst-stunden.test.js` |
-| D-1b Lohnzuschläge (Nacht, Sonntag, Feiertag, Samstag) auch für den zweiten Abschnitt (`zuschlagTagAddieren`, nur ab heutigem Rechenstand) | behoben (eigener Commit) | `pruefungen/modul-geteilterdienst-zuschlaege.test.js` |
+| D-1b Lohnzuschläge (Nacht, Sonntag, Feiertag, Samstag) auch für den zweiten Abschnitt (`zuschlagTagAddieren`, nur ab heutigem Rechenstand) | behoben (`c509f24d`) | `pruefungen/modul-geteilterdienst-zuschlaege.test.js` |
+| D-1c (W10 L-9/L-10/M-5/L-11): eine Gültigkeitsregel `geteilteAbschnitte` (ungültiger zweiter Abschnitt zählt nicht, Hinweis-Befund), `geteilteDauer` entfernt, Rechenstand 4 (`RECHEN_STAND_GETEILT`), `zuschlagNeu` im Wiederöffnungsereignis | behoben (`044fc476`) | `modul-geteilterdienst-stunden.test.js`, `modul-geteilterdienst-rechenstand.test.js` |
 | Abgeschlossene Lohnmonate | unverändert: Schema 2 liest die eingefrorenen Zuschläge `z` und Tagesstunden `std`, Altabschlüsse rechnen mit dem Rechenstand ihres Abschlusses (Wanduhr: ohne zweiten Abschnitt) | `zeit-e-zuschlaege-dst.test.js`, D-1b-Test „Altmonate“ |
 | Gestempeltes Ist über die Lücke (ein Paar zählt die Lücke mit) | offen, gehört zu D-2 | — |
 | **Notiz Selbsttest:** `src/pruefung.jsx:114` hat eine eigene `dauer()` ohne zweiten Abschnitt (Szenario-Stundensummen des Selbsttests). Die Datei ist per SHA-256 gepinnt (`v4-3b-selbsttest.test.js`, `v4-radiusstufen-basis.json`), deshalb unverändert. Der Selbsttest legt keine geteilten Dienste an, bestätigt also nichts Falsches. Mit der nächsten Pin-Nachführung auf `dauer` aus `regelwerk.js` umstellen | bewusst abweichend | — |
+
+## 4b Stand E6-1 / E6-2
+
+| Teil | Stand | Beleg |
+|---|---|---|
+| E6-1 Akzeptanzprüfung: je Paket Zustand 3, Zubuchen nur im Pilot, nichts berechnet oder automatisch gebucht; je Modul Einschalten durch die Leitung, Wirkung, Abhängigkeiten, Oberfläche, Datenfelder | fertig (`bd91e55a`) | `pruefungen/modul-e6-pakete.test.js` |
+| Q-A Zustand 3 heißt „technisch fertig, im Testbetrieb freischaltbar – fachliche Abnahme offen“; ab Zustand 3 kein „In Vorbereitung“ mehr; „eingeschränkter Umfang“ in der Pilotanzeige nur, wenn etwas in Vorbereitung ist | fertig (E6-2) | `pruefungen/modul-e6-paketstand.test.js`; nachgeführt: `g9-verkauf`, `g9-nachtrag`, `g9-nachtrag2`, `pilot-anzeige`; Doku `wp19-0b-nachweis.md` |
+| Q-B App-Paketbeschreibung aus der Registry (`paketBeschreibung`: Bestandsmerkmale, Module „technisch fertig und im Testbetrieb freischaltbar (fachliche Abnahme offen)“, Geplantes „In Vorbereitung“); Selbststart-Texte nennen die Module „im Pilot nach Freischaltung durch den Betreiber“ | fertig (E6-2) | wie oben; Pin `v4-3b-einstieg` (main.jsx, nur Text) begründet neu gemessen |
+| Q-C „Preis nicht festgelegt“: Rechner (`paketeAngebot().preisText`), Betreiberansicht (über `paketZustandText`, `pakete.jsx` unverändert), Paketanzeige | fertig (E6-2) | wie oben |
+| Website (`website/build.py`: `PAKET_ZUSTAND`, Texte „Geplanter Umfang. Noch nicht verfügbar“) | offen, wartet auf W4 | — |
 
 ## 5 Fragen an den Koordinator
 

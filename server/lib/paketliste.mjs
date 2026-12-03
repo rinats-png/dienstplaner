@@ -37,7 +37,7 @@ export const PAKETE_ROH = [
     verfuegbar: "Übergabeprotokoll und Fachkraftquote je Dienst.",
     merkmale: PAKET_MERKMALE.klinik },
   { id: "industrie", name: "Industrie, Technik und Anlagen", aufpreis: 59,
-    verfuegbar: "Anlagenbindung, Maschinenqualifikationen und Kontischichtmodelle mit Stufenversatz.",
+    verfuegbar: "",
     merkmale: PAKET_MERKMALE.industrie },
 ];
 
@@ -52,8 +52,23 @@ export function mitModulstand(p) {
   if (p.pflicht) return { ...p, inVorbereitung: [], nutzbar: true, buchbar: true, zustand: 5 };
   const geplant = inVorbereitungModule(p);
   return { ...p, inVorbereitung: geplant.map((x) => x.id), nutzbar: paketNutzbar(p.id),
-    zustand: paketZustand(p.id), buchbar: paketBuchbar(p.id),
-    beschreibung: p.verfuegbar + (geplant.length ? ` In Vorbereitung: ${geplant.map((x) => x.name).join(", ")}.` : "") };
+    zustand: paketZustand(p.id), buchbar: paketBuchbar(p.id), beschreibung: paketBeschreibung(p) };
+}
+
+/* E-6 E6-2: Die Beschreibung nennt genau den Umfang, den es gibt — `verfuegbar` (Merkmale außerhalb der Registry) und die
+   Registry-Module mit ihrem Stand: „vorläufig“ = technisch fertig, im Testbetrieb freischaltbar, fachliche Abnahme offen;
+   „freigegeben“ = freigegeben; „geplant“ = in Vorbereitung. */
+export function paketBeschreibung(p, liste = BRANCHENMODULE) {
+  const geplant = new Set(inVorbereitungModule(p, liste).map((x) => x.id));
+  const module = liste.filter((x) => p.merkmale.includes(x.merkmal) && x.pakete.includes(p.id));
+  const namen = (f) => module.filter(f).map((x) => x.name).join(", ");
+  const teile = [p.verfuegbar];
+  const vorl = namen((x) => !geplant.has(x.id) && x.status !== "freigegeben");
+  const frei = namen((x) => !geplant.has(x.id) && x.status === "freigegeben");
+  if (frei) teile.push(`Module: ${frei}.`);
+  if (vorl) teile.push(`Module, technisch fertig und im Testbetrieb freischaltbar (fachliche Abnahme offen): ${vorl}.`);
+  if (geplant.size) teile.push(`In Vorbereitung: ${namen((x) => geplant.has(x.id))}.`);
+  return teile.filter(Boolean).join(" ");
 }
 
 /** Die Registry-Module eines Pakets, die noch nicht nutzbar sind (Entscheidung G9). */
