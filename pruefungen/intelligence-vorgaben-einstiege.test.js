@@ -142,7 +142,9 @@ describe("Rechenaufwand: rollierende Zählregeln mit Fenster 61 Tage bleiben im 
     expect(F.tagesReserve(m, tag, da.id, { vorgabenBudget: neuesVorgabenBudget(100) }).vorgabenUnvollstaendig).toBe(true);
   }, 300000);
   it("Prioritäten zeigt „Reserve evtl. zu hoch“ aus vorgabenUnvollstaendig (Text in den vorhandenen Bausteinen)", () => {
-    const q = quelle("src/ansichten/prioritaeten.jsx");
+    /* W3 (Designreferenz Ansicht 00): die Kennzahl „Wochen ohne Puffer“ steht jetzt in der Kachel „Diese Woche“
+       (src/komponenten/startkacheln.jsx, von Prioritaeten eingehängt) — dieselben zwei Stellen, auf zwei Dateien verteilt. */
+    const q = quelle("src/ansichten/prioritaeten.jsx") + quelle("src/komponenten/startkacheln.jsx");
     expect(q).toContain("Reserve evtl. zu hoch");
     expect(q.split("vorgabenUnvollstaendig").length - 1).toBe(2);
   });

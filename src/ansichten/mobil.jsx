@@ -36,6 +36,7 @@ import { urlaubAntragFehler } from "../lib/antragpruefung.js";
 import { Fehlerband } from "../gestalt/ansichten.jsx";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx";
+import { TelefonKopf, TelefonWoche, TelefonKacheln } from "../komponenten/telefon-heute.jsx";
 
 /* „Fest eingeplant“ (WP-I7 Teil 7): sichtbarer Text, keine Aktion; nur an eigenen Einteilungen (Kennzeichen des Servers, anheftungen.jsx). */
 const MFest = () => (
@@ -106,20 +107,11 @@ export function MHeute({ sitz, akt, setTab, oeffnen }) {
   const morgen = personTag(m, p, addDays(d0, 1));
   const morgenDa = morgen.dienstId && map[morgen.dienstId];
   const aufgaben = useMemo(() => tagesaufgaben(sitz).filter((a) => a.art !== "stempel"), [m, p.id]);
-  const stunde = new Date().getHours();
-  const gruss = stunde < 5 ? "Gute Nacht" : stunde < 11 ? "Guten Morgen" : stunde < 18 ? "Guten Tag" : "Guten Abend";
   const wichtig = (m.aushang || []).filter((x) => x.wichtig && (!x.bis || x.bis >= d0));
 
   return (
     <div>
-      <div style={{ marginBottom: 22 }}>
-        <Rubrik>{fLang(d0)}</Rubrik>
-        <h1 style={{ fontSize: 30, fontWeight: 300, letterSpacing: "-.04em", margin: "8px 0 0", lineHeight: 1.12 }}>
-          {(p.vorname || "").trim()
-            ? <>{gruss},<br /><b style={{ fontWeight: 700 }}>{p.vorname.trim()}</b>.</>
-            : <>{gruss}.</>}
-        </h1>
-      </div>
+      <TelefonKopf p={p} d0={d0} />
 
       {/* Der Dienst des Tages — die wichtigste Karte. Ein offener Dienst von
           gestern (über Mitternacht) geht vor: zuerst ausstempeln. */}
@@ -131,16 +123,13 @@ export function MHeute({ sitz, akt, setTab, oeffnen }) {
           <div style={{ marginTop: 18 }}><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>
         </MKarte>
       ) : da ? (
-        <MKarte style={{ padding: 22, background: `${da.farbe}0E`, border: `1px solid ${da.farbe}33` }}>
-          <Rubrik style={{ color: lesbar(da.farbe) }}>Dein Dienst heute</Rubrik>
-          <div style={{ fontSize: 27, fontWeight: 650, letterSpacing: "-.03em", margin: "9px 0 4px" }}>
-            {da.name}</div>
-          <div style={{ fontSize: 17, color: C.dim, ...NUM }}>
-            {da.start} – {da.ende} · {n1(dauer(da))} h</div>
-          {da.ort && <div style={{ fontSize: 14, color: C.dimmer, marginTop: 5 }}>{da.ort}</div>}
+        <section className="th-held" aria-label="Dein Dienst heute">
+          <div className="th-oben"><span className="th-rubrik">Dein Dienst heute</span><span className="th-marke">{da.name}</span></div>
+          <div className="th-zeit">{da.start} – {da.ende}</div>
+          <div className="th-ort">{n1(dauer(da))} h{da.ort ? ` · ${da.ort}` : ""}</div>
           {festEingeplant(m, p.id, d0) && <MFest />}
-          <div style={{ marginTop: 18 }}><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>
-        </MKarte>
+          <div className="th-stempel"><MStempel sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></div>
+        </section>
       ) : vorgang.offen ? (
         /* Eingestempelt, aber heute kein Dienst (mehr) im Plan — etwa nach
            einer Planänderung. Der Beginn bleibt sichtbar und beendbar. */
@@ -164,6 +153,8 @@ export function MHeute({ sitz, akt, setTab, oeffnen }) {
         </MKarte>)}
 
       <KorrekturKarte sitz={sitz} akt={akt} />
+      <TelefonWoche m={m} p={p} d0={d0} onPlan={() => setTab("plan")} />
+      <TelefonKacheln m={m} p={p} d0={d0} setTab={setTab} />
 
       {da && morgenDa && (
         <MKarte style={{ padding: "15px 18px", display: "flex", alignItems: "center", gap: 13 }}>

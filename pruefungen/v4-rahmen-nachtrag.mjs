@@ -7,7 +7,10 @@
    Radius, eine Farbe oder einen Inline-Stil:
      - src/App.jsx: Import und Einhängen der Rahmenschicht (src/app/rahmen-stil.js) als letzter Teil von bauStyles();
      - src/gestalt/rahmen.jsx: Symbole der sechs Bereichspillen wie in der Referenz (Haus, Kalender, Haken, Personen,
-       Schild, Regler) und die Glocke statt des Briefs am Knopf „Mitteilungen“;
+       Schild, Regler) und die Glocke statt des Briefs am Knopf „Mitteilungen“; dazu (vierter Auftrag) die Gruppe
+       „kopf-rechts“ um Suche, Werkzeuge, Mitteilungen und Konto statt des leeren Abstandhalters (+1 Zeile: das
+       schließende div) — wie .rechtskopf der Referenz: Marke und Gruppe teilen sich den Platz zu gleichen Teilen
+       (rahmen-stil.js), die Bereichspillen stehen genau mittig. Kein Stil im Markup;
      - src/gestalt/icons.jsx: die zwei dafür neuen Symbole „haus“ und „regler“ (gleiche Machart wie der Satz).
    Prüfung des Inhalts: pruefungen/rahmen-navigation.test.js.
    ========================================================================== */
@@ -27,6 +30,8 @@ export const RAHMEN_NACHTRAG = Object.freeze({
       + '  auswertung: "saeulen", verwaltung: "zahnrad", betreiber: "zahnrad" };'],
     ['            <Icon n="glocke" size={18} />\n            {ungelesen > 0 && <span className="ikn-zahl"',
       '            <Icon n="brief" size={18} />\n            {ungelesen > 0 && <span className="ikn-zahl"'],
+    ['        <div className="kopf-rechts">\n', '        <div style={{ flex: 1, minWidth: 0 }} />\n'],
+    ['          </Menue>\n        </div>\n        </div>\n      </header>', '          </Menue>\n        </div>\n      </header>'],
   ]),
   "src/gestalt/icons.jsx": Object.freeze([
     ['  /* Designreferenz 2026-12-03 (Bereich „Heute“, Bereich „Verwaltung“, Telefon-Reiter „Heute“) */\n'

@@ -1,0 +1,159 @@
+/* ==========================================================================
+   STARTSEITEN NACH DER DESIGNREFERENZ — Ansicht 00 „Start“ (Rechner) und 43 „Telefon Heute“
+
+   Geprüft wird, was React rendert (wie oberflaeche-render.test.js: Betrieb aus leererMandant, Sicht der Rolle aus
+   bestandFuerRolle), nicht der Quelltext:
+     - Kacheln je Recht: „Heute im Dienst“, „Diese Woche“, „Prüfung“ nur mit plan.view.unit; „Heute zu erledigen“ immer;
+     - keine erfundene Zahl: Ring, Prüfungszahl und Stunden stimmen mit besetzung, pruefen, istStunden/sollStunden;
+     - Datenschutz: fremde Stempel nur mit allen Ist-Daten, sonst „Eingeteilt“; ohne Ist-Daten nur das Soll;
+     - Schnellwege nur mit Recht;
+     - Telefon: Heldenkachel des Dienstes, Wochenleiste, Stunden- und Tauschkachel; Stempeln bleibt.
+   ========================================================================== */
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { berlinZeitpunkt } from "../server/lib/zeiterfassung.mjs";
+import { bestandFuerRolle } from "../server/lib/rechte.mjs";
+import { migriere } from "../src/migration.js";
+import { personenAngleichen } from "../server/lib/gestalt.mjs";
+import { besetzung, pruefen, istStunden, sollStunden } from "../src/lib/fachlogik.js";
+import { darf } from "../src/lib/berechtigung.js";
+import { n1 } from "../src/lib/format.js";
+import { startStil } from "../src/app/start-stil.js";
+import { readFileSync } from "node:fs";
+
+const HEUTE = "2026-11-04";
+const uhr = (datum, zeit) => new Date(berlinZeitpunkt(datum, zeit));
+let A;
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(uhr(HEUTE, "11:00"));
+  A = await import("../src/App.jsx");
+}, 120000);
+afterAll(() => { vi.useRealTimers(); });
+
+const ROLLEN = ["leitung", "planer", "subplaner", "mitarbeiter", "betriebsrat"];
+function betrieb() {
+  const m = A.leererMandant("Start-Prüfung", "pflege");
+  const e = m.einheiten[0].id;
+  m.personen = ROLLEN.map((rolle, i) => ({ ...A.zugangsPerson(rolle, e, i + 1), id: rolle, vorname: "Test", nachname: rolle }));
+  m.abweichungen = { [`mitarbeiter|${HEUTE}`]: "F", [`subplaner|${HEUTE}`]: "F" };
+  m.erfassung = {};
+  m.einstempeln = { [`mitarbeiter|${HEUTE}`]: { start: "06:02", startAm: uhr(HEUTE, "06:02").toISOString() } };
+  return m;
+}
+function sitzFuer(m, rolle) {
+  const mig = migriere({ version: 5, stand: 1, mandanten: [m] });
+  if (!mig.ok) throw new Error(`Migration: ${mig.grund}`);
+  const ms = bestandFuerRolle(personenAngleichen(mig.bestand), { rolle, person: rolle, betrieb: 0 }).mandanten[0];
+  return { rolle: "kunde", db: { mandanten: [ms], session: { mandantId: ms.id, personId: rolle, rolle } }, mandant: ms,
+    person: ms.personen.find((p) => p.id === rolle) };
+}
+const akt = new Proxy({}, { get: () => () => {} });
+const text = (el) => renderToStaticMarkup(el).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const start = (s) => text(h(A.Prioritaeten, { sitz: s, akt, gehZu: () => {}, oeffneTag: () => {} }));
+const startHtml = (s) => renderToStaticMarkup(h(A.Prioritaeten, { sitz: s, akt, gehZu: () => {}, oeffneTag: () => {} }));
+const telefonHtml = (s) => renderToStaticMarkup(h(A.MHeute, { sitz: s, akt, setTab: () => {}, oeffnen: () => {} }));
+
+describe("Startseite (Rechner, Referenz 00)", () => {
+  it("Gruß wie in der Referenz, Kacheln je Recht", () => {
+    const m = betrieb();
+    for (const rolle of ROLLEN) {
+      const s = sitzFuer(m, rolle);
+      const t = start(s), html = startHtml(s);
+      expect(t, rolle).toContain("Guten Tag, Test");
+      expect(html, rolle).toContain('class="st-k st-erledigen" aria-label="Heute zu erledigen"');
+      const lage = darf(s, "plan.view.unit");
+      for (const k of ['class="st-k st-held" aria-label="Heute im Dienst"', 'class="st-k st-woche" aria-label="Diese Woche"',
+        'class="st-k st-pruefung" aria-label="Prüfung"']) expect(html.includes(k), `${rolle}: ${k}`).toBe(lage);
+    }
+    expect(darf(sitzFuer(m, "leitung"), "plan.view.unit")).toBe(true);
+    /* Ohne plan.view.unit (betriebseigene Rechtetabelle) nur „Heute zu erledigen“ — gleiche Bedingung wie zuvor die Kennzahlen. */
+    const ohne = sitzFuer(betrieb(), "mitarbeiter");
+    ohne.mandant.matrix = { ...(ohne.mandant.matrix || {}), mitarbeiter: ["plan.view.own", "req.create", "account.view.own"] };
+    expect(darf(ohne, "plan.view.unit")).toBe(false);
+    const html = startHtml(ohne);
+    expect(html).toContain('aria-label="Heute zu erledigen"');
+    expect(html).not.toContain('aria-label="Heute im Dienst"');
+    expect(html).toContain("st-bento ohne-held");
+  });
+  it("Keine erfundene Zahl: Ring aus besetzung, Prüfung aus pruefen", () => {
+    const s = sitzFuer(betrieb(), "leitung");
+    const bes = Object.values(besetzung(s.mandant, HEUTE)).filter((b) => b.soll > 0);
+    const soll = bes.reduce((a, b) => a + b.soll, 0), ist = bes.reduce((a, b) => a + Math.min(b.anzahl, b.soll), 0);
+    const html = startHtml(s);
+    if (soll > 0) expect(html).toContain(`aria-label="${ist} von ${soll} Plätzen besetzt"`);
+    else expect(html).toContain("Heute ist kein Bedarf festgelegt.");
+    const befunde = pruefen(s.mandant, "2026-11-01", HEUTE).length;
+    expect(text(h("div", { dangerouslySetInnerHTML: { __html: html } }))).toMatch(new RegExp(`Prüfung Dieser Monat bis heute ${befunde} Befund`));
+  });
+  it("Datenschutz: fremde Stempel nur mit allen Ist-Daten", () => {
+    const m = betrieb();
+    const leitung = start(sitzFuer(m, "leitung"));
+    expect(leitung).toMatch(/Eingestempelt 1 von \d+/);
+    const sv = sitzFuer(m, "subplaner");
+    expect(sv.mandant.sichtIstDaten).toBeTruthy();
+    if (darf(sv, "plan.view.unit")) {
+      const t = start(sv);
+      expect(t).not.toMatch(/Eingestempelt \d+ von/);
+      expect(t).toMatch(/Eingeteilt \d+/);
+    }
+  });
+  it("Schnellwege nur mit Recht; „Mein Dienst heute“ bleibt für Beschäftigte", () => {
+    const m = betrieb();
+    const lt = start(sitzFuer(m, "leitung"));
+    expect(lt).toContain("Anträge entscheiden");
+    expect(lt).not.toContain("Mein Dienst heute");
+    const ma = start(sitzFuer(m, "mitarbeiter"));
+    expect(ma).not.toContain("Anträge entscheiden");
+    expect(ma).not.toContain("Daten importieren");
+    expect(ma).toContain("Krank melden");
+    expect(ma).toContain("Mein Dienst heute");
+    expect(ma).toContain("Eingestempelt 06:02");
+  });
+});
+
+describe("Telefon „Heute“ (Referenz 43)", () => {
+  it("Heldenkachel des Dienstes mit Stempeln, Wochenleiste, Stunden aus istStunden/sollStunden", () => {
+    const m = betrieb();
+    const s = sitzFuer(m, "mitarbeiter");
+    const html = telefonHtml(s);
+    expect(html).toContain('class="th-held"');
+    expect(html).toContain("Dein Dienst heute");
+    expect(html).toContain("Ausstempeln");
+    expect(html).toContain('aria-label="Diese Woche"');
+    expect(html).toContain('aria-current="date"');
+    const ist = istStunden(s.mandant, s.person, "2026-11"), soll = sollStunden(s.mandant, s.person, "2026-11");
+    expect(ist.nichtVerfuegbar).toBeFalsy();
+    expect(html).toContain(`Stunden im Monat: ${n1(ist.gesamt)} von ${n1(soll)}`);
+  });
+  it("Ohne Ist-Daten (Betriebsrat) nur das Soll, keine 0", () => {
+    const s = sitzFuer(betrieb(), "betriebsrat");
+    const html = telefonHtml(s);
+    expect(html).toContain("Soll-Stunden im Monat");
+    expect(html).toMatch(/aria-label="Stunden im Monat: Soll [\d,]+"/);
+    expect(html).not.toContain('class="th-ring"');
+  });
+  it("Tauschkachel zählt offene Anfragen anderer ohne Partner", () => {
+    const m = betrieb();
+    m.anfragen = [{ id: "t1", typ: "tausch", status: "offen", personId: "planer", von: HEUTE, bis: HEUTE, erstellt: "2026-11-01" }];
+    const t = text(h(A.MHeute, { sitz: sitzFuer(m, "mitarbeiter"), akt, setTab: () => {}, oeffnen: () => {} }));
+    expect(t).toContain("1 Kollegin oder Kollege sucht Tausch");
+  });
+});
+
+describe("Gestalt: nur Tokens", () => {
+  it("keine Farb- oder Schriftliterale, Radien nur als Stufe, Kachelradius 24 von W4", () => {
+    const css = startStil().replace(/\/\*[\s\S]*?\*\//g, " ");
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
+    expect(css.replace(/font-family:inherit/g, "")).not.toMatch(/font-family/);
+    for (const r of css.matchAll(/border-radius:([^;]+);/g))
+      expect(r[1].trim()).toMatch(/^(var\(--(v4-r-(klein|mittel|gross|pille)|st-r)\)|50%)$/);
+    expect(css).toContain("--st-r:var(--rahmen-r-kachel)");
+  });
+  it("Komponenten ohne Farbliterale", () => {
+    for (const f of ["src/komponenten/startkacheln.jsx", "src/komponenten/telefon-heute.jsx"])
+      expect(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), f).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+  });
+});

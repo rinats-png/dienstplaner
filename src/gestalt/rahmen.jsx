@@ -122,7 +122,7 @@ export function Kopfblock({
           })}
         </nav>
 
-        <div style={{ flex: 1, minWidth: 0 }} />
+        <div className="kopf-rechts">
 
         {!istBetreiber && (
           /* WP-40 (WCAG 2.5.3): Der Name enthält den sichtbaren Text in seiner Reihenfolge („Suchen …“, ab Tabletbreite
@@ -213,6 +213,7 @@ export function Kopfblock({
             <button type="button" role="menuitem" className="menue-punkt" onClick={() => { setOffen(null); onAbmelden(); }}>
               <span className="icon"><Icon n="abmelden" size={18} /></span>Abmelden</button>
           </Menue>
+        </div>
         </div>
       </header>
 

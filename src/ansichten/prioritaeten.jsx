@@ -1,29 +1,29 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useMemo } from "react";
 import { stempelVorgang } from "../stempelvorgang.js";
-import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { pad, addDays, dim_ } from "../regelwerk.js";
 import { C } from "../farben.js";
-import { klickbar, Card, Rubrik, Btn, Pill } from "../ui/bausteine.jsx";
+import { klickbar, Card, Btn, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { heute, fLang, fKurz } from "../lib/datum.js";
 import { Icon } from "../gestalt/icons.jsx";
-import { Sparkline, Bogen, Fortschritt, Checkliste } from "../gestalt/bausteine.jsx";
-import { Kennzahlen, Seitenkarte, Abschnittskopf } from "../gestalt/ansichten.jsx";
+import { Bogen, Fortschritt, Checkliste } from "../gestalt/bausteine.jsx";
+import { Seitenkarte, Abschnittskopf } from "../gestalt/ansichten.jsx";
 import { monatslage as ppugvMonatslage } from "../ppugv.js";
 import { AufgabeSymbol } from "./stempeluhr.jsx";
 import { KorrekturKarte } from "./korrekturen.jsx";
 import { DienstKarte } from "./dienstkarte.jsx";
-import { aktive, abwesenheitAm, personTag, besetzung, pruefen, offeneErfassung, useSchutzkonflikte, nachweisLage, tagesaufgaben, besetzungsVerlauf, einrichtungsstand, belastbarkeit } from "../lib/fachlogik.js";
+import { personTag, besetzung, offeneErfassung, useSchutzkonflikte, nachweisLage, tagesaufgaben, einrichtungsstand, belastbarkeit } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
-import { mehrzahl } from "../lib/rollen.js";
 import { ppugvZeilen } from "../lib/planhilfen.js";
+import { StartGruss, StartAktionen, StartBento, schnellwege } from "../komponenten/startkacheln.jsx";
 
 
 /* ==========================================================================
    HEUTE PRIORISIEREN
    Die Startseite sagt nicht, was alles da ist — sie sagt, was zuerst dran ist.
-   Höchstens drei Karten, jede mit einer Zahl, einem Satz und einem Weg.
+   Höchstens drei Sachen, jede mit einer Zahl, einem Satz und einem Weg — seit der Designreferenz (Ansicht 00) in der
+   Kachel „Heute zu erledigen“ neben „Heute im Dienst“, „Diese Woche“ und „Prüfung“ (src/komponenten/startkacheln.jsx).
    Alles Weitere liegt darunter und ist eingeklappt.
    ========================================================================== */
 export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
@@ -38,9 +38,6 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
   const meineDa = meinDienst && meinDienst.dienstId ? map[meinDienst.dienstId] : null;
   /* Eigene Zeiterfassung: wie in Tagesstart und MHeute — wer im Schichtdienst steht. */
   const vorgang = p.imSchichtdienst !== false ? stempelVorgang(m, p, d0) : null;
-  const stunde = new Date().getHours();
-  const gruss = stunde < 5 ? "Gute Nacht" : stunde < 11 ? "Guten Morgen"
-    : stunde < 18 ? "Guten Tag" : "Guten Abend";
   /* Ohne Vornamen wurde daraus „Guten Tag, ." — bei einem frisch angelegten
      Betrieb steht dort noch nichts. Der Satz ohne Anrede ist der bessere. */
   const anrede = (p.vorname || "").trim();
@@ -111,68 +108,17 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
   }, [m, p.id, sitz, schutzkonflikte]);
 
   const rest = aufgaben.filter((a) => !oben.some((o) => o.id === a.art || o.id === a.ziel));
-  const ton = (t) => t === "danger" ? C.danger : t === "warn" ? C.warn : C.accent;
-  const flaeche = (t) => t === "danger" ? C.dangerLight : t === "warn" ? C.warnLight : C.accentLight;
 
   return (
     <div>
-      {/* --------------------------- Anrede -------------------------- */}
-      <div style={{ marginBottom: 40 }}>
-        <Rubrik>{fLang(d0)}</Rubrik>
-        <h1 className="titel" style={{ marginTop: 12 }}>
-          {anrede ? <>{gruss}, <b>{anrede}</b>.</> : <>{gruss}.</>}
-        </h1>
-        <p className="untertitel">
-          {oben.length === 0
-            ? "Nichts braucht heute deine Aufmerksamkeit. Der Plan trägt."
-            : oben.length === 1
-              ? "Eine Sache steht heute an."
-              : `${oben.length} Dinge stehen heute an — das erste zuerst.`}
-        </p>
-      </div>
-
-      {/* Kennzahlen als einzelne Karten. Jede hat ihre Quelle in einer
-          bestehenden Funktion (besetzung, pruefen, ppugv); fehlt die Grundlage
-          (kein Soll, keine Untergrenzen-Bereiche), fehlt die Karte. */}
-      {darf(sitz, "plan.view.unit") && (() => {
-        const bes = besetzung(m, d0);
-        const offen = Object.values(bes).filter((b) => b.soll > 0 && b.diff < 0)
-          .reduce((a, b) => a + Math.abs(b.diff), 0);
-        const frei = m.anfragen.filter((a) => a.status === "offen" && a.typ !== "einsatz").length;
-        const abw = m.personen.filter((x) => imDienst(x, d0) && abwesenheitAm(m, x.id, d0)).length;
-        const kommend = (() => { let n = 0;
-          for (let i = 1; i <= 7; i++) { const d = addDays(d0, i);
-            n += Object.values(besetzung(m, d)).filter((b) => b.soll > 0 && b.diff < 0).length; }
-          return n; })();
-        const sollHeute = Object.values(bes).reduce((a, b) => a + b.soll, 0);
-        const istHeute = Object.values(bes).reduce((a, b) => a + Math.min(b.anzahl, b.soll), 0);
-        const verlauf = besetzungsVerlauf(m, addDays(d0, -13), 14).filter((x) => x.soll > 0);
-        /* Ruhezeit-Befunde der letzten 28 Tage gegen die 28 davor — beide
-           Zeiträume kommen aus derselben Prüfung, sonst gäbe es keinen Trend. */
-        const ruheJetzt = pruefen(m, addDays(d0, -27), d0).filter((x) => x.art === "ruhezeit").length;
-        const ruheVorher = pruefen(m, addDays(d0, -55), addDays(d0, -28)).filter((x) => x.art === "ruhezeit").length;
-        const diff = ruheJetzt - ruheVorher;
-        return (
-          <Kennzahlen style={{ marginBottom: 40 }} kacheln={[
-            sollHeute > 0 && { label: "Besetzung heute", wert: Math.round((istHeute / sollHeute) * 100), einheit: "%",
-              ton: istHeute >= sollHeute ? "ok" : "warn", sub: `${istHeute} von ${sollHeute} Plätzen besetzt`,
-              bild: verlauf.length > 1 && (
-                <Sparkline art="saeulen" daten={verlauf.map((x) => x.quote)} hoehe={34}
-                  beschriftung={`Besetzungsgrad der letzten ${verlauf.length} Tage, heute ${verlauf[verlauf.length - 1].quote} Prozent`} />) },
-            { label: "Offene Schichten", wert: offen, ton: offen ? "danger" : "ok", hervor: offen ? "danger" : undefined,
-              sub: offen ? "Plätze heute" : "alles besetzt" },
-            { label: "Freigaben warten", wert: frei, ton: frei ? "warn" : "ok", sub: frei ? "zu entscheiden" : "nichts offen" },
-            { label: "Abwesenheiten heute", wert: abw, sub: "Urlaub, krank, Schulung" },
-            { label: "Nächste 7 Tage", wert: kommend, ton: kommend ? "warn" : "ok",
-              sub: kommend ? "Lücken erwartet" : "durchgehend gedeckt" },
-            { label: "Ruhezeit-Befunde", wert: ruheJetzt, ton: ruheJetzt ? "warn" : "ok",
-              sub: "letzte 28 Tage, gegen die 28 davor",
-              trend: ruheJetzt + ruheVorher === 0 ? undefined
-                : { text: diff === 0 ? "wie zuvor" : `${diff > 0 ? "+" : "−"}${Math.abs(diff)}`,
-                  ton: diff > 0 ? "warn" : diff < 0 ? "ok" : "neutral",
-                  richtung: diff > 0 ? "auf" : diff < 0 ? "ab" : "gleich" } },
-          ]} />);
-      })()}
+      {/* Anrede, Schnellwege und Kacheln nach der Designreferenz (Ansicht 00) — src/komponenten/startkacheln.jsx.
+          Jede Zahl dort kommt aus einer bestehenden Funktion (besetzung, pruefen, belastbarkeit); fehlt die Grundlage
+          oder das Recht, fehlt die Kachel. */}
+      <StartGruss anrede={anrede} text={`${fLang(d0)} · ${oben.length === 0
+        ? "Nichts braucht heute deine Aufmerksamkeit. Der Plan trägt."
+        : oben.length === 1 ? "Eine Sache steht heute an." : `${oben.length} Dinge stehen heute an — das erste zuerst.`}`} />
+      <StartAktionen wege={schnellwege(sitz, akt, gehZu)} />
+      <StartBento sitz={sitz} oben={oben} d0={d0} gehZu={gehZu} oeffneTag={oeffneTag} />
 
       {/* Einrichtung und Untergrenzen: nur, wo es etwas zu zeigen gibt. */}
       {(() => {
@@ -221,38 +167,6 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
           </div>);
       })()}
 
-      {/* ------------------------ Die drei Karten -------------------- */}
-      {oben.length === 0 ? (
-        <Card style={{ padding: 48, textAlign: "center" }}>
-          <div style={{ color: C.ok, marginBottom: 14, display: "flex", justifyContent: "center" }}><Icon n="kreis-haken" size={38} /></div>
-          <div style={{ fontSize: 19, fontWeight: 620, marginBottom: 8 }}>Alles im Lauf</div>
-          <div style={{ fontSize: 14.5, color: C.dim, maxWidth: 420, margin: "0 auto", lineHeight: 1.6 }}>
-            Keine offenen Entscheidungen, keine Lücken, keine abgelaufenen Nachweise.
-          </div>
-        </Card>
-      ) : (
-        <div style={{ display: "grid", gap: 16 }}>
-          <h2 className="abschnitt-titel" style={{ marginBottom: 2 }}>Heute zu erledigen</h2>
-          {oben.map((x, i) => (
-            <Card key={x.id} className="karte-hover" onClick={x.weg}
-              style={{ padding: "30px 32px", cursor: "pointer", display: "flex",
-                alignItems: "center", gap: 32, flexWrap: "wrap",
-                borderLeft: `3px solid ${ton(x.ton)}`,
-                background: i === 0 ? flaeche(x.ton) : C.flaeche }}>
-              <div style={{ minWidth: 92 }}>
-                <div style={{ fontSize: 52, fontWeight: 300, letterSpacing: "-.05em", lineHeight: 1,
-                  color: ton(x.ton), ...NUM }}>{x.zahl}</div>
-                <div style={{ fontSize: 12.5, color: C.dim, marginTop: 6 }}>{x.einheit}</div>
-              </div>
-              <div style={{ flex: 1, minWidth: 250 }}>
-                <div style={{ fontSize: 20, fontWeight: 640, letterSpacing: "-.02em", marginBottom: 8 }}>
-                  {x.titel}</div>
-                <div style={{ fontSize: 14, color: C.dim, lineHeight: 1.6 }}>{x.text}</div>
-              </div>
-              <Btn kind={i === 0 ? "primary" : "plain"} style={{ flexShrink: 0 }}
-                onClick={(e) => { if (e) e.stopPropagation(); x.weg(); }}>{x.knopf}</Btn>
-            </Card>))}
-        </div>)}
 
       {/* ------------------------ Mein Dienst ------------------------ */}
       {/* Bisher nur Anzeige und Verweis — am Rechner gab es keine Stempeluhr
@@ -297,24 +211,6 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
             </Card>)}
         </div>)}
 
-      {/* ------------------------ Lage in Zahlen --------------------- */}
-      {darf(sitz, "plan.view.unit") && (
-        <div className="abschnitt">
-          <h2 className="abschnitt-titel">Die Lage in Zahlen</h2>
-          <p className="abschnitt-sub">Stand heute, über alle {mehrzahl(m.einheitLabel)}.</p>
-          {(() => {
-            const bes = besetzung(m, d0);
-            const eingeteilt = Object.values(bes).reduce((a, b) => a + b.anzahl, 0);
-            const abw = m.personen.filter((x) => imDienst(x, d0) && abwesenheitAm(m, x.id, d0)).length;
-            const bl = belastbarkeit(m, 4);
-            const schwach = bl.filter((w) => w.stufe !== "robust").length;
-            return (
-              <Kennzahlen style={{ marginBottom: 0 }} kacheln={[
-                { label: "Heute im Dienst", wert: eingeteilt, ton: "accent", sub: `von ${aktive(m, d0).length} Beschäftigten` },
-                { label: "Abwesend", wert: abw, sub: "Urlaub, krank, Schulung" },
-                { label: "Wochen ohne Puffer", wert: schwach, ton: schwach ? "warn" : "ok", sub: bl.some((w) => w.vorgabenUnvollstaendig) ? "in den nächsten vier · Reserve evtl. zu hoch" : "in den nächsten vier" }]} />);
-          })()}
-        </div>)}
 
       {/* ------------------------ Dienstbuch ------------------------- */}
       {darf(sitz, "plan.view.unit") && (m.dienstbuch || []).length > 0 && (() => {
