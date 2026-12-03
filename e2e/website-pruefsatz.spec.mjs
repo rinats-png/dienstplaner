@@ -282,3 +282,24 @@ test("Hell/Dunkel V4: System bestimmt, feste Wahl hat Vorrang und bleibt gemerkt
   expect(await grund(), "zurück auf System: hell").toBe(HELL);
   expect(await page.evaluate(() => localStorage.getItem("centric.thema")), "System-Wahl merkt nichts").toBeNull();
 });
+
+/* W4 (2026-12-03): Navigation auf dem Telefon (390 px) per Tastatur: Escape schließt das geöffnete Menü und gibt den
+   Fokus an den Menüknopf zurück (WCAG 2.1.2/2.4.3); der Knopf „Anmelden“ führt zur Anwendung. */
+test("Telefon-Navigation: Menü öffnet, Escape schließt und fokussiert den Knopf; Anmelden zeigt auf die App", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: WEB_HOEHE });
+  await page.goto(`${server.url}/index.html`, { waitUntil: "load" });
+  const burger = page.locator("#burger");
+  const ersterLink = page.locator("#nav a").first();
+  await expect(ersterLink).toBeHidden();
+  await expect(page.locator(".kopf-akt a.btn-primary")).toHaveAttribute("href", "https://app.centric-dienstplanung.de/");
+  await burger.focus();
+  await page.keyboard.press("Enter");
+  await expect(burger).toHaveAttribute("aria-expanded", "true");
+  await expect(ersterLink).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Escape");
+  await expect(burger).toHaveAttribute("aria-expanded", "false");
+  await expect(burger).toHaveAttribute("aria-label", "Navigation öffnen");
+  await expect(ersterLink).toBeHidden();
+  await expect(burger).toBeFocused();
+});
