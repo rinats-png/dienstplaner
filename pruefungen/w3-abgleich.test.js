@@ -386,3 +386,13 @@ describe("Design-Abgleich nach Kennzahl, 08 Monatsplan (Kopfzeile der Planfläch
   });
 });
 
+describe("Wortmarke im Kopf wie die Referenz (Versalhöhe 10 px, bereitgestelltes SVG)", () => {
+  it("Rahmenschicht setzt die Höhe der Wortmarke ab 1025 px; Datei und Markup bleiben unverändert", async () => {
+    const { rahmenStil } = await import("../src/app/rahmen-stil.js");
+    const css = rahmenStil();
+    const breit = css.slice(css.indexOf("@media (min-width: 1025px){"));
+    expect(breit).toContain(".kopf-marke .wort .wortmarke{height:10px; width:auto;}");
+    expect(lies("src/gestalt/rahmen.jsx")).toContain('<span className="wort"><Wortmarke hell={dunkelAktiv()} hoehe={13} /></span>');
+  });
+});
+

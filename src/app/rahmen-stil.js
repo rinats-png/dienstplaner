@@ -41,6 +41,9 @@ export const rahmenStil = () => `
   /* Wie in der Referenz (.marke und .rechtskopf gleich breit, .hauptnav margin:auto): Marke links und Werkzeuge rechts
      (.kopf-rechts, rahmen.jsx) teilen sich den Platz zu gleichen Teilen — die Pillen stehen genau mittig. */
   .kopf-marke, .kopf-rechts{flex:1 1 0;}
+  /* Wortmarke wie Referenz (W3, Auftrag des Koordinators): Versalhöhe 10 statt 13 px. Die Datei bleibt das bereitgestellte
+     SVG (Designsystem; byte-gleich zur Website), darum keine eigene Laufweite — die steckt in der Datei. */
+  .kopf-marke .wort .wortmarke{height:10px; width:auto;}
   .kopfleiste .suchknopf{width:40px; min-width:0; padding:0; justify-content:center; background:var(--rahmen-kachel);
     border-color:var(--c-line-soft);}
   .kopfleiste .suchknopf span, .kopfleiste .suchknopf kbd{display:none;}
