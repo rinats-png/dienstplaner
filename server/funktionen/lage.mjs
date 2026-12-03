@@ -2,6 +2,8 @@ import { getStore } from "../lib/ablage.mjs";
 import { spurLesen, spurAufraeumen, spurFuerBetreiber, GRENZEN } from "../lib/schutz.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { registrierungLage } from "../lib/registrierung-lage.mjs";
+import { alleKontenStreng } from "../lib/konten.mjs";
+import { zugangsInventur } from "../lib/zugangsinventur.mjs";
 
 /* ==========================================================================
    BETRIEBSLAGE
@@ -47,6 +49,11 @@ export default async (req) => {
       .catch(() => ({ tag, fehler: "nicht lesbar" })));
   }
 
+  /* B3-1 (P18-SCHNITT, B-3): Zugänge ohne Person je Betrieb und Rolle — nur Zahlen, keine Codes, Prüfsummen oder
+     Namen (lib/zugangsinventur.mjs). Streng gelesen: Eine unlesbare Ablage ist „nicht lesbar", nie „keine Zugänge". */
+  const zugangsinventur = await alleKontenStreng(getStore({ name: "centric", consistency: "strong" }))
+    .then((k) => zugangsInventur(k), () => ({ fehler: "nicht lesbar" }));
+
   return antwort({
     tage, gesamt: spur.length, registrierung, zaehl, grenzen: GRENZEN,
     abgewiesen: abgewiesen.length, fehler: fehler.length,
@@ -58,6 +65,7 @@ export default async (req) => {
     /* Ohne Personenbezug (WP-14b, M1): keine Personenkennung, keine Ist-Zeiten, keine Schutzkennungen. */
     letzte: spur.slice(0, 100).map(spurFuerBetreiber),
     selbststarts: selbst.slice(0, 60),
+    zugangsinventur,
   });
 };
 
