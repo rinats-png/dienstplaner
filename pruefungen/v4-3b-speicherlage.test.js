@@ -33,7 +33,10 @@ import { ohneW2Nachtrag } from "./w2-nachtrag.mjs";   // W2 Befund 5 (Lage „re
  *  „eintragFest“ in SPEICHERLAGE (403 UEBERGABE_UNVERAENDERLICH / DIENSTBUCH_…: der Eintrag ist fest, nicht die Rolle), dazu
  *  (W1-Livelauf, zweites Paar) genau ein Eintrag „modulAus“ (403 MODUL_WIRKT_NICHT: das Modul wirkt nicht, nicht die Rolle).
  *  Reine Daten (Titel, Text, verwerfen), kein Markup, kein Stil. Das Paar [neu, alt] wird vor dem W2-Nachtrag wörtlich
- *  zurückgenommen (genau einmal). Inhalt: pruefungen/bereich-dienstbuch-uebergaben.test.js. */
+ *  zurückgenommen (genau einmal). Inhalt: pruefungen/bereich-dienstbuch-uebergaben.test.js.
+ *  P18-10c (Koordinator 2026-12-03, W23): drei Paare am Ende — Import von standHinweis (angehängt), Props m und ym der
+ *  Offlineleiste und der Zusatz „Veröffentlichter Plan: Stand vom … (Version N).“ im vorhandenen Text; Zeilenzahl gleich,
+ *  kein Stil. Ohne ENTWURFSMODELL_AN null (Darstellung gleich). Inhalt: pruefungen/entwuerfe-p18-10c-beschaeftigte.test.js. */
 const NACHTRAG_W3_LAGE = JSON.parse(readFileSync(new URL("./fixtures/speicherlage-w3-nachtrag.json", import.meta.url), "utf8"));
 const ohneW3Lage = (datei, t) => (datei !== "src/ansichten/speicherlage.jsx" ? t : NACHTRAG_W3_LAGE.reduce((x, [neu, alt]) => {
   if (x.split(neu).length !== 2) throw new Error(`W3-Nachtrag in ${datei} nicht genau einmal`);

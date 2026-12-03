@@ -214,6 +214,16 @@ const NACHTRAG_W5_KLICK = [
  *  Vorgabe, damit Liste, Monat und Tagblatt (pruefungen/fest-eingeplant.test.js) unverändert bleiben. Ein Zustand nach
  *  „gewaehlt“ (Reihenfolge der Hooks bleibt), kein Radius, keine Farbe, kein Inline-Stil. Jede Stelle wird genau einmal
  *  wörtlich zurückgenommen, vor NACHTRAG_W8_MEHR. Prüfung des Inhalts: pruefungen/w8-uebersichten-3.test.js. */
+/** P18-10c (Koordinator 2026-12-03, W23; docs/acc45/P18-SCHNITT.md): „Stand vom … (Version N)“ als Rubrik von „Mein Plan“
+ *  — eine Importzeile (+1 Zeile) und die Rubrik; kein Stil, keine Klasse. Ohne ENTWURFSMODELL_AN (oder ohne Marke, ohne
+ *  Version) liefert standHinweis null und die Rubrik bleibt wie bisher. Wird als Erstes zurückgenommen (genau einmal).
+ *  Inhalt: pruefungen/entwuerfe-p18-10c-beschaeftigte.test.js. */
+const NACHTRAG_P18_10C = [
+  ['import { standHinweis } from "../lib/entwurfsansicht.js";\n', ""],
+  ["<MTitel rubrik={standHinweis(m, ym) || (frei ? `Freigegeben · Stand ${frei.stand}` : \"Entwurf\")}",
+    "<MTitel rubrik={frei ? `Freigegeben · Stand ${frei.stand}` : \"Entwurf\"}"],
+];
+
 const NACHTRAG_W8_PLAN = [
   ["import { MehrListe } from \"../komponenten/uebersichten-2.jsx\";\nimport { PlanWoche } from \"../komponenten/uebersichten-3.jsx\";\nimport { planWoche, wocheAb } from \"../komponenten/uebersichten-daten.js\";\n",
    "import { MehrListe } from \"../komponenten/uebersichten-2.jsx\";\n"],
@@ -283,6 +293,10 @@ function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
   let roh = lies(MOBIL);
+  for (const [neu, alt] of NACHTRAG_P18_10C) {
+    if (roh.split(neu).length !== 2) throw new Error("Nachtrag P18-10c nicht genau einmal: " + neu.slice(0, 60));
+    roh = roh.replace(neu, () => alt);
+  }
   for (const [neu, alt] of [...NACHTRAG_W4_FOKUS, ...NACHTRAG_W9_KALENDER]) {
     if (roh.split(neu).length !== 2) throw new Error("Nachtrag W4/W9 nicht genau einmal: " + neu.slice(0, 60));
     roh = roh.replace(neu, () => alt);

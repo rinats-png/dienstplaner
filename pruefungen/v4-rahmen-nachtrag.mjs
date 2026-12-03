@@ -47,6 +47,15 @@ export const RAHMEN_NACHTRAG = Object.freeze({
     ['        <div className="kopf-rechts">\n', '        <div style={{ flex: 1, minWidth: 0 }} />\n'],
     ['          </Menue>\n        </div>\n        </div>\n      </header>', '          </Menue>\n        </div>\n      </header>'],
   ]),
+  /* P18-10c (Koordinator 2026-12-03, W23): „Stand vom … (Version N)“ in der Freigabe-Pille von „Kommende Dienste“ —
+     Import angehängt an die letzte Importzeile und der Pillentext; Zeilenzahl gleich, kein Stil. Ohne ENTWURFSMODELL_AN
+     (oder ohne Marke, ohne Version) liefert standHinweis null, der Text bleibt wie bisher. Inhalt:
+     pruefungen/entwuerfe-p18-10c-beschaeftigte.test.js. */
+  "src/ansichten/meineschichten.jsx": Object.freeze([
+    ['import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx"; import { standHinweis } from "../lib/entwurfsansicht.js";\n',
+      'import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx";\n'],
+    ['{standHinweis(m, ym) || (frei ? "freigegeben" : "Entwurf")}</Pill>', '{frei ? "freigegeben" : "Entwurf"}</Pill>'],
+  ]),
   "src/gestalt/icons.jsx": Object.freeze([
     ['  /* Designreferenz 2026-12-03 (Bereich „Heute“, Bereich „Verwaltung“, Telefon-Reiter „Heute“) */\n'
       + '  haus: <>{P("M3.8 10.6 12 3.8l8.2 6.8V19a1.5 1.5 0 0 1-1.5 1.5H5.3A1.5 1.5 0 0 1 3.8 19z")}{P("M9.6 20.5v-5.6h4.8v5.6")}</>,\n'
@@ -70,7 +79,10 @@ const KONTO_NACHTRAG = JSON.parse(readFileSync(new URL("./fixtures/rahmen-konto-
  *  Einhängestellen — Zeilenzahl gleich (+2 Importe, −1 Tarifwerk-Zeile, −1 Leerzeile), kein Inline-Stil, keine Farbe,
  *  kein Radius. Die Stellen (neu → alt, ganze Zeilen mit Kontext) stehen wörtlich in fixtures/betrieb-app-nachtrag.json.
  *  P18-10 (Koordinator 2026-12-03, W3): Import, entwurfKontext und das Einhängen der EntwurfAnsicht im Monatsplan — drei
- *  Paare am Ende; dunkel ohne ENTWURFSMODELL_AN (Darstellung byte-gleich, pruefungen/w3-abgleich.test.js P18-10). */
+ *  Paare am Ende; dunkel ohne ENTWURFSMODELL_AN (Darstellung byte-gleich, pruefungen/w3-abgleich.test.js P18-10).
+ *  P18-10c (Koordinator 2026-12-03, W23): Betrieb und Monat an die Offlineleiste (Telefonschale und Rechner) — zwei Paare
+ *  am Ende, je eine Zeile ersetzt, Zeilenzahl gleich, kein Stil; dunkel ohne ENTWURFSMODELL_AN (Darstellung gleich,
+ *  pruefungen/entwuerfe-p18-10c-beschaeftigte.test.js). */
 const BETRIEB_APP_NACHTRAG = JSON.parse(readFileSync(new URL("./fixtures/betrieb-app-nachtrag.json", import.meta.url), "utf8"));
 
 /** Nimmt die Rahmenstellen einer Datei zurück; jede Stelle muss genau einmal vorkommen. */

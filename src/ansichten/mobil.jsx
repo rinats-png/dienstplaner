@@ -39,6 +39,7 @@ import { MehrListe } from "../komponenten/uebersichten-2.jsx";
 import { KalenderAbo, kalenderAboErlaubt } from "../komponenten/kalender-abo.jsx";
 import { PlanWoche } from "../komponenten/uebersichten-3.jsx";
 import { planWoche, wocheAb } from "../komponenten/uebersichten-daten.js";
+import { standHinweis } from "../lib/entwurfsansicht.js";
 
 /* „Fest eingeplant“ (WP-I7 Teil 7): sichtbarer Text, keine Aktion; nur an eigenen Einteilungen (Kennzeichen des Servers, anheftungen.jsx). */
 const MFest = () => (
@@ -296,7 +297,7 @@ export function MPlan({ sitz, akt, oeffnen }) {
 
   return (
     <div>
-      <MTitel rubrik={frei ? `Freigegeben · Stand ${frei.stand}` : "Entwurf"}
+      <MTitel rubrik={standHinweis(m, ym) || (frei ? `Freigegeben · Stand ${frei.stand}` : "Entwurf")}
         rechts={<Seg value={ansicht} onChange={setAnsicht}
           options={[{ id: "liste", label: "Liste" }, { id: "woche", label: "Woche" }, { id: "monat", label: "Monat" }]} />}>
         Mein Plan</MTitel>

@@ -42,5 +42,13 @@
  [
   "              standortId={standortId} setStandortId={setStandortId} entwurf={<EntwurfAnsicht sitz={sitz} ym={ym} kontext={akt.entwurfKontext()} />} />}\n            {aktiveView === \"einsatz\"",
   "              standortId={standortId} setStandortId={setStandortId} />}\n            {aktiveView === \"einsatz\""
+ ],
+ [
+  "hinweise={<><Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />{nichtGespeichertLeiste}</>}",
+  "hinweise={<><Offlineleiste lage={offline} />{nichtGespeichertLeiste}</>}"
+ ],
+ [
+  "          <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />\n",
+  "          <Offlineleiste lage={offline} />\n"
  ]
 ]

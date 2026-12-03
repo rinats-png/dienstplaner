@@ -1824,7 +1824,7 @@ function AppInnen() {
         {/* B-P2: Auch am Telefon sagt die Leiste, dass ein gespeicherter Stand ohne Verbindung gezeigt wird.
             B-P3: ebenso die Leiste „Nicht gespeichert“ (gescheitertes Speichern). */}
         <MobilSchale sitz={sitz} akt={akt} dialoge={dialogBlock} startTab={mobilStart}
-          hinweise={<><Offlineleiste lage={offline} />{nichtGespeichertLeiste}</>}
+          hinweise={<><Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />{nichtGespeichertLeiste}</>}
           aufRechner={() => setRechnerAnsicht(true)} />
       </div>
       {konfliktBlock}{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}
@@ -1923,7 +1923,7 @@ function AppInnen() {
           <main className="bereich" id="inhalt" tabIndex={-1}
             aria-label={`Ansicht ${aktiveView}`}>
           {!istBetreiber && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, "org.edit")} />}
-          <Offlineleiste lage={offline} />
+          <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />
           {nichtGespeichertLeiste}
           {!istBetreiber && <ResturlaubBand anzahl={resturlaubBand} onVerschicken={resturlaubVerschicken} />}
           {teilLage && !teilFenster && <TeilwegLeiste zustand={teilLage} onOeffnen={() => setTeilFenster(true)} />}

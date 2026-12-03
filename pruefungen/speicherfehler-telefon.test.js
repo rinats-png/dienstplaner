@@ -16,6 +16,8 @@ const lies = (p) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\
 const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 const ZEIT = "2026-11-20T09:30:00.000Z";
 
+/* P18-10c (W23, 2026-12-03): Die Offlineleiste bekommt zusätzlich Betrieb und Monat (Version im Offline-Hinweis,
+   dunkel hinter ENTWURFSMODELL_AN); die Quelltextproben verlangen die Props jetzt mit. */
 describe("B-P3: Speicherfehler-Leiste auch in der Telefonschale", () => {
   let A, M, L;
   beforeAll(async () => {
@@ -45,11 +47,11 @@ describe("B-P3: Speicherfehler-Leiste auch in der Telefonschale", () => {
     expect(app).toMatch(/const konfliktBlock = konflikt \? \(\s*<Konfliktfenster lage=\{konflikt\}/);
     const aufruf = app.match(/<MobilSchale [\s\S]*?aufRechner=\{[^}]*\}\s*\/>/);
     expect(aufruf, "Aufruf der MobilSchale").toBeTruthy();
-    expect(aufruf[0]).toMatch(/hinweise=\{<><Offlineleiste lage=\{offline\} \/>\{nichtGespeichertLeiste\}<\/>\}/);
+    expect(aufruf[0]).toMatch(/hinweise=\{<><Offlineleiste lage=\{offline\} m=\{sitz\.mandant\} ym=\{ym\} \/>\{nichtGespeichertLeiste\}<\/>\}/);
     /* Telefonschale: das Konfliktfenster nach der Schale; Rechneransicht: Leiste im Hauptbereich nach der Offlineleiste. */
     const mobil = app.slice(app.indexOf("if (zeigeMobil) return ("), app.indexOf("if (zeigeMobil) return (") + 1200);
     expect(mobil).toMatch(/aufRechner=\{\(\) => setRechnerAnsicht\(true\)\} \/>\s*<\/div>\s*\{konfliktBlock\}/);
-    expect(app).toMatch(/<main className="bereich"[\s\S]*?<Offlineleiste lage=\{offline\} \/>\s*\{nichtGespeichertLeiste\}/);
+    expect(app).toMatch(/<main className="bereich"[\s\S]*?<Offlineleiste lage=\{offline\} m=\{sitz\.mandant\} ym=\{ym\} \/>\s*\{nichtGespeichertLeiste\}/);
     expect(app.match(/\{konfliktBlock\}/g), "Konfliktfenster in beiden Schalen").toHaveLength(2);
   });
 

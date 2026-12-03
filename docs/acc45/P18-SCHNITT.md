@@ -556,6 +556,11 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
 - **c) Beschäftigte (1–2 PT):** „Stand vom … (Version N)“ in Meine Schichten, Mobil und Offline-Hinweis (`sw.js`). Einhängen
   in `mobil.jsx` durch W3.
 - Je Lieferung Browserprobe 1440/390 hell/dunkel mit axe.
+- **Stand W23 (2026-12-03):** b) ist eingehängt (17399e55, W3; Rollenprobe im Monatsplan ergänzt). c) gebaut, dunkel:
+  `entwurfsansicht.js standHinweis` („Stand vom TT.MM.JJJJ, HH:MM (Version N)“, Berliner Zeit; ohne Schalter, Marke oder
+  Version null) in der Freigabe-Pille von Meine Schichten, in der Rubrik von Mein Plan (Telefon) und als Zusatz
+  „Veröffentlichter Plan: …“ in der Offlineleiste (App.jsx reicht Betrieb und Monat). Test
+  `entwuerfe-p18-10c-beschaeftigte`; ohne Schalter Darstellung gleich. Offen: Browserprobe mit axe nach dem Einschalten.
 - **Gebaut: b), noch nicht eingehängt (dunkel):**
   - Bibliothek `src/lib/entwurfsansicht.js`, im Kern rein:
     - `differenzListe`: veröffentlicht → Entwurf, Herkunft, Konflikt wie Konfliktmodell 2.5 des Servers; verfallene

@@ -10,5 +10,17 @@
  [
   "onKeyDown={(e) => { if (e.key === \"Enter\" && !e.nativeEvent.isComposing && e.keyCode !== 229 && !laeuft) anmeldenUndSenden(); }}",
   "onKeyDown={(e) => { if (e.key === \"Enter\" && !laeuft) anmeldenUndSenden(); }}"
+ ],
+ [
+  "import { lade } from \"../lib/download.js\"; import { standHinweis } from \"../lib/entwurfsansicht.js\";\n",
+  "import { lade } from \"../lib/download.js\";\n"
+ ],
+ [
+  "export function Offlineleiste({ lage, m, ym }) {",
+  "export function Offlineleiste({ lage }) {"
+ ],
+ [
+  "{alter ? ` Der angezeigte Stand wurde ${alter} geholt.` : \"\"}{standHinweis(m, ym) ? ` Veröffentlichter Plan: ${standHinweis(m, ym)}.` : null}\n",
+  "{alter ? ` Der angezeigte Stand wurde ${alter} geholt.` : \"\"}\n"
  ]
 ]

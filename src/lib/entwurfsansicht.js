@@ -37,6 +37,23 @@ const versionIm = (m, ym) => {
   const f = istObjekt(m.freigaben) ? m.freigaben[ym] : null;
   return istObjekt(f) && Number.isInteger(f.stand) && f.stand >= 1 ? f.stand : null;
 };
+/**
+ * P18-10 c (Beschäftigte): „Stand vom … (Version N)“ des veröffentlichten Monats, aus freigaben[ym] der Sicht (stand, zeit).
+ * Null ohne Schalter, ohne Marke oder ohne veröffentlichte Version — die Oberfläche zeigt dann wie bisher. Die Zeit schreiben
+ * die Serverwege als ISO; ohne gültige Zeit nur „Version N“.
+ * @param {any} m @param {string} ym @param {any} [an] Schalter — nur für Prüfungen
+ */
+export function standHinweis(m, ym, an = ENTWURFSMODELL_AN) {
+  if (!entwurfAktiv(m, an)) return null;
+  const v = versionIm(m, ym);
+  if (!v) return null;
+  const z = m.freigaben[ym].zeit;
+  const ms = typeof z === "string" && /^\d{4}-\d{2}-\d{2}T/.test(z) ? Date.parse(z) : NaN;
+  if (Number.isNaN(ms)) return `Version ${v}`;
+  const wann = new Date(ms).toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit",
+    year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return `Stand vom ${wann} (Version ${v})`;
+}
 const entwurfIm = (m, ym) => (istObjekt(m.entwuerfe) && istObjekt(m.entwuerfe[ym]) ? m.entwuerfe[ym] : null);
 const zellenIm = (m, ym) => Object.entries(istObjekt(m.entwurfAbweichungen) ? m.entwurfAbweichungen : {})
   .filter(([k, z]) => istObjekt(z) && tagDes(k).startsWith(`${ym}-`));

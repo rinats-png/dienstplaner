@@ -5,7 +5,7 @@ import { C } from "../farben.js";
 import { Btn, Inp, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { hilfeVerweis } from "../kontakt.js";
-import { lade } from "../lib/download.js";
+import { lade } from "../lib/download.js"; import { standHinweis } from "../lib/entwurfsansicht.js";
 
 
 /* ==========================================================================
@@ -408,7 +408,7 @@ export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
    Deshalb diese Leiste. Sie sagt beides: dass die Verbindung fehlt und wie
    alt das ist, was auf dem Bildschirm steht.
    ========================================================================== */
-export function Offlineleiste({ lage }) {
+export function Offlineleiste({ lage, m, ym }) {
   if (!lage) return null;
   const geholt = lage.geholt ? new Date(lage.geholt) : null;
   const minuten = geholt ? Math.round((Date.now() - geholt.getTime()) / 60000) : null;
@@ -426,7 +426,7 @@ export function Offlineleiste({ lage }) {
       {/* min(): auch in der Telefonschale bei 320 px kein waagrechtes Scrollen (B-P2). */}
       <span style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.55, flex: 1, minWidth: "min(260px, 100%)" }}>
         Der Plan ist lesbar, aber Änderungen lassen sich nicht speichern.
-        {alter ? ` Der angezeigte Stand wurde ${alter} geholt.` : ""}
+        {alter ? ` Der angezeigte Stand wurde ${alter} geholt.` : ""}{standHinweis(m, ym) ? ` Veröffentlichter Plan: ${standHinweis(m, ym)}.` : null}
         {" "}Sobald die Verbindung zurück ist, verschwindet dieser Hinweis.
       </span>
     </div>);

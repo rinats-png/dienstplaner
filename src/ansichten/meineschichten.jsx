@@ -20,7 +20,7 @@ import { LinienDiagramm } from "../ui/diagramme.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { nachtschwelle } from "../../server/lib/fachpruefung.mjs";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
-import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx";
+import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx"; import { standHinweis } from "../lib/entwurfsansicht.js";
 
 /* ==========================================================================
    MEINE SCHICHTEN — die Sicht der Mitarbeiterrolle
@@ -168,7 +168,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
         </Card>)}
 
       <Card>
-        <CardHead right={<Pill size="sm" tone={frei ? "ok" : "warn"}>{frei ? "freigegeben" : "Entwurf"}</Pill>}>
+        <CardHead right={<Pill size="sm" tone={frei ? "ok" : "warn"}>{standHinweis(m, ym) || (frei ? "freigegeben" : "Entwurf")}</Pill>}>
           Kommende Dienste</CardHead>
         <div>{tage.map((d) => {
           const t = personTag(m, ich, d), da = map[t.dienstId], fei = feiertag(d, m.bundesland);
